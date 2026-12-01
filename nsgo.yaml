@@ -33,3 +33,8 @@ android:
   permissions:
     - CAMERA
     - RECORD_AUDIO
+
+licenses:
+  allow:
+    - modernc.org/memory
+    - modernc.org/sqlite

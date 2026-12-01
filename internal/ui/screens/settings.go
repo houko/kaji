@@ -261,23 +261,28 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 				ui.FormRow{
 					TitleFunc:  func() string { return locales.SettingsRelayEnabled(cx) },
 					DetailFunc: func() string { return locales.SettingsRelayDesc(cx) },
-					Control: ui.Switch{
-						Checked: func() bool { return app.DaemonConfig.Get().RelayEnabled },
-						OnChange: func(on bool) {
-							cl := app.Client()
-							if cl == nil {
-								return
-							}
-							cfg := app.DaemonConfig.GetUntracked()
-							cfg.RelayEnabled = on
-							go func() {
-								ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-								defer cancel()
-								if saved, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
-									app.Scope.Post(func() { app.DaemonConfig.Set(saved) })
-									app.RefreshAll()
-								}
-							}()
+					Control: core.View{
+						TestID: "settings-relay-switch",
+						Children: []core.Node{
+							ui.Switch{
+								Checked: func() bool { return app.DaemonConfig.Get().RelayEnabled },
+								OnChange: func(on bool) {
+									cl := app.Client()
+									if cl == nil {
+										return
+									}
+									cfg := app.DaemonConfig.GetUntracked()
+									cfg.RelayEnabled = on
+									go func() {
+										ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+										defer cancel()
+										if saved, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
+											app.Scope.Post(func() { app.DaemonConfig.Set(saved) })
+											app.RefreshAll()
+										}
+									}()
+								},
+							},
 						},
 					},
 				},

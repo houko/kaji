@@ -108,7 +108,7 @@ func TestKajiDesktopFullWorkflow(t *testing.T) {
 	app.Press("id:settings-nav-providers")
 	app.WaitFor("text:Claude Code", 3*time.Second)
 	app.Press("id:settings-nav-hosts")
-	app.WaitFor("text:End-to-end encrypted relay", 3*time.Second)
+	app.WaitFor("id:settings-relay-switch", 3*time.Second)
 
 	// 9. Open Pair Device QR modal.
 	app.Press("id:btn-pair-device")
