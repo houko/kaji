@@ -1,0 +1,247 @@
+package shell
+
+import (
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/mobile"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/modals"
+	"github.com/yldm/kaji/internal/ui/screens"
+	"github.com/yldm/kaji/internal/ui/sidebar"
+	"github.com/yldm/kaji/internal/ui/theme"
+	"github.com/yldm/kaji/internal/ui/workspace"
+	"github.com/yldm/kaji/locales"
+)
+
+// Root mounts the entire Kaji responsive UI shell, keyboard shortcuts, theme/locale sync,
+// modals, desktop menus, and toast stack.
+type Root struct {
+	App *state.AppState
+}
+
+func (r Root) Render(cx *core.Scope) core.Node {
+	app := r.App
+	colors := ui.ColorsOf(cx)
+
+	// Keep NSGo appearance & locale synced with persisted user preferences.
+	cx.Effect(func() {
+		switch app.AppearancePref.Get() {
+		case "light":
+			cx.SetAppearance(core.AppearanceLight)
+		case "dark":
+			cx.SetAppearance(core.AppearanceDark)
+		default:
+			cx.SetAppearance(core.AppearanceSystem)
+		}
+	})
+	cx.Effect(func() {
+		cx.SetLocale(app.LanguagePref.Get())
+	})
+
+	// Responsive compact (< 600pt) vs wide (>= 600pt) breakpoint matching Paseo's design.md.
+	isCompact := core.NewMemo(cx, func() bool {
+		w := cx.Env().Window().Width
+		return w > 0 && w < theme.CompactBreakpoint
+	})
+
+	// Close sidebar by default when shrinking into compact phone layout.
+	cx.Effect(func() {
+		compact := isCompact.Get()
+		cx.Untrack(func() {
+			if compact {
+				app.SidebarOpen.Set(false)
+			}
+		})
+	})
+
+	// Update desktop window title to reflect active workspace.
+	cx.Effect(func() {
+		ws := app.SelectedWorkspace()
+		nav := app.ActiveNav.Get()
+		cx.Untrack(func() {
+			title := locales.AppName(cx)
+			if nav == state.NavWorkspace && ws != nil {
+				title = ws.Title + " — " + title
+			}
+			desktop.SetTitle(cx, title)
+		})
+	})
+
+	// Keyboard shortcuts (cross-platform: mod = Cmd on Apple, Ctrl elsewhere).
+	cx.OnKey("mod+k", func() { app.CommandOpen.Update(func(v bool) bool { return !v }) })
+	cx.OnKey("mod+b", func() { app.SidebarOpen.Update(func(v bool) bool { return !v }) })
+	cx.OnKey("mod+shift+e", func() { app.ExplorerOpen.Update(func(v bool) bool { return !v }) })
+	cx.OnKey("mod+n", func() { app.NewWorkspaceOpen.Set(true) })
+	cx.OnKey("mod+s", func() {
+		if app.ActivePane.GetUntracked() == state.PaneEditor || app.SplitPane.GetUntracked() == state.PaneEditor {
+			app.SaveOpenFile()
+		}
+	})
+	cx.OnKey("mod+1", func() { app.ActiveNav.Set(state.NavWorkspace); app.ActivePane.Set(state.PaneChat) })
+	cx.OnKey("mod+2", func() { app.ActiveNav.Set(state.NavWorkspace); app.ActivePane.Set(state.PaneTerminal) })
+	cx.OnKey("mod+3", func() { app.ActiveNav.Set(state.NavWorkspace); app.ActivePane.Set(state.PaneEditor) })
+	cx.OnKey("mod+4", func() { app.ActiveNav.Set(state.NavWorkspace); app.ActivePane.Set(state.PaneDiff) })
+	cx.OnKey("mod+5", func() { app.ActiveNav.Set(state.NavWorkspace); app.ActivePane.Set(state.PaneGit) })
+	cx.OnKey("mod+6", func() { app.ActiveNav.Set(state.NavWorkspace); app.ActivePane.Set(state.PaneBrowser) })
+	cx.OnKey("mod+7", func() { app.ActiveNav.Set(state.NavWorkspace); app.ActivePane.Set(state.PaneScripts) })
+
+	// Handle incoming kaji://pair?... and paseo://pair?... deep links on desktop and mobile.
+	handleLinks := func(links []string) {
+		for _, u := range links {
+			if strings.Contains(u, "pair") {
+				if err := app.AddHostFromPairing(u, ""); err == nil {
+					app.NotifyInfo("Paired new host from link")
+				} else {
+					app.NotifyError(err.Error())
+				}
+			}
+		}
+	}
+	desktop.OnOpenLinks(cx, handleLinks)
+	mobile.OnOpenLinks(cx, handleLinks)
+
+	// Install native desktop application menu.
+	if desktop.IsAvailable(cx) {
+		desktop.SetApplicationMenu(cx, []desktop.MenuItem{
+			{
+				Label: locales.AppName(cx),
+				Items: []desktop.MenuItem{
+					{Label: locales.NavSettings(cx), Shortcut: "mod+,", OnSelect: func() { app.ActiveNav.Set(state.NavSettings) }},
+					{Separator: true},
+					{Label: "Quit " + locales.AppName(cx), Role: core.MenuQuit, Shortcut: "mod+q"},
+				},
+			},
+			{
+				Label: "File",
+				Items: []desktop.MenuItem{
+					{Label: locales.NewWorkspace(cx), Shortcut: "mod+n", OnSelect: func() { app.NewWorkspaceOpen.Set(true) }},
+					{Label: locales.WelcomeStartDemo(cx), OnSelect: func() { app.CreateDemoWorkspace() }},
+					{Separator: true},
+					{Label: locales.EditorSave(cx), Shortcut: "mod+s", OnSelect: func() { app.SaveOpenFile() }},
+					{Separator: true},
+					{Label: "Close Window", Role: core.MenuClose, Shortcut: "mod+w"},
+				},
+			},
+			{
+				Label: "Edit",
+				Items: []desktop.MenuItem{
+					{Label: "Undo", Role: core.MenuUndo, Shortcut: "mod+z"},
+					{Label: "Redo", Role: core.MenuRedo, Shortcut: "mod+shift+z"},
+					{Separator: true},
+					{Label: "Cut", Role: core.MenuCut, Shortcut: "mod+x"},
+					{Label: "Copy", Role: core.MenuCopy, Shortcut: "mod+c"},
+					{Label: "Paste", Role: core.MenuPaste, Shortcut: "mod+v"},
+					{Label: "Select All", Role: core.MenuSelectAll, Shortcut: "mod+a"},
+				},
+			},
+			{
+				Label: "View",
+				Items: []desktop.MenuItem{
+					{Label: locales.CommandCenter(cx), Shortcut: "mod+k", OnSelect: func() { app.CommandOpen.Set(true) }},
+					{Label: locales.SidebarToggle(cx), Shortcut: "mod+b", OnSelect: func() { app.SidebarOpen.Update(func(v bool) bool { return !v }) }},
+					{Label: locales.ExplorerToggle(cx), Shortcut: "mod+shift+e", OnSelect: func() { app.ExplorerOpen.Update(func(v bool) bool { return !v }) }},
+					{Separator: true},
+					{Label: "Toggle Full Screen", OnSelect: func() { desktop.ToggleFullScreen(cx) }},
+				},
+			},
+			{
+				Label: "Agent",
+				Items: []desktop.MenuItem{
+					{Label: locales.AgentNew(cx), OnSelect: func() {
+						app.ActiveNav.Set(state.NavWorkspace)
+						app.ActivePane.Set(state.PaneChat)
+						app.SelectedAgentID.Set("")
+					}},
+					{Label: locales.AgentStop(cx), OnSelect: func() { app.StopActiveAgent() }},
+					{Separator: true},
+					{Label: locales.HostPair(cx), OnSelect: func() { app.PairDialogOpen.Set(true) }},
+				},
+			},
+		})
+	}
+
+	mainContent := core.View{
+		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		Children: []core.Node{
+			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavWorkspace }, Then: func(cx *core.Scope) core.Node {
+				return workspace.View{App: app, IsCompact: isCompact.Get}
+			}},
+			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavProjects }, Then: func(cx *core.Scope) core.Node {
+				return screens.ProjectsScreen(cx, app)
+			}},
+			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavSessions }, Then: func(cx *core.Scope) core.Node {
+				return screens.SessionsScreen(cx, app)
+			}},
+			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavSchedules }, Then: func(cx *core.Scope) core.Node {
+				return screens.SchedulesScreen(cx, app)
+			}},
+			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavPlugins }, Then: func(cx *core.Scope) core.Node {
+				return screens.PluginsScreen(cx, app)
+			}},
+			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavSettings }, Then: func(cx *core.Scope) core.Node {
+				return screens.SettingsScreen(cx, app)
+			}},
+		},
+	}
+
+	return core.View{
+		TestID: "kaji-root",
+		Style:  core.Style{FlexGrow: 1, Direction: core.Row, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		StyleFunc: func() core.Style {
+			return core.Style{Background: colors.Surface()}
+		},
+		Children: []core.Node{
+			// Wide pinned Left Sidebar
+			core.Show{
+				When: func() bool { return !isCompact.Get() && app.SidebarOpen.Get() },
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{Width: core.Pt(264), FlexShrink: core.NoShrink},
+						Children: []core.Node{
+							sidebar.View{App: app},
+						},
+					}
+				},
+			},
+
+			// Main screen content
+			mainContent,
+
+			// Compact mobile drawer sidebar overlay
+			core.Show{
+				When: func() bool { return isCompact.Get() && app.SidebarOpen.Get() },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.Sheet{
+						TestID:       "compact-sidebar-sheet",
+						Open:         func() bool { return isCompact.Get() && app.SidebarOpen.Get() },
+						CloseOnSwipe: true,
+						Label:        locales.NavWorkspaces(cx),
+						OnClose:      func() { app.SidebarOpen.Set(false) },
+						Style:        core.Style{Height: core.Pct(82), Padding: core.All(core.Zero)},
+						Children: []core.Node{
+							sidebar.View{
+								App:       app,
+								OnDismiss: func() { app.SidebarOpen.Set(false) },
+							},
+						},
+					}
+				},
+			},
+
+			// Global modals, dialogs & Command Center
+			modals.Root{App: app},
+
+			// Toast stack
+			ui.Toasts{Toaster: app.Toasts, Polite: true},
+		},
+	}
+}
+
+// TrayIcon returns a clean SVG icon for the desktop menu bar / system tray.
+func TrayIcon() *core.SVG {
+	return lucide.Terminal()
+}

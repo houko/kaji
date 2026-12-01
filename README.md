@@ -1,0 +1,54 @@
+# Kaji
+
+Kaji is a cross-platform native refactor of [Paseo](https://github.com/getpaseo/paseo) built in Go with [NSGo](https://github.com/nsgo-dev/nsgo).
+
+Run, monitor, and orchestrate local and remote AI coding agents (**Claude Code**, **Codex**, **GitHub Copilot**, **OpenCode**, **Pi**, **Cursor**, **Gemini CLI**, custom **ACP** providers, and a built-in **Demo** agent) from a single native interface on macOS, Windows, Linux, iOS, Android, Web, and CLI.
+
+## Architecture
+
+- **`main.go` & `internal/ui/`** — Native cross-platform NSGo app:
+  - Responsive desktop (`>= 600pt`) and compact mobile (`< 600pt`) shells
+  - Left sidebar with multi-host switcher, workspace labels, git diff stats, status dots, context menus, and Command Center (`⌘K`)
+  - Split/tabbed workspace panes:
+    - **Agent Chat** (`ui/chat` + streaming Markdown/Mermaid/Math `ui.TextView`, collapsible reasoning, normalized tool cards, interactive permission prompts, prompt queue, rewind, fork, `@file` mentions, slash commands)
+    - **Terminal** (`ui/terminal` powered by `libghostty-vt` over binary WebSocket PTY frames)
+    - **Code Editor** (`ui/editor` with reactive syntax highlighting, dirty tracking, save/revert)
+    - **Diff & Review** (`ui/diff` with Working Tree / Staged / Branch diff modes, Unified/Split reactive toggle, stage/commit, inline review annotations sent to the active agent)
+    - **Git & Pull Requests** (`ui/commitgraph`, branch switcher, pull/push, PR creation & merge via `gh`)
+    - **In-App Browser** (`core.WebView` with mobile viewport emulation and quick localhost service port links)
+    - **Scripts** (auto-discovered from `kaji.yaml`, `paseo.json`, `package.json`, `go.mod` with port allocation and live logs)
+  - Right Explorer sidebar (`Files`, `Changes`, `Scripts`)
+  - Full secondary screens: **Projects**, **Schedules**, **Sessions**, **Plugins**, and **Settings** (General, Appearance, Hosts + E2EE Relay + QR Pairing, Providers + Custom ACP, Keyboard Shortcuts)
+  - Tri-lingual ICU localization (`en`, `zh-Hans`, `ja`)
+- **`pkg/protocol/`** — Paseo-compatible WebSocket wire protocol (JSON text envelopes + binary terminal & file transfer frames)
+- **`pkg/relay/`** — End-to-end encrypted relay crypto (`Noise_NK_25519_ChaChaPoly_SHA256` + legacy NaCl `box` fallback + `kaji://pair` QR offer encoding)
+- **`pkg/daemon/`** — Pure-Go self-hosted daemon:
+  - SQLite (`modernc.org/sqlite`) owned agent timelines, directory sync sequences, workspace labels, schedules, and plugins
+  - Multi-provider agent runtime (`claude`, `codex`, `acp`, `demo`) with permission flow, prompt queueing, rewind, and fork
+  - Built-in MCP orchestration server (`/mcp/agents`) via `github.com/modelcontextprotocol/go-sdk`
+  - Real PTY terminal manager (`creack/pty`), Git/worktree service, workspace file explorer, script runner, and cron scheduler
+- **`pkg/client/`** — Cross-platform Go SDK & WebSocket driver (including `TerminalConn` adapting binary terminal frames to `io.ReadWriteCloser`)
+- **`cmd/kaji/`** — Docker-style CLI (`kaji run`, `kaji ls`, `kaji send`, `kaji stop`, `kaji wait`, `kaji logs`, `kaji daemon run|status|pair|set-password`, `kaji project`, `kaji workspace`, `kaji terminal`, `kaji schedule`, `kaji provider`, `kaji permit`, `kaji plugin`)
+
+## Development
+
+```sh
+# Run the native app (auto-starts embedded local daemon on desktop)
+go tool nsgo dev
+
+# Run in the browser (WebAssembly)
+go tool nsgo dev -target web
+
+# Run all headless unit + UI E2E tests
+go tool nsgo test
+
+# Run tests in a real native macOS window
+go tool nsgo test -target macos
+
+# Vet all configured targets
+go tool nsgo check
+
+# Run the standalone daemon / CLI
+go run ./cmd/kaji daemon run
+go run ./cmd/kaji run --provider demo --wait "Summarize this repository"
+```

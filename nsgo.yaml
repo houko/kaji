@@ -12,6 +12,7 @@ build:
 i18n:
   dir: locales
   source: en
+  coverage: off
 
 url_schemes: [kaji, paseo]
 

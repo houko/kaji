@@ -33,7 +33,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		}
 	}
 
-	filteredWorkspaces := core.NewMemo(cx, func() []protocol.Workspace {
+	filteredWorkspaces := core.NewMemoFunc(cx, func() []protocol.Workspace {
 		all := app.Workspaces.Get()
 		query := strings.ToLower(strings.TrimSpace(app.SidebarFilter.Get()))
 		labelID := app.SelectedLabelID.Get()
@@ -57,7 +57,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			}
 		}
 		return append(pinned, regular...)
-	})
+	}, nil)
 
 	return core.View{
 		TestID: "left-sidebar",
@@ -80,7 +80,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 				Style: core.Style{
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
-					JustifyContent: core.JustifyBetween,
+					JustifyContent: core.JustifySpaceBetween,
 					Padding:        core.Edges{Top: 12, Right: 10, Bottom: 8, Left: 14},
 					FlexShrink:     core.NoShrink,
 				},
@@ -100,7 +100,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 								Children: []core.Node{
 									core.Text{
 										Content: "K",
-										Style:   core.Style{FontSize: 12, FontWeight: core.FontSemiBold, Color: core.RGB(0xffffff)},
+										Style:   core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, Color: core.RGB(0xffffff)},
 									},
 								},
 							},
@@ -240,7 +240,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 				},
 				Children: []core.Node{
 					navItem(cx, app, state.NavProjects, lucide.FolderGit2, func() string { return locales.NavProjects(cx) }, "nav-projects", selectNav),
-					navItem(cx, app, state.NavSessions, lucide.History, func() string { return locales.NavSessions(cx) }, "nav-sessions", selectNav),
+					navItem(cx, app, state.NavSessions, lucide.ClockFading, func() string { return locales.NavSessions(cx) }, "nav-sessions", selectNav),
 					navItem(cx, app, state.NavSchedules, lucide.Clock, func() string { return locales.NavSchedules(cx) }, "nav-schedules", selectNav),
 					navItem(cx, app, state.NavPlugins, lucide.Puzzle, func() string { return locales.NavPlugins(cx) }, "nav-plugins", selectNav),
 					navItem(cx, app, state.NavSettings, lucide.Settings, func() string { return locales.NavSettings(cx) }, "nav-settings", selectNav),
@@ -345,7 +345,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		},
 		StyleFunc: func() core.Style {
 			if isSelected() {
-				return core.Style{Background: colors.Selection()}
+				return core.Style{Background: colors.Now().Selection}
 			}
 			return core.Style{}
 		},
@@ -377,7 +377,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 							}
 							return strings.ToUpper(string([]rune(t)[0]))
 						},
-						Style: core.Style{FontSize: 11, FontWeight: core.FontSemiBold, Color: core.RGB(0xffffff)},
+						Style: core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Color: core.RGB(0xffffff)},
 					},
 				},
 			},
@@ -467,41 +467,41 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 
 	return ui.ContextMenu{
 		Trigger: row,
-		Items: func() []core.Node {
-			w := item()
-			pinLabel := locales.ActionPin(cx)
-			if w.Pinned {
-				pinLabel = locales.ActionUnpin(cx)
-			}
-			return []core.Node{
-				ui.MenuItem{
-					Text: pinLabel,
-					Icon: lucide.Pin,
-					OnSelect: func() {
-						cl := app.Client()
-						if cl == nil {
-							return
-						}
-						go func() {
-							ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-							defer cancel()
-							_, _ = cl.PinWorkspace(ctx, w.ID, !w.Pinned)
-						}()
-					},
+		Children: []core.Node{
+			ui.MenuItem{
+				TextFunc: func() string {
+					if item().Pinned {
+						return locales.ActionUnpin(cx)
+					}
+					return locales.ActionPin(cx)
 				},
-				ui.MenuItem{
-					Text: locales.AgentArchive(cx),
-					Icon: lucide.Archive,
-					OnSelect: func() {
-						if w.CheckoutStatus != nil && w.CheckoutStatus.Dirty {
-							cp := w
-							app.ArchiveConfirmWS.Set(&cp)
-							return
-						}
-						archiveWorkspaceNow(app, w, false)
-					},
+				Icon: lucide.Pin,
+				OnSelect: func() {
+					w := item()
+					cl := app.Client()
+					if cl == nil {
+						return
+					}
+					go func() {
+						ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+						defer cancel()
+						_, _ = cl.PinWorkspace(ctx, w.ID, !w.Pinned)
+					}()
 				},
-			}
+			},
+			ui.MenuItem{
+				TextFunc: func() string { return locales.AgentArchive(cx) },
+				Icon:     lucide.Archive,
+				OnSelect: func() {
+					w := item()
+					if w.CheckoutStatus != nil && w.CheckoutStatus.Dirty {
+						cp := w
+						app.ArchiveConfirmWS.Set(&cp)
+						return
+					}
+					archiveWorkspaceNow(app, w, false)
+				},
+			},
 		},
 	}
 }
@@ -551,7 +551,7 @@ func navItem(cx *core.Scope, app *state.AppState, sec state.NavSection, icon fun
 		},
 		StyleFunc: func() core.Style {
 			if selected() {
-				return core.Style{Background: colors.Selection(), Color: colors.Text()}
+				return core.Style{Background: colors.Now().Selection, Color: colors.Text()}
 			}
 			return core.Style{Color: colors.Muted()}
 		},
@@ -588,7 +588,7 @@ func hostFooter(cx *core.Scope, app *state.AppState) core.Node {
 		Style: core.Style{
 			Direction:      core.Row,
 			AlignItems:     core.AlignCenter,
-			JustifyContent: core.JustifyBetween,
+			JustifyContent: core.JustifySpaceBetween,
 			Padding:        core.Symmetric(8, 10),
 			Borders:        core.Edges{Top: 1},
 			FlexShrink:     core.NoShrink,

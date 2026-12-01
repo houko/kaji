@@ -87,11 +87,11 @@ type AppState struct {
 	opts   BootOptions
 
 	// Preferences (persisted via NSGo Storage)
-	AppearancePref *core.Signal[string] // "system" | "light" | "dark"
-	LanguagePref   *core.Signal[string] // "" | "en" | "zh-Hans" | "ja"
-	InterfaceSize  *core.Signal[int]
-	CodeSize       *core.Signal[int]
-	EnterToSend    *core.Signal[bool]
+	AppearancePref *core.Persisted[string] // "system" | "light" | "dark"
+	LanguagePref   *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
+	InterfaceSize  *core.Persisted[int]
+	CodeSize       *core.Persisted[int]
+	EnterToSend    *core.Persisted[bool]
 
 	// Shell & Navigation
 	ActiveNav        *core.Signal[NavSection]
@@ -178,11 +178,11 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		Scope:               cx,
 		Toasts:              ui.NewToaster(cx),
 		opts:                opts,
-		AppearancePref:      core.NewPersisted(cx, "kaji.appearance", "system"),
-		LanguagePref:        core.NewPersisted(cx, "kaji.language", ""),
-		InterfaceSize:       core.NewPersisted(cx, "kaji.interfaceSize", 14),
-		CodeSize:            core.NewPersisted(cx, "kaji.codeSize", 13),
-		EnterToSend:         core.NewPersisted(cx, "kaji.enterToSend", true),
+		AppearancePref:      core.NewPersisted(cx, "kaji.appearance", "system", core.PersistOptions{}),
+		LanguagePref:        core.NewPersisted(cx, "kaji.language", "", core.PersistOptions{}),
+		InterfaceSize:       core.NewPersisted(cx, "kaji.interfaceSize", 14, core.PersistOptions{}),
+		CodeSize:            core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
+		EnterToSend:         core.NewPersisted(cx, "kaji.enterToSend", true, core.PersistOptions{}),
 		ActiveNav:           core.NewSignal(cx, NavWorkspace),
 		SidebarOpen:         core.NewSignal(cx, true),
 		ExplorerOpen:        core.NewSignal(cx, true),
@@ -198,23 +198,23 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ArchiveConfirmWS:    core.NewSignal[*protocol.Workspace](cx, nil),
 		SettingsSection:     core.NewSignal(cx, "general"),
 		SelectedProjID:      core.NewSignal(cx, ""),
-		Hosts:               core.NewSignal(cx, []HostEntry{{ID: "local", Name: "Local", URL: opts.DaemonURL, Color: "indigo", IsLocal: true}}),
+		Hosts:               core.NewSignalFunc(cx, []HostEntry{{ID: "local", Name: "Local", URL: opts.DaemonURL, Color: "indigo", IsLocal: true}}, nil),
 		ActiveHostID:        core.NewSignal(cx, "local"),
 		ConnStatus:          core.NewSignal(cx, "connecting"),
 		ConnError:           core.NewSignal(cx, ""),
 		ServerInfo:          core.NewSignal(cx, protocol.ServerInfoPayload{}),
-		DaemonConfig:        core.NewSignal(cx, protocol.DaemonConfig{}),
+		DaemonConfig:        core.NewSignalFunc(cx, protocol.DaemonConfig{}, nil),
 		PairingOffer:        core.NewSignal[*protocol.PairingOffer](cx, nil),
 		PairingLink:         core.NewSignal(cx, ""),
-		Projects:            core.NewSignal(cx, []protocol.Project(nil)),
-		Workspaces:          core.NewSignal(cx, []protocol.Workspace(nil)),
-		Labels:              core.NewSignal(cx, []protocol.WorkspaceLabel(nil)),
-		Agents:              core.NewSignal(cx, []protocol.AgentSnapshot(nil)),
-		Providers:           core.NewSignal(cx, []protocol.ProviderSnapshotEntry(nil)),
-		Commands:            core.NewSignal(cx, []protocol.SlashCommand(nil)),
-		Schedules:           core.NewSignal(cx, []protocol.Schedule(nil)),
-		Plugins:             core.NewSignal(cx, []protocol.PluginManifest(nil)),
-		Sessions:            core.NewSignal(cx, []protocol.ProviderSessionSummary(nil)),
+		Projects:            core.NewSignalFunc(cx, []protocol.Project(nil), nil),
+		Workspaces:          core.NewSignalFunc(cx, []protocol.Workspace(nil), nil),
+		Labels:              core.NewSignalFunc(cx, []protocol.WorkspaceLabel(nil), nil),
+		Agents:              core.NewSignalFunc(cx, []protocol.AgentSnapshot(nil), nil),
+		Providers:           core.NewSignalFunc(cx, []protocol.ProviderSnapshotEntry(nil), nil),
+		Commands:            core.NewSignalFunc(cx, []protocol.SlashCommand(nil), nil),
+		Schedules:           core.NewSignalFunc(cx, []protocol.Schedule(nil), nil),
+		Plugins:             core.NewSignalFunc(cx, []protocol.PluginManifest(nil), nil),
+		Sessions:            core.NewSignalFunc(cx, []protocol.ProviderSessionSummary(nil), nil),
 		SelectedWorkspaceID: core.NewSignal(cx, ""),
 		SelectedAgentID:     core.NewSignal(cx, ""),
 		ActivePane:          core.NewSignal(cx, PaneChat),
@@ -225,7 +225,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ComposerMode:        core.NewSignal(cx, "default"),
 		ComposerThinking:    core.NewSignal(cx, "medium"),
 		VoiceRecording:      core.NewSignal(cx, false),
-		WorkspaceFiles:      core.NewSignal(cx, []protocol.FileEntry(nil)),
+		WorkspaceFiles:      core.NewSignalFunc(cx, []protocol.FileEntry(nil), nil),
 		OpenFilePath:        core.NewSignal(cx, ""),
 		OpenFileLang:        core.NewSignal(cx, "plaintext"),
 		OpenFileContent:     core.NewSignal(cx, ""),
@@ -233,17 +233,17 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		CheckoutStatus:      core.NewSignal[*protocol.CheckoutStatus](cx, nil),
 		DiffMode:            core.NewSignal(cx, protocol.DiffModeWorkingTree),
 		DiffUnified:         core.NewSignal(cx, false),
-		DiffFiles:           core.NewSignal(cx, []protocol.CheckoutDiffFile(nil)),
+		DiffFiles:           core.NewSignalFunc(cx, []protocol.CheckoutDiffFile(nil), nil),
 		SelectedDiffPath:    core.NewSignal(cx, ""),
-		ReviewComments:      core.NewSignal(cx, []ReviewDraftComment(nil)),
-		GitCommits:          core.NewSignal(cx, []protocol.GitCommit(nil)),
-		GitBranches:         core.NewSignal(cx, []string(nil)),
+		ReviewComments:      core.NewSignalFunc(cx, []ReviewDraftComment(nil), nil),
+		GitCommits:          core.NewSignalFunc(cx, []protocol.GitCommit(nil), nil),
+		GitBranches:         core.NewSignalFunc(cx, []string(nil), nil),
 		BrowserURL:          core.NewSignal(cx, "https://paseo.sh"),
 		BrowserMobileMode:   core.NewSignal(cx, false),
-		WorkspaceScripts:    core.NewSignal(cx, []protocol.ScriptStatus(nil)),
-		Terminals:           core.NewSignal(cx, []protocol.TerminalInfo(nil)),
+		WorkspaceScripts:    core.NewSignalFunc(cx, []protocol.ScriptStatus(nil), nil),
+		Terminals:           core.NewSignalFunc(cx, []protocol.TerminalInfo(nil), nil),
 		ActiveTerminalID:    core.NewSignal(cx, ""),
-		ScheduleRuns:        core.NewSignal(cx, []protocol.ScheduleRun(nil)),
+		ScheduleRuns:        core.NewSignalFunc(cx, []protocol.ScheduleRun(nil), nil),
 		timelines:           make(map[string]*core.Signal[[]protocol.TimelineRow]),
 		liveTerms:           make(map[string]*LiveTerminal),
 	}
@@ -340,6 +340,20 @@ func (s *AppState) Client() *client.Client {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.client
+}
+
+// WaitClient waits up to timeout for an active daemon client connection (used by goroutine actions invoked during startup).
+func (s *AppState) WaitClient(timeout time.Duration) *client.Client {
+	deadline := time.Now().Add(timeout)
+	for {
+		if cl := s.Client(); cl != nil {
+			return cl
+		}
+		if time.Now().After(deadline) {
+			return nil
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 // ConnectHost connects to the given daemon host and hydrates initial state.
@@ -490,7 +504,7 @@ func (s *AppState) TimelineSignal(agentID string) *core.Signal[[]protocol.Timeli
 	if sig, ok := s.timelines[agentID]; ok {
 		return sig
 	}
-	sig := core.NewSignal(s.Scope, []protocol.TimelineRow(nil))
+	sig := core.NewSignalFunc(s.Scope, []protocol.TimelineRow(nil), nil)
 	s.timelines[agentID] = sig
 	return sig
 }
@@ -825,12 +839,12 @@ func (s *AppState) ForkAgent(agentID string, atSeq int64) {
 
 // CreateDemoWorkspace creates a sample directory with real Go code & launches a demo workspace+agent.
 func (s *AppState) CreateDemoWorkspace() {
-	cl := s.Client()
-	if cl == nil {
-		s.NotifyError("Daemon not connected yet")
-		return
-	}
 	go func() {
+		cl := s.WaitClient(5 * time.Second)
+		if cl == nil {
+			s.Scope.Post(func() { s.NotifyError("Daemon not connected yet") })
+			return
+		}
 		dir := filepath.Join(os.TempDir(), "kaji-demo-"+uuid.NewString()[:6])
 		_ = os.MkdirAll(dir, 0o755)
 		_ = os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"Hello from Kaji!\")\n}\n"), 0o644)
@@ -865,12 +879,12 @@ func (s *AppState) CreateDemoWorkspace() {
 
 // CreateWorkspace creates a new workspace (optionally worktree) and selects it.
 func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
-	cl := s.Client()
-	if cl == nil {
-		s.NotifyError("Not connected to daemon")
-		return
-	}
 	go func() {
+		cl := s.WaitClient(5 * time.Second)
+		if cl == nil {
+			s.Scope.Post(func() { s.NotifyError("Not connected to daemon") })
+			return
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		resp, err := cl.CreateWorkspace(ctx, req)

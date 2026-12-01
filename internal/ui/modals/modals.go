@@ -21,7 +21,7 @@ type Root struct {
 }
 
 func (r Root) Render(cx *core.Scope) core.Node {
-	return core.Fragment{
+	return core.Group{
 		commandCenter(cx, r.App),
 		newWorkspaceDialog(cx, r.App),
 		addHostDialog(cx, r.App),
@@ -36,31 +36,31 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 
 		// Quick Actions
 		out = append(out,
-			base.CommandItem{ID: "action:new-workspace", Label: locales.NewWorkspace(cx), Section: "Actions", Icon: lucide.Plus},
-			base.CommandItem{ID: "action:demo-workspace", Label: locales.WelcomeStartDemo(cx), Section: "Actions", Icon: lucide.Sparkles},
-			base.CommandItem{ID: "action:pair-device", Label: locales.HostPair(cx), Section: "Actions", Icon: lucide.QrCode},
-			base.CommandItem{ID: "action:add-host", Label: locales.HostAdd(cx), Section: "Actions", Icon: lucide.Server},
-			base.CommandItem{ID: "action:toggle-explorer", Label: locales.ExplorerToggle(cx), Section: "Actions", Icon: lucide.PanelRight},
+			base.CommandItem{ID: "action:new-workspace", Label: locales.NewWorkspace(cx), Group: "Actions", Icon: lucide.Plus()},
+			base.CommandItem{ID: "action:demo-workspace", Label: locales.WelcomeStartDemo(cx), Group: "Actions", Icon: lucide.Sparkles()},
+			base.CommandItem{ID: "action:pair-device", Label: locales.HostPair(cx), Group: "Actions", Icon: lucide.QrCode()},
+			base.CommandItem{ID: "action:add-host", Label: locales.HostAdd(cx), Group: "Actions", Icon: lucide.Server()},
+			base.CommandItem{ID: "action:toggle-explorer", Label: locales.ExplorerToggle(cx), Group: "Actions", Icon: lucide.PanelRight()},
 		)
 
 		// Navigation
 		out = append(out,
-			base.CommandItem{ID: "nav:projects", Label: locales.NavProjects(cx), Section: "Navigate", Icon: lucide.FolderGit2},
-			base.CommandItem{ID: "nav:sessions", Label: locales.NavSessions(cx), Section: "Navigate", Icon: lucide.History},
-			base.CommandItem{ID: "nav:schedules", Label: locales.NavSchedules(cx), Section: "Navigate", Icon: lucide.Clock},
-			base.CommandItem{ID: "nav:plugins", Label: locales.NavPlugins(cx), Section: "Navigate", Icon: lucide.Puzzle},
-			base.CommandItem{ID: "nav:settings", Label: locales.NavSettings(cx), Section: "Navigate", Icon: lucide.Settings},
+			base.CommandItem{ID: "nav:projects", Label: locales.NavProjects(cx), Group: "Navigate", Icon: lucide.FolderGit2()},
+			base.CommandItem{ID: "nav:sessions", Label: locales.NavSessions(cx), Group: "Navigate", Icon: lucide.ClockFading()},
+			base.CommandItem{ID: "nav:schedules", Label: locales.NavSchedules(cx), Group: "Navigate", Icon: lucide.Clock()},
+			base.CommandItem{ID: "nav:plugins", Label: locales.NavPlugins(cx), Group: "Navigate", Icon: lucide.Puzzle()},
+			base.CommandItem{ID: "nav:settings", Label: locales.NavSettings(cx), Group: "Navigate", Icon: lucide.Settings()},
 		)
 
 		// Panes
 		out = append(out,
-			base.CommandItem{ID: "pane:chat", Label: locales.PaneChat(cx), Section: "Workspace panes", Icon: lucide.MessageSquare},
-			base.CommandItem{ID: "pane:terminal", Label: locales.PaneTerminal(cx), Section: "Workspace panes", Icon: lucide.Terminal},
-			base.CommandItem{ID: "pane:editor", Label: locales.PaneEditor(cx), Section: "Workspace panes", Icon: lucide.FileCode},
-			base.CommandItem{ID: "pane:diff", Label: locales.PaneDiff(cx), Section: "Workspace panes", Icon: lucide.GitCompare},
-			base.CommandItem{ID: "pane:git", Label: locales.PaneGit(cx), Section: "Workspace panes", Icon: lucide.GitBranch},
-			base.CommandItem{ID: "pane:browser", Label: locales.PaneBrowser(cx), Section: "Workspace panes", Icon: lucide.Globe},
-			base.CommandItem{ID: "pane:scripts", Label: locales.PaneScripts(cx), Section: "Workspace panes", Icon: lucide.Play},
+			base.CommandItem{ID: "pane:chat", Label: locales.PaneChat(cx), Group: "Workspace panes", Icon: lucide.MessageSquare()},
+			base.CommandItem{ID: "pane:terminal", Label: locales.PaneTerminal(cx), Group: "Workspace panes", Icon: lucide.Terminal()},
+			base.CommandItem{ID: "pane:editor", Label: locales.PaneEditor(cx), Group: "Workspace panes", Icon: lucide.FileCode()},
+			base.CommandItem{ID: "pane:diff", Label: locales.PaneDiff(cx), Group: "Workspace panes", Icon: lucide.GitCompare()},
+			base.CommandItem{ID: "pane:git", Label: locales.PaneGit(cx), Group: "Workspace panes", Icon: lucide.GitBranch()},
+			base.CommandItem{ID: "pane:browser", Label: locales.PaneBrowser(cx), Group: "Workspace panes", Icon: lucide.Globe()},
+			base.CommandItem{ID: "pane:scripts", Label: locales.PaneScripts(cx), Group: "Workspace panes", Icon: lucide.Play()},
 		)
 
 		// Workspaces
@@ -72,8 +72,8 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 				ID:          "ws:" + w.ID,
 				Label:       w.Title,
 				Description: w.Branch,
-				Section:     locales.NavWorkspaces(cx),
-				Icon:        lucide.Folder,
+				Group:       locales.NavWorkspaces(cx),
+				Icon:        lucide.Folder(),
 			})
 		}
 
@@ -86,8 +86,8 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 				ID:          "agent:" + a.ID,
 				Label:       a.Title,
 				Description: a.Provider + " · " + string(a.Status),
-				Section:     locales.PaneChat(cx),
-				Icon:        lucide.Bot,
+				Group:       locales.PaneChat(cx),
+				Icon:        lucide.Bot(),
 			})
 		}
 		return out
@@ -194,9 +194,8 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{Gap: 12, MinWidth: core.Pt(320)},
 				Children: []core.Node{
-					ui.FormField{
-						LabelFunc: func() string { return locales.ProjectsPath(cx) },
-						Control: core.View{
+					modalField(cx, func() string { return locales.ProjectsPath(cx) }, "",
+						core.View{
 							Style: core.Style{Direction: core.Row, Gap: 6},
 							Children: []core.Node{
 								core.View{
@@ -215,26 +214,23 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 									Text:    "Browse",
 									Variant: ui.ButtonOutline,
 									OnPress: func() {
-										cx.PickDirectory(func(dir core.Directory, ok bool, err error) {
-											if ok && err == nil && dir.Path != "" {
-												pathVal.Set(dir.Path)
+										cx.PickDirectories(core.PickDirectoriesOptions{}, func(dirs []core.Directory, err error) {
+											if err == nil && len(dirs) > 0 && dirs[0].Path != "" {
+												pathVal.Set(dirs[0].Path)
 											}
 										})
 									},
 								},
 							},
-						},
-					},
-					ui.FormField{
-						LabelFunc: func() string { return locales.ProjectsName(cx) },
-						Control: ui.Input{
+						}),
+					modalField(cx, func() string { return locales.ProjectsName(cx) }, "",
+						ui.Input{
 							TestID:      "new-ws-title",
 							Value:       titleVal.Get,
 							OnChange:    titleVal.Set,
 							Placeholder: "Optional workspace title",
 							LabelFunc:   func() string { return locales.ProjectsName(cx) },
-						},
-					},
+						}),
 					ui.FormSection{
 						Children: []core.Node{
 							ui.FormRow{
@@ -251,21 +247,18 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: useWorktree.Get,
 						Then: func(cx *core.Scope) core.Node {
-							return ui.FormField{
-								LabelFunc: func() string { return locales.GitBranch(cx) },
-								Control: ui.Input{
+							return modalField(cx, func() string { return locales.GitBranch(cx) }, "",
+								ui.Input{
 									TestID:      "new-ws-branch",
 									Value:       branchVal.Get,
 									OnChange:    branchVal.Set,
 									Placeholder: "feat/my-task (auto-generated if blank)",
 									LabelFunc:   func() string { return locales.GitBranch(cx) },
-								},
-							}
+								})
 						},
 					},
-					ui.FormField{
-						LabelFunc: func() string { return locales.ComposerProvider(cx) },
-						Control: ui.Select[string]{
+					modalField(cx, func() string { return locales.ComposerProvider(cx) }, "",
+						ui.Select[string]{
 							TestID: "new-ws-provider",
 							Value:  providerVal.Get,
 							OnChange: func(v string) {
@@ -289,19 +282,16 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 								}
 								return out
 							},
-						},
-					},
-					ui.FormField{
-						Label: "Initial prompt (optional)",
-						Control: ui.Input{
+						}),
+					modalField(cx, func() string { return "Initial prompt (optional)" }, "",
+						ui.Input{
 							TestID:      "new-ws-prompt",
 							Value:       promptVal.Get,
 							OnChange:    promptVal.Set,
 							Multiline:   true,
 							Placeholder: "Describe the first task for this workspace's agent...",
 							Label:       "Initial prompt",
-						},
-					},
+						}),
 				},
 			},
 		},
@@ -349,27 +339,22 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{Gap: 12, MinWidth: core.Pt(320)},
 				Children: []core.Node{
-					ui.FormField{
-						LabelFunc: func() string { return locales.ProjectsName(cx) },
-						Control: ui.Input{
+					modalField(cx, func() string { return locales.ProjectsName(cx) }, "",
+						ui.Input{
 							TestID:      "add-host-name",
 							Value:       nameVal.Get,
 							OnChange:    nameVal.Set,
 							Placeholder: "Workstation",
 							LabelFunc:   func() string { return locales.ProjectsName(cx) },
-						},
-					},
-					ui.FormField{
-						LabelFunc: func() string { return locales.SettingsPairingCode(cx) },
-						Error:     errVal.Get,
-						Control: ui.Input{
+						}),
+					modalFieldErr(cx, func() string { return locales.SettingsPairingCode(cx) }, errVal.Get,
+						ui.Input{
 							TestID:      "add-host-url",
 							Value:       urlVal.Get,
 							OnChange:    urlVal.Set,
 							Placeholder: "kaji://pair?offer=... or ws://host:6767/ws",
 							LabelFunc:   func() string { return locales.SettingsPairingCode(cx) },
-						},
-					},
+						}),
 					core.Show{
 						When: func() bool { return cx.Env().CanScanCode() },
 						Then: func(cx *core.Scope) core.Node {
@@ -378,9 +363,9 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 								Icon:     lucide.QrCode,
 								Variant:  ui.ButtonOutline,
 								OnPress: func() {
-									cx.ScanCode(core.ScanCodeOptions{}, func(code core.ScannedCode, ok bool, err error) {
-										if ok && err == nil && code.Value != "" {
-											urlVal.Set(code.Value)
+									cx.ScanCode(core.ScanOptions{}, func(code *core.ScannedCode, err error) {
+										if err == nil && code != nil && code.Text != "" {
+											urlVal.Set(code.Text)
 										}
 									})
 								},
@@ -408,7 +393,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	qrBytes := core.NewMemo(cx, func() []byte {
+	qrBytes := core.NewMemoFunc(cx, func() []byte {
 		link := app.PairingLink.Get()
 		if link == "" {
 			return nil
@@ -418,7 +403,7 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 			return nil
 		}
 		return png
-	})
+	}, nil)
 
 	return ui.Dialog{
 		TestID:    "pair-device-dialog",
@@ -477,7 +462,7 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 				Variant:  ui.ButtonSecondary,
 				OnPress: func() {
 					if link := app.PairingLink.GetUntracked(); link != "" {
-						cx.WriteClipboard(link)
+						cx.SetClipboard(link)
 						app.NotifyInfo("Copied pairing link")
 					}
 				},
@@ -505,12 +490,13 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 		Actions: []ui.AlertAction{
 			{
 				TextFunc: func() string { return locales.ActionCancel(cx) },
-				Role:     ui.AlertCancel,
+				Role:     core.AlertCancel,
 				OnPress:  func() { app.ArchiveConfirmWS.Set(nil) },
 			},
 			{
 				TextFunc: func() string { return locales.AgentArchive(cx) },
-				Role:     ui.AlertDestructive,
+				Role:     core.AlertDestructive,
+				Variant:  ui.ButtonDanger,
 				OnPress: func() {
 					w := app.ArchiveConfirmWS.GetUntracked()
 					app.ArchiveConfirmWS.Set(nil)
@@ -526,6 +512,34 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 						defer cancel()
 						_, _ = cl.ArchiveWorkspace(ctx, w.ID, w.Kind == protocol.WorkspaceKindWorktree, true)
 					}()
+				},
+			},
+		},
+	}
+}
+
+func modalField(cx *core.Scope, label func() string, _ string, control core.Node) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{
+		Style: core.Style{Gap: 5},
+		Children: []core.Node{
+			ui.Textf(label, 12.5, ui.Medium, colors.Text),
+			control,
+		},
+	}
+}
+
+func modalFieldErr(cx *core.Scope, label func() string, errFn func() string, control core.Node) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{
+		Style: core.Style{Gap: 5},
+		Children: []core.Node{
+			ui.Textf(label, 12.5, ui.Medium, colors.Text),
+			control,
+			core.Show{
+				When: func() bool { return errFn() != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.Textf(errFn, 12, ui.Regular, colors.Danger)
 				},
 			},
 		},

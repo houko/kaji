@@ -1,0 +1,159 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/pkg/daemon/server"
+)
+
+func TestMain(m *testing.M) {
+	nsgotest.Main(m)
+}
+
+func startTestApp(t *testing.T, w, h core.Points) (*nsgotest.App, *server.Daemon) {
+	t.Helper()
+	d, err := server.Start(server.Options{
+		HomeDir:    t.TempDir(),
+		ListenAddr: "127.0.0.1:0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, state.BootOptions{
+			DaemonURL:      d.WSURL(),
+			AutoStartLocal: false,
+		})
+	}, nsgotest.Size(w, h), nsgotest.Idiom(core.IdiomDesktop))
+	return app, d
+}
+
+func TestKajiDesktopFullWorkflow(t *testing.T) {
+	app, _ := startTestApp(t, 1280, 820)
+
+	// 1. Welcome screen renders before any workspace is created.
+	app.WaitFor("id:welcome-screen", 3*time.Second)
+
+	// 2. Click "Try interactive demo workspace" -> creates real workspace, files, and runs demo agent.
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+
+	// 3. Open a file from the right Explorer sidebar into the Editor pane.
+	app.WaitFor("id:explorer-file-main.go", 3*time.Second)
+	app.Press("id:explorer-file-main.go")
+	app.WaitFor("id:pane-editor", 3*time.Second)
+	app.Find("id:code-editor")
+
+	// 4. Switch to Diff pane and toggle Unified vs Split reactively.
+	app.Press("id:tab-diff")
+	app.WaitFor("id:pane-diff", 3*time.Second)
+	app.Press("id:diff-toggle-unified")
+	app.Settle()
+
+	// 5. Switch to Git, Browser, Scripts, and Terminal panes.
+	app.Press("id:tab-git")
+	app.WaitFor("id:pane-git", 3*time.Second)
+
+	app.Press("id:tab-browser")
+	app.WaitFor("id:pane-browser", 3*time.Second)
+
+	app.Press("id:tab-scripts")
+	app.WaitFor("id:pane-scripts", 3*time.Second)
+
+	// 6. Toggle split pane side-by-side.
+	app.Press("id:tab-chat")
+	app.WaitFor("id:pane-chat", 3*time.Second)
+	app.Press("id:btn-split-pane")
+	app.WaitFor("id:split-pane-host", 3*time.Second)
+	app.Press("id:btn-split-pane")
+	app.WaitForGone("id:split-pane-host", 2*time.Second)
+
+	// 7. Open Command Center via shortcut and navigate to Settings.
+	app.Key("mod+k")
+	app.WaitFor("id:command-center-palette", 3*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:command-center-palette", 2*time.Second)
+
+	// 8. Visit Projects, Schedules, Sessions, Plugins, and Settings screens.
+	app.Press("id:nav-projects")
+	app.WaitFor("id:screen-projects", 3*time.Second)
+
+	app.Press("id:nav-schedules")
+	app.WaitFor("id:screen-schedules", 3*time.Second)
+	app.Press("id:schedules-new-btn")
+	app.Type("id:sched-name", "Nightly audit")
+	app.Type("id:sched-prompt", "Check dependencies")
+	app.Press("id:sched-create-submit")
+	app.WaitFor("text:Nightly audit", 3*time.Second)
+
+	app.Press("id:nav-sessions")
+	app.WaitFor("id:screen-sessions", 3*time.Second)
+
+	app.Press("id:nav-plugins")
+	app.WaitFor("id:screen-plugins", 3*time.Second)
+
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-providers")
+	app.WaitFor("text:Claude Code", 3*time.Second)
+	app.Press("id:settings-nav-hosts")
+	app.WaitFor("text:End-to-end encrypted relay", 3*time.Second)
+
+	// 9. Open Pair Device QR modal.
+	app.Press("id:btn-pair-device")
+	app.WaitFor("id:pair-device-dialog", 3*time.Second)
+}
+
+func TestKajiAgentPermissionPromptFlow(t *testing.T) {
+	app, _ := startTestApp(t, 1200, 800)
+
+	// Create a workspace via New Workspace dialog.
+	workDir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(workDir, "app.go"), []byte("package app\n"), 0o644)
+
+	app.WaitFor("id:welcome-open-project", 3*time.Second)
+	app.Press("id:welcome-open-project")
+	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
+	app.Type("id:new-ws-path", workDir)
+	app.Type("id:new-ws-title", "PermTest")
+	app.Type("id:new-ws-prompt", "Run shell verification with permission")
+	app.Press("id:new-ws-submit")
+
+	// Wait for permission prompt card and click Allow once.
+	app.WaitFor("id:permission-bar", 5*time.Second)
+	app.Press("id:perm-allow-once")
+	app.WaitForGone("id:permission-bar", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+}
+
+func TestKajiCompactMobileLayout(t *testing.T) {
+	d, err := server.Start(server.Options{
+		HomeDir:    t.TempDir(),
+		ListenAddr: "127.0.0.1:0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, state.BootOptions{
+			DaemonURL:      d.WSURL(),
+			AutoStartLocal: false,
+		})
+	}, nsgotest.Size(390, 844))
+
+	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+}
