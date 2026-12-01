@@ -1,0 +1,972 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/yldm/kaji/pkg/daemon/providers"
+	"github.com/yldm/kaji/pkg/daemon/store"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// Listener receives real-time agent lifecycle updates and stream events.
+type Listener struct {
+	OnAgentUpdate func(snap protocol.AgentSnapshot)
+	OnStreamEvent func(ev protocol.AgentStreamEvent)
+	OnDeleted     func(agentID string)
+}
+
+type liveAgent struct {
+	mu           sync.Mutex
+	snap         protocol.AgentSnapshot
+	cancelTurn   context.CancelFunc
+	permWaiters  map[string]chan protocol.PermissionDecision
+	finishChans  []chan struct{}
+	alwaysAllow  map[string]bool
+}
+
+// Manager owns the lifecycle state machine, timeline persistence, permission prompts,
+// prompt queues, and event fan-out for all coding agents on the daemon.
+type Manager struct {
+	mu        sync.RWMutex
+	store     *store.Store
+	registry  *providers.Registry
+	agents    map[string]*liveAgent
+	listeners map[string]Listener
+}
+
+func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
+	m := &Manager{
+		store:     st,
+		registry:  reg,
+		agents:    make(map[string]*liveAgent),
+		listeners: make(map[string]Listener),
+	}
+	existing, err := st.ListAgents("", true)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range existing {
+		// Any agent left "running" or "initializing" before a daemon restart settles to idle.
+		if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
+			a.Status = protocol.AgentStatusIdle
+			a.ActiveTurnID = ""
+			a.PendingPermissions = nil
+			a, _ = st.SaveAgent(a)
+		}
+		m.agents[a.ID] = &liveAgent{
+			snap:        a,
+			permWaiters: make(map[string]chan protocol.PermissionDecision),
+			alwaysAllow: make(map[string]bool),
+		}
+	}
+	return m, nil
+}
+
+func (m *Manager) Subscribe(id string, l Listener) func() {
+	m.mu.Lock()
+	m.listeners[id] = l
+	m.mu.Unlock()
+	return func() {
+		m.mu.Lock()
+		delete(m.listeners, id)
+		m.mu.Unlock()
+	}
+}
+
+func (m *Manager) broadcastUpdate(snap protocol.AgentSnapshot) {
+	m.mu.RLock()
+	ls := make([]Listener, 0, len(m.listeners))
+	for _, l := range m.listeners {
+		if l.OnAgentUpdate != nil {
+			ls = append(ls, l)
+		}
+	}
+	m.mu.RUnlock()
+	for _, l := range ls {
+		l.OnAgentUpdate(snap)
+	}
+}
+
+func (m *Manager) broadcastStream(ev protocol.AgentStreamEvent) {
+	m.mu.RLock()
+	ls := make([]Listener, 0, len(m.listeners))
+	for _, l := range m.listeners {
+		if l.OnStreamEvent != nil {
+			ls = append(ls, l)
+		}
+	}
+	m.mu.RUnlock()
+	for _, l := range ls {
+		l.OnStreamEvent(ev)
+	}
+}
+
+func (m *Manager) broadcastDeleted(agentID string) {
+	m.mu.RLock()
+	ls := make([]Listener, 0, len(m.listeners))
+	for _, l := range m.listeners {
+		if l.OnDeleted != nil {
+			ls = append(ls, l)
+		}
+	}
+	m.mu.RUnlock()
+	for _, l := range ls {
+		l.OnDeleted(agentID)
+	}
+}
+
+func (m *Manager) List(workspaceID string, includeArchived bool) []protocol.AgentSnapshot {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []protocol.AgentSnapshot
+	for _, la := range m.agents {
+		la.mu.Lock()
+		s := la.snap
+		la.mu.Unlock()
+		if workspaceID != "" && s.WorkspaceID != workspaceID {
+			continue
+		}
+		if !includeArchived && s.Archived {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func (m *Manager) Get(id string) (protocol.AgentSnapshot, bool) {
+	m.mu.RLock()
+	la, ok := m.agents[id]
+	m.mu.RUnlock()
+	if !ok {
+		return protocol.AgentSnapshot{}, false
+	}
+	la.mu.Lock()
+	defer la.mu.Unlock()
+	return la.snap, true
+}
+
+// Create registers a new managed agent and optionally launches its first turn asynchronously.
+func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapshot, error) {
+	providerID := req.Config.Provider
+	if providerID == "" {
+		providerID = "demo"
+	}
+	if _, ok := m.registry.Get(providerID); !ok {
+		return protocol.AgentSnapshot{}, fmt.Errorf("unknown provider %q", providerID)
+	}
+	title := strings.TrimSpace(req.Config.Title)
+	if title == "" {
+		title = deriveAgentTitle(req.Prompt)
+	}
+	mode := req.Config.Mode
+	if mode == "" {
+		mode = "default"
+	}
+	snap := protocol.AgentSnapshot{
+		ID:             "ag-" + uuid.NewString()[:8],
+		WorkspaceID:    req.WorkspaceID,
+		Cwd:            req.Cwd,
+		Title:          title,
+		Provider:       providerID,
+		Model:          req.Config.Model,
+		Mode:           mode,
+		ThinkingOption: req.Config.ThinkingOption,
+		Status:         protocol.AgentStatusIdle,
+		ParentAgentID:  req.Config.ParentAgentID,
+		Persistence:    req.ResumeFrom,
+		Labels:         req.Config.Labels,
+		Epoch:          1,
+		CreatedAt:      time.Now().UTC(),
+		UpdatedAt:      time.Now().UTC(),
+	}
+	saved, err := m.store.SaveAgent(snap)
+	if err != nil {
+		return protocol.AgentSnapshot{}, err
+	}
+	la := &liveAgent{
+		snap:        saved,
+		permWaiters: make(map[string]chan protocol.PermissionDecision),
+		alwaysAllow: make(map[string]bool),
+	}
+	m.mu.Lock()
+	m.agents[saved.ID] = la
+	m.mu.Unlock()
+	m.broadcastUpdate(saved)
+
+	if strings.TrimSpace(req.Prompt) != "" {
+		if _, err := m.SendMessage(protocol.SendAgentMessageRequest{
+			AgentID:     saved.ID,
+			Text:        req.Prompt,
+			Attachments: req.Attachments,
+		}); err != nil {
+			return saved, err
+		}
+		saved, _ = m.Get(saved.ID)
+	}
+	return saved, nil
+}
+
+// SendMessage appends a user prompt to the timeline and starts a turn, or queues it if running.
+func (m *Manager) SendMessage(req protocol.SendAgentMessageRequest) (protocol.AgentSnapshot, error) {
+	m.mu.RLock()
+	la, ok := m.agents[req.AgentID]
+	m.mu.RUnlock()
+	if !ok {
+		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", req.AgentID)
+	}
+
+	la.mu.Lock()
+	if la.snap.Status == protocol.AgentStatusClosed {
+		la.mu.Unlock()
+		return protocol.AgentSnapshot{}, errors.New("agent is closed")
+	}
+	if la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing {
+		la.snap.QueuedMessages = append(la.snap.QueuedMessages, protocol.QueuedMessage{
+			ID:          "q-" + uuid.NewString()[:8],
+			Text:        req.Text,
+			Attachments: req.Attachments,
+			CreatedAt:   time.Now().UTC(),
+		})
+		saved, _ := m.store.SaveAgent(la.snap)
+		la.snap = saved
+		la.mu.Unlock()
+		m.broadcastUpdate(saved)
+		return saved, nil
+	}
+
+	if la.snap.Title == "New agent" && strings.TrimSpace(req.Text) != "" {
+		la.snap.Title = deriveAgentTitle(req.Text)
+	}
+	turnID := "turn-" + uuid.NewString()[:8]
+	la.snap.Status = protocol.AgentStatusRunning
+	la.snap.ActiveTurnID = turnID
+	la.snap.LastError = ""
+	la.snap.AttentionRequired = false
+	la.snap.AttentionReason = ""
+	ctx, cancel := context.WithCancel(context.Background())
+	la.cancelTurn = cancel
+	snap := la.snap
+	la.mu.Unlock()
+
+	userRow, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, protocol.TimelineItem{
+		Type:        protocol.TimelineUserMessage,
+		ID:          "msg-" + uuid.NewString()[:8],
+		TurnID:      turnID,
+		Text:        req.Text,
+		Attachments: req.Attachments,
+	})
+	if err == nil {
+		la.mu.Lock()
+		la.snap.LastSequence = userRow.Sequence
+		saved, _ := m.store.SaveAgent(la.snap)
+		la.snap = saved
+		snap = saved
+		la.mu.Unlock()
+		m.broadcastUpdate(snap)
+		m.broadcastStream(protocol.AgentStreamEvent{
+			Type:      protocol.StreamTimeline,
+			AgentID:   snap.ID,
+			TurnID:    turnID,
+			Row:       &userRow,
+			Timestamp: userRow.Timestamp,
+		})
+	}
+
+	go m.executeTurn(ctx, la, turnID, req.Text, req.Attachments)
+	return snap, nil
+}
+
+func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt string, attachments []protocol.AgentAttachment) {
+	la.mu.Lock()
+	snap := la.snap
+	la.mu.Unlock()
+
+	m.broadcastStream(protocol.AgentStreamEvent{
+		Type:      protocol.StreamTurnStarted,
+		AgentID:   snap.ID,
+		TurnID:    turnID,
+		Timestamp: time.Now().UTC(),
+	})
+
+	prov, ok := m.registry.Get(snap.Provider)
+	if !ok {
+		m.finishTurn(la, turnID, nil, fmt.Errorf("provider %q unavailable", snap.Provider))
+		return
+	}
+
+	sink := &managerSink{
+		mgr:     m,
+		la:      la,
+		agentID: snap.ID,
+		epoch:   snap.Epoch,
+		turnID:  turnID,
+		tools:   make(map[string]*protocol.TimelineRow),
+	}
+
+	turnReq := providers.TurnRequest{
+		AgentID:        snap.ID,
+		TurnID:         turnID,
+		Cwd:            snap.Cwd,
+		Prompt:         prompt,
+		Attachments:    attachments,
+		Model:          snap.Model,
+		Mode:           snap.Mode,
+		ThinkingOption: snap.ThinkingOption,
+		Resume:         snap.Persistence,
+		AskPermission: func(pctx context.Context, permReq protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+			return m.requestPermission(pctx, la, permReq)
+		},
+	}
+
+	res, err := prov.RunTurn(ctx, turnReq, sink)
+	sink.finalize()
+	m.finishTurn(la, turnID, &res, err)
+}
+
+func (m *Manager) requestPermission(ctx context.Context, la *liveAgent, req protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+	la.mu.Lock()
+	if la.alwaysAllow[req.ToolName] {
+		la.mu.Unlock()
+		return protocol.PermissionAllowAlways, nil
+	}
+	ch := make(chan protocol.PermissionDecision, 1)
+	la.permWaiters[req.ID] = ch
+	la.snap.PendingPermissions = append(la.snap.PendingPermissions, req)
+	la.snap.AttentionRequired = true
+	la.snap.AttentionReason = "permission:" + req.ToolName
+	saved, _ := m.store.SaveAgent(la.snap)
+	la.snap = saved
+	la.mu.Unlock()
+
+	m.broadcastUpdate(saved)
+	m.broadcastStream(protocol.AgentStreamEvent{
+		Type:       protocol.StreamPermissionRequested,
+		AgentID:    saved.ID,
+		Permission: &req,
+		Timestamp:  time.Now().UTC(),
+	})
+
+	select {
+	case <-ctx.Done():
+		m.clearPendingPermission(la, req.ID, "canceled")
+		return protocol.PermissionDeny, ctx.Err()
+	case dec := <-ch:
+		if dec == protocol.PermissionAllowAlways {
+			la.mu.Lock()
+			la.alwaysAllow[req.ToolName] = true
+			la.mu.Unlock()
+		}
+		return dec, nil
+	}
+}
+
+func (m *Manager) clearPendingPermission(la *liveAgent, permID, decision string) {
+	la.mu.Lock()
+	delete(la.permWaiters, permID)
+	next := la.snap.PendingPermissions[:0]
+	for _, p := range la.snap.PendingPermissions {
+		if p.ID != permID {
+			next = append(next, p)
+		}
+	}
+	la.snap.PendingPermissions = next
+	if len(next) == 0 {
+		la.snap.AttentionRequired = false
+		la.snap.AttentionReason = ""
+	}
+	saved, _ := m.store.SaveAgent(la.snap)
+	la.snap = saved
+	la.mu.Unlock()
+	m.broadcastUpdate(saved)
+}
+
+// ResolvePermission delivers the user's permission decision to a paused turn.
+func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) error {
+	m.mu.RLock()
+	la, ok := m.agents[req.AgentID]
+	m.mu.RUnlock()
+	if !ok {
+		return fmt.Errorf("agent %q not found", req.AgentID)
+	}
+	la.mu.Lock()
+	ch, ok := la.permWaiters[req.PermissionID]
+	la.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("permission %q not pending", req.PermissionID)
+	}
+	m.clearPendingPermission(la, req.PermissionID, string(req.Decision))
+	m.broadcastStream(protocol.AgentStreamEvent{
+		Type:    protocol.StreamPermissionResolved,
+		AgentID: req.AgentID,
+		Permission: &protocol.AgentPermissionRequest{
+			ID:       req.PermissionID,
+			AgentID:  req.AgentID,
+			Resolved: true,
+			Decision: string(req.Decision),
+		},
+		Timestamp: time.Now().UTC(),
+	})
+	select {
+	case ch <- req.Decision:
+	default:
+	}
+	return nil
+}
+
+func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnResult, turnErr error) {
+	var nextQueued *protocol.QueuedMessage
+
+	la.mu.Lock()
+	la.cancelTurn = nil
+	la.snap.ActiveTurnID = ""
+	la.snap.PendingPermissions = nil
+	la.snap.AttentionRequired = false
+	if res != nil {
+		if res.Persistence != nil {
+			la.snap.Persistence = res.Persistence
+		}
+		if res.Usage != nil {
+			la.snap.Usage = res.Usage
+		}
+	}
+	switch {
+	case errors.Is(turnErr, context.Canceled):
+		la.snap.Status = protocol.AgentStatusIdle
+	case turnErr != nil:
+		la.snap.Status = protocol.AgentStatusError
+		la.snap.LastError = turnErr.Error()
+	default:
+		la.snap.Status = protocol.AgentStatusIdle
+		la.snap.LastError = ""
+		if len(la.snap.QueuedMessages) > 0 {
+			q := la.snap.QueuedMessages[0]
+			la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
+			nextQueued = &q
+		}
+	}
+	saved, _ := m.store.SaveAgent(la.snap)
+	la.snap = saved
+	waiters := la.finishChans
+	la.finishChans = nil
+	la.mu.Unlock()
+
+	if turnErr != nil && !errors.Is(turnErr, context.Canceled) {
+		errRow, err := m.store.AppendTimelineRow(saved.ID, saved.Epoch, protocol.TimelineItem{
+			Type:   protocol.TimelineError,
+			TurnID: turnID,
+			Text:   turnErr.Error(),
+		})
+		if err == nil {
+			m.broadcastStream(protocol.AgentStreamEvent{
+				Type:      protocol.StreamTimeline,
+				AgentID:   saved.ID,
+				TurnID:    turnID,
+				Row:       &errRow,
+				Timestamp: errRow.Timestamp,
+			})
+		}
+		m.broadcastStream(protocol.AgentStreamEvent{
+			Type:      protocol.StreamTurnFailed,
+			AgentID:   saved.ID,
+			TurnID:    turnID,
+			Error:     turnErr.Error(),
+			Timestamp: time.Now().UTC(),
+		})
+	} else if errors.Is(turnErr, context.Canceled) {
+		m.broadcastStream(protocol.AgentStreamEvent{
+			Type:      protocol.StreamTurnCanceled,
+			AgentID:   saved.ID,
+			TurnID:    turnID,
+			Timestamp: time.Now().UTC(),
+		})
+	} else {
+		var u *protocol.AgentUsage
+		if res != nil {
+			u = res.Usage
+		}
+		m.broadcastStream(protocol.AgentStreamEvent{
+			Type:      protocol.StreamTurnCompleted,
+			AgentID:   saved.ID,
+			TurnID:    turnID,
+			Usage:     u,
+			Timestamp: time.Now().UTC(),
+		})
+	}
+
+	m.broadcastUpdate(saved)
+	for _, ch := range waiters {
+		close(ch)
+	}
+
+	if nextQueued != nil {
+		_, _ = m.SendMessage(protocol.SendAgentMessageRequest{
+			AgentID:     saved.ID,
+			Text:        nextQueued.Text,
+			Attachments: nextQueued.Attachments,
+		})
+	}
+}
+
+// Abort cancels a running turn.
+func (m *Manager) Abort(agentID string) error {
+	m.mu.RLock()
+	la, ok := m.agents[agentID]
+	m.mu.RUnlock()
+	if !ok {
+		return fmt.Errorf("agent %q not found", agentID)
+	}
+	la.mu.Lock()
+	cancel := la.cancelTurn
+	la.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	return nil
+}
+
+// Update modifies title, provider, model, mode, or thinking option on an agent.
+func (m *Manager) Update(req protocol.UpdateAgentRequest) (protocol.AgentSnapshot, error) {
+	m.mu.RLock()
+	la, ok := m.agents[req.AgentID]
+	m.mu.RUnlock()
+	if !ok {
+		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", req.AgentID)
+	}
+	la.mu.Lock()
+	oldProvider := la.snap.Provider
+	if req.Title != "" {
+		la.snap.Title = req.Title
+	}
+	if req.Provider != "" && req.Provider != oldProvider {
+		if _, exists := m.registry.Get(req.Provider); !exists {
+			la.mu.Unlock()
+			return protocol.AgentSnapshot{}, fmt.Errorf("unknown provider %q", req.Provider)
+		}
+		la.snap.Provider = req.Provider
+		la.snap.Persistence = nil
+	}
+	if req.Model != "" {
+		la.snap.Model = req.Model
+	}
+	if req.Mode != "" {
+		la.snap.Mode = req.Mode
+	}
+	if req.ThinkingOption != "" {
+		la.snap.ThinkingOption = req.ThinkingOption
+	}
+	saved, err := m.store.SaveAgent(la.snap)
+	if err == nil {
+		la.snap = saved
+	}
+	la.mu.Unlock()
+	if err != nil {
+		return protocol.AgentSnapshot{}, err
+	}
+	if req.Provider != "" && req.Provider != oldProvider {
+		row, rerr := m.store.AppendTimelineRow(saved.ID, saved.Epoch, protocol.TimelineItem{
+			Type:         protocol.TimelineProviderSwitch,
+			FromProvider: oldProvider,
+			ToProvider:   req.Provider,
+			Text:         fmt.Sprintf("Switched provider from %s to %s", oldProvider, req.Provider),
+		})
+		if rerr == nil {
+			m.broadcastStream(protocol.AgentStreamEvent{
+				Type:      protocol.StreamTimeline,
+				AgentID:   saved.ID,
+				Row:       &row,
+				Timestamp: row.Timestamp,
+			})
+		}
+	}
+	m.broadcastUpdate(saved)
+	return saved, nil
+}
+
+// Rewind retires timeline entries after toSequence and increments the agent's epoch.
+func (m *Manager) Rewind(req protocol.RewindAgentRequest) (protocol.AgentSnapshot, error) {
+	m.mu.RLock()
+	la, ok := m.agents[req.AgentID]
+	m.mu.RUnlock()
+	if !ok {
+		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", req.AgentID)
+	}
+	if err := m.store.RetireTimelineAfter(req.AgentID, req.ToSequence); err != nil {
+		return protocol.AgentSnapshot{}, err
+	}
+	la.mu.Lock()
+	la.snap.Epoch++
+	saved, err := m.store.SaveAgent(la.snap)
+	if err == nil {
+		la.snap = saved
+	}
+	la.mu.Unlock()
+	if err != nil {
+		return protocol.AgentSnapshot{}, err
+	}
+	m.broadcastUpdate(saved)
+	return saved, nil
+}
+
+// Fork clones an agent's active timeline up to atSequence into a new independent agent.
+func (m *Manager) Fork(req protocol.ForkAgentRequest) (protocol.AgentSnapshot, error) {
+	orig, ok := m.Get(req.AgentID)
+	if !ok {
+		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", req.AgentID)
+	}
+	title := req.Title
+	if title == "" {
+		title = orig.Title + " (fork)"
+	}
+	forked, err := m.Create(protocol.CreateAgentRequest{
+		WorkspaceID: orig.WorkspaceID,
+		Cwd:         orig.Cwd,
+		Config: protocol.AgentConfig{
+			Provider:       orig.Provider,
+			Model:          orig.Model,
+			Mode:           orig.Mode,
+			ThinkingOption: orig.ThinkingOption,
+			Title:          title,
+			ParentAgentID:  orig.ID,
+		},
+	})
+	if err != nil {
+		return protocol.AgentSnapshot{}, err
+	}
+	rows, _, _, err := m.store.FetchTimeline(orig.ID, 0, 1000, false)
+	if err == nil {
+		for _, r := range rows {
+			if req.AtSequence > 0 && r.Sequence > req.AtSequence {
+				break
+			}
+			_, _ = m.store.AppendTimelineRow(forked.ID, 1, r.Item)
+		}
+	}
+	return forked, nil
+}
+
+func (m *Manager) Archive(agentID string, archived bool) (protocol.AgentSnapshot, error) {
+	m.mu.RLock()
+	la, ok := m.agents[agentID]
+	m.mu.RUnlock()
+	if !ok {
+		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", agentID)
+	}
+	la.mu.Lock()
+	la.snap.Archived = archived
+	saved, err := m.store.SaveAgent(la.snap)
+	if err == nil {
+		la.snap = saved
+	}
+	la.mu.Unlock()
+	if err != nil {
+		return protocol.AgentSnapshot{}, err
+	}
+	m.broadcastUpdate(saved)
+	return saved, nil
+}
+
+func (m *Manager) Delete(agentID string) error {
+	_ = m.Abort(agentID)
+	m.mu.Lock()
+	delete(m.agents, agentID)
+	m.mu.Unlock()
+	if err := m.store.DeleteAgent(agentID); err != nil {
+		return err
+	}
+	m.broadcastDeleted(agentID)
+	return nil
+}
+
+// WaitForFinish blocks until an agent settles out of running/initializing or ctx expires.
+func (m *Manager) WaitForFinish(ctx context.Context, agentID string) (protocol.WaitForFinishResponse, error) {
+	m.mu.RLock()
+	la, ok := m.agents[agentID]
+	m.mu.RUnlock()
+	if !ok {
+		return protocol.WaitForFinishResponse{}, fmt.Errorf("agent %q not found", agentID)
+	}
+
+	la.mu.Lock()
+	if la.snap.Status != protocol.AgentStatusRunning && la.snap.Status != protocol.AgentStatusInitializing {
+		snap := la.snap
+		la.mu.Unlock()
+		return protocol.WaitForFinishResponse{Agent: snap, LastMessage: m.lastAssistantText(agentID)}, nil
+	}
+	ch := make(chan struct{})
+	la.finishChans = append(la.finishChans, ch)
+	la.mu.Unlock()
+
+	select {
+	case <-ctx.Done():
+		snap, _ := m.Get(agentID)
+		return protocol.WaitForFinishResponse{Agent: snap, TimedOut: true}, nil
+	case <-ch:
+		snap, _ := m.Get(agentID)
+		return protocol.WaitForFinishResponse{Agent: snap, LastMessage: m.lastAssistantText(agentID)}, nil
+	}
+}
+
+func (m *Manager) lastAssistantText(agentID string) string {
+	rows, _, _, err := m.store.FetchTimeline(agentID, 0, 500, false)
+	if err != nil {
+		return ""
+	}
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i].Item.Type == protocol.TimelineAssistantMessage {
+			return rows[i].Item.Text
+		}
+	}
+	return ""
+}
+
+func (m *Manager) FetchTimeline(req protocol.FetchTimelineRequest) (protocol.FetchTimelineResponse, error) {
+	rows, hasMore, lastSeq, err := m.store.FetchTimeline(req.AgentID, req.AfterSequence, req.Limit, req.IncludeRetired)
+	if err != nil {
+		return protocol.FetchTimelineResponse{}, err
+	}
+	epoch := 1
+	if snap, ok := m.Get(req.AgentID); ok {
+		epoch = snap.Epoch
+	}
+	return protocol.FetchTimelineResponse{
+		AgentID:      req.AgentID,
+		Epoch:        epoch,
+		Rows:         rows,
+		HasMore:      hasMore,
+		LastSequence: lastSeq,
+	}, nil
+}
+
+// managerSink persists and streams incremental provider output.
+type managerSink struct {
+	mu           sync.Mutex
+	mgr          *Manager
+	la           *liveAgent
+	agentID      string
+	epoch        int
+	turnID       string
+	reasoningRow *protocol.TimelineRow
+	assistantRow *protocol.TimelineRow
+	tools        map[string]*protocol.TimelineRow
+}
+
+func (s *managerSink) updateLastSeq(seq int64) {
+	s.la.mu.Lock()
+	if seq > s.la.snap.LastSequence {
+		s.la.snap.LastSequence = seq
+	}
+	s.la.mu.Unlock()
+}
+
+func (s *managerSink) OnReasoningDelta(text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reasoningRow == nil {
+		row, err := s.mgr.store.AppendTimelineRow(s.agentID, s.epoch, protocol.TimelineItem{
+			Type:      protocol.TimelineReasoning,
+			ID:        "rsn-" + uuid.NewString()[:8],
+			TurnID:    s.turnID,
+			Text:      text,
+			Streaming: true,
+		})
+		if err != nil {
+			return
+		}
+		s.reasoningRow = &row
+		s.updateLastSeq(row.Sequence)
+	} else {
+		s.reasoningRow.Item.Text += text
+		_ = s.mgr.store.UpdateTimelineRow(*s.reasoningRow)
+	}
+	rowCopy := *s.reasoningRow
+	s.mgr.broadcastStream(protocol.AgentStreamEvent{
+		Type:      protocol.StreamTimeline,
+		AgentID:   s.agentID,
+		TurnID:    s.turnID,
+		Row:       &rowCopy,
+		Delta:     text,
+		Timestamp: time.Now().UTC(),
+	})
+}
+
+func (s *managerSink) OnAssistantDelta(text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.assistantRow == nil {
+		row, err := s.mgr.store.AppendTimelineRow(s.agentID, s.epoch, protocol.TimelineItem{
+			Type:      protocol.TimelineAssistantMessage,
+			ID:        "asst-" + uuid.NewString()[:8],
+			TurnID:    s.turnID,
+			Text:      text,
+			Streaming: true,
+		})
+		if err != nil {
+			return
+		}
+		s.assistantRow = &row
+		s.updateLastSeq(row.Sequence)
+	} else {
+		s.assistantRow.Item.Text += text
+		_ = s.mgr.store.UpdateTimelineRow(*s.assistantRow)
+	}
+	rowCopy := *s.assistantRow
+	s.mgr.broadcastStream(protocol.AgentStreamEvent{
+		Type:      protocol.StreamTimeline,
+		AgentID:   s.agentID,
+		TurnID:    s.turnID,
+		Row:       &rowCopy,
+		Delta:     text,
+		Timestamp: time.Now().UTC(),
+	})
+}
+
+func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.ToolCallDetail) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Reset assistant row so prose after a tool call begins a fresh message block.
+	if s.assistantRow != nil {
+		s.assistantRow.Item.Streaming = false
+		_ = s.mgr.store.UpdateTimelineRow(*s.assistantRow)
+		s.assistantRow = nil
+	}
+	row, err := s.mgr.store.AppendTimelineRow(s.agentID, s.epoch, protocol.TimelineItem{
+		Type:       protocol.TimelineToolCall,
+		ID:         callID,
+		TurnID:     s.turnID,
+		CallID:     callID,
+		ToolName:   name,
+		ToolStatus: protocol.ToolCallRunning,
+		Detail:     detail,
+	})
+	if err != nil {
+		return
+	}
+	s.tools[callID] = &row
+	s.updateLastSeq(row.Sequence)
+	rowCopy := row
+	s.mgr.broadcastStream(protocol.AgentStreamEvent{
+		Type:      protocol.StreamTimeline,
+		AgentID:   s.agentID,
+		TurnID:    s.turnID,
+		Row:       &rowCopy,
+		Timestamp: row.Timestamp,
+	})
+}
+
+func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallStatus, detail *protocol.ToolCallDetail) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row, ok := s.tools[callID]
+	if !ok {
+		return
+	}
+	row.Item.ToolStatus = status
+	if detail != nil {
+		if row.Item.Detail != nil && detail.Type == protocol.ToolDetailPlainText {
+			row.Item.Detail.Output = detail.Output
+		} else {
+			row.Item.Detail = detail
+		}
+	}
+	_ = s.mgr.store.UpdateTimelineRow(*row)
+	rowCopy := *row
+	s.mgr.broadcastStream(protocol.AgentStreamEvent{
+		Type:      protocol.StreamTimeline,
+		AgentID:   s.agentID,
+		TurnID:    s.turnID,
+		Row:       &rowCopy,
+		Timestamp: time.Now().UTC(),
+	})
+}
+
+func (s *managerSink) OnTodos(todos []protocol.TodoItem) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row, err := s.mgr.store.AppendTimelineRow(s.agentID, s.epoch, protocol.TimelineItem{
+		Type:   protocol.TimelineTodo,
+		TurnID: s.turnID,
+		Todos:  todos,
+	})
+	if err != nil {
+		return
+	}
+	s.updateLastSeq(row.Sequence)
+	s.mgr.broadcastStream(protocol.AgentStreamEvent{
+		Type:      protocol.StreamTimeline,
+		AgentID:   s.agentID,
+		TurnID:    s.turnID,
+		Row:       &row,
+		Timestamp: row.Timestamp,
+	})
+}
+
+func (s *managerSink) OnNotice(severity, text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row, err := s.mgr.store.AppendTimelineRow(s.agentID, s.epoch, protocol.TimelineItem{
+		Type:     protocol.TimelineNotification,
+		TurnID:   s.turnID,
+		Severity: severity,
+		Text:     text,
+	})
+	if err != nil {
+		return
+	}
+	s.updateLastSeq(row.Sequence)
+	s.mgr.broadcastStream(protocol.AgentStreamEvent{
+		Type:      protocol.StreamTimeline,
+		AgentID:   s.agentID,
+		TurnID:    s.turnID,
+		Row:       &row,
+		Timestamp: row.Timestamp,
+	})
+}
+
+func (s *managerSink) OnUsage(usage protocol.AgentUsage) {
+	s.la.mu.Lock()
+	s.la.snap.Usage = &usage
+	s.la.mu.Unlock()
+}
+
+func (s *managerSink) finalize() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reasoningRow != nil && s.reasoningRow.Item.Streaming {
+		s.reasoningRow.Item.Streaming = false
+		_ = s.mgr.store.UpdateTimelineRow(*s.reasoningRow)
+	}
+	if s.assistantRow != nil && s.assistantRow.Item.Streaming {
+		s.assistantRow.Item.Streaming = false
+		_ = s.mgr.store.UpdateTimelineRow(*s.assistantRow)
+		rowCopy := *s.assistantRow
+		s.mgr.broadcastStream(protocol.AgentStreamEvent{
+			Type:      protocol.StreamTimeline,
+			AgentID:   s.agentID,
+			TurnID:    s.turnID,
+			Row:       &rowCopy,
+			Timestamp: time.Now().UTC(),
+		})
+	}
+}
+
+func deriveAgentTitle(prompt string) string {
+	p := strings.TrimSpace(prompt)
+	if p == "" {
+		return "New agent"
+	}
+	if nl := strings.IndexByte(p, '\n'); nl >= 0 {
+		p = p[:nl]
+	}
+	runes := []rune(p)
+	if len(runes) > 48 {
+		return string(runes[:48]) + "…"
+	}
+	return p
+}

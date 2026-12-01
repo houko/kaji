@@ -1,0 +1,144 @@
+package protocol
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+)
+
+// TerminalStreamOpcode matches Paseo's binary terminal stream wire format.
+type TerminalStreamOpcode uint8
+
+const (
+	TerminalOpOutput      TerminalStreamOpcode = 0x01
+	TerminalOpInput       TerminalStreamOpcode = 0x02
+	TerminalOpResize      TerminalStreamOpcode = 0x03
+	TerminalOpSnapshot    TerminalStreamOpcode = 0x04
+	TerminalOpRestore     TerminalStreamOpcode = 0x05
+	TerminalOpReplayBegin TerminalStreamOpcode = 0x06
+	TerminalOpReplayData  TerminalStreamOpcode = 0x07
+	TerminalOpReplayEnd   TerminalStreamOpcode = 0x08
+)
+
+// FileTransferOpcode identifies binary file upload/download stream frames.
+type FileTransferOpcode uint8
+
+const (
+	FileOpBegin FileTransferOpcode = 0x10
+	FileOpChunk FileTransferOpcode = 0x11
+	FileOpEnd   FileTransferOpcode = 0x12
+	FileOpError FileTransferOpcode = 0x13
+)
+
+// TerminalStreamFrame is a decoded binary terminal frame: [opcode:1][slot:1][payload...].
+type TerminalStreamFrame struct {
+	Opcode  TerminalStreamOpcode
+	Slot    uint8
+	Payload []byte
+}
+
+// TerminalResizePayload is JSON-encoded inside TerminalOpResize frames.
+type TerminalResizePayload struct {
+	Rows   int    `json:"rows"`
+	Cols   int    `json:"cols"`
+	Intent string `json:"intent,omitempty"` // "claim" | "update"
+}
+
+// TerminalReplayMetadata is JSON-encoded inside TerminalOpReplayBegin frames.
+type TerminalReplayMetadata struct {
+	Rows                 int `json:"rows"`
+	Cols                 int `json:"cols"`
+	RetainedHistoryLines int `json:"retainedHistoryLines"`
+}
+
+// EncodeTerminalFrame encodes a terminal binary frame.
+func EncodeTerminalFrame(op TerminalStreamOpcode, slot uint8, payload []byte) []byte {
+	out := make([]byte, 2+len(payload))
+	out[0] = byte(op)
+	out[1] = slot
+	copy(out[2:], payload)
+	return out
+}
+
+// DecodeTerminalFrame decodes a binary terminal frame.
+func DecodeTerminalFrame(raw []byte) (TerminalStreamFrame, error) {
+	if len(raw) < 2 {
+		return TerminalStreamFrame{}, errors.New("terminal frame too short")
+	}
+	op := TerminalStreamOpcode(raw[0])
+	if op < TerminalOpOutput || op > TerminalOpReplayEnd {
+		return TerminalStreamFrame{}, errors.New("unknown terminal opcode")
+	}
+	payload := make([]byte, len(raw)-2)
+	copy(payload, raw[2:])
+	return TerminalStreamFrame{
+		Opcode:  op,
+		Slot:    raw[1],
+		Payload: payload,
+	}, nil
+}
+
+// EncodeTerminalResize encodes a resize frame payload.
+func EncodeTerminalResize(slot uint8, rows, cols int, intent string) ([]byte, error) {
+	b, err := json.Marshal(TerminalResizePayload{Rows: rows, Cols: cols, Intent: intent})
+	if err != nil {
+		return nil, err
+	}
+	return EncodeTerminalFrame(TerminalOpResize, slot, b), nil
+}
+
+// DecodeTerminalResize decodes a resize frame payload.
+func DecodeTerminalResize(payload []byte) (TerminalResizePayload, error) {
+	var p TerminalResizePayload
+	if err := json.Unmarshal(payload, &p); err != nil {
+		return p, err
+	}
+	if p.Rows <= 0 || p.Cols <= 0 {
+		return p, errors.New("invalid terminal dimensions")
+	}
+	return p, nil
+}
+
+// FileTransferFrame is [opcode:1][streamID:4 big-endian][payload...].
+type FileTransferFrame struct {
+	Opcode   FileTransferOpcode
+	StreamID uint32
+	Payload  []byte
+}
+
+// FileBeginMeta is JSON-encoded in FileOpBegin.
+type FileBeginMeta struct {
+	Path     string `json:"path"`
+	Size     int64  `json:"size"`
+	MimeType string `json:"mimeType,omitempty"`
+}
+
+// FileTransferChunkSize is 256 KiB per Paseo's architecture spec.
+const FileTransferChunkSize = 256 * 1024
+
+// EncodeFileTransferFrame encodes a binary file transfer frame.
+func EncodeFileTransferFrame(op FileTransferOpcode, streamID uint32, payload []byte) []byte {
+	out := make([]byte, 5+len(payload))
+	out[0] = byte(op)
+	binary.BigEndian.PutUint32(out[1:5], streamID)
+	copy(out[5:], payload)
+	return out
+}
+
+// DecodeFileTransferFrame decodes a binary file transfer frame.
+func DecodeFileTransferFrame(raw []byte) (FileTransferFrame, error) {
+	if len(raw) < 5 {
+		return FileTransferFrame{}, errors.New("file transfer frame too short")
+	}
+	op := FileTransferOpcode(raw[0])
+	if op < FileOpBegin || op > FileOpError {
+		return FileTransferFrame{}, errors.New("unknown file transfer opcode")
+	}
+	payload := make([]byte, len(raw)-5)
+	copy(payload, raw[5:])
+	return FileTransferFrame{
+		Opcode:   op,
+		StreamID: binary.BigEndian.Uint32(raw[1:5]),
+		Payload:  payload,
+	}, nil
+}

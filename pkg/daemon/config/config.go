@@ -1,0 +1,354 @@
+package config
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/yldm/kaji/pkg/protocol"
+	"github.com/yldm/kaji/pkg/relay"
+	"go.yaml.in/yaml/v3"
+)
+
+// PIDRecord is written to $KAJI_HOME/kaji.pid so CLI and desktop clients discover the live daemon.
+type PIDRecord struct {
+	PID            int       `json:"pid"`
+	ListenAddr     string    `json:"listenAddr"`
+	ServerID       string    `json:"serverId"`
+	Version        string    `json:"version"`
+	DesktopManaged bool      `json:"desktopManaged,omitempty"`
+	StartedAt      time.Time `json:"startedAt"`
+}
+
+// KeypairFile persists the daemon's static X25519 identity.
+type KeypairFile struct {
+	PublicKey string `json:"publicKey"`
+	SecretKey string `json:"secretKey"`
+}
+
+// Manager owns $KAJI_HOME configuration, identity keypair, and PID metadata.
+type Manager struct {
+	mu       sync.RWMutex
+	homeDir  string
+	config   protocol.DaemonConfig
+	serverID string
+	keypair  relay.KeyPair
+}
+
+// ResolveHomeDir returns the active Kaji home directory.
+func ResolveHomeDir(override string) (string, error) {
+	if override != "" {
+		return filepath.Abs(override)
+	}
+	if env := strings.TrimSpace(os.Getenv("KAJI_HOME")); env != "" {
+		return filepath.Abs(env)
+	}
+	if env := strings.TrimSpace(os.Getenv("PASEO_HOME")); env != "" {
+		return filepath.Abs(env)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".kaji"), nil
+}
+
+// DefaultConfig returns sensible Paseo-compatible defaults.
+func DefaultConfig() protocol.DaemonConfig {
+	return protocol.DaemonConfig{
+		ListenAddr:       "127.0.0.1:6767",
+		RelayEnabled:     false,
+		RelayURL:         "wss://relay.paseo.sh",
+		RelayUseTLS:      true,
+		RequireProtected: true,
+		DefaultProvider:  "claude",
+		ServeWebUI:       true,
+		InjectKajiTools:  true,
+		TerminalProfiles: []protocol.TerminalProfile{
+			{ID: "default", Name: "Default Shell", Default: true},
+		},
+	}
+}
+
+// Open initializes or loads $KAJI_HOME state.
+func Open(homeDir string) (*Manager, error) {
+	resolved, err := ResolveHomeDir(homeDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(resolved, 0o700); err != nil {
+		return nil, fmt.Errorf("create home dir: %w", err)
+	}
+	m := &Manager{
+		homeDir: resolved,
+		config:  DefaultConfig(),
+	}
+	if err := m.loadOrInitConfig(); err != nil {
+		return nil, err
+	}
+	if err := m.loadOrInitServerID(); err != nil {
+		return nil, err
+	}
+	if err := m.loadOrInitKeypair(); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (m *Manager) HomeDir() string { return m.homeDir }
+
+func (m *Manager) ServerID() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.serverID
+}
+
+func (m *Manager) KeyPair() relay.KeyPair {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.keypair
+}
+
+func (m *Manager) Config() protocol.DaemonConfig {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.config
+}
+
+// UpdateConfig atomically persists a new daemon configuration.
+func (m *Manager) UpdateConfig(fn func(*protocol.DaemonConfig)) (protocol.DaemonConfig, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	next := m.config
+	fn(&next)
+	if next.ListenAddr == "" {
+		next.ListenAddr = "127.0.0.1:6767"
+	}
+	if err := m.saveConfigLocked(next); err != nil {
+		return m.config, err
+	}
+	m.config = next
+	return next, nil
+}
+
+// Reload rereads config.yaml from disk.
+func (m *Manager) Reload() (protocol.DaemonConfig, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.loadOrInitConfig(); err != nil {
+		return m.config, err
+	}
+	return m.config, nil
+}
+
+// SetPassword stores a salted SHA-256 hash of password (empty clears password protection).
+func (m *Manager) SetPassword(password string) error {
+	_, err := m.UpdateConfig(func(c *protocol.DaemonConfig) {
+		if password == "" {
+			c.PasswordHash = ""
+			return
+		}
+		salt := make([]byte, 16)
+		_, _ = rand.Read(salt)
+		sum := sha256.Sum256(append(salt, []byte(password)...))
+		c.PasswordHash = hex.EncodeToString(salt) + ":" + hex.EncodeToString(sum[:])
+	})
+	return err
+}
+
+// VerifyPassword checks password against the configured hash; returns true if no password is set.
+func (m *Manager) VerifyPassword(password string) bool {
+	m.mu.RLock()
+	stored := m.config.PasswordHash
+	m.mu.RUnlock()
+	if envPass := os.Getenv("KAJI_PASSWORD"); envPass != "" {
+		return subtle.ConstantTimeCompare([]byte(password), []byte(envPass)) == 1
+	}
+	if envPass := os.Getenv("PASEO_PASSWORD"); envPass != "" {
+		return subtle.ConstantTimeCompare([]byte(password), []byte(envPass)) == 1
+	}
+	if stored == "" {
+		return true
+	}
+	parts := strings.SplitN(stored, ":", 2)
+	if len(parts) != 2 {
+		return false
+	}
+	salt, err1 := hex.DecodeString(parts[0])
+	want, err2 := hex.DecodeString(parts[1])
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	got := sha256.Sum256(append(salt, []byte(password)...))
+	return subtle.ConstantTimeCompare(got[:], want) == 1
+}
+
+// PairingOffer builds the current PairingOffer for QR / link pairing.
+func (m *Manager) PairingOffer(listenAddr string) protocol.PairingOffer {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	host, _ := os.Hostname()
+	if listenAddr == "" {
+		listenAddr = m.config.ListenAddr
+	}
+	directURL := "ws://" + listenAddr + "/ws"
+	offer := protocol.PairingOffer{
+		Version:          1,
+		ServerID:         m.serverID,
+		Hostname:         host,
+		DirectURL:        directURL,
+		DaemonPublicKey:  relay.EncodeKeyBase64(m.keypair.PublicKey),
+		RequireProtected: m.config.RequireProtected,
+	}
+	if m.config.RelayEnabled && m.config.RelayURL != "" {
+		offer.RelayURL = m.config.RelayURL
+	}
+	return offer
+}
+
+// WritePID atomically publishes the running daemon's PID and bound address.
+func (m *Manager) WritePID(rec PIDRecord) error {
+	b, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		return err
+	}
+	return WriteFileAtomic(filepath.Join(m.homeDir, "kaji.pid"), b, 0o600)
+}
+
+// ReadPID reads the currently published PID record.
+func (m *Manager) ReadPID() (PIDRecord, error) {
+	b, err := os.ReadFile(filepath.Join(m.homeDir, "kaji.pid"))
+	if err != nil {
+		return PIDRecord{}, err
+	}
+	var rec PIDRecord
+	if err := json.Unmarshal(b, &rec); err != nil {
+		return PIDRecord{}, err
+	}
+	return rec, nil
+}
+
+// ClearPID removes the PID record file.
+func (m *Manager) ClearPID() {
+	_ = os.Remove(filepath.Join(m.homeDir, "kaji.pid"))
+}
+
+func (m *Manager) configPath() string {
+	return filepath.Join(m.homeDir, "config.yaml")
+}
+
+func (m *Manager) loadOrInitConfig() error {
+	path := m.configPath()
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return m.saveConfigLocked(m.config)
+	}
+	if err != nil {
+		return err
+	}
+	cfg := DefaultConfig()
+	if err := yaml.Unmarshal(b, &cfg); err != nil {
+		return fmt.Errorf("parse %s: %w", path, err)
+	}
+	m.config = cfg
+	return nil
+}
+
+func (m *Manager) saveConfigLocked(cfg protocol.DaemonConfig) error {
+	b, err := yaml.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	return WriteFileAtomic(m.configPath(), b, 0o600)
+}
+
+func (m *Manager) loadOrInitServerID() error {
+	path := filepath.Join(m.homeDir, "server-id")
+	b, err := os.ReadFile(path)
+	if err == nil && strings.TrimSpace(string(b)) != "" {
+		m.serverID = strings.TrimSpace(string(b))
+		return nil
+	}
+	m.serverID = "kaji-" + uuid.NewString()[:8]
+	return WriteFileAtomic(path, []byte(m.serverID+"\n"), 0o600)
+}
+
+func (m *Manager) loadOrInitKeypair() error {
+	path := filepath.Join(m.homeDir, "daemon-keypair.json")
+	b, err := os.ReadFile(path)
+	if err == nil {
+		var kf KeypairFile
+		if err := json.Unmarshal(b, &kf); err == nil {
+			sec, errSec := relay.DecodeKeyBase64(kf.SecretKey)
+			if errSec == nil {
+				kp, errKP := relay.KeyPairFromSecret(sec[:])
+				if errKP == nil {
+					m.keypair = kp
+					return nil
+				}
+			}
+		}
+	}
+	kp, err := relay.GenerateKeyPair()
+	if err != nil {
+		return err
+	}
+	m.keypair = kp
+	out, err := json.MarshalIndent(KeypairFile{
+		PublicKey: relay.EncodeKeyBase64(kp.PublicKey),
+		SecretKey: relay.EncodeKeyBase64(kp.SecretKey),
+	}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return WriteFileAtomic(path, out, 0o600)
+}
+
+// WriteFileAtomic writes data to a temporary sibling file and atomically renames it into place.
+func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}

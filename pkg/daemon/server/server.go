@@ -1,0 +1,1373 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/google/uuid"
+	"github.com/yldm/kaji/pkg/daemon/agent"
+	"github.com/yldm/kaji/pkg/daemon/config"
+	"github.com/yldm/kaji/pkg/daemon/files"
+	"github.com/yldm/kaji/pkg/daemon/git"
+	"github.com/yldm/kaji/pkg/daemon/mcp"
+	"github.com/yldm/kaji/pkg/daemon/plugins"
+	"github.com/yldm/kaji/pkg/daemon/providers"
+	"github.com/yldm/kaji/pkg/daemon/schedule"
+	"github.com/yldm/kaji/pkg/daemon/scripts"
+	"github.com/yldm/kaji/pkg/daemon/store"
+	"github.com/yldm/kaji/pkg/daemon/terminal"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+const Version = "0.1.0"
+
+// Options configures a Kaji daemon server instance.
+type Options struct {
+	HomeDir        string
+	ListenAddr     string // overrides config.yaml if non-empty
+	DesktopManaged bool
+	WebUIHandler   http.Handler // optional embedded web client handler
+}
+
+// Daemon is the full Paseo-compatible local/remote agent orchestration server.
+type Daemon struct {
+	cfgMgr    *config.Manager
+	store     *store.Store
+	git       *git.Service
+	files     *files.Service
+	providers *providers.Registry
+	agents    *agent.Manager
+	terminals *terminal.Manager
+	scripts   *scripts.Manager
+	schedules *schedule.Runner
+	plugins   *plugins.Manager
+	mcp       *mcp.Server
+
+	httpServer *http.Server
+	listener   net.Listener
+	listenAddr string
+	opts       Options
+
+	mu        sync.RWMutex
+	clients   map[string]*wsClient
+	unsubAg   func()
+	startedAt time.Time
+	closed    bool
+}
+
+type wsClient struct {
+	id         string
+	clientID   string
+	clientType protocol.ClientType
+	conn       *websocket.Conn
+	sendCh     chan outboundFrame
+	bufBytes   int64
+	mu         sync.Mutex
+	closed     bool
+	termDetach map[string]func()
+	labelSub   bool
+}
+
+type outboundFrame struct {
+	msgType websocket.MessageType
+	data    []byte
+}
+
+// Start bootstraps storage, providers, agents, PTY worker, MCP server, scheduler, and HTTP/WS listeners.
+func Start(opts Options) (*Daemon, error) {
+	cfgMgr, err := config.Open(opts.HomeDir)
+	if err != nil {
+		return nil, err
+	}
+	st, err := store.Open(cfgMgr.HomeDir())
+	if err != nil {
+		return nil, err
+	}
+	d := &Daemon{
+		cfgMgr:    cfgMgr,
+		store:     st,
+		git:       git.NewService(),
+		files:     files.NewService(),
+		providers: providers.NewRegistry(cfgMgr.Config()),
+		plugins:   plugins.NewManager(st),
+		opts:      opts,
+		clients:   make(map[string]*wsClient),
+		startedAt: time.Now().UTC(),
+	}
+	am, err := agent.NewManager(st, d.providers)
+	if err != nil {
+		_ = st.Close()
+		return nil, err
+	}
+	d.agents = am
+	d.terminals = terminal.NewManager(func(info protocol.TerminalInfo) {
+		d.broadcastSessionEvent(protocol.MsgTerminalUpdateEvent, info)
+	})
+	d.scripts = scripts.NewManager(func(st protocol.ScriptStatus) {
+		d.broadcastSessionEvent(protocol.MsgScriptUpdateEvent, st)
+	})
+	sched, err := schedule.NewRunner(st, am, func(sc protocol.Schedule) {
+		d.broadcastSessionEvent(protocol.MsgScheduleUpdateEvent, sc)
+	})
+	if err != nil {
+		_ = st.Close()
+		return nil, err
+	}
+	d.schedules = sched
+	d.mcp = mcp.NewServer(st, am, d.git)
+
+	d.unsubAg = am.Subscribe("daemon-ws-hub", agent.Listener{
+		OnAgentUpdate: func(snap protocol.AgentSnapshot) {
+			d.broadcastSessionEvent(protocol.MsgAgentUpdateEvent, snap)
+		},
+		OnStreamEvent: func(ev protocol.AgentStreamEvent) {
+			d.broadcastSessionEvent(protocol.MsgAgentStreamEvent, ev)
+		},
+		OnDeleted: func(agentID string) {
+			d.broadcastSessionEvent(protocol.MsgAgentDeletedEvent, map[string]string{"agentId": agentID})
+		},
+	})
+
+	addr := opts.ListenAddr
+	if addr == "" {
+		addr = cfgMgr.Config().ListenAddr
+	}
+	if addr == "" {
+		addr = "127.0.0.1:6767"
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		d.Close()
+		return nil, fmt.Errorf("listen %s: %w", addr, err)
+	}
+	d.listener = ln
+	d.listenAddr = ln.Addr().String()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/ws", d.handleWS)
+	mux.HandleFunc("/health", d.handleHealth)
+	mux.Handle("/mcp/agents", d.mcp)
+	if opts.WebUIHandler != nil {
+		mux.Handle("/", opts.WebUIHandler)
+	} else {
+		mux.HandleFunc("/", d.handleIndex)
+	}
+
+	d.httpServer = &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: 15 * time.Second,
+	}
+
+	_ = cfgMgr.WritePID(config.PIDRecord{
+		PID:            os.Getpid(),
+		ListenAddr:     d.listenAddr,
+		ServerID:       cfgMgr.ServerID(),
+		Version:        Version,
+		DesktopManaged: opts.DesktopManaged,
+		StartedAt:      d.startedAt,
+	})
+
+	go func() {
+		_ = d.httpServer.Serve(ln)
+	}()
+	return d, nil
+}
+
+// Addr returns the actual bound TCP address (host:port).
+func (d *Daemon) Addr() string { return d.listenAddr }
+
+// WSURL returns the WebSocket endpoint URL for local clients.
+func (d *Daemon) WSURL() string { return "ws://" + d.listenAddr + "/ws" }
+
+// ServerID returns the daemon's stable server identifier.
+func (d *Daemon) ServerID() string { return d.cfgMgr.ServerID() }
+
+// Close gracefully stops the HTTP/WS server, terminals, scripts, schedules, and SQLite database.
+func (d *Daemon) Close() {
+	d.mu.Lock()
+	if d.closed {
+		d.mu.Unlock()
+		return
+	}
+	d.closed = true
+	clients := make([]*wsClient, 0, len(d.clients))
+	for _, c := range d.clients {
+		clients = append(clients, c)
+	}
+	d.clients = make(map[string]*wsClient)
+	d.mu.Unlock()
+
+	if d.unsubAg != nil {
+		d.unsubAg()
+	}
+	for _, c := range clients {
+		c.close()
+	}
+	if d.schedules != nil {
+		d.schedules.Close()
+	}
+	if d.scripts != nil {
+		d.scripts.StopAll()
+	}
+	if d.terminals != nil {
+		d.terminals.CloseAll()
+	}
+	if d.httpServer != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_ = d.httpServer.Shutdown(ctx)
+		cancel()
+	}
+	if d.cfgMgr != nil {
+		d.cfgMgr.ClearPID()
+	}
+	if d.store != nil {
+		_ = d.store.Close()
+	}
+}
+
+func (d *Daemon) handleHealth(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"status":    "ok",
+		"serverId":  d.cfgMgr.ServerID(),
+		"version":   Version,
+		"uptimeSec": int(time.Since(d.startedAt).Seconds()),
+	})
+}
+
+func (d *Daemon) handleIndex(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><title>Kaji Daemon</title></head><body style="font-family:system-ui;padding:32px"><h1>Kaji Daemon v%s</h1><p>Server ID: <code>%s</code></p><p>WebSocket endpoint: <code>%s</code></p><p>MCP endpoint: <code>/mcp/agents</code></p></body></html>`, Version, d.cfgMgr.ServerID(), d.WSURL())
+}
+
+func (d *Daemon) handleWS(w http.ResponseWriter, r *http.Request) {
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+		InsecureSkipVerify: true,
+	})
+	if err != nil {
+		return
+	}
+	conn.SetReadLimit(16 * 1024 * 1024)
+
+	client := &wsClient{
+		id:         "sock-" + uuid.NewString()[:8],
+		conn:       conn,
+		sendCh:     make(chan outboundFrame, 256),
+		termDetach: make(map[string]func()),
+	}
+
+	d.mu.Lock()
+	d.clients[client.id] = client
+	d.mu.Unlock()
+
+	defer func() {
+		d.mu.Lock()
+		delete(d.clients, client.id)
+		d.mu.Unlock()
+		client.close()
+	}()
+
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+
+	// Dedicated writer goroutine enforces serialized writes.
+	go func() {
+		defer cancel()
+		for frame := range client.sendCh {
+			client.mu.Lock()
+			client.bufBytes -= int64(len(frame.data))
+			if client.bufBytes < 0 {
+				client.bufBytes = 0
+			}
+			client.mu.Unlock()
+			wctx, wcancel := context.WithTimeout(ctx, 15*time.Second)
+			err := conn.Write(wctx, frame.msgType, frame.data)
+			wcancel()
+			if err != nil {
+				return
+			}
+		}
+	}()
+
+	for {
+		msgType, data, err := conn.Read(ctx)
+		if err != nil {
+			return
+		}
+		if msgType == websocket.MessageBinary {
+			d.handleBinaryFrame(client, data)
+			continue
+		}
+		var env protocol.Envelope
+		if err := json.Unmarshal(data, &env); err != nil {
+			continue
+		}
+		switch env.Type {
+		case protocol.EnvelopeHello:
+			if !d.cfgMgr.VerifyPassword(env.AuthToken) {
+				_ = conn.Close(websocket.StatusPolicyViolation, "unauthorized")
+				return
+			}
+			client.clientID = env.ClientID
+			client.clientType = env.ClientType
+			d.sendServerInfo(client)
+		case protocol.EnvelopePing:
+			pong, _ := json.Marshal(protocol.Envelope{
+				Type:      protocol.EnvelopePong,
+				Timestamp: env.Timestamp,
+			})
+			client.enqueue(websocket.MessageText, pong)
+		case protocol.EnvelopeSession:
+			var sm protocol.SessionMessage
+			if err := json.Unmarshal(env.Payload, &sm); err != nil {
+				continue
+			}
+			go d.handleSessionRPC(ctx, client, sm)
+		}
+	}
+}
+
+func (c *wsClient) enqueue(msgType websocket.MessageType, data []byte) {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return
+	}
+	if c.bufBytes+int64(len(data)) > protocol.MaxOutboundBufferBytes {
+		c.closed = true
+		close(c.sendCh)
+		c.mu.Unlock()
+		_ = c.conn.Close(websocket.StatusPolicyViolation, "outbound buffer limit exceeded")
+		return
+	}
+	c.bufBytes += int64(len(data))
+	select {
+	case c.sendCh <- outboundFrame{msgType: msgType, data: data}:
+	default:
+		c.closed = true
+		close(c.sendCh)
+		c.mu.Unlock()
+		_ = c.conn.Close(websocket.StatusPolicyViolation, "outbound queue full")
+		return
+	}
+	c.mu.Unlock()
+}
+
+func (c *wsClient) close() {
+	c.mu.Lock()
+	if !c.closed {
+		c.closed = true
+		close(c.sendCh)
+	}
+	detaches := make([]func(), 0, len(c.termDetach))
+	for _, fn := range c.termDetach {
+		detaches = append(detaches, fn)
+	}
+	c.termDetach = nil
+	c.mu.Unlock()
+	for _, fn := range detaches {
+		fn()
+	}
+	_ = c.conn.Close(websocket.StatusNormalClosure, "closed")
+}
+
+func (d *Daemon) sendServerInfo(client *wsClient) {
+	host, _ := os.Hostname()
+	cfg := d.cfgMgr.Config()
+	payload, _ := json.Marshal(protocol.ServerInfoPayload{
+		Status:       "server_info",
+		ServerID:     d.cfgMgr.ServerID(),
+		Hostname:     host,
+		Version:      Version,
+		OS:           runtime.GOOS,
+		Arch:         runtime.GOARCH,
+		HomeDir:      d.cfgMgr.HomeDir(),
+		Generation:   d.store.Generation(),
+		RelayEnabled: cfg.RelayEnabled,
+		Features: protocol.ServerFeatures{
+			OwnedSubscriptions: true,
+			DirectorySync:      true,
+			WorkspaceLabels:    true,
+			Worktrees:          true,
+			TerminalBinary:     true,
+			FileTransfer:       true,
+			Schedules:          true,
+			Plugins:            true,
+			Voice:              true,
+			RelayE2EE:          true,
+			MCPTools:           true,
+		},
+	})
+	env, _ := json.Marshal(protocol.Envelope{
+		Type:    protocol.EnvelopeStatus,
+		Payload: payload,
+	})
+	client.enqueue(websocket.MessageText, env)
+}
+
+func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data any, err error) {
+	sm := protocol.SessionMessage{
+		Type:      respType,
+		RequestID: reqID,
+	}
+	if err != nil {
+		sm.Type = protocol.MsgRPCError
+		sm.Error = err.Error()
+	} else if data != nil {
+		raw, merr := protocol.MarshalSessionPayload(data)
+		if merr != nil {
+			sm.Type = protocol.MsgRPCError
+			sm.Error = merr.Error()
+		} else {
+			sm.Data = raw
+		}
+	}
+	smBytes, _ := json.Marshal(sm)
+	envBytes, _ := json.Marshal(protocol.Envelope{
+		Type:    protocol.EnvelopeSession,
+		Payload: smBytes,
+	})
+	client.enqueue(websocket.MessageText, envBytes)
+}
+
+func (d *Daemon) broadcastSessionEvent(eventType string, data any) {
+	raw, err := protocol.MarshalSessionPayload(data)
+	if err != nil {
+		return
+	}
+	smBytes, err := json.Marshal(protocol.SessionMessage{
+		Type: eventType,
+		Data: raw,
+	})
+	if err != nil {
+		return
+	}
+	envBytes, err := json.Marshal(protocol.Envelope{
+		Type:    protocol.EnvelopeSession,
+		Payload: smBytes,
+	})
+	if err != nil {
+		return
+	}
+	d.mu.RLock()
+	list := make([]*wsClient, 0, len(d.clients))
+	for _, c := range d.clients {
+		list = append(list, c)
+	}
+	d.mu.RUnlock()
+	for _, c := range list {
+		c.enqueue(websocket.MessageText, envBytes)
+	}
+}
+
+func (d *Daemon) handleBinaryFrame(client *wsClient, raw []byte) {
+	frame, err := protocol.DecodeTerminalFrame(raw)
+	if err != nil {
+		return
+	}
+	switch frame.Opcode {
+	case protocol.TerminalOpInput:
+		_ = d.terminals.WriteInputBySlot(frame.Slot, frame.Payload)
+	case protocol.TerminalOpResize:
+		dims, err := protocol.DecodeTerminalResize(frame.Payload)
+		if err == nil {
+			_ = d.terminals.ResizeBySlot(frame.Slot, dims.Rows, dims.Cols)
+		}
+	}
+}
+
+func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) {
+	switch sm.Type {
+	// --- Projects ---
+	case protocol.MsgProjectListReq:
+		list, err := d.store.ListProjects()
+		d.sendSessionReply(client, protocol.MsgProjectListResp, sm.RequestID, list, err)
+
+	case protocol.MsgProjectCreateReq:
+		var req protocol.CreateProjectRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgProjectCreateResp, sm.RequestID, nil, err)
+			return
+		}
+		proj, err := d.createProject(ctx, req)
+		d.sendSessionReply(client, protocol.MsgProjectCreateResp, sm.RequestID, proj, err)
+
+	case protocol.MsgProjectRenameReq:
+		var req struct {
+			ProjectID string `json:"projectId"`
+			Name      string `json:"name"`
+		}
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgProjectRenameResp, sm.RequestID, nil, err)
+			return
+		}
+		p, ok, err := d.store.GetProject(req.ProjectID)
+		if err != nil || !ok {
+			d.sendSessionReply(client, protocol.MsgProjectRenameResp, sm.RequestID, nil, errors.New("project not found"))
+			return
+		}
+		p.Name = strings.TrimSpace(req.Name)
+		saved, err := d.store.SaveProject(p)
+		if err == nil {
+			d.broadcastSessionEvent(protocol.MsgProjectUpdateEvent, saved)
+		}
+		d.sendSessionReply(client, protocol.MsgProjectRenameResp, sm.RequestID, saved, err)
+
+	case protocol.MsgProjectUpdateReq:
+		var p protocol.Project
+		if err := json.Unmarshal(sm.Data, &p); err != nil {
+			d.sendSessionReply(client, protocol.MsgProjectUpdateResp, sm.RequestID, nil, err)
+			return
+		}
+		saved, err := d.store.SaveProject(p)
+		if err == nil {
+			d.broadcastSessionEvent(protocol.MsgProjectUpdateEvent, saved)
+		}
+		d.sendSessionReply(client, protocol.MsgProjectUpdateResp, sm.RequestID, saved, err)
+
+	case protocol.MsgProjectRemoveReq:
+		var req struct {
+			ProjectID string `json:"projectId"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.store.DeleteProject(req.ProjectID)
+		d.sendSessionReply(client, protocol.MsgProjectRemoveResp, sm.RequestID, map[string]bool{"removed": err == nil}, err)
+
+	case protocol.MsgProjectSuggestReq, protocol.MsgDirSuggestReq:
+		var req struct {
+			Cwd   string `json:"cwd"`
+			Query string `json:"query"`
+			Limit int    `json:"limit"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		list := d.files.SuggestDirectories(req.Cwd, req.Query, req.Limit)
+		respType := protocol.MsgDirSuggestResp
+		if sm.Type == protocol.MsgProjectSuggestReq {
+			respType = protocol.MsgProjectSuggestResp
+		}
+		d.sendSessionReply(client, respType, sm.RequestID, list, nil)
+
+	// --- Workspaces & Labels ---
+	case protocol.MsgFetchWorkspacesReq:
+		var req struct {
+			IncludeArchived bool `json:"includeArchived"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		list, err := d.store.ListWorkspaces(req.IncludeArchived)
+		if err == nil {
+			for i := range list {
+				st := d.git.Status(ctx, list[i].Cwd, list[i].BaseBranch)
+				list[i].CheckoutStatus = &st
+			}
+		}
+		d.sendSessionReply(client, protocol.MsgFetchWorkspacesResp, sm.RequestID, list, err)
+
+	case protocol.MsgCreateWorkspaceReq:
+		var req protocol.CreateWorkspaceRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgCreateWorkspaceResp, sm.RequestID, nil, err)
+			return
+		}
+		resp, err := d.createWorkspace(ctx, req)
+		d.sendSessionReply(client, protocol.MsgCreateWorkspaceResp, sm.RequestID, resp, err)
+
+	case protocol.MsgRenameWorkspaceReq:
+		var req struct {
+			WorkspaceID string `json:"workspaceId"`
+			Title       string `json:"title"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
+		if err != nil || !ok {
+			d.sendSessionReply(client, protocol.MsgRenameWorkspaceResp, sm.RequestID, nil, errors.New("workspace not found"))
+			return
+		}
+		ws.Title = strings.TrimSpace(req.Title)
+		saved, err := d.store.SaveWorkspace(ws)
+		if err == nil {
+			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+		}
+		d.sendSessionReply(client, protocol.MsgRenameWorkspaceResp, sm.RequestID, saved, err)
+
+	case protocol.MsgPinWorkspaceReq:
+		var req struct {
+			WorkspaceID string `json:"workspaceId"`
+			Pinned      bool   `json:"pinned"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
+		if err != nil || !ok {
+			d.sendSessionReply(client, protocol.MsgPinWorkspaceResp, sm.RequestID, nil, errors.New("workspace not found"))
+			return
+		}
+		ws.Pinned = req.Pinned
+		saved, err := d.store.SaveWorkspace(ws)
+		if err == nil {
+			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+		}
+		d.sendSessionReply(client, protocol.MsgPinWorkspaceResp, sm.RequestID, saved, err)
+
+	case protocol.MsgArchiveWorkspaceReq:
+		var req struct {
+			WorkspaceID    string `json:"workspaceId"`
+			RemoveWorktree bool   `json:"removeWorktree"`
+			Force          bool   `json:"force"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
+		if err != nil || !ok {
+			d.sendSessionReply(client, protocol.MsgArchiveWorkspaceResp, sm.RequestID, nil, errors.New("workspace not found"))
+			return
+		}
+		if req.RemoveWorktree && ws.Kind == protocol.WorkspaceKindWorktree {
+			if proj, pok, _ := d.store.GetProject(ws.ProjectID); pok {
+				_ = d.git.RemoveWorktree(ctx, proj.Path, ws.Cwd, req.Force)
+			}
+		}
+		now := time.Now().UTC()
+		ws.Archived = true
+		ws.ArchivedAt = &now
+		saved, err := d.store.SaveWorkspace(ws)
+		if err == nil {
+			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+		}
+		d.sendSessionReply(client, protocol.MsgArchiveWorkspaceResp, sm.RequestID, saved, err)
+
+	case protocol.MsgUndoArchiveReq:
+		var req struct {
+			WorkspaceID string `json:"workspaceId"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
+		if err != nil || !ok {
+			d.sendSessionReply(client, protocol.MsgUndoArchiveResp, sm.RequestID, nil, errors.New("workspace not found"))
+			return
+		}
+		ws.Archived = false
+		ws.ArchivedAt = nil
+		saved, err := d.store.SaveWorkspace(ws)
+		if err == nil {
+			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+		}
+		d.sendSessionReply(client, protocol.MsgUndoArchiveResp, sm.RequestID, saved, err)
+
+	case protocol.MsgLabelListReq:
+		client.mu.Lock()
+		client.labelSub = true
+		client.mu.Unlock()
+		list, err := d.store.ListLabels()
+		d.sendSessionReply(client, protocol.MsgLabelListResp, sm.RequestID, list, err)
+
+	case protocol.MsgLabelUpdateReq:
+		var lbl protocol.WorkspaceLabel
+		if err := json.Unmarshal(sm.Data, &lbl); err != nil {
+			d.sendSessionReply(client, protocol.MsgLabelUpdateResp, sm.RequestID, nil, err)
+			return
+		}
+		if lbl.ID == "" {
+			lbl.ID = "lbl-" + uuid.NewString()[:8]
+		}
+		saved, err := d.store.SaveLabel(lbl)
+		if err == nil {
+			d.broadcastSessionEvent(protocol.MsgLabelUpdateEvent, saved)
+		}
+		d.sendSessionReply(client, protocol.MsgLabelUpdateResp, sm.RequestID, saved, err)
+
+	case protocol.MsgLabelAssignReq:
+		var req struct {
+			WorkspaceID string   `json:"workspaceId"`
+			LabelIDs    []string `json:"labelIds"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
+		if err != nil || !ok {
+			d.sendSessionReply(client, protocol.MsgLabelAssignResp, sm.RequestID, nil, errors.New("workspace not found"))
+			return
+		}
+		ws.LabelIDs = req.LabelIDs
+		saved, err := d.store.SaveWorkspace(ws)
+		if err == nil {
+			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+		}
+		d.sendSessionReply(client, protocol.MsgLabelAssignResp, sm.RequestID, saved, err)
+
+	case protocol.MsgLabelDeleteReq:
+		var req struct {
+			LabelID string `json:"labelId"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.store.DeleteLabel(req.LabelID)
+		d.sendSessionReply(client, protocol.MsgLabelDeleteResp, sm.RequestID, map[string]bool{"deleted": err == nil}, err)
+
+	// --- Agents ---
+	case protocol.MsgFetchAgentsReq:
+		var req struct {
+			WorkspaceID     string `json:"workspaceId"`
+			IncludeArchived bool   `json:"includeArchived"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		list := d.agents.List(req.WorkspaceID, req.IncludeArchived)
+		d.sendSessionReply(client, protocol.MsgFetchAgentsResp, sm.RequestID, list, nil)
+
+	case protocol.MsgFetchAgentReq:
+		var req struct {
+			AgentID string `json:"agentId"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		ag, ok := d.agents.Get(req.AgentID)
+		if !ok {
+			d.sendSessionReply(client, protocol.MsgFetchAgentResp, sm.RequestID, nil, errors.New("agent not found"))
+			return
+		}
+		d.sendSessionReply(client, protocol.MsgFetchAgentResp, sm.RequestID, ag, nil)
+
+	case protocol.MsgCreateAgentReq:
+		var req protocol.CreateAgentRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgCreateAgentResp, sm.RequestID, nil, err)
+			return
+		}
+		if req.Cwd == "" && req.WorkspaceID != "" {
+			if ws, ok, _ := d.store.GetWorkspace(req.WorkspaceID); ok {
+				req.Cwd = ws.Cwd
+			}
+		}
+		ag, err := d.agents.Create(req)
+		d.sendSessionReply(client, protocol.MsgCreateAgentResp, sm.RequestID, ag, err)
+
+	case protocol.MsgSendAgentMsgReq:
+		var req protocol.SendAgentMessageRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgSendAgentMsgResp, sm.RequestID, nil, err)
+			return
+		}
+		ag, err := d.agents.SendMessage(req)
+		d.sendSessionReply(client, protocol.MsgSendAgentMsgResp, sm.RequestID, ag, err)
+
+	case protocol.MsgAbortAgentReq:
+		var req struct {
+			AgentID string `json:"agentId"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.agents.Abort(req.AgentID)
+		d.sendSessionReply(client, protocol.MsgAbortAgentResp, sm.RequestID, map[string]bool{"aborted": err == nil}, err)
+
+	case protocol.MsgUpdateAgentReq:
+		var req protocol.UpdateAgentRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgUpdateAgentResp, sm.RequestID, nil, err)
+			return
+		}
+		ag, err := d.agents.Update(req)
+		d.sendSessionReply(client, protocol.MsgUpdateAgentResp, sm.RequestID, ag, err)
+
+	case protocol.MsgArchiveAgentReq:
+		var req struct {
+			AgentID  string `json:"agentId"`
+			Archived bool   `json:"archived"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		ag, err := d.agents.Archive(req.AgentID, req.Archived)
+		d.sendSessionReply(client, protocol.MsgArchiveAgentResp, sm.RequestID, ag, err)
+
+	case protocol.MsgDeleteAgentReq:
+		var req struct {
+			AgentID string `json:"agentId"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.agents.Delete(req.AgentID)
+		d.sendSessionReply(client, protocol.MsgDeleteAgentResp, sm.RequestID, map[string]bool{"deleted": err == nil}, err)
+
+	case protocol.MsgRewindAgentReq:
+		var req protocol.RewindAgentRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		ag, err := d.agents.Rewind(req)
+		d.sendSessionReply(client, protocol.MsgRewindAgentResp, sm.RequestID, ag, err)
+
+	case protocol.MsgForkAgentReq:
+		var req protocol.ForkAgentRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		ag, err := d.agents.Fork(req)
+		d.sendSessionReply(client, protocol.MsgForkAgentResp, sm.RequestID, ag, err)
+
+	case protocol.MsgWaitForFinishReq:
+		var req protocol.WaitForFinishRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		timeout := 60 * time.Second
+		if req.TimeoutMs > 0 {
+			timeout = time.Duration(req.TimeoutMs) * time.Millisecond
+		}
+		wctx, cancel := context.WithTimeout(ctx, timeout)
+		res, err := d.agents.WaitForFinish(wctx, req.AgentID)
+		cancel()
+		d.sendSessionReply(client, protocol.MsgWaitForFinishResp, sm.RequestID, res, err)
+
+	case protocol.MsgFetchTimelineReq:
+		var req protocol.FetchTimelineRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		res, err := d.agents.FetchTimeline(req)
+		d.sendSessionReply(client, protocol.MsgFetchTimelineResp, sm.RequestID, res, err)
+
+	case protocol.MsgPermissionRespReq:
+		var req protocol.PermissionResponseRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.agents.ResolvePermission(req)
+		d.sendSessionReply(client, protocol.MsgPermissionRespResp, sm.RequestID, map[string]bool{"resolved": err == nil}, err)
+
+	case protocol.MsgFetchSessionsReq:
+		var req struct {
+			Cwd string `json:"cwd"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		list := d.providers.ListAllSessions(ctx, req.Cwd)
+		d.sendSessionReply(client, protocol.MsgFetchSessionsResp, sm.RequestID, list, nil)
+
+	case protocol.MsgProvidersListReq:
+		list := d.providers.Snapshots(ctx)
+		d.sendSessionReply(client, protocol.MsgProvidersListResp, sm.RequestID, list, nil)
+
+	case protocol.MsgListCommandsReq:
+		cmds := []protocol.SlashCommand{
+			{Name: "clear", Description: "Start a fresh turn context", Source: "builtin"},
+			{Name: "rewind", Description: "Rewind conversation to an earlier message", Source: "builtin"},
+			{Name: "fork", Description: "Fork conversation into a new agent", Source: "builtin"},
+			{Name: "handoff", Description: "Hand off current context to another provider", Source: "builtin", ArgsHint: "<provider>"},
+			{Name: "mode", Description: "Switch execution mode (default, plan, full-access)", Source: "builtin", ArgsHint: "<mode>"},
+			{Name: "review", Description: "Review current workspace git diff", Source: "builtin"},
+		}
+		cmds = append(cmds, d.plugins.SlashCommands()...)
+		d.sendSessionReply(client, protocol.MsgListCommandsResp, sm.RequestID, cmds, nil)
+
+	// --- Git / Checkout ---
+	case protocol.MsgCheckoutStatusReq:
+		var req struct {
+			Cwd        string `json:"cwd"`
+			BaseBranch string `json:"baseBranch"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		st := d.git.Status(ctx, req.Cwd, req.BaseBranch)
+		d.sendSessionReply(client, protocol.MsgCheckoutStatusResp, sm.RequestID, st, nil)
+
+	case protocol.MsgCheckoutDiffReq:
+		var req protocol.CheckoutDiffRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		diffs, err := d.git.Diff(ctx, req.Cwd, req.Mode, req.BaseRef)
+		d.sendSessionReply(client, protocol.MsgCheckoutDiffResp, sm.RequestID, protocol.CheckoutDiffResponse{
+			Cwd:   req.Cwd,
+			Mode:  req.Mode,
+			Files: diffs,
+		}, err)
+
+	case protocol.MsgCheckoutCommitsReq:
+		var req struct {
+			Cwd   string `json:"cwd"`
+			Limit int    `json:"limit"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		commits, err := d.git.Commits(ctx, req.Cwd, req.Limit)
+		d.sendSessionReply(client, protocol.MsgCheckoutCommitsResp, sm.RequestID, commits, err)
+
+	case protocol.MsgCheckoutBranchesReq:
+		var req struct {
+			Cwd string `json:"cwd"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		branches, err := d.git.Branches(ctx, req.Cwd)
+		d.sendSessionReply(client, protocol.MsgCheckoutBranchesResp, sm.RequestID, branches, err)
+
+	case protocol.MsgCheckoutSwitchReq:
+		var req struct {
+			Cwd    string `json:"cwd"`
+			Branch string `json:"branch"`
+			Create bool   `json:"create"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.git.SwitchBranch(ctx, req.Cwd, req.Branch, req.Create)
+		d.sendSessionReply(client, protocol.MsgCheckoutSwitchResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+
+	case protocol.MsgCheckoutStageReq:
+		var req struct {
+			Cwd   string   `json:"cwd"`
+			Paths []string `json:"paths"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.git.Stage(ctx, req.Cwd, req.Paths)
+		d.sendSessionReply(client, protocol.MsgCheckoutStageResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+
+	case protocol.MsgCheckoutUnstageReq:
+		var req struct {
+			Cwd   string   `json:"cwd"`
+			Paths []string `json:"paths"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.git.Unstage(ctx, req.Cwd, req.Paths)
+		d.sendSessionReply(client, protocol.MsgCheckoutUnstageResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+
+	case protocol.MsgCheckoutDiscardReq:
+		var req struct {
+			Cwd   string   `json:"cwd"`
+			Paths []string `json:"paths"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.git.Discard(ctx, req.Cwd, req.Paths)
+		d.sendSessionReply(client, protocol.MsgCheckoutDiscardResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+
+	case protocol.MsgCheckoutCommitReq:
+		var req struct {
+			Cwd     string `json:"cwd"`
+			Message string `json:"message"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.git.Commit(ctx, req.Cwd, req.Message)
+		d.sendSessionReply(client, protocol.MsgCheckoutCommitResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+
+	case protocol.MsgCheckoutPushReq:
+		var req struct {
+			Cwd string `json:"cwd"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.git.Push(ctx, req.Cwd)
+		d.sendSessionReply(client, protocol.MsgCheckoutPushResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+
+	case protocol.MsgCheckoutPullReq:
+		var req struct {
+			Cwd string `json:"cwd"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.git.Pull(ctx, req.Cwd)
+		d.sendSessionReply(client, protocol.MsgCheckoutPullResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+
+	case protocol.MsgCheckoutPRCreateReq:
+		var req struct {
+			Cwd   string `json:"cwd"`
+			Title string `json:"title"`
+			Body  string `json:"body"`
+			Base  string `json:"base"`
+			Draft bool   `json:"draft"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		pr, err := d.git.CreatePR(ctx, req.Cwd, req.Title, req.Body, req.Base, req.Draft)
+		d.sendSessionReply(client, protocol.MsgCheckoutPRCreateResp, sm.RequestID, pr, err)
+
+	case protocol.MsgCheckoutPRMergeReq:
+		var req struct {
+			Cwd    string `json:"cwd"`
+			Number int    `json:"number"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.git.MergePR(ctx, req.Cwd, req.Number)
+		d.sendSessionReply(client, protocol.MsgCheckoutPRMergeResp, sm.RequestID, map[string]bool{"merged": err == nil}, err)
+
+	// --- Files ---
+	case protocol.MsgFileListReq:
+		var req struct {
+			Cwd  string `json:"cwd"`
+			Path string `json:"path"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		list, err := d.files.List(req.Cwd, req.Path)
+		d.sendSessionReply(client, protocol.MsgFileListResp, sm.RequestID, list, err)
+
+	case protocol.MsgFileReadReq:
+		var req struct {
+			Cwd  string `json:"cwd"`
+			Path string `json:"path"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		res, err := d.files.Read(req.Cwd, req.Path)
+		d.sendSessionReply(client, protocol.MsgFileReadResp, sm.RequestID, res, err)
+
+	case protocol.MsgFileWriteReq:
+		var req struct {
+			Cwd     string `json:"cwd"`
+			Path    string `json:"path"`
+			Content string `json:"content"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.files.Write(req.Cwd, req.Path, req.Content)
+		d.sendSessionReply(client, protocol.MsgFileWriteResp, sm.RequestID, map[string]bool{"saved": err == nil}, err)
+
+	case protocol.MsgFileDeleteReq:
+		var req struct {
+			Cwd  string `json:"cwd"`
+			Path string `json:"path"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.files.Delete(req.Cwd, req.Path)
+		d.sendSessionReply(client, protocol.MsgFileDeleteResp, sm.RequestID, map[string]bool{"deleted": err == nil}, err)
+
+	case protocol.MsgFileRenameReq:
+		var req struct {
+			Cwd     string `json:"cwd"`
+			OldPath string `json:"oldPath"`
+			NewPath string `json:"newPath"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.files.Rename(req.Cwd, req.OldPath, req.NewPath)
+		d.sendSessionReply(client, protocol.MsgFileRenameResp, sm.RequestID, map[string]bool{"renamed": err == nil}, err)
+
+	// --- Terminals ---
+	case protocol.MsgTerminalListReq:
+		var req struct {
+			WorkspaceID string `json:"workspaceId"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		list := d.terminals.List(req.WorkspaceID)
+		d.sendSessionReply(client, protocol.MsgTerminalListResp, sm.RequestID, list, nil)
+
+	case protocol.MsgTerminalCreateReq:
+		var req protocol.CreateTerminalRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		if req.Cwd == "" && req.WorkspaceID != "" {
+			if ws, ok, _ := d.store.GetWorkspace(req.WorkspaceID); ok {
+				req.Cwd = ws.Cwd
+			}
+		}
+		var profile *protocol.TerminalProfile
+		if req.ProfileID != "" {
+			for _, p := range d.cfgMgr.Config().TerminalProfiles {
+				if p.ID == req.ProfileID {
+					cp := p
+					profile = &cp
+					break
+				}
+			}
+		}
+		info, err := d.terminals.Create(req, profile)
+		d.sendSessionReply(client, protocol.MsgTerminalCreateResp, sm.RequestID, info, err)
+
+	case protocol.MsgTerminalAttachReq:
+		var req struct {
+			TerminalID string `json:"terminalId"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		info, snap, detach, err := d.terminals.Attach(req.TerminalID, client.id, terminal.Subscriber{
+			OnOutput: func(slot uint8, data []byte) {
+				client.enqueue(websocket.MessageBinary, protocol.EncodeTerminalFrame(protocol.TerminalOpOutput, slot, data))
+			},
+		})
+		if err == nil {
+			client.mu.Lock()
+			if old, ok := client.termDetach[req.TerminalID]; ok {
+				old()
+			}
+			client.termDetach[req.TerminalID] = detach
+			client.mu.Unlock()
+		}
+		d.sendSessionReply(client, protocol.MsgTerminalAttachResp, sm.RequestID, info, err)
+		if err == nil && len(snap) > 0 {
+			client.enqueue(websocket.MessageBinary, protocol.EncodeTerminalFrame(protocol.TerminalOpOutput, info.Slot, snap))
+		}
+
+	case protocol.MsgTerminalKillReq:
+		var req struct {
+			TerminalID string `json:"terminalId"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.terminals.Kill(req.TerminalID)
+		d.sendSessionReply(client, protocol.MsgTerminalKillResp, sm.RequestID, map[string]bool{"killed": err == nil}, err)
+
+	case protocol.MsgTerminalCaptureReq:
+		var req struct {
+			TerminalID string `json:"terminalId"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		out, err := d.terminals.Capture(req.TerminalID)
+		d.sendSessionReply(client, protocol.MsgTerminalCaptureResp, sm.RequestID, map[string]string{"output": out}, err)
+
+	// --- Scripts ---
+	case protocol.MsgScriptListReq:
+		var req struct {
+			WorkspaceID string `json:"workspaceId"`
+			Cwd         string `json:"cwd"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		list := d.scripts.ListStatuses(req.WorkspaceID, req.Cwd)
+		d.sendSessionReply(client, protocol.MsgScriptListResp, sm.RequestID, list, nil)
+
+	case protocol.MsgScriptStartReq:
+		var req struct {
+			WorkspaceID string `json:"workspaceId"`
+			Cwd         string `json:"cwd"`
+			ScriptID    string `json:"scriptId"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		st, err := d.scripts.Start(req.WorkspaceID, req.Cwd, req.ScriptID)
+		d.sendSessionReply(client, protocol.MsgScriptStartResp, sm.RequestID, st, err)
+
+	case protocol.MsgScriptStopReq:
+		var req struct {
+			WorkspaceID string `json:"workspaceId"`
+			ScriptID    string `json:"scriptId"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.scripts.Stop(req.WorkspaceID, req.ScriptID)
+		d.sendSessionReply(client, protocol.MsgScriptStopResp, sm.RequestID, map[string]bool{"stopped": err == nil}, err)
+
+	// --- Schedules ---
+	case protocol.MsgScheduleListReq:
+		list, err := d.schedules.List()
+		d.sendSessionReply(client, protocol.MsgScheduleListResp, sm.RequestID, list, err)
+
+	case protocol.MsgScheduleCreateReq:
+		var sc protocol.Schedule
+		_ = json.Unmarshal(sm.Data, &sc)
+		saved, err := d.schedules.Create(sc)
+		d.sendSessionReply(client, protocol.MsgScheduleCreateResp, sm.RequestID, saved, err)
+
+	case protocol.MsgScheduleUpdateReq:
+		var sc protocol.Schedule
+		_ = json.Unmarshal(sm.Data, &sc)
+		saved, err := d.schedules.Update(sc)
+		d.sendSessionReply(client, protocol.MsgScheduleUpdateResp, sm.RequestID, saved, err)
+
+	case protocol.MsgScheduleDeleteReq:
+		var req struct {
+			ScheduleID string `json:"scheduleId"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.schedules.Delete(req.ScheduleID)
+		d.sendSessionReply(client, protocol.MsgScheduleDeleteResp, sm.RequestID, map[string]bool{"deleted": err == nil}, err)
+
+	case protocol.MsgScheduleRunOnceReq:
+		var req struct {
+			ScheduleID string `json:"scheduleId"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		run, err := d.schedules.RunOnce(req.ScheduleID)
+		d.sendSessionReply(client, protocol.MsgScheduleRunOnceResp, sm.RequestID, run, err)
+
+	case protocol.MsgScheduleLogsReq:
+		var req struct {
+			ScheduleID string `json:"scheduleId"`
+			Limit      int    `json:"limit"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		runs, err := d.schedules.Logs(req.ScheduleID, req.Limit)
+		d.sendSessionReply(client, protocol.MsgScheduleLogsResp, sm.RequestID, runs, err)
+
+	// --- Plugins ---
+	case protocol.MsgPluginListReq:
+		list, err := d.plugins.List()
+		d.sendSessionReply(client, protocol.MsgPluginListResp, sm.RequestID, list, err)
+
+	case protocol.MsgPluginInstallReq:
+		var req struct {
+			Path string `json:"path"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		p, err := d.plugins.InstallFromDirectory(req.Path)
+		d.sendSessionReply(client, protocol.MsgPluginInstallResp, sm.RequestID, p, err)
+
+	case protocol.MsgPluginToggleReq:
+		var req struct {
+			PluginID string `json:"pluginId"`
+			Enabled  bool   `json:"enabled"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		p, err := d.plugins.SetEnabled(req.PluginID, req.Enabled)
+		d.sendSessionReply(client, protocol.MsgPluginToggleResp, sm.RequestID, p, err)
+
+	case protocol.MsgPluginRemoveReq:
+		var req struct {
+			PluginID string `json:"pluginId"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.plugins.Remove(req.PluginID)
+		d.sendSessionReply(client, protocol.MsgPluginRemoveResp, sm.RequestID, map[string]bool{"removed": err == nil}, err)
+
+	// --- Daemon Config & Pairing ---
+	case protocol.MsgDaemonStatusReq:
+		d.sendSessionReply(client, protocol.MsgDaemonStatusResp, sm.RequestID, map[string]any{
+			"serverId":   d.cfgMgr.ServerID(),
+			"version":    Version,
+			"listenAddr": d.listenAddr,
+			"homeDir":    d.cfgMgr.HomeDir(),
+			"uptimeSec":  int(time.Since(d.startedAt).Seconds()),
+			"agents":     len(d.agents.List("", false)),
+			"terminals":  len(d.terminals.List("")),
+		}, nil)
+
+	case protocol.MsgDaemonConfigGetReq:
+		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, d.cfgMgr.Config(), nil)
+
+	case protocol.MsgDaemonConfigSetReq:
+		var next protocol.DaemonConfig
+		if err := json.Unmarshal(sm.Data, &next); err != nil {
+			d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, nil, err)
+			return
+		}
+		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
+			passHash := c.PasswordHash
+			*c = next
+			c.PasswordHash = passHash
+		})
+		if err == nil {
+			d.providers = providers.NewRegistry(saved)
+		}
+		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, saved, err)
+
+	case protocol.MsgDaemonPairingReq:
+		offer := d.cfgMgr.PairingOffer(d.listenAddr)
+		d.sendSessionReply(client, protocol.MsgDaemonPairingResp, sm.RequestID, offer, nil)
+
+	case protocol.MsgDaemonReloadReq:
+		cfg, err := d.cfgMgr.Reload()
+		if err == nil {
+			d.providers = providers.NewRegistry(cfg)
+		}
+		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, cfg, err)
+
+	default:
+		d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
+	}
+}
+
+func (d *Daemon) createProject(ctx context.Context, req protocol.CreateProjectRequest) (protocol.Project, error) {
+	abs, err := filepath.Abs(req.Path)
+	if err != nil {
+		return protocol.Project{}, err
+	}
+	info, err := os.Stat(abs)
+	if err != nil || !info.IsDir() {
+		return protocol.Project{}, fmt.Errorf("directory %q does not exist", abs)
+	}
+	if existing, ok, _ := d.store.FindProjectByPath(abs); ok {
+		return existing, nil
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		name = filepath.Base(abs)
+	}
+	isGit := d.git.IsGitRepo(ctx, abs)
+	proj := protocol.Project{
+		ID:            "proj-" + uuid.NewString()[:8],
+		Name:          name,
+		Path:          abs,
+		IsGitRepo:     isGit,
+		WorktreeSetup: req.WorktreeSetup,
+	}
+	if isGit {
+		proj.DefaultBranch = d.git.DefaultBranch(ctx, abs)
+		proj.RemoteURL = d.git.RemoteURL(ctx, abs)
+	}
+	saved, err := d.store.SaveProject(proj)
+	if err == nil {
+		d.broadcastSessionEvent(protocol.MsgProjectUpdateEvent, saved)
+	}
+	return saved, err
+}
+
+func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
+	var proj *protocol.Project
+	if req.ProjectID != "" {
+		if p, ok, _ := d.store.GetProject(req.ProjectID); ok {
+			proj = &p
+		}
+	}
+	cwd := req.Cwd
+	if cwd == "" && proj != nil {
+		cwd = proj.Path
+	}
+	if cwd == "" {
+		return protocol.CreateWorkspaceResponse{}, errors.New("workspace requires cwd or projectId")
+	}
+	absCwd, err := filepath.Abs(cwd)
+	if err != nil {
+		return protocol.CreateWorkspaceResponse{}, err
+	}
+	if proj == nil {
+		if p, err := d.createProject(ctx, protocol.CreateProjectRequest{Path: absCwd}); err == nil {
+			proj = &p
+		}
+	}
+
+	kind := protocol.WorkspaceKindDirectory
+	branch := ""
+	baseBranch := req.BaseBranch
+	if d.git.IsGitRepo(ctx, absCwd) {
+		kind = protocol.WorkspaceKindLocalCheckout
+		if baseBranch == "" {
+			baseBranch = d.git.DefaultBranch(ctx, absCwd)
+		}
+	}
+	if req.CreateWorktree && proj != nil && proj.IsGitRepo {
+		branch = req.BranchName
+		if branch == "" {
+			branch = git.AutoBranchName(nonEmptyStr(req.Title, req.InitialPrompt))
+		}
+		wtDir, err := d.git.CreateWorktree(ctx, proj.Path, branch, baseBranch, "")
+		if err != nil {
+			return protocol.CreateWorkspaceResponse{}, err
+		}
+		absCwd = wtDir
+		kind = protocol.WorkspaceKindWorktree
+	}
+	st := d.git.Status(ctx, absCwd, baseBranch)
+	if branch == "" {
+		branch = st.Branch
+	}
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		if branch != "" {
+			title = branch
+		} else {
+			title = filepath.Base(absCwd)
+		}
+	}
+	ws := protocol.Workspace{
+		ID:             "ws-" + uuid.NewString()[:8],
+		Title:          title,
+		Cwd:            absCwd,
+		Kind:           kind,
+		Branch:         branch,
+		BaseBranch:     baseBranch,
+		CheckoutStatus: &st,
+	}
+	if proj != nil {
+		ws.ProjectID = proj.ID
+	}
+	savedWS, err := d.store.SaveWorkspace(ws)
+	if err != nil {
+		return protocol.CreateWorkspaceResponse{}, err
+	}
+	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, savedWS)
+
+	resp := protocol.CreateWorkspaceResponse{Workspace: savedWS}
+	if req.InitialAgent != nil || strings.TrimSpace(req.InitialPrompt) != "" {
+		cfg := protocol.AgentConfig{Provider: "demo"}
+		if req.InitialAgent != nil {
+			cfg = *req.InitialAgent
+		}
+		ag, err := d.agents.Create(protocol.CreateAgentRequest{
+			WorkspaceID: savedWS.ID,
+			Cwd:         savedWS.Cwd,
+			Config:      cfg,
+			Prompt:      req.InitialPrompt,
+		})
+		if err == nil {
+			resp.Agent = &ag
+		}
+	}
+	return resp, nil
+}
+
+func nonEmptyStr(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return "workspace"
+}

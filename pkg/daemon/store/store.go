@@ -1,0 +1,694 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yldm/kaji/pkg/protocol"
+	_ "modernc.org/sqlite"
+)
+
+// Store is the daemon's SQLite-backed persistence engine for projects, workspaces,
+// workspace labels, managed agents, append-only agent timelines, schedules, and plugins.
+type Store struct {
+	mu         sync.Mutex
+	db         *sql.DB
+	generation int64
+	projSeq    int64
+	wsSeq      int64
+	agentSeq   int64
+	labelSeq   int64
+}
+
+// Open opens or initializes the SQLite database in homeDir/kaji.db (or ":memory:").
+func Open(homeDir string) (*Store, error) {
+	dsn := ":memory:"
+	if homeDir != "" && homeDir != ":memory:" {
+		dsn = filepath.Join(homeDir, "kaji.db")
+	}
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open sqlite: %w", err)
+	}
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;`); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("sqlite pragmas: %w", err)
+	}
+	s := &Store{
+		db:         db,
+		generation: time.Now().UnixNano(),
+	}
+	if err := s.migrate(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	s.loadSequences()
+	return s, nil
+}
+
+func (s *Store) Close() error {
+	return s.db.Close()
+}
+
+func (s *Store) Generation() int64 { return s.generation }
+
+func (s *Store) migrate() error {
+	schema := `
+CREATE TABLE IF NOT EXISTS projects (
+	id TEXT PRIMARY KEY,
+	path TEXT NOT NULL UNIQUE,
+	name TEXT NOT NULL,
+	data TEXT NOT NULL,
+	seq INTEGER NOT NULL DEFAULT 0,
+	updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS workspaces (
+	id TEXT PRIMARY KEY,
+	project_id TEXT NOT NULL DEFAULT '',
+	cwd TEXT NOT NULL,
+	archived INTEGER NOT NULL DEFAULT 0,
+	data TEXT NOT NULL,
+	seq INTEGER NOT NULL DEFAULT 0,
+	updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS workspace_labels (
+	id TEXT PRIMARY KEY,
+	name TEXT NOT NULL UNIQUE,
+	color TEXT NOT NULL,
+	seq INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS agents (
+	id TEXT PRIMARY KEY,
+	workspace_id TEXT NOT NULL DEFAULT '',
+	cwd TEXT NOT NULL,
+	archived INTEGER NOT NULL DEFAULT 0,
+	data TEXT NOT NULL,
+	seq INTEGER NOT NULL DEFAULT 0,
+	updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS timeline_rows (
+	agent_id TEXT NOT NULL,
+	epoch INTEGER NOT NULL,
+	seq INTEGER NOT NULL,
+	retired INTEGER NOT NULL DEFAULT 0,
+	ts INTEGER NOT NULL,
+	item_json TEXT NOT NULL,
+	PRIMARY KEY (agent_id, seq)
+);
+CREATE INDEX IF NOT EXISTS idx_timeline_agent_active ON timeline_rows(agent_id, retired, seq);
+
+CREATE TABLE IF NOT EXISTS schedules (
+	id TEXT PRIMARY KEY,
+	data TEXT NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS schedule_runs (
+	id TEXT PRIMARY KEY,
+	schedule_id TEXT NOT NULL,
+	data TEXT NOT NULL,
+	started_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_schedule_runs_sched ON schedule_runs(schedule_id, started_at DESC);
+
+CREATE TABLE IF NOT EXISTS plugins (
+	id TEXT PRIMARY KEY,
+	data TEXT NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+`
+	_, err := s.db.Exec(schema)
+	return err
+}
+
+func (s *Store) loadSequences() {
+	_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM projects`).Scan(&s.projSeq)
+	_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM workspaces`).Scan(&s.wsSeq)
+	_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM agents`).Scan(&s.agentSeq)
+	_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM workspace_labels`).Scan(&s.labelSeq)
+}
+
+// --- Projects ---
+
+func (s *Store) SaveProject(p protocol.Project) (protocol.Project, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	if p.CreatedAt.IsZero() {
+		p.CreatedAt = now
+	}
+	p.UpdatedAt = now
+	s.projSeq++
+	p.Sequence = s.projSeq
+	b, err := json.Marshal(p)
+	if err != nil {
+		return p, err
+	}
+	_, err = s.db.Exec(`
+		INSERT INTO projects(id, path, name, data, seq, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET path=excluded.path, name=excluded.name, data=excluded.data, seq=excluded.seq, updated_at=excluded.updated_at
+	`, p.ID, p.Path, p.Name, string(b), p.Sequence, now.UnixNano())
+	return p, err
+}
+
+func (s *Store) GetProject(id string) (protocol.Project, bool, error) {
+	var raw string
+	err := s.db.QueryRow(`SELECT data FROM projects WHERE id = ?`, id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return protocol.Project{}, false, nil
+	}
+	if err != nil {
+		return protocol.Project{}, false, err
+	}
+	var p protocol.Project
+	return p, true, json.Unmarshal([]byte(raw), &p)
+}
+
+func (s *Store) FindProjectByPath(path string) (protocol.Project, bool, error) {
+	var raw string
+	err := s.db.QueryRow(`SELECT data FROM projects WHERE path = ?`, path).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return protocol.Project{}, false, nil
+	}
+	if err != nil {
+		return protocol.Project{}, false, err
+	}
+	var p protocol.Project
+	return p, true, json.Unmarshal([]byte(raw), &p)
+}
+
+func (s *Store) ListProjects() ([]protocol.Project, error) {
+	rows, err := s.db.Query(`SELECT data FROM projects ORDER BY name ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []protocol.Project
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var p protocol.Project
+		if err := json.Unmarshal([]byte(raw), &p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DeleteProject(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM projects WHERE id = ?`, id)
+	return err
+}
+
+// --- Workspaces ---
+
+func (s *Store) SaveWorkspace(w protocol.Workspace) (protocol.Workspace, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	if w.CreatedAt.IsZero() {
+		w.CreatedAt = now
+	}
+	w.UpdatedAt = now
+	s.wsSeq++
+	w.Sequence = s.wsSeq
+	b, err := json.Marshal(w)
+	if err != nil {
+		return w, err
+	}
+	arch := 0
+	if w.Archived {
+		arch = 1
+	}
+	_, err = s.db.Exec(`
+		INSERT INTO workspaces(id, project_id, cwd, archived, data, seq, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id, cwd=excluded.cwd, archived=excluded.archived, data=excluded.data, seq=excluded.seq, updated_at=excluded.updated_at
+	`, w.ID, w.ProjectID, w.Cwd, arch, string(b), w.Sequence, now.UnixNano())
+	return w, err
+}
+
+func (s *Store) GetWorkspace(id string) (protocol.Workspace, bool, error) {
+	var raw string
+	err := s.db.QueryRow(`SELECT data FROM workspaces WHERE id = ?`, id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return protocol.Workspace{}, false, nil
+	}
+	if err != nil {
+		return protocol.Workspace{}, false, err
+	}
+	var w protocol.Workspace
+	return w, true, json.Unmarshal([]byte(raw), &w)
+}
+
+func (s *Store) ListWorkspaces(includeArchived bool) ([]protocol.Workspace, error) {
+	query := `SELECT data FROM workspaces`
+	if !includeArchived {
+		query += ` WHERE archived = 0`
+	}
+	query += ` ORDER BY updated_at DESC`
+	rows, err := s.db.Query(query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []protocol.Workspace
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var w protocol.Workspace
+		if err := json.Unmarshal([]byte(raw), &w); err != nil {
+			return nil, err
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DeleteWorkspace(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM workspaces WHERE id = ?`, id)
+	return err
+}
+
+// --- Workspace Labels ---
+
+func (s *Store) SaveLabel(l protocol.WorkspaceLabel) (protocol.WorkspaceLabel, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.labelSeq++
+	l.Sequence = s.labelSeq
+	_, err := s.db.Exec(`
+		INSERT INTO workspace_labels(id, name, color, seq)
+		VALUES (?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET name=excluded.name, color=excluded.color, seq=excluded.seq
+	`, l.ID, l.Name, l.Color, l.Sequence)
+	return l, err
+}
+
+func (s *Store) ListLabels() ([]protocol.WorkspaceLabel, error) {
+	rows, err := s.db.Query(`SELECT id, name, color, seq FROM workspace_labels ORDER BY name ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []protocol.WorkspaceLabel
+	for rows.Next() {
+		var l protocol.WorkspaceLabel
+		if err := rows.Scan(&l.ID, &l.Name, &l.Color, &l.Sequence); err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DeleteLabel(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`DELETE FROM workspace_labels WHERE id = ?`, id); err != nil {
+		return err
+	}
+	// Strip label from all workspaces in the same atomic transaction.
+	rows, err := tx.Query(`SELECT id, data FROM workspaces`)
+	if err != nil {
+		return err
+	}
+	type pair struct {
+		id  string
+		raw string
+	}
+	var toUpdate []pair
+	for rows.Next() {
+		var p pair
+		if err := rows.Scan(&p.id, &p.raw); err != nil {
+			rows.Close()
+			return err
+		}
+		toUpdate = append(toUpdate, p)
+	}
+	rows.Close()
+	for _, item := range toUpdate {
+		var w protocol.Workspace
+		if err := json.Unmarshal([]byte(item.raw), &w); err != nil {
+			continue
+		}
+		changed := false
+		filtered := w.LabelIDs[:0]
+		for _, lid := range w.LabelIDs {
+			if lid == id {
+				changed = true
+				continue
+			}
+			filtered = append(filtered, lid)
+		}
+		if changed {
+			w.LabelIDs = filtered
+			s.wsSeq++
+			w.Sequence = s.wsSeq
+			b, _ := json.Marshal(w)
+			if _, err := tx.Exec(`UPDATE workspaces SET data = ?, seq = ? WHERE id = ?`, string(b), w.Sequence, w.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}
+
+// --- Agents ---
+
+func (s *Store) SaveAgent(a protocol.AgentSnapshot) (protocol.AgentSnapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	if a.CreatedAt.IsZero() {
+		a.CreatedAt = now
+	}
+	a.UpdatedAt = now
+	s.agentSeq++
+	a.Sequence = s.agentSeq
+	b, err := json.Marshal(a)
+	if err != nil {
+		return a, err
+	}
+	arch := 0
+	if a.Archived {
+		arch = 1
+	}
+	_, err = s.db.Exec(`
+		INSERT INTO agents(id, workspace_id, cwd, archived, data, seq, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET workspace_id=excluded.workspace_id, cwd=excluded.cwd, archived=excluded.archived, data=excluded.data, seq=excluded.seq, updated_at=excluded.updated_at
+	`, a.ID, a.WorkspaceID, a.Cwd, arch, string(b), a.Sequence, now.UnixNano())
+	return a, err
+}
+
+func (s *Store) GetAgent(id string) (protocol.AgentSnapshot, bool, error) {
+	var raw string
+	err := s.db.QueryRow(`SELECT data FROM agents WHERE id = ?`, id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return protocol.AgentSnapshot{}, false, nil
+	}
+	if err != nil {
+		return protocol.AgentSnapshot{}, false, err
+	}
+	var a protocol.AgentSnapshot
+	return a, true, json.Unmarshal([]byte(raw), &a)
+}
+
+func (s *Store) ListAgents(workspaceID string, includeArchived bool) ([]protocol.AgentSnapshot, error) {
+	var where []string
+	var args []any
+	if workspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, workspaceID)
+	}
+	if !includeArchived {
+		where = append(where, "archived = 0")
+	}
+	q := `SELECT data FROM agents`
+	if len(where) > 0 {
+		q += ` WHERE ` + strings.Join(where, " AND ")
+	}
+	q += ` ORDER BY updated_at DESC`
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []protocol.AgentSnapshot
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var a protocol.AgentSnapshot
+		if err := json.Unmarshal([]byte(raw), &a); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DeleteAgent(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.db.Exec(`DELETE FROM timeline_rows WHERE agent_id = ?`, id); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`DELETE FROM agents WHERE id = ?`, id)
+	return err
+}
+
+// --- Append-only Timeline ---
+
+// AppendTimelineRow allocates the next monotonic sequence for agentID and inserts the row.
+func (s *Store) AppendTimelineRow(agentID string, epoch int, item protocol.TimelineItem) (protocol.TimelineRow, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var maxSeq int64
+	_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE agent_id = ?`, agentID).Scan(&maxSeq)
+	seq := maxSeq + 1
+	now := time.Now().UTC()
+	row := protocol.TimelineRow{
+		AgentID:   agentID,
+		Epoch:     epoch,
+		Sequence:  seq,
+		Timestamp: now,
+		Item:      item,
+	}
+	b, err := json.Marshal(item)
+	if err != nil {
+		return row, err
+	}
+	_, err = s.db.Exec(`
+		INSERT INTO timeline_rows(agent_id, epoch, seq, retired, ts, item_json)
+		VALUES (?, ?, ?, 0, ?, ?)
+	`, agentID, epoch, seq, now.UnixNano(), string(b))
+	return row, err
+}
+
+// UpdateTimelineRow updates an in-progress streaming row in place (e.g. tool call completion or streaming text chunk).
+func (s *Store) UpdateTimelineRow(row protocol.TimelineRow) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := json.Marshal(row.Item)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`
+		UPDATE timeline_rows SET item_json = ? WHERE agent_id = ? AND seq = ?
+	`, string(b), row.AgentID, row.Sequence)
+	return err
+}
+
+// FetchTimeline returns paged timeline rows after afterSeq (default limit 200 per Paseo spec).
+func (s *Store) FetchTimeline(agentID string, afterSeq int64, limit int, includeRetired bool) ([]protocol.TimelineRow, bool, int64, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 200
+	}
+	query := `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND seq > ?`
+	if !includeRetired {
+		query += ` AND retired = 0`
+	}
+	query += ` ORDER BY seq ASC LIMIT ?`
+	rows, err := s.db.Query(query, agentID, afterSeq, limit+1)
+	if err != nil {
+		return nil, false, 0, err
+	}
+	defer rows.Close()
+	var out []protocol.TimelineRow
+	for rows.Next() {
+		var r protocol.TimelineRow
+		var retired int
+		var tsNano int64
+		var itemJSON string
+		if err := rows.Scan(&r.Epoch, &r.Sequence, &retired, &tsNano, &itemJSON); err != nil {
+			return nil, false, 0, err
+		}
+		r.AgentID = agentID
+		r.Retired = retired != 0
+		r.Timestamp = time.Unix(0, tsNano).UTC()
+		if err := json.Unmarshal([]byte(itemJSON), &r.Item); err != nil {
+			return nil, false, 0, err
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, 0, err
+	}
+	hasMore := false
+	if len(out) > limit {
+		hasMore = true
+		out = out[:limit]
+	}
+	var lastSeq int64
+	_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE agent_id = ?`, agentID).Scan(&lastSeq)
+	return out, hasMore, lastSeq, nil
+}
+
+// RetireTimelineAfter marks all timeline rows with seq > toSeq as retired (used by rewind).
+func (s *Store) RetireTimelineAfter(agentID string, toSeq int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`UPDATE timeline_rows SET retired = 1 WHERE agent_id = ? AND seq > ?`, agentID, toSeq)
+	return err
+}
+
+// --- Schedules ---
+
+func (s *Store) SaveSchedule(sc protocol.Schedule) (protocol.Schedule, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	if sc.CreatedAt.IsZero() {
+		sc.CreatedAt = now
+	}
+	sc.UpdatedAt = now
+	b, err := json.Marshal(sc)
+	if err != nil {
+		return sc, err
+	}
+	_, err = s.db.Exec(`
+		INSERT INTO schedules(id, data, updated_at) VALUES (?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
+	`, sc.ID, string(b), now.UnixNano())
+	return sc, err
+}
+
+func (s *Store) ListSchedules() ([]protocol.Schedule, error) {
+	rows, err := s.db.Query(`SELECT data FROM schedules ORDER BY updated_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []protocol.Schedule
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var sc protocol.Schedule
+		if err := json.Unmarshal([]byte(raw), &sc); err != nil {
+			return nil, err
+		}
+		out = append(out, sc)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DeleteSchedule(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, _ = s.db.Exec(`DELETE FROM schedule_runs WHERE schedule_id = ?`, id)
+	_, err := s.db.Exec(`DELETE FROM schedules WHERE id = ?`, id)
+	return err
+}
+
+func (s *Store) SaveScheduleRun(r protocol.ScheduleRun) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`
+		INSERT INTO schedule_runs(id, schedule_id, data, started_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET data=excluded.data
+	`, r.ID, r.ScheduleID, string(b), r.StartedAt.UnixNano())
+	return err
+}
+
+func (s *Store) ListScheduleRuns(scheduleID string, limit int) ([]protocol.ScheduleRun, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := s.db.Query(`SELECT data FROM schedule_runs WHERE schedule_id = ? ORDER BY started_at DESC LIMIT ?`, scheduleID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []protocol.ScheduleRun
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var r protocol.ScheduleRun
+		if err := json.Unmarshal([]byte(raw), &r); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// --- Plugins ---
+
+func (s *Store) SavePlugin(p protocol.PluginManifest) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`
+		INSERT INTO plugins(id, data, updated_at) VALUES (?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
+	`, p.ID, string(b), time.Now().UTC().UnixNano())
+	return err
+}
+
+func (s *Store) ListPlugins() ([]protocol.PluginManifest, error) {
+	rows, err := s.db.Query(`SELECT data FROM plugins ORDER BY id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []protocol.PluginManifest
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var p protocol.PluginManifest
+		if err := json.Unmarshal([]byte(raw), &p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DeletePlugin(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM plugins WHERE id = ?`, id)
+	return err
+}

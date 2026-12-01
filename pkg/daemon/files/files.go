@@ -1,0 +1,271 @@
+package files
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// Service provides safe workspace-scoped file listing, reading, writing, and directory search.
+type Service struct{}
+
+func NewService() *Service { return &Service{} }
+
+func resolveSafe(root, rel string) (string, error) {
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
+	cleanRel := filepath.Clean(rel)
+	if cleanRel == "." || cleanRel == "" {
+		return absRoot, nil
+	}
+	full := filepath.Join(absRoot, cleanRel)
+	if full != absRoot && !strings.HasPrefix(full, absRoot+string(filepath.Separator)) {
+		return "", errors.New("path escapes workspace root")
+	}
+	return full, nil
+}
+
+// List returns directory entries inside root/rel sorted directories-first, skipping heavy VCS/build dirs.
+func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
+	dir, err := resolveSafe(root, rel)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	absRoot, _ := filepath.Abs(root)
+	var out []protocol.FileEntry
+	for _, e := range entries {
+		name := e.Name()
+		if name == ".git" || name == "node_modules" || name == ".nsgo" {
+			continue
+		}
+		info, _ := e.Info()
+		full := filepath.Join(dir, name)
+		relPath, _ := filepath.Rel(absRoot, full)
+		fe := protocol.FileEntry{
+			Name:  name,
+			Path:  filepath.ToSlash(relPath),
+			IsDir: e.IsDir(),
+		}
+		if info != nil {
+			fe.Size = info.Size()
+			fe.ModTime = info.ModTime().UTC()
+		}
+		out = append(out, fe)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].IsDir != out[j].IsDir {
+			return out[i].IsDir
+		}
+		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	return out, nil
+}
+
+// Read reads a file within root and detects language + binary content.
+func (s *Service) Read(root, rel string) (protocol.FileReadResponse, error) {
+	full, err := resolveSafe(root, rel)
+	if err != nil {
+		return protocol.FileReadResponse{}, err
+	}
+	info, err := os.Stat(full)
+	if err != nil {
+		return protocol.FileReadResponse{}, err
+	}
+	if info.IsDir() {
+		return protocol.FileReadResponse{}, errors.New("cannot read a directory")
+	}
+	const maxSize = 2 * 1024 * 1024
+	if info.Size() > maxSize {
+		return protocol.FileReadResponse{
+			Path:   rel,
+			Size:   info.Size(),
+			Binary: true,
+		}, nil
+	}
+	b, err := os.ReadFile(full)
+	if err != nil {
+		return protocol.FileReadResponse{}, err
+	}
+	isBinary := !utf8.Valid(b) || strings.ContainsRune(string(b[:min(512, len(b))]), '\x00')
+	resp := protocol.FileReadResponse{
+		Path:     rel,
+		Language: DetectLanguage(rel),
+		Size:     info.Size(),
+		Binary:   isBinary,
+	}
+	if !isBinary {
+		resp.Content = string(b)
+	}
+	return resp, nil
+}
+
+// Write creates or updates a file within root.
+func (s *Service) Write(root, rel, content string) error {
+	full, err := resolveSafe(root, rel)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(full, []byte(content), 0o644)
+}
+
+func (s *Service) Delete(root, rel string) error {
+	full, err := resolveSafe(root, rel)
+	if err != nil {
+		return err
+	}
+	return os.RemoveAll(full)
+}
+
+func (s *Service) Rename(root, oldRel, newRel string) error {
+	oldFull, err := resolveSafe(root, oldRel)
+	if err != nil {
+		return err
+	}
+	newFull, err := resolveSafe(root, newRel)
+	if err != nil {
+		return err
+	}
+	return os.Rename(oldFull, newFull)
+}
+
+// SuggestDirectories searches either cwd (relative workspace entries) or user home (absolute project paths).
+func (s *Service) SuggestDirectories(cwd, query string, limit int) []protocol.DirectorySuggestion {
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	q := strings.ToLower(strings.TrimSpace(query))
+	var out []protocol.DirectorySuggestion
+
+	if cwd != "" {
+		absRoot, err := filepath.Abs(cwd)
+		if err != nil {
+			return nil
+		}
+		_ = filepath.WalkDir(absRoot, func(path string, d os.DirEntry, err error) error {
+			if err != nil || path == absRoot {
+				return nil
+			}
+			name := d.Name()
+			if d.IsDir() && (name == ".git" || name == "node_modules" || name == ".nsgo" || name == "dist") {
+				return filepath.SkipDir
+			}
+			rel, _ := filepath.Rel(absRoot, path)
+			relSlash := filepath.ToSlash(rel)
+			if q == "" || strings.Contains(strings.ToLower(relSlash), q) {
+				out = append(out, protocol.DirectorySuggestion{
+					Path:  relSlash,
+					Name:  name,
+					IsDir: d.IsDir(),
+				})
+				if len(out) >= limit {
+					return filepath.SkipAll
+				}
+			}
+			return nil
+		})
+		return out
+	}
+
+	// Host project directory discovery under home/Workspace or home.
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	searchRoot := home
+	if strings.HasPrefix(query, "/") || strings.HasPrefix(query, "~") {
+		expanded := query
+		if strings.HasPrefix(expanded, "~") {
+			expanded = filepath.Join(home, strings.TrimPrefix(expanded, "~"))
+		}
+		if info, err := os.Stat(expanded); err == nil && info.IsDir() {
+			searchRoot = expanded
+			q = ""
+		} else {
+			searchRoot = filepath.Dir(expanded)
+			q = strings.ToLower(filepath.Base(expanded))
+		}
+	}
+	entries, err := os.ReadDir(searchRoot)
+	if err != nil {
+		return nil
+	}
+	for _, e := range entries {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		if q != "" && !strings.Contains(strings.ToLower(e.Name()), q) {
+			continue
+		}
+		full := filepath.Join(searchRoot, e.Name())
+		_, gitErr := os.Stat(filepath.Join(full, ".git"))
+		out = append(out, protocol.DirectorySuggestion{
+			Path:  full,
+			Name:  e.Name(),
+			IsDir: true,
+			IsGit: gitErr == nil,
+		})
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out
+}
+
+// DetectLanguage maps file extensions to Chroma/editor language names.
+func DetectLanguage(path string) string {
+	ext := strings.ToLower(filepath.Ext(path))
+	switch ext {
+	case ".go":
+		return "go"
+	case ".ts", ".tsx":
+		return "typescript"
+	case ".js", ".jsx", ".mjs":
+		return "javascript"
+	case ".rs":
+		return "rust"
+	case ".py":
+		return "python"
+	case ".yaml", ".yml":
+		return "yaml"
+	case ".json":
+		return "json"
+	case ".md", ".markdown":
+		return "markdown"
+	case ".sh", ".zsh", ".bash":
+		return "bash"
+	case ".sql":
+		return "sql"
+	case ".css":
+		return "css"
+	case ".html", ".htm":
+		return "html"
+	case ".toml":
+		return "toml"
+	case ".swift":
+		return "swift"
+	case ".kt":
+		return "kotlin"
+	case ".java":
+		return "java"
+	case ".c", ".h":
+		return "c"
+	case ".cpp", ".cc", ".hpp":
+		return "cpp"
+	default:
+		return "plaintext"
+	}
+}

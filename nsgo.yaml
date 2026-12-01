@@ -1,0 +1,34 @@
+name: Kaji
+id: dev.yldm.kaji
+version: 0.1.0
+
+dev:
+  target: native
+
+build:
+  output: dist
+  targets: [macos_arm64, windows_x64, linux_x64, ios, android_arm64, web]
+
+i18n:
+  dir: locales
+  source: en
+
+url_schemes: [kaji, paseo]
+
+commands:
+  - name: kaji-cli
+    package: ./cmd/kaji
+
+web:
+  storage: indexeddb
+
+apple:
+  info:
+    NSCameraUsageDescription: Scan pairing QR codes to connect to a Kaji or Paseo daemon.
+    NSMicrophoneUsageDescription: Dictate prompts and talk to coding agents by voice.
+    NSLocalNetworkUsageDescription: Connect to Kaji and Paseo daemons on your local network.
+
+android:
+  permissions:
+    - CAMERA
+    - RECORD_AUDIO

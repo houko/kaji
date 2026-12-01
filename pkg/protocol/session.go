@@ -1,0 +1,348 @@
+package protocol
+
+import "encoding/json"
+
+// SessionMessage wraps every RPC request, RPC response, and push event inside Envelope{Type: "session"}.
+type SessionMessage struct {
+	Type           string          `json:"type"`
+	RequestID      string          `json:"requestId,omitempty"`
+	SubscriptionID string          `json:"subscriptionId,omitempty"`
+	Subscribe      bool            `json:"subscribe,omitempty"`
+	Error          string          `json:"error,omitempty"`
+	Code           string          `json:"code,omitempty"`
+	Data           json.RawMessage `json:"data,omitempty"`
+}
+
+// Session RPC and push event message type names (Paseo-compatible + dotted namespaced).
+const (
+	// Directory & Projects
+	MsgProjectListReq        = "project.list.request"
+	MsgProjectListResp       = "project.list.response"
+	MsgProjectCreateReq      = "project.create.request"
+	MsgProjectCreateResp     = "project.create.response"
+	MsgProjectRenameReq      = "project.rename.request"
+	MsgProjectRenameResp     = "project.rename.response"
+	MsgProjectUpdateReq      = "project.update.request"
+	MsgProjectUpdateResp     = "project.update.response"
+	MsgProjectRemoveReq      = "project.remove.request"
+	MsgProjectRemoveResp     = "project.remove.response"
+	MsgProjectSuggestReq     = "project.suggestions.request"
+	MsgProjectSuggestResp    = "project.suggestions.response"
+	MsgProjectUpdateEvent    = "project_update"
+
+	// Workspaces & Labels
+	MsgFetchWorkspacesReq    = "fetch_workspaces_request"
+	MsgFetchWorkspacesResp   = "fetch_workspaces_response"
+	MsgCreateWorkspaceReq    = "workspace.create.request"
+	MsgCreateWorkspaceResp   = "workspace.create.response"
+	MsgRenameWorkspaceReq    = "workspace.title.set.request"
+	MsgRenameWorkspaceResp   = "workspace.title.set.response"
+	MsgPinWorkspaceReq       = "workspace.pin.set.request"
+	MsgPinWorkspaceResp      = "workspace.pin.set.response"
+	MsgArchiveWorkspaceReq   = "workspace.archive.request"
+	MsgArchiveWorkspaceResp  = "workspace.archive.response"
+	MsgUndoArchiveReq        = "workspace.archive.undo.request"
+	MsgUndoArchiveResp       = "workspace.archive.undo.response"
+	MsgWorkspaceUpdateEvent  = "workspace_update"
+	MsgLabelListReq          = "workspace.label.list.request"
+	MsgLabelListResp         = "workspace.label.list.response"
+	MsgLabelAssignReq        = "workspace.label.assignment.set.request"
+	MsgLabelAssignResp       = "workspace.label.assignment.set.response"
+	MsgLabelUpdateReq        = "workspace.label.update.request"
+	MsgLabelUpdateResp       = "workspace.label.update.response"
+	MsgLabelDeleteReq        = "workspace.label.delete.request"
+	MsgLabelDeleteResp       = "workspace.label.delete.response"
+	MsgLabelUpdateEvent      = "workspace_label_update"
+
+	// Agents & Timeline
+	MsgFetchAgentsReq        = "fetch_agents_request"
+	MsgFetchAgentsResp       = "fetch_agents_response"
+	MsgFetchAgentReq         = "fetch_agent_request"
+	MsgFetchAgentResp        = "fetch_agent_response"
+	MsgCreateAgentReq        = "create_agent_request"
+	MsgCreateAgentResp       = "create_agent_response"
+	MsgSendAgentMsgReq       = "send_agent_message_request"
+	MsgSendAgentMsgResp      = "send_agent_message_response"
+	MsgAbortAgentReq         = "abort_request"
+	MsgAbortAgentResp        = "abort_response"
+	MsgUpdateAgentReq        = "update_agent_request"
+	MsgUpdateAgentResp       = "update_agent_response"
+	MsgArchiveAgentReq       = "archive_agent_request"
+	MsgArchiveAgentResp      = "archive_agent_response"
+	MsgDeleteAgentReq        = "delete_agent_request"
+	MsgDeleteAgentResp       = "delete_agent_response"
+	MsgRewindAgentReq        = "agent.rewind.request"
+	MsgRewindAgentResp       = "agent.rewind.response"
+	MsgForkAgentReq          = "agent.fork.request"
+	MsgForkAgentResp         = "agent.fork.response"
+	MsgWaitForFinishReq      = "wait_for_finish_request"
+	MsgWaitForFinishResp     = "wait_for_finish_response"
+	MsgFetchTimelineReq      = "fetch_agent_timeline_request"
+	MsgFetchTimelineResp     = "fetch_agent_timeline_response"
+	MsgPermissionRespReq     = "permission_response_request"
+	MsgPermissionRespResp    = "permission_response_response"
+	MsgFetchSessionsReq      = "fetch_recent_provider_sessions_request"
+	MsgFetchSessionsResp     = "fetch_recent_provider_sessions_response"
+	MsgImportSessionReq      = "agent.session.import.request"
+	MsgImportSessionResp     = "agent.session.import.response"
+	MsgAgentUpdateEvent      = "agent_update"
+	MsgAgentStreamEvent      = "agent_stream"
+	MsgAgentDeletedEvent     = "agent_deleted"
+	MsgAgentArchivedEvent    = "agent_archived"
+	MsgPermissionReqEvent    = "agent_permission_request"
+	MsgPermissionResEvent    = "agent_permission_resolved"
+
+	// Providers & Slash Commands
+	MsgProvidersListReq      = "provider.list.request"
+	MsgProvidersListResp     = "provider.list.response"
+	MsgListCommandsReq       = "commands.list.request"
+	MsgListCommandsResp      = "commands.list.response"
+
+	// Git / Checkout / Forge
+	MsgCheckoutStatusReq     = "checkout_status_request"
+	MsgCheckoutStatusResp    = "checkout_status_response"
+	MsgCheckoutDiffReq       = "checkout_diff_request"
+	MsgCheckoutDiffResp      = "checkout_diff_response"
+	MsgCheckoutCommitsReq    = "checkout.commits.request"
+	MsgCheckoutCommitsResp   = "checkout.commits.response"
+	MsgCheckoutBranchesReq   = "checkout.branches.request"
+	MsgCheckoutBranchesResp  = "checkout.branches.response"
+	MsgCheckoutSwitchReq     = "checkout.branch.switch.request"
+	MsgCheckoutSwitchResp    = "checkout.branch.switch.response"
+	MsgCheckoutStageReq      = "checkout.stage.request"
+	MsgCheckoutStageResp     = "checkout.stage.response"
+	MsgCheckoutUnstageReq    = "checkout.unstage.request"
+	MsgCheckoutUnstageResp   = "checkout.unstage.response"
+	MsgCheckoutDiscardReq    = "checkout.discard.request"
+	MsgCheckoutDiscardResp   = "checkout.discard.response"
+	MsgCheckoutCommitReq     = "checkout.commit.request"
+	MsgCheckoutCommitResp    = "checkout.commit.response"
+	MsgCheckoutPushReq       = "checkout.push.request"
+	MsgCheckoutPushResp      = "checkout.push.response"
+	MsgCheckoutPullReq       = "checkout.pull.request"
+	MsgCheckoutPullResp      = "checkout.pull.response"
+	MsgCheckoutPRCreateReq   = "checkout.forge.pr.create.request"
+	MsgCheckoutPRCreateResp  = "checkout.forge.pr.create.response"
+	MsgCheckoutPRMergeReq    = "checkout.forge.pr.merge.request"
+	MsgCheckoutPRMergeResp   = "checkout.forge.pr.merge.response"
+	MsgCheckoutStatusEvent   = "checkout_status_update"
+
+	// Files
+	MsgFileListReq           = "file.list.request"
+	MsgFileListResp          = "file.list.response"
+	MsgFileReadReq           = "file.read.request"
+	MsgFileReadResp          = "file.read.response"
+	MsgFileWriteReq          = "file.write.request"
+	MsgFileWriteResp         = "file.write.response"
+	MsgFileDeleteReq         = "file.delete.request"
+	MsgFileDeleteResp        = "file.delete.response"
+	MsgFileRenameReq         = "file.rename.request"
+	MsgFileRenameResp        = "file.rename.response"
+	MsgDirSuggestReq         = "directory_suggestions_request"
+	MsgDirSuggestResp        = "directory_suggestions_response"
+
+	// Terminals
+	MsgTerminalListReq       = "terminal.list.request"
+	MsgTerminalListResp      = "terminal.list.response"
+	MsgTerminalCreateReq     = "terminal.create.request"
+	MsgTerminalCreateResp    = "terminal.create.response"
+	MsgTerminalAttachReq     = "terminal.attach.request"
+	MsgTerminalAttachResp    = "terminal.attach.response"
+	MsgTerminalKillReq       = "terminal.kill.request"
+	MsgTerminalKillResp      = "terminal.kill.response"
+	MsgTerminalCaptureReq    = "terminal.capture.request"
+	MsgTerminalCaptureResp   = "terminal.capture.response"
+	MsgTerminalUpdateEvent   = "terminal_update"
+
+	// Scripts
+	MsgScriptListReq         = "script.list.request"
+	MsgScriptListResp        = "script.list.response"
+	MsgScriptStartReq        = "script.start.request"
+	MsgScriptStartResp       = "script.start.response"
+	MsgScriptStopReq         = "script.stop.request"
+	MsgScriptStopResp        = "script.stop.response"
+	MsgScriptUpdateEvent     = "script_status_update"
+
+	// Schedules
+	MsgScheduleListReq       = "schedule.list.request"
+	MsgScheduleListResp      = "schedule.list.response"
+	MsgScheduleCreateReq     = "schedule.create.request"
+	MsgScheduleCreateResp    = "schedule.create.response"
+	MsgScheduleUpdateReq     = "schedule.update.request"
+	MsgScheduleUpdateResp    = "schedule.update.response"
+	MsgScheduleDeleteReq     = "schedule.delete.request"
+	MsgScheduleDeleteResp    = "schedule.delete.response"
+	MsgScheduleRunOnceReq    = "schedule.run_once.request"
+	MsgScheduleRunOnceResp   = "schedule.run_once.response"
+	MsgScheduleLogsReq       = "schedule.logs.request"
+	MsgScheduleLogsResp      = "schedule.logs.response"
+	MsgScheduleUpdateEvent   = "schedule_update"
+
+	// Plugins
+	MsgPluginListReq         = "plugin.list.request"
+	MsgPluginListResp        = "plugin.list.response"
+	MsgPluginInstallReq      = "plugin.directory.install.request"
+	MsgPluginInstallResp     = "plugin.directory.install.response"
+	MsgPluginToggleReq       = "plugin.toggle.request"
+	MsgPluginToggleResp      = "plugin.toggle.response"
+	MsgPluginRemoveReq       = "plugin.remove.request"
+	MsgPluginRemoveResp      = "plugin.remove.response"
+
+	// Daemon & Config & Pairing
+	MsgDaemonStatusReq       = "daemon.get_status.request"
+	MsgDaemonStatusResp      = "daemon.get_status.response"
+	MsgDaemonConfigGetReq    = "get_daemon_config_request"
+	MsgDaemonConfigGetResp   = "get_daemon_config_response"
+	MsgDaemonConfigSetReq    = "set_daemon_config_request"
+	MsgDaemonConfigSetResp   = "set_daemon_config_response"
+	MsgDaemonPairingReq      = "daemon.get_pairing_offer.request"
+	MsgDaemonPairingResp     = "daemon.get_pairing_offer.response"
+	MsgDaemonReloadReq       = "daemon.config.reload.request"
+	MsgDaemonReloadResp      = "daemon.config.reload.response"
+
+	// Subscriptions & Errors
+	MsgUnsubscribeReq        = "subscription.release.request"
+	MsgUnsubscribeResp       = "subscription.release.response"
+	MsgRPCError              = "rpc_error"
+)
+
+// Request / Response payload structs.
+
+type CreateProjectRequest struct {
+	Path          string `json:"path"`
+	Name          string `json:"name,omitempty"`
+	WorktreeSetup string `json:"worktreeSetup,omitempty"`
+}
+
+type CreateWorkspaceRequest struct {
+	ProjectID       string       `json:"projectId,omitempty"`
+	Cwd             string       `json:"cwd,omitempty"`
+	Title           string       `json:"title,omitempty"`
+	CreateWorktree  bool         `json:"createWorktree,omitempty"`
+	BranchName      string       `json:"branchName,omitempty"`
+	BaseBranch      string       `json:"baseBranch,omitempty"`
+	InitialAgent    *AgentConfig `json:"initialAgent,omitempty"`
+	InitialPrompt   string       `json:"initialPrompt,omitempty"`
+	IdempotencyKey  string       `json:"idempotencyKey,omitempty"`
+}
+
+type CreateWorkspaceResponse struct {
+	Workspace Workspace      `json:"workspace"`
+	Agent     *AgentSnapshot `json:"agent,omitempty"`
+}
+
+type CreateAgentRequest struct {
+	WorkspaceID    string            `json:"workspaceId,omitempty"`
+	Cwd            string            `json:"cwd,omitempty"`
+	Config         AgentConfig       `json:"config"`
+	Prompt         string            `json:"prompt,omitempty"`
+	Attachments    []AgentAttachment `json:"attachments,omitempty"`
+	ResumeFrom     *AgentPersistenceHandle `json:"resumeFrom,omitempty"`
+	IdempotencyKey string            `json:"idempotencyKey,omitempty"`
+}
+
+type SendAgentMessageRequest struct {
+	AgentID         string            `json:"agentId"`
+	Text            string            `json:"text"`
+	Attachments     []AgentAttachment `json:"attachments,omitempty"`
+	ClientMessageID string            `json:"clientMessageId,omitempty"`
+	Queue           bool              `json:"queue,omitempty"`
+}
+
+type UpdateAgentRequest struct {
+	AgentID        string `json:"agentId"`
+	Title          string `json:"title,omitempty"`
+	Provider       string `json:"provider,omitempty"`
+	Model          string `json:"model,omitempty"`
+	Mode           string `json:"mode,omitempty"`
+	ThinkingOption string `json:"thinkingOption,omitempty"`
+}
+
+type PermissionResponseRequest struct {
+	AgentID      string             `json:"agentId"`
+	PermissionID string             `json:"permissionId"`
+	Decision     PermissionDecision `json:"decision"`
+}
+
+type FetchTimelineRequest struct {
+	AgentID       string `json:"agentId"`
+	AfterSequence int64  `json:"afterSequence,omitempty"`
+	Limit         int    `json:"limit,omitempty"`
+	IncludeRetired bool  `json:"includeRetired,omitempty"`
+}
+
+type FetchTimelineResponse struct {
+	AgentID      string        `json:"agentId"`
+	Epoch        int           `json:"epoch"`
+	Rows         []TimelineRow `json:"rows"`
+	HasMore      bool          `json:"hasMore"`
+	LastSequence int64         `json:"lastSequence"`
+}
+
+type RewindAgentRequest struct {
+	AgentID      string `json:"agentId"`
+	ToSequence   int64  `json:"toSequence"`
+	RewindFiles  bool   `json:"rewindFiles,omitempty"`
+}
+
+type ForkAgentRequest struct {
+	AgentID    string `json:"agentId"`
+	AtSequence int64  `json:"atSequence,omitempty"`
+	Title      string `json:"title,omitempty"`
+}
+
+type WaitForFinishRequest struct {
+	AgentID   string `json:"agentId"`
+	TimeoutMs int    `json:"timeoutMs,omitempty"`
+}
+
+type WaitForFinishResponse struct {
+	Agent       AgentSnapshot `json:"agent"`
+	LastMessage string        `json:"lastMessage,omitempty"`
+	TimedOut    bool          `json:"timedOut,omitempty"`
+}
+
+type CheckoutDiffRequest struct {
+	Cwd     string           `json:"cwd"`
+	Mode    CheckoutDiffMode `json:"mode"`
+	BaseRef string           `json:"baseRef,omitempty"`
+}
+
+type CheckoutDiffResponse struct {
+	Cwd   string             `json:"cwd"`
+	Mode  CheckoutDiffMode   `json:"mode"`
+	Files []CheckoutDiffFile `json:"files"`
+}
+
+type FileReadResponse struct {
+	Path     string `json:"path"`
+	Content  string `json:"content"`
+	Language string `json:"language,omitempty"`
+	Size     int64  `json:"size"`
+	Binary   bool   `json:"binary,omitempty"`
+}
+
+type CreateTerminalRequest struct {
+	WorkspaceID string `json:"workspaceId"`
+	Cwd         string `json:"cwd,omitempty"`
+	Title       string `json:"title,omitempty"`
+	ProfileID   string `json:"profileId,omitempty"`
+	Rows        int    `json:"rows,omitempty"`
+	Cols        int    `json:"cols,omitempty"`
+}
+
+type DirectorySuggestion struct {
+	Path  string `json:"path"`
+	Name  string `json:"name"`
+	IsDir bool   `json:"isDir"`
+	IsGit bool   `json:"isGit,omitempty"`
+}
+
+// MarshalSessionPayload serializes v into json.RawMessage.
+func MarshalSessionPayload(v any) (json.RawMessage, error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(b), nil
+}

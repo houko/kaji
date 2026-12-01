@@ -1,0 +1,220 @@
+package providers
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// MockProvider is a deterministic, zero-dependency coding agent built into Kaji
+// for instant interactive exploration, offline demos, and E2E testing.
+type MockProvider struct {
+	StepDelay time.Duration
+}
+
+func NewMockProvider() *MockProvider {
+	return &MockProvider{StepDelay: 45 * time.Millisecond}
+}
+
+func (m *MockProvider) ID() string { return "demo" }
+
+func (m *MockProvider) Capabilities() protocol.AgentCapabilityFlags {
+	return protocol.AgentCapabilityFlags{
+		SupportsStreaming:          true,
+		SupportsSessionPersistence: true,
+		SupportsSessionListing:     true,
+		SupportsDynamicModes:       true,
+		SupportsMcpServers:         true,
+		SupportsReasoningStream:    true,
+		SupportsToolInvocations:    true,
+		SupportsRewindConversation: true,
+	}
+}
+
+func (m *MockProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
+	return protocol.ProviderSnapshotEntry{
+		Provider:      "demo",
+		Label:         "Kaji Demo Agent",
+		Description:   "Built-in local coding agent for instant workspace previews and tests",
+		Source:        "builtin",
+		Status:        protocol.ProviderStatusReady,
+		Enabled:       true,
+		FetchedAt:     nowISO(),
+		DefaultModeID: "default",
+		Modes:         defaultModes(),
+		Models: []protocol.AgentModelDefinition{
+			{
+				Provider:               "demo",
+				ID:                     "kaji-fast",
+				Label:                  "Kaji Demo Fast",
+				IsDefault:              true,
+				IsSelectable:           true,
+				ContextWindowMaxTokens: 128000,
+				ThinkingOptions: []protocol.AgentSelectOption{
+					{ID: "low", Label: "Low"},
+					{ID: "medium", Label: "Medium", IsDefault: true},
+					{ID: "high", Label: "High"},
+				},
+				DefaultThinkingOptionID: "medium",
+			},
+		},
+	}
+}
+
+func (m *MockProvider) sleep(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
+	// 1. Stream reasoning.
+	sink.OnReasoningDelta("Inspecting workspace files in " + filepath.Base(req.Cwd) + " and planning minimal changes.")
+	if err := m.sleep(ctx, m.StepDelay); err != nil {
+		return TurnResult{}, err
+	}
+
+	// 2. Emit todo list.
+	sink.OnTodos([]protocol.TodoItem{
+		{ID: "t1", Content: "Inspect workspace structure", Status: "in_progress"},
+		{ID: "t2", Content: "Draft solution and verify checks", Status: "pending"},
+	})
+
+	// 3. Emit a real workspace read/scan tool call.
+	callID := "call-" + uuid.NewString()[:8]
+	entries, _ := os.ReadDir(req.Cwd)
+	var names []string
+	for i, e := range entries {
+		if i >= 12 {
+			break
+		}
+		n := e.Name()
+		if e.IsDir() {
+			n += "/"
+		}
+		names = append(names, n)
+	}
+	sink.OnToolCallStart(callID, "Search", &protocol.ToolCallDetail{
+		Type:     protocol.ToolDetailSearch,
+		FilePath: req.Cwd,
+		Query:    "*",
+	})
+	if err := m.sleep(ctx, m.StepDelay); err != nil {
+		return TurnResult{}, err
+	}
+	sink.OnToolCallUpdate(callID, protocol.ToolCallCompleted, &protocol.ToolCallDetail{
+		Type:     protocol.ToolDetailSearch,
+		FilePath: req.Cwd,
+		Query:    "*",
+		Output:   strings.Join(names, "\n"),
+	})
+
+	// 4. Optional permission prompt when the prompt asks to run a shell command or mentions permission/deploy.
+	lowPrompt := strings.ToLower(req.Prompt)
+	if req.AskPermission != nil && req.Mode != "full-access" &&
+		(strings.Contains(lowPrompt, "permission") || strings.Contains(lowPrompt, "deploy") || strings.Contains(lowPrompt, "run shell")) {
+		permReq := protocol.AgentPermissionRequest{
+			ID:          "perm-" + uuid.NewString()[:8],
+			AgentID:     req.AgentID,
+			ToolName:    "Bash",
+			Title:       "Run verification command",
+			Description: "Execute verification script inside workspace",
+			Command:     "git status --short",
+			CreatedAt:   time.Now().UTC(),
+		}
+		decision, err := req.AskPermission(ctx, permReq)
+		if err != nil {
+			return TurnResult{}, err
+		}
+		shellID := "call-" + uuid.NewString()[:8]
+		if decision == protocol.PermissionDeny {
+			sink.OnToolCallStart(shellID, "Bash", &protocol.ToolCallDetail{
+				Type:    protocol.ToolDetailShell,
+				Command: permReq.Command,
+			})
+			sink.OnToolCallUpdate(shellID, protocol.ToolCallCanceled, &protocol.ToolCallDetail{
+				Type:    protocol.ToolDetailShell,
+				Command: permReq.Command,
+				Output:  "Denied by user",
+			})
+			reply := "Permission was denied for `" + permReq.Command + "`. Let me know if you want a read-only alternative."
+			sink.OnAssistantDelta(reply)
+			return TurnResult{LastText: reply}, nil
+		}
+		code := 0
+		sink.OnToolCallStart(shellID, "Bash", &protocol.ToolCallDetail{
+			Type:    protocol.ToolDetailShell,
+			Command: permReq.Command,
+		})
+		sink.OnToolCallUpdate(shellID, protocol.ToolCallCompleted, &protocol.ToolCallDetail{
+			Type:     protocol.ToolDetailShell,
+			Command:  permReq.Command,
+			ExitCode: &code,
+			Output:   "On branch main — verified cleanly.",
+		})
+	}
+
+	// 5. Update todos to completed.
+	sink.OnTodos([]protocol.TodoItem{
+		{ID: "t1", Content: "Inspect workspace structure", Status: "completed"},
+		{ID: "t2", Content: "Draft solution and verify checks", Status: "completed"},
+	})
+
+	// 6. Stream final Markdown response.
+	summary := fmt.Sprintf(
+		"### Analysis for `%s`\n\nReceived prompt: **%s**\n\n- Workspace root: `%s` (%d top-level entries inspected)\n- Mode: `%s` · Model: `%s`\n\n```go\n// Ready for follow-up edits, terminal checks, or diff review.\n```\n",
+		filepath.Base(req.Cwd),
+		strings.TrimSpace(req.Prompt),
+		req.Cwd,
+		len(entries),
+		nonEmpty(req.Mode, "default"),
+		nonEmpty(req.Model, "kaji-fast"),
+	)
+	chunks := strings.SplitAfter(summary, "\n")
+	for _, ch := range chunks {
+		sink.OnAssistantDelta(ch)
+		if err := m.sleep(ctx, m.StepDelay/2); err != nil {
+			return TurnResult{}, err
+		}
+	}
+	usage := protocol.AgentUsage{
+		InputTokens:            420,
+		OutputTokens:           len(summary) / 4,
+		ContextWindowMaxTokens: 128000,
+		ContextWindowUsed:      420 + len(summary)/4,
+	}
+	sink.OnUsage(usage)
+	return TurnResult{
+		Persistence: &protocol.AgentPersistenceHandle{
+			Provider:  "demo",
+			SessionID: "demo-" + req.AgentID,
+		},
+		Usage:    &usage,
+		LastText: summary,
+	}, nil
+}
+
+func (m *MockProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
+	return nil, nil
+}
+
+func nonEmpty(v, fallback string) string {
+	if strings.TrimSpace(v) != "" {
+		return v
+	}
+	return fallback
+}

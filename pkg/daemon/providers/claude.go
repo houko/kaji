@@ -1,0 +1,295 @@
+package providers
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// ClaudeProvider invokes the local `claude` CLI in stream-json mode and scans ~/.claude/projects sessions.
+type ClaudeProvider struct {
+	conf protocol.ProviderUserConf
+}
+
+func NewClaudeProvider(conf protocol.ProviderUserConf) *ClaudeProvider {
+	return &ClaudeProvider{conf: conf}
+}
+
+func (c *ClaudeProvider) ID() string { return "claude" }
+
+func (c *ClaudeProvider) Capabilities() protocol.AgentCapabilityFlags {
+	return protocol.AgentCapabilityFlags{
+		SupportsStreaming:          true,
+		SupportsSessionPersistence: true,
+		SupportsSessionListing:     true,
+		SupportsDynamicModes:       true,
+		SupportsMcpServers:         true,
+		SupportsReasoningStream:    true,
+		SupportsToolInvocations:    true,
+		SupportsRewindConversation: true,
+	}
+}
+
+func (c *ClaudeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
+	bin, ok := lookupBinary(c.conf.BinaryPath, "claude")
+	status := protocol.ProviderStatusUnavailable
+	if ok {
+		status = protocol.ProviderStatusReady
+	}
+	thinking := []protocol.AgentSelectOption{
+		{ID: "low", Label: "Low"},
+		{ID: "medium", Label: "Medium", IsDefault: true},
+		{ID: "high", Label: "High"},
+		{ID: "max", Label: "Max"},
+	}
+	return protocol.ProviderSnapshotEntry{
+		Provider:      "claude",
+		Label:         "Claude Code",
+		Description:   "Anthropic Claude Code CLI agent",
+		DocsURL:       "https://docs.anthropic.com/en/docs/claude-code",
+		Source:        "builtin",
+		Status:        status,
+		Enabled:       true,
+		BinaryPath:    bin,
+		FetchedAt:     nowISO(),
+		DefaultModeID: "default",
+		Modes:         defaultModes(),
+		Models: []protocol.AgentModelDefinition{
+			{Provider: "claude", ID: "claude-opus-4-6", Label: "Claude Opus 4.6", IsSelectable: true, ContextWindowMaxTokens: 200000, ThinkingOptions: thinking, DefaultThinkingOptionID: "medium"},
+			{Provider: "claude", ID: "claude-sonnet-4-6", Label: "Claude Sonnet 4.6", IsDefault: true, IsSelectable: true, ContextWindowMaxTokens: 200000, ThinkingOptions: thinking, DefaultThinkingOptionID: "medium"},
+			{Provider: "claude", ID: "claude-haiku-4-5", Label: "Claude Haiku 4.5", IsSelectable: true, ContextWindowMaxTokens: 200000},
+		},
+	}
+}
+
+func (c *ClaudeProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
+	bin, ok := lookupBinary(c.conf.BinaryPath, "claude")
+	if !ok {
+		return TurnResult{}, errors.New("claude CLI not found on PATH; install Claude Code or choose another provider")
+	}
+
+	args := []string{"-p", req.Prompt, "--output-format", "stream-json", "--verbose"}
+	if req.Model != "" {
+		args = append(args, "--model", req.Model)
+	}
+	if req.Resume != nil && req.Resume.SessionID != "" {
+		args = append(args, "--resume", req.Resume.SessionID)
+	}
+	switch req.Mode {
+	case "plan":
+		args = append(args, "--permission-mode", "plan")
+	case "full-access":
+		args = append(args, "--permission-mode", "bypassPermissions")
+	}
+
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = req.Cwd
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return TurnResult{}, err
+	}
+	var stderrBuf strings.Builder
+	cmd.Stderr = &stderrBuf
+
+	if err := cmd.Start(); err != nil {
+		return TurnResult{}, fmt.Errorf("start claude: %w", err)
+	}
+
+	var result TurnResult
+	scanner := bufio.NewScanner(stdout)
+	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		var ev map[string]any
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			continue
+		}
+		if sid, _ := ev["session_id"].(string); sid != "" {
+			result.Persistence = &protocol.AgentPersistenceHandle{Provider: "claude", SessionID: sid}
+		}
+		typ, _ := ev["type"].(string)
+		switch typ {
+		case "assistant":
+			msg, _ := ev["message"].(map[string]any)
+			content, _ := msg["content"].([]any)
+			for _, blockAny := range content {
+				block, _ := blockAny.(map[string]any)
+				btype, _ := block["type"].(string)
+				switch btype {
+				case "thinking":
+					if t, _ := block["thinking"].(string); t != "" {
+						sink.OnReasoningDelta(t)
+					}
+				case "text":
+					if t, _ := block["text"].(string); t != "" {
+						sink.OnAssistantDelta(t)
+						result.LastText += t
+					}
+				case "tool_use":
+					id, _ := block["id"].(string)
+					name, _ := block["name"].(string)
+					input, _ := block["input"].(map[string]any)
+					sink.OnToolCallStart(id, name, normalizeToolDetail(name, input))
+				}
+			}
+		case "user":
+			msg, _ := ev["message"].(map[string]any)
+			content, _ := msg["content"].([]any)
+			for _, blockAny := range content {
+				block, _ := blockAny.(map[string]any)
+				if block["type"] == "tool_result" {
+					callID, _ := block["tool_use_id"].(string)
+					isErr, _ := block["is_error"].(bool)
+					outText := stringifyToolContent(block["content"])
+					status := protocol.ToolCallCompleted
+					if isErr {
+						status = protocol.ToolCallFailed
+					}
+					sink.OnToolCallUpdate(callID, status, &protocol.ToolCallDetail{
+						Type:   protocol.ToolDetailPlainText,
+						Output: outText,
+					})
+				}
+			}
+		case "result":
+			if cost, ok := ev["total_cost_usd"].(float64); ok {
+				u := protocol.AgentUsage{TotalCostUSD: cost}
+				if usageMap, ok := ev["usage"].(map[string]any); ok {
+					if v, ok := usageMap["input_tokens"].(float64); ok {
+						u.InputTokens = int(v)
+					}
+					if v, ok := usageMap["output_tokens"].(float64); ok {
+						u.OutputTokens = int(v)
+					}
+				}
+				result.Usage = &u
+				sink.OnUsage(u)
+			}
+		}
+	}
+
+	if err := cmd.Wait(); err != nil {
+		msg := strings.TrimSpace(stderrBuf.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return result, fmt.Errorf("claude exited with error: %s", msg)
+	}
+	return result, nil
+}
+
+func (c *ClaudeProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	root := filepath.Join(home, ".claude", "projects")
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil, nil
+	}
+	var out []protocol.ProviderSessionSummary
+	for _, dir := range entries {
+		if !dir.IsDir() {
+			continue
+		}
+		files, err := os.ReadDir(filepath.Join(root, dir.Name()))
+		if err != nil {
+			continue
+		}
+		for _, f := range files {
+			if f.IsDir() || !strings.HasSuffix(f.Name(), ".jsonl") {
+				continue
+			}
+			info, err := f.Info()
+			if err != nil {
+				continue
+			}
+			sid := strings.TrimSuffix(f.Name(), ".jsonl")
+			out = append(out, protocol.ProviderSessionSummary{
+				Provider:  "claude",
+				SessionID: sid,
+				Cwd:       dir.Name(),
+				Title:     "Claude session " + sid[:min(8, len(sid))],
+				UpdatedAt: info.ModTime().UTC(),
+			})
+			if len(out) >= 30 {
+				return out, nil
+			}
+		}
+	}
+	return out, nil
+}
+
+func normalizeToolDetail(name string, input map[string]any) *protocol.ToolCallDetail {
+	low := strings.ToLower(name)
+	d := &protocol.ToolCallDetail{RawInput: input}
+	switch {
+	case strings.Contains(low, "bash") || strings.Contains(low, "shell") || strings.Contains(low, "exec") || strings.Contains(low, "command"):
+		d.Type = protocol.ToolDetailShell
+		d.Command, _ = input["command"].(string)
+		d.Description, _ = input["description"].(string)
+	case strings.Contains(low, "read") || strings.Contains(low, "view"):
+		d.Type = protocol.ToolDetailRead
+		d.FilePath = firstString(input, "file_path", "path")
+	case strings.Contains(low, "edit") || strings.Contains(low, "replace"):
+		d.Type = protocol.ToolDetailEdit
+		d.FilePath = firstString(input, "file_path", "path")
+		d.OldString, _ = input["old_string"].(string)
+		d.NewString, _ = input["new_string"].(string)
+	case strings.Contains(low, "write") || strings.Contains(low, "create"):
+		d.Type = protocol.ToolDetailWrite
+		d.FilePath = firstString(input, "file_path", "path")
+		d.Content, _ = input["content"].(string)
+	case strings.Contains(low, "grep") || strings.Contains(low, "glob") || strings.Contains(low, "search"):
+		d.Type = protocol.ToolDetailSearch
+		d.Query = firstString(input, "pattern", "query")
+		d.FilePath = firstString(input, "path")
+	case strings.Contains(low, "fetch") || strings.Contains(low, "web"):
+		d.Type = protocol.ToolDetailFetch
+		d.URL = firstString(input, "url", "query")
+	default:
+		d.Type = protocol.ToolDetailUnknown
+	}
+	return d
+}
+
+func firstString(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if s, ok := m[k].(string); ok && s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+func stringifyToolContent(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	case []any:
+		var parts []string
+		for _, item := range x {
+			if m, ok := item.(map[string]any); ok {
+				if t, ok := m["text"].(string); ok {
+					parts = append(parts, t)
+				}
+			}
+		}
+		return strings.Join(parts, "\n")
+	default:
+		b, _ := json.Marshal(v)
+		return string(b)
+	}
+}

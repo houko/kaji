@@ -1,0 +1,134 @@
+package protocol
+
+import "time"
+
+// TimelineItemType identifies the kind of entry stored in an agent timeline.
+type TimelineItemType string
+
+const (
+	TimelineUserMessage      TimelineItemType = "user_message"
+	TimelineAssistantMessage TimelineItemType = "assistant_message"
+	TimelineReasoning        TimelineItemType = "reasoning"
+	TimelineToolCall         TimelineItemType = "tool_call"
+	TimelineTodo             TimelineItemType = "todo"
+	TimelineError            TimelineItemType = "error"
+	TimelineNotification     TimelineItemType = "notification"
+	TimelineCompaction       TimelineItemType = "compaction"
+	TimelinePlugin           TimelineItemType = "plugin"
+	TimelineProviderSwitch   TimelineItemType = "provider_switch"
+)
+
+// ToolCallStatus tracks the lifecycle of an individual tool invocation.
+type ToolCallStatus string
+
+const (
+	ToolCallRunning   ToolCallStatus = "running"
+	ToolCallWaiting   ToolCallStatus = "waiting"
+	ToolCallCompleted ToolCallStatus = "completed"
+	ToolCallFailed    ToolCallStatus = "failed"
+	ToolCallCanceled  ToolCallStatus = "canceled"
+)
+
+// ToolCallDetailType categorizes normalized tool calls for rich rendering.
+type ToolCallDetailType string
+
+const (
+	ToolDetailShell     ToolCallDetailType = "shell"
+	ToolDetailRead      ToolCallDetailType = "read"
+	ToolDetailEdit      ToolCallDetailType = "edit"
+	ToolDetailWrite     ToolCallDetailType = "write"
+	ToolDetailSearch    ToolCallDetailType = "search"
+	ToolDetailFetch     ToolCallDetailType = "fetch"
+	ToolDetailSubAgent  ToolCallDetailType = "sub_agent"
+	ToolDetailPlainText ToolCallDetailType = "plain_text"
+	ToolDetailPlan      ToolCallDetailType = "plan"
+	ToolDetailUnknown   ToolCallDetailType = "unknown"
+)
+
+// ToolCallDetail carries normalized structured fields for UI presentation.
+type ToolCallDetail struct {
+	Type        ToolCallDetailType `json:"type"`
+	Command     string             `json:"command,omitempty"`
+	Cwd         string             `json:"cwd,omitempty"`
+	ExitCode    *int               `json:"exitCode,omitempty"`
+	Output      string             `json:"output,omitempty"`
+	FilePath    string             `json:"filePath,omitempty"`
+	OldString   string             `json:"oldString,omitempty"`
+	NewString   string             `json:"newString,omitempty"`
+	Content     string             `json:"content,omitempty"`
+	Query       string             `json:"query,omitempty"`
+	URL         string             `json:"url,omitempty"`
+	SubAgentID  string             `json:"subAgentId,omitempty"`
+	Description string             `json:"description,omitempty"`
+	RawInput    map[string]any     `json:"rawInput,omitempty"`
+}
+
+// TodoItem is a single task entry emitted by an agent's todo/plan tool.
+type TodoItem struct {
+	ID      string `json:"id"`
+	Content string `json:"content"`
+	Status  string `json:"status"` // "pending" | "in_progress" | "completed"
+}
+
+// TimelineItem is the payload of a single row in an agent's timeline.
+type TimelineItem struct {
+	Type              TimelineItemType  `json:"type"`
+	ID                string            `json:"id,omitempty"`
+	TurnID            string            `json:"turnId,omitempty"`
+	ProviderMessageID string            `json:"providerMessageId,omitempty"`
+	Text              string            `json:"text,omitempty"`
+	Attachments       []AgentAttachment `json:"attachments,omitempty"`
+	// Tool call fields
+	CallID     string          `json:"callId,omitempty"`
+	ToolName   string          `json:"toolName,omitempty"`
+	ToolStatus ToolCallStatus  `json:"toolStatus,omitempty"`
+	Detail     *ToolCallDetail `json:"detail,omitempty"`
+	// Todo fields
+	Todos []TodoItem `json:"todos,omitempty"`
+	// Error / notification / switch fields
+	ErrorCode    string `json:"errorCode,omitempty"`
+	Severity     string `json:"severity,omitempty"` // "info" | "warning" | "error"
+	FromProvider string `json:"fromProvider,omitempty"`
+	ToProvider   string `json:"toProvider,omitempty"`
+	// Streaming flag
+	Streaming bool `json:"streaming,omitempty"`
+}
+
+// TimelineRow is a daemon-owned persisted row in an agent's append-only timeline.
+type TimelineRow struct {
+	AgentID   string       `json:"agentId"`
+	Epoch     int          `json:"epoch"`
+	Sequence  int64        `json:"sequence"`
+	Retired   bool         `json:"retired,omitempty"`
+	Timestamp time.Time    `json:"timestamp"`
+	Item      TimelineItem `json:"item"`
+}
+
+// AgentStreamEventType classifies real-time events streamed from an agent.
+type AgentStreamEventType string
+
+const (
+	StreamThreadStarted       AgentStreamEventType = "thread_started"
+	StreamTurnStarted         AgentStreamEventType = "turn_started"
+	StreamTurnCompleted       AgentStreamEventType = "turn_completed"
+	StreamTurnFailed          AgentStreamEventType = "turn_failed"
+	StreamTurnCanceled        AgentStreamEventType = "turn_canceled"
+	StreamTimeline            AgentStreamEventType = "timeline"
+	StreamPermissionRequested AgentStreamEventType = "permission_requested"
+	StreamPermissionResolved  AgentStreamEventType = "permission_resolved"
+	StreamAttentionRequired   AgentStreamEventType = "attention_required"
+)
+
+// AgentStreamEvent is pushed over WebSocket to subscribers of an agent.
+type AgentStreamEvent struct {
+	Type       AgentStreamEventType    `json:"type"`
+	AgentID    string                  `json:"agentId"`
+	TurnID     string                  `json:"turnId,omitempty"`
+	Row        *TimelineRow            `json:"row,omitempty"`
+	Delta      string                  `json:"delta,omitempty"`
+	Permission *AgentPermissionRequest `json:"permission,omitempty"`
+	Usage      *AgentUsage             `json:"usage,omitempty"`
+	Error      string                  `json:"error,omitempty"`
+	Reason     string                  `json:"reason,omitempty"`
+	Timestamp  time.Time               `json:"timestamp"`
+}

@@ -1,0 +1,88 @@
+package protocol
+
+import "encoding/json"
+
+// ProtocolVersion is the current WebSocket wire protocol version.
+const ProtocolVersion = 1
+
+// ClientType identifies the surface connecting to the daemon.
+type ClientType string
+
+const (
+	ClientMobile  ClientType = "mobile"
+	ClientBrowser ClientType = "browser"
+	ClientDesktop ClientType = "desktop"
+	ClientCLI     ClientType = "cli"
+	ClientMCP     ClientType = "mcp"
+)
+
+// EnvelopeType is the top-level WebSocket text frame kind.
+type EnvelopeType string
+
+const (
+	EnvelopeHello          EnvelopeType = "hello"
+	EnvelopePing           EnvelopeType = "ping"
+	EnvelopePong           EnvelopeType = "pong"
+	EnvelopeSession        EnvelopeType = "session"
+	EnvelopeRecordingState EnvelopeType = "recording_state"
+	EnvelopeStatus         EnvelopeType = "status"
+)
+
+// Envelope is the top-level JSON WebSocket frame exchanged between clients and daemon.
+type Envelope struct {
+	Type            EnvelopeType        `json:"type"`
+	ClientID        string              `json:"clientId,omitempty"`
+	ClientType      ClientType          `json:"clientType,omitempty"`
+	ProtocolVersion int                 `json:"protocolVersion,omitempty"`
+	AppVersion      string              `json:"appVersion,omitempty"`
+	Capabilities    *ClientCapabilities `json:"capabilities,omitempty"`
+	AuthToken       string              `json:"authToken,omitempty"`
+	Timestamp       int64               `json:"timestamp,omitempty"`
+	Payload         json.RawMessage     `json:"payload,omitempty"`
+	Recording       bool                `json:"recording,omitempty"`
+}
+
+// ClientCapabilities advertises optional features supported by a connected socket.
+type ClientCapabilities struct {
+	Voice              bool `json:"voice,omitempty"`
+	PushNotifications  bool `json:"pushNotifications,omitempty"`
+	OwnedSubscriptions bool `json:"ownedSubscriptions,omitempty"`
+	BinaryTerminal     bool `json:"binaryTerminal,omitempty"`
+	BinaryFileTransfer bool `json:"binaryFileTransfer,omitempty"`
+	ProtectedRelay     bool `json:"protectedRelay,omitempty"`
+}
+
+// ServerFeatures advertises daemon capabilities returned in status.server_info.
+type ServerFeatures struct {
+	OwnedSubscriptions bool `json:"ownedSubscriptions"`
+	DirectorySync      bool `json:"directorySync"`
+	WorkspaceLabels    bool `json:"workspaceLabels"`
+	Worktrees          bool `json:"worktrees"`
+	TerminalBinary     bool `json:"terminalBinary"`
+	FileTransfer       bool `json:"fileTransfer"`
+	Schedules          bool `json:"schedules"`
+	Plugins            bool `json:"plugins"`
+	Voice              bool `json:"voice"`
+	RelayE2EE          bool `json:"relayE2EE"`
+	MCPTools           bool `json:"mcpTools"`
+}
+
+// ServerInfoPayload is sent immediately after accepting a hello handshake.
+type ServerInfoPayload struct {
+	Status       string         `json:"status"` // "server_info"
+	ServerID     string         `json:"serverId"`
+	Hostname     string         `json:"hostname"`
+	Version      string         `json:"version"`
+	OS           string         `json:"os,omitempty"`
+	Arch         string         `json:"arch,omitempty"`
+	HomeDir      string         `json:"homeDir,omitempty"`
+	Generation   int64          `json:"generation"`
+	Features     ServerFeatures `json:"features"`
+	RelayEnabled bool           `json:"relayEnabled,omitempty"`
+}
+
+// MaxOutboundBufferBytes is the per-socket outbound high-water mark (8 MiB).
+const MaxOutboundBufferBytes = 8 * 1024 * 1024
+
+// TerminalSoftBackpressureBytes is the terminal soft backpressure threshold (4 MiB).
+const TerminalSoftBackpressureBytes = 4 * 1024 * 1024

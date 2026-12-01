@@ -1,0 +1,392 @@
+appName:
+  message: Kaji
+languageName:
+  message: 日本語
+language:
+  message: 言語
+languageSystem:
+  message: システムに従う
+navWorkspaces:
+  message: ワークスペース
+navProjects:
+  message: プロジェクト
+navSessions:
+  message: セッション
+navSchedules:
+  message: スケジュール
+navPlugins:
+  message: プラグイン
+navSettings:
+  message: 設定
+newWorkspace:
+  message: 新規ワークスペース
+openProject:
+  message: プロジェクトを開く
+commandCenter:
+  message: コマンドセンター
+commandSearchPlaceholder:
+  message: ワークスペース、エージェント、プロジェクト、操作を検索...
+commandNoResults:
+  message: 一致するコマンドがありません
+sidebarFilterPlaceholder:
+  message: ワークスペースを絞り込み...
+sidebarNoWorkspaces:
+  message: ワークスペースがありません
+sidebarNoWorkspacesDesc:
+  message: プロジェクトを開くか worktree を作成してエージェントと作業を始めましょう。
+sidebarAllLabels:
+  message: すべてのラベル
+sidebarPinned:
+  message: ピン留め
+sidebarActive:
+  message: アクティブ
+sidebarArchived:
+  message: アーカイブ済み
+sidebarToggle:
+  message: サイドバー切替
+explorerToggle:
+  message: エクスプローラー切替
+hostLocal:
+  message: ローカル
+hostConnected:
+  message: 接続済み
+hostConnecting:
+  message: 接続中...
+hostDisconnected:
+  message: 切断済み
+hostError:
+  message: 接続エラー
+hostAdd:
+  message: ホストを追加
+hostPair:
+  message: デバイスをペアリング
+hostRemove:
+  message: ホストを削除
+hostRestartDaemon:
+  message: デーモンを再起動
+hostStopDaemon:
+  message: デーモンを停止
+hostStartDaemon:
+  message: デーモンを起動
+hostSwitch:
+  message: ホストを切替
+paneChat:
+  message: エージェント
+paneTerminal:
+  message: ターミナル
+paneEditor:
+  message: エディター
+paneDiff:
+  message: 差分
+paneGit:
+  message: Git
+paneBrowser:
+  message: ブラウザ
+paneScripts:
+  message: スクリプト
+paneFiles:
+  message: ファイル
+paneNewTab:
+  message: 新しいタブ
+paneCloseTab:
+  message: タブを閉じる
+paneSplitRight:
+  message: 右に分割
+paneSplitDown:
+  message: 下に分割
+agentStatusInitializing:
+  message: 起動中
+agentStatusIdle:
+  message: 待機中
+agentStatusRunning:
+  message: 実行中
+agentStatusError:
+  message: エラー
+agentStatusClosed:
+  message: 終了
+agentStatusAttention:
+  message: 確認待ち
+agentNew:
+  message: 新規エージェント
+agentStop:
+  message: 停止
+agentSend:
+  message: 送信
+agentQueue:
+  message: キュー追加
+agentRewind:
+  message: 巻き戻し
+agentFork:
+  message: フォーク
+agentArchive:
+  message: アーカイブ
+agentDelete:
+  message: 削除
+agentCopyMessage:
+  message: コピー
+agentWorkingFor:
+  message: "{duration} 実行中"
+agentWorkedFor:
+  message: "{duration} 完了"
+agentReasoning:
+  message: 思考プロセス
+agentToolOutput:
+  message: 出力
+agentNoMessages:
+  message: 会話を始める
+agentNoMessagesHint:
+  message: タスクを入力するか、@ でファイル参照、/ でスラッシュコマンドを実行できます。
+composerPlaceholder:
+  message: このワークスペースでエージェントに依頼する...
+composerProvider:
+  message: プロバイダー
+composerModel:
+  message: モデル
+composerMode:
+  message: モード
+composerThinking:
+  message: 思考レベル
+composerAttach:
+  message: ファイルを添付
+composerVoice:
+  message: 音声入力
+composerVoiceStop:
+  message: 音声停止
+composerCommands:
+  message: スラッシュコマンド
+composerQueuedCount:
+  message: "キュー待ち {count} 件"
+permissionTitle:
+  message: 権限のリクエスト
+permissionAllowOnce:
+  message: 今回のみ許可
+permissionAllowAlways:
+  message: 常に許可
+permissionDeny:
+  message: 拒否
+diffUnified:
+  message: 統合
+diffSplit:
+  message: 分割
+diffWorkingTree:
+  message: 作業ツリー
+diffStaged:
+  message: ステージ済み
+diffBranchBase:
+  message: ブランチ比較
+diffStageAll:
+  message: すべてステージ
+diffUnstageAll:
+  message: すべてアンステージ
+diffStageFile:
+  message: ステージ
+diffUnstageFile:
+  message: アンステージ
+diffDiscard:
+  message: 変更を破棄
+diffCommit:
+  message: コミット
+diffCommitPlaceholder:
+  message: コミットメッセージ...
+diffNoChanges:
+  message: 作業ツリーはクリーンです
+diffReviewComment:
+  message: レビューコメントを追加
+diffSendReview:
+  message: レビューをエージェントに送信
+gitBranch:
+  message: ブランチ
+gitPush:
+  message: プッシュ
+gitPull:
+  message: プル
+gitFetch:
+  message: フェッチ
+gitCommits:
+  message: コミット履歴
+gitPullRequest:
+  message: プルリクエスト
+gitNoPR:
+  message: このブランチに開いているプルリクエストはありません
+gitCreatePR:
+  message: プルリクエストを作成
+gitMergePR:
+  message: プルリクエストをマージ
+gitChecks:
+  message: チェック
+explorerFiles:
+  message: ファイル
+explorerChanges:
+  message: 変更
+explorerScripts:
+  message: スクリプト
+explorerNewFile:
+  message: 新規ファイル
+explorerRefresh:
+  message: 更新
+editorSave:
+  message: 保存
+editorRevert:
+  message: 元に戻す
+editorUnsaved:
+  message: 未保存
+editorNoFile:
+  message: エクスプローラーからファイルを選択してください
+terminalNew:
+  message: 新規ターミナル
+terminalClear:
+  message: クリア
+terminalKill:
+  message: ターミナルを終了
+terminalProfile:
+  message: プロファイル
+browserBack:
+  message: 戻る
+browserForward:
+  message: 進む
+browserReload:
+  message: 再読み込み
+browserMobileToggle:
+  message: モバイル表示
+browserUrlPlaceholder:
+  message: URL を入力 (例 http://localhost:3000)
+browserGo:
+  message: 移動
+scriptsRun:
+  message: 実行
+scriptsStop:
+  message: 停止
+scriptsRestart:
+  message: 再起動
+scriptsEmpty:
+  message: このワークスペースにスクリプトはありません
+projectsTitle:
+  message: プロジェクト
+projectsEmpty:
+  message: プロジェクトがありません
+projectsAdd:
+  message: プロジェクトを追加
+projectsSelectPrompt:
+  message: プロジェクトを選択
+projectsPath:
+  message: ディレクトリパス
+projectsName:
+  message: 名前
+projectsWorktreeSetup:
+  message: Worktree セットアップコマンド
+projectsRemove:
+  message: プロジェクトを削除
+schedulesTitle:
+  message: スケジュール
+schedulesEmpty:
+  message: スケジュールがありません
+schedulesCreate:
+  message: 新規スケジュール
+schedulesCron:
+  message: Cron 式
+schedulesPrompt:
+  message: プロンプト
+schedulesPause:
+  message: 一時停止
+schedulesResume:
+  message: 再開
+schedulesRunNow:
+  message: 今すぐ実行
+schedulesDelete:
+  message: 削除
+sessionsTitle:
+  message: セッション
+sessionsEmpty:
+  message: セッションがありません
+sessionsResume:
+  message: 再開
+sessionsImport:
+  message: インポート
+settingsGeneral:
+  message: 一般
+settingsAppearance:
+  message: 外観
+settingsHosts:
+  message: ホスト
+settingsProviders:
+  message: プロバイダー
+settingsChat:
+  message: チャットとペイン
+settingsTerminal:
+  message: ターミナル
+settingsVoice:
+  message: 音声
+settingsPlugins:
+  message: プラグイン
+settingsShortcuts:
+  message: キーボードショートカット
+settingsTheme:
+  message: 外観モード
+settingsThemeSystem:
+  message: システム
+settingsThemeLight:
+  message: ライト
+settingsThemeDark:
+  message: ダーク
+settingsInterfaceSize:
+  message: インターフェースサイズ
+settingsCodeSize:
+  message: コードサイズ
+settingsEnterToSend:
+  message: Enter で送信
+settingsRelayEnabled:
+  message: エンドツーエンド暗号化リレー
+settingsRelayDesc:
+  message: ポートを開放せずにペアリング済みデバイスから暗号化接続できます。
+settingsPairingScan:
+  message: QR コードをスキャン
+settingsPairingCode:
+  message: ペアリングリンク
+settingsCopyLink:
+  message: リンクをコピー
+settingsProviderAvailable:
+  message: 利用可能
+settingsProviderUnavailable:
+  message: 未インストール
+settingsProviderCustom:
+  message: カスタム ACP プロバイダーを追加
+settingsPluginInstall:
+  message: プラグインをインストール
+settingsPluginEmpty:
+  message: プラグインは未インストールです
+actionSave:
+  message: 保存
+actionCancel:
+  message: キャンセル
+actionCreate:
+  message: 作成
+actionConfirm:
+  message: 確認
+actionClose:
+  message: 閉じる
+actionRename:
+  message: 名前変更
+actionPin:
+  message: ピン留め
+actionUnpin:
+  message: ピン解除
+actionOpenNewWindow:
+  message: 新しいウィンドウで開く
+actionUndo:
+  message: 元に戻す
+confirmArchiveTitle:
+  message: ワークスペースをアーカイブしますか？
+confirmArchiveDirty:
+  message: 未コミットの変更または未プッシュのコミットがあります。アーカイブすると worktree が削除されます。
+confirmDeleteTitle:
+  message: 削除しますか？
+confirmDeleteDesc:
+  message: この操作は取り消せません。
+welcomeTitle:
+  message: Kaji へようこそ
+welcomeSubtitle:
+  message: Claude Code、Codex、Copilot、OpenCode、Pi、ACP エージェントをひとつのネイティブ環境で。
+welcomeGetStarted:
+  message: プロジェクトを開く
+welcomeStartDemo:
+  message: インタラクティブデモを試す

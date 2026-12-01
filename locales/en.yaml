@@ -1,0 +1,394 @@
+appName:
+  message: Kaji
+  description: The application name.
+languageName:
+  message: English
+  description: The display name of this language.
+language:
+  message: Language
+languageSystem:
+  message: Follow system
+navWorkspaces:
+  message: Workspaces
+navProjects:
+  message: Projects
+navSessions:
+  message: Sessions
+navSchedules:
+  message: Schedules
+navPlugins:
+  message: Plugins
+navSettings:
+  message: Settings
+newWorkspace:
+  message: New workspace
+openProject:
+  message: Open project
+commandCenter:
+  message: Command Center
+commandSearchPlaceholder:
+  message: Search workspaces, agents, projects, or actions...
+commandNoResults:
+  message: No matching commands
+sidebarFilterPlaceholder:
+  message: Filter workspaces...
+sidebarNoWorkspaces:
+  message: No workspaces yet
+sidebarNoWorkspacesDesc:
+  message: Open a project or create a worktree to start working with coding agents.
+sidebarAllLabels:
+  message: All labels
+sidebarPinned:
+  message: Pinned
+sidebarActive:
+  message: Active
+sidebarArchived:
+  message: Archived
+sidebarToggle:
+  message: Toggle sidebar
+explorerToggle:
+  message: Toggle explorer
+hostLocal:
+  message: Local
+hostConnected:
+  message: Connected
+hostConnecting:
+  message: Connecting...
+hostDisconnected:
+  message: Disconnected
+hostError:
+  message: Connection error
+hostAdd:
+  message: Add host
+hostPair:
+  message: Pair device
+hostRemove:
+  message: Remove host
+hostRestartDaemon:
+  message: Restart daemon
+hostStopDaemon:
+  message: Stop daemon
+hostStartDaemon:
+  message: Start daemon
+hostSwitch:
+  message: Switch host
+paneChat:
+  message: Agent
+paneTerminal:
+  message: Terminal
+paneEditor:
+  message: Editor
+paneDiff:
+  message: Diff
+paneGit:
+  message: Git
+paneBrowser:
+  message: Browser
+paneScripts:
+  message: Scripts
+paneFiles:
+  message: Files
+paneNewTab:
+  message: New tab
+paneCloseTab:
+  message: Close tab
+paneSplitRight:
+  message: Split right
+paneSplitDown:
+  message: Split down
+agentStatusInitializing:
+  message: Starting
+agentStatusIdle:
+  message: Idle
+agentStatusRunning:
+  message: Running
+agentStatusError:
+  message: Error
+agentStatusClosed:
+  message: Closed
+agentStatusAttention:
+  message: Needs attention
+agentNew:
+  message: New agent
+agentStop:
+  message: Stop
+agentSend:
+  message: Send
+agentQueue:
+  message: Queue
+agentRewind:
+  message: Rewind
+agentFork:
+  message: Fork
+agentArchive:
+  message: Archive
+agentDelete:
+  message: Delete
+agentCopyMessage:
+  message: Copy
+agentWorkingFor:
+  message: "Working for {duration}"
+agentWorkedFor:
+  message: "Worked for {duration}"
+agentReasoning:
+  message: Thinking
+agentToolOutput:
+  message: Output
+agentNoMessages:
+  message: Start a conversation
+agentNoMessagesHint:
+  message: Describe a task, reference files with @, or run a slash command.
+composerPlaceholder:
+  message: Ask an agent to work on this workspace...
+composerProvider:
+  message: Provider
+composerModel:
+  message: Model
+composerMode:
+  message: Mode
+composerThinking:
+  message: Thinking
+composerAttach:
+  message: Attach file
+composerVoice:
+  message: Dictate
+composerVoiceStop:
+  message: Stop dictation
+composerCommands:
+  message: Slash commands
+composerQueuedCount:
+  message: "{count, plural, one {# queued message} other {# queued messages}}"
+permissionTitle:
+  message: Permission requested
+permissionAllowOnce:
+  message: Allow once
+permissionAllowAlways:
+  message: Allow always
+permissionDeny:
+  message: Deny
+diffUnified:
+  message: Unified
+diffSplit:
+  message: Split
+diffWorkingTree:
+  message: Working tree
+diffStaged:
+  message: Staged
+diffBranchBase:
+  message: Branch diff
+diffStageAll:
+  message: Stage all
+diffUnstageAll:
+  message: Unstage all
+diffStageFile:
+  message: Stage
+diffUnstageFile:
+  message: Unstage
+diffDiscard:
+  message: Discard
+diffCommit:
+  message: Commit
+diffCommitPlaceholder:
+  message: Commit message...
+diffNoChanges:
+  message: Working tree clean
+diffReviewComment:
+  message: Add review comment
+diffSendReview:
+  message: Send review to agent
+gitBranch:
+  message: Branch
+gitPush:
+  message: Push
+gitPull:
+  message: Pull
+gitFetch:
+  message: Fetch
+gitCommits:
+  message: Commits
+gitPullRequest:
+  message: Pull request
+gitNoPR:
+  message: No open pull request for this branch
+gitCreatePR:
+  message: Create pull request
+gitMergePR:
+  message: Merge pull request
+gitChecks:
+  message: Checks
+explorerFiles:
+  message: Files
+explorerChanges:
+  message: Changes
+explorerScripts:
+  message: Scripts
+explorerNewFile:
+  message: New file
+explorerRefresh:
+  message: Refresh
+editorSave:
+  message: Save
+editorRevert:
+  message: Revert
+editorUnsaved:
+  message: Unsaved
+editorNoFile:
+  message: Select a file from the explorer to edit
+terminalNew:
+  message: New terminal
+terminalClear:
+  message: Clear
+terminalKill:
+  message: Kill terminal
+terminalProfile:
+  message: Profile
+browserBack:
+  message: Back
+browserForward:
+  message: Forward
+browserReload:
+  message: Reload
+browserMobileToggle:
+  message: Mobile view
+browserUrlPlaceholder:
+  message: Enter URL (e.g. http://localhost:3000)
+browserGo:
+  message: Go
+scriptsRun:
+  message: Run
+scriptsStop:
+  message: Stop
+scriptsRestart:
+  message: Restart
+scriptsEmpty:
+  message: No scripts configured for this workspace
+projectsTitle:
+  message: Projects
+projectsEmpty:
+  message: No projects yet
+projectsAdd:
+  message: Add project
+projectsSelectPrompt:
+  message: Select a project
+projectsPath:
+  message: Directory path
+projectsName:
+  message: Name
+projectsWorktreeSetup:
+  message: Worktree setup command
+projectsRemove:
+  message: Remove project
+schedulesTitle:
+  message: Schedules
+schedulesEmpty:
+  message: No schedules yet
+schedulesCreate:
+  message: New schedule
+schedulesCron:
+  message: Cron expression
+schedulesPrompt:
+  message: Prompt
+schedulesPause:
+  message: Pause
+schedulesResume:
+  message: Resume
+schedulesRunNow:
+  message: Run now
+schedulesDelete:
+  message: Delete
+sessionsTitle:
+  message: Sessions
+sessionsEmpty:
+  message: No sessions yet
+sessionsResume:
+  message: Resume
+sessionsImport:
+  message: Import
+settingsGeneral:
+  message: General
+settingsAppearance:
+  message: Appearance
+settingsHosts:
+  message: Hosts
+settingsProviders:
+  message: Providers
+settingsChat:
+  message: Chat and panes
+settingsTerminal:
+  message: Terminal
+settingsVoice:
+  message: Voice
+settingsPlugins:
+  message: Plugins
+settingsShortcuts:
+  message: Keyboard shortcuts
+settingsTheme:
+  message: Appearance
+settingsThemeSystem:
+  message: System
+settingsThemeLight:
+  message: Light
+settingsThemeDark:
+  message: Dark
+settingsInterfaceSize:
+  message: Interface size
+settingsCodeSize:
+  message: Code size
+settingsEnterToSend:
+  message: Press Enter to send
+settingsRelayEnabled:
+  message: End-to-end encrypted relay
+settingsRelayDesc:
+  message: Allow paired devices to connect through an encrypted relay without opening ports.
+settingsPairingScan:
+  message: Scan QR code
+settingsPairingCode:
+  message: Pairing link
+settingsCopyLink:
+  message: Copy link
+settingsProviderAvailable:
+  message: Ready
+settingsProviderUnavailable:
+  message: Not installed
+settingsProviderCustom:
+  message: Add custom ACP provider
+settingsPluginInstall:
+  message: Install plugin
+settingsPluginEmpty:
+  message: No plugins installed
+actionSave:
+  message: Save
+actionCancel:
+  message: Cancel
+actionCreate:
+  message: Create
+actionConfirm:
+  message: Confirm
+actionClose:
+  message: Close
+actionRename:
+  message: Rename
+actionPin:
+  message: Pin
+actionUnpin:
+  message: Unpin
+actionOpenNewWindow:
+  message: Open in new window
+actionUndo:
+  message: Undo
+confirmArchiveTitle:
+  message: Archive workspace?
+confirmArchiveDirty:
+  message: This workspace has uncommitted changes or unpushed commits. Archiving removes its worktree.
+confirmDeleteTitle:
+  message: Delete item?
+confirmDeleteDesc:
+  message: This action cannot be undone.
+welcomeTitle:
+  message: Welcome to Kaji
+welcomeSubtitle:
+  message: One native workspace for Claude Code, Codex, Copilot, OpenCode, Pi, and ACP coding agents.
+welcomeGetStarted:
+  message: Open a project
+welcomeStartDemo:
+  message: Try interactive demo workspace

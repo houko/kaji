@@ -1,0 +1,320 @@
+package protocol
+
+import "time"
+
+// WorkspaceKind distinguishes plain directories, local checkouts, and git worktrees.
+type WorkspaceKind string
+
+const (
+	WorkspaceKindDirectory     WorkspaceKind = "directory"
+	WorkspaceKindLocalCheckout WorkspaceKind = "local_checkout"
+	WorkspaceKindWorktree      WorkspaceKind = "worktree"
+)
+
+// Project represents a registered code project / repository root on a host.
+type Project struct {
+	ID            string         `json:"id"`
+	Name          string         `json:"name"`
+	Path          string         `json:"path"`
+	IsGitRepo     bool           `json:"isGitRepo"`
+	DefaultBranch string         `json:"defaultBranch,omitempty"`
+	RemoteURL     string         `json:"remoteUrl,omitempty"`
+	IconColor     string         `json:"iconColor,omitempty"`
+	CustomIcon    string         `json:"customIcon,omitempty"`
+	WorktreeSetup string         `json:"worktreeSetup,omitempty"`
+	Scripts       []ScriptConfig `json:"scripts,omitempty"`
+	Sequence      int64          `json:"sequence"`
+	CreatedAt     time.Time      `json:"createdAt"`
+	UpdatedAt     time.Time      `json:"updatedAt"`
+}
+
+// WorkspaceLabel is a host-local colored tag assigned to workspaces.
+type WorkspaceLabel struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Color    string `json:"color"`
+	Sequence int64  `json:"sequence"`
+}
+
+// Workspace is a working directory or git worktree hosting agents, terminals, and scripts.
+type Workspace struct {
+	ID              string          `json:"id"`
+	ProjectID       string          `json:"projectId,omitempty"`
+	Title           string          `json:"title"`
+	Cwd             string          `json:"cwd"`
+	Kind            WorkspaceKind   `json:"kind"`
+	Branch          string          `json:"branch,omitempty"`
+	BaseBranch      string          `json:"baseBranch,omitempty"`
+	Pinned          bool            `json:"pinned,omitempty"`
+	Archived        bool            `json:"archived,omitempty"`
+	LabelIDs        []string        `json:"labelIds,omitempty"`
+	CheckoutStatus  *CheckoutStatus `json:"checkoutStatus,omitempty"`
+	ActiveAgentIDs  []string        `json:"activeAgentIds,omitempty"`
+	Sequence        int64           `json:"sequence"`
+	CreatedAt       time.Time       `json:"createdAt"`
+	UpdatedAt       time.Time       `json:"updatedAt"`
+	ArchivedAt      *time.Time      `json:"archivedAt,omitempty"`
+	OriginalWorkDir string          `json:"originalWorkDir,omitempty"`
+}
+
+// CheckoutStatus summarizes git state and forge PR status for a directory.
+type CheckoutStatus struct {
+	Cwd           string           `json:"cwd"`
+	IsGitRepo     bool             `json:"isGitRepo"`
+	Branch        string           `json:"branch,omitempty"`
+	BaseBranch    string           `json:"baseBranch,omitempty"`
+	Upstream      string           `json:"upstream,omitempty"`
+	Ahead         int              `json:"ahead,omitempty"`
+	Behind        int              `json:"behind,omitempty"`
+	Dirty         bool             `json:"dirty"`
+	StagedCount   int              `json:"stagedCount,omitempty"`
+	ModifiedCount int              `json:"modifiedCount,omitempty"`
+	Untracked     int              `json:"untrackedCount,omitempty"`
+	Additions     int              `json:"additions,omitempty"`
+	Deletions     int              `json:"deletions,omitempty"`
+	PullRequest   *PullRequestInfo `json:"pullRequest,omitempty"`
+	UpdatedAt     time.Time        `json:"updatedAt"`
+}
+
+// CheckoutDiffMode selects what a diff compares against.
+type CheckoutDiffMode string
+
+const (
+	DiffModeWorkingTree CheckoutDiffMode = "working_tree"
+	DiffModeStaged      CheckoutDiffMode = "staged"
+	DiffModeBranchBase  CheckoutDiffMode = "branch_base"
+)
+
+// CheckoutDiffFile holds old/new contents and unified patch for a single changed file.
+type CheckoutDiffFile struct {
+	Path       string `json:"path"`
+	OldPath    string `json:"oldPath,omitempty"`
+	Status     string `json:"status"` // "added" | "modified" | "deleted" | "renamed" | "untracked"
+	Staged     bool   `json:"staged"`
+	Additions  int    `json:"additions"`
+	Deletions  int    `json:"deletions"`
+	Binary     bool   `json:"binary,omitempty"`
+	OldContent string `json:"oldContent,omitempty"`
+	NewContent string `json:"newContent,omitempty"`
+	Patch      string `json:"patch,omitempty"`
+}
+
+// GitCommit describes a single commit in a repository's history.
+type GitCommit struct {
+	Hash       string    `json:"hash"`
+	ShortHash  string    `json:"shortHash"`
+	Parents    []string  `json:"parents,omitempty"`
+	Subject    string    `json:"subject"`
+	Body       string    `json:"body,omitempty"`
+	Author     string    `json:"author"`
+	Email      string    `json:"email,omitempty"`
+	Refs       []string  `json:"refs,omitempty"`
+	Timestamp  time.Time `json:"timestamp"`
+	FilesCount int       `json:"filesCount,omitempty"`
+	Additions  int       `json:"additions,omitempty"`
+	Deletions  int       `json:"deletions,omitempty"`
+}
+
+// CICheck describes a CI check run on a pull request.
+type CICheck struct {
+	Name       string `json:"name"`
+	Status     string `json:"status"`     // "queued" | "in_progress" | "completed"
+	Conclusion string `json:"conclusion"` // "success" | "failure" | "neutral" | "cancelled" | "skipped" | ""
+	URL        string `json:"url,omitempty"`
+}
+
+// PullRequestInfo describes an associated GitHub/GitLab/Gitea pull request.
+type PullRequestInfo struct {
+	Number     int       `json:"number"`
+	Title      string    `json:"title"`
+	Body       string    `json:"body,omitempty"`
+	State      string    `json:"state"` // "open" | "closed" | "merged" | "draft"
+	URL        string    `json:"url"`
+	Author     string    `json:"author,omitempty"`
+	HeadBranch string    `json:"headBranch,omitempty"`
+	BaseBranch string    `json:"baseBranch,omitempty"`
+	Draft      bool      `json:"draft,omitempty"`
+	Mergeable  bool      `json:"mergeable,omitempty"`
+	AutoMerge  bool      `json:"autoMerge,omitempty"`
+	Checks     []CICheck `json:"checks,omitempty"`
+	UpdatedAt  time.Time `json:"updatedAt,omitempty"`
+}
+
+// FileEntry describes a file or directory inside a workspace.
+type FileEntry struct {
+	Name     string    `json:"name"`
+	Path     string    `json:"path"` // relative to workspace root
+	IsDir    bool      `json:"isDir"`
+	Size     int64     `json:"size,omitempty"`
+	GitState string    `json:"gitState,omitempty"` // "M", "A", "D", "?", ""
+	ModTime  time.Time `json:"modTime,omitempty"`
+}
+
+// TerminalProfile configures shell and environment for spawned terminals.
+type TerminalProfile struct {
+	ID      string            `json:"id"`
+	Name    string            `json:"name"`
+	Shell   string            `json:"shell,omitempty"`
+	Args    []string          `json:"args,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+	Default bool              `json:"default,omitempty"`
+}
+
+// TerminalInfo describes an active PTY terminal managed by the daemon.
+type TerminalInfo struct {
+	ID          string    `json:"id"`
+	WorkspaceID string    `json:"workspaceId"`
+	Title       string    `json:"title"`
+	Cwd         string    `json:"cwd"`
+	Shell       string    `json:"shell"`
+	Rows        int       `json:"rows"`
+	Cols        int       `json:"cols"`
+	Slot        uint8     `json:"slot"`
+	Active      bool      `json:"active"`
+	Busy        bool      `json:"busy,omitempty"`
+	ExitCode    *int      `json:"exitCode,omitempty"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
+// ScriptConfig defines a workspace setup or service script (from kaji.yaml / paseo.json).
+type ScriptConfig struct {
+	ID          string            `json:"id"`
+	Name        string            `json:"name"`
+	Command     string            `json:"command"`
+	Cwd         string            `json:"cwd,omitempty"`
+	Env         map[string]string `json:"env,omitempty"`
+	AutoStart   bool              `json:"autoStart,omitempty"`
+	HealthURL   string            `json:"healthUrl,omitempty"`
+	ServicePort int               `json:"servicePort,omitempty"`
+}
+
+// ScriptStatus tracks a running workspace script.
+type ScriptStatus struct {
+	ScriptID    string     `json:"scriptId"`
+	WorkspaceID string     `json:"workspaceId"`
+	Name        string     `json:"name"`
+	Command     string     `json:"command"`
+	Running     bool       `json:"running"`
+	Healthy     bool       `json:"healthy,omitempty"`
+	PID         int        `json:"pid,omitempty"`
+	Port        int        `json:"port,omitempty"`
+	ExitCode    *int       `json:"exitCode,omitempty"`
+	OutputTail  string     `json:"outputTail,omitempty"`
+	StartedAt   *time.Time `json:"startedAt,omitempty"`
+}
+
+// Schedule defines a cron-based scheduled coding agent task.
+type Schedule struct {
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	Cron        string     `json:"cron"`
+	WorkspaceID string     `json:"workspaceId,omitempty"`
+	Cwd         string     `json:"cwd"`
+	Provider    string     `json:"provider"`
+	Model       string     `json:"model,omitempty"`
+	Mode        string     `json:"mode,omitempty"`
+	Prompt      string     `json:"prompt"`
+	Paused      bool       `json:"paused"`
+	IsHeartbeat bool       `json:"isHeartbeat,omitempty"`
+	LastRunAt   *time.Time `json:"lastRunAt,omitempty"`
+	NextRunAt   *time.Time `json:"nextRunAt,omitempty"`
+	LastStatus  string     `json:"lastStatus,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	UpdatedAt   time.Time  `json:"updatedAt"`
+}
+
+// ScheduleRun records one execution of a scheduled agent.
+type ScheduleRun struct {
+	ID         string     `json:"id"`
+	ScheduleID string     `json:"scheduleId"`
+	AgentID    string     `json:"agentId,omitempty"`
+	Status     string     `json:"status"` // "running" | "completed" | "failed"
+	Summary    string     `json:"summary,omitempty"`
+	Error      string     `json:"error,omitempty"`
+	StartedAt  time.Time  `json:"startedAt"`
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+}
+
+// PluginManifest describes an installed Kaji/Paseo plugin.
+type PluginManifest struct {
+	ID          string            `json:"id"`
+	Name        string            `json:"name"`
+	Version     string            `json:"version"`
+	Description string            `json:"description,omitempty"`
+	Author      string            `json:"author,omitempty"`
+	Source      string            `json:"source,omitempty"`
+	Enabled     bool              `json:"enabled"`
+	Path        string            `json:"path,omitempty"`
+	Commands    []SlashCommand    `json:"commands,omitempty"`
+	Providers   []string          `json:"providers,omitempty"`
+	Panels      []string          `json:"panels,omitempty"`
+	Themes      []string          `json:"themes,omitempty"`
+	Metadata    map[string]string `json:"metadata,omitempty"`
+}
+
+// SlashCommand represents a built-in, provider, or plugin slash command.
+type SlashCommand struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Source      string `json:"source"` // "builtin" | "provider" | "plugin"
+	ArgsHint    string `json:"argsHint,omitempty"`
+}
+
+// DaemonConfig holds mutable daemon settings persisted at $KAJI_HOME/config.yaml.
+type DaemonConfig struct {
+	ListenAddr       string                       `json:"listenAddr" yaml:"listen_addr"`
+	RelayEnabled     bool                         `json:"relayEnabled" yaml:"relay_enabled"`
+	RelayURL         string                       `json:"relayUrl" yaml:"relay_url"`
+	RelayUseTLS      bool                         `json:"relayUseTls" yaml:"relay_use_tls"`
+	RequireProtected bool                         `json:"requireProtectedSecurity" yaml:"require_protected_security"`
+	PasswordHash     string                       `json:"-" yaml:"password_hash,omitempty"`
+	DefaultProvider  string                       `json:"defaultProvider" yaml:"default_provider"`
+	DefaultModel     string                       `json:"defaultModel,omitempty" yaml:"default_model,omitempty"`
+	Providers        map[string]ProviderUserConf  `json:"providers,omitempty" yaml:"providers,omitempty"`
+	TerminalProfiles []TerminalProfile            `json:"terminalProfiles,omitempty" yaml:"terminal_profiles,omitempty"`
+	CustomACP        []CustomACPProviderConfig    `json:"customAcp,omitempty" yaml:"custom_acp,omitempty"`
+	Speech           SpeechConfig                 `json:"speech,omitempty" yaml:"speech,omitempty"`
+	ServeWebUI       bool                         `json:"serveWebUi" yaml:"serve_web_ui"`
+	InjectKajiTools  bool                         `json:"injectKajiTools" yaml:"inject_kaji_tools"`
+	AutoArchiveMerge bool                         `json:"autoArchiveOnMerge" yaml:"auto_archive_on_merge"`
+}
+
+// ProviderUserConf stores per-provider enablement and binary overrides.
+type ProviderUserConf struct {
+	Enabled       bool     `json:"enabled" yaml:"enabled"`
+	BinaryPath    string   `json:"binaryPath,omitempty" yaml:"binary_path,omitempty"`
+	DefaultModel  string   `json:"defaultModel,omitempty" yaml:"default_model,omitempty"`
+	DefaultModeID string   `json:"defaultModeId,omitempty" yaml:"default_mode_id,omitempty"`
+	ShownModels   []string `json:"shownModels,omitempty" yaml:"shown_models,omitempty"`
+}
+
+// CustomACPProviderConfig lets users register arbitrary ACP-compatible coding agents.
+type CustomACPProviderConfig struct {
+	ID      string            `json:"id" yaml:"id"`
+	Label   string            `json:"label" yaml:"label"`
+	Command string            `json:"command" yaml:"command"`
+	Args    []string          `json:"args,omitempty" yaml:"args,omitempty"`
+	Env     map[string]string `json:"env,omitempty" yaml:"env,omitempty"`
+}
+
+// SpeechConfig configures optional STT/TTS endpoints for voice control.
+type SpeechConfig struct {
+	Enabled     bool   `json:"enabled" yaml:"enabled"`
+	STTEndpoint string `json:"sttEndpoint,omitempty" yaml:"stt_endpoint,omitempty"`
+	TTSEndpoint string `json:"ttsEndpoint,omitempty" yaml:"tts_endpoint,omitempty"`
+	APIKeyEnv   string `json:"apiKeyEnv,omitempty" yaml:"api_key_env,omitempty"`
+	Model       string `json:"model,omitempty" yaml:"model,omitempty"`
+	Voice       string `json:"voice,omitempty" yaml:"voice,omitempty"`
+}
+
+// PairingOffer is encoded into QR codes and kaji://pair links to pair a client with a daemon.
+type PairingOffer struct {
+	Version          int    `json:"v"`
+	ServerID         string `json:"serverId"`
+	Hostname         string `json:"hostname,omitempty"`
+	DirectURL        string `json:"directUrl,omitempty"`
+	RelayURL         string `json:"relayUrl,omitempty"`
+	DaemonPublicKey  string `json:"publicKey"` // base64 X25519 public key
+	RequireProtected bool   `json:"protected,omitempty"`
+	AuthToken        string `json:"token,omitempty"`
+}

@@ -1,0 +1,392 @@
+appName:
+  message: Kaji
+languageName:
+  message: 简体中文
+language:
+  message: 语言
+languageSystem:
+  message: 跟随系统
+navWorkspaces:
+  message: 工作区
+navProjects:
+  message: 项目
+navSessions:
+  message: 会话历史
+navSchedules:
+  message: 定时任务
+navPlugins:
+  message: 插件
+navSettings:
+  message: 设置
+newWorkspace:
+  message: 新建工作区
+openProject:
+  message: 打开项目
+commandCenter:
+  message: 命令中心
+commandSearchPlaceholder:
+  message: 搜索工作区、智能体、项目或操作...
+commandNoResults:
+  message: 没有匹配的命令
+sidebarFilterPlaceholder:
+  message: 筛选工作区...
+sidebarNoWorkspaces:
+  message: 暂无工作区
+sidebarNoWorkspacesDesc:
+  message: 打开项目或创建 worktree 以开始使用编程智能体。
+sidebarAllLabels:
+  message: 全部标签
+sidebarPinned:
+  message: 已固定
+sidebarActive:
+  message: 进行中
+sidebarArchived:
+  message: 已归档
+sidebarToggle:
+  message: 切换侧边栏
+explorerToggle:
+  message: 切换资源管理器
+hostLocal:
+  message: 本机
+hostConnected:
+  message: 已连接
+hostConnecting:
+  message: 连接中...
+hostDisconnected:
+  message: 已断开
+hostError:
+  message: 连接出错
+hostAdd:
+  message: 添加主机
+hostPair:
+  message: 配对设备
+hostRemove:
+  message: 移除主机
+hostRestartDaemon:
+  message: 重启守护进程
+hostStopDaemon:
+  message: 停止守护进程
+hostStartDaemon:
+  message: 启动守护进程
+hostSwitch:
+  message: 切换主机
+paneChat:
+  message: 智能体
+paneTerminal:
+  message: 终端
+paneEditor:
+  message: 编辑器
+paneDiff:
+  message: 差异
+paneGit:
+  message: Git
+paneBrowser:
+  message: 浏览器
+paneScripts:
+  message: 脚本
+paneFiles:
+  message: 文件
+paneNewTab:
+  message: 新建标签页
+paneCloseTab:
+  message: 关闭标签页
+paneSplitRight:
+  message: 向右分屏
+paneSplitDown:
+  message: 向下分屏
+agentStatusInitializing:
+  message: 启动中
+agentStatusIdle:
+  message: 空闲
+agentStatusRunning:
+  message: 运行中
+agentStatusError:
+  message: 错误
+agentStatusClosed:
+  message: 已关闭
+agentStatusAttention:
+  message: 需要确认
+agentNew:
+  message: 新建智能体
+agentStop:
+  message: 停止
+agentSend:
+  message: 发送
+agentQueue:
+  message: 排队
+agentRewind:
+  message: 回退
+agentFork:
+  message: 分叉
+agentArchive:
+  message: 归档
+agentDelete:
+  message: 删除
+agentCopyMessage:
+  message: 复制
+agentWorkingFor:
+  message: "已工作 {duration}"
+agentWorkedFor:
+  message: "共耗时 {duration}"
+agentReasoning:
+  message: 思考过程
+agentToolOutput:
+  message: 输出
+agentNoMessages:
+  message: 开始对话
+agentNoMessagesHint:
+  message: 描述任务、使用 @ 引用文件或输入斜杠命令。
+composerPlaceholder:
+  message: 让智能体在这个工作区中执行任务...
+composerProvider:
+  message: 提供商
+composerModel:
+  message: 模型
+composerMode:
+  message: 模式
+composerThinking:
+  message: 思考深度
+composerAttach:
+  message: 添加附件
+composerVoice:
+  message: 语音输入
+composerVoiceStop:
+  message: 停止语音
+composerCommands:
+  message: 斜杠命令
+composerQueuedCount:
+  message: "{count} 条待发送消息"
+permissionTitle:
+  message: 请求权限
+permissionAllowOnce:
+  message: 仅允许一次
+permissionAllowAlways:
+  message: 始终允许
+permissionDeny:
+  message: 拒绝
+diffUnified:
+  message: 统一视图
+diffSplit:
+  message: 分栏视图
+diffWorkingTree:
+  message: 工作区更改
+diffStaged:
+  message: 已暂存
+diffBranchBase:
+  message: 分支对比
+diffStageAll:
+  message: 全部暂存
+diffUnstageAll:
+  message: 取消全部暂存
+diffStageFile:
+  message: 暂存
+diffUnstageFile:
+  message: 取消暂存
+diffDiscard:
+  message: 放弃更改
+diffCommit:
+  message: 提交
+diffCommitPlaceholder:
+  message: 输入提交说明...
+diffNoChanges:
+  message: 工作区干净
+diffReviewComment:
+  message: 添加评审意见
+diffSendReview:
+  message: 发送评审给智能体
+gitBranch:
+  message: 分支
+gitPush:
+  message: 推送
+gitPull:
+  message: 拉取
+gitFetch:
+  message: 获取
+gitCommits:
+  message: 提交历史
+gitPullRequest:
+  message: Pull Request
+gitNoPR:
+  message: 当前分支没有打开的 Pull Request
+gitCreatePR:
+  message: 创建 Pull Request
+gitMergePR:
+  message: 合并 Pull Request
+gitChecks:
+  message: 检查项
+explorerFiles:
+  message: 文件
+explorerChanges:
+  message: 更改
+explorerScripts:
+  message: 脚本
+explorerNewFile:
+  message: 新建文件
+explorerRefresh:
+  message: 刷新
+editorSave:
+  message: 保存
+editorRevert:
+  message: 还原
+editorUnsaved:
+  message: 未保存
+editorNoFile:
+  message: 从右侧资源管理器选择文件以编辑
+terminalNew:
+  message: 新建终端
+terminalClear:
+  message: 清空
+terminalKill:
+  message: 关闭终端
+terminalProfile:
+  message: 配置方案
+browserBack:
+  message: 后退
+browserForward:
+  message: 前进
+browserReload:
+  message: 刷新
+browserMobileToggle:
+  message: 移动端视图
+browserUrlPlaceholder:
+  message: 输入网址（例如 http://localhost:3000）
+browserGo:
+  message: 前往
+scriptsRun:
+  message: 运行
+scriptsStop:
+  message: 停止
+scriptsRestart:
+  message: 重启
+scriptsEmpty:
+  message: 当前工作区未配置脚本
+projectsTitle:
+  message: 项目
+projectsEmpty:
+  message: 暂无项目
+projectsAdd:
+  message: 添加项目
+projectsSelectPrompt:
+  message: 选择一个项目
+projectsPath:
+  message: 目录路径
+projectsName:
+  message: 名称
+projectsWorktreeSetup:
+  message: Worktree 初始化命令
+projectsRemove:
+  message: 移除项目
+schedulesTitle:
+  message: 定时任务
+schedulesEmpty:
+  message: 暂无定时任务
+schedulesCreate:
+  message: 新建定时任务
+schedulesCron:
+  message: Cron 表达式
+schedulesPrompt:
+  message: 提示词
+schedulesPause:
+  message: 暂停
+schedulesResume:
+  message: 恢复
+schedulesRunNow:
+  message: 立即运行
+schedulesDelete:
+  message: 删除
+sessionsTitle:
+  message: 会话历史
+sessionsEmpty:
+  message: 暂无会话记录
+sessionsResume:
+  message: 恢复会话
+sessionsImport:
+  message: 导入
+settingsGeneral:
+  message: 通用
+settingsAppearance:
+  message: 外观
+settingsHosts:
+  message: 主机
+settingsProviders:
+  message: 提供商
+settingsChat:
+  message: 对话与分屏
+settingsTerminal:
+  message: 终端
+settingsVoice:
+  message: 语音
+settingsPlugins:
+  message: 插件
+settingsShortcuts:
+  message: 快捷键
+settingsTheme:
+  message: 主题模式
+settingsThemeSystem:
+  message: 跟随系统
+settingsThemeLight:
+  message: 浅色
+settingsThemeDark:
+  message: 深色
+settingsInterfaceSize:
+  message: 界面字号
+settingsCodeSize:
+  message: 代码字号
+settingsEnterToSend:
+  message: 按 Enter 发送
+settingsRelayEnabled:
+  message: 端到端加密中继
+settingsRelayDesc:
+  message: 允许已配对设备通过加密中继连接，无需开放端口。
+settingsPairingScan:
+  message: 扫描二维码
+settingsPairingCode:
+  message: 配对链接
+settingsCopyLink:
+  message: 复制链接
+settingsProviderAvailable:
+  message: 就绪
+settingsProviderUnavailable:
+  message: 未安装
+settingsProviderCustom:
+  message: 添加自定义 ACP 提供商
+settingsPluginInstall:
+  message: 安装插件
+settingsPluginEmpty:
+  message: 尚未安装插件
+actionSave:
+  message: 保存
+actionCancel:
+  message: 取消
+actionCreate:
+  message: 创建
+actionConfirm:
+  message: 确认
+actionClose:
+  message: 关闭
+actionRename:
+  message: 重命名
+actionPin:
+  message: 固定
+actionUnpin:
+  message: 取消固定
+actionOpenNewWindow:
+  message: 在新窗口打开
+actionUndo:
+  message: 撤销
+confirmArchiveTitle:
+  message: 归档工作区？
+confirmArchiveDirty:
+  message: 此工作区有未提交的更改或未推送的提交，归档会移除其 worktree。
+confirmDeleteTitle:
+  message: 确认删除？
+confirmDeleteDesc:
+  message: 此操作无法撤销。
+welcomeTitle:
+  message: 欢迎使用 Kaji
+welcomeSubtitle:
+  message: 统一原生界面，驾驭 Claude Code、Codex、Copilot、OpenCode、Pi 及 ACP 编程智能体。
+welcomeGetStarted:
+  message: 打开项目
+welcomeStartDemo:
+  message: 体验交互式演示工作区

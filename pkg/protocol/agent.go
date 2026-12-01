@@ -1,0 +1,223 @@
+package protocol
+
+import "time"
+
+// AgentStatus represents the lifecycle state machine of a managed agent.
+// initializing -> idle <-> running -> error -> closed
+type AgentStatus string
+
+const (
+	AgentStatusInitializing AgentStatus = "initializing"
+	AgentStatusIdle         AgentStatus = "idle"
+	AgentStatusRunning      AgentStatus = "running"
+	AgentStatusError        AgentStatus = "error"
+	AgentStatusClosed       AgentStatus = "closed"
+)
+
+// ProviderStatus reports whether an agent provider CLI/service is ready.
+type ProviderStatus string
+
+const (
+	ProviderStatusReady       ProviderStatus = "ready"
+	ProviderStatusLoading     ProviderStatus = "loading"
+	ProviderStatusError       ProviderStatus = "error"
+	ProviderStatusUnavailable ProviderStatus = "unavailable"
+)
+
+// McpServerConfig describes a stdio, http, or sse MCP server passed to providers.
+type McpServerConfig struct {
+	Type       string            `json:"type"` // "stdio" | "http" | "sse"
+	Command    string            `json:"command,omitempty"`
+	Args       []string          `json:"args,omitempty"`
+	Env        map[string]string `json:"env,omitempty"`
+	URL        string            `json:"url,omitempty"`
+	Headers    map[string]string `json:"headers,omitempty"`
+	AlwaysLoad bool              `json:"alwaysLoad,omitempty"`
+}
+
+// AgentMode describes a permission/execution mode supported by a provider.
+type AgentMode struct {
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+	Icon        string `json:"icon,omitempty"`
+	ColorTier   string `json:"colorTier,omitempty"`
+}
+
+// AgentSelectOption is a selectable choice such as thinking effort.
+type AgentSelectOption struct {
+	ID          string         `json:"id"`
+	Label       string         `json:"label"`
+	Description string         `json:"description,omitempty"`
+	IsDefault   bool           `json:"isDefault,omitempty"`
+	Metadata    map[string]any `json:"metadata,omitempty"`
+}
+
+// AgentModelDefinition describes a model exposed by a provider.
+type AgentModelDefinition struct {
+	Provider                string              `json:"provider"`
+	ID                      string              `json:"id"`
+	Aliases                 []string            `json:"aliases,omitempty"`
+	IsSelectable            bool                `json:"isSelectable,omitempty"`
+	Label                   string              `json:"label"`
+	Description             string              `json:"description,omitempty"`
+	IsDefault               bool                `json:"isDefault,omitempty"`
+	ContextWindowMaxTokens  int                 `json:"contextWindowMaxTokens,omitempty"`
+	ThinkingOptions         []AgentSelectOption `json:"thinkingOptions,omitempty"`
+	DefaultThinkingOptionID string              `json:"defaultThinkingOptionId,omitempty"`
+	Legacy                  bool                `json:"legacy,omitempty"`
+	Metadata                map[string]any      `json:"metadata,omitempty"`
+}
+
+// ProviderSnapshotEntry describes a provider and its available models and modes.
+type ProviderSnapshotEntry struct {
+	Provider      string                 `json:"provider"`
+	Status        ProviderStatus         `json:"status"`
+	Enabled       bool                   `json:"enabled"`
+	Source        string                 `json:"source,omitempty"` // "builtin" | "custom"
+	BinaryPath    string                 `json:"binaryPath,omitempty"`
+	Error         string                 `json:"error,omitempty"`
+	Models        []AgentModelDefinition `json:"models,omitempty"`
+	Modes         []AgentMode            `json:"modes,omitempty"`
+	FetchedAt     string                 `json:"fetchedAt,omitempty"`
+	Label         string                 `json:"label,omitempty"`
+	Description   string                 `json:"description,omitempty"`
+	DocsURL       string                 `json:"docsUrl,omitempty"`
+	DefaultModeID string                 `json:"defaultModeId,omitempty"`
+	ShownModels   []string               `json:"shownModels,omitempty"`
+}
+
+// AgentCapabilityFlags advertises what a provider supports.
+type AgentCapabilityFlags struct {
+	SupportsStreaming          bool `json:"supportsStreaming"`
+	SupportsSessionPersistence bool `json:"supportsSessionPersistence"`
+	SupportsSessionListing     bool `json:"supportsSessionListing,omitempty"`
+	SupportsDynamicModes       bool `json:"supportsDynamicModes"`
+	SupportsMcpServers         bool `json:"supportsMcpServers"`
+	SupportsReasoningStream    bool `json:"supportsReasoningStream"`
+	SupportsToolInvocations    bool `json:"supportsToolInvocations"`
+	SupportsRewindConversation bool `json:"supportsRewindConversation,omitempty"`
+	SupportsRewindFiles        bool `json:"supportsRewindFiles,omitempty"`
+	SupportsRewindBoth         bool `json:"supportsRewindBoth,omitempty"`
+}
+
+// AgentPersistenceHandle identifies a provider-native session for resume.
+type AgentPersistenceHandle struct {
+	Provider     string         `json:"provider"`
+	SessionID    string         `json:"sessionId"`
+	NativeHandle string         `json:"nativeHandle,omitempty"`
+	Metadata     map[string]any `json:"metadata,omitempty"`
+}
+
+// AgentUsage captures token and cost metrics for an agent or turn.
+type AgentUsage struct {
+	InputTokens            int     `json:"inputTokens,omitempty"`
+	CachedInputTokens      int     `json:"cachedInputTokens,omitempty"`
+	OutputTokens           int     `json:"outputTokens,omitempty"`
+	TotalCostUSD           float64 `json:"totalCostUsd,omitempty"`
+	ContextWindowMaxTokens int     `json:"contextWindowMaxTokens,omitempty"`
+	ContextWindowUsed      int     `json:"contextWindowUsedTokens,omitempty"`
+}
+
+// AgentMetric is a provider-owned label/value row.
+type AgentMetric struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+	Tone  string `json:"tone,omitempty"` // "default" | "ok" | "warning" | "danger"
+}
+
+// AgentConfig configures how an agent is created or updated.
+type AgentConfig struct {
+	Provider        string                     `json:"provider"`
+	Model           string                     `json:"model,omitempty"`
+	Mode            string                     `json:"mode,omitempty"`
+	ThinkingOption  string                     `json:"thinkingOption,omitempty"`
+	Title           string                     `json:"title,omitempty"`
+	SystemPrompt    string                     `json:"systemPrompt,omitempty"`
+	McpServers      map[string]McpServerConfig `json:"mcpServers,omitempty"`
+	InjectKajiTools bool                       `json:"injectKajiTools,omitempty"`
+	ParentAgentID   string                     `json:"parentAgentId,omitempty"`
+	Labels          map[string]string          `json:"labels,omitempty"`
+}
+
+// AgentAttachment represents a file, image, or review context attached to a prompt.
+type AgentAttachment struct {
+	Type     string `json:"type"` // "file" | "image" | "review" | "uploaded_file"
+	Name     string `json:"name,omitempty"`
+	Path     string `json:"path,omitempty"`
+	MimeType string `json:"mimeType,omitempty"`
+	Data     string `json:"data,omitempty"` // base64 or text content
+}
+
+// PermissionDecision is the user's answer to a tool permission prompt.
+type PermissionDecision string
+
+const (
+	PermissionAllowOnce   PermissionDecision = "allow_once"
+	PermissionAllowAlways PermissionDecision = "allow_always"
+	PermissionDeny        PermissionDecision = "deny"
+)
+
+// AgentPermissionRequest represents a pending tool approval from a running agent.
+type AgentPermissionRequest struct {
+	ID          string         `json:"id"`
+	AgentID     string         `json:"agentId"`
+	ToolName    string         `json:"toolName"`
+	Title       string         `json:"title,omitempty"`
+	Description string         `json:"description,omitempty"`
+	Command     string         `json:"command,omitempty"`
+	FilePath    string         `json:"filePath,omitempty"`
+	Input       map[string]any `json:"input,omitempty"`
+	CreatedAt   time.Time      `json:"createdAt"`
+	Resolved    bool           `json:"resolved,omitempty"`
+	Decision    string         `json:"decision,omitempty"`
+}
+
+// QueuedMessage is a follow-up prompt waiting for the current turn to complete.
+type QueuedMessage struct {
+	ID          string            `json:"id"`
+	Text        string            `json:"text"`
+	Attachments []AgentAttachment `json:"attachments,omitempty"`
+	CreatedAt   time.Time         `json:"createdAt"`
+}
+
+// AgentSnapshot is the daemon's authoritative view of a managed agent.
+type AgentSnapshot struct {
+	ID                 string                   `json:"id"`
+	WorkspaceID        string                   `json:"workspaceId"`
+	ProjectID          string                   `json:"projectId,omitempty"`
+	Cwd                string                   `json:"cwd"`
+	Title              string                   `json:"title"`
+	Provider           string                   `json:"provider"`
+	Model              string                   `json:"model,omitempty"`
+	Mode               string                   `json:"mode,omitempty"`
+	ThinkingOption     string                   `json:"thinkingOption,omitempty"`
+	Status             AgentStatus              `json:"status"`
+	ActiveTurnID       string                   `json:"activeTurnId,omitempty"`
+	ParentAgentID      string                   `json:"parentAgentId,omitempty"`
+	Archived           bool                     `json:"archived,omitempty"`
+	AttentionRequired  bool                     `json:"attentionRequired,omitempty"`
+	AttentionReason    string                   `json:"attentionReason,omitempty"`
+	LastError          string                   `json:"lastError,omitempty"`
+	Persistence        *AgentPersistenceHandle  `json:"persistence,omitempty"`
+	Usage              *AgentUsage              `json:"usage,omitempty"`
+	Metrics            []AgentMetric            `json:"metrics,omitempty"`
+	PendingPermissions []AgentPermissionRequest `json:"pendingPermissions,omitempty"`
+	QueuedMessages     []QueuedMessage          `json:"queuedMessages,omitempty"`
+	Labels             map[string]string        `json:"labels,omitempty"`
+	Epoch              int                      `json:"epoch"`
+	LastSequence       int64                    `json:"lastSequence"`
+	Sequence           int64                    `json:"sequence"`
+	CreatedAt          time.Time                `json:"createdAt"`
+	UpdatedAt          time.Time                `json:"updatedAt"`
+}
+
+// ProviderSessionSummary describes a historical provider session available to import/resume.
+type ProviderSessionSummary struct {
+	Provider     string    `json:"provider"`
+	SessionID    string    `json:"sessionId"`
+	Cwd          string    `json:"cwd"`
+	Title        string    `json:"title"`
+	MessageCount int       `json:"messageCount,omitempty"`
+	UpdatedAt    time.Time `json:"updatedAt"`
+}
