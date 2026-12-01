@@ -111,14 +111,14 @@ type AppState struct {
 	SelectedProjID   *core.Signal[string]
 
 	// Host & Connection
-	Hosts         *core.Signal[[]HostEntry]
-	ActiveHostID  *core.Signal[string]
-	ConnStatus    *core.Signal[string] // "connected" | "connecting" | "disconnected" | "error"
-	ConnError     *core.Signal[string]
-	ServerInfo    *core.Signal[protocol.ServerInfoPayload]
-	DaemonConfig  *core.Signal[protocol.DaemonConfig]
-	PairingOffer  *core.Signal[*protocol.PairingOffer]
-	PairingLink   *core.Signal[string]
+	Hosts        *core.Signal[[]HostEntry]
+	ActiveHostID *core.Signal[string]
+	ConnStatus   *core.Signal[string] // "connected" | "connecting" | "disconnected" | "error"
+	ConnError    *core.Signal[string]
+	ServerInfo   *core.Signal[protocol.ServerInfoPayload]
+	DaemonConfig *core.Signal[protocol.DaemonConfig]
+	PairingOffer *core.Signal[*protocol.PairingOffer]
+	PairingLink  *core.Signal[string]
 
 	// Core Domain Data (synced from active daemon)
 	Projects   *core.Signal[[]protocol.Project]

@@ -262,21 +262,21 @@ type SlashCommand struct {
 
 // DaemonConfig holds mutable daemon settings persisted at $KAJI_HOME/config.yaml.
 type DaemonConfig struct {
-	ListenAddr       string                       `json:"listenAddr" yaml:"listen_addr"`
-	RelayEnabled     bool                         `json:"relayEnabled" yaml:"relay_enabled"`
-	RelayURL         string                       `json:"relayUrl" yaml:"relay_url"`
-	RelayUseTLS      bool                         `json:"relayUseTls" yaml:"relay_use_tls"`
-	RequireProtected bool                         `json:"requireProtectedSecurity" yaml:"require_protected_security"`
-	PasswordHash     string                       `json:"-" yaml:"password_hash,omitempty"`
-	DefaultProvider  string                       `json:"defaultProvider" yaml:"default_provider"`
-	DefaultModel     string                       `json:"defaultModel,omitempty" yaml:"default_model,omitempty"`
-	Providers        map[string]ProviderUserConf  `json:"providers,omitempty" yaml:"providers,omitempty"`
-	TerminalProfiles []TerminalProfile            `json:"terminalProfiles,omitempty" yaml:"terminal_profiles,omitempty"`
-	CustomACP        []CustomACPProviderConfig    `json:"customAcp,omitempty" yaml:"custom_acp,omitempty"`
-	Speech           SpeechConfig                 `json:"speech,omitempty" yaml:"speech,omitempty"`
-	ServeWebUI       bool                         `json:"serveWebUi" yaml:"serve_web_ui"`
-	InjectKajiTools  bool                         `json:"injectKajiTools" yaml:"inject_kaji_tools"`
-	AutoArchiveMerge bool                         `json:"autoArchiveOnMerge" yaml:"auto_archive_on_merge"`
+	ListenAddr       string                      `json:"listenAddr" yaml:"listen_addr"`
+	RelayEnabled     bool                        `json:"relayEnabled" yaml:"relay_enabled"`
+	RelayURL         string                      `json:"relayUrl" yaml:"relay_url"`
+	RelayUseTLS      bool                        `json:"relayUseTls" yaml:"relay_use_tls"`
+	RequireProtected bool                        `json:"requireProtectedSecurity" yaml:"require_protected_security"`
+	PasswordHash     string                      `json:"-" yaml:"password_hash,omitempty"`
+	DefaultProvider  string                      `json:"defaultProvider" yaml:"default_provider"`
+	DefaultModel     string                      `json:"defaultModel,omitempty" yaml:"default_model,omitempty"`
+	Providers        map[string]ProviderUserConf `json:"providers,omitempty" yaml:"providers,omitempty"`
+	TerminalProfiles []TerminalProfile           `json:"terminalProfiles,omitempty" yaml:"terminal_profiles,omitempty"`
+	CustomACP        []CustomACPProviderConfig   `json:"customAcp,omitempty" yaml:"custom_acp,omitempty"`
+	Speech           SpeechConfig                `json:"speech,omitempty" yaml:"speech,omitempty"`
+	ServeWebUI       bool                        `json:"serveWebUi" yaml:"serve_web_ui"`
+	InjectKajiTools  bool                        `json:"injectKajiTools" yaml:"inject_kaji_tools"`
+	AutoArchiveMerge bool                        `json:"autoArchiveOnMerge" yaml:"auto_archive_on_merge"`
 }
 
 // ProviderUserConf stores per-provider enablement and binary overrides.

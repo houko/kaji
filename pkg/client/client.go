@@ -25,17 +25,17 @@ type Options struct {
 
 // EventHandlers receives asynchronous server push events.
 type EventHandlers struct {
-	OnServerInfo       func(protocol.ServerInfoPayload)
-	OnProjectUpdate    func(protocol.Project)
-	OnWorkspaceUpdate  func(protocol.Workspace)
-	OnLabelUpdate      func(protocol.WorkspaceLabel)
-	OnAgentUpdate      func(protocol.AgentSnapshot)
-	OnAgentDeleted     func(agentID string)
-	OnStreamEvent      func(protocol.AgentStreamEvent)
-	OnTerminalUpdate   func(protocol.TerminalInfo)
-	OnScriptUpdate     func(protocol.ScriptStatus)
-	OnScheduleUpdate   func(protocol.Schedule)
-	OnDisconnect       func(err error)
+	OnServerInfo      func(protocol.ServerInfoPayload)
+	OnProjectUpdate   func(protocol.Project)
+	OnWorkspaceUpdate func(protocol.Workspace)
+	OnLabelUpdate     func(protocol.WorkspaceLabel)
+	OnAgentUpdate     func(protocol.AgentSnapshot)
+	OnAgentDeleted    func(agentID string)
+	OnStreamEvent     func(protocol.AgentStreamEvent)
+	OnTerminalUpdate  func(protocol.TerminalInfo)
+	OnScriptUpdate    func(protocol.ScriptStatus)
+	OnScheduleUpdate  func(protocol.Schedule)
+	OnDisconnect      func(err error)
 }
 
 type pendingRPC struct {

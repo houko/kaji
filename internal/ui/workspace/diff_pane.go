@@ -378,7 +378,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 										},
 										UnifiedFunc: app.DiffUnified.Get,
 										Selectable:  true,
-										FontSize:   core.Points(app.CodeSize.Get()),
+										FontSize:    core.Points(app.CodeSize.Get()),
 										Annotations: func() []basediff.Annotation {
 											sf := selectedFile.Get()
 											if sf == nil {

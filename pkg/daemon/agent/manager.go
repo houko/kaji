@@ -1,3 +1,5 @@
+//go:build !js
+
 package agent
 
 import (
@@ -22,12 +24,12 @@ type Listener struct {
 }
 
 type liveAgent struct {
-	mu           sync.Mutex
-	snap         protocol.AgentSnapshot
-	cancelTurn   context.CancelFunc
-	permWaiters  map[string]chan protocol.PermissionDecision
-	finishChans  []chan struct{}
-	alwaysAllow  map[string]bool
+	mu          sync.Mutex
+	snap        protocol.AgentSnapshot
+	cancelTurn  context.CancelFunc
+	permWaiters map[string]chan protocol.PermissionDecision
+	finishChans []chan struct{}
+	alwaysAllow map[string]bool
 }
 
 // Manager owns the lifecycle state machine, timeline persistence, permission prompts,

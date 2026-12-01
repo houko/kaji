@@ -387,10 +387,10 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 		return chat.Message{
 			Children: []core.Node{
 				ui.TextView{
-					MarkdownFunc: func() string { return itemFn().Item.Text },
-					Options:      textview.Options{Streaming: row.Item.Streaming},
-					FadeIn:       140 * time.Millisecond,
-					Selectable:   true,
+					MarkdownFunc:  func() string { return itemFn().Item.Text },
+					Options:       textview.Options{Streaming: row.Item.Streaming},
+					FadeIn:        140 * time.Millisecond,
+					Selectable:    true,
 					RenderDiagram: diagram.RenderDiagram,
 					RenderMath:    formula.RenderMath,
 				},
