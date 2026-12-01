@@ -119,7 +119,7 @@ func chatPane(cx *core.Scope, app *state.AppState) core.Node {
 													core.Text{
 														ContentFunc: func() string { return item().Title },
 														MaxLines:    1,
-														Style:       core.Style{FontSize: 12},
+														Style:       core.Style{FontSize: 12, MaxWidth: core.Pt(180)},
 													},
 												},
 											}
@@ -256,11 +256,66 @@ func chatPane(cx *core.Scope, app *state.AppState) core.Node {
 			// Composer dock
 			core.View{
 				Style: core.Style{
-					Padding:    core.Edges{Top: 8, Right: 16, Bottom: 12, Left: 16},
+					Padding:    core.Edges{Top: 6, Right: 12, Bottom: 12, Left: 12},
 					FlexShrink: core.NoShrink,
 					AlignItems: core.AlignCenter,
+					Gap:        6,
 				},
 				Children: []core.Node{
+					// Paseo-style floating diff stats pill (+N -M) right above composer when repo has changes
+					core.Show{
+						When: func() bool {
+							st := app.CheckoutStatus.Get()
+							return st != nil && (st.Additions > 0 || st.Deletions > 0 || st.Dirty)
+						},
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+								Children: []core.Node{
+									base.Button{
+										TestID: "composer-diff-pill",
+										Label:  "View diff",
+										OnPress: func(core.PressEvent) {
+											app.ActivePane.Set(state.PaneDiff)
+										},
+										Style: core.Style{
+											Direction:    core.Row,
+											AlignItems:   core.AlignCenter,
+											Gap:          6,
+											Padding:      core.Symmetric(4, 10),
+											CornerRadius: 999,
+											BorderWidth:  1,
+										},
+										StyleFunc: func() core.Style {
+											return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
+										},
+										Children: []core.Node{
+											core.Text{
+												ContentFunc: func() string {
+													if st := app.CheckoutStatus.Get(); st != nil {
+														return fmt.Sprintf("+%d", st.Additions)
+													}
+													return ""
+												},
+												Style:     core.Style{FontSize: 11.5, FontFamily: ui.Mono, FontWeight: core.FontWeightMedium},
+												StyleFunc: func() core.Style { return core.Style{Color: theme.StatusSuccess(cx.Dark())} },
+											},
+											core.Text{
+												ContentFunc: func() string {
+													if st := app.CheckoutStatus.Get(); st != nil {
+														return fmt.Sprintf("-%d", st.Deletions)
+													}
+													return ""
+												},
+												Style:     core.Style{FontSize: 11.5, FontFamily: ui.Mono, FontWeight: core.FontWeightMedium},
+												StyleFunc: func() core.Style { return core.Style{Color: theme.StatusDanger(cx.Dark())} },
+											},
+										},
+									},
+								},
+							}
+						},
+					},
 					core.View{
 						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760)},
 						Children: []core.Node{
@@ -276,18 +331,78 @@ func chatPane(cx *core.Scope, app *state.AppState) core.Node {
 								Running:         isRunning,
 								OnSend:          func() { app.SendPrompt(app.ComposerDraft.GetUntracked()) },
 								OnStop:          app.StopActiveAgent,
-								SuggestLabel:    "Workspace files",
+								HasAttachments:  func() bool { return len(app.PendingAttachments.Get()) > 0 },
+								Attachments: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Padding: core.Symmetric(4, 8)},
+										Children: []core.Node{
+											core.Each(app.PendingAttachments.Get, func(a protocol.AgentAttachment) string { return a.Path },
+												func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
+													att := item()
+													return core.View{
+														Style: core.Style{
+															Direction:    core.Row,
+															AlignItems:   core.AlignCenter,
+															Gap:          4,
+															Padding:      core.Symmetric(3, 8),
+															CornerRadius: 999,
+															BorderWidth:  1,
+														},
+														StyleFunc: func() core.Style {
+															return core.Style{Background: colors.Inset(), BorderColor: colors.Border()}
+														},
+														Children: []core.Node{
+															ui.Icon(lucide.Paperclip, 11, colors.Muted),
+															core.Text{Content: att.Name, MaxLines: 1, Style: core.Style{FontSize: 11.5}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
+															ui.IconButton{
+																Icon:    lucide.X,
+																Size:    16,
+																Label:   "Remove attachment",
+																OnPress: func() { app.RemoveAttachment(att.Path) },
+															},
+														},
+													}
+												}),
+										},
+									}
+								},
+								OnDropFiles: func(uris []string) {
+									for _, uri := range uris {
+										if f, err := core.FileFromURL(uri); err == nil && f.Path != "" {
+											app.AttachLocalFile(f.Path)
+										}
+									}
+								},
+								SuggestLabel: "Workspace files",
 								Suggest: func(query string) []chat.Suggestion {
 									q := strings.ToLower(query)
 									var out []chat.Suggestion
+									for _, cmd := range app.Commands.GetUntracked() {
+										if q == "" || strings.Contains(strings.ToLower(cmd.Name), q) {
+											out = append(out, chat.Suggestion{
+												SuggestItem: base.SuggestItem{
+													ID:     "cmd:" + cmd.Name,
+													Label:  cmd.Name,
+													Detail: cmd.Description,
+													Insert: cmd.Name + " ",
+												},
+												Icon: lucide.Terminal,
+											})
+											if len(out) >= 4 {
+												break
+											}
+										}
+									}
 									for _, f := range app.WorkspaceFiles.GetUntracked() {
 										if q == "" || strings.Contains(strings.ToLower(f.Path), q) {
 											out = append(out, chat.Suggestion{
-												ID:     f.Path,
-												Label:  f.Name,
-												Detail: f.Path,
-												Insert: "@" + f.Path + " ",
-												Icon:   lucide.FileText,
+												SuggestItem: base.SuggestItem{
+													ID:     f.Path,
+													Label:  f.Name,
+													Detail: f.Path,
+													Insert: "@" + f.Path + " ",
+												},
+												Icon: lucide.FileText,
 											})
 											if len(out) >= 10 {
 												break
@@ -471,11 +586,29 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 								core.Text{
 									ContentFunc: func() string {
 										if d := itemFn().Item.Detail; d != nil {
-											if d.Output != "" {
-												return d.Output
-											}
+											var parts []string
 											if d.Command != "" {
-												return "$ " + d.Command
+												parts = append(parts, "$ "+d.Command)
+											}
+											if d.OldString != "" || d.NewString != "" {
+												if d.FilePath != "" {
+													parts = append(parts, "--- "+d.FilePath)
+												}
+												if d.OldString != "" {
+													parts = append(parts, "- "+d.OldString)
+												}
+												if d.NewString != "" {
+													parts = append(parts, "+ "+d.NewString)
+												}
+											}
+											if d.Output != "" {
+												parts = append(parts, d.Output)
+											}
+											if d.ExitCode != nil {
+												parts = append(parts, fmt.Sprintf("[exit %d]", *d.ExitCode))
+											}
+											if len(parts) > 0 {
+												return strings.Join(parts, "\n")
 											}
 											if d.FilePath != "" {
 												return d.FilePath
@@ -637,47 +770,250 @@ func pendingPermissionsBar(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
-	return core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap},
-		Children: []core.Node{
-			ui.Select[string]{
-				TestID: "composer-provider",
-				Value:  app.ComposerProvider.Get,
-				OnChange: func(v string) {
-					app.ComposerProvider.Set(v)
-					if ag := app.SelectedAgent(); ag != nil {
-						app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Provider: v})
-					}
-				},
-				OptionsFunc: func() []ui.Option[string] {
-					provs := app.Providers.Get()
-					if len(provs) == 0 {
-						return []ui.Option[string]{{Value: "demo", Label: "Demo"}}
-					}
-					out := make([]ui.Option[string], 0, len(provs))
-					for _, p := range provs {
-						lbl := p.Label
-						if lbl == "" {
-							lbl = p.Provider
-						}
-						out = append(out, ui.Option[string]{Value: p.Provider, Label: lbl})
-					}
-					return out
-				},
+	colors := ui.ColorsOf(cx)
+	provOpen := core.NewSignal(cx, false)
+	modelOpen := core.NewSignal(cx, false)
+	modeOpen := core.NewSignal(cx, false)
+	thinkOpen := core.NewSignal(cx, false)
+
+	compactChip := func(testID string, icon func() *core.SVG, text func() string) core.Node {
+		return core.View{
+			TestID: testID,
+			Style: core.Style{
+				Direction:    core.Row,
+				AlignItems:   core.AlignCenter,
+				Gap:          4,
+				Padding:      core.Symmetric(4, 7),
+				CornerRadius: 6,
 			},
-			ui.Select[string]{
-				TestID: "composer-mode",
-				Value:  app.ComposerMode.Get,
-				OnChange: func(v string) {
-					app.ComposerMode.Set(v)
-					if ag := app.SelectedAgent(); ag != nil {
-						app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Mode: v})
-					}
+			Children: []core.Node{
+				ui.Icon(icon, 13, colors.Muted),
+				core.Text{
+					ContentFunc: text,
+					MaxLines:    1,
+					Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
+					StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 				},
-				Options: []ui.Option[string]{
-					{Value: "default", Label: "Default"},
-					{Value: "plan", Label: "Plan"},
-					{Value: "full-access", Label: "Full access"},
+				ui.Icon(lucide.ChevronDown, 11, colors.Muted),
+			},
+		}
+	}
+
+	activeProviderLabel := func() string {
+		cur := app.ComposerProvider.Get()
+		for _, p := range app.Providers.Get() {
+			if p.Provider == cur {
+				if p.Label != "" {
+					return p.Label
+				}
+				return p.Provider
+			}
+		}
+		if cur == "" {
+			return "Demo"
+		}
+		return cur
+	}
+
+	activeModelLabel := func() string {
+		curP := app.ComposerProvider.Get()
+		curM := app.ComposerModel.Get()
+		for _, p := range app.Providers.Get() {
+			if p.Provider == curP {
+				for _, m := range p.Models {
+					if m.ID == curM {
+						return m.Label
+					}
+				}
+				if len(p.Models) > 0 {
+					return p.Models[0].Label
+				}
+			}
+		}
+		if curM != "" {
+			return curM
+		}
+		return "Default"
+	}
+
+	modeLabel := func() string {
+		switch app.ComposerMode.Get() {
+		case "plan":
+			return "Plan"
+		case "full-access":
+			return "Full access"
+		default:
+			return "Default"
+		}
+	}
+
+	thinkLabel := func() string {
+		switch app.ComposerThinking.Get() {
+		case "off":
+			return "Off"
+		case "low":
+			return "Low"
+		case "high":
+			return "High"
+		default:
+			return "Medium"
+		}
+	}
+
+	return core.Scroll{
+		Horizontal: true,
+		Style:      core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
+				Children: []core.Node{
+					// + Attach file/image button (uploads via binary file transfer!)
+					ui.IconButton{
+						TestID:    "btn-attach-file",
+						Icon:      lucide.Plus,
+						Size:      26,
+						LabelFunc: func() string { return locales.ComposerAttach(cx) },
+						OnPress: func() {
+							cx.PickFiles(core.PickFilesOptions{Multiple: true, Title: locales.ComposerAttach(cx)}, func(files []core.File, err error) {
+								if err != nil {
+									return
+								}
+								for _, f := range files {
+									if f.Path != "" {
+										app.AttachLocalFile(f.Path)
+									}
+								}
+							})
+						},
+					},
+
+					// Provider compact trigger menu
+					ui.Menu{
+						Open:         provOpen.Get,
+						OnOpenChange: func(open bool, _ base.Reason) { provOpen.Set(open) },
+						Face:         compactChip("composer-provider", lucide.Bot, activeProviderLabel),
+						Children: []core.Node{
+							core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
+								func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
+									p := item()
+									lbl := p.Label
+									if lbl == "" {
+										lbl = p.Provider
+									}
+									return ui.MenuItem{
+										Text: lbl,
+										OnSelect: func() {
+											provOpen.Set(false)
+											app.ComposerProvider.Set(p.Provider)
+											if len(p.Models) > 0 {
+												app.ComposerModel.Set(p.Models[0].ID)
+											}
+											if ag := app.SelectedAgent(); ag != nil {
+												app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Provider: p.Provider})
+											}
+										},
+									}
+								}),
+						},
+					},
+
+					// Model compact trigger menu
+					ui.Menu{
+						Open:         modelOpen.Get,
+						OnOpenChange: func(open bool, _ base.Reason) { modelOpen.Set(open) },
+						Face:         compactChip("composer-model", lucide.Sparkles, activeModelLabel),
+						Children: []core.Node{
+							core.Each(func() []protocol.AgentModelDefinition {
+								curP := app.ComposerProvider.Get()
+								for _, p := range app.Providers.Get() {
+									if p.Provider == curP {
+										return p.Models
+									}
+								}
+								return nil
+							}, func(m protocol.AgentModelDefinition) string { return m.ID },
+								func(cx *core.Scope, item func() protocol.AgentModelDefinition, _ func() int) core.Node {
+									m := item()
+									return ui.MenuItem{
+										Text: m.Label,
+										OnSelect: func() {
+											modelOpen.Set(false)
+											app.ComposerModel.Set(m.ID)
+											if ag := app.SelectedAgent(); ag != nil {
+												app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Model: m.ID})
+											}
+										},
+									}
+								}),
+						},
+					},
+
+					// Mode compact trigger menu
+					ui.Menu{
+						Open:         modeOpen.Get,
+						OnOpenChange: func(open bool, _ base.Reason) { modeOpen.Set(open) },
+						Face:         compactChip("composer-mode", lucide.Shield, modeLabel),
+						Children: []core.Node{
+							ui.MenuItem{Text: "Default", OnSelect: func() {
+								modeOpen.Set(false)
+								app.ComposerMode.Set("default")
+								if ag := app.SelectedAgent(); ag != nil {
+									app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Mode: "default"})
+								}
+							}},
+							ui.MenuItem{Text: "Plan", OnSelect: func() {
+								modeOpen.Set(false)
+								app.ComposerMode.Set("plan")
+								if ag := app.SelectedAgent(); ag != nil {
+									app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Mode: "plan"})
+								}
+							}},
+							ui.MenuItem{Text: "Full access", OnSelect: func() {
+								modeOpen.Set(false)
+								app.ComposerMode.Set("full-access")
+								if ag := app.SelectedAgent(); ag != nil {
+									app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Mode: "full-access"})
+								}
+							}},
+						},
+					},
+
+					// Thinking level compact trigger menu
+					ui.Menu{
+						Open:         thinkOpen.Get,
+						OnOpenChange: func(open bool, _ base.Reason) { thinkOpen.Set(open) },
+						Face:         compactChip("composer-thinking", lucide.Brain, thinkLabel),
+						Children: []core.Node{
+							ui.MenuItem{Text: "Off", OnSelect: func() {
+								thinkOpen.Set(false)
+								app.ComposerThinking.Set("off")
+								if ag := app.SelectedAgent(); ag != nil {
+									app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, ThinkingOption: "off"})
+								}
+							}},
+							ui.MenuItem{Text: "Low", OnSelect: func() {
+								thinkOpen.Set(false)
+								app.ComposerThinking.Set("low")
+								if ag := app.SelectedAgent(); ag != nil {
+									app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, ThinkingOption: "low"})
+								}
+							}},
+							ui.MenuItem{Text: "Medium", OnSelect: func() {
+								thinkOpen.Set(false)
+								app.ComposerThinking.Set("medium")
+								if ag := app.SelectedAgent(); ag != nil {
+									app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, ThinkingOption: "medium"})
+								}
+							}},
+							ui.MenuItem{Text: "High", OnSelect: func() {
+								thinkOpen.Set(false)
+								app.ComposerThinking.Set("high")
+								if ag := app.SelectedAgent(); ag != nil {
+									app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, ThinkingOption: "high"})
+								}
+							}},
+						},
+					},
 				},
 			},
 		},

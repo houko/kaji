@@ -1,9 +1,6 @@
 package workspace
 
 import (
-	"context"
-	"time"
-
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/nsgo-dev/nsgo/core"
@@ -16,8 +13,47 @@ import (
 )
 
 // terminalPane embeds NSGo's Ghostty-powered ui/terminal.View connected over the daemon's binary PTY stream.
-func terminalPane(cx *core.Scope, app *state.AppState) core.Node {
+func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.Node {
 	colors := ui.ColorsOf(cx)
+	autoStartedWS := core.NewSignal(cx, "")
+
+	// Automatically attach an existing terminal or launch a fresh shell when entering a workspace's Terminal pane.
+	cx.Effect(func() {
+		ws := app.SelectedWorkspace()
+		terms := app.Terminals.Get()
+		activeID := app.ActiveTerminalID.Get()
+		cx.Untrack(func() {
+			if ws == nil {
+				return
+			}
+			if len(terms) > 0 {
+				target := terms[0]
+				for _, t := range terms {
+					if t.ID == activeID {
+						target = t
+						break
+					}
+				}
+				if app.LiveTerminal(target.ID) == nil {
+					app.AttachTerminal(target)
+				} else if activeID == "" {
+					app.ActiveTerminalID.Set(target.ID)
+				}
+				return
+			}
+			if autoStartedWS.GetUntracked() != ws.ID {
+				autoStartedWS.Set(ws.ID)
+				app.CreateAndAttachTerminal()
+			}
+		})
+	})
+
+	sendKeys := func(seq []byte) {
+		tid := app.ActiveTerminalID.GetUntracked()
+		if lt := app.LiveTerminal(tid); lt != nil && lt.Conn != nil {
+			go func() { _, _ = lt.Conn.Write(seq) }()
+		}
+	}
 
 	return core.View{
 		TestID: "pane-terminal",
@@ -38,44 +74,51 @@ func terminalPane(cx *core.Scope, app *state.AppState) core.Node {
 					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 				},
 				Children: []core.Node{
-					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1},
+					core.Scroll{
+						Horizontal: true,
+						Style:      core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 						Children: []core.Node{
-							core.Each(app.Terminals.Get, func(t protocol.TerminalInfo) string { return t.ID },
-								func(cx *core.Scope, item func() protocol.TerminalInfo, _ func() int) core.Node {
-									selected := func() bool { return app.ActiveTerminalID.Get() == item().ID }
-									return base.Button{
-										LabelFunc: func() string { return item().Title },
-										OnPress: func(core.PressEvent) {
-											app.AttachTerminal(item())
-										},
-										Style: core.Style{
-											Direction:    core.Row,
-											AlignItems:   core.AlignCenter,
-											Gap:          6,
-											Padding:      core.Symmetric(4, 10),
-											CornerRadius: 999,
-											BorderWidth:  1,
-										},
-										StyleFunc: func() core.Style {
-											if selected() {
-												return core.Style{Background: colors.Raised(), BorderColor: colors.Border(), Color: colors.Text()}
+							core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+								Children: []core.Node{
+									core.Each(app.Terminals.Get, func(t protocol.TerminalInfo) string { return t.ID },
+										func(cx *core.Scope, item func() protocol.TerminalInfo, _ func() int) core.Node {
+											selected := func() bool { return app.ActiveTerminalID.Get() == item().ID }
+											return base.Button{
+												TestID:    "terminal-tab-" + item().ID,
+												LabelFunc: func() string { return item().Title },
+												OnPress: func(core.PressEvent) {
+													app.AttachTerminal(item())
+												},
+												Style: core.Style{
+													Direction:    core.Row,
+													AlignItems:   core.AlignCenter,
+													Gap:          6,
+													Padding:      core.Symmetric(4, 10),
+													CornerRadius: 999,
+													BorderWidth:  1,
+												},
+												StyleFunc: func() core.Style {
+													if selected() {
+														return core.Style{Background: colors.Raised(), BorderColor: colors.Border(), Color: colors.Text()}
+													}
+													return core.Style{BorderColor: colors.Line(), Color: colors.Muted()}
+												},
+												Children: []core.Node{
+													ui.Icon(lucide.Terminal, 12, ui.Inherited),
+													core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 1, Style: core.Style{FontSize: 12}},
+												},
 											}
-											return core.Style{BorderColor: colors.Line(), Color: colors.Muted()}
-										},
-										Children: []core.Node{
-											ui.Icon(lucide.Terminal, 12, ui.Inherited),
-											core.Text{ContentFunc: func() string { return item().Title }, Style: core.Style{FontSize: 12}},
-										},
-									}
-								}),
-							ui.Button{
-								TestID:   "btn-new-terminal",
-								TextFunc: func() string { return locales.TerminalNew(cx) },
-								Icon:     lucide.Plus,
-								Variant:  ui.ButtonOutline,
-								Size:     ui.SizeSmall,
-								OnPress:  func() { app.CreateAndAttachTerminal() },
+										}),
+									ui.Button{
+										TestID:   "btn-new-terminal",
+										TextFunc: func() string { return locales.TerminalNew(cx) },
+										Icon:     lucide.Plus,
+										Variant:  ui.ButtonOutline,
+										Size:     ui.SizeSmall,
+										OnPress:  func() { app.CreateAndAttachTerminal() },
+									},
+								},
 							},
 						},
 					},
@@ -87,22 +130,9 @@ func terminalPane(cx *core.Scope, app *state.AppState) core.Node {
 								Icon:      lucide.Trash,
 								LabelFunc: func() string { return locales.TerminalKill(cx) },
 								OnPress: func() {
-									tid := app.ActiveTerminalID.GetUntracked()
-									cl := app.Client()
-									if cl == nil || tid == "" {
-										return
+									if tid := app.ActiveTerminalID.GetUntracked(); tid != "" {
+										app.KillTerminal(tid)
 									}
-									go func() {
-										ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-										defer cancel()
-										_ = cl.KillTerminal(ctx, tid)
-										app.Scope.Post(func() {
-											app.ActiveTerminalID.Set("")
-											if ws := app.SelectedWorkspace(); ws != nil {
-												app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
-											}
-										})
-									}()
 								},
 							}
 						},
@@ -110,17 +140,24 @@ func terminalPane(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 
-			// Terminal viewport
+			// Terminal viewport (keyed per terminal ID via core.Each so switching tabs mounts the right Session)
 			core.View{
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 				Children: []core.Node{
-					core.Show{
-						When: func() bool {
-							tid := app.ActiveTerminalID.Get()
-							return tid != "" && app.LiveTerminal(tid) != nil
-						},
-						Then: func(cx *core.Scope) core.Node {
-							tid := app.ActiveTerminalID.Get()
+					core.Each(func() []protocol.TerminalInfo {
+						tid := app.ActiveTerminalID.Get()
+						if tid == "" || app.LiveTerminal(tid) == nil {
+							return nil
+						}
+						for _, t := range app.Terminals.Get() {
+							if t.ID == tid {
+								return []protocol.TerminalInfo{t}
+							}
+						}
+						return nil
+					}, func(t protocol.TerminalInfo) string { return t.ID },
+						func(cx *core.Scope, item func() protocol.TerminalInfo, _ func() int) core.Node {
+							tid := item().ID
 							lt := app.LiveTerminal(tid)
 							if lt == nil || lt.Session == nil {
 								return nil
@@ -130,19 +167,26 @@ func terminalPane(cx *core.Scope, app *state.AppState) core.Node {
 								termTheme = terminal.LightTheme()
 							}
 							return uiterm.View{
-								TestID:   "terminal-view-" + tid,
-								Terminal: lt.Session,
-								Theme:    termTheme,
-								Font:     core.Font{Size: core.Points(app.CodeSize.Get())},
-								Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+								TestID:    "terminal-view-" + tid,
+								Label:     "Interactive Terminal",
+								Terminal:  lt.Session,
+								Theme:     termTheme,
+								Font:      core.Font{Size: core.Points(app.CodeSize.Get())},
+								AutoFocus: true,
+								Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 							}
+						}),
+					core.Show{
+						When: func() bool {
+							tid := app.ActiveTerminalID.Get()
+							return tid == "" || app.LiveTerminal(tid) == nil
 						},
-						Else: func(cx *core.Scope) core.Node {
+						Then: func(cx *core.Scope) core.Node {
 							return core.View{
 								Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 10},
 								Children: []core.Node{
 									ui.Icon(lucide.Terminal, 24, colors.Muted),
-									ui.Text("Interactive workspace terminal", 14, ui.Medium, colors.Text),
+									ui.Textf(func() string { return locales.PaneTerminal(cx) }, 14, ui.Medium, colors.Text),
 									ui.Button{
 										TestID:   "btn-start-terminal",
 										TextFunc: func() string { return locales.TerminalNew(cx) },
@@ -154,6 +198,52 @@ func terminalPane(cx *core.Scope, app *state.AppState) core.Node {
 							}
 						},
 					},
+				},
+			},
+
+			// Mobile accessory keybar (Esc, Tab, Ctrl+C, Arrows, Enter) matching original Paseo mobile terminal
+			core.Show{
+				When: func() bool { return isCompact != nil && isCompact() && app.ActiveTerminalID.Get() != "" },
+				Then: func(cx *core.Scope) core.Node {
+					keys := []struct {
+						label string
+						seq   []byte
+					}{
+						{"Esc", []byte{0x1b}},
+						{"Tab", []byte{'\t'}},
+						{"Ctrl+C", []byte{0x03}},
+						{"↑", []byte("\x1b[A")},
+						{"↓", []byte("\x1b[B")},
+						{"←", []byte("\x1b[D")},
+						{"→", []byte("\x1b[C")},
+						{"Enter", []byte{'\r'}},
+					}
+					btns := make([]core.Node, 0, len(keys))
+					for _, k := range keys {
+						item := k
+						btns = append(btns, ui.Button{
+							Text:    item.label,
+							Variant: ui.ButtonSecondary,
+							Size:    ui.SizeSmall,
+							OnPress: func() { sendKeys(item.seq) },
+						})
+					}
+					return core.Scroll{
+						Horizontal: true,
+						Style: core.Style{
+							Borders:    core.Edges{Top: 1},
+							FlexShrink: core.NoShrink,
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Top: colors.Line()}}
+						},
+						Children: []core.Node{
+							core.View{
+								Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(6, 10)},
+								Children: btns,
+							},
+						},
+					}
 				},
 			},
 		},

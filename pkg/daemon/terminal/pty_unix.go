@@ -25,6 +25,9 @@ func startPTY(shell string, args []string, cwd string, env []string, rows, cols 
 			}
 		}
 	}
+	if len(args) == 0 && (shell == "/bin/zsh" || shell == "/bin/bash" || shell == "/usr/bin/zsh" || shell == "/usr/bin/bash") {
+		args = []string{"-l"}
+	}
 	cmd := exec.Command(shell, args...)
 	cmd.Dir = cwd
 	if len(env) > 0 {

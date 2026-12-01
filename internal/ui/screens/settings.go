@@ -53,22 +53,47 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 
+	isCompact := core.NewMemo(cx, func() bool {
+		w := cx.Env().Window().Width
+		return w > 0 && w < theme.CompactBreakpoint
+	})
+
 	return core.View{
 		TestID: "screen-settings",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			screenHeader(cx, app, lucide.Settings, func() string { return locales.NavSettings(cx) }, nil),
+			core.Show{
+				When: isCompact.Get,
+				Then: func(cx *core.Scope) core.Node {
+					return core.Scroll{
+						Horizontal: true,
+						Style:      core.Style{Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
+						StyleFunc: func() core.Style {
+							return core.Style{Background: theme.SidebarSurface(cx), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+						},
+						Children: []core.Node{
+							core.View{Style: core.Style{Direction: core.Row, Padding: core.Symmetric(6, 8), Gap: 4}, Children: navRows},
+						},
+					}
+				},
+			},
 			core.View{
 				Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{
-					// Settings category list
-					core.Scroll{
-						Style: core.Style{Width: core.Pt(210), FlexShrink: core.NoShrink, Borders: core.Edges{Right: 1}},
-						StyleFunc: func() core.Style {
-							return core.Style{Background: theme.SidebarSurface(cx), BorderColors: core.EdgeColors{Right: colors.Line()}}
-						},
-						Children: []core.Node{
-							core.View{Style: core.Style{Padding: core.All(8), Gap: 2}, Children: navRows},
+					// Desktop settings category list
+					core.Show{
+						When: func() bool { return !isCompact.Get() },
+						Then: func(cx *core.Scope) core.Node {
+							return core.Scroll{
+								Style: core.Style{Width: core.Pt(210), FlexShrink: core.NoShrink, Borders: core.Edges{Right: 1}},
+								StyleFunc: func() core.Style {
+									return core.Style{Background: theme.SidebarSurface(cx), BorderColors: core.EdgeColors{Right: colors.Line()}}
+								},
+								Children: []core.Node{
+									core.View{Style: core.Style{Padding: core.All(8), Gap: 2}, Children: navRows},
+								},
+							}
 						},
 					},
 
@@ -77,7 +102,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 						Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 						Children: []core.Node{
 							core.View{
-								Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
+								Style: core.Style{Padding: core.All(16), AlignItems: core.AlignCenter},
 								Children: []core.Node{
 									core.View{
 										Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(720), Gap: 20},
@@ -222,10 +247,21 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 										},
 										Else: func(cx *core.Scope) core.Node {
 											return ui.Button{
-												Text:    "Connect",
-												Variant: ui.ButtonOutline,
-												Size:    ui.SizeSmall,
-												OnPress: func() { go app.ConnectHost(h) },
+												TextFunc: func() string { return locales.HostConnect(cx) },
+												Variant:  ui.ButtonOutline,
+												Size:     ui.SizeSmall,
+												OnPress:  func() { go app.ConnectHost(h) },
+											}
+										},
+									},
+									core.Show{
+										When: func() bool { return !h.IsLocal },
+										Then: func(cx *core.Scope) core.Node {
+											return ui.IconButton{
+												Icon:      lucide.Trash,
+												Size:      24,
+												LabelFunc: func() string { return locales.HostRemove(cx) },
+												OnPress:   func() { app.RemoveHost(h.ID) },
 											}
 										},
 									},
@@ -243,8 +279,8 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 				ui.FormRow{
-					TitleFunc: func() string { return locales.HostPair(cx) },
-					Detail:    "Show QR code and E2EE pairing link for mobile clients",
+					TitleFunc:  func() string { return locales.HostPair(cx) },
+					DetailFunc: func() string { return locales.HostPairSubtitle(cx) },
 					Control: ui.Button{
 						TextFunc: func() string { return locales.HostPair(cx) },
 						Icon:     lucide.QrCode,
@@ -256,7 +292,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		ui.FormSection{
-			Title: "Relay",
+			TitleFunc: func() string { return locales.SettingsRelayEnabled(cx) },
 			Children: []core.Node{
 				ui.FormRow{
 					TitleFunc:  func() string { return locales.SettingsRelayEnabled(cx) },
@@ -302,11 +338,16 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 		if cl == nil || id == "" || cmd == "" {
 			return
 		}
+		parts := strings.Fields(cmd)
+		if len(parts) == 0 {
+			return
+		}
 		cfg := app.DaemonConfig.GetUntracked()
 		cfg.CustomACP = append(cfg.CustomACP, protocol.CustomACPProviderConfig{
 			ID:      id,
 			Label:   id,
-			Command: cmd,
+			Command: parts[0],
+			Args:    parts[1:],
 		})
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

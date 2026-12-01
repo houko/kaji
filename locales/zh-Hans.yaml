@@ -390,3 +390,11 @@ welcomeGetStarted:
   message: 打开项目
 welcomeStartDemo:
   message: 体验交互式演示工作区
+hostConnect:
+  message: 连接
+hostPairSubtitle:
+  message: 显示二维码与端到端加密配对链接，供移动端扫码连接
+gitNewBranch:
+  message: 新建分支
+actionDelete:
+  message: 删除

@@ -1,6 +1,9 @@
 package workspace
 
 import (
+	"path/filepath"
+
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -9,49 +12,116 @@ import (
 	"github.com/yldm/kaji/locales"
 )
 
-// editorPane renders NSGo's native syntax-highlighted code editor for workspace files.
+// editorPane renders NSGo's native syntax-highlighted multi-tab code editor for workspace files.
 func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	isDirty := func() bool {
 		return app.OpenFilePath.Get() != "" && app.OpenFileContent.Get() != app.OpenFileOriginal.Get()
+	}
+	anyDirty := func() bool {
+		for _, t := range app.OpenFiles.Get() {
+			if t.Dirty() {
+				return true
+			}
+		}
+		return false
 	}
 
 	return core.View{
 		TestID: "pane-editor",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			// File header bar
+			// Multi-tab strip + Save/Revert actions
 			core.View{
 				Style: core.Style{
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
 					JustifyContent: core.JustifySpaceBetween,
-					Padding:        core.Symmetric(6, 12),
+					Padding:        core.Symmetric(5, 10),
 					Borders:        core.Edges{Bottom: 1},
+					Gap:            8,
 					FlexShrink:     core.NoShrink,
 				},
 				StyleFunc: func() core.Style {
 					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 				},
 				Children: []core.Node{
-					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+					core.Scroll{
+						Horizontal: true,
+						Style:      core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 						Children: []core.Node{
-							ui.Icon(lucide.FileCode, 14, colors.Muted),
-							core.Text{
-								ContentFunc: func() string {
-									if p := app.OpenFilePath.Get(); p != "" {
-										return p
-									}
-									return locales.PaneEditor(cx)
-								},
-								Style:     core.Style{FontSize: 12.5, FontFamily: ui.Mono},
-								StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
-							},
-							core.Show{
-								When: isDirty,
-								Then: func(cx *core.Scope) core.Node {
-									return ui.Badge{TextFunc: func() string { return locales.EditorUnsaved(cx) }}
+							core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+								Children: []core.Node{
+									core.Show{
+										When: func() bool { return len(app.OpenFiles.Get()) > 0 },
+										Then: func(cx *core.Scope) core.Node {
+											return core.Each(app.OpenFiles.Get, func(t state.OpenFileTab) string { return t.Path },
+												func(cx *core.Scope, item func() state.OpenFileTab, _ func() int) core.Node {
+													active := func() bool { return app.OpenFilePath.Get() == item().Path }
+													return core.View{
+														Style: core.Style{
+															Direction:    core.Row,
+															AlignItems:   core.AlignCenter,
+															Gap:          4,
+															Padding:      core.Symmetric(3, 8),
+															CornerRadius: 6,
+															BorderWidth:  1,
+														},
+														StyleFunc: func() core.Style {
+															if active() {
+																return core.Style{Background: colors.Raised(), BorderColor: colors.Border()}
+															}
+															return core.Style{BorderColor: colors.Line()}
+														},
+														Children: []core.Node{
+															base.Button{
+																TestID:  "editor-tab-" + filepath.Base(item().Path),
+																Label:   item().Path,
+																OnPress: func(core.PressEvent) { app.SwitchOpenFile(item().Path) },
+																Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5},
+																Children: []core.Node{
+																	ui.Icon(lucide.FileCode, 12.5, colors.Muted),
+																	core.Text{
+																		ContentFunc: func() string {
+																			t := item()
+																			name := filepath.Base(t.Path)
+																			if t.Dirty() {
+																				return name + " •"
+																			}
+																			return name
+																		},
+																		MaxLines: 1,
+																		Style:    core.Style{FontSize: 12, FontFamily: ui.Mono},
+																		StyleFunc: func() core.Style {
+																			if active() {
+																				return core.Style{Color: colors.Text()}
+																			}
+																			return core.Style{Color: colors.Muted()}
+																		},
+																	},
+																},
+															},
+															ui.IconButton{
+																Icon:    lucide.X,
+																Size:    16,
+																Label:   "Close tab",
+																OnPress: func() { app.CloseOpenFile(item().Path) },
+															},
+														},
+													}
+												})
+										},
+										Else: func(cx *core.Scope) core.Node {
+											return core.View{
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+												Children: []core.Node{
+													ui.Icon(lucide.FileCode, 14, colors.Muted),
+													ui.Textf(func() string { return locales.PaneEditor(cx) }, 12.5, ui.Medium, colors.Muted),
+												},
+											}
+										},
+									},
 								},
 							},
 						},
@@ -60,7 +130,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 						When: func() bool { return app.OpenFilePath.Get() != "" },
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
-								Style: core.Style{Direction: core.Row, Gap: 6},
+								Style: core.Style{Direction: core.Row, Gap: 6, FlexShrink: core.NoShrink},
 								Children: []core.Node{
 									ui.Button{
 										TestID:   "editor-revert",
@@ -68,7 +138,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 										Variant:  ui.ButtonOutline,
 										Size:     ui.SizeSmall,
 										Disabled: func() bool { return !isDirty() },
-										OnPress:  func() { app.OpenFileContent.Set(app.OpenFileOriginal.GetUntracked()) },
+										OnPress:  func() { app.UpdateOpenFileContent(app.OpenFileOriginal.GetUntracked()) },
 									},
 									ui.Button{
 										TestID:   "editor-save",
@@ -76,8 +146,14 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 										Icon:     lucide.Save,
 										Variant:  ui.ButtonPrimary,
 										Size:     ui.SizeSmall,
-										Disabled: func() bool { return !isDirty() },
-										OnPress:  func() { app.SaveOpenFile() },
+										Disabled: func() bool { return !anyDirty() },
+										OnPress: func() {
+											if len(app.OpenFiles.GetUntracked()) > 1 {
+												app.SaveAllOpenFiles()
+											} else {
+												app.SaveOpenFile()
+											}
+										},
 									},
 								},
 							}
@@ -96,7 +172,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 							return uieditor.Editor{
 								TestID:       "code-editor",
 								Value:        app.OpenFileContent.Get,
-								OnChange:     app.OpenFileContent.Set,
+								OnChange:     app.UpdateOpenFileContent,
 								LanguageFunc: app.OpenFileLang.Get,
 								Label:        app.OpenFilePath.Get(),
 								Style:        core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},

@@ -3,8 +3,10 @@
 package files
 
 import (
+	"bytes"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -45,6 +47,7 @@ func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
 		return nil, err
 	}
 	absRoot, _ := filepath.Abs(root)
+	gitStates := readGitStates(absRoot)
 	var out []protocol.FileEntry
 	for _, e := range entries {
 		name := e.Name()
@@ -54,10 +57,21 @@ func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
 		info, _ := e.Info()
 		full := filepath.Join(dir, name)
 		relPath, _ := filepath.Rel(absRoot, full)
+		slashRel := filepath.ToSlash(relPath)
 		fe := protocol.FileEntry{
-			Name:  name,
-			Path:  filepath.ToSlash(relPath),
-			IsDir: e.IsDir(),
+			Name:     name,
+			Path:     slashRel,
+			IsDir:    e.IsDir(),
+			GitState: gitStates[slashRel],
+		}
+		if fe.IsDir && fe.GitState == "" {
+			prefix := slashRel + "/"
+			for gp, gs := range gitStates {
+				if strings.HasPrefix(gp, prefix) {
+					fe.GitState = gs
+					break
+				}
+			}
 		}
 		if info != nil {
 			fe.Size = info.Size()
@@ -114,6 +128,11 @@ func (s *Service) Read(root, rel string) (protocol.FileReadResponse, error) {
 
 // Write creates or updates a file within root.
 func (s *Service) Write(root, rel, content string) error {
+	return s.WriteBytes(root, rel, []byte(content))
+}
+
+// WriteBytes creates or updates raw file bytes within root.
+func (s *Service) WriteBytes(root, rel string, data []byte) error {
 	full, err := resolveSafe(root, rel)
 	if err != nil {
 		return err
@@ -121,7 +140,64 @@ func (s *Service) Write(root, rel, content string) error {
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(full, []byte(content), 0o644)
+	return os.WriteFile(full, data, 0o644)
+}
+
+// ReadBytes reads raw file bytes within root (up to 16 MiB).
+func (s *Service) ReadBytes(root, rel string) ([]byte, error) {
+	full, err := resolveSafe(root, rel)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(full)
+	if err != nil {
+		return nil, err
+	}
+	if info.IsDir() {
+		return nil, errors.New("cannot read a directory")
+	}
+	if info.Size() > 16*1024*1024 {
+		return nil, errors.New("file exceeds 16 MiB transfer limit")
+	}
+	return os.ReadFile(full)
+}
+
+func readGitStates(absRoot string) map[string]string {
+	out := make(map[string]string)
+	cmd := exec.Command("git", "status", "--porcelain")
+	cmd.Dir = absRoot
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	if err := cmd.Run(); err != nil {
+		return out
+	}
+	for _, line := range strings.Split(stdout.String(), "\n") {
+		if len(line) < 4 {
+			continue
+		}
+		code := strings.TrimSpace(line[:2])
+		path := strings.TrimSpace(line[3:])
+		if idx := strings.Index(path, " -> "); idx >= 0 {
+			path = path[idx+4:]
+		}
+		path = strings.Trim(path, `"`)
+		if path == "" {
+			continue
+		}
+		switch {
+		case strings.Contains(code, "?"):
+			out[path] = "?"
+		case strings.Contains(code, "D"):
+			out[path] = "D"
+		case strings.Contains(code, "A"):
+			out[path] = "A"
+		case strings.Contains(code, "R"):
+			out[path] = "R"
+		default:
+			out[path] = "M"
+		}
+	}
+	return out
 }
 
 func (s *Service) Delete(root, rel string) error {

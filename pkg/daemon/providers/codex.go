@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/yldm/kaji/pkg/protocol"
@@ -99,6 +100,7 @@ func (c *CodexProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 	}
 
 	var result TurnResult
+	seenTools := make(map[string]bool)
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	for scanner.Scan() {
@@ -117,21 +119,21 @@ func (c *CodexProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 		}
 		typ, _ := ev["type"].(string)
 		switch typ {
-		case "item.completed", "item.updated":
+		case "item.completed", "item.updated", "item.started":
 			item, _ := ev["item"].(map[string]any)
 			itype, _ := item["type"].(string)
+			id, _ := item["id"].(string)
 			switch itype {
 			case "reasoning":
-				if txt, _ := item["text"].(string); txt != "" {
+				if txt, _ := item["text"].(string); txt != "" && typ == "item.completed" {
 					sink.OnReasoningDelta(txt)
 				}
 			case "agent_message":
-				if txt, _ := item["text"].(string); txt != "" {
+				if txt, _ := item["text"].(string); txt != "" && typ == "item.completed" {
 					sink.OnAssistantDelta(txt)
 					result.LastText = txt
 				}
 			case "command_execution":
-				id, _ := item["id"].(string)
 				cmdStr, _ := item["command"].(string)
 				outStr, _ := item["aggregated_output"].(string)
 				detail := &protocol.ToolCallDetail{
@@ -139,10 +141,76 @@ func (c *CodexProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 					Command: cmdStr,
 					Output:  outStr,
 				}
-				if typ == "item.updated" {
+				if code, ok := item["exit_code"].(float64); ok {
+					ec := int(code)
+					detail.ExitCode = &ec
+				}
+				if !seenTools[id] {
+					seenTools[id] = true
 					sink.OnToolCallStart(id, "shell", detail)
-				} else {
+				}
+				if typ == "item.completed" {
+					st := protocol.ToolCallCompleted
+					if detail.ExitCode != nil && *detail.ExitCode != 0 {
+						st = protocol.ToolCallFailed
+					}
+					sink.OnToolCallUpdate(id, st, detail)
+				}
+			case "file_change":
+				changes, _ := item["changes"].([]any)
+				var paths []string
+				for _, ch := range changes {
+					if m, ok := ch.(map[string]any); ok {
+						if p, _ := m["path"].(string); p != "" {
+							paths = append(paths, p)
+						}
+					}
+				}
+				detail := &protocol.ToolCallDetail{
+					Type:        protocol.ToolDetailEdit,
+					FilePath:    strings.Join(paths, ", "),
+					Description: fmt.Sprintf("Modified %d file(s)", len(paths)),
+				}
+				if !seenTools[id] {
+					seenTools[id] = true
+					sink.OnToolCallStart(id, "edit", detail)
+				}
+				if typ == "item.completed" {
 					sink.OnToolCallUpdate(id, protocol.ToolCallCompleted, detail)
+				}
+			case "mcp_tool_call", "web_search":
+				name, _ := item["tool"].(string)
+				if name == "" {
+					name = itype
+				}
+				detail := &protocol.ToolCallDetail{
+					Type:  protocol.ToolDetailFetch,
+					Query: firstString(item, "query", "tool"),
+				}
+				if !seenTools[id] {
+					seenTools[id] = true
+					sink.OnToolCallStart(id, name, detail)
+				}
+				if typ == "item.completed" {
+					sink.OnToolCallUpdate(id, protocol.ToolCallCompleted, detail)
+				}
+			case "todo_list":
+				if items, ok := item["items"].([]any); ok {
+					var todos []protocol.TodoItem
+					for idx, rawItem := range items {
+						if m, ok := rawItem.(map[string]any); ok {
+							txt, _ := m["text"].(string)
+							done, _ := m["completed"].(bool)
+							st := "pending"
+							if done {
+								st = "completed"
+							}
+							todos = append(todos, protocol.TodoItem{ID: fmt.Sprintf("todo-%d", idx), Content: txt, Status: st})
+						}
+					}
+					if len(todos) > 0 {
+						sink.OnTodos(todos)
+					}
 				}
 			}
 		case "turn.completed":
@@ -185,16 +253,49 @@ func (c *CodexProvider) ListSessions(ctx context.Context, cwd string) ([]protoco
 			return nil
 		}
 		sid := strings.TrimSuffix(d.Name(), ".jsonl")
+		sessCwd := readCodexSessionCwd(path)
+		if cwd != "" && sessCwd != "" && filepath.Clean(sessCwd) != filepath.Clean(cwd) {
+			return nil
+		}
 		out = append(out, protocol.ProviderSessionSummary{
 			Provider:  "codex",
 			SessionID: sid,
+			Cwd:       sessCwd,
 			Title:     "Codex " + sid[:min(14, len(sid))],
 			UpdatedAt: info.ModTime().UTC(),
 		})
-		if len(out) >= 30 {
-			return filepath.SkipAll
-		}
 		return nil
 	})
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].UpdatedAt.After(out[j].UpdatedAt)
+	})
+	if len(out) > 30 {
+		out = out[:30]
+	}
 	return out, nil
+}
+
+func readCodexSessionCwd(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 32*1024), 256*1024)
+	for i := 0; i < 10 && sc.Scan(); i++ {
+		var row map[string]any
+		if json.Unmarshal(sc.Bytes(), &row) != nil {
+			continue
+		}
+		if c, _ := row["cwd"].(string); c != "" {
+			return c
+		}
+		if payload, ok := row["payload"].(map[string]any); ok {
+			if c, _ := payload["cwd"].(string); c != "" {
+				return c
+			}
+		}
+	}
+	return ""
 }

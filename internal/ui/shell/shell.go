@@ -54,6 +54,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		cx.Untrack(func() {
 			if compact {
 				app.SidebarOpen.Set(false)
+				app.ExplorerOpen.Set(false)
 			}
 		})
 	})

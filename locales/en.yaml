@@ -392,3 +392,11 @@ welcomeGetStarted:
   message: Open a project
 welcomeStartDemo:
   message: Try interactive demo workspace
+hostConnect:
+  message: Connect
+hostPairSubtitle:
+  message: Show QR code and E2EE pairing link for mobile clients
+gitNewBranch:
+  message: New branch
+actionDelete:
+  message: Delete

@@ -5,9 +5,10 @@ go 1.27.4
 require (
 	github.com/coder/websocket v1.8.15
 	github.com/creack/pty v1.1.24
+	github.com/fsnotify/fsnotify v1.10.1
 	github.com/google/uuid v1.6.0
 	github.com/modelcontextprotocol/go-sdk v1.9.0
-	github.com/nsgo-dev/nsgo v0.4.1-nightly.20261201.0.20261201153550-c777def66e73
+	github.com/nsgo-dev/nsgo v0.4.1-nightly.20261201.0.20261201161023-efd3230590b7
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/spf13/cobra v1.10.2

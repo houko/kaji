@@ -257,6 +257,10 @@ const (
 	textWelcomeSubtitle
 	textWelcomeGetStarted
 	textWelcomeStartDemo
+	textHostConnect
+	textHostPairSubtitle
+	textGitNewBranch
+	textActionDelete
 	numTexts
 )
 
@@ -456,6 +460,10 @@ var keyOfText = [numTexts]string{
 	"welcomeSubtitle",
 	"welcomeGetStarted",
 	"welcomeStartDemo",
+	"hostConnect",
+	"hostPairSubtitle",
+	"gitNewBranch",
+	"actionDelete",
 }
 
 // textsEn are the messages without arguments in en.
@@ -652,7 +660,11 @@ var textsEn = i18n.NewTexts(""+
 	"Welcome to Kaji"+
 	"One native workspace for Claude Code, Codex, Copilot, OpenCode, Pi, and ACP coding agents."+
 	"Open a project"+
-	"Try interactive demo workspace",
+	"Try interactive demo workspace"+
+	"Connect"+
+	"Show QR code and E2EE pairing link for mobile clients"+
+	"New branch"+
+	"Delete",
 	[]uint16{
 		4,
 		7,
@@ -847,6 +859,10 @@ var textsEn = i18n.NewTexts(""+
 		90,
 		14,
 		30,
+		7,
+		53,
+		10,
+		6,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -1043,7 +1059,11 @@ var textsJa = i18n.NewTexts(""+
 	"Kaji へようこそ"+
 	"Claude Code、Codex、Copilot、OpenCode、Pi、ACP エージェントをひとつのネイティブ環境で。"+
 	"プロジェクトを開く"+
-	"インタラクティブデモを試す",
+	"インタラクティブデモを試す"+
+	"接続"+
+	"モバイル端末用の QR コードと E2EE ペアリングリンクを表示"+
+	"新しいブランチ"+
+	"削除",
 	[]uint16{
 		4,
 		9,
@@ -1238,6 +1258,10 @@ var textsJa = i18n.NewTexts(""+
 		112,
 		27,
 		39,
+		6,
+		79,
+		21,
+		6,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -1434,7 +1458,11 @@ var textsZhHans = i18n.NewTexts(""+
 	"欢迎使用 Kaji"+
 	"统一原生界面，驾驭 Claude Code、Codex、Copilot、OpenCode、Pi 及 ACP 编程智能体。"+
 	"打开项目"+
-	"体验交互式演示工作区",
+	"体验交互式演示工作区"+
+	"连接"+
+	"显示二维码与端到端加密配对链接，供移动端扫码连接"+
+	"新建分支"+
+	"删除",
 	[]uint16{
 		4,
 		12,
@@ -1629,6 +1657,10 @@ var textsZhHans = i18n.NewTexts(""+
 		100,
 		12,
 		30,
+		6,
+		72,
+		12,
+		6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -3154,3 +3186,31 @@ func WelcomeStartDemo(cx *core.Scope) string { return For(cx).WelcomeStartDemo()
 
 // WelcomeStartDemo is the package's WelcomeStartDemo in the language of msgs.
 func (msgs Messages) WelcomeStartDemo() string { return msgs.text(textWelcomeStartDemo) }
+
+// HostConnect says "Connect"
+// in the language the app shows under cx.
+func HostConnect(cx *core.Scope) string { return For(cx).HostConnect() }
+
+// HostConnect is the package's HostConnect in the language of msgs.
+func (msgs Messages) HostConnect() string { return msgs.text(textHostConnect) }
+
+// HostPairSubtitle says "Show QR code and E2EE pairing link for mobile clients"
+// in the language the app shows under cx.
+func HostPairSubtitle(cx *core.Scope) string { return For(cx).HostPairSubtitle() }
+
+// HostPairSubtitle is the package's HostPairSubtitle in the language of msgs.
+func (msgs Messages) HostPairSubtitle() string { return msgs.text(textHostPairSubtitle) }
+
+// GitNewBranch says "New branch"
+// in the language the app shows under cx.
+func GitNewBranch(cx *core.Scope) string { return For(cx).GitNewBranch() }
+
+// GitNewBranch is the package's GitNewBranch in the language of msgs.
+func (msgs Messages) GitNewBranch() string { return msgs.text(textGitNewBranch) }
+
+// ActionDelete says "Delete"
+// in the language the app shows under cx.
+func ActionDelete(cx *core.Scope) string { return For(cx).ActionDelete() }
+
+// ActionDelete is the package's ActionDelete in the language of msgs.
+func (msgs Messages) ActionDelete() string { return msgs.text(textActionDelete) }

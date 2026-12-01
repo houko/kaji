@@ -119,3 +119,47 @@ func TestClientSDKFullFlow(t *testing.T) {
 		t.Fatal("timed out waiting for PTY binary stream output")
 	}
 }
+
+func TestClientRelayE2EEAndBinaryFileTransfer(t *testing.T) {
+	d, err := server.Start(server.Options{
+		HomeDir:    t.TempDir(),
+		ListenAddr: "127.0.0.1:0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	// Connect over the Noise NK E2EE relay endpoint using the daemon's X25519 public key.
+	cl := client.New(client.Options{
+		URL:            d.RelayWSURL(),
+		RelayPublicKey: d.PublicKeyBase64(),
+	}, client.EventHandlers{})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatalf("E2EE relay connect failed: %v", err)
+	}
+	defer cl.Close()
+
+	if cl.ServerInfo().ServerID != d.ServerID() {
+		t.Fatalf("serverId mismatch over E2EE relay: got %q want %q", cl.ServerInfo().ServerID, d.ServerID())
+	}
+
+	// Test binary file upload & download (> 64 KiB to exercise Noise NK chunked records too!).
+	workDir := t.TempDir()
+	payload := make([]byte, 90*1024)
+	for i := range payload {
+		payload[i] = byte(i % 251)
+	}
+	if err := cl.UploadFile(ctx, workDir, "assets/blob.bin", "application/octet-stream", payload); err != nil {
+		t.Fatalf("UploadFile over E2EE relay failed: %v", err)
+	}
+	got, err := cl.DownloadFile(ctx, workDir, "assets/blob.bin")
+	if err != nil {
+		t.Fatalf("DownloadFile over E2EE relay failed: %v", err)
+	}
+	if len(got) != len(payload) || string(got) != string(payload) {
+		t.Fatalf("downloaded bytes mismatch: got %d want %d", len(got), len(payload))
+	}
+}

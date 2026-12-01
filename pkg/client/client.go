@@ -7,20 +7,23 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
 	"github.com/yldm/kaji/pkg/protocol"
+	"github.com/yldm/kaji/pkg/relay"
 )
 
 // Options configures a Kaji daemon WebSocket client connection.
 type Options struct {
-	URL        string
-	ClientID   string
-	ClientType protocol.ClientType
-	AuthToken  string
-	AppVersion string
+	URL            string
+	ClientID       string
+	ClientType     protocol.ClientType
+	AuthToken      string
+	AppVersion     string
+	RelayPublicKey string // base64 X25519 daemon public key to enable Noise NK E2EE over relay
 }
 
 // EventHandlers receives asynchronous server push events.
@@ -35,6 +38,7 @@ type EventHandlers struct {
 	OnTerminalUpdate  func(protocol.TerminalInfo)
 	OnScriptUpdate    func(protocol.ScriptStatus)
 	OnScheduleUpdate  func(protocol.Schedule)
+	OnCheckoutStatus  func(cwd string, status protocol.CheckoutStatus)
 	OnDisconnect      func(err error)
 }
 
@@ -42,20 +46,27 @@ type pendingRPC struct {
 	ch chan protocol.SessionMessage
 }
 
+type pendingFileStream struct {
+	ch chan protocol.FileTransferFrame
+}
+
 // Client is the Go SDK and UI driver for speaking the Kaji/Paseo WebSocket protocol.
 type Client struct {
 	opts     Options
 	handlers EventHandlers
 
-	mu        sync.RWMutex
-	conn      *websocket.Conn
-	info      protocol.ServerInfoPayload
-	connected bool
-	closed    bool
-	cancel    context.CancelFunc
-	pending   map[string]*pendingRPC
-	termSlots map[uint8]*TerminalConn
-	writeMu   sync.Mutex
+	mu           sync.RWMutex
+	transport    relay.Transport
+	info         protocol.ServerInfoPayload
+	connected    bool
+	closed       bool
+	cancel       context.CancelFunc
+	pending      map[string]*pendingRPC
+	termSlots    map[uint8]*TerminalConn
+	termEarlyBuf map[uint8][][]byte
+	fileStreams  map[uint32]*pendingFileStream
+	nextStreamID atomic.Uint32
+	writeMu      sync.Mutex
 }
 
 func New(opts Options, handlers EventHandlers) *Client {
@@ -69,14 +80,17 @@ func New(opts Options, handlers EventHandlers) *Client {
 		opts.AppVersion = "0.1.0"
 	}
 	return &Client{
-		opts:      opts,
-		handlers:  handlers,
-		pending:   make(map[string]*pendingRPC),
-		termSlots: make(map[uint8]*TerminalConn),
+		opts:         opts,
+		handlers:     handlers,
+		pending:      make(map[string]*pendingRPC),
+		termSlots:    make(map[uint8]*TerminalConn),
+		termEarlyBuf: make(map[uint8][][]byte),
+		fileStreams:  make(map[uint32]*pendingFileStream),
 	}
 }
 
-// Connect dials the daemon WebSocket, sends hello, and waits for status.server_info.
+// Connect dials the daemon WebSocket (upgrading to Noise NK E2EE when RelayPublicKey is set),
+// sends hello, and waits for status.server_info.
 func (c *Client) Connect(ctx context.Context) error {
 	conn, _, err := websocket.Dial(ctx, c.opts.URL, nil)
 	if err != nil {
@@ -84,9 +98,24 @@ func (c *Client) Connect(ctx context.Context) error {
 	}
 	conn.SetReadLimit(16 * 1024 * 1024)
 
+	var transport relay.Transport = relay.RawTransport{Conn: conn}
+	if c.opts.RelayPublicKey != "" {
+		pubKey, err := relay.DecodeKeyBase64(c.opts.RelayPublicKey)
+		if err != nil {
+			_ = conn.CloseNow()
+			return fmt.Errorf("decode relay public key: %w", err)
+		}
+		st, err := relay.HandshakeClient(ctx, conn, pubKey)
+		if err != nil {
+			_ = conn.CloseNow()
+			return fmt.Errorf("noise nk handshake: %w", err)
+		}
+		transport = st
+	}
+
 	runCtx, cancel := context.WithCancel(context.Background())
 	c.mu.Lock()
-	c.conn = conn
+	c.transport = transport
 	c.cancel = cancel
 	c.closed = false
 	c.mu.Unlock()
@@ -106,12 +135,12 @@ func (c *Client) Connect(ctx context.Context) error {
 		},
 	})
 	if err != nil {
-		_ = conn.CloseNow()
+		_ = transport.Close(websocket.StatusInternalError, "marshal hello")
 		cancel()
 		return err
 	}
 	if err := c.writeRaw(ctx, websocket.MessageText, hello); err != nil {
-		_ = conn.CloseNow()
+		_ = transport.Close(websocket.StatusInternalError, "write hello")
 		cancel()
 		return err
 	}
@@ -119,8 +148,8 @@ func (c *Client) Connect(ctx context.Context) error {
 	infoCh := make(chan protocol.ServerInfoPayload, 1)
 	errCh := make(chan error, 1)
 
-	go c.readLoop(runCtx, conn, infoCh, errCh)
-	go c.pingLoop(runCtx, conn)
+	go c.readLoop(runCtx, transport, infoCh, errCh)
+	go c.pingLoop(runCtx)
 
 	select {
 	case info := <-infoCh:
@@ -137,7 +166,7 @@ func (c *Client) Connect(ctx context.Context) error {
 		return err
 	case <-ctx.Done():
 		cancel()
-		_ = conn.CloseNow()
+		_ = transport.Close(websocket.StatusGoingAway, "connect canceled")
 		return ctx.Err()
 	}
 }
@@ -162,16 +191,21 @@ func (c *Client) Close() error {
 	}
 	c.closed = true
 	c.connected = false
-	conn := c.conn
+	transport := c.transport
 	cancel := c.cancel
 	terms := make([]*TerminalConn, 0, len(c.termSlots))
 	for _, tc := range c.termSlots {
 		terms = append(terms, tc)
 	}
 	c.termSlots = make(map[uint8]*TerminalConn)
+	c.termEarlyBuf = make(map[uint8][][]byte)
 	for id, p := range c.pending {
 		close(p.ch)
 		delete(c.pending, id)
+	}
+	for id, fs := range c.fileStreams {
+		close(fs.ch)
+		delete(c.fileStreams, id)
 	}
 	c.mu.Unlock()
 
@@ -181,25 +215,25 @@ func (c *Client) Close() error {
 	if cancel != nil {
 		cancel()
 	}
-	if conn != nil {
-		return conn.Close(websocket.StatusNormalClosure, "client closed")
+	if transport != nil {
+		return transport.Close(websocket.StatusNormalClosure, "client closed")
 	}
 	return nil
 }
 
 func (c *Client) writeRaw(ctx context.Context, msgType websocket.MessageType, data []byte) error {
 	c.mu.RLock()
-	conn := c.conn
+	transport := c.transport
 	c.mu.RUnlock()
-	if conn == nil {
+	if transport == nil {
 		return errors.New("not connected")
 	}
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
-	return conn.Write(ctx, msgType, data)
+	return transport.Write(ctx, msgType, data)
 }
 
-func (c *Client) pingLoop(ctx context.Context, conn *websocket.Conn) {
+func (c *Client) pingLoop(ctx context.Context) {
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -221,10 +255,10 @@ func (c *Client) pingLoop(ctx context.Context, conn *websocket.Conn) {
 	}
 }
 
-func (c *Client) readLoop(ctx context.Context, conn *websocket.Conn, infoCh chan<- protocol.ServerInfoPayload, errCh chan<- error) {
+func (c *Client) readLoop(ctx context.Context, transport relay.Transport, infoCh chan<- protocol.ServerInfoPayload, errCh chan<- error) {
 	gotInfo := false
 	for {
-		msgType, data, err := conn.Read(ctx)
+		msgType, data, err := transport.Read(ctx)
 		if err != nil {
 			if !gotInfo {
 				select {
@@ -238,6 +272,10 @@ func (c *Client) readLoop(ctx context.Context, conn *websocket.Conn, infoCh chan
 			for id, p := range c.pending {
 				close(p.ch)
 				delete(c.pending, id)
+			}
+			for id, fs := range c.fileStreams {
+				close(fs.ch)
+				delete(c.fileStreams, id)
 			}
 			c.mu.Unlock()
 			if wasConnected && c.handlers.OnDisconnect != nil {
@@ -255,6 +293,21 @@ func (c *Client) readLoop(ctx context.Context, conn *websocket.Conn, infoCh chan
 		}
 		switch env.Type {
 		case protocol.EnvelopeStatus:
+			var statusProbe struct {
+				Status string `json:"status"`
+				Error  string `json:"error"`
+			}
+			if json.Unmarshal(env.Payload, &statusProbe) == nil && statusProbe.Status == "hello.rejected" && !gotInfo {
+				msg := statusProbe.Error
+				if msg == "" {
+					msg = "authentication rejected"
+				}
+				select {
+				case errCh <- errors.New(msg):
+				default:
+				}
+				return
+			}
 			var info protocol.ServerInfoPayload
 			if json.Unmarshal(env.Payload, &info) == nil && info.Status == "server_info" && !gotInfo {
 				gotInfo = true
@@ -283,17 +336,42 @@ func (c *Client) readLoop(ctx context.Context, conn *websocket.Conn, infoCh chan
 }
 
 func (c *Client) dispatchBinary(raw []byte) {
+	if len(raw) == 0 {
+		return
+	}
+	if op := protocol.FileTransferOpcode(raw[0]); op >= protocol.FileOpBegin && op <= protocol.FileOpError {
+		frame, err := protocol.DecodeFileTransferFrame(raw)
+		if err != nil {
+			return
+		}
+		c.mu.RLock()
+		fs := c.fileStreams[frame.StreamID]
+		c.mu.RUnlock()
+		if fs != nil {
+			select {
+			case fs.ch <- frame:
+			default:
+			}
+		}
+		return
+	}
 	frame, err := protocol.DecodeTerminalFrame(raw)
 	if err != nil {
 		return
 	}
 	if frame.Opcode == protocol.TerminalOpOutput || frame.Opcode == protocol.TerminalOpReplayData {
-		c.mu.RLock()
+		c.mu.Lock()
 		tc := c.termSlots[frame.Slot]
-		c.mu.RUnlock()
-		if tc != nil {
-			tc.pushOutput(frame.Payload)
+		if tc == nil {
+			bufCopy := append([]byte(nil), frame.Payload...)
+			if len(c.termEarlyBuf[frame.Slot]) < 64 {
+				c.termEarlyBuf[frame.Slot] = append(c.termEarlyBuf[frame.Slot], bufCopy)
+			}
+			c.mu.Unlock()
+			return
 		}
+		c.mu.Unlock()
+		tc.pushOutput(frame.Payload)
 	}
 }
 
@@ -362,6 +440,16 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 			var sc protocol.Schedule
 			if json.Unmarshal(sm.Data, &sc) == nil {
 				c.handlers.OnScheduleUpdate(sc)
+			}
+		}
+	case protocol.MsgCheckoutStatusEvent:
+		if c.handlers.OnCheckoutStatus != nil {
+			var ev struct {
+				Cwd    string                  `json:"cwd"`
+				Status protocol.CheckoutStatus `json:"status"`
+			}
+			if json.Unmarshal(sm.Data, &ev) == nil {
+				c.handlers.OnCheckoutStatus(ev.Cwd, ev.Status)
 			}
 		}
 	}
@@ -699,6 +787,7 @@ type TerminalConn struct {
 	Info   protocol.TerminalInfo
 	pr     *io.PipeReader
 	pw     *io.PipeWriter
+	outCh  chan []byte
 	mu     sync.Mutex
 	closed bool
 }
@@ -710,28 +799,44 @@ func (c *Client) OpenTerminalConn(ctx context.Context, terminalID string) (*Term
 		client: c,
 		pr:     pr,
 		pw:     pw,
+		outCh:  make(chan []byte, 256),
 	}
+	go func() {
+		for chunk := range tc.outCh {
+			if _, err := tc.pw.Write(chunk); err != nil {
+				return
+			}
+		}
+	}()
 	var info protocol.TerminalInfo
 	if err := c.Call(ctx, protocol.MsgTerminalAttachReq, map[string]string{"terminalId": terminalID}, &info); err != nil {
-		_ = pr.Close()
-		_ = pw.Close()
+		tc.closeLocal()
 		return nil, err
 	}
 	tc.Info = info
 	c.mu.Lock()
 	c.termSlots[info.Slot] = tc
+	early := c.termEarlyBuf[info.Slot]
+	delete(c.termEarlyBuf, info.Slot)
 	c.mu.Unlock()
+	for _, chunk := range early {
+		tc.pushOutput(chunk)
+	}
 	return tc, nil
 }
 
 func (t *TerminalConn) pushOutput(data []byte) {
 	t.mu.Lock()
-	closed := t.closed
-	t.mu.Unlock()
-	if closed {
+	if t.closed {
+		t.mu.Unlock()
 		return
 	}
-	_, _ = t.pw.Write(data)
+	buf := append([]byte(nil), data...)
+	select {
+	case t.outCh <- buf:
+	default:
+	}
+	t.mu.Unlock()
 }
 
 func (t *TerminalConn) Read(p []byte) (int, error) {
@@ -766,9 +871,127 @@ func (t *TerminalConn) closeLocal() {
 		return
 	}
 	t.closed = true
+	close(t.outCh)
 	t.mu.Unlock()
 	_ = t.pw.Close()
 	_ = t.pr.Close()
+}
+
+// UploadFile streams raw file bytes over the binary file transfer protocol into cwd/relPath.
+func (c *Client) UploadFile(ctx context.Context, cwd, relPath, mimeType string, data []byte) error {
+	sid := c.nextStreamID.Add(1)
+	fs := &pendingFileStream{ch: make(chan protocol.FileTransferFrame, 8)}
+	c.mu.Lock()
+	c.fileStreams[sid] = fs
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		delete(c.fileStreams, sid)
+		c.mu.Unlock()
+	}()
+
+	meta, err := json.Marshal(protocol.FileBeginMeta{
+		Cwd:       cwd,
+		Path:      relPath,
+		Size:      int64(len(data)),
+		MimeType:  mimeType,
+		Direction: "upload",
+	})
+	if err != nil {
+		return err
+	}
+	if err := c.writeRaw(ctx, websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpBegin, sid, meta)); err != nil {
+		return err
+	}
+	for off := 0; off < len(data); off += protocol.FileTransferChunkSize {
+		end := min(off+protocol.FileTransferChunkSize, len(data))
+		if err := c.writeRaw(ctx, websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpChunk, sid, data[off:end])); err != nil {
+			return err
+		}
+	}
+	if err := c.writeRaw(ctx, websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpEnd, sid, nil)); err != nil {
+		return err
+	}
+	select {
+	case frame, ok := <-fs.ch:
+		if !ok {
+			return errors.New("connection closed during upload")
+		}
+		if frame.Opcode == protocol.FileOpError {
+			return errors.New(string(frame.Payload))
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// DownloadFile streams raw file bytes over the binary file transfer protocol from cwd/relPath.
+func (c *Client) DownloadFile(ctx context.Context, cwd, relPath string) ([]byte, error) {
+	sid := c.nextStreamID.Add(1)
+	fs := &pendingFileStream{ch: make(chan protocol.FileTransferFrame, 64)}
+	c.mu.Lock()
+	c.fileStreams[sid] = fs
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		delete(c.fileStreams, sid)
+		c.mu.Unlock()
+	}()
+
+	meta, err := json.Marshal(protocol.FileBeginMeta{
+		Cwd:       cwd,
+		Path:      relPath,
+		Direction: "download",
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := c.writeRaw(ctx, websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpBegin, sid, meta)); err != nil {
+		return nil, err
+	}
+	var out []byte
+	for {
+		select {
+		case frame, ok := <-fs.ch:
+			if !ok {
+				return nil, errors.New("connection closed during download")
+			}
+			switch frame.Opcode {
+			case protocol.FileOpError:
+				return nil, errors.New(string(frame.Payload))
+			case protocol.FileOpChunk:
+				out = append(out, frame.Payload...)
+			case protocol.FileOpEnd:
+				return out, nil
+			}
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// Stash runs git stash push / pop / list in cwd.
+func (c *Client) Stash(ctx context.Context, cwd, action, message string) (string, error) {
+	var resp struct {
+		Output string `json:"output"`
+	}
+	err := c.Call(ctx, protocol.MsgCheckoutStashReq, map[string]string{
+		"cwd":     cwd,
+		"action":  action,
+		"message": message,
+	}, &resp)
+	return resp.Output, err
+}
+
+// ScheduleRuns fetches recent run history for a schedule.
+func (c *Client) ScheduleRuns(ctx context.Context, scheduleID string, limit int) ([]protocol.ScheduleRun, error) {
+	var out []protocol.ScheduleRun
+	err := c.Call(ctx, protocol.MsgScheduleLogsReq, map[string]any{
+		"scheduleId": scheduleID,
+		"limit":      limit,
+	}, &out)
+	return out, err
 }
 
 func (t *TerminalConn) Close() error {

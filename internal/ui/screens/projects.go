@@ -46,6 +46,11 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	})
 
+	isCompact := core.NewMemo(cx, func() bool {
+		w := cx.Env().Window().Width
+		return w > 0 && w < theme.CompactBreakpoint
+	})
+
 	return core.View{
 		TestID: "screen-projects",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
@@ -71,13 +76,33 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 				},
 				Else: func(cx *core.Scope) core.Node {
 					return core.View{
-						Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)},
+						Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+						StyleFunc: func() core.Style {
+							if isCompact.Get() {
+								return core.Style{Direction: core.Column}
+							}
+							return core.Style{Direction: core.Row}
+						},
 						Children: []core.Node{
-							// Left list
+							// Left list (desktop) / Top strip (mobile)
 							core.Scroll{
-								Style: core.Style{Width: core.Pt(240), FlexShrink: core.NoShrink, Borders: core.Edges{Right: 1}},
 								StyleFunc: func() core.Style {
-									return core.Style{Background: theme.SidebarSurface(cx), BorderColors: core.EdgeColors{Right: colors.Line()}}
+									if isCompact.Get() {
+										return core.Style{
+											Height:       core.Pt(110),
+											FlexShrink:   core.NoShrink,
+											Borders:      core.Edges{Bottom: 1},
+											Background:   theme.SidebarSurface(cx),
+											BorderColors: core.EdgeColors{Bottom: colors.Line()},
+										}
+									}
+									return core.Style{
+										Width:        core.Pt(240),
+										FlexShrink:   core.NoShrink,
+										Borders:      core.Edges{Right: 1},
+										Background:   theme.SidebarSurface(cx),
+										BorderColors: core.EdgeColors{Right: colors.Line()},
+									}
 								},
 								Children: []core.Node{
 									core.View{

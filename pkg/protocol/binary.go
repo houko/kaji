@@ -108,9 +108,11 @@ type FileTransferFrame struct {
 
 // FileBeginMeta is JSON-encoded in FileOpBegin.
 type FileBeginMeta struct {
-	Path     string `json:"path"`
-	Size     int64  `json:"size"`
-	MimeType string `json:"mimeType,omitempty"`
+	Cwd       string `json:"cwd,omitempty"`
+	Path      string `json:"path"`
+	Size      int64  `json:"size"`
+	MimeType  string `json:"mimeType,omitempty"`
+	Direction string `json:"direction,omitempty"` // "upload" (default) or "download"
 }
 
 // FileTransferChunkSize is 256 KiB per Paseo's architecture spec.

@@ -154,13 +154,26 @@ func (m *Manager) Get(id string) (protocol.AgentSnapshot, bool) {
 	return la.snap, true
 }
 
+// SetProviders atomically swaps the active provider registry (e.g. after config reload).
+func (m *Manager) SetProviders(reg *providers.Registry) {
+	m.mu.Lock()
+	m.registry = reg
+	m.mu.Unlock()
+}
+
+func (m *Manager) getRegistry() *providers.Registry {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.registry
+}
+
 // Create registers a new managed agent and optionally launches its first turn asynchronously.
 func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapshot, error) {
 	providerID := req.Config.Provider
 	if providerID == "" {
 		providerID = "demo"
 	}
-	if _, ok := m.registry.Get(providerID); !ok {
+	if _, ok := m.getRegistry().Get(providerID); !ok {
 		return protocol.AgentSnapshot{}, fmt.Errorf("unknown provider %q", providerID)
 	}
 	title := strings.TrimSpace(req.Config.Title)
@@ -297,7 +310,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 		Timestamp: time.Now().UTC(),
 	})
 
-	prov, ok := m.registry.Get(snap.Provider)
+	prov, ok := m.getRegistry().Get(snap.Provider)
 	if !ok {
 		m.finishTurn(la, turnID, nil, fmt.Errorf("provider %q unavailable", snap.Provider))
 		return
@@ -547,7 +560,7 @@ func (m *Manager) Update(req protocol.UpdateAgentRequest) (protocol.AgentSnapsho
 		la.snap.Title = req.Title
 	}
 	if req.Provider != "" && req.Provider != oldProvider {
-		if _, exists := m.registry.Get(req.Provider); !exists {
+		if _, exists := m.getRegistry().Get(req.Provider); !exists {
 			la.mu.Unlock()
 			return protocol.AgentSnapshot{}, fmt.Errorf("unknown provider %q", req.Provider)
 		}

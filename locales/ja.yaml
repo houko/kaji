@@ -390,3 +390,11 @@ welcomeGetStarted:
   message: プロジェクトを開く
 welcomeStartDemo:
   message: インタラクティブデモを試す
+hostConnect:
+  message: 接続
+hostPairSubtitle:
+  message: モバイル端末用の QR コードと E2EE ペアリングリンクを表示
+gitNewBranch:
+  message: 新しいブランチ
+actionDelete:
+  message: 削除

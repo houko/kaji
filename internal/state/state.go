@@ -2,7 +2,11 @@ package state
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"math/rand/v2"
+	"mime"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,6 +68,16 @@ type ReviewDraftComment struct {
 	Body string
 }
 
+// OpenFileTab tracks one open file inside the multi-tab code editor.
+type OpenFileTab struct {
+	Path     string
+	Language string
+	Content  string
+	Original string
+}
+
+func (t OpenFileTab) Dirty() bool { return t.Content != t.Original }
+
 // LiveTerminal holds an attached NSGo terminal.Terminal backed by a daemon TerminalConn.
 type LiveTerminal struct {
 	Info    protocol.TerminalInfo
@@ -73,11 +87,12 @@ type LiveTerminal struct {
 
 // BootOptions configures how AppState initializes (used by both production main and nsgotest).
 type BootOptions struct {
-	DaemonURL       string // if set, connects directly without spawning an embedded daemon
-	AutoStartLocal  bool   // if true on desktop and DaemonURL=="", starts an embedded daemon
-	LocalHomeDir    string
-	LocalListenAddr string
-	SeedDemo        bool
+	DaemonURL         string // if set, connects directly without spawning an embedded daemon
+	AutoStartLocal    bool   // if true on desktop and DaemonURL=="", starts an embedded daemon
+	LocalHomeDir      string
+	LocalListenAddr   string
+	SeedDemo          bool
+	InitialAppearance string // optional override: "light" | "dark"
 }
 
 // AppState is the central reactive state graph for the entire Kaji NSGo app.
@@ -87,11 +102,12 @@ type AppState struct {
 	opts   BootOptions
 
 	// Preferences (persisted via NSGo Storage)
-	AppearancePref *core.Persisted[string] // "system" | "light" | "dark"
-	LanguagePref   *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
-	InterfaceSize  *core.Persisted[int]
-	CodeSize       *core.Persisted[int]
-	EnterToSend    *core.Persisted[bool]
+	AppearancePref  *core.Persisted[string] // "system" | "light" | "dark"
+	LanguagePref    *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
+	InterfaceSize   *core.Persisted[int]
+	CodeSize        *core.Persisted[int]
+	EnterToSend     *core.Persisted[bool]
+	RemoteHostsPref *core.Persisted[string] // JSON-encoded remote HostEntry slice
 
 	// Shell & Navigation
 	ActiveNav        *core.Signal[NavSection]
@@ -141,10 +157,12 @@ type AppState struct {
 	ComposerModel       *core.Signal[string]
 	ComposerMode        *core.Signal[string]
 	ComposerThinking    *core.Signal[string]
+	PendingAttachments  *core.Signal[[]protocol.AgentAttachment]
 	VoiceRecording      *core.Signal[bool]
 
 	// Workspace Explorer / Editor / Diff / Git / Browser / Scripts / Terminals
 	WorkspaceFiles    *core.Signal[[]protocol.FileEntry]
+	OpenFiles         *core.Signal[[]OpenFileTab]
 	OpenFilePath      *core.Signal[string]
 	OpenFileLang      *core.Signal[string]
 	OpenFileContent   *core.Signal[string]
@@ -165,11 +183,14 @@ type AppState struct {
 	ScheduleRuns      *core.Signal[[]protocol.ScheduleRun]
 
 	// Per-agent timelines & live PTY sessions
-	mu          sync.Mutex
-	timelines   map[string]*core.Signal[[]protocol.TimelineRow]
-	liveTerms   map[string]*LiveTerminal
-	client      *client.Client
-	localDaemon *localdaemon.Handle
+	mu             sync.Mutex
+	timelines      map[string]*core.Signal[[]protocol.TimelineRow]
+	liveTerms      map[string]*LiveTerminal
+	attachingTerms map[string]bool
+	client         *client.Client
+	localDaemon    *localdaemon.Handle
+	reconnectSeq   uint64
+	closed         bool
 }
 
 // NewAppState initializes reactive signals, binds preferences, and starts connection bootstrap.
@@ -183,6 +204,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		InterfaceSize:       core.NewPersisted(cx, "kaji.interfaceSize", 14, core.PersistOptions{}),
 		CodeSize:            core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
 		EnterToSend:         core.NewPersisted(cx, "kaji.enterToSend", true, core.PersistOptions{}),
+		RemoteHostsPref:     core.NewPersisted(cx, "kaji.remoteHosts", "", core.PersistOptions{}),
 		ActiveNav:           core.NewSignal(cx, NavWorkspace),
 		SidebarOpen:         core.NewSignal(cx, true),
 		ExplorerOpen:        core.NewSignal(cx, true),
@@ -224,8 +246,10 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ComposerModel:       core.NewSignal(cx, ""),
 		ComposerMode:        core.NewSignal(cx, "default"),
 		ComposerThinking:    core.NewSignal(cx, "medium"),
+		PendingAttachments:  core.NewSignalFunc(cx, []protocol.AgentAttachment(nil), nil),
 		VoiceRecording:      core.NewSignal(cx, false),
 		WorkspaceFiles:      core.NewSignalFunc(cx, []protocol.FileEntry(nil), nil),
+		OpenFiles:           core.NewSignalFunc(cx, []OpenFileTab(nil), nil),
 		OpenFilePath:        core.NewSignal(cx, ""),
 		OpenFileLang:        core.NewSignal(cx, "plaintext"),
 		OpenFileContent:     core.NewSignal(cx, ""),
@@ -246,6 +270,24 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ScheduleRuns:        core.NewSignalFunc(cx, []protocol.ScheduleRun(nil), nil),
 		timelines:           make(map[string]*core.Signal[[]protocol.TimelineRow]),
 		liveTerms:           make(map[string]*LiveTerminal),
+		attachingTerms:      make(map[string]bool),
+	}
+
+	// Hydrate persisted remote hosts beside the local host.
+	if opts.InitialAppearance != "" {
+		_ = s.AppearancePref.Set(opts.InitialAppearance)
+	}
+	if raw := strings.TrimSpace(s.RemoteHostsPref.Get()); raw != "" {
+		var saved []HostEntry
+		if json.Unmarshal([]byte(raw), &saved) == nil && len(saved) > 0 {
+			all := append([]HostEntry(nil), s.Hosts.GetUntracked()...)
+			for _, h := range saved {
+				if !h.IsLocal && h.ID != "" {
+					all = append(all, h)
+				}
+			}
+			s.Hosts.Set(all)
+		}
 	}
 
 	cx.Cleanup(func() {
@@ -258,6 +300,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 
 func (s *AppState) shutdown() {
 	s.mu.Lock()
+	s.closed = true
+	s.reconnectSeq++
 	cl := s.client
 	ld := s.localDaemon
 	terms := make([]*LiveTerminal, 0, len(s.liveTerms))
@@ -356,15 +400,20 @@ func (s *AppState) WaitClient(timeout time.Duration) *client.Client {
 	}
 }
 
-// ConnectHost connects to the given daemon host and hydrates initial state.
+// ConnectHost connects to the given daemon host (with Noise NK E2EE relay when PubKey+RelayURL are set)
+// and hydrates initial state, automatically reconnecting with jittered exponential backoff on drop.
 func (s *AppState) ConnectHost(host HostEntry) {
-	s.Scope.Post(func() {
-		s.ActiveHostID.Set(host.ID)
-		s.ConnStatus.Set("connecting")
-		s.ConnError.Set("")
-	})
+	s.connectHostAttempt(host, 0)
+}
 
+func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	s.reconnectSeq++
+	seq := s.reconnectSeq
 	old := s.client
 	s.client = nil
 	s.mu.Unlock()
@@ -372,10 +421,24 @@ func (s *AppState) ConnectHost(host HostEntry) {
 		_ = old.Close()
 	}
 
+	s.Scope.Post(func() {
+		s.ActiveHostID.Set(host.ID)
+		s.ConnStatus.Set("connecting")
+		s.ConnError.Set("")
+	})
+
+	dialURL := host.URL
+	relayPub := ""
+	if host.PubKey != "" && host.RelayURL != "" && (dialURL == "" || dialURL == host.RelayURL) {
+		dialURL = host.RelayURL
+		relayPub = host.PubKey
+	}
+
 	cl := client.New(client.Options{
-		URL:        host.URL,
-		ClientType: protocol.ClientDesktop,
-		AuthToken:  host.Token,
+		URL:            dialURL,
+		ClientType:     protocol.ClientDesktop,
+		AuthToken:      host.Token,
+		RelayPublicKey: relayPub,
 	}, client.EventHandlers{
 		OnServerInfo: func(info protocol.ServerInfoPayload) {
 			s.Scope.Post(func() { s.ServerInfo.Set(info) })
@@ -407,6 +470,16 @@ func (s *AppState) ConnectHost(host HostEntry) {
 		OnScheduleUpdate: func(sc protocol.Schedule) {
 			s.Scope.Post(func() { s.upsertSchedule(sc) })
 		},
+		OnCheckoutStatus: func(cwd string, status protocol.CheckoutStatus) {
+			s.Scope.Post(func() {
+				ws := s.SelectedWorkspace()
+				if ws != nil && filepath.Clean(ws.Cwd) == filepath.Clean(cwd) {
+					cp := status
+					s.CheckoutStatus.Set(&cp)
+					s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+				}
+			})
+		},
 		OnDisconnect: func(err error) {
 			s.Scope.Post(func() {
 				s.ConnStatus.Set("disconnected")
@@ -414,21 +487,35 @@ func (s *AppState) ConnectHost(host HostEntry) {
 					s.ConnError.Set(err.Error())
 				}
 			})
+			s.scheduleReconnect(host, seq, 1)
 		},
 	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	err := cl.Connect(ctx)
 	cancel()
+	if err != nil && host.RelayURL != "" && host.PubKey != "" && dialURL != host.RelayURL {
+		// Direct LAN URL failed; automatically fall back to E2EE Noise NK relay.
+		fallbackHost := host
+		fallbackHost.URL = host.RelayURL
+		s.connectHostAttempt(fallbackHost, attempt)
+		return
+	}
 	if err != nil {
 		s.Scope.Post(func() {
 			s.ConnStatus.Set("error")
 			s.ConnError.Set(err.Error())
 		})
+		s.scheduleReconnect(host, seq, attempt+1)
 		return
 	}
 
 	s.mu.Lock()
+	if s.closed || s.reconnectSeq != seq {
+		s.mu.Unlock()
+		_ = cl.Close()
+		return
+	}
 	s.client = cl
 	s.mu.Unlock()
 
@@ -437,6 +524,26 @@ func (s *AppState) ConnectHost(host HostEntry) {
 		s.ConnError.Set("")
 	})
 	s.RefreshAll()
+}
+
+func (s *AppState) scheduleReconnect(host HostEntry, seq uint64, attempt int) {
+	if attempt > 6 {
+		return
+	}
+	base := time.Duration(1<<min(attempt-1, 4)) * time.Second
+	if base > 30*time.Second {
+		base = 30 * time.Second
+	}
+	// Equal jitter in [base/2, base] matching Paseo's reconnect backoff.
+	delay := base/2 + time.Duration(rand.Int64N(int64(base/2)+1))
+	time.AfterFunc(delay, func() {
+		s.mu.Lock()
+		ok := !s.closed && s.reconnectSeq == seq
+		s.mu.Unlock()
+		if ok {
+			s.connectHostAttempt(host, attempt)
+		}
+	})
 }
 
 // RefreshAll fetches directory, agents, providers, commands, schedules, plugins, and config from the connected daemon.
@@ -541,8 +648,21 @@ func (s *AppState) SelectedAgent() *protocol.AgentSnapshot {
 
 // SelectWorkspace switches active workspace and loads its agents, files, git status/diff, commits, scripts, and terminals.
 func (s *AppState) SelectWorkspace(wsID string) {
+	prevWS := s.SelectedWorkspaceID.GetUntracked()
 	s.SelectedWorkspaceID.Set(wsID)
 	s.ActiveNav.Set(NavWorkspace)
+
+	if prevWS != wsID {
+		// Clear workspace-scoped UI state so previous workspace files/diffs/comments/terminals never leak.
+		s.OpenFiles.Set(nil)
+		s.OpenFilePath.Set("")
+		s.OpenFileContent.Set("")
+		s.OpenFileOriginal.Set("")
+		s.SelectedDiffPath.Set("")
+		s.ReviewComments.Set(nil)
+		s.ActiveTerminalID.Set("")
+		s.PendingAttachments.Set(nil)
+	}
 
 	var ws *protocol.Workspace
 	for _, w := range s.Workspaces.GetUntracked() {
@@ -677,7 +797,9 @@ func (s *AppState) SendPrompt(text string) {
 	model := s.ComposerModel.GetUntracked()
 	mode := s.ComposerMode.GetUntracked()
 	thinking := s.ComposerThinking.GetUntracked()
+	attachments := append([]protocol.AgentAttachment(nil), s.PendingAttachments.GetUntracked()...)
 	s.ComposerDraft.Set("")
+	s.PendingAttachments.Set(nil)
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -704,8 +826,9 @@ func (s *AppState) SendPrompt(text string) {
 			return
 		}
 		ag, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{
-			AgentID: agentID,
-			Text:    text,
+			AgentID:     agentID,
+			Text:        text,
+			Attachments: attachments,
 		})
 		if err != nil {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
@@ -847,9 +970,13 @@ func (s *AppState) CreateDemoWorkspace() {
 		}
 		dir := filepath.Join(os.TempDir(), "kaji-demo-"+uuid.NewString()[:6])
 		_ = os.MkdirAll(dir, 0o755)
-		_ = os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"Hello from Kaji!\")\n}\n"), 0o644)
-		_ = os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/kaji-demo\n\ngo 1.27\n"), 0o644)
-		_ = os.WriteFile(filepath.Join(dir, "README.md"), []byte("# Kaji Demo Workspace\n\nExplore chat streaming, split panes, terminal, editor, diff review, and Git graph.\n"), 0o644)
+		seedDemoGitRepo(dir)
+		// Fallback files on mobile/web where git subprocess is unavailable.
+		if _, err := os.Stat(filepath.Join(dir, "main.go")); err != nil {
+			_ = os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"Hello from Kaji!\")\n}\n"), 0o644)
+			_ = os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/kaji-demo\n\ngo 1.27\n"), 0o644)
+			_ = os.WriteFile(filepath.Join(dir, "README.md"), []byte("# Kaji Demo Workspace\n\nExplore chat streaming, split panes, terminal, editor, diff review, and Git graph.\n"), 0o644)
+		}
 
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -907,12 +1034,22 @@ func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
 	}()
 }
 
-// OpenFile loads a workspace file into the Editor pane.
+// OpenFile loads a workspace file into a tab in the multi-tab Editor pane.
 func (s *AppState) OpenFile(relPath string) {
 	cl := s.Client()
 	ws := s.SelectedWorkspace()
 	if cl == nil || ws == nil || relPath == "" {
 		return
+	}
+	// If already open in a tab, just activate it.
+	for _, tab := range s.OpenFiles.GetUntracked() {
+		if tab.Path == relPath {
+			s.SwitchOpenFile(relPath)
+			if s.ActivePane.GetUntracked() != PaneEditor && s.SplitPane.GetUntracked() != PaneEditor {
+				s.ActivePane.Set(PaneEditor)
+			}
+			return
+		}
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -923,6 +1060,19 @@ func (s *AppState) OpenFile(relPath string) {
 			return
 		}
 		s.Scope.Post(func() {
+			tabs := append([]OpenFileTab(nil), s.OpenFiles.GetUntracked()...)
+			found := false
+			for i := range tabs {
+				if tabs[i].Path == res.Path {
+					tabs[i] = OpenFileTab{Path: res.Path, Language: res.Language, Content: res.Content, Original: res.Content}
+					found = true
+					break
+				}
+			}
+			if !found {
+				tabs = append(tabs, OpenFileTab{Path: res.Path, Language: res.Language, Content: res.Content, Original: res.Content})
+			}
+			s.OpenFiles.Set(tabs)
 			s.OpenFilePath.Set(res.Path)
 			s.OpenFileLang.Set(res.Language)
 			s.OpenFileContent.Set(res.Content)
@@ -932,6 +1082,62 @@ func (s *AppState) OpenFile(relPath string) {
 			}
 		})
 	}()
+}
+
+// SwitchOpenFile activates an already-open editor tab.
+func (s *AppState) SwitchOpenFile(relPath string) {
+	for _, tab := range s.OpenFiles.GetUntracked() {
+		if tab.Path == relPath {
+			s.OpenFilePath.Set(tab.Path)
+			s.OpenFileLang.Set(tab.Language)
+			s.OpenFileContent.Set(tab.Content)
+			s.OpenFileOriginal.Set(tab.Original)
+			return
+		}
+	}
+}
+
+// UpdateOpenFileContent keeps the active tab's buffer in sync with editor edits.
+func (s *AppState) UpdateOpenFileContent(next string) {
+	s.OpenFileContent.Set(next)
+	cur := s.OpenFilePath.GetUntracked()
+	if cur == "" {
+		return
+	}
+	tabs := append([]OpenFileTab(nil), s.OpenFiles.GetUntracked()...)
+	for i := range tabs {
+		if tabs[i].Path == cur {
+			tabs[i].Content = next
+			s.OpenFiles.Set(tabs)
+			return
+		}
+	}
+}
+
+// CloseOpenFile closes a single tab in the multi-tab editor.
+func (s *AppState) CloseOpenFile(relPath string) {
+	tabs := s.OpenFiles.GetUntracked()
+	next := make([]OpenFileTab, 0, len(tabs))
+	for _, t := range tabs {
+		if t.Path != relPath {
+			next = append(next, t)
+		}
+	}
+	s.OpenFiles.Set(next)
+	if s.OpenFilePath.GetUntracked() == relPath {
+		if len(next) > 0 {
+			last := next[len(next)-1]
+			s.OpenFilePath.Set(last.Path)
+			s.OpenFileLang.Set(last.Language)
+			s.OpenFileContent.Set(last.Content)
+			s.OpenFileOriginal.Set(last.Original)
+		} else {
+			s.OpenFilePath.Set("")
+			s.OpenFileLang.Set("plaintext")
+			s.OpenFileContent.Set("")
+			s.OpenFileOriginal.Set("")
+		}
+	}
 }
 
 // SaveOpenFile writes the currently open editor file back to the daemon.
@@ -952,10 +1158,205 @@ func (s *AppState) SaveOpenFile() {
 		}
 		s.Scope.Post(func() {
 			s.OpenFileOriginal.Set(content)
+			tabs := append([]OpenFileTab(nil), s.OpenFiles.GetUntracked()...)
+			for i := range tabs {
+				if tabs[i].Path == rel {
+					tabs[i].Content = content
+					tabs[i].Original = content
+					break
+				}
+			}
+			s.OpenFiles.Set(tabs)
 			s.NotifyInfo("Saved " + rel)
 		})
 		s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 	}()
+}
+
+// SaveAllOpenFiles saves every dirty open tab to the daemon.
+func (s *AppState) SaveAllOpenFiles() {
+	cl := s.Client()
+	ws := s.SelectedWorkspace()
+	if cl == nil || ws == nil {
+		return
+	}
+	tabs := append([]OpenFileTab(nil), s.OpenFiles.GetUntracked()...)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		savedCount := 0
+		for i := range tabs {
+			if !tabs[i].Dirty() {
+				continue
+			}
+			if err := cl.WriteFile(ctx, ws.Cwd, tabs[i].Path, tabs[i].Content); err != nil {
+				s.Scope.Post(func() { s.NotifyError(err.Error()) })
+				return
+			}
+			tabs[i].Original = tabs[i].Content
+			savedCount++
+		}
+		if savedCount == 0 {
+			return
+		}
+		s.Scope.Post(func() {
+			s.OpenFiles.Set(tabs)
+			if cur := s.OpenFilePath.GetUntracked(); cur != "" {
+				for _, t := range tabs {
+					if t.Path == cur {
+						s.OpenFileOriginal.Set(t.Original)
+						break
+					}
+				}
+			}
+			s.NotifyInfo(fmt.Sprintf("Saved %d file(s)", savedCount))
+		})
+		s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+	}()
+}
+
+// KillTerminal destroys a terminal on the daemon and releases local PTY buffers.
+func (s *AppState) KillTerminal(id string) {
+	cl := s.Client()
+	s.mu.Lock()
+	lt := s.liveTerms[id]
+	delete(s.liveTerms, id)
+	s.mu.Unlock()
+	if lt != nil {
+		if lt.Session != nil {
+			_ = lt.Session.Close()
+		}
+		if lt.Conn != nil {
+			_ = lt.Conn.Close()
+		}
+	}
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = cl.KillTerminal(ctx, id)
+		s.Scope.Post(func() {
+			next := make([]protocol.TerminalInfo, 0)
+			for _, t := range s.Terminals.GetUntracked() {
+				if t.ID != id {
+					next = append(next, t)
+				}
+			}
+			s.Terminals.Set(next)
+			if s.ActiveTerminalID.GetUntracked() == id {
+				if len(next) > 0 {
+					s.ActiveTerminalID.Set(next[0].ID)
+				} else {
+					s.ActiveTerminalID.Set("")
+				}
+			}
+		})
+	}()
+}
+
+// AttachLocalFile uploads a local file via binary file transfer into the workspace and queues it as a prompt attachment.
+func (s *AppState) AttachLocalFile(absPath string) {
+	cl := s.Client()
+	ws := s.SelectedWorkspace()
+	if cl == nil || ws == nil || absPath == "" {
+		return
+	}
+	go func() {
+		data, err := os.ReadFile(absPath)
+		if err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		name := filepath.Base(absPath)
+		mimeType := mime.TypeByExtension(filepath.Ext(name))
+		if mimeType == "" {
+			mimeType = "application/octet-stream"
+		}
+		relUpload := filepath.ToSlash(filepath.Join(".kaji", "uploads", name))
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := cl.UploadFile(ctx, ws.Cwd, relUpload, mimeType, data); err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		attType := "uploaded_file"
+		if strings.HasPrefix(mimeType, "image/") {
+			attType = "image"
+		}
+		att := protocol.AgentAttachment{
+			Type:     attType,
+			Name:     name,
+			MimeType: mimeType,
+			Path:     relUpload,
+		}
+		if strings.HasPrefix(mimeType, "image/") && len(data) <= 512*1024 {
+			att.Data = base64.StdEncoding.EncodeToString(data)
+		}
+		s.Scope.Post(func() {
+			cur := append([]protocol.AgentAttachment(nil), s.PendingAttachments.GetUntracked()...)
+			cur = append(cur, att)
+			s.PendingAttachments.Set(cur)
+		})
+	}()
+}
+
+func (s *AppState) RemoveAttachment(path string) {
+	cur := s.PendingAttachments.GetUntracked()
+	next := make([]protocol.AgentAttachment, 0, len(cur))
+	for _, a := range cur {
+		if a.Path != path {
+			next = append(next, a)
+		}
+	}
+	s.PendingAttachments.Set(next)
+}
+
+// LoadScheduleRuns fetches execution history for a schedule into ScheduleRuns.
+func (s *AppState) LoadScheduleRuns(scheduleID string) {
+	cl := s.Client()
+	if cl == nil || scheduleID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		runs, err := cl.ScheduleRuns(ctx, scheduleID, 30)
+		if err != nil {
+			return
+		}
+		s.Scope.Post(func() { s.ScheduleRuns.Set(runs) })
+	}()
+}
+
+// RemoveHost removes a non-local host from the persisted host list.
+func (s *AppState) RemoveHost(id string) {
+	cur := s.Hosts.GetUntracked()
+	next := make([]HostEntry, 0, len(cur))
+	for _, h := range cur {
+		if h.ID == id && !h.IsLocal {
+			continue
+		}
+		next = append(next, h)
+	}
+	s.Hosts.Set(next)
+	s.persistRemoteHosts(next)
+	if s.ActiveHostID.GetUntracked() == id && len(next) > 0 {
+		go s.ConnectHost(next[0])
+	}
+}
+
+func (s *AppState) persistRemoteHosts(all []HostEntry) {
+	var remote []HostEntry
+	for _, h := range all {
+		if !h.IsLocal {
+			remote = append(remote, h)
+		}
+	}
+	if b, err := json.Marshal(remote); err == nil {
+		_ = s.RemoteHostsPref.Set(string(b))
+	}
 }
 
 // CreateAndAttachTerminal spawns a PTY terminal on the daemon and opens a live NSGo terminal.Session over it.
@@ -995,9 +1396,19 @@ func (s *AppState) AttachTerminal(info protocol.TerminalInfo) {
 		s.Scope.Post(func() { s.ActiveTerminalID.Set(info.ID) })
 		return
 	}
+	if s.attachingTerms[info.ID] {
+		s.mu.Unlock()
+		return
+	}
+	s.attachingTerms[info.ID] = true
 	s.mu.Unlock()
 
 	go func() {
+		defer func() {
+			s.mu.Lock()
+			delete(s.attachingTerms, info.ID)
+			s.mu.Unlock()
+		}()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		tc, err := cl.OpenTerminalConn(ctx, info.ID)
@@ -1077,6 +1488,7 @@ func (s *AppState) AddHostFromPairing(input, customName string) error {
 	hosts := append([]HostEntry(nil), s.Hosts.GetUntracked()...)
 	hosts = append(hosts, host)
 	s.Hosts.Set(hosts)
+	s.persistRemoteHosts(hosts)
 	go s.ConnectHost(host)
 	return nil
 }

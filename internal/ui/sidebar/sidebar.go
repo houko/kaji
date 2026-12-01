@@ -127,9 +127,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 				},
 			},
 
-			// Filter bar
+			// Filter bar + Show Archived toggle
 			core.View{
-				Style: core.Style{Padding: core.Symmetric(4, 10), FlexShrink: core.NoShrink},
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(4, 10), FlexShrink: core.NoShrink},
 				Children: []core.Node{
 					ui.Input{
 						TestID:          "sidebar-filter",
@@ -137,6 +137,15 @@ func (v View) Render(cx *core.Scope) core.Node {
 						OnChange:        app.SidebarFilter.Set,
 						PlaceholderFunc: func() string { return locales.SidebarFilterPlaceholder(cx) },
 						LabelFunc:       func() string { return locales.SidebarFilterPlaceholder(cx) },
+						Style:           core.Style{FlexGrow: 1, Height: core.Pt(30)},
+					},
+					ui.IconButton{
+						TestID:    "btn-toggle-archived",
+						Icon:      lucide.Archive,
+						Size:      28,
+						Selected:  app.ShowArchived.Get,
+						LabelFunc: func() string { return locales.SidebarArchived(cx) },
+						OnPress:   func() { app.ShowArchived.Update(func(v bool) bool { return !v }) },
 					},
 				},
 			},

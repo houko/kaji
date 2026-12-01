@@ -107,10 +107,11 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 				},
 				Children: []core.Node{
 					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap},
 						Children: []core.Node{
 							ui.Select[protocol.CheckoutDiffMode]{
 								TestID: "diff-mode-select",
+								Style:  core.Style{Width: core.Pt(124), Height: core.Pt(28), FontSize: 12},
 								Value:  app.DiffMode.Get,
 								OnChange: func(m protocol.CheckoutDiffMode) {
 									app.DiffMode.Set(m)
@@ -137,9 +138,10 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap},
 						Children: []core.Node{
 							ui.Button{
+								TestID:   "diff-stage-all",
 								TextFunc: func() string { return locales.DiffStageAll(cx) },
 								Variant:  ui.ButtonOutline,
 								Size:     ui.SizeSmall,
@@ -148,7 +150,20 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 									if cl == nil {
 										return
 									}
-									runGitOp(func(ctx context.Context, cwd string) error { return cl.StageFiles(ctx, cwd, nil) }, "Staged all changes")
+									runGitOp(func(ctx context.Context, cwd string) error { return cl.StageFiles(ctx, cwd, nil) }, locales.DiffStageAll(cx))
+								},
+							},
+							ui.Button{
+								TestID:   "diff-unstage-all",
+								TextFunc: func() string { return locales.DiffUnstageAll(cx) },
+								Variant:  ui.ButtonOutline,
+								Size:     ui.SizeSmall,
+								OnPress: func() {
+									cl := app.Client()
+									if cl == nil {
+										return
+									}
+									runGitOp(func(ctx context.Context, cwd string) error { return cl.UnstageFiles(ctx, cwd, nil) }, locales.DiffUnstageAll(cx))
 								},
 							},
 							core.Show{
@@ -253,7 +268,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 									core.View{
 										Style: core.Style{Direction: core.Row, Gap: 6, Padding: core.Symmetric(6, 12)},
 										Children: []core.Node{
-											core.Each(app.DiffFiles.Get, func(f protocol.CheckoutDiffFile) string { return f.Path },
+											core.Each(app.DiffFiles.Get, func(f protocol.CheckoutDiffFile) string { return fmt.Sprintf("%v:%s", f.Staged, f.Path) },
 												func(cx *core.Scope, item func() protocol.CheckoutDiffFile, _ func() int) core.Node {
 													sel := func() bool {
 														sf := selectedFile.Get()
@@ -288,6 +303,90 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 												}),
 										},
 									},
+								},
+							},
+
+							// Selected file quick actions: Stage / Unstage / Discard
+							core.Show{
+								When: func() bool { return selectedFile.Get() != nil },
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{
+											Direction:      core.Row,
+											AlignItems:     core.AlignCenter,
+											JustifyContent: core.JustifySpaceBetween,
+											Padding:        core.Symmetric(5, 12),
+											Borders:        core.Edges{Bottom: 1},
+											Gap:            8,
+											FlexShrink:     core.NoShrink,
+										},
+										StyleFunc: func() core.Style {
+											return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+										},
+										Children: []core.Node{
+											core.Text{
+												ContentFunc: func() string {
+													if sf := selectedFile.Get(); sf != nil {
+														return sf.Path
+													}
+													return ""
+												},
+												MaxLines:  1,
+												Style:     core.Style{FontFamily: ui.Mono, FontSize: 12, FlexShrink: core.Shrink(1)},
+												StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
+											},
+											core.View{
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
+												Children: []core.Node{
+													ui.Button{
+														TestID:   "diff-stage-file",
+														TextFunc: func() string { return locales.DiffStageFile(cx) },
+														Variant:  ui.ButtonOutline,
+														Size:     ui.SizeSmall,
+														OnPress: func() {
+															cl := app.Client()
+															sf := selectedFile.GetUntracked()
+															if cl == nil || sf == nil {
+																return
+															}
+															p := sf.Path
+															runGitOp(func(ctx context.Context, cwd string) error { return cl.StageFiles(ctx, cwd, []string{p}) }, "")
+														},
+													},
+													ui.Button{
+														TestID:   "diff-unstage-file",
+														TextFunc: func() string { return locales.DiffUnstageFile(cx) },
+														Variant:  ui.ButtonOutline,
+														Size:     ui.SizeSmall,
+														OnPress: func() {
+															cl := app.Client()
+															sf := selectedFile.GetUntracked()
+															if cl == nil || sf == nil {
+																return
+															}
+															p := sf.Path
+															runGitOp(func(ctx context.Context, cwd string) error { return cl.UnstageFiles(ctx, cwd, []string{p}) }, "")
+														},
+													},
+													ui.Button{
+														TestID:   "diff-discard-file",
+														TextFunc: func() string { return locales.DiffDiscard(cx) },
+														Variant:  ui.ButtonGhost,
+														Size:     ui.SizeSmall,
+														OnPress: func() {
+															cl := app.Client()
+															sf := selectedFile.GetUntracked()
+															if cl == nil || sf == nil {
+																return
+															}
+															p := sf.Path
+															runGitOp(func(ctx context.Context, cwd string) error { return cl.DiscardFiles(ctx, cwd, []string{p}) }, "")
+														},
+													},
+												},
+											},
+										},
+									}
 								},
 							},
 
@@ -406,15 +505,34 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 											}
 											return core.View{
 												Style: core.Style{
-													Padding:      core.Symmetric(6, 10),
-													CornerRadius: 6,
-													BorderWidth:  1,
+													Direction:      core.Row,
+													AlignItems:     core.AlignCenter,
+													JustifyContent: core.JustifySpaceBetween,
+													Gap:            8,
+													Padding:        core.Symmetric(6, 10),
+													CornerRadius:   6,
+													BorderWidth:    1,
 												},
 												StyleFunc: func() core.Style {
 													return core.Style{Background: colors.Raised(), BorderColor: colors.Border()}
 												},
 												Children: []core.Node{
 													ui.Text(text, 12.5, ui.Regular, colors.Text),
+													ui.IconButton{
+														Icon:  lucide.Trash,
+														Size:  18,
+														Label: locales.ActionDelete(cx),
+														OnPress: func() {
+															cur := app.ReviewComments.GetUntracked()
+															next := make([]state.ReviewDraftComment, 0, len(cur))
+															for _, c := range cur {
+																if c.ID != a.ID {
+																	next = append(next, c)
+																}
+															}
+															app.ReviewComments.Set(next)
+														},
+													},
 												},
 											}
 										},

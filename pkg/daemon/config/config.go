@@ -212,8 +212,12 @@ func (m *Manager) PairingOffer(listenAddr string) protocol.PairingOffer {
 		DaemonPublicKey:  relay.EncodeKeyBase64(m.keypair.PublicKey),
 		RequireProtected: m.config.RequireProtected,
 	}
-	if m.config.RelayEnabled && m.config.RelayURL != "" {
-		offer.RelayURL = m.config.RelayURL
+	if m.config.RelayEnabled {
+		if m.config.RelayURL != "" {
+			offer.RelayURL = m.config.RelayURL
+		} else {
+			offer.RelayURL = "ws://" + listenAddr + "/relay/ws"
+		}
 	}
 	return offer
 }

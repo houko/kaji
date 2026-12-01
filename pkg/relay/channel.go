@@ -120,6 +120,9 @@ func DecodePairingURL(input string) (protocol.PairingOffer, error) {
 		return protocol.PairingOffer{}, fmt.Errorf("unsupported pairing scheme %q", u.Scheme)
 	}
 	encoded := u.Query().Get("offer")
+	if encoded == "" && strings.HasPrefix(u.Fragment, "offer=") {
+		encoded = strings.TrimPrefix(u.Fragment, "offer=")
+	}
 	if encoded == "" {
 		return protocol.PairingOffer{}, errors.New("missing offer query parameter")
 	}
@@ -133,6 +136,32 @@ func DecodePairingURL(input string) (protocol.PairingOffer, error) {
 	var offer protocol.PairingOffer
 	if err := json.Unmarshal(raw, &offer); err != nil {
 		return protocol.PairingOffer{}, fmt.Errorf("unmarshal pairing offer: %w", err)
+	}
+	// Also tolerate Paseo v2 offer field names (daemonPublicKeyB64 / relay.endpoint).
+	if offer.DaemonPublicKey == "" {
+		var v2 struct {
+			DaemonPublicKeyB64 string `json:"daemonPublicKeyB64"`
+			Relay              *struct {
+				Endpoint string `json:"endpoint"`
+				UseTLS   bool   `json:"useTls"`
+			} `json:"relay"`
+		}
+		if json.Unmarshal(raw, &v2) == nil {
+			if v2.DaemonPublicKeyB64 != "" {
+				offer.DaemonPublicKey = v2.DaemonPublicKeyB64
+			}
+			if v2.Relay != nil && v2.Relay.Endpoint != "" && offer.RelayURL == "" {
+				scheme := "ws://"
+				if v2.Relay.UseTLS {
+					scheme = "wss://"
+				}
+				if strings.Contains(v2.Relay.Endpoint, "://") {
+					offer.RelayURL = v2.Relay.Endpoint
+				} else {
+					offer.RelayURL = scheme + v2.Relay.Endpoint
+				}
+			}
+		}
 	}
 	return offer, nil
 }

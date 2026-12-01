@@ -19,7 +19,10 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	prTitle := core.NewSignal(cx, "")
 	prBody := core.NewSignal(cx, "")
+	prDraft := core.NewSignal(cx, false)
 	showPRForm := core.NewSignal(cx, false)
+	showNewBranch := core.NewSignal(cx, false)
+	newBranchName := core.NewSignal(cx, "")
 	selection := ui.NewSelection(cx, false)
 
 	refresh := func() {
@@ -85,11 +88,12 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 				},
 				Children: []core.Node{
 					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap},
 						Children: []core.Node{
 							ui.Icon(lucide.GitBranch, 15, colors.Muted),
 							ui.Select[string]{
 								TestID: "git-branch-select",
+								Style:  core.Style{Width: core.Pt(148), Height: core.Pt(28), FontSize: 12},
 								Value: func() string {
 									if st := app.CheckoutStatus.Get(); st != nil {
 										return st.Branch
@@ -109,7 +113,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 											app.Scope.Post(func() { app.NotifyError(err.Error()) })
 											return
 										}
-										app.Scope.Post(func() { app.NotifyInfo("Switched to " + branch) })
+										app.Scope.Post(func() { app.NotifyInfo(branch) })
 										refresh()
 									}()
 								},
@@ -122,11 +126,40 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 									return out
 								},
 							},
+							ui.IconButton{
+								TestID:    "git-new-branch-btn",
+								Icon:      lucide.Plus,
+								Size:      26,
+								LabelFunc: func() string { return locales.GitNewBranch(cx) },
+								OnPress:   func() { showNewBranch.Update(func(v bool) bool { return !v }) },
+							},
 						},
 					},
 					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap},
 						Children: []core.Node{
+							ui.Button{
+								Text:    "Stash",
+								Icon:    lucide.Archive,
+								Variant: ui.ButtonOutline,
+								Size:    ui.SizeSmall,
+								OnPress: func() {
+									cl := app.Client()
+									ws := app.SelectedWorkspace()
+									if cl == nil || ws == nil {
+										return
+									}
+									go func() {
+										ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+										defer cancel()
+										if _, err := cl.Stash(ctx, ws.Cwd, "push", ""); err != nil {
+											app.Scope.Post(func() { app.NotifyError(err.Error()) })
+											return
+										}
+										refresh()
+									}()
+								},
+							},
 							ui.Button{
 								TextFunc: func() string { return locales.GitPull(cx) },
 								Icon:     lucide.ArrowDown,
@@ -182,6 +215,66 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
+				},
+			},
+
+			// New branch inline form
+			core.Show{
+				When: showNewBranch.Get,
+				Then: func(cx *core.Scope) core.Node {
+					createBranch := func() {
+						cl := app.Client()
+						ws := app.SelectedWorkspace()
+						name := strings.TrimSpace(newBranchName.GetUntracked())
+						if cl == nil || ws == nil || name == "" {
+							return
+						}
+						newBranchName.Set("")
+						showNewBranch.Set(false)
+						go func() {
+							ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+							defer cancel()
+							if err := cl.SwitchBranch(ctx, ws.Cwd, name, true); err != nil {
+								app.Scope.Post(func() { app.NotifyError(err.Error()) })
+								return
+							}
+							refresh()
+						}()
+					}
+					return core.View{
+						Style: core.Style{
+							Direction:  core.Row,
+							AlignItems: core.AlignCenter,
+							Gap:        6,
+							Padding:    core.Symmetric(6, 12),
+							Borders:    core.Edges{Bottom: 1},
+							FlexShrink: core.NoShrink,
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+						},
+						Children: []core.Node{
+							ui.Input{
+								Value:       newBranchName.Get,
+								OnChange:    newBranchName.Set,
+								Placeholder: "feat/new-branch",
+								OnSubmit:    func(string) { createBranch() },
+								Style:       core.Style{FlexGrow: 1, Height: core.Pt(28)},
+							},
+							ui.Button{
+								TextFunc: func() string { return locales.ActionCreate(cx) },
+								Variant:  ui.ButtonPrimary,
+								Size:     ui.SizeSmall,
+								OnPress:  createBranch,
+							},
+							ui.Button{
+								TextFunc: func() string { return locales.ActionCancel(cx) },
+								Variant:  ui.ButtonGhost,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { showNewBranch.Set(false) },
+							},
+						},
+					}
 				},
 			},
 
@@ -270,6 +363,11 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 										Children: []core.Node{
 											ui.Input{Value: prTitle.Get, OnChange: prTitle.Set, Placeholder: "Pull request title", Label: "PR title"},
 											ui.Input{Value: prBody.Get, OnChange: prBody.Set, Multiline: true, Placeholder: "Describe your changes...", Label: "PR body"},
+											ui.Checkbox{
+												Checked:  prDraft.Get,
+												OnChange: prDraft.Set,
+												Label:    "Draft PR",
+											},
 											core.View{
 												Style: core.Style{Direction: core.Row, Gap: 6},
 												Children: []core.Node{
@@ -285,6 +383,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 															}
 															title := strings.TrimSpace(prTitle.GetUntracked())
 															body := prBody.GetUntracked()
+															draft := prDraft.GetUntracked()
 															if title == "" {
 																app.NotifyError("Enter a PR title")
 																return
@@ -292,7 +391,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 															go func() {
 																ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 																defer cancel()
-																if _, err := cl.CreatePR(ctx, ws.Cwd, title, body, ws.BaseBranch, false); err != nil {
+																if _, err := cl.CreatePR(ctx, ws.Cwd, title, body, ws.BaseBranch, draft); err != nil {
 																	app.Scope.Post(func() { app.NotifyError(err.Error()) })
 																	return
 																}

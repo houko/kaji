@@ -121,6 +121,8 @@ const (
 	MsgCheckoutPushResp     = "checkout.push.response"
 	MsgCheckoutPullReq      = "checkout.pull.request"
 	MsgCheckoutPullResp     = "checkout.pull.response"
+	MsgCheckoutStashReq     = "checkout.stash.request"
+	MsgCheckoutStashResp    = "checkout.stash.response"
 	MsgCheckoutPRCreateReq  = "checkout.forge.pr.create.request"
 	MsgCheckoutPRCreateResp = "checkout.forge.pr.create.response"
 	MsgCheckoutPRMergeReq   = "checkout.forge.pr.merge.request"

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/yldm/kaji/pkg/protocol"
@@ -219,19 +220,71 @@ func (c *ClaudeProvider) ListSessions(ctx context.Context, cwd string) ([]protoc
 				continue
 			}
 			sid := strings.TrimSuffix(f.Name(), ".jsonl")
+			fullPath := filepath.Join(root, dir.Name(), f.Name())
+			sessionCwd, title := readClaudeSessionMeta(fullPath)
+			if sessionCwd == "" {
+				sessionCwd = strings.ReplaceAll(dir.Name(), "-", string(filepath.Separator))
+			}
+			if cwd != "" && filepath.Clean(sessionCwd) != filepath.Clean(cwd) {
+				continue
+			}
+			if title == "" {
+				title = "Claude session " + sid[:min(8, len(sid))]
+			}
 			out = append(out, protocol.ProviderSessionSummary{
 				Provider:  "claude",
 				SessionID: sid,
-				Cwd:       dir.Name(),
-				Title:     "Claude session " + sid[:min(8, len(sid))],
+				Cwd:       sessionCwd,
+				Title:     title,
 				UpdatedAt: info.ModTime().UTC(),
 			})
-			if len(out) >= 30 {
-				return out, nil
-			}
 		}
 	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].UpdatedAt.After(out[j].UpdatedAt)
+	})
+	if len(out) > 30 {
+		out = out[:30]
+	}
 	return out, nil
+}
+
+func readClaudeSessionMeta(path string) (cwd string, title string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", ""
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 32*1024), 512*1024)
+	for lines := 0; lines < 25 && sc.Scan(); lines++ {
+		var row map[string]any
+		if json.Unmarshal(sc.Bytes(), &row) != nil {
+			continue
+		}
+		if cwd == "" {
+			if c, _ := row["cwd"].(string); c != "" {
+				cwd = c
+			}
+		}
+		if title == "" {
+			if typ, _ := row["type"].(string); typ == "user" {
+				if msg, ok := row["message"].(map[string]any); ok {
+					txt := strings.TrimSpace(stringifyToolContent(msg["content"]))
+					if txt != "" {
+						if len(txt) > 72 {
+							txt = txt[:72] + "…"
+						}
+						title = txt
+					}
+				}
+			}
+		}
+		if cwd != "" && title != "" {
+			break
+		}
+	}
+	return cwd, title
 }
 
 func normalizeToolDetail(name string, input map[string]any) *protocol.ToolCallDetail {

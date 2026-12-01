@@ -431,12 +431,22 @@ func (s *Service) Unstage(ctx context.Context, cwd string, paths []string) error
 
 func (s *Service) Discard(ctx context.Context, cwd string, paths []string) error {
 	if len(paths) == 0 {
-		_, err := runGit(ctx, cwd, "checkout", "--", ".")
-		return err
+		if _, err := runGit(ctx, cwd, "checkout", "--", "."); err != nil {
+			return err
+		}
+		_, _ = runGit(ctx, cwd, "clean", "-fd")
+		return nil
 	}
-	args := append([]string{"checkout", "--"}, paths...)
-	_, err := runGit(ctx, cwd, args...)
-	return err
+	var firstErr error
+	for _, p := range paths {
+		if _, err := runGit(ctx, cwd, "checkout", "--", p); err != nil {
+			// Untracked file: remove with git clean instead.
+			if _, cleanErr := runGit(ctx, cwd, "clean", "-fd", "--", p); cleanErr != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	return firstErr
 }
 
 func (s *Service) Commit(ctx context.Context, cwd, message string) error {
@@ -448,13 +458,34 @@ func (s *Service) Commit(ctx context.Context, cwd, message string) error {
 }
 
 func (s *Service) Push(ctx context.Context, cwd string) error {
-	_, err := runGit(ctx, cwd, "push")
-	return err
+	if _, err := runGit(ctx, cwd, "push"); err != nil {
+		if strings.Contains(err.Error(), "no upstream") || strings.Contains(err.Error(), "set-upstream") {
+			_, err2 := runGit(ctx, cwd, "push", "-u", "origin", "HEAD")
+			return err2
+		}
+		return err
+	}
+	return nil
 }
 
 func (s *Service) Pull(ctx context.Context, cwd string) error {
 	_, err := runGit(ctx, cwd, "pull", "--ff-only")
 	return err
+}
+
+// Stash runs git stash push / pop / list.
+func (s *Service) Stash(ctx context.Context, cwd, action, message string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(action)) {
+	case "pop":
+		return runGit(ctx, cwd, "stash", "pop")
+	case "list":
+		return runGit(ctx, cwd, "stash", "list")
+	default:
+		if strings.TrimSpace(message) != "" {
+			return runGit(ctx, cwd, "stash", "push", "-u", "-m", message)
+		}
+		return runGit(ctx, cwd, "stash", "push", "-u")
+	}
 }
 
 // CreateWorktree creates a new git worktree on a new or existing branch.

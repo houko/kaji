@@ -13,8 +13,8 @@ import (
 	"github.com/yldm/kaji/locales"
 )
 
-// View renders the main Workspace surface with header chrome, multi-pane tab strip,
-// optional side-by-side split pane, and toggleable right Explorer sidebar.
+// View renders the main Workspace surface with responsive desktop/mobile header chrome,
+// multi-pane tab strip, optional side-by-side split pane, and toggleable Explorer (right sidebar on desktop, bottom sheet on mobile).
 type View struct {
 	App       *state.AppState
 	IsCompact func() bool
@@ -23,11 +23,12 @@ type View struct {
 func (v View) Render(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	app := v.App
+	paneMenuOpen := core.NewSignal(cx, false)
 
 	renderPane := func(kind state.PaneKind) core.Node {
 		switch kind {
 		case state.PaneTerminal:
-			return terminalPane(cx, app)
+			return terminalPane(cx, app, v.IsCompact)
 		case state.PaneEditor:
 			return editorPane(cx, app)
 		case state.PaneDiff:
@@ -43,6 +44,25 @@ func (v View) Render(cx *core.Scope) core.Node {
 		}
 	}
 
+	paneMeta := func(k state.PaneKind) (func() *core.SVG, func() string) {
+		switch k {
+		case state.PaneTerminal:
+			return lucide.Terminal, func() string { return locales.PaneTerminal(cx) }
+		case state.PaneEditor:
+			return lucide.FileCode, func() string { return locales.PaneEditor(cx) }
+		case state.PaneDiff:
+			return lucide.GitCompare, func() string { return locales.PaneDiff(cx) }
+		case state.PaneGit:
+			return lucide.GitBranch, func() string { return locales.PaneGit(cx) }
+		case state.PaneBrowser:
+			return lucide.Globe, func() string { return locales.PaneBrowser(cx) }
+		case state.PaneScripts:
+			return lucide.Play, func() string { return locales.PaneScripts(cx) }
+		default:
+			return lucide.MessageSquare, func() string { return locales.PaneChat(cx) }
+		}
+	}
+
 	return core.Show{
 		When: func() bool { return app.SelectedWorkspace() != nil },
 		Then: func(cx *core.Scope) core.Node {
@@ -50,94 +70,213 @@ func (v View) Render(cx *core.Scope) core.Node {
 				TestID: "workspace-surface",
 				Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 				Children: []core.Node{
-					// Top Workspace Header + Pane Tabs
-					core.View{
-						Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
-						Style: core.Style{
-							Direction:      core.Row,
-							AlignItems:     core.AlignCenter,
-							JustifyContent: core.JustifySpaceBetween,
-							Padding:        core.Symmetric(6, 12),
-							Borders:        core.Edges{Bottom: 1},
-							Gap:            8,
-							FlexShrink:     core.NoShrink,
-						},
-						StyleFunc: func() core.Style {
-							return core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-						},
-						Children: []core.Node{
-							// Left: Sidebar toggle + Workspace Title + Branch pill
-							core.View{
-								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+					// Top Workspace Header: Desktop vs Mobile Compact Chrome
+					core.Show{
+						When: v.IsCompact,
+						Then: func(cx *core.Scope) core.Node {
+							allPanes := []state.PaneKind{
+								state.PaneChat, state.PaneTerminal, state.PaneEditor,
+								state.PaneDiff, state.PaneGit, state.PaneBrowser, state.PaneScripts,
+							}
+							menuItems := make([]core.Node, 0, len(allPanes))
+							for _, k := range allPanes {
+								kind := k
+								icon, label := paneMeta(kind)
+								menuItems = append(menuItems, ui.MenuItem{
+									TestID:   "mobile-tab-" + string(kind),
+									TextFunc: label,
+									Icon:     icon,
+									OnSelect: func() {
+										paneMenuOpen.Set(false)
+										app.ActivePane.Set(kind)
+									},
+								})
+							}
+							return core.View{
+								TestID: "mobile-workspace-header",
+								Style: core.Style{
+									Direction:      core.Row,
+									AlignItems:     core.AlignCenter,
+									JustifyContent: core.JustifySpaceBetween,
+									Padding:        core.Symmetric(8, 10),
+									Borders:        core.Edges{Bottom: 1},
+									Gap:            8,
+									FlexShrink:     core.NoShrink,
+								},
+								StyleFunc: func() core.Style {
+									return core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+								},
 								Children: []core.Node{
-									ui.IconButton{
-										TestID:    "btn-toggle-sidebar",
-										Icon:      lucide.PanelLeft,
-										Size:      28,
-										LabelFunc: func() string { return locales.SidebarToggle(cx) },
-										OnPress:   func() { app.SidebarOpen.Update(func(open bool) bool { return !open }) },
-									},
-									core.Text{
-										ContentFunc: func() string {
-											if ws := app.SelectedWorkspace(); ws != nil {
-												return ws.Title
-											}
-											return ""
+									core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+										Children: []core.Node{
+											ui.IconButton{
+												TestID:    "btn-toggle-sidebar",
+												Icon:      lucide.Menu,
+												Size:      30,
+												LabelFunc: func() string { return locales.SidebarToggle(cx) },
+												OnPress:   func() { app.SidebarOpen.Update(func(open bool) bool { return !open }) },
+											},
+											core.View{
+												Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+												Children: []core.Node{
+													core.Text{
+														ContentFunc: func() string {
+															if ws := app.SelectedWorkspace(); ws != nil {
+																return ws.Title
+															}
+															return ""
+														},
+														MaxLines:  1,
+														Style:     core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold},
+														StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
+													},
+													core.Show{
+														When: func() bool {
+															st := app.CheckoutStatus.Get()
+															return st != nil && st.Branch != ""
+														},
+														Then: func(cx *core.Scope) core.Node {
+															return core.Text{
+																ContentFunc: func() string {
+																	if st := app.CheckoutStatus.Get(); st != nil {
+																		if st.Additions > 0 || st.Deletions > 0 {
+																			return fmt.Sprintf("%s  +%d -%d", st.Branch, st.Additions, st.Deletions)
+																		}
+																		return st.Branch
+																	}
+																	return ""
+																},
+																MaxLines:  1,
+																Style:     core.Style{FontSize: 11},
+																StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+															}
+														},
+													},
+												},
+											},
 										},
-										MaxLines:  1,
-										Style:     core.Style{FontSize: 14, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)},
-										StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
 									},
-									core.Show{
-										When: func() bool {
-											st := app.CheckoutStatus.Get()
-											return st != nil && st.Branch != ""
+									core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
+										Children: []core.Node{
+											ui.Menu{
+												TestID:       "mobile-pane-switcher",
+												Open:         paneMenuOpen.Get,
+												OnOpenChange: func(open bool, _ base.Reason) { paneMenuOpen.Set(open) },
+												Presentation: base.PresentSheet,
+												Trigger: ui.Button{
+													Variant: ui.ButtonSecondary,
+													Size:    ui.SizeSmall,
+													Icon: func() *core.SVG {
+														ic, _ := paneMeta(app.ActivePane.Get())
+														return ic()
+													},
+													TextFunc: func() string {
+														_, lbl := paneMeta(app.ActivePane.Get())
+														return lbl()
+													},
+												},
+												Children: menuItems,
+											},
+											ui.IconButton{
+												TestID:    "btn-toggle-explorer",
+												Icon:      lucide.PanelRight,
+												Size:      30,
+												Selected:  app.ExplorerOpen.Get,
+												LabelFunc: func() string { return locales.ExplorerToggle(cx) },
+												OnPress:   func() { app.ExplorerOpen.Update(func(open bool) bool { return !open }) },
+											},
 										},
-										Then: func(cx *core.Scope) core.Node {
-											return ui.Badge{
-												TextFunc: func() string {
-													if st := app.CheckoutStatus.Get(); st != nil {
-														if st.Additions > 0 || st.Deletions > 0 {
-															return fmt.Sprintf("%s  +%d -%d", st.Branch, st.Additions, st.Deletions)
-														}
-														return st.Branch
+									},
+								},
+							}
+						},
+						Else: func(cx *core.Scope) core.Node {
+							return core.View{
+								Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
+								Style: core.Style{
+									Direction:      core.Row,
+									AlignItems:     core.AlignCenter,
+									JustifyContent: core.JustifySpaceBetween,
+									Padding:        core.Symmetric(6, 12),
+									Borders:        core.Edges{Bottom: 1},
+									Gap:            8,
+									FlexShrink:     core.NoShrink,
+								},
+								StyleFunc: func() core.Style {
+									return core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+								},
+								Children: []core.Node{
+									// Left: Sidebar toggle + Workspace Title + Branch pill
+									core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+										Children: []core.Node{
+											ui.IconButton{
+												TestID:    "btn-toggle-sidebar",
+												Icon:      lucide.PanelLeft,
+												Size:      28,
+												LabelFunc: func() string { return locales.SidebarToggle(cx) },
+												OnPress:   func() { app.SidebarOpen.Update(func(open bool) bool { return !open }) },
+											},
+											core.Text{
+												ContentFunc: func() string {
+													if ws := app.SelectedWorkspace(); ws != nil {
+														return ws.Title
 													}
 													return ""
 												},
-											}
+												MaxLines:  1,
+												Style:     core.Style{FontSize: 14, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)},
+												StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
+											},
+											core.Show{
+												When: func() bool {
+													st := app.CheckoutStatus.Get()
+													return st != nil && st.Branch != ""
+												},
+												Then: func(cx *core.Scope) core.Node {
+													return ui.Badge{
+														TextFunc: func() string {
+															if st := app.CheckoutStatus.Get(); st != nil {
+																if st.Additions > 0 || st.Deletions > 0 {
+																	return fmt.Sprintf("%s  +%d -%d", st.Branch, st.Additions, st.Deletions)
+																}
+																return st.Branch
+															}
+															return ""
+														},
+													}
+												},
+											},
 										},
 									},
-								},
-							},
 
-							// Center: Workspace Pane Tabs
-							core.Scroll{
-								Horizontal: true,
-								NoShrink:   true,
-								Children: []core.Node{
-									core.View{
-										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
+									// Center: Workspace Pane Tabs
+									core.Scroll{
+										Horizontal: true,
+										NoShrink:   true,
 										Children: []core.Node{
-											paneTab(cx, app, state.PaneChat, lucide.MessageSquare, func() string { return locales.PaneChat(cx) }),
-											paneTab(cx, app, state.PaneTerminal, lucide.Terminal, func() string { return locales.PaneTerminal(cx) }),
-											paneTab(cx, app, state.PaneEditor, lucide.FileCode, func() string { return locales.PaneEditor(cx) }),
-											paneTab(cx, app, state.PaneDiff, lucide.GitCompare, func() string { return locales.PaneDiff(cx) }),
-											paneTab(cx, app, state.PaneGit, lucide.GitBranch, func() string { return locales.PaneGit(cx) }),
-											paneTab(cx, app, state.PaneBrowser, lucide.Globe, func() string { return locales.PaneBrowser(cx) }),
-											paneTab(cx, app, state.PaneScripts, lucide.Play, func() string { return locales.PaneScripts(cx) }),
+											core.View{
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
+												Children: []core.Node{
+													paneTab(cx, app, state.PaneChat, lucide.MessageSquare, func() string { return locales.PaneChat(cx) }),
+													paneTab(cx, app, state.PaneTerminal, lucide.Terminal, func() string { return locales.PaneTerminal(cx) }),
+													paneTab(cx, app, state.PaneEditor, lucide.FileCode, func() string { return locales.PaneEditor(cx) }),
+													paneTab(cx, app, state.PaneDiff, lucide.GitCompare, func() string { return locales.PaneDiff(cx) }),
+													paneTab(cx, app, state.PaneGit, lucide.GitBranch, func() string { return locales.PaneGit(cx) }),
+													paneTab(cx, app, state.PaneBrowser, lucide.Globe, func() string { return locales.PaneBrowser(cx) }),
+													paneTab(cx, app, state.PaneScripts, lucide.Play, func() string { return locales.PaneScripts(cx) }),
+												},
+											},
 										},
 									},
-								},
-							},
 
-							// Right: Split toggle + Explorer toggle
-							core.View{
-								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
-								Children: []core.Node{
-									core.Show{
-										When: func() bool { return !v.IsCompact() },
-										Then: func(cx *core.Scope) core.Node {
-											return ui.IconButton{
+									// Right: Split toggle + Explorer toggle
+									core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
+										Children: []core.Node{
+											ui.IconButton{
 												TestID:    "btn-split-pane",
 												Icon:      lucide.Columns2,
 												Size:      28,
@@ -149,24 +288,25 @@ func (v View) Render(cx *core.Scope) core.Node {
 														return
 													}
 													if app.ActivePane.GetUntracked() == state.PaneChat {
+														app.DiffUnified.Set(true)
 														app.SplitPane.Set(state.PaneDiff)
 													} else {
 														app.SplitPane.Set(state.PaneChat)
 													}
 												},
-											}
+											},
+											ui.IconButton{
+												TestID:    "btn-toggle-explorer",
+												Icon:      lucide.PanelRight,
+												Size:      28,
+												Selected:  app.ExplorerOpen.Get,
+												LabelFunc: func() string { return locales.ExplorerToggle(cx) },
+												OnPress:   func() { app.ExplorerOpen.Update(func(open bool) bool { return !open }) },
+											},
 										},
 									},
-									ui.IconButton{
-										TestID:    "btn-toggle-explorer",
-										Icon:      lucide.PanelRight,
-										Size:      28,
-										Selected:  app.ExplorerOpen.Get,
-										LabelFunc: func() string { return locales.ExplorerToggle(cx) },
-										OnPress:   func() { app.ExplorerOpen.Update(func(open bool) bool { return !open }) },
-									},
 								},
-							},
+							}
 						},
 					},
 
@@ -204,13 +344,31 @@ func (v View) Render(cx *core.Scope) core.Node {
 								},
 							},
 
-							// Right Explorer Sidebar
+							// Desktop Right Explorer Sidebar
 							core.Show{
 								When: func() bool { return !v.IsCompact() && app.ExplorerOpen.Get() },
 								Then: func(cx *core.Scope) core.Node {
 									return explorer.View{App: app}
 								},
 							},
+						},
+					},
+
+					// Compact/Mobile Explorer Bottom Sheet (so tapping Explorer on mobile works smoothly!)
+					core.Show{
+						When: func() bool { return v.IsCompact() && app.ExplorerOpen.Get() },
+						Then: func(cx *core.Scope) core.Node {
+							return ui.Sheet{
+								TestID:       "compact-explorer-sheet",
+								Open:         func() bool { return v.IsCompact() && app.ExplorerOpen.Get() },
+								CloseOnSwipe: true,
+								Label:        locales.ExplorerToggle(cx),
+								OnClose:      func() { app.ExplorerOpen.Set(false) },
+								Style:        core.Style{Height: core.Pct(72), Padding: core.All(core.Zero)},
+								Children: []core.Node{
+									explorer.View{App: app, FullWidth: true, OnNavigate: func() { app.ExplorerOpen.Set(false) }},
+								},
+							}
 						},
 					},
 				},
@@ -285,7 +443,7 @@ func welcomeHero(cx *core.Scope, app *state.AppState, isCompact func() bool) cor
 						Style: core.Style{Padding: core.All(12), Direction: core.Row, AlignItems: core.AlignCenter},
 						Children: []core.Node{
 							ui.IconButton{
-								Icon:      lucide.PanelLeft,
+								Icon:      lucide.Menu,
 								LabelFunc: func() string { return locales.SidebarToggle(cx) },
 								OnPress:   func() { app.SidebarOpen.Set(true) },
 							},

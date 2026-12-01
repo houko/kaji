@@ -30,6 +30,7 @@ import (
 	"github.com/yldm/kaji/pkg/daemon/store"
 	"github.com/yldm/kaji/pkg/daemon/terminal"
 	"github.com/yldm/kaji/pkg/protocol"
+	"github.com/yldm/kaji/pkg/relay"
 )
 
 const Version = "0.1.0"
@@ -55,6 +56,7 @@ type Daemon struct {
 	schedules *schedule.Runner
 	plugins   *plugins.Manager
 	mcp       *mcp.Server
+	watcher   *workspaceWatcher
 
 	httpServer *http.Server
 	listener   net.Listener
@@ -68,17 +70,24 @@ type Daemon struct {
 	closed    bool
 }
 
+type pendingFileUpload struct {
+	meta protocol.FileBeginMeta
+	buf  []byte
+}
+
 type wsClient struct {
-	id         string
-	clientID   string
-	clientType protocol.ClientType
-	conn       *websocket.Conn
-	sendCh     chan outboundFrame
-	bufBytes   int64
-	mu         sync.Mutex
-	closed     bool
-	termDetach map[string]func()
-	labelSub   bool
+	id            string
+	clientID      string
+	clientType    protocol.ClientType
+	transport     relay.Transport
+	authenticated bool
+	sendCh        chan outboundFrame
+	bufBytes      int64
+	mu            sync.Mutex
+	closed        bool
+	termDetach    map[string]func()
+	fileUploads   map[uint32]*pendingFileUpload
+	labelSub      bool
 }
 
 type outboundFrame struct {
@@ -128,6 +137,19 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.schedules = sched
 	d.mcp = mcp.NewServer(st, am, d.git)
+	if w, werr := newWorkspaceWatcher(d.git, func(cwd string, status protocol.CheckoutStatus) {
+		d.broadcastSessionEvent(protocol.MsgCheckoutStatusEvent, map[string]any{
+			"cwd":    cwd,
+			"status": status,
+		})
+	}); werr == nil {
+		d.watcher = w
+		if existingWS, err := st.ListWorkspaces(false); err == nil {
+			for _, ws := range existingWS {
+				d.watcher.Watch(ws.Cwd)
+			}
+		}
+	}
 
 	d.unsubAg = am.Subscribe("daemon-ws-hub", agent.Listener{
 		OnAgentUpdate: func(snap protocol.AgentSnapshot) {
@@ -158,8 +180,9 @@ func Start(opts Options) (*Daemon, error) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", d.handleWS)
+	mux.HandleFunc("/relay/ws", d.handleRelayWS)
 	mux.HandleFunc("/health", d.handleHealth)
-	mux.Handle("/mcp/agents", d.mcp)
+	mux.Handle("/mcp/agents", d.authMiddleware(d.mcp))
 	if opts.WebUIHandler != nil {
 		mux.Handle("/", opts.WebUIHandler)
 	} else {
@@ -192,6 +215,12 @@ func (d *Daemon) Addr() string { return d.listenAddr }
 // WSURL returns the WebSocket endpoint URL for local clients.
 func (d *Daemon) WSURL() string { return "ws://" + d.listenAddr + "/ws" }
 
+// RelayWSURL returns the Noise NK E2EE WebSocket relay ingress endpoint URL.
+func (d *Daemon) RelayWSURL() string { return "ws://" + d.listenAddr + "/relay/ws" }
+
+// PublicKeyBase64 returns the daemon's X25519 static public key encoded as standard base64.
+func (d *Daemon) PublicKeyBase64() string { return relay.EncodeKeyBase64(d.cfgMgr.KeyPair().PublicKey) }
+
 // ServerID returns the daemon's stable server identifier.
 func (d *Daemon) ServerID() string { return d.cfgMgr.ServerID() }
 
@@ -210,6 +239,9 @@ func (d *Daemon) Close() {
 	d.clients = make(map[string]*wsClient)
 	d.mu.Unlock()
 
+	if d.watcher != nil {
+		d.watcher.Close()
+	}
 	if d.unsubAg != nil {
 		d.unsubAg()
 	}
@@ -253,6 +285,25 @@ func (d *Daemon) handleIndex(w http.ResponseWriter, r *http.Request) {
 	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><title>Kaji Daemon</title></head><body style="font-family:system-ui;padding:32px"><h1>Kaji Daemon v%s</h1><p>Server ID: <code>%s</code></p><p>WebSocket endpoint: <code>%s</code></p><p>MCP endpoint: <code>/mcp/agents</code></p></body></html>`, Version, d.cfgMgr.ServerID(), d.WSURL())
 }
 
+func (d *Daemon) authMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if d.cfgMgr.Config().PasswordHash != "" {
+			token := strings.TrimSpace(r.Header.Get("X-Kaji-Token"))
+			if token == "" {
+				auth := strings.TrimSpace(r.Header.Get("Authorization"))
+				if strings.HasPrefix(strings.ToLower(auth), "bearer ") {
+					token = strings.TrimSpace(auth[7:])
+				}
+			}
+			if !d.cfgMgr.VerifyPassword(token) {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (d *Daemon) handleWS(w http.ResponseWriter, r *http.Request) {
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		InsecureSkipVerify: true,
@@ -261,12 +312,35 @@ func (d *Daemon) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn.SetReadLimit(16 * 1024 * 1024)
+	d.serveTransport(r.Context(), relay.RawTransport{Conn: conn})
+}
 
+func (d *Daemon) handleRelayWS(w http.ResponseWriter, r *http.Request) {
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+		InsecureSkipVerify: true,
+	})
+	if err != nil {
+		return
+	}
+	conn.SetReadLimit(16 * 1024 * 1024)
+	hctx, hcancel := context.WithTimeout(r.Context(), 15*time.Second)
+	st, err := relay.HandshakeServer(hctx, conn, d.cfgMgr.KeyPair())
+	hcancel()
+	if err != nil {
+		_ = conn.Close(websocket.StatusPolicyViolation, "e2ee handshake failed")
+		return
+	}
+	d.serveTransport(r.Context(), st)
+}
+
+func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Transport) {
 	client := &wsClient{
-		id:         "sock-" + uuid.NewString()[:8],
-		conn:       conn,
-		sendCh:     make(chan outboundFrame, 256),
-		termDetach: make(map[string]func()),
+		id:            "sock-" + uuid.NewString()[:8],
+		transport:     transport,
+		authenticated: d.cfgMgr.Config().PasswordHash == "",
+		sendCh:        make(chan outboundFrame, 256),
+		termDetach:    make(map[string]func()),
+		fileUploads:   make(map[uint32]*pendingFileUpload),
 	}
 
 	d.mu.Lock()
@@ -280,7 +354,7 @@ func (d *Daemon) handleWS(w http.ResponseWriter, r *http.Request) {
 		client.close()
 	}()
 
-	ctx, cancel := context.WithCancel(r.Context())
+	ctx, cancel := context.WithCancel(parentCtx)
 	defer cancel()
 
 	// Dedicated writer goroutine enforces serialized writes.
@@ -294,7 +368,7 @@ func (d *Daemon) handleWS(w http.ResponseWriter, r *http.Request) {
 			}
 			client.mu.Unlock()
 			wctx, wcancel := context.WithTimeout(ctx, 15*time.Second)
-			err := conn.Write(wctx, frame.msgType, frame.data)
+			err := transport.Write(wctx, frame.msgType, frame.data)
 			wcancel()
 			if err != nil {
 				return
@@ -303,11 +377,15 @@ func (d *Daemon) handleWS(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	for {
-		msgType, data, err := conn.Read(ctx)
+		msgType, data, err := transport.Read(ctx)
 		if err != nil {
 			return
 		}
 		if msgType == websocket.MessageBinary {
+			if !client.isAuthenticated() {
+				_ = transport.Close(websocket.StatusPolicyViolation, "unauthorized")
+				return
+			}
 			d.handleBinaryFrame(client, data)
 			continue
 		}
@@ -318,11 +396,21 @@ func (d *Daemon) handleWS(w http.ResponseWriter, r *http.Request) {
 		switch env.Type {
 		case protocol.EnvelopeHello:
 			if !d.cfgMgr.VerifyPassword(env.AuthToken) {
-				_ = conn.Close(websocket.StatusPolicyViolation, "unauthorized")
+				rejected, _ := json.Marshal(protocol.Envelope{
+					Type:    protocol.EnvelopeStatus,
+					Payload: json.RawMessage(`{"status":"hello.rejected","error":"invalid authentication token"}`),
+				})
+				wctx, wcancel := context.WithTimeout(ctx, 2*time.Second)
+				_ = transport.Write(wctx, websocket.MessageText, rejected)
+				wcancel()
+				_ = transport.Close(websocket.StatusPolicyViolation, "unauthorized")
 				return
 			}
+			client.mu.Lock()
+			client.authenticated = true
 			client.clientID = env.ClientID
 			client.clientType = env.ClientType
+			client.mu.Unlock()
 			d.sendServerInfo(client)
 		case protocol.EnvelopePing:
 			pong, _ := json.Marshal(protocol.Envelope{
@@ -331,6 +419,10 @@ func (d *Daemon) handleWS(w http.ResponseWriter, r *http.Request) {
 			})
 			client.enqueue(websocket.MessageText, pong)
 		case protocol.EnvelopeSession:
+			if !client.isAuthenticated() {
+				_ = transport.Close(websocket.StatusPolicyViolation, "unauthorized")
+				return
+			}
 			var sm protocol.SessionMessage
 			if err := json.Unmarshal(env.Payload, &sm); err != nil {
 				continue
@@ -338,6 +430,12 @@ func (d *Daemon) handleWS(w http.ResponseWriter, r *http.Request) {
 			go d.handleSessionRPC(ctx, client, sm)
 		}
 	}
+}
+
+func (c *wsClient) isAuthenticated() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.authenticated
 }
 
 func (c *wsClient) enqueue(msgType websocket.MessageType, data []byte) {
@@ -350,7 +448,7 @@ func (c *wsClient) enqueue(msgType websocket.MessageType, data []byte) {
 		c.closed = true
 		close(c.sendCh)
 		c.mu.Unlock()
-		_ = c.conn.Close(websocket.StatusPolicyViolation, "outbound buffer limit exceeded")
+		_ = c.transport.Close(websocket.StatusPolicyViolation, "outbound buffer limit exceeded")
 		return
 	}
 	c.bufBytes += int64(len(data))
@@ -360,7 +458,7 @@ func (c *wsClient) enqueue(msgType websocket.MessageType, data []byte) {
 		c.closed = true
 		close(c.sendCh)
 		c.mu.Unlock()
-		_ = c.conn.Close(websocket.StatusPolicyViolation, "outbound queue full")
+		_ = c.transport.Close(websocket.StatusPolicyViolation, "outbound queue full")
 		return
 	}
 	c.mu.Unlock()
@@ -377,11 +475,12 @@ func (c *wsClient) close() {
 		detaches = append(detaches, fn)
 	}
 	c.termDetach = nil
+	c.fileUploads = nil
 	c.mu.Unlock()
 	for _, fn := range detaches {
 		fn()
 	}
-	_ = c.conn.Close(websocket.StatusNormalClosure, "closed")
+	_ = c.transport.Close(websocket.StatusNormalClosure, "closed")
 }
 
 func (d *Daemon) sendServerInfo(client *wsClient) {
@@ -474,6 +573,13 @@ func (d *Daemon) broadcastSessionEvent(eventType string, data any) {
 }
 
 func (d *Daemon) handleBinaryFrame(client *wsClient, raw []byte) {
+	if len(raw) == 0 {
+		return
+	}
+	if op := protocol.FileTransferOpcode(raw[0]); op >= protocol.FileOpBegin && op <= protocol.FileOpError {
+		d.handleFileTransferFrame(client, raw)
+		return
+	}
 	frame, err := protocol.DecodeTerminalFrame(raw)
 	if err != nil {
 		return
@@ -486,6 +592,90 @@ func (d *Daemon) handleBinaryFrame(client *wsClient, raw []byte) {
 		if err == nil {
 			_ = d.terminals.ResizeBySlot(frame.Slot, dims.Rows, dims.Cols)
 		}
+	}
+}
+
+func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
+	frame, err := protocol.DecodeFileTransferFrame(raw)
+	if err != nil {
+		return
+	}
+	sendErr := func(msg string) {
+		client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpError, frame.StreamID, []byte(msg)))
+	}
+	switch frame.Opcode {
+	case protocol.FileOpBegin:
+		var meta protocol.FileBeginMeta
+		if err := json.Unmarshal(frame.Payload, &meta); err != nil {
+			sendErr("invalid file transfer metadata")
+			return
+		}
+		if meta.Cwd == "" || meta.Path == "" {
+			sendErr("cwd and path are required")
+			return
+		}
+		if meta.Direction == "download" {
+			data, err := d.files.ReadBytes(meta.Cwd, meta.Path)
+			if err != nil {
+				sendErr(err.Error())
+				return
+			}
+			respMeta, _ := json.Marshal(protocol.FileBeginMeta{
+				Cwd:       meta.Cwd,
+				Path:      meta.Path,
+				Size:      int64(len(data)),
+				Direction: "download",
+			})
+			client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpBegin, frame.StreamID, respMeta))
+			for off := 0; off < len(data); off += protocol.FileTransferChunkSize {
+				end := min(off+protocol.FileTransferChunkSize, len(data))
+				client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpChunk, frame.StreamID, data[off:end]))
+			}
+			client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpEnd, frame.StreamID, nil))
+			return
+		}
+		if meta.Size > 16*1024*1024 {
+			sendErr("upload exceeds 16 MiB limit")
+			return
+		}
+		client.mu.Lock()
+		if client.fileUploads == nil {
+			client.fileUploads = make(map[uint32]*pendingFileUpload)
+		}
+		client.fileUploads[frame.StreamID] = &pendingFileUpload{
+			meta: meta,
+			buf:  make([]byte, 0, min(int(meta.Size), 1024*1024)),
+		}
+		client.mu.Unlock()
+
+	case protocol.FileOpChunk:
+		client.mu.Lock()
+		up := client.fileUploads[frame.StreamID]
+		if up != nil {
+			if len(up.buf)+len(frame.Payload) > 16*1024*1024 {
+				delete(client.fileUploads, frame.StreamID)
+				client.mu.Unlock()
+				sendErr("upload exceeds 16 MiB limit")
+				return
+			}
+			up.buf = append(up.buf, frame.Payload...)
+		}
+		client.mu.Unlock()
+
+	case protocol.FileOpEnd:
+		client.mu.Lock()
+		up := client.fileUploads[frame.StreamID]
+		delete(client.fileUploads, frame.StreamID)
+		client.mu.Unlock()
+		if up == nil {
+			sendErr("unknown upload stream")
+			return
+		}
+		if err := d.files.WriteBytes(up.meta.Cwd, up.meta.Path, up.buf); err != nil {
+			sendErr(err.Error())
+			return
+		}
+		client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpEnd, frame.StreamID, nil))
 	}
 }
 
@@ -858,6 +1048,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			BaseBranch string `json:"baseBranch"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
+		if d.watcher != nil {
+			d.watcher.Watch(req.Cwd)
+		}
 		st := d.git.Status(ctx, req.Cwd, req.BaseBranch)
 		d.sendSessionReply(client, protocol.MsgCheckoutStatusResp, sm.RequestID, st, nil)
 
@@ -949,6 +1142,16 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.git.Pull(ctx, req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutPullResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+
+	case protocol.MsgCheckoutStashReq:
+		var req struct {
+			Cwd     string `json:"cwd"`
+			Action  string `json:"action"`
+			Message string `json:"message"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		out, err := d.git.Stash(ctx, req.Cwd, req.Action, req.Message)
+		d.sendSessionReply(client, protocol.MsgCheckoutStashResp, sm.RequestID, map[string]string{"output": out}, err)
 
 	case protocol.MsgCheckoutPRCreateReq:
 		var req struct {
@@ -1217,6 +1420,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		})
 		if err == nil {
 			d.providers = providers.NewRegistry(saved)
+			d.agents.SetProviders(d.providers)
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, saved, err)
 
@@ -1228,8 +1432,18 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		cfg, err := d.cfgMgr.Reload()
 		if err == nil {
 			d.providers = providers.NewRegistry(cfg)
+			d.agents.SetProviders(d.providers)
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, cfg, err)
+
+	case protocol.MsgUnsubscribeReq:
+		d.sendSessionReply(client, protocol.MsgUnsubscribeResp, sm.RequestID, map[string]bool{"ok": true}, nil)
+
+	case protocol.MsgImportSessionReq:
+		var req protocol.CreateAgentRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		ag, err := d.agents.Create(req)
+		d.sendSessionReply(client, protocol.MsgImportSessionResp, sm.RequestID, ag, err)
 
 	default:
 		d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))

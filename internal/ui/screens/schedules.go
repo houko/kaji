@@ -177,6 +177,15 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 																				Style: core.Style{Direction: core.Row, Gap: 6, FlexShrink: core.NoShrink},
 																				Children: []core.Node{
 																					ui.Button{
+																						TextFunc: func() string { return locales.NavSessions(cx) },
+																						Icon:     lucide.ClockFading,
+																						Variant:  ui.ButtonGhost,
+																						Size:     ui.SizeSmall,
+																						OnPress: func() {
+																							app.LoadScheduleRuns(item().ID)
+																						},
+																					},
+																					ui.Button{
 																						TextFunc: func() string { return locales.SchedulesRunNow(cx) },
 																						Icon:     lucide.Play,
 																						Variant:  ui.ButtonSecondary,
@@ -194,6 +203,7 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 																									app.Scope.Post(func() { app.NotifyError(err.Error()) })
 																									return
 																								}
+																								app.LoadScheduleRuns(id)
 																								app.Scope.Post(func() { app.NotifyInfo("Triggered schedule") })
 																							}()
 																						},
@@ -247,6 +257,27 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 																},
 															}
 														}),
+													core.Show{
+														When: func() bool { return len(app.ScheduleRuns.Get()) > 0 },
+														Then: func(cx *core.Scope) core.Node {
+															return ui.FormSection{
+																TitleFunc: func() string { return locales.NavSessions(cx) },
+																Children: []core.Node{
+																	core.Each(app.ScheduleRuns.Get, func(r protocol.ScheduleRun) string { return r.ID },
+																		func(cx *core.Scope, rItem func() protocol.ScheduleRun, _ func() int) core.Node {
+																			r := rItem()
+																			return ui.FormRow{
+																				Title:  r.StartedAt.Format("2006-01-02 15:04:05"),
+																				Detail: r.Error,
+																				Control: ui.Badge{
+																					Text: r.Status,
+																				},
+																			}
+																		}),
+																},
+															}
+														},
+													},
 												},
 											}
 										},

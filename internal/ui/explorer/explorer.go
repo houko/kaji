@@ -3,6 +3,8 @@ package explorer
 import (
 	"context"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -15,9 +17,11 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// View renders Paseo's right-hand Explorer sidebar: Files, Git Changes, and Workspace Scripts.
+// View renders Paseo's Explorer sidebar/sheet: Files (with Git status badges, filter, create/delete), Git Changes, and Workspace Scripts.
 type View struct {
-	App *state.AppState
+	App        *state.AppState
+	FullWidth  bool   // true when hosted inside a mobile bottom sheet
+	OnNavigate func() // optional callback to close mobile sheet after picking an item
 }
 
 func (v View) Render(cx *core.Scope) core.Node {
@@ -25,6 +29,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 	app := v.App
 	curDir := core.NewSignal(cx, "")
 	dirEntries := core.NewSignalFunc(cx, []protocol.FileEntry(nil), nil)
+	filterQuery := core.NewSignal(cx, "")
+	creatingFile := core.NewSignal(cx, false)
+	newFileName := core.NewSignal(cx, "")
 
 	loadDir := func(rel string) {
 		cl := app.Client()
@@ -52,21 +59,87 @@ func (v View) Render(cx *core.Scope) core.Node {
 		})
 	})
 
+	filteredEntries := core.NewMemoFunc(cx, func() []protocol.FileEntry {
+		q := strings.ToLower(strings.TrimSpace(filterQuery.Get()))
+		all := dirEntries.Get()
+		if q == "" {
+			return all
+		}
+		var out []protocol.FileEntry
+		for _, e := range all {
+			if strings.Contains(strings.ToLower(e.Name), q) {
+				out = append(out, e)
+			}
+		}
+		return out
+	}, nil)
+
+	createNewFile := func() {
+		name := strings.TrimSpace(newFileName.GetUntracked())
+		cl := app.Client()
+		ws := app.SelectedWorkspace()
+		if name == "" || cl == nil || ws == nil {
+			return
+		}
+		rel := name
+		if baseDir := curDir.GetUntracked(); baseDir != "" {
+			rel = filepath.ToSlash(filepath.Join(baseDir, name))
+		}
+		newFileName.Set("")
+		creatingFile.Set(false)
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := cl.WriteFile(ctx, ws.Cwd, rel, ""); err != nil {
+				app.Scope.Post(func() { app.NotifyError(err.Error()) })
+				return
+			}
+			app.Scope.Post(func() {
+				app.OpenFile(rel)
+				loadDir(curDir.GetUntracked())
+			})
+			app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+		}()
+	}
+
+	gitBadgeColor := func(st string) core.Color {
+		switch st {
+		case "A", "?":
+			return theme.StatusSuccess(cx.Dark())
+		case "D":
+			return theme.StatusDanger(cx.Dark())
+		default:
+			return theme.StatusWarning(cx.Dark())
+		}
+	}
+
+	rootStyle := core.Style{
+		Width:      core.Pt(256),
+		FlexShrink: core.NoShrink,
+		Borders:    core.Edges{Left: 1},
+	}
+	if v.FullWidth {
+		rootStyle = core.Style{
+			FlexGrow:  1,
+			MinHeight: core.Pt(0),
+			MinWidth:  core.Pt(0),
+		}
+	}
+
 	return core.View{
 		TestID: "right-explorer",
-		Style: core.Style{
-			Width:      core.Pt(256),
-			FlexShrink: core.NoShrink,
-			Borders:    core.Edges{Left: 1},
-		},
+		Style:  rootStyle,
 		StyleFunc: func() core.Style {
+			if v.FullWidth {
+				return core.Style{Background: colors.Surface()}
+			}
 			return core.Style{
 				Background:   theme.SidebarSurface(cx),
 				BorderColors: core.EdgeColors{Left: colors.Line()},
 			}
 		},
 		Children: []core.Node{
-			// Explorer tabs: Files | Changes | Scripts
+			// Explorer tabs: Files | Changes | Scripts + New File + Refresh
 			core.View{
 				Style: core.Style{
 					Direction:      core.Row,
@@ -84,19 +157,41 @@ func (v View) Render(cx *core.Scope) core.Node {
 						Style: core.Style{Direction: core.Row, Gap: 4},
 						Children: []core.Node{
 							tabBtn(cx, app, "files", func() string { return locales.ExplorerFiles(cx) }),
-							tabBtn(cx, app, "changes", func() string { return locales.ExplorerChanges(cx) }),
+							tabBtn(cx, app, "changes", func() string {
+								if n := len(app.DiffFiles.Get()); n > 0 {
+									return fmt.Sprintf("%s (%d)", locales.ExplorerChanges(cx), n)
+								}
+								return locales.ExplorerChanges(cx)
+							}),
 							tabBtn(cx, app, "scripts", func() string { return locales.ExplorerScripts(cx) }),
 						},
 					},
-					ui.IconButton{
-						Icon:      lucide.RefreshCw,
-						Size:      24,
-						LabelFunc: func() string { return locales.ExplorerRefresh(cx) },
-						OnPress: func() {
-							if ws := app.SelectedWorkspace(); ws != nil {
-								curDir.Set("")
-								app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
-							}
+					core.View{
+						Style: core.Style{Direction: core.Row, Gap: 2},
+						Children: []core.Node{
+							core.Show{
+								When: func() bool { return app.ExplorerTab.Get() == "files" },
+								Then: func(cx *core.Scope) core.Node {
+									return ui.IconButton{
+										TestID:    "btn-explorer-new-file",
+										Icon:      lucide.FilePlus,
+										Size:      24,
+										LabelFunc: func() string { return locales.ExplorerNewFile(cx) },
+										OnPress:   func() { creatingFile.Update(func(b bool) bool { return !b }) },
+									}
+								},
+							},
+							ui.IconButton{
+								Icon:      lucide.RefreshCw,
+								Size:      24,
+								LabelFunc: func() string { return locales.ExplorerRefresh(cx) },
+								OnPress: func() {
+									if ws := app.SelectedWorkspace(); ws != nil {
+										curDir.Set("")
+										app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+									}
+								},
+							},
 						},
 					},
 				},
@@ -107,18 +202,48 @@ func (v View) Render(cx *core.Scope) core.Node {
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{
 					core.View{
-						Style: core.Style{Padding: core.All(8), Gap: 2},
+						Style: core.Style{Padding: core.All(8), Gap: 4},
 						Children: []core.Node{
 							// Files tab
 							core.Show{
 								When: func() bool { return app.ExplorerTab.Get() == "files" },
 								Then: func(cx *core.Scope) core.Node {
 									return core.Group{
+										ui.Input{
+											Value:       filterQuery.Get,
+											OnChange:    filterQuery.Set,
+											Placeholder: locales.SidebarFilterPlaceholder(cx),
+											Style:       core.Style{Height: core.Pt(28), FontSize: 12},
+										},
+										core.Show{
+											When: creatingFile.Get,
+											Then: func(cx *core.Scope) core.Node {
+												return core.View{
+													Style: core.Style{Direction: core.Row, Gap: 4, AlignItems: core.AlignCenter},
+													Children: []core.Node{
+														ui.Input{
+															TestID:      "explorer-new-file-input",
+															Value:       newFileName.Get,
+															OnChange:    newFileName.Set,
+															Placeholder: "filename.go",
+															OnSubmit:    func(string) { createNewFile() },
+															Style:       core.Style{FlexGrow: 1, Height: core.Pt(28), FontSize: 12},
+														},
+														ui.Button{
+															TextFunc: func() string { return locales.ActionCreate(cx) },
+															Variant:  ui.ButtonPrimary,
+															Size:     ui.SizeSmall,
+															OnPress:  createNewFile,
+														},
+													},
+												}
+											},
+										},
 										core.Show{
 											When: func() bool { return curDir.Get() != "" },
 											Then: func(cx *core.Scope) core.Node {
 												return base.Button{
-													Label:   "Back to root",
+													Label:   "..",
 													OnPress: func(core.PressEvent) { loadDir("") },
 													Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(5, 8), CornerRadius: 6},
 													Children: []core.Node{
@@ -128,7 +253,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 												}
 											},
 										},
-										core.Each(dirEntries.Get, func(e protocol.FileEntry) string { return e.Path },
+										core.Each(filteredEntries.Get, func(e protocol.FileEntry) string { return e.Path },
 											func(cx *core.Scope, item func() protocol.FileEntry, _ func() int) core.Node {
 												e := item()
 												icon := lucide.FileText
@@ -143,9 +268,12 @@ func (v View) Render(cx *core.Scope) core.Node {
 															loadDir(e.Path)
 														} else {
 															app.OpenFile(e.Path)
+															if v.OnNavigate != nil {
+																v.OnNavigate()
+															}
 														}
 													},
-													Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Padding: core.Symmetric(5, 8), CornerRadius: 6},
+													Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 6, Padding: core.Symmetric(5, 8), CornerRadius: 6},
 													StyleFunc: func() core.Style {
 														if !e.IsDir && app.OpenFilePath.Get() == e.Path {
 															return core.Style{Background: colors.Now().Selection, Color: colors.Text()}
@@ -153,8 +281,23 @@ func (v View) Render(cx *core.Scope) core.Node {
 														return core.Style{Color: colors.Muted()}
 													},
 													Children: []core.Node{
-														ui.Icon(icon, 14, ui.Inherited),
-														core.Text{Content: e.Name, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)}},
+														core.View{
+															Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, FlexGrow: 1, MinWidth: core.Pt(0)},
+															Children: []core.Node{
+																ui.Icon(icon, 14, ui.Inherited),
+																core.Text{Content: e.Name, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)}},
+															},
+														},
+														core.Show{
+															When: func() bool { return e.GitState != "" },
+															Then: func(cx *core.Scope) core.Node {
+																return core.Text{
+																	Content:   e.GitState,
+																	Style:     core.Style{FontSize: 11, FontFamily: ui.Mono, FontWeight: core.FontWeightSemibold, FlexShrink: core.NoShrink},
+																	StyleFunc: func() core.Style { return core.Style{Color: gitBadgeColor(e.GitState)} },
+																}
+															},
+														},
 													},
 												}
 											}),
@@ -177,7 +320,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 											}
 										},
 										Else: func(cx *core.Scope) core.Node {
-											return core.Each(app.DiffFiles.Get, func(f protocol.CheckoutDiffFile) string { return f.Path },
+											return core.Each(app.DiffFiles.Get, func(f protocol.CheckoutDiffFile) string { return fmt.Sprintf("%v:%s", f.Staged, f.Path) },
 												func(cx *core.Scope, item func() protocol.CheckoutDiffFile, _ func() int) core.Node {
 													f := item()
 													return base.Button{
@@ -185,6 +328,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 														OnPress: func(core.PressEvent) {
 															app.SelectedDiffPath.Set(f.Path)
 															app.ActivePane.Set(state.PaneDiff)
+															if v.OnNavigate != nil {
+																v.OnNavigate()
+															}
 														},
 														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 6, Padding: core.Symmetric(6, 8), CornerRadius: 6},
 														Children: []core.Node{
@@ -206,8 +352,13 @@ func (v View) Render(cx *core.Scope) core.Node {
 										func(cx *core.Scope, item func() protocol.ScriptStatus, _ func() int) core.Node {
 											return base.Button{
 												LabelFunc: func() string { return item().Name },
-												OnPress:   func(core.PressEvent) { app.ActivePane.Set(state.PaneScripts) },
-												Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(6, 8), CornerRadius: 6},
+												OnPress: func(core.PressEvent) {
+													app.ActivePane.Set(state.PaneScripts)
+													if v.OnNavigate != nil {
+														v.OnNavigate()
+													}
+												},
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(6, 8), CornerRadius: 6},
 												Children: []core.Node{
 													core.View{
 														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},

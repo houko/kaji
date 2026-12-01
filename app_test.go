@@ -43,27 +43,35 @@ func TestKajiDesktopFullWorkflow(t *testing.T) {
 
 	// 1. Welcome screen renders before any workspace is created.
 	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.Screenshot("01-desktop-welcome")
 
 	// 2. Click "Try interactive demo workspace" -> creates real workspace, files, and runs demo agent.
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.Screenshot("02-desktop-workspace-chat")
 
 	// 3. Open a file from the right Explorer sidebar into the Editor pane.
 	app.WaitFor("id:explorer-file-main.go", 3*time.Second)
 	app.Press("id:explorer-file-main.go")
 	app.WaitFor("id:pane-editor", 3*time.Second)
 	app.Find("id:code-editor")
+	app.Screenshot("03-desktop-editor")
 
-	// 4. Switch to Diff pane and toggle Unified vs Split reactively.
+	// 4. Switch to Diff pane (demo repo has real uncommitted edits!) and toggle Unified vs Split reactively.
 	app.Press("id:tab-diff")
 	app.WaitFor("id:pane-diff", 3*time.Second)
+	app.WaitFor("id:diff-viewer", 5*time.Second)
+	app.Screenshot("04-desktop-diff-split")
 	app.Press("id:diff-toggle-unified")
 	app.Settle()
+	app.Screenshot("05-desktop-diff-unified")
 
-	// 5. Switch to Git, Browser, Scripts, and Terminal panes.
+	// 5. Switch to Git (with real commit history!), Browser, Scripts, and Terminal (auto-starts live shell!).
 	app.Press("id:tab-git")
 	app.WaitFor("id:pane-git", 3*time.Second)
+	app.WaitFor("id:git-commit-graph", 5*time.Second)
+	app.Screenshot("06-desktop-git")
 
 	app.Press("id:tab-browser")
 	app.WaitFor("id:pane-browser", 3*time.Second)
@@ -71,17 +79,24 @@ func TestKajiDesktopFullWorkflow(t *testing.T) {
 	app.Press("id:tab-scripts")
 	app.WaitFor("id:pane-scripts", 3*time.Second)
 
-	// 6. Toggle split pane side-by-side.
+	app.Press("id:tab-terminal")
+	app.WaitFor("id:pane-terminal", 3*time.Second)
+	app.WaitFor("id:btn-kill-terminal", 5*time.Second)
+	app.Screenshot("07-desktop-terminal")
+
+	// 6. Toggle split pane side-by-side (Chat + real Diff!).
 	app.Press("id:tab-chat")
 	app.WaitFor("id:pane-chat", 3*time.Second)
 	app.Press("id:btn-split-pane")
 	app.WaitFor("id:split-pane-host", 3*time.Second)
+	app.Screenshot("08-desktop-split-pane")
 	app.Press("id:btn-split-pane")
 	app.WaitForGone("id:split-pane-host", 2*time.Second)
 
 	// 7. Open Command Center via shortcut and navigate to Settings.
 	app.Key("mod+k")
 	app.WaitFor("id:command-center-palette", 3*time.Second)
+	app.Screenshot("09-desktop-command-center")
 	app.Key("escape")
 	app.WaitForGone("id:command-center-palette", 2*time.Second)
 
@@ -109,10 +124,12 @@ func TestKajiDesktopFullWorkflow(t *testing.T) {
 	app.WaitFor("text:Claude Code", 3*time.Second)
 	app.Press("id:settings-nav-hosts")
 	app.WaitFor("id:settings-relay-switch", 3*time.Second)
+	app.Screenshot("10-desktop-settings")
 
 	// 9. Open Pair Device QR modal.
 	app.Press("id:btn-pair-device")
 	app.WaitFor("id:pair-device-dialog", 3*time.Second)
+	app.Screenshot("11-desktop-pair-qr")
 }
 
 func TestKajiAgentPermissionPromptFlow(t *testing.T) {
@@ -132,9 +149,10 @@ func TestKajiAgentPermissionPromptFlow(t *testing.T) {
 
 	// Wait for permission prompt card and click Allow once.
 	app.WaitFor("id:permission-bar", 5*time.Second)
+	app.Screenshot("12-desktop-permission-prompt")
 	app.Press("id:perm-allow-once")
-	app.WaitForGone("id:permission-bar", 5*time.Second)
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitForGone("id:permission-bar", 8*time.Second)
+	app.WaitFor("text:Analysis for", 8*time.Second)
 }
 
 func TestKajiCompactMobileLayout(t *testing.T) {
@@ -158,4 +176,50 @@ func TestKajiCompactMobileLayout(t *testing.T) {
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.Screenshot("13-mobile-chat")
+
+	// Verify mobile bottom-sheet Explorer opens cleanly.
+	app.Press("id:btn-toggle-explorer")
+	app.WaitFor("id:compact-explorer-sheet", 3*time.Second)
+	app.Screenshot("14-mobile-explorer-sheet")
+}
+
+func TestKajiDarkModeVisualAcceptance(t *testing.T) {
+	d, err := server.Start(server.Options{
+		HomeDir:    t.TempDir(),
+		ListenAddr: "127.0.0.1:0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, state.BootOptions{
+			DaemonURL:         d.WSURL(),
+			AutoStartLocal:    false,
+			InitialAppearance: "dark",
+		})
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
+
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Screenshot("15-desktop-dark-welcome")
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.Press("id:btn-split-pane")
+	app.WaitFor("id:split-pane-host", 3*time.Second)
+	app.WaitFor("id:diff-viewer", 5*time.Second)
+	app.Screenshot("16-desktop-dark-chat-diff-split")
+
+	// Also verify live interactive Ghostty terminal in dark mode with real shell command output.
+	app.Press("id:btn-split-pane")
+	app.Press("id:tab-terminal")
+	app.WaitFor("id:btn-kill-terminal", 5*time.Second)
+	app.WaitFor("label:Interactive Terminal", 5*time.Second)
+	app.Type("label:Interactive Terminal", "git status -s && echo KAJI_TERM_OK")
+	app.Key("enter")
+	time.Sleep(2500 * time.Millisecond)
+	app.Settle()
+	app.Screenshot("17-desktop-dark-terminal")
 }
