@@ -331,12 +331,16 @@ func stampIssues(issues []protocol.ForgeIssue, forge string) []protocol.ForgeIss
 	return issues
 }
 
-// currentPR is the forge-neutral PR lookup used by Status; lookup failures (CLI missing, signed out) degrade to "no PR".
-func (s *Service) currentPR(ctx context.Context, cwd string) *protocol.PullRequestInfo {
-	f, _, err := s.forgeFor(ctx, cwd)
-	if err != nil {
+// currentPR is the forge-neutral PR lookup used by Status with the forge Status already resolved; lookup failures (CLI missing, signed out) degrade to "no PR".
+func (s *Service) currentPR(ctx context.Context, cwd string, info *protocol.ForgeInfo) *protocol.PullRequestInfo {
+	if info == nil {
 		return nil
 	}
+	factory, ok := forgeFactories[info.ID]
+	if !ok {
+		return nil
+	}
+	f := factory(s)
 	tctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	pr, err := f.CurrentPR(tctx, cwd)

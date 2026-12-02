@@ -148,7 +148,7 @@ func (s *Service) Status(ctx context.Context, cwd string, baseBranch string) pro
 	// Best-effort change request detection through the forge that hosts origin (gh, glab, or tea).
 	st.Forge = s.ForgeInfo(ctx, cwd)
 	if st.Forge != nil && st.Branch != "" && st.Branch != st.BaseBranch && st.Branch != "(detached)" {
-		if pr := s.currentPR(ctx, cwd); pr != nil {
+		if pr := s.currentPR(ctx, cwd, st.Forge); pr != nil {
 			st.PullRequest = pr
 		}
 	}

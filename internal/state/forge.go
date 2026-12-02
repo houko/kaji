@@ -202,7 +202,11 @@ func (s *AppState) runForgeAutoAttach() {
 			item, err := cl.GetForgeItem(ctx, cwd, r.Kind, r.Number)
 			s.Scope.Post(func() {
 				delete(fc.inflight, key)
+				// fc.cwd only moves on the next draft edit, so also check the selection: a workspace switch clears the pending attachments and the result must not land in the new workspace.
 				if err != nil || item == nil || fc.cwd != cwd || fc.removed[key] {
+					return
+				}
+				if ws := s.SelectedWorkspace(); ws == nil || ws.Cwd != cwd {
 					return
 				}
 				// Only attach refs still in the draft when the lookup returns.

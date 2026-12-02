@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -348,5 +349,24 @@ func TestNoForgeWithoutRemote(t *testing.T) {
 	}
 	if _, err := svc.ListPRs(context.Background(), repo, "", 0); !errors.Is(err, ErrNoForge) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestGitHubCurrentChangeRequestReportsMissingCLI(t *testing.T) {
+	repo, _ := newForgeRepo(t, "https://github.com/acme/rocket.git", "feature/boost")
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not on PATH")
+	}
+	// PATH holds only git, so gh is missing.
+	bin := t.TempDir()
+	if err := os.Symlink(gitPath, filepath.Join(bin, "git")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	installFakeForgeCLI(t, nil, nil)
+	_, err = NewService().ChangeRequestChecks(context.Background(), repo, 0)
+	if err == nil || !strings.Contains(err.Error(), "gh CLI not found") {
+		t.Fatalf("err = %v, want gh CLI not found", err)
 	}
 }
