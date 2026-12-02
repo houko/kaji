@@ -169,7 +169,8 @@ func newRunCmd() *cobra.Command {
 			if prompt == "" {
 				return errors.New("a prompt is required")
 			}
-			wait := !o.noWait
+			// The hidden legacy --wait flag still works: --wait=false behaves like --no-wait.
+			wait := !o.noWait && o.legacyWait
 			var schema *structured.Schema
 			if o.outputSchema != "" {
 				s, err := structured.LoadSchema(o.outputSchema)
@@ -570,6 +571,8 @@ func describeWait(out waitOutcome, agentID string, timeout time.Duration) waitRe
 		}
 	case "error":
 		r.Message = orDash(out.Agent.LastError)
+	case "queued":
+		r.Message = fmt.Sprintf("The agent stopped before running the queued message. Send it again with `kaji send %s`.", agentID)
 	}
 	return r
 }
@@ -662,7 +665,12 @@ func newSendCmd() *cobra.Command {
 				printOutput(r, func() { fmt.Printf("Sent to %s (%s)\n", sent.ID, status) })
 				return nil
 			}
-			out, err := waitForAgent(ctx, cl, watch, ag.ID, timeout, nil)
+			queuedID := ""
+			if n := len(sent.QueuedMessages); n > 0 {
+				// SendMessage appends to the queue under the agent lock, so the newest entry is this message.
+				queuedID = sent.QueuedMessages[n-1].ID
+			}
+			out, err := waitForSentMessage(ctx, cl, watch, ag.ID, queuedID, timeout)
 			if err != nil {
 				return err
 			}
@@ -676,6 +684,53 @@ func newSendCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&noWait, "no-wait", false, "Return immediately without waiting for completion")
 	cmd.Flags().StringVar(&timeoutFlag, "timeout", "10m", "Maximum time to wait (e.g. 30s, 5m)")
 	return cmd
+}
+
+// waitForSentMessage waits for the turn that answers a just-sent message. When the agent was busy the daemon queued the message (queuedID), so the first finish belongs to the earlier turn; it keeps waiting until the queued message has been dispatched and its own turn has ended. The timeout covers the whole wait (0 means no limit).
+func waitForSentMessage(ctx context.Context, cl *client.Client, w *agentWatch, agentID, queuedID string, timeout time.Duration) (waitOutcome, error) {
+	var deadline time.Time
+	if timeout > 0 {
+		deadline = time.Now().Add(timeout)
+	}
+	for {
+		remaining := timeout
+		if !deadline.IsZero() {
+			remaining = time.Until(deadline)
+			if remaining <= 0 {
+				snap, err := cl.GetAgent(ctx, agentID)
+				if err != nil {
+					return waitOutcome{}, err
+				}
+				return waitOutcome{Status: "timeout", Agent: snap}, nil
+			}
+		}
+		out, err := waitForAgent(ctx, cl, w, agentID, remaining, nil)
+		if err != nil || out.Status != "completed" || queuedID == "" {
+			return out, err
+		}
+		snap, err := cl.GetAgent(ctx, agentID)
+		if err != nil {
+			return waitOutcome{}, err
+		}
+		if !hasQueuedMessage(snap, queuedID) {
+			// The message left the queue when the earlier turn finished: wait once more for its own turn (this returns at once if that turn already ended).
+			queuedID = ""
+			continue
+		}
+		if snap.Status != protocol.AgentStatusRunning {
+			// The earlier turn was stopped without dispatching the queue, so this message will not run on its own.
+			return waitOutcome{Status: "queued", Agent: snap}, nil
+		}
+	}
+}
+
+func hasQueuedMessage(a protocol.AgentSnapshot, id string) bool {
+	for _, q := range a.QueuedMessages {
+		if q.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 func newWaitCmd() *cobra.Command {

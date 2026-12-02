@@ -471,3 +471,58 @@ func TestCLIPermitFlow(t *testing.T) {
 		t.Fatalf("logs tools = %q %v", out, err)
 	}
 }
+
+func TestCLISendToBusyAgentWaitsForItsOwnTurn(t *testing.T) {
+	t.Setenv("KAJI_HOST", "")
+	t.Setenv("KAJI_HOME", "")
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	host := d.WSURL()
+
+	out, err := runCLI(t, "--host", host, "-o", "json", "run", "--no-wait", "--provider", "demo", "--cwd", t.TempDir(), "first task")
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	var res runResult
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		t.Fatalf("run output %q: %v", out, err)
+	}
+
+	// The first turn is still running, so this message is queued behind it; send must report the reply to this message, not the first turn's.
+	out, err = runCLI(t, "--host", host, "-o", "json", "send", res.AgentID, "second task", "--timeout", "30s")
+	if err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	var wr waitResult
+	if err := json.Unmarshal([]byte(out), &wr); err != nil {
+		t.Fatalf("send output %q: %v", out, err)
+	}
+	if wr.Status != "idle" || !strings.Contains(wr.Message, "second task") {
+		t.Fatalf("send result = %+v", wr)
+	}
+}
+
+func TestRunWaitFlagFalseMeansNoWait(t *testing.T) {
+	t.Setenv("KAJI_HOST", "")
+	t.Setenv("KAJI_HOME", "")
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	out, err := runCLI(t, "--host", d.WSURL(), "-o", "json", "run", "--wait=false", "--provider", "demo", "--cwd", t.TempDir(), "please run shell check with permission")
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	var res runResult
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		t.Fatalf("run output %q: %v", out, err)
+	}
+	if res.Status != "running" && res.Status != "created" {
+		t.Fatalf("--wait=false should return without waiting, got %+v", res)
+	}
+}
