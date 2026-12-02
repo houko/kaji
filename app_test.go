@@ -479,3 +479,20 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("43-desktop-terminal-split")
 }
+
+func TestKajiConnectedHostsVisualAcceptance(t *testing.T) {
+	app, _ := startTestApp(t, 1280, 820)
+	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-hosts")
+	app.WaitFor("id:settings-relay-switch", 3*time.Second)
+	app.Screenshot("connected-hosts/settings-hosts")
+
+	app.Press("id:btn-add-host")
+	app.WaitFor("id:add-host-dialog", 3*time.Second)
+	app.Screenshot("connected-hosts/add-host")
+}

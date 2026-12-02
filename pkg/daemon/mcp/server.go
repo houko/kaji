@@ -29,15 +29,18 @@ type ExtendedDeps struct {
 type Server struct {
 	mcpServer *sdkmcp.Server
 	handler   http.Handler
+	remote    *remoteHostsRef
 }
 
 type listWorkspacesInput struct {
-	IncludeArchived bool `json:"include_archived,omitempty" jsonschema:"Include archived workspaces"`
+	IncludeArchived bool   `json:"include_archived,omitempty" jsonschema:"Include archived workspaces"`
+	ServerID        string `json:"server_id,omitempty" jsonschema:"Optional connected host serverId (from list_hosts); omit for this daemon"`
 }
 
 type listAgentsInput struct {
 	WorkspaceID     string `json:"workspace_id,omitempty" jsonschema:"Optional workspace ID filter"`
 	IncludeArchived bool   `json:"include_archived,omitempty" jsonschema:"Include archived agents"`
+	ServerID        string `json:"server_id,omitempty" jsonschema:"Optional connected host serverId (from list_hosts); omit for this daemon"`
 }
 
 type createAgentInput struct {
@@ -46,20 +49,24 @@ type createAgentInput struct {
 	Provider    string `json:"provider,omitempty" jsonschema:"Provider ID (claude, codex, opencode, cursor, kimi, pi, omp, gemini, demo)"`
 	Model       string `json:"model,omitempty" jsonschema:"Optional model ID"`
 	Prompt      string `json:"prompt" jsonschema:"Initial task prompt for the agent"`
+	ServerID    string `json:"server_id,omitempty" jsonschema:"Optional connected host serverId (from list_hosts); remote creation needs workspace_id and provider"`
 }
 
 type sendMessageInput struct {
 	AgentID string `json:"agent_id" jsonschema:"Target agent ID"`
-	Text    string `json:"text" jsonschema:"Follow-up message text"`
+	Text     string `json:"text" jsonschema:"Follow-up message text"`
+	ServerID string `json:"server_id,omitempty" jsonschema:"Optional connected host serverId that owns the agent"`
 }
 
 type waitAgentInput struct {
 	AgentID   string `json:"agent_id" jsonschema:"Agent ID to wait for"`
 	TimeoutMs int    `json:"timeout_ms,omitempty" jsonschema:"Timeout in milliseconds (default 30000)"`
+	ServerID  string `json:"server_id,omitempty" jsonschema:"Optional connected host serverId that owns the agent"`
 }
 
 type stopAgentInput struct {
-	AgentID string `json:"agent_id" jsonschema:"Agent ID to abort"`
+	AgentID  string `json:"agent_id" jsonschema:"Agent ID to abort"`
+	ServerID string `json:"server_id,omitempty" jsonschema:"Optional connected host serverId that owns the agent"`
 }
 
 type gitStatusInput struct {
@@ -107,11 +114,16 @@ func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service, ext ...E
 		Name:    "kaji-orchestration",
 		Version: "0.1.0",
 	}, nil)
+	remote := &remoteHostsRef{}
+	registerRemoteHostTools(srv, remote)
 
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{
 		Name:        "list_workspaces",
 		Description: "List workspaces managed by the Kaji daemon",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in listWorkspacesInput) (*sdkmcp.CallToolResult, any, error) {
+		if res, ok, err := remote.forward(ctx, in.ServerID, protocol.MsgFetchWorkspacesReq, map[string]any{"includeArchived": in.IncludeArchived}); ok {
+			return res, nil, err
+		}
 		list, err := st.ListWorkspaces(in.IncludeArchived)
 		if err != nil {
 			return nil, nil, err
@@ -123,6 +135,9 @@ func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service, ext ...E
 		Name:        "list_agents",
 		Description: "List coding agents managed by the Kaji daemon",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in listAgentsInput) (*sdkmcp.CallToolResult, any, error) {
+		if res, ok, err := remote.forward(ctx, in.ServerID, protocol.MsgFetchAgentsReq, map[string]any{"workspaceId": in.WorkspaceID, "includeArchived": in.IncludeArchived}); ok {
+			return res, nil, err
+		}
 		list := am.List(in.WorkspaceID, in.IncludeArchived)
 		return jsonTextResult(list), nil, nil
 	})
@@ -131,7 +146,7 @@ func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service, ext ...E
 		Name:        "create_agent",
 		Description: "Spawn a new coding agent in a workspace with an initial prompt",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in createAgentInput) (*sdkmcp.CallToolResult, any, error) {
-		ag, err := am.Create(protocol.CreateAgentRequest{
+		createReq := protocol.CreateAgentRequest{
 			WorkspaceID: in.WorkspaceID,
 			Cwd:         in.Cwd,
 			Config: protocol.AgentConfig{
@@ -139,7 +154,14 @@ func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service, ext ...E
 				Model:    in.Model,
 			},
 			Prompt: in.Prompt,
-		})
+		}
+		if !remote.isLocal(in.ServerID) && (in.WorkspaceID == "" || in.Provider == "") {
+			return nil, nil, errors.New("remote agent creation needs workspace_id and provider on the destination host")
+		}
+		if res, ok, err := remote.forward(ctx, in.ServerID, protocol.MsgCreateAgentReq, createReq); ok {
+			return res, nil, err
+		}
+		ag, err := am.Create(createReq)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -150,6 +172,9 @@ func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service, ext ...E
 		Name:        "send_agent_message",
 		Description: "Send a follow-up task message to an existing coding agent",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in sendMessageInput) (*sdkmcp.CallToolResult, any, error) {
+		if res, ok, err := remote.forward(ctx, in.ServerID, protocol.MsgSendAgentMsgReq, protocol.SendAgentMessageRequest{AgentID: in.AgentID, Text: in.Text}); ok {
+			return res, nil, err
+		}
 		ag, err := am.SendMessage(protocol.SendAgentMessageRequest{
 			AgentID: in.AgentID,
 			Text:    in.Text,
@@ -168,6 +193,13 @@ func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service, ext ...E
 		if in.TimeoutMs > 0 {
 			timeout = time.Duration(in.TimeoutMs) * time.Millisecond
 		}
+		if !remote.isLocal(in.ServerID) {
+			wctx, cancel := context.WithTimeout(ctx, timeout+10*time.Second)
+			defer cancel()
+			if res, ok, err := remote.forward(wctx, in.ServerID, protocol.MsgWaitForFinishReq, protocol.WaitForFinishRequest{AgentID: in.AgentID, TimeoutMs: int(timeout / time.Millisecond)}); ok {
+				return res, nil, err
+			}
+		}
 		wctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 		res, err := am.WaitForFinish(wctx, in.AgentID)
@@ -181,6 +213,9 @@ func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service, ext ...E
 		Name:        "stop_agent",
 		Description: "Abort the currently running turn of a coding agent",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in stopAgentInput) (*sdkmcp.CallToolResult, any, error) {
+		if res, ok, err := remote.forward(ctx, in.ServerID, protocol.MsgAbortAgentReq, map[string]string{"agentId": in.AgentID}); ok {
+			return res, nil, err
+		}
 		if err := am.Abort(in.AgentID); err != nil {
 			return nil, nil, err
 		}
@@ -297,7 +332,7 @@ func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service, ext ...E
 	handler := sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server {
 		return srv
 	}, nil)
-	return &Server{mcpServer: srv, handler: handler}
+	return &Server{mcpServer: srv, handler: handler, remote: remote}
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
