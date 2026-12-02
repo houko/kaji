@@ -255,6 +255,7 @@ func updateModeRow(cx *core.Scope) core.Node {
 			Value:    current,
 			Disabled: func() bool { return !selfUpdating() },
 			OnChange: func(v string) {
+				// The NSGo updater has no release channel or check pacing, so Paseo's beta channel and rollout pacing are not offered (https://github.com/nsgo-dev/nsgo/issues/2983).
 				updater.SetAutomaticChecks(cx, v != "off")
 				updater.SetAutomaticDownloads(cx, v == "automatic")
 			},

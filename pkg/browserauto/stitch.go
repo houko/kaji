@@ -10,7 +10,7 @@ import (
 	"math"
 )
 
-// MaxFullPageSegments caps how many viewport frames a full-page screenshot stitches, which keeps the PNG within the session frame budget.
+// MaxFullPageSegments caps how many viewport frames a full-page screenshot stitches, which keeps the PNG within the session frame budget. Full pages are stitched because NSGo cannot capture a whole page (https://github.com/nsgo-dev/nsgo/issues/2984).
 const MaxFullPageSegments = 12
 
 // Segment is one viewport capture taken with the page scrolled to OffsetY CSS pixels.

@@ -663,6 +663,7 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 		if f != nil {
 			return *f
 		}
+		// Ref.SendInput only has a primary click, text and keys; other clicks, modifiers, hover, drag and wheel fall back to script events (https://github.com/nsgo-dev/nsgo/issues/2986).
 		if cmd.Button == "left" && !cmd.DoubleClick && len(cmd.Modifiers) == 0 && canSendInput() {
 			if err := sendInput(core.WebClick(core.Points(a.X), core.Points(a.Y))); err != nil {
 				return pageErr(err)

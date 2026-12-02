@@ -99,7 +99,7 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 	return u
 }
 
-// prefs reads the create-agent preferences without tracking them.
+// prefs reads the create-agent preferences without tracking them. core.Persisted has no GetUntracked (https://github.com/nsgo-dev/nsgo/issues/2979).
 func (u *ChatUXState) prefs() ComposerPreferences {
 	return core.Untracked(u.app.Scope, u.Preferences.Get)
 }
