@@ -115,6 +115,14 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 							}},
 							section("bots-needs-you", "Needs you", needsYou, true),
 							section("bots-working", "Working now", working, false),
+							core.View{TestID: "bots-memory", Style: core.Style{Gap: 8}, Children: []core.Node{
+								ui.Textf(func() string { return "Bot memory" }, 14, ui.Semibold, colors.Text),
+								ui.Textf(func() string { return "Keep durable instructions and context in reviewable Markdown files." }, 12, ui.Regular, colors.Muted),
+								core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
+									ui.Button{TestID: "bots-open-soul", Text: "Open SOUL.md", Icon: lucide.FileText, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { app.OpenFile("SOUL.md") }},
+									ui.Button{TestID: "bots-open-memory", Text: "Open MEMORY.md", Icon: lucide.BookOpen, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { app.OpenFile("MEMORY.md") }},
+								}},
+							}},
 							core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
 								ui.Button{Text: "Open Fleet", Icon: lucide.LayoutGrid, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { app.ActiveNav.Set(state.NavFleet) }},
 								ui.Button{Text: "Create parallel worktrees", Icon: lucide.GitFork, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { app.ArenaLauncherOpen.Set(true) }},
