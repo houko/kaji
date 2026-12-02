@@ -595,12 +595,51 @@ func (m *Manager) ListPushDevices() ([]protocol.PushDevice, error) {
 
 // SendPushNotification delivers a push alert to all registered Expo or webhook devices.
 func (m *Manager) SendPushNotification(ctx context.Context, title, body string, data map[string]any) (int, error) {
+	return m.sendPush(ctx, title, body, data, nil)
+}
+
+// SendAttentionPush delivers an attention push to the registered devices whose notification preferences accept this kind of event.
+func (m *Manager) SendAttentionPush(ctx context.Context, n protocol.AttentionNotification, kind protocol.NotificationKind) (int, error) {
+	return m.sendPush(ctx, n.Title, n.Body, n.Data, &kind)
+}
+
+// HasAttentionPushTarget reports whether any registered device can receive this kind of attention push.
+func (m *Manager) HasAttentionPushTarget(kind protocol.NotificationKind) bool {
+	devices, err := m.store.ListPushDevices()
+	if err != nil {
+		return false
+	}
+	for _, dev := range devices {
+		if acceptsPush(dev, kind) {
+			return true
+		}
+	}
+	return false
+}
+
+// acceptsPush reports whether the device has a delivery route (Expo token or webhook URL) and its preferences take the event.
+func acceptsPush(dev protocol.PushDevice, kind protocol.NotificationKind) bool {
+	isExpo := strings.HasPrefix(dev.Token, "ExponentPushToken[") || strings.HasPrefix(dev.Token, "ExpoPushToken[")
+	if !isExpo && dev.EndpointURL == "" {
+		return false
+	}
+	prefs := protocol.DefaultNotificationPreferences()
+	if dev.Preferences != nil {
+		prefs = *dev.Preferences
+	}
+	return prefs.ShouldDeliver(kind)
+}
+
+func (m *Manager) sendPush(ctx context.Context, title, body string, data map[string]any, kind *protocol.NotificationKind) (int, error) {
 	devices, err := m.store.ListPushDevices()
 	if err != nil {
 		return 0, err
 	}
 	sent := 0
 	for _, dev := range devices {
+		if kind != nil && !acceptsPush(dev, *kind) {
+			continue
+		}
 		var targetURL string
 		var payload any
 		switch {

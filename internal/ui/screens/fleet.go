@@ -82,7 +82,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 				if a.WorkspaceID != w.ID || a.Archived {
 					continue
 				}
-				if a.AttentionRequired || len(a.PendingPermissions) > 0 || len(a.PendingQuestions) > 0 {
+				if protocol.AgentNeedsInput(a) {
 					return 0
 				}
 				if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
@@ -133,7 +133,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 			if a.Archived {
 				continue
 			}
-			if a.AttentionRequired || len(a.PendingPermissions) > 0 || len(a.PendingQuestions) > 0 {
+			if protocol.AgentNeedsInput(a) {
 				k.attention++
 			}
 			if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
@@ -501,7 +501,7 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 			if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
 				running++
 			}
-			if a.AttentionRequired {
+			if protocol.AgentNeedsInput(a) {
 				attn++
 			}
 		}

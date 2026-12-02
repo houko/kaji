@@ -239,6 +239,7 @@ type AgentSnapshot struct {
 	Archived           bool                     `json:"archived,omitempty"`
 	AttentionRequired  bool                     `json:"attentionRequired,omitempty"`
 	AttentionReason    string                   `json:"attentionReason,omitempty"`
+	AttentionTimestamp *time.Time               `json:"attentionTimestamp,omitempty"`
 	LastError          string                   `json:"lastError,omitempty"`
 	Persistence        *AgentPersistenceHandle  `json:"persistence,omitempty"`
 	Usage              *AgentUsage              `json:"usage,omitempty"`
