@@ -25,7 +25,8 @@ type BrowserElementPick struct {
 		W float64 `json:"w"`
 		H float64 `json:"h"`
 	} `json:"rect"`
-	URL string `json:"url"`
+	URL            string `json:"url"`
+	ScreenshotData string `json:"screenshotData,omitempty"`
 }
 
 // EffectiveBoardStatus computes a workspace's Orca Kanban column (explicit status or derived from agents).
@@ -339,6 +340,9 @@ func (s *AppState) SendDesignPickToAgent(pick BrowserElementPick, instruction st
 		fmt.Fprintf(&b, "\nRequested change: %s\n", strings.TrimSpace(instruction))
 	} else {
 		b.WriteString("\nPlease inspect this UI element and help improve its styling/behavior.\n")
+	}
+	if pick.ScreenshotData != "" {
+		b.WriteString("\nA screenshot of the selected element was captured and is available to the client.\n")
 	}
 	s.BrowserPickedElement.Set(nil)
 	s.BrowserDesignMode.Set(false)

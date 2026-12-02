@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -141,7 +142,12 @@ return 'design-mode-disabled';
 		}
 		var pick state.BrowserElementPick
 		if json.Unmarshal([]byte(raw), &pick) == nil && pick.Selector != "" {
-			app.BrowserPickedElement.Set(&pick)
+			cx.Capture(webRef, func(png []byte, err error) {
+				if err == nil && len(png) > 0 {
+					pick.ScreenshotData = base64.StdEncoding.EncodeToString(png)
+				}
+				app.BrowserPickedElement.Set(&pick)
+			})
 		}
 	}
 
@@ -178,7 +184,12 @@ return 'design-mode-disabled';
 			}
 			pick.Rect.W = 640
 			pick.Rect.H = 220
-			cx.Post(func() { app.BrowserPickedElement.Set(&pick) })
+			cx.Capture(webRef, func(png []byte, err error) {
+				if err == nil && len(png) > 0 {
+					pick.ScreenshotData = base64.StdEncoding.EncodeToString(png)
+				}
+				cx.Post(func() { app.BrowserPickedElement.Set(&pick) })
+			})
 		}
 		time.AfterFunc(700*time.Millisecond, fallbackPick)
 		webRef.Evaluate(`(function(){ if(window.__kajiDesignCapture){return window.__kajiDesignCapture();} return ''; })()`, func(out string, err error) {
