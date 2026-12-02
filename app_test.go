@@ -479,3 +479,39 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("43-desktop-terminal-split")
 }
+
+func TestKajiDaemonLifecycleVisualAcceptance(t *testing.T) {
+	app, _ := startTestApp(t, 1280, 1240)
+	app.WaitFor("id:welcome-screen", 3*time.Second)
+
+	// Settings > General: command-line tool, update mode, and the daemon status/restart/logs/diagnostics rows.
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-general")
+	app.WaitFor("id:settings-check-updates", 3*time.Second)
+	app.WaitFor("id:settings-update-mode", 3*time.Second)
+	app.WaitFor("id:settings-cli-row", 3*time.Second)
+	app.WaitFor("id:settings-daemon-status", 3*time.Second)
+	app.WaitFor("text:PID", 5*time.Second)
+	app.WaitFor("id:settings-daemon-restart", 3*time.Second)
+	app.WaitFor("id:settings-daemon-manage", 3*time.Second)
+	app.Settle()
+	app.Screenshot("daemon-lifecycle-settings-general")
+
+	// The logs viewer tails the connected daemon's daemon.log.
+	app.Press("id:settings-daemon-logs")
+	app.WaitFor("id:daemon-logs-dialog", 3*time.Second)
+	app.WaitFor("id:daemon-logs-text", 5*time.Second)
+	app.WaitFor("text:daemon listening", 5*time.Second)
+	app.Settle()
+	app.Screenshot("daemon-lifecycle-logs")
+	app.Press("id:daemon-logs-close")
+	app.WaitForGone("id:daemon-logs-dialog", 3*time.Second)
+
+	// Diagnostics opens from Settings and can copy the daemon's own report.
+	app.Press("id:settings-open-diagnostics")
+	app.WaitFor("id:diagnostics-dialog", 3*time.Second)
+	app.WaitFor("id:btn-copy-daemon-diagnostics", 3*time.Second)
+	app.Settle()
+	app.Screenshot("daemon-lifecycle-diagnostics")
+}
