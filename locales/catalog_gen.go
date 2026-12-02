@@ -44,10 +44,12 @@ func For(cx *core.Scope) Messages {
 // its method, for the TSX declarations of the messages
 // (tsx.RegisterMessages).
 var Parameters = map[string][]string{
-	"AgentWorkingFor":         {"duration"},
-	"AgentWorkedFor":          {"duration"},
-	"ComposerQueuedCount":     {"count"},
-	"ProviderUpdateAvailable": {"version"},
+	"AgentWorkingFor":        {"duration"},
+	"AgentWorkedFor":         {"duration"},
+	"ComposerQueuedCount":    {"count"},
+	"SchedulesRunsProgress":  {"progress"},
+	"SchedulesNextRunAt":     {"time_"},
+	"SchedulesEveryInterval": {"interval"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -55,11 +57,13 @@ var Parameters = map[string][]string{
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts                   map[string]string
-	AgentWorkingFor         func(duration string) string
-	AgentWorkedFor          func(duration string) string
-	ComposerQueuedCount     func(count int) string
-	ProviderUpdateAvailable func(version string) string
+	Texts                  map[string]string
+	AgentWorkingFor        func(duration string) string
+	AgentWorkedFor         func(duration string) string
+	ComposerQueuedCount    func(count int) string
+	SchedulesRunsProgress  func(progress string) string
+	SchedulesNextRunAt     func(time_ string) string
+	SchedulesEveryInterval func(interval string) string
 }
 
 var supplied = map[string]Translation{}
@@ -453,33 +457,38 @@ const (
 	textGitIssuesEmpty
 	textGitIssueStartWorktree
 	textGitChecksSendAgent
-	textComposerModelDefault
-	textProviderDetails
-	textProviderEnabled
-	textProviderDisabledBadge
-	textProviderUpdateBadge
-	textProviderUpToDate
-	textProviderUpdateUnknown
-	textProviderUpdateRun
-	textProviderRefresh
-	textProviderCheckUpdate
-	textProviderDiagnostic
-	textProviderRemove
-	textProviderShownModels
-	textActionCopy
-	textAcpCatalogTitle
-	textAcpCatalogFilter
-	textAcpCatalogAdd
-	textAcpCatalogAdded
-	textProfilesNameRequired
-	textProfilesMcpInvalid
-	textProfilesEdit
-	textProfilesEditTitle
-	textProfilesDescription
-	textProfilesModel
-	textProfilesMode
-	textProfilesThinking
-	textProfilesMcpServers
+	textSchedulesEdit
+	textSchedulesRequired
+	textSchedulesCadence
+	textSchedulesPresetEveryMinute
+	textSchedulesPresetEveryHour
+	textSchedulesPresetDaily9
+	textSchedulesPresetWeekdays9
+	textSchedulesPresetMondays9
+	textSchedulesPresetCustomCron
+	textSchedulesPresetInterval
+	textSchedulesInterval
+	textSchedulesTimezone
+	textSchedulesTarget
+	textSchedulesTargetNewAgent
+	textSchedulesTargetExistingAgent
+	textSchedulesAgent
+	textSchedulesAgentRequired
+	textSchedulesProvider
+	textSchedulesModel
+	textSchedulesMode
+	textSchedulesThinking
+	textSchedulesMaxRuns
+	textSchedulesRunIn
+	textSchedulesIsolationNone
+	textSchedulesIsolationLocal
+	textSchedulesIsolationWorktree
+	textSchedulesArchiveOnFinish
+	textSchedulesStatusCompleted
+	textSchedulesStatusPaused
+	textScriptsHealthPending
+	textScriptsHealthHealthy
+	textScriptsHealthUnhealthy
 	numTexts
 )
 
@@ -873,33 +882,38 @@ var keyOfText = [numTexts]string{
 	"gitIssuesEmpty",
 	"gitIssueStartWorktree",
 	"gitChecksSendAgent",
-	"composerModelDefault",
-	"providerDetails",
-	"providerEnabled",
-	"providerDisabledBadge",
-	"providerUpdateBadge",
-	"providerUpToDate",
-	"providerUpdateUnknown",
-	"providerUpdateRun",
-	"providerRefresh",
-	"providerCheckUpdate",
-	"providerDiagnostic",
-	"providerRemove",
-	"providerShownModels",
-	"actionCopy",
-	"acpCatalogTitle",
-	"acpCatalogFilter",
-	"acpCatalogAdd",
-	"acpCatalogAdded",
-	"profilesNameRequired",
-	"profilesMcpInvalid",
-	"profilesEdit",
-	"profilesEditTitle",
-	"profilesDescription",
-	"profilesModel",
-	"profilesMode",
-	"profilesThinking",
-	"profilesMcpServers",
+	"schedulesEdit",
+	"schedulesRequired",
+	"schedulesCadence",
+	"schedulesPresetEveryMinute",
+	"schedulesPresetEveryHour",
+	"schedulesPresetDaily9",
+	"schedulesPresetWeekdays9",
+	"schedulesPresetMondays9",
+	"schedulesPresetCustomCron",
+	"schedulesPresetInterval",
+	"schedulesInterval",
+	"schedulesTimezone",
+	"schedulesTarget",
+	"schedulesTargetNewAgent",
+	"schedulesTargetExistingAgent",
+	"schedulesAgent",
+	"schedulesAgentRequired",
+	"schedulesProvider",
+	"schedulesModel",
+	"schedulesMode",
+	"schedulesThinking",
+	"schedulesMaxRuns",
+	"schedulesRunIn",
+	"schedulesIsolationNone",
+	"schedulesIsolationLocal",
+	"schedulesIsolationWorktree",
+	"schedulesArchiveOnFinish",
+	"schedulesStatusCompleted",
+	"schedulesStatusPaused",
+	"scriptsHealthPending",
+	"scriptsHealthHealthy",
+	"scriptsHealthUnhealthy",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1291,33 +1305,38 @@ var textsEn = i18n.NewTexts(""+
 	"No open issues loaded (requires gh, glab, or tea signed in to this repository's forge)"+
 	"Start Worktree"+
 	"Send Failing Checks to Agent"+
-	"Default"+
-	"Provider details"+
-	"Enabled"+
-	"Disabled"+
-	"Update"+
-	"Up to date"+
-	"Update status unknown"+
-	"Update"+
-	"Refresh models"+
-	"Check for updates"+
-	"Diagnostics"+
-	"Remove"+
-	"Models shown in pickers"+
-	"Copy"+
-	"ACP agents"+
-	"Filter agents"+
-	"Add"+
-	"Added"+
-	"Enter a profile name"+
-	"MCP servers must be a JSON object"+
-	"Edit profile"+
-	"Edit Profile"+
-	"Description"+
+	"Edit schedule"+
+	"Name and prompt are required"+
+	"Cadence"+
+	"Every minute"+
+	"Every hour"+
+	"Daily 9:00"+
+	"Weekdays 9:00"+
+	"Mondays 9:00"+
+	"Custom cron"+
+	"Fixed interval"+
+	"Interval"+
+	"Time zone"+
+	"Target"+
+	"New agent each run"+
+	"Existing agent (heartbeat)"+
+	"Agent"+
+	"Choose the agent to send the prompt to"+
+	"Provider"+
 	"Model"+
 	"Mode"+
 	"Thinking"+
-	"MCP servers (JSON)",
+	"Max runs"+
+	"Run in"+
+	"Current workspace"+
+	"New workspace per run"+
+	"New worktree per run"+
+	"Archive when finished"+
+	"Completed"+
+	"Paused"+
+	"Starting"+
+	"Healthy"+
+	"Unreachable",
 	[]uint16{
 		4,
 		7,
@@ -1706,33 +1725,38 @@ var textsEn = i18n.NewTexts(""+
 		86,
 		14,
 		28,
+		13,
+		28,
 		7,
-		16,
-		7,
-		8,
-		6,
+		12,
 		10,
-		21,
-		6,
-		14,
-		17,
-		11,
-		6,
-		23,
-		4,
 		10,
 		13,
-		3,
-		5,
-		20,
-		33,
-		12,
 		12,
 		11,
+		14,
+		8,
+		9,
+		6,
+		18,
+		26,
+		5,
+		38,
+		8,
 		5,
 		4,
 		8,
-		18,
+		8,
+		6,
+		17,
+		21,
+		20,
+		21,
+		9,
+		6,
+		8,
+		7,
+		11,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2124,33 +2148,38 @@ var textsJa = i18n.NewTexts(""+
 	"Issue が読み込まれていません（リポジトリのホストにログイン済みの gh、glab、tea のいずれかが必要です）"+
 	"Worktree 作成"+
 	"失敗チェックをエージェントに送信"+
-	"デフォルト"+
-	"プロバイダーの詳細"+
-	"有効"+
-	"無効"+
-	"更新あり"+
-	"最新です"+
-	"更新状況を確認できません"+
-	"アップデート"+
-	"モデルを再取得"+
-	"アップデートを確認"+
-	"診断"+
-	"削除"+
-	"ピッカーに表示するモデル"+
-	"コピー"+
-	"ACP エージェント"+
-	"エージェントを絞り込む"+
-	"追加"+
-	"追加済み"+
-	"プロファイル名を入力してください"+
-	"MCP サーバーは JSON オブジェクトで指定してください"+
-	"プロファイルを編集"+
-	"プロファイルを編集"+
-	"説明"+
+	"スケジュールを編集"+
+	"名前とプロンプトは必須です"+
+	"頻度"+
+	"毎分"+
+	"毎時"+
+	"毎日 9:00"+
+	"平日 9:00"+
+	"毎週月曜 9:00"+
+	"カスタム cron"+
+	"一定間隔"+
+	"間隔"+
+	"タイムゾーン"+
+	"対象"+
+	"毎回新しいエージェント"+
+	"既存のエージェント（ハートビート）"+
+	"エージェント"+
+	"プロンプトを送るエージェントを選択してください"+
+	"プロバイダー"+
 	"モデル"+
 	"モード"+
-	"思考レベル"+
-	"MCP サーバー（JSON）",
+	"思考"+
+	"最大実行回数"+
+	"実行場所"+
+	"現在のワークスペース"+
+	"実行ごとに新しいワークスペース"+
+	"実行ごとに新しいワークツリー"+
+	"完了後にアーカイブ"+
+	"完了"+
+	"一時停止中"+
+	"起動中"+
+	"正常"+
+	"応答なし",
 	[]uint16{
 		4,
 		9,
@@ -2539,33 +2568,38 @@ var textsJa = i18n.NewTexts(""+
 		143,
 		15,
 		48,
-		15,
 		27,
+		39,
 		6,
 		6,
+		6,
+		11,
+		11,
+		17,
+		17,
 		12,
-		12,
-		36,
+		6,
 		18,
-		21,
+		6,
+		33,
+		51,
+		18,
+		69,
+		18,
+		9,
+		9,
+		6,
+		18,
+		12,
+		30,
+		45,
+		42,
 		27,
 		6,
-		6,
-		36,
+		15,
 		9,
-		22,
-		33,
 		6,
 		12,
-		48,
-		70,
-		27,
-		27,
-		6,
-		9,
-		9,
-		15,
-		26,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -2957,33 +2991,38 @@ var textsZhHans = i18n.NewTexts(""+
 	"暂无已加载的 Issue（需要已登录该仓库所在平台的 gh、glab 或 tea）"+
 	"创建 Worktree"+
 	"将失败检查交给智能体修复"+
-	"默认"+
-	"提供商详情"+
-	"启用"+
-	"已停用"+
-	"可更新"+
-	"已是最新版本"+
-	"无法确定更新状态"+
-	"更新"+
-	"刷新模型"+
-	"检查更新"+
-	"诊断"+
-	"移除"+
-	"在选择器中显示的模型"+
-	"复制"+
-	"ACP 智能体"+
-	"筛选智能体"+
-	"添加"+
-	"已添加"+
-	"请输入配置方案名称"+
-	"MCP 服务器必须是 JSON 对象"+
-	"编辑配置方案"+
-	"编辑配置方案"+
-	"描述"+
+	"编辑定时任务"+
+	"名称和提示词为必填项"+
+	"频率"+
+	"每分钟"+
+	"每小时"+
+	"每天 9:00"+
+	"工作日 9:00"+
+	"每周一 9:00"+
+	"自定义 Cron"+
+	"固定间隔"+
+	"间隔"+
+	"时区"+
+	"目标"+
+	"每次新建智能体"+
+	"已有智能体（心跳）"+
+	"智能体"+
+	"请选择接收提示词的智能体"+
+	"提供方"+
 	"模型"+
 	"模式"+
 	"思考强度"+
-	"MCP 服务器（JSON）",
+	"最大运行次数"+
+	"运行位置"+
+	"当前工作区"+
+	"每次新建工作区"+
+	"每次新建 worktree"+
+	"完成后归档"+
+	"已结束"+
+	"已暂停"+
+	"启动中"+
+	"正常"+
+	"无响应",
 	[]uint16{
 		4,
 		12,
@@ -3372,33 +3411,38 @@ var textsZhHans = i18n.NewTexts(""+
 		87,
 		15,
 		36,
-		6,
-		15,
-		6,
-		9,
-		9,
 		18,
-		24,
-		6,
-		12,
-		12,
-		6,
-		6,
 		30,
 		6,
-		13,
-		15,
-		6,
 		9,
-		27,
-		34,
-		18,
-		18,
+		9,
+		11,
+		14,
+		14,
+		14,
+		12,
 		6,
+		6,
+		6,
+		21,
+		27,
+		9,
+		36,
+		9,
 		6,
 		6,
 		12,
-		23,
+		18,
+		12,
+		15,
+		21,
+		21,
+		15,
+		9,
+		9,
+		9,
+		6,
+		9,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -3466,8 +3510,14 @@ func Supply(lang string, t Translation) {
 	if t.ComposerQueuedCount != nil {
 		s.ComposerQueuedCount = t.ComposerQueuedCount
 	}
-	if t.ProviderUpdateAvailable != nil {
-		s.ProviderUpdateAvailable = t.ProviderUpdateAvailable
+	if t.SchedulesRunsProgress != nil {
+		s.SchedulesRunsProgress = t.SchedulesRunsProgress
+	}
+	if t.SchedulesNextRunAt != nil {
+		s.SchedulesNextRunAt = t.SchedulesNextRunAt
+	}
+	if t.SchedulesEveryInterval != nil {
+		s.SchedulesEveryInterval = t.SchedulesEveryInterval
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -6300,217 +6350,322 @@ func GitChecksSendAgent(cx *core.Scope) string { return For(cx).GitChecksSendAge
 // GitChecksSendAgent is the package's GitChecksSendAgent in the language of msgs.
 func (msgs Messages) GitChecksSendAgent() string { return msgs.text(textGitChecksSendAgent) }
 
-// ComposerModelDefault says "Default"
+// SchedulesEdit says "Edit schedule"
 // in the language the app shows under cx.
-func ComposerModelDefault(cx *core.Scope) string { return For(cx).ComposerModelDefault() }
+func SchedulesEdit(cx *core.Scope) string { return For(cx).SchedulesEdit() }
 
-// ComposerModelDefault is the package's ComposerModelDefault in the language of msgs.
-func (msgs Messages) ComposerModelDefault() string { return msgs.text(textComposerModelDefault) }
+// SchedulesEdit is the package's SchedulesEdit in the language of msgs.
+func (msgs Messages) SchedulesEdit() string { return msgs.text(textSchedulesEdit) }
 
-// ProviderDetails says "Provider details"
+// SchedulesRequired says "Name and prompt are required"
 // in the language the app shows under cx.
-func ProviderDetails(cx *core.Scope) string { return For(cx).ProviderDetails() }
+func SchedulesRequired(cx *core.Scope) string { return For(cx).SchedulesRequired() }
 
-// ProviderDetails is the package's ProviderDetails in the language of msgs.
-func (msgs Messages) ProviderDetails() string { return msgs.text(textProviderDetails) }
+// SchedulesRequired is the package's SchedulesRequired in the language of msgs.
+func (msgs Messages) SchedulesRequired() string { return msgs.text(textSchedulesRequired) }
 
-// ProviderEnabled says "Enabled"
+// SchedulesCadence says "Cadence"
 // in the language the app shows under cx.
-func ProviderEnabled(cx *core.Scope) string { return For(cx).ProviderEnabled() }
+func SchedulesCadence(cx *core.Scope) string { return For(cx).SchedulesCadence() }
 
-// ProviderEnabled is the package's ProviderEnabled in the language of msgs.
-func (msgs Messages) ProviderEnabled() string { return msgs.text(textProviderEnabled) }
+// SchedulesCadence is the package's SchedulesCadence in the language of msgs.
+func (msgs Messages) SchedulesCadence() string { return msgs.text(textSchedulesCadence) }
 
-// ProviderDisabledBadge says "Disabled"
+// SchedulesPresetEveryMinute says "Every minute"
 // in the language the app shows under cx.
-func ProviderDisabledBadge(cx *core.Scope) string { return For(cx).ProviderDisabledBadge() }
+func SchedulesPresetEveryMinute(cx *core.Scope) string { return For(cx).SchedulesPresetEveryMinute() }
 
-// ProviderDisabledBadge is the package's ProviderDisabledBadge in the language of msgs.
-func (msgs Messages) ProviderDisabledBadge() string { return msgs.text(textProviderDisabledBadge) }
-
-// ProviderUpdateBadge says "Update"
-// in the language the app shows under cx.
-func ProviderUpdateBadge(cx *core.Scope) string { return For(cx).ProviderUpdateBadge() }
-
-// ProviderUpdateBadge is the package's ProviderUpdateBadge in the language of msgs.
-func (msgs Messages) ProviderUpdateBadge() string { return msgs.text(textProviderUpdateBadge) }
-
-// ProviderUpdateAvailable says "Update available: {version}"
-// in the language the app shows under cx.
-func ProviderUpdateAvailable(cx *core.Scope, version string) string {
-	return For(cx).ProviderUpdateAvailable(version)
+// SchedulesPresetEveryMinute is the package's SchedulesPresetEveryMinute in the language of msgs.
+func (msgs Messages) SchedulesPresetEveryMinute() string {
+	return msgs.text(textSchedulesPresetEveryMinute)
 }
 
-// ProviderUpdateAvailable is the package's ProviderUpdateAvailable in the language of msgs.
-func (msgs Messages) ProviderUpdateAvailable(version string) string {
+// SchedulesPresetEveryHour says "Every hour"
+// in the language the app shows under cx.
+func SchedulesPresetEveryHour(cx *core.Scope) string { return For(cx).SchedulesPresetEveryHour() }
+
+// SchedulesPresetEveryHour is the package's SchedulesPresetEveryHour in the language of msgs.
+func (msgs Messages) SchedulesPresetEveryHour() string {
+	return msgs.text(textSchedulesPresetEveryHour)
+}
+
+// SchedulesPresetDaily9 says "Daily 9:00"
+// in the language the app shows under cx.
+func SchedulesPresetDaily9(cx *core.Scope) string { return For(cx).SchedulesPresetDaily9() }
+
+// SchedulesPresetDaily9 is the package's SchedulesPresetDaily9 in the language of msgs.
+func (msgs Messages) SchedulesPresetDaily9() string { return msgs.text(textSchedulesPresetDaily9) }
+
+// SchedulesPresetWeekdays9 says "Weekdays 9:00"
+// in the language the app shows under cx.
+func SchedulesPresetWeekdays9(cx *core.Scope) string { return For(cx).SchedulesPresetWeekdays9() }
+
+// SchedulesPresetWeekdays9 is the package's SchedulesPresetWeekdays9 in the language of msgs.
+func (msgs Messages) SchedulesPresetWeekdays9() string {
+	return msgs.text(textSchedulesPresetWeekdays9)
+}
+
+// SchedulesPresetMondays9 says "Mondays 9:00"
+// in the language the app shows under cx.
+func SchedulesPresetMondays9(cx *core.Scope) string { return For(cx).SchedulesPresetMondays9() }
+
+// SchedulesPresetMondays9 is the package's SchedulesPresetMondays9 in the language of msgs.
+func (msgs Messages) SchedulesPresetMondays9() string { return msgs.text(textSchedulesPresetMondays9) }
+
+// SchedulesPresetCustomCron says "Custom cron"
+// in the language the app shows under cx.
+func SchedulesPresetCustomCron(cx *core.Scope) string { return For(cx).SchedulesPresetCustomCron() }
+
+// SchedulesPresetCustomCron is the package's SchedulesPresetCustomCron in the language of msgs.
+func (msgs Messages) SchedulesPresetCustomCron() string {
+	return msgs.text(textSchedulesPresetCustomCron)
+}
+
+// SchedulesPresetInterval says "Fixed interval"
+// in the language the app shows under cx.
+func SchedulesPresetInterval(cx *core.Scope) string { return For(cx).SchedulesPresetInterval() }
+
+// SchedulesPresetInterval is the package's SchedulesPresetInterval in the language of msgs.
+func (msgs Messages) SchedulesPresetInterval() string { return msgs.text(textSchedulesPresetInterval) }
+
+// SchedulesInterval says "Interval"
+// in the language the app shows under cx.
+func SchedulesInterval(cx *core.Scope) string { return For(cx).SchedulesInterval() }
+
+// SchedulesInterval is the package's SchedulesInterval in the language of msgs.
+func (msgs Messages) SchedulesInterval() string { return msgs.text(textSchedulesInterval) }
+
+// SchedulesTimezone says "Time zone"
+// in the language the app shows under cx.
+func SchedulesTimezone(cx *core.Scope) string { return For(cx).SchedulesTimezone() }
+
+// SchedulesTimezone is the package's SchedulesTimezone in the language of msgs.
+func (msgs Messages) SchedulesTimezone() string { return msgs.text(textSchedulesTimezone) }
+
+// SchedulesTarget says "Target"
+// in the language the app shows under cx.
+func SchedulesTarget(cx *core.Scope) string { return For(cx).SchedulesTarget() }
+
+// SchedulesTarget is the package's SchedulesTarget in the language of msgs.
+func (msgs Messages) SchedulesTarget() string { return msgs.text(textSchedulesTarget) }
+
+// SchedulesTargetNewAgent says "New agent each run"
+// in the language the app shows under cx.
+func SchedulesTargetNewAgent(cx *core.Scope) string { return For(cx).SchedulesTargetNewAgent() }
+
+// SchedulesTargetNewAgent is the package's SchedulesTargetNewAgent in the language of msgs.
+func (msgs Messages) SchedulesTargetNewAgent() string { return msgs.text(textSchedulesTargetNewAgent) }
+
+// SchedulesTargetExistingAgent says "Existing agent (heartbeat)"
+// in the language the app shows under cx.
+func SchedulesTargetExistingAgent(cx *core.Scope) string {
+	return For(cx).SchedulesTargetExistingAgent()
+}
+
+// SchedulesTargetExistingAgent is the package's SchedulesTargetExistingAgent in the language of msgs.
+func (msgs Messages) SchedulesTargetExistingAgent() string {
+	return msgs.text(textSchedulesTargetExistingAgent)
+}
+
+// SchedulesAgent says "Agent"
+// in the language the app shows under cx.
+func SchedulesAgent(cx *core.Scope) string { return For(cx).SchedulesAgent() }
+
+// SchedulesAgent is the package's SchedulesAgent in the language of msgs.
+func (msgs Messages) SchedulesAgent() string { return msgs.text(textSchedulesAgent) }
+
+// SchedulesAgentRequired says "Choose the agent to send the prompt to"
+// in the language the app shows under cx.
+func SchedulesAgentRequired(cx *core.Scope) string { return For(cx).SchedulesAgentRequired() }
+
+// SchedulesAgentRequired is the package's SchedulesAgentRequired in the language of msgs.
+func (msgs Messages) SchedulesAgentRequired() string { return msgs.text(textSchedulesAgentRequired) }
+
+// SchedulesProvider says "Provider"
+// in the language the app shows under cx.
+func SchedulesProvider(cx *core.Scope) string { return For(cx).SchedulesProvider() }
+
+// SchedulesProvider is the package's SchedulesProvider in the language of msgs.
+func (msgs Messages) SchedulesProvider() string { return msgs.text(textSchedulesProvider) }
+
+// SchedulesModel says "Model"
+// in the language the app shows under cx.
+func SchedulesModel(cx *core.Scope) string { return For(cx).SchedulesModel() }
+
+// SchedulesModel is the package's SchedulesModel in the language of msgs.
+func (msgs Messages) SchedulesModel() string { return msgs.text(textSchedulesModel) }
+
+// SchedulesMode says "Mode"
+// in the language the app shows under cx.
+func SchedulesMode(cx *core.Scope) string { return For(cx).SchedulesMode() }
+
+// SchedulesMode is the package's SchedulesMode in the language of msgs.
+func (msgs Messages) SchedulesMode() string { return msgs.text(textSchedulesMode) }
+
+// SchedulesThinking says "Thinking"
+// in the language the app shows under cx.
+func SchedulesThinking(cx *core.Scope) string { return For(cx).SchedulesThinking() }
+
+// SchedulesThinking is the package's SchedulesThinking in the language of msgs.
+func (msgs Messages) SchedulesThinking() string { return msgs.text(textSchedulesThinking) }
+
+// SchedulesMaxRuns says "Max runs"
+// in the language the app shows under cx.
+func SchedulesMaxRuns(cx *core.Scope) string { return For(cx).SchedulesMaxRuns() }
+
+// SchedulesMaxRuns is the package's SchedulesMaxRuns in the language of msgs.
+func (msgs Messages) SchedulesMaxRuns() string { return msgs.text(textSchedulesMaxRuns) }
+
+// SchedulesRunIn says "Run in"
+// in the language the app shows under cx.
+func SchedulesRunIn(cx *core.Scope) string { return For(cx).SchedulesRunIn() }
+
+// SchedulesRunIn is the package's SchedulesRunIn in the language of msgs.
+func (msgs Messages) SchedulesRunIn() string { return msgs.text(textSchedulesRunIn) }
+
+// SchedulesIsolationNone says "Current workspace"
+// in the language the app shows under cx.
+func SchedulesIsolationNone(cx *core.Scope) string { return For(cx).SchedulesIsolationNone() }
+
+// SchedulesIsolationNone is the package's SchedulesIsolationNone in the language of msgs.
+func (msgs Messages) SchedulesIsolationNone() string { return msgs.text(textSchedulesIsolationNone) }
+
+// SchedulesIsolationLocal says "New workspace per run"
+// in the language the app shows under cx.
+func SchedulesIsolationLocal(cx *core.Scope) string { return For(cx).SchedulesIsolationLocal() }
+
+// SchedulesIsolationLocal is the package's SchedulesIsolationLocal in the language of msgs.
+func (msgs Messages) SchedulesIsolationLocal() string { return msgs.text(textSchedulesIsolationLocal) }
+
+// SchedulesIsolationWorktree says "New worktree per run"
+// in the language the app shows under cx.
+func SchedulesIsolationWorktree(cx *core.Scope) string { return For(cx).SchedulesIsolationWorktree() }
+
+// SchedulesIsolationWorktree is the package's SchedulesIsolationWorktree in the language of msgs.
+func (msgs Messages) SchedulesIsolationWorktree() string {
+	return msgs.text(textSchedulesIsolationWorktree)
+}
+
+// SchedulesArchiveOnFinish says "Archive when finished"
+// in the language the app shows under cx.
+func SchedulesArchiveOnFinish(cx *core.Scope) string { return For(cx).SchedulesArchiveOnFinish() }
+
+// SchedulesArchiveOnFinish is the package's SchedulesArchiveOnFinish in the language of msgs.
+func (msgs Messages) SchedulesArchiveOnFinish() string {
+	return msgs.text(textSchedulesArchiveOnFinish)
+}
+
+// SchedulesStatusCompleted says "Completed"
+// in the language the app shows under cx.
+func SchedulesStatusCompleted(cx *core.Scope) string { return For(cx).SchedulesStatusCompleted() }
+
+// SchedulesStatusCompleted is the package's SchedulesStatusCompleted in the language of msgs.
+func (msgs Messages) SchedulesStatusCompleted() string {
+	return msgs.text(textSchedulesStatusCompleted)
+}
+
+// SchedulesStatusPaused says "Paused"
+// in the language the app shows under cx.
+func SchedulesStatusPaused(cx *core.Scope) string { return For(cx).SchedulesStatusPaused() }
+
+// SchedulesStatusPaused is the package's SchedulesStatusPaused in the language of msgs.
+func (msgs Messages) SchedulesStatusPaused() string { return msgs.text(textSchedulesStatusPaused) }
+
+// SchedulesRunsProgress says "{progress} runs"
+// in the language the app shows under cx.
+func SchedulesRunsProgress(cx *core.Scope, progress string) string {
+	return For(cx).SchedulesRunsProgress(progress)
+}
+
+// SchedulesRunsProgress is the package's SchedulesRunsProgress in the language of msgs.
+func (msgs Messages) SchedulesRunsProgress(progress string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderUpdateAvailable(version))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesRunsProgress(progress))
 	}
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ProviderUpdateAvailable; f != nil {
-			return f(version)
+		if f := supplied[lang].SchedulesRunsProgress; f != nil {
+			return f(progress)
 		}
 		switch lang {
 		case "", "en":
-			return "Update available: " + msgs.arg(version)
+			return msgs.arg(progress) + " runs"
 		case "ja":
-			return "アップデートがあります: " + version
+			return progress + " 回実行"
 		case "zh-Hans":
-			return "有可用更新：" + version
+			return "已运行 " + progress + " 次"
 		}
 	}
 }
 
-// ProviderUpToDate says "Up to date"
+// SchedulesNextRunAt says "Next {time}"
 // in the language the app shows under cx.
-func ProviderUpToDate(cx *core.Scope) string { return For(cx).ProviderUpToDate() }
+func SchedulesNextRunAt(cx *core.Scope, time_ string) string {
+	return For(cx).SchedulesNextRunAt(time_)
+}
 
-// ProviderUpToDate is the package's ProviderUpToDate in the language of msgs.
-func (msgs Messages) ProviderUpToDate() string { return msgs.text(textProviderUpToDate) }
+// SchedulesNextRunAt is the package's SchedulesNextRunAt in the language of msgs.
+func (msgs Messages) SchedulesNextRunAt(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesNextRunAt(time_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SchedulesNextRunAt; f != nil {
+			return f(time_)
+		}
+		switch lang {
+		case "", "en":
+			return "Next " + msgs.arg(time_)
+		case "ja":
+			return "次回 " + time_
+		case "zh-Hans":
+			return "下次 " + time_
+		}
+	}
+}
 
-// ProviderUpdateUnknown says "Update status unknown"
+// ScriptsHealthPending says "Starting"
 // in the language the app shows under cx.
-func ProviderUpdateUnknown(cx *core.Scope) string { return For(cx).ProviderUpdateUnknown() }
+func ScriptsHealthPending(cx *core.Scope) string { return For(cx).ScriptsHealthPending() }
 
-// ProviderUpdateUnknown is the package's ProviderUpdateUnknown in the language of msgs.
-func (msgs Messages) ProviderUpdateUnknown() string { return msgs.text(textProviderUpdateUnknown) }
+// ScriptsHealthPending is the package's ScriptsHealthPending in the language of msgs.
+func (msgs Messages) ScriptsHealthPending() string { return msgs.text(textScriptsHealthPending) }
 
-// ProviderUpdateRun says "Update"
+// ScriptsHealthHealthy says "Healthy"
 // in the language the app shows under cx.
-func ProviderUpdateRun(cx *core.Scope) string { return For(cx).ProviderUpdateRun() }
+func ScriptsHealthHealthy(cx *core.Scope) string { return For(cx).ScriptsHealthHealthy() }
 
-// ProviderUpdateRun is the package's ProviderUpdateRun in the language of msgs.
-func (msgs Messages) ProviderUpdateRun() string { return msgs.text(textProviderUpdateRun) }
+// ScriptsHealthHealthy is the package's ScriptsHealthHealthy in the language of msgs.
+func (msgs Messages) ScriptsHealthHealthy() string { return msgs.text(textScriptsHealthHealthy) }
 
-// ProviderRefresh says "Refresh models"
+// ScriptsHealthUnhealthy says "Unreachable"
 // in the language the app shows under cx.
-func ProviderRefresh(cx *core.Scope) string { return For(cx).ProviderRefresh() }
+func ScriptsHealthUnhealthy(cx *core.Scope) string { return For(cx).ScriptsHealthUnhealthy() }
 
-// ProviderRefresh is the package's ProviderRefresh in the language of msgs.
-func (msgs Messages) ProviderRefresh() string { return msgs.text(textProviderRefresh) }
+// ScriptsHealthUnhealthy is the package's ScriptsHealthUnhealthy in the language of msgs.
+func (msgs Messages) ScriptsHealthUnhealthy() string { return msgs.text(textScriptsHealthUnhealthy) }
 
-// ProviderCheckUpdate says "Check for updates"
+// SchedulesEveryInterval says "Every {interval}"
 // in the language the app shows under cx.
-func ProviderCheckUpdate(cx *core.Scope) string { return For(cx).ProviderCheckUpdate() }
+func SchedulesEveryInterval(cx *core.Scope, interval string) string {
+	return For(cx).SchedulesEveryInterval(interval)
+}
 
-// ProviderCheckUpdate is the package's ProviderCheckUpdate in the language of msgs.
-func (msgs Messages) ProviderCheckUpdate() string { return msgs.text(textProviderCheckUpdate) }
-
-// ProviderDiagnostic says "Diagnostics"
-// in the language the app shows under cx.
-func ProviderDiagnostic(cx *core.Scope) string { return For(cx).ProviderDiagnostic() }
-
-// ProviderDiagnostic is the package's ProviderDiagnostic in the language of msgs.
-func (msgs Messages) ProviderDiagnostic() string { return msgs.text(textProviderDiagnostic) }
-
-// ProviderRemove says "Remove"
-// in the language the app shows under cx.
-func ProviderRemove(cx *core.Scope) string { return For(cx).ProviderRemove() }
-
-// ProviderRemove is the package's ProviderRemove in the language of msgs.
-func (msgs Messages) ProviderRemove() string { return msgs.text(textProviderRemove) }
-
-// ProviderShownModels says "Models shown in pickers"
-// in the language the app shows under cx.
-func ProviderShownModels(cx *core.Scope) string { return For(cx).ProviderShownModels() }
-
-// ProviderShownModels is the package's ProviderShownModels in the language of msgs.
-func (msgs Messages) ProviderShownModels() string { return msgs.text(textProviderShownModels) }
-
-// ActionCopy says "Copy"
-// in the language the app shows under cx.
-func ActionCopy(cx *core.Scope) string { return For(cx).ActionCopy() }
-
-// ActionCopy is the package's ActionCopy in the language of msgs.
-func (msgs Messages) ActionCopy() string { return msgs.text(textActionCopy) }
-
-// AcpCatalogTitle says "ACP agents"
-// in the language the app shows under cx.
-func AcpCatalogTitle(cx *core.Scope) string { return For(cx).AcpCatalogTitle() }
-
-// AcpCatalogTitle is the package's AcpCatalogTitle in the language of msgs.
-func (msgs Messages) AcpCatalogTitle() string { return msgs.text(textAcpCatalogTitle) }
-
-// AcpCatalogFilter says "Filter agents"
-// in the language the app shows under cx.
-func AcpCatalogFilter(cx *core.Scope) string { return For(cx).AcpCatalogFilter() }
-
-// AcpCatalogFilter is the package's AcpCatalogFilter in the language of msgs.
-func (msgs Messages) AcpCatalogFilter() string { return msgs.text(textAcpCatalogFilter) }
-
-// AcpCatalogAdd says "Add"
-// in the language the app shows under cx.
-func AcpCatalogAdd(cx *core.Scope) string { return For(cx).AcpCatalogAdd() }
-
-// AcpCatalogAdd is the package's AcpCatalogAdd in the language of msgs.
-func (msgs Messages) AcpCatalogAdd() string { return msgs.text(textAcpCatalogAdd) }
-
-// AcpCatalogAdded says "Added"
-// in the language the app shows under cx.
-func AcpCatalogAdded(cx *core.Scope) string { return For(cx).AcpCatalogAdded() }
-
-// AcpCatalogAdded is the package's AcpCatalogAdded in the language of msgs.
-func (msgs Messages) AcpCatalogAdded() string { return msgs.text(textAcpCatalogAdded) }
-
-// ProfilesNameRequired says "Enter a profile name"
-// in the language the app shows under cx.
-func ProfilesNameRequired(cx *core.Scope) string { return For(cx).ProfilesNameRequired() }
-
-// ProfilesNameRequired is the package's ProfilesNameRequired in the language of msgs.
-func (msgs Messages) ProfilesNameRequired() string { return msgs.text(textProfilesNameRequired) }
-
-// ProfilesMcpInvalid says "MCP servers must be a JSON object"
-// in the language the app shows under cx.
-func ProfilesMcpInvalid(cx *core.Scope) string { return For(cx).ProfilesMcpInvalid() }
-
-// ProfilesMcpInvalid is the package's ProfilesMcpInvalid in the language of msgs.
-func (msgs Messages) ProfilesMcpInvalid() string { return msgs.text(textProfilesMcpInvalid) }
-
-// ProfilesEdit says "Edit profile"
-// in the language the app shows under cx.
-func ProfilesEdit(cx *core.Scope) string { return For(cx).ProfilesEdit() }
-
-// ProfilesEdit is the package's ProfilesEdit in the language of msgs.
-func (msgs Messages) ProfilesEdit() string { return msgs.text(textProfilesEdit) }
-
-// ProfilesEditTitle says "Edit Profile"
-// in the language the app shows under cx.
-func ProfilesEditTitle(cx *core.Scope) string { return For(cx).ProfilesEditTitle() }
-
-// ProfilesEditTitle is the package's ProfilesEditTitle in the language of msgs.
-func (msgs Messages) ProfilesEditTitle() string { return msgs.text(textProfilesEditTitle) }
-
-// ProfilesDescription says "Description"
-// in the language the app shows under cx.
-func ProfilesDescription(cx *core.Scope) string { return For(cx).ProfilesDescription() }
-
-// ProfilesDescription is the package's ProfilesDescription in the language of msgs.
-func (msgs Messages) ProfilesDescription() string { return msgs.text(textProfilesDescription) }
-
-// ProfilesModel says "Model"
-// in the language the app shows under cx.
-func ProfilesModel(cx *core.Scope) string { return For(cx).ProfilesModel() }
-
-// ProfilesModel is the package's ProfilesModel in the language of msgs.
-func (msgs Messages) ProfilesModel() string { return msgs.text(textProfilesModel) }
-
-// ProfilesMode says "Mode"
-// in the language the app shows under cx.
-func ProfilesMode(cx *core.Scope) string { return For(cx).ProfilesMode() }
-
-// ProfilesMode is the package's ProfilesMode in the language of msgs.
-func (msgs Messages) ProfilesMode() string { return msgs.text(textProfilesMode) }
-
-// ProfilesThinking says "Thinking"
-// in the language the app shows under cx.
-func ProfilesThinking(cx *core.Scope) string { return For(cx).ProfilesThinking() }
-
-// ProfilesThinking is the package's ProfilesThinking in the language of msgs.
-func (msgs Messages) ProfilesThinking() string { return msgs.text(textProfilesThinking) }
-
-// ProfilesMcpServers says "MCP servers (JSON)"
-// in the language the app shows under cx.
-func ProfilesMcpServers(cx *core.Scope) string { return For(cx).ProfilesMcpServers() }
-
-// ProfilesMcpServers is the package's ProfilesMcpServers in the language of msgs.
-func (msgs Messages) ProfilesMcpServers() string { return msgs.text(textProfilesMcpServers) }
+// SchedulesEveryInterval is the package's SchedulesEveryInterval in the language of msgs.
+func (msgs Messages) SchedulesEveryInterval(interval string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesEveryInterval(interval))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SchedulesEveryInterval; f != nil {
+			return f(interval)
+		}
+		switch lang {
+		case "", "en":
+			return "Every " + msgs.arg(interval)
+		case "ja":
+			return interval + "ごと"
+		case "zh-Hans":
+			return "每 " + interval
+		}
+	}
+}

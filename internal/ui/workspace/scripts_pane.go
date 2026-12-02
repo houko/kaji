@@ -161,16 +161,31 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 																			core.View{
 																				Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 4},
 																				StyleFunc: func() core.Style {
-																					if item().Running {
-																						return core.Style{Background: theme.DotSuccess(cx.Dark())}
+																					if !item().Running {
+																						return core.Style{Background: colors.Faint()}
 																					}
-																					return core.Style{Background: colors.Faint()}
+																					switch item().Health {
+																					case protocol.ScriptHealthPending:
+																						return core.Style{Background: theme.DotWarning(cx.Dark())}
+																					case protocol.ScriptHealthUnhealthy:
+																						return core.Style{Background: theme.DotDanger(cx.Dark())}
+																					}
+																					return core.Style{Background: theme.DotSuccess(cx.Dark())}
 																				},
 																			},
 																			core.Text{
 																				ContentFunc: func() string { return item().Name },
 																				Style:       core.Style{FontSize: 13.5, FontWeight: core.FontWeightMedium},
 																				StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+																			},
+																			core.Show{
+																				When: func() bool { return item().Running && item().Health != "" },
+																				Then: func(cx *core.Scope) core.Node {
+																					return core.View{
+																						TestID:   "script-health-" + item().ScriptID,
+																						Children: []core.Node{scriptHealthBadge(cx, func() string { return item().Health })},
+																					}
+																				},
 																			},
 																			core.Show{
 																				When: func() bool { return item().Running && item().Port > 0 },
@@ -211,6 +226,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 																		},
 																		Else: func(cx *core.Scope) core.Node {
 																			return ui.Button{
+																				TestID:   "script-run-" + item().ScriptID,
 																				TextFunc: func() string { return locales.ScriptsRun(cx) },
 																				Icon:     lucide.Play,
 																				Variant:  ui.ButtonSecondary,
@@ -388,6 +404,30 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			},
+		},
+	}
+}
+
+// scriptHealthBadge labels a running service's probe state so the colored dot is not the only signal.
+func scriptHealthBadge(cx *core.Scope, health func() string) core.Node {
+	return ui.Badge{
+		TextFunc: func() string {
+			switch health() {
+			case protocol.ScriptHealthPending:
+				return locales.ScriptsHealthPending(cx)
+			case protocol.ScriptHealthUnhealthy:
+				return locales.ScriptsHealthUnhealthy(cx)
+			}
+			return locales.ScriptsHealthHealthy(cx)
+		},
+		VariantFunc: func() ui.BadgeVariant {
+			switch health() {
+			case protocol.ScriptHealthPending:
+				return ui.BadgeWarn
+			case protocol.ScriptHealthUnhealthy:
+				return ui.BadgeDanger
+			}
+			return ui.BadgeSuccess
 		},
 	}
 }

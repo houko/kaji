@@ -778,59 +778,73 @@ gitIssueStartWorktree:
   message: Worktree 作成
 gitChecksSendAgent:
   message: 失敗チェックをエージェントに送信
-composerModelDefault:
-  message: "デフォルト"
-providerDetails:
-  message: "プロバイダーの詳細"
-providerEnabled:
-  message: "有効"
-providerDisabledBadge:
-  message: "無効"
-providerUpdateBadge:
-  message: "更新あり"
-providerUpdateAvailable:
-  message: "アップデートがあります: {version}"
-providerUpToDate:
-  message: "最新です"
-providerUpdateUnknown:
-  message: "更新状況を確認できません"
-providerUpdateRun:
-  message: "アップデート"
-providerRefresh:
-  message: "モデルを再取得"
-providerCheckUpdate:
-  message: "アップデートを確認"
-providerDiagnostic:
-  message: "診断"
-providerRemove:
-  message: "削除"
-providerShownModels:
-  message: "ピッカーに表示するモデル"
-actionCopy:
-  message: "コピー"
-acpCatalogTitle:
-  message: "ACP エージェント"
-acpCatalogFilter:
-  message: "エージェントを絞り込む"
-acpCatalogAdd:
-  message: "追加"
-acpCatalogAdded:
-  message: "追加済み"
-profilesNameRequired:
-  message: "プロファイル名を入力してください"
-profilesMcpInvalid:
-  message: "MCP サーバーは JSON オブジェクトで指定してください"
-profilesEdit:
-  message: "プロファイルを編集"
-profilesEditTitle:
-  message: "プロファイルを編集"
-profilesDescription:
-  message: "説明"
-profilesModel:
+schedulesEdit:
+  message: "スケジュールを編集"
+schedulesRequired:
+  message: "名前とプロンプトは必須です"
+schedulesCadence:
+  message: "頻度"
+schedulesPresetEveryMinute:
+  message: "毎分"
+schedulesPresetEveryHour:
+  message: "毎時"
+schedulesPresetDaily9:
+  message: "毎日 9:00"
+schedulesPresetWeekdays9:
+  message: "平日 9:00"
+schedulesPresetMondays9:
+  message: "毎週月曜 9:00"
+schedulesPresetCustomCron:
+  message: "カスタム cron"
+schedulesPresetInterval:
+  message: "一定間隔"
+schedulesInterval:
+  message: "間隔"
+schedulesTimezone:
+  message: "タイムゾーン"
+schedulesTarget:
+  message: "対象"
+schedulesTargetNewAgent:
+  message: "毎回新しいエージェント"
+schedulesTargetExistingAgent:
+  message: "既存のエージェント（ハートビート）"
+schedulesAgent:
+  message: "エージェント"
+schedulesAgentRequired:
+  message: "プロンプトを送るエージェントを選択してください"
+schedulesProvider:
+  message: "プロバイダー"
+schedulesModel:
   message: "モデル"
-profilesMode:
+schedulesMode:
   message: "モード"
-profilesThinking:
-  message: "思考レベル"
-profilesMcpServers:
-  message: "MCP サーバー（JSON）"
+schedulesThinking:
+  message: "思考"
+schedulesMaxRuns:
+  message: "最大実行回数"
+schedulesRunIn:
+  message: "実行場所"
+schedulesIsolationNone:
+  message: "現在のワークスペース"
+schedulesIsolationLocal:
+  message: "実行ごとに新しいワークスペース"
+schedulesIsolationWorktree:
+  message: "実行ごとに新しいワークツリー"
+schedulesArchiveOnFinish:
+  message: "完了後にアーカイブ"
+schedulesStatusCompleted:
+  message: "完了"
+schedulesStatusPaused:
+  message: "一時停止中"
+schedulesRunsProgress:
+  message: "{progress} 回実行"
+schedulesNextRunAt:
+  message: "次回 {time}"
+scriptsHealthPending:
+  message: "起動中"
+scriptsHealthHealthy:
+  message: "正常"
+scriptsHealthUnhealthy:
+  message: "応答なし"
+schedulesEveryInterval:
+  message: "{interval}ごと"

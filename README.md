@@ -17,7 +17,7 @@ Run, monitor, and orchestrate local and remote AI coding agents (**Claude Code**
     - **Diff & Review** (`ui/diff` with Working Tree / Staged / Branch diff modes, Unified/Split reactive toggle, stage/commit, inline review annotations sent to the active agent)
     - **Git & Pull Requests** (`ui/commitgraph`, branch switcher, pull/push, PR creation & merge via `gh`)
     - **In-App Browser** (`core.WebView` with mobile viewport emulation and quick localhost service port links)
-    - **Scripts** (auto-discovered from `kaji.yaml`, `paseo.json`, `package.json`, `go.mod` with port allocation and live logs)
+    - **Scripts** (auto-discovered from `kaji.yaml`, `paseo.json`, `package.json`, `go.mod` with port allocation, `KAJI_SERVICE_<NAME>_PORT`/`_URL` peer service env, TCP/HTTP health probes, process-group shutdown and live logs)
     - **Task drawer** with GitHub Issues, Linear, and Jira work items that start an isolated worktree and preloaded agent prompt
   - Right Explorer sidebar (`Files`, `Changes`, `Scripts`)
   - Full secondary screens: **Projects**, **Schedules**, **Sessions**, **Plugins**, and **Settings** (General, Appearance, Hosts + E2EE Relay + QR Pairing, Providers + Custom ACP, Keyboard Shortcuts)
@@ -27,11 +27,10 @@ Run, monitor, and orchestrate local and remote AI coding agents (**Claude Code**
 - **`pkg/daemon/`** — Pure-Go self-hosted daemon:
   - SQLite (`modernc.org/sqlite`) owned agent timelines, directory sync sequences, workspace labels, schedules, and plugins
   - Multi-provider agent runtime (`claude`, `codex`, `acp`, `demo`) with permission flow, prompt queueing, rewind, and fork
-  - Built-in MCP orchestration server (`/mcp/agents`) via `github.com/modelcontextprotocol/go-sdk`, injected into every launched agent with a per-agent capability token: subagents, `send_agent_prompt` with queue/steer/interrupt, finish/error/permission notifications back to the parent, workspaces, scripts, terminals, schedules and providers (tool groups and per-provider `kaji_tools` policies in `config.yaml`); agent processes also get `KAJI_AGENT_ID`, `KAJI_AGENT_CWD` and `KAJI_WORKSPACE_ID`, so `kaji run` / `kaji send` from inside an agent act as that agent
-  - Real PTY terminal manager (`creack/pty`), Git/worktree service, workspace file explorer, script runner, and cron scheduler
-  - Connected hosts and remote access: outbound relay v2 presence (one isolated session per client connection), connected-devices list with disconnect, persistent links to other daemons with serverId pinning and routed sessions (`hub.route.*`, MCP `list_hosts` + `server_id` delegation), per-port tunnel exposures with workspace script tunnels, a multiplexed TCP network tunnel (`kaji forward`), and SSH hosts in the app (`ssh -W`)
+  - Built-in MCP orchestration server (`/mcp/agents`) via `github.com/modelcontextprotocol/go-sdk`
+  - Real PTY terminal manager (`creack/pty`), Git/worktree service, workspace file explorer, script runner, and a cron/interval scheduler for new-agent schedules and heartbeats that re-prompt an existing agent (time zones, max runs, expiry, per-run workspaces, archive on finish)
 - **`pkg/client/`** — Cross-platform Go SDK & WebSocket driver (including `TerminalConn` adapting binary terminal frames to `io.ReadWriteCloser`)
-- **`cmd/kaji/`** — Docker-style CLI (`kaji run [--output-schema]`, `kaji ls`, `kaji send`, `kaji stop`, `kaji wait`, `kaji logs [-f]`, `kaji attach`, `kaji inspect`, `kaji import`, `kaji archive`, `kaji delete`, `kaji agent mode|update|reload|detach`, `kaji daemon run|status|pair|set-password`, `kaji project ls|create|rename|delete`, `kaji workspace ls|create|rename|archive`, `kaji terminal`, `kaji schedule`, `kaji provider`, `kaji permit ls|allow|deny`, `kaji plugin`); global `-o table|json|yaml`, `-q`, `--no-headers`, and `--host`/`KAJI_HOST` accepting host:port, ws:// URLs or pairing links
+- **`cmd/kaji/`** — Docker-style CLI (`kaji run`, `kaji ls`, `kaji send`, `kaji stop`, `kaji wait`, `kaji logs`, `kaji daemon run|status|pair|set-password`, `kaji project`, `kaji workspace`, `kaji terminal`, `kaji schedule create|ls|inspect|logs|pause|resume|run-once|update|delete`, `kaji heartbeat`, `kaji provider`, `kaji permit`, `kaji plugin`)
 
 ## Development
 

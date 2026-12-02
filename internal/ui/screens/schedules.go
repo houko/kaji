@@ -2,6 +2,9 @@ package screens
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,53 +16,552 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// SchedulesScreen manages cron-based scheduled coding agents and their execution logs.
-func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
-	colors := ui.ColorsOf(cx)
-	showForm := core.NewSignal(cx, false)
-	nameVal := core.NewSignal(cx, "")
-	cronVal := core.NewSignal(cx, "0 9 * * 1-5")
-	cwdVal := core.NewSignal(cx, "")
-	providerVal := core.NewSignal(cx, "demo")
-	promptVal := core.NewSignal(cx, "")
+// Cadence presets mirror Paseo's schedule-cadence-options; "custom" edits the cron expression and "interval" a fixed duration.
+const (
+	presetCustomCron = "custom"
+	presetInterval   = "interval"
+	targetNewAgent   = "new-agent"
+	targetAgent      = "agent"
+)
 
-	createSchedule := func() {
+var cadencePresets = []struct {
+	id, cron string
+	label    func(*core.Scope) string
+}{
+	{"every-minute", "* * * * *", locales.SchedulesPresetEveryMinute},
+	{"every-hour", "0 * * * *", locales.SchedulesPresetEveryHour},
+	{"daily-9", "0 9 * * *", locales.SchedulesPresetDaily9},
+	{"weekdays-9", "0 9 * * 1-5", locales.SchedulesPresetWeekdays9},
+	{"mondays-9", "0 9 * * 1", locales.SchedulesPresetMondays9},
+}
+
+// scheduleForm holds the shared create/edit dialog state.
+type scheduleForm struct {
+	editingID *core.Signal[string]
+	name      *core.Signal[string]
+	prompt    *core.Signal[string]
+	preset    *core.Signal[string]
+	cron      *core.Signal[string]
+	interval  *core.Signal[string]
+	timezone  *core.Signal[string]
+	target    *core.Signal[string]
+	agentID   *core.Signal[string]
+	provider  *core.Signal[string]
+	model     *core.Signal[string]
+	mode      *core.Signal[string]
+	thinking  *core.Signal[string]
+	maxRuns   *core.Signal[string]
+	isolation *core.Signal[string]
+	archive   *core.Signal[bool]
+}
+
+func newScheduleForm(cx *core.Scope) *scheduleForm {
+	return &scheduleForm{
+		editingID: core.NewSignal(cx, ""),
+		name:      core.NewSignal(cx, ""),
+		prompt:    core.NewSignal(cx, ""),
+		preset:    core.NewSignal(cx, "weekdays-9"),
+		cron:      core.NewSignal(cx, "0 9 * * 1-5"),
+		interval:  core.NewSignal(cx, "30m"),
+		timezone:  core.NewSignal(cx, ""),
+		target:    core.NewSignal(cx, targetNewAgent),
+		agentID:   core.NewSignal(cx, ""),
+		provider:  core.NewSignal(cx, ""),
+		model:     core.NewSignal(cx, ""),
+		mode:      core.NewSignal(cx, ""),
+		thinking:  core.NewSignal(cx, ""),
+		maxRuns:   core.NewSignal(cx, ""),
+		isolation: core.NewSignal(cx, protocol.ScheduleIsolationNone),
+		archive:   core.NewSignal(cx, false),
+	}
+}
+
+func (f *scheduleForm) reset(defaultProvider string) {
+	f.editingID.Set("")
+	f.name.Set("")
+	f.prompt.Set("")
+	f.preset.Set("weekdays-9")
+	f.cron.Set("0 9 * * 1-5")
+	f.interval.Set("30m")
+	f.timezone.Set("")
+	f.target.Set(targetNewAgent)
+	f.agentID.Set("")
+	f.provider.Set(defaultProvider)
+	f.model.Set("")
+	f.mode.Set("")
+	f.thinking.Set("")
+	f.maxRuns.Set("")
+	f.isolation.Set(protocol.ScheduleIsolationNone)
+	f.archive.Set(false)
+}
+
+func (f *scheduleForm) load(sc protocol.Schedule) {
+	f.editingID.Set(sc.ID)
+	f.name.Set(sc.Name)
+	f.prompt.Set(sc.Prompt)
+	f.timezone.Set(sc.Timezone)
+	f.cron.Set(sc.Cron)
+	switch {
+	case sc.EveryMs > 0:
+		f.preset.Set(presetInterval)
+		f.interval.Set(protocol.FormatEveryDuration(sc.Every()))
+	default:
+		f.preset.Set(presetCustomCron)
+		for _, p := range cadencePresets {
+			if p.cron == strings.TrimSpace(sc.Cron) {
+				f.preset.Set(p.id)
+			}
+		}
+	}
+	if sc.TargetsAgent() {
+		f.target.Set(targetAgent)
+		f.agentID.Set(sc.TargetAgentID)
+	} else {
+		f.target.Set(targetNewAgent)
+		f.agentID.Set("")
+	}
+	f.provider.Set(sc.Provider)
+	f.model.Set(sc.Model)
+	f.mode.Set(sc.Mode)
+	f.thinking.Set(sc.ThinkingOption)
+	if sc.MaxRuns > 0 {
+		f.maxRuns.Set(strconv.Itoa(sc.MaxRuns))
+	} else {
+		f.maxRuns.Set("")
+	}
+	f.isolation.Set(sc.Isolation)
+	f.archive.Set(sc.ArchiveOnFinish)
+}
+
+// apply writes the form onto base (the edited schedule, or a new one) and validates what the daemon would otherwise reject late.
+func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, agentRequired string) (protocol.Schedule, error) {
+	sc := base
+	sc.Name = strings.TrimSpace(f.name.GetUntracked())
+	sc.Prompt = strings.TrimSpace(f.prompt.GetUntracked())
+	switch preset := f.preset.GetUntracked(); preset {
+	case presetInterval:
+		d, err := protocol.ParseEveryDuration(f.interval.GetUntracked())
+		if err != nil {
+			return sc, err
+		}
+		sc.EveryMs, sc.Cron, sc.Timezone = d.Milliseconds(), "", ""
+	case presetCustomCron:
+		sc.EveryMs, sc.Cron = 0, strings.TrimSpace(f.cron.GetUntracked())
+		sc.Timezone = strings.TrimSpace(f.timezone.GetUntracked())
+	default:
+		sc.EveryMs = 0
+		for _, p := range cadencePresets {
+			if p.id == preset {
+				sc.Cron = p.cron
+			}
+		}
+		sc.Timezone = strings.TrimSpace(f.timezone.GetUntracked())
+	}
+	if f.target.GetUntracked() == targetAgent {
+		// An empty target would silently save a new-agent schedule instead of a heartbeat.
+		if strings.TrimSpace(f.agentID.GetUntracked()) == "" {
+			return sc, errors.New(agentRequired)
+		}
+		sc.TargetAgentID = f.agentID.GetUntracked()
+		sc.Isolation = protocol.ScheduleIsolationNone
+		sc.ArchiveOnFinish = false
+	} else {
+		sc.TargetAgentID = ""
+		sc.IsHeartbeat = false
+		sc.Provider = f.provider.GetUntracked()
+		sc.Model = f.model.GetUntracked()
+		sc.Mode = f.mode.GetUntracked()
+		sc.ThinkingOption = f.thinking.GetUntracked()
+		sc.Isolation = f.isolation.GetUntracked()
+		sc.ArchiveOnFinish = f.archive.GetUntracked()
+	}
+	sc.MaxRuns = 0
+	if raw := strings.TrimSpace(f.maxRuns.GetUntracked()); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n <= 0 {
+			return sc, fmt.Errorf("%s: %q", maxRunsLabel, raw)
+		}
+		sc.MaxRuns = n
+	}
+	return sc, nil
+}
+
+func scheduleProvider(app *state.AppState, id string) (protocol.ProviderSnapshotEntry, bool) {
+	for _, p := range app.Providers.Get() {
+		if p.Provider == id {
+			return p, true
+		}
+	}
+	return protocol.ProviderSnapshotEntry{}, false
+}
+
+func defaultScheduleProvider(app *state.AppState) string {
+	for _, p := range app.Providers.GetUntracked() {
+		if p.Enabled && p.Status == protocol.ProviderStatusReady {
+			return p.Provider
+		}
+	}
+	return "demo"
+}
+
+// formControl wraps a form control at the fixed width the screen's rows use.
+func formControl(child core.Node) core.Node {
+	return core.View{Style: core.Style{Width: core.Pt(280)}, Children: []core.Node{child}}
+}
+
+// SchedulesScreen manages scheduled agents and heartbeats: cron or interval cadence, new-agent or existing-agent targets, run limits and run history.
+func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
+	showForm := core.NewSignal(cx, false)
+	form := newScheduleForm(cx)
+
+	openCreate := func() {
+		form.reset(defaultScheduleProvider(app))
+		showForm.Set(true)
+	}
+	openEdit := func(sc protocol.Schedule) {
+		form.load(sc)
+		showForm.Set(true)
+	}
+
+	submit := func() {
 		cl := app.Client()
 		if cl == nil {
 			return
 		}
-		sc := protocol.Schedule{
-			Name:     strings.TrimSpace(nameVal.GetUntracked()),
-			Cron:     strings.TrimSpace(cronVal.GetUntracked()),
-			Cwd:      strings.TrimSpace(cwdVal.GetUntracked()),
-			Provider: providerVal.GetUntracked(),
-			Prompt:   strings.TrimSpace(promptVal.GetUntracked()),
+		editingID := form.editingID.GetUntracked()
+		base := protocol.Schedule{}
+		if editingID != "" {
+			for _, s := range app.Schedules.GetUntracked() {
+				if s.ID == editingID {
+					base = s
+				}
+			}
+		} else if ws := app.SelectedWorkspace(); ws != nil {
+			base.Cwd = ws.Cwd
+			base.WorkspaceID = ws.ID
 		}
-		if sc.Name == "" || sc.Prompt == "" {
-			app.NotifyError("Name and prompt are required")
+		sc, err := form.apply(base, locales.SchedulesMaxRuns(cx), locales.SchedulesAgentRequired(cx))
+		if err != nil {
+			app.NotifyError(err.Error())
 			return
 		}
-		if sc.Cwd == "" {
-			if ws := app.SelectedWorkspace(); ws != nil {
-				sc.Cwd = ws.Cwd
-				sc.WorkspaceID = ws.ID
-			}
+		if sc.Name == "" || sc.Prompt == "" {
+			app.NotifyError(locales.SchedulesRequired(cx))
+			return
 		}
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			if _, err := cl.CreateSchedule(ctx, sc); err != nil {
+			if editingID != "" {
+				_, err = cl.UpdateSchedule(ctx, sc)
+			} else {
+				_, err = cl.CreateSchedule(ctx, sc)
+			}
+			if err != nil {
 				app.Scope.Post(func() { app.NotifyError(err.Error()) })
 				return
 			}
 			app.Scope.Post(func() {
 				showForm.Set(false)
-				nameVal.Set("")
-				promptVal.Set("")
-				app.NotifyInfo("Created schedule")
+				form.reset(defaultScheduleProvider(app))
 			})
 			app.RefreshAll()
 		}()
+	}
+
+	selectedProvider := func() protocol.ProviderSnapshotEntry {
+		p, _ := scheduleProvider(app, form.provider.Get())
+		return p
+	}
+	selectedModel := func() protocol.AgentModelDefinition {
+		for _, m := range selectedProvider().Models {
+			if m.ID == form.model.Get() {
+				return m
+			}
+		}
+		return protocol.AgentModelDefinition{}
+	}
+	isNewAgent := func() bool { return form.target.Get() == targetNewAgent }
+
+	formView := func(cx *core.Scope) core.Node {
+		rowNodes := map[string]func(cx *core.Scope) core.Node{
+			"name": func(cx *core.Scope) core.Node {
+				return ui.FormRow{
+					TitleFunc: func() string { return locales.ProjectsName(cx) },
+					Control:   formControl(ui.Input{TestID: "sched-name", Value: form.name.Get, OnChange: form.name.Set, Placeholder: "Daily security review", LabelFunc: func() string { return locales.ProjectsName(cx) }}),
+				}
+			},
+			"target": func(cx *core.Scope) core.Node {
+				return ui.FormRow{
+					TitleFunc: func() string { return locales.SchedulesTarget(cx) },
+					Control: formControl(ui.Select[string]{
+						TestID: "sched-target",
+						Options: []ui.Option[string]{
+							{Value: targetNewAgent, LabelFunc: func() string { return locales.SchedulesTargetNewAgent(cx) }},
+							{Value: targetAgent, LabelFunc: func() string { return locales.SchedulesTargetExistingAgent(cx) }},
+						},
+						Value:     form.target.Get,
+						OnChange:  form.target.Set,
+						LabelFunc: func() string { return locales.SchedulesTarget(cx) },
+						Style:     core.Style{Width: core.Pct(100)},
+					}),
+				}
+			},
+			"agent": func(cx *core.Scope) core.Node {
+				return ui.FormRow{
+					TitleFunc: func() string { return locales.SchedulesAgent(cx) },
+					Control: formControl(ui.Select[string]{
+						TestID: "sched-agent",
+						OptionsFunc: func() []ui.Option[string] {
+							var out []ui.Option[string]
+							for _, a := range app.Agents.Get() {
+								if !a.Archived {
+									out = append(out, ui.Option[string]{Value: a.ID, Label: a.Title})
+								}
+							}
+							return out
+						},
+						Value:      form.agentID.Get,
+						OnChange:   form.agentID.Set,
+						Searchable: true,
+						LabelFunc:  func() string { return locales.SchedulesAgent(cx) },
+						Style:      core.Style{Width: core.Pct(100)},
+					}),
+				}
+			},
+			"cadence": func(cx *core.Scope) core.Node {
+				return ui.FormRow{
+					TitleFunc: func() string { return locales.SchedulesCadence(cx) },
+					Control: formControl(ui.Select[string]{
+						TestID: "sched-cadence",
+						OptionsFunc: func() []ui.Option[string] {
+							out := make([]ui.Option[string], 0, len(cadencePresets)+2)
+							for _, p := range cadencePresets {
+								label := p.label
+								out = append(out, ui.Option[string]{Value: p.id, LabelFunc: func() string { return label(cx) }})
+							}
+							out = append(out,
+								ui.Option[string]{Value: presetCustomCron, LabelFunc: func() string { return locales.SchedulesPresetCustomCron(cx) }},
+								ui.Option[string]{Value: presetInterval, LabelFunc: func() string { return locales.SchedulesPresetInterval(cx) }},
+							)
+							return out
+						},
+						Value:     form.preset.Get,
+						OnChange:  form.preset.Set,
+						LabelFunc: func() string { return locales.SchedulesCadence(cx) },
+						Style:     core.Style{Width: core.Pct(100)},
+					}),
+				}
+			},
+			"cron": func(cx *core.Scope) core.Node {
+				return ui.FormRow{
+					TitleFunc: func() string { return locales.SchedulesCron(cx) },
+					Control:   formControl(ui.Input{TestID: "sched-cron", Value: form.cron.Get, OnChange: form.cron.Set, Placeholder: "0 9 * * 1-5", LabelFunc: func() string { return locales.SchedulesCron(cx) }}),
+				}
+			},
+			"interval": func(cx *core.Scope) core.Node {
+				return ui.FormRow{
+					TitleFunc: func() string { return locales.SchedulesInterval(cx) },
+					Control:   formControl(ui.Input{TestID: "sched-interval", Value: form.interval.Get, OnChange: form.interval.Set, Placeholder: "30m", LabelFunc: func() string { return locales.SchedulesInterval(cx) }}),
+				}
+			},
+			"timezone": func(cx *core.Scope) core.Node {
+				return ui.FormRow{
+					TitleFunc: func() string { return locales.SchedulesTimezone(cx) },
+					Control:   formControl(ui.Input{TestID: "sched-timezone", Value: form.timezone.Get, OnChange: form.timezone.Set, Placeholder: time.Local.String(), LabelFunc: func() string { return locales.SchedulesTimezone(cx) }}),
+				}
+			},
+			"provider": func(cx *core.Scope) core.Node {
+				return ui.FormRow{
+					TitleFunc: func() string { return locales.SchedulesProvider(cx) },
+					Control: formControl(ui.Select[string]{
+						TestID: "sched-provider",
+						OptionsFunc: func() []ui.Option[string] {
+							var out []ui.Option[string]
+							for _, p := range app.Providers.Get() {
+								if p.Enabled {
+									out = append(out, ui.Option[string]{Value: p.Provider, Label: p.Provider})
+								}
+							}
+							return out
+						},
+						Value: form.provider.Get,
+						OnChange: func(v string) {
+							form.provider.Set(v)
+							form.model.Set("")
+							form.mode.Set("")
+							form.thinking.Set("")
+						},
+						LabelFunc: func() string { return locales.SchedulesProvider(cx) },
+						Style:     core.Style{Width: core.Pct(100)},
+					}),
+				}
+			},
+			"model": func(cx *core.Scope) core.Node {
+				return ui.FormRow{
+					TitleFunc: func() string { return locales.SchedulesModel(cx) },
+					Control: formControl(ui.Select[string]{
+						TestID: "sched-model",
+						OptionsFunc: func() []ui.Option[string] {
+							var out []ui.Option[string]
+							for _, m := range selectedProvider().Models {
+								out = append(out, ui.Option[string]{Value: m.ID, Label: m.Label})
+							}
+							return out
+						},
+						Value: form.model.Get,
+						OnChange: func(v string) {
+							form.model.Set(v)
+							form.thinking.Set("")
+						},
+						OnClear:    func() { form.model.Set(""); form.thinking.Set("") },
+						Searchable: true,
+						LabelFunc:  func() string { return locales.SchedulesModel(cx) },
+						Style:      core.Style{Width: core.Pct(100)},
+					}),
+				}
+			},
+			"mode": func(cx *core.Scope) core.Node {
+				return ui.FormRow{
+					TitleFunc: func() string { return locales.SchedulesMode(cx) },
+					Control: formControl(ui.Select[string]{
+						TestID: "sched-mode",
+						OptionsFunc: func() []ui.Option[string] {
+							var out []ui.Option[string]
+							for _, m := range selectedProvider().Modes {
+								out = append(out, ui.Option[string]{Value: m.ID, Label: m.Label})
+							}
+							return out
+						},
+						Value:     form.mode.Get,
+						OnChange:  form.mode.Set,
+						OnClear:   func() { form.mode.Set("") },
+						LabelFunc: func() string { return locales.SchedulesMode(cx) },
+						Style:     core.Style{Width: core.Pct(100)},
+					}),
+				}
+			},
+			"thinking": func(cx *core.Scope) core.Node {
+				return ui.FormRow{
+					TitleFunc: func() string { return locales.SchedulesThinking(cx) },
+					Control: formControl(ui.Select[string]{
+						TestID: "sched-thinking",
+						OptionsFunc: func() []ui.Option[string] {
+							var out []ui.Option[string]
+							for _, o := range selectedModel().ThinkingOptions {
+								out = append(out, ui.Option[string]{Value: o.ID, Label: o.Label})
+							}
+							return out
+						},
+						Value:     form.thinking.Get,
+						OnChange:  form.thinking.Set,
+						OnClear:   func() { form.thinking.Set("") },
+						LabelFunc: func() string { return locales.SchedulesThinking(cx) },
+						Style:     core.Style{Width: core.Pct(100)},
+					}),
+				}
+			},
+			"isolation": func(cx *core.Scope) core.Node {
+				return ui.FormRow{
+					TitleFunc: func() string { return locales.SchedulesRunIn(cx) },
+					Control: formControl(ui.Select[string]{
+						TestID: "sched-isolation",
+						Options: []ui.Option[string]{
+							{Value: protocol.ScheduleIsolationNone, LabelFunc: func() string { return locales.SchedulesIsolationNone(cx) }},
+							{Value: protocol.ScheduleIsolationLocal, LabelFunc: func() string { return locales.SchedulesIsolationLocal(cx) }},
+							{Value: protocol.ScheduleIsolationWorktree, LabelFunc: func() string { return locales.SchedulesIsolationWorktree(cx) }},
+						},
+						Value:     form.isolation.Get,
+						OnChange:  form.isolation.Set,
+						LabelFunc: func() string { return locales.SchedulesRunIn(cx) },
+						Style:     core.Style{Width: core.Pct(100)},
+					}),
+				}
+			},
+			"archive": func(cx *core.Scope) core.Node {
+				return ui.FormRow{
+					TitleFunc: func() string { return locales.SchedulesArchiveOnFinish(cx) },
+					Control: ui.Switch{
+						TestID:    "sched-archive",
+						Checked:   form.archive.Get,
+						OnChange:  form.archive.Set,
+						LabelFunc: func() string { return locales.SchedulesArchiveOnFinish(cx) },
+					},
+				}
+			},
+			"maxRuns": func(cx *core.Scope) core.Node {
+				return ui.FormRow{
+					TitleFunc: func() string { return locales.SchedulesMaxRuns(cx) },
+					Control:   formControl(ui.Input{TestID: "sched-max-runs", Value: form.maxRuns.Get, OnChange: form.maxRuns.Set, Placeholder: "∞", LabelFunc: func() string { return locales.SchedulesMaxRuns(cx) }}),
+				}
+			},
+			"prompt": func(cx *core.Scope) core.Node {
+				return ui.FormRow{
+					TitleFunc: func() string { return locales.SchedulesPrompt(cx) },
+					Control:   formControl(ui.Input{TestID: "sched-prompt", Value: form.prompt.Get, OnChange: form.prompt.Set, Multiline: true, Placeholder: "Run tests and report regressions", LabelFunc: func() string { return locales.SchedulesPrompt(cx) }}),
+				}
+			},
+		}
+		// Rows go through a keyed core.Each so FormSection gives each visible row its own hairline: a core.Show child that renders nothing would still get one.
+		visibleRows := func() []string {
+			keys := []string{"name", "target"}
+			if !isNewAgent() {
+				keys = append(keys, "agent")
+			}
+			keys = append(keys, "cadence")
+			switch form.preset.Get() {
+			case presetCustomCron:
+				keys = append(keys, "cron", "timezone")
+			case presetInterval:
+				keys = append(keys, "interval")
+			default:
+				keys = append(keys, "timezone")
+			}
+			if isNewAgent() {
+				keys = append(keys, "provider")
+				if len(selectedProvider().Models) > 0 {
+					keys = append(keys, "model")
+				}
+				if len(selectedProvider().Modes) > 0 {
+					keys = append(keys, "mode")
+				}
+				if len(selectedModel().ThinkingOptions) > 0 {
+					keys = append(keys, "thinking")
+				}
+				keys = append(keys, "isolation", "archive")
+			}
+			return append(keys, "maxRuns", "prompt")
+		}
+		return ui.FormSection{
+			TitleFunc: func() string {
+				if form.editingID.Get() != "" {
+					return locales.SchedulesEdit(cx)
+				}
+				return locales.SchedulesCreate(cx)
+			},
+			Children: []core.Node{
+				core.Each(visibleRows, func(k string) string { return k },
+					func(cx *core.Scope, key func() string, _ func() int) core.Node { return rowNodes[key()](cx) }),
+				core.View{
+					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8, Padding: core.All(12)},
+					Children: []core.Node{
+						ui.Button{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { showForm.Set(false) }},
+						ui.Button{
+							TestID: "sched-create-submit",
+							TextFunc: func() string {
+								if form.editingID.Get() != "" {
+									return locales.ActionSave(cx)
+								}
+								return locales.ActionCreate(cx)
+							},
+							Variant: ui.ButtonPrimary,
+							Size:    ui.SizeSmall,
+							OnPress: submit,
+						},
+					},
+				},
+			},
+		}
 	}
 
 	return core.View{
@@ -73,7 +575,13 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 					Icon:     lucide.Plus,
 					Variant:  ui.ButtonSecondary,
 					Size:     ui.SizeSmall,
-					OnPress:  func() { showForm.Update(func(v bool) bool { return !v }) },
+					OnPress: func() {
+						if showForm.GetUntracked() {
+							showForm.Set(false)
+							return
+						}
+						openCreate()
+					},
 				}),
 			core.Scroll{
 				Style: core.Style{FlexGrow: 1},
@@ -84,51 +592,7 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(720), Gap: 20},
 								Children: []core.Node{
-									// Inline create schedule card
-									core.Show{
-										When: showForm.Get,
-										Then: func(cx *core.Scope) core.Node {
-											return ui.FormSection{
-												TitleFunc: func() string { return locales.SchedulesCreate(cx) },
-												Children: []core.Node{
-													ui.FormRow{
-														TitleFunc: func() string { return locales.ProjectsName(cx) },
-														Control: core.View{
-															Style: core.Style{Width: core.Pt(280)},
-															Children: []core.Node{
-																ui.Input{TestID: "sched-name", Value: nameVal.Get, OnChange: nameVal.Set, Placeholder: "Daily security review", Label: "Schedule name"},
-															},
-														},
-													},
-													ui.FormRow{
-														TitleFunc: func() string { return locales.SchedulesCron(cx) },
-														Control: core.View{
-															Style: core.Style{Width: core.Pt(280)},
-															Children: []core.Node{
-																ui.Input{TestID: "sched-cron", Value: cronVal.Get, OnChange: cronVal.Set, Placeholder: "0 9 * * 1-5", Label: "Cron expression"},
-															},
-														},
-													},
-													ui.FormRow{
-														TitleFunc: func() string { return locales.SchedulesPrompt(cx) },
-														Control: core.View{
-															Style: core.Style{Width: core.Pt(280)},
-															Children: []core.Node{
-																ui.Input{TestID: "sched-prompt", Value: promptVal.Get, OnChange: promptVal.Set, Multiline: true, Placeholder: "Run tests and report regressions", Label: "Prompt"},
-															},
-														},
-													},
-													core.View{
-														Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8, Padding: core.All(12)},
-														Children: []core.Node{
-															ui.Button{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { showForm.Set(false) }},
-															ui.Button{TestID: "sched-create-submit", TextFunc: func() string { return locales.ActionCreate(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: createSchedule},
-														},
-													},
-												},
-											}
-										},
-									},
+									core.Show{When: showForm.Get, Then: formView},
 
 									core.Show{
 										When: func() bool { return len(app.Schedules.Get()) == 0 && !showForm.Get() },
@@ -137,7 +601,7 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 												ui.Button{
 													TextFunc: func() string { return locales.SchedulesCreate(cx) },
 													Variant:  ui.ButtonGhost,
-													OnPress:  func() { showForm.Set(true) },
+													OnPress:  openCreate,
 												})
 										},
 										Else: func(cx *core.Scope) core.Node {
@@ -146,116 +610,7 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 												Children: []core.Node{
 													core.Each(app.Schedules.Get, func(sc protocol.Schedule) string { return sc.ID },
 														func(cx *core.Scope, item func() protocol.Schedule, _ func() int) core.Node {
-															return core.View{
-																Style: core.Style{Padding: core.All(14), CornerRadius: 10, BorderWidth: 1, Gap: 8},
-																StyleFunc: func() core.Style {
-																	return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
-																},
-																Children: []core.Node{
-																	core.View{
-																		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
-																		Children: []core.Node{
-																			core.View{
-																				Style: core.Style{Gap: 2, FlexGrow: 1},
-																				Children: []core.Node{
-																					core.View{
-																						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
-																						Children: []core.Node{
-																							ui.Textf(func() string { return item().Name }, 14, ui.Medium, colors.Text),
-																							ui.Badge{TextFunc: func() string { return item().Cron }},
-																						},
-																					},
-																					core.Text{
-																						ContentFunc: func() string { return item().Prompt },
-																						MaxLines:    2,
-																						Style:       core.Style{FontSize: 12.5},
-																						StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
-																					},
-																				},
-																			},
-																			core.View{
-																				Style: core.Style{Direction: core.Row, Gap: 6, FlexShrink: core.NoShrink},
-																				Children: []core.Node{
-																					ui.Button{
-																						TextFunc: func() string { return locales.NavSessions(cx) },
-																						Icon:     lucide.ClockFading,
-																						Variant:  ui.ButtonGhost,
-																						Size:     ui.SizeSmall,
-																						OnPress: func() {
-																							app.LoadScheduleRuns(item().ID)
-																						},
-																					},
-																					ui.Button{
-																						TextFunc: func() string { return locales.SchedulesRunNow(cx) },
-																						Icon:     lucide.Play,
-																						Variant:  ui.ButtonSecondary,
-																						Size:     ui.SizeSmall,
-																						OnPress: func() {
-																							cl := app.Client()
-																							if cl == nil {
-																								return
-																							}
-																							id := item().ID
-																							go func() {
-																								ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-																								defer cancel()
-																								if _, err := cl.RunScheduleOnce(ctx, id); err != nil {
-																									app.Scope.Post(func() { app.NotifyError(err.Error()) })
-																									return
-																								}
-																								app.LoadScheduleRuns(id)
-																								app.Scope.Post(func() { app.NotifyInfo("Triggered schedule") })
-																							}()
-																						},
-																					},
-																					ui.Button{
-																						TextFunc: func() string {
-																							if item().Paused {
-																								return locales.SchedulesResume(cx)
-																							}
-																							return locales.SchedulesPause(cx)
-																						},
-																						Variant: ui.ButtonOutline,
-																						Size:    ui.SizeSmall,
-																						OnPress: func() {
-																							cl := app.Client()
-																							if cl == nil {
-																								return
-																							}
-																							sc := item()
-																							sc.Paused = !sc.Paused
-																							go func() {
-																								ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-																								defer cancel()
-																								_, _ = cl.UpdateSchedule(ctx, sc)
-																								app.RefreshAll()
-																							}()
-																						},
-																					},
-																					ui.IconButton{
-																						Icon:      lucide.Trash,
-																						Size:      28,
-																						LabelFunc: func() string { return locales.SchedulesDelete(cx) },
-																						OnPress: func() {
-																							cl := app.Client()
-																							if cl == nil {
-																								return
-																							}
-																							id := item().ID
-																							go func() {
-																								ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-																								defer cancel()
-																								_ = cl.DeleteSchedule(ctx, id)
-																								app.RefreshAll()
-																							}()
-																						},
-																					},
-																				},
-																			},
-																		},
-																	},
-																},
-															}
+															return scheduleCard(cx, app, item, openEdit)
 														}),
 													core.Show{
 														When: func() bool { return len(app.ScheduleRuns.Get()) > 0 },
@@ -267,7 +622,7 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 																		func(cx *core.Scope, rItem func() protocol.ScheduleRun, _ func() int) core.Node {
 																			r := rItem()
 																			return ui.FormRow{
-																				Title:  r.StartedAt.Format("2006-01-02 15:04:05"),
+																				Title:  r.StartedAt.Local().Format("2006-01-02 15:04:05"),
 																				Detail: r.Error,
 																				Control: ui.Badge{
 																					Text: r.Status,
@@ -290,4 +645,206 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 	}
+}
+
+// scheduleCard renders one schedule with its cadence, state, target and actions.
+func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Schedule, onEdit func(protocol.Schedule)) core.Node {
+	colors := ui.ColorsOf(cx)
+	do := func(fn func(ctx context.Context) error) {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := fn(ctx); err != nil {
+				app.Scope.Post(func() { app.NotifyError(err.Error()) })
+				return
+			}
+			app.RefreshAll()
+		}()
+	}
+	meta := func() string {
+		sc := item()
+		var parts []string
+		if sc.TargetsAgent() {
+			title := sc.TargetAgentID
+			for _, a := range app.Agents.Get() {
+				if a.ID == sc.TargetAgentID {
+					title = a.Title
+				}
+			}
+			parts = append(parts, locales.SchedulesAgent(cx)+": "+title)
+		} else if sc.Provider != "" {
+			p := sc.Provider
+			if sc.Model != "" {
+				p += "/" + sc.Model
+			}
+			parts = append(parts, p)
+		}
+		if sc.RunCount > 0 || sc.MaxRuns > 0 {
+			progress := strconv.Itoa(sc.RunCount)
+			if sc.MaxRuns > 0 {
+				progress += "/" + strconv.Itoa(sc.MaxRuns)
+			}
+			parts = append(parts, locales.SchedulesRunsProgress(cx, progress))
+		}
+		if sc.NextRunAt != nil && !sc.Paused && !sc.Completed {
+			parts = append(parts, locales.SchedulesNextRunAt(cx, sc.NextRunAt.Local().Format("01-02 15:04")))
+		}
+		return strings.Join(parts, " · ")
+	}
+	return core.View{
+		TestID: "schedule-card-" + item().ID,
+		Style:  core.Style{Padding: core.All(14), CornerRadius: 10, BorderWidth: 1, Gap: 8},
+		StyleFunc: func() core.Style {
+			return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
+		},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{Gap: 2, FlexGrow: 1, MinWidth: core.Pt(0)},
+						Children: []core.Node{
+							core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+								Children: []core.Node{
+									ui.Textf(func() string { return item().Name }, 14, ui.Medium, colors.Text),
+									ui.Badge{TextFunc: func() string { return scheduleCadenceLabel(cx, item()) }},
+									core.Show{
+										When: func() bool { return item().Completed || item().Paused },
+										Then: func(cx *core.Scope) core.Node {
+											return ui.Badge{
+												TextFunc: func() string {
+													if item().Completed {
+														return locales.SchedulesStatusCompleted(cx)
+													}
+													return locales.SchedulesStatusPaused(cx)
+												},
+												VariantFunc: func() ui.BadgeVariant {
+													if item().Completed {
+														return ui.BadgeNeutral
+													}
+													return ui.BadgeWarn
+												},
+											}
+										},
+									},
+								},
+							},
+							core.Text{
+								ContentFunc: func() string { return item().Prompt },
+								MaxLines:    2,
+								Style:       core.Style{FontSize: 12.5},
+								StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+							},
+							core.Show{
+								When: func() bool { return meta() != "" },
+								Then: func(cx *core.Scope) core.Node {
+									return core.Text{
+										TestID:      "schedule-meta-" + item().ID,
+										ContentFunc: meta,
+										MaxLines:    1,
+										Style:       core.Style{FontSize: 11.5},
+										StyleFunc:   func() core.Style { return core.Style{Color: colors.Faint()} },
+									}
+								},
+							},
+						},
+					},
+					core.View{
+						Style: core.Style{Direction: core.Row, Gap: 6, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter},
+						Children: []core.Node{
+							ui.Button{
+								TextFunc: func() string { return locales.NavSessions(cx) },
+								Icon:     lucide.ClockFading,
+								Variant:  ui.ButtonGhost,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { app.LoadScheduleRuns(item().ID) },
+							},
+							core.Show{
+								When: func() bool { return !item().Completed },
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{Direction: core.Row, Gap: 6},
+										Children: []core.Node{
+											ui.Button{
+												TextFunc: func() string { return locales.SchedulesRunNow(cx) },
+												Icon:     lucide.Play,
+												Variant:  ui.ButtonSecondary,
+												Size:     ui.SizeSmall,
+												OnPress: func() {
+													cl := app.Client()
+													if cl == nil {
+														return
+													}
+													id := item().ID
+													do(func(ctx context.Context) error {
+														if _, err := cl.RunScheduleOnce(ctx, id); err != nil {
+															return err
+														}
+														app.LoadScheduleRuns(id)
+														return nil
+													})
+												},
+											},
+											ui.Button{
+												TestID: "schedule-pause-" + item().ID,
+												TextFunc: func() string {
+													if item().Paused {
+														return locales.SchedulesResume(cx)
+													}
+													return locales.SchedulesPause(cx)
+												},
+												Variant: ui.ButtonOutline,
+												Size:    ui.SizeSmall,
+												OnPress: func() {
+													cl := app.Client()
+													if cl == nil {
+														return
+													}
+													sc := item()
+													sc.Paused = !sc.Paused
+													do(func(ctx context.Context) error {
+														_, err := cl.UpdateSchedule(ctx, sc)
+														return err
+													})
+												},
+											},
+										},
+									}
+								},
+							},
+							ui.IconButton{
+								TestID:    "schedule-edit-" + item().ID,
+								Icon:      lucide.Pencil,
+								Size:      28,
+								LabelFunc: func() string { return locales.SchedulesEdit(cx) },
+								OnPress:   func() { onEdit(item()) },
+							},
+							ui.IconButton{
+								Icon:      lucide.Trash,
+								Size:      28,
+								LabelFunc: func() string { return locales.SchedulesDelete(cx) },
+								OnPress: func() {
+									cl := app.Client()
+									if cl == nil {
+										return
+									}
+									id := item().ID
+									do(func(ctx context.Context) error { return cl.DeleteSchedule(ctx, id) })
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+// scheduleCadenceLabel localizes interval cadences; cron cadences show the expression and its time zone.
+func scheduleCadenceLabel(cx *core.Scope, sc protocol.Schedule) string {
+	if sc.EveryMs > 0 {
+		return locales.SchedulesEveryInterval(cx, protocol.FormatEveryDuration(sc.Every()))
+	}
+	return sc.CadenceLabel()
 }

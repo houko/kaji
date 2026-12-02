@@ -122,7 +122,7 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 								}},
 								core.Each(app.Schedules.Get, func(schedule protocol.Schedule) string { return schedule.ID }, func(cx *core.Scope, item func() protocol.Schedule, _ func() int) core.Node {
 									return core.View{Style: core.Style{Padding: core.Symmetric(8, 10), CornerRadius: 8, BorderWidth: 1, Gap: 2}, StyleFunc: func() core.Style { return core.Style{Background: colors.Surface(), BorderColor: colors.Line()} }, Children: []core.Node{
-										core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween}, Children: []core.Node{ui.Textf(func() string { return item().Name }, 12.5, ui.Medium, colors.Text), ui.Badge{TextFunc: func() string { return item().Cron }}}},
+										core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween}, Children: []core.Node{ui.Textf(func() string { return item().Name }, 12.5, ui.Medium, colors.Text), ui.Badge{TextFunc: func() string { return item().CadenceLabel() }}}},
 										ui.Textf(func() string {
 											if item().NextRunAt != nil {
 												return item().NextRunAt.Format("Jan 2 · 15:04")

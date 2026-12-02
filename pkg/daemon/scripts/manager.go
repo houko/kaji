@@ -8,10 +8,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -19,25 +24,57 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+// Lifecycle and health probe tuning, matching Paseo's ScriptHealthMonitor and tree-kill defaults.
+const (
+	healthPollInterval   = 3 * time.Second
+	healthProbeTimeout   = 500 * time.Millisecond
+	healthGrace          = 5 * time.Second
+	healthFailuresToFail = 2
+	stopGraceTimeout     = 5 * time.Second
+	stopForceTimeout     = 2 * time.Second
+)
+
 type runningScript struct {
-	mu     sync.Mutex
-	status protocol.ScriptStatus
-	cancel context.CancelFunc
-	output bytes.Buffer
+	mu        sync.Mutex
+	status    protocol.ScriptStatus
+	config    protocol.ScriptConfig
+	output    bytes.Buffer
+	exited    chan struct{}
+	stopOnce  sync.Once
+	stopped   chan struct{} // closed once the process group is gone
+	failures  int
+	startedAt time.Time
 }
 
-// Manager discovers workspace scripts (kaji.yaml / paseo.json / package.json) and runs them with service port allocation.
+// Manager discovers workspace scripts (kaji.yaml / paseo.json / package.json) and runs them with service port allocation, peer service env, process-group shutdown and health probes.
 type Manager struct {
-	mu       sync.RWMutex
-	running  map[string]*runningScript // key: workspaceID + ":" + scriptID
-	onUpdate func(protocol.ScriptStatus)
+	mu         sync.RWMutex
+	running    map[string]*runningScript // key: workspaceID + ":" + scriptID
+	ports      map[string]int            // reserved service ports, stable across restarts; same key as running
+	onUpdate   func(protocol.ScriptStatus)
+	listenHost string
+
+	monitorOnce sync.Once
+	closeOnce   sync.Once
+	done        chan struct{}
+	probe       func(ctx context.Context, cfg protocol.ScriptConfig, port int) bool
 }
 
 func NewManager(onUpdate func(protocol.ScriptStatus)) *Manager {
 	return &Manager{
 		running:  make(map[string]*runningScript),
+		ports:    make(map[string]int),
 		onUpdate: onUpdate,
+		done:     make(chan struct{}),
+		probe:    probeService,
 	}
+}
+
+// SetListenHost records the daemon listen host; services bind to 0.0.0.0 (HOST env) when the daemon is reachable off-host.
+func (m *Manager) SetListenHost(host string) {
+	m.mu.Lock()
+	m.listenHost = host
+	m.mu.Unlock()
 }
 
 // Discover reads script definitions from kaji.yaml, paseo.json, or package.json inside cwd.
@@ -67,12 +104,19 @@ func (m *Manager) Discover(cwd string) []protocol.ScriptConfig {
 					out = append(out, protocol.ScriptConfig{ID: name, Name: name, Command: v})
 				case map[string]any:
 					cmdStr, _ := v["command"].(string)
-					if cmdStr != "" {
-						out = append(out, protocol.ScriptConfig{ID: name, Name: name, Command: cmdStr})
+					if cmdStr == "" {
+						continue
 					}
+					sc := protocol.ScriptConfig{ID: name, Name: name, Command: cmdStr}
+					sc.Type, _ = v["type"].(string)
+					if port, ok := v["port"].(float64); ok && port > 0 {
+						sc.ServicePort = int(port)
+					}
+					out = append(out, sc)
 				}
 			}
 			if len(out) > 0 {
+				sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 				return out
 			}
 		}
@@ -86,7 +130,11 @@ func (m *Manager) Discover(cwd string) []protocol.ScriptConfig {
 			var out []protocol.ScriptConfig
 			for _, preferred := range []string{"dev", "start", "test", "build", "lint"} {
 				if cmd, ok := pkg.Scripts[preferred]; ok && cmd != "" {
-					out = append(out, protocol.ScriptConfig{ID: preferred, Name: preferred, Command: "npm run " + preferred})
+					sc := protocol.ScriptConfig{ID: preferred, Name: preferred, Command: "npm run " + preferred}
+					if preferred == "dev" {
+						sc.Type = "service"
+					}
+					out = append(out, sc)
 				}
 			}
 			if len(out) > 0 {
@@ -114,6 +162,11 @@ func normalizeScripts(in []protocol.ScriptConfig) []protocol.ScriptConfig {
 		}
 	}
 	return in
+}
+
+// IsService reports whether a script is a long-running service: explicitly typed, or with a fixed port or health URL.
+func IsService(sc protocol.ScriptConfig) bool {
+	return sc.Type == "service" || sc.ServicePort > 0 || sc.HealthURL != ""
 }
 
 func (m *Manager) ListStatuses(workspaceID, cwd string) []protocol.ScriptStatus {
@@ -157,25 +210,36 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 	if target == nil {
 		return protocol.ScriptStatus{}, fmt.Errorf("script %q not found", scriptID)
 	}
-	_ = m.Stop(workspaceID, scriptID)
+	// A restart must release the old process group (and its port) before the new one binds.
+	<-m.stop(workspaceID, scriptID)
 
-	port := target.ServicePort
-	if port == 0 {
-		port = allocateFreePort()
+	m.mu.Lock()
+	ports := m.planPortsLocked(workspaceID, configs)
+	listenHost := m.listenHost
+	m.mu.Unlock()
+	port := ports[target.ID]
+	serviceEnv, err := buildServiceEnv(*target, configs, ports, listenHost)
+	if err != nil {
+		return protocol.ScriptStatus{}, err
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	now := time.Now().UTC()
+
 	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
-		cmd = exec.CommandContext(ctx, "cmd", "/C", target.Command)
+		cmd = exec.Command("cmd", "/C", target.Command)
 	} else {
-		cmd = exec.CommandContext(ctx, "sh", "-c", target.Command)
+		cmd = exec.Command("sh", "-c", target.Command)
 	}
+	setProcessGroup(cmd)
+	// Bound the wait for stdout/stderr when a detached grandchild keeps the pipes open after the group is gone.
+	cmd.WaitDelay = stopForceTimeout
 	cmd.Dir = cwd
 	if target.Cwd != "" {
 		cmd.Dir = filepath.Join(cwd, target.Cwd)
 	}
 	env := append(os.Environ(), fmt.Sprintf("PORT=%d", port), fmt.Sprintf("KAJI_PORT=%d", port))
+	for _, k := range sortedKeys(serviceEnv) {
+		env = append(env, k+"="+serviceEnv[k])
+	}
 	for k, v := range extraEnv {
 		if k != "" {
 			env = append(env, k+"="+v)
@@ -186,8 +250,12 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 	}
 	cmd.Env = env
 
+	now := time.Now().UTC()
 	rs := &runningScript{
-		cancel: cancel,
+		config:    *target,
+		exited:    make(chan struct{}),
+		stopped:   make(chan struct{}),
+		startedAt: now,
 		status: protocol.ScriptStatus{
 			ScriptID:    target.ID,
 			WorkspaceID: workspaceID,
@@ -198,12 +266,14 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 			StartedAt:   &now,
 		},
 	}
+	if IsService(*target) && port > 0 {
+		rs.status.Health = protocol.ScriptHealthPending
+	}
 	writer := &scriptLogWriter{rs: rs, onUpdate: m.onUpdate}
 	cmd.Stdout = writer
 	cmd.Stderr = writer
 
 	if err := cmd.Start(); err != nil {
-		cancel()
 		return protocol.ScriptStatus{}, err
 	}
 	rs.status.PID = cmd.Process.Pid
@@ -214,6 +284,9 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 	m.mu.Unlock()
 	if m.onUpdate != nil {
 		m.onUpdate(rs.status)
+	}
+	if rs.status.Health != "" {
+		m.monitorOnce.Do(func() { go m.monitor() })
 	}
 
 	go func() {
@@ -226,8 +299,11 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 				code = 1
 			}
 		}
+		close(rs.exited)
 		rs.mu.Lock()
 		rs.status.Running = false
+		rs.status.Healthy = false
+		rs.status.Health = ""
 		rs.status.ExitCode = &code
 		rs.status.OutputTail = tailString(rs.output.String(), 4000)
 		st := rs.status
@@ -237,26 +313,163 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 		}
 	}()
 
-	return rs.status, nil
+	rs.mu.Lock()
+	st := rs.status
+	rs.mu.Unlock()
+	return st, nil
 }
 
+// planPortsLocked assigns every service of the workspace a port before any of them starts, so each one can be told its peers' ports (Paseo's planned service ports).
+func (m *Manager) planPortsLocked(workspaceID string, configs []protocol.ScriptConfig) map[string]int {
+	out := make(map[string]int, len(configs))
+	used := make(map[int]bool)
+	for _, sc := range configs {
+		if sc.ServicePort > 0 {
+			out[sc.ID] = sc.ServicePort
+			used[sc.ServicePort] = true
+		}
+	}
+	for _, sc := range configs {
+		if _, ok := out[sc.ID]; ok {
+			continue
+		}
+		key := workspaceID + ":" + sc.ID
+		if p, ok := m.ports[key]; ok && p > 0 && !used[p] {
+			out[sc.ID] = p
+			used[p] = true
+			continue
+		}
+		p := allocateFreePort()
+		for i := 0; i < 8 && used[p]; i++ {
+			p = allocateFreePort()
+		}
+		m.ports[key] = p
+		out[sc.ID] = p
+		used[p] = true
+	}
+	return out
+}
+
+var serviceEnvNameRe = regexp.MustCompile(`[^A-Z0-9]+`)
+
+// ServiceEnvName normalizes a script ID into the KAJI_SERVICE_<NAME>_* env var segment.
+func ServiceEnvName(scriptID string) string {
+	return strings.Trim(serviceEnvNameRe.ReplaceAllString(strings.ToUpper(scriptID), "_"), "_")
+}
+
+// buildServiceEnv exposes the script's own URL plus every sibling service's port and URL (Paseo's workspace-service-env).
+func buildServiceEnv(self protocol.ScriptConfig, configs []protocol.ScriptConfig, ports map[string]int, listenHost string) (map[string]string, error) {
+	env := map[string]string{"HOST": serviceBindHost(listenHost)}
+	if p := ports[self.ID]; p > 0 {
+		env["KAJI_URL"] = localServiceURL(p)
+	}
+	seen := make(map[string]string)
+	var collisions []string
+	for _, sc := range configs {
+		if !IsService(sc) && sc.ID != self.ID {
+			continue
+		}
+		name := ServiceEnvName(sc.ID)
+		if prev, ok := seen[name]; ok {
+			collisions = append(collisions, fmt.Sprintf("%s (%s, %s)", name, prev, sc.ID))
+			continue
+		}
+		seen[name] = sc.ID
+		if p := ports[sc.ID]; p > 0 && name != "" {
+			env["KAJI_SERVICE_"+name+"_PORT"] = strconv.Itoa(p)
+			env["KAJI_SERVICE_"+name+"_URL"] = localServiceURL(p)
+		}
+	}
+	if len(collisions) > 0 {
+		return nil, fmt.Errorf("service env name collision: %s", strings.Join(collisions, "; "))
+	}
+	return env, nil
+}
+
+func localServiceURL(port int) string { return fmt.Sprintf("http://localhost:%d", port) }
+
+func serviceBindHost(listenHost string) string {
+	host := strings.ToLower(strings.TrimSpace(listenHost))
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	switch strings.Trim(host, "[]") {
+	case "", "localhost", "127.0.0.1", "::1":
+		return "127.0.0.1"
+	}
+	return "0.0.0.0"
+}
+
+func sortedKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// Stop requests graceful termination (SIGTERM to the process group, SIGKILL after a grace period) and returns without waiting.
 func (m *Manager) Stop(workspaceID, scriptID string) error {
-	key := workspaceID + ":" + scriptID
-	m.mu.RLock()
-	rs, ok := m.running[key]
-	m.mu.RUnlock()
-	if !ok {
-		return nil
-	}
-	rs.mu.Lock()
-	cancel := rs.cancel
-	rs.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
+	m.stop(workspaceID, scriptID)
 	return nil
 }
 
+// stop begins terminating a script and returns a channel closed once its process group is gone.
+func (m *Manager) stop(workspaceID, scriptID string) <-chan struct{} {
+	m.mu.RLock()
+	rs, ok := m.running[workspaceID+":"+scriptID]
+	m.mu.RUnlock()
+	if !ok {
+		done := make(chan struct{})
+		close(done)
+		return done
+	}
+	return rs.terminate()
+}
+
+// terminate mirrors Paseo's terminateWithTreeKill: graceful signal to the group, wait, then force-kill the group.
+func (rs *runningScript) terminate() <-chan struct{} {
+	rs.stopOnce.Do(func() {
+		rs.mu.Lock()
+		pid := rs.status.PID
+		rs.mu.Unlock()
+		go func() {
+			defer close(rs.stopped)
+			terminateGroup(pid)
+			if waitGroupExit(pid, rs.exited, stopGraceTimeout) {
+				return
+			}
+			killGroup(pid)
+			waitGroupExit(pid, rs.exited, stopForceTimeout)
+		}()
+	})
+	return rs.stopped
+}
+
+// waitGroupExit polls until the launcher has exited and no process remains in its group, or the timeout passes.
+func waitGroupExit(pid int, exited <-chan struct{}, timeout time.Duration) bool {
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-exited:
+			if !groupAlive(pid) {
+				return true
+			}
+		default:
+		}
+		select {
+		case <-deadline.C:
+			return false
+		case <-tick.C:
+		}
+	}
+}
+
+// StopAll terminates every running script and waits for their process groups to exit.
 func (m *Manager) StopAll() {
 	m.mu.RLock()
 	list := make([]*runningScript, 0, len(m.running))
@@ -264,13 +477,112 @@ func (m *Manager) StopAll() {
 		list = append(list, rs)
 	}
 	m.mu.RUnlock()
+	waits := make([]<-chan struct{}, 0, len(list))
+	for _, rs := range list {
+		waits = append(waits, rs.terminate())
+	}
+	for _, w := range waits {
+		<-w
+	}
+}
+
+// Close stops all scripts and the health monitor.
+func (m *Manager) Close() {
+	m.closeOnce.Do(func() { close(m.done) })
+	m.StopAll()
+}
+
+// monitor probes running services every few seconds: pending until the first probe after a grace period, healthy on success, unhealthy after consecutive failures.
+func (m *Manager) monitor() {
+	t := time.NewTicker(healthPollInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-m.done:
+			return
+		case <-t.C:
+			m.pollHealth()
+		}
+	}
+}
+
+func (m *Manager) pollHealth() {
+	m.mu.RLock()
+	list := make([]*runningScript, 0, len(m.running))
+	for _, rs := range m.running {
+		list = append(list, rs)
+	}
+	m.mu.RUnlock()
+
+	var wg sync.WaitGroup
 	for _, rs := range list {
 		rs.mu.Lock()
-		if rs.cancel != nil {
-			rs.cancel()
-		}
+		eligible := rs.status.Running && rs.status.Health != "" && time.Since(rs.startedAt) >= healthGrace
+		cfg, port := rs.config, rs.status.Port
 		rs.mu.Unlock()
+		if !eligible {
+			continue
+		}
+		wg.Add(1)
+		go func(rs *runningScript) {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), healthProbeTimeout*2)
+			ok := m.probe(ctx, cfg, port)
+			cancel()
+			if st, changed := rs.recordProbe(ok); changed && m.onUpdate != nil {
+				m.onUpdate(st)
+			}
+		}(rs)
 	}
+	wg.Wait()
+}
+
+// recordProbe applies one probe result and reports whether the visible health changed.
+func (rs *runningScript) recordProbe(ok bool) (protocol.ScriptStatus, bool) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if !rs.status.Running {
+		return rs.status, false
+	}
+	prev := rs.status.Health
+	if ok {
+		rs.failures = 0
+		rs.status.Health = protocol.ScriptHealthHealthy
+	} else {
+		rs.failures++
+		if rs.failures >= healthFailuresToFail {
+			rs.status.Health = protocol.ScriptHealthUnhealthy
+		}
+	}
+	rs.status.Healthy = rs.status.Health == protocol.ScriptHealthHealthy
+	return rs.status, rs.status.Health != prev
+}
+
+// probeService checks HealthURL with an HTTP GET when configured, otherwise a TCP connect to the service port.
+func probeService(ctx context.Context, cfg protocol.ScriptConfig, port int) bool {
+	if cfg.HealthURL != "" {
+		url := strings.ReplaceAll(cfg.HealthURL, "${PORT}", strconv.Itoa(port))
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return false
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return false
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode < 500
+	}
+	if port <= 0 {
+		return false
+	}
+	d := net.Dialer{Timeout: healthProbeTimeout}
+	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
 }
 
 type scriptLogWriter struct {

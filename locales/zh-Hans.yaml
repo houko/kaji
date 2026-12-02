@@ -778,59 +778,73 @@ gitIssueStartWorktree:
   message: 创建 Worktree
 gitChecksSendAgent:
   message: 将失败检查交给智能体修复
-composerModelDefault:
-  message: "默认"
-providerDetails:
-  message: "提供商详情"
-providerEnabled:
-  message: "启用"
-providerDisabledBadge:
-  message: "已停用"
-providerUpdateBadge:
-  message: "可更新"
-providerUpdateAvailable:
-  message: "有可用更新：{version}"
-providerUpToDate:
-  message: "已是最新版本"
-providerUpdateUnknown:
-  message: "无法确定更新状态"
-providerUpdateRun:
-  message: "更新"
-providerRefresh:
-  message: "刷新模型"
-providerCheckUpdate:
-  message: "检查更新"
-providerDiagnostic:
-  message: "诊断"
-providerRemove:
-  message: "移除"
-providerShownModels:
-  message: "在选择器中显示的模型"
-actionCopy:
-  message: "复制"
-acpCatalogTitle:
-  message: "ACP 智能体"
-acpCatalogFilter:
-  message: "筛选智能体"
-acpCatalogAdd:
-  message: "添加"
-acpCatalogAdded:
-  message: "已添加"
-profilesNameRequired:
-  message: "请输入配置方案名称"
-profilesMcpInvalid:
-  message: "MCP 服务器必须是 JSON 对象"
-profilesEdit:
-  message: "编辑配置方案"
-profilesEditTitle:
-  message: "编辑配置方案"
-profilesDescription:
-  message: "描述"
-profilesModel:
+schedulesEdit:
+  message: "编辑定时任务"
+schedulesRequired:
+  message: "名称和提示词为必填项"
+schedulesCadence:
+  message: "频率"
+schedulesPresetEveryMinute:
+  message: "每分钟"
+schedulesPresetEveryHour:
+  message: "每小时"
+schedulesPresetDaily9:
+  message: "每天 9:00"
+schedulesPresetWeekdays9:
+  message: "工作日 9:00"
+schedulesPresetMondays9:
+  message: "每周一 9:00"
+schedulesPresetCustomCron:
+  message: "自定义 Cron"
+schedulesPresetInterval:
+  message: "固定间隔"
+schedulesInterval:
+  message: "间隔"
+schedulesTimezone:
+  message: "时区"
+schedulesTarget:
+  message: "目标"
+schedulesTargetNewAgent:
+  message: "每次新建智能体"
+schedulesTargetExistingAgent:
+  message: "已有智能体（心跳）"
+schedulesAgent:
+  message: "智能体"
+schedulesAgentRequired:
+  message: "请选择接收提示词的智能体"
+schedulesProvider:
+  message: "提供方"
+schedulesModel:
   message: "模型"
-profilesMode:
+schedulesMode:
   message: "模式"
-profilesThinking:
+schedulesThinking:
   message: "思考强度"
-profilesMcpServers:
-  message: "MCP 服务器（JSON）"
+schedulesMaxRuns:
+  message: "最大运行次数"
+schedulesRunIn:
+  message: "运行位置"
+schedulesIsolationNone:
+  message: "当前工作区"
+schedulesIsolationLocal:
+  message: "每次新建工作区"
+schedulesIsolationWorktree:
+  message: "每次新建 worktree"
+schedulesArchiveOnFinish:
+  message: "完成后归档"
+schedulesStatusCompleted:
+  message: "已结束"
+schedulesStatusPaused:
+  message: "已暂停"
+schedulesRunsProgress:
+  message: "已运行 {progress} 次"
+schedulesNextRunAt:
+  message: "下次 {time}"
+scriptsHealthPending:
+  message: "启动中"
+scriptsHealthHealthy:
+  message: "正常"
+scriptsHealthUnhealthy:
+  message: "无响应"
+schedulesEveryInterval:
+  message: "每 {interval}"

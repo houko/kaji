@@ -212,11 +212,11 @@ func Start(opts Options) (*Daemon, error) {
 		return nil, err
 	}
 	d.schedules = sched
-	d.cr = d.newChangeRequestRuntime(opts.ChangeRequestPollInterval)
+	sched.SetWorkspaceOps(scheduleWorkspaceOps{d: d})
 	d.mcp = mcp.NewServer(st, am, d.git, mcp.ExtendedDeps{
-		Profiles:       d.profiles,
-		Workflows:      d.workflows,
-		ChangeRequests: d.cr.watches,
+		Profiles:  d.profiles,
+		Workflows: d.workflows,
+		Schedules: d.schedules,
 		ExecBrowser: func(ctx context.Context, cmd protocol.BrowserCommand) (protocol.BrowserCommandResult, error) {
 			return d.ExecuteBrowserCommand(ctx, cmd)
 		},
@@ -266,6 +266,7 @@ func Start(opts Options) (*Daemon, error) {
 	if addr == "" {
 		addr = "127.0.0.1:6767"
 	}
+	d.scripts.SetListenHost(addr)
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		d.logger().Error("daemon listen failed", "addr", addr, "err", err)
@@ -374,7 +375,7 @@ func (d *Daemon) Close() {
 		d.schedules.Close()
 	}
 	if d.scripts != nil {
-		d.scripts.StopAll()
+		d.scripts.Close()
 	}
 	if d.terminals != nil {
 		d.terminals.DetachAll()

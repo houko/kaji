@@ -357,34 +357,6 @@ func newTerminalCmd() *cobra.Command {
 	return cmd
 }
 
-func newScheduleCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "schedule", Short: "Scheduled agent commands"}
-	cmd.AddCommand(&cobra.Command{
-		Use:   "ls",
-		Short: "List schedules",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			cl, err := dialClient(ctx, client.EventHandlers{})
-			if err != nil {
-				return err
-			}
-			defer cl.Close()
-			list, err := cl.ListSchedules(ctx)
-			if err != nil {
-				return err
-			}
-			printOutput(list, func() {
-				for _, s := range list {
-					fmt.Printf("%-14s %-16s %-20s %s\n", s.ID, s.Cron, s.Name, s.Provider)
-				}
-			})
-			return nil
-		},
-	})
-	return cmd
-}
-
 func newProviderCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "provider", Short: "Inspect coding agent providers"}
 	cmd.AddCommand(&cobra.Command{

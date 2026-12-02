@@ -14,6 +14,7 @@ import (
 	"github.com/yldm/kaji/pkg/daemon/agent/prwatch"
 	"github.com/yldm/kaji/pkg/daemon/git"
 	"github.com/yldm/kaji/pkg/daemon/profiles"
+	"github.com/yldm/kaji/pkg/daemon/schedule"
 	"github.com/yldm/kaji/pkg/daemon/store"
 	"github.com/yldm/kaji/pkg/daemon/workflows"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -24,8 +25,7 @@ type ExtendedDeps struct {
 	Profiles    *profiles.Manager
 	Workflows   *workflows.Engine
 	ExecBrowser func(ctx context.Context, cmd protocol.BrowserCommand) (protocol.BrowserCommandResult, error)
-	// ChangeRequests backs the subscribe_change_request / unsubscribe_change_request tools.
-	ChangeRequests *prwatch.Watches
+	Schedules   *schedule.Runner
 }
 
 // DaemonOps is the daemon-level surface the agent tools need beyond the agent manager.
@@ -348,6 +348,10 @@ type browserClickInput struct {
 
 	if deps.ChangeRequests != nil {
 		registerChangeRequestTools(srv, deps.ChangeRequests)
+	}
+
+	if deps.Schedules != nil {
+		registerScheduleTools(srv, deps.Schedules)
 	}
 
 	handler := sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server {
