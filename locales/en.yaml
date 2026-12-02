@@ -780,43 +780,21 @@ gitIssueStartWorktree:
   message: Start Worktree
 gitChecksSendAgent:
   message: Send Failing Checks to Agent
-terminalAttentionFinished:
-  message: Terminal finished
-terminalAttentionNeedsInput:
-  message: Terminal needs input
-terminalStatusWorking:
-  message: Agent working
-terminalStatusFinished:
-  message: Agent finished
-terminalStatusNeedsInput:
-  message: Agent needs input
-terminalRename:
-  message: Rename terminal
-terminalName:
-  message: Terminal name
-terminalFind:
-  message: Find in terminal
-terminalFindPlaceholder:
-  message: Find
-terminalFindCount:
-  message: "{selected} of {total}"
-terminalFindNoMatches:
-  message: No matches
-terminalFindNext:
-  message: Next match
-terminalFindPrevious:
-  message: Previous match
-terminalFindClose:
-  message: Close find
-terminalNewFromProfile:
-  message: New terminal from profile
-newWsLaunch:
-  message: Launch
-newWsLaunchChat:
-  message: Chat agent
-newWsLaunchTerminal:
-  message: Blank terminal
-settingsTerminalHooks:
-  message: Terminal agent hooks
-settingsTerminalHooksDetail:
-  message: Status and notifications from Claude Code, Codex and OpenCode running in terminals. Installs hooks in their config files.
+timelineLoadOlder:
+  message: Load earlier messages
+  description: Button at the top of a chat that loads the previous page of its history.
+timelineUpdating:
+  message: Updating messages
+  description: Status shown while a chat catches up with the host after reconnecting.
+timelineReconnecting:
+  message: Reconnecting
+  description: Status shown in a chat while its host connection is down.
+timelineSyncFailed:
+  message: Couldn't refresh agent history.
+timelineSyncRetry:
+  message: Retry
+timelineJumpToPrompt:
+  message: Jump to prompt
+  description: Menu listing the human prompts of a chat; choosing one scrolls to it.
+timelineNoPrompts:
+  message: No prompts yet

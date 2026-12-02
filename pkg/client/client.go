@@ -23,11 +23,8 @@ type Options struct {
 	AuthToken      string
 	AppVersion     string
 	RelayPublicKey string // base64 X25519 daemon public key to enable Noise NK E2EE over relay
-	RelayServerID  string // daemon serverId; when set with RelayPublicKey, the relay URL gets the v2 role=client&serverId= routing query
-	ClientName     string // optional display name reported in hello clientInfo
-	Platform       string // optional platform reported in hello clientInfo
-	// Dialer, when set, replaces the WebSocket dial (used for routed sessions through another daemon and for SSH-forwarded hosts).
-	Dialer func(ctx context.Context) (relay.Transport, error)
+	// BroadcastDelivery keeps the daemon's legacy delivery, where every agent timeline and session event reaches this socket without subscriptions. One-shot CLI commands that follow an agent they are about to create use it so no early delta is missed.
+	BroadcastDelivery bool
 }
 
 // EventHandlers receives asynchronous server push events.
@@ -76,7 +73,7 @@ type Client struct {
 	fileStreams  map[uint32]*pendingFileStream
 	nextStreamID atomic.Uint32
 	writeMu      sync.Mutex
-	diffSubs     checkoutDiffSubscriptions
+	owned        map[string]*ownedSubscription
 }
 
 func New(opts Options, handlers EventHandlers) *Client {
@@ -129,7 +126,7 @@ func (c *Client) Connect(ctx context.Context) error {
 		AuthToken:       c.opts.AuthToken,
 		ClientInfo:      c.helloClientInfo(),
 		Capabilities: &protocol.ClientCapabilities{
-			OwnedSubscriptions: true,
+			OwnedSubscriptions: !c.opts.BroadcastDelivery,
 			BinaryTerminal:     true,
 			BinaryFileTransfer: true,
 			Voice:              true,
@@ -160,6 +157,14 @@ func (c *Client) Connect(ctx context.Context) error {
 		c.mu.Unlock()
 		if c.handlers.OnServerInfo != nil {
 			c.handlers.OnServerInfo(info)
+		}
+		if err := c.restoreSubscriptions(ctx); err != nil {
+			c.mu.Lock()
+			c.connected = false
+			c.mu.Unlock()
+			cancel()
+			_ = transport.Close(websocket.StatusInternalError, "restore subscriptions")
+			return fmt.Errorf("restore subscriptions: %w", err)
 		}
 		return nil
 	case err := <-errCh:

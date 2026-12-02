@@ -131,7 +131,7 @@ type wsClient struct {
 	termDetach    map[string]func()
 	fileUploads   map[uint32]*pendingFileUpload
 	labelSub      bool
-	fileSubs      map[string]func() // file.subscribe subscription ID -> unsubscribe
+	subs          clientSubscriptions
 }
 
 type outboundFrame struct {
@@ -549,6 +549,7 @@ func (d *Daemon) serveTransportMeta(parentCtx context.Context, transport relay.T
 			client.meta.clientInfo = env.ClientInfo
 			client.meta.appVersion = env.AppVersion
 			client.mu.Unlock()
+			client.subs.setOwned(env.Capabilities != nil && env.Capabilities.OwnedSubscriptions)
 			d.sendServerInfo(client)
 			d.notifyClientsChanged()
 		case protocol.EnvelopeTunnelHello:
@@ -650,19 +651,20 @@ func (d *Daemon) sendServerInfo(client *wsClient) {
 		Generation:   d.store.Generation(),
 		RelayEnabled: cfg.RelayEnabled,
 		Features: protocol.ServerFeatures{
-			OwnedSubscriptions:      true,
-			DirectorySync:           true,
-			WorkspaceLabels:         true,
-			Worktrees:               true,
-			TerminalBinary:          true,
-			FileTransfer:            true,
-			Schedules:               true,
-			Plugins:                 true,
-			Voice:                   true,
-			RelayE2EE:               true,
-			MCPTools:                true,
-			DaemonLifecycle:         true,
-			TerminalsSurviveRestart: d.terminals.SurvivesRestart(),
+			OwnedSubscriptions:     true,
+			DirectorySync:          true,
+			WorkspaceLabels:        true,
+			Worktrees:              true,
+			TerminalBinary:         true,
+			FileTransfer:           true,
+			Schedules:              true,
+			Plugins:                true,
+			Voice:                  true,
+			RelayE2EE:              true,
+			MCPTools:               true,
+			SelectiveAgentTimeline: true,
+			TimelineFreshnessCheck: true,
+			WholeTurnTimeline:      true,
 		},
 	})
 	env, _ := json.Marshal(protocol.Envelope{
@@ -723,8 +725,11 @@ func (d *Daemon) broadcastSessionEvent(eventType string, data any) {
 		list = append(list, c)
 	}
 	d.mu.RUnlock()
+	agentID := sessionEventAgentID(eventType, data)
 	for _, c := range list {
-		c.enqueue(websocket.MessageText, envBytes)
+		if c.subs.wants(eventType, agentID) {
+			c.enqueue(websocket.MessageText, envBytes)
+		}
 	}
 }
 
@@ -836,7 +841,7 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 }
 
 func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) {
-	if d.handleAttentionSessionRPC(client, sm) {
+	if d.handleTimelineSyncRPC(ctx, client, sm) {
 		return
 	}
 	switch sm.Type {
@@ -1649,9 +1654,6 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.replaceProviders(cfg)
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, cfg, err)
-
-	case protocol.MsgUnsubscribeReq:
-		d.sendSessionReply(client, protocol.MsgUnsubscribeResp, sm.RequestID, map[string]bool{"ok": true}, nil)
 
 	case protocol.MsgImportSessionReq:
 		var req protocol.CreateAgentRequest

@@ -66,10 +66,10 @@ type ServerFeatures struct {
 	Voice              bool `json:"voice"`
 	RelayE2EE          bool `json:"relayE2EE"`
 	MCPTools           bool `json:"mcpTools"`
-	// DaemonLifecycle advertises restart_server_request, shutdown_server_request, diagnostics.request and daemon.logs.request.
-	DaemonLifecycle bool `json:"daemonLifecycle,omitempty"`
-	// TerminalsSurviveRestart means terminals run in detached PTY workers that outlive a daemon restart.
-	TerminalsSurviveRestart bool `json:"terminalsSurviveRestart,omitempty"`
+	// Timeline sync: selective agent_stream delivery, cursor freshness checks, and whole-turn tail/before pages.
+	SelectiveAgentTimeline bool `json:"selectiveAgentTimeline,omitempty"`
+	TimelineFreshnessCheck bool `json:"timelineFreshnessCheck,omitempty"`
+	WholeTurnTimeline      bool `json:"wholeTurnTimeline,omitempty"`
 }
 
 // ServerInfoPayload is sent immediately after accepting a hello handshake.

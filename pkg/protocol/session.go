@@ -288,11 +288,16 @@ type PermissionResponseRequest struct {
 	Interrupt bool `json:"interrupt,omitempty"`
 }
 
+// FetchTimelineRequest reads one bounded page. Without Direction it is the original forward read after AfterSequence; with it, Cursor positions a tail, before or after page (see timeline_sync.go).
 type FetchTimelineRequest struct {
-	AgentID        string `json:"agentId"`
-	AfterSequence  int64  `json:"afterSequence,omitempty"`
-	Limit          int    `json:"limit,omitempty"`
-	IncludeRetired bool   `json:"includeRetired,omitempty"`
+	AgentID        string            `json:"agentId"`
+	AfterSequence  int64             `json:"afterSequence,omitempty"`
+	Limit          int               `json:"limit,omitempty"`
+	IncludeRetired bool              `json:"includeRetired,omitempty"`
+	Direction      TimelineDirection `json:"direction,omitempty"`
+	Cursor         *TimelineCursor   `json:"cursor,omitempty"`
+	// WholeTurns extends tail and before pages back to the start of the oldest turn they touch.
+	WholeTurns bool `json:"wholeTurns,omitempty"`
 }
 
 type FetchTimelineResponse struct {
@@ -301,6 +306,15 @@ type FetchTimelineResponse struct {
 	Rows         []TimelineRow `json:"rows"`
 	HasMore      bool          `json:"hasMore"`
 	LastSequence int64         `json:"lastSequence"`
+	// Paged fetch metadata, set when the request names a Direction.
+	Direction TimelineDirection `json:"direction,omitempty"`
+	// Reset means the page replaces the client's history: the cursor's epoch was stale, so a tail was served instead.
+	Reset       bool            `json:"reset,omitempty"`
+	StaleCursor bool            `json:"staleCursor,omitempty"`
+	StartCursor *TimelineCursor `json:"startCursor,omitempty"`
+	EndCursor   *TimelineCursor `json:"endCursor,omitempty"`
+	HasOlder    bool            `json:"hasOlder,omitempty"`
+	HasNewer    bool            `json:"hasNewer,omitempty"`
 }
 
 type RewindAgentRequest struct {

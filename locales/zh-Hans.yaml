@@ -778,43 +778,17 @@ gitIssueStartWorktree:
   message: 创建 Worktree
 gitChecksSendAgent:
   message: 将失败检查交给智能体修复
-terminalAttentionFinished:
-  message: 终端已完成
-terminalAttentionNeedsInput:
-  message: 终端等待输入
-terminalStatusWorking:
-  message: 智能体运行中
-terminalStatusFinished:
-  message: 智能体已完成
-terminalStatusNeedsInput:
-  message: 智能体等待输入
-terminalRename:
-  message: 重命名终端
-terminalName:
-  message: 终端名称
-terminalFind:
-  message: 在终端中查找
-terminalFindPlaceholder:
-  message: 查找
-terminalFindCount:
-  message: "{selected} / {total}"
-terminalFindNoMatches:
-  message: 无匹配
-terminalFindNext:
-  message: 下一个匹配
-terminalFindPrevious:
-  message: 上一个匹配
-terminalFindClose:
-  message: 关闭查找
-terminalNewFromProfile:
-  message: 从配置新建终端
-newWsLaunch:
-  message: 启动
-newWsLaunchChat:
-  message: 对话智能体
-newWsLaunchTerminal:
-  message: 空白终端
-settingsTerminalHooks:
-  message: 终端智能体钩子
-settingsTerminalHooksDetail:
-  message: 显示终端中运行的 Claude Code、Codex 和 OpenCode 的状态并发送通知。会在它们的配置文件中安装钩子。
+timelineLoadOlder:
+  message: 加载更早的消息
+timelineUpdating:
+  message: 正在更新消息
+timelineReconnecting:
+  message: 正在重新连接
+timelineSyncFailed:
+  message: 无法刷新智能体历史记录。
+timelineSyncRetry:
+  message: 重试
+timelineJumpToPrompt:
+  message: 跳转到提示词
+timelineNoPrompts:
+  message: 还没有提示词

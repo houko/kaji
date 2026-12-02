@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -490,107 +491,86 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.Screenshot("43-desktop-terminal-split")
 }
 
-func TestKajiTerminalDepthVisualAcceptance(t *testing.T) {
-	// A zsh of its own: no user config, history or machine name in the terminal, and Kaji's shell integration restores this ZDOTDIR.
-	zdotdir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(zdotdir, ".zshrc"), []byte("PROMPT='%1~ %# '\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("ZDOTDIR", zdotdir)
-	t.Setenv("SHELL", "/bin/zsh")
-	app, d := startTestApp(t, 1280, 820)
-	app.WaitFor("id:welcome-start-demo", 3*time.Second)
-	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
-
-	// Terminal pane: tabs toolbar with the live shell.
-	app.Press("id:tab-terminal")
-	app.WaitFor("id:btn-kill-terminal", 5*time.Second)
-	app.WaitFor("label:Interactive Terminal", 5*time.Second)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+// seedLongConversation creates a demo workspace through the daemon RPC surface and runs turns prompts on its agent, so the conversation holds far more rows than one timeline page.
+func seedLongConversation(t *testing.T, d *server.Daemon, turns int) protocol.CreateWorkspaceResponse {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	cl := client.New(client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
 	if err := cl.Connect(ctx); err != nil {
 		t.Fatal(err)
 	}
 	defer cl.Close()
-	var tid string
-	app.WaitUntil(5*time.Second, func() bool {
-		list, err := cl.ListTerminals(ctx, "")
-		if err != nil || len(list) == 0 {
-			return false
-		}
-		tid = list[0].ID
-		return true
-	})
-	captureHas := func(text string) func() bool {
-		return func() bool {
-			res, err := cl.CaptureTerminalLines(ctx, protocol.TerminalCaptureRequest{TerminalID: tid})
-			return err == nil && strings.Contains(res.Output, text)
-		}
-	}
-	report := func(state string) {
-		t.Helper()
-		// Ctrl-U first drops what waits at the prompt, such as a dropped path.
-		cmd := "\x15" + `curl -s -X POST -H 'Content-Type: application/json' -d "{\"terminalId\":\"$KAJI_TERMINAL_ID\",\"token\":\"$KAJI_ACTIVITY_TOKEN\",\"state\":\"` + state + `\"}" "$KAJI_TERMINAL_ACTIVITY_URL"; clear` + "\r"
-		if err := cl.SendTerminalInput(ctx, tid, cmd); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	// An agent hook in the terminal reports a running turn: the tab shows the working dot.
-	report(protocol.HookActivityRunning)
-	app.WaitFor("id:terminal-activity-"+tid, 8*time.Second)
-
-	// Rename the terminal, and drop a file, whose quoted path is typed at the prompt. A target run cannot synthesize the dialog's submit or a file drop, so it takes the same steps through the daemon.
-	if err := cl.SendTerminalInput(ctx, tid, "echo kaji find demo\r"); err != nil {
+	// A short neutral path keeps the machine's temp directory out of screenshots.
+	dir, err := os.MkdirTemp("/tmp", "long-session-")
+	if err != nil {
 		t.Fatal(err)
 	}
-	app.WaitUntil(5*time.Second, captureHas("kaji find demo"))
-	if nsgotest.Target() == "" {
-		app.Press("id:btn-terminal-rename")
-		app.WaitFor("id:terminal-rename-dialog", 3*time.Second)
-		app.Clear("id:terminal-rename-input")
-		app.Type("id:terminal-rename-input", "Agent run")
-		app.Press("id:terminal-rename-submit")
-		app.DropFiles("id:terminal-viewport", "file:///tmp/demo%20dir/notes.md")
-	} else {
-		if _, err := cl.RenameTerminal(ctx, tid, "Agent run"); err != nil {
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	_ = os.WriteFile(filepath.Join(dir, "README.md"), []byte("# Long session demo\n"), 0o644)
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+		Cwd:           dir,
+		Title:         "Long session",
+		InitialAgent:  &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Release review"},
+		InitialPrompt: "Follow-up 01",
+	})
+	if err != nil || res.Agent == nil {
+		t.Fatalf("create workspace: %v", err)
+	}
+	if _, err := cl.WaitForFinish(ctx, res.Agent.ID, 20000); err != nil {
+		t.Fatal(err)
+	}
+	for i := 2; i <= turns; i++ {
+		if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: res.Agent.ID, Text: fmt.Sprintf("Follow-up %02d", i)}); err != nil {
 			t.Fatal(err)
 		}
-		if err := cl.SendTerminalInput(ctx, tid, "'/tmp/demo dir/notes.md' "); err != nil {
+		if _, err := cl.WaitForFinish(ctx, res.Agent.ID, 20000); err != nil {
 			t.Fatal(err)
 		}
 	}
-	app.WaitFor("text:Agent run", 3*time.Second)
-	app.WaitUntil(5*time.Second, captureHas("'/tmp/demo dir/notes.md'"))
+	return res
+}
 
-	// Find in the scrollback.
-	app.Press("id:btn-terminal-find")
-	app.WaitFor("id:terminal-find-input", 3*time.Second)
-	app.Type("id:terminal-find-input", "kaji find")
-	time.Sleep(600 * time.Millisecond)
+func TestKajiTimelineHistoryWindow(t *testing.T) {
+	app, d := startTestApp(t, 1280, 820)
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	res := seedLongConversation(t, d, 40)
+
+	// Opening a long conversation shows its latest whole turns, with older history one press away.
+	app.WaitFor("id:ws-row-"+res.Workspace.ID, 5*time.Second)
+	app.Press("id:ws-row-" + res.Workspace.ID)
+	app.WaitFor("id:agent-conversation", 5*time.Second)
+	app.WaitUntil(5*time.Second, func() bool { return app.Exists("text:Follow-up 40") })
+	app.WaitFor("id:timeline-load-older", 5*time.Second)
+	if app.Exists("text:Follow-up 01") {
+		t.Fatal("the first turn should not load until older history is requested")
+	}
+	time.Sleep(500 * time.Millisecond)
 	app.Settle()
-	app.Screenshot("terminal-depth-01-terminal-pane")
+	app.Screenshot("timeline-open-long-conversation")
 
-	// The turn ends while the terminal is in view: its finished attention is cleared at once.
-	app.Press("id:terminal-find-close")
-	app.WaitForGone("id:terminal-find-bar", 3*time.Second)
-	report(protocol.HookActivityIdle)
-	app.WaitForGone("id:terminal-activity-"+tid, 8*time.Second)
+	// Export copies the whole conversation, not only the turns the chat holds, and leaves the chat's window as it was.
+	app.Press("id:btn-export-chat")
+	app.WaitUntil(10*time.Second, func() bool {
+		return strings.Contains(app.Clipboard, "Follow-up 01") && strings.Contains(app.Clipboard, "Follow-up 40")
+	})
+	if app.Exists("text:Follow-up 01") {
+		t.Fatal("exporting should not mount older history in the chat")
+	}
 
-	// General settings, where terminal agent hooks are enabled.
-	app.Press("id:nav-settings")
-	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-general")
-	app.WaitFor("id:settings-terminal-hooks-switch", 3*time.Second)
+	app.ScrollIntoView("id:timeline-load-older")
 	app.Settle()
-	app.Screenshot("terminal-depth-02-settings-general")
+	app.Screenshot("timeline-history-start")
+	app.Press("id:timeline-load-older")
+	app.WaitUntil(5*time.Second, func() bool { return app.Exists("text:Follow-up 33") })
 
-	// New workspace dialog with its launch target.
-	app.Press("id:btn-new-workspace")
-	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
-	app.WaitFor("id:new-ws-launch", 3*time.Second)
-	app.Screenshot("terminal-depth-03-new-workspace")
+	// The prompt outline jumps straight back to the first prompt.
+	app.Press("id:btn-timeline-prompts")
+	app.WaitUntil(5*time.Second, func() bool { return app.Exists("text:Follow-up 01") })
+	app.Settle()
+	app.Screenshot("timeline-prompt-outline")
+	app.Press("id:timeline-prompt-1")
+	app.WaitForGone("id:timeline-load-older", 5*time.Second)
+	app.Settle()
+	app.Screenshot("timeline-jumped-to-first-prompt")
 }
