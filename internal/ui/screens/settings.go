@@ -117,6 +117,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 										Children: []core.Node{
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "general" }, Then: func(cx *core.Scope) core.Node { return settingsGeneral(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "appearance" }, Then: func(cx *core.Scope) core.Node { return settingsAppearance(cx, app) }},
+											core.Show{When: func() bool { return app.SettingsSection.Get() == "appearance" }, Then: func(cx *core.Scope) core.Node { return settingsChatDisplay(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "notifications" }, Then: func(cx *core.Scope) core.Node { return settingsNotifications(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "hosts" }, Then: func(cx *core.Scope) core.Node { return settingsHosts(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "access" }, Then: func(cx *core.Scope) core.Node { return settingsAccess(cx, app) }},

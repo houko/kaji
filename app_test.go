@@ -347,7 +347,9 @@ func TestKajiDeepParityVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
-	// 1. Inspect Edit tool call -> Tool Call Details Dialog with real syntax-highlighted Diff!
+	// 1. Inspect Edit tool call -> Tool Call Details Dialog with real syntax-highlighted Diff! The answered turn is folded, so open it first.
+	app.WaitFor("id:turn-summary", 3*time.Second)
+	app.Press("id:turn-summary")
 	app.WaitFor("id:tool-inspect-edit", 3*time.Second)
 	app.Press("id:tool-inspect-edit")
 	app.WaitFor("id:tool-detail-diff", 3*time.Second)
@@ -401,14 +403,14 @@ func TestKajiDeepParityVisualAcceptance(t *testing.T) {
 	app.Press("id:shortcuts-close")
 	app.WaitForGone("id:shortcuts-dialog", 2*time.Second)
 
-	// 7. In-Chat Find Bar (Cmd+F) + Live Match Count
+	// 7. In-Chat Find (Cmd+F): the transcript's find bar highlights and reveals matches
 	app.Press("id:btn-chat-find")
-	app.WaitFor("id:chat-find-bar", 3*time.Second)
+	app.WaitFor("id:chat-find", 3*time.Second)
 	app.Type("id:chat-find-input", "Analysis")
-	app.WaitFor("id:chat-find-count", 3*time.Second)
+	app.Settle()
 	app.Screenshot("33-desktop-chat-find")
 	app.Press("id:chat-find-close")
-	app.WaitForGone("id:chat-find-bar", 2*time.Second)
+	app.WaitForGone("id:chat-find", 2*time.Second)
 
 	// 8. Context Window Breakdown Dialog
 	app.Press("id:btn-context-window-details")
@@ -2015,4 +2017,104 @@ func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(os.Getenv("HOME"), ".claude", "skills", "kaji-plugin")); !os.IsNotExist(err) {
 		t.Fatalf("deselected skill still installed: %v", err)
 	}
+}
+
+func TestKajiChatUXVisualAcceptance(t *testing.T) {
+	app, _ := startTestApp(t, 1280, 820)
+
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.Type("id:agent-composer", "Summarize the README")
+	app.Key("enter")
+	time.Sleep(3 * time.Second)
+	app.Settle()
+
+	// 1. Answered turns fold into summary rows; the outline rail lists the prompts.
+	app.WaitFor("id:turn-summary >> nth=0", 3*time.Second)
+	app.WaitFor("id:chat-outline-rail", 3*time.Second)
+	app.Screenshot("chat-ux/01-chat-timeline")
+	composerText := func() string { return app.Find("id:composer").Text }
+	waitComposer := func(want string) {
+		t.Helper()
+		app.WaitUntil(3*time.Second, func() bool { return composerText() == want })
+		if got := composerText(); got != want {
+			t.Fatalf("composer = %q, want %q", got, want)
+		}
+	}
+
+	// 2. Opening a turn reveals its tool calls beneath it; the outline jumps to a prompt.
+	app.Press("id:turn-summary >> nth=0")
+	app.Press("id:chat-outline-tick >> nth=0")
+	app.Settle()
+	app.Screenshot("chat-ux/02-turn-expanded")
+
+	// 3. Find highlights matches in the transcript, prompts included.
+	app.Press("id:btn-chat-find")
+	app.WaitFor("id:chat-find", 3*time.Second)
+	app.Type("id:chat-find-input", "README")
+	app.Settle()
+	app.Screenshot("chat-ux/03-chat-find")
+	app.Press("id:chat-find-close")
+	app.WaitForGone("id:chat-find", 2*time.Second)
+
+	// 4. A message queued behind a running turn can be edited back into the composer.
+	app.Type("id:agent-composer", "Run shell verification with permission")
+	app.Key("enter")
+	app.WaitFor("id:perm-allow-once", 5*time.Second)
+	app.Type("id:agent-composer", "Queued follow-up")
+	app.Key("enter")
+	app.WaitFor("id:agent-queue-drawer", 5*time.Second)
+	app.Screenshot("chat-ux/04-queue")
+	app.Press("id:queue-edit >> nth=0")
+	app.WaitForGone("id:agent-queue-drawer", 5*time.Second)
+	waitComposer("Queued follow-up")
+	app.Settle()
+	app.Screenshot("chat-ux/05-queue-edited")
+	app.Press("id:perm-allow-once")
+	app.WaitForGone("id:permission-bar", 8*time.Second)
+	app.Key("enter")
+	time.Sleep(2 * time.Second)
+	app.Settle()
+
+	// 5. Up from an empty composer recalls the last prompt sent.
+	waitComposer("")
+	app.Focus("id:composer")
+	app.Key("up")
+	waitComposer("Queued follow-up")
+	app.Settle()
+	app.Screenshot("chat-ux/06-recall")
+	app.Key("down")
+	waitComposer("")
+	app.Settle()
+
+	// 6. Each agent keeps its own draft: a new-agent draft starts empty and the agent's text comes back.
+	app.Type("id:agent-composer", "draft for the demo agent")
+	app.Press("id:btn-new-agent")
+	waitComposer("")
+	app.Settle()
+	app.Screenshot("chat-ux/07-new-agent-draft")
+	app.Press("text:Inspect the demo")
+	app.WaitFor("id:btn-archive-agent", 3*time.Second)
+	waitComposer("draft for the demo agent")
+	app.Settle()
+	app.Screenshot("chat-ux/08-draft-restored")
+
+	// 7. /exit archives the agent and leaves a fresh draft.
+	app.Key("enter")
+	time.Sleep(1500 * time.Millisecond)
+	app.Type("id:agent-composer", "/exit")
+	app.Key("enter")
+	app.WaitForGone("id:btn-archive-agent", 5*time.Second)
+	app.Settle()
+	app.Screenshot("chat-ux/09-agent-archived")
+
+	// 8. Chat display and outline settings.
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-appearance")
+	app.WaitFor("id:settings-chat-display-select", 3*time.Second)
+	app.WaitFor("id:settings-chat-outline-switch", 3*time.Second)
+	app.Screenshot("chat-ux/10-settings-appearance")
 }

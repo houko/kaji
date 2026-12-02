@@ -143,28 +143,37 @@ func pruneOptions(opts map[string]any, controls []protocol.AgentOptionControl) m
 	return out
 }
 
-// SelectComposerProvider switches the composer to a provider and applies its default model, mode and thinking level.
+// SelectComposerProvider switches the composer to a provider with the model, mode and thinking level last used with it, else the provider's defaults.
 func (s *AppState) SelectComposerProvider(id string) {
 	p := s.ProviderByID(id)
 	if p == nil {
 		return
 	}
+	pref := s.Chat.prefs().ProviderPreferences[id]
 	s.Scope.Batch(func() {
 		s.ComposerProvider.Set(id)
-		model := findModelDef(*p, "")
+		model := findModelDef(*p, pref.Model)
 		if model != nil {
 			s.ComposerModel.Set(model.ID)
 		} else {
 			s.ComposerModel.Set("")
 		}
-		if !hasModeID(*p, s.ComposerMode.GetUntracked()) {
+		if pref.Mode != "" && hasModeID(*p, pref.Mode) {
+			s.ComposerMode.Set(pref.Mode)
+		} else if !hasModeID(*p, s.ComposerMode.GetUntracked()) {
 			mode := p.DefaultModeID
 			if mode == "" && len(p.Modes) > 0 {
 				mode = p.Modes[0].ID
 			}
 			s.ComposerMode.Set(mode)
 		}
-		s.ComposerThinking.Set(defaultThinking(model))
+		thinking := defaultThinking(model)
+		if model != nil {
+			if t := pref.ThinkingByModel[model.ID]; t != "" && hasThinking(model, t) {
+				thinking = t
+			}
+		}
+		s.ComposerThinking.Set(thinking)
 		modelID := ""
 		if model != nil {
 			modelID = model.ID
@@ -174,6 +183,7 @@ func (s *AppState) SelectComposerProvider(id string) {
 	if ag := s.SelectedAgent(); ag != nil {
 		s.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Provider: id, Model: s.ComposerModel.GetUntracked(), Mode: s.ComposerMode.GetUntracked(), ThinkingOption: s.ComposerThinking.GetUntracked()})
 	}
+	s.RememberComposerSelection()
 	s.RefreshComposerCommands()
 }
 
@@ -194,6 +204,7 @@ func (s *AppState) SelectComposerModel(id string) {
 	if ag := s.SelectedAgent(); ag != nil {
 		s.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Model: id, ThinkingOption: s.ComposerThinking.GetUntracked()})
 	}
+	s.RememberComposerSelection()
 }
 
 // SelectComposerMode switches the composer (and active agent) mode.
@@ -202,6 +213,7 @@ func (s *AppState) SelectComposerMode(id string) {
 	if ag := s.SelectedAgent(); ag != nil {
 		s.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Mode: id})
 	}
+	s.RememberComposerSelection()
 }
 
 // SelectComposerThinking switches the composer (and active agent) thinking level.
@@ -210,6 +222,7 @@ func (s *AppState) SelectComposerThinking(id string) {
 	if ag := s.SelectedAgent(); ag != nil {
 		s.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, ThinkingOption: id})
 	}
+	s.RememberComposerSelection()
 }
 
 // SetComposerOption sets one provider option (a feature toggle or select); nil clears it.

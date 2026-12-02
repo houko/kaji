@@ -1589,3 +1589,45 @@ skillsBundleKeep:
   message: Keep
 skillsBundleFolders:
   message: "Installed into {folders}"
+agentArchivedToast:
+  message: "Archived {title}"
+agentNothingToArchive:
+  message: No agent to archive
+queueEdit:
+  message: Edit
+queueAlreadySending:
+  message: The message is already being sent
+composerAttachmentTooLarge:
+  message: "{name} is larger than {limit}"
+chatDetailLevelTitle:
+  message: Detail level
+chatDisplayLabel:
+  message: Chat display
+chatDisplayDescription:
+  message: How much of an agent's work the chat shows
+chatDisplayFull:
+  message: Full
+chatDisplayCollapseToolCalls:
+  message: Collapse tool calls
+chatDisplayCollapseTurns:
+  message: Collapse turns
+chatOutlineTitle:
+  message: Chat outline
+chatOutlineDescription:
+  message: Show an outline for jumping between prompts
+toolGroupThought:
+  message: Thought
+toolGroupEditedFiles:
+  message: "{count, plural, one {edited # file} other {edited # files}}"
+toolGroupCommands:
+  message: "{count, plural, one {ran # command} other {ran # commands}}"
+toolGroupReadFiles:
+  message: "{count, plural, one {read # file} other {read # files}}"
+toolGroupSearches:
+  message: "{count, plural, one {searched # time} other {searched # times}}"
+toolGroupOtherTools:
+  message: "{count, plural, one {used # other tool} other {used # other tools}}"
+toolGroupAnd:
+  message: and
+turnSummaryDetails:
+  message: View turn details
