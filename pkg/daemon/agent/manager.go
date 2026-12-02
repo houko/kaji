@@ -24,12 +24,15 @@ type Listener struct {
 }
 
 type liveAgent struct {
-	mu          sync.Mutex
-	snap        protocol.AgentSnapshot
-	cancelTurn  context.CancelFunc
-	permWaiters map[string]chan protocol.PermissionDecision
-	finishChans []chan struct{}
-	alwaysAllow map[string]bool
+	mu                  sync.Mutex
+	snap                protocol.AgentSnapshot
+	systemPrompt        string
+	pendingHandoff      string
+	dispatchAfterCancel bool
+	cancelTurn          context.CancelFunc
+	permWaiters         map[string]chan protocol.PermissionDecision
+	finishChans         []chan struct{}
+	alwaysAllow         map[string]bool
 }
 
 // Manager owns the lifecycle state machine, timeline persistence, permission prompts,
@@ -206,9 +209,10 @@ func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapsho
 		return protocol.AgentSnapshot{}, err
 	}
 	la := &liveAgent{
-		snap:        saved,
-		permWaiters: make(map[string]chan protocol.PermissionDecision),
-		alwaysAllow: make(map[string]bool),
+		snap:         saved,
+		systemPrompt: req.Config.SystemPrompt,
+		permWaiters:  make(map[string]chan protocol.PermissionDecision),
+		alwaysAllow:  make(map[string]bool),
 	}
 	m.mu.Lock()
 	m.agents[saved.ID] = la
@@ -301,7 +305,15 @@ func (m *Manager) SendMessage(req protocol.SendAgentMessageRequest) (protocol.Ag
 func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt string, attachments []protocol.AgentAttachment) {
 	la.mu.Lock()
 	snap := la.snap
+	sysPrompt := la.systemPrompt
+	handoff := la.pendingHandoff
+	la.pendingHandoff = ""
 	la.mu.Unlock()
+
+	effectivePrompt := prompt
+	if handoff != "" {
+		effectivePrompt = handoff + prompt
+	}
 
 	m.broadcastStream(protocol.AgentStreamEvent{
 		Type:      protocol.StreamTurnStarted,
@@ -329,11 +341,12 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 		AgentID:        snap.ID,
 		TurnID:         turnID,
 		Cwd:            snap.Cwd,
-		Prompt:         prompt,
+		Prompt:         effectivePrompt,
 		Attachments:    attachments,
 		Model:          snap.Model,
 		Mode:           snap.Mode,
 		ThinkingOption: snap.ThinkingOption,
+		SystemPrompt:   sysPrompt,
 		Resume:         snap.Persistence,
 		AskPermission: func(pctx context.Context, permReq protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
 			return m.requestPermission(pctx, la, permReq)
@@ -454,12 +467,20 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	switch {
 	case errors.Is(turnErr, context.Canceled):
 		la.snap.Status = protocol.AgentStatusIdle
+		if la.dispatchAfterCancel && len(la.snap.QueuedMessages) > 0 {
+			q := la.snap.QueuedMessages[0]
+			la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
+			nextQueued = &q
+		}
+		la.dispatchAfterCancel = false
 	case turnErr != nil:
 		la.snap.Status = protocol.AgentStatusError
 		la.snap.LastError = turnErr.Error()
+		la.dispatchAfterCancel = false
 	default:
 		la.snap.Status = protocol.AgentStatusIdle
 		la.snap.LastError = ""
+		la.dispatchAfterCancel = false
 		if len(la.snap.QueuedMessages) > 0 {
 			q := la.snap.QueuedMessages[0]
 			la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
@@ -585,11 +606,17 @@ func (m *Manager) Update(req protocol.UpdateAgentRequest) (protocol.AgentSnapsho
 		return protocol.AgentSnapshot{}, err
 	}
 	if req.Provider != "" && req.Provider != oldProvider {
+		handoff := m.buildProviderSwitchHandoff(saved.ID)
+		if handoff != "" {
+			la.mu.Lock()
+			la.pendingHandoff = handoff
+			la.mu.Unlock()
+		}
 		row, rerr := m.store.AppendTimelineRow(saved.ID, saved.Epoch, protocol.TimelineItem{
 			Type:         protocol.TimelineProviderSwitch,
 			FromProvider: oldProvider,
 			ToProvider:   req.Provider,
-			Text:         fmt.Sprintf("Switched provider from %s to %s", oldProvider, req.Provider),
+			Text:         fmt.Sprintf("Switched provider from %s to %s (chat history handed off)", oldProvider, req.Provider),
 		})
 		if rerr == nil {
 			m.broadcastStream(protocol.AgentStreamEvent{

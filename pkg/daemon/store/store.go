@@ -129,6 +129,44 @@ CREATE TABLE IF NOT EXISTS plugins (
 	data TEXT NOT NULL,
 	updated_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS plugin_settings (
+	plugin_id TEXT PRIMARY KEY,
+	data TEXT NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS agent_profiles (
+	id TEXT PRIMARY KEY,
+	data TEXT NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS workflows (
+	id TEXT PRIMARY KEY,
+	data TEXT NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS workflow_runs (
+	id TEXT PRIMARY KEY,
+	workflow_id TEXT NOT NULL,
+	data TEXT NOT NULL,
+	started_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_workflow_runs_wf ON workflow_runs(workflow_id, started_at DESC);
+
+CREATE TABLE IF NOT EXISTS connected_hosts (
+	id TEXT PRIMARY KEY,
+	data TEXT NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS push_devices (
+	token TEXT PRIMARY KEY,
+	data TEXT NOT NULL,
+	registered_at INTEGER NOT NULL
+);
 `
 	_, err := s.db.Exec(schema)
 	return err

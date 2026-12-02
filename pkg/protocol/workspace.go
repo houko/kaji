@@ -123,7 +123,7 @@ type CICheck struct {
 	URL        string `json:"url,omitempty"`
 }
 
-// PullRequestInfo describes an associated GitHub/GitLab/Gitea pull request.
+// PullRequestInfo describes an associated GitHub pull request.
 type PullRequestInfo struct {
 	Number     int       `json:"number"`
 	Title      string    `json:"title"`

@@ -29,6 +29,9 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 		{"appearance", lucide.Palette, func() string { return locales.SettingsAppearance(cx) }},
 		{"hosts", lucide.Server, func() string { return locales.SettingsHosts(cx) }},
 		{"providers", lucide.Bot, func() string { return locales.SettingsProviders(cx) }},
+		{"profiles", lucide.UserCheck, func() string { return "Profiles & Skills" }},
+		{"voice", lucide.Mic, func() string { return "Voice & Speech" }},
+		{"tunnels", lucide.Globe, func() string { return "Tunnels & Hub" }},
 		{"shortcuts", lucide.Keyboard, func() string { return locales.SettingsShortcuts(cx) }},
 	}
 
@@ -111,6 +114,9 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "appearance" }, Then: func(cx *core.Scope) core.Node { return settingsAppearance(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "hosts" }, Then: func(cx *core.Scope) core.Node { return settingsHosts(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "providers" }, Then: func(cx *core.Scope) core.Node { return settingsProviders(cx, app) }},
+											core.Show{When: func() bool { return app.SettingsSection.Get() == "profiles" }, Then: func(cx *core.Scope) core.Node { return settingsProfilesAndSkills(cx, app) }},
+											core.Show{When: func() bool { return app.SettingsSection.Get() == "voice" }, Then: func(cx *core.Scope) core.Node { return settingsVoiceAndSpeech(cx, app) }},
+											core.Show{When: func() bool { return app.SettingsSection.Get() == "tunnels" }, Then: func(cx *core.Scope) core.Node { return settingsTunnelsAndHub(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "shortcuts" }, Then: func(cx *core.Scope) core.Node { return settingsShortcuts(cx) }},
 										},
 									},
@@ -149,6 +155,28 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 					Control: ui.Switch{
 						Checked:  app.EnterToSend.Get,
 						OnChange: func(v bool) { _ = app.EnterToSend.Set(v) },
+					},
+				},
+				ui.FormRow{
+					Title:  "Auto-archive merged PR worktrees",
+					Detail: "Automatically archive clean Kaji worktrees once their latched GitHub PR merges",
+					Control: ui.Switch{
+						Checked: func() bool { return app.DaemonConfig.Get().AutoArchiveMerge },
+						OnChange: func(v bool) {
+							cl := app.Client()
+							if cl == nil {
+								return
+							}
+							cfg := app.DaemonConfig.GetUntracked()
+							cfg.AutoArchiveMerge = v
+							go func() {
+								ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+								defer cancel()
+								if saved, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
+									app.Scope.Post(func() { app.DaemonConfig.Set(saved) })
+								}
+							}()
+						},
 					},
 				},
 			},
@@ -378,11 +406,58 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 						detail := p.Description
 						if p.BinaryPath != "" {
 							detail = p.BinaryPath
+							if p.Version != "" {
+								detail += " · " + p.Version
+							}
 						}
-						return ui.FormRow{
-							Title:   p.Label,
-							Detail:  detail,
-							Control: ui.Badge{Text: statusText},
+						return core.View{
+							TestID: "provider-row-" + p.Provider,
+							Children: []core.Node{
+								ui.FormRow{
+									Title:  p.Label,
+									Detail: detail,
+									Control: core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+										Children: []core.Node{
+											core.Show{
+												When: func() bool {
+													cur := item()
+													return cur.Status != protocol.ProviderStatusReady && cur.InstallCommand != ""
+												},
+												Then: func(cx *core.Scope) core.Node {
+													return ui.Button{
+														Text:    "Install",
+														Variant: ui.ButtonOutline,
+														Size:    ui.SizeSmall,
+														OnPress: func() {
+															cl := app.Client()
+															if cl == nil {
+																return
+															}
+															pid := item().Provider
+															app.NotifyInfo("Installing " + pid + "…")
+															go func() {
+																ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+																defer cancel()
+																_, err := cl.InstallProvider(ctx, pid)
+																app.Scope.Post(func() {
+																	if err != nil {
+																		app.NotifyError(err.Error())
+																		return
+																	}
+																	app.NotifyInfo("Installed " + pid)
+																})
+																app.RefreshAll()
+															}()
+														},
+													}
+												},
+											},
+											ui.Badge{Text: statusText},
+										},
+									},
+								},
+							},
 						}
 					}),
 			},

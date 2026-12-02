@@ -3,8 +3,11 @@
 package providers
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"os/exec"
+	"strings"
 	"sync"
 	"time"
 
@@ -54,73 +57,86 @@ type Provider interface {
 	ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error)
 }
 
-// Registry manages built-in and custom ACP coding agent providers.
+// Registry manages built-in, plugin, and custom ACP coding agent providers.
 type Registry struct {
-	mu        sync.RWMutex
-	providers map[string]Provider
-	order     []string
+	mu           sync.RWMutex
+	providers    map[string]Provider
+	order        []string
+	versionCache map[string]string
 }
 
-// NewRegistry creates the default provider registry with Claude, Codex, Copilot,
-// OpenCode, Pi, Cursor, Gemini, custom ACP providers, and the built-in Demo provider.
+// NewRegistry creates the default provider registry with Claude, Codex, OpenCode,
+// Cursor (ACP), Kimi (ACP), Pi, OMP, Gemini, custom ACP providers, and Demo.
 func NewRegistry(cfg protocol.DaemonConfig) *Registry {
-	r := &Registry{providers: make(map[string]Provider)}
+	r := &Registry{
+		providers:    make(map[string]Provider),
+		versionCache: make(map[string]string),
+	}
 	r.Register(NewClaudeProvider(cfg.Providers["claude"]))
 	r.Register(NewCodexProvider(cfg.Providers["codex"]))
+	r.Register(NewOpenCodeProvider(cfg.Providers["opencode"]))
 	r.Register(NewACPProvider(ACPProviderSpec{
-		ID:          "copilot",
-		Label:       "GitHub Copilot",
-		Description: "GitHub Copilot CLI via Agent Client Protocol",
-		Command:     "copilot",
-		Args:        []string{"--acp"},
-		DocsURL:     "https://docs.github.com/en/copilot",
+		ID:             "cursor",
+		Label:          "Cursor Agent",
+		Description:    "Cursor CLI coding agent via Agent Client Protocol",
+		Command:        "cursor-agent",
+		Args:           []string{"acp"},
+		DocsURL:        "https://cursor.com",
+		InstallCommand: "curl https://cursor.com/install -fsS | bash",
 		Models: []protocol.AgentModelDefinition{
-			{Provider: "copilot", ID: "claude-sonnet-4.6", Label: "Claude Sonnet 4.6", IsDefault: true, IsSelectable: true},
-			{Provider: "copilot", ID: "gpt-5.3", Label: "GPT-5.3", IsSelectable: true},
+			{Provider: "cursor", ID: "auto", Label: "Auto", IsDefault: true, IsSelectable: true},
+			{Provider: "cursor", ID: "sonnet-4.6", Label: "Claude Sonnet 4.6", IsSelectable: true},
+			{Provider: "cursor", ID: "gpt-5", Label: "GPT-5", IsSelectable: true},
 		},
-	}, cfg.Providers["copilot"]))
+	}, cfg.Providers["cursor"]))
 	r.Register(NewACPProvider(ACPProviderSpec{
-		ID:          "opencode",
-		Label:       "OpenCode",
-		Description: "OpenCode open-source coding agent",
-		Command:     "opencode",
-		Args:        []string{"run", "--format", "json"},
-		DocsURL:     "https://opencode.ai",
+		ID:             "kimi",
+		Label:          "Kimi CLI",
+		Description:    "Moonshot Kimi coding agent via Agent Client Protocol",
+		Command:        "kimi",
+		Args:           []string{"acp"},
+		DocsURL:        "https://github.com/MoonshotAI/kimi-cli",
+		InstallCommand: "uv tool install kimi-cli",
 		Models: []protocol.AgentModelDefinition{
-			{Provider: "opencode", ID: "default", Label: "Configured Default", IsDefault: true, IsSelectable: true},
+			{Provider: "kimi", ID: "kimi-k2-thinking", Label: "Kimi K2 Thinking", IsDefault: true, IsSelectable: true},
+			{Provider: "kimi", ID: "kimi-k2", Label: "Kimi K2", IsSelectable: true},
 		},
-	}, cfg.Providers["opencode"]))
+	}, cfg.Providers["kimi"]))
 	r.Register(NewACPProvider(ACPProviderSpec{
-		ID:          "pi",
-		Label:       "Pi",
-		Description: "Local Pi RPC coding agent",
-		Command:     "pi",
-		Args:        []string{"--mode", "rpc"},
-		DocsURL:     "https://pi.dev",
+		ID:             "pi",
+		Label:          "Pi",
+		Description:    "Local Pi RPC coding agent",
+		Command:        "pi",
+		Args:           []string{"--mode", "rpc"},
+		DocsURL:        "https://pi.dev",
+		InstallCommand: "npm install -g @mariozechner/pi-coding-agent",
 		Models: []protocol.AgentModelDefinition{
 			{Provider: "pi", ID: "default", Label: "Pi Default", IsDefault: true, IsSelectable: true},
 		},
 	}, cfg.Providers["pi"]))
 	r.Register(NewACPProvider(ACPProviderSpec{
-		ID:          "cursor",
-		Label:       "Cursor Agent",
-		Description: "Cursor CLI coding agent via ACP",
-		Command:     "cursor-agent",
-		Args:        []string{"--output-format", "stream-json"},
-		DocsURL:     "https://cursor.com",
+		ID:             "omp",
+		Label:          "Oh My Pi (OMP)",
+		Description:    "OMP RPC coding agent harness with subagents",
+		Command:        "omp",
+		Args:           []string{"--mode", "rpc"},
+		DocsURL:        "https://github.com/can1357/oh-my-pi",
+		InstallCommand: "npm install -g @oh-my-pi/omp",
 		Models: []protocol.AgentModelDefinition{
-			{Provider: "cursor", ID: "auto", Label: "Auto", IsDefault: true, IsSelectable: true},
+			{Provider: "omp", ID: "default", Label: "OMP Default", IsDefault: true, IsSelectable: true},
 		},
-	}, cfg.Providers["cursor"]))
+	}, cfg.Providers["omp"]))
 	r.Register(NewACPProvider(ACPProviderSpec{
-		ID:          "gemini",
-		Label:       "Gemini CLI",
-		Description: "Google Gemini CLI coding agent",
-		Command:     "gemini",
-		Args:        []string{"--output-format", "stream-json"},
-		DocsURL:     "https://github.com/google-gemini/gemini-cli",
+		ID:             "gemini",
+		Label:          "Gemini CLI",
+		Description:    "Google Gemini CLI coding agent",
+		Command:        "gemini",
+		Args:           []string{"--output-format", "stream-json"},
+		DocsURL:        "https://github.com/google-gemini/gemini-cli",
+		InstallCommand: "npm install -g @google/gemini-cli",
 		Models: []protocol.AgentModelDefinition{
 			{Provider: "gemini", ID: "gemini-2.5-pro", Label: "Gemini 2.5 Pro", IsDefault: true, IsSelectable: true},
+			{Provider: "gemini", ID: "gemini-2.5-flash", Label: "Gemini 2.5 Flash", IsSelectable: true},
 		},
 	}, cfg.Providers["gemini"]))
 
@@ -154,6 +170,22 @@ func (r *Registry) Register(p Provider) {
 	r.providers[id] = p
 }
 
+func (r *Registry) Unregister(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.providers[id]; !exists {
+		return
+	}
+	delete(r.providers, id)
+	next := r.order[:0]
+	for _, k := range r.order {
+		if k != id {
+			next = append(next, k)
+		}
+	}
+	r.order = next
+}
+
 func (r *Registry) Get(id string) (Provider, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -175,6 +207,26 @@ func (r *Registry) Snapshots(ctx context.Context) []protocol.ProviderSnapshotEnt
 		out = append(out, p.Snapshot(ctx))
 	}
 	return out
+}
+
+// InstallProvider executes a provider's advertised install command safely and returns output.
+func (r *Registry) InstallProvider(ctx context.Context, providerID string) (string, error) {
+	p, ok := r.Get(providerID)
+	if !ok {
+		return "", fmt.Errorf("unknown provider %q", providerID)
+	}
+	snap := p.Snapshot(ctx)
+	if snap.InstallCommand == "" {
+		return "", fmt.Errorf("provider %q has no automated install command", providerID)
+	}
+	tctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(tctx, "sh", "-c", snap.InstallCommand)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return string(out), fmt.Errorf("install %s: %s (%w)", providerID, strings.TrimSpace(string(out)), err)
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 func (r *Registry) ListAllSessions(ctx context.Context, cwd string) []protocol.ProviderSessionSummary {
@@ -201,10 +253,62 @@ func lookupBinary(preferred, fallback string) (string, bool) {
 			return path, true
 		}
 	}
+	if fallback == "" {
+		return "", false
+	}
 	if path, err := exec.LookPath(fallback); err == nil {
 		return path, true
 	}
 	return "", false
+}
+
+var (
+	verCacheMu sync.RWMutex
+	verCache   = make(map[string]string)
+	verProbing = make(map[string]bool)
+)
+
+// probeBinaryVersion returns a cached binary version immediately without blocking RPC responses,
+// and warms the cache asynchronously in the background on first encounter.
+func probeBinaryVersion(_ context.Context, bin string) string {
+	if bin == "" {
+		return ""
+	}
+	verCacheMu.RLock()
+	v, ok := verCache[bin]
+	probing := verProbing[bin]
+	verCacheMu.RUnlock()
+	if ok {
+		return v
+	}
+	if !probing {
+		verCacheMu.Lock()
+		if !verProbing[bin] {
+			verProbing[bin] = true
+			go func(path string) {
+				tctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(tctx, path, "--version")
+				var buf bytes.Buffer
+				cmd.Stdout = &buf
+				cmd.Stderr = &buf
+				ver := ""
+				if err := cmd.Run(); err == nil {
+					line := strings.TrimSpace(strings.Split(buf.String(), "\n")[0])
+					if len(line) > 48 {
+						line = line[:48]
+					}
+					ver = line
+				}
+				verCacheMu.Lock()
+				verCache[path] = ver
+				delete(verProbing, path)
+				verCacheMu.Unlock()
+			}(bin)
+		}
+		verCacheMu.Unlock()
+	}
+	return ""
 }
 
 func defaultModes() []protocol.AgentMode {

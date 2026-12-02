@@ -181,11 +181,23 @@ func PluginsScreen(cx *core.Scope, app *state.AppState) core.Node {
 													core.Each(app.Plugins.Get, func(p protocol.PluginManifest) string { return p.ID },
 														func(cx *core.Scope, item func() protocol.PluginManifest, _ func() int) core.Node {
 															return ui.FormRow{
-																TitleFunc:  func() string { return item().Name + " v" + item().Version },
-																DetailFunc: func() string { return item().Description },
+																TitleFunc: func() string { return item().Name + " v" + item().Version },
+																DetailFunc: func() string {
+																	p := item()
+																	if kind := p.Metadata["kind"]; kind != "" {
+																		return "[" + kind + "] " + p.Description
+																	}
+																	return p.Description
+																},
 																Control: core.View{
 																	Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 																	Children: []core.Node{
+																		ui.Badge{TextFunc: func() string {
+																			if k := item().Metadata["kind"]; k != "" {
+																				return k
+																			}
+																			return item().Source
+																		}},
 																		ui.Switch{
 																			Checked: func() bool { return item().Enabled },
 																			OnChange: func(on bool) {
@@ -202,22 +214,27 @@ func PluginsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																				}()
 																			},
 																		},
-																		ui.IconButton{
-																			Icon:      lucide.Trash,
-																			Size:      26,
-																			LabelFunc: func() string { return locales.AgentDelete(cx) },
-																			OnPress: func() {
-																				cl := app.Client()
-																				if cl == nil {
-																					return
+																		core.Show{
+																			When: func() bool { return item().Source != "builtin" },
+																			Then: func(cx *core.Scope) core.Node {
+																				return ui.IconButton{
+																					Icon:      lucide.Trash,
+																					Size:      26,
+																					LabelFunc: func() string { return locales.AgentDelete(cx) },
+																					OnPress: func() {
+																						cl := app.Client()
+																						if cl == nil {
+																							return
+																						}
+																						id := item().ID
+																						go func() {
+																							ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+																							defer cancel()
+																							_ = cl.RemovePlugin(ctx, id)
+																							app.RefreshAll()
+																						}()
+																					},
 																				}
-																				id := item().ID
-																				go func() {
-																					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-																					defer cancel()
-																					_ = cl.RemovePlugin(ctx, id)
-																					app.RefreshAll()
-																				}()
 																			},
 																		},
 																	},

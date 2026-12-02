@@ -55,6 +55,7 @@ func main() {
 		newPermitCmd(),
 		newPluginCmd(),
 	)
+	registerExtendedCommands(root)
 
 	if err := root.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)

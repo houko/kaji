@@ -1,0 +1,460 @@
+package screens
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// settingsProfilesAndSkills renders Agent Profiles CRUD and discovered SKILL.md browser.
+func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
+	nameIn := core.NewSignal(cx, "")
+	provIn := core.NewSignal(cx, "demo")
+	modeIn := core.NewSignal(cx, "default")
+	sysPromptIn := core.NewSignal(cx, "")
+
+	saveProfile := func() {
+		cl := app.Client()
+		n := strings.TrimSpace(nameIn.GetUntracked())
+		if cl == nil || n == "" {
+			return
+		}
+		p := protocol.AgentProfile{
+			Name:         n,
+			Provider:     provIn.GetUntracked(),
+			Mode:         modeIn.GetUntracked(),
+			SystemPrompt: strings.TrimSpace(sysPromptIn.GetUntracked()),
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			defer cancel()
+			if _, err := cl.SaveProfile(ctx, p); err != nil {
+				app.Scope.Post(func() { app.NotifyError(err.Error()) })
+				return
+			}
+			app.Scope.Post(func() {
+				nameIn.Set("")
+				sysPromptIn.Set("")
+				app.NotifyInfo("Saved agent profile: " + n)
+			})
+			app.RefreshTunnelsAndHub()
+		}()
+	}
+
+	return core.Group{
+		ui.FormSection{
+			Title: "Agent Profiles",
+			Children: []core.Node{
+				core.Each(app.Profiles.Get, func(p protocol.AgentProfile) string { return p.ID },
+					func(cx *core.Scope, item func() protocol.AgentProfile, _ func() int) core.Node {
+						p := item()
+						return ui.FormRow{
+							Title:  p.Name,
+							Detail: fmt.Sprintf("%s · %s · %s", p.Provider, p.Mode, p.Description),
+							Control: core.View{
+								Style: core.Style{Direction: core.Row, Gap: 6},
+								Children: []core.Node{
+									ui.Button{
+										Text:    "Use",
+										Variant: ui.ButtonOutline,
+										Size:    ui.SizeSmall,
+										OnPress: func() { app.ApplyProfile(item()) },
+									},
+									core.Show{
+										When: func() bool { return !item().Builtin },
+										Then: func(cx *core.Scope) core.Node {
+											return ui.IconButton{
+												Icon:  lucide.Trash,
+												Size:  26,
+												Label: "Delete profile",
+												OnPress: func() {
+													cl := app.Client()
+													if cl == nil {
+														return
+													}
+													id := item().ID
+													go func() {
+														ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+														defer cancel()
+														_ = cl.DeleteProfile(ctx, id)
+														app.RefreshTunnelsAndHub()
+													}()
+												},
+											}
+										},
+									},
+								},
+							},
+						}
+					}),
+			},
+		},
+		ui.FormSection{
+			Title: "Create Custom Profile",
+			Children: []core.Node{
+				ui.FormRow{
+					Title: "Name",
+					Control: core.View{
+						Style:    core.Style{Width: core.Pt(240)},
+						Children: []core.Node{ui.Input{Value: nameIn.Get, OnChange: nameIn.Set, Placeholder: "e.g. Go Security Reviewer", Label: "Profile name"}},
+					},
+				},
+				ui.FormRow{
+					Title: "Provider",
+					Control: core.View{
+						Style:    core.Style{Width: core.Pt(240)},
+						Children: []core.Node{ui.Input{Value: provIn.Get, OnChange: provIn.Set, Placeholder: "claude / codex / opencode / demo", Label: "Provider"}},
+					},
+				},
+				ui.FormRow{
+					Title: "System prompt",
+					Control: core.View{
+						Style:    core.Style{Width: core.Pt(240)},
+						Children: []core.Node{ui.Input{Value: sysPromptIn.Get, OnChange: sysPromptIn.Set, Placeholder: "Creation-time guidance...", Label: "System prompt"}},
+					},
+				},
+				core.View{
+					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Padding: core.All(12)},
+					Children: []core.Node{
+						ui.Button{Text: "Save Profile", Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: saveProfile},
+					},
+				},
+			},
+		},
+		ui.FormSection{
+			Title: "Discovered Agent Skills (SKILL.md)",
+			Children: []core.Node{
+				core.Each(app.Skills.Get, func(sk protocol.AgentSkill) string { return sk.ID },
+					func(cx *core.Scope, item func() protocol.AgentSkill, _ func() int) core.Node {
+						sk := item()
+						return ui.FormRow{
+							Title:   sk.Name,
+							Detail:  sk.Description,
+							Control: ui.Badge{Text: sk.Source},
+						}
+					}),
+			},
+		},
+	}
+}
+
+// settingsVoiceAndSpeech configures STT/TTS endpoints, Voice Mode, and tests TTS output.
+func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
+	sttEndpoint := core.NewSignal(cx, app.DaemonConfig.GetUntracked().Speech.STTEndpoint)
+	ttsEndpoint := core.NewSignal(cx, app.DaemonConfig.GetUntracked().Speech.TTSEndpoint)
+	voiceName := core.NewSignal(cx, app.DaemonConfig.GetUntracked().Speech.Voice)
+
+	saveSpeechCfg := func() {
+		cl := app.Client()
+		if cl == nil {
+			return
+		}
+		cfg := app.DaemonConfig.GetUntracked()
+		cfg.Speech.Enabled = true
+		cfg.Speech.STTEndpoint = strings.TrimSpace(sttEndpoint.GetUntracked())
+		cfg.Speech.TTSEndpoint = strings.TrimSpace(ttsEndpoint.GetUntracked())
+		cfg.Speech.Voice = strings.TrimSpace(voiceName.GetUntracked())
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			defer cancel()
+			if saved, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
+				app.Scope.Post(func() {
+					app.DaemonConfig.Set(saved)
+					app.NotifyInfo("Saved speech settings")
+				})
+				app.RefreshTunnelsAndHub()
+			}
+		}()
+	}
+
+	return core.Group{
+		ui.FormSection{
+			Title: "Voice & Dictation Status",
+			Children: []core.Node{
+				ui.FormRow{
+					Title:  "Two-way Voice Mode",
+					Detail: "Auto-send finished speech dictation and read replies aloud",
+					Control: ui.Switch{
+						TestID:   "settings-voice-mode-switch",
+						Checked:  app.VoiceModeEnabled.Get,
+						OnChange: app.VoiceModeEnabled.Set,
+					},
+				},
+				ui.FormRow{
+					Title: "STT Provider",
+					Value: func() string { return app.SpeechStatus.Get().STTProvider },
+				},
+				ui.FormRow{
+					Title: "TTS Provider",
+					Value: func() string { return app.SpeechStatus.Get().TTSProvider },
+				},
+				ui.FormRow{
+					Title:  "Test Text-to-Speech",
+					Detail: "Speak a short verification phrase using the configured TTS engine",
+					Control: ui.Button{
+						Text:    "Speak Test",
+						Icon:    lucide.Volume2,
+						Variant: ui.ButtonOutline,
+						Size:    ui.SizeSmall,
+						OnPress: func() { app.SpeakText("Kaji voice engine is ready.") },
+					},
+				},
+			},
+		},
+		ui.FormSection{
+			Title: "Custom Speech Endpoints (OpenAI / Local Whisper)",
+			Children: []core.Node{
+				ui.FormRow{
+					Title: "STT Endpoint",
+					Control: core.View{
+						Style:    core.Style{Width: core.Pt(240)},
+						Children: []core.Node{ui.Input{Value: sttEndpoint.Get, OnChange: sttEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/transcriptions", Label: "STT Endpoint"}},
+					},
+				},
+				ui.FormRow{
+					Title: "TTS Endpoint",
+					Control: core.View{
+						Style:    core.Style{Width: core.Pt(240)},
+						Children: []core.Node{ui.Input{Value: ttsEndpoint.Get, OnChange: ttsEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/speech", Label: "TTS Endpoint"}},
+					},
+				},
+				ui.FormRow{
+					Title: "Voice",
+					Control: core.View{
+						Style:    core.Style{Width: core.Pt(240)},
+						Children: []core.Node{ui.Input{Value: voiceName.Get, OnChange: voiceName.Set, Placeholder: "alloy / nova / shimmer", Label: "Voice"}},
+					},
+				},
+				core.View{
+					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Padding: core.All(12)},
+					Children: []core.Node{
+						ui.Button{Text: "Save Speech Config", Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: saveSpeechCfg},
+					},
+				},
+			},
+		},
+	}
+}
+
+// settingsTunnelsAndHub manages Cloudflare Tunnel, Tailscale Funnel, Hub Hosts, Directory Sync, and Push Devices.
+func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
+	syncSrc := core.NewSignal(cx, "")
+	syncDst := core.NewSignal(cx, "")
+	pushToken := core.NewSignal(cx, "")
+	pushEndpoint := core.NewSignal(cx, "")
+
+	return core.Group{
+		ui.FormSection{
+			Title: "HTTPS Tunnels (Cloudflare & Tailscale Funnel)",
+			Children: []core.Node{
+				core.Each(app.Tunnels.Get, func(t protocol.TunnelStatus) string { return t.Provider },
+					func(cx *core.Scope, item func() protocol.TunnelStatus, _ func() int) core.Node {
+						return ui.FormRow{
+							TitleFunc: func() string { return item().Provider },
+							DetailFunc: func() string {
+								t := item()
+								if t.Running && t.PublicURL != "" {
+									return t.PublicURL
+								}
+								if t.Running {
+									return "Running (" + t.LocalAddr + ")"
+								}
+								if !t.Installed {
+									return "CLI binary not found on PATH"
+								}
+								return "Stopped"
+							},
+							Control: core.View{
+								Style: core.Style{Direction: core.Row, Gap: 6},
+								Children: []core.Node{
+									core.Show{
+										When: func() bool { return item().Running },
+										Then: func(cx *core.Scope) core.Node {
+											return ui.Button{
+												Text:    "Stop",
+												Variant: ui.ButtonOutline,
+												Size:    ui.SizeSmall,
+												OnPress: func() {
+													cl := app.Client()
+													if cl == nil {
+														return
+													}
+													prov := item().Provider
+													go func() {
+														ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+														defer cancel()
+														_ = cl.StopTunnel(ctx, prov)
+														app.RefreshTunnelsAndHub()
+													}()
+												},
+											}
+										},
+										Else: func(cx *core.Scope) core.Node {
+											return ui.Button{
+												Text:     "Start",
+												Variant:  ui.ButtonSecondary,
+												Size:     ui.SizeSmall,
+												Disabled: func() bool { return !item().Installed },
+												OnPress: func() {
+													cl := app.Client()
+													if cl == nil {
+														return
+													}
+													prov := item().Provider
+													go func() {
+														ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+														defer cancel()
+														st, err := cl.StartTunnel(ctx, prov, "")
+														app.Scope.Post(func() {
+															if err != nil {
+																app.NotifyError(err.Error())
+																return
+															}
+															app.NotifyInfo("Tunnel active: " + st.PublicURL)
+														})
+														app.RefreshTunnelsAndHub()
+													}()
+												},
+											}
+										},
+									},
+								},
+							},
+						}
+					}),
+			},
+		},
+		ui.FormSection{
+			Title: "Directory Sync",
+			Children: []core.Node{
+				ui.FormRow{
+					Title: "Source Directory",
+					Control: core.View{
+						Style:    core.Style{Width: core.Pt(240)},
+						Children: []core.Node{ui.Input{Value: syncSrc.Get, OnChange: syncSrc.Set, Placeholder: "/path/to/source", Label: "Source directory"}},
+					},
+				},
+				ui.FormRow{
+					Title: "Target Directory",
+					Control: core.View{
+						Style:    core.Style{Width: core.Pt(240)},
+						Children: []core.Node{ui.Input{Value: syncDst.Get, OnChange: syncDst.Set, Placeholder: "/path/to/target", Label: "Target directory"}},
+					},
+				},
+				core.View{
+					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Padding: core.All(12)},
+					Children: []core.Node{
+						ui.Button{
+							Text:    "Sync Now",
+							Icon:    lucide.RefreshCw,
+							Variant: ui.ButtonSecondary,
+							Size:    ui.SizeSmall,
+							OnPress: func() {
+								cl := app.Client()
+								src := strings.TrimSpace(syncSrc.GetUntracked())
+								dst := strings.TrimSpace(syncDst.GetUntracked())
+								if cl == nil || src == "" || dst == "" {
+									return
+								}
+								go func() {
+									ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+									defer cancel()
+									res, err := cl.SyncDirectory(ctx, protocol.DirectorySyncRequest{SourceDir: src, TargetDir: dst})
+									app.Scope.Post(func() {
+										if err != nil {
+											app.NotifyError(err.Error())
+											return
+										}
+										app.NotifyInfo(fmt.Sprintf("Synced %d copied, %d updated", len(res.Copied), len(res.Updated)))
+									})
+								}()
+							},
+						},
+					},
+				},
+			},
+		},
+		ui.FormSection{
+			Title: "Push Notifications & Webhooks",
+			Children: []core.Node{
+				ui.FormRow{
+					Title: "Device Token",
+					Control: core.View{
+						Style:    core.Style{Width: core.Pt(240)},
+						Children: []core.Node{ui.Input{Value: pushToken.Get, OnChange: pushToken.Set, Placeholder: "ExponentPushToken[...] or custom token", Label: "Push token"}},
+					},
+				},
+				ui.FormRow{
+					Title: "Webhook URL (optional)",
+					Control: core.View{
+						Style:    core.Style{Width: core.Pt(240)},
+						Children: []core.Node{ui.Input{Value: pushEndpoint.Get, OnChange: pushEndpoint.Set, Placeholder: "https://hooks.example.com/notify", Label: "Webhook URL"}},
+					},
+				},
+				core.View{
+					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8, Padding: core.All(12)},
+					Children: []core.Node{
+						ui.Button{
+							Text:    "Register Device",
+							Variant: ui.ButtonSecondary,
+							Size:    ui.SizeSmall,
+							OnPress: func() {
+								cl := app.Client()
+								tok := strings.TrimSpace(pushToken.GetUntracked())
+								if cl == nil || tok == "" {
+									return
+								}
+								ep := strings.TrimSpace(pushEndpoint.GetUntracked())
+								go func() {
+									ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+									defer cancel()
+									if _, err := cl.RegisterPushDevice(ctx, protocol.PushDevice{Token: tok, EndpointURL: ep}); err != nil {
+										app.Scope.Post(func() { app.NotifyError(err.Error()) })
+										return
+									}
+									app.Scope.Post(func() {
+										pushToken.Set("")
+										pushEndpoint.Set("")
+										app.NotifyInfo("Registered push device")
+									})
+									app.RefreshTunnelsAndHub()
+								}()
+							},
+						},
+						ui.Button{
+							Text:    "Test Push",
+							Icon:    lucide.Bell,
+							Variant: ui.ButtonOutline,
+							Size:    ui.SizeSmall,
+							OnPress: func() {
+								cl := app.Client()
+								if cl == nil {
+									return
+								}
+								go func() {
+									ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+									defer cancel()
+									sent, err := cl.TestPushNotification(ctx, "Kaji Test", "Push notifications are active.")
+									app.Scope.Post(func() {
+										if err != nil {
+											app.NotifyError(err.Error())
+											return
+										}
+										app.NotifyInfo(fmt.Sprintf("Delivered to %d device(s)", sent))
+									})
+								}()
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+}

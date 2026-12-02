@@ -307,11 +307,36 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 										Children: []core.Node{
 											core.View{
-												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1},
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, Wrap: core.Wrap},
 												Children: []core.Node{
 													ui.Icon(lucide.GitPullRequest, 15, func() core.Color { return theme.StatusSuccess(cx.Dark()) }),
 													ui.Text(pr.Title, 13, ui.Medium, colors.Text),
 													ui.Badge{Text: pr.State},
+													core.Show{
+														When: func() bool { return len(pr.Checks) > 0 },
+														Then: func(cx *core.Scope) core.Node {
+															passed, failed, pending := 0, 0, 0
+															for _, c := range pr.Checks {
+																switch c.Conclusion {
+																case "success", "neutral", "skipped":
+																	passed++
+																case "failure", "cancelled", "timed_out":
+																	failed++
+																default:
+																	pending++
+																}
+															}
+															txt := ""
+															if failed > 0 {
+																txt = "Checks: failing"
+															} else if pending > 0 {
+																txt = "Checks: running"
+															} else {
+																txt = "Checks: passing"
+															}
+															return ui.Badge{Text: txt}
+														},
+													},
 												},
 											},
 											core.View{

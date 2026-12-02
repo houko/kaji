@@ -1,7 +1,9 @@
 package workspace
 
 import (
+	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -130,8 +132,16 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 						When: func() bool { return app.OpenFilePath.Get() != "" },
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
-								Style: core.Style{Direction: core.Row, Gap: 6, FlexShrink: core.NoShrink},
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 								Children: []core.Node{
+									ui.IconButton{
+										TestID:   "editor-find-toggle",
+										Icon:     lucide.Search,
+										Size:     26,
+										Selected: app.PaneFindOpen.Get,
+										Label:    "Find in file (Cmd+F)",
+										OnPress:  func() { app.PaneFindOpen.Update(func(v bool) bool { return !v }) },
+									},
 									ui.Button{
 										TestID:   "editor-revert",
 										TextFunc: func() string { return locales.EditorRevert(cx) },
@@ -159,6 +169,57 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 							}
 						},
 					},
+				},
+			},
+
+			// In-pane Find bar (Cmd+F)
+			core.Show{
+				When: func() bool { return app.PaneFindOpen.Get() && app.OpenFilePath.Get() != "" },
+				Then: func(cx *core.Scope) core.Node {
+					matchSummary := func() string {
+						q := strings.ToLower(strings.TrimSpace(app.PaneFindQuery.Get()))
+						if q == "" {
+							return ""
+						}
+						content := strings.ToLower(app.OpenFileContent.Get())
+						n := strings.Count(content, q)
+						if n == 0 {
+							return "No matches"
+						}
+						return fmt.Sprintf("%d matches", n)
+					}
+					return core.View{
+						TestID: "editor-find-bar",
+						Style: core.Style{
+							Direction:  core.Row,
+							AlignItems: core.AlignCenter,
+							Gap:        8,
+							Padding:    core.Symmetric(5, 10),
+							Borders:    core.Edges{Bottom: 1},
+							FlexShrink: core.NoShrink,
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+						},
+						Children: []core.Node{
+							ui.Icon(lucide.Search, 13, colors.Muted),
+							ui.Input{
+								TestID:      "editor-find-input",
+								Value:       app.PaneFindQuery.Get,
+								OnChange:    app.PaneFindQuery.Set,
+								Placeholder: "Find in file...",
+								Label:       "Find in file",
+								Style:       core.Style{FlexGrow: 1, Height: core.Pt(26)},
+							},
+							ui.Textf(matchSummary, 11.5, ui.Regular, colors.Muted),
+							ui.IconButton{
+								Icon:    lucide.X,
+								Size:    22,
+								Label:   "Close find bar",
+								OnPress: func() { app.PaneFindOpen.Set(false) },
+							},
+						},
+					}
 				},
 			},
 

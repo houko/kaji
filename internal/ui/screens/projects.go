@@ -20,6 +20,9 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	setupDraft := core.NewSignal(cx, "")
 	nameDraft := core.NewSignal(cx, "")
+	showClone := core.NewSignal(cx, false)
+	cloneRepo := core.NewSignal(cx, "")
+	cloneDir := core.NewSignal(cx, "")
 
 	selectedProj := core.NewMemo(cx, func() *protocol.Project {
 		id := app.SelectedProjID.Get()
@@ -56,14 +59,93 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			screenHeader(cx, app, lucide.FolderGit2, func() string { return locales.ProjectsTitle(cx) },
-				ui.Button{
-					TestID:   "projects-add-btn",
-					TextFunc: func() string { return locales.ProjectsAdd(cx) },
-					Icon:     lucide.Plus,
-					Variant:  ui.ButtonSecondary,
-					Size:     ui.SizeSmall,
-					OnPress:  func() { app.NewWorkspaceOpen.Set(true) },
+				core.View{
+					Style: core.Style{Direction: core.Row, Gap: 6},
+					Children: []core.Node{
+						ui.Button{
+							TestID:  "projects-clone-toggle",
+							Text:    "Clone GitHub",
+							Icon:    lucide.GitBranch,
+							Variant: ui.ButtonOutline,
+							Size:    ui.SizeSmall,
+							OnPress: func() { showClone.Update(func(v bool) bool { return !v }) },
+						},
+						ui.Button{
+							TestID:   "projects-add-btn",
+							TextFunc: func() string { return locales.ProjectsAdd(cx) },
+							Icon:     lucide.Plus,
+							Variant:  ui.ButtonSecondary,
+							Size:     ui.SizeSmall,
+							OnPress:  func() { app.NewWorkspaceOpen.Set(true) },
+						},
+					},
 				}),
+			core.Show{
+				When: showClone.Get,
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						TestID: "projects-clone-bar",
+						Style: core.Style{
+							Direction:  core.Row,
+							AlignItems: core.AlignCenter,
+							Gap:        8,
+							Padding:    core.Symmetric(8, 16),
+							Borders:    core.Edges{Bottom: 1},
+							Wrap:       core.Wrap,
+							FlexShrink: core.NoShrink,
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+						},
+						Children: []core.Node{
+							ui.Input{
+								Value:       cloneRepo.Get,
+								OnChange:    cloneRepo.Set,
+								Placeholder: "owner/repo or https://github.com/...",
+								Label:       "GitHub repository",
+								Style:       core.Style{Width: core.Pt(240), Height: core.Pt(28)},
+							},
+							ui.Input{
+								Value:       cloneDir.Get,
+								OnChange:    cloneDir.Set,
+								Placeholder: "Target folder (optional)",
+								Label:       "Target folder",
+								Style:       core.Style{Width: core.Pt(200), Height: core.Pt(28)},
+							},
+							ui.Button{
+								Text:    "Clone",
+								Variant: ui.ButtonPrimary,
+								Size:    ui.SizeSmall,
+								OnPress: func() {
+									cl := app.Client()
+									repo := strings.TrimSpace(cloneRepo.GetUntracked())
+									dir := strings.TrimSpace(cloneDir.GetUntracked())
+									if cl == nil || repo == "" {
+										return
+									}
+									app.NotifyInfo("Cloning " + repo + "…")
+									go func() {
+										ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+										defer cancel()
+										path, _, err := cl.CloneRepo(ctx, repo, dir, "https")
+										app.Scope.Post(func() {
+											if err != nil {
+												app.NotifyError(err.Error())
+												return
+											}
+											cloneRepo.Set("")
+											cloneDir.Set("")
+											showClone.Set(false)
+											app.NotifyInfo("Cloned into " + path)
+										})
+										app.RefreshAll()
+									}()
+								},
+							},
+						},
+					}
+				},
+			},
 			core.Show{
 				When: func() bool { return len(app.Projects.Get()) == 0 },
 				Then: func(cx *core.Scope) core.Node {

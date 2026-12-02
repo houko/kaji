@@ -2,7 +2,7 @@
 
 Kaji is a cross-platform native refactor of [Paseo](https://github.com/getpaseo/paseo) built in Go with [NSGo](https://github.com/nsgo-dev/nsgo).
 
-Run, monitor, and orchestrate local and remote AI coding agents (**Claude Code**, **Codex**, **GitHub Copilot**, **OpenCode**, **Pi**, **Cursor**, **Gemini CLI**, custom **ACP** providers, and a built-in **Demo** agent) from a single native interface on macOS, Windows, Linux, iOS, Android, Web, and CLI.
+Run, monitor, and orchestrate local and remote AI coding agents (**Claude Code**, **Codex**, **OpenCode**, **Cursor**, **Kimi**, **Pi**, **OMP**, **Gemini CLI**, official provider plugins, custom **ACP** providers, and a built-in **Demo** agent) from a single native interface on macOS, Windows, Linux, iOS, Android, Web, and CLI.
 
 ## Architecture
 

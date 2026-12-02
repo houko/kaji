@@ -1,0 +1,980 @@
+//go:build !js
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/yldm/kaji/pkg/client"
+	"github.com/yldm/kaji/pkg/daemon/config"
+	"github.com/yldm/kaji/pkg/protocol"
+	"github.com/yldm/kaji/pkg/relay"
+)
+
+func registerExtendedCommands(root *cobra.Command) {
+	root.AddCommand(
+		newCloneCmd(),
+		newHeartbeatCmd(),
+		newHooksCmd(),
+		newHostCmd(),
+		newHubCmd(),
+		newOnboardCmd(),
+		newOpenCmd(),
+		newScriptCmd(),
+		newSpeechCmd(),
+		newUsageCmd(),
+		newWorktreeCmd(),
+		newWorkflowCmd(),
+		newTunnelCmd(),
+		newSearchCmd(),
+		newProfileCmd(),
+		newSkillCmd(),
+	)
+}
+
+func newCloneCmd() *cobra.Command {
+	var dir, proto string
+	cmd := &cobra.Command{
+		Use:   "clone <owner/repo|url>",
+		Short: "Clone a GitHub repository and register it as a Kaji project",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			path, proj, err := cl.CloneRepo(ctx, args[0], dir, proto)
+			if err != nil {
+				return err
+			}
+			printOutput(map[string]any{"path": path, "project": proj}, func() {
+				fmt.Printf("Cloned %s into %s\n", args[0], path)
+			})
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&dir, "dir", "", "Target directory path")
+	cmd.Flags().StringVar(&proto, "protocol", "https", "Clone protocol (https or ssh)")
+	return cmd
+}
+
+func newHeartbeatCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "heartbeat", Short: "Manage recurring agent heartbeats"}
+
+	var cronExpr, cwd, provider, name string
+	createCmd := &cobra.Command{
+		Use:   "create <prompt>",
+		Short: "Create a recurring heartbeat schedule",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if cwd == "" {
+				cwd, _ = os.Getwd()
+			}
+			if name == "" {
+				name = "Heartbeat"
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			sc, err := cl.CreateSchedule(ctx, protocol.Schedule{
+				Name:        name,
+				Cron:        cronExpr,
+				Cwd:         cwd,
+				Provider:    provider,
+				Prompt:      strings.Join(args, " "),
+				IsHeartbeat: true,
+			})
+			if err != nil {
+				return err
+			}
+			printOutput(sc, func() { fmt.Printf("Created heartbeat %s (%s)\n", sc.ID, sc.Cron) })
+			return nil
+		},
+	}
+	createCmd.Flags().StringVar(&cronExpr, "cron", "*/30 * * * *", "Cron expression")
+	createCmd.Flags().StringVar(&cwd, "cwd", "", "Working directory")
+	createCmd.Flags().StringVar(&provider, "provider", "demo", "Agent provider")
+	createCmd.Flags().StringVar(&name, "name", "", "Heartbeat name")
+
+	lsCmd := &cobra.Command{
+		Use:   "ls",
+		Short: "List heartbeats",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			list, err := cl.ListSchedules(ctx)
+			if err != nil {
+				return err
+			}
+			var out []protocol.Schedule
+			for _, s := range list {
+				if s.IsHeartbeat {
+					out = append(out, s)
+				}
+			}
+			printOutput(out, func() {
+				if len(out) == 0 {
+					fmt.Println("No heartbeats configured.")
+					return
+				}
+				for _, s := range out {
+					fmt.Printf("%-14s %-16s %s\n", s.ID, s.Cron, s.Name)
+				}
+			})
+			return nil
+		},
+	}
+
+	delCmd := &cobra.Command{
+		Use:   "delete <id>",
+		Short: "Delete a heartbeat",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			if err := cl.DeleteSchedule(ctx, args[0]); err != nil {
+				return err
+			}
+			fmt.Printf("Deleted heartbeat %s\n", args[0])
+			return nil
+		},
+	}
+
+	cmd.AddCommand(createCmd, lsCmd, delCmd)
+	return cmd
+}
+
+func newHooksCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "hooks <agent> <event>",
+		Short: "Forward provider hook activity to the local Kaji daemon",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			url := os.Getenv("KAJI_TERMINAL_ACTIVITY_URL")
+			if url == "" {
+				ws := resolveWSURL()
+				url = strings.Replace(strings.Replace(ws, "wss://", "https://", 1), "ws://", "http://", 1)
+				url = strings.TrimSuffix(url, "/ws") + "/hooks/activity"
+			}
+			payload, _ := json.Marshal(map[string]string{
+				"terminalId": os.Getenv("KAJI_TERMINAL_ID"),
+				"provider":   args[0],
+				"event":      args[1],
+				"state":      args[1],
+			})
+			cli := &http.Client{Timeout: 800 * time.Millisecond}
+			resp, err := cli.Post(url, "application/json", bytes.NewReader(payload))
+			if err == nil {
+				_ = resp.Body.Close()
+			}
+			return nil
+		},
+	}
+}
+
+func newHostCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "host", Short: "Manage connected remote Kaji hosts"}
+
+	lsCmd := &cobra.Command{
+		Use:   "ls",
+		Short: "List connected hosts",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			hosts, err := cl.ListHubHosts(ctx)
+			if err != nil {
+				return err
+			}
+			printOutput(hosts, func() {
+				if len(hosts) == 0 {
+					fmt.Println("No remote hosts registered.")
+					return
+				}
+				for _, h := range hosts {
+					fmt.Printf("%-14s %-10s %-20s %s\n", h.ID, h.Status, h.Name, h.URL)
+				}
+			})
+			return nil
+		},
+	}
+
+	var label, token string
+	addCmd := &cobra.Command{
+		Use:   "add <url-or-pairing-link>",
+		Short: "Register a remote Kaji daemon host",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			h := protocol.ConnectedHost{Name: label, URL: args[0], AuthToken: token}
+			if offer, err := relay.DecodePairingURL(args[0]); err == nil {
+				h.URL = offer.DirectURL
+				h.RelayURL = offer.RelayURL
+				h.PublicKey = offer.DaemonPublicKey
+				if h.Name == "" {
+					h.Name = offer.Hostname
+				}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			saved, err := cl.AddHubHost(ctx, h)
+			if err != nil {
+				return err
+			}
+			printOutput(saved, func() { fmt.Printf("Added host %s (%s)\n", saved.ID, saved.Name) })
+			return nil
+		},
+	}
+	addCmd.Flags().StringVar(&label, "label", "", "Display label")
+	addCmd.Flags().StringVar(&token, "auth-token", "", "Optional auth token")
+
+	probeCmd := &cobra.Command{
+		Use:   "probe",
+		Short: "Probe health and latency of all registered hosts",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			hosts, err := cl.ProbeHubHosts(ctx)
+			if err != nil {
+				return err
+			}
+			printOutput(hosts, func() {
+				for _, h := range hosts {
+					fmt.Printf("%-14s %-8s %4dms  %s\n", h.ID, h.Status, h.LatencyMs, h.Name)
+				}
+			})
+			return nil
+		},
+	}
+
+	rmCmd := &cobra.Command{
+		Use:   "rm <host-id>",
+		Short: "Remove a registered host",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			if err := cl.RemoveHubHost(ctx, args[0]); err != nil {
+				return err
+			}
+			fmt.Printf("Removed host %s\n", args[0])
+			return nil
+		},
+	}
+
+	cmd.AddCommand(lsCmd, addCmd, probeCmd, rmCmd)
+	return cmd
+}
+
+func newHubCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "hub", Short: "Multi-host hub status and directory sync"}
+
+	statusCmd := &cobra.Command{
+		Use:   "status",
+		Short: "Show daemon hub status, connected hosts, and active tunnels",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			st, _ := cl.DaemonStatus(ctx)
+			hosts, _ := cl.ListHubHosts(ctx)
+			tuns, _ := cl.TunnelStatus(ctx)
+			out := map[string]any{"daemon": st, "hosts": hosts, "tunnels": tuns}
+			printOutput(out, func() {
+				fmt.Printf("Server ID: %v · Hosts: %d\n", st["serverId"], len(hosts))
+				for _, t := range tuns {
+					state := "stopped"
+					if t.Running {
+						state = "running " + t.PublicURL
+					}
+					fmt.Printf("  tunnel %-12s %s\n", t.Provider, state)
+				}
+			})
+			return nil
+		},
+	}
+
+	var dryRun, delExtra bool
+	syncCmd := &cobra.Command{
+		Use:   "sync <source-dir> <target-dir>",
+		Short: "Synchronize workspace files between directories",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			res, err := cl.SyncDirectory(ctx, protocol.DirectorySyncRequest{
+				SourceDir:   args[0],
+				TargetDir:   args[1],
+				DeleteExtra: delExtra,
+				DryRun:      dryRun,
+			})
+			if err != nil {
+				return err
+			}
+			printOutput(res, func() {
+				fmt.Printf("Sync complete (dryRun=%v): copied=%d updated=%d deleted=%d skipped=%d (%d bytes)\n",
+					res.DryRun, len(res.Copied), len(res.Updated), len(res.Deleted), res.Skipped, res.Bytes)
+			})
+			return nil
+		},
+	}
+	syncCmd.Flags().BoolVar(&dryRun, "dry-run", false, "Preview sync changes without writing files")
+	syncCmd.Flags().BoolVar(&delExtra, "delete", false, "Delete files in target not present in source")
+
+	cmd.AddCommand(statusCmd, syncCmd)
+	return cmd
+}
+
+func newOnboardCmd() *cobra.Command {
+	var listen string
+	var enableRelay bool
+	cmd := &cobra.Command{
+		Use:   "onboard",
+		Short: "Configure Kaji daemon settings and display pairing link",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			mgr, err := config.Open(flagHome)
+			if err != nil {
+				return err
+			}
+			saved, err := mgr.UpdateConfig(func(c *protocol.DaemonConfig) {
+				if listen != "" {
+					c.ListenAddr = listen
+				}
+				c.RelayEnabled = enableRelay
+			})
+			if err != nil {
+				return err
+			}
+			offer := mgr.PairingOffer(saved.ListenAddr)
+			link, _ := relay.EncodePairingURL(offer)
+			printOutput(map[string]any{"config": saved, "pairingUrl": link}, func() {
+				fmt.Printf("Kaji configured at %s\n", mgr.HomeDir())
+				fmt.Printf("Listen: %s · Relay enabled: %v\n", saved.ListenAddr, saved.RelayEnabled)
+				fmt.Printf("Pairing URL:\n%s\n", link)
+			})
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&listen, "listen", "", "Daemon listen address")
+	cmd.Flags().BoolVar(&enableRelay, "relay", true, "Enable Noise NK encrypted relay")
+	return cmd
+}
+
+func newOpenCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "open [path]",
+		Short: "Open a directory in the Kaji desktop app or register a workspace",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			target := "."
+			if len(args) == 1 {
+				target = args[0]
+			}
+			abs, err := filepath.Abs(target)
+			if err != nil {
+				return err
+			}
+			// Try registering workspace on running daemon first.
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if cl, err := dialClient(ctx, client.EventHandlers{}); err == nil {
+				defer cl.Close()
+				_, _ = cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: abs})
+			}
+			if runtime.GOOS == "darwin" {
+				if err := exec.Command("open", "-a", "Kaji", abs).Start(); err == nil {
+					fmt.Printf("Opened %s in Kaji\n", abs)
+					return nil
+				}
+			}
+			fmt.Printf("Workspace ready: %s\n", abs)
+			return nil
+		},
+	}
+}
+
+func newScriptCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "script", Short: "Manage workspace scripts and dev servers"}
+	var cwd, wsID string
+
+	lsCmd := &cobra.Command{
+		Use:   "ls",
+		Short: "List workspace scripts",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if cwd == "" {
+				cwd, _ = os.Getwd()
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			list, err := cl.ListScripts(ctx, wsID, cwd)
+			if err != nil {
+				return err
+			}
+			printOutput(list, func() {
+				for _, s := range list {
+					state := "stopped"
+					if s.Running {
+						state = fmt.Sprintf("running (pid=%d port=%d)", s.PID, s.Port)
+					}
+					fmt.Printf("%-16s %-24s %s\n", s.ScriptID, state, s.Command)
+				}
+			})
+			return nil
+		},
+	}
+	lsCmd.Flags().StringVar(&cwd, "cwd", "", "Workspace directory")
+	lsCmd.Flags().StringVar(&wsID, "workspace", "", "Workspace ID")
+
+	startCmd := &cobra.Command{
+		Use:   "start <script-id>",
+		Short: "Start a workspace script",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if cwd == "" {
+				cwd, _ = os.Getwd()
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			st, err := cl.StartScript(ctx, wsID, cwd, args[0])
+			if err != nil {
+				return err
+			}
+			printOutput(st, func() { fmt.Printf("Started %s (pid=%d)\n", st.Name, st.PID) })
+			return nil
+		},
+	}
+	startCmd.Flags().StringVar(&cwd, "cwd", "", "Workspace directory")
+	startCmd.Flags().StringVar(&wsID, "workspace", "", "Workspace ID")
+
+	stopCmd := &cobra.Command{
+		Use:   "stop <script-id>",
+		Short: "Stop a running workspace script",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			if err := cl.StopScript(ctx, wsID, args[0]); err != nil {
+				return err
+			}
+			fmt.Printf("Stopped script %s\n", args[0])
+			return nil
+		},
+	}
+	stopCmd.Flags().StringVar(&wsID, "workspace", "", "Workspace ID")
+
+	cmd.AddCommand(lsCmd, startCmd, stopCmd)
+	return cmd
+}
+
+func newSpeechCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "speech", Short: "Inspect speech/voice providers and test TTS"}
+	cmd.AddCommand(&cobra.Command{
+		Use:   "status",
+		Short: "Show STT/TTS readiness",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			st, err := cl.SpeechStatus(ctx)
+			if err != nil {
+				return err
+			}
+			printOutput(st, func() {
+				fmt.Printf("STT: %s (ready=%v) · TTS: %s (ready=%v) · Voice: %s\n",
+					st.STTProvider, st.STTReady, st.TTSProvider, st.TTSReady, st.Voice)
+			})
+			return nil
+		},
+	})
+	cmd.AddCommand(&cobra.Command{
+		Use:   "say <text>",
+		Short: "Synthesize speech via configured TTS provider",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			res, err := cl.SpeechSynthesize(ctx, protocol.SpeechSynthesizeRequest{Text: strings.Join(args, " ")})
+			if err != nil {
+				return err
+			}
+			printOutput(res, func() { fmt.Printf("Synthesized via %s (local=%v)\n", res.Provider, res.SpokenLocal) })
+			return nil
+		},
+	})
+	return cmd
+}
+
+func newUsageCmd() *cobra.Command {
+	var refresh bool
+	cmd := &cobra.Command{
+		Use:   "usage",
+		Short: "Show provider quota, token, and spend usage across all sources",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			snaps, err := cl.UsageSnapshot(ctx, refresh)
+			if err != nil {
+				return err
+			}
+			printOutput(snaps, func() {
+				for _, u := range snaps {
+					fmt.Printf("%-14s %-11s %5.1f%%  $%.4f  sessions=%d  %s\n",
+						u.Label, u.Status, u.UsedPercent, u.CostUSD, u.Sessions, u.Plan)
+				}
+			})
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&refresh, "refresh", false, "Bypass cache and fetch fresh usage")
+	return cmd
+}
+
+func newWorktreeCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "worktree", Short: "Manage git worktrees"}
+	var cwd, branch, base string
+	var force bool
+
+	lsCmd := &cobra.Command{
+		Use:   "ls",
+		Short: "List git worktrees",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if cwd == "" {
+				cwd, _ = os.Getwd()
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			list, err := cl.ListWorktrees(ctx, cwd)
+			if err != nil {
+				return err
+			}
+			printOutput(list, func() {
+				for _, w := range list {
+					fmt.Printf("%-24s %s\n", w.Branch, w.Path)
+				}
+			})
+			return nil
+		},
+	}
+	lsCmd.Flags().StringVar(&cwd, "cwd", "", "Repository path")
+
+	createCmd := &cobra.Command{
+		Use:   "create",
+		Short: "Create a new git worktree (honoring .worktreeinclude)",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if cwd == "" {
+				cwd, _ = os.Getwd()
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			p, err := cl.CreateWorktree(ctx, cwd, branch, base, "")
+			if err != nil {
+				return err
+			}
+			printOutput(map[string]string{"path": p}, func() { fmt.Println(p) })
+			return nil
+		},
+	}
+	createCmd.Flags().StringVar(&cwd, "cwd", "", "Repository path")
+	createCmd.Flags().StringVar(&branch, "branch", "", "New or existing branch name")
+	createCmd.Flags().StringVar(&base, "base", "", "Base branch")
+
+	rmCmd := &cobra.Command{
+		Use:   "rm <worktree-dir>",
+		Short: "Remove a git worktree",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if cwd == "" {
+				cwd, _ = os.Getwd()
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			if err := cl.RemoveWorktree(ctx, cwd, args[0], force); err != nil {
+				return err
+			}
+			fmt.Printf("Removed worktree %s\n", args[0])
+			return nil
+		},
+	}
+	rmCmd.Flags().StringVar(&cwd, "cwd", "", "Repository path")
+	rmCmd.Flags().BoolVar(&force, "force", false, "Force removal")
+
+	cmd.AddCommand(lsCmd, createCmd, rmCmd)
+	return cmd
+}
+
+func newWorkflowCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "workflow", Short: "Manage and execute YAML workflows"}
+
+	lsCmd := &cobra.Command{
+		Use:   "ls",
+		Short: "List saved workflows",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			list, err := cl.ListWorkflows(ctx)
+			if err != nil {
+				return err
+			}
+			printOutput(list, func() {
+				for _, w := range list {
+					fmt.Printf("%-14s %-24s steps=%d\n", w.ID, w.Name, len(w.Steps))
+				}
+			})
+			return nil
+		},
+	}
+
+	applyCmd := &cobra.Command{
+		Use:   "apply <workflow.yaml>",
+		Short: "Save or update a workflow from a YAML file",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			b, err := os.ReadFile(args[0])
+			if err != nil {
+				return err
+			}
+			wd, _ := os.Getwd()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			wf, err := cl.SaveWorkflow(ctx, protocol.WorkflowSpec{YAMLSource: string(b), Cwd: wd})
+			if err != nil {
+				return err
+			}
+			printOutput(wf, func() { fmt.Printf("Saved workflow %s (%s)\n", wf.ID, wf.Name) })
+			return nil
+		},
+	}
+
+	var cwd string
+	runCmd := &cobra.Command{
+		Use:   "run <workflow-id>",
+		Short: "Execute a saved workflow",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if cwd == "" {
+				cwd, _ = os.Getwd()
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			run, err := cl.RunWorkflow(ctx, args[0], cwd, nil)
+			if err != nil {
+				return err
+			}
+			printOutput(run, func() { fmt.Printf("Started workflow run %s (%s)\n", run.ID, run.Status) })
+			return nil
+		},
+	}
+	runCmd.Flags().StringVar(&cwd, "cwd", "", "Working directory override")
+
+	runsCmd := &cobra.Command{
+		Use:   "runs [workflow-id]",
+		Short: "List workflow execution history",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			wfID := ""
+			if len(args) == 1 {
+				wfID = args[0]
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			runs, err := cl.ListWorkflowRuns(ctx, wfID, 20)
+			if err != nil {
+				return err
+			}
+			printOutput(runs, func() {
+				for _, r := range runs {
+					fmt.Printf("%-14s %-10s %-20s %s\n", r.ID, r.Status, r.Name, r.StartedAt.Format(time.RFC3339))
+				}
+			})
+			return nil
+		},
+	}
+
+	cmd.AddCommand(lsCmd, applyCmd, runCmd, runsCmd)
+	return cmd
+}
+
+func newTunnelCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "tunnel", Short: "Manage Cloudflare Tunnel and Tailscale Funnel"}
+
+	cmd.AddCommand(&cobra.Command{
+		Use:   "status",
+		Short: "Show tunnel status",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			list, err := cl.TunnelStatus(ctx)
+			if err != nil {
+				return err
+			}
+			printOutput(list, func() {
+				for _, t := range list {
+					fmt.Printf("%-12s installed=%-5v running=%-5v %s\n", t.Provider, t.Installed, t.Running, t.PublicURL)
+				}
+			})
+			return nil
+		},
+	})
+
+	var target string
+	startCmd := &cobra.Command{
+		Use:   "start <cloudflared|tailscale>",
+		Short: "Expose local daemon or service over HTTPS tunnel",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			st, err := cl.StartTunnel(ctx, args[0], target)
+			if err != nil {
+				return err
+			}
+			printOutput(st, func() { fmt.Printf("Tunnel %s running -> %s\n", st.Provider, st.PublicURL) })
+			return nil
+		},
+	}
+	startCmd.Flags().StringVar(&target, "target", "", "Local HTTP URL to expose (default: daemon address)")
+
+	stopCmd := &cobra.Command{
+		Use:   "stop <cloudflared|tailscale>",
+		Short: "Stop a running tunnel",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			if err := cl.StopTunnel(ctx, args[0]); err != nil {
+				return err
+			}
+			fmt.Printf("Stopped tunnel %s\n", args[0])
+			return nil
+		},
+	}
+	cmd.AddCommand(startCmd, stopCmd)
+	return cmd
+}
+
+func newSearchCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "search <query>",
+		Short: "Full-text search across all agent conversation timelines",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			res, err := cl.SearchChats(ctx, protocol.SearchAgentsRequest{Query: strings.Join(args, " "), Limit: 30})
+			if err != nil {
+				return err
+			}
+			printOutput(res, func() {
+				if len(res.Matches) == 0 {
+					fmt.Println("No matching messages.")
+					return
+				}
+				for _, m := range res.Matches {
+					fmt.Printf("[%s #%d] %s: %s\n", m.AgentID, m.Sequence, m.AgentTitle, m.Snippet)
+				}
+			})
+			return nil
+		},
+	}
+}
+
+func newProfileCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "profile", Short: "Manage reusable agent profiles"}
+	cmd.AddCommand(&cobra.Command{
+		Use:   "ls",
+		Short: "List agent profiles",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			list, err := cl.ListProfiles(ctx)
+			if err != nil {
+				return err
+			}
+			printOutput(list, func() {
+				for _, p := range list {
+					fmt.Printf("%-18s %-10s %-12s %s\n", p.ID, p.Provider, p.Mode, p.Name)
+				}
+			})
+			return nil
+		},
+	})
+	return cmd
+}
+
+func newSkillCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "skill", Short: "Discover workspace and user agent skills"}
+	var cwd string
+	lsCmd := &cobra.Command{
+		Use:   "ls",
+		Short: "List discovered skills",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if cwd == "" {
+				cwd, _ = os.Getwd()
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			list, err := cl.ListSkills(ctx, cwd)
+			if err != nil {
+				return err
+			}
+			printOutput(list, func() {
+				for _, sk := range list {
+					fmt.Printf("%-10s %-22s %s\n", sk.Source, sk.Name, sk.Description)
+				}
+			})
+			return nil
+		},
+	}
+	lsCmd.Flags().StringVar(&cwd, "cwd", "", "Workspace directory")
+	cmd.AddCommand(lsCmd)
+	return cmd
+}

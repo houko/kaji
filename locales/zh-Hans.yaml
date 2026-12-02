@@ -385,7 +385,7 @@ confirmDeleteDesc:
 welcomeTitle:
   message: 欢迎使用 Kaji
 welcomeSubtitle:
-  message: 统一原生界面，驾驭 Claude Code、Codex、Copilot、OpenCode、Pi 及 ACP 编程智能体。
+  message: 统一原生界面，驾驭 Claude Code、Codex、OpenCode、Cursor、Kimi、Pi 及 ACP 编程智能体。
 welcomeGetStarted:
   message: 打开项目
 welcomeStartDemo:

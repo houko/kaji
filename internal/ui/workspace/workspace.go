@@ -24,6 +24,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	app := v.App
 	paneMenuOpen := core.NewSignal(cx, false)
+	editorMenuOpen := core.NewSignal(cx, false)
 
 	renderPane := func(kind state.PaneKind) core.Node {
 		switch kind {
@@ -272,10 +273,43 @@ func (v View) Render(cx *core.Scope) core.Node {
 										},
 									},
 
-									// Right: Split toggle + Explorer toggle
+									// Right: Open-in-Editor + Split toggle + Explorer toggle
 									core.View{
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
 										Children: []core.Node{
+											core.Show{
+												When: func() bool { return len(app.ExternalEditors) > 0 },
+												Then: func(cx *core.Scope) core.Node {
+													edItems := make([]core.Node, 0, len(app.ExternalEditors))
+													for _, ed := range app.ExternalEditors {
+														editor := ed
+														edItems = append(edItems, ui.MenuItem{
+															Text: "Open in " + editor.Label,
+															Icon: lucide.ExternalLink,
+															OnSelect: func() {
+																editorMenuOpen.Set(false)
+																if ws := app.SelectedWorkspace(); ws != nil {
+																	if err := state.OpenInExternalEditor(editor, ws.Cwd); err != nil {
+																		app.NotifyError(err.Error())
+																	}
+																}
+															},
+														})
+													}
+													return ui.Menu{
+														Open:         editorMenuOpen.Get,
+														OnOpenChange: func(open bool, _ base.Reason) { editorMenuOpen.Set(open) },
+														Trigger: ui.Button{
+															TestID:  "btn-open-external-editor",
+															Icon:    lucide.ExternalLink,
+															Variant: ui.ButtonGhost,
+															Size:    ui.SizeSmall,
+															Label:   "Open in external editor",
+														},
+														Children: edItems,
+													}
+												},
+											},
 											ui.IconButton{
 												TestID:    "btn-split-pane",
 												Icon:      lucide.Columns2,
@@ -310,45 +344,120 @@ func (v View) Render(cx *core.Scope) core.Node {
 						},
 					},
 
-					// Workspace Body: Primary Pane (+ optional Split Pane) + optional Right Explorer
+					// Multi-Workspace Tab Strip (desktop, shown when 2+ workspaces are open)
+					core.Show{
+						When: func() bool { return !v.IsCompact() && len(app.OpenWorkspaceTabs.Get()) > 1 },
+						Then: func(cx *core.Scope) core.Node {
+							return core.Scroll{
+								Horizontal: true,
+								Style: core.Style{
+									Borders:    core.Edges{Bottom: 1},
+									FlexShrink: core.NoShrink,
+								},
+								StyleFunc: func() core.Style {
+									return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+								},
+								Children: []core.Node{
+									core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(4, 10)},
+										Children: []core.Node{
+											core.Each(app.OpenWorkspaceTabs.Get, func(id string) string { return id },
+												func(cx *core.Scope, item func() string, _ func() int) core.Node {
+													wsID := item()
+													active := func() bool { return app.SelectedWorkspaceID.Get() == wsID }
+													title := func() string {
+														for _, w := range app.Workspaces.Get() {
+															if w.ID == wsID {
+																return w.Title
+															}
+														}
+														return wsID
+													}
+													return core.View{
+														Style: core.Style{
+															Direction:    core.Row,
+															AlignItems:   core.AlignCenter,
+															Gap:          4,
+															Padding:      core.Symmetric(2, 8),
+															CornerRadius: 6,
+															BorderWidth:  1,
+														},
+														StyleFunc: func() core.Style {
+															if active() {
+																return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
+															}
+															return core.Style{BorderColor: colors.Line()}
+														},
+														Children: []core.Node{
+															base.Button{
+																LabelFunc: title,
+																OnPress:   func(core.PressEvent) { app.SelectWorkspace(wsID) },
+																Children: []core.Node{
+																	core.Text{
+																		ContentFunc: title,
+																		MaxLines:    1,
+																		Style:       core.Style{FontSize: 11.5, MaxWidth: core.Pt(160)},
+																		StyleFunc: func() core.Style {
+																			if active() {
+																				return core.Style{Color: colors.Text()}
+																			}
+																			return core.Style{Color: colors.Muted()}
+																		},
+																	},
+																},
+															},
+															ui.IconButton{
+																Icon:    lucide.X,
+																Size:    14,
+																Label:   "Close workspace tab",
+																OnPress: func() { app.CloseWorkspaceTab(wsID) },
+															},
+														},
+													}
+												}),
+										},
+									},
+								},
+							}
+						},
+					},
+
+					// Workspace Body: Resizable Primary Pane + optional Split Pane + optional Right Explorer
 					core.View{
 						Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 						Children: []core.Node{
-							// Primary Pane
-							core.View{
-								Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-								Children: []core.Node{
-									paneSwitch(app.ActivePane.Get, renderPane),
-								},
-							},
-
-							// Optional Split Pane (desktop/wide)
-							core.Show{
-								When: func() bool { return !v.IsCompact() && app.SplitPane.Get() != "" },
-								Then: func(cx *core.Scope) core.Node {
-									return core.View{
-										TestID: "split-pane-host",
-										Style: core.Style{
-											FlexGrow:  1,
-											MinHeight: core.Pt(0),
-											MinWidth:  core.Pt(0),
-											Borders:   core.Edges{Left: 1},
+							ui.ResizablePanelGroup{
+								Axis:        base.Horizontal,
+								HandleLabel: "Resize workspace panes",
+								Style:       core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+								Panels: []base.ResizablePanel{
+									{
+										MinSize: 220,
+										Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+										Children: []core.Node{
+											paneSwitch(app.ActivePane.Get, renderPane),
 										},
-										StyleFunc: func() core.Style {
-											return core.Style{BorderColors: core.EdgeColors{Left: colors.Line()}}
-										},
+									},
+									{
+										TestID:  "split-pane-host",
+										MinSize: 220,
+										Visible: func() bool { return !v.IsCompact() && app.SplitPane.Get() != "" },
+										Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 										Children: []core.Node{
 											paneSwitch(app.SplitPane.Get, renderPane),
 										},
-									}
-								},
-							},
-
-							// Desktop Right Explorer Sidebar
-							core.Show{
-								When: func() bool { return !v.IsCompact() && app.ExplorerOpen.Get() },
-								Then: func(cx *core.Scope) core.Node {
-									return explorer.View{App: app}
+									},
+									{
+										TestID:  "desktop-explorer-panel",
+										Size:    func() core.Points { return 256 },
+										MinSize: 180,
+										MaxSize: 440,
+										Visible: func() bool { return !v.IsCompact() && app.ExplorerOpen.Get() },
+										Style:   core.Style{MinHeight: core.Pt(0)},
+										Children: []core.Node{
+											explorer.View{App: app, FullWidth: true},
+										},
+									},
 								},
 							},
 						},

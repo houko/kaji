@@ -387,7 +387,7 @@ confirmDeleteDesc:
 welcomeTitle:
   message: Welcome to Kaji
 welcomeSubtitle:
-  message: One native workspace for Claude Code, Codex, Copilot, OpenCode, Pi, and ACP coding agents.
+  message: One native workspace for Claude Code, Codex, OpenCode, Cursor, Kimi, Pi, and ACP coding agents.
 welcomeGetStarted:
   message: Open a project
 welcomeStartDemo:

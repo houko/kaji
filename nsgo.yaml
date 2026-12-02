@@ -27,12 +27,14 @@ apple:
   info:
     NSCameraUsageDescription: Scan pairing QR codes to connect to a Kaji or Paseo daemon.
     NSMicrophoneUsageDescription: Dictate prompts and talk to coding agents by voice.
+    NSSpeechRecognitionUsageDescription: Transcribe spoken prompts for coding agents.
     NSLocalNetworkUsageDescription: Connect to Kaji and Paseo daemons on your local network.
 
 android:
   permissions:
     - CAMERA
     - RECORD_AUDIO
+    - POST_NOTIFICATIONS
 
 licenses:
   allow:

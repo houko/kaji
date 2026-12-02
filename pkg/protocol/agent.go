@@ -71,20 +71,24 @@ type AgentModelDefinition struct {
 
 // ProviderSnapshotEntry describes a provider and its available models and modes.
 type ProviderSnapshotEntry struct {
-	Provider      string                 `json:"provider"`
-	Status        ProviderStatus         `json:"status"`
-	Enabled       bool                   `json:"enabled"`
-	Source        string                 `json:"source,omitempty"` // "builtin" | "custom"
-	BinaryPath    string                 `json:"binaryPath,omitempty"`
-	Error         string                 `json:"error,omitempty"`
-	Models        []AgentModelDefinition `json:"models,omitempty"`
-	Modes         []AgentMode            `json:"modes,omitempty"`
-	FetchedAt     string                 `json:"fetchedAt,omitempty"`
-	Label         string                 `json:"label,omitempty"`
-	Description   string                 `json:"description,omitempty"`
-	DocsURL       string                 `json:"docsUrl,omitempty"`
-	DefaultModeID string                 `json:"defaultModeId,omitempty"`
-	ShownModels   []string               `json:"shownModels,omitempty"`
+	Provider        string                 `json:"provider"`
+	Status          ProviderStatus         `json:"status"`
+	Enabled         bool                   `json:"enabled"`
+	Source          string                 `json:"source,omitempty"` // "builtin" | "custom" | "plugin"
+	BinaryPath      string                 `json:"binaryPath,omitempty"`
+	Version         string                 `json:"version,omitempty"`
+	InstallCommand  string                 `json:"installCommand,omitempty"`
+	UpdateAvailable bool                   `json:"updateAvailable,omitempty"`
+	LatestVersion   string                 `json:"latestVersion,omitempty"`
+	Error           string                 `json:"error,omitempty"`
+	Models          []AgentModelDefinition `json:"models,omitempty"`
+	Modes           []AgentMode            `json:"modes,omitempty"`
+	FetchedAt       string                 `json:"fetchedAt,omitempty"`
+	Label           string                 `json:"label,omitempty"`
+	Description     string                 `json:"description,omitempty"`
+	DocsURL         string                 `json:"docsUrl,omitempty"`
+	DefaultModeID   string                 `json:"defaultModeId,omitempty"`
+	ShownModels     []string               `json:"shownModels,omitempty"`
 }
 
 // AgentCapabilityFlags advertises what a provider supports.

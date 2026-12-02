@@ -121,7 +121,7 @@ func TestKajiDesktopFullWorkflow(t *testing.T) {
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	app.Press("id:settings-nav-providers")
-	app.WaitFor("text:Claude Code", 3*time.Second)
+	app.WaitFor("id:provider-row-claude", 3*time.Second)
 	app.Press("id:settings-nav-hosts")
 	app.WaitFor("id:settings-relay-switch", 3*time.Second)
 	app.Screenshot("10-desktop-settings")
@@ -222,4 +222,88 @@ func TestKajiDarkModeVisualAcceptance(t *testing.T) {
 	time.Sleep(2500 * time.Millisecond)
 	app.Settle()
 	app.Screenshot("17-desktop-dark-terminal")
+}
+
+func TestKajiPhaseADVisualAcceptance(t *testing.T) {
+	d, err := server.Start(server.Options{
+		HomeDir:    t.TempDir(),
+		ListenAddr: "127.0.0.1:0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, state.BootOptions{
+			DaemonURL:      d.WSURL(),
+			AutoStartLocal: false,
+		})
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
+
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+
+	// 1. Global Chat Search dialog
+	app.Press("id:btn-search-chats")
+	app.WaitFor("id:chat-search-dialog", 3*time.Second)
+	app.Type("id:chat-search-input", "Analysis")
+	time.Sleep(400 * time.Millisecond)
+	app.Settle()
+	app.Screenshot("18-desktop-chat-search")
+	app.Press("id:chat-search-close")
+	app.WaitForGone("id:chat-search-dialog", 2*time.Second)
+
+	// 2. Workspace Label Manager dialog
+	app.Press("id:btn-manage-labels")
+	app.WaitFor("id:label-manager-dialog", 3*time.Second)
+	app.Type("id:label-name-input", "backend")
+	app.Press("id:label-create-btn")
+	app.WaitFor("id:label-row-backend", 3*time.Second)
+	app.Screenshot("19-desktop-label-manager")
+	app.Press("id:label-manager-close")
+	app.WaitForGone("id:label-manager-dialog", 2*time.Second)
+
+	// 3. Editor In-Pane Find bar
+	app.Press("id:explorer-file-main.go")
+	app.WaitFor("id:code-editor", 5*time.Second)
+	app.Press("id:editor-find-toggle")
+	app.WaitFor("id:editor-find-bar", 3*time.Second)
+	app.Type("id:editor-find-input", "func")
+	app.WaitFor("text:matches", 3*time.Second)
+	app.Screenshot("20-desktop-editor-find")
+
+	// 4. Usage Dashboard screen
+	app.Press("id:nav-usage")
+	app.WaitFor("id:screen-usage", 5*time.Second)
+	app.WaitFor("id:usage-card-claude", 5*time.Second)
+	app.Screenshot("21-desktop-usage-dashboard")
+
+	// 5. Workflows Studio screen (create & run starter YAML workflow!)
+	app.Press("id:nav-workflows")
+	app.WaitFor("id:screen-workflows", 5*time.Second)
+	app.Press("id:workflow-new-btn")
+	app.WaitFor("id:workflow-yaml-editor", 3*time.Second)
+	app.Press("id:workflow-save-btn")
+	app.WaitFor("text:2 steps", 5*time.Second)
+	app.Screenshot("22-desktop-workflows-studio")
+
+	// 6. Plugins Catalog (18 official builtin plugins, no Copilot)
+	app.Press("id:nav-plugins")
+	app.WaitFor("id:screen-plugins", 5*time.Second)
+	app.WaitFor("text:Cloudflare Tunnel", 5*time.Second)
+	app.Screenshot("23-desktop-plugins-catalog")
+
+	// 7. Settings -> Profiles & Skills + Tunnels & Hub + Voice
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-profiles")
+	app.WaitFor("text:Architect", 3*time.Second)
+	app.Screenshot("24-desktop-settings-profiles")
+
+	app.Press("id:settings-nav-tunnels")
+	app.WaitFor("text:HTTPS Tunnels", 3*time.Second)
+	app.Screenshot("25-desktop-settings-tunnels-hub")
 }

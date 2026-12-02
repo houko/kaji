@@ -20,15 +20,16 @@ import (
 
 // ACPProviderSpec configures an ACP (Agent Client Protocol) JSON-RPC 2.0 or streaming CLI provider.
 type ACPProviderSpec struct {
-	ID          string
-	Label       string
-	Description string
-	Command     string
-	Args        []string
-	Env         map[string]string
-	DocsURL     string
-	Source      string
-	Models      []protocol.AgentModelDefinition
+	ID             string
+	Label          string
+	Description    string
+	Command        string
+	Args           []string
+	Env            map[string]string
+	DocsURL        string
+	InstallCommand string
+	Source         string
+	Models         []protocol.AgentModelDefinition
 }
 
 // ACPProvider runs an Agent Client Protocol (JSON-RPC 2.0 over stdio) coding agent subprocess,
@@ -71,18 +72,20 @@ func (p *ACPProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEnt
 		}
 	}
 	return protocol.ProviderSnapshotEntry{
-		Provider:      p.spec.ID,
-		Label:         p.spec.Label,
-		Description:   p.spec.Description,
-		DocsURL:       p.spec.DocsURL,
-		Source:        p.spec.Source,
-		Status:        status,
-		Enabled:       true,
-		BinaryPath:    bin,
-		FetchedAt:     nowISO(),
-		DefaultModeID: "default",
-		Modes:         defaultModes(),
-		Models:        models,
+		Provider:       p.spec.ID,
+		Label:          p.spec.Label,
+		Description:    p.spec.Description,
+		DocsURL:        p.spec.DocsURL,
+		InstallCommand: p.spec.InstallCommand,
+		Source:         p.spec.Source,
+		Status:         status,
+		Enabled:        true,
+		BinaryPath:     bin,
+		Version:        probeBinaryVersion(ctx, bin),
+		FetchedAt:      nowISO(),
+		DefaultModeID:  "default",
+		Modes:          defaultModes(),
+		Models:         models,
 	}
 }
 

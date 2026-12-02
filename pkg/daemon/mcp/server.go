@@ -5,17 +5,27 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm/kaji/pkg/daemon/agent"
 	"github.com/yldm/kaji/pkg/daemon/git"
+	"github.com/yldm/kaji/pkg/daemon/profiles"
 	"github.com/yldm/kaji/pkg/daemon/store"
+	"github.com/yldm/kaji/pkg/daemon/workflows"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// Server exposes Kaji's built-in agent-to-agent orchestration tools over MCP Streamable HTTP.
+// ExtendedDeps wires optional daemon subsystems (profiles, workflows, browser automation) into MCP tools.
+type ExtendedDeps struct {
+	Profiles    *profiles.Manager
+	Workflows   *workflows.Engine
+	ExecBrowser func(ctx context.Context, cmd protocol.BrowserCommand) (protocol.BrowserCommandResult, error)
+}
+
+// Server exposes Kaji's built-in agent-to-agent orchestration & browser automation tools over MCP Streamable HTTP.
 type Server struct {
 	mcpServer *sdkmcp.Server
 	handler   http.Handler
@@ -33,7 +43,7 @@ type listAgentsInput struct {
 type createAgentInput struct {
 	WorkspaceID string `json:"workspace_id,omitempty" jsonschema:"Target workspace ID"`
 	Cwd         string `json:"cwd" jsonschema:"Working directory for the new agent"`
-	Provider    string `json:"provider,omitempty" jsonschema:"Provider ID (claude, codex, copilot, opencode, pi, demo)"`
+	Provider    string `json:"provider,omitempty" jsonschema:"Provider ID (claude, codex, opencode, cursor, kimi, pi, omp, gemini, demo)"`
 	Model       string `json:"model,omitempty" jsonschema:"Optional model ID"`
 	Prompt      string `json:"prompt" jsonschema:"Initial task prompt for the agent"`
 }
@@ -56,8 +66,43 @@ type gitStatusInput struct {
 	Cwd string `json:"cwd" jsonschema:"Workspace directory path"`
 }
 
-// NewServer registers Kaji's orchestration tool catalog on an MCP server.
-func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service) *Server {
+type searchChatsInput struct {
+	Query       string `json:"query" jsonschema:"Search query across agent timelines"`
+	WorkspaceID string `json:"workspace_id,omitempty" jsonschema:"Optional workspace ID filter"`
+	Limit       int    `json:"limit,omitempty" jsonschema:"Max results (default 30)"`
+}
+
+type listProfilesInput struct{}
+
+type runWorkflowInput struct {
+	WorkflowID string            `json:"workflow_id" jsonschema:"Workflow ID to execute"`
+	Cwd        string            `json:"cwd,omitempty" jsonschema:"Optional working directory override"`
+	Variables  map[string]string `json:"variables,omitempty" jsonschema:"Optional workflow input variables"`
+}
+
+type browserNavigateInput struct {
+	URL string `json:"url" jsonschema:"URL to navigate the embedded browser pane to"`
+}
+
+type browserEvaluateInput struct {
+	Script string `json:"script" jsonschema:"JavaScript expression to evaluate in the embedded browser pane"`
+}
+
+type browserClickInput struct {
+	X float64 `json:"x" jsonschema:"X coordinate in points"`
+	Y float64 `json:"y" jsonschema:"Y coordinate in points"`
+}
+
+type browserTypeInput struct {
+	Text string `json:"text" jsonschema:"Text to type into the focused element in the embedded browser pane"`
+}
+
+// NewServer registers Kaji's orchestration & browser automation tool catalog on an MCP server.
+func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service, ext ...ExtendedDeps) *Server {
+	var deps ExtendedDeps
+	if len(ext) > 0 {
+		deps = ext[0]
+	}
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{
 		Name:    "kaji-orchestration",
 		Version: "0.1.0",
@@ -148,6 +193,105 @@ func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service) *Server 
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in gitStatusInput) (*sdkmcp.CallToolResult, any, error) {
 		st := gitSvc.Status(ctx, in.Cwd, "")
 		return jsonTextResult(st), nil, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name:        "search_chats",
+		Description: "Full-text search across agent conversation timelines",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in searchChatsInput) (*sdkmcp.CallToolResult, any, error) {
+		res, err := am.SearchTimeline(protocol.SearchAgentsRequest{
+			Query:       in.Query,
+			WorkspaceID: in.WorkspaceID,
+			Limit:       in.Limit,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(res), nil, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name:        "list_profiles",
+		Description: "List configured agent profiles (provider, model, mode, system prompt)",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, _ listProfilesInput) (*sdkmcp.CallToolResult, any, error) {
+		if deps.Profiles == nil {
+			return jsonTextResult([]protocol.AgentProfile{}), nil, nil
+		}
+		list, err := deps.Profiles.ListProfiles()
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(list), nil, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name:        "run_workflow",
+		Description: "Execute a saved YAML workflow by ID",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in runWorkflowInput) (*sdkmcp.CallToolResult, any, error) {
+		if deps.Workflows == nil {
+			return nil, nil, errors.New("workflows engine unavailable")
+		}
+		run, err := deps.Workflows.Run(in.WorkflowID, in.Cwd, in.Variables)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(run), nil, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name:        "browser_navigate",
+		Description: "Navigate the active Kaji embedded WebView browser pane to a URL",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in browserNavigateInput) (*sdkmcp.CallToolResult, any, error) {
+		if deps.ExecBrowser == nil {
+			return nil, nil, errors.New("browser bridge unavailable")
+		}
+		res, err := deps.ExecBrowser(ctx, protocol.BrowserCommand{Action: "navigate", URL: in.URL})
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(res), nil, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name:        "browser_evaluate",
+		Description: "Evaluate a JavaScript expression inside the active Kaji embedded WebView browser pane",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in browserEvaluateInput) (*sdkmcp.CallToolResult, any, error) {
+		if deps.ExecBrowser == nil {
+			return nil, nil, errors.New("browser bridge unavailable")
+		}
+		res, err := deps.ExecBrowser(ctx, protocol.BrowserCommand{Action: "evaluate", Script: in.Script})
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(res), nil, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name:        "browser_click",
+		Description: "Send a pointer click at (x, y) to the active Kaji embedded WebView browser pane",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in browserClickInput) (*sdkmcp.CallToolResult, any, error) {
+		if deps.ExecBrowser == nil {
+			return nil, nil, errors.New("browser bridge unavailable")
+		}
+		res, err := deps.ExecBrowser(ctx, protocol.BrowserCommand{Action: "click", X: in.X, Y: in.Y})
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(res), nil, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name:        "browser_type",
+		Description: "Type text into the focused element inside the active Kaji embedded WebView browser pane",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in browserTypeInput) (*sdkmcp.CallToolResult, any, error) {
+		if deps.ExecBrowser == nil {
+			return nil, nil, errors.New("browser bridge unavailable")
+		}
+		res, err := deps.ExecBrowser(ctx, protocol.BrowserCommand{Action: "type", Text: in.Text})
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(res), nil, nil
 	})
 
 	handler := sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server {

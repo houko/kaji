@@ -39,6 +39,8 @@ type EventHandlers struct {
 	OnScriptUpdate    func(protocol.ScriptStatus)
 	OnScheduleUpdate  func(protocol.Schedule)
 	OnCheckoutStatus  func(cwd string, status protocol.CheckoutStatus)
+	OnWorkflowUpdate  func(protocol.WorkflowRun)
+	OnBrowserCommand  func(protocol.BrowserCommand)
 	OnDisconnect      func(err error)
 }
 
@@ -450,6 +452,20 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 			}
 			if json.Unmarshal(sm.Data, &ev) == nil {
 				c.handlers.OnCheckoutStatus(ev.Cwd, ev.Status)
+			}
+		}
+	case protocol.MsgWorkflowUpdateEvent:
+		if c.handlers.OnWorkflowUpdate != nil {
+			var run protocol.WorkflowRun
+			if json.Unmarshal(sm.Data, &run) == nil {
+				c.handlers.OnWorkflowUpdate(run)
+			}
+		}
+	case protocol.MsgBrowserCommandEvent:
+		if c.handlers.OnBrowserCommand != nil {
+			var cmd protocol.BrowserCommand
+			if json.Unmarshal(sm.Data, &cmd) == nil {
+				c.handlers.OnBrowserCommand(cmd)
 			}
 		}
 	}

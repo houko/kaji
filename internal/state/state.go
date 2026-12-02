@@ -31,6 +31,8 @@ const (
 	NavProjects  NavSection = "projects"
 	NavSessions  NavSection = "sessions"
 	NavSchedules NavSection = "schedules"
+	NavWorkflows NavSection = "workflows"
+	NavUsage     NavSection = "usage"
 	NavPlugins   NavSection = "plugins"
 	NavSettings  NavSection = "settings"
 )
@@ -182,11 +184,35 @@ type AppState struct {
 	ActiveTerminalID  *core.Signal[string]
 	ScheduleRuns      *core.Signal[[]protocol.ScheduleRun]
 
+	// Extended Phase A-D State
+	Profiles            *core.Signal[[]protocol.AgentProfile]
+	SelectedProfileID   *core.Signal[string]
+	Skills              *core.Signal[[]protocol.AgentSkill]
+	UsageSnapshots      *core.Signal[[]protocol.UsageSnapshot]
+	Workflows           *core.Signal[[]protocol.WorkflowSpec]
+	WorkflowRuns        *core.Signal[[]protocol.WorkflowRun]
+	Tunnels             *core.Signal[[]protocol.TunnelStatus]
+	HubHosts            *core.Signal[[]protocol.ConnectedHost]
+	PushDevices         *core.Signal[[]protocol.PushDevice]
+	SpeechStatus        *core.Signal[protocol.SpeechStatus]
+	VoiceModeEnabled    *core.Signal[bool]
+	VoiceLiveTranscript *core.Signal[string]
+	ChatSearchOpen      *core.Signal[bool]
+	ChatSearchQuery     *core.Signal[string]
+	ChatSearchResults   *core.Signal[[]protocol.ChatSearchMatch]
+	PaneFindOpen        *core.Signal[bool]
+	PaneFindQuery       *core.Signal[string]
+	OpenWorkspaceTabs   *core.Signal[[]string]
+	LabelManagerOpen    *core.Signal[bool]
+	ActiveBrowserCmd    *core.Signal[*protocol.BrowserCommand]
+	ExternalEditors     []ExternalEditor
+
 	// Per-agent timelines & live PTY sessions
 	mu             sync.Mutex
 	timelines      map[string]*core.Signal[[]protocol.TimelineRow]
 	liveTerms      map[string]*LiveTerminal
 	attachingTerms map[string]bool
+	speechSession  *core.SpeechSession
 	client         *client.Client
 	localDaemon    *localdaemon.Handle
 	reconnectSeq   uint64
@@ -268,6 +294,27 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		Terminals:           core.NewSignalFunc(cx, []protocol.TerminalInfo(nil), nil),
 		ActiveTerminalID:    core.NewSignal(cx, ""),
 		ScheduleRuns:        core.NewSignalFunc(cx, []protocol.ScheduleRun(nil), nil),
+		Profiles:            core.NewSignalFunc(cx, []protocol.AgentProfile(nil), nil),
+		SelectedProfileID:   core.NewSignal(cx, ""),
+		Skills:              core.NewSignalFunc(cx, []protocol.AgentSkill(nil), nil),
+		UsageSnapshots:      core.NewSignalFunc(cx, []protocol.UsageSnapshot(nil), nil),
+		Workflows:           core.NewSignalFunc(cx, []protocol.WorkflowSpec(nil), nil),
+		WorkflowRuns:        core.NewSignalFunc(cx, []protocol.WorkflowRun(nil), nil),
+		Tunnels:             core.NewSignalFunc(cx, []protocol.TunnelStatus(nil), nil),
+		HubHosts:            core.NewSignalFunc(cx, []protocol.ConnectedHost(nil), nil),
+		PushDevices:         core.NewSignalFunc(cx, []protocol.PushDevice(nil), nil),
+		SpeechStatus:        core.NewSignalFunc(cx, protocol.SpeechStatus{}, nil),
+		VoiceModeEnabled:    core.NewSignal(cx, false),
+		VoiceLiveTranscript: core.NewSignal(cx, ""),
+		ChatSearchOpen:      core.NewSignal(cx, false),
+		ChatSearchQuery:     core.NewSignal(cx, ""),
+		ChatSearchResults:   core.NewSignalFunc(cx, []protocol.ChatSearchMatch(nil), nil),
+		PaneFindOpen:        core.NewSignal(cx, false),
+		PaneFindQuery:       core.NewSignal(cx, ""),
+		OpenWorkspaceTabs:   core.NewSignalFunc(cx, []string(nil), nil),
+		LabelManagerOpen:    core.NewSignal(cx, false),
+		ActiveBrowserCmd:    core.NewSignal[*protocol.BrowserCommand](cx, nil),
+		ExternalEditors:     DetectExternalEditors(),
 		timelines:           make(map[string]*core.Signal[[]protocol.TimelineRow]),
 		liveTerms:           make(map[string]*LiveTerminal),
 		attachingTerms:      make(map[string]bool),
@@ -480,6 +527,19 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				}
 			})
 		},
+		OnWorkflowUpdate: func(run protocol.WorkflowRun) {
+			s.Scope.Post(func() { s.UpsertWorkflowRun(run) })
+		},
+		OnBrowserCommand: func(cmd protocol.BrowserCommand) {
+			s.Scope.Post(func() {
+				cp := cmd
+				s.ActiveBrowserCmd.Set(&cp)
+				if cmd.Action == "navigate" && cmd.URL != "" {
+					s.BrowserURL.Set(cmd.URL)
+					s.ActivePane.Set(PaneBrowser)
+				}
+			})
+		},
 		OnDisconnect: func(err error) {
 			s.Scope.Post(func() {
 				s.ConnStatus.Set("disconnected")
@@ -556,16 +616,15 @@ func (s *AppState) RefreshAll() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 
-		projects, _ := cl.ListProjects(ctx)
-		workspaces, _ := cl.ListWorkspaces(ctx, true)
-		labels, _ := cl.ListLabels(ctx)
-		agents, _ := cl.ListAgents(ctx, "", false)
-		provs, _ := cl.ListProviders(ctx)
-		cmds, _ := cl.ListCommands(ctx)
-		scheds, _ := cl.ListSchedules(ctx)
-		plugs, _ := cl.ListPlugins(ctx)
-		sessions, _ := cl.ListProviderSessions(ctx, "")
-		cfg, _ := cl.GetDaemonConfig(ctx)
+		projects, projErr := cl.ListProjects(ctx)
+		workspaces, wsErr := cl.ListWorkspaces(ctx, true)
+		labels, lblErr := cl.ListLabels(ctx)
+		agents, agErr := cl.ListAgents(ctx, "", false)
+		provs, provErr := cl.ListProviders(ctx)
+		cmds, cmdErr := cl.ListCommands(ctx)
+		scheds, schedErr := cl.ListSchedules(ctx)
+		plugs, plugErr := cl.ListPlugins(ctx)
+		cfg, cfgErr := cl.GetDaemonConfig(ctx)
 		offer, offerErr := cl.GetPairingOffer(ctx)
 		var pairLink string
 		var offerPtr *protocol.PairingOffer
@@ -577,22 +636,57 @@ func (s *AppState) RefreshAll() {
 
 		s.Scope.Post(func() {
 			s.Scope.Batch(func() {
-				s.Projects.Set(projects)
-				s.Workspaces.Set(workspaces)
-				s.Labels.Set(labels)
-				s.Agents.Set(agents)
-				s.Providers.Set(provs)
-				s.Commands.Set(cmds)
-				s.Schedules.Set(scheds)
-				s.Plugins.Set(plugs)
-				s.Sessions.Set(sessions)
-				s.DaemonConfig.Set(cfg)
-				s.PairingOffer.Set(offerPtr)
-				s.PairingLink.Set(pairLink)
+				if projErr == nil {
+					s.Projects.Set(projects)
+				}
+				if wsErr == nil {
+					s.Workspaces.Set(workspaces)
+				}
+				if lblErr == nil {
+					s.Labels.Set(labels)
+				}
+				if agErr == nil {
+					// Merge with live pushed snapshots so a slower ListAgents RPC never clobbers
+					// newer PendingPermissions / status updates received via OnAgentUpdate.
+					existing := make(map[string]protocol.AgentSnapshot)
+					for _, cur := range s.Agents.GetUntracked() {
+						existing[cur.ID] = cur
+					}
+					merged := make([]protocol.AgentSnapshot, 0, len(agents))
+					for _, fetched := range agents {
+						if cur, ok := existing[fetched.ID]; ok {
+							if cur.Sequence > fetched.Sequence || (cur.UpdatedAt.After(fetched.UpdatedAt) && len(cur.PendingPermissions) > len(fetched.PendingPermissions)) {
+								merged = append(merged, cur)
+								continue
+							}
+						}
+						merged = append(merged, fetched)
+					}
+					s.Agents.Set(merged)
+				}
+				if provErr == nil && len(provs) > 0 {
+					s.Providers.Set(provs)
+				}
+				if cmdErr == nil {
+					s.Commands.Set(cmds)
+				}
+				if schedErr == nil {
+					s.Schedules.Set(scheds)
+				}
+				if plugErr == nil {
+					s.Plugins.Set(plugs)
+				}
+				if cfgErr == nil {
+					s.DaemonConfig.Set(cfg)
+				}
+				if offerErr == nil {
+					s.PairingOffer.Set(offerPtr)
+					s.PairingLink.Set(pairLink)
+				}
 
 				// Auto-select first active workspace if none selected yet.
 				if s.SelectedWorkspaceID.GetUntracked() == "" {
-					for _, w := range workspaces {
+					for _, w := range s.Workspaces.GetUntracked() {
 						if !w.Archived {
 							s.SelectWorkspace(w.ID)
 							break
@@ -601,6 +695,20 @@ func (s *AppState) RefreshAll() {
 				}
 			})
 		})
+
+		// Load historical sessions, tunnels/hub/profiles, workflows, and usage asynchronously
+		// so core UI hydration (providers, workspaces, agents) completes in milliseconds.
+		go func() {
+			sctx, scancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer scancel()
+			sessions, _ := cl.ListProviderSessions(sctx, "")
+			s.Scope.Post(func() { s.Sessions.Set(sessions) })
+		}()
+		s.RefreshTunnelsAndHub()
+		s.RefreshWorkflows()
+		if len(s.UsageSnapshots.GetUntracked()) == 0 {
+			s.RefreshUsage(false)
+		}
 	}()
 }
 
@@ -650,6 +758,7 @@ func (s *AppState) SelectedAgent() *protocol.AgentSnapshot {
 func (s *AppState) SelectWorkspace(wsID string) {
 	prevWS := s.SelectedWorkspaceID.GetUntracked()
 	s.SelectedWorkspaceID.Set(wsID)
+	s.TrackWorkspaceTab(wsID)
 	s.ActiveNav.Set(NavWorkspace)
 
 	if prevWS != wsID {

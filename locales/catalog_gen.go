@@ -658,7 +658,7 @@ var textsEn = i18n.NewTexts(""+
 	"Delete item?"+
 	"This action cannot be undone."+
 	"Welcome to Kaji"+
-	"One native workspace for Claude Code, Codex, Copilot, OpenCode, Pi, and ACP coding agents."+
+	"One native workspace for Claude Code, Codex, OpenCode, Cursor, Kimi, Pi, and ACP coding agents."+
 	"Open a project"+
 	"Try interactive demo workspace"+
 	"Connect"+
@@ -856,7 +856,7 @@ var textsEn = i18n.NewTexts(""+
 		12,
 		29,
 		15,
-		90,
+		95,
 		14,
 		30,
 		7,
@@ -1057,7 +1057,7 @@ var textsJa = i18n.NewTexts(""+
 	"削除しますか？"+
 	"この操作は取り消せません。"+
 	"Kaji へようこそ"+
-	"Claude Code、Codex、Copilot、OpenCode、Pi、ACP エージェントをひとつのネイティブ環境で。"+
+	"Claude Code、Codex、OpenCode、Cursor、Kimi、Pi、ACP エージェントをひとつのネイティブ環境で。"+
 	"プロジェクトを開く"+
 	"インタラクティブデモを試す"+
 	"接続"+
@@ -1255,7 +1255,7 @@ var textsJa = i18n.NewTexts(""+
 		21,
 		39,
 		20,
-		112,
+		118,
 		27,
 		39,
 		6,
@@ -1456,7 +1456,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"确认删除？"+
 	"此操作无法撤销。"+
 	"欢迎使用 Kaji"+
-	"统一原生界面，驾驭 Claude Code、Codex、Copilot、OpenCode、Pi 及 ACP 编程智能体。"+
+	"统一原生界面，驾驭 Claude Code、Codex、OpenCode、Cursor、Kimi、Pi 及 ACP 编程智能体。"+
 	"打开项目"+
 	"体验交互式演示工作区"+
 	"连接"+
@@ -1654,7 +1654,7 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		24,
 		17,
-		100,
+		106,
 		12,
 		30,
 		6,
@@ -3166,7 +3166,7 @@ func WelcomeTitle(cx *core.Scope) string { return For(cx).WelcomeTitle() }
 // WelcomeTitle is the package's WelcomeTitle in the language of msgs.
 func (msgs Messages) WelcomeTitle() string { return msgs.text(textWelcomeTitle) }
 
-// WelcomeSubtitle says "One native workspace for Claude Code, Codex, Copilot, OpenCode, Pi, and ACP coding agents."
+// WelcomeSubtitle says "One native workspace for Claude Code, Codex, OpenCode, Cursor, Kimi, Pi, and ACP coding agents."
 // in the language the app shows under cx.
 func WelcomeSubtitle(cx *core.Scope) string { return For(cx).WelcomeSubtitle() }
 

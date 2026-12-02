@@ -27,6 +27,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		addHostDialog(cx, r.App),
 		pairDeviceDialog(cx, r.App),
 		archiveConfirmDialog(cx, r.App),
+		chatSearchDialog(cx, r.App),
+		labelManagerDialog(cx, r.App),
 	}
 }
 
@@ -38,6 +40,8 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 		out = append(out,
 			base.CommandItem{ID: "action:new-workspace", Label: locales.NewWorkspace(cx), Group: "Actions", Icon: lucide.Plus()},
 			base.CommandItem{ID: "action:demo-workspace", Label: locales.WelcomeStartDemo(cx), Group: "Actions", Icon: lucide.Sparkles()},
+			base.CommandItem{ID: "action:search-chats", Label: "Search all agent conversations", Group: "Actions", Icon: lucide.Search()},
+			base.CommandItem{ID: "action:manage-labels", Label: "Manage workspace labels", Group: "Actions", Icon: lucide.Tag()},
 			base.CommandItem{ID: "action:pair-device", Label: locales.HostPair(cx), Group: "Actions", Icon: lucide.QrCode()},
 			base.CommandItem{ID: "action:add-host", Label: locales.HostAdd(cx), Group: "Actions", Icon: lucide.Server()},
 			base.CommandItem{ID: "action:toggle-explorer", Label: locales.ExplorerToggle(cx), Group: "Actions", Icon: lucide.PanelRight()},
@@ -48,6 +52,8 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 			base.CommandItem{ID: "nav:projects", Label: locales.NavProjects(cx), Group: "Navigate", Icon: lucide.FolderGit2()},
 			base.CommandItem{ID: "nav:sessions", Label: locales.NavSessions(cx), Group: "Navigate", Icon: lucide.ClockFading()},
 			base.CommandItem{ID: "nav:schedules", Label: locales.NavSchedules(cx), Group: "Navigate", Icon: lucide.Clock()},
+			base.CommandItem{ID: "nav:workflows", Label: "Workflows", Group: "Navigate", Icon: lucide.Workflow()},
+			base.CommandItem{ID: "nav:usage", Label: "Usage", Group: "Navigate", Icon: lucide.Gauge()},
 			base.CommandItem{ID: "nav:plugins", Label: locales.NavPlugins(cx), Group: "Navigate", Icon: lucide.Puzzle()},
 			base.CommandItem{ID: "nav:settings", Label: locales.NavSettings(cx), Group: "Navigate", Icon: lucide.Settings()},
 		)
@@ -112,6 +118,10 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 					app.NewWorkspaceOpen.Set(true)
 				case id == "action:demo-workspace":
 					app.CreateDemoWorkspace()
+				case id == "action:search-chats":
+					app.ChatSearchOpen.Set(true)
+				case id == "action:manage-labels":
+					app.LabelManagerOpen.Set(true)
 				case id == "action:pair-device":
 					app.PairDialogOpen.Set(true)
 				case id == "action:add-host":
@@ -124,6 +134,11 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 					app.ActiveNav.Set(state.NavSessions)
 				case id == "nav:schedules":
 					app.ActiveNav.Set(state.NavSchedules)
+				case id == "nav:workflows":
+					app.ActiveNav.Set(state.NavWorkflows)
+				case id == "nav:usage":
+					app.ActiveNav.Set(state.NavUsage)
+					app.RefreshUsage(false)
 				case id == "nav:plugins":
 					app.ActiveNav.Set(state.NavPlugins)
 				case id == "nav:settings":

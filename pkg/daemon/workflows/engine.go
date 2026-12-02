@@ -1,0 +1,432 @@
+//go:build !js
+
+package workflows
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/yldm/kaji/pkg/daemon/agent"
+	"github.com/yldm/kaji/pkg/daemon/store"
+	"github.com/yldm/kaji/pkg/protocol"
+	"go.yaml.in/yaml/v3"
+)
+
+// Engine compiles and executes Paseo/Kaji YAML workflows (agent, shell, condition, parallel, delay steps)
+// with {{var}} / ${{steps.<id>.output}} template interpolation and SQLite run persistence.
+type Engine struct {
+	store    *store.Store
+	agents   *agent.Manager
+	onUpdate func(protocol.WorkflowRun)
+
+	mu     sync.Mutex
+	active map[string]context.CancelFunc
+}
+
+func NewEngine(st *store.Store, am *agent.Manager, onUpdate func(protocol.WorkflowRun)) *Engine {
+	return &Engine{
+		store:    st,
+		agents:   am,
+		onUpdate: onUpdate,
+		active:   make(map[string]context.CancelFunc),
+	}
+}
+
+// ParseYAML compiles a YAML document into a validated WorkflowSpec.
+func ParseYAML(src string) (protocol.WorkflowSpec, error) {
+	var wf protocol.WorkflowSpec
+	if err := yaml.Unmarshal([]byte(src), &wf); err != nil {
+		return wf, fmt.Errorf("parse workflow yaml: %w", err)
+	}
+	if strings.TrimSpace(wf.Name) == "" && strings.TrimSpace(wf.ID) != "" {
+		wf.Name = wf.ID
+	}
+	if strings.TrimSpace(wf.ID) == "" {
+		wf.ID = "wf-" + uuid.NewString()[:8]
+	}
+	if strings.TrimSpace(wf.Name) == "" {
+		wf.Name = wf.ID
+	}
+	if len(wf.Steps) == 0 {
+		return wf, errors.New("workflow must define at least one step")
+	}
+	for i := range wf.Steps {
+		if wf.Steps[i].ID == "" {
+			wf.Steps[i].ID = fmt.Sprintf("step_%d", i+1)
+		}
+		if wf.Steps[i].Name == "" {
+			wf.Steps[i].Name = wf.Steps[i].ID
+		}
+		if wf.Steps[i].Kind == "" {
+			if wf.Steps[i].Command != "" {
+				wf.Steps[i].Kind = "shell"
+			} else {
+				wf.Steps[i].Kind = "agent"
+			}
+		}
+	}
+	wf.YAMLSource = src
+	return wf, nil
+}
+
+func (e *Engine) List() ([]protocol.WorkflowSpec, error) {
+	return e.store.ListWorkflows()
+}
+
+func (e *Engine) Save(wf protocol.WorkflowSpec) (protocol.WorkflowSpec, error) {
+	if strings.TrimSpace(wf.YAMLSource) != "" && len(wf.Steps) == 0 {
+		parsed, err := ParseYAML(wf.YAMLSource)
+		if err != nil {
+			return protocol.WorkflowSpec{}, err
+		}
+		if wf.ID != "" {
+			parsed.ID = wf.ID
+		}
+		if wf.Cwd != "" {
+			parsed.Cwd = wf.Cwd
+		}
+		wf = parsed
+	}
+	if strings.TrimSpace(wf.ID) == "" {
+		wf.ID = "wf-" + uuid.NewString()[:8]
+	}
+	if strings.TrimSpace(wf.Name) == "" {
+		wf.Name = wf.ID
+	}
+	return e.store.SaveWorkflow(wf)
+}
+
+func (e *Engine) Delete(id string) error {
+	return e.store.DeleteWorkflow(id)
+}
+
+func (e *Engine) ListRuns(workflowID string, limit int) ([]protocol.WorkflowRun, error) {
+	return e.store.ListWorkflowRuns(workflowID, limit)
+}
+
+// Run starts asynchronous execution of a saved workflow and immediately returns the initial WorkflowRun.
+func (e *Engine) Run(workflowID, cwd string, vars map[string]string) (protocol.WorkflowRun, error) {
+	wf, ok, err := e.store.GetWorkflow(workflowID)
+	if err != nil {
+		return protocol.WorkflowRun{}, err
+	}
+	if !ok {
+		return protocol.WorkflowRun{}, fmt.Errorf("workflow %q not found", workflowID)
+	}
+	if cwd == "" {
+		cwd = wf.Cwd
+	}
+	mergedVars := make(map[string]string)
+	for k, v := range wf.Variables {
+		mergedVars[k] = v
+	}
+	for k, v := range vars {
+		mergedVars[k] = v
+	}
+
+	run := protocol.WorkflowRun{
+		ID:         "wfrun-" + uuid.NewString()[:8],
+		WorkflowID: wf.ID,
+		Name:       wf.Name,
+		Status:     "running",
+		Cwd:        cwd,
+		Variables:  mergedVars,
+		StartedAt:  time.Now().UTC(),
+	}
+	for _, st := range wf.Steps {
+		run.Steps = append(run.Steps, protocol.WorkflowStepRun{
+			StepID: st.ID,
+			Name:   st.Name,
+			Kind:   st.Kind,
+			Status: "pending",
+		})
+	}
+	if err := e.store.SaveWorkflowRun(run); err != nil {
+		return protocol.WorkflowRun{}, err
+	}
+	if e.onUpdate != nil {
+		e.onUpdate(run)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	e.mu.Lock()
+	e.active[run.ID] = cancel
+	e.mu.Unlock()
+
+	go e.executeRun(ctx, wf, run)
+	return run, nil
+}
+
+func (e *Engine) Cancel(runID string) error {
+	e.mu.Lock()
+	cancel, ok := e.active[runID]
+	e.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("workflow run %q is not active", runID)
+	}
+	cancel()
+	return nil
+}
+
+func (e *Engine) executeRun(ctx context.Context, wf protocol.WorkflowSpec, run protocol.WorkflowRun) {
+	defer func() {
+		e.mu.Lock()
+		delete(e.active, run.ID)
+		e.mu.Unlock()
+	}()
+
+	outputs := make(map[string]string)
+	exitCodes := make(map[string]int)
+
+	persist := func() {
+		_ = e.store.SaveWorkflowRun(run)
+		if e.onUpdate != nil {
+			e.onUpdate(run)
+		}
+	}
+
+	var runErr error
+	for i, step := range wf.Steps {
+		if ctx.Err() != nil {
+			runErr = ctx.Err()
+			break
+		}
+		stepRes, err := e.runStep(ctx, run.Cwd, step, run.Variables, outputs, exitCodes)
+		run.Steps[i] = stepRes
+		outputs[step.ID] = stepRes.Output
+		exitCodes[step.ID] = stepRes.ExitCode
+		persist()
+		if err != nil {
+			runErr = err
+			break
+		}
+	}
+
+	now := time.Now().UTC()
+	run.FinishedAt = &now
+	switch {
+	case errors.Is(runErr, context.Canceled):
+		run.Status = "canceled"
+	case runErr != nil:
+		run.Status = "failed"
+		run.Error = runErr.Error()
+	default:
+		run.Status = "completed"
+	}
+	persist()
+}
+
+func (e *Engine) runStep(
+	ctx context.Context,
+	defaultCwd string,
+	step protocol.WorkflowStep,
+	vars map[string]string,
+	outputs map[string]string,
+	exitCodes map[string]int,
+) (protocol.WorkflowStepRun, error) {
+	sr := protocol.WorkflowStepRun{
+		StepID:    step.ID,
+		Name:      step.Name,
+		Kind:      step.Kind,
+		Status:    "running",
+		StartedAt: time.Now().UTC(),
+	}
+	cwd := step.Cwd
+	if cwd == "" {
+		cwd = defaultCwd
+	}
+	stepCtx := ctx
+	var cancel context.CancelFunc
+	if step.TimeoutS > 0 {
+		stepCtx, cancel = context.WithTimeout(ctx, time.Duration(step.TimeoutS)*time.Second)
+		defer cancel()
+	}
+
+	finish := func(status string, err error) (protocol.WorkflowStepRun, error) {
+		now := time.Now().UTC()
+		sr.FinishedAt = &now
+		sr.Status = status
+		if err != nil {
+			sr.Error = err.Error()
+		}
+		return sr, err
+	}
+
+	switch step.Kind {
+	case "shell":
+		cmdStr := interpolate(step.Command, vars, outputs, exitCodes)
+		cmd := exec.CommandContext(stepCtx, "sh", "-c", cmdStr)
+		if cwd != "" {
+			cmd.Dir = cwd
+		}
+		var buf bytes.Buffer
+		cmd.Stdout = &buf
+		cmd.Stderr = &buf
+		err := cmd.Run()
+		sr.Output = strings.TrimSpace(buf.String())
+		if err != nil {
+			if ee, ok := err.(*exec.ExitError); ok {
+				sr.ExitCode = ee.ExitCode()
+			} else {
+				sr.ExitCode = 1
+			}
+			return finish("failed", err)
+		}
+		sr.ExitCode = 0
+		return finish("completed", nil)
+
+	case "agent":
+		prompt := interpolate(step.Prompt, vars, outputs, exitCodes)
+		prov := step.Provider
+		if prov == "" {
+			prov = "demo"
+		}
+		ag, err := e.agents.Create(protocol.CreateAgentRequest{
+			Cwd: cwd,
+			Config: protocol.AgentConfig{
+				Provider: prov,
+				Model:    step.Model,
+				Mode:     step.Mode,
+				Title:    "Workflow · " + step.Name,
+			},
+			Prompt: prompt,
+		})
+		if err != nil {
+			return finish("failed", err)
+		}
+		sr.AgentID = ag.ID
+		res, err := e.agents.WaitForFinish(stepCtx, ag.ID)
+		if err != nil {
+			return finish("failed", err)
+		}
+		sr.Output = strings.TrimSpace(res.LastMessage)
+		if res.Agent.Status == protocol.AgentStatusError {
+			return finish("failed", errors.New(res.Agent.LastError))
+		}
+		return finish("completed", nil)
+
+	case "condition":
+		cond := interpolate(step.Condition, vars, outputs, exitCodes)
+		branch := step.Else
+		if evalSimpleCondition(cond) {
+			branch = step.Then
+		}
+		if len(branch) == 0 {
+			return finish("skipped", nil)
+		}
+		var lastOut string
+		for _, sub := range branch {
+			subRes, err := e.runStep(stepCtx, cwd, sub, vars, outputs, exitCodes)
+			outputs[sub.ID] = subRes.Output
+			exitCodes[sub.ID] = subRes.ExitCode
+			lastOut = subRes.Output
+			if err != nil {
+				sr.Output = lastOut
+				return finish("failed", err)
+			}
+		}
+		sr.Output = lastOut
+		return finish("completed", nil)
+
+	case "parallel":
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		var firstErr error
+		var parts []string
+		for _, sub := range step.Branches {
+			wg.Add(1)
+			go func(b protocol.WorkflowStep) {
+				defer wg.Done()
+				res, err := e.runStep(stepCtx, cwd, b, vars, outputs, exitCodes)
+				mu.Lock()
+				outputs[b.ID] = res.Output
+				exitCodes[b.ID] = res.ExitCode
+				if res.Output != "" {
+					parts = append(parts, b.ID+": "+res.Output)
+				}
+				if err != nil && firstErr == nil {
+					firstErr = err
+				}
+				mu.Unlock()
+			}(sub)
+		}
+		wg.Wait()
+		sr.Output = strings.Join(parts, "\n")
+		if firstErr != nil {
+			return finish("failed", firstErr)
+		}
+		return finish("completed", nil)
+
+	case "delay":
+		secs := step.TimeoutS
+		if secs <= 0 {
+			secs = 1
+		}
+		select {
+		case <-stepCtx.Done():
+			return finish("failed", stepCtx.Err())
+		case <-time.After(time.Duration(secs) * time.Second):
+			sr.Output = fmt.Sprintf("waited %ds", secs)
+			return finish("completed", nil)
+		}
+
+	default:
+		return finish("failed", fmt.Errorf("unsupported workflow step kind %q", step.Kind))
+	}
+}
+
+var tplRe = regexp.MustCompile(`\$?\{\{\s*([^{}]+?)\s*\}\}`)
+
+func interpolate(s string, vars, outputs map[string]string, exitCodes map[string]int) string {
+	return tplRe.ReplaceAllStringFunc(s, func(m string) string {
+		sub := tplRe.FindStringSubmatch(m)
+		if len(sub) < 2 {
+			return m
+		}
+		key := strings.TrimSpace(sub[1])
+		if v, ok := vars[key]; ok {
+			return v
+		}
+		if strings.HasPrefix(key, "inputs.") {
+			if v, ok := vars[strings.TrimPrefix(key, "inputs.")]; ok {
+				return v
+			}
+		}
+		if strings.HasPrefix(key, "steps.") {
+			parts := strings.Split(strings.TrimPrefix(key, "steps."), ".")
+			if len(parts) == 2 {
+				switch parts[1] {
+				case "output":
+					return outputs[parts[0]]
+				case "exitCode":
+					return fmt.Sprintf("%d", exitCodes[parts[0]])
+				}
+			}
+		}
+		return ""
+	})
+}
+
+func evalSimpleCondition(expr string) bool {
+	e := strings.TrimSpace(expr)
+	if e == "" || strings.EqualFold(e, "false") || e == "0" {
+		return false
+	}
+	if strings.Contains(e, "==") {
+		p := strings.SplitN(e, "==", 2)
+		return strings.TrimSpace(p[0]) == strings.TrimSpace(p[1])
+	}
+	if strings.Contains(e, "!=") {
+		p := strings.SplitN(e, "!=", 2)
+		return strings.TrimSpace(p[0]) != strings.TrimSpace(p[1])
+	}
+	return true
+}

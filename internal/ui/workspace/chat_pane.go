@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -142,6 +143,13 @@ func chatPane(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
 								Children: []core.Node{
 									ui.IconButton{
+										TestID:  "btn-search-chats",
+										Icon:    lucide.Search,
+										Size:    26,
+										Label:   "Search conversations (Cmd+Shift+F)",
+										OnPress: func() { app.ChatSearchOpen.Set(true) },
+									},
+									ui.IconButton{
 										TestID:    "btn-fork-agent",
 										Icon:      lucide.GitFork,
 										Size:      26,
@@ -170,6 +178,97 @@ func chatPane(cx *core.Scope, app *state.AppState) core.Node {
 							}
 						},
 					},
+				},
+			},
+
+			// Subagent parent/children navigation bar
+			core.Show{
+				When: func() bool {
+					ag := app.SelectedAgent()
+					if ag == nil {
+						return false
+					}
+					if ag.ParentAgentID != "" {
+						return true
+					}
+					for _, a := range app.Agents.Get() {
+						if a.ParentAgentID == ag.ID && !a.Archived {
+							return true
+						}
+					}
+					return false
+				},
+				Then: func(cx *core.Scope) core.Node {
+					subagents := func() []protocol.AgentSnapshot {
+						ag := app.SelectedAgent()
+						if ag == nil {
+							return nil
+						}
+						var out []protocol.AgentSnapshot
+						for _, a := range app.Agents.Get() {
+							if a.ParentAgentID == ag.ID && !a.Archived {
+								out = append(out, a)
+							}
+						}
+						return out
+					}
+					return core.View{
+						TestID: "subagents-bar",
+						Style: core.Style{
+							Direction:  core.Row,
+							AlignItems: core.AlignCenter,
+							Gap:        6,
+							Padding:    core.Symmetric(5, 12),
+							Borders:    core.Edges{Bottom: 1},
+							Wrap:       core.Wrap,
+							FlexShrink: core.NoShrink,
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+						},
+						Children: []core.Node{
+							core.Show{
+								When: func() bool {
+									ag := app.SelectedAgent()
+									return ag != nil && ag.ParentAgentID != ""
+								},
+								Then: func(cx *core.Scope) core.Node {
+									return ui.Button{
+										Text:    "Parent agent",
+										Icon:    lucide.ArrowLeft,
+										Variant: ui.ButtonGhost,
+										Size:    ui.SizeSmall,
+										OnPress: func() {
+											if ag := app.SelectedAgent(); ag != nil && ag.ParentAgentID != "" {
+												app.SelectAgent(ag.ParentAgentID)
+											}
+										},
+									}
+								},
+							},
+							core.Show{
+								When: func() bool { return len(subagents()) > 0 },
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap},
+										Children: []core.Node{
+											ui.Icon(lucide.GitBranch, 12, colors.Muted),
+											ui.Text("Subagents:", 11.5, ui.Medium, colors.Muted),
+											core.Each(subagents, func(a protocol.AgentSnapshot) string { return a.ID },
+												func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
+													return ui.Button{
+														TextFunc: func() string { return item().Title + " (" + string(item().Status) + ")" },
+														Variant:  ui.ButtonOutline,
+														Size:     ui.SizeSmall,
+														OnPress:  func() { app.SelectAgent(item().ID) },
+													}
+												}),
+										},
+									}
+								},
+							},
+						},
+					}
 				},
 			},
 
@@ -221,18 +320,23 @@ func chatPane(cx *core.Scope, app *state.AppState) core.Node {
 			// Interactive pending permission cards (if any)
 			pendingPermissionsBar(cx, app),
 
-			// Queued messages banner
+			// Interactive Agent Queue drawer (Send Now / Remove per queued message)
 			core.Show{
 				When: func() bool {
 					ag := app.SelectedAgent()
 					return ag != nil && len(ag.QueuedMessages) > 0
 				},
 				Then: func(cx *core.Scope) core.Node {
+					queued := func() []protocol.QueuedMessage {
+						if ag := app.SelectedAgent(); ag != nil {
+							return ag.QueuedMessages
+						}
+						return nil
+					}
 					return core.View{
+						TestID: "agent-queue-drawer",
 						Style: core.Style{
-							Direction:  core.Row,
-							AlignItems: core.AlignCenter,
-							Gap:        8,
+							Gap:        4,
 							Padding:    core.Symmetric(6, 16),
 							Borders:    core.Edges{Top: 1},
 							FlexShrink: core.NoShrink,
@@ -241,13 +345,58 @@ func chatPane(cx *core.Scope, app *state.AppState) core.Node {
 							return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
 						},
 						Children: []core.Node{
-							ui.Icon(lucide.ListOrdered, 13, colors.Muted),
-							ui.Textf(func() string {
-								if ag := app.SelectedAgent(); ag != nil {
-									return locales.ComposerQueuedCount(cx, len(ag.QueuedMessages))
-								}
-								return ""
-							}, 12, ui.Regular, colors.Muted),
+							core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+								Children: []core.Node{
+									ui.Icon(lucide.ListOrdered, 13, colors.Muted),
+									ui.Textf(func() string {
+										if ag := app.SelectedAgent(); ag != nil {
+											return locales.ComposerQueuedCount(cx, len(ag.QueuedMessages))
+										}
+										return ""
+									}, 12, ui.Medium, colors.Muted),
+								},
+							},
+							core.Each(queued, func(q protocol.QueuedMessage) string { return q.ID },
+								func(cx *core.Scope, item func() protocol.QueuedMessage, _ func() int) core.Node {
+									q := item()
+									return core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
+										Children: []core.Node{
+											core.Text{
+												Content:   q.Text,
+												MaxLines:  1,
+												Style:     core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1)},
+												StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
+											},
+											core.View{
+												Style: core.Style{Direction: core.Row, Gap: 4, FlexShrink: core.NoShrink},
+												Children: []core.Node{
+													ui.Button{
+														Text:    "Send now",
+														Variant: ui.ButtonOutline,
+														Size:    ui.SizeSmall,
+														OnPress: func() {
+															if ag := app.SelectedAgent(); ag != nil {
+																app.SendQueuedMessageNow(ag.ID, q.ID)
+															}
+														},
+													},
+													ui.IconButton{
+														Icon:  lucide.X,
+														Size:  22,
+														Label: "Remove queued message",
+														OnPress: func() {
+															if ag := app.SelectedAgent(); ag != nil {
+																app.RemoveQueuedMessage(ag.ID, q.ID)
+															}
+														},
+													},
+												},
+											},
+										},
+									}
+								}),
 						},
 					}
 				},
@@ -393,6 +542,22 @@ func chatPane(cx *core.Scope, app *state.AppState) core.Node {
 											}
 										}
 									}
+									for _, sk := range app.Skills.GetUntracked() {
+										if q == "" || strings.Contains(strings.ToLower(sk.Name), q) {
+											out = append(out, chat.Suggestion{
+												SuggestItem: base.SuggestItem{
+													ID:     "skill:" + sk.Name,
+													Label:  "@" + sk.Name,
+													Detail: sk.Description,
+													Insert: "Use skill `" + sk.Name + "`: ",
+												},
+												Icon: lucide.Sparkles,
+											})
+											if len(out) >= 7 {
+												break
+											}
+										}
+									}
 									for _, f := range app.WorkspaceFiles.GetUntracked() {
 										if q == "" || strings.Contains(strings.ToLower(f.Path), q) {
 											out = append(out, chat.Suggestion{
@@ -509,6 +674,28 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 					RenderDiagram: diagram.RenderDiagram,
 					RenderMath:    formula.RenderMath,
 				},
+				// Clickable file-path chips extracted from assistant response (opens directly in Editor!)
+				core.Show{
+					When: func() bool { return len(extractFileLinkTokens(itemFn().Item.Text)) > 0 },
+					Then: func(cx *core.Scope) core.Node {
+						links := extractFileLinkTokens(itemFn().Item.Text)
+						chips := make([]core.Node, 0, len(links))
+						for _, lnk := range links {
+							path := lnk
+							chips = append(chips, ui.Button{
+								Text:    path,
+								Icon:    lucide.FileCode,
+								Variant: ui.ButtonOutline,
+								Size:    ui.SizeSmall,
+								OnPress: func() { app.OpenFileLink(path) },
+							})
+						}
+						return core.View{
+							Style:    core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Margin: core.Edges{Top: 6}},
+							Children: chips,
+						}
+					},
+				},
 				core.View{
 					Style: core.Style{Direction: core.Row, Gap: 4, Margin: core.Edges{Top: 4}},
 					Children: []core.Node{
@@ -519,6 +706,34 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 							OnPress: func() {
 								cx.SetClipboard(itemFn().Item.Text)
 								app.NotifyInfo("Copied response")
+							},
+						},
+						ui.IconButton{
+							Icon:  lucide.Volume2,
+							Size:  24,
+							Label: "Read aloud",
+							OnPress: func() {
+								app.SpeakText(itemFn().Item.Text)
+							},
+						},
+						ui.IconButton{
+							Icon:  lucide.GitFork,
+							Size:  24,
+							Label: "Fork from here",
+							OnPress: func() {
+								if ag := app.SelectedAgent(); ag != nil {
+									app.ForkAgent(ag.ID, itemFn().Sequence)
+								}
+							},
+						},
+						ui.IconButton{
+							Icon:  lucide.RotateCcw,
+							Size:  24,
+							Label: "Rewind to here",
+							OnPress: func() {
+								if ag := app.SelectedAgent(); ag != nil {
+									app.RewindAgent(ag.ID, itemFn().Sequence)
+								}
 							},
 						},
 					},
@@ -1058,12 +1273,7 @@ func composerTrailing(cx *core.Scope, app *state.AppState) core.Node {
 					return locales.ComposerVoice(cx)
 				},
 				OnPress: func() {
-					if !app.VoiceRecording.GetUntracked() {
-						app.VoiceRecording.Set(true)
-						app.NotifyInfo("Voice dictation active")
-					} else {
-						app.VoiceRecording.Set(false)
-					}
+					app.ToggleVoiceDictation(cx)
 				},
 			},
 		},
@@ -1109,6 +1319,28 @@ func toolSummary(d *protocol.ToolCallDetail) string {
 		return d.URL
 	}
 	return d.Description
+}
+
+var fileLinkRe = regexp.MustCompile("`([A-Za-z0-9_./-]+\\.(?:go|ts|tsx|js|jsx|py|rs|md|yaml|yml|json|toml|sh|css|html|sql)(?::\\d+(?::\\d+)?)?)`")
+
+func extractFileLinkTokens(text string) []string {
+	matches := fileLinkRe.FindAllStringSubmatch(text, 8)
+	if len(matches) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool)
+	var out []string
+	for _, m := range matches {
+		if len(m) < 2 {
+			continue
+		}
+		tok := m[1]
+		if !seen[tok] && !strings.HasPrefix(tok, "http") {
+			seen[tok] = true
+			out = append(out, tok)
+		}
+	}
+	return out
 }
 
 func nonEmpty(vals ...string) string {

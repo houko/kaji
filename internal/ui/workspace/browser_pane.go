@@ -1,8 +1,10 @@
 package workspace
 
 import (
+	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -13,7 +15,7 @@ import (
 )
 
 // browserPane embeds NSGo's native core.WebView with navigation chrome,
-// mobile layout emulation toggle, and one-click preview links for running workspace services.
+// mobile layout emulation toggle, MCP browser automation bridge, and localhost preview links.
 func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	webRef := &core.Ref{}
@@ -30,6 +32,62 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 		urlInput.Set(u)
 		app.BrowserURL.Set(u)
 	}
+
+	// Execute incoming MCP browser automation commands directly on the live NSGo WebView.
+	cx.Effect(func() {
+		cmd := app.ActiveBrowserCmd.Get()
+		if cmd == nil {
+			return
+		}
+		cx.Untrack(func() {
+			app.ActiveBrowserCmd.Set(nil)
+			reply := func(ok bool, res, errMsg string) {
+				cl := app.Client()
+				if cl == nil {
+					return
+				}
+				go func() {
+					rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					defer cancel()
+					_ = cl.SendBrowserResult(rctx, protocol.BrowserCommandResult{
+						ID:     cmd.ID,
+						OK:     ok,
+						Result: res,
+						URL:    app.BrowserURL.GetUntracked(),
+						Error:  errMsg,
+					})
+				}()
+			}
+			switch cmd.Action {
+			case "navigate":
+				navigate(cmd.URL)
+				webRef.Load(core.WebSrc(app.BrowserURL.GetUntracked()))
+				reply(true, app.BrowserURL.GetUntracked(), "")
+			case "reload":
+				webRef.Reload()
+				reply(true, "reloaded", "")
+			case "click":
+				webRef.SendInput(core.WebClick(core.Points(cmd.X), core.Points(cmd.Y)))
+				reply(true, "clicked", "")
+			case "type":
+				webRef.SendInput(core.WebText(cmd.Text))
+				reply(true, "typed", "")
+			case "key":
+				webRef.SendInput(core.WebKey(cmd.Key))
+				reply(true, "keyed", "")
+			case "evaluate":
+				webRef.Evaluate(cmd.Script, func(out string, err error) {
+					if err != nil {
+						reply(false, "", err.Error())
+						return
+					}
+					reply(true, out, "")
+				})
+			default:
+				reply(false, "", "unsupported browser action: "+cmd.Action)
+			}
+		})
+	})
 
 	return core.View{
 		TestID: "pane-browser",

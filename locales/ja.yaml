@@ -385,7 +385,7 @@ confirmDeleteDesc:
 welcomeTitle:
   message: Kaji へようこそ
 welcomeSubtitle:
-  message: Claude Code、Codex、Copilot、OpenCode、Pi、ACP エージェントをひとつのネイティブ環境で。
+  message: Claude Code、Codex、OpenCode、Cursor、Kimi、Pi、ACP エージェントをひとつのネイティブ環境で。
 welcomeGetStarted:
   message: プロジェクトを開く
 welcomeStartDemo:

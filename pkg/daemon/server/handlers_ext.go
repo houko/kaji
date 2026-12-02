@@ -1,0 +1,537 @@
+//go:build !js
+
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// handleExtendedSessionRPC handles all Phase A–D extended RPCs (search, queue, profiles, skills,
+// provider install/updates, GitHub forge, worktrees, usage, plugin settings/RPC, workflows,
+// tunnels, hub hosts, directory sync, push notifications, speech/voice, browser results).
+func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
+	switch sm.Type {
+	// --- Agent Search & Queue ---
+	case protocol.MsgAgentSearchReq:
+		var req protocol.SearchAgentsRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		res, err := d.agents.SearchTimeline(req)
+		d.sendSessionReply(client, protocol.MsgAgentSearchResp, sm.RequestID, res, err)
+		return true
+
+	case protocol.MsgAgentQueueRemoveReq:
+		var req protocol.QueueRemoveRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		ag, err := d.agents.RemoveQueuedMessage(req.AgentID, req.MessageID)
+		d.sendSessionReply(client, protocol.MsgAgentQueueRemoveResp, sm.RequestID, ag, err)
+		return true
+
+	case protocol.MsgAgentQueueReorderReq:
+		var req protocol.QueueReorderRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		ag, err := d.agents.ReorderQueuedMessages(req.AgentID, req.MessageIDs)
+		d.sendSessionReply(client, protocol.MsgAgentQueueReorderResp, sm.RequestID, ag, err)
+		return true
+
+	case protocol.MsgAgentQueueSendNowReq:
+		var req protocol.QueueSendNowRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		ag, err := d.agents.PromoteQueuedMessageNow(req.AgentID, req.MessageID)
+		d.sendSessionReply(client, protocol.MsgAgentQueueSendNowResp, sm.RequestID, ag, err)
+		return true
+
+	// --- Profiles & Skills ---
+	case protocol.MsgProfileListReq:
+		list, err := d.profiles.ListProfiles()
+		d.sendSessionReply(client, protocol.MsgProfileListResp, sm.RequestID, list, err)
+		return true
+
+	case protocol.MsgProfileSaveReq:
+		var req protocol.AgentProfile
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgProfileSaveResp, sm.RequestID, nil, err)
+			return true
+		}
+		saved, err := d.profiles.SaveProfile(req)
+		d.sendSessionReply(client, protocol.MsgProfileSaveResp, sm.RequestID, saved, err)
+		return true
+
+	case protocol.MsgProfileDeleteReq:
+		var req struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.profiles.DeleteProfile(req.ID)
+		d.sendSessionReply(client, protocol.MsgProfileDeleteResp, sm.RequestID, map[string]bool{"deleted": err == nil}, err)
+		return true
+
+	case protocol.MsgSkillListReq:
+		var req struct {
+			Cwd string `json:"cwd"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		list := d.profiles.DiscoverSkills(req.Cwd)
+		d.sendSessionReply(client, protocol.MsgSkillListResp, sm.RequestID, list, nil)
+		return true
+
+	// --- Provider Install & Update Checks ---
+	case protocol.MsgProviderCheckUpdatesReq:
+		snaps := d.providers.Snapshots(ctx)
+		d.sendSessionReply(client, protocol.MsgProviderCheckUpdatesResp, sm.RequestID, snaps, nil)
+		return true
+
+	case protocol.MsgProviderInstallReq:
+		var req struct {
+			Provider string `json:"provider"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		out, err := d.providers.InstallProvider(ctx, req.Provider)
+		d.sendSessionReply(client, protocol.MsgProviderInstallResp, sm.RequestID, map[string]any{
+			"provider": req.Provider,
+			"output":   out,
+		}, err)
+		return true
+
+	// --- GitHub Forge, Clone & Worktrees ---
+	case protocol.MsgForgePRListReq:
+		var req struct {
+			Cwd   string `json:"cwd"`
+			State string `json:"state"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		prs, err := d.git.ListGitHubPRs(ctx, req.Cwd, req.State)
+		d.sendSessionReply(client, protocol.MsgForgePRListResp, sm.RequestID, prs, err)
+		return true
+
+	case protocol.MsgForgePRChecksReq:
+		var req struct {
+			Cwd    string `json:"cwd"`
+			Number int    `json:"number"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		pr, err := d.git.PRChecks(ctx, req.Cwd, req.Number)
+		d.sendSessionReply(client, protocol.MsgForgePRChecksResp, sm.RequestID, pr, err)
+		return true
+
+	case protocol.MsgForgeRepoSearchReq:
+		var req struct {
+			Query string `json:"query"`
+			Limit int    `json:"limit"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		repos, err := d.git.SearchGitHubRepos(ctx, req.Query, req.Limit)
+		d.sendSessionReply(client, protocol.MsgForgeRepoSearchResp, sm.RequestID, repos, err)
+		return true
+
+	case protocol.MsgGitCloneReq:
+		var req struct {
+			Repo      string `json:"repo"`
+			TargetDir string `json:"targetDir"`
+			Protocol  string `json:"protocol"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		dir, err := d.git.CloneRepo(ctx, req.Repo, req.TargetDir, req.Protocol)
+		var proj *protocol.Project
+		if err == nil {
+			if p, perr := d.createProject(ctx, protocol.CreateProjectRequest{Path: dir}); perr == nil {
+				proj = &p
+			}
+		}
+		d.sendSessionReply(client, protocol.MsgGitCloneResp, sm.RequestID, map[string]any{
+			"path":    dir,
+			"project": proj,
+		}, err)
+		return true
+
+	case protocol.MsgWorktreeListReq:
+		var req struct {
+			Cwd string `json:"cwd"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		list, err := d.git.ListWorktrees(ctx, req.Cwd)
+		d.sendSessionReply(client, protocol.MsgWorktreeListResp, sm.RequestID, list, err)
+		return true
+
+	case protocol.MsgWorktreeCreateReq:
+		var req struct {
+			RepoRoot   string `json:"repoRoot"`
+			Branch     string `json:"branch"`
+			BaseBranch string `json:"baseBranch"`
+			TargetDir  string `json:"targetDir"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		wtDir, err := d.git.CreateWorktree(ctx, req.RepoRoot, req.Branch, req.BaseBranch, req.TargetDir)
+		if err == nil && d.plugins.IsEnabled("worktree-include") {
+			_, _ = d.git.ApplyWorktreeInclude(ctx, req.RepoRoot, wtDir)
+		}
+		d.sendSessionReply(client, protocol.MsgWorktreeCreateResp, sm.RequestID, map[string]string{"path": wtDir, "branch": req.Branch}, err)
+		return true
+
+	case protocol.MsgWorktreeRemoveReq:
+		var req struct {
+			RepoRoot    string `json:"repoRoot"`
+			WorktreeDir string `json:"worktreeDir"`
+			Force       bool   `json:"force"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.git.RemoveWorktree(ctx, req.RepoRoot, req.WorktreeDir, req.Force)
+		d.sendSessionReply(client, protocol.MsgWorktreeRemoveResp, sm.RequestID, map[string]bool{"removed": err == nil}, err)
+		return true
+
+	// --- Usage Dashboard ---
+	case protocol.MsgUsageSnapshotReq:
+		var req struct {
+			Refresh bool `json:"refresh"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		snaps := d.usage.Snapshot(ctx, req.Refresh)
+		d.sendSessionReply(client, protocol.MsgUsageSnapshotResp, sm.RequestID, snaps, nil)
+		return true
+
+	// --- Plugin Settings & RPC ---
+	case protocol.MsgPluginSettingsGetReq:
+		var req struct {
+			PluginID string `json:"pluginId"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		vals, err := d.plugins.GetSettings(req.PluginID)
+		d.sendSessionReply(client, protocol.MsgPluginSettingsGetResp, sm.RequestID, vals, err)
+		return true
+
+	case protocol.MsgPluginSettingsSetReq:
+		var req struct {
+			PluginID string         `json:"pluginId"`
+			Values   map[string]any `json:"values"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.plugins.SaveSettings(req.PluginID, req.Values)
+		if err == nil && req.PluginID == "cloudflared-tunnel" {
+			if bp, _ := req.Values["binaryPath"].(string); bp != "" {
+				d.tunnels.SetBinaryPath("cloudflared", bp)
+			}
+		}
+		d.sendSessionReply(client, protocol.MsgPluginSettingsSetResp, sm.RequestID, map[string]bool{"saved": err == nil}, err)
+		return true
+
+	case protocol.MsgPluginInvokeReq:
+		var req struct {
+			PluginID string         `json:"pluginId"`
+			Method   string         `json:"method"`
+			Params   map[string]any `json:"params"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		res, err := d.plugins.Invoke(req.PluginID, req.Method, req.Params)
+		d.sendSessionReply(client, protocol.MsgPluginInvokeResp, sm.RequestID, res, err)
+		return true
+
+	// --- Workflows ---
+	case protocol.MsgWorkflowListReq:
+		list, err := d.workflows.List()
+		d.sendSessionReply(client, protocol.MsgWorkflowListResp, sm.RequestID, list, err)
+		return true
+
+	case protocol.MsgWorkflowSaveReq:
+		var req protocol.WorkflowSpec
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgWorkflowSaveResp, sm.RequestID, nil, err)
+			return true
+		}
+		saved, err := d.workflows.Save(req)
+		d.sendSessionReply(client, protocol.MsgWorkflowSaveResp, sm.RequestID, saved, err)
+		return true
+
+	case protocol.MsgWorkflowDeleteReq:
+		var req struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.workflows.Delete(req.ID)
+		d.sendSessionReply(client, protocol.MsgWorkflowDeleteResp, sm.RequestID, map[string]bool{"deleted": err == nil}, err)
+		return true
+
+	case protocol.MsgWorkflowRunReq:
+		var req struct {
+			WorkflowID string            `json:"workflowId"`
+			Cwd        string            `json:"cwd"`
+			Variables  map[string]string `json:"variables"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		run, err := d.workflows.Run(req.WorkflowID, req.Cwd, req.Variables)
+		d.sendSessionReply(client, protocol.MsgWorkflowRunResp, sm.RequestID, run, err)
+		return true
+
+	case protocol.MsgWorkflowRunsReq:
+		var req struct {
+			WorkflowID string `json:"workflowId"`
+			Limit      int    `json:"limit"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		runs, err := d.workflows.ListRuns(req.WorkflowID, req.Limit)
+		d.sendSessionReply(client, protocol.MsgWorkflowRunsResp, sm.RequestID, runs, err)
+		return true
+
+	case protocol.MsgWorkflowCancelReq:
+		var req struct {
+			RunID string `json:"runId"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.workflows.Cancel(req.RunID)
+		d.sendSessionReply(client, protocol.MsgWorkflowCancelResp, sm.RequestID, map[string]bool{"canceled": err == nil}, err)
+		return true
+
+	// --- Tunnels ---
+	case protocol.MsgTunnelStatusReq:
+		d.sendSessionReply(client, protocol.MsgTunnelStatusResp, sm.RequestID, d.tunnels.Status(), nil)
+		return true
+
+	case protocol.MsgTunnelStartReq:
+		var req struct {
+			Provider  string `json:"provider"`
+			LocalAddr string `json:"localAddr"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		if req.LocalAddr == "" {
+			req.LocalAddr = "http://" + d.listenAddr
+		}
+		st, err := d.tunnels.Start(req.Provider, req.LocalAddr)
+		d.sendSessionReply(client, protocol.MsgTunnelStartResp, sm.RequestID, st, err)
+		return true
+
+	case protocol.MsgTunnelStopReq:
+		var req struct {
+			Provider string `json:"provider"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.tunnels.Stop(req.Provider)
+		d.sendSessionReply(client, protocol.MsgTunnelStopResp, sm.RequestID, map[string]bool{"stopped": err == nil}, err)
+		return true
+
+	// --- Hub Hosts & Directory Sync ---
+	case protocol.MsgHubHostsReq:
+		list, err := d.hub.ListHosts()
+		d.sendSessionReply(client, protocol.MsgHubHostsResp, sm.RequestID, list, err)
+		return true
+
+	case protocol.MsgHubAddHostReq:
+		var req protocol.ConnectedHost
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgHubAddHostResp, sm.RequestID, nil, err)
+			return true
+		}
+		saved, err := d.hub.AddHost(req)
+		d.sendSessionReply(client, protocol.MsgHubAddHostResp, sm.RequestID, saved, err)
+		return true
+
+	case protocol.MsgHubRemoveReq:
+		var req struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.hub.RemoveHost(req.ID)
+		d.sendSessionReply(client, protocol.MsgHubRemoveResp, sm.RequestID, map[string]bool{"removed": err == nil}, err)
+		return true
+
+	case protocol.MsgHubProbeReq:
+		list, err := d.hub.ProbeHosts(ctx)
+		d.sendSessionReply(client, protocol.MsgHubProbeResp, sm.RequestID, list, err)
+		return true
+
+	case protocol.MsgDirSyncReq:
+		var req protocol.DirectorySyncRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgDirSyncResp, sm.RequestID, nil, err)
+			return true
+		}
+		res, err := d.hub.SyncDirectory(req)
+		d.sendSessionReply(client, protocol.MsgDirSyncResp, sm.RequestID, res, err)
+		return true
+
+	// --- Push Notifications ---
+	case protocol.MsgPushRegisterReq:
+		var req protocol.PushDevice
+		_ = json.Unmarshal(sm.Data, &req)
+		dev, err := d.hub.RegisterPushDevice(req)
+		d.sendSessionReply(client, protocol.MsgPushRegisterResp, sm.RequestID, dev, err)
+		return true
+
+	case protocol.MsgPushUnregisterReq:
+		var req struct {
+			Token string `json:"token"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.hub.UnregisterPushDevice(req.Token)
+		d.sendSessionReply(client, protocol.MsgPushUnregisterResp, sm.RequestID, map[string]bool{"removed": err == nil}, err)
+		return true
+
+	case protocol.MsgPushListReq:
+		list, err := d.hub.ListPushDevices()
+		d.sendSessionReply(client, protocol.MsgPushListResp, sm.RequestID, list, err)
+		return true
+
+	case protocol.MsgPushTestReq:
+		var req struct {
+			Title string `json:"title"`
+			Body  string `json:"body"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		if req.Title == "" {
+			req.Title = "Kaji Notification Test"
+		}
+		if req.Body == "" {
+			req.Body = "Push notification delivery from Kaji daemon."
+		}
+		sent, err := d.hub.SendPushNotification(ctx, req.Title, req.Body, nil)
+		d.sendSessionReply(client, protocol.MsgPushTestResp, sm.RequestID, map[string]int{"sent": sent}, err)
+		return true
+
+	// --- Speech / Dictation / Voice ---
+	case protocol.MsgSpeechStatusReq:
+		d.sendSessionReply(client, protocol.MsgSpeechStatusResp, sm.RequestID, d.speech.Status(), nil)
+		return true
+
+	case protocol.MsgSpeechTranscribeReq:
+		var req protocol.SpeechTranscribeRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		res, err := d.speech.Transcribe(ctx, req)
+		d.sendSessionReply(client, protocol.MsgSpeechTranscribeResp, sm.RequestID, res, err)
+		return true
+
+	case protocol.MsgSpeechSynthesizeReq:
+		var req protocol.SpeechSynthesizeRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		res, err := d.speech.Synthesize(ctx, req)
+		d.sendSessionReply(client, protocol.MsgSpeechSynthesizeResp, sm.RequestID, res, err)
+		return true
+
+	// --- Browser Automation Result from UI WebView ---
+	case protocol.MsgBrowserResultReq:
+		var res protocol.BrowserCommandResult
+		_ = json.Unmarshal(sm.Data, &res)
+		d.resolveBrowserCommand(res)
+		d.sendSessionReply(client, protocol.MsgBrowserResultResp, sm.RequestID, map[string]bool{"ok": true}, nil)
+		return true
+	}
+	return false
+}
+
+// ExecuteBrowserCommand dispatches a browser automation command to connected UI clients
+// hosting a live NSGo WebView and waits for the result.
+func (d *Daemon) ExecuteBrowserCommand(ctx context.Context, cmd protocol.BrowserCommand) (protocol.BrowserCommandResult, error) {
+	if cmd.ID == "" {
+		cmd.ID = "br-" + uuid.NewString()[:8]
+	}
+	ch := make(chan protocol.BrowserCommandResult, 1)
+	d.browserMu.Lock()
+	if d.browserWaiters == nil {
+		d.browserWaiters = make(map[string]chan protocol.BrowserCommandResult)
+	}
+	d.browserWaiters[cmd.ID] = ch
+	d.browserMu.Unlock()
+	defer func() {
+		d.browserMu.Lock()
+		delete(d.browserWaiters, cmd.ID)
+		d.browserMu.Unlock()
+	}()
+
+	d.broadcastSessionEvent(protocol.MsgBrowserCommandEvent, cmd)
+	select {
+	case res := <-ch:
+		if !res.OK && res.Error != "" {
+			return res, errors.New(res.Error)
+		}
+		return res, nil
+	case <-ctx.Done():
+		return protocol.BrowserCommandResult{}, ctx.Err()
+	case <-time.After(12 * time.Second):
+		return protocol.BrowserCommandResult{}, fmt.Errorf("browser command %q timed out (no active UI browser pane responded)", cmd.Action)
+	}
+}
+
+func (d *Daemon) resolveBrowserCommand(res protocol.BrowserCommandResult) {
+	d.browserMu.Lock()
+	ch := d.browserWaiters[res.ID]
+	d.browserMu.Unlock()
+	if ch != nil {
+		select {
+		case ch <- res:
+		default:
+		}
+	}
+}
+
+// handleHookActivity receives terminal/agent activity notifications from `kaji hooks <agent> <event>`.
+func (d *Daemon) handleHookActivity(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		TerminalID string `json:"terminalId"`
+		Provider   string `json:"provider"`
+		Event      string `json:"event"`
+		State      string `json:"state"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	d.broadcastSessionEvent("hook_activity", body)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+}
+
+// maybeAutoArchiveMergedPR implements Paseo's safe latch rule:
+// latch open PR URLs, and when a latched PR becomes merged on a clean worktree with 0 ahead/behind,
+// auto-archive the workspace if AutoArchiveMerge is enabled.
+func (d *Daemon) maybeAutoArchiveMergedPR(cwd string, status protocol.CheckoutStatus) {
+	if !d.cfgMgr.Config().AutoArchiveMerge || status.PullRequest == nil {
+		return
+	}
+	pr := status.PullRequest
+	state := strings.ToLower(strings.TrimSpace(pr.State))
+	d.prLatchMu.Lock()
+	if d.openPRLatch == nil {
+		d.openPRLatch = make(map[string]string)
+	}
+	if state == "open" && pr.URL != "" {
+		d.openPRLatch[cwd] = pr.URL
+		d.prLatchMu.Unlock()
+		return
+	}
+	latched := d.openPRLatch[cwd]
+	if state != "merged" || latched == "" || latched != pr.URL {
+		d.prLatchMu.Unlock()
+		return
+	}
+	delete(d.openPRLatch, cwd)
+	d.prLatchMu.Unlock()
+
+	// Safety checks: must be clean, synced, and a Kaji worktree workspace.
+	if status.Dirty || status.Ahead != 0 || status.Behind != 0 {
+		return
+	}
+	list, err := d.store.ListWorkspaces(false)
+	if err != nil {
+		return
+	}
+	for _, ws := range list {
+		if ws.Cwd == cwd && ws.Kind == protocol.WorkspaceKindWorktree && !ws.Archived {
+			now := time.Now().UTC()
+			ws.Archived = true
+			ws.ArchivedAt = &now
+			if saved, err := d.store.SaveWorkspace(ws); err == nil {
+				d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+			}
+			break
+		}
+	}
+}

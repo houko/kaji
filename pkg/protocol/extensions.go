@@ -1,0 +1,405 @@
+package protocol
+
+import "time"
+
+// Extended session message types covering Search, Queue, Profiles, Skills,
+// GitHub Forge, Usage, Workflows, Tunnels, Hub, Directory Sync, Push, Speech/Voice,
+// Browser automation, and Plugin RPC/Settings.
+const (
+	// Agent Search & Queue
+	MsgAgentSearchReq        = "agent.search.request"
+	MsgAgentSearchResp       = "agent.search.response"
+	MsgAgentQueueRemoveReq   = "agent.queue.remove.request"
+	MsgAgentQueueRemoveResp  = "agent.queue.remove.response"
+	MsgAgentQueueReorderReq  = "agent.queue.reorder.request"
+	MsgAgentQueueReorderResp = "agent.queue.reorder.response"
+	MsgAgentQueueSendNowReq  = "agent.queue.send_now.request"
+	MsgAgentQueueSendNowResp = "agent.queue.send_now.response"
+
+	// Agent Profiles & Skills
+	MsgProfileListReq    = "profile.list.request"
+	MsgProfileListResp   = "profile.list.response"
+	MsgProfileSaveReq    = "profile.save.request"
+	MsgProfileSaveResp   = "profile.save.response"
+	MsgProfileDeleteReq  = "profile.delete.request"
+	MsgProfileDeleteResp = "profile.delete.response"
+	MsgSkillListReq      = "skill.list.request"
+	MsgSkillListResp     = "skill.list.response"
+
+	// Provider Management (install / version check)
+	MsgProviderCheckUpdatesReq  = "provider.updates.check.request"
+	MsgProviderCheckUpdatesResp = "provider.updates.check.response"
+	MsgProviderInstallReq       = "provider.install.request"
+	MsgProviderInstallResp      = "provider.install.response"
+
+	// GitHub Forge & Clone & Worktree
+	MsgForgePRListReq      = "checkout.forge.pr.list.request"
+	MsgForgePRListResp     = "checkout.forge.pr.list.response"
+	MsgForgePRChecksReq    = "checkout.forge.pr.checks.request"
+	MsgForgePRChecksResp   = "checkout.forge.pr.checks.response"
+	MsgForgeRepoSearchReq  = "forge.repo.search.request"
+	MsgForgeRepoSearchResp = "forge.repo.search.response"
+	MsgGitCloneReq         = "git.clone.request"
+	MsgGitCloneResp        = "git.clone.response"
+	MsgWorktreeListReq     = "worktree.list.request"
+	MsgWorktreeListResp    = "worktree.list.response"
+	MsgWorktreeCreateReq   = "worktree.create.request"
+	MsgWorktreeCreateResp  = "worktree.create.response"
+	MsgWorktreeRemoveReq   = "worktree.remove.request"
+	MsgWorktreeRemoveResp  = "worktree.remove.response"
+
+	// Usage Dashboard
+	MsgUsageSnapshotReq  = "usage.snapshot.request"
+	MsgUsageSnapshotResp = "usage.snapshot.response"
+
+	// Plugin Settings & RPC
+	MsgPluginSettingsGetReq  = "plugin.settings.get.request"
+	MsgPluginSettingsGetResp = "plugin.settings.get.response"
+	MsgPluginSettingsSetReq  = "plugin.settings.set.request"
+	MsgPluginSettingsSetResp = "plugin.settings.set.response"
+	MsgPluginInvokeReq       = "plugin.invoke.request"
+	MsgPluginInvokeResp      = "plugin.invoke.response"
+
+	// Workflows Engine
+	MsgWorkflowListReq     = "workflow.list.request"
+	MsgWorkflowListResp    = "workflow.list.response"
+	MsgWorkflowSaveReq     = "workflow.save.request"
+	MsgWorkflowSaveResp    = "workflow.save.response"
+	MsgWorkflowDeleteReq   = "workflow.delete.request"
+	MsgWorkflowDeleteResp  = "workflow.delete.response"
+	MsgWorkflowRunReq      = "workflow.run.request"
+	MsgWorkflowRunResp     = "workflow.run.response"
+	MsgWorkflowRunsReq     = "workflow.runs.request"
+	MsgWorkflowRunsResp    = "workflow.runs.response"
+	MsgWorkflowCancelReq   = "workflow.cancel.request"
+	MsgWorkflowCancelResp  = "workflow.cancel.response"
+	MsgWorkflowUpdateEvent = "workflow_update"
+
+	// Network Tunnels (Tailscale Funnel / Cloudflared)
+	MsgTunnelStatusReq  = "tunnel.status.request"
+	MsgTunnelStatusResp = "tunnel.status.response"
+	MsgTunnelStartReq   = "tunnel.start.request"
+	MsgTunnelStartResp  = "tunnel.start.response"
+	MsgTunnelStopReq    = "tunnel.stop.request"
+	MsgTunnelStopResp   = "tunnel.stop.response"
+
+	// Hub & Connected Hosts & Directory Sync
+	MsgHubHostsReq    = "hub.hosts.list.request"
+	MsgHubHostsResp   = "hub.hosts.list.response"
+	MsgHubAddHostReq  = "hub.hosts.add.request"
+	MsgHubAddHostResp = "hub.hosts.add.response"
+	MsgHubRemoveReq   = "hub.hosts.remove.request"
+	MsgHubRemoveResp  = "hub.hosts.remove.response"
+	MsgHubProbeReq    = "hub.hosts.probe.request"
+	MsgHubProbeResp   = "hub.hosts.probe.response"
+	MsgDirSyncReq     = "directory.sync.request"
+	MsgDirSyncResp    = "directory.sync.response"
+
+	// Push Notifications
+	MsgPushRegisterReq    = "push.register.request"
+	MsgPushRegisterResp   = "push.register.response"
+	MsgPushUnregisterReq  = "push.unregister.request"
+	MsgPushUnregisterResp = "push.unregister.response"
+	MsgPushListReq        = "push.list.request"
+	MsgPushListResp       = "push.list.response"
+	MsgPushTestReq        = "push.test.request"
+	MsgPushTestResp       = "push.test.response"
+
+	// Speech / Dictation / Voice
+	MsgSpeechStatusReq      = "speech.status.request"
+	MsgSpeechStatusResp     = "speech.status.response"
+	MsgSpeechTranscribeReq  = "speech.transcribe.request"
+	MsgSpeechTranscribeResp = "speech.transcribe.response"
+	MsgSpeechSynthesizeReq  = "speech.synthesize.request"
+	MsgSpeechSynthesizeResp = "speech.synthesize.response"
+
+	// Browser Automation Bridge (MCP -> UI WebView)
+	MsgBrowserCommandEvent = "browser.command"
+	MsgBrowserResultReq    = "browser.result.request"
+	MsgBrowserResultResp   = "browser.result.response"
+)
+
+// --- Agent Search & Queue ---
+
+type SearchAgentsRequest struct {
+	Query       string `json:"query"`
+	WorkspaceID string `json:"workspaceId,omitempty"`
+	Limit       int    `json:"limit,omitempty"`
+}
+
+type ChatSearchMatch struct {
+	AgentID     string    `json:"agentId"`
+	AgentTitle  string    `json:"agentTitle"`
+	WorkspaceID string    `json:"workspaceId"`
+	Provider    string    `json:"provider"`
+	Sequence    int64     `json:"sequence"`
+	ItemType    string    `json:"itemType"`
+	Snippet     string    `json:"snippet"`
+	Timestamp   time.Time `json:"timestamp"`
+}
+
+type SearchAgentsResponse struct {
+	Query   string            `json:"query"`
+	Matches []ChatSearchMatch `json:"matches"`
+}
+
+type QueueRemoveRequest struct {
+	AgentID   string `json:"agentId"`
+	MessageID string `json:"messageId"`
+}
+
+type QueueReorderRequest struct {
+	AgentID    string   `json:"agentId"`
+	MessageIDs []string `json:"messageIds"`
+}
+
+type QueueSendNowRequest struct {
+	AgentID   string `json:"agentId"`
+	MessageID string `json:"messageId"`
+}
+
+// --- Agent Profiles & Skills ---
+
+type AgentProfile struct {
+	ID             string                     `json:"id"`
+	Name           string                     `json:"name"`
+	Description    string                     `json:"description,omitempty"`
+	Provider       string                     `json:"provider"`
+	Model          string                     `json:"model,omitempty"`
+	Mode           string                     `json:"mode,omitempty"`
+	ThinkingOption string                     `json:"thinkingOption,omitempty"`
+	SystemPrompt   string                     `json:"systemPrompt,omitempty"`
+	Skills         []string                   `json:"skills,omitempty"`
+	McpServers     map[string]McpServerConfig `json:"mcpServers,omitempty"`
+	Builtin        bool                       `json:"builtin,omitempty"`
+	UpdatedAt      time.Time                  `json:"updatedAt,omitempty"`
+}
+
+type AgentSkill struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Source      string `json:"source"` // "workspace" | "user" | "builtin"
+	Path        string `json:"path,omitempty"`
+	Content     string `json:"content,omitempty"`
+}
+
+// --- GitHub Forge & Worktree ---
+
+type ForgeRepoSummary struct {
+	FullName      string `json:"fullName"`
+	Description   string `json:"description,omitempty"`
+	CloneURL      string `json:"cloneUrl"`
+	HTMLURL       string `json:"htmlUrl"`
+	DefaultBranch string `json:"defaultBranch,omitempty"`
+	Private       bool   `json:"private,omitempty"`
+	Stars         int    `json:"stars,omitempty"`
+	UpdatedAt     string `json:"updatedAt,omitempty"`
+}
+
+type WorktreeEntry struct {
+	Path   string `json:"path"`
+	Head   string `json:"head"`
+	Branch string `json:"branch,omitempty"`
+	Bare   bool   `json:"bare,omitempty"`
+	Main   bool   `json:"main,omitempty"`
+}
+
+// --- Usage Dashboard ---
+
+type UsageMetric struct {
+	Label       string  `json:"label"`
+	Used        float64 `json:"used,omitempty"`
+	Limit       float64 `json:"limit,omitempty"`
+	Unit        string  `json:"unit,omitempty"`
+	UsedPercent float64 `json:"usedPercent,omitempty"`
+	ResetAt     string  `json:"resetAt,omitempty"`
+}
+
+type UsageSnapshot struct {
+	Provider    string        `json:"provider"`
+	Label       string        `json:"label"`
+	Status      string        `json:"status"` // "ok" | "unavailable" | "error"
+	Plan        string        `json:"plan,omitempty"`
+	UsedPercent float64       `json:"usedPercent,omitempty"`
+	CostUSD     float64       `json:"costUsd,omitempty"`
+	InputTokens int64         `json:"inputTokens,omitempty"`
+	OutputToken int64         `json:"outputTokens,omitempty"`
+	Sessions    int           `json:"sessions,omitempty"`
+	ResetAt     string        `json:"resetAt,omitempty"`
+	Metrics     []UsageMetric `json:"metrics,omitempty"`
+	Error       string        `json:"error,omitempty"`
+	FetchedAt   time.Time     `json:"fetchedAt"`
+}
+
+// --- Workflows Engine ---
+
+type WorkflowStep struct {
+	ID        string            `json:"id" yaml:"id"`
+	Name      string            `json:"name,omitempty" yaml:"name,omitempty"`
+	Kind      string            `json:"kind" yaml:"kind"` // "agent" | "shell" | "condition" | "parallel" | "delay"
+	Provider  string            `json:"provider,omitempty" yaml:"provider,omitempty"`
+	Model     string            `json:"model,omitempty" yaml:"model,omitempty"`
+	Mode      string            `json:"mode,omitempty" yaml:"mode,omitempty"`
+	Prompt    string            `json:"prompt,omitempty" yaml:"prompt,omitempty"`
+	Command   string            `json:"command,omitempty" yaml:"command,omitempty"`
+	Cwd       string            `json:"cwd,omitempty" yaml:"cwd,omitempty"`
+	Condition string            `json:"condition,omitempty" yaml:"condition,omitempty"` // simple expression e.g. "{{steps.check.exitCode}} == 0"
+	Then      []WorkflowStep    `json:"then,omitempty" yaml:"then,omitempty"`
+	Else      []WorkflowStep    `json:"else,omitempty" yaml:"else,omitempty"`
+	Branches  []WorkflowStep    `json:"branches,omitempty" yaml:"branches,omitempty"`
+	TimeoutS  int               `json:"timeoutSeconds,omitempty" yaml:"timeout_seconds,omitempty"`
+	Env       map[string]string `json:"env,omitempty" yaml:"env,omitempty"`
+}
+
+type WorkflowSpec struct {
+	ID          string            `json:"id" yaml:"id"`
+	Name        string            `json:"name" yaml:"name"`
+	Description string            `json:"description,omitempty" yaml:"description,omitempty"`
+	Cwd         string            `json:"cwd,omitempty" yaml:"cwd,omitempty"`
+	Trigger     string            `json:"trigger,omitempty" yaml:"trigger,omitempty"` // "manual" | "cron:<expr>" | "hook:<event>"
+	Variables   map[string]string `json:"variables,omitempty" yaml:"variables,omitempty"`
+	Steps       []WorkflowStep    `json:"steps" yaml:"steps"`
+	YAMLSource  string            `json:"yamlSource,omitempty" yaml:"-"`
+	UpdatedAt   time.Time         `json:"updatedAt,omitempty" yaml:"-"`
+}
+
+type WorkflowStepRun struct {
+	StepID     string     `json:"stepId"`
+	Name       string     `json:"name"`
+	Kind       string     `json:"kind"`
+	Status     string     `json:"status"` // "pending" | "running" | "completed" | "failed" | "skipped"
+	AgentID    string     `json:"agentId,omitempty"`
+	Output     string     `json:"output,omitempty"`
+	ExitCode   int        `json:"exitCode,omitempty"`
+	Error      string     `json:"error,omitempty"`
+	StartedAt  time.Time  `json:"startedAt"`
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+}
+
+type WorkflowRun struct {
+	ID         string            `json:"id"`
+	WorkflowID string            `json:"workflowId"`
+	Name       string            `json:"name"`
+	Status     string            `json:"status"` // "running" | "completed" | "failed" | "canceled"
+	Cwd        string            `json:"cwd"`
+	Variables  map[string]string `json:"variables,omitempty"`
+	Steps      []WorkflowStepRun `json:"steps"`
+	Error      string            `json:"error,omitempty"`
+	StartedAt  time.Time         `json:"startedAt"`
+	FinishedAt *time.Time        `json:"finishedAt,omitempty"`
+}
+
+// --- Network Tunnels ---
+
+type TunnelStatus struct {
+	Provider  string     `json:"provider"` // "tailscale" | "cloudflared"
+	Installed bool       `json:"installed"`
+	Running   bool       `json:"running"`
+	PublicURL string     `json:"publicUrl,omitempty"`
+	LocalAddr string     `json:"localAddr,omitempty"`
+	Error     string     `json:"error,omitempty"`
+	StartedAt *time.Time `json:"startedAt,omitempty"`
+}
+
+// --- Hub & Connected Hosts & Directory Sync ---
+
+type ConnectedHost struct {
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	URL         string     `json:"url"`
+	RelayURL    string     `json:"relayUrl,omitempty"`
+	PublicKey   string     `json:"publicKey,omitempty"`
+	AuthToken   string     `json:"authToken,omitempty"`
+	Status      string     `json:"status"` // "online" | "offline" | "unknown"
+	ServerID    string     `json:"serverId,omitempty"`
+	Version     string     `json:"version,omitempty"`
+	AgentsCount int        `json:"agentsCount,omitempty"`
+	LatencyMs   int64      `json:"latencyMs,omitempty"`
+	LastSeenAt  *time.Time `json:"lastSeenAt,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
+}
+
+type DirectorySyncRequest struct {
+	SourceDir   string   `json:"sourceDir"`
+	TargetDir   string   `json:"targetDir"`
+	Include     []string `json:"include,omitempty"`
+	Exclude     []string `json:"exclude,omitempty"`
+	DeleteExtra bool     `json:"deleteExtra,omitempty"`
+	DryRun      bool     `json:"dryRun,omitempty"`
+}
+
+type DirectorySyncResult struct {
+	Copied  []string `json:"copied,omitempty"`
+	Updated []string `json:"updated,omitempty"`
+	Deleted []string `json:"deleted,omitempty"`
+	Skipped int      `json:"skipped,omitempty"`
+	Bytes   int64    `json:"bytes,omitempty"`
+	DryRun  bool     `json:"dryRun,omitempty"`
+}
+
+// --- Push Notifications ---
+
+type PushDevice struct {
+	Token        string    `json:"token"`
+	Platform     string    `json:"platform"` // "ios" | "android" | "macos" | "web" | "webhook"
+	DeviceName   string    `json:"deviceName,omitempty"`
+	EndpointURL  string    `json:"endpointUrl,omitempty"`
+	RegisteredAt time.Time `json:"registeredAt"`
+}
+
+// --- Speech / Dictation / Voice ---
+
+type SpeechStatus struct {
+	Enabled     bool   `json:"enabled"`
+	STTReady    bool   `json:"sttReady"`
+	TTSReady    bool   `json:"ttsReady"`
+	STTProvider string `json:"sttProvider"` // "openai" | "whisper-cli" | "native"
+	TTSProvider string `json:"ttsProvider"` // "openai" | "macos-say" | "none"
+	Model       string `json:"model,omitempty"`
+	Voice       string `json:"voice,omitempty"`
+}
+
+type SpeechTranscribeRequest struct {
+	AudioBase64 string `json:"audioBase64"`
+	MimeType    string `json:"mimeType,omitempty"` // "audio/wav" | "audio/webm"
+	Language    string `json:"language,omitempty"`
+}
+
+type SpeechTranscribeResponse struct {
+	Text     string `json:"text"`
+	Provider string `json:"provider,omitempty"`
+}
+
+type SpeechSynthesizeRequest struct {
+	Text  string `json:"text"`
+	Voice string `json:"voice,omitempty"`
+}
+
+type SpeechSynthesizeResponse struct {
+	AudioBase64 string `json:"audioBase64,omitempty"`
+	MimeType    string `json:"mimeType,omitempty"`
+	Provider    string `json:"provider,omitempty"`
+	SpokenLocal bool   `json:"spokenLocal,omitempty"`
+}
+
+// --- Browser Automation Bridge ---
+
+type BrowserCommand struct {
+	ID     string  `json:"id"`
+	Action string  `json:"action"` // "navigate" | "evaluate" | "click" | "type" | "key" | "reload" | "get_url"
+	URL    string  `json:"url,omitempty"`
+	Script string  `json:"script,omitempty"`
+	Text   string  `json:"text,omitempty"`
+	Key    string  `json:"key,omitempty"`
+	X      float64 `json:"x,omitempty"`
+	Y      float64 `json:"y,omitempty"`
+}
+
+type BrowserCommandResult struct {
+	ID     string `json:"id"`
+	OK     bool   `json:"ok"`
+	Result string `json:"result,omitempty"`
+	URL    string `json:"url,omitempty"`
+	Error  string `json:"error,omitempty"`
+}

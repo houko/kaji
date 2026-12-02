@@ -22,13 +22,19 @@ import (
 	"github.com/yldm/kaji/pkg/daemon/config"
 	"github.com/yldm/kaji/pkg/daemon/files"
 	"github.com/yldm/kaji/pkg/daemon/git"
+	"github.com/yldm/kaji/pkg/daemon/hub"
 	"github.com/yldm/kaji/pkg/daemon/mcp"
 	"github.com/yldm/kaji/pkg/daemon/plugins"
+	"github.com/yldm/kaji/pkg/daemon/profiles"
 	"github.com/yldm/kaji/pkg/daemon/providers"
 	"github.com/yldm/kaji/pkg/daemon/schedule"
 	"github.com/yldm/kaji/pkg/daemon/scripts"
+	"github.com/yldm/kaji/pkg/daemon/speech"
 	"github.com/yldm/kaji/pkg/daemon/store"
 	"github.com/yldm/kaji/pkg/daemon/terminal"
+	"github.com/yldm/kaji/pkg/daemon/tunnels"
+	"github.com/yldm/kaji/pkg/daemon/usage"
+	"github.com/yldm/kaji/pkg/daemon/workflows"
 	"github.com/yldm/kaji/pkg/protocol"
 	"github.com/yldm/kaji/pkg/relay"
 )
@@ -51,12 +57,24 @@ type Daemon struct {
 	files     *files.Service
 	providers *providers.Registry
 	agents    *agent.Manager
+	profiles  *profiles.Manager
 	terminals *terminal.Manager
 	scripts   *scripts.Manager
 	schedules *schedule.Runner
 	plugins   *plugins.Manager
+	usage     *usage.Service
+	workflows *workflows.Engine
+	tunnels   *tunnels.Manager
+	hub       *hub.Manager
+	speech    *speech.Service
 	mcp       *mcp.Server
 	watcher   *workspaceWatcher
+
+	browserMu      sync.Mutex
+	browserWaiters map[string]chan protocol.BrowserCommandResult
+
+	prLatchMu   sync.Mutex
+	openPRLatch map[string]string
 
 	httpServer *http.Server
 	listener   net.Listener
@@ -106,15 +124,29 @@ func Start(opts Options) (*Daemon, error) {
 		return nil, err
 	}
 	d := &Daemon{
-		cfgMgr:    cfgMgr,
-		store:     st,
-		git:       git.NewService(),
-		files:     files.NewService(),
-		providers: providers.NewRegistry(cfgMgr.Config()),
-		plugins:   plugins.NewManager(st),
-		opts:      opts,
-		clients:   make(map[string]*wsClient),
-		startedAt: time.Now().UTC(),
+		cfgMgr:         cfgMgr,
+		store:          st,
+		git:            git.NewService(),
+		files:          files.NewService(),
+		providers:      providers.NewRegistry(cfgMgr.Config()),
+		plugins:        plugins.NewManager(st),
+		profiles:       profiles.NewManager(st),
+		usage:          usage.NewService(st),
+		tunnels:        tunnels.NewManager(),
+		hub:            hub.NewManager(st),
+		speech:         speech.NewService(func() protocol.SpeechConfig { return cfgMgr.Config().Speech }),
+		browserWaiters: make(map[string]chan protocol.BrowserCommandResult),
+		openPRLatch:    make(map[string]string),
+		opts:           opts,
+		clients:        make(map[string]*wsClient),
+		startedAt:      time.Now().UTC(),
+	}
+	d.plugins.SeedBuiltins()
+	d.plugins.SyncProviders(d.providers, cfgMgr.Config())
+	if settings, err := d.plugins.GetSettings("cloudflared-tunnel"); err == nil {
+		if bp, _ := settings["binaryPath"].(string); bp != "" {
+			d.tunnels.SetBinaryPath("cloudflared", bp)
+		}
 	}
 	am, err := agent.NewManager(st, d.providers)
 	if err != nil {
@@ -122,6 +154,9 @@ func Start(opts Options) (*Daemon, error) {
 		return nil, err
 	}
 	d.agents = am
+	d.workflows = workflows.NewEngine(st, am, func(run protocol.WorkflowRun) {
+		d.broadcastSessionEvent(protocol.MsgWorkflowUpdateEvent, run)
+	})
 	d.terminals = terminal.NewManager(func(info protocol.TerminalInfo) {
 		d.broadcastSessionEvent(protocol.MsgTerminalUpdateEvent, info)
 	})
@@ -136,12 +171,19 @@ func Start(opts Options) (*Daemon, error) {
 		return nil, err
 	}
 	d.schedules = sched
-	d.mcp = mcp.NewServer(st, am, d.git)
+	d.mcp = mcp.NewServer(st, am, d.git, mcp.ExtendedDeps{
+		Profiles:  d.profiles,
+		Workflows: d.workflows,
+		ExecBrowser: func(ctx context.Context, cmd protocol.BrowserCommand) (protocol.BrowserCommandResult, error) {
+			return d.ExecuteBrowserCommand(ctx, cmd)
+		},
+	})
 	if w, werr := newWorkspaceWatcher(d.git, func(cwd string, status protocol.CheckoutStatus) {
 		d.broadcastSessionEvent(protocol.MsgCheckoutStatusEvent, map[string]any{
 			"cwd":    cwd,
 			"status": status,
 		})
+		d.maybeAutoArchiveMergedPR(cwd, status)
 	}); werr == nil {
 		d.watcher = w
 		if existingWS, err := st.ListWorkspaces(false); err == nil {
@@ -154,6 +196,13 @@ func Start(opts Options) (*Daemon, error) {
 	d.unsubAg = am.Subscribe("daemon-ws-hub", agent.Listener{
 		OnAgentUpdate: func(snap protocol.AgentSnapshot) {
 			d.broadcastSessionEvent(protocol.MsgAgentUpdateEvent, snap)
+			if snap.AttentionRequired && snap.AttentionReason != "" {
+				go func(s protocol.AgentSnapshot) {
+					pctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					defer cancel()
+					_, _ = d.hub.SendPushNotification(pctx, "Action required: "+s.Title, s.AttentionReason, map[string]any{"agentId": s.ID})
+				}(snap)
+			}
 		},
 		OnStreamEvent: func(ev protocol.AgentStreamEvent) {
 			d.broadcastSessionEvent(protocol.MsgAgentStreamEvent, ev)
@@ -162,6 +211,8 @@ func Start(opts Options) (*Daemon, error) {
 			d.broadcastSessionEvent(protocol.MsgAgentDeletedEvent, map[string]string{"agentId": agentID})
 		},
 	})
+	// Resume any agents that were active before a graceful restart.
+	go d.agents.ResumeRecoveredAgents("")
 
 	addr := opts.ListenAddr
 	if addr == "" {
@@ -182,6 +233,7 @@ func Start(opts Options) (*Daemon, error) {
 	mux.HandleFunc("/ws", d.handleWS)
 	mux.HandleFunc("/relay/ws", d.handleRelayWS)
 	mux.HandleFunc("/health", d.handleHealth)
+	mux.HandleFunc("/hooks/activity", d.handleHookActivity)
 	mux.Handle("/mcp/agents", d.authMiddleware(d.mcp))
 	if opts.WebUIHandler != nil {
 		mux.Handle("/", opts.WebUIHandler)
@@ -239,6 +291,12 @@ func (d *Daemon) Close() {
 	d.clients = make(map[string]*wsClient)
 	d.mu.Unlock()
 
+	if d.agents != nil {
+		d.agents.CaptureRunningForRestart()
+	}
+	if d.tunnels != nil {
+		d.tunnels.CloseAll()
+	}
 	if d.watcher != nil {
 		d.watcher.Close()
 	}
@@ -1382,6 +1440,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		p, err := d.plugins.SetEnabled(req.PluginID, req.Enabled)
+		if err == nil {
+			d.plugins.SyncProviders(d.providers, d.cfgMgr.Config())
+		}
 		d.sendSessionReply(client, protocol.MsgPluginToggleResp, sm.RequestID, p, err)
 
 	case protocol.MsgPluginRemoveReq:
@@ -1420,6 +1481,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		})
 		if err == nil {
 			d.providers = providers.NewRegistry(saved)
+			d.plugins.SyncProviders(d.providers, saved)
 			d.agents.SetProviders(d.providers)
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, saved, err)
@@ -1432,6 +1494,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		cfg, err := d.cfgMgr.Reload()
 		if err == nil {
 			d.providers = providers.NewRegistry(cfg)
+			d.plugins.SyncProviders(d.providers, cfg)
 			d.agents.SetProviders(d.providers)
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, cfg, err)
@@ -1446,7 +1509,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgImportSessionResp, sm.RequestID, ag, err)
 
 	default:
-		d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
+		if !d.handleExtendedSessionRPC(ctx, client, sm) {
+			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
+		}
 	}
 }
 
@@ -1526,6 +1591,9 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 		wtDir, err := d.git.CreateWorktree(ctx, proj.Path, branch, baseBranch, "")
 		if err != nil {
 			return protocol.CreateWorkspaceResponse{}, err
+		}
+		if d.plugins.IsEnabled("worktree-include") {
+			_, _ = d.git.ApplyWorktreeInclude(ctx, proj.Path, wtDir)
 		}
 		absCwd = wtDir
 		kind = protocol.WorkspaceKindWorktree

@@ -77,6 +77,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	cx.OnKey("mod+b", func() { app.SidebarOpen.Update(func(v bool) bool { return !v }) })
 	cx.OnKey("mod+shift+e", func() { app.ExplorerOpen.Update(func(v bool) bool { return !v }) })
 	cx.OnKey("mod+n", func() { app.NewWorkspaceOpen.Set(true) })
+	cx.OnKey("mod+f", func() { app.PaneFindOpen.Update(func(v bool) bool { return !v }) })
+	cx.OnKey("mod+shift+f", func() { app.ChatSearchOpen.Update(func(v bool) bool { return !v }) })
 	cx.OnKey("mod+s", func() {
 		if app.ActivePane.GetUntracked() == state.PaneEditor || app.SplitPane.GetUntracked() == state.PaneEditor {
 			app.SaveOpenFile()
@@ -89,6 +91,49 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	cx.OnKey("mod+5", func() { app.ActiveNav.Set(state.NavWorkspace); app.ActivePane.Set(state.PaneGit) })
 	cx.OnKey("mod+6", func() { app.ActiveNav.Set(state.NavWorkspace); app.ActivePane.Set(state.PaneBrowser) })
 	cx.OnKey("mod+7", func() { app.ActiveNav.Set(state.NavWorkspace); app.ActivePane.Set(state.PaneScripts) })
+
+	// Native OS notification click -> jump straight to the agent that triggered it.
+	cx.OnNotificationPress(func(id string) {
+		if strings.HasPrefix(id, "agent:") {
+			agID := strings.TrimPrefix(id, "agent:")
+			for _, a := range app.Agents.GetUntracked() {
+				if a.ID == agID {
+					app.SelectWorkspace(a.WorkspaceID)
+					app.SelectAgent(a.ID)
+					app.ActivePane.Set(state.PaneChat)
+					break
+				}
+			}
+		}
+	})
+
+	// Keep app badge synced with count of agents requiring attention & fire native notifications.
+	notifiedPerms := make(map[string]bool)
+	cx.Effect(func() {
+		agents := app.Agents.Get()
+		cx.Untrack(func() {
+			attention := 0
+			for _, a := range agents {
+				if a.Archived {
+					continue
+				}
+				if a.AttentionRequired {
+					attention++
+					for _, p := range a.PendingPermissions {
+						if !notifiedPerms[p.ID] {
+							notifiedPerms[p.ID] = true
+							_ = cx.ShowNotification(core.Notification{
+								ID:    "agent:" + a.ID,
+								Title: "Permission required · " + a.Title,
+								Body:  p.ToolName + ": " + p.Description,
+							}, nil)
+						}
+					}
+				}
+			}
+			cx.SetBadge(attention)
+		})
+	})
 
 	// Handle incoming kaji://pair?... and paseo://pair?... deep links on desktop and mobile.
 	handleLinks := func(links []string) {
@@ -179,6 +224,12 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavSchedules }, Then: func(cx *core.Scope) core.Node {
 				return screens.SchedulesScreen(cx, app)
+			}},
+			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavWorkflows }, Then: func(cx *core.Scope) core.Node {
+				return screens.WorkflowsScreen(cx, app)
+			}},
+			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavUsage }, Then: func(cx *core.Scope) core.Node {
+				return screens.UsageScreen(cx, app)
 			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavPlugins }, Then: func(cx *core.Scope) core.Node {
 				return screens.PluginsScreen(cx, app)
