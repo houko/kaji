@@ -60,7 +60,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 											return core.Each(app.OpenFiles.Get, func(t state.OpenFileTab) string { return t.Path },
 												func(cx *core.Scope, item func() state.OpenFileTab, _ func() int) core.Node {
 													active := func() bool { return app.OpenFilePath.Get() == item().Path }
-													return core.View{
+													chip := core.View{
 														Style: core.Style{
 															Direction:    core.Row,
 															AlignItems:   core.AlignCenter,
@@ -104,13 +104,26 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 																},
 															},
 															ui.IconButton{
-																Icon:    lucide.X,
-																Size:    16,
-																Label:   "Close tab",
-																OnPress: func() { app.CloseOpenFile(item().Path) },
+																TestID:    "editor-tab-close-" + filepath.Base(item().Path),
+																Icon:      lucide.X,
+																Size:      16,
+																LabelFunc: func() string { return locales.ShellCloseTab(cx) },
+																OnPress:   func() { app.Shell.RequestCloseFiles([]string{item().Path}) },
 															},
 														},
 													}
+													return tabContextMenu(cx, chip, "editor-tab-menu-"+filepath.Base(item().Path),
+														func() { app.Shell.RequestCloseFiles([]string{item().Path}) },
+														func(side string) { app.Shell.RequestCloseFiles(app.Shell.FileTabsBeside(item().Path, side)) },
+														ui.MenuItem{
+															TextFunc: func() string { return locales.ShellCopyFilePath(cx) },
+															Icon:     lucide.Copy,
+															OnSelect: func() {
+																if ws := app.SelectedWorkspace(); ws != nil {
+																	cx.SetClipboard(filepath.Join(ws.Cwd, filepath.FromSlash(item().Path)))
+																}
+															},
+														})
 												})
 										},
 										Else: func(cx *core.Scope) core.Node {

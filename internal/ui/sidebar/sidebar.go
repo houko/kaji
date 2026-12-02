@@ -3,7 +3,6 @@ package sidebar
 import (
 	"context"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
@@ -35,60 +34,18 @@ func (v View) Render(cx *core.Scope) core.Node {
 		}
 	}
 
-	filteredWorkspaces := core.NewMemoFunc(cx, func() []protocol.Workspace {
-		all := app.Workspaces.Get()
-		agents := app.Agents.Get()
-		query := strings.ToLower(strings.TrimSpace(app.SidebarFilter.Get()))
-		labelID := app.SelectedLabelID.Get()
-		showArch := app.ShowArchived.Get()
-		activeFirst := app.SidebarActiveFirst.Get()
-
-		wsUrgency := func(wsID string) int {
-			best := 2
-			for _, a := range agents {
-				if a.WorkspaceID != wsID || a.Archived {
-					continue
-				}
-				if protocol.AgentNeedsInput(a) {
-					return 0
-				}
-				if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
-					if best > 1 {
-						best = 1
-					}
-				}
-			}
-			return best
-		}
-
-		var pinned, regular []protocol.Workspace
-		for _, w := range all {
-			if w.Archived != showArch {
-				continue
-			}
-			if labelID != "" && !containsStr(w.LabelIDs, labelID) {
-				continue
-			}
-			if query != "" && !strings.Contains(strings.ToLower(w.Title+" "+w.Branch+" "+w.Cwd), query) {
-				continue
-			}
-			if w.Pinned {
-				pinned = append(pinned, w)
-			} else {
-				regular = append(regular, w)
+	sh := app.Shell
+	sections := core.NewMemoFunc(cx, sh.SidebarSections, nil)
+	order := core.NewMemoFunc(cx, sh.VisibleWorkspaceOrder, nil)
+	isEmpty := func() bool {
+		for _, sec := range sections.Get() {
+			if len(sec.Workspaces) > 0 {
+				return false
 			}
 		}
-		if activeFirst {
-			sort.SliceStable(regular, func(i, j int) bool {
-				ui, uj := wsUrgency(regular[i].ID), wsUrgency(regular[j].ID)
-				if ui != uj {
-					return ui < uj
-				}
-				return regular[i].UpdatedAt.After(regular[j].UpdatedAt)
-			})
-		}
-		return append(pinned, regular...)
-	}, nil)
+		return true
+	}
+	groupMenuOpen := core.NewSignal(cx, false)
 
 	return core.View{
 		TestID: "left-sidebar",
@@ -147,6 +104,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 								LabelFunc: func() string { return locales.CommandCenter(cx) },
 								OnPress:   func() { app.CommandOpen.Set(true) },
 							},
+							groupMenu(cx, app, groupMenuOpen),
 							ui.IconButton{
 								TestID:    "btn-sidebar-arena",
 								Icon:      lucide.GitFork,
@@ -235,7 +193,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 						Style: core.Style{Padding: core.Edges{Top: 6, Right: 8, Bottom: 12, Left: 8}, Gap: 2},
 						Children: []core.Node{
 							core.Show{
-								When: func() bool { return len(filteredWorkspaces.Get()) == 0 },
+								When: isEmpty,
 								Then: func(cx *core.Scope) core.Node {
 									return core.View{
 										Style: core.Style{
@@ -277,9 +235,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 									}
 								},
 								Else: func(cx *core.Scope) core.Node {
-									return core.Each(filteredWorkspaces.Get, func(w protocol.Workspace) string { return w.ID },
-										func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
-											return workspaceRow(cx, app, item, v.OnDismiss)
+									return core.Each(sections.Get, func(sec state.SidebarSection) string { return sec.Key },
+										func(cx *core.Scope, item func() state.SidebarSection, _ func() int) core.Node {
+											return sidebarSection(cx, app, item, order.Get, v.OnDismiss)
 										})
 								},
 							},
@@ -287,6 +245,12 @@ func (v View) Render(cx *core.Scope) core.Node {
 						},
 					},
 				},
+			},
+
+			// Multi-select bulk actions (Paseo sidebar-selection)
+			core.Show{
+				When: sh.SelectionActive,
+				Then: func(cx *core.Scope) core.Node { return selectionBar(cx, app, order.Get) },
 			},
 
 			// Bottom navigation items
@@ -301,7 +265,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 					return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}}
 				},
 				Children: []core.Node{
-					navItem(cx, app, state.NavBots, lucide.Bot, func() string { return "Agent Bots" }, "nav-bots", selectNav),
+					navItem(cx, app, state.NavBots, lucide.Bot, func() string { return locales.ShellNavBots(cx) }, "nav-bots", selectNav),
 					navItem(cx, app, state.NavFleet, lucide.LayoutGrid, func() string { return locales.NavFleet(cx) }, "nav-fleet", selectNav),
 					navItem(cx, app, state.NavProjects, lucide.FolderGit2, func() string { return locales.NavProjects(cx) }, "nav-projects", selectNav),
 					navItem(cx, app, state.NavSessions, lucide.ClockFading, func() string { return locales.NavSessions(cx) }, "nav-sessions", selectNav),
@@ -349,11 +313,13 @@ func labelChip(cx *core.Scope, app *state.AppState, id, label, colorName string)
 	}
 }
 
-func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, onDismiss func()) core.Node {
+func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, order func() []string, onDismiss func()) core.Node {
 	colors := ui.ColorsOf(cx)
+	sh := app.Shell
 	isSelected := func() bool {
 		return app.ActiveNav.Get() == state.NavWorkspace && app.SelectedWorkspaceID.Get() == item().ID
 	}
+	isPicked := func() bool { return sh.IsWorkspaceSelected(item().ID) }
 
 	// Status dot from the workspace's most urgent agent state: an unread finish shows green until read, a read workspace fades.
 	bucket := func() string { return app.WorkspaceStateBucket(item().ID) }
@@ -367,7 +333,10 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 			w := item()
 			return w.Title
 		},
-		OnPress: func(core.PressEvent) {
+		OnPress: func(ev core.PressEvent) {
+			if sh.PressWorkspaceRow(item().ID, ev.Modifiers, cx.Env().AppleKeys(), core.Untracked(cx, order)) {
+				return
+			}
 			app.SelectWorkspace(item().ID)
 			if onDismiss != nil {
 				onDismiss()
@@ -382,10 +351,13 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 			MinWidth:     core.Pt(0),
 		},
 		StyleFunc: func() core.Style {
-			if isSelected() {
-				return core.Style{Background: colors.Now().Selection}
+			if isPicked() {
+				return core.Style{Background: colors.Now().Selection, BorderWidth: 1, BorderColor: colors.Accent()}
 			}
-			return core.Style{}
+			if isSelected() {
+				return core.Style{Background: colors.Now().Selection, BorderWidth: 1, BorderColor: core.Transparent}
+			}
+			return core.Style{BorderWidth: 1, BorderColor: core.Transparent}
 		},
 		Children: []core.Node{
 			// Project identity initial square
@@ -550,16 +522,44 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 				},
 			},
 			ui.MenuItem{
+				TestID:   "ws-menu-rename-" + item().ID,
+				TextFunc: func() string { return locales.ShellRename(cx) },
+				Icon:     lucide.Pencil,
+				OnSelect: func() { app.RenameWorkspaceID.Set(item().ID) },
+			},
+			ui.MenuItem{
+				TextFunc: func() string { return locales.ShellOpenInNewWindow(cx) },
+				Icon:     lucide.AppWindow,
+				Disabled: func() bool { return sh.OpenWindowWithWS == nil },
+				OnSelect: func() {
+					if sh.OpenWindowWithWS != nil {
+						sh.OpenWindowWithWS(item().ID)
+					}
+				},
+			},
+			ui.MenuItem{
+				TextFunc: func() string { return locales.ShellSelect(cx) },
+				Icon:     lucide.SquareCheck,
+				OnSelect: func() { sh.PressWorkspaceRow(item().ID, core.Modifiers{Shift: true}, false, nil) },
+			},
+			ui.MenuItem{
+				TextFunc: func() string { return locales.ShellArchiveProject(cx) },
+				Icon:     lucide.FolderArchive,
+				Disabled: func() bool { return item().ProjectID == "" },
+				OnSelect: func() { sh.ArchiveProjectWorkspaces(item().ProjectID) },
+			},
+			ui.MenuItem{
+				TestID:   "ws-menu-archive-" + item().ID,
 				TextFunc: func() string { return locales.AgentArchive(cx) },
 				Icon:     lucide.Archive,
 				OnSelect: func() {
 					w := item()
-					if w.CheckoutStatus != nil && w.CheckoutStatus.Dirty {
+					if (w.CheckoutStatus != nil && w.CheckoutStatus.Dirty) || state.WorkspaceArchiveRisk(w).Risky() {
 						cp := w
 						app.ArchiveConfirmWS.Set(&cp)
 						return
 					}
-					archiveWorkspaceNow(app, w, false)
+					sh.ArchiveWorkspacesNow([]protocol.Workspace{w}, false)
 				},
 			},
 		},
@@ -578,35 +578,6 @@ func hasSettledAgent(app *state.AppState, wsID string) bool {
 		}
 	}
 	return false
-}
-
-func archiveWorkspaceNow(app *state.AppState, w protocol.Workspace, force bool) {
-	cl := app.Client()
-	if cl == nil {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_, err := cl.ArchiveWorkspace(ctx, w.ID, w.Kind == protocol.WorkspaceKindWorktree, force)
-		app.Scope.Post(func() {
-			if err != nil {
-				app.NotifyError(err.Error())
-				return
-			}
-			app.Toasts.Show(ui.ToastContent{
-				Title:  "Archived " + w.Title,
-				Action: "Undo",
-				OnAction: func() {
-					go func() {
-						uctx, ucancel := context.WithTimeout(context.Background(), 5*time.Second)
-						defer ucancel()
-						_, _ = cl.UndoArchiveWorkspace(uctx, w.ID)
-					}()
-				},
-			})
-		})
-	}()
 }
 
 func navItem(cx *core.Scope, app *state.AppState, sec state.NavSection, icon func() *core.SVG, labelFn func() string, testID string, onSelect func(state.NavSection)) core.Node {
@@ -760,4 +731,174 @@ func containsStr(list []string, target string) bool {
 		}
 	}
 	return false
+}
+
+// groupMenu picks how the workspace list is grouped: not at all, by project or by status (Paseo sidebar-workspace-list and sidebar-status-list).
+func groupMenu(cx *core.Scope, app *state.AppState, open *core.Signal[bool]) core.Node {
+	sh := app.Shell
+	item := func(mode, testID string, label func() string) core.Node {
+		return ui.MenuItem{
+			TestID:   testID,
+			TextFunc: label,
+			Checked:  func() bool { return sh.SidebarGroupMode.Get() == mode },
+			OnSelect: func() { _ = sh.SidebarGroupMode.Set(mode) },
+		}
+	}
+	colors := ui.ColorsOf(cx)
+	return ui.Menu{
+		TestID:       "btn-sidebar-group",
+		LabelFunc:    func() string { return locales.ShellGroupSidebar(cx) },
+		Open:         open.Get,
+		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
+		// The menu owns the trigger's press, so the face is a plain view: an IconButton here would take the press with no handler.
+		Face: core.View{
+			Style: core.Style{Width: core.Pt(28), Height: core.Pt(28), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 8},
+			StyleFunc: func() core.Style {
+				if sh.SidebarGroupMode.Get() != state.SidebarGroupNone {
+					return core.Style{Background: colors.Now().Selection}
+				}
+				return core.Style{}
+			},
+			Children: []core.Node{ui.Icon(lucide.LayoutList, 15, colors.Text)},
+		},
+		Children: []core.Node{
+			item(state.SidebarGroupNone, "sidebar-group-none", func() string { return locales.ShellGroupByNone(cx) }),
+			item(state.SidebarGroupProject, "sidebar-group-project", func() string { return locales.ShellGroupByProject(cx) }),
+			item(state.SidebarGroupStatus, "sidebar-group-status", func() string { return locales.ShellGroupByStatus(cx) }),
+		},
+	}
+}
+
+// sectionTitle names a sidebar group.
+func sectionTitle(cx *core.Scope, sec state.SidebarSection) string {
+	switch sec.Kind {
+	case "pinned":
+		return locales.ShellPinned(cx)
+	case "project":
+		if sec.Name == "" {
+			return locales.ShellNoProject(cx)
+		}
+		return sec.Name
+	case "status":
+		switch sec.Name {
+		case "attention":
+			return locales.ShellStatusAttention(cx)
+		case "running":
+			return locales.ShellStatusRunning(cx)
+		case "idle":
+			return locales.ShellStatusIdle(cx)
+		}
+		return locales.ShellStatusInactive(cx)
+	}
+	return ""
+}
+
+// sidebarSection renders one group: a collapsible header that remembers its state across launches, then its rows.
+func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.SidebarSection, order func() []string, onDismiss func()) core.Node {
+	colors := ui.ColorsOf(cx)
+	sh := app.Shell
+	rows := func() []protocol.Workspace { return item().Workspaces }
+	list := core.Each(rows, func(w protocol.Workspace) string { return w.ID },
+		func(cx *core.Scope, w func() protocol.Workspace, _ func() int) core.Node {
+			return workspaceRow(cx, app, w, order, onDismiss)
+		})
+	if item().Kind == "all" {
+		return list
+	}
+	collapsed := func() bool { return sh.SectionCollapsed(item().Key) }
+	header := base.Button{
+		TestID:    "sidebar-section-" + item().Key,
+		LabelFunc: func() string { return sectionTitle(cx, item()) },
+		OnPress:   func(core.PressEvent) { sh.ToggleSection(item().Key) },
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Edges{Top: 8, Right: 6, Bottom: 3, Left: 6}},
+		Children: []core.Node{
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				icon := lucide.ChevronDown
+				if collapsed() {
+					icon = lucide.ChevronRight
+				}
+				return ui.Icon(icon, 12, colors.Faint)
+			}),
+			core.Text{
+				ContentFunc: func() string { return sectionTitle(cx, item()) },
+				MaxLines:    1,
+				Style:       core.Style{FontSize: 11.5, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)},
+				StyleFunc:   ui.Colored(colors.Muted),
+			},
+			core.Text{
+				ContentFunc: func() string { return fmt.Sprintf("%d", len(item().Workspaces)) },
+				Style:       core.Style{FontSize: 11, FontFamily: ui.Mono},
+				StyleFunc:   ui.Colored(colors.Faint),
+			},
+		},
+	}
+	var headerNode core.Node = header
+	if item().Kind == "project" && item().ProjectID != "" {
+		headerNode = ui.ContextMenu{
+			Trigger: header,
+			Children: []core.Node{
+				ui.MenuItem{
+					TextFunc: func() string { return locales.ShellArchiveProject(cx) },
+					Icon:     lucide.FolderArchive,
+					OnSelect: func() { sh.ArchiveProjectWorkspaces(item().ProjectID) },
+				},
+			},
+		}
+	}
+	return core.View{
+		Style: core.Style{Gap: 2},
+		Children: []core.Node{
+			headerNode,
+			core.Show{When: func() bool { return !collapsed() }, Then: func(*core.Scope) core.Node { return list }},
+		},
+	}
+}
+
+// selectionBar is shown while workspaces are selected: count, select all, archive the selection, leave select mode.
+func selectionBar(cx *core.Scope, app *state.AppState, order func() []string) core.Node {
+	colors := ui.ColorsOf(cx)
+	sh := app.Shell
+	return core.View{
+		TestID: "sidebar-selection-bar",
+		Style: core.Style{
+			Direction:  core.Row,
+			AlignItems: core.AlignCenter,
+			Gap:        4,
+			Padding:    core.Symmetric(6, 10),
+			Borders:    core.Edges{Top: 1},
+			FlexShrink: core.NoShrink,
+		},
+		StyleFunc: func() core.Style {
+			return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
+		},
+		Children: []core.Node{
+			core.Text{
+				ContentFunc: func() string { return locales.ShellSelectedCount(cx, len(sh.SelectedWorkspaceIDs.Get())) },
+				MaxLines:    1,
+				Style:       core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1)},
+				StyleFunc:   ui.Colored(colors.Text),
+			},
+			ui.IconButton{
+				TestID:    "btn-selection-all",
+				Icon:      lucide.CheckCheck,
+				Size:      26,
+				LabelFunc: func() string { return locales.ShellSelectAll(cx) },
+				OnPress:   func() { sh.SelectAllWorkspaces(core.Untracked(cx, order)) },
+			},
+			ui.IconButton{
+				TestID:    "btn-selection-archive",
+				Icon:      lucide.Archive,
+				Size:      26,
+				LabelFunc: func() string { return locales.ShellArchiveSelected(cx, len(sh.SelectedWorkspaceIDs.Get())) },
+				OnPress:   func() { sh.RequestArchiveWorkspaces(sh.SelectedWorkspaceIDs.GetUntracked()) },
+			},
+			ui.IconButton{
+				TestID:    "btn-selection-clear",
+				Icon:      lucide.X,
+				Size:      26,
+				LabelFunc: func() string { return locales.ActionCancel(cx) },
+				OnPress:   sh.ClearSelection,
+			},
+		},
+	}
 }

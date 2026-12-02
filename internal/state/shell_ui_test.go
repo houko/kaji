@@ -1,0 +1,141 @@
+package state
+
+import (
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+func TestComboFromKeyEvent(t *testing.T) {
+	cases := []struct {
+		ev    core.KeyEvent
+		apple bool
+		want  string
+	}{
+		{core.KeyEvent{Key: "k", Modifiers: core.Modifiers{Platform: true}}, true, "mod+k"},
+		{core.KeyEvent{Key: "K", Modifiers: core.Modifiers{Platform: true, Shift: true}}, true, "mod+shift+k"},
+		{core.KeyEvent{Key: "t", Modifiers: core.Modifiers{Control: true, Alt: true}}, false, "mod+alt+t"},
+		{core.KeyEvent{Key: "t", Modifiers: core.Modifiers{Control: true}}, true, "ctrl+t"},
+		{core.KeyEvent{Key: "escape"}, true, "escape"},
+		{core.KeyEvent{Key: "shift", Modifiers: core.Modifiers{Shift: true}}, true, ""},
+		{core.KeyEvent{Key: "meta", Modifiers: core.Modifiers{Platform: true}}, true, ""},
+	}
+	for _, c := range cases {
+		if got := ComboFromKeyEvent(c.ev, c.apple); got != c.want {
+			t.Errorf("ComboFromKeyEvent(%+v, %v) = %q, want %q", c.ev, c.apple, got, c.want)
+		}
+	}
+}
+
+func TestShortcutActionsAreUnique(t *testing.T) {
+	ids := map[string]bool{}
+	combos := map[string]string{}
+	for _, a := range ShortcutActions {
+		if ids[a.ID] {
+			t.Fatalf("duplicate action %s", a.ID)
+		}
+		ids[a.ID] = true
+		if a.Default == "" {
+			continue
+		}
+		if other, ok := combos[a.Default]; ok {
+			t.Fatalf("%s and %s share default %s", a.ID, other, a.Default)
+		}
+		combos[a.Default] = a.ID
+	}
+}
+
+func TestSideOf(t *testing.T) {
+	ids := []string{"a", "b", "c", "d"}
+	check := func(side string, want ...string) {
+		t.Helper()
+		got := sideOf(ids, "b", side)
+		if len(got) != len(want) {
+			t.Fatalf("%s: got %v want %v", side, got, want)
+		}
+		for i := range got {
+			if got[i] != want[i] {
+				t.Fatalf("%s: got %v want %v", side, got, want)
+			}
+		}
+	}
+	check("left", "a")
+	check("right", "c", "d")
+	check("others", "a", "c", "d")
+	if sideOf(ids, "zz", "others") != nil {
+		t.Fatal("unknown tab closes nothing")
+	}
+}
+
+func TestWorkspaceArchiveRisk(t *testing.T) {
+	wt := protocol.Workspace{Kind: protocol.WorkspaceKindWorktree, CheckoutStatus: &protocol.CheckoutStatus{Dirty: true, Additions: 3, Deletions: 1, Ahead: 2}}
+	r := WorkspaceArchiveRisk(wt)
+	if !r.Risky() || !r.Uncommitted || r.Additions != 3 || r.Deletions != 1 || r.Unpushed != 2 {
+		t.Fatalf("worktree risk wrong: %+v", r)
+	}
+	clean := protocol.Workspace{Kind: protocol.WorkspaceKindWorktree, CheckoutStatus: &protocol.CheckoutStatus{}}
+	if WorkspaceArchiveRisk(clean).Risky() {
+		t.Fatal("clean worktree is not risky")
+	}
+	dir := protocol.Workspace{Kind: protocol.WorkspaceKindDirectory, CheckoutStatus: &protocol.CheckoutStatus{Dirty: true, Ahead: 4}}
+	if WorkspaceArchiveRisk(dir).Risky() {
+		t.Fatal("archiving a directory workspace removes nothing from disk")
+	}
+}
+
+func TestIsSuggestionPreselected(t *testing.T) {
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	recent := now.Add(-48 * time.Hour).Format(time.RFC3339)
+	old := now.Add(-40 * 24 * time.Hour).Format(time.RFC3339)
+	if !IsSuggestionPreselected(protocol.ProjectSuggestion{SessionCount: 3, LastActivityAt: recent}, now) {
+		t.Fatal("3 recent sessions preselect")
+	}
+	if IsSuggestionPreselected(protocol.ProjectSuggestion{SessionCount: 2, LastActivityAt: recent}, now) {
+		t.Fatal("2 sessions do not preselect")
+	}
+	if IsSuggestionPreselected(protocol.ProjectSuggestion{SessionCount: 9, LastActivityAt: old}, now) {
+		t.Fatal("old activity does not preselect")
+	}
+}
+
+func TestRepoFolderAndHostPath(t *testing.T) {
+	for in, want := range map[string]string{
+		"owner/app":                        "app",
+		"https://github.com/owner/app.git": "app",
+		"git@github.com:owner/tool.git":    "tool",
+		"owner/app/":                       "app",
+	} {
+		if got := RepoFolderName(in); got != want {
+			t.Errorf("RepoFolderName(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if got := JoinHostPath("/home/dev/src/", "app"); got != "/home/dev/src/app" {
+		t.Errorf("unix join: %s", got)
+	}
+	if got := JoinHostPath(`C:\src`, "app"); got != `C:\src\app` {
+		t.Errorf("windows join: %s", got)
+	}
+}
+
+func TestResumeCommand(t *testing.T) {
+	a := protocol.AgentSnapshot{Provider: "codex", Persistence: &protocol.AgentPersistenceHandle{SessionID: "abc"}}
+	if got := ResumeCommand(a); got != "codex resume abc" {
+		t.Fatalf("codex: %q", got)
+	}
+	a.Provider = "claude"
+	if got := ResumeCommand(a); got != "claude --resume abc" {
+		t.Fatalf("claude: %q", got)
+	}
+	a.Persistence = nil
+	if ResumeCommand(a) != "" {
+		t.Fatal("no session, no command")
+	}
+}
+
+func TestFileMatchRank(t *testing.T) {
+	if fileMatchRank("pkg/main.go", "main") != 0 || fileMatchRank("pkg/domain.go", "main") != 1 || fileMatchRank("main/x.go", "main") != 2 {
+		t.Fatal("rank order wrong")
+	}
+}

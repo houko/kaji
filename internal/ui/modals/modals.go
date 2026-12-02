@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	qrcode "github.com/skip2/go-qrcode"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -42,165 +43,11 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		diagnosticsDialog(cx, r.App),
 		daemonLogsDialog(cx, r.App),
 		arenaLauncherDialog(cx, r.App),
-	}
-}
-
-func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
-	items := func() []base.CommandItem {
-		var out []base.CommandItem
-
-		// Quick Actions
-		out = append(out,
-			base.CommandItem{ID: "action:new-workspace", Label: locales.NewWorkspace(cx), Group: "Actions", Icon: lucide.Plus()},
-			base.CommandItem{ID: "action:launch-arena", Label: locales.ArenaTitle(cx), Group: "Actions", Icon: lucide.GitFork()},
-			base.CommandItem{ID: "action:open-fleet", Label: locales.NavFleet(cx), Group: "Actions", Icon: lucide.LayoutGrid()},
-			base.CommandItem{ID: "action:demo-workspace", Label: locales.WelcomeStartDemo(cx), Group: "Actions", Icon: lucide.Sparkles()},
-			base.CommandItem{ID: "action:search-chats", Label: locales.SearchChatsTitle(cx), Group: "Actions", Icon: lucide.Search()},
-			base.CommandItem{ID: "action:model-browser", Label: locales.ModelBrowserTitle(cx), Group: "Actions", Icon: lucide.Cpu()},
-			base.CommandItem{ID: "action:import-session", Label: locales.ImportSessionTitle(cx), Group: "Actions", Icon: lucide.ClockFading()},
-			base.CommandItem{ID: "action:voice-overlay", Label: locales.VoiceOverlayTitle(cx), Group: "Actions", Icon: lucide.AudioLines()},
-			base.CommandItem{ID: "action:manage-labels", Label: locales.LabelsTitle(cx), Group: "Actions", Icon: lucide.Tag()},
-			base.CommandItem{ID: "action:context-window", Label: locales.ContextWindowTitle(cx), Group: "Actions", Icon: lucide.Gauge()},
-			base.CommandItem{ID: "action:diagnostics", Label: locales.DiagnosticsTitle(cx), Group: "Actions", Icon: lucide.Activity()},
-			base.CommandItem{ID: "action:shortcuts", Label: locales.ShortcutsModalTitle(cx), Group: "Actions", Icon: lucide.Keyboard()},
-			base.CommandItem{ID: "action:pair-device", Label: locales.HostPair(cx), Group: "Actions", Icon: lucide.QrCode()},
-			base.CommandItem{ID: "action:add-host", Label: locales.HostAdd(cx), Group: "Actions", Icon: lucide.Server()},
-			base.CommandItem{ID: "action:toggle-explorer", Label: locales.ExplorerToggle(cx), Group: "Actions", Icon: lucide.PanelRight()},
-		)
-
-		// Navigation
-		out = append(out,
-			base.CommandItem{ID: "nav:projects", Label: locales.NavProjects(cx), Group: "Navigate", Icon: lucide.FolderGit2()},
-			base.CommandItem{ID: "nav:sessions", Label: locales.NavSessions(cx), Group: "Navigate", Icon: lucide.ClockFading()},
-			base.CommandItem{ID: "nav:schedules", Label: locales.NavSchedules(cx), Group: "Navigate", Icon: lucide.Clock()},
-			base.CommandItem{ID: "nav:workflows", Label: locales.NavWorkflows(cx), Group: "Navigate", Icon: lucide.Workflow()},
-			base.CommandItem{ID: "nav:usage", Label: locales.NavUsage(cx), Group: "Navigate", Icon: lucide.Gauge()},
-			base.CommandItem{ID: "nav:plugins", Label: locales.NavPlugins(cx), Group: "Navigate", Icon: lucide.Puzzle()},
-			base.CommandItem{ID: "nav:settings", Label: locales.NavSettings(cx), Group: "Navigate", Icon: lucide.Settings()},
-		)
-
-		// Panes
-		out = append(out,
-			base.CommandItem{ID: "pane:chat", Label: locales.PaneChat(cx), Group: "Workspace panes", Icon: lucide.MessageSquare()},
-			base.CommandItem{ID: "pane:terminal", Label: locales.PaneTerminal(cx), Group: "Workspace panes", Icon: lucide.Terminal()},
-			base.CommandItem{ID: "pane:editor", Label: locales.PaneEditor(cx), Group: "Workspace panes", Icon: lucide.FileCode()},
-			base.CommandItem{ID: "pane:diff", Label: locales.PaneDiff(cx), Group: "Workspace panes", Icon: lucide.GitCompare()},
-			base.CommandItem{ID: "pane:git", Label: locales.PaneGit(cx), Group: "Workspace panes", Icon: lucide.GitBranch()},
-			base.CommandItem{ID: "pane:browser", Label: locales.PaneBrowser(cx), Group: "Workspace panes", Icon: lucide.Globe()},
-			base.CommandItem{ID: "pane:scripts", Label: locales.PaneScripts(cx), Group: "Workspace panes", Icon: lucide.Play()},
-		)
-		out = append(out, base.CommandItem{ID: "action:copy-browser-host", Label: locales.BrowserCopyHostName(cx), Description: app.Browser.HostLabel, Group: "Workspace panes", Icon: lucide.Copy()})
-
-		// Workspaces
-		for _, w := range app.Workspaces.Get() {
-			if w.Archived {
-				continue
-			}
-			out = append(out, base.CommandItem{
-				ID:          "ws:" + w.ID,
-				Label:       w.Title,
-				Description: w.Branch,
-				Group:       locales.NavWorkspaces(cx),
-				Icon:        lucide.Folder(),
-			})
-		}
-
-		// Agents
-		for _, a := range app.Agents.Get() {
-			if a.Archived {
-				continue
-			}
-			out = append(out, base.CommandItem{
-				ID:          "agent:" + a.ID,
-				Label:       a.Title,
-				Description: a.Provider + " · " + string(a.Status),
-				Group:       locales.PaneChat(cx),
-				Icon:        lucide.Bot(),
-			})
-		}
-		return out
-	}
-
-	return ui.CommandDialog{
-		TestID: "command-center-dialog",
-		Open:   app.CommandOpen.Get,
-		OnOpenChange: func(open bool, _ base.Reason) {
-			app.CommandOpen.Set(open)
-		},
-		Command: ui.Command{
-			TestID:      "command-center-palette",
-			Items:       items,
-			Placeholder: locales.CommandSearchPlaceholder(cx),
-			Empty:       locales.CommandNoResults(cx),
-			AutoFocus:   true,
-			OnSelect: func(id string) {
-				app.CommandOpen.Set(false)
-				switch {
-				case id == "action:new-workspace":
-					app.NewWorkspaceOpen.Set(true)
-				case id == "action:launch-arena":
-					app.ArenaLauncherOpen.Set(true)
-				case id == "action:open-fleet":
-					app.ActiveNav.Set(state.NavFleet)
-				case id == "action:demo-workspace":
-					app.CreateDemoWorkspace()
-				case id == "action:search-chats":
-					app.ChatSearchOpen.Set(true)
-				case id == "action:model-browser":
-					app.ModelBrowserOpen.Set(true)
-				case id == "action:import-session":
-					app.ImportSessionOpen.Set(true)
-				case id == "action:voice-overlay":
-					app.VoiceOverlayOpen.Set(true)
-				case id == "action:manage-labels":
-					app.LabelManagerOpen.Set(true)
-				case id == "action:context-window":
-					app.ContextWindowOpen.Set(true)
-				case id == "action:diagnostics":
-					app.DiagnosticsOpen.Set(true)
-				case id == "action:shortcuts":
-					app.ShortcutsDialogOpen.Set(true)
-				case id == "action:pair-device":
-					app.PairDialogOpen.Set(true)
-				case id == "action:add-host":
-					app.AddHostOpen.Set(true)
-				case id == "action:toggle-explorer":
-					app.ExplorerOpen.Update(func(v bool) bool { return !v })
-				case id == "nav:projects":
-					app.ActiveNav.Set(state.NavProjects)
-				case id == "nav:sessions":
-					app.ActiveNav.Set(state.NavSessions)
-				case id == "nav:schedules":
-					app.ActiveNav.Set(state.NavSchedules)
-				case id == "nav:workflows":
-					app.ActiveNav.Set(state.NavWorkflows)
-				case id == "nav:usage":
-					app.ActiveNav.Set(state.NavUsage)
-					app.RefreshUsage(false)
-				case id == "nav:plugins":
-					app.ActiveNav.Set(state.NavPlugins)
-				case id == "nav:settings":
-					app.ActiveNav.Set(state.NavSettings)
-				case id == "action:copy-browser-host":
-					cx.SetClipboard(app.Browser.HostLabel)
-				case strings.HasPrefix(id, "pane:"):
-					app.ActiveNav.Set(state.NavWorkspace)
-					app.ActivePane.Set(state.PaneKind(strings.TrimPrefix(id, "pane:")))
-				case strings.HasPrefix(id, "ws:"):
-					app.SelectWorkspace(strings.TrimPrefix(id, "ws:"))
-				case strings.HasPrefix(id, "agent:"):
-					agID := strings.TrimPrefix(id, "agent:")
-					for _, a := range app.Agents.GetUntracked() {
-						if a.ID == agID {
-							app.SelectWorkspace(a.WorkspaceID)
-							app.SelectAgent(a.ID)
-							break
-						}
-					}
-				}
-			},
-			OnCancel: func() { app.CommandOpen.Set(false) },
-		},
+		bulkArchiveDialog(cx, r.App),
+		dirtyCloseDialog(cx, r.App),
+		addProjectDialog(cx, r.App),
+		onboardingDialog(cx, r.App),
+		changelogDialog(cx, r.App),
 	}
 }
 
@@ -297,29 +144,30 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 				Children: []core.Node{
 					modalField(cx, func() string { return locales.ProjectsPath(cx) }, "",
 						core.View{
-							Style: core.Style{Direction: core.Row, Gap: 6},
+							Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignStart},
 							Children: []core.Node{
 								core.View{
-									Style: core.Style{FlexGrow: 1},
+									Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 									Children: []core.Node{
-										ui.Input{
-											TestID:      "new-ws-path",
-											Value:       pathVal.Get,
-											OnChange:    pathVal.Set,
-											Placeholder: "/path/to/project",
-											LabelFunc:   func() string { return locales.ProjectsPath(cx) },
-										},
+										// The folder lives on the connected host, so suggestions come from that host's file system (Paseo add-project-flow searches.ts).
+										shellkit.PathField(cx, app, pathVal, "new-ws-path", func() string { return locales.ShellFolderPlaceholder(cx) }),
 									},
 								},
-								ui.Button{
-									Text:    "Browse",
-									Variant: ui.ButtonOutline,
-									OnPress: func() {
-										cx.PickDirectories(core.PickDirectoriesOptions{}, func(dirs []core.Directory, err error) {
-											if err == nil && len(dirs) > 0 && dirs[0].Path != "" {
-												pathVal.Set(dirs[0].Path)
-											}
-										})
+								core.Show{
+									// The local folder picker only names folders on this machine.
+									When: func() bool { return app.ActiveHostID.Get() == "local" },
+									Then: func(cx *core.Scope) core.Node {
+										return ui.Button{
+											Text:    "Browse",
+											Variant: ui.ButtonOutline,
+											OnPress: func() {
+												cx.PickDirectories(core.PickDirectoriesOptions{}, func(dirs []core.Directory, err error) {
+													if err == nil && len(dirs) > 0 && dirs[0].Path != "" {
+														pathVal.Set(dirs[0].Path)
+													}
+												})
+											},
+										}
 									},
 								},
 							},
@@ -651,7 +499,7 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 		TestID:          "archive-confirm-dialog",
 		Open:            func() bool { return app.ArchiveConfirmWS.Get() != nil },
 		TitleFunc:       func() string { return locales.ConfirmArchiveTitle(cx) },
-		DescriptionFunc: func() string { return locales.ConfirmArchiveDirty(cx) },
+		DescriptionFunc: func() string { return archiveConfirmDescription(cx, app.ArchiveConfirmWS.Get()) },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				app.ArchiveConfirmWS.Set(nil)

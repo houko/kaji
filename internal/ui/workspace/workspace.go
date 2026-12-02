@@ -540,7 +540,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 														}
 														return wsID
 													}
-													return core.View{
+													chip := core.View{
+														TestID: "ws-tab-" + wsID,
 														Style: core.Style{
 															Direction:    core.Row,
 															AlignItems:   core.AlignCenter,
@@ -574,13 +575,31 @@ func (v View) Render(cx *core.Scope) core.Node {
 																},
 															},
 															ui.IconButton{
-																Icon:    lucide.X,
-																Size:    14,
-																Label:   "Close workspace tab",
-																OnPress: func() { app.CloseWorkspaceTab(wsID) },
+																Icon:      lucide.X,
+																Size:      14,
+																LabelFunc: func() string { return locales.ShellCloseTab(cx) },
+																OnPress:   func() { app.CloseWorkspaceTab(wsID) },
 															},
 														},
 													}
+													return tabContextMenu(cx, chip, "ws-tab-menu-"+wsID,
+														func() { app.CloseWorkspaceTab(wsID) },
+														func(side string) { app.Shell.CloseWorkspaceTabs(app.Shell.WorkspaceTabsBeside(wsID, side)) },
+														ui.MenuItem{
+															TextFunc: func() string { return locales.ShellOpenInNewWindow(cx) },
+															Icon:     lucide.AppWindow,
+															Disabled: func() bool { return app.Shell.OpenWindowWithWS == nil },
+															OnSelect: func() {
+																if fn := app.Shell.OpenWindowWithWS; fn != nil {
+																	fn(wsID)
+																}
+															},
+														},
+														ui.MenuItem{
+															TextFunc: func() string { return locales.ShellRename(cx) },
+															Icon:     lucide.Pencil,
+															OnSelect: func() { app.RenameWorkspaceID.Set(wsID) },
+														})
 												}),
 										},
 									},
@@ -793,4 +812,15 @@ func welcomeHero(cx *core.Scope, app *state.AppState, isCompact func() bool) cor
 			},
 		},
 	}
+}
+
+// tabContextMenu wraps a tab in Paseo's tab menu: close, close others, close to the left and to the right (workspace-tabs/close/internal/bulk.ts), plus any extra items.
+func tabContextMenu(cx *core.Scope, trigger core.Node, testID string, closeTab func(), closeSide func(side string), extra ...core.Node) core.Node {
+	items := []core.Node{
+		ui.MenuItem{TestID: testID + "-close", TextFunc: func() string { return locales.ShellCloseTab(cx) }, Icon: lucide.X, OnSelect: closeTab},
+		ui.MenuItem{TestID: testID + "-close-others", TextFunc: func() string { return locales.ShellCloseOthers(cx) }, OnSelect: func() { closeSide("others") }},
+		ui.MenuItem{TestID: testID + "-close-left", TextFunc: func() string { return locales.ShellCloseLeft(cx) }, Icon: lucide.ArrowLeftToLine, OnSelect: func() { closeSide("left") }},
+		ui.MenuItem{TestID: testID + "-close-right", TextFunc: func() string { return locales.ShellCloseRight(cx) }, Icon: lucide.ArrowRightToLine, OnSelect: func() { closeSide("right") }},
+	}
+	return ui.ContextMenu{Trigger: trigger, Children: append(items, extra...)}
 }

@@ -1,0 +1,391 @@
+package state
+
+import (
+	"context"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// WorkspaceLayout is the part of a workspace's tab layout that survives restarts, stored per host and workspace (Paseo stores-workspace-layout-store under a server:workspace persistence key).
+type WorkspaceLayout struct {
+	ActivePane PaneKind `json:"activePane,omitempty"`
+	SplitPane  PaneKind `json:"splitPane,omitempty"`
+	OpenFiles  []string `json:"openFiles,omitempty"`
+	ActiveFile string   `json:"activeFile,omitempty"`
+}
+
+// workspaceSession is everything a workspace shows while the app runs, kept when the user switches away so its unsaved editor tabs, composer draft and panes come back as they were.
+type workspaceSession struct {
+	layout          WorkspaceLayout
+	openFiles       []OpenFileTab
+	openFilePath    string
+	openFileLang    string
+	openFileContent string
+	openFileOrig    string
+	selectedDiff    string
+	reviewComments  []ReviewDraftComment
+	activeTerminal  string
+	splitTerminal   string
+	attachments     []protocol.AgentAttachment
+	draft           string
+	agentID         string
+}
+
+// DirtyCloseRequest asks to confirm closing editor tabs that have unsaved edits.
+type DirtyCloseRequest struct {
+	Paths []string
+	Dirty []string
+}
+
+func (sh *ShellUIState) layoutKey(wsID string) string {
+	return sh.app.ActiveHostID.GetUntracked() + ":" + wsID
+}
+
+// watchLayout writes the selected workspace's layout whenever its panes or open files change.
+func (sh *ShellUIState) watchLayout(cx *core.Scope) {
+	app := sh.app
+	cx.Effect(func() {
+		active := app.ActivePane.Get()
+		split := app.SplitPane.Get()
+		tabs := app.OpenFiles.Get()
+		cur := app.OpenFilePath.Get()
+		cx.Untrack(func() {
+			wsID := app.SelectedWorkspaceID.GetUntracked()
+			if wsID == "" || sh.switching || sh.pendingRestore[wsID] {
+				return
+			}
+			paths := make([]string, 0, len(tabs))
+			for _, t := range tabs {
+				paths = append(paths, t.Path)
+			}
+			sh.storeLayout(wsID, WorkspaceLayout{ActivePane: active, SplitPane: split, OpenFiles: paths, ActiveFile: cur})
+		})
+	})
+}
+
+func (sh *ShellUIState) storeLayout(wsID string, l WorkspaceLayout) {
+	key := sh.layoutKey(wsID)
+	cur := core.Untracked(sh.app.Scope, sh.WorkspaceLayouts.Get)
+	if old, ok := cur[key]; ok && sameLayout(old, l) {
+		return
+	}
+	next := make(map[string]WorkspaceLayout, len(cur)+1)
+	for k, v := range cur {
+		next[k] = v
+	}
+	next[key] = l
+	_ = sh.WorkspaceLayouts.Set(next)
+}
+
+func sameLayout(a, b WorkspaceLayout) bool {
+	if a.ActivePane != b.ActivePane || a.SplitPane != b.SplitPane || a.ActiveFile != b.ActiveFile || len(a.OpenFiles) != len(b.OpenFiles) {
+		return false
+	}
+	for i := range a.OpenFiles {
+		if a.OpenFiles[i] != b.OpenFiles[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// PurgeWorkspaceLayout forgets an archived workspace's tabs, as Paseo's purgeWorkspace does.
+func (sh *ShellUIState) PurgeWorkspaceLayout(wsID string) {
+	delete(sh.sessions, wsID)
+	delete(sh.preferAgent, wsID)
+	key := sh.layoutKey(wsID)
+	cur := core.Untracked(sh.app.Scope, sh.WorkspaceLayouts.Get)
+	if _, ok := cur[key]; !ok {
+		return
+	}
+	next := make(map[string]WorkspaceLayout, len(cur))
+	for k, v := range cur {
+		if k != key {
+			next[k] = v
+		}
+	}
+	_ = sh.WorkspaceLayouts.Set(next)
+}
+
+// saveWorkspaceSession keeps what workspace wsID shows before the app switches away from it. SelectWorkspace calls it before clearing the workspace-scoped signals.
+func (sh *ShellUIState) saveWorkspaceSession(wsID string) {
+	sh.switching = true
+	if wsID == "" {
+		return
+	}
+	app := sh.app
+	tabs := app.OpenFiles.GetUntracked()
+	paths := make([]string, 0, len(tabs))
+	for _, t := range tabs {
+		paths = append(paths, t.Path)
+	}
+	layout := WorkspaceLayout{
+		ActivePane: app.ActivePane.GetUntracked(),
+		SplitPane:  app.SplitPane.GetUntracked(),
+		OpenFiles:  paths,
+		ActiveFile: app.OpenFilePath.GetUntracked(),
+	}
+	sh.sessions[wsID] = &workspaceSession{
+		layout:          layout,
+		openFiles:       append([]OpenFileTab(nil), tabs...),
+		openFilePath:    app.OpenFilePath.GetUntracked(),
+		openFileLang:    app.OpenFileLang.GetUntracked(),
+		openFileContent: app.OpenFileContent.GetUntracked(),
+		openFileOrig:    app.OpenFileOriginal.GetUntracked(),
+		selectedDiff:    app.SelectedDiffPath.GetUntracked(),
+		reviewComments:  append([]ReviewDraftComment(nil), app.ReviewComments.GetUntracked()...),
+		activeTerminal:  app.ActiveTerminalID.GetUntracked(),
+		splitTerminal:   app.SplitTerminalID.GetUntracked(),
+		attachments:     append([]protocol.AgentAttachment(nil), app.PendingAttachments.GetUntracked()...),
+		draft:           app.ComposerDraft.GetUntracked(),
+		agentID:         app.SelectedAgentID.GetUntracked(),
+	}
+	if !sh.pendingRestore[wsID] {
+		sh.storeLayout(wsID, layout)
+	}
+}
+
+// restoreWorkspaceSession brings back what workspace wsID showed when the user left it, or its persisted layout from an earlier launch, after SelectWorkspace cleared the previous workspace's signals.
+func (sh *ShellUIState) restoreWorkspaceSession(wsID string) {
+	defer func() { sh.switching = false }()
+	app := sh.app
+	app.ComposerDraft.Set("")
+	if sess, ok := sh.sessions[wsID]; ok {
+		app.OpenFiles.Set(sess.openFiles)
+		app.OpenFilePath.Set(sess.openFilePath)
+		app.OpenFileLang.Set(sess.openFileLang)
+		app.OpenFileContent.Set(sess.openFileContent)
+		app.OpenFileOriginal.Set(sess.openFileOrig)
+		app.SelectedDiffPath.Set(sess.selectedDiff)
+		app.ReviewComments.Set(sess.reviewComments)
+		app.ActiveTerminalID.Set(sess.activeTerminal)
+		app.SplitTerminalID.Set(sess.splitTerminal)
+		app.PendingAttachments.Set(sess.attachments)
+		app.ComposerDraft.Set(sess.draft)
+		sh.applyPanes(sess.layout)
+		if sess.agentID != "" {
+			sh.preferAgent[wsID] = sess.agentID
+		}
+		return
+	}
+	layouts := core.Untracked(app.Scope, sh.WorkspaceLayouts.Get)
+	l, ok := layouts[sh.layoutKey(wsID)]
+	if !ok {
+		app.ActivePane.Set(PaneChat)
+		app.SplitPane.Set("")
+		return
+	}
+	sh.applyPanes(l)
+	if len(l.OpenFiles) > 0 {
+		sh.reopenFiles(wsID, l)
+	}
+}
+
+func (sh *ShellUIState) applyPanes(l WorkspaceLayout) {
+	active := l.ActivePane
+	if active == "" {
+		active = PaneChat
+	}
+	sh.app.ActivePane.Set(active)
+	sh.app.SplitPane.Set(l.SplitPane)
+}
+
+// reopenFiles loads a persisted layout's editor tabs from the host without moving the user to the editor.
+func (sh *ShellUIState) reopenFiles(wsID string, l WorkspaceLayout) {
+	app := sh.app
+	cl := app.Client()
+	var cwd string
+	for _, w := range app.Workspaces.GetUntracked() {
+		if w.ID == wsID {
+			cwd = w.Cwd
+		}
+	}
+	if cl == nil || cwd == "" {
+		return
+	}
+	sh.pendingRestore[wsID] = true
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		tabs := make([]OpenFileTab, 0, len(l.OpenFiles))
+		for _, p := range l.OpenFiles {
+			res, err := cl.ReadFile(ctx, cwd, p)
+			if err != nil {
+				continue
+			}
+			tabs = append(tabs, OpenFileTab{Path: res.Path, Language: res.Language, Content: res.Content, Original: res.Content})
+		}
+		app.Scope.Post(func() {
+			delete(sh.pendingRestore, wsID)
+			if app.SelectedWorkspaceID.GetUntracked() != wsID || len(app.OpenFiles.GetUntracked()) > 0 {
+				return
+			}
+			app.OpenFiles.Set(tabs)
+			active := tabs
+			for _, t := range tabs {
+				if t.Path == l.ActiveFile {
+					active = []OpenFileTab{t}
+				}
+			}
+			if len(active) > 0 {
+				t := active[len(active)-1]
+				app.OpenFilePath.Set(t.Path)
+				app.OpenFileLang.Set(t.Language)
+				app.OpenFileContent.Set(t.Content)
+				app.OpenFileOriginal.Set(t.Original)
+			}
+		})
+	}()
+}
+
+// preferredAgent returns the agent the workspace showed when the user left it, if it is still there.
+func (sh *ShellUIState) preferredAgent(wsID string) string {
+	id := sh.preferAgent[wsID]
+	delete(sh.preferAgent, wsID)
+	if id == "" {
+		return ""
+	}
+	for _, a := range sh.app.Agents.GetUntracked() {
+		if a.ID == id && a.WorkspaceID == wsID && !a.Archived {
+			return id
+		}
+	}
+	return ""
+}
+
+// --- Editor tab commands (Paseo workspace-tabs/close/internal/bulk.ts) ---
+
+// RequestCloseFiles closes editor tabs, asking first when any has unsaved edits.
+func (sh *ShellUIState) RequestCloseFiles(paths []string) {
+	if len(paths) == 0 {
+		return
+	}
+	want := map[string]bool{}
+	for _, p := range paths {
+		want[p] = true
+	}
+	var dirty []string
+	for _, t := range sh.app.OpenFiles.GetUntracked() {
+		if want[t.Path] && t.Dirty() {
+			dirty = append(dirty, t.Path)
+		}
+	}
+	if len(dirty) > 0 {
+		sh.DirtyClose.Set(&DirtyCloseRequest{Paths: paths, Dirty: dirty})
+		return
+	}
+	sh.closeFiles(paths)
+}
+
+// ConfirmDirtyClose discards the unsaved edits of the pending request and closes its tabs.
+func (sh *ShellUIState) ConfirmDirtyClose() {
+	req := sh.DirtyClose.GetUntracked()
+	sh.DirtyClose.Set(nil)
+	if req != nil {
+		sh.closeFiles(req.Paths)
+	}
+}
+
+func (sh *ShellUIState) closeFiles(paths []string) {
+	for _, p := range paths {
+		sh.app.CloseOpenFile(p)
+	}
+}
+
+// FileTabsBeside returns the open editor tabs other than path: those before it, those after it, or all others, for close left/right/others.
+func (sh *ShellUIState) FileTabsBeside(path, side string) []string {
+	tabs := sh.app.OpenFiles.GetUntracked()
+	ids := make([]string, len(tabs))
+	for i, t := range tabs {
+		ids[i] = t.Path
+	}
+	return sideOf(ids, path, side)
+}
+
+// WorkspaceTabsBeside is FileTabsBeside for the open workspace tab bar.
+func (sh *ShellUIState) WorkspaceTabsBeside(wsID, side string) []string {
+	return sideOf(sh.app.OpenWorkspaceTabs.GetUntracked(), wsID, side)
+}
+
+func sideOf(ids []string, id, side string) []string {
+	idx := -1
+	for i, v := range ids {
+		if v == id {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		return nil
+	}
+	var out []string
+	for i, v := range ids {
+		switch {
+		case side == "left" && i < idx, side == "right" && i > idx, side == "others" && i != idx:
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// CloseWorkspaceTabs closes several workspace tabs at once.
+func (sh *ShellUIState) CloseWorkspaceTabs(ids []string) {
+	for _, id := range ids {
+		sh.app.CloseWorkspaceTab(id)
+	}
+}
+
+// NavigateWorkspaceTab moves delta tabs along the open workspace tab bar, wrapping around (Paseo workspace.tab.navigate.relative).
+func (sh *ShellUIState) NavigateWorkspaceTab(delta int) {
+	tabs := sh.app.OpenWorkspaceTabs.GetUntracked()
+	if len(tabs) == 0 {
+		return
+	}
+	cur := sh.app.SelectedWorkspaceID.GetUntracked()
+	idx := 0
+	for i, id := range tabs {
+		if id == cur {
+			idx = i
+		}
+	}
+	sh.app.SelectWorkspace(tabs[((idx+delta)%len(tabs)+len(tabs))%len(tabs)])
+}
+
+// NavigateWorkspace moves delta workspaces along ordered, the sidebar's visible order (Paseo workspace.navigate.relative).
+func (sh *ShellUIState) NavigateWorkspace(ordered []string, delta int) {
+	if len(ordered) == 0 {
+		return
+	}
+	cur := sh.app.SelectedWorkspaceID.GetUntracked()
+	idx := -1
+	for i, id := range ordered {
+		if id == cur {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		if delta > 0 {
+			idx = -1
+		} else {
+			idx = 0
+		}
+	}
+	sh.app.SelectWorkspace(ordered[((idx+delta)%len(ordered)+len(ordered))%len(ordered)])
+}
+
+// NavigateFileTab moves delta tabs along the open editor tabs.
+func (sh *ShellUIState) NavigateFileTab(delta int) {
+	tabs := sh.app.OpenFiles.GetUntracked()
+	if len(tabs) == 0 {
+		return
+	}
+	cur := sh.app.OpenFilePath.GetUntracked()
+	idx := 0
+	for i, t := range tabs {
+		if t.Path == cur {
+			idx = i
+		}
+	}
+	sh.app.SwitchOpenFile(tabs[((idx+delta)%len(tabs)+len(tabs))%len(tabs)].Path)
+}

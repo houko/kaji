@@ -115,6 +115,7 @@ type BootOptions struct {
 	LocalListenAddr   string
 	SeedDemo          bool
 	InitialAppearance string // optional override: "light" | "dark"
+	SkipFirstRun      bool   // never open onboarding or the what's-new sheet (tests and secondary windows)
 }
 
 // AppState is the central reactive state graph for the entire Kaji NSGo app.
@@ -300,6 +301,9 @@ type AppState struct {
 
 	// Streaming dictation, voice-mode phase and assistant agent, and local speech models.
 	Speech *SpeechState
+
+	// Workspace shell UI (sidebar grouping, tab layouts, shortcuts, onboarding, changelog, window state)
+	Shell *ShellUIState
 
 	// Per-agent timelines & live PTY sessions
 	mu             sync.Mutex
@@ -494,6 +498,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	}
 
 	s.initAttention(cx)
+
+	s.Shell = newShellUIState(cx, s)
 
 	cx.Cleanup(func() {
 		s.shutdown()
@@ -977,6 +983,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 	s.ActiveNav.Set(NavWorkspace)
 
 	if prevWS != wsID {
+		s.Shell.saveWorkspaceSession(prevWS)
 		// Clear workspace-scoped UI state so previous workspace files/diffs/comments/terminals never leak.
 		s.unsubscribeOpenFiles(s.OpenFiles.GetUntracked())
 		s.OpenFiles.Set(nil)
@@ -989,6 +996,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 		s.SplitTerminalID.Set("")
 		s.WorkspaceEnv.Set(map[string]string{})
 		s.ForgeIssues.Set(nil)
+		s.Shell.restoreWorkspaceSession(wsID)
 	}
 
 	var ws *protocol.Workspace
@@ -1010,6 +1018,9 @@ func (s *AppState) SelectWorkspace(wsID string) {
 			foundAgent = a.ID
 			break
 		}
+	}
+	if preferred := s.Shell.preferredAgent(wsID); preferred != "" {
+		foundAgent = preferred
 	}
 	s.SelectedAgentID.Set(foundAgent)
 	if foundAgent != "" {

@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -20,9 +21,10 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	setupDraft := core.NewSignal(cx, "")
 	nameDraft := core.NewSignal(cx, "")
-	showClone := core.NewSignal(cx, false)
-	cloneRepo := core.NewSignal(cx, "")
-	cloneDir := core.NewSignal(cx, "")
+	openAddProject := func(tab string) {
+		app.Shell.AddProjectTab.Set(tab)
+		app.Shell.AddProjectOpen.Set(true)
+	}
 
 	selectedProj := core.NewMemo(cx, func() *protocol.Project {
 		id := app.SelectedProjID.Get()
@@ -68,7 +70,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 							Icon:    lucide.GitBranch,
 							Variant: ui.ButtonOutline,
 							Size:    ui.SizeSmall,
-							OnPress: func() { showClone.Update(func(v bool) bool { return !v }) },
+							OnPress: func() { openAddProject(state.AddProjectClone) },
 						},
 						ui.Button{
 							TestID:   "projects-add-btn",
@@ -76,85 +78,42 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 							Icon:     lucide.Plus,
 							Variant:  ui.ButtonSecondary,
 							Size:     ui.SizeSmall,
-							OnPress:  func() { app.NewWorkspaceOpen.Set(true) },
+							OnPress:  func() { openAddProject(state.AddProjectFolder) },
 						},
 					},
 				}),
 			core.Show{
-				When: showClone.Get,
+				When: func() bool { return len(app.Projects.Get()) == 0 },
 				Then: func(cx *core.Scope) core.Node {
-					return core.View{
-						TestID: "projects-clone-bar",
-						Style: core.Style{
-							Direction:  core.Row,
-							AlignItems: core.AlignCenter,
-							Gap:        8,
-							Padding:    core.Symmetric(8, 16),
-							Borders:    core.Edges{Bottom: 1},
-							Wrap:       core.Wrap,
-							FlexShrink: core.NoShrink,
-						},
-						StyleFunc: func() core.Style {
-							return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-						},
+					return core.Scroll{
+						Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 						Children: []core.Node{
-							ui.Input{
-								Value:       cloneRepo.Get,
-								OnChange:    cloneRepo.Set,
-								Placeholder: "owner/repo or https://github.com/...",
-								Label:       "GitHub repository",
-								Style:       core.Style{Width: core.Pt(240), Height: core.Pt(28)},
-							},
-							ui.Input{
-								Value:       cloneDir.Get,
-								OnChange:    cloneDir.Set,
-								Placeholder: "Target folder (optional)",
-								Label:       "Target folder",
-								Style:       core.Style{Width: core.Pt(200), Height: core.Pt(28)},
-							},
-							ui.Button{
-								Text:    "Clone",
-								Variant: ui.ButtonPrimary,
-								Size:    ui.SizeSmall,
-								OnPress: func() {
-									cl := app.Client()
-									repo := strings.TrimSpace(cloneRepo.GetUntracked())
-									dir := strings.TrimSpace(cloneDir.GetUntracked())
-									if cl == nil || repo == "" {
-										return
-									}
-									app.NotifyInfo("Cloning " + repo + "…")
-									go func() {
-										ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-										defer cancel()
-										path, _, err := cl.CloneRepo(ctx, repo, dir, "https")
-										app.Scope.Post(func() {
-											if err != nil {
-												app.NotifyError(err.Error())
-												return
-											}
-											cloneRepo.Set("")
-											cloneDir.Set("")
-											showClone.Set(false)
-											app.NotifyInfo("Cloned into " + path)
-										})
-										app.RefreshAll()
-									}()
+							core.View{
+								Style: core.Style{Padding: core.All(16), AlignItems: core.AlignCenter},
+								Children: []core.Node{
+									core.View{
+										Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(640), Gap: 16},
+										Children: []core.Node{
+											centeredEmpty(cx, lucide.FolderGit2, func() string { return locales.ProjectsEmpty(cx) },
+												ui.Button{
+													TestID:   "projects-empty-add",
+													TextFunc: func() string { return locales.ProjectsAdd(cx) },
+													Variant:  ui.ButtonGhost,
+													OnPress:  func() { openAddProject(state.AddProjectFolder) },
+												}),
+											// Folders the user already ran agents in (Paseo project-suggestions in the projects empty state).
+											ui.FormSection{
+												TitleFunc: func() string { return locales.ShellSuggested(cx) },
+												Children: []core.Node{
+													core.View{Style: core.Style{Padding: core.All(10)}, Children: []core.Node{shellkit.SuggestionList(cx, app, nil)}},
+												},
+											},
+										},
+									},
 								},
 							},
 						},
 					}
-				},
-			},
-			core.Show{
-				When: func() bool { return len(app.Projects.Get()) == 0 },
-				Then: func(cx *core.Scope) core.Node {
-					return centeredEmpty(cx, lucide.FolderGit2, func() string { return locales.ProjectsEmpty(cx) },
-						ui.Button{
-							TextFunc: func() string { return locales.ProjectsAdd(cx) },
-							Variant:  ui.ButtonGhost,
-							OnPress:  func() { app.NewWorkspaceOpen.Set(true) },
-						})
 				},
 				Else: func(cx *core.Scope) core.Node {
 					return core.View{

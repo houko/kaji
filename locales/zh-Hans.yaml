@@ -1642,3 +1642,249 @@ usagePinWindow:
   message: "将{window}固定到侧边栏"
 usageUnpinWindow:
   message: "从侧边栏取消固定{window}"
+shellArchivedCount:
+  message: "{count, plural, other {已归档 # 个工作区}}"
+shellArchivedOne:
+  message: "已归档 {title}"
+shellUndo:
+  message: "撤销"
+shellProjectsAdded:
+  message: "{count, plural, other {已添加 # 个项目}}"
+shellFolderCreated:
+  message: "已创建 {path}"
+shellClonedInto:
+  message: "已克隆到 {path}"
+shellAboutKaji:
+  message: "关于 Kaji"
+shellAddProject:
+  message: "添加项目"
+shellAddSelected:
+  message: "{count, plural, other {添加 # 个项目}}"
+shellAgent:
+  message: "智能体"
+shellArchiveCountTitle:
+  message: "{count, plural, other {归档 # 个工作区？}}"
+shellArchiveProject:
+  message: "归档该项目的工作区"
+shellArchiveSelected:
+  message: "{count, plural, other {归档所选 # 项}}"
+shellArchiveWorkspace:
+  message: "归档工作区"
+shellBack:
+  message: "上一步"
+shellClone:
+  message: "克隆"
+shellCloneInto:
+  message: "克隆到文件夹"
+shellCloneIntoPlaceholder:
+  message: "主机上的父文件夹（可选）"
+shellCloning:
+  message: "正在克隆 {repo}…"
+shellCloseLeft:
+  message: "关闭左侧标签页"
+shellCloseOthers:
+  message: "关闭其他标签页"
+shellCloseRight:
+  message: "关闭右侧标签页"
+shellCloseTab:
+  message: "关闭标签页"
+shellCopied:
+  message: "已复制 {text}"
+shellCopyFilePath:
+  message: "复制文件路径"
+shellCopyResume:
+  message: "复制恢复命令"
+shellCustomize:
+  message: "自定义"
+shellCycleTheme:
+  message: "切换主题"
+shellDiscard:
+  message: "放弃"
+shellDiscardTitle:
+  message: "放弃未保存的更改？"
+shellFindInPane:
+  message: "在面板中查找"
+shellFinish:
+  message: "完成"
+shellFocusMode:
+  message: "专注模式"
+shellFolderPlaceholder:
+  message: "/路径/到/文件夹 或 ~/projects"
+shellFolderRequired:
+  message: "请选择文件夹"
+shellGroupActions:
+  message: "操作"
+shellGroupAgent:
+  message: "智能体"
+shellGroupArchived:
+  message: "已归档的工作区"
+shellGroupByNone:
+  message: "不分组"
+shellGroupByProject:
+  message: "按项目分组"
+shellGroupByStatus:
+  message: "按状态分组"
+shellGroupFiles:
+  message: "文件"
+shellGroupNavigate:
+  message: "导航"
+shellGroupPanes:
+  message: "工作区面板"
+shellGroupSidebar:
+  message: "侧边栏分组"
+shellGroupTabs:
+  message: "标签页"
+shellInterruptAgent:
+  message: "中断智能体"
+shellLinesAdded:
+  message: "{count, plural, other {新增 # 行}}"
+shellLinesDeleted:
+  message: "{count, plural, other {删除 # 行}}"
+shellNavBots:
+  message: "智能体机器人"
+shellNewTerminal:
+  message: "新建终端"
+shellNewWindow:
+  message: "新建窗口"
+shellNext:
+  message: "下一步"
+shellNextTab:
+  message: "下一个标签页"
+shellNextWorkspace:
+  message: "下一个工作区"
+shellNoProject:
+  message: "无项目"
+shellNoSuggestions:
+  message: "项目之外没有最近的智能体会话"
+shellOnboardAppearance:
+  message: "选择主题"
+shellOnboardPhone:
+  message: "配对手机"
+shellOnboardProjects:
+  message: "添加项目"
+shellOnboardProviders:
+  message: "检查智能体"
+shellOnboardWelcome:
+  message: "欢迎使用 Kaji"
+shellOpen:
+  message: "打开"
+shellOpenInNewWindow:
+  message: "在新窗口中打开"
+shellPanes:
+  message: "面板"
+shellParentFolder:
+  message: "父文件夹"
+shellPhoneHint:
+  message: "用手机上的 Kaji 或 Paseo 扫描配对码，离开电脑也能跟进智能体。"
+shellPinned:
+  message: "已置顶"
+shellPinWorkspace:
+  message: "置顶工作区"
+shellPressKeys:
+  message: "请按键…"
+shellPrevTab:
+  message: "上一个标签页"
+shellPrevWorkspace:
+  message: "上一个工作区"
+shellProviderDisabled:
+  message: "已停用"
+shellProviderMissing:
+  message: "未安装"
+shellProviderReady:
+  message: "就绪"
+shellProviderSettings:
+  message: "提供方设置"
+shellReadingHistory:
+  message: "正在读取智能体历史…"
+shellRecordShortcut:
+  message: "录制快捷键"
+shellReloadAgent:
+  message: "重新加载智能体"
+shellRename:
+  message: "重命名"
+shellRepoPlaceholder:
+  message: "搜索仓库或 owner/repo"
+shellRepoRequired:
+  message: "请输入仓库"
+shellRepository:
+  message: "GitHub 仓库"
+shellResetAll:
+  message: "全部重置"
+shellResetShortcut:
+  message: "恢复默认"
+shellResumeUnavailable:
+  message: "该智能体没有可用的恢复命令"
+shellRevealInFiles:
+  message: "在文件中显示"
+shellSearchFiles:
+  message: "搜索文件"
+shellSearchingFiles:
+  message: "正在搜索文件…"
+shellSearchShortcuts:
+  message: "搜索快捷键"
+shellSelect:
+  message: "选择"
+shellSelectAll:
+  message: "全选"
+shellSelectedCount:
+  message: "{count, plural, other {已选 # 项}}"
+shellSessionCount:
+  message: "{count, plural, other {# 个会话}}"
+shellShortcutTaken:
+  message: "{key} 已被“{action}”使用"
+shellShowMore:
+  message: "显示更多"
+shellSkip:
+  message: "跳过"
+shellStatusAttention:
+  message: "需要处理"
+shellStatusIdle:
+  message: "空闲"
+shellStatusInactive:
+  message: "无智能体"
+shellStatusRunning:
+  message: "运行中"
+shellStepOf:
+  message: "第 {step} 步，共 {total} 步"
+shellSuggested:
+  message: "根据智能体历史推荐"
+shellSwitchMode:
+  message: "模式：{name}"
+shellSwitchModel:
+  message: "模型：{name}"
+shellSwitchThinking:
+  message: "思考：{name}"
+shellTabClone:
+  message: "克隆"
+shellTabFolder:
+  message: "文件夹"
+shellTabNewFolder:
+  message: "新建文件夹"
+shellThemeClaude:
+  message: "Claude"
+shellThemeGhostty:
+  message: "Ghostty"
+shellThemeMidnight:
+  message: "午夜"
+shellThemePureBlack:
+  message: "纯黑"
+shellThemes:
+  message: "主题"
+shellThemeZinc:
+  message: "锌灰"
+shellUnassign:
+  message: "取消分配"
+shellUnassigned:
+  message: "未分配"
+shellUncommitted:
+  message: "有未提交的更改"
+shellUncommittedWithDiff:
+  message: "有未提交的更改（{diffStat}）"
+shellUndoArchive:
+  message: "撤销归档"
+shellUnpushedCommits:
+  message: "{count, plural, other {# 个未推送的提交}}"
+shellUseProfile:
+  message: "使用配置：{name}"
+shellWhatsNew:
+  message: "新功能"

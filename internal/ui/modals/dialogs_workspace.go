@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/internal/ui/usageview"
 	"github.com/yldm/kaji/locales"
@@ -576,32 +577,22 @@ func projectEditDialog(cx *core.Scope, app *state.AppState) core.Node {
 // shortcutsDialog presents all Kaji global & workspace keyboard shortcuts.
 func shortcutsDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	shortcuts := []struct {
-		keys  string
-		label func() string
-	}{
-		{"⌘K / Ctrl+K", func() string { return locales.CommandCenter(cx) }},
-		{"⌘N / Ctrl+N", func() string { return locales.NewWorkspace(cx) }},
-		{"⌘B / Ctrl+B", func() string { return locales.SidebarToggle(cx) }},
-		{"⌘⇧E", func() string { return locales.ExplorerToggle(cx) }},
-		{"⌘F / Ctrl+F", func() string { return locales.EditorFindPlaceholder(cx) }},
-		{"⌘S / Ctrl+S", func() string { return locales.EditorSave(cx) }},
-		{"⌘, / Ctrl+,", func() string { return locales.NavSettings(cx) }},
-		{"⌘/ / Ctrl+/", func() string { return locales.ShortcutsModalTitle(cx) }},
-	}
-	rows := make([]core.Node, 0, len(shortcuts))
-	for _, sc := range shortcuts {
-		s := sc
-		rows = append(rows, core.View{
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(6, 4), Borders: core.Edges{Bottom: 1}},
-			StyleFunc: func() core.Style {
-				return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-			},
-			Children: []core.Node{
-				ui.Textf(s.label, 12.5, ui.Regular, colors.Text),
-				ui.Badge{Text: s.keys},
-			},
-		})
+	query := core.NewSignal(cx, "")
+	// Rows follow the live bindings, overrides included, and filter by action name or key (Paseo keyboard/shortcut-help-search.ts).
+	visible := func() []state.ShortcutAction {
+		q := strings.ToLower(strings.TrimSpace(query.Get()))
+		var out []state.ShortcutAction
+		for _, a := range state.ShortcutActions {
+			combo := app.Shell.ShortcutCombo(a.ID)
+			if combo == "" {
+				continue
+			}
+			if q != "" && !strings.Contains(strings.ToLower(shortcuts.Label(cx, a.ID)+" "+shortcuts.Display(cx, combo)+" "+combo), q) {
+				continue
+			}
+			out = append(out, a)
+		}
+		return out
 	}
 	return ui.Dialog{
 		TestID: "shortcuts-dialog",
@@ -612,12 +603,47 @@ func shortcutsDialog(cx *core.Scope, app *state.AppState) core.Node {
 		},
 		Children: []core.Node{
 			core.View{
-				Style: core.Style{Gap: 8, MinWidth: core.Pt(340)},
+				Style: core.Style{Gap: 8, MinWidth: core.Pt(360)},
 				Children: []core.Node{
-					core.View{Children: rows},
-					core.View{
-						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
+					ui.Input{
+						TestID:          "shortcuts-search",
+						Value:           query.Get,
+						OnChange:        query.Set,
+						PlaceholderFunc: func() string { return locales.ShellSearchShortcuts(cx) },
+						LabelFunc:       func() string { return locales.ShellSearchShortcuts(cx) },
+					},
+					core.Scroll{
+						Style: core.Style{MaxHeight: core.Pt(380)},
 						Children: []core.Node{
+							core.Each(visible, func(a state.ShortcutAction) string { return a.ID },
+								func(cx *core.Scope, item func() state.ShortcutAction, _ func() int) core.Node {
+									return core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(6, 4), Borders: core.Edges{Bottom: 1}},
+										StyleFunc: func() core.Style {
+											return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+										},
+										Children: []core.Node{
+											ui.Textf(func() string { return shortcuts.Label(cx, item().ID) }, 12.5, ui.Regular, colors.Text),
+											ui.Badge{TextFunc: func() string { return shortcuts.Display(cx, app.Shell.ShortcutCombo(item().ID)) }},
+										},
+									}
+								}),
+						},
+					},
+					core.View{
+						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween},
+						Children: []core.Node{
+							ui.Button{
+								TestID:   "shortcuts-customize",
+								TextFunc: func() string { return locales.ShellCustomize(cx) },
+								Variant:  ui.ButtonGhost,
+								Size:     ui.SizeSmall,
+								OnPress: func() {
+									app.ShortcutsDialogOpen.Set(false)
+									app.SettingsSection.Set("shortcuts")
+									app.ActiveNav.Set(state.NavSettings)
+								},
+							},
 							ui.Button{
 								TestID:   "shortcuts-close",
 								TextFunc: func() string { return locales.ActionClose(cx) },
