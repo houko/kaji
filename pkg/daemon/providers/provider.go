@@ -31,6 +31,7 @@ type TurnRequest struct {
 	SteerCh        <-chan string // optional channel delivering mid-turn steer instructions (e.g. Codex turn/steer)
 	AskPermission  func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionDecision, error)
 	AskQuestion    func(ctx context.Context, req protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error)
+	Background     BackgroundReporter // optional agent-scoped reporter for background work and provider subagents
 }
 
 // EventSink receives real-time normalized events from a provider during a turn.

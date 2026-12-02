@@ -37,6 +37,8 @@ type liveAgent struct {
 	questionWaiters     map[string]chan protocol.QuestionAnswerRequest
 	finishChans         []chan struct{}
 	alwaysAllow         map[string]bool
+	// deleted stops late provider callbacks (background work, subagents) from writing a deleted agent back to the store.
+	deleted bool
 }
 
 // Manager owns the lifecycle state machine, timeline persistence, permission prompts,
@@ -47,7 +49,7 @@ type Manager struct {
 	registry  *providers.Registry
 	agents    map[string]*liveAgent
 	listeners map[string]Listener
-	orch      *orchestration
+	bg        backgroundWorkStore
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
@@ -68,6 +70,9 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			a.Status = protocol.AgentStatusIdle
 			a.ActiveTurnID = ""
 			a.PendingPermissions = nil
+			a, _ = st.SaveAgent(a)
+		}
+		if settleRecoveredRuntime(&a) {
 			a, _ = st.SaveAgent(a)
 		}
 		m.agents[a.ID] = &liveAgent{
@@ -495,6 +500,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 		AskQuestion: func(qctx context.Context, qReq protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
 			return m.requestQuestion(qctx, la, qReq)
 		},
+		Background: &agentReporter{m: m, agentID: snap.ID, provider: snap.Provider},
 	}
 
 	startedAt := time.Now()
@@ -875,6 +881,7 @@ func (m *Manager) Update(req protocol.UpdateAgentRequest) (protocol.AgentSnapsho
 		return protocol.AgentSnapshot{}, err
 	}
 	if req.Provider != "" && req.Provider != oldProvider {
+		m.releaseProviderSession(saved.ID, oldProvider)
 		handoff := m.buildProviderSwitchHandoff(saved.ID)
 		if handoff != "" {
 			la.mu.Lock()
@@ -1018,15 +1025,20 @@ func (m *Manager) Archive(agentID string, archived bool) (protocol.AgentSnapshot
 		return protocol.AgentSnapshot{}, err
 	}
 	m.broadcastUpdate(saved)
-	if archived {
-		m.notifyFinishClosed(saved)
-	}
+	m.releaseIdleRuntime(saved)
 	return saved, nil
 }
 
 func (m *Manager) Delete(agentID string) error {
 	m.releaseOrchestration(agentID)
 	_ = m.Abort(agentID)
+	if la, ok := m.lookup(agentID); ok {
+		la.mu.Lock()
+		la.deleted = true
+		providerID := la.snap.Provider
+		la.mu.Unlock()
+		m.forgetAgentRuntime(agentID, providerID)
+	}
 	m.mu.Lock()
 	delete(m.agents, agentID)
 	m.mu.Unlock()

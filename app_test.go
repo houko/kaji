@@ -483,135 +483,142 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.Screenshot("43-desktop-terminal-split")
 }
 
-// dialTestDaemon connects an SDK client to the test daemon, standing in for another device.
-func dialTestDaemon(t *testing.T, d *server.Daemon) *client.Client {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cl := client.New(client.Options{URL: d.WSURL(), ClientID: "attention-test"}, client.EventHandlers{})
-	if err := cl.Connect(ctx); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cl.Close() })
-	return cl
-}
-
-func agentAttention(t *testing.T, cl *client.Client, agentID string) protocol.AgentSnapshot {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	a, err := cl.GetAgent(ctx, agentID)
+func TestKajiBackgroundWorkAndSubagentTracks(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return a
-}
+	t.Cleanup(func() { d.Close() })
+	// English regardless of the host's language, so selectors and screenshots stay stable.
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		core.NewPersisted(cx, "kaji.language", "", core.PersistOptions{}).Set("en")
+		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false})
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
 
-func TestKajiAttentionVisualAcceptance(t *testing.T) {
-	app, d := startTestApp(t, 1280, 820)
-	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
-	cl := dialTestDaemon(t, d)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// The demo agent delegates a survey to a subagent and leaves a watcher running in the background. The prompt goes through the daemon so the flow also runs on targets without keyboard focus.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	wss, err := cl.ListWorkspaces(ctx, false)
-	if err != nil || len(wss) == 0 {
-		t.Fatalf("list workspaces: %v", err)
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
 	}
-	wsID := wss[0].ID
-	agents, err := cl.ListAgents(ctx, wsID, false)
-	if err != nil || len(agents) == 0 {
-		t.Fatalf("list agents: %v", err)
+	defer cl.Close()
+	agents, lerr := cl.ListAgents(ctx, "", false)
+	if lerr != nil || len(agents) != 1 {
+		t.Fatalf("demo agent: %v %+v", lerr, agents)
 	}
-	agentID := agents[0].ID
-
-	// The demo agent finished while it was on screen, so its finish stays unread until the user marks it read or comes back to it.
-	app.WaitUntil(5*time.Second, func() bool { return agentAttention(t, cl, agentID).AttentionRequired })
-
-	// Show a demo file rather than the chat, whose tool output names the host's temp directory.
-	app.WaitFor("id:explorer-file-README.md", 3*time.Second)
-	app.Press("id:explorer-file-README.md")
-	app.WaitFor("id:pane-editor", 3*time.Second)
-	app.Screenshot("attention-01-sidebar")
-
-	app.RightClick("id:ws-row-" + wsID)
-	app.WaitFor("id:ws-mark-read-"+wsID, 3*time.Second)
-	app.Screenshot("attention-02-context-menu")
-	app.Press("id:ws-mark-read-" + wsID)
-	app.WaitUntil(5*time.Second, func() bool { return !agentAttention(t, cl, agentID).AttentionRequired })
-
-	app.RightClick("id:ws-row-" + wsID)
-	app.WaitFor("id:ws-mark-unread-"+wsID, 3*time.Second)
-	app.Screenshot("attention-04-context-menu-read")
-	app.Press("id:ws-mark-unread-" + wsID)
-	app.WaitUntil(5*time.Second, func() bool {
-		a := agentAttention(t, cl, agentID)
-		return a.AttentionRequired && a.AttentionReason == protocol.AttentionFinished
-	})
-
-	// Coming back to the agent reads it again.
-	app.Press("id:tab-chat")
-	app.WaitUntil(5*time.Second, func() bool { return !agentAttention(t, cl, agentID).AttentionRequired })
-	app.Press("id:explorer-file-README.md")
-	app.WaitFor("id:pane-editor", 3*time.Second)
-
-	app.Press("id:nav-settings")
-	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-notifications")
-	app.WaitFor("id:settings-notify-enabled", 3*time.Second)
-	app.Screenshot("attention-03-settings")
-}
-
-// TestKajiAttentionNotificationRouting checks that the daemon picks this app to notify when another agent finishes while the user works elsewhere, that the preference gates it, and that pressing the notification opens the agent.
-func TestKajiAttentionNotificationRouting(t *testing.T) {
-	app, d := startTestApp(t, 1280, 820)
-	app.WaitFor("id:welcome-screen", 3*time.Second)
-	app.Press("id:welcome-start-demo")
-	app.WaitFor("text:Analysis for", 5*time.Second)
-	app.WaitFor("id:explorer-file-README.md", 3*time.Second)
-	app.Press("id:explorer-file-README.md")
-	app.WaitFor("id:pane-editor", 3*time.Second)
-
-	// Finished agents notify only once the user opts in, as in Paseo.
-	app.Press("id:nav-settings")
-	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-notifications")
-	app.Press("id:settings-notify-agent-finished")
-
-	cl := dialTestDaemon(t, d)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	wss, err := cl.ListWorkspaces(ctx, false)
-	if err != nil || len(wss) == 0 {
-		t.Fatalf("list workspaces: %v", err)
+	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: agents[0].ID, Text: "Keep the test watcher running in the background"}); err != nil {
+		t.Fatal(err)
 	}
-	// Back to the first workspace's editor: the user is present but not looking at the new agent.
-	app.Press("id:ws-row-" + wss[0].ID)
-	app.WaitFor("id:pane-editor", 3*time.Second)
-
-	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
-		Cwd:           t.TempDir(),
-		Title:         "Second demo",
-		InitialAgent:  &protocol.AgentConfig{Provider: "demo"},
-		InitialPrompt: "Review the attention flow",
-	})
-	if err != nil || res.Agent == nil {
-		t.Fatalf("create workspace: %v", err)
+	if _, err := cl.WaitForFinish(ctx, agents[0].ID, 10000); err != nil {
+		t.Fatal(err)
 	}
-	noteID := "agent:" + res.Agent.ID
-	app.WaitUntil(8*time.Second, func() bool {
-		for _, n := range app.Notifications {
-			if n.ID == noteID {
-				return true
-			}
+	parentID := agents[0].ID
+
+	// 1. Pills above the composer: task progress, background work and subagents.
+	app.WaitFor("id:composer-tracks", 5*time.Second)
+	app.WaitFor("id:track-pill-tasks", 3*time.Second)
+	app.WaitFor("id:track-pill-background", 3*time.Second)
+	app.WaitFor("id:track-pill-subagents", 3*time.Second)
+	app.Settle()
+	app.Screenshot("after-chat-tracks")
+
+	// 2. The task list pill expands to the latest todo list.
+	app.Press("id:track-pill-tasks")
+	app.WaitFor("id:track-panel-tasks", 3*time.Second)
+	app.WaitFor("id:track-panel-tasks >> text:Draft solution and verify checks", 3*time.Second)
+	app.Screenshot("after-tasks-panel")
+
+	// 3. Background work lists the watcher with its command and stops it.
+	app.Press("id:track-pill-background")
+	app.WaitFor("id:background-work-item-demo-watch", 3*time.Second)
+	app.WaitFor("text:go test ./... -run Watch -count=1", 3*time.Second)
+	app.Screenshot("after-background-panel")
+	app.Press("id:background-work-stop-demo-watch")
+	app.WaitForGone("id:track-pill-background", 5*time.Second)
+
+	// 4. Subagents: a Kaji child agent next to the provider subagent the demo delegated to.
+	child, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: agents[0].WorkspaceID, Cwd: agents[0].Cwd, Config: protocol.AgentConfig{Provider: "demo", ParentAgentID: parentID, Title: "Write release notes"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subs, err := cl.ListProviderSubagents(ctx, parentID, false)
+	if err != nil || len(subs.Subagents) != 1 {
+		t.Fatalf("provider subagents: %v %+v", err, subs)
+	}
+	subID := subs.Subagents[0].ID
+	app.Press("id:track-pill-subagents")
+	app.WaitFor("id:track-panel-subagents", 3*time.Second)
+	app.WaitFor("id:subagent-row-"+child.ID, 3*time.Second)
+	app.WaitFor("id:provider-subagent-row-"+subID, 3*time.Second)
+	app.WaitFor("id:subagents-archive-finished", 3*time.Second)
+	app.Settle()
+	app.Screenshot("after-subagents-panel")
+
+	// 5. The provider subagent opens its own transcript.
+	app.Press("id:provider-subagent-open-" + subID)
+	app.WaitFor("id:subagent-transcript-dialog", 3*time.Second)
+	app.WaitFor("id:subagent-transcript", 5*time.Second)
+	app.WaitFor("text:Listing top-level files before reading any of them.", 3*time.Second)
+	app.Settle()
+	app.Screenshot("after-subagent-transcript")
+	app.Press("id:subagent-transcript-close")
+	app.WaitForGone("id:subagent-transcript-dialog", 3*time.Second)
+
+	// 6. Archive finished clears the idle child and the completed provider subagent.
+	app.Press("id:subagents-archive-finished")
+	app.WaitForGone("id:track-pill-subagents", 5*time.Second)
+	if snap, err := cl.GetAgent(ctx, child.ID); err != nil || !snap.Archived {
+		t.Fatalf("child not archived: %v %+v", err, snap)
+	}
+
+	// 7. A child agent shows its parent and detaches into a standalone agent.
+	other, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: agents[0].WorkspaceID, Cwd: agents[0].Cwd, Config: protocol.AgentConfig{Provider: "demo", ParentAgentID: parentID, Title: "Audit dependencies"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:track-pill-subagents", 5*time.Second)
+	app.Press("id:track-pill-subagents")
+	app.WaitFor("id:subagent-row-"+other.ID, 3*time.Second)
+	app.Press("id:subagent-detach-" + other.ID)
+	app.WaitFor("id:subagent-detach-dialog", 3*time.Second)
+	app.Screenshot("after-detach-confirm")
+	app.Press("id:subagent-detach-confirm")
+	app.WaitForGone("id:subagent-detach-dialog", 3*time.Second)
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		snap, err := cl.GetAgent(ctx, other.ID)
+		if err == nil && snap.ParentAgentID == "" {
+			break
 		}
-		return false
-	})
+		if time.Now().After(deadline) {
+			t.Fatalf("child not detached: %v %+v", err, snap)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 
-	app.PressNotification(noteID)
-	app.WaitUntil(3*time.Second, func() bool { return len(app.Query("text:Review the attention flow")) > 0 })
-	// Opening the agent from the notification reads its finish.
-	app.WaitUntil(5*time.Second, func() bool { return !agentAttention(t, cl, res.Agent.ID).AttentionRequired })
+	// 8. Opened on its own, a child links back to its parent and can detach from there.
+	third, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: agents[0].WorkspaceID, Cwd: agents[0].Cwd, Config: protocol.AgentConfig{Provider: "demo", ParentAgentID: parentID, Title: "Triage flaky tests"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Detaching opened the detached agent; return to the parent first.
+	app.Press("id:agent-tab-" + parentID)
+	app.WaitFor("id:track-pill-subagents", 5*time.Second)
+	app.Press("id:track-pill-subagents")
+	app.Press("id:subagent-open-" + third.ID)
+	app.WaitFor("id:subagent-parent-callout", 3*time.Second)
+	app.Settle()
+	app.Screenshot("after-parent-callout")
+	app.Press("id:subagent-parent-detach")
+	app.WaitFor("id:subagent-parent-detach-confirm", 3*time.Second)
+	app.Press("id:subagent-parent-detach-confirm")
+	app.WaitForGone("id:subagent-parent-callout", 5*time.Second)
+	if snap, err := cl.GetAgent(ctx, third.ID); err != nil || snap.ParentAgentID != "" {
+		t.Fatalf("child not detached from the callout: %v %+v", err, snap)
+	}
 }

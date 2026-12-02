@@ -263,6 +263,9 @@ type AppState struct {
 	localDaemon    *localdaemon.Handle
 	reconnectSeq   uint64
 	closed         bool
+	// subagentTimelines holds provider subagent transcripts keyed by parent agent and subagent id; created lazily.
+	subagentTimelines map[string]*core.Signal[[]protocol.TimelineRow]
+	subagentViewer    *core.Signal[SubagentRef]
 }
 
 // NewAppState initializes reactive signals, binds preferences, and starts connection bootstrap.
@@ -2061,6 +2064,10 @@ func (s *AppState) removeAgent(id string) {
 }
 
 func (s *AppState) applyStreamEvent(ev protocol.AgentStreamEvent) {
+	if ev.SubagentID != "" {
+		s.applySubagentStreamEvent(ev)
+		return
+	}
 	if ev.Row != nil {
 		sig := s.TimelineSignal(ev.AgentID)
 		rows := append([]protocol.TimelineRow(nil), sig.GetUntracked()...)

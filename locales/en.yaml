@@ -780,53 +780,57 @@ gitIssueStartWorktree:
   message: Start Worktree
 gitChecksSendAgent:
   message: Send Failing Checks to Agent
-workspaceMarkRead:
-  message: Mark as read
-workspaceMarkUnread:
-  message: Mark as unread
-settingsNotifications:
-  message: Notifications
-notifyEnabled:
-  message: Enable notifications
-notifyEnabledDetail:
-  message: Receive notifications from agents and terminals on this device
-notifyPausedDetail:
-  message: All notifications are paused on this device
-notifyPlaySound:
-  message: Play sound
-notifyPlaySoundDetail:
-  message: Play a sound when a notification arrives
-notifyEvents:
-  message: Events
-notifyTitleAgentPermission:
-  message: Agent needs permission
-notifyAgentPermissionDetail:
-  message: Approvals, plans, and questions
-notifyAgentErrorLabel:
-  message: Agent errored
-notifyAgentErrorDetail:
-  message: When an agent stops with an error
-notifyTitleAgentError:
-  message: Agent needs attention
-notifyTitleAgentFinished:
-  message: Agent finished
-notifyAgentFinishedDetail:
-  message: When an agent completes a turn
-notifyTitleTerminalNeedsInput:
-  message: Terminal needs input
-notifyTerminalNeedsInputDetail:
-  message: When an agent in a terminal is waiting for input
-notifyTitleTerminalFinished:
-  message: Terminal finished
-notifyTerminalFinishedDetail:
-  message: When an agent in a terminal finishes
-notifyPermission:
-  message: System permission
-notifyPermissionGranted:
-  message: Allowed
-notifyPermissionDenied:
-  message: Denied in system settings
-notifyPermissionUnavailable:
-  message: Unavailable on this platform
-notifyPermissionAllow:
-  message: Allow
+trackTasksTitle:
+  message: "Tasks"
+trackTasksProgress:
+  message: "{completed}/{total} tasks"
+backgroundWorkTitle:
+  message: "Background work"
+backgroundWorkPill:
+  message: "{count, plural, one {# background task} other {# background tasks}}"
+backgroundWorkShell:
+  message: "Shell"
+backgroundWorkMonitor:
+  message: "Monitor"
+backgroundWorkHeartbeat:
+  message: "Heartbeat"
+backgroundWorkOther:
+  message: "Background"
+backgroundWorkStop:
+  message: "Stop"
+backgroundWorkStopping:
+  message: "Stopping…"
+subagentsPill:
+  message: "{count, plural, one {# subagent} other {# subagents}}"
+subagentsRunning:
+  message: "{count} running"
+subagentsArchiveFinished:
+  message: "Archive finished"
+subagentOpen:
+  message: "Open"
+subagentArchive:
+  message: "Archive"
+subagentDismiss:
+  message: "Dismiss"
+subagentDetach:
+  message: "Detach"
+subagentDetachTitle:
+  message: "Detach subagent?"
+subagentDetachMessage:
+  message: "{title} will leave this track and continue as a standalone agent."
+subagentParent:
+  message: "Parent agent"
+subagentStatusRunning:
+  message: "Running"
+subagentStatusIdle:
+  message: "Idle"
+subagentStatusCompleted:
+  message: "Completed"
+subagentStatusFailed:
+  message: "Failed"
+subagentStatusCanceled:
+  message: "Canceled"
+subagentTranscriptEmpty:
+  message: "No activity yet"
+toolOpenSubagent:
+  message: "Open subagent transcript"

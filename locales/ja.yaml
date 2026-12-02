@@ -778,53 +778,57 @@ gitIssueStartWorktree:
   message: Worktree 作成
 gitChecksSendAgent:
   message: 失敗チェックをエージェントに送信
-workspaceMarkRead:
-  message: 既読にする
-workspaceMarkUnread:
-  message: 未読にする
-settingsNotifications:
-  message: 通知
-notifyEnabled:
-  message: 通知を有効にする
-notifyEnabledDetail:
-  message: このデバイスでエージェントとターミナルからの通知を受け取ります
-notifyPausedDetail:
-  message: このデバイスのすべての通知が一時停止されています
-notifyPlaySound:
-  message: サウンドを再生
-notifyPlaySoundDetail:
-  message: 通知が届いたときにサウンドを再生します
-notifyEvents:
-  message: イベント
-notifyTitleAgentPermission:
-  message: エージェントが権限を要求
-notifyAgentPermissionDetail:
-  message: 承認、プラン、質問
-notifyAgentErrorLabel:
-  message: エージェントのエラー
-notifyAgentErrorDetail:
-  message: エージェントがエラーで停止したとき
-notifyTitleAgentError:
-  message: エージェントの対応が必要
-notifyTitleAgentFinished:
-  message: エージェントが完了
-notifyAgentFinishedDetail:
-  message: エージェントがターンを完了したとき
-notifyTitleTerminalNeedsInput:
-  message: ターミナルが入力を待機
-notifyTerminalNeedsInputDetail:
-  message: ターミナル内のエージェントが入力を待っているとき
-notifyTitleTerminalFinished:
-  message: ターミナルが完了
-notifyTerminalFinishedDetail:
-  message: ターミナル内のエージェントが完了したとき
-notifyPermission:
-  message: システムの許可
-notifyPermissionGranted:
-  message: 許可済み
-notifyPermissionDenied:
-  message: システム設定で拒否されています
-notifyPermissionUnavailable:
-  message: このプラットフォームでは利用できません
-notifyPermissionAllow:
-  message: 許可する
+trackTasksTitle:
+  message: "タスク"
+trackTasksProgress:
+  message: "タスク {completed}/{total}"
+backgroundWorkTitle:
+  message: "バックグラウンド処理"
+backgroundWorkPill:
+  message: "バックグラウンド {count} 件"
+backgroundWorkShell:
+  message: "シェル"
+backgroundWorkMonitor:
+  message: "モニター"
+backgroundWorkHeartbeat:
+  message: "ハートビート"
+backgroundWorkOther:
+  message: "バックグラウンド"
+backgroundWorkStop:
+  message: "停止"
+backgroundWorkStopping:
+  message: "停止中…"
+subagentsPill:
+  message: "サブエージェント {count}"
+subagentsRunning:
+  message: "実行中 {count}"
+subagentsArchiveFinished:
+  message: "完了分をアーカイブ"
+subagentOpen:
+  message: "開く"
+subagentArchive:
+  message: "アーカイブ"
+subagentDismiss:
+  message: "非表示"
+subagentDetach:
+  message: "切り離す"
+subagentDetachTitle:
+  message: "サブエージェントを切り離しますか？"
+subagentDetachMessage:
+  message: "{title} はこの一覧から外れ、独立したエージェントとして続行します。"
+subagentParent:
+  message: "親エージェント"
+subagentStatusRunning:
+  message: "実行中"
+subagentStatusIdle:
+  message: "待機中"
+subagentStatusCompleted:
+  message: "完了"
+subagentStatusFailed:
+  message: "失敗"
+subagentStatusCanceled:
+  message: "キャンセル"
+subagentTranscriptEmpty:
+  message: "まだアクティビティはありません"
+toolOpenSubagent:
+  message: "サブエージェントの記録を開く"
