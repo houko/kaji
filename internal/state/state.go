@@ -243,6 +243,9 @@ type AppState struct {
 	BrowserDesignMode    *core.Signal[bool]
 	BrowserPickedElement *core.Signal[*BrowserElementPick]
 
+	// Streaming dictation, voice-mode phase and assistant agent, and local speech models.
+	Speech *SpeechState
+
 	// Per-agent timelines & live PTY sessions
 	mu             sync.Mutex
 	timelines      map[string]*core.Signal[[]protocol.TimelineRow]
@@ -385,6 +388,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		SplitTerminalID:      core.NewSignal(cx, ""),
 		BrowserDesignMode:    core.NewSignal(cx, false),
 		BrowserPickedElement: core.NewSignal[*BrowserElementPick](cx, nil),
+		Speech:               newSpeechState(cx),
 		timelines:            make(map[string]*core.Signal[[]protocol.TimelineRow]),
 		liveTerms:           make(map[string]*LiveTerminal),
 		attachingTerms:      make(map[string]bool),
@@ -724,6 +728,9 @@ func (s *AppState) RefreshAll() {
 					}
 					merged := make([]protocol.AgentSnapshot, 0, len(agents))
 					for _, fetched := range agents {
+						if s.trackVoiceAgent(fetched) {
+							continue
+						}
 						fetched = s.stripResolvedPermissions(fetched)
 						if cur, ok := existing[fetched.ID]; ok {
 							cur = s.stripResolvedPermissions(cur)
@@ -2018,6 +2025,9 @@ func (s *AppState) stripResolvedPermissions(a protocol.AgentSnapshot) protocol.A
 }
 
 func (s *AppState) upsertAgent(a protocol.AgentSnapshot) {
+	if s.trackVoiceAgent(a) {
+		return
+	}
 	a = s.stripResolvedPermissions(a)
 	list := append([]protocol.AgentSnapshot(nil), s.Agents.GetUntracked()...)
 	for i := range list {
@@ -2066,7 +2076,7 @@ func (s *AppState) applyStreamEvent(ev protocol.AgentStreamEvent) {
 		if ws := s.SelectedWorkspace(); ws != nil {
 			s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 		}
-		if s.VoiceModeEnabled.GetUntracked() && ev.AgentID == s.SelectedAgentID.GetUntracked() {
+		if s.VoiceModeEnabled.GetUntracked() && (ev.AgentID == s.SelectedAgentID.GetUntracked() || ev.AgentID == s.Speech.VoiceAgentID()) {
 			rows := s.TimelineSignal(ev.AgentID).GetUntracked()
 			for i := len(rows) - 1; i >= 0; i-- {
 				if rows[i].Item.Type == protocol.TimelineAssistantMessage && strings.TrimSpace(rows[i].Item.Text) != "" {

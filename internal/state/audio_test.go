@@ -2,6 +2,7 @@ package state
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 )
@@ -57,5 +58,36 @@ func TestVADEndpointingAndBargeIn(t *testing.T) {
 	// 6. Full silence window (>= 1.2s) commits the utterance automatically.
 	if act := vad.step(0.005, t0.Add(1600*time.Millisecond), false); act != vadUtteranceComplete {
 		t.Fatalf("expected vadUtteranceComplete after silence window, got %v", act)
+	}
+}
+
+func TestUtteranceStreamBuffersAndEndsOnce(t *testing.T) {
+	u := &utteranceStream{chunks: make(chan []int16, 1), finish: make(chan struct{}), cancel: make(chan struct{})}
+	u.push(make([]int16, 100))
+	u.push(make([]int16, 50)) // channel full: dropped from the live stream, kept for the fallback
+	if got := u.sampleCount(); got != 150 {
+		t.Fatalf("sampleCount = %d, want 150", got)
+	}
+	if got := len(<-u.chunks); got != 100 {
+		t.Fatalf("first chunk = %d samples", got)
+	}
+	u.end(true)
+	u.end(false) // second end is a no-op
+	select {
+	case <-u.finish:
+	default:
+		t.Fatal("finish not signalled")
+	}
+	select {
+	case <-u.cancel:
+		t.Fatal("cancel must not fire after finish")
+	default:
+	}
+}
+
+func TestWrapSpokenInput(t *testing.T) {
+	got := wrapSpokenInput("open the readme")
+	if !strings.Contains(got, "<spoken-input>\nopen the readme\n</spoken-input>") {
+		t.Fatalf("wrapSpokenInput = %q", got)
 	}
 }

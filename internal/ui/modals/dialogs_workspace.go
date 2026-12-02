@@ -335,6 +335,15 @@ func realtimeVoiceOverlay(cx *core.Scope, app *state.AppState) core.Node {
 		if app.VoiceSpeaking.Get() {
 			return locales.VoiceStateSpeaking(cx)
 		}
+		if app.VoiceMuted.Get() {
+			return locales.VoiceStateMuted(cx)
+		}
+		switch app.Speech.Phase.Get() {
+		case state.VoicePhaseTranscribing:
+			return locales.VoiceStateTranscribing(cx)
+		case state.VoicePhaseWaiting:
+			return locales.VoiceStateThinking(cx)
+		}
 		if ag := app.SelectedAgent(); ag != nil && ag.Status == protocol.AgentStatusRunning {
 			return locales.VoiceStateThinking(cx)
 		}
@@ -394,11 +403,16 @@ func realtimeVoiceOverlay(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 							ui.Button{
-								TestID:   "voice-overlay-mute",
-								TextFunc: func() string { return locales.VoiceMuteToggle(cx) },
-								Variant:  ui.ButtonOutline,
-								Size:     ui.SizeSmall,
-								OnPress:  func() { app.VoiceMuted.Update(func(v bool) bool { return !v }) },
+								TestID: "voice-overlay-mute",
+								TextFunc: func() string {
+									if app.VoiceMuted.Get() {
+										return locales.VoiceUnmute(cx)
+									}
+									return locales.VoiceMute(cx)
+								},
+								Variant: ui.ButtonOutline,
+								Size:    ui.SizeSmall,
+								OnPress: func() { app.VoiceMuted.Update(func(v bool) bool { return !v }) },
 							},
 							ui.Button{
 								TestID:   "voice-overlay-end",

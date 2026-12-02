@@ -44,9 +44,11 @@ func For(cx *core.Scope) Messages {
 // its method, for the TSX declarations of the messages
 // (tsx.RegisterMessages).
 var Parameters = map[string][]string{
-	"AgentWorkingFor":     {"duration"},
-	"AgentWorkedFor":      {"duration"},
-	"ComposerQueuedCount": {"count"},
+	"AgentWorkingFor":       {"duration"},
+	"AgentWorkedFor":        {"duration"},
+	"ComposerQueuedCount":   {"count"},
+	"VoiceModelSize":        {"size"},
+	"VoiceModelDownloading": {"percent"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -54,10 +56,12 @@ var Parameters = map[string][]string{
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts               map[string]string
-	AgentWorkingFor     func(duration string) string
-	AgentWorkedFor      func(duration string) string
-	ComposerQueuedCount func(count int) string
+	Texts                 map[string]string
+	AgentWorkingFor       func(duration string) string
+	AgentWorkedFor        func(duration string) string
+	ComposerQueuedCount   func(count int) string
+	VoiceModelSize        func(size string) string
+	VoiceModelDownloading func(percent string) string
 }
 
 var supplied = map[string]Translation{}
@@ -451,6 +455,19 @@ const (
 	textGitIssuesEmpty
 	textGitIssueStartWorktree
 	textGitChecksSendAgent
+	textVoiceMute
+	textVoiceUnmute
+	textVoiceStateMuted
+	textVoiceStateTranscribing
+	textVoiceAssistantToggle
+	textVoiceAssistantProvider
+	textVoiceLanguage
+	textVoiceLocalModels
+	textVoiceModelDownload
+	textVoiceModelRetry
+	textVoiceModelDelete
+	textVoiceModelInstalled
+	textVoiceModelInUse
 	numTexts
 )
 
@@ -844,6 +861,19 @@ var keyOfText = [numTexts]string{
 	"gitIssuesEmpty",
 	"gitIssueStartWorktree",
 	"gitChecksSendAgent",
+	"voiceMute",
+	"voiceUnmute",
+	"voiceStateMuted",
+	"voiceStateTranscribing",
+	"voiceAssistantToggle",
+	"voiceAssistantProvider",
+	"voiceLanguage",
+	"voiceLocalModels",
+	"voiceModelDownload",
+	"voiceModelRetry",
+	"voiceModelDelete",
+	"voiceModelInstalled",
+	"voiceModelInUse",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1234,7 +1264,20 @@ var textsEn = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"No open GitHub issues loaded (requires gh CLI in a GitHub repo)"+
 	"Start Worktree"+
-	"Send Failing Checks to Agent",
+	"Send Failing Checks to Agent"+
+	"Mute"+
+	"Unmute"+
+	"Muted"+
+	"Transcribing…"+
+	"Send voice mode to a voice assistant agent"+
+	"Voice assistant provider"+
+	"Language"+
+	"Local speech models"+
+	"Download"+
+	"Retry"+
+	"Delete"+
+	"Installed"+
+	"In use",
 	[]uint16{
 		4,
 		7,
@@ -1623,6 +1666,19 @@ var textsEn = i18n.NewTexts(""+
 		63,
 		14,
 		28,
+		4,
+		6,
+		5,
+		15,
+		42,
+		24,
+		8,
+		19,
+		8,
+		5,
+		6,
+		9,
+		6,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2013,7 +2069,20 @@ var textsJa = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"GitHub Issue が読み込まれていません（GitHub リポジトリと gh CLI が必要です）"+
 	"Worktree 作成"+
-	"失敗チェックをエージェントに送信",
+	"失敗チェックをエージェントに送信"+
+	"ミュート"+
+	"ミュート解除"+
+	"ミュート中"+
+	"文字起こし中…"+
+	"音声モードを音声アシスタントエージェントに送る"+
+	"音声アシスタントのプロバイダー"+
+	"言語"+
+	"ローカル音声モデル"+
+	"ダウンロード"+
+	"再試行"+
+	"削除"+
+	"インストール済み"+
+	"使用中",
 	[]uint16{
 		4,
 		9,
@@ -2402,6 +2471,19 @@ var textsJa = i18n.NewTexts(""+
 		100,
 		15,
 		48,
+		12,
+		18,
+		15,
+		21,
+		69,
+		45,
+		6,
+		27,
+		18,
+		9,
+		6,
+		24,
+		9,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -2792,7 +2874,20 @@ var textsZhHans = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"暂无已加载的 GitHub Issues（需在 GitHub 仓库中安装 gh CLI）"+
 	"创建 Worktree"+
-	"将失败检查交给智能体修复",
+	"将失败检查交给智能体修复"+
+	"静音"+
+	"取消静音"+
+	"已静音"+
+	"正在转写…"+
+	"语音模式交给语音助手智能体"+
+	"语音助手提供商"+
+	"语言"+
+	"本地语音模型"+
+	"下载"+
+	"重试"+
+	"删除"+
+	"已安装"+
+	"使用中",
 	[]uint16{
 		4,
 		12,
@@ -3181,6 +3276,19 @@ var textsZhHans = i18n.NewTexts(""+
 		74,
 		15,
 		36,
+		6,
+		12,
+		9,
+		15,
+		39,
+		21,
+		6,
+		18,
+		6,
+		6,
+		6,
+		9,
+		9,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -3247,6 +3355,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ComposerQueuedCount != nil {
 		s.ComposerQueuedCount = t.ComposerQueuedCount
+	}
+	if t.VoiceModelSize != nil {
+		s.VoiceModelSize = t.VoiceModelSize
+	}
+	if t.VoiceModelDownloading != nil {
+		s.VoiceModelDownloading = t.VoiceModelDownloading
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -6078,3 +6192,144 @@ func GitChecksSendAgent(cx *core.Scope) string { return For(cx).GitChecksSendAge
 
 // GitChecksSendAgent is the package's GitChecksSendAgent in the language of msgs.
 func (msgs Messages) GitChecksSendAgent() string { return msgs.text(textGitChecksSendAgent) }
+
+// VoiceMute says "Mute"
+// in the language the app shows under cx.
+func VoiceMute(cx *core.Scope) string { return For(cx).VoiceMute() }
+
+// VoiceMute is the package's VoiceMute in the language of msgs.
+func (msgs Messages) VoiceMute() string { return msgs.text(textVoiceMute) }
+
+// VoiceUnmute says "Unmute"
+// in the language the app shows under cx.
+func VoiceUnmute(cx *core.Scope) string { return For(cx).VoiceUnmute() }
+
+// VoiceUnmute is the package's VoiceUnmute in the language of msgs.
+func (msgs Messages) VoiceUnmute() string { return msgs.text(textVoiceUnmute) }
+
+// VoiceStateMuted says "Muted"
+// in the language the app shows under cx.
+func VoiceStateMuted(cx *core.Scope) string { return For(cx).VoiceStateMuted() }
+
+// VoiceStateMuted is the package's VoiceStateMuted in the language of msgs.
+func (msgs Messages) VoiceStateMuted() string { return msgs.text(textVoiceStateMuted) }
+
+// VoiceStateTranscribing says "Transcribing…"
+// in the language the app shows under cx.
+func VoiceStateTranscribing(cx *core.Scope) string { return For(cx).VoiceStateTranscribing() }
+
+// VoiceStateTranscribing is the package's VoiceStateTranscribing in the language of msgs.
+func (msgs Messages) VoiceStateTranscribing() string { return msgs.text(textVoiceStateTranscribing) }
+
+// VoiceAssistantToggle says "Send voice mode to a voice assistant agent"
+// in the language the app shows under cx.
+func VoiceAssistantToggle(cx *core.Scope) string { return For(cx).VoiceAssistantToggle() }
+
+// VoiceAssistantToggle is the package's VoiceAssistantToggle in the language of msgs.
+func (msgs Messages) VoiceAssistantToggle() string { return msgs.text(textVoiceAssistantToggle) }
+
+// VoiceAssistantProvider says "Voice assistant provider"
+// in the language the app shows under cx.
+func VoiceAssistantProvider(cx *core.Scope) string { return For(cx).VoiceAssistantProvider() }
+
+// VoiceAssistantProvider is the package's VoiceAssistantProvider in the language of msgs.
+func (msgs Messages) VoiceAssistantProvider() string { return msgs.text(textVoiceAssistantProvider) }
+
+// VoiceLanguage says "Language"
+// in the language the app shows under cx.
+func VoiceLanguage(cx *core.Scope) string { return For(cx).VoiceLanguage() }
+
+// VoiceLanguage is the package's VoiceLanguage in the language of msgs.
+func (msgs Messages) VoiceLanguage() string { return msgs.text(textVoiceLanguage) }
+
+// VoiceLocalModels says "Local speech models"
+// in the language the app shows under cx.
+func VoiceLocalModels(cx *core.Scope) string { return For(cx).VoiceLocalModels() }
+
+// VoiceLocalModels is the package's VoiceLocalModels in the language of msgs.
+func (msgs Messages) VoiceLocalModels() string { return msgs.text(textVoiceLocalModels) }
+
+// VoiceModelSize says "{size} MB"
+// in the language the app shows under cx.
+func VoiceModelSize(cx *core.Scope, size string) string { return For(cx).VoiceModelSize(size) }
+
+// VoiceModelSize is the package's VoiceModelSize in the language of msgs.
+func (msgs Messages) VoiceModelSize(size string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VoiceModelSize(size))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].VoiceModelSize; f != nil {
+			return f(size)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(size) + " MB"
+		case "ja":
+			return size + " MB"
+		case "zh-Hans":
+			return size + " MB"
+		}
+	}
+}
+
+// VoiceModelDownload says "Download"
+// in the language the app shows under cx.
+func VoiceModelDownload(cx *core.Scope) string { return For(cx).VoiceModelDownload() }
+
+// VoiceModelDownload is the package's VoiceModelDownload in the language of msgs.
+func (msgs Messages) VoiceModelDownload() string { return msgs.text(textVoiceModelDownload) }
+
+// VoiceModelRetry says "Retry"
+// in the language the app shows under cx.
+func VoiceModelRetry(cx *core.Scope) string { return For(cx).VoiceModelRetry() }
+
+// VoiceModelRetry is the package's VoiceModelRetry in the language of msgs.
+func (msgs Messages) VoiceModelRetry() string { return msgs.text(textVoiceModelRetry) }
+
+// VoiceModelDelete says "Delete"
+// in the language the app shows under cx.
+func VoiceModelDelete(cx *core.Scope) string { return For(cx).VoiceModelDelete() }
+
+// VoiceModelDelete is the package's VoiceModelDelete in the language of msgs.
+func (msgs Messages) VoiceModelDelete() string { return msgs.text(textVoiceModelDelete) }
+
+// VoiceModelInstalled says "Installed"
+// in the language the app shows under cx.
+func VoiceModelInstalled(cx *core.Scope) string { return For(cx).VoiceModelInstalled() }
+
+// VoiceModelInstalled is the package's VoiceModelInstalled in the language of msgs.
+func (msgs Messages) VoiceModelInstalled() string { return msgs.text(textVoiceModelInstalled) }
+
+// VoiceModelInUse says "In use"
+// in the language the app shows under cx.
+func VoiceModelInUse(cx *core.Scope) string { return For(cx).VoiceModelInUse() }
+
+// VoiceModelInUse is the package's VoiceModelInUse in the language of msgs.
+func (msgs Messages) VoiceModelInUse() string { return msgs.text(textVoiceModelInUse) }
+
+// VoiceModelDownloading says "Downloading {percent}%"
+// in the language the app shows under cx.
+func VoiceModelDownloading(cx *core.Scope, percent string) string {
+	return For(cx).VoiceModelDownloading(percent)
+}
+
+// VoiceModelDownloading is the package's VoiceModelDownloading in the language of msgs.
+func (msgs Messages) VoiceModelDownloading(percent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VoiceModelDownloading(percent))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].VoiceModelDownloading; f != nil {
+			return f(percent)
+		}
+		switch lang {
+		case "", "en":
+			return "Downloading " + msgs.arg(percent) + "%"
+		case "ja":
+			return "ダウンロード中 " + percent + "%"
+		case "zh-Hans":
+			return "下载中 " + percent + "%"
+		}
+	}
+}
