@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/yldm/kaji/pkg/daemon/usage"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -26,6 +27,7 @@ type recordingSink struct {
 	todos     []protocol.TodoItem
 	notices   []string
 	usage     *protocol.AgentUsage
+	observed  []usage.Observation
 }
 
 func newRecordingSink() *recordingSink {
@@ -68,6 +70,12 @@ func (s *recordingSink) OnNotice(severity, text string) {
 	s.notices = append(s.notices, severity+":"+text)
 }
 
+func (s *recordingSink) OnUsageObserved(obs usage.Observation) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.observed = append(s.observed, obs)
+}
+
 func (s *recordingSink) OnUsage(usage protocol.AgentUsage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -98,6 +106,10 @@ func TestHelperProcess(t *testing.T) {
 		runFakeCodexAppServer()
 	case "opencode":
 		runFakeOpenCodeCLI()
+	case "muse":
+		runFakeMuseServe()
+	case "omp":
+		runFakeOMPServer()
 	}
 	os.Exit(0)
 }
@@ -320,6 +332,17 @@ func runFakeClaudeCLI() {
 		},
 	})
 	_ = enc.Encode(map[string]any{
+		"type": "rate_limit_event",
+		"rate_limit_info": map[string]any{
+			"rateLimitType": "five_hour",
+			"utilization":   0.4213,
+			"resetsAt":      1800000000,
+			"unifiedWindows": map[string]any{
+				"seven_day": map[string]any{"utilization": 0.25, "resetsAt": 1800500000},
+			},
+		},
+	})
+	_ = enc.Encode(map[string]any{
 		"type": "user",
 		"message": map[string]any{
 			"content": []map[string]any{
@@ -408,6 +431,17 @@ func runFakeCodexAppServer() {
 					"jsonrpc": "2.0",
 					"method":  "item/agentMessage/delta",
 					"params":  map[string]any{"delta": outText},
+				})
+				_ = enc.Encode(map[string]any{
+					"jsonrpc": "2.0",
+					"method":  "account/rateLimits/updated",
+					"params": map[string]any{"rateLimits": map[string]any{
+						"limitId":   "codex",
+						"planType":  "pro",
+						"primary":   map[string]any{"usedPercent": 37.0, "windowDurationMins": 300, "resetsAt": 1800000000},
+						"secondary": map[string]any{"usedPercent": 12.0, "windowDurationMins": 10080, "resetsAt": 1800500000},
+						"credits":   map[string]any{"balance": "12.50"},
+					}},
 				})
 				_ = enc.Encode(map[string]any{
 					"jsonrpc": "2.0",

@@ -134,6 +134,8 @@ type AppState struct {
 	CodeSize        *core.Persisted[int]
 	EnterToSend     *core.Persisted[bool]
 	RemoteHostsPref *core.Persisted[string] // JSON-encoded remote HostEntry slice
+	// UsagePinsPref holds the windows pinned to the sidebar usage summary; nil means the default summary windows (see usage.go).
+	UsagePinsPref *core.Persisted[[]UsagePin]
 
 	// Shell & Navigation
 	ActiveNav        *core.Signal[NavSection]
@@ -337,6 +339,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
 		EnterToSend:          core.NewPersisted(cx, "kaji.enterToSend", true, core.PersistOptions{}),
 		RemoteHostsPref:      core.NewPersisted(cx, "kaji.remoteHosts", "", core.PersistOptions{}),
+		UsagePinsPref:        core.NewPersisted(cx, "kaji.usagePins", []UsagePin(nil), core.PersistOptions{}),
 		ActiveNav:            core.NewSignal(cx, NavWorkspace),
 		SidebarOpen:          core.NewSignal(cx, true),
 		ExplorerOpen:         core.NewSignal(cx, true),
@@ -546,6 +549,9 @@ func (s *AppState) bootstrap() {
 		url = launched
 	}
 	if url == "" {
+		url = sameOriginDaemonURL()
+	}
+	if url == "" {
 		url = "ws://127.0.0.1:6767/ws"
 	}
 	s.Scope.Post(func() {
@@ -683,6 +689,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		},
 		OnFileUpdate: func(ev protocol.FileUpdatePayload) {
 			s.Scope.Post(func() { s.applyFileUpdate(ev) })
+		},
+		OnUsageUpdate: func(snap protocol.UsageSnapshot) {
+			s.Scope.Post(func() { s.UpsertUsageSnapshot(snap) })
 		},
 		OnBrowserCommand: func(cmd protocol.BrowserCommand) {
 			s.Scope.Post(func() {

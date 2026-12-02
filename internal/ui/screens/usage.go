@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/theme"
+	"github.com/yldm/kaji/internal/ui/usageview"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -83,7 +84,7 @@ func UsageScreen(cx *core.Scope, app *state.AppState) core.Node {
 												Children: []core.Node{
 													core.Each(app.UsageSnapshots.Get, func(u protocol.UsageSnapshot) string { return u.Provider },
 														func(cx *core.Scope, item func() protocol.UsageSnapshot, _ func() int) core.Node {
-															return usageCard(cx, colors, item)
+															return usageCard(cx, app, colors, item)
 														}),
 												},
 											}
@@ -119,7 +120,7 @@ func usageStatCard(cx *core.Scope, colors ui.Colors, label, value func() string)
 	}
 }
 
-func usageCard(cx *core.Scope, colors ui.Colors, item func() protocol.UsageSnapshot) core.Node {
+func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func() protocol.UsageSnapshot) core.Node {
 	u := item()
 	statusColor := func() core.Color {
 		switch item().Status {
@@ -184,7 +185,11 @@ func usageCard(cx *core.Scope, colors ui.Colors, item func() protocol.UsageSnaps
 				},
 			},
 			core.Show{
-				When: func() bool { return item().UsedPercent > 0 },
+				When: func() bool { return usageview.HasWindows(item()) },
+				Then: func(cx *core.Scope) core.Node { return usageview.Windows(cx, app, item, true) },
+			},
+			core.Show{
+				When: func() bool { return item().UsedPercent > 0 && !usageview.HasWindows(item()) },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						Style: core.Style{Gap: 4},
@@ -209,12 +214,12 @@ func usageCard(cx *core.Scope, colors ui.Colors, item func() protocol.UsageSnaps
 				},
 			},
 			core.Show{
-				When: func() bool { return len(item().Metrics) > 0 },
+				When: func() bool { return len(usageChipMetrics(item())) > 0 },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8},
 						Children: []core.Node{
-							core.Each(func() []protocol.UsageMetric { return item().Metrics }, func(m protocol.UsageMetric) string { return m.Label },
+							core.Each(func() []protocol.UsageMetric { return usageChipMetrics(item()) }, func(m protocol.UsageMetric) string { return m.Label },
 								func(cx *core.Scope, mFn func() protocol.UsageMetric, _ func() int) core.Node {
 									return core.View{
 										Style: core.Style{Padding: core.Symmetric(4, 8), CornerRadius: 6, BorderWidth: 1},
@@ -222,16 +227,7 @@ func usageCard(cx *core.Scope, colors ui.Colors, item func() protocol.UsageSnaps
 											return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 										},
 										Children: []core.Node{
-											ui.Textf(func() string {
-												m := mFn()
-												if m.UsedPercent > 0 {
-													return fmt.Sprintf("%s: %.1f%%", m.Label, m.UsedPercent)
-												}
-												if m.Unit == "usd" {
-													return fmt.Sprintf("%s: $%.4f", m.Label, m.Used)
-												}
-												return fmt.Sprintf("%s: %.0f %s", m.Label, m.Used, m.Unit)
-											}, 11.5, ui.Regular, colors.Text),
+											ui.Textf(func() string { return usageview.FormatMetricValue(mFn()) }, 11.5, ui.Regular, colors.Text),
 										},
 									}
 								}),
@@ -247,4 +243,15 @@ func usageCard(cx *core.Scope, colors ui.Colors, item func() protocol.UsageSnaps
 			},
 		},
 	}
+}
+
+// usageChipMetrics are the metrics shown as chips: counters, spend and balances, and percent metrics of sources that do not report windows.
+func usageChipMetrics(u protocol.UsageSnapshot) []protocol.UsageMetric {
+	var out []protocol.UsageMetric
+	for _, m := range u.Metrics {
+		if !state.IsUsageWindow(m) {
+			out = append(out, m)
+		}
+	}
+	return out
 }

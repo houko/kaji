@@ -34,6 +34,10 @@ type ACPProviderSpec struct {
 	Models         []protocol.AgentModelDefinition
 	// ForceJSONRPC selects ACP JSON-RPC regardless of argv (plugin-registered ACP providers).
 	ForceJSONRPC bool
+	// ToolCall rewrites a vendor's tool call into the name and detail Kaji shows; nil keeps the generic mapping (see acp_transformers.go).
+	ToolCall func(call ACPToolCall, previous *ACPToolCall) (string, *protocol.ToolCallDetail)
+	// Notification handles a vendor notification the ACP client does not know and reports whether it did.
+	Notification func(method string, params json.RawMessage, sink EventSink) bool
 }
 
 // ACPProvider runs an Agent Client Protocol (JSON-RPC 2.0 over stdio) coding agent subprocess,
@@ -182,6 +186,8 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 		stateMu   sync.Mutex
 		state     acpSessionState
 		usage     protocol.AgentUsage
+		toolCalls = make(map[string]*ACPToolCall)
+		mcpNames  = sortedKeys(req.McpServers)
 	)
 	sendJSON := func(v any) error {
 		b, err := json.Marshal(v)
@@ -266,7 +272,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 			// Server-initiated notification or RPC request
 			switch msg.Method {
 			case "session/update":
-				p.handleACPUpdate(msg.Params, sink, &result, seenTools)
+				p.handleACPUpdate(msg.Params, sink, &result, seenTools, toolCalls, mcpNames)
 				p.handleACPSessionUpdate(msg.Params, sink, &stateMu, &state, &usage)
 			case "session/request_permission":
 				go p.handleACPPermission(ctx, msg.ID, msg.Params, req, sendJSON)
@@ -277,6 +283,9 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 			case "terminal/create", "terminal/output", "terminal/wait_for_exit", "terminal/kill", "terminal/release":
 				go terminals.handle(msg.Method, msg.ID, msg.Params)
 			default:
+				if len(msg.ID) == 0 && p.spec.Notification != nil && p.spec.Notification(msg.Method, msg.Params, sink) {
+					continue
+				}
 				if len(msg.ID) > 0 {
 					_ = sendJSON(map[string]any{
 						"jsonrpc": "2.0",
@@ -405,7 +414,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	return result, nil
 }
 
-func (p *ACPProvider) handleACPUpdate(raw json.RawMessage, sink EventSink, result *TurnResult, seenTools map[string]bool) {
+func (p *ACPProvider) handleACPUpdate(raw json.RawMessage, sink EventSink, result *TurnResult, seenTools map[string]bool, toolCalls map[string]*ACPToolCall, mcpNames []string) {
 	var params struct {
 		Update map[string]any `json:"update"`
 	}
@@ -440,9 +449,22 @@ func (p *ACPProvider) handleACPUpdate(raw json.RawMessage, sink EventSink, resul
 		if callID == "" {
 			callID = title
 		}
+		name := title
+		if p.spec.ToolCall != nil {
+			prev := toolCalls[callID]
+			call := mergeACPToolCall(u, prev)
+			call.MCPServers = mcpNames
+			toolCalls[callID] = &call
+			if n, d := p.spec.ToolCall(call, prev); d != nil {
+				detail = d
+				if n != "" {
+					name = n
+				}
+			}
+		}
 		if !seenTools[callID] {
 			seenTools[callID] = true
-			sink.OnToolCallStart(callID, title, detail)
+			sink.OnToolCallStart(callID, name, detail)
 		}
 		switch statusStr {
 		case "completed":

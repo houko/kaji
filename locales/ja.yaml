@@ -1622,3 +1622,23 @@ toolGroupAnd:
   message: および
 turnSummaryDetails:
   message: ターンの詳細を表示
+usageResetsIn:
+  message: "{duration}後にリセット"
+usageResettingNow:
+  message: まもなくリセット
+usageRunsOutAt:
+  message: "{time}に上限到達の見込み"
+usageMayHaveRunOut:
+  message: 上限に達した可能性があります
+usageLimitReached:
+  message: 上限に達しました
+usageDurationDaysHours:
+  message: "{days}日{hours}時間"
+usageDurationHoursMinutes:
+  message: "{hours}時間{minutes}分"
+usageDurationMinutes:
+  message: "{minutes}分"
+usagePinWindow:
+  message: "{window}をサイドバーに固定"
+usageUnpinWindow:
+  message: "{window}のサイドバー固定を解除"

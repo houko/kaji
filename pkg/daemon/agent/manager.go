@@ -58,6 +58,8 @@ type Manager struct {
 	orch      *orchestration
 	bg        backgroundWorkStore
 	lifecycle LifecycleHooks
+	// usageObserver receives account usage providers observe mid-turn (see usage_observer.go).
+	usageObserver usageObserverFunc
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {

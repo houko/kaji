@@ -67,6 +67,8 @@ type EventHandlers struct {
 
 	// OnBrowserAutomation receives browser_* tool commands for a client registered as a browser host.
 	OnBrowserAutomation func(protocol.BrowserAutomationRequest)
+	// OnUsageUpdate receives one provider's usage snapshot after a running agent observed newer account usage.
+	OnUsageUpdate func(protocol.UsageSnapshot)
 }
 
 type pendingRPC struct {
@@ -548,6 +550,13 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 			var req protocol.BrowserAutomationRequest
 			if json.Unmarshal(sm.Data, &req) == nil {
 				c.handlers.OnBrowserAutomation(req)
+			}
+		}
+	case protocol.MsgUsageUpdateEvent:
+		if c.handlers.OnUsageUpdate != nil {
+			var snap protocol.UsageSnapshot
+			if json.Unmarshal(sm.Data, &snap) == nil {
+				c.handlers.OnUsageUpdate(snap)
 			}
 		}
 	default:

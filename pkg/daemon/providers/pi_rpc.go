@@ -33,6 +33,8 @@ type PiRPCProviderSpec struct {
 	InstallCommand string
 	SessionDirName string // e.g. ".pi" or ".omp"
 	Models         []protocol.AgentModelDefinition
+	// Extension adds a harness's own events and tools on top of the Pi protocol, one instance per turn (OMP: omp.go).
+	Extension func() piRPCExtension
 }
 
 // PiRPCProvider speaks Pi / OMP's native JSONL-RPC protocol over stdio (`--mode rpc`).
@@ -161,7 +163,13 @@ func (p *PiRPCProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 		resMu     sync.Mutex
 		turnDone  = make(chan error, 1)
 		seenTools = make(map[string]bool)
+		toolArgs  = make(map[string]map[string]any)
+		ext       piRPCExtension
 	)
+	if p.spec.Extension != nil {
+		ext = p.spec.Extension()
+		defer ext.close()
+	}
 
 	sendJSON := func(v any) error {
 		b, err := json.Marshal(v)
@@ -212,6 +220,8 @@ func (p *PiRPCProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 		}
 	}
 
+	extSession := &piRPCSession{ctx: ctx, req: req, sink: sink, call: call, send: sendJSON}
+
 	readDone := make(chan struct{})
 	go func() {
 		defer close(readDone)
@@ -253,6 +263,9 @@ func (p *PiRPCProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 				continue
 			}
 
+			if ext != nil && ext.handleEvent(extSession, typ, raw) {
+				continue
+			}
 			switch typ {
 			case "message_update":
 				ev, _ := raw["assistantMessageEvent"].(map[string]any)
@@ -309,6 +322,12 @@ func (p *PiRPCProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 					callID = toolName
 				}
 				detail := normalizeToolDetail(toolName, argsMap)
+				if ext != nil {
+					if d := ext.toolDetail(callID, toolName, argsMap, nil); d != nil {
+						detail = d
+					}
+				}
+				toolArgs[callID] = argsMap
 				seenTools[callID] = true
 				sink.OnToolCallStart(callID, toolName, detail)
 			case "tool_execution_update":
@@ -329,6 +348,12 @@ func (p *PiRPCProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 				detail := &protocol.ToolCallDetail{
 					Type:   protocol.ToolDetailPlainText,
 					Output: stringifyToolContent(raw["result"]),
+				}
+				if ext != nil {
+					if d := ext.toolDetail(callID, toolName, toolArgs[callID], raw["result"]); d != nil {
+						detail = d
+					}
+					ext.toolEnd(extSession, callID, toolName, toolArgs[callID], raw["result"])
 				}
 				if !seenTools[callID] {
 					seenTools[callID] = true
@@ -386,6 +411,10 @@ func (p *PiRPCProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 				resMu.Unlock()
 			}
 		}
+	}
+
+	if ext != nil {
+		ext.start(extSession)
 	}
 
 	// 2. Apply explicit model / thinking level if requested.

@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/theme"
+	"github.com/yldm/kaji/internal/ui/usageview"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -733,6 +734,12 @@ func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 							metricRow(func() string { return locales.ContextEstCost(cx) }, func() string { return fmt.Sprintf("$%.4f", usageOf().TotalCostUSD) }),
 						},
 					},
+					usageview.AgentAccountUsage(cx, app, func() string {
+						if ag := app.SelectedAgent(); ag != nil {
+							return ag.Provider
+						}
+						return ""
+					}),
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, AlignItems: core.AlignCenter},
 						Children: []core.Node{

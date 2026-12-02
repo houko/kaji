@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/yldm/kaji/pkg/daemon/usage"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -153,6 +154,9 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 		}
 		typ, _ := ev["type"].(string)
 		switch typ {
+		case "rate_limit_event":
+			// Claude Code reports account utilization once per query after its first API response; it is the only usage a turn reports without spending the usage endpoint's rate limit.
+			observeUsage(sink, usage.Observation{Provider: "claude", Windows: readClaudeRateLimitUsage(ev["rate_limit_info"])})
 		case "assistant":
 			msg, _ := ev["message"].(map[string]any)
 			content, _ := msg["content"].([]any)

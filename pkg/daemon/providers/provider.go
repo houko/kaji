@@ -160,6 +160,7 @@ func builtinProvider(kind string, conf protocol.ProviderUserConf) Provider {
 			DocsURL:        "https://github.com/can1357/oh-my-pi",
 			InstallCommand: "npm install -g @oh-my-pi/omp",
 			SessionDirName: ".omp",
+			Extension:      newOMPExtension,
 			Models: []protocol.AgentModelDefinition{
 				{Provider: "omp", ID: "default", Label: "OMP Default", IsDefault: true, IsSelectable: true},
 			},

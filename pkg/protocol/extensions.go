@@ -254,6 +254,14 @@ type UsageMetric struct {
 	Unit        string  `json:"unit,omitempty"`
 	UsedPercent float64 `json:"usedPercent,omitempty"`
 	ResetAt     string  `json:"resetAt,omitempty"`
+	// ID is the stable window or balance identity ("five_hour", "weekly", "credits") used to merge live observations and to pin windows.
+	ID string `json:"id,omitempty"`
+	// ShortLabel names the window where space is tight ("5h", "wk").
+	ShortLabel string `json:"shortLabel,omitempty"`
+	// DurationSeconds is the full length of the quota window when known; the app forecasts pace from it.
+	DurationSeconds int64 `json:"durationSeconds,omitempty"`
+	// Summary marks windows shown in the sidebar usage summary until the user pins windows of their own.
+	Summary bool `json:"summary,omitempty"`
 }
 
 type UsageSnapshot struct {

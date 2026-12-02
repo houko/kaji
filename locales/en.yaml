@@ -1631,3 +1631,23 @@ toolGroupAnd:
   message: and
 turnSummaryDetails:
   message: View turn details
+usageResetsIn:
+  message: "Resets in {duration}"
+usageResettingNow:
+  message: Resetting now
+usageRunsOutAt:
+  message: "Runs out {time}"
+usageMayHaveRunOut:
+  message: May have run out
+usageLimitReached:
+  message: Limit reached
+usageDurationDaysHours:
+  message: "{days}d {hours}h"
+usageDurationHoursMinutes:
+  message: "{hours}h {minutes}m"
+usageDurationMinutes:
+  message: "{minutes}m"
+usagePinWindow:
+  message: "Pin {window} to the sidebar"
+usageUnpinWindow:
+  message: "Unpin {window} from the sidebar"

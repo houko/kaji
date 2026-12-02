@@ -57,6 +57,7 @@ type Service struct {
 	cacheTTL     time.Duration
 	httpCli      *http.Client
 	external     func(context.Context) []protocol.UsageSnapshot
+	binaries     func(name string) string
 }
 
 func NewService(st *store.Store) *Service {
@@ -107,17 +108,23 @@ func (s *Service) Snapshot(ctx context.Context, forceRefresh bool) []protocol.Us
 	type collector struct {
 		pluginID string
 		fn       func(context.Context) protocol.UsageSnapshot
+		// timeout overrides the default 5s bound, for sources that start a local host.
+		timeout time.Duration
 	}
 	collectors := []collector{
-		{"claude-usage-source", func(c context.Context) protocol.UsageSnapshot { return s.probeClaude(c, localByProv["claude"]) }},
-		{"codex-usage-source", func(c context.Context) protocol.UsageSnapshot { return s.probeCodex(c, localByProv["codex"]) }},
-		{"cursor-usage-source", func(c context.Context) protocol.UsageSnapshot { return s.probeCursor(c, localByProv["cursor"]) }},
-		{"kimi-usage-source", func(c context.Context) protocol.UsageSnapshot { return s.probeKimi(c, localByProv["kimi"]) }},
-		{"opencode-go-usage-source", func(c context.Context) protocol.UsageSnapshot { return s.probeOpenCodeGo(c, localByProv["opencode"]) }},
-		{"openrouter-host-usage-source", func(c context.Context) protocol.UsageSnapshot { return s.probeOpenRouter(c, localByProv["openrouter"]) }},
-		{"grok-usage-source", func(c context.Context) protocol.UsageSnapshot { return s.probeGrok(c, localByProv["grok"]) }},
-		{"minimax-usage-source", func(c context.Context) protocol.UsageSnapshot { return s.probeMiniMax(c, localByProv["minimax"]) }},
-		{"zai-usage-source", func(c context.Context) protocol.UsageSnapshot { return s.probeZAI(c, localByProv["zai"]) }},
+		{pluginID: "claude-usage-source", fn: func(c context.Context) protocol.UsageSnapshot { return s.probeClaude(c, localByProv["claude"]) }},
+		{pluginID: "codex-usage-source", fn: func(c context.Context) protocol.UsageSnapshot { return s.probeCodex(c, localByProv["codex"]) }},
+		{pluginID: "cursor-usage-source", fn: func(c context.Context) protocol.UsageSnapshot { return s.probeCursor(c, localByProv["cursor"]) }},
+		{pluginID: "kimi-usage-source", fn: func(c context.Context) protocol.UsageSnapshot { return s.probeKimi(c, localByProv["kimi"]) }},
+		{pluginID: "opencode-go-usage-source", fn: func(c context.Context) protocol.UsageSnapshot { return s.probeOpenCodeGo(c, localByProv["opencode"]) }},
+		{pluginID: "openrouter-host-usage-source", fn: func(c context.Context) protocol.UsageSnapshot { return s.probeOpenRouter(c, localByProv["openrouter"]) }},
+		{pluginID: "grok-usage-source", fn: func(c context.Context) protocol.UsageSnapshot { return s.probeGrok(c, localByProv["grok"]) }},
+		{pluginID: "minimax-usage-source", fn: func(c context.Context) protocol.UsageSnapshot { return s.probeMiniMax(c, localByProv["minimax"]) }},
+		{pluginID: "zai-usage-source", fn: func(c context.Context) protocol.UsageSnapshot { return s.probeZAI(c, localByProv["zai"]) }},
+		{pluginID: "muse-provider", fn: func(c context.Context) protocol.UsageSnapshot { return s.probeMuse(c, localByProv["muse"]) }, timeout: 10 * time.Second},
+		{pluginID: "antigravity-provider", fn: func(c context.Context) protocol.UsageSnapshot {
+			return s.probeAntigravity(c, localByProv["antigravity"], forceRefresh)
+		}, timeout: 10 * time.Second},
 	}
 
 	var active []collector
@@ -131,12 +138,16 @@ func (s *Service) Snapshot(ctx context.Context, forceRefresh bool) []protocol.Us
 	var wg sync.WaitGroup
 	for i, col := range active {
 		wg.Add(1)
-		go func(idx int, fn func(context.Context) protocol.UsageSnapshot) {
+		go func(idx int, col collector) {
 			defer wg.Done()
-			pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			timeout := col.timeout
+			if timeout == 0 {
+				timeout = 5 * time.Second
+			}
+			pctx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
-			results[idx] = fn(pctx)
-		}(i, col.fn)
+			results[idx] = col.fn(pctx)
+		}(i, col)
 	}
 	wg.Wait()
 
@@ -277,16 +288,24 @@ func (s *Service) probeClaude(ctx context.Context, agg localAgg) protocol.UsageS
 			snap.UsedPercent = raw.FiveHour.Utilization
 			snap.ResetAt = raw.FiveHour.ResetsAt
 			snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
-				Label:       "5-hour window",
-				UsedPercent: raw.FiveHour.Utilization,
-				ResetAt:     raw.FiveHour.ResetsAt,
+				ID:              "five_hour",
+				Label:           "5-hour window",
+				ShortLabel:      "5h",
+				UsedPercent:     raw.FiveHour.Utilization,
+				ResetAt:         raw.FiveHour.ResetsAt,
+				DurationSeconds: 5 * 3600,
+				Summary:         true,
 			})
 		}
 		if raw.SevenDay != nil {
 			snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
-				Label:       "7-day window",
-				UsedPercent: raw.SevenDay.Utilization,
-				ResetAt:     raw.SevenDay.ResetsAt,
+				ID:              "weekly",
+				Label:           "7-day window",
+				ShortLabel:      "wk",
+				UsedPercent:     raw.SevenDay.Utilization,
+				ResetAt:         raw.SevenDay.ResetsAt,
+				DurationSeconds: 7 * 86400,
+				Summary:         true,
 			})
 		}
 	}
@@ -345,14 +364,8 @@ func (s *Service) probeCodex(ctx context.Context, agg localAgg) protocol.UsageSn
 	var raw struct {
 		PlanType  string `json:"plan_type"`
 		RateLimit *struct {
-			PrimaryWindow *struct {
-				UsedPercent float64 `json:"used_percent"`
-				ResetAt     int64   `json:"reset_at"`
-			} `json:"primary_window"`
-			SecondaryWindow *struct {
-				UsedPercent float64 `json:"used_percent"`
-				ResetAt     int64   `json:"reset_at"`
-			} `json:"secondary_window"`
+			PrimaryWindow   *codexWindow `json:"primary_window"`
+			SecondaryWindow *codexWindow `json:"secondary_window"`
 		} `json:"rate_limit"`
 		Credits *struct {
 			Balance float64 `json:"balance"`
@@ -370,29 +383,47 @@ func (s *Service) probeCodex(ctx context.Context, agg localAgg) protocol.UsageSn
 			snap.UsedPercent = pw.UsedPercent
 			resetStr := unixToISO(pw.ResetAt)
 			snap.ResetAt = resetStr
-			snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
-				Label:       "Primary window",
-				UsedPercent: pw.UsedPercent,
-				ResetAt:     resetStr,
-			})
+			snap.Metrics = append(snap.Metrics, pw.metric(true))
 		}
 		if raw.RateLimit != nil && raw.RateLimit.SecondaryWindow != nil {
 			sw := raw.RateLimit.SecondaryWindow
-			snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
-				Label:       "Weekly window",
-				UsedPercent: sw.UsedPercent,
-				ResetAt:     unixToISO(sw.ResetAt),
-			})
+			snap.Metrics = append(snap.Metrics, sw.metric(false))
 		}
 		if raw.Credits != nil && raw.Credits.Balance > 0 {
 			snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
+				ID:    "credits",
 				Label: "Credits balance",
 				Used:  raw.Credits.Balance,
-				Unit:  "usd",
+				Unit:  "credits",
 			})
 		}
 	}
 	return snap
+}
+
+// codexWindow is one rate-limit slot of the ChatGPT wham/usage response.
+type codexWindow struct {
+	UsedPercent        float64 `json:"used_percent"`
+	ResetAt            int64   `json:"reset_at"`
+	LimitWindowSeconds int64   `json:"limit_window_seconds"`
+}
+
+// metric names the slot by its reported length; Codex does not always report one, and a slot without it is only an unknown limit, never evidence of a five-hour or weekly period.
+func (w codexWindow) metric(primary bool) protocol.UsageMetric {
+	unknown := WindowName{ID: "unknown_secondary", Label: "Secondary limit"}
+	if primary {
+		unknown = WindowName{ID: "unknown_primary", Label: "Primary limit"}
+	}
+	name := ReportedWindow(w.LimitWindowSeconds, unknown, "", "")
+	return protocol.UsageMetric{
+		ID:              name.ID,
+		Label:           name.Label,
+		ShortLabel:      name.ShortLabel,
+		UsedPercent:     w.UsedPercent,
+		ResetAt:         unixToISO(w.ResetAt),
+		DurationSeconds: w.LimitWindowSeconds,
+		Summary:         true,
+	}
 }
 
 func (s *Service) probeCursor(ctx context.Context, agg localAgg) protocol.UsageSnapshot {

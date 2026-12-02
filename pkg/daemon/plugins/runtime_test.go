@@ -17,6 +17,7 @@ import (
 	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/yldm/kaji/pkg/daemon/providers"
 	"github.com/yldm/kaji/pkg/daemon/store"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -675,5 +676,36 @@ func TestDuplicateRepliesDoNotBlockReadLoop(t *testing.T) {
 	}
 	if r := <-ch; string(r.output) != "0" {
 		t.Fatalf("expected the first reply to win, got %s", r.output)
+	}
+}
+
+func TestSyncProvidersRegistersMuseOverMSP(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	m := NewManager(st)
+	m.SeedBuiltins()
+	reg := providers.NewRegistry(protocol.DaemonConfig{})
+
+	if _, err := m.SetEnabled("muse-provider", true); err != nil {
+		t.Fatal(err)
+	}
+	m.SyncProviders(reg, protocol.DaemonConfig{})
+	p, ok := reg.Get("muse")
+	if !ok {
+		t.Fatal("muse provider not registered")
+	}
+	if _, isMuse := p.(*providers.MuseProvider); !isMuse {
+		t.Fatalf("muse must speak MSP, got %T", p)
+	}
+
+	if _, err := m.SetEnabled("muse-provider", false); err != nil {
+		t.Fatal(err)
+	}
+	m.SyncProviders(reg, protocol.DaemonConfig{})
+	if _, ok := reg.Get("muse"); ok {
+		t.Fatal("disabling the plugin must unregister muse")
 	}
 }
