@@ -200,6 +200,8 @@ type ScriptConfig struct {
 	AutoStart   bool              `json:"autoStart,omitempty"`
 	HealthURL   string            `json:"healthUrl,omitempty"`
 	ServicePort int               `json:"servicePort,omitempty"`
+	// Type is "service" for long-running servers (health-probed, exported to peers) or "script" (default).
+	Type string `json:"type,omitempty"`
 }
 
 // ScriptStatus tracks a running workspace script.
@@ -215,6 +217,8 @@ type ScriptStatus struct {
 	ExitCode    *int       `json:"exitCode,omitempty"`
 	OutputTail  string     `json:"outputTail,omitempty"`
 	StartedAt   *time.Time `json:"startedAt,omitempty"`
+	// Health is the TCP probe state of a running service: "pending" | "healthy" | "unhealthy" (empty when not running).
+	Health string `json:"health,omitempty"`
 }
 
 // Schedule defines a cron-based scheduled coding agent task.
@@ -235,6 +239,22 @@ type Schedule struct {
 	LastStatus  string     `json:"lastStatus,omitempty"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	UpdatedAt   time.Time  `json:"updatedAt"`
+	// EveryMs runs the schedule at a fixed interval instead of Cron when > 0.
+	EveryMs int64 `json:"everyMs,omitempty"`
+	// Timezone is the IANA zone Cron is evaluated in (empty means the daemon's local zone).
+	Timezone string `json:"timezone,omitempty"`
+	// TargetAgentID makes each run prompt this existing agent instead of creating a new one (heartbeat).
+	TargetAgentID  string `json:"targetAgentId,omitempty"`
+	ThinkingOption string `json:"thinkingOption,omitempty"`
+	// Isolation controls where new-agent runs execute: "" reuses WorkspaceID/Cwd, "local" or "worktree" create a workspace per run.
+	Isolation string `json:"isolation,omitempty"`
+	// ArchiveOnFinish archives each run's agent (and its per-run workspace) when the run ends.
+	ArchiveOnFinish bool       `json:"archiveOnFinish,omitempty"`
+	MaxRuns         int        `json:"maxRuns,omitempty"`
+	ExpiresAt       *time.Time `json:"expiresAt,omitempty"`
+	RunCount        int        `json:"runCount,omitempty"`
+	// Completed is terminal: set when MaxRuns or ExpiresAt is reached or the target agent is gone.
+	Completed bool `json:"completed,omitempty"`
 }
 
 // ScheduleRun records one execution of a scheduled agent.
@@ -247,6 +267,10 @@ type ScheduleRun struct {
 	Error      string     `json:"error,omitempty"`
 	StartedAt  time.Time  `json:"startedAt"`
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+
+	// Per-run workspace for isolated schedules, and whether the run was triggered manually.
+	WorkspaceID string `json:"workspaceId,omitempty"`
+	Manual      bool   `json:"manual,omitempty"`
 }
 
 // PluginManifest describes an installed Kaji/Paseo plugin.

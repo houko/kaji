@@ -13,6 +13,7 @@ import (
 	"github.com/yldm/kaji/pkg/daemon/agent"
 	"github.com/yldm/kaji/pkg/daemon/git"
 	"github.com/yldm/kaji/pkg/daemon/profiles"
+	"github.com/yldm/kaji/pkg/daemon/schedule"
 	"github.com/yldm/kaji/pkg/daemon/store"
 	"github.com/yldm/kaji/pkg/daemon/workflows"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -23,6 +24,7 @@ type ExtendedDeps struct {
 	Profiles    *profiles.Manager
 	Workflows   *workflows.Engine
 	ExecBrowser func(ctx context.Context, cmd protocol.BrowserCommand) (protocol.BrowserCommandResult, error)
+	Schedules   *schedule.Runner
 }
 
 // Server exposes Kaji's built-in agent-to-agent orchestration & browser automation tools over MCP Streamable HTTP.
@@ -293,6 +295,10 @@ func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service, ext ...E
 		}
 		return jsonTextResult(res), nil, nil
 	})
+
+	if deps.Schedules != nil {
+		registerScheduleTools(srv, deps.Schedules)
+	}
 
 	handler := sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server {
 		return srv
