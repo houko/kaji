@@ -42,6 +42,8 @@ type EventHandlers struct {
 	OnWorkflowUpdate  func(protocol.WorkflowRun)
 	OnBrowserCommand  func(protocol.BrowserCommand)
 	OnDisconnect      func(err error)
+	// OnTerminalAttention receives terminal_attention_required: a terminal's agent finished a turn or waits for input.
+	OnTerminalAttention func(protocol.TerminalAttentionEvent)
 }
 
 type pendingRPC struct {
@@ -466,6 +468,13 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 			var cmd protocol.BrowserCommand
 			if json.Unmarshal(sm.Data, &cmd) == nil {
 				c.handlers.OnBrowserCommand(cmd)
+			}
+		}
+	case protocol.MsgTerminalAttentionEvent:
+		if c.handlers.OnTerminalAttention != nil {
+			var ev protocol.TerminalAttentionEvent
+			if json.Unmarshal(sm.Data, &ev) == nil {
+				c.handlers.OnTerminalAttention(ev)
 			}
 		}
 	}

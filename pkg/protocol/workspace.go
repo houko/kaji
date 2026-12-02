@@ -188,6 +188,12 @@ type TerminalInfo struct {
 	Busy        bool      `json:"busy,omitempty"`
 	ExitCode    *int      `json:"exitCode,omitempty"`
 	CreatedAt   time.Time `json:"createdAt"`
+	// Activity is what an agent in the terminal reported through its hooks; nil when unknown.
+	Activity *TerminalActivity `json:"activity,omitempty"`
+	// CommandRunning reports that the shell runs a command (OSC 633 C until D), when its shell integration is loaded.
+	CommandRunning bool `json:"commandRunning,omitempty"`
+	// ProfileID is the terminal profile the terminal was launched from.
+	ProfileID string `json:"profileId,omitempty"`
 }
 
 // ScriptConfig defines a workspace setup or service script (from kaji.yaml / paseo.json).
@@ -294,6 +300,8 @@ type DaemonConfig struct {
 	ServeWebUI       bool                        `json:"serveWebUi" yaml:"serve_web_ui"`
 	InjectKajiTools  bool                        `json:"injectKajiTools" yaml:"inject_kaji_tools"`
 	AutoArchiveMerge bool                        `json:"autoArchiveOnMerge" yaml:"auto_archive_on_merge"`
+	// EnableTerminalAgentHooks installs Kaji's activity hooks into Claude Code, Codex and OpenCode configs so agents in terminals report working, finished and needs-input.
+	EnableTerminalAgentHooks bool `json:"enableTerminalAgentHooks" yaml:"enable_terminal_agent_hooks"`
 }
 
 // ProviderUserConf stores per-provider enablement and binary overrides.

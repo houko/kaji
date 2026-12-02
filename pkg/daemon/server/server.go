@@ -239,6 +239,8 @@ func Start(opts Options) (*Daemon, error) {
 	mux.HandleFunc("/relay/ws", d.handleRelayWS)
 	mux.HandleFunc("/health", d.handleHealth)
 	mux.HandleFunc("/hooks/activity", d.handleHookActivity)
+	mux.HandleFunc(terminalActivityPath, d.handleTerminalActivity)
+	d.setupTerminalActivity()
 	mux.Handle("/mcp/agents", d.authMiddleware(d.mcp))
 	if opts.WebUIHandler != nil {
 		mux.Handle("/", opts.WebUIHandler)
@@ -1363,12 +1365,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgTerminalKillResp, sm.RequestID, map[string]bool{"killed": err == nil}, err)
 
 	case protocol.MsgTerminalCaptureReq:
-		var req struct {
-			TerminalID string `json:"terminalId"`
-		}
+		var req protocol.TerminalCaptureRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		out, err := d.terminals.Capture(req.TerminalID)
-		d.sendSessionReply(client, protocol.MsgTerminalCaptureResp, sm.RequestID, map[string]string{"output": out}, err)
+		res, err := d.terminals.CaptureLines(req)
+		d.sendSessionReply(client, protocol.MsgTerminalCaptureResp, sm.RequestID, res, err)
 
 	// --- Scripts ---
 	case protocol.MsgScriptListReq:
@@ -1495,11 +1495,15 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, nil, err)
 			return
 		}
+		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			passHash := c.PasswordHash
 			*c = next
 			c.PasswordHash = passHash
 		})
+		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
+			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
+		}
 		if err == nil {
 			d.providers = providers.NewRegistry(saved)
 			d.plugins.SyncProviders(d.providers, saved)

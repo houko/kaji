@@ -45,6 +45,30 @@ type WorkerOptions struct {
 type workerMeta struct {
 	Info       protocol.TerminalInfo `json:"info"`
 	SocketPath string                `json:"socketPath"`
+	workerState
+}
+
+// workerState is what a restarted daemon needs of a detached terminal beyond its info.
+type workerState struct {
+	// Token authenticates the activity reports of the agent hooks in the terminal, whose environment keeps it across daemon restarts.
+	Token       string `json:"token,omitempty"`
+	ManualTitle bool   `json:"manualTitle,omitempty"`
+}
+
+// updateWorkerMeta rewrites a detached worker's metadata file with fn's changes.
+func updateWorkerMeta(metaPath string, fn func(meta *workerMeta)) {
+	b, err := os.ReadFile(metaPath)
+	if err != nil {
+		return
+	}
+	var meta workerMeta
+	if json.Unmarshal(b, &meta) != nil {
+		return
+	}
+	fn(&meta)
+	if out, err := json.Marshal(meta); err == nil {
+		_ = writeFileAtomic(metaPath, out, 0o600)
+	}
 }
 
 func writeFrame(w io.Writer, kind byte, payload []byte) error {
@@ -119,6 +143,11 @@ func RunWorker(opts WorkerOptions) error {
 		exited     bool
 		exitCode   int
 	)
+	// The worker's emulator gives a reattaching daemon the screen as it is rather than raw output cut at the scrollback bound.
+	emu := newScreenEmulator(opts.Cols, opts.Rows)
+	if emu != nil {
+		defer emu.Close()
+	}
 
 	sendToConn := func(c net.Conn, kind byte, payload []byte) {
 		if c == nil {
@@ -143,6 +172,9 @@ func RunWorker(opts WorkerOptions) error {
 				scrollback.Write(chunk)
 				if scrollback.Len() > maxScrollbackBytes {
 					scrollback.Next(scrollback.Len() - maxScrollbackBytes)
+				}
+				if emu != nil {
+					emu.Feed(chunk)
 				}
 				c := activeConn
 				mu.Unlock()
@@ -176,7 +208,13 @@ func RunWorker(opts WorkerOptions) error {
 				_ = activeConn.Close()
 			}
 			activeConn = conn
-			snap := append([]byte(nil), scrollback.Bytes()...)
+			var snap []byte
+			if emu != nil {
+				snap = emu.Snapshot()
+			}
+			if snap == nil {
+				snap = append([]byte(nil), scrollback.Bytes()...)
+			}
 			isExited := exited
 			code := exitCode
 			mu.Unlock()
@@ -214,6 +252,11 @@ func RunWorker(opts WorkerOptions) error {
 							r := int(binary.BigEndian.Uint16(payload[0:2]))
 							co := int(binary.BigEndian.Uint16(payload[2:4]))
 							_ = proc.Resize(r, co)
+							if emu != nil {
+								mu.Lock()
+								emu.Resize(co, r)
+								mu.Unlock()
+							}
 						}
 					case frameKill:
 						_ = proc.Kill()
@@ -283,8 +326,9 @@ func dialWorkerProcess(socketPath, metaPath, shell string) (*ptyProcess, error) 
 	}()
 
 	return &ptyProcess{
-		Shell: shell,
-		RW:    wc,
+		Shell:    shell,
+		RW:       wc,
+		MetaPath: metaPath,
 		Resize: func(rows, cols int) error {
 			if rows <= 0 || cols <= 0 {
 				return nil
@@ -343,7 +387,7 @@ func (wc *workerClientRW) Close() error {
 	return nil
 }
 
-func spawnDetachedWorker(workerBin string, workerBaseArgs []string, stateDir string, info protocol.TerminalInfo, args, env []string) (*ptyProcess, error) {
+func spawnDetachedWorker(workerBin string, workerBaseArgs []string, stateDir string, info protocol.TerminalInfo, args, env []string, state workerState) (*ptyProcess, error) {
 	termDir := filepath.Join(stateDir, "terminals")
 	if err := os.MkdirAll(termDir, 0o755); err != nil {
 		return nil, err
@@ -355,7 +399,7 @@ func spawnDetachedWorker(workerBin string, workerBaseArgs []string, stateDir str
 	}
 	metaPath := filepath.Join(termDir, info.ID+".json")
 
-	meta := workerMeta{Info: info, SocketPath: sockPath}
+	meta := workerMeta{Info: info, SocketPath: sockPath, workerState: state}
 	if b, err := json.Marshal(meta); err == nil {
 		_ = os.WriteFile(metaPath, b, 0o600)
 	}
@@ -370,6 +414,9 @@ func spawnDetachedWorker(workerBin string, workerBaseArgs []string, stateDir str
 	)
 	if info.Shell != "" {
 		cmdArgs = append(cmdArgs, "--shell", info.Shell)
+	}
+	for _, a := range args {
+		cmdArgs = append(cmdArgs, "--arg", a)
 	}
 	cmd := exec.Command(workerBin, cmdArgs...)
 	cmd.Dir = info.Cwd
@@ -444,17 +491,16 @@ func (m *Manager) RestoreDetached() int {
 		}
 		info := meta.Info
 		info.Active = true
+		info.Activity = nil
+		info.Busy = false
+		info.CommandRunning = false
 		if info.Slot >= m.nextSlot {
 			m.nextSlot = info.Slot + 1
 			if m.nextSlot == 0 {
 				m.nextSlot = 1
 			}
 		}
-		s := &session{
-			info: info,
-			proc: proc,
-			subs: make(map[string]Subscriber),
-		}
+		s := m.newSession(info, proc, meta.Token, meta.ManualTitle)
 		m.sessions[info.ID] = s
 		m.mu.Unlock()
 
