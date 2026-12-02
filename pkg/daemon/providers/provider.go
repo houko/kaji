@@ -338,8 +338,21 @@ func appendAttachmentsToPrompt(prompt string, attachments []protocol.AgentAttach
 	}
 	var b strings.Builder
 	b.WriteString(prompt)
-	b.WriteString("\n\n<attachments>\n")
+	// Forge issues and change requests carry their content inline, so they render as text blocks instead of file references.
+	var files []protocol.AgentAttachment
 	for _, a := range attachments {
+		if protocol.IsForgeAttachment(a) {
+			b.WriteString("\n\n")
+			b.WriteString(protocol.RenderForgeAttachment(a))
+			continue
+		}
+		files = append(files, a)
+	}
+	if len(files) == 0 {
+		return b.String()
+	}
+	b.WriteString("\n\n<attachments>\n")
+	for _, a := range files {
 		name := a.Name
 		if name == "" {
 			name = a.Path

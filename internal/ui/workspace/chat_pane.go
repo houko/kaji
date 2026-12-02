@@ -777,7 +777,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 								OnPaste:         app.AttachPasted,
 								State:           convState,
 								Draft:           app.ComposerDraft.Get,
-								OnDraftChange:   app.ComposerDraft.Set,
+								OnDraftChange:   app.UpdateComposerDraft,
 								Label:           locales.ComposerPlaceholder(cx),
 								PlaceholderFunc: func() string { return locales.ComposerPlaceholder(cx) },
 								SendLabel:       locales.AgentSend(cx),
@@ -790,10 +790,19 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 									return core.View{
 										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Padding: core.Symmetric(4, 8)},
 										Children: []core.Node{
-											core.Each(app.PendingAttachments.Get, func(a protocol.AgentAttachment) string { return a.Path },
+											core.Each(app.PendingAttachments.Get, state.AttachmentKey,
 												func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
 													att := item()
+													icon, label, testID := lucide.Paperclip, att.Name, ""
+													if protocol.IsForgeAttachment(att) {
+														icon, label = lucide.CircleDot, state.ForgeAttachmentLabel(att)
+														if att.Type == protocol.AttachmentForgeChangeRequest {
+															icon = lucide.GitPullRequest
+														}
+														testID = "composer-forge-attachment-" + strings.ReplaceAll(state.AttachmentKey(att), ":", "-")
+													}
 													return core.View{
+														TestID: testID,
 														Style: core.Style{
 															Direction:    core.Row,
 															AlignItems:   core.AlignCenter,
@@ -806,13 +815,13 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 															return core.Style{Background: colors.Inset(), BorderColor: colors.Border()}
 														},
 														Children: []core.Node{
-															ui.Icon(lucide.Paperclip, 11, colors.Muted),
-															core.Text{Content: att.Name, MaxLines: 1, Style: core.Style{FontSize: 11.5}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
+															ui.Icon(icon, 11, colors.Muted),
+															core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 															ui.IconButton{
 																Icon:    lucide.X,
 																Size:    16,
 																Label:   "Remove attachment",
-																OnPress: func() { app.RemoveAttachment(att.Path) },
+																OnPress: func() { app.RemovePendingAttachment(att) },
 															},
 														},
 													}
@@ -966,9 +975,26 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 									Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Margin: core.Edges{Top: 6}},
 									Children: []core.Node{
 										core.Each(func() []protocol.AgentAttachment { return itemFn().Item.Attachments },
-											func(a protocol.AgentAttachment) string { return a.Path + a.Name },
+											func(a protocol.AgentAttachment) string { return state.AttachmentKey(a) + a.Name },
 											func(cx *core.Scope, aFn func() protocol.AgentAttachment, _ func() int) core.Node {
 												att := aFn()
+												if protocol.IsForgeAttachment(att) {
+													icon := lucide.CircleDot
+													if att.Type == protocol.AttachmentForgeChangeRequest {
+														icon = lucide.GitPullRequest
+													}
+													return ui.Button{
+														Text:    state.ForgeAttachmentLabel(att),
+														Icon:    icon,
+														Variant: ui.ButtonOutline,
+														Size:    ui.SizeSmall,
+														OnPress: func() {
+															if att.URL != "" {
+																cx.OpenURL(att.URL, nil)
+															}
+														},
+													}
+												}
 												return ui.Button{
 													Text:    nonEmpty(att.Name, filepath.Base(att.Path)),
 													Icon:    lucide.Paperclip,
@@ -1521,6 +1547,12 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 
+					// Forge issue / change request picker, shown when origin is on a recognized forge.
+					core.Show{
+						When: func() bool { return app.CurrentForge() != nil },
+						Then: func(cx *core.Scope) core.Node { return composerForgeMenu(cx, app) },
+					},
+
 					// Provider compact trigger menu
 					ui.Menu{
 						Open:         provOpen.Get,
@@ -1823,4 +1855,59 @@ func nonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+// composerForgeMenu lists the workspace forge's open issues and change requests and attaches the chosen one to the prompt (Paseo's composer "Issues and PRs" context picker).
+func composerForgeMenu(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	open := core.NewSignal(cx, false)
+	fc := app.ForgeComposer
+	return ui.Menu{
+		TestID:    "btn-attach-forge",
+		LabelFunc: func() string { return locales.ComposerAttachForge(cx) },
+		Open:      open.Get,
+		OnOpenChange: func(o bool, _ base.Reason) {
+			open.Set(o)
+			if o {
+				app.RefreshForgeItems()
+			}
+		},
+		Face: core.View{
+			Style: core.Style{Width: core.Pt(26), Height: core.Pt(26), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
+			Children: []core.Node{
+				ui.Icon(lucide.GitPullRequest, 14, colors.Muted),
+			},
+		},
+		Children: []core.Node{
+			core.Show{
+				When: func() bool { return fc.Loading.Get() && len(fc.Items.Get()) == 0 },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.MenuItem{TextFunc: func() string { return locales.ComposerForgeLoading(cx) }, Disabled: func() bool { return true }}
+				},
+			},
+			core.Show{
+				When: func() bool { return !fc.Loading.Get() && len(fc.Items.Get()) == 0 },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.MenuItem{TextFunc: func() string { return locales.ComposerForgeEmpty(cx) }, Disabled: func() bool { return true }}
+				},
+			},
+			core.Each(fc.Items.Get, func(it protocol.ForgeItem) string { return it.Kind + ":" + strconv.Itoa(it.Number) },
+				func(cx *core.Scope, item func() protocol.ForgeItem, _ func() int) core.Node {
+					it := item()
+					icon := lucide.CircleDot
+					if it.Kind == protocol.ForgeItemChangeRequest {
+						icon = lucide.GitPullRequest
+					}
+					return ui.MenuItem{
+						TestID: "forge-item-" + it.Kind + "-" + strconv.Itoa(it.Number),
+						Text:   state.ForgeItemLabel(it),
+						Icon:   icon,
+						OnSelect: func() {
+							open.Set(false)
+							app.AttachForgeItem(it)
+						},
+					}
+				}),
+		},
+	}
 }

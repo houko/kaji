@@ -90,7 +90,8 @@ type CheckoutStatus struct {
 	Deletions     int              `json:"deletions,omitempty"`
 	PullRequest   *PullRequestInfo `json:"pullRequest,omitempty"`
 	UpdatedAt     time.Time        `json:"updatedAt"`
-	HeadSHA       string           `json:"headSha,omitempty"`
+	// Forge describes the forge hosting the origin remote, when one is recognized.
+	Forge *ForgeInfo `json:"forge,omitempty"`
 }
 
 // CheckoutDiffMode selects what a diff compares against.
@@ -139,9 +140,11 @@ type CICheck struct {
 	Status     string `json:"status"`     // "queued" | "in_progress" | "completed"
 	Conclusion string `json:"conclusion"` // "success" | "failure" | "neutral" | "cancelled" | "skipped" | ""
 	URL        string `json:"url,omitempty"`
+	// Traits are forge-neutral refinements of Status/Conclusion such as "manual", "action_required", and "warning" (see ForgeCheckTrait*).
+	Traits []string `json:"traits,omitempty"`
 }
 
-// PullRequestInfo describes an associated GitHub pull request.
+// PullRequestInfo describes the change request (GitHub/Gitea pull request, GitLab merge request) associated with a checkout.
 type PullRequestInfo struct {
 	Number     int       `json:"number"`
 	Title      string    `json:"title"`
@@ -156,7 +159,10 @@ type PullRequestInfo struct {
 	AutoMerge  bool      `json:"autoMerge,omitempty"`
 	Checks     []CICheck `json:"checks,omitempty"`
 	UpdatedAt  time.Time `json:"updatedAt,omitempty"`
-	HeadSHA    string    `json:"headSha,omitempty"`
+	// Forge is the brand id of the forge that owns the change request ("github", "gitlab", "gitea", "forgejo", "codeberg").
+	Forge string `json:"forge,omitempty"`
+	// ProjectPath is the owner/name (or GitLab group/subgroup/name) path that owns the change request number.
+	ProjectPath string `json:"projectPath,omitempty"`
 }
 
 // FileEntry describes a file or directory inside a workspace.

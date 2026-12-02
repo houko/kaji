@@ -270,10 +270,8 @@ type AppState struct {
 	BrowserDesignMode    *core.Signal[bool]
 	BrowserPickedElement *core.Signal[*BrowserElementPick]
 
-	// Connected hosts: sessions on the active daemon and workspaces of the other saved hosts
-	ConnectedClients *core.Signal[[]protocol.ConnectedClient]
-	RemoteWorkspaces *core.Signal[[]HostWorkspace]
-	hostExt          hostExtState
+	// Forge issue / change request attachments for the composer.
+	ForgeComposer *ForgeComposerState
 
 	// Per-agent timelines & live PTY sessions
 	mu             sync.Mutex
@@ -427,7 +425,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		attachingTerms:      make(map[string]bool),
 		Lifecycle:           newDaemonLifecycle(cx),
 	}
-	s.DiffIgnoreWhitespace = core.NewSignal(cx, false)
+	s.ForgeComposer = newForgeComposerState(cx)
 
 	// Hydrate persisted remote hosts beside the local host.
 	if opts.InitialAppearance != "" {
