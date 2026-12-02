@@ -163,6 +163,10 @@ func TestWorktreeLifecycleSetupGateTeardownAndRestore(t *testing.T) {
 	if parts := strings.Split(string(envOut), "|"); len(parts) != 3 || parts[0] != "feat/cart" || parts[1] != repo || parts[2] == "" {
 		t.Fatalf("unexpected setup runtime env %q", envOut)
 	}
+	// The runtime env reaches processes but stays out of the user-editable workspace env.
+	if envResp, err := cl.GetWorkspaceEnv(ctx, ws.ID); err != nil || envResp.Env["PASEO_WORKTREE_PATH"] != "" {
+		t.Fatalf("workspace env editor must not list runtime env: %+v err=%v", envResp, err)
+	}
 	projects, _ := cl.ListProjects(ctx)
 	for _, p := range projects {
 		if p.ID == proj.ID && len(p.AllowedSetupHashes) != 1 {

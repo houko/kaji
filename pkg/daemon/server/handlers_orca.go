@@ -201,13 +201,6 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 
 func (d *Daemon) mergedWorkspaceEnv(workspaceID, cwd string) map[string]string {
 	merged := make(map[string]string)
-	if workspaceID != "" {
-		if ws, ok, _ := d.store.GetWorkspace(workspaceID); ok {
-			for k, v := range d.worktreeRuntimeEnv(ws) {
-				merged[k] = v
-			}
-		}
-	}
 	if cwd == "" && workspaceID != "" {
 		if ws, ok, _ := d.store.GetWorkspace(workspaceID); ok {
 			cwd = ws.Cwd

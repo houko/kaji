@@ -5,7 +5,6 @@ package worktree
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
@@ -325,12 +324,4 @@ func (p *Progress) Detail() protocol.WorktreeSetupDetail {
 		d.Commands = append(d.Commands, c)
 	}
 	return d
-}
-
-// FormatDuration renders a short human duration for logs and CLI output.
-func FormatDuration(d time.Duration) string {
-	if d < time.Second {
-		return fmt.Sprintf("%dms", d.Milliseconds())
-	}
-	return d.Round(100 * time.Millisecond).String()
 }

@@ -1298,7 +1298,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 				}
 			}
 		}
-		if wsEnv := d.mergedWorkspaceEnv(req.WorkspaceID, req.Cwd); len(wsEnv) > 0 {
+		if wsEnv := d.workspaceProcessEnv(req.WorkspaceID, req.Cwd); len(wsEnv) > 0 {
 			if profile == nil {
 				profile = &protocol.TerminalProfile{}
 			}
@@ -1370,7 +1370,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			ScriptID    string `json:"scriptId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		st, err := d.scripts.StartWithEnv(req.WorkspaceID, req.Cwd, req.ScriptID, d.mergedWorkspaceEnv(req.WorkspaceID, req.Cwd))
+		st, err := d.scripts.StartWithEnv(req.WorkspaceID, req.Cwd, req.ScriptID, d.workspaceProcessEnv(req.WorkspaceID, req.Cwd))
 		d.sendSessionReply(client, protocol.MsgScriptStartResp, sm.RequestID, st, err)
 
 	case protocol.MsgScriptStopReq:

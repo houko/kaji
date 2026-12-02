@@ -106,6 +106,22 @@ func (d *Daemon) worktreeRuntimeEnv(ws protocol.Workspace) map[string]string {
 	return worktree.RuntimeEnv(d.worktreeSourceCheckout(ws), ws.Cwd, ws.Branch, ws.WorktreePort)
 }
 
+// workspaceProcessEnv is the environment for processes the daemon starts in a workspace (terminals, scripts, lifecycle commands): the worktree runtime env, overridden by the user's .env and workspace variables. The runtime env stays out of the workspace env editor.
+func (d *Daemon) workspaceProcessEnv(workspaceID, cwd string) map[string]string {
+	env := make(map[string]string)
+	if workspaceID != "" {
+		if ws, ok, _ := d.store.GetWorkspace(workspaceID); ok {
+			for k, v := range d.worktreeRuntimeEnv(ws) {
+				env[k] = v
+			}
+		}
+	}
+	for k, v := range d.mergedWorkspaceEnv(workspaceID, cwd) {
+		env[k] = v
+	}
+	return env
+}
+
 // worktreeSourceCheckout is the repository root a worktree workspace was created from.
 func (d *Daemon) worktreeSourceCheckout(ws protocol.Workspace) string {
 	if ws.OriginalWorkDir != "" {
@@ -270,7 +286,7 @@ func (d *Daemon) runWorkspaceSetup(ctx context.Context, ws protocol.Workspace, p
 			commands = []string{proj.WorktreeSetup}
 		}
 	}
-	env := d.mergedWorkspaceEnv(ws.ID, ws.Cwd)
+	env := d.workspaceProcessEnv(ws.ID, ws.Cwd)
 	throttle := &setupThrottle{publish: func() {
 		d.publishSetupSnapshot(ws.ID, protocol.WorkspaceSetupSnapshot{Status: protocol.SetupRunning, Detail: progress.Detail()})
 	}}
@@ -486,7 +502,7 @@ func (d *Daemon) runWorktreeTeardown(ctx context.Context, ws protocol.Workspace,
 	}
 	tctx, cancel := context.WithTimeout(ctx, cfg.TeardownTimeout)
 	defer cancel()
-	_, err = worktree.Run(tctx, worktree.RunOptions{Commands: cfg.Teardown, Cwd: ws.Cwd, Env: d.mergedWorkspaceEnv(ws.ID, ws.Cwd)})
+	_, err = worktree.Run(tctx, worktree.RunOptions{Commands: cfg.Teardown, Cwd: ws.Cwd, Env: d.workspaceProcessEnv(ws.ID, ws.Cwd)})
 	return err == nil
 }
 
