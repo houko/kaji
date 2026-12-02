@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -96,103 +97,168 @@ func newCloneCmd() *cobra.Command {
 	return cmd
 }
 
-func newHeartbeatCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "heartbeat", Short: "Manage recurring agent heartbeats"}
+// heartbeatAgentID resolves the agent a heartbeat targets: --agent, else KAJI_AGENT_ID of the calling agent.
+func heartbeatAgentID(flagAgent string) (string, error) {
+	if id := strings.TrimSpace(flagAgent); id != "" {
+		return id, nil
+	}
+	if id := strings.TrimSpace(os.Getenv("KAJI_AGENT_ID")); id != "" {
+		return id, nil
+	}
+	return "", errors.New("--agent is required outside a Kaji agent (KAJI_AGENT_ID is not set)")
+}
 
-	var cronExpr, cwd, provider, name string
+func requireOwnedHeartbeat(ctx context.Context, cl *client.Client, id, agentID string) (protocol.Schedule, error) {
+	sc, err := findSchedule(ctx, cl, id)
+	if err != nil {
+		return sc, err
+	}
+	if !sc.TargetsAgent() || sc.TargetAgentID != agentID {
+		return sc, fmt.Errorf("heartbeat %s does not belong to agent %s", id, agentID)
+	}
+	return sc, nil
+}
+
+func newHeartbeatCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "heartbeat", Short: "Manage recurring prompts sent to an existing agent"}
+
+	var cadence scheduleCadenceFlags
+	var agentFlag, name, expiresIn string
+	var maxRuns int
 	createCmd := &cobra.Command{
 		Use:   "create <prompt>",
-		Short: "Create a recurring heartbeat schedule",
+		Short: "Create a heartbeat that re-prompts an agent on a cadence",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if cwd == "" {
-				cwd, _ = os.Getwd()
+			agentID, err := heartbeatAgentID(agentFlag)
+			if err != nil {
+				return err
 			}
 			if name == "" {
 				name = "Heartbeat"
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			cl, err := dialClient(ctx, client.EventHandlers{})
-			if err != nil {
+			sc := protocol.Schedule{Name: name, Prompt: strings.Join(args, " "), TargetAgentID: agentID}
+			if err := cadence.apply(&sc, true); err != nil {
 				return err
 			}
-			defer cl.Close()
-			sc, err := cl.CreateSchedule(ctx, protocol.Schedule{
-				Name:        name,
-				Cron:        cronExpr,
-				Cwd:         cwd,
-				Provider:    provider,
-				Prompt:      strings.Join(args, " "),
-				IsHeartbeat: true,
+			if maxRuns < 0 {
+				return errors.New("--max-runs must be a positive integer")
+			}
+			sc.MaxRuns = maxRuns
+			if expiresIn != "" {
+				exp, err := parseExpiresIn(expiresIn)
+				if err != nil {
+					return err
+				}
+				sc.ExpiresAt = exp
+			}
+			return withScheduleClient(func(ctx context.Context, cl *client.Client) error {
+				saved, err := cl.CreateSchedule(ctx, sc)
+				if err != nil {
+					return err
+				}
+				printOutput(saved, func() { fmt.Printf("Created heartbeat %s (%s)\n", saved.ID, saved.CadenceLabel()) })
+				return nil
 			})
-			if err != nil {
-				return err
-			}
-			printOutput(sc, func() { fmt.Printf("Created heartbeat %s (%s)\n", sc.ID, sc.Cron) })
-			return nil
 		},
 	}
-	createCmd.Flags().StringVar(&cronExpr, "cron", "*/30 * * * *", "Cron expression")
-	createCmd.Flags().StringVar(&cwd, "cwd", "", "Working directory")
-	createCmd.Flags().StringVar(&provider, "provider", "demo", "Agent provider")
+	cadence.register(createCmd)
+	createCmd.Flags().StringVar(&agentFlag, "agent", "", "Target agent ID (default: $KAJI_AGENT_ID)")
 	createCmd.Flags().StringVar(&name, "name", "", "Heartbeat name")
+	createCmd.Flags().IntVar(&maxRuns, "max-runs", 0, "Complete the heartbeat after this many runs")
+	createCmd.Flags().StringVar(&expiresIn, "expires-in", "", "Complete the heartbeat after this duration (e.g. 2h)")
 
+	var updCadence scheduleCadenceFlags
+	var updAgent string
+	updateCmd := &cobra.Command{
+		Use:   "update <id>",
+		Short: "Change a heartbeat's cadence",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			agentID, err := heartbeatAgentID(updAgent)
+			if err != nil {
+				return err
+			}
+			return withScheduleClient(func(ctx context.Context, cl *client.Client) error {
+				sc, err := requireOwnedHeartbeat(ctx, cl, args[0], agentID)
+				if err != nil {
+					return err
+				}
+				if err := updCadence.apply(&sc, true); err != nil {
+					return err
+				}
+				saved, err := cl.UpdateSchedule(ctx, sc)
+				if err != nil {
+					return err
+				}
+				printOutput(saved, func() { fmt.Printf("Updated heartbeat %s (%s)\n", saved.ID, saved.CadenceLabel()) })
+				return nil
+			})
+		},
+	}
+	updCadence.register(updateCmd)
+	updateCmd.Flags().StringVar(&updAgent, "agent", "", "Owning agent ID (default: $KAJI_AGENT_ID)")
+
+	var lsAgent string
 	lsCmd := &cobra.Command{
 		Use:   "ls",
 		Short: "List heartbeats",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			cl, err := dialClient(ctx, client.EventHandlers{})
-			if err != nil {
-				return err
-			}
-			defer cl.Close()
-			list, err := cl.ListSchedules(ctx)
-			if err != nil {
-				return err
-			}
-			var out []protocol.Schedule
-			for _, s := range list {
-				if s.IsHeartbeat {
-					out = append(out, s)
+			return withScheduleClient(func(ctx context.Context, cl *client.Client) error {
+				list, err := cl.ListSchedules(ctx)
+				if err != nil {
+					return err
 				}
-			}
-			printOutput(out, func() {
-				if len(out) == 0 {
-					fmt.Println("No heartbeats configured.")
-					return
+				filter := strings.TrimSpace(lsAgent)
+				if filter == "" {
+					filter = strings.TrimSpace(os.Getenv("KAJI_AGENT_ID"))
 				}
-				for _, s := range out {
-					fmt.Printf("%-14s %-16s %s\n", s.ID, s.Cron, s.Name)
+				var out []protocol.Schedule
+				for _, s := range list {
+					if s.TargetsAgent() && (filter == "" || s.TargetAgentID == filter) {
+						out = append(out, s)
+					}
 				}
+				printOutput(out, func() {
+					if len(out) == 0 {
+						fmt.Println("No heartbeats configured.")
+						return
+					}
+					for _, s := range out {
+						printScheduleRow(s)
+					}
+				})
+				return nil
 			})
-			return nil
 		},
 	}
+	lsCmd.Flags().StringVar(&lsAgent, "agent", "", "Only heartbeats for this agent (default: $KAJI_AGENT_ID when set)")
 
+	var delAgent string
 	delCmd := &cobra.Command{
 		Use:   "delete <id>",
 		Short: "Delete a heartbeat",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			cl, err := dialClient(ctx, client.EventHandlers{})
+			agentID, err := heartbeatAgentID(delAgent)
 			if err != nil {
 				return err
 			}
-			defer cl.Close()
-			if err := cl.DeleteSchedule(ctx, args[0]); err != nil {
-				return err
-			}
-			fmt.Printf("Deleted heartbeat %s\n", args[0])
-			return nil
+			return withScheduleClient(func(ctx context.Context, cl *client.Client) error {
+				if _, err := requireOwnedHeartbeat(ctx, cl, args[0], agentID); err != nil {
+					return err
+				}
+				if err := cl.DeleteSchedule(ctx, args[0]); err != nil {
+					return err
+				}
+				fmt.Printf("Deleted heartbeat %s\n", args[0])
+				return nil
+			})
 		},
 	}
+	delCmd.Flags().StringVar(&delAgent, "agent", "", "Owning agent ID (default: $KAJI_AGENT_ID)")
 
-	cmd.AddCommand(createCmd, lsCmd, delCmd)
+	cmd.AddCommand(createCmd, updateCmd, lsCmd, delCmd)
 	return cmd
 }
 
