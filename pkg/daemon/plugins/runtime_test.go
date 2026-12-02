@@ -584,3 +584,21 @@ func TestScriptHooksRespectGlobalSwitch(t *testing.T) {
 		t.Fatalf("expected refusal naming the plugin, got %v", err)
 	}
 }
+
+func TestScaffoldWritesInstallablePlugin(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "My-Plugin")
+	files, err := Scaffold(dir, "")
+	if err != nil || len(files) != 2 {
+		t.Fatalf("scaffold: %v %v", files, err)
+	}
+	m, err := loadManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.ID != "my-plugin" || m.Server == nil || strings.Join(m.Server.Command, " ") != "node server.mjs" || len(m.Panels) != 1 || len(m.Buttons) != 1 || len(m.Settings) != 1 {
+		t.Fatalf("unexpected scaffold manifest: %+v", m)
+	}
+	if _, err := Scaffold(dir, ""); err == nil {
+		t.Fatal("scaffold must not overwrite existing files")
+	}
+}
