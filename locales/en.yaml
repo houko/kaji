@@ -780,3 +780,57 @@ gitIssueStartWorktree:
   message: Start Worktree
 gitChecksSendAgent:
   message: Send Failing Checks to Agent
+trackTasksTitle:
+  message: "Tasks"
+trackTasksProgress:
+  message: "{completed}/{total} tasks"
+backgroundWorkTitle:
+  message: "Background work"
+backgroundWorkPill:
+  message: "{count, plural, one {# background task} other {# background tasks}}"
+backgroundWorkShell:
+  message: "Shell"
+backgroundWorkMonitor:
+  message: "Monitor"
+backgroundWorkHeartbeat:
+  message: "Heartbeat"
+backgroundWorkOther:
+  message: "Background"
+backgroundWorkStop:
+  message: "Stop"
+backgroundWorkStopping:
+  message: "Stopping…"
+subagentsPill:
+  message: "{count, plural, one {# subagent} other {# subagents}}"
+subagentsRunning:
+  message: "{count} running"
+subagentsArchiveFinished:
+  message: "Archive finished"
+subagentOpen:
+  message: "Open"
+subagentArchive:
+  message: "Archive"
+subagentDismiss:
+  message: "Dismiss"
+subagentDetach:
+  message: "Detach"
+subagentDetachTitle:
+  message: "Detach subagent?"
+subagentDetachMessage:
+  message: "{title} will leave this track and continue as a standalone agent."
+subagentParent:
+  message: "Parent agent"
+subagentStatusRunning:
+  message: "Running"
+subagentStatusIdle:
+  message: "Idle"
+subagentStatusCompleted:
+  message: "Completed"
+subagentStatusFailed:
+  message: "Failed"
+subagentStatusCanceled:
+  message: "Canceled"
+subagentTranscriptEmpty:
+  message: "No activity yet"
+toolOpenSubagent:
+  message: "Open subagent transcript"

@@ -471,96 +471,8 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 				},
 			},
 
-			// Subagent parent/children navigation bar
-			core.Show{
-				When: func() bool {
-					ag := app.SelectedAgent()
-					if ag == nil {
-						return false
-					}
-					if ag.ParentAgentID != "" {
-						return true
-					}
-					for _, a := range app.Agents.Get() {
-						if a.ParentAgentID == ag.ID && !a.Archived {
-							return true
-						}
-					}
-					return false
-				},
-				Then: func(cx *core.Scope) core.Node {
-					subagents := func() []protocol.AgentSnapshot {
-						ag := app.SelectedAgent()
-						if ag == nil {
-							return nil
-						}
-						var out []protocol.AgentSnapshot
-						for _, a := range app.Agents.Get() {
-							if a.ParentAgentID == ag.ID && !a.Archived {
-								out = append(out, a)
-							}
-						}
-						return out
-					}
-					return core.View{
-						TestID: "subagents-bar",
-						Style: core.Style{
-							Direction:  core.Row,
-							AlignItems: core.AlignCenter,
-							Gap:        6,
-							Padding:    core.Symmetric(5, 12),
-							Borders:    core.Edges{Bottom: 1},
-							Wrap:       core.Wrap,
-							FlexShrink: core.NoShrink,
-						},
-						StyleFunc: func() core.Style {
-							return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-						},
-						Children: []core.Node{
-							core.Show{
-								When: func() bool {
-									ag := app.SelectedAgent()
-									return ag != nil && ag.ParentAgentID != ""
-								},
-								Then: func(cx *core.Scope) core.Node {
-									return ui.Button{
-										Text:    "Parent agent",
-										Icon:    lucide.ArrowLeft,
-										Variant: ui.ButtonGhost,
-										Size:    ui.SizeSmall,
-										OnPress: func() {
-											if ag := app.SelectedAgent(); ag != nil && ag.ParentAgentID != "" {
-												app.SelectAgent(ag.ParentAgentID)
-											}
-										},
-									}
-								},
-							},
-							core.Show{
-								When: func() bool { return len(subagents()) > 0 },
-								Then: func(cx *core.Scope) core.Node {
-									return core.View{
-										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap},
-										Children: []core.Node{
-											ui.Icon(lucide.GitBranch, 12, colors.Muted),
-											ui.Text("Subagents:", 11.5, ui.Medium, colors.Muted),
-											core.Each(subagents, func(a protocol.AgentSnapshot) string { return a.ID },
-												func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
-													return ui.Button{
-														TextFunc: func() string { return item().Title + " (" + string(item().Status) + ")" },
-														Variant:  ui.ButtonOutline,
-														Size:     ui.SizeSmall,
-														OnPress:  func() { app.SelectAgent(item().ID) },
-													}
-												}),
-										},
-									}
-								},
-							},
-						},
-					}
-				},
-			},
+			// Child agents link back to their parent and can detach; the parent's subagents live in the composer track.
+			subagentParentCallout(cx, app),
 
 			// Conversation viewport
 			core.View{
@@ -702,6 +614,8 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 					Gap:        6,
 				},
 				Children: []core.Node{
+					// Composer tracks: latest task list, background work, and subagents
+					composerTracks(cx, app, activeTimeline.Get),
 					// Paseo-style floating diff stats pill (+N -M) right above composer when repo has changes
 					core.Show{
 						When: func() bool {
@@ -1126,6 +1040,23 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 							Children: []core.Node{
 								ui.Badge{
 									TextFunc: func() string { return string(itemFn().Item.ToolStatus) },
+								},
+								core.Show{
+									When: func() bool { return providerSubagentFor(app, itemFn()) != "" },
+									Then: func(cx *core.Scope) core.Node {
+										return ui.IconButton{
+											TestID:    "tool-open-subagent",
+											Icon:      lucide.Workflow,
+											Size:      22,
+											LabelFunc: func() string { return locales.ToolOpenSubagent(cx) },
+											OnPress: func() {
+												r := itemFn()
+												if id := providerSubagentFor(app, r); id != "" {
+													app.OpenSubagentTranscript(r.AgentID, id)
+												}
+											},
+										}
+									},
 								},
 								ui.IconButton{
 									TestID:    "tool-inspect-" + strings.ToLower(row.Item.ToolName),
