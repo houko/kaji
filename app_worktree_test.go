@@ -117,6 +117,7 @@ func TestKajiWorktreeLifecycleVisualAcceptance(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(created.Workspace.Cwd, "paseo.json")); err != nil {
 		t.Fatalf("expected the worktree to be restored: %v", err)
 	}
+	app.WaitFor("id:explorer-file-paseo.json", 5*time.Second)
 	app.Settle()
 	app.Screenshot("after-05-worktree-restored")
 }
