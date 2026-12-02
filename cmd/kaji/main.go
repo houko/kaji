@@ -500,6 +500,7 @@ func readTimelineHistory(ctx context.Context, cl *client.Client, agentID string,
 func newAgentCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "agent", Short: "Agent management commands"}
 	cmd.AddCommand(newListAgentsCmd("ls"), newRunCmd(), newSendCmd(), newStopCmd(), newWaitCmd(), newLogsCmd())
+	cmd.AddCommand(newAgentBackgroundCmd(), newAgentSubagentsCmd())
 	return cmd
 }
 

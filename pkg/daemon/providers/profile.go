@@ -333,6 +333,22 @@ func (p *profileProvider) SupportsSteering() bool {
 	return ok && sp.SupportsSteering()
 }
 
+// StopBackgroundWork forwards a background work stop to the base provider; the agent manager checks for it on the registered (wrapped) provider.
+func (p *profileProvider) StopBackgroundWork(ctx context.Context, agentID, itemID string) error {
+	st, ok := p.base.(BackgroundWorkStopper)
+	if !ok {
+		return fmt.Errorf("provider %q cannot stop background work", p.id)
+	}
+	return st.StopBackgroundWork(ctx, agentID, itemID)
+}
+
+// CloseSession releases the base provider's long-lived per-agent session, if it keeps one.
+func (p *profileProvider) CloseSession(agentID string) {
+	if c, ok := p.base.(SessionCloser); ok {
+		c.CloseSession(agentID)
+	}
+}
+
 // RewindConversation forwards a native rewind to the base provider with this profile's launch override.
 func (p *profileProvider) RewindConversation(ctx context.Context, req RewindRequest) (*protocol.AgentPersistenceHandle, error) {
 	rw, ok := p.base.(ConversationRewinder)
