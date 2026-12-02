@@ -369,11 +369,29 @@ func (p *pluginProcess) handle(msg processMessage) {
 		if ch == nil {
 			return
 		}
+		reply := processReply{output: msg.Output}
 		if msg.Type == "error" {
-			ch <- processReply{err: errors.New(msg.Error)}
-		} else {
-			ch <- processReply{output: msg.Output}
+			reply = processReply{err: errors.New(msg.Error)}
 		}
+		// Non-blocking: a duplicate reply for the same request must not stall the read loop, which also serves every other request.
+		select {
+		case ch <- reply:
+		default:
+			p.logs.add("kaji", "ignored duplicate reply for "+msg.RequestID)
+		}
+	case "hooks.changed", "worktree_manager.changed", "tunnel_providers.changed":
+		// Paseo plugins re-register these contributions at runtime without re-sending ready.
+		p.mu.Lock()
+		switch msg.Type {
+		case "hooks.changed":
+			p.contrib.Hooks = msg.Hooks
+		case "worktree_manager.changed":
+			p.contrib.WorktreeManager = msg.WorktreeManager
+		case "tunnel_providers.changed":
+			p.contrib.TunnelProviders = msg.TunnelProviders
+		}
+		p.mu.Unlock()
+		p.mgr.contributionsChanged()
 	case "subscription.event":
 		p.mgr.subscriptionEvent(p.pluginID, msg.SubscriptionID, msg.Event)
 	case "subscription.closed":

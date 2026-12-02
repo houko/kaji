@@ -36,17 +36,22 @@ type Manager struct {
 	notify  *notificationLimiter
 	// providerIDs are the provider IDs currently registered from plugin processes.
 	providerIDs map[string]bool
+	// starting marks plugins whose process is between spawn and ready; stopGen counts stops per plugin so a start that raced a stop discards its process.
+	starting map[string]bool
+	stopGen  map[string]int
 }
 
 func NewManager(st *store.Store) *Manager {
 	return &Manager{
-		store:   st,
-		procs:   make(map[string]*pluginProcess),
-		logs:    make(map[string]*logRing),
-		subs:    make(map[string]subscription),
-		tunnels: make(map[string]tunnelExposure),
-		tools:   newToolRegistry(),
-		notify:  newNotificationLimiter(),
+		store:    st,
+		procs:    make(map[string]*pluginProcess),
+		logs:     make(map[string]*logRing),
+		subs:     make(map[string]subscription),
+		tunnels:  make(map[string]tunnelExposure),
+		tools:    newToolRegistry(),
+		notify:   newNotificationLimiter(),
+		starting: make(map[string]bool),
+		stopGen:  make(map[string]int),
 	}
 }
 

@@ -64,6 +64,11 @@ func runFakePlugin() {
 			switch msg["method"] {
 			case "echo":
 				send(map[string]any{"type": "result", "requestId": reqID, "output": map[string]any{"echo": msg["input"]}})
+			case "rehook":
+				send(map[string]any{"type": "hooks.changed", "hooks": []string{HookAgentOpenBefore, HookCommandRunBefore, HookTerminalCreateBefore}})
+				send(map[string]any{"type": "tunnel_providers.changed", "tunnelProviders": []map[string]any{}})
+				send(map[string]any{"type": "worktree_manager.changed", "worktreeManager": map[string]any{"hasRemove": true, "hasRestore": false}})
+				send(map[string]any{"type": "result", "requestId": reqID, "output": true})
 			case "notify":
 				for i := 0; i < 2; i++ {
 					send(map[string]any{"type": "notification.send", "requestId": fmt.Sprintf("n%d", i), "notification": map[string]any{"title": "Build finished", "body": "ok", "key": "build-1"}})
@@ -330,6 +335,26 @@ func TestPluginProcessRuntime(t *testing.T) {
 		}
 	}
 
+	// hooks.changed / tunnel_providers.changed / worktree_manager.changed update contributions without a new ready.
+	host.mu.Lock()
+	changesBefore := host.changes
+	host.mu.Unlock()
+	if _, err := mgr.InvokeContext(ctx, p.ID, "rehook", nil); err != nil {
+		t.Fatalf("rehook: %v", err)
+	}
+	c := mgr.process(p.ID).contributions()
+	if !c.hasHook(HookTerminalCreateBefore) || len(c.TunnelProviders) != 0 || c.WorktreeManager == nil || !c.WorktreeManager.HasRemove {
+		t.Fatalf("runtime contribution changes not applied: %+v", c)
+	}
+	if len(mgr.participants(HookTerminalCreateBefore)) != 1 {
+		t.Fatal("expected the plugin to answer terminal.create.before after hooks.changed")
+	}
+	host.mu.Lock()
+	if host.changes < changesBefore+3 {
+		t.Fatalf("expected a contributions-changed callback per message, got %d -> %d", changesBefore, host.changes)
+	}
+	host.mu.Unlock()
+
 	// Reload restarts the process; disabling the global switch stops it and drops its tools.
 	if _, err := mgr.Reload(p.ID); err != nil {
 		t.Fatalf("reload: %v", err)
@@ -431,7 +456,7 @@ func TestNotificationLimits(t *testing.T) {
 
 func TestParseSource(t *testing.T) {
 	cases := []struct {
-		in                         string
+		in                             string
 		kind, remote, subdir, pkg, ver string
 	}{
 		{"git:acme/review", "git", "https://github.com/acme/review.git", "", "", ""},
@@ -600,5 +625,55 @@ func TestScaffoldWritesInstallablePlugin(t *testing.T) {
 	}
 	if _, err := Scaffold(dir, ""); err == nil {
 		t.Fatal("scaffold must not overwrite existing files")
+	}
+}
+
+func TestConcurrentStartSpawnsOneProcess(t *testing.T) {
+	mgr, _ := newTestManager(t)
+	p, err := mgr.InstallFromDirectory(writeFakePluginDir(t))
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	mgr.InitGlobalEnabled(true)
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = mgr.startPlugin(p)
+		}()
+	}
+	wg.Wait()
+	waitFor(t, "plugin running", func() bool { s, _ := mgr.status(p); return s == protocol.PluginStatusRunning })
+	logs, _ := mgr.Logs(p.ID, 0)
+	loads := 0
+	for _, l := range logs {
+		if l.Stream == "kaji" && strings.HasPrefix(l.Text, "loading: ") {
+			loads++
+		}
+	}
+	if loads != 1 {
+		t.Fatalf("expected one plugin process, saw %d starts", loads)
+	}
+}
+
+func TestDuplicateRepliesDoNotBlockReadLoop(t *testing.T) {
+	proc := &pluginProcess{pluginID: "dup", logs: &logRing{}, pending: map[string]chan processReply{}}
+	ch := make(chan processReply, 1)
+	proc.pending["req-1"] = ch
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 3; i++ {
+			proc.handle(processMessage{Type: "result", RequestID: "req-1", Output: json.RawMessage(fmt.Sprint(i))})
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a duplicate reply blocked the read loop")
+	}
+	if r := <-ch; string(r.output) != "0" {
+		t.Fatalf("expected the first reply to win, got %s", r.output)
 	}
 }

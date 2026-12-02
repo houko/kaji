@@ -144,7 +144,7 @@ func (m *Manager) stageGit(ctx context.Context, remote, ref, subdir, logID strin
 		_ = os.RemoveAll(staging)
 		return stagedSource{}, err
 	}
-	if _, err := runTool(ctx, staging, "git", "clone", "--quiet", remote, root); err != nil {
+	if _, err := runTool(ctx, staging, "git", "clone", "--quiet", "--", remote, root); err != nil {
 		return fail(err)
 	}
 	if ref != "" {

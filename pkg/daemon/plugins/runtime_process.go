@@ -123,12 +123,26 @@ func (m *Manager) startPlugin(p protocol.PluginManifest) error {
 	if p.Server == nil || len(p.Server.Command) == 0 || strings.TrimSpace(p.Path) == "" {
 		return nil
 	}
-	if m.process(p.ID) != nil {
+	m.mu.Lock()
+	if cur := m.procs[p.ID]; (cur != nil && cur.alive()) || m.starting[p.ID] {
+		m.mu.Unlock()
 		return nil
 	}
+	m.starting[p.ID] = true
+	gen := m.stopGen[p.ID]
+	m.mu.Unlock()
 	logs := m.logRing(p.ID)
 	proc, err := startPluginProcess(m, p, logs)
 	m.mu.Lock()
+	delete(m.starting, p.ID)
+	if m.stopGen[p.ID] != gen {
+		// The plugin was stopped, disabled or removed while starting: discard this process.
+		m.mu.Unlock()
+		if proc != nil {
+			proc.stop()
+		}
+		return nil
+	}
 	if err != nil {
 		m.procs[p.ID] = failedProcess(p.ID, err)
 		m.mu.Unlock()
@@ -152,6 +166,7 @@ func (m *Manager) stopPlugin(id string) {
 	m.mu.Lock()
 	proc := m.procs[id]
 	delete(m.procs, id)
+	m.stopGen[id]++
 	m.mu.Unlock()
 	if proc != nil && proc.cmd != nil {
 		proc.stop()
