@@ -302,10 +302,11 @@ func (s *AppState) StartWorkspaceFromIssue(issue protocol.ForgeIssue) {
 		BranchName:     branch,
 		BaseBranch:     ws.BaseBranch,
 		InitialAgent: &protocol.AgentConfig{
-			Provider:       s.ComposerProvider.GetUntracked(),
-			Model:          s.ComposerModel.GetUntracked(),
-			Mode:           s.ComposerMode.GetUntracked(),
-			ThinkingOption: s.ComposerThinking.GetUntracked(),
+			Provider:        s.ComposerProvider.GetUntracked(),
+			Model:           s.ComposerModel.GetUntracked(),
+			Mode:            s.ComposerMode.GetUntracked(),
+			ThinkingOption:  s.ComposerThinking.GetUntracked(),
+			ProviderOptions: s.ComposerOptions.GetUntracked(),
 		},
 		InitialPrompt: prompt,
 	})

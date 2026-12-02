@@ -479,3 +479,76 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("43-desktop-terminal-split")
 }
+
+func TestKajiProviderCatalogVisualAcceptance(t *testing.T) {
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	// Keep the host's own skills and provider settings out of the screenshots.
+	t.Setenv("HOME", t.TempDir())
+	app, _ := startTestApp(t, 1280, 820)
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+
+	// Composer mode and thinking menus come from the provider snapshot.
+	app.Press("id:composer-mode")
+	app.WaitFor("id:composer-mode-plan", 3*time.Second)
+	app.Settle()
+	app.Screenshot("provider-catalog/composer-mode")
+	app.Press("id:composer-mode-plan")
+	app.WaitForGone("id:composer-mode-plan", 2*time.Second)
+	app.WaitFor("text:Plan", 3*time.Second)
+	app.Press("id:composer-thinking")
+	app.WaitFor("id:composer-thinking-high", 3*time.Second)
+	app.Press("id:composer-thinking-high")
+	app.WaitForGone("id:composer-thinking-high", 2*time.Second)
+
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-providers")
+	app.WaitFor("id:provider-row-claude", 3*time.Second)
+	app.Settle()
+	app.Screenshot("provider-catalog/settings-providers")
+
+	// Provider detail: diagnostics, model curation and enablement.
+	app.Press("id:provider-detail-demo")
+	app.WaitFor("id:provider-detail-dialog", 3*time.Second)
+	app.Press("id:provider-diagnostic-btn")
+	app.WaitFor("id:provider-diagnostic-output", 5*time.Second)
+	app.WaitFor("id:provider-model-kaji-fast", 3*time.Second)
+	app.Settle()
+	app.Screenshot("provider-catalog/provider-detail")
+	app.Press("id:provider-enabled-switch")
+	app.WaitFor("id:provider-disabled-demo", 5*time.Second)
+	app.Press("id:provider-enabled-switch")
+	app.WaitForGone("id:provider-disabled-demo", 5*time.Second)
+	app.Press("id:provider-detail-close")
+	app.WaitForGone("id:provider-detail-dialog", 3*time.Second)
+
+	// ACP preset catalog: add Qwen Code as an `extends: acp` provider.
+	app.Press("id:acp-catalog-open")
+	app.WaitFor("id:acp-catalog-dialog", 3*time.Second)
+	app.WaitFor("id:acp-catalog-add-qwen-code", 5*time.Second)
+	app.Type("id:acp-catalog-filter", "qwen")
+	app.Settle()
+	app.Screenshot("provider-catalog/acp-catalog")
+	app.Press("id:acp-catalog-add-qwen-code")
+	app.WaitFor("id:provider-row-qwen-code", 5*time.Second)
+	app.Press("id:acp-catalog-close")
+	app.WaitForGone("id:acp-catalog-dialog", 3*time.Second)
+
+	// Profile editor: edit an existing profile with every field.
+	app.Press("id:settings-nav-profiles")
+	app.WaitFor("text:Architect", 3*time.Second)
+	app.Settle()
+	app.Screenshot("provider-catalog/settings-profiles")
+	app.Press("id:profile-save")
+	app.WaitFor("id:profile-form-error", 3*time.Second)
+	app.Type("id:profile-name-input", "Reviewer")
+	app.Type("id:profile-description-input", "Reviews diffs")
+	app.Type("id:profile-mcp-input", `{"docs": {"type": "http", "url": "https://example.com/mcp"}}`)
+	app.Settle()
+	app.Screenshot("provider-catalog/profile-editor")
+	app.Press("id:profile-save")
+	app.WaitFor("text:Reviews diffs", 5*time.Second)
+}

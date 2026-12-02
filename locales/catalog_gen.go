@@ -44,9 +44,10 @@ func For(cx *core.Scope) Messages {
 // its method, for the TSX declarations of the messages
 // (tsx.RegisterMessages).
 var Parameters = map[string][]string{
-	"AgentWorkingFor":     {"duration"},
-	"AgentWorkedFor":      {"duration"},
-	"ComposerQueuedCount": {"count"},
+	"AgentWorkingFor":         {"duration"},
+	"AgentWorkedFor":          {"duration"},
+	"ComposerQueuedCount":     {"count"},
+	"ProviderUpdateAvailable": {"version"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -54,10 +55,11 @@ var Parameters = map[string][]string{
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts               map[string]string
-	AgentWorkingFor     func(duration string) string
-	AgentWorkedFor      func(duration string) string
-	ComposerQueuedCount func(count int) string
+	Texts                   map[string]string
+	AgentWorkingFor         func(duration string) string
+	AgentWorkedFor          func(duration string) string
+	ComposerQueuedCount     func(count int) string
+	ProviderUpdateAvailable func(version string) string
 }
 
 var supplied = map[string]Translation{}
@@ -451,6 +453,33 @@ const (
 	textGitIssuesEmpty
 	textGitIssueStartWorktree
 	textGitChecksSendAgent
+	textComposerModelDefault
+	textProviderDetails
+	textProviderEnabled
+	textProviderDisabledBadge
+	textProviderUpdateBadge
+	textProviderUpToDate
+	textProviderUpdateUnknown
+	textProviderUpdateRun
+	textProviderRefresh
+	textProviderCheckUpdate
+	textProviderDiagnostic
+	textProviderRemove
+	textProviderShownModels
+	textActionCopy
+	textAcpCatalogTitle
+	textAcpCatalogFilter
+	textAcpCatalogAdd
+	textAcpCatalogAdded
+	textProfilesNameRequired
+	textProfilesMcpInvalid
+	textProfilesEdit
+	textProfilesEditTitle
+	textProfilesDescription
+	textProfilesModel
+	textProfilesMode
+	textProfilesThinking
+	textProfilesMcpServers
 	numTexts
 )
 
@@ -844,6 +873,33 @@ var keyOfText = [numTexts]string{
 	"gitIssuesEmpty",
 	"gitIssueStartWorktree",
 	"gitChecksSendAgent",
+	"composerModelDefault",
+	"providerDetails",
+	"providerEnabled",
+	"providerDisabledBadge",
+	"providerUpdateBadge",
+	"providerUpToDate",
+	"providerUpdateUnknown",
+	"providerUpdateRun",
+	"providerRefresh",
+	"providerCheckUpdate",
+	"providerDiagnostic",
+	"providerRemove",
+	"providerShownModels",
+	"actionCopy",
+	"acpCatalogTitle",
+	"acpCatalogFilter",
+	"acpCatalogAdd",
+	"acpCatalogAdded",
+	"profilesNameRequired",
+	"profilesMcpInvalid",
+	"profilesEdit",
+	"profilesEditTitle",
+	"profilesDescription",
+	"profilesModel",
+	"profilesMode",
+	"profilesThinking",
+	"profilesMcpServers",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1234,7 +1290,34 @@ var textsEn = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"No open GitHub issues loaded (requires gh CLI in a GitHub repo)"+
 	"Start Worktree"+
-	"Send Failing Checks to Agent",
+	"Send Failing Checks to Agent"+
+	"Default"+
+	"Provider details"+
+	"Enabled"+
+	"Disabled"+
+	"Update"+
+	"Up to date"+
+	"Update status unknown"+
+	"Update"+
+	"Refresh models"+
+	"Check for updates"+
+	"Diagnostics"+
+	"Remove"+
+	"Models shown in pickers"+
+	"Copy"+
+	"ACP agents"+
+	"Filter agents"+
+	"Add"+
+	"Added"+
+	"Enter a profile name"+
+	"MCP servers must be a JSON object"+
+	"Edit profile"+
+	"Edit Profile"+
+	"Description"+
+	"Model"+
+	"Mode"+
+	"Thinking"+
+	"MCP servers (JSON)",
 	[]uint16{
 		4,
 		7,
@@ -1623,6 +1706,33 @@ var textsEn = i18n.NewTexts(""+
 		63,
 		14,
 		28,
+		7,
+		16,
+		7,
+		8,
+		6,
+		10,
+		21,
+		6,
+		14,
+		17,
+		11,
+		6,
+		23,
+		4,
+		10,
+		13,
+		3,
+		5,
+		20,
+		33,
+		12,
+		12,
+		11,
+		5,
+		4,
+		8,
+		18,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2013,7 +2123,34 @@ var textsJa = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"GitHub Issue が読み込まれていません（GitHub リポジトリと gh CLI が必要です）"+
 	"Worktree 作成"+
-	"失敗チェックをエージェントに送信",
+	"失敗チェックをエージェントに送信"+
+	"デフォルト"+
+	"プロバイダーの詳細"+
+	"有効"+
+	"無効"+
+	"更新あり"+
+	"最新です"+
+	"更新状況を確認できません"+
+	"アップデート"+
+	"モデルを再取得"+
+	"アップデートを確認"+
+	"診断"+
+	"削除"+
+	"ピッカーに表示するモデル"+
+	"コピー"+
+	"ACP エージェント"+
+	"エージェントを絞り込む"+
+	"追加"+
+	"追加済み"+
+	"プロファイル名を入力してください"+
+	"MCP サーバーは JSON オブジェクトで指定してください"+
+	"プロファイルを編集"+
+	"プロファイルを編集"+
+	"説明"+
+	"モデル"+
+	"モード"+
+	"思考レベル"+
+	"MCP サーバー（JSON）",
 	[]uint16{
 		4,
 		9,
@@ -2402,6 +2539,33 @@ var textsJa = i18n.NewTexts(""+
 		100,
 		15,
 		48,
+		15,
+		27,
+		6,
+		6,
+		12,
+		12,
+		36,
+		18,
+		21,
+		27,
+		6,
+		6,
+		36,
+		9,
+		22,
+		33,
+		6,
+		12,
+		48,
+		70,
+		27,
+		27,
+		6,
+		9,
+		9,
+		15,
+		26,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -2792,7 +2956,34 @@ var textsZhHans = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"暂无已加载的 GitHub Issues（需在 GitHub 仓库中安装 gh CLI）"+
 	"创建 Worktree"+
-	"将失败检查交给智能体修复",
+	"将失败检查交给智能体修复"+
+	"默认"+
+	"提供商详情"+
+	"启用"+
+	"已停用"+
+	"可更新"+
+	"已是最新版本"+
+	"无法确定更新状态"+
+	"更新"+
+	"刷新模型"+
+	"检查更新"+
+	"诊断"+
+	"移除"+
+	"在选择器中显示的模型"+
+	"复制"+
+	"ACP 智能体"+
+	"筛选智能体"+
+	"添加"+
+	"已添加"+
+	"请输入配置方案名称"+
+	"MCP 服务器必须是 JSON 对象"+
+	"编辑配置方案"+
+	"编辑配置方案"+
+	"描述"+
+	"模型"+
+	"模式"+
+	"思考强度"+
+	"MCP 服务器（JSON）",
 	[]uint16{
 		4,
 		12,
@@ -3181,6 +3372,33 @@ var textsZhHans = i18n.NewTexts(""+
 		74,
 		15,
 		36,
+		6,
+		15,
+		6,
+		9,
+		9,
+		18,
+		24,
+		6,
+		12,
+		12,
+		6,
+		6,
+		30,
+		6,
+		13,
+		15,
+		6,
+		9,
+		27,
+		34,
+		18,
+		18,
+		6,
+		6,
+		6,
+		12,
+		23,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -3247,6 +3465,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ComposerQueuedCount != nil {
 		s.ComposerQueuedCount = t.ComposerQueuedCount
+	}
+	if t.ProviderUpdateAvailable != nil {
+		s.ProviderUpdateAvailable = t.ProviderUpdateAvailable
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -6078,3 +6299,218 @@ func GitChecksSendAgent(cx *core.Scope) string { return For(cx).GitChecksSendAge
 
 // GitChecksSendAgent is the package's GitChecksSendAgent in the language of msgs.
 func (msgs Messages) GitChecksSendAgent() string { return msgs.text(textGitChecksSendAgent) }
+
+// ComposerModelDefault says "Default"
+// in the language the app shows under cx.
+func ComposerModelDefault(cx *core.Scope) string { return For(cx).ComposerModelDefault() }
+
+// ComposerModelDefault is the package's ComposerModelDefault in the language of msgs.
+func (msgs Messages) ComposerModelDefault() string { return msgs.text(textComposerModelDefault) }
+
+// ProviderDetails says "Provider details"
+// in the language the app shows under cx.
+func ProviderDetails(cx *core.Scope) string { return For(cx).ProviderDetails() }
+
+// ProviderDetails is the package's ProviderDetails in the language of msgs.
+func (msgs Messages) ProviderDetails() string { return msgs.text(textProviderDetails) }
+
+// ProviderEnabled says "Enabled"
+// in the language the app shows under cx.
+func ProviderEnabled(cx *core.Scope) string { return For(cx).ProviderEnabled() }
+
+// ProviderEnabled is the package's ProviderEnabled in the language of msgs.
+func (msgs Messages) ProviderEnabled() string { return msgs.text(textProviderEnabled) }
+
+// ProviderDisabledBadge says "Disabled"
+// in the language the app shows under cx.
+func ProviderDisabledBadge(cx *core.Scope) string { return For(cx).ProviderDisabledBadge() }
+
+// ProviderDisabledBadge is the package's ProviderDisabledBadge in the language of msgs.
+func (msgs Messages) ProviderDisabledBadge() string { return msgs.text(textProviderDisabledBadge) }
+
+// ProviderUpdateBadge says "Update"
+// in the language the app shows under cx.
+func ProviderUpdateBadge(cx *core.Scope) string { return For(cx).ProviderUpdateBadge() }
+
+// ProviderUpdateBadge is the package's ProviderUpdateBadge in the language of msgs.
+func (msgs Messages) ProviderUpdateBadge() string { return msgs.text(textProviderUpdateBadge) }
+
+// ProviderUpdateAvailable says "Update available: {version}"
+// in the language the app shows under cx.
+func ProviderUpdateAvailable(cx *core.Scope, version string) string {
+	return For(cx).ProviderUpdateAvailable(version)
+}
+
+// ProviderUpdateAvailable is the package's ProviderUpdateAvailable in the language of msgs.
+func (msgs Messages) ProviderUpdateAvailable(version string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderUpdateAvailable(version))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ProviderUpdateAvailable; f != nil {
+			return f(version)
+		}
+		switch lang {
+		case "", "en":
+			return "Update available: " + msgs.arg(version)
+		case "ja":
+			return "アップデートがあります: " + version
+		case "zh-Hans":
+			return "有可用更新：" + version
+		}
+	}
+}
+
+// ProviderUpToDate says "Up to date"
+// in the language the app shows under cx.
+func ProviderUpToDate(cx *core.Scope) string { return For(cx).ProviderUpToDate() }
+
+// ProviderUpToDate is the package's ProviderUpToDate in the language of msgs.
+func (msgs Messages) ProviderUpToDate() string { return msgs.text(textProviderUpToDate) }
+
+// ProviderUpdateUnknown says "Update status unknown"
+// in the language the app shows under cx.
+func ProviderUpdateUnknown(cx *core.Scope) string { return For(cx).ProviderUpdateUnknown() }
+
+// ProviderUpdateUnknown is the package's ProviderUpdateUnknown in the language of msgs.
+func (msgs Messages) ProviderUpdateUnknown() string { return msgs.text(textProviderUpdateUnknown) }
+
+// ProviderUpdateRun says "Update"
+// in the language the app shows under cx.
+func ProviderUpdateRun(cx *core.Scope) string { return For(cx).ProviderUpdateRun() }
+
+// ProviderUpdateRun is the package's ProviderUpdateRun in the language of msgs.
+func (msgs Messages) ProviderUpdateRun() string { return msgs.text(textProviderUpdateRun) }
+
+// ProviderRefresh says "Refresh models"
+// in the language the app shows under cx.
+func ProviderRefresh(cx *core.Scope) string { return For(cx).ProviderRefresh() }
+
+// ProviderRefresh is the package's ProviderRefresh in the language of msgs.
+func (msgs Messages) ProviderRefresh() string { return msgs.text(textProviderRefresh) }
+
+// ProviderCheckUpdate says "Check for updates"
+// in the language the app shows under cx.
+func ProviderCheckUpdate(cx *core.Scope) string { return For(cx).ProviderCheckUpdate() }
+
+// ProviderCheckUpdate is the package's ProviderCheckUpdate in the language of msgs.
+func (msgs Messages) ProviderCheckUpdate() string { return msgs.text(textProviderCheckUpdate) }
+
+// ProviderDiagnostic says "Diagnostics"
+// in the language the app shows under cx.
+func ProviderDiagnostic(cx *core.Scope) string { return For(cx).ProviderDiagnostic() }
+
+// ProviderDiagnostic is the package's ProviderDiagnostic in the language of msgs.
+func (msgs Messages) ProviderDiagnostic() string { return msgs.text(textProviderDiagnostic) }
+
+// ProviderRemove says "Remove"
+// in the language the app shows under cx.
+func ProviderRemove(cx *core.Scope) string { return For(cx).ProviderRemove() }
+
+// ProviderRemove is the package's ProviderRemove in the language of msgs.
+func (msgs Messages) ProviderRemove() string { return msgs.text(textProviderRemove) }
+
+// ProviderShownModels says "Models shown in pickers"
+// in the language the app shows under cx.
+func ProviderShownModels(cx *core.Scope) string { return For(cx).ProviderShownModels() }
+
+// ProviderShownModels is the package's ProviderShownModels in the language of msgs.
+func (msgs Messages) ProviderShownModels() string { return msgs.text(textProviderShownModels) }
+
+// ActionCopy says "Copy"
+// in the language the app shows under cx.
+func ActionCopy(cx *core.Scope) string { return For(cx).ActionCopy() }
+
+// ActionCopy is the package's ActionCopy in the language of msgs.
+func (msgs Messages) ActionCopy() string { return msgs.text(textActionCopy) }
+
+// AcpCatalogTitle says "ACP agents"
+// in the language the app shows under cx.
+func AcpCatalogTitle(cx *core.Scope) string { return For(cx).AcpCatalogTitle() }
+
+// AcpCatalogTitle is the package's AcpCatalogTitle in the language of msgs.
+func (msgs Messages) AcpCatalogTitle() string { return msgs.text(textAcpCatalogTitle) }
+
+// AcpCatalogFilter says "Filter agents"
+// in the language the app shows under cx.
+func AcpCatalogFilter(cx *core.Scope) string { return For(cx).AcpCatalogFilter() }
+
+// AcpCatalogFilter is the package's AcpCatalogFilter in the language of msgs.
+func (msgs Messages) AcpCatalogFilter() string { return msgs.text(textAcpCatalogFilter) }
+
+// AcpCatalogAdd says "Add"
+// in the language the app shows under cx.
+func AcpCatalogAdd(cx *core.Scope) string { return For(cx).AcpCatalogAdd() }
+
+// AcpCatalogAdd is the package's AcpCatalogAdd in the language of msgs.
+func (msgs Messages) AcpCatalogAdd() string { return msgs.text(textAcpCatalogAdd) }
+
+// AcpCatalogAdded says "Added"
+// in the language the app shows under cx.
+func AcpCatalogAdded(cx *core.Scope) string { return For(cx).AcpCatalogAdded() }
+
+// AcpCatalogAdded is the package's AcpCatalogAdded in the language of msgs.
+func (msgs Messages) AcpCatalogAdded() string { return msgs.text(textAcpCatalogAdded) }
+
+// ProfilesNameRequired says "Enter a profile name"
+// in the language the app shows under cx.
+func ProfilesNameRequired(cx *core.Scope) string { return For(cx).ProfilesNameRequired() }
+
+// ProfilesNameRequired is the package's ProfilesNameRequired in the language of msgs.
+func (msgs Messages) ProfilesNameRequired() string { return msgs.text(textProfilesNameRequired) }
+
+// ProfilesMcpInvalid says "MCP servers must be a JSON object"
+// in the language the app shows under cx.
+func ProfilesMcpInvalid(cx *core.Scope) string { return For(cx).ProfilesMcpInvalid() }
+
+// ProfilesMcpInvalid is the package's ProfilesMcpInvalid in the language of msgs.
+func (msgs Messages) ProfilesMcpInvalid() string { return msgs.text(textProfilesMcpInvalid) }
+
+// ProfilesEdit says "Edit profile"
+// in the language the app shows under cx.
+func ProfilesEdit(cx *core.Scope) string { return For(cx).ProfilesEdit() }
+
+// ProfilesEdit is the package's ProfilesEdit in the language of msgs.
+func (msgs Messages) ProfilesEdit() string { return msgs.text(textProfilesEdit) }
+
+// ProfilesEditTitle says "Edit Profile"
+// in the language the app shows under cx.
+func ProfilesEditTitle(cx *core.Scope) string { return For(cx).ProfilesEditTitle() }
+
+// ProfilesEditTitle is the package's ProfilesEditTitle in the language of msgs.
+func (msgs Messages) ProfilesEditTitle() string { return msgs.text(textProfilesEditTitle) }
+
+// ProfilesDescription says "Description"
+// in the language the app shows under cx.
+func ProfilesDescription(cx *core.Scope) string { return For(cx).ProfilesDescription() }
+
+// ProfilesDescription is the package's ProfilesDescription in the language of msgs.
+func (msgs Messages) ProfilesDescription() string { return msgs.text(textProfilesDescription) }
+
+// ProfilesModel says "Model"
+// in the language the app shows under cx.
+func ProfilesModel(cx *core.Scope) string { return For(cx).ProfilesModel() }
+
+// ProfilesModel is the package's ProfilesModel in the language of msgs.
+func (msgs Messages) ProfilesModel() string { return msgs.text(textProfilesModel) }
+
+// ProfilesMode says "Mode"
+// in the language the app shows under cx.
+func ProfilesMode(cx *core.Scope) string { return For(cx).ProfilesMode() }
+
+// ProfilesMode is the package's ProfilesMode in the language of msgs.
+func (msgs Messages) ProfilesMode() string { return msgs.text(textProfilesMode) }
+
+// ProfilesThinking says "Thinking"
+// in the language the app shows under cx.
+func ProfilesThinking(cx *core.Scope) string { return For(cx).ProfilesThinking() }
+
+// ProfilesThinking is the package's ProfilesThinking in the language of msgs.
+func (msgs Messages) ProfilesThinking() string { return msgs.text(textProfilesThinking) }
+
+// ProfilesMcpServers says "MCP servers (JSON)"
+// in the language the app shows under cx.
+func ProfilesMcpServers(cx *core.Scope) string { return For(cx).ProfilesMcpServers() }
+
+// ProfilesMcpServers is the package's ProfilesMcpServers in the language of msgs.
+func (msgs Messages) ProfilesMcpServers() string { return msgs.text(textProfilesMcpServers) }

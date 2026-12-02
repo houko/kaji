@@ -123,13 +123,17 @@ func (s *AppState) ApplyProfile(p protocol.AgentProfile) {
 	if p.ThinkingOption != "" {
 		s.ComposerThinking.Set(p.ThinkingOption)
 	}
+	if p.ProviderOptions != nil {
+		s.ComposerOptions.Set(p.ProviderOptions)
+	}
 	if ag := s.SelectedAgent(); ag != nil {
 		s.UpdateActiveAgent(protocol.UpdateAgentRequest{
-			AgentID:        ag.ID,
-			Provider:       p.Provider,
-			Model:          p.Model,
-			Mode:           p.Mode,
-			ThinkingOption: p.ThinkingOption,
+			AgentID:         ag.ID,
+			Provider:        p.Provider,
+			Model:           p.Model,
+			Mode:            p.Mode,
+			ThinkingOption:  p.ThinkingOption,
+			ProviderOptions: p.ProviderOptions,
 		})
 	}
 	s.NotifyInfo("Applied profile: " + p.Name)
