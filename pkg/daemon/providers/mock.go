@@ -201,7 +201,7 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 		Output:    "Updated main.go (+3 -1 lines)",
 	})
 
-	if req.AskPermission != nil && req.Mode != "full-access" &&
+	if (req.AskPermission != nil || req.AskPermissionResponse != nil) && req.Mode != "full-access" &&
 		(strings.Contains(lowPrompt, "permission") || strings.Contains(lowPrompt, "deploy") || strings.Contains(lowPrompt, "run shell")) {
 		permReq := protocol.AgentPermissionRequest{
 			ID:          "perm-" + uuid.NewString()[:8],
@@ -212,12 +212,19 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 			Command:     "git status --short",
 			CreatedAt:   time.Now().UTC(),
 		}
-		decision, err := req.AskPermission(ctx, permReq)
+		resp, err := req.AskPermissionDetailed(ctx, permReq)
 		if err != nil {
 			return TurnResult{}, err
 		}
+		if cmd, ok := resp.UpdatedInput["command"].(string); ok && strings.TrimSpace(cmd) != "" {
+			permReq.Command = cmd
+		}
 		shellID := "call-" + uuid.NewString()[:8]
-		if decision == protocol.PermissionDeny {
+		if resp.Decision == protocol.PermissionDeny {
+			denied := "Denied by user"
+			if msg := strings.TrimSpace(resp.Message); msg != "" {
+				denied = "Denied by user: " + msg
+			}
 			sink.OnToolCallStart(shellID, "Bash", &protocol.ToolCallDetail{
 				Type:    protocol.ToolDetailShell,
 				Command: permReq.Command,
@@ -225,7 +232,7 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 			sink.OnToolCallUpdate(shellID, protocol.ToolCallCanceled, &protocol.ToolCallDetail{
 				Type:    protocol.ToolDetailShell,
 				Command: permReq.Command,
-				Output:  "Denied by user",
+				Output:  denied,
 			})
 			reply := "Permission was denied for `" + permReq.Command + "`. Let me know if you want a read-only alternative."
 			sink.OnAssistantDelta(reply)

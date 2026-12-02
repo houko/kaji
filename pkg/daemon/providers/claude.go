@@ -245,19 +245,24 @@ func (c *ClaudeProvider) handleClaudeControlTool(
 			},
 		})
 	}
-	replyDeny := func(reason string) {
+	replyDenyWith := func(reason string, interrupt bool) {
+		resp := map[string]any{
+			"behavior": "deny",
+			"message":  reason,
+		}
+		if interrupt {
+			resp["interrupt"] = true
+		}
 		writeLine(map[string]any{
 			"type": "control_response",
 			"response": map[string]any{
 				"subtype":    "success",
 				"request_id": reqID,
-				"response": map[string]any{
-					"behavior": "deny",
-					"message":  reason,
-				},
+				"response":   resp,
 			},
 		})
 	}
+	replyDeny := func(reason string) { replyDenyWith(reason, false) }
 
 	// Structured AskUserQuestion -> QuestionFormCard
 	if toolName == "AskUserQuestion" && req.AskQuestion != nil {
@@ -323,8 +328,8 @@ func (c *ClaudeProvider) handleClaudeControlTool(
 	}
 
 	// Standard tool permission check
-	if req.AskPermission != nil {
-		dec, err := req.AskPermission(ctx, protocol.AgentPermissionRequest{
+	if req.AskPermission != nil || req.AskPermissionResponse != nil {
+		resp, err := req.AskPermissionDetailed(ctx, protocol.AgentPermissionRequest{
 			ID:          reqID,
 			AgentID:     req.AgentID,
 			ToolName:    toolName,
@@ -334,8 +339,16 @@ func (c *ClaudeProvider) handleClaudeControlTool(
 			Description: firstString(input, "description", "command", "file_path"),
 			Input:       input,
 		})
-		if err != nil || dec == protocol.PermissionDeny {
-			replyDeny("Permission denied by user")
+		if err != nil || resp.Decision == protocol.PermissionDeny {
+			reason := strings.TrimSpace(resp.Message)
+			if reason == "" {
+				reason = "Permission denied by user"
+			}
+			replyDenyWith(reason, resp.Interrupt)
+			return
+		}
+		if len(resp.UpdatedInput) > 0 {
+			replyAllow(resp.UpdatedInput)
 			return
 		}
 	}

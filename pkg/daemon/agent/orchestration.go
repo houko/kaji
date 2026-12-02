@@ -225,6 +225,18 @@ func turnEnv(snap protocol.AgentSnapshot) map[string]string {
 	return env
 }
 
+// mergeTurnEnv layers the Kaji identity variables over the agent's configured environment so a user-supplied env can never spoof KAJI_AGENT_ID and friends.
+func mergeTurnEnv(configured, identity map[string]string) map[string]string {
+	out := make(map[string]string, len(configured)+len(identity))
+	for k, v := range configured {
+		out[k] = v
+	}
+	for k, v := range identity {
+		out[k] = v
+	}
+	return out
+}
+
 // resolveCreateCaller makes an agent created by another agent its subagent and places it in the caller's workspace unless a workspace is given.
 func (m *Manager) resolveCreateCaller(req protocol.CreateAgentRequest) (protocol.CreateAgentRequest, error) {
 	if req.CallerAgentID != "" {

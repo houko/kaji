@@ -37,6 +37,8 @@ type TurnRequest struct {
 	// Launch carries a provider profile's command and environment overrides.
 	Launch     LaunchOverride
 	Background BackgroundReporter // optional agent-scoped reporter for background work and provider subagents
+	// AskPermissionResponse is the optional detailed variant of AskPermission; see AskPermissionDetailed.
+	AskPermissionResponse func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error)
 }
 
 // EventSink receives real-time normalized events from a provider during a turn.
