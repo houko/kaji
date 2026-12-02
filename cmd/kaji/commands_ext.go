@@ -938,6 +938,7 @@ func newWorkflowCmd() *cobra.Command {
 	}
 
 	var cwd string
+	var inputs []string
 	runCmd := &cobra.Command{
 		Use:   "run <workflow-id>",
 		Short: "Execute a saved workflow",
@@ -946,6 +947,10 @@ func newWorkflowCmd() *cobra.Command {
 			if cwd == "" {
 				cwd, _ = os.Getwd()
 			}
+			vars, err := parseInputs(inputs)
+			if err != nil {
+				return err
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
 			cl, err := dialClient(ctx, client.EventHandlers{})
@@ -953,7 +958,7 @@ func newWorkflowCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			run, err := cl.RunWorkflow(ctx, args[0], cwd, nil)
+			run, err := cl.RunWorkflow(ctx, args[0], cwd, vars)
 			if err != nil {
 				return err
 			}
@@ -962,6 +967,7 @@ func newWorkflowCmd() *cobra.Command {
 		},
 	}
 	runCmd.Flags().StringVar(&cwd, "cwd", "", "Working directory override")
+	runCmd.Flags().StringArrayVar(&inputs, "input", nil, "Workflow input as key=value (repeatable)")
 
 	runsCmd := &cobra.Command{
 		Use:   "runs [workflow-id]",
@@ -993,6 +999,7 @@ func newWorkflowCmd() *cobra.Command {
 	}
 
 	cmd.AddCommand(lsCmd, applyCmd, runCmd, runsCmd)
+	cmd.AddCommand(workflowRunCommands()...)
 	return cmd
 }
 
@@ -1130,7 +1137,7 @@ func newProfileCmd() *cobra.Command {
 }
 
 func newSkillCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "skill", Short: "Discover workspace and user agent skills"}
+	cmd := &cobra.Command{Use: "skill", Short: "Discover agent skills and install Kaji's bundled orchestration skills"}
 	var cwd string
 	lsCmd := &cobra.Command{
 		Use:   "ls",
@@ -1160,6 +1167,7 @@ func newSkillCmd() *cobra.Command {
 	}
 	lsCmd.Flags().StringVar(&cwd, "cwd", "", "Workspace directory")
 	cmd.AddCommand(lsCmd)
+	cmd.AddCommand(skillInstallCommands()...)
 	return cmd
 }
 

@@ -173,8 +173,20 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	case protocol.MsgWorktreeCreateReq:
 		var req protocol.WorktreeCreateRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		wtDir, branch, err := d.createWorktreeWithPlugins(ctx, req.RepoRoot, req.Branch, req.BaseBranch, req.TargetDir)
-		d.sendSessionReply(client, protocol.MsgWorktreeCreateResp, sm.RequestID, map[string]string{"path": wtDir, "branch": branch}, err)
+		wtDir, err := d.git.CreateWorktree(ctx, req.RepoRoot, req.Branch, req.BaseBranch, req.TargetDir)
+		if err == nil {
+			if d.plugins.IsEnabled("worktree-include") {
+				_, _ = d.git.ApplyWorktreeInclude(ctx, req.RepoRoot, wtDir)
+			}
+			_ = d.plugins.RunHook(ctx, "onWorktreeCreate", wtDir, map[string]any{
+				"repoRoot":    req.RepoRoot,
+				"worktreeDir": wtDir,
+				"branch":      req.Branch,
+				"baseBranch":  req.BaseBranch,
+			})
+			d.dispatchWorkflowHook(hookWorktreeCreated, wtDir, map[string]string{"repoRoot": req.RepoRoot, "worktreeDir": wtDir, "branch": req.Branch, "baseBranch": req.BaseBranch})
+		}
+		d.sendSessionReply(client, protocol.MsgWorktreeCreateResp, sm.RequestID, map[string]string{"path": wtDir, "branch": req.Branch}, err)
 		return true
 
 	case protocol.MsgWorktreeRemoveReq:
@@ -293,12 +305,9 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		return true
 
 	case protocol.MsgWorkflowGateResolveReq:
-		var req struct {
-			RunID  string `json:"runId"`
-			Choice string `json:"choice"`
-		}
+		var req protocol.WorkflowGateResolveRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		err := d.workflows.ResolveGate(req.RunID, req.Choice)
+		err := d.workflows.ResolveGateWithNote(req.RunID, req.Choice, req.Note, req.Actor)
 		d.sendSessionReply(client, protocol.MsgWorkflowGateResolveResp, sm.RequestID, map[string]bool{"resolved": err == nil}, err)
 		return true
 
@@ -497,7 +506,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		d.sendSessionReply(client, protocol.MsgAgentSteerResp, sm.RequestID, ag, err)
 		return true
 	}
-	if d.handleCheckoutOpsRPC(ctx, client, sm) {
+	if d.handleSkillsSessionRPC(client, sm) {
 		return true
 	}
 	return d.handleOrcaSessionRPC(ctx, client, sm)
@@ -565,7 +574,7 @@ func (d *Daemon) handleHookActivity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.broadcastSessionEvent("hook_activity", body)
-	d.handleTerminalHookActivity(body.TerminalID, body.Provider, body.Event, body.State)
+	d.dispatchWorkflowHook(body.Event, "", map[string]string{"provider": body.Provider, "terminalId": body.TerminalID, "state": body.State})
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 }

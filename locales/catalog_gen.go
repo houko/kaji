@@ -44,11 +44,12 @@ func For(cx *core.Scope) Messages {
 // its method, for the TSX declarations of the messages
 // (tsx.RegisterMessages).
 var Parameters = map[string][]string{
-	"AgentWorkingFor":       {"duration"},
-	"AgentWorkedFor":        {"duration"},
-	"ComposerQueuedCount":   {"count"},
-	"VoiceModelSize":        {"size"},
-	"VoiceModelDownloading": {"percent"},
+	"AgentWorkingFor":           {"duration"},
+	"AgentWorkedFor":            {"duration"},
+	"ComposerQueuedCount":       {"count"},
+	"WorkflowsStatesCount":      {"count"},
+	"SkillsBundleConfirmRemove": {"skills"},
+	"SkillsBundleFolders":       {"folders"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -56,12 +57,13 @@ var Parameters = map[string][]string{
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts                 map[string]string
-	AgentWorkingFor       func(duration string) string
-	AgentWorkedFor        func(duration string) string
-	ComposerQueuedCount   func(count int) string
-	VoiceModelSize        func(size string) string
-	VoiceModelDownloading func(percent string) string
+	Texts                     map[string]string
+	AgentWorkingFor           func(duration string) string
+	AgentWorkedFor            func(duration string) string
+	ComposerQueuedCount       func(count int) string
+	WorkflowsStatesCount      func(count int) string
+	SkillsBundleConfirmRemove func(skills string) string
+	SkillsBundleFolders       func(folders string) string
 }
 
 var supplied = map[string]Translation{}
@@ -455,19 +457,17 @@ const (
 	textGitIssuesEmpty
 	textGitIssueStartWorktree
 	textGitChecksSendAgent
-	textVoiceMute
-	textVoiceUnmute
-	textVoiceStateMuted
-	textVoiceStateTranscribing
-	textVoiceAssistantToggle
-	textVoiceAssistantProvider
-	textVoiceLanguage
-	textVoiceLocalModels
-	textVoiceModelDownload
-	textVoiceModelRetry
-	textVoiceModelDelete
-	textVoiceModelInstalled
-	textVoiceModelInUse
+	textWorkflowsNewMachineSample
+	textWorkflowsGateNote
+	textSkillsBundleTitle
+	textSkillsBundleNotInstalled
+	textSkillsBundleUpToDate
+	textSkillsBundleDrift
+	textSkillsBundleInstall
+	textSkillsBundleUpdate
+	textSkillsBundleUninstall
+	textSkillsBundleRemove
+	textSkillsBundleKeep
 	numTexts
 )
 
@@ -861,19 +861,17 @@ var keyOfText = [numTexts]string{
 	"gitIssuesEmpty",
 	"gitIssueStartWorktree",
 	"gitChecksSendAgent",
-	"voiceMute",
-	"voiceUnmute",
-	"voiceStateMuted",
-	"voiceStateTranscribing",
-	"voiceAssistantToggle",
-	"voiceAssistantProvider",
-	"voiceLanguage",
-	"voiceLocalModels",
-	"voiceModelDownload",
-	"voiceModelRetry",
-	"voiceModelDelete",
-	"voiceModelInstalled",
-	"voiceModelInUse",
+	"workflowsNewMachineSample",
+	"workflowsGateNote",
+	"skillsBundleTitle",
+	"skillsBundleNotInstalled",
+	"skillsBundleUpToDate",
+	"skillsBundleDrift",
+	"skillsBundleInstall",
+	"skillsBundleUpdate",
+	"skillsBundleUninstall",
+	"skillsBundleRemove",
+	"skillsBundleKeep",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1090,7 +1088,7 @@ var textsEn = i18n.NewTexts(""+
 	"Recorded Spend"+
 	"No usage sources enabled. Enable usage plugins in Plugins."+
 	"Workflows Studio"+
-	"Author and run declarative YAML multi-step pipelines (agent, shell, condition, parallel, delay, gate, cron)."+
+	"Author and run YAML workflows, as step lists or state machines with transitions, loops, approval gates, cron and hook triggers."+
 	"Saved Workflows"+
 	"No workflows saved yet. Load a sample or write YAML on the right."+
 	"Sample YAML"+
@@ -1265,19 +1263,17 @@ var textsEn = i18n.NewTexts(""+
 	"No open issues loaded (requires gh, glab, or tea signed in to this repository's forge)"+
 	"Start Worktree"+
 	"Send Failing Checks to Agent"+
-	"Mute"+
-	"Unmute"+
-	"Muted"+
-	"Transcribing…"+
-	"Send voice mode to a voice assistant agent"+
-	"Voice assistant provider"+
-	"Language"+
-	"Local speech models"+
-	"Download"+
-	"Retry"+
-	"Delete"+
-	"Installed"+
-	"In use",
+	"State Machine Sample"+
+	"Note"+
+	"Orchestration Skills"+
+	"Not installed"+
+	"Up to date"+
+	"Update available"+
+	"Install"+
+	"Update"+
+	"Uninstall"+
+	"Remove"+
+	"Keep",
 	[]uint16{
 		4,
 		7,
@@ -1491,7 +1487,7 @@ var textsEn = i18n.NewTexts(""+
 		14,
 		58,
 		16,
-		108,
+		127,
 		15,
 		65,
 		11,
@@ -1666,19 +1662,17 @@ var textsEn = i18n.NewTexts(""+
 		86,
 		14,
 		28,
+		20,
 		4,
-		6,
-		5,
-		15,
-		42,
-		24,
-		8,
-		19,
-		8,
-		5,
+		20,
+		13,
+		10,
+		16,
+		7,
 		6,
 		9,
 		6,
+		4,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -1895,7 +1889,7 @@ var textsJa = i18n.NewTexts(""+
 	"記録済み費用"+
 	"使用量ソースが有効になっていません。プラグイン画面で有効にしてください。"+
 	"ワークフロースタジオ"+
-	"宣言的 YAML パイプライン（agent・shell・condition・parallel・delay・gate 承認・cron）を作成・実行します。"+
+	"YAML ワークフローを作成・実行します。ステップ列のほか、遷移・ループ・承認ゲート・cron／フックトリガーを持つステートマシンにも対応します。"+
 	"保存済みワークフロー"+
 	"保存済みのワークフローがありません。サンプルを読み込むか右側に YAML を入力してください。"+
 	"サンプル YAML"+
@@ -2070,19 +2064,17 @@ var textsJa = i18n.NewTexts(""+
 	"Issue が読み込まれていません（リポジトリのホストにログイン済みの gh、glab、tea のいずれかが必要です）"+
 	"Worktree 作成"+
 	"失敗チェックをエージェントに送信"+
-	"ミュート"+
-	"ミュート解除"+
-	"ミュート中"+
-	"文字起こし中…"+
-	"音声モードを音声アシスタントエージェントに送る"+
-	"音声アシスタントのプロバイダー"+
-	"言語"+
-	"ローカル音声モデル"+
-	"ダウンロード"+
-	"再試行"+
+	"ステートマシンのサンプル"+
+	"メモ"+
+	"オーケストレーションスキル"+
+	"未インストール"+
+	"最新"+
+	"更新あり"+
+	"インストール"+
+	"更新"+
+	"アンインストール"+
 	"削除"+
-	"インストール済み"+
-	"使用中",
+	"残す",
 	[]uint16{
 		4,
 		9,
@@ -2296,7 +2288,7 @@ var textsJa = i18n.NewTexts(""+
 		18,
 		108,
 		30,
-		134,
+		201,
 		30,
 		129,
 		17,
@@ -2471,19 +2463,17 @@ var textsJa = i18n.NewTexts(""+
 		143,
 		15,
 		48,
+		36,
+		6,
+		39,
+		21,
+		6,
 		12,
 		18,
-		15,
-		21,
-		69,
-		45,
-		6,
-		27,
-		18,
-		9,
 		6,
 		24,
-		9,
+		6,
+		6,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -2700,7 +2690,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"已记录费用"+
 	"尚未启用用量源，请在“插件”中开启用量源插件。"+
 	"工作流工作室"+
-	"编写并运行声明式 YAML 多步骤流水线（agent、shell、condition、parallel、delay、gate 人工审批与 cron 定时触发）。"+
+	"编写并运行 YAML 工作流：既可以是步骤列表，也可以是带状态转换、循环、人工审批闸门以及 cron／钩子触发的状态机。"+
 	"已保存工作流"+
 	"暂无已保存工作流，请加载示例或在右侧编写 YAML。"+
 	"示例 YAML"+
@@ -2875,19 +2865,17 @@ var textsZhHans = i18n.NewTexts(""+
 	"暂无已加载的 Issue（需要已登录该仓库所在平台的 gh、glab 或 tea）"+
 	"创建 Worktree"+
 	"将失败检查交给智能体修复"+
-	"静音"+
-	"取消静音"+
-	"已静音"+
-	"正在转写…"+
-	"语音模式交给语音助手智能体"+
-	"语音助手提供商"+
-	"语言"+
-	"本地语音模型"+
-	"下载"+
-	"重试"+
-	"删除"+
-	"已安装"+
-	"使用中",
+	"状态机示例"+
+	"备注"+
+	"编排技能"+
+	"未安装"+
+	"已是最新"+
+	"有可用更新"+
+	"安装"+
+	"更新"+
+	"卸载"+
+	"移除"+
+	"保留",
 	[]uint16{
 		4,
 		12,
@@ -3101,7 +3089,7 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		69,
 		18,
-		142,
+		158,
 		18,
 		68,
 		11,
@@ -3276,19 +3264,17 @@ var textsZhHans = i18n.NewTexts(""+
 		87,
 		15,
 		36,
+		15,
 		6,
 		12,
 		9,
+		12,
 		15,
-		39,
-		21,
-		6,
-		18,
 		6,
 		6,
 		6,
-		9,
-		9,
+		6,
+		6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -3356,11 +3342,14 @@ func Supply(lang string, t Translation) {
 	if t.ComposerQueuedCount != nil {
 		s.ComposerQueuedCount = t.ComposerQueuedCount
 	}
-	if t.VoiceModelSize != nil {
-		s.VoiceModelSize = t.VoiceModelSize
+	if t.WorkflowsStatesCount != nil {
+		s.WorkflowsStatesCount = t.WorkflowsStatesCount
 	}
-	if t.VoiceModelDownloading != nil {
-		s.VoiceModelDownloading = t.VoiceModelDownloading
+	if t.SkillsBundleConfirmRemove != nil {
+		s.SkillsBundleConfirmRemove = t.SkillsBundleConfirmRemove
+	}
+	if t.SkillsBundleFolders != nil {
+		s.SkillsBundleFolders = t.SkillsBundleFolders
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -4954,7 +4943,7 @@ func WorkflowsTitle(cx *core.Scope) string { return For(cx).WorkflowsTitle() }
 // WorkflowsTitle is the package's WorkflowsTitle in the language of msgs.
 func (msgs Messages) WorkflowsTitle() string { return msgs.text(textWorkflowsTitle) }
 
-// WorkflowsSubtitle says "Author and run declarative YAML multi-step pipelines (agent, shell, condition, parallel, delay, gate, cron)."
+// WorkflowsSubtitle says "Author and run YAML workflows, as step lists or state machines with transitions, loops, approval gates, cron and hook triggers."
 // in the language the app shows under cx.
 func WorkflowsSubtitle(cx *core.Scope) string { return For(cx).WorkflowsSubtitle() }
 
@@ -6193,143 +6182,170 @@ func GitChecksSendAgent(cx *core.Scope) string { return For(cx).GitChecksSendAge
 // GitChecksSendAgent is the package's GitChecksSendAgent in the language of msgs.
 func (msgs Messages) GitChecksSendAgent() string { return msgs.text(textGitChecksSendAgent) }
 
-// VoiceMute says "Mute"
+// WorkflowsNewMachineSample says "State Machine Sample"
 // in the language the app shows under cx.
-func VoiceMute(cx *core.Scope) string { return For(cx).VoiceMute() }
+func WorkflowsNewMachineSample(cx *core.Scope) string { return For(cx).WorkflowsNewMachineSample() }
 
-// VoiceMute is the package's VoiceMute in the language of msgs.
-func (msgs Messages) VoiceMute() string { return msgs.text(textVoiceMute) }
+// WorkflowsNewMachineSample is the package's WorkflowsNewMachineSample in the language of msgs.
+func (msgs Messages) WorkflowsNewMachineSample() string {
+	return msgs.text(textWorkflowsNewMachineSample)
+}
 
-// VoiceUnmute says "Unmute"
+// WorkflowsStatesCount says "{count, plural, one {# state} other {# states}}"
 // in the language the app shows under cx.
-func VoiceUnmute(cx *core.Scope) string { return For(cx).VoiceUnmute() }
+func WorkflowsStatesCount(cx *core.Scope, count int) string {
+	return For(cx).WorkflowsStatesCount(count)
+}
 
-// VoiceUnmute is the package's VoiceUnmute in the language of msgs.
-func (msgs Messages) VoiceUnmute() string { return msgs.text(textVoiceUnmute) }
-
-// VoiceStateMuted says "Muted"
-// in the language the app shows under cx.
-func VoiceStateMuted(cx *core.Scope) string { return For(cx).VoiceStateMuted() }
-
-// VoiceStateMuted is the package's VoiceStateMuted in the language of msgs.
-func (msgs Messages) VoiceStateMuted() string { return msgs.text(textVoiceStateMuted) }
-
-// VoiceStateTranscribing says "Transcribing…"
-// in the language the app shows under cx.
-func VoiceStateTranscribing(cx *core.Scope) string { return For(cx).VoiceStateTranscribing() }
-
-// VoiceStateTranscribing is the package's VoiceStateTranscribing in the language of msgs.
-func (msgs Messages) VoiceStateTranscribing() string { return msgs.text(textVoiceStateTranscribing) }
-
-// VoiceAssistantToggle says "Send voice mode to a voice assistant agent"
-// in the language the app shows under cx.
-func VoiceAssistantToggle(cx *core.Scope) string { return For(cx).VoiceAssistantToggle() }
-
-// VoiceAssistantToggle is the package's VoiceAssistantToggle in the language of msgs.
-func (msgs Messages) VoiceAssistantToggle() string { return msgs.text(textVoiceAssistantToggle) }
-
-// VoiceAssistantProvider says "Voice assistant provider"
-// in the language the app shows under cx.
-func VoiceAssistantProvider(cx *core.Scope) string { return For(cx).VoiceAssistantProvider() }
-
-// VoiceAssistantProvider is the package's VoiceAssistantProvider in the language of msgs.
-func (msgs Messages) VoiceAssistantProvider() string { return msgs.text(textVoiceAssistantProvider) }
-
-// VoiceLanguage says "Language"
-// in the language the app shows under cx.
-func VoiceLanguage(cx *core.Scope) string { return For(cx).VoiceLanguage() }
-
-// VoiceLanguage is the package's VoiceLanguage in the language of msgs.
-func (msgs Messages) VoiceLanguage() string { return msgs.text(textVoiceLanguage) }
-
-// VoiceLocalModels says "Local speech models"
-// in the language the app shows under cx.
-func VoiceLocalModels(cx *core.Scope) string { return For(cx).VoiceLocalModels() }
-
-// VoiceLocalModels is the package's VoiceLocalModels in the language of msgs.
-func (msgs Messages) VoiceLocalModels() string { return msgs.text(textVoiceLocalModels) }
-
-// VoiceModelSize says "{size} MB"
-// in the language the app shows under cx.
-func VoiceModelSize(cx *core.Scope, size string) string { return For(cx).VoiceModelSize(size) }
-
-// VoiceModelSize is the package's VoiceModelSize in the language of msgs.
-func (msgs Messages) VoiceModelSize(size string) string {
+// WorkflowsStatesCount is the package's WorkflowsStatesCount in the language of msgs.
+func (msgs Messages) WorkflowsStatesCount(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VoiceModelSize(size))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkflowsStatesCount(count))
 	}
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].VoiceModelSize; f != nil {
-			return f(size)
+		if f := supplied[lang].WorkflowsStatesCount; f != nil {
+			return f(count)
 		}
 		switch lang {
 		case "", "en":
-			return msgs.arg(size) + " MB"
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" state")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" states")
+			}
+			return b.String()
 		case "ja":
-			return size + " MB"
+			return i18n.FormatNumber("ja", float64(count)) + " 状態"
 		case "zh-Hans":
-			return size + " MB"
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个状态"
 		}
 	}
 }
 
-// VoiceModelDownload says "Download"
+// WorkflowsGateNote says "Note"
 // in the language the app shows under cx.
-func VoiceModelDownload(cx *core.Scope) string { return For(cx).VoiceModelDownload() }
+func WorkflowsGateNote(cx *core.Scope) string { return For(cx).WorkflowsGateNote() }
 
-// VoiceModelDownload is the package's VoiceModelDownload in the language of msgs.
-func (msgs Messages) VoiceModelDownload() string { return msgs.text(textVoiceModelDownload) }
+// WorkflowsGateNote is the package's WorkflowsGateNote in the language of msgs.
+func (msgs Messages) WorkflowsGateNote() string { return msgs.text(textWorkflowsGateNote) }
 
-// VoiceModelRetry says "Retry"
+// SkillsBundleTitle says "Orchestration Skills"
 // in the language the app shows under cx.
-func VoiceModelRetry(cx *core.Scope) string { return For(cx).VoiceModelRetry() }
+func SkillsBundleTitle(cx *core.Scope) string { return For(cx).SkillsBundleTitle() }
 
-// VoiceModelRetry is the package's VoiceModelRetry in the language of msgs.
-func (msgs Messages) VoiceModelRetry() string { return msgs.text(textVoiceModelRetry) }
+// SkillsBundleTitle is the package's SkillsBundleTitle in the language of msgs.
+func (msgs Messages) SkillsBundleTitle() string { return msgs.text(textSkillsBundleTitle) }
 
-// VoiceModelDelete says "Delete"
+// SkillsBundleNotInstalled says "Not installed"
 // in the language the app shows under cx.
-func VoiceModelDelete(cx *core.Scope) string { return For(cx).VoiceModelDelete() }
+func SkillsBundleNotInstalled(cx *core.Scope) string { return For(cx).SkillsBundleNotInstalled() }
 
-// VoiceModelDelete is the package's VoiceModelDelete in the language of msgs.
-func (msgs Messages) VoiceModelDelete() string { return msgs.text(textVoiceModelDelete) }
-
-// VoiceModelInstalled says "Installed"
-// in the language the app shows under cx.
-func VoiceModelInstalled(cx *core.Scope) string { return For(cx).VoiceModelInstalled() }
-
-// VoiceModelInstalled is the package's VoiceModelInstalled in the language of msgs.
-func (msgs Messages) VoiceModelInstalled() string { return msgs.text(textVoiceModelInstalled) }
-
-// VoiceModelInUse says "In use"
-// in the language the app shows under cx.
-func VoiceModelInUse(cx *core.Scope) string { return For(cx).VoiceModelInUse() }
-
-// VoiceModelInUse is the package's VoiceModelInUse in the language of msgs.
-func (msgs Messages) VoiceModelInUse() string { return msgs.text(textVoiceModelInUse) }
-
-// VoiceModelDownloading says "Downloading {percent}%"
-// in the language the app shows under cx.
-func VoiceModelDownloading(cx *core.Scope, percent string) string {
-	return For(cx).VoiceModelDownloading(percent)
+// SkillsBundleNotInstalled is the package's SkillsBundleNotInstalled in the language of msgs.
+func (msgs Messages) SkillsBundleNotInstalled() string {
+	return msgs.text(textSkillsBundleNotInstalled)
 }
 
-// VoiceModelDownloading is the package's VoiceModelDownloading in the language of msgs.
-func (msgs Messages) VoiceModelDownloading(percent string) string {
+// SkillsBundleUpToDate says "Up to date"
+// in the language the app shows under cx.
+func SkillsBundleUpToDate(cx *core.Scope) string { return For(cx).SkillsBundleUpToDate() }
+
+// SkillsBundleUpToDate is the package's SkillsBundleUpToDate in the language of msgs.
+func (msgs Messages) SkillsBundleUpToDate() string { return msgs.text(textSkillsBundleUpToDate) }
+
+// SkillsBundleDrift says "Update available"
+// in the language the app shows under cx.
+func SkillsBundleDrift(cx *core.Scope) string { return For(cx).SkillsBundleDrift() }
+
+// SkillsBundleDrift is the package's SkillsBundleDrift in the language of msgs.
+func (msgs Messages) SkillsBundleDrift() string { return msgs.text(textSkillsBundleDrift) }
+
+// SkillsBundleInstall says "Install"
+// in the language the app shows under cx.
+func SkillsBundleInstall(cx *core.Scope) string { return For(cx).SkillsBundleInstall() }
+
+// SkillsBundleInstall is the package's SkillsBundleInstall in the language of msgs.
+func (msgs Messages) SkillsBundleInstall() string { return msgs.text(textSkillsBundleInstall) }
+
+// SkillsBundleUpdate says "Update"
+// in the language the app shows under cx.
+func SkillsBundleUpdate(cx *core.Scope) string { return For(cx).SkillsBundleUpdate() }
+
+// SkillsBundleUpdate is the package's SkillsBundleUpdate in the language of msgs.
+func (msgs Messages) SkillsBundleUpdate() string { return msgs.text(textSkillsBundleUpdate) }
+
+// SkillsBundleUninstall says "Uninstall"
+// in the language the app shows under cx.
+func SkillsBundleUninstall(cx *core.Scope) string { return For(cx).SkillsBundleUninstall() }
+
+// SkillsBundleUninstall is the package's SkillsBundleUninstall in the language of msgs.
+func (msgs Messages) SkillsBundleUninstall() string { return msgs.text(textSkillsBundleUninstall) }
+
+// SkillsBundleConfirmRemove says "Remove {skills} from agent skill folders?"
+// in the language the app shows under cx.
+func SkillsBundleConfirmRemove(cx *core.Scope, skills string) string {
+	return For(cx).SkillsBundleConfirmRemove(skills)
+}
+
+// SkillsBundleConfirmRemove is the package's SkillsBundleConfirmRemove in the language of msgs.
+func (msgs Messages) SkillsBundleConfirmRemove(skills string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VoiceModelDownloading(percent))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SkillsBundleConfirmRemove(skills))
 	}
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].VoiceModelDownloading; f != nil {
-			return f(percent)
+		if f := supplied[lang].SkillsBundleConfirmRemove; f != nil {
+			return f(skills)
 		}
 		switch lang {
 		case "", "en":
-			return "Downloading " + msgs.arg(percent) + "%"
+			return "Remove " + msgs.arg(skills) + " from agent skill folders?"
 		case "ja":
-			return "ダウンロード中 " + percent + "%"
+			return skills + " をエージェントのスキルフォルダから削除しますか？"
 		case "zh-Hans":
-			return "下载中 " + percent + "%"
+			return "要从智能体技能目录中移除 " + skills + " 吗？"
+		}
+	}
+}
+
+// SkillsBundleRemove says "Remove"
+// in the language the app shows under cx.
+func SkillsBundleRemove(cx *core.Scope) string { return For(cx).SkillsBundleRemove() }
+
+// SkillsBundleRemove is the package's SkillsBundleRemove in the language of msgs.
+func (msgs Messages) SkillsBundleRemove() string { return msgs.text(textSkillsBundleRemove) }
+
+// SkillsBundleKeep says "Keep"
+// in the language the app shows under cx.
+func SkillsBundleKeep(cx *core.Scope) string { return For(cx).SkillsBundleKeep() }
+
+// SkillsBundleKeep is the package's SkillsBundleKeep in the language of msgs.
+func (msgs Messages) SkillsBundleKeep() string { return msgs.text(textSkillsBundleKeep) }
+
+// SkillsBundleFolders says "Installed into {folders}"
+// in the language the app shows under cx.
+func SkillsBundleFolders(cx *core.Scope, folders string) string {
+	return For(cx).SkillsBundleFolders(folders)
+}
+
+// SkillsBundleFolders is the package's SkillsBundleFolders in the language of msgs.
+func (msgs Messages) SkillsBundleFolders(folders string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SkillsBundleFolders(folders))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SkillsBundleFolders; f != nil {
+			return f(folders)
+		}
+		switch lang {
+		case "", "en":
+			return "Installed into " + msgs.arg(folders)
+		case "ja":
+			return "インストール先：" + folders
+		case "zh-Hans":
+			return "安装位置：" + folders
 		}
 	}
 }
