@@ -430,32 +430,10 @@ func newPluginCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			printOutput(list, func() {
-				for _, p := range list {
-					fmt.Printf("%-16s %-8s %s\n", p.ID, p.Version, p.Name)
-				}
-			})
-			return nil
-		},
-	}, &cobra.Command{
-		Use:   "add <dir>",
-		Short: "Install a plugin from a local directory",
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			cl, err := dialClient(ctx, client.EventHandlers{})
-			if err != nil {
-				return err
-			}
-			defer cl.Close()
-			p, err := cl.InstallPluginDir(ctx, args[0])
-			if err != nil {
-				return err
-			}
-			fmt.Printf("Installed plugin %s (%s)\n", p.ID, p.Version)
+			printOutput(list, func() { printPluginTable(list) })
 			return nil
 		},
 	})
+	addPluginRuntimeCommands(cmd)
 	return cmd
 }

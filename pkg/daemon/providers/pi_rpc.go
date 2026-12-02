@@ -142,6 +142,7 @@ func (p *PiRPCProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 	}
 	var stderrBuf strings.Builder
 	cmd.Stderr = &stderrBuf
+	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, fmt.Errorf("start %s: %w", p.spec.ID, err)
 	}

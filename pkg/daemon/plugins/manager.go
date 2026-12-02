@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yldm/kaji/pkg/daemon/store"
@@ -19,21 +20,194 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Manager manages local directory Kaji/Paseo plugins and their slash commands / UI contributions.
+// Manager manages installed Kaji/Paseo plugins: manifests, managed sources, long-running plugin processes, lifecycle hooks, slash commands and UI contributions.
 type Manager struct {
 	store *store.Store
+
+	mu      sync.Mutex
+	homeDir string
+	host    Host
+	global  bool
+	procs   map[string]*pluginProcess
+	logs    map[string]*logRing
+	subs    map[string]subscription
+	tunnels map[string]tunnelExposure
+	tools   *toolRegistry
+	notify  *notificationLimiter
+	// providerIDs are the provider IDs currently registered from plugin processes.
+	providerIDs map[string]bool
+	// starting marks plugins whose process is between spawn and ready; stopGen counts stops per plugin so a start that raced a stop discards its process.
+	starting map[string]bool
+	stopGen  map[string]int
 }
 
 func NewManager(st *store.Store) *Manager {
-	return &Manager{store: st}
+	return &Manager{
+		store:    st,
+		procs:    make(map[string]*pluginProcess),
+		logs:     make(map[string]*logRing),
+		subs:     make(map[string]subscription),
+		tunnels:  make(map[string]tunnelExposure),
+		tools:    newToolRegistry(),
+		notify:   newNotificationLimiter(),
+		starting: make(map[string]bool),
+		stopGen:  make(map[string]int),
+	}
+}
+
+// Configure wires the daemon home (managed sources live under $KAJI_HOME/plugins) and the host callbacks.
+func (m *Manager) Configure(homeDir string, host Host) {
+	m.mu.Lock()
+	m.homeDir = homeDir
+	m.host = host
+	m.mu.Unlock()
+}
+
+func (m *Manager) getHost() Host {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.host
+}
+
+// GlobalEnabled reports DaemonConfig.PluginsEnabled as last applied.
+func (m *Manager) GlobalEnabled() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.global
+}
+
+// InitGlobalEnabled records the configured pluginsEnabled value at startup without starting anything; StartAll starts the plugins.
+func (m *Manager) InitGlobalEnabled(enabled bool) {
+	m.mu.Lock()
+	m.global = enabled
+	m.mu.Unlock()
+}
+
+// SetGlobalEnabled applies the global pluginsEnabled switch: enabling starts every enabled installed plugin, disabling tears them all down. Built-in plugins are unaffected.
+func (m *Manager) SetGlobalEnabled(enabled bool) {
+	m.mu.Lock()
+	changed := m.global != enabled
+	m.global = enabled
+	m.mu.Unlock()
+	if !changed {
+		return
+	}
+	if enabled {
+		m.StartAll()
+	} else {
+		m.stopInstalled()
+	}
+	m.contributionsChanged()
+}
+
+// active reports whether a plugin's contributions should run: built-ins follow their own toggle, installed plugins also need the global switch.
+func (m *Manager) active(p protocol.PluginManifest) bool {
+	if !p.Enabled {
+		return false
+	}
+	if p.Source == "builtin" {
+		return true
+	}
+	return m.GlobalEnabled()
 }
 
 func (m *Manager) List() ([]protocol.PluginManifest, error) {
-	return m.store.ListPlugins()
+	list, err := m.store.ListPlugins()
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		list[i].Status, list[i].StatusError = m.status(list[i])
+	}
+	return list, nil
+}
+
+func (m *Manager) get(id string) (protocol.PluginManifest, bool) {
+	list, err := m.store.ListPlugins()
+	if err != nil {
+		return protocol.PluginManifest{}, false
+	}
+	for _, p := range list {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return protocol.PluginManifest{}, false
+}
+
+// Get returns one installed plugin with its runtime status.
+func (m *Manager) Get(id string) (protocol.PluginManifest, bool) {
+	p, ok := m.get(id)
+	if ok {
+		p.Status, p.StatusError = m.status(p)
+	}
+	return p, ok
+}
+
+func (m *Manager) status(p protocol.PluginManifest) (string, string) {
+	if !m.active(p) {
+		return protocol.PluginStatusDisabled, ""
+	}
+	if p.Server == nil || len(p.Server.Command) == 0 {
+		return "", ""
+	}
+	m.mu.Lock()
+	proc := m.procs[p.ID]
+	m.mu.Unlock()
+	if proc == nil {
+		return protocol.PluginStatusStopped, ""
+	}
+	return proc.currentStatus()
+}
+
+// loadManifest reads kaji-plugin.yaml / plugin.yaml, then paseo-plugin.json / manifest.json / package.json from dir.
+func loadManifest(abs string) (protocol.PluginManifest, error) {
+	var manifest protocol.PluginManifest
+	for _, candidate := range []string{"kaji-plugin.yaml", "plugin.yaml"} {
+		if b, err := os.ReadFile(filepath.Join(abs, candidate)); err == nil {
+			if err := yaml.Unmarshal(b, &manifest); err != nil {
+				return protocol.PluginManifest{}, fmt.Errorf("%s: %w", candidate, err)
+			}
+			return manifest, nil
+		}
+	}
+	for _, candidate := range []string{"paseo-plugin.json", "manifest.json", "package.json"} {
+		if b, err := os.ReadFile(filepath.Join(abs, candidate)); err == nil {
+			if err := json.Unmarshal(b, &manifest); err != nil {
+				return protocol.PluginManifest{}, fmt.Errorf("%s: %w", candidate, err)
+			}
+			return manifest, nil
+		}
+	}
+	return protocol.PluginManifest{
+		ID:          filepath.Base(abs),
+		Name:        filepath.Base(abs),
+		Version:     "0.1.0",
+		Description: "Local directory plugin",
+	}, nil
+}
+
+// validateBuildSteps rejects shell strings and empty argv arrays in manifest.build.
+func validateBuildSteps(steps [][]string) error {
+	for i, step := range steps {
+		if len(step) == 0 {
+			return fmt.Errorf("build step %d must be a non-empty argv array", i+1)
+		}
+		for _, arg := range step {
+			if strings.TrimSpace(arg) == "" {
+				return fmt.Errorf("build step %d contains an empty argument", i+1)
+			}
+		}
+	}
+	return nil
 }
 
 // InstallFromDirectory inspects a local plugin directory for kaji-plugin.yaml or paseo-plugin.json and registers it.
 func (m *Manager) InstallFromDirectory(dir string) (protocol.PluginManifest, error) {
+	return m.installDirectory(dir, "", &protocol.PluginInstallation{Kind: "directory"})
+}
+
+func (m *Manager) installDirectory(dir, idOverride string, inst *protocol.PluginInstallation) (protocol.PluginManifest, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return protocol.PluginManifest{}, err
@@ -42,70 +216,112 @@ func (m *Manager) InstallFromDirectory(dir string) (protocol.PluginManifest, err
 	if err != nil || !info.IsDir() {
 		return protocol.PluginManifest{}, fmt.Errorf("plugin directory %q does not exist", dir)
 	}
-	var manifest protocol.PluginManifest
-	loaded := false
-	for _, candidate := range []string{"kaji-plugin.yaml", "plugin.yaml"} {
-		if b, err := os.ReadFile(filepath.Join(abs, candidate)); err == nil {
-			if err := yaml.Unmarshal(b, &manifest); err != nil {
-				return protocol.PluginManifest{}, err
-			}
-			loaded = true
-			break
-		}
+	manifest, err := loadManifest(abs)
+	if err != nil {
+		return protocol.PluginManifest{}, err
 	}
-	if !loaded {
-		for _, candidate := range []string{"paseo-plugin.json", "manifest.json", "package.json"} {
-			if b, err := os.ReadFile(filepath.Join(abs, candidate)); err == nil {
-				if err := json.Unmarshal(b, &manifest); err != nil {
-					return protocol.PluginManifest{}, err
-				}
-				loaded = true
-				break
-			}
-		}
+	if err := validateBuildSteps(manifest.Build); err != nil {
+		return protocol.PluginManifest{}, err
 	}
-	if !loaded {
-		manifest = protocol.PluginManifest{
-			ID:          filepath.Base(abs),
-			Name:        filepath.Base(abs),
-			Version:     "0.1.0",
-			Description: "Local directory plugin",
-		}
+	if id := strings.TrimSpace(idOverride); id != "" {
+		manifest.ID = id
 	}
 	if manifest.ID == "" {
 		manifest.ID = filepath.Base(abs)
+	}
+	if !validPluginID(manifest.ID) {
+		return protocol.PluginManifest{}, fmt.Errorf("invalid plugin id %q", manifest.ID)
+	}
+	if isBuiltinID(manifest.ID) {
+		return protocol.PluginManifest{}, fmt.Errorf("plugin id %q is reserved by a built-in plugin", manifest.ID)
 	}
 	if manifest.Name == "" {
 		manifest.Name = manifest.ID
 	}
 	manifest.Path = abs
 	manifest.Source = "directory"
+	if inst != nil && inst.Kind != "" && inst.Kind != "directory" {
+		manifest.Source = inst.Kind
+	}
+	if inst != nil {
+		if inst.InstalledAt.IsZero() {
+			inst.InstalledAt = time.Now().UTC()
+		}
+		manifest.Installation = inst
+	}
 	manifest.Enabled = true
+	manifest.Status, manifest.StatusError = "", ""
+	// Reinstalling an existing id replaces its running process.
+	m.stopPlugin(manifest.ID)
 	if err := m.store.SavePlugin(manifest); err != nil {
 		return protocol.PluginManifest{}, err
 	}
+	m.logRing(manifest.ID).add("kaji", "installed ("+manifest.Source+")")
+	if m.active(manifest) {
+		_ = m.startPlugin(manifest)
+	}
+	m.contributionsChanged()
+	manifest.Status, manifest.StatusError = m.status(manifest)
 	return manifest, nil
 }
 
-func (m *Manager) SetEnabled(id string, enabled bool) (protocol.PluginManifest, error) {
-	list, err := m.store.ListPlugins()
-	if err != nil {
-		return protocol.PluginManifest{}, err
+func validPluginID(id string) bool {
+	if id == "" || len(id) > 128 || id == "." || id == ".." {
+		return false
 	}
-	for _, p := range list {
-		if p.ID == id {
-			p.Enabled = enabled
-			if err := m.store.SavePlugin(p); err != nil {
-				return p, err
-			}
-			return p, nil
+	for _, r := range id {
+		ok := r == '-' || r == '_' || r == '.' || r == '@' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+		if !ok {
+			return false
 		}
 	}
-	return protocol.PluginManifest{}, fmt.Errorf("plugin %q not found", id)
+	return true
 }
 
+func isBuiltinID(id string) bool {
+	for _, b := range BuiltinCatalog() {
+		if b.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Manager) SetEnabled(id string, enabled bool) (protocol.PluginManifest, error) {
+	p, ok := m.get(id)
+	if !ok {
+		return protocol.PluginManifest{}, fmt.Errorf("plugin %q not found", id)
+	}
+	p.Enabled = enabled
+	p.Status, p.StatusError = "", ""
+	if err := m.store.SavePlugin(p); err != nil {
+		return p, err
+	}
+	if m.active(p) {
+		_ = m.startPlugin(p)
+	} else {
+		m.stopPlugin(id)
+	}
+	m.contributionsChanged()
+	p.Status, p.StatusError = m.status(p)
+	return p, nil
+}
+
+// Remove stops the plugin, clears its log tail and configuration, and deletes a managed (git/npm) checkout it owns. A directory source is never deleted.
 func (m *Manager) Remove(id string) error {
-	return m.store.DeletePlugin(id)
+	p, ok := m.get(id)
+	m.stopPlugin(id)
+	if err := m.store.DeletePlugin(id); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	delete(m.logs, id)
+	m.mu.Unlock()
+	if ok && p.Installation != nil && p.Installation.Root != "" && m.ownsPath(p.Installation.Root) {
+		_ = os.RemoveAll(p.Installation.Root)
+	}
+	m.contributionsChanged()
+	return nil
 }
 
 // SlashCommands aggregates all slash commands contributed by enabled plugins.
@@ -116,7 +332,7 @@ func (m *Manager) SlashCommands() []protocol.SlashCommand {
 	}
 	var out []protocol.SlashCommand
 	for _, p := range list {
-		if !p.Enabled {
+		if !m.active(p) {
 			continue
 		}
 		for _, cmd := range p.Commands {
@@ -146,23 +362,10 @@ func (m *Manager) RunHook(ctx context.Context, hookName, cwd string, payload map
 	}
 	var results []HookResult
 	for _, p := range list {
-		if !p.Enabled || strings.TrimSpace(p.Path) == "" {
+		if !m.active(p) || strings.TrimSpace(p.Path) == "" {
 			continue
 		}
-		scriptRel := ""
-		if p.Hooks != nil {
-			scriptRel = strings.TrimSpace(p.Hooks[hookName])
-		}
-		if scriptRel == "" {
-			// Convention-based hook discovery inside pluginDir/hooks/
-			for _, ext := range []string{".sh", ".js", ".mjs", ".py"} {
-				cand := filepath.Join("hooks", hookName+ext)
-				if fi, err := os.Stat(filepath.Join(p.Path, cand)); err == nil && !fi.IsDir() {
-					scriptRel = cand
-					break
-				}
-			}
-		}
+		scriptRel := scriptHookPath(p, hookName)
 		if scriptRel == "" {
 			continue
 		}
@@ -182,6 +385,25 @@ func (m *Manager) RunHook(ctx context.Context, hookName, cwd string, payload map
 	return results
 }
 
+// scriptHookPath finds a plugin's script for hookName via manifest.Hooks or the <pluginDir>/hooks/<hookName>.{sh,js,mjs,py} convention.
+func scriptHookPath(p protocol.PluginManifest, hookName string) string {
+	if p.Hooks != nil {
+		if rel := strings.TrimSpace(p.Hooks[hookName]); rel != "" {
+			return rel
+		}
+	}
+	if strings.TrimSpace(p.Path) == "" {
+		return ""
+	}
+	for _, ext := range []string{".sh", ".js", ".mjs", ".py"} {
+		cand := filepath.Join("hooks", hookName+ext)
+		if fi, err := os.Stat(filepath.Join(p.Path, cand)); err == nil && !fi.IsDir() {
+			return cand
+		}
+	}
+	return ""
+}
+
 // ExecuteCommand executes a slash command contributed by an enabled plugin (either via
 // a confined script entrypoint in cmd.Exec or prompt template expansion in cmd.Template).
 func (m *Manager) ExecuteCommand(ctx context.Context, commandName, args, cwd string) (protocol.PluginCommandResult, error) {
@@ -194,7 +416,7 @@ func (m *Manager) ExecuteCommand(ctx context.Context, commandName, args, cwd str
 		return protocol.PluginCommandResult{}, err
 	}
 	for _, p := range list {
-		if !p.Enabled {
+		if !m.active(p) {
 			continue
 		}
 		for _, cmd := range p.Commands {
@@ -228,7 +450,7 @@ func (m *Manager) ExecuteCommand(ctx context.Context, commandName, args, cwd str
 	return protocol.PluginCommandResult{}, fmt.Errorf("plugin slash command %q not found", commandName)
 }
 
-func runPluginScript(ctx context.Context, p protocol.PluginManifest, relScript, cwd, args, hookName string, payload map[string]any) (string, string, int, error) {
+func runPluginScript(ctx context.Context, p protocol.PluginManifest, relScript, cwd, args, hookName string, payload any) (string, string, int, error) {
 	root, err := filepath.Abs(p.Path)
 	if err != nil {
 		return "", "", 1, err
@@ -246,8 +468,12 @@ func runPluginScript(ctx context.Context, p protocol.PluginManifest, relScript, 
 		return "", "", 1, fmt.Errorf("plugin script %q not found: %w", relScript, err)
 	}
 
-	runCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
+	runCtx := ctx
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		runCtx, cancel = context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+	}
 
 	var cmd *exec.Cmd
 	ext := strings.ToLower(filepath.Ext(full))

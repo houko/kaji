@@ -78,11 +78,12 @@ type exposure struct {
 
 // Manager runs tunnel exposures keyed by exposure id, so several ports (daemon, workspace scripts, previews) can be public at once through any registered provider.
 type Manager struct {
-	mu        sync.Mutex
-	providers map[string]Provider
-	exposures map[string]*exposure
-	binPath   map[string]string
-	onChange  func(protocol.TunnelExposure)
+	mu      sync.Mutex
+	active  map[string]*runningTunnel
+	binPath map[string]string
+
+	extOnce  sync.Once
+	external *externalState
 }
 
 func NewManager() *Manager {
@@ -176,7 +177,7 @@ func (m *Manager) Providers() []protocol.TunnelProviderInfo {
 		}
 		out = append(out, info)
 	}
-	return out
+	return append(out, m.externalStatus()...)
 }
 
 // List returns every exposure, oldest first.
@@ -187,17 +188,14 @@ func (m *Manager) List() []protocol.TunnelExposure {
 	for _, e := range m.exposures {
 		out = append(out, e.snap)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
-	return out
-}
-
-// Get returns one exposure.
-func (m *Manager) Get(id string) (protocol.TunnelExposure, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	e, ok := m.exposures[id]
-	if !ok {
-		return protocol.TunnelExposure{}, false
+	if p := m.findExternal(provider); p != nil && provider != "cloudflared" && provider != "tailscale" {
+		if !strings.HasPrefix(localAddr, "http://") && !strings.HasPrefix(localAddr, "https://") {
+			localAddr = "http://" + localAddr
+		}
+		return m.startExternal(p, localAddr)
+	}
+	if provider != "cloudflared" && provider != "tailscale" {
+		return protocol.TunnelStatus{}, fmt.Errorf("unsupported tunnel provider %q (use cloudflared or tailscale)", provider)
 	}
 	return e.snap, true
 }
@@ -464,8 +462,32 @@ func (m *Manager) Start(provider, localAddr string) (protocol.TunnelStatus, erro
 
 // Stop terminates the daemon exposure of provider.
 func (m *Manager) Stop(provider string) error {
-	if !m.Close(daemonExposureID(normalizeProvider(provider))) {
+	provider = strings.ToLower(strings.TrimSpace(provider))
+	if provider == "tailscale-funnel" {
+		provider = "tailscale"
+	}
+	if m.stopExternal(provider) {
+		return nil
+	}
+	m.mu.Lock()
+	rt, ok := m.active[provider]
+	delete(m.active, provider)
+	m.mu.Unlock()
+	if !ok || rt == nil {
 		return errors.New("tunnel not running")
 	}
 	return nil
+}
+
+func (m *Manager) CloseAll() {
+	m.mu.Lock()
+	keys := make([]string, 0, len(m.active))
+	for k := range m.active {
+		keys = append(keys, k)
+	}
+	m.mu.Unlock()
+	for _, k := range keys {
+		_ = m.Stop(k)
+	}
+	m.closeExternals()
 }

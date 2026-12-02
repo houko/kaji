@@ -171,12 +171,8 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	case protocol.MsgWorktreeCreateReq:
 		var req protocol.WorktreeCreateRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		res, err := d.git.CreateWorktreeFromRequest(ctx, req)
-		if err == nil && res.UntrustedSource == nil {
-			// A fork's PR is untrusted: its setup hooks wait until the user trusts the checkout.
-			d.runWorktreeSetup(ctx, req.RepoRoot, res.Path, res.Branch, res.BaseBranch)
-		}
-		d.sendSessionReply(client, protocol.MsgWorktreeCreateResp, sm.RequestID, res, err)
+		wtDir, branch, err := d.createWorktreeWithPlugins(ctx, req.RepoRoot, req.Branch, req.BaseBranch, req.TargetDir)
+		d.sendSessionReply(client, protocol.MsgWorktreeCreateResp, sm.RequestID, map[string]string{"path": wtDir, "branch": branch}, err)
 		return true
 
 	case protocol.MsgWorktreeRemoveReq:
@@ -186,7 +182,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			Force       bool   `json:"force"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		err := d.git.RemoveWorktree(ctx, req.RepoRoot, req.WorktreeDir, req.Force)
+		err := d.removeWorktreeWithPlugins(ctx, req.RepoRoot, req.WorktreeDir, req.Force)
 		d.sendSessionReply(client, protocol.MsgWorktreeRemoveResp, sm.RequestID, map[string]bool{"removed": err == nil}, err)
 		return true
 
@@ -217,6 +213,9 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.plugins.SaveSettings(req.PluginID, req.Values)
+		if err == nil {
+			d.plugins.SettingsChanged(req.PluginID)
+		}
 		if err == nil && req.PluginID == "cloudflared-tunnel" {
 			if bp, _ := req.Values["binaryPath"].(string); bp != "" {
 				d.tunnels.SetBinaryPath("cloudflared", bp)
@@ -232,7 +231,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			Params   map[string]any `json:"params"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		res, err := d.plugins.Invoke(req.PluginID, req.Method, req.Params)
+		res, err := d.plugins.InvokeContext(ctx, req.PluginID, req.Method, req.Params)
 		d.sendSessionReply(client, protocol.MsgPluginInvokeResp, sm.RequestID, res, err)
 		return true
 

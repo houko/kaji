@@ -44,6 +44,12 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	cx.Effect(func() {
 		cx.SetLocale(app.LanguagePref.Get())
 	})
+	// Plugin color themes replace the palette roles they name; clearing the choice restores the default theme. The first SetTheme runs during render so the subtree built below subscribes to the theme signal.
+	cx.Untrack(func() { cx.SetTheme(theme.PluginTheme(app.PluginTheme.Get(), app.Plugins.Get())) })
+	cx.Effect(func() {
+		t := theme.PluginTheme(app.PluginTheme.Get(), app.Plugins.Get())
+		cx.Untrack(func() { cx.SetTheme(t) })
+	})
 
 	// Responsive compact (< 600pt) vs wide (>= 600pt) breakpoint matching Paseo's design.md.
 	isCompact := core.NewMemo(cx, func() bool {

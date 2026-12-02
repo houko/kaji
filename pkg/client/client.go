@@ -47,8 +47,11 @@ type EventHandlers struct {
 	OnBrowserCommand  func(protocol.BrowserCommand)
 	OnFileUpdate      func(protocol.FileUpdatePayload)
 	OnDisconnect      func(err error)
-	// OnCreationUpdate receives workspace.create.update / agent.create.update milestones for keyed creations this client subscribed to.
-	OnCreationUpdate func(protocol.CreationSnapshot)
+	// Plugin runtime events
+	OnPluginNotification func(protocol.PluginNotification)
+	OnPluginRPCEvent     func(protocol.PluginRPCEventPayload)
+	OnPluginRPCClosed    func(protocol.PluginRPCClosedPayload)
+	OnPluginsChanged     func([]protocol.PluginManifest)
 }
 
 type pendingRPC struct {
@@ -473,13 +476,8 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 				c.handlers.OnBrowserCommand(cmd)
 			}
 		}
-	case protocol.MsgWorkspaceCreateUpdate, protocol.MsgAgentCreateUpdate:
-		if c.handlers.OnCreationUpdate != nil {
-			var snap protocol.CreationSnapshot
-			if json.Unmarshal(sm.Data, &snap) == nil {
-				c.handlers.OnCreationUpdate(snap)
-			}
-		}
+	case protocol.MsgPluginNotificationEvent, protocol.MsgPluginRPCEvent, protocol.MsgPluginRPCClosedEvent, protocol.MsgPluginListChangedEvent:
+		c.dispatchPluginEvent(sm)
 	}
 }
 

@@ -230,6 +230,26 @@ func settingsAppearance(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			},
+			core.Show{
+				When: func() bool { return len(theme.PluginThemeChoices(app.Plugins.Get())) > 0 },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.FormRow{
+						TitleFunc: func() string { return locales.PluginsColorTheme(cx) },
+						Control: ui.Select[string]{
+							TestID:   "settings-plugin-theme-select",
+							Value:    app.PluginTheme.Get,
+							OnChange: func(v string) { _ = app.PluginTheme.Set(v) },
+							OptionsFunc: func() []ui.Option[string] {
+								opts := []ui.Option[string]{{Value: "", Label: locales.PluginsColorThemeDefault(cx)}}
+								for _, c := range theme.PluginThemeChoices(app.Plugins.Get()) {
+									opts = append(opts, ui.Option[string]{Value: c.Value, Label: c.Label})
+								}
+								return opts
+							},
+						},
+					}
+				},
+			},
 			ui.FormRow{
 				TitleFunc: func() string { return locales.SettingsInterfaceSize(cx) },
 				Control: ui.Select[int]{

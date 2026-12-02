@@ -778,19 +778,55 @@ gitIssueStartWorktree:
   message: 创建 Worktree
 gitChecksSendAgent:
   message: 将失败检查交给智能体修复
-gitForgeIssuesTitle:
-  message: "{forge} Issues"
-gitOpenMRs:
-  message: 打开的 Merge Requests
-gitNoOpenMRs:
-  message: 暂无打开的 Merge Request。
-gitCreateMR:
-  message: 创建 Merge Request
-gitMergeMR:
-  message: 合并 Merge Request
-composerAttachForge:
-  message: 附加 Issue 或 Pull Request
-composerForgeEmpty:
-  message: 没有打开的 Issue 或 Pull Request
-composerForgeLoading:
-  message: 正在加载 Issue 和 Pull Request…
+pluginsSourcePlaceholder:
+  message: "目录、git:owner/repo、Git URL 或 npm:包名"
+pluginsSourceLabel:
+  message: "插件来源"
+pluginsGlobalTitle:
+  message: "运行已安装的插件"
+pluginsGlobalDetail:
+  message: "已安装的插件是受信任且未沙箱化的代码，会在守护进程所在主机上运行。"
+pluginsInstalledSection:
+  message: "已安装"
+pluginsBuiltinSection:
+  message: "内置"
+pluginsStatusRunning:
+  message: "运行中"
+pluginsStatusStarting:
+  message: "启动中"
+pluginsStatusFailed:
+  message: "失败"
+pluginsStatusStopped:
+  message: "已停止"
+pluginsStatusOff:
+  message: "已关闭"
+pluginsDetails:
+  message: "详情"
+pluginsReload:
+  message: "重新加载"
+pluginsReloaded:
+  message: "插件已重新加载"
+pluginsInstalledToast:
+  message: "插件已安装"
+pluginsLogs:
+  message: "最近输出"
+pluginsLogsEmpty:
+  message: "暂无输出"
+pluginsCheckUpdates:
+  message: "检查更新"
+pluginsApplyUpdate:
+  message: "更新"
+pluginsUpToDate:
+  message: "已是最新"
+pluginsUpdateAvailable:
+  message: "有可用更新"
+pluginsUpdated:
+  message: "插件已更新"
+pluginsUpdateUnsupported:
+  message: "仅 Git 和 npm 来源支持更新"
+pluginsColorTheme:
+  message: "配色主题"
+pluginsColorThemeDefault:
+  message: "默认"
+pluginsActions:
+  message: "操作"

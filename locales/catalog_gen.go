@@ -453,13 +453,32 @@ const (
 	textGitIssuesEmpty
 	textGitIssueStartWorktree
 	textGitChecksSendAgent
-	textGitOpenMRs
-	textGitNoOpenMRs
-	textGitCreateMR
-	textGitMergeMR
-	textComposerAttachForge
-	textComposerForgeEmpty
-	textComposerForgeLoading
+	textPluginsSourcePlaceholder
+	textPluginsSourceLabel
+	textPluginsGlobalTitle
+	textPluginsGlobalDetail
+	textPluginsInstalledSection
+	textPluginsBuiltinSection
+	textPluginsStatusRunning
+	textPluginsStatusStarting
+	textPluginsStatusFailed
+	textPluginsStatusStopped
+	textPluginsStatusOff
+	textPluginsDetails
+	textPluginsReload
+	textPluginsReloaded
+	textPluginsInstalledToast
+	textPluginsLogs
+	textPluginsLogsEmpty
+	textPluginsCheckUpdates
+	textPluginsApplyUpdate
+	textPluginsUpToDate
+	textPluginsUpdateAvailable
+	textPluginsUpdated
+	textPluginsUpdateUnsupported
+	textPluginsColorTheme
+	textPluginsColorThemeDefault
+	textPluginsActions
 	numTexts
 )
 
@@ -853,13 +872,32 @@ var keyOfText = [numTexts]string{
 	"gitIssuesEmpty",
 	"gitIssueStartWorktree",
 	"gitChecksSendAgent",
-	"gitOpenMRs",
-	"gitNoOpenMRs",
-	"gitCreateMR",
-	"gitMergeMR",
-	"composerAttachForge",
-	"composerForgeEmpty",
-	"composerForgeLoading",
+	"pluginsSourcePlaceholder",
+	"pluginsSourceLabel",
+	"pluginsGlobalTitle",
+	"pluginsGlobalDetail",
+	"pluginsInstalledSection",
+	"pluginsBuiltinSection",
+	"pluginsStatusRunning",
+	"pluginsStatusStarting",
+	"pluginsStatusFailed",
+	"pluginsStatusStopped",
+	"pluginsStatusOff",
+	"pluginsDetails",
+	"pluginsReload",
+	"pluginsReloaded",
+	"pluginsInstalledToast",
+	"pluginsLogs",
+	"pluginsLogsEmpty",
+	"pluginsCheckUpdates",
+	"pluginsApplyUpdate",
+	"pluginsUpToDate",
+	"pluginsUpdateAvailable",
+	"pluginsUpdated",
+	"pluginsUpdateUnsupported",
+	"pluginsColorTheme",
+	"pluginsColorThemeDefault",
+	"pluginsActions",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1251,13 +1289,32 @@ var textsEn = i18n.NewTexts(""+
 	"No open issues loaded (requires gh, glab, or tea signed in to this repository's forge)"+
 	"Start Worktree"+
 	"Send Failing Checks to Agent"+
-	"Open Merge Requests"+
-	"No open merge requests found."+
-	"Create merge request"+
-	"Merge merge request"+
-	"Attach issue or pull request"+
-	"No open issues or pull requests"+
-	"Loading issues and pull requests…",
+	"Directory, git:owner/repo, Git URL, or npm:package"+
+	"Plugin source"+
+	"Run installed plugins"+
+	"Installed plugins are trusted, unsandboxed code that runs on the daemon host."+
+	"Installed"+
+	"Built-in"+
+	"Running"+
+	"Starting"+
+	"Failed"+
+	"Stopped"+
+	"Off"+
+	"Details"+
+	"Reload"+
+	"Plugin reloaded"+
+	"Plugin installed"+
+	"Recent output"+
+	"No output yet"+
+	"Check for updates"+
+	"Update"+
+	"Up to date"+
+	"Update available"+
+	"Plugin updated"+
+	"Only Git and npm sources can update"+
+	"Color theme"+
+	"Default"+
+	"Actions",
 	[]uint16{
 		4,
 		7,
@@ -1646,13 +1703,32 @@ var textsEn = i18n.NewTexts(""+
 		86,
 		14,
 		28,
-		19,
-		29,
-		20,
-		19,
-		28,
-		31,
+		50,
+		13,
+		21,
+		77,
+		9,
+		8,
+		7,
+		8,
+		6,
+		7,
+		3,
+		7,
+		6,
+		15,
+		16,
+		13,
+		13,
+		17,
+		6,
+		10,
+		16,
+		14,
 		35,
+		11,
+		7,
+		7,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2044,13 +2120,32 @@ var textsJa = i18n.NewTexts(""+
 	"Issue が読み込まれていません（リポジトリのホストにログイン済みの gh、glab、tea のいずれかが必要です）"+
 	"Worktree 作成"+
 	"失敗チェックをエージェントに送信"+
-	"オープンなマージリクエスト"+
-	"オープンなマージリクエストはありません。"+
-	"マージリクエストを作成"+
-	"マージリクエストをマージ"+
-	"Issue またはプルリクエストを添付"+
-	"オープンな Issue やプルリクエストはありません"+
-	"Issue とプルリクエストを読み込み中…",
+	"ディレクトリ、git:owner/repo、Git URL、または npm:パッケージ"+
+	"プラグインのソース"+
+	"インストール済みプラグインを実行"+
+	"インストール済みプラグインは信頼済みでサンドボックス化されていないコードとして、デーモンのホスト上で実行されます。"+
+	"インストール済み"+
+	"組み込み"+
+	"実行中"+
+	"起動中"+
+	"失敗"+
+	"停止"+
+	"オフ"+
+	"詳細"+
+	"再読み込み"+
+	"プラグインを再読み込みしました"+
+	"プラグインをインストールしました"+
+	"最近の出力"+
+	"まだ出力はありません"+
+	"アップデートを確認"+
+	"アップデート"+
+	"最新です"+
+	"アップデートがあります"+
+	"プラグインを更新しました"+
+	"アップデートできるのは Git と npm のソースのみです"+
+	"カラーテーマ"+
+	"デフォルト"+
+	"アクション",
 	[]uint16{
 		4,
 		9,
@@ -2439,13 +2534,32 @@ var textsJa = i18n.NewTexts(""+
 		143,
 		15,
 		48,
-		39,
-		60,
+		77,
+		27,
+		48,
+		171,
+		24,
+		12,
+		9,
+		9,
+		6,
+		6,
+		6,
+		6,
+		15,
+		45,
+		48,
+		15,
+		30,
+		27,
+		18,
+		12,
 		33,
 		36,
-		45,
-		64,
-		51,
+		70,
+		18,
+		15,
+		15,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -2837,13 +2951,32 @@ var textsZhHans = i18n.NewTexts(""+
 	"暂无已加载的 Issue（需要已登录该仓库所在平台的 gh、glab 或 tea）"+
 	"创建 Worktree"+
 	"将失败检查交给智能体修复"+
-	"打开的 Merge Requests"+
-	"暂无打开的 Merge Request。"+
-	"创建 Merge Request"+
-	"合并 Merge Request"+
-	"附加 Issue 或 Pull Request"+
-	"没有打开的 Issue 或 Pull Request"+
-	"正在加载 Issue 和 Pull Request…",
+	"目录、git:owner/repo、Git URL 或 npm:包名"+
+	"插件来源"+
+	"运行已安装的插件"+
+	"已安装的插件是受信任且未沙箱化的代码，会在守护进程所在主机上运行。"+
+	"已安装"+
+	"内置"+
+	"运行中"+
+	"启动中"+
+	"失败"+
+	"已停止"+
+	"已关闭"+
+	"详情"+
+	"重新加载"+
+	"插件已重新加载"+
+	"插件已安装"+
+	"最近输出"+
+	"暂无输出"+
+	"检查更新"+
+	"更新"+
+	"已是最新"+
+	"有可用更新"+
+	"插件已更新"+
+	"仅 Git 和 npm 来源支持更新"+
+	"配色主题"+
+	"默认"+
+	"操作",
 	[]uint16{
 		4,
 		12,
@@ -3232,13 +3365,32 @@ var textsZhHans = i18n.NewTexts(""+
 		87,
 		15,
 		36,
+		48,
+		12,
 		24,
-		32,
-		20,
-		20,
-		29,
-		38,
-		38,
+		99,
+		9,
+		6,
+		9,
+		9,
+		6,
+		9,
+		9,
+		6,
+		12,
+		21,
+		15,
+		12,
+		12,
+		12,
+		6,
+		12,
+		15,
+		15,
+		34,
+		12,
+		6,
+		6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -6140,77 +6292,190 @@ func GitChecksSendAgent(cx *core.Scope) string { return For(cx).GitChecksSendAge
 // GitChecksSendAgent is the package's GitChecksSendAgent in the language of msgs.
 func (msgs Messages) GitChecksSendAgent() string { return msgs.text(textGitChecksSendAgent) }
 
-// GitForgeIssuesTitle says "{forge} Issues"
+// PluginsSourcePlaceholder says "Directory, git:owner/repo, Git URL, or npm:package"
 // in the language the app shows under cx.
-func GitForgeIssuesTitle(cx *core.Scope, forge string) string {
-	return For(cx).GitForgeIssuesTitle(forge)
+func PluginsSourcePlaceholder(cx *core.Scope) string { return For(cx).PluginsSourcePlaceholder() }
+
+// PluginsSourcePlaceholder is the package's PluginsSourcePlaceholder in the language of msgs.
+func (msgs Messages) PluginsSourcePlaceholder() string {
+	return msgs.text(textPluginsSourcePlaceholder)
 }
 
-// GitForgeIssuesTitle is the package's GitForgeIssuesTitle in the language of msgs.
-func (msgs Messages) GitForgeIssuesTitle(forge string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitForgeIssuesTitle(forge))
-	}
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitForgeIssuesTitle; f != nil {
-			return f(forge)
-		}
-		switch lang {
-		case "", "en":
-			return msgs.arg(forge) + " Issues"
-		case "ja":
-			return forge + " の Issue"
-		case "zh-Hans":
-			return forge + " Issues"
-		}
-	}
+// PluginsSourceLabel says "Plugin source"
+// in the language the app shows under cx.
+func PluginsSourceLabel(cx *core.Scope) string { return For(cx).PluginsSourceLabel() }
+
+// PluginsSourceLabel is the package's PluginsSourceLabel in the language of msgs.
+func (msgs Messages) PluginsSourceLabel() string { return msgs.text(textPluginsSourceLabel) }
+
+// PluginsGlobalTitle says "Run installed plugins"
+// in the language the app shows under cx.
+func PluginsGlobalTitle(cx *core.Scope) string { return For(cx).PluginsGlobalTitle() }
+
+// PluginsGlobalTitle is the package's PluginsGlobalTitle in the language of msgs.
+func (msgs Messages) PluginsGlobalTitle() string { return msgs.text(textPluginsGlobalTitle) }
+
+// PluginsGlobalDetail says "Installed plugins are trusted, unsandboxed code that runs on the daemon host."
+// in the language the app shows under cx.
+func PluginsGlobalDetail(cx *core.Scope) string { return For(cx).PluginsGlobalDetail() }
+
+// PluginsGlobalDetail is the package's PluginsGlobalDetail in the language of msgs.
+func (msgs Messages) PluginsGlobalDetail() string { return msgs.text(textPluginsGlobalDetail) }
+
+// PluginsInstalledSection says "Installed"
+// in the language the app shows under cx.
+func PluginsInstalledSection(cx *core.Scope) string { return For(cx).PluginsInstalledSection() }
+
+// PluginsInstalledSection is the package's PluginsInstalledSection in the language of msgs.
+func (msgs Messages) PluginsInstalledSection() string { return msgs.text(textPluginsInstalledSection) }
+
+// PluginsBuiltinSection says "Built-in"
+// in the language the app shows under cx.
+func PluginsBuiltinSection(cx *core.Scope) string { return For(cx).PluginsBuiltinSection() }
+
+// PluginsBuiltinSection is the package's PluginsBuiltinSection in the language of msgs.
+func (msgs Messages) PluginsBuiltinSection() string { return msgs.text(textPluginsBuiltinSection) }
+
+// PluginsStatusRunning says "Running"
+// in the language the app shows under cx.
+func PluginsStatusRunning(cx *core.Scope) string { return For(cx).PluginsStatusRunning() }
+
+// PluginsStatusRunning is the package's PluginsStatusRunning in the language of msgs.
+func (msgs Messages) PluginsStatusRunning() string { return msgs.text(textPluginsStatusRunning) }
+
+// PluginsStatusStarting says "Starting"
+// in the language the app shows under cx.
+func PluginsStatusStarting(cx *core.Scope) string { return For(cx).PluginsStatusStarting() }
+
+// PluginsStatusStarting is the package's PluginsStatusStarting in the language of msgs.
+func (msgs Messages) PluginsStatusStarting() string { return msgs.text(textPluginsStatusStarting) }
+
+// PluginsStatusFailed says "Failed"
+// in the language the app shows under cx.
+func PluginsStatusFailed(cx *core.Scope) string { return For(cx).PluginsStatusFailed() }
+
+// PluginsStatusFailed is the package's PluginsStatusFailed in the language of msgs.
+func (msgs Messages) PluginsStatusFailed() string { return msgs.text(textPluginsStatusFailed) }
+
+// PluginsStatusStopped says "Stopped"
+// in the language the app shows under cx.
+func PluginsStatusStopped(cx *core.Scope) string { return For(cx).PluginsStatusStopped() }
+
+// PluginsStatusStopped is the package's PluginsStatusStopped in the language of msgs.
+func (msgs Messages) PluginsStatusStopped() string { return msgs.text(textPluginsStatusStopped) }
+
+// PluginsStatusOff says "Off"
+// in the language the app shows under cx.
+func PluginsStatusOff(cx *core.Scope) string { return For(cx).PluginsStatusOff() }
+
+// PluginsStatusOff is the package's PluginsStatusOff in the language of msgs.
+func (msgs Messages) PluginsStatusOff() string { return msgs.text(textPluginsStatusOff) }
+
+// PluginsDetails says "Details"
+// in the language the app shows under cx.
+func PluginsDetails(cx *core.Scope) string { return For(cx).PluginsDetails() }
+
+// PluginsDetails is the package's PluginsDetails in the language of msgs.
+func (msgs Messages) PluginsDetails() string { return msgs.text(textPluginsDetails) }
+
+// PluginsReload says "Reload"
+// in the language the app shows under cx.
+func PluginsReload(cx *core.Scope) string { return For(cx).PluginsReload() }
+
+// PluginsReload is the package's PluginsReload in the language of msgs.
+func (msgs Messages) PluginsReload() string { return msgs.text(textPluginsReload) }
+
+// PluginsReloaded says "Plugin reloaded"
+// in the language the app shows under cx.
+func PluginsReloaded(cx *core.Scope) string { return For(cx).PluginsReloaded() }
+
+// PluginsReloaded is the package's PluginsReloaded in the language of msgs.
+func (msgs Messages) PluginsReloaded() string { return msgs.text(textPluginsReloaded) }
+
+// PluginsInstalledToast says "Plugin installed"
+// in the language the app shows under cx.
+func PluginsInstalledToast(cx *core.Scope) string { return For(cx).PluginsInstalledToast() }
+
+// PluginsInstalledToast is the package's PluginsInstalledToast in the language of msgs.
+func (msgs Messages) PluginsInstalledToast() string { return msgs.text(textPluginsInstalledToast) }
+
+// PluginsLogs says "Recent output"
+// in the language the app shows under cx.
+func PluginsLogs(cx *core.Scope) string { return For(cx).PluginsLogs() }
+
+// PluginsLogs is the package's PluginsLogs in the language of msgs.
+func (msgs Messages) PluginsLogs() string { return msgs.text(textPluginsLogs) }
+
+// PluginsLogsEmpty says "No output yet"
+// in the language the app shows under cx.
+func PluginsLogsEmpty(cx *core.Scope) string { return For(cx).PluginsLogsEmpty() }
+
+// PluginsLogsEmpty is the package's PluginsLogsEmpty in the language of msgs.
+func (msgs Messages) PluginsLogsEmpty() string { return msgs.text(textPluginsLogsEmpty) }
+
+// PluginsCheckUpdates says "Check for updates"
+// in the language the app shows under cx.
+func PluginsCheckUpdates(cx *core.Scope) string { return For(cx).PluginsCheckUpdates() }
+
+// PluginsCheckUpdates is the package's PluginsCheckUpdates in the language of msgs.
+func (msgs Messages) PluginsCheckUpdates() string { return msgs.text(textPluginsCheckUpdates) }
+
+// PluginsApplyUpdate says "Update"
+// in the language the app shows under cx.
+func PluginsApplyUpdate(cx *core.Scope) string { return For(cx).PluginsApplyUpdate() }
+
+// PluginsApplyUpdate is the package's PluginsApplyUpdate in the language of msgs.
+func (msgs Messages) PluginsApplyUpdate() string { return msgs.text(textPluginsApplyUpdate) }
+
+// PluginsUpToDate says "Up to date"
+// in the language the app shows under cx.
+func PluginsUpToDate(cx *core.Scope) string { return For(cx).PluginsUpToDate() }
+
+// PluginsUpToDate is the package's PluginsUpToDate in the language of msgs.
+func (msgs Messages) PluginsUpToDate() string { return msgs.text(textPluginsUpToDate) }
+
+// PluginsUpdateAvailable says "Update available"
+// in the language the app shows under cx.
+func PluginsUpdateAvailable(cx *core.Scope) string { return For(cx).PluginsUpdateAvailable() }
+
+// PluginsUpdateAvailable is the package's PluginsUpdateAvailable in the language of msgs.
+func (msgs Messages) PluginsUpdateAvailable() string { return msgs.text(textPluginsUpdateAvailable) }
+
+// PluginsUpdated says "Plugin updated"
+// in the language the app shows under cx.
+func PluginsUpdated(cx *core.Scope) string { return For(cx).PluginsUpdated() }
+
+// PluginsUpdated is the package's PluginsUpdated in the language of msgs.
+func (msgs Messages) PluginsUpdated() string { return msgs.text(textPluginsUpdated) }
+
+// PluginsUpdateUnsupported says "Only Git and npm sources can update"
+// in the language the app shows under cx.
+func PluginsUpdateUnsupported(cx *core.Scope) string { return For(cx).PluginsUpdateUnsupported() }
+
+// PluginsUpdateUnsupported is the package's PluginsUpdateUnsupported in the language of msgs.
+func (msgs Messages) PluginsUpdateUnsupported() string {
+	return msgs.text(textPluginsUpdateUnsupported)
 }
 
-// GitOpenMRs says "Open Merge Requests"
+// PluginsColorTheme says "Color theme"
 // in the language the app shows under cx.
-func GitOpenMRs(cx *core.Scope) string { return For(cx).GitOpenMRs() }
+func PluginsColorTheme(cx *core.Scope) string { return For(cx).PluginsColorTheme() }
 
-// GitOpenMRs is the package's GitOpenMRs in the language of msgs.
-func (msgs Messages) GitOpenMRs() string { return msgs.text(textGitOpenMRs) }
+// PluginsColorTheme is the package's PluginsColorTheme in the language of msgs.
+func (msgs Messages) PluginsColorTheme() string { return msgs.text(textPluginsColorTheme) }
 
-// GitNoOpenMRs says "No open merge requests found."
+// PluginsColorThemeDefault says "Default"
 // in the language the app shows under cx.
-func GitNoOpenMRs(cx *core.Scope) string { return For(cx).GitNoOpenMRs() }
+func PluginsColorThemeDefault(cx *core.Scope) string { return For(cx).PluginsColorThemeDefault() }
 
-// GitNoOpenMRs is the package's GitNoOpenMRs in the language of msgs.
-func (msgs Messages) GitNoOpenMRs() string { return msgs.text(textGitNoOpenMRs) }
+// PluginsColorThemeDefault is the package's PluginsColorThemeDefault in the language of msgs.
+func (msgs Messages) PluginsColorThemeDefault() string {
+	return msgs.text(textPluginsColorThemeDefault)
+}
 
-// GitCreateMR says "Create merge request"
+// PluginsActions says "Actions"
 // in the language the app shows under cx.
-func GitCreateMR(cx *core.Scope) string { return For(cx).GitCreateMR() }
+func PluginsActions(cx *core.Scope) string { return For(cx).PluginsActions() }
 
-// GitCreateMR is the package's GitCreateMR in the language of msgs.
-func (msgs Messages) GitCreateMR() string { return msgs.text(textGitCreateMR) }
-
-// GitMergeMR says "Merge merge request"
-// in the language the app shows under cx.
-func GitMergeMR(cx *core.Scope) string { return For(cx).GitMergeMR() }
-
-// GitMergeMR is the package's GitMergeMR in the language of msgs.
-func (msgs Messages) GitMergeMR() string { return msgs.text(textGitMergeMR) }
-
-// ComposerAttachForge says "Attach issue or pull request"
-// in the language the app shows under cx.
-func ComposerAttachForge(cx *core.Scope) string { return For(cx).ComposerAttachForge() }
-
-// ComposerAttachForge is the package's ComposerAttachForge in the language of msgs.
-func (msgs Messages) ComposerAttachForge() string { return msgs.text(textComposerAttachForge) }
-
-// ComposerForgeEmpty says "No open issues or pull requests"
-// in the language the app shows under cx.
-func ComposerForgeEmpty(cx *core.Scope) string { return For(cx).ComposerForgeEmpty() }
-
-// ComposerForgeEmpty is the package's ComposerForgeEmpty in the language of msgs.
-func (msgs Messages) ComposerForgeEmpty() string { return msgs.text(textComposerForgeEmpty) }
-
-// ComposerForgeLoading says "Loading issues and pull requests…"
-// in the language the app shows under cx.
-func ComposerForgeLoading(cx *core.Scope) string { return For(cx).ComposerForgeLoading() }
-
-// ComposerForgeLoading is the package's ComposerForgeLoading in the language of msgs.
-func (msgs Messages) ComposerForgeLoading() string { return msgs.text(textComposerForgeLoading) }
+// PluginsActions is the package's PluginsActions in the language of msgs.
+func (msgs Messages) PluginsActions() string { return msgs.text(textPluginsActions) }

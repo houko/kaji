@@ -56,6 +56,7 @@ type Service struct {
 	cachedAt     time.Time
 	cacheTTL     time.Duration
 	httpCli      *http.Client
+	external     func(context.Context) []protocol.UsageSnapshot
 }
 
 func NewService(st *store.Store) *Service {
@@ -72,6 +73,13 @@ func (s *Service) SetPluginFilter(fn func(pluginID string) bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pluginFilter = fn
+}
+
+// SetExternalSources installs plugin-contributed usage sources, collected after the built-in ones.
+func (s *Service) SetExternalSources(fn func(context.Context) []protocol.UsageSnapshot) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.external = fn
 }
 
 func (s *Service) isSourceEnabled(pluginID string) bool {
@@ -150,6 +158,13 @@ func (s *Service) Snapshot(ctx context.Context, forceRefresh bool) []protocol.Us
 			},
 			FetchedAt: time.Now().UTC(),
 		})
+	}
+
+	s.mu.Lock()
+	external := s.external
+	s.mu.Unlock()
+	if external != nil {
+		out = append(out, external(ctx)...)
 	}
 
 	s.mu.Lock()
