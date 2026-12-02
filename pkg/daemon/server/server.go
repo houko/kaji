@@ -1530,7 +1530,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgImportSessionResp, sm.RequestID, ag, err)
 
 	default:
-		if !d.handleExtendedSessionRPC(ctx, client, sm) {
+		if !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}
@@ -1606,10 +1606,21 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 	}
 	if req.CreateWorktree && proj != nil && proj.IsGitRepo {
 		branch = req.BranchName
+		if req.PRNumber > 0 {
+			prBranch, err := d.git.FetchPullRequestHead(ctx, proj.Path, req.PRNumber, branch)
+			if err != nil {
+				return protocol.CreateWorkspaceResponse{}, err
+			}
+			branch = prBranch
+		}
 		if branch == "" {
 			branch = git.AutoBranchName(nonEmptyStr(req.Title, req.InitialPrompt))
 		}
-		wtDir, err := d.git.CreateWorktree(ctx, proj.Path, branch, baseBranch, "")
+		targetDir := ""
+		if strings.TrimSpace(req.WorktreeSlug) != "" {
+			targetDir = git.WorktreeDirForSlug(proj.Path, req.WorktreeSlug)
+		}
+		wtDir, err := d.git.CreateWorktree(ctx, proj.Path, branch, baseBranch, targetDir)
 		if err != nil {
 			return protocol.CreateWorkspaceResponse{}, err
 		}

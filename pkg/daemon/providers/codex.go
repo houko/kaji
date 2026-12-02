@@ -114,6 +114,7 @@ type codexRPCMessage struct {
 func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, req TurnRequest, sink EventSink) (TurnResult, bool, error) {
 	cmd := exec.CommandContext(ctx, bin, "app-server")
 	cmd.Dir = req.Cwd
+	applyTurnEnv(cmd, req.Env)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return TurnResult{}, true, err
@@ -786,6 +787,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, req TurnReq
 
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = req.Cwd
+	applyTurnEnv(cmd, req.Env)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return TurnResult{}, err

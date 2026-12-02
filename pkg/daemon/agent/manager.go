@@ -31,10 +31,11 @@ type liveAgent struct {
 	dispatchAfterCancel bool
 	cancelTurn          context.CancelFunc
 	steerCh             chan string
-	permWaiters         map[string]chan protocol.PermissionDecision
+	permWaiters         map[string]chan protocol.PermissionResponseRequest
 	questionWaiters     map[string]chan protocol.QuestionAnswerRequest
 	finishChans         []chan struct{}
 	alwaysAllow         map[string]bool
+	env                 map[string]string
 }
 
 // Manager owns the lifecycle state machine, timeline persistence, permission prompts,
@@ -68,7 +69,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		}
 		m.agents[a.ID] = &liveAgent{
 			snap:            a,
-			permWaiters:     make(map[string]chan protocol.PermissionDecision),
+			permWaiters:     make(map[string]chan protocol.PermissionResponseRequest),
 			questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
 			alwaysAllow:     make(map[string]bool),
 		}
@@ -214,7 +215,8 @@ func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapsho
 	la := &liveAgent{
 		snap:            saved,
 		systemPrompt:    req.Config.SystemPrompt,
-		permWaiters:     make(map[string]chan protocol.PermissionDecision),
+		env:             copyStringMap(req.Config.Env),
+		permWaiters:     make(map[string]chan protocol.PermissionResponseRequest),
 		questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
 		alwaysAllow:     make(map[string]bool),
 	}
@@ -393,6 +395,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 	la.mu.Lock()
 	snap := la.snap
 	sysPrompt := la.systemPrompt
+	turnEnv := la.env
 	handoff := la.pendingHandoff
 	la.pendingHandoff = ""
 	la.mu.Unlock()
@@ -449,8 +452,13 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 		Resume:         snap.Persistence,
 		SteerCh:        steerCh,
 		AskPermission: func(pctx context.Context, permReq protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+			resp, err := m.requestPermission(pctx, la, permReq)
+			return resp.Decision, err
+		},
+		AskPermissionResponse: func(pctx context.Context, permReq protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error) {
 			return m.requestPermission(pctx, la, permReq)
 		},
+		Env: turnEnv,
 		AskQuestion: func(qctx context.Context, qReq protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
 			return m.requestQuestion(qctx, la, qReq)
 		},
@@ -558,7 +566,7 @@ func (m *Manager) ResolveQuestion(req protocol.QuestionAnswerRequest) error {
 	return nil
 }
 
-func (m *Manager) requestPermission(ctx context.Context, la *liveAgent, req protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+func (m *Manager) requestPermission(ctx context.Context, la *liveAgent, req protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error) {
 	if req.ID == "" {
 		req.ID = "perm-" + uuid.NewString()[:8]
 	}
@@ -571,9 +579,9 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveAgent, req prot
 	la.mu.Lock()
 	if la.alwaysAllow[req.ToolName] {
 		la.mu.Unlock()
-		return protocol.PermissionAllowAlways, nil
+		return protocol.PermissionResponseRequest{AgentID: req.AgentID, PermissionID: req.ID, Decision: protocol.PermissionAllowAlways}, nil
 	}
-	ch := make(chan protocol.PermissionDecision, 1)
+	ch := make(chan protocol.PermissionResponseRequest, 1)
 	la.permWaiters[req.ID] = ch
 	la.snap.PendingPermissions = append(la.snap.PendingPermissions, req)
 	la.snap.AttentionRequired = true
@@ -593,14 +601,14 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveAgent, req prot
 	select {
 	case <-ctx.Done():
 		m.clearPendingPermission(la, req.ID, "canceled")
-		return protocol.PermissionDeny, ctx.Err()
-	case dec := <-ch:
-		if dec == protocol.PermissionAllowAlways {
+		return protocol.PermissionResponseRequest{AgentID: req.AgentID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, ctx.Err()
+	case resp := <-ch:
+		if resp.Decision == protocol.PermissionAllowAlways {
 			la.mu.Lock()
 			la.alwaysAllow[req.ToolName] = true
 			la.mu.Unlock()
 		}
-		return dec, nil
+		return resp, nil
 	}
 }
 
@@ -651,8 +659,11 @@ func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) erro
 		Timestamp: time.Now().UTC(),
 	})
 	select {
-	case ch <- req.Decision:
+	case ch <- req:
 	default:
+	}
+	if req.Interrupt && req.Decision == protocol.PermissionDeny {
+		return m.Abort(req.AgentID)
 	}
 	return nil
 }
@@ -806,6 +817,9 @@ func (m *Manager) Update(req protocol.UpdateAgentRequest) (protocol.AgentSnapsho
 	}
 	if req.ThinkingOption != "" {
 		la.snap.ThinkingOption = req.ThinkingOption
+	}
+	if len(req.Labels) > 0 {
+		la.snap.Labels = mergeLabels(la.snap.Labels, req.Labels)
 	}
 	saved, err := m.store.SaveAgent(la.snap)
 	if err == nil {

@@ -30,6 +30,10 @@ type TurnRequest struct {
 	SteerCh        <-chan string // optional channel delivering mid-turn steer instructions (e.g. Codex turn/steer)
 	AskPermission  func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionDecision, error)
 	AskQuestion    func(ctx context.Context, req protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error)
+	// AskPermissionResponse is the optional detailed variant of AskPermission; see AskPermissionDetailed.
+	AskPermissionResponse func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error)
+	// Env holds extra environment variables for provider processes spawned for this turn.
+	Env map[string]string
 }
 
 // EventSink receives real-time normalized events from a provider during a turn.
