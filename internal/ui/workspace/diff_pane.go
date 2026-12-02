@@ -49,6 +49,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 			app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 		}
 	}
+	subscribeLiveDiff(cx, app)
 
 	runGitOp := func(op func(ctx context.Context, cwd string) error, okMsg string) {
 		ws := app.SelectedWorkspace()
@@ -143,7 +144,17 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 									{Value: protocol.DiffModeWorkingTree, Label: locales.DiffWorkingTree(cx)},
 									{Value: protocol.DiffModeStaged, Label: locales.DiffStaged(cx)},
 									{Value: protocol.DiffModeBranchBase, Label: locales.DiffBranchBase(cx)},
+									{Value: protocol.DiffModeAll, Label: locales.DiffAllChanges(cx)},
 								},
+							},
+							ui.Checkbox{
+								TestID:  "diff-ignore-whitespace",
+								Checked: app.DiffIgnoreWhitespace.Get,
+								OnChange: func(v bool) {
+									app.DiffIgnoreWhitespace.Set(v)
+									refreshDiff()
+								},
+								TextFunc: func() string { return locales.DiffIgnoreWhitespace(cx) },
 							},
 							ui.Button{
 								TestID: "diff-toggle-unified",
@@ -488,96 +499,106 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 								Children: []core.Node{
-									uidiff.View{
-										TestID: "diff-viewer",
-										OldValue: func() string {
-											if f := selectedFile.Get(); f != nil {
-												return f.OldContent
-											}
-											return ""
-										},
-										NewValue: func() string {
-											if f := selectedFile.Get(); f != nil {
-												return f.NewContent
-											}
-											return ""
-										},
-										LanguageFunc: func() string {
-											if f := selectedFile.Get(); f != nil {
-												return f.Path
-											}
-											return ""
-										},
-										UnifiedFunc: app.DiffUnified.Get,
-										Selectable:  true,
-										FontSize:    core.Points(app.CodeSize.Get()),
-										Annotations: func() []basediff.Annotation {
+									diffFileNotice(cx, selectedFile.Get),
+									core.Show{
+										When: func() bool {
 											sf := selectedFile.Get()
-											if sf == nil {
-												return nil
-											}
-											var out []basediff.Annotation
-											for _, c := range app.ReviewComments.Get() {
-												if c.File == sf.Path {
-													out = append(out, basediff.Annotation{
-														ID:   c.ID,
-														Side: basediff.New,
-														Line: c.Line,
-													})
-												}
-											}
-											return out
+											return app.DiffIgnoreWhitespace.Get() && sf != nil && sf.Patch != ""
 										},
-										RenderAnnotation: func(cx *core.Scope, a basediff.Annotation) core.Node {
-											var text string
-											for _, c := range app.ReviewComments.Get() {
-												if c.ID == a.ID {
-													text = c.Body
-													break
-												}
-											}
-											return core.View{
-												Style: core.Style{
-													Direction:      core.Row,
-													AlignItems:     core.AlignCenter,
-													JustifyContent: core.JustifySpaceBetween,
-													Gap:            8,
-													Padding:        core.Symmetric(6, 10),
-													CornerRadius:   6,
-													BorderWidth:    1,
+										Then: func(cx *core.Scope) core.Node { return whitespaceFreeDiffView(cx, app, selectedFile.Get) },
+										Else: func(cx *core.Scope) core.Node {
+											return uidiff.View{
+												TestID: "diff-viewer",
+												OldValue: func() string {
+													if f := selectedFile.Get(); f != nil {
+														return f.OldContent
+													}
+													return ""
 												},
-												StyleFunc: func() core.Style {
-													return core.Style{Background: colors.Raised(), BorderColor: colors.Border()}
+												NewValue: func() string {
+													if f := selectedFile.Get(); f != nil {
+														return f.NewContent
+													}
+													return ""
 												},
-												Children: []core.Node{
-													ui.Text(text, 12.5, ui.Regular, colors.Text),
-													ui.IconButton{
-														Icon:  lucide.Trash,
-														Size:  18,
-														Label: locales.ActionDelete(cx),
-														OnPress: func() {
-															cur := app.ReviewComments.GetUntracked()
-															next := make([]state.ReviewDraftComment, 0, len(cur))
-															for _, c := range cur {
-																if c.ID != a.ID {
-																	next = append(next, c)
-																}
-															}
-															app.ReviewComments.Set(next)
+												LanguageFunc: func() string {
+													if f := selectedFile.Get(); f != nil {
+														return f.Path
+													}
+													return ""
+												},
+												UnifiedFunc: app.DiffUnified.Get,
+												Selectable:  true,
+												FontSize:    core.Points(app.CodeSize.Get()),
+												Annotations: func() []basediff.Annotation {
+													sf := selectedFile.Get()
+													if sf == nil {
+														return nil
+													}
+													var out []basediff.Annotation
+													for _, c := range app.ReviewComments.Get() {
+														if c.File == sf.Path {
+															out = append(out, basediff.Annotation{
+																ID:   c.ID,
+																Side: basediff.New,
+																Line: c.Line,
+															})
+														}
+													}
+													return out
+												},
+												RenderAnnotation: func(cx *core.Scope, a basediff.Annotation) core.Node {
+													var text string
+													for _, c := range app.ReviewComments.Get() {
+														if c.ID == a.ID {
+															text = c.Body
+															break
+														}
+													}
+													return core.View{
+														Style: core.Style{
+															Direction:      core.Row,
+															AlignItems:     core.AlignCenter,
+															JustifyContent: core.JustifySpaceBetween,
+															Gap:            8,
+															Padding:        core.Symmetric(6, 10),
+															CornerRadius:   6,
+															BorderWidth:    1,
 														},
-													},
+														StyleFunc: func() core.Style {
+															return core.Style{Background: colors.Raised(), BorderColor: colors.Border()}
+														},
+														Children: []core.Node{
+															ui.Text(text, 12.5, ui.Regular, colors.Text),
+															ui.IconButton{
+																Icon:  lucide.Trash,
+																Size:  18,
+																Label: locales.ActionDelete(cx),
+																OnPress: func() {
+																	cur := app.ReviewComments.GetUntracked()
+																	next := make([]state.ReviewDraftComment, 0, len(cur))
+																	for _, c := range cur {
+																		if c.ID != a.ID {
+																			next = append(next, c)
+																		}
+																	}
+																	app.ReviewComments.Set(next)
+																},
+															},
+														},
+													}
 												},
+												RenderAddAnnotation: func(cx *core.Scope, lines basediff.LineRange) core.Node {
+													return ui.IconButton{
+														Icon:    lucide.MessageSquarePlus,
+														Size:    20,
+														Label:   locales.DiffReviewComment(cx),
+														OnPress: func() { draftCommentLine.Set(lines.End) },
+													}
+												},
+												Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 											}
 										},
-										RenderAddAnnotation: func(cx *core.Scope, lines basediff.LineRange) core.Node {
-											return ui.IconButton{
-												Icon:    lucide.MessageSquarePlus,
-												Size:    20,
-												Label:   locales.DiffReviewComment(cx),
-												OnPress: func() { draftCommentLine.Set(lines.End) },
-											}
-										},
-										Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 									},
 								},
 							},

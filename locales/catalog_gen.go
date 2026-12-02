@@ -54,6 +54,15 @@ var Parameters = map[string][]string{
 	"SubagentsPill":           {"count"},
 	"SubagentsRunning":        {"count"},
 	"SubagentDetachMessage":   {"title"},
+	"GitMergeIntoBase":        {"base"},
+	"GitSquashIntoBase":       {"base"},
+	"GitMergeFromBase":        {"base"},
+	"GitMergedIntoBase":       {"base"},
+	"GitMergedFromBase":       {"base"},
+	"GitMergeConflict":        {"files"},
+	"GitBranchRenamed":        {"branch"},
+	"GitBaseBranchChanged":    {"branch"},
+	"GitCommitFiles":          {"count"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -72,6 +81,15 @@ type Translation struct {
 	SubagentsPill           func(count int) string
 	SubagentsRunning        func(count string) string
 	SubagentDetachMessage   func(title string) string
+	GitMergeIntoBase        func(base string) string
+	GitSquashIntoBase       func(base string) string
+	GitMergeFromBase        func(base string) string
+	GitMergedIntoBase       func(base string) string
+	GitMergedFromBase       func(base string) string
+	GitMergeConflict        func(files string) string
+	GitBranchRenamed        func(branch string) string
+	GitBaseBranchChanged    func(branch string) string
+	GitCommitFiles          func(count int) string
 }
 
 var supplied = map[string]Translation{}
@@ -604,6 +622,32 @@ const (
 	textRecoveryDirectoryMissing
 	textRecoveryProjectMissing
 	textRecoverySourceMissing
+	textGitMergeMenu
+	textGitMergeSquash
+	textGitMergeCommit
+	textGitMergeRebase
+	textGitAutoMergeSquash
+	textGitAutoMergeCommit
+	textGitAutoMergeRebase
+	textGitAutoMergeDisable
+	textGitAutoMergeEnabled
+	textGitAutoMergeDisabled
+	textGitPRMerged
+	textGitRenameBranch
+	textGitArchiveWorkspace
+	textGitBaseBranch
+	textGitCommitDiffClose
+	textGitCheckFailedJobs
+	textGitCheckNoFailedJobs
+	textGitOpenInBrowser
+	textGitSendLogsToAgent
+	textGitReviews
+	textGitReviewsEmpty
+	textDiffAllChanges
+	textDiffIgnoreWhitespace
+	textDiffBinaryFile
+	textDiffTooLargeFile
+	textDiffTruncated
 	numTexts
 )
 
@@ -1136,6 +1180,32 @@ var keyOfText = [numTexts]string{
 	"recoveryDirectoryMissing",
 	"recoveryProjectMissing",
 	"recoverySourceMissing",
+	"gitMergeMenu",
+	"gitMergeSquash",
+	"gitMergeCommit",
+	"gitMergeRebase",
+	"gitAutoMergeSquash",
+	"gitAutoMergeCommit",
+	"gitAutoMergeRebase",
+	"gitAutoMergeDisable",
+	"gitAutoMergeEnabled",
+	"gitAutoMergeDisabled",
+	"gitPRMerged",
+	"gitRenameBranch",
+	"gitArchiveWorkspace",
+	"gitBaseBranch",
+	"gitCommitDiffClose",
+	"gitCheckFailedJobs",
+	"gitCheckNoFailedJobs",
+	"gitOpenInBrowser",
+	"gitSendLogsToAgent",
+	"gitReviews",
+	"gitReviewsEmpty",
+	"diffAllChanges",
+	"diffIgnoreWhitespace",
+	"diffBinaryFile",
+	"diffTooLargeFile",
+	"diffTruncated",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1665,7 +1735,33 @@ var textsEn = i18n.NewTexts(""+
 	"Restore worktree"+
 	"The workspace folder no longer exists."+
 	"The project for this workspace no longer exists."+
-	"The source repository is missing, so the worktree cannot be restored.",
+	"The source repository is missing, so the worktree cannot be restored."+
+	"Merge"+
+	"Squash and merge"+
+	"Create a merge commit"+
+	"Rebase and merge"+
+	"Auto-merge with squash"+
+	"Auto-merge with merge commit"+
+	"Auto-merge with rebase"+
+	"Disable auto-merge"+
+	"Auto-merge enabled"+
+	"Auto-merge disabled"+
+	"Merged pull request"+
+	"Rename branch"+
+	"Archive workspace"+
+	"Base branch"+
+	"Close commit diff"+
+	"Failed jobs"+
+	"No failed job logs are available for this check"+
+	"Open in browser"+
+	"Send logs to agent"+
+	"Reviews"+
+	"No reviews or comments yet"+
+	"All changes"+
+	"Hide whitespace"+
+	"Binary file not shown"+
+	"File too large to display"+
+	"Diff size limit reached; some files show stats only",
 	[]uint16{
 		4,
 		7,
@@ -2193,6 +2289,32 @@ var textsEn = i18n.NewTexts(""+
 		38,
 		48,
 		69,
+		5,
+		16,
+		21,
+		16,
+		22,
+		28,
+		22,
+		18,
+		18,
+		19,
+		19,
+		13,
+		17,
+		11,
+		17,
+		11,
+		47,
+		15,
+		18,
+		7,
+		26,
+		11,
+		15,
+		21,
+		25,
+		51,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2722,7 +2844,33 @@ var textsJa = i18n.NewTexts(""+
 	"Worktree を復元"+
 	"ワークスペースのフォルダが存在しません。"+
 	"このワークスペースのプロジェクトは存在しません。"+
-	"元のリポジトリが見つからないため、Worktree を復元できません。",
+	"元のリポジトリが見つからないため、Worktree を復元できません。"+
+	"マージ"+
+	"スカッシュしてマージ"+
+	"マージコミットを作成"+
+	"リベースしてマージ"+
+	"自動マージ（スカッシュ）"+
+	"自動マージ（マージコミット）"+
+	"自動マージ（リベース）"+
+	"自動マージを無効化"+
+	"自動マージを有効にしました"+
+	"自動マージを無効にしました"+
+	"プルリクエストをマージしました"+
+	"ブランチ名を変更"+
+	"ワークスペースをアーカイブ"+
+	"ベースブランチ"+
+	"コミット差分を閉じる"+
+	"失敗したジョブ"+
+	"このチェックで取得できる失敗ジョブのログはありません"+
+	"ブラウザで開く"+
+	"ログをエージェントに送信"+
+	"レビュー"+
+	"レビューやコメントはまだありません"+
+	"すべての変更"+
+	"空白の変更を隠す"+
+	"バイナリファイルは表示されません"+
+	"ファイルが大きすぎるため表示できません"+
+	"差分がサイズ上限に達したため、一部のファイルは統計のみ表示します",
 	[]uint16{
 		4,
 		9,
@@ -3250,6 +3398,32 @@ var textsJa = i18n.NewTexts(""+
 		60,
 		72,
 		87,
+		9,
+		30,
+		30,
+		27,
+		36,
+		42,
+		33,
+		27,
+		39,
+		39,
+		45,
+		24,
+		39,
+		21,
+		30,
+		21,
+		78,
+		21,
+		36,
+		12,
+		51,
+		18,
+		24,
+		48,
+		57,
+		96,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -3779,7 +3953,33 @@ var textsZhHans = i18n.NewTexts(""+
 	"恢复 worktree"+
 	"工作区文件夹已不存在。"+
 	"此工作区所属的项目已不存在。"+
-	"源仓库已不存在，无法恢复 worktree。",
+	"源仓库已不存在，无法恢复 worktree。"+
+	"合并"+
+	"压缩合并"+
+	"创建合并提交"+
+	"变基合并"+
+	"自动压缩合并"+
+	"自动合并（合并提交）"+
+	"自动变基合并"+
+	"关闭自动合并"+
+	"已开启自动合并"+
+	"已关闭自动合并"+
+	"已合并 Pull Request"+
+	"重命名分支"+
+	"归档工作区"+
+	"基准分支"+
+	"关闭提交差异"+
+	"失败的任务"+
+	"此检查没有可用的失败任务日志"+
+	"在浏览器中打开"+
+	"将日志交给智能体"+
+	"评审"+
+	"暂无评审或评论"+
+	"全部更改"+
+	"隐藏空白更改"+
+	"二进制文件不显示"+
+	"文件过大，无法显示"+
+	"差异超出大小上限，部分文件仅显示统计",
 	[]uint16{
 		4,
 		12,
@@ -4307,6 +4507,32 @@ var textsZhHans = i18n.NewTexts(""+
 		33,
 		42,
 		48,
+		6,
+		12,
+		18,
+		12,
+		18,
+		30,
+		18,
+		18,
+		21,
+		21,
+		22,
+		15,
+		15,
+		12,
+		18,
+		15,
+		42,
+		21,
+		24,
+		6,
+		21,
+		12,
+		18,
+		24,
+		27,
+		54,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -4394,6 +4620,33 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SubagentDetachMessage != nil {
 		s.SubagentDetachMessage = t.SubagentDetachMessage
+	}
+	if t.GitMergeIntoBase != nil {
+		s.GitMergeIntoBase = t.GitMergeIntoBase
+	}
+	if t.GitSquashIntoBase != nil {
+		s.GitSquashIntoBase = t.GitSquashIntoBase
+	}
+	if t.GitMergeFromBase != nil {
+		s.GitMergeFromBase = t.GitMergeFromBase
+	}
+	if t.GitMergedIntoBase != nil {
+		s.GitMergedIntoBase = t.GitMergedIntoBase
+	}
+	if t.GitMergedFromBase != nil {
+		s.GitMergedFromBase = t.GitMergedFromBase
+	}
+	if t.GitMergeConflict != nil {
+		s.GitMergeConflict = t.GitMergeConflict
+	}
+	if t.GitBranchRenamed != nil {
+		s.GitBranchRenamed = t.GitBranchRenamed
+	}
+	if t.GitBaseBranchChanged != nil {
+		s.GitBaseBranchChanged = t.GitBaseBranchChanged
+	}
+	if t.GitCommitFiles != nil {
+		s.GitCommitFiles = t.GitCommitFiles
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -8452,3 +8705,412 @@ func RecoverySourceMissing(cx *core.Scope) string { return For(cx).RecoverySourc
 
 // RecoverySourceMissing is the package's RecoverySourceMissing in the language of msgs.
 func (msgs Messages) RecoverySourceMissing() string { return msgs.text(textRecoverySourceMissing) }
+
+// GitMergeMenu says "Merge"
+// in the language the app shows under cx.
+func GitMergeMenu(cx *core.Scope) string { return For(cx).GitMergeMenu() }
+
+// GitMergeMenu is the package's GitMergeMenu in the language of msgs.
+func (msgs Messages) GitMergeMenu() string { return msgs.text(textGitMergeMenu) }
+
+// GitMergeSquash says "Squash and merge"
+// in the language the app shows under cx.
+func GitMergeSquash(cx *core.Scope) string { return For(cx).GitMergeSquash() }
+
+// GitMergeSquash is the package's GitMergeSquash in the language of msgs.
+func (msgs Messages) GitMergeSquash() string { return msgs.text(textGitMergeSquash) }
+
+// GitMergeCommit says "Create a merge commit"
+// in the language the app shows under cx.
+func GitMergeCommit(cx *core.Scope) string { return For(cx).GitMergeCommit() }
+
+// GitMergeCommit is the package's GitMergeCommit in the language of msgs.
+func (msgs Messages) GitMergeCommit() string { return msgs.text(textGitMergeCommit) }
+
+// GitMergeRebase says "Rebase and merge"
+// in the language the app shows under cx.
+func GitMergeRebase(cx *core.Scope) string { return For(cx).GitMergeRebase() }
+
+// GitMergeRebase is the package's GitMergeRebase in the language of msgs.
+func (msgs Messages) GitMergeRebase() string { return msgs.text(textGitMergeRebase) }
+
+// GitAutoMergeSquash says "Auto-merge with squash"
+// in the language the app shows under cx.
+func GitAutoMergeSquash(cx *core.Scope) string { return For(cx).GitAutoMergeSquash() }
+
+// GitAutoMergeSquash is the package's GitAutoMergeSquash in the language of msgs.
+func (msgs Messages) GitAutoMergeSquash() string { return msgs.text(textGitAutoMergeSquash) }
+
+// GitAutoMergeCommit says "Auto-merge with merge commit"
+// in the language the app shows under cx.
+func GitAutoMergeCommit(cx *core.Scope) string { return For(cx).GitAutoMergeCommit() }
+
+// GitAutoMergeCommit is the package's GitAutoMergeCommit in the language of msgs.
+func (msgs Messages) GitAutoMergeCommit() string { return msgs.text(textGitAutoMergeCommit) }
+
+// GitAutoMergeRebase says "Auto-merge with rebase"
+// in the language the app shows under cx.
+func GitAutoMergeRebase(cx *core.Scope) string { return For(cx).GitAutoMergeRebase() }
+
+// GitAutoMergeRebase is the package's GitAutoMergeRebase in the language of msgs.
+func (msgs Messages) GitAutoMergeRebase() string { return msgs.text(textGitAutoMergeRebase) }
+
+// GitAutoMergeDisable says "Disable auto-merge"
+// in the language the app shows under cx.
+func GitAutoMergeDisable(cx *core.Scope) string { return For(cx).GitAutoMergeDisable() }
+
+// GitAutoMergeDisable is the package's GitAutoMergeDisable in the language of msgs.
+func (msgs Messages) GitAutoMergeDisable() string { return msgs.text(textGitAutoMergeDisable) }
+
+// GitAutoMergeEnabled says "Auto-merge enabled"
+// in the language the app shows under cx.
+func GitAutoMergeEnabled(cx *core.Scope) string { return For(cx).GitAutoMergeEnabled() }
+
+// GitAutoMergeEnabled is the package's GitAutoMergeEnabled in the language of msgs.
+func (msgs Messages) GitAutoMergeEnabled() string { return msgs.text(textGitAutoMergeEnabled) }
+
+// GitAutoMergeDisabled says "Auto-merge disabled"
+// in the language the app shows under cx.
+func GitAutoMergeDisabled(cx *core.Scope) string { return For(cx).GitAutoMergeDisabled() }
+
+// GitAutoMergeDisabled is the package's GitAutoMergeDisabled in the language of msgs.
+func (msgs Messages) GitAutoMergeDisabled() string { return msgs.text(textGitAutoMergeDisabled) }
+
+// GitPRMerged says "Merged pull request"
+// in the language the app shows under cx.
+func GitPRMerged(cx *core.Scope) string { return For(cx).GitPRMerged() }
+
+// GitPRMerged is the package's GitPRMerged in the language of msgs.
+func (msgs Messages) GitPRMerged() string { return msgs.text(textGitPRMerged) }
+
+// GitMergeIntoBase says "Merge into {base}"
+// in the language the app shows under cx.
+func GitMergeIntoBase(cx *core.Scope, base string) string { return For(cx).GitMergeIntoBase(base) }
+
+// GitMergeIntoBase is the package's GitMergeIntoBase in the language of msgs.
+func (msgs Messages) GitMergeIntoBase(base string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitMergeIntoBase(base))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitMergeIntoBase; f != nil {
+			return f(base)
+		}
+		switch lang {
+		case "", "en":
+			return "Merge into " + msgs.arg(base)
+		case "ja":
+			return base + " にマージ"
+		case "zh-Hans":
+			return "合并到 " + base
+		}
+	}
+}
+
+// GitSquashIntoBase says "Squash into {base}"
+// in the language the app shows under cx.
+func GitSquashIntoBase(cx *core.Scope, base string) string { return For(cx).GitSquashIntoBase(base) }
+
+// GitSquashIntoBase is the package's GitSquashIntoBase in the language of msgs.
+func (msgs Messages) GitSquashIntoBase(base string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitSquashIntoBase(base))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitSquashIntoBase; f != nil {
+			return f(base)
+		}
+		switch lang {
+		case "", "en":
+			return "Squash into " + msgs.arg(base)
+		case "ja":
+			return base + " にスカッシュマージ"
+		case "zh-Hans":
+			return "压缩合并到 " + base
+		}
+	}
+}
+
+// GitMergeFromBase says "Merge {base} into this branch"
+// in the language the app shows under cx.
+func GitMergeFromBase(cx *core.Scope, base string) string { return For(cx).GitMergeFromBase(base) }
+
+// GitMergeFromBase is the package's GitMergeFromBase in the language of msgs.
+func (msgs Messages) GitMergeFromBase(base string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitMergeFromBase(base))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitMergeFromBase; f != nil {
+			return f(base)
+		}
+		switch lang {
+		case "", "en":
+			return "Merge " + msgs.arg(base) + " into this branch"
+		case "ja":
+			return base + " をこのブランチにマージ"
+		case "zh-Hans":
+			return "将 " + base + " 合并到当前分支"
+		}
+	}
+}
+
+// GitMergedIntoBase says "Merged into {base}"
+// in the language the app shows under cx.
+func GitMergedIntoBase(cx *core.Scope, base string) string { return For(cx).GitMergedIntoBase(base) }
+
+// GitMergedIntoBase is the package's GitMergedIntoBase in the language of msgs.
+func (msgs Messages) GitMergedIntoBase(base string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitMergedIntoBase(base))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitMergedIntoBase; f != nil {
+			return f(base)
+		}
+		switch lang {
+		case "", "en":
+			return "Merged into " + msgs.arg(base)
+		case "ja":
+			return base + " にマージしました"
+		case "zh-Hans":
+			return "已合并到 " + base
+		}
+	}
+}
+
+// GitMergedFromBase says "Merged {base} into this branch"
+// in the language the app shows under cx.
+func GitMergedFromBase(cx *core.Scope, base string) string { return For(cx).GitMergedFromBase(base) }
+
+// GitMergedFromBase is the package's GitMergedFromBase in the language of msgs.
+func (msgs Messages) GitMergedFromBase(base string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitMergedFromBase(base))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitMergedFromBase; f != nil {
+			return f(base)
+		}
+		switch lang {
+		case "", "en":
+			return "Merged " + msgs.arg(base) + " into this branch"
+		case "ja":
+			return base + " をこのブランチにマージしました"
+		case "zh-Hans":
+			return "已将 " + base + " 合并到当前分支"
+		}
+	}
+}
+
+// GitMergeConflict says "Merge conflict: {files}"
+// in the language the app shows under cx.
+func GitMergeConflict(cx *core.Scope, files string) string { return For(cx).GitMergeConflict(files) }
+
+// GitMergeConflict is the package's GitMergeConflict in the language of msgs.
+func (msgs Messages) GitMergeConflict(files string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitMergeConflict(files))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitMergeConflict; f != nil {
+			return f(files)
+		}
+		switch lang {
+		case "", "en":
+			return "Merge conflict: " + msgs.arg(files)
+		case "ja":
+			return "マージの競合: " + files
+		case "zh-Hans":
+			return "合并冲突：" + files
+		}
+	}
+}
+
+// GitRenameBranch says "Rename branch"
+// in the language the app shows under cx.
+func GitRenameBranch(cx *core.Scope) string { return For(cx).GitRenameBranch() }
+
+// GitRenameBranch is the package's GitRenameBranch in the language of msgs.
+func (msgs Messages) GitRenameBranch() string { return msgs.text(textGitRenameBranch) }
+
+// GitBranchRenamed says "Renamed branch to {branch}"
+// in the language the app shows under cx.
+func GitBranchRenamed(cx *core.Scope, branch string) string { return For(cx).GitBranchRenamed(branch) }
+
+// GitBranchRenamed is the package's GitBranchRenamed in the language of msgs.
+func (msgs Messages) GitBranchRenamed(branch string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitBranchRenamed(branch))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitBranchRenamed; f != nil {
+			return f(branch)
+		}
+		switch lang {
+		case "", "en":
+			return "Renamed branch to " + msgs.arg(branch)
+		case "ja":
+			return "ブランチ名を " + branch + " に変更しました"
+		case "zh-Hans":
+			return "分支已重命名为 " + branch
+		}
+	}
+}
+
+// GitArchiveWorkspace says "Archive workspace"
+// in the language the app shows under cx.
+func GitArchiveWorkspace(cx *core.Scope) string { return For(cx).GitArchiveWorkspace() }
+
+// GitArchiveWorkspace is the package's GitArchiveWorkspace in the language of msgs.
+func (msgs Messages) GitArchiveWorkspace() string { return msgs.text(textGitArchiveWorkspace) }
+
+// GitBaseBranch says "Base branch"
+// in the language the app shows under cx.
+func GitBaseBranch(cx *core.Scope) string { return For(cx).GitBaseBranch() }
+
+// GitBaseBranch is the package's GitBaseBranch in the language of msgs.
+func (msgs Messages) GitBaseBranch() string { return msgs.text(textGitBaseBranch) }
+
+// GitBaseBranchChanged says "Base branch set to {branch}"
+// in the language the app shows under cx.
+func GitBaseBranchChanged(cx *core.Scope, branch string) string {
+	return For(cx).GitBaseBranchChanged(branch)
+}
+
+// GitBaseBranchChanged is the package's GitBaseBranchChanged in the language of msgs.
+func (msgs Messages) GitBaseBranchChanged(branch string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitBaseBranchChanged(branch))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitBaseBranchChanged; f != nil {
+			return f(branch)
+		}
+		switch lang {
+		case "", "en":
+			return "Base branch set to " + msgs.arg(branch)
+		case "ja":
+			return "ベースブランチを " + branch + " に設定しました"
+		case "zh-Hans":
+			return "基准分支已设为 " + branch
+		}
+	}
+}
+
+// GitCommitFiles says "{count, plural, one {# file} other {# files}}"
+// in the language the app shows under cx.
+func GitCommitFiles(cx *core.Scope, count int) string { return For(cx).GitCommitFiles(count) }
+
+// GitCommitFiles is the package's GitCommitFiles in the language of msgs.
+func (msgs Messages) GitCommitFiles(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitCommitFiles(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitCommitFiles; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" file")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" files")
+			}
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(count)) + " ファイル"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个文件"
+		}
+	}
+}
+
+// GitCommitDiffClose says "Close commit diff"
+// in the language the app shows under cx.
+func GitCommitDiffClose(cx *core.Scope) string { return For(cx).GitCommitDiffClose() }
+
+// GitCommitDiffClose is the package's GitCommitDiffClose in the language of msgs.
+func (msgs Messages) GitCommitDiffClose() string { return msgs.text(textGitCommitDiffClose) }
+
+// GitCheckFailedJobs says "Failed jobs"
+// in the language the app shows under cx.
+func GitCheckFailedJobs(cx *core.Scope) string { return For(cx).GitCheckFailedJobs() }
+
+// GitCheckFailedJobs is the package's GitCheckFailedJobs in the language of msgs.
+func (msgs Messages) GitCheckFailedJobs() string { return msgs.text(textGitCheckFailedJobs) }
+
+// GitCheckNoFailedJobs says "No failed job logs are available for this check"
+// in the language the app shows under cx.
+func GitCheckNoFailedJobs(cx *core.Scope) string { return For(cx).GitCheckNoFailedJobs() }
+
+// GitCheckNoFailedJobs is the package's GitCheckNoFailedJobs in the language of msgs.
+func (msgs Messages) GitCheckNoFailedJobs() string { return msgs.text(textGitCheckNoFailedJobs) }
+
+// GitOpenInBrowser says "Open in browser"
+// in the language the app shows under cx.
+func GitOpenInBrowser(cx *core.Scope) string { return For(cx).GitOpenInBrowser() }
+
+// GitOpenInBrowser is the package's GitOpenInBrowser in the language of msgs.
+func (msgs Messages) GitOpenInBrowser() string { return msgs.text(textGitOpenInBrowser) }
+
+// GitSendLogsToAgent says "Send logs to agent"
+// in the language the app shows under cx.
+func GitSendLogsToAgent(cx *core.Scope) string { return For(cx).GitSendLogsToAgent() }
+
+// GitSendLogsToAgent is the package's GitSendLogsToAgent in the language of msgs.
+func (msgs Messages) GitSendLogsToAgent() string { return msgs.text(textGitSendLogsToAgent) }
+
+// GitReviews says "Reviews"
+// in the language the app shows under cx.
+func GitReviews(cx *core.Scope) string { return For(cx).GitReviews() }
+
+// GitReviews is the package's GitReviews in the language of msgs.
+func (msgs Messages) GitReviews() string { return msgs.text(textGitReviews) }
+
+// GitReviewsEmpty says "No reviews or comments yet"
+// in the language the app shows under cx.
+func GitReviewsEmpty(cx *core.Scope) string { return For(cx).GitReviewsEmpty() }
+
+// GitReviewsEmpty is the package's GitReviewsEmpty in the language of msgs.
+func (msgs Messages) GitReviewsEmpty() string { return msgs.text(textGitReviewsEmpty) }
+
+// DiffAllChanges says "All changes"
+// in the language the app shows under cx.
+func DiffAllChanges(cx *core.Scope) string { return For(cx).DiffAllChanges() }
+
+// DiffAllChanges is the package's DiffAllChanges in the language of msgs.
+func (msgs Messages) DiffAllChanges() string { return msgs.text(textDiffAllChanges) }
+
+// DiffIgnoreWhitespace says "Hide whitespace"
+// in the language the app shows under cx.
+func DiffIgnoreWhitespace(cx *core.Scope) string { return For(cx).DiffIgnoreWhitespace() }
+
+// DiffIgnoreWhitespace is the package's DiffIgnoreWhitespace in the language of msgs.
+func (msgs Messages) DiffIgnoreWhitespace() string { return msgs.text(textDiffIgnoreWhitespace) }
+
+// DiffBinaryFile says "Binary file not shown"
+// in the language the app shows under cx.
+func DiffBinaryFile(cx *core.Scope) string { return For(cx).DiffBinaryFile() }
+
+// DiffBinaryFile is the package's DiffBinaryFile in the language of msgs.
+func (msgs Messages) DiffBinaryFile() string { return msgs.text(textDiffBinaryFile) }
+
+// DiffTooLargeFile says "File too large to display"
+// in the language the app shows under cx.
+func DiffTooLargeFile(cx *core.Scope) string { return For(cx).DiffTooLargeFile() }
+
+// DiffTooLargeFile is the package's DiffTooLargeFile in the language of msgs.
+func (msgs Messages) DiffTooLargeFile() string { return msgs.text(textDiffTooLargeFile) }
+
+// DiffTruncated says "Diff size limit reached; some files show stats only"
+// in the language the app shows under cx.
+func DiffTruncated(cx *core.Scope) string { return For(cx).DiffTruncated() }
+
+// DiffTruncated is the package's DiffTruncated in the language of msgs.
+func (msgs Messages) DiffTruncated() string { return msgs.text(textDiffTruncated) }

@@ -1070,3 +1070,73 @@ recoveryProjectMissing:
   message: 此工作区所属的项目已不存在。
 recoverySourceMissing:
   message: 源仓库已不存在，无法恢复 worktree。
+gitMergeMenu:
+  message: 合并
+gitMergeSquash:
+  message: 压缩合并
+gitMergeCommit:
+  message: 创建合并提交
+gitMergeRebase:
+  message: 变基合并
+gitAutoMergeSquash:
+  message: 自动压缩合并
+gitAutoMergeCommit:
+  message: 自动合并（合并提交）
+gitAutoMergeRebase:
+  message: 自动变基合并
+gitAutoMergeDisable:
+  message: 关闭自动合并
+gitAutoMergeEnabled:
+  message: 已开启自动合并
+gitAutoMergeDisabled:
+  message: 已关闭自动合并
+gitPRMerged:
+  message: 已合并 Pull Request
+gitMergeIntoBase:
+  message: "合并到 {base}"
+gitSquashIntoBase:
+  message: "压缩合并到 {base}"
+gitMergeFromBase:
+  message: "将 {base} 合并到当前分支"
+gitMergedIntoBase:
+  message: "已合并到 {base}"
+gitMergedFromBase:
+  message: "已将 {base} 合并到当前分支"
+gitMergeConflict:
+  message: "合并冲突：{files}"
+gitRenameBranch:
+  message: 重命名分支
+gitBranchRenamed:
+  message: "分支已重命名为 {branch}"
+gitArchiveWorkspace:
+  message: 归档工作区
+gitBaseBranch:
+  message: 基准分支
+gitBaseBranchChanged:
+  message: "基准分支已设为 {branch}"
+gitCommitFiles:
+  message: "{count} 个文件"
+gitCommitDiffClose:
+  message: 关闭提交差异
+gitCheckFailedJobs:
+  message: 失败的任务
+gitCheckNoFailedJobs:
+  message: 此检查没有可用的失败任务日志
+gitOpenInBrowser:
+  message: 在浏览器中打开
+gitSendLogsToAgent:
+  message: 将日志交给智能体
+gitReviews:
+  message: 评审
+gitReviewsEmpty:
+  message: 暂无评审或评论
+diffAllChanges:
+  message: 全部更改
+diffIgnoreWhitespace:
+  message: 隐藏空白更改
+diffBinaryFile:
+  message: 二进制文件不显示
+diffTooLargeFile:
+  message: 文件过大，无法显示
+diffTruncated:
+  message: 差异超出大小上限，部分文件仅显示统计

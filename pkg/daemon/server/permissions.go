@@ -111,6 +111,19 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgCheckoutPRCreateReq: reqWorkspaceWrite,
 	protocol.MsgCheckoutPRMergeReq:  reqWorkspaceWrite,
 
+	protocol.MsgCheckoutMergeToBaseReq:     reqWorkspaceWrite,
+	protocol.MsgCheckoutMergeFromBaseReq:   reqWorkspaceWrite,
+	protocol.MsgCheckoutRenameBranchReq:    reqWorkspaceWrite,
+	protocol.MsgCheckoutSetAutoMergeReq:    reqWorkspaceWrite,
+	protocol.MsgValidateBranchReq:          reqWorkspaceRead,
+	protocol.MsgCheckoutCommitDiffReq:      reqWorkspaceRead,
+	protocol.MsgCheckoutCommitFileDiffReq:  reqWorkspaceRead,
+	protocol.MsgCheckoutDiffSubscribeReq:   reqWorkspaceRead,
+	protocol.MsgCheckoutDiffUnsubscribeReq: reqWorkspaceRead,
+	protocol.MsgCheckoutCheckDetailsReq:    reqWorkspaceRead,
+	protocol.MsgPullRequestTimelineReq:     reqWorkspaceRead,
+	protocol.MsgWorkspaceSetBaseBranchReq:  reqWorkspaceManage,
+
 	// Plugins
 	protocol.MsgPluginSettingsGetReq: reqDaemonManage,
 	protocol.MsgPluginSettingsSetReq: reqDaemonManage,
