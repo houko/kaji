@@ -980,3 +980,57 @@ profilesThinking:
   message: "思考强度"
 profilesMcpServers:
   message: "MCP 服务器（JSON）"
+trackTasksTitle:
+  message: "任务"
+trackTasksProgress:
+  message: "任务 {completed}/{total}"
+backgroundWorkTitle:
+  message: "后台任务"
+backgroundWorkPill:
+  message: "{count} 个后台任务"
+backgroundWorkShell:
+  message: "Shell"
+backgroundWorkMonitor:
+  message: "监视"
+backgroundWorkHeartbeat:
+  message: "心跳"
+backgroundWorkOther:
+  message: "后台"
+backgroundWorkStop:
+  message: "停止"
+backgroundWorkStopping:
+  message: "正在停止…"
+subagentsPill:
+  message: "{count} 个子智能体"
+subagentsRunning:
+  message: "{count} 个运行中"
+subagentsArchiveFinished:
+  message: "归档已完成"
+subagentOpen:
+  message: "打开"
+subagentArchive:
+  message: "归档"
+subagentDismiss:
+  message: "移除"
+subagentDetach:
+  message: "分离"
+subagentDetachTitle:
+  message: "分离子智能体？"
+subagentDetachMessage:
+  message: "{title} 将离开此列表，作为独立智能体继续运行。"
+subagentParent:
+  message: "父智能体"
+subagentStatusRunning:
+  message: "运行中"
+subagentStatusIdle:
+  message: "空闲"
+subagentStatusCompleted:
+  message: "已完成"
+subagentStatusFailed:
+  message: "失败"
+subagentStatusCanceled:
+  message: "已取消"
+subagentTranscriptEmpty:
+  message: "暂无活动"
+toolOpenSubagent:
+  message: "打开子智能体记录"

@@ -315,6 +315,7 @@ func (o *OpenCodeProvider) runServeTurn(ctx context.Context, baseURL string, req
 	seenTextLen := make(map[string]int)
 	seenReasonLen := make(map[string]int)
 	seenTools := make(map[string]bool)
+	children := newOpenCodeChildTracker(sessionID, req.Cwd, req.Background)
 
 	sc := bufio.NewScanner(sseResp.Body)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
@@ -339,6 +340,9 @@ func (o *OpenCodeProvider) runServeTurn(ctx context.Context, baseURL string, req
 		props, _ := ev["properties"].(map[string]any)
 		if props == nil {
 			props = ev
+		}
+		if children.handle(evType, props) {
+			continue
 		}
 		// Filter by sessionID when present
 		if evSID := firstString(props, "sessionID", "sessionId"); evSID != "" && evSID != sessionID {
@@ -389,6 +393,9 @@ func (o *OpenCodeProvider) runServeTurn(ctx context.Context, baseURL string, req
 				detail := normalizeToolDetail(toolName, rawInput)
 				if outText != "" {
 					detail.Output = outText
+				}
+				if detail.Type == protocol.ToolDetailSubAgent && state != nil {
+					children.linkTaskTool(callID, state, detail)
 				}
 				if !seenTools[callID] {
 					seenTools[callID] = true
@@ -534,11 +541,13 @@ func (o *OpenCodeProvider) runServeTurn(ctx context.Context, baseURL string, req
 			}(qid, qReq)
 
 		case "session.idle":
+			children.settleRunning(protocol.ProviderSubagentCompleted)
 			return result, false, nil
 
 		case "session.status":
 			if st, ok := props["status"].(map[string]any); ok {
 				if firstString(st, "type") == "idle" {
+					children.settleRunning(protocol.ProviderSubagentCompleted)
 					return result, false, nil
 				}
 			}
@@ -551,11 +560,13 @@ func (o *OpenCodeProvider) runServeTurn(ctx context.Context, baseURL string, req
 			if msg == "" {
 				msg = "opencode session error"
 			}
+			children.settleRunning(protocol.ProviderSubagentFailed)
 			return result, false, errors.New(msg)
 		}
 	}
 
 	if ctx.Err() != nil {
+		children.cancelRunning()
 		abortCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		aReq, _ := http.NewRequestWithContext(abortCtx, http.MethodPost,
 			baseURL+"/session/"+url.PathEscape(sessionID)+"/abort"+dirQuery, nil)
@@ -565,6 +576,7 @@ func (o *OpenCodeProvider) runServeTurn(ctx context.Context, baseURL string, req
 		cancel()
 		return result, false, ctx.Err()
 	}
+	children.settleRunning(protocol.ProviderSubagentFailed)
 	return result, false, nil
 }
 

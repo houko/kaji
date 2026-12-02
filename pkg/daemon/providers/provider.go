@@ -35,7 +35,8 @@ type TurnRequest struct {
 	// Options are the agent's provider options (feature toggles and provider-specific keys), already deep-merged over the provider profile defaults.
 	Options map[string]any
 	// Launch carries a provider profile's command and environment overrides.
-	Launch LaunchOverride
+	Launch     LaunchOverride
+	Background BackgroundReporter // optional agent-scoped reporter for background work and provider subagents
 }
 
 // EventSink receives real-time normalized events from a provider during a turn.

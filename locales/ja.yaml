@@ -980,3 +980,57 @@ profilesThinking:
   message: "思考レベル"
 profilesMcpServers:
   message: "MCP サーバー（JSON）"
+trackTasksTitle:
+  message: "タスク"
+trackTasksProgress:
+  message: "タスク {completed}/{total}"
+backgroundWorkTitle:
+  message: "バックグラウンド処理"
+backgroundWorkPill:
+  message: "バックグラウンド {count} 件"
+backgroundWorkShell:
+  message: "シェル"
+backgroundWorkMonitor:
+  message: "モニター"
+backgroundWorkHeartbeat:
+  message: "ハートビート"
+backgroundWorkOther:
+  message: "バックグラウンド"
+backgroundWorkStop:
+  message: "停止"
+backgroundWorkStopping:
+  message: "停止中…"
+subagentsPill:
+  message: "サブエージェント {count}"
+subagentsRunning:
+  message: "実行中 {count}"
+subagentsArchiveFinished:
+  message: "完了分をアーカイブ"
+subagentOpen:
+  message: "開く"
+subagentArchive:
+  message: "アーカイブ"
+subagentDismiss:
+  message: "非表示"
+subagentDetach:
+  message: "切り離す"
+subagentDetachTitle:
+  message: "サブエージェントを切り離しますか？"
+subagentDetachMessage:
+  message: "{title} はこの一覧から外れ、独立したエージェントとして続行します。"
+subagentParent:
+  message: "親エージェント"
+subagentStatusRunning:
+  message: "実行中"
+subagentStatusIdle:
+  message: "待機中"
+subagentStatusCompleted:
+  message: "完了"
+subagentStatusFailed:
+  message: "失敗"
+subagentStatusCanceled:
+  message: "キャンセル"
+subagentTranscriptEmpty:
+  message: "まだアクティビティはありません"
+toolOpenSubagent:
+  message: "サブエージェントの記録を開く"

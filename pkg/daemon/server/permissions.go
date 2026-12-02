@@ -58,6 +58,15 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgArenaAdoptReq:              reqWorkspaceManage,
 	protocol.MsgClearAgentAttentionReq:     reqWorkspaceWrite,
 
+	// Background work and provider subagents
+	protocol.MsgBackgroundWorkListReq:       reqReadOrHub,
+	protocol.MsgBackgroundWorkStopReq:       reqWorkspaceWrite,
+	protocol.MsgProviderSubagentsListReq:    reqReadOrHub,
+	protocol.MsgProviderSubagentTimelineReq: reqReadOrHub,
+	protocol.MsgProviderSubagentsDismissReq: reqWorkspaceWrite,
+	protocol.MsgAgentDetachReq:              reqWorkspaceWrite,
+	protocol.MsgArchiveFinishedSubagentsReq: reqWriteOrHub,
+
 	// Profiles, skills, providers
 	protocol.MsgProfileListReq:          reqDaemonRead,
 	protocol.MsgProfileSaveReq:          reqDaemonManage,

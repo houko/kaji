@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,6 +19,9 @@ import (
 // for instant interactive exploration, offline demos, and E2E testing.
 type MockProvider struct {
 	StepDelay time.Duration
+
+	bgMu sync.Mutex
+	bg   map[string]*mockBackground
 }
 
 func NewMockProvider() *MockProvider {
@@ -130,6 +134,11 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 
 	// 4. Optional structured question or plan approval or tool permission prompt.
 	lowPrompt := strings.ToLower(req.Prompt)
+	if strings.Contains(lowPrompt, "background") {
+		if err := m.runDemoBackgroundWork(ctx, req, sink, names); err != nil {
+			return TurnResult{}, err
+		}
+	}
 	extraNotes := ""
 	if req.AskQuestion != nil && strings.Contains(lowPrompt, "question") {
 		ans, err := req.AskQuestion(ctx, protocol.AgentQuestionRequest{
