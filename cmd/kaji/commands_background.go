@@ -1,0 +1,195 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/yldm/kaji/pkg/client"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// withDaemonClient dials the daemon and runs fn with a bounded context.
+func withDaemonClient(timeout time.Duration, fn func(ctx context.Context, cl *client.Client) error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cl, err := dialClient(ctx, client.EventHandlers{})
+	if err != nil {
+		return err
+	}
+	defer cl.Close()
+	return fn(ctx, cl)
+}
+
+func newAgentBackgroundCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "background", Aliases: []string{"bg"}, Short: "Inspect and stop an agent's background work"}
+	lsCmd := &cobra.Command{
+		Use:   "ls <agent-id>",
+		Short: "List an agent's background shells, monitors and heartbeats",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withDaemonClient(10*time.Second, func(ctx context.Context, cl *client.Client) error {
+				res, err := cl.ListBackgroundWork(ctx, args[0])
+				if err != nil {
+					return err
+				}
+				printOutput(res.Items, func() {
+					if len(res.Items) == 0 {
+						fmt.Println("No background work")
+						return
+					}
+					for _, it := range res.Items {
+						title := it.Description
+						if title == "" {
+							title = it.Command
+						}
+						fmt.Printf("%-28s %-10s %-9s %s\n", it.ID, it.Kind, time.Since(it.StartedAt).Round(time.Second), title)
+						if it.Command != "" && it.Command != title {
+							fmt.Printf("%-28s %-10s %-9s $ %s\n", "", "", "", it.Command)
+						}
+					}
+				})
+				return nil
+			})
+		},
+	}
+	stopCmd := &cobra.Command{
+		Use:   "stop <agent-id> <item-id>",
+		Short: "Stop one background work item",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withDaemonClient(30*time.Second, func(ctx context.Context, cl *client.Client) error {
+				res, err := cl.ListBackgroundWork(ctx, args[0])
+				if err != nil {
+					return err
+				}
+				var item *protocol.BackgroundWorkItem
+				for i := range res.Items {
+					if res.Items[i].ID == args[1] {
+						item = &res.Items[i]
+						break
+					}
+				}
+				if item == nil {
+					return fmt.Errorf("agent %s has no background work %q", args[0], args[1])
+				}
+				if !item.CanStop {
+					return fmt.Errorf("background work %q cannot be stopped", args[1])
+				}
+				out, err := cl.StopBackgroundWork(ctx, args[0], item.ID, item.StopToken)
+				if err != nil {
+					return err
+				}
+				printOutput(out, func() { fmt.Printf("Stopped %s\n", item.ID) })
+				return nil
+			})
+		},
+	}
+	cmd.AddCommand(lsCmd, stopCmd)
+	return cmd
+}
+
+func newAgentSubagentsCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "subagents", Short: "Manage an agent's subagents"}
+	var includeDismissed bool
+	lsCmd := &cobra.Command{
+		Use:   "ls <agent-id>",
+		Short: "List child agents and provider subagents of an agent",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withDaemonClient(10*time.Second, func(ctx context.Context, cl *client.Client) error {
+				agents, err := cl.ListAgents(ctx, "", false)
+				if err != nil {
+					return err
+				}
+				var children []protocol.AgentSnapshot
+				for _, a := range agents {
+					if a.ParentAgentID == args[0] {
+						children = append(children, a)
+					}
+				}
+				subs, err := cl.ListProviderSubagents(ctx, args[0], includeDismissed)
+				if err != nil {
+					return err
+				}
+				printOutput(map[string]any{"agents": children, "providerSubagents": subs.Subagents}, func() {
+					if len(children) == 0 && len(subs.Subagents) == 0 {
+						fmt.Println("No subagents")
+						return
+					}
+					for _, a := range children {
+						fmt.Printf("agent     %-22s %-10s %s\n", a.ID, a.Status, a.Title)
+					}
+					for _, s := range subs.Subagents {
+						label := strings.TrimSpace(s.Title + " " + s.Description)
+						fmt.Printf("%-9s %-22s %-10s %s\n", s.Provider, s.ID, s.Status, label)
+					}
+				})
+				return nil
+			})
+		},
+	}
+	lsCmd.Flags().BoolVar(&includeDismissed, "all", false, "Include dismissed provider subagents")
+	logsCmd := &cobra.Command{
+		Use:   "logs <agent-id> <subagent-id>",
+		Short: "Print a provider subagent's transcript",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withDaemonClient(15*time.Second, func(ctx context.Context, cl *client.Client) error {
+				tl, err := cl.FetchProviderSubagentTimeline(ctx, protocol.ProviderSubagentTimelineRequest{ParentAgentID: args[0], SubagentID: args[1], Limit: 500})
+				if err != nil {
+					return err
+				}
+				printOutput(tl, func() {
+					for _, r := range tl.Rows {
+						text := strings.TrimSpace(r.Item.Text)
+						if r.Item.Type == protocol.TimelineToolCall {
+							text = r.Item.ToolName + " (" + string(r.Item.ToolStatus) + ")"
+						}
+						fmt.Printf("[%d %s] %s\n", r.Sequence, r.Item.Type, text)
+					}
+				})
+				return nil
+			})
+		},
+	}
+	detachCmd := &cobra.Command{
+		Use:   "detach <child-agent-id>",
+		Short: "Turn a child agent into a standalone agent",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withDaemonClient(10*time.Second, func(ctx context.Context, cl *client.Client) error {
+				ag, err := cl.DetachAgent(ctx, args[0])
+				if err != nil {
+					return err
+				}
+				printOutput(ag, func() { fmt.Printf("Detached %s\n", ag.ID) })
+				return nil
+			})
+		},
+	}
+	archiveCmd := &cobra.Command{
+		Use:   "archive-finished <agent-id>",
+		Short: "Archive finished child agents and dismiss finished provider subagents",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withDaemonClient(30*time.Second, func(ctx context.Context, cl *client.Client) error {
+				res, err := cl.ArchiveFinishedSubagents(ctx, args[0])
+				if err != nil {
+					return err
+				}
+				printOutput(res, func() {
+					fmt.Printf("Archived %d agent(s), dismissed %d provider subagent(s)\n", len(res.ArchivedAgentIDs), len(res.DismissedSubagentIDs))
+					for _, f := range res.Failures {
+						fmt.Printf("failed: %s\n", f)
+					}
+				})
+				return nil
+			})
+		},
+	}
+	cmd.AddCommand(lsCmd, logsCmd, detachCmd, archiveCmd)
+	return cmd
+}
