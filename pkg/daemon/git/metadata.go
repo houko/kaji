@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -25,6 +26,9 @@ type MetadataDiff struct {
 	Files []DiffStat
 	Patch string
 }
+
+// maxUntrackedPatchBytes is the largest untracked file whose content CommitDiff includes in the patch.
+const maxUntrackedPatchBytes = 1 << 20
 
 // CommitDiff describes what a commit in cwd would contain: the staged changes when anything is staged, otherwise every uncommitted change including untracked files.
 func (s *Service) CommitDiff(ctx context.Context, cwd string) (MetadataDiff, error) {
@@ -58,6 +62,11 @@ func (s *Service) CommitDiff(ctx context.Context, cwd string) (MetadataDiff, err
 		if rel == "" {
 			continue
 		}
+		// Large untracked files (logs, dumps, build output that is not ignored) are listed without a patch so they are never read into memory whole; the prompt truncates patches far below this size anyway.
+		if info, err := os.Stat(filepath.Join(cwd, rel)); err != nil || info.Size() > maxUntrackedPatchBytes {
+			files = append(files, DiffStat{Path: rel, Change: "A"})
+			continue
+		}
 		// git diff --no-index exits 1 when the files differ, which is always the case here; its stdout is still the patch.
 		filePatch, _ := runGit(ctx, cwd, "diff", "--no-index", "--", os.DevNull, rel)
 		b.WriteString(filePatch)
@@ -74,16 +83,16 @@ func (s *Service) BranchDiff(ctx context.Context, cwd, baseRef string) (Metadata
 	if baseRef == "" {
 		baseRef = s.DefaultBranch(ctx, cwd)
 	}
-	rangeArg := baseRef + "...HEAD"
-	files, err := diffStats(ctx, cwd, rangeArg)
+	rangeArgs := []string{baseRef + "...HEAD"}
+	files, err := diffStats(ctx, cwd, rangeArgs...)
 	if err != nil {
-		// No merge base yet: compare against the base tip directly.
-		rangeArg = baseRef
-		if files, err = diffStats(ctx, cwd, rangeArg); err != nil {
+		// No merge base: compare the base tip with HEAD directly. Both refs are named so uncommitted working tree changes stay out, as in the merge-base case.
+		rangeArgs = []string{baseRef, "HEAD"}
+		if files, err = diffStats(ctx, cwd, rangeArgs...); err != nil {
 			return MetadataDiff{}, err
 		}
 	}
-	patch, err := runGit(ctx, cwd, "diff", rangeArg)
+	patch, err := runGit(ctx, cwd, append([]string{"diff"}, rangeArgs...)...)
 	if err != nil {
 		return MetadataDiff{}, err
 	}

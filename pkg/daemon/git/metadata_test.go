@@ -131,3 +131,49 @@ func TestValidateBranchSlug(t *testing.T) {
 		}
 	}
 }
+
+func TestBranchDiffWithoutMergeBaseExcludesWorkingTree(t *testing.T) {
+	ctx := context.Background()
+	repo := initMetadataRepo(t)
+	svc := NewService()
+	if _, err := runGit(ctx, repo, "checkout", "--orphan", "kaji/orphan-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "app.go"), []byte("package app\n\nconst Orphan = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runGit(ctx, repo, "add", "."); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runGit(ctx, repo, "commit", "-m", "orphan"); err != nil {
+		t.Fatal(err)
+	}
+	// An uncommitted edit must not leak into the PR diff.
+	if err := os.WriteFile(filepath.Join(repo, "app.go"), []byte("package app\n\nconst Uncommitted = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	diff, err := svc.BranchDiff(ctx, repo, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(diff.Files) != 1 || diff.Files[0].Path != "app.go" || !strings.Contains(diff.Patch, "Orphan = true") || strings.Contains(diff.Patch, "Uncommitted") {
+		t.Fatalf("branch diff without merge base: %+v\n%s", diff.Files, diff.Patch)
+	}
+}
+
+func TestCommitDiffListsLargeUntrackedFileWithoutPatch(t *testing.T) {
+	ctx := context.Background()
+	repo := initMetadataRepo(t)
+	svc := NewService()
+	big := strings.Repeat("line\n", maxUntrackedPatchBytes/5+10)
+	if err := os.WriteFile(filepath.Join(repo, "dump.txt"), []byte(big), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	diff, err := svc.CommitDiff(ctx, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(diff.Files) != 1 || diff.Files[0].Path != "dump.txt" || diff.Files[0].Change != "A" || strings.Contains(diff.Patch, "dump.txt") {
+		t.Fatalf("large untracked file: %+v, patch %d bytes", diff.Files, len(diff.Patch))
+	}
+}
