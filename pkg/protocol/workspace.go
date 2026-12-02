@@ -265,7 +265,7 @@ type PluginManifest struct {
 	Themes      []PluginTheme     `json:"themes,omitempty" yaml:"themes,omitempty"`
 	Hooks       map[string]string `json:"hooks,omitempty" yaml:"hooks,omitempty"` // hookName -> script path relative to plugin dir
 	Metadata    map[string]string `json:"metadata,omitempty" yaml:"metadata,omitempty"`
-	// Server declares the long-running plugin process (JSON lines over stdio, see docs/plugins.md).
+	// Server declares the long-running plugin process (newline-delimited JSON over stdio, see pkg/daemon/plugins/process.go).
 	Server *PluginServerSpec `json:"server,omitempty" yaml:"server,omitempty"`
 	// Build lists argv preparation commands run in the plugin directory on git/npm install and update.
 	Build [][]string `json:"build,omitempty" yaml:"build,omitempty"`
