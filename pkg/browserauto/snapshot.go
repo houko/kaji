@@ -1,0 +1,398 @@
+// Package browserauto holds the page-side scripts and pure helpers a Kaji browser host uses to run browser_* agent commands in a web view: the ARIA snapshot with element refs, actionability waits, synthetic input, dialog and console capture, and full-page screenshot stitching. It is a port of Paseo's desktop browser-automation feature.
+package browserauto
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+)
+
+const (
+	snapshotMarker         = "__KAJI_ARIA_SNAPSHOT__"
+	runtimeGlobal          = "__KAJI_BROWSER_AUTOMATION__"
+	truncationMarker       = `- text: "Snapshot truncated."`
+	maxRenderedTextLength  = 80_000
+	maxEvaluateResultBytes = 80_000
+)
+
+// SnapshotScript walks the page's DOM into an ARIA tree, records actionable elements under @eN refs in the page, and returns the tree with each ref's fingerprint.
+//
+// Adapted from Playwright's injected ARIA snapshot model through Paseo. Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
+const SnapshotScript = `(() => {
+  const MARKER = '` + snapshotMarker + `';
+  const MAX_NODES = 1500;
+  const MAX_REFS = 500;
+  const MAX_TEXT_LENGTH = 80000;
+  const ACTIONABLE_ROLES = new Set(['button','checkbox','combobox','link','menuitem','option','radio','searchbox','slider','spinbutton','switch','tab','textbox','treeitem']);
+  function normalizeText(value) {
+    return String(value || '').replace(/[\u200b\u00ad]/g, '').replace(/[\r\n\s\t]+/g, ' ').trim();
+  }
+  function visibilityFor(element) {
+    if (!(element instanceof Element)) return false;
+    const style = window.getComputedStyle(element);
+    if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
+    const rect = element.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 ? 'box' : 'boxless';
+  }
+  function explicitRole(element) {
+    const role = element.getAttribute('role');
+    if (!role || role === 'presentation' || role === 'none') return null;
+    return role.split(/\s+/)[0].toLowerCase();
+  }
+  function implicitRole(element) {
+    const tag = element.tagName.toLowerCase();
+    if (/^h[1-6]$/.test(tag)) return 'heading';
+    if (tag === 'a' && element.hasAttribute('href')) return 'link';
+    if (tag === 'button') return 'button';
+    if (tag === 'select') return 'combobox';
+    if (tag === 'textarea') return 'textbox';
+    if (element instanceof HTMLElement && element.isContentEditable) return 'textbox';
+    if (tag === 'summary') return 'button';
+    if (tag === 'main') return 'main';
+    if (tag === 'nav') return 'navigation';
+    if (tag === 'header') return 'banner';
+    if (tag === 'footer') return 'contentinfo';
+    if (tag === 'section') return element.getAttribute('aria-label') ? 'region' : null;
+    if (tag === 'ul' || tag === 'ol') return 'list';
+    if (tag === 'li') return 'listitem';
+    if (tag === 'table') return 'table';
+    if (tag === 'tr') return 'row';
+    if (tag === 'th') return 'columnheader';
+    if (tag === 'td') return 'cell';
+    if (tag === 'iframe') return 'iframe';
+    if (tag === 'input') {
+      const type = (element.getAttribute('type') || 'text').toLowerCase();
+      if (type === 'checkbox') return 'checkbox';
+      if (type === 'radio') return 'radio';
+      if (type === 'button' || type === 'submit' || type === 'reset') return 'button';
+      if (type === 'range') return 'slider';
+      if (type === 'number') return 'spinbutton';
+      if (type === 'search') return 'searchbox';
+      if (type === 'hidden') return null;
+      return 'textbox';
+    }
+    return null;
+  }
+  function roleFor(element) { return explicitRole(element) || implicitRole(element); }
+  function labelText(element) {
+    if (!(element instanceof HTMLElement)) return '';
+    if (element.id) {
+      const escapedId = window.CSS && typeof window.CSS.escape === 'function' ? window.CSS.escape(element.id) : String(element.id).replace(/"/g, '\\"');
+      const label = document.querySelector('label[for="' + escapedId + '"]');
+      if (label) return normalizeText(label.textContent);
+    }
+    const closestLabel = element.closest('label');
+    return closestLabel ? normalizeText(closestLabel.textContent) : '';
+  }
+  function nameFor(element, role) {
+    const tag = element.tagName.toLowerCase();
+    const labelledBy = element.getAttribute('aria-labelledby');
+    if (labelledBy) {
+      const text = labelledBy.split(/\s+/).map((id) => (document.getElementById(id) || {}).textContent || '').join(' ');
+      const normalized = normalizeText(text);
+      if (normalized) return normalized;
+    }
+    const pieces = [
+      element.getAttribute('aria-label'),
+      labelText(element),
+      element.getAttribute('alt'),
+      element.getAttribute('title'),
+      tag === 'input' || tag === 'textarea' ? element.getAttribute('placeholder') : null,
+      tag === 'input' || tag === 'textarea' ? element.value : null,
+      role === 'button' || role === 'link' || role === 'heading' || ACTIONABLE_ROLES.has(role) ? element.textContent : null
+    ];
+    return normalizeText(pieces.find((piece) => normalizeText(piece).length > 0) || '');
+  }
+  function fingerprintNameFor(element, role, name) {
+    const tag = element.tagName.toLowerCase();
+    if (tag !== 'input' && tag !== 'textarea') return name;
+    const mutableValue = normalizeText(element.value);
+    if (!mutableValue || name !== mutableValue) return name;
+    return '';
+  }
+  function inheritedDisabled(element) {
+    if (!(element instanceof Element)) return false;
+    if (element.hasAttribute('disabled') || element.getAttribute('aria-disabled') === 'true') return true;
+    if (element.closest('fieldset[disabled]')) return true;
+    return element.closest('[aria-disabled="true"]') !== null;
+  }
+  function isActionable(element, role) {
+    if (!role || !ACTIONABLE_ROLES.has(role)) return false;
+    if (visibilityFor(element) !== 'box') return false;
+    if (inheritedDisabled(element)) return false;
+    return true;
+  }
+  function fingerprintFor(element, role, name) {
+    return { role, name: fingerprintNameFor(element, role, name), tagName: element.tagName.toLowerCase(), type: element.getAttribute('type') || '', ariaLabel: element.getAttribute('aria-label') || '' };
+  }
+  function fingerprintMatches(element, fingerprint) {
+    const role = roleFor(element) || 'generic';
+    const name = nameFor(element, role);
+    const current = fingerprintFor(element, role, name);
+    return current.role === fingerprint.role && current.name === fingerprint.name && current.tagName === fingerprint.tagName && current.type === fingerprint.type && current.ariaLabel === fingerprint.ariaLabel;
+  }
+  function ensureRuntime() {
+    const runtime = {
+      refs: new Map(),
+      resolve(ref, fingerprint) {
+        const element = this.refs.get(ref);
+        if (!element || !element.isConnected || !fingerprintMatches(element, fingerprint)) return { ok: false, reason: 'stale_ref' };
+        return { ok: true, element };
+      }
+    };
+    Object.defineProperty(window, '` + runtimeGlobal + `', { configurable: true, enumerable: false, value: runtime });
+    return runtime;
+  }
+  function stateAttributes(element, role) {
+    const attrs = [];
+    if (role === 'heading') {
+      const tag = element.tagName.toLowerCase();
+      const level = /^h[1-6]$/.test(tag) ? Number(tag.slice(1)) : Number(element.getAttribute('aria-level') || 0);
+      if (level) attrs.push('level=' + level);
+    }
+    if (element.matches && element.matches('input[type="checkbox"], input[type="radio"]')) attrs.push('checked=' + (element.checked ? 'true' : 'false'));
+    if (element.getAttribute('aria-checked')) attrs.push('checked=' + element.getAttribute('aria-checked'));
+    if (element.getAttribute('aria-expanded')) attrs.push('expanded=' + element.getAttribute('aria-expanded'));
+    if (element.getAttribute('aria-pressed')) attrs.push('pressed=' + element.getAttribute('aria-pressed'));
+    if (element.getAttribute('aria-selected')) attrs.push('selected=' + element.getAttribute('aria-selected'));
+    return attrs;
+  }
+  let nodeCount = 0, refCount = 0, iframeCount = 0, maxDepth = 0, truncated = false, textBudget = MAX_TEXT_LENGTH;
+  const runtime = ensureRuntime();
+  function countNode(depth) {
+    if (nodeCount >= MAX_NODES) { truncated = true; return false; }
+    nodeCount += 1;
+    maxDepth = Math.max(maxDepth, depth);
+    return true;
+  }
+  function cappedText(text) {
+    if (text.length <= textBudget) { textBudget -= text.length; return text; }
+    truncated = true;
+    const capped = text.slice(0, Math.max(0, textBudget));
+    textBudget = 0;
+    return capped;
+  }
+  function visitNode(domNode, depth) {
+    if (!countNode(depth)) return null;
+    if (domNode.nodeType === Node.TEXT_NODE) {
+      const text = cappedText(normalizeText(domNode.textContent));
+      if (!text) return null;
+      return { kind: 'text', text };
+    }
+    if (!(domNode instanceof Element)) return null;
+    const visibility = visibilityFor(domNode);
+    if (!visibility) return null;
+    if (domNode.getAttribute('aria-hidden') === 'true') return null;
+    const role = roleFor(domNode);
+    const name = role ? nameFor(domNode, role) : '';
+    const children = [];
+    for (const child of Array.from(domNode.childNodes)) {
+      const childSnapshot = visitNode(child, depth + 1);
+      if (childSnapshot) children.push(childSnapshot);
+      if (truncated) break;
+    }
+    if (domNode.tagName.toLowerCase() === 'iframe') iframeCount += 1;
+    if (visibility === 'boxless') return children.length > 0 ? { kind: 'group', children } : null;
+    if (!role && children.length === 0) return null;
+    const node = role ? { kind: 'role', role: role || 'generic', name, attributes: stateAttributes(domNode, role), children: [] } : { kind: 'group', children: [] };
+    node.children = children;
+    if (role && isActionable(domNode, role) && refCount < MAX_REFS) {
+      const ref = '@e' + (refCount + 1);
+      refCount += 1;
+      runtime.refs.set(ref, domNode);
+      node.ref = ref;
+      node.fingerprint = fingerprintFor(domNode, role, name);
+    } else if (role && isActionable(domNode, role)) {
+      truncated = true;
+    }
+    return node;
+  }
+  const root = { kind: 'role', role: 'document', name: normalizeText(document.title), attributes: [], children: [] };
+  for (const child of Array.from(document.body ? document.body.childNodes : document.documentElement.childNodes)) {
+    const childSnapshot = visitNode(child, 1);
+    if (childSnapshot) root.children.push(childSnapshot);
+    if (truncated) break;
+  }
+  return {
+    marker: MARKER,
+    url: location.href,
+    title: document.title,
+    root,
+    refs: Array.from(runtime.refs.entries()).map(([ref, element]) => {
+      const role = roleFor(element) || 'generic';
+      return { ref, fingerprint: fingerprintFor(element, role, nameFor(element, role)) };
+    }),
+    truncated,
+    stats: { nodeCount, refCount, textLength: 0, iframeCount, maxDepth }
+  };
+})()`
+
+// Fingerprint identifies the element a ref pointed to, so a ref to a replaced element is reported stale instead of acting on the wrong one.
+type Fingerprint struct {
+	Role      string `json:"role"`
+	Name      string `json:"name"`
+	TagName   string `json:"tagName"`
+	Type      string `json:"type"`
+	AriaLabel string `json:"ariaLabel"`
+}
+
+type snapshotNode struct {
+	Kind       string         `json:"kind"`
+	Role       string         `json:"role,omitempty"`
+	Name       string         `json:"name,omitempty"`
+	Text       string         `json:"text,omitempty"`
+	Attributes []string       `json:"attributes,omitempty"`
+	Ref        string         `json:"ref,omitempty"`
+	Children   []snapshotNode `json:"children,omitempty"`
+}
+
+type rawSnapshot struct {
+	Marker string       `json:"marker"`
+	URL    string       `json:"url"`
+	Title  string       `json:"title"`
+	Root   snapshotNode `json:"root"`
+	Refs   []struct {
+		Ref         string      `json:"ref"`
+		Fingerprint Fingerprint `json:"fingerprint"`
+	} `json:"refs"`
+	Truncated bool `json:"truncated"`
+	Stats     struct {
+		NodeCount   int `json:"nodeCount"`
+		IframeCount int `json:"iframeCount"`
+		MaxDepth    int `json:"maxDepth"`
+	} `json:"stats"`
+}
+
+// Snapshot is a rendered ARIA snapshot.
+type Snapshot struct {
+	URL         string
+	Title       string
+	Text        string
+	Truncated   bool
+	NodeCount   int
+	RefCount    int
+	IframeCount int
+	MaxDepth    int
+	Refs        map[string]Fingerprint
+}
+
+// ParseSnapshot reads SnapshotScript's result (the JSON the web view returned) and renders it as Paseo's aria-yaml text.
+func ParseSnapshot(resultJSON string) (Snapshot, error) {
+	var raw rawSnapshot
+	if err := json.Unmarshal([]byte(resultJSON), &raw); err != nil {
+		return Snapshot{}, fmt.Errorf("parse snapshot: %w", err)
+	}
+	if raw.Marker != snapshotMarker {
+		return Snapshot{}, fmt.Errorf("parse snapshot: page returned no snapshot")
+	}
+	lines := renderNode(raw.Root, 0)
+	text := "- document"
+	if len(lines) > 0 {
+		text = strings.Join(lines, "\n")
+	}
+	text, truncated := capRendered(text, raw.Truncated)
+	refs := make(map[string]Fingerprint, len(raw.Refs))
+	for _, r := range raw.Refs {
+		refs[r.Ref] = r.Fingerprint
+	}
+	return Snapshot{
+		URL:         raw.URL,
+		Title:       raw.Title,
+		Text:        text,
+		Truncated:   truncated,
+		NodeCount:   raw.Stats.NodeCount,
+		RefCount:    len(refs),
+		IframeCount: raw.Stats.IframeCount,
+		MaxDepth:    raw.Stats.MaxDepth,
+		Refs:        refs,
+	}, nil
+}
+
+func renderNode(n snapshotNode, depth int) []string {
+	if n.Kind == "group" {
+		var out []string
+		for _, c := range n.Children {
+			out = append(out, renderNode(c, depth)...)
+		}
+		return out
+	}
+	indent := strings.Repeat("  ", depth)
+	if n.Kind == "text" {
+		return []string{indent + "- text: " + jsonString(n.Text)}
+	}
+	attrs := append([]string(nil), n.Attributes...)
+	if n.Ref != "" {
+		attrs = append(attrs, "ref="+n.Ref)
+	}
+	role := n.Role
+	if role == "" {
+		role = "generic"
+	}
+	line := indent + "- " + role
+	if n.Name != "" {
+		line += " " + jsonString(n.Name)
+	}
+	if len(attrs) > 0 {
+		line += " [" + strings.Join(attrs, " ") + "]"
+	}
+	out := []string{line}
+	for _, c := range n.Children {
+		out = append(out, renderNode(c, depth+1)...)
+	}
+	return out
+}
+
+func capRendered(snapshot string, alreadyTruncated bool) (string, bool) {
+	if len(snapshot) <= maxRenderedTextLength && !alreadyTruncated {
+		return snapshot, false
+	}
+	if len(snapshot)+1+len(truncationMarker) <= maxRenderedTextLength {
+		return snapshot + "\n" + truncationMarker, true
+	}
+	capped := snapshot[:maxRenderedTextLength-len(truncationMarker)-1]
+	if i := strings.LastIndexByte(capped, '\n'); i >= 0 {
+		capped = capped[:i]
+	}
+	return capped + "\n" + truncationMarker, true
+}
+
+func jsonString(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+// RefStore keeps the refs of each tab's latest snapshot.
+type RefStore struct {
+	mu   sync.Mutex
+	tabs map[string]map[string]Fingerprint
+}
+
+// Set replaces a tab's refs with those of a new snapshot.
+func (s *RefStore) Set(browserID string, refs map[string]Fingerprint) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.tabs == nil {
+		s.tabs = make(map[string]map[string]Fingerprint)
+	}
+	s.tabs[browserID] = refs
+}
+
+// Clear forgets a tab's refs, as when it closes or navigates.
+func (s *RefStore) Clear(browserID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.tabs, browserID)
+}
+
+// ResolveExpression returns a JavaScript expression evaluating to the ref's live element, or null when it is stale; ok is false when the ref is not from the tab's latest snapshot.
+func (s *RefStore) ResolveExpression(browserID, ref string) (string, bool) {
+	s.mu.Lock()
+	fp, ok := s.tabs[browserID][ref]
+	s.mu.Unlock()
+	if !ok {
+		return "", false
+	}
+	fpJSON, _ := json.Marshal(fp)
+	return fmt.Sprintf("(() => { const rt = window.%s; if (!rt) return null; const r = rt.resolve(%s, %s); return r && r.ok ? r.element : null; })()", runtimeGlobal, jsonString(ref), fpJSON), true
+}

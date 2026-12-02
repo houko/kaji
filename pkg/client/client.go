@@ -64,6 +64,9 @@ type EventHandlers struct {
 	OnPluginRPCEvent     func(protocol.PluginRPCEventPayload)
 	OnPluginRPCClosed    func(protocol.PluginRPCClosedPayload)
 	OnPluginsChanged     func([]protocol.PluginManifest)
+
+	// OnBrowserAutomation receives browser_* tool commands for a client registered as a browser host.
+	OnBrowserAutomation func(protocol.BrowserAutomationRequest)
 }
 
 type pendingRPC struct {
@@ -537,6 +540,13 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 		}
 	case protocol.MsgPluginNotificationEvent, protocol.MsgPluginRPCEvent, protocol.MsgPluginRPCClosedEvent, protocol.MsgPluginListChangedEvent:
 		c.dispatchPluginEvent(sm)
+	case protocol.MsgBrowserAutomationExecuteEvent:
+		if c.handlers.OnBrowserAutomation != nil {
+			var req protocol.BrowserAutomationRequest
+			if json.Unmarshal(sm.Data, &req) == nil {
+				c.handlers.OnBrowserAutomation(req)
+			}
+		}
 	default:
 		if c.handlers.OnEvent != nil {
 			c.handlers.OnEvent(sm)

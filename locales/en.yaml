@@ -1521,3 +1521,13 @@ pluginsColorThemeDefault:
   message: "Default"
 pluginsActions:
   message: "Actions"
+browserAgentTab:
+  message: Opened by agent
+browserViewportReset:
+  message: Reset viewport
+browserCopyHostName:
+  message: Copy browser host name
+settingsBrowserTools:
+  message: Agent browser tools
+settingsBrowserToolsDetail:
+  message: Let agents open, read and control browser tabs through the browser_* MCP tools

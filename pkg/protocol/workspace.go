@@ -371,6 +371,8 @@ type DaemonConfig struct {
 	EnableTerminalAgentHooks bool `json:"enableTerminalAgentHooks" yaml:"enable_terminal_agent_hooks"`
 	// PluginsEnabled gates every installed (non-builtin) plugin: processes, hooks and commands.
 	PluginsEnabled bool `json:"pluginsEnabled" yaml:"plugins_enabled"`
+	// BrowserTools lets agents drive browser tabs through the browser_* MCP tools; off by default, as Paseo's daemon.tools.groups.browser.
+	BrowserTools bool `json:"browserTools" yaml:"browser_tools"`
 }
 
 // ProviderUserConf stores per-provider overrides. An entry whose key is not a built-in provider id and that sets Extends defines a new provider profile (e.g. a Claude profile with its own ANTHROPIC_BASE_URL).

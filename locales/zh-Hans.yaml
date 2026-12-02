@@ -1512,3 +1512,13 @@ pluginsColorThemeDefault:
   message: "默认"
 pluginsActions:
   message: "操作"
+browserAgentTab:
+  message: 由智能体打开
+browserViewportReset:
+  message: 重置视口
+browserCopyHostName:
+  message: 复制浏览器主机名
+settingsBrowserTools:
+  message: 智能体浏览器工具
+settingsBrowserToolsDetail:
+  message: 允许智能体通过 browser_* MCP 工具打开、读取和操作浏览器标签页
