@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yldm/kaji/pkg/client"
+	"github.com/yldm/kaji/pkg/daemon/config"
 	"github.com/yldm/kaji/pkg/daemon/server"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -165,5 +166,67 @@ func TestDaemonLifecycleRPCsReachHost(t *testing.T) {
 				t.Fatal("daemon still serving after a lifecycle request")
 			}
 		})
+	}
+}
+
+func TestDaemonActsOnFirstLifecycleRequestOnly(t *testing.T) {
+	got := make(chan server.LifecycleIntent, 4)
+	d, err := server.Start(server.Options{
+		HomeDir:     t.TempDir(),
+		ListenAddr:  "127.0.0.1:0",
+		OnLifecycle: func(in server.LifecycleIntent) { got <- in },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	cl := connectTestClient(t, d.WSURL())
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := cl.RestartServer(ctx, protocol.RestartServerRequest{Reason: "first"}); err != nil {
+		t.Fatal(err)
+	}
+	// A second request inside the flush window is acknowledged but must not start a second replacement.
+	_, _ = cl.RestartServer(ctx, protocol.RestartServerRequest{Reason: "second"})
+	select {
+	case in := <-got:
+		if in.Reason != "first" {
+			t.Fatalf("first intent = %+v", in)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("host never received the lifecycle intent")
+	}
+	select {
+	case in := <-got:
+		t.Fatalf("host received a second lifecycle intent %+v", in)
+	case <-time.After(time.Second):
+	}
+}
+
+func TestFailedDaemonKeepsRunningDaemonPIDRecord(t *testing.T) {
+	home := t.TempDir()
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	// A second daemon for the same home cannot bind the taken address and closes itself.
+	if _, err := server.Start(server.Options{HomeDir: home, ListenAddr: d.Addr()}); err == nil {
+		t.Fatal("second daemon should fail to listen on a taken address")
+	}
+	mgr, err := config.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := mgr.ReadPID()
+	if err != nil {
+		t.Fatalf("running daemon's PID record was removed: %v", err)
+	}
+	if rec.ListenAddr != d.Addr() || !rec.StartedAt.Equal(d.StartedAt()) {
+		t.Fatalf("PID record = %+v, want the running daemon's", rec)
+	}
+	d.Close()
+	if _, err := mgr.ReadPID(); err == nil {
+		t.Fatal("closing the daemon should remove its own PID record")
 	}
 }

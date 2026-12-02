@@ -441,7 +441,8 @@ func printLocalLog(path string, lines int, follow bool) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	// f is reopened after a rotation, so close whichever file is current on return.
+	defer func() { _ = f.Close() }()
 	offset, err := f.Seek(0, 2)
 	if err != nil {
 		return err

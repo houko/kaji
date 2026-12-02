@@ -96,6 +96,8 @@ type Daemon struct {
 
 	log     *slog.Logger
 	logFile *config.LogFile
+	// lifecycleOnce makes the first restart/shutdown request the only one acted on.
+	lifecycleOnce sync.Once
 }
 
 type pendingFileUpload struct {
@@ -350,7 +352,7 @@ func (d *Daemon) Close() {
 		cancel()
 	}
 	if d.cfgMgr != nil {
-		d.cfgMgr.ClearPID()
+		d.cfgMgr.ClearPIDIfOwned(os.Getpid(), d.startedAt)
 	}
 	if d.store != nil {
 		_ = d.store.Close()

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"os"
+	"os/exec"
 	"os/signal"
 	"syscall"
 	"testing"
@@ -140,5 +141,38 @@ func TestStopRefusesToSignalEmbeddedDaemon(t *testing.T) {
 	}
 	if _, err := Stop(home, StopOptions{Timeout: time.Second}); !errors.Is(err, ErrEmbedded) {
 		t.Fatalf("expected ErrEmbedded, got %v", err)
+	}
+}
+
+func TestStopWillNotSignalUnresponsivePIDWithoutForce(t *testing.T) {
+	home := t.TempDir()
+	mgr, err := config.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An unrelated process that happens to hold the PID of a crashed daemon.
+	other := exec.Command("sleep", "30")
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan struct{})
+	go func() {
+		_ = other.Wait()
+		close(exited)
+	}()
+	t.Cleanup(func() {
+		_ = other.Process.Kill()
+		<-exited
+	})
+	if err := mgr.WritePID(config.PIDRecord{PID: other.Process.Pid, ListenAddr: "127.0.0.1:1", StartedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Stop(home, StopOptions{Timeout: time.Second}); !errors.Is(err, ErrUnresponsive) {
+		t.Fatalf("expected ErrUnresponsive, got %v", err)
+	}
+	select {
+	case <-exited:
+		t.Fatal("Stop signalled a process that never answered /health")
+	case <-time.After(300 * time.Millisecond):
 	}
 }

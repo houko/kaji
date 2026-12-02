@@ -69,6 +69,9 @@ type StopResult struct {
 // ErrEmbedded is returned when the daemon to stop runs inside the desktop app, whose process must not be signalled.
 var ErrEmbedded = errors.New("the daemon runs inside the Kaji desktop app; stop it from the app or quit the app")
 
+// ErrUnresponsive is returned when the recorded daemon process is alive but does not answer /health, so Stop will not signal it without Force.
+var ErrUnresponsive = errors.New("the recorded daemon process does not answer /health")
+
 // Find returns the daemon published for home when its process is alive. Healthy reports whether /health answered with the same server ID.
 func Find(home string) (Instance, bool, error) {
 	mgr, err := config.Open(home)
@@ -200,6 +203,10 @@ func Stop(home string, opts StopOptions) (StopResult, error) {
 	if !requested {
 		if inst.Embedded {
 			return StopResult{PID: inst.PID}, ErrEmbedded
+		}
+		if !inst.Healthy && !opts.Force {
+			// Without a /health answer nothing proves the recorded PID is still the daemon: after a crash the OS may have reused it for an unrelated process.
+			return StopResult{PID: inst.PID}, fmt.Errorf("%w (pid %d, %s); rerun with --force to signal it anyway", ErrUnresponsive, inst.PID, inst.ListenAddr)
 		}
 		if err := terminate(inst.PID); err != nil && !opts.Force {
 			return StopResult{PID: inst.PID}, fmt.Errorf("signal daemon pid %d: %w", inst.PID, err)

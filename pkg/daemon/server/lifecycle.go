@@ -98,15 +98,18 @@ func (d *Daemon) lifecycleAck(status, reason string) protocol.LifecycleAck {
 }
 
 // beginLifecycle closes the daemon after the acknowledgement is flushed and then hands the intent to the host.
+// Only the first request is acted on: a second restart arriving before the daemon closes would otherwise make the host start two replacements.
 func (d *Daemon) beginLifecycle(intent LifecycleIntent) {
-	d.logger().Info("daemon lifecycle requested", "action", string(intent.Action), "reason", intent.Reason, "keepTerminals", intent.KeepTerminals)
-	go func() {
-		time.Sleep(lifecycleFlushDelay)
-		d.Shutdown(intent.KeepTerminals)
-		if d.opts.OnLifecycle != nil {
-			d.opts.OnLifecycle(intent)
-		}
-	}()
+	d.lifecycleOnce.Do(func() {
+		d.logger().Info("daemon lifecycle requested", "action", string(intent.Action), "reason", intent.Reason, "keepTerminals", intent.KeepTerminals)
+		go func() {
+			time.Sleep(lifecycleFlushDelay)
+			d.Shutdown(intent.KeepTerminals)
+			if d.opts.OnLifecycle != nil {
+				d.opts.OnLifecycle(intent)
+			}
+		}()
+	})
 }
 
 // Shutdown closes the daemon. Terminals are killed unless keepTerminals is set; kept terminals live on in their detached PTY workers for the next daemon on this home.

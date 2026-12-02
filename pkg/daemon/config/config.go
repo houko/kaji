@@ -251,6 +251,15 @@ func (m *Manager) ClearPID() {
 	_ = os.Remove(filepath.Join(m.homeDir, "kaji.pid"))
 }
 
+// ClearPIDIfOwned removes the PID record only when it still describes the daemon with this pid and start time, so a daemon that failed to start (or one being replaced) cannot withdraw the record of another daemon serving the same home.
+func (m *Manager) ClearPIDIfOwned(pid int, startedAt time.Time) {
+	rec, err := m.ReadPID()
+	if err != nil || rec.PID != pid || !rec.StartedAt.Equal(startedAt) {
+		return
+	}
+	m.ClearPID()
+}
+
 func (m *Manager) configPath() string {
 	return filepath.Join(m.homeDir, "config.yaml")
 }
