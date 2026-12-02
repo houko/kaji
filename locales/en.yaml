@@ -1079,3 +1079,73 @@ recoveryProjectMissing:
   message: The project for this workspace no longer exists.
 recoverySourceMissing:
   message: The source repository is missing, so the worktree cannot be restored.
+gitMergeMenu:
+  message: Merge
+gitMergeSquash:
+  message: Squash and merge
+gitMergeCommit:
+  message: Create a merge commit
+gitMergeRebase:
+  message: Rebase and merge
+gitAutoMergeSquash:
+  message: Auto-merge with squash
+gitAutoMergeCommit:
+  message: Auto-merge with merge commit
+gitAutoMergeRebase:
+  message: Auto-merge with rebase
+gitAutoMergeDisable:
+  message: Disable auto-merge
+gitAutoMergeEnabled:
+  message: Auto-merge enabled
+gitAutoMergeDisabled:
+  message: Auto-merge disabled
+gitPRMerged:
+  message: Merged pull request
+gitMergeIntoBase:
+  message: "Merge into {base}"
+gitSquashIntoBase:
+  message: "Squash into {base}"
+gitMergeFromBase:
+  message: "Merge {base} into this branch"
+gitMergedIntoBase:
+  message: "Merged into {base}"
+gitMergedFromBase:
+  message: "Merged {base} into this branch"
+gitMergeConflict:
+  message: "Merge conflict: {files}"
+gitRenameBranch:
+  message: Rename branch
+gitBranchRenamed:
+  message: "Renamed branch to {branch}"
+gitArchiveWorkspace:
+  message: Archive workspace
+gitBaseBranch:
+  message: Base branch
+gitBaseBranchChanged:
+  message: "Base branch set to {branch}"
+gitCommitFiles:
+  message: "{count, plural, one {# file} other {# files}}"
+gitCommitDiffClose:
+  message: Close commit diff
+gitCheckFailedJobs:
+  message: Failed jobs
+gitCheckNoFailedJobs:
+  message: No failed job logs are available for this check
+gitOpenInBrowser:
+  message: Open in browser
+gitSendLogsToAgent:
+  message: Send logs to agent
+gitReviews:
+  message: Reviews
+gitReviewsEmpty:
+  message: No reviews or comments yet
+diffAllChanges:
+  message: All changes
+diffIgnoreWhitespace:
+  message: Hide whitespace
+diffBinaryFile:
+  message: Binary file not shown
+diffTooLargeFile:
+  message: File too large to display
+diffTruncated:
+  message: Diff size limit reached; some files show stats only

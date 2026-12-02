@@ -1,0 +1,425 @@
+//go:build !js
+
+package git
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// Size caps mirror Paseo's checkout-git.ts (PER_FILE_DIFF_MAX_BYTES / TOTAL_DIFF_MAX_BYTES).
+const (
+	perFileDiffMaxBytes  = 1 << 20
+	totalDiffMaxBytes    = 2 << 20
+	fileContentMaxBytes  = 512 * 1024
+	binarySniffBytes     = 8000
+	emptyTreeObjectID    = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+	diffRefWorktree      = ""
+	diffRefIndex         = ":0"
+	diffStatusUntracked  = "untracked"
+	diffStatusModified   = "modified"
+	diffStatusAdded      = "added"
+	diffStatusDeleted    = "deleted"
+	diffStatusRenamed    = "renamed"
+	diffNumstatBinaryTag = "-"
+)
+
+// DiffOptions selects what Diff compares.
+type DiffOptions struct {
+	Mode             protocol.CheckoutDiffMode
+	BaseRef          string
+	IgnoreWhitespace bool
+}
+
+// diffSpec is one tracked comparison: args are the git diff arguments that select both sides, oldRef/newRef read file contents (newRef "" is the working tree, ":0" the index).
+type diffSpec struct {
+	args   []string
+	oldRef string
+	newRef string
+	staged bool
+	paths  []string
+}
+
+type numstatEntry struct {
+	add, del int
+	binary   bool
+}
+
+// diffBudget enforces the total size cap across all files of one diff.
+type diffBudget struct {
+	remaining int
+	exhausted bool
+}
+
+func (b *diffBudget) take(n int) bool {
+	if b.exhausted || n > b.remaining {
+		b.exhausted = true
+		return false
+	}
+	b.remaining -= n
+	return true
+}
+
+// DiffWithOptions returns per-file diffs (old/new contents and unified patch) for the requested compare mode, honoring ignore-whitespace, binary detection, and per-file and total size caps.
+func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOptions) (protocol.CheckoutDiffResponse, error) {
+	mode := opts.Mode
+	if mode == "" {
+		mode = protocol.DiffModeWorkingTree
+	}
+	resp := protocol.CheckoutDiffResponse{Cwd: cwd, Mode: mode}
+	if !s.IsGitRepo(ctx, cwd) {
+		return resp, nil
+	}
+	budget := &diffBudget{remaining: totalDiffMaxBytes}
+	ws := opts.IgnoreWhitespace
+
+	var files []protocol.CheckoutDiffFile
+	switch mode {
+	case protocol.DiffModeStaged:
+		staged, err := s.trackedDiff(ctx, cwd, diffSpec{args: []string{"diff", "--cached"}, oldRef: s.headOrEmptyTree(ctx, cwd), newRef: diffRefIndex, staged: true}, ws, budget)
+		if err != nil {
+			return resp, err
+		}
+		files = staged
+
+	case protocol.DiffModeBranchBase:
+		base := s.comparisonBase(ctx, cwd, opts.BaseRef)
+		tracked, err := s.trackedDiff(ctx, cwd, diffSpec{args: []string{"diff", base, "HEAD"}, oldRef: base, newRef: "HEAD"}, ws, budget)
+		if err != nil {
+			return resp, err
+		}
+		files = tracked
+
+	case protocol.DiffModeAll:
+		base := s.comparisonBase(ctx, cwd, opts.BaseRef)
+		tracked, err := s.trackedDiff(ctx, cwd, diffSpec{args: []string{"diff", base}, oldRef: base, newRef: diffRefWorktree}, ws, budget)
+		if err != nil {
+			return resp, err
+		}
+		untracked := s.untrackedFiles(ctx, cwd, budget)
+		files = mergeUntrackedIntoAll(tracked, untracked)
+
+	default: // working tree: staged + unstaged + untracked
+		head := s.headOrEmptyTree(ctx, cwd)
+		if staged, err := s.trackedDiff(ctx, cwd, diffSpec{args: []string{"diff", "--cached"}, oldRef: head, newRef: diffRefIndex, staged: true}, ws, budget); err == nil {
+			files = append(files, staged...)
+		}
+		unstaged, err := s.trackedDiff(ctx, cwd, diffSpec{args: []string{"diff"}, oldRef: diffRefIndex, newRef: diffRefWorktree}, ws, budget)
+		if err == nil {
+			files = append(files, unstaged...)
+		}
+		files = append(files, s.untrackedFiles(ctx, cwd, budget)...)
+	}
+	resp.Files = files
+	resp.Truncated = budget.exhausted
+	return resp, nil
+}
+
+// comparisonBase resolves the merge base of baseRef (default branch when empty) and HEAD, falling back to baseRef itself.
+func (s *Service) comparisonBase(ctx context.Context, cwd, baseRef string) string {
+	if strings.TrimSpace(baseRef) == "" {
+		baseRef = s.DefaultBranch(ctx, cwd)
+	}
+	if out, err := runGit(ctx, cwd, "merge-base", baseRef, "HEAD"); err == nil {
+		if mb := strings.TrimSpace(out); mb != "" {
+			return mb
+		}
+	}
+	return baseRef
+}
+
+// headOrEmptyTree returns HEAD, or git's empty tree in a repository without commits.
+func (s *Service) headOrEmptyTree(ctx context.Context, cwd string) string {
+	if _, err := runGit(ctx, cwd, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
+		return emptyTreeObjectID
+	}
+	return "HEAD"
+}
+
+func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ignoreWhitespace bool, budget *diffBudget) ([]protocol.CheckoutDiffFile, error) {
+	withPaths := func(args []string) []string {
+		if len(spec.paths) == 0 {
+			return args
+		}
+		args = append(args, "--")
+		for _, p := range spec.paths {
+			args = append(args, ":(literal)"+p)
+		}
+		return args
+	}
+	nameArgs := append(append([]string{"--no-optional-locks"}, spec.args...), "--name-status", "-z", "-M")
+	out, err := runGit(ctx, cwd, withPaths(nameArgs)...)
+	if err != nil {
+		return nil, err
+	}
+	files := parseNameStatusZ(out, spec.staged)
+	if len(files) == 0 {
+		return nil, nil
+	}
+	numArgs := append(append([]string{"--no-optional-locks"}, spec.args...), "--numstat", "-z", "-M")
+	if ignoreWhitespace {
+		numArgs = append(numArgs, "-w")
+	}
+	stats := map[string]numstatEntry{}
+	numOK := false
+	if numOut, err := runGit(ctx, cwd, withPaths(numArgs)...); err == nil {
+		stats = parseNumstatZ(numOut)
+		numOK = true
+	}
+
+	kept := files[:0]
+	for _, f := range files {
+		st, ok := stats[f.Path]
+		if ok && st.binary {
+			f.Binary = true
+			kept = append(kept, f)
+			continue
+		}
+		// A modification whose only changes are whitespace reports 0/0, or no numstat line at all, under -w; drop it, as Paseo's isWhitespaceOnlyTrackedChange does.
+		if ignoreWhitespace && numOK && st.add == 0 && st.del == 0 && f.Status == diffStatusModified {
+			continue
+		}
+		if ok {
+			f.Additions, f.Deletions = st.add, st.del
+		}
+		s.populateDiffContents(ctx, cwd, &f, spec, ignoreWhitespace, budget)
+		kept = append(kept, f)
+	}
+	return kept, nil
+}
+
+func (s *Service) populateDiffContents(ctx context.Context, cwd string, f *protocol.CheckoutDiffFile, spec diffSpec, ignoreWhitespace bool, budget *diffBudget) {
+	if budget.exhausted {
+		return
+	}
+	patchArgs := append([]string{"--no-optional-locks"}, spec.args...)
+	if ignoreWhitespace {
+		patchArgs = append(patchArgs, "-w")
+	}
+	patchArgs = append(patchArgs, "-M", "--")
+	if f.OldPath != "" {
+		patchArgs = append(patchArgs, ":(literal)"+f.OldPath)
+	}
+	patchArgs = append(patchArgs, ":(literal)"+f.Path)
+	patch, _ := runGit(ctx, cwd, patchArgs...)
+	if len(patch) > perFileDiffMaxBytes {
+		f.TooLarge = true
+		return
+	}
+	oldPath := f.Path
+	if f.OldPath != "" {
+		oldPath = f.OldPath
+	}
+	var oldContent, newContent string
+	if f.Status != diffStatusAdded && spec.oldRef != "" && spec.oldRef != emptyTreeObjectID {
+		oldContent = s.readRefFile(ctx, cwd, spec.oldRef, oldPath)
+	}
+	if f.Status != diffStatusDeleted {
+		if spec.newRef == diffRefWorktree {
+			newContent = readWorktreeFile(filepath.Join(cwd, f.Path))
+		} else {
+			newContent = s.readRefFile(ctx, cwd, spec.newRef, f.Path)
+		}
+	}
+	if !budget.take(len(patch) + len(oldContent) + len(newContent)) {
+		return
+	}
+	f.Patch, f.OldContent, f.NewContent = patch, oldContent, newContent
+	if f.Additions == 0 && f.Deletions == 0 {
+		f.Additions, f.Deletions = countPatchLines(patch)
+	}
+}
+
+func (s *Service) readRefFile(ctx context.Context, cwd, ref, path string) string {
+	spec := ref + ":" + path
+	if ref == diffRefIndex {
+		spec = ":0:" + path
+	}
+	content, err := runGit(ctx, cwd, "show", spec)
+	if err != nil {
+		return ""
+	}
+	if len(content) > fileContentMaxBytes {
+		return truncateUTF8(content, fileContentMaxBytes)
+	}
+	return content
+}
+
+func (s *Service) untrackedFiles(ctx context.Context, cwd string, budget *diffBudget) []protocol.CheckoutDiffFile {
+	out, err := runGit(ctx, cwd, "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return nil
+	}
+	var files []protocol.CheckoutDiffFile
+	for _, rel := range strings.Split(out, "\x00") {
+		if rel == "" {
+			continue
+		}
+		f := protocol.CheckoutDiffFile{Path: rel, Status: diffStatusUntracked}
+		raw, err := os.ReadFile(filepath.Join(cwd, rel))
+		if err != nil {
+			files = append(files, f)
+			continue
+		}
+		if isBinaryContent(raw) {
+			f.Binary = true
+			files = append(files, f)
+			continue
+		}
+		if len(raw) > perFileDiffMaxBytes {
+			f.TooLarge = true
+			files = append(files, f)
+			continue
+		}
+		content := string(raw)
+		if content != "" {
+			f.Additions = strings.Count(content, "\n")
+			if !strings.HasSuffix(content, "\n") {
+				f.Additions++
+			}
+		}
+		if budget.take(len(content)) {
+			f.NewContent = content
+		}
+		files = append(files, f)
+	}
+	return files
+}
+
+// mergeUntrackedIntoAll folds untracked files into an "all" diff. A path that is deleted in the tracked diff but exists on disk untracked (removed from the index only) is a modification, the case Paseo's prepareAllChangesIndex restores with a private index.
+func mergeUntrackedIntoAll(tracked, untracked []protocol.CheckoutDiffFile) []protocol.CheckoutDiffFile {
+	deleted := map[string]int{}
+	for i, f := range tracked {
+		if f.Status == diffStatusDeleted {
+			deleted[f.Path] = i
+		}
+	}
+	out := tracked
+	for _, u := range untracked {
+		if i, ok := deleted[u.Path]; ok {
+			t := tracked[i]
+			t.Status = diffStatusModified
+			t.NewContent = u.NewContent
+			t.Binary = t.Binary || u.Binary
+			t.TooLarge = t.TooLarge || u.TooLarge
+			out[i] = t
+			continue
+		}
+		u.Status = diffStatusAdded
+		out = append(out, u)
+	}
+	sort.SliceStable(out, func(a, b int) bool { return out[a].Path < out[b].Path })
+	return out
+}
+
+// parseNameStatusZ parses `git diff --name-status -z`: "<code>\0<path>\0" or, for renames and copies, "<code>\0<old>\0<new>\0".
+func parseNameStatusZ(out string, staged bool) []protocol.CheckoutDiffFile {
+	parts := strings.Split(out, "\x00")
+	var files []protocol.CheckoutDiffFile
+	for i := 0; i < len(parts); {
+		code := parts[i]
+		if code == "" {
+			i++
+			continue
+		}
+		f := protocol.CheckoutDiffFile{Staged: staged}
+		switch code[0] {
+		case 'R', 'C':
+			if i+2 >= len(parts) {
+				return files
+			}
+			f.OldPath, f.Path = parts[i+1], parts[i+2]
+			f.Status = diffStatusRenamed
+			if code[0] == 'C' {
+				f.OldPath = ""
+				f.Status = diffStatusAdded
+			}
+			i += 3
+		default:
+			if i+1 >= len(parts) {
+				return files
+			}
+			f.Path = parts[i+1]
+			switch code[0] {
+			case 'A':
+				f.Status = diffStatusAdded
+			case 'D':
+				f.Status = diffStatusDeleted
+			default:
+				f.Status = diffStatusModified
+			}
+			i += 2
+		}
+		files = append(files, f)
+	}
+	return files
+}
+
+// parseNumstatZ parses `git diff --numstat -z`, keyed by the new path: "<add>\t<del>\t<path>\0" or, for renames, "<add>\t<del>\t\0<old>\0<new>\0". Binary files report "-" for both counts.
+func parseNumstatZ(out string) map[string]numstatEntry {
+	res := map[string]numstatEntry{}
+	parts := strings.Split(out, "\x00")
+	for i := 0; i < len(parts); i++ {
+		rec := parts[i]
+		if rec == "" {
+			continue
+		}
+		fields := strings.SplitN(rec, "\t", 3)
+		if len(fields) < 3 {
+			continue
+		}
+		path := fields[2]
+		if path == "" && i+2 < len(parts) {
+			path = parts[i+2]
+			i += 2
+		}
+		var e numstatEntry
+		if fields[0] == diffNumstatBinaryTag && fields[1] == diffNumstatBinaryTag {
+			e.binary = true
+		} else {
+			e.add, _ = strconv.Atoi(fields[0])
+			e.del, _ = strconv.Atoi(fields[1])
+		}
+		res[path] = e
+	}
+	return res
+}
+
+func countPatchLines(patch string) (int, int) {
+	var add, del int
+	for _, line := range strings.Split(patch, "\n") {
+		if strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++") {
+			add++
+		} else if strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---") {
+			del++
+		}
+	}
+	return add, del
+}
+
+func isBinaryContent(b []byte) bool {
+	if len(b) > binarySniffBytes {
+		b = b[:binarySniffBytes]
+	}
+	return bytes.IndexByte(b, 0) >= 0
+}
+
+func truncateUTF8(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	s = s[:n]
+	// A cut can split at most one multi-byte rune, so at most three trailing bytes are dropped.
+	for i := 0; i < utf8.UTFMax-1 && len(s) > 0 && !utf8.ValidString(s); i++ {
+		s = s[:len(s)-1]
+	}
+	return s
+}

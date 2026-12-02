@@ -1070,3 +1070,73 @@ recoveryProjectMissing:
   message: このワークスペースのプロジェクトは存在しません。
 recoverySourceMissing:
   message: 元のリポジトリが見つからないため、Worktree を復元できません。
+gitMergeMenu:
+  message: マージ
+gitMergeSquash:
+  message: スカッシュしてマージ
+gitMergeCommit:
+  message: マージコミットを作成
+gitMergeRebase:
+  message: リベースしてマージ
+gitAutoMergeSquash:
+  message: 自動マージ（スカッシュ）
+gitAutoMergeCommit:
+  message: 自動マージ（マージコミット）
+gitAutoMergeRebase:
+  message: 自動マージ（リベース）
+gitAutoMergeDisable:
+  message: 自動マージを無効化
+gitAutoMergeEnabled:
+  message: 自動マージを有効にしました
+gitAutoMergeDisabled:
+  message: 自動マージを無効にしました
+gitPRMerged:
+  message: プルリクエストをマージしました
+gitMergeIntoBase:
+  message: "{base} にマージ"
+gitSquashIntoBase:
+  message: "{base} にスカッシュマージ"
+gitMergeFromBase:
+  message: "{base} をこのブランチにマージ"
+gitMergedIntoBase:
+  message: "{base} にマージしました"
+gitMergedFromBase:
+  message: "{base} をこのブランチにマージしました"
+gitMergeConflict:
+  message: "マージの競合: {files}"
+gitRenameBranch:
+  message: ブランチ名を変更
+gitBranchRenamed:
+  message: "ブランチ名を {branch} に変更しました"
+gitArchiveWorkspace:
+  message: ワークスペースをアーカイブ
+gitBaseBranch:
+  message: ベースブランチ
+gitBaseBranchChanged:
+  message: "ベースブランチを {branch} に設定しました"
+gitCommitFiles:
+  message: "{count} ファイル"
+gitCommitDiffClose:
+  message: コミット差分を閉じる
+gitCheckFailedJobs:
+  message: 失敗したジョブ
+gitCheckNoFailedJobs:
+  message: このチェックで取得できる失敗ジョブのログはありません
+gitOpenInBrowser:
+  message: ブラウザで開く
+gitSendLogsToAgent:
+  message: ログをエージェントに送信
+gitReviews:
+  message: レビュー
+gitReviewsEmpty:
+  message: レビューやコメントはまだありません
+diffAllChanges:
+  message: すべての変更
+diffIgnoreWhitespace:
+  message: 空白の変更を隠す
+diffBinaryFile:
+  message: バイナリファイルは表示されません
+diffTooLargeFile:
+  message: ファイルが大きすぎるため表示できません
+diffTruncated:
+  message: 差分がサイズ上限に達したため、一部のファイルは統計のみ表示します
