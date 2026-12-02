@@ -54,6 +54,7 @@ func main() {
 		newProviderCmd(),
 		newPermitCmd(),
 		newPluginCmd(),
+		newCreationCmd(),
 	)
 	registerExtendedCommands(root)
 
@@ -200,7 +201,7 @@ func newDaemonCmd() *cobra.Command {
 }
 
 func newRunCmd() *cobra.Command {
-	var provider, model, mode, cwd, worktree string
+	var provider, model, mode, cwd, worktree, idempotencyKey string
 	var wait bool
 	cmd := &cobra.Command{
 		Use:   "run <prompt>",
@@ -223,6 +224,11 @@ func newRunCmd() *cobra.Command {
 						fmt.Print(ev.Delta)
 					}
 				},
+				OnCreationUpdate: func(snap protocol.CreationSnapshot) {
+					if !flagJSONOut {
+						printCreationProgress(snap)
+					}
+				},
 			})
 			if err != nil {
 				return err
@@ -238,7 +244,9 @@ func newRunCmd() *cobra.Command {
 					Model:    model,
 					Mode:     mode,
 				},
-				InitialPrompt: prompt,
+				InitialPrompt:  prompt,
+				IdempotencyKey: idempotencyKey,
+				Subscribe:      idempotencyKey != "",
 			})
 			if err != nil {
 				return err
@@ -267,6 +275,7 @@ func newRunCmd() *cobra.Command {
 	cmd.Flags().StringVar(&cwd, "cwd", "", "Working directory")
 	cmd.Flags().StringVar(&worktree, "worktree", "", "Create a git worktree on this branch")
 	cmd.Flags().BoolVar(&wait, "wait", false, "Stream output and wait for turn completion")
+	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "Make the run safe to retry: rerunning with the same key returns the first result instead of creating again")
 	return cmd
 }
 
@@ -304,7 +313,8 @@ func newListAgentsCmd(name string) *cobra.Command {
 }
 
 func newSendCmd() *cobra.Command {
-	return &cobra.Command{
+	var messageID string
+	cmd := &cobra.Command{
 		Use:   "send <agent-id> <message>",
 		Short: "Send a follow-up prompt to an agent",
 		Args:  cobra.MinimumNArgs(2),
@@ -317,8 +327,9 @@ func newSendCmd() *cobra.Command {
 			}
 			defer cl.Close()
 			ag, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{
-				AgentID: args[0],
-				Text:    strings.Join(args[1:], " "),
+				AgentID:         args[0],
+				Text:            strings.Join(args[1:], " "),
+				ClientMessageID: messageID,
 			})
 			if err != nil {
 				return err
@@ -327,6 +338,8 @@ func newSendCmd() *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&messageID, "message-id", "", "Client message ID; resending with the same ID delivers the message only once")
+	return cmd
 }
 
 func newStopCmd() *cobra.Command {
