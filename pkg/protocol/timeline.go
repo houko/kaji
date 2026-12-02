@@ -139,4 +139,6 @@ type AgentStreamEvent struct {
 	Error      string                  `json:"error,omitempty"`
 	Reason     string                  `json:"reason,omitempty"`
 	Timestamp  time.Time               `json:"timestamp"`
+	// SubagentID routes a subagent_timeline row to a provider subagent's own timeline instead of the parent's.
+	SubagentID string `json:"subagentId,omitempty"`
 }
