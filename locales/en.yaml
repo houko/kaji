@@ -773,10 +773,26 @@ terminalSplit:
 terminalUnsplit:
   message: Single View
 gitIssuesTitle:
-  message: GitHub Issues
+  message: Issues
 gitIssuesEmpty:
-  message: No open GitHub issues loaded (requires gh CLI in a GitHub repo)
+  message: No open issues loaded (requires gh, glab, or tea signed in to this repository's forge)
 gitIssueStartWorktree:
   message: Start Worktree
 gitChecksSendAgent:
   message: Send Failing Checks to Agent
+gitForgeIssuesTitle:
+  message: "{forge} Issues"
+gitOpenMRs:
+  message: Open Merge Requests
+gitNoOpenMRs:
+  message: No open merge requests found.
+gitCreateMR:
+  message: Create merge request
+gitMergeMR:
+  message: Merge merge request
+composerAttachForge:
+  message: Attach issue or pull request
+composerForgeEmpty:
+  message: No open issues or pull requests
+composerForgeLoading:
+  message: Loading issues and pull requests…

@@ -243,6 +243,9 @@ type AppState struct {
 	BrowserDesignMode    *core.Signal[bool]
 	BrowserPickedElement *core.Signal[*BrowserElementPick]
 
+	// Forge issue / change request attachments for the composer.
+	ForgeComposer *ForgeComposerState
+
 	// Per-agent timelines & live PTY sessions
 	mu             sync.Mutex
 	timelines      map[string]*core.Signal[[]protocol.TimelineRow]
@@ -389,6 +392,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		liveTerms:           make(map[string]*LiveTerminal),
 		attachingTerms:      make(map[string]bool),
 	}
+	s.ForgeComposer = newForgeComposerState(cx)
 
 	// Hydrate persisted remote hosts beside the local host.
 	if opts.InitialAppearance != "" {
