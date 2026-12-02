@@ -778,37 +778,73 @@ gitIssueStartWorktree:
   message: Worktree 作成
 gitChecksSendAgent:
   message: 失敗チェックをエージェントに送信
-fileChangedOnDisk:
-  message: ディスク上で変更されました
-fileDeletedOnDisk:
-  message: ファイルはディスク上から削除されました
-fileConflictDescription:
-  message: ローカルの内容は保持されています。残すバージョンを選択してください。
-filePreservedDescription:
-  message: 開いているコピーは保持されています。
-fileOverwrite:
-  message: 上書き
-fileReload:
-  message: 再読み込み
-fileSaveConflict:
-  message: "{path} はディスク上で変更されました。再読み込みするか上書きしてください。"
-editorViewPreview:
-  message: プレビュー
-editorViewSource:
-  message: ソース
-editorRevealInFiles:
-  message: ファイルで表示
-editorBinaryFile:
-  message: バイナリファイルのため表示できません。
-editorWebPreviewUnavailable:
-  message: このデバイスでは Web プレビューを利用できません。
-explorerNewFolder:
-  message: 新規フォルダ
-explorerDuplicate:
-  message: 複製
-explorerDuplicated:
-  message: "{path} として複製しました"
-explorerFilterFiles:
-  message: ファイルを絞り込み...
-explorerNoMatches:
-  message: 一致するファイルはありません
+gitMergeMenu:
+  message: マージ
+gitMergeSquash:
+  message: スカッシュしてマージ
+gitMergeCommit:
+  message: マージコミットを作成
+gitMergeRebase:
+  message: リベースしてマージ
+gitAutoMergeSquash:
+  message: 自動マージ（スカッシュ）
+gitAutoMergeCommit:
+  message: 自動マージ（マージコミット）
+gitAutoMergeRebase:
+  message: 自動マージ（リベース）
+gitAutoMergeDisable:
+  message: 自動マージを無効化
+gitAutoMergeEnabled:
+  message: 自動マージを有効にしました
+gitAutoMergeDisabled:
+  message: 自動マージを無効にしました
+gitPRMerged:
+  message: プルリクエストをマージしました
+gitMergeIntoBase:
+  message: "{base} にマージ"
+gitSquashIntoBase:
+  message: "{base} にスカッシュマージ"
+gitMergeFromBase:
+  message: "{base} をこのブランチにマージ"
+gitMergedIntoBase:
+  message: "{base} にマージしました"
+gitMergedFromBase:
+  message: "{base} をこのブランチにマージしました"
+gitMergeConflict:
+  message: "マージの競合: {files}"
+gitRenameBranch:
+  message: ブランチ名を変更
+gitBranchRenamed:
+  message: "ブランチ名を {branch} に変更しました"
+gitArchiveWorkspace:
+  message: ワークスペースをアーカイブ
+gitBaseBranch:
+  message: ベースブランチ
+gitBaseBranchChanged:
+  message: "ベースブランチを {branch} に設定しました"
+gitCommitFiles:
+  message: "{count} ファイル"
+gitCommitDiffClose:
+  message: コミット差分を閉じる
+gitCheckFailedJobs:
+  message: 失敗したジョブ
+gitCheckNoFailedJobs:
+  message: このチェックで取得できる失敗ジョブのログはありません
+gitOpenInBrowser:
+  message: ブラウザで開く
+gitSendLogsToAgent:
+  message: ログをエージェントに送信
+gitReviews:
+  message: レビュー
+gitReviewsEmpty:
+  message: レビューやコメントはまだありません
+diffAllChanges:
+  message: すべての変更
+diffIgnoreWhitespace:
+  message: 空白の変更を隠す
+diffBinaryFile:
+  message: バイナリファイルは表示されません
+diffTooLargeFile:
+  message: ファイルが大きすぎるため表示できません
+diffTruncated:
+  message: 差分がサイズ上限に達したため、一部のファイルは統計のみ表示します

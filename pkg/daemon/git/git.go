@@ -110,6 +110,10 @@ func (s *Service) Status(ctx context.Context, cwd string, baseBranch string) pro
 		for _, line := range strings.Split(out, "\n") {
 			line = strings.TrimRight(line, "\r")
 			switch {
+			case strings.HasPrefix(line, "# branch.oid "):
+				if oid := strings.TrimSpace(strings.TrimPrefix(line, "# branch.oid ")); oid != "(initial)" {
+					st.HeadSHA = oid
+				}
 			case strings.HasPrefix(line, "# branch.head "):
 				st.Branch = strings.TrimSpace(strings.TrimPrefix(line, "# branch.head "))
 			case strings.HasPrefix(line, "# branch.upstream "):
@@ -173,154 +177,8 @@ func parseNumstatTotals(out string) (int, int) {
 
 // Diff returns per-file diffs with OldContent, NewContent, and unified Patch.
 func (s *Service) Diff(ctx context.Context, cwd string, mode protocol.CheckoutDiffMode, baseRef string) ([]protocol.CheckoutDiffFile, error) {
-	if !s.IsGitRepo(ctx, cwd) {
-		return nil, nil
-	}
-	if mode == "" {
-		mode = protocol.DiffModeWorkingTree
-	}
-
-	var files []protocol.CheckoutDiffFile
-	switch mode {
-	case protocol.DiffModeStaged:
-		staged, err := s.diffNameStatus(ctx, cwd, true, "diff", "--cached", "--name-status")
-		if err != nil {
-			return nil, err
-		}
-		for i := range staged {
-			s.populateFileDiff(ctx, cwd, &staged[i], "HEAD", ":0", []string{"diff", "--cached", "--", staged[i].Path})
-		}
-		files = staged
-
-	case protocol.DiffModeBranchBase:
-		if baseRef == "" {
-			baseRef = s.DefaultBranch(ctx, cwd)
-		}
-		base, err := s.diffNameStatus(ctx, cwd, false, "diff", "--name-status", baseRef+"...HEAD")
-		if err != nil {
-			// Fallback if baseRef has no merge-base yet
-			base, err = s.diffNameStatus(ctx, cwd, false, "diff", "--name-status", baseRef)
-			if err != nil {
-				return nil, err
-			}
-		}
-		for i := range base {
-			s.populateFileDiff(ctx, cwd, &base[i], baseRef, "HEAD", []string{"diff", baseRef + "...HEAD", "--", base[i].Path})
-		}
-		files = base
-
-	default: // DiffModeWorkingTree: unstaged + staged + untracked
-		seen := make(map[string]bool)
-		if staged, err := s.diffNameStatus(ctx, cwd, true, "diff", "--cached", "--name-status"); err == nil {
-			for i := range staged {
-				s.populateFileDiff(ctx, cwd, &staged[i], "HEAD", ":0", []string{"diff", "--cached", "--", staged[i].Path})
-				files = append(files, staged[i])
-				seen["staged:"+staged[i].Path] = true
-			}
-		}
-		if unstaged, err := s.diffNameStatus(ctx, cwd, false, "diff", "--name-status"); err == nil {
-			for i := range unstaged {
-				s.populateFileDiff(ctx, cwd, &unstaged[i], ":0", "", []string{"diff", "--", unstaged[i].Path})
-				files = append(files, unstaged[i])
-				seen["wt:"+unstaged[i].Path] = true
-			}
-		}
-		if untrackedOut, err := runGit(ctx, cwd, "ls-files", "--others", "--exclude-standard"); err == nil {
-			for _, rel := range strings.Split(strings.TrimSpace(untrackedOut), "\n") {
-				rel = strings.TrimSpace(rel)
-				if rel == "" || seen["wt:"+rel] {
-					continue
-				}
-				content := readWorktreeFile(filepath.Join(cwd, rel))
-				lines := 0
-				if content != "" {
-					lines = strings.Count(content, "\n") + 1
-				}
-				files = append(files, protocol.CheckoutDiffFile{
-					Path:       rel,
-					Status:     "untracked",
-					Staged:     false,
-					Additions:  lines,
-					NewContent: content,
-				})
-			}
-		}
-	}
-	return files, nil
-}
-
-func (s *Service) diffNameStatus(ctx context.Context, cwd string, staged bool, args ...string) ([]protocol.CheckoutDiffFile, error) {
-	out, err := runGit(ctx, cwd, args...)
-	if err != nil {
-		return nil, err
-	}
-	var outFiles []protocol.CheckoutDiffFile
-	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
-		if line == "" {
-			continue
-		}
-		parts := strings.Split(line, "\t")
-		if len(parts) < 2 {
-			continue
-		}
-		code := parts[0]
-		f := protocol.CheckoutDiffFile{Staged: staged}
-		switch {
-		case strings.HasPrefix(code, "A"):
-			f.Status = "added"
-			f.Path = parts[1]
-		case strings.HasPrefix(code, "D"):
-			f.Status = "deleted"
-			f.Path = parts[1]
-		case strings.HasPrefix(code, "R") && len(parts) >= 3:
-			f.Status = "renamed"
-			f.OldPath = parts[1]
-			f.Path = parts[2]
-		default:
-			f.Status = "modified"
-			f.Path = parts[1]
-		}
-		outFiles = append(outFiles, f)
-	}
-	return outFiles, nil
-}
-
-func (s *Service) populateFileDiff(ctx context.Context, cwd string, f *protocol.CheckoutDiffFile, oldRef, newRef string, patchArgs []string) {
-	patch, _ := runGit(ctx, cwd, patchArgs...)
-	f.Patch = patch
-	for _, line := range strings.Split(patch, "\n") {
-		if strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++") {
-			f.Additions++
-		} else if strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---") {
-			f.Deletions++
-		}
-	}
-	oldPath := f.Path
-	if f.OldPath != "" {
-		oldPath = f.OldPath
-	}
-	if f.Status != "added" && oldRef != "" {
-		spec := oldRef + ":" + oldPath
-		if oldRef == ":0" {
-			spec = ":0:" + oldPath
-		}
-		if content, err := runGit(ctx, cwd, "show", spec); err == nil {
-			f.OldContent = content
-		}
-	}
-	if f.Status != "deleted" {
-		if newRef == "" {
-			f.NewContent = readWorktreeFile(filepath.Join(cwd, f.Path))
-		} else {
-			spec := newRef + ":" + f.Path
-			if newRef == ":0" {
-				spec = ":0:" + f.Path
-			}
-			if content, err := runGit(ctx, cwd, "show", spec); err == nil {
-				f.NewContent = content
-			}
-		}
-	}
+	resp, err := s.DiffWithOptions(ctx, cwd, DiffOptions{Mode: mode, BaseRef: baseRef})
+	return resp.Files, err
 }
 
 func readWorktreeFile(absPath string) string {
@@ -558,22 +416,24 @@ func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) *protocol.Pull
 	}
 	tctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(tctx, "gh", "pr", "view", "--json", "number,title,body,state,url,isDraft,headRefName,baseRefName,author,statusCheckRollup")
+	cmd := exec.CommandContext(tctx, "gh", "pr", "view", "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,author,statusCheckRollup,autoMergeRequest")
 	cmd.Dir = cwd
 	out, err := cmd.Output()
 	if err != nil {
 		return nil
 	}
 	var raw struct {
-		Number      int    `json:"number"`
-		Title       string `json:"title"`
-		Body        string `json:"body"`
-		State       string `json:"state"`
-		URL         string `json:"url"`
-		IsDraft     bool   `json:"isDraft"`
-		HeadRefName string `json:"headRefName"`
-		BaseRefName string `json:"baseRefName"`
-		Author      struct {
+		Number           int    `json:"number"`
+		Title            string `json:"title"`
+		Body             string `json:"body"`
+		State            string `json:"state"`
+		URL              string `json:"url"`
+		IsDraft          bool   `json:"isDraft"`
+		HeadRefName      string `json:"headRefName"`
+		HeadRefOid       string `json:"headRefOid"`
+		AutoMergeRequest any    `json:"autoMergeRequest"`
+		BaseRefName      string `json:"baseRefName"`
+		Author           struct {
 			Login string `json:"login"`
 		} `json:"author"`
 		StatusCheckRollup []struct {
@@ -594,6 +454,8 @@ func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) *protocol.Pull
 		URL:        raw.URL,
 		Author:     raw.Author.Login,
 		HeadBranch: raw.HeadRefName,
+		HeadSHA:    raw.HeadRefOid,
+		AutoMerge:  raw.AutoMergeRequest != nil,
 		BaseBranch: raw.BaseRefName,
 		Draft:      raw.IsDraft,
 		UpdatedAt:  time.Now().UTC(),
@@ -630,18 +492,9 @@ func (s *Service) CreatePR(ctx context.Context, cwd, title, body, base string, d
 	return s.lookupGitHubPR(ctx, cwd), nil
 }
 
-// MergePR merges a pull request via gh CLI.
+// MergePR squash-merges a pull request via gh CLI.
 func (s *Service) MergePR(ctx context.Context, cwd string, number int) error {
-	if _, err := exec.LookPath("gh"); err != nil {
-		return errors.New("gh CLI not found on PATH")
-	}
-	cmd := exec.CommandContext(ctx, "gh", "pr", "merge", strconv.Itoa(number), "--squash")
-	cmd.Dir = cwd
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("gh pr merge: %s", strings.TrimSpace(string(out)))
-	}
-	return nil
+	return s.MergePRWithMethod(ctx, cwd, number, protocol.MergeMethodSquash)
 }
 
 // MergeBranch merges branch into the currently checked-out branch of cwd (used by Arena Winner Adoption).

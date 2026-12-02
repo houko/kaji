@@ -48,7 +48,7 @@ func registerExtendedCommands(root *cobra.Command) {
 		newRelayCmd(),
 		newSSHTunnelCmd(),
 		newPTYWorkerCmd(),
-		newForwardCmd(),
+		newCheckoutCmd(),
 	)
 }
 

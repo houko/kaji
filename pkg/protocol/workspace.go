@@ -69,8 +69,8 @@ type Workspace struct {
 	UpdatedAt       time.Time            `json:"updatedAt"`
 	ArchivedAt      *time.Time           `json:"archivedAt,omitempty"`
 	OriginalWorkDir string               `json:"originalWorkDir,omitempty"`
-	// UntrustedSource is set for checkouts of a fork's pull request; setup hooks and scripts are blocked until the user trusts the workspace.
-	UntrustedSource *UntrustedWorkspaceSource `json:"untrustedSource,omitempty"`
+	// AutoArchivedPRURL remembers the merged PR that auto-archived this workspace, so an unarchived workspace is not archived again for it.
+	AutoArchivedPRURL string `json:"autoArchivedPrUrl,omitempty"`
 }
 
 // CheckoutStatus summarizes git state and forge PR status for a directory.
@@ -90,6 +90,7 @@ type CheckoutStatus struct {
 	Deletions     int              `json:"deletions,omitempty"`
 	PullRequest   *PullRequestInfo `json:"pullRequest,omitempty"`
 	UpdatedAt     time.Time        `json:"updatedAt"`
+	HeadSHA       string           `json:"headSha,omitempty"`
 }
 
 // CheckoutDiffMode selects what a diff compares against.
@@ -110,6 +111,7 @@ type CheckoutDiffFile struct {
 	Additions  int    `json:"additions"`
 	Deletions  int    `json:"deletions"`
 	Binary     bool   `json:"binary,omitempty"`
+	TooLarge   bool   `json:"tooLarge,omitempty"`
 	OldContent string `json:"oldContent,omitempty"`
 	NewContent string `json:"newContent,omitempty"`
 	Patch      string `json:"patch,omitempty"`
@@ -154,6 +156,7 @@ type PullRequestInfo struct {
 	AutoMerge  bool      `json:"autoMerge,omitempty"`
 	Checks     []CICheck `json:"checks,omitempty"`
 	UpdatedAt  time.Time `json:"updatedAt,omitempty"`
+	HeadSHA    string    `json:"headSha,omitempty"`
 }
 
 // FileEntry describes a file or directory inside a workspace.

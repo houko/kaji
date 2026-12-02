@@ -208,6 +208,9 @@ type AppState struct {
 	ActiveTerminalID  *core.Signal[string]
 	ScheduleRuns      *core.Signal[[]protocol.ScheduleRun]
 
+	// DiffIgnoreWhitespace hides whitespace-only changes in the diff pane (git diff -w).
+	DiffIgnoreWhitespace *core.Signal[bool]
+
 	// Extended Phase A-D State
 	Profiles            *core.Signal[[]protocol.AgentProfile]
 	SelectedProfileID   *core.Signal[string]
@@ -419,8 +422,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		attachingTerms:      make(map[string]bool),
 		Lifecycle:           newDaemonLifecycle(cx),
 	}
-	s.FileViewerPrefs = core.NewPersisted(cx, "kaji.fileViewers", map[string]string{}, core.PersistOptions{})
-	s.RevealFilePath = core.NewSignal(cx, "")
+	s.DiffIgnoreWhitespace = core.NewSignal(cx, false)
 
 	// Hydrate persisted remote hosts beside the local host.
 	if opts.InitialAppearance != "" {
@@ -960,12 +962,13 @@ func (s *AppState) RefreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 		return
 	}
 	mode := s.DiffMode.GetUntracked()
+	ignoreWhitespace := s.DiffIgnoreWhitespace.GetUntracked()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		files, _ := cl.ListFiles(ctx, cwd, "")
 		st, stErr := cl.CheckoutStatus(ctx, cwd, baseBranch)
-		diffResp, _ := cl.CheckoutDiff(ctx, protocol.CheckoutDiffRequest{Cwd: cwd, Mode: mode, BaseRef: baseBranch})
+		diffResp, _ := cl.CheckoutDiff(ctx, protocol.CheckoutDiffRequest{Cwd: cwd, Mode: mode, BaseRef: baseBranch, IgnoreWhitespace: ignoreWhitespace})
 		commits, _ := cl.CheckoutCommits(ctx, cwd, 50)
 		branches, _ := cl.CheckoutBranches(ctx, cwd)
 		scriptList, _ := cl.ListScripts(ctx, wsID, cwd)

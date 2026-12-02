@@ -487,114 +487,55 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.Screenshot("43-desktop-terminal-split")
 }
 
-func TestKajiFileObservationVisualAcceptance(t *testing.T) {
-	app, d := startTestApp(t, 1280, 820)
-
+func TestKajiGitCheckoutOpsVisualAcceptance(t *testing.T) {
+	app, _ := startTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
-	cwd := demoWorkspaceCwd(t, d)
 
-	// 1. Explorer files tree with the demo sources and an open editor tab.
-	app.WaitFor("id:explorer-file-main.go", 3*time.Second)
-	app.Press("id:explorer-file-main.go")
-	app.WaitFor("id:code-editor", 5*time.Second)
+	// Git pane: base branch picker and merge menu beside the branch switcher.
+	app.Press("id:tab-git")
+	app.WaitFor("id:pane-git", 3*time.Second)
+	app.WaitFor("id:git-commit-graph", 5*time.Second)
+	app.WaitFor("id:git-base-branch-select", 3*time.Second)
 	app.Settle()
-	app.Screenshot("fo-explorer-editor")
+	app.Screenshot("git-checkout-ops/git-pane")
 
-	// 2. Markdown opens in the rendered preview; Source switches to the editor and back.
-	app.Press("id:explorer-file-README.md")
-	app.WaitFor("id:editor-tab-README.md", 5*time.Second)
-	app.WaitFor("id:editor-markdown-preview", 5*time.Second)
+	// Rename the demo branch through the merge menu once the checkout status has loaded.
+	app.WaitFor(`id:git-branch-select >> text:"main"`, 5*time.Second)
+	app.Press("id:git-merge-menu")
+	app.WaitFor("id:git-rename-branch", 3*time.Second)
+	app.Press("id:git-rename-branch")
+	app.WaitFor("id:git-rename-branch-input", 3*time.Second)
+	app.Clear("id:git-rename-branch-input")
+	app.Type("id:git-rename-branch-input", "feat/demo-rename")
+	app.Press("id:git-rename-branch-submit")
+	app.WaitForGone("id:git-rename-branch-input", 3*time.Second)
+	app.WaitFor(`id:git-branch-select >> text:"feat/demo-rename"`, 5*time.Second)
+
+	// With a feature branch checked out, merging with the base branch becomes available.
+	app.Press("id:git-merge-menu")
+	app.WaitFor("id:git-merge-from-base", 3*time.Second)
 	app.Settle()
-	app.Screenshot("fo-markdown")
-	app.Press("id:editor-view-source")
-	app.WaitFor("id:code-editor", 3*time.Second)
-	app.Press("id:editor-view-preview")
-	app.WaitFor("id:editor-markdown-preview", 3*time.Second)
+	app.Screenshot("git-checkout-ops/git-merge-menu")
+	app.Key("escape")
+	app.WaitForGone("id:git-merge-from-base", 3*time.Second)
 
-	// 3. A clean tab reloads by itself when an agent rewrites the file on disk.
-	if err := os.WriteFile(filepath.Join(cwd, "README.md"), []byte("# Kaji Demo Workspace\n\nUpdated by the agent while the tab was open.\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	app.WaitFor("text:Updated by the agent while the tab was open.", 5*time.Second)
-
-	// 4. Create a folder, then a file inside it from the folder's menu; the tree expands to show it.
-	app.Press("id:btn-explorer-new-folder")
-	app.WaitFor("id:explorer-create-bar", 3*time.Second)
-	app.Type("id:explorer-new-file-input", "docs")
-	app.Press("id:explorer-create-submit")
-	app.WaitFor("id:explorer-file-docs", 5*time.Second)
-	app.Press("id:explorer-menu-docs")
-	app.Press("id:explorer-new-file-in-docs")
-	app.WaitFor("id:explorer-create-bar", 3*time.Second)
-	app.Type("id:explorer-new-file-input", "guide.md")
-	app.Press("id:explorer-create-submit")
-	app.WaitFor("id:explorer-file-guide.md", 5*time.Second)
-	app.WaitFor("id:editor-tab-guide.md", 5*time.Second)
-	if _, err := os.Stat(filepath.Join(cwd, "docs", "guide.md")); err != nil {
-		t.Fatalf("guide.md not created: %v", err)
-	}
+	// Choosing a commit opens its diff under the graph.
+	app.Press("text:feat: extract greeting helper for demo")
+	app.WaitFor("id:git-commit-diff", 5*time.Second)
+	app.WaitFor("id:git-commit-diff-viewer", 5*time.Second)
 	app.Settle()
-	app.Screenshot("fo-tree")
+	app.Screenshot("git-checkout-ops/git-commit-diff")
+	app.Press("id:git-commit-diff-close")
+	app.WaitForGone("id:git-commit-diff", 3*time.Second)
 
-	// 5. Duplicate an entry from its menu.
-	app.Press("id:explorer-menu-go.mod")
-	app.Press("id:explorer-duplicate-go.mod")
-	app.WaitFor("id:explorer-file-go copy.mod", 5*time.Second)
-
-	// 6. The workspace-wide filter finds nested files; picking one opens and reveals it.
-	app.Press("id:explorer-file-docs") // collapse
-	app.WaitForGone("id:explorer-file-guide.md", 3*time.Second)
-	app.Type("id:explorer-filter-input", "guide")
-	app.WaitFor("id:explorer-result-guide.md", 5*time.Second)
+	// Diff pane: the all-changes mode and the ignore-whitespace toggle.
+	app.Press("id:tab-diff")
+	app.WaitFor("id:diff-viewer", 5*time.Second)
+	app.Press("id:diff-ignore-whitespace")
+	app.WaitFor("id:diff-viewer-ignore-whitespace", 5*time.Second)
 	app.Settle()
-	app.Screenshot("fo-filter")
-	app.Press("id:explorer-result-guide.md")
-	app.WaitFor("id:explorer-file-guide.md", 5*time.Second)
-
-	// 7. A dirty tab keeps its buffer when the file changes on disk and offers Reload / Overwrite.
-	app.Press("id:editor-tab-main.go")
-	app.WaitFor("id:code-editor", 5*time.Second)
-	app.Press("id:editor-find-toggle")
-	app.WaitFor("id:editor-find-bar", 3*time.Second)
-	app.Type("id:editor-find-input", "greet(")
-	app.Type("id:editor-replace-input", "welcome(")
-	app.Press("id:editor-replace-one")
-	app.Press("id:editor-find-toggle")
-	if err := os.WriteFile(filepath.Join(cwd, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	app.WaitFor("id:editor-conflict-banner", 5*time.Second)
-	app.Settle()
-	app.Screenshot("fo-conflict")
-
-	// Reload discards the local edit and takes the disk version.
-	app.Press("id:editor-conflict-reload")
-	app.WaitForGone("id:editor-conflict-banner", 5*time.Second)
-
-	// 8. Reveal in files expands the tree to the active file.
-	app.Press("id:explorer-file-docs") // collapse again
-	app.WaitForGone("id:explorer-file-guide.md", 3*time.Second)
-	app.Press("id:editor-tab-guide.md")
-	app.Press("id:editor-reveal-in-files")
-	app.WaitFor("id:explorer-file-guide.md", 5*time.Second)
-}
-
-// demoWorkspaceCwd returns the directory of the demo workspace created through the welcome screen.
-func demoWorkspaceCwd(t *testing.T, d *server.Daemon) string {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
-	if err := cl.Connect(ctx); err != nil {
-		t.Fatal(err)
-	}
-	defer cl.Close()
-	list, err := cl.ListWorkspaces(ctx, false)
-	if err != nil || len(list) == 0 {
-		t.Fatalf("list workspaces: %v (%d)", err, len(list))
-	}
-	return list[0].Cwd
+	app.Screenshot("git-checkout-ops/diff-pane")
 }
