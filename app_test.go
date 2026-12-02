@@ -498,6 +498,14 @@ func TestKajiChatUXVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:turn-summary >> nth=0", 3*time.Second)
 	app.WaitFor("id:chat-outline-rail", 3*time.Second)
 	app.Screenshot("chat-ux/01-chat-timeline")
+	composerText := func() string { return app.Find("id:composer").Text }
+	waitComposer := func(want string) {
+		t.Helper()
+		app.WaitUntil(3*time.Second, func() bool { return composerText() == want })
+		if got := composerText(); got != want {
+			t.Fatalf("composer = %q, want %q", got, want)
+		}
+	}
 
 	// 2. Opening a turn reveals its tool calls beneath it; the outline jumps to a prompt.
 	app.Press("id:turn-summary >> nth=0")
@@ -524,6 +532,7 @@ func TestKajiChatUXVisualAcceptance(t *testing.T) {
 	app.Screenshot("chat-ux/04-queue")
 	app.Press("id:queue-edit >> nth=0")
 	app.WaitForGone("id:agent-queue-drawer", 5*time.Second)
+	waitComposer("Queued follow-up")
 	app.Settle()
 	app.Screenshot("chat-ux/05-queue-edited")
 	app.Press("id:perm-allow-once")
@@ -533,20 +542,25 @@ func TestKajiChatUXVisualAcceptance(t *testing.T) {
 	app.Settle()
 
 	// 5. Up from an empty composer recalls the last prompt sent.
+	waitComposer("")
 	app.Focus("id:composer")
 	app.Key("up")
+	waitComposer("Queued follow-up")
 	app.Settle()
 	app.Screenshot("chat-ux/06-recall")
 	app.Key("down")
+	waitComposer("")
 	app.Settle()
 
 	// 6. Each agent keeps its own draft: a new-agent draft starts empty and the agent's text comes back.
 	app.Type("id:agent-composer", "draft for the demo agent")
 	app.Press("id:btn-new-agent")
+	waitComposer("")
 	app.Settle()
 	app.Screenshot("chat-ux/07-new-agent-draft")
 	app.Press("text:Inspect the demo")
 	app.WaitFor("id:btn-archive-agent", 3*time.Second)
+	waitComposer("draft for the demo agent")
 	app.Settle()
 	app.Screenshot("chat-ux/08-draft-restored")
 

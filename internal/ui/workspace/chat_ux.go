@@ -255,11 +255,13 @@ func replyImage(cx *core.Scope, app *state.AppState, img textview.Image) core.No
 	failed := core.NewSignal(cx, false)
 	if cl := app.Client(); cl != nil && ws != nil && rel != "" {
 		cwd := ws.Cwd
+		// The download is the image view's: unmounting it cancels the transfer and drops the result.
+		parent := cx.Context()
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 			defer cancel()
 			b, err := cl.DownloadFile(ctx, cwd, rel)
-			app.Scope.Post(func() {
+			cx.Post(func() {
 				if err != nil || len(b) == 0 {
 					failed.Set(true)
 					return

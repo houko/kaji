@@ -452,8 +452,12 @@ func (s *AppState) AttachPasted(p core.PasteEvent) {
 			if exts, _ := mime.ExtensionsByType(f.MIME); len(exts) > 0 {
 				ext = exts[0]
 			}
-			if f.MIME == "image/png" {
+			// ExtensionsByType sorts its result, so a JPEG would get ".jfif" or ".jpe"; name the common image types as they are usually written.
+			switch f.MIME {
+			case "image/png":
 				ext = ".png"
+			case "image/jpeg":
+				ext = ".jpg"
 			}
 			name = "pasted-" + uuid.NewString()[:8] + ext
 		}

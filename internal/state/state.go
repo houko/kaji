@@ -165,7 +165,7 @@ type AppState struct {
 	PendingAttachments  *core.Signal[[]protocol.AgentAttachment]
 	VoiceRecording      *core.Signal[bool]
 	// Chat holds per-agent composer drafts, create-agent preferences and chat display settings.
-	Chat                *ChatUXState
+	Chat *ChatUXState
 
 	// Workspace Explorer / Editor / Diff / Git / Browser / Scripts / Terminals
 	WorkspaceFiles    *core.Signal[[]protocol.FileEntry]
