@@ -778,17 +778,43 @@ gitIssueStartWorktree:
   message: 创建 Worktree
 gitChecksSendAgent:
   message: 将失败检查交给智能体修复
-settingsAgentTools:
-  message: 智能体工具
-settingsKajiTools:
-  message: 为智能体提供 Kaji 工具
-settingsKajiToolsDesc:
-  message: 由 Kaji 启动的智能体可以创建子智能体，并管理工作区、终端和定时任务。下一轮对话起生效。
-settingsToolGroupOrchestration:
-  message: 编排
-settingsToolGroupOrchestrationDesc:
-  message: 智能体、工作区、脚本、终端和提供商
-settingsToolGroupSchedules:
-  message: 定时任务
-settingsToolGroupBrowser:
-  message: 浏览器
+metadataGenerate:
+  message: "生成"
+metadataGenerating:
+  message: "正在生成…"
+metadataGenerateCommit:
+  message: "生成提交说明"
+metadataCommitPlaceholder:
+  message: "提交说明（留空则自动生成）"
+metadataPRTitlePlaceholder:
+  message: "Pull Request 标题（留空则自动生成）"
+metadataPRBodyPlaceholder:
+  message: "描述你的改动（留空则自动生成）"
+metadataTitle:
+  message: "元数据生成"
+metadataDescription:
+  message: "用于生成工作区标题、分支名、提交说明和 Pull Request 草稿的模型与指令"
+metadataSelection:
+  message: "模型选择"
+metadataAutomatic:
+  message: "自动"
+metadataManual:
+  message: "手动"
+metadataAutomaticHint:
+  message: "Kaji 会选择一个可用的快速模型"
+metadataManualHint:
+  message: "选择 Kaji 使用的模型"
+metadataModel:
+  message: "模型"
+metadataModelHint:
+  message: "只使用这个模型。失败时 Kaji 不会改用其他模型"
+metadataModelPlaceholder:
+  message: "选择模型"
+metadataInstructions:
+  message: "指令"
+metadataInstructionsHint:
+  message: "应用于此主机上生成的所有元数据"
+metadataInstructionsPlaceholder:
+  message: "示例：使用简体中文。标题和提交说明的措辞保持一致。"
+metadataSaveError:
+  message: "无法更新元数据生成设置"

@@ -23,6 +23,8 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 	prTitle := core.NewSignal(cx, "")
 	prBody := core.NewSignal(cx, "")
 	prDraft := core.NewSignal(cx, false)
+	generatingPR := core.NewSignal(cx, false)
+	creatingPR := core.NewSignal(cx, false)
 	showPRForm := core.NewSignal(cx, false)
 	showOpenPRs := core.NewSignal(cx, false)
 	showIssues := core.NewSignal(cx, false)
@@ -286,6 +288,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 							ui.Button{
+								TestID:   "git-create-pr-toggle",
 								TextFunc: func() string { return locales.GitCreatePR(cx) },
 								Icon:     lucide.GitPullRequest,
 								Variant:  ui.ButtonSecondary,
@@ -554,8 +557,8 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 									return core.View{
 										Style: core.Style{Gap: 8},
 										Children: []core.Node{
-											ui.Input{Value: prTitle.Get, OnChange: prTitle.Set, Placeholder: "Pull request title", Label: "PR title"},
-											ui.Input{Value: prBody.Get, OnChange: prBody.Set, Multiline: true, Placeholder: "Describe your changes...", Label: "PR body"},
+											ui.Input{TestID: "git-pr-title", Value: prTitle.Get, OnChange: prTitle.Set, PlaceholderFunc: func() string { return locales.MetadataPRTitlePlaceholder(cx) }, Label: "PR title"},
+											ui.Input{TestID: "git-pr-body", Value: prBody.Get, OnChange: prBody.Set, Multiline: true, PlaceholderFunc: func() string { return locales.MetadataPRBodyPlaceholder(cx) }, Label: "PR body"},
 											ui.Checkbox{
 												Checked:  prDraft.Get,
 												OnChange: prDraft.Set,
@@ -565,26 +568,29 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 												Style: core.Style{Direction: core.Row, Gap: 6},
 												Children: []core.Node{
 													ui.Button{
+														TestID:   "git-pr-submit",
 														TextFunc: func() string { return locales.GitCreatePR(cx) },
 														Variant:  ui.ButtonPrimary,
 														Size:     ui.SizeSmall,
+														Busy:     creatingPR.Get,
+														Disabled: generatingPR.Get,
 														OnPress: func() {
 															cl := app.Client()
 															ws := app.SelectedWorkspace()
 															if cl == nil || ws == nil {
 																return
 															}
+															// Blank title or body is drafted by the daemon from the branch diff.
 															title := strings.TrimSpace(prTitle.GetUntracked())
 															body := prBody.GetUntracked()
 															draft := prDraft.GetUntracked()
-															if title == "" {
-																app.NotifyError("Enter a PR title")
-																return
-															}
+															creatingPR.Set(true)
 															go func() {
-																ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+																ctx, cancel := context.WithTimeout(context.Background(), metadataRequestTimeout)
 																defer cancel()
-																if _, err := cl.CreatePR(ctx, ws.Cwd, title, body, ws.BaseBranch, draft); err != nil {
+																_, err := cl.CreatePR(ctx, ws.Cwd, title, body, ws.BaseBranch, draft)
+																app.Scope.Post(func() { creatingPR.Set(false) })
+																if err != nil {
 																	app.Scope.Post(func() { app.NotifyError(err.Error()) })
 																	return
 																}
@@ -595,6 +601,38 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																	app.NotifyInfo("Created pull request")
 																})
 																refresh()
+															}()
+														},
+													},
+													ui.Button{
+														TestID:        "git-pr-generate",
+														TextFunc:      func() string { return locales.MetadataGenerate(cx) },
+														Icon:          lucide.Sparkles,
+														Variant:       ui.ButtonOutline,
+														Size:          ui.SizeSmall,
+														Busy:          generatingPR.Get,
+														BusyLabelFunc: func() string { return locales.MetadataGenerating(cx) },
+														Disabled:      creatingPR.Get,
+														OnPress: func() {
+															cl := app.Client()
+															ws := app.SelectedWorkspace()
+															if cl == nil || ws == nil {
+																return
+															}
+															generatingPR.Set(true)
+															go func() {
+																ctx, cancel := context.WithTimeout(context.Background(), metadataRequestTimeout)
+																defer cancel()
+																pr, err := cl.GeneratePullRequestText(ctx, ws.Cwd, ws.BaseBranch)
+																app.Scope.Post(func() {
+																	generatingPR.Set(false)
+																	if err != nil {
+																		app.NotifyError(err.Error())
+																		return
+																	}
+																	prTitle.Set(pr.Title)
+																	prBody.Set(pr.Body)
+																})
 															}()
 														},
 													},
