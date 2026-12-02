@@ -778,77 +778,37 @@ gitIssueStartWorktree:
   message: Worktree 作成
 gitChecksSendAgent:
   message: 失敗チェックをエージェントに送信
-daemonStatus:
-  message: "状態"
-daemonRunning:
-  message: "実行中 · PID {pid}"
-daemonStopped:
-  message: "停止中"
-daemonModeEmbedded:
-  message: "アプリ内で実行"
-daemonModeManaged:
-  message: "アプリが管理"
-daemonModeExternal:
-  message: "アプリ外で起動"
-daemonModeRemote:
-  message: "リモートホスト"
-daemonRestart:
-  message: "再起動"
-daemonRestarting:
-  message: "再起動中…"
-daemonStop:
-  message: "停止"
-daemonStart:
-  message: "起動"
-daemonKeepRunning:
-  message: "終了後も実行を続ける"
-daemonKeepRunningDetail:
-  message: "Kaji を閉じてもエージェントが動き続けます"
-daemonManageBuiltIn:
-  message: "内蔵デーモンを管理"
-daemonManageBuiltInDetail:
-  message: "次回起動時に適用"
-daemonLogs:
-  message: "ログ"
-daemonViewLogs:
-  message: "ログを表示"
-daemonLogsTitle:
-  message: "デーモンログ"
-daemonLogsEmpty:
-  message: "ログはまだありません"
-daemonLogsRefresh:
-  message: "更新"
-daemonLogsCopy:
-  message: "コピー"
-daemonLogsCopied:
-  message: "ログをコピーしました"
-diagnosticsOpen:
-  message: "開く"
-diagnosticsCopyDaemon:
-  message: "デーモンレポートをコピー"
-diagnosticsDaemonCopied:
-  message: "デーモンレポートをコピーしました"
-cliToolTitle:
-  message: "コマンドラインツール"
-cliInstalledAt:
-  message: "{path} にインストール済み"
-cliNotInstalled:
-  message: "未インストール"
-cliUnavailable:
-  message: "このビルドには含まれていません"
-cliInstall:
-  message: "インストール"
-cliUninstall:
-  message: "アンインストール"
-cliInstalledToast:
-  message: "kaji コマンドをインストールしました"
-cliShellUpdated:
-  message: "{file} に ~/.local/bin を追加しました"
-updateMode:
-  message: "更新モード"
-updateModeAutomatic:
-  message: "自動"
-updateModeNotify:
-  message: "通知のみ"
-updateModeOff:
-  message: "オフ"
+fileChangedOnDisk:
+  message: ディスク上で変更されました
+fileDeletedOnDisk:
+  message: ファイルはディスク上から削除されました
+fileConflictDescription:
+  message: ローカルの内容は保持されています。残すバージョンを選択してください。
+filePreservedDescription:
+  message: 開いているコピーは保持されています。
+fileOverwrite:
+  message: 上書き
+fileReload:
+  message: 再読み込み
+fileSaveConflict:
+  message: "{path} はディスク上で変更されました。再読み込みするか上書きしてください。"
+editorViewPreview:
+  message: プレビュー
+editorViewSource:
+  message: ソース
+editorRevealInFiles:
+  message: ファイルで表示
+editorBinaryFile:
+  message: バイナリファイルのため表示できません。
+editorWebPreviewUnavailable:
+  message: このデバイスでは Web プレビューを利用できません。
+explorerNewFolder:
+  message: 新規フォルダ
+explorerDuplicate:
+  message: 複製
+explorerDuplicated:
+  message: "{path} として複製しました"
+explorerFilterFiles:
+  message: ファイルを絞り込み...
+explorerNoMatches:
+  message: 一致するファイルはありません

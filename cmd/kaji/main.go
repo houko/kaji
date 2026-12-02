@@ -69,6 +69,7 @@ func newRootCmd() *cobra.Command {
 		newProviderCmd(),
 		newPermitCmd(),
 		newPluginCmd(),
+		newFileCmd(),
 	)
 	registerExtendedCommands(root)
 	root.AddCommand(newRootDaemonAliases()...)

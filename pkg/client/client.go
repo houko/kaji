@@ -45,6 +45,7 @@ type EventHandlers struct {
 	OnCheckoutStatus  func(cwd string, status protocol.CheckoutStatus)
 	OnWorkflowUpdate  func(protocol.WorkflowRun)
 	OnBrowserCommand  func(protocol.BrowserCommand)
+	OnFileUpdate      func(protocol.FileUpdatePayload)
 	OnDisconnect      func(err error)
 	// OnEvent receives every push event that has no dedicated handler above.
 	OnEvent func(protocol.SessionMessage)
@@ -472,9 +473,12 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 				c.handlers.OnBrowserCommand(cmd)
 			}
 		}
-	default:
-		if c.handlers.OnEvent != nil {
-			c.handlers.OnEvent(sm)
+	case protocol.MsgFileUpdateEvent:
+		if c.handlers.OnFileUpdate != nil {
+			var ev protocol.FileUpdatePayload
+			if json.Unmarshal(sm.Data, &ev) == nil {
+				c.handlers.OnFileUpdate(ev)
+			}
 		}
 	}
 }

@@ -487,38 +487,114 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.Screenshot("43-desktop-terminal-split")
 }
 
-func TestKajiDaemonLifecycleVisualAcceptance(t *testing.T) {
-	app, _ := startTestApp(t, 1280, 1240)
-	app.WaitFor("id:welcome-screen", 3*time.Second)
+func TestKajiFileObservationVisualAcceptance(t *testing.T) {
+	app, d := startTestApp(t, 1280, 820)
 
-	// Settings > General: command-line tool, update mode, and the daemon status/restart/logs/diagnostics rows.
-	app.Press("id:nav-settings")
-	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-general")
-	app.WaitFor("id:settings-check-updates", 3*time.Second)
-	app.WaitFor("id:settings-update-mode", 3*time.Second)
-	app.WaitFor("id:settings-cli-row", 3*time.Second)
-	app.WaitFor("id:settings-daemon-status", 3*time.Second)
-	app.WaitFor("text:PID", 5*time.Second)
-	app.WaitFor("id:settings-daemon-restart", 3*time.Second)
-	app.WaitFor("id:settings-daemon-manage", 3*time.Second)
-	app.Settle()
-	app.Screenshot("daemon-lifecycle-settings-general")
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+	cwd := demoWorkspaceCwd(t, d)
 
-	// The logs viewer tails the connected daemon's daemon.log.
-	app.Press("id:settings-daemon-logs")
-	app.WaitFor("id:daemon-logs-dialog", 3*time.Second)
-	app.WaitFor("id:daemon-logs-text", 5*time.Second)
-	app.WaitFor("text:daemon listening", 5*time.Second)
+	// 1. Explorer files tree with the demo sources and an open editor tab.
+	app.WaitFor("id:explorer-file-main.go", 3*time.Second)
+	app.Press("id:explorer-file-main.go")
+	app.WaitFor("id:code-editor", 5*time.Second)
 	app.Settle()
-	app.Screenshot("daemon-lifecycle-logs")
-	app.Press("id:daemon-logs-close")
-	app.WaitForGone("id:daemon-logs-dialog", 3*time.Second)
+	app.Screenshot("fo-explorer-editor")
 
-	// Diagnostics opens from Settings and can copy the daemon's own report.
-	app.Press("id:settings-open-diagnostics")
-	app.WaitFor("id:diagnostics-dialog", 3*time.Second)
-	app.WaitFor("id:btn-copy-daemon-diagnostics", 3*time.Second)
+	// 2. Markdown opens in the rendered preview; Source switches to the editor and back.
+	app.Press("id:explorer-file-README.md")
+	app.WaitFor("id:editor-tab-README.md", 5*time.Second)
+	app.WaitFor("id:editor-markdown-preview", 5*time.Second)
 	app.Settle()
-	app.Screenshot("daemon-lifecycle-diagnostics")
+	app.Screenshot("fo-markdown")
+	app.Press("id:editor-view-source")
+	app.WaitFor("id:code-editor", 3*time.Second)
+	app.Press("id:editor-view-preview")
+	app.WaitFor("id:editor-markdown-preview", 3*time.Second)
+
+	// 3. A clean tab reloads by itself when an agent rewrites the file on disk.
+	if err := os.WriteFile(filepath.Join(cwd, "README.md"), []byte("# Kaji Demo Workspace\n\nUpdated by the agent while the tab was open.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("text:Updated by the agent while the tab was open.", 5*time.Second)
+
+	// 4. Create a folder, then a file inside it from the folder's menu; the tree expands to show it.
+	app.Press("id:btn-explorer-new-folder")
+	app.WaitFor("id:explorer-create-bar", 3*time.Second)
+	app.Type("id:explorer-new-file-input", "docs")
+	app.Press("id:explorer-create-submit")
+	app.WaitFor("id:explorer-file-docs", 5*time.Second)
+	app.Press("id:explorer-menu-docs")
+	app.Press("id:explorer-new-file-in-docs")
+	app.WaitFor("id:explorer-create-bar", 3*time.Second)
+	app.Type("id:explorer-new-file-input", "guide.md")
+	app.Press("id:explorer-create-submit")
+	app.WaitFor("id:explorer-file-guide.md", 5*time.Second)
+	app.WaitFor("id:editor-tab-guide.md", 5*time.Second)
+	if _, err := os.Stat(filepath.Join(cwd, "docs", "guide.md")); err != nil {
+		t.Fatalf("guide.md not created: %v", err)
+	}
+	app.Settle()
+	app.Screenshot("fo-tree")
+
+	// 5. Duplicate an entry from its menu.
+	app.Press("id:explorer-menu-go.mod")
+	app.Press("id:explorer-duplicate-go.mod")
+	app.WaitFor("id:explorer-file-go copy.mod", 5*time.Second)
+
+	// 6. The workspace-wide filter finds nested files; picking one opens and reveals it.
+	app.Press("id:explorer-file-docs") // collapse
+	app.WaitForGone("id:explorer-file-guide.md", 3*time.Second)
+	app.Type("id:explorer-filter-input", "guide")
+	app.WaitFor("id:explorer-result-guide.md", 5*time.Second)
+	app.Settle()
+	app.Screenshot("fo-filter")
+	app.Press("id:explorer-result-guide.md")
+	app.WaitFor("id:explorer-file-guide.md", 5*time.Second)
+
+	// 7. A dirty tab keeps its buffer when the file changes on disk and offers Reload / Overwrite.
+	app.Press("id:editor-tab-main.go")
+	app.WaitFor("id:code-editor", 5*time.Second)
+	app.Press("id:editor-find-toggle")
+	app.WaitFor("id:editor-find-bar", 3*time.Second)
+	app.Type("id:editor-find-input", "greet(")
+	app.Type("id:editor-replace-input", "welcome(")
+	app.Press("id:editor-replace-one")
+	app.Press("id:editor-find-toggle")
+	if err := os.WriteFile(filepath.Join(cwd, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:editor-conflict-banner", 5*time.Second)
+	app.Settle()
+	app.Screenshot("fo-conflict")
+
+	// Reload discards the local edit and takes the disk version.
+	app.Press("id:editor-conflict-reload")
+	app.WaitForGone("id:editor-conflict-banner", 5*time.Second)
+
+	// 8. Reveal in files expands the tree to the active file.
+	app.Press("id:explorer-file-docs") // collapse again
+	app.WaitForGone("id:explorer-file-guide.md", 3*time.Second)
+	app.Press("id:editor-tab-guide.md")
+	app.Press("id:editor-reveal-in-files")
+	app.WaitFor("id:explorer-file-guide.md", 5*time.Second)
+}
+
+// demoWorkspaceCwd returns the directory of the demo workspace created through the welcome screen.
+func demoWorkspaceCwd(t *testing.T, d *server.Daemon) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	list, err := cl.ListWorkspaces(ctx, false)
+	if err != nil || len(list) == 0 {
+		t.Fatalf("list workspaces: %v (%d)", err, len(list))
+	}
+	return list[0].Cwd
 }

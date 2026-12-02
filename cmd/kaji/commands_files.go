@@ -1,0 +1,183 @@
+//go:build !js
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/yldm/kaji/pkg/client"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// newFileCmd exposes workspace file search, entry creation/duplication, versions and live change watching.
+func newFileCmd() *cobra.Command {
+	var cwd string
+	cmd := &cobra.Command{Use: "file", Short: "Workspace file commands"}
+	cmd.PersistentFlags().StringVar(&cwd, "cwd", "", "Workspace root (default: current directory)")
+	root := func() string {
+		if cwd != "" {
+			return cwd
+		}
+		wd, _ := os.Getwd()
+		return wd
+	}
+	withClient := func(timeout time.Duration, fn func(ctx context.Context, cl *client.Client) error) error {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		cl, err := dialClient(ctx, client.EventHandlers{})
+		if err != nil {
+			return err
+		}
+		defer cl.Close()
+		return fn(ctx, cl)
+	}
+
+	var limit int
+	findCmd := &cobra.Command{
+		Use:   "find <query>",
+		Short: "Search every file and folder in the workspace",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withClient(20*time.Second, func(ctx context.Context, cl *client.Client) error {
+				list, err := cl.SearchFiles(ctx, root(), args[0], limit)
+				if err != nil {
+					return err
+				}
+				printOutput(list, func() {
+					for _, e := range list {
+						if e.IsDir {
+							fmt.Println(e.Path + "/")
+						} else {
+							fmt.Println(e.Path)
+						}
+					}
+				})
+				return nil
+			})
+		},
+	}
+	findCmd.Flags().IntVar(&limit, "limit", 50, "Maximum results (up to 200)")
+
+	newEntryCmd := func(use, short, kind string) *cobra.Command {
+		return &cobra.Command{
+			Use:   use,
+			Short: short,
+			Args:  cobra.ExactArgs(1),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return withClient(10*time.Second, func(ctx context.Context, cl *client.Client) error {
+					rel := filepath.ToSlash(filepath.Clean(args[0]))
+					parent := filepath.ToSlash(filepath.Dir(rel))
+					if parent == "." {
+						parent = ""
+					}
+					p, err := cl.CreateFileEntry(ctx, root(), parent, filepath.Base(rel), kind)
+					if err != nil {
+						return err
+					}
+					printOutput(protocol.FileEntryMutationResponse{Path: p}, func() { fmt.Println(p) })
+					return nil
+				})
+			},
+		}
+	}
+
+	duplicateCmd := &cobra.Command{
+		Use:   "duplicate <path>",
+		Short: "Copy a file or folder next to itself",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withClient(30*time.Second, func(ctx context.Context, cl *client.Client) error {
+				p, err := cl.DuplicateFileEntry(ctx, root(), args[0])
+				if err != nil {
+					return err
+				}
+				printOutput(protocol.FileEntryMutationResponse{Path: p}, func() { fmt.Println(p) })
+				return nil
+			})
+		},
+	}
+
+	versionCmd := &cobra.Command{
+		Use:   "version <path>",
+		Short: "Show a file's on-disk revision, size, kind and modification time",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withClient(10*time.Second, func(ctx context.Context, cl *client.Client) error {
+				v, err := cl.FileVersion(ctx, root(), args[0])
+				if err != nil {
+					return err
+				}
+				printOutput(v, func() { printFileVersion(v) })
+				return nil
+			})
+		},
+	}
+
+	watchCmd := &cobra.Command{
+		Use:   "watch <path>",
+		Short: "Print the file's version every time it changes on disk, until interrupted",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			updates := make(chan protocol.FileUpdatePayload, 16)
+			dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			cl, err := dialClient(dialCtx, client.EventHandlers{
+				OnFileUpdate: func(ev protocol.FileUpdatePayload) {
+					select {
+					case updates <- ev:
+					case <-ctx.Done():
+					}
+				},
+				OnDisconnect: func(error) { stop() },
+			})
+			if err != nil {
+				cancel()
+				return err
+			}
+			defer cl.Close()
+			sub, err := cl.SubscribeFile(dialCtx, root(), args[0])
+			cancel()
+			if err != nil {
+				return err
+			}
+			printOutput(sub.Initial, func() { printFileVersion(sub.Initial) })
+			for {
+				select {
+				case <-ctx.Done():
+					return nil
+				case ev := <-updates:
+					printOutput(ev.Version, func() { printFileVersion(ev.Version) })
+				}
+			}
+		},
+	}
+
+	cmd.AddCommand(
+		findCmd,
+		newEntryCmd("mkdir <path>", "Create a folder", "directory"),
+		newEntryCmd("touch <path>", "Create an empty file (fails if it exists)", "file"),
+		duplicateCmd,
+		versionCmd,
+		watchCmd,
+	)
+	return cmd
+}
+
+func printFileVersion(v protocol.FileVersion) {
+	switch v.Status {
+	case protocol.FileVersionReady:
+		fmt.Printf("%s  %s  %d bytes  %s  %s\n", v.Path, v.ModifiedAt, v.Size, v.Kind, v.Revision)
+	case protocol.FileVersionMissing:
+		fmt.Printf("%s  missing\n", v.Path)
+	default:
+		fmt.Printf("%s  error: %s\n", v.Path, v.Error)
+	}
+}

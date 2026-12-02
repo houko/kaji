@@ -780,77 +780,37 @@ gitIssueStartWorktree:
   message: Start Worktree
 gitChecksSendAgent:
   message: Send Failing Checks to Agent
-daemonStatus:
-  message: "Status"
-daemonRunning:
-  message: "Running · PID {pid}"
-daemonStopped:
-  message: "Stopped"
-daemonModeEmbedded:
-  message: "In the app"
-daemonModeManaged:
-  message: "Managed by the app"
-daemonModeExternal:
-  message: "Started outside the app"
-daemonModeRemote:
-  message: "Remote host"
-daemonRestart:
-  message: "Restart"
-daemonRestarting:
-  message: "Restarting…"
-daemonStop:
-  message: "Stop"
-daemonStart:
-  message: "Start"
-daemonKeepRunning:
-  message: "Keep running after quit"
-daemonKeepRunningDetail:
-  message: "Agents keep working when Kaji is closed"
-daemonManageBuiltIn:
-  message: "Manage built-in daemon"
-daemonManageBuiltInDetail:
-  message: "Applies at next launch"
-daemonLogs:
-  message: "Logs"
-daemonViewLogs:
-  message: "View logs"
-daemonLogsTitle:
-  message: "Daemon logs"
-daemonLogsEmpty:
-  message: "No log lines yet"
-daemonLogsRefresh:
-  message: "Refresh"
-daemonLogsCopy:
-  message: "Copy"
-daemonLogsCopied:
-  message: "Logs copied"
-diagnosticsOpen:
-  message: "Open"
-diagnosticsCopyDaemon:
-  message: "Copy daemon report"
-diagnosticsDaemonCopied:
-  message: "Daemon report copied"
-cliToolTitle:
-  message: "Command-line tool"
-cliInstalledAt:
-  message: "Installed at {path}"
-cliNotInstalled:
-  message: "Not installed"
-cliUnavailable:
-  message: "Not included in this build"
-cliInstall:
-  message: "Install"
-cliUninstall:
-  message: "Uninstall"
-cliInstalledToast:
-  message: "kaji command installed"
-cliShellUpdated:
-  message: "Added ~/.local/bin to {file}"
-updateMode:
-  message: "Update mode"
-updateModeAutomatic:
-  message: "Automatic"
-updateModeNotify:
-  message: "Notify only"
-updateModeOff:
-  message: "Off"
+fileChangedOnDisk:
+  message: Changed on disk
+fileDeletedOnDisk:
+  message: File deleted on disk
+fileConflictDescription:
+  message: The local buffer was preserved. Choose which version to keep.
+filePreservedDescription:
+  message: The open copy is preserved.
+fileOverwrite:
+  message: Overwrite
+fileReload:
+  message: Reload
+fileSaveConflict:
+  message: "{path} changed on disk. Reload it or overwrite it."
+editorViewPreview:
+  message: Preview
+editorViewSource:
+  message: Source
+editorRevealInFiles:
+  message: Reveal in files
+editorBinaryFile:
+  message: This file is binary and cannot be shown.
+editorWebPreviewUnavailable:
+  message: Web preview is not available on this device.
+explorerNewFolder:
+  message: New folder
+explorerDuplicate:
+  message: Duplicate
+explorerDuplicated:
+  message: "Duplicated as {path}"
+explorerFilterFiles:
+  message: Filter files...
+explorerNoMatches:
+  message: No matching files
