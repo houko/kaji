@@ -31,6 +31,7 @@ type NavSection string
 const (
 	NavWorkspace NavSection = "workspace"
 	NavFleet     NavSection = "fleet"
+	NavBots      NavSection = "bots"
 	NavProjects  NavSection = "projects"
 	NavSessions  NavSection = "sessions"
 	NavSchedules NavSection = "schedules"
@@ -236,6 +237,8 @@ type AppState struct {
 	WorkspaceEnv         *core.Signal[map[string]string]
 	WorkspaceEnvPath     *core.Signal[string]
 	ForgeIssues          *core.Signal[[]protocol.ForgeIssue]
+	LinearIssues         *core.Signal[[]protocol.ForgeIssue]
+	JiraIssues           *core.Signal[[]protocol.ForgeIssue]
 	SplitTerminalID      *core.Signal[string]
 	BrowserDesignMode    *core.Signal[bool]
 	BrowserPickedElement *core.Signal[*BrowserElementPick]
@@ -377,6 +380,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		WorkspaceEnv:         core.NewSignalFunc(cx, map[string]string{}, nil),
 		WorkspaceEnvPath:     core.NewSignal(cx, ""),
 		ForgeIssues:          core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
+		LinearIssues:         core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
+		JiraIssues:           core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
 		SplitTerminalID:      core.NewSignal(cx, ""),
 		BrowserDesignMode:    core.NewSignal(cx, false),
 		BrowserPickedElement: core.NewSignal[*BrowserElementPick](cx, nil),

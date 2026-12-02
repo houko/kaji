@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -703,15 +705,166 @@ func (s *Service) ListGitHubIssues(ctx context.Context, cwd, state string, limit
 			}
 		}
 		res = append(res, protocol.ForgeIssue{
-			Number:    r.Number,
-			Title:     r.Title,
-			Body:      r.Body,
-			State:     strings.ToLower(r.State),
-			URL:       r.URL,
-			Author:    r.Author.Login,
-			Labels:    labels,
-			UpdatedAt: r.UpdatedAt,
+			Provider:   "github",
+			Number:     r.Number,
+			Identifier: fmt.Sprintf("#%d", r.Number),
+			Title:      r.Title,
+			Body:       r.Body,
+			State:      strings.ToLower(r.State),
+			URL:        r.URL,
+			Author:     r.Author.Login,
+			Labels:     labels,
+			UpdatedAt:  r.UpdatedAt,
 		})
 	}
 	return res, nil
+}
+
+// ListLinearIssues reads the host's Linear task feed through the official GraphQL API.
+// The token is kept in the daemon environment so it never crosses the client RPC.
+func (s *Service) ListLinearIssues(ctx context.Context, state string, limit int) ([]protocol.ForgeIssue, error) {
+	token := strings.TrimSpace(os.Getenv("LINEAR_API_TOKEN"))
+	if token == "" {
+		return nil, errors.New("LINEAR_API_TOKEN is not configured")
+	}
+	if limit <= 0 || limit > 100 {
+		limit = 30
+	}
+	query := `query($first:Int!){issues(first:$first,orderBy:updatedAt){nodes{identifier,title,description,url,updatedAt,creator{name},state{name,type},labels{nodes{name}}}}}`
+	body, err := json.Marshal(map[string]any{"query": query, "variables": map[string]any{"first": limit}})
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.linear.app/graphql", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	if !strings.HasPrefix(strings.ToLower(token), "bearer ") {
+		token = "Bearer " + token
+	}
+	req.Header.Set("Authorization", token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("linear issues: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("linear issues: HTTP %s", resp.Status)
+	}
+	var payload struct {
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+		Data struct {
+			Issues struct {
+				Nodes []struct {
+					Identifier string    `json:"identifier"`
+					Title      string    `json:"title"`
+					Body       string    `json:"description"`
+					URL        string    `json:"url"`
+					UpdatedAt  time.Time `json:"updatedAt"`
+					Creator    struct {
+						Name string `json:"name"`
+					} `json:"creator"`
+					State  struct{ Name, Type string } `json:"state"`
+					Labels struct {
+						Nodes []struct {
+							Name string `json:"name"`
+						} `json:"nodes"`
+					} `json:"labels"`
+				} `json:"nodes"`
+			} `json:"issues"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return nil, err
+	}
+	if len(payload.Errors) > 0 {
+		return nil, errors.New(payload.Errors[0].Message)
+	}
+	out := make([]protocol.ForgeIssue, 0, len(payload.Data.Issues.Nodes))
+	for _, item := range payload.Data.Issues.Nodes {
+		labels := make([]string, 0, len(item.Labels.Nodes))
+		for _, label := range item.Labels.Nodes {
+			if label.Name != "" {
+				labels = append(labels, label.Name)
+			}
+		}
+		out = append(out, protocol.ForgeIssue{
+			Provider:   "linear",
+			Identifier: item.Identifier,
+			Title:      item.Title,
+			Body:       item.Body,
+			State:      strings.ToLower(item.State.Type),
+			URL:        item.URL,
+			Author:     item.Creator.Name,
+			Labels:     labels,
+			UpdatedAt:  item.UpdatedAt,
+		})
+	}
+	if state == "" || state == "open" {
+		filtered := out[:0]
+		for _, item := range out {
+			if item.State != "completed" && item.State != "canceled" && item.State != "cancelled" {
+				filtered = append(filtered, item)
+			}
+		}
+		out = filtered
+	}
+	return out, nil
+}
+
+// ListJiraIssues reads Jira's standard issue search endpoint when Jira is configured.
+func (s *Service) ListJiraIssues(ctx context.Context, state string, limit int) ([]protocol.ForgeIssue, error) {
+	baseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("JIRA_BASE_URL")), "/")
+	token := strings.TrimSpace(os.Getenv("JIRA_API_TOKEN"))
+	user := strings.TrimSpace(os.Getenv("JIRA_USER"))
+	if baseURL == "" || token == "" || user == "" {
+		return nil, errors.New("JIRA_BASE_URL, JIRA_USER, and JIRA_API_TOKEN are not configured")
+	}
+	if limit <= 0 || limit > 100 {
+		limit = 30
+	}
+	query := `project is not EMPTY ORDER BY updated DESC`
+	endpoint := baseURL + "/rest/api/3/search?jql=" + url.QueryEscape(query) + "&maxResults=" + strconv.Itoa(limit)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.SetBasicAuth(user, token)
+	req.Header.Set("Accept", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("jira issues: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("jira issues: HTTP %s", resp.Status)
+	}
+	var payload struct {
+		Issues []struct {
+			Key    string `json:"key"`
+			Fields struct {
+				Summary     string    `json:"summary"`
+				Description any       `json:"description"`
+				Updated     time.Time `json:"updated"`
+				Status      struct {
+					Name string `json:"name"`
+				} `json:"status"`
+			} `json:"fields"`
+		} `json:"issues"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return nil, err
+	}
+	out := make([]protocol.ForgeIssue, 0, len(payload.Issues))
+	for _, issue := range payload.Issues {
+		status := strings.ToLower(issue.Fields.Status.Name)
+		if state == "open" && (strings.Contains(status, "done") || strings.Contains(status, "closed")) {
+			continue
+		}
+		out = append(out, protocol.ForgeIssue{Provider: "jira", Identifier: issue.Key, Title: issue.Fields.Summary, State: status, URL: baseURL + "/browse/" + issue.Key, UpdatedAt: issue.Fields.Updated})
+	}
+	return out, nil
 }

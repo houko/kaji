@@ -26,10 +26,20 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 	showPRForm := core.NewSignal(cx, false)
 	showOpenPRs := core.NewSignal(cx, false)
 	showIssues := core.NewSignal(cx, false)
+	issueSource := core.NewSignal(cx, "github")
 	openPRs := core.NewSignalFunc(cx, []protocol.PullRequestInfo(nil), nil)
 	showNewBranch := core.NewSignal(cx, false)
 	newBranchName := core.NewSignal(cx, "")
 	selection := ui.NewSelection(cx, false)
+	activeIssues := func() []protocol.ForgeIssue {
+		if issueSource.Get() == "jira" {
+			return app.JiraIssues.Get()
+		}
+		if issueSource.Get() == "linear" {
+			return app.LinearIssues.Get()
+		}
+		return app.ForgeIssues.Get()
+	}
 
 	loadOpenPRs := func() {
 		cl := app.Client()
@@ -237,9 +247,36 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 									next := !showIssues.GetUntracked()
 									showIssues.Set(next)
 									if next {
+										issueSource.Set("github")
 										if ws := app.SelectedWorkspace(); ws != nil {
 											app.RefreshForgeIssues(ws.Cwd)
 										}
+									}
+								},
+							},
+							ui.Button{
+								TestID:  "git-linear-btn",
+								Text:    "Linear",
+								Icon:    lucide.ListTodo,
+								Variant: ui.ButtonOutline,
+								Size:    ui.SizeSmall,
+								OnPress: func() {
+									next := !showIssues.GetUntracked()
+									showIssues.Set(next)
+									if next {
+										issueSource.Set("linear")
+										app.RefreshLinearIssues()
+									}
+								},
+							},
+							ui.Button{
+								TestID: "git-jira-btn", Text: "Jira", Icon: lucide.ListTodo, Variant: ui.ButtonOutline, Size: ui.SizeSmall,
+								OnPress: func() {
+									next := !showIssues.GetUntracked()
+									showIssues.Set(next)
+									if next {
+										issueSource.Set("jira")
+										app.RefreshJiraIssues()
 									}
 								},
 							},
@@ -268,7 +305,6 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			},
-
 			// New branch inline form
 			core.Show{
 				When: showNewBranch.Get,
@@ -661,7 +697,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 
-			// GitHub Issues drawer (Orca-style one-click Start Worktree & Agent from Issue)
+			// Unified GitHub and Linear task drawer.
 			core.Show{
 				When: showIssues.Get,
 				Then: func(cx *core.Scope) core.Node {
@@ -680,7 +716,16 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
 								Children: []core.Node{
-									ui.Textf(func() string { return fmt.Sprintf("%s (%d)", locales.GitIssuesTitle(cx), len(app.ForgeIssues.Get())) }, 12.5, ui.Semibold, colors.Text),
+									ui.Textf(func() string {
+										label := locales.GitIssuesTitle(cx)
+										if issueSource.Get() == "linear" {
+											label = "Linear"
+										}
+										if issueSource.Get() == "jira" {
+											label = "Jira"
+										}
+										return fmt.Sprintf("%s (%d)", label, len(activeIssues()))
+									}, 12.5, ui.Semibold, colors.Text),
 									ui.IconButton{
 										Icon:    lucide.X,
 										Size:    20,
@@ -690,7 +735,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 							core.Show{
-								When: func() bool { return len(app.ForgeIssues.Get()) == 0 },
+								When: func() bool { return len(activeIssues()) == 0 },
 								Then: func(cx *core.Scope) core.Node {
 									return ui.Textf(func() string { return locales.GitIssuesEmpty(cx) }, 12, ui.Regular, colors.Muted)
 								},
@@ -701,7 +746,12 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 											core.View{
 												Style: core.Style{Gap: 5},
 												Children: []core.Node{
-													core.Each(app.ForgeIssues.Get, func(is protocol.ForgeIssue) string { return fmt.Sprintf("#%d", is.Number) },
+													core.Each(activeIssues, func(is protocol.ForgeIssue) string {
+														if is.Identifier != "" {
+															return is.Identifier
+														}
+														return fmt.Sprintf("#%d", is.Number)
+													},
 														func(cx *core.Scope, item func() protocol.ForgeIssue, _ func() int) core.Node {
 															is := item()
 															return core.View{
@@ -716,13 +766,13 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																StyleFunc: func() core.Style { return core.Style{Background: colors.Surface()} },
 																Children: []core.Node{
 																	core.Text{
-																		Content:   fmt.Sprintf("#%d %s", is.Number, is.Title),
+																		Content:   fmt.Sprintf("%s %s", nonEmptyIssueID(is), is.Title),
 																		MaxLines:  1,
 																		Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 																		StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
 																	},
 																	ui.Button{
-																		TestID:   fmt.Sprintf("btn-issue-start-%d", is.Number),
+																		TestID:   "btn-issue-start-" + nonEmptyIssueID(is),
 																		TextFunc: func() string { return locales.GitIssueStartWorktree(cx) },
 																		Icon:     lucide.GitFork,
 																		Variant:  ui.ButtonSecondary,
@@ -764,4 +814,11 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 	}
+}
+
+func nonEmptyIssueID(issue protocol.ForgeIssue) string {
+	if issue.Identifier != "" {
+		return issue.Identifier
+	}
+	return fmt.Sprintf("#%d", issue.Number)
 }
