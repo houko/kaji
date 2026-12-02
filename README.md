@@ -9,6 +9,7 @@ Run, monitor, and orchestrate local and remote AI coding agents (**Claude Code**
 - **`main.go` & `internal/ui/`** — Native cross-platform NSGo app:
   - Responsive desktop (`>= 600pt`) and compact mobile (`< 600pt`) shells
   - Left sidebar with multi-host switcher, workspace labels, git diff stats, status dots, context menus, and Command Center (`⌘K`)
+  - Orca-style Agent Bots home with Needs You and Working Now queues, Fleet/Kanban supervision, parallel worktree Arena comparison, and one-click lane adoption
   - Split/tabbed workspace panes:
     - **Agent Chat** (`ui/chat` + streaming Markdown/Mermaid/Math `ui.TextView`, collapsible reasoning, normalized tool cards, interactive permission prompts, prompt queue, rewind, fork, `@file` mentions, slash commands)
     - **Terminal** (`ui/terminal` powered by `libghostty-vt` over binary WebSocket PTY frames)
@@ -17,6 +18,7 @@ Run, monitor, and orchestrate local and remote AI coding agents (**Claude Code**
     - **Git & Pull Requests** (`ui/commitgraph`, branch switcher, pull/push, PR creation & merge via `gh`)
     - **In-App Browser** (`core.WebView` with mobile viewport emulation and quick localhost service port links)
     - **Scripts** (auto-discovered from `kaji.yaml`, `paseo.json`, `package.json`, `go.mod` with port allocation and live logs)
+    - **Task drawer** with GitHub Issues, Linear, and Jira work items that start an isolated worktree and preloaded agent prompt
   - Right Explorer sidebar (`Files`, `Changes`, `Scripts`)
   - Full secondary screens: **Projects**, **Schedules**, **Sessions**, **Plugins**, and **Settings** (General, Appearance, Hosts + E2EE Relay + QR Pairing, Providers + Custom ACP, Keyboard Shortcuts)
   - Tri-lingual ICU localization (`en`, `zh-Hans`, `ja`)
