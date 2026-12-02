@@ -206,7 +206,16 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgSpeechStatusReq:     reqDaemonRead,
 	protocol.MsgSpeechTranscribeReq: reqWorkspaceWrite,
 	protocol.MsgSpeechSynthesizeReq: reqWorkspaceWrite,
-	protocol.MsgBrowserResultReq:    reqWorkspaceWrite,
+	// Streaming dictation, local speech models and the voice assistant agent.
+	protocol.MsgDictationStartReq:            reqWorkspaceWrite,
+	protocol.MsgDictationChunk:               reqWorkspaceWrite,
+	protocol.MsgDictationFinishReq:           reqWorkspaceWrite,
+	protocol.MsgDictationCancel:              reqWorkspaceWrite,
+	protocol.MsgSpeechLocalModelsListReq:     reqDaemonRead,
+	protocol.MsgSpeechLocalModelsDownloadReq: reqDaemonManage,
+	protocol.MsgSpeechLocalModelsDeleteReq:   reqDaemonManage,
+	protocol.MsgVoiceAgentEnsureReq:          reqWorkspaceWrite,
+	protocol.MsgBrowserResultReq:             reqWorkspaceWrite,
 	// Browser hosts receive agent browser_* commands and return their results.
 	protocol.MsgBrowserHostRegisterReq:     reqWorkspaceWrite,
 	protocol.MsgBrowserAutomationResultReq: reqWorkspaceWrite,

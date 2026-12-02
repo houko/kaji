@@ -1913,3 +1913,37 @@ func TestKajiBrowserAutomationLivePage(t *testing.T) {
 	}
 	app.WaitForGone("id:browser-tab-2", 3*time.Second)
 }
+
+func TestKajiVoiceDictationVisualAcceptance(t *testing.T) {
+	app, _ := startTestApp(t, 1280, 820)
+
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+
+	// 1. Realtime voice overlay.
+	app.Press("id:btn-voice-overlay")
+	app.WaitFor("id:realtime-voice-overlay", 3*time.Second)
+	app.WaitFor("id:voice-volume-meter", 3*time.Second)
+	app.Press("id:voice-overlay-mute")
+	app.Settle()
+	app.Screenshot("voice-overlay")
+	app.Press("id:voice-overlay-mute")
+	app.Settle()
+	app.Press("id:voice-overlay-end")
+	app.WaitForGone("id:realtime-voice-overlay", 2*time.Second)
+
+	// 2. Settings > Voice.
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-voice")
+	app.WaitFor("id:settings-voice-mode-switch", 3*time.Second)
+	app.WaitFor("id:settings-voice-agent-switch", 3*time.Second)
+	app.WaitFor("id:settings-voice-language", 3*time.Second)
+	app.WaitFor("id:local-model-row-whisper-base-en", 5*time.Second)
+	app.WaitFor("id:local-model-download-whisper-base-en", 3*time.Second)
+	app.Press("id:settings-voice-agent-switch")
+	app.Settle()
+	app.Screenshot("settings-voice")
+}

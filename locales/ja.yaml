@@ -1522,3 +1522,33 @@ settingsBrowserTools:
   message: エージェント用ブラウザーツール
 settingsBrowserToolsDetail:
   message: browser_* MCP ツールでエージェントがブラウザーのタブを開き、読み取り、操作できるようにします
+voiceMute:
+  message: ミュート
+voiceUnmute:
+  message: ミュート解除
+voiceStateMuted:
+  message: ミュート中
+voiceStateTranscribing:
+  message: 文字起こし中…
+voiceAssistantToggle:
+  message: 音声モードを音声アシスタントエージェントに送る
+voiceAssistantProvider:
+  message: 音声アシスタントのプロバイダー
+voiceLanguage:
+  message: 言語
+voiceLocalModels:
+  message: ローカル音声モデル
+voiceModelSize:
+  message: "{size} MB"
+voiceModelDownload:
+  message: ダウンロード
+voiceModelRetry:
+  message: 再試行
+voiceModelDelete:
+  message: 削除
+voiceModelInstalled:
+  message: インストール済み
+voiceModelInUse:
+  message: 使用中
+voiceModelDownloading:
+  message: "ダウンロード中 {percent}%"

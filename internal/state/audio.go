@@ -7,7 +7,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -238,44 +237,42 @@ func (v *vadDetector) step(rms float32, now time.Time, aiSpeaking bool) vadActio
 	return vadNone
 }
 
+// submitCapturedAudio uploads a whole utterance for one-shot transcription; used when the daemon cannot stream dictation.
 func (s *AppState) submitCapturedAudio(captured []int16) {
 	if len(captured) < 1600 { // < 0.1s
+		s.finishUtteranceUI()
 		return
 	}
 	cl := s.Client()
 	if cl == nil {
+		s.finishUtteranceUI()
 		return
 	}
 	wav := encodeWAVPCM16(captured, 16000)
 	b64 := base64.StdEncoding.EncodeToString(wav)
 	baseDraft := s.ComposerDraft.GetUntracked()
+	voiceMode := s.VoiceModeEnabled.GetUntracked()
+	site, _ := s.streamingSite()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
 		resp, err := cl.SpeechTranscribe(ctx, protocol.SpeechTranscribeRequest{
 			AudioBase64: b64,
 			MimeType:    "audio/wav",
+			Site:        site,
 		})
 		s.Scope.Post(func() {
 			if err != nil {
 				s.NotifyError(err.Error())
+				s.finishUtteranceUI()
 				return
 			}
-			txt := strings.TrimSpace(resp.Text)
-			if txt == "" {
-				return
-			}
-			combined := strings.TrimSpace(baseDraft + " " + txt)
-			s.ComposerDraft.Set(combined)
-			if s.VoiceModeEnabled.GetUntracked() {
-				s.SendPrompt(combined)
-			}
+			s.deliverTranscript(baseDraft, resp.Text, voiceMode)
 		})
 	}()
 }
 
-// ToggleServerMicDictation records 16 kHz mono PCM from NSGo microphone.Capture with
-// live RMS metering, hands-free VAD auto-endpointing, and TTS Barge-In interruption.
+// ToggleServerMicDictation records 16 kHz mono PCM from NSGo microphone.Capture with live RMS metering, streams it to the daemon's dictation session for partial transcripts (falling back to a one-shot upload when the daemon cannot stream), and in voice mode applies hands-free VAD endpointing and TTS barge-in.
 func (s *AppState) ToggleServerMicDictation() {
 	s.mu.Lock()
 	active := s.micStream
@@ -285,20 +282,20 @@ func (s *AppState) ToggleServerMicDictation() {
 		active.Stop()
 		s.mu.Lock()
 		s.micStream = nil
-		captured := append([]int16(nil), s.micSamples...)
 		s.micSamples = nil
 		s.mu.Unlock()
 		s.VoiceRecording.Set(false)
 		s.VoiceLevel.Set(0)
-		s.VoiceLiveTranscript.Set("")
-		s.submitCapturedAudio(captured)
+		if s.endUtterance(true) {
+			s.Speech.Phase.Set(VoicePhaseTranscribing)
+		} else {
+			s.VoiceLiveTranscript.Set("")
+			s.Speech.Phase.Set(VoicePhaseIdle)
+		}
 		return
 	}
 
-	s.mu.Lock()
-	s.micSamples = s.micSamples[:0]
-	s.mu.Unlock()
-
+	s.endUtterance(false)
 	vad := newVADDetector()
 	stream, err := microphone.Capture(16000, func(chunk []int16) {
 		if s.VoiceMuted.GetUntracked() {
@@ -326,41 +323,29 @@ func (s *AppState) ToggleServerMicDictation() {
 		}
 
 		if action == vadBargeIn {
-			// User spoke over AI TTS: immediately interrupt playback and start capturing utterance.
-			s.mu.Lock()
-			s.micSamples = append(s.micSamples[:0], chunk...)
-			s.mu.Unlock()
+			// User spoke over AI TTS: immediately interrupt playback and start a fresh utterance.
+			s.endUtterance(false)
+			s.currentUtterance(true).push(chunk)
 			s.Scope.Post(func() {
 				s.StopAudioPlayback()
-				s.VoiceLiveTranscript.Set("Listening (interrupted)…")
+				s.Speech.Phase.Set(VoicePhaseListening)
+				s.VoiceLiveTranscript.Set("")
 				s.VoiceLevel.Set(rms)
 			})
 			return
 		}
 
-		// While AI is speaking without barge-in, don't record echo into the buffer.
+		// While AI is speaking without barge-in, don't record echo.
 		if voiceMode && aiSpeaking {
 			s.Scope.Post(func() { s.VoiceLevel.Set(rms) })
 			return
 		}
 
-		s.mu.Lock()
-		// Cap at ~60 seconds of 16 kHz mono PCM to keep memory bounded.
-		if len(s.micSamples) < 16000*60 {
-			s.micSamples = append(s.micSamples, chunk...)
-		}
-		var toFlush []int16
-		if action == vadUtteranceComplete && len(s.micSamples) >= 3200 {
-			toFlush = append([]int16(nil), s.micSamples...)
-			s.micSamples = s.micSamples[:0]
-		}
-		s.mu.Unlock()
-
-		if len(toFlush) > 0 {
-			s.Scope.Post(func() {
-				s.VoiceLiveTranscript.Set("Transcribing…")
-				s.submitCapturedAudio(toFlush)
-			})
+		u := s.currentUtterance(true)
+		u.push(chunk)
+		if action == vadUtteranceComplete && u.sampleCount() >= 3200 {
+			s.endUtterance(true)
+			s.Scope.Post(func() { s.Speech.Phase.Set(VoicePhaseTranscribing) })
 		}
 		s.Scope.Post(func() { s.VoiceLevel.Set(rms) })
 	})
@@ -372,5 +357,6 @@ func (s *AppState) ToggleServerMicDictation() {
 	s.micStream = stream
 	s.mu.Unlock()
 	s.VoiceRecording.Set(true)
-	s.VoiceLiveTranscript.Set("Listening (VAD + Barge-In)…")
+	s.VoiceLiveTranscript.Set("")
+	s.Speech.Phase.Set(VoicePhaseListening)
 }
