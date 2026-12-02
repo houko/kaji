@@ -438,6 +438,9 @@ func newOnboardCmd() *cobra.Command {
 			printOutput(map[string]any{"config": saved, "pairingUrl": link}, func() {
 				fmt.Printf("Kaji configured at %s\n", mgr.HomeDir())
 				fmt.Printf("Listen: %s · Relay enabled: %v\n", saved.ListenAddr, saved.RelayEnabled)
+				if qr, err := terminalQR(link); err == nil {
+					fmt.Print(qr)
+				}
 				fmt.Printf("Pairing URL:\n%s\n", link)
 			})
 			return nil
