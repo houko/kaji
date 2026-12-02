@@ -130,3 +130,37 @@ func (s *Store) DeleteFinishSubscription(id string) error {
 	_, err := s.db.Exec(`DELETE FROM finish_subscriptions WHERE id = ?`, id)
 	return err
 }
+
+// FetchTimelineTail returns the newest limit live (non-retired) timeline rows of an agent, oldest first. FetchTimeline pages forward from the start, so it cannot answer "what happened last" on a long timeline.
+func (s *Store) FetchTimelineTail(agentID string, limit int) ([]protocol.TimelineRow, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	rows, err := s.db.Query(`
+		SELECT epoch, seq, ts, item_json FROM (
+			SELECT epoch, seq, ts, item_json FROM timeline_rows
+			WHERE agent_id = ? AND retired = 0
+			ORDER BY seq DESC LIMIT ?
+		) ORDER BY seq ASC
+	`, agentID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []protocol.TimelineRow
+	for rows.Next() {
+		var r protocol.TimelineRow
+		var tsNano int64
+		var itemJSON string
+		if err := rows.Scan(&r.Epoch, &r.Sequence, &tsNano, &itemJSON); err != nil {
+			return nil, err
+		}
+		r.AgentID = agentID
+		r.Timestamp = time.Unix(0, tsNano).UTC()
+		if err := json.Unmarshal([]byte(itemJSON), &r.Item); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

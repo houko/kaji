@@ -282,9 +282,11 @@ func (m *Manager) Deliver(req protocol.SendAgentMessageRequest) (DeliveryReceipt
 		}
 		src = &protocol.AgentMessageSource{Kind: protocol.AgentMessageKindMessage, AgentID: sender.ID, Title: sender.Title}
 		m.markReported(sender, target.ID)
-		if req.NotifyOnFinish {
-			m.SubscribeFinish(sender.ID, target.ID)
-		}
+	}
+	// Subscribe before dispatch so a turn that ends at once is still reported; a message that is not delivered takes its subscription back.
+	subID := ""
+	if src != nil && req.NotifyOnFinish {
+		subID = m.SubscribeFinish(src.AgentID, target.ID)
 	}
 
 	running := target.Status == protocol.AgentStatusRunning || target.Status == protocol.AgentStatusInitializing
@@ -301,6 +303,9 @@ func (m *Manager) Deliver(req protocol.SendAgentMessageRequest) (DeliveryReceipt
 		snap, err = m.interruptWith(req, src)
 	default:
 		snap, err = m.sendMessage(req, src)
+	}
+	if err != nil && subID != "" {
+		m.dropSubscription(subID)
 	}
 	receipt.Agent = snap
 	return receipt, err
@@ -433,10 +438,10 @@ func escapeXMLAttr(s string) string {
 
 // ---- finish subscriptions ----
 
-// SubscribeFinish records that caller wants a message when child finishes, errors, needs permission or is closed. It replaces an earlier subscription for the same pair.
-func (m *Manager) SubscribeFinish(callerID, childID string) {
+// SubscribeFinish records that caller wants a message when child finishes, errors, needs permission or is closed, and returns the subscription ID. It replaces an earlier subscription for the same pair.
+func (m *Manager) SubscribeFinish(callerID, childID string) string {
 	if callerID == "" || childID == "" || callerID == childID {
-		return
+		return ""
 	}
 	m.orch.mu.Lock()
 	for id, sub := range m.orch.subs {
@@ -455,6 +460,7 @@ func (m *Manager) SubscribeFinish(callerID, childID string) {
 	m.orch.subs[sub.ID] = sub
 	m.orch.mu.Unlock()
 	_ = m.store.SaveFinishSubscription(sub)
+	return sub.ID
 }
 
 // FinishSubscriptions lists the subscriptions where agentID is the caller.
@@ -563,10 +569,7 @@ func (m *Manager) notifyFinishPermission(child protocol.AgentSnapshot, req proto
 // releaseOrchestration runs before an agent is deleted: callers following it hear it was closed, and its own subscriptions and launch config go away.
 func (m *Manager) releaseOrchestration(agentID string) {
 	if child, ok := m.Get(agentID); ok {
-		for _, sub := range m.subsForChild(agentID) {
-			m.deliverNotice(sub, child, finishNotice{reason: "was closed", event: protocol.AgentNotificationClosed})
-			m.dropSubscription(sub.ID)
-		}
+		m.notifyFinishClosed(child)
 	}
 	for _, sub := range m.FinishSubscriptions(agentID) {
 		m.dropSubscription(sub.ID)
@@ -575,6 +578,14 @@ func (m *Manager) releaseOrchestration(agentID string) {
 	delete(m.orch.launch, agentID)
 	m.orch.mu.Unlock()
 	_ = m.store.DeleteAgentLaunchConfig(agentID)
+}
+
+// notifyFinishClosed tells every caller following child that it was closed (deleted or archived) and ends those subscriptions.
+func (m *Manager) notifyFinishClosed(child protocol.AgentSnapshot) {
+	for _, sub := range m.subsForChild(child.ID) {
+		m.deliverNotice(sub, child, finishNotice{reason: "was closed", event: protocol.AgentNotificationClosed})
+		m.dropSubscription(sub.ID)
+	}
 }
 
 func (m *Manager) startFollowing(sub store.FinishSubscription) {

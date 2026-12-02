@@ -495,3 +495,87 @@ func TestFormatAgentMessageMarker(t *testing.T) {
 		t.Fatalf("marker mismatch\n got: %q\nwant: %q", got, want)
 	}
 }
+
+func TestArchiveNotifiesCaller(t *testing.T) {
+	mgr, sp, _ := newOrchestrationManager(t)
+	parent, err := mgr.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "scripted"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := mgr.Create(protocol.CreateAgentRequest{CallerAgentID: parent.ID, NotifyOnFinish: true, Config: protocol.AgentConfig{Provider: "scripted", Title: "Idle"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Archive(child.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "closed notice", func() bool { return len(toolRows(t, mgr, parent.ID, "agent_closed")) == 1 })
+	if len(mgr.FinishSubscriptions(parent.ID)) != 0 {
+		t.Fatal("subscription should end when the child is archived")
+	}
+	waitIdle(t, mgr, parent.ID)
+
+	// A later turn of the unarchived child must not reach the former caller.
+	if _, err := mgr.Archive(child.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: child.ID, Text: "more"}); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, mgr, child.ID)
+	if got := len(sp.requestsFor(parent.ID)); got != 1 {
+		t.Fatalf("caller should only run the closed notice turn, got %d", got)
+	}
+}
+
+func TestUndeliveredMessageDropsSubscription(t *testing.T) {
+	mgr, _, _ := newOrchestrationManager(t)
+	sender, err := mgr.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "scripted"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := mgr.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "scripted"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr.mu.RLock()
+	la := mgr.agents[target.ID]
+	mgr.mu.RUnlock()
+	la.mu.Lock()
+	la.snap.Status = protocol.AgentStatusClosed
+	la.mu.Unlock()
+	if _, err := mgr.Deliver(protocol.SendAgentMessageRequest{AgentID: target.ID, Text: "hello", SourceAgentID: sender.ID, NotifyOnFinish: true}); err == nil {
+		t.Fatal("expected delivery to a closed agent to fail")
+	}
+	if subs := mgr.FinishSubscriptions(sender.ID); len(subs) != 0 {
+		t.Fatalf("an undelivered message should not leave a subscription: %+v", subs)
+	}
+}
+
+func TestLastResponseAndActivityReadTheTimelineTail(t *testing.T) {
+	mgr, _, st := newOrchestrationManager(t)
+	ag, err := mgr.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "scripted"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// More rows than one forward page holds, so reading from the start would return stale entries.
+	for i := 0; i < 1200; i++ {
+		text := "old reply"
+		if i == 1199 {
+			text = "newest reply"
+		}
+		if _, err := st.AppendTimelineRow(ag.ID, ag.Epoch, protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, ID: "reply", Text: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := mgr.LastAssistantText(ag.ID); got != "newest reply" {
+		t.Fatalf("last response = %q, want the newest reply", got)
+	}
+	act, err := mgr.Activity(ag.ID, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if act.UpdateCount != 3 || !strings.HasSuffix(act.Content, "newest reply") {
+		t.Fatalf("activity does not end with the newest entry: %+v", act)
+	}
+}

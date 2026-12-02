@@ -260,8 +260,9 @@ func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapsho
 	}
 
 	m.broadcastUpdate(saved)
+	subID := ""
 	if req.NotifyOnFinish && req.CallerAgentID != "" {
-		m.SubscribeFinish(req.CallerAgentID, saved.ID)
+		subID = m.SubscribeFinish(req.CallerAgentID, saved.ID)
 	}
 
 	if strings.TrimSpace(req.Prompt) != "" {
@@ -270,6 +271,9 @@ func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapsho
 			Text:        req.Prompt,
 			Attachments: req.Attachments,
 		}); err != nil {
+			if subID != "" {
+				m.dropSubscription(subID)
+			}
 			return saved, err
 		}
 		saved, _ = m.Get(saved.ID)
@@ -995,6 +999,9 @@ func (m *Manager) Archive(agentID string, archived bool) (protocol.AgentSnapshot
 		return protocol.AgentSnapshot{}, err
 	}
 	m.broadcastUpdate(saved)
+	if archived {
+		m.notifyFinishClosed(saved)
+	}
 	return saved, nil
 }
 
@@ -1041,7 +1048,7 @@ func (m *Manager) WaitForFinish(ctx context.Context, agentID string) (protocol.W
 }
 
 func (m *Manager) lastAssistantText(agentID string) string {
-	rows, _, _, err := m.store.FetchTimeline(agentID, 0, 500, false)
+	rows, err := m.store.FetchTimelineTail(agentID, 500)
 	if err != nil {
 		return ""
 	}
