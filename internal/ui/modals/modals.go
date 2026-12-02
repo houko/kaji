@@ -200,6 +200,12 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// Launch targets of the new workspace dialog.
+const (
+	launchChat           = "chat"
+	launchTerminalPrefix = "terminal:"
+)
+
 func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 	pathVal := core.NewSignal(cx, "")
 	titleVal := core.NewSignal(cx, "")
@@ -207,6 +213,35 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 	branchVal := core.NewSignal(cx, "")
 	promptVal := core.NewSignal(cx, "")
 	providerVal := core.NewSignal(cx, "demo")
+	// launchVal is the launch target: chat, or a terminal from a profile, "terminal:" being the default shell (Paseo's new-workspace LaunchTarget).
+	launchVal := core.NewSignal(cx, launchChat)
+	launchOptions := func() []ui.Option[string] {
+		opts := []ui.Option[string]{
+			{Value: launchChat, Label: locales.NewWsLaunchChat(cx)},
+			{Value: launchTerminalPrefix, Label: locales.NewWsLaunchTerminal(cx)},
+		}
+		for _, p := range app.TerminalProfiles() {
+			if p.Default || p.ID == "" {
+				continue
+			}
+			label := p.Name
+			if label == "" {
+				label = p.ID
+			}
+			opts = append(opts, ui.Option[string]{Value: launchTerminalPrefix + p.ID, Label: label})
+		}
+		return opts
+	}
+	// effectiveLaunch falls back to chat when the chosen profile was removed, as Paseo's launch target does.
+	effectiveLaunch := func() string {
+		v := launchVal.Get()
+		for _, o := range launchOptions() {
+			if o.Value == v {
+				return v
+			}
+		}
+		return launchChat
+	}
 
 	submit := func() {
 		cwd := strings.TrimSpace(pathVal.GetUntracked())
@@ -218,19 +253,27 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 		if p := strings.TrimSpace(promptVal.GetUntracked()); p != "" {
 			initAgent = &protocol.AgentConfig{Provider: providerVal.GetUntracked()}
 		}
-		app.CreateWorkspace(protocol.CreateWorkspaceRequest{
+		req := protocol.CreateWorkspaceRequest{
 			Cwd:            cwd,
 			Title:          strings.TrimSpace(titleVal.GetUntracked()),
 			CreateWorktree: useWorktree.GetUntracked(),
 			BranchName:     strings.TrimSpace(branchVal.GetUntracked()),
 			InitialAgent:   initAgent,
 			InitialPrompt:  strings.TrimSpace(promptVal.GetUntracked()),
-		})
+		}
+		var launch string
+		cx.Untrack(func() { launch = effectiveLaunch() })
+		if profileID, ok := strings.CutPrefix(launch, launchTerminalPrefix); ok {
+			app.CreateWorkspaceWithTerminal(req, profileID)
+		} else {
+			app.CreateWorkspace(req)
+		}
 		pathVal.Set("")
 		titleVal.Set("")
 		branchVal.Set("")
 		promptVal.Set("")
 		useWorktree.Set(false)
+		launchVal.Set(launchChat)
 	}
 
 	return ui.Dialog{
@@ -308,41 +351,55 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 								})
 						},
 					},
-					modalField(cx, func() string { return locales.ComposerProvider(cx) }, "",
+					modalField(cx, func() string { return locales.NewWsLaunch(cx) }, "",
 						ui.Select[string]{
-							TestID: "new-ws-provider",
-							Value:  providerVal.Get,
-							OnChange: func(v string) {
-								providerVal.Set(v)
-							},
-							OptionsFunc: func() []ui.Option[string] {
-								provs := app.Providers.Get()
-								if len(provs) == 0 {
-									return []ui.Option[string]{{Value: "demo", Label: "Kaji Demo Agent"}}
-								}
-								out := make([]ui.Option[string], 0, len(provs))
-								for _, p := range provs {
-									lbl := p.Label
-									if lbl == "" {
-										lbl = p.Provider
-									}
-									if p.Status == protocol.ProviderStatusReady {
-										lbl += " (Ready)"
-									}
-									out = append(out, ui.Option[string]{Value: p.Provider, Label: lbl})
-								}
-								return out
-							},
+							TestID:      "new-ws-launch",
+							Value:       effectiveLaunch,
+							OnChange:    launchVal.Set,
+							OptionsFunc: launchOptions,
 						}),
-					modalField(cx, func() string { return "Initial prompt (optional)" }, "",
-						ui.Input{
-							TestID:      "new-ws-prompt",
-							Value:       promptVal.Get,
-							OnChange:    promptVal.Set,
-							Multiline:   true,
-							Placeholder: "Describe the first task for this workspace's agent...",
-							Label:       "Initial prompt",
-						}),
+					core.Show{
+						When: func() bool { return effectiveLaunch() == launchChat },
+						Then: func(cx *core.Scope) core.Node {
+							return core.Group{
+								modalField(cx, func() string { return locales.ComposerProvider(cx) }, "",
+									ui.Select[string]{
+										TestID: "new-ws-provider",
+										Value:  providerVal.Get,
+										OnChange: func(v string) {
+											providerVal.Set(v)
+										},
+										OptionsFunc: func() []ui.Option[string] {
+											provs := app.Providers.Get()
+											if len(provs) == 0 {
+												return []ui.Option[string]{{Value: "demo", Label: "Kaji Demo Agent"}}
+											}
+											out := make([]ui.Option[string], 0, len(provs))
+											for _, p := range provs {
+												lbl := p.Label
+												if lbl == "" {
+													lbl = p.Provider
+												}
+												if p.Status == protocol.ProviderStatusReady {
+													lbl += " (Ready)"
+												}
+												out = append(out, ui.Option[string]{Value: p.Provider, Label: lbl})
+											}
+											return out
+										},
+									}),
+								modalField(cx, func() string { return "Initial prompt (optional)" }, "",
+									ui.Input{
+										TestID:      "new-ws-prompt",
+										Value:       promptVal.Get,
+										OnChange:    promptVal.Set,
+										Multiline:   true,
+										Placeholder: "Describe the first task for this workspace's agent...",
+										Label:       "Initial prompt",
+									}),
+							}
+						},
+					},
 				},
 			},
 		},

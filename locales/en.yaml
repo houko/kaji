@@ -780,3 +780,43 @@ gitIssueStartWorktree:
   message: Start Worktree
 gitChecksSendAgent:
   message: Send Failing Checks to Agent
+terminalAttentionFinished:
+  message: Terminal finished
+terminalAttentionNeedsInput:
+  message: Terminal needs input
+terminalStatusWorking:
+  message: Agent working
+terminalStatusFinished:
+  message: Agent finished
+terminalStatusNeedsInput:
+  message: Agent needs input
+terminalRename:
+  message: Rename terminal
+terminalName:
+  message: Terminal name
+terminalFind:
+  message: Find in terminal
+terminalFindPlaceholder:
+  message: Find
+terminalFindCount:
+  message: "{selected} of {total}"
+terminalFindNoMatches:
+  message: No matches
+terminalFindNext:
+  message: Next match
+terminalFindPrevious:
+  message: Previous match
+terminalFindClose:
+  message: Close find
+terminalNewFromProfile:
+  message: New terminal from profile
+newWsLaunch:
+  message: Launch
+newWsLaunchChat:
+  message: Chat agent
+newWsLaunchTerminal:
+  message: Blank terminal
+settingsTerminalHooks:
+  message: Terminal agent hooks
+settingsTerminalHooksDetail:
+  message: Status and notifications from Claude Code, Codex and OpenCode running in terminals. Installs hooks in their config files.

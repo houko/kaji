@@ -47,6 +47,7 @@ var Parameters = map[string][]string{
 	"AgentWorkingFor":     {"duration"},
 	"AgentWorkedFor":      {"duration"},
 	"ComposerQueuedCount": {"count"},
+	"TerminalFindCount":   {"selected", "total"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -58,6 +59,7 @@ type Translation struct {
 	AgentWorkingFor     func(duration string) string
 	AgentWorkedFor      func(duration string) string
 	ComposerQueuedCount func(count int) string
+	TerminalFindCount   func(selected string, total string) string
 }
 
 var supplied = map[string]Translation{}
@@ -451,6 +453,25 @@ const (
 	textGitIssuesEmpty
 	textGitIssueStartWorktree
 	textGitChecksSendAgent
+	textTerminalAttentionFinished
+	textTerminalAttentionNeedsInput
+	textTerminalStatusWorking
+	textTerminalStatusFinished
+	textTerminalStatusNeedsInput
+	textTerminalRename
+	textTerminalName
+	textTerminalFind
+	textTerminalFindPlaceholder
+	textTerminalFindNoMatches
+	textTerminalFindNext
+	textTerminalFindPrevious
+	textTerminalFindClose
+	textTerminalNewFromProfile
+	textNewWsLaunch
+	textNewWsLaunchChat
+	textNewWsLaunchTerminal
+	textSettingsTerminalHooks
+	textSettingsTerminalHooksDetail
 	numTexts
 )
 
@@ -844,6 +865,25 @@ var keyOfText = [numTexts]string{
 	"gitIssuesEmpty",
 	"gitIssueStartWorktree",
 	"gitChecksSendAgent",
+	"terminalAttentionFinished",
+	"terminalAttentionNeedsInput",
+	"terminalStatusWorking",
+	"terminalStatusFinished",
+	"terminalStatusNeedsInput",
+	"terminalRename",
+	"terminalName",
+	"terminalFind",
+	"terminalFindPlaceholder",
+	"terminalFindNoMatches",
+	"terminalFindNext",
+	"terminalFindPrevious",
+	"terminalFindClose",
+	"terminalNewFromProfile",
+	"newWsLaunch",
+	"newWsLaunchChat",
+	"newWsLaunchTerminal",
+	"settingsTerminalHooks",
+	"settingsTerminalHooksDetail",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1234,7 +1274,26 @@ var textsEn = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"No open GitHub issues loaded (requires gh CLI in a GitHub repo)"+
 	"Start Worktree"+
-	"Send Failing Checks to Agent",
+	"Send Failing Checks to Agent"+
+	"Terminal finished"+
+	"Terminal needs input"+
+	"Agent working"+
+	"Agent finished"+
+	"Agent needs input"+
+	"Rename terminal"+
+	"Terminal name"+
+	"Find in terminal"+
+	"Find"+
+	"No matches"+
+	"Next match"+
+	"Previous match"+
+	"Close find"+
+	"New terminal from profile"+
+	"Launch"+
+	"Chat agent"+
+	"Blank terminal"+
+	"Terminal agent hooks"+
+	"Status and notifications from Claude Code, Codex and OpenCode running in terminals. Installs hooks in their config files.",
 	[]uint16{
 		4,
 		7,
@@ -1623,6 +1682,25 @@ var textsEn = i18n.NewTexts(""+
 		63,
 		14,
 		28,
+		17,
+		20,
+		13,
+		14,
+		17,
+		15,
+		13,
+		16,
+		4,
+		10,
+		10,
+		14,
+		10,
+		25,
+		6,
+		10,
+		14,
+		20,
+		121,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2013,7 +2091,26 @@ var textsJa = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"GitHub Issue が読み込まれていません（GitHub リポジトリと gh CLI が必要です）"+
 	"Worktree 作成"+
-	"失敗チェックをエージェントに送信",
+	"失敗チェックをエージェントに送信"+
+	"ターミナルが完了しました"+
+	"ターミナルが入力を待っています"+
+	"エージェント実行中"+
+	"エージェント完了"+
+	"エージェントが入力待ち"+
+	"ターミナル名を変更"+
+	"ターミナル名"+
+	"ターミナル内を検索"+
+	"検索"+
+	"一致なし"+
+	"次の一致"+
+	"前の一致"+
+	"検索を閉じる"+
+	"プロファイルから新規ターミナル"+
+	"起動"+
+	"チャットエージェント"+
+	"空のターミナル"+
+	"ターミナルエージェントフック"+
+	"ターミナルで動く Claude Code・Codex・OpenCode の状態と通知を表示します。各設定ファイルにフックをインストールします。",
 	[]uint16{
 		4,
 		9,
@@ -2402,6 +2499,25 @@ var textsJa = i18n.NewTexts(""+
 		100,
 		15,
 		48,
+		36,
+		45,
+		27,
+		24,
+		33,
+		27,
+		18,
+		27,
+		6,
+		12,
+		12,
+		12,
+		18,
+		45,
+		6,
+		30,
+		21,
+		42,
+		161,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -2792,7 +2908,26 @@ var textsZhHans = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"暂无已加载的 GitHub Issues（需在 GitHub 仓库中安装 gh CLI）"+
 	"创建 Worktree"+
-	"将失败检查交给智能体修复",
+	"将失败检查交给智能体修复"+
+	"终端已完成"+
+	"终端等待输入"+
+	"智能体运行中"+
+	"智能体已完成"+
+	"智能体等待输入"+
+	"重命名终端"+
+	"终端名称"+
+	"在终端中查找"+
+	"查找"+
+	"无匹配"+
+	"下一个匹配"+
+	"上一个匹配"+
+	"关闭查找"+
+	"从配置新建终端"+
+	"启动"+
+	"对话智能体"+
+	"空白终端"+
+	"终端智能体钩子"+
+	"显示终端中运行的 Claude Code、Codex 和 OpenCode 的状态并发送通知。会在它们的配置文件中安装钩子。",
 	[]uint16{
 		4,
 		12,
@@ -3181,6 +3316,25 @@ var textsZhHans = i18n.NewTexts(""+
 		74,
 		15,
 		36,
+		15,
+		18,
+		18,
+		18,
+		21,
+		15,
+		12,
+		18,
+		6,
+		9,
+		15,
+		15,
+		12,
+		21,
+		6,
+		15,
+		12,
+		21,
+		130,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -3247,6 +3401,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ComposerQueuedCount != nil {
 		s.ComposerQueuedCount = t.ComposerQueuedCount
+	}
+	if t.TerminalFindCount != nil {
+		s.TerminalFindCount = t.TerminalFindCount
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -6078,3 +6235,170 @@ func GitChecksSendAgent(cx *core.Scope) string { return For(cx).GitChecksSendAge
 
 // GitChecksSendAgent is the package's GitChecksSendAgent in the language of msgs.
 func (msgs Messages) GitChecksSendAgent() string { return msgs.text(textGitChecksSendAgent) }
+
+// TerminalAttentionFinished says "Terminal finished"
+// in the language the app shows under cx.
+func TerminalAttentionFinished(cx *core.Scope) string { return For(cx).TerminalAttentionFinished() }
+
+// TerminalAttentionFinished is the package's TerminalAttentionFinished in the language of msgs.
+func (msgs Messages) TerminalAttentionFinished() string {
+	return msgs.text(textTerminalAttentionFinished)
+}
+
+// TerminalAttentionNeedsInput says "Terminal needs input"
+// in the language the app shows under cx.
+func TerminalAttentionNeedsInput(cx *core.Scope) string { return For(cx).TerminalAttentionNeedsInput() }
+
+// TerminalAttentionNeedsInput is the package's TerminalAttentionNeedsInput in the language of msgs.
+func (msgs Messages) TerminalAttentionNeedsInput() string {
+	return msgs.text(textTerminalAttentionNeedsInput)
+}
+
+// TerminalStatusWorking says "Agent working"
+// in the language the app shows under cx.
+func TerminalStatusWorking(cx *core.Scope) string { return For(cx).TerminalStatusWorking() }
+
+// TerminalStatusWorking is the package's TerminalStatusWorking in the language of msgs.
+func (msgs Messages) TerminalStatusWorking() string { return msgs.text(textTerminalStatusWorking) }
+
+// TerminalStatusFinished says "Agent finished"
+// in the language the app shows under cx.
+func TerminalStatusFinished(cx *core.Scope) string { return For(cx).TerminalStatusFinished() }
+
+// TerminalStatusFinished is the package's TerminalStatusFinished in the language of msgs.
+func (msgs Messages) TerminalStatusFinished() string { return msgs.text(textTerminalStatusFinished) }
+
+// TerminalStatusNeedsInput says "Agent needs input"
+// in the language the app shows under cx.
+func TerminalStatusNeedsInput(cx *core.Scope) string { return For(cx).TerminalStatusNeedsInput() }
+
+// TerminalStatusNeedsInput is the package's TerminalStatusNeedsInput in the language of msgs.
+func (msgs Messages) TerminalStatusNeedsInput() string {
+	return msgs.text(textTerminalStatusNeedsInput)
+}
+
+// TerminalRename says "Rename terminal"
+// in the language the app shows under cx.
+func TerminalRename(cx *core.Scope) string { return For(cx).TerminalRename() }
+
+// TerminalRename is the package's TerminalRename in the language of msgs.
+func (msgs Messages) TerminalRename() string { return msgs.text(textTerminalRename) }
+
+// TerminalName says "Terminal name"
+// in the language the app shows under cx.
+func TerminalName(cx *core.Scope) string { return For(cx).TerminalName() }
+
+// TerminalName is the package's TerminalName in the language of msgs.
+func (msgs Messages) TerminalName() string { return msgs.text(textTerminalName) }
+
+// TerminalFind says "Find in terminal"
+// in the language the app shows under cx.
+func TerminalFind(cx *core.Scope) string { return For(cx).TerminalFind() }
+
+// TerminalFind is the package's TerminalFind in the language of msgs.
+func (msgs Messages) TerminalFind() string { return msgs.text(textTerminalFind) }
+
+// TerminalFindPlaceholder says "Find"
+// in the language the app shows under cx.
+func TerminalFindPlaceholder(cx *core.Scope) string { return For(cx).TerminalFindPlaceholder() }
+
+// TerminalFindPlaceholder is the package's TerminalFindPlaceholder in the language of msgs.
+func (msgs Messages) TerminalFindPlaceholder() string { return msgs.text(textTerminalFindPlaceholder) }
+
+// TerminalFindCount says "{selected} of {total}"
+// in the language the app shows under cx.
+func TerminalFindCount(cx *core.Scope, selected string, total string) string {
+	return For(cx).TerminalFindCount(selected, total)
+}
+
+// TerminalFindCount is the package's TerminalFindCount in the language of msgs.
+func (msgs Messages) TerminalFindCount(selected string, total string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TerminalFindCount(selected, total))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].TerminalFindCount; f != nil {
+			return f(selected, total)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(selected) + " of " + msgs.arg(total)
+		case "ja":
+			return selected + " / " + total
+		case "zh-Hans":
+			return selected + " / " + total
+		}
+	}
+}
+
+// TerminalFindNoMatches says "No matches"
+// in the language the app shows under cx.
+func TerminalFindNoMatches(cx *core.Scope) string { return For(cx).TerminalFindNoMatches() }
+
+// TerminalFindNoMatches is the package's TerminalFindNoMatches in the language of msgs.
+func (msgs Messages) TerminalFindNoMatches() string { return msgs.text(textTerminalFindNoMatches) }
+
+// TerminalFindNext says "Next match"
+// in the language the app shows under cx.
+func TerminalFindNext(cx *core.Scope) string { return For(cx).TerminalFindNext() }
+
+// TerminalFindNext is the package's TerminalFindNext in the language of msgs.
+func (msgs Messages) TerminalFindNext() string { return msgs.text(textTerminalFindNext) }
+
+// TerminalFindPrevious says "Previous match"
+// in the language the app shows under cx.
+func TerminalFindPrevious(cx *core.Scope) string { return For(cx).TerminalFindPrevious() }
+
+// TerminalFindPrevious is the package's TerminalFindPrevious in the language of msgs.
+func (msgs Messages) TerminalFindPrevious() string { return msgs.text(textTerminalFindPrevious) }
+
+// TerminalFindClose says "Close find"
+// in the language the app shows under cx.
+func TerminalFindClose(cx *core.Scope) string { return For(cx).TerminalFindClose() }
+
+// TerminalFindClose is the package's TerminalFindClose in the language of msgs.
+func (msgs Messages) TerminalFindClose() string { return msgs.text(textTerminalFindClose) }
+
+// TerminalNewFromProfile says "New terminal from profile"
+// in the language the app shows under cx.
+func TerminalNewFromProfile(cx *core.Scope) string { return For(cx).TerminalNewFromProfile() }
+
+// TerminalNewFromProfile is the package's TerminalNewFromProfile in the language of msgs.
+func (msgs Messages) TerminalNewFromProfile() string { return msgs.text(textTerminalNewFromProfile) }
+
+// NewWsLaunch says "Launch"
+// in the language the app shows under cx.
+func NewWsLaunch(cx *core.Scope) string { return For(cx).NewWsLaunch() }
+
+// NewWsLaunch is the package's NewWsLaunch in the language of msgs.
+func (msgs Messages) NewWsLaunch() string { return msgs.text(textNewWsLaunch) }
+
+// NewWsLaunchChat says "Chat agent"
+// in the language the app shows under cx.
+func NewWsLaunchChat(cx *core.Scope) string { return For(cx).NewWsLaunchChat() }
+
+// NewWsLaunchChat is the package's NewWsLaunchChat in the language of msgs.
+func (msgs Messages) NewWsLaunchChat() string { return msgs.text(textNewWsLaunchChat) }
+
+// NewWsLaunchTerminal says "Blank terminal"
+// in the language the app shows under cx.
+func NewWsLaunchTerminal(cx *core.Scope) string { return For(cx).NewWsLaunchTerminal() }
+
+// NewWsLaunchTerminal is the package's NewWsLaunchTerminal in the language of msgs.
+func (msgs Messages) NewWsLaunchTerminal() string { return msgs.text(textNewWsLaunchTerminal) }
+
+// SettingsTerminalHooks says "Terminal agent hooks"
+// in the language the app shows under cx.
+func SettingsTerminalHooks(cx *core.Scope) string { return For(cx).SettingsTerminalHooks() }
+
+// SettingsTerminalHooks is the package's SettingsTerminalHooks in the language of msgs.
+func (msgs Messages) SettingsTerminalHooks() string { return msgs.text(textSettingsTerminalHooks) }
+
+// SettingsTerminalHooksDetail says "Status and notifications from Claude Code, Codex and OpenCode running in terminals. Installs hooks in their config files."
+// in the language the app shows under cx.
+func SettingsTerminalHooksDetail(cx *core.Scope) string { return For(cx).SettingsTerminalHooksDetail() }
+
+// SettingsTerminalHooksDetail is the package's SettingsTerminalHooksDetail in the language of msgs.
+func (msgs Messages) SettingsTerminalHooksDetail() string {
+	return msgs.text(textSettingsTerminalHooksDetail)
+}

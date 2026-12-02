@@ -778,3 +778,43 @@ gitIssueStartWorktree:
   message: Worktree 作成
 gitChecksSendAgent:
   message: 失敗チェックをエージェントに送信
+terminalAttentionFinished:
+  message: ターミナルが完了しました
+terminalAttentionNeedsInput:
+  message: ターミナルが入力を待っています
+terminalStatusWorking:
+  message: エージェント実行中
+terminalStatusFinished:
+  message: エージェント完了
+terminalStatusNeedsInput:
+  message: エージェントが入力待ち
+terminalRename:
+  message: ターミナル名を変更
+terminalName:
+  message: ターミナル名
+terminalFind:
+  message: ターミナル内を検索
+terminalFindPlaceholder:
+  message: 検索
+terminalFindCount:
+  message: "{selected} / {total}"
+terminalFindNoMatches:
+  message: 一致なし
+terminalFindNext:
+  message: 次の一致
+terminalFindPrevious:
+  message: 前の一致
+terminalFindClose:
+  message: 検索を閉じる
+terminalNewFromProfile:
+  message: プロファイルから新規ターミナル
+newWsLaunch:
+  message: 起動
+newWsLaunchChat:
+  message: チャットエージェント
+newWsLaunchTerminal:
+  message: 空のターミナル
+settingsTerminalHooks:
+  message: ターミナルエージェントフック
+settingsTerminalHooksDetail:
+  message: ターミナルで動く Claude Code・Codex・OpenCode の状態と通知を表示します。各設定ファイルにフックをインストールします。

@@ -19,15 +19,25 @@ import (
 func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	autoStartedWS := core.NewSignal(cx, "")
+	findOpen := core.NewSignal(cx, false)
+	renameOpen := core.NewSignal(cx, false)
+	renameDraft := core.NewSignal(cx, "")
 
 	// Automatically attach an existing terminal or launch a fresh shell when entering a workspace's Terminal pane.
 	cx.Effect(func() {
 		ws := app.SelectedWorkspace()
-		terms := app.Terminals.Get()
+		allTerms := app.Terminals.Get()
 		activeID := app.ActiveTerminalID.Get()
 		cx.Untrack(func() {
 			if ws == nil {
 				return
+			}
+			// Terminals of the workspace shown before the list reloads are not this workspace's.
+			terms := make([]protocol.TerminalInfo, 0, len(allTerms))
+			for _, t := range allTerms {
+				if t.WorkspaceID == "" || t.WorkspaceID == ws.ID {
+					terms = append(terms, t)
+				}
 			}
 			if len(terms) > 0 {
 				target := terms[0]
@@ -46,9 +56,17 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) co
 			}
 			if autoStartedWS.GetUntracked() != ws.ID {
 				autoStartedWS.Set(ws.ID)
-				app.CreateAndAttachTerminal()
+				// A workspace created with a terminal launch target starts that profile's terminal.
+				profileID, _ := app.TakeTerminalLaunchProfile()
+				app.CreateAndAttachTerminalWithProfile(profileID)
 			}
 		})
+	})
+
+	// Looking at a terminal clears its finished or needs-input attention.
+	cx.Effect(func() {
+		id := app.ActiveTerminalID.Get()
+		cx.Untrack(func() { app.FocusTerminal(id) })
 	})
 
 	sendKeys := func(seq []byte) {
@@ -152,8 +170,9 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) co
 													return core.Style{BorderColor: colors.Line(), Color: colors.Muted()}
 												},
 												Children: []core.Node{
+													terminalActivityDot(cx, item),
 													ui.Icon(lucide.Terminal, 12, ui.Inherited),
-													core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 1, Style: core.Style{FontSize: 12}},
+													core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 1, Style: core.Style{FontSize: 12, MaxWidth: core.Pt(200)}},
 												},
 											}
 										}),
@@ -165,6 +184,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) co
 										Size:     ui.SizeSmall,
 										OnPress:  func() { app.CreateAndAttachTerminal() },
 									},
+									terminalProfileMenu(cx, app),
 								},
 							},
 						},
@@ -193,6 +213,34 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) co
 							core.Show{
 								When: func() bool { return app.ActiveTerminalID.Get() != "" },
 								Then: func(cx *core.Scope) core.Node {
+									return core.Group{
+										ui.IconButton{
+											TestID:    "btn-terminal-find",
+											Icon:      lucide.Search,
+											LabelFunc: func() string { return locales.TerminalFind(cx) },
+											Selected:  findOpen.Get,
+											OnPress:   func() { findOpen.Set(!findOpen.GetUntracked()) },
+										},
+										ui.IconButton{
+											TestID:    "btn-terminal-rename",
+											Icon:      lucide.Pencil,
+											LabelFunc: func() string { return locales.TerminalRename(cx) },
+											OnPress: func() {
+												tid := app.ActiveTerminalID.GetUntracked()
+												for _, t := range app.Terminals.GetUntracked() {
+													if t.ID == tid {
+														renameDraft.Set(t.Title)
+													}
+												}
+												renameOpen.Set(true)
+											},
+										},
+									}
+								},
+							},
+							core.Show{
+								When: func() bool { return app.ActiveTerminalID.Get() != "" },
+								Then: func(cx *core.Scope) core.Node {
 									return ui.IconButton{
 										TestID:    "btn-kill-terminal",
 										Icon:      lucide.Trash,
@@ -213,9 +261,23 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) co
 				},
 			},
 
+			core.Show{
+				When: func() bool { return findOpen.Get() && app.ActiveTerminalID.Get() != "" },
+				Then: func(cx *core.Scope) core.Node { return terminalFindBar(cx, app, findOpen) },
+			},
+			terminalRenameDialog(cx, app, renameOpen, renameDraft),
+
 			// Terminal viewport (single or Orca-style side-by-side split grid)
 			core.View{
-				Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+				TestID: "terminal-viewport",
+				Style:  core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+				// Dropped files type their quoted paths into the active terminal (Paseo's terminal file drop).
+				OnFileDrop: func(uris []string) {
+					text := droppedPathsText(uris)
+					if lt := app.LiveTerminal(app.ActiveTerminalID.GetUntracked()); lt != nil && lt.Session != nil && text != "" {
+						lt.Session.Paste(text)
+					}
+				},
 				Children: []core.Node{
 					core.View{
 						Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
