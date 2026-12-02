@@ -778,3 +778,55 @@ gitIssueStartWorktree:
   message: Worktree 作成
 gitChecksSendAgent:
   message: 失敗チェックをエージェントに送信
+pluginsSourcePlaceholder:
+  message: "ディレクトリ、git:owner/repo、Git URL、または npm:パッケージ"
+pluginsSourceLabel:
+  message: "プラグインのソース"
+pluginsGlobalTitle:
+  message: "インストール済みプラグインを実行"
+pluginsGlobalDetail:
+  message: "インストール済みプラグインは信頼済みでサンドボックス化されていないコードとして、デーモンのホスト上で実行されます。"
+pluginsInstalledSection:
+  message: "インストール済み"
+pluginsBuiltinSection:
+  message: "組み込み"
+pluginsStatusRunning:
+  message: "実行中"
+pluginsStatusStarting:
+  message: "起動中"
+pluginsStatusFailed:
+  message: "失敗"
+pluginsStatusStopped:
+  message: "停止"
+pluginsStatusOff:
+  message: "オフ"
+pluginsDetails:
+  message: "詳細"
+pluginsReload:
+  message: "再読み込み"
+pluginsReloaded:
+  message: "プラグインを再読み込みしました"
+pluginsInstalledToast:
+  message: "プラグインをインストールしました"
+pluginsLogs:
+  message: "最近の出力"
+pluginsLogsEmpty:
+  message: "まだ出力はありません"
+pluginsCheckUpdates:
+  message: "アップデートを確認"
+pluginsApplyUpdate:
+  message: "アップデート"
+pluginsUpToDate:
+  message: "最新です"
+pluginsUpdateAvailable:
+  message: "アップデートがあります"
+pluginsUpdated:
+  message: "プラグインを更新しました"
+pluginsUpdateUnsupported:
+  message: "アップデートできるのは Git と npm のソースのみです"
+pluginsColorTheme:
+  message: "カラーテーマ"
+pluginsColorThemeDefault:
+  message: "デフォルト"
+pluginsActions:
+  message: "アクション"

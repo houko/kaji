@@ -109,6 +109,7 @@ type AppState struct {
 
 	// Preferences (persisted via NSGo Storage)
 	AppearancePref  *core.Persisted[string] // "system" | "light" | "dark"
+	PluginTheme     *core.Persisted[string] // "" | "<pluginId>/<themeId>"
 	LanguagePref    *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
 	InterfaceSize   *core.Persisted[int]
 	CodeSize        *core.Persisted[int]
@@ -266,6 +267,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		Toasts:              ui.NewToaster(cx),
 		opts:                opts,
 		AppearancePref:      core.NewPersisted(cx, "kaji.appearance", "system", core.PersistOptions{}),
+		PluginTheme:         core.NewPersisted(cx, "kaji.pluginTheme", "", core.PersistOptions{}),
 		LanguagePref:        core.NewPersisted(cx, "kaji.language", "", core.PersistOptions{}),
 		InterfaceSize:       core.NewPersisted(cx, "kaji.interfaceSize", 14, core.PersistOptions{}),
 		CodeSize:            core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
@@ -609,6 +611,12 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 					s.ActivePane.Set(PaneBrowser)
 				}
 			})
+		},
+		OnPluginsChanged: func(list []protocol.PluginManifest) {
+			s.Scope.Post(func() { s.Plugins.Set(list) })
+		},
+		OnPluginNotification: func(n protocol.PluginNotification) {
+			s.Scope.Post(func() { s.Toasts.Show(ui.ToastContent{Title: n.Title, Description: n.Body}) })
 		},
 		OnDisconnect: func(err error) {
 			s.Scope.Post(func() {

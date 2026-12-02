@@ -61,6 +61,9 @@ func (h pluginHost) PluginContributionsChanged() {
 	if h.d.providers != nil && h.d.agents != nil {
 		h.d.plugins.SyncProviders(h.d.providers, h.d.cfgMgr.Config())
 	}
+	if list, err := h.d.plugins.List(); err == nil {
+		h.d.broadcastSessionEvent(protocol.MsgPluginListChangedEvent, list)
+	}
 }
 
 // agentPluginHooks adapts agent lifecycle positions to plugin hooks.
@@ -138,7 +141,7 @@ func (h agentPluginHooks) Archived(snap protocol.AgentSnapshot) {
 // initPluginRuntime wires the plugin manager into the daemon before any client connects.
 func (d *Daemon) initPluginRuntime() {
 	d.plugins.Configure(d.cfgMgr.HomeDir(), pluginHost{d: d})
-	d.plugins.SetGlobalEnabled(d.cfgMgr.Config().PluginsEnabled)
+	d.plugins.InitGlobalEnabled(d.cfgMgr.Config().PluginsEnabled)
 	d.agents.SetLifecycleHooks(agentPluginHooks{d: d})
 	d.usage.SetExternalSources(d.plugins.UsageSnapshots)
 	d.tunnels.SetExternalProviders(func() []tunnels.ExternalProvider {

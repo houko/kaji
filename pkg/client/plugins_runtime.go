@@ -108,6 +108,13 @@ func (c *Client) dispatchPluginEvent(sm protocol.SessionMessage) {
 				c.handlers.OnPluginRPCEvent(ev)
 			}
 		}
+	case protocol.MsgPluginListChangedEvent:
+		if c.handlers.OnPluginsChanged != nil {
+			var list []protocol.PluginManifest
+			if json.Unmarshal(sm.Data, &list) == nil {
+				c.handlers.OnPluginsChanged(list)
+			}
+		}
 	case protocol.MsgPluginRPCClosedEvent:
 		if c.handlers.OnPluginRPCClosed != nil {
 			var ev protocol.PluginRPCClosedPayload

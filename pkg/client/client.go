@@ -46,6 +46,7 @@ type EventHandlers struct {
 	OnPluginNotification func(protocol.PluginNotification)
 	OnPluginRPCEvent     func(protocol.PluginRPCEventPayload)
 	OnPluginRPCClosed    func(protocol.PluginRPCClosedPayload)
+	OnPluginsChanged     func([]protocol.PluginManifest)
 }
 
 type pendingRPC struct {
@@ -472,7 +473,7 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 				c.handlers.OnBrowserCommand(cmd)
 			}
 		}
-	case protocol.MsgPluginNotificationEvent, protocol.MsgPluginRPCEvent, protocol.MsgPluginRPCClosedEvent:
+	case protocol.MsgPluginNotificationEvent, protocol.MsgPluginRPCEvent, protocol.MsgPluginRPCClosedEvent, protocol.MsgPluginListChangedEvent:
 		c.dispatchPluginEvent(sm)
 	}
 }

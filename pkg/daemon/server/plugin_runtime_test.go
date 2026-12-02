@@ -104,7 +104,7 @@ func TestDaemonPluginRuntimeRPCs(t *testing.T) {
 	}
 
 	logs, err := cl.PluginLogs(ctx, "placement", 0)
-	if err != nil || len(logs) == 0 || !strings.Contains(logs[0].Text, "installed from") {
+	if err != nil || len(logs) == 0 || !strings.Contains(logs[0].Text, "installed (directory)") {
 		t.Fatalf("unexpected logs: %+v %v", logs, err)
 	}
 	if _, err := cl.SubscribePluginRPC(ctx, "placement", "ticks", nil); err == nil || !strings.Contains(err.Error(), "not running") {

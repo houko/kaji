@@ -24,6 +24,7 @@ const (
 	MsgPluginRPCEvent           = "plugin.rpc.event"
 	MsgPluginRPCClosedEvent     = "plugin.rpc.closed"
 	MsgPluginNotificationEvent  = "plugin.notification"
+	MsgPluginListChangedEvent   = "plugin.list.changed"
 	MsgPluginGlobalSetReq       = "plugin.global.set.request"
 	MsgPluginGlobalSetResp      = "plugin.global.set.response"
 	MsgAgentTimelineAppendReq   = "agent.timeline.append.request"

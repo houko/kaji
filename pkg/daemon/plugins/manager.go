@@ -71,6 +71,13 @@ func (m *Manager) GlobalEnabled() bool {
 	return m.global
 }
 
+// InitGlobalEnabled records the configured pluginsEnabled value at startup without starting anything; StartAll starts the plugins.
+func (m *Manager) InitGlobalEnabled(enabled bool) {
+	m.mu.Lock()
+	m.global = enabled
+	m.mu.Unlock()
+}
+
 // SetGlobalEnabled applies the global pluginsEnabled switch: enabling starts every enabled installed plugin, disabling tears them all down. Built-in plugins are unaffected.
 func (m *Manager) SetGlobalEnabled(enabled bool) {
 	m.mu.Lock()
@@ -244,7 +251,7 @@ func (m *Manager) installDirectory(dir, idOverride string, inst *protocol.Plugin
 	if err := m.store.SavePlugin(manifest); err != nil {
 		return protocol.PluginManifest{}, err
 	}
-	m.logRing(manifest.ID).add("kaji", "installed from "+abs)
+	m.logRing(manifest.ID).add("kaji", "installed ("+manifest.Source+")")
 	if m.active(manifest) {
 		_ = m.startPlugin(manifest)
 	}
