@@ -157,6 +157,14 @@ func (w *workspaceWatcher) setup(wr *watchedRoot) {
 			wr.canary, wr.canaryPath = "", ""
 			w.markDegradedLocked(wr)
 			w.mu.Unlock()
+			return
+		}
+		// Close may have swept canaries before this one reached the disk.
+		w.mu.Lock()
+		closed := w.closed
+		w.mu.Unlock()
+		if closed {
+			_ = os.Remove(canaryPath)
 		}
 	}
 }

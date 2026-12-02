@@ -80,21 +80,28 @@ func (o *Observer) Subscribe(root, rel string, listener func(protocol.FileVersio
 		return protocol.FileVersion{}, nil, errors.New("file observer closed")
 	}
 	obs := o.observed[target]
+	stale := false
 	if obs == nil {
 		obs = &observedFile{
-			target:    target,
-			root:      root,
-			rel:       rel,
-			listeners: make(map[uint64]func(protocol.FileVersion)),
+			target:      target,
+			root:        root,
+			rel:         rel,
+			listeners:   make(map[uint64]func(protocol.FileVersion)),
+			fingerprint: versionFingerprint(initial),
 		}
 		o.observed[target] = obs
 		o.startWatchingLocked(obs)
+	} else {
+		// Existing listeners are tracked by obs.fingerprint; overwriting it with this newer read would swallow a change they have not been told about yet, so let a restat deliver it to everyone instead.
+		stale = versionFingerprint(initial) != obs.fingerprint
 	}
-	obs.fingerprint = versionFingerprint(initial)
 	o.nextID++
 	id := o.nextID
 	obs.listeners[id] = listener
 	o.mu.Unlock()
+	if stale {
+		o.scheduleRestat(obs)
+	}
 
 	var once sync.Once
 	return initial, func() {
@@ -189,7 +196,7 @@ func (o *Observer) loop(w *fsnotify.Watcher) {
 			if !ok {
 				return
 			}
-			o.handleEvent(ev.Name)
+			o.handleEvent(ev)
 		case _, ok := <-w.Errors:
 			if !ok {
 				return
@@ -208,14 +215,14 @@ func (o *Observer) loop(w *fsnotify.Watcher) {
 	}
 }
 
-func (o *Observer) handleEvent(name string) {
-	clean := filepath.Clean(name)
+func (o *Observer) handleEvent(ev fsnotify.Event) {
+	clean := filepath.Clean(ev.Name)
 	o.mu.Lock()
 	var hits []*observedFile
 	if obs := o.observed[clean]; obs != nil {
 		hits = append(hits, obs)
 	}
-	if o.dirs[clean] > 0 {
+	if o.dirs[clean] > 0 && ev.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
 		// The watched directory itself was removed or renamed: every file in it may be gone, and the watch is dead, so poll until the files come back.
 		for _, obs := range o.observed {
 			if obs.watchedDir == clean {
@@ -263,7 +270,17 @@ func (o *Observer) restat(obs *observedFile) {
 	fp := versionFingerprint(version)
 
 	o.mu.Lock()
-	if o.closed || o.observed[obs.target] != obs || fp == obs.fingerprint {
+	if o.closed || o.observed[obs.target] != obs {
+		o.mu.Unlock()
+		return
+	}
+	// A polled file whose directory exists again goes back to native watching, even when its content came back unchanged (a directory renamed away and back keeps mtimes).
+	if obs.pollStop != nil && obs.watchedDir == "" && o.watcher != nil && version.Status == protocol.FileVersionReady {
+		close(obs.pollStop)
+		obs.pollStop = nil
+		o.startWatchingLocked(obs)
+	}
+	if fp == obs.fingerprint {
 		o.mu.Unlock()
 		return
 	}
@@ -271,12 +288,6 @@ func (o *Observer) restat(obs *observedFile) {
 	listeners := make([]func(protocol.FileVersion), 0, len(obs.listeners))
 	for _, l := range obs.listeners {
 		listeners = append(listeners, l)
-	}
-	// A polled file whose directory exists again goes back to native watching.
-	if obs.pollStop != nil && obs.watchedDir == "" && o.watcher != nil && version.Status == protocol.FileVersionReady {
-		close(obs.pollStop)
-		obs.pollStop = nil
-		o.startWatchingLocked(obs)
 	}
 	o.mu.Unlock()
 

@@ -16,6 +16,8 @@ const directoryMaxTombstones = 5000
 
 // directorySync sequences the daemon directory (projects, workspaces, agents) with one epoch and a shared monotonic sequence (Paseo VersionedCollection). Each sync reconciles the collections against the live store, so a value's sequence advances only when its content changed, and removals become tombstones.
 type directorySync struct {
+	// fetchMu serializes list-then-reconcile, so a request that listed the store earlier can never reconcile after a later one and roll values back.
+	fetchMu    sync.Mutex
 	mu         sync.Mutex
 	epoch      string
 	seq        int64
@@ -161,6 +163,9 @@ func (ds *directorySync) read(cursor *protocol.DirectoryCursor, projects []proto
 
 // directoryChanges answers directory.changes from the live store and agent manager.
 func (d *Daemon) directoryChanges(req protocol.DirectoryChangesRequest) (protocol.DirectoryChangesResponse, error) {
+	d.dirSyncOnce.Do(func() { d.dirSync = newDirectorySync() })
+	d.dirSync.fetchMu.Lock()
+	defer d.dirSync.fetchMu.Unlock()
 	projects, err := d.store.ListProjects()
 	if err != nil {
 		return protocol.DirectoryChangesResponse{}, err
@@ -170,6 +175,5 @@ func (d *Daemon) directoryChanges(req protocol.DirectoryChangesRequest) (protoco
 		return protocol.DirectoryChangesResponse{}, err
 	}
 	agents := d.agents.List("", false)
-	d.dirSyncOnce.Do(func() { d.dirSync = newDirectorySync() })
 	return d.dirSync.read(req.Cursor, projects, workspaces, agents), nil
 }

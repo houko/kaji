@@ -296,70 +296,81 @@ func (s *Service) Duplicate(root, rel string) (string, error) {
 		}
 	}
 	base := strings.TrimSuffix(name, ext)
-	var target string
 	for n := 1; ; n++ {
 		suffix := " copy"
 		if n > 1 {
 			suffix = fmt.Sprintf(" copy %d", n)
 		}
-		target = filepath.Join(filepath.Dir(src), base+suffix+ext)
-		if _, err := os.Lstat(target); errors.Is(err, fs.ErrNotExist) {
-			break
-		} else if err != nil {
+		target := filepath.Join(filepath.Dir(src), base+suffix+ext)
+		if _, err := os.Lstat(target); err == nil {
+			continue
+		} else if !errors.Is(err, fs.ErrNotExist) {
 			return "", err
 		}
-	}
-	if err := copyEntry(src, target); err != nil {
+		created, err := copyEntry(src, target)
+		if err == nil {
+			return relativeTo(root, target), nil
+		}
+		if !created {
+			// Something else claimed this name between the check and the create: try the next one, and never remove an entry this call did not create.
+			if errors.Is(err, fs.ErrExist) {
+				continue
+			}
+			return "", err
+		}
 		_ = os.RemoveAll(target)
 		return "", err
 	}
-	return relativeTo(root, target), nil
 }
 
-func copyEntry(src, dst string) error {
+// copyEntry copies src to dst, reporting whether dst itself was created so a failed copy only cleans up what it made.
+func copyEntry(src, dst string) (bool, error) {
 	info, err := os.Lstat(src)
 	if err != nil {
-		return err
+		return false, err
 	}
 	switch {
 	case info.Mode()&os.ModeSymlink != 0:
 		link, err := os.Readlink(src)
 		if err != nil {
-			return err
+			return false, err
 		}
-		return os.Symlink(link, dst)
+		if err := os.Symlink(link, dst); err != nil {
+			return false, err
+		}
+		return true, nil
 	case info.IsDir():
 		if err := os.Mkdir(dst, info.Mode().Perm()); err != nil {
-			return err
+			return false, err
 		}
 		entries, err := os.ReadDir(src)
 		if err != nil {
-			return err
+			return true, err
 		}
 		for _, e := range entries {
-			if err := copyEntry(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())); err != nil {
-				return err
+			if _, err := copyEntry(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())); err != nil {
+				return true, err
 			}
 		}
 	default:
 		in, err := os.Open(src)
 		if err != nil {
-			return err
+			return false, err
 		}
 		defer in.Close()
 		out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
 		if err != nil {
-			return err
+			return false, err
 		}
 		if _, err := io.Copy(out, in); err != nil {
 			_ = out.Close()
-			return err
+			return true, err
 		}
 		if err := out.Close(); err != nil {
-			return err
+			return true, err
 		}
 	}
-	return os.Chtimes(dst, info.ModTime(), info.ModTime())
+	return true, os.Chtimes(dst, info.ModTime(), info.ModTime())
 }
 
 func relativeTo(root, full string) string {

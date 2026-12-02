@@ -154,6 +154,9 @@ func (s *AppState) loadImageData(cl *client.Client, cwd, path string) {
 			return
 		}
 		s.Scope.Post(func() {
+			if !s.workspaceSelected(cwd) {
+				return
+			}
 			s.updateOpenTab(path, func(t *OpenFileTab) { t.ImageData = data })
 		})
 	}()
@@ -241,12 +244,23 @@ func (s *AppState) applyFileVersion(path string, v protocol.FileVersion) {
 			s.updateOpenTab(path, func(t *OpenFileTab) { t.DiskState, t.DiskRevision = DiskChanged, v.Revision })
 			return
 		}
-		s.ReloadOpenFile(path)
+		s.reloadOpenFile(path, true)
 	}
+}
+
+// workspaceSelected reports whether cwd is still the selected workspace, so async results for a workspace the user left never land in a same-named tab of the new one.
+func (s *AppState) workspaceSelected(cwd string) bool {
+	ws := s.SelectedWorkspace()
+	return ws != nil && filepath.Clean(ws.Cwd) == filepath.Clean(cwd)
 }
 
 // ReloadOpenFile replaces a tab's buffer with the file on disk, discarding local edits.
 func (s *AppState) ReloadOpenFile(path string) {
+	s.reloadOpenFile(path, false)
+}
+
+// reloadOpenFile reads path from disk into its tab. With onlyIfClean (a live reload of an unedited tab), edits typed while the read was in flight are kept and the changed-on-disk banner is shown instead.
+func (s *AppState) reloadOpenFile(path string, onlyIfClean bool) {
 	cl := s.Client()
 	ws := s.SelectedWorkspace()
 	if cl == nil || ws == nil {
@@ -262,7 +276,16 @@ func (s *AppState) ReloadOpenFile(path string) {
 			return
 		}
 		s.Scope.Post(func() {
+			if !s.workspaceSelected(cwd) {
+				return
+			}
 			s.updateOpenTab(path, func(t *OpenFileTab) {
+				if onlyIfClean && t.Dirty() {
+					if res.Revision != t.Revision {
+						t.DiskState, t.DiskRevision = DiskChanged, res.Revision
+					}
+					return
+				}
 				sub := t.SubscriptionID
 				*t = openFileTabFrom(res)
 				t.Path = path
@@ -332,6 +355,9 @@ func (s *AppState) saveOpenFiles(paths []string, summary bool) {
 			j, res := j, res
 			if res.Status == protocol.FileSaveConflict {
 				s.Scope.Post(func() {
+					if !s.workspaceSelected(cwd) {
+						return
+					}
 					s.applyConflict(j.path, res.Version)
 					s.NotifyError(locales.FileSaveConflict(s.Scope, j.path))
 				})
@@ -339,11 +365,13 @@ func (s *AppState) saveOpenFiles(paths []string, summary bool) {
 			}
 			saved++
 			s.Scope.Post(func() {
-				s.updateOpenTab(j.path, func(t *OpenFileTab) {
-					t.Original = j.content
-					t.Revision = res.Version.Revision
-					t.DiskState, t.DiskRevision = "", ""
-				})
+				if s.workspaceSelected(cwd) {
+					s.updateOpenTab(j.path, func(t *OpenFileTab) {
+						t.Original = j.content
+						t.Revision = res.Version.Revision
+						t.DiskState, t.DiskRevision = "", ""
+					})
+				}
 				if !summary {
 					s.NotifyInfo("Saved " + j.path)
 				}

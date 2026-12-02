@@ -317,3 +317,31 @@ func TestObserverPollsWhenDirectoryMissing(t *testing.T) {
 		t.Fatal("subscribed outside the workspace")
 	}
 }
+
+func TestObserverLateSubscriberDoesNotSwallowChange(t *testing.T) {
+	root := t.TempDir()
+	svc := NewService()
+	defer svc.Close()
+	obs := svc.Observer()
+	// A long debounce keeps the change's restat pending while the second subscriber joins with the newer version.
+	obs.debounce = 400 * time.Millisecond
+	p := filepath.Join(root, "notes.md")
+	writeFile(t, p, "one\n")
+
+	var rec versionRecorder
+	initial, unsub, err := obs.Subscribe(root, "notes.md", rec.add)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsub()
+	writeFile(t, p, "two two\n")
+	late, unsub2, err := obs.Subscribe(root, "notes.md", func(protocol.FileVersion) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsub2()
+	if late.Revision == initial.Revision {
+		t.Fatal("late subscriber saw the old revision")
+	}
+	rec.waitFor(t, func(v protocol.FileVersion) bool { return v.Revision == late.Revision })
+}

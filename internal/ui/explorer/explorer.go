@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -141,12 +142,12 @@ func (v View) Render(cx *core.Scope) core.Node {
 	}, nil)
 
 	// Workspace-wide filter backed by the daemon's ranked search, debounced while typing.
-	var searchSeq uint64
+	// searchSeq is read from the debounce timer goroutine, so it is atomic.
+	var searchSeq atomic.Uint64
 	cx.Effect(func() {
 		q := strings.TrimSpace(filterQuery.Get())
 		cx.Untrack(func() {
-			searchSeq++
-			seq := searchSeq
+			seq := searchSeq.Add(1)
 			if q == "" {
 				searchResults.Set(nil)
 				searchedQuery.Set("")
@@ -159,11 +160,15 @@ func (v View) Render(cx *core.Scope) core.Node {
 			}
 			cwd := ws.Cwd
 			time.AfterFunc(150*time.Millisecond, func() {
+				// A newer keystroke superseded this query during the debounce: skip the workspace walk.
+				if seq != searchSeq.Load() {
+					return
+				}
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer cancel()
 				list, err := cl.SearchFiles(ctx, cwd, q, 100)
 				app.Scope.Post(func() {
-					if seq != searchSeq {
+					if seq != searchSeq.Load() {
 						return
 					}
 					if err != nil {
