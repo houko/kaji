@@ -244,6 +244,9 @@ func waitGone(mgr *config.Manager, inst Instance, timeout time.Duration) bool {
 	}
 }
 
+// Healthy reports whether a Kaji daemon answers /health on addr.
+func Healthy(addr string) bool { return probeHealth(addr, "", 400*time.Millisecond) }
+
 // probeHealth checks that /health on addr answers for serverID.
 func probeHealth(addr, serverID string, timeout time.Duration) bool {
 	if addr == "" {

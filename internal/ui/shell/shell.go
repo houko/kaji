@@ -1,6 +1,8 @@
 package shell
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -150,9 +152,14 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		})
 	})
 
-	// Handle incoming kaji://pair?... and paseo://pair?... deep links on desktop and mobile.
+	// Handle incoming kaji://pair?... and paseo://pair?... deep links, and agent links (kaji://h/<serverId>/agent/<agentId>) that wait until their agent loads.
+	app.WatchPendingAgentLinks(cx)
 	handleLinks := func(links []string) {
 		for _, u := range links {
+			if link := state.ParseAgentDeepLink(u); link != nil {
+				app.OpenAgentDeepLink(*link)
+				continue
+			}
 			if strings.Contains(u, "pair") {
 				if err := app.AddHostFromPairing(u, ""); err == nil {
 					app.NotifyInfo("Paired new host from link")
@@ -164,6 +171,18 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	}
 	desktop.OnOpenLinks(cx, handleLinks)
 	mobile.OnOpenLinks(cx, handleLinks)
+
+	// Folders opened from the Finder, the Dock, `kaji open` or the command line select (or create) their workspace.
+	desktop.OnOpenFiles(cx, func(paths []string) {
+		for _, p := range paths {
+			if dir := openProjectDir(p); dir != "" {
+				app.OpenProjectPath(dir)
+			}
+		}
+	})
+
+	// Background update checks once a day while automatic checks are on (Sparkle and WinSparkle keep their own schedule).
+	updater.CheckDaily(cx)
 
 	// Install native desktop application menu & system tray.
 	if desktop.IsAvailable(cx) {
@@ -367,4 +386,16 @@ func (r Root) Render(cx *core.Scope) core.Node {
 // TrayIcon returns a clean SVG icon for the desktop menu bar / system tray.
 func TrayIcon() *core.SVG {
 	return lucide.Terminal()
+}
+
+// openProjectDir returns the directory to open for a delivered path: the path itself when it is a directory, else its parent; empty when it no longer exists.
+func openProjectDir(p string) string {
+	info, err := os.Stat(p)
+	if err != nil {
+		return ""
+	}
+	if info.IsDir() {
+		return p
+	}
+	return filepath.Dir(p)
 }

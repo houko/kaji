@@ -47,6 +47,9 @@ var Parameters = map[string][]string{
 	"AgentWorkingFor":     {"duration"},
 	"AgentWorkedFor":      {"duration"},
 	"ComposerQueuedCount": {"count"},
+	"DaemonRunning":       {"pid"},
+	"CliInstalledAt":      {"path"},
+	"CliShellUpdated":     {"file"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -58,6 +61,9 @@ type Translation struct {
 	AgentWorkingFor     func(duration string) string
 	AgentWorkedFor      func(duration string) string
 	ComposerQueuedCount func(count int) string
+	DaemonRunning       func(pid string) string
+	CliInstalledAt      func(path string) string
+	CliShellUpdated     func(file string) string
 }
 
 var supplied = map[string]Translation{}
@@ -451,6 +457,40 @@ const (
 	textGitIssuesEmpty
 	textGitIssueStartWorktree
 	textGitChecksSendAgent
+	textDaemonStatus
+	textDaemonStopped
+	textDaemonModeEmbedded
+	textDaemonModeManaged
+	textDaemonModeExternal
+	textDaemonModeRemote
+	textDaemonRestart
+	textDaemonRestarting
+	textDaemonStop
+	textDaemonStart
+	textDaemonKeepRunning
+	textDaemonKeepRunningDetail
+	textDaemonManageBuiltIn
+	textDaemonManageBuiltInDetail
+	textDaemonLogs
+	textDaemonViewLogs
+	textDaemonLogsTitle
+	textDaemonLogsEmpty
+	textDaemonLogsRefresh
+	textDaemonLogsCopy
+	textDaemonLogsCopied
+	textDiagnosticsOpen
+	textDiagnosticsCopyDaemon
+	textDiagnosticsDaemonCopied
+	textCliToolTitle
+	textCliNotInstalled
+	textCliUnavailable
+	textCliInstall
+	textCliUninstall
+	textCliInstalledToast
+	textUpdateMode
+	textUpdateModeAutomatic
+	textUpdateModeNotify
+	textUpdateModeOff
 	numTexts
 )
 
@@ -844,6 +884,40 @@ var keyOfText = [numTexts]string{
 	"gitIssuesEmpty",
 	"gitIssueStartWorktree",
 	"gitChecksSendAgent",
+	"daemonStatus",
+	"daemonStopped",
+	"daemonModeEmbedded",
+	"daemonModeManaged",
+	"daemonModeExternal",
+	"daemonModeRemote",
+	"daemonRestart",
+	"daemonRestarting",
+	"daemonStop",
+	"daemonStart",
+	"daemonKeepRunning",
+	"daemonKeepRunningDetail",
+	"daemonManageBuiltIn",
+	"daemonManageBuiltInDetail",
+	"daemonLogs",
+	"daemonViewLogs",
+	"daemonLogsTitle",
+	"daemonLogsEmpty",
+	"daemonLogsRefresh",
+	"daemonLogsCopy",
+	"daemonLogsCopied",
+	"diagnosticsOpen",
+	"diagnosticsCopyDaemon",
+	"diagnosticsDaemonCopied",
+	"cliToolTitle",
+	"cliNotInstalled",
+	"cliUnavailable",
+	"cliInstall",
+	"cliUninstall",
+	"cliInstalledToast",
+	"updateMode",
+	"updateModeAutomatic",
+	"updateModeNotify",
+	"updateModeOff",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1234,7 +1308,41 @@ var textsEn = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"No open GitHub issues loaded (requires gh CLI in a GitHub repo)"+
 	"Start Worktree"+
-	"Send Failing Checks to Agent",
+	"Send Failing Checks to Agent"+
+	"Status"+
+	"Stopped"+
+	"In the app"+
+	"Managed by the app"+
+	"Started outside the app"+
+	"Remote host"+
+	"Restart"+
+	"Restarting…"+
+	"Stop"+
+	"Start"+
+	"Keep running after quit"+
+	"Agents keep working when Kaji is closed"+
+	"Manage built-in daemon"+
+	"Applies at next launch"+
+	"Logs"+
+	"View logs"+
+	"Daemon logs"+
+	"No log lines yet"+
+	"Refresh"+
+	"Copy"+
+	"Logs copied"+
+	"Open"+
+	"Copy daemon report"+
+	"Daemon report copied"+
+	"Command-line tool"+
+	"Not installed"+
+	"Not included in this build"+
+	"Install"+
+	"Uninstall"+
+	"kaji command installed"+
+	"Update mode"+
+	"Automatic"+
+	"Notify only"+
+	"Off",
 	[]uint16{
 		4,
 		7,
@@ -1623,6 +1731,40 @@ var textsEn = i18n.NewTexts(""+
 		63,
 		14,
 		28,
+		6,
+		7,
+		10,
+		18,
+		23,
+		11,
+		7,
+		13,
+		4,
+		5,
+		23,
+		39,
+		22,
+		22,
+		4,
+		9,
+		11,
+		16,
+		7,
+		4,
+		11,
+		4,
+		18,
+		20,
+		17,
+		13,
+		26,
+		7,
+		9,
+		22,
+		11,
+		9,
+		11,
+		3,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2013,7 +2155,41 @@ var textsJa = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"GitHub Issue が読み込まれていません（GitHub リポジトリと gh CLI が必要です）"+
 	"Worktree 作成"+
-	"失敗チェックをエージェントに送信",
+	"失敗チェックをエージェントに送信"+
+	"状態"+
+	"停止中"+
+	"アプリ内で実行"+
+	"アプリが管理"+
+	"アプリ外で起動"+
+	"リモートホスト"+
+	"再起動"+
+	"再起動中…"+
+	"停止"+
+	"起動"+
+	"終了後も実行を続ける"+
+	"Kaji を閉じてもエージェントが動き続けます"+
+	"内蔵デーモンを管理"+
+	"次回起動時に適用"+
+	"ログ"+
+	"ログを表示"+
+	"デーモンログ"+
+	"ログはまだありません"+
+	"更新"+
+	"コピー"+
+	"ログをコピーしました"+
+	"開く"+
+	"デーモンレポートをコピー"+
+	"デーモンレポートをコピーしました"+
+	"コマンドラインツール"+
+	"未インストール"+
+	"このビルドには含まれていません"+
+	"インストール"+
+	"アンインストール"+
+	"kaji コマンドをインストールしました"+
+	"更新モード"+
+	"自動"+
+	"通知のみ"+
+	"オフ",
 	[]uint16{
 		4,
 		9,
@@ -2402,6 +2578,40 @@ var textsJa = i18n.NewTexts(""+
 		100,
 		15,
 		48,
+		6,
+		9,
+		21,
+		18,
+		21,
+		21,
+		9,
+		15,
+		6,
+		6,
+		30,
+		59,
+		27,
+		24,
+		6,
+		15,
+		18,
+		30,
+		6,
+		9,
+		30,
+		6,
+		36,
+		48,
+		30,
+		21,
+		45,
+		18,
+		24,
+		50,
+		15,
+		6,
+		12,
+		6,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -2792,7 +3002,41 @@ var textsZhHans = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"暂无已加载的 GitHub Issues（需在 GitHub 仓库中安装 gh CLI）"+
 	"创建 Worktree"+
-	"将失败检查交给智能体修复",
+	"将失败检查交给智能体修复"+
+	"状态"+
+	"已停止"+
+	"在应用内运行"+
+	"由应用管理"+
+	"在应用外启动"+
+	"远程主机"+
+	"重启"+
+	"正在重启…"+
+	"停止"+
+	"启动"+
+	"退出后保持运行"+
+	"关闭 Kaji 后智能体继续工作"+
+	"管理内置守护进程"+
+	"下次启动时生效"+
+	"日志"+
+	"查看日志"+
+	"守护进程日志"+
+	"暂无日志"+
+	"刷新"+
+	"复制"+
+	"日志已复制"+
+	"打开"+
+	"复制守护进程报告"+
+	"守护进程报告已复制"+
+	"命令行工具"+
+	"未安装"+
+	"此版本未包含"+
+	"安装"+
+	"卸载"+
+	"已安装 kaji 命令"+
+	"更新方式"+
+	"自动"+
+	"仅提醒"+
+	"关闭",
 	[]uint16{
 		4,
 		12,
@@ -3181,6 +3425,40 @@ var textsZhHans = i18n.NewTexts(""+
 		74,
 		15,
 		36,
+		6,
+		9,
+		18,
+		15,
+		18,
+		12,
+		6,
+		15,
+		6,
+		6,
+		21,
+		36,
+		24,
+		21,
+		6,
+		12,
+		18,
+		12,
+		6,
+		6,
+		15,
+		6,
+		24,
+		27,
+		15,
+		9,
+		18,
+		6,
+		6,
+		21,
+		12,
+		6,
+		9,
+		6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -3247,6 +3525,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ComposerQueuedCount != nil {
 		s.ComposerQueuedCount = t.ComposerQueuedCount
+	}
+	if t.DaemonRunning != nil {
+		s.DaemonRunning = t.DaemonRunning
+	}
+	if t.CliInstalledAt != nil {
+		s.CliInstalledAt = t.CliInstalledAt
+	}
+	if t.CliShellUpdated != nil {
+		s.CliShellUpdated = t.CliShellUpdated
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -6078,3 +6365,315 @@ func GitChecksSendAgent(cx *core.Scope) string { return For(cx).GitChecksSendAge
 
 // GitChecksSendAgent is the package's GitChecksSendAgent in the language of msgs.
 func (msgs Messages) GitChecksSendAgent() string { return msgs.text(textGitChecksSendAgent) }
+
+// DaemonStatus says "Status"
+// in the language the app shows under cx.
+func DaemonStatus(cx *core.Scope) string { return For(cx).DaemonStatus() }
+
+// DaemonStatus is the package's DaemonStatus in the language of msgs.
+func (msgs Messages) DaemonStatus() string { return msgs.text(textDaemonStatus) }
+
+// DaemonRunning says "Running · PID {pid}"
+// in the language the app shows under cx.
+func DaemonRunning(cx *core.Scope, pid string) string { return For(cx).DaemonRunning(pid) }
+
+// DaemonRunning is the package's DaemonRunning in the language of msgs.
+func (msgs Messages) DaemonRunning(pid string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonRunning(pid))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonRunning; f != nil {
+			return f(pid)
+		}
+		switch lang {
+		case "", "en":
+			return "Running · PID " + msgs.arg(pid)
+		case "ja":
+			return "実行中 · PID " + pid
+		case "zh-Hans":
+			return "运行中 · PID " + pid
+		}
+	}
+}
+
+// DaemonStopped says "Stopped"
+// in the language the app shows under cx.
+func DaemonStopped(cx *core.Scope) string { return For(cx).DaemonStopped() }
+
+// DaemonStopped is the package's DaemonStopped in the language of msgs.
+func (msgs Messages) DaemonStopped() string { return msgs.text(textDaemonStopped) }
+
+// DaemonModeEmbedded says "In the app"
+// in the language the app shows under cx.
+func DaemonModeEmbedded(cx *core.Scope) string { return For(cx).DaemonModeEmbedded() }
+
+// DaemonModeEmbedded is the package's DaemonModeEmbedded in the language of msgs.
+func (msgs Messages) DaemonModeEmbedded() string { return msgs.text(textDaemonModeEmbedded) }
+
+// DaemonModeManaged says "Managed by the app"
+// in the language the app shows under cx.
+func DaemonModeManaged(cx *core.Scope) string { return For(cx).DaemonModeManaged() }
+
+// DaemonModeManaged is the package's DaemonModeManaged in the language of msgs.
+func (msgs Messages) DaemonModeManaged() string { return msgs.text(textDaemonModeManaged) }
+
+// DaemonModeExternal says "Started outside the app"
+// in the language the app shows under cx.
+func DaemonModeExternal(cx *core.Scope) string { return For(cx).DaemonModeExternal() }
+
+// DaemonModeExternal is the package's DaemonModeExternal in the language of msgs.
+func (msgs Messages) DaemonModeExternal() string { return msgs.text(textDaemonModeExternal) }
+
+// DaemonModeRemote says "Remote host"
+// in the language the app shows under cx.
+func DaemonModeRemote(cx *core.Scope) string { return For(cx).DaemonModeRemote() }
+
+// DaemonModeRemote is the package's DaemonModeRemote in the language of msgs.
+func (msgs Messages) DaemonModeRemote() string { return msgs.text(textDaemonModeRemote) }
+
+// DaemonRestart says "Restart"
+// in the language the app shows under cx.
+func DaemonRestart(cx *core.Scope) string { return For(cx).DaemonRestart() }
+
+// DaemonRestart is the package's DaemonRestart in the language of msgs.
+func (msgs Messages) DaemonRestart() string { return msgs.text(textDaemonRestart) }
+
+// DaemonRestarting says "Restarting…"
+// in the language the app shows under cx.
+func DaemonRestarting(cx *core.Scope) string { return For(cx).DaemonRestarting() }
+
+// DaemonRestarting is the package's DaemonRestarting in the language of msgs.
+func (msgs Messages) DaemonRestarting() string { return msgs.text(textDaemonRestarting) }
+
+// DaemonStop says "Stop"
+// in the language the app shows under cx.
+func DaemonStop(cx *core.Scope) string { return For(cx).DaemonStop() }
+
+// DaemonStop is the package's DaemonStop in the language of msgs.
+func (msgs Messages) DaemonStop() string { return msgs.text(textDaemonStop) }
+
+// DaemonStart says "Start"
+// in the language the app shows under cx.
+func DaemonStart(cx *core.Scope) string { return For(cx).DaemonStart() }
+
+// DaemonStart is the package's DaemonStart in the language of msgs.
+func (msgs Messages) DaemonStart() string { return msgs.text(textDaemonStart) }
+
+// DaemonKeepRunning says "Keep running after quit"
+// in the language the app shows under cx.
+func DaemonKeepRunning(cx *core.Scope) string { return For(cx).DaemonKeepRunning() }
+
+// DaemonKeepRunning is the package's DaemonKeepRunning in the language of msgs.
+func (msgs Messages) DaemonKeepRunning() string { return msgs.text(textDaemonKeepRunning) }
+
+// DaemonKeepRunningDetail says "Agents keep working when Kaji is closed"
+// in the language the app shows under cx.
+func DaemonKeepRunningDetail(cx *core.Scope) string { return For(cx).DaemonKeepRunningDetail() }
+
+// DaemonKeepRunningDetail is the package's DaemonKeepRunningDetail in the language of msgs.
+func (msgs Messages) DaemonKeepRunningDetail() string { return msgs.text(textDaemonKeepRunningDetail) }
+
+// DaemonManageBuiltIn says "Manage built-in daemon"
+// in the language the app shows under cx.
+func DaemonManageBuiltIn(cx *core.Scope) string { return For(cx).DaemonManageBuiltIn() }
+
+// DaemonManageBuiltIn is the package's DaemonManageBuiltIn in the language of msgs.
+func (msgs Messages) DaemonManageBuiltIn() string { return msgs.text(textDaemonManageBuiltIn) }
+
+// DaemonManageBuiltInDetail says "Applies at next launch"
+// in the language the app shows under cx.
+func DaemonManageBuiltInDetail(cx *core.Scope) string { return For(cx).DaemonManageBuiltInDetail() }
+
+// DaemonManageBuiltInDetail is the package's DaemonManageBuiltInDetail in the language of msgs.
+func (msgs Messages) DaemonManageBuiltInDetail() string {
+	return msgs.text(textDaemonManageBuiltInDetail)
+}
+
+// DaemonLogs says "Logs"
+// in the language the app shows under cx.
+func DaemonLogs(cx *core.Scope) string { return For(cx).DaemonLogs() }
+
+// DaemonLogs is the package's DaemonLogs in the language of msgs.
+func (msgs Messages) DaemonLogs() string { return msgs.text(textDaemonLogs) }
+
+// DaemonViewLogs says "View logs"
+// in the language the app shows under cx.
+func DaemonViewLogs(cx *core.Scope) string { return For(cx).DaemonViewLogs() }
+
+// DaemonViewLogs is the package's DaemonViewLogs in the language of msgs.
+func (msgs Messages) DaemonViewLogs() string { return msgs.text(textDaemonViewLogs) }
+
+// DaemonLogsTitle says "Daemon logs"
+// in the language the app shows under cx.
+func DaemonLogsTitle(cx *core.Scope) string { return For(cx).DaemonLogsTitle() }
+
+// DaemonLogsTitle is the package's DaemonLogsTitle in the language of msgs.
+func (msgs Messages) DaemonLogsTitle() string { return msgs.text(textDaemonLogsTitle) }
+
+// DaemonLogsEmpty says "No log lines yet"
+// in the language the app shows under cx.
+func DaemonLogsEmpty(cx *core.Scope) string { return For(cx).DaemonLogsEmpty() }
+
+// DaemonLogsEmpty is the package's DaemonLogsEmpty in the language of msgs.
+func (msgs Messages) DaemonLogsEmpty() string { return msgs.text(textDaemonLogsEmpty) }
+
+// DaemonLogsRefresh says "Refresh"
+// in the language the app shows under cx.
+func DaemonLogsRefresh(cx *core.Scope) string { return For(cx).DaemonLogsRefresh() }
+
+// DaemonLogsRefresh is the package's DaemonLogsRefresh in the language of msgs.
+func (msgs Messages) DaemonLogsRefresh() string { return msgs.text(textDaemonLogsRefresh) }
+
+// DaemonLogsCopy says "Copy"
+// in the language the app shows under cx.
+func DaemonLogsCopy(cx *core.Scope) string { return For(cx).DaemonLogsCopy() }
+
+// DaemonLogsCopy is the package's DaemonLogsCopy in the language of msgs.
+func (msgs Messages) DaemonLogsCopy() string { return msgs.text(textDaemonLogsCopy) }
+
+// DaemonLogsCopied says "Logs copied"
+// in the language the app shows under cx.
+func DaemonLogsCopied(cx *core.Scope) string { return For(cx).DaemonLogsCopied() }
+
+// DaemonLogsCopied is the package's DaemonLogsCopied in the language of msgs.
+func (msgs Messages) DaemonLogsCopied() string { return msgs.text(textDaemonLogsCopied) }
+
+// DiagnosticsOpen says "Open"
+// in the language the app shows under cx.
+func DiagnosticsOpen(cx *core.Scope) string { return For(cx).DiagnosticsOpen() }
+
+// DiagnosticsOpen is the package's DiagnosticsOpen in the language of msgs.
+func (msgs Messages) DiagnosticsOpen() string { return msgs.text(textDiagnosticsOpen) }
+
+// DiagnosticsCopyDaemon says "Copy daemon report"
+// in the language the app shows under cx.
+func DiagnosticsCopyDaemon(cx *core.Scope) string { return For(cx).DiagnosticsCopyDaemon() }
+
+// DiagnosticsCopyDaemon is the package's DiagnosticsCopyDaemon in the language of msgs.
+func (msgs Messages) DiagnosticsCopyDaemon() string { return msgs.text(textDiagnosticsCopyDaemon) }
+
+// DiagnosticsDaemonCopied says "Daemon report copied"
+// in the language the app shows under cx.
+func DiagnosticsDaemonCopied(cx *core.Scope) string { return For(cx).DiagnosticsDaemonCopied() }
+
+// DiagnosticsDaemonCopied is the package's DiagnosticsDaemonCopied in the language of msgs.
+func (msgs Messages) DiagnosticsDaemonCopied() string { return msgs.text(textDiagnosticsDaemonCopied) }
+
+// CliToolTitle says "Command-line tool"
+// in the language the app shows under cx.
+func CliToolTitle(cx *core.Scope) string { return For(cx).CliToolTitle() }
+
+// CliToolTitle is the package's CliToolTitle in the language of msgs.
+func (msgs Messages) CliToolTitle() string { return msgs.text(textCliToolTitle) }
+
+// CliInstalledAt says "Installed at {path}"
+// in the language the app shows under cx.
+func CliInstalledAt(cx *core.Scope, path string) string { return For(cx).CliInstalledAt(path) }
+
+// CliInstalledAt is the package's CliInstalledAt in the language of msgs.
+func (msgs Messages) CliInstalledAt(path string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CliInstalledAt(path))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].CliInstalledAt; f != nil {
+			return f(path)
+		}
+		switch lang {
+		case "", "en":
+			return "Installed at " + msgs.arg(path)
+		case "ja":
+			return path + " にインストール済み"
+		case "zh-Hans":
+			return "已安装到 " + path
+		}
+	}
+}
+
+// CliNotInstalled says "Not installed"
+// in the language the app shows under cx.
+func CliNotInstalled(cx *core.Scope) string { return For(cx).CliNotInstalled() }
+
+// CliNotInstalled is the package's CliNotInstalled in the language of msgs.
+func (msgs Messages) CliNotInstalled() string { return msgs.text(textCliNotInstalled) }
+
+// CliUnavailable says "Not included in this build"
+// in the language the app shows under cx.
+func CliUnavailable(cx *core.Scope) string { return For(cx).CliUnavailable() }
+
+// CliUnavailable is the package's CliUnavailable in the language of msgs.
+func (msgs Messages) CliUnavailable() string { return msgs.text(textCliUnavailable) }
+
+// CliInstall says "Install"
+// in the language the app shows under cx.
+func CliInstall(cx *core.Scope) string { return For(cx).CliInstall() }
+
+// CliInstall is the package's CliInstall in the language of msgs.
+func (msgs Messages) CliInstall() string { return msgs.text(textCliInstall) }
+
+// CliUninstall says "Uninstall"
+// in the language the app shows under cx.
+func CliUninstall(cx *core.Scope) string { return For(cx).CliUninstall() }
+
+// CliUninstall is the package's CliUninstall in the language of msgs.
+func (msgs Messages) CliUninstall() string { return msgs.text(textCliUninstall) }
+
+// CliInstalledToast says "kaji command installed"
+// in the language the app shows under cx.
+func CliInstalledToast(cx *core.Scope) string { return For(cx).CliInstalledToast() }
+
+// CliInstalledToast is the package's CliInstalledToast in the language of msgs.
+func (msgs Messages) CliInstalledToast() string { return msgs.text(textCliInstalledToast) }
+
+// CliShellUpdated says "Added ~/.local/bin to {file}"
+// in the language the app shows under cx.
+func CliShellUpdated(cx *core.Scope, file string) string { return For(cx).CliShellUpdated(file) }
+
+// CliShellUpdated is the package's CliShellUpdated in the language of msgs.
+func (msgs Messages) CliShellUpdated(file string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CliShellUpdated(file))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].CliShellUpdated; f != nil {
+			return f(file)
+		}
+		switch lang {
+		case "", "en":
+			return "Added ~/.local/bin to " + msgs.arg(file)
+		case "ja":
+			return file + " に ~/.local/bin を追加しました"
+		case "zh-Hans":
+			return "已将 ~/.local/bin 添加到 " + file
+		}
+	}
+}
+
+// UpdateMode says "Update mode"
+// in the language the app shows under cx.
+func UpdateMode(cx *core.Scope) string { return For(cx).UpdateMode() }
+
+// UpdateMode is the package's UpdateMode in the language of msgs.
+func (msgs Messages) UpdateMode() string { return msgs.text(textUpdateMode) }
+
+// UpdateModeAutomatic says "Automatic"
+// in the language the app shows under cx.
+func UpdateModeAutomatic(cx *core.Scope) string { return For(cx).UpdateModeAutomatic() }
+
+// UpdateModeAutomatic is the package's UpdateModeAutomatic in the language of msgs.
+func (msgs Messages) UpdateModeAutomatic() string { return msgs.text(textUpdateModeAutomatic) }
+
+// UpdateModeNotify says "Notify only"
+// in the language the app shows under cx.
+func UpdateModeNotify(cx *core.Scope) string { return For(cx).UpdateModeNotify() }
+
+// UpdateModeNotify is the package's UpdateModeNotify in the language of msgs.
+func (msgs Messages) UpdateModeNotify() string { return msgs.text(textUpdateModeNotify) }
+
+// UpdateModeOff says "Off"
+// in the language the app shows under cx.
+func UpdateModeOff(cx *core.Scope) string { return For(cx).UpdateModeOff() }
+
+// UpdateModeOff is the package's UpdateModeOff in the language of msgs.
+func (msgs Messages) UpdateModeOff() string { return msgs.text(textUpdateModeOff) }
