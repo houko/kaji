@@ -840,3 +840,9 @@ accessClientCLI:
   message: コマンドライン
 accessClientMCP:
   message: MCP クライアント
+creatingWorkspace:
+  message: ワークスペースを作成中…
+startingAgent:
+  message: エージェントを起動中…
+sendingPrompt:
+  message: プロンプトを送信中…

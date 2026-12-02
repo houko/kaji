@@ -840,3 +840,9 @@ accessClientCLI:
   message: 命令行
 accessClientMCP:
   message: MCP 客户端
+creatingWorkspace:
+  message: 正在创建工作区…
+startingAgent:
+  message: 正在启动智能体…
+sendingPrompt:
+  message: 正在发送提示词…

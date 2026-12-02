@@ -842,3 +842,12 @@ accessClientCLI:
   message: Command line
 accessClientMCP:
   message: MCP client
+creatingWorkspace:
+  message: Creating workspace…
+  description: Create button label while a new workspace is being provisioned.
+startingAgent:
+  message: Starting agent…
+  description: Create button label while the new workspace's first agent starts.
+sendingPrompt:
+  message: Sending prompt…
+  description: Create button label while the new workspace's initial prompt is sent.
