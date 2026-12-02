@@ -40,7 +40,9 @@ type liveAgent struct {
 	finishChans         []chan struct{}
 	alwaysAllow         map[string]bool
 	createEnv           map[string]string // agent.create.before env, used by the first launch only
+	env                 map[string]string
 	opened              bool
+	deleted             bool
 }
 
 // Manager owns the lifecycle state machine, timeline persistence, permission prompts,
@@ -52,6 +54,9 @@ type Manager struct {
 	agents    map[string]*liveAgent
 	listeners map[string]Listener
 	lifecycle LifecycleHooks
+	receipts  *messageReceipts
+	bg        backgroundWorkStore
+	orch      *orchestration
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
@@ -61,6 +66,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		agents:    make(map[string]*liveAgent),
 		listeners: make(map[string]Listener),
 		receipts:  newMessageReceipts(),
+		orch:      newOrchestration(),
 	}
 	existing, err := st.ListAgents("", true)
 	if err != nil {
@@ -193,6 +199,13 @@ func (m *Manager) getRegistry() *providers.Registry {
 
 // Create registers a new managed agent and optionally launches its first turn asynchronously.
 func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapshot, error) {
+	var err error
+	if req.CallerAgentID != "" {
+		req, err = m.resolveCreateCaller(req)
+		if err != nil {
+			return protocol.AgentSnapshot{}, err
+		}
+	}
 	hooks := m.lifecycleHooks()
 	var createEnv map[string]string
 	if hooks != nil {
@@ -256,7 +269,6 @@ func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapsho
 	la := &liveAgent{
 		snap:            saved,
 		systemPrompt:    req.Config.SystemPrompt,
-		env:             copyStringMap(req.Config.Env),
 		permWaiters:     make(map[string]chan protocol.PermissionResponseRequest),
 		questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
 		alwaysAllow:     make(map[string]bool),
@@ -292,6 +304,9 @@ func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapsho
 	}
 
 	m.broadcastUpdate(saved)
+	if req.CallerAgentID != "" && req.NotifyOnFinish {
+		m.SubscribeFinish(req.CallerAgentID, saved.ID)
+	}
 	if hooks != nil {
 		hooks.AfterCreate(saved)
 	}
@@ -302,9 +317,6 @@ func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapsho
 			Text:        req.Prompt,
 			Attachments: req.Attachments,
 		}); err != nil {
-			if subID != "" {
-				m.dropSubscription(subID)
-			}
 			return saved, err
 		}
 		saved, _ = m.Get(saved.ID)
@@ -312,10 +324,17 @@ func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapsho
 	return saved, nil
 }
 
-// SendMessage appends a user prompt to the timeline and starts a turn, or queues it if running. A ClientMessageID makes the send idempotent and becomes the user row ID.
+// SendMessage appends a user prompt to the timeline and starts a turn, or queues it if running.
 func (m *Manager) SendMessage(req protocol.SendAgentMessageRequest) (protocol.AgentSnapshot, error) {
 	if messageID := protocol.NormalizeClientMessageID(req.ClientMessageID); messageID != "" {
 		return m.sendWithReceipt(req, messageID)
+	}
+	return m.deliverMessage(req, "")
+}
+
+func (m *Manager) sendMessage(req protocol.SendAgentMessageRequest, src *protocol.AgentMessageSource) (protocol.AgentSnapshot, error) {
+	if src != nil {
+		req.SourceAgentID = src.AgentID
 	}
 	return m.deliverMessage(req, "")
 }
@@ -350,7 +369,7 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 		return saved, nil
 	}
 
-	if src == nil && la.snap.Title == "New agent" && strings.TrimSpace(req.Text) != "" {
+	if la.snap.Title == "New agent" && strings.TrimSpace(req.Text) != "" {
 		la.snap.Title = deriveAgentTitle(req.Text)
 	}
 	turnID := "turn-" + uuid.NewString()[:8]
@@ -376,13 +395,8 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 		Text:          req.Text,
 		Attachments:   req.Attachments,
 		CheckpointRef: cpRef,
-	}
+	})
 	prompt := req.Text
-	if src != nil {
-		item = sourcedMessageItem(item, src)
-		prompt = formatAgentMessage(item.ID, src, req.Text)
-	}
-	userRow, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, item)
 	if err == nil {
 		la.mu.Lock()
 		la.snap.LastSequence = userRow.Sequence
@@ -529,7 +543,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 		ThinkingOption: snap.ThinkingOption,
 		SystemPrompt:   sysPrompt,
 		McpServers:     m.turnMcpServers(snap),
-		Env:            turnEnv(snap),
+		Env:            turnEnv,
 		Resume:         snap.Persistence,
 		SteerCh:        steerCh,
 		Options:        snap.ProviderOptions,
@@ -540,7 +554,6 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 		AskPermissionResponse: func(pctx context.Context, permReq protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error) {
 			return m.requestPermission(pctx, la, permReq)
 		},
-		Env: turnEnv,
 		AskQuestion: func(qctx context.Context, qReq protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
 			return m.requestQuestion(qctx, la, qReq)
 		},
@@ -1048,7 +1061,7 @@ func (m *Manager) WaitForFinish(ctx context.Context, agentID string) (protocol.W
 }
 
 func (m *Manager) lastAssistantText(agentID string) string {
-	rows, err := m.store.FetchTimelineTail(agentID, 500)
+	rows, _, err := m.store.FetchTimelineTail(agentID, 500, false)
 	if err != nil {
 		return ""
 	}

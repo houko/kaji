@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 	"sync/atomic"
@@ -23,29 +24,41 @@ type Options struct {
 	AuthToken      string
 	AppVersion     string
 	RelayPublicKey string // base64 X25519 daemon public key to enable Noise NK E2EE over relay
+	RelayServerID  string
+	ClientName     string
+	Platform       string
+	Dialer         func(context.Context) (relay.Transport, error)
 	// BroadcastDelivery keeps the daemon's legacy delivery, where every agent timeline and session event reaches this socket without subscriptions. One-shot CLI commands that follow an agent they are about to create use it so no early delta is missed.
 	BroadcastDelivery bool
 }
 
 // EventHandlers receives asynchronous server push events.
 type EventHandlers struct {
-	OnServerInfo      func(protocol.ServerInfoPayload)
-	OnProjectUpdate   func(protocol.Project)
-	OnWorkspaceUpdate func(protocol.Workspace)
-	OnLabelUpdate     func(protocol.WorkspaceLabel)
-	OnAgentUpdate     func(protocol.AgentSnapshot)
-	OnAgentDeleted    func(agentID string)
-	OnStreamEvent     func(protocol.AgentStreamEvent)
-	OnTerminalUpdate  func(protocol.TerminalInfo)
-	OnScriptUpdate    func(protocol.ScriptStatus)
-	OnScheduleUpdate  func(protocol.Schedule)
-	OnCheckoutStatus  func(cwd string, status protocol.CheckoutStatus)
-	OnWorkflowUpdate  func(protocol.WorkflowRun)
-	OnBrowserCommand  func(protocol.BrowserCommand)
-	OnFileUpdate      func(protocol.FileUpdatePayload)
-	OnDisconnect      func(err error)
+	OnServerInfo        func(protocol.ServerInfoPayload)
+	OnProjectUpdate     func(protocol.Project)
+	OnWorkspaceUpdate   func(protocol.Workspace)
+	OnLabelUpdate       func(protocol.WorkspaceLabel)
+	OnAgentUpdate       func(protocol.AgentSnapshot)
+	OnAgentDeleted      func(agentID string)
+	OnStreamEvent       func(protocol.AgentStreamEvent)
+	OnTerminalUpdate    func(protocol.TerminalInfo)
+	OnScriptUpdate      func(protocol.ScriptStatus)
+	OnScheduleUpdate    func(protocol.Schedule)
+	OnCheckoutStatus    func(cwd string, status protocol.CheckoutStatus)
+	OnWorkflowUpdate    func(protocol.WorkflowRun)
+	OnBrowserCommand    func(protocol.BrowserCommand)
+	OnFileUpdate        func(protocol.FileUpdatePayload)
+	OnDisconnect        func(err error)
+	OnEvent             func(protocol.SessionMessage)
+	OnAgentAttention    func(protocol.AgentAttentionEvent)
+	OnTerminalAttention func(protocol.TerminalAttentionEvent)
+	OnCreationUpdate    func(protocol.CreationSnapshot)
 	// OnWorkspaceSetupProgress receives workspace_setup_progress snapshots of worktree setup runs.
 	OnWorkspaceSetupProgress func(protocol.WorkspaceSetupProgress)
+	OnPluginNotification     func(protocol.PluginNotification)
+	OnPluginRPCEvent         func(protocol.PluginRPCEventPayload)
+	OnPluginRPCClosed        func(protocol.PluginRPCClosedPayload)
+	OnPluginsChanged         func([]protocol.PluginManifest)
 }
 
 type pendingRPC struct {
@@ -74,6 +87,9 @@ type Client struct {
 	nextStreamID atomic.Uint32
 	writeMu      sync.Mutex
 	dictations   map[string]*DictationStream
+	owned        map[string]*ownedSubscription
+	diffSubs     checkoutDiffSubscriptions
+	routes       map[string]*RouteTransport
 }
 
 func New(opts Options, handlers EventHandlers) *Client {
@@ -386,7 +402,17 @@ func (c *Client) dispatchBinary(raw []byte) {
 }
 
 func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
+	if c.handlers.OnEvent != nil {
+		c.handlers.OnEvent(sm)
+	}
 	switch sm.Type {
+	case protocol.MsgFileUpdateEvent:
+		if c.handlers.OnFileUpdate != nil {
+			var ev protocol.FileUpdatePayload
+			if json.Unmarshal(sm.Data, &ev) == nil {
+				c.handlers.OnFileUpdate(ev)
+			}
+		}
 	case protocol.MsgCheckoutDiffUpdateEvent:
 		c.dispatchCheckoutDiffUpdate(sm.Data)
 	case protocol.MsgProjectUpdateEvent:

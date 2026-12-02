@@ -132,7 +132,7 @@ func (s *Store) DeleteFinishSubscription(id string) error {
 }
 
 // FetchTimelineTail returns the newest limit live (non-retired) timeline rows of an agent, oldest first. FetchTimeline pages forward from the start, so it cannot answer "what happened last" on a long timeline.
-func (s *Store) FetchTimelineTail(agentID string, limit int) ([]protocol.TimelineRow, error) {
+func (s *Store) FetchTimelineTailLegacy(agentID string, limit int) ([]protocol.TimelineRow, error) {
 	if limit <= 0 {
 		limit = 200
 	}

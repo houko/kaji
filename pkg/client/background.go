@@ -41,13 +41,6 @@ func (c *Client) DismissProviderSubagents(ctx context.Context, parentAgentID str
 	return out, err
 }
 
-// DetachAgent turns a child agent into a standalone agent.
-func (c *Client) DetachAgent(ctx context.Context, agentID string) (protocol.AgentSnapshot, error) {
-	var out protocol.AgentSnapshot
-	err := c.Call(ctx, protocol.MsgAgentDetachReq, protocol.DetachAgentRequest{AgentID: agentID}, &out)
-	return out, err
-}
-
 // ArchiveFinishedSubagents archives finished child agents and dismisses finished provider subagents of a parent.
 func (c *Client) ArchiveFinishedSubagents(ctx context.Context, parentAgentID string) (protocol.ArchiveFinishedSubagentsResponse, error) {
 	var out protocol.ArchiveFinishedSubagentsResponse

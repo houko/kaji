@@ -25,7 +25,6 @@ import (
 	"github.com/yldm/kaji/pkg/daemon/git"
 	"github.com/yldm/kaji/pkg/daemon/hub"
 	"github.com/yldm/kaji/pkg/daemon/mcp"
-	"github.com/yldm/kaji/pkg/daemon/metadata"
 	"github.com/yldm/kaji/pkg/daemon/plugins"
 	"github.com/yldm/kaji/pkg/daemon/profiles"
 	"github.com/yldm/kaji/pkg/daemon/providers"
@@ -55,7 +54,8 @@ type Options struct {
 	// Embedded marks a daemon hosted inside another process (the desktop app) rather than its own `kaji daemon run` process.
 	Embedded bool
 	// WorkerBinary is the kaji CLI executable used for detached PTY workers; empty falls back to the current executable when it is the kaji CLI.
-	WorkerBinary string
+	WorkerBinary              string
+	ChangeRequestPollInterval time.Duration
 }
 
 // Daemon is the full Paseo-compatible local/remote agent orchestration server.
@@ -137,6 +137,11 @@ type wsClient struct {
 	fileUploads   map[uint32]*pendingFileUpload
 	labelSub      bool
 	subs          clientSubscriptions
+	presence      *protocol.ClientHeartbeat
+	meta          clientMeta
+	clientsSub    bool
+	clientsSubAll bool
+	fileSubs      map[string]func()
 }
 
 type outboundFrame struct {
@@ -172,6 +177,8 @@ func Start(opts Options) (*Daemon, error) {
 		clients:        make(map[string]*wsClient),
 		startedAt:      time.Now().UTC(),
 	}
+	d.openLog()
+	d.logger().Info("daemon starting")
 	d.skills = skills.NewManager(cfgMgr.HomeDir())
 	// Refresh installed orchestration skills to this daemon's bundle; never installs fresh or deletes.
 	go func() { _, _ = d.skills.AutoUpdate() }()
@@ -281,6 +288,7 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.listener = ln
 	d.listenAddr = ln.Addr().String()
+	d.logger().Info("daemon listening", "addr", d.listenAddr)
 	d.configureServiceBindHost()
 
 	mux := http.NewServeMux()
@@ -672,6 +680,7 @@ func (d *Daemon) sendServerInfo(client *wsClient) {
 			Voice:                  true,
 			RelayE2EE:              true,
 			MCPTools:               true,
+			DaemonLifecycle:        true,
 			SelectiveAgentTimeline: true,
 			TimelineFreshnessCheck: true,
 			WholeTurnTimeline:      true,
@@ -851,6 +860,12 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 }
 
 func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) {
+	if d.handleLifecycleSessionRPC(ctx, client, sm) {
+		return
+	}
+	if d.handleFileObservationRPC(ctx, client, sm) {
+		return
+	}
 	if d.handleTimelineSyncRPC(ctx, client, sm) {
 		return
 	}
@@ -1751,14 +1766,14 @@ func (d *Daemon) provisionWorkspace(ctx context.Context, req protocol.CreateWork
 		if req.PRNumber > 0 {
 			prBranch, err := d.git.FetchPullRequestHead(ctx, proj.Path, req.PRNumber, branch)
 			if err != nil {
-				return protocol.CreateWorkspaceResponse{}, err
+				return protocol.Workspace{}, err
 			}
 			branch = prBranch
 		}
 		if branch == "" {
 			branch = git.AutoBranchName(nonEmptyStr(req.Title, req.InitialPrompt))
 		}
-		wtDir, wtBranch, err := d.createWorktreeWithPlugins(ctx, proj.Path, branch, baseBranch, "")
+		wtDir, _, err := d.createWorktreeWithPlugins(ctx, proj.Path, branch, baseBranch, "")
 		if err != nil {
 			return protocol.Workspace{}, err
 		}
@@ -1837,7 +1852,7 @@ func (d *Daemon) provisionWorkspace(ctx context.Context, req protocol.CreateWork
 			resp.Agent = &ag
 		}
 	}
-	return resp, nil
+	return savedWS, nil
 }
 
 func nonEmptyStr(vals ...string) string {

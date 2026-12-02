@@ -66,6 +66,7 @@ type ServerFeatures struct {
 	Voice              bool `json:"voice"`
 	RelayE2EE          bool `json:"relayE2EE"`
 	MCPTools           bool `json:"mcpTools"`
+	DaemonLifecycle    bool `json:"daemonLifecycle,omitempty"`
 	// Timeline sync: selective agent_stream delivery, cursor freshness checks, and whole-turn tail/before pages.
 	SelectiveAgentTimeline bool `json:"selectiveAgentTimeline,omitempty"`
 	TimelineFreshnessCheck bool `json:"timelineFreshnessCheck,omitempty"`

@@ -429,18 +429,6 @@ func (s *Service) SetChangeRequestAutoMerge(ctx context.Context, cwd string, num
 	return f.SetAutoMerge(ctx, cwd, number, method, enabled)
 }
 
-func normalizeMergeMethod(method string) (string, error) {
-	switch strings.ToLower(strings.TrimSpace(method)) {
-	case "", "squash":
-		return "squash", nil
-	case "merge":
-		return "merge", nil
-	case "rebase":
-		return "rebase", nil
-	}
-	return "", fmt.Errorf("unsupported merge method %q", method)
-}
-
 // ListForgeIssues lists issues of cwd's forge repository.
 func (s *Service) ListForgeIssues(ctx context.Context, cwd, state string, limit int) ([]protocol.ForgeIssue, error) {
 	f, _, err := s.forgeFor(ctx, cwd)

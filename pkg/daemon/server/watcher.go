@@ -47,10 +47,20 @@ type workspaceWatcher struct {
 	// onTouch runs after every debounced change of a root, even when its status is unchanged, so live diff subscriptions see edits that keep the same counts.
 	onTouch  func(root string)
 	stopPoll chan struct{}
+	stop     chan struct{}
 }
 
 // prPollInterval is how often checkouts with an open PR are re-read, so a merge on the forge is noticed without local file changes (Paseo keeps forge metadata fresh with a poll for the same reason).
 const prPollInterval = time.Minute
+
+type watchedRoot struct {
+	root, gitDir, commonDir string
+	dirs                    map[string]struct{}
+	entries                 int
+	ready, degraded         bool
+	canary, canaryPath      string
+	canaryAt, nextRefresh   time.Time
+}
 
 // SetOnTouch registers fn to run after every debounced change of a watched root.
 func (w *workspaceWatcher) SetOnTouch(fn func(root string)) {
@@ -61,6 +71,8 @@ func (w *workspaceWatcher) SetOnTouch(fn func(root string)) {
 	w.onTouch = fn
 	w.mu.Unlock()
 }
+
+func (w *workspaceWatcher) scheduleRefresh(root string) { w.scheduleRoot(root) }
 
 // StartPoll refreshes the roots returned by roots every interval until the watcher closes.
 func (w *workspaceWatcher) StartPoll(interval time.Duration, roots func() []string) {
@@ -510,15 +522,15 @@ func (w *workspaceWatcher) scheduleRoot(root string) {
 			go onTouch(root)
 		}
 
-	defer func() {
-		w.mu.Lock()
-		delete(w.inFlight, root)
-		w.mu.Unlock()
-	}()
+		defer func() {
+			w.mu.Lock()
+			delete(w.inFlight, root)
+			w.mu.Unlock()
+		}()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	st := w.git.Status(ctx, root, "")
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		st := w.git.Status(ctx, root, "")
 
 		// Deduplicate identical snapshots (ignoring UpdatedAt) so benign FS touches never spam clients.
 		norm := st
@@ -531,18 +543,19 @@ func (w *workspaceWatcher) scheduleRoot(root string) {
 		sigBytes, _ := json.Marshal(norm)
 		sig := string(sigBytes)
 
-	w.mu.Lock()
-	closed := w.closed
-	prev := w.lastStatus[root]
-	if !closed && prev != sig {
-		w.lastStatus[root] = sig
-	}
-	w.mu.Unlock()
+		w.mu.Lock()
+		closed := w.closed
+		prev := w.lastStatus[root]
+		if !closed && prev != sig {
+			w.lastStatus[root] = sig
+		}
+		w.mu.Unlock()
 
-	if closed || prev == sig {
-		return
-	}
-	w.onChange(root, st)
+		if closed || prev == sig {
+			return
+		}
+		w.onChange(root, st)
+	})
 }
 
 // hasPathPrefix reports whether path is root or inside it.
@@ -581,7 +594,4 @@ func (w *workspaceWatcher) Close() {
 	}
 	w.mu.Unlock()
 	_ = w.watcher.Close()
-	for _, p := range canaries {
-		_ = os.Remove(p)
-	}
 }

@@ -55,6 +55,10 @@ func Open(homeDir string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	if err := s.migrateOrchestration(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	s.loadSequences()
 	return s, nil
 }

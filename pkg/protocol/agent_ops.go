@@ -28,4 +28,5 @@ type AgentDetachRequest struct {
 type AgentDetachResponse struct {
 	Agent                 AgentSnapshot `json:"agent"`
 	PreviousParentAgentID string        `json:"previousParentAgentId,omitempty"`
+	ParentAgentID         string        `json:"parentAgentId,omitempty"`
 }

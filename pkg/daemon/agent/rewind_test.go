@@ -16,8 +16,8 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// recordingProvider answers each prompt with a fixed reply and records what Kaji sent it.
-type recordingProvider struct {
+// rewindRecordingProvider answers each prompt with a fixed reply and records what Kaji sent it.
+type rewindRecordingProvider struct {
 	mu        sync.Mutex
 	id        string
 	turns     []providers.TurnRequest
@@ -26,17 +26,17 @@ type recordingProvider struct {
 	rewindErr error
 }
 
-func (p *recordingProvider) ID() string { return p.id }
-func (p *recordingProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntry {
+func (p *rewindRecordingProvider) ID() string { return p.id }
+func (p *rewindRecordingProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntry {
 	return protocol.ProviderSnapshotEntry{Provider: p.id, Status: protocol.ProviderStatusReady, Enabled: true}
 }
-func (p *recordingProvider) Capabilities() protocol.AgentCapabilityFlags {
+func (p *rewindRecordingProvider) Capabilities() protocol.AgentCapabilityFlags {
 	return protocol.AgentCapabilityFlags{SupportsSessionPersistence: true}
 }
-func (p *recordingProvider) ListSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
+func (p *rewindRecordingProvider) ListSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
 	return nil, nil
 }
-func (p *recordingProvider) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+func (p *rewindRecordingProvider) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
 	p.mu.Lock()
 	p.turns = append(p.turns, req)
 	handle := req.Resume
@@ -49,14 +49,14 @@ func (p *recordingProvider) RunTurn(ctx context.Context, req providers.TurnReque
 	return providers.TurnResult{Persistence: handle}, nil
 }
 
-func (p *recordingProvider) lastTurn() providers.TurnRequest {
+func (p *rewindRecordingProvider) lastTurn() providers.TurnRequest {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.turns[len(p.turns)-1]
 }
 
-// rewindingProvider adds a native conversation rewind to recordingProvider.
-type rewindingProvider struct{ recordingProvider }
+// rewindingProvider adds a native conversation rewind to rewindRecordingProvider.
+type rewindingProvider struct{ rewindRecordingProvider }
 
 func (p *rewindingProvider) RewindConversation(ctx context.Context, req providers.RewindRequest) (*protocol.AgentPersistenceHandle, error) {
 	p.mu.Lock()
@@ -97,13 +97,13 @@ func runTurns(t *testing.T, mgr *Manager, provider string, prompts ...string) pr
 		if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: p}); err != nil {
 			t.Fatal(err)
 		}
-		waitIdle(t, mgr, ag.ID)
+		waitIdleRewind(t, mgr, ag.ID)
 	}
 	snap, _ := mgr.Get(ag.ID)
 	return snap
 }
 
-func waitIdle(t *testing.T, mgr *Manager, agentID string) {
+func waitIdleRewind(t *testing.T, mgr *Manager, agentID string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -134,7 +134,7 @@ func userRow(t *testing.T, rows []protocol.TimelineRow, text string) protocol.Ti
 }
 
 func TestRewindConversationRewindsProviderSessionNatively(t *testing.T) {
-	prov := &rewindingProvider{recordingProvider{id: "native"}}
+	prov := &rewindingProvider{rewindRecordingProvider{id: "native"}}
 	mgr, _ := newRewindTestManager(t, prov)
 	ag := runTurns(t, mgr, "native", "one", "two", "three")
 
@@ -165,7 +165,7 @@ func TestRewindConversationRewindsProviderSessionNatively(t *testing.T) {
 	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "four"}); err != nil {
 		t.Fatal(err)
 	}
-	waitIdle(t, mgr, ag.ID)
+	waitIdleRewind(t, mgr, ag.ID)
 	next := prov.lastTurn()
 	if next.Prompt != "four" || next.Resume == nil || next.Resume.SessionID != "session-1-rewound" {
 		t.Fatalf("next turn should resume the rewound session with the bare prompt, got prompt=%q resume=%+v", next.Prompt, next.Resume)
@@ -177,8 +177,8 @@ func TestRewindConversationFallsBackToSeededSession(t *testing.T) {
 		name string
 		prov providers.Provider
 	}{
-		{"without native rewind", &recordingProvider{id: "plain"}},
-		{"native rewind fails", &rewindingProvider{recordingProvider{id: "plain", rewindErr: errors.New("transcript missing")}}},
+		{"without native rewind", &rewindRecordingProvider{id: "plain"}},
+		{"native rewind fails", &rewindingProvider{rewindRecordingProvider{id: "plain", rewindErr: errors.New("transcript missing")}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -200,10 +200,10 @@ func TestRewindConversationFallsBackToSeededSession(t *testing.T) {
 			if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "again"}); err != nil {
 				t.Fatal(err)
 			}
-			waitIdle(t, mgr, ag.ID)
+			waitIdleRewind(t, mgr, ag.ID)
 			var turn providers.TurnRequest
 			switch p := tc.prov.(type) {
-			case *recordingProvider:
+			case *rewindRecordingProvider:
 				turn = p.lastTurn()
 			case *rewindingProvider:
 				turn = p.lastTurn()
@@ -223,7 +223,7 @@ func TestRewindConversationFallsBackToSeededSession(t *testing.T) {
 }
 
 func TestRewindInsideTurnSkipsNativeRewind(t *testing.T) {
-	prov := &rewindingProvider{recordingProvider{id: "native"}}
+	prov := &rewindingProvider{rewindRecordingProvider{id: "native"}}
 	mgr, st := newRewindTestManager(t, prov)
 	ag := runTurns(t, mgr, "native", "one")
 
@@ -258,7 +258,7 @@ func TestRewindInsideTurnSkipsNativeRewind(t *testing.T) {
 }
 
 func TestRewindRejectsRetiredTargetAndUnknownMode(t *testing.T) {
-	mgr, _ := newRewindTestManager(t, &recordingProvider{id: "plain"})
+	mgr, _ := newRewindTestManager(t, &rewindRecordingProvider{id: "plain"})
 	ag := runTurns(t, mgr, "plain", "one", "two")
 	target := userRow(t, activeRows(t, mgr, ag.ID), "two")
 	if _, err := mgr.Rewind(protocol.RewindAgentRequest{AgentID: ag.ID, ToSequence: target.Sequence, Mode: "sideways"}); err == nil {
@@ -300,7 +300,7 @@ func TestPlanConversationCutCountsTurnsNotSteers(t *testing.T) {
 }
 
 func TestForkSeedsChatHistoryAndSurvivesRestart(t *testing.T) {
-	prov := &recordingProvider{id: "plain"}
+	prov := &rewindRecordingProvider{id: "plain"}
 	mgr, st := newRewindTestManager(t, prov)
 	ag := runTurns(t, mgr, "plain", "one", "two")
 
@@ -333,7 +333,7 @@ func TestForkSeedsChatHistoryAndSurvivesRestart(t *testing.T) {
 	if _, err := restarted.SendMessage(protocol.SendAgentMessageRequest{AgentID: forked.ID, Text: "continue"}); err != nil {
 		t.Fatal(err)
 	}
-	waitIdle(t, restarted, forked.ID)
+	waitIdleRewind(t, restarted, forked.ID)
 	turn := prov.lastTurn()
 	if turn.Resume != nil || !strings.Contains(turn.Prompt, "[User] one") || strings.Contains(turn.Prompt, "[User] two") || !strings.HasSuffix(turn.Prompt, "continue") {
 		t.Fatalf("unexpected first fork prompt:\n%s", turn.Prompt)
@@ -341,7 +341,7 @@ func TestForkSeedsChatHistoryAndSurvivesRestart(t *testing.T) {
 }
 
 func TestForkSeedsSourceMetadata(t *testing.T) {
-	prov := &recordingProvider{id: "plain"}
+	prov := &rewindRecordingProvider{id: "plain"}
 	mgr, _ := newRewindTestManager(t, prov)
 	ag := runTurns(t, mgr, "plain", "one")
 	forked, err := mgr.Fork(protocol.ForkAgentRequest{AgentID: ag.ID})
@@ -351,7 +351,7 @@ func TestForkSeedsSourceMetadata(t *testing.T) {
 	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: forked.ID, Text: "next"}); err != nil {
 		t.Fatal(err)
 	}
-	waitIdle(t, mgr, forked.ID)
+	waitIdleRewind(t, mgr, forked.ID)
 	prompt := prov.lastTurn().Prompt
 	if !strings.Contains(prompt, "Chat history from a previous Kaji agent.") || !strings.Contains(prompt, "Source agent: Demo agent") || !strings.Contains(prompt, "Source directory: ") {
 		t.Fatalf("expected fork metadata in the seeded prompt:\n%s", prompt)
@@ -379,7 +379,7 @@ func TestFitChatHistoryKeepsNewestWithinBudget(t *testing.T) {
 
 // blockingRewinder holds its native rewind until release is closed.
 type blockingRewinder struct {
-	recordingProvider
+	rewindRecordingProvider
 	started chan struct{}
 	release chan struct{}
 }
@@ -391,7 +391,7 @@ func (p *blockingRewinder) RewindConversation(ctx context.Context, req providers
 }
 
 func TestPromptSentDuringRewindWaitsForRewoundSession(t *testing.T) {
-	prov := &blockingRewinder{recordingProvider: recordingProvider{id: "slow"}, started: make(chan struct{}), release: make(chan struct{})}
+	prov := &blockingRewinder{rewindRecordingProvider: rewindRecordingProvider{id: "slow"}, started: make(chan struct{}), release: make(chan struct{})}
 	mgr, _ := newRewindTestManager(t, prov)
 	ag := runTurns(t, mgr, "slow", "one", "two")
 	target := userRow(t, activeRows(t, mgr, ag.ID), "two")
@@ -418,7 +418,7 @@ func TestPromptSentDuringRewindWaitsForRewoundSession(t *testing.T) {
 	if err := <-rewindErr; err != nil {
 		t.Fatal(err)
 	}
-	waitIdle(t, mgr, ag.ID)
+	waitIdleRewind(t, mgr, ag.ID)
 	turn := prov.lastTurn()
 	if turn.Prompt != "three" || turn.Resume == nil || turn.Resume.SessionID != "session-1-rewound" {
 		t.Fatalf("the queued prompt should run on the rewound session, got prompt=%q resume=%+v", turn.Prompt, turn.Resume)
@@ -438,7 +438,7 @@ func TestPromptSentDuringRewindWaitsForRewoundSession(t *testing.T) {
 }
 
 func TestHandoffLabelChangeDoesNotMutateEarlierSnapshots(t *testing.T) {
-	prov := &recordingProvider{id: "plain"}
+	prov := &rewindRecordingProvider{id: "plain"}
 	mgr, _ := newRewindTestManager(t, prov)
 	ag := runTurns(t, mgr, "plain", "one")
 	forked, err := mgr.Fork(protocol.ForkAgentRequest{AgentID: ag.ID})
@@ -449,7 +449,7 @@ func TestHandoffLabelChangeDoesNotMutateEarlierSnapshots(t *testing.T) {
 	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: forked.ID, Text: "continue"}); err != nil {
 		t.Fatal(err)
 	}
-	waitIdle(t, mgr, forked.ID)
+	waitIdleRewind(t, mgr, forked.ID)
 	after, _ := mgr.Get(forked.ID)
 	if after.Labels[handoffPendingLabel] != "" {
 		t.Fatal("the delivered handoff should be cleared")

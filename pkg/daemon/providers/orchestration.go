@@ -4,8 +4,6 @@ package providers
 
 import (
 	"encoding/json"
-	"os"
-	"os/exec"
 	"sort"
 	"strings"
 
@@ -19,26 +17,6 @@ type SteeringProvider interface {
 
 // SupportsSteering reports that Codex app-server turns accept turn/steer.
 func (c *CodexProvider) SupportsSteering() bool { return true }
-
-// applyTurnEnv adds the per-agent environment to a provider process, keeping whatever environment the command already carries.
-func applyTurnEnv(cmd *exec.Cmd, env map[string]string) {
-	if len(env) == 0 {
-		return
-	}
-	base := cmd.Env
-	if base == nil {
-		base = os.Environ()
-	}
-	keys := make([]string, 0, len(env))
-	for k := range env {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		base = append(base, k+"="+env[k])
-	}
-	cmd.Env = base
-}
 
 // codexMcpServer converts one MCP server to Codex's config table shape.
 func codexMcpServer(server protocol.McpServerConfig) map[string]any {

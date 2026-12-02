@@ -112,7 +112,6 @@ func (s *Service) Status(ctx context.Context, cwd string, baseBranch string) pro
 			switch {
 			case strings.HasPrefix(line, "# branch.oid "):
 				if oid := strings.TrimSpace(strings.TrimPrefix(line, "# branch.oid ")); oid != "(initial)" {
-					st.HeadSHA = oid
 				}
 			case strings.HasPrefix(line, "# branch.head "):
 				st.Branch = strings.TrimSpace(strings.TrimPrefix(line, "# branch.head "))
@@ -455,7 +454,6 @@ func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) *protocol.Pull
 		URL:        raw.URL,
 		Author:     raw.Author.Login,
 		HeadBranch: raw.HeadRefName,
-		HeadSHA:    raw.HeadRefOid,
 		AutoMerge:  raw.AutoMergeRequest != nil,
 		BaseBranch: raw.BaseRefName,
 		Draft:      raw.IsDraft,

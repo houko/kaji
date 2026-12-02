@@ -17,21 +17,24 @@ import (
 
 // TurnRequest holds all inputs for running one turn on an agent provider.
 type TurnRequest struct {
-	AgentID        string
-	TurnID         string
-	Cwd            string
-	Prompt         string
-	Attachments    []protocol.AgentAttachment
-	Model          string
-	Mode           string
-	ThinkingOption string
-	SystemPrompt   string
-	McpServers     map[string]protocol.McpServerConfig
-	Env            map[string]string // extra environment for the provider process (KAJI_AGENT_ID, KAJI_AGENT_CWD, KAJI_WORKSPACE_ID)
-	Resume         *protocol.AgentPersistenceHandle
-	SteerCh        <-chan string // optional channel delivering mid-turn steer instructions (e.g. Codex turn/steer)
-	AskPermission  func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionDecision, error)
-	AskQuestion    func(ctx context.Context, req protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error)
+	AgentID               string
+	TurnID                string
+	Cwd                   string
+	Prompt                string
+	Attachments           []protocol.AgentAttachment
+	Model                 string
+	Mode                  string
+	ThinkingOption        string
+	SystemPrompt          string
+	McpServers            map[string]protocol.McpServerConfig
+	Env                   map[string]string // extra environment for the provider process (KAJI_AGENT_ID, KAJI_AGENT_CWD, KAJI_WORKSPACE_ID)
+	Wrap                  []string
+	Background            BackgroundReporter
+	Resume                *protocol.AgentPersistenceHandle
+	SteerCh               <-chan string // optional channel delivering mid-turn steer instructions (e.g. Codex turn/steer)
+	AskPermission         func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionDecision, error)
+	AskPermissionResponse func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error)
+	AskQuestion           func(ctx context.Context, req protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error)
 	// Options are the agent's provider options (feature toggles and provider-specific keys), already deep-merged over the provider profile defaults.
 	Options map[string]any
 	// Launch carries a provider profile's command and environment overrides.
@@ -322,6 +325,12 @@ func (r *Registry) Get(id string) (Provider, bool) {
 	defer r.mu.RUnlock()
 	p, ok := r.providers[id]
 	return p, ok
+}
+
+func (r *Registry) IDs() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return append([]string(nil), r.order...)
 }
 
 func (r *Registry) Snapshots(ctx context.Context) []protocol.ProviderSnapshotEntry {

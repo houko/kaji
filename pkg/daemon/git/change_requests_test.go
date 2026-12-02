@@ -382,7 +382,7 @@ func TestParsePRTimeline(t *testing.T) {
 "comments":{"nodes":[{"id":"IC_1","url":"u1","body":"later comment","createdAt":"2026-11-30T13:00:00Z","author":{"login":"design-lead"}}]},
 "reviews":{"nodes":[{"id":"PRR_1","url":"u2","body":"nit","state":"CHANGES_REQUESTED","submittedAt":"2026-11-30T12:00:00Z","author":{"login":"reviewer-a"}},{"id":"PRR_X","url":"u3","body":"draft","state":"PENDING","submittedAt":null,"author":{"login":"me"}}]},
 "reviewThreads":{"nodes":[{"id":"PRRT_1","isResolved":true,"isOutdated":false,"path":"a.go","line":48,"startLine":40,"comments":{"nodes":[{"id":"PRRC_1","url":"u4","body":"fix","createdAt":"2026-11-30T12:00:00Z","author":null,"pullRequestReview":{"id":"PRR_1"}}]}}]}}}}}`
-	tl, err := parsePRTimeline([]byte(body), 42)
+	tl, err := parseForgePRTimeline([]byte(body), 42)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -723,7 +723,7 @@ func (s *Service) PRTimeline(ctx context.Context, cwd string, number int) (proto
 	if err != nil {
 		return protocol.PRTimeline{}, err
 	}
-	return parsePRTimeline(out, number)
+	return parseForgePRTimeline(out, number)
 }
 
 type ghAuthor struct {
@@ -737,7 +737,7 @@ func (a *ghAuthor) name() string {
 	return a.Login
 }
 
-func parsePRTimeline(out []byte, number int) (protocol.PRTimeline, error) {
+func parseForgePRTimeline(out []byte, number int) (protocol.PRTimeline, error) {
 	var raw struct {
 		Data struct {
 			Repository struct {

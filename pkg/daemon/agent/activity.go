@@ -34,7 +34,7 @@ func (m *Manager) Activity(agentID string, limit int) (AgentActivity, error) {
 		limit = defaultActivityLimit
 	}
 	// Some rows (status, permission) produce no line, so read more rows than entries are wanted.
-	rows, err := m.store.FetchTimelineTail(agentID, min(max(limit*4, 200), 2000))
+	rows, _, err := m.store.FetchTimelineTail(agentID, min(max(limit*4, 200), 2000), false)
 	if err != nil {
 		return AgentActivity{}, err
 	}

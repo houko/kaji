@@ -175,10 +175,10 @@ func TestDetachAndArchiveFinishedSubagents(t *testing.T) {
 	mgr.applyProviderSubagent(parent.ID, "claude", providers.SubagentEvent{Type: providers.SubagentUpsert, ID: "finished", Status: protocol.ProviderSubagentFailed})
 	mgr.applyProviderSubagent(parent.ID, "claude", providers.SubagentEvent{Type: providers.SubagentUpsert, ID: "running", Status: protocol.ProviderSubagentRunning})
 
-	if _, err := mgr.Detach(parent.ID); err == nil {
+	if _, _, err := mgr.Detach(parent.ID); err == nil {
 		t.Fatal("detaching a top-level agent must fail")
 	}
-	d, err := mgr.Detach(detached.ID)
+	d, _, err := mgr.Detach(detached.ID)
 	if err != nil || d.ParentAgentID != "" {
 		t.Fatalf("detach = %+v, %v", d, err)
 	}

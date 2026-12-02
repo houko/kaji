@@ -443,7 +443,7 @@ func TestForgeHelpers(t *testing.T) {
 	if !truncated || strings.Count(tail, "\n") != checkLogTailLines-1 {
 		t.Fatalf("tail lines = %d truncated=%v", strings.Count(tail, "\n"), truncated)
 	}
-	items, err := parsePRTimeline([]byte(`{"reviews":[{"author":{"login":"rev"},"state":"APPROVED","body":"lgtm","submittedAt":"2026-01-02T00:00:00Z"}],"comments":[{"author":{"login":"bob"},"body":"first","url":"u","createdAt":"2026-01-01T00:00:00Z"}]}`))
+	items, err := parseLegacyPRTimeline([]byte(`{"reviews":[{"author":{"login":"rev"},"state":"APPROVED","body":"lgtm","submittedAt":"2026-01-02T00:00:00Z"}],"comments":[{"author":{"login":"bob"},"body":"first","url":"u","createdAt":"2026-01-01T00:00:00Z"}]}`))
 	if err != nil || len(items) != 2 || items[0].Kind != "comment" || items[1].State != "approved" {
 		t.Fatalf("timeline = %+v, %v", items, err)
 	}

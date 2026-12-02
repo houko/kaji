@@ -61,8 +61,6 @@ const (
 	MsgProviderSubagentTimelineResp    = "agent.provider_subagents.timeline.get.response"
 	MsgProviderSubagentsDismissReq     = "agent.provider_subagents.dismiss.request"
 	MsgProviderSubagentsDismissResp    = "agent.provider_subagents.dismiss.response"
-	MsgAgentDetachReq                  = "agent.detach.request"
-	MsgAgentDetachResp                 = "agent.detach.response"
 	MsgArchiveFinishedSubagentsReq     = "agent.subagents.archive_finished.request"
 	MsgArchiveFinishedSubagentsResp    = "agent.subagents.archive_finished.response"
 	StreamSubagentTimeline             = AgentStreamEventType("subagent_timeline")

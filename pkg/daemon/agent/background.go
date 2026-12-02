@@ -608,30 +608,6 @@ func (m *Manager) DismissProviderSubagents(req protocol.ProviderSubagentDismissR
 	return snap, nil
 }
 
-// Detach turns a Kaji child agent into a standalone agent by clearing its parent link.
-func (m *Manager) Detach(agentID string) (protocol.AgentSnapshot, error) {
-	la, ok := m.lookup(agentID)
-	if !ok {
-		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", agentID)
-	}
-	la.mu.Lock()
-	if la.snap.ParentAgentID == "" {
-		la.mu.Unlock()
-		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q is not a subagent", agentID)
-	}
-	la.snap.ParentAgentID = ""
-	saved, err := m.store.SaveAgent(la.snap)
-	if err == nil {
-		la.snap = saved
-	}
-	la.mu.Unlock()
-	if err != nil {
-		return protocol.AgentSnapshot{}, err
-	}
-	m.broadcastUpdate(saved)
-	return saved, nil
-}
-
 // isFinishedChild reports whether a Kaji child agent has no live work left, so archiving it loses nothing.
 func isFinishedChild(a protocol.AgentSnapshot) bool {
 	switch a.Status {

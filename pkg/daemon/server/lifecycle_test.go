@@ -15,7 +15,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-func connectTestClient(t *testing.T, url string) *client.Client {
+func connectLifecycleTestClient(t *testing.T, url string) *client.Client {
 	t.Helper()
 	cl := client.New(client.Options{URL: url}, client.EventHandlers{})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -33,7 +33,7 @@ func TestDaemonDiagnosticsAndLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	cl := connectTestClient(t, d.WSURL())
+	cl := connectLifecycleTestClient(t, d.WSURL())
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
@@ -87,7 +87,7 @@ func TestDaemonRestartRefusedWithoutHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	cl := connectTestClient(t, d.WSURL())
+	cl := connectLifecycleTestClient(t, d.WSURL())
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if _, err := cl.RestartServer(ctx, protocol.RestartServerRequest{}); err == nil || !strings.Contains(err.Error(), "cannot restart") {
@@ -141,7 +141,7 @@ func TestDaemonLifecycleRPCsReachHost(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer d.Close()
-			cl := connectTestClient(t, d.WSURL())
+			cl := connectLifecycleTestClient(t, d.WSURL())
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			ack, err := tc.call(ctx, cl)
@@ -180,7 +180,7 @@ func TestDaemonActsOnFirstLifecycleRequestOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	cl := connectTestClient(t, d.WSURL())
+	cl := connectLifecycleTestClient(t, d.WSURL())
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if _, err := cl.RestartServer(ctx, protocol.RestartServerRequest{Reason: "first"}); err != nil {

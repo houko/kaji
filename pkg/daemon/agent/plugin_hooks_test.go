@@ -81,7 +81,7 @@ func (h *fakeHooks) TurnFinished(snap protocol.AgentSnapshot, turnID string, out
 }
 func (h *fakeHooks) Archived(snap protocol.AgentSnapshot) {}
 
-func waitIdle(t *testing.T, mgr *Manager, id string) protocol.AgentSnapshot {
+func waitIdlePlugin(t *testing.T, mgr *Manager, id string) protocol.AgentSnapshot {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -117,11 +117,11 @@ func TestAgentPluginLifecycleHooks(t *testing.T) {
 	if ag.Title != "Hooked title" {
 		t.Fatalf("agent.create.before config change not saved: %q", ag.Title)
 	}
-	waitIdle(t, mgr, ag.ID)
+	waitIdlePlugin(t, mgr, ag.ID)
 	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "second"}); err != nil {
 		t.Fatal(err)
 	}
-	waitIdle(t, mgr, ag.ID)
+	waitIdlePlugin(t, mgr, ag.ID)
 
 	prov.mu.Lock()
 	turns := append([]providers.TurnRequest(nil), prov.turns...)
@@ -156,7 +156,7 @@ func TestAgentPluginLifecycleHooks(t *testing.T) {
 	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "third"}); err != nil {
 		t.Fatal(err)
 	}
-	snap := waitIdle(t, mgr, ag.ID)
+	snap := waitIdlePlugin(t, mgr, ag.ID)
 	if !strings.Contains(snap.LastError, "launch_wrap_unsupported") {
 		t.Fatalf("expected launch_wrap_unsupported, got %q (status %s)", snap.LastError, snap.Status)
 	}

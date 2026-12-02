@@ -9,8 +9,6 @@ const (
 	// MsgTerminalFocusReq tells the daemon a client is looking at a terminal, which clears its attention (Paseo's heartbeat focusedTerminalId).
 	MsgTerminalFocusReq  = "terminal.focus.request"
 	MsgTerminalFocusResp = "terminal.focus.response"
-	// MsgTerminalAttentionEvent is broadcast when a terminal's agent finishes a turn or waits for input.
-	MsgTerminalAttentionEvent = "terminal_attention_required"
 )
 
 // Terminal activity states, as Paseo's TerminalActivityState.
@@ -20,10 +18,7 @@ const (
 )
 
 // Terminal attention reasons, as Paseo's TerminalActivityAttentionReason.
-const (
-	TerminalAttentionFinished   = "finished"
-	TerminalAttentionNeedsInput = "needs_input"
-)
+const ()
 
 // Hook activity states posted by `kaji hooks <agent> <event>` to the daemon's terminal activity endpoint.
 const (
@@ -37,16 +32,6 @@ type TerminalActivity struct {
 	State           string `json:"state"`
 	AttentionReason string `json:"attentionReason,omitempty"`
 	ChangedAt       int64  `json:"changedAt"` // unix milliseconds
-}
-
-// TerminalAttentionEvent is the payload of MsgTerminalAttentionEvent.
-type TerminalAttentionEvent struct {
-	TerminalID  string `json:"terminalId"`
-	WorkspaceID string `json:"workspaceId,omitempty"`
-	Cwd         string `json:"cwd"`
-	Reason      string `json:"reason"`
-	Title       string `json:"title"`
-	Body        string `json:"body"`
 }
 
 // TerminalActivityReport is the JSON body agent hooks POST to the daemon's terminal activity endpoint.

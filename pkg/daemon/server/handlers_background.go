@@ -68,7 +68,7 @@ func (d *Daemon) handleBackgroundWorkRPC(ctx context.Context, client *wsClient, 
 			d.sendSessionReply(client, protocol.MsgAgentDetachResp, sm.RequestID, nil, err)
 			return true
 		}
-		ag, err := d.agents.Detach(req.AgentID)
+		ag, _, err := d.agents.Detach(req.AgentID)
 		d.sendSessionReply(client, protocol.MsgAgentDetachResp, sm.RequestID, ag, err)
 		return true
 

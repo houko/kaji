@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -49,24 +51,41 @@ type runningScript struct {
 type Manager struct {
 	mu       sync.RWMutex
 	running  map[string]*runningScript // key: workspaceID + ":" + scriptID
+	ports    map[string]int
 	onUpdate func(protocol.ScriptStatus)
 	// servicePlans holds each workspace's planned service ports (workspaceID -> scriptID -> port), so peers see stable PASEO_SERVICE_* values.
 	servicePlans map[string]map[string]int
 	bindHost     string
+	listenHost   string
+	monitorOnce  sync.Once
+	closeOnce    sync.Once
+	done         chan struct{}
+	probe        func(context.Context, protocol.ScriptConfig, int) bool
 }
 
 func NewManager(onUpdate func(protocol.ScriptStatus)) *Manager {
 	return &Manager{
 		running:      make(map[string]*runningScript),
+		ports:        make(map[string]int),
 		onUpdate:     onUpdate,
 		servicePlans: make(map[string]map[string]int),
 		bindHost:     "127.0.0.1",
+		done:         make(chan struct{}),
+		probe:        probeService,
 	}
 }
 
 // SetServiceBindHost sets the HOST exported to service scripts (see worktree.ResolveServiceBindHost).
 func (m *Manager) SetServiceBindHost(host string) {
 	m.mu.Lock()
+	m.bindHost = host
+	m.mu.Unlock()
+}
+
+// SetListenHost records the daemon listener for compatibility with the script manager API.
+func (m *Manager) SetListenHost(host string) {
+	m.mu.Lock()
+	m.listenHost = host
 	m.bindHost = host
 	m.mu.Unlock()
 }
@@ -98,15 +117,8 @@ func (m *Manager) Discover(cwd string) []protocol.ScriptConfig {
 					out = append(out, protocol.ScriptConfig{ID: name, Name: name, Command: v})
 				case map[string]any:
 					cmdStr, _ := v["command"].(string)
-					if cmdStr != "" {
-						sc := protocol.ScriptConfig{ID: name, Name: name, Command: cmdStr}
-						if t, _ := v["type"].(string); t == "service" {
-							sc.Type = "service"
-							if port, ok := v["port"].(float64); ok && port > 0 && port <= 65535 {
-								sc.ServicePort = int(port)
-							}
-						}
-						out = append(out, sc)
+					if cmdStr == "" {
+						continue
 					}
 					sc := protocol.ScriptConfig{ID: name, Name: name, Command: cmdStr}
 					sc.Type, _ = v["type"].(string)
@@ -488,11 +500,7 @@ func (m *Manager) StopWorkspace(workspaceID string) {
 	delete(m.servicePlans, workspaceID)
 	m.mu.Unlock()
 	for _, rs := range list {
-		rs.mu.Lock()
-		if rs.cancel != nil {
-			rs.cancel()
-		}
-		rs.mu.Unlock()
+		_ = rs.terminate()
 	}
 }
 
@@ -551,6 +559,7 @@ func (m *Manager) planServicePort(workspaceID, cwd, scriptID string, configs []p
 			return 0, nil, err
 		}
 		plan[sc.ID] = p
+		m.ports[workspaceID+":"+sc.ID] = p
 	}
 	if p := plan[scriptID]; p > 0 && !worktree.PortAvailable(p) {
 		for _, sc := range services {
@@ -560,6 +569,7 @@ func (m *Manager) planServicePort(workspaceID, cwd, scriptID string, configs []p
 					return 0, nil, err
 				}
 				plan[scriptID] = np
+				m.ports[workspaceID+":"+scriptID] = np
 			}
 		}
 	}
@@ -573,7 +583,7 @@ func (m *Manager) planServicePort(workspaceID, cwd, scriptID string, configs []p
 			self = sc.Name
 		}
 	}
-	env, err := worktree.ServiceEnv(self, m.bindHost, peers)
+	env, err := worktree.ServiceEnv(self, serviceBindHost(m.bindHost), peers)
 	if err != nil {
 		return 0, nil, err
 	}

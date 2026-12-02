@@ -250,12 +250,6 @@ func (m *Manager) resolveCreateCaller(req protocol.CreateAgentRequest) (protocol
 	return req, nil
 }
 
-// SendMessage delivers a prompt to an agent, honoring SourceAgentID, ActiveTurnBehavior and NotifyOnFinish.
-func (m *Manager) SendMessage(req protocol.SendAgentMessageRequest) (protocol.AgentSnapshot, error) {
-	receipt, err := m.Deliver(req)
-	return receipt.Agent, err
-}
-
 // Deliver sends a prompt and reports, for agent senders, what happens to it and how to change that.
 func (m *Manager) Deliver(req protocol.SendAgentMessageRequest) (DeliveryReceipt, error) {
 	target, ok := m.Get(req.AgentID)

@@ -80,22 +80,6 @@ func codexExecConfigArgs(req TurnRequest) []string {
 	return args
 }
 
-func tomlValue(v any) string {
-	switch t := v.(type) {
-	case string:
-		return strconv.Quote(t)
-	case bool:
-		return strconv.FormatBool(t)
-	case float64:
-		return strconv.FormatFloat(t, 'f', -1, 64)
-	case int:
-		return strconv.Itoa(t)
-	default:
-		b, _ := json.Marshal(t)
-		return string(b)
-	}
-}
-
 // codexCollaborationMode picks Codex's plan (or code) collaboration mode from collaborationMode/list and overlays the requested model and effort, mirroring Paseo's resolveCollaborationMode.
 func codexCollaborationMode(raw json.RawMessage, plan bool, req TurnRequest) map[string]any {
 	var resp struct {

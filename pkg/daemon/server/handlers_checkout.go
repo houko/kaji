@@ -130,7 +130,11 @@ func (d *Daemon) handleCheckoutOpsRPC(ctx context.Context, client *wsClient, sm 
 	case protocol.MsgPullRequestTimelineReq:
 		var req protocol.PullRequestTimelineRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		items, err := d.git.PRTimeline(ctx, req.Cwd, req.Number)
+		tl, err := d.git.PRTimeline(ctx, req.Cwd, req.Number)
+		items := make([]protocol.PullRequestTimelineItem, 0, len(tl.Items))
+		for _, it := range tl.Items {
+			items = append(items, protocol.PullRequestTimelineItem{Kind: it.Kind, Author: it.Author, State: it.ReviewState, Body: it.Body, URL: it.URL, CreatedAt: it.CreatedAt})
+		}
 		d.sendSessionReply(client, protocol.MsgPullRequestTimelineResp, sm.RequestID, protocol.PullRequestTimelineResponse{Cwd: req.Cwd, Number: req.Number, Items: items}, err)
 		return true
 

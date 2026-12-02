@@ -41,8 +41,8 @@ func userRows(t *testing.T, mgr *Manager, agentID string) []protocol.TimelineIte
 	return out
 }
 
-// waitIdle polls until the agent has no running turn, nothing queued, and wantRows user rows.
-func waitIdle(t *testing.T, mgr *Manager, agentID string, wantRows int) {
+// waitIdleReceipt polls until the agent has no running turn, nothing queued, and wantRows user rows.
+func waitIdleReceipt(t *testing.T, mgr *Manager, agentID string, wantRows int) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -72,7 +72,7 @@ func TestSendMessageClientMessageIDIsIdempotent(t *testing.T) {
 	if _, err := mgr.SendMessage(req); err != nil {
 		t.Fatalf("retry: %v", err)
 	}
-	waitIdle(t, mgr, ag.ID, 1)
+	waitIdleReceipt(t, mgr, ag.ID, 1)
 	if _, err := mgr.SendMessage(req); err != nil {
 		t.Fatalf("retry after finish: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestSendMessageClientMessageIDSurvivesQueue(t *testing.T) {
 		t.Fatalf("retry queued a duplicate: %+v", snap.QueuedMessages)
 	}
 
-	waitIdle(t, mgr, ag.ID, 2)
+	waitIdleReceipt(t, mgr, ag.ID, 2)
 	rows := userRows(t, mgr, ag.ID)
 	if len(rows) != 2 {
 		t.Fatalf("expected two user rows, got %d", len(rows))

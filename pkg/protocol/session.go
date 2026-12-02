@@ -227,7 +227,12 @@ type CreateWorkspaceRequest struct {
 	InitialPrompt  string       `json:"initialPrompt,omitempty"`
 	IdempotencyKey string       `json:"idempotencyKey,omitempty"`
 	// Subscribe streams workspace.create.update events to the caller while a keyed creation runs.
-	Subscribe bool `json:"subscribe,omitempty"`
+	Subscribe      bool                         `json:"subscribe,omitempty"`
+	WorktreeAction string                       `json:"worktreeAction,omitempty"`
+	RefName        string                       `json:"refName,omitempty"`
+	CheckoutSource *ChangeRequestCheckoutSource `json:"checkoutSource,omitempty"`
+	PRNumber       int                          `json:"prNumber,omitempty"`
+	WorktreeSlug   string                       `json:"worktreeSlug,omitempty"`
 }
 
 type CreateWorkspaceResponse struct {
@@ -248,7 +253,9 @@ type CreateAgentRequest struct {
 	// AgentID lets the caller choose the new agent's ID; the daemon rejects one already in use.
 	AgentID string `json:"agentId,omitempty"`
 	// Subscribe streams agent.create.update events to the caller while a keyed creation runs.
-	Subscribe bool `json:"subscribe,omitempty"`
+	Subscribe      bool   `json:"subscribe,omitempty"`
+	CallerAgentID  string `json:"callerAgentId,omitempty"`
+	NotifyOnFinish bool   `json:"notifyOnFinish,omitempty"`
 }
 
 type SendAgentMessageRequest struct {
@@ -273,7 +280,8 @@ type UpdateAgentRequest struct {
 	Mode           string `json:"mode,omitempty"`
 	ThinkingOption string `json:"thinkingOption,omitempty"`
 	// ProviderOptions is a patch merged into the agent's provider options; a nil value removes a key.
-	ProviderOptions map[string]any `json:"providerOptions,omitempty"`
+	ProviderOptions map[string]any    `json:"providerOptions,omitempty"`
+	Labels          map[string]string `json:"labels,omitempty"`
 }
 
 type PermissionResponseRequest struct {

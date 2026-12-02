@@ -322,6 +322,8 @@ func ValidateBranchSlug(slug string) error {
 		return errors.New("Branch name cannot start or end with a hyphen")
 	case strings.Contains(slug, "--"):
 		return errors.New("Branch name cannot have consecutive hyphens")
+	case strings.HasPrefix(slug, "/") || strings.HasSuffix(slug, "/") || strings.Contains(slug, "//"):
+		return errors.New("Branch name cannot have empty path segments")
 	}
 	return nil
 }
@@ -425,7 +427,7 @@ func (s *Service) CommitDiff(ctx context.Context, cwd, sha, path string) (protoc
 }
 
 // runGH runs the gh CLI in cwd with prompts disabled.
-func runGH(ctx context.Context, cwd string, args ...string) ([]byte, error) {
+func runGHCheckout(ctx context.Context, cwd string, args ...string) ([]byte, error) {
 	if _, err := exec.LookPath("gh"); err != nil {
 		return nil, errors.New("gh CLI not found on PATH")
 	}
@@ -475,7 +477,7 @@ func (s *Service) MergePRWithMethod(ctx context.Context, cwd string, number int,
 		args = append(args, strconv.Itoa(number))
 	}
 	args = append(args, "--"+m)
-	_, err = runGH(ctx, cwd, args...)
+	_, err = runGHCheckout(ctx, cwd, args...)
 	return err
 }
 
@@ -500,7 +502,7 @@ func (s *Service) SetPRAutoMerge(ctx context.Context, cwd string, number int, en
 		}
 		args = append(args, "--disable-auto")
 	}
-	_, err := runGH(ctx, cwd, args...)
+	_, err := runGHCheckout(ctx, cwd, args...)
 	return err
 }
 
@@ -561,7 +563,7 @@ func (s *Service) CheckDetails(ctx context.Context, req protocol.CheckDetailsReq
 	details.WorkflowRunID = runID
 	tctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	out, err := runGH(tctx, req.Cwd, "run", "view", strconv.FormatInt(runID, 10), "--json", "name,status,conclusion,url,jobs")
+	out, err := runGHCheckout(tctx, req.Cwd, "run", "view", strconv.FormatInt(runID, 10), "--json", "name,status,conclusion,url,jobs")
 	if err != nil {
 		return details, err
 	}
@@ -604,7 +606,7 @@ func (s *Service) CheckDetails(ctx context.Context, req protocol.CheckDetailsReq
 		details.Truncated = true
 	}
 	for i := range failed {
-		logOut, err := runGH(tctx, req.Cwd, "run", "view", "--job", strconv.FormatInt(failed[i].JobID, 10), "--log-failed")
+		logOut, err := runGHCheckout(tctx, req.Cwd, "run", "view", "--job", strconv.FormatInt(failed[i].JobID, 10), "--log-failed")
 		if err != nil {
 			continue
 		}
@@ -616,18 +618,7 @@ func (s *Service) CheckDetails(ctx context.Context, req protocol.CheckDetailsReq
 }
 
 // PRTimeline returns a pull request's reviews and comments, oldest first.
-func (s *Service) PRTimeline(ctx context.Context, cwd string, number int) ([]protocol.PullRequestTimelineItem, error) {
-	if number <= 0 {
-		return nil, errors.New("Pull request timeline request has invalid PR identity")
-	}
-	out, err := runGH(ctx, cwd, "pr", "view", strconv.Itoa(number), "--json", "reviews,comments")
-	if err != nil {
-		return nil, err
-	}
-	return parsePRTimeline(out)
-}
-
-func parsePRTimeline(out []byte) ([]protocol.PullRequestTimelineItem, error) {
+func parseLegacyPRTimeline(out []byte) ([]protocol.PullRequestTimelineItem, error) {
 	type author struct {
 		Login string `json:"login"`
 	}

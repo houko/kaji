@@ -46,7 +46,7 @@ func TestCommitDiffPrefersStagedChanges(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "notes.md"), []byte("+one\n++two\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	all, err := svc.CommitDiff(ctx, repo)
+	all, err := svc.WorkingTreeDiff(ctx, repo)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestCommitDiffPrefersStagedChanges(t *testing.T) {
 	if !svc.HasStagedChanges(ctx, repo) {
 		t.Fatal("notes.md is staged")
 	}
-	staged, err := svc.CommitDiff(ctx, repo)
+	staged, err := svc.WorkingTreeDiff(ctx, repo)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestBranchDiffAndRename(t *testing.T) {
 	}
 }
 
-func TestValidateBranchSlug(t *testing.T) {
+func TestMetadataValidateBranchSlug(t *testing.T) {
 	for _, ok := range []string{"feat/add-login", "fix-123", "a"} {
 		if err := ValidateBranchSlug(ok); err != nil {
 			t.Errorf("%q: %v", ok, err)
@@ -169,7 +169,7 @@ func TestCommitDiffListsLargeUntrackedFileWithoutPatch(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "dump.txt"), []byte(big), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	diff, err := svc.CommitDiff(ctx, repo)
+	diff, err := svc.WorkingTreeDiff(ctx, repo)
 	if err != nil {
 		t.Fatal(err)
 	}

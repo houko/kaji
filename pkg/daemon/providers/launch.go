@@ -10,6 +10,38 @@ import (
 	"strings"
 )
 
+// applyLaunch applies per-turn environment and an optional command wrapper.
+func applyLaunch(cmd *exec.Cmd, req TurnRequest) {
+	if len(req.Env) > 0 {
+		env := cmd.Env
+		if env == nil {
+			env = os.Environ()
+		}
+		for k, v := range req.Env {
+			env = append(env, k+"="+v)
+		}
+		cmd.Env = env
+	}
+	req.Launch.apply(cmd)
+	if len(req.Wrap) == 0 {
+		return
+	}
+	args := append([]string(nil), req.Wrap[1:]...)
+	args = append(args, cmd.Args...)
+	cmd.Path = req.Wrap[0]
+	cmd.Args = append([]string{req.Wrap[0]}, args...)
+}
+
+// SupportsLaunchWrap reports whether a provider uses launch overrides.
+func SupportsLaunchWrap(p Provider) bool {
+	switch p.(type) {
+	case *ClaudeProvider, *CodexProvider, *ACPProvider:
+		return true
+	default:
+		return false
+	}
+}
+
 // LaunchOverride replaces how a provider process is started for one provider profile (`command`, `env`, `disallowed_tools` under providers.<id> in config.yaml).
 type LaunchOverride struct {
 	Command         []string

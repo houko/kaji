@@ -4,11 +4,9 @@ package git
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -31,7 +29,7 @@ type MetadataDiff struct {
 const maxUntrackedPatchBytes = 1 << 20
 
 // CommitDiff describes what a commit in cwd would contain: the staged changes when anything is staged, otherwise every uncommitted change including untracked files.
-func (s *Service) CommitDiff(ctx context.Context, cwd string) (MetadataDiff, error) {
+func (s *Service) WorkingTreeDiff(ctx context.Context, cwd string) (MetadataDiff, error) {
 	if !s.IsGitRepo(ctx, cwd) {
 		return MetadataDiff{}, fmt.Errorf("%s is not a git repository", cwd)
 	}
@@ -166,14 +164,6 @@ func (s *Service) HasStagedChanges(ctx context.Context, cwd string) bool {
 }
 
 // CurrentBranch returns the checked-out branch name, or "" on a detached HEAD or error.
-func (s *Service) CurrentBranch(ctx context.Context, cwd string) string {
-	out, err := runGit(ctx, cwd, "symbolic-ref", "--quiet", "--short", "HEAD")
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(out)
-}
-
 // LocalBranchExists reports whether refs/heads/<name> exists.
 func (s *Service) LocalBranchExists(ctx context.Context, cwd, name string) bool {
 	_, err := runGit(ctx, cwd, "show-ref", "--verify", "--quiet", "refs/heads/"+name)
@@ -187,25 +177,4 @@ func (s *Service) RenameCurrentBranch(ctx context.Context, cwd, name string) err
 	}
 	_, err := runGit(ctx, cwd, "branch", "-m", name)
 	return err
-}
-
-var branchSlugRe = regexp.MustCompile(`^[a-z0-9/-]+$`)
-
-// ValidateBranchSlug enforces the generated branch name contract: 1-100 characters of lowercase letters, digits, hyphens and slashes, no leading or trailing hyphen, and no consecutive hyphens.
-func ValidateBranchSlug(name string) error {
-	switch {
-	case name == "":
-		return errors.New("branch name cannot be empty")
-	case len(name) > 100:
-		return errors.New("branch name too long (max 100 characters)")
-	case !branchSlugRe.MatchString(name):
-		return errors.New("branch name must contain only lowercase letters, numbers, hyphens, and forward slashes")
-	case strings.HasPrefix(name, "-") || strings.HasSuffix(name, "-"):
-		return errors.New("branch name cannot start or end with a hyphen")
-	case strings.Contains(name, "--"):
-		return errors.New("branch name cannot have consecutive hyphens")
-	case strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") || strings.Contains(name, "//"):
-		return errors.New("branch name cannot have empty path segments")
-	}
-	return nil
 }

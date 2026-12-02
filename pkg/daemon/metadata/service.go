@@ -28,7 +28,7 @@ const (
 
 // GitSource is the subset of git.Service metadata generation reads diffs from.
 type GitSource interface {
-	CommitDiff(ctx context.Context, cwd string) (git.MetadataDiff, error)
+	WorkingTreeDiff(ctx context.Context, cwd string) (git.MetadataDiff, error)
 	BranchDiff(ctx context.Context, cwd, baseRef string) (git.MetadataDiff, error)
 	RepoRoot(ctx context.Context, cwd string) (string, error)
 }
@@ -235,7 +235,7 @@ func diffMaterial(jsonHint string, diff git.MetadataDiff, maxPatch int) string {
 
 // GenerateCommitMessage drafts a commit message for cwd's pending changes and returns the model error when no candidate succeeds.
 func (s *Service) GenerateCommitMessage(ctx context.Context, cwd string, current *Candidate) (string, error) {
-	diff, err := s.git.CommitDiff(ctx, cwd)
+	diff, err := s.git.WorkingTreeDiff(ctx, cwd)
 	if err != nil {
 		return "", err
 	}

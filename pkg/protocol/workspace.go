@@ -72,11 +72,13 @@ type Workspace struct {
 	ArchivedAt      *time.Time           `json:"archivedAt,omitempty"`
 	OriginalWorkDir string               `json:"originalWorkDir,omitempty"`
 	// ArchivedAgentIDs records the agents archived together with the workspace so undo can restore them.
-	ArchivedAgentIDs []string `json:"archivedAgentIds,omitempty"`
+	ArchivedAgentIDs  []string `json:"archivedAgentIds,omitempty"`
+	AutoArchivedPRURL string   `json:"autoArchivedPrUrl,omitempty"`
 	// WorktreePort is the stable port exported to worktree lifecycle commands as PASEO_WORKTREE_PORT / KAJI_WORKTREE_PORT.
 	WorktreePort int `json:"worktreePort,omitempty"`
 	// SetupBlocked is set while the repository's lifecycle commands await approval (see Project.AllowedSetupHashes).
-	SetupBlocked bool `json:"setupBlocked,omitempty"`
+	SetupBlocked    bool                      `json:"setupBlocked,omitempty"`
+	UntrustedSource *UntrustedWorkspaceSource `json:"untrustedSource,omitempty"`
 }
 
 // CheckoutStatus summarizes git state and forge PR status for a directory.
@@ -88,6 +90,7 @@ type CheckoutStatus struct {
 	Upstream      string           `json:"upstream,omitempty"`
 	Ahead         int              `json:"ahead,omitempty"`
 	Behind        int              `json:"behind,omitempty"`
+	HeadSHA       string           `json:"headSha,omitempty"`
 	Dirty         bool             `json:"dirty"`
 	StagedCount   int              `json:"stagedCount,omitempty"`
 	ModifiedCount int              `json:"modifiedCount,omitempty"`
@@ -159,6 +162,7 @@ type PullRequestInfo struct {
 	URL        string    `json:"url"`
 	Author     string    `json:"author,omitempty"`
 	HeadBranch string    `json:"headBranch,omitempty"`
+	HeadSHA    string    `json:"headSha,omitempty"`
 	BaseBranch string    `json:"baseBranch,omitempty"`
 	Draft      bool      `json:"draft,omitempty"`
 	Mergeable  bool      `json:"mergeable,omitempty"`
@@ -338,23 +342,26 @@ type SlashCommand struct {
 
 // DaemonConfig holds mutable daemon settings persisted at $KAJI_HOME/config.yaml.
 type DaemonConfig struct {
-	ListenAddr       string                      `json:"listenAddr" yaml:"listen_addr"`
-	RelayEnabled     bool                        `json:"relayEnabled" yaml:"relay_enabled"`
-	RelayURL         string                      `json:"relayUrl" yaml:"relay_url"`
-	RelayUseTLS      bool                        `json:"relayUseTls" yaml:"relay_use_tls"`
-	RequireProtected bool                        `json:"requireProtectedSecurity" yaml:"require_protected_security"`
-	PasswordHash     string                      `json:"-" yaml:"password_hash,omitempty"`
-	DefaultProvider  string                      `json:"defaultProvider" yaml:"default_provider"`
-	DefaultModel     string                      `json:"defaultModel,omitempty" yaml:"default_model,omitempty"`
-	Providers        map[string]ProviderUserConf `json:"providers,omitempty" yaml:"providers,omitempty"`
-	TerminalProfiles []TerminalProfile           `json:"terminalProfiles,omitempty" yaml:"terminal_profiles,omitempty"`
-	CustomACP        []CustomACPProviderConfig   `json:"customAcp,omitempty" yaml:"custom_acp,omitempty"`
-	Speech           SpeechConfig                `json:"speech,omitempty" yaml:"speech,omitempty"`
-	ServeWebUI       bool                        `json:"serveWebUi" yaml:"serve_web_ui"`
-	InjectKajiTools  bool                        `json:"injectKajiTools" yaml:"inject_kaji_tools"`
-	AutoArchiveMerge bool                        `json:"autoArchiveOnMerge" yaml:"auto_archive_on_merge"`
+	ListenAddr             string                      `json:"listenAddr" yaml:"listen_addr"`
+	RelayEnabled           bool                        `json:"relayEnabled" yaml:"relay_enabled"`
+	RelayURL               string                      `json:"relayUrl" yaml:"relay_url"`
+	RelayUseTLS            bool                        `json:"relayUseTls" yaml:"relay_use_tls"`
+	RequireProtected       bool                        `json:"requireProtectedSecurity" yaml:"require_protected_security"`
+	PasswordHash           string                      `json:"-" yaml:"password_hash,omitempty"`
+	DefaultProvider        string                      `json:"defaultProvider" yaml:"default_provider"`
+	DefaultModel           string                      `json:"defaultModel,omitempty" yaml:"default_model,omitempty"`
+	Providers              map[string]ProviderUserConf `json:"providers,omitempty" yaml:"providers,omitempty"`
+	TerminalProfiles       []TerminalProfile           `json:"terminalProfiles,omitempty" yaml:"terminal_profiles,omitempty"`
+	CustomACP              []CustomACPProviderConfig   `json:"customAcp,omitempty" yaml:"custom_acp,omitempty"`
+	Speech                 SpeechConfig                `json:"speech,omitempty" yaml:"speech,omitempty"`
+	ServeWebUI             bool                        `json:"serveWebUi" yaml:"serve_web_ui"`
+	InjectKajiTools        bool                        `json:"injectKajiTools" yaml:"inject_kaji_tools"`
+	DisabledKajiToolGroups []string                    `json:"disabledKajiToolGroups,omitempty" yaml:"disabled_kaji_tool_groups,omitempty"`
+	AutoArchiveMerge       bool                        `json:"autoArchiveOnMerge" yaml:"auto_archive_on_merge"`
 	// EnableTerminalAgentHooks installs Kaji's activity hooks into Claude Code, Codex and OpenCode configs so agents in terminals report working, finished and needs-input.
-	EnableTerminalAgentHooks bool `json:"enableTerminalAgentHooks" yaml:"enable_terminal_agent_hooks"`
+	EnableTerminalAgentHooks bool                     `json:"enableTerminalAgentHooks" yaml:"enable_terminal_agent_hooks"`
+	MetadataGeneration       MetadataGenerationConfig `json:"metadataGeneration,omitempty" yaml:"metadata_generation,omitempty"`
+	PluginsEnabled           bool                     `json:"pluginsEnabled" yaml:"plugins_enabled"`
 }
 
 // ProviderUserConf stores per-provider overrides. An entry whose key is not a built-in provider id and that sets Extends defines a new provider profile (e.g. a Claude profile with its own ANTHROPIC_BASE_URL).
@@ -377,6 +384,7 @@ type ProviderUserConf struct {
 	Options          map[string]any         `json:"options,omitempty" yaml:"options,omitempty"`                    // provider option defaults, deep-merged under each agent's providerOptions
 	DisallowedTools  []string               `json:"disallowedTools,omitempty" yaml:"disallowed_tools,omitempty"`
 	Order            int                    `json:"order,omitempty" yaml:"order,omitempty"`
+	KajiTools        *KajiToolsPolicy       `json:"kajiTools,omitempty" yaml:"kaji_tools,omitempty"`
 }
 
 // CustomACPProviderConfig lets users register arbitrary ACP-compatible coding agents.
