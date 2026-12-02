@@ -4,6 +4,7 @@ package workflows
 
 import (
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,16 +14,23 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
+// runWatcher records every run update so a wait for one run never discards another run's updates.
 type runWatcher struct {
-	ch chan protocol.WorkflowRun
+	mu      sync.Mutex
+	history []protocol.WorkflowRun
+	signal  chan struct{}
 }
 
 func newTestEngine(t *testing.T, st *store.Store, am *agent.Manager) (*Engine, *runWatcher) {
 	t.Helper()
-	w := &runWatcher{ch: make(chan protocol.WorkflowRun, 256)}
+	w := &runWatcher{signal: make(chan struct{}, 1)}
 	eng := NewEngine(st, am, func(run protocol.WorkflowRun) {
+		run.Steps = append([]protocol.WorkflowStepRun(nil), run.Steps...)
+		w.mu.Lock()
+		w.history = append(w.history, run)
+		w.mu.Unlock()
 		select {
-		case w.ch <- run:
+		case w.signal <- struct{}{}:
 		default:
 		}
 	})
@@ -40,16 +48,22 @@ func openStore(t *testing.T) *store.Store {
 	return st
 }
 
-// waitFor returns the first update of runID that satisfies pred.
+// waitFor returns the first recorded update of runID that satisfies pred.
 func (w *runWatcher) waitFor(t *testing.T, runID string, pred func(protocol.WorkflowRun) bool) protocol.WorkflowRun {
 	t.Helper()
 	deadline := time.After(10 * time.Second)
 	for {
-		select {
-		case u := <-w.ch:
+		w.mu.Lock()
+		for _, u := range w.history {
 			if u.ID == runID && pred(u) {
+				w.mu.Unlock()
 				return u
 			}
+		}
+		w.mu.Unlock()
+		select {
+		case <-w.signal:
+		case <-time.After(50 * time.Millisecond):
 		case <-deadline:
 			t.Fatalf("timed out waiting for run %s", runID)
 		}
@@ -526,7 +540,7 @@ func TestExtractJSONObjectAndAgentPrompt(t *testing.T) {
 	cases := map[string]string{
 		`{"outcome":"approved"}`: "approved",
 		"Looks fine.\n```json\n{\"outcome\": \"changes\", \"notes\": {\"a\": 1}}\n```\n": "changes",
-		`Result: {"outcome":"pass","n":{"x":2}} trailing`:                              "pass",
+		`Result: {"outcome":"pass","n":{"x":2}} trailing`:                                "pass",
 		"no json here": protocol.WorkflowOutcomeOK,
 	}
 	for in, want := range cases {
