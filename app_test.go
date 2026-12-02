@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,7 +12,9 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/pkg/client"
 	"github.com/yldm/kaji/pkg/daemon/server"
+	"github.com/yldm/kaji/pkg/protocol"
 )
 
 func TestMain(m *testing.M) {
@@ -480,19 +483,105 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.Screenshot("43-desktop-terminal-split")
 }
 
+// startRemoteHost runs a second daemon with one demo workspace, standing in for another machine.
+func startRemoteHost(t *testing.T, title string) *server.Daemon {
+	t.Helper()
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	dir := filepath.Join(t.TempDir(), title)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	proj, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: dir, Name: title})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{ProjectID: proj.ID, Cwd: dir, Title: title}); err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
 func TestKajiConnectedHostsVisualAcceptance(t *testing.T) {
-	app, _ := startTestApp(t, 1280, 820)
+	t.Setenv("KAJI_DEVICE_NAME", "Studio Desktop")
+	app, local := startTestApp(t, 1280, 820)
+	remote := startRemoteHost(t, "billing-api")
 	app.WaitFor("id:welcome-screen", 3*time.Second)
+
+	// The add-host dialog offers pairing links and SSH.
+	app.Press("id:btn-add-host")
+	app.WaitFor("id:add-host-dialog", 3*time.Second)
+	app.Press("id:add-host-method-ssh")
+	app.WaitFor("id:add-host-ssh-target", 3*time.Second)
+	app.Type("id:add-host-ssh-target", "dev@build-box")
+	app.Settle()
+	app.Screenshot("connected-hosts/add-host-ssh")
+	app.Press("id:add-host-method-pairing")
+	app.WaitFor("id:add-host-url", 3*time.Second)
+	app.Screenshot("connected-hosts/add-host")
+	app.Key("escape")
+	app.WaitForGone("id:add-host-dialog", 3*time.Second)
+
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
+
+	// A phone paired with the local daemon shows up as a connected device.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	phone := client.New(client.Options{URL: local.WSURL(), ClientType: protocol.ClientMobile, ClientName: "Pixel 9", Platform: "android"}, client.EventHandlers{})
+	if err := phone.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer phone.Close()
+
+	// Adding the second daemon switches to it; the local workspaces stay listed under other hosts.
+	app.Press("id:btn-add-host")
+	app.WaitFor("id:add-host-url", 3*time.Second)
+	app.Type("id:add-host-name", "Build Server")
+	app.Type("id:add-host-url", remote.WSURL())
+	app.Press("id:add-host-submit")
+	app.WaitForGone("id:add-host-dialog", 3*time.Second)
+	app.WaitFor("text:billing-api", 10*time.Second)
+	app.WaitFor("id:sidebar-other-hosts", 10*time.Second)
+
+	// Opening a local workspace from the other-hosts list switches back to the local daemon, and the remote one keeps its host badge.
+	localCli := client.New(client.Options{URL: local.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	if err := localCli.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer localCli.Close()
+	localWS, err := localCli.ListWorkspaces(ctx, false)
+	if err != nil || len(localWS) == 0 {
+		t.Fatalf("local workspaces: %v", err)
+	}
+	app.Press("id:host-ws-row-local-" + localWS[0].ID)
+	app.WaitFor("id:ws-row-"+localWS[0].ID, 10*time.Second)
+	app.WaitFor("id:workspace-surface", 10*time.Second)
+	app.WaitFor("text:Build Server", 10*time.Second)
 
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	app.Press("id:settings-nav-hosts")
-	app.WaitFor("id:settings-relay-switch", 3*time.Second)
+	app.WaitFor("text:Pixel 9", 10*time.Second)
+	app.WaitFor("text:Studio Desktop", 5*time.Second)
+	app.Settle()
 	app.Screenshot("connected-hosts/settings-hosts")
 
-	app.Press("id:btn-add-host")
-	app.WaitFor("id:add-host-dialog", 3*time.Second)
-	app.Screenshot("connected-hosts/add-host")
+	// Disconnecting the phone removes it from the list.
+	phoneSessions, err := phone.ListConnectedClients(ctx, false, false)
+	if err != nil || len(phoneSessions.Sessions) == 0 || !phoneSessions.Sessions[0].IsCurrentSession {
+		t.Fatalf("phone session: %v", err)
+	}
+	app.Press("id:device-disconnect-" + phoneSessions.Sessions[0].SessionID)
+	app.WaitForGone("text:Pixel 9", 5*time.Second)
 }

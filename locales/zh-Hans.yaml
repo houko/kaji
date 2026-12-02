@@ -778,3 +778,23 @@ gitIssueStartWorktree:
   message: 创建 Worktree
 gitChecksSendAgent:
   message: 将失败检查交给智能体修复
+hostMethodPairing:
+  message: "配对链接"
+hostMethodSSH:
+  message: "SSH"
+hostSSHTarget:
+  message: "SSH 主机"
+hostSSHPort:
+  message: "SSH 端口"
+hostDaemonPort:
+  message: "守护进程端口"
+hostOtherHosts:
+  message: "其他主机"
+devicesTitle:
+  message: "已连接设备"
+devicesThisDevice:
+  message: "本设备"
+devicesDisconnect:
+  message: "断开"
+devicesConnectedFor:
+  message: "{transport} · 已连接 {duration}"

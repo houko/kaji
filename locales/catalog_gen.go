@@ -47,6 +47,7 @@ var Parameters = map[string][]string{
 	"AgentWorkingFor":     {"duration"},
 	"AgentWorkedFor":      {"duration"},
 	"ComposerQueuedCount": {"count"},
+	"DevicesConnectedFor": {"transport", "duration"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -58,6 +59,7 @@ type Translation struct {
 	AgentWorkingFor     func(duration string) string
 	AgentWorkedFor      func(duration string) string
 	ComposerQueuedCount func(count int) string
+	DevicesConnectedFor func(transport string, duration string) string
 }
 
 var supplied = map[string]Translation{}
@@ -451,6 +453,15 @@ const (
 	textGitIssuesEmpty
 	textGitIssueStartWorktree
 	textGitChecksSendAgent
+	textHostMethodPairing
+	textHostMethodSSH
+	textHostSSHTarget
+	textHostSSHPort
+	textHostDaemonPort
+	textHostOtherHosts
+	textDevicesTitle
+	textDevicesThisDevice
+	textDevicesDisconnect
 	numTexts
 )
 
@@ -844,6 +855,15 @@ var keyOfText = [numTexts]string{
 	"gitIssuesEmpty",
 	"gitIssueStartWorktree",
 	"gitChecksSendAgent",
+	"hostMethodPairing",
+	"hostMethodSSH",
+	"hostSSHTarget",
+	"hostSSHPort",
+	"hostDaemonPort",
+	"hostOtherHosts",
+	"devicesTitle",
+	"devicesThisDevice",
+	"devicesDisconnect",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1234,7 +1254,16 @@ var textsEn = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"No open GitHub issues loaded (requires gh CLI in a GitHub repo)"+
 	"Start Worktree"+
-	"Send Failing Checks to Agent",
+	"Send Failing Checks to Agent"+
+	"Pairing link"+
+	"SSH"+
+	"SSH host"+
+	"SSH port"+
+	"Daemon port"+
+	"Other hosts"+
+	"Connected devices"+
+	"This device"+
+	"Disconnect",
 	[]uint16{
 		4,
 		7,
@@ -1623,6 +1652,15 @@ var textsEn = i18n.NewTexts(""+
 		63,
 		14,
 		28,
+		12,
+		3,
+		8,
+		8,
+		11,
+		11,
+		17,
+		11,
+		10,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2013,7 +2051,16 @@ var textsJa = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"GitHub Issue が読み込まれていません（GitHub リポジトリと gh CLI が必要です）"+
 	"Worktree 作成"+
-	"失敗チェックをエージェントに送信",
+	"失敗チェックをエージェントに送信"+
+	"ペアリングリンク"+
+	"SSH"+
+	"SSH ホスト"+
+	"SSH ポート"+
+	"デーモンポート"+
+	"ほかのホスト"+
+	"接続中のデバイス"+
+	"このデバイス"+
+	"切断",
 	[]uint16{
 		4,
 		9,
@@ -2402,6 +2449,15 @@ var textsJa = i18n.NewTexts(""+
 		100,
 		15,
 		48,
+		24,
+		3,
+		13,
+		13,
+		21,
+		18,
+		24,
+		18,
+		6,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -2792,7 +2848,16 @@ var textsZhHans = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"暂无已加载的 GitHub Issues（需在 GitHub 仓库中安装 gh CLI）"+
 	"创建 Worktree"+
-	"将失败检查交给智能体修复",
+	"将失败检查交给智能体修复"+
+	"配对链接"+
+	"SSH"+
+	"SSH 主机"+
+	"SSH 端口"+
+	"守护进程端口"+
+	"其他主机"+
+	"已连接设备"+
+	"本设备"+
+	"断开",
 	[]uint16{
 		4,
 		12,
@@ -3181,6 +3246,15 @@ var textsZhHans = i18n.NewTexts(""+
 		74,
 		15,
 		36,
+		12,
+		3,
+		10,
+		10,
+		18,
+		12,
+		15,
+		9,
+		6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -3247,6 +3321,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ComposerQueuedCount != nil {
 		s.ComposerQueuedCount = t.ComposerQueuedCount
+	}
+	if t.DevicesConnectedFor != nil {
+		s.DevicesConnectedFor = t.DevicesConnectedFor
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -6078,3 +6155,92 @@ func GitChecksSendAgent(cx *core.Scope) string { return For(cx).GitChecksSendAge
 
 // GitChecksSendAgent is the package's GitChecksSendAgent in the language of msgs.
 func (msgs Messages) GitChecksSendAgent() string { return msgs.text(textGitChecksSendAgent) }
+
+// HostMethodPairing says "Pairing link"
+// in the language the app shows under cx.
+func HostMethodPairing(cx *core.Scope) string { return For(cx).HostMethodPairing() }
+
+// HostMethodPairing is the package's HostMethodPairing in the language of msgs.
+func (msgs Messages) HostMethodPairing() string { return msgs.text(textHostMethodPairing) }
+
+// HostMethodSSH says "SSH"
+// in the language the app shows under cx.
+func HostMethodSSH(cx *core.Scope) string { return For(cx).HostMethodSSH() }
+
+// HostMethodSSH is the package's HostMethodSSH in the language of msgs.
+func (msgs Messages) HostMethodSSH() string { return msgs.text(textHostMethodSSH) }
+
+// HostSSHTarget says "SSH host"
+// in the language the app shows under cx.
+func HostSSHTarget(cx *core.Scope) string { return For(cx).HostSSHTarget() }
+
+// HostSSHTarget is the package's HostSSHTarget in the language of msgs.
+func (msgs Messages) HostSSHTarget() string { return msgs.text(textHostSSHTarget) }
+
+// HostSSHPort says "SSH port"
+// in the language the app shows under cx.
+func HostSSHPort(cx *core.Scope) string { return For(cx).HostSSHPort() }
+
+// HostSSHPort is the package's HostSSHPort in the language of msgs.
+func (msgs Messages) HostSSHPort() string { return msgs.text(textHostSSHPort) }
+
+// HostDaemonPort says "Daemon port"
+// in the language the app shows under cx.
+func HostDaemonPort(cx *core.Scope) string { return For(cx).HostDaemonPort() }
+
+// HostDaemonPort is the package's HostDaemonPort in the language of msgs.
+func (msgs Messages) HostDaemonPort() string { return msgs.text(textHostDaemonPort) }
+
+// HostOtherHosts says "Other hosts"
+// in the language the app shows under cx.
+func HostOtherHosts(cx *core.Scope) string { return For(cx).HostOtherHosts() }
+
+// HostOtherHosts is the package's HostOtherHosts in the language of msgs.
+func (msgs Messages) HostOtherHosts() string { return msgs.text(textHostOtherHosts) }
+
+// DevicesTitle says "Connected devices"
+// in the language the app shows under cx.
+func DevicesTitle(cx *core.Scope) string { return For(cx).DevicesTitle() }
+
+// DevicesTitle is the package's DevicesTitle in the language of msgs.
+func (msgs Messages) DevicesTitle() string { return msgs.text(textDevicesTitle) }
+
+// DevicesThisDevice says "This device"
+// in the language the app shows under cx.
+func DevicesThisDevice(cx *core.Scope) string { return For(cx).DevicesThisDevice() }
+
+// DevicesThisDevice is the package's DevicesThisDevice in the language of msgs.
+func (msgs Messages) DevicesThisDevice() string { return msgs.text(textDevicesThisDevice) }
+
+// DevicesDisconnect says "Disconnect"
+// in the language the app shows under cx.
+func DevicesDisconnect(cx *core.Scope) string { return For(cx).DevicesDisconnect() }
+
+// DevicesDisconnect is the package's DevicesDisconnect in the language of msgs.
+func (msgs Messages) DevicesDisconnect() string { return msgs.text(textDevicesDisconnect) }
+
+// DevicesConnectedFor says "{transport} · connected {duration}"
+// in the language the app shows under cx.
+func DevicesConnectedFor(cx *core.Scope, transport string, duration string) string {
+	return For(cx).DevicesConnectedFor(transport, duration)
+}
+
+// DevicesConnectedFor is the package's DevicesConnectedFor in the language of msgs.
+func (msgs Messages) DevicesConnectedFor(transport string, duration string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DevicesConnectedFor(transport, duration))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DevicesConnectedFor; f != nil {
+			return f(transport, duration)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(transport) + " · connected " + msgs.arg(duration)
+		case "ja":
+			return transport + " · 接続 " + duration
+		case "zh-Hans":
+			return transport + " · 已连接 " + duration
+		}
+	}
+}

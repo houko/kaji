@@ -780,3 +780,23 @@ gitIssueStartWorktree:
   message: Start Worktree
 gitChecksSendAgent:
   message: Send Failing Checks to Agent
+hostMethodPairing:
+  message: "Pairing link"
+hostMethodSSH:
+  message: "SSH"
+hostSSHTarget:
+  message: "SSH host"
+hostSSHPort:
+  message: "SSH port"
+hostDaemonPort:
+  message: "Daemon port"
+hostOtherHosts:
+  message: "Other hosts"
+devicesTitle:
+  message: "Connected devices"
+devicesThisDevice:
+  message: "This device"
+devicesDisconnect:
+  message: "Disconnect"
+devicesConnectedFor:
+  message: "{transport} · connected {duration}"

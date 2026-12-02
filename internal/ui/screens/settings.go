@@ -374,6 +374,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 		},
+		connectedDevicesSection(cx, app),
 		ui.FormSection{
 			TitleFunc: func() string { return locales.SettingsRelayEnabled(cx) },
 			Children: []core.Node{
