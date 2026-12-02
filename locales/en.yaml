@@ -780,3 +780,12 @@ gitIssueStartWorktree:
   message: Start Worktree
 gitChecksSendAgent:
   message: Send Failing Checks to Agent
+creatingWorkspace:
+  message: Creating workspace…
+  description: Create button label while a new workspace is being provisioned.
+startingAgent:
+  message: Starting agent…
+  description: Create button label while the new workspace's first agent starts.
+sendingPrompt:
+  message: Sending prompt…
+  description: Create button label while the new workspace's initial prompt is sent.

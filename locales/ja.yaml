@@ -778,3 +778,9 @@ gitIssueStartWorktree:
   message: Worktree 作成
 gitChecksSendAgent:
   message: 失敗チェックをエージェントに送信
+creatingWorkspace:
+  message: ワークスペースを作成中…
+startingAgent:
+  message: エージェントを起動中…
+sendingPrompt:
+  message: プロンプトを送信中…

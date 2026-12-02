@@ -451,6 +451,9 @@ const (
 	textGitIssuesEmpty
 	textGitIssueStartWorktree
 	textGitChecksSendAgent
+	textCreatingWorkspace
+	textStartingAgent
+	textSendingPrompt
 	numTexts
 )
 
@@ -844,6 +847,9 @@ var keyOfText = [numTexts]string{
 	"gitIssuesEmpty",
 	"gitIssueStartWorktree",
 	"gitChecksSendAgent",
+	"creatingWorkspace",
+	"startingAgent",
+	"sendingPrompt",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1234,7 +1240,10 @@ var textsEn = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"No open GitHub issues loaded (requires gh CLI in a GitHub repo)"+
 	"Start Worktree"+
-	"Send Failing Checks to Agent",
+	"Send Failing Checks to Agent"+
+	"Creating workspace…"+
+	"Starting agent…"+
+	"Sending prompt…",
 	[]uint16{
 		4,
 		7,
@@ -1623,6 +1632,9 @@ var textsEn = i18n.NewTexts(""+
 		63,
 		14,
 		28,
+		21,
+		17,
+		17,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2013,7 +2025,10 @@ var textsJa = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"GitHub Issue が読み込まれていません（GitHub リポジトリと gh CLI が必要です）"+
 	"Worktree 作成"+
-	"失敗チェックをエージェントに送信",
+	"失敗チェックをエージェントに送信"+
+	"ワークスペースを作成中…"+
+	"エージェントを起動中…"+
+	"プロンプトを送信中…",
 	[]uint16{
 		4,
 		9,
@@ -2402,6 +2417,9 @@ var textsJa = i18n.NewTexts(""+
 		100,
 		15,
 		48,
+		36,
+		33,
+		30,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -2792,7 +2810,10 @@ var textsZhHans = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"暂无已加载的 GitHub Issues（需在 GitHub 仓库中安装 gh CLI）"+
 	"创建 Worktree"+
-	"将失败检查交给智能体修复",
+	"将失败检查交给智能体修复"+
+	"正在创建工作区…"+
+	"正在启动智能体…"+
+	"正在发送提示词…",
 	[]uint16{
 		4,
 		12,
@@ -3181,6 +3202,9 @@ var textsZhHans = i18n.NewTexts(""+
 		74,
 		15,
 		36,
+		24,
+		24,
+		24,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -6078,3 +6102,30 @@ func GitChecksSendAgent(cx *core.Scope) string { return For(cx).GitChecksSendAge
 
 // GitChecksSendAgent is the package's GitChecksSendAgent in the language of msgs.
 func (msgs Messages) GitChecksSendAgent() string { return msgs.text(textGitChecksSendAgent) }
+
+// CreatingWorkspace says "Creating workspace…"
+// in the language the app shows under cx.
+//
+// Create button label while a new workspace is being provisioned.
+func CreatingWorkspace(cx *core.Scope) string { return For(cx).CreatingWorkspace() }
+
+// CreatingWorkspace is the package's CreatingWorkspace in the language of msgs.
+func (msgs Messages) CreatingWorkspace() string { return msgs.text(textCreatingWorkspace) }
+
+// StartingAgent says "Starting agent…"
+// in the language the app shows under cx.
+//
+// Create button label while the new workspace's first agent starts.
+func StartingAgent(cx *core.Scope) string { return For(cx).StartingAgent() }
+
+// StartingAgent is the package's StartingAgent in the language of msgs.
+func (msgs Messages) StartingAgent() string { return msgs.text(textStartingAgent) }
+
+// SendingPrompt says "Sending prompt…"
+// in the language the app shows under cx.
+//
+// Create button label while the new workspace's initial prompt is sent.
+func SendingPrompt(cx *core.Scope) string { return For(cx).SendingPrompt() }
+
+// SendingPrompt is the package's SendingPrompt in the language of msgs.
+func (msgs Messages) SendingPrompt() string { return msgs.text(textSendingPrompt) }

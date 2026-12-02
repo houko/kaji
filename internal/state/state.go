@@ -125,6 +125,10 @@ type AppState struct {
 	ShowArchived     *core.Signal[bool]
 	CommandOpen      *core.Signal[bool]
 	NewWorkspaceOpen *core.Signal[bool]
+
+	// WorkspaceCreation is the New Workspace dialog's keyed creation in flight, nil when idle.
+	WorkspaceCreation *core.Signal[*protocol.CreationSnapshot]
+
 	AddHostOpen      *core.Signal[bool]
 	PairDialogOpen   *core.Signal[bool]
 	NewScheduleOpen  *core.Signal[bool]
@@ -280,6 +284,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ShowArchived:        core.NewSignal(cx, false),
 		CommandOpen:         core.NewSignal(cx, false),
 		NewWorkspaceOpen:    core.NewSignal(cx, false),
+		WorkspaceCreation:   core.NewSignal[*protocol.CreationSnapshot](cx, nil),
 		AddHostOpen:         core.NewSignal(cx, false),
 		PairDialogOpen:      core.NewSignal(cx, false),
 		NewScheduleOpen:     core.NewSignal(cx, false),
@@ -609,6 +614,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 					s.ActivePane.Set(PaneBrowser)
 				}
 			})
+		},
+		OnCreationUpdate: func(snap protocol.CreationSnapshot) {
+			s.Scope.Post(func() { s.applyCreationUpdate(snap) })
 		},
 		OnDisconnect: func(err error) {
 			s.Scope.Post(func() {
@@ -990,10 +998,8 @@ func (s *AppState) SendPrompt(text string) {
 	s.PendingAttachments.Set(nil)
 
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
 		if agentID == "" {
-			ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{
+			createReq := protocol.CreateAgentRequest{
 				WorkspaceID: wsID,
 				Config: protocol.AgentConfig{
 					Provider:       provider,
@@ -1001,7 +1007,14 @@ func (s *AppState) SendPrompt(text string) {
 					Mode:           mode,
 					ThinkingOption: thinking,
 				},
-				Prompt: text,
+				Prompt:         text,
+				IdempotencyKey: newIdempotencyKey(protocol.CreationKindAgent),
+			}
+			var ag protocol.AgentSnapshot
+			err := s.callAcrossReconnect(30*time.Second, func(ctx context.Context, cl *client.Client) error {
+				var err error
+				ag, err = cl.CreateAgent(ctx, createReq)
+				return err
 			})
 			if err != nil {
 				s.Scope.Post(func() { s.NotifyError(err.Error()) })
@@ -1013,10 +1026,17 @@ func (s *AppState) SendPrompt(text string) {
 			})
 			return
 		}
-		ag, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{
-			AgentID:     agentID,
-			Text:        text,
-			Attachments: attachments,
+		sendReq := protocol.SendAgentMessageRequest{
+			AgentID:         agentID,
+			Text:            text,
+			Attachments:     attachments,
+			ClientMessageID: newClientMessageID(),
+		}
+		var ag protocol.AgentSnapshot
+		err := s.callAcrossReconnect(30*time.Second, func(ctx context.Context, cl *client.Client) error {
+			var err error
+			ag, err = cl.SendMessage(ctx, sendReq)
+			return err
 		})
 		if err != nil {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
@@ -1175,10 +1195,8 @@ func (s *AppState) SendRawPrompt(text string) {
 	mode := s.ComposerMode.GetUntracked()
 	thinking := s.ComposerThinking.GetUntracked()
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
 		if agentID == "" {
-			ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{
+			createReq := protocol.CreateAgentRequest{
 				WorkspaceID: wsID,
 				Config: protocol.AgentConfig{
 					Provider:       provider,
@@ -1186,7 +1204,14 @@ func (s *AppState) SendRawPrompt(text string) {
 					Mode:           mode,
 					ThinkingOption: thinking,
 				},
-				Prompt: text,
+				Prompt:         text,
+				IdempotencyKey: newIdempotencyKey(protocol.CreationKindAgent),
+			}
+			var ag protocol.AgentSnapshot
+			err := s.callAcrossReconnect(30*time.Second, func(ctx context.Context, cl *client.Client) error {
+				var err error
+				ag, err = cl.CreateAgent(ctx, createReq)
+				return err
 			})
 			if err != nil {
 				s.Scope.Post(func() { s.NotifyError(err.Error()) })
@@ -1198,9 +1223,16 @@ func (s *AppState) SendRawPrompt(text string) {
 			})
 			return
 		}
-		ag, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{
-			AgentID: agentID,
-			Text:    text,
+		sendReq := protocol.SendAgentMessageRequest{
+			AgentID:         agentID,
+			Text:            text,
+			ClientMessageID: newClientMessageID(),
+		}
+		var ag protocol.AgentSnapshot
+		err := s.callAcrossReconnect(30*time.Second, func(ctx context.Context, cl *client.Client) error {
+			var err error
+			ag, err = cl.SendMessage(ctx, sendReq)
+			return err
 		})
 		if err != nil {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
@@ -1454,22 +1486,32 @@ func (s *AppState) CreateDemoWorkspace() {
 	}()
 }
 
-// CreateWorkspace creates a new workspace (optionally worktree) and selects it.
+// CreateWorkspace creates a new workspace (optionally worktree) and selects it. The request is keyed, so it is resent safely if the connection drops, and its milestones drive WorkspaceCreation.
 func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
+	if strings.TrimSpace(req.IdempotencyKey) == "" {
+		req.IdempotencyKey = newIdempotencyKey(protocol.CreationKindWorkspace)
+	}
+	req.Subscribe = true
+	key := req.IdempotencyKey
+	s.Scope.Post(func() {
+		s.WorkspaceCreation.Set(&protocol.CreationSnapshot{Kind: protocol.CreationKindWorkspace, IdempotencyKey: key, Phase: protocol.CreationAccepted})
+	})
 	go func() {
-		cl := s.WaitClient(5 * time.Second)
-		if cl == nil {
-			s.Scope.Post(func() { s.NotifyError("Not connected to daemon") })
-			return
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		resp, err := cl.CreateWorkspace(ctx, req)
+		var resp protocol.CreateWorkspaceResponse
+		err := s.callAcrossReconnect(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
+			var err error
+			resp, err = cl.CreateWorkspace(ctx, req)
+			return err
+		})
 		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			s.Scope.Post(func() {
+				s.finishWorkspaceCreation(key)
+				s.NotifyError(err.Error())
+			})
 			return
 		}
 		s.Scope.Post(func() {
+			s.finishWorkspaceCreation(key)
 			s.upsertWorkspace(resp.Workspace)
 			if resp.Agent != nil {
 				s.upsertAgent(*resp.Agent)

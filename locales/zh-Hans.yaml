@@ -778,3 +778,9 @@ gitIssueStartWorktree:
   message: 创建 Worktree
 gitChecksSendAgent:
   message: 将失败检查交给智能体修复
+creatingWorkspace:
+  message: 正在创建工作区…
+startingAgent:
+  message: 正在启动智能体…
+sendingPrompt:
+  message: 正在发送提示词…
