@@ -451,6 +451,31 @@ const (
 	textGitIssuesEmpty
 	textGitIssueStartWorktree
 	textGitChecksSendAgent
+	textWorkspaceMarkRead
+	textWorkspaceMarkUnread
+	textSettingsNotifications
+	textNotifyEnabled
+	textNotifyEnabledDetail
+	textNotifyPausedDetail
+	textNotifyPlaySound
+	textNotifyPlaySoundDetail
+	textNotifyEvents
+	textNotifyTitleAgentPermission
+	textNotifyAgentPermissionDetail
+	textNotifyAgentErrorLabel
+	textNotifyAgentErrorDetail
+	textNotifyTitleAgentError
+	textNotifyTitleAgentFinished
+	textNotifyAgentFinishedDetail
+	textNotifyTitleTerminalNeedsInput
+	textNotifyTerminalNeedsInputDetail
+	textNotifyTitleTerminalFinished
+	textNotifyTerminalFinishedDetail
+	textNotifyPermission
+	textNotifyPermissionGranted
+	textNotifyPermissionDenied
+	textNotifyPermissionUnavailable
+	textNotifyPermissionAllow
 	numTexts
 )
 
@@ -844,6 +869,31 @@ var keyOfText = [numTexts]string{
 	"gitIssuesEmpty",
 	"gitIssueStartWorktree",
 	"gitChecksSendAgent",
+	"workspaceMarkRead",
+	"workspaceMarkUnread",
+	"settingsNotifications",
+	"notifyEnabled",
+	"notifyEnabledDetail",
+	"notifyPausedDetail",
+	"notifyPlaySound",
+	"notifyPlaySoundDetail",
+	"notifyEvents",
+	"notifyTitleAgentPermission",
+	"notifyAgentPermissionDetail",
+	"notifyAgentErrorLabel",
+	"notifyAgentErrorDetail",
+	"notifyTitleAgentError",
+	"notifyTitleAgentFinished",
+	"notifyAgentFinishedDetail",
+	"notifyTitleTerminalNeedsInput",
+	"notifyTerminalNeedsInputDetail",
+	"notifyTitleTerminalFinished",
+	"notifyTerminalFinishedDetail",
+	"notifyPermission",
+	"notifyPermissionGranted",
+	"notifyPermissionDenied",
+	"notifyPermissionUnavailable",
+	"notifyPermissionAllow",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1234,7 +1284,32 @@ var textsEn = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"No open GitHub issues loaded (requires gh CLI in a GitHub repo)"+
 	"Start Worktree"+
-	"Send Failing Checks to Agent",
+	"Send Failing Checks to Agent"+
+	"Mark as read"+
+	"Mark as unread"+
+	"Notifications"+
+	"Enable notifications"+
+	"Receive notifications from agents and terminals on this device"+
+	"All notifications are paused on this device"+
+	"Play sound"+
+	"Play a sound when a notification arrives"+
+	"Events"+
+	"Agent needs permission"+
+	"Approvals, plans, and questions"+
+	"Agent errored"+
+	"When an agent stops with an error"+
+	"Agent needs attention"+
+	"Agent finished"+
+	"When an agent completes a turn"+
+	"Terminal needs input"+
+	"When an agent in a terminal is waiting for input"+
+	"Terminal finished"+
+	"When an agent in a terminal finishes"+
+	"System permission"+
+	"Allowed"+
+	"Denied in system settings"+
+	"Unavailable on this platform"+
+	"Allow",
 	[]uint16{
 		4,
 		7,
@@ -1623,6 +1698,31 @@ var textsEn = i18n.NewTexts(""+
 		63,
 		14,
 		28,
+		12,
+		14,
+		13,
+		20,
+		62,
+		43,
+		10,
+		40,
+		6,
+		22,
+		31,
+		13,
+		33,
+		21,
+		14,
+		30,
+		20,
+		48,
+		17,
+		36,
+		17,
+		7,
+		25,
+		28,
+		5,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2013,7 +2113,32 @@ var textsJa = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"GitHub Issue が読み込まれていません（GitHub リポジトリと gh CLI が必要です）"+
 	"Worktree 作成"+
-	"失敗チェックをエージェントに送信",
+	"失敗チェックをエージェントに送信"+
+	"既読にする"+
+	"未読にする"+
+	"通知"+
+	"通知を有効にする"+
+	"このデバイスでエージェントとターミナルからの通知を受け取ります"+
+	"このデバイスのすべての通知が一時停止されています"+
+	"サウンドを再生"+
+	"通知が届いたときにサウンドを再生します"+
+	"イベント"+
+	"エージェントが権限を要求"+
+	"承認、プラン、質問"+
+	"エージェントのエラー"+
+	"エージェントがエラーで停止したとき"+
+	"エージェントの対応が必要"+
+	"エージェントが完了"+
+	"エージェントがターンを完了したとき"+
+	"ターミナルが入力を待機"+
+	"ターミナル内のエージェントが入力を待っているとき"+
+	"ターミナルが完了"+
+	"ターミナル内のエージェントが完了したとき"+
+	"システムの許可"+
+	"許可済み"+
+	"システム設定で拒否されています"+
+	"このプラットフォームでは利用できません"+
+	"許可する",
 	[]uint16{
 		4,
 		9,
@@ -2402,6 +2527,31 @@ var textsJa = i18n.NewTexts(""+
 		100,
 		15,
 		48,
+		15,
+		15,
+		6,
+		24,
+		93,
+		72,
+		21,
+		57,
+		12,
+		36,
+		27,
+		30,
+		51,
+		36,
+		27,
+		51,
+		33,
+		72,
+		24,
+		60,
+		21,
+		12,
+		45,
+		57,
+		12,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -2792,7 +2942,32 @@ var textsZhHans = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"暂无已加载的 GitHub Issues（需在 GitHub 仓库中安装 gh CLI）"+
 	"创建 Worktree"+
-	"将失败检查交给智能体修复",
+	"将失败检查交给智能体修复"+
+	"标记为已读"+
+	"标记为未读"+
+	"通知"+
+	"启用通知"+
+	"在此设备上接收来自智能体和终端的通知"+
+	"此设备上的所有通知均已暂停"+
+	"播放声音"+
+	"收到通知时播放声音"+
+	"事件"+
+	"智能体需要权限"+
+	"审批、计划与提问"+
+	"智能体出错"+
+	"当智能体因错误停止时"+
+	"智能体需要处理"+
+	"智能体已完成"+
+	"当智能体完成一轮回复时"+
+	"终端等待输入"+
+	"当终端中的智能体等待输入时"+
+	"终端命令完成"+
+	"当终端中的智能体完成时"+
+	"系统权限"+
+	"已允许"+
+	"已在系统设置中拒绝"+
+	"此平台不支持"+
+	"允许",
 	[]uint16{
 		4,
 		12,
@@ -3181,6 +3356,31 @@ var textsZhHans = i18n.NewTexts(""+
 		74,
 		15,
 		36,
+		15,
+		15,
+		6,
+		12,
+		54,
+		39,
+		12,
+		27,
+		6,
+		21,
+		24,
+		15,
+		30,
+		21,
+		18,
+		33,
+		18,
+		39,
+		18,
+		33,
+		12,
+		9,
+		27,
+		18,
+		6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -6078,3 +6278,202 @@ func GitChecksSendAgent(cx *core.Scope) string { return For(cx).GitChecksSendAge
 
 // GitChecksSendAgent is the package's GitChecksSendAgent in the language of msgs.
 func (msgs Messages) GitChecksSendAgent() string { return msgs.text(textGitChecksSendAgent) }
+
+// WorkspaceMarkRead says "Mark as read"
+// in the language the app shows under cx.
+func WorkspaceMarkRead(cx *core.Scope) string { return For(cx).WorkspaceMarkRead() }
+
+// WorkspaceMarkRead is the package's WorkspaceMarkRead in the language of msgs.
+func (msgs Messages) WorkspaceMarkRead() string { return msgs.text(textWorkspaceMarkRead) }
+
+// WorkspaceMarkUnread says "Mark as unread"
+// in the language the app shows under cx.
+func WorkspaceMarkUnread(cx *core.Scope) string { return For(cx).WorkspaceMarkUnread() }
+
+// WorkspaceMarkUnread is the package's WorkspaceMarkUnread in the language of msgs.
+func (msgs Messages) WorkspaceMarkUnread() string { return msgs.text(textWorkspaceMarkUnread) }
+
+// SettingsNotifications says "Notifications"
+// in the language the app shows under cx.
+func SettingsNotifications(cx *core.Scope) string { return For(cx).SettingsNotifications() }
+
+// SettingsNotifications is the package's SettingsNotifications in the language of msgs.
+func (msgs Messages) SettingsNotifications() string { return msgs.text(textSettingsNotifications) }
+
+// NotifyEnabled says "Enable notifications"
+// in the language the app shows under cx.
+func NotifyEnabled(cx *core.Scope) string { return For(cx).NotifyEnabled() }
+
+// NotifyEnabled is the package's NotifyEnabled in the language of msgs.
+func (msgs Messages) NotifyEnabled() string { return msgs.text(textNotifyEnabled) }
+
+// NotifyEnabledDetail says "Receive notifications from agents and terminals on this device"
+// in the language the app shows under cx.
+func NotifyEnabledDetail(cx *core.Scope) string { return For(cx).NotifyEnabledDetail() }
+
+// NotifyEnabledDetail is the package's NotifyEnabledDetail in the language of msgs.
+func (msgs Messages) NotifyEnabledDetail() string { return msgs.text(textNotifyEnabledDetail) }
+
+// NotifyPausedDetail says "All notifications are paused on this device"
+// in the language the app shows under cx.
+func NotifyPausedDetail(cx *core.Scope) string { return For(cx).NotifyPausedDetail() }
+
+// NotifyPausedDetail is the package's NotifyPausedDetail in the language of msgs.
+func (msgs Messages) NotifyPausedDetail() string { return msgs.text(textNotifyPausedDetail) }
+
+// NotifyPlaySound says "Play sound"
+// in the language the app shows under cx.
+func NotifyPlaySound(cx *core.Scope) string { return For(cx).NotifyPlaySound() }
+
+// NotifyPlaySound is the package's NotifyPlaySound in the language of msgs.
+func (msgs Messages) NotifyPlaySound() string { return msgs.text(textNotifyPlaySound) }
+
+// NotifyPlaySoundDetail says "Play a sound when a notification arrives"
+// in the language the app shows under cx.
+func NotifyPlaySoundDetail(cx *core.Scope) string { return For(cx).NotifyPlaySoundDetail() }
+
+// NotifyPlaySoundDetail is the package's NotifyPlaySoundDetail in the language of msgs.
+func (msgs Messages) NotifyPlaySoundDetail() string { return msgs.text(textNotifyPlaySoundDetail) }
+
+// NotifyEvents says "Events"
+// in the language the app shows under cx.
+func NotifyEvents(cx *core.Scope) string { return For(cx).NotifyEvents() }
+
+// NotifyEvents is the package's NotifyEvents in the language of msgs.
+func (msgs Messages) NotifyEvents() string { return msgs.text(textNotifyEvents) }
+
+// NotifyTitleAgentPermission says "Agent needs permission"
+// in the language the app shows under cx.
+func NotifyTitleAgentPermission(cx *core.Scope) string { return For(cx).NotifyTitleAgentPermission() }
+
+// NotifyTitleAgentPermission is the package's NotifyTitleAgentPermission in the language of msgs.
+func (msgs Messages) NotifyTitleAgentPermission() string {
+	return msgs.text(textNotifyTitleAgentPermission)
+}
+
+// NotifyAgentPermissionDetail says "Approvals, plans, and questions"
+// in the language the app shows under cx.
+func NotifyAgentPermissionDetail(cx *core.Scope) string { return For(cx).NotifyAgentPermissionDetail() }
+
+// NotifyAgentPermissionDetail is the package's NotifyAgentPermissionDetail in the language of msgs.
+func (msgs Messages) NotifyAgentPermissionDetail() string {
+	return msgs.text(textNotifyAgentPermissionDetail)
+}
+
+// NotifyAgentErrorLabel says "Agent errored"
+// in the language the app shows under cx.
+func NotifyAgentErrorLabel(cx *core.Scope) string { return For(cx).NotifyAgentErrorLabel() }
+
+// NotifyAgentErrorLabel is the package's NotifyAgentErrorLabel in the language of msgs.
+func (msgs Messages) NotifyAgentErrorLabel() string { return msgs.text(textNotifyAgentErrorLabel) }
+
+// NotifyAgentErrorDetail says "When an agent stops with an error"
+// in the language the app shows under cx.
+func NotifyAgentErrorDetail(cx *core.Scope) string { return For(cx).NotifyAgentErrorDetail() }
+
+// NotifyAgentErrorDetail is the package's NotifyAgentErrorDetail in the language of msgs.
+func (msgs Messages) NotifyAgentErrorDetail() string { return msgs.text(textNotifyAgentErrorDetail) }
+
+// NotifyTitleAgentError says "Agent needs attention"
+// in the language the app shows under cx.
+func NotifyTitleAgentError(cx *core.Scope) string { return For(cx).NotifyTitleAgentError() }
+
+// NotifyTitleAgentError is the package's NotifyTitleAgentError in the language of msgs.
+func (msgs Messages) NotifyTitleAgentError() string { return msgs.text(textNotifyTitleAgentError) }
+
+// NotifyTitleAgentFinished says "Agent finished"
+// in the language the app shows under cx.
+func NotifyTitleAgentFinished(cx *core.Scope) string { return For(cx).NotifyTitleAgentFinished() }
+
+// NotifyTitleAgentFinished is the package's NotifyTitleAgentFinished in the language of msgs.
+func (msgs Messages) NotifyTitleAgentFinished() string {
+	return msgs.text(textNotifyTitleAgentFinished)
+}
+
+// NotifyAgentFinishedDetail says "When an agent completes a turn"
+// in the language the app shows under cx.
+func NotifyAgentFinishedDetail(cx *core.Scope) string { return For(cx).NotifyAgentFinishedDetail() }
+
+// NotifyAgentFinishedDetail is the package's NotifyAgentFinishedDetail in the language of msgs.
+func (msgs Messages) NotifyAgentFinishedDetail() string {
+	return msgs.text(textNotifyAgentFinishedDetail)
+}
+
+// NotifyTitleTerminalNeedsInput says "Terminal needs input"
+// in the language the app shows under cx.
+func NotifyTitleTerminalNeedsInput(cx *core.Scope) string {
+	return For(cx).NotifyTitleTerminalNeedsInput()
+}
+
+// NotifyTitleTerminalNeedsInput is the package's NotifyTitleTerminalNeedsInput in the language of msgs.
+func (msgs Messages) NotifyTitleTerminalNeedsInput() string {
+	return msgs.text(textNotifyTitleTerminalNeedsInput)
+}
+
+// NotifyTerminalNeedsInputDetail says "When an agent in a terminal is waiting for input"
+// in the language the app shows under cx.
+func NotifyTerminalNeedsInputDetail(cx *core.Scope) string {
+	return For(cx).NotifyTerminalNeedsInputDetail()
+}
+
+// NotifyTerminalNeedsInputDetail is the package's NotifyTerminalNeedsInputDetail in the language of msgs.
+func (msgs Messages) NotifyTerminalNeedsInputDetail() string {
+	return msgs.text(textNotifyTerminalNeedsInputDetail)
+}
+
+// NotifyTitleTerminalFinished says "Terminal finished"
+// in the language the app shows under cx.
+func NotifyTitleTerminalFinished(cx *core.Scope) string { return For(cx).NotifyTitleTerminalFinished() }
+
+// NotifyTitleTerminalFinished is the package's NotifyTitleTerminalFinished in the language of msgs.
+func (msgs Messages) NotifyTitleTerminalFinished() string {
+	return msgs.text(textNotifyTitleTerminalFinished)
+}
+
+// NotifyTerminalFinishedDetail says "When an agent in a terminal finishes"
+// in the language the app shows under cx.
+func NotifyTerminalFinishedDetail(cx *core.Scope) string {
+	return For(cx).NotifyTerminalFinishedDetail()
+}
+
+// NotifyTerminalFinishedDetail is the package's NotifyTerminalFinishedDetail in the language of msgs.
+func (msgs Messages) NotifyTerminalFinishedDetail() string {
+	return msgs.text(textNotifyTerminalFinishedDetail)
+}
+
+// NotifyPermission says "System permission"
+// in the language the app shows under cx.
+func NotifyPermission(cx *core.Scope) string { return For(cx).NotifyPermission() }
+
+// NotifyPermission is the package's NotifyPermission in the language of msgs.
+func (msgs Messages) NotifyPermission() string { return msgs.text(textNotifyPermission) }
+
+// NotifyPermissionGranted says "Allowed"
+// in the language the app shows under cx.
+func NotifyPermissionGranted(cx *core.Scope) string { return For(cx).NotifyPermissionGranted() }
+
+// NotifyPermissionGranted is the package's NotifyPermissionGranted in the language of msgs.
+func (msgs Messages) NotifyPermissionGranted() string { return msgs.text(textNotifyPermissionGranted) }
+
+// NotifyPermissionDenied says "Denied in system settings"
+// in the language the app shows under cx.
+func NotifyPermissionDenied(cx *core.Scope) string { return For(cx).NotifyPermissionDenied() }
+
+// NotifyPermissionDenied is the package's NotifyPermissionDenied in the language of msgs.
+func (msgs Messages) NotifyPermissionDenied() string { return msgs.text(textNotifyPermissionDenied) }
+
+// NotifyPermissionUnavailable says "Unavailable on this platform"
+// in the language the app shows under cx.
+func NotifyPermissionUnavailable(cx *core.Scope) string { return For(cx).NotifyPermissionUnavailable() }
+
+// NotifyPermissionUnavailable is the package's NotifyPermissionUnavailable in the language of msgs.
+func (msgs Messages) NotifyPermissionUnavailable() string {
+	return msgs.text(textNotifyPermissionUnavailable)
+}
+
+// NotifyPermissionAllow says "Allow"
+// in the language the app shows under cx.
+func NotifyPermissionAllow(cx *core.Scope) string { return For(cx).NotifyPermissionAllow() }
+
+// NotifyPermissionAllow is the package's NotifyPermissionAllow in the language of msgs.
+func (msgs Messages) NotifyPermissionAllow() string { return msgs.text(textNotifyPermissionAllow) }

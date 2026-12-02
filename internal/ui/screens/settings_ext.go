@@ -633,10 +633,11 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 									return
 								}
 								ep := strings.TrimSpace(pushEndpoint.GetUntracked())
+								prefs := app.NotificationPreferences()
 								go func() {
 									ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 									defer cancel()
-									if _, err := cl.RegisterPushDevice(ctx, protocol.PushDevice{Token: tok, EndpointURL: ep}); err != nil {
+									if _, err := cl.RegisterPushDevice(ctx, protocol.PushDevice{Token: tok, EndpointURL: ep, Preferences: &prefs}); err != nil {
 										app.Scope.Post(func() { app.NotifyError(err.Error()) })
 										return
 									}

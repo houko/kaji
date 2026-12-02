@@ -243,6 +243,12 @@ type AppState struct {
 	BrowserDesignMode    *core.Signal[bool]
 	BrowserPickedElement *core.Signal[*BrowserElementPick]
 
+	// Attention, presence & notifications (see attention.go)
+	NotificationPrefsPref *core.Persisted[string] // JSON protocol.NotificationPreferences
+	NotificationSound     *core.Persisted[bool]
+	presence              *presenceTracker
+	attnClear             *attentionClearer
+
 	// Per-agent timelines & live PTY sessions
 	mu             sync.Mutex
 	timelines      map[string]*core.Signal[[]protocol.TimelineRow]
@@ -406,6 +412,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 			s.Hosts.Set(all)
 		}
 	}
+
+	s.initAttention(cx)
 
 	cx.Cleanup(func() {
 		s.shutdown()
@@ -610,6 +618,12 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				}
 			})
 		},
+		OnAgentAttention: func(ev protocol.AgentAttentionEvent) {
+			s.Scope.Post(func() { s.handleAgentAttention(ev) })
+		},
+		OnTerminalAttention: func(ev protocol.TerminalAttentionEvent) {
+			s.Scope.Post(func() { s.handleTerminalAttention(ev) })
+		},
 		OnDisconnect: func(err error) {
 			s.Scope.Post(func() {
 				s.ConnStatus.Set("disconnected")
@@ -653,6 +667,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		s.ConnStatus.Set("connected")
 		s.ConnError.Set("")
 	})
+	s.sendHeartbeat()
 	s.RefreshAll()
 }
 

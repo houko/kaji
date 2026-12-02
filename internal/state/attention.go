@@ -1,0 +1,422 @@
+package state
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/locales"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+const (
+	// heartbeatInterval and activityHeartbeatThrottle follow Paseo's client-activity-tracker.
+	heartbeatInterval         = 15 * time.Second
+	activityHeartbeatThrottle = 5 * time.Second
+)
+
+// presenceTracker ports Paseo's client activity tracker: it remembers where the user looks and when they last acted, and builds the client_heartbeat the daemon routes notifications with.
+type presenceTracker struct {
+	mu                  sync.Mutex
+	deviceType          string
+	lastActivityAt      time.Time
+	appVisible          bool
+	visibilityChangedAt time.Time
+	focusedAgentID      string
+	focusedTerminalID   string
+	lastImmediateAt     time.Time
+}
+
+func newPresenceTracker(deviceType string, visible bool, now time.Time) *presenceTracker {
+	return &presenceTracker{deviceType: deviceType, lastActivityAt: now, appVisible: visible, visibilityChangedAt: now}
+}
+
+// recordActivity notes a user interaction and reports whether an immediate heartbeat is due (at most one per activityHeartbeatThrottle).
+func (p *presenceTracker) recordActivity(now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.lastActivityAt = now
+	if now.Sub(p.lastImmediateAt) < activityHeartbeatThrottle {
+		return false
+	}
+	p.lastImmediateAt = now
+	return true
+}
+
+// update applies the focused agent/terminal and app visibility and reports whether anything changed. A focus change or the app coming back counts as user activity.
+func (p *presenceTracker) update(agentID, terminalID string, visible bool, now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	changed := false
+	if p.focusedAgentID != agentID || p.focusedTerminalID != terminalID {
+		p.focusedAgentID, p.focusedTerminalID = agentID, terminalID
+		p.lastActivityAt = now
+		changed = true
+	}
+	if p.appVisible != visible {
+		p.appVisible = visible
+		p.visibilityChangedAt = now
+		if visible {
+			p.lastActivityAt = now
+		}
+		changed = true
+	}
+	return changed
+}
+
+func (p *presenceTracker) heartbeat() protocol.ClientHeartbeat {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	changed := p.visibilityChangedAt
+	return protocol.ClientHeartbeat{
+		DeviceType:             p.deviceType,
+		FocusedAgentID:         p.focusedAgentID,
+		FocusedTerminalID:      p.focusedTerminalID,
+		LastActivityAt:         p.lastActivityAt.UTC(),
+		AppVisible:             p.appVisible,
+		AppVisibilityChangedAt: &changed,
+	}
+}
+
+// attentionClearer ports Paseo's agent attention controller: an agent's unread finish or error clears when the user brings it on screen (or asks to), not merely because it finished while on screen.
+type attentionClearer struct {
+	focusedAgentID string
+	pending        bool
+	inFlight       bool
+}
+
+// observe takes the agent currently on screen ("" for none) and whether the client is ready to clear it; it returns the agent to clear, or "".
+func (c *attentionClearer) observe(focusedAgentID string, ready bool, agent *protocol.AgentSnapshot) string {
+	if focusedAgentID == "" {
+		c.focusedAgentID, c.pending = "", false
+		return ""
+	}
+	if focusedAgentID != c.focusedAgentID {
+		c.focusedAgentID, c.pending = focusedAgentID, true
+	}
+	if !c.pending || !ready || agent == nil {
+		return ""
+	}
+	c.pending = false
+	if !agent.AttentionRequired || protocol.AttentionKind(agent.AttentionReason) == protocol.AttentionPermission || c.inFlight {
+		return ""
+	}
+	c.inFlight = true
+	return agent.ID
+}
+
+// initAttention binds notification preferences and starts presence reporting and attention clearing.
+func (s *AppState) initAttention(cx *core.Scope) {
+	s.NotificationPrefsPref = core.NewPersisted(cx, "kaji.notificationPreferences", "", core.PersistOptions{})
+	s.NotificationSound = core.NewPersisted(cx, "kaji.notificationSound", true, core.PersistOptions{})
+	deviceType := "desktop"
+	switch cx.Env().Idiom() {
+	case core.IdiomPhone, core.IdiomTablet:
+		deviceType = "mobile"
+	}
+	s.presence = newPresenceTracker(deviceType, cx.Env().Lifecycle() != core.LifecycleBackground, time.Now())
+	s.attnClear = &attentionClearer{}
+
+	focusedAgent := func() string {
+		if s.ActiveNav.Get() != NavWorkspace {
+			return ""
+		}
+		if s.ActivePane.Get() == PaneChat || s.SplitPane.Get() == PaneChat {
+			return s.SelectedAgentID.Get()
+		}
+		return ""
+	}
+	focusedTerminal := func() string {
+		if s.ActiveNav.Get() != NavWorkspace {
+			return ""
+		}
+		if s.ActivePane.Get() == PaneTerminal || s.SplitPane.Get() == PaneTerminal {
+			return s.ActiveTerminalID.Get()
+		}
+		return ""
+	}
+
+	// Report focus and visibility changes at once.
+	cx.Effect(func() {
+		agentID, terminalID := focusedAgent(), focusedTerminal()
+		visible := cx.Env().Lifecycle() != core.LifecycleBackground
+		cx.Untrack(func() {
+			if s.presence.update(agentID, terminalID, visible, time.Now()) {
+				s.sendHeartbeat()
+			}
+		})
+	})
+	// Typing a prompt is activity too.
+	cx.Effect(func() {
+		_ = s.ComposerDraft.Get()
+		cx.Untrack(s.RecordUserActivity)
+	})
+	// Bringing an agent on screen marks its finish or error as read.
+	cx.Effect(func() {
+		agentID := focusedAgent()
+		visible := cx.Env().Lifecycle() != core.LifecycleBackground
+		ready := s.ConnStatus.Get() == "connected"
+		var agent *protocol.AgentSnapshot
+		if agentID != "" {
+			for _, a := range s.Agents.Get() {
+				if a.ID == agentID {
+					cp := a
+					agent = &cp
+					break
+				}
+			}
+		}
+		if !visible {
+			agentID = ""
+		}
+		cx.Untrack(func() {
+			if id := s.attnClear.observe(agentID, ready, agent); id != "" {
+				s.clearAgentAttentionAsync(id)
+			}
+		})
+	})
+
+	stop := make(chan struct{})
+	cx.Cleanup(func() { close(stop) })
+	go func() {
+		t := time.NewTicker(heartbeatInterval)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				s.sendHeartbeat()
+			}
+		}
+	}()
+}
+
+// RecordUserActivity notes that the user just interacted with the app, so notifications go to this device rather than to a phone.
+func (s *AppState) RecordUserActivity() {
+	if s.presence != nil && s.presence.recordActivity(time.Now()) {
+		s.sendHeartbeat()
+	}
+}
+
+// sendHeartbeat reports presence to the connected daemon without blocking the caller.
+func (s *AppState) sendHeartbeat() {
+	cl := s.Client()
+	if cl == nil || s.presence == nil {
+		return
+	}
+	hb := s.presence.heartbeat()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = cl.SendClientHeartbeat(ctx, hb)
+	}()
+}
+
+func (s *AppState) clearAgentAttentionAsync(agentID string) {
+	cl := s.Client()
+	if cl == nil {
+		s.attnClear.inFlight = false
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		agents, err := cl.ClearAgentAttention(ctx, agentID)
+		s.Scope.Post(func() {
+			s.attnClear.inFlight = false
+			if err != nil {
+				return
+			}
+			for _, a := range agents {
+				s.upsertAgent(a)
+			}
+		})
+	}()
+}
+
+// WorkspaceStateBucket returns the workspace's most urgent agent state (protocol.Bucket*), tracked.
+func (s *AppState) WorkspaceStateBucket(workspaceID string) string {
+	return protocol.WorkspaceStateBucket(s.Agents.Get(), workspaceID)
+}
+
+// MarkWorkspaceRead clears the unread finishes and errors of every agent in the workspace.
+func (s *AppState) MarkWorkspaceRead(workspaceID string) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		if _, err := cl.ClearWorkspaceAttention(ctx, workspaceID); err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+		}
+	}()
+}
+
+// MarkWorkspaceUnread brings back the unread state of the workspace's latest settled agent. The agent on screen stays read until the user leaves it and returns, as Paseo ends the view before marking.
+func (s *AppState) MarkWorkspaceUnread(workspaceID string) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		if _, err := cl.MarkWorkspaceUnread(ctx, workspaceID); err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+		}
+	}()
+}
+
+// NotificationPreferences returns this install's notification preferences (defaults filled in).
+func (s *AppState) NotificationPreferences() protocol.NotificationPreferences {
+	return protocol.ParseNotificationPreferences([]byte(s.NotificationPrefsPref.Get()))
+}
+
+// SetNotificationPreferences persists this install's notification preferences.
+func (s *AppState) SetNotificationPreferences(p protocol.NotificationPreferences) {
+	if b, err := json.Marshal(p); err == nil {
+		_ = s.NotificationPrefsPref.Set(string(b))
+	}
+}
+
+// handleAgentAttention shows the OS notification the daemon picked this client for, when the user's preferences take it.
+func (s *AppState) handleAgentAttention(ev protocol.AgentAttentionEvent) {
+	if !ev.ShouldNotify {
+		return
+	}
+	if !s.NotificationPreferences().ShouldDeliver(protocol.NotificationKind{Kind: "agent", Reason: ev.Reason}) {
+		return
+	}
+	cx := s.Scope
+	var title string
+	switch ev.Reason {
+	case protocol.AttentionPermission:
+		title = locales.NotifyTitleAgentPermission(cx)
+	case protocol.AttentionError:
+		title = locales.NotifyTitleAgentError(cx)
+	default:
+		title = locales.NotifyTitleAgentFinished(cx)
+	}
+	for _, a := range s.Agents.GetUntracked() {
+		if a.ID == ev.AgentID && strings.TrimSpace(a.Title) != "" {
+			title += " · " + a.Title
+			break
+		}
+	}
+	s.showNotification(core.Notification{
+		ID:     "agent:" + ev.AgentID,
+		Title:  title,
+		Body:   ev.Notification.Body,
+		Silent: !s.NotificationSound.Get(),
+	})
+}
+
+// handleTerminalAttention shows a terminal's needs-input or finished notification when the daemon picked this client.
+func (s *AppState) handleTerminalAttention(ev protocol.TerminalAttentionEvent) {
+	if !ev.ShouldNotify {
+		return
+	}
+	if !s.NotificationPreferences().ShouldDeliver(protocol.NotificationKind{Kind: "terminal", Reason: ev.Reason}) {
+		return
+	}
+	cx := s.Scope
+	title := locales.NotifyTitleTerminalFinished(cx)
+	if ev.Reason == protocol.TerminalAttentionNeedsInput {
+		title = locales.NotifyTitleTerminalNeedsInput(cx)
+	}
+	s.showNotification(core.Notification{
+		ID:     "terminal:" + ev.WorkspaceID + ":" + ev.TerminalID,
+		Title:  title,
+		Body:   ev.Body,
+		Silent: !s.NotificationSound.Get(),
+	})
+}
+
+// showNotification shows n once the system lets the app notify, asking the first time a notification is due.
+func (s *AppState) showNotification(n core.Notification) {
+	cx := s.Scope
+	cx.NotificationPermission(func(p core.NotificationPermission) {
+		switch p {
+		case core.NotificationsGranted:
+			_ = cx.ShowNotification(n, nil)
+		case core.NotificationsNotAsked:
+			cx.RequestNotificationPermission(func(p core.NotificationPermission) {
+				if p == core.NotificationsGranted {
+					_ = cx.ShowNotification(n, nil)
+				}
+			})
+		}
+	})
+}
+
+// OpenNotificationTarget navigates to what a pressed notification or a kaji:// link names: "agent:<id>" or "terminal:<workspace>:<id>". It reports whether the target exists.
+func (s *AppState) OpenNotificationTarget(id string) bool {
+	switch {
+	case strings.HasPrefix(id, "agent:"):
+		return s.OpenAgent(strings.TrimPrefix(id, "agent:"))
+	case strings.HasPrefix(id, "terminal:"):
+		wsID, termID, ok := strings.Cut(strings.TrimPrefix(id, "terminal:"), ":")
+		if !ok || termID == "" {
+			return false
+		}
+		if wsID == "" {
+			for _, t := range s.Terminals.GetUntracked() {
+				if t.ID == termID {
+					wsID = t.WorkspaceID
+					break
+				}
+			}
+		}
+		if wsID == "" {
+			return false
+		}
+		s.SelectWorkspace(wsID)
+		s.ActivePane.Set(PaneTerminal)
+		s.ActiveTerminalID.Set(termID)
+		s.RecordUserActivity()
+		return true
+	}
+	return false
+}
+
+// OpenAgent selects the agent's workspace, the agent and the chat pane.
+func (s *AppState) OpenAgent(agentID string) bool {
+	for _, a := range s.Agents.GetUntracked() {
+		if a.ID == agentID {
+			s.SelectWorkspace(a.WorkspaceID)
+			s.SelectAgent(a.ID)
+			s.ActivePane.Set(PaneChat)
+			s.RecordUserActivity()
+			return true
+		}
+	}
+	return false
+}
+
+// NotificationLinkTarget turns a kaji://agent/<id> or kaji://terminal/<workspace>/<id> link (paseo:// too) into an OpenNotificationTarget ID, or "".
+func NotificationLinkTarget(link string) string {
+	rest, ok := strings.CutPrefix(link, "kaji://")
+	if !ok {
+		rest, ok = strings.CutPrefix(link, "paseo://")
+	}
+	if !ok {
+		return ""
+	}
+	if i := strings.IndexAny(rest, "?#"); i >= 0 {
+		rest = rest[:i]
+	}
+	parts := strings.Split(strings.Trim(rest, "/"), "/")
+	switch {
+	case len(parts) == 2 && parts[0] == "agent" && parts[1] != "":
+		return "agent:" + parts[1]
+	case len(parts) == 3 && parts[0] == "terminal" && parts[2] != "":
+		return "terminal:" + parts[1] + ":" + parts[2]
+	}
+	return ""
+}

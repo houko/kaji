@@ -780,3 +780,53 @@ gitIssueStartWorktree:
   message: Start Worktree
 gitChecksSendAgent:
   message: Send Failing Checks to Agent
+workspaceMarkRead:
+  message: Mark as read
+workspaceMarkUnread:
+  message: Mark as unread
+settingsNotifications:
+  message: Notifications
+notifyEnabled:
+  message: Enable notifications
+notifyEnabledDetail:
+  message: Receive notifications from agents and terminals on this device
+notifyPausedDetail:
+  message: All notifications are paused on this device
+notifyPlaySound:
+  message: Play sound
+notifyPlaySoundDetail:
+  message: Play a sound when a notification arrives
+notifyEvents:
+  message: Events
+notifyTitleAgentPermission:
+  message: Agent needs permission
+notifyAgentPermissionDetail:
+  message: Approvals, plans, and questions
+notifyAgentErrorLabel:
+  message: Agent errored
+notifyAgentErrorDetail:
+  message: When an agent stops with an error
+notifyTitleAgentError:
+  message: Agent needs attention
+notifyTitleAgentFinished:
+  message: Agent finished
+notifyAgentFinishedDetail:
+  message: When an agent completes a turn
+notifyTitleTerminalNeedsInput:
+  message: Terminal needs input
+notifyTerminalNeedsInputDetail:
+  message: When an agent in a terminal is waiting for input
+notifyTitleTerminalFinished:
+  message: Terminal finished
+notifyTerminalFinishedDetail:
+  message: When an agent in a terminal finishes
+notifyPermission:
+  message: System permission
+notifyPermissionGranted:
+  message: Allowed
+notifyPermissionDenied:
+  message: Denied in system settings
+notifyPermissionUnavailable:
+  message: Unavailable on this platform
+notifyPermissionAllow:
+  message: Allow

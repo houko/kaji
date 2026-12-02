@@ -97,62 +97,30 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	cx.OnKey("mod+6", func() { app.ActiveNav.Set(state.NavWorkspace); app.ActivePane.Set(state.PaneBrowser) })
 	cx.OnKey("mod+7", func() { app.ActiveNav.Set(state.NavWorkspace); app.ActivePane.Set(state.PaneScripts) })
 
-	// Native OS notification click -> jump straight to the agent that triggered it.
-	cx.OnNotificationPress(func(id string) {
-		if strings.HasPrefix(id, "agent:") {
-			agID := strings.TrimPrefix(id, "agent:")
-			for _, a := range app.Agents.GetUntracked() {
-				if a.ID == agID {
-					app.SelectWorkspace(a.WorkspaceID)
-					app.SelectAgent(a.ID)
-					app.ActivePane.Set(state.PaneChat)
-					break
-				}
-			}
-		}
-	})
+	// Native OS notification press -> jump straight to the agent or terminal that raised it.
+	cx.OnNotificationPress(func(id string) { app.OpenNotificationTarget(id) })
 
-	// Keep app badge synced with count of agents requiring attention & fire native notifications.
-	notifiedPerms := make(map[string]bool)
+	// Keep the app badge on the number of agents with unread attention. OS notifications come from the daemon's agent_attention_required events, which pick one device (see state.handleAgentAttention).
 	cx.Effect(func() {
 		agents := app.Agents.Get()
 		cx.Untrack(func() {
 			attention := 0
 			for _, a := range agents {
-				if a.Archived {
-					continue
-				}
-				if a.AttentionRequired {
+				if !a.Archived && a.AttentionRequired {
 					attention++
-					for _, p := range a.PendingPermissions {
-						if !notifiedPerms[p.ID] {
-							notifiedPerms[p.ID] = true
-							_ = cx.ShowNotification(core.Notification{
-								ID:    "agent:" + a.ID,
-								Title: "Permission required · " + a.Title,
-								Body:  p.ToolName + ": " + p.Description,
-							}, nil)
-						}
-					}
-					for _, q := range a.PendingQuestions {
-						if !notifiedPerms[q.ID] {
-							notifiedPerms[q.ID] = true
-							_ = cx.ShowNotification(core.Notification{
-								ID:    "agent:" + a.ID,
-								Title: q.Title + " · " + a.Title,
-								Body:  q.PlanText,
-							}, nil)
-						}
-					}
 				}
 			}
 			cx.SetBadge(attention)
 		})
 	})
 
-	// Handle incoming kaji://pair?... and paseo://pair?... deep links on desktop and mobile.
+	// Handle incoming kaji://pair?..., kaji://agent/<id> and kaji://terminal/<workspace>/<id> deep links (paseo:// too) on desktop and mobile.
 	handleLinks := func(links []string) {
 		for _, u := range links {
+			if target := state.NotificationLinkTarget(u); target != "" {
+				app.OpenNotificationTarget(target)
+				continue
+			}
 			if strings.Contains(u, "pair") {
 				if err := app.AddHostFromPairing(u, ""); err == nil {
 					app.NotifyInfo("Paired new host from link")
@@ -301,6 +269,9 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	return core.View{
 		TestID: "kaji-root",
 		Style:  core.Style{FlexGrow: 1, Direction: core.Row, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		// Pointer and touch input anywhere in the window is user activity for notification routing (NSGo reports no system idle time, see state.RecordUserActivity).
+		OnMouseMove:    func(core.MouseEvent) { app.RecordUserActivity() },
+		OnTouchCapture: func(core.TouchEvent) { app.RecordUserActivity() },
 		StyleFunc: func() core.Style {
 			sa := cx.Env().SafeArea()
 			bottom := sa.Bottom

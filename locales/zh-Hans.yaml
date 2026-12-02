@@ -778,3 +778,53 @@ gitIssueStartWorktree:
   message: 创建 Worktree
 gitChecksSendAgent:
   message: 将失败检查交给智能体修复
+workspaceMarkRead:
+  message: 标记为已读
+workspaceMarkUnread:
+  message: 标记为未读
+settingsNotifications:
+  message: 通知
+notifyEnabled:
+  message: 启用通知
+notifyEnabledDetail:
+  message: 在此设备上接收来自智能体和终端的通知
+notifyPausedDetail:
+  message: 此设备上的所有通知均已暂停
+notifyPlaySound:
+  message: 播放声音
+notifyPlaySoundDetail:
+  message: 收到通知时播放声音
+notifyEvents:
+  message: 事件
+notifyTitleAgentPermission:
+  message: 智能体需要权限
+notifyAgentPermissionDetail:
+  message: 审批、计划与提问
+notifyAgentErrorLabel:
+  message: 智能体出错
+notifyAgentErrorDetail:
+  message: 当智能体因错误停止时
+notifyTitleAgentError:
+  message: 智能体需要处理
+notifyTitleAgentFinished:
+  message: 智能体已完成
+notifyAgentFinishedDetail:
+  message: 当智能体完成一轮回复时
+notifyTitleTerminalNeedsInput:
+  message: 终端等待输入
+notifyTerminalNeedsInputDetail:
+  message: 当终端中的智能体等待输入时
+notifyTitleTerminalFinished:
+  message: 终端命令完成
+notifyTerminalFinishedDetail:
+  message: 当终端中的智能体完成时
+notifyPermission:
+  message: 系统权限
+notifyPermissionGranted:
+  message: 已允许
+notifyPermissionDenied:
+  message: 已在系统设置中拒绝
+notifyPermissionUnavailable:
+  message: 此平台不支持
+notifyPermissionAllow:
+  message: 允许

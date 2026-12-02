@@ -28,6 +28,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	sections := []sectionDef{
 		{"general", lucide.SlidersHorizontal, func() string { return locales.SettingsGeneral(cx) }},
 		{"appearance", lucide.Palette, func() string { return locales.SettingsAppearance(cx) }},
+		{"notifications", lucide.Bell, func() string { return locales.SettingsNotifications(cx) }},
 		{"hosts", lucide.Server, func() string { return locales.SettingsHosts(cx) }},
 		{"providers", lucide.Bot, func() string { return locales.SettingsProviders(cx) }},
 		{"profiles", lucide.UserCheck, func() string { return locales.SettingsProfiles(cx) }},
@@ -114,6 +115,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 										Children: []core.Node{
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "general" }, Then: func(cx *core.Scope) core.Node { return settingsGeneral(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "appearance" }, Then: func(cx *core.Scope) core.Node { return settingsAppearance(cx, app) }},
+											core.Show{When: func() bool { return app.SettingsSection.Get() == "notifications" }, Then: func(cx *core.Scope) core.Node { return settingsNotifications(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "hosts" }, Then: func(cx *core.Scope) core.Node { return settingsHosts(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "providers" }, Then: func(cx *core.Scope) core.Node { return settingsProviders(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "profiles" }, Then: func(cx *core.Scope) core.Node { return settingsProfilesAndSkills(cx, app) }},

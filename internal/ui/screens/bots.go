@@ -19,7 +19,7 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	needsYou := func() []protocol.AgentSnapshot {
 		out := make([]protocol.AgentSnapshot, 0)
 		for _, agent := range app.Agents.Get() {
-			if !agent.Archived && (agent.AttentionRequired || len(agent.PendingPermissions) > 0 || len(agent.PendingQuestions) > 0) {
+			if !agent.Archived && (protocol.AgentNeedsInput(agent)) {
 				out = append(out, agent)
 			}
 		}
