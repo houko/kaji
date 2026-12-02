@@ -261,6 +261,82 @@ const (
 	textHostPairSubtitle
 	textGitNewBranch
 	textActionDelete
+	textNavWorkflows
+	textNavUsage
+	textSettingsProfiles
+	textSettingsTunnelsHub
+	textSettingsUpdatesTitle
+	textSettingsCheckUpdates
+	textSettingsUpToDate
+	textUsageTitle
+	textUsageSubtitle
+	textUsageRefresh
+	textUsageTotalSessions
+	textUsageTotalTokens
+	textUsageRecordedSpend
+	textUsageNoSources
+	textWorkflowsTitle
+	textWorkflowsSubtitle
+	textWorkflowsSaved
+	textWorkflowsEmpty
+	textWorkflowsNewSample
+	textWorkflowsNewGateSample
+	textWorkflowsEditorTitle
+	textWorkflowsSave
+	textWorkflowsRunsTitle
+	textWorkflowsRunsEmpty
+	textWorkflowsRunNow
+	textWorkflowsCancel
+	textWorkflowsGateWaiting
+	textProfilesTitle
+	textProfilesSubtitle
+	textProfilesNewTitle
+	textProfilesNamePlaceholder
+	textProfilesPromptPlaceholder
+	textProfilesApply
+	textSkillsTitle
+	textSkillsSubtitle
+	textSkillsEmpty
+	textVoiceTitle
+	textVoiceSubtitle
+	textVoiceModeToggle
+	textVoiceServerSTTToggle
+	textVoiceTestTTS
+	textVoiceStopAudio
+	textTunnelsTitle
+	textTunnelsSubtitle
+	textTunnelsStart
+	textTunnelsStop
+	textHubTitle
+	textHubSubtitle
+	textHubAddHost
+	textHubProbeAll
+	textHubHostName
+	textHubHostURL
+	textHubHostsEmpty
+	textPushTitle
+	textPushSubtitle
+	textPushSendTest
+	textPushDevicesEmpty
+	textPluginsSettingsTitle
+	textPluginsBinaryPath
+	textSearchChatsTitle
+	textSearchChatsPlaceholder
+	textSearchChatsEmpty
+	textLabelsTitle
+	textLabelsNewPlaceholder
+	textLabelsAssignCurrent
+	textGitOpenPRs
+	textGitNoOpenPRs
+	textGitLoadPRs
+	textBrowserNewTab
+	textEditorFindPlaceholder
+	textEditorReplacePlaceholder
+	textEditorReplace
+	textEditorReplaceAll
+	textTrayShowWindow
+	textTrayQuit
+	textProfilePickerLabel
 	numTexts
 )
 
@@ -464,6 +540,82 @@ var keyOfText = [numTexts]string{
 	"hostPairSubtitle",
 	"gitNewBranch",
 	"actionDelete",
+	"navWorkflows",
+	"navUsage",
+	"settingsProfiles",
+	"settingsTunnelsHub",
+	"settingsUpdatesTitle",
+	"settingsCheckUpdates",
+	"settingsUpToDate",
+	"usageTitle",
+	"usageSubtitle",
+	"usageRefresh",
+	"usageTotalSessions",
+	"usageTotalTokens",
+	"usageRecordedSpend",
+	"usageNoSources",
+	"workflowsTitle",
+	"workflowsSubtitle",
+	"workflowsSaved",
+	"workflowsEmpty",
+	"workflowsNewSample",
+	"workflowsNewGateSample",
+	"workflowsEditorTitle",
+	"workflowsSave",
+	"workflowsRunsTitle",
+	"workflowsRunsEmpty",
+	"workflowsRunNow",
+	"workflowsCancel",
+	"workflowsGateWaiting",
+	"profilesTitle",
+	"profilesSubtitle",
+	"profilesNewTitle",
+	"profilesNamePlaceholder",
+	"profilesPromptPlaceholder",
+	"profilesApply",
+	"skillsTitle",
+	"skillsSubtitle",
+	"skillsEmpty",
+	"voiceTitle",
+	"voiceSubtitle",
+	"voiceModeToggle",
+	"voiceServerSTTToggle",
+	"voiceTestTTS",
+	"voiceStopAudio",
+	"tunnelsTitle",
+	"tunnelsSubtitle",
+	"tunnelsStart",
+	"tunnelsStop",
+	"hubTitle",
+	"hubSubtitle",
+	"hubAddHost",
+	"hubProbeAll",
+	"hubHostName",
+	"hubHostURL",
+	"hubHostsEmpty",
+	"pushTitle",
+	"pushSubtitle",
+	"pushSendTest",
+	"pushDevicesEmpty",
+	"pluginsSettingsTitle",
+	"pluginsBinaryPath",
+	"searchChatsTitle",
+	"searchChatsPlaceholder",
+	"searchChatsEmpty",
+	"labelsTitle",
+	"labelsNewPlaceholder",
+	"labelsAssignCurrent",
+	"gitOpenPRs",
+	"gitNoOpenPRs",
+	"gitLoadPRs",
+	"browserNewTab",
+	"editorFindPlaceholder",
+	"editorReplacePlaceholder",
+	"editorReplace",
+	"editorReplaceAll",
+	"trayShowWindow",
+	"trayQuit",
+	"profilePickerLabel",
 }
 
 // textsEn are the messages without arguments in en.
@@ -664,7 +816,83 @@ var textsEn = i18n.NewTexts(""+
 	"Connect"+
 	"Show QR code and E2EE pairing link for mobile clients"+
 	"New branch"+
-	"Delete",
+	"Delete"+
+	"Workflows"+
+	"Usage"+
+	"Profiles & Skills"+
+	"Tunnels & Hub"+
+	"Software Updates"+
+	"Check for updates"+
+	"Running Kaji v0.1.0"+
+	"Usage & Quotas"+
+	"Real-time rate-limit windows, billing pools, and local daemon token/cost totals across enabled usage sources."+
+	"Refresh"+
+	"Total Sessions"+
+	"Total Tokens"+
+	"Recorded Spend"+
+	"No usage sources enabled. Enable usage plugins in Plugins."+
+	"Workflows Studio"+
+	"Author and run declarative YAML multi-step pipelines (agent, shell, condition, parallel, delay, gate, cron)."+
+	"Saved Workflows"+
+	"No workflows saved yet. Load a sample or write YAML on the right."+
+	"Sample YAML"+
+	"Gate Sample"+
+	"YAML Workflow Editor"+
+	"Save YAML"+
+	"Execution History"+
+	"No workflow runs yet."+
+	"Run"+
+	"Cancel"+
+	"Approval Required"+
+	"Agent Profiles"+
+	"Save reusable provider, model, mode, reasoning effort, and system prompt presets."+
+	"New Profile"+
+	"Profile name (e.g. Go Reviewer)"+
+	"System prompt instructions…"+
+	"Apply"+
+	"Discovered Skills"+
+	"SKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and built-ins."+
+	"No skills discovered for this workspace."+
+	"Voice, Dictation & Two-Way Speech"+
+	"Configure live dictation (native OS speech or microphone + Whisper STT) and text-to-speech playback."+
+	"Two-way voice mode (auto-send dictation & speak replies)"+
+	"Prefer microphone + server Whisper STT"+
+	"Test TTS"+
+	"Stop Audio"+
+	"Network Tunnels"+
+	"Expose your local Kaji daemon over HTTPS with Cloudflare Tunnel or Tailscale Funnel."+
+	"Start Tunnel"+
+	"Stop Tunnel"+
+	"Hub Connected Hosts & Directory Sync"+
+	"Register remote Kaji daemons to monitor health/latency and sync directories."+
+	"Add Host"+
+	"Probe All"+
+	"Host name (e.g. Mac Studio)"+
+	"Daemon URL (e.g. http://100.64.0.2:6767)"+
+	"No connected hosts registered yet."+
+	"Push Notifications"+
+	"Manage registered mobile Expo/webhook push devices and send test alerts."+
+	"Send Test Push"+
+	"No push devices registered yet."+
+	"Plugin Settings"+
+	"Custom binary path (optional)"+
+	"Global Chat Search"+
+	"Search across all workspaces and timelines…"+
+	"Type to search conversation timelines."+
+	"Workspace Labels"+
+	"New label name…"+
+	"Assign to Current Workspace"+
+	"Open Pull Requests"+
+	"No open pull requests found."+
+	"Load PRs"+
+	"New Tab"+
+	"Find in file…"+
+	"Replace with…"+
+	"Replace"+
+	"Replace All"+
+	"Show Kaji"+
+	"Quit Kaji"+
+	"Profile",
 	[]uint16{
 		4,
 		7,
@@ -863,6 +1091,82 @@ var textsEn = i18n.NewTexts(""+
 		53,
 		10,
 		6,
+		9,
+		5,
+		17,
+		13,
+		16,
+		17,
+		19,
+		14,
+		109,
+		7,
+		14,
+		12,
+		14,
+		58,
+		16,
+		108,
+		15,
+		65,
+		11,
+		11,
+		20,
+		9,
+		17,
+		21,
+		3,
+		6,
+		17,
+		14,
+		81,
+		11,
+		31,
+		29,
+		5,
+		17,
+		88,
+		40,
+		33,
+		100,
+		56,
+		38,
+		8,
+		10,
+		15,
+		84,
+		12,
+		11,
+		36,
+		76,
+		8,
+		9,
+		27,
+		40,
+		34,
+		18,
+		72,
+		14,
+		31,
+		15,
+		29,
+		18,
+		45,
+		38,
+		16,
+		17,
+		27,
+		18,
+		28,
+		8,
+		7,
+		15,
+		15,
+		7,
+		11,
+		9,
+		9,
+		7,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -1063,7 +1367,83 @@ var textsJa = i18n.NewTexts(""+
 	"接続"+
 	"モバイル端末用の QR コードと E2EE ペアリングリンクを表示"+
 	"新しいブランチ"+
-	"削除",
+	"削除"+
+	"ワークフロー"+
+	"使用量"+
+	"プロファイルとスキル"+
+	"トンネルとハブ"+
+	"ソフトウェアアップデート"+
+	"アップデートを確認"+
+	"Kaji v0.1.0 を実行中"+
+	"使用量とクォータ"+
+	"有効なソースのレート制限ウィンドウ、課金プール、ローカルデーモンのトークン・費用合計を表示します。"+
+	"更新"+
+	"総セッション数"+
+	"総トークン数"+
+	"記録済み費用"+
+	"使用量ソースが有効になっていません。プラグイン画面で有効にしてください。"+
+	"ワークフロースタジオ"+
+	"宣言的 YAML パイプライン（agent・shell・condition・parallel・delay・gate 承認・cron）を作成・実行します。"+
+	"保存済みワークフロー"+
+	"保存済みのワークフローがありません。サンプルを読み込むか右側に YAML を入力してください。"+
+	"サンプル YAML"+
+	"承認ゲート例"+
+	"YAML ワークフローエディター"+
+	"YAML を保存"+
+	"実行履歴"+
+	"実行履歴はまだありません。"+
+	"実行"+
+	"キャンセル"+
+	"承認待ち"+
+	"エージェントプロファイル"+
+	"プロバイダー・モデル・モード・推論強度・システムプロンプトのプリセットを保存します。"+
+	"新規プロファイル"+
+	"プロファイル名（例 Go レビュアー）"+
+	"システムプロンプト指示…"+
+	"適用"+
+	"検出済みスキル"+
+	"ワークスペース・~/.claude/skills・~/.codex/skills・組み込みから読み込まれた SKILL.md。"+
+	"このワークスペースでスキルが見つかりませんでした。"+
+	"音声・ディクテーション・双方向会話"+
+	"リアルタイム音声入力（OS ネイティブまたはマイク＋Whisper STT）と音声読み上げを設定します。"+
+	"双方向音声モード（自動送信と応答の読み上げ）"+
+	"マイク＋サーバー Whisper STT を優先"+
+	"読み上げテスト"+
+	"再生を停止"+
+	"ネットワークトンネル"+
+	"Cloudflare Tunnel または Tailscale Funnel でローカル Kaji デーモンを HTTPS 公開します。"+
+	"トンネル開始"+
+	"トンネル停止"+
+	"ハブ接続ホストとディレクトリ同期"+
+	"リモート Kaji デーモンを登録して状態・レイテンシ監視とディレクトリ同期を行います。"+
+	"ホスト追加"+
+	"すべて確認"+
+	"ホスト名（例 Mac Studio）"+
+	"デーモン URL（例 http://100.64.0.2:6767）"+
+	"登録済みの接続ホストはありません。"+
+	"プッシュ通知"+
+	"登録済みのモバイル Expo/Webhook 通知デバイスを管理し、テスト通知を送信します。"+
+	"テスト通知を送信"+
+	"登録済みのプッシュデバイスはありません。"+
+	"プラグイン設定"+
+	"カスタム実行ファイルパス（任意）"+
+	"グローバルチャット検索"+
+	"すべてのワークスペースと履歴を検索…"+
+	"キーワードを入力して検索します。"+
+	"ワークスペースラベル"+
+	"新しいラベル名…"+
+	"現在のワークスペースに割り当て"+
+	"オープンなプルリクエスト"+
+	"オープンなプルリクエストはありません。"+
+	"PR を更新"+
+	"新しいタブ"+
+	"ファイル内を検索…"+
+	"置換後の文字列…"+
+	"置換"+
+	"すべて置換"+
+	"Kaji を表示"+
+	"Kaji を終了"+
+	"プロファイル",
 	[]uint16{
 		4,
 		9,
@@ -1262,6 +1642,82 @@ var textsJa = i18n.NewTexts(""+
 		79,
 		21,
 		6,
+		18,
+		9,
+		30,
+		21,
+		36,
+		27,
+		24,
+		24,
+		147,
+		6,
+		21,
+		18,
+		18,
+		108,
+		30,
+		134,
+		30,
+		129,
+		17,
+		18,
+		38,
+		14,
+		12,
+		39,
+		6,
+		15,
+		12,
+		36,
+		126,
+		24,
+		49,
+		36,
+		6,
+		21,
+		109,
+		75,
+		51,
+		128,
+		66,
+		46,
+		21,
+		15,
+		30,
+		106,
+		18,
+		18,
+		48,
+		120,
+		15,
+		15,
+		32,
+		48,
+		51,
+		18,
+		110,
+		24,
+		60,
+		21,
+		48,
+		33,
+		54,
+		48,
+		30,
+		24,
+		45,
+		36,
+		57,
+		12,
+		15,
+		27,
+		24,
+		6,
+		15,
+		14,
+		14,
+		18,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -1462,7 +1918,83 @@ var textsZhHans = i18n.NewTexts(""+
 	"连接"+
 	"显示二维码与端到端加密配对链接，供移动端扫码连接"+
 	"新建分支"+
-	"删除",
+	"删除"+
+	"工作流"+
+	"用量"+
+	"配置与技能"+
+	"隧道与多机互联"+
+	"软件更新"+
+	"检查更新"+
+	"当前版本 Kaji v0.1.0"+
+	"用量与配额"+
+	"实时查看各已启用用量源的限额窗口、计费池与本地守护进程 Token/费用汇总。"+
+	"刷新"+
+	"总会话数"+
+	"总 Token 数"+
+	"已记录费用"+
+	"尚未启用用量源，请在“插件”中开启用量源插件。"+
+	"工作流工作室"+
+	"编写并运行声明式 YAML 多步骤流水线（agent、shell、condition、parallel、delay、gate 人工审批与 cron 定时触发）。"+
+	"已保存工作流"+
+	"暂无已保存工作流，请加载示例或在右侧编写 YAML。"+
+	"示例 YAML"+
+	"审批门控示例"+
+	"YAML 工作流编辑器"+
+	"保存 YAML"+
+	"运行历史"+
+	"暂无运行记录。"+
+	"运行"+
+	"取消"+
+	"等待人工审批"+
+	"智能体配置方案"+
+	"保存可复用的提供商、模型、模式、思考强度与系统提示词预设。"+
+	"新建配置方案"+
+	"配置名称（如 Go 代码审查员）"+
+	"系统提示词指令…"+
+	"应用"+
+	"已发现技能"+
+	"从当前工作区、~/.claude/skills、~/.codex/skills 及内置目录加载的 SKILL.md 技能。"+
+	"当前工作区未发现技能。"+
+	"语音、听写与双工对话"+
+	"配置实时听写（系统原生语音识别或麦克风 + Whisper STT）及语音合成播放。"+
+	"双工语音模式（听写自动发送并朗读回复）"+
+	"优先使用麦克风 + 服务端 Whisper STT"+
+	"测试朗读"+
+	"停止播放"+
+	"网络隧道"+
+	"通过 Cloudflare Tunnel 或 Tailscale Funnel 将本地 Kaji 守护进程暴露为 HTTPS。"+
+	"启动隧道"+
+	"停止隧道"+
+	"多机互联与目录同步"+
+	"注册远程 Kaji 守护进程，监控在线状态与延迟并同步工作目录。"+
+	"添加主机"+
+	"全部探测"+
+	"主机名称（如 Mac Studio）"+
+	"守护进程地址（如 http://100.64.0.2:6767）"+
+	"暂未注册远程主机。"+
+	"推送通知"+
+	"管理已注册的移动端 Expo/Webhook 推送设备并发送测试通知。"+
+	"发送测试推送"+
+	"暂未注册推送设备。"+
+	"插件设置"+
+	"自定义可执行文件路径（可选）"+
+	"全局对话搜索"+
+	"搜索全部工作区与对话历史…"+
+	"输入关键词以搜索历史对话。"+
+	"工作区标签"+
+	"新标签名称…"+
+	"为当前工作区分配标签"+
+	"打开的 Pull Requests"+
+	"暂无打开的 Pull Request。"+
+	"刷新 PR"+
+	"新标签页"+
+	"在文件中查找…"+
+	"替换为…"+
+	"替换"+
+	"全部替换"+
+	"显示 Kaji 主窗口"+
+	"退出 Kaji"+
+	"配置",
 	[]uint16{
 		4,
 		12,
@@ -1660,6 +2192,82 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		72,
 		12,
+		6,
+		9,
+		6,
+		15,
+		21,
+		12,
+		12,
+		24,
+		15,
+		103,
+		6,
+		12,
+		13,
+		15,
+		69,
+		18,
+		142,
+		18,
+		68,
+		11,
+		18,
+		23,
+		11,
+		12,
+		21,
+		6,
+		6,
+		18,
+		21,
+		87,
+		18,
+		40,
+		24,
+		6,
+		15,
+		99,
+		33,
+		30,
+		98,
+		57,
+		45,
+		12,
+		12,
+		12,
+		91,
+		12,
+		12,
+		27,
+		84,
+		12,
+		12,
+		32,
+		50,
+		27,
+		12,
+		77,
+		18,
+		27,
+		12,
+		42,
+		18,
+		39,
+		39,
+		15,
+		18,
+		30,
+		23,
+		31,
+		9,
+		12,
+		21,
+		12,
+		6,
+		12,
+		21,
+		11,
 		6,
 	})
 
@@ -3214,3 +3822,539 @@ func ActionDelete(cx *core.Scope) string { return For(cx).ActionDelete() }
 
 // ActionDelete is the package's ActionDelete in the language of msgs.
 func (msgs Messages) ActionDelete() string { return msgs.text(textActionDelete) }
+
+// NavWorkflows says "Workflows"
+// in the language the app shows under cx.
+func NavWorkflows(cx *core.Scope) string { return For(cx).NavWorkflows() }
+
+// NavWorkflows is the package's NavWorkflows in the language of msgs.
+func (msgs Messages) NavWorkflows() string { return msgs.text(textNavWorkflows) }
+
+// NavUsage says "Usage"
+// in the language the app shows under cx.
+func NavUsage(cx *core.Scope) string { return For(cx).NavUsage() }
+
+// NavUsage is the package's NavUsage in the language of msgs.
+func (msgs Messages) NavUsage() string { return msgs.text(textNavUsage) }
+
+// SettingsProfiles says "Profiles & Skills"
+// in the language the app shows under cx.
+func SettingsProfiles(cx *core.Scope) string { return For(cx).SettingsProfiles() }
+
+// SettingsProfiles is the package's SettingsProfiles in the language of msgs.
+func (msgs Messages) SettingsProfiles() string { return msgs.text(textSettingsProfiles) }
+
+// SettingsTunnelsHub says "Tunnels & Hub"
+// in the language the app shows under cx.
+func SettingsTunnelsHub(cx *core.Scope) string { return For(cx).SettingsTunnelsHub() }
+
+// SettingsTunnelsHub is the package's SettingsTunnelsHub in the language of msgs.
+func (msgs Messages) SettingsTunnelsHub() string { return msgs.text(textSettingsTunnelsHub) }
+
+// SettingsUpdatesTitle says "Software Updates"
+// in the language the app shows under cx.
+func SettingsUpdatesTitle(cx *core.Scope) string { return For(cx).SettingsUpdatesTitle() }
+
+// SettingsUpdatesTitle is the package's SettingsUpdatesTitle in the language of msgs.
+func (msgs Messages) SettingsUpdatesTitle() string { return msgs.text(textSettingsUpdatesTitle) }
+
+// SettingsCheckUpdates says "Check for updates"
+// in the language the app shows under cx.
+func SettingsCheckUpdates(cx *core.Scope) string { return For(cx).SettingsCheckUpdates() }
+
+// SettingsCheckUpdates is the package's SettingsCheckUpdates in the language of msgs.
+func (msgs Messages) SettingsCheckUpdates() string { return msgs.text(textSettingsCheckUpdates) }
+
+// SettingsUpToDate says "Running Kaji v0.1.0"
+// in the language the app shows under cx.
+func SettingsUpToDate(cx *core.Scope) string { return For(cx).SettingsUpToDate() }
+
+// SettingsUpToDate is the package's SettingsUpToDate in the language of msgs.
+func (msgs Messages) SettingsUpToDate() string { return msgs.text(textSettingsUpToDate) }
+
+// UsageTitle says "Usage & Quotas"
+// in the language the app shows under cx.
+func UsageTitle(cx *core.Scope) string { return For(cx).UsageTitle() }
+
+// UsageTitle is the package's UsageTitle in the language of msgs.
+func (msgs Messages) UsageTitle() string { return msgs.text(textUsageTitle) }
+
+// UsageSubtitle says "Real-time rate-limit windows, billing pools, and local daemon token/cost totals across enabled usage sources."
+// in the language the app shows under cx.
+func UsageSubtitle(cx *core.Scope) string { return For(cx).UsageSubtitle() }
+
+// UsageSubtitle is the package's UsageSubtitle in the language of msgs.
+func (msgs Messages) UsageSubtitle() string { return msgs.text(textUsageSubtitle) }
+
+// UsageRefresh says "Refresh"
+// in the language the app shows under cx.
+func UsageRefresh(cx *core.Scope) string { return For(cx).UsageRefresh() }
+
+// UsageRefresh is the package's UsageRefresh in the language of msgs.
+func (msgs Messages) UsageRefresh() string { return msgs.text(textUsageRefresh) }
+
+// UsageTotalSessions says "Total Sessions"
+// in the language the app shows under cx.
+func UsageTotalSessions(cx *core.Scope) string { return For(cx).UsageTotalSessions() }
+
+// UsageTotalSessions is the package's UsageTotalSessions in the language of msgs.
+func (msgs Messages) UsageTotalSessions() string { return msgs.text(textUsageTotalSessions) }
+
+// UsageTotalTokens says "Total Tokens"
+// in the language the app shows under cx.
+func UsageTotalTokens(cx *core.Scope) string { return For(cx).UsageTotalTokens() }
+
+// UsageTotalTokens is the package's UsageTotalTokens in the language of msgs.
+func (msgs Messages) UsageTotalTokens() string { return msgs.text(textUsageTotalTokens) }
+
+// UsageRecordedSpend says "Recorded Spend"
+// in the language the app shows under cx.
+func UsageRecordedSpend(cx *core.Scope) string { return For(cx).UsageRecordedSpend() }
+
+// UsageRecordedSpend is the package's UsageRecordedSpend in the language of msgs.
+func (msgs Messages) UsageRecordedSpend() string { return msgs.text(textUsageRecordedSpend) }
+
+// UsageNoSources says "No usage sources enabled. Enable usage plugins in Plugins."
+// in the language the app shows under cx.
+func UsageNoSources(cx *core.Scope) string { return For(cx).UsageNoSources() }
+
+// UsageNoSources is the package's UsageNoSources in the language of msgs.
+func (msgs Messages) UsageNoSources() string { return msgs.text(textUsageNoSources) }
+
+// WorkflowsTitle says "Workflows Studio"
+// in the language the app shows under cx.
+func WorkflowsTitle(cx *core.Scope) string { return For(cx).WorkflowsTitle() }
+
+// WorkflowsTitle is the package's WorkflowsTitle in the language of msgs.
+func (msgs Messages) WorkflowsTitle() string { return msgs.text(textWorkflowsTitle) }
+
+// WorkflowsSubtitle says "Author and run declarative YAML multi-step pipelines (agent, shell, condition, parallel, delay, gate, cron)."
+// in the language the app shows under cx.
+func WorkflowsSubtitle(cx *core.Scope) string { return For(cx).WorkflowsSubtitle() }
+
+// WorkflowsSubtitle is the package's WorkflowsSubtitle in the language of msgs.
+func (msgs Messages) WorkflowsSubtitle() string { return msgs.text(textWorkflowsSubtitle) }
+
+// WorkflowsSaved says "Saved Workflows"
+// in the language the app shows under cx.
+func WorkflowsSaved(cx *core.Scope) string { return For(cx).WorkflowsSaved() }
+
+// WorkflowsSaved is the package's WorkflowsSaved in the language of msgs.
+func (msgs Messages) WorkflowsSaved() string { return msgs.text(textWorkflowsSaved) }
+
+// WorkflowsEmpty says "No workflows saved yet. Load a sample or write YAML on the right."
+// in the language the app shows under cx.
+func WorkflowsEmpty(cx *core.Scope) string { return For(cx).WorkflowsEmpty() }
+
+// WorkflowsEmpty is the package's WorkflowsEmpty in the language of msgs.
+func (msgs Messages) WorkflowsEmpty() string { return msgs.text(textWorkflowsEmpty) }
+
+// WorkflowsNewSample says "Sample YAML"
+// in the language the app shows under cx.
+func WorkflowsNewSample(cx *core.Scope) string { return For(cx).WorkflowsNewSample() }
+
+// WorkflowsNewSample is the package's WorkflowsNewSample in the language of msgs.
+func (msgs Messages) WorkflowsNewSample() string { return msgs.text(textWorkflowsNewSample) }
+
+// WorkflowsNewGateSample says "Gate Sample"
+// in the language the app shows under cx.
+func WorkflowsNewGateSample(cx *core.Scope) string { return For(cx).WorkflowsNewGateSample() }
+
+// WorkflowsNewGateSample is the package's WorkflowsNewGateSample in the language of msgs.
+func (msgs Messages) WorkflowsNewGateSample() string { return msgs.text(textWorkflowsNewGateSample) }
+
+// WorkflowsEditorTitle says "YAML Workflow Editor"
+// in the language the app shows under cx.
+func WorkflowsEditorTitle(cx *core.Scope) string { return For(cx).WorkflowsEditorTitle() }
+
+// WorkflowsEditorTitle is the package's WorkflowsEditorTitle in the language of msgs.
+func (msgs Messages) WorkflowsEditorTitle() string { return msgs.text(textWorkflowsEditorTitle) }
+
+// WorkflowsSave says "Save YAML"
+// in the language the app shows under cx.
+func WorkflowsSave(cx *core.Scope) string { return For(cx).WorkflowsSave() }
+
+// WorkflowsSave is the package's WorkflowsSave in the language of msgs.
+func (msgs Messages) WorkflowsSave() string { return msgs.text(textWorkflowsSave) }
+
+// WorkflowsRunsTitle says "Execution History"
+// in the language the app shows under cx.
+func WorkflowsRunsTitle(cx *core.Scope) string { return For(cx).WorkflowsRunsTitle() }
+
+// WorkflowsRunsTitle is the package's WorkflowsRunsTitle in the language of msgs.
+func (msgs Messages) WorkflowsRunsTitle() string { return msgs.text(textWorkflowsRunsTitle) }
+
+// WorkflowsRunsEmpty says "No workflow runs yet."
+// in the language the app shows under cx.
+func WorkflowsRunsEmpty(cx *core.Scope) string { return For(cx).WorkflowsRunsEmpty() }
+
+// WorkflowsRunsEmpty is the package's WorkflowsRunsEmpty in the language of msgs.
+func (msgs Messages) WorkflowsRunsEmpty() string { return msgs.text(textWorkflowsRunsEmpty) }
+
+// WorkflowsRunNow says "Run"
+// in the language the app shows under cx.
+func WorkflowsRunNow(cx *core.Scope) string { return For(cx).WorkflowsRunNow() }
+
+// WorkflowsRunNow is the package's WorkflowsRunNow in the language of msgs.
+func (msgs Messages) WorkflowsRunNow() string { return msgs.text(textWorkflowsRunNow) }
+
+// WorkflowsCancel says "Cancel"
+// in the language the app shows under cx.
+func WorkflowsCancel(cx *core.Scope) string { return For(cx).WorkflowsCancel() }
+
+// WorkflowsCancel is the package's WorkflowsCancel in the language of msgs.
+func (msgs Messages) WorkflowsCancel() string { return msgs.text(textWorkflowsCancel) }
+
+// WorkflowsGateWaiting says "Approval Required"
+// in the language the app shows under cx.
+func WorkflowsGateWaiting(cx *core.Scope) string { return For(cx).WorkflowsGateWaiting() }
+
+// WorkflowsGateWaiting is the package's WorkflowsGateWaiting in the language of msgs.
+func (msgs Messages) WorkflowsGateWaiting() string { return msgs.text(textWorkflowsGateWaiting) }
+
+// ProfilesTitle says "Agent Profiles"
+// in the language the app shows under cx.
+func ProfilesTitle(cx *core.Scope) string { return For(cx).ProfilesTitle() }
+
+// ProfilesTitle is the package's ProfilesTitle in the language of msgs.
+func (msgs Messages) ProfilesTitle() string { return msgs.text(textProfilesTitle) }
+
+// ProfilesSubtitle says "Save reusable provider, model, mode, reasoning effort, and system prompt presets."
+// in the language the app shows under cx.
+func ProfilesSubtitle(cx *core.Scope) string { return For(cx).ProfilesSubtitle() }
+
+// ProfilesSubtitle is the package's ProfilesSubtitle in the language of msgs.
+func (msgs Messages) ProfilesSubtitle() string { return msgs.text(textProfilesSubtitle) }
+
+// ProfilesNewTitle says "New Profile"
+// in the language the app shows under cx.
+func ProfilesNewTitle(cx *core.Scope) string { return For(cx).ProfilesNewTitle() }
+
+// ProfilesNewTitle is the package's ProfilesNewTitle in the language of msgs.
+func (msgs Messages) ProfilesNewTitle() string { return msgs.text(textProfilesNewTitle) }
+
+// ProfilesNamePlaceholder says "Profile name (e.g. Go Reviewer)"
+// in the language the app shows under cx.
+func ProfilesNamePlaceholder(cx *core.Scope) string { return For(cx).ProfilesNamePlaceholder() }
+
+// ProfilesNamePlaceholder is the package's ProfilesNamePlaceholder in the language of msgs.
+func (msgs Messages) ProfilesNamePlaceholder() string { return msgs.text(textProfilesNamePlaceholder) }
+
+// ProfilesPromptPlaceholder says "System prompt instructions…"
+// in the language the app shows under cx.
+func ProfilesPromptPlaceholder(cx *core.Scope) string { return For(cx).ProfilesPromptPlaceholder() }
+
+// ProfilesPromptPlaceholder is the package's ProfilesPromptPlaceholder in the language of msgs.
+func (msgs Messages) ProfilesPromptPlaceholder() string {
+	return msgs.text(textProfilesPromptPlaceholder)
+}
+
+// ProfilesApply says "Apply"
+// in the language the app shows under cx.
+func ProfilesApply(cx *core.Scope) string { return For(cx).ProfilesApply() }
+
+// ProfilesApply is the package's ProfilesApply in the language of msgs.
+func (msgs Messages) ProfilesApply() string { return msgs.text(textProfilesApply) }
+
+// SkillsTitle says "Discovered Skills"
+// in the language the app shows under cx.
+func SkillsTitle(cx *core.Scope) string { return For(cx).SkillsTitle() }
+
+// SkillsTitle is the package's SkillsTitle in the language of msgs.
+func (msgs Messages) SkillsTitle() string { return msgs.text(textSkillsTitle) }
+
+// SkillsSubtitle says "SKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and built-ins."
+// in the language the app shows under cx.
+func SkillsSubtitle(cx *core.Scope) string { return For(cx).SkillsSubtitle() }
+
+// SkillsSubtitle is the package's SkillsSubtitle in the language of msgs.
+func (msgs Messages) SkillsSubtitle() string { return msgs.text(textSkillsSubtitle) }
+
+// SkillsEmpty says "No skills discovered for this workspace."
+// in the language the app shows under cx.
+func SkillsEmpty(cx *core.Scope) string { return For(cx).SkillsEmpty() }
+
+// SkillsEmpty is the package's SkillsEmpty in the language of msgs.
+func (msgs Messages) SkillsEmpty() string { return msgs.text(textSkillsEmpty) }
+
+// VoiceTitle says "Voice, Dictation & Two-Way Speech"
+// in the language the app shows under cx.
+func VoiceTitle(cx *core.Scope) string { return For(cx).VoiceTitle() }
+
+// VoiceTitle is the package's VoiceTitle in the language of msgs.
+func (msgs Messages) VoiceTitle() string { return msgs.text(textVoiceTitle) }
+
+// VoiceSubtitle says "Configure live dictation (native OS speech or microphone + Whisper STT) and text-to-speech playback."
+// in the language the app shows under cx.
+func VoiceSubtitle(cx *core.Scope) string { return For(cx).VoiceSubtitle() }
+
+// VoiceSubtitle is the package's VoiceSubtitle in the language of msgs.
+func (msgs Messages) VoiceSubtitle() string { return msgs.text(textVoiceSubtitle) }
+
+// VoiceModeToggle says "Two-way voice mode (auto-send dictation & speak replies)"
+// in the language the app shows under cx.
+func VoiceModeToggle(cx *core.Scope) string { return For(cx).VoiceModeToggle() }
+
+// VoiceModeToggle is the package's VoiceModeToggle in the language of msgs.
+func (msgs Messages) VoiceModeToggle() string { return msgs.text(textVoiceModeToggle) }
+
+// VoiceServerSTTToggle says "Prefer microphone + server Whisper STT"
+// in the language the app shows under cx.
+func VoiceServerSTTToggle(cx *core.Scope) string { return For(cx).VoiceServerSTTToggle() }
+
+// VoiceServerSTTToggle is the package's VoiceServerSTTToggle in the language of msgs.
+func (msgs Messages) VoiceServerSTTToggle() string { return msgs.text(textVoiceServerSTTToggle) }
+
+// VoiceTestTTS says "Test TTS"
+// in the language the app shows under cx.
+func VoiceTestTTS(cx *core.Scope) string { return For(cx).VoiceTestTTS() }
+
+// VoiceTestTTS is the package's VoiceTestTTS in the language of msgs.
+func (msgs Messages) VoiceTestTTS() string { return msgs.text(textVoiceTestTTS) }
+
+// VoiceStopAudio says "Stop Audio"
+// in the language the app shows under cx.
+func VoiceStopAudio(cx *core.Scope) string { return For(cx).VoiceStopAudio() }
+
+// VoiceStopAudio is the package's VoiceStopAudio in the language of msgs.
+func (msgs Messages) VoiceStopAudio() string { return msgs.text(textVoiceStopAudio) }
+
+// TunnelsTitle says "Network Tunnels"
+// in the language the app shows under cx.
+func TunnelsTitle(cx *core.Scope) string { return For(cx).TunnelsTitle() }
+
+// TunnelsTitle is the package's TunnelsTitle in the language of msgs.
+func (msgs Messages) TunnelsTitle() string { return msgs.text(textTunnelsTitle) }
+
+// TunnelsSubtitle says "Expose your local Kaji daemon over HTTPS with Cloudflare Tunnel or Tailscale Funnel."
+// in the language the app shows under cx.
+func TunnelsSubtitle(cx *core.Scope) string { return For(cx).TunnelsSubtitle() }
+
+// TunnelsSubtitle is the package's TunnelsSubtitle in the language of msgs.
+func (msgs Messages) TunnelsSubtitle() string { return msgs.text(textTunnelsSubtitle) }
+
+// TunnelsStart says "Start Tunnel"
+// in the language the app shows under cx.
+func TunnelsStart(cx *core.Scope) string { return For(cx).TunnelsStart() }
+
+// TunnelsStart is the package's TunnelsStart in the language of msgs.
+func (msgs Messages) TunnelsStart() string { return msgs.text(textTunnelsStart) }
+
+// TunnelsStop says "Stop Tunnel"
+// in the language the app shows under cx.
+func TunnelsStop(cx *core.Scope) string { return For(cx).TunnelsStop() }
+
+// TunnelsStop is the package's TunnelsStop in the language of msgs.
+func (msgs Messages) TunnelsStop() string { return msgs.text(textTunnelsStop) }
+
+// HubTitle says "Hub Connected Hosts & Directory Sync"
+// in the language the app shows under cx.
+func HubTitle(cx *core.Scope) string { return For(cx).HubTitle() }
+
+// HubTitle is the package's HubTitle in the language of msgs.
+func (msgs Messages) HubTitle() string { return msgs.text(textHubTitle) }
+
+// HubSubtitle says "Register remote Kaji daemons to monitor health/latency and sync directories."
+// in the language the app shows under cx.
+func HubSubtitle(cx *core.Scope) string { return For(cx).HubSubtitle() }
+
+// HubSubtitle is the package's HubSubtitle in the language of msgs.
+func (msgs Messages) HubSubtitle() string { return msgs.text(textHubSubtitle) }
+
+// HubAddHost says "Add Host"
+// in the language the app shows under cx.
+func HubAddHost(cx *core.Scope) string { return For(cx).HubAddHost() }
+
+// HubAddHost is the package's HubAddHost in the language of msgs.
+func (msgs Messages) HubAddHost() string { return msgs.text(textHubAddHost) }
+
+// HubProbeAll says "Probe All"
+// in the language the app shows under cx.
+func HubProbeAll(cx *core.Scope) string { return For(cx).HubProbeAll() }
+
+// HubProbeAll is the package's HubProbeAll in the language of msgs.
+func (msgs Messages) HubProbeAll() string { return msgs.text(textHubProbeAll) }
+
+// HubHostName says "Host name (e.g. Mac Studio)"
+// in the language the app shows under cx.
+func HubHostName(cx *core.Scope) string { return For(cx).HubHostName() }
+
+// HubHostName is the package's HubHostName in the language of msgs.
+func (msgs Messages) HubHostName() string { return msgs.text(textHubHostName) }
+
+// HubHostURL says "Daemon URL (e.g. http://100.64.0.2:6767)"
+// in the language the app shows under cx.
+func HubHostURL(cx *core.Scope) string { return For(cx).HubHostURL() }
+
+// HubHostURL is the package's HubHostURL in the language of msgs.
+func (msgs Messages) HubHostURL() string { return msgs.text(textHubHostURL) }
+
+// HubHostsEmpty says "No connected hosts registered yet."
+// in the language the app shows under cx.
+func HubHostsEmpty(cx *core.Scope) string { return For(cx).HubHostsEmpty() }
+
+// HubHostsEmpty is the package's HubHostsEmpty in the language of msgs.
+func (msgs Messages) HubHostsEmpty() string { return msgs.text(textHubHostsEmpty) }
+
+// PushTitle says "Push Notifications"
+// in the language the app shows under cx.
+func PushTitle(cx *core.Scope) string { return For(cx).PushTitle() }
+
+// PushTitle is the package's PushTitle in the language of msgs.
+func (msgs Messages) PushTitle() string { return msgs.text(textPushTitle) }
+
+// PushSubtitle says "Manage registered mobile Expo/webhook push devices and send test alerts."
+// in the language the app shows under cx.
+func PushSubtitle(cx *core.Scope) string { return For(cx).PushSubtitle() }
+
+// PushSubtitle is the package's PushSubtitle in the language of msgs.
+func (msgs Messages) PushSubtitle() string { return msgs.text(textPushSubtitle) }
+
+// PushSendTest says "Send Test Push"
+// in the language the app shows under cx.
+func PushSendTest(cx *core.Scope) string { return For(cx).PushSendTest() }
+
+// PushSendTest is the package's PushSendTest in the language of msgs.
+func (msgs Messages) PushSendTest() string { return msgs.text(textPushSendTest) }
+
+// PushDevicesEmpty says "No push devices registered yet."
+// in the language the app shows under cx.
+func PushDevicesEmpty(cx *core.Scope) string { return For(cx).PushDevicesEmpty() }
+
+// PushDevicesEmpty is the package's PushDevicesEmpty in the language of msgs.
+func (msgs Messages) PushDevicesEmpty() string { return msgs.text(textPushDevicesEmpty) }
+
+// PluginsSettingsTitle says "Plugin Settings"
+// in the language the app shows under cx.
+func PluginsSettingsTitle(cx *core.Scope) string { return For(cx).PluginsSettingsTitle() }
+
+// PluginsSettingsTitle is the package's PluginsSettingsTitle in the language of msgs.
+func (msgs Messages) PluginsSettingsTitle() string { return msgs.text(textPluginsSettingsTitle) }
+
+// PluginsBinaryPath says "Custom binary path (optional)"
+// in the language the app shows under cx.
+func PluginsBinaryPath(cx *core.Scope) string { return For(cx).PluginsBinaryPath() }
+
+// PluginsBinaryPath is the package's PluginsBinaryPath in the language of msgs.
+func (msgs Messages) PluginsBinaryPath() string { return msgs.text(textPluginsBinaryPath) }
+
+// SearchChatsTitle says "Global Chat Search"
+// in the language the app shows under cx.
+func SearchChatsTitle(cx *core.Scope) string { return For(cx).SearchChatsTitle() }
+
+// SearchChatsTitle is the package's SearchChatsTitle in the language of msgs.
+func (msgs Messages) SearchChatsTitle() string { return msgs.text(textSearchChatsTitle) }
+
+// SearchChatsPlaceholder says "Search across all workspaces and timelines…"
+// in the language the app shows under cx.
+func SearchChatsPlaceholder(cx *core.Scope) string { return For(cx).SearchChatsPlaceholder() }
+
+// SearchChatsPlaceholder is the package's SearchChatsPlaceholder in the language of msgs.
+func (msgs Messages) SearchChatsPlaceholder() string { return msgs.text(textSearchChatsPlaceholder) }
+
+// SearchChatsEmpty says "Type to search conversation timelines."
+// in the language the app shows under cx.
+func SearchChatsEmpty(cx *core.Scope) string { return For(cx).SearchChatsEmpty() }
+
+// SearchChatsEmpty is the package's SearchChatsEmpty in the language of msgs.
+func (msgs Messages) SearchChatsEmpty() string { return msgs.text(textSearchChatsEmpty) }
+
+// LabelsTitle says "Workspace Labels"
+// in the language the app shows under cx.
+func LabelsTitle(cx *core.Scope) string { return For(cx).LabelsTitle() }
+
+// LabelsTitle is the package's LabelsTitle in the language of msgs.
+func (msgs Messages) LabelsTitle() string { return msgs.text(textLabelsTitle) }
+
+// LabelsNewPlaceholder says "New label name…"
+// in the language the app shows under cx.
+func LabelsNewPlaceholder(cx *core.Scope) string { return For(cx).LabelsNewPlaceholder() }
+
+// LabelsNewPlaceholder is the package's LabelsNewPlaceholder in the language of msgs.
+func (msgs Messages) LabelsNewPlaceholder() string { return msgs.text(textLabelsNewPlaceholder) }
+
+// LabelsAssignCurrent says "Assign to Current Workspace"
+// in the language the app shows under cx.
+func LabelsAssignCurrent(cx *core.Scope) string { return For(cx).LabelsAssignCurrent() }
+
+// LabelsAssignCurrent is the package's LabelsAssignCurrent in the language of msgs.
+func (msgs Messages) LabelsAssignCurrent() string { return msgs.text(textLabelsAssignCurrent) }
+
+// GitOpenPRs says "Open Pull Requests"
+// in the language the app shows under cx.
+func GitOpenPRs(cx *core.Scope) string { return For(cx).GitOpenPRs() }
+
+// GitOpenPRs is the package's GitOpenPRs in the language of msgs.
+func (msgs Messages) GitOpenPRs() string { return msgs.text(textGitOpenPRs) }
+
+// GitNoOpenPRs says "No open pull requests found."
+// in the language the app shows under cx.
+func GitNoOpenPRs(cx *core.Scope) string { return For(cx).GitNoOpenPRs() }
+
+// GitNoOpenPRs is the package's GitNoOpenPRs in the language of msgs.
+func (msgs Messages) GitNoOpenPRs() string { return msgs.text(textGitNoOpenPRs) }
+
+// GitLoadPRs says "Load PRs"
+// in the language the app shows under cx.
+func GitLoadPRs(cx *core.Scope) string { return For(cx).GitLoadPRs() }
+
+// GitLoadPRs is the package's GitLoadPRs in the language of msgs.
+func (msgs Messages) GitLoadPRs() string { return msgs.text(textGitLoadPRs) }
+
+// BrowserNewTab says "New Tab"
+// in the language the app shows under cx.
+func BrowserNewTab(cx *core.Scope) string { return For(cx).BrowserNewTab() }
+
+// BrowserNewTab is the package's BrowserNewTab in the language of msgs.
+func (msgs Messages) BrowserNewTab() string { return msgs.text(textBrowserNewTab) }
+
+// EditorFindPlaceholder says "Find in file…"
+// in the language the app shows under cx.
+func EditorFindPlaceholder(cx *core.Scope) string { return For(cx).EditorFindPlaceholder() }
+
+// EditorFindPlaceholder is the package's EditorFindPlaceholder in the language of msgs.
+func (msgs Messages) EditorFindPlaceholder() string { return msgs.text(textEditorFindPlaceholder) }
+
+// EditorReplacePlaceholder says "Replace with…"
+// in the language the app shows under cx.
+func EditorReplacePlaceholder(cx *core.Scope) string { return For(cx).EditorReplacePlaceholder() }
+
+// EditorReplacePlaceholder is the package's EditorReplacePlaceholder in the language of msgs.
+func (msgs Messages) EditorReplacePlaceholder() string {
+	return msgs.text(textEditorReplacePlaceholder)
+}
+
+// EditorReplace says "Replace"
+// in the language the app shows under cx.
+func EditorReplace(cx *core.Scope) string { return For(cx).EditorReplace() }
+
+// EditorReplace is the package's EditorReplace in the language of msgs.
+func (msgs Messages) EditorReplace() string { return msgs.text(textEditorReplace) }
+
+// EditorReplaceAll says "Replace All"
+// in the language the app shows under cx.
+func EditorReplaceAll(cx *core.Scope) string { return For(cx).EditorReplaceAll() }
+
+// EditorReplaceAll is the package's EditorReplaceAll in the language of msgs.
+func (msgs Messages) EditorReplaceAll() string { return msgs.text(textEditorReplaceAll) }
+
+// TrayShowWindow says "Show Kaji"
+// in the language the app shows under cx.
+func TrayShowWindow(cx *core.Scope) string { return For(cx).TrayShowWindow() }
+
+// TrayShowWindow is the package's TrayShowWindow in the language of msgs.
+func (msgs Messages) TrayShowWindow() string { return msgs.text(textTrayShowWindow) }
+
+// TrayQuit says "Quit Kaji"
+// in the language the app shows under cx.
+func TrayQuit(cx *core.Scope) string { return For(cx).TrayQuit() }
+
+// TrayQuit is the package's TrayQuit in the language of msgs.
+func (msgs Messages) TrayQuit() string { return msgs.text(textTrayQuit) }
+
+// ProfilePickerLabel says "Profile"
+// in the language the app shows under cx.
+func ProfilePickerLabel(cx *core.Scope) string { return For(cx).ProfilePickerLabel() }
+
+// ProfilePickerLabel is the package's ProfilePickerLabel in the language of msgs.
+func (msgs Messages) ProfilePickerLabel() string { return msgs.text(textProfilePickerLabel) }

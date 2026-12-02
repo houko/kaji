@@ -172,10 +172,11 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 
-			// In-pane Find bar (Cmd+F)
+			// In-pane Find & Replace bar (Cmd+F)
 			core.Show{
 				When: func() bool { return app.PaneFindOpen.Get() && app.OpenFilePath.Get() != "" },
 				Then: func(cx *core.Scope) core.Node {
+					replaceQuery := core.NewSignal(cx, "")
 					matchSummary := func() string {
 						q := strings.ToLower(strings.TrimSpace(app.PaneFindQuery.Get()))
 						if q == "" {
@@ -184,16 +185,39 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 						content := strings.ToLower(app.OpenFileContent.Get())
 						n := strings.Count(content, q)
 						if n == 0 {
-							return "No matches"
+							return "0"
 						}
-						return fmt.Sprintf("%d matches", n)
+						return fmt.Sprintf("%d", n)
+					}
+					replaceOne := func() {
+						q := app.PaneFindQuery.GetUntracked()
+						if q == "" {
+							return
+						}
+						cur := app.OpenFileContent.GetUntracked()
+						next := strings.Replace(cur, q, replaceQuery.GetUntracked(), 1)
+						if next != cur {
+							app.UpdateOpenFileContent(next)
+						}
+					}
+					replaceAll := func() {
+						q := app.PaneFindQuery.GetUntracked()
+						if q == "" {
+							return
+						}
+						cur := app.OpenFileContent.GetUntracked()
+						next := strings.ReplaceAll(cur, q, replaceQuery.GetUntracked())
+						if next != cur {
+							app.UpdateOpenFileContent(next)
+						}
 					}
 					return core.View{
 						TestID: "editor-find-bar",
 						Style: core.Style{
 							Direction:  core.Row,
 							AlignItems: core.AlignCenter,
-							Gap:        8,
+							Wrap:       core.Wrap,
+							Gap:        6,
 							Padding:    core.Symmetric(5, 10),
 							Borders:    core.Edges{Bottom: 1},
 							FlexShrink: core.NoShrink,
@@ -204,19 +228,41 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 						Children: []core.Node{
 							ui.Icon(lucide.Search, 13, colors.Muted),
 							ui.Input{
-								TestID:      "editor-find-input",
-								Value:       app.PaneFindQuery.Get,
-								OnChange:    app.PaneFindQuery.Set,
-								Placeholder: "Find in file...",
-								Label:       "Find in file",
-								Style:       core.Style{FlexGrow: 1, Height: core.Pt(26)},
+								TestID:          "editor-find-input",
+								Value:           app.PaneFindQuery.Get,
+								OnChange:        app.PaneFindQuery.Set,
+								PlaceholderFunc: func() string { return locales.EditorFindPlaceholder(cx) },
+								LabelFunc:       func() string { return locales.EditorFindPlaceholder(cx) },
+								Style:           core.Style{FlexGrow: 1, MinWidth: core.Pt(120), Height: core.Pt(26)},
 							},
-							ui.Textf(matchSummary, 11.5, ui.Regular, colors.Muted),
+							ui.Input{
+								TestID:          "editor-replace-input",
+								Value:           replaceQuery.Get,
+								OnChange:        replaceQuery.Set,
+								PlaceholderFunc: func() string { return locales.EditorReplacePlaceholder(cx) },
+								LabelFunc:       func() string { return locales.EditorReplacePlaceholder(cx) },
+								Style:           core.Style{FlexGrow: 1, MinWidth: core.Pt(120), Height: core.Pt(26)},
+							},
+							ui.Textf(matchSummary, 11.5, ui.Medium, colors.Muted),
+							ui.Button{
+								TestID:   "editor-replace-one",
+								TextFunc: func() string { return locales.EditorReplace(cx) },
+								Variant:  ui.ButtonOutline,
+								Size:     ui.SizeSmall,
+								OnPress:  replaceOne,
+							},
+							ui.Button{
+								TestID:   "editor-replace-all",
+								TextFunc: func() string { return locales.EditorReplaceAll(cx) },
+								Variant:  ui.ButtonOutline,
+								Size:     ui.SizeSmall,
+								OnPress:  replaceAll,
+							},
 							ui.IconButton{
-								Icon:    lucide.X,
-								Size:    22,
-								Label:   "Close find bar",
-								OnPress: func() { app.PaneFindOpen.Set(false) },
+								Icon:      lucide.X,
+								Size:      22,
+								LabelFunc: func() string { return locales.ActionClose(cx) },
+								OnPress:   func() { app.PaneFindOpen.Set(false) },
 							},
 						},
 					}

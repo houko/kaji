@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/theme"
+	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -18,7 +19,7 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 	return ui.Dialog{
 		TestID: "chat-search-dialog",
 		Open:   app.ChatSearchOpen.Get,
-		Title:  "Search Conversations",
+		Title:  locales.SearchChatsTitle(cx),
 		OnOpenChange: func(open bool, _ base.Reason) {
 			app.ChatSearchOpen.Set(open)
 		},
@@ -27,11 +28,11 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 				Style: core.Style{Gap: 10, MinWidth: core.Pt(380), MaxWidth: core.Pt(560)},
 				Children: []core.Node{
 					ui.Input{
-						TestID:      "chat-search-input",
-						Value:       app.ChatSearchQuery.Get,
-						OnChange:    app.SearchChats,
-						Placeholder: "Search messages, tool outputs, file paths...",
-						Label:       "Search conversations",
+						TestID:          "chat-search-input",
+						Value:           app.ChatSearchQuery.Get,
+						OnChange:        app.SearchChats,
+						PlaceholderFunc: func() string { return locales.SearchChatsPlaceholder(cx) },
+						LabelFunc:       func() string { return locales.SearchChatsTitle(cx) },
 					},
 					core.Scroll{
 						Style: core.Style{MaxHeight: core.Pt(320)},
@@ -47,9 +48,9 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 												Children: []core.Node{
 													ui.Textf(func() string {
 														if strings.TrimSpace(app.ChatSearchQuery.Get()) == "" {
-															return "Type to search across all agent timelines"
+															return locales.SearchChatsEmpty(cx)
 														}
-														return "No matching messages found"
+														return locales.SearchChatsEmpty(cx)
 													}, 12.5, ui.Regular, colors.Muted),
 												},
 											}
@@ -105,11 +106,11 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
 						Children: []core.Node{
 							ui.Button{
-								TestID:  "chat-search-close",
-								Text:    "Close",
-								Variant: ui.ButtonGhost,
-								Size:    ui.SizeSmall,
-								OnPress: func() { app.ChatSearchOpen.Set(false) },
+								TestID:   "chat-search-close",
+								TextFunc: func() string { return locales.ActionClose(cx) },
+								Variant:  ui.ButtonGhost,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { app.ChatSearchOpen.Set(false) },
 							},
 						},
 					},
@@ -150,7 +151,7 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 	return ui.Dialog{
 		TestID: "label-manager-dialog",
 		Open:   app.LabelManagerOpen.Get,
-		Title:  "Workspace Labels",
+		Title:  locales.LabelsTitle(cx),
 		OnOpenChange: func(open bool, _ base.Reason) {
 			app.LabelManagerOpen.Set(open)
 		},
@@ -165,19 +166,19 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{FlexGrow: 1},
 								Children: []core.Node{
 									ui.Input{
-										TestID:      "label-name-input",
-										Value:       nameIn.Get,
-										OnChange:    nameIn.Set,
-										Placeholder: "New label name (e.g. backend, urgent)",
-										Label:       "Label name",
+										TestID:          "label-name-input",
+										Value:           nameIn.Get,
+										OnChange:        nameIn.Set,
+										PlaceholderFunc: func() string { return locales.LabelsNewPlaceholder(cx) },
+										LabelFunc:       func() string { return locales.LabelsTitle(cx) },
 									},
 								},
 							},
 							ui.Button{
-								TestID:  "label-create-btn",
-								Text:    "Add",
-								Variant: ui.ButtonPrimary,
-								Size:    ui.SizeSmall,
+								TestID:   "label-create-btn",
+								TextFunc: func() string { return locales.ActionCreate(cx) },
+								Variant:  ui.ButtonPrimary,
+								Size:     ui.SizeSmall,
 								OnPress: func() {
 									n := strings.TrimSpace(nameIn.GetUntracked())
 									if n == "" {
@@ -197,7 +198,7 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 						When: func() bool { return len(app.Labels.Get()) > 0 },
 						Then: func(cx *core.Scope) core.Node {
 							return ui.FormSection{
-								Title: "Existing Labels (click toggle to assign to active workspace)",
+								TitleFunc: func() string { return locales.LabelsAssignCurrent(cx) },
 								Children: []core.Node{
 									core.Each(app.Labels.Get, func(l protocol.WorkspaceLabel) string { return l.ID },
 										func(cx *core.Scope, item func() protocol.WorkspaceLabel, _ func() int) core.Node {
@@ -254,11 +255,11 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
 						Children: []core.Node{
 							ui.Button{
-								TestID:  "label-manager-close",
-								Text:    "Close",
-								Variant: ui.ButtonGhost,
-								Size:    ui.SizeSmall,
-								OnPress: func() { app.LabelManagerOpen.Set(false) },
+								TestID:   "label-manager-close",
+								TextFunc: func() string { return locales.ActionClose(cx) },
+								Variant:  ui.ButtonGhost,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { app.LabelManagerOpen.Set(false) },
 							},
 						},
 					},

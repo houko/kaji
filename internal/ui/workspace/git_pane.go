@@ -2,9 +2,11 @@ package workspace
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -12,18 +14,36 @@ import (
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
+	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// gitPane renders branch switching, push/pull, pull request status & CI checks, and NSGo's commitgraph.View.
+// gitPane renders branch switching, push/pull, pull request status & CI checks, open PR list, and NSGo's commitgraph.View.
 func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	prTitle := core.NewSignal(cx, "")
 	prBody := core.NewSignal(cx, "")
 	prDraft := core.NewSignal(cx, false)
 	showPRForm := core.NewSignal(cx, false)
+	showOpenPRs := core.NewSignal(cx, false)
+	openPRs := core.NewSignalFunc(cx, []protocol.PullRequestInfo(nil), nil)
 	showNewBranch := core.NewSignal(cx, false)
 	newBranchName := core.NewSignal(cx, "")
 	selection := ui.NewSelection(cx, false)
+
+	loadOpenPRs := func() {
+		cl := app.Client()
+		ws := app.SelectedWorkspace()
+		if cl == nil || ws == nil {
+			return
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+			defer cancel()
+			if prs, err := cl.ListGitHubPRs(ctx, ws.Cwd, "open"); err == nil {
+				app.Scope.Post(func() { openPRs.Set(prs) })
+			}
+		}()
+	}
 
 	refresh := func() {
 		if ws := app.SelectedWorkspace(); ws != nil {
@@ -207,6 +227,20 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 							ui.Button{
+								TestID:   "git-open-prs-btn",
+								TextFunc: func() string { return locales.GitOpenPRs(cx) },
+								Icon:     lucide.ListChecks,
+								Variant:  ui.ButtonOutline,
+								Size:     ui.SizeSmall,
+								OnPress: func() {
+									next := !showOpenPRs.GetUntracked()
+									showOpenPRs.Set(next)
+									if next {
+										loadOpenPRs()
+									}
+								},
+							},
+							ui.Button{
 								TextFunc: func() string { return locales.GitCreatePR(cx) },
 								Icon:     lucide.GitPullRequest,
 								Variant:  ui.ButtonSecondary,
@@ -304,76 +338,136 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								Then: func(cx *core.Scope) core.Node {
 									pr := app.CheckoutStatus.Get().PullRequest
 									return core.View{
-										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
+										Style: core.Style{Gap: 8},
 										Children: []core.Node{
 											core.View{
-												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, Wrap: core.Wrap},
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 												Children: []core.Node{
-													ui.Icon(lucide.GitPullRequest, 15, func() core.Color { return theme.StatusSuccess(cx.Dark()) }),
-													ui.Text(pr.Title, 13, ui.Medium, colors.Text),
-													ui.Badge{Text: pr.State},
-													core.Show{
-														When: func() bool { return len(pr.Checks) > 0 },
-														Then: func(cx *core.Scope) core.Node {
-															passed, failed, pending := 0, 0, 0
-															for _, c := range pr.Checks {
-																switch c.Conclusion {
-																case "success", "neutral", "skipped":
-																	passed++
-																case "failure", "cancelled", "timed_out":
-																	failed++
-																default:
-																	pending++
-																}
-															}
-															txt := ""
-															if failed > 0 {
-																txt = "Checks: failing"
-															} else if pending > 0 {
-																txt = "Checks: running"
-															} else {
-																txt = "Checks: passing"
-															}
-															return ui.Badge{Text: txt}
+													core.View{
+														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, Wrap: core.Wrap},
+														Children: []core.Node{
+															ui.Icon(lucide.GitPullRequest, 15, func() core.Color { return theme.StatusSuccess(cx.Dark()) }),
+															ui.Text(pr.Title, 13, ui.Medium, colors.Text),
+															ui.Badge{Text: pr.State},
+															core.Show{
+																When: func() bool { return len(pr.Checks) > 0 },
+																Then: func(cx *core.Scope) core.Node {
+																	passed, failed, pending := 0, 0, 0
+																	for _, c := range pr.Checks {
+																		switch c.Conclusion {
+																		case "success", "neutral", "skipped":
+																			passed++
+																		case "failure", "cancelled", "timed_out":
+																			failed++
+																		default:
+																			pending++
+																		}
+																	}
+																	txt := ""
+																	if failed > 0 {
+																		txt = fmt.Sprintf("%s: %d failed", locales.GitChecks(cx), failed)
+																	} else if pending > 0 {
+																		txt = fmt.Sprintf("%s: %d running", locales.GitChecks(cx), pending)
+																	} else {
+																		txt = fmt.Sprintf("%s: %d passed", locales.GitChecks(cx), passed)
+																	}
+																	return ui.Badge{Text: txt}
+																},
+															},
+														},
+													},
+													core.View{
+														Style: core.Style{Direction: core.Row, Gap: 6},
+														Children: []core.Node{
+															ui.Button{
+																Text:    "Open",
+																Variant: ui.ButtonOutline,
+																Size:    ui.SizeSmall,
+																OnPress: func() {
+																	if pr.URL != "" {
+																		cx.OpenURL(pr.URL, nil)
+																	}
+																},
+															},
+															ui.Button{
+																TextFunc: func() string { return locales.GitMergePR(cx) },
+																Variant:  ui.ButtonPrimary,
+																Size:     ui.SizeSmall,
+																OnPress: func() {
+																	cl := app.Client()
+																	ws := app.SelectedWorkspace()
+																	if cl == nil || ws == nil {
+																		return
+																	}
+																	go func() {
+																		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+																		defer cancel()
+																		if err := cl.MergePR(ctx, ws.Cwd, pr.Number); err != nil {
+																			app.Scope.Post(func() { app.NotifyError(err.Error()) })
+																			return
+																		}
+																		app.Scope.Post(func() { app.NotifyInfo("Merged pull request") })
+																		refresh()
+																	}()
+																},
+															},
 														},
 													},
 												},
 											},
-											core.View{
-												Style: core.Style{Direction: core.Row, Gap: 6},
-												Children: []core.Node{
-													ui.Button{
-														Text:    "Open",
-														Variant: ui.ButtonOutline,
-														Size:    ui.SizeSmall,
-														OnPress: func() {
-															if pr.URL != "" {
-																cx.OpenURL(pr.URL, nil)
-															}
+											// Clickable individual CI Check pills
+											core.Show{
+												When: func() bool { return len(pr.Checks) > 0 },
+												Then: func(cx *core.Scope) core.Node {
+													return core.View{
+														Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
+														Children: []core.Node{
+															core.Each(func() []protocol.CICheck { return pr.Checks },
+																func(c protocol.CICheck) string { return c.Name },
+																func(cx *core.Scope, cFn func() protocol.CICheck, _ func() int) core.Node {
+																	chk := cFn()
+																	st := chk.Conclusion
+																	if st == "" {
+																		st = chk.Status
+																	}
+																	return base.Button{
+																		Label: chk.Name,
+																		OnPress: func(core.PressEvent) {
+																			if chk.URL != "" {
+																				cx.OpenURL(chk.URL, nil)
+																			}
+																		},
+																		Style: core.Style{
+																			Direction:    core.Row,
+																			AlignItems:   core.AlignCenter,
+																			Gap:          5,
+																			Padding:      core.Symmetric(3, 8),
+																			CornerRadius: 6,
+																			BorderWidth:  1,
+																		},
+																		StyleFunc: func() core.Style {
+																			return core.Style{Background: colors.Surface(), BorderColor: colors.Line()}
+																		},
+																		Children: []core.Node{
+																			core.View{
+																				Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3},
+																				StyleFunc: func() core.Style {
+																					switch st {
+																					case "success", "neutral", "skipped":
+																						return core.Style{Background: theme.DotSuccess(cx.Dark())}
+																					case "failure", "cancelled", "timed_out":
+																						return core.Style{Background: theme.DotDanger(cx.Dark())}
+																					default:
+																						return core.Style{Background: theme.DotRunning(cx.Dark())}
+																					}
+																				},
+																			},
+																			ui.Text(chk.Name, 11.5, ui.Regular, colors.Text),
+																		},
+																	}
+																}),
 														},
-													},
-													ui.Button{
-														TextFunc: func() string { return locales.GitMergePR(cx) },
-														Variant:  ui.ButtonPrimary,
-														Size:     ui.SizeSmall,
-														OnPress: func() {
-															cl := app.Client()
-															ws := app.SelectedWorkspace()
-															if cl == nil || ws == nil {
-																return
-															}
-															go func() {
-																ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-																defer cancel()
-																if err := cl.MergePR(ctx, ws.Cwd, pr.Number); err != nil {
-																	app.Scope.Post(func() { app.NotifyError(err.Error()) })
-																	return
-																}
-																app.Scope.Post(func() { app.NotifyInfo("Merged pull request") })
-																refresh()
-															}()
-														},
-													},
+													}
 												},
 											},
 										},
@@ -436,6 +530,79 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 														Size:     ui.SizeSmall,
 														OnPress:  func() { showPRForm.Set(false) },
 													},
+												},
+											},
+										},
+									}
+								},
+							},
+						},
+					}
+				},
+			},
+
+			// Open Pull Requests drawer (GitHub Forge)
+			core.Show{
+				When: showOpenPRs.Get,
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						TestID: "git-open-prs-drawer",
+						Style: core.Style{
+							Padding:    core.All(10),
+							Borders:    core.Edges{Bottom: 1},
+							Gap:        6,
+							MaxHeight:  core.Pt(180),
+							FlexShrink: core.NoShrink,
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+						},
+						Children: []core.Node{
+							core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
+								Children: []core.Node{
+									ui.Textf(func() string { return locales.GitOpenPRs(cx) }, 12, ui.Semibold, colors.Text),
+									ui.Button{
+										TextFunc: func() string { return locales.GitLoadPRs(cx) },
+										Icon:     lucide.RefreshCw,
+										Variant:  ui.ButtonGhost,
+										Size:     ui.SizeSmall,
+										OnPress:  loadOpenPRs,
+									},
+								},
+							},
+							core.Show{
+								When: func() bool { return len(openPRs.Get()) == 0 },
+								Then: func(cx *core.Scope) core.Node {
+									return ui.Textf(func() string { return locales.GitNoOpenPRs(cx) }, 12, ui.Regular, colors.Muted)
+								},
+								Else: func(cx *core.Scope) core.Node {
+									return core.Scroll{
+										Style: core.Style{MaxHeight: core.Pt(130)},
+										Children: []core.Node{
+											core.View{
+												Style: core.Style{Gap: 4},
+												Children: []core.Node{
+													core.Each(openPRs.Get, func(p protocol.PullRequestInfo) string { return fmt.Sprintf("#%d", p.Number) },
+														func(cx *core.Scope, pFn func() protocol.PullRequestInfo, _ func() int) core.Node {
+															p := pFn()
+															return base.Button{
+																Label: p.Title,
+																OnPress: func(core.PressEvent) {
+																	if p.URL != "" {
+																		cx.OpenURL(p.URL, nil)
+																	}
+																},
+																Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(4, 8), CornerRadius: 6},
+																StyleFunc: func() core.Style {
+																	return core.Style{Background: colors.Surface()}
+																},
+																Children: []core.Node{
+																	ui.Text(fmt.Sprintf("#%d %s", p.Number, p.Title), 12, ui.Medium, colors.Text),
+																	ui.Badge{Text: p.HeadBranch},
+																},
+															}
+														}),
 												},
 											},
 										},

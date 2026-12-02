@@ -91,7 +91,11 @@ func (o *OpenCodeProvider) RunTurn(ctx context.Context, req TurnRequest, sink Ev
 	if req.Mode == "plan" {
 		args = append(args, "--agent", "plan")
 	}
-	args = append(args, req.Prompt)
+	prompt := appendAttachmentsToPrompt(req.Prompt, req.Attachments)
+	if req.SystemPrompt != "" {
+		prompt = "<system-instructions>\n" + req.SystemPrompt + "\n</system-instructions>\n\n" + prompt
+	}
+	args = append(args, prompt)
 
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = req.Cwd

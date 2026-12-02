@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/nsgo-dev/nsgo/audio"
 	"github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/microphone"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/localdaemon"
 	"github.com/yldm/kaji/pkg/client"
@@ -196,6 +198,7 @@ type AppState struct {
 	PushDevices         *core.Signal[[]protocol.PushDevice]
 	SpeechStatus        *core.Signal[protocol.SpeechStatus]
 	VoiceModeEnabled    *core.Signal[bool]
+	UseServerSTT        *core.Signal[bool]
 	VoiceLiveTranscript *core.Signal[string]
 	ChatSearchOpen      *core.Signal[bool]
 	ChatSearchQuery     *core.Signal[string]
@@ -213,6 +216,9 @@ type AppState struct {
 	liveTerms      map[string]*LiveTerminal
 	attachingTerms map[string]bool
 	speechSession  *core.SpeechSession
+	audioOut       *audio.Output
+	micStream      *microphone.Stream
+	micSamples     []int16
 	client         *client.Client
 	localDaemon    *localdaemon.Handle
 	reconnectSeq   uint64
@@ -305,6 +311,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		PushDevices:         core.NewSignalFunc(cx, []protocol.PushDevice(nil), nil),
 		SpeechStatus:        core.NewSignalFunc(cx, protocol.SpeechStatus{}, nil),
 		VoiceModeEnabled:    core.NewSignal(cx, false),
+		UseServerSTT:        core.NewSignal(cx, false),
 		VoiceLiveTranscript: core.NewSignal(cx, ""),
 		ChatSearchOpen:      core.NewSignal(cx, false),
 		ChatSearchQuery:     core.NewSignal(cx, ""),
@@ -1700,6 +1707,15 @@ func (s *AppState) applyStreamEvent(ev protocol.AgentStreamEvent) {
 	if ev.Type == protocol.StreamTurnCompleted {
 		if ws := s.SelectedWorkspace(); ws != nil {
 			s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+		}
+		if s.VoiceModeEnabled.GetUntracked() && ev.AgentID == s.SelectedAgentID.GetUntracked() {
+			rows := s.TimelineSignal(ev.AgentID).GetUntracked()
+			for i := len(rows) - 1; i >= 0; i-- {
+				if rows[i].Item.Type == protocol.TimelineAssistantMessage && strings.TrimSpace(rows[i].Item.Text) != "" {
+					s.SpeakText(rows[i].Item.Text)
+					break
+				}
+			}
 		}
 	}
 }

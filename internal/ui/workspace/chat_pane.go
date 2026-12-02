@@ -1229,6 +1229,41 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 							}},
 						},
 					},
+
+					// Profile quick-picker chip
+					core.Show{
+						When: func() bool { return len(app.Profiles.Get()) > 0 },
+						Then: func(cx *core.Scope) core.Node {
+							profileOpen := core.NewSignal(cx, false)
+							profileLabel := func() string {
+								pid := app.SelectedProfileID.Get()
+								for _, p := range app.Profiles.Get() {
+									if p.ID == pid {
+										return p.Name
+									}
+								}
+								return locales.ProfilePickerLabel(cx)
+							}
+							return ui.Menu{
+								Open:         profileOpen.Get,
+								OnOpenChange: func(open bool, _ base.Reason) { profileOpen.Set(open) },
+								Face:         compactChip("composer-profile", lucide.UserCheck, profileLabel),
+								Children: []core.Node{
+									core.Each(app.Profiles.Get, func(p protocol.AgentProfile) string { return p.ID },
+										func(cx *core.Scope, item func() protocol.AgentProfile, _ func() int) core.Node {
+											p := item()
+											return ui.MenuItem{
+												Text: p.Name,
+												OnSelect: func() {
+													profileOpen.Set(false)
+													app.ApplyProfile(p)
+												},
+											}
+										}),
+								},
+							}
+						},
+					},
 				},
 			},
 		},

@@ -61,19 +61,21 @@ const (
 	MsgPluginInvokeResp      = "plugin.invoke.response"
 
 	// Workflows Engine
-	MsgWorkflowListReq     = "workflow.list.request"
-	MsgWorkflowListResp    = "workflow.list.response"
-	MsgWorkflowSaveReq     = "workflow.save.request"
-	MsgWorkflowSaveResp    = "workflow.save.response"
-	MsgWorkflowDeleteReq   = "workflow.delete.request"
-	MsgWorkflowDeleteResp  = "workflow.delete.response"
-	MsgWorkflowRunReq      = "workflow.run.request"
-	MsgWorkflowRunResp     = "workflow.run.response"
-	MsgWorkflowRunsReq     = "workflow.runs.request"
-	MsgWorkflowRunsResp    = "workflow.runs.response"
-	MsgWorkflowCancelReq   = "workflow.cancel.request"
-	MsgWorkflowCancelResp  = "workflow.cancel.response"
-	MsgWorkflowUpdateEvent = "workflow_update"
+	MsgWorkflowListReq         = "workflow.list.request"
+	MsgWorkflowListResp        = "workflow.list.response"
+	MsgWorkflowSaveReq         = "workflow.save.request"
+	MsgWorkflowSaveResp        = "workflow.save.response"
+	MsgWorkflowDeleteReq       = "workflow.delete.request"
+	MsgWorkflowDeleteResp      = "workflow.delete.response"
+	MsgWorkflowRunReq          = "workflow.run.request"
+	MsgWorkflowRunResp         = "workflow.run.response"
+	MsgWorkflowRunsReq         = "workflow.runs.request"
+	MsgWorkflowRunsResp        = "workflow.runs.response"
+	MsgWorkflowCancelReq       = "workflow.cancel.request"
+	MsgWorkflowCancelResp      = "workflow.cancel.response"
+	MsgWorkflowGateResolveReq  = "workflow.gate.resolve.request"
+	MsgWorkflowGateResolveResp = "workflow.gate.resolve.response"
+	MsgWorkflowUpdateEvent     = "workflow_update"
 
 	// Network Tunnels (Tailscale Funnel / Cloudflared)
 	MsgTunnelStatusReq  = "tunnel.status.request"
@@ -237,7 +239,7 @@ type UsageSnapshot struct {
 type WorkflowStep struct {
 	ID        string            `json:"id" yaml:"id"`
 	Name      string            `json:"name,omitempty" yaml:"name,omitempty"`
-	Kind      string            `json:"kind" yaml:"kind"` // "agent" | "shell" | "condition" | "parallel" | "delay"
+	Kind      string            `json:"kind" yaml:"kind"` // "agent" | "shell" | "condition" | "parallel" | "delay" | "gate"
 	Provider  string            `json:"provider,omitempty" yaml:"provider,omitempty"`
 	Model     string            `json:"model,omitempty" yaml:"model,omitempty"`
 	Mode      string            `json:"mode,omitempty" yaml:"mode,omitempty"`
@@ -245,11 +247,18 @@ type WorkflowStep struct {
 	Command   string            `json:"command,omitempty" yaml:"command,omitempty"`
 	Cwd       string            `json:"cwd,omitempty" yaml:"cwd,omitempty"`
 	Condition string            `json:"condition,omitempty" yaml:"condition,omitempty"` // simple expression e.g. "{{steps.check.exitCode}} == 0"
+	Choices   []string          `json:"choices,omitempty" yaml:"choices,omitempty"`     // for kind == "gate"
 	Then      []WorkflowStep    `json:"then,omitempty" yaml:"then,omitempty"`
 	Else      []WorkflowStep    `json:"else,omitempty" yaml:"else,omitempty"`
 	Branches  []WorkflowStep    `json:"branches,omitempty" yaml:"branches,omitempty"`
 	TimeoutS  int               `json:"timeoutSeconds,omitempty" yaml:"timeout_seconds,omitempty"`
 	Env       map[string]string `json:"env,omitempty" yaml:"env,omitempty"`
+}
+
+type WorkflowGateState struct {
+	StepID  string   `json:"stepId"`
+	Prompt  string   `json:"prompt"`
+	Choices []string `json:"choices"`
 }
 
 type WorkflowSpec struct {
@@ -278,16 +287,17 @@ type WorkflowStepRun struct {
 }
 
 type WorkflowRun struct {
-	ID         string            `json:"id"`
-	WorkflowID string            `json:"workflowId"`
-	Name       string            `json:"name"`
-	Status     string            `json:"status"` // "running" | "completed" | "failed" | "canceled"
-	Cwd        string            `json:"cwd"`
-	Variables  map[string]string `json:"variables,omitempty"`
-	Steps      []WorkflowStepRun `json:"steps"`
-	Error      string            `json:"error,omitempty"`
-	StartedAt  time.Time         `json:"startedAt"`
-	FinishedAt *time.Time        `json:"finishedAt,omitempty"`
+	ID          string             `json:"id"`
+	WorkflowID  string             `json:"workflowId"`
+	Name        string             `json:"name"`
+	Status      string             `json:"status"` // "running" | "waiting_gate" | "completed" | "failed" | "canceled"
+	Cwd         string             `json:"cwd"`
+	Variables   map[string]string  `json:"variables,omitempty"`
+	Steps       []WorkflowStepRun  `json:"steps"`
+	PendingGate *WorkflowGateState `json:"pendingGate,omitempty"`
+	Error       string             `json:"error,omitempty"`
+	StartedAt   time.Time          `json:"startedAt"`
+	FinishedAt  *time.Time         `json:"finishedAt,omitempty"`
 }
 
 // --- Network Tunnels ---

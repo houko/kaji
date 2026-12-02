@@ -81,13 +81,32 @@ func (c *CodexProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 	if req.Model != "" {
 		args = append(args, "-m", req.Model)
 	}
+	if req.ThinkingOption != "" {
+		args = append(args, "-c", fmt.Sprintf("model_reasoning_effort=%q", req.ThinkingOption))
+	}
 	switch req.Mode {
 	case "plan":
 		args = append(args, "--sandbox", "read-only")
 	case "full-access":
 		args = append(args, "--dangerously-bypass-approvals-and-sandbox")
 	}
-	args = append(args, req.Prompt)
+	var nonImageAttachments []protocol.AgentAttachment
+	for _, a := range req.Attachments {
+		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
+			args = append(args, "-i", a.Path)
+		} else {
+			nonImageAttachments = append(nonImageAttachments, a)
+		}
+	}
+	prompt := appendAttachmentsToPrompt(req.Prompt, nonImageAttachments)
+	if req.SystemPrompt != "" {
+		prompt = "<system-instructions>\n" + req.SystemPrompt + "\n</system-instructions>\n\n" + prompt
+	}
+	if req.Resume != nil && req.Resume.SessionID != "" {
+		args = append(args, "resume", req.Resume.SessionID, prompt)
+	} else {
+		args = append(args, prompt)
+	}
 
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = req.Cwd

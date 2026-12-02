@@ -400,3 +400,155 @@ gitNewBranch:
   message: New branch
 actionDelete:
   message: Delete
+navWorkflows:
+  message: Workflows
+navUsage:
+  message: Usage
+settingsProfiles:
+  message: Profiles & Skills
+settingsTunnelsHub:
+  message: Tunnels & Hub
+settingsUpdatesTitle:
+  message: Software Updates
+settingsCheckUpdates:
+  message: Check for updates
+settingsUpToDate:
+  message: Running Kaji v0.1.0
+usageTitle:
+  message: Usage & Quotas
+usageSubtitle:
+  message: Real-time rate-limit windows, billing pools, and local daemon token/cost totals across enabled usage sources.
+usageRefresh:
+  message: Refresh
+usageTotalSessions:
+  message: Total Sessions
+usageTotalTokens:
+  message: Total Tokens
+usageRecordedSpend:
+  message: Recorded Spend
+usageNoSources:
+  message: No usage sources enabled. Enable usage plugins in Plugins.
+workflowsTitle:
+  message: Workflows Studio
+workflowsSubtitle:
+  message: Author and run declarative YAML multi-step pipelines (agent, shell, condition, parallel, delay, gate, cron).
+workflowsSaved:
+  message: Saved Workflows
+workflowsEmpty:
+  message: No workflows saved yet. Load a sample or write YAML on the right.
+workflowsNewSample:
+  message: Sample YAML
+workflowsNewGateSample:
+  message: Gate Sample
+workflowsEditorTitle:
+  message: YAML Workflow Editor
+workflowsSave:
+  message: Save YAML
+workflowsRunsTitle:
+  message: Execution History
+workflowsRunsEmpty:
+  message: No workflow runs yet.
+workflowsRunNow:
+  message: Run
+workflowsCancel:
+  message: Cancel
+workflowsGateWaiting:
+  message: Approval Required
+profilesTitle:
+  message: Agent Profiles
+profilesSubtitle:
+  message: Save reusable provider, model, mode, reasoning effort, and system prompt presets.
+profilesNewTitle:
+  message: New Profile
+profilesNamePlaceholder:
+  message: Profile name (e.g. Go Reviewer)
+profilesPromptPlaceholder:
+  message: System prompt instructions…
+profilesApply:
+  message: Apply
+skillsTitle:
+  message: Discovered Skills
+skillsSubtitle:
+  message: SKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and built-ins.
+skillsEmpty:
+  message: No skills discovered for this workspace.
+voiceTitle:
+  message: Voice, Dictation & Two-Way Speech
+voiceSubtitle:
+  message: Configure live dictation (native OS speech or microphone + Whisper STT) and text-to-speech playback.
+voiceModeToggle:
+  message: Two-way voice mode (auto-send dictation & speak replies)
+voiceServerSTTToggle:
+  message: Prefer microphone + server Whisper STT
+voiceTestTTS:
+  message: Test TTS
+voiceStopAudio:
+  message: Stop Audio
+tunnelsTitle:
+  message: Network Tunnels
+tunnelsSubtitle:
+  message: Expose your local Kaji daemon over HTTPS with Cloudflare Tunnel or Tailscale Funnel.
+tunnelsStart:
+  message: Start Tunnel
+tunnelsStop:
+  message: Stop Tunnel
+hubTitle:
+  message: Hub Connected Hosts & Directory Sync
+hubSubtitle:
+  message: Register remote Kaji daemons to monitor health/latency and sync directories.
+hubAddHost:
+  message: Add Host
+hubProbeAll:
+  message: Probe All
+hubHostName:
+  message: Host name (e.g. Mac Studio)
+hubHostURL:
+  message: Daemon URL (e.g. http://100.64.0.2:6767)
+hubHostsEmpty:
+  message: No connected hosts registered yet.
+pushTitle:
+  message: Push Notifications
+pushSubtitle:
+  message: Manage registered mobile Expo/webhook push devices and send test alerts.
+pushSendTest:
+  message: Send Test Push
+pushDevicesEmpty:
+  message: No push devices registered yet.
+pluginsSettingsTitle:
+  message: Plugin Settings
+pluginsBinaryPath:
+  message: Custom binary path (optional)
+searchChatsTitle:
+  message: Global Chat Search
+searchChatsPlaceholder:
+  message: Search across all workspaces and timelines…
+searchChatsEmpty:
+  message: Type to search conversation timelines.
+labelsTitle:
+  message: Workspace Labels
+labelsNewPlaceholder:
+  message: New label name…
+labelsAssignCurrent:
+  message: Assign to Current Workspace
+gitOpenPRs:
+  message: Open Pull Requests
+gitNoOpenPRs:
+  message: No open pull requests found.
+gitLoadPRs:
+  message: Load PRs
+browserNewTab:
+  message: New Tab
+editorFindPlaceholder:
+  message: Find in file…
+editorReplacePlaceholder:
+  message: Replace with…
+editorReplace:
+  message: Replace
+editorReplaceAll:
+  message: Replace All
+trayShowWindow:
+  message: Show Kaji
+trayQuit:
+  message: Quit Kaji
+profilePickerLabel:
+  message: Profile

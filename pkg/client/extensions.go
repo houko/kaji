@@ -209,6 +209,10 @@ func (c *Client) CancelWorkflowRun(ctx context.Context, runID string) error {
 	return c.Call(ctx, protocol.MsgWorkflowCancelReq, map[string]string{"runId": runID}, nil)
 }
 
+func (c *Client) ResolveWorkflowGate(ctx context.Context, runID, choice string) error {
+	return c.Call(ctx, protocol.MsgWorkflowGateResolveReq, map[string]string{"runId": runID, "choice": choice}, nil)
+}
+
 // --- Tunnels ---
 
 func (c *Client) TunnelStatus(ctx context.Context) ([]protocol.TunnelStatus, error) {

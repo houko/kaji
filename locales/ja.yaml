@@ -398,3 +398,155 @@ gitNewBranch:
   message: 新しいブランチ
 actionDelete:
   message: 削除
+navWorkflows:
+  message: ワークフロー
+navUsage:
+  message: 使用量
+settingsProfiles:
+  message: プロファイルとスキル
+settingsTunnelsHub:
+  message: トンネルとハブ
+settingsUpdatesTitle:
+  message: ソフトウェアアップデート
+settingsCheckUpdates:
+  message: アップデートを確認
+settingsUpToDate:
+  message: Kaji v0.1.0 を実行中
+usageTitle:
+  message: 使用量とクォータ
+usageSubtitle:
+  message: 有効なソースのレート制限ウィンドウ、課金プール、ローカルデーモンのトークン・費用合計を表示します。
+usageRefresh:
+  message: 更新
+usageTotalSessions:
+  message: 総セッション数
+usageTotalTokens:
+  message: 総トークン数
+usageRecordedSpend:
+  message: 記録済み費用
+usageNoSources:
+  message: 使用量ソースが有効になっていません。プラグイン画面で有効にしてください。
+workflowsTitle:
+  message: ワークフロースタジオ
+workflowsSubtitle:
+  message: 宣言的 YAML パイプライン（agent・shell・condition・parallel・delay・gate 承認・cron）を作成・実行します。
+workflowsSaved:
+  message: 保存済みワークフロー
+workflowsEmpty:
+  message: 保存済みのワークフローがありません。サンプルを読み込むか右側に YAML を入力してください。
+workflowsNewSample:
+  message: サンプル YAML
+workflowsNewGateSample:
+  message: 承認ゲート例
+workflowsEditorTitle:
+  message: YAML ワークフローエディター
+workflowsSave:
+  message: YAML を保存
+workflowsRunsTitle:
+  message: 実行履歴
+workflowsRunsEmpty:
+  message: 実行履歴はまだありません。
+workflowsRunNow:
+  message: 実行
+workflowsCancel:
+  message: キャンセル
+workflowsGateWaiting:
+  message: 承認待ち
+profilesTitle:
+  message: エージェントプロファイル
+profilesSubtitle:
+  message: プロバイダー・モデル・モード・推論強度・システムプロンプトのプリセットを保存します。
+profilesNewTitle:
+  message: 新規プロファイル
+profilesNamePlaceholder:
+  message: プロファイル名（例 Go レビュアー）
+profilesPromptPlaceholder:
+  message: システムプロンプト指示…
+profilesApply:
+  message: 適用
+skillsTitle:
+  message: 検出済みスキル
+skillsSubtitle:
+  message: ワークスペース・~/.claude/skills・~/.codex/skills・組み込みから読み込まれた SKILL.md。
+skillsEmpty:
+  message: このワークスペースでスキルが見つかりませんでした。
+voiceTitle:
+  message: 音声・ディクテーション・双方向会話
+voiceSubtitle:
+  message: リアルタイム音声入力（OS ネイティブまたはマイク＋Whisper STT）と音声読み上げを設定します。
+voiceModeToggle:
+  message: 双方向音声モード（自動送信と応答の読み上げ）
+voiceServerSTTToggle:
+  message: マイク＋サーバー Whisper STT を優先
+voiceTestTTS:
+  message: 読み上げテスト
+voiceStopAudio:
+  message: 再生を停止
+tunnelsTitle:
+  message: ネットワークトンネル
+tunnelsSubtitle:
+  message: Cloudflare Tunnel または Tailscale Funnel でローカル Kaji デーモンを HTTPS 公開します。
+tunnelsStart:
+  message: トンネル開始
+tunnelsStop:
+  message: トンネル停止
+hubTitle:
+  message: ハブ接続ホストとディレクトリ同期
+hubSubtitle:
+  message: リモート Kaji デーモンを登録して状態・レイテンシ監視とディレクトリ同期を行います。
+hubAddHost:
+  message: ホスト追加
+hubProbeAll:
+  message: すべて確認
+hubHostName:
+  message: ホスト名（例 Mac Studio）
+hubHostURL:
+  message: デーモン URL（例 http://100.64.0.2:6767）
+hubHostsEmpty:
+  message: 登録済みの接続ホストはありません。
+pushTitle:
+  message: プッシュ通知
+pushSubtitle:
+  message: 登録済みのモバイル Expo/Webhook 通知デバイスを管理し、テスト通知を送信します。
+pushSendTest:
+  message: テスト通知を送信
+pushDevicesEmpty:
+  message: 登録済みのプッシュデバイスはありません。
+pluginsSettingsTitle:
+  message: プラグイン設定
+pluginsBinaryPath:
+  message: カスタム実行ファイルパス（任意）
+searchChatsTitle:
+  message: グローバルチャット検索
+searchChatsPlaceholder:
+  message: すべてのワークスペースと履歴を検索…
+searchChatsEmpty:
+  message: キーワードを入力して検索します。
+labelsTitle:
+  message: ワークスペースラベル
+labelsNewPlaceholder:
+  message: 新しいラベル名…
+labelsAssignCurrent:
+  message: 現在のワークスペースに割り当て
+gitOpenPRs:
+  message: オープンなプルリクエスト
+gitNoOpenPRs:
+  message: オープンなプルリクエストはありません。
+gitLoadPRs:
+  message: PR を更新
+browserNewTab:
+  message: 新しいタブ
+editorFindPlaceholder:
+  message: ファイル内を検索…
+editorReplacePlaceholder:
+  message: 置換後の文字列…
+editorReplace:
+  message: 置換
+editorReplaceAll:
+  message: すべて置換
+trayShowWindow:
+  message: Kaji を表示
+trayQuit:
+  message: Kaji を終了
+profilePickerLabel:
+  message: プロファイル

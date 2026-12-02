@@ -1,0 +1,597 @@
+//go:build !js
+
+package providers
+
+import (
+	"bufio"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// PiRPCProviderSpec configures a Pi or OMP JSONL-RPC (`--mode rpc`) coding agent.
+type PiRPCProviderSpec struct {
+	ID             string
+	Label          string
+	Description    string
+	Command        string
+	Args           []string
+	DocsURL        string
+	InstallCommand string
+	SessionDirName string // e.g. ".pi" or ".omp"
+	Models         []protocol.AgentModelDefinition
+}
+
+// PiRPCProvider speaks Pi / OMP's native JSONL-RPC protocol over stdio (`--mode rpc`).
+type PiRPCProvider struct {
+	spec PiRPCProviderSpec
+	conf protocol.ProviderUserConf
+}
+
+func NewPiRPCProvider(spec PiRPCProviderSpec, conf protocol.ProviderUserConf) *PiRPCProvider {
+	if len(spec.Args) == 0 {
+		spec.Args = []string{"--mode", "rpc"}
+	}
+	if spec.SessionDirName == "" {
+		spec.SessionDirName = "." + spec.ID
+	}
+	return &PiRPCProvider{spec: spec, conf: conf}
+}
+
+func (p *PiRPCProvider) ID() string { return p.spec.ID }
+
+func (p *PiRPCProvider) Capabilities() protocol.AgentCapabilityFlags {
+	return protocol.AgentCapabilityFlags{
+		SupportsStreaming:          true,
+		SupportsSessionPersistence: true,
+		SupportsSessionListing:     true,
+		SupportsDynamicModes:       true,
+		SupportsMcpServers:         p.spec.ID == "omp",
+		SupportsReasoningStream:    true,
+		SupportsToolInvocations:    true,
+		SupportsRewindConversation: true,
+	}
+}
+
+func (p *PiRPCProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
+	bin, ok := lookupBinary(p.conf.BinaryPath, p.spec.Command)
+	status := protocol.ProviderStatusUnavailable
+	if ok {
+		status = protocol.ProviderStatusReady
+	}
+	thinking := []protocol.AgentSelectOption{
+		{ID: "off", Label: "Off"},
+		{ID: "low", Label: "Low"},
+		{ID: "medium", Label: "Medium", IsDefault: true},
+		{ID: "high", Label: "High"},
+		{ID: "max", Label: "Max"},
+	}
+	models := p.spec.Models
+	if len(models) == 0 {
+		models = []protocol.AgentModelDefinition{
+			{Provider: p.spec.ID, ID: "default", Label: p.spec.Label + " Default", IsDefault: true, IsSelectable: true, ThinkingOptions: thinking, DefaultThinkingOptionID: "medium"},
+		}
+	}
+	return protocol.ProviderSnapshotEntry{
+		Provider:       p.spec.ID,
+		Label:          p.spec.Label,
+		Description:    p.spec.Description,
+		DocsURL:        p.spec.DocsURL,
+		InstallCommand: p.spec.InstallCommand,
+		Source:         "builtin",
+		Status:         status,
+		Enabled:        true,
+		BinaryPath:     bin,
+		Version:        probeBinaryVersion(ctx, bin),
+		FetchedAt:      nowISO(),
+		DefaultModeID:  "default",
+		Modes:          defaultModes(),
+		Models:         models,
+	}
+}
+
+type piRPCResponse struct {
+	ID      string          `json:"id,omitempty"`
+	Type    string          `json:"type"`
+	Command string          `json:"command,omitempty"`
+	Success bool            `json:"success"`
+	Data    json.RawMessage `json:"data,omitempty"`
+	Error   string          `json:"error,omitempty"`
+}
+
+func (p *PiRPCProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
+	bin, ok := lookupBinary(p.conf.BinaryPath, p.spec.Command)
+	if !ok {
+		return TurnResult{}, fmt.Errorf("%s CLI (%s) not found on PATH", p.spec.Label, p.spec.Command)
+	}
+
+	args := append([]string(nil), p.spec.Args...)
+	if req.Resume != nil && req.Resume.SessionID != "" {
+		args = append(args, "--session", req.Resume.SessionID)
+	}
+	if req.SystemPrompt != "" {
+		args = append(args, "--append-system-prompt", req.SystemPrompt)
+	}
+	if req.Model != "" && req.Model != "default" {
+		args = append(args, "--model", req.Model)
+	}
+
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = req.Cwd
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return TurnResult{}, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return TurnResult{}, err
+	}
+	var stderrBuf strings.Builder
+	cmd.Stderr = &stderrBuf
+	if err := cmd.Start(); err != nil {
+		return TurnResult{}, fmt.Errorf("start %s: %w", p.spec.ID, err)
+	}
+
+	var (
+		writeMu   sync.Mutex
+		nextID    atomic.Int64
+		pendingMu sync.Mutex
+		pending   = make(map[string]chan piRPCResponse)
+		result    TurnResult
+		resMu     sync.Mutex
+		turnDone  = make(chan error, 1)
+		seenTools = make(map[string]bool)
+	)
+
+	sendJSON := func(v any) error {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		_, err = stdin.Write(append(b, '\n'))
+		return err
+	}
+
+	call := func(cmdType string, fields map[string]any) (piRPCResponse, error) {
+		id := fmt.Sprintf("kaji-%d", nextID.Add(1))
+		ch := make(chan piRPCResponse, 1)
+		pendingMu.Lock()
+		pending[id] = ch
+		pendingMu.Unlock()
+		defer func() {
+			pendingMu.Lock()
+			delete(pending, id)
+			pendingMu.Unlock()
+		}()
+		payload := map[string]any{"id": id, "type": cmdType}
+		for k, v := range fields {
+			payload[k] = v
+		}
+		if err := sendJSON(payload); err != nil {
+			return piRPCResponse{}, err
+		}
+		select {
+		case resp, ok := <-ch:
+			if !ok {
+				return piRPCResponse{}, io.EOF
+			}
+			if !resp.Success && resp.Error != "" {
+				return resp, fmt.Errorf("%s %s: %s", p.spec.ID, cmdType, resp.Error)
+			}
+			return resp, nil
+		case <-ctx.Done():
+			return piRPCResponse{}, ctx.Err()
+		}
+	}
+
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		defer func() {
+			pendingMu.Lock()
+			for k, ch := range pending {
+				close(ch)
+				delete(pending, k)
+			}
+			pendingMu.Unlock()
+			select {
+			case turnDone <- nil:
+			default:
+			}
+		}()
+
+		scanner := bufio.NewScanner(stdout)
+		scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+		for scanner.Scan() {
+			line := strings.TrimSpace(scanner.Text())
+			if line == "" {
+				continue
+			}
+			var raw map[string]any
+			if err := json.Unmarshal([]byte(line), &raw); err != nil {
+				continue
+			}
+			typ, _ := raw["type"].(string)
+			if typ == "response" {
+				var resp piRPCResponse
+				if json.Unmarshal([]byte(line), &resp) == nil && resp.ID != "" {
+					pendingMu.Lock()
+					ch := pending[resp.ID]
+					pendingMu.Unlock()
+					if ch != nil {
+						ch <- resp
+					}
+				}
+				continue
+			}
+
+			switch typ {
+			case "message_update":
+				ev, _ := raw["assistantMessageEvent"].(map[string]any)
+				if ev == nil {
+					continue
+				}
+				evType, _ := ev["type"].(string)
+				delta, _ := ev["delta"].(string)
+				switch evType {
+				case "text_delta":
+					if delta != "" {
+						sink.OnAssistantDelta(delta)
+						resMu.Lock()
+						result.LastText += delta
+						resMu.Unlock()
+					}
+				case "thinking_delta":
+					if delta != "" {
+						sink.OnReasoningDelta(delta)
+					}
+				}
+			case "message_end":
+				// Fallback if provider emitted final assistant content without text_delta chunks.
+				if msg, ok := raw["message"].(map[string]any); ok {
+					if role, _ := msg["role"].(string); role == "assistant" {
+						if errMsg, _ := msg["errorMessage"].(string); errMsg != "" {
+							sink.OnNotice("error", errMsg)
+						}
+						resMu.Lock()
+						empty := result.LastText == ""
+						resMu.Unlock()
+						if empty {
+							if blocks, ok := msg["content"].([]any); ok {
+								for _, b := range blocks {
+									m, _ := b.(map[string]any)
+									if m["type"] == "text" {
+										if txt, _ := m["text"].(string); txt != "" {
+											sink.OnAssistantDelta(txt)
+											resMu.Lock()
+											result.LastText += txt
+											resMu.Unlock()
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			case "tool_execution_start":
+				callID, _ := raw["toolCallId"].(string)
+				toolName, _ := raw["toolName"].(string)
+				argsMap, _ := raw["args"].(map[string]any)
+				if callID == "" {
+					callID = toolName
+				}
+				detail := normalizeToolDetail(toolName, argsMap)
+				seenTools[callID] = true
+				sink.OnToolCallStart(callID, toolName, detail)
+			case "tool_execution_update":
+				callID, _ := raw["toolCallId"].(string)
+				toolName, _ := raw["toolName"].(string)
+				argsMap, _ := raw["args"].(map[string]any)
+				detail := normalizeToolDetail(toolName, argsMap)
+				detail.Output = stringifyToolContent(raw["partialResult"])
+				if !seenTools[callID] {
+					seenTools[callID] = true
+					sink.OnToolCallStart(callID, toolName, detail)
+				}
+				sink.OnToolCallUpdate(callID, protocol.ToolCallRunning, detail)
+			case "tool_execution_end":
+				callID, _ := raw["toolCallId"].(string)
+				toolName, _ := raw["toolName"].(string)
+				isErr, _ := raw["isError"].(bool)
+				detail := &protocol.ToolCallDetail{
+					Type:   protocol.ToolDetailPlainText,
+					Output: stringifyToolContent(raw["result"]),
+				}
+				if !seenTools[callID] {
+					seenTools[callID] = true
+					sink.OnToolCallStart(callID, toolName, detail)
+				}
+				st := protocol.ToolCallCompleted
+				if isErr {
+					st = protocol.ToolCallFailed
+				}
+				sink.OnToolCallUpdate(callID, st, detail)
+			case "extension_ui_request":
+				go p.handleExtensionUIRequest(ctx, raw, req, sendJSON)
+			case "compaction_start":
+				sink.OnNotice("info", p.spec.Label+": compacting context…")
+			case "compaction_end":
+				if errMsg, _ := raw["errorMessage"].(string); errMsg != "" {
+					sink.OnNotice("warning", p.spec.Label+": compaction failed: "+errMsg)
+				}
+			case "agent_end":
+				if willRetry, _ := raw["willRetry"].(bool); willRetry {
+					continue
+				}
+				select {
+				case turnDone <- nil:
+				default:
+				}
+			case "process_exit":
+				errStr, _ := raw["error"].(string)
+				select {
+				case turnDone <- errors.New(errStr):
+				default:
+				}
+			}
+		}
+	}()
+
+	// 1. Query session state so we record sessionId / sessionFile immediately.
+	if stResp, err := call("get_state", nil); err == nil && len(stResp.Data) > 0 {
+		var st struct {
+			SessionID   string `json:"sessionId"`
+			SessionFile string `json:"sessionFile"`
+		}
+		if json.Unmarshal(stResp.Data, &st) == nil {
+			sid := st.SessionFile
+			if sid == "" {
+				sid = st.SessionID
+			}
+			if sid != "" {
+				resMu.Lock()
+				result.Persistence = &protocol.AgentPersistenceHandle{
+					Provider:  p.spec.ID,
+					SessionID: sid,
+					Metadata:  map[string]any{"sessionId": st.SessionID, "sessionFile": st.SessionFile},
+				}
+				resMu.Unlock()
+			}
+		}
+	}
+
+	// 2. Apply explicit model / thinking level if requested.
+	if req.Model != "" && req.Model != "default" && strings.Contains(req.Model, "/") {
+		parts := strings.SplitN(req.Model, "/", 2)
+		_, _ = call("set_model", map[string]any{
+			"provider": parts[0],
+			"modelId":  parts[1],
+		})
+	}
+	if req.ThinkingOption != "" {
+		_, _ = call("set_thinking_level", map[string]any{
+			"level": req.ThinkingOption,
+		})
+	}
+
+	// 3. Build prompt message and optional base64 images.
+	promptText, images := buildPiPromptAndImages(req.Prompt, req.Attachments)
+	promptFields := map[string]any{"message": promptText}
+	if len(images) > 0 {
+		promptFields["images"] = images
+	}
+
+	if _, err := call("prompt", promptFields); err != nil {
+		_ = stdin.Close()
+		_ = cmd.Process.Kill()
+		<-readDone
+		_ = cmd.Wait()
+		return result, err
+	}
+
+	// 4. Wait for agent_end or context cancellation.
+	var runErr error
+	select {
+	case runErr = <-turnDone:
+	case <-ctx.Done():
+		_, _ = call("abort", nil)
+		runErr = ctx.Err()
+	}
+
+	// 5. Fetch session stats (tokens & cost) if still healthy.
+	if runErr == nil && ctx.Err() == nil {
+		if statsResp, err := call("get_session_stats", nil); err == nil && len(statsResp.Data) > 0 {
+			var st struct {
+				Tokens struct {
+					Input  int `json:"input"`
+					Output int `json:"output"`
+				} `json:"tokens"`
+				Cost float64 `json:"cost"`
+			}
+			if json.Unmarshal(statsResp.Data, &st) == nil && (st.Tokens.Input > 0 || st.Tokens.Output > 0 || st.Cost > 0) {
+				u := protocol.AgentUsage{
+					InputTokens:  st.Tokens.Input,
+					OutputTokens: st.Tokens.Output,
+					TotalCostUSD: st.Cost,
+				}
+				resMu.Lock()
+				result.Usage = &u
+				resMu.Unlock()
+				sink.OnUsage(u)
+			}
+		}
+	}
+
+	_ = stdin.Close()
+	<-readDone
+	waitErr := cmd.Wait()
+	if runErr != nil {
+		return result, runErr
+	}
+	if waitErr != nil && ctx.Err() == nil {
+		if msg := strings.TrimSpace(stderrBuf.String()); msg != "" {
+			return result, errors.New(msg)
+		}
+		return result, waitErr
+	}
+	return result, nil
+}
+
+func (p *PiRPCProvider) handleExtensionUIRequest(ctx context.Context, raw map[string]any, req TurnRequest, sendJSON func(any) error) {
+	id, _ := raw["id"].(string)
+	method, _ := raw["method"].(string)
+	title, _ := raw["title"].(string)
+	message, _ := raw["message"].(string)
+	if id == "" {
+		return
+	}
+	desc := message
+	if desc == "" {
+		desc = title
+	}
+	if desc == "" {
+		desc = method
+	}
+
+	decision := protocol.PermissionAllowOnce
+	if req.AskPermission != nil && (method == "confirm" || method == "select" || strings.Contains(strings.ToLower(method), "permission")) {
+		d, err := req.AskPermission(ctx, protocol.AgentPermissionRequest{
+			ToolName:    title,
+			Description: desc,
+			Input:       raw,
+		})
+		if err == nil {
+			decision = d
+		} else {
+			decision = protocol.PermissionDeny
+		}
+	}
+
+	confirmed := decision != protocol.PermissionDeny
+	resp := map[string]any{
+		"type":      "extension_ui_response",
+		"id":        id,
+		"confirmed": confirmed,
+	}
+	if !confirmed {
+		resp["cancelled"] = true
+	}
+	if options, ok := raw["options"].([]any); ok && len(options) > 0 && confirmed {
+		resp["value"] = options[0]
+	}
+	_ = sendJSON(resp)
+}
+
+func buildPiPromptAndImages(prompt string, attachments []protocol.AgentAttachment) (string, []map[string]any) {
+	var images []map[string]any
+	var textAttachments []protocol.AgentAttachment
+	for _, a := range attachments {
+		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
+			if b, err := os.ReadFile(a.Path); err == nil && len(b) <= 10*1024*1024 {
+				images = append(images, map[string]any{
+					"type":     "image",
+					"mimeType": a.MimeType,
+					"data":     base64.StdEncoding.EncodeToString(b),
+				})
+				continue
+			}
+		}
+		textAttachments = append(textAttachments, a)
+	}
+	return appendAttachmentsToPrompt(prompt, textAttachments), images
+}
+
+func (p *PiRPCProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, nil
+	}
+	root := filepath.Join(home, p.spec.SessionDirName, "agent", "sessions")
+	if envDir := os.Getenv("PI_CODING_AGENT_SESSION_DIR"); envDir != "" && p.spec.ID == "pi" {
+		root = envDir
+	}
+	var out []protocol.ProviderSessionSummary
+	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, werr error) error {
+		if werr != nil || d.IsDir() || !strings.HasSuffix(d.Name(), ".jsonl") {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		sessCwd, title := readPiSessionMeta(path)
+		if cwd != "" && sessCwd != "" && filepath.Clean(sessCwd) != filepath.Clean(cwd) {
+			return nil
+		}
+		if title == "" {
+			title = p.spec.Label + " " + strings.TrimSuffix(d.Name(), ".jsonl")
+		}
+		out = append(out, protocol.ProviderSessionSummary{
+			Provider:  p.spec.ID,
+			SessionID: path,
+			Cwd:       sessCwd,
+			Title:     title,
+			UpdatedAt: info.ModTime().UTC(),
+		})
+		return nil
+	})
+	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt.After(out[j].UpdatedAt) })
+	if len(out) > 25 {
+		out = out[:25]
+	}
+	return out, nil
+}
+
+func readPiSessionMeta(path string) (cwd string, title string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", ""
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 32*1024), 512*1024)
+	for lines := 0; lines < 20 && sc.Scan(); lines++ {
+		var row map[string]any
+		if json.Unmarshal(sc.Bytes(), &row) != nil {
+			continue
+		}
+		if cwd == "" {
+			if c, _ := row["cwd"].(string); c != "" {
+				cwd = c
+			}
+		}
+		if title == "" {
+			if name, _ := row["name"].(string); name != "" {
+				title = name
+			} else if msg, ok := row["message"].(map[string]any); ok {
+				if role, _ := msg["role"].(string); role == "user" {
+					txt := strings.TrimSpace(stringifyToolContent(msg["content"]))
+					if len(txt) > 72 {
+						txt = txt[:72] + "…"
+					}
+					title = txt
+				}
+			}
+		}
+		if cwd != "" && title != "" {
+			break
+		}
+	}
+	_ = time.Now // keep time import clean if needed
+	return cwd, title
+}

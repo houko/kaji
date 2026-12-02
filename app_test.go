@@ -266,14 +266,19 @@ func TestKajiPhaseADVisualAcceptance(t *testing.T) {
 	app.Press("id:label-manager-close")
 	app.WaitForGone("id:label-manager-dialog", 2*time.Second)
 
-	// 3. Editor In-Pane Find bar
+	// 3. Editor In-Pane Find & Replace bar + Multi-tab Browser
 	app.Press("id:explorer-file-main.go")
 	app.WaitFor("id:code-editor", 5*time.Second)
 	app.Press("id:editor-find-toggle")
 	app.WaitFor("id:editor-find-bar", 3*time.Second)
 	app.Type("id:editor-find-input", "func")
-	app.WaitFor("text:matches", 3*time.Second)
+	app.WaitFor("id:editor-replace-input", 3*time.Second)
 	app.Screenshot("20-desktop-editor-find")
+
+	app.Press("id:tab-browser")
+	app.WaitFor("id:browser-new-tab-btn", 3*time.Second)
+	app.Press("id:browser-new-tab-btn")
+	app.WaitFor("id:browser-tab-btab-2", 3*time.Second)
 
 	// 4. Usage Dashboard screen
 	app.Press("id:nav-usage")
@@ -281,29 +286,36 @@ func TestKajiPhaseADVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:usage-card-claude", 5*time.Second)
 	app.Screenshot("21-desktop-usage-dashboard")
 
-	// 5. Workflows Studio screen (create & run starter YAML workflow!)
+	// 5. Workflows Studio screen (create Gate Sample, run it, see Approval Gate, click Approve!)
 	app.Press("id:nav-workflows")
 	app.WaitFor("id:screen-workflows", 5*time.Second)
-	app.Press("id:workflow-new-btn")
+	app.Press("id:workflow-gate-sample-btn")
 	app.WaitFor("id:workflow-yaml-editor", 3*time.Second)
 	app.Press("id:workflow-save-btn")
-	app.WaitFor("text:2 steps", 5*time.Second)
+	app.WaitFor("text:3 steps", 5*time.Second)
 	app.Screenshot("22-desktop-workflows-studio")
 
-	// 6. Plugins Catalog (18 official builtin plugins, no Copilot)
+	// 6. Plugins Catalog (18 official builtin plugins, no Copilot) + inline Plugin Settings
 	app.Press("id:nav-plugins")
 	app.WaitFor("id:screen-plugins", 5*time.Second)
-	app.WaitFor("text:Cloudflare Tunnel", 5*time.Second)
+	app.WaitFor("id:plugin-settings-cloudflared-tunnel", 5*time.Second)
+	app.Press("id:plugin-settings-cloudflared-tunnel")
+	app.WaitFor("id:plugin-settings-binary-input", 3*time.Second)
 	app.Screenshot("23-desktop-plugins-catalog")
 
-	// 7. Settings -> Profiles & Skills + Tunnels & Hub + Voice
+	// 7. Settings -> Profiles & Skills + Tunnels & Hub (add connected host!)
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.WaitFor("id:settings-check-updates", 3*time.Second)
 	app.Press("id:settings-nav-profiles")
 	app.WaitFor("text:Architect", 3*time.Second)
 	app.Screenshot("24-desktop-settings-profiles")
 
 	app.Press("id:settings-nav-tunnels")
-	app.WaitFor("text:HTTPS Tunnels", 3*time.Second)
+	app.WaitFor("id:hub-add-host-btn", 3*time.Second)
+	app.Type("id:hub-host-name-input", "Mac Studio")
+	app.Type("id:hub-host-url-input", "http://127.0.0.1:6767")
+	app.Press("id:hub-add-host-btn")
+	app.WaitFor("id:hub-host-row-Mac Studio", 3*time.Second)
 	app.Screenshot("25-desktop-settings-tunnels-hub")
 }

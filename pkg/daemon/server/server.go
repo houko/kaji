@@ -143,6 +143,7 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.plugins.SeedBuiltins()
 	d.plugins.SyncProviders(d.providers, cfgMgr.Config())
+	d.usage.SetPluginFilter(d.plugins.IsEnabled)
 	if settings, err := d.plugins.GetSettings("cloudflared-tunnel"); err == nil {
 		if bp, _ := settings["binaryPath"].(string); bp != "" {
 			d.tunnels.SetBinaryPath("cloudflared", bp)
@@ -305,6 +306,9 @@ func (d *Daemon) Close() {
 	}
 	for _, c := range clients {
 		c.close()
+	}
+	if d.workflows != nil {
+		d.workflows.Close()
 	}
 	if d.schedules != nil {
 		d.schedules.Close()

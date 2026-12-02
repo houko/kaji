@@ -3,9 +3,11 @@ package workspace
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -14,12 +16,54 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// browserPane embeds NSGo's native core.WebView with navigation chrome,
+type browserTab struct {
+	ID    string
+	Title string
+	URL   string
+}
+
+func browserTabLabel(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err == nil && u.Host != "" {
+		return u.Host
+	}
+	if rawURL == "" {
+		return "New Tab"
+	}
+	if len(rawURL) > 22 {
+		return rawURL[:22] + "…"
+	}
+	return rawURL
+}
+
+// browserPane embeds NSGo's native core.WebView with multi-tab browsing, navigation chrome,
 // mobile layout emulation toggle, MCP browser automation bridge, and localhost preview links.
 func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	webRef := &core.Ref{}
-	urlInput := core.NewSignal(cx, app.BrowserURL.GetUntracked())
+	initialURL := app.BrowserURL.GetUntracked()
+	if initialURL == "" {
+		initialURL = "https://paseo.sh"
+	}
+	tabCounter := 1
+	tabs := core.NewSignalFunc(cx, []browserTab{{ID: "btab-1", Title: browserTabLabel(initialURL), URL: initialURL}}, nil)
+	activeTabID := core.NewSignal(cx, "btab-1")
+	urlInput := core.NewSignal(cx, initialURL)
+
+	updateActiveTabURL := func(u string) {
+		aid := activeTabID.GetUntracked()
+		tabs.Update(func(list []browserTab) []browserTab {
+			out := append([]browserTab(nil), list...)
+			for i := range out {
+				if out[i].ID == aid {
+					out[i].URL = u
+					out[i].Title = browserTabLabel(u)
+					break
+				}
+			}
+			return out
+		})
+	}
 
 	navigate := func(raw string) {
 		u := strings.TrimSpace(raw)
@@ -31,6 +75,51 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		urlInput.Set(u)
 		app.BrowserURL.Set(u)
+		updateActiveTabURL(u)
+	}
+
+	switchTab := func(id string) {
+		for _, t := range tabs.GetUntracked() {
+			if t.ID == id {
+				activeTabID.Set(id)
+				urlInput.Set(t.URL)
+				app.BrowserURL.Set(t.URL)
+				return
+			}
+		}
+	}
+
+	addTab := func(targetURL string) {
+		tabCounter++
+		if targetURL == "" {
+			targetURL = "http://127.0.0.1:3000"
+		}
+		id := fmt.Sprintf("btab-%d", tabCounter)
+		tabs.Update(func(list []browserTab) []browserTab {
+			return append(append([]browserTab(nil), list...), browserTab{
+				ID:    id,
+				Title: browserTabLabel(targetURL),
+				URL:   targetURL,
+			})
+		})
+		switchTab(id)
+	}
+
+	closeTab := func(id string) {
+		list := tabs.GetUntracked()
+		if len(list) <= 1 {
+			return
+		}
+		next := make([]browserTab, 0, len(list)-1)
+		for _, t := range list {
+			if t.ID != id {
+				next = append(next, t)
+			}
+		}
+		tabs.Set(next)
+		if activeTabID.GetUntracked() == id && len(next) > 0 {
+			switchTab(next[len(next)-1].ID)
+		}
 	}
 
 	// Execute incoming MCP browser automation commands directly on the live NSGo WebView.
@@ -93,6 +182,94 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 		TestID: "pane-browser",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
+			// Multi-tab strip
+			core.View{
+				Style: core.Style{
+					Direction:  core.Row,
+					AlignItems: core.AlignCenter,
+					Gap:        4,
+					Padding:    core.Symmetric(4, 8),
+					Borders:    core.Edges{Bottom: 1},
+					FlexShrink: core.NoShrink,
+				},
+				StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+				},
+				Children: []core.Node{
+					core.Scroll{
+						Horizontal: true,
+						Style:      core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+						Children: []core.Node{
+							core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+								Children: []core.Node{
+									core.Each(tabs.Get, func(t browserTab) string { return t.ID },
+										func(cx *core.Scope, item func() browserTab, _ func() int) core.Node {
+											isActive := func() bool { return activeTabID.Get() == item().ID }
+											return core.View{
+												Style: core.Style{
+													Direction:    core.Row,
+													AlignItems:   core.AlignCenter,
+													Gap:          4,
+													Padding:      core.Symmetric(3, 8),
+													CornerRadius: 6,
+													BorderWidth:  1,
+												},
+												StyleFunc: func() core.Style {
+													if isActive() {
+														return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
+													}
+													return core.Style{BorderColor: colors.Line()}
+												},
+												Children: []core.Node{
+													base.Button{
+														TestID:  "browser-tab-" + item().ID,
+														Label:   item().Title,
+														OnPress: func(core.PressEvent) { switchTab(item().ID) },
+														Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+														Children: []core.Node{
+															ui.Icon(lucide.Globe, 12, colors.Muted),
+															core.Text{
+																ContentFunc: func() string { return item().Title },
+																MaxLines:    1,
+																Style:       core.Style{FontSize: 11.5},
+																StyleFunc: func() core.Style {
+																	if isActive() {
+																		return core.Style{Color: colors.Text()}
+																	}
+																	return core.Style{Color: colors.Muted()}
+																},
+															},
+														},
+													},
+													core.Show{
+														When: func() bool { return len(tabs.Get()) > 1 },
+														Then: func(cx *core.Scope) core.Node {
+															return ui.IconButton{
+																Icon:      lucide.X,
+																Size:      16,
+																LabelFunc: func() string { return locales.ActionClose(cx) },
+																OnPress:   func() { closeTab(item().ID) },
+															}
+														},
+													},
+												},
+											}
+										}),
+								},
+							},
+						},
+					},
+					ui.IconButton{
+						TestID:    "browser-new-tab-btn",
+						Icon:      lucide.Plus,
+						Size:      22,
+						LabelFunc: func() string { return locales.BrowserNewTab(cx) },
+						OnPress:   func() { addTab("http://127.0.0.1:3000") },
+					},
+				},
+			},
+
 			// Browser navigation toolbar
 			core.View{
 				Style: core.Style{
@@ -221,6 +398,7 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 										OnNavigationStateChange: func(nav core.WebNavigation) {
 											if nav.URL != "" {
 												urlInput.Set(nav.URL)
+												updateActiveTabURL(nav.URL)
 											}
 										},
 										Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
@@ -236,6 +414,7 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 										OnNavigationStateChange: func(nav core.WebNavigation) {
 											if nav.URL != "" {
 												urlInput.Set(nav.URL)
+												updateActiveTabURL(nav.URL)
 											}
 										},
 										Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},

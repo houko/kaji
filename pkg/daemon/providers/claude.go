@@ -81,12 +81,25 @@ func (c *ClaudeProvider) RunTurn(ctx context.Context, req TurnRequest, sink Even
 		return TurnResult{}, errors.New("claude CLI not found on PATH; install Claude Code or choose another provider")
 	}
 
-	args := []string{"-p", req.Prompt, "--output-format", "stream-json", "--verbose"}
+	prompt := appendAttachmentsToPrompt(req.Prompt, req.Attachments)
+	args := []string{"-p", prompt, "--output-format", "stream-json", "--verbose"}
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
 	}
+	if req.ThinkingOption != "" {
+		args = append(args, "--effort", req.ThinkingOption)
+	}
+	if req.SystemPrompt != "" {
+		args = append(args, "--append-system-prompt", req.SystemPrompt)
+	}
 	if req.Resume != nil && req.Resume.SessionID != "" {
 		args = append(args, "--resume", req.Resume.SessionID)
+	}
+	if len(req.McpServers) > 0 {
+		if tmpFile, err := writeTempMCPConfig(req.McpServers); err == nil {
+			defer os.Remove(tmpFile)
+			args = append(args, "--mcp-config", tmpFile)
+		}
 	}
 	switch req.Mode {
 	case "plan":
@@ -349,4 +362,28 @@ func stringifyToolContent(v any) string {
 		b, _ := json.Marshal(v)
 		return string(b)
 	}
+}
+
+func writeTempMCPConfig(servers map[string]protocol.McpServerConfig) (string, error) {
+	f, err := os.CreateTemp("", "kaji-mcp-*.json")
+	if err != nil {
+		return "", err
+	}
+	payload := map[string]any{"mcpServers": servers}
+	b, err := json.Marshal(payload)
+	if err != nil {
+		_ = f.Close()
+		_ = os.Remove(f.Name())
+		return "", err
+	}
+	if _, err := f.Write(b); err != nil {
+		_ = f.Close()
+		_ = os.Remove(f.Name())
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/theme"
+	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -19,14 +20,14 @@ func UsageScreen(cx *core.Scope, app *state.AppState) core.Node {
 		TestID: "screen-usage",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			screenHeader(cx, app, lucide.Gauge, func() string { return "Usage" },
+			screenHeader(cx, app, lucide.Gauge, func() string { return locales.UsageTitle(cx) },
 				ui.Button{
-					TestID:  "usage-refresh-btn",
-					Text:    "Refresh",
-					Icon:    lucide.RefreshCw,
-					Variant: ui.ButtonOutline,
-					Size:    ui.SizeSmall,
-					OnPress: func() { app.RefreshUsage(true) },
+					TestID:   "usage-refresh-btn",
+					TextFunc: func() string { return locales.UsageRefresh(cx) },
+					Icon:     lucide.RefreshCw,
+					Variant:  ui.ButtonOutline,
+					Size:     ui.SizeSmall,
+					OnPress:  func() { app.RefreshUsage(true) },
 				}),
 			core.Scroll{
 				Style: core.Style{FlexGrow: 1},
@@ -37,15 +38,43 @@ func UsageScreen(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(780), Gap: 16},
 								Children: []core.Node{
+									ui.Textf(func() string { return locales.UsageSubtitle(cx) }, 12.5, ui.Regular, colors.Muted),
+									// Summary strip
+									core.View{
+										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 12},
+										Children: []core.Node{
+											usageStatCard(cx, colors, func() string { return locales.UsageTotalSessions(cx) }, func() string {
+												tot := 0
+												for _, s := range app.UsageSnapshots.Get() {
+													tot += s.Sessions
+												}
+												return fmt.Sprintf("%d", tot)
+											}),
+											usageStatCard(cx, colors, func() string { return locales.UsageTotalTokens(cx) }, func() string {
+												var tot int64
+												for _, s := range app.UsageSnapshots.Get() {
+													tot += s.InputTokens + s.OutputToken
+												}
+												return fmt.Sprintf("%d", tot)
+											}),
+											usageStatCard(cx, colors, func() string { return locales.UsageRecordedSpend(cx) }, func() string {
+												var tot float64
+												for _, s := range app.UsageSnapshots.Get() {
+													tot += s.CostUSD
+												}
+												return fmt.Sprintf("$%.4f", tot)
+											}),
+										},
+									},
 									core.Show{
 										When: func() bool { return len(app.UsageSnapshots.Get()) == 0 },
 										Then: func(cx *core.Scope) core.Node {
-											return centeredEmpty(cx, lucide.Gauge, func() string { return "No usage data collected yet" },
+											return centeredEmpty(cx, lucide.Gauge, func() string { return locales.UsageNoSources(cx) },
 												ui.Button{
-													Text:    "Fetch Usage",
-													Variant: ui.ButtonPrimary,
-													Size:    ui.SizeSmall,
-													OnPress: func() { app.RefreshUsage(true) },
+													TextFunc: func() string { return locales.UsageRefresh(cx) },
+													Variant:  ui.ButtonPrimary,
+													Size:     ui.SizeSmall,
+													OnPress:  func() { app.RefreshUsage(true) },
 												})
 										},
 										Else: func(cx *core.Scope) core.Node {
@@ -66,6 +95,26 @@ func UsageScreen(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			},
+		},
+	}
+}
+
+func usageStatCard(cx *core.Scope, colors ui.Colors, label, value func() string) core.Node {
+	return core.View{
+		Style: core.Style{
+			FlexGrow:     1,
+			MinWidth:     core.Pt(160),
+			Padding:      core.All(12),
+			CornerRadius: 10,
+			BorderWidth:  1,
+			Gap:          4,
+		},
+		StyleFunc: func() core.Style {
+			return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
+		},
+		Children: []core.Node{
+			ui.Textf(label, 11.5, ui.Regular, colors.Muted),
+			ui.Textf(value, 18, ui.Semibold, colors.Text),
 		},
 	}
 }
@@ -101,7 +150,6 @@ func usageCard(cx *core.Scope, colors ui.Colors, item func() protocol.UsageSnaps
 			return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
 		},
 		Children: []core.Node{
-			// Header row
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 				Children: []core.Node{
@@ -135,8 +183,6 @@ func usageCard(cx *core.Scope, colors ui.Colors, item func() protocol.UsageSnaps
 					},
 				},
 			},
-
-			// Utilization bar when percentage is reported
 			core.Show{
 				When: func() bool { return item().UsedPercent > 0 },
 				Then: func(cx *core.Scope) core.Node {
@@ -146,7 +192,12 @@ func usageCard(cx *core.Scope, colors ui.Colors, item func() protocol.UsageSnaps
 							core.View{
 								Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween},
 								Children: []core.Node{
-									ui.Text("Window utilization", 12, ui.Regular, colors.Muted),
+									ui.Textf(func() string {
+										if item().ResetAt != "" {
+											return item().ResetAt
+										}
+										return locales.UsageTitle(cx)
+									}, 12, ui.Regular, colors.Muted),
 									ui.Textf(func() string { return fmt.Sprintf("%.1f%%", item().UsedPercent) }, 12, ui.Medium, colors.Text),
 								},
 							},
@@ -157,8 +208,6 @@ func usageCard(cx *core.Scope, colors ui.Colors, item func() protocol.UsageSnaps
 					}
 				},
 			},
-
-			// Metrics chips
 			core.Show{
 				When: func() bool { return len(item().Metrics) > 0 },
 				Then: func(cx *core.Scope) core.Node {
@@ -190,8 +239,6 @@ func usageCard(cx *core.Scope, colors ui.Colors, item func() protocol.UsageSnaps
 					}
 				},
 			},
-
-			// Error / hint line when unavailable
 			core.Show{
 				When: func() bool { return item().Error != "" },
 				Then: func(cx *core.Scope) core.Node {

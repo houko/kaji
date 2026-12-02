@@ -102,26 +102,28 @@ func NewRegistry(cfg protocol.DaemonConfig) *Registry {
 			{Provider: "kimi", ID: "kimi-k2", Label: "Kimi K2", IsSelectable: true},
 		},
 	}, cfg.Providers["kimi"]))
-	r.Register(NewACPProvider(ACPProviderSpec{
+	r.Register(NewPiRPCProvider(PiRPCProviderSpec{
 		ID:             "pi",
 		Label:          "Pi",
-		Description:    "Local Pi RPC coding agent",
+		Description:    "Local Pi JSONL-RPC coding agent",
 		Command:        "pi",
 		Args:           []string{"--mode", "rpc"},
 		DocsURL:        "https://pi.dev",
 		InstallCommand: "npm install -g @mariozechner/pi-coding-agent",
+		SessionDirName: ".pi",
 		Models: []protocol.AgentModelDefinition{
 			{Provider: "pi", ID: "default", Label: "Pi Default", IsDefault: true, IsSelectable: true},
 		},
 	}, cfg.Providers["pi"]))
-	r.Register(NewACPProvider(ACPProviderSpec{
+	r.Register(NewPiRPCProvider(PiRPCProviderSpec{
 		ID:             "omp",
 		Label:          "Oh My Pi (OMP)",
-		Description:    "OMP RPC coding agent harness with subagents",
+		Description:    "OMP JSONL-RPC coding agent harness with subagents",
 		Command:        "omp",
 		Args:           []string{"--mode", "rpc"},
 		DocsURL:        "https://github.com/can1357/oh-my-pi",
 		InstallCommand: "npm install -g @oh-my-pi/omp",
+		SessionDirName: ".omp",
 		Models: []protocol.AgentModelDefinition{
 			{Provider: "omp", ID: "default", Label: "OMP Default", IsDefault: true, IsSelectable: true},
 		},
@@ -321,4 +323,26 @@ func defaultModes() []protocol.AgentMode {
 
 func nowISO() string {
 	return time.Now().UTC().Format(time.RFC3339)
+}
+
+func appendAttachmentsToPrompt(prompt string, attachments []protocol.AgentAttachment) string {
+	if len(attachments) == 0 {
+		return prompt
+	}
+	var b strings.Builder
+	b.WriteString(prompt)
+	b.WriteString("\n\n<attachments>\n")
+	for _, a := range attachments {
+		name := a.Name
+		if name == "" {
+			name = a.Path
+		}
+		fmt.Fprintf(&b, "- %s (%s)", name, a.MimeType)
+		if a.Path != "" {
+			fmt.Fprintf(&b, " path=%q", a.Path)
+		}
+		b.WriteByte('\n')
+	}
+	b.WriteString("</attachments>")
+	return b.String()
 }

@@ -5,12 +5,14 @@ package providers
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -231,12 +233,24 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, req TurnReques
 				}
 				continue
 			}
-			// Server-initiated notification or permission request
+			// Server-initiated notification or RPC request
 			switch msg.Method {
 			case "session/update":
 				p.handleACPUpdate(msg.Params, sink, &result, seenTools)
 			case "session/request_permission":
 				go p.handleACPPermission(ctx, msg.ID, msg.Params, req, sendJSON)
+			case "fs/read_text_file":
+				go p.handleACPReadTextFile(msg.ID, msg.Params, req.Cwd, sendJSON)
+			case "fs/write_text_file":
+				go p.handleACPWriteTextFile(msg.ID, msg.Params, req.Cwd, sendJSON)
+			default:
+				if len(msg.ID) > 0 {
+					_ = sendJSON(map[string]any{
+						"jsonrpc": "2.0",
+						"id":      msg.ID,
+						"error":   map[string]any{"code": -32601, "message": "method not supported: " + msg.Method},
+					})
+				}
 			}
 		}
 	}()
@@ -256,14 +270,23 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, req TurnReques
 		return result, err
 	}
 
+	mcpList := buildACPMcpServers(req.McpServers)
+
 	// 2. Open or resume ACP session
 	sessionID := ""
 	if req.Resume != nil && req.Resume.SessionID != "" {
-		sessionID = req.Resume.SessionID
-	} else {
+		if _, err := call("session/load", map[string]any{
+			"sessionId":  req.Resume.SessionID,
+			"cwd":        req.Cwd,
+			"mcpServers": mcpList,
+		}); err == nil {
+			sessionID = req.Resume.SessionID
+		}
+	}
+	if sessionID == "" {
 		raw, err := call("session/new", map[string]any{
 			"cwd":        req.Cwd,
-			"mcpServers": []any{},
+			"mcpServers": mcpList,
 		})
 		if err != nil {
 			_ = stdin.Close()
@@ -282,12 +305,26 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, req TurnReques
 		result.Persistence = &protocol.AgentPersistenceHandle{Provider: p.spec.ID, SessionID: sessionID}
 	}
 
-	// 3. Send prompt turn
+	// Optional dynamic session mode / config option updates (best-effort)
+	if sessionID != "" && req.Mode != "" {
+		_, _ = call("session/set_mode", map[string]any{
+			"sessionId": sessionID,
+			"modeId":    req.Mode,
+		})
+	}
+	if sessionID != "" && req.ThinkingOption != "" {
+		_, _ = call("session/set_config_option", map[string]any{
+			"sessionId": sessionID,
+			"configId":  "reasoning_effort",
+			"value":     req.ThinkingOption,
+		})
+	}
+
+	// 3. Send prompt turn with system prompt & attachments
+	promptBlocks := buildACPPromptBlocks(req)
 	promptParams := map[string]any{
 		"sessionId": sessionID,
-		"prompt": []map[string]any{
-			{"type": "text", "text": req.Prompt},
-		},
+		"prompt":    promptBlocks,
 	}
 	if req.Model != "" {
 		promptParams["model"] = req.Model
@@ -363,7 +400,187 @@ func (p *ACPProvider) handleACPUpdate(raw json.RawMessage, sink EventSink, resul
 		case "failed":
 			sink.OnToolCallUpdate(callID, protocol.ToolCallFailed, detail)
 		}
+	case "plan":
+		if entries, ok := u["entries"].([]any); ok {
+			var todos []protocol.TodoItem
+			for idx, rawEntry := range entries {
+				if m, ok := rawEntry.(map[string]any); ok {
+					content, _ := m["content"].(string)
+					status, _ := m["status"].(string)
+					if status == "" {
+						status = "pending"
+					}
+					todos = append(todos, protocol.TodoItem{
+						ID:      fmt.Sprintf("acp-plan-%d", idx),
+						Content: content,
+						Status:  status,
+					})
+				}
+			}
+			if len(todos) > 0 {
+				sink.OnTodos(todos)
+			}
+		}
 	}
+}
+
+func resolveACPPath(cwd, requested string) (string, error) {
+	if strings.TrimSpace(requested) == "" {
+		return "", errors.New("empty path")
+	}
+	absCwd, err := filepath.Abs(cwd)
+	if err != nil {
+		return "", err
+	}
+	var target string
+	if filepath.IsAbs(requested) {
+		target = filepath.Clean(requested)
+	} else {
+		target = filepath.Clean(filepath.Join(absCwd, requested))
+	}
+	rel, err := filepath.Rel(absCwd, target)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return "", fmt.Errorf("path %q escapes workspace %q", requested, absCwd)
+	}
+	return target, nil
+}
+
+func (p *ACPProvider) handleACPReadTextFile(id json.RawMessage, raw json.RawMessage, cwd string, sendJSON func(any) error) {
+	var params struct {
+		Path  string `json:"path"`
+		Line  int    `json:"line,omitempty"`
+		Limit int    `json:"limit,omitempty"`
+	}
+	_ = json.Unmarshal(raw, &params)
+	target, err := resolveACPPath(cwd, params.Path)
+	if err != nil {
+		_ = sendJSON(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32602, "message": err.Error()}})
+		return
+	}
+	data, err := os.ReadFile(target)
+	if err != nil {
+		_ = sendJSON(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32000, "message": err.Error()}})
+		return
+	}
+	content := string(data)
+	if params.Line > 1 || params.Limit > 0 {
+		lines := strings.Split(content, "\n")
+		start := 0
+		if params.Line > 1 {
+			start = params.Line - 1
+		}
+		if start > len(lines) {
+			start = len(lines)
+		}
+		end := len(lines)
+		if params.Limit > 0 && start+params.Limit < end {
+			end = start + params.Limit
+		}
+		content = strings.Join(lines[start:end], "\n")
+	}
+	_ = sendJSON(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      id,
+		"result":  map[string]any{"content": content},
+	})
+}
+
+func (p *ACPProvider) handleACPWriteTextFile(id json.RawMessage, raw json.RawMessage, cwd string, sendJSON func(any) error) {
+	var params struct {
+		Path    string `json:"path"`
+		Content string `json:"content"`
+	}
+	_ = json.Unmarshal(raw, &params)
+	target, err := resolveACPPath(cwd, params.Path)
+	if err != nil {
+		_ = sendJSON(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32602, "message": err.Error()}})
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		_ = sendJSON(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32000, "message": err.Error()}})
+		return
+	}
+	if err := os.WriteFile(target, []byte(params.Content), 0o644); err != nil {
+		_ = sendJSON(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32000, "message": err.Error()}})
+		return
+	}
+	_ = sendJSON(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      id,
+		"result":  map[string]any{},
+	})
+}
+
+func buildACPMcpServers(servers map[string]protocol.McpServerConfig) []any {
+	if len(servers) == 0 {
+		return []any{}
+	}
+	out := make([]any, 0, len(servers))
+	for name, cfg := range servers {
+		if cfg.URL != "" {
+			typ := cfg.Type
+			if typ == "" {
+				typ = "http"
+			}
+			var headers []map[string]string
+			for k, v := range cfg.Headers {
+				headers = append(headers, map[string]string{"name": k, "value": v})
+			}
+			out = append(out, map[string]any{
+				"type":    typ,
+				"name":    name,
+				"url":     cfg.URL,
+				"headers": headers,
+			})
+		} else if cfg.Command != "" {
+			var envList []map[string]string
+			for k, v := range cfg.Env {
+				envList = append(envList, map[string]string{"name": k, "value": v})
+			}
+			out = append(out, map[string]any{
+				"name":    name,
+				"command": cfg.Command,
+				"args":    cfg.Args,
+				"env":     envList,
+			})
+		}
+	}
+	return out
+}
+
+func buildACPPromptBlocks(req TurnRequest) []map[string]any {
+	var blocks []map[string]any
+	if req.SystemPrompt != "" {
+		blocks = append(blocks, map[string]any{
+			"type": "text",
+			"text": "<system-instructions>\n" + req.SystemPrompt + "\n</system-instructions>",
+		})
+	}
+	blocks = append(blocks, map[string]any{
+		"type": "text",
+		"text": req.Prompt,
+	})
+	for _, a := range req.Attachments {
+		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
+			if b, err := os.ReadFile(a.Path); err == nil && len(b) <= 10*1024*1024 {
+				blocks = append(blocks, map[string]any{
+					"type":     "image",
+					"mimeType": a.MimeType,
+					"data":     base64.StdEncoding.EncodeToString(b),
+				})
+				continue
+			}
+		}
+		if a.Path != "" {
+			blocks = append(blocks, map[string]any{
+				"type":     "resource_link",
+				"name":     a.Name,
+				"uri":      "file://" + a.Path,
+				"mimeType": a.MimeType,
+			})
+		}
+	}
+	return blocks
 }
 
 func (p *ACPProvider) handleACPPermission(ctx context.Context, id json.RawMessage, raw json.RawMessage, req TurnRequest, sendJSON func(any) error) {

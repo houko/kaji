@@ -96,10 +96,55 @@ func SessionsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// PluginsScreen manages daemon-hosted plugins (directory install, toggle, remove, slash commands).
+// PluginsScreen manages daemon-hosted plugins (directory install, toggle, remove, plugin settings, slash commands).
 func PluginsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	dirInput := core.NewSignal(cx, "")
+	editingPluginID := core.NewSignal(cx, "")
+	binaryPathInput := core.NewSignal(cx, "")
+
+	openPluginSettings := func(pluginID string) {
+		if editingPluginID.GetUntracked() == pluginID {
+			editingPluginID.Set("")
+			return
+		}
+		editingPluginID.Set(pluginID)
+		binaryPathInput.Set("")
+		cl := app.Client()
+		if cl == nil {
+			return
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			defer cancel()
+			if vals, err := cl.GetPluginSettings(ctx, pluginID); err == nil {
+				if bp, _ := vals["binaryPath"].(string); bp != "" {
+					app.Scope.Post(func() { binaryPathInput.Set(bp) })
+				}
+			}
+		}()
+	}
+
+	savePluginSettings := func() {
+		cl := app.Client()
+		pid := editingPluginID.GetUntracked()
+		if cl == nil || pid == "" {
+			return
+		}
+		bp := strings.TrimSpace(binaryPathInput.GetUntracked())
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			defer cancel()
+			if err := cl.SavePluginSettings(ctx, pid, map[string]any{"binaryPath": bp}); err != nil {
+				app.Scope.Post(func() { app.NotifyError(err.Error()) })
+				return
+			}
+			app.Scope.Post(func() {
+				editingPluginID.Set("")
+				app.NotifyInfo(pid + ": saved")
+			})
+		}()
+	}
 
 	installDir := func() {
 		cl := app.Client()
@@ -165,6 +210,48 @@ func PluginsScreen(cx *core.Scope, app *state.AppState) core.Node {
 										},
 									},
 									core.Show{
+										When: func() bool { return editingPluginID.Get() != "" },
+										Then: func(cx *core.Scope) core.Node {
+											return ui.FormSection{
+												TitleFunc: func() string {
+													return locales.PluginsSettingsTitle(cx) + " · " + editingPluginID.Get()
+												},
+												Children: []core.Node{
+													core.View{
+														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.All(12)},
+														Children: []core.Node{
+															core.View{
+																Style: core.Style{FlexGrow: 1},
+																Children: []core.Node{
+																	ui.Input{
+																		TestID:          "plugin-settings-binary-input",
+																		Value:           binaryPathInput.Get,
+																		OnChange:        binaryPathInput.Set,
+																		PlaceholderFunc: func() string { return locales.PluginsBinaryPath(cx) },
+																		LabelFunc:       func() string { return locales.PluginsBinaryPath(cx) },
+																	},
+																},
+															},
+															ui.Button{
+																TestID:   "plugin-settings-save-btn",
+																TextFunc: func() string { return locales.ActionSave(cx) },
+																Variant:  ui.ButtonPrimary,
+																Size:     ui.SizeSmall,
+																OnPress:  savePluginSettings,
+															},
+															ui.Button{
+																TextFunc: func() string { return locales.ActionCancel(cx) },
+																Variant:  ui.ButtonGhost,
+																Size:     ui.SizeSmall,
+																OnPress:  func() { editingPluginID.Set("") },
+															},
+														},
+													},
+												},
+											}
+										},
+									},
+									core.Show{
 										When: func() bool { return len(app.Plugins.Get()) == 0 },
 										Then: func(cx *core.Scope) core.Node {
 											return core.View{
@@ -198,6 +285,18 @@ func PluginsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																			}
 																			return item().Source
 																		}},
+																		core.Show{
+																			When: func() bool { return item().Metadata["hasSettings"] == "true" },
+																			Then: func(cx *core.Scope) core.Node {
+																				return ui.IconButton{
+																					TestID:    "plugin-settings-" + item().ID,
+																					Icon:      lucide.Settings,
+																					Size:      26,
+																					LabelFunc: func() string { return locales.PluginsSettingsTitle(cx) },
+																					OnPress:   func() { openPluginSettings(item().ID) },
+																				}
+																			},
+																		},
 																		ui.Switch{
 																			Checked: func() bool { return item().Enabled },
 																			OnChange: func(on bool) {

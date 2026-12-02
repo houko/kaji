@@ -10,11 +10,13 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
 // settingsProfilesAndSkills renders Agent Profiles CRUD and discovered SKILL.md browser.
 func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
 	nameIn := core.NewSignal(cx, "")
 	provIn := core.NewSignal(cx, "demo")
 	modeIn := core.NewSignal(cx, "default")
@@ -42,7 +44,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 			app.Scope.Post(func() {
 				nameIn.Set("")
 				sysPromptIn.Set("")
-				app.NotifyInfo("Saved agent profile: " + n)
+				app.NotifyInfo(n)
 			})
 			app.RefreshTunnelsAndHub()
 		}()
@@ -50,7 +52,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 
 	return core.Group{
 		ui.FormSection{
-			Title: "Agent Profiles",
+			TitleFunc: func() string { return locales.ProfilesTitle(cx) },
 			Children: []core.Node{
 				core.Each(app.Profiles.Get, func(p protocol.AgentProfile) string { return p.ID },
 					func(cx *core.Scope, item func() protocol.AgentProfile, _ func() int) core.Node {
@@ -62,18 +64,18 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{Direction: core.Row, Gap: 6},
 								Children: []core.Node{
 									ui.Button{
-										Text:    "Use",
-										Variant: ui.ButtonOutline,
-										Size:    ui.SizeSmall,
-										OnPress: func() { app.ApplyProfile(item()) },
+										TextFunc: func() string { return locales.ProfilesApply(cx) },
+										Variant:  ui.ButtonOutline,
+										Size:     ui.SizeSmall,
+										OnPress:  func() { app.ApplyProfile(item()) },
 									},
 									core.Show{
 										When: func() bool { return !item().Builtin },
 										Then: func(cx *core.Scope) core.Node {
 											return ui.IconButton{
-												Icon:  lucide.Trash,
-												Size:  26,
-												Label: "Delete profile",
+												Icon:      lucide.Trash,
+												Size:      26,
+												LabelFunc: func() string { return locales.ActionDelete(cx) },
 												OnPress: func() {
 													cl := app.Client()
 													if cl == nil {
@@ -97,55 +99,76 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		ui.FormSection{
-			Title: "Create Custom Profile",
+			TitleFunc: func() string { return locales.ProfilesNewTitle(cx) },
 			Children: []core.Node{
 				ui.FormRow{
-					Title: "Name",
+					TitleFunc: func() string { return locales.ProjectsName(cx) },
 					Control: core.View{
-						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: nameIn.Get, OnChange: nameIn.Set, Placeholder: "e.g. Go Security Reviewer", Label: "Profile name"}},
+						Style: core.Style{Width: core.Pt(240)},
+						Children: []core.Node{ui.Input{
+							Value:           nameIn.Get,
+							OnChange:        nameIn.Set,
+							PlaceholderFunc: func() string { return locales.ProfilesNamePlaceholder(cx) },
+							LabelFunc:       func() string { return locales.ProjectsName(cx) },
+						}},
 					},
 				},
 				ui.FormRow{
-					Title: "Provider",
+					TitleFunc: func() string { return locales.SettingsProviders(cx) },
 					Control: core.View{
 						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: provIn.Get, OnChange: provIn.Set, Placeholder: "claude / codex / opencode / demo", Label: "Provider"}},
+						Children: []core.Node{ui.Input{Value: provIn.Get, OnChange: provIn.Set, Placeholder: "claude / codex / opencode / demo", Label: locales.SettingsProviders(cx)}},
 					},
 				},
 				ui.FormRow{
-					Title: "System prompt",
+					TitleFunc: func() string { return locales.SchedulesPrompt(cx) },
 					Control: core.View{
-						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: sysPromptIn.Get, OnChange: sysPromptIn.Set, Placeholder: "Creation-time guidance...", Label: "System prompt"}},
+						Style: core.Style{Width: core.Pt(240)},
+						Children: []core.Node{ui.Input{
+							Value:           sysPromptIn.Get,
+							OnChange:        sysPromptIn.Set,
+							PlaceholderFunc: func() string { return locales.ProfilesPromptPlaceholder(cx) },
+							LabelFunc:       func() string { return locales.SchedulesPrompt(cx) },
+						}},
 					},
 				},
 				core.View{
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Padding: core.All(12)},
 					Children: []core.Node{
-						ui.Button{Text: "Save Profile", Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: saveProfile},
+						ui.Button{TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: saveProfile},
 					},
 				},
 			},
 		},
 		ui.FormSection{
-			Title: "Discovered Agent Skills (SKILL.md)",
+			TitleFunc: func() string { return locales.SkillsTitle(cx) },
 			Children: []core.Node{
-				core.Each(app.Skills.Get, func(sk protocol.AgentSkill) string { return sk.ID },
-					func(cx *core.Scope, item func() protocol.AgentSkill, _ func() int) core.Node {
-						sk := item()
-						return ui.FormRow{
-							Title:   sk.Name,
-							Detail:  sk.Description,
-							Control: ui.Badge{Text: sk.Source},
+				core.Show{
+					When: func() bool { return len(app.Skills.Get()) == 0 },
+					Then: func(cx *core.Scope) core.Node {
+						return core.View{
+							Style:    core.Style{Padding: core.All(14)},
+							Children: []core.Node{ui.Textf(func() string { return locales.SkillsEmpty(cx) }, 12.5, ui.Regular, colors.Muted)},
 						}
-					}),
+					},
+					Else: func(cx *core.Scope) core.Node {
+						return core.Each(app.Skills.Get, func(sk protocol.AgentSkill) string { return sk.ID },
+							func(cx *core.Scope, item func() protocol.AgentSkill, _ func() int) core.Node {
+								sk := item()
+								return ui.FormRow{
+									Title:   sk.Name,
+									Detail:  sk.Description,
+									Control: ui.Badge{Text: sk.Source},
+								}
+							})
+					},
+				},
 			},
 		},
 	}
 }
 
-// settingsVoiceAndSpeech configures STT/TTS endpoints, Voice Mode, and tests TTS output.
+// settingsVoiceAndSpeech configures STT/TTS endpoints, Voice Mode, Server Whisper STT, and tests TTS playback.
 func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 	sttEndpoint := core.NewSignal(cx, app.DaemonConfig.GetUntracked().Speech.STTEndpoint)
 	ttsEndpoint := core.NewSignal(cx, app.DaemonConfig.GetUntracked().Speech.TTSEndpoint)
@@ -167,7 +190,7 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 			if saved, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
 				app.Scope.Post(func() {
 					app.DaemonConfig.Set(saved)
-					app.NotifyInfo("Saved speech settings")
+					app.NotifyInfo(locales.ActionSave(cx))
 				})
 				app.RefreshTunnelsAndHub()
 			}
@@ -176,11 +199,11 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 
 	return core.Group{
 		ui.FormSection{
-			Title: "Voice & Dictation Status",
+			TitleFunc: func() string { return locales.VoiceTitle(cx) },
 			Children: []core.Node{
 				ui.FormRow{
-					Title:  "Two-way Voice Mode",
-					Detail: "Auto-send finished speech dictation and read replies aloud",
+					TitleFunc:  func() string { return locales.VoiceModeToggle(cx) },
+					DetailFunc: func() string { return locales.VoiceSubtitle(cx) },
 					Control: ui.Switch{
 						TestID:   "settings-voice-mode-switch",
 						Checked:  app.VoiceModeEnabled.Get,
@@ -188,28 +211,46 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 				ui.FormRow{
-					Title: "STT Provider",
+					TitleFunc: func() string { return locales.VoiceServerSTTToggle(cx) },
+					Control: ui.Switch{
+						TestID:   "settings-server-stt-switch",
+						Checked:  app.UseServerSTT.Get,
+						OnChange: app.UseServerSTT.Set,
+					},
+				},
+				ui.FormRow{
+					Title: "STT",
 					Value: func() string { return app.SpeechStatus.Get().STTProvider },
 				},
 				ui.FormRow{
-					Title: "TTS Provider",
+					Title: "TTS",
 					Value: func() string { return app.SpeechStatus.Get().TTSProvider },
 				},
 				ui.FormRow{
-					Title:  "Test Text-to-Speech",
-					Detail: "Speak a short verification phrase using the configured TTS engine",
-					Control: ui.Button{
-						Text:    "Speak Test",
-						Icon:    lucide.Volume2,
-						Variant: ui.ButtonOutline,
-						Size:    ui.SizeSmall,
-						OnPress: func() { app.SpeakText("Kaji voice engine is ready.") },
+					TitleFunc: func() string { return locales.VoiceTestTTS(cx) },
+					Control: core.View{
+						Style: core.Style{Direction: core.Row, Gap: 6},
+						Children: []core.Node{
+							ui.Button{
+								TextFunc: func() string { return locales.VoiceTestTTS(cx) },
+								Icon:     lucide.Volume2,
+								Variant:  ui.ButtonOutline,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { app.SpeakText("Kaji voice engine is ready.") },
+							},
+							ui.Button{
+								TextFunc: func() string { return locales.VoiceStopAudio(cx) },
+								Variant:  ui.ButtonGhost,
+								Size:     ui.SizeSmall,
+								OnPress:  app.StopAudioPlayback,
+							},
+						},
 					},
 				},
 			},
 		},
 		ui.FormSection{
-			Title: "Custom Speech Endpoints (OpenAI / Local Whisper)",
+			Title: "OpenAI / Whisper",
 			Children: []core.Node{
 				ui.FormRow{
 					Title: "STT Endpoint",
@@ -226,16 +267,16 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 				ui.FormRow{
-					Title: "Voice",
+					TitleFunc: func() string { return locales.SettingsVoice(cx) },
 					Control: core.View{
 						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: voiceName.Get, OnChange: voiceName.Set, Placeholder: "alloy / nova / shimmer", Label: "Voice"}},
+						Children: []core.Node{ui.Input{Value: voiceName.Get, OnChange: voiceName.Set, Placeholder: "alloy / nova / shimmer", Label: locales.SettingsVoice(cx)}},
 					},
 				},
 				core.View{
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Padding: core.All(12)},
 					Children: []core.Node{
-						ui.Button{Text: "Save Speech Config", Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: saveSpeechCfg},
+						ui.Button{TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: saveSpeechCfg},
 					},
 				},
 			},
@@ -243,16 +284,64 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// settingsTunnelsAndHub manages Cloudflare Tunnel, Tailscale Funnel, Hub Hosts, Directory Sync, and Push Devices.
+// settingsTunnelsAndHub manages Cloudflare Tunnel, Tailscale Funnel, Hub Connected Hosts, Directory Sync, and Push Devices.
 func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	hostName := core.NewSignal(cx, "")
+	hostURL := core.NewSignal(cx, "")
 	syncSrc := core.NewSignal(cx, "")
 	syncDst := core.NewSignal(cx, "")
 	pushToken := core.NewSignal(cx, "")
 	pushEndpoint := core.NewSignal(cx, "")
 
+	addHubHost := func() {
+		cl := app.Client()
+		u := strings.TrimSpace(hostURL.GetUntracked())
+		n := strings.TrimSpace(hostName.GetUntracked())
+		if cl == nil || u == "" {
+			return
+		}
+		if n == "" {
+			n = u
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			defer cancel()
+			if _, err := cl.AddHubHost(ctx, protocol.ConnectedHost{Name: n, URL: u}); err != nil {
+				app.Scope.Post(func() { app.NotifyError(err.Error()) })
+				return
+			}
+			app.Scope.Post(func() {
+				hostName.Set("")
+				hostURL.Set("")
+				app.NotifyInfo(n)
+			})
+			app.RefreshTunnelsAndHub()
+		}()
+	}
+
+	probeHubHosts := func() {
+		cl := app.Client()
+		if cl == nil {
+			return
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			hosts, err := cl.ProbeHubHosts(ctx)
+			app.Scope.Post(func() {
+				if err != nil {
+					app.NotifyError(err.Error())
+					return
+				}
+				app.HubHosts.Set(hosts)
+			})
+		}()
+	}
+
 	return core.Group{
 		ui.FormSection{
-			Title: "HTTPS Tunnels (Cloudflare & Tailscale Funnel)",
+			TitleFunc: func() string { return locales.TunnelsTitle(cx) },
 			Children: []core.Node{
 				core.Each(app.Tunnels.Get, func(t protocol.TunnelStatus) string { return t.Provider },
 					func(cx *core.Scope, item func() protocol.TunnelStatus, _ func() int) core.Node {
@@ -264,12 +353,12 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 									return t.PublicURL
 								}
 								if t.Running {
-									return "Running (" + t.LocalAddr + ")"
+									return t.LocalAddr
 								}
 								if !t.Installed {
-									return "CLI binary not found on PATH"
+									return locales.SettingsProviderUnavailable(cx)
 								}
-								return "Stopped"
+								return locales.TunnelsSubtitle(cx)
 							},
 							Control: core.View{
 								Style: core.Style{Direction: core.Row, Gap: 6},
@@ -278,9 +367,9 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 										When: func() bool { return item().Running },
 										Then: func(cx *core.Scope) core.Node {
 											return ui.Button{
-												Text:    "Stop",
-												Variant: ui.ButtonOutline,
-												Size:    ui.SizeSmall,
+												TextFunc: func() string { return locales.TunnelsStop(cx) },
+												Variant:  ui.ButtonOutline,
+												Size:     ui.SizeSmall,
 												OnPress: func() {
 													cl := app.Client()
 													if cl == nil {
@@ -298,7 +387,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 										},
 										Else: func(cx *core.Scope) core.Node {
 											return ui.Button{
-												Text:     "Start",
+												TextFunc: func() string { return locales.TunnelsStart(cx) },
 												Variant:  ui.ButtonSecondary,
 												Size:     ui.SizeSmall,
 												Disabled: func() bool { return !item().Installed },
@@ -317,7 +406,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 																app.NotifyError(err.Error())
 																return
 															}
-															app.NotifyInfo("Tunnel active: " + st.PublicURL)
+															app.NotifyInfo(st.PublicURL)
 														})
 														app.RefreshTunnelsAndHub()
 													}()
@@ -331,28 +420,131 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 					}),
 			},
 		},
+
+		// Hub Connected Hosts CRUD + Probe
 		ui.FormSection{
-			Title: "Directory Sync",
+			TitleFunc: func() string { return locales.HubTitle(cx) },
 			Children: []core.Node{
 				ui.FormRow{
-					Title: "Source Directory",
+					TitleFunc: func() string { return locales.HubHostName(cx) },
 					Control: core.View{
-						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: syncSrc.Get, OnChange: syncSrc.Set, Placeholder: "/path/to/source", Label: "Source directory"}},
+						Style: core.Style{Width: core.Pt(240)},
+						Children: []core.Node{ui.Input{
+							TestID:          "hub-host-name-input",
+							Value:           hostName.Get,
+							OnChange:        hostName.Set,
+							PlaceholderFunc: func() string { return locales.HubHostName(cx) },
+							LabelFunc:       func() string { return locales.HubHostName(cx) },
+						}},
 					},
 				},
 				ui.FormRow{
-					Title: "Target Directory",
+					TitleFunc: func() string { return locales.HubHostURL(cx) },
+					Control: core.View{
+						Style: core.Style{Width: core.Pt(240)},
+						Children: []core.Node{ui.Input{
+							TestID:          "hub-host-url-input",
+							Value:           hostURL.Get,
+							OnChange:        hostURL.Set,
+							PlaceholderFunc: func() string { return locales.HubHostURL(cx) },
+							LabelFunc:       func() string { return locales.HubHostURL(cx) },
+						}},
+					},
+				},
+				core.View{
+					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8, Padding: core.All(12)},
+					Children: []core.Node{
+						ui.Button{
+							TestID:   "hub-probe-btn",
+							TextFunc: func() string { return locales.HubProbeAll(cx) },
+							Icon:     lucide.RefreshCw,
+							Variant:  ui.ButtonOutline,
+							Size:     ui.SizeSmall,
+							OnPress:  probeHubHosts,
+						},
+						ui.Button{
+							TestID:   "hub-add-host-btn",
+							TextFunc: func() string { return locales.HubAddHost(cx) },
+							Icon:     lucide.Plus,
+							Variant:  ui.ButtonPrimary,
+							Size:     ui.SizeSmall,
+							OnPress:  addHubHost,
+						},
+					},
+				},
+				core.Show{
+					When: func() bool { return len(app.HubHosts.Get()) == 0 },
+					Then: func(cx *core.Scope) core.Node {
+						return core.View{
+							Style:    core.Style{Padding: core.All(12)},
+							Children: []core.Node{ui.Textf(func() string { return locales.HubHostsEmpty(cx) }, 12, ui.Regular, colors.Muted)},
+						}
+					},
+					Else: func(cx *core.Scope) core.Node {
+						return core.Each(app.HubHosts.Get, func(h protocol.ConnectedHost) string { return h.ID },
+							func(cx *core.Scope, item func() protocol.ConnectedHost, _ func() int) core.Node {
+								return core.View{
+									TestID: "hub-host-row-" + item().Name,
+									Children: []core.Node{
+										ui.FormRow{
+											TitleFunc: func() string { return item().Name },
+											DetailFunc: func() string {
+												h := item()
+												if h.LatencyMs > 0 {
+													return fmt.Sprintf("%s · %dms", h.URL, h.LatencyMs)
+												}
+												return h.URL
+											},
+											Control: core.View{
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+												Children: []core.Node{
+													ui.Badge{TextFunc: func() string { return item().Status }},
+													ui.IconButton{
+														Icon:      lucide.Trash,
+														Size:      24,
+														LabelFunc: func() string { return locales.ActionDelete(cx) },
+														OnPress: func() {
+															cl := app.Client()
+															if cl == nil {
+																return
+															}
+															id := item().ID
+															go func() {
+																ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+																defer cancel()
+																_ = cl.RemoveHubHost(ctx, id)
+																app.RefreshTunnelsAndHub()
+															}()
+														},
+													},
+												},
+											},
+										},
+									},
+								}
+							})
+					},
+				},
+				// Directory Sync controls
+				ui.FormRow{
+					Title: "Source",
 					Control: core.View{
 						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: syncDst.Get, OnChange: syncDst.Set, Placeholder: "/path/to/target", Label: "Target directory"}},
+						Children: []core.Node{ui.Input{Value: syncSrc.Get, OnChange: syncSrc.Set, Placeholder: "/path/to/source", Label: "Source"}},
+					},
+				},
+				ui.FormRow{
+					Title: "Target",
+					Control: core.View{
+						Style:    core.Style{Width: core.Pt(240)},
+						Children: []core.Node{ui.Input{Value: syncDst.Get, OnChange: syncDst.Set, Placeholder: "/path/to/target", Label: "Target"}},
 					},
 				},
 				core.View{
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Padding: core.All(12)},
 					Children: []core.Node{
 						ui.Button{
-							Text:    "Sync Now",
+							Text:    "Sync",
 							Icon:    lucide.RefreshCw,
 							Variant: ui.ButtonSecondary,
 							Size:    ui.SizeSmall,
@@ -372,7 +564,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 											app.NotifyError(err.Error())
 											return
 										}
-										app.NotifyInfo(fmt.Sprintf("Synced %d copied, %d updated", len(res.Copied), len(res.Updated)))
+										app.NotifyInfo(fmt.Sprintf("%d copied, %d updated", len(res.Copied), len(res.Updated)))
 									})
 								}()
 							},
@@ -381,18 +573,20 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 		},
+
+		// Push Notifications & Registered Devices list
 		ui.FormSection{
-			Title: "Push Notifications & Webhooks",
+			TitleFunc: func() string { return locales.PushTitle(cx) },
 			Children: []core.Node{
 				ui.FormRow{
-					Title: "Device Token",
+					Title: "Token",
 					Control: core.View{
 						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: pushToken.Get, OnChange: pushToken.Set, Placeholder: "ExponentPushToken[...] or custom token", Label: "Push token"}},
+						Children: []core.Node{ui.Input{Value: pushToken.Get, OnChange: pushToken.Set, Placeholder: "ExponentPushToken[...]", Label: "Token"}},
 					},
 				},
 				ui.FormRow{
-					Title: "Webhook URL (optional)",
+					Title: "Webhook URL",
 					Control: core.View{
 						Style:    core.Style{Width: core.Pt(240)},
 						Children: []core.Node{ui.Input{Value: pushEndpoint.Get, OnChange: pushEndpoint.Set, Placeholder: "https://hooks.example.com/notify", Label: "Webhook URL"}},
@@ -402,9 +596,9 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8, Padding: core.All(12)},
 					Children: []core.Node{
 						ui.Button{
-							Text:    "Register Device",
-							Variant: ui.ButtonSecondary,
-							Size:    ui.SizeSmall,
+							TextFunc: func() string { return locales.ActionSave(cx) },
+							Variant:  ui.ButtonSecondary,
+							Size:     ui.SizeSmall,
 							OnPress: func() {
 								cl := app.Client()
 								tok := strings.TrimSpace(pushToken.GetUntracked())
@@ -422,17 +616,17 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 									app.Scope.Post(func() {
 										pushToken.Set("")
 										pushEndpoint.Set("")
-										app.NotifyInfo("Registered push device")
+										app.NotifyInfo(locales.ActionSave(cx))
 									})
 									app.RefreshTunnelsAndHub()
 								}()
 							},
 						},
 						ui.Button{
-							Text:    "Test Push",
-							Icon:    lucide.Bell,
-							Variant: ui.ButtonOutline,
-							Size:    ui.SizeSmall,
+							TextFunc: func() string { return locales.PushSendTest(cx) },
+							Icon:     lucide.Bell,
+							Variant:  ui.ButtonOutline,
+							Size:     ui.SizeSmall,
 							OnPress: func() {
 								cl := app.Client()
 								if cl == nil {
@@ -447,11 +641,47 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 											app.NotifyError(err.Error())
 											return
 										}
-										app.NotifyInfo(fmt.Sprintf("Delivered to %d device(s)", sent))
+										app.NotifyInfo(fmt.Sprintf("%d", sent))
 									})
 								}()
 							},
 						},
+					},
+				},
+				core.Show{
+					When: func() bool { return len(app.PushDevices.Get()) == 0 },
+					Then: func(cx *core.Scope) core.Node {
+						return core.View{
+							Style:    core.Style{Padding: core.All(12)},
+							Children: []core.Node{ui.Textf(func() string { return locales.PushDevicesEmpty(cx) }, 12, ui.Regular, colors.Muted)},
+						}
+					},
+					Else: func(cx *core.Scope) core.Node {
+						return core.Each(app.PushDevices.Get, func(d protocol.PushDevice) string { return d.Token },
+							func(cx *core.Scope, item func() protocol.PushDevice, _ func() int) core.Node {
+								return ui.FormRow{
+									TitleFunc:  func() string { return item().Token },
+									DetailFunc: func() string { return item().EndpointURL },
+									Control: ui.IconButton{
+										Icon:      lucide.Trash,
+										Size:      24,
+										LabelFunc: func() string { return locales.ActionDelete(cx) },
+										OnPress: func() {
+											cl := app.Client()
+											if cl == nil {
+												return
+											}
+											tok := item().Token
+											go func() {
+												ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+												defer cancel()
+												_ = cl.UnregisterPushDevice(ctx, tok)
+												app.RefreshTunnelsAndHub()
+											}()
+										},
+									},
+								}
+							})
 					},
 				},
 			},

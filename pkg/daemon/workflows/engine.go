@@ -14,29 +14,93 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/robfig/cron/v3"
 	"github.com/yldm/kaji/pkg/daemon/agent"
 	"github.com/yldm/kaji/pkg/daemon/store"
 	"github.com/yldm/kaji/pkg/protocol"
 	"go.yaml.in/yaml/v3"
 )
 
-// Engine compiles and executes Paseo/Kaji YAML workflows (agent, shell, condition, parallel, delay steps)
-// with {{var}} / ${{steps.<id>.output}} template interpolation and SQLite run persistence.
+// Engine compiles and executes Paseo/Kaji YAML workflows (agent, shell, condition, parallel, delay, gate steps)
+// with {{var}} / ${{steps.<id>.output}} template interpolation, cron triggers, and SQLite run persistence.
 type Engine struct {
 	store    *store.Store
 	agents   *agent.Manager
 	onUpdate func(protocol.WorkflowRun)
 
-	mu     sync.Mutex
-	active map[string]context.CancelFunc
+	mu       sync.Mutex
+	active   map[string]context.CancelFunc
+	gates    map[string]chan string
+	cron     *cron.Cron
+	cronJobs map[string]cron.EntryID
 }
 
 func NewEngine(st *store.Store, am *agent.Manager, onUpdate func(protocol.WorkflowRun)) *Engine {
-	return &Engine{
+	e := &Engine{
 		store:    st,
 		agents:   am,
 		onUpdate: onUpdate,
 		active:   make(map[string]context.CancelFunc),
+		gates:    make(map[string]chan string),
+		cron:     cron.New(),
+		cronJobs: make(map[string]cron.EntryID),
+	}
+	e.cron.Start()
+	e.ReloadCronTriggers()
+	return e
+}
+
+// Close stops workflow cron triggers and cancels active runs.
+func (e *Engine) Close() {
+	if e.cron != nil {
+		e.cron.Stop()
+	}
+	e.mu.Lock()
+	cancels := make([]context.CancelFunc, 0, len(e.active))
+	for _, fn := range e.active {
+		cancels = append(cancels, fn)
+	}
+	e.mu.Unlock()
+	for _, fn := range cancels {
+		fn()
+	}
+}
+
+// ReloadCronTriggers synchronizes all workflows with trigger: "cron:<expr>" into the cron scheduler.
+func (e *Engine) ReloadCronTriggers() {
+	if e.store == nil || e.cron == nil {
+		return
+	}
+	e.mu.Lock()
+	for wfID, entryID := range e.cronJobs {
+		e.cron.Remove(entryID)
+		delete(e.cronJobs, wfID)
+	}
+	e.mu.Unlock()
+
+	list, err := e.store.ListWorkflows()
+	if err != nil {
+		return
+	}
+	for _, wf := range list {
+		trig := strings.TrimSpace(wf.Trigger)
+		if !strings.HasPrefix(strings.ToLower(trig), "cron:") {
+			continue
+		}
+		expr := strings.TrimSpace(trig[5:])
+		if expr == "" {
+			continue
+		}
+		id := wf.ID
+		cwd := wf.Cwd
+		entryID, err := e.cron.AddFunc(expr, func() {
+			_, _ = e.Run(id, cwd, nil)
+		})
+		if err == nil {
+			e.mu.Lock()
+			e.cronJobs[id] = entryID
+			e.mu.Unlock()
+		}
 	}
 }
 
@@ -101,11 +165,19 @@ func (e *Engine) Save(wf protocol.WorkflowSpec) (protocol.WorkflowSpec, error) {
 	if strings.TrimSpace(wf.Name) == "" {
 		wf.Name = wf.ID
 	}
-	return e.store.SaveWorkflow(wf)
+	saved, err := e.store.SaveWorkflow(wf)
+	if err == nil {
+		e.ReloadCronTriggers()
+	}
+	return saved, err
 }
 
 func (e *Engine) Delete(id string) error {
-	return e.store.DeleteWorkflow(id)
+	err := e.store.DeleteWorkflow(id)
+	if err == nil {
+		e.ReloadCronTriggers()
+	}
+	return err
 }
 
 func (e *Engine) ListRuns(workflowID string, limit int) ([]protocol.WorkflowRun, error) {
@@ -176,10 +248,27 @@ func (e *Engine) Cancel(runID string) error {
 	return nil
 }
 
+// ResolveGate resolves a waiting human-approval gate step on a running workflow.
+func (e *Engine) ResolveGate(runID, choice string) error {
+	e.mu.Lock()
+	ch, ok := e.gates[runID]
+	e.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("workflow run %q has no pending gate", runID)
+	}
+	select {
+	case ch <- strings.TrimSpace(choice):
+		return nil
+	default:
+		return fmt.Errorf("workflow run %q gate already resolved", runID)
+	}
+}
+
 func (e *Engine) executeRun(ctx context.Context, wf protocol.WorkflowSpec, run protocol.WorkflowRun) {
 	defer func() {
 		e.mu.Lock()
 		delete(e.active, run.ID)
+		delete(e.gates, run.ID)
 		e.mu.Unlock()
 	}()
 
@@ -199,6 +288,20 @@ func (e *Engine) executeRun(ctx context.Context, wf protocol.WorkflowSpec, run p
 			runErr = ctx.Err()
 			break
 		}
+		if step.Kind == "gate" {
+			stepRes, err := e.runGateStep(ctx, &run, i, step, outputs, exitCodes, persist)
+			run.Steps[i] = stepRes
+			run.PendingGate = nil
+			run.Status = "running"
+			outputs[step.ID] = stepRes.Output
+			exitCodes[step.ID] = stepRes.ExitCode
+			persist()
+			if err != nil {
+				runErr = err
+				break
+			}
+			continue
+		}
 		stepRes, err := e.runStep(ctx, run.Cwd, step, run.Variables, outputs, exitCodes)
 		run.Steps[i] = stepRes
 		outputs[step.ID] = stepRes.Output
@@ -212,6 +315,7 @@ func (e *Engine) executeRun(ctx context.Context, wf protocol.WorkflowSpec, run p
 
 	now := time.Now().UTC()
 	run.FinishedAt = &now
+	run.PendingGate = nil
 	switch {
 	case errors.Is(runErr, context.Canceled):
 		run.Status = "canceled"
@@ -222,6 +326,81 @@ func (e *Engine) executeRun(ctx context.Context, wf protocol.WorkflowSpec, run p
 		run.Status = "completed"
 	}
 	persist()
+}
+
+func (e *Engine) runGateStep(
+	ctx context.Context,
+	run *protocol.WorkflowRun,
+	stepIdx int,
+	step protocol.WorkflowStep,
+	outputs map[string]string,
+	exitCodes map[string]int,
+	persist func(),
+) (protocol.WorkflowStepRun, error) {
+	choices := step.Choices
+	if len(choices) == 0 {
+		choices = []string{"Approve", "Reject"}
+	}
+	prompt := interpolate(step.Prompt, run.Variables, outputs, exitCodes)
+	if prompt == "" {
+		prompt = "Approve step: " + step.Name
+	}
+	sr := protocol.WorkflowStepRun{
+		StepID:    step.ID,
+		Name:      step.Name,
+		Kind:      "gate",
+		Status:    "waiting",
+		StartedAt: time.Now().UTC(),
+	}
+	run.Steps[stepIdx] = sr
+	run.Status = "waiting_gate"
+	run.PendingGate = &protocol.WorkflowGateState{
+		StepID:  step.ID,
+		Prompt:  prompt,
+		Choices: choices,
+	}
+
+	ch := make(chan string, 1)
+	e.mu.Lock()
+	e.gates[run.ID] = ch
+	e.mu.Unlock()
+	defer func() {
+		e.mu.Lock()
+		delete(e.gates, run.ID)
+		e.mu.Unlock()
+	}()
+	persist()
+
+	stepCtx := ctx
+	var cancel context.CancelFunc
+	if step.TimeoutS > 0 {
+		stepCtx, cancel = context.WithTimeout(ctx, time.Duration(step.TimeoutS)*time.Second)
+		defer cancel()
+	}
+
+	select {
+	case choice := <-ch:
+		now := time.Now().UTC()
+		sr.FinishedAt = &now
+		sr.Output = choice
+		low := strings.ToLower(choice)
+		if low == "reject" || low == "deny" || low == "cancel" || low == "abort" {
+			sr.Status = "failed"
+			sr.Error = "rejected at gate: " + choice
+			sr.ExitCode = 1
+			return sr, errors.New(sr.Error)
+		}
+		sr.Status = "completed"
+		sr.ExitCode = 0
+		return sr, nil
+	case <-stepCtx.Done():
+		now := time.Now().UTC()
+		sr.FinishedAt = &now
+		sr.Status = "failed"
+		sr.Error = stepCtx.Err().Error()
+		sr.ExitCode = 1
+		return sr, stepCtx.Err()
+	}
 }
 
 func (e *Engine) runStep(

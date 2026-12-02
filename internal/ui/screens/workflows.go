@@ -12,6 +12,7 @@ import (
 	uieditor "github.com/nsgo-dev/nsgo/ui/editor"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/theme"
+	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -31,7 +32,26 @@ steps:
     prompt: "Summarize this build output: {{steps.test.output}}"
 `
 
-// WorkflowsScreen provides a full YAML workflow authoring studio, one-click runner, and live run history.
+const gateWorkflowYAML = `name: Release with Human Approval
+description: Verify build, pause for human approval gate, then finalize release.
+trigger: manual
+steps:
+  - id: check
+    name: Build Check
+    kind: shell
+    command: echo "build-ok"
+  - id: approval
+    name: Release Gate
+    kind: gate
+    prompt: "Build result is '{{steps.check.output}}'. Proceed with release?"
+    choices: ["Approve", "Reject"]
+  - id: release
+    name: Finalize Release
+    kind: shell
+    command: echo "Released after {{steps.approval.output}}"
+`
+
+// WorkflowsScreen provides a full YAML workflow authoring studio, one-click runner, interactive approval gates, and live run history.
 func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	yamlDraft := core.NewSignal(cx, starterWorkflowYAML)
@@ -57,7 +77,7 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 					return
 				}
 				showEditor.Set(false)
-				app.NotifyInfo("Saved workflow: " + wf.Name)
+				app.NotifyInfo(wf.Name)
 			})
 			app.RefreshWorkflows()
 		}()
@@ -82,8 +102,21 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 					return
 				}
 				app.UpsertWorkflowRun(run)
-				app.NotifyInfo("Started workflow run " + run.ID)
 			})
+		}()
+	}
+
+	resolveGate := func(runID, choice string) {
+		cl := app.Client()
+		if cl == nil {
+			return
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := cl.ResolveWorkflowGate(ctx, runID, choice); err != nil {
+				app.Scope.Post(func() { app.NotifyError(err.Error()) })
+			}
 		}()
 	}
 
@@ -91,14 +124,32 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 		TestID: "screen-workflows",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			screenHeader(cx, app, lucide.Workflow, func() string { return "Workflows" },
-				ui.Button{
-					TestID:  "workflow-new-btn",
-					Text:    "New YAML Workflow",
-					Icon:    lucide.Plus,
-					Variant: ui.ButtonPrimary,
-					Size:    ui.SizeSmall,
-					OnPress: func() { showEditor.Update(func(v bool) bool { return !v }) },
+			screenHeader(cx, app, lucide.Workflow, func() string { return locales.WorkflowsTitle(cx) },
+				core.View{
+					Style: core.Style{Direction: core.Row, Gap: 6},
+					Children: []core.Node{
+						ui.Button{
+							TestID:   "workflow-gate-sample-btn",
+							TextFunc: func() string { return locales.WorkflowsNewGateSample(cx) },
+							Variant:  ui.ButtonOutline,
+							Size:     ui.SizeSmall,
+							OnPress: func() {
+								yamlDraft.Set(gateWorkflowYAML)
+								showEditor.Set(true)
+							},
+						},
+						ui.Button{
+							TestID:   "workflow-new-btn",
+							TextFunc: func() string { return locales.WorkflowsNewSample(cx) },
+							Icon:     lucide.Plus,
+							Variant:  ui.ButtonPrimary,
+							Size:     ui.SizeSmall,
+							OnPress: func() {
+								yamlDraft.Set(starterWorkflowYAML)
+								showEditor.Update(func(v bool) bool { return !v })
+							},
+						},
+					},
 				}),
 			core.Scroll{
 				Style: core.Style{FlexGrow: 1},
@@ -109,12 +160,13 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(800), Gap: 20},
 								Children: []core.Node{
+									ui.Textf(func() string { return locales.WorkflowsSubtitle(cx) }, 12.5, ui.Regular, colors.Muted),
 									// YAML Authoring Editor
 									core.Show{
 										When: showEditor.Get,
 										Then: func(cx *core.Scope) core.Node {
 											return ui.FormSection{
-												Title: "YAML Workflow Editor",
+												TitleFunc: func() string { return locales.WorkflowsEditorTitle(cx) },
 												Children: []core.Node{
 													core.View{
 														Style: core.Style{Padding: core.All(12), Gap: 10},
@@ -130,7 +182,7 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																		Value:    yamlDraft.Get,
 																		OnChange: yamlDraft.Set,
 																		Language: "yaml",
-																		Label:    "Workflow YAML",
+																		Label:    locales.WorkflowsEditorTitle(cx),
 																		Style:    core.Style{FlexGrow: 1},
 																	},
 																},
@@ -139,18 +191,18 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
 																Children: []core.Node{
 																	ui.Button{
-																		Text:    "Cancel",
-																		Variant: ui.ButtonGhost,
-																		Size:    ui.SizeSmall,
-																		OnPress: func() { showEditor.Set(false) },
+																		TextFunc: func() string { return locales.ActionCancel(cx) },
+																		Variant:  ui.ButtonGhost,
+																		Size:     ui.SizeSmall,
+																		OnPress:  func() { showEditor.Set(false) },
 																	},
 																	ui.Button{
-																		TestID:  "workflow-save-btn",
-																		Text:    "Save Workflow",
-																		Icon:    lucide.Save,
-																		Variant: ui.ButtonPrimary,
-																		Size:    ui.SizeSmall,
-																		OnPress: saveWorkflow,
+																		TestID:   "workflow-save-btn",
+																		TextFunc: func() string { return locales.WorkflowsSave(cx) },
+																		Icon:     lucide.Save,
+																		Variant:  ui.ButtonPrimary,
+																		Size:     ui.SizeSmall,
+																		OnPress:  saveWorkflow,
 																	},
 																},
 															},
@@ -163,7 +215,7 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 
 									// Saved Workflows List
 									ui.FormSection{
-										Title: "Saved Workflows",
+										TitleFunc: func() string { return locales.WorkflowsSaved(cx) },
 										Children: []core.Node{
 											core.Show{
 												When: func() bool { return len(app.Workflows.Get()) == 0 },
@@ -171,12 +223,12 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 													return core.View{
 														Style: core.Style{Padding: core.All(20), AlignItems: core.AlignCenter, Gap: 8},
 														Children: []core.Node{
-															ui.Text("No YAML workflows yet. Create multi-step agent + shell pipelines.", 13, ui.Regular, colors.Muted),
+															ui.Textf(func() string { return locales.WorkflowsEmpty(cx) }, 13, ui.Regular, colors.Muted),
 															ui.Button{
-																Text:    "Create Starter Workflow",
-																Variant: ui.ButtonSecondary,
-																Size:    ui.SizeSmall,
-																OnPress: func() { showEditor.Set(true) },
+																TextFunc: func() string { return locales.WorkflowsNewSample(cx) },
+																Variant:  ui.ButtonSecondary,
+																Size:     ui.SizeSmall,
+																OnPress:  func() { showEditor.Set(true) },
 															},
 														},
 													}
@@ -189,23 +241,27 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																TitleFunc: func() string { return item().Name },
 																DetailFunc: func() string {
 																	w := item()
-																	return fmt.Sprintf("%d steps · %s", len(w.Steps), w.Description)
+																	trig := w.Trigger
+																	if trig == "" {
+																		trig = "manual"
+																	}
+																	return fmt.Sprintf("%d steps · %s · %s", len(w.Steps), trig, w.Description)
 																},
 																Control: core.View{
 																	Style: core.Style{Direction: core.Row, Gap: 6},
 																	Children: []core.Node{
 																		ui.Button{
-																			TestID:  "wf-run-" + wf.ID,
-																			Text:    "Run",
-																			Icon:    lucide.Play,
-																			Variant: ui.ButtonPrimary,
-																			Size:    ui.SizeSmall,
-																			OnPress: func() { runWorkflow(wf.ID) },
+																			TestID:   "wf-run-" + wf.ID,
+																			TextFunc: func() string { return locales.WorkflowsRunNow(cx) },
+																			Icon:     lucide.Play,
+																			Variant:  ui.ButtonPrimary,
+																			Size:     ui.SizeSmall,
+																			OnPress:  func() { runWorkflow(wf.ID) },
 																		},
 																		ui.IconButton{
-																			Icon:  lucide.Pencil,
-																			Size:  26,
-																			Label: "Edit YAML",
+																			Icon:      lucide.Pencil,
+																			Size:      26,
+																			LabelFunc: func() string { return locales.WorkflowsEditorTitle(cx) },
 																			OnPress: func() {
 																				if item().YAMLSource != "" {
 																					yamlDraft.Set(item().YAMLSource)
@@ -214,9 +270,9 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																			},
 																		},
 																		ui.IconButton{
-																			Icon:  lucide.Trash,
-																			Size:  26,
-																			Label: "Delete workflow",
+																			Icon:      lucide.Trash,
+																			Size:      26,
+																			LabelFunc: func() string { return locales.ActionDelete(cx) },
 																			OnPress: func() {
 																				cl := app.Client()
 																				if cl == nil {
@@ -240,29 +296,111 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 										},
 									},
 
-									// Execution Runs History
+									// Execution Runs History (with live human approval gate controls!)
 									core.Show{
 										When: func() bool { return len(app.WorkflowRuns.Get()) > 0 },
 										Then: func(cx *core.Scope) core.Node {
 											return ui.FormSection{
-												Title: "Recent Runs",
+												TitleFunc: func() string { return locales.WorkflowsRunsTitle(cx) },
 												Children: []core.Node{
 													core.Each(app.WorkflowRuns.Get, func(r protocol.WorkflowRun) string { return r.ID },
 														func(cx *core.Scope, item func() protocol.WorkflowRun, _ func() int) core.Node {
 															return core.View{
-																Style: core.Style{Padding: core.All(12), Borders: core.Edges{Bottom: 1}, Gap: 6},
+																Style: core.Style{Padding: core.All(12), Borders: core.Edges{Bottom: 1}, Gap: 8},
 																StyleFunc: func() core.Style {
 																	return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 																},
 																Children: []core.Node{
 																	core.View{
-																		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
+																		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 																		Children: []core.Node{
 																			ui.Textf(func() string {
 																				r := item()
 																				return fmt.Sprintf("%s · %s", r.Name, r.StartedAt.Format("15:04:05"))
 																			}, 13, ui.Medium, colors.Text),
-																			ui.Badge{TextFunc: func() string { return item().Status }},
+																			core.View{
+																				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+																				Children: []core.Node{
+																					ui.Badge{TextFunc: func() string { return item().Status }},
+																					core.Show{
+																						When: func() bool {
+																							st := item().Status
+																							return st == "running" || st == "waiting_gate"
+																						},
+																						Then: func(cx *core.Scope) core.Node {
+																							return ui.Button{
+																								TextFunc: func() string { return locales.WorkflowsCancel(cx) },
+																								Variant:  ui.ButtonGhost,
+																								Size:     ui.SizeSmall,
+																								OnPress: func() {
+																									cl := app.Client()
+																									if cl == nil {
+																										return
+																									}
+																									runID := item().ID
+																									go func() {
+																										ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+																										defer cancel()
+																										_ = cl.CancelWorkflowRun(ctx, runID)
+																									}()
+																								},
+																							}
+																						},
+																					},
+																				},
+																			},
+																		},
+																	},
+																	// Pending human approval gate prompt + choice buttons
+																	core.Show{
+																		When: func() bool { return item().PendingGate != nil },
+																		Then: func(cx *core.Scope) core.Node {
+																			return core.View{
+																				TestID: "workflow-gate-card",
+																				Style: core.Style{
+																					Padding:      core.All(10),
+																					CornerRadius: 8,
+																					BorderWidth:  1,
+																					Gap:          8,
+																				},
+																				StyleFunc: func() core.Style {
+																					return core.Style{Background: colors.Inset(), BorderColor: theme.StatusWarning(cx.Dark())}
+																				},
+																				Children: []core.Node{
+																					ui.Textf(func() string {
+																						if g := item().PendingGate; g != nil {
+																							return locales.WorkflowsGateWaiting(cx) + ": " + g.Prompt
+																						}
+																						return ""
+																					}, 12.5, ui.Medium, colors.Text),
+																					core.View{
+																						Style: core.Style{Direction: core.Row, Gap: 8},
+																						Children: []core.Node{
+																							core.Each(func() []string {
+																								if g := item().PendingGate; g != nil {
+																									return g.Choices
+																								}
+																								return nil
+																							}, func(c string) string { return c },
+																								func(cx *core.Scope, cFn func() string, _ func() int) core.Node {
+																									choice := cFn()
+																									variant := ui.ButtonPrimary
+																									low := strings.ToLower(choice)
+																									if low == "reject" || low == "deny" || low == "cancel" {
+																										variant = ui.ButtonOutline
+																									}
+																									return ui.Button{
+																										TestID:  "wf-gate-choice-" + strings.ToLower(choice),
+																										Text:    choice,
+																										Variant: variant,
+																										Size:    ui.SizeSmall,
+																										OnPress: func() { resolveGate(item().ID, choice) },
+																									}
+																								}),
+																						},
+																					},
+																				},
+																			}
 																		},
 																	},
 																	core.Each(func() []protocol.WorkflowStepRun { return item().Steps },
@@ -279,7 +417,7 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																								return core.Style{Background: theme.DotSuccess(cx.Dark())}
 																							case "failed":
 																								return core.Style{Background: theme.DotDanger(cx.Dark())}
-																							case "running":
+																							case "running", "waiting":
 																								return core.Style{Background: theme.DotRunning(cx.Dark())}
 																							default:
 																								return core.Style{Background: colors.Faint()}

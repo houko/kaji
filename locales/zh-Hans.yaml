@@ -398,3 +398,155 @@ gitNewBranch:
   message: 新建分支
 actionDelete:
   message: 删除
+navWorkflows:
+  message: 工作流
+navUsage:
+  message: 用量
+settingsProfiles:
+  message: 配置与技能
+settingsTunnelsHub:
+  message: 隧道与多机互联
+settingsUpdatesTitle:
+  message: 软件更新
+settingsCheckUpdates:
+  message: 检查更新
+settingsUpToDate:
+  message: 当前版本 Kaji v0.1.0
+usageTitle:
+  message: 用量与配额
+usageSubtitle:
+  message: 实时查看各已启用用量源的限额窗口、计费池与本地守护进程 Token/费用汇总。
+usageRefresh:
+  message: 刷新
+usageTotalSessions:
+  message: 总会话数
+usageTotalTokens:
+  message: 总 Token 数
+usageRecordedSpend:
+  message: 已记录费用
+usageNoSources:
+  message: 尚未启用用量源，请在“插件”中开启用量源插件。
+workflowsTitle:
+  message: 工作流工作室
+workflowsSubtitle:
+  message: 编写并运行声明式 YAML 多步骤流水线（agent、shell、condition、parallel、delay、gate 人工审批与 cron 定时触发）。
+workflowsSaved:
+  message: 已保存工作流
+workflowsEmpty:
+  message: 暂无已保存工作流，请加载示例或在右侧编写 YAML。
+workflowsNewSample:
+  message: 示例 YAML
+workflowsNewGateSample:
+  message: 审批门控示例
+workflowsEditorTitle:
+  message: YAML 工作流编辑器
+workflowsSave:
+  message: 保存 YAML
+workflowsRunsTitle:
+  message: 运行历史
+workflowsRunsEmpty:
+  message: 暂无运行记录。
+workflowsRunNow:
+  message: 运行
+workflowsCancel:
+  message: 取消
+workflowsGateWaiting:
+  message: 等待人工审批
+profilesTitle:
+  message: 智能体配置方案
+profilesSubtitle:
+  message: 保存可复用的提供商、模型、模式、思考强度与系统提示词预设。
+profilesNewTitle:
+  message: 新建配置方案
+profilesNamePlaceholder:
+  message: 配置名称（如 Go 代码审查员）
+profilesPromptPlaceholder:
+  message: 系统提示词指令…
+profilesApply:
+  message: 应用
+skillsTitle:
+  message: 已发现技能
+skillsSubtitle:
+  message: 从当前工作区、~/.claude/skills、~/.codex/skills 及内置目录加载的 SKILL.md 技能。
+skillsEmpty:
+  message: 当前工作区未发现技能。
+voiceTitle:
+  message: 语音、听写与双工对话
+voiceSubtitle:
+  message: 配置实时听写（系统原生语音识别或麦克风 + Whisper STT）及语音合成播放。
+voiceModeToggle:
+  message: 双工语音模式（听写自动发送并朗读回复）
+voiceServerSTTToggle:
+  message: 优先使用麦克风 + 服务端 Whisper STT
+voiceTestTTS:
+  message: 测试朗读
+voiceStopAudio:
+  message: 停止播放
+tunnelsTitle:
+  message: 网络隧道
+tunnelsSubtitle:
+  message: 通过 Cloudflare Tunnel 或 Tailscale Funnel 将本地 Kaji 守护进程暴露为 HTTPS。
+tunnelsStart:
+  message: 启动隧道
+tunnelsStop:
+  message: 停止隧道
+hubTitle:
+  message: 多机互联与目录同步
+hubSubtitle:
+  message: 注册远程 Kaji 守护进程，监控在线状态与延迟并同步工作目录。
+hubAddHost:
+  message: 添加主机
+hubProbeAll:
+  message: 全部探测
+hubHostName:
+  message: 主机名称（如 Mac Studio）
+hubHostURL:
+  message: 守护进程地址（如 http://100.64.0.2:6767）
+hubHostsEmpty:
+  message: 暂未注册远程主机。
+pushTitle:
+  message: 推送通知
+pushSubtitle:
+  message: 管理已注册的移动端 Expo/Webhook 推送设备并发送测试通知。
+pushSendTest:
+  message: 发送测试推送
+pushDevicesEmpty:
+  message: 暂未注册推送设备。
+pluginsSettingsTitle:
+  message: 插件设置
+pluginsBinaryPath:
+  message: 自定义可执行文件路径（可选）
+searchChatsTitle:
+  message: 全局对话搜索
+searchChatsPlaceholder:
+  message: 搜索全部工作区与对话历史…
+searchChatsEmpty:
+  message: 输入关键词以搜索历史对话。
+labelsTitle:
+  message: 工作区标签
+labelsNewPlaceholder:
+  message: 新标签名称…
+labelsAssignCurrent:
+  message: 为当前工作区分配标签
+gitOpenPRs:
+  message: 打开的 Pull Requests
+gitNoOpenPRs:
+  message: 暂无打开的 Pull Request。
+gitLoadPRs:
+  message: 刷新 PR
+browserNewTab:
+  message: 新标签页
+editorFindPlaceholder:
+  message: 在文件中查找…
+editorReplacePlaceholder:
+  message: 替换为…
+editorReplace:
+  message: 替换
+editorReplaceAll:
+  message: 全部替换
+trayShowWindow:
+  message: 显示 Kaji 主窗口
+trayQuit:
+  message: 退出 Kaji
+profilePickerLabel:
+  message: 配置

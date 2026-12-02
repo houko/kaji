@@ -3,6 +3,7 @@
 package usage
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -17,26 +18,73 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// Service collects real provider quota/credit snapshots across enabled usage sources
-// (Claude, Codex, Cursor, OpenCode, Kimi, Grok, MiniMax, OpenRouter, ZAI) plus local daemon token/cost totals.
+// Endpoints holds configurable upstream API URLs (overridable in unit tests).
+type Endpoints struct {
+	Claude     string
+	Codex      string
+	Cursor     string
+	Kimi       string
+	OpenCodeGo string
+	OpenRouter string
+	Grok       string
+	MiniMax    string
+	ZAI        string
+}
+
+func defaultEndpoints() Endpoints {
+	return Endpoints{
+		Claude:     "https://api.anthropic.com/api/oauth/usage",
+		Codex:      "https://chatgpt.com/backend-api/wham/usage",
+		Cursor:     "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage",
+		Kimi:       "https://api.kimi.com/coding/v1/usages",
+		OpenCodeGo: "https://opencode.ai/zen/go/v1/usage",
+		OpenRouter: "https://openrouter.ai/api/v1/key",
+		Grok:       "https://cli-chat-proxy.grok.com/v1/billing?format=credits",
+		MiniMax:    "https://api.minimax.io/v1/api/openplatform/coding_plan/remains",
+		ZAI:        "https://api.z.ai/api/biz/subscription/list",
+	}
+}
+
+// Service collects real provider quota/credit snapshots across all enabled usage sources
+// (Claude, Codex, Cursor, OpenCode Go, Kimi, Grok, MiniMax, OpenRouter, ZAI) plus local daemon token/cost totals.
 type Service struct {
-	store    *store.Store
-	mu       sync.Mutex
-	cached   []protocol.UsageSnapshot
-	cachedAt time.Time
-	cacheTTL time.Duration
-	httpCli  *http.Client
+	store        *store.Store
+	pluginFilter func(pluginID string) bool
+	endpoints    Endpoints
+	mu           sync.Mutex
+	cached       []protocol.UsageSnapshot
+	cachedAt     time.Time
+	cacheTTL     time.Duration
+	httpCli      *http.Client
 }
 
 func NewService(st *store.Store) *Service {
 	return &Service{
-		store:    st,
-		cacheTTL: 2 * time.Minute,
-		httpCli:  &http.Client{Timeout: 6 * time.Second},
+		store:     st,
+		endpoints: defaultEndpoints(),
+		cacheTTL:  2 * time.Minute,
+		httpCli:   &http.Client{Timeout: 5 * time.Second},
 	}
 }
 
-// Snapshot returns cached or freshly collected UsageSnapshots for all usage sources.
+// SetPluginFilter configures a callback that checks whether a given usage-source plugin ID is enabled.
+func (s *Service) SetPluginFilter(fn func(pluginID string) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pluginFilter = fn
+}
+
+func (s *Service) isSourceEnabled(pluginID string) bool {
+	s.mu.Lock()
+	fn := s.pluginFilter
+	s.mu.Unlock()
+	if fn == nil {
+		return true
+	}
+	return fn(pluginID)
+}
+
+// Snapshot returns cached or freshly collected UsageSnapshots in parallel across enabled usage sources.
 func (s *Service) Snapshot(ctx context.Context, forceRefresh bool) []protocol.UsageSnapshot {
 	s.mu.Lock()
 	if !forceRefresh && len(s.cached) > 0 && time.Since(s.cachedAt) < s.cacheTTL {
@@ -48,17 +96,43 @@ func (s *Service) Snapshot(ctx context.Context, forceRefresh bool) []protocol.Us
 
 	localByProv := s.aggregateLocalAgentUsage()
 
-	var out []protocol.UsageSnapshot
-	out = append(out, s.probeClaude(ctx, localByProv["claude"]))
-	out = append(out, s.probeCodex(ctx, localByProv["codex"]))
-	out = append(out, s.probeOpenRouter(ctx, localByProv["openrouter"]))
-	out = append(out, s.probeEnvProvider("cursor", "Cursor", []string{"CURSOR_ACCESS_TOKEN", "CURSOR_TOKEN"}, localByProv["cursor"]))
-	out = append(out, s.probeEnvProvider("kimi", "Kimi", []string{"KIMI_API_KEY", "KIMI_TOKEN"}, localByProv["kimi"]))
-	out = append(out, s.probeEnvProvider("opencode", "OpenCode Go", []string{"OPENCODE_API_KEY"}, localByProv["opencode"]))
-	out = append(out, s.probeEnvProvider("grok", "Grok", []string{"GROK_API_KEY", "XAI_API_KEY"}, localByProv["grok"]))
-	out = append(out, s.probeEnvProvider("minimax", "MiniMax", []string{"MINIMAX_API_KEY"}, localByProv["minimax"]))
-	out = append(out, s.probeEnvProvider("zai", "ZAI / GLM", []string{"ZAI_API_KEY", "Z_AI_API_KEY", "GLM_API_KEY"}, localByProv["zai"]))
+	type collector struct {
+		pluginID string
+		fn       func(context.Context) protocol.UsageSnapshot
+	}
+	collectors := []collector{
+		{"claude-usage-source", func(c context.Context) protocol.UsageSnapshot { return s.probeClaude(c, localByProv["claude"]) }},
+		{"codex-usage-source", func(c context.Context) protocol.UsageSnapshot { return s.probeCodex(c, localByProv["codex"]) }},
+		{"cursor-usage-source", func(c context.Context) protocol.UsageSnapshot { return s.probeCursor(c, localByProv["cursor"]) }},
+		{"kimi-usage-source", func(c context.Context) protocol.UsageSnapshot { return s.probeKimi(c, localByProv["kimi"]) }},
+		{"opencode-go-usage-source", func(c context.Context) protocol.UsageSnapshot { return s.probeOpenCodeGo(c, localByProv["opencode"]) }},
+		{"openrouter-host-usage-source", func(c context.Context) protocol.UsageSnapshot { return s.probeOpenRouter(c, localByProv["openrouter"]) }},
+		{"grok-usage-source", func(c context.Context) protocol.UsageSnapshot { return s.probeGrok(c, localByProv["grok"]) }},
+		{"minimax-usage-source", func(c context.Context) protocol.UsageSnapshot { return s.probeMiniMax(c, localByProv["minimax"]) }},
+		{"zai-usage-source", func(c context.Context) protocol.UsageSnapshot { return s.probeZAI(c, localByProv["zai"]) }},
+	}
 
+	var active []collector
+	for _, col := range collectors {
+		if s.isSourceEnabled(col.pluginID) {
+			active = append(active, col)
+		}
+	}
+
+	results := make([]protocol.UsageSnapshot, len(active))
+	var wg sync.WaitGroup
+	for i, col := range active {
+		wg.Add(1)
+		go func(idx int, fn func(context.Context) protocol.UsageSnapshot) {
+			defer wg.Done()
+			pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			results[idx] = fn(pctx)
+		}(i, col.fn)
+	}
+	wg.Wait()
+
+	out := results
 	if demoAgg, ok := localByProv["demo"]; ok && demoAgg.sessions > 0 {
 		out = append(out, protocol.UsageSnapshot{
 			Provider:    "demo",
@@ -114,10 +188,10 @@ func (s *Service) aggregateLocalAgentUsage() map[string]localAgg {
 	return res
 }
 
-func (s *Service) probeClaude(ctx context.Context, agg localAgg) protocol.UsageSnapshot {
-	snap := protocol.UsageSnapshot{
-		Provider:    "claude",
-		Label:       "Claude Code",
+func baseSnap(id, label string, agg localAgg) protocol.UsageSnapshot {
+	return protocol.UsageSnapshot{
+		Provider:    id,
+		Label:       label,
 		Status:      "unavailable",
 		InputTokens: agg.inTok,
 		OutputToken: agg.outTok,
@@ -125,33 +199,39 @@ func (s *Service) probeClaude(ctx context.Context, agg localAgg) protocol.UsageS
 		Sessions:    agg.sessions,
 		FetchedAt:   time.Now().UTC(),
 	}
+}
+
+func (s *Service) probeClaude(ctx context.Context, agg localAgg) protocol.UsageSnapshot {
+	snap := baseSnap("claude", "Claude Code", agg)
+	var credBytes []byte
 	home, _ := os.UserHomeDir()
-	credPath := filepath.Join(home, ".claude", ".credentials.json")
-	b, err := os.ReadFile(credPath)
-	if err != nil {
-		if agg.sessions > 0 {
-			snap.Status = "ok"
-			snap.Plan = "Local history"
-			snap.Metrics = localMetrics(agg)
-		} else {
-			snap.Error = "No ~/.claude/.credentials.json found"
-		}
-		return snap
+	if b, err := os.ReadFile(filepath.Join(home, ".claude", ".credentials.json")); err == nil && len(b) > 0 {
+		credBytes = b
 	}
+	if len(credBytes) == 0 {
+		if kc := readMacOSKeychain(ctx, "Claude Code-credentials", ""); kc != "" {
+			credBytes = []byte(kc)
+		}
+	}
+	if len(credBytes) == 0 {
+		return fallbackLocal(snap, agg, "No Claude Code OAuth credentials found")
+	}
+
 	var cred struct {
 		ClaudeAiOauth struct {
 			AccessToken      string `json:"accessToken"`
 			SubscriptionType string `json:"subscriptionType"`
+			RateLimitTier    string `json:"rateLimitTier"`
 		} `json:"claudeAiOauth"`
 	}
-	if json.Unmarshal(b, &cred) != nil || cred.ClaudeAiOauth.AccessToken == "" {
-		snap.Status = "ok"
-		snap.Plan = "Configured"
-		snap.Metrics = localMetrics(agg)
-		return snap
+	if json.Unmarshal(credBytes, &cred) != nil || cred.ClaudeAiOauth.AccessToken == "" {
+		return fallbackLocal(snap, agg, "Invalid Claude credentials")
 	}
-	snap.Plan = cred.ClaudeAiOauth.SubscriptionType
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.anthropic.com/api/oauth/usage", nil)
+	if cred.ClaudeAiOauth.SubscriptionType != "" {
+		snap.Plan = strings.ToUpper(cred.ClaudeAiOauth.SubscriptionType[:1]) + cred.ClaudeAiOauth.SubscriptionType[1:]
+	}
+
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.Claude, nil)
 	req.Header.Set("Authorization", "Bearer "+cred.ClaudeAiOauth.AccessToken)
 	req.Header.Set("anthropic-beta", "oauth-2025-04-20")
 	resp, err := s.httpCli.Do(req)
@@ -199,53 +279,339 @@ func (s *Service) probeClaude(ctx context.Context, agg localAgg) protocol.UsageS
 }
 
 func (s *Service) probeCodex(ctx context.Context, agg localAgg) protocol.UsageSnapshot {
-	snap := protocol.UsageSnapshot{
-		Provider:    "codex",
-		Label:       "OpenAI Codex",
-		Status:      "unavailable",
-		InputTokens: agg.inTok,
-		OutputToken: agg.outTok,
-		CostUSD:     agg.cost,
-		Sessions:    agg.sessions,
-		FetchedAt:   time.Now().UTC(),
-	}
+	snap := baseSnap("codex", "OpenAI Codex", agg)
 	codexHome := os.Getenv("CODEX_HOME")
 	if codexHome == "" {
 		home, _ := os.UserHomeDir()
 		codexHome = filepath.Join(home, ".codex")
 	}
-	if _, err := os.Stat(filepath.Join(codexHome, "auth.json")); err == nil || os.Getenv("OPENAI_API_KEY") != "" {
+	b, err := os.ReadFile(filepath.Join(codexHome, "auth.json"))
+	if err != nil {
+		if os.Getenv("OPENAI_API_KEY") != "" {
+			snap.Status = "ok"
+			snap.Plan = "OPENAI_API_KEY"
+			snap.Metrics = localMetrics(agg)
+			return snap
+		}
+		return fallbackLocal(snap, agg, "No Codex credentials found")
+	}
+	var auth struct {
+		Tokens struct {
+			AccessToken string `json:"access_token"`
+			AccountID   string `json:"account_id"`
+		} `json:"tokens"`
+	}
+	if json.Unmarshal(b, &auth) != nil || auth.Tokens.AccessToken == "" {
 		snap.Status = "ok"
 		snap.Plan = "Codex authenticated"
 		snap.Metrics = localMetrics(agg)
 		return snap
 	}
-	if agg.sessions > 0 {
+
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.Codex, nil)
+	req.Header.Set("Authorization", "Bearer "+auth.Tokens.AccessToken)
+	if auth.Tokens.AccountID != "" {
+		req.Header.Set("ChatGPT-Account-Id", auth.Tokens.AccountID)
+	}
+	resp, err := s.httpCli.Do(req)
+	if err != nil {
 		snap.Status = "ok"
+		snap.Plan = "Codex authenticated"
 		snap.Metrics = localMetrics(agg)
-	} else {
-		snap.Error = "No Codex credentials found"
+		return snap
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		snap.Status = "ok"
+		snap.Plan = "Codex authenticated"
+		snap.Metrics = localMetrics(agg)
+		return snap
+	}
+	var raw struct {
+		PlanType  string `json:"plan_type"`
+		RateLimit *struct {
+			PrimaryWindow *struct {
+				UsedPercent float64 `json:"used_percent"`
+				ResetAt     int64   `json:"reset_at"`
+			} `json:"primary_window"`
+			SecondaryWindow *struct {
+				UsedPercent float64 `json:"used_percent"`
+				ResetAt     int64   `json:"reset_at"`
+			} `json:"secondary_window"`
+		} `json:"rate_limit"`
+		Credits *struct {
+			Balance float64 `json:"balance"`
+		} `json:"credits"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&raw) == nil {
+		snap.Status = "ok"
+		if raw.PlanType != "" {
+			snap.Plan = raw.PlanType
+		} else {
+			snap.Plan = "Codex"
+		}
+		if raw.RateLimit != nil && raw.RateLimit.PrimaryWindow != nil {
+			pw := raw.RateLimit.PrimaryWindow
+			snap.UsedPercent = pw.UsedPercent
+			resetStr := unixToISO(pw.ResetAt)
+			snap.ResetAt = resetStr
+			snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
+				Label:       "Primary window",
+				UsedPercent: pw.UsedPercent,
+				ResetAt:     resetStr,
+			})
+		}
+		if raw.RateLimit != nil && raw.RateLimit.SecondaryWindow != nil {
+			sw := raw.RateLimit.SecondaryWindow
+			snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
+				Label:       "Weekly window",
+				UsedPercent: sw.UsedPercent,
+				ResetAt:     unixToISO(sw.ResetAt),
+			})
+		}
+		if raw.Credits != nil && raw.Credits.Balance > 0 {
+			snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
+				Label: "Credits balance",
+				Used:  raw.Credits.Balance,
+				Unit:  "usd",
+			})
+		}
+	}
+	return snap
+}
+
+func (s *Service) probeCursor(ctx context.Context, agg localAgg) protocol.UsageSnapshot {
+	snap := baseSnap("cursor", "Cursor", agg)
+	token := firstEnv("CURSOR_ACCESS_TOKEN", "CURSOR_TOKEN")
+	if token == "" {
+		home, _ := os.UserHomeDir()
+		for _, p := range []string{
+			filepath.Join(home, ".cursor", "auth.json"),
+			filepath.Join(home, ".config", "cursor", "auth.json"),
+		} {
+			if tok := readJSONTokenField(p, "accessToken", "access_token", "token"); tok != "" {
+				token = tok
+				break
+			}
+		}
+	}
+	if token == "" {
+		token = readMacOSKeychain(ctx, "cursor-access-token", "cursor-user")
+	}
+	if token == "" || strings.HasPrefix(token, "cursor-safe-storage:") {
+		return fallbackLocal(snap, agg, "No Cursor token found")
+	}
+
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoints.Cursor, bytes.NewReader([]byte("{}")))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := s.httpCli.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		if resp != nil {
+			resp.Body.Close()
+		}
+		snap.Status = "ok"
+		snap.Plan = "Cursor authenticated"
+		snap.Metrics = localMetrics(agg)
+		return snap
+	}
+	defer resp.Body.Close()
+	var raw struct {
+		PlanUsage *struct {
+			TotalSpend       float64 `json:"totalSpend"`
+			Limit            float64 `json:"limit"`
+			TotalPercentUsed float64 `json:"totalPercentUsed"`
+			AutoPercentUsed  float64 `json:"autoPercentUsed"`
+			APIPercentUsed   float64 `json:"apiPercentUsed"`
+		} `json:"planUsage"`
+		BillingCycleEnd any `json:"billingCycleEnd"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&raw) == nil && raw.PlanUsage != nil {
+		snap.Status = "ok"
+		snap.Plan = "Cursor Plan"
+		snap.UsedPercent = raw.PlanUsage.TotalPercentUsed
+		if raw.PlanUsage.Limit > 0 && snap.UsedPercent == 0 {
+			snap.UsedPercent = 100 * raw.PlanUsage.TotalSpend / raw.PlanUsage.Limit
+		}
+		snap.CostUSD = raw.PlanUsage.TotalSpend / 100.0
+		snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
+			Label:       "Billing period",
+			Used:        raw.PlanUsage.TotalSpend / 100.0,
+			Limit:       raw.PlanUsage.Limit / 100.0,
+			UsedPercent: snap.UsedPercent,
+			Unit:        "usd",
+		})
+		if raw.PlanUsage.AutoPercentUsed > 0 {
+			snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
+				Label:       "Auto pool",
+				UsedPercent: raw.PlanUsage.AutoPercentUsed,
+			})
+		}
+	}
+	return snap
+}
+
+func (s *Service) probeKimi(ctx context.Context, agg localAgg) protocol.UsageSnapshot {
+	snap := baseSnap("kimi", "Kimi", agg)
+	token := firstEnv("KIMI_TOKEN", "KIMI_API_KEY")
+	if token == "" {
+		home, _ := os.UserHomeDir()
+		credDir := filepath.Join(home, ".kimi", "credentials")
+		if entries, err := os.ReadDir(credDir); err == nil {
+			for _, e := range entries {
+				if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
+					if tok := readJSONTokenField(filepath.Join(credDir, e.Name()), "access_token", "accessToken", "token"); tok != "" {
+						token = tok
+						break
+					}
+				}
+			}
+		}
+	}
+	if token == "" {
+		return fallbackLocal(snap, agg, "No Kimi credentials found")
+	}
+
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.Kimi, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := s.httpCli.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		if resp != nil {
+			resp.Body.Close()
+		}
+		snap.Status = "ok"
+		snap.Plan = "Kimi authenticated"
+		snap.Metrics = localMetrics(agg)
+		return snap
+	}
+	defer resp.Body.Close()
+	var raw struct {
+		Usage *struct {
+			Limit   json.Number `json:"limit"`
+			Used    json.Number `json:"used"`
+			ResetAt string      `json:"resetTime"`
+		} `json:"usage"`
+		Limits []struct {
+			Detail *struct {
+				Limit   json.Number `json:"limit"`
+				Used    json.Number `json:"used"`
+				ResetAt string      `json:"resetTime"`
+				Name    string      `json:"name"`
+			} `json:"detail"`
+		} `json:"limits"`
+	}
+	dec := json.NewDecoder(resp.Body)
+	dec.UseNumber()
+	if dec.Decode(&raw) == nil {
+		snap.Status = "ok"
+		snap.Plan = "Kimi Code"
+		if raw.Usage != nil {
+			lim, _ := raw.Usage.Limit.Float64()
+			used, _ := raw.Usage.Used.Float64()
+			if lim > 0 {
+				pct := clampPct(100 * used / lim)
+				snap.UsedPercent = pct
+				snap.ResetAt = raw.Usage.ResetAt
+				snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
+					Label:       "Quota",
+					Used:        used,
+					Limit:       lim,
+					UsedPercent: pct,
+					ResetAt:     raw.Usage.ResetAt,
+				})
+			}
+		}
+		for i, l := range raw.Limits {
+			if l.Detail == nil {
+				continue
+			}
+			lim, _ := l.Detail.Limit.Float64()
+			used, _ := l.Detail.Used.Float64()
+			if lim > 0 {
+				pct := clampPct(100 * used / lim)
+				lbl := l.Detail.Name
+				if lbl == "" {
+					lbl = fmt.Sprintf("Window %d", i+1)
+				}
+				if snap.UsedPercent == 0 {
+					snap.UsedPercent = pct
+				}
+				snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
+					Label:       lbl,
+					Used:        used,
+					Limit:       lim,
+					UsedPercent: pct,
+					ResetAt:     l.Detail.ResetAt,
+				})
+			}
+		}
+	}
+	return snap
+}
+
+func (s *Service) probeOpenCodeGo(ctx context.Context, agg localAgg) protocol.UsageSnapshot {
+	snap := baseSnap("opencode", "OpenCode Go", agg)
+	token := firstEnv("OPENCODE_API_KEY", "OPENCODE_GO_API_KEY")
+	if token == "" {
+		home, _ := os.UserHomeDir()
+		token = readJSONTokenField(filepath.Join(home, ".local", "share", "opencode", "auth.json"), "key", "access_token", "token")
+	}
+	if token == "" {
+		return fallbackLocal(snap, agg, "No OpenCode Go credentials found")
+	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.OpenCodeGo, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/json")
+	resp, err := s.httpCli.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		if resp != nil {
+			resp.Body.Close()
+		}
+		snap.Status = "ok"
+		snap.Plan = "OpenCode configured"
+		snap.Metrics = localMetrics(agg)
+		return snap
+	}
+	defer resp.Body.Close()
+	var raw struct {
+		Rolling *struct {
+			UsedPercent float64 `json:"used_percent"`
+			ResetAt     string  `json:"reset_at"`
+		} `json:"rolling"`
+		Weekly *struct {
+			UsedPercent float64 `json:"used_percent"`
+			ResetAt     string  `json:"reset_at"`
+		} `json:"weekly"`
+		Monthly *struct {
+			UsedPercent float64 `json:"used_percent"`
+			ResetAt     string  `json:"reset_at"`
+		} `json:"monthly"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&raw) == nil {
+		snap.Status = "ok"
+		snap.Plan = "OpenCode Go"
+		if raw.Rolling != nil {
+			snap.UsedPercent = raw.Rolling.UsedPercent
+			snap.ResetAt = raw.Rolling.ResetAt
+			snap.Metrics = append(snap.Metrics, protocol.UsageMetric{Label: "Rolling", UsedPercent: raw.Rolling.UsedPercent, ResetAt: raw.Rolling.ResetAt})
+		}
+		if raw.Weekly != nil {
+			snap.Metrics = append(snap.Metrics, protocol.UsageMetric{Label: "Weekly", UsedPercent: raw.Weekly.UsedPercent, ResetAt: raw.Weekly.ResetAt})
+		}
+		if raw.Monthly != nil {
+			snap.Metrics = append(snap.Metrics, protocol.UsageMetric{Label: "Monthly", UsedPercent: raw.Monthly.UsedPercent, ResetAt: raw.Monthly.ResetAt})
+		}
 	}
 	return snap
 }
 
 func (s *Service) probeOpenRouter(ctx context.Context, agg localAgg) protocol.UsageSnapshot {
-	snap := protocol.UsageSnapshot{
-		Provider:    "openrouter",
-		Label:       "OpenRouter",
-		Status:      "unavailable",
-		InputTokens: agg.inTok,
-		OutputToken: agg.outTok,
-		CostUSD:     agg.cost,
-		Sessions:    agg.sessions,
-		FetchedAt:   time.Now().UTC(),
-	}
-	key := strings.TrimSpace(os.Getenv("OPENROUTER_API_KEY"))
+	snap := baseSnap("openrouter", "OpenRouter", agg)
+	key := firstEnv("OPENROUTER_API_KEY")
 	if key == "" {
-		snap.Error = "OPENROUTER_API_KEY not set"
-		return snap
+		return fallbackLocal(snap, agg, "OPENROUTER_API_KEY not set")
 	}
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://openrouter.ai/api/v1/key", nil)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.OpenRouter, nil)
 	req.Header.Set("Authorization", "Bearer "+key)
 	resp, err := s.httpCli.Do(req)
 	if err != nil {
@@ -269,7 +635,7 @@ func (s *Service) probeOpenRouter(ctx context.Context, agg localAgg) protocol.Us
 		snap.Plan = body.Data.Label
 		snap.CostUSD = body.Data.Usage
 		if body.Data.Limit != nil && *body.Data.Limit > 0 {
-			snap.UsedPercent = 100 * body.Data.Usage / *body.Data.Limit
+			snap.UsedPercent = clampPct(100 * body.Data.Usage / *body.Data.Limit)
 		}
 		snap.Metrics = []protocol.UsageMetric{
 			{Label: "Daily spend", Used: body.Data.UsageDaily, Unit: "usd"},
@@ -280,33 +646,220 @@ func (s *Service) probeOpenRouter(ctx context.Context, agg localAgg) protocol.Us
 	return snap
 }
 
-func (s *Service) probeEnvProvider(id, label string, envKeys []string, agg localAgg) protocol.UsageSnapshot {
-	snap := protocol.UsageSnapshot{
-		Provider:    id,
-		Label:       label,
-		Status:      "unavailable",
-		InputTokens: agg.inTok,
-		OutputToken: agg.outTok,
-		CostUSD:     agg.cost,
-		Sessions:    agg.sessions,
-		FetchedAt:   time.Now().UTC(),
+func (s *Service) probeGrok(ctx context.Context, agg localAgg) protocol.UsageSnapshot {
+	snap := baseSnap("grok", "Grok", agg)
+	token := firstEnv("GROK_API_KEY", "XAI_API_KEY")
+	if token == "" {
+		home, _ := os.UserHomeDir()
+		token = readJSONTokenField(filepath.Join(home, ".grok", "auth.json"), "access_token", "token")
 	}
-	for _, k := range envKeys {
-		if strings.TrimSpace(os.Getenv(k)) != "" {
-			snap.Status = "ok"
-			snap.Plan = fmt.Sprintf("API key (%s)", k)
-			snap.Metrics = localMetrics(agg)
-			return snap
+	if token == "" {
+		return fallbackLocal(snap, agg, "No Grok credentials found")
+	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.Grok, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-XAI-Token-Auth", "xai-grok-cli")
+	resp, err := s.httpCli.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		if resp != nil {
+			resp.Body.Close()
+		}
+		snap.Status = "ok"
+		snap.Plan = "Grok authenticated"
+		snap.Metrics = localMetrics(agg)
+		return snap
+	}
+	defer resp.Body.Close()
+	var raw struct {
+		UsedCredits  float64 `json:"used_credits"`
+		TotalCredits float64 `json:"total_credits"`
+		Plan         string  `json:"plan"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&raw) == nil {
+		snap.Status = "ok"
+		snap.Plan = raw.Plan
+		if raw.TotalCredits > 0 {
+			snap.UsedPercent = clampPct(100 * raw.UsedCredits / raw.TotalCredits)
+			snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
+				Label:       "Monthly credits",
+				Used:        raw.UsedCredits,
+				Limit:       raw.TotalCredits,
+				UsedPercent: snap.UsedPercent,
+				Unit:        "credits",
+			})
 		}
 	}
+	return snap
+}
+
+func (s *Service) probeMiniMax(ctx context.Context, agg localAgg) protocol.UsageSnapshot {
+	snap := baseSnap("minimax", "MiniMax", agg)
+	token := firstEnv("MINIMAX_API_KEY")
+	if token == "" {
+		home, _ := os.UserHomeDir()
+		token = readJSONTokenField(filepath.Join(home, ".mmx", "credentials.json"), "access_token", "token")
+	}
+	if token == "" {
+		return fallbackLocal(snap, agg, "No MiniMax credentials found")
+	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.MiniMax, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := s.httpCli.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		if resp != nil {
+			resp.Body.Close()
+		}
+		snap.Status = "ok"
+		snap.Plan = "MiniMax authenticated"
+		snap.Metrics = localMetrics(agg)
+		return snap
+	}
+	defer resp.Body.Close()
+	var raw struct {
+		ModelRemains []struct {
+			ModelName string  `json:"model_name"`
+			Total     float64 `json:"current_interval_total_count"`
+			Remaining float64 `json:"current_interval_usage_count"`
+		} `json:"model_remains"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&raw) == nil {
+		snap.Status = "ok"
+		snap.Plan = "MiniMax Coding Plan"
+		for _, m := range raw.ModelRemains {
+			if m.Total > 0 {
+				used := m.Total - m.Remaining
+				pct := clampPct(100 * used / m.Total)
+				if pct > snap.UsedPercent {
+					snap.UsedPercent = pct
+				}
+				snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
+					Label:       m.ModelName,
+					Used:        used,
+					Limit:       m.Total,
+					UsedPercent: pct,
+				})
+			}
+		}
+	}
+	return snap
+}
+
+func (s *Service) probeZAI(ctx context.Context, agg localAgg) protocol.UsageSnapshot {
+	snap := baseSnap("zai", "ZAI / GLM", agg)
+	token := firstEnv("ZAI_API_KEY", "Z_AI_API_KEY", "GLM_API_KEY")
+	if token == "" {
+		xdg := os.Getenv("XDG_CONFIG_HOME")
+		if xdg == "" {
+			home, _ := os.UserHomeDir()
+			xdg = filepath.Join(home, ".config")
+		}
+		token = readJSONTokenField(filepath.Join(xdg, "glm-acp-agent", "credentials.json"), "api_key", "access_token", "token")
+	}
+	if token == "" {
+		return fallbackLocal(snap, agg, "No ZAI / GLM credentials found")
+	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.ZAI, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := s.httpCli.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		if resp != nil {
+			resp.Body.Close()
+		}
+		snap.Status = "ok"
+		snap.Plan = "ZAI authenticated"
+		snap.Metrics = localMetrics(agg)
+		return snap
+	}
+	defer resp.Body.Close()
+	var raw struct {
+		Data []struct {
+			PlanName string  `json:"plan_name"`
+			Used     float64 `json:"used"`
+			Limit    float64 `json:"limit"`
+		} `json:"data"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&raw) == nil {
+		snap.Status = "ok"
+		if len(raw.Data) > 0 {
+			d := raw.Data[0]
+			snap.Plan = d.PlanName
+			if d.Limit > 0 {
+				snap.UsedPercent = clampPct(100 * d.Used / d.Limit)
+				snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
+					Label:       d.PlanName,
+					Used:        d.Used,
+					Limit:       d.Limit,
+					UsedPercent: snap.UsedPercent,
+				})
+			}
+		}
+	}
+	return snap
+}
+
+func fallbackLocal(snap protocol.UsageSnapshot, agg localAgg, errMsg string) protocol.UsageSnapshot {
 	if agg.sessions > 0 {
 		snap.Status = "ok"
 		snap.Plan = "Local history"
 		snap.Metrics = localMetrics(agg)
 	} else {
-		snap.Error = "Not configured"
+		snap.Error = errMsg
 	}
 	return snap
+}
+
+func firstEnv(keys ...string) string {
+	for _, k := range keys {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func readJSONTokenField(path string, keys ...string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var m map[string]any
+	if json.Unmarshal(b, &m) != nil {
+		return ""
+	}
+	return findTokenInMap(m, keys...)
+}
+
+func findTokenInMap(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if s, ok := m[k].(string); ok && strings.TrimSpace(s) != "" {
+			return strings.TrimSpace(s)
+		}
+	}
+	for _, v := range m {
+		if sub, ok := v.(map[string]any); ok {
+			if tok := findTokenInMap(sub, keys...); tok != "" {
+				return tok
+			}
+		}
+	}
+	return ""
+}
+
+func unixToISO(ts int64) string {
+	if ts <= 0 {
+		return ""
+	}
+	return time.Unix(ts, 0).UTC().Format(time.RFC3339)
+}
+
+func clampPct(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 100 {
+		return 100
+	}
+	return v
 }
 
 func localMetrics(agg localAgg) []protocol.UsageMetric {

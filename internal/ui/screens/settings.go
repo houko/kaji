@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
@@ -29,9 +30,9 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 		{"appearance", lucide.Palette, func() string { return locales.SettingsAppearance(cx) }},
 		{"hosts", lucide.Server, func() string { return locales.SettingsHosts(cx) }},
 		{"providers", lucide.Bot, func() string { return locales.SettingsProviders(cx) }},
-		{"profiles", lucide.UserCheck, func() string { return "Profiles & Skills" }},
-		{"voice", lucide.Mic, func() string { return "Voice & Speech" }},
-		{"tunnels", lucide.Globe, func() string { return "Tunnels & Hub" }},
+		{"profiles", lucide.UserCheck, func() string { return locales.SettingsProfiles(cx) }},
+		{"voice", lucide.Mic, func() string { return locales.SettingsVoice(cx) }},
+		{"tunnels", lucide.Globe, func() string { return locales.SettingsTunnelsHub(cx) }},
 		{"shortcuts", lucide.Keyboard, func() string { return locales.SettingsShortcuts(cx) }},
 	}
 
@@ -177,6 +178,23 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 								}
 							}()
 						},
+					},
+				},
+			},
+		},
+		ui.FormSection{
+			TitleFunc: func() string { return locales.SettingsUpdatesTitle(cx) },
+			Children: []core.Node{
+				ui.FormRow{
+					TitleFunc:  func() string { return locales.SettingsUpToDate(cx) },
+					DetailFunc: func() string { return locales.SettingsUpdatesTitle(cx) },
+					Control: ui.Button{
+						TestID:   "settings-check-updates",
+						TextFunc: func() string { return locales.SettingsCheckUpdates(cx) },
+						Icon:     lucide.RefreshCw,
+						Variant:  ui.ButtonOutline,
+						Size:     ui.SizeSmall,
+						OnPress:  func() { updater.Check(cx) },
 					},
 				},
 			},

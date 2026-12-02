@@ -288,6 +288,16 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		d.sendSessionReply(client, protocol.MsgWorkflowCancelResp, sm.RequestID, map[string]bool{"canceled": err == nil}, err)
 		return true
 
+	case protocol.MsgWorkflowGateResolveReq:
+		var req struct {
+			RunID  string `json:"runId"`
+			Choice string `json:"choice"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.workflows.ResolveGate(req.RunID, req.Choice)
+		d.sendSessionReply(client, protocol.MsgWorkflowGateResolveResp, sm.RequestID, map[string]bool{"resolved": err == nil}, err)
+		return true
+
 	// --- Tunnels ---
 	case protocol.MsgTunnelStatusReq:
 		d.sendSessionReply(client, protocol.MsgTunnelStatusResp, sm.RequestID, d.tunnels.Status(), nil)

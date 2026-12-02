@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/modals"
 	"github.com/yldm/kaji/internal/ui/screens"
@@ -150,15 +151,52 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	desktop.OnOpenLinks(cx, handleLinks)
 	mobile.OnOpenLinks(cx, handleLinks)
 
-	// Install native desktop application menu.
+	// Install native desktop application menu & system tray.
 	if desktop.IsAvailable(cx) {
+		desktop.NewTray(cx, desktop.TrayOptions{
+			Tooltip: locales.AppName(cx),
+			Width:   28,
+			View: func(tcx *core.Scope) core.Node {
+				return core.View{
+					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Height: core.Pct(100)},
+					Children: []core.Node{
+						core.Icon{
+							SVG: TrayIcon(),
+							StyleFunc: func() core.Style {
+								c := core.RGB(0x111111)
+								if tcx.Dark() {
+									c = core.RGB(0xffffff)
+								}
+								return core.Style{Width: core.Pt(15), Height: core.Pt(15), Color: c}
+							},
+						},
+					},
+				}
+			},
+			Menu: func() []desktop.MenuItem {
+				return []desktop.MenuItem{
+					{Label: locales.TrayShowWindow(cx), OnSelect: func() {
+						if w := desktop.CurrentWindow(cx); w != nil {
+							w.Show()
+						}
+					}},
+					{Label: locales.NewWorkspace(cx), OnSelect: func() { app.NewWorkspaceOpen.Set(true) }},
+					{Label: locales.NavUsage(cx), OnSelect: func() { app.ActiveNav.Set(state.NavUsage); app.RefreshUsage(false) }},
+					{Label: locales.NavSettings(cx), OnSelect: func() { app.ActiveNav.Set(state.NavSettings) }},
+					{Label: locales.SettingsCheckUpdates(cx), OnSelect: func() { updater.Check(cx) }},
+					{Separator: true},
+					{Label: locales.TrayQuit(cx), Role: desktop.MenuQuit},
+				}
+			},
+		})
 		desktop.SetApplicationMenu(cx, []desktop.MenuItem{
 			{
 				Label: locales.AppName(cx),
 				Items: []desktop.MenuItem{
+					{Label: locales.SettingsCheckUpdates(cx), OnSelect: func() { updater.Check(cx) }},
 					{Label: locales.NavSettings(cx), Shortcut: "mod+,", OnSelect: func() { app.ActiveNav.Set(state.NavSettings) }},
 					{Separator: true},
-					{Label: "Quit " + locales.AppName(cx), Role: core.MenuQuit, Shortcut: "mod+q"},
+					{Label: locales.TrayQuit(cx), Role: core.MenuQuit, Shortcut: "mod+q"},
 				},
 			},
 			{
