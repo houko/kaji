@@ -54,6 +54,7 @@ func main() {
 		newProviderCmd(),
 		newPermitCmd(),
 		newPluginCmd(),
+		newForgeCmd(),
 	)
 	registerExtendedCommands(root)
 
