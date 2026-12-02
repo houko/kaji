@@ -186,6 +186,34 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				},
+				ui.FormRow{
+					TitleFunc:  func() string { return locales.SettingsTerminalHooks(cx) },
+					DetailFunc: func() string { return locales.SettingsTerminalHooksDetail(cx) },
+					Control: ui.Switch{
+						TestID:  "settings-terminal-hooks-switch",
+						Checked: func() bool { return app.DaemonConfig.Get().EnableTerminalAgentHooks },
+						OnChange: func(v bool) {
+							cl := app.Client()
+							if cl == nil {
+								return
+							}
+							cfg := app.DaemonConfig.GetUntracked()
+							cfg.EnableTerminalAgentHooks = v
+							go func() {
+								ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+								defer cancel()
+								saved, err := cl.SetDaemonConfig(ctx, cfg)
+								app.Scope.Post(func() {
+									if err != nil {
+										app.NotifyError(err.Error())
+										return
+									}
+									app.DaemonConfig.Set(saved)
+								})
+							}()
+						},
+					},
+				},
 			},
 		},
 		ui.FormSection{

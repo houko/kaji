@@ -211,6 +211,12 @@ type TerminalInfo struct {
 	Busy        bool      `json:"busy,omitempty"`
 	ExitCode    *int      `json:"exitCode,omitempty"`
 	CreatedAt   time.Time `json:"createdAt"`
+	// Activity is what an agent in the terminal reported through its hooks; nil when unknown.
+	Activity *TerminalActivity `json:"activity,omitempty"`
+	// CommandRunning reports that the shell runs a command (OSC 633 C until D), when its shell integration is loaded.
+	CommandRunning bool `json:"commandRunning,omitempty"`
+	// ProfileID is the terminal profile the terminal was launched from.
+	ProfileID string `json:"profileId,omitempty"`
 }
 
 // ScriptConfig defines a workspace setup or service script (from kaji.yaml / paseo.json).
@@ -327,6 +333,8 @@ type DaemonConfig struct {
 	DisabledKajiToolGroups []string `json:"disabledKajiToolGroups,omitempty" yaml:"disabled_kaji_tool_groups,omitempty"`
 	// MetadataGeneration configures LLM-generated titles, branch names, commit messages, and PR text.
 	MetadataGeneration MetadataGenerationConfig `json:"metadataGeneration" yaml:"metadata_generation,omitempty"`
+	// EnableTerminalAgentHooks installs Kaji's activity hooks into Claude Code, Codex and OpenCode configs so agents in terminals report working, finished and needs-input.
+	EnableTerminalAgentHooks bool `json:"enableTerminalAgentHooks" yaml:"enable_terminal_agent_hooks"`
 }
 
 // ProviderUserConf stores per-provider overrides. An entry whose key is not a built-in provider id and that sets Extends defines a new provider profile (e.g. a Claude profile with its own ANTHROPIC_BASE_URL).

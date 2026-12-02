@@ -9,26 +9,29 @@ import (
 	"github.com/creack/pty"
 )
 
+// resolveDefaultShell returns the shell a terminal without a profile shell runs: $SHELL, else zsh, else sh.
+func resolveDefaultShell() string {
+	if shell := os.Getenv("SHELL"); shell != "" {
+		return shell
+	}
+	if _, err := os.Stat("/bin/zsh"); err == nil {
+		return "/bin/zsh"
+	}
+	return "/bin/sh"
+}
+
 func startPTY(shell string, args []string, cwd string, env []string, rows, cols int) (*ptyProcess, error) {
 	if shell == "" {
-		shell = os.Getenv("SHELL")
-		if shell == "" {
-			shell = "/bin/zsh"
-			if _, err := os.Stat(shell); err != nil {
-				shell = "/bin/sh"
-			}
-		}
+		shell = resolveDefaultShell()
 	}
 	if len(args) == 0 && (shell == "/bin/zsh" || shell == "/bin/bash" || shell == "/usr/bin/zsh" || shell == "/usr/bin/bash") {
 		args = []string{"-l"}
 	}
 	cmd := exec.Command(shell, args...)
 	cmd.Dir = cwd
-	if len(env) > 0 {
-		cmd.Env = append(os.Environ(), env...)
-	} else {
-		cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
-	}
+	// TERM and COLORTERM come before the caller's env so a profile can still override them.
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
+	cmd.Env = append(cmd.Env, env...)
 	winSize := &pty.Winsize{Rows: uint16(max(rows, 24)), Cols: uint16(max(cols, 80))}
 	ptmx, err := pty.StartWithSize(cmd, winSize)
 	if err != nil {

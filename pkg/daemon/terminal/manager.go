@@ -4,8 +4,11 @@ package terminal
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,6 +18,9 @@ import (
 
 const maxScrollbackBytes = 256 * 1024
 
+// titleDebounce lets a quick command's title settle before clients see it, as Paseo's TERMINAL_TITLE_DEBOUNCE_MS.
+const titleDebounce = 150 * time.Millisecond
+
 type ptyProcess struct {
 	Shell  string
 	RW     io.ReadWriteCloser
@@ -22,6 +28,8 @@ type ptyProcess struct {
 	Wait   func() int
 	Kill   func() error
 	Detach func() error // optional: disconnect without killing a detached PTY worker
+	// MetaPath is a detached worker's metadata file, which keeps what a restarted daemon restores.
+	MetaPath string
 }
 
 // Subscriber receives live terminal output bytes and exit notifications.
@@ -37,6 +45,19 @@ type session struct {
 	scrollback bytes.Buffer
 	subs       map[string]Subscriber
 	closed     bool
+
+	// token authenticates the activity reports of the agent hooks running in this terminal.
+	token    string
+	activity activityTracker
+	// manualTitle is set by a rename or a title given at create; the shell's titles no longer apply.
+	manualTitle  bool
+	pendingTitle string
+	titleTimer   *time.Timer
+	osc          oscScanner
+	oscChanged   bool
+	emu          *screenEmulator
+	// released is set once the session is killed or detached, after which a pending title no longer applies.
+	released bool
 }
 
 // Manager owns PTY terminal sessions, scrollback replay buffers, and slot assignment.
@@ -48,6 +69,9 @@ type Manager struct {
 	workerBin      string
 	workerBaseArgs []string
 	stateDir       string
+	activityURL    string
+	hookCLI        string
+	onActivity     func(info protocol.TerminalInfo, previous *protocol.TerminalActivity)
 }
 
 func NewManager(onUpdate func(protocol.TerminalInfo)) *Manager {
@@ -65,6 +89,78 @@ func (m *Manager) SetWorkerLauncher(bin string, baseArgs []string, stateDir stri
 	m.workerBaseArgs = append([]string(nil), baseArgs...)
 	m.stateDir = stateDir
 	m.mu.Unlock()
+}
+
+// SetActivityEndpoint sets what new terminals get in KAJI_TERMINAL_ACTIVITY_URL and KAJI_HOOK_CLI, for `kaji hooks` to report agent activity.
+func (m *Manager) SetActivityEndpoint(url, hookCLI string) {
+	m.mu.Lock()
+	m.activityURL = url
+	m.hookCLI = hookCLI
+	m.mu.Unlock()
+}
+
+// SetActivityListener receives each activity transition with the activity before it.
+func (m *Manager) SetActivityListener(fn func(info protocol.TerminalInfo, previous *protocol.TerminalActivity)) {
+	m.mu.Lock()
+	m.onActivity = fn
+	m.mu.Unlock()
+}
+
+func newActivityToken() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+func (m *Manager) newSession(info protocol.TerminalInfo, proc *ptyProcess, token string, manualTitle bool) *session {
+	s := &session{
+		info:        info,
+		proc:        proc,
+		subs:        make(map[string]Subscriber),
+		token:       token,
+		manualTitle: manualTitle,
+		emu:         newScreenEmulator(info.Cols, info.Rows),
+	}
+	s.osc.onTitle = func(title string) {
+		if s.manualTitle || title == "" {
+			return
+		}
+		s.pendingTitle = title
+		if s.titleTimer != nil {
+			s.titleTimer.Stop()
+		}
+		s.titleTimer = time.AfterFunc(titleDebounce, func() { m.applyPendingTitle(s) })
+	}
+	s.osc.onCommand = func(marker byte, _ *int) {
+		running := s.info.CommandRunning
+		switch marker {
+		case 'C':
+			running = true
+		case 'A', 'D':
+			running = false
+		}
+		if running != s.info.CommandRunning {
+			s.info.CommandRunning = running
+			s.oscChanged = true
+		}
+	}
+	return s
+}
+
+func (m *Manager) applyPendingTitle(s *session) {
+	s.mu.Lock()
+	title := s.pendingTitle
+	s.pendingTitle = ""
+	if s.released || s.manualTitle || title == "" || title == s.info.Title {
+		s.mu.Unlock()
+		return
+	}
+	s.info.Title = title
+	info := s.info
+	s.mu.Unlock()
+	if m.onUpdate != nil {
+		m.onUpdate(info)
+	}
 }
 
 func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.TerminalProfile) (protocol.TerminalInfo, error) {
@@ -95,18 +191,32 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 	workerBin := m.workerBin
 	workerArgs := append([]string(nil), m.workerBaseArgs...)
 	stateDir := m.stateDir
+	activityURL := m.activityURL
+	hookCLI := m.hookCLI
 	m.mu.Unlock()
 
 	id := "term-" + uuid.NewString()[:8]
-	// `kaji hooks` reads KAJI_TERMINAL_ID to report agent CLI activity (needs input, finished) for this terminal. The PTY starters add the TERM defaults only to an empty env, so keep them now that env is never empty.
-	if len(env) == 0 {
-		env = append(env, "TERM=xterm-256color", "COLORTERM=truecolor")
+	title := strings.TrimSpace(req.Title)
+	manualTitle := title != ""
+	if title == "" && profile != nil && profile.Name != "" && !profile.Default {
+		title = profile.Name
 	}
-	env = append(env, "KAJI_TERMINAL_ID="+id)
-	title := req.Title
 	if title == "" {
 		title = "Terminal"
 	}
+	if shell == "" {
+		shell = resolveDefaultShell()
+	}
+	// Agent hooks in this terminal report activity with these (Paseo's PASEO_TERMINAL_ID, PASEO_ACTIVITY_TOKEN, PASEO_TERMINAL_ACTIVITY_URL and PASEO_HOOK_CLI).
+	token := newActivityToken()
+	env = append(env, "KAJI_TERMINAL_ID="+id, "KAJI_ACTIVITY_TOKEN="+token)
+	if activityURL != "" {
+		env = append(env, "KAJI_TERMINAL_ACTIVITY_URL="+activityURL)
+	}
+	if hookCLI != "" {
+		env = append(env, "KAJI_HOOK_CLI="+hookCLI)
+	}
+	env = append(env, shellIntegrationEnv(shell, env, stateDir)...)
 	info := protocol.TerminalInfo{
 		ID:          id,
 		WorkspaceID: req.WorkspaceID,
@@ -118,6 +228,7 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 		Slot:        slot,
 		Active:      true,
 		CreatedAt:   time.Now().UTC(),
+		ProfileID:   req.ProfileID,
 	}
 
 	var (
@@ -125,7 +236,7 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 		err  error
 	)
 	if workerBin != "" && stateDir != "" {
-		proc, err = spawnDetachedWorker(workerBin, workerArgs, stateDir, info, args, env)
+		proc, err = spawnDetachedWorker(workerBin, workerArgs, stateDir, info, args, env, workerState{Token: token, ManualTitle: manualTitle})
 	}
 	if proc == nil {
 		proc, err = startPTY(shell, args, req.Cwd, env, rows, cols)
@@ -137,12 +248,8 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 		info.Shell = proc.Shell
 	}
 
+	s := m.newSession(info, proc, token, manualTitle)
 	m.mu.Lock()
-	s := &session{
-		info: info,
-		proc: proc,
-		subs: make(map[string]Subscriber),
-	}
 	m.sessions[id] = s
 	m.mu.Unlock()
 
@@ -166,6 +273,16 @@ func (m *Manager) readLoop(s *session) {
 				excess := s.scrollback.Len() - maxScrollbackBytes
 				s.scrollback.Next(excess)
 			}
+			if s.emu != nil {
+				s.emu.Feed(chunk)
+			}
+			s.oscChanged = false
+			s.osc.write(chunk)
+			var changed *protocol.TerminalInfo
+			if s.oscChanged {
+				info := s.info
+				changed = &info
+			}
 			slot := s.info.Slot
 			subs := make([]Subscriber, 0, len(s.subs))
 			for _, sub := range s.subs {
@@ -176,6 +293,9 @@ func (m *Manager) readLoop(s *session) {
 			s.mu.Unlock()
 			for _, sub := range subs {
 				sub.OnOutput(slot, chunk)
+			}
+			if changed != nil && m.onUpdate != nil {
+				m.onUpdate(*changed)
 			}
 		}
 		if err != nil {
@@ -191,6 +311,14 @@ func (m *Manager) readLoop(s *session) {
 	s.closed = true
 	s.info.Active = false
 	s.info.ExitCode = &exitCode
+	s.info.CommandRunning = false
+	// A terminal whose agent ended has no activity: no dot and no rollup.
+	s.activity.setState("", "")
+	s.info.Activity = nil
+	s.info.Busy = false
+	if s.titleTimer != nil {
+		s.titleTimer.Stop()
+	}
 	info := s.info
 	subs := make([]Subscriber, 0, len(s.subs))
 	for _, sub := range s.subs {
@@ -246,10 +374,17 @@ func (m *Manager) Attach(id, subID string, sub Subscriber) (protocol.TerminalInf
 	if !ok {
 		return protocol.TerminalInfo{}, nil, nil, fmt.Errorf("terminal %q not found", id)
 	}
+	// Under the session lock no output passes between the snapshot and the subscription.
 	s.mu.Lock()
 	s.subs[subID] = sub
 	info := s.info
-	snap := append([]byte(nil), s.scrollback.Bytes()...)
+	var snap []byte
+	if s.emu != nil {
+		snap = s.emu.Snapshot()
+	}
+	if snap == nil {
+		snap = append([]byte(nil), s.scrollback.Bytes()...)
+	}
 	s.mu.Unlock()
 	detach := func() {
 		s.mu.Lock()
@@ -265,6 +400,9 @@ func (m *Manager) WriteInput(id string, data []byte) error {
 	m.mu.RUnlock()
 	if !ok {
 		return fmt.Errorf("terminal %q not found", id)
+	}
+	if isInterruptInput(data) {
+		m.updateActivity(s, func(a *activityTracker) bool { return a.interrupt() })
 	}
 	_, err := s.proc.RW.Write(data)
 	return err
@@ -286,10 +424,22 @@ func (m *Manager) Resize(id string, rows, cols int) error {
 		return fmt.Errorf("terminal %q not found", id)
 	}
 	s.mu.Lock()
+	changed := s.info.Rows != rows || s.info.Cols != cols
 	s.info.Rows = rows
 	s.info.Cols = cols
+	if s.emu != nil {
+		s.emu.Resize(cols, rows)
+	}
 	fn := s.proc.Resize
+	metaPath := s.proc.MetaPath
 	s.mu.Unlock()
+	// A restarted daemon sizes its emulator from the metadata before the worker's screen snapshot arrives, so the metadata follows the PTY's size.
+	if changed && metaPath != "" && rows > 0 && cols > 0 {
+		updateWorkerMeta(metaPath, func(meta *workerMeta) {
+			meta.Info.Rows = rows
+			meta.Info.Cols = cols
+		})
+	}
 	if fn != nil {
 		return fn(rows, cols)
 	}
@@ -335,8 +485,21 @@ func (m *Manager) Kill(id string) error {
 			_ = s.proc.RW.Close()
 		}
 	}
+	s.release()
 	s.mu.Unlock()
 	return nil
+}
+
+// release frees the session's emulator and title timer; s.mu is held.
+func (s *session) release() {
+	s.released = true
+	if s.titleTimer != nil {
+		s.titleTimer.Stop()
+	}
+	if s.emu != nil {
+		s.emu.Close()
+		s.emu = nil
+	}
 }
 
 func (m *Manager) CloseAll() {
@@ -375,6 +538,7 @@ func (m *Manager) DetachAll() {
 				}
 			}
 		}
+		s.release()
 		s.mu.Unlock()
 	}
 }
