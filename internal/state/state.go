@@ -118,6 +118,9 @@ type AppState struct {
 	Toasts *ui.Toaster
 	opts   BootOptions
 
+	// Lifecycle controls the local daemon process, its logs and the CLI install.
+	Lifecycle *DaemonLifecycle
+
 	// Preferences (persisted via NSGo Storage)
 	AppearancePref  *core.Persisted[string] // "system" | "light" | "dark"
 	LanguagePref    *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
@@ -437,6 +440,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		tsync:                newTimelineSync(),
 		liveTerms:            make(map[string]*LiveTerminal),
 		attachingTerms:       make(map[string]bool),
+		Lifecycle:            newDaemonLifecycle(cx),
 	}
 	s.DiffIgnoreWhitespace = core.NewSignal(cx, false)
 	s.ForgeComposer = newForgeComposerState(cx)
@@ -504,42 +508,15 @@ func (s *AppState) shutdown() {
 func (s *AppState) bootstrap() {
 	url := s.opts.DaemonURL
 	if url == "" && s.opts.AutoStartLocal && localdaemon.Supported() {
-		// Reuse a live daemon that already owns this home directory (it holds the instance lock).
-		url = localdaemon.Running(s.opts.LocalHomeDir)
-		// Then try connecting to an existing daemon on 127.0.0.1:6767 unless a custom listen addr was forced.
-		if url == "" && s.opts.LocalListenAddr == "" {
-			probe := client.New(client.Options{URL: "ws://127.0.0.1:6767/ws", AuthToken: localdaemon.LocalCredential(s.opts.LocalHomeDir, "ws://127.0.0.1:6767/ws")}, client.EventHandlers{})
-			pctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
-			err := probe.Connect(pctx)
-			cancel()
-			if err == nil {
-				_ = probe.Close()
-				url = "ws://127.0.0.1:6767/ws"
-			}
+		launched, err := s.launchLocalDaemon(true)
+		if err != nil {
+			s.Scope.Post(func() {
+				s.ConnStatus.Set("error")
+				s.ConnError.Set(err.Error())
+			})
+			return
 		}
-		if url == "" {
-			listen := s.opts.LocalListenAddr
-			if listen == "" {
-				listen = "127.0.0.1:6767"
-			}
-			ld, err := localdaemon.Start(s.opts.LocalHomeDir, listen)
-			if err != nil {
-				// Fallback to ephemeral port if 6767 is taken by another service.
-				ld, err = localdaemon.Start(s.opts.LocalHomeDir, "127.0.0.1:0")
-			}
-			if err == nil {
-				s.mu.Lock()
-				s.localDaemon = ld
-				s.mu.Unlock()
-				url = ld.WSURL()
-			} else {
-				s.Scope.Post(func() {
-					s.ConnStatus.Set("error")
-					s.ConnError.Set(err.Error())
-				})
-				return
-			}
-		}
+		url = launched
 	}
 	if url == "" {
 		url = "ws://127.0.0.1:6767/ws"

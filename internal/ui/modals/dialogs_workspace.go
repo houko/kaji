@@ -836,16 +836,30 @@ func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, AlignItems: core.AlignCenter},
 						Children: []core.Node{
-							ui.Button{
-								TestID:   "btn-copy-diagnostics",
-								TextFunc: func() string { return locales.DiagnosticsCopy(cx) },
-								Icon:     lucide.Copy,
-								Variant:  ui.ButtonSecondary,
-								Size:     ui.SizeSmall,
-								OnPress: func() {
-									b, _ := json.MarshalIndent(buildReport(), "", "  ")
-									cx.SetClipboard(string(b))
-									app.NotifyInfo(locales.DiagnosticsCopied(cx))
+							core.View{
+								Style: core.Style{Direction: core.Row, Gap: 6},
+								Children: []core.Node{
+									ui.Button{
+										TestID:   "btn-copy-diagnostics",
+										TextFunc: func() string { return locales.DiagnosticsCopy(cx) },
+										Icon:     lucide.Copy,
+										Variant:  ui.ButtonSecondary,
+										Size:     ui.SizeSmall,
+										OnPress: func() {
+											b, _ := json.MarshalIndent(buildReport(), "", "  ")
+											cx.SetClipboard(string(b))
+											app.NotifyInfo(locales.DiagnosticsCopied(cx))
+										},
+									},
+									ui.Button{
+										TestID:   "btn-copy-daemon-diagnostics",
+										TextFunc: func() string { return locales.DiagnosticsCopyDaemon(cx) },
+										Icon:     lucide.FileText,
+										Variant:  ui.ButtonSecondary,
+										Size:     ui.SizeSmall,
+										Disabled: func() bool { return app.ConnStatus.Get() != "connected" },
+										OnPress:  func() { copyDaemonDiagnostics(cx, app) },
+									},
 								},
 							},
 							ui.Button{

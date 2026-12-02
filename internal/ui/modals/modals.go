@@ -40,6 +40,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		shortcutsDialog(cx, r.App),
 		contextWindowDetailsDialog(cx, r.App),
 		diagnosticsDialog(cx, r.App),
+		daemonLogsDialog(cx, r.App),
 		arenaLauncherDialog(cx, r.App),
 	}
 }
