@@ -131,6 +131,11 @@ func (c *creationService) create(ctx context.Context, in creationInput, observer
 			return rec.Snapshot, nil
 		}
 	}
+	if !ok && in.agentID != "" && in.agentExists(in.agentID) {
+		// A caller-chosen ID already taken by another agent is rejected before any receipt exists, so the key stays free.
+		c.mu.Unlock()
+		return protocol.CreationSnapshot{}, agent.ErrAgentIDConflict
+	}
 	if !ok {
 		rec = store.CreationReceipt{Fingerprint: fp, Snapshot: initialCreationSnapshot(in)}
 		// Persist the claimed IDs before any side effect, so a retry can only reuse them.
@@ -185,7 +190,8 @@ func (c *creationService) subscribe(kind protocol.CreationKind, key string, obse
 	if !ok {
 		return nil, unsubscribe, nil
 	}
-	if rec.InFlight != "" && c.active[identity] == nil {
+	// A non-terminal receipt with no live run was cut off by a daemon stop (mid-stage or between stages); settle it so followers do not wait forever.
+	if !rec.Snapshot.Phase.Terminal() && c.active[identity] == nil {
 		if err := c.settleInterrupted(identity, &rec, workspaceExists, agentExists); err != nil {
 			unsubscribe()
 			return nil, nil, err
@@ -234,7 +240,8 @@ func (c *creationService) run(ctx context.Context, identity string, rec *store.C
 	case protocol.CreationStageWorkspace:
 		unknown = !errors.As(err, &rejected) || (rec.Snapshot.WorkspaceID != "" && in.workspaceExists(rec.Snapshot.WorkspaceID))
 	case protocol.CreationStageAgent:
-		unknown = rec.Snapshot.AgentID != "" && in.agentExists(rec.Snapshot.AgentID)
+		// An ID conflict means the existing agent belongs to someone else, so nothing of ours was left behind.
+		unknown = !errors.Is(err, agent.ErrAgentIDConflict) && rec.Snapshot.AgentID != "" && in.agentExists(rec.Snapshot.AgentID)
 	case protocol.CreationStagePrompt:
 		unknown = errors.Is(err, agent.ErrRequestOutcomeUnknown)
 	}

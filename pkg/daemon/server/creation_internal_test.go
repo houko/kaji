@@ -279,3 +279,67 @@ func TestCreationServiceRecoversInterruptedReceipts(t *testing.T) {
 		t.Fatalf("expected resumed creation under the claimed agent ID, got %+v (provisions=%d)", resumed, f.provisions.Load())
 	}
 }
+
+func TestCreationServiceRejectsTakenAgentID(t *testing.T) {
+	svc, st := newTestCreationService(t)
+	f := newFakeCreation()
+	f.agents["ag-taken"] = true
+	in := f.input("k-taken", "req")
+	in.kind = protocol.CreationKindAgent
+	in.provision = nil
+	in.agentID = "ag-taken"
+	if _, err := svc.create(context.Background(), in, nil); !errors.Is(err, agent.ErrAgentIDConflict) {
+		t.Fatalf("expected agent_id_conflict, got %v", err)
+	}
+	if _, ok, err := st.GetCreationReceipt(creationIdentity(protocol.CreationKindAgent, "k-taken")); err != nil || ok {
+		t.Fatalf("a rejected admission must leave no receipt (ok=%v err=%v)", ok, err)
+	}
+
+	// The ID is taken by someone else between admission and the agent stage: a retryable failure, not an unknown outcome.
+	in2 := f.input("k-race", "req")
+	in2.kind = protocol.CreationKindAgent
+	in2.provision = nil
+	in2.agentID = "ag-raced"
+	f.agentFn = func(id string) error {
+		f.mu.Lock()
+		f.agents[id] = true
+		f.mu.Unlock()
+		return agent.ErrAgentIDConflict
+	}
+	snap, err := svc.create(context.Background(), in2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.Phase != protocol.CreationFailed || snap.OutcomeUnknown || snap.FailedStage != protocol.CreationStageAgent {
+		t.Fatalf("expected a known conflict failure, got %+v", snap)
+	}
+}
+
+func TestCreationServiceSettlesStrandedReceipt(t *testing.T) {
+	svc, st := newTestCreationService(t)
+	f := newFakeCreation()
+	in := f.input("stranded", "req")
+	rec := store.CreationReceipt{Fingerprint: digestJSON(in.request), Snapshot: initialCreationSnapshot(in)}
+	ws := protocol.Workspace{ID: rec.Snapshot.WorkspaceID}
+	rec.Snapshot.Workspace = &ws
+	rec.Snapshot.Phase = protocol.CreationWorkspaceReady
+	f.workspaces[ws.ID] = true
+	if err := st.SaveCreationReceipt(creationIdentity(protocol.CreationKindWorkspace, "stranded"), rec); err != nil {
+		t.Fatal(err)
+	}
+	snap, unsubscribe, err := svc.subscribe(protocol.CreationKindWorkspace, "stranded", func(protocol.CreationSnapshot) {}, in.workspaceExists, in.agentExists)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unsubscribe()
+	if snap == nil || snap.Phase != protocol.CreationFailed || snap.OutcomeUnknown || snap.Error != "workspace_request_interrupted" {
+		t.Fatalf("a receipt stranded between stages must settle as a retryable failure, got %+v", snap)
+	}
+	resumed, err := svc.create(context.Background(), in, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resumed.Phase != protocol.CreationCompleted || resumed.WorkspaceID != ws.ID || f.provisions.Load() != 0 {
+		t.Fatalf("retry should resume after the ready workspace, got %+v (provisions=%d)", resumed, f.provisions.Load())
+	}
+}

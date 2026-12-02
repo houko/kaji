@@ -171,3 +171,31 @@ func TestCreateAgentWithCallerChosenID(t *testing.T) {
 		t.Fatalf("expected agent_id_conflict, got %v", err)
 	}
 }
+
+func TestCreateAgentCallerChosenIDConcurrentClaims(t *testing.T) {
+	mgr := newReceiptTestManager(t)
+	const n = 8
+	errs := make(chan error, n)
+	start := make(chan struct{})
+	for i := 0; i < n; i++ {
+		go func() {
+			<-start
+			_, err := mgr.Create(protocol.CreateAgentRequest{AgentID: "ag-race", Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo"}})
+			errs <- err
+		}()
+	}
+	close(start)
+	created := 0
+	for i := 0; i < n; i++ {
+		err := <-errs
+		switch {
+		case err == nil:
+			created++
+		case !errors.Is(err, ErrAgentIDConflict):
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	if created != 1 {
+		t.Fatalf("exactly one create may claim the ID, got %d", created)
+	}
+}

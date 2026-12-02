@@ -195,8 +195,13 @@ func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapsho
 	agentID := strings.TrimSpace(req.AgentID)
 	if agentID == "" {
 		agentID = "ag-" + uuid.NewString()[:8]
-	} else if _, exists := m.Get(agentID); exists {
-		return protocol.AgentSnapshot{}, errors.New("agent_id_conflict")
+	} else {
+		// Serialize creates claiming the same caller-chosen ID, so two concurrent requests cannot both pass the existence check.
+		unlock := m.receipts.lock(agentID, "\x00create")
+		defer unlock()
+		if _, exists := m.Get(agentID); exists {
+			return protocol.AgentSnapshot{}, ErrAgentIDConflict
+		}
 	}
 	snap := protocol.AgentSnapshot{
 		ID:             agentID,

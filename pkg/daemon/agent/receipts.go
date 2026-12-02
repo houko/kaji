@@ -18,6 +18,8 @@ var (
 	ErrRequestKeyConflict = errors.New("agent_request_key_conflict")
 	// ErrRequestOutcomeUnknown reports a message whose delivery started but was never confirmed (daemon stopped mid-send).
 	ErrRequestOutcomeUnknown = errors.New("agent_request_outcome_unknown")
+	// ErrAgentIDConflict reports a caller-chosen agent ID that is already registered.
+	ErrAgentIDConflict = errors.New("agent_id_conflict")
 )
 
 // messageReceipts serializes deliveries per (agent, client message ID) so concurrent retries cannot both run.
