@@ -52,7 +52,8 @@ type watchedRoot struct {
 	gitDir      string
 	commonDir   string
 	dirs        map[string]struct{}
-	entries     int // watch budget used: directories, plus files on kqueue platforms (watchMaxEntriesPerRoot)
+	entries     int  // watch budget used: directories, plus files on kqueue platforms (watchMaxEntriesPerRoot)
+	ready       bool // setup finished
 	degraded    bool
 	canary      string // canary file name awaiting its event, "" when none is pending
 	canaryPath  string
@@ -102,8 +103,17 @@ func (w *workspaceWatcher) Watch(cwd string) {
 	wr := &watchedRoot{root: abs, dirs: make(map[string]struct{}), nextRefresh: time.Now().Add(watchHealthyRescan)}
 	w.roots[abs] = wr
 	w.mu.Unlock()
+	// Walking a large tree and asking Git for its directories takes a while; daemon start and checkout status requests must not wait for it.
+	go w.setup(wr)
+}
 
-	wr.gitDir, wr.commonDir = resolveGitDirs(abs)
+// setup resolves the Git directories, installs the recursive watches, and starts the delivery canary.
+func (w *workspaceWatcher) setup(wr *watchedRoot) {
+	abs := wr.root
+	gitDir, commonDir := resolveGitDirs(abs)
+	w.mu.Lock()
+	wr.gitDir, wr.commonDir = gitDir, commonDir
+	w.mu.Unlock()
 	ignored := files.GitIgnoredPaths(abs)
 
 	ok := w.addTree(wr, abs, ignored)
@@ -120,6 +130,11 @@ func (w *workspaceWatcher) Watch(cwd string) {
 	}
 
 	w.mu.Lock()
+	if w.closed {
+		w.mu.Unlock()
+		return
+	}
+	wr.ready = true
 	if !ok {
 		w.markDegradedLocked(wr)
 	}

@@ -95,7 +95,7 @@ func waitForCanary(t *testing.T, w *workspaceWatcher, root string) {
 	for time.Now().Before(deadline) {
 		w.mu.Lock()
 		wr := w.roots[root]
-		pending := wr == nil || wr.canary != ""
+		pending := wr == nil || !wr.ready || wr.canary != ""
 		w.mu.Unlock()
 		if !pending {
 			return
