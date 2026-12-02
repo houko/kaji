@@ -254,6 +254,10 @@ type AppState struct {
 	presence              *presenceTracker
 	attnClear             *attentionClearer
 
+	// Worktree lifecycle: latest setup snapshot and recovery state per workspace ID.
+	WorkspaceSetups   *core.Signal[map[string]protocol.WorkspaceSetupSnapshot]
+	WorkspaceRecovery *core.Signal[map[string]protocol.WorkspaceRecoveryState]
+
 	// Per-agent timelines & live PTY sessions
 	mu             sync.Mutex
 	timelines      map[string]*core.Signal[[]protocol.TimelineRow]
@@ -403,6 +407,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		SplitTerminalID:      core.NewSignal(cx, ""),
 		BrowserDesignMode:    core.NewSignal(cx, false),
 		BrowserPickedElement: core.NewSignal[*BrowserElementPick](cx, nil),
+		WorkspaceSetups:      core.NewSignalFunc(cx, map[string]protocol.WorkspaceSetupSnapshot{}, nil),
+		WorkspaceRecovery:    core.NewSignalFunc(cx, map[string]protocol.WorkspaceRecoveryState{}, nil),
 		timelines:            make(map[string]*core.Signal[[]protocol.TimelineRow]),
 		tsync:                newTimelineSync(),
 		liveTerms:            make(map[string]*LiveTerminal),
@@ -588,7 +594,13 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			s.Scope.Post(func() { s.upsertProject(p) })
 		},
 		OnWorkspaceUpdate: func(w protocol.Workspace) {
-			s.Scope.Post(func() { s.upsertWorkspace(w) })
+			s.Scope.Post(func() {
+				s.upsertWorkspace(w)
+				s.refreshSelectedWorkspaceRecovery(w.ID)
+			})
+		},
+		OnWorkspaceSetupProgress: func(ev protocol.WorkspaceSetupProgress) {
+			s.Scope.Post(func() { s.setWorkspaceSetup(ev.WorkspaceID, ev.WorkspaceSetupSnapshot) })
 		},
 		OnLabelUpdate: func(l protocol.WorkspaceLabel) {
 			s.Scope.Post(func() { s.upsertLabel(l) })
@@ -919,6 +931,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 	s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 	s.RefreshWorkspaceEnv(ws.ID)
 	s.RefreshComposerCommands()
+	s.RefreshWorkspaceLifecycle(ws.ID)
 }
 
 // SelectAgent switches to a specific agent and fetches its authoritative timeline.

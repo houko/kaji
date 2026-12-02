@@ -49,6 +49,8 @@ type EventHandlers struct {
 	// OnAgentAttention and OnTerminalAttention hear attention events; ShouldNotify marks the one client picked to show a notification.
 	OnAgentAttention    func(protocol.AgentAttentionEvent)
 	OnTerminalAttention func(protocol.TerminalAttentionEvent)
+	// OnWorkspaceSetupProgress receives workspace_setup_progress snapshots of worktree setup runs.
+	OnWorkspaceSetupProgress func(protocol.WorkspaceSetupProgress)
 }
 
 type pendingRPC struct {
@@ -503,6 +505,13 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 			var ev protocol.TerminalAttentionEvent
 			if json.Unmarshal(sm.Data, &ev) == nil {
 				c.handlers.OnTerminalAttention(ev)
+			}
+		}
+	case protocol.MsgWorkspaceSetupProgressEvent:
+		if c.handlers.OnWorkspaceSetupProgress != nil {
+			var ev protocol.WorkspaceSetupProgress
+			if json.Unmarshal(sm.Data, &ev) == nil {
+				c.handlers.OnWorkspaceSetupProgress(ev)
 			}
 		}
 	}

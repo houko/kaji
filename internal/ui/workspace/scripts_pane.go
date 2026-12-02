@@ -112,6 +112,9 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{Padding: core.All(16), Gap: 18},
 				Children: []core.Node{
+					// Worktree setup status, per-command logs and re-run
+					setupSection(cx, app),
+
 					// Section 1: Workspace Scripts
 					core.Show{
 						When: func() bool { return len(app.WorkspaceScripts.Get()) == 0 },

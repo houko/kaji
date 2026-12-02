@@ -1043,3 +1043,39 @@ subagentTranscriptEmpty:
   message: "No activity yet"
 toolOpenSubagent:
   message: "Open subagent transcript"
+setupTitle:
+  message: Worktree setup
+setupStatusRunning:
+  message: Running
+setupStatusCompleted:
+  message: Completed
+setupStatusFailed:
+  message: Failed
+setupStatusBlocked:
+  message: Needs approval
+setupBannerRunning:
+  message: Setting up this worktree…
+setupBannerFailed:
+  message: Worktree setup failed.
+setupBannerBlocked:
+  message: This repository's setup commands run only after you approve them.
+setupDetails:
+  message: Details
+setupRun:
+  message: Run setup
+setupRunAgain:
+  message: Run again
+setupPendingCommands:
+  message: Commands to approve
+recoveryWorktreeMissing:
+  message: The worktree folder for this workspace is missing.
+recoveryArchivedWorktreeRemoved:
+  message: This workspace is archived and its worktree was removed.
+recoveryRestoreWorktree:
+  message: Restore worktree
+recoveryDirectoryMissing:
+  message: The workspace folder no longer exists.
+recoveryProjectMissing:
+  message: The project for this workspace no longer exists.
+recoverySourceMissing:
+  message: The source repository is missing, so the worktree cannot be restored.

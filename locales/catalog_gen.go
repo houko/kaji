@@ -586,6 +586,24 @@ const (
 	textSubagentStatusCanceled
 	textSubagentTranscriptEmpty
 	textToolOpenSubagent
+	textSetupTitle
+	textSetupStatusRunning
+	textSetupStatusCompleted
+	textSetupStatusFailed
+	textSetupStatusBlocked
+	textSetupBannerRunning
+	textSetupBannerFailed
+	textSetupBannerBlocked
+	textSetupDetails
+	textSetupRun
+	textSetupRunAgain
+	textSetupPendingCommands
+	textRecoveryWorktreeMissing
+	textRecoveryArchivedWorktreeRemoved
+	textRecoveryRestoreWorktree
+	textRecoveryDirectoryMissing
+	textRecoveryProjectMissing
+	textRecoverySourceMissing
 	numTexts
 )
 
@@ -1100,6 +1118,24 @@ var keyOfText = [numTexts]string{
 	"subagentStatusCanceled",
 	"subagentTranscriptEmpty",
 	"toolOpenSubagent",
+	"setupTitle",
+	"setupStatusRunning",
+	"setupStatusCompleted",
+	"setupStatusFailed",
+	"setupStatusBlocked",
+	"setupBannerRunning",
+	"setupBannerFailed",
+	"setupBannerBlocked",
+	"setupDetails",
+	"setupRun",
+	"setupRunAgain",
+	"setupPendingCommands",
+	"recoveryWorktreeMissing",
+	"recoveryArchivedWorktreeRemoved",
+	"recoveryRestoreWorktree",
+	"recoveryDirectoryMissing",
+	"recoveryProjectMissing",
+	"recoverySourceMissing",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1611,7 +1647,25 @@ var textsEn = i18n.NewTexts(""+
 	"Failed"+
 	"Canceled"+
 	"No activity yet"+
-	"Open subagent transcript",
+	"Open subagent transcript"+
+	"Worktree setup"+
+	"Running"+
+	"Completed"+
+	"Failed"+
+	"Needs approval"+
+	"Setting up this worktree…"+
+	"Worktree setup failed."+
+	"This repository's setup commands run only after you approve them."+
+	"Details"+
+	"Run setup"+
+	"Run again"+
+	"Commands to approve"+
+	"The worktree folder for this workspace is missing."+
+	"This workspace is archived and its worktree was removed."+
+	"Restore worktree"+
+	"The workspace folder no longer exists."+
+	"The project for this workspace no longer exists."+
+	"The source repository is missing, so the worktree cannot be restored.",
 	[]uint16{
 		4,
 		7,
@@ -2121,6 +2175,24 @@ var textsEn = i18n.NewTexts(""+
 		8,
 		15,
 		24,
+		14,
+		7,
+		9,
+		6,
+		14,
+		27,
+		22,
+		65,
+		7,
+		9,
+		9,
+		19,
+		50,
+		56,
+		16,
+		38,
+		48,
+		69,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2632,7 +2704,25 @@ var textsJa = i18n.NewTexts(""+
 	"失敗"+
 	"キャンセル"+
 	"まだアクティビティはありません"+
-	"サブエージェントの記録を開く",
+	"サブエージェントの記録を開く"+
+	"Worktree セットアップ"+
+	"実行中"+
+	"完了"+
+	"失敗"+
+	"承認待ち"+
+	"この Worktree をセットアップしています…"+
+	"Worktree のセットアップに失敗しました。"+
+	"このリポジトリのセットアップコマンドは承認後にのみ実行されます。"+
+	"詳細"+
+	"セットアップを実行"+
+	"再実行"+
+	"承認するコマンド"+
+	"このワークスペースの Worktree フォルダが見つかりません。"+
+	"このワークスペースはアーカイブ済みで、Worktree は削除されています。"+
+	"Worktree を復元"+
+	"ワークスペースのフォルダが存在しません。"+
+	"このワークスペースのプロジェクトは存在しません。"+
+	"元のリポジトリが見つからないため、Worktree を復元できません。",
 	[]uint16{
 		4,
 		9,
@@ -3142,6 +3232,24 @@ var textsJa = i18n.NewTexts(""+
 		15,
 		45,
 		42,
+		27,
+		9,
+		6,
+		6,
+		12,
+		55,
+		54,
+		96,
+		6,
+		27,
+		9,
+		24,
+		79,
+		96,
+		18,
+		60,
+		72,
+		87,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -3653,7 +3761,25 @@ var textsZhHans = i18n.NewTexts(""+
 	"失败"+
 	"已取消"+
 	"暂无活动"+
-	"打开子智能体记录",
+	"打开子智能体记录"+
+	"Worktree 初始化"+
+	"运行中"+
+	"已完成"+
+	"失败"+
+	"待批准"+
+	"正在初始化此 worktree…"+
+	"Worktree 初始化失败。"+
+	"此仓库的初始化命令需经你批准后才会运行。"+
+	"详情"+
+	"运行初始化"+
+	"重新运行"+
+	"待批准的命令"+
+	"此工作区的 worktree 文件夹已不存在。"+
+	"此工作区已归档，其 worktree 已被移除。"+
+	"恢复 worktree"+
+	"工作区文件夹已不存在。"+
+	"此工作区所属的项目已不存在。"+
+	"源仓库已不存在，无法恢复 worktree。",
 	[]uint16{
 		4,
 		12,
@@ -4163,6 +4289,24 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		12,
 		24,
+		18,
+		9,
+		9,
+		6,
+		9,
+		30,
+		27,
+		60,
+		6,
+		15,
+		12,
+		18,
+		49,
+		52,
+		15,
+		33,
+		42,
+		48,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -8176,3 +8320,135 @@ func ToolOpenSubagent(cx *core.Scope) string { return For(cx).ToolOpenSubagent()
 
 // ToolOpenSubagent is the package's ToolOpenSubagent in the language of msgs.
 func (msgs Messages) ToolOpenSubagent() string { return msgs.text(textToolOpenSubagent) }
+
+// SetupTitle says "Worktree setup"
+// in the language the app shows under cx.
+func SetupTitle(cx *core.Scope) string { return For(cx).SetupTitle() }
+
+// SetupTitle is the package's SetupTitle in the language of msgs.
+func (msgs Messages) SetupTitle() string { return msgs.text(textSetupTitle) }
+
+// SetupStatusRunning says "Running"
+// in the language the app shows under cx.
+func SetupStatusRunning(cx *core.Scope) string { return For(cx).SetupStatusRunning() }
+
+// SetupStatusRunning is the package's SetupStatusRunning in the language of msgs.
+func (msgs Messages) SetupStatusRunning() string { return msgs.text(textSetupStatusRunning) }
+
+// SetupStatusCompleted says "Completed"
+// in the language the app shows under cx.
+func SetupStatusCompleted(cx *core.Scope) string { return For(cx).SetupStatusCompleted() }
+
+// SetupStatusCompleted is the package's SetupStatusCompleted in the language of msgs.
+func (msgs Messages) SetupStatusCompleted() string { return msgs.text(textSetupStatusCompleted) }
+
+// SetupStatusFailed says "Failed"
+// in the language the app shows under cx.
+func SetupStatusFailed(cx *core.Scope) string { return For(cx).SetupStatusFailed() }
+
+// SetupStatusFailed is the package's SetupStatusFailed in the language of msgs.
+func (msgs Messages) SetupStatusFailed() string { return msgs.text(textSetupStatusFailed) }
+
+// SetupStatusBlocked says "Needs approval"
+// in the language the app shows under cx.
+func SetupStatusBlocked(cx *core.Scope) string { return For(cx).SetupStatusBlocked() }
+
+// SetupStatusBlocked is the package's SetupStatusBlocked in the language of msgs.
+func (msgs Messages) SetupStatusBlocked() string { return msgs.text(textSetupStatusBlocked) }
+
+// SetupBannerRunning says "Setting up this worktree…"
+// in the language the app shows under cx.
+func SetupBannerRunning(cx *core.Scope) string { return For(cx).SetupBannerRunning() }
+
+// SetupBannerRunning is the package's SetupBannerRunning in the language of msgs.
+func (msgs Messages) SetupBannerRunning() string { return msgs.text(textSetupBannerRunning) }
+
+// SetupBannerFailed says "Worktree setup failed."
+// in the language the app shows under cx.
+func SetupBannerFailed(cx *core.Scope) string { return For(cx).SetupBannerFailed() }
+
+// SetupBannerFailed is the package's SetupBannerFailed in the language of msgs.
+func (msgs Messages) SetupBannerFailed() string { return msgs.text(textSetupBannerFailed) }
+
+// SetupBannerBlocked says "This repository's setup commands run only after you approve them."
+// in the language the app shows under cx.
+func SetupBannerBlocked(cx *core.Scope) string { return For(cx).SetupBannerBlocked() }
+
+// SetupBannerBlocked is the package's SetupBannerBlocked in the language of msgs.
+func (msgs Messages) SetupBannerBlocked() string { return msgs.text(textSetupBannerBlocked) }
+
+// SetupDetails says "Details"
+// in the language the app shows under cx.
+func SetupDetails(cx *core.Scope) string { return For(cx).SetupDetails() }
+
+// SetupDetails is the package's SetupDetails in the language of msgs.
+func (msgs Messages) SetupDetails() string { return msgs.text(textSetupDetails) }
+
+// SetupRun says "Run setup"
+// in the language the app shows under cx.
+func SetupRun(cx *core.Scope) string { return For(cx).SetupRun() }
+
+// SetupRun is the package's SetupRun in the language of msgs.
+func (msgs Messages) SetupRun() string { return msgs.text(textSetupRun) }
+
+// SetupRunAgain says "Run again"
+// in the language the app shows under cx.
+func SetupRunAgain(cx *core.Scope) string { return For(cx).SetupRunAgain() }
+
+// SetupRunAgain is the package's SetupRunAgain in the language of msgs.
+func (msgs Messages) SetupRunAgain() string { return msgs.text(textSetupRunAgain) }
+
+// SetupPendingCommands says "Commands to approve"
+// in the language the app shows under cx.
+func SetupPendingCommands(cx *core.Scope) string { return For(cx).SetupPendingCommands() }
+
+// SetupPendingCommands is the package's SetupPendingCommands in the language of msgs.
+func (msgs Messages) SetupPendingCommands() string { return msgs.text(textSetupPendingCommands) }
+
+// RecoveryWorktreeMissing says "The worktree folder for this workspace is missing."
+// in the language the app shows under cx.
+func RecoveryWorktreeMissing(cx *core.Scope) string { return For(cx).RecoveryWorktreeMissing() }
+
+// RecoveryWorktreeMissing is the package's RecoveryWorktreeMissing in the language of msgs.
+func (msgs Messages) RecoveryWorktreeMissing() string { return msgs.text(textRecoveryWorktreeMissing) }
+
+// RecoveryArchivedWorktreeRemoved says "This workspace is archived and its worktree was removed."
+// in the language the app shows under cx.
+func RecoveryArchivedWorktreeRemoved(cx *core.Scope) string {
+	return For(cx).RecoveryArchivedWorktreeRemoved()
+}
+
+// RecoveryArchivedWorktreeRemoved is the package's RecoveryArchivedWorktreeRemoved in the language of msgs.
+func (msgs Messages) RecoveryArchivedWorktreeRemoved() string {
+	return msgs.text(textRecoveryArchivedWorktreeRemoved)
+}
+
+// RecoveryRestoreWorktree says "Restore worktree"
+// in the language the app shows under cx.
+func RecoveryRestoreWorktree(cx *core.Scope) string { return For(cx).RecoveryRestoreWorktree() }
+
+// RecoveryRestoreWorktree is the package's RecoveryRestoreWorktree in the language of msgs.
+func (msgs Messages) RecoveryRestoreWorktree() string { return msgs.text(textRecoveryRestoreWorktree) }
+
+// RecoveryDirectoryMissing says "The workspace folder no longer exists."
+// in the language the app shows under cx.
+func RecoveryDirectoryMissing(cx *core.Scope) string { return For(cx).RecoveryDirectoryMissing() }
+
+// RecoveryDirectoryMissing is the package's RecoveryDirectoryMissing in the language of msgs.
+func (msgs Messages) RecoveryDirectoryMissing() string {
+	return msgs.text(textRecoveryDirectoryMissing)
+}
+
+// RecoveryProjectMissing says "The project for this workspace no longer exists."
+// in the language the app shows under cx.
+func RecoveryProjectMissing(cx *core.Scope) string { return For(cx).RecoveryProjectMissing() }
+
+// RecoveryProjectMissing is the package's RecoveryProjectMissing in the language of msgs.
+func (msgs Messages) RecoveryProjectMissing() string { return msgs.text(textRecoveryProjectMissing) }
+
+// RecoverySourceMissing says "The source repository is missing, so the worktree cannot be restored."
+// in the language the app shows under cx.
+func RecoverySourceMissing(cx *core.Scope) string { return For(cx).RecoverySourceMissing() }
+
+// RecoverySourceMissing is the package's RecoverySourceMissing in the language of msgs.
+func (msgs Messages) RecoverySourceMissing() string { return msgs.text(textRecoverySourceMissing) }

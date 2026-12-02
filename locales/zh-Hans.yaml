@@ -1034,3 +1034,39 @@ subagentTranscriptEmpty:
   message: "暂无活动"
 toolOpenSubagent:
   message: "打开子智能体记录"
+setupTitle:
+  message: Worktree 初始化
+setupStatusRunning:
+  message: 运行中
+setupStatusCompleted:
+  message: 已完成
+setupStatusFailed:
+  message: 失败
+setupStatusBlocked:
+  message: 待批准
+setupBannerRunning:
+  message: 正在初始化此 worktree…
+setupBannerFailed:
+  message: Worktree 初始化失败。
+setupBannerBlocked:
+  message: 此仓库的初始化命令需经你批准后才会运行。
+setupDetails:
+  message: 详情
+setupRun:
+  message: 运行初始化
+setupRunAgain:
+  message: 重新运行
+setupPendingCommands:
+  message: 待批准的命令
+recoveryWorktreeMissing:
+  message: 此工作区的 worktree 文件夹已不存在。
+recoveryArchivedWorktreeRemoved:
+  message: 此工作区已归档，其 worktree 已被移除。
+recoveryRestoreWorktree:
+  message: 恢复 worktree
+recoveryDirectoryMissing:
+  message: 工作区文件夹已不存在。
+recoveryProjectMissing:
+  message: 此工作区所属的项目已不存在。
+recoverySourceMissing:
+  message: 源仓库已不存在，无法恢复 worktree。
