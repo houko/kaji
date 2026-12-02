@@ -11,6 +11,7 @@ import (
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm/kaji/pkg/daemon/agent"
+	"github.com/yldm/kaji/pkg/daemon/agent/prwatch"
 	"github.com/yldm/kaji/pkg/daemon/git"
 	"github.com/yldm/kaji/pkg/daemon/profiles"
 	"github.com/yldm/kaji/pkg/daemon/store"
@@ -23,6 +24,8 @@ type ExtendedDeps struct {
 	Profiles    *profiles.Manager
 	Workflows   *workflows.Engine
 	ExecBrowser func(ctx context.Context, cmd protocol.BrowserCommand) (protocol.BrowserCommandResult, error)
+	// ChangeRequests backs the subscribe_change_request / unsubscribe_change_request tools.
+	ChangeRequests *prwatch.Watches
 }
 
 // Server exposes Kaji's built-in agent-to-agent orchestration & browser automation tools over MCP Streamable HTTP.
@@ -293,6 +296,10 @@ func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service, ext ...E
 		}
 		return jsonTextResult(res), nil, nil
 	})
+
+	if deps.ChangeRequests != nil {
+		registerChangeRequestTools(srv, deps.ChangeRequests)
+	}
 
 	handler := sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server {
 		return srv

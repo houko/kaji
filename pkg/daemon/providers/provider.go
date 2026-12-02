@@ -346,5 +346,11 @@ func appendAttachmentsToPrompt(prompt string, attachments []protocol.AgentAttach
 		b.WriteByte('\n')
 	}
 	b.WriteString("</attachments>")
+	for _, a := range attachments {
+		// Pull request comments, threads and checks attached from the PR panel carry their text inline.
+		if a.Type == protocol.AttachmentPRContext && strings.TrimSpace(a.Data) != "" {
+			fmt.Fprintf(&b, "\n\n<context name=%q>\n%s\n</context>", a.Name, strings.TrimSpace(a.Data))
+		}
+	}
 	return b.String()
 }
