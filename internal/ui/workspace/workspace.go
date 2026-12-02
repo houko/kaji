@@ -25,6 +25,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 	app := v.App
 	paneMenuOpen := core.NewSignal(cx, false)
 	editorMenuOpen := core.NewSignal(cx, false)
+	branchMenuOpen := core.NewSignal(cx, false)
 
 	renderPane := func(kind state.PaneKind) core.Node {
 		switch kind {
@@ -237,15 +238,46 @@ func (v View) Render(cx *core.Scope) core.Node {
 													return st != nil && st.Branch != ""
 												},
 												Then: func(cx *core.Scope) core.Node {
-													return ui.Badge{
-														TextFunc: func() string {
-															if st := app.CheckoutStatus.Get(); st != nil {
-																if st.Additions > 0 || st.Deletions > 0 {
-																	return fmt.Sprintf("%s  +%d -%d", st.Branch, st.Additions, st.Deletions)
+													return ui.Menu{
+														Open:         branchMenuOpen.Get,
+														OnOpenChange: func(open bool, _ base.Reason) { branchMenuOpen.Set(open) },
+														Trigger: ui.Button{
+															TestID: "btn-branch-switcher",
+															Icon:   lucide.GitBranch,
+															TextFunc: func() string {
+																if st := app.CheckoutStatus.Get(); st != nil {
+																	if st.Additions > 0 || st.Deletions > 0 {
+																		return fmt.Sprintf("%s  +%d -%d", st.Branch, st.Additions, st.Deletions)
+																	}
+																	return st.Branch
 																}
-																return st.Branch
-															}
-															return ""
+																return ""
+															},
+															Variant: ui.ButtonOutline,
+															Size:    ui.SizeSmall,
+														},
+														Children: []core.Node{
+															core.Each(app.GitBranches.Get, func(b string) string { return b },
+																func(cx *core.Scope, item func() string, _ func() int) core.Node {
+																	br := item()
+																	return ui.MenuItem{
+																		Text: br,
+																		Icon: lucide.GitBranch,
+																		OnSelect: func() {
+																			branchMenuOpen.Set(false)
+																			app.SwitchWorkspaceBranch(br, false)
+																		},
+																	}
+																}),
+															ui.MenuSeparator{},
+															ui.MenuItem{
+																TextFunc: func() string { return locales.GitNewBranch(cx) },
+																Icon:     lucide.Plus,
+																OnSelect: func() {
+																	branchMenuOpen.Set(false)
+																	app.ActivePane.Set(state.PaneGit)
+																},
+															},
 														},
 													}
 												},
@@ -337,6 +369,55 @@ func (v View) Render(cx *core.Scope) core.Node {
 												LabelFunc: func() string { return locales.ExplorerToggle(cx) },
 												OnPress:   func() { app.ExplorerOpen.Update(func(open bool) bool { return !open }) },
 											},
+										},
+									},
+								},
+							}
+						},
+					},
+
+					// Archived Workspace Banner with one-click restore
+					core.Show{
+						When: func() bool {
+							ws := app.SelectedWorkspace()
+							return ws != nil && ws.Archived
+						},
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								TestID: "archived-workspace-banner",
+								Style: core.Style{
+									Direction:      core.Row,
+									AlignItems:     core.AlignCenter,
+									JustifyContent: core.JustifySpaceBetween,
+									Padding:        core.Symmetric(6, 14),
+									Borders:        core.Edges{Bottom: 1},
+									Gap:            10,
+									FlexShrink:     core.NoShrink,
+								},
+								StyleFunc: func() core.Style {
+									return core.Style{
+										Background:   colors.Inset(),
+										BorderColors: core.EdgeColors{Bottom: colors.Line()},
+									}
+								},
+								Children: []core.Node{
+									core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+										Children: []core.Node{
+											ui.Icon(lucide.Archive, 14, func() core.Color { return core.RGB(0xd97706) }),
+											ui.Text(locales.ArchivedWorkspaceBanner(cx), 12, ui.Medium, colors.Text),
+										},
+									},
+									ui.Button{
+										TestID:   "btn-unarchive-workspace",
+										TextFunc: func() string { return locales.ActionUnarchive(cx) },
+										Icon:     lucide.RotateCcw,
+										Variant:  ui.ButtonSecondary,
+										Size:     ui.SizeSmall,
+										OnPress: func() {
+											if ws := app.SelectedWorkspace(); ws != nil {
+												app.UnarchiveWorkspace(ws.ID)
+											}
 										},
 									},
 								},

@@ -218,6 +218,9 @@ type AppState struct {
 	VoiceMuted          *core.Signal[bool]
 	VoiceSpeaking       *core.Signal[bool]
 	ShortcutsDialogOpen *core.Signal[bool]
+	ContextWindowOpen   *core.Signal[bool]
+	DiagnosticsOpen     *core.Signal[bool]
+	ChatFindIndex       *core.Signal[int]
 	RenameWorkspaceID   *core.Signal[string]
 	ArchiveWorkspaceID  *core.Signal[string]
 	EditingProjectID    *core.Signal[string]
@@ -344,6 +347,9 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		VoiceMuted:          core.NewSignal(cx, false),
 		VoiceSpeaking:       core.NewSignal(cx, false),
 		ShortcutsDialogOpen: core.NewSignal(cx, false),
+		ContextWindowOpen:   core.NewSignal(cx, false),
+		DiagnosticsOpen:     core.NewSignal(cx, false),
+		ChatFindIndex:       core.NewSignal(cx, 0),
 		RenameWorkspaceID:   core.NewSignal(cx, ""),
 		ArchiveWorkspaceID:  core.NewSignal(cx, ""),
 		EditingProjectID:    core.NewSignal(cx, ""),
@@ -985,7 +991,9 @@ func (s *AppState) handleSlashCommand(text string) bool {
 	if len(fields) == 0 {
 		return false
 	}
-	switch fields[0] {
+	cmd := strings.ToLower(fields[0])
+	rawArgs := strings.TrimSpace(strings.TrimPrefix(text, fields[0]))
+	switch cmd {
 	case "/mode":
 		if len(fields) >= 2 {
 			mode := fields[1]
@@ -1015,8 +1023,214 @@ func (s *AppState) handleSlashCommand(text string) bool {
 		s.SelectedAgentID.Set("")
 		s.NotifyInfo("Started fresh conversation")
 		return true
+	case "/compact":
+		if s.SelectedAgentID.GetUntracked() != "" {
+			s.SendRawPrompt("Please summarize our conversation so far into a concise working context checkpoint (decisions made, files modified, open TODOs) so we can continue cleanly.")
+			return true
+		}
+	case "/review":
+		ws := s.SelectedWorkspace()
+		if ws != nil {
+			diffSummary := ""
+			if diffs := s.DiffFiles.GetUntracked(); len(diffs) > 0 {
+				var b strings.Builder
+				for _, f := range diffs {
+					fmt.Fprintf(&b, "- %s (+%d -%d)\n", f.Path, f.Additions, f.Deletions)
+				}
+				diffSummary = "\n\nChanged files:\n" + b.String()
+			}
+			prompt := "Please review the current workspace changes for bugs, edge cases, and test gaps."
+			if rawArgs != "" {
+				prompt += " Focus: " + rawArgs
+			}
+			s.SendRawPrompt(prompt + diffSummary)
+			return true
+		}
+	case "/export":
+		md := s.ExportActiveConversationMarkdown()
+		if md == "" {
+			s.NotifyError("No conversation to export")
+			return true
+		}
+		s.Scope.SetClipboard(md)
+		s.NotifyInfo("Exported conversation Markdown to clipboard")
+		return true
+	case "/rewind":
+		if agID := s.SelectedAgentID.GetUntracked(); agID != "" {
+			rows := s.TimelineSignal(agID).GetUntracked()
+			for i := len(rows) - 1; i >= 0; i-- {
+				if rows[i].Item.Type == protocol.TimelineUserMessage {
+					r := rows[i]
+					s.RewindTargetRow.Set(&r)
+					return true
+				}
+			}
+		}
+		s.NotifyError("No user turns available to rewind")
+		return true
+	case "/diagnostics":
+		s.DiagnosticsOpen.Set(true)
+		return true
+	}
+
+	// Check enabled plugin slash commands and execute on daemon.
+	wantName := strings.TrimPrefix(cmd, "/")
+	for _, sc := range s.Commands.GetUntracked() {
+		if sc.Source == "plugin" && strings.EqualFold(strings.TrimPrefix(sc.Name, "/"), wantName) {
+			cl := s.Client()
+			if cl == nil {
+				return false
+			}
+			cwd := ""
+			if ws := s.SelectedWorkspace(); ws != nil {
+				cwd = ws.Cwd
+			}
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				defer cancel()
+				res, err := cl.ExecutePluginCommand(ctx, protocol.PluginExecCommandRequest{
+					Command: wantName,
+					Args:    rawArgs,
+					Cwd:     cwd,
+				})
+				s.Scope.Post(func() {
+					if err != nil {
+						s.NotifyError(err.Error())
+						return
+					}
+					if strings.TrimSpace(res.Prompt) != "" {
+						s.SendRawPrompt(res.Prompt)
+					} else if strings.TrimSpace(res.Stdout) != "" {
+						s.NotifyInfo(res.Stdout)
+					} else {
+						s.NotifyInfo("Executed /" + wantName)
+					}
+				})
+			}()
+			return true
+		}
 	}
 	return false
+}
+
+// SendRawPrompt sends text directly to the active agent without slash-command interception.
+func (s *AppState) SendRawPrompt(text string) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return
+	}
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	wsID := s.SelectedWorkspaceID.GetUntracked()
+	agentID := s.SelectedAgentID.GetUntracked()
+	provider := s.ComposerProvider.GetUntracked()
+	model := s.ComposerModel.GetUntracked()
+	mode := s.ComposerMode.GetUntracked()
+	thinking := s.ComposerThinking.GetUntracked()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if agentID == "" {
+			ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{
+				WorkspaceID: wsID,
+				Config: protocol.AgentConfig{
+					Provider:       provider,
+					Model:          model,
+					Mode:           mode,
+					ThinkingOption: thinking,
+				},
+				Prompt: text,
+			})
+			if err != nil {
+				s.Scope.Post(func() { s.NotifyError(err.Error()) })
+				return
+			}
+			s.Scope.Post(func() {
+				s.upsertAgent(ag)
+				s.SelectAgent(ag.ID)
+			})
+			return
+		}
+		ag, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{
+			AgentID: agentID,
+			Text:    text,
+		})
+		if err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		s.Scope.Post(func() { s.upsertAgent(ag) })
+	}()
+}
+
+// SwitchWorkspaceBranch checks out or creates a branch in the active workspace and refreshes Git state.
+func (s *AppState) SwitchWorkspaceBranch(branch string, create bool) {
+	cl := s.Client()
+	ws := s.SelectedWorkspace()
+	branch = strings.TrimSpace(branch)
+	if cl == nil || ws == nil || branch == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := cl.SwitchBranch(ctx, ws.Cwd, branch, create); err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		s.Scope.Post(func() {
+			s.NotifyInfo("Switched to branch " + branch)
+			s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+		})
+	}()
+}
+
+// UnarchiveWorkspace restores an archived workspace back into active view.
+func (s *AppState) UnarchiveWorkspace(id string) {
+	cl := s.Client()
+	if cl == nil || id == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		ws, err := cl.UndoArchiveWorkspace(ctx, id)
+		if err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		s.Scope.Post(func() {
+			s.upsertWorkspace(ws)
+			s.NotifyInfo("Restored workspace " + ws.Title)
+		})
+	}()
+}
+
+// ExportActiveConversationMarkdown formats the selected agent's timeline into Markdown.
+func (s *AppState) ExportActiveConversationMarkdown() string {
+	ag := s.SelectedAgent()
+	if ag == nil {
+		return ""
+	}
+	rows := s.TimelineSignal(ag.ID).GetUntracked()
+	if len(rows) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s (%s)\n\n", ag.Title, ag.Provider)
+	for _, r := range rows {
+		switch r.Item.Type {
+		case protocol.TimelineUserMessage:
+			fmt.Fprintf(&b, "## User\n\n%s\n\n", r.Item.Text)
+		case protocol.TimelineAssistantMessage:
+			fmt.Fprintf(&b, "## Assistant\n\n%s\n\n", r.Item.Text)
+		case protocol.TimelineToolCall:
+			fmt.Fprintf(&b, "> Tool `%s` (%s)\n\n", r.Item.ToolName, r.Item.ToolStatus)
+		}
+	}
+	return b.String()
 }
 
 func (s *AppState) StopActiveAgent() {
@@ -1064,6 +1278,8 @@ func (s *AppState) ResolvePermission(agentID, permID string, dec protocol.Permis
 					}
 				}
 				out[i].PendingPermissions = rem
+				out[i].Sequence++
+				out[i].UpdatedAt = time.Now().UTC()
 			}
 		}
 		return out

@@ -648,3 +648,31 @@ dirSyncPush:
   message: Push →
 dirSyncPull:
   message: ← Pull
+archivedWorkspaceBanner:
+  message: This workspace is archived. Restore it to resume active work.
+actionUnarchive:
+  message: Restore workspace
+chatFindPlaceholder:
+  message: Find in conversation…
+chatExportMarkdown:
+  message: Export conversation as Markdown
+chatExportedToast:
+  message: Conversation Markdown copied to clipboard
+contextWindowTitle:
+  message: Context Window Breakdown
+contextInputTokens:
+  message: Input tokens
+contextCachedTokens:
+  message: Cached input tokens
+contextOutputTokens:
+  message: Output tokens
+contextEstCost:
+  message: Estimated cost
+contextCompactNow:
+  message: Compact context
+diagnosticsTitle:
+  message: System Diagnostics
+diagnosticsCopy:
+  message: Copy diagnostics JSON
+diagnosticsCopied:
+  message: Diagnostics report copied to clipboard

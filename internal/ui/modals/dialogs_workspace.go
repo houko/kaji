@@ -2,7 +2,9 @@ package modals
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"runtime"
 	"strings"
 	"time"
 
@@ -606,6 +608,252 @@ func shortcutsDialog(cx *core.Scope, app *state.AppState) core.Node {
 								Variant:  ui.ButtonGhost,
 								Size:     ui.SizeSmall,
 								OnPress:  func() { app.ShortcutsDialogOpen.Set(false) },
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+// contextWindowDetailsDialog displays detailed token usage, cached tokens, context fill progress,
+// and a one-click Compact Context trigger for the active agent.
+func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	metricRow := func(label func() string, value func() string) core.Node {
+		return core.View{
+			Style: core.Style{
+				Direction:      core.Row,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifySpaceBetween,
+				Padding:        core.Symmetric(6, 4),
+				Borders:        core.Edges{Bottom: 1},
+			},
+			StyleFunc: func() core.Style {
+				return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+			},
+			Children: []core.Node{
+				ui.Textf(label, 12.5, ui.Regular, colors.Muted),
+				ui.Textf(value, 12.5, ui.Semibold, colors.Text),
+			},
+		}
+	}
+
+	usageOf := func() protocol.AgentUsage {
+		if ag := app.SelectedAgent(); ag != nil && ag.Usage != nil {
+			return *ag.Usage
+		}
+		return protocol.AgentUsage{}
+	}
+
+	return ui.Dialog{
+		TestID: "context-window-dialog",
+		Open:   app.ContextWindowOpen.Get,
+		Title:  locales.ContextWindowTitle(cx),
+		Style:  core.Style{Width: core.Pt(440), MaxWidth: core.Pt(480)},
+		OnOpenChange: func(open bool, _ base.Reason) {
+			app.ContextWindowOpen.Set(open)
+		},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Gap: 10, Width: core.Pct(100)},
+				Children: []core.Node{
+					// Progress bar
+					core.View{
+						Style: core.Style{Gap: 4},
+						Children: []core.Node{
+							core.View{
+								Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween},
+								Children: []core.Node{
+									ui.Textf(func() string {
+										u := usageOf()
+										if u.ContextWindowMaxTokens <= 0 {
+											return "0 / —"
+										}
+										return fmt.Sprintf("%d / %d tokens", u.ContextWindowUsed, u.ContextWindowMaxTokens)
+									}, 12, ui.Medium, colors.Text),
+									ui.Textf(func() string {
+										u := usageOf()
+										if u.ContextWindowMaxTokens <= 0 {
+											return "0%"
+										}
+										return fmt.Sprintf("%d%%", int(100*float64(u.ContextWindowUsed)/float64(u.ContextWindowMaxTokens)))
+									}, 12, ui.Semibold, colors.Accent),
+								},
+							},
+							core.View{
+								Style:     core.Style{Height: core.Pt(8), Width: core.Pct(100), CornerRadius: 4},
+								StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} },
+								Children: []core.Node{
+									core.View{
+										Style: core.Style{Height: core.Pct(100), CornerRadius: 4},
+										StyleFunc: func() core.Style {
+											u := usageOf()
+											pct := float32(0)
+											if u.ContextWindowMaxTokens > 0 {
+												pct = float32(100 * float64(u.ContextWindowUsed) / float64(u.ContextWindowMaxTokens))
+												if pct > 100 {
+													pct = 100
+												}
+											}
+											fill := colors.Accent()
+											if pct >= 85 {
+												fill = core.RGB(0xdc2626)
+											} else if pct >= 65 {
+												fill = core.RGB(0xd97706)
+											}
+											return core.Style{Width: core.Pct(pct), Background: fill}
+										},
+									},
+								},
+							},
+						},
+					},
+					core.View{
+						Children: []core.Node{
+							metricRow(func() string { return locales.ContextInputTokens(cx) }, func() string { return fmt.Sprintf("%d", usageOf().InputTokens) }),
+							metricRow(func() string { return locales.ContextCachedTokens(cx) }, func() string { return fmt.Sprintf("%d", usageOf().CachedInputTokens) }),
+							metricRow(func() string { return locales.ContextOutputTokens(cx) }, func() string { return fmt.Sprintf("%d", usageOf().OutputTokens) }),
+							metricRow(func() string { return locales.ContextEstCost(cx) }, func() string { return fmt.Sprintf("$%.4f", usageOf().TotalCostUSD) }),
+						},
+					},
+					core.View{
+						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, AlignItems: core.AlignCenter},
+						Children: []core.Node{
+							ui.Button{
+								TestID:   "btn-compact-context",
+								TextFunc: func() string { return locales.ContextCompactNow(cx) },
+								Icon:     lucide.Sparkles,
+								Variant:  ui.ButtonPrimary,
+								Size:     ui.SizeSmall,
+								OnPress: func() {
+									app.ContextWindowOpen.Set(false)
+									app.SendPrompt("/compact")
+								},
+							},
+							ui.Button{
+								TestID:   "context-window-close",
+								TextFunc: func() string { return locales.ActionClose(cx) },
+								Variant:  ui.ButtonGhost,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { app.ContextWindowOpen.Set(false) },
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+// diagnosticsDialog shows live Kaji daemon, transport, provider, and Go runtime diagnostics
+// with one-click JSON export to clipboard.
+func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	buildReport := func() map[string]any {
+		readyProviders := 0
+		for _, p := range app.Providers.GetUntracked() {
+			if p.Status == protocol.ProviderStatusReady {
+				readyProviders++
+			}
+		}
+		srv := app.ServerInfo.GetUntracked()
+		return map[string]any{
+			"appVersion":     "0.1.0",
+			"goVersion":      runtime.Version(),
+			"platform":       runtime.GOOS + "/" + runtime.GOARCH,
+			"goroutines":     runtime.NumGoroutine(),
+			"connection":     app.ConnStatus.GetUntracked(),
+			"serverId":       srv.ServerID,
+			"daemonVersion":  srv.Version,
+			"relayEnabled":   app.DaemonConfig.GetUntracked().RelayEnabled,
+			"providersReady": readyProviders,
+			"providersTotal": len(app.Providers.GetUntracked()),
+			"workspaces":     len(app.Workspaces.GetUntracked()),
+			"agents":         len(app.Agents.GetUntracked()),
+			"hubHosts":       len(app.HubHosts.GetUntracked()),
+		}
+	}
+
+	diagRow := func(label string, val func() string) core.Node {
+		return core.View{
+			Style: core.Style{
+				Direction:      core.Row,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifySpaceBetween,
+				Padding:        core.Symmetric(5, 4),
+				Borders:        core.Edges{Bottom: 1},
+			},
+			StyleFunc: func() core.Style {
+				return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+			},
+			Children: []core.Node{
+				ui.Text(label, 12, ui.Regular, colors.Muted),
+				ui.Textf(val, 12, ui.Medium, colors.Text),
+			},
+		}
+	}
+
+	return ui.Dialog{
+		TestID: "diagnostics-dialog",
+		Open:   app.DiagnosticsOpen.Get,
+		Title:  locales.DiagnosticsTitle(cx),
+		Style:  core.Style{Width: core.Pt(460), MaxWidth: core.Pt(520)},
+		OnOpenChange: func(open bool, _ base.Reason) {
+			app.DiagnosticsOpen.Set(open)
+		},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Gap: 10, Width: core.Pct(100)},
+				Children: []core.Node{
+					core.View{
+						Children: []core.Node{
+							diagRow("Connection", app.ConnStatus.Get),
+							diagRow("Server ID", func() string {
+								if id := app.ServerInfo.Get().ServerID; id != "" {
+									return id
+								}
+								return "—"
+							}),
+							diagRow("Platform", func() string { return runtime.GOOS + "/" + runtime.GOARCH + " · " + runtime.Version() }),
+							diagRow("Goroutines", func() string { return fmt.Sprintf("%d", runtime.NumGoroutine()) }),
+							diagRow("Providers", func() string {
+								ready := 0
+								all := app.Providers.Get()
+								for _, p := range all {
+									if p.Status == protocol.ProviderStatusReady {
+										ready++
+									}
+								}
+								return fmt.Sprintf("%d ready / %d total", ready, len(all))
+							}),
+							diagRow("Workspaces / Agents", func() string {
+								return fmt.Sprintf("%d workspaces · %d agents", len(app.Workspaces.Get()), len(app.Agents.Get()))
+							}),
+						},
+					},
+					core.View{
+						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, AlignItems: core.AlignCenter},
+						Children: []core.Node{
+							ui.Button{
+								TestID:   "btn-copy-diagnostics",
+								TextFunc: func() string { return locales.DiagnosticsCopy(cx) },
+								Icon:     lucide.Copy,
+								Variant:  ui.ButtonSecondary,
+								Size:     ui.SizeSmall,
+								OnPress: func() {
+									b, _ := json.MarshalIndent(buildReport(), "", "  ")
+									cx.SetClipboard(string(b))
+									app.NotifyInfo(locales.DiagnosticsCopied(cx))
+								},
+							},
+							ui.Button{
+								TestID:   "diagnostics-close",
+								TextFunc: func() string { return locales.ActionClose(cx) },
+								Variant:  ui.ButtonGhost,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { app.DiagnosticsOpen.Set(false) },
 							},
 						},
 					},

@@ -144,6 +144,36 @@ func chatPane(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
 								Children: []core.Node{
 									ui.IconButton{
+										TestID:    "btn-context-window-details",
+										Icon:      lucide.Gauge,
+										Size:      26,
+										LabelFunc: func() string { return locales.ContextWindowTitle(cx) },
+										OnPress:   func() { app.ContextWindowOpen.Set(true) },
+									},
+									ui.IconButton{
+										TestID:    "btn-chat-find",
+										Icon:      lucide.FileSearch,
+										Size:      26,
+										Selected:  app.PaneFindOpen.Get,
+										LabelFunc: func() string { return locales.ChatFindPlaceholder(cx) },
+										OnPress:   func() { app.PaneFindOpen.Update(func(v bool) bool { return !v }) },
+									},
+									ui.IconButton{
+										TestID:    "btn-export-chat",
+										Icon:      lucide.Download,
+										Size:      26,
+										LabelFunc: func() string { return locales.ChatExportMarkdown(cx) },
+										OnPress: func() {
+											md := app.ExportActiveConversationMarkdown()
+											if md == "" {
+												app.NotifyError("No conversation to export")
+												return
+											}
+											cx.SetClipboard(md)
+											app.NotifyInfo(locales.ChatExportedToast(cx))
+										},
+									},
+									ui.IconButton{
 										TestID:  "btn-search-chats",
 										Icon:    lucide.Search,
 										Size:    26,
@@ -192,6 +222,112 @@ func chatPane(cx *core.Scope, app *state.AppState) core.Node {
 							}
 						},
 					},
+				},
+			},
+
+			// In-Chat Find Bar (Cmd+F)
+			core.Show{
+				When: app.PaneFindOpen.Get,
+				Then: func(cx *core.Scope) core.Node {
+					matchCount := func() int {
+						q := strings.ToLower(strings.TrimSpace(app.PaneFindQuery.Get()))
+						if q == "" {
+							return 0
+						}
+						total := 0
+						for _, r := range activeTimeline.Get() {
+							txt := strings.ToLower(r.Item.Text)
+							if txt != "" {
+								total += strings.Count(txt, q)
+							}
+						}
+						return total
+					}
+					return core.View{
+						TestID: "chat-find-bar",
+						Style: core.Style{
+							Direction:  core.Row,
+							AlignItems: core.AlignCenter,
+							Gap:        8,
+							Padding:    core.Symmetric(6, 12),
+							Borders:    core.Edges{Bottom: 1},
+							FlexShrink: core.NoShrink,
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Background:   colors.Inset(),
+								BorderColors: core.EdgeColors{Bottom: colors.Line()},
+							}
+						},
+						Children: []core.Node{
+							ui.Icon(lucide.Search, 14, colors.Muted),
+							core.View{
+								Style: core.Style{FlexGrow: 1, MaxWidth: core.Pt(360)},
+								Children: []core.Node{
+									ui.Input{
+										TestID:          "chat-find-input",
+										Value:           app.PaneFindQuery.Get,
+										OnChange:        func(v string) { app.PaneFindQuery.Set(v); app.ChatFindIndex.Set(0) },
+										PlaceholderFunc: func() string { return locales.ChatFindPlaceholder(cx) },
+										LabelFunc:       func() string { return locales.ChatFindPlaceholder(cx) },
+									},
+								},
+							},
+							core.Text{
+								TestID: "chat-find-count",
+								ContentFunc: func() string {
+									q := strings.TrimSpace(app.PaneFindQuery.Get())
+									if q == "" {
+										return ""
+									}
+									n := matchCount()
+									if n == 0 {
+										return "0 / 0"
+									}
+									idx := app.ChatFindIndex.Get()
+									if idx < 0 || idx >= n {
+										idx = 0
+									}
+									return fmt.Sprintf("%d / %d", idx+1, n)
+								},
+								Style:     core.Style{FontSize: 11.5},
+								StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+							},
+							ui.IconButton{
+								TestID: "chat-find-prev",
+								Icon:   lucide.ChevronUp,
+								Size:   24,
+								Label:  "Previous match",
+								OnPress: func() {
+									n := matchCount()
+									if n <= 0 {
+										return
+									}
+									app.ChatFindIndex.Update(func(i int) int { return (i - 1 + n) % n })
+								},
+							},
+							ui.IconButton{
+								TestID: "chat-find-next",
+								Icon:   lucide.ChevronDown,
+								Size:   24,
+								Label:  "Next match",
+								OnPress: func() {
+									n := matchCount()
+									if n <= 0 {
+										return
+									}
+									app.ChatFindIndex.Update(func(i int) int { return (i + 1) % n })
+								},
+							},
+							ui.IconButton{
+								TestID:    "chat-find-close",
+								Icon:      lucide.X,
+								Size:      24,
+								LabelFunc: func() string { return locales.ActionClose(cx) },
+								OnPress:   func() { app.PaneFindOpen.Set(false) },
+							},
+						},
+					}
 				},
 			},
 

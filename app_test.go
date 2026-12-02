@@ -380,4 +380,28 @@ func TestKajiDeepParityVisualAcceptance(t *testing.T) {
 	app.Screenshot("31-desktop-shortcuts-dialog")
 	app.Press("id:shortcuts-close")
 	app.WaitForGone("id:shortcuts-dialog", 2*time.Second)
+
+	// 7. In-Chat Find Bar (Cmd+F) + Live Match Count
+	app.Press("id:btn-chat-find")
+	app.WaitFor("id:chat-find-bar", 3*time.Second)
+	app.Type("id:chat-find-input", "Analysis")
+	app.WaitFor("id:chat-find-count", 3*time.Second)
+	app.Screenshot("33-desktop-chat-find")
+	app.Press("id:chat-find-close")
+	app.WaitForGone("id:chat-find-bar", 2*time.Second)
+
+	// 8. Context Window Breakdown Dialog
+	app.Press("id:btn-context-window-details")
+	app.WaitFor("id:context-window-dialog", 3*time.Second)
+	app.Screenshot("34-desktop-context-window")
+	app.Press("id:context-window-close")
+	app.WaitForGone("id:context-window-dialog", 2*time.Second)
+
+	// 9. System Diagnostics Dialog via /diagnostics slash command
+	app.Type("id:agent-composer", "/diagnostics")
+	app.Key("enter")
+	app.WaitFor("id:diagnostics-dialog", 3*time.Second)
+	app.Screenshot("35-desktop-diagnostics")
+	app.Press("id:diagnostics-close")
+	app.WaitForGone("id:diagnostics-dialog", 2*time.Second)
 }

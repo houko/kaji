@@ -385,6 +385,20 @@ const (
 	textDirSyncHostPlaceholder
 	textDirSyncPush
 	textDirSyncPull
+	textArchivedWorkspaceBanner
+	textActionUnarchive
+	textChatFindPlaceholder
+	textChatExportMarkdown
+	textChatExportedToast
+	textContextWindowTitle
+	textContextInputTokens
+	textContextCachedTokens
+	textContextOutputTokens
+	textContextEstCost
+	textContextCompactNow
+	textDiagnosticsTitle
+	textDiagnosticsCopy
+	textDiagnosticsCopied
 	numTexts
 )
 
@@ -712,6 +726,20 @@ var keyOfText = [numTexts]string{
 	"dirSyncHostPlaceholder",
 	"dirSyncPush",
 	"dirSyncPull",
+	"archivedWorkspaceBanner",
+	"actionUnarchive",
+	"chatFindPlaceholder",
+	"chatExportMarkdown",
+	"chatExportedToast",
+	"contextWindowTitle",
+	"contextInputTokens",
+	"contextCachedTokens",
+	"contextOutputTokens",
+	"contextEstCost",
+	"contextCompactNow",
+	"diagnosticsTitle",
+	"diagnosticsCopy",
+	"diagnosticsCopied",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1036,7 +1064,21 @@ var textsEn = i18n.NewTexts(""+
 	"/remote/workspace"+
 	"Remote host ID or name (blank = local)"+
 	"Push →"+
-	"← Pull",
+	"← Pull"+
+	"This workspace is archived. Restore it to resume active work."+
+	"Restore workspace"+
+	"Find in conversation…"+
+	"Export conversation as Markdown"+
+	"Conversation Markdown copied to clipboard"+
+	"Context Window Breakdown"+
+	"Input tokens"+
+	"Cached input tokens"+
+	"Output tokens"+
+	"Estimated cost"+
+	"Compact context"+
+	"System Diagnostics"+
+	"Copy diagnostics JSON"+
+	"Diagnostics report copied to clipboard",
 	[]uint16{
 		4,
 		7,
@@ -1359,6 +1401,20 @@ var textsEn = i18n.NewTexts(""+
 		38,
 		8,
 		8,
+		61,
+		17,
+		23,
+		31,
+		41,
+		24,
+		12,
+		19,
+		13,
+		14,
+		15,
+		18,
+		21,
+		38,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -1683,7 +1739,21 @@ var textsJa = i18n.NewTexts(""+
 	"/リモートワークスペース"+
 	"リモートホスト ID または名前（空欄=ローカル）"+
 	"プッシュ →"+
-	"← プル",
+	"← プル"+
+	"このワークスペースはアーカイブ済みです。復元すると作業を再開できます。"+
+	"ワークスペースを復元"+
+	"会話内を検索…"+
+	"会話を Markdown でエクスポート"+
+	"会話の Markdown をクリップボードにコピーしました"+
+	"コンテキストウィンドウ詳細"+
+	"入力トークン"+
+	"キャッシュ入力トークン"+
+	"出力トークン"+
+	"推定コスト"+
+	"コンテキストを圧縮"+
+	"システム診断"+
+	"診断 JSON をコピー"+
+	"診断レポートをクリップボードにコピーしました",
 	[]uint16{
 		4,
 		9,
@@ -2006,6 +2076,20 @@ var textsJa = i18n.NewTexts(""+
 		65,
 		16,
 		10,
+		105,
+		30,
+		21,
+		40,
+		67,
+		39,
+		18,
+		33,
+		18,
+		15,
+		27,
+		18,
+		24,
+		66,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -2330,7 +2414,21 @@ var textsZhHans = i18n.NewTexts(""+
 	"/目标工作区路径"+
 	"远程主机 ID 或名称（留空则本机同步）"+
 	"推送 →"+
-	"← 拉取",
+	"← 拉取"+
+	"此工作区已归档，恢复后可继续开发。"+
+	"恢复工作区"+
+	"在当前对话中查找…"+
+	"导出对话为 Markdown"+
+	"已复制对话 Markdown 到剪贴板"+
+	"上下文窗口明细"+
+	"输入 Token"+
+	"缓存命中 Token"+
+	"输出 Token"+
+	"预估费用"+
+	"立即压缩上下文"+
+	"系统诊断信息"+
+	"复制诊断 JSON"+
+	"已复制诊断报告到剪贴板",
 	[]uint16{
 		4,
 		12,
@@ -2653,6 +2751,20 @@ var textsZhHans = i18n.NewTexts(""+
 		52,
 		10,
 		10,
+		51,
+		15,
+		27,
+		24,
+		37,
+		21,
+		12,
+		18,
+		12,
+		12,
+		21,
+		18,
+		17,
+		33,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -5084,3 +5196,101 @@ func DirSyncPull(cx *core.Scope) string { return For(cx).DirSyncPull() }
 
 // DirSyncPull is the package's DirSyncPull in the language of msgs.
 func (msgs Messages) DirSyncPull() string { return msgs.text(textDirSyncPull) }
+
+// ArchivedWorkspaceBanner says "This workspace is archived. Restore it to resume active work."
+// in the language the app shows under cx.
+func ArchivedWorkspaceBanner(cx *core.Scope) string { return For(cx).ArchivedWorkspaceBanner() }
+
+// ArchivedWorkspaceBanner is the package's ArchivedWorkspaceBanner in the language of msgs.
+func (msgs Messages) ArchivedWorkspaceBanner() string { return msgs.text(textArchivedWorkspaceBanner) }
+
+// ActionUnarchive says "Restore workspace"
+// in the language the app shows under cx.
+func ActionUnarchive(cx *core.Scope) string { return For(cx).ActionUnarchive() }
+
+// ActionUnarchive is the package's ActionUnarchive in the language of msgs.
+func (msgs Messages) ActionUnarchive() string { return msgs.text(textActionUnarchive) }
+
+// ChatFindPlaceholder says "Find in conversation…"
+// in the language the app shows under cx.
+func ChatFindPlaceholder(cx *core.Scope) string { return For(cx).ChatFindPlaceholder() }
+
+// ChatFindPlaceholder is the package's ChatFindPlaceholder in the language of msgs.
+func (msgs Messages) ChatFindPlaceholder() string { return msgs.text(textChatFindPlaceholder) }
+
+// ChatExportMarkdown says "Export conversation as Markdown"
+// in the language the app shows under cx.
+func ChatExportMarkdown(cx *core.Scope) string { return For(cx).ChatExportMarkdown() }
+
+// ChatExportMarkdown is the package's ChatExportMarkdown in the language of msgs.
+func (msgs Messages) ChatExportMarkdown() string { return msgs.text(textChatExportMarkdown) }
+
+// ChatExportedToast says "Conversation Markdown copied to clipboard"
+// in the language the app shows under cx.
+func ChatExportedToast(cx *core.Scope) string { return For(cx).ChatExportedToast() }
+
+// ChatExportedToast is the package's ChatExportedToast in the language of msgs.
+func (msgs Messages) ChatExportedToast() string { return msgs.text(textChatExportedToast) }
+
+// ContextWindowTitle says "Context Window Breakdown"
+// in the language the app shows under cx.
+func ContextWindowTitle(cx *core.Scope) string { return For(cx).ContextWindowTitle() }
+
+// ContextWindowTitle is the package's ContextWindowTitle in the language of msgs.
+func (msgs Messages) ContextWindowTitle() string { return msgs.text(textContextWindowTitle) }
+
+// ContextInputTokens says "Input tokens"
+// in the language the app shows under cx.
+func ContextInputTokens(cx *core.Scope) string { return For(cx).ContextInputTokens() }
+
+// ContextInputTokens is the package's ContextInputTokens in the language of msgs.
+func (msgs Messages) ContextInputTokens() string { return msgs.text(textContextInputTokens) }
+
+// ContextCachedTokens says "Cached input tokens"
+// in the language the app shows under cx.
+func ContextCachedTokens(cx *core.Scope) string { return For(cx).ContextCachedTokens() }
+
+// ContextCachedTokens is the package's ContextCachedTokens in the language of msgs.
+func (msgs Messages) ContextCachedTokens() string { return msgs.text(textContextCachedTokens) }
+
+// ContextOutputTokens says "Output tokens"
+// in the language the app shows under cx.
+func ContextOutputTokens(cx *core.Scope) string { return For(cx).ContextOutputTokens() }
+
+// ContextOutputTokens is the package's ContextOutputTokens in the language of msgs.
+func (msgs Messages) ContextOutputTokens() string { return msgs.text(textContextOutputTokens) }
+
+// ContextEstCost says "Estimated cost"
+// in the language the app shows under cx.
+func ContextEstCost(cx *core.Scope) string { return For(cx).ContextEstCost() }
+
+// ContextEstCost is the package's ContextEstCost in the language of msgs.
+func (msgs Messages) ContextEstCost() string { return msgs.text(textContextEstCost) }
+
+// ContextCompactNow says "Compact context"
+// in the language the app shows under cx.
+func ContextCompactNow(cx *core.Scope) string { return For(cx).ContextCompactNow() }
+
+// ContextCompactNow is the package's ContextCompactNow in the language of msgs.
+func (msgs Messages) ContextCompactNow() string { return msgs.text(textContextCompactNow) }
+
+// DiagnosticsTitle says "System Diagnostics"
+// in the language the app shows under cx.
+func DiagnosticsTitle(cx *core.Scope) string { return For(cx).DiagnosticsTitle() }
+
+// DiagnosticsTitle is the package's DiagnosticsTitle in the language of msgs.
+func (msgs Messages) DiagnosticsTitle() string { return msgs.text(textDiagnosticsTitle) }
+
+// DiagnosticsCopy says "Copy diagnostics JSON"
+// in the language the app shows under cx.
+func DiagnosticsCopy(cx *core.Scope) string { return For(cx).DiagnosticsCopy() }
+
+// DiagnosticsCopy is the package's DiagnosticsCopy in the language of msgs.
+func (msgs Messages) DiagnosticsCopy() string { return msgs.text(textDiagnosticsCopy) }
+
+// DiagnosticsCopied says "Diagnostics report copied to clipboard"
+// in the language the app shows under cx.
+func DiagnosticsCopied(cx *core.Scope) string { return For(cx).DiagnosticsCopied() }
+
+// DiagnosticsCopied is the package's DiagnosticsCopied in the language of msgs.
+func (msgs Messages) DiagnosticsCopied() string { return msgs.text(textDiagnosticsCopied) }

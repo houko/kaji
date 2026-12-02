@@ -646,3 +646,31 @@ dirSyncPush:
   message: プッシュ →
 dirSyncPull:
   message: ← プル
+archivedWorkspaceBanner:
+  message: このワークスペースはアーカイブ済みです。復元すると作業を再開できます。
+actionUnarchive:
+  message: ワークスペースを復元
+chatFindPlaceholder:
+  message: 会話内を検索…
+chatExportMarkdown:
+  message: 会話を Markdown でエクスポート
+chatExportedToast:
+  message: 会話の Markdown をクリップボードにコピーしました
+contextWindowTitle:
+  message: コンテキストウィンドウ詳細
+contextInputTokens:
+  message: 入力トークン
+contextCachedTokens:
+  message: キャッシュ入力トークン
+contextOutputTokens:
+  message: 出力トークン
+contextEstCost:
+  message: 推定コスト
+contextCompactNow:
+  message: コンテキストを圧縮
+diagnosticsTitle:
+  message: システム診断
+diagnosticsCopy:
+  message: 診断 JSON をコピー
+diagnosticsCopied:
+  message: 診断レポートをクリップボードにコピーしました

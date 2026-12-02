@@ -646,3 +646,31 @@ dirSyncPush:
   message: 推送 →
 dirSyncPull:
   message: ← 拉取
+archivedWorkspaceBanner:
+  message: 此工作区已归档，恢复后可继续开发。
+actionUnarchive:
+  message: 恢复工作区
+chatFindPlaceholder:
+  message: 在当前对话中查找…
+chatExportMarkdown:
+  message: 导出对话为 Markdown
+chatExportedToast:
+  message: 已复制对话 Markdown 到剪贴板
+contextWindowTitle:
+  message: 上下文窗口明细
+contextInputTokens:
+  message: 输入 Token
+contextCachedTokens:
+  message: 缓存命中 Token
+contextOutputTokens:
+  message: 输出 Token
+contextEstCost:
+  message: 预估费用
+contextCompactNow:
+  message: 立即压缩上下文
+diagnosticsTitle:
+  message: 系统诊断信息
+diagnosticsCopy:
+  message: 复制诊断 JSON
+diagnosticsCopied:
+  message: 已复制诊断报告到剪贴板

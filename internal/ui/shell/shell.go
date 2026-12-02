@@ -336,8 +336,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			// Global modals, dialogs & Command Center
 			modals.Root{App: app},
 
-			// Toast stack
-			ui.Toasts{Toaster: app.Toasts, Polite: true},
+			// Toast stack (bottom-end so it never obscures the workspace header or agent toolbar)
+			ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Polite: true},
 		},
 	}
 }

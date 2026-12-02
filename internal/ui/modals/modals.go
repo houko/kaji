@@ -38,6 +38,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		workspaceRenameDialog(cx, r.App),
 		projectEditDialog(cx, r.App),
 		shortcutsDialog(cx, r.App),
+		contextWindowDetailsDialog(cx, r.App),
+		diagnosticsDialog(cx, r.App),
 	}
 }
 
@@ -54,6 +56,8 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 			base.CommandItem{ID: "action:import-session", Label: locales.ImportSessionTitle(cx), Group: "Actions", Icon: lucide.ClockFading()},
 			base.CommandItem{ID: "action:voice-overlay", Label: locales.VoiceOverlayTitle(cx), Group: "Actions", Icon: lucide.AudioLines()},
 			base.CommandItem{ID: "action:manage-labels", Label: locales.LabelsTitle(cx), Group: "Actions", Icon: lucide.Tag()},
+			base.CommandItem{ID: "action:context-window", Label: locales.ContextWindowTitle(cx), Group: "Actions", Icon: lucide.Gauge()},
+			base.CommandItem{ID: "action:diagnostics", Label: locales.DiagnosticsTitle(cx), Group: "Actions", Icon: lucide.Activity()},
 			base.CommandItem{ID: "action:shortcuts", Label: locales.ShortcutsModalTitle(cx), Group: "Actions", Icon: lucide.Keyboard()},
 			base.CommandItem{ID: "action:pair-device", Label: locales.HostPair(cx), Group: "Actions", Icon: lucide.QrCode()},
 			base.CommandItem{ID: "action:add-host", Label: locales.HostAdd(cx), Group: "Actions", Icon: lucide.Server()},
@@ -141,6 +145,10 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 					app.VoiceOverlayOpen.Set(true)
 				case id == "action:manage-labels":
 					app.LabelManagerOpen.Set(true)
+				case id == "action:context-window":
+					app.ContextWindowOpen.Set(true)
+				case id == "action:diagnostics":
+					app.DiagnosticsOpen.Set(true)
 				case id == "action:shortcuts":
 					app.ShortcutsDialogOpen.Set(true)
 				case id == "action:pair-device":
