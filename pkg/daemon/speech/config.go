@@ -43,7 +43,7 @@ type sttPlan struct {
 
 // Streaming reports whether the daemon itself can transcribe audio for this site.
 func (p sttPlan) Streaming() bool {
-	return p.Enabled && (p.Provider == providerOpenAI || p.Provider == providerWhisperCLI)
+	return p.Enabled && (p.Provider == providerOpenAI || (p.Provider == providerWhisperCLI && p.Binary != ""))
 }
 
 // ttsPlan is the resolved text-to-speech engine for one site.

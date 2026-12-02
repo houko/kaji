@@ -2072,6 +2072,7 @@ func (s *AppState) applyStreamEvent(ev protocol.AgentStreamEvent) {
 		}
 		sig.Set(rows)
 	}
+	s.voiceTurnEnded(ev)
 	if ev.Type == protocol.StreamTurnCompleted {
 		if ws := s.SelectedWorkspace(); ws != nil {
 			s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)

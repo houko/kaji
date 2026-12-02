@@ -29,6 +29,9 @@ const (
 	defaultDictationSilenceCommit   = 800 * time.Millisecond
 	dictationMinSilenceCommitLength = time.Second
 	dictationSegmentTimeout         = 2 * time.Minute
+	// Input rates outside this range are rejected: upsampling from a tiny rate would multiply each chunk into an unbounded allocation.
+	dictationMinInputRate = 8000
+	dictationMaxInputRate = 192000
 )
 
 // SegmentTranscriber transcribes one committed 16 kHz mono WAV segment for a speech site.
@@ -66,6 +69,8 @@ type dictationStream struct {
 	emit     DictationEmitter
 	ctx      context.Context
 	cancel   context.CancelFunc
+	// emitMu is taken while m.mu is still held and released after delivery, so events reach the client in the order they were computed even though segments finish on separate goroutines.
+	emitMu sync.Mutex
 
 	resampler *pcm16Resampler
 	received  map[int][]int16
@@ -147,6 +152,9 @@ func (m *DictationManager) Start(owner string, req protocol.DictationStartReques
 		format = protocol.DictationPCMFormat
 	}
 	inputRate := parsePCMRate(format, dictationSampleRate)
+	if inputRate < dictationMinInputRate || inputRate > dictationMaxInputRate {
+		return protocol.DictationStartResponse{}, fmt.Errorf("unsupported dictation sample rate %d (want %d-%d Hz)", inputRate, dictationMinInputRate, dictationMaxInputRate)
+	}
 	m.Cancel(id)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -184,8 +192,7 @@ func (m *DictationManager) Chunk(msg protocol.DictationChunkMessage) bool {
 	emit := st.emit
 	if msg.Format != "" && msg.Format != st.format {
 		events = m.failLocked(st, "Mismatched dictation stream format: "+msg.Format, false)
-		m.mu.Unlock()
-		emitAll(emit, events)
+		m.unlockAndEmit(st, emit, events)
 		return true
 	}
 	if msg.Seq >= st.nextSeq {
@@ -197,8 +204,7 @@ func (m *DictationManager) Chunk(msg protocol.DictationChunkMessage) bool {
 			}
 			if err != nil {
 				events = m.failLocked(st, "Invalid dictation audio chunk: "+err.Error(), false)
-				m.mu.Unlock()
-				emitAll(emit, events)
+				m.unlockAndEmit(st, emit, events)
 				return true
 			}
 			st.received[msg.Seq] = samples
@@ -220,8 +226,7 @@ func (m *DictationManager) Chunk(msg protocol.DictationChunkMessage) bool {
 	events = append(events, protocol.DictationStreamEvent{DictationID: st.id, Kind: protocol.DictationEventAck, AckSeq: st.ackSeq})
 	events = append(events, m.sealLocked(st)...)
 	events = append(events, m.finalizeLocked(st)...)
-	m.mu.Unlock()
-	emitAll(emit, events)
+	m.unlockAndEmit(st, emit, events)
 	return true
 }
 
@@ -234,13 +239,7 @@ func (m *DictationManager) Finish(req protocol.DictationFinishRequest) (protocol
 		return protocol.DictationFinishResponse{}, errors.New("dictation stream not started")
 	}
 	emit := st.emit
-	if req.FinalSeq >= 0 && st.ackSeq < 0 && st.nextSeq == 0 && len(st.received) == 0 {
-		msg := fmt.Sprintf("Dictation finished (finalSeq=%d) but no audio chunks were received", req.FinalSeq)
-		events := m.failLocked(st, msg, true)
-		m.mu.Unlock()
-		emitAll(emit, events)
-		return protocol.DictationFinishResponse{}, errors.New(msg)
-	}
+	// Unlike Paseo, the daemon handles each session message on its own goroutine, so finish can overtake the chunks sent before it. A finish that arrives before any chunk therefore waits for them like any other gap; the timeout reports the no-audio case.
 	st.finishRequested = true
 	st.finalSeq = req.FinalSeq
 	events := m.sealLocked(st)
@@ -252,8 +251,7 @@ func (m *DictationManager) Finish(req protocol.DictationFinishRequest) (protocol
 		}
 		st.finalTimer = time.AfterFunc(timeout, func() { m.timeout(st) })
 	}
-	m.mu.Unlock()
-	emitAll(emit, events)
+	m.unlockAndEmit(st, emit, events)
 	return protocol.DictationFinishResponse{DictationID: req.DictationID, TimeoutMs: int(timeout / time.Millisecond)}, nil
 }
 
@@ -275,6 +273,14 @@ func (m *DictationManager) CancelOwner(owner string) {
 		}
 	}
 	m.mu.Unlock()
+}
+
+// unlockAndEmit releases m.mu and delivers events for st in computation order.
+func (m *DictationManager) unlockAndEmit(st *dictationStream, emit DictationEmitter, events []protocol.DictationStreamEvent) {
+	st.emitMu.Lock()
+	m.mu.Unlock()
+	defer st.emitMu.Unlock()
+	emitAll(emit, events)
 }
 
 func emitAll(emit DictationEmitter, events []protocol.DictationStreamEvent) {
@@ -356,8 +362,7 @@ func (m *DictationManager) runSegment(st *dictationStream, seg *dictationSegment
 	var events []protocol.DictationStreamEvent
 	if err != nil {
 		events = m.failLocked(st, err.Error(), true)
-		m.mu.Unlock()
-		emitAll(emit, events)
+		m.unlockAndEmit(st, emit, events)
 		return
 	}
 	st.inFlight--
@@ -366,11 +371,20 @@ func (m *DictationManager) runSegment(st *dictationStream, seg *dictationSegment
 	if st.finishRequested && st.awaitingFinal {
 		st.awaitingFinal = false
 	}
-	events = append(events, protocol.DictationStreamEvent{DictationID: st.id, Kind: protocol.DictationEventPartial, Text: joinSegments(st.segments)})
+	events = append(events, protocol.DictationStreamEvent{DictationID: st.id, Kind: protocol.DictationEventPartial, Text: joinFinalPrefix(st.segments)})
 	events = append(events, m.sealLocked(st)...)
 	events = append(events, m.finalizeLocked(st)...)
-	m.mu.Unlock()
-	emitAll(emit, events)
+	m.unlockAndEmit(st, emit, events)
+}
+
+// joinFinalPrefix joins the transcribed segments up to the first one still in flight, so a later segment that finishes first never shows ahead of the audio before it.
+func joinFinalPrefix(segs []*dictationSegment) string {
+	for i, s := range segs {
+		if !s.final {
+			return joinSegments(segs[:i])
+		}
+	}
+	return joinSegments(segs)
 }
 
 func joinSegments(segs []*dictationSegment) string {
@@ -432,9 +446,12 @@ func (m *DictationManager) timeout(st *dictationStream) {
 		return
 	}
 	emit := st.emit
-	events := m.failLocked(st, "Timed out waiting for final transcription", true)
-	m.mu.Unlock()
-	emitAll(emit, events)
+	msg := "Timed out waiting for final transcription"
+	if st.finalSeq >= 0 && st.ackSeq < 0 && len(st.received) == 0 {
+		msg = fmt.Sprintf("Dictation finished (finalSeq=%d) but no audio chunks were received", st.finalSeq)
+	}
+	events := m.failLocked(st, msg, true)
+	m.unlockAndEmit(st, emit, events)
 }
 
 func (m *DictationManager) cleanupLocked(st *dictationStream) {

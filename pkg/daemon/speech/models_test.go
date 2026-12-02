@@ -244,3 +244,17 @@ func TestServiceLocalModelsRequireHome(t *testing.T) {
 		t.Fatalf("models dir = %q", s.Status().LocalModelsDir)
 	}
 }
+
+func TestWhisperCLIStreamingNeedsBinary(t *testing.T) {
+	plan := sttPlan{Enabled: true, Provider: providerWhisperCLI}
+	if plan.Streaming() {
+		t.Fatal("whisper-cli without a binary must not advertise streaming")
+	}
+	if _, err := (&Service{}).transcribeAudio(context.Background(), plan, []byte("RIFF"), "audio/wav"); err == nil || !strings.Contains(err.Error(), "not installed") {
+		t.Fatalf("err = %v", err)
+	}
+	plan.Binary = "/usr/local/bin/whisper-cli"
+	if !plan.Streaming() {
+		t.Fatal("whisper-cli with a binary should stream")
+	}
+}

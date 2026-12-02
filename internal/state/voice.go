@@ -252,6 +252,22 @@ func (s *AppState) deliverTranscript(baseDraft, text string, voiceMode bool) {
 	s.SendPrompt(combined)
 }
 
+// voiceTurnEnded leaves the waiting phase once the agent a voice utterance went to finishes, fails, or is canceled.
+func (s *AppState) voiceTurnEnded(ev protocol.AgentStreamEvent) {
+	switch ev.Type {
+	case protocol.StreamTurnCompleted, protocol.StreamTurnFailed, protocol.StreamTurnCanceled:
+	default:
+		return
+	}
+	if s.Speech.Phase.GetUntracked() != VoicePhaseWaiting {
+		return
+	}
+	if ev.AgentID != s.SelectedAgentID.GetUntracked() && ev.AgentID != s.Speech.VoiceAgentID() {
+		return
+	}
+	s.finishUtteranceUI()
+}
+
 // wrapSpokenInput marks a voice-mode message as transcribed speech (Paseo voice-config.ts wrapSpokenInput).
 func wrapSpokenInput(text string) string {
 	return "<spoken-input>\n" + text + "\n</spoken-input>\n<instruction>This message was spoken by the user. Reply in concise plain language because your reply is read aloud.</instruction>"

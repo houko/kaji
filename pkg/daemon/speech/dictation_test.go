@@ -222,13 +222,41 @@ func TestDictationResamplesInput(t *testing.T) {
 func TestDictationFailures(t *testing.T) {
 	t.Run("finish without chunks", func(t *testing.T) {
 		m := NewDictationManager(func(context.Context, []byte, string, string) (string, error) { return "", nil }, "")
+		m.FinalTimeout = 20 * time.Millisecond
 		log := newEventLog()
 		_, _ = m.Start("o", protocol.DictationStartRequest{DictationID: "x"}, log.emit)
-		if _, err := m.Finish(protocol.DictationFinishRequest{DictationID: "x", FinalSeq: 3}); err == nil {
-			t.Fatal("expected error")
+		if _, err := m.Finish(protocol.DictationFinishRequest{DictationID: "x", FinalSeq: 3}); err != nil {
+			t.Fatal(err)
 		}
-		if ev := log.waitKind(t, protocol.DictationEventError); !ev.Retryable {
-			t.Fatal("expected retryable error")
+		if ev := log.waitKind(t, protocol.DictationEventError); !ev.Retryable || !strings.Contains(ev.Error, "no audio chunks were received") {
+			t.Fatalf("error = %+v", ev)
+		}
+	})
+	t.Run("finish overtakes its chunks", func(t *testing.T) {
+		// The daemon handles each session message on its own goroutine, so finish can be processed before the chunks sent ahead of it.
+		transcribe, _ := segmentCounter()
+		m := NewDictationManager(transcribe, "")
+		m.SilenceCommit = 0
+		log := newEventLog()
+		_, _ = m.Start("o", protocol.DictationStartRequest{DictationID: "late"}, log.emit)
+		if _, err := m.Finish(protocol.DictationFinishRequest{DictationID: "late", FinalSeq: 1}); err != nil {
+			t.Fatal(err)
+		}
+		m.Chunk(chunkMsg("late", 1, tone(1600, 0.5)))
+		m.Chunk(chunkMsg("late", 0, tone(1600, 0.5)))
+		if ev := log.waitKind(t, protocol.DictationEventFinal); ev.Text != "segment1" {
+			t.Fatalf("final = %q", ev.Text)
+		}
+	})
+	t.Run("unsupported sample rate", func(t *testing.T) {
+		m := NewDictationManager(func(context.Context, []byte, string, string) (string, error) { return "", nil }, "")
+		for _, format := range []string{"audio/pcm;rate=1;bits=16", "audio/pcm;rate=500000;bits=16"} {
+			if _, err := m.Start("o", protocol.DictationStartRequest{DictationID: "r", Format: format}, nil); err == nil {
+				t.Fatalf("%s: expected error", format)
+			}
+		}
+		if m.Active() != 0 {
+			t.Fatal("rejected start left a stream behind")
 		}
 	})
 	t.Run("empty stream finalizes with empty text", func(t *testing.T) {
@@ -318,6 +346,46 @@ func TestDictationFailures(t *testing.T) {
 			t.Fatal("chunk for cancelled stream reported as known")
 		}
 	})
+}
+
+func TestDictationPartialsKeepSegmentOrder(t *testing.T) {
+	release := make(chan struct{})
+	m := NewDictationManager(func(ctx context.Context, wav []byte, _, _ string) (string, error) {
+		samples, _, err := DecodeWAVPCM16(wav)
+		if err != nil {
+			return "", err
+		}
+		// Segments are told apart by loudness: the first chunk is louder. The first segment resolves only after the second one has finished.
+		if peakAbs(samples) > 12000 {
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+			return "first", nil
+		}
+		return "second", nil
+	}, "")
+	m.SilenceCommit = 0
+	m.AutoCommit = 100 * time.Millisecond
+	log := newEventLog()
+	_, _ = m.Start("o", protocol.DictationStartRequest{DictationID: "ord"}, log.emit)
+	m.Chunk(chunkMsg("ord", 0, tone(1600, 0.5)))
+	m.Chunk(chunkMsg("ord", 1, tone(1600, 0.2)))
+	// The second segment finishes first; its partial must not show text ahead of the unresolved first segment.
+	if ev := log.waitKind(t, protocol.DictationEventPartial); ev.Text != "" {
+		t.Fatalf("partial before first segment = %q, want empty", ev.Text)
+	}
+	close(release)
+	if ev := log.waitKind(t, protocol.DictationEventPartial); ev.Text != "first second" {
+		t.Fatalf("partial = %q, want %q", ev.Text, "first second")
+	}
+	if _, err := m.Finish(protocol.DictationFinishRequest{DictationID: "ord", FinalSeq: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if ev := log.waitKind(t, protocol.DictationEventFinal); ev.Text != "first second" {
+		t.Fatalf("final = %q", ev.Text)
+	}
 }
 
 func TestDictationDebugRecording(t *testing.T) {

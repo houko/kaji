@@ -174,6 +174,9 @@ func (s *Service) transcribeAudio(ctx context.Context, plan sttPlan, raw []byte,
 		return strings.TrimSpace(parsed.Text), nil
 
 	case providerWhisperCLI:
+		if plan.Binary == "" {
+			return "", errors.New("whisper-cli is not installed; install whisper.cpp or choose another speech-to-text provider")
+		}
 		tmp := filepath.Join(os.TempDir(), fmt.Sprintf("kaji-stt-%d.wav", time.Now().UnixNano()))
 		if err := os.WriteFile(tmp, raw, 0o600); err != nil {
 			return "", err
