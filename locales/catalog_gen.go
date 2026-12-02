@@ -44,25 +44,26 @@ func For(cx *core.Scope) Messages {
 // its method, for the TSX declarations of the messages
 // (tsx.RegisterMessages).
 var Parameters = map[string][]string{
-	"AgentWorkingFor":         {"duration"},
-	"AgentWorkedFor":          {"duration"},
-	"ComposerQueuedCount":     {"count"},
-	"AccessInviteExpires":     {"time_"},
-	"ProviderUpdateAvailable": {"version"},
-	"TrackTasksProgress":      {"completed", "total"},
-	"BackgroundWorkPill":      {"count"},
-	"SubagentsPill":           {"count"},
-	"SubagentsRunning":        {"count"},
-	"SubagentDetachMessage":   {"title"},
-	"GitMergeIntoBase":        {"base"},
-	"GitSquashIntoBase":       {"base"},
-	"GitMergeFromBase":        {"base"},
-	"GitMergedIntoBase":       {"base"},
-	"GitMergedFromBase":       {"base"},
-	"GitMergeConflict":        {"files"},
-	"GitBranchRenamed":        {"branch"},
-	"GitBaseBranchChanged":    {"branch"},
-	"GitCommitFiles":          {"count"},
+	"AgentWorkingFor":          {"duration"},
+	"AgentWorkedFor":           {"duration"},
+	"ComposerQueuedCount":      {"count"},
+	"AccessInviteExpires":      {"time_"},
+	"ProviderUpdateAvailable":  {"version"},
+	"TrackTasksProgress":       {"completed", "total"},
+	"BackgroundWorkPill":       {"count"},
+	"SubagentsPill":            {"count"},
+	"SubagentsRunning":         {"count"},
+	"SubagentDetachMessage":    {"title"},
+	"GitMergeIntoBase":         {"base"},
+	"GitSquashIntoBase":        {"base"},
+	"GitMergeFromBase":         {"base"},
+	"GitMergedIntoBase":        {"base"},
+	"GitMergedFromBase":        {"base"},
+	"GitMergeConflict":         {"files"},
+	"GitBranchRenamed":         {"branch"},
+	"GitBaseBranchChanged":     {"branch"},
+	"GitCommitFiles":           {"count"},
+	"WorkspaceUntrustedBanner": {"number", "repository"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -70,26 +71,27 @@ var Parameters = map[string][]string{
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts                   map[string]string
-	AgentWorkingFor         func(duration string) string
-	AgentWorkedFor          func(duration string) string
-	ComposerQueuedCount     func(count int) string
-	AccessInviteExpires     func(time_ string) string
-	ProviderUpdateAvailable func(version string) string
-	TrackTasksProgress      func(completed string, total string) string
-	BackgroundWorkPill      func(count int) string
-	SubagentsPill           func(count int) string
-	SubagentsRunning        func(count string) string
-	SubagentDetachMessage   func(title string) string
-	GitMergeIntoBase        func(base string) string
-	GitSquashIntoBase       func(base string) string
-	GitMergeFromBase        func(base string) string
-	GitMergedIntoBase       func(base string) string
-	GitMergedFromBase       func(base string) string
-	GitMergeConflict        func(files string) string
-	GitBranchRenamed        func(branch string) string
-	GitBaseBranchChanged    func(branch string) string
-	GitCommitFiles          func(count int) string
+	Texts                    map[string]string
+	AgentWorkingFor          func(duration string) string
+	AgentWorkedFor           func(duration string) string
+	ComposerQueuedCount      func(count int) string
+	AccessInviteExpires      func(time_ string) string
+	ProviderUpdateAvailable  func(version string) string
+	TrackTasksProgress       func(completed string, total string) string
+	BackgroundWorkPill       func(count int) string
+	SubagentsPill            func(count int) string
+	SubagentsRunning         func(count string) string
+	SubagentDetachMessage    func(title string) string
+	GitMergeIntoBase         func(base string) string
+	GitSquashIntoBase        func(base string) string
+	GitMergeFromBase         func(base string) string
+	GitMergedIntoBase        func(base string) string
+	GitMergedFromBase        func(base string) string
+	GitMergeConflict         func(files string) string
+	GitBranchRenamed         func(branch string) string
+	GitBaseBranchChanged     func(branch string) string
+	GitCommitFiles           func(count int) string
+	WorkspaceUntrustedBanner func(number string, repository string) string
 }
 
 var supplied = map[string]Translation{}
@@ -648,6 +650,18 @@ const (
 	textDiffBinaryFile
 	textDiffTooLargeFile
 	textDiffTruncated
+	textGitPRActivity
+	textGitPRActivityEmpty
+	textGitPRActivityLoading
+	textGitPRChecks
+	textGitPRAddToChat
+	textGitPRCheckout
+	textGitPRThreadResolved
+	textGitPRThreadOutdated
+	textGitPRReviewApproved
+	textGitPRReviewChangesRequested
+	textGitPRReviewCommented
+	textWorkspaceTrustAction
 	numTexts
 )
 
@@ -1206,6 +1220,18 @@ var keyOfText = [numTexts]string{
 	"diffBinaryFile",
 	"diffTooLargeFile",
 	"diffTruncated",
+	"gitPRActivity",
+	"gitPRActivityEmpty",
+	"gitPRActivityLoading",
+	"gitPRChecks",
+	"gitPRAddToChat",
+	"gitPRCheckout",
+	"gitPRThreadResolved",
+	"gitPRThreadOutdated",
+	"gitPRReviewApproved",
+	"gitPRReviewChangesRequested",
+	"gitPRReviewCommented",
+	"workspaceTrustAction",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1761,7 +1787,19 @@ var textsEn = i18n.NewTexts(""+
 	"Hide whitespace"+
 	"Binary file not shown"+
 	"File too large to display"+
-	"Diff size limit reached; some files show stats only",
+	"Diff size limit reached; some files show stats only"+
+	"Activity"+
+	"No reviews or comments yet"+
+	"Loading activity…"+
+	"Checks"+
+	"Add to chat"+
+	"Check out"+
+	"Resolved"+
+	"Outdated"+
+	"Approved"+
+	"Changes requested"+
+	"Commented"+
+	"Allow scripts",
 	[]uint16{
 		4,
 		7,
@@ -2315,6 +2353,18 @@ var textsEn = i18n.NewTexts(""+
 		21,
 		25,
 		51,
+		8,
+		26,
+		19,
+		6,
+		11,
+		9,
+		8,
+		8,
+		8,
+		17,
+		9,
+		13,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2870,7 +2920,19 @@ var textsJa = i18n.NewTexts(""+
 	"空白の変更を隠す"+
 	"バイナリファイルは表示されません"+
 	"ファイルが大きすぎるため表示できません"+
-	"差分がサイズ上限に達したため、一部のファイルは統計のみ表示します",
+	"差分がサイズ上限に達したため、一部のファイルは統計のみ表示します"+
+	"アクティビティ"+
+	"レビューやコメントはまだありません"+
+	"アクティビティを読み込み中…"+
+	"チェック"+
+	"チャットに追加"+
+	"チェックアウト"+
+	"解決済み"+
+	"古い差分"+
+	"承認"+
+	"変更を要求"+
+	"コメント"+
+	"スクリプトを許可",
 	[]uint16{
 		4,
 		9,
@@ -3424,6 +3486,18 @@ var textsJa = i18n.NewTexts(""+
 		48,
 		57,
 		96,
+		21,
+		51,
+		42,
+		12,
+		21,
+		21,
+		12,
+		12,
+		6,
+		15,
+		12,
+		24,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -3979,7 +4053,19 @@ var textsZhHans = i18n.NewTexts(""+
 	"隐藏空白更改"+
 	"二进制文件不显示"+
 	"文件过大，无法显示"+
-	"差异超出大小上限，部分文件仅显示统计",
+	"差异超出大小上限，部分文件仅显示统计"+
+	"动态"+
+	"还没有评审或评论"+
+	"正在加载动态…"+
+	"检查项"+
+	"添加到对话"+
+	"检出"+
+	"已解决"+
+	"已过时"+
+	"已批准"+
+	"要求修改"+
+	"已评论"+
+	"允许运行脚本",
 	[]uint16{
 		4,
 		12,
@@ -4533,6 +4619,18 @@ var textsZhHans = i18n.NewTexts(""+
 		24,
 		27,
 		54,
+		6,
+		24,
+		21,
+		9,
+		15,
+		6,
+		9,
+		9,
+		9,
+		12,
+		9,
+		18,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -4647,6 +4745,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.GitCommitFiles != nil {
 		s.GitCommitFiles = t.GitCommitFiles
+	}
+	if t.WorkspaceUntrustedBanner != nil {
+		s.WorkspaceUntrustedBanner = t.WorkspaceUntrustedBanner
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -9114,3 +9215,115 @@ func DiffTruncated(cx *core.Scope) string { return For(cx).DiffTruncated() }
 
 // DiffTruncated is the package's DiffTruncated in the language of msgs.
 func (msgs Messages) DiffTruncated() string { return msgs.text(textDiffTruncated) }
+
+// GitPRActivity says "Activity"
+// in the language the app shows under cx.
+func GitPRActivity(cx *core.Scope) string { return For(cx).GitPRActivity() }
+
+// GitPRActivity is the package's GitPRActivity in the language of msgs.
+func (msgs Messages) GitPRActivity() string { return msgs.text(textGitPRActivity) }
+
+// GitPRActivityEmpty says "No reviews or comments yet"
+// in the language the app shows under cx.
+func GitPRActivityEmpty(cx *core.Scope) string { return For(cx).GitPRActivityEmpty() }
+
+// GitPRActivityEmpty is the package's GitPRActivityEmpty in the language of msgs.
+func (msgs Messages) GitPRActivityEmpty() string { return msgs.text(textGitPRActivityEmpty) }
+
+// GitPRActivityLoading says "Loading activity…"
+// in the language the app shows under cx.
+func GitPRActivityLoading(cx *core.Scope) string { return For(cx).GitPRActivityLoading() }
+
+// GitPRActivityLoading is the package's GitPRActivityLoading in the language of msgs.
+func (msgs Messages) GitPRActivityLoading() string { return msgs.text(textGitPRActivityLoading) }
+
+// GitPRChecks says "Checks"
+// in the language the app shows under cx.
+func GitPRChecks(cx *core.Scope) string { return For(cx).GitPRChecks() }
+
+// GitPRChecks is the package's GitPRChecks in the language of msgs.
+func (msgs Messages) GitPRChecks() string { return msgs.text(textGitPRChecks) }
+
+// GitPRAddToChat says "Add to chat"
+// in the language the app shows under cx.
+func GitPRAddToChat(cx *core.Scope) string { return For(cx).GitPRAddToChat() }
+
+// GitPRAddToChat is the package's GitPRAddToChat in the language of msgs.
+func (msgs Messages) GitPRAddToChat() string { return msgs.text(textGitPRAddToChat) }
+
+// GitPRCheckout says "Check out"
+// in the language the app shows under cx.
+func GitPRCheckout(cx *core.Scope) string { return For(cx).GitPRCheckout() }
+
+// GitPRCheckout is the package's GitPRCheckout in the language of msgs.
+func (msgs Messages) GitPRCheckout() string { return msgs.text(textGitPRCheckout) }
+
+// GitPRThreadResolved says "Resolved"
+// in the language the app shows under cx.
+func GitPRThreadResolved(cx *core.Scope) string { return For(cx).GitPRThreadResolved() }
+
+// GitPRThreadResolved is the package's GitPRThreadResolved in the language of msgs.
+func (msgs Messages) GitPRThreadResolved() string { return msgs.text(textGitPRThreadResolved) }
+
+// GitPRThreadOutdated says "Outdated"
+// in the language the app shows under cx.
+func GitPRThreadOutdated(cx *core.Scope) string { return For(cx).GitPRThreadOutdated() }
+
+// GitPRThreadOutdated is the package's GitPRThreadOutdated in the language of msgs.
+func (msgs Messages) GitPRThreadOutdated() string { return msgs.text(textGitPRThreadOutdated) }
+
+// GitPRReviewApproved says "Approved"
+// in the language the app shows under cx.
+func GitPRReviewApproved(cx *core.Scope) string { return For(cx).GitPRReviewApproved() }
+
+// GitPRReviewApproved is the package's GitPRReviewApproved in the language of msgs.
+func (msgs Messages) GitPRReviewApproved() string { return msgs.text(textGitPRReviewApproved) }
+
+// GitPRReviewChangesRequested says "Changes requested"
+// in the language the app shows under cx.
+func GitPRReviewChangesRequested(cx *core.Scope) string { return For(cx).GitPRReviewChangesRequested() }
+
+// GitPRReviewChangesRequested is the package's GitPRReviewChangesRequested in the language of msgs.
+func (msgs Messages) GitPRReviewChangesRequested() string {
+	return msgs.text(textGitPRReviewChangesRequested)
+}
+
+// GitPRReviewCommented says "Commented"
+// in the language the app shows under cx.
+func GitPRReviewCommented(cx *core.Scope) string { return For(cx).GitPRReviewCommented() }
+
+// GitPRReviewCommented is the package's GitPRReviewCommented in the language of msgs.
+func (msgs Messages) GitPRReviewCommented() string { return msgs.text(textGitPRReviewCommented) }
+
+// WorkspaceUntrustedBanner says "Scripts are blocked for PR #{number} from {repository}."
+// in the language the app shows under cx.
+func WorkspaceUntrustedBanner(cx *core.Scope, number string, repository string) string {
+	return For(cx).WorkspaceUntrustedBanner(number, repository)
+}
+
+// WorkspaceUntrustedBanner is the package's WorkspaceUntrustedBanner in the language of msgs.
+func (msgs Messages) WorkspaceUntrustedBanner(number string, repository string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceUntrustedBanner(number, repository))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].WorkspaceUntrustedBanner; f != nil {
+			return f(number, repository)
+		}
+		switch lang {
+		case "", "en":
+			return "Scripts are blocked for PR #" + msgs.arg(number) + " from " + msgs.arg(repository) + "."
+		case "ja":
+			return repository + " からの PR #" + number + " のため、スクリプトはブロックされています。"
+		case "zh-Hans":
+			return "来自 " + repository + " 的 PR #" + number + "，脚本已被阻止。"
+		}
+	}
+}
+
+// WorkspaceTrustAction says "Allow scripts"
+// in the language the app shows under cx.
+func WorkspaceTrustAction(cx *core.Scope) string { return For(cx).WorkspaceTrustAction() }
+
+// WorkspaceTrustAction is the package's WorkspaceTrustAction in the language of msgs.
+func (msgs Messages) WorkspaceTrustAction() string { return msgs.text(textWorkspaceTrustAction) }

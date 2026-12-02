@@ -25,6 +25,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 	prDraft := core.NewSignal(cx, false)
 	showPRForm := core.NewSignal(cx, false)
 	showOpenPRs := core.NewSignal(cx, false)
+	showPRActivity := core.NewSignal(cx, false)
 	showIssues := core.NewSignal(cx, false)
 	issueSource := core.NewSignal(cx, "github")
 	openPRs := core.NewSignalFunc(cx, []protocol.PullRequestInfo(nil), nil)
@@ -336,6 +337,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						},
 						Children: []core.Node{
 							ui.Input{
+								TestID:      "git-new-branch-input",
 								Value:       newBranchName.Get,
 								OnChange:    newBranchName.Set,
 								Placeholder: "feat/new-branch",
@@ -467,6 +469,14 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																OnPress:  ops.toggleTimeline,
 															},
 															ui.Button{
+																TestID:   "btn-git-pr-activity",
+																TextFunc: func() string { return locales.GitPRActivity(cx) },
+																Icon:     lucide.MessageSquare,
+																Variant:  ui.ButtonOutline,
+																Size:     ui.SizeSmall,
+																OnPress:  func() { showPRActivity.Update(func(v bool) bool { return !v }) },
+															},
+															ui.Button{
 																Text:    "Open",
 																Variant: ui.ButtonOutline,
 																Size:    ui.SizeSmall,
@@ -562,6 +572,15 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 												},
 											},
 											ops.timelineSection(cx),
+											core.Show{
+												When: showPRActivity.Get,
+												Then: func(cx *core.Scope) core.Node {
+													return core.Scroll{
+														Style:    core.Style{MaxHeight: core.Pt(320)},
+														Children: []core.Node{prActivityPanel(cx, app, *pr)},
+													}
+												},
+											},
 										},
 									}
 								},
@@ -678,20 +697,33 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 													core.Each(openPRs.Get, func(p protocol.PullRequestInfo) string { return fmt.Sprintf("#%d", p.Number) },
 														func(cx *core.Scope, pFn func() protocol.PullRequestInfo, _ func() int) core.Node {
 															p := pFn()
-															return base.Button{
-																Label: p.Title,
-																OnPress: func(core.PressEvent) {
-																	if p.URL != "" {
-																		cx.OpenURL(p.URL, nil)
-																	}
-																},
-																Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(4, 8), CornerRadius: 6},
+															return core.View{
+																Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Edges{Right: 6}, CornerRadius: 6},
 																StyleFunc: func() core.Style {
 																	return core.Style{Background: colors.Surface()}
 																},
 																Children: []core.Node{
-																	ui.Text(fmt.Sprintf("#%d %s", p.Number, p.Title), 12, ui.Medium, colors.Text),
-																	ui.Badge{Text: p.HeadBranch},
+																	base.Button{
+																		Label: p.Title,
+																		OnPress: func(core.PressEvent) {
+																			if p.URL != "" {
+																				cx.OpenURL(p.URL, nil)
+																			}
+																		},
+																		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8, Padding: core.Symmetric(4, 8), FlexGrow: 1, FlexShrink: core.Shrink(1)},
+																		Children: []core.Node{
+																			ui.Text(fmt.Sprintf("#%d %s", p.Number, p.Title), 12, ui.Medium, colors.Text),
+																			ui.Badge{Text: p.HeadBranch},
+																		},
+																	},
+																	ui.Button{
+																		TestID:   fmt.Sprintf("btn-pr-checkout-%d", p.Number),
+																		TextFunc: func() string { return locales.GitPRCheckout(cx) },
+																		Icon:     lucide.GitPullRequestArrow,
+																		Variant:  ui.ButtonGhost,
+																		Size:     ui.SizeSmall,
+																		OnPress:  func() { app.StartWorkspaceFromPR(p) },
+																	},
 																},
 															}
 														}),

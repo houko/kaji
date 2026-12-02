@@ -199,7 +199,10 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 	if d.handleProviderCatalogRPC(ctx, client, sm) {
 		return true
 	}
-	return d.handleBackgroundWorkRPC(ctx, client, sm)
+	if d.handleBackgroundWorkRPC(ctx, client, sm) {
+		return true
+	}
+	return d.handleChangeRequestSessionRPC(ctx, client, sm)
 }
 
 func (d *Daemon) mergedWorkspaceEnv(workspaceID, cwd string) map[string]string {

@@ -500,6 +500,17 @@ func (v View) Render(cx *core.Scope) core.Node {
 					recoveryBanner(cx, app),
 					setupBanner(cx, app),
 
+					// Untrusted checkout banner: a fork's PR keeps setup hooks and scripts blocked until allowed.
+					core.Show{
+						When: func() bool {
+							ws := app.SelectedWorkspace()
+							return ws != nil && ws.UntrustedSource != nil
+						},
+						Then: func(cx *core.Scope) core.Node {
+							return untrustedWorkspaceBanner(cx, app)
+						},
+					},
+
 					// Multi-Workspace Tab Strip (desktop, shown when 2+ workspaces are open)
 					core.Show{
 						When: func() bool { return !v.IsCompact() && len(app.OpenWorkspaceTabs.Get()) > 1 },

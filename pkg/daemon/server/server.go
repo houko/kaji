@@ -47,6 +47,8 @@ type Options struct {
 	ListenAddr     string // overrides config.yaml if non-empty
 	DesktopManaged bool
 	WebUIHandler   http.Handler // optional embedded web client handler
+	// ChangeRequestPollInterval overrides the 20s PR polling interval (tests).
+	ChangeRequestPollInterval time.Duration
 }
 
 // Daemon is the full Paseo-compatible local/remote agent orchestration server.
@@ -75,6 +77,7 @@ type Daemon struct {
 
 	prLatchMu   sync.Mutex
 	openPRLatch map[string]string
+	cr          *changeRequestRuntime
 
 	creationOnce sync.Once
 	creation     *creationService
@@ -211,9 +214,11 @@ func Start(opts Options) (*Daemon, error) {
 		return nil, err
 	}
 	d.schedules = sched
+	d.cr = d.newChangeRequestRuntime(opts.ChangeRequestPollInterval)
 	d.mcp = mcp.NewServer(st, am, d.git, mcp.ExtendedDeps{
-		Profiles:  d.profiles,
-		Workflows: d.workflows,
+		Profiles:       d.profiles,
+		Workflows:      d.workflows,
+		ChangeRequests: d.cr.watches,
 		ExecBrowser: func(ctx context.Context, cmd protocol.BrowserCommand) (protocol.BrowserCommandResult, error) {
 			return d.ExecuteBrowserCommand(ctx, cmd)
 		},
@@ -252,6 +257,7 @@ func Start(opts Options) (*Daemon, error) {
 			d.broadcastSessionEvent(protocol.MsgAgentDeletedEvent, map[string]string{"agentId": agentID})
 		},
 	})
+	d.cr.start()
 	// Resume any agents that were active before a graceful restart.
 	go d.agents.ResumeRecoveredAgents("")
 
@@ -349,6 +355,9 @@ func (d *Daemon) Close() {
 	}
 	if d.watcher != nil {
 		d.watcher.Close()
+	}
+	if d.cr != nil {
+		d.cr.close()
 	}
 	if d.unsubAg != nil {
 		d.unsubAg()
@@ -1458,6 +1467,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			ScriptID    string `json:"scriptId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
+		if err := d.assertWorkspaceAutomationAllowed(req.WorkspaceID, req.Cwd); err != nil {
+			d.sendSessionReply(client, protocol.MsgScriptStartResp, sm.RequestID, nil, err)
+			return
+		}
 		st, err := d.scripts.StartWithEnv(req.WorkspaceID, req.Cwd, req.ScriptID, d.workspaceProcessEnv(req.WorkspaceID, req.Cwd))
 		d.sendSessionReply(client, protocol.MsgScriptStartResp, sm.RequestID, st, err)
 
@@ -1693,26 +1706,17 @@ func (d *Daemon) provisionWorkspace(ctx context.Context, req protocol.CreateWork
 			baseBranch = d.git.DefaultBranch(ctx, absCwd)
 		}
 	}
+	var untrusted *protocol.UntrustedWorkspaceSource
 	if req.CreateWorktree && proj != nil && proj.IsGitRepo {
-		branch = req.BranchName
-		if branch == "" {
-			branch = git.AutoBranchName(nonEmptyStr(req.Title, req.InitialPrompt))
-		}
-		wtDir, err := d.git.CreateWorktree(ctx, proj.Path, branch, baseBranch, "")
+		wt, err := d.createWorkspaceWorktree(ctx, proj.Path, req, baseBranch)
 		if err != nil {
 			return protocol.Workspace{}, err
 		}
-		if d.plugins.IsEnabled("worktree-include") {
-			_, _ = d.git.ApplyWorktreeInclude(ctx, proj.Path, wtDir)
-		}
-		_ = d.plugins.RunHook(ctx, "onWorktreeCreate", wtDir, map[string]any{
-			"repoRoot":    proj.Path,
-			"worktreeDir": wtDir,
-			"branch":      branch,
-			"baseBranch":  baseBranch,
-		})
-		absCwd = wtDir
+		absCwd, branch, baseBranch, untrusted = wt.Path, wt.Branch, wt.BaseBranch, wt.UntrustedSource
 		kind = protocol.WorkspaceKindWorktree
+	} else if kind == protocol.WorkspaceKindLocalCheckout {
+		// Opening an existing fork checkout keeps it gated.
+		untrusted = d.git.CheckoutUntrustedSource(ctx, absCwd)
 	}
 	st := d.git.Status(ctx, absCwd, baseBranch)
 	if branch == "" {
@@ -1738,6 +1742,7 @@ func (d *Daemon) provisionWorkspace(ctx context.Context, req protocol.CreateWork
 		BaseBranch:     baseBranch,
 		CheckoutStatus: &st,
 	}
+	ws.UntrustedSource = untrusted
 	if proj != nil {
 		ws.ProjectID = proj.ID
 		if kind == protocol.WorkspaceKindWorktree {

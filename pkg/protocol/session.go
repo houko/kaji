@@ -228,6 +228,10 @@ type CreateWorkspaceRequest struct {
 	IdempotencyKey string       `json:"idempotencyKey,omitempty"`
 	// Subscribe streams workspace.create.update events to the caller while a keyed creation runs.
 	Subscribe bool `json:"subscribe,omitempty"`
+	// WorktreeAction ("branch-off" | "checkout"), RefName and CheckoutSource select how CreateWorktree builds the worktree: branch off RefName or a PR head, check out an existing branch, or check out a PR.
+	WorktreeAction string                       `json:"worktreeAction,omitempty"`
+	RefName        string                       `json:"refName,omitempty"`
+	CheckoutSource *ChangeRequestCheckoutSource `json:"checkoutSource,omitempty"`
 }
 
 type CreateWorkspaceResponse struct {
