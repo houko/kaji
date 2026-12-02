@@ -610,5 +610,14 @@ func (d *Daemon) maybeAutoArchiveMergedPR(cwd string, status protocol.CheckoutSt
 	if latched == "" || latched != pr.URL {
 		return
 	}
-	go d.autoArchiveIfSafe(cwd, pr.URL)
+	list, err := d.store.ListWorkspaces(false)
+	if err != nil {
+		return
+	}
+	for _, ws := range list {
+		if ws.Cwd == cwd && ws.Kind == protocol.WorkspaceKindWorktree && !ws.Archived {
+			_, _ = d.archiveWorkspace(ws, false, false)
+			break
+		}
+	}
 }

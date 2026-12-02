@@ -14,12 +14,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/yldm/kaji/pkg/daemon/worktree"
 	"github.com/yldm/kaji/pkg/protocol"
 	"go.yaml.in/yaml/v3"
 )
@@ -48,32 +47,27 @@ type runningScript struct {
 
 // Manager discovers workspace scripts (kaji.yaml / paseo.json / package.json) and runs them with service port allocation, peer service env, process-group shutdown and health probes.
 type Manager struct {
-	mu         sync.RWMutex
-	running    map[string]*runningScript // key: workspaceID + ":" + scriptID
-	ports      map[string]int            // reserved service ports, stable across restarts; same key as running
-	onUpdate   func(protocol.ScriptStatus)
-	listenHost string
-
-	monitorOnce sync.Once
-	closeOnce   sync.Once
-	done        chan struct{}
-	probe       func(ctx context.Context, cfg protocol.ScriptConfig, port int) bool
+	mu       sync.RWMutex
+	running  map[string]*runningScript // key: workspaceID + ":" + scriptID
+	onUpdate func(protocol.ScriptStatus)
+	// servicePlans holds each workspace's planned service ports (workspaceID -> scriptID -> port), so peers see stable PASEO_SERVICE_* values.
+	servicePlans map[string]map[string]int
+	bindHost     string
 }
 
 func NewManager(onUpdate func(protocol.ScriptStatus)) *Manager {
 	return &Manager{
-		running:  make(map[string]*runningScript),
-		ports:    make(map[string]int),
-		onUpdate: onUpdate,
-		done:     make(chan struct{}),
-		probe:    probeService,
+		running:      make(map[string]*runningScript),
+		onUpdate:     onUpdate,
+		servicePlans: make(map[string]map[string]int),
+		bindHost:     "127.0.0.1",
 	}
 }
 
-// SetListenHost records the daemon listen host; services bind to 0.0.0.0 (HOST env) when the daemon is reachable off-host.
-func (m *Manager) SetListenHost(host string) {
+// SetServiceBindHost sets the HOST exported to service scripts (see worktree.ResolveServiceBindHost).
+func (m *Manager) SetServiceBindHost(host string) {
 	m.mu.Lock()
-	m.listenHost = host
+	m.bindHost = host
 	m.mu.Unlock()
 }
 
@@ -104,8 +98,15 @@ func (m *Manager) Discover(cwd string) []protocol.ScriptConfig {
 					out = append(out, protocol.ScriptConfig{ID: name, Name: name, Command: v})
 				case map[string]any:
 					cmdStr, _ := v["command"].(string)
-					if cmdStr == "" {
-						continue
+					if cmdStr != "" {
+						sc := protocol.ScriptConfig{ID: name, Name: name, Command: cmdStr}
+						if t, _ := v["type"].(string); t == "service" {
+							sc.Type = "service"
+							if port, ok := v["port"].(float64); ok && port > 0 && port <= 65535 {
+								sc.ServicePort = int(port)
+							}
+						}
+						out = append(out, sc)
 					}
 					sc := protocol.ScriptConfig{ID: name, Name: name, Command: cmdStr}
 					sc.Type, _ = v["type"].(string)
@@ -213,14 +214,16 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 	// A restart must release the old process group (and its port) before the new one binds.
 	<-m.stop(workspaceID, scriptID)
 
-	m.mu.Lock()
-	ports := m.planPortsLocked(workspaceID, configs)
-	listenHost := m.listenHost
-	m.mu.Unlock()
-	port := ports[target.ID]
-	serviceEnv, err := buildServiceEnv(*target, configs, ports, listenHost)
-	if err != nil {
-		return protocol.ScriptStatus{}, err
+	var serviceEnv map[string]string
+	port := target.ServicePort
+	if target.Type == "service" {
+		var err error
+		port, serviceEnv, err = m.planServicePort(workspaceID, cwd, target.ID, configs, extraEnv)
+		if err != nil {
+			return protocol.ScriptStatus{}, err
+		}
+	} else if port == 0 {
+		port = allocateFreePort()
 	}
 
 	var cmd *exec.Cmd
@@ -244,6 +247,9 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 		if k != "" {
 			env = append(env, k+"="+v)
 		}
+	}
+	for k, v := range serviceEnv {
+		env = append(env, k+"="+v)
 	}
 	for k, v := range target.Env {
 		env = append(env, k+"="+v)
@@ -469,7 +475,111 @@ func waitGroupExit(pid int, exited <-chan struct{}, timeout time.Duration) bool 
 	}
 }
 
-// StopAll terminates every running script and waits for their process groups to exit.
+// StopWorkspace stops every running script of a workspace and forgets its service port plan.
+func (m *Manager) StopWorkspace(workspaceID string) {
+	prefix := workspaceID + ":"
+	m.mu.Lock()
+	var list []*runningScript
+	for key, rs := range m.running {
+		if strings.HasPrefix(key, prefix) {
+			list = append(list, rs)
+		}
+	}
+	delete(m.servicePlans, workspaceID)
+	m.mu.Unlock()
+	for _, rs := range list {
+		rs.mu.Lock()
+		if rs.cancel != nil {
+			rs.cancel()
+		}
+		rs.mu.Unlock()
+	}
+}
+
+// planServicePort returns the service's port and its peer env. Every service script of the workspace gets a planned port on first use (Paseo ensureWorkspaceServicePortPlan); a planned port that is no longer free is re-allocated (refreshWorkspaceServicePort).
+func (m *Manager) planServicePort(workspaceID, cwd, scriptID string, configs []protocol.ScriptConfig, extraEnv map[string]string) (int, map[string]string, error) {
+	wtCfg, err := worktree.Load(cwd)
+	if err != nil {
+		return 0, nil, err
+	}
+	var services []protocol.ScriptConfig
+	names := make([]string, 0, len(configs))
+	for _, sc := range configs {
+		if sc.Type == "service" {
+			services = append(services, sc)
+			names = append(names, sc.Name)
+		}
+	}
+	if err := worktree.CheckServiceEnvCollisions(names); err != nil {
+		return 0, nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	plan := m.servicePlans[workspaceID]
+	if plan == nil {
+		plan = make(map[string]int)
+		m.servicePlans[workspaceID] = plan
+	}
+	reserved := func(except string) map[int]bool {
+		out := make(map[int]bool, len(plan))
+		for id, p := range plan {
+			if id != except {
+				out[p] = true
+			}
+		}
+		return out
+	}
+	allocate := func(sc protocol.ScriptConfig) (int, error) {
+		if sc.ServicePort > 0 {
+			return sc.ServicePort, nil
+		}
+		return worktree.AllocateServicePort(worktree.PortRequest{
+			Allocation:  wtCfg.ServicePorts,
+			Cwd:         cwd,
+			ScriptName:  sc.Name,
+			WorkspaceID: workspaceID,
+			Branch:      extraEnv["PASEO_BRANCH_NAME"],
+			Reserved:    reserved(sc.ID),
+		})
+	}
+	for _, sc := range services {
+		if _, ok := plan[sc.ID]; ok {
+			continue
+		}
+		p, err := allocate(sc)
+		if err != nil {
+			return 0, nil, err
+		}
+		plan[sc.ID] = p
+	}
+	if p := plan[scriptID]; p > 0 && !worktree.PortAvailable(p) {
+		for _, sc := range services {
+			if sc.ID == scriptID && sc.ServicePort == 0 {
+				np, err := allocate(sc)
+				if err != nil {
+					return 0, nil, err
+				}
+				plan[scriptID] = np
+			}
+		}
+	}
+	peers := make(map[string]int, len(services))
+	for _, sc := range services {
+		peers[sc.Name] = plan[sc.ID]
+	}
+	var self string
+	for _, sc := range services {
+		if sc.ID == scriptID {
+			self = sc.Name
+		}
+	}
+	env, err := worktree.ServiceEnv(self, m.bindHost, peers)
+	if err != nil {
+		return 0, nil, err
+	}
+	return plan[scriptID], env, nil
+}
+
 func (m *Manager) StopAll() {
 	m.mu.RLock()
 	list := make([]*runningScript, 0, len(m.running))

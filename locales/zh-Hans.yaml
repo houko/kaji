@@ -778,31 +778,39 @@ gitIssueStartWorktree:
   message: 创建 Worktree
 gitChecksSendAgent:
   message: 将失败检查交给智能体修复
-workflowsNewMachineSample:
-  message: 状态机示例
-workflowsStatesCount:
-  message: "{count} 个状态"
-workflowsGateNote:
-  message: 备注
-skillsBundleTitle:
-  message: 编排技能
-skillsBundleNotInstalled:
-  message: 未安装
-skillsBundleUpToDate:
-  message: 已是最新
-skillsBundleDrift:
-  message: 有可用更新
-skillsBundleInstall:
-  message: 安装
-skillsBundleUpdate:
-  message: 更新
-skillsBundleUninstall:
-  message: 卸载
-skillsBundleConfirmRemove:
-  message: "要从智能体技能目录中移除 {skills} 吗？"
-skillsBundleRemove:
-  message: 移除
-skillsBundleKeep:
-  message: 保留
-skillsBundleFolders:
-  message: "安装位置：{folders}"
+setupTitle:
+  message: Worktree 初始化
+setupStatusRunning:
+  message: 运行中
+setupStatusCompleted:
+  message: 已完成
+setupStatusFailed:
+  message: 失败
+setupStatusBlocked:
+  message: 待批准
+setupBannerRunning:
+  message: 正在初始化此 worktree…
+setupBannerFailed:
+  message: Worktree 初始化失败。
+setupBannerBlocked:
+  message: 此仓库的初始化命令需经你批准后才会运行。
+setupDetails:
+  message: 详情
+setupRun:
+  message: 运行初始化
+setupRunAgain:
+  message: 重新运行
+setupPendingCommands:
+  message: 待批准的命令
+recoveryWorktreeMissing:
+  message: 此工作区的 worktree 文件夹已不存在。
+recoveryArchivedWorktreeRemoved:
+  message: 此工作区已归档，其 worktree 已被移除。
+recoveryRestoreWorktree:
+  message: 恢复 worktree
+recoveryDirectoryMissing:
+  message: 工作区文件夹已不存在。
+recoveryProjectMissing:
+  message: 此工作区所属的项目已不存在。
+recoverySourceMissing:
+  message: 源仓库已不存在，无法恢复 worktree。

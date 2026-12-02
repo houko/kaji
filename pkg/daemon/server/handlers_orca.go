@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/yldm/kaji/pkg/daemon/ports"
@@ -410,12 +409,8 @@ func (d *Daemon) handleArenaAdopt(ctx context.Context, req protocol.ArenaAdoptRe
 		all, _ := d.store.ListWorkspaces(false)
 		for _, other := range all {
 			if other.ID != winner.ID && other.ArenaGroupID == winner.ArenaGroupID && !other.Archived {
-				now := time.Now().UTC()
-				other.Archived = true
-				other.ArchivedAt = &now
-				if saved, err := d.store.SaveWorkspace(other); err == nil {
+				if saved, err := d.archiveWorkspace(other, false, false); err == nil {
 					resp.ArchivedIDs = append(resp.ArchivedIDs, saved.ID)
-					d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 				}
 			}
 		}

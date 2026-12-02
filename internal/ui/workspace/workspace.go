@@ -451,7 +451,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 					core.Show{
 						When: func() bool {
 							ws := app.SelectedWorkspace()
-							return ws != nil && ws.Archived
+							return ws != nil && ws.Archived && !recoveryNeedsBanner(app.SelectedWorkspaceRecovery())
 						},
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
@@ -496,16 +496,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 						},
 					},
 
-					// Untrusted checkout banner: a fork's PR keeps setup hooks and scripts blocked until allowed.
-					core.Show{
-						When: func() bool {
-							ws := app.SelectedWorkspace()
-							return ws != nil && ws.UntrustedSource != nil
-						},
-						Then: func(cx *core.Scope) core.Node {
-							return untrustedWorkspaceBanner(cx, app)
-						},
-					},
+					// Worktree recovery (removed or deleted worktree) and setup status banners
+					recoveryBanner(cx, app),
+					setupBanner(cx, app),
 
 					// Multi-Workspace Tab Strip (desktop, shown when 2+ workspaces are open)
 					core.Show{

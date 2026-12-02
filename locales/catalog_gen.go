@@ -457,17 +457,24 @@ const (
 	textGitIssuesEmpty
 	textGitIssueStartWorktree
 	textGitChecksSendAgent
-	textWorkflowsNewMachineSample
-	textWorkflowsGateNote
-	textSkillsBundleTitle
-	textSkillsBundleNotInstalled
-	textSkillsBundleUpToDate
-	textSkillsBundleDrift
-	textSkillsBundleInstall
-	textSkillsBundleUpdate
-	textSkillsBundleUninstall
-	textSkillsBundleRemove
-	textSkillsBundleKeep
+	textSetupTitle
+	textSetupStatusRunning
+	textSetupStatusCompleted
+	textSetupStatusFailed
+	textSetupStatusBlocked
+	textSetupBannerRunning
+	textSetupBannerFailed
+	textSetupBannerBlocked
+	textSetupDetails
+	textSetupRun
+	textSetupRunAgain
+	textSetupPendingCommands
+	textRecoveryWorktreeMissing
+	textRecoveryArchivedWorktreeRemoved
+	textRecoveryRestoreWorktree
+	textRecoveryDirectoryMissing
+	textRecoveryProjectMissing
+	textRecoverySourceMissing
 	numTexts
 )
 
@@ -861,17 +868,24 @@ var keyOfText = [numTexts]string{
 	"gitIssuesEmpty",
 	"gitIssueStartWorktree",
 	"gitChecksSendAgent",
-	"workflowsNewMachineSample",
-	"workflowsGateNote",
-	"skillsBundleTitle",
-	"skillsBundleNotInstalled",
-	"skillsBundleUpToDate",
-	"skillsBundleDrift",
-	"skillsBundleInstall",
-	"skillsBundleUpdate",
-	"skillsBundleUninstall",
-	"skillsBundleRemove",
-	"skillsBundleKeep",
+	"setupTitle",
+	"setupStatusRunning",
+	"setupStatusCompleted",
+	"setupStatusFailed",
+	"setupStatusBlocked",
+	"setupBannerRunning",
+	"setupBannerFailed",
+	"setupBannerBlocked",
+	"setupDetails",
+	"setupRun",
+	"setupRunAgain",
+	"setupPendingCommands",
+	"recoveryWorktreeMissing",
+	"recoveryArchivedWorktreeRemoved",
+	"recoveryRestoreWorktree",
+	"recoveryDirectoryMissing",
+	"recoveryProjectMissing",
+	"recoverySourceMissing",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1263,17 +1277,24 @@ var textsEn = i18n.NewTexts(""+
 	"No open issues loaded (requires gh, glab, or tea signed in to this repository's forge)"+
 	"Start Worktree"+
 	"Send Failing Checks to Agent"+
-	"State Machine Sample"+
-	"Note"+
-	"Orchestration Skills"+
-	"Not installed"+
-	"Up to date"+
-	"Update available"+
-	"Install"+
-	"Update"+
-	"Uninstall"+
-	"Remove"+
-	"Keep",
+	"Worktree setup"+
+	"Running"+
+	"Completed"+
+	"Failed"+
+	"Needs approval"+
+	"Setting up this worktree…"+
+	"Worktree setup failed."+
+	"This repository's setup commands run only after you approve them."+
+	"Details"+
+	"Run setup"+
+	"Run again"+
+	"Commands to approve"+
+	"The worktree folder for this workspace is missing."+
+	"This workspace is archived and its worktree was removed."+
+	"Restore worktree"+
+	"The workspace folder no longer exists."+
+	"The project for this workspace no longer exists."+
+	"The source repository is missing, so the worktree cannot be restored.",
 	[]uint16{
 		4,
 		7,
@@ -1662,17 +1683,24 @@ var textsEn = i18n.NewTexts(""+
 		86,
 		14,
 		28,
-		20,
-		4,
-		20,
-		13,
-		10,
-		16,
+		14,
 		7,
-		6,
 		9,
 		6,
-		4,
+		14,
+		27,
+		22,
+		65,
+		7,
+		9,
+		9,
+		19,
+		50,
+		56,
+		16,
+		38,
+		48,
+		69,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2064,17 +2092,24 @@ var textsJa = i18n.NewTexts(""+
 	"Issue が読み込まれていません（リポジトリのホストにログイン済みの gh、glab、tea のいずれかが必要です）"+
 	"Worktree 作成"+
 	"失敗チェックをエージェントに送信"+
-	"ステートマシンのサンプル"+
-	"メモ"+
-	"オーケストレーションスキル"+
-	"未インストール"+
-	"最新"+
-	"更新あり"+
-	"インストール"+
-	"更新"+
-	"アンインストール"+
-	"削除"+
-	"残す",
+	"Worktree セットアップ"+
+	"実行中"+
+	"完了"+
+	"失敗"+
+	"承認待ち"+
+	"この Worktree をセットアップしています…"+
+	"Worktree のセットアップに失敗しました。"+
+	"このリポジトリのセットアップコマンドは承認後にのみ実行されます。"+
+	"詳細"+
+	"セットアップを実行"+
+	"再実行"+
+	"承認するコマンド"+
+	"このワークスペースの Worktree フォルダが見つかりません。"+
+	"このワークスペースはアーカイブ済みで、Worktree は削除されています。"+
+	"Worktree を復元"+
+	"ワークスペースのフォルダが存在しません。"+
+	"このワークスペースのプロジェクトは存在しません。"+
+	"元のリポジトリが見つからないため、Worktree を復元できません。",
 	[]uint16{
 		4,
 		9,
@@ -2463,17 +2498,24 @@ var textsJa = i18n.NewTexts(""+
 		143,
 		15,
 		48,
-		36,
+		27,
+		9,
 		6,
-		39,
-		21,
 		6,
 		12,
-		18,
+		55,
+		54,
+		96,
 		6,
+		27,
+		9,
 		24,
-		6,
-		6,
+		79,
+		96,
+		18,
+		60,
+		72,
+		87,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -2865,17 +2907,24 @@ var textsZhHans = i18n.NewTexts(""+
 	"暂无已加载的 Issue（需要已登录该仓库所在平台的 gh、glab 或 tea）"+
 	"创建 Worktree"+
 	"将失败检查交给智能体修复"+
-	"状态机示例"+
-	"备注"+
-	"编排技能"+
-	"未安装"+
-	"已是最新"+
-	"有可用更新"+
-	"安装"+
-	"更新"+
-	"卸载"+
-	"移除"+
-	"保留",
+	"Worktree 初始化"+
+	"运行中"+
+	"已完成"+
+	"失败"+
+	"待批准"+
+	"正在初始化此 worktree…"+
+	"Worktree 初始化失败。"+
+	"此仓库的初始化命令需经你批准后才会运行。"+
+	"详情"+
+	"运行初始化"+
+	"重新运行"+
+	"待批准的命令"+
+	"此工作区的 worktree 文件夹已不存在。"+
+	"此工作区已归档，其 worktree 已被移除。"+
+	"恢复 worktree"+
+	"工作区文件夹已不存在。"+
+	"此工作区所属的项目已不存在。"+
+	"源仓库已不存在，无法恢复 worktree。",
 	[]uint16{
 		4,
 		12,
@@ -3264,17 +3313,24 @@ var textsZhHans = i18n.NewTexts(""+
 		87,
 		15,
 		36,
-		15,
-		6,
-		12,
+		18,
 		9,
-		12,
+		9,
+		6,
+		9,
+		30,
+		27,
+		60,
+		6,
 		15,
-		6,
-		6,
-		6,
-		6,
-		6,
+		12,
+		18,
+		49,
+		52,
+		15,
+		33,
+		42,
+		48,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -6182,170 +6238,134 @@ func GitChecksSendAgent(cx *core.Scope) string { return For(cx).GitChecksSendAge
 // GitChecksSendAgent is the package's GitChecksSendAgent in the language of msgs.
 func (msgs Messages) GitChecksSendAgent() string { return msgs.text(textGitChecksSendAgent) }
 
-// WorkflowsNewMachineSample says "State Machine Sample"
+// SetupTitle says "Worktree setup"
 // in the language the app shows under cx.
-func WorkflowsNewMachineSample(cx *core.Scope) string { return For(cx).WorkflowsNewMachineSample() }
+func SetupTitle(cx *core.Scope) string { return For(cx).SetupTitle() }
 
-// WorkflowsNewMachineSample is the package's WorkflowsNewMachineSample in the language of msgs.
-func (msgs Messages) WorkflowsNewMachineSample() string {
-	return msgs.text(textWorkflowsNewMachineSample)
+// SetupTitle is the package's SetupTitle in the language of msgs.
+func (msgs Messages) SetupTitle() string { return msgs.text(textSetupTitle) }
+
+// SetupStatusRunning says "Running"
+// in the language the app shows under cx.
+func SetupStatusRunning(cx *core.Scope) string { return For(cx).SetupStatusRunning() }
+
+// SetupStatusRunning is the package's SetupStatusRunning in the language of msgs.
+func (msgs Messages) SetupStatusRunning() string { return msgs.text(textSetupStatusRunning) }
+
+// SetupStatusCompleted says "Completed"
+// in the language the app shows under cx.
+func SetupStatusCompleted(cx *core.Scope) string { return For(cx).SetupStatusCompleted() }
+
+// SetupStatusCompleted is the package's SetupStatusCompleted in the language of msgs.
+func (msgs Messages) SetupStatusCompleted() string { return msgs.text(textSetupStatusCompleted) }
+
+// SetupStatusFailed says "Failed"
+// in the language the app shows under cx.
+func SetupStatusFailed(cx *core.Scope) string { return For(cx).SetupStatusFailed() }
+
+// SetupStatusFailed is the package's SetupStatusFailed in the language of msgs.
+func (msgs Messages) SetupStatusFailed() string { return msgs.text(textSetupStatusFailed) }
+
+// SetupStatusBlocked says "Needs approval"
+// in the language the app shows under cx.
+func SetupStatusBlocked(cx *core.Scope) string { return For(cx).SetupStatusBlocked() }
+
+// SetupStatusBlocked is the package's SetupStatusBlocked in the language of msgs.
+func (msgs Messages) SetupStatusBlocked() string { return msgs.text(textSetupStatusBlocked) }
+
+// SetupBannerRunning says "Setting up this worktree…"
+// in the language the app shows under cx.
+func SetupBannerRunning(cx *core.Scope) string { return For(cx).SetupBannerRunning() }
+
+// SetupBannerRunning is the package's SetupBannerRunning in the language of msgs.
+func (msgs Messages) SetupBannerRunning() string { return msgs.text(textSetupBannerRunning) }
+
+// SetupBannerFailed says "Worktree setup failed."
+// in the language the app shows under cx.
+func SetupBannerFailed(cx *core.Scope) string { return For(cx).SetupBannerFailed() }
+
+// SetupBannerFailed is the package's SetupBannerFailed in the language of msgs.
+func (msgs Messages) SetupBannerFailed() string { return msgs.text(textSetupBannerFailed) }
+
+// SetupBannerBlocked says "This repository's setup commands run only after you approve them."
+// in the language the app shows under cx.
+func SetupBannerBlocked(cx *core.Scope) string { return For(cx).SetupBannerBlocked() }
+
+// SetupBannerBlocked is the package's SetupBannerBlocked in the language of msgs.
+func (msgs Messages) SetupBannerBlocked() string { return msgs.text(textSetupBannerBlocked) }
+
+// SetupDetails says "Details"
+// in the language the app shows under cx.
+func SetupDetails(cx *core.Scope) string { return For(cx).SetupDetails() }
+
+// SetupDetails is the package's SetupDetails in the language of msgs.
+func (msgs Messages) SetupDetails() string { return msgs.text(textSetupDetails) }
+
+// SetupRun says "Run setup"
+// in the language the app shows under cx.
+func SetupRun(cx *core.Scope) string { return For(cx).SetupRun() }
+
+// SetupRun is the package's SetupRun in the language of msgs.
+func (msgs Messages) SetupRun() string { return msgs.text(textSetupRun) }
+
+// SetupRunAgain says "Run again"
+// in the language the app shows under cx.
+func SetupRunAgain(cx *core.Scope) string { return For(cx).SetupRunAgain() }
+
+// SetupRunAgain is the package's SetupRunAgain in the language of msgs.
+func (msgs Messages) SetupRunAgain() string { return msgs.text(textSetupRunAgain) }
+
+// SetupPendingCommands says "Commands to approve"
+// in the language the app shows under cx.
+func SetupPendingCommands(cx *core.Scope) string { return For(cx).SetupPendingCommands() }
+
+// SetupPendingCommands is the package's SetupPendingCommands in the language of msgs.
+func (msgs Messages) SetupPendingCommands() string { return msgs.text(textSetupPendingCommands) }
+
+// RecoveryWorktreeMissing says "The worktree folder for this workspace is missing."
+// in the language the app shows under cx.
+func RecoveryWorktreeMissing(cx *core.Scope) string { return For(cx).RecoveryWorktreeMissing() }
+
+// RecoveryWorktreeMissing is the package's RecoveryWorktreeMissing in the language of msgs.
+func (msgs Messages) RecoveryWorktreeMissing() string { return msgs.text(textRecoveryWorktreeMissing) }
+
+// RecoveryArchivedWorktreeRemoved says "This workspace is archived and its worktree was removed."
+// in the language the app shows under cx.
+func RecoveryArchivedWorktreeRemoved(cx *core.Scope) string {
+	return For(cx).RecoveryArchivedWorktreeRemoved()
 }
 
-// WorkflowsStatesCount says "{count, plural, one {# state} other {# states}}"
-// in the language the app shows under cx.
-func WorkflowsStatesCount(cx *core.Scope, count int) string {
-	return For(cx).WorkflowsStatesCount(count)
+// RecoveryArchivedWorktreeRemoved is the package's RecoveryArchivedWorktreeRemoved in the language of msgs.
+func (msgs Messages) RecoveryArchivedWorktreeRemoved() string {
+	return msgs.text(textRecoveryArchivedWorktreeRemoved)
 }
 
-// WorkflowsStatesCount is the package's WorkflowsStatesCount in the language of msgs.
-func (msgs Messages) WorkflowsStatesCount(count int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkflowsStatesCount(count))
-	}
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].WorkflowsStatesCount; f != nil {
-			return f(count)
-		}
-		switch lang {
-		case "", "en":
-			var b strings.Builder
-			switch i18n.Cardinal("en", float64(count)) {
-			case i18n.One:
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" state")
-			default:
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" states")
-			}
-			return b.String()
-		case "ja":
-			return i18n.FormatNumber("ja", float64(count)) + " 状態"
-		case "zh-Hans":
-			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个状态"
-		}
-	}
+// RecoveryRestoreWorktree says "Restore worktree"
+// in the language the app shows under cx.
+func RecoveryRestoreWorktree(cx *core.Scope) string { return For(cx).RecoveryRestoreWorktree() }
+
+// RecoveryRestoreWorktree is the package's RecoveryRestoreWorktree in the language of msgs.
+func (msgs Messages) RecoveryRestoreWorktree() string { return msgs.text(textRecoveryRestoreWorktree) }
+
+// RecoveryDirectoryMissing says "The workspace folder no longer exists."
+// in the language the app shows under cx.
+func RecoveryDirectoryMissing(cx *core.Scope) string { return For(cx).RecoveryDirectoryMissing() }
+
+// RecoveryDirectoryMissing is the package's RecoveryDirectoryMissing in the language of msgs.
+func (msgs Messages) RecoveryDirectoryMissing() string {
+	return msgs.text(textRecoveryDirectoryMissing)
 }
 
-// WorkflowsGateNote says "Note"
+// RecoveryProjectMissing says "The project for this workspace no longer exists."
 // in the language the app shows under cx.
-func WorkflowsGateNote(cx *core.Scope) string { return For(cx).WorkflowsGateNote() }
+func RecoveryProjectMissing(cx *core.Scope) string { return For(cx).RecoveryProjectMissing() }
 
-// WorkflowsGateNote is the package's WorkflowsGateNote in the language of msgs.
-func (msgs Messages) WorkflowsGateNote() string { return msgs.text(textWorkflowsGateNote) }
+// RecoveryProjectMissing is the package's RecoveryProjectMissing in the language of msgs.
+func (msgs Messages) RecoveryProjectMissing() string { return msgs.text(textRecoveryProjectMissing) }
 
-// SkillsBundleTitle says "Orchestration Skills"
+// RecoverySourceMissing says "The source repository is missing, so the worktree cannot be restored."
 // in the language the app shows under cx.
-func SkillsBundleTitle(cx *core.Scope) string { return For(cx).SkillsBundleTitle() }
+func RecoverySourceMissing(cx *core.Scope) string { return For(cx).RecoverySourceMissing() }
 
-// SkillsBundleTitle is the package's SkillsBundleTitle in the language of msgs.
-func (msgs Messages) SkillsBundleTitle() string { return msgs.text(textSkillsBundleTitle) }
-
-// SkillsBundleNotInstalled says "Not installed"
-// in the language the app shows under cx.
-func SkillsBundleNotInstalled(cx *core.Scope) string { return For(cx).SkillsBundleNotInstalled() }
-
-// SkillsBundleNotInstalled is the package's SkillsBundleNotInstalled in the language of msgs.
-func (msgs Messages) SkillsBundleNotInstalled() string {
-	return msgs.text(textSkillsBundleNotInstalled)
-}
-
-// SkillsBundleUpToDate says "Up to date"
-// in the language the app shows under cx.
-func SkillsBundleUpToDate(cx *core.Scope) string { return For(cx).SkillsBundleUpToDate() }
-
-// SkillsBundleUpToDate is the package's SkillsBundleUpToDate in the language of msgs.
-func (msgs Messages) SkillsBundleUpToDate() string { return msgs.text(textSkillsBundleUpToDate) }
-
-// SkillsBundleDrift says "Update available"
-// in the language the app shows under cx.
-func SkillsBundleDrift(cx *core.Scope) string { return For(cx).SkillsBundleDrift() }
-
-// SkillsBundleDrift is the package's SkillsBundleDrift in the language of msgs.
-func (msgs Messages) SkillsBundleDrift() string { return msgs.text(textSkillsBundleDrift) }
-
-// SkillsBundleInstall says "Install"
-// in the language the app shows under cx.
-func SkillsBundleInstall(cx *core.Scope) string { return For(cx).SkillsBundleInstall() }
-
-// SkillsBundleInstall is the package's SkillsBundleInstall in the language of msgs.
-func (msgs Messages) SkillsBundleInstall() string { return msgs.text(textSkillsBundleInstall) }
-
-// SkillsBundleUpdate says "Update"
-// in the language the app shows under cx.
-func SkillsBundleUpdate(cx *core.Scope) string { return For(cx).SkillsBundleUpdate() }
-
-// SkillsBundleUpdate is the package's SkillsBundleUpdate in the language of msgs.
-func (msgs Messages) SkillsBundleUpdate() string { return msgs.text(textSkillsBundleUpdate) }
-
-// SkillsBundleUninstall says "Uninstall"
-// in the language the app shows under cx.
-func SkillsBundleUninstall(cx *core.Scope) string { return For(cx).SkillsBundleUninstall() }
-
-// SkillsBundleUninstall is the package's SkillsBundleUninstall in the language of msgs.
-func (msgs Messages) SkillsBundleUninstall() string { return msgs.text(textSkillsBundleUninstall) }
-
-// SkillsBundleConfirmRemove says "Remove {skills} from agent skill folders?"
-// in the language the app shows under cx.
-func SkillsBundleConfirmRemove(cx *core.Scope, skills string) string {
-	return For(cx).SkillsBundleConfirmRemove(skills)
-}
-
-// SkillsBundleConfirmRemove is the package's SkillsBundleConfirmRemove in the language of msgs.
-func (msgs Messages) SkillsBundleConfirmRemove(skills string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SkillsBundleConfirmRemove(skills))
-	}
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SkillsBundleConfirmRemove; f != nil {
-			return f(skills)
-		}
-		switch lang {
-		case "", "en":
-			return "Remove " + msgs.arg(skills) + " from agent skill folders?"
-		case "ja":
-			return skills + " をエージェントのスキルフォルダから削除しますか？"
-		case "zh-Hans":
-			return "要从智能体技能目录中移除 " + skills + " 吗？"
-		}
-	}
-}
-
-// SkillsBundleRemove says "Remove"
-// in the language the app shows under cx.
-func SkillsBundleRemove(cx *core.Scope) string { return For(cx).SkillsBundleRemove() }
-
-// SkillsBundleRemove is the package's SkillsBundleRemove in the language of msgs.
-func (msgs Messages) SkillsBundleRemove() string { return msgs.text(textSkillsBundleRemove) }
-
-// SkillsBundleKeep says "Keep"
-// in the language the app shows under cx.
-func SkillsBundleKeep(cx *core.Scope) string { return For(cx).SkillsBundleKeep() }
-
-// SkillsBundleKeep is the package's SkillsBundleKeep in the language of msgs.
-func (msgs Messages) SkillsBundleKeep() string { return msgs.text(textSkillsBundleKeep) }
-
-// SkillsBundleFolders says "Installed into {folders}"
-// in the language the app shows under cx.
-func SkillsBundleFolders(cx *core.Scope, folders string) string {
-	return For(cx).SkillsBundleFolders(folders)
-}
-
-// SkillsBundleFolders is the package's SkillsBundleFolders in the language of msgs.
-func (msgs Messages) SkillsBundleFolders(folders string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SkillsBundleFolders(folders))
-	}
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SkillsBundleFolders; f != nil {
-			return f(folders)
-		}
-		switch lang {
-		case "", "en":
-			return "Installed into " + msgs.arg(folders)
-		case "ja":
-			return "インストール先：" + folders
-		case "zh-Hans":
-			return "安装位置：" + folders
-		}
-	}
-}
+// RecoverySourceMissing is the package's RecoverySourceMissing in the language of msgs.
+func (msgs Messages) RecoverySourceMissing() string { return msgs.text(textRecoverySourceMissing) }

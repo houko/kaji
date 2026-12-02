@@ -98,6 +98,8 @@ type Daemon struct {
 	creationOnce sync.Once
 	creation     *creationService
 
+	lifecycle worktreeLifecycle
+
 	httpServer *http.Server
 	listener   net.Listener
 	listenAddr string
@@ -279,7 +281,7 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.listener = ln
 	d.listenAddr = ln.Addr().String()
-	d.configureAgentTools()
+	d.configureServiceBindHost()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", d.handleWS)
@@ -383,6 +385,7 @@ func (d *Daemon) Close() {
 	if d.schedules != nil {
 		d.schedules.Close()
 	}
+	d.lifecycle.stopAll()
 	if d.scripts != nil {
 		d.scripts.Close()
 	}
@@ -998,19 +1001,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.sendSessionReply(client, protocol.MsgArchiveWorkspaceResp, sm.RequestID, nil, errors.New("workspace not found"))
 			return
 		}
-		if req.RemoveWorktree && ws.Kind == protocol.WorkspaceKindWorktree {
-			if proj, pok, _ := d.store.GetProject(ws.ProjectID); pok {
-				_ = d.removeWorktreeWithPlugins(ctx, proj.Path, ws.Cwd, req.Force)
-			}
-		}
-		now := time.Now().UTC()
-		ws.Archived = true
-		ws.ArchivedAt = &now
-		saved, err := d.store.SaveWorkspace(ws)
-		if err == nil {
-			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-			d.plugins.Notify(plugins.HookWorkspaceArchiveAfter, saved.Cwd, map[string]any{"workspace": hookWorkspace(saved)})
-		}
+		saved, err := d.archiveWorkspace(ws, req.RemoveWorktree, req.Force)
 		d.sendSessionReply(client, protocol.MsgArchiveWorkspaceResp, sm.RequestID, saved, err)
 
 	case protocol.MsgUndoArchiveReq:
@@ -1018,17 +1009,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			WorkspaceID string `json:"workspaceId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
-		if err != nil || !ok {
-			d.sendSessionReply(client, protocol.MsgUndoArchiveResp, sm.RequestID, nil, errors.New("workspace not found"))
-			return
-		}
-		ws.Archived = false
-		ws.ArchivedAt = nil
-		saved, err := d.store.SaveWorkspace(ws)
-		if err == nil {
-			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-		}
+		saved, err := d.undoArchiveWorkspace(ctx, req.WorkspaceID)
 		d.sendSessionReply(client, protocol.MsgUndoArchiveResp, sm.RequestID, saved, err)
 
 	case protocol.MsgLabelListReq:
@@ -1446,7 +1427,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 				}
 			}
 		}
-		if wsEnv := d.mergedWorkspaceEnv(req.WorkspaceID, req.Cwd); len(wsEnv) > 0 {
+		if wsEnv := d.workspaceProcessEnv(req.WorkspaceID, req.Cwd); len(wsEnv) > 0 {
 			if profile == nil {
 				profile = &protocol.TerminalProfile{}
 			}
@@ -1521,11 +1502,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			ScriptID    string `json:"scriptId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		if err := d.assertWorkspaceAutomationAllowed(req.WorkspaceID, req.Cwd); err != nil {
-			d.sendSessionReply(client, protocol.MsgScriptStartResp, sm.RequestID, nil, err)
-			return
-		}
-		st, err := d.scripts.StartWithEnv(req.WorkspaceID, req.Cwd, req.ScriptID, d.mergedWorkspaceEnv(req.WorkspaceID, req.Cwd))
+		st, err := d.scripts.StartWithEnv(req.WorkspaceID, req.Cwd, req.ScriptID, d.workspaceProcessEnv(req.WorkspaceID, req.Cwd))
 		d.sendSessionReply(client, protocol.MsgScriptStartResp, sm.RequestID, st, err)
 
 	case protocol.MsgScriptStopReq:
@@ -1669,10 +1646,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgImportSessionResp, sm.RequestID, ag, err)
 
 	default:
-		if d.handleLifecycleSessionRPC(ctx, client, sm) {
-			return
-		}
-		if !d.handleExtendedSessionRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}
@@ -1835,12 +1809,17 @@ func (d *Daemon) provisionWorkspace(ctx context.Context, req protocol.CreateWork
 			ws.OriginalWorkDir = proj.Path
 		}
 	}
+	if kind == protocol.WorkspaceKindWorktree {
+		d.prepareWorktreeLifecycle(&ws, proj)
+	}
 	savedWS, err := d.store.SaveWorkspace(ws)
 	if err != nil {
 		return protocol.Workspace{}, err
 	}
 	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, savedWS)
-	d.plugins.Notify(plugins.HookWorkspaceCreateAfter, savedWS.Cwd, map[string]any{"workspace": hookWorkspace(savedWS)})
+	if kind == protocol.WorkspaceKindWorktree {
+		d.startCreatedWorktreeSetup(savedWS)
+	}
 
 	resp := protocol.CreateWorkspaceResponse{Workspace: savedWS}
 	if req.InitialAgent != nil || strings.TrimSpace(req.InitialPrompt) != "" {
