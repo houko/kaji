@@ -113,7 +113,7 @@ func TestWorkflowGatePersistenceSurvivesEngineRestart(t *testing.T) {
 		Name: "Restartable Gate",
 		Steps: []protocol.WorkflowStep{
 			{ID: "build", Name: "Build", Kind: "shell", Command: "printf 'artifact-42'"},
-			{ID: "gate", Name: "Ship?", Kind: "gate", Prompt: "Ship {{steps.build.output}}?", Choices: []string{"Approve", "Reject"}},
+			{ID: "gate", Name: "Ship?", Kind: "gate", Prompt: "Ship {{steps.build.output}}?", Choices: protocol.GateChoices{{ID: "Approve", Label: "Approve"}, {ID: "Reject", Label: "Reject"}}},
 			{ID: "ship", Name: "Ship", Kind: "shell", Command: "printf 'shipped-{{steps.build.output}}-{{steps.gate.output}}'"},
 		},
 	})

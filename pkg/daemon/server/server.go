@@ -32,6 +32,7 @@ import (
 	"github.com/yldm/kaji/pkg/daemon/providers"
 	"github.com/yldm/kaji/pkg/daemon/schedule"
 	"github.com/yldm/kaji/pkg/daemon/scripts"
+	"github.com/yldm/kaji/pkg/daemon/skills"
 	"github.com/yldm/kaji/pkg/daemon/speech"
 	"github.com/yldm/kaji/pkg/daemon/store"
 	"github.com/yldm/kaji/pkg/daemon/terminal"
@@ -75,6 +76,7 @@ type Daemon struct {
 	plugins   *plugins.Manager
 	usage     *usage.Service
 	workflows *workflows.Engine
+	skills    *skills.Manager
 	tunnels   *tunnels.Manager
 	hub       *hub.Manager
 	speech    *speech.Service
@@ -117,6 +119,7 @@ type Daemon struct {
 	mu        sync.RWMutex
 	clients   map[string]*wsClient
 	unsubAg   func()
+	unsubHook func()
 	startedAt time.Time
 	closed    bool
 
@@ -202,6 +205,9 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.openLog()
 	d.logger().Info("daemon starting", "version", Version, "pid", os.Getpid(), "home", cfgMgr.HomeDir(), "desktopManaged", opts.DesktopManaged)
+	d.skills = skills.NewManager(cfgMgr.HomeDir())
+	// Refresh installed orchestration skills to this daemon's bundle; never installs fresh or deletes.
+	go func() { _, _ = d.skills.AutoUpdate() }()
 	d.plugins.SeedBuiltins()
 	d.plugins.SyncProviders(d.providers, cfgMgr.Config())
 	d.usage.SetPluginFilter(d.plugins.IsEnabled)
@@ -290,6 +296,7 @@ func Start(opts Options) (*Daemon, error) {
 		},
 	})
 	d.cr.start()
+	d.wireWorkflowHooks()
 	// Resume any agents that were active before a graceful restart.
 	go d.agents.ResumeRecoveredAgents("")
 
@@ -407,6 +414,9 @@ func (d *Daemon) Close() {
 	}
 	if d.unsubAg != nil {
 		d.unsubAg()
+	}
+	if d.unsubHook != nil {
+		d.unsubHook()
 	}
 	for _, c := range clients {
 		c.close()
@@ -1833,6 +1843,9 @@ func (d *Daemon) provisionWorkspace(ctx context.Context, req protocol.CreateWork
 			return protocol.Workspace{}, err
 		}
 		absCwd, branch, baseBranch, untrusted = wt.Path, wt.Branch, wt.BaseBranch, wt.UntrustedSource
+		if wt.UntrustedSource == nil {
+			d.dispatchWorkflowHook(hookWorktreeCreated, wt.Path, map[string]string{"repoRoot": proj.Path, "worktreeDir": wt.Path, "branch": wt.Branch, "baseBranch": wt.BaseBranch})
+		}
 		kind = protocol.WorkspaceKindWorktree
 	} else if kind == protocol.WorkspaceKindLocalCheckout {
 		// Opening an existing fork checkout keeps it gated.

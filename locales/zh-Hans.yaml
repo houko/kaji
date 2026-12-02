@@ -429,7 +429,7 @@ usageNoSources:
 workflowsTitle:
   message: 工作流工作室
 workflowsSubtitle:
-  message: 编写并运行声明式 YAML 多步骤流水线（agent、shell、condition、parallel、delay、gate 人工审批与 cron 定时触发）。
+  message: 编写并运行 YAML 工作流：既可以是步骤列表，也可以是带状态转换、循环、人工审批闸门以及 cron／钩子触发的状态机。
 workflowsSaved:
   message: 已保存工作流
 workflowsEmpty:
@@ -1552,3 +1552,31 @@ voiceModelInUse:
   message: 使用中
 voiceModelDownloading:
   message: "下载中 {percent}%"
+workflowsNewMachineSample:
+  message: 状态机示例
+workflowsStatesCount:
+  message: "{count} 个状态"
+workflowsGateNote:
+  message: 备注
+skillsBundleTitle:
+  message: 编排技能
+skillsBundleNotInstalled:
+  message: 未安装
+skillsBundleUpToDate:
+  message: 已是最新
+skillsBundleDrift:
+  message: 有可用更新
+skillsBundleInstall:
+  message: 安装
+skillsBundleUpdate:
+  message: 更新
+skillsBundleUninstall:
+  message: 卸载
+skillsBundleConfirmRemove:
+  message: "要从智能体技能目录中移除 {skills} 吗？"
+skillsBundleRemove:
+  message: 移除
+skillsBundleKeep:
+  message: 保留
+skillsBundleFolders:
+  message: "安装位置：{folders}"

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -29,12 +28,14 @@ type Engine struct {
 	agents   *agent.Manager
 	onUpdate func(protocol.WorkflowRun)
 
-	mu       sync.Mutex
-	active   map[string]context.CancelFunc
-	gates    map[string]chan string
-	cron     *cron.Cron
-	cronJobs map[string]cron.EntryID
-	closing  atomic.Bool
+	mu        sync.Mutex
+	active    map[string]context.CancelFunc
+	gates     map[string]*pendingGate
+	subjects  map[string]string // workflow ID + subject key -> run ID holding it
+	worktrees WorktreeFunc
+	cron      *cron.Cron
+	cronJobs  map[string]cron.EntryID
+	closing   atomic.Bool
 }
 
 func NewEngine(st *store.Store, am *agent.Manager, onUpdate func(protocol.WorkflowRun)) *Engine {
@@ -43,7 +44,8 @@ func NewEngine(st *store.Store, am *agent.Manager, onUpdate func(protocol.Workfl
 		agents:   am,
 		onUpdate: onUpdate,
 		active:   make(map[string]context.CancelFunc),
-		gates:    make(map[string]chan string),
+		gates:    make(map[string]*pendingGate),
+		subjects: make(map[string]string),
 		cron:     cron.New(),
 		cronJobs: make(map[string]cron.EntryID),
 	}
@@ -158,12 +160,39 @@ func (e *Engine) ReloadCronTriggers() {
 	}
 }
 
-// ParseYAML compiles a YAML document into a validated WorkflowSpec.
+// ParseYAML compiles a YAML document into a validated WorkflowSpec: either a linear `steps` list or a state machine with `initial` and `states` (a `steps` mapping is accepted as `states`, as in Paseo).
 func ParseYAML(src string) (protocol.WorkflowSpec, error) {
 	var wf protocol.WorkflowSpec
-	if err := yaml.Unmarshal([]byte(src), &wf); err != nil {
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(src), &doc); err != nil {
 		return wf, fmt.Errorf("parse workflow yaml: %w", err)
 	}
+	if len(doc.Content) == 1 && doc.Content[0].Kind == yaml.MappingNode {
+		root := doc.Content[0]
+		hasStates := false
+		for i := 0; i+1 < len(root.Content); i += 2 {
+			if root.Content[i].Value == "states" {
+				hasStates = true
+			}
+		}
+		for i := 0; i+1 < len(root.Content); i += 2 {
+			if root.Content[i].Value == "steps" && root.Content[i+1].Kind == yaml.MappingNode && !hasStates {
+				root.Content[i].Value = "states"
+			}
+		}
+	}
+	if err := doc.Decode(&wf); err != nil {
+		return wf, fmt.Errorf("parse workflow yaml: %w", err)
+	}
+	if err := normalizeSpec(&wf); err != nil {
+		return wf, err
+	}
+	wf.YAMLSource = src
+	return wf, nil
+}
+
+// normalizeSpec fills IDs, names, and step kinds and validates the workflow.
+func normalizeSpec(wf *protocol.WorkflowSpec) error {
 	if strings.TrimSpace(wf.Name) == "" && strings.TrimSpace(wf.ID) != "" {
 		wf.Name = wf.ID
 	}
@@ -173,8 +202,11 @@ func ParseYAML(src string) (protocol.WorkflowSpec, error) {
 	if strings.TrimSpace(wf.Name) == "" {
 		wf.Name = wf.ID
 	}
+	if isMachine(*wf) {
+		return normalizeMachine(wf)
+	}
 	if len(wf.Steps) == 0 {
-		return wf, errors.New("workflow must define at least one step")
+		return errors.New("workflow must define at least one step")
 	}
 	for i := range wf.Steps {
 		if wf.Steps[i].ID == "" {
@@ -191,8 +223,7 @@ func ParseYAML(src string) (protocol.WorkflowSpec, error) {
 			}
 		}
 	}
-	wf.YAMLSource = src
-	return wf, nil
+	return nil
 }
 
 func (e *Engine) List() ([]protocol.WorkflowSpec, error) {
@@ -200,7 +231,7 @@ func (e *Engine) List() ([]protocol.WorkflowSpec, error) {
 }
 
 func (e *Engine) Save(wf protocol.WorkflowSpec) (protocol.WorkflowSpec, error) {
-	if strings.TrimSpace(wf.YAMLSource) != "" && len(wf.Steps) == 0 {
+	if strings.TrimSpace(wf.YAMLSource) != "" && len(wf.Steps) == 0 && len(wf.States) == 0 {
 		parsed, err := ParseYAML(wf.YAMLSource)
 		if err != nil {
 			return protocol.WorkflowSpec{}, err
@@ -212,12 +243,8 @@ func (e *Engine) Save(wf protocol.WorkflowSpec) (protocol.WorkflowSpec, error) {
 			parsed.Cwd = wf.Cwd
 		}
 		wf = parsed
-	}
-	if strings.TrimSpace(wf.ID) == "" {
-		wf.ID = "wf-" + uuid.NewString()[:8]
-	}
-	if strings.TrimSpace(wf.Name) == "" {
-		wf.Name = wf.ID
+	} else if err := normalizeSpec(&wf); err != nil {
+		return protocol.WorkflowSpec{}, err
 	}
 	saved, err := e.store.SaveWorkflow(wf)
 	if err == nil {
@@ -257,6 +284,12 @@ func (e *Engine) Run(workflowID, cwd string, vars map[string]string) (protocol.W
 	for k, v := range vars {
 		mergedVars[k] = v
 	}
+	if err := resolveInputs(wf, mergedVars); err != nil {
+		return protocol.WorkflowRun{}, err
+	}
+	if isMachine(wf) {
+		return e.startMachineRun(wf, cwd, mergedVars)
+	}
 
 	run := protocol.WorkflowRun{
 		ID:         "wfrun-" + uuid.NewString()[:8],
@@ -294,24 +327,56 @@ func (e *Engine) Run(workflowID, cwd string, vars map[string]string) (protocol.W
 func (e *Engine) Cancel(runID string) error {
 	e.mu.Lock()
 	cancel, ok := e.active[runID]
-	e.mu.Unlock()
-	if !ok {
+	if ok {
+		e.mu.Unlock()
+		cancel()
+		return nil
+	}
+	// A queued run is not executing yet; cancel it in place. This holds the lock startNextQueued claims under, so the run cannot start between the status check and the save.
+	run, found := e.loadRun("", runID)
+	if !found || run.Status != "queued" {
+		e.mu.Unlock()
 		return fmt.Errorf("workflow run %q is not active", runID)
 	}
-	cancel()
+	now := time.Now().UTC()
+	run.Status = "canceled"
+	run.FinishedAt = &now
+	err := e.store.SaveWorkflowRun(run)
+	e.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	e.notify(run)
 	return nil
 }
 
 // ResolveGate resolves a waiting human-approval gate step on a running workflow.
 func (e *Engine) ResolveGate(runID, choice string) error {
+	return e.ResolveGateWithNote(runID, choice, "", "")
+}
+
+// ResolveGateWithNote resolves a pending gate with a choice plus an optional note and actor. State-machine gates accept only their declared choices (by ID, or case-insensitively by ID or label).
+func (e *Engine) ResolveGateWithNote(runID, choice, note, actor string) error {
 	e.mu.Lock()
-	ch, ok := e.gates[runID]
+	pg, ok := e.gates[runID]
 	e.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("workflow run %q has no pending gate", runID)
 	}
+	choice = strings.TrimSpace(choice)
+	if pg.choices != nil {
+		id, valid := matchGateChoice(pg.choices, choice)
+		if !valid {
+			ids := make([]string, len(pg.choices))
+			for i, c := range pg.choices {
+				ids[i] = c.ID
+			}
+			return fmt.Errorf("choice %q is not one of %s", choice, strings.Join(ids, ", "))
+		}
+		choice = id
+	}
 	select {
-	case ch <- strings.TrimSpace(choice):
+	case pg.ch <- gateResolution{choice: choice, note: strings.TrimSpace(note), actor: strings.TrimSpace(actor)}:
 		return nil
 	default:
 		return fmt.Errorf("workflow run %q gate already resolved", runID)
@@ -405,7 +470,10 @@ func (e *Engine) runGateStep(
 	exitCodes map[string]int,
 	persist func(),
 ) (protocol.WorkflowStepRun, error) {
-	choices := step.Choices
+	choices := make([]string, 0, len(step.Choices))
+	for _, c := range step.Choices {
+		choices = append(choices, c.ID)
+	}
 	if len(choices) == 0 {
 		choices = []string{"Approve", "Reject"}
 	}
@@ -428,9 +496,9 @@ func (e *Engine) runGateStep(
 		Choices: choices,
 	}
 
-	ch := make(chan string, 1)
+	pg := &pendingGate{ch: make(chan gateResolution, 1)}
 	e.mu.Lock()
-	e.gates[run.ID] = ch
+	e.gates[run.ID] = pg
 	e.mu.Unlock()
 	defer func() {
 		e.mu.Lock()
@@ -447,7 +515,8 @@ func (e *Engine) runGateStep(
 	}
 
 	select {
-	case choice := <-ch:
+	case res := <-pg.ch:
+		choice := res.choice
 		now := time.Now().UTC()
 		sr.FinishedAt = &now
 		sr.Output = choice
@@ -543,6 +612,7 @@ func (e *Engine) runStep(
 				Model:    step.Model,
 				Mode:     step.Mode,
 				Title:    "Workflow · " + step.Name,
+				Labels:   map[string]string{LabelWorkflowState: step.ID},
 			},
 			Prompt: prompt,
 		})
@@ -553,6 +623,12 @@ func (e *Engine) runStep(
 		res, err := e.agents.WaitForFinish(stepCtx, ag.ID)
 		if err != nil {
 			return finish("failed", err)
+		}
+		if res.TimedOut {
+			if !e.closing.Load() {
+				_ = e.agents.Abort(ag.ID)
+			}
+			return finish("failed", stepCtx.Err())
 		}
 		sr.Output = strings.TrimSpace(res.LastMessage)
 		if res.Agent.Status == protocol.AgentStatusError {
@@ -630,36 +706,9 @@ func (e *Engine) runStep(
 	}
 }
 
-var tplRe = regexp.MustCompile(`\$?\{\{\s*([^{}]+?)\s*\}\}`)
-
+// interpolate renders a linear workflow template against its variables and earlier step results.
 func interpolate(s string, vars, outputs map[string]string, exitCodes map[string]int) string {
-	return tplRe.ReplaceAllStringFunc(s, func(m string) string {
-		sub := tplRe.FindStringSubmatch(m)
-		if len(sub) < 2 {
-			return m
-		}
-		key := strings.TrimSpace(sub[1])
-		if v, ok := vars[key]; ok {
-			return v
-		}
-		if strings.HasPrefix(key, "inputs.") {
-			if v, ok := vars[strings.TrimPrefix(key, "inputs.")]; ok {
-				return v
-			}
-		}
-		if strings.HasPrefix(key, "steps.") {
-			parts := strings.Split(strings.TrimPrefix(key, "steps."), ".")
-			if len(parts) == 2 {
-				switch parts[1] {
-				case "output":
-					return outputs[parts[0]]
-				case "exitCode":
-					return fmt.Sprintf("%d", exitCodes[parts[0]])
-				}
-			}
-		}
-		return ""
-	})
+	return renderTemplate(s, &evalContext{vars: vars, outputs: outputs, exitCodes: exitCodes})
 }
 
 func evalSimpleCondition(expr string) bool {
