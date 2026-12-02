@@ -690,6 +690,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 		},
+		settingsMetadataGeneration(cx, app),
 	}
 }
 

@@ -29,6 +29,7 @@ Run, monitor, and orchestrate local and remote AI coding agents (**Claude Code**
   - Multi-provider agent runtime (`claude`, `codex`, `acp`, `demo`) with permission flow, prompt queueing, rewind, and fork
   - Built-in MCP orchestration server (`/mcp/agents`) via `github.com/modelcontextprotocol/go-sdk`
   - Real PTY terminal manager (`creack/pty`), Git/worktree service, workspace file explorer, script runner, and cron scheduler
+  - Metadata generation: one-shot structured LLM calls through the configured providers draft commit messages, pull request text, and first-prompt workspace titles and worktree branch names (Automatic or Manual model list, host-wide and per-project `paseo.json` / `kaji.yaml` instructions)
 - **`pkg/client/`** — Cross-platform Go SDK & WebSocket driver (including `TerminalConn` adapting binary terminal frames to `io.ReadWriteCloser`)
 - **`cmd/kaji/`** — Docker-style CLI (`kaji run`, `kaji ls`, `kaji send`, `kaji stop`, `kaji wait`, `kaji logs`, `kaji daemon run|status|pair|set-password`, `kaji project`, `kaji workspace`, `kaji terminal`, `kaji schedule`, `kaji provider`, `kaji permit`, `kaji plugin`)
 

@@ -25,6 +25,8 @@ import (
 func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	commitMsg := core.NewSignal(cx, "")
+	generatingCommit := core.NewSignal(cx, false)
+	committing := core.NewSignal(cx, false)
 	draftCommentLine := core.NewSignal(cx, -1)
 	draftCommentText := core.NewSignal(cx, "")
 
@@ -244,9 +246,39 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 								TestID:          "diff-commit-msg",
 								Value:           commitMsg.Get,
 								OnChange:        commitMsg.Set,
-								PlaceholderFunc: func() string { return locales.DiffCommitPlaceholder(cx) },
+								PlaceholderFunc: func() string { return locales.MetadataCommitPlaceholder(cx) },
 								LabelFunc:       func() string { return locales.DiffCommit(cx) },
 							},
+						},
+					},
+					ui.Button{
+						TestID:    "diff-commit-generate",
+						Icon:      lucide.Sparkles,
+						Variant:   ui.ButtonGhost,
+						Size:      ui.SizeSmall,
+						LabelFunc: func() string { return locales.MetadataGenerateCommit(cx) },
+						Busy:      generatingCommit.Get,
+						Disabled:  func() bool { return committing.Get() || len(app.DiffFiles.Get()) == 0 },
+						OnPress: func() {
+							cl := app.Client()
+							ws := app.SelectedWorkspace()
+							if cl == nil || ws == nil {
+								return
+							}
+							generatingCommit.Set(true)
+							go func() {
+								ctx, cancel := context.WithTimeout(context.Background(), metadataRequestTimeout)
+								defer cancel()
+								msg, err := cl.GenerateCommitMessage(ctx, ws.Cwd)
+								app.Scope.Post(func() {
+									generatingCommit.Set(false)
+									if err != nil {
+										app.NotifyError(err.Error())
+										return
+									}
+									commitMsg.Set(msg)
+								})
+							}()
 						},
 					},
 					ui.Button{
@@ -254,15 +286,32 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 						TextFunc: func() string { return locales.DiffCommit(cx) },
 						Variant:  ui.ButtonSecondary,
 						Size:     ui.SizeSmall,
-						Disabled: func() bool { return strings.TrimSpace(commitMsg.Get()) == "" },
+						Busy:     committing.Get,
+						Disabled: generatingCommit.Get,
 						OnPress: func() {
 							cl := app.Client()
-							msg := strings.TrimSpace(commitMsg.GetUntracked())
-							if cl == nil || msg == "" {
+							ws := app.SelectedWorkspace()
+							if cl == nil || ws == nil {
 								return
 							}
-							commitMsg.Set("")
-							runGitOp(func(ctx context.Context, cwd string) error { return cl.Commit(ctx, cwd, msg) }, "Committed changes")
+							// A blank message asks the daemon to generate one, which can take as long as a model turn.
+							msg := strings.TrimSpace(commitMsg.GetUntracked())
+							committing.Set(true)
+							go func() {
+								ctx, cancel := context.WithTimeout(context.Background(), metadataRequestTimeout)
+								defer cancel()
+								err := cl.Commit(ctx, ws.Cwd, msg)
+								app.Scope.Post(func() {
+									committing.Set(false)
+									if err != nil {
+										app.NotifyError(err.Error())
+										return
+									}
+									commitMsg.Set("")
+									app.NotifyInfo("Committed changes")
+								})
+								refreshDiff()
+							}()
 						},
 					},
 				},
