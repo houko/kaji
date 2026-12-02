@@ -778,3 +778,17 @@ gitIssueStartWorktree:
   message: 创建 Worktree
 gitChecksSendAgent:
   message: 将失败检查交给智能体修复
+timelineLoadOlder:
+  message: 加载更早的消息
+timelineUpdating:
+  message: 正在更新消息
+timelineReconnecting:
+  message: 正在重新连接
+timelineSyncFailed:
+  message: 无法刷新智能体历史记录。
+timelineSyncRetry:
+  message: 重试
+timelineJumpToPrompt:
+  message: 跳转到提示词
+timelineNoPrompts:
+  message: 还没有提示词

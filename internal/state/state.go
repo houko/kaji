@@ -257,6 +257,7 @@ type AppState struct {
 	localDaemon    *localdaemon.Handle
 	reconnectSeq   uint64
 	closed         bool
+	tsync          *timelineSync
 }
 
 // NewAppState initializes reactive signals, binds preferences, and starts connection bootstrap.
@@ -386,6 +387,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		BrowserDesignMode:    core.NewSignal(cx, false),
 		BrowserPickedElement: core.NewSignal[*BrowserElementPick](cx, nil),
 		timelines:            make(map[string]*core.Signal[[]protocol.TimelineRow]),
+		tsync:                newTimelineSync(),
 		liveTerms:           make(map[string]*LiveTerminal),
 		attachingTerms:      make(map[string]bool),
 	}
@@ -653,6 +655,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		s.ConnStatus.Set("connected")
 		s.ConnError.Set("")
 	})
+	go s.restoreTimelineSync(cl)
 	s.RefreshAll()
 }
 
@@ -899,22 +902,12 @@ func (s *AppState) SelectAgent(agentID string) {
 	}
 }
 
+// LoadTimeline makes the agent's chat current: its latest whole turns on first open, a catch-up afterwards (see timeline_sync.go).
 func (s *AppState) LoadTimeline(agentID string) {
-	cl := s.Client()
-	if cl == nil || agentID == "" {
+	if agentID == "" {
 		return
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		resp, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agentID, Limit: 200})
-		if err != nil {
-			return
-		}
-		s.Scope.Post(func() {
-			s.TimelineSignal(agentID).Set(resp.Rows)
-		})
-	}()
+	s.openTimeline(agentID)
 }
 
 // RefreshWorkspaceSurface reloads files, git status, diff, commits, branches, scripts, and terminals for cwd.
@@ -2043,6 +2036,7 @@ func (s *AppState) removeAgent(id string) {
 	if s.SelectedAgentID.GetUntracked() == id {
 		s.SelectedAgentID.Set("")
 	}
+	s.forgetTimeline(id)
 }
 
 func (s *AppState) applyStreamEvent(ev protocol.AgentStreamEvent) {
@@ -2058,9 +2052,10 @@ func (s *AppState) applyStreamEvent(ev protocol.AgentStreamEvent) {
 			}
 		}
 		if !replaced {
-			rows = append(rows, *ev.Row)
+			rows = s.placeLiveTimelineRow(rows, *ev.Row)
 		}
 		sig.Set(rows)
+		s.noteLiveTimelineRow(*ev.Row)
 	}
 	if ev.Type == protocol.StreamTurnCompleted {
 		if ws := s.SelectedWorkspace(); ws != nil {
