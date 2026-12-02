@@ -1,0 +1,132 @@
+//go:build !js
+
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// AgentLaunchConfig is the daemon-private part of an agent's creation config. It never travels to clients because MCP server entries can carry credentials in env or headers.
+type AgentLaunchConfig struct {
+	SystemPrompt    string                              `json:"systemPrompt,omitempty"`
+	McpServers      map[string]protocol.McpServerConfig `json:"mcpServers,omitempty"`
+	InjectKajiTools bool                                `json:"injectKajiTools,omitempty"`
+}
+
+// FinishSubscription records that a caller agent wants to hear when a child agent finishes, errors, needs permission or is closed.
+type FinishSubscription struct {
+	ID            string `json:"id"`
+	CallerAgentID string `json:"callerAgentId"`
+	ChildAgentID  string `json:"childAgentId"`
+	// FollowingSince is set once the child ended a turn with queued work; the subscription then follows it until it settles or the follow limit passes.
+	FollowingSince *time.Time `json:"followingSince,omitempty"`
+	// ReportedTurnID is the child's turn that already messaged the caller directly, so its end needs no notice.
+	ReportedTurnID string    `json:"reportedTurnId,omitempty"`
+	CreatedAt      time.Time `json:"createdAt"`
+}
+
+func (s *Store) migrateOrchestration() error {
+	_, err := s.db.Exec(`
+CREATE TABLE IF NOT EXISTS agent_launch_configs (
+	agent_id TEXT PRIMARY KEY,
+	data TEXT NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS finish_subscriptions (
+	id TEXT PRIMARY KEY,
+	caller_agent_id TEXT NOT NULL,
+	child_agent_id TEXT NOT NULL,
+	data TEXT NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+`)
+	return err
+}
+
+// SaveAgentLaunchConfig persists the private launch config of an agent.
+func (s *Store) SaveAgentLaunchConfig(agentID string, cfg AgentLaunchConfig) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`
+		INSERT INTO agent_launch_configs(agent_id, data, updated_at) VALUES (?, ?, ?)
+		ON CONFLICT(agent_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
+	`, agentID, string(b), time.Now().UTC().UnixNano())
+	return err
+}
+
+// GetAgentLaunchConfig loads the private launch config of an agent.
+func (s *Store) GetAgentLaunchConfig(agentID string) (AgentLaunchConfig, bool, error) {
+	var raw string
+	err := s.db.QueryRow(`SELECT data FROM agent_launch_configs WHERE agent_id = ?`, agentID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return AgentLaunchConfig{}, false, nil
+	}
+	if err != nil {
+		return AgentLaunchConfig{}, false, err
+	}
+	var cfg AgentLaunchConfig
+	return cfg, true, json.Unmarshal([]byte(raw), &cfg)
+}
+
+// DeleteAgentLaunchConfig removes the private launch config of a deleted agent.
+func (s *Store) DeleteAgentLaunchConfig(agentID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM agent_launch_configs WHERE agent_id = ?`, agentID)
+	return err
+}
+
+// SaveFinishSubscription inserts or replaces a finish subscription.
+func (s *Store) SaveFinishSubscription(sub FinishSubscription) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := json.Marshal(sub)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`
+		INSERT INTO finish_subscriptions(id, caller_agent_id, child_agent_id, data, updated_at) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET caller_agent_id=excluded.caller_agent_id, child_agent_id=excluded.child_agent_id, data=excluded.data, updated_at=excluded.updated_at
+	`, sub.ID, sub.CallerAgentID, sub.ChildAgentID, string(b), time.Now().UTC().UnixNano())
+	return err
+}
+
+// ListFinishSubscriptions returns every persisted finish subscription.
+func (s *Store) ListFinishSubscriptions() ([]FinishSubscription, error) {
+	rows, err := s.db.Query(`SELECT data FROM finish_subscriptions ORDER BY updated_at ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []FinishSubscription
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var sub FinishSubscription
+		if err := json.Unmarshal([]byte(raw), &sub); err != nil {
+			continue
+		}
+		out = append(out, sub)
+	}
+	return out, rows.Err()
+}
+
+// DeleteFinishSubscription removes one finish subscription.
+func (s *Store) DeleteFinishSubscription(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM finish_subscriptions WHERE id = ?`, id)
+	return err
+}

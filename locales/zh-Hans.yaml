@@ -910,3 +910,17 @@ notifyPermissionUnavailable:
   message: 此平台不支持
 notifyPermissionAllow:
   message: 允许
+settingsAgentTools:
+  message: 智能体工具
+settingsKajiTools:
+  message: 为智能体提供 Kaji 工具
+settingsKajiToolsDesc:
+  message: 由 Kaji 启动的智能体可以创建子智能体，并管理工作区、终端和定时任务。下一轮对话起生效。
+settingsToolGroupOrchestration:
+  message: 编排
+settingsToolGroupOrchestrationDesc:
+  message: 智能体、工作区、脚本、终端和提供商
+settingsToolGroupSchedules:
+  message: 定时任务
+settingsToolGroupBrowser:
+  message: 浏览器

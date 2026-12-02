@@ -220,6 +220,8 @@ type QueuedMessage struct {
 	CreatedAt   time.Time         `json:"createdAt"`
 	// ClientMessageID becomes the user timeline row ID once the queued prompt is dispatched.
 	ClientMessageID string `json:"clientMessageId,omitempty"`
+	// Source marks a queued message sent by another agent or by the daemon.
+	Source *AgentMessageSource `json:"source,omitempty"`
 }
 
 // AgentSnapshot is the daemon's authoritative view of a managed agent.

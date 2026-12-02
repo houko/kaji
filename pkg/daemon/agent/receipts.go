@@ -70,7 +70,7 @@ func messageFingerprint(req protocol.SendAgentMessageRequest) string {
 }
 
 // sendWithReceipt delivers a message at most once per client message ID. A completed retry returns the agent's current snapshot; a retry with different content is rejected.
-func (m *Manager) sendWithReceipt(req protocol.SendAgentMessageRequest, messageID string) (protocol.AgentSnapshot, error) {
+func (m *Manager) sendWithReceipt(req protocol.SendAgentMessageRequest, messageID string, src *protocol.AgentMessageSource) (protocol.AgentSnapshot, error) {
 	unlock := m.receipts.lock(req.AgentID, messageID)
 	defer unlock()
 
@@ -96,7 +96,7 @@ func (m *Manager) sendWithReceipt(req protocol.SendAgentMessageRequest, messageI
 	if err := m.store.SaveMessageReceipt(req.AgentID, messageID, store.MessageReceipt{Fingerprint: fp, State: store.MessageReceiptPending}); err != nil {
 		return protocol.AgentSnapshot{}, err
 	}
-	snap, err := m.deliverMessage(req, messageID)
+	snap, err := m.deliverMessage(req, messageID, src)
 	if err != nil {
 		// deliverMessage only fails before the prompt is recorded or dispatched, so the same ID may be retried.
 		_ = m.store.DeleteMessageReceipt(req.AgentID, messageID)

@@ -207,13 +207,14 @@ func newDaemonCmd() *cobra.Command {
 
 func newRunCmd() *cobra.Command {
 	var provider, model, mode, cwd, worktree, idempotencyKey string
-	var wait bool
+	var wait, newWorkspace bool
 	cmd := &cobra.Command{
 		Use:   "run <prompt>",
 		Short: "Create and run an agent on a workspace or new worktree",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			prompt := strings.Join(args, " ")
+			explicitCwd := cwd != ""
 			if cwd == "" {
 				cwd, _ = os.Getwd()
 			}
@@ -239,6 +240,33 @@ func newRunCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
+
+			// From inside an agent (or a workspace terminal), run creates a subagent in the same workspace instead of minting a new one.
+			if !newWorkspace && worktree == "" {
+				if target, ok := resolveRunTarget(ctx, cl); ok {
+					// An explicit --cwd wins; otherwise the daemon uses the caller's or the workspace's directory.
+					agentCwd := ""
+					if explicitCwd {
+						agentCwd = cwd
+					}
+					ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{
+						WorkspaceID: target.workspaceID,
+						Cwd:         agentCwd,
+						Config: protocol.AgentConfig{
+							Provider: provider,
+							Model:    model,
+							Mode:     mode,
+						},
+						Prompt:         prompt,
+						CallerAgentID:  target.callerAgentID,
+						NotifyOnFinish: target.callerAgentID != "" && !wait,
+					})
+					if err != nil {
+						return err
+					}
+					return finishRun(ctx, cl, ag, wait)
+				}
+			}
 
 			wsResp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
 				Cwd:            cwd,
@@ -281,6 +309,7 @@ func newRunCmd() *cobra.Command {
 	cmd.Flags().StringVar(&worktree, "worktree", "", "Create a git worktree on this branch")
 	cmd.Flags().BoolVar(&wait, "wait", false, "Stream output and wait for turn completion")
 	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "Make the run safe to retry: rerunning with the same key returns the first result instead of creating again")
+	cmd.Flags().BoolVar(&newWorkspace, "new-workspace", false, "Always create a new workspace, even when run from inside an agent or workspace terminal")
 	return cmd
 }
 
@@ -318,7 +347,8 @@ func newListAgentsCmd(name string) *cobra.Command {
 }
 
 func newSendCmd() *cobra.Command {
-	var messageID string
+	var messageID, behavior string
+	var notify bool
 	cmd := &cobra.Command{
 		Use:   "send <agent-id> <message>",
 		Short: "Send a follow-up prompt to an agent",
@@ -331,10 +361,14 @@ func newSendCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
+			caller := resolveCallerAgentID(ctx, cl)
 			ag, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{
-				AgentID:         args[0],
-				Text:            strings.Join(args[1:], " "),
-				ClientMessageID: messageID,
+				AgentID:            args[0],
+				Text:               strings.Join(args[1:], " "),
+				ClientMessageID:    messageID,
+				SourceAgentID:      caller,
+				ActiveTurnBehavior: behavior,
+				NotifyOnFinish:     notify && caller != "",
 			})
 			if err != nil {
 				return err
@@ -344,6 +378,8 @@ func newSendCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&messageID, "message-id", "", "Client message ID; resending with the same ID delivers the message only once")
+	cmd.Flags().StringVar(&behavior, "behavior", "", "For a running agent: queue (default) waits for the turn to end, steer joins it, interrupt replaces it")
+	cmd.Flags().BoolVar(&notify, "notify", false, "From an agent ($KAJI_AGENT_ID set): get a message when the recipient finishes this work")
 	return cmd
 }
 

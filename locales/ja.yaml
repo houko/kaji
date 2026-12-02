@@ -910,3 +910,17 @@ notifyPermissionUnavailable:
   message: このプラットフォームでは利用できません
 notifyPermissionAllow:
   message: 許可する
+settingsAgentTools:
+  message: エージェントツール
+settingsKajiTools:
+  message: エージェントに Kaji ツールを提供
+settingsKajiToolsDesc:
+  message: Kaji が起動したエージェントがサブエージェントを作成し、ワークスペース・ターミナル・スケジュールを管理できます。次のターンから反映されます。
+settingsToolGroupOrchestration:
+  message: オーケストレーション
+settingsToolGroupOrchestrationDesc:
+  message: エージェント、ワークスペース、スクリプト、ターミナル、プロバイダー
+settingsToolGroupSchedules:
+  message: スケジュール
+settingsToolGroupBrowser:
+  message: ブラウザー

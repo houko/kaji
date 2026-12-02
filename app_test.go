@@ -771,3 +771,37 @@ func TestKajiAttentionNotificationRouting(t *testing.T) {
 	// Opening the agent from the notification reads its finish.
 	app.WaitUntil(5*time.Second, func() bool { return !agentAttention(t, cl, res.Agent.ID).AttentionRequired })
 }
+
+func TestKajiAgentToolsSettingsVisual(t *testing.T) {
+	app, d := startTestApp(t, 1280, 820)
+	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-hosts")
+	app.WaitFor("id:settings-relay-switch", 3*time.Second)
+	app.WaitFor("id:settings-kaji-tools-switch", 3*time.Second)
+	app.WaitFor("id:settings-tool-group-orchestration", 3*time.Second)
+
+	// Turning a group off persists it in the daemon config.
+	app.Press("id:settings-tool-group-browser")
+	deadline := time.Now().Add(5 * time.Second)
+	for d.Config().KajiToolGroupEnabled(protocol.KajiToolGroupBrowser) {
+		if time.Now().After(deadline) {
+			t.Fatal("browser tool group was not disabled in the daemon config")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	app.Settle()
+	app.Screenshot("agent-mcp-orchestration/settings-host")
+
+	// Turning Kaji tools off persists too; the group switches stay visible but disabled.
+	app.Press("id:settings-kaji-tools-switch")
+	deadline = time.Now().Add(5 * time.Second)
+	for d.Config().InjectKajiTools {
+		if time.Now().After(deadline) {
+			t.Fatal("Kaji tools were not disabled in the daemon config")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	app.WaitFor("id:settings-tool-group-orchestration", 3*time.Second)
+}

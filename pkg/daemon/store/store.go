@@ -175,7 +175,10 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if _, err := s.db.Exec(schema); err != nil {
 		return err
 	}
-	return s.migrateReceipts()
+	if err := s.migrateReceipts(); err != nil {
+		return err
+	}
+	return s.migrateOrchestration()
 }
 
 func (s *Store) loadSequences() {

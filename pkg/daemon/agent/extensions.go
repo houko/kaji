@@ -160,7 +160,7 @@ func (m *Manager) PromoteQueuedMessageNow(agentID, messageID string) (protocol.A
 		AgentID:     agentID,
 		Text:        target.Text,
 		Attachments: target.Attachments,
-	}, target.ClientMessageID)
+	}, target.ClientMessageID, target.Source)
 }
 
 // buildProviderSwitchHandoff formats recent conversation turns as a compact context block

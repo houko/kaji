@@ -26,6 +26,7 @@ type TurnRequest struct {
 	ThinkingOption string
 	SystemPrompt   string
 	McpServers     map[string]protocol.McpServerConfig
+	Env            map[string]string // extra environment for the provider process (KAJI_AGENT_ID, KAJI_AGENT_CWD, KAJI_WORKSPACE_ID)
 	Resume         *protocol.AgentPersistenceHandle
 	SteerCh        <-chan string // optional channel delivering mid-turn steer instructions (e.g. Codex turn/steer)
 	AskPermission  func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionDecision, error)
