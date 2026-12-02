@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater"
+	"github.com/yldm/kaji/internal/localdaemon"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
@@ -214,6 +215,10 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				},
+				core.Show{
+					When: localdaemon.Supported,
+					Then: func(cx *core.Scope) core.Node { return cliToolRow(cx, app) },
+				},
 			},
 		},
 		ui.FormSection{
@@ -231,31 +236,10 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						OnPress:  func() { updater.Check(cx) },
 					},
 				},
+				updateModeRow(cx),
 			},
 		},
-		ui.FormSection{
-			Title: "Daemon",
-			Children: []core.Node{
-				ui.FormRow{
-					Title: "Server ID",
-					Value: func() string { return app.ServerInfo.Get().ServerID },
-				},
-				ui.FormRow{
-					Title: "Daemon version",
-					Value: func() string { return app.ServerInfo.Get().Version },
-				},
-				ui.FormRow{
-					Title: "Host machine",
-					Value: func() string {
-						info := app.ServerInfo.Get()
-						if info.Hostname == "" {
-							return "—"
-						}
-						return fmt.Sprintf("%s (%s/%s)", info.Hostname, info.OS, info.Arch)
-					},
-				},
-			},
-		},
+		settingsDaemonSection(cx, app),
 	}
 }
 

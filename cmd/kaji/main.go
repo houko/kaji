@@ -6,14 +6,11 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/signal"
-	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/yldm/kaji/pkg/client"
 	"github.com/yldm/kaji/pkg/daemon/config"
-	"github.com/yldm/kaji/pkg/daemon/server"
 	"github.com/yldm/kaji/pkg/relay"
 )
 
@@ -75,6 +72,7 @@ func newRootCmd() *cobra.Command {
 		newFileCmd(),
 	)
 	registerExtendedCommands(root)
+	root.AddCommand(newRootDaemonAliases()...)
 	root.AddCommand(newMetadataCmd())
 	return root
 }
@@ -108,50 +106,17 @@ func newDaemonCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "daemon", Short: "Manage the local Kaji daemon"}
 
 	var listen string
+	var desktopManaged bool
 	runCmd := &cobra.Command{
 		Use:   "run",
 		Short: "Run the Kaji daemon in the foreground",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			d, err := server.Start(server.Options{
-				HomeDir:    flagHome,
-				ListenAddr: listen,
-			})
-			if err != nil {
-				return err
-			}
-			defer d.Close()
-			fmt.Printf("Kaji daemon v%s listening on %s (serverId=%s)\n", server.Version, d.WSURL(), d.ServerID())
-			sigCh := make(chan os.Signal, 1)
-			signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-			<-sigCh
-			fmt.Println("\nShutting down Kaji daemon...")
-			return nil
+			return runDaemonForeground(listen, desktopManaged)
 		},
 	}
 	runCmd.Flags().StringVar(&listen, "listen", "", "Listen address (default 127.0.0.1:6767)")
-
-	statusCmd := &cobra.Command{
-		Use:   "status",
-		Short: "Check daemon status",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			cl, err := dialClient(ctx, client.EventHandlers{})
-			if err != nil {
-				return fmt.Errorf("daemon unreachable (%w)", err)
-			}
-			defer cl.Close()
-			st, err := cl.DaemonStatus(ctx)
-			if err != nil {
-				return err
-			}
-			printOutput(st, func() {
-				fmt.Printf("Daemon online · %s · serverId=%v · agents=%v · terminals=%v\n",
-					resolveWSURL(), st["serverId"], st["agents"], st["terminals"])
-			})
-			return nil
-		},
-	}
+	runCmd.Flags().BoolVar(&desktopManaged, "desktop-managed", false, "Mark the daemon as launched and managed by the Kaji desktop app")
+	_ = runCmd.Flags().MarkHidden("desktop-managed")
 
 	pairCmd := &cobra.Command{
 		Use:   "pair",
@@ -200,8 +165,9 @@ func newDaemonCmd() *cobra.Command {
 		},
 	}
 
-	cmd.AddCommand(runCmd, statusCmd, pairCmd, setPassCmd)
+	cmd.AddCommand(runCmd, newDaemonStatusCmd(), pairCmd, setPassCmd)
 	cmd.AddCommand(newDaemonAccessCmds()...)
+	cmd.AddCommand(newDaemonLifecycleCmds()...)
 	return cmd
 }
 

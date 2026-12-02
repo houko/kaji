@@ -30,6 +30,8 @@ type PIDRecord struct {
 	Version        string    `json:"version"`
 	DesktopManaged bool      `json:"desktopManaged,omitempty"`
 	StartedAt      time.Time `json:"startedAt"`
+	// Embedded marks a daemon running inside another process (the desktop app), whose PID must never be signalled to stop the daemon.
+	Embedded bool `json:"embedded,omitempty"`
 }
 
 // KeypairFile persists the daemon's static X25519 identity.
@@ -247,6 +249,15 @@ func (m *Manager) ReadPID() (PIDRecord, error) {
 // ClearPID removes the PID record file.
 func (m *Manager) ClearPID() {
 	_ = os.Remove(filepath.Join(m.homeDir, "kaji.pid"))
+}
+
+// ClearPIDIfOwned removes the PID record only when it still describes the daemon with this pid and start time, so a daemon that failed to start (or one being replaced) cannot withdraw the record of another daemon serving the same home.
+func (m *Manager) ClearPIDIfOwned(pid int, startedAt time.Time) {
+	rec, err := m.ReadPID()
+	if err != nil || rec.PID != pid || !rec.StartedAt.Equal(startedAt) {
+		return
+	}
+	m.ClearPID()
 }
 
 func (m *Manager) configPath() string {
