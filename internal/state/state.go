@@ -1174,6 +1174,8 @@ func (s *AppState) SendRawPrompt(text string) {
 	model := s.ComposerModel.GetUntracked()
 	mode := s.ComposerMode.GetUntracked()
 	thinking := s.ComposerThinking.GetUntracked()
+	attachments := append([]protocol.AgentAttachment(nil), s.PendingAttachments.GetUntracked()...)
+	s.PendingAttachments.Set(nil)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -1186,7 +1188,8 @@ func (s *AppState) SendRawPrompt(text string) {
 					Mode:           mode,
 					ThinkingOption: thinking,
 				},
-				Prompt: text,
+				Prompt:      text,
+				Attachments: attachments,
 			})
 			if err != nil {
 				s.Scope.Post(func() { s.NotifyError(err.Error()) })
@@ -1199,8 +1202,9 @@ func (s *AppState) SendRawPrompt(text string) {
 			return
 		}
 		ag, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{
-			AgentID: agentID,
-			Text:    text,
+			AgentID:     agentID,
+			Text:        text,
+			Attachments: attachments,
 		})
 		if err != nil {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
