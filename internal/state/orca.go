@@ -237,6 +237,42 @@ func (s *AppState) RefreshForgeIssues(cwd string) {
 	}()
 }
 
+// RefreshLinearIssues fetches the host's Linear task feed for the unified task drawer.
+func (s *AppState) RefreshLinearIssues() {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		issues, err := cl.ListLinearIssues(ctx, "open", 30)
+		if err != nil {
+			s.Scope.Post(func() { s.LinearIssues.Set(nil) })
+			return
+		}
+		s.Scope.Post(func() { s.LinearIssues.Set(issues) })
+	}()
+}
+
+// RefreshJiraIssues fetches Jira tasks for the unified task drawer.
+func (s *AppState) RefreshJiraIssues() {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		issues, err := cl.ListJiraIssues(ctx, "open", 30)
+		if err != nil {
+			s.Scope.Post(func() { s.JiraIssues.Set(nil) })
+			return
+		}
+		s.Scope.Post(func() { s.JiraIssues.Set(issues) })
+	}()
+}
+
 // StartWorkspaceFromIssue creates an isolated worktree + agent pre-prompted from a GitHub Issue.
 func (s *AppState) StartWorkspaceFromIssue(issue protocol.ForgeIssue) {
 	ws := s.SelectedWorkspace()
@@ -247,13 +283,21 @@ func (s *AppState) StartWorkspaceFromIssue(issue protocol.ForgeIssue) {
 	if ws.OriginalWorkDir != "" {
 		baseCwd = ws.OriginalWorkDir
 	}
-	prompt := fmt.Sprintf("Resolve GitHub Issue #%d: %s\n\n%s", issue.Number, issue.Title, strings.TrimSpace(issue.Body))
+	ref := issue.Identifier
+	if ref == "" {
+		ref = fmt.Sprintf("#%d", issue.Number)
+	}
+	prompt := fmt.Sprintf("Resolve %s issue %s: %s\n\n%s", issue.Provider, ref, issue.Title, strings.TrimSpace(issue.Body))
+	branch := "issue-" + strings.TrimPrefix(ref, "#")
+	if issue.Provider == "linear" {
+		branch = "linear-" + strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(ref, "#"), " ", "-"))
+	}
 	s.CreateWorkspace(protocol.CreateWorkspaceRequest{
 		ProjectID:      ws.ProjectID,
 		Cwd:            baseCwd,
 		Title:          fmt.Sprintf("#%d %s", issue.Number, issue.Title),
 		CreateWorktree: true,
-		BranchName:     fmt.Sprintf("issue-%d", issue.Number),
+		BranchName:     branch,
 		BaseBranch:     ws.BaseBranch,
 		InitialAgent: &protocol.AgentConfig{
 			Provider:       s.ComposerProvider.GetUntracked(),

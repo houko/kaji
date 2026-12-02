@@ -33,6 +33,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 		{"profiles", lucide.UserCheck, func() string { return locales.SettingsProfiles(cx) }},
 		{"voice", lucide.Mic, func() string { return locales.SettingsVoice(cx) }},
 		{"tunnels", lucide.Globe, func() string { return locales.SettingsTunnelsHub(cx) }},
+		{"integrations", lucide.Layers, func() string { return "Integrations" }},
 		{"shortcuts", lucide.Keyboard, func() string { return locales.SettingsShortcuts(cx) }},
 	}
 
@@ -118,6 +119,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "profiles" }, Then: func(cx *core.Scope) core.Node { return settingsProfilesAndSkills(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "voice" }, Then: func(cx *core.Scope) core.Node { return settingsVoiceAndSpeech(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "tunnels" }, Then: func(cx *core.Scope) core.Node { return settingsTunnelsAndHub(cx, app) }},
+											core.Show{When: func() bool { return app.SettingsSection.Get() == "integrations" }, Then: func(cx *core.Scope) core.Node { return settingsIntegrations(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "shortcuts" }, Then: func(cx *core.Scope) core.Node { return settingsShortcuts(cx) }},
 										},
 									},

@@ -14,6 +14,33 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
+func settingsIntegrations(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	return ui.FormSection{
+		TitleFunc: func() string { return "Task integrations" },
+		Children: []core.Node{
+			core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
+				ui.Textf(func() string { return "GitHub Issues" }, 14, ui.Semibold, colors.Text),
+				ui.Textf(func() string { return "Loaded from the active repository through gh CLI." }, 12.5, ui.Regular, colors.Muted),
+			}},
+			core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
+				ui.Textf(func() string { return "Linear" }, 14, ui.Semibold, colors.Text),
+				ui.Textf(func() string {
+					return "Set LINEAR_API_TOKEN on the Kaji daemon host to show Linear tasks beside GitHub Issues."
+				}, 12.5, ui.Regular, colors.Muted),
+				ui.Button{TestID: "settings-linear-refresh", Text: "Refresh Linear tasks", Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshLinearIssues},
+			}},
+			core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
+				ui.Textf(func() string { return "Jira" }, 14, ui.Semibold, colors.Text),
+				ui.Textf(func() string {
+					return "Set JIRA_BASE_URL, JIRA_USER, and JIRA_API_TOKEN on the daemon host to show Jira tasks."
+				}, 12.5, ui.Regular, colors.Muted),
+				ui.Button{TestID: "settings-jira-refresh", Text: "Refresh Jira tasks", Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshJiraIssues},
+			}},
+		},
+	}
+}
+
 // settingsProfilesAndSkills renders Agent Profiles CRUD and discovered SKILL.md browser.
 func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)

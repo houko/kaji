@@ -176,6 +176,26 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 		issues, err := d.git.ListGitHubIssues(ctx, req.Cwd, req.State, req.Limit)
 		d.sendSessionReply(client, protocol.MsgForgeIssueListResp, sm.RequestID, issues, err)
 		return true
+
+	case protocol.MsgLinearIssueListReq:
+		var req struct {
+			State string `json:"state"`
+			Limit int    `json:"limit"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		issues, err := d.git.ListLinearIssues(ctx, req.State, req.Limit)
+		d.sendSessionReply(client, protocol.MsgLinearIssueListResp, sm.RequestID, issues, err)
+		return true
+
+	case protocol.MsgJiraIssueListReq:
+		var req struct {
+			State string `json:"state"`
+			Limit int    `json:"limit"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		issues, err := d.git.ListJiraIssues(ctx, req.State, req.Limit)
+		d.sendSessionReply(client, protocol.MsgJiraIssueListResp, sm.RequestID, issues, err)
+		return true
 	}
 	return false
 }
