@@ -479,3 +479,32 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("43-desktop-terminal-split")
 }
+
+func TestKajiTerminalDepthVisualAcceptance(t *testing.T) {
+	app, _ := startTestApp(t, 1280, 820)
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+
+	// Terminal pane: tabs toolbar with the live shell.
+	app.Press("id:tab-terminal")
+	app.WaitFor("id:btn-kill-terminal", 5*time.Second)
+	app.WaitFor("label:Interactive Terminal", 5*time.Second)
+	time.Sleep(1200 * time.Millisecond)
+	app.Settle()
+	app.Screenshot("terminal-depth-01-terminal-pane")
+
+	// New workspace dialog with its launch options.
+	app.Press("id:btn-new-workspace")
+	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
+	app.Screenshot("terminal-depth-02-new-workspace")
+	app.Key("escape")
+	app.WaitForGone("id:new-workspace-dialog", 3*time.Second)
+
+	// General settings, where terminal options live.
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-general")
+	app.Settle()
+	app.Screenshot("terminal-depth-03-settings-general")
+}
