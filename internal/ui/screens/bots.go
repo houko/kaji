@@ -115,6 +115,23 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 							}},
 							section("bots-needs-you", "Needs you", needsYou, true),
 							section("bots-working", "Working now", working, false),
+							core.View{TestID: "bots-up-next", Style: core.Style{Gap: 8}, Children: []core.Node{
+								ui.Textf(func() string { return "Up next" }, 14, ui.Semibold, colors.Text),
+								core.Show{When: func() bool { return len(app.Schedules.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
+									return ui.Textf(func() string { return "No automations scheduled." }, 12, ui.Regular, colors.Muted)
+								}},
+								core.Each(app.Schedules.Get, func(schedule protocol.Schedule) string { return schedule.ID }, func(cx *core.Scope, item func() protocol.Schedule, _ func() int) core.Node {
+									return core.View{Style: core.Style{Padding: core.Symmetric(8, 10), CornerRadius: 8, BorderWidth: 1, Gap: 2}, StyleFunc: func() core.Style { return core.Style{Background: colors.Surface(), BorderColor: colors.Line()} }, Children: []core.Node{
+										core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween}, Children: []core.Node{ui.Textf(func() string { return item().Name }, 12.5, ui.Medium, colors.Text), ui.Badge{TextFunc: func() string { return item().Cron }}}},
+										ui.Textf(func() string {
+											if item().NextRunAt != nil {
+												return item().NextRunAt.Format("Jan 2 · 15:04")
+											}
+											return "Paused"
+										}, 11.5, ui.Regular, colors.Muted),
+									}}
+								}),
+							}},
 							core.View{TestID: "bots-memory", Style: core.Style{Gap: 8}, Children: []core.Node{
 								ui.Textf(func() string { return "Bot memory" }, 14, ui.Semibold, colors.Text),
 								ui.Textf(func() string { return "Keep durable instructions and context in reviewable Markdown files." }, 12, ui.Regular, colors.Muted),
