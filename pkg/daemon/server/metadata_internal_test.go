@@ -134,7 +134,10 @@ func TestMetadataGenerationDaemonFlows(t *testing.T) {
 		t.Fatalf("GenerateCommitMessage = %q, %v", msg, err)
 	}
 
-	// 3. Committing with a blank message uses the generated one.
+	// 3. Committing with a blank message uses the generated one; with nothing staged it fails without a model call.
+	if err := cl.Commit(ctx, wt, ""); err == nil || !strings.Contains(err.Error(), "nothing staged") {
+		t.Fatalf("expected a nothing-staged error, got %v", err)
+	}
 	git(wt, "add", "README.md")
 	if err := cl.Commit(ctx, wt, ""); err != nil {
 		t.Fatal(err)

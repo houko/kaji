@@ -60,8 +60,14 @@ func TestCommitDiffPrefersStagedChanges(t *testing.T) {
 		t.Fatalf("patch misses changes: %s", all.Patch)
 	}
 
+	if svc.HasStagedChanges(ctx, repo) {
+		t.Fatal("nothing is staged yet")
+	}
 	if _, err := runGit(ctx, repo, "add", "notes.md"); err != nil {
 		t.Fatal(err)
+	}
+	if !svc.HasStagedChanges(ctx, repo) {
+		t.Fatal("notes.md is staged")
 	}
 	staged, err := svc.CommitDiff(ctx, repo)
 	if err != nil {

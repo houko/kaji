@@ -146,6 +146,16 @@ func diffStats(ctx context.Context, cwd string, args ...string) ([]DiffStat, err
 	return out, nil
 }
 
+// HasStagedChanges reports whether the index differs from HEAD, i.e. whether `git commit` has anything to record.
+func (s *Service) HasStagedChanges(ctx context.Context, cwd string) bool {
+	// --quiet exits 1 when there are differences; any other failure (not a repository) also yields an error, so check the repository first.
+	if !s.IsGitRepo(ctx, cwd) {
+		return false
+	}
+	_, err := runGit(ctx, cwd, "diff", "--cached", "--quiet")
+	return err != nil
+}
+
 // CurrentBranch returns the checked-out branch name, or "" on a detached HEAD or error.
 func (s *Service) CurrentBranch(ctx context.Context, cwd string) string {
 	out, err := runGit(ctx, cwd, "symbolic-ref", "--quiet", "--short", "HEAD")

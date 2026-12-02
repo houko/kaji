@@ -1192,6 +1192,11 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		if strings.TrimSpace(req.Message) == "" {
+			// Only staged changes are committed; without any there is nothing to describe, so skip the model call and let git report it.
+			if !d.git.HasStagedChanges(ctx, req.Cwd) {
+				d.sendSessionReply(client, protocol.MsgCheckoutCommitResp, sm.RequestID, map[string]bool{"ok": false}, errors.New("nothing staged to commit"))
+				return
+			}
 			msg, genErr := d.metadataService().CommitMessageOrFallback(ctx, req.Cwd, d.metadataSelectionForCwd(req.Cwd))
 			if genErr != nil {
 				d.sendSessionReply(client, protocol.MsgCheckoutCommitResp, sm.RequestID, map[string]bool{"ok": false}, genErr)
