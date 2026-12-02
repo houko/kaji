@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -159,6 +160,9 @@ func (ts *acpTerminals) create(command string, args []string, cwd string, limit 
 		cmd.Dir = cwd
 	}
 	cmd.Env = withEnv(append([]string(nil), ts.env...))
+	// The command runs in its own process group so kill also stops what a shell line starts (pipelines, background jobs); WaitDelay keeps Wait from blocking on a descendant that escaped the group but still holds the output pipe.
+	isolateProcessGroup(cmd)
+	cmd.WaitDelay = 2 * time.Second
 	term := &acpTerminal{cmd: cmd, limit: limit, running: true, done: make(chan struct{})}
 	cmd.Stdout = term
 	cmd.Stderr = term
@@ -191,8 +195,8 @@ func (t *acpTerminal) kill() {
 	t.mu.Lock()
 	running := t.running
 	t.mu.Unlock()
-	if running && t.cmd.Process != nil {
-		_ = t.cmd.Process.Kill()
+	if running {
+		killProcessGroup(t.cmd)
 	}
 }
 
