@@ -29,6 +29,7 @@ type liveAgent struct {
 	systemPrompt        string
 	pendingHandoff      string
 	handoffInFlight     string
+	rewinding           bool
 	dispatchAfterCancel bool
 	cancelTurn          context.CancelFunc
 	steerCh             chan string
@@ -279,7 +280,8 @@ func (m *Manager) SendMessage(req protocol.SendAgentMessageRequest) (protocol.Ag
 		la.mu.Unlock()
 		return protocol.AgentSnapshot{}, errors.New("agent is closed")
 	}
-	if la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing {
+	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session.
+	if la.rewinding || la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing {
 		la.snap.QueuedMessages = append(la.snap.QueuedMessages, protocol.QueuedMessage{
 			ID:          "q-" + uuid.NewString()[:8],
 			Text:        req.Text,
@@ -682,7 +684,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	switch {
 	case errors.Is(turnErr, context.Canceled):
 		la.snap.Status = protocol.AgentStatusIdle
-		if la.dispatchAfterCancel && len(la.snap.QueuedMessages) > 0 {
+		if la.dispatchAfterCancel && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
 			q := la.snap.QueuedMessages[0]
 			la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
 			nextQueued = &q
@@ -696,7 +698,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		la.snap.Status = protocol.AgentStatusIdle
 		la.snap.LastError = ""
 		la.dispatchAfterCancel = false
-		if len(la.snap.QueuedMessages) > 0 {
+		if !la.rewinding && len(la.snap.QueuedMessages) > 0 {
 			q := la.snap.QueuedMessages[0]
 			la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
 			nextQueued = &q

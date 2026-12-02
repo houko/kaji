@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"strings"
 	"time"
 
@@ -49,6 +50,15 @@ func (m *Manager) Rewind(req protocol.RewindAgentRequest) (protocol.AgentSnapsho
 		return protocol.AgentSnapshot{}, fmt.Errorf("unknown rewind mode %q", req.Mode)
 	}
 	rewindConversation := mode == "conversation" || mode == "both"
+
+	la.mu.Lock()
+	if la.rewinding {
+		la.mu.Unlock()
+		return protocol.AgentSnapshot{}, errors.New("a rewind of this agent is already in progress")
+	}
+	la.rewinding = true
+	la.mu.Unlock()
+	defer m.endRewind(la)
 
 	if err := m.stopTurnForRewind(la); err != nil {
 		return protocol.AgentSnapshot{}, err
@@ -332,19 +342,44 @@ func (m *Manager) stopTurnForRewind(la *liveAgent) error {
 	}
 }
 
+// endRewind lets prompts run again and starts the first one queued while the rewind was in progress.
+func (m *Manager) endRewind(la *liveAgent) {
+	la.mu.Lock()
+	la.rewinding = false
+	if la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing || la.snap.Status == protocol.AgentStatusClosed || len(la.snap.QueuedMessages) == 0 {
+		la.mu.Unlock()
+		return
+	}
+	next := la.snap.QueuedMessages[0]
+	la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
+	saved, err := m.store.SaveAgent(la.snap)
+	if err == nil {
+		la.snap = saved
+	}
+	snapID := la.snap.ID
+	la.mu.Unlock()
+	if _, err := m.SendMessage(protocol.SendAgentMessageRequest{AgentID: snapID, Text: next.Text, Attachments: next.Attachments}); err != nil {
+		log.Printf("agent %s: send prompt queued during rewind: %v", snapID, err)
+	}
+}
+
 // setPendingHandoffLocked seeds the agent's next turn with text and records that it must start a new provider session. The caller holds la.mu.
 func (m *Manager) setPendingHandoffLocked(la *liveAgent, text string) {
 	la.pendingHandoff = text
+	// Snapshots handed out earlier share the Labels map and may be encoded concurrently, so change a copy.
+	labels := maps.Clone(la.snap.Labels)
 	if text == "" {
-		if la.snap.Labels != nil {
-			delete(la.snap.Labels, handoffPendingLabel)
+		if _, ok := labels[handoffPendingLabel]; !ok {
+			return
 		}
-		return
+		delete(labels, handoffPendingLabel)
+	} else {
+		if labels == nil {
+			labels = make(map[string]string)
+		}
+		labels[handoffPendingLabel] = "true"
 	}
-	if la.snap.Labels == nil {
-		la.snap.Labels = make(map[string]string)
-	}
-	la.snap.Labels[handoffPendingLabel] = "true"
+	la.snap.Labels = labels
 }
 
 // restorePendingHandoff rebuilds the chat-history handoff of an agent whose daemon restarted before its next turn ran.

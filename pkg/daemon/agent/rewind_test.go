@@ -376,3 +376,85 @@ func TestFitChatHistoryKeepsNewestWithinBudget(t *testing.T) {
 		t.Fatalf("truncation must keep whole runes, got %q", got)
 	}
 }
+
+// blockingRewinder holds its native rewind until release is closed.
+type blockingRewinder struct {
+	recordingProvider
+	started chan struct{}
+	release chan struct{}
+}
+
+func (p *blockingRewinder) RewindConversation(ctx context.Context, req providers.RewindRequest) (*protocol.AgentPersistenceHandle, error) {
+	close(p.started)
+	<-p.release
+	return &protocol.AgentPersistenceHandle{Provider: p.id, SessionID: req.Session.SessionID + "-rewound"}, nil
+}
+
+func TestPromptSentDuringRewindWaitsForRewoundSession(t *testing.T) {
+	prov := &blockingRewinder{recordingProvider: recordingProvider{id: "slow"}, started: make(chan struct{}), release: make(chan struct{})}
+	mgr, _ := newRewindTestManager(t, prov)
+	ag := runTurns(t, mgr, "slow", "one", "two")
+	target := userRow(t, activeRows(t, mgr, ag.ID), "two")
+
+	rewindErr := make(chan error, 1)
+	go func() {
+		_, err := mgr.Rewind(protocol.RewindAgentRequest{AgentID: ag.ID, ToSequence: target.Sequence, Mode: "conversation"})
+		rewindErr <- err
+	}()
+	<-prov.started
+
+	if _, err := mgr.Rewind(protocol.RewindAgentRequest{AgentID: ag.ID, ToSequence: target.Sequence, Mode: "conversation"}); err == nil {
+		t.Fatal("a second rewind of the same agent should be refused while one is in progress")
+	}
+	queued, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "three"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if queued.Status == protocol.AgentStatusRunning || len(queued.QueuedMessages) != 1 {
+		t.Fatalf("a prompt sent during a rewind should be queued, got status=%s queued=%d", queued.Status, len(queued.QueuedMessages))
+	}
+
+	close(prov.release)
+	if err := <-rewindErr; err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, mgr, ag.ID)
+	turn := prov.lastTurn()
+	if turn.Prompt != "three" || turn.Resume == nil || turn.Resume.SessionID != "session-1-rewound" {
+		t.Fatalf("the queued prompt should run on the rewound session, got prompt=%q resume=%+v", turn.Prompt, turn.Resume)
+	}
+	if snap, _ := mgr.Get(ag.ID); len(snap.QueuedMessages) != 0 {
+		t.Fatalf("expected the queue to drain, got %d", len(snap.QueuedMessages))
+	}
+	var prompts []string
+	for _, r := range activeRows(t, mgr, ag.ID) {
+		if r.Item.Type == protocol.TimelineUserMessage {
+			prompts = append(prompts, r.Item.Text)
+		}
+	}
+	if strings.Join(prompts, ",") != "one,three" {
+		t.Fatalf("unexpected active prompts %v", prompts)
+	}
+}
+
+func TestHandoffLabelChangeDoesNotMutateEarlierSnapshots(t *testing.T) {
+	prov := &recordingProvider{id: "plain"}
+	mgr, _ := newRewindTestManager(t, prov)
+	ag := runTurns(t, mgr, "plain", "one")
+	forked, err := mgr.Fork(protocol.ForkAgentRequest{AgentID: ag.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := mgr.Get(forked.ID)
+	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: forked.ID, Text: "continue"}); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, mgr, forked.ID)
+	after, _ := mgr.Get(forked.ID)
+	if after.Labels[handoffPendingLabel] != "" {
+		t.Fatal("the delivered handoff should be cleared")
+	}
+	if before.Labels[handoffPendingLabel] != "true" {
+		t.Fatal("clearing the handoff changed a snapshot handed out earlier")
+	}
+}
