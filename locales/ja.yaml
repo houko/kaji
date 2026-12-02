@@ -778,3 +778,71 @@ gitIssueStartWorktree:
   message: Worktree 作成
 gitChecksSendAgent:
   message: 失敗チェックをエージェントに送信
+schedulesEdit:
+  message: "スケジュールを編集"
+schedulesRequired:
+  message: "名前とプロンプトは必須です"
+schedulesCadence:
+  message: "頻度"
+schedulesPresetEveryMinute:
+  message: "毎分"
+schedulesPresetEveryHour:
+  message: "毎時"
+schedulesPresetDaily9:
+  message: "毎日 9:00"
+schedulesPresetWeekdays9:
+  message: "平日 9:00"
+schedulesPresetMondays9:
+  message: "毎週月曜 9:00"
+schedulesPresetCustomCron:
+  message: "カスタム cron"
+schedulesPresetInterval:
+  message: "一定間隔"
+schedulesInterval:
+  message: "間隔"
+schedulesTimezone:
+  message: "タイムゾーン"
+schedulesTarget:
+  message: "対象"
+schedulesTargetNewAgent:
+  message: "毎回新しいエージェント"
+schedulesTargetExistingAgent:
+  message: "既存のエージェント（ハートビート）"
+schedulesAgent:
+  message: "エージェント"
+schedulesProvider:
+  message: "プロバイダー"
+schedulesModel:
+  message: "モデル"
+schedulesMode:
+  message: "モード"
+schedulesThinking:
+  message: "思考"
+schedulesMaxRuns:
+  message: "最大実行回数"
+schedulesRunIn:
+  message: "実行場所"
+schedulesIsolationNone:
+  message: "現在のワークスペース"
+schedulesIsolationLocal:
+  message: "実行ごとに新しいワークスペース"
+schedulesIsolationWorktree:
+  message: "実行ごとに新しいワークツリー"
+schedulesArchiveOnFinish:
+  message: "完了後にアーカイブ"
+schedulesStatusCompleted:
+  message: "完了"
+schedulesStatusPaused:
+  message: "一時停止中"
+schedulesRunsProgress:
+  message: "{progress} 回実行"
+schedulesNextRunAt:
+  message: "次回 {time}"
+scriptsHealthPending:
+  message: "起動中"
+scriptsHealthHealthy:
+  message: "正常"
+scriptsHealthUnhealthy:
+  message: "応答なし"
+schedulesEveryInterval:
+  message: "{interval}ごと"

@@ -479,3 +479,87 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("43-desktop-terminal-split")
 }
+
+// demoWorkspaceDirs returns demo workspace directories created at or after since (the temp dir keeps earlier runs' demos).
+func demoWorkspaceDirs(t *testing.T, since time.Time) []string {
+	t.Helper()
+	matches, _ := filepath.Glob(filepath.Join(os.TempDir(), "kaji-demo-*"))
+	var out []string
+	for _, m := range matches {
+		if fi, err := os.Stat(m); err == nil && fi.IsDir() && !fi.ModTime().Before(since) {
+			out = append(out, m)
+		}
+	}
+	if len(out) == 0 {
+		t.Fatal("demo workspace directory not found")
+	}
+	return out
+}
+
+func TestKajiSchedulesAndScriptsVisual(t *testing.T) {
+	app, _ := startTestApp(t, 1280, 820)
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	started := time.Now().Add(-time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+
+	kajiYAML := "scripts:\n  - id: web\n    type: service\n    command: python3 -m http.server $PORT --bind 127.0.0.1\n  - id: worker\n    type: service\n    command: sleep 600\n  - id: test\n    command: go test ./...\n"
+	for _, dir := range demoWorkspaceDirs(t, started) {
+		if err := os.WriteFile(filepath.Join(dir, "kaji.yaml"), []byte(kajiYAML), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app.Press("id:tab-scripts")
+	app.WaitFor("id:pane-scripts", 3*time.Second)
+	app.WaitFor("text:worker", 5*time.Second)
+	app.Screenshot("scripts-pane")
+
+	// A service probes healthy once its port accepts connections.
+	app.Press("id:script-run-web")
+	app.WaitFor("id:script-health-web", 5*time.Second)
+	app.WaitFor("id:script-health-web >> text:/Healthy|正常/", 20*time.Second)
+	app.Press("id:script-run-worker")
+	app.WaitFor("id:script-health-worker", 5*time.Second)
+	app.Settle()
+	app.Screenshot("scripts-pane-health")
+
+	app.Press("id:nav-schedules")
+	app.WaitFor("id:screen-schedules", 3*time.Second)
+	app.Press("id:schedules-new-btn")
+	app.Type("id:sched-name", "Nightly audit")
+	app.Type("id:sched-timezone", "Asia/Tokyo")
+	app.Type("id:sched-max-runs", "10")
+	app.Type("id:sched-prompt", "Check dependencies and report outdated modules")
+	app.Settle()
+	app.Screenshot("schedule-form")
+	app.Press("id:sched-create-submit")
+	app.WaitFor("text:Nightly audit", 3*time.Second)
+	app.WaitFor("text:/0\\/10/", 3*time.Second)
+
+	// Heartbeat: re-prompt the demo agent on a fixed interval.
+	app.Press("id:schedules-new-btn")
+	app.Type("id:sched-name", "Agent check-in")
+	app.Press("id:sched-target")
+	app.Press("id:sched-target-1")
+	app.WaitFor("id:sched-agent", 3*time.Second)
+	app.Press("id:sched-agent")
+	app.Press("id:sched-agent-0")
+	app.Press("id:sched-cadence")
+	app.Press("id:sched-cadence-6")
+	app.WaitFor("id:sched-interval", 3*time.Second)
+	app.WaitForGone("id:sched-isolation", 2*time.Second)
+	app.Type("id:sched-prompt", "Reassess progress and continue")
+	app.Press("id:sched-create-submit")
+	app.WaitFor("text:Agent check-in", 3*time.Second)
+	app.WaitFor("text:/30m/", 3*time.Second)
+	app.Settle()
+	app.Screenshot("schedules-list")
+
+	// Edit the heartbeat's interval in place.
+	app.Press("label:/Edit schedule|编辑定时任务|スケジュールを編集/ >> nth=0")
+	app.WaitFor("id:sched-interval", 3*time.Second)
+	app.Type("id:sched-name", " v2")
+	app.Press("id:sched-create-submit")
+	app.WaitFor("text:Agent check-in v2", 3*time.Second)
+}

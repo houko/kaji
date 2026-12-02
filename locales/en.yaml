@@ -780,3 +780,71 @@ gitIssueStartWorktree:
   message: Start Worktree
 gitChecksSendAgent:
   message: Send Failing Checks to Agent
+schedulesEdit:
+  message: "Edit schedule"
+schedulesRequired:
+  message: "Name and prompt are required"
+schedulesCadence:
+  message: "Cadence"
+schedulesPresetEveryMinute:
+  message: "Every minute"
+schedulesPresetEveryHour:
+  message: "Every hour"
+schedulesPresetDaily9:
+  message: "Daily 9:00"
+schedulesPresetWeekdays9:
+  message: "Weekdays 9:00"
+schedulesPresetMondays9:
+  message: "Mondays 9:00"
+schedulesPresetCustomCron:
+  message: "Custom cron"
+schedulesPresetInterval:
+  message: "Fixed interval"
+schedulesInterval:
+  message: "Interval"
+schedulesTimezone:
+  message: "Time zone"
+schedulesTarget:
+  message: "Target"
+schedulesTargetNewAgent:
+  message: "New agent each run"
+schedulesTargetExistingAgent:
+  message: "Existing agent (heartbeat)"
+schedulesAgent:
+  message: "Agent"
+schedulesProvider:
+  message: "Provider"
+schedulesModel:
+  message: "Model"
+schedulesMode:
+  message: "Mode"
+schedulesThinking:
+  message: "Thinking"
+schedulesMaxRuns:
+  message: "Max runs"
+schedulesRunIn:
+  message: "Run in"
+schedulesIsolationNone:
+  message: "Current workspace"
+schedulesIsolationLocal:
+  message: "New workspace per run"
+schedulesIsolationWorktree:
+  message: "New worktree per run"
+schedulesArchiveOnFinish:
+  message: "Archive when finished"
+schedulesStatusCompleted:
+  message: "Completed"
+schedulesStatusPaused:
+  message: "Paused"
+schedulesRunsProgress:
+  message: "{progress} runs"
+schedulesNextRunAt:
+  message: "Next {time}"
+scriptsHealthPending:
+  message: "Starting"
+scriptsHealthHealthy:
+  message: "Healthy"
+scriptsHealthUnhealthy:
+  message: "Unreachable"
+schedulesEveryInterval:
+  message: "Every {interval}"
