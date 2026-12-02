@@ -108,14 +108,14 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		}, err)
 		return true
 
-	// --- GitHub Forge, Clone & Worktrees ---
+	// --- Forge (GitHub, GitLab, Gitea family), Clone & Worktrees ---
 	case protocol.MsgForgePRListReq:
 		var req struct {
 			Cwd   string `json:"cwd"`
 			State string `json:"state"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		prs, err := d.git.ListGitHubPRs(ctx, req.Cwd, req.State)
+		prs, err := d.git.ListPRs(ctx, req.Cwd, req.State, 0)
 		d.sendSessionReply(client, protocol.MsgForgePRListResp, sm.RequestID, prs, err)
 		return true
 
@@ -125,7 +125,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			Number int    `json:"number"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		pr, err := d.git.PRChecks(ctx, req.Cwd, req.Number)
+		pr, err := d.git.ChangeRequestChecks(ctx, req.Cwd, req.Number)
 		d.sendSessionReply(client, protocol.MsgForgePRChecksResp, sm.RequestID, pr, err)
 		return true
 

@@ -166,14 +166,14 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 		d.sendSessionReply(client, protocol.MsgArenaAdoptResp, sm.RequestID, resp, err)
 		return true
 
-	// --- GitHub Issues (GitHub only via gh CLI) ---
+	// --- Forge issues (GitHub, GitLab, Gitea family) ---
 	case protocol.MsgForgeIssueListReq:
 		var req protocol.ForgeIssueListRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgForgeIssueListResp, sm.RequestID, nil, err)
 			return true
 		}
-		issues, err := d.git.ListGitHubIssues(ctx, req.Cwd, req.State, req.Limit)
+		issues, err := d.git.ListForgeIssues(ctx, req.Cwd, req.State, req.Limit)
 		d.sendSessionReply(client, protocol.MsgForgeIssueListResp, sm.RequestID, issues, err)
 		return true
 
@@ -197,7 +197,7 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 		d.sendSessionReply(client, protocol.MsgJiraIssueListResp, sm.RequestID, issues, err)
 		return true
 	}
-	return false
+	return d.handleForgeSessionRPC(ctx, client, sm)
 }
 
 func (d *Daemon) mergedWorkspaceEnv(workspaceID, cwd string) map[string]string {

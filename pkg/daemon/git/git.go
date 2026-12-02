@@ -21,7 +21,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// Service executes Git, worktree, and forge (gh) operations safely without shell interpolation.
+// Service executes Git, worktree, and forge (gh, glab, tea) operations safely without shell interpolation.
 type Service struct{}
 
 func NewService() *Service { return &Service{} }
@@ -145,9 +145,10 @@ func (s *Service) Status(ctx context.Context, cwd string, baseBranch string) pro
 		st.Deletions += del
 	}
 
-	// Best-effort GitHub PR detection via gh CLI (only if gh is installed and has remote).
-	if st.Branch != "" && st.Branch != st.BaseBranch && st.Branch != "(detached)" {
-		if pr := s.lookupGitHubPR(ctx, cwd); pr != nil {
+	// Best-effort change request detection through the forge that hosts origin (gh, glab, or tea).
+	st.Forge = s.ForgeInfo(ctx, cwd)
+	if st.Forge != nil && st.Branch != "" && st.Branch != st.BaseBranch && st.Branch != "(detached)" {
+		if pr := s.currentPR(ctx, cwd); pr != nil {
 			st.PullRequest = pr
 		}
 	}

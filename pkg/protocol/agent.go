@@ -151,6 +151,13 @@ type AgentAttachment struct {
 	Path     string `json:"path,omitempty"`
 	MimeType string `json:"mimeType,omitempty"`
 	Data     string `json:"data,omitempty"` // base64 or text content
+	// Forge item fields, set when Type is AttachmentForgeIssue or AttachmentForgeChangeRequest. Name carries the title and Data the body.
+	Forge       string `json:"forge,omitempty"`
+	Number      int    `json:"number,omitempty"`
+	URL         string `json:"url,omitempty"`
+	ProjectPath string `json:"projectPath,omitempty"`
+	BaseBranch  string `json:"baseBranch,omitempty"`
+	HeadBranch  string `json:"headBranch,omitempty"`
 }
 
 // PermissionDecision is the user's answer to a tool permission prompt.
