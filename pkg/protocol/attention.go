@@ -1,0 +1,459 @@
+package protocol
+
+import (
+	"encoding/json"
+	"errors"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Attention, presence and notification routing messages (Paseo-compatible names).
+const (
+	// MsgClientHeartbeat is a fire-and-forget presence report; the daemon sends no response.
+	MsgClientHeartbeat = "client_heartbeat"
+
+	MsgClearAgentAttentionReq      = "clear_agent_attention"
+	MsgClearAgentAttentionResp     = "clear_agent_attention_response"
+	MsgWorkspaceClearAttentionReq  = "workspace.clear_attention.request"
+	MsgWorkspaceClearAttentionResp = "workspace.clear_attention.response"
+	MsgWorkspaceMarkUnreadReq      = "workspace.mark_unread.request"
+	MsgWorkspaceMarkUnreadResp     = "workspace.mark_unread.response"
+
+	MsgAgentAttentionEvent    = "agent_attention_required"
+	MsgTerminalAttentionEvent = "terminal_attention_required"
+)
+
+// Attention reasons carried by AgentSnapshot.AttentionReason. Permission and question prompts keep their historical "permission:<tool>" and "question:<kind>" forms; AttentionKind folds them into AttentionPermission.
+const (
+	AttentionFinished   = "finished"
+	AttentionError      = "error"
+	AttentionPermission = "permission"
+)
+
+// Terminal attention reasons.
+const (
+	TerminalAttentionNeedsInput = "needs_input"
+	TerminalAttentionFinished   = "finished"
+)
+
+// AttentionKind maps a stored AttentionReason to "finished", "error" or "permission" ("" when none).
+func AttentionKind(reason string) string {
+	switch {
+	case reason == AttentionFinished:
+		return AttentionFinished
+	case reason == AttentionError:
+		return AttentionError
+	case reason == AttentionPermission, strings.HasPrefix(reason, "permission:"), strings.HasPrefix(reason, "question:"):
+		return AttentionPermission
+	}
+	return ""
+}
+
+// ClientHeartbeat reports where a client's user is looking, so the daemon can route notifications to the right device and skip the ones the user is already watching.
+type ClientHeartbeat struct {
+	DeviceType             string     `json:"deviceType"` // "web" | "mobile" | "desktop"
+	FocusedAgentID         string     `json:"focusedAgentId,omitempty"`
+	FocusedTerminalID      string     `json:"focusedTerminalId,omitempty"`
+	LastActivityAt         time.Time  `json:"lastActivityAt"`
+	AppVisible             bool       `json:"appVisible"`
+	AppVisibilityChangedAt *time.Time `json:"appVisibilityChangedAt,omitempty"`
+}
+
+// AgentIDList decodes either a single agent ID string or an array of IDs, as Paseo's clear_agent_attention accepts both.
+type AgentIDList []string
+
+func (l *AgentIDList) UnmarshalJSON(b []byte) error {
+	var one string
+	if err := json.Unmarshal(b, &one); err == nil {
+		if one == "" {
+			*l = nil
+		} else {
+			*l = AgentIDList{one}
+		}
+		return nil
+	}
+	var many []string
+	if err := json.Unmarshal(b, &many); err != nil {
+		return errors.New("agentId must be a string or an array of strings")
+	}
+	*l = many
+	return nil
+}
+
+// ClearAgentAttentionRequest acknowledges unread finish/error attention on one or more agents.
+type ClearAgentAttentionRequest struct {
+	AgentID AgentIDList `json:"agentId"`
+}
+
+// ClearAgentAttentionResponse returns the agents after their attention was cleared.
+type ClearAgentAttentionResponse struct {
+	AgentID AgentIDList     `json:"agentId"`
+	Agents  []AgentSnapshot `json:"agents"`
+}
+
+// WorkspaceClearAttentionRequest marks every agent of the workspace as read.
+type WorkspaceClearAttentionRequest struct {
+	WorkspaceID string `json:"workspaceId"`
+}
+
+// WorkspaceClearAttentionResponse lists the agents whose attention was cleared.
+type WorkspaceClearAttentionResponse struct {
+	WorkspaceID     string   `json:"workspaceId"`
+	ClearedAgentIDs []string `json:"clearedAgentIds"`
+}
+
+// WorkspaceMarkUnreadRequest restores unread attention on the workspace's most recently updated settled agent.
+type WorkspaceMarkUnreadRequest struct {
+	WorkspaceID string `json:"workspaceId"`
+}
+
+// WorkspaceMarkUnreadResponse names the agent that was marked unread.
+type WorkspaceMarkUnreadResponse struct {
+	WorkspaceID   string `json:"workspaceId"`
+	MarkedAgentID string `json:"markedAgentId"`
+}
+
+// AttentionNotification is the title, body and routing data a client shows (or a push carries) for an attention event.
+type AttentionNotification struct {
+	Title string         `json:"title"`
+	Body  string         `json:"body"`
+	Data  map[string]any `json:"data,omitempty"`
+}
+
+// AgentAttentionEvent tells clients an agent finished, failed or asked for permission. ShouldNotify is true only for the one client the daemon picked to show an in-app/OS notification.
+type AgentAttentionEvent struct {
+	AgentID      string                `json:"agentId"`
+	WorkspaceID  string                `json:"workspaceId,omitempty"`
+	Reason       string                `json:"reason"`
+	Timestamp    time.Time             `json:"timestamp"`
+	ShouldNotify bool                  `json:"shouldNotify"`
+	Notification AttentionNotification `json:"notification"`
+}
+
+// TerminalAttentionEvent tells clients an agent CLI running in a terminal needs input or finished.
+type TerminalAttentionEvent struct {
+	ServerID     string `json:"serverId,omitempty"`
+	TerminalID   string `json:"terminalId"`
+	WorkspaceID  string `json:"workspaceId,omitempty"`
+	Cwd          string `json:"cwd,omitempty"`
+	Reason       string `json:"reason"`
+	Title        string `json:"title"`
+	Body         string `json:"body"`
+	ShouldNotify bool   `json:"shouldNotify"`
+}
+
+// --- Notification preferences ---
+
+// NotificationEventPreferences toggles each notifying event.
+type NotificationEventPreferences struct {
+	AgentPermission    bool `json:"agentPermission"`
+	AgentError         bool `json:"agentError"`
+	AgentFinished      bool `json:"agentFinished"`
+	TerminalNeedsInput bool `json:"terminalNeedsInput"`
+	TerminalFinished   bool `json:"terminalFinished"`
+}
+
+// NotificationPluginPreferences toggles plugin notifications.
+type NotificationPluginPreferences struct {
+	Enabled bool     `json:"enabled"`
+	Muted   []string `json:"muted"`
+}
+
+// NotificationPreferences says which events notify a device (per push device on the daemon, per app install locally).
+type NotificationPreferences struct {
+	Enabled bool                          `json:"enabled"`
+	Events  NotificationEventPreferences  `json:"events"`
+	Plugins NotificationPluginPreferences `json:"plugins"`
+}
+
+// DefaultNotificationPreferences matches Paseo's defaults: permission, error and terminal-input events notify, finishes do not.
+func DefaultNotificationPreferences() NotificationPreferences {
+	return NotificationPreferences{
+		Enabled: true,
+		Events: NotificationEventPreferences{
+			AgentPermission:    true,
+			AgentError:         true,
+			AgentFinished:      false,
+			TerminalNeedsInput: true,
+			TerminalFinished:   false,
+		},
+		Plugins: NotificationPluginPreferences{Enabled: true, Muted: []string{}},
+	}
+}
+
+// ParseNotificationPreferences decodes possibly partial preferences JSON, filling every missing field from the defaults. Empty or invalid input yields the defaults.
+func ParseNotificationPreferences(raw []byte) NotificationPreferences {
+	out := DefaultNotificationPreferences()
+	var in struct {
+		Enabled *bool `json:"enabled"`
+		Events  *struct {
+			AgentPermission    *bool `json:"agentPermission"`
+			AgentError         *bool `json:"agentError"`
+			AgentFinished      *bool `json:"agentFinished"`
+			TerminalNeedsInput *bool `json:"terminalNeedsInput"`
+			TerminalFinished   *bool `json:"terminalFinished"`
+		} `json:"events"`
+		Plugins *struct {
+			Enabled *bool    `json:"enabled"`
+			Muted   []string `json:"muted"`
+		} `json:"plugins"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &in) != nil {
+		return out
+	}
+	set := func(dst *bool, src *bool) {
+		if src != nil {
+			*dst = *src
+		}
+	}
+	set(&out.Enabled, in.Enabled)
+	if e := in.Events; e != nil {
+		set(&out.Events.AgentPermission, e.AgentPermission)
+		set(&out.Events.AgentError, e.AgentError)
+		set(&out.Events.AgentFinished, e.AgentFinished)
+		set(&out.Events.TerminalNeedsInput, e.TerminalNeedsInput)
+		set(&out.Events.TerminalFinished, e.TerminalFinished)
+	}
+	if p := in.Plugins; p != nil {
+		set(&out.Plugins.Enabled, p.Enabled)
+		if p.Muted != nil {
+			out.Plugins.Muted = normalizeMuted(p.Muted)
+		}
+	}
+	return out
+}
+
+func normalizeMuted(in []string) []string {
+	seen := make(map[string]bool, len(in))
+	out := make([]string, 0, len(in))
+	for _, m := range in {
+		m = strings.TrimSpace(m)
+		if m == "" || seen[m] {
+			continue
+		}
+		seen[m] = true
+		out = append(out, m)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// NotificationKind identifies what a notification is about, for ShouldDeliver.
+type NotificationKind struct {
+	Kind     string // "agent" | "terminal" | "plugin"
+	Reason   string // agent: finished|error|permission; terminal: needs_input|finished
+	PluginID string
+}
+
+// ShouldDeliver reports whether these preferences let the notification through.
+func (p NotificationPreferences) ShouldDeliver(k NotificationKind) bool {
+	if !p.Enabled {
+		return false
+	}
+	switch k.Kind {
+	case "agent":
+		switch k.Reason {
+		case AttentionPermission:
+			return p.Events.AgentPermission
+		case AttentionError:
+			return p.Events.AgentError
+		case AttentionFinished:
+			return p.Events.AgentFinished
+		}
+	case "terminal":
+		switch k.Reason {
+		case TerminalAttentionNeedsInput:
+			return p.Events.TerminalNeedsInput
+		case TerminalAttentionFinished:
+			return p.Events.TerminalFinished
+		}
+	case "plugin":
+		if !p.Plugins.Enabled {
+			return false
+		}
+		for _, m := range p.Plugins.Muted {
+			if m == k.PluginID {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// --- Notification text ---
+
+const notificationPreviewLimit = 220
+
+var (
+	mdFence      = regexp.MustCompile(`(?m)^\s*(?:` + "```" + `|~~~)[^\n]*$`)
+	mdImage      = regexp.MustCompile(`!\[([^\]]*)\]\([^)]*\)`)
+	mdLink       = regexp.MustCompile(`\[([^\]]+)\]\([^)]*\)`)
+	mdHeading    = regexp.MustCompile(`(?m)^ {0,3}#{1,6}\s+`)
+	mdQuote      = regexp.MustCompile(`(?m)^ {0,3}>+ ?`)
+	mdList       = regexp.MustCompile(`(?m)^ {0,3}(?:[*+-]|\d+\.)\s+`)
+	mdRule       = regexp.MustCompile(`(?m)^ {0,3}(?:[-*_] *){3,}$`)
+	mdCode       = regexp.MustCompile("`([^`]+)`")
+	mdBold       = regexp.MustCompile(`\*\*([^*]+)\*\*`)
+	mdBoldUnder  = regexp.MustCompile(`__([^_]+)__`)
+	mdItalic     = regexp.MustCompile(`\*([^*\n]+)\*`)
+	mdItalicUndr = regexp.MustCompile(`_([^_\n]+)_`)
+	mdStrike     = regexp.MustCompile(`~~([^~]+)~~`)
+	mdAutolink   = regexp.MustCompile(`<([^>\n]+)>`)
+)
+
+// NotificationPreview strips markdown, collapses whitespace and truncates text to a notification-sized preview ("" when nothing is left).
+func NotificationPreview(text string) string {
+	t := strings.ReplaceAll(text, "\r\n", "\n")
+	t = mdFence.ReplaceAllString(t, "")
+	t = mdImage.ReplaceAllString(t, "$1")
+	t = mdLink.ReplaceAllString(t, "$1")
+	t = mdHeading.ReplaceAllString(t, "")
+	t = mdQuote.ReplaceAllString(t, "")
+	t = mdList.ReplaceAllString(t, "")
+	t = mdRule.ReplaceAllString(t, "")
+	t = mdCode.ReplaceAllString(t, "$1")
+	t = mdBold.ReplaceAllString(t, "$1")
+	t = mdBoldUnder.ReplaceAllString(t, "$1")
+	t = mdItalic.ReplaceAllString(t, "$1")
+	t = mdItalicUndr.ReplaceAllString(t, "$1")
+	t = mdStrike.ReplaceAllString(t, "$1")
+	t = mdAutolink.ReplaceAllString(t, "$1")
+	t = strings.Join(strings.Fields(t), " ")
+	if t == "" {
+		return ""
+	}
+	r := []rune(t)
+	if len(r) <= notificationPreviewLimit {
+		return t
+	}
+	cut := strings.TrimRight(string(r[:notificationPreviewLimit-3]), " ")
+	if cut == "" {
+		return string(r[:notificationPreviewLimit])
+	}
+	return cut + "..."
+}
+
+// BuildAgentAttentionNotification renders the notification for an agent attention event: the agent title, the reason, and a preview of the last assistant message or the pending permission.
+func BuildAgentAttentionNotification(serverID string, agent AgentSnapshot, reason, assistantMessage string) AttentionNotification {
+	var title, fallback, preview string
+	switch reason {
+	case AttentionPermission:
+		title, fallback = "Agent needs permission", "Permission requested."
+		preview = NotificationPreview(permissionDetails(agent))
+	case AttentionError:
+		title, fallback = "Agent needs attention", "Encountered an error."
+		preview = NotificationPreview(agent.LastError)
+	default:
+		title, fallback = "Agent finished", "Finished working."
+		preview = NotificationPreview(assistantMessage)
+	}
+	if t := strings.TrimSpace(agent.Title); t != "" {
+		title += " · " + t
+	}
+	body := preview
+	if body == "" {
+		body = fallback
+	}
+	data := map[string]any{
+		"serverId": serverID,
+		"agentId":  agent.ID,
+		"reason":   reason,
+	}
+	if agent.WorkspaceID != "" {
+		data["workspaceId"] = agent.WorkspaceID
+	}
+	return AttentionNotification{Title: title, Body: body, Data: data}
+}
+
+func permissionDetails(agent AgentSnapshot) string {
+	if n := len(agent.PendingPermissions); n > 0 {
+		p := agent.PendingPermissions[n-1]
+		parts := make([]string, 0, 2)
+		if p.ToolName != "" {
+			parts = append(parts, p.ToolName)
+		}
+		if d := strings.TrimSpace(p.Description); d != "" {
+			parts = append(parts, d)
+		}
+		return strings.Join(parts, " - ")
+	}
+	if n := len(agent.PendingQuestions); n > 0 {
+		q := agent.PendingQuestions[n-1]
+		parts := make([]string, 0, 2)
+		if t := strings.TrimSpace(q.Title); t != "" {
+			parts = append(parts, t)
+		}
+		if pt := strings.TrimSpace(q.PlanText); pt != "" {
+			parts = append(parts, pt)
+		}
+		return strings.Join(parts, " - ")
+	}
+	return ""
+}
+
+// TerminalAttentionTitle is the notification title for a terminal attention reason.
+func TerminalAttentionTitle(reason string) string {
+	if reason == TerminalAttentionNeedsInput {
+		return "Terminal needs input"
+	}
+	return "Terminal finished"
+}
+
+// --- Agent state buckets (Paseo's agent-state-bucket) ---
+
+// Agent state buckets, most urgent first in WorkspaceStateBucket's ranking.
+const (
+	BucketNeedsInput = "needs_input" // a permission or question waits for the user
+	BucketFailed     = "failed"      // an unread error
+	BucketRunning    = "running"
+	BucketAttention  = "attention" // an unread finish
+	BucketDone       = "done"      // settled and read
+)
+
+// AgentNeedsInput reports whether a permission or question prompt waits for the user.
+func AgentNeedsInput(a AgentSnapshot) bool {
+	if len(a.PendingPermissions) > 0 || len(a.PendingQuestions) > 0 {
+		return true
+	}
+	return a.AttentionRequired && AttentionKind(a.AttentionReason) == AttentionPermission
+}
+
+// AgentStateBucket classifies an agent the way Paseo's sidebar does. An error counts as a notification like a finish: once read, the agent shows as done even though its status stays "error" until the next turn.
+func AgentStateBucket(a AgentSnapshot) string {
+	switch {
+	case AgentNeedsInput(a):
+		return BucketNeedsInput
+	case a.AttentionRequired && a.AttentionReason == AttentionError:
+		return BucketFailed
+	case a.Status == AgentStatusRunning || a.Status == AgentStatusInitializing:
+		return BucketRunning
+	case a.AttentionRequired:
+		return BucketAttention
+	}
+	return BucketDone
+}
+
+var workspaceBucketRank = map[string]int{
+	BucketNeedsInput: 0,
+	BucketFailed:     1,
+	BucketRunning:    2,
+	BucketAttention:  3,
+	BucketDone:       4,
+}
+
+// WorkspaceStateBucket collapses the buckets of a workspace's non-archived agents into the most urgent one; a working workspace keeps showing as running over an unread finish.
+func WorkspaceStateBucket(agents []AgentSnapshot, workspaceID string) string {
+	best := BucketDone
+	for _, a := range agents {
+		if a.WorkspaceID != workspaceID || a.Archived {
+			continue
+		}
+		if b := AgentStateBucket(a); workspaceBucketRank[b] < workspaceBucketRank[best] {
+			best = b
+		}
+	}
+	return best
+}

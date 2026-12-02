@@ -175,18 +175,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 										func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
 											selected := func() bool { return app.SelectedAgentID.Get() == item().ID }
 											dotCol := func() core.Color {
-												a := item()
-												if a.AttentionRequired {
-													return theme.DotWarning(cx.Dark())
-												}
-												switch a.Status {
-												case protocol.AgentStatusRunning, protocol.AgentStatusInitializing:
-													return theme.DotRunning(cx.Dark())
-												case protocol.AgentStatusError:
-													return theme.DotDanger(cx.Dark())
-												default:
-													return theme.DotSuccess(cx.Dark())
-												}
+												return theme.StateBucketDot(protocol.AgentStateBucket(item()), cx.Dark(), ui.ColorsOf(cx).Faint())
 											}
 											return base.Button{
 												TestID:    "agent-tab-" + item().ID,

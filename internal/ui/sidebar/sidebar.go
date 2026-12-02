@@ -48,7 +48,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 				if a.WorkspaceID != wsID || a.Archived {
 					continue
 				}
-				if a.AttentionRequired || len(a.PendingPermissions) > 0 || len(a.PendingQuestions) > 0 {
+				if protocol.AgentNeedsInput(a) {
 					return 0
 				}
 				if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
@@ -352,39 +352,10 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		return app.ActiveNav.Get() == state.NavWorkspace && app.SelectedWorkspaceID.Get() == item().ID
 	}
 
-	// Compute worst agent status dot for this workspace.
+	// Status dot from the workspace's most urgent agent state: an unread finish shows green until read, a read workspace fades.
+	bucket := func() string { return app.WorkspaceStateBucket(item().ID) }
 	dotColor := func() core.Color {
-		wsID := item().ID
-		dark := cx.Dark()
-		hasRunning := false
-		hasError := false
-		hasIdle := false
-		for _, a := range app.Agents.Get() {
-			if a.WorkspaceID != wsID || a.Archived {
-				continue
-			}
-			if a.AttentionRequired {
-				return theme.DotWarning(dark)
-			}
-			switch a.Status {
-			case protocol.AgentStatusRunning, protocol.AgentStatusInitializing:
-				hasRunning = true
-			case protocol.AgentStatusError:
-				hasError = true
-			case protocol.AgentStatusIdle:
-				hasIdle = true
-			}
-		}
-		if hasRunning {
-			return theme.DotRunning(dark)
-		}
-		if hasError {
-			return theme.DotDanger(dark)
-		}
-		if hasIdle {
-			return theme.DotSuccess(dark)
-		}
-		return colors.Faint()
+		return theme.StateBucketDot(bucket(), cx.Dark(), colors.Faint())
 	}
 
 	row := base.Button{
@@ -532,6 +503,28 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 	return ui.ContextMenu{
 		Trigger: row,
 		Children: []core.Node{
+			core.Show{
+				When: func() bool { b := bucket(); return b == protocol.BucketAttention || b == protocol.BucketFailed },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.MenuItem{
+						TestID:   "ws-mark-read-" + item().ID,
+						TextFunc: func() string { return locales.WorkspaceMarkRead(cx) },
+						Icon:     lucide.CheckCheck,
+						OnSelect: func() { app.MarkWorkspaceRead(item().ID) },
+					}
+				},
+			},
+			core.Show{
+				When: func() bool { return bucket() == protocol.BucketDone && hasSettledAgent(app, item().ID) },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.MenuItem{
+						TestID:   "ws-mark-unread-" + item().ID,
+						TextFunc: func() string { return locales.WorkspaceMarkUnread(cx) },
+						Icon:     lucide.CircleDot,
+						OnSelect: func() { app.MarkWorkspaceUnread(item().ID) },
+					}
+				},
+			},
 			ui.MenuItem{
 				TextFunc: func() string {
 					if item().Pinned {
@@ -568,6 +561,20 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 			},
 		},
 	}
+}
+
+// hasSettledAgent reports whether the workspace has a root agent that finished or failed, which Mark as unread can bring back.
+func hasSettledAgent(app *state.AppState, wsID string) bool {
+	for _, a := range app.Agents.Get() {
+		if a.WorkspaceID != wsID || a.Archived || a.ParentAgentID != "" {
+			continue
+		}
+		switch a.Status {
+		case protocol.AgentStatusIdle, protocol.AgentStatusClosed, protocol.AgentStatusError:
+			return true
+		}
+	}
+	return false
 }
 
 func archiveWorkspaceNow(app *state.AppState, w protocol.Workspace, force bool) {

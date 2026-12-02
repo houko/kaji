@@ -46,6 +46,9 @@ type EventHandlers struct {
 	OnDisconnect      func(err error)
 	// OnCreationUpdate receives workspace.create.update / agent.create.update milestones for keyed creations this client subscribed to.
 	OnCreationUpdate func(protocol.CreationSnapshot)
+	// OnAgentAttention and OnTerminalAttention hear attention events; ShouldNotify marks the one client picked to show a notification.
+	OnAgentAttention    func(protocol.AgentAttentionEvent)
+	OnTerminalAttention func(protocol.TerminalAttentionEvent)
 }
 
 type pendingRPC struct {
@@ -486,6 +489,20 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 			var snap protocol.CreationSnapshot
 			if json.Unmarshal(sm.Data, &snap) == nil {
 				c.handlers.OnCreationUpdate(snap)
+			}
+		}
+	case protocol.MsgAgentAttentionEvent:
+		if c.handlers.OnAgentAttention != nil {
+			var ev protocol.AgentAttentionEvent
+			if json.Unmarshal(sm.Data, &ev) == nil {
+				c.handlers.OnAgentAttention(ev)
+			}
+		}
+	case protocol.MsgTerminalAttentionEvent:
+		if c.handlers.OnTerminalAttention != nil {
+			var ev protocol.TerminalAttentionEvent
+			if json.Unmarshal(sm.Data, &ev) == nil {
+				c.handlers.OnTerminalAttention(ev)
 			}
 		}
 	}

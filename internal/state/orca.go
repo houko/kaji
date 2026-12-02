@@ -42,7 +42,7 @@ func (s *AppState) EffectiveBoardStatus(ws protocol.Workspace) protocol.Workspac
 		if a.WorkspaceID != ws.ID || a.Archived {
 			continue
 		}
-		if a.AttentionRequired || len(a.PendingPermissions) > 0 || len(a.PendingQuestions) > 0 {
+		if protocol.AgentNeedsInput(a) {
 			hasAttention = true
 		}
 		if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
