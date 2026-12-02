@@ -24,6 +24,7 @@ import (
 	"github.com/yldm/kaji/pkg/daemon/git"
 	"github.com/yldm/kaji/pkg/daemon/hub"
 	"github.com/yldm/kaji/pkg/daemon/mcp"
+	"github.com/yldm/kaji/pkg/daemon/metadata"
 	"github.com/yldm/kaji/pkg/daemon/plugins"
 	"github.com/yldm/kaji/pkg/daemon/profiles"
 	"github.com/yldm/kaji/pkg/daemon/providers"
@@ -1190,6 +1191,14 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Message string `json:"message"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
+		if strings.TrimSpace(req.Message) == "" {
+			msg, genErr := d.metadataService().CommitMessageOrFallback(ctx, req.Cwd, d.metadataSelectionForCwd(req.Cwd))
+			if genErr != nil {
+				d.sendSessionReply(client, protocol.MsgCheckoutCommitResp, sm.RequestID, map[string]bool{"ok": false}, genErr)
+				return
+			}
+			req.Message = msg
+		}
 		err := d.git.Commit(ctx, req.Cwd, req.Message)
 		d.sendSessionReply(client, protocol.MsgCheckoutCommitResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
 
@@ -1228,6 +1237,19 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Draft bool   `json:"draft"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
+		if strings.TrimSpace(req.Title) == "" || strings.TrimSpace(req.Body) == "" {
+			gen, genErr := d.metadataService().PullRequestOrFallback(ctx, req.Cwd, req.Base, d.metadataSelectionForCwd(req.Cwd))
+			if genErr != nil {
+				d.sendSessionReply(client, protocol.MsgCheckoutPRCreateResp, sm.RequestID, nil, genErr)
+				return
+			}
+			if strings.TrimSpace(req.Title) == "" {
+				req.Title = gen.Title
+			}
+			if strings.TrimSpace(req.Body) == "" {
+				req.Body = gen.Body
+			}
+		}
 		pr, err := d.git.CreatePR(ctx, req.Cwd, req.Title, req.Body, req.Base, req.Draft)
 		d.sendSessionReply(client, protocol.MsgCheckoutPRCreateResp, sm.RequestID, pr, err)
 
@@ -1530,7 +1552,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgImportSessionResp, sm.RequestID, ag, err)
 
 	default:
-		if !d.handleExtendedSessionRPC(ctx, client, sm) {
+		if !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}
@@ -1664,6 +1686,14 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 		if req.InitialAgent != nil {
 			cfg = *req.InitialAgent
 		}
+		autoName := workspaceAutoName{workspaceID: savedWS.ID, prompt: req.InitialPrompt, selection: &metadata.Candidate{Provider: cfg.Provider, Model: cfg.Model, ThinkingOptionID: cfg.ThinkingOption}}
+		if strings.TrimSpace(req.Title) == "" {
+			autoName.placeholderTitle = savedWS.Title
+		}
+		if kind == protocol.WorkspaceKindWorktree && req.BranchName == "" {
+			autoName.placeholderBranch = branch
+		}
+		d.scheduleWorkspaceAutoName(autoName)
 		ag, err := d.agents.Create(protocol.CreateAgentRequest{
 			WorkspaceID: savedWS.ID,
 			Cwd:         savedWS.Cwd,

@@ -294,6 +294,8 @@ type DaemonConfig struct {
 	ServeWebUI       bool                        `json:"serveWebUi" yaml:"serve_web_ui"`
 	InjectKajiTools  bool                        `json:"injectKajiTools" yaml:"inject_kaji_tools"`
 	AutoArchiveMerge bool                        `json:"autoArchiveOnMerge" yaml:"auto_archive_on_merge"`
+	// MetadataGeneration configures LLM-generated titles, branch names, commit messages, and PR text.
+	MetadataGeneration MetadataGenerationConfig `json:"metadataGeneration" yaml:"metadata_generation,omitempty"`
 }
 
 // ProviderUserConf stores per-provider enablement and binary overrides.

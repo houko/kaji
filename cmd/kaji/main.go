@@ -56,6 +56,7 @@ func main() {
 		newPluginCmd(),
 	)
 	registerExtendedCommands(root)
+	root.AddCommand(newMetadataCmd())
 
 	if err := root.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
