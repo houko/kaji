@@ -100,12 +100,17 @@ func (t *openCodeChildTracker) settle(id string, status protocol.ProviderSubagen
 
 // cancelRunning marks children still running when the parent turn is aborted as canceled.
 func (t *openCodeChildTracker) cancelRunning() {
+	t.settleRunning(protocol.ProviderSubagentCanceled)
+}
+
+// settleRunning gives every child still marked running a terminal status. OpenCode's task tool waits for its child, so once the parent turn ends no child can still be working; without this a missed idle event would leave a subagent running forever.
+func (t *openCodeChildTracker) settleRunning(status protocol.ProviderSubagentStatus) {
 	if t.reporter == nil {
 		return
 	}
 	for id, st := range t.status {
 		if st == protocol.ProviderSubagentRunning {
-			t.settle(id, protocol.ProviderSubagentCanceled)
+			t.settle(id, status)
 		}
 	}
 }

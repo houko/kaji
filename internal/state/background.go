@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"sort"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -54,21 +55,47 @@ func (s *AppState) LoadSubagentTimeline(parentAgentID, subagentID string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		resp, err := cl.FetchProviderSubagentTimeline(ctx, protocol.ProviderSubagentTimelineRequest{ParentAgentID: parentAgentID, SubagentID: subagentID, Limit: 500})
+		var rows []protocol.TimelineRow
+		var after int64
+		var err error
+		for {
+			var resp protocol.ProviderSubagentTimelineResponse
+			resp, err = cl.FetchProviderSubagentTimeline(ctx, protocol.ProviderSubagentTimelineRequest{ParentAgentID: parentAgentID, SubagentID: subagentID, AfterSequence: after, Limit: 500})
+			if err != nil || len(resp.Rows) == 0 {
+				break
+			}
+			rows = append(rows, resp.Rows...)
+			after = resp.Rows[len(resp.Rows)-1].Sequence
+			if !resp.HasMore {
+				break
+			}
+		}
 		s.Scope.Post(func() {
 			if err != nil {
 				s.NotifyError(err.Error())
 				return
 			}
-			s.SubagentTimelineSignal(parentAgentID, subagentID).Set(resp.Rows)
+			sig := s.SubagentTimelineSignal(parentAgentID, subagentID)
+			// Keep rows that streamed in after the fetch read the store; they are newer than anything it returned.
+			merged := append([]protocol.TimelineRow(nil), rows...)
+			for _, r := range sig.GetUntracked() {
+				if r.Sequence > after {
+					merged = append(merged, r)
+				}
+			}
+			sort.Slice(merged, func(i, j int) bool { return merged[i].Sequence < merged[j].Sequence })
+			sig.Set(merged)
 		})
 	}()
 }
 
-// StopBackgroundWork stops one of an agent's background work items.
-func (s *AppState) StopBackgroundWork(agentID string, item protocol.BackgroundWorkItem) {
+// StopBackgroundWork stops one of an agent's background work items. onFailed runs on the UI thread when the stop did not go through, so the caller can re-enable its control.
+func (s *AppState) StopBackgroundWork(agentID string, item protocol.BackgroundWorkItem, onFailed func()) {
 	cl := s.Client()
 	if cl == nil {
+		if onFailed != nil {
+			onFailed()
+		}
 		return
 	}
 	go func() {
@@ -76,7 +103,12 @@ func (s *AppState) StopBackgroundWork(agentID string, item protocol.BackgroundWo
 		defer cancel()
 		_, err := cl.StopBackgroundWork(ctx, agentID, item.ID, item.StopToken)
 		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			s.Scope.Post(func() {
+				s.NotifyError(err.Error())
+				if onFailed != nil {
+					onFailed()
+				}
+			})
 		}
 	}()
 }

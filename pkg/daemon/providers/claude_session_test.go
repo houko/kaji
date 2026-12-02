@@ -308,3 +308,77 @@ func TestClaudeSessionInterruptKeepsProcess(t *testing.T) {
 		t.Fatalf("turn after interrupt: %q %v", res2.LastText, err)
 	}
 }
+
+func TestClaudeSessionTurnOnExitedProcessIsRefusedAndRetried(t *testing.T) {
+	bin := writeClaudeSessionWrapper(t)
+	cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin})
+	t.Cleanup(func() { cl.CloseSession("ag-gone") })
+	allow := func(context.Context, protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+		return protocol.PermissionAllowOnce, nil
+	}
+	req := TurnRequest{AgentID: "ag-gone", Cwd: t.TempDir(), Prompt: "first", AskPermission: allow, Background: &recordingReporter{}}
+	sess, err := cl.acquireSession(bin, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The process exits after the turn acquired the session but before the turn starts on it.
+	sess.close()
+	select {
+	case <-sess.exited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("closed session did not exit")
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := sess.runTurn(context.Background(), req, newRecordingSink())
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != errClaudeSessionGone {
+			t.Fatalf("a turn on an exited session must be refused, got %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a turn on an exited session hung")
+	}
+
+	// An idle release racing a new turn: the released session refuses it and RunTurn starts a fresh process.
+	res, err := cl.RunTurn(context.Background(), req, newRecordingSink())
+	if err != nil {
+		t.Fatalf("turn: %v", err)
+	}
+	cl.sessions.mu.Lock()
+	live := cl.sessions.byAgent["ag-gone"]
+	cl.sessions.mu.Unlock()
+	// The fake harness leaves a background shell from turn 1; pretend it finished so the session is idle.
+	live.mu.Lock()
+	live.liveTasks = nil
+	live.mu.Unlock()
+	live.idleCheck()
+	req.Resume = res.Persistence
+	req.Prompt = "after idle"
+	res2, err := cl.RunTurn(context.Background(), req, newRecordingSink())
+	if err != nil || !strings.HasPrefix(res2.LastText, "turn 1 pid ") {
+		t.Fatalf("turn after idle release must run on a new process: %q %v", res2.LastText, err)
+	}
+	if res2.LastText == res.LastText {
+		t.Fatalf("idle release must drop the old process: %q", res2.LastText)
+	}
+}
+
+func TestOpenCodeChildTrackerSettlesRunningChildrenAtTurnEnd(t *testing.T) {
+	rep := &recordingReporter{}
+	tr := newOpenCodeChildTracker("root", "/w", rep)
+	tr.handle("session.created", map[string]any{"info": map[string]any{"id": "child", "parentID": "root"}})
+	tr.handle("session.created", map[string]any{"info": map[string]any{"id": "done", "parentID": "root"}})
+	tr.handle("session.idle", map[string]any{"sessionID": "done"})
+	tr.settleRunning(protocol.ProviderSubagentCompleted)
+	if tr.status["child"] != protocol.ProviderSubagentCompleted || tr.status["done"] != protocol.ProviderSubagentCompleted {
+		t.Fatalf("running children must settle when the parent turn ends: %+v", tr.status)
+	}
+	n := len(rep.snapshotSubagents())
+	tr.settleRunning(protocol.ProviderSubagentFailed)
+	if len(rep.snapshotSubagents()) != n {
+		t.Fatal("settled children must not be reported again")
+	}
+}

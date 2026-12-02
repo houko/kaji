@@ -497,11 +497,13 @@ func (o *OpenCodeProvider) runServeTurn(ctx context.Context, baseURL string, req
 			}(qid, qReq)
 
 		case "session.idle":
+			children.settleRunning(protocol.ProviderSubagentCompleted)
 			return result, false, nil
 
 		case "session.status":
 			if st, ok := props["status"].(map[string]any); ok {
 				if firstString(st, "type") == "idle" {
+					children.settleRunning(protocol.ProviderSubagentCompleted)
 					return result, false, nil
 				}
 			}
@@ -514,6 +516,7 @@ func (o *OpenCodeProvider) runServeTurn(ctx context.Context, baseURL string, req
 			if msg == "" {
 				msg = "opencode session error"
 			}
+			children.settleRunning(protocol.ProviderSubagentFailed)
 			return result, false, errors.New(msg)
 		}
 	}
@@ -529,6 +532,7 @@ func (o *OpenCodeProvider) runServeTurn(ctx context.Context, baseURL string, req
 		cancel()
 		return result, false, ctx.Err()
 	}
+	children.settleRunning(protocol.ProviderSubagentFailed)
 	return result, false, nil
 }
 

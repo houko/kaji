@@ -253,8 +253,9 @@ func (m *Manager) publishBackgroundWork(agentID string) {
 	if !ok {
 		return
 	}
-	items := m.bg.list(agentID)
 	la.mu.Lock()
+	// Read the inventory under the agent lock so concurrent publishers cannot write an older inventory over a newer one.
+	items := m.bg.list(agentID)
 	if la.deleted || sameBackgroundItems(la.snap.BackgroundWork, items) {
 		la.mu.Unlock()
 		return

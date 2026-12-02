@@ -84,11 +84,18 @@ func (c *ClaudeProvider) RunTurn(ctx context.Context, req TurnRequest, sink Even
 
 	if req.AskPermission != nil || req.AskQuestion != nil {
 		// Interactive turns run on a long-lived per-agent process so background shells and backgrounded subagents survive the turn.
-		sess, err := c.acquireSession(bin, req)
-		if err != nil {
-			return TurnResult{}, err
+		// A session can exit or idle out between acquire and the turn starting; acquire a fresh one once in that case.
+		for attempt := 0; ; attempt++ {
+			sess, err := c.acquireSession(bin, req)
+			if err != nil {
+				return TurnResult{}, err
+			}
+			res, err := sess.runTurn(ctx, req, sink)
+			if errors.Is(err, errClaudeSessionGone) && attempt == 0 {
+				continue
+			}
+			return res, err
 		}
-		return sess.runTurn(ctx, req, sink)
 	}
 	return c.runOneShotStreamJSON(ctx, bin, req, sink)
 }

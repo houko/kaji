@@ -37,6 +37,9 @@ const (
 	claudeSubagentHandbackTool = "SubagentHandback"
 )
 
+// errClaudeSessionGone reports that a session closed or exited before a turn could start on it.
+var errClaudeSessionGone = errors.New("claude session is no longer running")
+
 // claudeSessionStore keeps one interactive stream-json Claude process per agent so the harness, its background shells and its backgrounded subagents survive across turns.
 type claudeSessionStore struct {
 	mu      sync.Mutex
@@ -410,6 +413,11 @@ func (s *claudeSession) interrupt() {
 func (s *claudeSession) runTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
 	turn := &claudeTurn{ctx: ctx, req: req, sink: sink, done: make(chan struct{})}
 	s.mu.Lock()
+	if s.closing {
+		// terminate already ran (or is about to), so nothing would ever settle this turn.
+		s.mu.Unlock()
+		return TurnResult{}, errClaudeSessionGone
+	}
 	if s.turn != nil {
 		s.mu.Unlock()
 		return TurnResult{}, errors.New("claude session is already running a turn")
@@ -479,6 +487,8 @@ func (s *claudeSession) terminate(waitErr error) {
 	turn := s.turn
 	s.turn = nil
 	closing := s.closing
+	// Mark the session closed so a turn that acquired it just before the exit is refused instead of waiting forever.
+	s.closing = true
 	if s.idleTimer != nil {
 		s.idleTimer.Stop()
 		s.idleTimer = nil
@@ -572,12 +582,16 @@ func (s *claudeSession) idleCheck() {
 			busy = true
 		}
 	}
-	if busy {
-		s.armIdleLocked()
+	if busy || s.closing {
+		if !s.closing {
+			s.armIdleLocked()
+		}
 		s.mu.Unlock()
 		return
 	}
 	s.idleTimer = nil
+	// Close under the same lock as the busy check so a turn racing the release is refused and retried on a fresh process.
+	s.closing = true
 	s.mu.Unlock()
 	s.provider.dropSession(s)
 }
@@ -616,8 +630,17 @@ func (s *claudeSession) activeTurn() *claudeTurn {
 	go func() {
 		select {
 		case <-ctx.Done():
-			s.interrupt()
 		case <-turn.done:
+			return
+		}
+		s.interrupt()
+		// Like a user turn, an autonomous turn that does not settle after the interrupt releases the process so the agent leaves the running state.
+		grace := time.NewTimer(claudeInterruptGrace)
+		defer grace.Stop()
+		select {
+		case <-turn.done:
+		case <-grace.C:
+			s.provider.dropSession(s)
 		}
 	}()
 	return turn

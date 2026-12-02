@@ -567,7 +567,17 @@ func backgroundWorkPanel(cx *core.Scope, app *state.AppState, items func() []pro
 																return next
 															})
 															if ag := app.SelectedAgent(); ag != nil {
-																app.StopBackgroundWork(ag.ID, cur)
+																app.StopBackgroundWork(ag.ID, cur, func() {
+																	stopping.Update(func(m map[string]bool) map[string]bool {
+																		next := make(map[string]bool, len(m))
+																		for k, v := range m {
+																			if k != cur.StopToken {
+																				next[k] = v
+																			}
+																		}
+																		return next
+																	})
+																})
 															}
 														},
 													}
