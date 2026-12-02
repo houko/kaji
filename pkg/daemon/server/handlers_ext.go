@@ -187,6 +187,9 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 				d.runWorktreeSetup(ctx, req.RepoRoot, res.Path, res.Branch, res.BaseBranch)
 			}
 		}
+		if err == nil && res.UntrustedSource == nil {
+			d.dispatchWorkflowHook(hookWorktreeCreated, res.Path, map[string]string{"repoRoot": req.RepoRoot, "worktreeDir": res.Path, "branch": res.Branch, "baseBranch": res.BaseBranch})
+		}
 		d.sendSessionReply(client, protocol.MsgWorktreeCreateResp, sm.RequestID, res, err)
 		return true
 
@@ -306,12 +309,9 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		return true
 
 	case protocol.MsgWorkflowGateResolveReq:
-		var req struct {
-			RunID  string `json:"runId"`
-			Choice string `json:"choice"`
-		}
+		var req protocol.WorkflowGateResolveRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		err := d.workflows.ResolveGate(req.RunID, req.Choice)
+		err := d.workflows.ResolveGateWithNote(req.RunID, req.Choice, req.Note, req.Actor)
 		d.sendSessionReply(client, protocol.MsgWorkflowGateResolveResp, sm.RequestID, map[string]bool{"resolved": err == nil}, err)
 		return true
 
@@ -516,6 +516,9 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	if d.handleFileObservationRPC(ctx, client, sm) {
 		return true
 	}
+	if d.handleSkillsSessionRPC(client, sm) {
+		return true
+	}
 	return d.handleOrcaSessionRPC(ctx, client, sm)
 }
 
@@ -582,6 +585,7 @@ func (d *Daemon) handleHookActivity(w http.ResponseWriter, r *http.Request) {
 	}
 	d.broadcastSessionEvent("hook_activity", body)
 	d.handleTerminalHookActivity(body.TerminalID, body.Provider, body.Event, body.State)
+	d.dispatchWorkflowHook(body.Event, "", map[string]string{"provider": body.Provider, "terminalId": body.TerminalID, "state": body.State})
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 }

@@ -285,18 +285,23 @@ type WorkflowStep struct {
 	Command   string            `json:"command,omitempty" yaml:"command,omitempty"`
 	Cwd       string            `json:"cwd,omitempty" yaml:"cwd,omitempty"`
 	Condition string            `json:"condition,omitempty" yaml:"condition,omitempty"` // simple expression e.g. "{{steps.check.exitCode}} == 0"
-	Choices   []string          `json:"choices,omitempty" yaml:"choices,omitempty"`     // for kind == "gate"
+	Choices   GateChoices       `json:"choices,omitempty" yaml:"choices,omitempty"`     // for kind == "gate"
 	Then      []WorkflowStep    `json:"then,omitempty" yaml:"then,omitempty"`
 	Else      []WorkflowStep    `json:"else,omitempty" yaml:"else,omitempty"`
 	Branches  []WorkflowStep    `json:"branches,omitempty" yaml:"branches,omitempty"`
 	TimeoutS  int               `json:"timeoutSeconds,omitempty" yaml:"timeout_seconds,omitempty"`
 	Env       map[string]string `json:"env,omitempty" yaml:"env,omitempty"`
+
+	WorkflowStateFields `yaml:",inline"`
 }
 
 type WorkflowGateState struct {
-	StepID  string   `json:"stepId"`
-	Prompt  string   `json:"prompt"`
-	Choices []string `json:"choices"`
+	StepID      string               `json:"stepId"`
+	Prompt      string               `json:"prompt"`
+	Choices     []string             `json:"choices"`
+	Options     []WorkflowGateChoice `json:"options,omitempty"`
+	Summary     string               `json:"summary,omitempty"`
+	Recommended string               `json:"recommended,omitempty"`
 }
 
 type WorkflowSpec struct {
@@ -309,6 +314,8 @@ type WorkflowSpec struct {
 	Steps       []WorkflowStep    `json:"steps" yaml:"steps"`
 	YAMLSource  string            `json:"yamlSource,omitempty" yaml:"-"`
 	UpdatedAt   time.Time         `json:"updatedAt,omitempty" yaml:"-"`
+
+	WorkflowMachineFields `yaml:",inline"`
 }
 
 type WorkflowStepRun struct {
@@ -322,13 +329,15 @@ type WorkflowStepRun struct {
 	Error      string     `json:"error,omitempty"`
 	StartedAt  time.Time  `json:"startedAt"`
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+
+	WorkflowAttemptFields
 }
 
 type WorkflowRun struct {
 	ID          string             `json:"id"`
 	WorkflowID  string             `json:"workflowId"`
 	Name        string             `json:"name"`
-	Status      string             `json:"status"` // "running" | "waiting_gate" | "completed" | "failed" | "canceled"
+	Status      string             `json:"status"` // "queued" | "running" | "waiting_gate" | "completed" | "failed" | "canceled"
 	Cwd         string             `json:"cwd"`
 	Variables   map[string]string  `json:"variables,omitempty"`
 	Steps       []WorkflowStepRun  `json:"steps"`
@@ -336,6 +345,8 @@ type WorkflowRun struct {
 	Error       string             `json:"error,omitempty"`
 	StartedAt   time.Time          `json:"startedAt"`
 	FinishedAt  *time.Time         `json:"finishedAt,omitempty"`
+
+	WorkflowMachineRunFields
 }
 
 // --- Network Tunnels ---

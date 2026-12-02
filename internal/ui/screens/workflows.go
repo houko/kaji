@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -50,6 +51,55 @@ steps:
     kind: shell
     command: echo "Released after {{steps.approval.output}}"
 `
+
+const machineWorkflowYAML = `id: release-review
+name: Release Review Loop
+description: Check the build, ask for a release decision, and loop back on requested changes.
+initial: check
+inputs:
+  version:
+    type: string
+    default: "1.4.0"
+states:
+  check:
+    kind: shell
+    command: echo '{"outcome":"green","tests":"128 passed"}'
+    max_loops: 3
+    on:
+      green: review
+      red: failed
+      max_loops_exceeded: failed
+  review:
+    kind: gate
+    title: "Ship ${{ inputs.version }}?"
+    summary: "Tests: ${{ steps.check.outputs.tests }}"
+    recommended: ship
+    choices:
+      - id: ship
+        label: Ship
+      - id: changes
+        label: Request changes
+    on:
+      ship:
+        terminal: done
+        reason: "Released ${{ inputs.version }}"
+      changes: check
+`
+
+// gateButtons returns a pending gate's choices with display labels, preferring the declared options of a state-machine gate.
+func gateButtons(g *protocol.WorkflowGateState) []protocol.WorkflowGateChoice {
+	if g == nil {
+		return nil
+	}
+	if len(g.Options) > 0 {
+		return g.Options
+	}
+	out := make([]protocol.WorkflowGateChoice, 0, len(g.Choices))
+	for _, c := range g.Choices {
+		out = append(out, protocol.WorkflowGateChoice{ID: c, Label: c})
+	}
+	return out
+}
 
 // WorkflowsScreen provides a full YAML workflow authoring studio, one-click runner, interactive approval gates, and live run history.
 func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
@@ -106,7 +156,7 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 		}()
 	}
 
-	resolveGate := func(runID, choice string) {
+	resolveGate := func(runID, choice, note string) {
 		cl := app.Client()
 		if cl == nil {
 			return
@@ -114,7 +164,7 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			if err := cl.ResolveWorkflowGate(ctx, runID, choice); err != nil {
+			if err := cl.ResolveWorkflowGateWithNote(ctx, runID, choice, strings.TrimSpace(note), ""); err != nil {
 				app.Scope.Post(func() { app.NotifyError(err.Error()) })
 			}
 		}()
@@ -128,6 +178,16 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 				core.View{
 					Style: core.Style{Direction: core.Row, Gap: 6},
 					Children: []core.Node{
+						ui.Button{
+							TestID:   "workflow-machine-sample-btn",
+							TextFunc: func() string { return locales.WorkflowsNewMachineSample(cx) },
+							Variant:  ui.ButtonOutline,
+							Size:     ui.SizeSmall,
+							OnPress: func() {
+								yamlDraft.Set(machineWorkflowYAML)
+								showEditor.Set(true)
+							},
+						},
 						ui.Button{
 							TestID:   "workflow-gate-sample-btn",
 							TextFunc: func() string { return locales.WorkflowsNewGateSample(cx) },
@@ -245,6 +305,9 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																	if trig == "" {
 																		trig = "manual"
 																	}
+																	if len(w.States) > 0 {
+																		return fmt.Sprintf("%s · %s · %s", locales.WorkflowsStatesCount(cx, len(w.States)), trig, w.Description)
+																	}
 																	return fmt.Sprintf("%d steps · %s · %s", len(w.Steps), trig, w.Description)
 																},
 																Control: core.View{
@@ -305,6 +368,7 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 												Children: []core.Node{
 													core.Each(app.WorkflowRuns.Get, func(r protocol.WorkflowRun) string { return r.ID },
 														func(cx *core.Scope, item func() protocol.WorkflowRun, _ func() int) core.Node {
+															gateNote := core.NewSignal(cx, "")
 															return core.View{
 																Style: core.Style{Padding: core.All(12), Borders: core.Edges{Bottom: 1}, Gap: 8},
 																StyleFunc: func() core.Style {
@@ -321,6 +385,12 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																			core.View{
 																				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 																				Children: []core.Node{
+																					core.Show{
+																						When: func() bool { return item().CurrentState != "" && item().FinishedAt == nil },
+																						Then: func(cx *core.Scope) core.Node {
+																							return ui.Badge{TextFunc: func() string { return item().CurrentState }, Variant: ui.BadgeAccent}
+																						},
+																					},
 																					ui.Badge{TextFunc: func() string { return item().Status }},
 																					core.Show{
 																						When: func() bool {
@@ -373,30 +443,52 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																						}
 																						return ""
 																					}, 12.5, ui.Medium, colors.Text),
-																					core.View{
-																						Style: core.Style{Direction: core.Row, Gap: 8},
-																						Children: []core.Node{
-																							core.Each(func() []string {
+																					core.Show{
+																						When: func() bool { g := item().PendingGate; return g != nil && g.Summary != "" },
+																						Then: func(cx *core.Scope) core.Node {
+																							return ui.Textf(func() string {
 																								if g := item().PendingGate; g != nil {
-																									return g.Choices
+																									return g.Summary
 																								}
-																								return nil
-																							}, func(c string) string { return c },
-																								func(cx *core.Scope, cFn func() string, _ func() int) core.Node {
+																								return ""
+																							}, 12, ui.Regular, colors.Muted)
+																						},
+																					},
+																					core.View{
+																						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+																						Children: []core.Node{
+																							core.Each(func() []protocol.WorkflowGateChoice { return gateButtons(item().PendingGate) }, func(c protocol.WorkflowGateChoice) string { return c.ID },
+																								func(cx *core.Scope, cFn func() protocol.WorkflowGateChoice, _ func() int) core.Node {
 																									choice := cFn()
-																									variant := ui.ButtonPrimary
-																									low := strings.ToLower(choice)
-																									if low == "reject" || low == "deny" || low == "cancel" {
-																										variant = ui.ButtonOutline
+																									variant := ui.ButtonOutline
+																									g := item().PendingGate
+																									low := strings.ToLower(choice.ID)
+																									switch {
+																									case g != nil && g.Recommended != "":
+																										if g.Recommended == choice.ID {
+																											variant = ui.ButtonPrimary
+																										}
+																									case low != "reject" && low != "deny" && low != "cancel":
+																										variant = ui.ButtonPrimary
 																									}
 																									return ui.Button{
-																										TestID:  "wf-gate-choice-" + strings.ToLower(choice),
-																										Text:    choice,
+																										TestID:  "wf-gate-choice-" + low,
+																										Text:    choice.Label,
 																										Variant: variant,
 																										Size:    ui.SizeSmall,
-																										OnPress: func() { resolveGate(item().ID, choice) },
+																										OnPress: func() { resolveGate(item().ID, choice.ID, gateNote.GetUntracked()) },
 																									}
 																								}),
+																							core.View{
+																								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(120)},
+																								Children: []core.Node{ui.Input{
+																									TestID:          "wf-gate-note",
+																									Value:           gateNote.Get,
+																									OnChange:        gateNote.Set,
+																									PlaceholderFunc: func() string { return locales.WorkflowsGateNote(cx) },
+																									LabelFunc:       func() string { return locales.WorkflowsGateNote(cx) },
+																								}},
+																							},
 																						},
 																					},
 																				},
@@ -404,7 +496,7 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																		},
 																	},
 																	core.Each(func() []protocol.WorkflowStepRun { return item().Steps },
-																		func(s protocol.WorkflowStepRun) string { return s.StepID },
+																		func(s protocol.WorkflowStepRun) string { return fmt.Sprintf("%s@%d", s.StepID, s.StartedAt.UnixNano()) },
 																		func(cx *core.Scope, sFn func() protocol.WorkflowStepRun, _ func() int) core.Node {
 																			return core.View{
 																				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
@@ -426,18 +518,37 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																					},
 																					ui.Textf(func() string {
 																						st := sFn()
+																						name := st.Name
+																						if st.Attempt > 1 {
+																							name = fmt.Sprintf("%s #%d", st.Name, st.Attempt)
+																						}
+																						if st.Outcome != "" {
+																							name += " → " + st.Outcome
+																						}
 																						out := st.Output
-																						if len(out) > 80 {
-																							out = out[:80] + "…"
+																						if r := []rune(out); len(r) > 80 {
+																							out = string(r[:80]) + "…"
 																						}
 																						if out != "" {
-																							return fmt.Sprintf("%s (%s): %s", st.Name, st.Kind, out)
+																							return fmt.Sprintf("%s (%s): %s", name, st.Kind, out)
 																						}
-																						return fmt.Sprintf("%s (%s) · %s", st.Name, st.Kind, st.Status)
+																						return fmt.Sprintf("%s (%s) · %s", name, st.Kind, st.Status)
 																					}, 12, ui.Regular, colors.Muted),
 																				},
 																			}
 																		}),
+																	// Terminal reason, failure, and published outputs of a finished run.
+																	core.Show{
+																		When: func() bool { return runFooter(item()) != "" },
+																		Then: func(cx *core.Scope) core.Node {
+																			return ui.Textf(func() string { return runFooter(item()) }, 12, ui.Regular, func() core.Color {
+																				if item().Status == "failed" {
+																					return theme.StatusDanger(cx.Dark())
+																				}
+																				return colors.Muted()
+																			})
+																		},
+																	},
 																},
 															}
 														}),
@@ -453,4 +564,27 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 	}
+}
+
+// runFooter summarizes a finished run: its terminal reason or error, then its published outputs.
+func runFooter(r protocol.WorkflowRun) string {
+	if r.FinishedAt == nil {
+		return ""
+	}
+	var parts []string
+	switch {
+	case r.TerminalReason != "":
+		parts = append(parts, r.TerminalReason)
+	case r.Error != "":
+		parts = append(parts, r.Error)
+	}
+	keys := make([]string, 0, len(r.Outputs))
+	for k := range r.Outputs {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		parts = append(parts, fmt.Sprintf("%s: %v", k, r.Outputs[k]))
+	}
+	return strings.Join(parts, " · ")
 }

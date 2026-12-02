@@ -1,0 +1,55 @@
+---
+name: kaji-advisor
+description: Spin up a single Kaji agent as an advisor for a second opinion on the current task. Use when the user says "advisor", "second opinion", "what does X think", or wants an outside take without delegating the work itself.
+user-invocable: true
+argument-hint: "[--profile <name>] <question or topic>"
+---
+
+# Kaji Advisor
+
+One agent reads the situation and gives a judgment. You decide what to do; the advisor does not drive the work.
+
+Use the user's request and the current conversation as input. Optional syntax: `[--profile <name>] <question or topic>`.
+
+## Prerequisites
+
+Read the **kaji** skill. Call `list_profiles` before choosing the advisor.
+
+## Picking the advisor
+
+1. The user named a profile (`--profile Reviewer`): use it.
+2. Otherwise choose the profile whose description fits the question: design and approach, audit and review, or research and root-cause analysis.
+3. Contrast helps. When several profiles fit, prefer a different provider family from your own so the second opinion is genuinely fresh.
+
+## The briefing
+
+The advisor has zero context. Make it self-contained:
+
+- The question, sharply.
+- What you have considered and what you have ruled out.
+- Relevant files by path (do not paste them; let the agent read).
+- An explicit ask: "give me a recommendation, with reasoning."
+
+End with the no-edits suffix:
+
+```
+This is analysis only. Do NOT edit, create, or delete any files. Do NOT write code.
+```
+
+## Forwarded skills
+
+If the request references another skill (`/review`, `/skill:review`, or `$review`), tell the advisor to run it:
+
+```
+Invoke the `<name>` skill against this task. Load it before doing anything else.
+```
+
+Pass the remaining arguments through as that skill's input.
+
+## Launch and synthesize
+
+Call `create_agent` with the briefing, then `wait_for_agent` with a generous `timeout_ms` (call it again if it times out). Read the response and give the user the advisor's verdict plus your recommendation.
+
+## Persistent advisor
+
+If the user wants ongoing input, keep the agent and use `send_agent_message` for follow-ups. Stop using it when the topic shifts and fresh context would serve better.

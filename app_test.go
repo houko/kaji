@@ -1947,3 +1947,72 @@ func TestKajiVoiceDictationVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("settings-voice")
 }
+
+func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
+	// Keep any skill installer reads and writes inside the test's own home directory.
+	t.Setenv("HOME", t.TempDir())
+	d, err := server.Start(server.Options{
+		HomeDir:    t.TempDir(),
+		ListenAddr: "127.0.0.1:0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	// Pin English so the captured screenshots do not depend on the host locale.
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, state.BootOptions{
+			DaemonURL:      d.WSURL(),
+			AutoStartLocal: false,
+		})
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
+		"kaji.language": `{"version":0,"value":"en"}`,
+	}))
+	app.WaitFor("id:welcome-screen", 3*time.Second)
+
+	app.Press("id:nav-workflows")
+	app.WaitFor("id:screen-workflows", 5*time.Second)
+	app.Press("id:workflow-gate-sample-btn")
+	app.WaitFor("id:workflow-yaml-editor", 3*time.Second)
+	app.Press("id:workflow-save-btn")
+	app.WaitFor("text:3 steps", 5*time.Second)
+
+	// A state-machine workflow: its run stops at a gate with labeled choices, a summary, and a note.
+	app.Press("id:workflow-machine-sample-btn")
+	app.WaitFor("id:workflow-yaml-editor", 3*time.Second)
+	app.Press("id:workflow-save-btn")
+	app.WaitFor("text:2 states", 5*time.Second)
+	app.Press("id:wf-run-release-review")
+	app.WaitFor("id:workflow-gate-card", 5*time.Second)
+	app.WaitFor("text:Tests: 128 passed", 5*time.Second)
+	app.WaitFor("text:Request changes", 3*time.Second)
+	app.Screenshot("after-workflows")
+	app.Type("id:wf-gate-note", "Looks good")
+	app.Press("id:wf-gate-choice-ship")
+	app.WaitFor("text:Released 1.4.0", 5*time.Second)
+	app.Screenshot("after-workflows-done")
+
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-profiles")
+	app.WaitFor("id:settings-bundled-skills", 3*time.Second)
+	app.ScrollIntoView("id:settings-bundled-skills")
+	app.WaitFor("text:Not installed", 5*time.Second)
+	app.WaitFor("id:skills-bundle-toggle-kaji-handoff", 3*time.Second)
+	app.Screenshot("after-settings-skills")
+
+	app.Press("id:skills-bundle-install")
+	app.WaitFor("text:Up to date", 5*time.Second)
+	if _, err := os.Stat(filepath.Join(os.Getenv("HOME"), ".claude", "skills", "kaji-handoff", "SKILL.md")); err != nil {
+		t.Fatalf("bundled skill not installed: %v", err)
+	}
+	app.Press("id:skills-bundle-toggle-kaji-plugin")
+	app.WaitFor("id:skills-bundle-confirm", 5*time.Second)
+	app.ScrollIntoView("id:settings-bundled-skills")
+	app.Screenshot("after-settings-skills-confirm")
+	app.Press("id:skills-bundle-confirm-remove")
+	app.WaitForGone("id:skills-bundle-confirm", 5*time.Second)
+	if _, err := os.Stat(filepath.Join(os.Getenv("HOME"), ".claude", "skills", "kaji-plugin")); !os.IsNotExist(err) {
+		t.Fatalf("deselected skill still installed: %v", err)
+	}
+}

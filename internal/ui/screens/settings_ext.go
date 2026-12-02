@@ -484,6 +484,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 		},
+		settingsBundledSkills(cx, app),
 		ui.FormSection{
 			TitleFunc: func() string { return locales.SkillsTitle(cx) },
 			Children: []core.Node{
