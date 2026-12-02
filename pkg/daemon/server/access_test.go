@@ -251,7 +251,8 @@ func TestPairingInvitationScopesAndRevocation(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	clients, err := owner.ListConnectedClients(ctx)
+	snap, err := owner.ListConnectedClients(ctx, true, false)
+	clients := snap.Sessions
 	if err != nil {
 		t.Fatal(err)
 	}

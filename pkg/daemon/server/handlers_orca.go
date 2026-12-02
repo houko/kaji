@@ -208,6 +208,9 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 	if d.handleForgeSessionRPC(ctx, client, sm) {
 		return true
 	}
+	if d.handleConnectedHostsRPC(ctx, client, sm) {
+		return true
+	}
 	return d.handleTerminalSessionRPC(ctx, client, sm)
 }
 

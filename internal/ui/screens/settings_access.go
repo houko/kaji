@@ -36,7 +36,8 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 			defer cancel()
-			cs, cerr := cl.ListConnectedClients(ctx)
+			snap, cerr := cl.ListConnectedClients(ctx, true, false)
+			cs := snap.Sessions
 			ds, derr := cl.ListPrincipals(ctx)
 			is, ierr := cl.ListInvitations(ctx)
 			app.Scope.Post(func() {

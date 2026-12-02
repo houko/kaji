@@ -6,12 +6,6 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// ListConnectedClients returns the daemon's live authenticated sessions (requires access.manage).
-func (c *Client) ListConnectedClients(ctx context.Context) ([]protocol.ConnectedClient, error) {
-	var out []protocol.ConnectedClient
-	return out, c.Call(ctx, protocol.MsgDaemonClientsListReq, nil, &out)
-}
-
 // ListPrincipals returns paired devices and their grants.
 func (c *Client) ListPrincipals(ctx context.Context) ([]protocol.AccessPrincipal, error) {
 	var out []protocol.AccessPrincipal

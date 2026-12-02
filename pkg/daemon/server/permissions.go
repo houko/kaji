@@ -171,6 +171,19 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgHubAddHostReq:   reqTunnelManage,
 	protocol.MsgHubRemoveReq:    reqTunnelManage,
 	protocol.MsgHubProbeReq:     reqTunnelManage,
+	// Routes act on a linked daemon with this daemon's link credential, so they need daemon.manage.
+	protocol.MsgHubUpdateHostReq:       reqTunnelManage,
+	protocol.MsgHubRouteOpenReq:        reqDaemonManage,
+	protocol.MsgHubRouteFrame:          reqDaemonManage,
+	protocol.MsgHubRouteCloseReq:       reqDaemonManage,
+	protocol.MsgHubRouteCallReq:        reqDaemonManage,
+	protocol.MsgTunnelProvidersReq:     reqTunnelRead,
+	protocol.MsgTunnelExposuresReq:     reqTunnelRead,
+	protocol.MsgTunnelExposureOpenReq:  reqTunnelManage,
+	protocol.MsgTunnelExposureCloseReq: reqTunnelManage,
+	protocol.MsgScriptTunnelOpenReq:    reqTunnelManage,
+	protocol.MsgScriptTunnelCloseReq:   reqTunnelManage,
+	protocol.MsgNetTunnelTicketReq:     reqTunnelManage,
 
 	// Directory sync, push, speech, browser
 	protocol.MsgDirSyncReq:          reqWorkspaceWrite,
@@ -255,6 +268,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgSessionEventsSetSubscriptionReq: reqNone,
 	protocol.MsgClientHeartbeat:                 reqWorkspaceRead,
 	protocol.MsgDaemonClientsListReq:            reqAccessManage,
+	protocol.MsgDaemonClientKickReq:             reqAccessManage,
 	protocol.MsgAccessPrincipalsListReq:         reqAccessManage,
 	protocol.MsgAccessPrincipalUpdateReq:        reqAccessManage,
 	protocol.MsgAccessPrincipalRevokeReq:        reqAccessManage,
@@ -282,6 +296,8 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgBrowserCommandEvent:         reqWorkspaceWrite,
 	protocol.MsgAgentAttentionEvent:         reqReadOrHub,
 	protocol.MsgTerminalAttentionEvent:      reqWorkspaceRead,
+	protocol.MsgHubHostsChanged:             reqDaemonRead,
+	protocol.MsgTunnelExposureChanged:       reqTunnelRead,
 	hookActivityEvent:                       reqWorkspaceRead,
 }
 

@@ -26,6 +26,11 @@ type Options struct {
 	RelayPublicKey string // base64 X25519 daemon public key to enable Noise NK E2EE over relay
 	// BroadcastDelivery keeps the daemon's legacy delivery, where every agent timeline and session event reaches this socket without subscriptions. One-shot CLI commands that follow an agent they are about to create use it so no early delta is missed.
 	BroadcastDelivery bool
+	RelayServerID     string // daemon serverId; when set with RelayPublicKey, the relay URL gets the v2 role=client&serverId= routing query
+	ClientName        string // optional display name reported in hello clientInfo
+	Platform          string // optional platform reported in hello clientInfo
+	// Dialer, when set, replaces the WebSocket dial (used for routed sessions through another daemon and for SSH-forwarded hosts).
+	Dialer func(ctx context.Context) (relay.Transport, error)
 }
 
 // EventHandlers receives asynchronous server push events.
@@ -52,6 +57,8 @@ type EventHandlers struct {
 	OnTerminalAttention func(protocol.TerminalAttentionEvent)
 	// OnWorkspaceSetupProgress receives workspace_setup_progress snapshots of worktree setup runs.
 	OnWorkspaceSetupProgress func(protocol.WorkspaceSetupProgress)
+	// OnEvent receives every push event that has no dedicated handler above.
+	OnEvent func(protocol.SessionMessage)
 }
 
 type pendingRPC struct {
@@ -81,6 +88,7 @@ type Client struct {
 	writeMu      sync.Mutex
 	owned        map[string]*ownedSubscription
 	diffSubs     checkoutDiffSubscriptions
+	routes       map[string]*RouteTransport
 }
 
 func New(opts Options, handlers EventHandlers) *Client {
@@ -106,25 +114,15 @@ func New(opts Options, handlers EventHandlers) *Client {
 // Connect dials the daemon WebSocket (upgrading to Noise NK E2EE when RelayPublicKey is set),
 // sends hello, and waits for status.server_info.
 func (c *Client) Connect(ctx context.Context) error {
-	conn, _, err := websocket.Dial(ctx, c.opts.URL, nil)
-	if err != nil {
-		return fmt.Errorf("dial %s: %w", c.opts.URL, err)
+	var transport relay.Transport
+	var err error
+	if c.opts.Dialer != nil {
+		transport, err = c.opts.Dialer(ctx)
+	} else {
+		transport, err = DialTransport(ctx, c.opts.URL, c.opts.RelayPublicKey, c.opts.RelayServerID)
 	}
-	conn.SetReadLimit(16 * 1024 * 1024)
-
-	var transport relay.Transport = relay.RawTransport{Conn: conn}
-	if c.opts.RelayPublicKey != "" {
-		pubKey, err := relay.DecodeKeyBase64(c.opts.RelayPublicKey)
-		if err != nil {
-			_ = conn.CloseNow()
-			return fmt.Errorf("decode relay public key: %w", err)
-		}
-		st, err := relay.HandshakeClient(ctx, conn, pubKey)
-		if err != nil {
-			_ = conn.CloseNow()
-			return fmt.Errorf("noise nk handshake: %w", err)
-		}
-		transport = st
+	if err != nil {
+		return err
 	}
 
 	runCtx, cancel := context.WithCancel(context.Background())
@@ -141,6 +139,7 @@ func (c *Client) Connect(ctx context.Context) error {
 		ProtocolVersion: protocol.ProtocolVersion,
 		AppVersion:      c.opts.AppVersion,
 		AuthToken:       c.opts.AuthToken,
+		ClientInfo:      c.helloClientInfo(),
 		Capabilities: &protocol.ClientCapabilities{
 			OwnedSubscriptions: !c.opts.BroadcastDelivery,
 			BinaryTerminal:     true,
@@ -229,7 +228,9 @@ func (c *Client) Close() error {
 		close(fs.ch)
 		delete(c.fileStreams, id)
 	}
+	routes := c.takeRoutesLocked()
 	c.mu.Unlock()
+	failRoutes(routes, errors.New("parent connection closed"))
 
 	for _, tc := range terms {
 		tc.closeLocal()
@@ -299,7 +300,9 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, infoCh
 				close(fs.ch)
 				delete(c.fileStreams, id)
 			}
+			routes := c.takeRoutesLocked()
 			c.mu.Unlock()
+			failRoutes(routes, err)
 			if wasConnected && c.handlers.OnDisconnect != nil {
 				c.handlers.OnDisconnect(err)
 			}
@@ -401,6 +404,8 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 	switch sm.Type {
 	case protocol.MsgCheckoutDiffUpdateEvent:
 		c.dispatchCheckoutDiffUpdate(sm.Data)
+	case protocol.MsgHubRouteFrame, protocol.MsgHubRouteClosed:
+		c.dispatchRoute(sm)
 	case protocol.MsgProjectUpdateEvent:
 		if c.handlers.OnProjectUpdate != nil {
 			var p protocol.Project
@@ -524,6 +529,10 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 			if json.Unmarshal(sm.Data, &ev) == nil {
 				c.handlers.OnFileUpdate(ev)
 			}
+		}
+	default:
+		if c.handlers.OnEvent != nil {
+			c.handlers.OnEvent(sm)
 		}
 	}
 }

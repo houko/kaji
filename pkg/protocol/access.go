@@ -132,19 +132,22 @@ func (a *SessionAccess) Allows(perm DaemonPermission) bool {
 	return a != nil && slices.Contains(a.Permissions, perm)
 }
 
-// ConnectedClient summarizes one live socket session for daemon.clients.list.
+// ConnectedClient summarizes one live socket session for daemon.clients.list and daemon.clients.changed (Paseo DaemonSessionSummary).
 type ConnectedClient struct {
 	SessionID        string             `json:"sessionId"`
 	ClientID         string             `json:"clientId,omitempty"`
+	Name             string             `json:"name,omitempty"`
+	Platform         string             `json:"platform,omitempty"`
 	ClientType       ClientType         `json:"clientType,omitempty"`
 	AppVersion       string             `json:"appVersion,omitempty"`
 	PrincipalID      string             `json:"principalId"`
 	PrincipalName    string             `json:"principalName,omitempty"`
-	Transport        string             `json:"transport"` // "local", "direct", or "relay"
+	Transport        string             `json:"transport"` // SessionTransport*: "local", "direct", "tailscale", "relay", or "via"
 	RemoteAddr       string             `json:"remoteAddr,omitempty"`
 	Permissions      []DaemonPermission `json:"permissions"`
 	ConnectedAt      time.Time          `json:"connectedAt"`
 	IsCurrentSession bool               `json:"isCurrentSession"`
+	ViaHostLink      bool               `json:"viaHostLink,omitempty"`
 }
 
 // AccessPrincipal is a durable identity created by redeeming a pairing invitation.
