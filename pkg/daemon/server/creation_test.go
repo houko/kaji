@@ -4,6 +4,7 @@ package server_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -211,4 +212,34 @@ func phaseStrings(ps []protocol.CreationPhase) []string {
 		out[i] = string(p)
 	}
 	return out
+}
+
+func TestClientReportsConnectionLostForResend(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cl := connectTestClient(t, ctx, d, client.EventHandlers{})
+	// A permission prompt keeps the turn running, so the wait is still pending when the daemon goes away.
+	ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo"}, Prompt: "Run shell verification with permission"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := cl.WaitForFinish(ctx, ag.ID, 15000)
+		errCh <- err
+	}()
+	time.Sleep(200 * time.Millisecond)
+	d.Close()
+	select {
+	case err := <-errCh:
+		if !errors.Is(err, client.ErrConnectionLost) {
+			t.Fatalf("expected ErrConnectionLost, got %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("pending call never failed after the daemon closed")
+	}
 }
