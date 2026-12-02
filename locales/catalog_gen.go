@@ -451,6 +451,13 @@ const (
 	textGitIssuesEmpty
 	textGitIssueStartWorktree
 	textGitChecksSendAgent
+	textSettingsAgentTools
+	textSettingsKajiTools
+	textSettingsKajiToolsDesc
+	textSettingsToolGroupOrchestration
+	textSettingsToolGroupOrchestrationDesc
+	textSettingsToolGroupSchedules
+	textSettingsToolGroupBrowser
 	numTexts
 )
 
@@ -844,6 +851,13 @@ var keyOfText = [numTexts]string{
 	"gitIssuesEmpty",
 	"gitIssueStartWorktree",
 	"gitChecksSendAgent",
+	"settingsAgentTools",
+	"settingsKajiTools",
+	"settingsKajiToolsDesc",
+	"settingsToolGroupOrchestration",
+	"settingsToolGroupOrchestrationDesc",
+	"settingsToolGroupSchedules",
+	"settingsToolGroupBrowser",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1234,7 +1248,14 @@ var textsEn = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"No open GitHub issues loaded (requires gh CLI in a GitHub repo)"+
 	"Start Worktree"+
-	"Send Failing Checks to Agent",
+	"Send Failing Checks to Agent"+
+	"Agent tools"+
+	"Kaji tools for agents"+
+	"Agents launched by Kaji can create subagents and manage workspaces, terminals and schedules. Takes effect on the next turn."+
+	"Orchestration"+
+	"Agents, workspaces, scripts, terminals and providers"+
+	"Schedules"+
+	"Browser",
 	[]uint16{
 		4,
 		7,
@@ -1623,6 +1644,13 @@ var textsEn = i18n.NewTexts(""+
 		63,
 		14,
 		28,
+		11,
+		21,
+		123,
+		13,
+		52,
+		9,
+		7,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2013,7 +2041,14 @@ var textsJa = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"GitHub Issue が読み込まれていません（GitHub リポジトリと gh CLI が必要です）"+
 	"Worktree 作成"+
-	"失敗チェックをエージェントに送信",
+	"失敗チェックをエージェントに送信"+
+	"エージェントツール"+
+	"エージェントに Kaji ツールを提供"+
+	"Kaji が起動したエージェントがサブエージェントを作成し、ワークスペース・ターミナル・スケジュールを管理できます。次のターンから反映されます。"+
+	"オーケストレーション"+
+	"エージェント、ワークスペース、スクリプト、ターミナル、プロバイダー"+
+	"スケジュール"+
+	"ブラウザー",
 	[]uint16{
 		4,
 		9,
@@ -2402,6 +2437,13 @@ var textsJa = i18n.NewTexts(""+
 		100,
 		15,
 		48,
+		27,
+		45,
+		206,
+		30,
+		99,
+		18,
+		15,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -2792,7 +2834,14 @@ var textsZhHans = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"暂无已加载的 GitHub Issues（需在 GitHub 仓库中安装 gh CLI）"+
 	"创建 Worktree"+
-	"将失败检查交给智能体修复",
+	"将失败检查交给智能体修复"+
+	"智能体工具"+
+	"为智能体提供 Kaji 工具"+
+	"由 Kaji 启动的智能体可以创建子智能体，并管理工作区、终端和定时任务。下一轮对话起生效。"+
+	"编排"+
+	"智能体、工作区、脚本、终端和提供商"+
+	"定时任务"+
+	"浏览器",
 	[]uint16{
 		4,
 		12,
@@ -3181,6 +3230,13 @@ var textsZhHans = i18n.NewTexts(""+
 		74,
 		15,
 		36,
+		15,
+		30,
+		126,
+		6,
+		51,
+		12,
+		9,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -6078,3 +6134,64 @@ func GitChecksSendAgent(cx *core.Scope) string { return For(cx).GitChecksSendAge
 
 // GitChecksSendAgent is the package's GitChecksSendAgent in the language of msgs.
 func (msgs Messages) GitChecksSendAgent() string { return msgs.text(textGitChecksSendAgent) }
+
+// SettingsAgentTools says "Agent tools"
+// in the language the app shows under cx.
+func SettingsAgentTools(cx *core.Scope) string { return For(cx).SettingsAgentTools() }
+
+// SettingsAgentTools is the package's SettingsAgentTools in the language of msgs.
+func (msgs Messages) SettingsAgentTools() string { return msgs.text(textSettingsAgentTools) }
+
+// SettingsKajiTools says "Kaji tools for agents"
+// in the language the app shows under cx.
+func SettingsKajiTools(cx *core.Scope) string { return For(cx).SettingsKajiTools() }
+
+// SettingsKajiTools is the package's SettingsKajiTools in the language of msgs.
+func (msgs Messages) SettingsKajiTools() string { return msgs.text(textSettingsKajiTools) }
+
+// SettingsKajiToolsDesc says "Agents launched by Kaji can create subagents and manage workspaces, terminals and schedules. Takes effect on the next turn."
+// in the language the app shows under cx.
+func SettingsKajiToolsDesc(cx *core.Scope) string { return For(cx).SettingsKajiToolsDesc() }
+
+// SettingsKajiToolsDesc is the package's SettingsKajiToolsDesc in the language of msgs.
+func (msgs Messages) SettingsKajiToolsDesc() string { return msgs.text(textSettingsKajiToolsDesc) }
+
+// SettingsToolGroupOrchestration says "Orchestration"
+// in the language the app shows under cx.
+func SettingsToolGroupOrchestration(cx *core.Scope) string {
+	return For(cx).SettingsToolGroupOrchestration()
+}
+
+// SettingsToolGroupOrchestration is the package's SettingsToolGroupOrchestration in the language of msgs.
+func (msgs Messages) SettingsToolGroupOrchestration() string {
+	return msgs.text(textSettingsToolGroupOrchestration)
+}
+
+// SettingsToolGroupOrchestrationDesc says "Agents, workspaces, scripts, terminals and providers"
+// in the language the app shows under cx.
+func SettingsToolGroupOrchestrationDesc(cx *core.Scope) string {
+	return For(cx).SettingsToolGroupOrchestrationDesc()
+}
+
+// SettingsToolGroupOrchestrationDesc is the package's SettingsToolGroupOrchestrationDesc in the language of msgs.
+func (msgs Messages) SettingsToolGroupOrchestrationDesc() string {
+	return msgs.text(textSettingsToolGroupOrchestrationDesc)
+}
+
+// SettingsToolGroupSchedules says "Schedules"
+// in the language the app shows under cx.
+func SettingsToolGroupSchedules(cx *core.Scope) string { return For(cx).SettingsToolGroupSchedules() }
+
+// SettingsToolGroupSchedules is the package's SettingsToolGroupSchedules in the language of msgs.
+func (msgs Messages) SettingsToolGroupSchedules() string {
+	return msgs.text(textSettingsToolGroupSchedules)
+}
+
+// SettingsToolGroupBrowser says "Browser"
+// in the language the app shows under cx.
+func SettingsToolGroupBrowser(cx *core.Scope) string { return For(cx).SettingsToolGroupBrowser() }
+
+// SettingsToolGroupBrowser is the package's SettingsToolGroupBrowser in the language of msgs.
+func (msgs Messages) SettingsToolGroupBrowser() string {
+	return msgs.text(textSettingsToolGroupBrowser)
+}

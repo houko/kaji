@@ -407,6 +407,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 		},
+		settingsAgentTools(cx, app),
 		ui.FormSection{
 			TitleFunc: func() string { return locales.DirSyncTitle(cx) },
 			Children: []core.Node{
