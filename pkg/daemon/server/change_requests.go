@@ -244,6 +244,14 @@ func (d *Daemon) createWorkspaceWorktree(ctx context.Context, repoRoot string, r
 	if wreq.Branch == "" && req.CheckoutSource == nil && !checkoutBranch {
 		wreq.Branch = git.AutoBranchName(nonEmptyStr(req.Title, req.InitialPrompt))
 	}
+	if (wreq.Action == "" || wreq.Action == protocol.WorktreeActionBranchOff) && wreq.CheckoutSource == nil && strings.TrimSpace(wreq.RefName) == "" && req.PRNumber <= 0 {
+		// A plain branch-off goes through the plugin worktree lifecycle (worktree.create.before/after, worktree managers), which also applies worktree-include and the legacy onWorktreeCreate hook.
+		wtDir, branch, err := d.createWorktreeWithPlugins(ctx, repoRoot, wreq.Branch, baseBranch, wreq.TargetDir)
+		if err != nil {
+			return protocol.WorktreeCreateResult{}, err
+		}
+		return protocol.WorktreeCreateResult{Path: wtDir, Branch: branch, BaseBranch: baseBranch}, nil
+	}
 	res, err := d.git.CreateWorktreeFromRequest(ctx, wreq)
 	if err != nil {
 		return res, err

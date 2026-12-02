@@ -155,6 +155,65 @@ func (m *Manager) SyncProviders(reg *providers.Registry, cfg protocol.DaemonConf
 			reg.Unregister(bp.spec.ID)
 		}
 	}
+	m.syncProcessProviders(reg, cfg)
+}
+
+// syncProcessProviders registers ACP providers contributed by running plugin processes and unregisters ones whose plugin stopped. A built-in provider ID is never shadowed.
+func (m *Manager) syncProcessProviders(reg *providers.Registry, cfg protocol.DaemonConfig) {
+	builtinIDs := map[string]bool{}
+	for _, id := range reg.IDs() {
+		if !m.isPluginProvider(id) {
+			builtinIDs[id] = true
+		}
+	}
+	next := map[string]bool{}
+	for pluginID, contrib := range m.ProcessContributions() {
+		p, ok := m.get(pluginID)
+		if !ok {
+			continue
+		}
+		for _, pc := range contrib.Providers {
+			if pc.ID == "" || len(pc.Command) == 0 || builtinIDs[pc.ID] || next[pc.ID] {
+				continue
+			}
+			argv, err := resolvePluginCommand(p.Path, pc.Command)
+			if err != nil {
+				m.logRing(pluginID).add("stderr", "provider "+pc.ID+": "+err.Error())
+				continue
+			}
+			spec := providers.ACPProviderSpec{
+				ID:           pc.ID,
+				Label:        nonEmpty(pc.Label, pc.ID),
+				Description:  pc.Description,
+				Command:      argv[0],
+				Args:         argv[1:],
+				Env:          pc.Env,
+				DocsURL:      pc.DocsURL,
+				Source:       "plugin",
+				ForceJSONRPC: true,
+			}
+			for _, md := range pc.Models {
+				spec.Models = append(spec.Models, protocol.AgentModelDefinition{Provider: pc.ID, ID: md.ID, Label: nonEmpty(md.Label, md.ID), IsDefault: md.IsDefault, IsSelectable: true})
+			}
+			reg.Register(providers.NewACPProvider(spec, cfg.Providers[pc.ID]))
+			next[pc.ID] = true
+		}
+	}
+	m.mu.Lock()
+	prev := m.providerIDs
+	m.providerIDs = next
+	m.mu.Unlock()
+	for id := range prev {
+		if !next[id] {
+			reg.Unregister(id)
+		}
+	}
+}
+
+func (m *Manager) isPluginProvider(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.providerIDs[id]
 }
 
 // IsEnabled checks whether a plugin ID is currently enabled.
@@ -165,7 +224,7 @@ func (m *Manager) IsEnabled(id string) bool {
 	}
 	for _, p := range list {
 		if p.ID == id {
-			return p.Enabled
+			return m.active(p)
 		}
 	}
 	return false

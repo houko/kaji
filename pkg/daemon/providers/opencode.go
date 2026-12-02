@@ -90,8 +90,8 @@ func (o *OpenCodeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsh
 }
 
 func (o *OpenCodeProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
-	// 1. Prefer external OPENCODE_SERVER_URL or managed `opencode serve` persistent server.
-	if strings.ToLower(strings.TrimSpace(os.Getenv("KAJI_OPENCODE_TRANSPORT"))) != "cli" {
+	// 1. Prefer external OPENCODE_SERVER_URL or managed `opencode serve` persistent server. A turn with plugin launch env or wrap gets its own CLI process instead of the shared server.
+	if strings.ToLower(strings.TrimSpace(os.Getenv("KAJI_OPENCODE_TRANSPORT"))) != "cli" && !usesPluginLaunch(req) {
 		if baseURL, err := o.ensureServer(ctx, req.Launch); err == nil && baseURL != "" {
 			res, fallback, err := o.runServeTurn(ctx, baseURL, req, sink)
 			if !fallback {
@@ -608,6 +608,7 @@ func (o *OpenCodeProvider) runCLITurn(ctx context.Context, bin string, prefix []
 	var stderrBuf strings.Builder
 	cmd.Stderr = &stderrBuf
 
+	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, fmt.Errorf("start opencode: %w", err)
 	}

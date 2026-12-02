@@ -59,6 +59,11 @@ type EventHandlers struct {
 	OnWorkspaceSetupProgress func(protocol.WorkspaceSetupProgress)
 	// OnEvent receives every push event that has no dedicated handler above.
 	OnEvent func(protocol.SessionMessage)
+	// Plugin runtime events
+	OnPluginNotification func(protocol.PluginNotification)
+	OnPluginRPCEvent     func(protocol.PluginRPCEventPayload)
+	OnPluginRPCClosed    func(protocol.PluginRPCClosedPayload)
+	OnPluginsChanged     func([]protocol.PluginManifest)
 }
 
 type pendingRPC struct {
@@ -530,6 +535,8 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 				c.handlers.OnFileUpdate(ev)
 			}
 		}
+	case protocol.MsgPluginNotificationEvent, protocol.MsgPluginRPCEvent, protocol.MsgPluginRPCClosedEvent, protocol.MsgPluginListChangedEvent:
+		c.dispatchPluginEvent(sm)
 	default:
 		if c.handlers.OnEvent != nil {
 			c.handlers.OnEvent(sm)

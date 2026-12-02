@@ -523,7 +523,7 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 		// Removing the directory is the point of no return, as in Paseo: cancelling it midway would leave a half-deleted checkout that undo then treats as intact. Undo waits for it and recreates the worktree instead.
 		rmCtx, rmCancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer rmCancel()
-		if err := d.git.RemoveWorktree(rmCtx, proj.Path, ws.Cwd, force); err != nil {
+		if err := d.removeWorktreeWithPlugins(rmCtx, proj.Path, ws.Cwd, force); err != nil {
 			return
 		}
 		// Re-announce the workspace so clients re-inspect recovery now that the directory is gone.

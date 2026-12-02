@@ -215,6 +215,7 @@ func Start(opts Options) (*Daemon, error) {
 		return nil, err
 	}
 	d.agents = am
+	d.initPluginRuntime()
 	d.workflows = workflows.NewEngine(st, am, func(run protocol.WorkflowRun) {
 		d.broadcastSessionEvent(protocol.MsgWorkflowUpdateEvent, run)
 	})
@@ -319,6 +320,7 @@ func Start(opts Options) (*Daemon, error) {
 	mux.HandleFunc(terminalActivityPath, d.handleTerminalActivity)
 	d.setupTerminalActivity()
 	mux.Handle("/mcp/agents", d.agentMCPHandler())
+	mux.Handle(plugins.ToolsPathPrefix, d.plugins.ToolsHandler())
 	if opts.WebUIHandler != nil {
 		mux.Handle("/", opts.WebUIHandler)
 	} else {
@@ -347,6 +349,7 @@ func Start(opts Options) (*Daemon, error) {
 	go func() {
 		_ = d.httpServer.Serve(ln)
 	}()
+	d.startPluginRuntime()
 	d.logger().Info("daemon listening", "addr", d.listenAddr, "serverId", cfgMgr.ServerID())
 	return d, nil
 }
@@ -392,6 +395,9 @@ func (d *Daemon) Close() {
 		d.tunnels.CloseAll()
 	}
 	d.files.Close()
+	if d.plugins != nil {
+		d.plugins.Close()
+	}
 	if d.watcher != nil {
 		d.watcher.Close()
 	}
@@ -525,6 +531,7 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		d.mu.Lock()
 		delete(d.clients, client.id)
 		d.mu.Unlock()
+		d.plugins.ReleaseOwner(client.id)
 		client.close()
 		d.closeClientRoutes(client)
 		d.notifyClientsChanged()
@@ -1047,6 +1054,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			return
 		}
 		saved, err := d.archiveWorkspace(ws, req.RemoveWorktree, req.Force)
+		if err == nil {
+			d.plugins.Notify(plugins.HookWorkspaceArchiveAfter, saved.Cwd, map[string]any{"workspace": hookWorkspace(saved)})
+		}
 		d.sendSessionReply(client, protocol.MsgArchiveWorkspaceResp, sm.RequestID, saved, err)
 
 	case protocol.MsgUndoArchiveReq:
@@ -1498,6 +1508,11 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			}
 			profile.Env = merged
 		}
+		profile, err := d.applyTerminalCreateHook(ctx, req, profile)
+		if err != nil {
+			d.sendSessionReply(client, protocol.MsgTerminalCreateResp, sm.RequestID, nil, err)
+			return
+		}
 		info, err := d.terminals.Create(req, profile)
 		d.sendSessionReply(client, protocol.MsgTerminalCreateResp, sm.RequestID, info, err)
 
@@ -1683,6 +1698,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if err == nil {
 			d.replaceProviders(saved)
 			d.restartRelayConnector()
+			d.plugins.SetGlobalEnabled(saved.PluginsEnabled)
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, saved, err)
 
@@ -1695,6 +1711,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if err == nil {
 			d.replaceProviders(cfg)
 			d.restartRelayConnector()
+			d.plugins.SetGlobalEnabled(cfg.PluginsEnabled)
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, cfg, err)
 
@@ -1858,6 +1875,7 @@ func (d *Daemon) provisionWorkspace(ctx context.Context, req protocol.CreateWork
 		return protocol.Workspace{}, err
 	}
 	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, savedWS)
+	d.plugins.Notify(plugins.HookWorkspaceCreateAfter, savedWS.Cwd, map[string]any{"workspace": hookWorkspace(savedWS)})
 	if req.InitialAgent != nil || strings.TrimSpace(req.InitialPrompt) != "" {
 		cfg := protocol.AgentConfig{Provider: "demo"}
 		if req.InitialAgent != nil {

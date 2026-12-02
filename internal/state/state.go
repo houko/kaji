@@ -129,6 +129,7 @@ type AppState struct {
 
 	// Preferences (persisted via NSGo Storage)
 	AppearancePref  *core.Persisted[string] // "system" | "light" | "dark"
+	PluginTheme     *core.Persisted[string] // "" | "<pluginId>/<themeId>"
 	LanguagePref    *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
 	InterfaceSize   *core.Persisted[int]
 	CodeSize        *core.Persisted[int]
@@ -428,6 +429,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ContextWindowOpen:    core.NewSignal(cx, false),
 		DiagnosticsOpen:      core.NewSignal(cx, false),
 		ChatFindIndex:        core.NewSignal(cx, 0),
+		PluginTheme:          core.NewPersisted(cx, "kaji.pluginTheme", "", core.PersistOptions{}),
 		RenameWorkspaceID:    core.NewSignal(cx, ""),
 		ArchiveWorkspaceID:   core.NewSignal(cx, ""),
 		EditingProjectID:     core.NewSignal(cx, ""),
@@ -692,6 +694,12 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				s.onTerminalAttention(ev)
 				s.handleTerminalAttention(ev)
 			})
+		},
+		OnPluginsChanged: func(list []protocol.PluginManifest) {
+			s.Scope.Post(func() { s.Plugins.Set(list) })
+		},
+		OnPluginNotification: func(n protocol.PluginNotification) {
+			s.Scope.Post(func() { s.Toasts.Show(ui.ToastContent{Title: n.Title, Description: n.Body}) })
 		},
 		OnDisconnect: func(err error) {
 			s.Scope.Post(func() {

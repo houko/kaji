@@ -128,6 +128,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	var stderrBuf strings.Builder
 	cmd.Stderr = &stderrBuf
 
+	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, true, err
 	}
@@ -826,6 +827,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 	}
 	var stderrBuf strings.Builder
 	cmd.Stderr = &stderrBuf
+	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, fmt.Errorf("start codex: %w", err)
 	}

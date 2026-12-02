@@ -83,6 +83,9 @@ type Manager struct {
 	exposures map[string]*exposure
 	binPath   map[string]string
 	onChange  func(protocol.TunnelExposure)
+
+	extOnce  sync.Once
+	external *externalState
 }
 
 func NewManager() *Manager {
@@ -403,6 +406,7 @@ func (m *Manager) CloseMatching(prefix string) {
 
 func (m *Manager) CloseAll() {
 	m.CloseMatching("")
+	m.closeExternals()
 }
 
 // --- Daemon tunnel API (one exposure of the daemon itself per provider) ---
@@ -425,12 +429,18 @@ func (m *Manager) Status() []protocol.TunnelStatus {
 		}
 		out = append(out, st)
 	}
-	return out
+	return append(out, m.externalStatus()...)
 }
 
 // Start exposes the daemon (localAddr such as "http://127.0.0.1:6767") through provider.
 func (m *Manager) Start(provider, localAddr string) (protocol.TunnelStatus, error) {
 	provider = normalizeProvider(provider)
+	if p := m.findExternal(provider); p != nil && provider != "cloudflared" && provider != "tailscale" {
+		if !strings.HasPrefix(localAddr, "http://") && !strings.HasPrefix(localAddr, "https://") {
+			localAddr = "http://" + localAddr
+		}
+		return m.startExternal(p, localAddr)
+	}
 	if provider != "cloudflared" && provider != "tailscale" {
 		return protocol.TunnelStatus{}, fmt.Errorf("unsupported tunnel provider %q (use cloudflared or tailscale)", provider)
 	}
@@ -464,6 +474,9 @@ func (m *Manager) Start(provider, localAddr string) (protocol.TunnelStatus, erro
 
 // Stop terminates the daemon exposure of provider.
 func (m *Manager) Stop(provider string) error {
+	if m.stopExternal(normalizeProvider(provider)) {
+		return nil
+	}
 	if !m.Close(daemonExposureID(normalizeProvider(provider))) {
 		return errors.New("tunnel not running")
 	}
