@@ -721,6 +721,10 @@ func settingsShortcuts(cx *core.Scope) core.Node {
 
 func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, title func() string, trailing core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
+	isCompact := core.NewMemo(cx, func() bool {
+		w := cx.Env().Window().Width
+		return w > 0 && w < theme.CompactBreakpoint
+	})
 	var right []core.Node
 	if trailing != nil {
 		right = append(right, trailing)
@@ -731,8 +735,9 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 			Direction:      core.Row,
 			AlignItems:     core.AlignCenter,
 			JustifyContent: core.JustifySpaceBetween,
-			Padding:        core.Symmetric(10, 16),
+			Padding:        core.Symmetric(8, 12),
 			Borders:        core.Edges{Bottom: 1},
+			Gap:            8,
 			FlexShrink:     core.NoShrink,
 		},
 		StyleFunc: func() core.Style {
@@ -740,20 +745,37 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 		},
 		Children: []core.Node{
 			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 				Children: []core.Node{
 					ui.IconButton{
-						Icon:      lucide.PanelLeft,
-						Size:      28,
+						TestID: "btn-toggle-sidebar",
+						Icon: func() *core.SVG {
+							if isCompact.Get() {
+								return lucide.Menu()
+							}
+							return lucide.PanelLeft()
+						},
+						Size:      30,
 						LabelFunc: func() string { return locales.SidebarToggle(cx) },
-						OnPress:   func() { app.SidebarOpen.Update(func(v bool) bool { return !v }) },
+						OnPress: func() {
+							if isCompact.Get() {
+								app.SidebarOpen.Set(true)
+								return
+							}
+							app.SidebarOpen.Update(func(v bool) bool { return !v })
+						},
 					},
 					ui.Icon(icon, 16, colors.Muted),
-					ui.Textf(title, 14, ui.Regular, colors.Text),
+					core.Text{
+						ContentFunc: title,
+						MaxLines:    1,
+						Style:       core.Style{FontSize: 14, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)},
+						StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+					},
 				},
 			},
 			core.View{
-				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 				Children: right,
 			},
 		},

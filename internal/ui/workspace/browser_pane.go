@@ -446,6 +446,7 @@ return 'design-mode-disabled';
 				Style: core.Style{
 					Direction:  core.Row,
 					AlignItems: core.AlignCenter,
+					Wrap:       core.Wrap,
 					Gap:        6,
 					Padding:    core.Symmetric(6, 10),
 					Borders:    core.Edges{Bottom: 1},
@@ -474,7 +475,7 @@ return 'design-mode-disabled';
 						OnPress:   func() { webRef.Reload() },
 					},
 					core.View{
-						Style: core.Style{FlexGrow: 1},
+						Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(140)},
 						Children: []core.Node{
 							ui.Input{
 								TestID:          "browser-url-input",

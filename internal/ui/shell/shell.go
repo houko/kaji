@@ -49,13 +49,14 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		return w > 0 && w < theme.CompactBreakpoint
 	})
 
-	// Close sidebar by default when shrinking into compact phone layout.
+	// Close sidebar by default and default Diff to Unified when shrinking into compact phone layout.
 	cx.Effect(func() {
 		compact := isCompact.Get()
 		cx.Untrack(func() {
 			if compact {
 				app.SidebarOpen.Set(false)
 				app.ExplorerOpen.Set(false)
+				app.DiffUnified.Set(true)
 			}
 		})
 	})
@@ -297,7 +298,20 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		TestID: "kaji-root",
 		Style:  core.Style{FlexGrow: 1, Direction: core.Row, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Surface()}
+			sa := cx.Env().SafeArea()
+			bottom := sa.Bottom
+			if kb := cx.Env().KeyboardHeight(); kb > bottom {
+				bottom = kb
+			}
+			return core.Style{
+				Background: colors.Surface(),
+				Padding: core.Edges{
+					Top:    sa.Top,
+					Right:  sa.Right,
+					Bottom: bottom,
+					Left:   sa.Left,
+				},
+			}
 		},
 		Children: []core.Node{
 			// Wide pinned Left Sidebar
