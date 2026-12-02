@@ -14,3 +14,6 @@ func (h *Handle) WSURL() string { return "" }
 func (h *Handle) Addr() string  { return "" }
 func (h *Handle) Close()        {}
 func Supported() bool           { return false }
+
+func Running(homeDir string) string                 { return "" }
+func LocalCredential(homeDir, target string) string { return "" }

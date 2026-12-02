@@ -1,0 +1,352 @@
+package screens
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/locales"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// settingsAccess lists connected sessions and paired devices, and issues scoped single-use pairing invitations (Paseo's principals, grants and pairing invitations).
+func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	clients := core.NewSignalFunc(cx, []protocol.ConnectedClient(nil), nil)
+	devices := core.NewSignalFunc(cx, []protocol.AccessPrincipal(nil), nil)
+	invites := core.NewSignalFunc(cx, []protocol.PairingInvitation(nil), nil)
+	preset := core.NewSignal(cx, protocol.PresetOperator)
+	created := core.NewSignal(cx, (*protocol.CreateInvitationResponse)(nil))
+	creating := core.NewSignal(cx, false)
+
+	canManage := func() bool {
+		return app.ServerInfo.Get().Access.Allows(protocol.PermAccessManage)
+	}
+
+	reload := func() {
+		cl := app.Client()
+		if cl == nil {
+			return
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			defer cancel()
+			cs, cerr := cl.ListConnectedClients(ctx)
+			ds, derr := cl.ListPrincipals(ctx)
+			is, ierr := cl.ListInvitations(ctx)
+			app.Scope.Post(func() {
+				if cerr == nil {
+					clients.Set(cs)
+				}
+				if derr == nil {
+					devices.Set(ds)
+				}
+				if ierr == nil {
+					invites.Set(is)
+					// Drop the shown link once its invitation was redeemed or expired.
+					if res := created.GetUntracked(); res != nil && !slices.ContainsFunc(is, func(inv protocol.PairingInvitation) bool { return inv.ID == res.Invitation.ID }) {
+						created.Set(nil)
+					}
+				}
+			})
+		}()
+	}
+
+	run := func(fn func(ctx context.Context) error) {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			defer cancel()
+			if err := fn(ctx); err != nil {
+				app.Scope.Post(func() { app.NotifyError(err.Error()) })
+				return
+			}
+			reload()
+		}()
+	}
+
+	createInvite := func() {
+		cl := app.Client()
+		if cl == nil || creating.GetUntracked() {
+			return
+		}
+		creating.Set(true)
+		p := preset.GetUntracked()
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			defer cancel()
+			res, err := cl.CreateInvitation(ctx, protocol.CreateInvitationRequest{Preset: p})
+			app.Scope.Post(func() {
+				creating.Set(false)
+				if err != nil {
+					app.NotifyError(err.Error())
+					return
+				}
+				created.Set(&res)
+			})
+			reload()
+		}()
+	}
+
+	reload()
+
+	presetLabel := func(perms []protocol.DaemonPermission) string {
+		switch protocol.PresetFor(perms) {
+		case protocol.PresetOwner:
+			return locales.AccessPresetOwner(cx)
+		case protocol.PresetOperator:
+			return locales.AccessPresetOperator(cx)
+		case protocol.PresetViewer:
+			return locales.AccessPresetViewer(cx)
+		}
+		return locales.AccessPresetCustom(cx)
+	}
+	clientTypeLabel := func(t protocol.ClientType) string {
+		switch t {
+		case protocol.ClientMobile:
+			return locales.AccessClientMobile(cx)
+		case protocol.ClientBrowser:
+			return locales.AccessClientBrowser(cx)
+		case protocol.ClientCLI:
+			return locales.AccessClientCLI(cx)
+		case protocol.ClientMCP:
+			return locales.AccessClientMCP(cx)
+		}
+		return locales.AccessClientDesktop(cx)
+	}
+	transportLabel := func(t string) string {
+		switch t {
+		case "local":
+			return locales.AccessTransportLocal(cx)
+		case "relay":
+			return locales.AccessTransportRelay(cx)
+		}
+		return locales.AccessTransportDirect(cx)
+	}
+
+	presetRow := func(p protocol.AccessPreset, title, detail func() string) core.Node {
+		return ui.FormRow{
+			TestID:     "access-preset-" + string(p),
+			TitleFunc:  title,
+			DetailFunc: detail,
+			OnPress:    func() { preset.Set(p) },
+			Control: core.Show{
+				When: func() bool { return preset.Get() == p },
+				Then: func(cx *core.Scope) core.Node { return ui.Icon(lucide.Check, 15, ui.Inherited) },
+			},
+		}
+	}
+
+	return core.Show{
+		When: canManage,
+		Else: func(cx *core.Scope) core.Node {
+			return ui.FormSection{
+				TitleFunc: func() string { return locales.SettingsAccess(cx) },
+				Children: []core.Node{
+					ui.FormRow{TitleFunc: func() string { return locales.AccessNotAllowed(cx) }, Icon: lucide.Shield},
+				},
+			}
+		},
+		Then: func(cx *core.Scope) core.Node {
+			return core.Group{
+				ui.FormSection{
+					TestID:    "access-clients",
+					TitleFunc: func() string { return locales.AccessClientsTitle(cx) },
+					Children: []core.Node{
+						core.Each(clients.Get, func(c protocol.ConnectedClient) string { return c.SessionID },
+							func(cx *core.Scope, item func() protocol.ConnectedClient, _ func() int) core.Node {
+								c := item()
+								title := c.PrincipalName
+								if title == "" {
+									title = clientTypeLabel(c.ClientType)
+								}
+								parts := []string{transportLabel(c.Transport)}
+								if c.RemoteAddr != "" && c.Transport != "local" {
+									parts = append(parts, c.RemoteAddr)
+								}
+								parts = append(parts, presetLabel(c.Permissions))
+								testID := "access-client-" + c.SessionID
+								if c.IsCurrentSession {
+									testID = "access-client-current"
+								}
+								return ui.FormRow{
+									TestID: testID,
+									Icon:   clientIcon(c.ClientType),
+									Title:  title,
+									Detail: strings.Join(parts, " · "),
+									Control: core.Show{
+										When: func() bool { return c.IsCurrentSession },
+										Then: func(cx *core.Scope) core.Node {
+											return ui.Badge{TextFunc: func() string { return locales.AccessThisSession(cx) }}
+										},
+									},
+								}
+							}),
+					},
+				},
+				ui.FormSection{
+					TestID:    "access-devices",
+					TitleFunc: func() string { return locales.AccessDevicesTitle(cx) },
+					Children: []core.Node{
+						core.Show{
+							When: func() bool { return len(devices.Get()) == 0 },
+							Then: func(cx *core.Scope) core.Node {
+								return ui.FormRow{
+									TitleFunc:  func() string { return locales.AccessNoDevices(cx) },
+									TitleStyle: core.Style{Color: colors.Muted()},
+								}
+							},
+						},
+						core.Each(devices.Get, func(p protocol.AccessPrincipal) string { return p.ID },
+							func(cx *core.Scope, item func() protocol.AccessPrincipal, _ func() int) core.Node {
+								p := item()
+								name := p.Name
+								if name == "" {
+									name = p.ID
+								}
+								status := locales.AccessOffline(cx)
+								if p.Online {
+									status = locales.AccessOnline(cx)
+								}
+								return ui.FormRow{
+									TestID: "access-device-" + p.ID,
+									Icon:   clientIcon(p.ClientType),
+									Title:  name,
+									Detail: presetLabel(p.Permissions) + " · " + status,
+									Control: ui.IconButton{
+										Icon:      lucide.UserX,
+										Size:      24,
+										LabelFunc: func() string { return locales.AccessRevoke(cx) },
+										OnPress: func() {
+											cl := app.Client()
+											if cl == nil {
+												return
+											}
+											run(func(ctx context.Context) error { return cl.RevokePrincipal(ctx, p.ID) })
+										},
+									},
+								}
+							}),
+					},
+				},
+				ui.FormSection{
+					TestID:    "access-invite",
+					TitleFunc: func() string { return locales.AccessInviteTitle(cx) },
+					Children: []core.Node{
+						presetRow(protocol.PresetOwner, func() string { return locales.AccessPresetOwner(cx) }, func() string { return locales.AccessPresetOwnerDesc(cx) }),
+						presetRow(protocol.PresetOperator, func() string { return locales.AccessPresetOperator(cx) }, func() string { return locales.AccessPresetOperatorDesc(cx) }),
+						presetRow(protocol.PresetViewer, func() string { return locales.AccessPresetViewer(cx) }, func() string { return locales.AccessPresetViewerDesc(cx) }),
+						core.Show{
+							When: func() bool { return created.Get() != nil },
+							Then: func(cx *core.Scope) core.Node {
+								return ui.FormRow{
+									TestID: "access-invite-link",
+									Icon:   lucide.Link,
+									TitleFunc: func() string {
+										if res := created.Get(); res != nil {
+											return res.Link
+										}
+										return ""
+									},
+									TitleMaxLines: 1,
+									TitleStyle:    core.Style{FontFamily: ui.Mono, FontSize: 11.5},
+									DetailFunc: func() string {
+										if res := created.Get(); res != nil {
+											return locales.AccessInviteExpires(cx, res.Invitation.ExpiresAt.Local().Format("15:04"))
+										}
+										return ""
+									},
+									Control: ui.Button{
+										TestID:   "access-copy-link",
+										TextFunc: func() string { return locales.AccessCopyLink(cx) },
+										Icon:     lucide.Copy,
+										Variant:  ui.ButtonOutline,
+										Size:     ui.SizeSmall,
+										OnPress: func() {
+											if res := created.GetUntracked(); res != nil {
+												cx.SetClipboard(res.Link)
+												app.NotifyInfo(locales.AccessLinkCopied(cx))
+											}
+										},
+									},
+								}
+							},
+						},
+						ui.FormRow{
+							Control: ui.Button{
+								TestID:   "access-create-invite",
+								TextFunc: func() string { return locales.AccessCreateInvite(cx) },
+								Icon:     lucide.KeyRound,
+								Variant:  ui.ButtonPrimary,
+								Size:     ui.SizeSmall,
+								Busy:     creating.Get,
+								OnPress:  createInvite,
+							},
+						},
+					},
+				},
+				core.Show{
+					When: func() bool { return len(invites.Get()) > 0 },
+					Then: func(cx *core.Scope) core.Node {
+						return ui.FormSection{
+							TestID:    "access-pending",
+							TitleFunc: func() string { return locales.AccessPendingTitle(cx) },
+							Children: []core.Node{
+								core.Each(invites.Get, func(inv protocol.PairingInvitation) string { return inv.ID },
+									func(cx *core.Scope, item func() protocol.PairingInvitation, _ func() int) core.Node {
+										inv := item()
+										title := inv.Label
+										if title == "" {
+											title = inv.ID
+										}
+										return ui.FormRow{
+											Title:  title,
+											Detail: presetLabel(inv.Permissions) + " · " + locales.AccessInviteExpires(cx, inv.ExpiresAt.Local().Format("15:04")),
+											Control: ui.IconButton{
+												Icon:      lucide.X,
+												Size:      24,
+												LabelFunc: func() string { return locales.AccessRevokeInvite(cx) },
+												OnPress: func() {
+													cl := app.Client()
+													if cl == nil {
+														return
+													}
+													run(func(ctx context.Context) error {
+														if err := cl.RevokeInvitation(ctx, inv.ID); err != nil {
+															return err
+														}
+														app.Scope.Post(func() {
+															if res := created.GetUntracked(); res != nil && res.Invitation.ID == inv.ID {
+																created.Set(nil)
+															}
+														})
+														return nil
+													})
+												},
+											},
+										}
+									}),
+							},
+						}
+					},
+				},
+			}
+		},
+	}
+}
+
+func clientIcon(t protocol.ClientType) func() *core.SVG {
+	switch t {
+	case protocol.ClientMobile:
+		return lucide.Smartphone
+	case protocol.ClientCLI, protocol.ClientMCP:
+		return lucide.SquareTerminal
+	case protocol.ClientBrowser:
+		return lucide.Globe
+	}
+	return lucide.Monitor
+}

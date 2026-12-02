@@ -1,0 +1,290 @@
+//go:build !js
+
+package server
+
+import (
+	"slices"
+
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// Operation classification, ported from Paseo's authorization/operation-permissions.ts. A requirement lists alternative permissions: holding any one of them allows the operation. A nil requirement needs no permission. Operations missing from the tables require every permission, so a new RPC stays owner-only until it is classified here.
+
+type permissionRequirement []protocol.DaemonPermission
+
+var (
+	reqNone            permissionRequirement = nil
+	reqDaemonRead                            = permissionRequirement{protocol.PermDaemonRead}
+	reqDaemonManage                          = permissionRequirement{protocol.PermDaemonManage}
+	reqTunnelManage                          = permissionRequirement{protocol.PermTunnelManage}
+	reqTunnelRead                            = permissionRequirement{protocol.PermDaemonRead, protocol.PermTunnelManage}
+	reqAccessManage                          = permissionRequirement{protocol.PermAccessManage}
+	reqWorkspaceRead                         = permissionRequirement{protocol.PermWorkspaceRead}
+	reqWorkspaceWrite                        = permissionRequirement{protocol.PermWorkspaceWrite}
+	reqWorkspaceManage                       = permissionRequirement{protocol.PermWorkspaceManage}
+	reqAutomation                            = permissionRequirement{protocol.PermAutomationManage}
+	reqReadOrHub                             = permissionRequirement{protocol.PermWorkspaceRead, protocol.PermHubExecute}
+	reqWriteOrHub                            = permissionRequirement{protocol.PermWorkspaceWrite, protocol.PermHubExecute}
+	reqDaemonReadOrHub                       = permissionRequirement{protocol.PermDaemonRead, protocol.PermHubExecute}
+)
+
+var inboundPermissions = map[string]permissionRequirement{
+	// Agents
+	protocol.MsgAgentSearchReq:         reqWorkspaceRead,
+	protocol.MsgAgentQueueRemoveReq:    reqWriteOrHub,
+	protocol.MsgAgentQueueReorderReq:   reqWorkspaceWrite,
+	protocol.MsgAgentQueueSendNowReq:   reqWriteOrHub,
+	protocol.MsgAgentQuestionAnswerReq: reqWorkspaceWrite,
+	protocol.MsgAgentSteerReq:          reqWorkspaceWrite,
+	protocol.MsgFetchAgentsReq:         reqReadOrHub,
+	protocol.MsgFetchAgentReq:          reqReadOrHub,
+	protocol.MsgCreateAgentReq:         reqWriteOrHub,
+	protocol.MsgSendAgentMsgReq:        reqWriteOrHub,
+	protocol.MsgAbortAgentReq:          reqWorkspaceWrite,
+	protocol.MsgUpdateAgentReq:         reqWorkspaceWrite,
+	protocol.MsgArchiveAgentReq:        reqWriteOrHub,
+	protocol.MsgDeleteAgentReq:         reqWorkspaceWrite,
+	protocol.MsgRewindAgentReq:         reqWorkspaceWrite,
+	protocol.MsgForkAgentReq:           reqWorkspaceWrite,
+	protocol.MsgWaitForFinishReq:       reqReadOrHub,
+	protocol.MsgFetchTimelineReq:       reqReadOrHub,
+	protocol.MsgPermissionRespReq:      reqWorkspaceWrite,
+	protocol.MsgFetchSessionsReq:       reqWorkspaceRead,
+	protocol.MsgImportSessionReq:       reqWorkspaceWrite,
+	protocol.MsgArenaLaunchReq:         reqWorkspaceManage,
+	protocol.MsgArenaAdoptReq:          reqWorkspaceManage,
+
+	// Profiles, skills, providers
+	protocol.MsgProfileListReq:          reqDaemonRead,
+	protocol.MsgProfileSaveReq:          reqDaemonManage,
+	protocol.MsgProfileDeleteReq:        reqDaemonManage,
+	protocol.MsgSkillListReq:            reqDaemonRead,
+	protocol.MsgProviderCheckUpdatesReq: reqDaemonRead,
+	protocol.MsgProviderInstallReq:      reqDaemonManage,
+	protocol.MsgProvidersListReq:        reqDaemonReadOrHub,
+	protocol.MsgListCommandsReq:         reqDaemonRead,
+	protocol.MsgUsageSnapshotReq:        reqDaemonRead,
+
+	// Forge, git, worktrees, checkout
+	protocol.MsgForgePRListReq:      reqWorkspaceRead,
+	protocol.MsgForgePRChecksReq:    reqWorkspaceRead,
+	protocol.MsgForgeRepoSearchReq:  reqWorkspaceRead,
+	protocol.MsgForgeIssueListReq:   reqWorkspaceRead,
+	protocol.MsgLinearIssueListReq:  reqWorkspaceRead,
+	protocol.MsgJiraIssueListReq:    reqWorkspaceRead,
+	protocol.MsgGitCloneReq:         reqWorkspaceManage,
+	protocol.MsgWorktreeListReq:     reqWorkspaceRead,
+	protocol.MsgWorktreeCreateReq:   reqWorkspaceManage,
+	protocol.MsgWorktreeRemoveReq:   reqWorkspaceManage,
+	protocol.MsgCheckoutStatusReq:   reqWorkspaceRead,
+	protocol.MsgCheckoutDiffReq:     reqWorkspaceRead,
+	protocol.MsgCheckoutCommitsReq:  reqWorkspaceRead,
+	protocol.MsgCheckoutBranchesReq: reqWorkspaceRead,
+	protocol.MsgCheckoutSwitchReq:   reqWorkspaceWrite,
+	protocol.MsgCheckoutStageReq:    reqWorkspaceWrite,
+	protocol.MsgCheckoutUnstageReq:  reqWorkspaceWrite,
+	protocol.MsgCheckoutDiscardReq:  reqWorkspaceWrite,
+	protocol.MsgCheckoutCommitReq:   reqWorkspaceWrite,
+	protocol.MsgCheckoutPushReq:     reqWorkspaceWrite,
+	protocol.MsgCheckoutPullReq:     reqWorkspaceWrite,
+	protocol.MsgCheckoutStashReq:    reqWorkspaceWrite,
+	protocol.MsgCheckoutPRCreateReq: reqWorkspaceWrite,
+	protocol.MsgCheckoutPRMergeReq:  reqWorkspaceWrite,
+
+	// Plugins
+	protocol.MsgPluginSettingsGetReq: reqDaemonManage,
+	protocol.MsgPluginSettingsSetReq: reqDaemonManage,
+	protocol.MsgPluginInvokeReq:      reqDaemonManage,
+	protocol.MsgPluginExecCommandReq: reqDaemonManage,
+	protocol.MsgPluginListReq:        reqDaemonManage,
+	protocol.MsgPluginInstallReq:     reqDaemonManage,
+	protocol.MsgPluginToggleReq:      reqDaemonManage,
+	protocol.MsgPluginRemoveReq:      reqDaemonManage,
+
+	// Automation
+	protocol.MsgWorkflowListReq:        reqAutomation,
+	protocol.MsgWorkflowSaveReq:        reqAutomation,
+	protocol.MsgWorkflowDeleteReq:      reqAutomation,
+	protocol.MsgWorkflowRunReq:         reqAutomation,
+	protocol.MsgWorkflowRunsReq:        reqAutomation,
+	protocol.MsgWorkflowCancelReq:      reqAutomation,
+	protocol.MsgWorkflowGateResolveReq: reqAutomation,
+	protocol.MsgScheduleListReq:        reqAutomation,
+	protocol.MsgScheduleCreateReq:      reqAutomation,
+	protocol.MsgScheduleUpdateReq:      reqAutomation,
+	protocol.MsgScheduleDeleteReq:      reqAutomation,
+	protocol.MsgScheduleRunOnceReq:     reqAutomation,
+	protocol.MsgScheduleLogsReq:        reqAutomation,
+
+	// Tunnels, hub, connected hosts
+	protocol.MsgTunnelStatusReq: reqTunnelRead,
+	protocol.MsgTunnelStartReq:  reqTunnelManage,
+	protocol.MsgTunnelStopReq:   reqTunnelManage,
+	protocol.MsgHubHostsReq:     reqDaemonRead,
+	protocol.MsgHubAddHostReq:   reqTunnelManage,
+	protocol.MsgHubRemoveReq:    reqTunnelManage,
+	protocol.MsgHubProbeReq:     reqTunnelManage,
+
+	// Directory sync, push, speech, browser
+	protocol.MsgDirSyncReq:          reqWorkspaceWrite,
+	protocol.MsgDirSyncManifestReq:  reqWorkspaceRead,
+	protocol.MsgDirSyncReadReq:      reqWorkspaceRead,
+	protocol.MsgDirSyncApplyReq:     reqWorkspaceWrite,
+	protocol.MsgPushRegisterReq:     reqWorkspaceRead,
+	protocol.MsgPushUnregisterReq:   reqWorkspaceRead,
+	protocol.MsgPushListReq:         reqDaemonRead,
+	protocol.MsgPushTestReq:         reqWorkspaceRead,
+	protocol.MsgSpeechStatusReq:     reqDaemonRead,
+	protocol.MsgSpeechTranscribeReq: reqWorkspaceWrite,
+	protocol.MsgSpeechSynthesizeReq: reqWorkspaceWrite,
+	protocol.MsgBrowserResultReq:    reqWorkspaceWrite,
+
+	// Projects, workspaces, labels
+	protocol.MsgProjectListReq:          reqReadOrHub,
+	protocol.MsgProjectCreateReq:        reqWorkspaceManage,
+	protocol.MsgProjectRenameReq:        reqWorkspaceManage,
+	protocol.MsgProjectUpdateReq:        reqWorkspaceManage,
+	protocol.MsgProjectRemoveReq:        reqWorkspaceManage,
+	protocol.MsgProjectSuggestReq:       reqWorkspaceRead,
+	protocol.MsgFetchWorkspacesReq:      reqReadOrHub,
+	protocol.MsgCreateWorkspaceReq:      reqWorkspaceManage,
+	protocol.MsgRenameWorkspaceReq:      reqWorkspaceManage,
+	protocol.MsgPinWorkspaceReq:         reqWorkspaceManage,
+	protocol.MsgArchiveWorkspaceReq:     reqWorkspaceManage,
+	protocol.MsgUndoArchiveReq:          reqWorkspaceManage,
+	protocol.MsgWorkspaceBoardStatusReq: reqWorkspaceWrite,
+	protocol.MsgWorkspaceEnvGetReq:      reqWorkspaceRead,
+	protocol.MsgWorkspaceEnvSetReq:      reqWorkspaceWrite,
+	protocol.MsgPortsListReq:            reqWorkspaceRead,
+	protocol.MsgLabelListReq:            reqWorkspaceRead,
+	protocol.MsgLabelAssignReq:          reqWorkspaceManage,
+	protocol.MsgLabelUpdateReq:          reqWorkspaceManage,
+	protocol.MsgLabelDeleteReq:          reqWorkspaceManage,
+
+	// Files, terminals, scripts
+	protocol.MsgFileListReq:        reqWorkspaceRead,
+	protocol.MsgFileReadReq:        reqWorkspaceRead,
+	protocol.MsgFileWriteReq:       reqWorkspaceWrite,
+	protocol.MsgFileDeleteReq:      reqWorkspaceWrite,
+	protocol.MsgFileRenameReq:      reqWorkspaceWrite,
+	protocol.MsgDirSuggestReq:      reqWorkspaceRead,
+	protocol.MsgTerminalListReq:    reqWorkspaceRead,
+	protocol.MsgTerminalCreateReq:  reqWorkspaceWrite,
+	protocol.MsgTerminalAttachReq:  reqWorkspaceRead,
+	protocol.MsgTerminalKillReq:    reqWorkspaceWrite,
+	protocol.MsgTerminalCaptureReq: reqWorkspaceRead,
+	protocol.MsgScriptListReq:      reqWorkspaceRead,
+	protocol.MsgScriptStartReq:     reqWorkspaceWrite,
+	protocol.MsgScriptStopReq:      reqWorkspaceWrite,
+
+	// Daemon and access
+	protocol.MsgDaemonStatusReq:          reqDaemonRead,
+	protocol.MsgDaemonConfigGetReq:       reqDaemonRead,
+	protocol.MsgDaemonConfigSetReq:       reqDaemonManage,
+	protocol.MsgDaemonPairingReq:         reqAccessManage,
+	protocol.MsgDaemonReloadReq:          reqDaemonManage,
+	protocol.MsgUnsubscribeReq:           reqNone,
+	protocol.MsgDaemonClientsListReq:     reqAccessManage,
+	protocol.MsgAccessPrincipalsListReq:  reqAccessManage,
+	protocol.MsgAccessPrincipalUpdateReq: reqAccessManage,
+	protocol.MsgAccessPrincipalRevokeReq: reqAccessManage,
+	protocol.MsgAccessInvitesListReq:     reqAccessManage,
+	protocol.MsgAccessInviteCreateReq:    reqAccessManage,
+	protocol.MsgAccessInviteRevokeReq:    reqAccessManage,
+}
+
+var outboundPermissions = map[string]permissionRequirement{
+	protocol.MsgProjectUpdateEvent:   reqReadOrHub,
+	protocol.MsgWorkspaceUpdateEvent: reqReadOrHub,
+	protocol.MsgLabelUpdateEvent:     reqWorkspaceRead,
+	protocol.MsgAgentUpdateEvent:     reqReadOrHub,
+	protocol.MsgAgentStreamEvent:     reqReadOrHub,
+	protocol.MsgAgentDeletedEvent:    reqReadOrHub,
+	protocol.MsgAgentArchivedEvent:   reqReadOrHub,
+	protocol.MsgPermissionReqEvent:   reqWorkspaceRead,
+	protocol.MsgPermissionResEvent:   reqWorkspaceRead,
+	protocol.MsgCheckoutStatusEvent:  reqWorkspaceRead,
+	protocol.MsgTerminalUpdateEvent:  reqWorkspaceRead,
+	protocol.MsgScriptUpdateEvent:    reqWorkspaceRead,
+	protocol.MsgScheduleUpdateEvent:  reqAutomation,
+	protocol.MsgWorkflowUpdateEvent:  reqAutomation,
+	protocol.MsgBrowserCommandEvent:  reqWorkspaceWrite,
+	hookActivityEvent:                reqWorkspaceRead,
+}
+
+const hookActivityEvent = "hook_activity"
+
+// sessionPermissions is the immutable authority set of one socket session.
+type sessionPermissions map[protocol.DaemonPermission]struct{}
+
+func newSessionPermissions(perms []protocol.DaemonPermission) sessionPermissions {
+	out := make(sessionPermissions, len(perms))
+	for _, p := range perms {
+		out[p] = struct{}{}
+	}
+	return out
+}
+
+func (s sessionPermissions) has(p protocol.DaemonPermission) bool {
+	_, ok := s[p]
+	return ok
+}
+
+func (s sessionPermissions) list() []protocol.DaemonPermission {
+	out := make([]protocol.DaemonPermission, 0, len(s))
+	for _, p := range protocol.AllDaemonPermissions {
+		if s.has(p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// isOwner reports whether the session holds every permission.
+func (s sessionPermissions) isOwner() bool {
+	for _, p := range protocol.AllDaemonPermissions {
+		if !s.has(p) {
+			return false
+		}
+	}
+	return true
+}
+
+// covers reports whether every permission in perms is held, enforcing that a principal can only delegate authority it already has.
+func (s sessionPermissions) covers(perms []protocol.DaemonPermission) bool {
+	for _, p := range perms {
+		if !s.has(p) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s sessionPermissions) allows(req permissionRequirement, known bool) bool {
+	if !known {
+		return s.isOwner()
+	}
+	if req == nil {
+		return true
+	}
+	return slices.ContainsFunc(req, s.has)
+}
+
+func (s sessionPermissions) allowsInbound(msgType string) bool {
+	req, known := inboundPermissions[msgType]
+	return s.allows(req, known)
+}
+
+func (s sessionPermissions) allowsOutbound(eventType string) bool {
+	req, known := outboundPermissions[eventType]
+	return s.allows(req, known)
+}
+
+// requiredForInbound describes the requirement for error messages.
+func requiredForInbound(msgType string) []protocol.DaemonPermission {
+	req, known := inboundPermissions[msgType]
+	if !known {
+		return protocol.AllDaemonPermissions
+	}
+	return req
+}

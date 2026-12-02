@@ -82,10 +82,11 @@ func resolveWSURL() string {
 }
 
 func dialClient(ctx context.Context, handlers client.EventHandlers) (*client.Client, error) {
+	url := resolveWSURL()
 	cl := client.New(client.Options{
-		URL:        resolveWSURL(),
+		URL:        url,
 		ClientType: protocol.ClientCLI,
-		AuthToken:  flagToken,
+		AuthToken:  localAuthToken(url),
 	}, handlers)
 	if err := cl.Connect(ctx); err != nil {
 		return nil, err
@@ -196,6 +197,7 @@ func newDaemonCmd() *cobra.Command {
 	}
 
 	cmd.AddCommand(runCmd, statusCmd, pairCmd, setPassCmd)
+	cmd.AddCommand(newDaemonAccessCmds()...)
 	return cmd
 }
 

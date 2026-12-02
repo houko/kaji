@@ -780,3 +780,65 @@ gitIssueStartWorktree:
   message: Start Worktree
 gitChecksSendAgent:
   message: Send Failing Checks to Agent
+settingsAccess:
+  message: Access
+accessClientsTitle:
+  message: Connected clients
+accessThisSession:
+  message: This session
+accessDevicesTitle:
+  message: Paired devices
+accessNoDevices:
+  message: No paired devices
+accessOnline:
+  message: Online
+accessOffline:
+  message: Offline
+accessRevoke:
+  message: Revoke access
+accessInviteTitle:
+  message: Invite a device
+accessPresetOwner:
+  message: Owner
+accessPresetOwnerDesc:
+  message: Full control, including access and daemon settings
+accessPresetOperator:
+  message: Operator
+accessPresetOperatorDesc:
+  message: Run agents, edit files and terminals, manage workspaces and automations
+accessPresetViewer:
+  message: Viewer
+accessPresetViewerDesc:
+  message: Read workspaces, agents, and daemon status
+accessPresetCustom:
+  message: Custom
+accessCreateInvite:
+  message: Create invitation
+accessInviteExpires:
+  message: "Single-use link, expires {time}"
+accessCopyLink:
+  message: Copy link
+accessLinkCopied:
+  message: Invitation link copied
+accessPendingTitle:
+  message: Pending invitations
+accessRevokeInvite:
+  message: Cancel invitation
+accessNotAllowed:
+  message: "This session can't manage access"
+accessTransportLocal:
+  message: Local
+accessTransportDirect:
+  message: Direct
+accessTransportRelay:
+  message: Relay
+accessClientDesktop:
+  message: Desktop app
+accessClientMobile:
+  message: Mobile app
+accessClientBrowser:
+  message: Browser
+accessClientCLI:
+  message: Command line
+accessClientMCP:
+  message: MCP client

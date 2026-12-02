@@ -778,3 +778,65 @@ gitIssueStartWorktree:
   message: Worktree 作成
 gitChecksSendAgent:
   message: 失敗チェックをエージェントに送信
+settingsAccess:
+  message: アクセス
+accessClientsTitle:
+  message: 接続中のクライアント
+accessThisSession:
+  message: このセッション
+accessDevicesTitle:
+  message: ペアリング済みデバイス
+accessNoDevices:
+  message: ペアリング済みデバイスはありません
+accessOnline:
+  message: オンライン
+accessOffline:
+  message: オフライン
+accessRevoke:
+  message: アクセスを取り消す
+accessInviteTitle:
+  message: デバイスを招待
+accessPresetOwner:
+  message: オーナー
+accessPresetOwnerDesc:
+  message: アクセスとデーモン設定を含むすべての操作
+accessPresetOperator:
+  message: オペレーター
+accessPresetOperatorDesc:
+  message: エージェントの実行、ファイルと端末の編集、ワークスペースと自動化の管理
+accessPresetViewer:
+  message: 閲覧者
+accessPresetViewerDesc:
+  message: ワークスペース、エージェント、デーモン状態の閲覧
+accessPresetCustom:
+  message: カスタム
+accessCreateInvite:
+  message: 招待を作成
+accessInviteExpires:
+  message: "1回限りのリンク、{time} に期限切れ"
+accessCopyLink:
+  message: リンクをコピー
+accessLinkCopied:
+  message: 招待リンクをコピーしました
+accessPendingTitle:
+  message: 保留中の招待
+accessRevokeInvite:
+  message: 招待を取り消す
+accessNotAllowed:
+  message: このセッションはアクセスを管理できません
+accessTransportLocal:
+  message: ローカル
+accessTransportDirect:
+  message: 直接
+accessTransportRelay:
+  message: リレー
+accessClientDesktop:
+  message: デスクトップアプリ
+accessClientMobile:
+  message: モバイルアプリ
+accessClientBrowser:
+  message: ブラウザ
+accessClientCLI:
+  message: コマンドライン
+accessClientMCP:
+  message: MCP クライアント
