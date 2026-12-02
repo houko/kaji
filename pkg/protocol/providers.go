@@ -1,0 +1,115 @@
+package protocol
+
+// Provider catalog, profile, diagnostic, update, and ACP preset RPCs.
+const (
+	MsgProviderRefreshReq      = "provider.refresh.request"
+	MsgProviderRefreshResp     = "provider.refresh.response"
+	MsgProviderDiagnosticReq   = "provider.diagnostic.request"
+	MsgProviderDiagnosticResp  = "provider.diagnostic.response"
+	MsgProviderUpdateReq       = "provider.update.request"
+	MsgProviderUpdateResp      = "provider.update.response"
+	MsgProviderUpdateCheckReq  = "provider.update_check.request"
+	MsgProviderUpdateCheckResp = "provider.update_check.response"
+	MsgProviderCommandsReq     = "provider.commands.list.request"
+	MsgProviderCommandsResp    = "provider.commands.list.response"
+	MsgACPCatalogListReq       = "provider.acp_catalog.list.request"
+	MsgACPCatalogListResp      = "provider.acp_catalog.list.response"
+	MsgACPCatalogAddReq        = "provider.acp_catalog.add.request"
+	MsgACPCatalogAddResp       = "provider.acp_catalog.add.response"
+)
+
+// ProviderProfileModel is a model entry declared in a provider profile (`models` / `additional_models`).
+type ProviderProfileModel struct {
+	ID              string                          `json:"id" yaml:"id"`
+	Label           string                          `json:"label" yaml:"label"`
+	Description     string                          `json:"description,omitempty" yaml:"description,omitempty"`
+	IsDefault       bool                            `json:"isDefault,omitempty" yaml:"is_default,omitempty"`
+	ThinkingOptions []ProviderProfileThinkingOption `json:"thinkingOptions,omitempty" yaml:"thinking_options,omitempty"`
+}
+
+// ProviderProfileThinkingOption is a thinking/reasoning level declared on a profile model.
+type ProviderProfileThinkingOption struct {
+	ID          string `json:"id" yaml:"id"`
+	Label       string `json:"label" yaml:"label"`
+	Description string `json:"description,omitempty" yaml:"description,omitempty"`
+	IsDefault   bool   `json:"isDefault,omitempty" yaml:"is_default,omitempty"`
+}
+
+// AgentOptionChoice is one value of a select-type provider option control.
+type AgentOptionChoice struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+}
+
+// AgentOptionControl describes a provider-owned toggle or select (Claude Fast, Codex Speed/Plan, ...).
+// Its value lives in AgentConfig.ProviderOptions[Key].
+type AgentOptionControl struct {
+	Type         string              `json:"type"` // "toggle" | "select"
+	Key          string              `json:"key"`
+	Label        string              `json:"label"`
+	Description  string              `json:"description,omitempty"`
+	Icon         string              `json:"icon,omitempty"`
+	DefaultValue any                 `json:"defaultValue,omitempty"`
+	Choices      []AgentOptionChoice `json:"choices,omitempty"`
+	// Models limits the control to these model ids; empty means every model of the provider.
+	Models []string `json:"models,omitempty"`
+}
+
+// ProviderDiagnostic is a label/value report about one provider's installation and catalog.
+type ProviderDiagnostic struct {
+	Provider string        `json:"provider"`
+	Entries  []AgentMetric `json:"entries"`
+	Text     string        `json:"text"`
+}
+
+// ProviderUpdateCheck reports whether a newer provider CLI release exists.
+type ProviderUpdateCheck struct {
+	Provider         string `json:"provider"`
+	Status           string `json:"status"` // "available" | "current" | "unknown"
+	InstalledVersion string `json:"installedVersion,omitempty"`
+	LatestVersion    string `json:"latestVersion,omitempty"`
+	Message          string `json:"message,omitempty"`
+	CanUpdate        bool   `json:"canUpdate,omitempty"`
+	CheckedAt        string `json:"checkedAt,omitempty"`
+}
+
+// ProviderUpdateResult is the outcome of running a provider CLI's own updater.
+type ProviderUpdateResult struct {
+	Provider string `json:"provider"`
+	Output   string `json:"output"`
+	Version  string `json:"version,omitempty"`
+}
+
+// ProviderCommandsRequest lists slash commands for a provider in a working directory.
+type ProviderCommandsRequest struct {
+	Provider string `json:"provider"`
+	Cwd      string `json:"cwd,omitempty"`
+}
+
+// ProviderTargetRequest addresses one provider. Force bypasses cached results (update checks).
+type ProviderTargetRequest struct {
+	Provider string `json:"provider"`
+	Force    bool   `json:"force,omitempty"`
+}
+
+// ACPCatalogAddRequest adds an ACP preset as a provider profile (or enables its bundled plugin).
+type ACPCatalogAddRequest struct {
+	ID string `json:"id"`
+}
+
+// ACPCatalogEntry is a preset for adding a common ACP agent with one click.
+type ACPCatalogEntry struct {
+	ID          string            `json:"id"`
+	Title       string            `json:"title"`
+	Description string            `json:"description"`
+	Version     string            `json:"version"`
+	InstallLink string            `json:"installLink"`
+	Command     []string          `json:"command"`
+	Env         map[string]string `json:"env,omitempty"`
+	Options     map[string]any    `json:"options,omitempty"`
+	// Plugin names a bundled provider plugin that adding this entry enables instead of creating an ACP profile.
+	Plugin string `json:"plugin,omitempty"`
+	// Installed is true when the launch command is on PATH; Added is true when the preset is already configured.
+	Installed bool `json:"installed,omitempty"`
+	Added     bool `json:"added,omitempty"`
+}

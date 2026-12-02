@@ -1,0 +1,153 @@
+//go:build !js
+
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os/exec"
+
+	"github.com/yldm/kaji/pkg/daemon/providers"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// handleProviderCatalogRPC serves provider catalog refresh, diagnostics, update checks and updates, provider-native commands, and the ACP preset catalog.
+func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
+	switch sm.Type {
+	case protocol.MsgProviderRefreshReq:
+		var req protocol.ProviderTargetRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		snap, err := d.providers.Refresh(ctx, req.Provider)
+		d.sendSessionReply(client, protocol.MsgProviderRefreshResp, sm.RequestID, snap, err)
+		return true
+
+	case protocol.MsgProviderDiagnosticReq:
+		var req protocol.ProviderTargetRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		diag, err := d.providers.Diagnostic(ctx, req.Provider)
+		d.sendSessionReply(client, protocol.MsgProviderDiagnosticResp, sm.RequestID, diag, err)
+		return true
+
+	case protocol.MsgProviderUpdateCheckReq:
+		var req protocol.ProviderTargetRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		check, err := d.providers.CheckUpdate(ctx, req.Provider, req.Force)
+		d.sendSessionReply(client, protocol.MsgProviderUpdateCheckResp, sm.RequestID, check, err)
+		return true
+
+	case protocol.MsgProviderUpdateReq:
+		var req protocol.ProviderTargetRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		res, err := d.providers.UpdateProvider(ctx, req.Provider)
+		d.sendSessionReply(client, protocol.MsgProviderUpdateResp, sm.RequestID, res, err)
+		return true
+
+	case protocol.MsgProviderCommandsReq:
+		var req protocol.ProviderCommandsRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		cmds, err := d.providers.ListCommands(ctx, req.Provider, req.Cwd)
+		d.sendSessionReply(client, protocol.MsgProviderCommandsResp, sm.RequestID, cmds, err)
+		return true
+
+	case protocol.MsgACPCatalogListReq:
+		d.sendSessionReply(client, protocol.MsgACPCatalogListResp, sm.RequestID, d.acpCatalog(), nil)
+		return true
+
+	case protocol.MsgACPCatalogAddReq:
+		var req protocol.ACPCatalogAddRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		cfg, err := d.addACPCatalogEntry(req.ID)
+		d.sendSessionReply(client, protocol.MsgACPCatalogAddResp, sm.RequestID, cfg, err)
+		return true
+	}
+	return false
+}
+
+// providerSlashCommands returns the provider-native commands for an optional {provider, cwd} commands.list payload.
+func (d *Daemon) providerSlashCommands(ctx context.Context, data json.RawMessage) []protocol.SlashCommand {
+	var req protocol.ProviderCommandsRequest
+	if len(data) == 0 || json.Unmarshal(data, &req) != nil || req.Provider == "" {
+		return nil
+	}
+	cmds, _ := d.providers.ListCommands(ctx, req.Provider, req.Cwd)
+	return cmds
+}
+
+func (d *Daemon) acpCatalog() []protocol.ACPCatalogEntry {
+	cfg := d.cfgMgr.Config()
+	entries := providers.ACPCatalog()
+	for i := range entries {
+		e := &entries[i]
+		if len(e.Command) > 0 {
+			if _, err := exec.LookPath(e.Command[0]); err == nil {
+				e.Installed = true
+			}
+		}
+		if e.Plugin != "" {
+			e.Added = d.plugins.IsEnabled(e.Plugin)
+			continue
+		}
+		if _, ok := cfg.Providers[e.ID]; ok {
+			e.Added = true
+		}
+		for _, c := range cfg.CustomACP {
+			if c.ID == e.ID {
+				e.Added = true
+			}
+		}
+	}
+	return entries
+}
+
+// addACPCatalogEntry writes an `extends: acp` profile for the preset (or enables its bundled plugin) and re-registers providers.
+func (d *Daemon) addACPCatalogEntry(id string) (protocol.DaemonConfig, error) {
+	entry, ok := providers.FindACPCatalogEntry(id)
+	if !ok {
+		return protocol.DaemonConfig{}, fmt.Errorf("unknown ACP preset %q", id)
+	}
+	if entry.Plugin != "" {
+		if _, err := d.plugins.SetEnabled(entry.Plugin, true); err != nil {
+			return protocol.DaemonConfig{}, err
+		}
+		d.plugins.SyncProviders(d.providers, d.cfgMgr.Config())
+		return d.cfgMgr.Config(), nil
+	}
+	if providers.IsBuiltinProvider(entry.ID) {
+		return protocol.DaemonConfig{}, fmt.Errorf("%s is already a built-in provider", entry.Title)
+	}
+	saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
+		if c.Providers == nil {
+			c.Providers = make(map[string]protocol.ProviderUserConf)
+		}
+		conf := c.Providers[entry.ID]
+		conf.Extends = "acp"
+		conf.Label = entry.Title
+		conf.Description = entry.Description
+		conf.Command = entry.Command
+		conf.Disabled = false
+		if len(entry.Env) > 0 {
+			conf.Env = providers.MergeEnv(conf.Env, entry.Env)
+		}
+		if len(entry.Options) > 0 {
+			conf.Options = providers.MergeProviderOptions(entry.Options, conf.Options)
+		}
+		c.Providers[entry.ID] = conf
+	})
+	if err != nil {
+		return protocol.DaemonConfig{}, err
+	}
+	d.replaceProviders(saved)
+	return saved, nil
+}
+
+// replaceProviders rebuilds the provider registry from cfg and stops the previous registry's background probes.
+func (d *Daemon) replaceProviders(cfg protocol.DaemonConfig) {
+	old := d.providers
+	d.providers = providers.NewRegistry(cfg)
+	d.plugins.SyncProviders(d.providers, cfg)
+	d.agents.SetProviders(d.providers)
+	if old != nil {
+		old.Close()
+	}
+}

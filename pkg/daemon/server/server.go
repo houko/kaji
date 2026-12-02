@@ -341,6 +341,9 @@ func (d *Daemon) Close() {
 	}
 	d.clients = make(map[string]*wsClient)
 	d.mu.Unlock()
+	if d.providers != nil {
+		d.providers.Close()
+	}
 
 	if d.agents != nil {
 		d.agents.CaptureRunningForRestart()
@@ -1206,6 +1209,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			{Name: "review", Description: "Review current workspace git diff", Source: "builtin"},
 		}
 		cmds = append(cmds, d.plugins.SlashCommands()...)
+		cmds = append(cmds, d.providerSlashCommands(ctx, sm.Data)...)
 		d.sendSessionReply(client, protocol.MsgListCommandsResp, sm.RequestID, cmds, nil)
 
 	// --- Git / Checkout ---
@@ -1626,10 +1630,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			c.PasswordHash = passHash
 		})
 		if err == nil {
-			d.providers = providers.NewRegistry(saved)
-			d.plugins.SyncProviders(d.providers, saved)
-			d.agents.SetProviders(d.providers)
-			d.plugins.SetGlobalEnabled(saved.PluginsEnabled)
+			d.replaceProviders(saved)
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, saved, err)
 
@@ -1640,10 +1641,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgDaemonReloadReq:
 		cfg, err := d.cfgMgr.Reload()
 		if err == nil {
-			d.providers = providers.NewRegistry(cfg)
-			d.plugins.SyncProviders(d.providers, cfg)
-			d.agents.SetProviders(d.providers)
-			d.plugins.SetGlobalEnabled(cfg.PluginsEnabled)
+			d.replaceProviders(cfg)
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, cfg, err)
 

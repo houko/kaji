@@ -780,55 +780,59 @@ gitIssueStartWorktree:
   message: Start Worktree
 gitChecksSendAgent:
   message: Send Failing Checks to Agent
-pluginsSourcePlaceholder:
-  message: "Directory, git:owner/repo, Git URL, or npm:package"
-pluginsSourceLabel:
-  message: "Plugin source"
-pluginsGlobalTitle:
-  message: "Run installed plugins"
-pluginsGlobalDetail:
-  message: "Installed plugins are trusted, unsandboxed code that runs on the daemon host."
-pluginsInstalledSection:
-  message: "Installed"
-pluginsBuiltinSection:
-  message: "Built-in"
-pluginsStatusRunning:
-  message: "Running"
-pluginsStatusStarting:
-  message: "Starting"
-pluginsStatusFailed:
-  message: "Failed"
-pluginsStatusStopped:
-  message: "Stopped"
-pluginsStatusOff:
-  message: "Off"
-pluginsDetails:
-  message: "Details"
-pluginsReload:
-  message: "Reload"
-pluginsReloaded:
-  message: "Plugin reloaded"
-pluginsInstalledToast:
-  message: "Plugin installed"
-pluginsLogs:
-  message: "Recent output"
-pluginsLogsEmpty:
-  message: "No output yet"
-pluginsCheckUpdates:
-  message: "Check for updates"
-pluginsApplyUpdate:
-  message: "Update"
-pluginsUpToDate:
-  message: "Up to date"
-pluginsUpdateAvailable:
-  message: "Update available"
-pluginsUpdated:
-  message: "Plugin updated"
-pluginsUpdateUnsupported:
-  message: "Only Git and npm sources can update"
-pluginsColorTheme:
-  message: "Color theme"
-pluginsColorThemeDefault:
+composerModelDefault:
   message: "Default"
-pluginsActions:
-  message: "Actions"
+providerDetails:
+  message: "Provider details"
+providerEnabled:
+  message: "Enabled"
+providerDisabledBadge:
+  message: "Disabled"
+providerUpdateBadge:
+  message: "Update"
+providerUpdateAvailable:
+  message: "Update available: {version}"
+providerUpToDate:
+  message: "Up to date"
+providerUpdateUnknown:
+  message: "Update status unknown"
+providerUpdateRun:
+  message: "Update"
+providerRefresh:
+  message: "Refresh models"
+providerCheckUpdate:
+  message: "Check for updates"
+providerDiagnostic:
+  message: "Diagnostics"
+providerRemove:
+  message: "Remove"
+providerShownModels:
+  message: "Models shown in pickers"
+actionCopy:
+  message: "Copy"
+acpCatalogTitle:
+  message: "ACP agents"
+acpCatalogFilter:
+  message: "Filter agents"
+acpCatalogAdd:
+  message: "Add"
+acpCatalogAdded:
+  message: "Added"
+profilesNameRequired:
+  message: "Enter a profile name"
+profilesMcpInvalid:
+  message: "MCP servers must be a JSON object"
+profilesEdit:
+  message: "Edit profile"
+profilesEditTitle:
+  message: "Edit Profile"
+profilesDescription:
+  message: "Description"
+profilesModel:
+  message: "Model"
+profilesMode:
+  message: "Mode"
+profilesThinking:
+  message: "Thinking"
+profilesMcpServers:
+  message: "MCP servers (JSON)"

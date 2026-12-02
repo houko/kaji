@@ -41,6 +41,9 @@ type ACPProviderSpec struct {
 type ACPProvider struct {
 	spec ACPProviderSpec
 	conf protocol.ProviderUserConf
+
+	cmdMu        sync.Mutex
+	lastCommands []protocol.SlashCommand
 }
 
 func NewACPProvider(spec ACPProviderSpec, conf protocol.ProviderUserConf) *ACPProvider {
@@ -93,11 +96,28 @@ func (p *ACPProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEnt
 	}
 }
 
-func (p *ACPProvider) usesJSONRPC() bool {
-	if p.spec.ForceJSONRPC {
-		return true
+// launch resolves the executable, arguments and environment for one run, applying a profile command (which replaces the spec command and args) and profile environment.
+func (p *ACPProvider) launch(l LaunchOverride) (bin string, args []string, env []string, ok bool) {
+	if len(l.Command) > 0 {
+		bin, args, ok = l.resolve("", "")
+	} else {
+		bin, ok = lookupBinary(p.conf.BinaryPath, p.spec.Command)
+		args = append([]string(nil), p.spec.Args...)
 	}
-	for _, a := range p.spec.Args {
+	extra := make(map[string]string, len(p.spec.Env))
+	for k, v := range p.spec.Env {
+		extra[k] = v
+	}
+	env = LaunchOverride{Env: l.Env}.environ(extra)
+	return bin, args, env, ok
+}
+
+func (p *ACPProvider) usesJSONRPC() bool {
+	return acpArgsUseJSONRPC(p.spec.Args)
+}
+
+func acpArgsUseJSONRPC(args []string) bool {
+	for _, a := range args {
 		low := strings.ToLower(a)
 		if strings.Contains(low, "acp") || low == "rpc" || strings.Contains(low, "stdio") {
 			return true
@@ -107,14 +127,14 @@ func (p *ACPProvider) usesJSONRPC() bool {
 }
 
 func (p *ACPProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
-	bin, ok := lookupBinary(p.conf.BinaryPath, p.spec.Command)
+	bin, args, env, ok := p.launch(req.Launch)
 	if !ok {
 		return TurnResult{}, fmt.Errorf("%s CLI (%s) not found on PATH", p.spec.Label, p.spec.Command)
 	}
-	if p.usesJSONRPC() {
-		return p.runACPTurn(ctx, bin, req, sink)
+	if acpArgsUseJSONRPC(args) || len(req.Launch.Command) > 0 {
+		return p.runACPTurn(ctx, bin, args, env, req, sink)
 	}
-	return p.runStreamingCLITurn(ctx, bin, req, sink)
+	return p.runStreamingCLITurn(ctx, bin, args, env, req, sink)
 }
 
 type rpcEnvelope struct {
@@ -129,17 +149,10 @@ type rpcEnvelope struct {
 	} `json:"error,omitempty"`
 }
 
-func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, req TurnRequest, sink EventSink) (TurnResult, error) {
-	cmd := exec.CommandContext(ctx, bin, p.spec.Args...)
+func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []string, req TurnRequest, sink EventSink) (TurnResult, error) {
+	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = req.Cwd
-	if len(p.spec.Env) > 0 {
-		env := os.Environ()
-		for k, v := range p.spec.Env {
-			env = append(env, k+"="+v)
-		}
-		cmd.Env = env
-	}
-	applyTurnEnv(cmd, req.Env)
+	cmd.Env = env
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return TurnResult{}, err
@@ -162,6 +175,9 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, req TurnReques
 		pending   = make(map[string]chan rpcEnvelope)
 		result    TurnResult
 		seenTools = make(map[string]bool)
+		stateMu   sync.Mutex
+		state     acpSessionState
+		usage     protocol.AgentUsage
 	)
 	sendJSON := func(v any) error {
 		b, err := json.Marshal(v)
@@ -207,6 +223,9 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, req TurnReques
 		}
 	}
 
+	terminals := newACPTerminals(req.Cwd, env, sendJSON)
+	defer terminals.closeAll()
+
 	readDone := make(chan struct{})
 	go func() {
 		defer close(readDone)
@@ -244,12 +263,15 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, req TurnReques
 			switch msg.Method {
 			case "session/update":
 				p.handleACPUpdate(msg.Params, sink, &result, seenTools)
+				p.handleACPSessionUpdate(msg.Params, sink, &stateMu, &state, &usage)
 			case "session/request_permission":
 				go p.handleACPPermission(ctx, msg.ID, msg.Params, req, sendJSON)
 			case "fs/read_text_file":
 				go p.handleACPReadTextFile(msg.ID, msg.Params, req.Cwd, sendJSON)
 			case "fs/write_text_file":
 				go p.handleACPWriteTextFile(msg.ID, msg.Params, req.Cwd, sendJSON)
+			case "terminal/create", "terminal/output", "terminal/wait_for_exit", "terminal/kill", "terminal/release":
+				go terminals.handle(msg.Method, msg.ID, msg.Params)
 			default:
 				if len(msg.ID) > 0 {
 					_ = sendJSON(map[string]any{
@@ -264,11 +286,9 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, req TurnReques
 
 	// 1. Initialize ACP handshake
 	if _, err := call("initialize", map[string]any{
-		"protocolVersion": 1,
-		"clientCapabilities": map[string]any{
-			"fs": map[string]any{"readTextFile": true, "writeTextFile": true},
-		},
-		"clientInfo": map[string]any{"name": "kaji", "version": "0.1.0"},
+		"protocolVersion":    1,
+		"clientCapabilities": acpClientCapabilities(req.Options),
+		"clientInfo":         map[string]any{"name": "kaji", "version": "0.1.0"},
 	}); err != nil {
 		_ = stdin.Close()
 		_ = cmd.Process.Kill()
@@ -278,16 +298,22 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, req TurnReques
 	}
 
 	mcpList := buildACPMcpServers(req.McpServers)
+	if v, set := optionBool(req.Options, "supportsMcpServers"); set && !v {
+		mcpList = []any{}
+	}
 
 	// 2. Open or resume ACP session
 	sessionID := ""
 	if req.Resume != nil && req.Resume.SessionID != "" {
-		if _, err := call("session/load", map[string]any{
+		if raw, err := call("session/load", map[string]any{
 			"sessionId":  req.Resume.SessionID,
 			"cwd":        req.Cwd,
 			"mcpServers": mcpList,
 		}); err == nil {
 			sessionID = req.Resume.SessionID
+			stateMu.Lock()
+			state = parseACPSessionState(p.spec.ID, raw)
+			stateMu.Unlock()
 		}
 	}
 	if sessionID == "" {
@@ -307,24 +333,33 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, req TurnReques
 		}
 		_ = json.Unmarshal(raw, &newResp)
 		sessionID = newResp.SessionID
+		stateMu.Lock()
+		state = parseACPSessionState(p.spec.ID, raw)
+		stateMu.Unlock()
 	}
 	if sessionID != "" {
 		result.Persistence = &protocol.AgentPersistenceHandle{Provider: p.spec.ID, SessionID: sessionID}
 	}
 
-	// Optional dynamic session mode / config option updates (best-effort)
-	if sessionID != "" && req.Mode != "" {
-		_, _ = call("session/set_mode", map[string]any{
-			"sessionId": sessionID,
-			"modeId":    req.Mode,
-		})
-	}
-	if sessionID != "" && req.ThinkingOption != "" {
-		_, _ = call("session/set_config_option", map[string]any{
-			"sessionId": sessionID,
-			"configId":  "reasoning_effort",
-			"value":     req.ThinkingOption,
-		})
+	// Apply mode, model and thinking level through the session's own modes, models and config options.
+	if sessionID != "" {
+		stateMu.Lock()
+		snapshot := state
+		stateMu.Unlock()
+		for _, step := range acpSelectionCalls(&snapshot, sessionID, req) {
+			raw, err := call(step.method, step.params)
+			if err != nil {
+				if !step.bestEffort {
+					sink.OnNotice("warning", fmt.Sprintf("%s: %s", p.spec.Label, err.Error()))
+				}
+				continue
+			}
+			if step.method == "session/set_config_option" {
+				stateMu.Lock()
+				state.applyConfigOptions(raw)
+				stateMu.Unlock()
+			}
+		}
 	}
 
 	// 3. Send prompt turn with system prompt & attachments
@@ -333,13 +368,17 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, req TurnReques
 		"sessionId": sessionID,
 		"prompt":    promptBlocks,
 	}
-	if req.Model != "" {
-		promptParams["model"] = req.Model
+	promptRaw, promptErr := call("session/prompt", promptParams)
+	if promptErr == nil {
+		if u := parseACPPromptUsage(promptRaw); u != nil {
+			stateMu.Lock()
+			usage.InputTokens, usage.OutputTokens, usage.CachedInputTokens = u.InputTokens, u.OutputTokens, u.CachedInputTokens
+			merged := usage
+			stateMu.Unlock()
+			result.Usage = &merged
+			sink.OnUsage(merged)
+		}
 	}
-	if req.Mode != "" {
-		promptParams["mode"] = req.Mode
-	}
-	_, promptErr := call("session/prompt", promptParams)
 	if promptErr != nil && ctx.Err() != nil && sessionID != "" {
 		_ = sendJSON(map[string]any{
 			"jsonrpc": "2.0",
@@ -656,20 +695,12 @@ func (p *ACPProvider) handleACPPermission(ctx context.Context, id json.RawMessag
 	})
 }
 
-func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, req TurnRequest, sink EventSink) (TurnResult, error) {
-	args := append([]string(nil), p.spec.Args...)
-	args = append(args, req.Prompt)
+func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, args, env []string, req TurnRequest, sink EventSink) (TurnResult, error) {
+	args = append(append([]string(nil), args...), req.Prompt)
 
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = req.Cwd
-	if len(p.spec.Env) > 0 {
-		env := os.Environ()
-		for k, v := range p.spec.Env {
-			env = append(env, k+"="+v)
-		}
-		cmd.Env = env
-	}
-	applyTurnEnv(cmd, req.Env)
+	cmd.Env = env
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return TurnResult{}, err

@@ -48,12 +48,6 @@ func (c *ClaudeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshot
 	if ok {
 		status = protocol.ProviderStatusReady
 	}
-	thinking := []protocol.AgentSelectOption{
-		{ID: "low", Label: "Low"},
-		{ID: "medium", Label: "Medium", IsDefault: true},
-		{ID: "high", Label: "High"},
-		{ID: "max", Label: "Max"},
-	}
 	return protocol.ProviderSnapshotEntry{
 		Provider:       "claude",
 		Label:          "Claude Code",
@@ -68,41 +62,27 @@ func (c *ClaudeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshot
 		FetchedAt:      nowISO(),
 		DefaultModeID:  "default",
 		Modes:          defaultModes(),
-		Models: []protocol.AgentModelDefinition{
-			{Provider: "claude", ID: "claude-opus-4-6", Label: "Claude Opus 4.6", IsSelectable: true, ContextWindowMaxTokens: 200000, ThinkingOptions: thinking, DefaultThinkingOptionID: "medium"},
-			{Provider: "claude", ID: "claude-sonnet-4-6", Label: "Claude Sonnet 4.6", IsDefault: true, IsSelectable: true, ContextWindowMaxTokens: 200000, ThinkingOptions: thinking, DefaultThinkingOptionID: "medium"},
-			{Provider: "claude", ID: "claude-haiku-4-5", Label: "Claude Haiku 4.5", IsSelectable: true, ContextWindowMaxTokens: 200000},
-		},
+		Models:         claudeManifestModels(),
+		Controls:       claudeControls(),
 	}
 }
 
 func (c *ClaudeProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
-	bin, ok := lookupBinary(c.conf.BinaryPath, "claude")
+	bin, prefix, ok := req.Launch.resolve(c.conf.BinaryPath, "claude")
 	if !ok {
 		return TurnResult{}, errors.New("claude CLI not found on PATH; install Claude Code or choose another provider")
 	}
 
 	if req.AskPermission != nil || req.AskQuestion != nil {
-		// Interactive turns run on a long-lived per-agent process so background shells and backgrounded subagents survive the turn.
-		// A session can exit or idle out between acquire and the turn starting; acquire a fresh one once in that case.
-		for attempt := 0; ; attempt++ {
-			sess, err := c.acquireSession(bin, req)
-			if err != nil {
-				return TurnResult{}, err
-			}
-			res, err := sess.runTurn(ctx, req, sink)
-			if errors.Is(err, errClaudeSessionGone) && attempt == 0 {
-				continue
-			}
-			return res, err
-		}
+		return c.runInteractiveStreamJSON(ctx, bin, prefix, req, sink)
 	}
-	return c.runOneShotStreamJSON(ctx, bin, req, sink)
+	return c.runOneShotStreamJSON(ctx, bin, prefix, req, sink)
 }
 
-func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, req TurnRequest, sink EventSink) (TurnResult, error) {
+func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, prefix []string, req TurnRequest, sink EventSink) (TurnResult, error) {
 	prompt := appendAttachmentsToPrompt(req.Prompt, req.Attachments)
-	args := []string{"-p", prompt, "--output-format", "stream-json", "--verbose"}
+	args := append(prefix, "-p", prompt, "--output-format", "stream-json", "--verbose")
+	args = append(args, claudeOptionArgs(req)...)
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
 	}
@@ -130,7 +110,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, r
 
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = req.Cwd
-	applyTurnEnv(cmd, req.Env)
+	req.Launch.apply(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return TurnResult{}, err
@@ -232,9 +212,10 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, r
 // runInteractiveStreamJSON bridges Claude Code's bidirectional stream-json control protocol
 // (--input-format stream-json --output-format stream-json --permission-prompt-tool stdio),
 // enabling live permission approval, AskUserQuestion forms, and ExitPlanMode plan approval cards.
-func (c *ClaudeProvider) runInteractiveStreamJSON(ctx context.Context, bin string, req TurnRequest, sink EventSink) (TurnResult, error) {
+func (c *ClaudeProvider) runInteractiveStreamJSON(ctx context.Context, bin string, prefix []string, req TurnRequest, sink EventSink) (TurnResult, error) {
 	prompt := appendAttachmentsToPrompt(req.Prompt, req.Attachments)
-	args := []string{"--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio"}
+	args := append(prefix, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio")
+	args = append(args, claudeOptionArgs(req)...)
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
 	}
@@ -262,7 +243,7 @@ func (c *ClaudeProvider) runInteractiveStreamJSON(ctx context.Context, bin strin
 
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = req.Cwd
-	applyTurnEnv(cmd, req.Env)
+	req.Launch.apply(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return TurnResult{}, err

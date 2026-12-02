@@ -487,74 +487,75 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.Screenshot("43-desktop-terminal-split")
 }
 
-// fakeGlab answers the glab calls the forge layer makes with demo GitLab data, so the forge UI can be exercised without a real account.
-const fakeGlab = `#!/bin/sh
-case "$*" in
-  "issue list"*) echo '[{"iid":4,"title":"Engine overheats on ascent","web_url":"https://gitlab.com/acme/rocket/-/issues/4","state":"opened","updated_at":"2026-11-03T00:00:00Z","author":{"username":"ada"}},{"iid":6,"title":"Telemetry drops packets","web_url":"https://gitlab.com/acme/rocket/-/issues/6","state":"opened","updated_at":"2026-11-01T00:00:00Z","author":{"username":"lin"}}]' ;;
-  "mr list"*) echo '[{"iid":9,"title":"Cool the engine with regenerative channels","web_url":"https://gitlab.com/acme/rocket/-/merge_requests/9","state":"opened","source_branch":"cooling","target_branch":"main","updated_at":"2026-11-02T00:00:00Z","references":{"full":"acme/rocket!9"}}]' ;;
-  "mr view 9"*) echo '{"iid":9,"title":"Cool the engine with regenerative channels","description":"Routes fuel through the nozzle walls.","web_url":"https://gitlab.com/acme/rocket/-/merge_requests/9","state":"opened","source_branch":"cooling","target_branch":"main","references":{"full":"acme/rocket!9"}}' ;;
-  "issue view 4"*) echo '{"iid":4,"title":"Engine overheats on ascent","description":"Chamber temperature exceeds limits after 40 s.","web_url":"https://gitlab.com/acme/rocket/-/issues/4","state":"opened"}' ;;
-  *) echo "unexpected glab call: $*" >&2; exit 1 ;;
-esac
-`
-
-// useDemoGitLabForge puts a fake glab on PATH and gives every repository created by `git init` an origin on a demo gitlab.com project, through a git template directory whose config git copies into the new repository.
-func useDemoGitLabForge(t *testing.T) {
-	t.Helper()
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "glab"), []byte(fakeGlab), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	tpl := t.TempDir()
-	if err := os.WriteFile(filepath.Join(tpl, "config"), []byte("[remote \"origin\"]\n\turl = https://gitlab.com/acme/rocket.git\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GIT_TEMPLATE_DIR", tpl)
-	// Keep screenshots free of the machine's per-user temp path: the demo workspace is created under TMPDIR.
-	demoRoot, err := os.MkdirTemp("/tmp", "kaji-forge-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(demoRoot) })
-	t.Setenv("TMPDIR", demoRoot)
-}
-
-func TestKajiMultiForgeVisualAcceptance(t *testing.T) {
-	useDemoGitLabForge(t)
+func TestKajiProviderCatalogVisualAcceptance(t *testing.T) {
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	// Keep the host's own skills and provider settings out of the screenshots.
+	t.Setenv("HOME", t.TempDir())
 	app, _ := startTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
-	app.Settle()
-	app.Screenshot("multi-forge-composer")
 
-	// Pick an open merge request from the composer's forge menu.
-	app.WaitFor("id:btn-attach-forge", 5*time.Second)
-	app.Press("id:btn-attach-forge")
-	app.WaitFor("id:forge-item-change_request-9", 5*time.Second)
-	app.Screenshot("multi-forge-composer-picker")
-	app.Press("id:forge-item-change_request-9")
-	app.WaitFor("id:composer-forge-attachment-forge-change_request-9", 3*time.Second)
-
-	// Pasting an issue URL of the same repository attaches the issue automatically.
-	app.Type("id:agent-composer", "Fix https://gitlab.com/acme/rocket/-/issues/4 before release")
-	app.WaitFor("id:composer-forge-attachment-forge-issue-4", 5*time.Second)
+	// Composer mode and thinking menus come from the provider snapshot.
+	app.Press("id:composer-mode")
+	app.WaitFor("id:composer-mode-plan", 3*time.Second)
 	app.Settle()
-	app.Screenshot("multi-forge-composer-attached")
+	app.Screenshot("provider-catalog/composer-mode")
+	app.Press("id:composer-mode-plan")
+	app.WaitForGone("id:composer-mode-plan", 2*time.Second)
+	app.WaitFor("text:Plan", 3*time.Second)
+	app.Press("id:composer-thinking")
+	app.WaitFor("id:composer-thinking-high", 3*time.Second)
+	app.Press("id:composer-thinking-high")
+	app.WaitForGone("id:composer-thinking-high", 2*time.Second)
 
-	app.Press("id:tab-git")
-	app.WaitFor("id:pane-git", 3*time.Second)
-	app.Press("id:git-issues-btn")
-	app.WaitFor("id:git-issues-section", 3*time.Second)
-	app.WaitFor("text:Engine overheats on ascent", 5*time.Second)
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-providers")
+	app.WaitFor("id:provider-row-claude", 3*time.Second)
 	app.Settle()
-	app.Screenshot("multi-forge-git-issues")
+	app.Screenshot("provider-catalog/settings-providers")
 
-	app.Press("id:git-open-prs-btn")
-	app.WaitFor("id:git-open-prs-drawer", 3*time.Second)
-	app.WaitFor("text:!9 Cool the engine with regenerative channels", 5*time.Second)
+	// Provider detail: diagnostics, model curation and enablement.
+	app.Press("id:provider-detail-demo")
+	app.WaitFor("id:provider-detail-dialog", 3*time.Second)
+	app.Press("id:provider-diagnostic-btn")
+	app.WaitFor("id:provider-diagnostic-output", 5*time.Second)
+	app.WaitFor("id:provider-model-kaji-fast", 3*time.Second)
 	app.Settle()
-	app.Screenshot("multi-forge-git-prs")
+	app.Screenshot("provider-catalog/provider-detail")
+	app.Press("id:provider-enabled-switch")
+	app.WaitFor("id:provider-disabled-demo", 5*time.Second)
+	app.Press("id:provider-enabled-switch")
+	app.WaitForGone("id:provider-disabled-demo", 5*time.Second)
+	app.Press("id:provider-detail-close")
+	app.WaitForGone("id:provider-detail-dialog", 3*time.Second)
+
+	// ACP preset catalog: add Qwen Code as an `extends: acp` provider.
+	app.Press("id:acp-catalog-open")
+	app.WaitFor("id:acp-catalog-dialog", 3*time.Second)
+	app.WaitFor("id:acp-catalog-add-qwen-code", 5*time.Second)
+	app.Type("id:acp-catalog-filter", "qwen")
+	app.Settle()
+	app.Screenshot("provider-catalog/acp-catalog")
+	app.Press("id:acp-catalog-add-qwen-code")
+	app.WaitFor("id:provider-row-qwen-code", 5*time.Second)
+	app.Press("id:acp-catalog-close")
+	app.WaitForGone("id:acp-catalog-dialog", 3*time.Second)
+
+	// Profile editor: edit an existing profile with every field.
+	app.Press("id:settings-nav-profiles")
+	app.WaitFor("text:Architect", 3*time.Second)
+	app.Settle()
+	app.Screenshot("provider-catalog/settings-profiles")
+	app.Press("id:profile-save")
+	app.WaitFor("id:profile-form-error", 3*time.Second)
+	app.Type("id:profile-name-input", "Reviewer")
+	app.Type("id:profile-description-input", "Reviews diffs")
+	app.Type("id:profile-mcp-input", `{"docs": {"type": "http", "url": "https://example.com/mcp"}}`)
+	app.Settle()
+	app.Screenshot("provider-catalog/profile-editor")
+	app.Press("id:profile-save")
+	app.WaitFor("text:Reviews diffs", 5*time.Second)
 }

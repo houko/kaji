@@ -272,8 +272,8 @@ type UpdateAgentRequest struct {
 	Model          string `json:"model,omitempty"`
 	Mode           string `json:"mode,omitempty"`
 	ThinkingOption string `json:"thinkingOption,omitempty"`
-	// Labels are merged into the agent's existing labels; an empty value removes that key.
-	Labels map[string]string `json:"labels,omitempty"`
+	// ProviderOptions is a patch merged into the agent's provider options; a nil value removes a key.
+	ProviderOptions map[string]any `json:"providerOptions,omitempty"`
 }
 
 type PermissionResponseRequest struct {

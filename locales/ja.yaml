@@ -778,55 +778,59 @@ gitIssueStartWorktree:
   message: Worktree 作成
 gitChecksSendAgent:
   message: 失敗チェックをエージェントに送信
-pluginsSourcePlaceholder:
-  message: "ディレクトリ、git:owner/repo、Git URL、または npm:パッケージ"
-pluginsSourceLabel:
-  message: "プラグインのソース"
-pluginsGlobalTitle:
-  message: "インストール済みプラグインを実行"
-pluginsGlobalDetail:
-  message: "インストール済みプラグインは信頼済みでサンドボックス化されていないコードとして、デーモンのホスト上で実行されます。"
-pluginsInstalledSection:
-  message: "インストール済み"
-pluginsBuiltinSection:
-  message: "組み込み"
-pluginsStatusRunning:
-  message: "実行中"
-pluginsStatusStarting:
-  message: "起動中"
-pluginsStatusFailed:
-  message: "失敗"
-pluginsStatusStopped:
-  message: "停止"
-pluginsStatusOff:
-  message: "オフ"
-pluginsDetails:
-  message: "詳細"
-pluginsReload:
-  message: "再読み込み"
-pluginsReloaded:
-  message: "プラグインを再読み込みしました"
-pluginsInstalledToast:
-  message: "プラグインをインストールしました"
-pluginsLogs:
-  message: "最近の出力"
-pluginsLogsEmpty:
-  message: "まだ出力はありません"
-pluginsCheckUpdates:
-  message: "アップデートを確認"
-pluginsApplyUpdate:
-  message: "アップデート"
-pluginsUpToDate:
-  message: "最新です"
-pluginsUpdateAvailable:
-  message: "アップデートがあります"
-pluginsUpdated:
-  message: "プラグインを更新しました"
-pluginsUpdateUnsupported:
-  message: "アップデートできるのは Git と npm のソースのみです"
-pluginsColorTheme:
-  message: "カラーテーマ"
-pluginsColorThemeDefault:
+composerModelDefault:
   message: "デフォルト"
-pluginsActions:
-  message: "アクション"
+providerDetails:
+  message: "プロバイダーの詳細"
+providerEnabled:
+  message: "有効"
+providerDisabledBadge:
+  message: "無効"
+providerUpdateBadge:
+  message: "更新あり"
+providerUpdateAvailable:
+  message: "アップデートがあります: {version}"
+providerUpToDate:
+  message: "最新です"
+providerUpdateUnknown:
+  message: "更新状況を確認できません"
+providerUpdateRun:
+  message: "アップデート"
+providerRefresh:
+  message: "モデルを再取得"
+providerCheckUpdate:
+  message: "アップデートを確認"
+providerDiagnostic:
+  message: "診断"
+providerRemove:
+  message: "削除"
+providerShownModels:
+  message: "ピッカーに表示するモデル"
+actionCopy:
+  message: "コピー"
+acpCatalogTitle:
+  message: "ACP エージェント"
+acpCatalogFilter:
+  message: "エージェントを絞り込む"
+acpCatalogAdd:
+  message: "追加"
+acpCatalogAdded:
+  message: "追加済み"
+profilesNameRequired:
+  message: "プロファイル名を入力してください"
+profilesMcpInvalid:
+  message: "MCP サーバーは JSON オブジェクトで指定してください"
+profilesEdit:
+  message: "プロファイルを編集"
+profilesEditTitle:
+  message: "プロファイルを編集"
+profilesDescription:
+  message: "説明"
+profilesModel:
+  message: "モデル"
+profilesMode:
+  message: "モード"
+profilesThinking:
+  message: "思考レベル"
+profilesMcpServers:
+  message: "MCP サーバー（JSON）"
