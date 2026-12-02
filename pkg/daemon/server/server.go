@@ -219,6 +219,7 @@ func Start(opts Options) (*Daemon, error) {
 		return nil, err
 	}
 	d.schedules = sched
+	sched.SetWorkspaceOps(scheduleWorkspaceOps{d: d})
 	d.cr = d.newChangeRequestRuntime(opts.ChangeRequestPollInterval)
 	d.mcp = mcp.NewServer(st, am, d.git, mcp.ExtendedDeps{
 		Profiles:       d.profiles,
@@ -282,6 +283,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.listenAddr = ln.Addr().String()
 	d.configureAgentTools()
 	d.configureServiceBindHost()
+	d.scripts.SetListenHost(d.listenAddr)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", d.handleWS)
@@ -381,7 +383,7 @@ func (d *Daemon) Close() {
 	}
 	d.lifecycle.stopAll()
 	if d.scripts != nil {
-		d.scripts.StopAll()
+		d.scripts.Close()
 	}
 	if d.terminals != nil {
 		d.terminals.DetachAll()
