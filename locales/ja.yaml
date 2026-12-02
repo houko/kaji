@@ -778,3 +778,29 @@ gitIssueStartWorktree:
   message: Worktree 作成
 gitChecksSendAgent:
   message: 失敗チェックをエージェントに送信
+gitPRActivity:
+  message: アクティビティ
+gitPRActivityEmpty:
+  message: レビューやコメントはまだありません
+gitPRActivityLoading:
+  message: アクティビティを読み込み中…
+gitPRChecks:
+  message: チェック
+gitPRAddToChat:
+  message: チャットに追加
+gitPRCheckout:
+  message: チェックアウト
+gitPRThreadResolved:
+  message: 解決済み
+gitPRThreadOutdated:
+  message: 古い差分
+gitPRReviewApproved:
+  message: 承認
+gitPRReviewChangesRequested:
+  message: 変更を要求
+gitPRReviewCommented:
+  message: コメント
+workspaceUntrustedBanner:
+  message: "{repository} からの PR #{number} のため、スクリプトはブロックされています。"
+workspaceTrustAction:
+  message: スクリプトを許可

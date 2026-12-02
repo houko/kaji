@@ -778,3 +778,29 @@ gitIssueStartWorktree:
   message: 创建 Worktree
 gitChecksSendAgent:
   message: 将失败检查交给智能体修复
+gitPRActivity:
+  message: 动态
+gitPRActivityEmpty:
+  message: 还没有评审或评论
+gitPRActivityLoading:
+  message: 正在加载动态…
+gitPRChecks:
+  message: 检查项
+gitPRAddToChat:
+  message: 添加到对话
+gitPRCheckout:
+  message: 检出
+gitPRThreadResolved:
+  message: 已解决
+gitPRThreadOutdated:
+  message: 已过时
+gitPRReviewApproved:
+  message: 已批准
+gitPRReviewChangesRequested:
+  message: 要求修改
+gitPRReviewCommented:
+  message: 已评论
+workspaceUntrustedBanner:
+  message: "来自 {repository} 的 PR #{number}，脚本已被阻止。"
+workspaceTrustAction:
+  message: 允许运行脚本
