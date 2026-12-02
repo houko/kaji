@@ -45,6 +45,7 @@ type Manager struct {
 	registry  *providers.Registry
 	agents    map[string]*liveAgent
 	listeners map[string]Listener
+	orch      *orchestration
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
@@ -53,6 +54,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		registry:  reg,
 		agents:    make(map[string]*liveAgent),
 		listeners: make(map[string]Listener),
+		orch:      newOrchestration(),
 	}
 	existing, err := st.ListAgents("", true)
 	if err != nil {
@@ -72,6 +74,9 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
 			alwaysAllow:     make(map[string]bool),
 		}
+	}
+	if err := m.loadOrchestration(); err != nil {
+		return nil, err
 	}
 	return m, nil
 }
@@ -175,6 +180,10 @@ func (m *Manager) getRegistry() *providers.Registry {
 
 // Create registers a new managed agent and optionally launches its first turn asynchronously.
 func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapshot, error) {
+	req, err := m.resolveCreateCaller(req)
+	if err != nil {
+		return protocol.AgentSnapshot{}, err
+	}
 	providerID := req.Config.Provider
 	if providerID == "" {
 		providerID = "demo"
@@ -209,6 +218,9 @@ func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapsho
 	}
 	saved, err := m.store.SaveAgent(snap)
 	if err != nil {
+		return protocol.AgentSnapshot{}, err
+	}
+	if err := m.saveLaunchConfig(saved.ID, req.Config); err != nil {
 		return protocol.AgentSnapshot{}, err
 	}
 	la := &liveAgent{
@@ -248,6 +260,9 @@ func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapsho
 	}
 
 	m.broadcastUpdate(saved)
+	if req.NotifyOnFinish && req.CallerAgentID != "" {
+		m.SubscribeFinish(req.CallerAgentID, saved.ID)
+	}
 
 	if strings.TrimSpace(req.Prompt) != "" {
 		if _, err := m.SendMessage(protocol.SendAgentMessageRequest{
@@ -262,8 +277,8 @@ func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapsho
 	return saved, nil
 }
 
-// SendMessage appends a user prompt to the timeline and starts a turn, or queues it if running.
-func (m *Manager) SendMessage(req protocol.SendAgentMessageRequest) (protocol.AgentSnapshot, error) {
+// sendMessage appends a prompt to the timeline and starts a turn, or queues it if running. A non-nil src marks a prompt sent by another agent or by the daemon.
+func (m *Manager) sendMessage(req protocol.SendAgentMessageRequest, src *protocol.AgentMessageSource) (protocol.AgentSnapshot, error) {
 	m.mu.RLock()
 	la, ok := m.agents[req.AgentID]
 	m.mu.RUnlock()
@@ -282,6 +297,7 @@ func (m *Manager) SendMessage(req protocol.SendAgentMessageRequest) (protocol.Ag
 			Text:        req.Text,
 			Attachments: req.Attachments,
 			CreatedAt:   time.Now().UTC(),
+			Source:      src,
 		})
 		saved, _ := m.store.SaveAgent(la.snap)
 		la.snap = saved
@@ -290,7 +306,7 @@ func (m *Manager) SendMessage(req protocol.SendAgentMessageRequest) (protocol.Ag
 		return saved, nil
 	}
 
-	if la.snap.Title == "New agent" && strings.TrimSpace(req.Text) != "" {
+	if src == nil && la.snap.Title == "New agent" && strings.TrimSpace(req.Text) != "" {
 		la.snap.Title = deriveAgentTitle(req.Text)
 	}
 	turnID := "turn-" + uuid.NewString()[:8]
@@ -305,14 +321,20 @@ func (m *Manager) SendMessage(req protocol.SendAgentMessageRequest) (protocol.Ag
 	la.mu.Unlock()
 
 	cpRef := CaptureGitCheckpoint(snap.Cwd)
-	userRow, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, protocol.TimelineItem{
+	item := protocol.TimelineItem{
 		Type:          protocol.TimelineUserMessage,
 		ID:            "msg-" + uuid.NewString()[:8],
 		TurnID:        turnID,
 		Text:          req.Text,
 		Attachments:   req.Attachments,
 		CheckpointRef: cpRef,
-	})
+	}
+	prompt := req.Text
+	if src != nil {
+		item = sourcedMessageItem(item, src)
+		prompt = formatAgentMessage(item.ID, src, req.Text)
+	}
+	userRow, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, item)
 	if err == nil {
 		la.mu.Lock()
 		la.snap.LastSequence = userRow.Sequence
@@ -330,13 +352,17 @@ func (m *Manager) SendMessage(req protocol.SendAgentMessageRequest) (protocol.Ag
 		})
 	}
 
-	go m.executeTurn(ctx, la, turnID, req.Text, req.Attachments)
+	go m.executeTurn(ctx, la, turnID, prompt, req.Attachments)
 	return snap, nil
 }
 
 // Steer sends a live mid-turn steering instruction to a running agent (e.g. Codex turn/steer).
 // If the agent is currently idle, it falls back cleanly to SendMessage.
 func (m *Manager) Steer(agentID, text string) (protocol.AgentSnapshot, error) {
+	return m.steer(agentID, text, nil)
+}
+
+func (m *Manager) steer(agentID, text string, src *protocol.AgentMessageSource) (protocol.AgentSnapshot, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return protocol.AgentSnapshot{}, errors.New("steer text is required")
@@ -354,19 +380,25 @@ func (m *Manager) Steer(agentID, text string) (protocol.AgentSnapshot, error) {
 	la.mu.Unlock()
 
 	if !running {
-		return m.SendMessage(protocol.SendAgentMessageRequest{
+		return m.sendMessage(protocol.SendAgentMessageRequest{
 			AgentID: agentID,
 			Text:    text,
-		})
+		}, src)
 	}
 
 	// Record the mid-turn steering prompt in the agent timeline and deliver non-blockingly.
-	if row, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, protocol.TimelineItem{
+	item := protocol.TimelineItem{
 		Type:   protocol.TimelineUserMessage,
 		ID:     "steer-" + uuid.NewString()[:8],
 		TurnID: snap.ActiveTurnID,
 		Text:   "[Steer] " + text,
-	}); err == nil {
+	}
+	if src != nil {
+		item.Text = text
+		item = sourcedMessageItem(item, src)
+		text = formatAgentMessage(item.ID, src, text)
+	}
+	if row, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, item); err == nil {
 		la.mu.Lock()
 		la.snap.LastSequence = row.Sequence
 		saved, _ := m.store.SaveAgent(la.snap)
@@ -446,6 +478,8 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 		Mode:           snap.Mode,
 		ThinkingOption: snap.ThinkingOption,
 		SystemPrompt:   sysPrompt,
+		McpServers:     m.turnMcpServers(snap),
+		Env:            turnEnv(snap),
 		Resume:         snap.Persistence,
 		SteerCh:        steerCh,
 		AskPermission: func(pctx context.Context, permReq protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
@@ -589,6 +623,7 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveAgent, req prot
 		Permission: &req,
 		Timestamp:  time.Now().UTC(),
 	})
+	m.notifyFinishPermission(saved, req)
 
 	select {
 	case <-ctx.Done():
@@ -750,13 +785,14 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	for _, ch := range waiters {
 		close(ch)
 	}
+	m.notifyFinishSettled(saved, turnID, turnErr, nextQueued != nil)
 
 	if nextQueued != nil {
-		_, _ = m.SendMessage(protocol.SendAgentMessageRequest{
+		_, _ = m.sendMessage(protocol.SendAgentMessageRequest{
 			AgentID:     saved.ID,
 			Text:        nextQueued.Text,
 			Attachments: nextQueued.Attachments,
-		})
+		}, nextQueued.Source)
 	}
 }
 
@@ -963,6 +999,7 @@ func (m *Manager) Archive(agentID string, archived bool) (protocol.AgentSnapshot
 }
 
 func (m *Manager) Delete(agentID string) error {
+	m.releaseOrchestration(agentID)
 	_ = m.Abort(agentID)
 	m.mu.Lock()
 	delete(m.agents, agentID)

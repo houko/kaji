@@ -1,0 +1,682 @@
+//go:build !js
+
+package agent
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/yldm/kaji/pkg/daemon/providers"
+	"github.com/yldm/kaji/pkg/daemon/store"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// KajiMCPServerName is the MCP server name under which the daemon's own tools are injected into agents.
+const KajiMCPServerName = "kaji"
+
+// KajiMCPPath is the daemon HTTP path serving the agent-facing MCP tools.
+const KajiMCPPath = "/mcp/agents"
+
+// Environment variables exported to every provider process so tools and the CLI know which agent is calling.
+const (
+	EnvAgentID     = "KAJI_AGENT_ID"
+	EnvAgentCwd    = "KAJI_AGENT_CWD"
+	EnvWorkspaceID = "KAJI_WORKSPACE_ID"
+)
+
+// FollowLimit is how long a child with pending work is followed before its last reply is reported.
+const FollowLimit = 24 * time.Hour
+
+const finishNotificationMessageLimit = 4000
+
+// RuntimeTools configures how the daemon offers its own MCP tools to the agents it launches.
+type RuntimeTools struct {
+	// MCPURL is the absolute URL of the daemon's agent MCP endpoint; empty disables injection.
+	MCPURL string
+	// Enabled decides whether an agent of providerID receives the Kaji tools; agentOptIn is the agent's own InjectKajiTools flag.
+	Enabled func(providerID string, agentOptIn bool) bool
+}
+
+// DeliveryReceipt describes what happened to a message delivered to an agent.
+type DeliveryReceipt struct {
+	Agent    protocol.AgentSnapshot `json:"agent"`
+	Behavior string                 `json:"activeTurnBehavior"`
+	Running  bool                   `json:"running"`
+	Guidance string                 `json:"guidance"`
+}
+
+type orchestration struct {
+	mu          sync.Mutex
+	secret      []byte
+	tools       RuntimeTools
+	launch      map[string]store.AgentLaunchConfig
+	subs        map[string]store.FinishSubscription
+	timers      map[string]*time.Timer
+	followLimit time.Duration
+}
+
+func newOrchestration() *orchestration {
+	secret := make([]byte, 32)
+	if _, err := rand.Read(secret); err != nil {
+		panic(fmt.Sprintf("agent token secret: %v", err))
+	}
+	return &orchestration{
+		secret:      secret,
+		launch:      make(map[string]store.AgentLaunchConfig),
+		subs:        make(map[string]store.FinishSubscription),
+		timers:      make(map[string]*time.Timer),
+		followLimit: FollowLimit,
+	}
+}
+
+// loadOrchestration restores launch configs (system prompts survive a restart) and finish subscriptions.
+func (m *Manager) loadOrchestration() error {
+	m.mu.RLock()
+	ids := make([]string, 0, len(m.agents))
+	for id := range m.agents {
+		ids = append(ids, id)
+	}
+	m.mu.RUnlock()
+	for _, id := range ids {
+		cfg, ok, err := m.store.GetAgentLaunchConfig(id)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		m.orch.mu.Lock()
+		m.orch.launch[id] = cfg
+		m.orch.mu.Unlock()
+		m.mu.RLock()
+		la := m.agents[id]
+		m.mu.RUnlock()
+		la.mu.Lock()
+		la.systemPrompt = cfg.SystemPrompt
+		la.mu.Unlock()
+	}
+	subs, err := m.store.ListFinishSubscriptions()
+	if err != nil {
+		return err
+	}
+	for _, sub := range subs {
+		if _, ok := m.Get(sub.CallerAgentID); !ok {
+			_ = m.store.DeleteFinishSubscription(sub.ID)
+			continue
+		}
+		if _, ok := m.Get(sub.ChildAgentID); !ok {
+			_ = m.store.DeleteFinishSubscription(sub.ID)
+			continue
+		}
+		m.orch.mu.Lock()
+		m.orch.subs[sub.ID] = sub
+		m.orch.mu.Unlock()
+		if sub.FollowingSince != nil {
+			m.armFollowLimit(sub)
+		}
+	}
+	return nil
+}
+
+// SetRuntimeTools configures MCP injection for turns started from now on.
+func (m *Manager) SetRuntimeTools(rt RuntimeTools) {
+	m.orch.mu.Lock()
+	m.orch.tools = rt
+	m.orch.mu.Unlock()
+}
+
+// AgentToken returns the capability token an agent presents to the daemon's MCP endpoint. Tokens are derived from a per-process secret, so they stop working when the daemon restarts and agents receive fresh ones on their next turn.
+func (m *Manager) AgentToken(agentID string) string {
+	mac := hmac.New(sha256.New, m.orch.secret)
+	mac.Write([]byte(agentID))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// VerifyAgentToken reports whether token authenticates agentID and the agent still exists.
+func (m *Manager) VerifyAgentToken(agentID, token string) bool {
+	if agentID == "" || token == "" {
+		return false
+	}
+	if !hmac.Equal([]byte(m.AgentToken(agentID)), []byte(token)) {
+		return false
+	}
+	_, ok := m.Get(agentID)
+	return ok
+}
+
+func (m *Manager) saveLaunchConfig(agentID string, cfg protocol.AgentConfig) error {
+	launch := store.AgentLaunchConfig{
+		SystemPrompt:    cfg.SystemPrompt,
+		McpServers:      cfg.McpServers,
+		InjectKajiTools: cfg.InjectKajiTools,
+	}
+	if launch.SystemPrompt == "" && len(launch.McpServers) == 0 && !launch.InjectKajiTools {
+		return nil
+	}
+	if err := m.store.SaveAgentLaunchConfig(agentID, launch); err != nil {
+		return err
+	}
+	m.orch.mu.Lock()
+	m.orch.launch[agentID] = launch
+	m.orch.mu.Unlock()
+	return nil
+}
+
+// turnMcpServers merges the agent's configured MCP servers with the daemon's own server. A server the user configured under the same name wins.
+func (m *Manager) turnMcpServers(snap protocol.AgentSnapshot) map[string]protocol.McpServerConfig {
+	m.orch.mu.Lock()
+	launch := m.orch.launch[snap.ID]
+	tools := m.orch.tools
+	m.orch.mu.Unlock()
+
+	out := make(map[string]protocol.McpServerConfig, len(launch.McpServers)+1)
+	for name, cfg := range launch.McpServers {
+		out[name] = cfg
+	}
+	if _, taken := out[KajiMCPServerName]; !taken && tools.MCPURL != "" && m.providerTakesMcp(snap.Provider) {
+		if tools.Enabled == nil || tools.Enabled(snap.Provider, launch.InjectKajiTools) {
+			out[KajiMCPServerName] = protocol.McpServerConfig{
+				Type:    "http",
+				URL:     tools.MCPURL + "?callerAgentId=" + url.QueryEscape(snap.ID),
+				Headers: map[string]string{"Authorization": "Bearer " + m.AgentToken(snap.ID)},
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func (m *Manager) providerTakesMcp(providerID string) bool {
+	prov, ok := m.getRegistry().Get(providerID)
+	return ok && prov.Capabilities().SupportsMcpServers
+}
+
+func (m *Manager) providerCanSteer(providerID string) bool {
+	prov, ok := m.getRegistry().Get(providerID)
+	if !ok {
+		return false
+	}
+	sp, ok := prov.(providers.SteeringProvider)
+	return ok && sp.SupportsSteering()
+}
+
+// turnEnv is the per-agent environment exported to provider processes.
+func turnEnv(snap protocol.AgentSnapshot) map[string]string {
+	env := map[string]string{
+		EnvAgentID:  snap.ID,
+		EnvAgentCwd: snap.Cwd,
+	}
+	if snap.WorkspaceID != "" {
+		env[EnvWorkspaceID] = snap.WorkspaceID
+	}
+	return env
+}
+
+// resolveCreateCaller makes an agent created by another agent its subagent and places it in the caller's workspace unless a workspace is given.
+func (m *Manager) resolveCreateCaller(req protocol.CreateAgentRequest) (protocol.CreateAgentRequest, error) {
+	if req.CallerAgentID != "" {
+		caller, ok := m.Get(req.CallerAgentID)
+		if !ok {
+			return req, fmt.Errorf("caller agent %q not found", req.CallerAgentID)
+		}
+		if req.Config.ParentAgentID == "" {
+			req.Config.ParentAgentID = caller.ID
+		}
+		if req.WorkspaceID == "" {
+			req.WorkspaceID = caller.WorkspaceID
+			if req.Cwd == "" {
+				req.Cwd = caller.Cwd
+			}
+		}
+	}
+	if req.Cwd == "" && req.WorkspaceID != "" {
+		if ws, ok, err := m.store.GetWorkspace(req.WorkspaceID); err == nil && ok {
+			req.Cwd = ws.Cwd
+		}
+	}
+	return req, nil
+}
+
+// SendMessage delivers a prompt to an agent, honoring SourceAgentID, ActiveTurnBehavior and NotifyOnFinish.
+func (m *Manager) SendMessage(req protocol.SendAgentMessageRequest) (protocol.AgentSnapshot, error) {
+	receipt, err := m.Deliver(req)
+	return receipt.Agent, err
+}
+
+// Deliver sends a prompt and reports, for agent senders, what happens to it and how to change that.
+func (m *Manager) Deliver(req protocol.SendAgentMessageRequest) (DeliveryReceipt, error) {
+	target, ok := m.Get(req.AgentID)
+	if !ok {
+		return DeliveryReceipt{}, fmt.Errorf("agent %q not found", req.AgentID)
+	}
+	behavior := strings.TrimSpace(req.ActiveTurnBehavior)
+	switch behavior {
+	case "", protocol.ActiveTurnQueue, protocol.ActiveTurnSteer, protocol.ActiveTurnInterrupt:
+	default:
+		return DeliveryReceipt{}, fmt.Errorf("unknown activeTurnBehavior %q (want queue, steer or interrupt)", behavior)
+	}
+	if behavior == "" {
+		behavior = protocol.ActiveTurnQueue
+	}
+	var src *protocol.AgentMessageSource
+	if req.SourceAgentID != "" {
+		if req.SourceAgentID == req.AgentID {
+			return DeliveryReceipt{}, errors.New("an agent cannot send a message to itself")
+		}
+		sender, ok := m.Get(req.SourceAgentID)
+		if !ok {
+			return DeliveryReceipt{}, fmt.Errorf("source agent %q not found", req.SourceAgentID)
+		}
+		src = &protocol.AgentMessageSource{Kind: protocol.AgentMessageKindMessage, AgentID: sender.ID, Title: sender.Title}
+		m.markReported(sender, target.ID)
+		if req.NotifyOnFinish {
+			m.SubscribeFinish(sender.ID, target.ID)
+		}
+	}
+
+	running := target.Status == protocol.AgentStatusRunning || target.Status == protocol.AgentStatusInitializing
+	canSteer := m.providerCanSteer(target.Provider)
+	receipt := DeliveryReceipt{Behavior: behavior, Running: running, Guidance: describeAgentMessage(behavior, running, canSteer)}
+	var (
+		snap protocol.AgentSnapshot
+		err  error
+	)
+	switch {
+	case running && behavior == protocol.ActiveTurnSteer && canSteer:
+		snap, err = m.steer(req.AgentID, req.Text, src)
+	case running && behavior != protocol.ActiveTurnQueue:
+		snap, err = m.interruptWith(req, src)
+	default:
+		snap, err = m.sendMessage(req, src)
+	}
+	receipt.Agent = snap
+	return receipt, err
+}
+
+// interruptWith puts the message at the front of the queue and cancels the running turn, which then dispatches it.
+func (m *Manager) interruptWith(req protocol.SendAgentMessageRequest, src *protocol.AgentMessageSource) (protocol.AgentSnapshot, error) {
+	m.mu.RLock()
+	la, ok := m.agents[req.AgentID]
+	m.mu.RUnlock()
+	if !ok {
+		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", req.AgentID)
+	}
+	la.mu.Lock()
+	cancel := la.cancelTurn
+	if cancel == nil {
+		la.mu.Unlock()
+		return m.sendMessage(req, src)
+	}
+	msg := protocol.QueuedMessage{
+		ID:          "q-" + uuid.NewString()[:8],
+		Text:        req.Text,
+		Attachments: req.Attachments,
+		CreatedAt:   time.Now().UTC(),
+		Source:      src,
+	}
+	la.snap.QueuedMessages = append([]protocol.QueuedMessage{msg}, la.snap.QueuedMessages...)
+	la.dispatchAfterCancel = true
+	saved, err := m.store.SaveAgent(la.snap)
+	if err == nil {
+		la.snap = saved
+	}
+	la.mu.Unlock()
+	if err != nil {
+		return protocol.AgentSnapshot{}, err
+	}
+	m.broadcastUpdate(saved)
+	cancel()
+	return saved, nil
+}
+
+// describeAgentMessage tells the sender, at admission, what happens to its message and how to change it.
+func describeAgentMessage(behavior string, running, canSteer bool) string {
+	const doNotRepeat = "The follow-up carries this message ahead of it, so do not send this message again."
+	if !running {
+		return "The agent is idle, so your message starts a turn now."
+	}
+	switch behavior {
+	case protocol.ActiveTurnInterrupt:
+		return "Interrupting the running turn. A new turn starts with your message."
+	case protocol.ActiveTurnSteer:
+		if canSteer {
+			return "Steering the running turn. The agent reads your message at its next step and keeps working."
+		}
+		return "This agent's provider cannot steer, so your message interrupts the running turn. A new turn starts with your message."
+	}
+	waiting := "Queued, not delivered yet. The agent is working and reads your message when its current turn ends."
+	if canSteer {
+		return waiting + ` If the message cannot wait, send a short follow-up with activeTurnBehavior "steer" (it joins the running turn) or "interrupt" (it stops the turn and starts a new one). ` + doNotRepeat
+	}
+	return waiting + ` If the message cannot wait, send a short follow-up with activeTurnBehavior "interrupt" (it stops the turn and starts a new one). This agent's provider cannot steer, so "steer" also stops the turn. ` + doNotRepeat
+}
+
+// Timeline tool names for marked messages; clients render them as completed tool calls with the sender as label.
+var notificationToolNames = map[string]string{
+	protocol.AgentNotificationFinished:           "agent_finished",
+	protocol.AgentNotificationErrored:            "agent_errored",
+	protocol.AgentNotificationPermissionRequired: "agent_needs_permission",
+	protocol.AgentNotificationClosed:             "agent_closed",
+}
+
+// sourcedMessageItem turns a prompt row into the completed tool-call row clients show for a message from another agent or the daemon.
+func sourcedMessageItem(item protocol.TimelineItem, src *protocol.AgentMessageSource) protocol.TimelineItem {
+	name := "agent_message"
+	if src.Kind == protocol.AgentMessageKindNotification {
+		if n, ok := notificationToolNames[src.Event]; ok {
+			name = n
+		}
+	}
+	label := src.Title
+	if label == "" {
+		label = src.AgentID
+	}
+	return protocol.TimelineItem{
+		Type:          protocol.TimelineToolCall,
+		ID:            item.ID,
+		TurnID:        item.TurnID,
+		CallID:        "kaji-agent-message:" + item.ID,
+		ToolName:      name,
+		ToolStatus:    protocol.ToolCallCompleted,
+		Attachments:   item.Attachments,
+		CheckpointRef: item.CheckpointRef,
+		Detail: &protocol.ToolCallDetail{
+			Type:        protocol.ToolDetailSubAgent,
+			SubAgentID:  src.AgentID,
+			Description: label,
+			Output:      item.Text,
+		},
+	}
+}
+
+// formatAgentMessage appends a marker naming the sender to the text a provider receives. The marker follows the body so the first character stays the sender's (providers read slash commands there), and `length` bounds the body so marker syntax inside it cannot split it.
+func formatAgentMessage(id string, src *protocol.AgentMessageSource, text string) string {
+	text = strings.TrimLeft(text, " \t\r\n")
+	attrs := [][2]string{{"kind", src.Kind}, {"message-id", id}, {"source-agent-id", src.AgentID}}
+	if src.Title != "" {
+		attrs = append(attrs, [2]string{"source-agent-title", src.Title})
+	}
+	if src.Event != "" {
+		attrs = append(attrs, [2]string{"event", src.Event})
+	}
+	attrs = append(attrs, [2]string{"length", strconv.Itoa(len([]rune(text)))})
+	var b strings.Builder
+	b.WriteString(text)
+	b.WriteString("\n\n<kaji-message")
+	for _, a := range attrs {
+		b.WriteString(" ")
+		b.WriteString(a[0])
+		b.WriteString(`="`)
+		b.WriteString(escapeXMLAttr(a[1]))
+		b.WriteString(`"`)
+	}
+	b.WriteString("/>")
+	return b.String()
+}
+
+func escapeXMLAttr(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&apos;").Replace(s)
+}
+
+// ---- finish subscriptions ----
+
+// SubscribeFinish records that caller wants a message when child finishes, errors, needs permission or is closed. It replaces an earlier subscription for the same pair.
+func (m *Manager) SubscribeFinish(callerID, childID string) {
+	if callerID == "" || childID == "" || callerID == childID {
+		return
+	}
+	m.orch.mu.Lock()
+	for id, sub := range m.orch.subs {
+		if sub.CallerAgentID == callerID && sub.ChildAgentID == childID {
+			delete(m.orch.subs, id)
+			m.stopFollowTimerLocked(id)
+			_ = m.store.DeleteFinishSubscription(id)
+		}
+	}
+	sub := store.FinishSubscription{
+		ID:            "fs-" + uuid.NewString()[:8],
+		CallerAgentID: callerID,
+		ChildAgentID:  childID,
+		CreatedAt:     time.Now().UTC(),
+	}
+	m.orch.subs[sub.ID] = sub
+	m.orch.mu.Unlock()
+	_ = m.store.SaveFinishSubscription(sub)
+}
+
+// FinishSubscriptions lists the subscriptions where agentID is the caller.
+func (m *Manager) FinishSubscriptions(callerID string) []store.FinishSubscription {
+	m.orch.mu.Lock()
+	defer m.orch.mu.Unlock()
+	var out []store.FinishSubscription
+	for _, sub := range m.orch.subs {
+		if sub.CallerAgentID == callerID {
+			out = append(out, sub)
+		}
+	}
+	return out
+}
+
+func (m *Manager) subsForChild(childID string) []store.FinishSubscription {
+	m.orch.mu.Lock()
+	defer m.orch.mu.Unlock()
+	var out []store.FinishSubscription
+	for _, sub := range m.orch.subs {
+		if sub.ChildAgentID == childID {
+			out = append(out, sub)
+		}
+	}
+	return out
+}
+
+func (m *Manager) dropSubscription(id string) {
+	m.orch.mu.Lock()
+	delete(m.orch.subs, id)
+	m.stopFollowTimerLocked(id)
+	m.orch.mu.Unlock()
+	_ = m.store.DeleteFinishSubscription(id)
+}
+
+func (m *Manager) stopFollowTimerLocked(id string) {
+	if t, ok := m.orch.timers[id]; ok {
+		t.Stop()
+		delete(m.orch.timers, id)
+	}
+}
+
+// markReported notes that child messaged caller during its running turn, so that turn's end needs no separate notice.
+func (m *Manager) markReported(child protocol.AgentSnapshot, callerID string) {
+	if child.ActiveTurnID == "" {
+		return
+	}
+	m.orch.mu.Lock()
+	var changed []store.FinishSubscription
+	for id, sub := range m.orch.subs {
+		if sub.ChildAgentID == child.ID && sub.CallerAgentID == callerID {
+			sub.ReportedTurnID = child.ActiveTurnID
+			m.orch.subs[id] = sub
+			changed = append(changed, sub)
+		}
+	}
+	m.orch.mu.Unlock()
+	for _, sub := range changed {
+		_ = m.store.SaveFinishSubscription(sub)
+	}
+}
+
+type finishNotice struct {
+	reason      string
+	event       string
+	pendingWork bool
+	followLimit bool
+	permission  *protocol.AgentPermissionRequest
+}
+
+// notifyFinishSettled runs when a child's turn ends. Each turn end reports at once; when queued work will start the child's next turn, the notice says so and the subscription follows the child until it settles or FollowLimit passes.
+func (m *Manager) notifyFinishSettled(child protocol.AgentSnapshot, turnID string, turnErr error, pendingWork bool) {
+	for _, sub := range m.subsForChild(child.ID) {
+		switch {
+		case errors.Is(turnErr, context.Canceled) && pendingWork:
+			// The turn was replaced by queued work (an interrupt); keep watching silently.
+			m.startFollowing(sub)
+		case errors.Is(turnErr, context.Canceled):
+			m.deliverNotice(sub, child, finishNotice{reason: "was canceled", event: protocol.AgentNotificationErrored})
+			m.dropSubscription(sub.ID)
+		case turnErr != nil:
+			m.deliverNotice(sub, child, finishNotice{reason: "errored", event: protocol.AgentNotificationErrored})
+			m.dropSubscription(sub.ID)
+		case pendingWork:
+			m.startFollowing(sub)
+			if sub.ReportedTurnID != turnID {
+				m.deliverNotice(sub, child, finishNotice{reason: "finished", event: protocol.AgentNotificationFinished, pendingWork: true})
+			}
+		default:
+			if sub.ReportedTurnID != turnID {
+				m.deliverNotice(sub, child, finishNotice{reason: "finished", event: protocol.AgentNotificationFinished})
+			}
+			m.dropSubscription(sub.ID)
+		}
+	}
+}
+
+// notifyFinishPermission reports a permission request; the subscription stays so the caller still hears how the child ends.
+func (m *Manager) notifyFinishPermission(child protocol.AgentSnapshot, req protocol.AgentPermissionRequest) {
+	for _, sub := range m.subsForChild(child.ID) {
+		r := req
+		m.deliverNotice(sub, child, finishNotice{reason: "needs permission", event: protocol.AgentNotificationPermissionRequired, permission: &r})
+	}
+}
+
+// releaseOrchestration runs before an agent is deleted: callers following it hear it was closed, and its own subscriptions and launch config go away.
+func (m *Manager) releaseOrchestration(agentID string) {
+	if child, ok := m.Get(agentID); ok {
+		for _, sub := range m.subsForChild(agentID) {
+			m.deliverNotice(sub, child, finishNotice{reason: "was closed", event: protocol.AgentNotificationClosed})
+			m.dropSubscription(sub.ID)
+		}
+	}
+	for _, sub := range m.FinishSubscriptions(agentID) {
+		m.dropSubscription(sub.ID)
+	}
+	m.orch.mu.Lock()
+	delete(m.orch.launch, agentID)
+	m.orch.mu.Unlock()
+	_ = m.store.DeleteAgentLaunchConfig(agentID)
+}
+
+func (m *Manager) startFollowing(sub store.FinishSubscription) {
+	if sub.FollowingSince != nil {
+		return
+	}
+	now := time.Now().UTC()
+	m.orch.mu.Lock()
+	cur, ok := m.orch.subs[sub.ID]
+	if !ok {
+		m.orch.mu.Unlock()
+		return
+	}
+	cur.FollowingSince = &now
+	m.orch.subs[sub.ID] = cur
+	m.orch.mu.Unlock()
+	_ = m.store.SaveFinishSubscription(cur)
+	m.armFollowLimit(cur)
+}
+
+func (m *Manager) armFollowLimit(sub store.FinishSubscription) {
+	if sub.FollowingSince == nil {
+		return
+	}
+	m.orch.mu.Lock()
+	defer m.orch.mu.Unlock()
+	m.stopFollowTimerLocked(sub.ID)
+	wait := time.Until(sub.FollowingSince.Add(m.orch.followLimit))
+	if wait < 0 {
+		wait = 0
+	}
+	id := sub.ID
+	m.orch.timers[id] = time.AfterFunc(wait, func() { m.followLimitReached(id) })
+}
+
+func (m *Manager) followLimitReached(subID string) {
+	m.orch.mu.Lock()
+	sub, ok := m.orch.subs[subID]
+	delete(m.orch.timers, subID)
+	m.orch.mu.Unlock()
+	if !ok {
+		return
+	}
+	if child, ok := m.Get(sub.ChildAgentID); ok {
+		m.deliverNotice(sub, child, finishNotice{reason: "finished", event: protocol.AgentNotificationFinished, followLimit: true})
+	}
+	m.dropSubscription(subID)
+}
+
+// deliverNotice queues a marked notification on the caller. A caller that is gone, closed or archived silently ends the subscription.
+func (m *Manager) deliverNotice(sub store.FinishSubscription, child protocol.AgentSnapshot, n finishNotice) {
+	caller, ok := m.Get(sub.CallerAgentID)
+	if !ok || caller.Archived || caller.Status == protocol.AgentStatusClosed {
+		m.dropSubscription(sub.ID)
+		return
+	}
+	body := formatFinishNotificationBody(child, n, m.lastAssistantText(child.ID))
+	src := &protocol.AgentMessageSource{
+		Kind:    protocol.AgentMessageKindNotification,
+		AgentID: child.ID,
+		Title:   child.Title,
+		Event:   n.event,
+	}
+	_, _ = m.sendMessage(protocol.SendAgentMessageRequest{AgentID: caller.ID, Text: body}, src)
+}
+
+func formatFinishNotificationBody(child protocol.AgentSnapshot, n finishNotice, lastAssistant string) string {
+	sections := []string{fmt.Sprintf("Agent %s (%s) %s.", child.ID, child.Title, n.reason)}
+	if n.reason == "errored" && child.LastError != "" {
+		sections = append(sections, "Error: "+child.LastError)
+	}
+	if n.pendingWork {
+		sections = append(sections, "It still has queued messages. You will be notified again when it settles, errors, or needs permission.")
+	}
+	if n.followLimit {
+		sections = append(sections, "Kaji stopped following it while it still had pending work. Check the agent with `get_agent_status`.")
+	}
+	if n.permission != nil {
+		payload := fmt.Sprintf("{\n  \"agentId\": %q,\n  \"requestId\": %q,\n  \"toolName\": %q", child.ID, n.permission.ID, n.permission.ToolName)
+		if n.permission.Title != "" {
+			payload += fmt.Sprintf(",\n  \"title\": %q", n.permission.Title)
+		}
+		if n.permission.Command != "" {
+			payload += fmt.Sprintf(",\n  \"command\": %q", n.permission.Command)
+		}
+		if n.permission.FilePath != "" {
+			payload += fmt.Sprintf(",\n  \"filePath\": %q", n.permission.FilePath)
+		}
+		payload += "\n}"
+		sections = append(sections,
+			"Respond with `respond_to_permission` using the `agentId` and `requestId` below.",
+			"<permission-request>\n"+payload+"\n</permission-request>")
+	}
+	if n.reason != "needs permission" {
+		last := strings.TrimSpace(lastAssistant)
+		if last != "" {
+			if r := []rune(last); len(r) > finishNotificationMessageLimit {
+				omitted := len(r) - finishNotificationMessageLimit
+				last = string(r[:finishNotificationMessageLimit]) + fmt.Sprintf("\n[truncated %d chars; use get_agent_activity for the full response]", omitted)
+			}
+			sections = append(sections, "<agent-response>\n"+last+"\n</agent-response>")
+		}
+	}
+	return strings.Join(sections, "\n\n")
+}
