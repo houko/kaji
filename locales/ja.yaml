@@ -1440,3 +1440,23 @@ updateModeNotify:
   message: "通知のみ"
 updateModeOff:
   message: "オフ"
+hostMethodPairing:
+  message: "ペアリングリンク"
+hostMethodSSH:
+  message: "SSH"
+hostSSHTarget:
+  message: "SSH ホスト"
+hostSSHPort:
+  message: "SSH ポート"
+hostDaemonPort:
+  message: "デーモンポート"
+hostOtherHosts:
+  message: "ほかのホスト"
+devicesTitle:
+  message: "接続中のデバイス"
+devicesThisDevice:
+  message: "このデバイス"
+devicesDisconnect:
+  message: "切断"
+devicesConnectedFor:
+  message: "{transport} · 接続 {duration}"

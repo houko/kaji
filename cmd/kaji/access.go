@@ -65,15 +65,17 @@ func withDaemon(fn func(ctx context.Context, cl *client.Client) error) error {
 
 // newDaemonAccessCmds returns the `kaji daemon clients|invite|invitations|devices` commands.
 func newDaemonAccessCmds() []*cobra.Command {
+	var clientsAll bool
 	clientsCmd := &cobra.Command{
 		Use:   "clients",
-		Short: "List sessions connected to the daemon",
+		Short: "List apps and devices connected to the daemon",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withDaemon(func(ctx context.Context, cl *client.Client) error {
-				list, err := cl.ListConnectedClients(ctx)
+				snap, err := cl.ListConnectedClients(ctx, clientsAll, false)
 				if err != nil {
 					return err
 				}
+				list := snap.Sessions
 				printOutput(list, func() {
 					for _, c := range list {
 						cur := ""
@@ -84,13 +86,19 @@ func newDaemonAccessCmds() []*cobra.Command {
 						if c.PrincipalName != "" {
 							who = c.PrincipalName + " (" + c.PrincipalID + ")"
 						}
-						fmt.Printf("%s  %-8s %-7s %-22s %s  %s%s\n", c.SessionID, c.ClientType, c.Transport, c.RemoteAddr, who, formatPermissions(c.Permissions), cur)
+						name := c.Name
+						if name == "" {
+							name = string(c.ClientType)
+						}
+						fmt.Printf("%s  %-8s %-9s %-22s %-20s %s  %s  connected %s%s\n", c.SessionID, c.ClientType, c.Transport, c.RemoteAddr, name, who, formatPermissions(c.Permissions), time.Since(c.ConnectedAt).Round(time.Second), cur)
 					}
 				})
 				return nil
 			})
 		},
 	}
+
+	clientsCmd.Flags().BoolVar(&clientsAll, "all", false, "Include CLI and MCP sessions")
 
 	var invPreset, invLabel string
 	var invPerms []string

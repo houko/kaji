@@ -79,6 +79,7 @@ type Daemon struct {
 	speech    *speech.Service
 	mcp       *mcp.Server
 	watcher   *workspaceWatcher
+	conn      *connectedHostsState // connected clients, relay connector, host links/routes, network tunnel
 
 	browserMu      sync.Mutex
 	browserWaiters map[string]chan protocol.BrowserCommandResult
@@ -152,6 +153,8 @@ type wsClient struct {
 	subs             clientSubscriptions
 	presence         *protocol.ClientHeartbeat // latest client_heartbeat; nil until the client sends one
 	fileSubs         map[string]func()         // file.subscribe subscription ID -> unsubscribe
+	clientsSub       bool                      // observes daemon.clients.changed
+	clientsSubAll    bool                      // observation includes CLI/MCP sessions
 }
 
 type outboundFrame struct {
@@ -228,6 +231,7 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.scripts = scripts.NewManager(func(st protocol.ScriptStatus) {
 		d.broadcastSessionEvent(protocol.MsgScriptUpdateEvent, st)
+		d.onScriptStatusForTunnels(st)
 	})
 	sched, err := schedule.NewRunner(st, am, func(sc protocol.Schedule) {
 		d.broadcastSessionEvent(protocol.MsgScheduleUpdateEvent, sc)
@@ -309,6 +313,7 @@ func Start(opts Options) (*Daemon, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", d.handleWS)
 	mux.HandleFunc("/relay/ws", d.handleRelayWS)
+	d.startConnectedHosts()
 	mux.HandleFunc("/health", d.handleHealth)
 	mux.Handle("/hooks/activity", d.authMiddleware(http.HandlerFunc(d.handleHookActivity)))
 	mux.HandleFunc(terminalActivityPath, d.handleTerminalActivity)
@@ -382,6 +387,7 @@ func (d *Daemon) Close() {
 	if d.agents != nil {
 		d.agents.CaptureRunningForRestart()
 	}
+	d.stopConnectedHosts()
 	if d.tunnels != nil {
 		d.tunnels.CloseAll()
 	}
@@ -520,6 +526,8 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		delete(d.clients, client.id)
 		d.mu.Unlock()
 		client.close()
+		d.closeClientRoutes(client)
+		d.notifyClientsChanged()
 	}()
 
 	ctx, cancel := context.WithCancel(parentCtx)
@@ -571,7 +579,16 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 				return
 			}
 			client.subs.setOwned(env.Capabilities != nil && env.Capabilities.OwnedSubscriptions)
+			client.mu.Lock()
+			client.meta.clientInfo = env.ClientInfo
+			client.mu.Unlock()
 			d.sendServerInfo(client)
+			d.notifyClientsChanged()
+		case protocol.EnvelopeTunnelHello:
+			// The socket becomes a multiplexed TCP tunnel; the tunnel session owns it from here on.
+			if d.attachNetTunnel(ctx, client, env) {
+				return
+			}
 		case protocol.EnvelopePing:
 			pong, _ := json.Marshal(protocol.Envelope{
 				Type:      protocol.EnvelopePong,
@@ -593,6 +610,11 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 			// Heartbeats are applied in arrival order (a goroutine each could let an older one overwrite a newer presence).
 			if sm.Type == protocol.MsgClientHeartbeat {
 				d.handleAttentionSessionRPC(client, sm)
+				continue
+			}
+			if sm.Type == protocol.MsgHubRouteFrame && d.conn != nil {
+				// Routed frames must reach the destination in order, so they skip the per-message goroutine.
+				d.enqueueRouteFrame(client, sm)
 				continue
 			}
 			go d.handleSessionRPC(ctx, client, sm)
@@ -1660,6 +1682,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		if err == nil {
 			d.replaceProviders(saved)
+			d.restartRelayConnector()
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, saved, err)
 
@@ -1671,6 +1694,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		cfg, err := d.cfgMgr.Reload()
 		if err == nil {
 			d.replaceProviders(cfg)
+			d.restartRelayConnector()
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, cfg, err)
 

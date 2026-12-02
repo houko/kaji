@@ -40,6 +40,7 @@ type Envelope struct {
 	Timestamp       int64               `json:"timestamp,omitempty"`
 	Payload         json.RawMessage     `json:"payload,omitempty"`
 	Recording       bool                `json:"recording,omitempty"`
+	ClientInfo      *HelloClientInfo    `json:"clientInfo,omitempty"`
 }
 
 // ClientCapabilities advertises optional features supported by a connected socket.

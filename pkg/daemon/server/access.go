@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
@@ -37,10 +36,11 @@ var (
 	errUnknownDevice     = errors.New("device credential is unknown or revoked")
 )
 
-// connMeta describes how a socket reached the daemon.
+// connMeta describes how a socket reached the daemon and the app or device it reported in its hello.
 type connMeta struct {
-	transport  string // "local", "direct", or "relay"
+	transport  string // protocol.SessionTransport*: "local", "direct", "tailscale", or "relay"
 	remoteAddr string
+	clientInfo *protocol.HelloClientInfo
 }
 
 // admission is the authority resolved for a hello.
@@ -198,9 +198,6 @@ func (d *Daemon) rejectInbound(client *wsClient, sm protocol.SessionMessage) boo
 
 func (d *Daemon) handleAccessSessionRPC(client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
-	case protocol.MsgDaemonClientsListReq:
-		d.sendSessionReply(client, protocol.MsgDaemonClientsListResp, sm.RequestID, d.connectedClients(client), nil)
-
 	case protocol.MsgAccessPrincipalsListReq:
 		list, err := d.listPrincipals()
 		d.sendSessionReply(client, protocol.MsgAccessPrincipalsListResp, sm.RequestID, list, err)
@@ -406,50 +403,20 @@ func (d *Daemon) closePrincipalSessions(id, reason string) {
 	}
 }
 
-func (d *Daemon) connectedClients(current *wsClient) []protocol.ConnectedClient {
-	d.mu.RLock()
-	list := make([]*wsClient, 0, len(d.clients))
-	for _, c := range d.clients {
-		list = append(list, c)
-	}
-	d.mu.RUnlock()
-	out := make([]protocol.ConnectedClient, 0, len(list))
-	for _, c := range list {
-		c.mu.Lock()
-		if c.authenticated {
-			out = append(out, protocol.ConnectedClient{
-				SessionID:        c.id,
-				ClientID:         c.clientID,
-				ClientType:       c.clientType,
-				AppVersion:       c.appVersion,
-				PrincipalID:      c.principalID,
-				PrincipalName:    c.principalName,
-				Transport:        c.meta.transport,
-				RemoteAddr:       c.meta.remoteAddr,
-				Permissions:      c.perms.list(),
-				ConnectedAt:      c.connectedAt,
-				IsCurrentSession: c == current,
-			})
-		}
-		c.mu.Unlock()
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ConnectedAt.Before(out[j].ConnectedAt) })
-	return out
-}
-
-// connMetaFor classifies a socket: loopback peers are "local", others "direct"; E2EE relay sockets are "relay".
+// connMetaFor classifies a socket: E2EE relay sockets are "relay"; direct peers are "local" (loopback), "tailscale", or "direct".
 func connMetaFor(remoteAddr string, relayed bool) connMeta {
-	m := connMeta{transport: "direct", remoteAddr: remoteAddr}
 	if relayed {
-		m.transport = "relay"
-		return m
+		return connMeta{transport: protocol.SessionTransportRelay, remoteAddr: remoteAddr}
 	}
-	host := remoteAddr
-	if i := strings.LastIndex(host, ":"); i != -1 {
-		host = host[:i]
-	}
-	if isLoopbackAlias(host) {
-		m.transport = "local"
+	m := directClientMeta(remoteAddr)
+	if m.transport == protocol.SessionTransportDirect {
+		host := remoteAddr
+		if i := strings.LastIndex(host, ":"); i != -1 {
+			host = host[:i]
+		}
+		if isLoopbackAlias(host) {
+			m.transport = protocol.SessionTransportLocal
+		}
 	}
 	return m
 }

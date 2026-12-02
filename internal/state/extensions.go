@@ -190,12 +190,7 @@ func (s *AppState) RefreshTunnelsAndHub() {
 		devs, _ := cl.ListPushDevices(ctx)
 		sp, _ := cl.SpeechStatus(ctx)
 		profs, _ := cl.ListProfiles(ctx)
-		ws := s.SelectedWorkspace()
-		cwd := ""
-		if ws != nil {
-			cwd = ws.Cwd
-		}
-		skills, _ := cl.ListSkills(ctx, cwd)
+		skills, _ := cl.ListSkills(ctx, s.selectedWorkspaceCwdUntracked())
 		s.Scope.Post(func() {
 			s.Tunnels.Set(tuns)
 			s.HubHosts.Set(hosts)

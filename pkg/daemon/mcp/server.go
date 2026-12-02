@@ -65,6 +65,7 @@ type Server struct {
 	git     *git.Service
 	deps    ExtendedDeps
 	handler http.Handler
+	remote  *remoteHostsRef
 }
 
 type callerKey struct{}
@@ -82,7 +83,7 @@ func CallerFrom(ctx context.Context) string {
 
 // NewServer builds the agent MCP endpoint.
 func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service, ext ...ExtendedDeps) *Server {
-	s := &Server{st: st, agents: am, git: gitSvc}
+	s := &Server{st: st, agents: am, git: gitSvc, remote: &remoteHostsRef{}}
 	if len(ext) > 0 {
 		s.deps = ext[0]
 	}
@@ -151,6 +152,7 @@ func (s *Server) buildSession(callerID string) (*sdkmcp.Server, []string) {
 		}
 	}
 	s.registerAgentTools(c)
+	registerRemoteHostTools(c, s.remote)
 	s.registerWorkspaceTools(c)
 	s.registerTerminalTools(c)
 	s.registerProviderTools(c)

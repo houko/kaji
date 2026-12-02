@@ -16,6 +16,7 @@ import (
 type listAgentsInput struct {
 	WorkspaceID     string `json:"workspace_id,omitempty" jsonschema:"Optional workspace ID filter"`
 	IncludeArchived bool   `json:"include_archived,omitempty" jsonschema:"Include archived agents"`
+	ServerID        string `json:"server_id,omitempty" jsonschema:"Optional connected host serverId (from list_hosts); omit for this daemon"`
 }
 
 type createAgentInput struct {
@@ -32,6 +33,7 @@ type createAgentInput struct {
 	SystemPrompt     string            `json:"systemPrompt,omitempty" jsonschema:"Extra system instructions for the agent"`
 	NotifyOnFinish   *bool             `json:"notifyOnFinish,omitempty" jsonschema:"From an agent: get a message when the new agent finishes, errors, needs permission or is closed (default true)"`
 	Labels           map[string]string `json:"labels,omitempty" jsonschema:"Optional string labels"`
+	ServerID         string            `json:"server_id,omitempty" jsonschema:"Optional connected host serverId (from list_hosts); remote creation needs workspaceId and provider"`
 }
 
 type sendPromptInput struct {
@@ -42,17 +44,20 @@ type sendPromptInput struct {
 }
 
 type sendMessageInput struct {
-	AgentID string `json:"agent_id" jsonschema:"Target agent ID"`
-	Text    string `json:"text" jsonschema:"Follow-up message text"`
+	AgentID  string `json:"agent_id" jsonschema:"Target agent ID"`
+	Text     string `json:"text" jsonschema:"Follow-up message text"`
+	ServerID string `json:"server_id,omitempty" jsonschema:"Optional connected host serverId that owns the agent"`
 }
 
 type waitAgentInput struct {
 	AgentID   string `json:"agent_id" jsonschema:"Agent ID to wait for"`
 	TimeoutMs int    `json:"timeout_ms,omitempty" jsonschema:"Timeout in milliseconds (default 30000)"`
+	ServerID  string `json:"server_id,omitempty" jsonschema:"Optional connected host serverId that owns the agent"`
 }
 
 type stopAgentInput struct {
-	AgentID string `json:"agent_id" jsonschema:"Agent ID to abort"`
+	AgentID  string `json:"agent_id" jsonschema:"Agent ID to abort"`
+	ServerID string `json:"server_id,omitempty" jsonschema:"Optional connected host serverId that owns the agent"`
 }
 
 type agentIDInput struct {
@@ -160,6 +165,9 @@ func (s *Server) registerAgentTools(c *catalog) {
 		Name:        "list_agents",
 		Description: "List coding agents managed by the Kaji daemon",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in listAgentsInput) (*sdkmcp.CallToolResult, any, error) {
+		if res, ok, err := s.remote.forward(ctx, in.ServerID, protocol.MsgFetchAgentsReq, map[string]any{"workspaceId": in.WorkspaceID, "includeArchived": in.IncludeArchived}); ok {
+			return res, nil, err
+		}
 		list := am.List(in.WorkspaceID, in.IncludeArchived)
 		out := make([]agentSummary, 0, len(list))
 		for _, a := range list {
@@ -185,10 +193,7 @@ func (s *Server) registerAgentTools(c *catalog) {
 		if workspaceID == "" {
 			workspaceID = in.LegacyWorkspace
 		}
-		if c.caller == "" && workspaceID == "" && strings.TrimSpace(in.Cwd) == "" {
-			return nil, nil, errors.New("cwd or workspaceId is required")
-		}
-		ag, err := am.Create(protocol.CreateAgentRequest{
+		createReq := protocol.CreateAgentRequest{
 			WorkspaceID: workspaceID,
 			Cwd:         in.Cwd,
 			Config: protocol.AgentConfig{
@@ -200,10 +205,22 @@ func (s *Server) registerAgentTools(c *catalog) {
 				SystemPrompt:   in.SystemPrompt,
 				Labels:         in.Labels,
 			},
-			Prompt:         prompt,
-			CallerAgentID:  c.caller,
-			NotifyOnFinish: c.caller != "" && boolOr(in.NotifyOnFinish, true),
-		})
+			Prompt: prompt,
+		}
+		if !s.remote.isLocal(in.ServerID) {
+			// The caller agent lives on this daemon, so the remote agent is created without parent notifications.
+			if workspaceID == "" || provider == "" {
+				return nil, nil, errors.New("remote agent creation needs workspaceId and provider on the destination host")
+			}
+			res, _, err := s.remote.forward(ctx, in.ServerID, protocol.MsgCreateAgentReq, createReq)
+			return res, nil, err
+		}
+		if c.caller == "" && workspaceID == "" && strings.TrimSpace(in.Cwd) == "" {
+			return nil, nil, errors.New("cwd or workspaceId is required")
+		}
+		createReq.CallerAgentID = c.caller
+		createReq.NotifyOnFinish = c.caller != "" && boolOr(in.NotifyOnFinish, true)
+		ag, err := am.Create(createReq)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -247,6 +264,9 @@ func (s *Server) registerAgentTools(c *catalog) {
 		Name:        "send_agent_message",
 		Description: "Send a follow-up task message to an existing coding agent (queued while it is running). Prefer send_agent_prompt",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in sendMessageInput) (*sdkmcp.CallToolResult, any, error) {
+		if res, ok, err := s.remote.forward(ctx, in.ServerID, protocol.MsgSendAgentMsgReq, protocol.SendAgentMessageRequest{AgentID: in.AgentID, Text: in.Text}); ok {
+			return res, nil, err
+		}
 		receipt, err := am.Deliver(protocol.SendAgentMessageRequest{
 			AgentID:       in.AgentID,
 			Text:          in.Text,
@@ -262,7 +282,14 @@ func (s *Server) registerAgentTools(c *catalog) {
 		Name:        "wait_for_agent",
 		Description: "Wait for a running coding agent to finish its current turn and return its last message",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in waitAgentInput) (*sdkmcp.CallToolResult, any, error) {
-		wctx, cancel := context.WithTimeout(ctx, waitTimeout(in.TimeoutMs, 30*time.Second))
+		timeout := waitTimeout(in.TimeoutMs, 30*time.Second)
+		if !s.remote.isLocal(in.ServerID) {
+			rctx, rcancel := context.WithTimeout(ctx, timeout+10*time.Second)
+			defer rcancel()
+			res, _, err := s.remote.forward(rctx, in.ServerID, protocol.MsgWaitForFinishReq, protocol.WaitForFinishRequest{AgentID: in.AgentID, TimeoutMs: int(timeout / time.Millisecond)})
+			return res, nil, err
+		}
+		wctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 		res, err := am.WaitForFinish(wctx, in.AgentID)
 		if err != nil {
@@ -309,6 +336,9 @@ func (s *Server) registerAgentTools(c *catalog) {
 		Name:        "stop_agent",
 		Description: "Abort the currently running turn of a coding agent (same as cancel_agent)",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in stopAgentInput) (*sdkmcp.CallToolResult, any, error) {
+		if res, ok, err := s.remote.forward(ctx, in.ServerID, protocol.MsgAbortAgentReq, map[string]string{"agentId": in.AgentID}); ok {
+			return res, nil, err
+		}
 		if err := am.Abort(in.AgentID); err != nil {
 			return nil, nil, err
 		}

@@ -16,7 +16,8 @@ import (
 var errOpsUnavailable = errors.New("daemon operations unavailable")
 
 type listWorkspacesInput struct {
-	IncludeArchived bool `json:"include_archived,omitempty" jsonschema:"Include archived workspaces"`
+	IncludeArchived bool   `json:"include_archived,omitempty" jsonschema:"Include archived workspaces"`
+	ServerID        string `json:"server_id,omitempty" jsonschema:"Optional connected host serverId (from list_hosts); omit for this daemon"`
 }
 
 type createWorkspaceInput struct {
@@ -110,6 +111,9 @@ func (s *Server) registerWorkspaceTools(c *catalog) {
 		Name:        "list_workspaces",
 		Description: "List workspaces managed by the Kaji daemon with their directories and isolation",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in listWorkspacesInput) (*sdkmcp.CallToolResult, any, error) {
+		if res, ok, err := s.remote.forward(ctx, in.ServerID, protocol.MsgFetchWorkspacesReq, map[string]any{"includeArchived": in.IncludeArchived}); ok {
+			return res, nil, err
+		}
 		list, err := s.st.ListWorkspaces(in.IncludeArchived)
 		if err != nil {
 			return nil, nil, err

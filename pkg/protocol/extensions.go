@@ -366,6 +366,8 @@ type ConnectedHost struct {
 	LatencyMs   int64      `json:"latencyMs,omitempty"`
 	LastSeenAt  *time.Time `json:"lastSeenAt,omitempty"`
 	CreatedAt   time.Time  `json:"createdAt"`
+	Disabled    bool       `json:"disabled,omitempty"` // opt out of the persistent daemon link
+	Error       string     `json:"error,omitempty"`    // last link error (identity mismatch, auth, unreachable)
 }
 
 type DirectorySyncRequest struct {

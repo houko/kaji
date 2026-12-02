@@ -1,0 +1,407 @@
+package state
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/yldm/kaji/pkg/client"
+	"github.com/yldm/kaji/pkg/protocol"
+	"github.com/yldm/kaji/pkg/sshtunnel"
+)
+
+// deviceName is the name this app reports to daemons in its hello, shown in their connected-devices list; KAJI_DEVICE_NAME overrides the hostname.
+func deviceName() string {
+	if n := strings.TrimSpace(os.Getenv("KAJI_DEVICE_NAME")); n != "" {
+		return n
+	}
+	if h, err := os.Hostname(); err == nil && h != "" {
+		return strings.TrimSuffix(h, ".local")
+	}
+	return "Kaji"
+}
+
+// HostTransportSSH marks a host reached through the system ssh client (Paseo transportType "ssh").
+const HostTransportSSH = "ssh"
+
+// HostWorkspace is a workspace of a saved host other than the active one, shown in the sidebar with that host's badge (Paseo use-host-badges / aggregated workspaces).
+type HostWorkspace struct {
+	HostID    string
+	HostName  string
+	HostColor string
+	Workspace protocol.Workspace
+}
+
+// sshProxy is a running SSH endpoint for one host; the desktop build uses pkg/sshtunnel.
+type sshProxy interface {
+	URL() string
+	FailureDetail() string
+	Close()
+}
+
+type backgroundHost struct {
+	host   HostEntry
+	cancel context.CancelFunc
+}
+
+// hostExtState holds connection resources that live outside the active-host client: SSH proxies and background sessions of the other saved hosts.
+type hostExtState struct {
+	mu  sync.Mutex
+	ssh map[string]sshProxy
+	bg  map[string]*backgroundHost
+}
+
+// sshTarget returns the validated SSH target of a host.
+func (h HostEntry) sshTarget() sshtunnel.Target {
+	return sshtunnel.Target{Host: h.SSHTarget, SSHPort: h.SSHPort, DaemonPort: h.DaemonPort}
+}
+
+// hostKey identifies a host's connection configuration; a change restarts its background session.
+func hostKey(h HostEntry) string {
+	return strings.Join([]string{h.URL, h.Token, h.RelayURL, h.PubKey, h.Transport, h.SSHTarget, fmt.Sprint(h.SSHPort), fmt.Sprint(h.DaemonPort)}, "|")
+}
+
+// resolveDialURL returns the WebSocket URL for a host, starting its SSH proxy when the host uses SSH.
+func (s *AppState) resolveDialURL(host HostEntry) (string, error) {
+	if host.Transport != HostTransportSSH {
+		return host.URL, nil
+	}
+	s.hostExt.mu.Lock()
+	defer s.hostExt.mu.Unlock()
+	if s.hostExt.ssh == nil {
+		s.hostExt.ssh = make(map[string]sshProxy)
+	}
+	if p := s.hostExt.ssh[host.ID]; p != nil {
+		return p.URL(), nil
+	}
+	p, err := startSSHProxy(host.sshTarget())
+	if err != nil {
+		return "", err
+	}
+	s.hostExt.ssh[host.ID] = p
+	return p.URL(), nil
+}
+
+// sshFailure enriches a connect error with the ssh client's own explanation.
+func (s *AppState) sshFailure(host HostEntry, err error) error {
+	if host.Transport != HostTransportSSH || err == nil {
+		return err
+	}
+	s.hostExt.mu.Lock()
+	p := s.hostExt.ssh[host.ID]
+	s.hostExt.mu.Unlock()
+	if p != nil {
+		if detail := p.FailureDetail(); detail != "" {
+			return fmt.Errorf("ssh %s: %s", host.SSHTarget, detail)
+		}
+	}
+	return err
+}
+
+func (s *AppState) closeSSHProxy(hostID string) {
+	s.hostExt.mu.Lock()
+	p := s.hostExt.ssh[hostID]
+	delete(s.hostExt.ssh, hostID)
+	s.hostExt.mu.Unlock()
+	if p != nil {
+		p.Close()
+	}
+}
+
+func (s *AppState) shutdownHostExt() {
+	s.hostExt.mu.Lock()
+	proxies := s.hostExt.ssh
+	bgs := s.hostExt.bg
+	s.hostExt.ssh = nil
+	s.hostExt.bg = nil
+	s.hostExt.mu.Unlock()
+	for _, b := range bgs {
+		b.cancel()
+	}
+	for _, p := range proxies {
+		p.Close()
+	}
+}
+
+// AddSSHHost saves a host reached over SSH and connects to it.
+func (s *AppState) AddSSHHost(name, target string, sshPort, daemonPort int) error {
+	t, err := sshtunnel.ParseURI(target)
+	if err != nil {
+		return err
+	}
+	if sshPort != 0 {
+		t.SSHPort = sshPort
+	}
+	if daemonPort != 0 {
+		t.DaemonPort = daemonPort
+	}
+	if t, err = t.Normalize(); err != nil {
+		return err
+	}
+	if strings.TrimSpace(name) == "" {
+		name = t.Host
+	}
+	host := HostEntry{
+		ID:         "host-" + uuid.NewString()[:8],
+		Name:       strings.TrimSpace(name),
+		URL:        t.URI(),
+		Color:      "amber",
+		Transport:  HostTransportSSH,
+		SSHTarget:  t.Host,
+		SSHPort:    t.SSHPort,
+		DaemonPort: t.DaemonPort,
+	}
+	hosts := append([]HostEntry(nil), s.Hosts.GetUntracked()...)
+	hosts = append(hosts, host)
+	s.Hosts.Set(hosts)
+	s.persistRemoteHosts(hosts)
+	go s.ConnectHost(host)
+	return nil
+}
+
+// afterHostConnected runs once the active host is connected: it observes connected clients and refreshes the background sessions of the other saved hosts.
+func (s *AppState) afterHostConnected(cl *client.Client) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if snap, err := cl.ListConnectedClients(ctx, false, true); err == nil {
+			s.Scope.Post(func() { s.ConnectedClients.Set(snap.Sessions) })
+		}
+	}()
+	s.Scope.Post(s.SyncBackgroundHosts)
+}
+
+// handleHostExtEvent receives push events without a dedicated client handler.
+func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
+	switch sm.Type {
+	case protocol.MsgDaemonClientsChanged:
+		var snap protocol.ConnectedClientsSnapshot
+		if json.Unmarshal(sm.Data, &snap) == nil {
+			s.Scope.Post(func() { s.ConnectedClients.Set(snap.Sessions) })
+		}
+	case protocol.MsgHubHostsChanged:
+		var hosts []protocol.ConnectedHost
+		if json.Unmarshal(sm.Data, &hosts) == nil {
+			s.Scope.Post(func() { s.HubHosts.Set(hosts) })
+		}
+	case protocol.MsgTunnelExposureChanged:
+		s.RefreshTunnelsAndHub()
+	}
+}
+
+// DisconnectClient closes another session on the active daemon.
+func (s *AppState) DisconnectClient(sessionID string) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := cl.DisconnectClient(ctx, protocol.DisconnectClientRequest{SessionID: sessionID}); err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+		}
+	}()
+}
+
+// SyncBackgroundHosts keeps one session open to every saved host except the active one, so their workspaces stay listed and live (runs on the UI goroutine).
+func (s *AppState) SyncBackgroundHosts() {
+	active := s.ActiveHostID.GetUntracked()
+	want := make(map[string]HostEntry)
+	for _, h := range s.Hosts.GetUntracked() {
+		if h.ID != active && h.URL != "" {
+			want[h.ID] = h
+		}
+	}
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return
+	}
+	s.hostExt.mu.Lock()
+	if s.hostExt.bg == nil {
+		s.hostExt.bg = make(map[string]*backgroundHost)
+	}
+	var stopped []string
+	for id, b := range s.hostExt.bg {
+		h, ok := want[id]
+		if !ok || hostKey(h) != hostKey(b.host) || h.Name != b.host.Name {
+			b.cancel()
+			delete(s.hostExt.bg, id)
+			stopped = append(stopped, id)
+		}
+	}
+	for id, h := range want {
+		if _, ok := s.hostExt.bg[id]; ok {
+			continue
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		s.hostExt.bg[id] = &backgroundHost{host: h, cancel: cancel}
+		go s.runBackgroundHost(ctx, h)
+	}
+	s.hostExt.mu.Unlock()
+	for _, id := range stopped {
+		if _, still := want[id]; !still {
+			s.setHostWorkspaces(id, HostEntry{}, nil)
+		}
+	}
+}
+
+func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry) {
+	attempt := 0
+	for ctx.Err() == nil {
+		dialURL, err := s.resolveDialURL(host)
+		var cl *client.Client
+		disconnected := make(chan struct{})
+		var once sync.Once
+		if err == nil {
+			relayPub, relayServer := "", ""
+			if host.PubKey != "" && host.RelayURL != "" && (dialURL == "" || dialURL == host.RelayURL) {
+				dialURL, relayPub, relayServer = host.RelayURL, host.PubKey, host.ID
+			}
+			cl = client.New(client.Options{
+				URL:            dialURL,
+				ClientType:     protocol.ClientDesktop,
+				AuthToken:      host.Token,
+				RelayPublicKey: relayPub,
+				RelayServerID:  relayServer,
+				ClientName:     deviceName(),
+				Platform:       runtime.GOOS,
+			}, client.EventHandlers{
+				OnWorkspaceUpdate: func(w protocol.Workspace) {
+					s.Scope.Post(func() { s.upsertHostWorkspace(host, w) })
+				},
+				OnDisconnect: func(error) { once.Do(func() { close(disconnected) }) },
+			})
+			cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			err = cl.Connect(cctx)
+			cancel()
+		}
+		if err == nil {
+			lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			list, lerr := cl.ListWorkspaces(lctx, false)
+			cancel()
+			if lerr == nil {
+				attempt = 0
+				s.Scope.Post(func() { s.setHostWorkspaces(host.ID, host, list) })
+				select {
+				case <-ctx.Done():
+				case <-disconnected:
+				}
+			}
+			_ = cl.Close()
+		}
+		if ctx.Err() != nil {
+			s.Scope.Post(func() { s.setHostWorkspaces(host.ID, HostEntry{}, nil) })
+			return
+		}
+		attempt++
+		delay := time.Duration(min(attempt, 30)) * time.Second
+		select {
+		case <-ctx.Done():
+			s.Scope.Post(func() { s.setHostWorkspaces(host.ID, HostEntry{}, nil) })
+			return
+		case <-time.After(delay):
+		}
+	}
+}
+
+func sortHostWorkspaces(list []HostWorkspace) {
+	sort.SliceStable(list, func(i, j int) bool {
+		if list[i].HostName != list[j].HostName {
+			return list[i].HostName < list[j].HostName
+		}
+		return list[i].Workspace.UpdatedAt.After(list[j].Workspace.UpdatedAt)
+	})
+}
+
+// setHostWorkspaces replaces one host's entries in RemoteWorkspaces; a nil list removes them.
+func (s *AppState) setHostWorkspaces(hostID string, host HostEntry, list []protocol.Workspace) {
+	cur := s.RemoteWorkspaces.GetUntracked()
+	next := make([]HostWorkspace, 0, len(cur)+len(list))
+	for _, hw := range cur {
+		if hw.HostID != hostID {
+			next = append(next, hw)
+		}
+	}
+	for _, w := range list {
+		if w.Archived {
+			continue
+		}
+		next = append(next, HostWorkspace{HostID: hostID, HostName: host.Name, HostColor: host.Color, Workspace: w})
+	}
+	sortHostWorkspaces(next)
+	s.RemoteWorkspaces.Set(next)
+}
+
+func (s *AppState) upsertHostWorkspace(host HostEntry, w protocol.Workspace) {
+	cur := s.RemoteWorkspaces.GetUntracked()
+	next := make([]HostWorkspace, 0, len(cur)+1)
+	for _, hw := range cur {
+		if hw.HostID == host.ID && hw.Workspace.ID == w.ID {
+			continue
+		}
+		next = append(next, hw)
+	}
+	if !w.Archived {
+		next = append(next, HostWorkspace{HostID: host.ID, HostName: host.Name, HostColor: host.Color, Workspace: w})
+	}
+	sortHostWorkspaces(next)
+	s.RemoteWorkspaces.Set(next)
+}
+
+// OpenHostWorkspace switches the active host to hw's host and selects the workspace once it is hydrated.
+func (s *AppState) OpenHostWorkspace(hw HostWorkspace) {
+	var host *HostEntry
+	for _, h := range s.Hosts.GetUntracked() {
+		if h.ID == hw.HostID {
+			cp := h
+			host = &cp
+			break
+		}
+	}
+	if host == nil {
+		return
+	}
+	wsID := hw.Workspace.ID
+	// Leaving the current view while the host connects cancels the pending selection, so a late hydration never pulls the user back.
+	startNav := s.ActiveNav.GetUntracked()
+	go func() {
+		s.ConnectHost(*host)
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			found := make(chan bool, 1)
+			s.Scope.Post(func() {
+				if s.ActiveNav.GetUntracked() != startNav {
+					found <- true
+					return
+				}
+				for _, w := range s.Workspaces.GetUntracked() {
+					if w.ID == wsID {
+						s.SelectWorkspace(wsID)
+						found <- true
+						return
+					}
+				}
+				found <- false
+			})
+			select {
+			case ok := <-found:
+				if ok {
+					return
+				}
+			case <-time.After(2 * time.Second):
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}()
+}

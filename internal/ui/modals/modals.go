@@ -444,15 +444,28 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 	nameVal := core.NewSignal(cx, "")
 	urlVal := core.NewSignal(cx, "")
 	errVal := core.NewSignal(cx, "")
+	method := core.NewSignal(cx, "pairing")
+	sshTarget := core.NewSignal(cx, "")
+	sshPort := core.NewSignal(cx, "")
+	daemonPort := core.NewSignal(cx, "")
 
 	submit := func() {
-		if err := app.AddHostFromPairing(urlVal.GetUntracked(), strings.TrimSpace(nameVal.GetUntracked())); err != nil {
+		var err error
+		if method.GetUntracked() == state.HostTransportSSH {
+			err = app.AddSSHHost(strings.TrimSpace(nameVal.GetUntracked()), sshTarget.GetUntracked(), parsePortField(sshPort.GetUntracked()), parsePortField(daemonPort.GetUntracked()))
+		} else {
+			err = app.AddHostFromPairing(urlVal.GetUntracked(), strings.TrimSpace(nameVal.GetUntracked()))
+		}
+		if err != nil {
 			errVal.Set(err.Error())
 			return
 		}
 		errVal.Set("")
 		nameVal.Set("")
 		urlVal.Set("")
+		sshTarget.Set("")
+		sshPort.Set("")
+		daemonPort.Set("")
 		app.AddHostOpen.Set(false)
 	}
 
@@ -468,6 +481,25 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{Gap: 12, MinWidth: core.Pt(320)},
 				Children: []core.Node{
+					core.Show{
+						When: func() bool { return state.SSHHostsSupported() },
+						Then: func(cx *core.Scope) core.Node {
+							return ui.Tabs[string]{
+								TestID:    "add-host-method",
+								LabelFunc: func() string { return locales.HostAdd(cx) },
+								Equal:     true,
+								Value:     method.Get,
+								OnChange: func(v string) {
+									method.Set(v)
+									errVal.Set("")
+								},
+								Options: []ui.Option[string]{
+									{Value: "pairing", LabelFunc: func() string { return locales.HostMethodPairing(cx) }, TestID: "add-host-method-pairing"},
+									{Value: state.HostTransportSSH, LabelFunc: func() string { return locales.HostMethodSSH(cx) }, TestID: "add-host-method-ssh"},
+								},
+							}
+						},
+					},
 					modalField(cx, func() string { return locales.ProjectsName(cx) }, "",
 						ui.Input{
 							TestID:      "add-host-name",
@@ -476,16 +508,22 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 							Placeholder: "Workstation",
 							LabelFunc:   func() string { return locales.ProjectsName(cx) },
 						}),
-					modalFieldErr(cx, func() string { return locales.SettingsPairingCode(cx) }, errVal.Get,
-						ui.Input{
-							TestID:      "add-host-url",
-							Value:       urlVal.Get,
-							OnChange:    urlVal.Set,
-							Placeholder: "kaji://pair?offer=... or ws://host:6767/ws",
-							LabelFunc:   func() string { return locales.SettingsPairingCode(cx) },
-						}),
 					core.Show{
-						When: func() bool { return cx.Env().CanScanCode() },
+						When: func() bool { return method.Get() == state.HostTransportSSH },
+						Then: func(cx *core.Scope) core.Node { return sshHostFields(cx, errVal, sshTarget, sshPort, daemonPort) },
+						Else: func(cx *core.Scope) core.Node {
+							return modalFieldErr(cx, func() string { return locales.SettingsPairingCode(cx) }, errVal.Get,
+								ui.Input{
+									TestID:      "add-host-url",
+									Value:       urlVal.Get,
+									OnChange:    urlVal.Set,
+									Placeholder: "kaji://pair?offer=... or ws://host:6767/ws",
+									LabelFunc:   func() string { return locales.SettingsPairingCode(cx) },
+								})
+						},
+					},
+					core.Show{
+						When: func() bool { return cx.Env().CanScanCode() && method.Get() != state.HostTransportSSH },
 						Then: func(cx *core.Scope) core.Node {
 							return ui.Button{
 								TextFunc: func() string { return locales.SettingsPairingScan(cx) },

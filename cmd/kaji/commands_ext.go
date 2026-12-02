@@ -53,6 +53,7 @@ func registerExtendedCommands(root *cobra.Command) {
 		newPTYWorkerCmd(),
 		newCheckoutCmd(),
 		newPRCmd(),
+		newForwardCmd(),
 	)
 }
 
@@ -446,7 +447,7 @@ func newHostCmd() *cobra.Command {
 		},
 	}
 
-	cmd.AddCommand(lsCmd, addCmd, probeCmd, rmCmd)
+	cmd.AddCommand(lsCmd, addCmd, probeCmd, rmCmd, newHostUpdateCmd())
 	return cmd
 }
 
@@ -1094,6 +1095,7 @@ func newTunnelCmd() *cobra.Command {
 		},
 	}
 	cmd.AddCommand(startCmd, stopCmd)
+	addTunnelExposureCmds(cmd)
 	return cmd
 }
 
