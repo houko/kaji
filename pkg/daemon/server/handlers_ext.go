@@ -605,12 +605,7 @@ func (d *Daemon) maybeAutoArchiveMergedPR(cwd string, status protocol.CheckoutSt
 	}
 	for _, ws := range list {
 		if ws.Cwd == cwd && ws.Kind == protocol.WorkspaceKindWorktree && !ws.Archived {
-			now := time.Now().UTC()
-			ws.Archived = true
-			ws.ArchivedAt = &now
-			if saved, err := d.store.SaveWorkspace(ws); err == nil {
-				d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-			}
+			_, _ = d.archiveWorkspace(ws, false, false)
 			break
 		}
 	}

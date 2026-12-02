@@ -557,6 +557,7 @@ func newWorkspaceCmd() *cobra.Command {
 			return nil
 		},
 	})
+	addWorkspaceLifecycleCommands(cmd)
 	return cmd
 }
 
