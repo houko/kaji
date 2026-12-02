@@ -30,6 +30,8 @@ type liveAgent struct {
 	snap                protocol.AgentSnapshot
 	systemPrompt        string
 	pendingHandoff      string
+	handoffInFlight     string
+	rewinding           bool
 	dispatchAfterCancel bool
 	cancelTurn          context.CancelFunc
 	steerCh             chan string
@@ -72,12 +74,14 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			a.PendingPermissions = nil
 			a, _ = st.SaveAgent(a)
 		}
-		m.agents[a.ID] = &liveAgent{
+		la := &liveAgent{
 			snap:            a,
 			permWaiters:     make(map[string]chan protocol.PermissionDecision),
 			questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
 			alwaysAllow:     make(map[string]bool),
 		}
+		m.restorePendingHandoff(la)
+		m.agents[a.ID] = la
 	}
 	if err := m.loadOrchestration(); err != nil {
 		return nil, err
@@ -323,7 +327,8 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 		la.mu.Unlock()
 		return protocol.AgentSnapshot{}, errors.New("agent is closed")
 	}
-	if la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing {
+	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session.
+	if la.rewinding || la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing {
 		la.snap.QueuedMessages = append(la.snap.QueuedMessages, protocol.QueuedMessage{
 			ID:              "q-" + uuid.NewString()[:8],
 			Text:            req.Text,
@@ -463,7 +468,8 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 	snap := la.snap
 	sysPrompt := la.systemPrompt
 	handoff := la.pendingHandoff
-	la.pendingHandoff = ""
+	// The handoff stays pending until finishTurn sees the provider took it.
+	la.handoffInFlight = handoff
 	la.mu.Unlock()
 
 	effectivePrompt := prompt
@@ -757,10 +763,11 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 			la.snap.Usage = res.Usage
 		}
 	}
+	m.settleHandoffLocked(la, res, turnErr)
 	switch {
 	case errors.Is(turnErr, context.Canceled):
 		la.snap.Status = protocol.AgentStatusIdle
-		if la.dispatchAfterCancel && len(la.snap.QueuedMessages) > 0 {
+		if la.dispatchAfterCancel && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
 			q := la.snap.QueuedMessages[0]
 			la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
 			nextQueued = &q
@@ -774,7 +781,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		la.snap.Status = protocol.AgentStatusIdle
 		la.snap.LastError = ""
 		la.dispatchAfterCancel = false
-		if len(la.snap.QueuedMessages) > 0 {
+		if !la.rewinding && len(la.snap.QueuedMessages) > 0 {
 			q := la.snap.QueuedMessages[0]
 			la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
 			nextQueued = &q
@@ -929,106 +936,6 @@ func (m *Manager) Update(req protocol.UpdateAgentRequest) (protocol.AgentSnapsho
 	}
 	m.broadcastUpdate(saved)
 	return saved, nil
-}
-
-// Rewind restores workspace files (mode="files"|"both") from the turn's git checkpoint
-// and/or retires timeline entries after ToSequence (mode="conversation"|"both").
-func (m *Manager) Rewind(req protocol.RewindAgentRequest) (protocol.AgentSnapshot, error) {
-	m.mu.RLock()
-	la, ok := m.agents[req.AgentID]
-	m.mu.RUnlock()
-	if !ok {
-		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", req.AgentID)
-	}
-	mode := strings.ToLower(strings.TrimSpace(req.Mode))
-	if mode == "" {
-		if req.RewindFiles {
-			mode = "both"
-		} else {
-			mode = "conversation"
-		}
-	}
-
-	if mode == "files" || mode == "both" {
-		rows, _, _, err := m.store.FetchTimeline(req.AgentID, 0, 2000, false)
-		if err != nil {
-			return protocol.AgentSnapshot{}, err
-		}
-		checkpointRef := ""
-		// Find the checkpoint at or immediately after ToSequence (or the latest user row <= ToSequence).
-		for _, r := range rows {
-			if r.Item.CheckpointRef != "" {
-				if r.Sequence == req.ToSequence || r.Sequence > req.ToSequence {
-					checkpointRef = r.Item.CheckpointRef
-					break
-				}
-				checkpointRef = r.Item.CheckpointRef
-			}
-		}
-		la.mu.Lock()
-		cwd := la.snap.Cwd
-		la.mu.Unlock()
-		if checkpointRef != "" {
-			if err := RestoreGitCheckpoint(cwd, checkpointRef); err != nil {
-				return protocol.AgentSnapshot{}, err
-			}
-		}
-	}
-
-	if mode == "conversation" || mode == "both" {
-		if err := m.store.RetireTimelineAfter(req.AgentID, req.ToSequence); err != nil {
-			return protocol.AgentSnapshot{}, err
-		}
-	}
-	la.mu.Lock()
-	la.snap.Epoch++
-	saved, err := m.store.SaveAgent(la.snap)
-	if err == nil {
-		la.snap = saved
-	}
-	la.mu.Unlock()
-	if err != nil {
-		return protocol.AgentSnapshot{}, err
-	}
-	m.broadcastUpdate(saved)
-	return saved, nil
-}
-
-// Fork clones an agent's active timeline up to atSequence into a new independent agent.
-func (m *Manager) Fork(req protocol.ForkAgentRequest) (protocol.AgentSnapshot, error) {
-	orig, ok := m.Get(req.AgentID)
-	if !ok {
-		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", req.AgentID)
-	}
-	title := req.Title
-	if title == "" {
-		title = orig.Title + " (fork)"
-	}
-	forked, err := m.Create(protocol.CreateAgentRequest{
-		WorkspaceID: orig.WorkspaceID,
-		Cwd:         orig.Cwd,
-		Config: protocol.AgentConfig{
-			Provider:       orig.Provider,
-			Model:          orig.Model,
-			Mode:           orig.Mode,
-			ThinkingOption: orig.ThinkingOption,
-			Title:          title,
-			ParentAgentID:  orig.ID,
-		},
-	})
-	if err != nil {
-		return protocol.AgentSnapshot{}, err
-	}
-	rows, _, _, err := m.store.FetchTimeline(orig.ID, 0, 1000, false)
-	if err == nil {
-		for _, r := range rows {
-			if req.AtSequence > 0 && r.Sequence > req.AtSequence {
-				break
-			}
-			_, _ = m.store.AppendTimelineRow(forked.ID, 1, r.Item)
-		}
-	}
-	return forked, nil
 }
 
 func (m *Manager) Archive(agentID string, archived bool) (protocol.AgentSnapshot, error) {
