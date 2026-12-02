@@ -450,8 +450,14 @@ func (s *AppState) RewindAgentWithMode(agentID string, toSeq int64, mode string)
 	if cl == nil {
 		return
 	}
+	// Rewinding the conversation at a prompt removes that prompt; like Paseo, hand its text back to the composer so it can be edited and resent.
+	restoreDraft := ""
+	if target := s.RewindTargetRow.GetUntracked(); target != nil && target.Sequence == toSeq && mode != "files" && target.Item.Type == protocol.TimelineUserMessage {
+		restoreDraft = strings.TrimPrefix(target.Item.Text, "[Steer] ")
+	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		// A native provider rewind starts the provider's own tooling, so it gets longer than a plain request.
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		if _, err := cl.RewindAgent(ctx, protocol.RewindAgentRequest{
 			AgentID:     agentID,
@@ -468,6 +474,9 @@ func (s *AppState) RewindAgentWithMode(agentID string, toSeq int64, mode string)
 		}
 		s.Scope.Post(func() {
 			s.RewindTargetRow.Set(nil)
+			if restoreDraft != "" && s.SelectedAgentID.GetUntracked() == agentID && strings.TrimSpace(s.ComposerDraft.GetUntracked()) == "" {
+				s.ComposerDraft.Set(restoreDraft)
+			}
 			s.NotifyInfo("Rewound (" + mode + ")")
 		})
 	}()
