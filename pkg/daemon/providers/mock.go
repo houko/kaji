@@ -125,8 +125,70 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 		Output:   strings.Join(names, "\n"),
 	})
 
-	// 4. Optional permission prompt when the prompt asks to run a shell command or mentions permission/deploy.
+	// 4. Optional structured question or plan approval or tool permission prompt.
 	lowPrompt := strings.ToLower(req.Prompt)
+	extraNotes := ""
+	if req.AskQuestion != nil && strings.Contains(lowPrompt, "question") {
+		ans, err := req.AskQuestion(ctx, protocol.AgentQuestionRequest{
+			ID:      "qst-" + uuid.NewString()[:8],
+			AgentID: req.AgentID,
+			Kind:    "question",
+			Title:   "Clarify architecture preference",
+			Questions: []protocol.AgentQuestionItem{
+				{
+					Header:   "Storage",
+					Question: "Which persistence backend should we target?",
+					Options: []protocol.AgentQuestionOption{
+						{Label: "SQLite WAL", Description: "Zero-config embedded local database"},
+						{Label: "PostgreSQL", Description: "External multi-node relational store"},
+					},
+				},
+			},
+			CreatedAt: time.Now().UTC(),
+		})
+		if err != nil {
+			return TurnResult{}, err
+		}
+		for k, v := range ans.Answers {
+			extraNotes += fmt.Sprintf("\n- Selected **%s**: `%s`", k, v)
+		}
+	}
+	if req.AskQuestion != nil && strings.Contains(lowPrompt, "plan") {
+		ans, err := req.AskQuestion(ctx, protocol.AgentQuestionRequest{
+			ID:        "plan-" + uuid.NewString()[:8],
+			AgentID:   req.AgentID,
+			Kind:      "plan",
+			Title:     "Implementation Plan",
+			PlanText:  "1. Inspect workspace modules and add unit tests\n2. Refactor handler with clean error wrapping\n3. Run full test suite and verify diff",
+			CreatedAt: time.Now().UTC(),
+		})
+		if err != nil {
+			return TurnResult{}, err
+		}
+		if !ans.Approved {
+			reply := "Plan paused for revision. Feedback noted: " + ans.Feedback
+			sink.OnAssistantDelta(reply)
+			return TurnResult{LastText: reply}, nil
+		}
+		extraNotes += "\n- Plan approved and executed"
+	}
+
+	// Emit a rich Edit tool call with real OldString/NewString diff for inspectable tool cards.
+	editID := "call-" + uuid.NewString()[:8]
+	sink.OnToolCallStart(editID, "Edit", &protocol.ToolCallDetail{
+		Type:      protocol.ToolDetailEdit,
+		FilePath:  "main.go",
+		OldString: "func greet(name string) string {\n\treturn \"Hello\"\n}",
+		NewString: "func greet(name string) string {\n\tif name == \"\" {\n\t\tname = \"Kaji\"\n\t}\n\treturn fmt.Sprintf(\"Hello, %s!\", name)\n}",
+	})
+	sink.OnToolCallUpdate(editID, protocol.ToolCallCompleted, &protocol.ToolCallDetail{
+		Type:      protocol.ToolDetailEdit,
+		FilePath:  "main.go",
+		OldString: "func greet(name string) string {\n\treturn \"Hello\"\n}",
+		NewString: "func greet(name string) string {\n\tif name == \"\" {\n\t\tname = \"Kaji\"\n\t}\n\treturn fmt.Sprintf(\"Hello, %s!\", name)\n}",
+		Output:    "Updated main.go (+3 -1 lines)",
+	})
+
 	if req.AskPermission != nil && req.Mode != "full-access" &&
 		(strings.Contains(lowPrompt, "permission") || strings.Contains(lowPrompt, "deploy") || strings.Contains(lowPrompt, "run shell")) {
 		permReq := protocol.AgentPermissionRequest{
@@ -178,13 +240,14 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 
 	// 6. Stream final Markdown response.
 	summary := fmt.Sprintf(
-		"### Analysis for `%s`\n\nReceived prompt: **%s**\n\n- Workspace root: `%s` (%d top-level entries inspected)\n- Mode: `%s` · Model: `%s`\n\n```go\n// Ready for follow-up edits, terminal checks, or diff review.\n```\n",
+		"### Analysis for `%s`\n\nReceived prompt: **%s**\n\n- Workspace root: `%s` (%d top-level entries inspected)\n- Mode: `%s` · Model: `%s`%s\n\n```go\n// Ready for follow-up edits, terminal checks, or diff review.\n```\n",
 		filepath.Base(req.Cwd),
 		strings.TrimSpace(req.Prompt),
 		req.Cwd,
 		len(entries),
 		nonEmpty(req.Mode, "default"),
 		nonEmpty(req.Model, "kaji-fast"),
+		extraNotes,
 	)
 	chunks := strings.SplitAfter(summary, "\n")
 	for _, ch := range chunks {

@@ -1,0 +1,351 @@
+package modals
+
+import (
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	uidiff "github.com/nsgo-dev/nsgo/ui/diff"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/locales"
+)
+
+// toolCallDetailsDialog inspects any tool call with full formatted JSON input,
+// syntax-highlighted Diff for Edit tools, and scrollable output with one-click copy.
+func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	return ui.Dialog{
+		TestID: "tool-details-dialog",
+		Open:   func() bool { return app.InspectedToolRow.Get() != nil },
+		Title:  locales.ToolInspectTitle(cx),
+		Style:  core.Style{Width: core.Pt(620), MaxWidth: core.Pt(680)},
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				app.InspectedToolRow.Set(nil)
+			}
+		},
+		Children: []core.Node{
+			core.Show{
+				When: func() bool { return app.InspectedToolRow.Get() != nil },
+				Then: func(cx *core.Scope) core.Node {
+					row := app.InspectedToolRow.Get()
+					d := row.Item.Detail
+					var inputJSON string
+					if d != nil && len(d.RawInput) > 0 {
+						if b, err := json.MarshalIndent(d.RawInput, "", "  "); err == nil {
+							inputJSON = string(b)
+						}
+					}
+					hasDiff := d != nil && (d.OldString != "" || d.NewString != "")
+					hasOutput := d != nil && strings.TrimSpace(d.Output) != ""
+					return core.View{
+						Style: core.Style{Gap: 12, Width: core.Pct(100), MinWidth: core.Pt(0)},
+						Children: []core.Node{
+							core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
+								Children: []core.Node{
+									ui.Text(row.Item.ToolName, 14, ui.Semibold, colors.Text),
+									core.View{
+										Style: core.Style{Direction: core.Row, Gap: 6},
+										Children: []core.Node{
+											ui.Badge{Text: string(row.Item.ToolStatus)},
+											core.Show{
+												When: func() bool { return d != nil && d.ExitCode != nil },
+												Then: func(cx *core.Scope) core.Node {
+													return ui.Badge{Text: fmt.Sprintf("exit %d", *d.ExitCode)}
+												},
+											},
+										},
+									},
+								},
+							},
+							core.Show{
+								When: func() bool { return d != nil && d.Command != "" },
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style:     core.Style{Padding: core.All(8), CornerRadius: 6, BorderWidth: 1},
+										StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} },
+										Children:  []core.Node{core.Text{Content: "$ " + d.Command, Style: core.Style{FontFamily: ui.Mono, FontSize: 12}}},
+									}
+								},
+							},
+							core.Show{
+								When: func() bool { return hasDiff },
+								Then: func(cx *core.Scope) core.Node {
+									lang := detectSimpleLang(d.FilePath)
+									return core.View{
+										Style: core.Style{Gap: 4},
+										Children: []core.Node{
+											ui.Textf(func() string { return locales.ToolDiffLabel(cx) + " · " + d.FilePath }, 12, ui.Medium, colors.Muted),
+											core.View{
+												Style:     core.Style{Height: core.Pt(220), BorderWidth: 1, CornerRadius: 8, Overflow: core.Hidden},
+												StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Border()} },
+												Children: []core.Node{
+													uidiff.View{
+														TestID:   "tool-detail-diff",
+														OldValue: func() string { return d.OldString },
+														NewValue: func() string { return d.NewString },
+														Unified:  true,
+														Language: lang,
+														Style:    core.Style{FlexGrow: 1},
+													},
+												},
+											},
+										},
+									}
+								},
+							},
+							core.Show{
+								When: func() bool { return inputJSON != "" },
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{Gap: 4},
+										Children: []core.Node{
+											ui.Textf(func() string { return locales.ToolInputLabel(cx) }, 12, ui.Medium, colors.Muted),
+											core.Scroll{
+												Style:     core.Style{MaxHeight: core.Pt(120), Padding: core.All(8), CornerRadius: 6, BorderWidth: 1},
+												StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} },
+												Children:  []core.Node{core.Text{Content: inputJSON, Style: core.Style{FontFamily: ui.Mono, FontSize: 11.5}}},
+											},
+										},
+									}
+								},
+							},
+							core.Show{
+								When: func() bool { return hasOutput },
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{Gap: 4},
+										Children: []core.Node{
+											core.View{
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
+												Children: []core.Node{
+													ui.Textf(func() string { return locales.ToolOutputLabel(cx) }, 12, ui.Medium, colors.Muted),
+													ui.Button{
+														TextFunc: func() string { return locales.ToolCopyOutput(cx) },
+														Icon:     lucide.Copy,
+														Variant:  ui.ButtonGhost,
+														Size:     ui.SizeSmall,
+														OnPress: func() {
+															cx.SetClipboard(d.Output)
+															app.NotifyInfo(locales.ToolCopyOutput(cx))
+														},
+													},
+												},
+											},
+											core.Scroll{
+												Style:     core.Style{MaxHeight: core.Pt(180), Padding: core.All(8), CornerRadius: 6, BorderWidth: 1},
+												StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} },
+												Children:  []core.Node{core.Text{Content: d.Output, Style: core.Style{FontFamily: ui.Mono, FontSize: 11.5}}},
+											},
+										},
+									}
+								},
+							},
+							core.View{
+								Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
+								Children: []core.Node{
+									ui.Button{
+										TestID:   "tool-details-close",
+										TextFunc: func() string { return locales.ActionClose(cx) },
+										Variant:  ui.ButtonGhost,
+										Size:     ui.SizeSmall,
+										OnPress:  func() { app.InspectedToolRow.Set(nil) },
+									},
+								},
+							},
+						},
+					}
+				},
+			},
+		},
+	}
+}
+
+// rewindModalDialog lets users choose between Conversation-only, Files-only (Git checkpoint), or Both rewind.
+func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	mode := core.NewSignal(cx, "both")
+	return ui.Dialog{
+		TestID: "rewind-modal-dialog",
+		Open:   func() bool { return app.RewindTargetRow.Get() != nil },
+		Title:  locales.RewindModalTitle(cx),
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				app.RewindTargetRow.Set(nil)
+			}
+		},
+		Children: []core.Node{
+			core.Show{
+				When: func() bool { return app.RewindTargetRow.Get() != nil },
+				Then: func(cx *core.Scope) core.Node {
+					row := app.RewindTargetRow.Get()
+					modes := []struct {
+						id    string
+						label func() string
+					}{
+						{"conversation", func() string { return locales.RewindModeConversation(cx) }},
+						{"files", func() string { return locales.RewindModeFiles(cx) }},
+						{"both", func() string { return locales.RewindModeBoth(cx) }},
+					}
+					btns := make([]core.Node, 0, len(modes))
+					for _, m := range modes {
+						md := m
+						btns = append(btns, base.Button{
+							TestID:  "rewind-mode-" + md.id,
+							Label:   md.id,
+							OnPress: func(core.PressEvent) { mode.Set(md.id) },
+							Style:   core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1},
+							StyleFunc: func() core.Style {
+								if mode.Get() == md.id {
+									return core.Style{Background: colors.Now().Selection, BorderColor: colors.Accent()}
+								}
+								return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
+							},
+							Children: []core.Node{ui.Textf(md.label, 12.5, ui.Medium, colors.Text)},
+						})
+					}
+					return core.View{
+						Style: core.Style{Gap: 10, MinWidth: core.Pt(360)},
+						Children: []core.Node{
+							core.Show{
+								When: func() bool { return row.Item.CheckpointRef != "" },
+								Then: func(cx *core.Scope) core.Node {
+									ref := row.Item.CheckpointRef
+									if len(ref) > 10 {
+										ref = ref[:10]
+									}
+									return ui.Badge{Text: "Git checkpoint: " + ref}
+								},
+							},
+							core.View{Style: core.Style{Gap: 6}, Children: btns},
+							core.View{
+								Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
+								Children: []core.Node{
+									ui.Button{
+										TextFunc: func() string { return locales.ActionCancel(cx) },
+										Variant:  ui.ButtonGhost,
+										Size:     ui.SizeSmall,
+										OnPress:  func() { app.RewindTargetRow.Set(nil) },
+									},
+									ui.Button{
+										TestID:   "rewind-confirm-btn",
+										TextFunc: func() string { return locales.RewindConfirmBtn(cx) },
+										Icon:     lucide.RotateCcw,
+										Variant:  ui.ButtonPrimary,
+										Size:     ui.SizeSmall,
+										OnPress: func() {
+											if ag := app.SelectedAgent(); ag != nil {
+												app.RewindAgentWithMode(ag.ID, row.Sequence, mode.GetUntracked())
+											}
+										},
+									},
+								},
+							},
+						},
+					}
+				},
+			},
+		},
+	}
+}
+
+// attachmentLightboxDialog previews an attached image or workspace file.
+func attachmentLightboxDialog(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	return ui.Dialog{
+		TestID: "attachment-lightbox-dialog",
+		Open:   func() bool { return app.LightboxAttachment.Get() != nil },
+		Title:  locales.LightboxTitle(cx),
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				app.LightboxAttachment.Set(nil)
+			}
+		},
+		Children: []core.Node{
+			core.Show{
+				When: func() bool { return app.LightboxAttachment.Get() != nil },
+				Then: func(cx *core.Scope) core.Node {
+					att := app.LightboxAttachment.Get()
+					isImg := strings.HasPrefix(strings.ToLower(att.MimeType), "image/")
+					return core.View{
+						Style: core.Style{Gap: 10, MinWidth: core.Pt(380), MaxWidth: core.Pt(640)},
+						Children: []core.Node{
+							ui.Text(att.Name, 13.5, ui.Semibold, colors.Text),
+							core.Show{
+								When: func() bool { return isImg && att.Path != "" },
+								Then: func(cx *core.Scope) core.Node {
+									return core.Image{
+										Source: core.ImageSource{URI: "file://" + att.Path},
+										Style:  core.Style{Height: core.Pt(320), Width: core.Pct(100), CornerRadius: 8},
+									}
+								},
+								Else: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style:     core.Style{Padding: core.All(12), CornerRadius: 8, BorderWidth: 1, Gap: 4},
+										StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} },
+										Children: []core.Node{
+											ui.Text(att.Path, 12, ui.Regular, colors.Text),
+											ui.Text(att.MimeType, 11.5, ui.Regular, colors.Muted),
+										},
+									}
+								},
+							},
+							core.View{
+								Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
+								Children: []core.Node{
+									core.Show{
+										When: func() bool { return !isImg && att.Path != "" },
+										Then: func(cx *core.Scope) core.Node {
+											return ui.Button{
+												TextFunc: func() string { return locales.PaneEditor(cx) },
+												Variant:  ui.ButtonSecondary,
+												Size:     ui.SizeSmall,
+												OnPress: func() {
+													app.OpenFileLink(att.Path)
+													app.LightboxAttachment.Set(nil)
+												},
+											}
+										},
+									},
+									ui.Button{
+										TextFunc: func() string { return locales.ActionClose(cx) },
+										Variant:  ui.ButtonGhost,
+										Size:     ui.SizeSmall,
+										OnPress:  func() { app.LightboxAttachment.Set(nil) },
+									},
+								},
+							},
+						},
+					}
+				},
+			},
+		},
+	}
+}
+
+func detectSimpleLang(path string) string {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".go":
+		return "go"
+	case ".ts", ".tsx":
+		return "typescript"
+	case ".js", ".jsx":
+		return "javascript"
+	case ".py":
+		return "python"
+	case ".rs":
+		return "rust"
+	case ".json":
+		return "json"
+	case ".yaml", ".yml":
+		return "yaml"
+	default:
+		return "plaintext"
+	}
+}

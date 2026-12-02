@@ -550,3 +550,75 @@ trayQuit:
   message: 退出 Kaji
 profilePickerLabel:
   message: 配置
+questionSubmit:
+  message: 提交回答
+questionOtherPlaceholder:
+  message: 自定义补充说明（可选）…
+planApproveBtn:
+  message: 批准计划并执行
+planReviseBtn:
+  message: 提出修改意见
+planFeedbackPlaceholder:
+  message: 输入修改意见…
+toolInspectTitle:
+  message: 工具调用详情
+toolCopyOutput:
+  message: 复制输出
+toolInputLabel:
+  message: 调用参数
+toolOutputLabel:
+  message: 执行输出
+toolDiffLabel:
+  message: 文件变更差异
+rewindModalTitle:
+  message: 回退智能体状态
+rewindModeConversation:
+  message: 仅回退对话记录
+rewindModeFiles:
+  message: 仅还原文件（Git 检查点）
+rewindModeBoth:
+  message: 同时回退对话与文件
+rewindConfirmBtn:
+  message: 立即回退
+subagentsTitle:
+  message: 子智能体
+modelBrowserTitle:
+  message: 模型浏览器
+modelBrowserPlaceholder:
+  message: 跨提供商搜索模型名称或 ID…
+importSessionTitle:
+  message: 导入历史会话
+importSessionPlaceholder:
+  message: 按标题、提供商或路径筛选历史会话…
+voiceOverlayTitle:
+  message: 实时语音对话
+voiceStateListening:
+  message: 正在聆听…
+voiceStateThinking:
+  message: 智能体思考中…
+voiceStateSpeaking:
+  message: 正在播报回复…
+voiceEndSession:
+  message: 结束语音
+voiceMuteToggle:
+  message: 静音 / 取消静音
+hostSwitcherTitle:
+  message: 切换守护进程主机
+workspaceRenameTitle:
+  message: 重命名工作区
+projectEditTitle:
+  message: 编辑项目
+shortcutsModalTitle:
+  message: 快捷键一览
+archiveKeepWorktree:
+  message: 仅归档（保留文件）
+archiveDeleteWorktree:
+  message: 归档并删除 Worktree
+providerCustomBinary:
+  message: 自定义可执行文件路径
+providerInstallRun:
+  message: 安装 / 更新
+providerInstallOutput:
+  message: 安装日志输出
+lightboxTitle:
+  message: 附件预览

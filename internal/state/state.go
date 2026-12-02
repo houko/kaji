@@ -208,6 +208,19 @@ type AppState struct {
 	OpenWorkspaceTabs   *core.Signal[[]string]
 	LabelManagerOpen    *core.Signal[bool]
 	ActiveBrowserCmd    *core.Signal[*protocol.BrowserCommand]
+	InspectedToolRow    *core.Signal[*protocol.TimelineRow]
+	RewindTargetRow     *core.Signal[*protocol.TimelineRow]
+	LightboxAttachment  *core.Signal[*protocol.AgentAttachment]
+	ModelBrowserOpen    *core.Signal[bool]
+	ImportSessionOpen   *core.Signal[bool]
+	VoiceOverlayOpen    *core.Signal[bool]
+	VoiceLevel          *core.Signal[float32]
+	VoiceMuted          *core.Signal[bool]
+	VoiceSpeaking       *core.Signal[bool]
+	ShortcutsDialogOpen *core.Signal[bool]
+	RenameWorkspaceID   *core.Signal[string]
+	ArchiveWorkspaceID  *core.Signal[string]
+	EditingProjectID    *core.Signal[string]
 	ExternalEditors     []ExternalEditor
 
 	// Per-agent timelines & live PTY sessions
@@ -321,6 +334,19 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		OpenWorkspaceTabs:   core.NewSignalFunc(cx, []string(nil), nil),
 		LabelManagerOpen:    core.NewSignal(cx, false),
 		ActiveBrowserCmd:    core.NewSignal[*protocol.BrowserCommand](cx, nil),
+		InspectedToolRow:    core.NewSignal[*protocol.TimelineRow](cx, nil),
+		RewindTargetRow:     core.NewSignal[*protocol.TimelineRow](cx, nil),
+		LightboxAttachment:  core.NewSignal[*protocol.AgentAttachment](cx, nil),
+		ModelBrowserOpen:    core.NewSignal(cx, false),
+		ImportSessionOpen:   core.NewSignal(cx, false),
+		VoiceOverlayOpen:    core.NewSignal(cx, false),
+		VoiceLevel:          core.NewSignal(cx, float32(0)),
+		VoiceMuted:          core.NewSignal(cx, false),
+		VoiceSpeaking:       core.NewSignal(cx, false),
+		ShortcutsDialogOpen: core.NewSignal(cx, false),
+		RenameWorkspaceID:   core.NewSignal(cx, ""),
+		ArchiveWorkspaceID:  core.NewSignal(cx, ""),
+		EditingProjectID:    core.NewSignal(cx, ""),
 		ExternalEditors:     DetectExternalEditors(),
 		timelines:           make(map[string]*core.Signal[[]protocol.TimelineRow]),
 		liveTerms:           make(map[string]*LiveTerminal),
@@ -662,7 +688,7 @@ func (s *AppState) RefreshAll() {
 					merged := make([]protocol.AgentSnapshot, 0, len(agents))
 					for _, fetched := range agents {
 						if cur, ok := existing[fetched.ID]; ok {
-							if cur.Sequence > fetched.Sequence || (cur.UpdatedAt.After(fetched.UpdatedAt) && len(cur.PendingPermissions) > len(fetched.PendingPermissions)) {
+							if cur.Sequence > fetched.Sequence || (cur.UpdatedAt.After(fetched.UpdatedAt) && (len(cur.PendingPermissions) > len(fetched.PendingPermissions) || len(cur.PendingQuestions) > len(fetched.PendingQuestions))) {
 								merged = append(merged, cur)
 								continue
 							}
@@ -1026,6 +1052,22 @@ func (s *AppState) ResolvePermission(agentID, permID string, dec protocol.Permis
 	if cl == nil {
 		return
 	}
+	// Optimistically clear the resolved permission so UI responds immediately.
+	s.Agents.Update(func(list []protocol.AgentSnapshot) []protocol.AgentSnapshot {
+		out := append([]protocol.AgentSnapshot(nil), list...)
+		for i := range out {
+			if out[i].ID == agentID && len(out[i].PendingPermissions) > 0 {
+				rem := make([]protocol.AgentPermissionRequest, 0, len(out[i].PendingPermissions))
+				for _, p := range out[i].PendingPermissions {
+					if p.ID != permID {
+						rem = append(rem, p)
+					}
+				}
+				out[i].PendingPermissions = rem
+			}
+		}
+		return out
+	})
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()

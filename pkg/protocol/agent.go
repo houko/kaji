@@ -177,6 +177,41 @@ type AgentPermissionRequest struct {
 	Decision    string         `json:"decision,omitempty"`
 }
 
+// AgentQuestionOption represents a selectable choice in a structured agent question.
+type AgentQuestionOption struct {
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+}
+
+// AgentQuestionItem is one question inside an AskUserQuestion or PlanApproval prompt.
+type AgentQuestionItem struct {
+	Header      string                `json:"header,omitempty"`
+	Question    string                `json:"question"`
+	MultiSelect bool                  `json:"multiSelect,omitempty"`
+	Options     []AgentQuestionOption `json:"options,omitempty"`
+}
+
+// AgentQuestionRequest represents a pending structured question or plan approval card.
+type AgentQuestionRequest struct {
+	ID        string              `json:"id"`
+	AgentID   string              `json:"agentId"`
+	Kind      string              `json:"kind"` // "question" | "plan"
+	Title     string              `json:"title,omitempty"`
+	PlanText  string              `json:"planText,omitempty"`
+	Questions []AgentQuestionItem `json:"questions,omitempty"`
+	CreatedAt time.Time           `json:"createdAt"`
+	Resolved  bool                `json:"resolved,omitempty"`
+}
+
+// QuestionAnswerRequest submits the user's structured answers to an AgentQuestionRequest.
+type QuestionAnswerRequest struct {
+	AgentID    string            `json:"agentId"`
+	QuestionID string            `json:"questionId"`
+	Approved   bool              `json:"approved,omitempty"`
+	Answers    map[string]string `json:"answers,omitempty"`
+	Feedback   string            `json:"feedback,omitempty"`
+}
+
 // QueuedMessage is a follow-up prompt waiting for the current turn to complete.
 type QueuedMessage struct {
 	ID          string            `json:"id"`
@@ -207,6 +242,7 @@ type AgentSnapshot struct {
 	Usage              *AgentUsage              `json:"usage,omitempty"`
 	Metrics            []AgentMetric            `json:"metrics,omitempty"`
 	PendingPermissions []AgentPermissionRequest `json:"pendingPermissions,omitempty"`
+	PendingQuestions   []AgentQuestionRequest   `json:"pendingQuestions,omitempty"`
 	QueuedMessages     []QueuedMessage          `json:"queuedMessages,omitempty"`
 	Labels             map[string]string        `json:"labels,omitempty"`
 	Epoch              int                      `json:"epoch"`

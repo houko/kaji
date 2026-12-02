@@ -28,6 +28,7 @@ type TurnRequest struct {
 	McpServers     map[string]protocol.McpServerConfig
 	Resume         *protocol.AgentPersistenceHandle
 	AskPermission  func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionDecision, error)
+	AskQuestion    func(ctx context.Context, req protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error)
 }
 
 // EventSink receives real-time normalized events from a provider during a turn.

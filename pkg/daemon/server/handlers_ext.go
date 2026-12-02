@@ -49,6 +49,13 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		d.sendSessionReply(client, protocol.MsgAgentQueueSendNowResp, sm.RequestID, ag, err)
 		return true
 
+	case protocol.MsgAgentQuestionAnswerReq:
+		var req protocol.QuestionAnswerRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.agents.ResolveQuestion(req)
+		d.sendSessionReply(client, protocol.MsgAgentQuestionAnswerResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+		return true
+
 	// --- Profiles & Skills ---
 	case protocol.MsgProfileListReq:
 		list, err := d.profiles.ListProfiles()

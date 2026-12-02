@@ -582,6 +582,7 @@ func navItem(cx *core.Scope, app *state.AppState, sec state.NavSection, icon fun
 
 func hostFooter(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
+	hostMenuOpen := core.NewSignal(cx, false)
 	statusColor := func() core.Color {
 		switch app.ConnStatus.Get() {
 		case "connected":
@@ -595,6 +596,11 @@ func hostFooter(cx *core.Scope, app *state.AppState) core.Node {
 	activeHostName := func() string {
 		id := app.ActiveHostID.Get()
 		for _, h := range app.Hosts.Get() {
+			if h.ID == id {
+				return h.Name
+			}
+		}
+		for _, h := range app.HubHosts.Get() {
 			if h.ID == id {
 				return h.Name
 			}
@@ -615,24 +621,58 @@ func hostFooter(cx *core.Scope, app *state.AppState) core.Node {
 			return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}}
 		},
 		Children: []core.Node{
-			base.Button{
-				TestID:    "btn-host-status",
-				LabelFunc: activeHostName,
-				OnPress: func(core.PressEvent) {
-					app.SettingsSection.Set("hosts")
-					app.ActiveNav.Set(state.NavSettings)
-				},
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, FlexGrow: 1, MinWidth: core.Pt(0)},
-				Children: []core.Node{
-					core.View{
-						Style:     core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, FlexShrink: core.NoShrink},
-						StyleFunc: func() core.Style { return core.Style{Background: statusColor()} },
+			ui.Menu{
+				Open:         hostMenuOpen.Get,
+				OnOpenChange: func(open bool, _ base.Reason) { hostMenuOpen.Set(open) },
+				Face: base.Button{
+					TestID:    "btn-host-status",
+					LabelFunc: activeHostName,
+					Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, FlexGrow: 1, MinWidth: core.Pt(0)},
+					Children: []core.Node{
+						core.View{
+							Style:     core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, FlexShrink: core.NoShrink},
+							StyleFunc: func() core.Style { return core.Style{Background: statusColor()} },
+						},
+						core.Text{
+							ContentFunc: activeHostName,
+							MaxLines:    1,
+							Style:       core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)},
+							StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+						},
+						ui.Icon(lucide.ChevronsUpDown, 12, colors.Muted),
 					},
-					core.Text{
-						ContentFunc: activeHostName,
-						MaxLines:    1,
-						Style:       core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)},
-						StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+				},
+				Children: []core.Node{
+					core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID },
+						func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
+							h := item()
+							return ui.MenuItem{
+								Text: h.Name,
+								OnSelect: func() {
+									hostMenuOpen.Set(false)
+									app.ActiveHostID.Set(h.ID)
+									app.ConnectHost(h)
+								},
+							}
+						}),
+					core.Each(app.HubHosts.Get, func(h protocol.ConnectedHost) string { return h.ID },
+						func(cx *core.Scope, item func() protocol.ConnectedHost, _ func() int) core.Node {
+							h := item()
+							return ui.MenuItem{
+								Text: h.Name + " (" + h.Status + ")",
+								OnSelect: func() {
+									hostMenuOpen.Set(false)
+									app.ConnectToHubHost(h)
+								},
+							}
+						}),
+					ui.MenuItem{
+						Text: locales.SettingsHosts(cx) + "…",
+						OnSelect: func() {
+							hostMenuOpen.Set(false)
+							app.SettingsSection.Set("hosts")
+							app.ActiveNav.Set(state.NavSettings)
+						},
 					},
 				},
 			},

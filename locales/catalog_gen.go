@@ -337,6 +337,42 @@ const (
 	textTrayShowWindow
 	textTrayQuit
 	textProfilePickerLabel
+	textQuestionSubmit
+	textQuestionOtherPlaceholder
+	textPlanApproveBtn
+	textPlanReviseBtn
+	textPlanFeedbackPlaceholder
+	textToolInspectTitle
+	textToolCopyOutput
+	textToolInputLabel
+	textToolOutputLabel
+	textToolDiffLabel
+	textRewindModalTitle
+	textRewindModeConversation
+	textRewindModeFiles
+	textRewindModeBoth
+	textRewindConfirmBtn
+	textSubagentsTitle
+	textModelBrowserTitle
+	textModelBrowserPlaceholder
+	textImportSessionTitle
+	textImportSessionPlaceholder
+	textVoiceOverlayTitle
+	textVoiceStateListening
+	textVoiceStateThinking
+	textVoiceStateSpeaking
+	textVoiceEndSession
+	textVoiceMuteToggle
+	textHostSwitcherTitle
+	textWorkspaceRenameTitle
+	textProjectEditTitle
+	textShortcutsModalTitle
+	textArchiveKeepWorktree
+	textArchiveDeleteWorktree
+	textProviderCustomBinary
+	textProviderInstallRun
+	textProviderInstallOutput
+	textLightboxTitle
 	numTexts
 )
 
@@ -616,6 +652,42 @@ var keyOfText = [numTexts]string{
 	"trayShowWindow",
 	"trayQuit",
 	"profilePickerLabel",
+	"questionSubmit",
+	"questionOtherPlaceholder",
+	"planApproveBtn",
+	"planReviseBtn",
+	"planFeedbackPlaceholder",
+	"toolInspectTitle",
+	"toolCopyOutput",
+	"toolInputLabel",
+	"toolOutputLabel",
+	"toolDiffLabel",
+	"rewindModalTitle",
+	"rewindModeConversation",
+	"rewindModeFiles",
+	"rewindModeBoth",
+	"rewindConfirmBtn",
+	"subagentsTitle",
+	"modelBrowserTitle",
+	"modelBrowserPlaceholder",
+	"importSessionTitle",
+	"importSessionPlaceholder",
+	"voiceOverlayTitle",
+	"voiceStateListening",
+	"voiceStateThinking",
+	"voiceStateSpeaking",
+	"voiceEndSession",
+	"voiceMuteToggle",
+	"hostSwitcherTitle",
+	"workspaceRenameTitle",
+	"projectEditTitle",
+	"shortcutsModalTitle",
+	"archiveKeepWorktree",
+	"archiveDeleteWorktree",
+	"providerCustomBinary",
+	"providerInstallRun",
+	"providerInstallOutput",
+	"lightboxTitle",
 }
 
 // textsEn are the messages without arguments in en.
@@ -892,7 +964,43 @@ var textsEn = i18n.NewTexts(""+
 	"Replace All"+
 	"Show Kaji"+
 	"Quit Kaji"+
-	"Profile",
+	"Profile"+
+	"Submit Answer"+
+	"Custom answer (optional)…"+
+	"Approve Plan & Execute"+
+	"Request Changes"+
+	"Feedback or requested changes…"+
+	"Tool Call Details"+
+	"Copy Output"+
+	"Input"+
+	"Output"+
+	"File Changes"+
+	"Rewind Agent"+
+	"Conversation only"+
+	"Files only (Git checkpoint)"+
+	"Both conversation and files"+
+	"Rewind Now"+
+	"Subagents"+
+	"Model Browser"+
+	"Search models across all providers…"+
+	"Import Historical Session"+
+	"Filter sessions by title, provider, or path…"+
+	"Realtime Voice Session"+
+	"Listening…"+
+	"Agent thinking…"+
+	"Speaking…"+
+	"End Voice"+
+	"Mute / Unmute"+
+	"Switch Host"+
+	"Rename Workspace"+
+	"Edit Project"+
+	"Keyboard Shortcuts"+
+	"Archive (keep files)"+
+	"Archive & delete worktree"+
+	"Binary path override"+
+	"Install / Update"+
+	"Installation Output"+
+	"Attachment Preview",
 	[]uint16{
 		4,
 		7,
@@ -1167,6 +1275,42 @@ var textsEn = i18n.NewTexts(""+
 		9,
 		9,
 		7,
+		13,
+		27,
+		22,
+		15,
+		32,
+		17,
+		11,
+		5,
+		6,
+		12,
+		12,
+		17,
+		27,
+		27,
+		10,
+		9,
+		13,
+		37,
+		25,
+		46,
+		22,
+		12,
+		17,
+		11,
+		9,
+		13,
+		11,
+		16,
+		12,
+		18,
+		20,
+		25,
+		20,
+		16,
+		19,
+		18,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -1443,7 +1587,43 @@ var textsJa = i18n.NewTexts(""+
 	"すべて置換"+
 	"Kaji を表示"+
 	"Kaji を終了"+
-	"プロファイル",
+	"プロファイル"+
+	"回答を送信"+
+	"カスタム回答（任意）…"+
+	"計画を承認して実行"+
+	"修正を依頼"+
+	"フィードバックや修正内容…"+
+	"ツール呼び出し詳細"+
+	"出力をコピー"+
+	"入力パラメータ"+
+	"実行出力"+
+	"ファイル変更差分"+
+	"エージェントを巻き戻す"+
+	"会話履歴のみ"+
+	"ファイルのみ（Git チェックポイント）"+
+	"会話とファイルの両方"+
+	"巻き戻しを実行"+
+	"サブエージェント"+
+	"モデルブラウザー"+
+	"全プロバイダーからモデルを検索…"+
+	"過去のセッションをインポート"+
+	"タイトル・プロバイダー・パスで絞り込み…"+
+	"リアルタイム音声セッション"+
+	"聞き取り中…"+
+	"思考中…"+
+	"読み上げ中…"+
+	"音声を終了"+
+	"ミュート切替"+
+	"ホストを切り替え"+
+	"ワークスペース名を変更"+
+	"プロジェクトを編集"+
+	"キーボードショートカット"+
+	"アーカイブ（ファイル保持）"+
+	"アーカイブして Worktree を削除"+
+	"バイナリパス上書き"+
+	"インストール / 更新"+
+	"インストールログ"+
+	"添付ファイルプレビュー",
 	[]uint16{
 		4,
 		9,
@@ -1718,6 +1898,42 @@ var textsJa = i18n.NewTexts(""+
 		14,
 		14,
 		18,
+		15,
+		33,
+		27,
+		15,
+		39,
+		27,
+		18,
+		21,
+		12,
+		24,
+		33,
+		18,
+		52,
+		30,
+		21,
+		24,
+		24,
+		48,
+		42,
+		60,
+		39,
+		18,
+		12,
+		18,
+		15,
+		18,
+		24,
+		33,
+		27,
+		36,
+		39,
+		40,
+		27,
+		27,
+		24,
+		33,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -1994,7 +2210,43 @@ var textsZhHans = i18n.NewTexts(""+
 	"全部替换"+
 	"显示 Kaji 主窗口"+
 	"退出 Kaji"+
-	"配置",
+	"配置"+
+	"提交回答"+
+	"自定义补充说明（可选）…"+
+	"批准计划并执行"+
+	"提出修改意见"+
+	"输入修改意见…"+
+	"工具调用详情"+
+	"复制输出"+
+	"调用参数"+
+	"执行输出"+
+	"文件变更差异"+
+	"回退智能体状态"+
+	"仅回退对话记录"+
+	"仅还原文件（Git 检查点）"+
+	"同时回退对话与文件"+
+	"立即回退"+
+	"子智能体"+
+	"模型浏览器"+
+	"跨提供商搜索模型名称或 ID…"+
+	"导入历史会话"+
+	"按标题、提供商或路径筛选历史会话…"+
+	"实时语音对话"+
+	"正在聆听…"+
+	"智能体思考中…"+
+	"正在播报回复…"+
+	"结束语音"+
+	"静音 / 取消静音"+
+	"切换守护进程主机"+
+	"重命名工作区"+
+	"编辑项目"+
+	"快捷键一览"+
+	"仅归档（保留文件）"+
+	"归档并删除 Worktree"+
+	"自定义可执行文件路径"+
+	"安装 / 更新"+
+	"安装日志输出"+
+	"附件预览",
 	[]uint16{
 		4,
 		12,
@@ -2269,6 +2521,42 @@ var textsZhHans = i18n.NewTexts(""+
 		21,
 		11,
 		6,
+		12,
+		36,
+		21,
+		18,
+		21,
+		18,
+		12,
+		12,
+		12,
+		18,
+		21,
+		21,
+		34,
+		27,
+		12,
+		12,
+		15,
+		39,
+		18,
+		51,
+		18,
+		15,
+		21,
+		21,
+		12,
+		21,
+		24,
+		18,
+		12,
+		15,
+		27,
+		24,
+		30,
+		15,
+		18,
+		12,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -4358,3 +4646,259 @@ func ProfilePickerLabel(cx *core.Scope) string { return For(cx).ProfilePickerLab
 
 // ProfilePickerLabel is the package's ProfilePickerLabel in the language of msgs.
 func (msgs Messages) ProfilePickerLabel() string { return msgs.text(textProfilePickerLabel) }
+
+// QuestionSubmit says "Submit Answer"
+// in the language the app shows under cx.
+func QuestionSubmit(cx *core.Scope) string { return For(cx).QuestionSubmit() }
+
+// QuestionSubmit is the package's QuestionSubmit in the language of msgs.
+func (msgs Messages) QuestionSubmit() string { return msgs.text(textQuestionSubmit) }
+
+// QuestionOtherPlaceholder says "Custom answer (optional)…"
+// in the language the app shows under cx.
+func QuestionOtherPlaceholder(cx *core.Scope) string { return For(cx).QuestionOtherPlaceholder() }
+
+// QuestionOtherPlaceholder is the package's QuestionOtherPlaceholder in the language of msgs.
+func (msgs Messages) QuestionOtherPlaceholder() string {
+	return msgs.text(textQuestionOtherPlaceholder)
+}
+
+// PlanApproveBtn says "Approve Plan & Execute"
+// in the language the app shows under cx.
+func PlanApproveBtn(cx *core.Scope) string { return For(cx).PlanApproveBtn() }
+
+// PlanApproveBtn is the package's PlanApproveBtn in the language of msgs.
+func (msgs Messages) PlanApproveBtn() string { return msgs.text(textPlanApproveBtn) }
+
+// PlanReviseBtn says "Request Changes"
+// in the language the app shows under cx.
+func PlanReviseBtn(cx *core.Scope) string { return For(cx).PlanReviseBtn() }
+
+// PlanReviseBtn is the package's PlanReviseBtn in the language of msgs.
+func (msgs Messages) PlanReviseBtn() string { return msgs.text(textPlanReviseBtn) }
+
+// PlanFeedbackPlaceholder says "Feedback or requested changes…"
+// in the language the app shows under cx.
+func PlanFeedbackPlaceholder(cx *core.Scope) string { return For(cx).PlanFeedbackPlaceholder() }
+
+// PlanFeedbackPlaceholder is the package's PlanFeedbackPlaceholder in the language of msgs.
+func (msgs Messages) PlanFeedbackPlaceholder() string { return msgs.text(textPlanFeedbackPlaceholder) }
+
+// ToolInspectTitle says "Tool Call Details"
+// in the language the app shows under cx.
+func ToolInspectTitle(cx *core.Scope) string { return For(cx).ToolInspectTitle() }
+
+// ToolInspectTitle is the package's ToolInspectTitle in the language of msgs.
+func (msgs Messages) ToolInspectTitle() string { return msgs.text(textToolInspectTitle) }
+
+// ToolCopyOutput says "Copy Output"
+// in the language the app shows under cx.
+func ToolCopyOutput(cx *core.Scope) string { return For(cx).ToolCopyOutput() }
+
+// ToolCopyOutput is the package's ToolCopyOutput in the language of msgs.
+func (msgs Messages) ToolCopyOutput() string { return msgs.text(textToolCopyOutput) }
+
+// ToolInputLabel says "Input"
+// in the language the app shows under cx.
+func ToolInputLabel(cx *core.Scope) string { return For(cx).ToolInputLabel() }
+
+// ToolInputLabel is the package's ToolInputLabel in the language of msgs.
+func (msgs Messages) ToolInputLabel() string { return msgs.text(textToolInputLabel) }
+
+// ToolOutputLabel says "Output"
+// in the language the app shows under cx.
+func ToolOutputLabel(cx *core.Scope) string { return For(cx).ToolOutputLabel() }
+
+// ToolOutputLabel is the package's ToolOutputLabel in the language of msgs.
+func (msgs Messages) ToolOutputLabel() string { return msgs.text(textToolOutputLabel) }
+
+// ToolDiffLabel says "File Changes"
+// in the language the app shows under cx.
+func ToolDiffLabel(cx *core.Scope) string { return For(cx).ToolDiffLabel() }
+
+// ToolDiffLabel is the package's ToolDiffLabel in the language of msgs.
+func (msgs Messages) ToolDiffLabel() string { return msgs.text(textToolDiffLabel) }
+
+// RewindModalTitle says "Rewind Agent"
+// in the language the app shows under cx.
+func RewindModalTitle(cx *core.Scope) string { return For(cx).RewindModalTitle() }
+
+// RewindModalTitle is the package's RewindModalTitle in the language of msgs.
+func (msgs Messages) RewindModalTitle() string { return msgs.text(textRewindModalTitle) }
+
+// RewindModeConversation says "Conversation only"
+// in the language the app shows under cx.
+func RewindModeConversation(cx *core.Scope) string { return For(cx).RewindModeConversation() }
+
+// RewindModeConversation is the package's RewindModeConversation in the language of msgs.
+func (msgs Messages) RewindModeConversation() string { return msgs.text(textRewindModeConversation) }
+
+// RewindModeFiles says "Files only (Git checkpoint)"
+// in the language the app shows under cx.
+func RewindModeFiles(cx *core.Scope) string { return For(cx).RewindModeFiles() }
+
+// RewindModeFiles is the package's RewindModeFiles in the language of msgs.
+func (msgs Messages) RewindModeFiles() string { return msgs.text(textRewindModeFiles) }
+
+// RewindModeBoth says "Both conversation and files"
+// in the language the app shows under cx.
+func RewindModeBoth(cx *core.Scope) string { return For(cx).RewindModeBoth() }
+
+// RewindModeBoth is the package's RewindModeBoth in the language of msgs.
+func (msgs Messages) RewindModeBoth() string { return msgs.text(textRewindModeBoth) }
+
+// RewindConfirmBtn says "Rewind Now"
+// in the language the app shows under cx.
+func RewindConfirmBtn(cx *core.Scope) string { return For(cx).RewindConfirmBtn() }
+
+// RewindConfirmBtn is the package's RewindConfirmBtn in the language of msgs.
+func (msgs Messages) RewindConfirmBtn() string { return msgs.text(textRewindConfirmBtn) }
+
+// SubagentsTitle says "Subagents"
+// in the language the app shows under cx.
+func SubagentsTitle(cx *core.Scope) string { return For(cx).SubagentsTitle() }
+
+// SubagentsTitle is the package's SubagentsTitle in the language of msgs.
+func (msgs Messages) SubagentsTitle() string { return msgs.text(textSubagentsTitle) }
+
+// ModelBrowserTitle says "Model Browser"
+// in the language the app shows under cx.
+func ModelBrowserTitle(cx *core.Scope) string { return For(cx).ModelBrowserTitle() }
+
+// ModelBrowserTitle is the package's ModelBrowserTitle in the language of msgs.
+func (msgs Messages) ModelBrowserTitle() string { return msgs.text(textModelBrowserTitle) }
+
+// ModelBrowserPlaceholder says "Search models across all providers…"
+// in the language the app shows under cx.
+func ModelBrowserPlaceholder(cx *core.Scope) string { return For(cx).ModelBrowserPlaceholder() }
+
+// ModelBrowserPlaceholder is the package's ModelBrowserPlaceholder in the language of msgs.
+func (msgs Messages) ModelBrowserPlaceholder() string { return msgs.text(textModelBrowserPlaceholder) }
+
+// ImportSessionTitle says "Import Historical Session"
+// in the language the app shows under cx.
+func ImportSessionTitle(cx *core.Scope) string { return For(cx).ImportSessionTitle() }
+
+// ImportSessionTitle is the package's ImportSessionTitle in the language of msgs.
+func (msgs Messages) ImportSessionTitle() string { return msgs.text(textImportSessionTitle) }
+
+// ImportSessionPlaceholder says "Filter sessions by title, provider, or path…"
+// in the language the app shows under cx.
+func ImportSessionPlaceholder(cx *core.Scope) string { return For(cx).ImportSessionPlaceholder() }
+
+// ImportSessionPlaceholder is the package's ImportSessionPlaceholder in the language of msgs.
+func (msgs Messages) ImportSessionPlaceholder() string {
+	return msgs.text(textImportSessionPlaceholder)
+}
+
+// VoiceOverlayTitle says "Realtime Voice Session"
+// in the language the app shows under cx.
+func VoiceOverlayTitle(cx *core.Scope) string { return For(cx).VoiceOverlayTitle() }
+
+// VoiceOverlayTitle is the package's VoiceOverlayTitle in the language of msgs.
+func (msgs Messages) VoiceOverlayTitle() string { return msgs.text(textVoiceOverlayTitle) }
+
+// VoiceStateListening says "Listening…"
+// in the language the app shows under cx.
+func VoiceStateListening(cx *core.Scope) string { return For(cx).VoiceStateListening() }
+
+// VoiceStateListening is the package's VoiceStateListening in the language of msgs.
+func (msgs Messages) VoiceStateListening() string { return msgs.text(textVoiceStateListening) }
+
+// VoiceStateThinking says "Agent thinking…"
+// in the language the app shows under cx.
+func VoiceStateThinking(cx *core.Scope) string { return For(cx).VoiceStateThinking() }
+
+// VoiceStateThinking is the package's VoiceStateThinking in the language of msgs.
+func (msgs Messages) VoiceStateThinking() string { return msgs.text(textVoiceStateThinking) }
+
+// VoiceStateSpeaking says "Speaking…"
+// in the language the app shows under cx.
+func VoiceStateSpeaking(cx *core.Scope) string { return For(cx).VoiceStateSpeaking() }
+
+// VoiceStateSpeaking is the package's VoiceStateSpeaking in the language of msgs.
+func (msgs Messages) VoiceStateSpeaking() string { return msgs.text(textVoiceStateSpeaking) }
+
+// VoiceEndSession says "End Voice"
+// in the language the app shows under cx.
+func VoiceEndSession(cx *core.Scope) string { return For(cx).VoiceEndSession() }
+
+// VoiceEndSession is the package's VoiceEndSession in the language of msgs.
+func (msgs Messages) VoiceEndSession() string { return msgs.text(textVoiceEndSession) }
+
+// VoiceMuteToggle says "Mute / Unmute"
+// in the language the app shows under cx.
+func VoiceMuteToggle(cx *core.Scope) string { return For(cx).VoiceMuteToggle() }
+
+// VoiceMuteToggle is the package's VoiceMuteToggle in the language of msgs.
+func (msgs Messages) VoiceMuteToggle() string { return msgs.text(textVoiceMuteToggle) }
+
+// HostSwitcherTitle says "Switch Host"
+// in the language the app shows under cx.
+func HostSwitcherTitle(cx *core.Scope) string { return For(cx).HostSwitcherTitle() }
+
+// HostSwitcherTitle is the package's HostSwitcherTitle in the language of msgs.
+func (msgs Messages) HostSwitcherTitle() string { return msgs.text(textHostSwitcherTitle) }
+
+// WorkspaceRenameTitle says "Rename Workspace"
+// in the language the app shows under cx.
+func WorkspaceRenameTitle(cx *core.Scope) string { return For(cx).WorkspaceRenameTitle() }
+
+// WorkspaceRenameTitle is the package's WorkspaceRenameTitle in the language of msgs.
+func (msgs Messages) WorkspaceRenameTitle() string { return msgs.text(textWorkspaceRenameTitle) }
+
+// ProjectEditTitle says "Edit Project"
+// in the language the app shows under cx.
+func ProjectEditTitle(cx *core.Scope) string { return For(cx).ProjectEditTitle() }
+
+// ProjectEditTitle is the package's ProjectEditTitle in the language of msgs.
+func (msgs Messages) ProjectEditTitle() string { return msgs.text(textProjectEditTitle) }
+
+// ShortcutsModalTitle says "Keyboard Shortcuts"
+// in the language the app shows under cx.
+func ShortcutsModalTitle(cx *core.Scope) string { return For(cx).ShortcutsModalTitle() }
+
+// ShortcutsModalTitle is the package's ShortcutsModalTitle in the language of msgs.
+func (msgs Messages) ShortcutsModalTitle() string { return msgs.text(textShortcutsModalTitle) }
+
+// ArchiveKeepWorktree says "Archive (keep files)"
+// in the language the app shows under cx.
+func ArchiveKeepWorktree(cx *core.Scope) string { return For(cx).ArchiveKeepWorktree() }
+
+// ArchiveKeepWorktree is the package's ArchiveKeepWorktree in the language of msgs.
+func (msgs Messages) ArchiveKeepWorktree() string { return msgs.text(textArchiveKeepWorktree) }
+
+// ArchiveDeleteWorktree says "Archive & delete worktree"
+// in the language the app shows under cx.
+func ArchiveDeleteWorktree(cx *core.Scope) string { return For(cx).ArchiveDeleteWorktree() }
+
+// ArchiveDeleteWorktree is the package's ArchiveDeleteWorktree in the language of msgs.
+func (msgs Messages) ArchiveDeleteWorktree() string { return msgs.text(textArchiveDeleteWorktree) }
+
+// ProviderCustomBinary says "Binary path override"
+// in the language the app shows under cx.
+func ProviderCustomBinary(cx *core.Scope) string { return For(cx).ProviderCustomBinary() }
+
+// ProviderCustomBinary is the package's ProviderCustomBinary in the language of msgs.
+func (msgs Messages) ProviderCustomBinary() string { return msgs.text(textProviderCustomBinary) }
+
+// ProviderInstallRun says "Install / Update"
+// in the language the app shows under cx.
+func ProviderInstallRun(cx *core.Scope) string { return For(cx).ProviderInstallRun() }
+
+// ProviderInstallRun is the package's ProviderInstallRun in the language of msgs.
+func (msgs Messages) ProviderInstallRun() string { return msgs.text(textProviderInstallRun) }
+
+// ProviderInstallOutput says "Installation Output"
+// in the language the app shows under cx.
+func ProviderInstallOutput(cx *core.Scope) string { return For(cx).ProviderInstallOutput() }
+
+// ProviderInstallOutput is the package's ProviderInstallOutput in the language of msgs.
+func (msgs Messages) ProviderInstallOutput() string { return msgs.text(textProviderInstallOutput) }
+
+// LightboxTitle says "Attachment Preview"
+// in the language the app shows under cx.
+func LightboxTitle(cx *core.Scope) string { return For(cx).LightboxTitle() }
+
+// LightboxTitle is the package's LightboxTitle in the language of msgs.
+func (msgs Messages) LightboxTitle() string { return msgs.text(textLightboxTitle) }

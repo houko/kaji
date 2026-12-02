@@ -80,6 +80,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	cx.OnKey("mod+n", func() { app.NewWorkspaceOpen.Set(true) })
 	cx.OnKey("mod+f", func() { app.PaneFindOpen.Update(func(v bool) bool { return !v }) })
 	cx.OnKey("mod+shift+f", func() { app.ChatSearchOpen.Update(func(v bool) bool { return !v }) })
+	cx.OnKey("mod+/", func() { app.ShortcutsDialogOpen.Update(func(v bool) bool { return !v }) })
 	cx.OnKey("mod+s", func() {
 		if app.ActivePane.GetUntracked() == state.PaneEditor || app.SplitPane.GetUntracked() == state.PaneEditor {
 			app.SaveOpenFile()
@@ -127,6 +128,16 @@ func (r Root) Render(cx *core.Scope) core.Node {
 								ID:    "agent:" + a.ID,
 								Title: "Permission required · " + a.Title,
 								Body:  p.ToolName + ": " + p.Description,
+							}, nil)
+						}
+					}
+					for _, q := range a.PendingQuestions {
+						if !notifiedPerms[q.ID] {
+							notifiedPerms[q.ID] = true
+							_ = cx.ShowNotification(core.Notification{
+								ID:    "agent:" + a.ID,
+								Title: q.Title + " · " + a.Title,
+								Body:  q.PlanText,
 							}, nil)
 						}
 					}

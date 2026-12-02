@@ -374,8 +374,39 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
 	acpID := core.NewSignal(cx, "")
 	acpCmd := core.NewSignal(cx, "")
+	editingProv := core.NewSignal(cx, "")
+	binOverride := core.NewSignal(cx, "")
+	installLog := core.NewSignal(cx, "")
+
+	saveBinaryOverride := func() {
+		cl := app.Client()
+		pid := editingProv.GetUntracked()
+		if cl == nil || pid == "" {
+			return
+		}
+		cfg := app.DaemonConfig.GetUntracked()
+		if cfg.Providers == nil {
+			cfg.Providers = make(map[string]protocol.ProviderUserConf)
+		}
+		uc := cfg.Providers[pid]
+		uc.BinaryPath = strings.TrimSpace(binOverride.GetUntracked())
+		cfg.Providers[pid] = uc
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if saved, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
+				app.Scope.Post(func() {
+					app.DaemonConfig.Set(saved)
+					editingProv.Set("")
+					app.NotifyInfo(pid + ": saved")
+				})
+				app.RefreshAll()
+			}
+		}()
+	}
 
 	addCustomACP := func() {
 		cl := app.Client()
@@ -439,36 +470,51 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 										Children: []core.Node{
 											core.Show{
 												When: func() bool {
-													cur := item()
-													return cur.Status != protocol.ProviderStatusReady && cur.InstallCommand != ""
+													return item().InstallCommand != ""
 												},
 												Then: func(cx *core.Scope) core.Node {
 													return ui.Button{
-														Text:    "Install",
-														Variant: ui.ButtonOutline,
-														Size:    ui.SizeSmall,
+														TextFunc: func() string { return locales.ProviderInstallRun(cx) },
+														Variant:  ui.ButtonOutline,
+														Size:     ui.SizeSmall,
 														OnPress: func() {
 															cl := app.Client()
 															if cl == nil {
 																return
 															}
 															pid := item().Provider
-															app.NotifyInfo("Installing " + pid + "…")
+															installLog.Set("Running: " + item().InstallCommand + "\n")
 															go func() {
 																ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 																defer cancel()
-																_, err := cl.InstallProvider(ctx, pid)
+																out, err := cl.InstallProvider(ctx, pid)
 																app.Scope.Post(func() {
 																	if err != nil {
+																		installLog.Set(out + "\nERROR: " + err.Error())
 																		app.NotifyError(err.Error())
 																		return
 																	}
+																	installLog.Set(out + "\nOK: " + pid)
 																	app.NotifyInfo("Installed " + pid)
 																})
 																app.RefreshAll()
 															}()
 														},
 													}
+												},
+											},
+											ui.IconButton{
+												TestID:    "provider-config-" + p.Provider,
+												Icon:      lucide.Settings,
+												Size:      24,
+												LabelFunc: func() string { return locales.ProviderCustomBinary(cx) },
+												OnPress: func() {
+													if editingProv.GetUntracked() == p.Provider {
+														editingProv.Set("")
+														return
+													}
+													editingProv.Set(p.Provider)
+													binOverride.Set(app.DaemonConfig.GetUntracked().Providers[p.Provider].BinaryPath)
 												},
 											},
 											ui.Badge{Text: statusText},
@@ -478,6 +524,48 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						}
 					}),
+				// Custom binary path override editor
+				core.Show{
+					When: func() bool { return editingProv.Get() != "" },
+					Then: func(cx *core.Scope) core.Node {
+						return core.View{
+							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.All(12)},
+							Children: []core.Node{
+								core.View{
+									Style: core.Style{FlexGrow: 1},
+									Children: []core.Node{
+										ui.Input{
+											TestID:          "provider-binary-input",
+											Value:           binOverride.Get,
+											OnChange:        binOverride.Set,
+											PlaceholderFunc: func() string { return locales.ProviderCustomBinary(cx) + " (" + editingProv.Get() + ")" },
+											LabelFunc:       func() string { return locales.ProviderCustomBinary(cx) },
+										},
+									},
+								},
+								ui.Button{TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: saveBinaryOverride},
+								ui.Button{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { editingProv.Set("") }},
+							},
+						}
+					},
+				},
+				// Live install / update output box
+				core.Show{
+					When: func() bool { return strings.TrimSpace(installLog.Get()) != "" },
+					Then: func(cx *core.Scope) core.Node {
+						return core.View{
+							Style: core.Style{Padding: core.All(12), Gap: 4},
+							Children: []core.Node{
+								ui.Textf(func() string { return locales.ProviderInstallOutput(cx) }, 12, ui.Medium, colors.Muted),
+								core.Scroll{
+									Style:     core.Style{MaxHeight: core.Pt(140), Padding: core.All(8), CornerRadius: 6, BorderWidth: 1},
+									StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} },
+									Children:  []core.Node{core.Text{ContentFunc: installLog.Get, Style: core.Style{FontFamily: ui.Mono, FontSize: 11.5}}},
+								},
+							},
+						}
+					},
+				},
 			},
 		},
 		ui.FormSection{

@@ -428,3 +428,107 @@ func (s *AppState) DeleteLabel(labelID string) {
 		})
 	}()
 }
+
+// AnswerQuestion sends a structured question or plan approval response back to a paused agent.
+func (s *AppState) AnswerQuestion(req protocol.QuestionAnswerRequest) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := cl.AnswerQuestion(ctx, req); err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+		}
+	}()
+}
+
+// RewindAgentWithMode rewinds conversation, files (via git checkpoint), or both back to toSeq.
+func (s *AppState) RewindAgentWithMode(agentID string, toSeq int64, mode string) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if _, err := cl.RewindAgent(ctx, protocol.RewindAgentRequest{
+			AgentID:     agentID,
+			ToSequence:  toSeq,
+			RewindFiles: mode == "files" || mode == "both",
+			Mode:        mode,
+		}); err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		s.LoadTimeline(agentID)
+		if ws := s.SelectedWorkspace(); ws != nil {
+			s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+		}
+		s.Scope.Post(func() {
+			s.RewindTargetRow.Set(nil)
+			s.NotifyInfo("Rewound (" + mode + ")")
+		})
+	}()
+}
+
+// SubagentsOf returns all child subagents spawned by parentAgentID.
+func (s *AppState) SubagentsOf(parentAgentID string) []protocol.AgentSnapshot {
+	if parentAgentID == "" {
+		return nil
+	}
+	var out []protocol.AgentSnapshot
+	for _, a := range s.Agents.Get() {
+		if a.ParentAgentID == parentAgentID {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// ConnectToHubHost switches the active live connection to a registered Hub ConnectedHost.
+func (s *AppState) ConnectToHubHost(h protocol.ConnectedHost) {
+	wsURL := strings.TrimSpace(h.URL)
+	if strings.HasPrefix(wsURL, "http://") {
+		wsURL = "ws://" + strings.TrimPrefix(wsURL, "http://")
+	} else if strings.HasPrefix(wsURL, "https://") {
+		wsURL = "wss://" + strings.TrimPrefix(wsURL, "https://")
+	}
+	if !strings.HasSuffix(wsURL, "/ws") {
+		wsURL = strings.TrimRight(wsURL, "/") + "/ws"
+	}
+	entry := HostEntry{
+		ID:       h.ID,
+		Name:     h.Name,
+		URL:      wsURL,
+		RelayURL: h.RelayURL,
+		PubKey:   h.PublicKey,
+		Token:    h.AuthToken,
+	}
+	s.ActiveHostID.Set(entry.ID)
+	s.ConnectHost(entry)
+	s.NotifyInfo("Switched host: " + h.Name)
+}
+
+// RenameWorkspace updates a workspace title via the daemon RPC.
+func (s *AppState) RenameWorkspace(workspaceID, newTitle string) {
+	cl := s.Client()
+	title := strings.TrimSpace(newTitle)
+	if cl == nil || workspaceID == "" || title == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		ws, err := cl.RenameWorkspace(ctx, workspaceID, title)
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			s.upsertWorkspace(ws)
+			s.RenameWorkspaceID.Set("")
+		})
+	}()
+}

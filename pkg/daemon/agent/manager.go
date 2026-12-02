@@ -31,6 +31,7 @@ type liveAgent struct {
 	dispatchAfterCancel bool
 	cancelTurn          context.CancelFunc
 	permWaiters         map[string]chan protocol.PermissionDecision
+	questionWaiters     map[string]chan protocol.QuestionAnswerRequest
 	finishChans         []chan struct{}
 	alwaysAllow         map[string]bool
 }
@@ -65,9 +66,10 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			a, _ = st.SaveAgent(a)
 		}
 		m.agents[a.ID] = &liveAgent{
-			snap:        a,
-			permWaiters: make(map[string]chan protocol.PermissionDecision),
-			alwaysAllow: make(map[string]bool),
+			snap:            a,
+			permWaiters:     make(map[string]chan protocol.PermissionDecision),
+			questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
+			alwaysAllow:     make(map[string]bool),
 		}
 	}
 	return m, nil
@@ -209,10 +211,11 @@ func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapsho
 		return protocol.AgentSnapshot{}, err
 	}
 	la := &liveAgent{
-		snap:         saved,
-		systemPrompt: req.Config.SystemPrompt,
-		permWaiters:  make(map[string]chan protocol.PermissionDecision),
-		alwaysAllow:  make(map[string]bool),
+		snap:            saved,
+		systemPrompt:    req.Config.SystemPrompt,
+		permWaiters:     make(map[string]chan protocol.PermissionDecision),
+		questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
+		alwaysAllow:     make(map[string]bool),
 	}
 	m.mu.Lock()
 	m.agents[saved.ID] = la
@@ -274,12 +277,14 @@ func (m *Manager) SendMessage(req protocol.SendAgentMessageRequest) (protocol.Ag
 	snap := la.snap
 	la.mu.Unlock()
 
+	cpRef := CaptureGitCheckpoint(snap.Cwd)
 	userRow, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, protocol.TimelineItem{
-		Type:        protocol.TimelineUserMessage,
-		ID:          "msg-" + uuid.NewString()[:8],
-		TurnID:      turnID,
-		Text:        req.Text,
-		Attachments: req.Attachments,
+		Type:          protocol.TimelineUserMessage,
+		ID:            "msg-" + uuid.NewString()[:8],
+		TurnID:        turnID,
+		Text:          req.Text,
+		Attachments:   req.Attachments,
+		CheckpointRef: cpRef,
 	})
 	if err == nil {
 		la.mu.Lock()
@@ -351,11 +356,111 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 		AskPermission: func(pctx context.Context, permReq protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
 			return m.requestPermission(pctx, la, permReq)
 		},
+		AskQuestion: func(qctx context.Context, qReq protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+			return m.requestQuestion(qctx, la, qReq)
+		},
 	}
 
+	startedAt := time.Now()
 	res, err := prov.RunTurn(ctx, turnReq, sink)
-	sink.finalize()
+	modelUsed := snap.Model
+	if modelUsed == "" {
+		modelUsed = snap.Provider
+	}
+	sink.finalize(time.Since(startedAt).Milliseconds(), modelUsed, res.Usage)
 	m.finishTurn(la, turnID, &res, err)
+}
+
+func (m *Manager) requestQuestion(ctx context.Context, la *liveAgent, req protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+	if req.ID == "" {
+		req.ID = "qst-" + uuid.NewString()[:8]
+	}
+	if req.AgentID == "" {
+		req.AgentID = la.snap.ID
+	}
+	if req.CreatedAt.IsZero() {
+		req.CreatedAt = time.Now().UTC()
+	}
+	la.mu.Lock()
+	if la.questionWaiters == nil {
+		la.questionWaiters = make(map[string]chan protocol.QuestionAnswerRequest)
+	}
+	ch := make(chan protocol.QuestionAnswerRequest, 1)
+	la.questionWaiters[req.ID] = ch
+	la.snap.PendingQuestions = append(la.snap.PendingQuestions, req)
+	la.snap.AttentionRequired = true
+	la.snap.AttentionReason = "question:" + req.Kind
+	saved, _ := m.store.SaveAgent(la.snap)
+	la.snap = saved
+	la.mu.Unlock()
+
+	m.broadcastUpdate(saved)
+	m.broadcastStream(protocol.AgentStreamEvent{
+		Type:      protocol.StreamQuestionRequested,
+		AgentID:   saved.ID,
+		Question:  &req,
+		Timestamp: time.Now().UTC(),
+	})
+
+	select {
+	case <-ctx.Done():
+		m.clearPendingQuestion(la, req.ID)
+		return protocol.QuestionAnswerRequest{}, ctx.Err()
+	case ans := <-ch:
+		return ans, nil
+	}
+}
+
+func (m *Manager) clearPendingQuestion(la *liveAgent, qID string) {
+	la.mu.Lock()
+	delete(la.questionWaiters, qID)
+	next := la.snap.PendingQuestions[:0]
+	for _, q := range la.snap.PendingQuestions {
+		if q.ID != qID {
+			next = append(next, q)
+		}
+	}
+	la.snap.PendingQuestions = next
+	if len(next) == 0 && len(la.snap.PendingPermissions) == 0 {
+		la.snap.AttentionRequired = false
+		la.snap.AttentionReason = ""
+	}
+	saved, _ := m.store.SaveAgent(la.snap)
+	la.snap = saved
+	la.mu.Unlock()
+	m.broadcastUpdate(saved)
+}
+
+// ResolveQuestion delivers the user's structured question or plan approval answer to a paused turn.
+func (m *Manager) ResolveQuestion(req protocol.QuestionAnswerRequest) error {
+	m.mu.RLock()
+	la, ok := m.agents[req.AgentID]
+	m.mu.RUnlock()
+	if !ok {
+		return fmt.Errorf("agent %q not found", req.AgentID)
+	}
+	la.mu.Lock()
+	ch, ok := la.questionWaiters[req.QuestionID]
+	la.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("question %q not pending", req.QuestionID)
+	}
+	m.clearPendingQuestion(la, req.QuestionID)
+	m.broadcastStream(protocol.AgentStreamEvent{
+		Type:    protocol.StreamQuestionResolved,
+		AgentID: req.AgentID,
+		Question: &protocol.AgentQuestionRequest{
+			ID:       req.QuestionID,
+			AgentID:  req.AgentID,
+			Resolved: true,
+		},
+		Timestamp: time.Now().UTC(),
+	})
+	select {
+	case ch <- req:
+	default:
+	}
+	return nil
 }
 
 func (m *Manager) requestPermission(ctx context.Context, la *liveAgent, req protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
@@ -455,6 +560,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	la.cancelTurn = nil
 	la.snap.ActiveTurnID = ""
 	la.snap.PendingPermissions = nil
+	la.snap.PendingQuestions = nil
 	la.snap.AttentionRequired = false
 	if res != nil {
 		if res.Persistence != nil {
@@ -631,7 +737,8 @@ func (m *Manager) Update(req protocol.UpdateAgentRequest) (protocol.AgentSnapsho
 	return saved, nil
 }
 
-// Rewind retires timeline entries after toSequence and increments the agent's epoch.
+// Rewind restores workspace files (mode="files"|"both") from the turn's git checkpoint
+// and/or retires timeline entries after ToSequence (mode="conversation"|"both").
 func (m *Manager) Rewind(req protocol.RewindAgentRequest) (protocol.AgentSnapshot, error) {
 	m.mu.RLock()
 	la, ok := m.agents[req.AgentID]
@@ -639,8 +746,45 @@ func (m *Manager) Rewind(req protocol.RewindAgentRequest) (protocol.AgentSnapsho
 	if !ok {
 		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", req.AgentID)
 	}
-	if err := m.store.RetireTimelineAfter(req.AgentID, req.ToSequence); err != nil {
-		return protocol.AgentSnapshot{}, err
+	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	if mode == "" {
+		if req.RewindFiles {
+			mode = "both"
+		} else {
+			mode = "conversation"
+		}
+	}
+
+	if mode == "files" || mode == "both" {
+		rows, _, _, err := m.store.FetchTimeline(req.AgentID, 0, 2000, false)
+		if err != nil {
+			return protocol.AgentSnapshot{}, err
+		}
+		checkpointRef := ""
+		// Find the checkpoint at or immediately after ToSequence (or the latest user row <= ToSequence).
+		for _, r := range rows {
+			if r.Item.CheckpointRef != "" {
+				if r.Sequence == req.ToSequence || r.Sequence > req.ToSequence {
+					checkpointRef = r.Item.CheckpointRef
+					break
+				}
+				checkpointRef = r.Item.CheckpointRef
+			}
+		}
+		la.mu.Lock()
+		cwd := la.snap.Cwd
+		la.mu.Unlock()
+		if checkpointRef != "" {
+			if err := RestoreGitCheckpoint(cwd, checkpointRef); err != nil {
+				return protocol.AgentSnapshot{}, err
+			}
+		}
+	}
+
+	if mode == "conversation" || mode == "both" {
+		if err := m.store.RetireTimelineAfter(req.AgentID, req.ToSequence); err != nil {
+			return protocol.AgentSnapshot{}, err
+		}
 	}
 	la.mu.Lock()
 	la.snap.Epoch++
@@ -977,15 +1121,21 @@ func (s *managerSink) OnUsage(usage protocol.AgentUsage) {
 	s.la.mu.Unlock()
 }
 
-func (s *managerSink) finalize() {
+func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.AgentUsage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.reasoningRow != nil && s.reasoningRow.Item.Streaming {
 		s.reasoningRow.Item.Streaming = false
 		_ = s.mgr.store.UpdateTimelineRow(*s.reasoningRow)
 	}
-	if s.assistantRow != nil && s.assistantRow.Item.Streaming {
+	if s.assistantRow != nil {
 		s.assistantRow.Item.Streaming = false
+		s.assistantRow.Item.TurnDurationMs = durationMs
+		s.assistantRow.Item.TurnModel = model
+		if usage != nil {
+			uCopy := *usage
+			s.assistantRow.Item.TurnUsage = &uCopy
+		}
 		_ = s.mgr.store.UpdateTimelineRow(*s.assistantRow)
 		rowCopy := *s.assistantRow
 		s.mgr.broadcastStream(protocol.AgentStreamEvent{

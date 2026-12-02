@@ -550,3 +550,75 @@ trayQuit:
   message: Kaji を終了
 profilePickerLabel:
   message: プロファイル
+questionSubmit:
+  message: 回答を送信
+questionOtherPlaceholder:
+  message: カスタム回答（任意）…
+planApproveBtn:
+  message: 計画を承認して実行
+planReviseBtn:
+  message: 修正を依頼
+planFeedbackPlaceholder:
+  message: フィードバックや修正内容…
+toolInspectTitle:
+  message: ツール呼び出し詳細
+toolCopyOutput:
+  message: 出力をコピー
+toolInputLabel:
+  message: 入力パラメータ
+toolOutputLabel:
+  message: 実行出力
+toolDiffLabel:
+  message: ファイル変更差分
+rewindModalTitle:
+  message: エージェントを巻き戻す
+rewindModeConversation:
+  message: 会話履歴のみ
+rewindModeFiles:
+  message: ファイルのみ（Git チェックポイント）
+rewindModeBoth:
+  message: 会話とファイルの両方
+rewindConfirmBtn:
+  message: 巻き戻しを実行
+subagentsTitle:
+  message: サブエージェント
+modelBrowserTitle:
+  message: モデルブラウザー
+modelBrowserPlaceholder:
+  message: 全プロバイダーからモデルを検索…
+importSessionTitle:
+  message: 過去のセッションをインポート
+importSessionPlaceholder:
+  message: タイトル・プロバイダー・パスで絞り込み…
+voiceOverlayTitle:
+  message: リアルタイム音声セッション
+voiceStateListening:
+  message: 聞き取り中…
+voiceStateThinking:
+  message: 思考中…
+voiceStateSpeaking:
+  message: 読み上げ中…
+voiceEndSession:
+  message: 音声を終了
+voiceMuteToggle:
+  message: ミュート切替
+hostSwitcherTitle:
+  message: ホストを切り替え
+workspaceRenameTitle:
+  message: ワークスペース名を変更
+projectEditTitle:
+  message: プロジェクトを編集
+shortcutsModalTitle:
+  message: キーボードショートカット
+archiveKeepWorktree:
+  message: アーカイブ（ファイル保持）
+archiveDeleteWorktree:
+  message: アーカイブして Worktree を削除
+providerCustomBinary:
+  message: バイナリパス上書き
+providerInstallRun:
+  message: インストール / 更新
+providerInstallOutput:
+  message: インストールログ
+lightboxTitle:
+  message: 添付ファイルプレビュー

@@ -285,6 +285,7 @@ type RewindAgentRequest struct {
 	AgentID     string `json:"agentId"`
 	ToSequence  int64  `json:"toSequence"`
 	RewindFiles bool   `json:"rewindFiles,omitempty"`
+	Mode        string `json:"mode,omitempty"` // "conversation" | "files" | "both"
 }
 
 type ForkAgentRequest struct {

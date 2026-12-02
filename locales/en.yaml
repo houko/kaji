@@ -552,3 +552,75 @@ trayQuit:
   message: Quit Kaji
 profilePickerLabel:
   message: Profile
+questionSubmit:
+  message: Submit Answer
+questionOtherPlaceholder:
+  message: Custom answer (optional)…
+planApproveBtn:
+  message: Approve Plan & Execute
+planReviseBtn:
+  message: Request Changes
+planFeedbackPlaceholder:
+  message: Feedback or requested changes…
+toolInspectTitle:
+  message: Tool Call Details
+toolCopyOutput:
+  message: Copy Output
+toolInputLabel:
+  message: Input
+toolOutputLabel:
+  message: Output
+toolDiffLabel:
+  message: File Changes
+rewindModalTitle:
+  message: Rewind Agent
+rewindModeConversation:
+  message: Conversation only
+rewindModeFiles:
+  message: Files only (Git checkpoint)
+rewindModeBoth:
+  message: Both conversation and files
+rewindConfirmBtn:
+  message: Rewind Now
+subagentsTitle:
+  message: Subagents
+modelBrowserTitle:
+  message: Model Browser
+modelBrowserPlaceholder:
+  message: Search models across all providers…
+importSessionTitle:
+  message: Import Historical Session
+importSessionPlaceholder:
+  message: Filter sessions by title, provider, or path…
+voiceOverlayTitle:
+  message: Realtime Voice Session
+voiceStateListening:
+  message: Listening…
+voiceStateThinking:
+  message: Agent thinking…
+voiceStateSpeaking:
+  message: Speaking…
+voiceEndSession:
+  message: End Voice
+voiceMuteToggle:
+  message: Mute / Unmute
+hostSwitcherTitle:
+  message: Switch Host
+workspaceRenameTitle:
+  message: Rename Workspace
+projectEditTitle:
+  message: Edit Project
+shortcutsModalTitle:
+  message: Keyboard Shortcuts
+archiveKeepWorktree:
+  message: Archive (keep files)
+archiveDeleteWorktree:
+  message: Archive & delete worktree
+providerCustomBinary:
+  message: Binary path override
+providerInstallRun:
+  message: Install / Update
+providerInstallOutput:
+  message: Installation Output
+lightboxTitle:
+  message: Attachment Preview

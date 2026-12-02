@@ -7,14 +7,16 @@ import "time"
 // Browser automation, and Plugin RPC/Settings.
 const (
 	// Agent Search & Queue
-	MsgAgentSearchReq        = "agent.search.request"
-	MsgAgentSearchResp       = "agent.search.response"
-	MsgAgentQueueRemoveReq   = "agent.queue.remove.request"
-	MsgAgentQueueRemoveResp  = "agent.queue.remove.response"
-	MsgAgentQueueReorderReq  = "agent.queue.reorder.request"
-	MsgAgentQueueReorderResp = "agent.queue.reorder.response"
-	MsgAgentQueueSendNowReq  = "agent.queue.send_now.request"
-	MsgAgentQueueSendNowResp = "agent.queue.send_now.response"
+	MsgAgentSearchReq          = "agent.search.request"
+	MsgAgentSearchResp         = "agent.search.response"
+	MsgAgentQueueRemoveReq     = "agent.queue.remove.request"
+	MsgAgentQueueRemoveResp    = "agent.queue.remove.response"
+	MsgAgentQueueReorderReq    = "agent.queue.reorder.request"
+	MsgAgentQueueReorderResp   = "agent.queue.reorder.response"
+	MsgAgentQueueSendNowReq    = "agent.queue.send_now.request"
+	MsgAgentQueueSendNowResp   = "agent.queue.send_now.response"
+	MsgAgentQuestionAnswerReq  = "agent.question.answer.request"
+	MsgAgentQuestionAnswerResp = "agent.question.answer.response"
 
 	// Agent Profiles & Skills
 	MsgProfileListReq    = "profile.list.request"

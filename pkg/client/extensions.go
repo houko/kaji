@@ -38,6 +38,10 @@ func (c *Client) SendQueuedMessageNow(ctx context.Context, agentID, messageID st
 	return out, err
 }
 
+func (c *Client) AnswerQuestion(ctx context.Context, req protocol.QuestionAnswerRequest) error {
+	return c.Call(ctx, protocol.MsgAgentQuestionAnswerReq, req, nil)
+}
+
 // --- Profiles & Skills ---
 
 func (c *Client) ListProfiles(ctx context.Context) ([]protocol.AgentProfile, error) {

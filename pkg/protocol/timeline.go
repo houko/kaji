@@ -90,6 +90,11 @@ type TimelineItem struct {
 	Severity     string `json:"severity,omitempty"` // "info" | "warning" | "error"
 	FromProvider string `json:"fromProvider,omitempty"`
 	ToProvider   string `json:"toProvider,omitempty"`
+	// Checkpoint & per-turn metrics
+	CheckpointRef  string      `json:"checkpointRef,omitempty"`
+	TurnDurationMs int64       `json:"turnDurationMs,omitempty"`
+	TurnModel      string      `json:"turnModel,omitempty"`
+	TurnUsage      *AgentUsage `json:"turnUsage,omitempty"`
 	// Streaming flag
 	Streaming bool `json:"streaming,omitempty"`
 }
@@ -116,6 +121,8 @@ const (
 	StreamTimeline            AgentStreamEventType = "timeline"
 	StreamPermissionRequested AgentStreamEventType = "permission_requested"
 	StreamPermissionResolved  AgentStreamEventType = "permission_resolved"
+	StreamQuestionRequested   AgentStreamEventType = "question_requested"
+	StreamQuestionResolved    AgentStreamEventType = "question_resolved"
 	StreamAttentionRequired   AgentStreamEventType = "attention_required"
 )
 
@@ -127,6 +134,7 @@ type AgentStreamEvent struct {
 	Row        *TimelineRow            `json:"row,omitempty"`
 	Delta      string                  `json:"delta,omitempty"`
 	Permission *AgentPermissionRequest `json:"permission,omitempty"`
+	Question   *AgentQuestionRequest   `json:"question,omitempty"`
 	Usage      *AgentUsage             `json:"usage,omitempty"`
 	Error      string                  `json:"error,omitempty"`
 	Reason     string                  `json:"reason,omitempty"`

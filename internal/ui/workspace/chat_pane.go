@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -150,6 +151,13 @@ func chatPane(cx *core.Scope, app *state.AppState) core.Node {
 										OnPress: func() { app.ChatSearchOpen.Set(true) },
 									},
 									ui.IconButton{
+										TestID:    "btn-import-session",
+										Icon:      lucide.ClockFading,
+										Size:      26,
+										LabelFunc: func() string { return locales.ImportSessionTitle(cx) },
+										OnPress:   func() { app.ImportSessionOpen.Set(true) },
+									},
+									ui.IconButton{
 										TestID:    "btn-fork-agent",
 										Icon:      lucide.GitFork,
 										Size:      26,
@@ -166,11 +174,17 @@ func chatPane(cx *core.Scope, app *state.AppState) core.Node {
 										Size:      26,
 										LabelFunc: func() string { return locales.AgentRewind(cx) },
 										OnPress: func() {
-											if ag := app.SelectedAgent(); ag != nil {
-												rows := activeTimeline.GetUntracked()
-												if len(rows) > 1 {
-													app.RewindAgent(ag.ID, rows[len(rows)-2].Sequence)
+											rows := activeTimeline.GetUntracked()
+											for i := len(rows) - 1; i >= 0; i-- {
+												if rows[i].Item.Type == protocol.TimelineUserMessage {
+													rCopy := rows[i]
+													app.RewindTargetRow.Set(&rCopy)
+													return
 												}
+											}
+											if len(rows) > 0 {
+												rCopy := rows[len(rows)-1]
+												app.RewindTargetRow.Set(&rCopy)
 											}
 										},
 									},
@@ -317,8 +331,9 @@ func chatPane(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 
-			// Interactive pending permission cards (if any)
+			// Interactive pending permission cards & structured question / plan approval cards
 			pendingPermissionsBar(cx, app),
+			pendingQuestionsBar(cx, app),
 
 			// Interactive Agent Queue drawer (Send Now / Remove per queued message)
 			core.Show{
@@ -644,6 +659,31 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 							ContentFunc: func() string { return itemFn().Item.Text },
 							Style:       core.Style{FontSize: 14},
 						},
+						core.Show{
+							When: func() bool { return len(itemFn().Item.Attachments) > 0 },
+							Then: func(cx *core.Scope) core.Node {
+								return core.View{
+									Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Margin: core.Edges{Top: 6}},
+									Children: []core.Node{
+										core.Each(func() []protocol.AgentAttachment { return itemFn().Item.Attachments },
+											func(a protocol.AgentAttachment) string { return a.Path + a.Name },
+											func(cx *core.Scope, aFn func() protocol.AgentAttachment, _ func() int) core.Node {
+												att := aFn()
+												return ui.Button{
+													Text:    nonEmpty(att.Name, filepath.Base(att.Path)),
+													Icon:    lucide.Paperclip,
+													Variant: ui.ButtonOutline,
+													Size:    ui.SizeSmall,
+													OnPress: func() {
+														aCopy := att
+														app.LightboxAttachment.Set(&aCopy)
+													},
+												}
+											}),
+									},
+								}
+							},
+						},
 					},
 				},
 			},
@@ -697,45 +737,69 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 					},
 				},
 				core.View{
-					Style: core.Style{Direction: core.Row, Gap: 4, Margin: core.Edges{Top: 4}},
+					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Wrap: core.Wrap, Gap: 8, Margin: core.Edges{Top: 4}},
 					Children: []core.Node{
-						ui.IconButton{
-							Icon:      lucide.Copy,
-							Size:      24,
-							LabelFunc: func() string { return locales.AgentCopyMessage(cx) },
-							OnPress: func() {
-								cx.SetClipboard(itemFn().Item.Text)
-								app.NotifyInfo("Copied response")
+						core.View{
+							Style: core.Style{Direction: core.Row, Gap: 4},
+							Children: []core.Node{
+								ui.IconButton{
+									Icon:      lucide.Copy,
+									Size:      24,
+									LabelFunc: func() string { return locales.AgentCopyMessage(cx) },
+									OnPress: func() {
+										cx.SetClipboard(itemFn().Item.Text)
+										app.NotifyInfo("Copied response")
+									},
+								},
+								ui.IconButton{
+									Icon:  lucide.Volume2,
+									Size:  24,
+									Label: "Read aloud",
+									OnPress: func() {
+										app.SpeakText(itemFn().Item.Text)
+									},
+								},
+								ui.IconButton{
+									Icon:  lucide.GitFork,
+									Size:  24,
+									Label: "Fork from here",
+									OnPress: func() {
+										if ag := app.SelectedAgent(); ag != nil {
+											app.ForkAgent(ag.ID, itemFn().Sequence)
+										}
+									},
+								},
+								ui.IconButton{
+									Icon:  lucide.RotateCcw,
+									Size:  24,
+									Label: "Rewind to here",
+									OnPress: func() {
+										rCopy := itemFn()
+										app.RewindTargetRow.Set(&rCopy)
+									},
+								},
 							},
 						},
-						ui.IconButton{
-							Icon:  lucide.Volume2,
-							Size:  24,
-							Label: "Read aloud",
-							OnPress: func() {
-								app.SpeakText(itemFn().Item.Text)
-							},
-						},
-						ui.IconButton{
-							Icon:  lucide.GitFork,
-							Size:  24,
-							Label: "Fork from here",
-							OnPress: func() {
-								if ag := app.SelectedAgent(); ag != nil {
-									app.ForkAgent(ag.ID, itemFn().Sequence)
+						// Turn Metrics Footer (model · duration · tokens · cost)
+						ui.Textf(func() string {
+							it := itemFn().Item
+							var parts []string
+							if it.TurnModel != "" {
+								parts = append(parts, it.TurnModel)
+							}
+							if it.TurnDurationMs > 0 {
+								parts = append(parts, fmt.Sprintf("%.1fs", float64(it.TurnDurationMs)/1000.0))
+							}
+							if it.TurnUsage != nil {
+								if it.TurnUsage.InputTokens > 0 || it.TurnUsage.OutputTokens > 0 {
+									parts = append(parts, fmt.Sprintf("%d in / %d out", it.TurnUsage.InputTokens, it.TurnUsage.OutputTokens))
 								}
-							},
-						},
-						ui.IconButton{
-							Icon:  lucide.RotateCcw,
-							Size:  24,
-							Label: "Rewind to here",
-							OnPress: func() {
-								if ag := app.SelectedAgent(); ag != nil {
-									app.RewindAgent(ag.ID, itemFn().Sequence)
+								if it.TurnUsage.TotalCostUSD > 0 {
+									parts = append(parts, fmt.Sprintf("$%.4f", it.TurnUsage.TotalCostUSD))
 								}
-							},
-						},
+							}
+							return strings.Join(parts, " · ")
+						}, 11, ui.Regular, colors.Muted),
 					},
 				},
 			},
@@ -781,8 +845,23 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 								},
 							},
 						},
-						ui.Badge{
-							TextFunc: func() string { return string(itemFn().Item.ToolStatus) },
+						core.View{
+							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
+							Children: []core.Node{
+								ui.Badge{
+									TextFunc: func() string { return string(itemFn().Item.ToolStatus) },
+								},
+								ui.IconButton{
+									TestID:    "tool-inspect-" + strings.ToLower(row.Item.ToolName),
+									Icon:      lucide.Maximize2,
+									Size:      22,
+									LabelFunc: func() string { return locales.ToolInspectTitle(cx) },
+									OnPress: func() {
+										rCopy := itemFn()
+										app.InspectedToolRow.Set(&rCopy)
+									},
+								},
+							},
 						},
 					},
 				},
@@ -1160,6 +1239,13 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 										},
 									}
 								}),
+							ui.MenuItem{
+								Text: locales.ModelBrowserTitle(cx) + "…",
+								OnSelect: func() {
+									modelOpen.Set(false)
+									app.ModelBrowserOpen.Set(true)
+								},
+							},
 						},
 					},
 
@@ -1291,6 +1377,16 @@ func composerTrailing(cx *core.Scope, app *state.AppState) core.Node {
 					}
 					pct := int(100 * float64(ag.Usage.ContextWindowUsed) / float64(ag.Usage.ContextWindowMaxTokens))
 					return fmt.Sprintf("%d / %d (%d%%)", ag.Usage.ContextWindowUsed, ag.Usage.ContextWindowMaxTokens, pct)
+				},
+			},
+			ui.IconButton{
+				TestID: "btn-voice-overlay",
+				Icon:   lucide.AudioLines,
+				LabelFunc: func() string {
+					return locales.VoiceOverlayTitle(cx)
+				},
+				OnPress: func() {
+					app.VoiceOverlayOpen.Set(true)
 				},
 			},
 			ui.IconButton{

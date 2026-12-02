@@ -148,7 +148,8 @@ func TestKajiAgentPermissionPromptFlow(t *testing.T) {
 	app.Press("id:new-ws-submit")
 
 	// Wait for permission prompt card and click Allow once.
-	app.WaitFor("id:permission-bar", 5*time.Second)
+	app.WaitFor("id:perm-allow-once", 5*time.Second)
+	app.Settle()
 	app.Screenshot("12-desktop-permission-prompt")
 	app.Press("id:perm-allow-once")
 	app.WaitForGone("id:permission-bar", 8*time.Second)
@@ -318,4 +319,62 @@ func TestKajiPhaseADVisualAcceptance(t *testing.T) {
 	app.Press("id:hub-add-host-btn")
 	app.WaitFor("id:hub-host-row-Mac Studio", 3*time.Second)
 	app.Screenshot("25-desktop-settings-tunnels-hub")
+}
+
+func TestKajiDeepParityVisualAcceptance(t *testing.T) {
+	app, _ := startTestApp(t, 1280, 820)
+
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+
+	// 1. Inspect Edit tool call -> Tool Call Details Dialog with real syntax-highlighted Diff!
+	app.WaitFor("id:tool-inspect-edit", 3*time.Second)
+	app.Press("id:tool-inspect-edit")
+	app.WaitFor("id:tool-detail-diff", 3*time.Second)
+	app.Screenshot("26-desktop-tool-detail-diff")
+	app.Press("id:tool-details-close")
+	app.WaitForGone("id:tool-details-dialog", 2*time.Second)
+
+	// 2. Interactive QuestionFormCard flow
+	app.Type("id:agent-composer", "Please ask a question about storage")
+	app.Key("enter")
+	app.WaitFor("id:question-form-card", 5*time.Second)
+	app.Screenshot("27-desktop-question-form-card")
+	app.Press("id:question-submit-btn")
+	app.WaitForGone("id:question-form-card", 5*time.Second)
+	app.WaitFor("text:SQLite WAL", 5*time.Second)
+
+	// 3. Interactive PlanApprovalCard flow
+	app.Type("id:agent-composer", "Create an implementation plan")
+	app.Key("enter")
+	app.WaitFor("id:plan-approval-card", 5*time.Second)
+	app.Screenshot("28-desktop-plan-approval-card")
+	app.Press("id:plan-approve-btn")
+	app.WaitForGone("id:plan-approval-card", 5*time.Second)
+	app.WaitFor("text:Plan approved", 5*time.Second)
+
+	// 4. Realtime Voice Overlay with live 7-bar volume meter
+	app.Press("id:btn-voice-overlay")
+	app.WaitFor("id:realtime-voice-overlay", 3*time.Second)
+	app.WaitFor("id:voice-volume-meter", 3*time.Second)
+	app.Screenshot("29-desktop-realtime-voice-overlay")
+	app.Press("id:voice-overlay-end")
+	app.WaitForGone("id:realtime-voice-overlay", 2*time.Second)
+
+	// 5. 3-Mode Git Checkpoint Rewind Modal
+	app.Press("id:btn-rewind-agent")
+	app.WaitFor("id:rewind-modal-dialog", 3*time.Second)
+	app.WaitFor("id:rewind-mode-both", 3*time.Second)
+	app.Screenshot("30-desktop-rewind-modal")
+	app.Press("id:rewind-confirm-btn")
+	app.WaitForGone("id:rewind-modal-dialog", 3*time.Second)
+
+	// 6. Keyboard Shortcuts Dialog (Cmd+/)
+	app.Key("mod+/")
+	app.WaitFor("id:shortcuts-dialog", 3*time.Second)
+	app.Screenshot("31-desktop-shortcuts-dialog")
+	app.Press("id:shortcuts-close")
+	app.WaitForGone("id:shortcuts-dialog", 2*time.Second)
 }

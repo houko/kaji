@@ -29,6 +29,15 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		archiveConfirmDialog(cx, r.App),
 		chatSearchDialog(cx, r.App),
 		labelManagerDialog(cx, r.App),
+		toolCallDetailsDialog(cx, r.App),
+		rewindModalDialog(cx, r.App),
+		attachmentLightboxDialog(cx, r.App),
+		modelBrowserDialog(cx, r.App),
+		importSessionDialog(cx, r.App),
+		realtimeVoiceOverlay(cx, r.App),
+		workspaceRenameDialog(cx, r.App),
+		projectEditDialog(cx, r.App),
+		shortcutsDialog(cx, r.App),
 	}
 }
 
@@ -40,8 +49,12 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 		out = append(out,
 			base.CommandItem{ID: "action:new-workspace", Label: locales.NewWorkspace(cx), Group: "Actions", Icon: lucide.Plus()},
 			base.CommandItem{ID: "action:demo-workspace", Label: locales.WelcomeStartDemo(cx), Group: "Actions", Icon: lucide.Sparkles()},
-			base.CommandItem{ID: "action:search-chats", Label: "Search all agent conversations", Group: "Actions", Icon: lucide.Search()},
-			base.CommandItem{ID: "action:manage-labels", Label: "Manage workspace labels", Group: "Actions", Icon: lucide.Tag()},
+			base.CommandItem{ID: "action:search-chats", Label: locales.SearchChatsTitle(cx), Group: "Actions", Icon: lucide.Search()},
+			base.CommandItem{ID: "action:model-browser", Label: locales.ModelBrowserTitle(cx), Group: "Actions", Icon: lucide.Cpu()},
+			base.CommandItem{ID: "action:import-session", Label: locales.ImportSessionTitle(cx), Group: "Actions", Icon: lucide.ClockFading()},
+			base.CommandItem{ID: "action:voice-overlay", Label: locales.VoiceOverlayTitle(cx), Group: "Actions", Icon: lucide.AudioLines()},
+			base.CommandItem{ID: "action:manage-labels", Label: locales.LabelsTitle(cx), Group: "Actions", Icon: lucide.Tag()},
+			base.CommandItem{ID: "action:shortcuts", Label: locales.ShortcutsModalTitle(cx), Group: "Actions", Icon: lucide.Keyboard()},
 			base.CommandItem{ID: "action:pair-device", Label: locales.HostPair(cx), Group: "Actions", Icon: lucide.QrCode()},
 			base.CommandItem{ID: "action:add-host", Label: locales.HostAdd(cx), Group: "Actions", Icon: lucide.Server()},
 			base.CommandItem{ID: "action:toggle-explorer", Label: locales.ExplorerToggle(cx), Group: "Actions", Icon: lucide.PanelRight()},
@@ -52,8 +65,8 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 			base.CommandItem{ID: "nav:projects", Label: locales.NavProjects(cx), Group: "Navigate", Icon: lucide.FolderGit2()},
 			base.CommandItem{ID: "nav:sessions", Label: locales.NavSessions(cx), Group: "Navigate", Icon: lucide.ClockFading()},
 			base.CommandItem{ID: "nav:schedules", Label: locales.NavSchedules(cx), Group: "Navigate", Icon: lucide.Clock()},
-			base.CommandItem{ID: "nav:workflows", Label: "Workflows", Group: "Navigate", Icon: lucide.Workflow()},
-			base.CommandItem{ID: "nav:usage", Label: "Usage", Group: "Navigate", Icon: lucide.Gauge()},
+			base.CommandItem{ID: "nav:workflows", Label: locales.NavWorkflows(cx), Group: "Navigate", Icon: lucide.Workflow()},
+			base.CommandItem{ID: "nav:usage", Label: locales.NavUsage(cx), Group: "Navigate", Icon: lucide.Gauge()},
 			base.CommandItem{ID: "nav:plugins", Label: locales.NavPlugins(cx), Group: "Navigate", Icon: lucide.Puzzle()},
 			base.CommandItem{ID: "nav:settings", Label: locales.NavSettings(cx), Group: "Navigate", Icon: lucide.Settings()},
 		)
@@ -120,8 +133,16 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 					app.CreateDemoWorkspace()
 				case id == "action:search-chats":
 					app.ChatSearchOpen.Set(true)
+				case id == "action:model-browser":
+					app.ModelBrowserOpen.Set(true)
+				case id == "action:import-session":
+					app.ImportSessionOpen.Set(true)
+				case id == "action:voice-overlay":
+					app.VoiceOverlayOpen.Set(true)
 				case id == "action:manage-labels":
 					app.LabelManagerOpen.Set(true)
+				case id == "action:shortcuts":
+					app.ShortcutsDialogOpen.Set(true)
 				case id == "action:pair-device":
 					app.PairDialogOpen.Set(true)
 				case id == "action:add-host":
@@ -509,7 +530,25 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 				OnPress:  func() { app.ArchiveConfirmWS.Set(nil) },
 			},
 			{
-				TextFunc: func() string { return locales.AgentArchive(cx) },
+				TextFunc: func() string { return locales.ArchiveKeepWorktree(cx) },
+				Variant:  ui.ButtonOutline,
+				OnPress: func() {
+					w := app.ArchiveConfirmWS.GetUntracked()
+					app.ArchiveConfirmWS.Set(nil)
+					if w == nil {
+						return
+					}
+					if cl := app.Client(); cl != nil {
+						go func() {
+							ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+							defer cancel()
+							_, _ = cl.ArchiveWorkspace(ctx, w.ID, false, true)
+						}()
+					}
+				},
+			},
+			{
+				TextFunc: func() string { return locales.ArchiveDeleteWorktree(cx) },
 				Role:     core.AlertDestructive,
 				Variant:  ui.ButtonDanger,
 				OnPress: func() {

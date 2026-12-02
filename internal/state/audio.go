@@ -113,6 +113,7 @@ func (s *AppState) StopAudioPlayback() {
 	if out != nil {
 		out.Close()
 	}
+	s.VoiceSpeaking.Set(false)
 }
 
 // PlayWAVBytes decodes a WAV buffer and plays it via NSGo's cross-platform audio.Output.
@@ -125,6 +126,7 @@ func (s *AppState) PlayWAVBytes(wav []byte) error {
 		return nil
 	}
 	s.StopAudioPlayback()
+	s.VoiceSpeaking.Set(true)
 
 	var pos atomic.Int64
 	doneNotified := atomic.Bool{}
@@ -146,6 +148,7 @@ func (s *AppState) PlayWAVBytes(wav []byte) error {
 								s.audioOut = nil
 							}
 							s.mu.Unlock()
+							s.VoiceSpeaking.Set(false)
 							out.Close()
 						})
 					}()
@@ -184,6 +187,7 @@ func (s *AppState) ToggleServerMicDictation() {
 		s.micSamples = nil
 		s.mu.Unlock()
 		s.VoiceRecording.Set(false)
+		s.VoiceLevel.Set(0)
 		s.VoiceLiveTranscript.Set("")
 
 		if len(captured) < 1600 { // < 0.1s
@@ -227,12 +231,29 @@ func (s *AppState) ToggleServerMicDictation() {
 	s.mu.Unlock()
 
 	stream, err := microphone.Capture(16000, func(chunk []int16) {
+		if s.VoiceMuted.GetUntracked() {
+			s.Scope.Post(func() { s.VoiceLevel.Set(0) })
+			return
+		}
+		var sumSq float64
+		for _, v := range chunk {
+			f := float64(v) / 32768.0
+			sumSq += f * f
+		}
+		var rms float32
+		if len(chunk) > 0 {
+			rms = float32(math.Sqrt(sumSq / float64(len(chunk))))
+			if rms > 1 {
+				rms = 1
+			}
+		}
 		s.mu.Lock()
 		// Cap at ~60 seconds of 16 kHz mono PCM to keep memory bounded.
 		if len(s.micSamples) < 16000*60 {
 			s.micSamples = append(s.micSamples, chunk...)
 		}
 		s.mu.Unlock()
+		s.Scope.Post(func() { s.VoiceLevel.Set(rms) })
 	})
 	if err != nil {
 		s.NotifyError(err.Error())
