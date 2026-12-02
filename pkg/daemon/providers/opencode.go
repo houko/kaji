@@ -543,6 +543,7 @@ func (o *OpenCodeProvider) runCLITurn(ctx context.Context, bin string, req TurnR
 
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = req.Cwd
+	applyTurnEnv(cmd, req.Env)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return TurnResult{}, err

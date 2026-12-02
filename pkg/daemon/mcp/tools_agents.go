@@ -1,0 +1,456 @@
+//go:build !js
+
+package mcp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+type listAgentsInput struct {
+	WorkspaceID     string `json:"workspace_id,omitempty" jsonschema:"Optional workspace ID filter"`
+	IncludeArchived bool   `json:"include_archived,omitempty" jsonschema:"Include archived agents"`
+}
+
+type createAgentInput struct {
+	Provider         string            `json:"provider,omitempty" jsonschema:"Provider ID or provider/model (claude, codex, opencode, cursor, kimi, pi, omp, gemini, demo). Call list_providers and list_models when unsure"`
+	Model            string            `json:"model,omitempty" jsonschema:"Optional model ID"`
+	Title            string            `json:"title,omitempty" jsonschema:"Optional agent title"`
+	InitialPrompt    string            `json:"initialPrompt,omitempty" jsonschema:"Initial task prompt for the agent"`
+	Prompt           string            `json:"prompt,omitempty" jsonschema:"Alias of initialPrompt"`
+	WorkspaceID      string            `json:"workspaceId,omitempty" jsonschema:"Target workspace ID. From an agent, omission places the subagent in your own workspace"`
+	LegacyWorkspace  string            `json:"workspace_id,omitempty" jsonschema:"Alias of workspaceId"`
+	Cwd              string            `json:"cwd,omitempty" jsonschema:"Working directory; defaults to the workspace (or your) directory"`
+	ModeID           string            `json:"modeId,omitempty" jsonschema:"Session mode from inspect_provider (default, plan, full-access ...)"`
+	ThinkingOptionID string            `json:"thinkingOptionId,omitempty" jsonschema:"Thinking option ID from list_models"`
+	SystemPrompt     string            `json:"systemPrompt,omitempty" jsonschema:"Extra system instructions for the agent"`
+	NotifyOnFinish   *bool             `json:"notifyOnFinish,omitempty" jsonschema:"From an agent: get a message when the new agent finishes, errors, needs permission or is closed (default true)"`
+	Labels           map[string]string `json:"labels,omitempty" jsonschema:"Optional string labels"`
+}
+
+type sendPromptInput struct {
+	AgentID            string `json:"agentId" jsonschema:"Target agent ID"`
+	Prompt             string `json:"prompt" jsonschema:"Message text"`
+	ActiveTurnBehavior string `json:"activeTurnBehavior,omitempty" jsonschema:"For a running recipient: queue (wait for the turn to end), steer (join the running turn) or interrupt (replace it). Leave out unless the message cannot wait"`
+	NotifyOnFinish     *bool  `json:"notifyOnFinish,omitempty" jsonschema:"From an agent: get a message when the recipient finishes this work (default true)"`
+}
+
+type sendMessageInput struct {
+	AgentID string `json:"agent_id" jsonschema:"Target agent ID"`
+	Text    string `json:"text" jsonschema:"Follow-up message text"`
+}
+
+type waitAgentInput struct {
+	AgentID   string `json:"agent_id" jsonschema:"Agent ID to wait for"`
+	TimeoutMs int    `json:"timeout_ms,omitempty" jsonschema:"Timeout in milliseconds (default 30000)"`
+}
+
+type stopAgentInput struct {
+	AgentID string `json:"agent_id" jsonschema:"Agent ID to abort"`
+}
+
+type agentIDInput struct {
+	AgentID string `json:"agentId" jsonschema:"Agent ID"`
+}
+
+type agentActivityInput struct {
+	AgentID string `json:"agentId" jsonschema:"Agent ID"`
+	Limit   int    `json:"limit,omitempty" jsonschema:"Number of most recent entries to include (default 20)"`
+}
+
+type updateAgentInput struct {
+	AgentID          string `json:"agentId" jsonschema:"Agent ID"`
+	Title            string `json:"title,omitempty" jsonschema:"New agent title"`
+	Model            string `json:"model,omitempty" jsonschema:"New model ID"`
+	ModeID           string `json:"modeId,omitempty" jsonschema:"New session mode"`
+	ThinkingOptionID string `json:"thinkingOptionId,omitempty" jsonschema:"New thinking option"`
+}
+
+type setModeInput struct {
+	AgentID string `json:"agentId" jsonschema:"Agent ID"`
+	ModeID  string `json:"modeId" jsonschema:"Session mode (default, plan, full-access, or a provider mode from inspect_provider)"`
+}
+
+type respondPermissionInput struct {
+	AgentID   string `json:"agentId" jsonschema:"Agent ID"`
+	RequestID string `json:"requestId" jsonschema:"Permission request ID"`
+	Decision  string `json:"decision" jsonschema:"allow_once, allow_always or deny"`
+}
+
+type gitStatusInput struct {
+	Cwd string `json:"cwd" jsonschema:"Workspace directory path"`
+}
+
+type searchChatsInput struct {
+	Query       string `json:"query" jsonschema:"Search query across agent timelines"`
+	WorkspaceID string `json:"workspace_id,omitempty" jsonschema:"Optional workspace ID filter"`
+	Limit       int    `json:"limit,omitempty" jsonschema:"Max results (default 30)"`
+}
+
+type listProfilesInput struct{}
+
+type runWorkflowInput struct {
+	WorkflowID string            `json:"workflow_id" jsonschema:"Workflow ID to execute"`
+	Cwd        string            `json:"cwd,omitempty" jsonschema:"Optional working directory override"`
+	Variables  map[string]string `json:"variables,omitempty" jsonschema:"Optional workflow input variables"`
+}
+
+// agentSummary is the compact agent view returned by agent tools.
+type agentSummary struct {
+	AgentID            string                            `json:"agentId"`
+	Title              string                            `json:"title"`
+	Provider           string                            `json:"provider"`
+	Model              string                            `json:"model,omitempty"`
+	Mode               string                            `json:"mode,omitempty"`
+	Status             protocol.AgentStatus              `json:"status"`
+	Cwd                string                            `json:"cwd"`
+	WorkspaceID        string                            `json:"workspaceId,omitempty"`
+	ParentAgentID      string                            `json:"parentAgentId,omitempty"`
+	Archived           bool                              `json:"archived,omitempty"`
+	LastError          string                            `json:"lastError,omitempty"`
+	QueuedMessages     int                               `json:"queuedMessages,omitempty"`
+	PendingPermissions []protocol.AgentPermissionRequest `json:"pendingPermissions,omitempty"`
+	UpdatedAt          time.Time                         `json:"updatedAt"`
+}
+
+func summarize(a protocol.AgentSnapshot) agentSummary {
+	return agentSummary{
+		AgentID:            a.ID,
+		Title:              a.Title,
+		Provider:           a.Provider,
+		Model:              a.Model,
+		Mode:               a.Mode,
+		Status:             a.Status,
+		Cwd:                a.Cwd,
+		WorkspaceID:        a.WorkspaceID,
+		ParentAgentID:      a.ParentAgentID,
+		Archived:           a.Archived,
+		LastError:          a.LastError,
+		QueuedMessages:     len(a.QueuedMessages),
+		PendingPermissions: a.PendingPermissions,
+		UpdatedAt:          a.UpdatedAt,
+	}
+}
+
+func splitProviderModel(provider, model string) (string, string) {
+	if p, m, ok := strings.Cut(provider, "/"); ok && model == "" {
+		return p, m
+	}
+	return provider, model
+}
+
+func boolOr(v *bool, def bool) bool {
+	if v == nil {
+		return def
+	}
+	return *v
+}
+
+func (s *Server) registerAgentTools(c *catalog) {
+	const g = protocol.KajiToolGroupOrchestration
+	am := s.agents
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "list_agents",
+		Description: "List coding agents managed by the Kaji daemon",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in listAgentsInput) (*sdkmcp.CallToolResult, any, error) {
+		list := am.List(in.WorkspaceID, in.IncludeArchived)
+		out := make([]agentSummary, 0, len(list))
+		for _, a := range list {
+			out = append(out, summarize(a))
+		}
+		return jsonTextResult(out), nil, nil
+	})
+
+	createDesc := "Create a coding agent with an initial prompt. Returns without waiting for completion. Requires a provider (and usually a model); call list_providers and list_models first if unsure."
+	if c.caller != "" {
+		createDesc = "Create a subagent. Without workspaceId it runs in your own workspace; you get a message when it finishes, errors, needs permission or is closed unless notifyOnFinish is false. Returns without waiting for completion. Requires a provider (and usually a model); call list_providers and list_models first if unsure."
+	}
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "create_agent",
+		Description: createDesc,
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in createAgentInput) (*sdkmcp.CallToolResult, any, error) {
+		provider, model := splitProviderModel(in.Provider, in.Model)
+		prompt := in.InitialPrompt
+		if prompt == "" {
+			prompt = in.Prompt
+		}
+		workspaceID := in.WorkspaceID
+		if workspaceID == "" {
+			workspaceID = in.LegacyWorkspace
+		}
+		if c.caller == "" && workspaceID == "" && strings.TrimSpace(in.Cwd) == "" {
+			return nil, nil, errors.New("cwd or workspaceId is required")
+		}
+		ag, err := am.Create(protocol.CreateAgentRequest{
+			WorkspaceID: workspaceID,
+			Cwd:         in.Cwd,
+			Config: protocol.AgentConfig{
+				Provider:       provider,
+				Model:          model,
+				Mode:           in.ModeID,
+				ThinkingOption: in.ThinkingOptionID,
+				Title:          in.Title,
+				SystemPrompt:   in.SystemPrompt,
+				Labels:         in.Labels,
+			},
+			Prompt:         prompt,
+			CallerAgentID:  c.caller,
+			NotifyOnFinish: c.caller != "" && boolOr(in.NotifyOnFinish, true),
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(summarize(ag)), nil, nil
+	})
+
+	sendDesc := "Send a prompt to an agent. Returns at once. A running turn is interrupted unless activeTurnBehavior is steer or queue."
+	if c.caller != "" {
+		sendDesc = "Send a message to another agent. Returns at once with guidance saying whether the message waits for the running turn to end, joins it, or interrupts it. Leave activeTurnBehavior out unless the message cannot wait. You get a message when the recipient finishes this work unless notifyOnFinish is false; the report includes its last response."
+	}
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "send_agent_prompt",
+		Description: sendDesc,
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in sendPromptInput) (*sdkmcp.CallToolResult, any, error) {
+		if strings.TrimSpace(in.Prompt) == "" {
+			return nil, nil, errors.New("prompt is required")
+		}
+		behavior := in.ActiveTurnBehavior
+		if behavior == "" && c.caller == "" {
+			behavior = protocol.ActiveTurnInterrupt
+		}
+		receipt, err := am.Deliver(protocol.SendAgentMessageRequest{
+			AgentID:            in.AgentID,
+			Text:               in.Prompt,
+			SourceAgentID:      c.caller,
+			ActiveTurnBehavior: behavior,
+			NotifyOnFinish:     c.caller != "" && boolOr(in.NotifyOnFinish, true),
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(map[string]any{
+			"agentId":            receipt.Agent.ID,
+			"status":             receipt.Agent.Status,
+			"activeTurnBehavior": receipt.Behavior,
+			"guidance":           receipt.Guidance,
+		}), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "send_agent_message",
+		Description: "Send a follow-up task message to an existing coding agent (queued while it is running). Prefer send_agent_prompt",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in sendMessageInput) (*sdkmcp.CallToolResult, any, error) {
+		receipt, err := am.Deliver(protocol.SendAgentMessageRequest{
+			AgentID:       in.AgentID,
+			Text:          in.Text,
+			SourceAgentID: c.caller,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(map[string]any{"agent": summarize(receipt.Agent), "guidance": receipt.Guidance}), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "wait_for_agent",
+		Description: "Wait for a running coding agent to finish its current turn and return its last message",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in waitAgentInput) (*sdkmcp.CallToolResult, any, error) {
+		wctx, cancel := context.WithTimeout(ctx, waitTimeout(in.TimeoutMs, 30*time.Second))
+		defer cancel()
+		res, err := am.WaitForFinish(wctx, in.AgentID)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(res), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "get_agent_status",
+		Description: "Return the latest snapshot of an agent, including pending permissions and its last response",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in agentIDInput) (*sdkmcp.CallToolResult, any, error) {
+		snap, ok := am.Get(in.AgentID)
+		if !ok {
+			return nil, nil, fmt.Errorf("agent %q not found", in.AgentID)
+		}
+		return jsonTextResult(map[string]any{"agent": summarize(snap), "lastMessage": am.LastAssistantText(in.AgentID)}), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "get_agent_activity",
+		Description: "Return recent agent timeline entries as a curated summary",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in agentActivityInput) (*sdkmcp.CallToolResult, any, error) {
+		act, err := am.Activity(in.AgentID, in.Limit)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(act), nil, nil
+	})
+
+	cancelTool := func(name, desc string) {
+		addTool(c, g, &sdkmcp.Tool{Name: name, Description: desc}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in agentIDInput) (*sdkmcp.CallToolResult, any, error) {
+			if _, ok := am.Get(in.AgentID); !ok {
+				return nil, nil, fmt.Errorf("agent %q not found", in.AgentID)
+			}
+			if err := am.Abort(in.AgentID); err != nil {
+				return nil, nil, err
+			}
+			return jsonTextResult(map[string]any{"canceled": true, "agentId": in.AgentID}), nil, nil
+		})
+	}
+	cancelTool("cancel_agent", "Abort an agent's current run but keep the agent alive")
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "stop_agent",
+		Description: "Abort the currently running turn of a coding agent (same as cancel_agent)",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in stopAgentInput) (*sdkmcp.CallToolResult, any, error) {
+		if err := am.Abort(in.AgentID); err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(map[string]any{"aborted": true, "agentId": in.AgentID}), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "archive_agent",
+		Description: "Soft-delete an agent: abort its run and remove it from the active list",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in agentIDInput) (*sdkmcp.CallToolResult, any, error) {
+		if in.AgentID == c.caller {
+			return nil, nil, errors.New("an agent cannot archive itself")
+		}
+		_ = am.Abort(in.AgentID)
+		ag, err := am.Archive(in.AgentID, true)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(summarize(ag)), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "kill_agent",
+		Description: "Terminate an agent permanently and delete its history",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in agentIDInput) (*sdkmcp.CallToolResult, any, error) {
+		if in.AgentID == c.caller {
+			return nil, nil, errors.New("an agent cannot kill itself")
+		}
+		if _, ok := am.Get(in.AgentID); !ok {
+			return nil, nil, fmt.Errorf("agent %q not found", in.AgentID)
+		}
+		if err := am.Delete(in.AgentID); err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(map[string]any{"killed": true, "agentId": in.AgentID}), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "update_agent",
+		Description: "Update an agent's title or runtime settings (model, mode, thinking option)",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in updateAgentInput) (*sdkmcp.CallToolResult, any, error) {
+		ag, err := am.Update(protocol.UpdateAgentRequest{
+			AgentID:        in.AgentID,
+			Title:          strings.TrimSpace(in.Title),
+			Model:          in.Model,
+			Mode:           in.ModeID,
+			ThinkingOption: in.ThinkingOptionID,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(summarize(ag)), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "set_agent_mode",
+		Description: "Switch an agent's session mode (default, plan, full-access, or a provider mode)",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in setModeInput) (*sdkmcp.CallToolResult, any, error) {
+		if strings.TrimSpace(in.ModeID) == "" {
+			return nil, nil, errors.New("modeId is required")
+		}
+		ag, err := am.Update(protocol.UpdateAgentRequest{AgentID: in.AgentID, Mode: in.ModeID})
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(map[string]any{"success": true, "newMode": ag.Mode}), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "list_pending_permissions",
+		Description: "Return all pending permission requests across all agents",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, _ struct{}) (*sdkmcp.CallToolResult, any, error) {
+		return jsonTextResult(map[string]any{"permissions": am.PendingPermissions()}), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "respond_to_permission",
+		Description: "Approve or deny a pending permission request",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in respondPermissionInput) (*sdkmcp.CallToolResult, any, error) {
+		decision := protocol.PermissionDecision(in.Decision)
+		switch decision {
+		case protocol.PermissionAllowOnce, protocol.PermissionAllowAlways, protocol.PermissionDeny:
+		default:
+			return nil, nil, fmt.Errorf("unknown decision %q (want allow_once, allow_always or deny)", in.Decision)
+		}
+		if err := am.ResolvePermission(protocol.PermissionResponseRequest{
+			AgentID:      in.AgentID,
+			PermissionID: in.RequestID,
+			Decision:     decision,
+		}); err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(map[string]any{"success": true}), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "git_status",
+		Description: "Inspect git branch, dirty state, and diff summary for a workspace directory",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in gitStatusInput) (*sdkmcp.CallToolResult, any, error) {
+		return jsonTextResult(s.git.Status(ctx, in.Cwd, "")), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "search_chats",
+		Description: "Full-text search across agent conversation timelines",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in searchChatsInput) (*sdkmcp.CallToolResult, any, error) {
+		res, err := am.SearchTimeline(protocol.SearchAgentsRequest{
+			Query:       in.Query,
+			WorkspaceID: in.WorkspaceID,
+			Limit:       in.Limit,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(res), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "list_profiles",
+		Description: "List configured agent profiles (provider, model, mode, system prompt)",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, _ listProfilesInput) (*sdkmcp.CallToolResult, any, error) {
+		if s.deps.Profiles == nil {
+			return jsonTextResult([]protocol.AgentProfile{}), nil, nil
+		}
+		list, err := s.deps.Profiles.ListProfiles()
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(list), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "run_workflow",
+		Description: "Execute a saved YAML workflow by ID",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in runWorkflowInput) (*sdkmcp.CallToolResult, any, error) {
+		if s.deps.Workflows == nil {
+			return nil, nil, errors.New("workflows engine unavailable")
+		}
+		run, err := s.deps.Workflows.Run(in.WorkflowID, in.Cwd, in.Variables)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(run), nil, nil
+	})
+}

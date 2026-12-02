@@ -134,6 +134,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, req TurnReques
 		}
 		cmd.Env = env
 	}
+	applyTurnEnv(cmd, req.Env)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return TurnResult{}, err
@@ -658,6 +659,7 @@ func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, req T
 		}
 		cmd.Env = env
 	}
+	applyTurnEnv(cmd, req.Env)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return TurnResult{}, err

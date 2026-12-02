@@ -518,6 +518,13 @@ const (
 	textNotifyPermissionDenied
 	textNotifyPermissionUnavailable
 	textNotifyPermissionAllow
+	textSettingsAgentTools
+	textSettingsKajiTools
+	textSettingsKajiToolsDesc
+	textSettingsToolGroupOrchestration
+	textSettingsToolGroupOrchestrationDesc
+	textSettingsToolGroupSchedules
+	textSettingsToolGroupBrowser
 	numTexts
 )
 
@@ -976,6 +983,13 @@ var keyOfText = [numTexts]string{
 	"notifyPermissionDenied",
 	"notifyPermissionUnavailable",
 	"notifyPermissionAllow",
+	"settingsAgentTools",
+	"settingsKajiTools",
+	"settingsKajiToolsDesc",
+	"settingsToolGroupOrchestration",
+	"settingsToolGroupOrchestrationDesc",
+	"settingsToolGroupSchedules",
+	"settingsToolGroupBrowser",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1431,7 +1445,14 @@ var textsEn = i18n.NewTexts(""+
 	"Allowed"+
 	"Denied in system settings"+
 	"Unavailable on this platform"+
-	"Allow",
+	"Allow"+
+	"Agent tools"+
+	"Kaji tools for agents"+
+	"Agents launched by Kaji can create subagents and manage workspaces, terminals and schedules. Takes effect on the next turn."+
+	"Orchestration"+
+	"Agents, workspaces, scripts, terminals and providers"+
+	"Schedules"+
+	"Browser",
 	[]uint16{
 		4,
 		7,
@@ -1885,6 +1906,13 @@ var textsEn = i18n.NewTexts(""+
 		25,
 		28,
 		5,
+		11,
+		21,
+		123,
+		13,
+		52,
+		9,
+		7,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2340,7 +2368,14 @@ var textsJa = i18n.NewTexts(""+
 	"許可済み"+
 	"システム設定で拒否されています"+
 	"このプラットフォームでは利用できません"+
-	"許可する",
+	"許可する"+
+	"エージェントツール"+
+	"エージェントに Kaji ツールを提供"+
+	"Kaji が起動したエージェントがサブエージェントを作成し、ワークスペース・ターミナル・スケジュールを管理できます。次のターンから反映されます。"+
+	"オーケストレーション"+
+	"エージェント、ワークスペース、スクリプト、ターミナル、プロバイダー"+
+	"スケジュール"+
+	"ブラウザー",
 	[]uint16{
 		4,
 		9,
@@ -2794,6 +2829,13 @@ var textsJa = i18n.NewTexts(""+
 		45,
 		57,
 		12,
+		27,
+		45,
+		206,
+		30,
+		99,
+		18,
+		15,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -3249,7 +3291,14 @@ var textsZhHans = i18n.NewTexts(""+
 	"已允许"+
 	"已在系统设置中拒绝"+
 	"此平台不支持"+
-	"允许",
+	"允许"+
+	"智能体工具"+
+	"为智能体提供 Kaji 工具"+
+	"由 Kaji 启动的智能体可以创建子智能体，并管理工作区、终端和定时任务。下一轮对话起生效。"+
+	"编排"+
+	"智能体、工作区、脚本、终端和提供商"+
+	"定时任务"+
+	"浏览器",
 	[]uint16{
 		4,
 		12,
@@ -3703,6 +3752,13 @@ var textsZhHans = i18n.NewTexts(""+
 		27,
 		18,
 		6,
+		15,
+		30,
+		126,
+		6,
+		51,
+		12,
+		9,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -7124,3 +7180,64 @@ func NotifyPermissionAllow(cx *core.Scope) string { return For(cx).NotifyPermiss
 
 // NotifyPermissionAllow is the package's NotifyPermissionAllow in the language of msgs.
 func (msgs Messages) NotifyPermissionAllow() string { return msgs.text(textNotifyPermissionAllow) }
+
+// SettingsAgentTools says "Agent tools"
+// in the language the app shows under cx.
+func SettingsAgentTools(cx *core.Scope) string { return For(cx).SettingsAgentTools() }
+
+// SettingsAgentTools is the package's SettingsAgentTools in the language of msgs.
+func (msgs Messages) SettingsAgentTools() string { return msgs.text(textSettingsAgentTools) }
+
+// SettingsKajiTools says "Kaji tools for agents"
+// in the language the app shows under cx.
+func SettingsKajiTools(cx *core.Scope) string { return For(cx).SettingsKajiTools() }
+
+// SettingsKajiTools is the package's SettingsKajiTools in the language of msgs.
+func (msgs Messages) SettingsKajiTools() string { return msgs.text(textSettingsKajiTools) }
+
+// SettingsKajiToolsDesc says "Agents launched by Kaji can create subagents and manage workspaces, terminals and schedules. Takes effect on the next turn."
+// in the language the app shows under cx.
+func SettingsKajiToolsDesc(cx *core.Scope) string { return For(cx).SettingsKajiToolsDesc() }
+
+// SettingsKajiToolsDesc is the package's SettingsKajiToolsDesc in the language of msgs.
+func (msgs Messages) SettingsKajiToolsDesc() string { return msgs.text(textSettingsKajiToolsDesc) }
+
+// SettingsToolGroupOrchestration says "Orchestration"
+// in the language the app shows under cx.
+func SettingsToolGroupOrchestration(cx *core.Scope) string {
+	return For(cx).SettingsToolGroupOrchestration()
+}
+
+// SettingsToolGroupOrchestration is the package's SettingsToolGroupOrchestration in the language of msgs.
+func (msgs Messages) SettingsToolGroupOrchestration() string {
+	return msgs.text(textSettingsToolGroupOrchestration)
+}
+
+// SettingsToolGroupOrchestrationDesc says "Agents, workspaces, scripts, terminals and providers"
+// in the language the app shows under cx.
+func SettingsToolGroupOrchestrationDesc(cx *core.Scope) string {
+	return For(cx).SettingsToolGroupOrchestrationDesc()
+}
+
+// SettingsToolGroupOrchestrationDesc is the package's SettingsToolGroupOrchestrationDesc in the language of msgs.
+func (msgs Messages) SettingsToolGroupOrchestrationDesc() string {
+	return msgs.text(textSettingsToolGroupOrchestrationDesc)
+}
+
+// SettingsToolGroupSchedules says "Schedules"
+// in the language the app shows under cx.
+func SettingsToolGroupSchedules(cx *core.Scope) string { return For(cx).SettingsToolGroupSchedules() }
+
+// SettingsToolGroupSchedules is the package's SettingsToolGroupSchedules in the language of msgs.
+func (msgs Messages) SettingsToolGroupSchedules() string {
+	return msgs.text(textSettingsToolGroupSchedules)
+}
+
+// SettingsToolGroupBrowser says "Browser"
+// in the language the app shows under cx.
+func SettingsToolGroupBrowser(cx *core.Scope) string { return For(cx).SettingsToolGroupBrowser() }
+
+// SettingsToolGroupBrowser is the package's SettingsToolGroupBrowser in the language of msgs.
+func (msgs Messages) SettingsToolGroupBrowser() string {
+	return msgs.text(textSettingsToolGroupBrowser)
+}
