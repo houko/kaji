@@ -69,6 +69,7 @@ type Client struct {
 	fileStreams  map[uint32]*pendingFileStream
 	nextStreamID atomic.Uint32
 	writeMu      sync.Mutex
+	diffSubs     checkoutDiffSubscriptions
 }
 
 func New(opts Options, handlers EventHandlers) *Client {
@@ -379,6 +380,8 @@ func (c *Client) dispatchBinary(raw []byte) {
 
 func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 	switch sm.Type {
+	case protocol.MsgCheckoutDiffUpdateEvent:
+		c.dispatchCheckoutDiffUpdate(sm.Data)
 	case protocol.MsgProjectUpdateEvent:
 		if c.handlers.OnProjectUpdate != nil {
 			var p protocol.Project
@@ -748,6 +751,11 @@ func (c *Client) CreatePR(ctx context.Context, cwd, title, body, base string, dr
 
 func (c *Client) MergePR(ctx context.Context, cwd string, number int) error {
 	return c.Call(ctx, protocol.MsgCheckoutPRMergeReq, map[string]any{"cwd": cwd, "number": number}, nil)
+}
+
+// MergePRWithMethod merges a pull request with "squash", "merge" or "rebase".
+func (c *Client) MergePRWithMethod(ctx context.Context, cwd string, number int, method string) error {
+	return c.Call(ctx, protocol.MsgCheckoutPRMergeReq, map[string]any{"cwd": cwd, "number": number, "method": method}, nil)
 }
 
 // --- Files ---

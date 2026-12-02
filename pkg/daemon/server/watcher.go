@@ -29,6 +29,51 @@ type workspaceWatcher struct {
 	inFlight   map[string]bool
 	lastStatus map[string]string
 	closed     bool
+	// onTouch runs after every debounced change of a root, even when its status is unchanged, so live diff subscriptions see edits that keep the same counts.
+	onTouch  func(root string)
+	stopPoll chan struct{}
+}
+
+// prPollInterval is how often checkouts with an open PR are re-read, so a merge on the forge is noticed without local file changes (Paseo keeps forge metadata fresh with a poll for the same reason).
+const prPollInterval = time.Minute
+
+// SetOnTouch registers fn to run after every debounced change of a watched root.
+func (w *workspaceWatcher) SetOnTouch(fn func(root string)) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	w.onTouch = fn
+	w.mu.Unlock()
+}
+
+// StartPoll refreshes the roots returned by roots every interval until the watcher closes.
+func (w *workspaceWatcher) StartPoll(interval time.Duration, roots func() []string) {
+	if w == nil || roots == nil {
+		return
+	}
+	w.mu.Lock()
+	if w.closed || w.stopPoll != nil {
+		w.mu.Unlock()
+		return
+	}
+	stop := make(chan struct{})
+	w.stopPoll = stop
+	w.mu.Unlock()
+	go func() {
+		t := time.NewTicker(interval)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				for _, root := range roots() {
+					w.scheduleRefresh(root)
+				}
+			}
+		}
+	}()
 }
 
 func newWorkspaceWatcher(gitSvc *git.Service, onChange func(cwd string, status protocol.CheckoutStatus)) (*workspaceWatcher, error) {
@@ -136,7 +181,11 @@ func (w *workspaceWatcher) scheduleRefresh(changedPath string) {
 			return
 		}
 		w.inFlight[root] = true
+		onTouch := w.onTouch
 		w.mu.Unlock()
+		if onTouch != nil {
+			go onTouch(root)
+		}
 
 		defer func() {
 			w.mu.Lock()
@@ -151,6 +200,11 @@ func (w *workspaceWatcher) scheduleRefresh(changedPath string) {
 		// Deduplicate identical snapshots (ignoring UpdatedAt) so benign FS touches never spam clients.
 		norm := st
 		norm.UpdatedAt = time.Time{}
+		if norm.PullRequest != nil {
+			pr := *norm.PullRequest
+			pr.UpdatedAt = time.Time{}
+			norm.PullRequest = &pr
+		}
 		sigBytes, _ := json.Marshal(norm)
 		sig := string(sigBytes)
 
@@ -187,6 +241,9 @@ func (w *workspaceWatcher) Close() {
 		t.Stop()
 	}
 	w.timers = nil
+	if w.stopPoll != nil {
+		close(w.stopPoll)
+	}
 	w.mu.Unlock()
 	_ = w.watcher.Close()
 }

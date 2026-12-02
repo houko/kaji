@@ -497,6 +497,9 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		d.sendSessionReply(client, protocol.MsgAgentSteerResp, sm.RequestID, ag, err)
 		return true
 	}
+	if d.handleCheckoutOpsRPC(ctx, client, sm) {
+		return true
+	}
 	return d.handleOrcaSessionRPC(ctx, client, sm)
 }
 
@@ -566,49 +569,36 @@ func (d *Daemon) handleHookActivity(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 }
 
-// maybeAutoArchiveMergedPR implements Paseo's safe latch rule:
-// latch open PR URLs, and when a latched PR becomes merged on a clean worktree with 0 ahead/behind,
-// auto-archive the workspace if AutoArchiveMerge is enabled.
+// maybeAutoArchiveMergedPR implements Paseo's auto-archive-on-merge latch: remember the URL of an open PR per checkout, and when that same PR is later seen merged, hand off to autoArchiveIfSafe, which re-reads the checkout and archives only when it is safe.
 func (d *Daemon) maybeAutoArchiveMergedPR(cwd string, status protocol.CheckoutStatus) {
-	if !d.cfgMgr.Config().AutoArchiveMerge || status.PullRequest == nil {
-		return
-	}
-	pr := status.PullRequest
-	state := strings.ToLower(strings.TrimSpace(pr.State))
 	d.prLatchMu.Lock()
 	if d.openPRLatch == nil {
 		d.openPRLatch = make(map[string]string)
 	}
-	if state == "open" && pr.URL != "" {
-		d.openPRLatch[cwd] = pr.URL
+	if !d.cfgMgr.Config().AutoArchiveMerge {
+		delete(d.openPRLatch, cwd)
+		d.prLatchMu.Unlock()
+		return
+	}
+	pr := status.PullRequest
+	state := ""
+	if pr != nil {
+		state = strings.ToLower(strings.TrimSpace(pr.State))
+	}
+	if state != "merged" {
+		if state == "open" && pr.URL != "" {
+			d.openPRLatch[cwd] = pr.URL
+		} else {
+			delete(d.openPRLatch, cwd)
+		}
 		d.prLatchMu.Unlock()
 		return
 	}
 	latched := d.openPRLatch[cwd]
-	if state != "merged" || latched == "" || latched != pr.URL {
-		d.prLatchMu.Unlock()
-		return
-	}
 	delete(d.openPRLatch, cwd)
 	d.prLatchMu.Unlock()
-
-	// Safety checks: must be clean, synced, and a Kaji worktree workspace.
-	if status.Dirty || status.Ahead != 0 || status.Behind != 0 {
+	if latched == "" || latched != pr.URL {
 		return
 	}
-	list, err := d.store.ListWorkspaces(false)
-	if err != nil {
-		return
-	}
-	for _, ws := range list {
-		if ws.Cwd == cwd && ws.Kind == protocol.WorkspaceKindWorktree && !ws.Archived {
-			now := time.Now().UTC()
-			ws.Archived = true
-			ws.ArchivedAt = &now
-			if saved, err := d.store.SaveWorkspace(ws); err == nil {
-				d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-			}
-			break
-		}
-	}
+	go d.autoArchiveIfSafe(cwd, pr.URL)
 }

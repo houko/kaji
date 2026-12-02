@@ -76,6 +76,8 @@ type Daemon struct {
 	prLatchMu   sync.Mutex
 	openPRLatch map[string]string
 
+	diffSubs checkoutDiffSubs
+
 	httpServer *http.Server
 	listener   net.Listener
 	listenAddr string
@@ -191,6 +193,8 @@ func Start(opts Options) (*Daemon, error) {
 		d.maybeAutoArchiveMergedPR(cwd, status)
 	}); werr == nil {
 		d.watcher = w
+		d.watcher.SetOnTouch(d.refreshCheckoutDiffs)
+		d.watcher.StartPoll(prPollInterval, d.openPRLatchRoots)
 		if existingWS, err := st.ListWorkspaces(false); err == nil {
 			for _, ws := range existingWS {
 				d.watcher.Watch(ws.Cwd)
@@ -888,18 +892,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.sendSessionReply(client, protocol.MsgArchiveWorkspaceResp, sm.RequestID, nil, errors.New("workspace not found"))
 			return
 		}
-		if req.RemoveWorktree && ws.Kind == protocol.WorkspaceKindWorktree {
-			if proj, pok, _ := d.store.GetProject(ws.ProjectID); pok {
-				_ = d.git.RemoveWorktree(ctx, proj.Path, ws.Cwd, req.Force)
-			}
-		}
-		now := time.Now().UTC()
-		ws.Archived = true
-		ws.ArchivedAt = &now
-		saved, err := d.store.SaveWorkspace(ws)
-		if err == nil {
-			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-		}
+		saved, err := d.archiveWorkspaceScope(ctx, ws, archiveWorkspaceOptions{RemoveWorktree: req.RemoveWorktree, Force: req.Force})
 		d.sendSessionReply(client, protocol.MsgArchiveWorkspaceResp, sm.RequestID, saved, err)
 
 	case protocol.MsgUndoArchiveReq:
@@ -1123,12 +1116,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgCheckoutDiffReq:
 		var req protocol.CheckoutDiffRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		diffs, err := d.git.Diff(ctx, req.Cwd, req.Mode, req.BaseRef)
-		d.sendSessionReply(client, protocol.MsgCheckoutDiffResp, sm.RequestID, protocol.CheckoutDiffResponse{
-			Cwd:   req.Cwd,
-			Mode:  req.Mode,
-			Files: diffs,
-		}, err)
+		resp, err := d.git.DiffWithOptions(ctx, req.Cwd, git.DiffOptions{Mode: req.Mode, BaseRef: req.BaseRef, IgnoreWhitespace: req.IgnoreWhitespace})
+		resp.Mode = req.Mode
+		d.sendSessionReply(client, protocol.MsgCheckoutDiffResp, sm.RequestID, resp, err)
 
 	case protocol.MsgCheckoutCommitsReq:
 		var req struct {
@@ -1235,9 +1225,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req struct {
 			Cwd    string `json:"cwd"`
 			Number int    `json:"number"`
+			Method string `json:"method"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		err := d.git.MergePR(ctx, req.Cwd, req.Number)
+		err := d.git.MergePRWithMethod(ctx, req.Cwd, req.Number, req.Method)
 		d.sendSessionReply(client, protocol.MsgCheckoutPRMergeResp, sm.RequestID, map[string]bool{"merged": err == nil}, err)
 
 	// --- Files ---

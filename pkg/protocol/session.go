@@ -309,12 +309,16 @@ type CheckoutDiffRequest struct {
 	Cwd     string           `json:"cwd"`
 	Mode    CheckoutDiffMode `json:"mode"`
 	BaseRef string           `json:"baseRef,omitempty"`
+	// IgnoreWhitespace drops whitespace-only changes (git diff -w).
+	IgnoreWhitespace bool `json:"ignoreWhitespace,omitempty"`
 }
 
 type CheckoutDiffResponse struct {
 	Cwd   string             `json:"cwd"`
 	Mode  CheckoutDiffMode   `json:"mode"`
 	Files []CheckoutDiffFile `json:"files"`
+	// Truncated reports that the total diff size cap was reached and later files carry stats only.
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 type FileReadResponse struct {

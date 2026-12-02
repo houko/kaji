@@ -1,0 +1,172 @@
+//go:build !js
+
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/yldm/kaji/pkg/daemon/git"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// diffFallbackInterval recomputes subscribed diffs even without a file event, because fsnotify watches only workspace roots and .git, not nested directories (Paseo's checkout-diff-manager keeps a fallback refresh for the same reason).
+const diffFallbackInterval = 15 * time.Second
+
+// checkoutDiffSub is one client's live diff subscription.
+type checkoutDiffSub struct {
+	id      string
+	client  *wsClient
+	root    string
+	req     protocol.CheckoutDiffSubscribeRequest
+	lastSig string
+	running bool
+}
+
+// checkoutDiffSubs tracks live diff subscriptions. Its zero value is ready to use.
+type checkoutDiffSubs struct {
+	mu      sync.Mutex
+	byID    map[string]*checkoutDiffSub
+	ticking bool
+}
+
+func diffSignature(resp protocol.CheckoutDiffResponse) string {
+	b, _ := json.Marshal(resp)
+	return string(b)
+}
+
+func absRoot(cwd string) string {
+	if abs, err := filepath.Abs(cwd); err == nil {
+		return filepath.Clean(abs)
+	}
+	return filepath.Clean(cwd)
+}
+
+func (d *Daemon) computeSubscribedDiff(ctx context.Context, req protocol.CheckoutDiffSubscribeRequest) (protocol.CheckoutDiffResponse, error) {
+	return d.git.DiffWithOptions(ctx, req.Cwd, git.DiffOptions{Mode: req.Mode, BaseRef: req.BaseRef, IgnoreWhitespace: req.IgnoreWhitespace})
+}
+
+// subscribeCheckoutDiff registers a subscription, returns the initial diff, and starts watching its checkout.
+func (d *Daemon) subscribeCheckoutDiff(ctx context.Context, client *wsClient, req protocol.CheckoutDiffSubscribeRequest) (protocol.CheckoutDiffSubscribeResponse, error) {
+	if req.Cwd == "" {
+		return protocol.CheckoutDiffSubscribeResponse{}, errors.New("cwd is required")
+	}
+	if req.SubscriptionID == "" {
+		req.SubscriptionID = "diff-" + uuid.NewString()[:8]
+	}
+	reg := &d.diffSubs
+	reg.mu.Lock()
+	if reg.byID == nil {
+		reg.byID = make(map[string]*checkoutDiffSub)
+	}
+	count := 0
+	for _, s := range reg.byID {
+		if s.client == client && s.id != req.SubscriptionID {
+			count++
+		}
+	}
+	reg.mu.Unlock()
+	if count >= protocol.MaxCheckoutDiffSubscriptionsPerClient {
+		return protocol.CheckoutDiffSubscribeResponse{}, errors.New("too many diff subscriptions")
+	}
+
+	diff, err := d.computeSubscribedDiff(ctx, req)
+	if err != nil {
+		return protocol.CheckoutDiffSubscribeResponse{}, err
+	}
+	sub := &checkoutDiffSub{id: req.SubscriptionID, client: client, root: absRoot(req.Cwd), req: req, lastSig: diffSignature(diff)}
+	reg.mu.Lock()
+	reg.byID[sub.id] = sub
+	startTicker := !reg.ticking
+	reg.ticking = true
+	reg.mu.Unlock()
+	if d.watcher != nil {
+		d.watcher.Watch(req.Cwd)
+	}
+	if startTicker {
+		go d.runDiffFallbackRefresh()
+	}
+	return protocol.CheckoutDiffSubscribeResponse{SubscriptionID: sub.id, Diff: diff}, nil
+}
+
+func (d *Daemon) unsubscribeCheckoutDiff(client *wsClient, id string) bool {
+	reg := &d.diffSubs
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	if s, ok := reg.byID[id]; ok && s.client == client {
+		delete(reg.byID, id)
+		return true
+	}
+	return false
+}
+
+// refreshCheckoutDiffs recomputes the subscriptions whose checkout is root (all of them when root is empty) and pushes the ones that changed. Subscriptions of closed clients are dropped.
+func (d *Daemon) refreshCheckoutDiffs(root string) {
+	reg := &d.diffSubs
+	reg.mu.Lock()
+	var due []*checkoutDiffSub
+	for id, s := range reg.byID {
+		s.client.mu.Lock()
+		closed := s.client.closed
+		s.client.mu.Unlock()
+		if closed {
+			delete(reg.byID, id)
+			continue
+		}
+		if s.running || (root != "" && s.root != root) {
+			continue
+		}
+		s.running = true
+		due = append(due, s)
+	}
+	reg.mu.Unlock()
+
+	for _, s := range due {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		diff, err := d.computeSubscribedDiff(ctx, s.req)
+		cancel()
+		reg.mu.Lock()
+		s.running = false
+		_, live := reg.byID[s.id]
+		changed := false
+		if err == nil && live {
+			if sig := diffSignature(diff); sig != s.lastSig {
+				s.lastSig = sig
+				changed = true
+			}
+		}
+		reg.mu.Unlock()
+		if changed {
+			d.sendSessionReply(s.client, protocol.MsgCheckoutDiffUpdateEvent, "", protocol.CheckoutDiffUpdate{SubscriptionID: s.id, Diff: diff}, nil)
+		}
+	}
+}
+
+// runDiffFallbackRefresh refreshes every subscription periodically and exits once none remain.
+func (d *Daemon) runDiffFallbackRefresh() {
+	t := time.NewTicker(diffFallbackInterval)
+	defer t.Stop()
+	for range t.C {
+		d.mu.RLock()
+		closed := d.closed
+		d.mu.RUnlock()
+		if !closed {
+			d.refreshCheckoutDiffs("")
+		}
+		reg := &d.diffSubs
+		reg.mu.Lock()
+		empty := closed || len(reg.byID) == 0
+		if empty {
+			reg.ticking = false
+		}
+		reg.mu.Unlock()
+		if empty {
+			return
+		}
+	}
+}

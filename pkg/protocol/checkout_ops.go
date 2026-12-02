@@ -1,0 +1,216 @@
+package protocol
+
+import "time"
+
+// Checkout operations ported from Paseo's checkout session: merge to/from base, branch rename and validation, commit diffs, live diff subscriptions, PR auto-merge, CI check details, PR review timeline, and the workspace base branch.
+const (
+	MsgCheckoutMergeToBaseReq      = "checkout_merge_request"
+	MsgCheckoutMergeToBaseResp     = "checkout_merge_response"
+	MsgCheckoutMergeFromBaseReq    = "checkout_merge_from_base_request"
+	MsgCheckoutMergeFromBaseResp   = "checkout_merge_from_base_response"
+	MsgCheckoutRenameBranchReq     = "checkout.rename_branch.request"
+	MsgCheckoutRenameBranchResp    = "checkout.rename_branch.response"
+	MsgValidateBranchReq           = "validate_branch_request"
+	MsgValidateBranchResp          = "validate_branch_response"
+	MsgCheckoutCommitDiffReq       = "checkout.commits.diff.request"
+	MsgCheckoutCommitDiffResp      = "checkout.commits.diff.response"
+	MsgCheckoutCommitFileDiffReq   = "checkout.commits.file_diff.request"
+	MsgCheckoutCommitFileDiffResp  = "checkout.commits.file_diff.response"
+	MsgCheckoutDiffSubscribeReq    = "subscribe_checkout_diff_request"
+	MsgCheckoutDiffSubscribeResp   = "subscribe_checkout_diff_response"
+	MsgCheckoutDiffUnsubscribeReq  = "unsubscribe_checkout_diff_request"
+	MsgCheckoutDiffUnsubscribeResp = "unsubscribe_checkout_diff_response"
+	MsgCheckoutDiffUpdateEvent     = "checkout_diff_update"
+	MsgCheckoutSetAutoMergeReq     = "checkout.forge.set_auto_merge.request"
+	MsgCheckoutSetAutoMergeResp    = "checkout.forge.set_auto_merge.response"
+	MsgCheckoutCheckDetailsReq     = "checkout.forge.get_check_details.request"
+	MsgCheckoutCheckDetailsResp    = "checkout.forge.get_check_details.response"
+	MsgPullRequestTimelineReq      = "pull_request_timeline_request"
+	MsgPullRequestTimelineResp     = "pull_request_timeline_response"
+	MsgWorkspaceSetBaseBranchReq   = "workspace.base_branch.set.request"
+	MsgWorkspaceSetBaseBranchResp  = "workspace.base_branch.set.response"
+)
+
+// MaxCheckoutDiffSubscriptionsPerClient caps live diff subscriptions per connection (Paseo TOO_MANY_SUBSCRIPTIONS).
+const MaxCheckoutDiffSubscriptionsPerClient = 32
+
+// DiffModeAll compares the merge base with the base branch against the working tree, so committed, staged, unstaged and untracked changes show together (Paseo's "all" compare mode).
+const DiffModeAll CheckoutDiffMode = "all"
+
+// PR merge methods accepted by gh and Paseo's checkout_pr_merge_request.
+const (
+	MergeMethodSquash = "squash"
+	MergeMethodMerge  = "merge"
+	MergeMethodRebase = "rebase"
+)
+
+// CheckoutErrorCode classifies checkout failures the way Paseo's checkout-git-utils does.
+type CheckoutErrorCode string
+
+const (
+	CheckoutErrNotGitRepo    CheckoutErrorCode = "NOT_GIT_REPO"
+	CheckoutErrNotAllowed    CheckoutErrorCode = "NOT_ALLOWED"
+	CheckoutErrMergeConflict CheckoutErrorCode = "MERGE_CONFLICT"
+	CheckoutErrUnknown       CheckoutErrorCode = "UNKNOWN"
+)
+
+// CheckoutError is a typed checkout failure. It implements error so the daemon and client can pass it through errors.As.
+type CheckoutError struct {
+	Code          CheckoutErrorCode `json:"code"`
+	Message       string            `json:"message"`
+	ConflictFiles []string          `json:"conflictFiles,omitempty"`
+}
+
+func (e *CheckoutError) Error() string { return e.Message }
+
+// CheckoutOpResponse is the shared reply of checkout mutations that may fail with a typed error.
+type CheckoutOpResponse struct {
+	Cwd           string         `json:"cwd"`
+	Success       bool           `json:"success"`
+	CurrentBranch string         `json:"currentBranch,omitempty"`
+	OperationCwd  string         `json:"operationCwd,omitempty"`
+	Error         *CheckoutError `json:"error,omitempty"`
+}
+
+// MergeToBaseRequest merges the checkout's branch into its base branch locally.
+type MergeToBaseRequest struct {
+	Cwd                string `json:"cwd"`
+	BaseRef            string `json:"baseRef,omitempty"`
+	Strategy           string `json:"strategy,omitempty"` // "merge" | "squash"
+	RequireCleanTarget bool   `json:"requireCleanTarget,omitempty"`
+	CommitMessage      string `json:"commitMessage,omitempty"`
+}
+
+// MergeFromBaseRequest merges the base branch (local or origin, whichever is further ahead) into the checkout's branch.
+type MergeFromBaseRequest struct {
+	Cwd     string `json:"cwd"`
+	BaseRef string `json:"baseRef,omitempty"`
+	// RequireCleanTarget defaults to true when omitted, as in Paseo.
+	RequireCleanTarget *bool `json:"requireCleanTarget,omitempty"`
+}
+
+type RenameBranchRequest struct {
+	Cwd    string `json:"cwd"`
+	Branch string `json:"branch"`
+}
+
+type ValidateBranchRequest struct {
+	Cwd        string `json:"cwd"`
+	BranchName string `json:"branchName"`
+}
+
+type ValidateBranchResponse struct {
+	Exists      bool   `json:"exists"`
+	ResolvedRef string `json:"resolvedRef,omitempty"`
+	IsRemote    bool   `json:"isRemote,omitempty"`
+	Error       string `json:"error,omitempty"`
+}
+
+// CommitDiffRequest asks for the changes one commit introduced, compared with its first parent. Path narrows it to one file.
+type CommitDiffRequest struct {
+	Cwd  string `json:"cwd"`
+	Sha  string `json:"sha"`
+	Path string `json:"path,omitempty"`
+}
+
+type CommitDiffResponse struct {
+	Cwd       string             `json:"cwd"`
+	Sha       string             `json:"sha"`
+	Subject   string             `json:"subject,omitempty"`
+	Files     []CheckoutDiffFile `json:"files"`
+	Patch     string             `json:"patch,omitempty"`
+	Truncated bool               `json:"truncated,omitempty"`
+}
+
+// CheckoutDiffSubscribeRequest starts a live diff subscription; the daemon pushes MsgCheckoutDiffUpdateEvent whenever the result changes.
+type CheckoutDiffSubscribeRequest struct {
+	SubscriptionID   string           `json:"subscriptionId,omitempty"`
+	Cwd              string           `json:"cwd"`
+	Mode             CheckoutDiffMode `json:"mode"`
+	BaseRef          string           `json:"baseRef,omitempty"`
+	IgnoreWhitespace bool             `json:"ignoreWhitespace,omitempty"`
+}
+
+type CheckoutDiffSubscribeResponse struct {
+	SubscriptionID string               `json:"subscriptionId"`
+	Diff           CheckoutDiffResponse `json:"diff"`
+}
+
+type CheckoutDiffUpdate struct {
+	SubscriptionID string               `json:"subscriptionId"`
+	Diff           CheckoutDiffResponse `json:"diff"`
+}
+
+type SetAutoMergeRequest struct {
+	Cwd         string `json:"cwd"`
+	Number      int    `json:"number,omitempty"`
+	Enabled     bool   `json:"enabled"`
+	MergeMethod string `json:"mergeMethod,omitempty"`
+}
+
+type SetAutoMergeResponse struct {
+	Cwd     string `json:"cwd"`
+	Enabled bool   `json:"enabled"`
+}
+
+// CheckDetailsRequest addresses a CI check by its details URL (GitHub Actions run/job URL) or by run and job ids.
+type CheckDetailsRequest struct {
+	Cwd           string `json:"cwd"`
+	Name          string `json:"name,omitempty"`
+	URL           string `json:"url,omitempty"`
+	WorkflowRunID int64  `json:"workflowRunId,omitempty"`
+	JobID         int64  `json:"jobId,omitempty"`
+}
+
+type CheckFailedJob struct {
+	JobID        int64  `json:"jobId"`
+	Name         string `json:"name"`
+	Status       string `json:"status,omitempty"`
+	Conclusion   string `json:"conclusion,omitempty"`
+	URL          string `json:"url,omitempty"`
+	LogTail      string `json:"logTail,omitempty"`
+	LogTruncated bool   `json:"logTruncated,omitempty"`
+}
+
+type CheckDetails struct {
+	Name          string           `json:"name"`
+	Status        string           `json:"status,omitempty"`
+	Conclusion    string           `json:"conclusion,omitempty"`
+	URL           string           `json:"url,omitempty"`
+	WorkflowRunID int64            `json:"workflowRunId,omitempty"`
+	FailedJobs    []CheckFailedJob `json:"failedJobs,omitempty"`
+	Truncated     bool             `json:"truncated,omitempty"`
+}
+
+type PullRequestTimelineRequest struct {
+	Cwd    string `json:"cwd"`
+	Number int    `json:"prNumber"`
+}
+
+// PullRequestTimelineItem is one review or comment on a pull request.
+type PullRequestTimelineItem struct {
+	Kind      string    `json:"kind"` // "review" | "comment"
+	Author    string    `json:"author,omitempty"`
+	State     string    `json:"state,omitempty"` // review state: approved | changes_requested | commented | dismissed
+	Body      string    `json:"body,omitempty"`
+	URL       string    `json:"url,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type PullRequestTimelineResponse struct {
+	Cwd    string                    `json:"cwd"`
+	Number int                       `json:"prNumber"`
+	Items  []PullRequestTimelineItem `json:"items"`
+}
+
+type WorkspaceSetBaseBranchRequest struct {
+	WorkspaceID string `json:"workspaceId"`
+	BaseRef     string `json:"baseRef"`
+}
+
+type WorkspaceSetBaseBranchResponse struct {
+	Accepted  bool      `json:"accepted"`
+	BaseRef   string    `json:"baseRef,omitempty"`
+	Error     string    `json:"error,omitempty"`
+	Workspace Workspace `json:"workspace"`
+}
