@@ -182,6 +182,8 @@ func Start(opts Options) (*Daemon, error) {
 		ExecBrowser: func(ctx context.Context, cmd protocol.BrowserCommand) (protocol.BrowserCommandResult, error) {
 			return d.ExecuteBrowserCommand(ctx, cmd)
 		},
+		Ops:    daemonOps{d: d},
+		Config: cfgMgr.Config,
 	})
 	if w, werr := newWorkspaceWatcher(d.git, func(cwd string, status protocol.CheckoutStatus) {
 		d.broadcastSessionEvent(protocol.MsgCheckoutStatusEvent, map[string]any{
@@ -233,13 +235,14 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.listener = ln
 	d.listenAddr = ln.Addr().String()
+	d.configureAgentTools()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", d.handleWS)
 	mux.HandleFunc("/relay/ws", d.handleRelayWS)
 	mux.HandleFunc("/health", d.handleHealth)
 	mux.HandleFunc("/hooks/activity", d.handleHookActivity)
-	mux.Handle("/mcp/agents", d.authMiddleware(d.mcp))
+	mux.Handle("/mcp/agents", d.agentMCPHandler())
 	if opts.WebUIHandler != nil {
 		mux.Handle("/", opts.WebUIHandler)
 	} else {
