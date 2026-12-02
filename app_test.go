@@ -4,9 +4,11 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/pkg/client"
 	"github.com/yldm/kaji/pkg/daemon/server"
+	"github.com/yldm/kaji/pkg/protocol"
 )
 
 func TestMain(m *testing.M) {
@@ -550,4 +553,88 @@ func TestKajiNewWorkspaceCreationProgress(t *testing.T) {
 	app.WaitForGone("id:new-workspace-dialog", 15*time.Second)
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 8*time.Second)
+}
+
+// seedLongConversation creates a demo workspace through the daemon RPC surface and runs turns prompts on its agent, so the conversation holds far more rows than one timeline page.
+func seedLongConversation(t *testing.T, d *server.Daemon, turns int) protocol.CreateWorkspaceResponse {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	// A short neutral path keeps the machine's temp directory out of screenshots.
+	dir, err := os.MkdirTemp("/tmp", "long-session-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	_ = os.WriteFile(filepath.Join(dir, "README.md"), []byte("# Long session demo\n"), 0o644)
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+		Cwd:           dir,
+		Title:         "Long session",
+		InitialAgent:  &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Release review"},
+		InitialPrompt: "Follow-up 01",
+	})
+	if err != nil || res.Agent == nil {
+		t.Fatalf("create workspace: %v", err)
+	}
+	if _, err := cl.WaitForFinish(ctx, res.Agent.ID, 20000); err != nil {
+		t.Fatal(err)
+	}
+	for i := 2; i <= turns; i++ {
+		if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: res.Agent.ID, Text: fmt.Sprintf("Follow-up %02d", i)}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cl.WaitForFinish(ctx, res.Agent.ID, 20000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return res
+}
+
+func TestKajiTimelineHistoryWindow(t *testing.T) {
+	app, d := startTestApp(t, 1280, 820)
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	res := seedLongConversation(t, d, 40)
+
+	// Opening a long conversation shows its latest whole turns, with older history one press away.
+	app.WaitFor("id:ws-row-"+res.Workspace.ID, 5*time.Second)
+	app.Press("id:ws-row-" + res.Workspace.ID)
+	app.WaitFor("id:agent-conversation", 5*time.Second)
+	app.WaitUntil(5*time.Second, func() bool { return app.Exists("text:Follow-up 40") })
+	app.WaitFor("id:timeline-load-older", 5*time.Second)
+	if app.Exists("text:Follow-up 01") {
+		t.Fatal("the first turn should not load until older history is requested")
+	}
+	time.Sleep(500 * time.Millisecond)
+	app.Settle()
+	app.Screenshot("timeline-open-long-conversation")
+
+	// Export copies the whole conversation, not only the turns the chat holds, and leaves the chat's window as it was.
+	app.Press("id:btn-export-chat")
+	app.WaitUntil(10*time.Second, func() bool {
+		return strings.Contains(app.Clipboard, "Follow-up 01") && strings.Contains(app.Clipboard, "Follow-up 40")
+	})
+	if app.Exists("text:Follow-up 01") {
+		t.Fatal("exporting should not mount older history in the chat")
+	}
+
+	app.ScrollIntoView("id:timeline-load-older")
+	app.Settle()
+	app.Screenshot("timeline-history-start")
+	app.Press("id:timeline-load-older")
+	app.WaitUntil(5*time.Second, func() bool { return app.Exists("text:Follow-up 33") })
+
+	// The prompt outline jumps straight back to the first prompt.
+	app.Press("id:btn-timeline-prompts")
+	app.WaitUntil(5*time.Second, func() bool { return app.Exists("text:Follow-up 01") })
+	app.Settle()
+	app.Screenshot("timeline-prompt-outline")
+	app.Press("id:timeline-prompt-1")
+	app.WaitForGone("id:timeline-load-older", 5*time.Second)
+	app.Settle()
+	app.Screenshot("timeline-jumped-to-first-prompt")
 }

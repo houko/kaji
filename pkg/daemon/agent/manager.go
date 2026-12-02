@@ -104,6 +104,11 @@ func (m *Manager) broadcastUpdate(snap protocol.AgentSnapshot) {
 }
 
 func (m *Manager) broadcastStream(ev protocol.AgentStreamEvent) {
+	if ev.Row != nil {
+		// The sink keeps the full streaming text in memory; subscribers get the same bounded row the store holds.
+		bounded := protocol.BoundTimelineRow(*ev.Row)
+		ev.Row = &bounded
+	}
 	m.mu.RLock()
 	ls := make([]Listener, 0, len(m.listeners))
 	for _, l := range m.listeners {
@@ -1043,10 +1048,14 @@ func (m *Manager) lastAssistantText(agentID string) string {
 }
 
 func (m *Manager) FetchTimeline(req protocol.FetchTimelineRequest) (protocol.FetchTimelineResponse, error) {
+	if req.Direction != "" {
+		return m.fetchTimelinePage(req)
+	}
 	rows, hasMore, lastSeq, err := m.store.FetchTimeline(req.AgentID, req.AfterSequence, req.Limit, req.IncludeRetired)
 	if err != nil {
 		return protocol.FetchTimelineResponse{}, err
 	}
+	boundTimelineRows(rows)
 	epoch := 1
 	if snap, ok := m.Get(req.AgentID); ok {
 		epoch = snap.Epoch

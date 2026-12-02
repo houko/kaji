@@ -224,7 +224,10 @@ func TestPairingInvitationScopesAndRevocation(t *testing.T) {
 		t.Fatal("viewer escalated through an invitation")
 	}
 
-	// Broadcasts are filtered: the viewer sees project updates but not automation events.
+	// Broadcasts are filtered: the viewer opts into both events but only sees project updates, not automation events.
+	if _, err := viewer.SubscribeSessionEvents(ctx, []string{protocol.MsgProjectUpdateEvent, protocol.MsgScheduleUpdateEvent}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := owner.CreateSchedule(ctx, protocol.Schedule{Name: "nightly", Cron: "0 3 * * *", Cwd: t.TempDir(), Provider: "claude", Prompt: "audit"}); err != nil {
 		t.Logf("schedule create: %v", err)
 	}
