@@ -483,6 +483,9 @@ const (
 	textAccessClientBrowser
 	textAccessClientCLI
 	textAccessClientMCP
+	textCreatingWorkspace
+	textStartingAgent
+	textSendingPrompt
 	numTexts
 )
 
@@ -906,6 +909,9 @@ var keyOfText = [numTexts]string{
 	"accessClientBrowser",
 	"accessClientCLI",
 	"accessClientMCP",
+	"creatingWorkspace",
+	"startingAgent",
+	"sendingPrompt",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1326,7 +1332,10 @@ var textsEn = i18n.NewTexts(""+
 	"Mobile app"+
 	"Browser"+
 	"Command line"+
-	"MCP client",
+	"MCP client"+
+	"Creating workspace…"+
+	"Starting agent…"+
+	"Sending prompt…",
 	[]uint16{
 		4,
 		7,
@@ -1745,6 +1754,9 @@ var textsEn = i18n.NewTexts(""+
 		7,
 		12,
 		10,
+		21,
+		17,
+		17,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2165,7 +2177,10 @@ var textsJa = i18n.NewTexts(""+
 	"モバイルアプリ"+
 	"ブラウザ"+
 	"コマンドライン"+
-	"MCP クライアント",
+	"MCP クライアント"+
+	"ワークスペースを作成中…"+
+	"エージェントを起動中…"+
+	"プロンプトを送信中…",
 	[]uint16{
 		4,
 		9,
@@ -2584,6 +2599,9 @@ var textsJa = i18n.NewTexts(""+
 		12,
 		21,
 		22,
+		36,
+		33,
+		30,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -3004,7 +3022,10 @@ var textsZhHans = i18n.NewTexts(""+
 	"移动应用"+
 	"浏览器"+
 	"命令行"+
-	"MCP 客户端",
+	"MCP 客户端"+
+	"正在创建工作区…"+
+	"正在启动智能体…"+
+	"正在发送提示词…",
 	[]uint16{
 		4,
 		12,
@@ -3423,6 +3444,9 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		9,
 		13,
+		24,
+		24,
+		24,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -6561,3 +6585,30 @@ func AccessClientMCP(cx *core.Scope) string { return For(cx).AccessClientMCP() }
 
 // AccessClientMCP is the package's AccessClientMCP in the language of msgs.
 func (msgs Messages) AccessClientMCP() string { return msgs.text(textAccessClientMCP) }
+
+// CreatingWorkspace says "Creating workspace…"
+// in the language the app shows under cx.
+//
+// Create button label while a new workspace is being provisioned.
+func CreatingWorkspace(cx *core.Scope) string { return For(cx).CreatingWorkspace() }
+
+// CreatingWorkspace is the package's CreatingWorkspace in the language of msgs.
+func (msgs Messages) CreatingWorkspace() string { return msgs.text(textCreatingWorkspace) }
+
+// StartingAgent says "Starting agent…"
+// in the language the app shows under cx.
+//
+// Create button label while the new workspace's first agent starts.
+func StartingAgent(cx *core.Scope) string { return For(cx).StartingAgent() }
+
+// StartingAgent is the package's StartingAgent in the language of msgs.
+func (msgs Messages) StartingAgent() string { return msgs.text(textStartingAgent) }
+
+// SendingPrompt says "Sending prompt…"
+// in the language the app shows under cx.
+//
+// Create button label while the new workspace's initial prompt is sent.
+func SendingPrompt(cx *core.Scope) string { return For(cx).SendingPrompt() }
+
+// SendingPrompt is the package's SendingPrompt in the language of msgs.
+func (msgs Messages) SendingPrompt() string { return msgs.text(textSendingPrompt) }

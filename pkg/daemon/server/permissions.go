@@ -40,6 +40,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgFetchAgentReq:          reqReadOrHub,
 	protocol.MsgCreateAgentReq:         reqWriteOrHub,
 	protocol.MsgSendAgentMsgReq:        reqWriteOrHub,
+	protocol.MsgCreationSubscribeReq:   reqReadOrHub,
 	protocol.MsgAbortAgentReq:          reqWorkspaceWrite,
 	protocol.MsgUpdateAgentReq:         reqWorkspaceWrite,
 	protocol.MsgArchiveAgentReq:        reqWriteOrHub,

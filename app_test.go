@@ -3,7 +3,9 @@
 package main
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/pkg/client"
 	"github.com/yldm/kaji/pkg/daemon/server"
 )
 
@@ -499,4 +502,52 @@ func TestKajiDaemonSecurityVisual(t *testing.T) {
 	app.WaitFor("id:access-invite-link", 3*time.Second)
 	app.WaitFor("id:access-pending", 3*time.Second)
 	app.Screenshot("daemon-security/after-settings-access")
+}
+
+func TestKajiNewWorkspaceCreationProgress(t *testing.T) {
+	app, d := startTestApp(t, 1200, 800)
+
+	// A demo git repo plus a worktree setup hook that takes a few seconds, so the in-flight creation is visible.
+	repo, err := os.MkdirTemp("/tmp", "kaji-demo-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(repo) })
+	_ = os.WriteFile(filepath.Join(repo, "main.go"), []byte("package main\n"), 0o644)
+	for _, args := range [][]string{{"init", "-b", "main"}, {"add", "."}, {"-c", "user.name=Demo", "-c", "user.email=demo@example.com", "commit", "-m", "init"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %s", args, out)
+		}
+	}
+	pluginDir := filepath.Join(t.TempDir(), "slow-setup")
+	_ = os.MkdirAll(filepath.Join(pluginDir, "hooks"), 0o755)
+	_ = os.WriteFile(filepath.Join(pluginDir, "hooks", "onWorktreeCreate.sh"), []byte("#!/bin/sh\nsleep 3\n"), 0o755)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	if _, err := cl.InstallPluginDir(ctx, pluginDir); err != nil {
+		t.Fatal(err)
+	}
+
+	app.WaitFor("id:welcome-open-project", 3*time.Second)
+	app.Press("id:welcome-open-project")
+	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
+	app.Type("id:new-ws-path", repo)
+	app.Type("id:new-ws-title", "Demo workspace")
+	app.Press("id:new-ws-worktree-switch")
+	app.Type("id:new-ws-branch", "feat/demo")
+	app.Type("id:new-ws-prompt", "Summarize the demo files")
+	app.Press("id:new-ws-submit")
+	app.Screenshot("44-desktop-new-workspace-creating")
+
+	// The keyed creation completes, closes the dialog, and selects the new workspace with its agent.
+	app.WaitForGone("id:new-workspace-dialog", 15*time.Second)
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 8*time.Second)
 }

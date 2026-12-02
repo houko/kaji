@@ -42,6 +42,8 @@ type EventHandlers struct {
 	OnWorkflowUpdate  func(protocol.WorkflowRun)
 	OnBrowserCommand  func(protocol.BrowserCommand)
 	OnDisconnect      func(err error)
+	// OnCreationUpdate receives workspace.create.update / agent.create.update milestones for keyed creations this client subscribed to.
+	OnCreationUpdate func(protocol.CreationSnapshot)
 }
 
 type pendingRPC struct {
@@ -468,8 +470,18 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 				c.handlers.OnBrowserCommand(cmd)
 			}
 		}
+	case protocol.MsgWorkspaceCreateUpdate, protocol.MsgAgentCreateUpdate:
+		if c.handlers.OnCreationUpdate != nil {
+			var snap protocol.CreationSnapshot
+			if json.Unmarshal(sm.Data, &snap) == nil {
+				c.handlers.OnCreationUpdate(snap)
+			}
+		}
 	}
 }
+
+// ErrConnectionLost reports that the socket dropped before an RPC response arrived; the daemon may or may not have run the request, so only idempotent requests (idempotencyKey, clientMessageId) are safe to resend.
+var ErrConnectionLost = errors.New("connection closed while awaiting RPC response")
 
 // Call executes a correlated session RPC and decodes its JSON response into out.
 func (c *Client) Call(ctx context.Context, msgType string, req any, out any) error {
@@ -512,13 +524,16 @@ func (c *Client) Call(ctx context.Context, msgType string, req any, out any) err
 		c.mu.Lock()
 		delete(c.pending, reqID)
 		c.mu.Unlock()
-		return err
+		if ctx.Err() != nil {
+			return err
+		}
+		return fmt.Errorf("%w: %v", ErrConnectionLost, err)
 	}
 
 	select {
 	case resp, ok := <-p.ch:
 		if !ok {
-			return errors.New("connection closed while awaiting RPC response")
+			return ErrConnectionLost
 		}
 		if resp.Type == protocol.MsgRPCError {
 			return errors.New(resp.Error)
@@ -629,6 +644,13 @@ func (c *Client) CreateAgent(ctx context.Context, req protocol.CreateAgentReques
 func (c *Client) SendMessage(ctx context.Context, req protocol.SendAgentMessageRequest) (protocol.AgentSnapshot, error) {
 	var out protocol.AgentSnapshot
 	return out, c.Call(ctx, protocol.MsgSendAgentMsgReq, req, &out)
+}
+
+// SubscribeCreation reads the keyed creation's snapshot (nil when the daemon never saw the key); with follow, later milestones arrive via OnCreationUpdate until it settles.
+func (c *Client) SubscribeCreation(ctx context.Context, kind protocol.CreationKind, key string, follow bool) (*protocol.CreationSnapshot, error) {
+	var out protocol.CreationSubscribeResponse
+	err := c.Call(ctx, protocol.MsgCreationSubscribeReq, protocol.CreationSubscribeRequest{Kind: kind, IdempotencyKey: key, Subscribe: &follow}, &out)
+	return out.Snapshot, err
 }
 
 func (c *Client) AbortAgent(ctx context.Context, agentID string) error {
