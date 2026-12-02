@@ -296,13 +296,26 @@ type DaemonConfig struct {
 	AutoArchiveMerge bool                        `json:"autoArchiveOnMerge" yaml:"auto_archive_on_merge"`
 }
 
-// ProviderUserConf stores per-provider enablement and binary overrides.
+// ProviderUserConf stores per-provider overrides. An entry whose key is not a built-in provider id and that sets Extends defines a new provider profile (e.g. a Claude profile with its own ANTHROPIC_BASE_URL).
 type ProviderUserConf struct {
+	// Enabled is a legacy field that older configs always wrote as false; it is ignored. Use Disabled to hide a provider.
 	Enabled       bool     `json:"enabled" yaml:"enabled"`
 	BinaryPath    string   `json:"binaryPath,omitempty" yaml:"binary_path,omitempty"`
 	DefaultModel  string   `json:"defaultModel,omitempty" yaml:"default_model,omitempty"`
 	DefaultModeID string   `json:"defaultModeId,omitempty" yaml:"default_mode_id,omitempty"`
 	ShownModels   []string `json:"shownModels,omitempty" yaml:"shown_models,omitempty"`
+
+	Disabled         bool                   `json:"disabled,omitempty" yaml:"disabled,omitempty"`
+	Extends          string                 `json:"extends,omitempty" yaml:"extends,omitempty"` // built-in provider id or "acp"
+	Label            string                 `json:"label,omitempty" yaml:"label,omitempty"`
+	Description      string                 `json:"description,omitempty" yaml:"description,omitempty"`
+	Command          []string               `json:"command,omitempty" yaml:"command,omitempty"` // full argv replacing the default launch command
+	Env              map[string]string      `json:"env,omitempty" yaml:"env,omitempty"`
+	Models           []ProviderProfileModel `json:"models,omitempty" yaml:"models,omitempty"`                      // replaces discovered models
+	AdditionalModels []ProviderProfileModel `json:"additionalModels,omitempty" yaml:"additional_models,omitempty"` // merged into discovered models by id
+	Options          map[string]any         `json:"options,omitempty" yaml:"options,omitempty"`                    // provider option defaults, deep-merged under each agent's providerOptions
+	DisallowedTools  []string               `json:"disallowedTools,omitempty" yaml:"disallowed_tools,omitempty"`
+	Order            int                    `json:"order,omitempty" yaml:"order,omitempty"`
 }
 
 // CustomACPProviderConfig lets users register arbitrary ACP-compatible coding agents.

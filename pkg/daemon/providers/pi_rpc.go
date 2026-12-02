@@ -39,6 +39,8 @@ type PiRPCProviderSpec struct {
 type PiRPCProvider struct {
 	spec PiRPCProviderSpec
 	conf protocol.ProviderUserConf
+	// sessionDir overrides where sessions started outside Kaji are imported from (providers.<id>.options.sessionDir).
+	sessionDir string
 }
 
 func NewPiRPCProvider(spec PiRPCProviderSpec, conf protocol.ProviderUserConf) *PiRPCProvider {
@@ -113,12 +115,14 @@ type piRPCResponse struct {
 }
 
 func (p *PiRPCProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
-	bin, ok := lookupBinary(p.conf.BinaryPath, p.spec.Command)
+	bin, prefix, ok := req.Launch.resolve(p.conf.BinaryPath, p.spec.Command)
 	if !ok {
 		return TurnResult{}, fmt.Errorf("%s CLI (%s) not found on PATH", p.spec.Label, p.spec.Command)
 	}
 
-	args := append([]string(nil), p.spec.Args...)
+	args := append(prefix, p.spec.Args...)
+	args = append(args, piModelRoleArgs(req.Options)...)
+	rpcTimeout := time.Duration(optionInt(req.Options, "rpcTimeoutMs")) * time.Millisecond
 	if req.Resume != nil && req.Resume.SessionID != "" {
 		args = append(args, "--session", req.Resume.SessionID)
 	}
@@ -131,6 +135,7 @@ func (p *PiRPCProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = req.Cwd
+	req.Launch.apply(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return TurnResult{}, err
@@ -185,6 +190,12 @@ func (p *PiRPCProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 		if err := sendJSON(payload); err != nil {
 			return piRPCResponse{}, err
 		}
+		callCtx := ctx
+		if rpcTimeout > 0 && cmdType != "prompt" {
+			var cancel context.CancelFunc
+			callCtx, cancel = context.WithTimeout(ctx, rpcTimeout)
+			defer cancel()
+		}
 		select {
 		case resp, ok := <-ch:
 			if !ok {
@@ -194,8 +205,8 @@ func (p *PiRPCProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 				return resp, fmt.Errorf("%s %s: %s", p.spec.ID, cmdType, resp.Error)
 			}
 			return resp, nil
-		case <-ctx.Done():
-			return piRPCResponse{}, ctx.Err()
+		case <-callCtx.Done():
+			return piRPCResponse{}, callCtx.Err()
 		}
 	}
 
@@ -524,6 +535,9 @@ func (p *PiRPCProvider) ListSessions(ctx context.Context, cwd string) ([]protoco
 	root := filepath.Join(home, p.spec.SessionDirName, "agent", "sessions")
 	if envDir := os.Getenv("PI_CODING_AGENT_SESSION_DIR"); envDir != "" && p.spec.ID == "pi" {
 		root = envDir
+	}
+	if p.sessionDir != "" {
+		root = expandHome(p.sessionDir)
 	}
 	var out []protocol.ProviderSessionSummary
 	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, werr error) error {

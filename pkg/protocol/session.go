@@ -258,6 +258,8 @@ type UpdateAgentRequest struct {
 	Model          string `json:"model,omitempty"`
 	Mode           string `json:"mode,omitempty"`
 	ThinkingOption string `json:"thinkingOption,omitempty"`
+	// ProviderOptions is a patch merged into the agent's provider options; a nil value removes a key.
+	ProviderOptions map[string]any `json:"providerOptions,omitempty"`
 }
 
 type PermissionResponseRequest struct {

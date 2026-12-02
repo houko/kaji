@@ -1,0 +1,365 @@
+//go:build !js
+
+package providers
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+const (
+	// catalogTTL is how long a discovered model/mode catalog is reused before a background refresh.
+	catalogTTL = 10 * time.Minute
+	// catalogRefreshTimeout bounds one catalog probe (Paseo's default catalogRefreshTimeoutMs).
+	catalogRefreshTimeout = 2 * time.Minute
+)
+
+// profileProvider applies one providers.<id> config entry to a provider adapter: its identity (id, label, extends), launch overrides, static or additional models, option defaults and enablement, plus the runtime-discovered catalog cache.
+type profileProvider struct {
+	id     string
+	kind   string // built-in provider id the adapter implements, or "acp"
+	base   Provider
+	conf   protocol.ProviderUserConf
+	launch LaunchOverride
+
+	// ctx is the owning registry's lifetime; probes stop when it is canceled.
+	ctx         context.Context
+	mu          sync.Mutex
+	catalog     *ProviderCatalog
+	catalogAt   time.Time
+	catalogErr  string
+	refreshing  bool
+	refreshDone chan struct{}
+}
+
+func newProfileProvider(id, kind string, base Provider, conf protocol.ProviderUserConf) *profileProvider {
+	label := conf.Label
+	return &profileProvider{
+		id:   id,
+		kind: kind,
+		base: base,
+		conf: conf,
+		launch: LaunchOverride{
+			Command:         append([]string(nil), conf.Command...),
+			Env:             conf.Env,
+			DisallowedTools: conf.DisallowedTools,
+			ProfileID:       id,
+			ProfileLabel:    label,
+		},
+	}
+}
+
+func (p *profileProvider) ID() string { return p.id }
+
+// autoRefreshEnabled reports whether listing providers may start background catalog discovery. KAJI_PROVIDER_CATALOG_REFRESH=manual limits discovery to explicit refreshes (Settings > Providers > Refresh, `kaji provider refresh`).
+func autoRefreshEnabled() bool {
+	return !strings.EqualFold(strings.TrimSpace(os.Getenv("KAJI_PROVIDER_CATALOG_REFRESH")), "manual")
+}
+
+// Kind returns the adapter kind (built-in provider id or "acp").
+func (p *profileProvider) Kind() string { return p.kind }
+
+// Disabled reports whether the entry is hidden with `disabled: true`.
+func (p *profileProvider) Disabled() bool { return p.conf.Disabled }
+
+func (p *profileProvider) Capabilities() protocol.AgentCapabilityFlags {
+	caps := p.base.Capabilities()
+	if v, set := optionBool(p.conf.Options, "supportsMcpServers"); set && !v {
+		caps.SupportsMcpServers = false
+	}
+	return caps
+}
+
+func (p *profileProvider) isCustom() bool { return p.conf.Extends != "" && p.id != p.kind }
+
+func (p *profileProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
+	snap := p.base.Snapshot(ctx)
+	snap.Provider = p.id
+	if p.conf.Label != "" {
+		snap.Label = p.conf.Label
+	}
+	if snap.Label == "" {
+		snap.Label = p.id
+	}
+	if p.conf.Description != "" {
+		snap.Description = p.conf.Description
+	}
+	if p.isCustom() {
+		snap.Extends = p.conf.Extends
+		snap.Source = "custom"
+	}
+	snap.Enabled = !p.conf.Disabled
+	if len(p.launch.Command) > 0 {
+		bin, _, ok := p.launch.resolve("", "")
+		snap.BinaryPath = bin
+		snap.Version = ""
+		if ok {
+			snap.Status = protocol.ProviderStatusReady
+			snap.Version = probeBinaryVersion(ctx, bin)
+		} else {
+			snap.Status = protocol.ProviderStatusUnavailable
+		}
+	}
+
+	if cat, errText := p.cachedCatalog(snap.Status == protocol.ProviderStatusReady && snap.Enabled); cat != nil {
+		if len(cat.Models) > 0 {
+			snap.Models = cat.Models
+		}
+		if len(cat.Modes) > 0 {
+			snap.Modes = cat.Modes
+			if !hasMode(cat.Modes, snap.DefaultModeID) {
+				snap.DefaultModeID = cat.Modes[0].ID
+			}
+		}
+		if len(cat.Controls) > 0 {
+			snap.Controls = cat.Controls
+		}
+		snap.CatalogError = errText
+	} else {
+		snap.CatalogError = errText
+	}
+
+	snap.Models = applyProfileModels(snap.Models, p.conf.Models, p.conf.AdditionalModels)
+	for i := range snap.Models {
+		snap.Models[i].Provider = p.id
+		if p.conf.DefaultModel != "" {
+			snap.Models[i].IsDefault = snap.Models[i].ID == p.conf.DefaultModel
+		}
+	}
+	snap.ShownModels = append([]string(nil), p.conf.ShownModels...)
+	if p.conf.DefaultModeID != "" && hasMode(snap.Modes, p.conf.DefaultModeID) {
+		snap.DefaultModeID = p.conf.DefaultModeID
+	}
+	return snap
+}
+
+func hasMode(modes []protocol.AgentMode, id string) bool {
+	for _, m := range modes {
+		if m.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// applyProfileModels replaces the model list with `models` when set, then merges `additional_models` by id (updating discovered entries in place).
+func applyProfileModels(base []protocol.AgentModelDefinition, models, additional []protocol.ProviderProfileModel) []protocol.AgentModelDefinition {
+	var out []protocol.AgentModelDefinition
+	if len(models) > 0 {
+		out = make([]protocol.AgentModelDefinition, 0, len(models))
+		for _, m := range models {
+			out = append(out, profileModelDefinition(m, findModel(base, m.ID)))
+		}
+	} else {
+		out = append(out, base...)
+	}
+	for _, m := range additional {
+		replaced := false
+		for i := range out {
+			if out[i].ID == m.ID {
+				out[i] = profileModelDefinition(m, &out[i])
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			out = append(out, profileModelDefinition(m, findModel(base, m.ID)))
+		}
+	}
+	hasDefault := false
+	for _, m := range append(append([]protocol.ProviderProfileModel(nil), models...), additional...) {
+		if m.IsDefault {
+			hasDefault = true
+			break
+		}
+	}
+	if hasDefault {
+		for i := range out {
+			out[i].IsDefault = false
+		}
+		for _, m := range append(append([]protocol.ProviderProfileModel(nil), models...), additional...) {
+			if !m.IsDefault {
+				continue
+			}
+			for i := range out {
+				if out[i].ID == m.ID {
+					out[i].IsDefault = true
+				}
+			}
+		}
+	}
+	return out
+}
+
+func findModel(models []protocol.AgentModelDefinition, id string) *protocol.AgentModelDefinition {
+	for i := range models {
+		if models[i].ID == id {
+			m := models[i]
+			return &m
+		}
+	}
+	return nil
+}
+
+func profileModelDefinition(m protocol.ProviderProfileModel, known *protocol.AgentModelDefinition) protocol.AgentModelDefinition {
+	md := protocol.AgentModelDefinition{ID: m.ID, Label: m.Label, Description: m.Description, IsDefault: m.IsDefault, IsSelectable: true}
+	if known != nil {
+		md.ContextWindowMaxTokens = known.ContextWindowMaxTokens
+		md.ThinkingOptions = known.ThinkingOptions
+		md.DefaultThinkingOptionID = known.DefaultThinkingOptionID
+		if md.Description == "" {
+			md.Description = known.Description
+		}
+	}
+	if md.Label == "" {
+		md.Label = m.ID
+	}
+	if len(m.ThinkingOptions) > 0 {
+		md.ThinkingOptions = nil
+		md.DefaultThinkingOptionID = ""
+		for _, t := range m.ThinkingOptions {
+			md.ThinkingOptions = append(md.ThinkingOptions, protocol.AgentSelectOption{ID: t.ID, Label: t.Label, Description: t.Description, IsDefault: t.IsDefault})
+			if t.IsDefault {
+				md.DefaultThinkingOptionID = t.ID
+			}
+		}
+		if md.DefaultThinkingOptionID == "" {
+			md.DefaultThinkingOptionID = m.ThinkingOptions[0].ID
+		}
+	}
+	return md
+}
+
+// cachedCatalog returns the last discovered catalog and starts a background refresh when it is missing or older than catalogTTL.
+func (p *profileProvider) cachedCatalog(canRefresh bool) (*ProviderCatalog, string) {
+	if _, ok := p.base.(CatalogProvider); !ok {
+		return nil, ""
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	stale := p.catalog == nil || time.Since(p.catalogAt) > catalogTTL
+	if stale && canRefresh && autoRefreshEnabled() && !p.refreshing && (p.catalogErr == "" || time.Since(p.catalogAt) > catalogTTL) {
+		p.startRefreshLocked()
+	}
+	return p.catalog, p.catalogErr
+}
+
+func (p *profileProvider) startRefreshLocked() chan struct{} {
+	if p.refreshing {
+		return p.refreshDone
+	}
+	p.refreshing = true
+	done := make(chan struct{})
+	p.refreshDone = done
+	go func() {
+		defer close(done)
+		cp := p.base.(CatalogProvider)
+		parent := p.ctx
+		if parent == nil {
+			parent = context.Background()
+		}
+		ctx, cancel := context.WithTimeout(parent, catalogRefreshTimeout)
+		defer cancel()
+		cat, err := cp.FetchCatalog(ctx, p.launch)
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.refreshing = false
+		p.catalogAt = time.Now()
+		if err != nil {
+			p.catalogErr = err.Error()
+			return
+		}
+		p.catalogErr = ""
+		p.catalog = &cat
+	}()
+	return done
+}
+
+// Refresh re-runs catalog discovery now and waits for it (bounded by ctx).
+func (p *profileProvider) Refresh(ctx context.Context) error {
+	if _, ok := p.base.(CatalogProvider); !ok {
+		return nil
+	}
+	p.mu.Lock()
+	done := p.startRefreshLocked()
+	p.mu.Unlock()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.catalogErr != "" {
+		return fmt.Errorf("%s: %s", p.id, p.catalogErr)
+	}
+	return nil
+}
+
+func (p *profileProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
+	if p.conf.Disabled {
+		return TurnResult{}, fmt.Errorf("provider %q is disabled in settings", p.id)
+	}
+	req.Launch = p.launch
+	req.Options = MergeProviderOptions(p.conf.Options, req.Options)
+	res, err := p.base.RunTurn(ctx, req, sink)
+	if res.Persistence != nil {
+		res.Persistence.Provider = p.id
+	}
+	return res, err
+}
+
+func (p *profileProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
+	// A derived profile shares its base provider's session store; listing it again would duplicate every session.
+	if p.isCustom() && p.kind != "acp" {
+		return nil, nil
+	}
+	list, err := p.base.ListSessions(ctx, cwd)
+	for i := range list {
+		list[i].Provider = p.id
+	}
+	return list, err
+}
+
+func (p *profileProvider) ReadSessionHistory(ctx context.Context, sessionID, cwd string) ([]protocol.TimelineItem, error) {
+	hr, ok := p.base.(HistoryReader)
+	if !ok {
+		return nil, fmt.Errorf("provider %q cannot read session history", p.id)
+	}
+	return hr.ReadSessionHistory(ctx, sessionID, cwd)
+}
+
+// ListCommands returns the provider's native commands, falling back to those seen during the last catalog probe.
+func (p *profileProvider) ListCommands(ctx context.Context, cwd string) ([]protocol.SlashCommand, error) {
+	if cl, ok := p.base.(CommandLister); ok {
+		cmds, err := cl.ListCommands(ctx, cwd, p.launch)
+		if err == nil && len(cmds) > 0 {
+			return cmds, nil
+		}
+		if err != nil && !strings.Contains(err.Error(), errNotInstalled.Error()) {
+			p.mu.Lock()
+			fallback := p.catalogCommandsLocked()
+			p.mu.Unlock()
+			if len(fallback) > 0 {
+				return fallback, nil
+			}
+			return nil, err
+		}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.catalogCommandsLocked(), nil
+}
+
+func (p *profileProvider) catalogCommandsLocked() []protocol.SlashCommand {
+	if p.catalog == nil {
+		return nil
+	}
+	return append([]protocol.SlashCommand(nil), p.catalog.Commands...)
+}

@@ -89,6 +89,9 @@ type ProviderSnapshotEntry struct {
 	DocsURL         string                 `json:"docsUrl,omitempty"`
 	DefaultModeID   string                 `json:"defaultModeId,omitempty"`
 	ShownModels     []string               `json:"shownModels,omitempty"`
+	Extends         string                 `json:"extends,omitempty"`
+	Controls        []AgentOptionControl   `json:"controls,omitempty"`
+	CatalogError    string                 `json:"catalogError,omitempty"`
 }
 
 // AgentCapabilityFlags advertises what a provider supports.
@@ -142,6 +145,7 @@ type AgentConfig struct {
 	InjectKajiTools bool                       `json:"injectKajiTools,omitempty"`
 	ParentAgentID   string                     `json:"parentAgentId,omitempty"`
 	Labels          map[string]string          `json:"labels,omitempty"`
+	ProviderOptions map[string]any             `json:"providerOptions,omitempty"`
 }
 
 // AgentAttachment represents a file, image, or review context attached to a prompt.
@@ -245,6 +249,7 @@ type AgentSnapshot struct {
 	PendingQuestions   []AgentQuestionRequest   `json:"pendingQuestions,omitempty"`
 	QueuedMessages     []QueuedMessage          `json:"queuedMessages,omitempty"`
 	Labels             map[string]string        `json:"labels,omitempty"`
+	ProviderOptions    map[string]any           `json:"providerOptions,omitempty"`
 	Epoch              int                      `json:"epoch"`
 	LastSequence       int64                    `json:"lastSequence"`
 	Sequence           int64                    `json:"sequence"`

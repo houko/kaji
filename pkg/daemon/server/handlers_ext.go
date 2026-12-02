@@ -92,7 +92,9 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 
 	// --- Provider Install & Update Checks ---
 	case protocol.MsgProviderCheckUpdatesReq:
-		snaps := d.providers.Snapshots(ctx)
+		var req protocol.ProviderTargetRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		snaps := d.providers.CheckUpdates(ctx, req.Force)
 		d.sendSessionReply(client, protocol.MsgProviderCheckUpdatesResp, sm.RequestID, snaps, nil)
 		return true
 

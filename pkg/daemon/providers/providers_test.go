@@ -90,6 +90,10 @@ func TestHelperProcess(t *testing.T) {
 		runFakeClaudeCLI()
 	case "codex":
 		runFakeCodexCLI()
+	case "acp-rich":
+		runFakeRichACPServer()
+	case "codex-catalog":
+		runFakeCodexCatalogServer()
 	case "codex-app-server":
 		runFakeCodexAppServer()
 	case "opencode":
@@ -248,7 +252,20 @@ func runFakePiRPCServer() {
 		case "get_state":
 			_ = enc.Encode(map[string]any{
 				"id": id, "type": "response", "command": "get_state", "success": true,
-				"data": map[string]any{"sessionId": "pi-sess-42", "sessionFile": "/tmp/pi-42.jsonl"},
+				"data": map[string]any{"sessionId": "pi-sess-42", "sessionFile": "/tmp/pi-42.jsonl", "model": map[string]any{"provider": "anthropic", "id": "claude-x"}},
+			})
+		case "get_available_models":
+			_ = enc.Encode(map[string]any{
+				"id": id, "type": "response", "command": typ, "success": true,
+				"data": map[string]any{"models": []map[string]any{
+					{"provider": "anthropic", "id": "claude-x", "name": "Claude X", "reasoning": true, "thinkingLevelMap": map[string]any{"off": nil, "xhigh": "xhigh"}, "contextWindow": 200000},
+					{"provider": "openai", "id": "gpt-y", "name": "GPT Y", "reasoning": false},
+				}},
+			})
+		case "get_commands":
+			_ = enc.Encode(map[string]any{
+				"id": id, "type": "response", "command": typ, "success": true,
+				"data": map[string]any{"commands": []map[string]any{{"name": "compact", "description": "Compact context", "source": "extension", "input": map[string]any{"hint": "[focus]"}}}},
 			})
 		case "set_model", "set_thinking_level", "abort":
 			_ = enc.Encode(map[string]any{"id": id, "type": "response", "command": typ, "success": true})
@@ -287,6 +304,9 @@ func runFakeClaudeCLI() {
 	hasEffort := strings.Contains(joined, "--effort high")
 	hasSys := strings.Contains(joined, "--append-system-prompt be-concise")
 	hasMCP := strings.Contains(joined, "--mcp-config")
+	profileEnv := os.Getenv("KAJI_PROFILE_PROBE")
+	hasFast := strings.Contains(joined, `--settings {"fastMode":true}`)
+	hasDisallowed := strings.Contains(joined, "--disallowedTools WebSearch")
 	enc := json.NewEncoder(os.Stdout)
 	_ = enc.Encode(map[string]any{
 		"type":       "assistant",
@@ -295,7 +315,7 @@ func runFakeClaudeCLI() {
 			"content": []map[string]any{
 				{"type": "thinking", "thinking": "claude-thought"},
 				{"type": "tool_use", "id": "cl-1", "name": "Read", "input": map[string]any{"file_path": "main.go"}},
-				{"type": "text", "text": fmt.Sprintf("claude-ok effort=%v sys=%v mcp=%v", hasEffort, hasSys, hasMCP)},
+				{"type": "text", "text": fmt.Sprintf("claude-ok effort=%v sys=%v mcp=%v env=%s fast=%v disallowed=%v", hasEffort, hasSys, hasMCP, profileEnv, hasFast, hasDisallowed)},
 			},
 		},
 	})

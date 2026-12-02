@@ -92,7 +92,7 @@ func (o *OpenCodeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsh
 func (o *OpenCodeProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
 	// 1. Prefer external OPENCODE_SERVER_URL or managed `opencode serve` persistent server.
 	if strings.ToLower(strings.TrimSpace(os.Getenv("KAJI_OPENCODE_TRANSPORT"))) != "cli" {
-		if baseURL, err := o.ensureServer(ctx); err == nil && baseURL != "" {
+		if baseURL, err := o.ensureServer(ctx, req.Launch); err == nil && baseURL != "" {
 			res, fallback, err := o.runServeTurn(ctx, baseURL, req, sink)
 			if !fallback {
 				return res, err
@@ -100,42 +100,95 @@ func (o *OpenCodeProvider) RunTurn(ctx context.Context, req TurnRequest, sink Ev
 		}
 	}
 
-	bin, ok := lookupBinary(o.conf.BinaryPath, "opencode")
+	bin, prefix, ok := req.Launch.resolve(o.conf.BinaryPath, "opencode")
 	if !ok {
 		return TurnResult{}, errors.New("opencode CLI not found on PATH; install OpenCode or choose another provider")
 	}
-	return o.runCLITurn(ctx, bin, req, sink)
+	return o.runCLITurn(ctx, bin, prefix, req, sink)
 }
 
-func (o *OpenCodeProvider) ensureServer(ctx context.Context) (string, error) {
-	if ext := strings.TrimSpace(os.Getenv("OPENCODE_SERVER_URL")); ext != "" {
-		return strings.TrimRight(ext, "/"), nil
+func (o *OpenCodeProvider) ensureServer(ctx context.Context, launch LaunchOverride) (string, error) {
+	if ext := externalOpenCodeURL(launch); ext != "" {
+		return ext, nil
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.srvURL != "" && o.srvCmd != nil && o.srvCmd.Process != nil && o.srvCmd.ProcessState == nil {
 		return o.srvURL, nil
 	}
-	bin, ok := lookupBinary(o.conf.BinaryPath, "opencode")
+	cmd, baseURL, err := o.spawnServe(ctx, launch)
+	if err != nil {
+		return "", err
+	}
+	o.srvCmd = cmd
+	o.srvURL = baseURL
+	go func() {
+		_ = cmd.Wait()
+		o.mu.Lock()
+		if o.srvCmd == cmd {
+			o.srvCmd = nil
+			o.srvURL = ""
+		}
+		o.mu.Unlock()
+	}()
+	return baseURL, nil
+}
+
+func externalOpenCodeURL(launch LaunchOverride) string {
+	if ext := strings.TrimSpace(launch.Env["OPENCODE_SERVER_URL"]); ext != "" {
+		return strings.TrimRight(ext, "/")
+	}
+	if ext := strings.TrimSpace(os.Getenv("OPENCODE_SERVER_URL")); ext != "" {
+		return strings.TrimRight(ext, "/")
+	}
+	return ""
+}
+
+// probeServer returns a server for a catalog or command query: an external or already running server when there is one, otherwise a temporary `opencode serve` that release stops.
+func (o *OpenCodeProvider) probeServer(ctx context.Context, launch LaunchOverride) (baseURL string, release func(), err error) {
+	if ext := externalOpenCodeURL(launch); ext != "" {
+		return ext, func() {}, nil
+	}
+	o.mu.Lock()
+	if o.srvURL != "" && o.srvCmd != nil && o.srvCmd.Process != nil && o.srvCmd.ProcessState == nil {
+		u := o.srvURL
+		o.mu.Unlock()
+		return u, func() {}, nil
+	}
+	o.mu.Unlock()
+	cmd, u, err := o.spawnServe(ctx, launch)
+	if err != nil {
+		return "", nil, err
+	}
+	return u, func() {
+		killProcessGroup(cmd)
+		_ = cmd.Wait()
+	}, nil
+}
+
+// spawnServe starts `opencode serve` on a free loopback port and waits until it listens.
+func (o *OpenCodeProvider) spawnServe(ctx context.Context, launch LaunchOverride) (*exec.Cmd, string, error) {
+	bin, prefix, ok := launch.resolve(o.conf.BinaryPath, "opencode")
 	if !ok {
-		return "", errors.New("opencode binary not found")
+		return nil, "", errors.New("opencode binary not found")
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
 	_ = ln.Close()
 
 	baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
-	cmd := exec.Command(bin, "serve", "--port", fmt.Sprintf("%d", port))
+	cmd := exec.Command(bin, append(prefix, "serve", "--port", fmt.Sprintf("%d", port))...)
+	launch.apply(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	cmd.Stderr = io.Discard
 	if err := cmd.Start(); err != nil {
-		return "", err
+		return nil, "", err
 	}
 
 	readyCh := make(chan bool, 1)
@@ -163,26 +216,14 @@ func (o *OpenCodeProvider) ensureServer(ctx context.Context) (string, error) {
 		if !ok {
 			_ = cmd.Process.Kill()
 			_ = cmd.Wait()
-			return "", errors.New("opencode serve exited during startup")
+			return nil, "", errors.New("opencode serve exited during startup")
 		}
 	case <-waitCtx.Done():
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-		return "", errors.New("opencode serve startup timeout")
+		return nil, "", errors.New("opencode serve startup timeout")
 	}
-
-	o.srvCmd = cmd
-	o.srvURL = baseURL
-	go func() {
-		_ = cmd.Wait()
-		o.mu.Lock()
-		if o.srvCmd == cmd {
-			o.srvCmd = nil
-			o.srvURL = ""
-		}
-		o.mu.Unlock()
-	}()
-	return baseURL, nil
+	return cmd, baseURL, nil
 }
 
 // runServeTurn runs a turn against an OpenCode HTTP+SSE server, handling real-time
@@ -253,6 +294,9 @@ func (o *OpenCodeProvider) runServeTurn(ctx context.Context, baseURL string, req
 		if parts := strings.SplitN(req.Model, "/", 2); len(parts) == 2 {
 			promptBody["model"] = map[string]any{"providerID": parts[0], "modelID": parts[1]}
 		}
+	}
+	if req.ThinkingOption != "" && req.ThinkingOption != opencodeDefaultVariant {
+		promptBody["variant"] = req.ThinkingOption
 	}
 	pb, _ := json.Marshal(promptBody)
 	pReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/session/"+url.PathEscape(sessionID)+"/prompt_async"+dirQuery, bytes.NewReader(pb))
@@ -524,8 +568,8 @@ func (o *OpenCodeProvider) runServeTurn(ctx context.Context, baseURL string, req
 	return result, false, nil
 }
 
-func (o *OpenCodeProvider) runCLITurn(ctx context.Context, bin string, req TurnRequest, sink EventSink) (TurnResult, error) {
-	args := []string{"run", "--format", "json"}
+func (o *OpenCodeProvider) runCLITurn(ctx context.Context, bin string, prefix []string, req TurnRequest, sink EventSink) (TurnResult, error) {
+	args := append(prefix, "run", "--format", "json")
 	if req.Model != "" && req.Model != "default" {
 		args = append(args, "--model", req.Model)
 	}
@@ -543,6 +587,7 @@ func (o *OpenCodeProvider) runCLITurn(ctx context.Context, bin string, req TurnR
 
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = req.Cwd
+	req.Launch.apply(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return TurnResult{}, err
