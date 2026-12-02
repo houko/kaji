@@ -53,8 +53,12 @@ type session struct {
 	closed        bool
 }
 
-func newSession(opts Options, transport relay.Transport, owner string) *session {
+// The context is created here, before Serve registers the session, so RevokeOwner or Close can shut it down at any point without racing on ctx/cancel.
+func newSession(parent context.Context, opts Options, transport relay.Transport, owner string) *session {
+	ctx, cancel := context.WithCancel(parent)
 	s := &session{
+		ctx:           ctx,
+		cancel:        cancel,
 		opts:          opts,
 		transport:     transport,
 		owner:         owner,
@@ -79,8 +83,7 @@ func (s *session) send(f protocol.NetTunnelFrame) error {
 	return s.transport.Write(wctx, websocket.MessageBinary, b)
 }
 
-func (s *session) run(parent context.Context) {
-	s.ctx, s.cancel = context.WithCancel(parent)
+func (s *session) run() {
 	defer s.shutdown()
 	go s.idleWatch()
 	for {
@@ -137,9 +140,7 @@ func (s *session) shutdown() {
 	s.streams = make(map[uint32]*stream)
 	s.cond.Broadcast()
 	s.mu.Unlock()
-	if s.cancel != nil {
-		s.cancel()
-	}
+	s.cancel()
 	for _, st := range list {
 		s.mu.Lock()
 		s.closeStreamLocked(st)

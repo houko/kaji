@@ -50,9 +50,14 @@ type hostRoute struct {
 	hostID    string
 	owner     *wsClient
 	transport relay.Transport
+	ctx       context.Context
 	cancel    context.CancelFunc
-	writeMu   sync.Mutex
+	// out carries owner frames to the destination in arrival order; one writer goroutine drains it.
+	out chan protocol.HostRouteFrame
 }
+
+// routeOutboundFrames bounds the frames buffered per route before the owner's read loop waits for the destination.
+const routeOutboundFrames = 256
 
 var tailscaleV4 = netip.MustParsePrefix("100.64.0.0/10")
 var tailscaleV6 = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
@@ -291,6 +296,10 @@ func (d *Daemon) openRoute(ctx context.Context, owner *wsClient, req protocol.Ho
 	if h.Disabled {
 		return protocol.HostRouteOpenResponse{}, fmt.Errorf("connected host %q is disabled", h.Name)
 	}
+	// Routes only go to hosts whose persistent link is online, i.e. whose serverId passed the pinning, self and duplicate checks.
+	if _, _, err := d.conn.links.Client(h.ID); err != nil {
+		return protocol.HostRouteOpenResponse{}, err
+	}
 	owner.mu.Lock()
 	viaLink := owner.meta.clientInfo != nil && owner.meta.clientInfo.Name == "Kaji host link"
 	owner.mu.Unlock()
@@ -305,11 +314,12 @@ func (d *Daemon) openRoute(ctx context.Context, owner *wsClient, req protocol.Ho
 		return protocol.HostRouteOpenResponse{}, err
 	}
 	rctx, cancel := context.WithCancel(context.Background())
-	rt := &hostRoute{id: "route-" + uuid.NewString()[:12], hostID: h.ID, owner: owner, transport: transport, cancel: cancel}
+	rt := &hostRoute{id: "route-" + uuid.NewString()[:12], hostID: h.ID, owner: owner, transport: transport, ctx: rctx, cancel: cancel, out: make(chan protocol.HostRouteFrame, routeOutboundFrames)}
 	d.conn.routesMu.Lock()
 	d.conn.routes[rt.id] = rt
 	d.conn.routesMu.Unlock()
 	go d.pumpRoute(rctx, rt)
+	go d.writeRoute(rt)
 	return protocol.HostRouteOpenResponse{RouteID: rt.id, HostID: h.ID, ServerID: h.ServerID}, nil
 }
 
@@ -354,19 +364,44 @@ func (d *Daemon) routeFor(owner *wsClient, routeID string) (*hostRoute, error) {
 	return rt, nil
 }
 
-func (d *Daemon) writeRouteFrame(ctx context.Context, owner *wsClient, f protocol.HostRouteFrame) error {
+// enqueueRouteFrame queues one owner frame for its route. The owner's read loop calls it directly (not on a per-message goroutine) so frames reach the destination in the order they were sent; it waits while the route's buffer is full.
+func (d *Daemon) enqueueRouteFrame(owner *wsClient, sm protocol.SessionMessage) {
+	var f protocol.HostRouteFrame
+	if err := json.Unmarshal(sm.Data, &f); err != nil {
+		return
+	}
 	rt, err := d.routeFor(owner, f.RouteID)
 	if err != nil {
-		return err
+		d.sendEvent(owner, protocol.MsgHubRouteClosed, protocol.HostRouteCloseRequest{RouteID: f.RouteID, Reason: err.Error()})
+		return
 	}
-	rt.writeMu.Lock()
-	defer rt.writeMu.Unlock()
-	wctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	if f.IsBin {
-		return rt.transport.Write(wctx, websocket.MessageBinary, f.Binary)
+	select {
+	case rt.out <- f:
+	case <-rt.ctx.Done():
 	}
-	return rt.transport.Write(wctx, websocket.MessageText, []byte(f.Text))
+}
+
+// writeRoute drains a route's outbound queue in order; a failed write closes the transport, which ends pumpRoute and reports hub.route.closed.
+func (d *Daemon) writeRoute(rt *hostRoute) {
+	for {
+		select {
+		case <-rt.ctx.Done():
+			return
+		case f := <-rt.out:
+			wctx, cancel := context.WithTimeout(rt.ctx, 15*time.Second)
+			var err error
+			if f.IsBin {
+				err = rt.transport.Write(wctx, websocket.MessageBinary, f.Binary)
+			} else {
+				err = rt.transport.Write(wctx, websocket.MessageText, []byte(f.Text))
+			}
+			cancel()
+			if err != nil {
+				_ = rt.transport.Close(websocket.StatusInternalError, "route write failed")
+				return
+			}
+		}
+	}
 }
 
 func (d *Daemon) closeRoute(owner *wsClient, routeID string) error {
@@ -449,13 +484,8 @@ func (d *Daemon) handleConnectedHostsRPC(ctx context.Context, client *wsClient, 
 		return true
 
 	case protocol.MsgHubRouteFrame:
-		var f protocol.HostRouteFrame
-		if err := json.Unmarshal(sm.Data, &f); err != nil {
-			return true
-		}
-		if err := d.writeRouteFrame(ctx, client, f); err != nil {
-			d.sendEvent(client, protocol.MsgHubRouteClosed, protocol.HostRouteCloseRequest{RouteID: f.RouteID, Reason: err.Error()})
-		}
+		// Normally intercepted by the read loop; kept so a frame that reaches the RPC path is still delivered.
+		d.enqueueRouteFrame(client, sm)
 		return true
 
 	case protocol.MsgHubRouteCloseReq:

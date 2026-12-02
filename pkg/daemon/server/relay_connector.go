@@ -33,8 +33,11 @@ type relayConnector struct {
 	cancel   context.CancelFunc
 
 	mu   sync.Mutex
-	data map[string]context.CancelFunc
+	data map[string]*relayDataConn
 }
+
+// relayDataConn is one running data socket; entries are compared by pointer so an exiting socket never removes its replacement.
+type relayDataConn struct{ cancel context.CancelFunc }
 
 // relayWebSocketURL builds a relay URL from a configured endpoint (a ws(s):// or http(s):// URL, or host[:port] completed with useTLS).
 func relayWebSocketURL(endpoint string, useTLS bool, serverID, connectionID string) (string, error) {
@@ -96,7 +99,7 @@ func (d *Daemon) restartRelayConnector() {
 		serverID: d.cfgMgr.ServerID(),
 		ctx:      ctx,
 		cancel:   cancel,
-		data:     make(map[string]context.CancelFunc),
+		data:     make(map[string]*relayDataConn),
 	}
 	d.conn.relay = rc
 	go rc.run()
@@ -105,8 +108,8 @@ func (d *Daemon) restartRelayConnector() {
 func (rc *relayConnector) stop() {
 	rc.cancel()
 	rc.mu.Lock()
-	for id, cancel := range rc.data {
-		cancel()
+	for id, dc := range rc.data {
+		dc.cancel()
 		delete(rc.data, id)
 	}
 	rc.mu.Unlock()
@@ -212,8 +215,8 @@ func (rc *relayConnector) serveControl() bool {
 			rc.ensureData(strings.TrimSpace(msg.ConnectionID))
 		case "disconnected":
 			rc.mu.Lock()
-			if cancelData, ok := rc.data[msg.ConnectionID]; ok {
-				cancelData()
+			if dc, ok := rc.data[msg.ConnectionID]; ok {
+				dc.cancel()
 				delete(rc.data, msg.ConnectionID)
 			}
 			rc.mu.Unlock()
@@ -232,14 +235,17 @@ func (rc *relayConnector) ensureData(connectionID string) {
 		return
 	}
 	ctx, cancel := context.WithCancel(rc.ctx)
-	rc.data[connectionID] = cancel
+	dc := &relayDataConn{cancel: cancel}
+	rc.data[connectionID] = dc
 	rc.mu.Unlock()
 
 	go func() {
 		defer func() {
 			cancel()
 			rc.mu.Lock()
-			delete(rc.data, connectionID)
+			if rc.data[connectionID] == dc {
+				delete(rc.data, connectionID)
+			}
 			rc.mu.Unlock()
 		}()
 		wsURL, err := relayWebSocketURL(rc.endpoint, rc.useTLS, rc.serverID, connectionID)

@@ -516,6 +516,11 @@ func (d *Daemon) serveTransportMeta(parentCtx context.Context, transport relay.T
 			if err := json.Unmarshal(env.Payload, &sm); err != nil {
 				continue
 			}
+			if sm.Type == protocol.MsgHubRouteFrame && d.conn != nil {
+				// Routed frames must reach the destination in order, so they skip the per-message goroutine.
+				d.enqueueRouteFrame(client, sm)
+				continue
+			}
 			go d.handleSessionRPC(ctx, client, sm)
 		}
 	}

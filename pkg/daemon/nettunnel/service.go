@@ -137,7 +137,7 @@ func (s *Service) ActiveSessions() int {
 
 // Serve runs a tunnel session on transport until the socket closes.
 func (s *Service) Serve(ctx context.Context, transport relay.Transport, owner string) {
-	sess := newSession(s.opts, transport, owner)
+	sess := newSession(ctx, s.opts, transport, owner)
 	s.mu.Lock()
 	s.sessions[sess] = struct{}{}
 	s.mu.Unlock()
@@ -146,7 +146,7 @@ func (s *Service) Serve(ctx context.Context, transport relay.Transport, owner st
 		delete(s.sessions, sess)
 		s.mu.Unlock()
 	}()
-	sess.run(ctx)
+	sess.run()
 }
 
 // Close drops all tickets and closes every session.

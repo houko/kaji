@@ -311,12 +311,16 @@ func (m *LinkManager) checkIdentity(l *hostLink, info protocol.ServerInfoPayload
 		return fmt.Sprintf("destination identity changed (pinned %s, got %s); update the host with replaceIdentity to accept it", pinned, info.ServerID)
 	}
 	if pinned == "" {
-		h := cfg
-		h.ServerID = info.ServerID
-		h.Version = info.Version
-		h.Error = ""
-		if saved, err := m.store.SaveConnectedHost(h); err == nil {
-			cfg = saved
+		// Pin onto the stored record, not the copy the link started with, so name edits made while dialing survive and a host removed meanwhile is not saved back.
+		if h, ok := m.storedHost(cfg.ID); ok {
+			h.ServerID = info.ServerID
+			h.Version = info.Version
+			h.Error = ""
+			if saved, err := m.store.SaveConnectedHost(h); err == nil {
+				cfg = saved
+			}
+		} else {
+			cfg.ServerID = info.ServerID
 		}
 	}
 	l.mu.Lock()
@@ -324,6 +328,19 @@ func (m *LinkManager) checkIdentity(l *hostLink, info protocol.ServerInfoPayload
 	l.serverID = info.ServerID
 	l.mu.Unlock()
 	return ""
+}
+
+func (m *LinkManager) storedHost(id string) (protocol.ConnectedHost, bool) {
+	hosts, err := m.store.ListConnectedHosts()
+	if err != nil {
+		return protocol.ConnectedHost{}, false
+	}
+	for _, h := range hosts {
+		if h.ID == id {
+			return h, true
+		}
+	}
+	return protocol.ConnectedHost{}, false
 }
 
 // Overlay merges live link status into saved host records.

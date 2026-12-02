@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/yldm/kaji/pkg/client"
 	"github.com/yldm/kaji/pkg/protocol"
 	"github.com/yldm/kaji/pkg/relay"
@@ -482,5 +483,74 @@ func TestServiceTunnelSlug(t *testing.T) {
 	long := serviceTunnelSlug(strings.Repeat("script", 10), "branch", strings.Repeat("project", 10))
 	if len(long) > 63 || !strings.Contains(long, "--") {
 		t.Fatalf("long slug %q", long)
+	}
+}
+
+func TestRoutedFramesKeepOrderAndNeedAnOnlineLink(t *testing.T) {
+	a := startTestDaemon(t)
+	b := startTestDaemon(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	cl := dialTestClient(t, ctx, client.Options{URL: a.WSURL()}, client.EventHandlers{})
+	offline, err := cl.AddHubHost(ctx, protocol.ConnectedHost{Name: "nowhere", URL: "ws://127.0.0.1:1/ws"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.OpenRoute(ctx, offline.ID); err == nil {
+		t.Fatal("a route to a host whose link is not online must be refused")
+	}
+
+	host, err := cl.AddHubHost(ctx, protocol.ConnectedHost{Name: "B", URL: b.WSURL()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, "link online", func() bool {
+		list, err := cl.ListHubHosts(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, h := range list {
+			if h.ID == host.ID {
+				return h.Status == "online"
+			}
+		}
+		return false
+	})
+
+	rt, err := cl.OpenRoute(ctx, host.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close(websocket.StatusNormalClosure, "")
+	write := func(env protocol.Envelope) {
+		b, err := json.Marshal(env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := rt.Write(ctx, websocket.MessageText, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The destination answers pings inline, so pong order mirrors the order the frames reached it.
+	const n = 200
+	write(protocol.Envelope{Type: protocol.EnvelopeHello, ClientID: "ordered", ClientType: protocol.ClientCLI, ProtocolVersion: protocol.ProtocolVersion})
+	for i := 1; i <= n; i++ {
+		write(protocol.Envelope{Type: protocol.EnvelopePing, Timestamp: int64(i)})
+	}
+	var next int64 = 1
+	for next <= n {
+		_, data, err := rt.Read(ctx)
+		if err != nil {
+			t.Fatalf("read after %d pongs: %v", next-1, err)
+		}
+		var env protocol.Envelope
+		if json.Unmarshal(data, &env) != nil || env.Type != protocol.EnvelopePong {
+			continue
+		}
+		if env.Timestamp != next {
+			t.Fatalf("pong %d arrived where %d was expected: routed frames were reordered", env.Timestamp, next)
+		}
+		next++
 	}
 }
