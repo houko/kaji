@@ -64,6 +64,7 @@ var Parameters = map[string][]string{
 	"GitBaseBranchChanged":     {"branch"},
 	"GitCommitFiles":           {"count"},
 	"WorkspaceUntrustedBanner": {"number", "repository"},
+	"GitForgeIssuesTitle":      {"forge"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -92,6 +93,7 @@ type Translation struct {
 	GitBaseBranchChanged     func(branch string) string
 	GitCommitFiles           func(count int) string
 	WorkspaceUntrustedBanner func(number string, repository string) string
+	GitForgeIssuesTitle      func(forge string) string
 }
 
 var supplied = map[string]Translation{}
@@ -662,6 +664,13 @@ const (
 	textGitPRReviewChangesRequested
 	textGitPRReviewCommented
 	textWorkspaceTrustAction
+	textGitOpenMRs
+	textGitNoOpenMRs
+	textGitCreateMR
+	textGitMergeMR
+	textComposerAttachForge
+	textComposerForgeEmpty
+	textComposerForgeLoading
 	numTexts
 )
 
@@ -1232,6 +1241,13 @@ var keyOfText = [numTexts]string{
 	"gitPRReviewChangesRequested",
 	"gitPRReviewCommented",
 	"workspaceTrustAction",
+	"gitOpenMRs",
+	"gitNoOpenMRs",
+	"gitCreateMR",
+	"gitMergeMR",
+	"composerAttachForge",
+	"composerForgeEmpty",
+	"composerForgeLoading",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1619,8 +1635,8 @@ var textsEn = i18n.NewTexts(""+
 	"Sync .env file"+
 	"Split Terminal"+
 	"Single View"+
-	"GitHub Issues"+
-	"No open GitHub issues loaded (requires gh CLI in a GitHub repo)"+
+	"Issues"+
+	"No open issues loaded (requires gh, glab, or tea signed in to this repository's forge)"+
 	"Start Worktree"+
 	"Send Failing Checks to Agent"+
 	"Access"+
@@ -1799,7 +1815,14 @@ var textsEn = i18n.NewTexts(""+
 	"Approved"+
 	"Changes requested"+
 	"Commented"+
-	"Allow scripts",
+	"Allow scripts"+
+	"Open Merge Requests"+
+	"No open merge requests found."+
+	"Create merge request"+
+	"Merge merge request"+
+	"Attach issue or pull request"+
+	"No open issues or pull requests"+
+	"Loading issues and pull requests…",
 	[]uint16{
 		4,
 		7,
@@ -2184,8 +2207,8 @@ var textsEn = i18n.NewTexts(""+
 		14,
 		14,
 		11,
-		13,
-		63,
+		6,
+		86,
 		14,
 		28,
 		6,
@@ -2365,6 +2388,13 @@ var textsEn = i18n.NewTexts(""+
 		17,
 		9,
 		13,
+		19,
+		29,
+		20,
+		19,
+		28,
+		31,
+		35,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2752,8 +2782,8 @@ var textsJa = i18n.NewTexts(""+
 	".env ファイルに同期"+
 	"ターミナル分割"+
 	"単一表示"+
-	"GitHub Issues"+
-	"GitHub Issue が読み込まれていません（GitHub リポジトリと gh CLI が必要です）"+
+	"Issue"+
+	"Issue が読み込まれていません（リポジトリのホストにログイン済みの gh、glab、tea のいずれかが必要です）"+
 	"Worktree 作成"+
 	"失敗チェックをエージェントに送信"+
 	"アクセス"+
@@ -2932,7 +2962,14 @@ var textsJa = i18n.NewTexts(""+
 	"承認"+
 	"変更を要求"+
 	"コメント"+
-	"スクリプトを許可",
+	"スクリプトを許可"+
+	"オープンなマージリクエスト"+
+	"オープンなマージリクエストはありません。"+
+	"マージリクエストを作成"+
+	"マージリクエストをマージ"+
+	"Issue またはプルリクエストを添付"+
+	"オープンな Issue やプルリクエストはありません"+
+	"Issue とプルリクエストを読み込み中…",
 	[]uint16{
 		4,
 		9,
@@ -3317,8 +3354,8 @@ var textsJa = i18n.NewTexts(""+
 		26,
 		21,
 		12,
-		13,
-		100,
+		5,
+		143,
 		15,
 		48,
 		12,
@@ -3498,6 +3535,13 @@ var textsJa = i18n.NewTexts(""+
 		15,
 		12,
 		24,
+		39,
+		60,
+		33,
+		36,
+		45,
+		64,
+		51,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -3885,8 +3929,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"同步写入 .env 文件"+
 	"分屏终端"+
 	"单窗视图"+
-	"GitHub Issues"+
-	"暂无已加载的 GitHub Issues（需在 GitHub 仓库中安装 gh CLI）"+
+	"Issues"+
+	"暂无已加载的 Issue（需要已登录该仓库所在平台的 gh、glab 或 tea）"+
 	"创建 Worktree"+
 	"将失败检查交给智能体修复"+
 	"访问控制"+
@@ -4065,7 +4109,14 @@ var textsZhHans = i18n.NewTexts(""+
 	"已批准"+
 	"要求修改"+
 	"已评论"+
-	"允许运行脚本",
+	"允许运行脚本"+
+	"打开的 Merge Requests"+
+	"暂无打开的 Merge Request。"+
+	"创建 Merge Request"+
+	"合并 Merge Request"+
+	"附加 Issue 或 Pull Request"+
+	"没有打开的 Issue 或 Pull Request"+
+	"正在加载 Issue 和 Pull Request…",
 	[]uint16{
 		4,
 		12,
@@ -4450,8 +4501,8 @@ var textsZhHans = i18n.NewTexts(""+
 		24,
 		12,
 		12,
-		13,
-		74,
+		6,
+		87,
 		15,
 		36,
 		12,
@@ -4631,6 +4682,13 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		9,
 		18,
+		24,
+		32,
+		20,
+		20,
+		29,
+		38,
+		38,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -4748,6 +4806,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.WorkspaceUntrustedBanner != nil {
 		s.WorkspaceUntrustedBanner = t.WorkspaceUntrustedBanner
+	}
+	if t.GitForgeIssuesTitle != nil {
+		s.GitForgeIssuesTitle = t.GitForgeIssuesTitle
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -7552,14 +7613,14 @@ func TerminalUnsplit(cx *core.Scope) string { return For(cx).TerminalUnsplit() }
 // TerminalUnsplit is the package's TerminalUnsplit in the language of msgs.
 func (msgs Messages) TerminalUnsplit() string { return msgs.text(textTerminalUnsplit) }
 
-// GitIssuesTitle says "GitHub Issues"
+// GitIssuesTitle says "Issues"
 // in the language the app shows under cx.
 func GitIssuesTitle(cx *core.Scope) string { return For(cx).GitIssuesTitle() }
 
 // GitIssuesTitle is the package's GitIssuesTitle in the language of msgs.
 func (msgs Messages) GitIssuesTitle() string { return msgs.text(textGitIssuesTitle) }
 
-// GitIssuesEmpty says "No open GitHub issues loaded (requires gh CLI in a GitHub repo)"
+// GitIssuesEmpty says "No open issues loaded (requires gh, glab, or tea signed in to this repository's forge)"
 // in the language the app shows under cx.
 func GitIssuesEmpty(cx *core.Scope) string { return For(cx).GitIssuesEmpty() }
 
@@ -9327,3 +9388,78 @@ func WorkspaceTrustAction(cx *core.Scope) string { return For(cx).WorkspaceTrust
 
 // WorkspaceTrustAction is the package's WorkspaceTrustAction in the language of msgs.
 func (msgs Messages) WorkspaceTrustAction() string { return msgs.text(textWorkspaceTrustAction) }
+
+// GitForgeIssuesTitle says "{forge} Issues"
+// in the language the app shows under cx.
+func GitForgeIssuesTitle(cx *core.Scope, forge string) string {
+	return For(cx).GitForgeIssuesTitle(forge)
+}
+
+// GitForgeIssuesTitle is the package's GitForgeIssuesTitle in the language of msgs.
+func (msgs Messages) GitForgeIssuesTitle(forge string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitForgeIssuesTitle(forge))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitForgeIssuesTitle; f != nil {
+			return f(forge)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(forge) + " Issues"
+		case "ja":
+			return forge + " の Issue"
+		case "zh-Hans":
+			return forge + " Issues"
+		}
+	}
+}
+
+// GitOpenMRs says "Open Merge Requests"
+// in the language the app shows under cx.
+func GitOpenMRs(cx *core.Scope) string { return For(cx).GitOpenMRs() }
+
+// GitOpenMRs is the package's GitOpenMRs in the language of msgs.
+func (msgs Messages) GitOpenMRs() string { return msgs.text(textGitOpenMRs) }
+
+// GitNoOpenMRs says "No open merge requests found."
+// in the language the app shows under cx.
+func GitNoOpenMRs(cx *core.Scope) string { return For(cx).GitNoOpenMRs() }
+
+// GitNoOpenMRs is the package's GitNoOpenMRs in the language of msgs.
+func (msgs Messages) GitNoOpenMRs() string { return msgs.text(textGitNoOpenMRs) }
+
+// GitCreateMR says "Create merge request"
+// in the language the app shows under cx.
+func GitCreateMR(cx *core.Scope) string { return For(cx).GitCreateMR() }
+
+// GitCreateMR is the package's GitCreateMR in the language of msgs.
+func (msgs Messages) GitCreateMR() string { return msgs.text(textGitCreateMR) }
+
+// GitMergeMR says "Merge merge request"
+// in the language the app shows under cx.
+func GitMergeMR(cx *core.Scope) string { return For(cx).GitMergeMR() }
+
+// GitMergeMR is the package's GitMergeMR in the language of msgs.
+func (msgs Messages) GitMergeMR() string { return msgs.text(textGitMergeMR) }
+
+// ComposerAttachForge says "Attach issue or pull request"
+// in the language the app shows under cx.
+func ComposerAttachForge(cx *core.Scope) string { return For(cx).ComposerAttachForge() }
+
+// ComposerAttachForge is the package's ComposerAttachForge in the language of msgs.
+func (msgs Messages) ComposerAttachForge() string { return msgs.text(textComposerAttachForge) }
+
+// ComposerForgeEmpty says "No open issues or pull requests"
+// in the language the app shows under cx.
+func ComposerForgeEmpty(cx *core.Scope) string { return For(cx).ComposerForgeEmpty() }
+
+// ComposerForgeEmpty is the package's ComposerForgeEmpty in the language of msgs.
+func (msgs Messages) ComposerForgeEmpty() string { return msgs.text(textComposerForgeEmpty) }
+
+// ComposerForgeLoading says "Loading issues and pull requests…"
+// in the language the app shows under cx.
+func ComposerForgeLoading(cx *core.Scope) string { return For(cx).ComposerForgeLoading() }
+
+// ComposerForgeLoading is the package's ComposerForgeLoading in the language of msgs.
+func (msgs Messages) ComposerForgeLoading() string { return msgs.text(textComposerForgeLoading) }

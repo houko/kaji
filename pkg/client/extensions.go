@@ -82,8 +82,9 @@ func (c *Client) InstallProvider(ctx context.Context, provider string) (string, 
 	return out.Output, err
 }
 
-// --- GitHub Forge, Clone & Worktrees ---
+// --- Forge, Clone & Worktrees ---
 
+// ListGitHubPRs lists change requests of cwd's forge repository (GitHub, GitLab, Gitea, Forgejo, or Codeberg).
 func (c *Client) ListGitHubPRs(ctx context.Context, cwd, state string) ([]protocol.PullRequestInfo, error) {
 	var out []protocol.PullRequestInfo
 	err := c.Call(ctx, protocol.MsgForgePRListReq, map[string]string{"cwd": cwd, "state": state}, &out)

@@ -1225,3 +1225,75 @@ func TestKajiChangeRequestsVisualAcceptance(t *testing.T) {
 	app.WaitFor("text:internal/ui/welcome.go:48", 3*time.Second)
 	app.WaitFor("text:unit-tests", 3*time.Second)
 }
+
+// fakeGlab answers the glab calls the forge layer makes with demo GitLab data, so the forge UI can be exercised without a real account.
+const fakeGlab = `#!/bin/sh
+case "$*" in
+  "issue list"*) echo '[{"iid":4,"title":"Engine overheats on ascent","web_url":"https://gitlab.com/acme/rocket/-/issues/4","state":"opened","updated_at":"2026-11-03T00:00:00Z","author":{"username":"ada"}},{"iid":6,"title":"Telemetry drops packets","web_url":"https://gitlab.com/acme/rocket/-/issues/6","state":"opened","updated_at":"2026-11-01T00:00:00Z","author":{"username":"lin"}}]' ;;
+  "mr list"*) echo '[{"iid":9,"title":"Cool the engine with regenerative channels","web_url":"https://gitlab.com/acme/rocket/-/merge_requests/9","state":"opened","source_branch":"cooling","target_branch":"main","updated_at":"2026-11-02T00:00:00Z","references":{"full":"acme/rocket!9"}}]' ;;
+  "mr view 9"*) echo '{"iid":9,"title":"Cool the engine with regenerative channels","description":"Routes fuel through the nozzle walls.","web_url":"https://gitlab.com/acme/rocket/-/merge_requests/9","state":"opened","source_branch":"cooling","target_branch":"main","references":{"full":"acme/rocket!9"}}' ;;
+  "issue view 4"*) echo '{"iid":4,"title":"Engine overheats on ascent","description":"Chamber temperature exceeds limits after 40 s.","web_url":"https://gitlab.com/acme/rocket/-/issues/4","state":"opened"}' ;;
+  *) echo "unexpected glab call: $*" >&2; exit 1 ;;
+esac
+`
+
+// useDemoGitLabForge puts a fake glab on PATH and gives every repository created by `git init` an origin on a demo gitlab.com project, through a git template directory whose config git copies into the new repository.
+func useDemoGitLabForge(t *testing.T) {
+	t.Helper()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "glab"), []byte(fakeGlab), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	tpl := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tpl, "config"), []byte("[remote \"origin\"]\n\turl = https://gitlab.com/acme/rocket.git\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_TEMPLATE_DIR", tpl)
+	// Keep screenshots free of the machine's per-user temp path: the demo workspace is created under TMPDIR.
+	demoRoot, err := os.MkdirTemp("/tmp", "kaji-forge-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(demoRoot) })
+	t.Setenv("TMPDIR", demoRoot)
+}
+
+func TestKajiMultiForgeVisualAcceptance(t *testing.T) {
+	useDemoGitLabForge(t)
+	app, _ := startTestApp(t, 1280, 820)
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.Settle()
+	app.Screenshot("multi-forge-composer")
+
+	// Pick an open merge request from the composer's forge menu.
+	app.WaitFor("id:btn-attach-forge", 5*time.Second)
+	app.Press("id:btn-attach-forge")
+	app.WaitFor("id:forge-item-change_request-9", 5*time.Second)
+	app.Screenshot("multi-forge-composer-picker")
+	app.Press("id:forge-item-change_request-9")
+	app.WaitFor("id:composer-forge-attachment-forge-change_request-9", 3*time.Second)
+
+	// Pasting an issue URL of the same repository attaches the issue automatically.
+	app.Type("id:agent-composer", "Fix https://gitlab.com/acme/rocket/-/issues/4 before release")
+	app.WaitFor("id:composer-forge-attachment-forge-issue-4", 5*time.Second)
+	app.Settle()
+	app.Screenshot("multi-forge-composer-attached")
+
+	app.Press("id:tab-git")
+	app.WaitFor("id:pane-git", 3*time.Second)
+	app.Press("id:git-issues-btn")
+	app.WaitFor("id:git-issues-section", 3*time.Second)
+	app.WaitFor("text:Engine overheats on ascent", 5*time.Second)
+	app.Settle()
+	app.Screenshot("multi-forge-git-issues")
+
+	app.Press("id:git-open-prs-btn")
+	app.WaitFor("id:git-open-prs-drawer", 3*time.Second)
+	app.WaitFor("text:!9 Cool the engine with regenerative channels", 5*time.Second)
+	app.Settle()
+	app.Screenshot("multi-forge-git-prs")
+}
