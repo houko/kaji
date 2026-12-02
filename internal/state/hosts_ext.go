@@ -130,8 +130,8 @@ func (s *AppState) shutdownHostExt() {
 	}
 }
 
-// AddSSHHost saves a host reached over SSH and connects to it.
-func (s *AppState) AddSSHHost(name, target string, sshPort, daemonPort int) error {
+// AddSSHHost saves a host reached over SSH and connects to it; password is the remote daemon's password (sent verbatim as the auth token, as the daemon compares it), not an SSH login password, since the SSH leg uses the system client's keys and agent.
+func (s *AppState) AddSSHHost(name, target string, sshPort, daemonPort int, password string) error {
 	t, err := sshtunnel.ParseURI(target)
 	if err != nil {
 		return err
@@ -152,6 +152,7 @@ func (s *AppState) AddSSHHost(name, target string, sshPort, daemonPort int) erro
 		ID:         "host-" + uuid.NewString()[:8],
 		Name:       strings.TrimSpace(name),
 		URL:        t.URI(),
+		Token:      password,
 		Color:      "amber",
 		Transport:  HostTransportSSH,
 		SSHTarget:  t.Host,

@@ -1688,6 +1688,7 @@ func TestKajiConnectedHostsVisualAcceptance(t *testing.T) {
 	app.Press("id:add-host-method-ssh")
 	app.WaitFor("id:add-host-ssh-target", 3*time.Second)
 	app.Type("id:add-host-ssh-target", "dev@build-box")
+	app.Type("id:add-host-ssh-daemon-password", "example-secret")
 	app.Settle()
 	app.Screenshot("connected-hosts/add-host-ssh")
 	app.Press("id:add-host-method-pairing")

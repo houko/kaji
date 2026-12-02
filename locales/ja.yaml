@@ -1450,6 +1450,8 @@ hostSSHPort:
   message: "SSH ポート"
 hostDaemonPort:
   message: "デーモンポート"
+hostDaemonPassword:
+  message: "デーモンパスワード"
 hostOtherHosts:
   message: "ほかのホスト"
 devicesTitle:

@@ -299,11 +299,12 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 	sshTarget := core.NewSignal(cx, "")
 	sshPort := core.NewSignal(cx, "")
 	daemonPort := core.NewSignal(cx, "")
+	daemonPassword := core.NewSignal(cx, "")
 
 	submit := func() {
 		var err error
 		if method.GetUntracked() == state.HostTransportSSH {
-			err = app.AddSSHHost(strings.TrimSpace(nameVal.GetUntracked()), sshTarget.GetUntracked(), parsePortField(sshPort.GetUntracked()), parsePortField(daemonPort.GetUntracked()))
+			err = app.AddSSHHost(strings.TrimSpace(nameVal.GetUntracked()), sshTarget.GetUntracked(), parsePortField(sshPort.GetUntracked()), parsePortField(daemonPort.GetUntracked()), daemonPassword.GetUntracked())
 		} else {
 			err = app.AddHostFromPairing(urlVal.GetUntracked(), strings.TrimSpace(nameVal.GetUntracked()))
 		}
@@ -317,6 +318,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 		sshTarget.Set("")
 		sshPort.Set("")
 		daemonPort.Set("")
+		daemonPassword.Set("")
 		app.AddHostOpen.Set(false)
 	}
 
@@ -361,7 +363,9 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 						}),
 					core.Show{
 						When: func() bool { return method.Get() == state.HostTransportSSH },
-						Then: func(cx *core.Scope) core.Node { return sshHostFields(cx, errVal, sshTarget, sshPort, daemonPort) },
+						Then: func(cx *core.Scope) core.Node {
+							return sshHostFields(cx, errVal, sshTarget, sshPort, daemonPort, daemonPassword)
+						},
 						Else: func(cx *core.Scope) core.Node {
 							return modalFieldErr(cx, func() string { return locales.SettingsPairingCode(cx) }, errVal.Get,
 								ui.Input{

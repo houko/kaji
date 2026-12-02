@@ -23,7 +23,7 @@ func parsePortField(v string) int {
 }
 
 // sshHostFields are the add-host inputs for a daemon reached over SSH (Paseo add-remote-ssh-host-modal.tsx).
-func sshHostFields(cx *core.Scope, errVal, target, sshPort, daemonPort *core.Signal[string]) core.Node {
+func sshHostFields(cx *core.Scope, errVal, target, sshPort, daemonPort, daemonPassword *core.Signal[string]) core.Node {
 	return core.View{
 		Style: core.Style{Gap: 12},
 		Children: []core.Node{
@@ -66,6 +66,15 @@ func sshHostFields(cx *core.Scope, errVal, target, sshPort, daemonPort *core.Sig
 					},
 				},
 			},
+			modalField(cx, func() string { return locales.HostDaemonPassword(cx) }, "",
+				ui.Input{
+					TestID:        "add-host-ssh-daemon-password",
+					Value:         daemonPassword.Get,
+					OnChange:      daemonPassword.Set,
+					Masked:        true,
+					NoAutoCorrect: true,
+					LabelFunc:     func() string { return locales.HostDaemonPassword(cx) },
+				}),
 		},
 	}
 }

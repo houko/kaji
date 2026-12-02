@@ -898,6 +898,7 @@ const (
 	textHostSSHTarget
 	textHostSSHPort
 	textHostDaemonPort
+	textHostDaemonPassword
 	textHostOtherHosts
 	textDevicesTitle
 	textDevicesThisDevice
@@ -1777,6 +1778,7 @@ var keyOfText = [numTexts]string{
 	"hostSSHTarget",
 	"hostSSHPort",
 	"hostDaemonPort",
+	"hostDaemonPassword",
 	"hostOtherHosts",
 	"devicesTitle",
 	"devicesThisDevice",
@@ -2654,6 +2656,7 @@ var textsEn = i18n.NewTexts(""+
 	"SSH host"+
 	"SSH port"+
 	"Daemon port"+
+	"Daemon password"+
 	"Other hosts"+
 	"Connected devices"+
 	"This device"+
@@ -3528,6 +3531,7 @@ var textsEn = i18n.NewTexts(""+
 		8,
 		8,
 		11,
+		15,
 		11,
 		17,
 		11,
@@ -4405,6 +4409,7 @@ var textsJa = i18n.NewTexts(""+
 	"SSH ホスト"+
 	"SSH ポート"+
 	"デーモンポート"+
+	"デーモンパスワード"+
 	"ほかのホスト"+
 	"接続中のデバイス"+
 	"このデバイス"+
@@ -5279,6 +5284,7 @@ var textsJa = i18n.NewTexts(""+
 		13,
 		13,
 		21,
+		27,
 		18,
 		24,
 		18,
@@ -6156,6 +6162,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"SSH 主机"+
 	"SSH 端口"+
 	"守护进程端口"+
+	"守护进程密码"+
 	"其他主机"+
 	"已连接设备"+
 	"本设备"+
@@ -7029,6 +7036,7 @@ var textsZhHans = i18n.NewTexts(""+
 		3,
 		10,
 		10,
+		18,
 		18,
 		12,
 		15,
@@ -13279,6 +13287,13 @@ func HostDaemonPort(cx *core.Scope) string { return For(cx).HostDaemonPort() }
 
 // HostDaemonPort is the package's HostDaemonPort in the language of msgs.
 func (msgs Messages) HostDaemonPort() string { return msgs.text(textHostDaemonPort) }
+
+// HostDaemonPassword says "Daemon password"
+// in the language the app shows under cx.
+func HostDaemonPassword(cx *core.Scope) string { return For(cx).HostDaemonPassword() }
+
+// HostDaemonPassword is the package's HostDaemonPassword in the language of msgs.
+func (msgs Messages) HostDaemonPassword() string { return msgs.text(textHostDaemonPassword) }
 
 // HostOtherHosts says "Other hosts"
 // in the language the app shows under cx.
