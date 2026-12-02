@@ -23,5 +23,5 @@ func RootWithOptions(cx *core.Scope, opts state.BootOptions) core.Node {
 }
 
 func main() {
-	nsgo.Run(Root)
+	nsgo.Run(Root, nsgo.WindowSize(1280, 820), nsgo.WindowMaximized())
 }
