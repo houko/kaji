@@ -1472,6 +1472,7 @@ func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
 	go func() {
 		cl := s.WaitClient(5 * time.Second)
 		if cl == nil {
+			s.dropPendingTerminalLaunch()
 			s.Scope.Post(func() { s.NotifyError("Not connected to daemon") })
 			return
 		}
@@ -1479,6 +1480,7 @@ func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
 		defer cancel()
 		resp, err := cl.CreateWorkspace(ctx, req)
 		if err != nil {
+			s.dropPendingTerminalLaunch()
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
 			return
 		}

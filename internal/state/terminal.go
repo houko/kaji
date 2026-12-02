@@ -175,3 +175,10 @@ func (s *AppState) TakeTerminalLaunchProfile() (profileID string, ok bool) {
 	s.pendingTermLaunch = nil
 	return p.profileID, true
 }
+
+// dropPendingTerminalLaunch forgets the pending terminal launch of a workspace that failed to create, so a later workspace's terminal pane starts the default shell.
+func (s *AppState) dropPendingTerminalLaunch() {
+	s.mu.Lock()
+	s.pendingTermLaunch = nil
+	s.mu.Unlock()
+}

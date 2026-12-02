@@ -55,8 +55,13 @@ type workerState struct {
 	ManualTitle bool   `json:"manualTitle,omitempty"`
 }
 
+// workerMetaMu serializes metadata read-modify-writes, so a rename and a resize landing together do not drop one another's change.
+var workerMetaMu sync.Mutex
+
 // updateWorkerMeta rewrites a detached worker's metadata file with fn's changes.
 func updateWorkerMeta(metaPath string, fn func(meta *workerMeta)) {
+	workerMetaMu.Lock()
+	defer workerMetaMu.Unlock()
 	b, err := os.ReadFile(metaPath)
 	if err != nil {
 		return

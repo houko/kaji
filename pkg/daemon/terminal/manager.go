@@ -424,13 +424,22 @@ func (m *Manager) Resize(id string, rows, cols int) error {
 		return fmt.Errorf("terminal %q not found", id)
 	}
 	s.mu.Lock()
+	changed := s.info.Rows != rows || s.info.Cols != cols
 	s.info.Rows = rows
 	s.info.Cols = cols
 	if s.emu != nil {
 		s.emu.Resize(cols, rows)
 	}
 	fn := s.proc.Resize
+	metaPath := s.proc.MetaPath
 	s.mu.Unlock()
+	// A restarted daemon sizes its emulator from the metadata before the worker's screen snapshot arrives, so the metadata follows the PTY's size.
+	if changed && metaPath != "" && rows > 0 && cols > 0 {
+		updateWorkerMeta(metaPath, func(meta *workerMeta) {
+			meta.Info.Rows = rows
+			meta.Info.Cols = cols
+		})
+	}
 	if fn != nil {
 		return fn(rows, cols)
 	}
