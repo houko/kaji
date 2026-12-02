@@ -24,6 +24,8 @@ type Options struct {
 	AuthToken      string
 	AppVersion     string
 	RelayPublicKey string // base64 X25519 daemon public key to enable Noise NK E2EE over relay
+	// BroadcastDelivery keeps the daemon's legacy delivery, where every agent timeline and session event reaches this socket without subscriptions. One-shot CLI commands that follow an agent they are about to create use it so no early delta is missed.
+	BroadcastDelivery bool
 }
 
 // EventHandlers receives asynchronous server push events.
@@ -71,6 +73,7 @@ type Client struct {
 	fileStreams  map[uint32]*pendingFileStream
 	nextStreamID atomic.Uint32
 	writeMu      sync.Mutex
+	owned        map[string]*ownedSubscription
 }
 
 func New(opts Options, handlers EventHandlers) *Client {
@@ -132,7 +135,7 @@ func (c *Client) Connect(ctx context.Context) error {
 		AppVersion:      c.opts.AppVersion,
 		AuthToken:       c.opts.AuthToken,
 		Capabilities: &protocol.ClientCapabilities{
-			OwnedSubscriptions: true,
+			OwnedSubscriptions: !c.opts.BroadcastDelivery,
 			BinaryTerminal:     true,
 			BinaryFileTransfer: true,
 			Voice:              true,
@@ -163,6 +166,14 @@ func (c *Client) Connect(ctx context.Context) error {
 		c.mu.Unlock()
 		if c.handlers.OnServerInfo != nil {
 			c.handlers.OnServerInfo(info)
+		}
+		if err := c.restoreSubscriptions(ctx); err != nil {
+			c.mu.Lock()
+			c.connected = false
+			c.mu.Unlock()
+			cancel()
+			_ = transport.Close(websocket.StatusInternalError, "restore subscriptions")
+			return fmt.Errorf("restore subscriptions: %w", err)
 		}
 		return nil
 	case err := <-errCh:

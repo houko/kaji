@@ -486,6 +486,13 @@ const (
 	textCreatingWorkspace
 	textStartingAgent
 	textSendingPrompt
+	textTimelineLoadOlder
+	textTimelineUpdating
+	textTimelineReconnecting
+	textTimelineSyncFailed
+	textTimelineSyncRetry
+	textTimelineJumpToPrompt
+	textTimelineNoPrompts
 	numTexts
 )
 
@@ -912,6 +919,13 @@ var keyOfText = [numTexts]string{
 	"creatingWorkspace",
 	"startingAgent",
 	"sendingPrompt",
+	"timelineLoadOlder",
+	"timelineUpdating",
+	"timelineReconnecting",
+	"timelineSyncFailed",
+	"timelineSyncRetry",
+	"timelineJumpToPrompt",
+	"timelineNoPrompts",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1335,7 +1349,14 @@ var textsEn = i18n.NewTexts(""+
 	"MCP client"+
 	"Creating workspace…"+
 	"Starting agent…"+
-	"Sending prompt…",
+	"Sending prompt…"+
+	"Load earlier messages"+
+	"Updating messages"+
+	"Reconnecting"+
+	"Couldn't refresh agent history."+
+	"Retry"+
+	"Jump to prompt"+
+	"No prompts yet",
 	[]uint16{
 		4,
 		7,
@@ -1757,6 +1778,13 @@ var textsEn = i18n.NewTexts(""+
 		21,
 		17,
 		17,
+		21,
+		17,
+		12,
+		31,
+		5,
+		14,
+		14,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2180,7 +2208,14 @@ var textsJa = i18n.NewTexts(""+
 	"MCP クライアント"+
 	"ワークスペースを作成中…"+
 	"エージェントを起動中…"+
-	"プロンプトを送信中…",
+	"プロンプトを送信中…"+
+	"以前のメッセージを読み込む"+
+	"メッセージを更新中"+
+	"再接続中"+
+	"エージェントの履歴を更新できませんでした。"+
+	"再試行"+
+	"プロンプトへ移動"+
+	"プロンプトはまだありません",
 	[]uint16{
 		4,
 		9,
@@ -2602,6 +2637,13 @@ var textsJa = i18n.NewTexts(""+
 		36,
 		33,
 		30,
+		39,
+		27,
+		12,
+		63,
+		9,
+		24,
+		39,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -3025,7 +3067,14 @@ var textsZhHans = i18n.NewTexts(""+
 	"MCP 客户端"+
 	"正在创建工作区…"+
 	"正在启动智能体…"+
-	"正在发送提示词…",
+	"正在发送提示词…"+
+	"加载更早的消息"+
+	"正在更新消息"+
+	"正在重新连接"+
+	"无法刷新智能体历史记录。"+
+	"重试"+
+	"跳转到提示词"+
+	"还没有提示词",
 	[]uint16{
 		4,
 		12,
@@ -3447,6 +3496,13 @@ var textsZhHans = i18n.NewTexts(""+
 		24,
 		24,
 		24,
+		21,
+		18,
+		18,
+		36,
+		6,
+		18,
+		18,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -6612,3 +6668,60 @@ func SendingPrompt(cx *core.Scope) string { return For(cx).SendingPrompt() }
 
 // SendingPrompt is the package's SendingPrompt in the language of msgs.
 func (msgs Messages) SendingPrompt() string { return msgs.text(textSendingPrompt) }
+
+// TimelineLoadOlder says "Load earlier messages"
+// in the language the app shows under cx.
+//
+// Button at the top of a chat that loads the previous page of its history.
+func TimelineLoadOlder(cx *core.Scope) string { return For(cx).TimelineLoadOlder() }
+
+// TimelineLoadOlder is the package's TimelineLoadOlder in the language of msgs.
+func (msgs Messages) TimelineLoadOlder() string { return msgs.text(textTimelineLoadOlder) }
+
+// TimelineUpdating says "Updating messages"
+// in the language the app shows under cx.
+//
+// Status shown while a chat catches up with the host after reconnecting.
+func TimelineUpdating(cx *core.Scope) string { return For(cx).TimelineUpdating() }
+
+// TimelineUpdating is the package's TimelineUpdating in the language of msgs.
+func (msgs Messages) TimelineUpdating() string { return msgs.text(textTimelineUpdating) }
+
+// TimelineReconnecting says "Reconnecting"
+// in the language the app shows under cx.
+//
+// Status shown in a chat while its host connection is down.
+func TimelineReconnecting(cx *core.Scope) string { return For(cx).TimelineReconnecting() }
+
+// TimelineReconnecting is the package's TimelineReconnecting in the language of msgs.
+func (msgs Messages) TimelineReconnecting() string { return msgs.text(textTimelineReconnecting) }
+
+// TimelineSyncFailed says "Couldn't refresh agent history."
+// in the language the app shows under cx.
+func TimelineSyncFailed(cx *core.Scope) string { return For(cx).TimelineSyncFailed() }
+
+// TimelineSyncFailed is the package's TimelineSyncFailed in the language of msgs.
+func (msgs Messages) TimelineSyncFailed() string { return msgs.text(textTimelineSyncFailed) }
+
+// TimelineSyncRetry says "Retry"
+// in the language the app shows under cx.
+func TimelineSyncRetry(cx *core.Scope) string { return For(cx).TimelineSyncRetry() }
+
+// TimelineSyncRetry is the package's TimelineSyncRetry in the language of msgs.
+func (msgs Messages) TimelineSyncRetry() string { return msgs.text(textTimelineSyncRetry) }
+
+// TimelineJumpToPrompt says "Jump to prompt"
+// in the language the app shows under cx.
+//
+// Menu listing the human prompts of a chat; choosing one scrolls to it.
+func TimelineJumpToPrompt(cx *core.Scope) string { return For(cx).TimelineJumpToPrompt() }
+
+// TimelineJumpToPrompt is the package's TimelineJumpToPrompt in the language of msgs.
+func (msgs Messages) TimelineJumpToPrompt() string { return msgs.text(textTimelineJumpToPrompt) }
+
+// TimelineNoPrompts says "No prompts yet"
+// in the language the app shows under cx.
+func TimelineNoPrompts(cx *core.Scope) string { return For(cx).TimelineNoPrompts() }
+
+// TimelineNoPrompts is the package's TimelineNoPrompts in the language of msgs.
+func (msgs Messages) TimelineNoPrompts() string { return msgs.text(textTimelineNoPrompts) }

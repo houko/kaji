@@ -49,6 +49,33 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 		return app.TimelineSignal(agID).Get()
 	}, nil)
 
+	timelineView := core.NewMemoFunc(cx, func() *state.TimelineView {
+		agID := app.SelectedAgentID.Get()
+		if agID == "" {
+			return nil
+		}
+		return app.TimelineView(agID)
+	}, nil)
+	// rowRefs locate rendered rows so loading older history or jumping to a prompt can reveal one.
+	rowRefs := make(map[int64]*core.Ref)
+	cx.Effect(func() {
+		v := timelineView.Get()
+		if v == nil {
+			return
+		}
+		seq := v.RevealSeq.Get()
+		if seq == 0 {
+			return
+		}
+		// Reveal after the commit that mounts the rows the reveal targets.
+		cx.Post(func() {
+			if ref := rowRefs[seq]; ref != nil {
+				ref.Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart})
+			}
+			v.RevealSeq.Set(0)
+		})
+	})
+
 	isRunning := func() bool {
 		ag := app.SelectedAgent()
 		return ag != nil && (ag.Status == protocol.AgentStatusRunning || ag.Status == protocol.AgentStatusInitializing)
@@ -207,13 +234,14 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 						When: func() bool { return app.SelectedAgent() != nil },
 						Then: func(cx *core.Scope) core.Node {
 							exportChat := func() {
-								md := app.ExportActiveConversationMarkdown()
-								if md == "" {
-									app.NotifyError("No conversation to export")
-									return
-								}
-								cx.SetClipboard(md)
-								app.NotifyInfo(locales.ChatExportedToast(cx))
+								app.ExportActiveConversation(func(md string) {
+									if md == "" {
+										app.NotifyError("No conversation to export")
+										return
+									}
+									cx.SetClipboard(md)
+									app.NotifyInfo(locales.ChatExportedToast(cx))
+								})
 							}
 							forkAgent := func() {
 								if ag := app.SelectedAgent(); ag != nil {
@@ -321,6 +349,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 												LabelFunc: func() string { return locales.ChatFindPlaceholder(cx) },
 												OnPress:   func() { app.PaneFindOpen.Update(func(v bool) bool { return !v }) },
 											},
+											timelinePromptsMenu(cx, app, timelineView.Get),
 											ui.IconButton{
 												TestID:    "btn-export-chat",
 												Icon:      lucide.Download,
@@ -581,9 +610,18 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 									return core.View{
 										Style: core.Style{Gap: 14, Padding: core.Symmetric(16, 16)},
 										Children: []core.Node{
+											timelineHistoryStart(cx, app, timelineView.Get),
 											core.Each(activeTimeline.Get, func(r protocol.TimelineRow) int64 { return r.Sequence },
 												func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
-													return timelineRowNode(cx, app, item, convState)
+													seq := item().Sequence
+													ref := &core.Ref{}
+													rowRefs[seq] = ref
+													cx.Cleanup(func() {
+														if rowRefs[seq] == ref {
+															delete(rowRefs, seq)
+														}
+													})
+													return core.View{Ref: ref, Children: []core.Node{timelineRowNode(cx, app, item, convState)}}
 												}),
 											// Working indicator when agent is actively running (hidden while paused on permission/question prompts)
 											core.Show{
@@ -604,6 +642,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 							},
 						},
 					},
+					timelineSyncStatus(cx, app, timelineView.Get),
 				},
 			},
 

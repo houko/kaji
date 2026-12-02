@@ -846,3 +846,17 @@ startingAgent:
   message: エージェントを起動中…
 sendingPrompt:
   message: プロンプトを送信中…
+timelineLoadOlder:
+  message: 以前のメッセージを読み込む
+timelineUpdating:
+  message: メッセージを更新中
+timelineReconnecting:
+  message: 再接続中
+timelineSyncFailed:
+  message: エージェントの履歴を更新できませんでした。
+timelineSyncRetry:
+  message: 再試行
+timelineJumpToPrompt:
+  message: プロンプトへ移動
+timelineNoPrompts:
+  message: プロンプトはまだありません
