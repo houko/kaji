@@ -899,6 +899,8 @@ const (
 	textHostSSHPort
 	textHostDaemonPort
 	textHostDaemonPassword
+	textHostShowPassword
+	textHostHidePassword
 	textHostOtherHosts
 	textDevicesTitle
 	textDevicesThisDevice
@@ -1779,6 +1781,8 @@ var keyOfText = [numTexts]string{
 	"hostSSHPort",
 	"hostDaemonPort",
 	"hostDaemonPassword",
+	"hostShowPassword",
+	"hostHidePassword",
 	"hostOtherHosts",
 	"devicesTitle",
 	"devicesThisDevice",
@@ -2657,6 +2661,8 @@ var textsEn = i18n.NewTexts(""+
 	"SSH port"+
 	"Daemon port"+
 	"Daemon password"+
+	"Show password"+
+	"Hide password"+
 	"Other hosts"+
 	"Connected devices"+
 	"This device"+
@@ -3532,6 +3538,8 @@ var textsEn = i18n.NewTexts(""+
 		8,
 		11,
 		15,
+		13,
+		13,
 		11,
 		17,
 		11,
@@ -4410,6 +4418,8 @@ var textsJa = i18n.NewTexts(""+
 	"SSH ポート"+
 	"デーモンポート"+
 	"デーモンパスワード"+
+	"パスワードを表示"+
+	"パスワードを隠す"+
 	"ほかのホスト"+
 	"接続中のデバイス"+
 	"このデバイス"+
@@ -5285,6 +5295,8 @@ var textsJa = i18n.NewTexts(""+
 		13,
 		21,
 		27,
+		24,
+		24,
 		18,
 		24,
 		18,
@@ -6163,6 +6175,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"SSH 端口"+
 	"守护进程端口"+
 	"守护进程密码"+
+	"显示密码"+
+	"隐藏密码"+
 	"其他主机"+
 	"已连接设备"+
 	"本设备"+
@@ -7038,6 +7052,8 @@ var textsZhHans = i18n.NewTexts(""+
 		10,
 		18,
 		18,
+		12,
+		12,
 		12,
 		15,
 		9,
@@ -13294,6 +13310,20 @@ func HostDaemonPassword(cx *core.Scope) string { return For(cx).HostDaemonPasswo
 
 // HostDaemonPassword is the package's HostDaemonPassword in the language of msgs.
 func (msgs Messages) HostDaemonPassword() string { return msgs.text(textHostDaemonPassword) }
+
+// HostShowPassword says "Show password"
+// in the language the app shows under cx.
+func HostShowPassword(cx *core.Scope) string { return For(cx).HostShowPassword() }
+
+// HostShowPassword is the package's HostShowPassword in the language of msgs.
+func (msgs Messages) HostShowPassword() string { return msgs.text(textHostShowPassword) }
+
+// HostHidePassword says "Hide password"
+// in the language the app shows under cx.
+func HostHidePassword(cx *core.Scope) string { return For(cx).HostHidePassword() }
+
+// HostHidePassword is the package's HostHidePassword in the language of msgs.
+func (msgs Messages) HostHidePassword() string { return msgs.text(textHostHidePassword) }
 
 // HostOtherHosts says "Other hosts"
 // in the language the app shows under cx.

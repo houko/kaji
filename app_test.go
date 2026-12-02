@@ -1691,6 +1691,14 @@ func TestKajiConnectedHostsVisualAcceptance(t *testing.T) {
 	app.Type("id:add-host-ssh-daemon-password", "example-secret")
 	app.Settle()
 	app.Screenshot("connected-hosts/add-host-ssh")
+	app.Press("id:add-host-ssh-daemon-password-toggle")
+	app.Settle()
+	if got := app.Find("id:add-host-ssh-daemon-password").Props.Value.Text; got != "example-secret" {
+		t.Fatalf("revealed daemon password = %q, want the typed value kept across the toggle", got)
+	}
+	app.Screenshot("connected-hosts/add-host-ssh-password-shown")
+	app.Press("id:add-host-ssh-daemon-password-toggle")
+	app.Settle()
 	app.Press("id:add-host-method-pairing")
 	app.WaitFor("id:add-host-url", 3*time.Second)
 	app.Screenshot("connected-hosts/add-host")
