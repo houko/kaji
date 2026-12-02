@@ -95,7 +95,7 @@ func TestAgentLifecyclePermissionQueueRewindFork(t *testing.T) {
 		t.Fatalf("expected 2 forked timeline rows, got %d", len(forkTL.Rows))
 	}
 
-	// Rewind original agent to sequence 1.
+	// Rewind original agent at its first prompt (sequence 1), which removes that prompt too.
 	rewound, err := mgr.Rewind(protocol.RewindAgentRequest{AgentID: ag.ID, ToSequence: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +107,7 @@ func TestAgentLifecyclePermissionQueueRewindFork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(afterRewind.Rows) != 1 {
-		t.Fatalf("expected 1 active row after rewind, got %d", len(afterRewind.Rows))
+	if len(afterRewind.Rows) != 0 {
+		t.Fatalf("expected no active rows after rewinding at the first prompt, got %d", len(afterRewind.Rows))
 	}
 }

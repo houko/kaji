@@ -88,6 +88,9 @@ func (m *MockProvider) sleep(ctx context.Context, d time.Duration) error {
 }
 
 func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
+	// The demo agent keeps no memory between turns, so chat history handed to a forked, rewound or switched agent only gets in the way of its prompt keywords.
+	req.Prompt = stripChatHistoryHandoff(req.Prompt)
+
 	// 1. Stream reasoning.
 	sink.OnReasoningDelta("Inspecting workspace files in " + filepath.Base(req.Cwd) + " and planning minimal changes.")
 	if err := m.sleep(ctx, m.StepDelay); err != nil {
@@ -287,6 +290,14 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 		Usage:    &usage,
 		LastText: summary,
 	}, nil
+}
+
+// RewindConversation keeps the demo session: the demo agent remembers nothing between turns, so there is nothing to remove.
+func (m *MockProvider) RewindConversation(ctx context.Context, req RewindRequest) (*protocol.AgentPersistenceHandle, error) {
+	if req.Session == nil {
+		return nil, ErrRewindUnsupported
+	}
+	return req.Session, nil
 }
 
 func (m *MockProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
