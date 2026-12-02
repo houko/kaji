@@ -244,13 +244,10 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								Variant:  ui.ButtonOutline,
 								Size:     ui.SizeSmall,
 								OnPress: func() {
-									next := !showIssues.GetUntracked()
-									showIssues.Set(next)
-									if next {
-										issueSource.Set("github")
-										if ws := app.SelectedWorkspace(); ws != nil {
-											app.RefreshForgeIssues(ws.Cwd)
-										}
+									showIssues.Set(true)
+									issueSource.Set("github")
+									if ws := app.SelectedWorkspace(); ws != nil {
+										app.RefreshForgeIssues(ws.Cwd)
 									}
 								},
 							},
@@ -261,23 +258,17 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								Variant: ui.ButtonOutline,
 								Size:    ui.SizeSmall,
 								OnPress: func() {
-									next := !showIssues.GetUntracked()
-									showIssues.Set(next)
-									if next {
-										issueSource.Set("linear")
-										app.RefreshLinearIssues()
-									}
+									showIssues.Set(true)
+									issueSource.Set("linear")
+									app.RefreshLinearIssues()
 								},
 							},
 							ui.Button{
 								TestID: "git-jira-btn", Text: "Jira", Icon: lucide.ListTodo, Variant: ui.ButtonOutline, Size: ui.SizeSmall,
 								OnPress: func() {
-									next := !showIssues.GetUntracked()
-									showIssues.Set(next)
-									if next {
-										issueSource.Set("jira")
-										app.RefreshJiraIssues()
-									}
+									showIssues.Set(true)
+									issueSource.Set("jira")
+									app.RefreshJiraIssues()
 								},
 							},
 							ui.Button{
