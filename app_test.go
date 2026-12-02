@@ -479,3 +479,56 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("43-desktop-terminal-split")
 }
+
+func TestKajiGitCheckoutOpsVisualAcceptance(t *testing.T) {
+	app, _ := startTestApp(t, 1280, 820)
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+
+	// Git pane: base branch picker and merge menu beside the branch switcher.
+	app.Press("id:tab-git")
+	app.WaitFor("id:pane-git", 3*time.Second)
+	app.WaitFor("id:git-commit-graph", 5*time.Second)
+	app.WaitFor("id:git-base-branch-select", 3*time.Second)
+	app.Settle()
+	app.Screenshot("git-checkout-ops/git-pane")
+
+	// Rename the demo branch through the merge menu once the checkout status has loaded.
+	app.WaitFor(`id:git-branch-select >> text:"main"`, 5*time.Second)
+	app.Press("id:git-merge-menu")
+	app.WaitFor("id:git-rename-branch", 3*time.Second)
+	app.Press("id:git-rename-branch")
+	app.WaitFor("id:git-rename-branch-input", 3*time.Second)
+	app.Clear("id:git-rename-branch-input")
+	app.Type("id:git-rename-branch-input", "feat/demo-rename")
+	app.Press("id:git-rename-branch-submit")
+	app.WaitForGone("id:git-rename-branch-input", 3*time.Second)
+	app.WaitFor(`id:git-branch-select >> text:"feat/demo-rename"`, 5*time.Second)
+
+	// With a feature branch checked out, merging with the base branch becomes available.
+	app.Press("id:git-merge-menu")
+	app.WaitFor("id:git-merge-from-base", 3*time.Second)
+	app.Settle()
+	app.Screenshot("git-checkout-ops/git-merge-menu")
+	app.Key("escape")
+	app.WaitForGone("id:git-merge-from-base", 3*time.Second)
+
+	// Choosing a commit opens its diff under the graph.
+	app.Press("text:feat: extract greeting helper for demo")
+	app.WaitFor("id:git-commit-diff", 5*time.Second)
+	app.WaitFor("id:git-commit-diff-viewer", 5*time.Second)
+	app.Settle()
+	app.Screenshot("git-checkout-ops/git-commit-diff")
+	app.Press("id:git-commit-diff-close")
+	app.WaitForGone("id:git-commit-diff", 3*time.Second)
+
+	// Diff pane: the all-changes mode and the ignore-whitespace toggle.
+	app.Press("id:tab-diff")
+	app.WaitFor("id:diff-viewer", 5*time.Second)
+	app.Press("id:diff-ignore-whitespace")
+	app.WaitFor("id:diff-viewer-ignore-whitespace", 5*time.Second)
+	app.Settle()
+	app.Screenshot("git-checkout-ops/diff-pane")
+}

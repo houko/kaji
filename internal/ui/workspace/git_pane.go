@@ -61,6 +61,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 			app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 		}
 	}
+	ops := newGitOps(cx, app, refresh, selection)
 
 	graphCommits := core.NewMemoFunc(cx, func() []commitgraph.Commit {
 		raw := app.GitCommits.Get()
@@ -164,6 +165,8 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								LabelFunc: func() string { return locales.GitNewBranch(cx) },
 								OnPress:   func() { showNewBranch.Update(func(v bool) bool { return !v }) },
 							},
+							ops.baseBranchSelect(cx),
+							ops.mergeMenu(cx),
 						},
 					},
 					core.View{
@@ -356,6 +359,8 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 
+			ops.renameForm(cx),
+
 			// PR Status / Create PR card
 			core.Show{
 				When: func() bool {
@@ -454,6 +459,14 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																},
 															},
 															ui.Button{
+																TestID:   "git-pr-reviews-btn",
+																TextFunc: func() string { return locales.GitReviews(cx) },
+																Icon:     lucide.MessageSquare,
+																Variant:  ui.ButtonOutline,
+																Size:     ui.SizeSmall,
+																OnPress:  ops.toggleTimeline,
+															},
+															ui.Button{
 																Text:    "Open",
 																Variant: ui.ButtonOutline,
 																Size:    ui.SizeSmall,
@@ -507,6 +520,10 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																	return base.Button{
 																		Label: chk.Name,
 																		OnPress: func(core.PressEvent) {
+																			if isFailedCheck(chk) {
+																				ops.openCheckDetails(chk)
+																				return
+																			}
 																			if chk.URL != "" {
 																				cx.OpenURL(chk.URL, nil)
 																			}
@@ -544,6 +561,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 													}
 												},
 											},
+											ops.timelineSection(cx),
 										},
 									}
 								},
@@ -799,10 +817,12 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								ui.Text("No Git commits in this workspace", 13, ui.Regular, colors.Muted),
 							},
 						},
-						Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+						Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 					},
+					ops.commitDiffPanel(cx, selection),
 				},
 			},
+			ops.checkDetailsDialog(cx),
 		},
 	}
 }

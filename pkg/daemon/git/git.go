@@ -416,23 +416,24 @@ func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) *protocol.Pull
 	}
 	tctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(tctx, "gh", "pr", "view", "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,author,statusCheckRollup")
+	cmd := exec.CommandContext(tctx, "gh", "pr", "view", "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,author,statusCheckRollup,autoMergeRequest")
 	cmd.Dir = cwd
 	out, err := cmd.Output()
 	if err != nil {
 		return nil
 	}
 	var raw struct {
-		Number      int    `json:"number"`
-		Title       string `json:"title"`
-		Body        string `json:"body"`
-		State       string `json:"state"`
-		URL         string `json:"url"`
-		IsDraft     bool   `json:"isDraft"`
-		HeadRefName string `json:"headRefName"`
-		HeadRefOid  string `json:"headRefOid"`
-		BaseRefName string `json:"baseRefName"`
-		Author      struct {
+		Number           int    `json:"number"`
+		Title            string `json:"title"`
+		Body             string `json:"body"`
+		State            string `json:"state"`
+		URL              string `json:"url"`
+		IsDraft          bool   `json:"isDraft"`
+		HeadRefName      string `json:"headRefName"`
+		HeadRefOid       string `json:"headRefOid"`
+		AutoMergeRequest any    `json:"autoMergeRequest"`
+		BaseRefName      string `json:"baseRefName"`
+		Author           struct {
 			Login string `json:"login"`
 		} `json:"author"`
 		StatusCheckRollup []struct {
@@ -454,6 +455,7 @@ func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) *protocol.Pull
 		Author:     raw.Author.Login,
 		HeadBranch: raw.HeadRefName,
 		HeadSHA:    raw.HeadRefOid,
+		AutoMerge:  raw.AutoMergeRequest != nil,
 		BaseBranch: raw.BaseRefName,
 		Draft:      raw.IsDraft,
 		UpdatedAt:  time.Now().UTC(),
