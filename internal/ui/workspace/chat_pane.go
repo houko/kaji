@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
+	"github.com/yldm/kaji/internal/chatview"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
@@ -53,6 +55,62 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 		ag := app.SelectedAgent()
 		return ag != nil && (ag.Status == protocol.AgentStatusRunning || ag.Status == protocol.AgentStatusInitializing)
 	}
+	toggleFind := func() {
+		if convState.SearchOpen() {
+			convState.Search().Close()
+		} else {
+			convState.Search().Open()
+		}
+	}
+
+	// Turns the reader opened, by agent and prompt sequence.
+	expandedTurns := core.NewSignalFunc(cx, map[string]bool{}, nil)
+	turnKey := func(agentID string, seq int64) string { return agentID + ":" + strconv.FormatInt(seq, 10) }
+	toggleTurn := func(seq int64) {
+		k := turnKey(app.SelectedAgentID.GetUntracked(), seq)
+		expandedTurns.Update(func(m map[string]bool) map[string]bool {
+			next := make(map[string]bool, len(m)+1)
+			for key, v := range m {
+				next[key] = v
+			}
+			next[k] = !m[k]
+			return next
+		})
+	}
+	projected := core.NewMemoFunc(cx, func() []chatview.Entry {
+		agID := app.SelectedAgentID.Get()
+		open := expandedTurns.Get()
+		// Find reaches folded turns: while it has a query every turn shows its rows.
+		searching := convState.SearchOpen() && convState.Search().Query() != ""
+		return chatview.Project(activeTimeline.Get(), chatview.ParseDisplay(app.Chat.Display.Get()), isRunning(), func(seq int64) bool {
+			return searching || open[turnKey(agID, seq)]
+		})
+	}, nil)
+	prompts := core.NewMemoFunc(cx, func() []protocol.TimelineRow { return chatview.Prompts(activeTimeline.Get()) }, nil)
+	// The user messages on screen, by sequence, for the outline rail to scroll to.
+	promptRefs := map[int64]*core.Ref{}
+	jumpToPrompt := func(seq int64) {
+		if ref := promptRefs[seq]; ref != nil {
+			ref.Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart, Animated: true, Margin: core.Edges{Top: 12}})
+		}
+	}
+
+	// Composer prompt recall (Up/Down from an empty composer through the prompts already sent).
+	var recall chatview.Recall
+	composerFocused := core.NewSignal(cx, false)
+	cx.Effect(func() {
+		app.SelectedAgentID.Get()
+		recall.Reset()
+	})
+	recallKey := func(up bool) {
+		text, ok := recall.Key(up, app.ComposerDraft.GetUntracked(), func() []string {
+			return chatview.SentMessages(activeTimeline.GetUntracked())
+		})
+		if ok {
+			app.ComposerDraft.Set(text)
+		}
+	}
+
 	isActivelyWorking := func() bool {
 		ag := app.SelectedAgent()
 		if ag == nil {
@@ -150,7 +208,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 											dotCol := func() core.Color {
 												return theme.StateBucketDot(protocol.AgentStateBucket(item()), cx.Dark(), ui.ColorsOf(cx).Faint())
 											}
-											return base.Button{
+											pill := base.Button{
 												TestID:    "agent-tab-" + item().ID,
 												LabelFunc: func() string { return item().Title },
 												OnPress:   func(core.PressEvent) { app.SelectAgent(item().ID) },
@@ -180,13 +238,24 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 													},
 												},
 											}
+											return ui.ContextMenu{
+												Trigger: pill,
+												Children: []core.Node{
+													ui.MenuItem{
+														TestID:   "agent-tab-archive-" + item().ID,
+														Icon:     lucide.Archive,
+														TextFunc: func() string { return locales.AgentArchive(cx) },
+														OnSelect: func() { app.ArchiveAgent(item().ID) },
+													},
+												},
+											}
 										}),
 									ui.IconButton{
 										TestID:    "btn-new-agent",
 										Icon:      lucide.Plus,
 										Size:      24,
 										LabelFunc: func() string { return locales.AgentNew(cx) },
-										OnPress:   func() { app.SelectedAgentID.Set("") },
+										OnPress:   app.StartNewAgentDraft,
 									},
 								},
 							},
@@ -203,6 +272,11 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 								}
 								cx.SetClipboard(md)
 								app.NotifyInfo(locales.ChatExportedToast(cx))
+							}
+							archiveAgent := func() {
+								if ag := app.SelectedAgent(); ag != nil {
+									app.ArchiveAgent(ag.ID)
+								}
 							}
 							forkAgent := func() {
 								if ag := app.SelectedAgent(); ag != nil {
@@ -233,9 +307,9 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 												TestID:    "btn-chat-find",
 												Icon:      lucide.FileSearch,
 												Size:      28,
-												Selected:  app.PaneFindOpen.Get,
+												Selected:  convState.SearchOpen,
 												LabelFunc: func() string { return locales.ChatFindPlaceholder(cx) },
-												OnPress:   func() { app.PaneFindOpen.Update(func(v bool) bool { return !v }) },
+												OnPress:   toggleFind,
 											},
 											ui.IconButton{
 												TestID:    "btn-rewind-agent",
@@ -286,6 +360,12 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 														TextFunc: func() string { return locales.AgentFork(cx) },
 														OnSelect: func() { chatMoreOpen.Set(false); forkAgent() },
 													},
+													ui.MenuItem{
+														TestID:   "btn-archive-agent",
+														Icon:     lucide.Archive,
+														TextFunc: func() string { return locales.AgentArchive(cx) },
+														OnSelect: func() { chatMoreOpen.Set(false); archiveAgent() },
+													},
 												},
 											},
 										},
@@ -306,9 +386,9 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 												TestID:    "btn-chat-find",
 												Icon:      lucide.FileSearch,
 												Size:      26,
-												Selected:  app.PaneFindOpen.Get,
+												Selected:  convState.SearchOpen,
 												LabelFunc: func() string { return locales.ChatFindPlaceholder(cx) },
-												OnPress:   func() { app.PaneFindOpen.Update(func(v bool) bool { return !v }) },
+												OnPress:   toggleFind,
 											},
 											ui.IconButton{
 												TestID:    "btn-export-chat",
@@ -345,6 +425,13 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 												LabelFunc: func() string { return locales.AgentRewind(cx) },
 												OnPress:   rewindAgent,
 											},
+											ui.IconButton{
+												TestID:    "btn-archive-agent",
+												Icon:      lucide.Archive,
+												Size:      26,
+												LabelFunc: func() string { return locales.AgentArchive(cx) },
+												OnPress:   archiveAgent,
+											},
 										},
 									}
 								},
@@ -354,114 +441,96 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 				},
 			},
 
-			// In-Chat Find Bar (Cmd+F)
+			// Subagent parent/children navigation bar
 			core.Show{
-				When: app.PaneFindOpen.Get,
-				Then: func(cx *core.Scope) core.Node {
-					matchCount := func() int {
-						q := strings.ToLower(strings.TrimSpace(app.PaneFindQuery.Get()))
-						if q == "" {
-							return 0
+				When: func() bool {
+					ag := app.SelectedAgent()
+					if ag == nil {
+						return false
+					}
+					if ag.ParentAgentID != "" {
+						return true
+					}
+					for _, a := range app.Agents.Get() {
+						if a.ParentAgentID == ag.ID && !a.Archived {
+							return true
 						}
-						total := 0
-						for _, r := range activeTimeline.Get() {
-							txt := strings.ToLower(r.Item.Text)
-							if txt != "" {
-								total += strings.Count(txt, q)
+					}
+					return false
+				},
+				Then: func(cx *core.Scope) core.Node {
+					subagents := func() []protocol.AgentSnapshot {
+						ag := app.SelectedAgent()
+						if ag == nil {
+							return nil
+						}
+						var out []protocol.AgentSnapshot
+						for _, a := range app.Agents.Get() {
+							if a.ParentAgentID == ag.ID && !a.Archived {
+								out = append(out, a)
 							}
 						}
-						return total
+						return out
 					}
 					return core.View{
-						TestID: "chat-find-bar",
+						TestID: "subagents-bar",
 						Style: core.Style{
 							Direction:  core.Row,
 							AlignItems: core.AlignCenter,
-							Gap:        8,
-							Padding:    core.Symmetric(6, 12),
+							Gap:        6,
+							Padding:    core.Symmetric(5, 12),
 							Borders:    core.Edges{Bottom: 1},
+							Wrap:       core.Wrap,
 							FlexShrink: core.NoShrink,
 						},
 						StyleFunc: func() core.Style {
-							return core.Style{
-								Background:   colors.Inset(),
-								BorderColors: core.EdgeColors{Bottom: colors.Line()},
-							}
+							return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 						},
 						Children: []core.Node{
-							ui.Icon(lucide.Search, 14, colors.Muted),
-							core.View{
-								Style: core.Style{FlexGrow: 1, MaxWidth: core.Pt(360)},
-								Children: []core.Node{
-									ui.Input{
-										TestID:          "chat-find-input",
-										Value:           app.PaneFindQuery.Get,
-										OnChange:        func(v string) { app.PaneFindQuery.Set(v); app.ChatFindIndex.Set(0) },
-										PlaceholderFunc: func() string { return locales.ChatFindPlaceholder(cx) },
-										LabelFunc:       func() string { return locales.ChatFindPlaceholder(cx) },
-									},
+							core.Show{
+								When: func() bool {
+									ag := app.SelectedAgent()
+									return ag != nil && ag.ParentAgentID != ""
+								},
+								Then: func(cx *core.Scope) core.Node {
+									return ui.Button{
+										Text:    "Parent agent",
+										Icon:    lucide.ArrowLeft,
+										Variant: ui.ButtonGhost,
+										Size:    ui.SizeSmall,
+										OnPress: func() {
+											if ag := app.SelectedAgent(); ag != nil && ag.ParentAgentID != "" {
+												app.SelectAgent(ag.ParentAgentID)
+											}
+										},
+									}
 								},
 							},
-							core.Text{
-								TestID: "chat-find-count",
-								ContentFunc: func() string {
-									q := strings.TrimSpace(app.PaneFindQuery.Get())
-									if q == "" {
-										return ""
+							core.Show{
+								When: func() bool { return len(subagents()) > 0 },
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap},
+										Children: []core.Node{
+											ui.Icon(lucide.GitBranch, 12, colors.Muted),
+											ui.Text("Subagents:", 11.5, ui.Medium, colors.Muted),
+											core.Each(subagents, func(a protocol.AgentSnapshot) string { return a.ID },
+												func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
+													return ui.Button{
+														TextFunc: func() string { return item().Title + " (" + string(item().Status) + ")" },
+														Variant:  ui.ButtonOutline,
+														Size:     ui.SizeSmall,
+														OnPress:  func() { app.SelectAgent(item().ID) },
+													}
+												}),
+										},
 									}
-									n := matchCount()
-									if n == 0 {
-										return "0 / 0"
-									}
-									idx := app.ChatFindIndex.Get()
-									if idx < 0 || idx >= n {
-										idx = 0
-									}
-									return fmt.Sprintf("%d / %d", idx+1, n)
 								},
-								Style:     core.Style{FontSize: 11.5},
-								StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
-							},
-							ui.IconButton{
-								TestID: "chat-find-prev",
-								Icon:   lucide.ChevronUp,
-								Size:   24,
-								Label:  "Previous match",
-								OnPress: func() {
-									n := matchCount()
-									if n <= 0 {
-										return
-									}
-									app.ChatFindIndex.Update(func(i int) int { return (i - 1 + n) % n })
-								},
-							},
-							ui.IconButton{
-								TestID: "chat-find-next",
-								Icon:   lucide.ChevronDown,
-								Size:   24,
-								Label:  "Next match",
-								OnPress: func() {
-									n := matchCount()
-									if n <= 0 {
-										return
-									}
-									app.ChatFindIndex.Update(func(i int) int { return (i + 1) % n })
-								},
-							},
-							ui.IconButton{
-								TestID:    "chat-find-close",
-								Icon:      lucide.X,
-								Size:      24,
-								LabelFunc: func() string { return locales.ActionClose(cx) },
-								OnPress:   func() { app.PaneFindOpen.Set(false) },
 							},
 						},
 					}
 				},
 			},
-
-			// Child agents link back to their parent and can detach; the parent's subagents live in the composer track.
-			subagentParentCallout(cx, app),
 
 			// Conversation viewport
 			core.View{
@@ -482,9 +551,20 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 									return core.View{
 										Style: core.Style{Gap: 14, Padding: core.Symmetric(16, 16)},
 										Children: []core.Node{
-											core.Each(activeTimeline.Get, func(r protocol.TimelineRow) int64 { return r.Sequence },
-												func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
-													return timelineRowNode(cx, app, item, convState)
+											core.Each(projected.Get, func(e chatview.Entry) string { return e.Key },
+												func(cx *core.Scope, item func() chatview.Entry, _ func() int) core.Node {
+													switch item().Kind {
+													case chatview.EntryToolGroup:
+														return toolGroupNode(cx, app, item, convState, promptRefs)
+													case chatview.EntryTurnSummary:
+														return turnSummaryNode(cx, item, toggleTurn)
+													}
+													row := timelineRowNode(cx, app, func() protocol.TimelineRow { return item().Row }, convState, promptRefs)
+													return core.Show{
+														When: func() bool { return item().Nested },
+														Then: func(cx *core.Scope) core.Node { return nestedRows(cx, row) },
+														Else: func(cx *core.Scope) core.Node { return row },
+													}
 												}),
 											// Working indicator when agent is actively running (hidden while paused on permission/question prompts)
 											core.Show{
@@ -504,6 +584,13 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 								},
 							},
 						},
+					},
+					// Prompt outline rail (wide layouts only, as Paseo's web rail)
+					core.Show{
+						When: func() bool {
+							return app.Chat.OutlineEnabled.Get() && (isCompact == nil || !isCompact()) && len(prompts.Get()) >= 2
+						},
+						Then: func(cx *core.Scope) core.Node { return chatOutlineRail(cx, prompts.Get, jumpToPrompt) },
 					},
 				},
 			},
@@ -564,6 +651,18 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 											core.View{
 												Style: core.Style{Direction: core.Row, Gap: 4, FlexShrink: core.NoShrink},
 												Children: []core.Node{
+													ui.Button{
+														TestID:   "queue-edit",
+														TextFunc: func() string { return locales.QueueEdit(cx) },
+														Icon:     lucide.Pencil,
+														Variant:  ui.ButtonGhost,
+														Size:     ui.SizeSmall,
+														OnPress: func() {
+															if ag := app.SelectedAgent(); ag != nil {
+																app.EditQueuedMessage(ag.ID, q)
+															}
+														},
+													},
 													ui.Button{
 														Text:    "Send now",
 														Variant: ui.ButtonOutline,
@@ -661,9 +760,21 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 					},
 					core.View{
 						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760)},
+						// chat.Composer reports neither its focus nor its arrow keys, so the wrapper follows the focus inside it and binds Up/Down only while it holds the focus over an empty or recalled draft.
+						OnFocusIn:  func() { composerFocused.Set(true) },
+						OnFocusOut: func() { composerFocused.Set(false) },
 						Children: []core.Node{
+							core.Show{
+								When: func() bool { return composerFocused.Get() && recall.Active(app.ComposerDraft.Get()) },
+								Then: func(cx *core.Scope) core.Node {
+									cx.OnKeyWith("up", core.KeyOptions{When: core.KeyAlways}, func() { recallKey(true) })
+									cx.OnKeyWith("down", core.KeyOptions{When: core.KeyAlways}, func() { recallKey(false) })
+									return core.View{}
+								},
+							},
 							chat.Composer{
 								TestID:          "agent-composer",
+								OnPaste:         app.AttachPasted,
 								State:           convState,
 								Draft:           app.ComposerDraft.Get,
 								OnDraftChange:   app.ComposerDraft.Set,
@@ -824,19 +935,29 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol.TimelineRow, conv *chat.ConversationState) core.Node {
+func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol.TimelineRow, conv *chat.ConversationState, promptRefs map[int64]*core.Ref) core.Node {
 	colors := ui.ColorsOf(cx)
 	row := itemFn()
 	switch row.Item.Type {
 	case protocol.TimelineUserMessage:
-		return chat.Message{
+		ref := &core.Ref{}
+		seq := row.Sequence
+		promptRefs[seq] = ref
+		cx.Cleanup(func() {
+			if promptRefs[seq] == ref {
+				delete(promptRefs, seq)
+			}
+		})
+		return core.View{Ref: ref, Children: []core.Node{chat.Message{
 			Outgoing: true,
 			Children: []core.Node{
 				chat.Bubble{
 					Children: []core.Node{
-						core.Text{
-							ContentFunc: func() string { return itemFn().Item.Text },
-							Style:       core.Style{FontSize: 14},
+						// A TextView, not a Text, so the transcript's find reaches prompts; the prompt shows as written.
+						ui.TextView{
+							DocumentFunc: func() textview.Document { return plainDocument(itemFn().Item.Text) },
+							Selectable:   true,
+							Styles:       textview.Styles{textview.PartParagraph: core.Style{FontSize: 14}},
 						},
 						core.Show{
 							When: func() bool { return len(itemFn().Item.Attachments) > 0 },
@@ -866,7 +987,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 					},
 				},
 			},
-		}
+		}}}
 
 	case protocol.TimelineReasoning:
 		return chat.Reasoning{
@@ -892,6 +1013,8 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 					Selectable:    true,
 					RenderDiagram: diagram.RenderDiagram,
 					RenderMath:    formula.RenderMath,
+					OnLinkPress:   func(e textview.LinkPressEvent) { openReplyLink(cx, app, e.URL) },
+					RenderImage:   func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
 				},
 				// Clickable file-path chips extracted from assistant response (opens directly in Editor!)
 				core.Show{
@@ -1415,13 +1538,7 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 										Text: lbl,
 										OnSelect: func() {
 											provOpen.Set(false)
-											app.ComposerProvider.Set(p.Provider)
-											if len(p.Models) > 0 {
-												app.ComposerModel.Set(p.Models[0].ID)
-											}
-											if ag := app.SelectedAgent(); ag != nil {
-												app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Provider: p.Provider})
-											}
+											app.SelectComposerProvider(p.Provider)
 										},
 									}
 								}),
@@ -1453,6 +1570,7 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 											if ag := app.SelectedAgent(); ag != nil {
 												app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Model: m.ID})
 											}
+											app.RememberComposerSelection()
 										},
 									}
 								}),
@@ -1478,6 +1596,7 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 								if ag := app.SelectedAgent(); ag != nil {
 									app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Mode: "default"})
 								}
+								app.RememberComposerSelection()
 							}},
 							ui.MenuItem{Text: "Plan", OnSelect: func() {
 								modeOpen.Set(false)
@@ -1485,6 +1604,7 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 								if ag := app.SelectedAgent(); ag != nil {
 									app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Mode: "plan"})
 								}
+								app.RememberComposerSelection()
 							}},
 							ui.MenuItem{Text: "Full access", OnSelect: func() {
 								modeOpen.Set(false)
@@ -1492,6 +1612,7 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 								if ag := app.SelectedAgent(); ag != nil {
 									app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Mode: "full-access"})
 								}
+								app.RememberComposerSelection()
 							}},
 						},
 					},
@@ -1508,6 +1629,7 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 								if ag := app.SelectedAgent(); ag != nil {
 									app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, ThinkingOption: "off"})
 								}
+								app.RememberComposerSelection()
 							}},
 							ui.MenuItem{Text: "Low", OnSelect: func() {
 								thinkOpen.Set(false)
@@ -1515,6 +1637,7 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 								if ag := app.SelectedAgent(); ag != nil {
 									app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, ThinkingOption: "low"})
 								}
+								app.RememberComposerSelection()
 							}},
 							ui.MenuItem{Text: "Medium", OnSelect: func() {
 								thinkOpen.Set(false)
@@ -1522,6 +1645,7 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 								if ag := app.SelectedAgent(); ag != nil {
 									app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, ThinkingOption: "medium"})
 								}
+								app.RememberComposerSelection()
 							}},
 							ui.MenuItem{Text: "High", OnSelect: func() {
 								thinkOpen.Set(false)
@@ -1529,6 +1653,7 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 								if ag := app.SelectedAgent(); ag != nil {
 									app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, ThinkingOption: "high"})
 								}
+								app.RememberComposerSelection()
 							}},
 						},
 					},

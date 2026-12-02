@@ -778,29 +778,45 @@ gitIssueStartWorktree:
   message: Worktree 作成
 gitChecksSendAgent:
   message: 失敗チェックをエージェントに送信
-gitPRActivity:
-  message: アクティビティ
-gitPRActivityEmpty:
-  message: レビューやコメントはまだありません
-gitPRActivityLoading:
-  message: アクティビティを読み込み中…
-gitPRChecks:
-  message: チェック
-gitPRAddToChat:
-  message: チャットに追加
-gitPRCheckout:
-  message: チェックアウト
-gitPRThreadResolved:
-  message: 解決済み
-gitPRThreadOutdated:
-  message: 古い差分
-gitPRReviewApproved:
-  message: 承認
-gitPRReviewChangesRequested:
-  message: 変更を要求
-gitPRReviewCommented:
-  message: コメント
-workspaceUntrustedBanner:
-  message: "{repository} からの PR #{number} のため、スクリプトはブロックされています。"
-workspaceTrustAction:
-  message: スクリプトを許可
+agentArchivedToast:
+  message: "{title} をアーカイブしました"
+agentNothingToArchive:
+  message: アーカイブするエージェントがありません
+queueEdit:
+  message: 編集
+queueAlreadySending:
+  message: このメッセージはすでに送信中です
+composerAttachmentTooLarge:
+  message: "{name} は {limit} を超えています"
+chatDetailLevelTitle:
+  message: 詳細レベル
+chatDisplayLabel:
+  message: チャットの表示
+chatDisplayDescription:
+  message: チャットに表示するエージェントの作業量
+chatDisplayFull:
+  message: すべて
+chatDisplayCollapseToolCalls:
+  message: ツール呼び出しを折りたたむ
+chatDisplayCollapseTurns:
+  message: ターンを折りたたむ
+chatOutlineTitle:
+  message: チャットのアウトライン
+chatOutlineDescription:
+  message: プロンプト間を移動するためのアウトラインを表示します
+toolGroupThought:
+  message: 思考
+toolGroupEditedFiles:
+  message: "{count}個のファイルを編集"
+toolGroupCommands:
+  message: "{count}個のコマンドを実行"
+toolGroupReadFiles:
+  message: "{count}個のファイルを読み取り"
+toolGroupSearches:
+  message: "{count}回検索"
+toolGroupOtherTools:
+  message: "その他のツールを{count}回使用"
+toolGroupAnd:
+  message: および
+turnSummaryDetails:
+  message: ターンの詳細を表示

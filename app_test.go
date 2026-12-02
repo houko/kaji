@@ -343,7 +343,9 @@ func TestKajiDeepParityVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
-	// 1. Inspect Edit tool call -> Tool Call Details Dialog with real syntax-highlighted Diff!
+	// 1. Inspect Edit tool call -> Tool Call Details Dialog with real syntax-highlighted Diff! The answered turn is folded, so open it first.
+	app.WaitFor("id:turn-summary", 3*time.Second)
+	app.Press("id:turn-summary")
 	app.WaitFor("id:tool-inspect-edit", 3*time.Second)
 	app.Press("id:tool-inspect-edit")
 	app.WaitFor("id:tool-detail-diff", 3*time.Second)
@@ -392,14 +394,14 @@ func TestKajiDeepParityVisualAcceptance(t *testing.T) {
 	app.Press("id:shortcuts-close")
 	app.WaitForGone("id:shortcuts-dialog", 2*time.Second)
 
-	// 7. In-Chat Find Bar (Cmd+F) + Live Match Count
+	// 7. In-Chat Find (Cmd+F): the transcript's find bar highlights and reveals matches
 	app.Press("id:btn-chat-find")
-	app.WaitFor("id:chat-find-bar", 3*time.Second)
+	app.WaitFor("id:chat-find", 3*time.Second)
 	app.Type("id:chat-find-input", "Analysis")
-	app.WaitFor("id:chat-find-count", 3*time.Second)
+	app.Settle()
 	app.Screenshot("33-desktop-chat-find")
 	app.Press("id:chat-find-close")
-	app.WaitForGone("id:chat-find-bar", 2*time.Second)
+	app.WaitForGone("id:chat-find", 2*time.Second)
 
 	// 8. Context Window Breakdown Dialog
 	app.Press("id:btn-context-window-details")
@@ -485,131 +487,102 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.Screenshot("43-desktop-terminal-split")
 }
 
-// fakeGitHubCLI installs a `gh` stand-in on PATH that answers the forge reads the daemon makes with demo pull request data, so PR surfaces render without network access. PR #57 is a fork's: its head repository is forkURL, a local bare repository.
-func fakeGitHubCLI(t *testing.T, forkURL string) {
-	t.Helper()
-	dir := t.TempDir()
-	script := `#!/bin/sh
-case "$1 $2" in
-"pr view")
-  cat <<'JSON'
-{"number":42,"title":"Polish onboarding flow","body":"Tightens spacing on the welcome screen.","state":"OPEN","url":"https://github.com/acme/widgets/pull/42","isDraft":false,"headRefName":"feat/pr-demo","baseRefName":"main","mergeable":"MERGEABLE","author":{"login":"octo-dev"},"statusCheckRollup":[{"name":"build","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/acme/widgets/actions/runs/1"},{"name":"unit-tests","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/acme/widgets/actions/runs/2"},{"name":"lint","status":"IN_PROGRESS","conclusion":"","detailsUrl":"https://github.com/acme/widgets/actions/runs/3"}]}
-JSON
-  ;;
-"pr list")
-  cat <<'JSON'
-[{"number":42,"title":"Polish onboarding flow","body":"","state":"OPEN","url":"https://github.com/acme/widgets/pull/42","isDraft":false,"headRefName":"feat/pr-demo","baseRefName":"main","author":{"login":"octo-dev"},"updatedAt":"2026-11-30T10:00:00Z","statusCheckRollup":[]},{"number":57,"title":"Add dark mode tokens","body":"","state":"OPEN","url":"https://github.com/acme/widgets/pull/57","isDraft":false,"headRefName":"dark-tokens","baseRefName":"main","author":{"login":"fork-contributor"},"updatedAt":"2026-11-29T08:00:00Z","statusCheckRollup":[]}]
-JSON
-  ;;
-"repo view")
-  echo '{"owner":{"login":"acme"},"name":"widgets"}'
-  ;;
-"api graphql")
-  case "$*" in
-  *isCrossRepository*)
-    echo '{"data":{"repository":{"pullRequest":{"number":57,"baseRefName":"main","headRefName":"dark-tokens","isCrossRepository":true,"headRepositoryOwner":{"login":"fork-contributor"},"headRepository":{"sshUrl":"","url":"FORK_URL"}}}}}'
-    ;;
-  *)
-    cat <<'JSON'
-{"data":{"repository":{"pullRequest":{"number":42,"reviewDecision":"CHANGES_REQUESTED","comments":{"nodes":[{"id":"IC_1","url":"https://github.com/acme/widgets/pull/42#issuecomment-1","body":"Thanks! Could you add a screenshot of the new layout?","createdAt":"2026-11-30T11:00:00Z","author":{"login":"design-lead"}}]},"reviews":{"nodes":[{"id":"PRR_1","url":"https://github.com/acme/widgets/pull/42#pullrequestreview-1","body":"Spacing looks good, one nit on the button.","state":"CHANGES_REQUESTED","submittedAt":"2026-11-30T12:00:00Z","author":{"login":"reviewer-a"}}]},"reviewThreads":{"nodes":[{"id":"PRRT_1","isResolved":false,"isOutdated":false,"path":"internal/ui/welcome.go","line":48,"startLine":null,"comments":{"nodes":[{"id":"PRRC_1","url":"https://github.com/acme/widgets/pull/42#discussion_r1","body":"Use the theme spacing token instead of 18.","createdAt":"2026-11-30T12:00:00Z","author":{"login":"reviewer-a"},"pullRequestReview":{"id":"PRR_1"}},{"id":"PRRC_2","url":"https://github.com/acme/widgets/pull/42#discussion_r2","body":"Done in the next commit.","createdAt":"2026-11-30T12:30:00Z","author":{"login":"octo-dev"},"pullRequestReview":{"id":"PRR_2"}}]}}]}}}}}
-JSON
-    ;;
-  esac
-  ;;
-*)
-  echo "unsupported fake gh call: $*" >&2
-  exit 1
-  ;;
-esac
-`
-	script = strings.ReplaceAll(script, "FORK_URL", forkURL)
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-}
-
-func runGitT(t *testing.T, dir string, args ...string) {
-	t.Helper()
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=Kaji", "GIT_AUTHOR_EMAIL=kaji@example.com", "GIT_COMMITTER_NAME=Kaji", "GIT_COMMITTER_EMAIL=kaji@example.com")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git %v: %s (%v)", args, out, err)
-	}
-}
-
-func TestKajiChangeRequestsVisualAcceptance(t *testing.T) {
-	forkDir := filepath.Join(t.TempDir(), "fork-contributor", "widgets.git")
-	fakeGitHubCLI(t, forkDir)
-	app, d := startTestApp(t, 1280, 820)
+func TestKajiChatUXVisualAcceptance(t *testing.T) {
+	app, _ := startTestApp(t, 1280, 820)
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
-
-	// Give the demo repository an origin that serves PR #57's head, as GitHub serves refs/pull/<n>/head.
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
-	if err := cl.Connect(ctx); err != nil {
-		t.Fatal(err)
-	}
-	defer cl.Close()
-	list, err := cl.ListWorkspaces(ctx, false)
-	if err != nil || len(list) == 0 {
-		t.Fatalf("list workspaces: %v %v", list, err)
-	}
-	demoDir := list[0].Cwd
-	originDir := filepath.Join(t.TempDir(), "origin.git")
-	runGitT(t, demoDir, "init", "--bare", "-b", "main", originDir)
-	runGitT(t, demoDir, "init", "--bare", "-b", "main", forkDir)
-	runGitT(t, demoDir, "remote", "add", "origin", originDir)
-	runGitT(t, demoDir, "push", "origin", "main")
-	runGitT(t, demoDir, "push", originDir, "main:refs/pull/57/head")
-	runGitT(t, demoDir, "push", forkDir, "main:refs/heads/dark-tokens")
-
-	// Move the demo checkout onto a feature branch so the daemon looks up its pull request.
-	app.Press("id:tab-git")
-	app.WaitFor("id:pane-git", 3*time.Second)
-	app.Press("id:git-new-branch-btn")
-	app.Type("id:git-new-branch-input", "feat/pr-demo")
+	app.Type("id:agent-composer", "Summarize the README")
 	app.Key("enter")
-	app.WaitFor("text:Polish onboarding flow", 8*time.Second)
+	time.Sleep(3 * time.Second)
 	app.Settle()
-	app.Screenshot("44-desktop-git-pr-card")
 
-	// Pull request activity: per-check rows, a review with its nested thread, and a comment.
-	app.Press("id:btn-git-pr-activity")
-	app.WaitFor("id:git-pr-checks", 3*time.Second)
-	app.WaitFor("id:pr-thread-PRRT_1", 5*time.Second)
-	app.WaitFor("text:Use the theme spacing token instead of 18.", 3*time.Second)
+	// 1. Answered turns fold into summary rows; the outline rail lists the prompts.
+	app.WaitFor("id:turn-summary >> nth=0", 3*time.Second)
+	app.WaitFor("id:chat-outline-rail", 3*time.Second)
+	app.Screenshot("chat-ux/01-chat-timeline")
+	composerText := func() string { return app.Find("id:composer").Text }
+	waitComposer := func(want string) {
+		t.Helper()
+		app.WaitUntil(3*time.Second, func() bool { return composerText() == want })
+		if got := composerText(); got != want {
+			t.Fatalf("composer = %q, want %q", got, want)
+		}
+	}
+
+	// 2. Opening a turn reveals its tool calls beneath it; the outline jumps to a prompt.
+	app.Press("id:turn-summary >> nth=0")
+	app.Press("id:chat-outline-tick >> nth=0")
 	app.Settle()
-	app.Screenshot("46-desktop-git-pr-activity")
-	app.Press("id:btn-pr-thread-attach-PRRT_1")
-	app.Press("id:btn-pr-check-attach-unit-tests")
-	app.Press("id:btn-git-pr-activity")
-	app.WaitForGone("id:git-pr-activity", 3*time.Second)
+	app.Screenshot("chat-ux/02-turn-expanded")
 
-	app.Press("id:git-open-prs-btn")
-	app.WaitFor("id:git-open-prs-drawer", 3*time.Second)
-	app.WaitFor("text:#57 Add dark mode tokens", 5*time.Second)
+	// 3. Find highlights matches in the transcript, prompts included.
+	app.Press("id:btn-chat-find")
+	app.WaitFor("id:chat-find", 3*time.Second)
+	app.Type("id:chat-find-input", "README")
 	app.Settle()
-	app.Screenshot("45-desktop-git-open-prs")
+	app.Screenshot("chat-ux/03-chat-find")
+	app.Press("id:chat-find-close")
+	app.WaitForGone("id:chat-find", 2*time.Second)
 
-	// Checking out a fork's PR creates an untrusted worktree workspace with scripts blocked until allowed.
-	app.Press("id:btn-pr-checkout-57")
-	app.WaitFor("id:untrusted-workspace-banner", 20*time.Second)
-	app.WaitFor("text:fork-contributor/widgets", 3*time.Second)
+	// 4. A message queued behind a running turn can be edited back into the composer.
+	app.Type("id:agent-composer", "Run shell verification with permission")
+	app.Key("enter")
+	app.WaitFor("id:perm-allow-once", 5*time.Second)
+	app.Type("id:agent-composer", "Queued follow-up")
+	app.Key("enter")
+	app.WaitFor("id:agent-queue-drawer", 5*time.Second)
+	app.Screenshot("chat-ux/04-queue")
+	app.Press("id:queue-edit >> nth=0")
+	app.WaitForGone("id:agent-queue-drawer", 5*time.Second)
+	waitComposer("Queued follow-up")
 	app.Settle()
-	app.Screenshot("47-desktop-untrusted-pr-workspace")
-	app.Press("id:btn-trust-workspace")
-	app.WaitForGone("id:untrusted-workspace-banner", 5*time.Second)
+	app.Screenshot("chat-ux/05-queue-edited")
+	app.Press("id:perm-allow-once")
+	app.WaitForGone("id:permission-bar", 8*time.Second)
+	app.Key("enter")
+	time.Sleep(2 * time.Second)
+	app.Settle()
 
-	// The attached thread and check reach the chat composer as context chips.
-	app.Press("id:tab-chat")
-	app.WaitFor("id:pane-chat", 3*time.Second)
-	app.WaitFor("text:internal/ui/welcome.go:48", 3*time.Second)
-	app.WaitFor("text:unit-tests", 3*time.Second)
+	// 5. Up from an empty composer recalls the last prompt sent.
+	waitComposer("")
+	app.Focus("id:composer")
+	app.Key("up")
+	waitComposer("Queued follow-up")
+	app.Settle()
+	app.Screenshot("chat-ux/06-recall")
+	app.Key("down")
+	waitComposer("")
+	app.Settle()
+
+	// 6. Each agent keeps its own draft: a new-agent draft starts empty and the agent's text comes back.
+	app.Type("id:agent-composer", "draft for the demo agent")
+	app.Press("id:btn-new-agent")
+	waitComposer("")
+	app.Settle()
+	app.Screenshot("chat-ux/07-new-agent-draft")
+	app.Press("text:Inspect the demo")
+	app.WaitFor("id:btn-archive-agent", 3*time.Second)
+	waitComposer("draft for the demo agent")
+	app.Settle()
+	app.Screenshot("chat-ux/08-draft-restored")
+
+	// 7. /exit archives the agent and leaves a fresh draft.
+	app.Key("enter")
+	time.Sleep(1500 * time.Millisecond)
+	app.Type("id:agent-composer", "/exit")
+	app.Key("enter")
+	app.WaitForGone("id:btn-archive-agent", 5*time.Second)
+	app.Settle()
+	app.Screenshot("chat-ux/09-agent-archived")
+
+	// 8. Chat display and outline settings.
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-appearance")
+	app.WaitFor("id:settings-chat-display-select", 3*time.Second)
+	app.WaitFor("id:settings-chat-outline-switch", 3*time.Second)
+	app.Screenshot("chat-ux/10-settings-appearance")
 }

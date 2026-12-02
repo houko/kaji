@@ -778,29 +778,45 @@ gitIssueStartWorktree:
   message: 创建 Worktree
 gitChecksSendAgent:
   message: 将失败检查交给智能体修复
-gitPRActivity:
-  message: 动态
-gitPRActivityEmpty:
-  message: 还没有评审或评论
-gitPRActivityLoading:
-  message: 正在加载动态…
-gitPRChecks:
-  message: 检查项
-gitPRAddToChat:
-  message: 添加到对话
-gitPRCheckout:
-  message: 检出
-gitPRThreadResolved:
-  message: 已解决
-gitPRThreadOutdated:
-  message: 已过时
-gitPRReviewApproved:
-  message: 已批准
-gitPRReviewChangesRequested:
-  message: 要求修改
-gitPRReviewCommented:
-  message: 已评论
-workspaceUntrustedBanner:
-  message: "来自 {repository} 的 PR #{number}，脚本已被阻止。"
-workspaceTrustAction:
-  message: 允许运行脚本
+agentArchivedToast:
+  message: "已归档 {title}"
+agentNothingToArchive:
+  message: 没有可归档的智能体
+queueEdit:
+  message: 编辑
+queueAlreadySending:
+  message: 该消息已在发送中
+composerAttachmentTooLarge:
+  message: "{name} 超过 {limit}"
+chatDetailLevelTitle:
+  message: 详细程度
+chatDisplayLabel:
+  message: 聊天显示
+chatDisplayDescription:
+  message: 聊天中显示多少智能体的工作
+chatDisplayFull:
+  message: 完整
+chatDisplayCollapseToolCalls:
+  message: 折叠工具调用
+chatDisplayCollapseTurns:
+  message: 折叠轮次
+chatOutlineTitle:
+  message: 聊天大纲
+chatOutlineDescription:
+  message: 显示用于在提示词之间跳转的大纲
+toolGroupThought:
+  message: 已思考
+toolGroupEditedFiles:
+  message: "编辑了 {count} 个文件"
+toolGroupCommands:
+  message: "运行了 {count} 个命令"
+toolGroupReadFiles:
+  message: "读取了 {count} 个文件"
+toolGroupSearches:
+  message: "搜索了 {count} 次"
+toolGroupOtherTools:
+  message: "使用了 {count} 个其他工具"
+toolGroupAnd:
+  message: 并
+turnSummaryDetails:
+  message: 查看轮次详情
