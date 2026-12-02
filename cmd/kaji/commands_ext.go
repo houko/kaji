@@ -613,6 +613,7 @@ func newSpeechCmd() *cobra.Command {
 			return nil
 		},
 	})
+	cmd.AddCommand(newSpeechModelsCmd(), newSpeechDictateCmd())
 	return cmd
 }
 

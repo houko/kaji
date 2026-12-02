@@ -467,6 +467,11 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		d.sendSessionReply(client, protocol.MsgSpeechSynthesizeResp, sm.RequestID, res, err)
 		return true
 
+	case protocol.MsgDictationStartReq, protocol.MsgDictationChunk, protocol.MsgDictationFinishReq, protocol.MsgDictationCancel,
+		protocol.MsgSpeechLocalModelsListReq, protocol.MsgSpeechLocalModelsDownloadReq, protocol.MsgSpeechLocalModelsDeleteReq,
+		protocol.MsgVoiceAgentEnsureReq:
+		return d.handleSpeechStreamRPC(ctx, client, sm)
+
 	// --- Browser Automation Result from UI WebView ---
 	case protocol.MsgBrowserResultReq:
 		var res protocol.BrowserCommandResult

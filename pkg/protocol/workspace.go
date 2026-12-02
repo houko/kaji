@@ -322,6 +322,10 @@ type SpeechConfig struct {
 	APIKeyEnv   string `json:"apiKeyEnv,omitempty" yaml:"api_key_env,omitempty"`
 	Model       string `json:"model,omitempty" yaml:"model,omitempty"`
 	Voice       string `json:"voice,omitempty" yaml:"voice,omitempty"`
+	Language    string `json:"language,omitempty" yaml:"language,omitempty"`
+	// Per-feature overrides (Paseo features.dictation / features.voiceMode).
+	Dictation *SpeechFeatureConfig `json:"dictation,omitempty" yaml:"dictation,omitempty"`
+	VoiceMode *SpeechFeatureConfig `json:"voiceMode,omitempty" yaml:"voice_mode,omitempty"`
 }
 
 // PairingOffer is encoded into QR codes and kaji://pair links to pair a client with a daemon.

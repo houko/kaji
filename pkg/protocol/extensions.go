@@ -453,12 +453,17 @@ type SpeechStatus struct {
 	TTSProvider string `json:"ttsProvider"` // "openai" | "macos-say" | "none"
 	Model       string `json:"model,omitempty"`
 	Voice       string `json:"voice,omitempty"`
+	// Per-site resolution (dictation / voiceMode) and the local model directory.
+	Dictation      *SpeechSiteStatus `json:"dictation,omitempty"`
+	VoiceMode      *SpeechSiteStatus `json:"voiceMode,omitempty"`
+	LocalModelsDir string            `json:"localModelsDir,omitempty"`
 }
 
 type SpeechTranscribeRequest struct {
 	AudioBase64 string `json:"audioBase64"`
 	MimeType    string `json:"mimeType,omitempty"` // "audio/wav" | "audio/webm"
 	Language    string `json:"language,omitempty"`
+	Site        string `json:"site,omitempty"` // "dictation" (default) | "voiceMode"
 }
 
 type SpeechTranscribeResponse struct {
@@ -469,6 +474,7 @@ type SpeechTranscribeResponse struct {
 type SpeechSynthesizeRequest struct {
 	Text  string `json:"text"`
 	Voice string `json:"voice,omitempty"`
+	Site  string `json:"site,omitempty"` // "voiceMode" (default) | "dictation"
 }
 
 type SpeechSynthesizeResponse struct {
