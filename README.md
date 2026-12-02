@@ -31,7 +31,7 @@ Run, monitor, and orchestrate local and remote AI coding agents (**Claude Code**
   - Real PTY terminal manager (`creack/pty`), Git/worktree service, workspace file explorer, script runner, and a cron/interval scheduler for new-agent schedules and heartbeats that re-prompt an existing agent (time zones, max runs, expiry, per-run workspaces, archive on finish)
   - Metadata generation: one-shot structured LLM calls through the configured providers draft commit messages, pull request text, and first-prompt workspace titles and worktree branch names (Automatic or Manual model list, host-wide and per-project `paseo.json` / `kaji.yaml` instructions)
 - **`pkg/client/`** — Cross-platform Go SDK & WebSocket driver (including `TerminalConn` adapting binary terminal frames to `io.ReadWriteCloser`)
-- **`cmd/kaji/`** — Docker-style CLI (`kaji run`, `kaji ls`, `kaji send`, `kaji stop`, `kaji wait`, `kaji logs`, `kaji daemon run|status|pair|set-password`, `kaji project`, `kaji workspace`, `kaji terminal`, `kaji schedule create|ls|inspect|logs|pause|resume|run-once|update|delete`, `kaji heartbeat`, `kaji provider`, `kaji permit`, `kaji plugin`)
+- **`cmd/kaji/`** — Docker-style CLI (`kaji run [--output-schema]`, `kaji ls`, `kaji send`, `kaji stop`, `kaji wait`, `kaji logs [-f]`, `kaji attach`, `kaji inspect`, `kaji import`, `kaji archive`, `kaji delete`, `kaji agent mode|update|reload|detach`, `kaji daemon run|status|pair|set-password`, `kaji project ls|create|rename|delete`, `kaji workspace ls|create|rename|archive`, `kaji terminal`, `kaji schedule create|ls|inspect|logs|pause|resume|run-once|update|delete`, `kaji heartbeat`, `kaji provider`, `kaji permit ls|allow|deny`, `kaji plugin`); global `-o table|json|yaml`, `-q`, `--no-headers`, and `--host`/`KAJI_HOST` accepting host:port, ws:// URLs or pairing links
 
 ## Development
 
@@ -53,5 +53,5 @@ go tool nsgo check
 
 # Run the standalone daemon / CLI
 go run ./cmd/kaji daemon run
-go run ./cmd/kaji run --provider demo --wait "Summarize this repository"
+go run ./cmd/kaji run --provider demo "Summarize this repository"
 ```

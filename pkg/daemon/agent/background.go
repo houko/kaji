@@ -619,6 +619,7 @@ func (m *Manager) Detach(agentID string) (protocol.AgentSnapshot, error) {
 		la.mu.Unlock()
 		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q is not a subagent", agentID)
 	}
+	prev := la.snap.ParentAgentID
 	la.snap.ParentAgentID = ""
 	saved, err := m.store.SaveAgent(la.snap)
 	if err == nil {
@@ -629,6 +630,10 @@ func (m *Manager) Detach(agentID string) (protocol.AgentSnapshot, error) {
 		return protocol.AgentSnapshot{}, err
 	}
 	m.broadcastUpdate(saved)
+	if parent, ok := m.Get(prev); ok {
+		// Parents render their subagent list from snapshots; nudge subscribers to refresh it.
+		m.broadcastUpdate(parent)
+	}
 	return saved, nil
 }
 

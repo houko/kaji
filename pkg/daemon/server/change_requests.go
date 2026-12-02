@@ -229,6 +229,17 @@ func (d *Daemon) createWorkspaceWorktree(ctx context.Context, repoRoot string, r
 		RefName:        req.RefName,
 		CheckoutSource: req.CheckoutSource,
 	}
+	if strings.TrimSpace(req.WorktreeSlug) != "" {
+		wreq.TargetDir = git.WorktreeDirForSlug(repoRoot, req.WorktreeSlug)
+	}
+	if req.PRNumber > 0 && req.CheckoutSource == nil {
+		// PRNumber fetches the pull/merge request head into a local branch; branch-off then reuses that existing branch for the worktree.
+		prBranch, err := d.git.FetchPullRequestHead(ctx, repoRoot, req.PRNumber, req.BranchName)
+		if err != nil {
+			return protocol.WorktreeCreateResult{}, err
+		}
+		wreq.Branch = prBranch
+	}
 	checkoutBranch := req.WorktreeAction == protocol.WorktreeActionCheckout && req.CheckoutSource == nil
 	if wreq.Branch == "" && req.CheckoutSource == nil && !checkoutBranch {
 		wreq.Branch = git.AutoBranchName(nonEmptyStr(req.Title, req.InitialPrompt))

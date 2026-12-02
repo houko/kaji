@@ -232,6 +232,10 @@ type CreateWorkspaceRequest struct {
 	WorktreeAction string                       `json:"worktreeAction,omitempty"`
 	RefName        string                       `json:"refName,omitempty"`
 	CheckoutSource *ChangeRequestCheckoutSource `json:"checkoutSource,omitempty"`
+	// PRNumber checks out the head of this pull request into the new worktree (requires CreateWorktree).
+	PRNumber int `json:"prNumber,omitempty"`
+	// WorktreeSlug overrides the managed worktree directory slug (requires CreateWorktree).
+	WorktreeSlug string `json:"worktreeSlug,omitempty"`
 }
 
 type CreateWorkspaceResponse struct {
@@ -282,12 +286,20 @@ type UpdateAgentRequest struct {
 	ThinkingOption string `json:"thinkingOption,omitempty"`
 	// ProviderOptions is a patch merged into the agent's provider options; a nil value removes a key.
 	ProviderOptions map[string]any `json:"providerOptions,omitempty"`
+	// Labels are merged into the agent's existing labels; an empty value removes that key.
+	Labels map[string]string `json:"labels,omitempty"`
 }
 
 type PermissionResponseRequest struct {
 	AgentID      string             `json:"agentId"`
 	PermissionID string             `json:"permissionId"`
 	Decision     PermissionDecision `json:"decision"`
+	// Message is the denial reason relayed to the provider when Decision is deny.
+	Message string `json:"message,omitempty"`
+	// UpdatedInput replaces the tool input when Decision allows the call.
+	UpdatedInput map[string]any `json:"updatedInput,omitempty"`
+	// Interrupt stops the agent's running turn after a denial.
+	Interrupt bool `json:"interrupt,omitempty"`
 }
 
 // FetchTimelineRequest reads one bounded page. Without Direction it is the original forward read after AfterSequence; with it, Cursor positions a tail, before or after page (see timeline_sync.go).
