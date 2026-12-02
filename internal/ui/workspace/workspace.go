@@ -451,7 +451,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 					core.Show{
 						When: func() bool {
 							ws := app.SelectedWorkspace()
-							return ws != nil && ws.Archived
+							return ws != nil && ws.Archived && !recoveryNeedsBanner(app.SelectedWorkspaceRecovery())
 						},
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
@@ -495,6 +495,10 @@ func (v View) Render(cx *core.Scope) core.Node {
 							}
 						},
 					},
+
+					// Worktree recovery (removed or deleted worktree) and setup status banners
+					recoveryBanner(cx, app),
+					setupBanner(cx, app),
 
 					// Multi-Workspace Tab Strip (desktop, shown when 2+ workspaces are open)
 					core.Show{

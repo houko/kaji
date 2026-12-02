@@ -778,3 +778,39 @@ gitIssueStartWorktree:
   message: Worktree 作成
 gitChecksSendAgent:
   message: 失敗チェックをエージェントに送信
+setupTitle:
+  message: Worktree セットアップ
+setupStatusRunning:
+  message: 実行中
+setupStatusCompleted:
+  message: 完了
+setupStatusFailed:
+  message: 失敗
+setupStatusBlocked:
+  message: 承認待ち
+setupBannerRunning:
+  message: この Worktree をセットアップしています…
+setupBannerFailed:
+  message: Worktree のセットアップに失敗しました。
+setupBannerBlocked:
+  message: このリポジトリのセットアップコマンドは承認後にのみ実行されます。
+setupDetails:
+  message: 詳細
+setupRun:
+  message: セットアップを実行
+setupRunAgain:
+  message: 再実行
+setupPendingCommands:
+  message: 承認するコマンド
+recoveryWorktreeMissing:
+  message: このワークスペースの Worktree フォルダが見つかりません。
+recoveryArchivedWorktreeRemoved:
+  message: このワークスペースはアーカイブ済みで、Worktree は削除されています。
+recoveryRestoreWorktree:
+  message: Worktree を復元
+recoveryDirectoryMissing:
+  message: ワークスペースのフォルダが存在しません。
+recoveryProjectMissing:
+  message: このワークスペースのプロジェクトは存在しません。
+recoverySourceMissing:
+  message: 元のリポジトリが見つからないため、Worktree を復元できません。
