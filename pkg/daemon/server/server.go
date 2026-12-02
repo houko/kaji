@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -48,8 +49,12 @@ type Options struct {
 	ListenAddr     string // overrides config.yaml if non-empty
 	DesktopManaged bool
 	WebUIHandler   http.Handler // optional embedded web client handler
-	// ChangeRequestPollInterval overrides the 20s PR polling interval (tests).
-	ChangeRequestPollInterval time.Duration
+	// OnLifecycle receives restart/shutdown requests after the daemon has closed itself; nil means restart RPCs are refused and shutdown only closes the daemon.
+	OnLifecycle func(LifecycleIntent)
+	// Embedded marks a daemon hosted inside another process (the desktop app) rather than its own `kaji daemon run` process.
+	Embedded bool
+	// WorkerBinary is the kaji CLI executable used for detached PTY workers; empty falls back to the current executable when it is the kaji CLI.
+	WorkerBinary string
 }
 
 // Daemon is the full Paseo-compatible local/remote agent orchestration server.
@@ -93,6 +98,11 @@ type Daemon struct {
 	unsubAg   func()
 	startedAt time.Time
 	closed    bool
+
+	log     *slog.Logger
+	logFile *config.LogFile
+	// lifecycleOnce makes the first restart/shutdown request the only one acted on.
+	lifecycleOnce sync.Once
 }
 
 type pendingFileUpload struct {
@@ -151,6 +161,8 @@ func Start(opts Options) (*Daemon, error) {
 		clients:        make(map[string]*wsClient),
 		startedAt:      time.Now().UTC(),
 	}
+	d.openLog()
+	d.logger().Info("daemon starting", "version", Version, "pid", os.Getpid(), "home", cfgMgr.HomeDir(), "desktopManaged", opts.DesktopManaged)
 	d.plugins.SeedBuiltins()
 	d.plugins.SyncProviders(d.providers, cfgMgr.Config())
 	d.usage.SetPluginFilter(d.plugins.IsEnabled)
@@ -162,6 +174,7 @@ func Start(opts Options) (*Daemon, error) {
 	am, err := agent.NewManager(st, d.providers)
 	if err != nil {
 		_ = st.Close()
+		d.closeLog()
 		return nil, err
 	}
 	d.agents = am
@@ -171,7 +184,11 @@ func Start(opts Options) (*Daemon, error) {
 	d.terminals = terminal.NewManager(func(info protocol.TerminalInfo) {
 		d.broadcastSessionEvent(protocol.MsgTerminalUpdateEvent, info)
 	})
-	if workerBin := resolvePTYWorkerBinary(); workerBin != "" {
+	workerBin := opts.WorkerBinary
+	if workerBin == "" {
+		workerBin = resolvePTYWorkerBinary()
+	}
+	if workerBin != "" {
 		d.terminals.SetWorkerLauncher(workerBin, []string{"_pty-worker"}, cfgMgr.HomeDir())
 		d.terminals.RestoreDetached()
 	}
@@ -184,6 +201,7 @@ func Start(opts Options) (*Daemon, error) {
 	})
 	if err != nil {
 		_ = st.Close()
+		d.closeLog()
 		return nil, err
 	}
 	d.schedules = sched
@@ -241,6 +259,7 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
+		d.logger().Error("daemon listen failed", "addr", addr, "err", err)
 		d.Close()
 		return nil, fmt.Errorf("listen %s: %w", addr, err)
 	}
@@ -273,11 +292,13 @@ func Start(opts Options) (*Daemon, error) {
 		Version:        Version,
 		DesktopManaged: opts.DesktopManaged,
 		StartedAt:      d.startedAt,
+		Embedded:       opts.Embedded,
 	})
 
 	go func() {
 		_ = d.httpServer.Serve(ln)
 	}()
+	d.logger().Info("daemon listening", "addr", d.listenAddr, "serverId", cfgMgr.ServerID())
 	return d, nil
 }
 
@@ -348,11 +369,13 @@ func (d *Daemon) Close() {
 		cancel()
 	}
 	if d.cfgMgr != nil {
-		d.cfgMgr.ClearPID()
+		d.cfgMgr.ClearPIDIfOwned(os.Getpid(), d.startedAt)
 	}
 	if d.store != nil {
 		_ = d.store.Close()
 	}
+	d.logger().Info("daemon stopped")
+	d.closeLog()
 }
 
 func (d *Daemon) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -603,17 +626,19 @@ func (d *Daemon) sendServerInfo(client *wsClient) {
 		Generation:   d.store.Generation(),
 		RelayEnabled: cfg.RelayEnabled,
 		Features: protocol.ServerFeatures{
-			OwnedSubscriptions: true,
-			DirectorySync:      true,
-			WorkspaceLabels:    true,
-			Worktrees:          true,
-			TerminalBinary:     true,
-			FileTransfer:       true,
-			Schedules:          true,
-			Plugins:            true,
-			Voice:              true,
-			RelayE2EE:          true,
-			MCPTools:           true,
+			OwnedSubscriptions:      true,
+			DirectorySync:           true,
+			WorkspaceLabels:         true,
+			Worktrees:               true,
+			TerminalBinary:          true,
+			FileTransfer:            true,
+			Schedules:               true,
+			Plugins:                 true,
+			Voice:                   true,
+			RelayE2EE:               true,
+			MCPTools:                true,
+			DaemonLifecycle:         true,
+			TerminalsSurviveRestart: d.terminals.SurvivesRestart(),
 		},
 	})
 	env, _ := json.Marshal(protocol.Envelope{
@@ -631,6 +656,7 @@ func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data
 	if err != nil {
 		sm.Type = protocol.MsgRPCError
 		sm.Error = err.Error()
+		d.logger().Warn("rpc failed", "response", respType, "err", err)
 	} else if data != nil {
 		raw, merr := protocol.MarshalSessionPayload(data)
 		if merr != nil {
@@ -1550,13 +1576,17 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	// --- Daemon Config & Pairing ---
 	case protocol.MsgDaemonStatusReq:
 		d.sendSessionReply(client, protocol.MsgDaemonStatusResp, sm.RequestID, map[string]any{
-			"serverId":   d.cfgMgr.ServerID(),
-			"version":    Version,
-			"listenAddr": d.listenAddr,
-			"homeDir":    d.cfgMgr.HomeDir(),
-			"uptimeSec":  int(time.Since(d.startedAt).Seconds()),
-			"agents":     len(d.agents.List("", false)),
-			"terminals":  len(d.terminals.List("")),
+			"serverId":       d.cfgMgr.ServerID(),
+			"version":        Version,
+			"listenAddr":     d.listenAddr,
+			"homeDir":        d.cfgMgr.HomeDir(),
+			"uptimeSec":      int(time.Since(d.startedAt).Seconds()),
+			"agents":         len(d.agents.List("", false)),
+			"terminals":      len(d.terminals.List("")),
+			"pid":            os.Getpid(),
+			"startedAt":      d.startedAt,
+			"desktopManaged": d.opts.DesktopManaged,
+			"logPath":        d.cfgMgr.LogPath(),
 		}, nil)
 
 	case protocol.MsgDaemonConfigGetReq:
@@ -1605,7 +1635,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgImportSessionResp, sm.RequestID, ag, err)
 
 	default:
-		if !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) {
+		if d.handleLifecycleSessionRPC(ctx, client, sm) {
+			return
+		}
+		if !d.handleExtendedSessionRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}

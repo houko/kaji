@@ -778,23 +778,77 @@ gitIssueStartWorktree:
   message: 创建 Worktree
 gitChecksSendAgent:
   message: 将失败检查交给智能体修复
-hostMethodPairing:
-  message: "配对链接"
-hostMethodSSH:
-  message: "SSH"
-hostSSHTarget:
-  message: "SSH 主机"
-hostSSHPort:
-  message: "SSH 端口"
-hostDaemonPort:
-  message: "守护进程端口"
-hostOtherHosts:
-  message: "其他主机"
-devicesTitle:
-  message: "已连接设备"
-devicesThisDevice:
-  message: "本设备"
-devicesDisconnect:
-  message: "断开"
-devicesConnectedFor:
-  message: "{transport} · 已连接 {duration}"
+daemonStatus:
+  message: "状态"
+daemonRunning:
+  message: "运行中 · PID {pid}"
+daemonStopped:
+  message: "已停止"
+daemonModeEmbedded:
+  message: "在应用内运行"
+daemonModeManaged:
+  message: "由应用管理"
+daemonModeExternal:
+  message: "在应用外启动"
+daemonModeRemote:
+  message: "远程主机"
+daemonRestart:
+  message: "重启"
+daemonRestarting:
+  message: "正在重启…"
+daemonStop:
+  message: "停止"
+daemonStart:
+  message: "启动"
+daemonKeepRunning:
+  message: "退出后保持运行"
+daemonKeepRunningDetail:
+  message: "关闭 Kaji 后智能体继续工作"
+daemonManageBuiltIn:
+  message: "管理内置守护进程"
+daemonManageBuiltInDetail:
+  message: "下次启动时生效"
+daemonLogs:
+  message: "日志"
+daemonViewLogs:
+  message: "查看日志"
+daemonLogsTitle:
+  message: "守护进程日志"
+daemonLogsEmpty:
+  message: "暂无日志"
+daemonLogsRefresh:
+  message: "刷新"
+daemonLogsCopy:
+  message: "复制"
+daemonLogsCopied:
+  message: "日志已复制"
+diagnosticsOpen:
+  message: "打开"
+diagnosticsCopyDaemon:
+  message: "复制守护进程报告"
+diagnosticsDaemonCopied:
+  message: "守护进程报告已复制"
+cliToolTitle:
+  message: "命令行工具"
+cliInstalledAt:
+  message: "已安装到 {path}"
+cliNotInstalled:
+  message: "未安装"
+cliUnavailable:
+  message: "此版本未包含"
+cliInstall:
+  message: "安装"
+cliUninstall:
+  message: "卸载"
+cliInstalledToast:
+  message: "已安装 kaji 命令"
+cliShellUpdated:
+  message: "已将 ~/.local/bin 添加到 {file}"
+updateMode:
+  message: "更新方式"
+updateModeAutomatic:
+  message: "自动"
+updateModeNotify:
+  message: "仅提醒"
+updateModeOff:
+  message: "关闭"

@@ -778,23 +778,77 @@ gitIssueStartWorktree:
   message: Worktree 作成
 gitChecksSendAgent:
   message: 失敗チェックをエージェントに送信
-hostMethodPairing:
-  message: "ペアリングリンク"
-hostMethodSSH:
-  message: "SSH"
-hostSSHTarget:
-  message: "SSH ホスト"
-hostSSHPort:
-  message: "SSH ポート"
-hostDaemonPort:
-  message: "デーモンポート"
-hostOtherHosts:
-  message: "ほかのホスト"
-devicesTitle:
-  message: "接続中のデバイス"
-devicesThisDevice:
-  message: "このデバイス"
-devicesDisconnect:
-  message: "切断"
-devicesConnectedFor:
-  message: "{transport} · 接続 {duration}"
+daemonStatus:
+  message: "状態"
+daemonRunning:
+  message: "実行中 · PID {pid}"
+daemonStopped:
+  message: "停止中"
+daemonModeEmbedded:
+  message: "アプリ内で実行"
+daemonModeManaged:
+  message: "アプリが管理"
+daemonModeExternal:
+  message: "アプリ外で起動"
+daemonModeRemote:
+  message: "リモートホスト"
+daemonRestart:
+  message: "再起動"
+daemonRestarting:
+  message: "再起動中…"
+daemonStop:
+  message: "停止"
+daemonStart:
+  message: "起動"
+daemonKeepRunning:
+  message: "終了後も実行を続ける"
+daemonKeepRunningDetail:
+  message: "Kaji を閉じてもエージェントが動き続けます"
+daemonManageBuiltIn:
+  message: "内蔵デーモンを管理"
+daemonManageBuiltInDetail:
+  message: "次回起動時に適用"
+daemonLogs:
+  message: "ログ"
+daemonViewLogs:
+  message: "ログを表示"
+daemonLogsTitle:
+  message: "デーモンログ"
+daemonLogsEmpty:
+  message: "ログはまだありません"
+daemonLogsRefresh:
+  message: "更新"
+daemonLogsCopy:
+  message: "コピー"
+daemonLogsCopied:
+  message: "ログをコピーしました"
+diagnosticsOpen:
+  message: "開く"
+diagnosticsCopyDaemon:
+  message: "デーモンレポートをコピー"
+diagnosticsDaemonCopied:
+  message: "デーモンレポートをコピーしました"
+cliToolTitle:
+  message: "コマンドラインツール"
+cliInstalledAt:
+  message: "{path} にインストール済み"
+cliNotInstalled:
+  message: "未インストール"
+cliUnavailable:
+  message: "このビルドには含まれていません"
+cliInstall:
+  message: "インストール"
+cliUninstall:
+  message: "アンインストール"
+cliInstalledToast:
+  message: "kaji コマンドをインストールしました"
+cliShellUpdated:
+  message: "{file} に ~/.local/bin を追加しました"
+updateMode:
+  message: "更新モード"
+updateModeAutomatic:
+  message: "自動"
+updateModeNotify:
+  message: "通知のみ"
+updateModeOff:
+  message: "オフ"

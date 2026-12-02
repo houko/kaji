@@ -1,0 +1,277 @@
+package screens
+
+import (
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/nsgo-dev/nsgo/updater"
+	"github.com/yldm/kaji/internal/localdaemon"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/locales"
+)
+
+// settingsDaemonSection shows the connected daemon and Paseo's desktop daemon controls: status, restart, stop/start, keep-running-after-quit, built-in daemon management, logs and diagnostics.
+func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
+	lc := app.Lifecycle
+	cx.Effect(func() {
+		_ = app.ServerInfo.Get()
+		cx.Untrack(app.RefreshDaemonStatus)
+	})
+	desktop := localdaemon.Supported()
+	isLocal := func() bool { return app.ActiveHostID.Get() == "local" }
+	statusText := func() string {
+		if lc.Mode.Get() == "stopped" {
+			return locales.DaemonStopped(cx)
+		}
+		st := lc.Status.Get()
+		if st == nil {
+			return "—"
+		}
+		running := locales.DaemonRunning(cx, fmt.Sprint(st["pid"]))
+		mode := ""
+		switch {
+		case !isLocal():
+			mode = locales.DaemonModeRemote(cx)
+		case lc.Mode.Get() == string(localdaemon.ModeEmbedded):
+			mode = locales.DaemonModeEmbedded(cx)
+		case lc.Mode.Get() == string(localdaemon.ModeManaged):
+			mode = locales.DaemonModeManaged(cx)
+		case lc.Mode.Get() == string(localdaemon.ModeExternal):
+			mode = locales.DaemonModeExternal(cx)
+		}
+		if mode == "" {
+			return running
+		}
+		return running + " · " + mode
+	}
+	stopped := func() bool { return lc.Mode.Get() == "stopped" }
+	busy := func() bool { return lc.Busy.Get() != "" }
+
+	rows := []core.Node{
+		ui.FormRow{
+			Title: "Server ID",
+			Value: func() string { return app.ServerInfo.Get().ServerID },
+		},
+		ui.FormRow{
+			Title: "Daemon version",
+			Value: func() string { return app.ServerInfo.Get().Version },
+		},
+		ui.FormRow{
+			Title: "Host machine",
+			Value: func() string {
+				info := app.ServerInfo.Get()
+				if info.Hostname == "" {
+					return "—"
+				}
+				return fmt.Sprintf("%s (%s/%s)", info.Hostname, info.OS, info.Arch)
+			},
+		},
+		ui.FormRow{
+			TitleFunc: func() string { return locales.DaemonStatus(cx) },
+			Value:     statusText,
+			TestID:    "settings-daemon-status",
+			Control: core.View{
+				Style: core.Style{Direction: core.Row, Gap: 6},
+				Children: []core.Node{
+					core.Show{
+						When: func() bool { return !stopped() },
+						Then: func(cx *core.Scope) core.Node {
+							return ui.Button{
+								TestID: "settings-daemon-restart",
+								TextFunc: func() string {
+									if lc.Busy.Get() == "restart" {
+										return locales.DaemonRestarting(cx)
+									}
+									return locales.DaemonRestart(cx)
+								},
+								Icon:     lucide.RotateCw,
+								Variant:  ui.ButtonOutline,
+								Size:     ui.SizeSmall,
+								Disabled: func() bool { return busy() || app.ConnStatus.Get() != "connected" },
+								OnPress:  app.RestartDaemon,
+							}
+						},
+					},
+					core.Show{
+						When: func() bool {
+							switch lc.Mode.Get() {
+							case string(localdaemon.ModeEmbedded), string(localdaemon.ModeManaged), "stopped":
+								return desktop && isLocal()
+							}
+							return false
+						},
+						Then: func(cx *core.Scope) core.Node {
+							return ui.Button{
+								TestID: "settings-daemon-stop-start",
+								TextFunc: func() string {
+									if stopped() {
+										return locales.DaemonStart(cx)
+									}
+									return locales.DaemonStop(cx)
+								},
+								Variant:  ui.ButtonOutline,
+								Size:     ui.SizeSmall,
+								Disabled: busy,
+								OnPress: func() {
+									if stopped() {
+										app.StartLocalDaemon()
+									} else {
+										app.StopLocalDaemon()
+									}
+								},
+							}
+						},
+					},
+				},
+			},
+		},
+	}
+	if desktop {
+		rows = append(rows,
+			ui.FormRow{
+				TitleFunc:  func() string { return locales.DaemonKeepRunning(cx) },
+				DetailFunc: func() string { return locales.DaemonKeepRunningDetail(cx) },
+				Control: ui.Switch{
+					TestID:   "settings-daemon-keep-running",
+					Checked:  lc.KeepRunning.Get,
+					OnChange: app.SetKeepDaemonRunning,
+					Disabled: func() bool { return !localdaemon.ManagedSupported() || !lc.ManageBuiltIn.Get() },
+				},
+			},
+			ui.FormRow{
+				TitleFunc:  func() string { return locales.DaemonManageBuiltIn(cx) },
+				DetailFunc: func() string { return locales.DaemonManageBuiltInDetail(cx) },
+				Control: ui.Switch{
+					TestID:   "settings-daemon-manage",
+					Checked:  lc.ManageBuiltIn.Get,
+					OnChange: app.SetManageBuiltInDaemon,
+				},
+			},
+		)
+	}
+	rows = append(rows,
+		ui.FormRow{
+			TitleFunc: func() string { return locales.DaemonLogs(cx) },
+			Control: ui.Button{
+				TestID:   "settings-daemon-logs",
+				TextFunc: func() string { return locales.DaemonViewLogs(cx) },
+				Icon:     lucide.ScrollText,
+				Variant:  ui.ButtonOutline,
+				Size:     ui.SizeSmall,
+				Disabled: func() bool { return app.ConnStatus.Get() != "connected" },
+				OnPress: func() {
+					lc.LogsOpen.Set(true)
+					app.LoadDaemonLogs()
+				},
+			},
+		},
+		ui.FormRow{
+			TitleFunc: func() string { return locales.DiagnosticsTitle(cx) },
+			Control: ui.Button{
+				TestID:   "settings-open-diagnostics",
+				TextFunc: func() string { return locales.DiagnosticsOpen(cx) },
+				Icon:     lucide.Activity,
+				Variant:  ui.ButtonOutline,
+				Size:     ui.SizeSmall,
+				OnPress:  func() { app.DiagnosticsOpen.Set(true) },
+			},
+		},
+	)
+	return ui.FormSection{Title: "Daemon", Children: rows}
+}
+
+// cliToolRow installs the bundled kaji CLI into ~/.local/bin, as Paseo's desktop "Install CLI" integration does.
+func cliToolRow(cx *core.Scope, app *state.AppState) core.Node {
+	lc := app.Lifecycle
+	app.RefreshCLIStatus()
+	return ui.FormRow{
+		TitleFunc: func() string { return locales.CliToolTitle(cx) },
+		TestID:    "settings-cli-row",
+		DetailFunc: func() string {
+			st := lc.CLI.Get()
+			switch {
+			case !st.Available:
+				return locales.CliUnavailable(cx)
+			case st.Installed:
+				return locales.CliInstalledAt(cx, tildePath(st.Target))
+			default:
+				return locales.CliNotInstalled(cx)
+			}
+		},
+		Control: ui.Button{
+			TestID: "settings-cli-install",
+			TextFunc: func() string {
+				if lc.CLI.Get().Owned {
+					return locales.CliUninstall(cx)
+				}
+				return locales.CliInstall(cx)
+			},
+			Icon:     lucide.Terminal,
+			Variant:  ui.ButtonOutline,
+			Size:     ui.SizeSmall,
+			Disabled: func() bool { return !lc.CLI.Get().Available },
+			OnPress: func() {
+				if lc.CLI.GetUntracked().Owned {
+					app.UninstallCLI()
+					return
+				}
+				app.InstallCLI(func(st state.CLIStatus) {
+					app.NotifyInfo(locales.CliInstalledToast(cx))
+					if st.ShellUpdated {
+						app.NotifyInfo(locales.CliShellUpdated(cx, tildePath(st.RCFile)))
+					}
+				})
+			},
+		},
+	}
+}
+
+// updateModeRow maps Paseo's automatic / notify / off update modes onto the NSGo updater's automatic checks and downloads.
+func updateModeRow(cx *core.Scope) core.Node {
+	selfUpdating := func() bool {
+		m := updater.CapabilityOf(cx).Managed
+		return m == updater.ManagedSelf || m == updater.ManagedPage
+	}
+	current := func() string {
+		st := updater.Status(cx)
+		switch {
+		case !st.AutomaticChecks:
+			return "off"
+		case st.AutomaticDownloads:
+			return "automatic"
+		default:
+			return "notify"
+		}
+	}
+	return ui.FormRow{
+		TitleFunc: func() string { return locales.UpdateMode(cx) },
+		Disabled:  func() bool { return !selfUpdating() },
+		Control: ui.Select[string]{
+			TestID:   "settings-update-mode",
+			Value:    current,
+			Disabled: func() bool { return !selfUpdating() },
+			OnChange: func(v string) {
+				updater.SetAutomaticChecks(cx, v != "off")
+				updater.SetAutomaticDownloads(cx, v == "automatic")
+			},
+			Options: []ui.Option[string]{
+				{Value: "automatic", Label: locales.UpdateModeAutomatic(cx)},
+				{Value: "notify", Label: locales.UpdateModeNotify(cx)},
+				{Value: "off", Label: locales.UpdateModeOff(cx)},
+			},
+		},
+	}
+}
+
+// tildePath shortens a path under the home directory to ~/..., keeping the account name off the settings screen.
+func tildePath(p string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" || !strings.HasPrefix(p, home+string(os.PathSeparator)) {
+		return p
+	}
+	return "~" + p[len(home):]
+}

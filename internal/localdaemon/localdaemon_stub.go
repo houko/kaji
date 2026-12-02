@@ -2,15 +2,48 @@
 
 package localdaemon
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
+
+// Mode says how the app runs the local daemon.
+type Mode string
+
+const (
+	ModeEmbedded Mode = "embedded"
+	ModeManaged  Mode = "managed"
+	ModeExternal Mode = "external"
+)
+
+// LaunchOptions configures Launch.
+type LaunchOptions struct {
+	Home          string
+	Listen        string
+	PreferManaged bool
+	AppVersion    string
+	StartTimeout  time.Duration
+}
+
+func Launch(LaunchOptions) (*Handle, error) { return nil, errUnsupported }
 
 type Handle struct{}
 
-func Start(homeDir, listenAddr string) (*Handle, error) {
-	return nil, errors.New("embedded local daemon is only available on desktop targets")
+var errUnsupported = errors.New("embedded local daemon is only available on desktop targets")
+
+func Start(homeDir, listenAddr string) (*Handle, error) { return nil, errUnsupported }
+
+func StartManaged(homeDir, listenAddr string, timeout time.Duration) (*Handle, error) {
+	return nil, errUnsupported
 }
 
-func (h *Handle) WSURL() string { return "" }
-func (h *Handle) Addr() string  { return "" }
-func (h *Handle) Close()        {}
-func Supported() bool           { return false }
+func BundledCLI() string              { return "" }
+func (h *Handle) Mode() Mode          { return "" }
+func (h *Handle) PID() int            { return 0 }
+func (h *Handle) WSURL() string       { return "" }
+func (h *Handle) Addr() string        { return "" }
+func (h *Handle) SetKeepRunning(bool) {}
+func (h *Handle) Close()              {}
+func (h *Handle) Stop() error         { return nil }
+func Supported() bool                 { return false }
+func ManagedSupported() bool          { return false }

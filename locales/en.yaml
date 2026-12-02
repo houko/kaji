@@ -780,23 +780,77 @@ gitIssueStartWorktree:
   message: Start Worktree
 gitChecksSendAgent:
   message: Send Failing Checks to Agent
-hostMethodPairing:
-  message: "Pairing link"
-hostMethodSSH:
-  message: "SSH"
-hostSSHTarget:
-  message: "SSH host"
-hostSSHPort:
-  message: "SSH port"
-hostDaemonPort:
-  message: "Daemon port"
-hostOtherHosts:
-  message: "Other hosts"
-devicesTitle:
-  message: "Connected devices"
-devicesThisDevice:
-  message: "This device"
-devicesDisconnect:
-  message: "Disconnect"
-devicesConnectedFor:
-  message: "{transport} · connected {duration}"
+daemonStatus:
+  message: "Status"
+daemonRunning:
+  message: "Running · PID {pid}"
+daemonStopped:
+  message: "Stopped"
+daemonModeEmbedded:
+  message: "In the app"
+daemonModeManaged:
+  message: "Managed by the app"
+daemonModeExternal:
+  message: "Started outside the app"
+daemonModeRemote:
+  message: "Remote host"
+daemonRestart:
+  message: "Restart"
+daemonRestarting:
+  message: "Restarting…"
+daemonStop:
+  message: "Stop"
+daemonStart:
+  message: "Start"
+daemonKeepRunning:
+  message: "Keep running after quit"
+daemonKeepRunningDetail:
+  message: "Agents keep working when Kaji is closed"
+daemonManageBuiltIn:
+  message: "Manage built-in daemon"
+daemonManageBuiltInDetail:
+  message: "Applies at next launch"
+daemonLogs:
+  message: "Logs"
+daemonViewLogs:
+  message: "View logs"
+daemonLogsTitle:
+  message: "Daemon logs"
+daemonLogsEmpty:
+  message: "No log lines yet"
+daemonLogsRefresh:
+  message: "Refresh"
+daemonLogsCopy:
+  message: "Copy"
+daemonLogsCopied:
+  message: "Logs copied"
+diagnosticsOpen:
+  message: "Open"
+diagnosticsCopyDaemon:
+  message: "Copy daemon report"
+diagnosticsDaemonCopied:
+  message: "Daemon report copied"
+cliToolTitle:
+  message: "Command-line tool"
+cliInstalledAt:
+  message: "Installed at {path}"
+cliNotInstalled:
+  message: "Not installed"
+cliUnavailable:
+  message: "Not included in this build"
+cliInstall:
+  message: "Install"
+cliUninstall:
+  message: "Uninstall"
+cliInstalledToast:
+  message: "kaji command installed"
+cliShellUpdated:
+  message: "Added ~/.local/bin to {file}"
+updateMode:
+  message: "Update mode"
+updateModeAutomatic:
+  message: "Automatic"
+updateModeNotify:
+  message: "Notify only"
+updateModeOff:
+  message: "Off"

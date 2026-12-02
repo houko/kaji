@@ -21,6 +21,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yldm/kaji/pkg/client"
 	"github.com/yldm/kaji/pkg/daemon/config"
+	"github.com/yldm/kaji/pkg/daemon/control"
 	"github.com/yldm/kaji/pkg/daemon/terminal"
 	"github.com/yldm/kaji/pkg/protocol"
 	"github.com/yldm/kaji/pkg/relay"
@@ -416,7 +417,7 @@ func newHubCmd() *cobra.Command {
 
 func newOnboardCmd() *cobra.Command {
 	var listen string
-	var enableRelay bool
+	var enableRelay, startDaemon bool
 	cmd := &cobra.Command{
 		Use:   "onboard",
 		Short: "Configure Kaji daemon settings and display pairing link",
@@ -436,11 +437,25 @@ func newOnboardCmd() *cobra.Command {
 			}
 			offer := mgr.PairingOffer(saved.ListenAddr)
 			link, _ := relay.EncodePairingURL(offer)
-			printOutput(map[string]any{"config": saved, "pairingUrl": link}, func() {
+			out := map[string]any{"config": saved, "pairingUrl": link}
+			var started *control.StartResult
+			if startDaemon {
+				exe, err := os.Executable()
+				if err != nil {
+					return err
+				}
+				res, err := control.Start(control.StartOptions{Home: mgr.HomeDir(), Binary: exe})
+				if err != nil {
+					return err
+				}
+				started = &res
+				out["daemon"] = map[string]any{"spawned": res.Spawned, "pid": res.Instance.PID, "logPath": res.LogPath}
+			}
+			printOutput(out, func() {
 				fmt.Printf("Kaji configured at %s\n", mgr.HomeDir())
 				fmt.Printf("Listen: %s · Relay enabled: %v\n", saved.ListenAddr, saved.RelayEnabled)
-				if qr, err := terminalQR(link); err == nil {
-					fmt.Print(qr)
+				if started != nil {
+					fmt.Printf("Daemon running: PID %d (logs: %s)\n", started.Instance.PID, started.LogPath)
 				}
 				fmt.Printf("Pairing URL:\n%s\n", link)
 			})
@@ -449,6 +464,7 @@ func newOnboardCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&listen, "listen", "", "Daemon listen address")
 	cmd.Flags().BoolVar(&enableRelay, "relay", true, "Enable Noise NK encrypted relay")
+	cmd.Flags().BoolVar(&startDaemon, "start", true, "Start the daemon in the background when it is not running")
 	return cmd
 }
 

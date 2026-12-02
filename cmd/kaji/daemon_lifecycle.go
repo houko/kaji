@@ -1,0 +1,613 @@
+//go:build !js
+
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"reflect"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/yldm/kaji/pkg/client"
+	"github.com/yldm/kaji/pkg/daemon/config"
+	"github.com/yldm/kaji/pkg/daemon/control"
+	"github.com/yldm/kaji/pkg/daemon/server"
+	"github.com/yldm/kaji/pkg/protocol"
+	"go.yaml.in/yaml/v3"
+)
+
+// runDaemonForeground runs the daemon until SIGINT/SIGTERM or a shutdown RPC, and replaces the process on a restart RPC.
+func runDaemonForeground(listen string, desktopManaged bool) error {
+	intents := make(chan server.LifecycleIntent, 1)
+	exe, _ := os.Executable()
+	d, err := server.Start(server.Options{
+		HomeDir:        flagHome,
+		ListenAddr:     listen,
+		DesktopManaged: desktopManaged,
+		WorkerBinary:   exe,
+		OnLifecycle: func(in server.LifecycleIntent) {
+			select {
+			case intents <- in:
+			default:
+			}
+		},
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Kaji daemon v%s listening on %s (serverId=%s)\n", server.Version, d.WSURL(), d.ServerID())
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
+	select {
+	case <-sigCh:
+		fmt.Println("\nShutting down Kaji daemon...")
+		d.Close()
+		return nil
+	case in := <-intents:
+		// The daemon already closed itself before delivering the intent.
+		if in.Action == server.LifecycleRestart {
+			fmt.Printf("Restarting Kaji daemon (%s)...\n", in.Reason)
+			return reexecDaemon(exe)
+		}
+		fmt.Println("Kaji daemon shut down by request.")
+		return nil
+	}
+}
+
+func newDaemonLifecycleCmds() []*cobra.Command {
+	return []*cobra.Command{
+		newDaemonStartCmd(),
+		newDaemonStopCmd(),
+		newDaemonRestartCmd(),
+		newDaemonReloadCmd(),
+		newDaemonLogsCmd(),
+		newDaemonDiagnosticsCmd(),
+		newDaemonConfigCmd(),
+	}
+}
+
+// newRootDaemonAliases mirrors Paseo's root shortcuts (start, status, restart, reload) for the daemon commands.
+func newRootDaemonAliases() []*cobra.Command {
+	start := newDaemonStartCmd()
+	status := newDaemonStatusCmd()
+	restart := newDaemonRestartCmd()
+	reload := newDaemonReloadCmd()
+	for _, c := range []*cobra.Command{start, status, restart, reload} {
+		c.Short += " (alias of `kaji daemon " + c.Name() + "`)"
+	}
+	return []*cobra.Command{start, status, restart, reload}
+}
+
+func newDaemonStartCmd() *cobra.Command {
+	var listen string
+	var timeoutSec int
+	cmd := &cobra.Command{
+		Use:   "start",
+		Short: "Start the local daemon in the background",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			exe, err := os.Executable()
+			if err != nil {
+				return err
+			}
+			var extra []string
+			if listen != "" {
+				extra = append(extra, "--listen", listen)
+			}
+			res, err := control.Start(control.StartOptions{
+				Home:    flagHome,
+				Binary:  exe,
+				Args:    extra,
+				Timeout: time.Duration(timeoutSec) * time.Second,
+			})
+			if err != nil {
+				return err
+			}
+			action := "already_running"
+			if res.Spawned {
+				action = "started"
+			}
+			printOutput(map[string]any{"action": action, "pid": res.Instance.PID, "listen": res.Instance.ListenAddr, "logPath": res.LogPath}, func() {
+				verb := "Already running"
+				if res.Spawned {
+					verb = "Started"
+				}
+				fmt.Printf("%s: PID %d, listening on %s\nLogs: %s\n", verb, res.Instance.PID, res.Instance.ListenAddr, res.LogPath)
+			})
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&listen, "listen", "", "Listen address (default from config.yaml, 127.0.0.1:6767)")
+	cmd.Flags().IntVar(&timeoutSec, "timeout", int(control.DefaultStartTimeout/time.Second), "Readiness deadline in seconds")
+	return cmd
+}
+
+func newDaemonStatusCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "status",
+		Short: "Show daemon process, endpoint and RPC status",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			out := map[string]any{"endpoint": resolveWSURL()}
+			if flagHost == "" {
+				inst, running, err := control.Find(flagHome)
+				if err != nil {
+					return err
+				}
+				out["process"] = map[string]any{"running": running, "pid": inst.PID, "healthy": inst.Healthy, "desktopManaged": inst.DesktopManaged, "embedded": inst.Embedded}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			var rpcErr error
+			if cl, err := dialClient(ctx, client.EventHandlers{}); err != nil {
+				rpcErr = err
+			} else {
+				defer cl.Close()
+				st, err := cl.DaemonStatus(ctx)
+				if err != nil {
+					rpcErr = err
+				} else {
+					out["rpc"] = st
+				}
+			}
+			if rpcErr != nil {
+				out["rpcError"] = rpcErr.Error()
+			}
+			printOutput(out, func() {
+				if p, ok := out["process"].(map[string]any); ok {
+					if p["running"] == true {
+						kind := "standalone"
+						if p["embedded"] == true {
+							kind = "inside the desktop app"
+						} else if p["desktopManaged"] == true {
+							kind = "managed by the desktop app"
+						}
+						fmt.Printf("Process:  running, PID %v (%s), health %s\n", p["pid"], kind, map[bool]string{true: "ok", false: "unreachable"}[p["healthy"] == true])
+					} else {
+						fmt.Println("Process:  not running")
+					}
+				}
+				fmt.Printf("Endpoint: %s\n", out["endpoint"])
+				if st, ok := out["rpc"].(map[string]any); ok {
+					fmt.Printf("RPC:      online · v%v · serverId=%v · agents=%v · terminals=%v · uptime=%vs\n", st["version"], st["serverId"], st["agents"], st["terminals"], st["uptimeSec"])
+				} else {
+					fmt.Printf("RPC:      unreachable (%v)\n", rpcErr)
+				}
+			})
+			if rpcErr != nil {
+				return fmt.Errorf("daemon unreachable (%w)", rpcErr)
+			}
+			return nil
+		},
+	}
+}
+
+func newDaemonStopCmd() *cobra.Command {
+	var timeoutSec, killTimeoutSec int
+	var force, keepTerminals bool
+	cmd := &cobra.Command{
+		Use:   "stop",
+		Short: "Stop the daemon (closing its terminals unless --keep-terminals)",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if force && keepTerminals {
+				return errors.New("--force kills terminals; it cannot be combined with --keep-terminals")
+			}
+			timeout := time.Duration(timeoutSec) * time.Second
+			requestShutdown := func(ctx context.Context) error {
+				cl, err := dialClient(ctx, client.EventHandlers{})
+				if err != nil {
+					return err
+				}
+				defer cl.Close()
+				if keepTerminals && !cl.ServerInfo().Features.TerminalsSurviveRestart {
+					return errors.New("this daemon cannot keep terminals running after it stops")
+				}
+				_, err = cl.ShutdownServer(ctx, keepTerminals)
+				return err
+			}
+			if flagHost != "" {
+				if force {
+					return errors.New("--force requires a local daemon; --host gives no process authority")
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), timeout)
+				defer cancel()
+				if err := requestShutdown(ctx); err != nil {
+					return err
+				}
+				printOutput(map[string]any{"action": "shutdown_requested", "host": flagHost}, func() {
+					fmt.Println("Shutdown requested; remote process exit was not verified.")
+				})
+				return nil
+			}
+			res, err := control.Stop(flagHome, control.StopOptions{
+				Timeout:     timeout,
+				Force:       force,
+				KillTimeout: time.Duration(killTimeoutSec) * time.Second,
+				RequestShutdown: func(ctx context.Context, _ control.Instance) error {
+					return requestShutdown(ctx)
+				},
+			})
+			if err != nil {
+				return err
+			}
+			printOutput(res, func() {
+				switch res.Action {
+				case "not_running":
+					fmt.Println("Daemon is not running.")
+				case "killed":
+					fmt.Printf("Daemon (PID %d) killed.\n", res.PID)
+				default:
+					fmt.Printf("Daemon (PID %d) stopped.\n", res.PID)
+				}
+			})
+			return nil
+		},
+	}
+	cmd.Flags().IntVar(&timeoutSec, "timeout", 15, "Graceful exit deadline in seconds")
+	cmd.Flags().BoolVar(&force, "force", false, "Kill the daemon process if it does not exit in time")
+	cmd.Flags().IntVar(&killTimeoutSec, "kill-timeout", 3, "Forced exit deadline in seconds")
+	cmd.Flags().BoolVar(&keepTerminals, "keep-terminals", false, "Leave terminals running; the next daemon for this home takes them back")
+	return cmd
+}
+
+func newDaemonRestartCmd() *cobra.Command {
+	var timeoutSec int
+	var killTerminals bool
+	cmd := &cobra.Command{
+		Use:   "restart",
+		Short: "Restart the daemon process, keeping terminals unless --kill-terminals",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			deadline := time.Now().Add(time.Duration(timeoutSec) * time.Second)
+			ctx, cancel := context.WithDeadline(context.Background(), deadline)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return fmt.Errorf("daemon unreachable (%w)", err)
+			}
+			serverID := cl.ServerInfo().ServerID
+			before, err := cl.DaemonStatus(ctx)
+			if err != nil {
+				cl.Close()
+				return err
+			}
+			ack, err := cl.RestartServer(ctx, protocol.RestartServerRequest{Reason: "cli_restart", KillTerminals: killTerminals})
+			cl.Close()
+			if err != nil {
+				return err
+			}
+			var lastErr error = errors.New("no replacement daemon observed")
+			for time.Now().Before(deadline) {
+				time.Sleep(200 * time.Millisecond)
+				attempt, cancelAttempt := context.WithTimeout(ctx, 2*time.Second)
+				next, err := dialClient(attempt, client.EventHandlers{})
+				if err != nil {
+					cancelAttempt()
+					lastErr = err
+					continue
+				}
+				st, err := next.DaemonStatus(attempt)
+				next.Close()
+				cancelAttempt()
+				if err != nil {
+					lastErr = err
+					continue
+				}
+				if st["serverId"] != serverID {
+					return fmt.Errorf("a different daemon (%v) answered after the restart", st["serverId"])
+				}
+				if st["startedAt"] != before["startedAt"] || st["pid"] != before["pid"] {
+					printOutput(map[string]any{"action": "restarted", "previousPid": ack.PID, "pid": st["pid"], "startedAt": st["startedAt"]}, func() {
+						fmt.Printf("Restarted daemon at %s (PID %v → %v).\n", resolveWSURL(), ack.PID, st["pid"])
+					})
+					return nil
+				}
+			}
+			return fmt.Errorf("restart was acknowledged but no replacement was confirmed within %ds: %v", timeoutSec, lastErr)
+		},
+	}
+	cmd.Flags().IntVar(&timeoutSec, "timeout", 60, "Replacement readiness deadline in seconds")
+	cmd.Flags().BoolVar(&killTerminals, "kill-terminals", false, "Close every terminal instead of keeping them across the restart")
+	return cmd
+}
+
+// restartRequiredConfigPaths are config.yaml keys a running daemon only reads at startup.
+var restartRequiredConfigPaths = map[string]bool{"listen_addr": true}
+
+func newDaemonReloadCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "reload",
+		Short: "Reload config.yaml into the running daemon without restarting",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return fmt.Errorf("daemon unreachable (%w)", err)
+			}
+			defer cl.Close()
+			before, err := cl.GetDaemonConfig(ctx)
+			if err != nil {
+				return err
+			}
+			after, err := cl.ReloadDaemonConfig(ctx)
+			if err != nil {
+				return err
+			}
+			applied, restart := diffConfigPaths(before, after)
+			res := map[string]any{"appliedPaths": applied, "restartRequiredPaths": restart, "restartCommand": "kaji daemon restart"}
+			printOutput(res, func() {
+				fmt.Println("Configuration reloaded.")
+				if len(applied) > 0 {
+					fmt.Println("Applied: " + strings.Join(applied, ", "))
+				}
+				if len(restart) > 0 {
+					fmt.Println("\nWarning: these changes require a daemon restart:")
+					for _, p := range restart {
+						fmt.Println("  " + p)
+					}
+					fmt.Println("\nRun: kaji daemon restart")
+				}
+			})
+			return nil
+		},
+	}
+}
+
+// diffConfigPaths lists the top-level config.yaml keys that changed, split into those applied live and those needing a restart.
+func diffConfigPaths(before, after protocol.DaemonConfig) (applied, restart []string) {
+	bv, av := reflect.ValueOf(before), reflect.ValueOf(after)
+	t := bv.Type()
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		name := strings.Split(f.Tag.Get("yaml"), ",")[0]
+		if name == "" || name == "-" || name == "password_hash" {
+			continue
+		}
+		if reflect.DeepEqual(bv.Field(i).Interface(), av.Field(i).Interface()) {
+			continue
+		}
+		if restartRequiredConfigPaths[name] {
+			restart = append(restart, name)
+		} else {
+			applied = append(applied, name)
+		}
+	}
+	sort.Strings(applied)
+	sort.Strings(restart)
+	return applied, restart
+}
+
+func newDaemonLogsCmd() *cobra.Command {
+	var lines int
+	var follow bool
+	cmd := &cobra.Command{
+		Use:   "logs",
+		Short: "Print the tail of the daemon log",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if flagHost == "" {
+				mgr, err := config.Open(flagHome)
+				if err != nil {
+					return err
+				}
+				return printLocalLog(mgr.LogPath(), lines, follow)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			res, err := cl.DaemonLogs(ctx, lines)
+			if err != nil {
+				return err
+			}
+			printOutput(res, func() {
+				for _, l := range res.Lines {
+					fmt.Println(l)
+				}
+			})
+			return nil
+		},
+	}
+	cmd.Flags().IntVarP(&lines, "lines", "n", 100, "Number of trailing lines")
+	cmd.Flags().BoolVarP(&follow, "follow", "f", false, "Keep printing new lines (local daemon only)")
+	return cmd
+}
+
+func printLocalLog(path string, lines int, follow bool) error {
+	tail, err := config.TailFile(path, lines, 1024*1024)
+	if err != nil {
+		return err
+	}
+	if !follow {
+		printOutput(protocol.DaemonLogsResponse{Path: path, Lines: tail}, func() {
+			for _, l := range tail {
+				fmt.Println(l)
+			}
+		})
+		return nil
+	}
+	for _, l := range tail {
+		fmt.Println(l)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	// f is reopened after a rotation, so close whichever file is current on return.
+	defer func() { _ = f.Close() }()
+	offset, err := f.Seek(0, 2)
+	if err != nil {
+		return err
+	}
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
+	buf := make([]byte, 32*1024)
+	ticker := time.NewTicker(300 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-sigCh:
+			return nil
+		case <-ticker.C:
+		}
+		if info, err := os.Stat(path); err == nil && info.Size() < offset {
+			// Rotated: continue from the start of the new file.
+			_ = f.Close()
+			if f, err = os.Open(path); err != nil {
+				return err
+			}
+			offset = 0
+		}
+		for {
+			n, err := f.ReadAt(buf, offset)
+			if n > 0 {
+				os.Stdout.Write(buf[:n])
+				offset += int64(n)
+			}
+			if err != nil || n == 0 {
+				break
+			}
+		}
+	}
+}
+
+func newDaemonDiagnosticsCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "diagnostics",
+		Short: "Print the daemon's redacted diagnostic report",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return fmt.Errorf("daemon unreachable (%w)", err)
+			}
+			defer cl.Close()
+			report, err := cl.Diagnostics(ctx)
+			if err != nil {
+				return err
+			}
+			printOutput(protocol.DiagnosticsResponse{Diagnostic: report}, func() { fmt.Println(report) })
+			return nil
+		},
+	}
+}
+
+func newDaemonConfigCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "config", Short: "Read or edit config.yaml with dotted keys (e.g. relay_enabled, providers.claude.enabled)"}
+	getCmd := &cobra.Command{
+		Use:   "get [path]",
+		Short: "Print a config value, or the whole config",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			mgr, err := config.Open(flagHome)
+			if err != nil {
+				return err
+			}
+			path := ""
+			if len(args) == 1 {
+				path = args[0]
+			}
+			value, ok, err := mgr.GetConfigValue(path)
+			if err != nil {
+				return err
+			}
+			if config.IsSensitiveKey(path) && ok {
+				value = "[redacted]"
+			} else {
+				value = config.RedactConfigValue(value)
+			}
+			res := map[string]any{"path": path, "set": ok, "value": value}
+			printOutput(res, func() {
+				if !ok {
+					fmt.Printf("%s is not set\n", path)
+					return
+				}
+				switch value.(type) {
+				case map[string]any, []any:
+					b, _ := yaml.Marshal(value)
+					fmt.Print(string(b))
+				default:
+					fmt.Println(value)
+				}
+			})
+			return nil
+		},
+	}
+	var literal bool
+	setCmd := &cobra.Command{
+		Use:   "set <path> <value>",
+		Short: "Set a config value and apply it to a running daemon",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			var value any = args[1]
+			if !literal {
+				value = config.ParseConfigScalar(args[1])
+			}
+			return editConfigAndApply(func(mgr *config.Manager) error {
+				_, err := mgr.SetConfigValue(args[0], value)
+				return err
+			})
+		},
+	}
+	setCmd.Flags().BoolVar(&literal, "string", false, "Store the value literally as a string")
+	unsetCmd := &cobra.Command{
+		Use:   "unset <path>",
+		Short: "Remove a config value so its default applies",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return editConfigAndApply(func(mgr *config.Manager) error {
+				_, err := mgr.UnsetConfigValue(args[0])
+				return err
+			})
+		},
+	}
+	cmd.AddCommand(getCmd, setCmd, unsetCmd)
+	return cmd
+}
+
+// editConfigAndApply edits config.yaml for --home and then reloads it into the daemon when one is running.
+func editConfigAndApply(edit func(*config.Manager) error) error {
+	mgr, err := config.Open(flagHome)
+	if err != nil {
+		return err
+	}
+	if err := edit(mgr); err != nil {
+		return err
+	}
+	res := map[string]any{"action": "saved", "applied": false}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	var restart []string
+	if cl, derr := dialClient(ctx, client.EventHandlers{}); derr == nil {
+		defer cl.Close()
+		before, gerr := cl.GetDaemonConfig(ctx)
+		after, rerr := cl.ReloadDaemonConfig(ctx)
+		if err := errors.Join(gerr, rerr); err != nil {
+			return fmt.Errorf("saved; reload failed: %w", err)
+		}
+		_, restart = diffConfigPaths(before, after)
+		res["applied"] = true
+		res["restartRequiredPaths"] = restart
+	}
+	printOutput(res, func() {
+		switch {
+		case res["applied"] != true:
+			fmt.Println("Saved; not applied to a running daemon.")
+		case len(restart) > 0:
+			fmt.Printf("Saved and reloaded; restart required for: %s (run: kaji daemon restart)\n", strings.Join(restart, ", "))
+		default:
+			fmt.Println("Saved and applied.")
+		}
+	})
+	return nil
+}

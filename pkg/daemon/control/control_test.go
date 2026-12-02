@@ -1,0 +1,178 @@
+//go:build unix && !ios && !android
+
+package control
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"os"
+	"os/exec"
+	"os/signal"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/yldm/kaji/pkg/daemon/config"
+	"github.com/yldm/kaji/pkg/daemon/server"
+)
+
+const helperEnv = "KAJI_CONTROL_TEST_DAEMON"
+
+// TestMain lets the test binary stand in for `kaji daemon run --home <home>`.
+func TestMain(m *testing.M) {
+	if os.Getenv(helperEnv) == "1" {
+		os.Exit(runHelperDaemon(os.Args[1:]))
+	}
+	os.Exit(m.Run())
+}
+
+func runHelperDaemon(args []string) int {
+	if len(args) < 2 || args[0] != "daemon" || args[1] != "run" {
+		return 2
+	}
+	fs := flag.NewFlagSet("run", flag.ContinueOnError)
+	home := fs.String("home", "", "")
+	listen := fs.String("listen", "127.0.0.1:0", "")
+	if err := fs.Parse(args[2:]); err != nil {
+		return 2
+	}
+	d, err := server.Start(server.Options{HomeDir: *home, ListenAddr: *listen})
+	if err != nil {
+		os.Stderr.WriteString(err.Error() + "\n")
+		return 1
+	}
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
+	<-sig
+	d.Close()
+	return 0
+}
+
+func helperStart(t *testing.T, home string, extra ...string) StartResult {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Start(StartOptions{
+		Home:    home,
+		Binary:  exe,
+		Args:    append([]string{"--listen", "127.0.0.1:0"}, extra...),
+		Env:     append(os.Environ(), helperEnv+"=1"),
+		Timeout: 30 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func TestStartFindStop(t *testing.T) {
+	home := t.TempDir()
+	if _, ok, err := Find(home); err != nil || ok {
+		t.Fatalf("fresh home should have no daemon: ok=%v err=%v", ok, err)
+	}
+
+	res := helperStart(t, home)
+	t.Cleanup(func() { _, _ = Stop(home, StopOptions{Force: true}) })
+	if !res.Spawned || !res.Instance.Healthy || res.Instance.PID == os.Getpid() {
+		t.Fatalf("unexpected start result %+v", res)
+	}
+
+	again := helperStart(t, home)
+	if again.Spawned || again.Instance.PID != res.Instance.PID {
+		t.Fatalf("second start should reuse the running daemon: %+v", again)
+	}
+
+	inst, ok, err := Find(home)
+	if err != nil || !ok || !inst.Healthy || inst.PID != res.Instance.PID {
+		t.Fatalf("find = %+v %v %v", inst, ok, err)
+	}
+
+	// A failing shutdown RPC falls back to SIGTERM.
+	stopped, err := Stop(home, StopOptions{
+		Timeout: 10 * time.Second,
+		RequestShutdown: func(context.Context, Instance) error {
+			return errors.New("rpc unavailable")
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stopped.Action != "stopped" || stopped.PID != res.Instance.PID {
+		t.Fatalf("unexpected stop result %+v", stopped)
+	}
+	if processAlive(res.Instance.PID) {
+		t.Fatal("daemon process still alive after stop")
+	}
+	if notRunning, err := Stop(home, StopOptions{}); err != nil || notRunning.Action != "not_running" {
+		t.Fatalf("second stop = %+v %v", notRunning, err)
+	}
+}
+
+func TestStartReportsEarlyExit(t *testing.T) {
+	home := t.TempDir()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = Start(StartOptions{
+		Home:    home,
+		Binary:  exe,
+		Args:    []string{"--bogus-flag"},
+		Env:     append(os.Environ(), helperEnv+"=1"),
+		Timeout: 10 * time.Second,
+	})
+	if err == nil {
+		t.Fatal("expected a startup failure")
+	}
+}
+
+func TestStopRefusesToSignalEmbeddedDaemon(t *testing.T) {
+	home := t.TempDir()
+	mgr, err := config.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// This test process plays the desktop app that hosts the daemon.
+	if err := mgr.WritePID(config.PIDRecord{PID: os.Getpid(), ListenAddr: "127.0.0.1:1", Embedded: true, StartedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Stop(home, StopOptions{Timeout: time.Second}); !errors.Is(err, ErrEmbedded) {
+		t.Fatalf("expected ErrEmbedded, got %v", err)
+	}
+}
+
+func TestStopWillNotSignalUnresponsivePIDWithoutForce(t *testing.T) {
+	home := t.TempDir()
+	mgr, err := config.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An unrelated process that happens to hold the PID of a crashed daemon.
+	other := exec.Command("sleep", "30")
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan struct{})
+	go func() {
+		_ = other.Wait()
+		close(exited)
+	}()
+	t.Cleanup(func() {
+		_ = other.Process.Kill()
+		<-exited
+	})
+	if err := mgr.WritePID(config.PIDRecord{PID: other.Process.Pid, ListenAddr: "127.0.0.1:1", StartedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Stop(home, StopOptions{Timeout: time.Second}); !errors.Is(err, ErrUnresponsive) {
+		t.Fatalf("expected ErrUnresponsive, got %v", err)
+	}
+	select {
+	case <-exited:
+		t.Fatal("Stop signalled a process that never answered /health")
+	case <-time.After(300 * time.Millisecond):
+	}
+}
