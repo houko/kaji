@@ -641,6 +641,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		s.scheduleReconnect(host, seq, attempt+1)
 		return
 	}
+	s.subscribeSessionEvents(cl)
 
 	s.mu.Lock()
 	if s.closed || s.reconnectSeq != seq {
@@ -1080,13 +1081,14 @@ func (s *AppState) handleSlashCommand(text string) bool {
 			return true
 		}
 	case "/export":
-		md := s.ExportActiveConversationMarkdown()
-		if md == "" {
-			s.NotifyError("No conversation to export")
-			return true
-		}
-		s.Scope.SetClipboard(md)
-		s.NotifyInfo("Exported conversation Markdown to clipboard")
+		s.ExportActiveConversation(func(md string) {
+			if md == "" {
+				s.NotifyError("No conversation to export")
+				return
+			}
+			s.Scope.SetClipboard(md)
+			s.NotifyInfo("Exported conversation Markdown to clipboard")
+		})
 		return true
 	case "/rewind":
 		if agID := s.SelectedAgentID.GetUntracked(); agID != "" {
@@ -1273,13 +1275,17 @@ func (s *AppState) UnarchiveWorkspace(id string) {
 	}()
 }
 
-// ExportActiveConversationMarkdown formats the selected agent's timeline into Markdown.
+// ExportActiveConversationMarkdown formats the rows the selected agent's chat holds into Markdown; ExportActiveConversation reads the whole history first.
 func (s *AppState) ExportActiveConversationMarkdown() string {
 	ag := s.SelectedAgent()
 	if ag == nil {
 		return ""
 	}
-	rows := s.TimelineSignal(ag.ID).GetUntracked()
+	return conversationMarkdown(*ag, s.TimelineSignal(ag.ID).GetUntracked())
+}
+
+// conversationMarkdown formats an agent's timeline rows into Markdown, or "" when there are none.
+func conversationMarkdown(ag protocol.AgentSnapshot, rows []protocol.TimelineRow) string {
 	if len(rows) == 0 {
 		return ""
 	}

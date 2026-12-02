@@ -52,3 +52,40 @@ func TestSettledSeqRefetchesRowsThatMayHaveChanged(t *testing.T) {
 		t.Fatalf("settled cursor %d, want the window end 12", got)
 	}
 }
+
+func TestMergeTimelineRowsKeepsRowsThatSettledLive(t *testing.T) {
+	held := seqRows(3, 4)
+	held[1].Item.ToolStatus = protocol.ToolCallCompleted
+	page := []protocol.TimelineRow{{Sequence: 4, Item: protocol.TimelineItem{ToolStatus: protocol.ToolCallRunning}}}
+	got := mergeTimelineRows(held, page)
+	if got[1].Item.ToolStatus != protocol.ToolCallCompleted {
+		t.Fatalf("a page read before the tool finished overwrote it: %q", got[1].Item.ToolStatus)
+	}
+}
+
+func TestKeepLiveTimelineRowsCompletesFirstTail(t *testing.T) {
+	// The tail was read at seq 11; while it was in flight seq 11 settled and seq 12 arrived live.
+	page := seqRows(10, 11)
+	for i := range page {
+		page[i].Epoch = 2
+	}
+	page[1].Item.Streaming = true
+	held := []protocol.TimelineRow{
+		{Epoch: 2, Sequence: 11, Item: protocol.TimelineItem{Text: "final"}},
+		{Epoch: 2, Sequence: 12, Item: protocol.TimelineItem{Text: "live"}},
+		{Epoch: 1, Sequence: 13, Item: protocol.TimelineItem{Text: "old epoch"}},
+	}
+	got := keepLiveTimelineRows(page, held, 2, 11)
+	if len(got) != 3 || got[2].Sequence != 12 {
+		t.Fatalf("got %+v, want rows 10, 11, 12", got)
+	}
+	if got[1].Item.Text != "final" || got[1].Item.Streaming {
+		t.Fatalf("settled live row not kept: %+v", got[1].Item)
+	}
+	if page[1].Item.Text != "held" {
+		t.Fatal("keepLiveTimelineRows mutated the page")
+	}
+	if empty := keepLiveTimelineRows(nil, held[:2], 2, 0); len(empty) != 2 {
+		t.Fatalf("an empty tail dropped live rows: %d", len(empty))
+	}
+}

@@ -153,14 +153,20 @@ func (s *AppState) syncTimelineSubscription(cl *client.Client) {
 	}
 }
 
-// restoreTimelineSync runs on every connect: it opts into session events, re-attaches the opened chats with their cursors, and catches up only the chats the daemon reports behind.
-func (s *AppState) restoreTimelineSync(cl *client.Client) {
-	t := s.tsync
+// subscribeSessionEvents opts a fresh connection into every subscribable session event. It runs before the connect's initial lists, so an update committed between a list and the subscription is not lost.
+func (s *AppState) subscribeSessionEvents(cl *client.Client) {
 	ctx, cancel := context.WithTimeout(context.Background(), timelineRequestTimeout)
 	defer cancel()
 	if _, err := cl.SubscribeSessionEvents(ctx, protocol.SubscribableSessionEvents); err != nil {
 		s.Scope.Post(func() { s.NotifyError(err.Error()) })
 	}
+}
+
+// restoreTimelineSync runs on every connect: it re-attaches the opened chats with their cursors and catches up only the chats the daemon reports behind.
+func (s *AppState) restoreTimelineSync(cl *client.Client) {
+	t := s.tsync
+	ctx, cancel := context.WithTimeout(context.Background(), timelineRequestTimeout)
+	defer cancel()
 	t.subMu.Lock()
 	ids := t.openedIDs()
 	cursors := make(map[string]protocol.TimelineCursor, len(ids))
@@ -345,12 +351,9 @@ func (s *AppState) installTimelineTail(cl *client.Client, agentID string, resp p
 	t.mu.Lock()
 	prev := t.windows[agentID]
 	t.mu.Unlock()
-	if prev != nil && prev.epoch == resp.Epoch {
-		for _, r := range sig.GetUntracked() {
-			if r.Sequence > end {
-				rows = append(rows, r)
-			}
-		}
+	// Without a window the held rows can only be live rows that arrived while the tail was in flight (the subscription attaches first), so they are as current as the page.
+	if prev == nil || prev.epoch == resp.Epoch {
+		rows = keepLiveTimelineRows(rows, sig.GetUntracked(), resp.Epoch, end)
 	}
 	sig.Set(rows)
 	w := &timelineWindow{epoch: resp.Epoch, endSeq: end}
@@ -516,6 +519,55 @@ func (s *AppState) loadOlderTimeline(agentID string, target int64) {
 	}()
 }
 
+// ExportActiveConversation formats the selected agent's whole conversation into Markdown and passes it to then on the UI thread. A chat holding only its latest turns reads the older history first, without mounting it in the chat.
+func (s *AppState) ExportActiveConversation(then func(md string)) {
+	ag := s.SelectedAgent()
+	if ag == nil {
+		then("")
+		return
+	}
+	snap := *ag
+	rows := s.TimelineSignal(snap.ID).GetUntracked()
+	view := s.TimelineView(snap.ID)
+	s.tsync.mu.Lock()
+	w := s.tsync.windows[snap.ID]
+	s.tsync.mu.Unlock()
+	cl := s.Client()
+	if cl == nil || w == nil || len(rows) == 0 || !view.HasOlder.GetUntracked() {
+		then(conversationMarkdown(snap, rows))
+		return
+	}
+	cursor := protocol.TimelineCursor{Epoch: w.epoch, Seq: rows[0].Sequence}
+	go func() {
+		var older []protocol.TimelineRow
+		var err error
+		for {
+			ctx, cancel := context.WithTimeout(context.Background(), timelineRequestTimeout)
+			var resp protocol.FetchTimelineResponse
+			resp, err = cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: snap.ID, Direction: protocol.TimelineDirectionBefore, Cursor: &cursor, Limit: 1000})
+			cancel()
+			if err == nil && resp.Reset {
+				err = errors.New("the conversation was rewound while it was exported; export it again")
+			}
+			if err != nil {
+				break
+			}
+			older = append(slices.Clone(resp.Rows), older...)
+			if !resp.HasOlder || resp.StartCursor == nil {
+				break
+			}
+			cursor = *resp.StartCursor
+		}
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			then(conversationMarkdown(snap, append(older, rows...)))
+		})
+	}()
+}
+
 // LoadTimelinePrompts refreshes the agent's prompt list for the jump menu.
 func (s *AppState) LoadTimelinePrompts(agentID string) {
 	cl := s.Client()
@@ -575,11 +627,38 @@ func (w *timelineWindow) settledSeq() int64 {
 // firstUnsettledSeq returns the first row that may still change in place, or 0.
 func firstUnsettledSeq(rows []protocol.TimelineRow) int64 {
 	for _, r := range rows {
-		if r.Item.Streaming || r.Item.ToolStatus == protocol.ToolCallRunning || r.Item.ToolStatus == protocol.ToolCallWaiting {
+		if timelineRowUnsettled(r) {
 			return r.Sequence
 		}
 	}
 	return 0
+}
+
+// timelineRowUnsettled reports whether a row may still change in place: a streaming message or a running or waiting tool call.
+func timelineRowUnsettled(r protocol.TimelineRow) bool {
+	return r.Item.Streaming || r.Item.ToolStatus == protocol.ToolCallRunning || r.Item.ToolStatus == protocol.ToolCallWaiting
+}
+
+// keepLiveTimelineRows completes a tail page with the held live rows of the same epoch: rows newer than the page end are appended, and a held row that settled after the page read it replaces the page's unsettled copy. Held rows older than the page are dropped, since the tail replaces the window.
+func keepLiveTimelineRows(page, held []protocol.TimelineRow, epoch int, end int64) []protocol.TimelineRow {
+	bySeq := make(map[int64]int, len(page))
+	for i, r := range page {
+		bySeq[r.Sequence] = i
+	}
+	rows := slices.Clone(page)
+	for _, r := range held {
+		if r.Epoch != epoch {
+			continue
+		}
+		if r.Sequence > end {
+			rows = append(rows, r)
+			continue
+		}
+		if i, ok := bySeq[r.Sequence]; ok && timelineRowUnsettled(rows[i]) && !timelineRowUnsettled(r) {
+			rows[i] = r
+		}
+	}
+	return rows
 }
 
 // mergeTimelineRows upserts page rows into held rows by sequence, keeping sequence order.
@@ -595,6 +674,10 @@ func mergeTimelineRows(held, page []protocol.TimelineRow) []protocol.TimelineRow
 	appended := false
 	for _, r := range page {
 		if i, ok := bySeq[r.Sequence]; ok {
+			// A row only settles: a settled live row is newer than an unsettled copy from a page read before it settled.
+			if !timelineRowUnsettled(out[i]) && timelineRowUnsettled(r) {
+				continue
+			}
 			out[i] = r
 			continue
 		}

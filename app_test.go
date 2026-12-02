@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -541,6 +542,15 @@ func TestKajiTimelineHistoryWindow(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 	app.Settle()
 	app.Screenshot("timeline-open-long-conversation")
+
+	// Export copies the whole conversation, not only the turns the chat holds, and leaves the chat's window as it was.
+	app.Press("id:btn-export-chat")
+	app.WaitUntil(10*time.Second, func() bool {
+		return strings.Contains(app.Clipboard, "Follow-up 01") && strings.Contains(app.Clipboard, "Follow-up 40")
+	})
+	if app.Exists("text:Follow-up 01") {
+		t.Fatal("exporting should not mount older history in the chat")
+	}
 
 	app.ScrollIntoView("id:timeline-load-older")
 	app.Settle()
