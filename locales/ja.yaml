@@ -1450,6 +1450,12 @@ hostSSHPort:
   message: "SSH ポート"
 hostDaemonPort:
   message: "デーモンポート"
+hostDaemonPassword:
+  message: "デーモンパスワード"
+hostShowPassword:
+  message: "パスワードを表示"
+hostHidePassword:
+  message: "パスワードを隠す"
 hostOtherHosts:
   message: "ほかのホスト"
 devicesTitle:

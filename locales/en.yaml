@@ -1459,6 +1459,12 @@ hostSSHPort:
   message: "SSH port"
 hostDaemonPort:
   message: "Daemon port"
+hostDaemonPassword:
+  message: "Daemon password"
+hostShowPassword:
+  message: "Show password"
+hostHidePassword:
+  message: "Hide password"
 hostOtherHosts:
   message: "Other hosts"
 devicesTitle:

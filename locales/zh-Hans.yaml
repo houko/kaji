@@ -1450,6 +1450,12 @@ hostSSHPort:
   message: "SSH 端口"
 hostDaemonPort:
   message: "守护进程端口"
+hostDaemonPassword:
+  message: "守护进程密码"
+hostShowPassword:
+  message: "显示密码"
+hostHidePassword:
+  message: "隐藏密码"
 hostOtherHosts:
   message: "其他主机"
 devicesTitle:
