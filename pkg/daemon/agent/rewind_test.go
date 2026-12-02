@@ -1,0 +1,378 @@
+//go:build !js
+
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/yldm/kaji/pkg/daemon/providers"
+	"github.com/yldm/kaji/pkg/daemon/store"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// recordingProvider answers each prompt with a fixed reply and records what Kaji sent it.
+type recordingProvider struct {
+	mu        sync.Mutex
+	id        string
+	turns     []providers.TurnRequest
+	sessionN  int
+	rewinds   []providers.RewindRequest
+	rewindErr error
+}
+
+func (p *recordingProvider) ID() string { return p.id }
+func (p *recordingProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntry {
+	return protocol.ProviderSnapshotEntry{Provider: p.id, Status: protocol.ProviderStatusReady, Enabled: true}
+}
+func (p *recordingProvider) Capabilities() protocol.AgentCapabilityFlags {
+	return protocol.AgentCapabilityFlags{SupportsSessionPersistence: true}
+}
+func (p *recordingProvider) ListSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
+	return nil, nil
+}
+func (p *recordingProvider) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	p.mu.Lock()
+	p.turns = append(p.turns, req)
+	handle := req.Resume
+	if handle == nil {
+		p.sessionN++
+		handle = &protocol.AgentPersistenceHandle{Provider: p.id, SessionID: fmt.Sprintf("session-%d", p.sessionN)}
+	}
+	p.mu.Unlock()
+	sink.OnAssistantDelta("reply")
+	return providers.TurnResult{Persistence: handle}, nil
+}
+
+func (p *recordingProvider) lastTurn() providers.TurnRequest {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.turns[len(p.turns)-1]
+}
+
+// rewindingProvider adds a native conversation rewind to recordingProvider.
+type rewindingProvider struct{ recordingProvider }
+
+func (p *rewindingProvider) RewindConversation(ctx context.Context, req providers.RewindRequest) (*protocol.AgentPersistenceHandle, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.rewinds = append(p.rewinds, req)
+	if p.rewindErr != nil {
+		return nil, p.rewindErr
+	}
+	return &protocol.AgentPersistenceHandle{Provider: p.id, SessionID: req.Session.SessionID + "-rewound"}, nil
+}
+
+func newRewindTestManager(t *testing.T, provs ...providers.Provider) (*Manager, *store.Store) {
+	t.Helper()
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	reg := providers.NewRegistry(protocol.DaemonConfig{})
+	for _, p := range provs {
+		reg.Register(p)
+	}
+	mgr, err := NewManager(st, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return mgr, st
+}
+
+// runTurns creates an agent and runs one turn per prompt, waiting for each to finish.
+func runTurns(t *testing.T, mgr *Manager, provider string, prompts ...string) protocol.AgentSnapshot {
+	t.Helper()
+	ag, err := mgr.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: provider, Title: "Demo agent"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range prompts {
+		if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: p}); err != nil {
+			t.Fatal(err)
+		}
+		waitIdle(t, mgr, ag.ID)
+	}
+	snap, _ := mgr.Get(ag.ID)
+	return snap
+}
+
+func waitIdle(t *testing.T, mgr *Manager, agentID string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	res, err := mgr.WaitForFinish(ctx, agentID)
+	if err != nil || res.TimedOut {
+		t.Fatalf("turn did not finish: %v", err)
+	}
+}
+
+func activeRows(t *testing.T, mgr *Manager, agentID string) []protocol.TimelineRow {
+	t.Helper()
+	rows, err := mgr.activeTimeline(agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
+func userRow(t *testing.T, rows []protocol.TimelineRow, text string) protocol.TimelineRow {
+	t.Helper()
+	for _, r := range rows {
+		if r.Item.Type == protocol.TimelineUserMessage && r.Item.Text == text {
+			return r
+		}
+	}
+	t.Fatalf("no user row %q", text)
+	return protocol.TimelineRow{}
+}
+
+func TestRewindConversationRewindsProviderSessionNatively(t *testing.T) {
+	prov := &rewindingProvider{recordingProvider{id: "native"}}
+	mgr, _ := newRewindTestManager(t, prov)
+	ag := runTurns(t, mgr, "native", "one", "two", "three")
+
+	target := userRow(t, activeRows(t, mgr, ag.ID), "two")
+	rewound, err := mgr.Rewind(protocol.RewindAgentRequest{AgentID: ag.ID, ToSequence: target.Sequence, Mode: "conversation"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prov.rewinds) != 1 {
+		t.Fatalf("expected one native rewind, got %d", len(prov.rewinds))
+	}
+	got := prov.rewinds[0]
+	if got.DropTurns != 2 || got.TargetText != "two" || got.Session.SessionID != "session-1" || got.Mode != "conversation" {
+		t.Fatalf("unexpected rewind request: %+v", got)
+	}
+	if rewound.Persistence == nil || rewound.Persistence.SessionID != "session-1-rewound" {
+		t.Fatalf("expected the rewound session handle, got %+v", rewound.Persistence)
+	}
+	if rewound.Labels[handoffPendingLabel] != "" {
+		t.Fatal("a native rewind must not seed a chat-history handoff")
+	}
+	for _, r := range activeRows(t, mgr, ag.ID) {
+		if r.Item.Type == protocol.TimelineUserMessage && r.Item.Text != "one" {
+			t.Fatalf("prompt %q should have been retired", r.Item.Text)
+		}
+	}
+
+	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "four"}); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, mgr, ag.ID)
+	next := prov.lastTurn()
+	if next.Prompt != "four" || next.Resume == nil || next.Resume.SessionID != "session-1-rewound" {
+		t.Fatalf("next turn should resume the rewound session with the bare prompt, got prompt=%q resume=%+v", next.Prompt, next.Resume)
+	}
+}
+
+func TestRewindConversationFallsBackToSeededSession(t *testing.T) {
+	cases := []struct {
+		name string
+		prov providers.Provider
+	}{
+		{"without native rewind", &recordingProvider{id: "plain"}},
+		{"native rewind fails", &rewindingProvider{recordingProvider{id: "plain", rewindErr: errors.New("transcript missing")}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mgr, _ := newRewindTestManager(t, tc.prov)
+			ag := runTurns(t, mgr, "plain", "one", "two")
+			target := userRow(t, activeRows(t, mgr, ag.ID), "two")
+
+			rewound, err := mgr.Rewind(protocol.RewindAgentRequest{AgentID: ag.ID, ToSequence: target.Sequence, Mode: "conversation"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rewound.Persistence != nil {
+				t.Fatalf("the provider session still remembers the removed turn; expected it dropped, got %+v", rewound.Persistence)
+			}
+			if rewound.Labels[handoffPendingLabel] != "true" {
+				t.Fatal("expected a pending chat-history handoff")
+			}
+
+			if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "again"}); err != nil {
+				t.Fatal(err)
+			}
+			waitIdle(t, mgr, ag.ID)
+			var turn providers.TurnRequest
+			switch p := tc.prov.(type) {
+			case *recordingProvider:
+				turn = p.lastTurn()
+			case *rewindingProvider:
+				turn = p.lastTurn()
+			}
+			if turn.Resume != nil {
+				t.Fatalf("expected a new provider session, got %+v", turn.Resume)
+			}
+			if !strings.HasPrefix(turn.Prompt, "<chat-history-summary>") || !strings.Contains(turn.Prompt, "[User] one") || !strings.Contains(turn.Prompt, "[Assistant] reply") || strings.Contains(turn.Prompt, "[User] two") || !strings.HasSuffix(turn.Prompt, "again") {
+				t.Fatalf("unexpected seeded prompt:\n%s", turn.Prompt)
+			}
+			after, _ := mgr.Get(ag.ID)
+			if after.Labels[handoffPendingLabel] != "" {
+				t.Fatal("the handoff should be settled once a turn delivered it")
+			}
+		})
+	}
+}
+
+func TestRewindInsideTurnSkipsNativeRewind(t *testing.T) {
+	prov := &rewindingProvider{recordingProvider{id: "native"}}
+	mgr, st := newRewindTestManager(t, prov)
+	ag := runTurns(t, mgr, "native", "one")
+
+	// The turn replied, then ran a tool. Keeping the reply but cutting the tool call cannot be expressed as whole provider turns.
+	var reply protocol.TimelineRow
+	for _, r := range activeRows(t, mgr, ag.ID) {
+		if r.Item.Type == protocol.TimelineAssistantMessage {
+			reply = r
+		}
+	}
+	if _, err := st.AppendTimelineRow(ag.ID, ag.Epoch, protocol.TimelineItem{Type: protocol.TimelineToolCall, ToolName: "Bash", ToolStatus: protocol.ToolCallCompleted}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := mgr.Rewind(protocol.RewindAgentRequest{AgentID: ag.ID, ToSequence: reply.Sequence, Mode: "files"}); err != nil {
+		t.Fatal(err)
+	}
+	if snap, _ := mgr.Get(ag.ID); snap.Persistence == nil || len(prov.rewinds) != 0 || len(activeRows(t, mgr, ag.ID)) != 3 {
+		t.Fatal("a files-only rewind must leave the conversation and provider session alone")
+	}
+
+	rewound, err := mgr.Rewind(protocol.RewindAgentRequest{AgentID: ag.ID, ToSequence: reply.Sequence, Mode: "conversation"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prov.rewinds) != 0 {
+		t.Fatal("a cut inside a turn must not be sent to the provider")
+	}
+	if rewound.Persistence != nil || rewound.Labels[handoffPendingLabel] != "true" {
+		t.Fatalf("expected a seeded new session, got persistence=%+v labels=%v", rewound.Persistence, rewound.Labels)
+	}
+}
+
+func TestRewindRejectsRetiredTargetAndUnknownMode(t *testing.T) {
+	mgr, _ := newRewindTestManager(t, &recordingProvider{id: "plain"})
+	ag := runTurns(t, mgr, "plain", "one", "two")
+	target := userRow(t, activeRows(t, mgr, ag.ID), "two")
+	if _, err := mgr.Rewind(protocol.RewindAgentRequest{AgentID: ag.ID, ToSequence: target.Sequence, Mode: "sideways"}); err == nil {
+		t.Fatal("expected an unknown mode to be rejected")
+	}
+	if _, err := mgr.Rewind(protocol.RewindAgentRequest{AgentID: ag.ID, ToSequence: target.Sequence}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Rewind(protocol.RewindAgentRequest{AgentID: ag.ID, ToSequence: target.Sequence}); err == nil {
+		t.Fatal("expected a retired rewind target to be rejected")
+	}
+}
+
+func TestPlanConversationCutCountsTurnsNotSteers(t *testing.T) {
+	row := func(seq int64, typ protocol.TimelineItemType, id, text string) protocol.TimelineRow {
+		return protocol.TimelineRow{Sequence: seq, Item: protocol.TimelineItem{Type: typ, ID: id, Text: text}}
+	}
+	rows := []protocol.TimelineRow{
+		row(1, protocol.TimelineUserMessage, "msg-1", "one"),
+		row(2, protocol.TimelineAssistantMessage, "asst-1", "reply"),
+		row(3, protocol.TimelineUserMessage, "msg-2", "two"),
+		row(4, protocol.TimelineUserMessage, "steer-1", "[Steer] faster"),
+		row(5, protocol.TimelineAssistantMessage, "asst-2", "reply"),
+		row(6, protocol.TimelineError, "", "boom"),
+		row(7, protocol.TimelineUserMessage, "msg-3", "three"),
+	}
+	plan := planConversationCut(rows, 2)
+	if plan.dropTurns != 2 || plan.targetText != "two" || plan.partialTurn || plan.crossesSwitch || len(plan.kept) != 2 {
+		t.Fatalf("unexpected plan: %+v", plan)
+	}
+	// Cutting at the steer keeps turn two's prompt but not its whole turn.
+	if plan := planConversationCut(rows, 3); !plan.partialTurn || plan.dropTurns != 1 {
+		t.Fatalf("expected a partial cut dropping one turn, got %+v", plan)
+	}
+	switched := append(append([]protocol.TimelineRow(nil), rows...), row(8, protocol.TimelineProviderSwitch, "", "switch"))
+	if plan := planConversationCut(switched, 2); !plan.crossesSwitch || plan.native() {
+		t.Fatalf("expected a cut across a provider switch, got %+v", plan)
+	}
+}
+
+func TestForkSeedsChatHistoryAndSurvivesRestart(t *testing.T) {
+	prov := &recordingProvider{id: "plain"}
+	mgr, st := newRewindTestManager(t, prov)
+	ag := runTurns(t, mgr, "plain", "one", "two")
+
+	var firstReply protocol.TimelineRow
+	for _, r := range activeRows(t, mgr, ag.ID) {
+		if r.Item.Type == protocol.TimelineAssistantMessage {
+			firstReply = r
+			break
+		}
+	}
+	if _, err := mgr.Fork(protocol.ForkAgentRequest{AgentID: ag.ID, AtSequence: 9999}); err == nil {
+		t.Fatal("expected a fork at an unknown position to fail")
+	}
+	forked, err := mgr.Fork(protocol.ForkAgentRequest{AgentID: ag.ID, AtSequence: firstReply.Sequence})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if forked.Persistence != nil || forked.Labels[handoffPendingLabel] != "true" || forked.ParentAgentID != ag.ID {
+		t.Fatalf("unexpected fork snapshot: %+v", forked)
+	}
+	if rows := activeRows(t, mgr, forked.ID); len(rows) != 2 || forked.LastSequence != rows[len(rows)-1].Sequence {
+		t.Fatalf("expected the fork to copy 2 rows and track its last sequence, got %d rows, last=%d", len(rows), forked.LastSequence)
+	}
+
+	// A daemon restart rebuilds the handoff from the fork's own timeline.
+	restarted, err := NewManager(st, mgr.getRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := restarted.SendMessage(protocol.SendAgentMessageRequest{AgentID: forked.ID, Text: "continue"}); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, restarted, forked.ID)
+	turn := prov.lastTurn()
+	if turn.Resume != nil || !strings.Contains(turn.Prompt, "[User] one") || strings.Contains(turn.Prompt, "[User] two") || !strings.HasSuffix(turn.Prompt, "continue") {
+		t.Fatalf("unexpected first fork prompt:\n%s", turn.Prompt)
+	}
+}
+
+func TestForkSeedsSourceMetadata(t *testing.T) {
+	prov := &recordingProvider{id: "plain"}
+	mgr, _ := newRewindTestManager(t, prov)
+	ag := runTurns(t, mgr, "plain", "one")
+	forked, err := mgr.Fork(protocol.ForkAgentRequest{AgentID: ag.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: forked.ID, Text: "next"}); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, mgr, forked.ID)
+	prompt := prov.lastTurn().Prompt
+	if !strings.Contains(prompt, "Chat history from a previous Kaji agent.") || !strings.Contains(prompt, "Source agent: Demo agent") || !strings.Contains(prompt, "Source directory: ") {
+		t.Fatalf("expected fork metadata in the seeded prompt:\n%s", prompt)
+	}
+}
+
+func TestFitChatHistoryKeepsNewestWithinBudget(t *testing.T) {
+	entries := []string{"[User] " + strings.Repeat("a", 50), "[Assistant] " + strings.Repeat("b", 50), "[User] latest"}
+	if got := fitChatHistory(entries, 1000); got != strings.Join(entries, "\n") {
+		t.Fatalf("entries within budget must be kept whole, got %q", got)
+	}
+	got := fitChatHistory(entries, len(chatHistoryOmitted)+len(entries[1])+1+len(entries[2]))
+	if !strings.HasPrefix(got, chatHistoryOmitted) || strings.Contains(got, "aaaa") || !strings.HasSuffix(got, "[User] latest") {
+		t.Fatalf("expected the oldest entry omitted, got %q", got)
+	}
+	huge := []string{"[User] " + strings.Repeat("界", 200)}
+	got = fitChatHistory(huge, 120)
+	if len(got) > 120 || !strings.Contains(got, strings.TrimSpace(chatHistoryTruncated)) || !strings.HasPrefix(got, chatHistoryOmitted+"[User] ") {
+		t.Fatalf("expected a head-and-tail truncation within budget, got %d bytes: %q", len(got), got)
+	}
+	if !strings.HasSuffix(got, "界") {
+		t.Fatalf("truncation must keep whole runes, got %q", got)
+	}
+}
