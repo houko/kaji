@@ -1,0 +1,106 @@
+//go:build !js
+
+package terminal
+
+import (
+	"io"
+	"strings"
+	"sync"
+	"time"
+
+	nsterm "github.com/nsgo-dev/nsgo/base/terminal"
+)
+
+// emulatorScrollbackBytes bounds the scrollback the headless emulator keeps above the screen, as Paseo bounds its headless xterm's.
+const emulatorScrollbackBytes = 2 * 1024 * 1024
+
+// screenEmulator is a headless terminal emulator (NSGo's libghostty-vt terminal) fed a PTY's output, so that a client attaching later gets the screen and scrollback as they are, from a Mirror frame, rather than a replay of raw output whose start a bounded buffer cut off (Paseo's headless-terminal.ts and terminal-restore.ts).
+type screenEmulator struct {
+	term *nsterm.Terminal
+	conn *discardConn
+}
+
+// newScreenEmulator returns an emulator of the given size, or nil where libghostty-vt cannot load, which leaves callers on raw scrollback replay.
+func newScreenEmulator(cols, rows int) *screenEmulator {
+	if nsterm.Load() != nil {
+		return nil
+	}
+	conn := &discardConn{done: make(chan struct{})}
+	term, err := nsterm.New(nsterm.Options{Conn: conn, Scrollback: emulatorScrollbackBytes})
+	if err != nil {
+		return nil
+	}
+	term.Resize(max(cols, 1), max(rows, 1))
+	return &screenEmulator{term: term, conn: conn}
+}
+
+// Feed processes PTY output.
+func (e *screenEmulator) Feed(p []byte) { e.term.Feed(p) }
+
+// Resize follows the PTY's size.
+func (e *screenEmulator) Resize(cols, rows int) {
+	if cols > 0 && rows > 0 {
+		e.term.Resize(cols, rows)
+	}
+}
+
+// Snapshot returns the VT sequences that bring a fresh terminal to the screen and scrollback the emulator shows, cursor and input modes included. A program's synchronized update (mode 2026) holds the frame back for up to a second, as views wait for it.
+func (e *screenEmulator) Snapshot() []byte {
+	m, err := e.term.NewMirror()
+	if err != nil {
+		return nil
+	}
+	defer m.Close()
+	deadline := time.Now().Add(1200 * time.Millisecond)
+	for {
+		frame, due := m.Frame()
+		if !due || time.Now().After(deadline) {
+			return frame
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+// Lines returns the scrollback and screen as lines: plain text with soft-wrapped lines joined, or with ansi the rows as VT sequences. A full-screen program's alternate screen has no history, so ansi lines fall back to the plain text there.
+func (e *screenEmulator) Lines(ansi bool) []string {
+	if ansi {
+		if h := e.term.History(); len(h) > 0 {
+			return splitTerminalLines(string(h))
+		}
+	}
+	return splitTerminalLines(e.term.Text())
+}
+
+// Close frees the emulator.
+func (e *screenEmulator) Close() { _ = e.term.Close() }
+
+// splitTerminalLines splits captured text into lines without the trailing empty ones a screen's unused rows leave.
+func splitTerminalLines(text string) []string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	lines := strings.Split(text, "\n")
+	for i := range lines {
+		lines[i] = strings.TrimRight(lines[i], " \r")
+	}
+	for len(lines) > 0 && strings.TrimSpace(stripANSI(lines[len(lines)-1])) == "" {
+		lines = lines[:len(lines)-1]
+	}
+	return lines
+}
+
+// discardConn is the emulator's Conn: the PTY's output comes through Feed, and what the emulator would answer programs (device attributes, cursor reports) is dropped, since the client terminals showing the session answer them.
+type discardConn struct {
+	once sync.Once
+	done chan struct{}
+}
+
+func (c *discardConn) Read([]byte) (int, error) {
+	<-c.done
+	return 0, io.EOF
+}
+
+func (c *discardConn) Write(p []byte) (int, error) { return len(p), nil }
+
+func (c *discardConn) Close() error {
+	c.once.Do(func() { close(c.done) })
+	return nil
+}

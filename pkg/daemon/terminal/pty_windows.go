@@ -42,6 +42,9 @@ func (c *conptyRW) Close() error {
 	return nil
 }
 
+// resolveDefaultShell returns "": Windows shells get no shell integration, so the default is chosen in startPTY.
+func resolveDefaultShell() string { return "" }
+
 func startPTY(shell string, args []string, cwd string, env []string, rows, cols int) (*ptyProcess, error) {
 	if shell == "" {
 		if p, err := exec.LookPath("pwsh.exe"); err == nil {
