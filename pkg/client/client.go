@@ -97,6 +97,7 @@ type Client struct {
 	owned        map[string]*ownedSubscription
 	diffSubs     checkoutDiffSubscriptions
 	routes       map[string]*RouteTransport
+	dictations   map[string]*DictationStream
 }
 
 func New(opts Options, handlers EventHandlers) *Client {
@@ -496,6 +497,8 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 				c.handlers.OnWorkflowUpdate(run)
 			}
 		}
+	case protocol.MsgDictationStreamEvent:
+		c.dispatchDictationEvent(sm)
 	case protocol.MsgBrowserCommandEvent:
 		if c.handlers.OnBrowserCommand != nil {
 			var cmd protocol.BrowserCommand

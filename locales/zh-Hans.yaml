@@ -1522,3 +1522,33 @@ settingsBrowserTools:
   message: 智能体浏览器工具
 settingsBrowserToolsDetail:
   message: 允许智能体通过 browser_* MCP 工具打开、读取和操作浏览器标签页
+voiceMute:
+  message: 静音
+voiceUnmute:
+  message: 取消静音
+voiceStateMuted:
+  message: 已静音
+voiceStateTranscribing:
+  message: 正在转写…
+voiceAssistantToggle:
+  message: 语音模式交给语音助手智能体
+voiceAssistantProvider:
+  message: 语音助手提供商
+voiceLanguage:
+  message: 语言
+voiceLocalModels:
+  message: 本地语音模型
+voiceModelSize:
+  message: "{size} MB"
+voiceModelDownload:
+  message: 下载
+voiceModelRetry:
+  message: 重试
+voiceModelDelete:
+  message: 删除
+voiceModelInstalled:
+  message: 已安装
+voiceModelInUse:
+  message: 使用中
+voiceModelDownloading:
+  message: "下载中 {percent}%"
