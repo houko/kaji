@@ -314,10 +314,22 @@ type PluginManifest struct {
 	Path        string            `json:"path,omitempty"`
 	Commands    []SlashCommand    `json:"commands,omitempty"`
 	Providers   []string          `json:"providers,omitempty"`
-	Panels      []string          `json:"panels,omitempty" yaml:"panels,omitempty"`
-	Themes      []string          `json:"themes,omitempty" yaml:"themes,omitempty"`
+	Panels      []PluginPanel     `json:"panels,omitempty" yaml:"panels,omitempty"`
+	Themes      []PluginTheme     `json:"themes,omitempty" yaml:"themes,omitempty"`
 	Hooks       map[string]string `json:"hooks,omitempty" yaml:"hooks,omitempty"` // hookName -> script path relative to plugin dir
 	Metadata    map[string]string `json:"metadata,omitempty" yaml:"metadata,omitempty"`
+	// Server declares the long-running plugin process (newline-delimited JSON over stdio, see pkg/daemon/plugins/process.go).
+	Server *PluginServerSpec `json:"server,omitempty" yaml:"server,omitempty"`
+	// Build lists argv preparation commands run in the plugin directory on git/npm install and update.
+	Build [][]string `json:"build,omitempty" yaml:"build,omitempty"`
+	// Settings is the schema the app renders as the plugin's settings form.
+	Settings []PluginSettingField `json:"settings,omitempty" yaml:"settings,omitempty"`
+	// Buttons are declarative actions that invoke a plugin RPC method or slash command.
+	Buttons      []PluginButton      `json:"buttons,omitempty" yaml:"buttons,omitempty"`
+	Installation *PluginInstallation `json:"installation,omitempty" yaml:"installation,omitempty"`
+	// Status and StatusError are runtime-only process state filled on list responses.
+	Status      string `json:"status,omitempty" yaml:"-"`
+	StatusError string `json:"statusError,omitempty" yaml:"-"`
 }
 
 // SlashCommand represents a built-in, provider, or plugin slash command.
@@ -357,6 +369,8 @@ type DaemonConfig struct {
 	MetadataGeneration MetadataGenerationConfig `json:"metadataGeneration" yaml:"metadata_generation,omitempty"`
 	// EnableTerminalAgentHooks installs Kaji's activity hooks into Claude Code, Codex and OpenCode configs so agents in terminals report working, finished and needs-input.
 	EnableTerminalAgentHooks bool `json:"enableTerminalAgentHooks" yaml:"enable_terminal_agent_hooks"`
+	// PluginsEnabled gates every installed (non-builtin) plugin: processes, hooks and commands.
+	PluginsEnabled bool `json:"pluginsEnabled" yaml:"plugins_enabled"`
 }
 
 // ProviderUserConf stores per-provider overrides. An entry whose key is not a built-in provider id and that sets Extends defines a new provider profile (e.g. a Claude profile with its own ANTHROPIC_BASE_URL).

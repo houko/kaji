@@ -39,6 +39,9 @@ type TurnRequest struct {
 	Background BackgroundReporter // optional agent-scoped reporter for background work and provider subagents
 	// AskPermissionResponse is the optional detailed variant of AskPermission; see AskPermissionDetailed.
 	AskPermissionResponse func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error)
+	// LaunchEnv and Wrap are plugin launch-only contributions (agent.open.before) applied to the harness process.
+	LaunchEnv map[string]string
+	Wrap      []string
 }
 
 // EventSink receives real-time normalized events from a provider during a turn.

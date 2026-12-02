@@ -1,0 +1,582 @@
+//go:build !js
+
+package plugins
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// Lifecycle hook names, following Paseo's subject.operation.position convention (public-docs/plugins/hooks.md).
+const (
+	HookWorkspaceCreateAfter  = "workspace.create.after"
+	HookWorkspaceArchiveAfter = "workspace.archive.after"
+	HookWorktreeCreateBefore  = "worktree.create.before"
+	HookWorktreeCreateAfter   = "worktree.create.after"
+	HookAgentCreateBefore     = "agent.create.before"
+	HookAgentCreateAfter      = "agent.create.after"
+	HookAgentOpenBefore       = "agent.open.before"
+	HookAgentArchiveAfter     = "agent.archive.after"
+	HookAgentTurnBefore       = "agent.turn.before"
+	HookAgentTurnAfter        = "agent.turn.after"
+	HookTerminalCreateBefore  = "terminal.create.before"
+	HookCommandRunBefore      = "command.run.before"
+
+	// legacyWorktreeCreateHook is Kaji's original script hook name, still run after worktree creation.
+	legacyWorktreeCreateHook = "onWorktreeCreate"
+
+	hookTimeout            = 30 * time.Second
+	worktreeManagerTimeout = 120 * time.Second
+)
+
+// hookParticipant is one plugin answering a hook, through its server process or a hook script.
+type hookParticipant struct {
+	plugin protocol.PluginManifest
+	proc   *pluginProcess
+	script string
+}
+
+func (h hookParticipant) id() string { return h.plugin.ID }
+
+// participants returns every active plugin answering hook, in plugin-ID order.
+func (m *Manager) participants(hook string) []hookParticipant {
+	list, err := m.store.ListPlugins()
+	if err != nil {
+		return nil
+	}
+	var out []hookParticipant
+	for _, p := range list {
+		if !m.active(p) {
+			continue
+		}
+		if proc := m.process(p.ID); proc != nil && proc.contributions().hasHook(hook) {
+			out = append(out, hookParticipant{plugin: p, proc: proc})
+			continue
+		}
+		if p.Source != "builtin" {
+			if rel := scriptHookPath(p, hook); rel != "" {
+				out = append(out, hookParticipant{plugin: p, script: rel})
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].id() < out[j].id() })
+	return out
+}
+
+// call runs one participant with input and returns its JSON output (nil means unchanged).
+func (h hookParticipant) call(ctx context.Context, hook, cwd string, input any) (json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(ctx, hookTimeout)
+	defer cancel()
+	if h.proc != nil {
+		out, err := h.proc.call(ctx, map[string]any{"type": "hook", "name": hook, "input": input})
+		if err != nil {
+			return nil, err
+		}
+		if t := bytes.TrimSpace(out); len(t) == 0 || bytes.Equal(t, []byte("null")) {
+			return nil, nil
+		}
+		return out, nil
+	}
+	stdout, stderr, code, err := runPluginScript(ctx, h.plugin, h.script, cwd, "", hook, input)
+	if err != nil {
+		msg := strings.TrimSpace(stderr)
+		if msg == "" {
+			msg = err.Error()
+		}
+		if code != 0 {
+			msg = fmt.Sprintf("exit %d: %s", code, msg)
+		}
+		return nil, errors.New(msg)
+	}
+	// A script answers with a JSON object on stdout; any other output leaves the request unchanged.
+	if t := strings.TrimSpace(stdout); strings.HasPrefix(t, "{") {
+		return json.RawMessage(t), nil
+	}
+	return nil, nil
+}
+
+func hookFailure(pluginID, hook string, err error) error {
+	return fmt.Errorf("Plugin %s %s failed: %w", pluginID, hook, err)
+}
+
+// keepSelectedWrap enforces the one-wrap-per-launch rule: the first wrap wins, later hooks may omit it or repeat it.
+func keepSelectedWrap(current, next []string) ([]string, error) {
+	if len(next) == 0 {
+		return current, nil
+	}
+	if strings.TrimSpace(next[0]) == "" || !filepath.IsAbs(next[0]) {
+		return nil, fmt.Errorf("launch wrap executable %q must be an absolute path", next[0])
+	}
+	for _, a := range next {
+		if a == "" {
+			return nil, errors.New("launch wrap contains an empty argument")
+		}
+	}
+	if len(current) > 0 {
+		if len(current) != len(next) {
+			return nil, errors.New("a different launch wrap was already selected")
+		}
+		for i := range current {
+			if current[i] != next[i] {
+				return nil, errors.New("a different launch wrap was already selected")
+			}
+		}
+		return current, nil
+	}
+	return append([]string(nil), next...), nil
+}
+
+// ApplyLaunchWrap returns argv started behind wrap: [...wrap, ...argv].
+func ApplyLaunchWrap(wrap, argv []string) []string {
+	if len(wrap) == 0 {
+		return argv
+	}
+	out := make([]string, 0, len(wrap)+len(argv))
+	out = append(out, wrap...)
+	return append(out, argv...)
+}
+
+func copyEnv(env map[string]string) map[string]string {
+	out := make(map[string]string, len(env))
+	for k, v := range env {
+		out[k] = v
+	}
+	return out
+}
+
+// --- agent.create.before ---
+
+// AgentCreateHookRequest is agent.create.before's request: saved config (cwd and workspace fixed), initial-launch env, and metadata.
+type AgentCreateHookRequest struct {
+	Config      protocol.AgentConfig `json:"config"`
+	Cwd         string               `json:"cwd"`
+	Env         map[string]string    `json:"env,omitempty"`
+	Metadata    map[string]any       `json:"metadata"`
+	WorkspaceID string               `json:"workspaceId,omitempty"`
+}
+
+// AgentCreateBefore chains agent.create.before across plugins.
+func (m *Manager) AgentCreateBefore(ctx context.Context, req AgentCreateHookRequest) (AgentCreateHookRequest, error) {
+	if req.Metadata == nil {
+		req.Metadata = map[string]any{}
+	}
+	for _, h := range m.participants(HookAgentCreateBefore) {
+		out, err := h.call(ctx, HookAgentCreateBefore, req.Cwd, map[string]any{"request": req})
+		if err != nil {
+			return req, hookFailure(h.id(), HookAgentCreateBefore, err)
+		}
+		if out == nil {
+			continue
+		}
+		var next AgentCreateHookRequest
+		if err := json.Unmarshal(out, &next); err != nil {
+			return req, hookFailure(h.id(), HookAgentCreateBefore, fmt.Errorf("invalid result: %w", err))
+		}
+		next.Cwd = req.Cwd
+		next.WorkspaceID = req.WorkspaceID
+		if next.Metadata == nil {
+			next.Metadata = map[string]any{}
+		}
+		req = next
+	}
+	return req, nil
+}
+
+// --- agent.open.before ---
+
+// AgentOpenRequest is agent.open.before's request. Only Env, AppendSystemPrompt, Tools, McpServers and Wrap may change.
+type AgentOpenRequest struct {
+	AgentID            string                              `json:"agentId"`
+	WorkspaceID        string                              `json:"workspaceId,omitempty"`
+	ParentAgentID      string                              `json:"parentAgentId,omitempty"`
+	Provider           string                              `json:"provider"`
+	Cwd                string                              `json:"cwd"`
+	Title              string                              `json:"title,omitempty"`
+	Labels             map[string]string                   `json:"labels"`
+	Reason             string                              `json:"reason"`  // "create" | "resume"
+	Purpose            string                              `json:"purpose"` // "interactive"
+	Env                map[string]string                   `json:"env"`
+	AppendSystemPrompt []string                            `json:"appendSystemPrompt,omitempty"`
+	Tools              []string                            `json:"tools"`
+	McpServers         map[string]protocol.McpServerConfig `json:"mcpServers"`
+	Wrap               []string                            `json:"wrap,omitempty"`
+}
+
+// AgentLaunch is the merged launch-only contribution of every agent.open.before hook.
+type AgentLaunch struct {
+	Env                map[string]string
+	Wrap               []string
+	AppendSystemPrompt []string
+	McpServers         map[string]protocol.McpServerConfig
+}
+
+// AgentOpenBefore chains agent.open.before. Env, system prompt additions and the wrap accumulate across plugins; tools and MCP servers are per plugin and merged in plugin-ID order, failing on a name collision. Attached tools are served through the plugin tools MCP endpoint.
+func (m *Manager) AgentOpenBefore(ctx context.Context, req AgentOpenRequest) (AgentLaunch, error) {
+	launch := AgentLaunch{Env: copyEnv(req.Env), McpServers: map[string]protocol.McpServerConfig{}}
+	if req.Labels == nil {
+		req.Labels = map[string]string{}
+	}
+	serverOwner := map[string]string{}
+	for _, h := range m.participants(HookAgentOpenBefore) {
+		in := req
+		in.Env = copyEnv(launch.Env)
+		in.AppendSystemPrompt = append([]string(nil), launch.AppendSystemPrompt...)
+		in.Wrap = launch.Wrap
+		in.Tools = []string{}
+		in.McpServers = map[string]protocol.McpServerConfig{}
+		out, err := h.call(ctx, HookAgentOpenBefore, req.Cwd, map[string]any{"request": in})
+		if err != nil {
+			return AgentLaunch{}, hookFailure(h.id(), HookAgentOpenBefore, err)
+		}
+		if out == nil {
+			continue
+		}
+		var next AgentOpenRequest
+		if err := json.Unmarshal(out, &next); err != nil {
+			return AgentLaunch{}, hookFailure(h.id(), HookAgentOpenBefore, fmt.Errorf("invalid result: %w", err))
+		}
+		if next.Env != nil {
+			launch.Env = next.Env
+		}
+		launch.AppendSystemPrompt = next.AppendSystemPrompt
+		wrap, err := keepSelectedWrap(launch.Wrap, next.Wrap)
+		if err != nil {
+			return AgentLaunch{}, hookFailure(h.id(), HookAgentOpenBefore, err)
+		}
+		launch.Wrap = wrap
+		for name, cfg := range next.McpServers {
+			if prev, dup := serverOwner[name]; dup {
+				return AgentLaunch{}, fmt.Errorf("MCP server %q from plugin %s collides with plugin %s", name, h.id(), prev)
+			}
+			serverOwner[name] = h.id()
+			launch.McpServers[name] = cfg
+		}
+		if len(next.Tools) > 0 {
+			if h.proc == nil {
+				return AgentLaunch{}, hookFailure(h.id(), HookAgentOpenBefore, errors.New("tools require a plugin server process"))
+			}
+			var defs []ToolContribution
+			contrib := h.proc.contributions()
+			for _, name := range next.Tools {
+				def, ok := contrib.tool(name)
+				if !ok {
+					return AgentLaunch{}, hookFailure(h.id(), HookAgentOpenBefore, fmt.Errorf("unknown tool %q", name))
+				}
+				defs = append(defs, def)
+			}
+			name := "plugin-" + h.id()
+			if prev, dup := serverOwner[name]; dup {
+				return AgentLaunch{}, fmt.Errorf("MCP server %q from plugin %s collides with plugin %s", name, h.id(), prev)
+			}
+			cfg, err := m.tools.attach(h.id(), toolAgent{ID: req.AgentID, WorkspaceID: req.WorkspaceID, ParentAgentID: req.ParentAgentID, Provider: req.Provider, Cwd: req.Cwd, Title: req.Title}, defs)
+			if err != nil {
+				return AgentLaunch{}, hookFailure(h.id(), HookAgentOpenBefore, err)
+			}
+			serverOwner[name] = h.id()
+			launch.McpServers[name] = cfg
+		}
+	}
+	return launch, nil
+}
+
+// --- terminal.create.before ---
+
+// TerminalCreateRequest is terminal.create.before's request. Only Env and Wrap may change.
+type TerminalCreateRequest struct {
+	WorkspaceID string            `json:"workspaceId"`
+	Cwd         string            `json:"cwd"`
+	Source      string            `json:"source"` // "client" | "agent" | "script" | "worktree"
+	Name        string            `json:"name,omitempty"`
+	Command     string            `json:"command,omitempty"`
+	Args        []string          `json:"args,omitempty"`
+	Env         map[string]string `json:"env"`
+	Wrap        []string          `json:"wrap,omitempty"`
+}
+
+// TerminalCreateBefore chains terminal.create.before; a hook error refuses the terminal.
+func (m *Manager) TerminalCreateBefore(ctx context.Context, req TerminalCreateRequest) (TerminalCreateRequest, error) {
+	if req.Env == nil {
+		req.Env = map[string]string{}
+	}
+	for _, h := range m.participants(HookTerminalCreateBefore) {
+		out, err := h.call(ctx, HookTerminalCreateBefore, req.Cwd, map[string]any{"request": req})
+		if err != nil {
+			return req, hookFailure(h.id(), HookTerminalCreateBefore, err)
+		}
+		if out == nil {
+			continue
+		}
+		var next TerminalCreateRequest
+		if err := json.Unmarshal(out, &next); err != nil {
+			return req, hookFailure(h.id(), HookTerminalCreateBefore, fmt.Errorf("invalid result: %w", err))
+		}
+		if next.Env != nil {
+			req.Env = next.Env
+		}
+		if req.Wrap, err = keepSelectedWrap(req.Wrap, next.Wrap); err != nil {
+			return req, hookFailure(h.id(), HookTerminalCreateBefore, err)
+		}
+	}
+	return req, nil
+}
+
+// --- command.run.before ---
+
+// CommandRunRequest is command.run.before's request for a worktree setup or teardown command. Only Env and Wrap may change.
+type CommandRunRequest struct {
+	WorkspaceID string            `json:"workspaceId,omitempty"`
+	Cwd         string            `json:"cwd"`
+	Purpose     string            `json:"purpose"` // "setup" | "teardown"
+	Command     string            `json:"command"`
+	Env         map[string]string `json:"env"`
+	Wrap        []string          `json:"wrap,omitempty"`
+}
+
+// CommandRunBefore chains command.run.before; a hook error refuses the command.
+func (m *Manager) CommandRunBefore(ctx context.Context, req CommandRunRequest) (CommandRunRequest, error) {
+	if req.Env == nil {
+		req.Env = map[string]string{}
+	}
+	for _, h := range m.participants(HookCommandRunBefore) {
+		out, err := h.call(ctx, HookCommandRunBefore, req.Cwd, map[string]any{"request": req})
+		if err != nil {
+			return req, hookFailure(h.id(), HookCommandRunBefore, err)
+		}
+		if out == nil {
+			continue
+		}
+		var next CommandRunRequest
+		if err := json.Unmarshal(out, &next); err != nil {
+			return req, hookFailure(h.id(), HookCommandRunBefore, fmt.Errorf("invalid result: %w", err))
+		}
+		if next.Env != nil {
+			req.Env = next.Env
+		}
+		if req.Wrap, err = keepSelectedWrap(req.Wrap, next.Wrap); err != nil {
+			return req, hookFailure(h.id(), HookCommandRunBefore, err)
+		}
+	}
+	return req, nil
+}
+
+// LifecycleShellArgv is how a worktree setup/teardown command line runs: bash -c on macOS and Linux (sh when bash is missing), cmd /C on Windows.
+func LifecycleShellArgv(command string) []string {
+	if runtime.GOOS == "windows" {
+		return []string{"cmd", "/C", command}
+	}
+	if p, err := exec.LookPath("bash"); err == nil {
+		return []string{p, "-c", command}
+	}
+	return []string{"/bin/sh", "-c", command}
+}
+
+// RunLifecycleCommand runs one worktree setup or teardown command after command.run.before, applying the hook's env and launch wrap. Worktree setup/teardown runners call it for every command.
+func (m *Manager) RunLifecycleCommand(ctx context.Context, req CommandRunRequest, stdout, stderr io.Writer) error {
+	req, err := m.CommandRunBefore(ctx, req)
+	if err != nil {
+		return err
+	}
+	argv := ApplyLaunchWrap(req.Wrap, LifecycleShellArgv(req.Command))
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Dir = req.Cwd
+	env := os.Environ()
+	for k, v := range req.Env {
+		env = append(env, k+"="+v)
+	}
+	cmd.Env = env
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	return cmd.Run()
+}
+
+// --- worktree.create.before / worktree managers / worktree.create.after ---
+
+// WorktreeCreateRequest is worktree.create.before's request. RepoRoot and SourceCheckout are read-only.
+type WorktreeCreateRequest struct {
+	Kind           string `json:"kind"` // "branch-off"
+	Branch         string `json:"branch"`
+	BaseRef        string `json:"baseRef,omitempty"`
+	Slug           string `json:"slug,omitempty"`
+	Path           string `json:"path,omitempty"`
+	RepoRoot       string `json:"repoRoot"`
+	SourceCheckout string `json:"sourceCheckout"`
+}
+
+// WorktreeCreateBefore chains worktree.create.before and validates any destination a plugin chose.
+func (m *Manager) WorktreeCreateBefore(ctx context.Context, req WorktreeCreateRequest) (WorktreeCreateRequest, error) {
+	for _, h := range m.participants(HookWorktreeCreateBefore) {
+		out, err := h.call(ctx, HookWorktreeCreateBefore, req.SourceCheckout, map[string]any{"request": req})
+		if err != nil {
+			return req, hookFailure(h.id(), HookWorktreeCreateBefore, err)
+		}
+		if out == nil {
+			continue
+		}
+		var next WorktreeCreateRequest
+		if err := json.Unmarshal(out, &next); err != nil {
+			return req, hookFailure(h.id(), HookWorktreeCreateBefore, fmt.Errorf("invalid result: %w", err))
+		}
+		next.RepoRoot = req.RepoRoot
+		next.SourceCheckout = req.SourceCheckout
+		if strings.TrimSpace(next.Branch) == "" {
+			return req, hookFailure(h.id(), HookWorktreeCreateBefore, errors.New("branch is required"))
+		}
+		if next.Path != req.Path {
+			if err := validateWorktreeDestination(next.Path, req.RepoRoot); err != nil {
+				return req, hookFailure(h.id(), HookWorktreeCreateBefore, err)
+			}
+		}
+		req = next
+	}
+	return req, nil
+}
+
+func validateWorktreeDestination(path, repoRoot string) error {
+	if !filepath.IsAbs(path) {
+		return fmt.Errorf("worktree path %q must be absolute", path)
+	}
+	clean := filepath.Clean(path)
+	if clean == string(filepath.Separator) {
+		return errors.New("worktree path must not be the filesystem root")
+	}
+	if home, err := os.UserHomeDir(); err == nil && clean == filepath.Clean(home) {
+		return errors.New("worktree path must not be the home directory")
+	}
+	if _, err := os.Stat(clean); err == nil {
+		return fmt.Errorf("worktree path %q already exists", clean)
+	}
+	repo := filepath.Clean(repoRoot)
+	if clean == repo {
+		return errors.New("worktree path must not be the repository root")
+	}
+	if rel, err := filepath.Rel(clean, repo); err == nil && !strings.HasPrefix(rel, "..") {
+		return errors.New("worktree path must not be an ancestor of the repository")
+	}
+	for _, part := range strings.Split(clean, string(filepath.Separator)) {
+		if part == ".git" {
+			return errors.New("worktree path must not be inside a .git directory")
+		}
+	}
+	return nil
+}
+
+// WorktreeManagerCreate lets the first running plugin that registered a worktree manager create the worktree. handled is false when no plugin manages worktrees.
+func (m *Manager) WorktreeManagerCreate(ctx context.Context, req WorktreeCreateRequest) (path string, pluginID string, handled bool, err error) {
+	for _, proc := range m.running() {
+		if proc.contributions().WorktreeManager == nil {
+			continue
+		}
+		p, ok := m.get(proc.pluginID)
+		if !ok || !m.active(p) {
+			continue
+		}
+		cctx, cancel := context.WithTimeout(ctx, worktreeManagerTimeout)
+		out, cerr := proc.call(cctx, map[string]any{"type": "worktree.create", "request": req})
+		cancel()
+		if cerr != nil {
+			return "", proc.pluginID, true, hookFailure(proc.pluginID, "worktree.create", cerr)
+		}
+		var res struct {
+			Path string `json:"path"`
+		}
+		_ = json.Unmarshal(out, &res)
+		if res.Path == "" {
+			res.Path = req.Path
+		}
+		if res.Path == "" {
+			return "", proc.pluginID, true, hookFailure(proc.pluginID, "worktree.create", errors.New("result has no path"))
+		}
+		return res.Path, proc.pluginID, true, nil
+	}
+	return "", "", false, nil
+}
+
+// WorktreeRemoveRequest asks the owning worktree manager plugin to remove a worktree.
+type WorktreeRemoveRequest struct {
+	RepoRoot string `json:"repoRoot"`
+	Path     string `json:"path"`
+	Force    bool   `json:"force,omitempty"`
+}
+
+// WorktreeManagerRemove asks pluginID's worktree manager to remove a worktree. handled is false when the plugin is gone, has no remove handler, or declines, so the caller falls back to git.
+func (m *Manager) WorktreeManagerRemove(ctx context.Context, pluginID string, req WorktreeRemoveRequest) (bool, error) {
+	proc := m.process(pluginID)
+	if proc == nil {
+		return false, nil
+	}
+	caps := proc.contributions().WorktreeManager
+	if caps == nil || !caps.HasRemove {
+		return false, nil
+	}
+	cctx, cancel := context.WithTimeout(ctx, worktreeManagerTimeout)
+	defer cancel()
+	out, err := proc.call(cctx, map[string]any{"type": "worktree.remove", "request": req})
+	if err != nil {
+		return true, hookFailure(pluginID, "worktree.remove", err)
+	}
+	t := bytes.TrimSpace(out)
+	if bytes.Equal(t, []byte("false")) {
+		return false, nil
+	}
+	var res struct {
+		Declined bool `json:"declined"`
+	}
+	if json.Unmarshal(t, &res) == nil && res.Declined {
+		return false, nil
+	}
+	return true, nil
+}
+
+// WorktreeInfo is worktree.create.after's payload.
+type WorktreeInfo struct {
+	Path           string `json:"path"`
+	Branch         string `json:"branch"`
+	BaseRef        string `json:"baseRef,omitempty"`
+	SourceCheckout string `json:"sourceCheckout"`
+}
+
+// WorktreeCreateAfter runs worktree.create.after (waiting; an error aborts creation) and then Kaji's legacy onWorktreeCreate script hooks.
+func (m *Manager) WorktreeCreateAfter(ctx context.Context, wt WorktreeInfo) error {
+	for _, h := range m.participants(HookWorktreeCreateAfter) {
+		if _, err := h.call(ctx, HookWorktreeCreateAfter, wt.Path, map[string]any{"worktree": wt}); err != nil {
+			return hookFailure(h.id(), HookWorktreeCreateAfter, err)
+		}
+	}
+	m.RunHook(ctx, legacyWorktreeCreateHook, wt.Path, map[string]any{
+		"repoRoot":    wt.SourceCheckout,
+		"worktreeDir": wt.Path,
+		"branch":      wt.Branch,
+		"baseBranch":  wt.BaseRef,
+	})
+	return nil
+}
+
+// --- notification hooks ---
+
+// Notify fires a non-waiting hook (agent.create.after, agent.turn.before/after, workspace.create.after, ...). Errors are logged against the plugin and the operation continues.
+func (m *Manager) Notify(hook, cwd string, event any) {
+	parts := m.participants(hook)
+	if len(parts) == 0 {
+		return
+	}
+	go func() {
+		for _, h := range parts {
+			if _, err := h.call(context.Background(), hook, cwd, event); err != nil {
+				m.logRing(h.id()).add("stderr", hookFailure(h.id(), hook, err).Error())
+			}
+		}
+	}()
+}

@@ -240,6 +240,7 @@ func (c *ClaudeProvider) startSession(bin string, prefix []string, key string, r
 	cmd.Dir = req.Cwd
 	req.Launch.apply(cmd)
 	applyTurnEnv(cmd, req.Env)
+	applyLaunch(cmd, req)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		cancel()

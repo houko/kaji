@@ -1469,3 +1469,55 @@ devicesDisconnect:
   message: "Disconnect"
 devicesConnectedFor:
   message: "{transport} · connected {duration}"
+pluginsSourcePlaceholder:
+  message: "Directory, git:owner/repo, Git URL, or npm:package"
+pluginsSourceLabel:
+  message: "Plugin source"
+pluginsGlobalTitle:
+  message: "Run installed plugins"
+pluginsGlobalDetail:
+  message: "Installed plugins are trusted, unsandboxed code that runs on the daemon host."
+pluginsInstalledSection:
+  message: "Installed"
+pluginsBuiltinSection:
+  message: "Built-in"
+pluginsStatusRunning:
+  message: "Running"
+pluginsStatusStarting:
+  message: "Starting"
+pluginsStatusFailed:
+  message: "Failed"
+pluginsStatusStopped:
+  message: "Stopped"
+pluginsStatusOff:
+  message: "Off"
+pluginsDetails:
+  message: "Details"
+pluginsReload:
+  message: "Reload"
+pluginsReloaded:
+  message: "Plugin reloaded"
+pluginsInstalledToast:
+  message: "Plugin installed"
+pluginsLogs:
+  message: "Recent output"
+pluginsLogsEmpty:
+  message: "No output yet"
+pluginsCheckUpdates:
+  message: "Check for updates"
+pluginsApplyUpdate:
+  message: "Update"
+pluginsUpToDate:
+  message: "Up to date"
+pluginsUpdateAvailable:
+  message: "Update available"
+pluginsUpdated:
+  message: "Plugin updated"
+pluginsUpdateUnsupported:
+  message: "Only Git and npm sources can update"
+pluginsColorTheme:
+  message: "Color theme"
+pluginsColorThemeDefault:
+  message: "Default"
+pluginsActions:
+  message: "Actions"

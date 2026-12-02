@@ -20,6 +20,8 @@ func TestExternalPluginExecutableHooksAndCommands(t *testing.T) {
 	defer st.Close()
 
 	mgr := NewManager(st)
+	mgr.Configure(t.TempDir(), nil)
+	mgr.SetGlobalEnabled(true)
 	pluginDir := t.TempDir()
 	hooksDir := filepath.Join(pluginDir, "hooks")
 	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
