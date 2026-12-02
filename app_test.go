@@ -490,89 +490,107 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.Screenshot("43-desktop-terminal-split")
 }
 
-// demoWorkspaceDirs returns demo workspace directories created at or after since (the temp dir keeps earlier runs' demos).
-func demoWorkspaceDirs(t *testing.T, since time.Time) []string {
-	t.Helper()
-	matches, _ := filepath.Glob(filepath.Join(os.TempDir(), "kaji-demo-*"))
-	var out []string
-	for _, m := range matches {
-		if fi, err := os.Stat(m); err == nil && fi.IsDir() && !fi.ModTime().Before(since) {
-			out = append(out, m)
-		}
+func TestKajiTerminalDepthVisualAcceptance(t *testing.T) {
+	// A zsh of its own: no user config, history or machine name in the terminal, and Kaji's shell integration restores this ZDOTDIR.
+	zdotdir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(zdotdir, ".zshrc"), []byte("PROMPT='%1~ %# '\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if len(out) == 0 {
-		t.Fatal("demo workspace directory not found")
-	}
-	return out
-}
-
-func TestKajiSchedulesAndScriptsVisual(t *testing.T) {
-	app, _ := startTestApp(t, 1280, 820)
+	t.Setenv("ZDOTDIR", zdotdir)
+	t.Setenv("SHELL", "/bin/zsh")
+	app, d := startTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
-	started := time.Now().Add(-time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
-	app.WaitFor("text:Analysis for", 5*time.Second)
 
-	kajiYAML := "scripts:\n  - id: web\n    type: service\n    command: python3 -m http.server $PORT --bind 127.0.0.1\n  - id: worker\n    type: service\n    command: sleep 600\n  - id: test\n    command: go test ./...\n"
-	for _, dir := range demoWorkspaceDirs(t, started) {
-		if err := os.WriteFile(filepath.Join(dir, "kaji.yaml"), []byte(kajiYAML), 0o644); err != nil {
+	// Terminal pane: tabs toolbar with the live shell.
+	app.Press("id:tab-terminal")
+	app.WaitFor("id:btn-kill-terminal", 5*time.Second)
+	app.WaitFor("label:Interactive Terminal", 5*time.Second)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	var tid string
+	app.WaitUntil(5*time.Second, func() bool {
+		list, err := cl.ListTerminals(ctx, "")
+		if err != nil || len(list) == 0 {
+			return false
+		}
+		tid = list[0].ID
+		return true
+	})
+	captureHas := func(text string) func() bool {
+		return func() bool {
+			res, err := cl.CaptureTerminalLines(ctx, protocol.TerminalCaptureRequest{TerminalID: tid})
+			return err == nil && strings.Contains(res.Output, text)
+		}
+	}
+	report := func(state string) {
+		t.Helper()
+		// Ctrl-U first drops what waits at the prompt, such as a dropped path.
+		cmd := "\x15" + `curl -s -X POST -H 'Content-Type: application/json' -d "{\"terminalId\":\"$KAJI_TERMINAL_ID\",\"token\":\"$KAJI_ACTIVITY_TOKEN\",\"state\":\"` + state + `\"}" "$KAJI_TERMINAL_ACTIVITY_URL"; clear` + "\r"
+		if err := cl.SendTerminalInput(ctx, tid, cmd); err != nil {
 			t.Fatal(err)
 		}
 	}
-	app.Press("id:tab-scripts")
-	app.WaitFor("id:pane-scripts", 3*time.Second)
-	app.WaitFor("text:worker", 5*time.Second)
-	app.Screenshot("scripts-pane")
 
-	// A service probes healthy once its port accepts connections.
-	app.Press("id:script-run-web")
-	app.WaitFor("id:script-health-web", 5*time.Second)
-	app.WaitFor("id:script-health-web >> text:/Healthy|正常/", 20*time.Second)
-	app.Press("id:script-run-worker")
-	app.WaitFor("id:script-health-worker", 5*time.Second)
+	// An agent hook in the terminal reports a running turn: the tab shows the working dot.
+	report(protocol.HookActivityRunning)
+	app.WaitFor("id:terminal-activity-"+tid, 8*time.Second)
+
+	// Rename the terminal, and drop a file, whose quoted path is typed at the prompt. A target run cannot synthesize the dialog's submit or a file drop, so it takes the same steps through the daemon.
+	if err := cl.SendTerminalInput(ctx, tid, "echo kaji find demo\r"); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitUntil(5*time.Second, captureHas("kaji find demo"))
+	if nsgotest.Target() == "" {
+		app.Press("id:btn-terminal-rename")
+		app.WaitFor("id:terminal-rename-dialog", 3*time.Second)
+		app.Clear("id:terminal-rename-input")
+		app.Type("id:terminal-rename-input", "Agent run")
+		app.Press("id:terminal-rename-submit")
+		app.DropFiles("id:terminal-viewport", "file:///tmp/demo%20dir/notes.md")
+	} else {
+		if _, err := cl.RenameTerminal(ctx, tid, "Agent run"); err != nil {
+			t.Fatal(err)
+		}
+		if err := cl.SendTerminalInput(ctx, tid, "'/tmp/demo dir/notes.md' "); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app.WaitFor("text:Agent run", 3*time.Second)
+	app.WaitUntil(5*time.Second, captureHas("'/tmp/demo dir/notes.md'"))
+
+	// Find in the scrollback.
+	app.Press("id:btn-terminal-find")
+	app.WaitFor("id:terminal-find-input", 3*time.Second)
+	app.Type("id:terminal-find-input", "kaji find")
+	time.Sleep(600 * time.Millisecond)
 	app.Settle()
-	app.Screenshot("scripts-pane-health")
+	app.Screenshot("terminal-depth-01-terminal-pane")
 
-	app.Press("id:nav-schedules")
-	app.WaitFor("id:screen-schedules", 3*time.Second)
-	app.Press("id:schedules-new-btn")
-	app.Type("id:sched-name", "Nightly audit")
-	app.Type("id:sched-timezone", "Asia/Tokyo")
-	app.Type("id:sched-max-runs", "10")
-	app.Type("id:sched-prompt", "Check dependencies and report outdated modules")
+	// The turn ends while the terminal is in view: its finished attention is cleared at once.
+	app.Press("id:terminal-find-close")
+	app.WaitForGone("id:terminal-find-bar", 3*time.Second)
+	report(protocol.HookActivityIdle)
+	app.WaitForGone("id:terminal-activity-"+tid, 8*time.Second)
+
+	// General settings, where terminal agent hooks are enabled.
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-general")
+	app.WaitFor("id:settings-terminal-hooks-switch", 3*time.Second)
 	app.Settle()
-	app.Screenshot("schedule-form")
-	app.Press("id:sched-create-submit")
-	app.WaitFor("text:Nightly audit", 3*time.Second)
-	app.WaitFor("text:/0\\/10/", 3*time.Second)
+	app.Screenshot("terminal-depth-02-settings-general")
 
-	// Heartbeat: re-prompt the demo agent on a fixed interval.
-	app.Press("id:schedules-new-btn")
-	app.Type("id:sched-name", "Agent check-in")
-	app.Press("id:sched-target")
-	app.Press("id:sched-target-1")
-	app.WaitFor("id:sched-agent", 3*time.Second)
-	app.Type("id:sched-prompt", "Reassess progress and continue")
-	// Submitting without an agent must not fall back to a new-agent schedule.
-	app.Press("id:sched-create-submit")
-	app.WaitFor("text:/Choose the agent to send the prompt to|请选择接收提示词的智能体|プロンプトを送るエージェントを選択してください/", 3*time.Second)
-	app.Press("id:sched-agent")
-	app.Press("id:sched-agent-0")
-	app.Press("id:sched-cadence")
-	app.Press("id:sched-cadence-6")
-	app.WaitFor("id:sched-interval", 3*time.Second)
-	app.WaitForGone("id:sched-isolation", 2*time.Second)
-	app.Press("id:sched-create-submit")
-	app.WaitFor("text:Agent check-in", 3*time.Second)
-	app.WaitFor("text:/30m/", 3*time.Second)
-	app.Settle()
-	app.Screenshot("schedules-list")
-
-	// Edit the heartbeat's interval in place.
-	app.Press("label:/Edit schedule|编辑定时任务|スケジュールを編集/ >> nth=0")
-	app.WaitFor("id:sched-interval", 3*time.Second)
-	app.Type("id:sched-name", " v2")
-	app.Press("id:sched-create-submit")
-	app.WaitFor("text:Agent check-in v2", 3*time.Second)
+	// New workspace dialog with its launch target.
+	app.Press("id:btn-new-workspace")
+	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
+	app.WaitFor("id:new-ws-launch", 3*time.Second)
+	app.Screenshot("terminal-depth-03-new-workspace")
 }

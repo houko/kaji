@@ -47,11 +47,8 @@ type EventHandlers struct {
 	OnBrowserCommand  func(protocol.BrowserCommand)
 	OnFileUpdate      func(protocol.FileUpdatePayload)
 	OnDisconnect      func(err error)
-	// Plugin runtime events
-	OnPluginNotification func(protocol.PluginNotification)
-	OnPluginRPCEvent     func(protocol.PluginRPCEventPayload)
-	OnPluginRPCClosed    func(protocol.PluginRPCClosedPayload)
-	OnPluginsChanged     func([]protocol.PluginManifest)
+	// OnTerminalAttention receives terminal_attention_required: a terminal's agent finished a turn or waits for input.
+	OnTerminalAttention func(protocol.TerminalAttentionEvent)
 }
 
 type pendingRPC struct {
@@ -476,8 +473,13 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 				c.handlers.OnBrowserCommand(cmd)
 			}
 		}
-	case protocol.MsgPluginNotificationEvent, protocol.MsgPluginRPCEvent, protocol.MsgPluginRPCClosedEvent, protocol.MsgPluginListChangedEvent:
-		c.dispatchPluginEvent(sm)
+	case protocol.MsgTerminalAttentionEvent:
+		if c.handlers.OnTerminalAttention != nil {
+			var ev protocol.TerminalAttentionEvent
+			if json.Unmarshal(sm.Data, &ev) == nil {
+				c.handlers.OnTerminalAttention(ev)
+			}
+		}
 	}
 }
 

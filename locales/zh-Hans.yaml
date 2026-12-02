@@ -778,73 +778,43 @@ gitIssueStartWorktree:
   message: 创建 Worktree
 gitChecksSendAgent:
   message: 将失败检查交给智能体修复
-schedulesEdit:
-  message: "编辑定时任务"
-schedulesRequired:
-  message: "名称和提示词为必填项"
-schedulesCadence:
-  message: "频率"
-schedulesPresetEveryMinute:
-  message: "每分钟"
-schedulesPresetEveryHour:
-  message: "每小时"
-schedulesPresetDaily9:
-  message: "每天 9:00"
-schedulesPresetWeekdays9:
-  message: "工作日 9:00"
-schedulesPresetMondays9:
-  message: "每周一 9:00"
-schedulesPresetCustomCron:
-  message: "自定义 Cron"
-schedulesPresetInterval:
-  message: "固定间隔"
-schedulesInterval:
-  message: "间隔"
-schedulesTimezone:
-  message: "时区"
-schedulesTarget:
-  message: "目标"
-schedulesTargetNewAgent:
-  message: "每次新建智能体"
-schedulesTargetExistingAgent:
-  message: "已有智能体（心跳）"
-schedulesAgent:
-  message: "智能体"
-schedulesAgentRequired:
-  message: "请选择接收提示词的智能体"
-schedulesProvider:
-  message: "提供方"
-schedulesModel:
-  message: "模型"
-schedulesMode:
-  message: "模式"
-schedulesThinking:
-  message: "思考强度"
-schedulesMaxRuns:
-  message: "最大运行次数"
-schedulesRunIn:
-  message: "运行位置"
-schedulesIsolationNone:
-  message: "当前工作区"
-schedulesIsolationLocal:
-  message: "每次新建工作区"
-schedulesIsolationWorktree:
-  message: "每次新建 worktree"
-schedulesArchiveOnFinish:
-  message: "完成后归档"
-schedulesStatusCompleted:
-  message: "已结束"
-schedulesStatusPaused:
-  message: "已暂停"
-schedulesRunsProgress:
-  message: "已运行 {progress} 次"
-schedulesNextRunAt:
-  message: "下次 {time}"
-scriptsHealthPending:
-  message: "启动中"
-scriptsHealthHealthy:
-  message: "正常"
-scriptsHealthUnhealthy:
-  message: "无响应"
-schedulesEveryInterval:
-  message: "每 {interval}"
+terminalAttentionFinished:
+  message: 终端已完成
+terminalAttentionNeedsInput:
+  message: 终端等待输入
+terminalStatusWorking:
+  message: 智能体运行中
+terminalStatusFinished:
+  message: 智能体已完成
+terminalStatusNeedsInput:
+  message: 智能体等待输入
+terminalRename:
+  message: 重命名终端
+terminalName:
+  message: 终端名称
+terminalFind:
+  message: 在终端中查找
+terminalFindPlaceholder:
+  message: 查找
+terminalFindCount:
+  message: "{selected} / {total}"
+terminalFindNoMatches:
+  message: 无匹配
+terminalFindNext:
+  message: 下一个匹配
+terminalFindPrevious:
+  message: 上一个匹配
+terminalFindClose:
+  message: 关闭查找
+terminalNewFromProfile:
+  message: 从配置新建终端
+newWsLaunch:
+  message: 启动
+newWsLaunchChat:
+  message: 对话智能体
+newWsLaunchTerminal:
+  message: 空白终端
+settingsTerminalHooks:
+  message: 终端智能体钩子
+settingsTerminalHooksDetail:
+  message: 显示终端中运行的 Claude Code、Codex 和 OpenCode 的状态并发送通知。会在它们的配置文件中安装钩子。

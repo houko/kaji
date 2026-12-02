@@ -71,6 +71,9 @@ func TestDetachedPTYWorkerSurvivesManagerRestart(t *testing.T) {
 		t.Fatalf("WriteInput: %v", err)
 	}
 	waitForCapture(t, mgr1, info.ID, "READY_ONE", 5*time.Second)
+	if err := mgr1.Resize(info.ID, 30, 120); err != nil {
+		t.Fatalf("Resize: %v", err)
+	}
 
 	// 2. Detach Manager 1 (simulates Daemon restart without killing terminals!).
 	mgr1.DetachAll()
@@ -81,6 +84,11 @@ func TestDetachedPTYWorkerSurvivesManagerRestart(t *testing.T) {
 	restored := mgr2.RestoreDetached()
 	if restored != 1 {
 		t.Fatalf("expected 1 restored detached terminal, got %d", restored)
+	}
+
+	// The restored terminal keeps the size it had, which its emulator needs to take the worker's screen snapshot.
+	if got, ok := mgr2.Get(info.ID); !ok || got.Rows != 30 || got.Cols != 120 {
+		t.Fatalf("restored size = %dx%d, want 30x120", got.Rows, got.Cols)
 	}
 
 	// Verify scrollback snapshot survived AND shell state (KAJI_SURVIVED) survived!

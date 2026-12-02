@@ -102,6 +102,9 @@ type LiveTerminal struct {
 	Info    protocol.TerminalInfo
 	Conn    *client.TerminalConn
 	Session *terminal.Terminal
+
+	searchMu sync.Mutex
+	onSearch func(terminal.SearchStatus)
 }
 
 // BootOptions configures how AppState initializes (used by both production main and nsgotest).
@@ -289,8 +292,9 @@ type AppState struct {
 	localDaemon    *localdaemon.Handle
 	reconnectSeq   uint64
 	closed         bool
-	dirMirror      *client.DirectoryMirror
-	dirMirrorID    string
+
+	// pendingTermLaunch is the terminal profile the next workspace's terminal pane launches, set by CreateWorkspaceWithTerminal.
+	pendingTermLaunch *pendingTerminalLaunch
 }
 
 // NewAppState initializes reactive signals, binds preferences, and starts connection bootstrap.
@@ -612,6 +616,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		},
 		OnTerminalUpdate: func(ti protocol.TerminalInfo) {
 			s.Scope.Post(func() { s.upsertTerminal(ti) })
+		},
+		OnTerminalAttention: func(ev protocol.TerminalAttentionEvent) {
+			s.Scope.Post(func() { s.onTerminalAttention(ev) })
 		},
 		OnScriptUpdate: func(st protocol.ScriptStatus) {
 			s.Scope.Post(func() { s.upsertScript(st) })
@@ -1569,17 +1576,18 @@ func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
 		s.WorkspaceCreation.Set(&protocol.CreationSnapshot{Kind: protocol.CreationKindWorkspace, IdempotencyKey: key, Phase: protocol.CreationAccepted})
 	})
 	go func() {
-		var resp protocol.CreateWorkspaceResponse
-		err := s.callAcrossReconnect(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
-			var err error
-			resp, err = cl.CreateWorkspace(ctx, req)
-			return err
-		})
+		cl := s.WaitClient(5 * time.Second)
+		if cl == nil {
+			s.dropPendingTerminalLaunch()
+			s.Scope.Post(func() { s.NotifyError("Not connected to daemon") })
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		resp, err := cl.CreateWorkspace(ctx, req)
 		if err != nil {
-			s.Scope.Post(func() {
-				s.finishWorkspaceCreation(key)
-				s.NotifyError(err.Error())
-			})
+			s.dropPendingTerminalLaunch()
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
 			return
 		}
 		s.Scope.Post(func() {
@@ -1592,6 +1600,9 @@ func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
 			s.SelectWorkspace(resp.Workspace.ID)
 			if resp.Agent != nil {
 				s.SelectAgent(resp.Agent.ID)
+			}
+			if s.hasPendingTerminalLaunch() {
+				s.ActivePane.Set(PaneTerminal)
 			}
 		})
 		s.RefreshAll()
@@ -1846,6 +1857,11 @@ func (s *AppState) persistRemoteHosts(all []HostEntry) {
 
 // CreateAndAttachTerminal spawns a PTY terminal on the daemon and opens a live NSGo terminal.Session over it.
 func (s *AppState) CreateAndAttachTerminal() {
+	s.CreateAndAttachTerminalWithProfile("")
+}
+
+// CreateAndAttachTerminalWithProfile spawns a terminal from a terminal profile ("" for the default shell) and attaches it. Its title follows the shell until renamed.
+func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
 	cl := s.Client()
 	ws := s.SelectedWorkspace()
 	if cl == nil || ws == nil {
@@ -1857,7 +1873,7 @@ func (s *AppState) CreateAndAttachTerminal() {
 		info, err := cl.CreateTerminal(ctx, protocol.CreateTerminalRequest{
 			WorkspaceID: ws.ID,
 			Cwd:         ws.Cwd,
-			Title:       fmt.Sprintf("Shell %d", len(s.Terminals.GetUntracked())+1),
+			ProfileID:   profileID,
 			Rows:        24,
 			Cols:        80,
 		})
@@ -1901,9 +1917,11 @@ func (s *AppState) AttachTerminal(info protocol.TerminalInfo) {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
 			return
 		}
+		lt := &LiveTerminal{Info: info, Conn: tc}
 		sess, err := terminal.New(terminal.Options{
 			Conn:        tc,
 			CursorBlink: true,
+			OnSearch:    lt.searchChanged,
 		})
 		if err != nil {
 			_ = tc.Close()
@@ -1911,11 +1929,13 @@ func (s *AppState) AttachTerminal(info protocol.TerminalInfo) {
 			return
 		}
 		s.mu.Lock()
-		s.liveTerms[info.ID] = &LiveTerminal{Info: info, Conn: tc, Session: sess}
+		lt.Session = sess
+		s.liveTerms[info.ID] = lt
 		s.mu.Unlock()
 		s.Scope.Post(func() {
 			s.upsertTerminal(info)
 			s.ActiveTerminalID.Set(info.ID)
+			s.FocusTerminal(info.ID)
 		})
 	}()
 }
