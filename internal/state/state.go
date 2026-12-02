@@ -2,11 +2,9 @@ package state
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
-	"mime"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +18,7 @@ import (
 	"github.com/nsgo-dev/nsgo/microphone"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/localdaemon"
+	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/client"
 	"github.com/yldm/kaji/pkg/protocol"
 	"github.com/yldm/kaji/pkg/relay"
@@ -165,6 +164,8 @@ type AppState struct {
 	ComposerThinking    *core.Signal[string]
 	PendingAttachments  *core.Signal[[]protocol.AgentAttachment]
 	VoiceRecording      *core.Signal[bool]
+	// Chat holds per-agent composer drafts, create-agent preferences and chat display settings.
+	Chat                *ChatUXState
 
 	// Workspace Explorer / Editor / Diff / Git / Browser / Scripts / Terminals
 	WorkspaceFiles    *core.Signal[[]protocol.FileEntry]
@@ -389,6 +390,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		liveTerms:           make(map[string]*LiveTerminal),
 		attachingTerms:      make(map[string]bool),
 	}
+	s.Chat = newChatUXState(cx, s)
 
 	// Hydrate persisted remote hosts beside the local host.
 	if opts.InitialAppearance != "" {
@@ -846,7 +848,6 @@ func (s *AppState) SelectWorkspace(wsID string) {
 		s.ReviewComments.Set(nil)
 		s.ActiveTerminalID.Set("")
 		s.SplitTerminalID.Set("")
-		s.PendingAttachments.Set(nil)
 		s.WorkspaceEnv.Set(map[string]string{})
 		s.ForgeIssues.Set(nil)
 	}
@@ -959,71 +960,32 @@ func (s *AppState) RefreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 	}()
 }
 
-// SendPrompt sends the current composer draft (or creates a new agent if none is selected).
+// SendPrompt sends the current composer draft (or creates a new agent if none is selected). A send that fails puts the message and its attachments back into the composer.
 func (s *AppState) SendPrompt(text string) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return
 	}
-	cl := s.Client()
-	if cl == nil {
+	if s.Client() == nil {
 		s.NotifyError("Not connected to a daemon")
 		return
 	}
 
 	// Built-in client slash commands
 	if strings.HasPrefix(text, "/") {
+		// Clear first: a client command may switch the composer to another agent's draft.
+		draft := s.ComposerDraft.GetUntracked()
+		s.ComposerDraft.Set("")
 		if s.handleSlashCommand(text) {
-			s.ComposerDraft.Set("")
 			return
 		}
+		s.ComposerDraft.Set(draft)
 	}
 
-	wsID := s.SelectedWorkspaceID.GetUntracked()
-	agentID := s.SelectedAgentID.GetUntracked()
-	provider := s.ComposerProvider.GetUntracked()
-	model := s.ComposerModel.GetUntracked()
-	mode := s.ComposerMode.GetUntracked()
-	thinking := s.ComposerThinking.GetUntracked()
 	attachments := append([]protocol.AgentAttachment(nil), s.PendingAttachments.GetUntracked()...)
 	s.ComposerDraft.Set("")
 	s.PendingAttachments.Set(nil)
-
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if agentID == "" {
-			ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{
-				WorkspaceID: wsID,
-				Config: protocol.AgentConfig{
-					Provider:       provider,
-					Model:          model,
-					Mode:           mode,
-					ThinkingOption: thinking,
-				},
-				Prompt: text,
-			})
-			if err != nil {
-				s.Scope.Post(func() { s.NotifyError(err.Error()) })
-				return
-			}
-			s.Scope.Post(func() {
-				s.upsertAgent(ag)
-				s.SelectAgent(ag.ID)
-			})
-			return
-		}
-		ag, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{
-			AgentID:     agentID,
-			Text:        text,
-			Attachments: attachments,
-		})
-		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
-			return
-		}
-		s.Scope.Post(func() { s.upsertAgent(ag) })
-	}()
+	s.dispatchPrompt(text, attachments, true)
 }
 
 func (s *AppState) handleSlashCommand(text string) bool {
@@ -1059,8 +1021,24 @@ func (s *AppState) handleSlashCommand(text string) bool {
 			s.ForkAgent(agID, 0)
 			return true
 		}
-	case "/clear":
-		s.SelectedAgentID.Set("")
+	case "/exit", "/quit", "/q":
+		// Paseo client commands run only bare and without attachments; otherwise the text goes to the agent.
+		if rawArgs != "" || len(s.PendingAttachments.GetUntracked()) > 0 {
+			return false
+		}
+		if agID := s.SelectedAgentID.GetUntracked(); agID != "" {
+			s.ArchiveAgent(agID)
+			return true
+		}
+		s.NotifyError(locales.AgentNothingToArchive(s.Scope))
+		return true
+	case "/clear", "/new":
+		if rawArgs != "" || len(s.PendingAttachments.GetUntracked()) > 0 {
+			return false
+		}
+		if agID := s.SelectedAgentID.GetUntracked(); agID != "" {
+			s.ReplaceAgentWithDraft(agID)
+		}
 		s.NotifyInfo("Started fresh conversation")
 		return true
 	case "/compact":
@@ -1161,57 +1139,12 @@ func (s *AppState) handleSlashCommand(text string) bool {
 // SendRawPrompt sends text directly to the active agent without slash-command interception.
 func (s *AppState) SendRawPrompt(text string) {
 	text = strings.TrimSpace(text)
-	if text == "" {
+	if text == "" || s.Client() == nil {
 		return
 	}
-	cl := s.Client()
-	if cl == nil {
-		return
-	}
-	wsID := s.SelectedWorkspaceID.GetUntracked()
-	agentID := s.SelectedAgentID.GetUntracked()
-	provider := s.ComposerProvider.GetUntracked()
-	model := s.ComposerModel.GetUntracked()
-	mode := s.ComposerMode.GetUntracked()
-	thinking := s.ComposerThinking.GetUntracked()
 	attachments := append([]protocol.AgentAttachment(nil), s.PendingAttachments.GetUntracked()...)
 	s.PendingAttachments.Set(nil)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if agentID == "" {
-			ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{
-				WorkspaceID: wsID,
-				Config: protocol.AgentConfig{
-					Provider:       provider,
-					Model:          model,
-					Mode:           mode,
-					ThinkingOption: thinking,
-				},
-				Prompt:      text,
-				Attachments: attachments,
-			})
-			if err != nil {
-				s.Scope.Post(func() { s.NotifyError(err.Error()) })
-				return
-			}
-			s.Scope.Post(func() {
-				s.upsertAgent(ag)
-				s.SelectAgent(ag.ID)
-			})
-			return
-		}
-		ag, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{
-			AgentID:     agentID,
-			Text:        text,
-			Attachments: attachments,
-		})
-		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
-			return
-		}
-		s.Scope.Post(func() { s.upsertAgent(ag) })
-	}()
+	s.dispatchPrompt(text, attachments, false)
 }
 
 // SteerActiveAgent sends a live mid-turn steering instruction (e.g. Codex turn/steer).
@@ -1712,46 +1645,17 @@ func (s *AppState) KillTerminal(id string) {
 
 // AttachLocalFile uploads a local file via binary file transfer into the workspace and queues it as a prompt attachment.
 func (s *AppState) AttachLocalFile(absPath string) {
-	cl := s.Client()
-	ws := s.SelectedWorkspace()
-	if cl == nil || ws == nil || absPath == "" {
+	if s.Client() == nil || s.SelectedWorkspace() == nil || absPath == "" || !s.checkUploadSize(absPath) {
 		return
 	}
 	go func() {
 		data, err := os.ReadFile(absPath)
-		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
-			return
-		}
-		name := filepath.Base(absPath)
-		mimeType := mime.TypeByExtension(filepath.Ext(name))
-		if mimeType == "" {
-			mimeType = "application/octet-stream"
-		}
-		relUpload := filepath.ToSlash(filepath.Join(".kaji", "uploads", name))
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		if err := cl.UploadFile(ctx, ws.Cwd, relUpload, mimeType, data); err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
-			return
-		}
-		attType := "uploaded_file"
-		if strings.HasPrefix(mimeType, "image/") {
-			attType = "image"
-		}
-		att := protocol.AgentAttachment{
-			Type:     attType,
-			Name:     name,
-			MimeType: mimeType,
-			Path:     relUpload,
-		}
-		if strings.HasPrefix(mimeType, "image/") && len(data) <= 512*1024 {
-			att.Data = base64.StdEncoding.EncodeToString(data)
-		}
 		s.Scope.Post(func() {
-			cur := append([]protocol.AgentAttachment(nil), s.PendingAttachments.GetUntracked()...)
-			cur = append(cur, att)
-			s.PendingAttachments.Set(cur)
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			s.AttachBytes(filepath.Base(absPath), "", data)
 		})
 	}()
 }
