@@ -21,6 +21,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yldm/kaji/pkg/client"
 	"github.com/yldm/kaji/pkg/daemon/config"
+	"github.com/yldm/kaji/pkg/daemon/terminal"
 	"github.com/yldm/kaji/pkg/protocol"
 	"github.com/yldm/kaji/pkg/relay"
 )
@@ -45,6 +46,7 @@ func registerExtendedCommands(root *cobra.Command) {
 		newSkillCmd(),
 		newRelayCmd(),
 		newSSHTunnelCmd(),
+		newPTYWorkerCmd(),
 	)
 }
 
@@ -1110,5 +1112,24 @@ func newSSHTunnelCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&identity, "identity", "i", "", "SSH identity private key file")
 	cmd.Flags().BoolVar(&registerHost, "register", false, "Register forwarded URL into local daemon Hub Hosts")
 	cmd.Flags().StringVar(&hostName, "name", "", "Optional display name when using --register")
+	return cmd
+}
+
+func newPTYWorkerCmd() *cobra.Command {
+	var opts terminal.WorkerOptions
+	cmd := &cobra.Command{
+		Use:    "_pty-worker",
+		Short:  "Internal detached PTY worker process (survives daemon restarts)",
+		Hidden: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return terminal.RunWorker(opts)
+		},
+	}
+	cmd.Flags().StringVar(&opts.SocketPath, "socket", "", "Unix domain socket path")
+	cmd.Flags().StringVar(&opts.MetaPath, "meta", "", "Terminal metadata JSON path")
+	cmd.Flags().StringVar(&opts.Shell, "shell", "", "Shell executable")
+	cmd.Flags().StringVar(&opts.Cwd, "cwd", "", "Working directory")
+	cmd.Flags().IntVar(&opts.Rows, "rows", 24, "Initial rows")
+	cmd.Flags().IntVar(&opts.Cols, "cols", 80, "Initial cols")
 	return cmd
 }

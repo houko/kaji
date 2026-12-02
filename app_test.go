@@ -173,7 +173,7 @@ func TestKajiCompactMobileLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	t.Cleanup(func() { d.Close() })
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return RootWithOptions(cx, state.BootOptions{
@@ -202,7 +202,7 @@ func TestKajiDarkModeVisualAcceptance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	t.Cleanup(func() { d.Close() })
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return RootWithOptions(cx, state.BootOptions{
@@ -242,7 +242,7 @@ func TestKajiPhaseADVisualAcceptance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	t.Cleanup(func() { d.Close() })
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return RootWithOptions(cx, state.BootOptions{

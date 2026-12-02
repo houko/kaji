@@ -4,8 +4,10 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,10 +23,12 @@ type workspaceWatcher struct {
 	git      *git.Service
 	onChange func(cwd string, status protocol.CheckoutStatus)
 
-	mu      sync.Mutex
-	watched map[string]struct{} // abs workspace root -> watched
-	timers  map[string]*time.Timer
-	closed  bool
+	mu         sync.Mutex
+	watched    map[string]struct{} // abs workspace root -> watched
+	timers     map[string]*time.Timer
+	inFlight   map[string]bool
+	lastStatus map[string]string
+	closed     bool
 }
 
 func newWorkspaceWatcher(gitSvc *git.Service, onChange func(cwd string, status protocol.CheckoutStatus)) (*workspaceWatcher, error) {
@@ -33,11 +37,13 @@ func newWorkspaceWatcher(gitSvc *git.Service, onChange func(cwd string, status p
 		return nil, err
 	}
 	ww := &workspaceWatcher{
-		watcher:  w,
-		git:      gitSvc,
-		onChange: onChange,
-		watched:  make(map[string]struct{}),
-		timers:   make(map[string]*time.Timer),
+		watcher:    w,
+		git:        gitSvc,
+		onChange:   onChange,
+		watched:    make(map[string]struct{}),
+		timers:     make(map[string]*time.Timer),
+		inFlight:   make(map[string]bool),
+		lastStatus: make(map[string]string),
 	}
 	go ww.loop()
 	return ww, nil
@@ -78,6 +84,10 @@ func (w *workspaceWatcher) loop() {
 			if !ok {
 				return
 			}
+			// Ignore pure chmod events and transient git/editor lock files to avoid self-triggering loops.
+			if ev.Op == fsnotify.Chmod || shouldIgnoreWatchPath(ev.Name) {
+				continue
+			}
 			w.scheduleRefresh(ev.Name)
 		case _, ok := <-w.watcher.Errors:
 			if !ok {
@@ -85,6 +95,17 @@ func (w *workspaceWatcher) loop() {
 			}
 		}
 	}
+}
+
+func shouldIgnoreWatchPath(path string) bool {
+	base := filepath.Base(path)
+	if base == "" {
+		return true
+	}
+	if strings.HasSuffix(base, ".lock") || strings.HasSuffix(base, ".tmp") || strings.HasSuffix(base, ".swp") || strings.HasSuffix(base, "~") {
+		return true
+	}
+	return false
 }
 
 func (w *workspaceWatcher) scheduleRefresh(changedPath string) {
@@ -104,20 +125,46 @@ func (w *workspaceWatcher) scheduleRefresh(changedPath string) {
 		return
 	}
 	if t, ok := w.timers[root]; ok {
-		t.Reset(300 * time.Millisecond)
+		t.Reset(350 * time.Millisecond)
 		return
 	}
-	w.timers[root] = time.AfterFunc(300*time.Millisecond, func() {
+	w.timers[root] = time.AfterFunc(350*time.Millisecond, func() {
 		w.mu.Lock()
 		delete(w.timers, root)
-		closed := w.closed
-		w.mu.Unlock()
-		if closed || w.onChange == nil {
+		if w.closed || w.onChange == nil || w.inFlight[root] {
+			w.mu.Unlock()
 			return
 		}
+		w.inFlight[root] = true
+		w.mu.Unlock()
+
+		defer func() {
+			w.mu.Lock()
+			delete(w.inFlight, root)
+			w.mu.Unlock()
+		}()
+
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		st := w.git.Status(ctx, root, "")
+
+		// Deduplicate identical snapshots (ignoring UpdatedAt) so benign FS touches never spam clients.
+		norm := st
+		norm.UpdatedAt = time.Time{}
+		sigBytes, _ := json.Marshal(norm)
+		sig := string(sigBytes)
+
+		w.mu.Lock()
+		closed := w.closed
+		prev := w.lastStatus[root]
+		if !closed && prev != sig {
+			w.lastStatus[root] = sig
+		}
+		w.mu.Unlock()
+
+		if closed || prev == sig {
+			return
+		}
 		w.onChange(root, st)
 	})
 }

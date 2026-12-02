@@ -21,6 +21,7 @@ type ptyProcess struct {
 	Resize func(rows, cols int) error
 	Wait   func() int
 	Kill   func() error
+	Detach func() error // optional: disconnect without killing a detached PTY worker
 }
 
 // Subscriber receives live terminal output bytes and exit notifications.
@@ -40,10 +41,13 @@ type session struct {
 
 // Manager owns PTY terminal sessions, scrollback replay buffers, and slot assignment.
 type Manager struct {
-	mu       sync.RWMutex
-	sessions map[string]*session
-	nextSlot uint8
-	onUpdate func(protocol.TerminalInfo)
+	mu             sync.RWMutex
+	sessions       map[string]*session
+	nextSlot       uint8
+	onUpdate       func(protocol.TerminalInfo)
+	workerBin      string
+	workerBaseArgs []string
+	stateDir       string
 }
 
 func NewManager(onUpdate func(protocol.TerminalInfo)) *Manager {
@@ -52,6 +56,15 @@ func NewManager(onUpdate func(protocol.TerminalInfo)) *Manager {
 		nextSlot: 1,
 		onUpdate: onUpdate,
 	}
+}
+
+// SetWorkerLauncher enables detached PTY workers that survive daemon restarts.
+func (m *Manager) SetWorkerLauncher(bin string, baseArgs []string, stateDir string) {
+	m.mu.Lock()
+	m.workerBin = bin
+	m.workerBaseArgs = append([]string(nil), baseArgs...)
+	m.stateDir = stateDir
+	m.mu.Unlock()
 }
 
 func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.TerminalProfile) (protocol.TerminalInfo, error) {
@@ -73,17 +86,17 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 			env = append(env, k+"="+v)
 		}
 	}
-	proc, err := startPTY(shell, args, req.Cwd, env, rows, cols)
-	if err != nil {
-		return protocol.TerminalInfo{}, err
-	}
-
 	m.mu.Lock()
 	slot := m.nextSlot
 	m.nextSlot++
 	if m.nextSlot == 0 {
 		m.nextSlot = 1
 	}
+	workerBin := m.workerBin
+	workerArgs := append([]string(nil), m.workerBaseArgs...)
+	stateDir := m.stateDir
+	m.mu.Unlock()
+
 	id := "term-" + uuid.NewString()[:8]
 	title := req.Title
 	if title == "" {
@@ -94,13 +107,32 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 		WorkspaceID: req.WorkspaceID,
 		Title:       title,
 		Cwd:         req.Cwd,
-		Shell:       proc.Shell,
+		Shell:       shell,
 		Rows:        rows,
 		Cols:        cols,
 		Slot:        slot,
 		Active:      true,
 		CreatedAt:   time.Now().UTC(),
 	}
+
+	var (
+		proc *ptyProcess
+		err  error
+	)
+	if workerBin != "" && stateDir != "" {
+		proc, err = spawnDetachedWorker(workerBin, workerArgs, stateDir, info, args, env)
+	}
+	if proc == nil {
+		proc, err = startPTY(shell, args, req.Cwd, env, rows, cols)
+		if err != nil {
+			return protocol.TerminalInfo{}, err
+		}
+	}
+	if proc.Shell != "" {
+		info.Shell = proc.Shell
+	}
+
+	m.mu.Lock()
 	s := &session{
 		info: info,
 		proc: proc,
@@ -311,5 +343,33 @@ func (m *Manager) CloseAll() {
 	m.mu.RUnlock()
 	for _, id := range ids {
 		_ = m.Kill(id)
+	}
+}
+
+// DetachAll disconnects from detached PTY workers without killing their underlying
+// shells (falling back to Kill for in-process PTYs) so terminals survive daemon restart.
+func (m *Manager) DetachAll() {
+	m.mu.Lock()
+	sessions := make([]*session, 0, len(m.sessions))
+	for id, s := range m.sessions {
+		sessions = append(sessions, s)
+		delete(m.sessions, id)
+	}
+	m.mu.Unlock()
+	for _, s := range sessions {
+		s.mu.Lock()
+		if s.proc != nil {
+			if s.proc.Detach != nil {
+				_ = s.proc.Detach()
+			} else {
+				if s.proc.Kill != nil {
+					_ = s.proc.Kill()
+				}
+				if s.proc.RW != nil {
+					_ = s.proc.RW.Close()
+				}
+			}
+		}
+		s.mu.Unlock()
 	}
 }

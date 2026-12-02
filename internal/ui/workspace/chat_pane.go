@@ -27,6 +27,7 @@ import (
 func chatPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	convState := chat.NewConversationState(cx)
+	dropActive := core.NewSignal(cx, false)
 
 	workspaceAgents := core.NewMemoFunc(cx, func() []protocol.AgentSnapshot {
 		wsID := app.SelectedWorkspaceID.Get()
@@ -51,11 +52,75 @@ func chatPane(cx *core.Scope, app *state.AppState) core.Node {
 		ag := app.SelectedAgent()
 		return ag != nil && (ag.Status == protocol.AgentStatusRunning || ag.Status == protocol.AgentStatusInitializing)
 	}
+	isActivelyWorking := func() bool {
+		ag := app.SelectedAgent()
+		if ag == nil {
+			return false
+		}
+		if ag.Status != protocol.AgentStatusRunning && ag.Status != protocol.AgentStatusInitializing {
+			return false
+		}
+		return len(ag.PendingPermissions) == 0 && len(ag.PendingQuestions) == 0
+	}
 
 	return core.View{
 		TestID: "pane-chat",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		OnFileDragEnter: func() {
+			dropActive.Set(true)
+		},
+		OnFileDragLeave: func() {
+			dropActive.Set(false)
+		},
+		OnFileDrop: func(uris []string) {
+			dropActive.Set(false)
+			attached := 0
+			for _, u := range uris {
+				f, err := core.FileFromURL(u)
+				if err == nil && f.Path != "" {
+					app.AttachLocalFile(f.Path)
+					attached++
+				}
+			}
+			if attached > 0 {
+				app.NotifyInfo(fmt.Sprintf("Attached %d file(s)", attached))
+			}
+		},
 		Children: []core.Node{
+			// File Drop Overlay (shown while dragging files over the Chat pane)
+			core.Show{
+				When: dropActive.Get,
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						TestID: "chat-file-drop-overlay",
+						Style: core.Style{
+							Position:       core.Absolute,
+							Top:            core.Pt(10),
+							Right:          core.Pt(10),
+							Bottom:         core.Pt(10),
+							Left:           core.Pt(10),
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifyCenter,
+							CornerRadius:   12,
+							BorderWidth:    2,
+							Gap:            8,
+							ZIndex:         30,
+							Opacity:        core.Alpha(0.95),
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Background:  colors.Raised(),
+								BorderColor: colors.Accent(),
+							}
+						},
+						Children: []core.Node{
+							ui.Icon(lucide.Upload, 28, colors.Accent),
+							ui.Textf(func() string { return locales.ChatDropFilesTitle(cx) }, 15, ui.Semibold, colors.Text),
+							ui.Textf(func() string { return locales.ChatDropFilesHint(cx) }, 12.5, ui.Regular, colors.Muted),
+						},
+					}
+				},
+			},
 			// Sub-header: agent selector pills + New Agent / Fork / Rewind
 			core.View{
 				Style: core.Style{
@@ -445,9 +510,9 @@ func chatPane(cx *core.Scope, app *state.AppState) core.Node {
 												func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
 													return timelineRowNode(cx, app, item, convState)
 												}),
-											// Working indicator when agent is actively running
+											// Working indicator when agent is actively running (hidden while paused on permission/question prompts)
 											core.Show{
-												When: isRunning,
+												When: isActivelyWorking,
 												Then: func(cx *core.Scope) core.Node {
 													return core.View{
 														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(4, 2)},
@@ -1172,21 +1237,42 @@ func pendingPermissionsBar(cx *core.Scope, app *state.AppState) core.Node {
 												TextFunc: func() string { return locales.PermissionAllowOnce(cx) },
 												Variant:  ui.ButtonPrimary,
 												Size:     ui.SizeSmall,
-												OnPress:  func() { app.ResolvePermission(p.AgentID, p.ID, protocol.PermissionAllowOnce) },
+												OnPress: func() {
+													cur := item()
+													agID := cur.AgentID
+													if agID == "" {
+														agID = app.SelectedAgentID.GetUntracked()
+													}
+													app.ResolvePermission(agID, cur.ID, protocol.PermissionAllowOnce)
+												},
 											},
 											ui.Button{
 												TestID:   "perm-allow-always",
 												TextFunc: func() string { return locales.PermissionAllowAlways(cx) },
 												Variant:  ui.ButtonSecondary,
 												Size:     ui.SizeSmall,
-												OnPress:  func() { app.ResolvePermission(p.AgentID, p.ID, protocol.PermissionAllowAlways) },
+												OnPress: func() {
+													cur := item()
+													agID := cur.AgentID
+													if agID == "" {
+														agID = app.SelectedAgentID.GetUntracked()
+													}
+													app.ResolvePermission(agID, cur.ID, protocol.PermissionAllowAlways)
+												},
 											},
 											ui.Button{
 												TestID:   "perm-deny",
 												TextFunc: func() string { return locales.PermissionDeny(cx) },
 												Variant:  ui.ButtonOutline,
 												Size:     ui.SizeSmall,
-												OnPress:  func() { app.ResolvePermission(p.AgentID, p.ID, protocol.PermissionDeny) },
+												OnPress: func() {
+													cur := item()
+													agID := cur.AgentID
+													if agID == "" {
+														agID = app.SelectedAgentID.GetUntracked()
+													}
+													app.ResolvePermission(agID, cur.ID, protocol.PermissionDeny)
+												},
 											},
 										},
 									},

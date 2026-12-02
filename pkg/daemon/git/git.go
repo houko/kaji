@@ -103,7 +103,7 @@ func (s *Service) Status(ctx context.Context, cwd string, baseBranch string) pro
 	}
 	st.BaseBranch = baseBranch
 
-	out, err := runGit(ctx, cwd, "status", "--porcelain=v2", "--branch")
+	out, err := runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch")
 	if err == nil {
 		for _, line := range strings.Split(out, "\n") {
 			line = strings.TrimRight(line, "\r")
@@ -137,7 +137,7 @@ func (s *Service) Status(ctx context.Context, cwd string, baseBranch string) pro
 	st.Dirty = st.StagedCount > 0 || st.ModifiedCount > 0 || st.Untracked > 0
 
 	// Shortstat against HEAD for quick +add/-del indicator in sidebar.
-	if statOut, err := runGit(ctx, cwd, "diff", "HEAD", "--numstat"); err == nil {
+	if statOut, err := runGit(ctx, cwd, "--no-optional-locks", "diff", "HEAD", "--numstat"); err == nil {
 		add, del := parseNumstatTotals(statOut)
 		st.Additions += add
 		st.Deletions += del

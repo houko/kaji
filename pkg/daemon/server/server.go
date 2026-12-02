@@ -161,6 +161,10 @@ func Start(opts Options) (*Daemon, error) {
 	d.terminals = terminal.NewManager(func(info protocol.TerminalInfo) {
 		d.broadcastSessionEvent(protocol.MsgTerminalUpdateEvent, info)
 	})
+	if workerBin := resolvePTYWorkerBinary(); workerBin != "" {
+		d.terminals.SetWorkerLauncher(workerBin, []string{"_pty-worker"}, cfgMgr.HomeDir())
+		d.terminals.RestoreDetached()
+	}
 	d.scripts = scripts.NewManager(func(st protocol.ScriptStatus) {
 		d.broadcastSessionEvent(protocol.MsgScriptUpdateEvent, st)
 	})
@@ -317,7 +321,7 @@ func (d *Daemon) Close() {
 		d.scripts.StopAll()
 	}
 	if d.terminals != nil {
-		d.terminals.CloseAll()
+		d.terminals.DetachAll()
 	}
 	if d.httpServer != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -1664,4 +1668,16 @@ func nonEmptyStr(vals ...string) string {
 		}
 	}
 	return "workspace"
+}
+
+// resolvePTYWorkerBinary returns the local `kaji` CLI executable when running outside `go test`,
+// enabling detached PTY workers that survive daemon restarts.
+func resolvePTYWorkerBinary() string {
+	if exe, err := os.Executable(); err == nil {
+		base := filepath.Base(exe)
+		if base == "kaji" || base == "kaji.exe" {
+			return exe
+		}
+	}
+	return ""
 }

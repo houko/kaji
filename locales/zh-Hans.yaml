@@ -680,3 +680,9 @@ explorerCopyPath:
   message: 复制相对路径
 explorerRename:
   message: 重命名…
+explorerRevealFinder:
+  message: 在访达 / 文件管理器中显示
+chatDropFilesTitle:
+  message: 松开即可附加文件
+chatDropFilesHint:
+  message: 图片与源码文件将自动上传并附加到当前智能体对话

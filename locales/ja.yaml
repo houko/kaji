@@ -680,3 +680,9 @@ explorerCopyPath:
   message: 相対パスをコピー
 explorerRename:
   message: 名前を変更…
+explorerRevealFinder:
+  message: ファイルマネージャーで表示
+chatDropFilesTitle:
+  message: ファイルをドロップして添付
+chatDropFilesHint:
+  message: 画像やソースファイルがアクティブなエージェントに添付されます

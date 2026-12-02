@@ -667,6 +667,46 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, req Tu
 		resMu.Unlock()
 	}
 
+	// 3b. Forward mid-turn steer messages over JSON-RPC `turn/steer` while the turn is running.
+	steerStop := make(chan struct{})
+	defer close(steerStop)
+	if req.SteerCh != nil {
+		go func() {
+			for {
+				select {
+				case <-steerStop:
+					return
+				case <-ctx.Done():
+					return
+				case steerText, ok := <-req.SteerCh:
+					if !ok {
+						return
+					}
+					steerText = strings.TrimSpace(steerText)
+					if steerText == "" {
+						continue
+					}
+					resMu.Lock()
+					tidCopy, turnCopy := threadID, turnID
+					resMu.Unlock()
+					if tidCopy == "" {
+						continue
+					}
+					steerParams := map[string]any{
+						"threadId": tidCopy,
+						"input":    []map[string]any{{"type": "text", "text": steerText}},
+					}
+					if turnCopy != "" {
+						steerParams["expectedTurnId"] = turnCopy
+					}
+					sctx, scancel := context.WithTimeout(ctx, 5*time.Second)
+					_, _ = callRPC(sctx, "turn/steer", steerParams)
+					scancel()
+				}
+			}
+		}()
+	}
+
 	// 4. Wait for turn completion or context cancellation (sending turn/interrupt).
 	select {
 	case err := <-turnDone:

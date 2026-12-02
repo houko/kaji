@@ -27,6 +27,7 @@ type TurnRequest struct {
 	SystemPrompt   string
 	McpServers     map[string]protocol.McpServerConfig
 	Resume         *protocol.AgentPersistenceHandle
+	SteerCh        <-chan string // optional channel delivering mid-turn steer instructions (e.g. Codex turn/steer)
 	AskPermission  func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionDecision, error)
 	AskQuestion    func(ctx context.Context, req protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error)
 }

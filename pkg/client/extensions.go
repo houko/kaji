@@ -340,3 +340,12 @@ func (c *Client) ExecutePluginCommand(ctx context.Context, req protocol.PluginEx
 	err := c.Call(ctx, protocol.MsgPluginExecCommandReq, req, &out)
 	return out, err
 }
+
+func (c *Client) SteerAgent(ctx context.Context, agentID, text string) (protocol.AgentSnapshot, error) {
+	var out protocol.AgentSnapshot
+	err := c.Call(ctx, protocol.MsgAgentSteerReq, protocol.SteerAgentRequest{
+		AgentID: agentID,
+		Text:    text,
+	}, &out)
+	return out, err
+}

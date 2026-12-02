@@ -452,6 +452,17 @@ func (v View) Render(cx *core.Scope) core.Node {
 																	},
 																},
 																ui.MenuItem{
+																	TextFunc: func() string { return locales.ExplorerRevealFinder(cx) },
+																	Icon:     lucide.FolderOpen,
+																	OnSelect: func() {
+																		openMenuPath.Set("")
+																		if ws := app.SelectedWorkspace(); ws != nil {
+																			full := filepath.Join(ws.Cwd, filepath.FromSlash(e.Path))
+																			cx.RevealFile(full, nil)
+																		}
+																	},
+																},
+																ui.MenuItem{
 																	TextFunc: func() string { return locales.ExplorerRename(cx) },
 																	Icon:     lucide.Pencil,
 																	OnSelect: func() {

@@ -485,6 +485,17 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		res, err := d.plugins.ExecuteCommand(ctx, req.Command, req.Args, req.Cwd)
 		d.sendSessionReply(client, protocol.MsgPluginExecCommandResp, sm.RequestID, res, err)
 		return true
+
+	// --- Mid-Turn Agent Steer ---
+	case protocol.MsgAgentSteerReq:
+		var req protocol.SteerAgentRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgAgentSteerResp, sm.RequestID, nil, err)
+			return true
+		}
+		ag, err := d.agents.Steer(req.AgentID, req.Text)
+		d.sendSessionReply(client, protocol.MsgAgentSteerResp, sm.RequestID, ag, err)
+		return true
 	}
 	return false
 }

@@ -335,6 +335,7 @@ func runFakeCodexAppServer() {
 	sc := bufio.NewScanner(os.Stdin)
 	var permDecision string
 	var questionAnswer string
+	var steeredText string
 	for sc.Scan() {
 		var msg codexRPCMessage
 		if json.Unmarshal(sc.Bytes(), &msg) != nil {
@@ -379,10 +380,14 @@ func runFakeCodexAppServer() {
 					"method":  "item/reasoning/summaryTextDelta",
 					"params":  map[string]any{"delta": "app-server-reasoning"},
 				})
+				outText := fmt.Sprintf("codex-app-ok decision=%s answer=%s", permDecision, questionAnswer)
+				if steeredText != "" {
+					outText += " steer=" + steeredText
+				}
 				_ = enc.Encode(map[string]any{
 					"jsonrpc": "2.0",
 					"method":  "item/agentMessage/delta",
-					"params":  map[string]any{"delta": fmt.Sprintf("codex-app-ok decision=%s answer=%s", permDecision, questionAnswer)},
+					"params":  map[string]any{"delta": outText},
 				})
 				_ = enc.Encode(map[string]any{
 					"jsonrpc": "2.0",
@@ -409,6 +414,15 @@ func runFakeCodexAppServer() {
 			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": idVal, "result": map[string]any{"userAgent": "codex/0.160.0"}})
 		case "thread/start":
 			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": idVal, "result": map[string]any{"thread": map[string]any{"id": "codex-app-1"}}})
+		case "turn/steer":
+			var sp map[string]any
+			_ = json.Unmarshal(msg.Params, &sp)
+			if inputs, ok := sp["input"].([]any); ok && len(inputs) > 0 {
+				if m, ok := inputs[0].(map[string]any); ok {
+					steeredText, _ = m["text"].(string)
+				}
+			}
+			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": idVal, "result": map[string]any{"status": "accepted"}})
 		case "turn/start":
 			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": idVal, "result": map[string]any{"turn": map[string]any{"id": "turn-1"}}})
 			_ = enc.Encode(map[string]any{
@@ -639,6 +653,38 @@ func TestCodexAppServerInteractiveApprovalAndQuestion(t *testing.T) {
 	}
 	if res.Usage == nil || res.Usage.InputTokens != 410 || res.Usage.OutputTokens != 115 {
 		t.Fatalf("unexpected codex usage: %+v", res.Usage)
+	}
+}
+
+func TestCodexAppServerMidTurnSteer(t *testing.T) {
+	cwd := t.TempDir()
+	bin := writeHelperWrapper(t, "codex-app-server")
+	cx := NewCodexProvider(protocol.ProviderUserConf{BinaryPath: bin})
+	sink := newRecordingSink()
+	steerCh := make(chan string, 2)
+
+	_, err := cx.RunTurn(context.Background(), TurnRequest{
+		Cwd:     cwd,
+		Prompt:  "deploy to staging",
+		SteerCh: steerCh,
+		AskPermission: func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+			// Inject a mid-turn steer while the turn is actively running before replying.
+			steerCh <- "use-canary-rollout"
+			return protocol.PermissionAllowOnce, nil
+		},
+		AskQuestion: func(ctx context.Context, req protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+			return protocol.QuestionAnswerRequest{
+				QuestionID: req.ID,
+				Approved:   true,
+				Answers:    map[string]string{"Target": "Staging"},
+			}, nil
+		},
+	}, sink)
+	if err != nil {
+		t.Fatalf("Codex mid-turn steer RunTurn failed: %v", err)
+	}
+	if !strings.Contains(sink.assistant, "steer=use-canary-rollout") {
+		t.Fatalf("expected mid-turn steer reflected in assistant output, got %q", sink.assistant)
 	}
 }
 

@@ -402,6 +402,9 @@ const (
 	textExplorerAttachChat
 	textExplorerCopyPath
 	textExplorerRename
+	textExplorerRevealFinder
+	textChatDropFilesTitle
+	textChatDropFilesHint
 	numTexts
 )
 
@@ -746,6 +749,9 @@ var keyOfText = [numTexts]string{
 	"explorerAttachChat",
 	"explorerCopyPath",
 	"explorerRename",
+	"explorerRevealFinder",
+	"chatDropFilesTitle",
+	"chatDropFilesHint",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1087,7 +1093,10 @@ var textsEn = i18n.NewTexts(""+
 	"Diagnostics report copied to clipboard"+
 	"Attach to chat"+
 	"Copy relative path"+
-	"Rename…",
+	"Rename…"+
+	"Reveal in file manager"+
+	"Drop files to attach"+
+	"Images and source files will be uploaded to the active agent",
 	[]uint16{
 		4,
 		7,
@@ -1427,6 +1436,9 @@ var textsEn = i18n.NewTexts(""+
 		14,
 		18,
 		9,
+		22,
+		20,
+		60,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -1768,7 +1780,10 @@ var textsJa = i18n.NewTexts(""+
 	"診断レポートをクリップボードにコピーしました"+
 	"チャットに添付"+
 	"相対パスをコピー"+
-	"名前を変更…",
+	"名前を変更…"+
+	"ファイルマネージャーで表示"+
+	"ファイルをドロップして添付"+
+	"画像やソースファイルがアクティブなエージェントに添付されます",
 	[]uint16{
 		4,
 		9,
@@ -2108,6 +2123,9 @@ var textsJa = i18n.NewTexts(""+
 		21,
 		24,
 		18,
+		39,
+		39,
+		90,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -2449,7 +2467,10 @@ var textsZhHans = i18n.NewTexts(""+
 	"已复制诊断报告到剪贴板"+
 	"附加到对话"+
 	"复制相对路径"+
-	"重命名…",
+	"重命名…"+
+	"在访达 / 文件管理器中显示"+
+	"松开即可附加文件"+
+	"图片与源码文件将自动上传并附加到当前智能体对话",
 	[]uint16{
 		4,
 		12,
@@ -2789,6 +2810,9 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		18,
 		12,
+		36,
+		24,
+		69,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -5339,3 +5363,24 @@ func ExplorerRename(cx *core.Scope) string { return For(cx).ExplorerRename() }
 
 // ExplorerRename is the package's ExplorerRename in the language of msgs.
 func (msgs Messages) ExplorerRename() string { return msgs.text(textExplorerRename) }
+
+// ExplorerRevealFinder says "Reveal in file manager"
+// in the language the app shows under cx.
+func ExplorerRevealFinder(cx *core.Scope) string { return For(cx).ExplorerRevealFinder() }
+
+// ExplorerRevealFinder is the package's ExplorerRevealFinder in the language of msgs.
+func (msgs Messages) ExplorerRevealFinder() string { return msgs.text(textExplorerRevealFinder) }
+
+// ChatDropFilesTitle says "Drop files to attach"
+// in the language the app shows under cx.
+func ChatDropFilesTitle(cx *core.Scope) string { return For(cx).ChatDropFilesTitle() }
+
+// ChatDropFilesTitle is the package's ChatDropFilesTitle in the language of msgs.
+func (msgs Messages) ChatDropFilesTitle() string { return msgs.text(textChatDropFilesTitle) }
+
+// ChatDropFilesHint says "Images and source files will be uploaded to the active agent"
+// in the language the app shows under cx.
+func ChatDropFilesHint(cx *core.Scope) string { return For(cx).ChatDropFilesHint() }
+
+// ChatDropFilesHint is the package's ChatDropFilesHint in the language of msgs.
+func (msgs Messages) ChatDropFilesHint() string { return msgs.text(textChatDropFilesHint) }

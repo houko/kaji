@@ -30,6 +30,7 @@ type liveAgent struct {
 	pendingHandoff      string
 	dispatchAfterCancel bool
 	cancelTurn          context.CancelFunc
+	steerCh             chan string
 	permWaiters         map[string]chan protocol.PermissionDecision
 	questionWaiters     map[string]chan protocol.QuestionAnswerRequest
 	finishChans         []chan struct{}
@@ -333,6 +334,61 @@ func (m *Manager) SendMessage(req protocol.SendAgentMessageRequest) (protocol.Ag
 	return snap, nil
 }
 
+// Steer sends a live mid-turn steering instruction to a running agent (e.g. Codex turn/steer).
+// If the agent is currently idle, it falls back cleanly to SendMessage.
+func (m *Manager) Steer(agentID, text string) (protocol.AgentSnapshot, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return protocol.AgentSnapshot{}, errors.New("steer text is required")
+	}
+	m.mu.RLock()
+	la, ok := m.agents[agentID]
+	m.mu.RUnlock()
+	if !ok {
+		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", agentID)
+	}
+	la.mu.Lock()
+	running := la.snap.Status == protocol.AgentStatusRunning && la.steerCh != nil
+	ch := la.steerCh
+	snap := la.snap
+	la.mu.Unlock()
+
+	if !running {
+		return m.SendMessage(protocol.SendAgentMessageRequest{
+			AgentID: agentID,
+			Text:    text,
+		})
+	}
+
+	// Record the mid-turn steering prompt in the agent timeline and deliver non-blockingly.
+	if row, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, protocol.TimelineItem{
+		Type:   protocol.TimelineUserMessage,
+		ID:     "steer-" + uuid.NewString()[:8],
+		TurnID: snap.ActiveTurnID,
+		Text:   "[Steer] " + text,
+	}); err == nil {
+		la.mu.Lock()
+		la.snap.LastSequence = row.Sequence
+		saved, _ := m.store.SaveAgent(la.snap)
+		la.snap = saved
+		snap = saved
+		la.mu.Unlock()
+		m.broadcastUpdate(snap)
+		m.broadcastStream(protocol.AgentStreamEvent{
+			Type:      protocol.StreamTimeline,
+			AgentID:   snap.ID,
+			TurnID:    snap.ActiveTurnID,
+			Row:       &row,
+			Timestamp: row.Timestamp,
+		})
+	}
+	select {
+	case ch <- text:
+	default:
+	}
+	return snap, nil
+}
+
 func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt string, attachments []protocol.AgentAttachment) {
 	la.mu.Lock()
 	snap := la.snap
@@ -368,6 +424,18 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 		tools:   make(map[string]*protocol.TimelineRow),
 	}
 
+	steerCh := make(chan string, 8)
+	la.mu.Lock()
+	la.steerCh = steerCh
+	la.mu.Unlock()
+	defer func() {
+		la.mu.Lock()
+		if la.steerCh == steerCh {
+			la.steerCh = nil
+		}
+		la.mu.Unlock()
+	}()
+
 	turnReq := providers.TurnRequest{
 		AgentID:        snap.ID,
 		TurnID:         turnID,
@@ -379,6 +447,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 		ThinkingOption: snap.ThinkingOption,
 		SystemPrompt:   sysPrompt,
 		Resume:         snap.Persistence,
+		SteerCh:        steerCh,
 		AskPermission: func(pctx context.Context, permReq protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
 			return m.requestPermission(pctx, la, permReq)
 		},
@@ -490,6 +559,15 @@ func (m *Manager) ResolveQuestion(req protocol.QuestionAnswerRequest) error {
 }
 
 func (m *Manager) requestPermission(ctx context.Context, la *liveAgent, req protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+	if req.ID == "" {
+		req.ID = "perm-" + uuid.NewString()[:8]
+	}
+	if req.AgentID == "" {
+		req.AgentID = la.snap.ID
+	}
+	if req.CreatedAt.IsZero() {
+		req.CreatedAt = time.Now().UTC()
+	}
 	la.mu.Lock()
 	if la.alwaysAllow[req.ToolName] {
 		la.mu.Unlock()

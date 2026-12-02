@@ -231,6 +231,7 @@ type AppState struct {
 	timelines      map[string]*core.Signal[[]protocol.TimelineRow]
 	liveTerms      map[string]*LiveTerminal
 	attachingTerms map[string]bool
+	resolvedPerms  map[string]struct{}
 	speechSession  *core.SpeechSession
 	audioOut       *audio.Output
 	micStream      *microphone.Stream
@@ -693,7 +694,9 @@ func (s *AppState) RefreshAll() {
 					}
 					merged := make([]protocol.AgentSnapshot, 0, len(agents))
 					for _, fetched := range agents {
+						fetched = s.stripResolvedPermissions(fetched)
 						if cur, ok := existing[fetched.ID]; ok {
+							cur = s.stripResolvedPermissions(cur)
 							if cur.Sequence > fetched.Sequence || (cur.UpdatedAt.After(fetched.UpdatedAt) && (len(cur.PendingPermissions) > len(fetched.PendingPermissions) || len(cur.PendingQuestions) > len(fetched.PendingQuestions))) {
 								merged = append(merged, cur)
 								continue
@@ -1071,6 +1074,11 @@ func (s *AppState) handleSlashCommand(text string) bool {
 	case "/diagnostics":
 		s.DiagnosticsOpen.Set(true)
 		return true
+	case "/steer":
+		if rawArgs != "" {
+			s.SteerActiveAgent(rawArgs)
+			return true
+		}
 	}
 
 	// Check enabled plugin slash commands and execute on daemon.
@@ -1162,6 +1170,29 @@ func (s *AppState) SendRawPrompt(text string) {
 			return
 		}
 		s.Scope.Post(func() { s.upsertAgent(ag) })
+	}()
+}
+
+// SteerActiveAgent sends a live mid-turn steering instruction (e.g. Codex turn/steer).
+func (s *AppState) SteerActiveAgent(text string) {
+	cl := s.Client()
+	agID := s.SelectedAgentID.GetUntracked()
+	text = strings.TrimSpace(text)
+	if cl == nil || agID == "" || text == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		ag, err := cl.SteerAgent(ctx, agID, text)
+		if err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		s.Scope.Post(func() {
+			s.upsertAgent(ag)
+			s.NotifyInfo("Steered active turn")
+		})
 	}()
 }
 
@@ -1263,8 +1294,20 @@ func (s *AppState) UpdateActiveAgent(req protocol.UpdateAgentRequest) {
 
 func (s *AppState) ResolvePermission(agentID, permID string, dec protocol.PermissionDecision) {
 	cl := s.Client()
+	if f, err := os.OpenFile("/tmp/kaji-perm-diag.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
+		fmt.Fprintf(f, "%s ResolvePermission start agent=%q perm=%q dec=%q clNil=%v\n", time.Now().Format("15:04:05.000"), agentID, permID, dec, cl == nil)
+		_ = f.Close()
+	}
 	if cl == nil {
 		return
+	}
+	if permID != "" {
+		s.mu.Lock()
+		if s.resolvedPerms == nil {
+			s.resolvedPerms = make(map[string]struct{})
+		}
+		s.resolvedPerms[permID] = struct{}{}
+		s.mu.Unlock()
 	}
 	// Optimistically clear the resolved permission so UI responds immediately.
 	s.Agents.Update(func(list []protocol.AgentSnapshot) []protocol.AgentSnapshot {
@@ -1918,7 +1961,27 @@ func (s *AppState) upsertLabel(l protocol.WorkspaceLabel) {
 	s.Labels.Set(list)
 }
 
+func (s *AppState) stripResolvedPermissions(a protocol.AgentSnapshot) protocol.AgentSnapshot {
+	if len(a.PendingPermissions) == 0 {
+		return a
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.resolvedPerms) == 0 {
+		return a
+	}
+	rem := make([]protocol.AgentPermissionRequest, 0, len(a.PendingPermissions))
+	for _, p := range a.PendingPermissions {
+		if _, done := s.resolvedPerms[p.ID]; !done {
+			rem = append(rem, p)
+		}
+	}
+	a.PendingPermissions = rem
+	return a
+}
+
 func (s *AppState) upsertAgent(a protocol.AgentSnapshot) {
+	a = s.stripResolvedPermissions(a)
 	list := append([]protocol.AgentSnapshot(nil), s.Agents.GetUntracked()...)
 	for i := range list {
 		if list[i].ID == a.ID {

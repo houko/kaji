@@ -131,6 +131,10 @@ const (
 	// Plugin Executable Slash Commands
 	MsgPluginExecCommandReq  = "plugins.exec_command.request"
 	MsgPluginExecCommandResp = "plugins.exec_command.response"
+
+	// Mid-Turn Agent Steer (e.g. Codex turn/steer)
+	MsgAgentSteerReq  = "agent.steer.request"
+	MsgAgentSteerResp = "agent.steer.response"
 )
 
 // --- Agent Search & Queue ---
@@ -490,4 +494,9 @@ type PluginCommandResult struct {
 	Stderr   string `json:"stderr,omitempty"`
 	Prompt   string `json:"prompt,omitempty"`
 	ExitCode int    `json:"exitCode"`
+}
+
+type SteerAgentRequest struct {
+	AgentID string `json:"agentId"`
+	Text    string `json:"text"`
 }

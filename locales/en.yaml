@@ -682,3 +682,9 @@ explorerCopyPath:
   message: Copy relative path
 explorerRename:
   message: Rename…
+explorerRevealFinder:
+  message: Reveal in file manager
+chatDropFilesTitle:
+  message: Drop files to attach
+chatDropFilesHint:
+  message: Images and source files will be uploaded to the active agent
