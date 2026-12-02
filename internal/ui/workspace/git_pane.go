@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,6 +33,29 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 	showNewBranch := core.NewSignal(cx, false)
 	newBranchName := core.NewSignal(cx, "")
 	selection := ui.NewSelection(cx, false)
+	// isGitLab switches change-request wording to GitLab's "merge request".
+	isGitLab := func() bool {
+		f := app.CurrentForge()
+		return f != nil && f.ID == "gitlab"
+	}
+	openCRsLabel := func() string {
+		if isGitLab() {
+			return locales.GitOpenMRs(cx)
+		}
+		return locales.GitOpenPRs(cx)
+	}
+	createCRLabel := func() string {
+		if isGitLab() {
+			return locales.GitCreateMR(cx)
+		}
+		return locales.GitCreatePR(cx)
+	}
+	mergeCRLabel := func() string {
+		if isGitLab() {
+			return locales.GitMergeMR(cx)
+		}
+		return locales.GitMergePR(cx)
+	}
 	activeIssues := func() []protocol.ForgeIssue {
 		if issueSource.Get() == "jira" {
 			return app.JiraIssues.Get()
@@ -277,7 +301,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 							},
 							ui.Button{
 								TestID:   "git-open-prs-btn",
-								TextFunc: func() string { return locales.GitOpenPRs(cx) },
+								TextFunc: openCRsLabel,
 								Icon:     lucide.ListChecks,
 								Variant:  ui.ButtonOutline,
 								Size:     ui.SizeSmall,
@@ -290,7 +314,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 							ui.Button{
-								TextFunc: func() string { return locales.GitCreatePR(cx) },
+								TextFunc: createCRLabel,
 								Icon:     lucide.GitPullRequest,
 								Variant:  ui.ButtonSecondary,
 								Size:     ui.SizeSmall,
@@ -399,6 +423,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 														Children: []core.Node{
 															ui.Icon(lucide.GitPullRequest, 15, func() core.Color { return theme.StatusSuccess(cx.Dark()) }),
 															ui.Text(pr.Title, 13, ui.Medium, colors.Text),
+															ui.Badge{Text: protocol.ForgeItemLabel(pr.Forge, protocol.ForgeItemChangeRequest, pr.Number)},
 															ui.Badge{Text: pr.State},
 															core.Show{
 																When: func() bool { return len(pr.Checks) > 0 },
@@ -448,7 +473,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																		Size:     ui.SizeSmall,
 																		OnPress: func() {
 																			var lines []string
-																			lines = append(lines, fmt.Sprintf("Please investigate and fix the failing CI checks on PR #%d (%s):", pr.Number, pr.Title))
+																			lines = append(lines, fmt.Sprintf("Please investigate and fix the failing CI checks on %s (%s):", protocol.ForgeItemLabel(pr.Forge, protocol.ForgeItemChangeRequest, pr.Number), pr.Title))
 																			for _, c := range pr.Checks {
 																				if c.Conclusion == "failure" || c.Conclusion == "cancelled" || c.Conclusion == "timed_out" {
 																					lines = append(lines, fmt.Sprintf("- %s (%s) %s", c.Name, c.Conclusion, c.URL))
@@ -487,7 +512,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																},
 															},
 															ui.Button{
-																TextFunc: func() string { return locales.GitMergePR(cx) },
+																TextFunc: mergeCRLabel,
 																Variant:  ui.ButtonPrimary,
 																Size:     ui.SizeSmall,
 																OnPress: func() {
@@ -503,7 +528,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																			app.Scope.Post(func() { app.NotifyError(err.Error()) })
 																			return
 																		}
-																		app.Scope.Post(func() { app.NotifyInfo("Merged pull request") })
+																		app.Scope.Post(func() { app.NotifyInfo("Merged " + protocol.LookupForgeDefinition(pr.Forge).ChangeRequestNoun) })
 																		refresh()
 																	}()
 																},
@@ -602,7 +627,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 												Style: core.Style{Direction: core.Row, Gap: 6},
 												Children: []core.Node{
 													ui.Button{
-														TextFunc: func() string { return locales.GitCreatePR(cx) },
+														TextFunc: createCRLabel,
 														Variant:  ui.ButtonPrimary,
 														Size:     ui.SizeSmall,
 														OnPress: func() {
@@ -672,7 +697,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
 								Children: []core.Node{
-									ui.Textf(func() string { return locales.GitOpenPRs(cx) }, 12, ui.Semibold, colors.Text),
+									ui.Textf(openCRsLabel, 12, ui.Semibold, colors.Text),
 									ui.Button{
 										TextFunc: func() string { return locales.GitLoadPRs(cx) },
 										Icon:     lucide.RefreshCw,
@@ -685,7 +710,12 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 							core.Show{
 								When: func() bool { return len(openPRs.Get()) == 0 },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Textf(func() string { return locales.GitNoOpenPRs(cx) }, 12, ui.Regular, colors.Muted)
+									return ui.Textf(func() string {
+										if isGitLab() {
+											return locales.GitNoOpenMRs(cx)
+										}
+										return locales.GitNoOpenPRs(cx)
+									}, 12, ui.Regular, colors.Muted)
 								},
 								Else: func(cx *core.Scope) core.Node {
 									return core.Scroll{
@@ -712,7 +742,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																		},
 																		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8, Padding: core.Symmetric(4, 8), FlexGrow: 1, FlexShrink: core.Shrink(1)},
 																		Children: []core.Node{
-																			ui.Text(fmt.Sprintf("#%d %s", p.Number, p.Title), 12, ui.Medium, colors.Text),
+																			ui.Text(protocol.LookupForgeDefinition(p.Forge).ChangeRequestPrefix+strconv.Itoa(p.Number)+" "+p.Title, 12, ui.Medium, colors.Text),
 																			ui.Badge{Text: p.HeadBranch},
 																		},
 																	},
@@ -759,6 +789,9 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								Children: []core.Node{
 									ui.Textf(func() string {
 										label := locales.GitIssuesTitle(cx)
+										if f := app.CurrentForge(); f != nil {
+											label = locales.GitForgeIssuesTitle(cx, protocol.LookupForgeDefinition(f.ID).DisplayName)
+										}
 										if issueSource.Get() == "linear" {
 											label = "Linear"
 										}

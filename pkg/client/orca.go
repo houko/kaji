@@ -59,7 +59,7 @@ func (c *Client) AdoptArenaWinner(ctx context.Context, winnerWorkspaceID string,
 	return out, err
 }
 
-// ListForgeIssues lists GitHub issues for cwd via gh CLI.
+// ListForgeIssues lists issues of cwd's forge repository (GitHub, GitLab, Gitea, Forgejo, or Codeberg).
 func (c *Client) ListForgeIssues(ctx context.Context, cwd, state string, limit int) ([]protocol.ForgeIssue, error) {
 	var out []protocol.ForgeIssue
 	err := c.Call(ctx, protocol.MsgForgeIssueListReq, protocol.ForgeIssueListRequest{

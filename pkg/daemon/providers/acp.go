@@ -615,6 +615,10 @@ func buildACPPromptBlocks(req TurnRequest) []map[string]any {
 			}
 			continue
 		}
+		if protocol.IsForgeAttachment(a) {
+			blocks = append(blocks, map[string]any{"type": "text", "text": protocol.RenderForgeAttachment(a)})
+			continue
+		}
 		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
 			if b, err := os.ReadFile(a.Path); err == nil && len(b) <= 10*1024*1024 {
 				blocks = append(blocks, map[string]any{

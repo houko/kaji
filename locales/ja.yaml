@@ -771,9 +771,9 @@ terminalSplit:
 terminalUnsplit:
   message: 単一表示
 gitIssuesTitle:
-  message: GitHub Issues
+  message: Issue
 gitIssuesEmpty:
-  message: GitHub Issue が読み込まれていません（GitHub リポジトリと gh CLI が必要です）
+  message: Issue が読み込まれていません（リポジトリのホストにログイン済みの gh、glab、tea のいずれかが必要です）
 gitIssueStartWorktree:
   message: Worktree 作成
 gitChecksSendAgent:
@@ -1166,3 +1166,19 @@ workspaceUntrustedBanner:
   message: "{repository} からの PR #{number} のため、スクリプトはブロックされています。"
 workspaceTrustAction:
   message: スクリプトを許可
+gitForgeIssuesTitle:
+  message: "{forge} の Issue"
+gitOpenMRs:
+  message: オープンなマージリクエスト
+gitNoOpenMRs:
+  message: オープンなマージリクエストはありません。
+gitCreateMR:
+  message: マージリクエストを作成
+gitMergeMR:
+  message: マージリクエストをマージ
+composerAttachForge:
+  message: Issue またはプルリクエストを添付
+composerForgeEmpty:
+  message: オープンな Issue やプルリクエストはありません
+composerForgeLoading:
+  message: Issue とプルリクエストを読み込み中…

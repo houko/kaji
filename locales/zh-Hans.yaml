@@ -771,9 +771,9 @@ terminalSplit:
 terminalUnsplit:
   message: 单窗视图
 gitIssuesTitle:
-  message: GitHub Issues
+  message: Issues
 gitIssuesEmpty:
-  message: 暂无已加载的 GitHub Issues（需在 GitHub 仓库中安装 gh CLI）
+  message: 暂无已加载的 Issue（需要已登录该仓库所在平台的 gh、glab 或 tea）
 gitIssueStartWorktree:
   message: 创建 Worktree
 gitChecksSendAgent:
@@ -1166,3 +1166,19 @@ workspaceUntrustedBanner:
   message: "来自 {repository} 的 PR #{number}，脚本已被阻止。"
 workspaceTrustAction:
   message: 允许运行脚本
+gitForgeIssuesTitle:
+  message: "{forge} Issues"
+gitOpenMRs:
+  message: 打开的 Merge Requests
+gitNoOpenMRs:
+  message: 暂无打开的 Merge Request。
+gitCreateMR:
+  message: 创建 Merge Request
+gitMergeMR:
+  message: 合并 Merge Request
+composerAttachForge:
+  message: 附加 Issue 或 Pull Request
+composerForgeEmpty:
+  message: 没有打开的 Issue 或 Pull Request
+composerForgeLoading:
+  message: 正在加载 Issue 和 Pull Request…

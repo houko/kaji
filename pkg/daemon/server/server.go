@@ -1307,7 +1307,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Draft bool   `json:"draft"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		pr, err := d.git.CreatePR(ctx, req.Cwd, req.Title, req.Body, req.Base, req.Draft)
+		pr, err := d.git.CreateChangeRequest(ctx, req.Cwd, req.Title, req.Body, req.Base, req.Draft)
 		d.sendSessionReply(client, protocol.MsgCheckoutPRCreateResp, sm.RequestID, pr, err)
 
 	case protocol.MsgCheckoutPRMergeReq:
@@ -1317,7 +1317,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Method string `json:"method"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		err := d.git.MergePRWithMethod(ctx, req.Cwd, req.Number, req.Method)
+		err := d.git.MergeChangeRequest(ctx, req.Cwd, req.Number, req.Method)
 		d.sendSessionReply(client, protocol.MsgCheckoutPRMergeResp, sm.RequestID, map[string]bool{"merged": err == nil}, err)
 
 	// --- Files ---
