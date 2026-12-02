@@ -25,11 +25,7 @@ func (c *ClaudeProvider) RewindConversation(ctx context.Context, req RewindReque
 	if req.DropTurns <= 0 {
 		return req.Session, nil
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return nil, err
-	}
-	transcript := findFileByName(filepath.Join(home, ".claude", "projects"), req.Session.SessionID+".jsonl")
+	transcript := findFileByName(filepath.Join(claudeConfigDir(req.Launch), "projects"), req.Session.SessionID+".jsonl")
 	if transcript == "" {
 		return nil, fmt.Errorf("claude transcript for session %s not found", req.Session.SessionID)
 	}

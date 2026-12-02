@@ -856,7 +856,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 												},
 												Icon: lucide.Terminal,
 											})
-											if len(out) >= 4 {
+											if len(out) >= 8 {
 												break
 											}
 										}
@@ -872,7 +872,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 												},
 												Icon: lucide.Sparkles,
 											})
-											if len(out) >= 7 {
+											if len(out) >= 11 {
 												break
 											}
 										}
@@ -1390,10 +1390,6 @@ func pendingPermissionsBar(cx *core.Scope, app *state.AppState) core.Node {
 
 func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	provOpen := core.NewSignal(cx, false)
-	modelOpen := core.NewSignal(cx, false)
-	modeOpen := core.NewSignal(cx, false)
-	thinkOpen := core.NewSignal(cx, false)
 
 	compactChip := func(testID string, icon func() *core.SVG, text func() string) core.Node {
 		return core.View{
@@ -1415,67 +1411,6 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 				},
 				ui.Icon(lucide.ChevronDown, 11, colors.Muted),
 			},
-		}
-	}
-
-	activeProviderLabel := func() string {
-		cur := app.ComposerProvider.Get()
-		for _, p := range app.Providers.Get() {
-			if p.Provider == cur {
-				if p.Label != "" {
-					return p.Label
-				}
-				return p.Provider
-			}
-		}
-		if cur == "" {
-			return "Demo"
-		}
-		return cur
-	}
-
-	activeModelLabel := func() string {
-		curP := app.ComposerProvider.Get()
-		curM := app.ComposerModel.Get()
-		for _, p := range app.Providers.Get() {
-			if p.Provider == curP {
-				for _, m := range p.Models {
-					if m.ID == curM {
-						return m.Label
-					}
-				}
-				if len(p.Models) > 0 {
-					return p.Models[0].Label
-				}
-			}
-		}
-		if curM != "" {
-			return curM
-		}
-		return "Default"
-	}
-
-	modeLabel := func() string {
-		switch app.ComposerMode.Get() {
-		case "plan":
-			return "Plan"
-		case "full-access":
-			return "Full access"
-		default:
-			return "Default"
-		}
-	}
-
-	thinkLabel := func() string {
-		switch app.ComposerThinking.Get() {
-		case "off":
-			return "Off"
-		case "low":
-			return "Low"
-		case "high":
-			return "High"
-		default:
-			return "Medium"
 		}
 	}
 
@@ -1506,144 +1441,12 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 
-					// Provider compact trigger menu
-					ui.Menu{
-						Open:         provOpen.Get,
-						OnOpenChange: func(open bool, _ base.Reason) { provOpen.Set(open) },
-						Face:         compactChip("composer-provider", lucide.Bot, activeProviderLabel),
-						Children: []core.Node{
-							core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
-								func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
-									p := item()
-									lbl := p.Label
-									if lbl == "" {
-										lbl = p.Provider
-									}
-									return ui.MenuItem{
-										Text: lbl,
-										OnSelect: func() {
-											provOpen.Set(false)
-											app.ComposerProvider.Set(p.Provider)
-											if len(p.Models) > 0 {
-												app.ComposerModel.Set(p.Models[0].ID)
-											}
-											if ag := app.SelectedAgent(); ag != nil {
-												app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Provider: p.Provider})
-											}
-										},
-									}
-								}),
-						},
-					},
-
-					// Model compact trigger menu
-					ui.Menu{
-						Open:         modelOpen.Get,
-						OnOpenChange: func(open bool, _ base.Reason) { modelOpen.Set(open) },
-						Face:         compactChip("composer-model", lucide.Sparkles, activeModelLabel),
-						Children: []core.Node{
-							core.Each(func() []protocol.AgentModelDefinition {
-								curP := app.ComposerProvider.Get()
-								for _, p := range app.Providers.Get() {
-									if p.Provider == curP {
-										return p.Models
-									}
-								}
-								return nil
-							}, func(m protocol.AgentModelDefinition) string { return m.ID },
-								func(cx *core.Scope, item func() protocol.AgentModelDefinition, _ func() int) core.Node {
-									m := item()
-									return ui.MenuItem{
-										Text: m.Label,
-										OnSelect: func() {
-											modelOpen.Set(false)
-											app.ComposerModel.Set(m.ID)
-											if ag := app.SelectedAgent(); ag != nil {
-												app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Model: m.ID})
-											}
-										},
-									}
-								}),
-							ui.MenuItem{
-								Text: locales.ModelBrowserTitle(cx) + "…",
-								OnSelect: func() {
-									modelOpen.Set(false)
-									app.ModelBrowserOpen.Set(true)
-								},
-							},
-						},
-					},
-
-					// Mode compact trigger menu
-					ui.Menu{
-						Open:         modeOpen.Get,
-						OnOpenChange: func(open bool, _ base.Reason) { modeOpen.Set(open) },
-						Face:         compactChip("composer-mode", lucide.Shield, modeLabel),
-						Children: []core.Node{
-							ui.MenuItem{Text: "Default", OnSelect: func() {
-								modeOpen.Set(false)
-								app.ComposerMode.Set("default")
-								if ag := app.SelectedAgent(); ag != nil {
-									app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Mode: "default"})
-								}
-							}},
-							ui.MenuItem{Text: "Plan", OnSelect: func() {
-								modeOpen.Set(false)
-								app.ComposerMode.Set("plan")
-								if ag := app.SelectedAgent(); ag != nil {
-									app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Mode: "plan"})
-								}
-							}},
-							ui.MenuItem{Text: "Full access", OnSelect: func() {
-								modeOpen.Set(false)
-								app.ComposerMode.Set("full-access")
-								if ag := app.SelectedAgent(); ag != nil {
-									app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Mode: "full-access"})
-								}
-							}},
-						},
-					},
-
-					// Thinking level compact trigger menu
-					ui.Menu{
-						Open:         thinkOpen.Get,
-						OnOpenChange: func(open bool, _ base.Reason) { thinkOpen.Set(open) },
-						Face:         compactChip("composer-thinking", lucide.Brain, thinkLabel),
-						Children: []core.Node{
-							ui.MenuItem{Text: "Off", OnSelect: func() {
-								thinkOpen.Set(false)
-								app.ComposerThinking.Set("off")
-								if ag := app.SelectedAgent(); ag != nil {
-									app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, ThinkingOption: "off"})
-								}
-							}},
-							ui.MenuItem{Text: "Low", OnSelect: func() {
-								thinkOpen.Set(false)
-								app.ComposerThinking.Set("low")
-								if ag := app.SelectedAgent(); ag != nil {
-									app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, ThinkingOption: "low"})
-								}
-							}},
-							ui.MenuItem{Text: "Medium", OnSelect: func() {
-								thinkOpen.Set(false)
-								app.ComposerThinking.Set("medium")
-								if ag := app.SelectedAgent(); ag != nil {
-									app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, ThinkingOption: "medium"})
-								}
-							}},
-							ui.MenuItem{Text: "High", OnSelect: func() {
-								thinkOpen.Set(false)
-								app.ComposerThinking.Set("high")
-								if ag := app.SelectedAgent(); ag != nil {
-									app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, ThinkingOption: "high"})
-								}
-							}},
-						},
-					},
+					// Provider, model, mode, thinking and provider option controls
+					core.Group(composerProviderControls(cx, app, compactChip)),
 
 					// Profile quick-picker chip
 					core.Show{
-						When: func() bool { return len(app.Profiles.Get()) > 0 },
+						When: func() bool { return len(app.ApplicableProfiles()) > 0 },
 						Then: func(cx *core.Scope) core.Node {
 							profileOpen := core.NewSignal(cx, false)
 							profileLabel := func() string {
@@ -1660,7 +1463,7 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 								OnOpenChange: func(open bool, _ base.Reason) { profileOpen.Set(open) },
 								Face:         compactChip("composer-profile", lucide.UserCheck, profileLabel),
 								Children: []core.Node{
-									core.Each(app.Profiles.Get, func(p protocol.AgentProfile) string { return p.ID },
+									core.Each(app.ApplicableProfiles, func(p protocol.AgentProfile) string { return p.ID },
 										func(cx *core.Scope, item func() protocol.AgentProfile, _ func() int) core.Node {
 											p := item()
 											return ui.MenuItem{

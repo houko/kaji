@@ -240,6 +240,7 @@ func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapsho
 		CreatedAt:      time.Now().UTC(),
 		UpdatedAt:      time.Now().UTC(),
 	}
+	snap.ProviderOptions = req.Config.ProviderOptions
 	saved, err := m.store.SaveAgent(snap)
 	if err != nil {
 		return protocol.AgentSnapshot{}, err
@@ -525,6 +526,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 		Env:            turnEnv(snap),
 		Resume:         snap.Persistence,
 		SteerCh:        steerCh,
+		Options:        snap.ProviderOptions,
 		AskPermission: func(pctx context.Context, permReq protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
 			return m.requestPermission(pctx, la, permReq)
 		},
@@ -903,6 +905,9 @@ func (m *Manager) Update(req protocol.UpdateAgentRequest) (protocol.AgentSnapsho
 	}
 	if req.ThinkingOption != "" {
 		la.snap.ThinkingOption = req.ThinkingOption
+	}
+	if req.ProviderOptions != nil {
+		la.snap.ProviderOptions = patchProviderOptions(la.snap.ProviderOptions, req.ProviderOptions)
 	}
 	saved, err := m.store.SaveAgent(la.snap)
 	if err == nil {

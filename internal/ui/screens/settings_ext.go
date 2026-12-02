@@ -2,6 +2,7 @@ package screens
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -41,52 +42,134 @@ func settingsIntegrations(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// settingsProfilesAndSkills renders Agent Profiles CRUD and discovered SKILL.md browser.
+// settingsProfilesAndSkills renders the Agent Profiles list with a create/edit form over every profile field, and the discovered SKILL.md browser.
 func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
+	editingID := core.NewSignal(cx, "")
 	nameIn := core.NewSignal(cx, "")
+	descIn := core.NewSignal(cx, "")
 	provIn := core.NewSignal(cx, "demo")
+	modelIn := core.NewSignal(cx, "")
 	modeIn := core.NewSignal(cx, "default")
+	thinkIn := core.NewSignal(cx, "")
 	sysPromptIn := core.NewSignal(cx, "")
+	skillsIn := core.NewSignalFunc(cx, []string(nil), nil)
+	mcpIn := core.NewSignal(cx, "")
+	optionsIn := core.NewSignalFunc(cx, map[string]any(nil), nil)
+	formErr := core.NewSignal(cx, "")
+
+	resetForm := func() {
+		editingID.Set("")
+		nameIn.Set("")
+		descIn.Set("")
+		provIn.Set("demo")
+		modelIn.Set("")
+		modeIn.Set("default")
+		thinkIn.Set("")
+		sysPromptIn.Set("")
+		skillsIn.Set(nil)
+		mcpIn.Set("")
+		optionsIn.Set(nil)
+		formErr.Set("")
+	}
+	editProfile := func(p protocol.AgentProfile) {
+		editingID.Set(p.ID)
+		nameIn.Set(p.Name)
+		descIn.Set(p.Description)
+		provIn.Set(p.Provider)
+		modelIn.Set(p.Model)
+		modeIn.Set(p.Mode)
+		thinkIn.Set(p.ThinkingOption)
+		sysPromptIn.Set(p.SystemPrompt)
+		skillsIn.Set(append([]string(nil), p.Skills...))
+		mcpIn.Set("")
+		if len(p.McpServers) > 0 {
+			if b, err := json.MarshalIndent(p.McpServers, "", "  "); err == nil {
+				mcpIn.Set(string(b))
+			}
+		}
+		optionsIn.Set(p.ProviderOptions)
+		formErr.Set("")
+	}
+	formProvider := func() *protocol.ProviderSnapshotEntry { return app.ProviderByID(provIn.Get()) }
+	formModel := func() *protocol.AgentModelDefinition {
+		p := formProvider()
+		if p == nil {
+			return nil
+		}
+		for _, m := range p.Models {
+			if m.ID == modelIn.Get() {
+				m := m
+				return &m
+			}
+		}
+		return nil
+	}
 
 	saveProfile := func() {
-		cl := app.Client()
 		n := strings.TrimSpace(nameIn.GetUntracked())
-		if cl == nil || n == "" {
+		if n == "" {
+			formErr.Set(locales.ProfilesNameRequired(cx))
 			return
 		}
-		p := protocol.AgentProfile{
-			Name:         n,
-			Provider:     provIn.GetUntracked(),
-			Mode:         modeIn.GetUntracked(),
-			SystemPrompt: strings.TrimSpace(sysPromptIn.GetUntracked()),
-		}
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-			defer cancel()
-			if _, err := cl.SaveProfile(ctx, p); err != nil {
-				app.Scope.Post(func() { app.NotifyError(err.Error()) })
+		var mcp map[string]protocol.McpServerConfig
+		if raw := strings.TrimSpace(mcpIn.GetUntracked()); raw != "" {
+			if err := json.Unmarshal([]byte(raw), &mcp); err != nil {
+				formErr.Set(locales.ProfilesMcpInvalid(cx) + ": " + err.Error())
 				return
 			}
-			app.Scope.Post(func() {
-				nameIn.Set("")
-				sysPromptIn.Set("")
-				app.NotifyInfo(n)
-			})
-			app.RefreshTunnelsAndHub()
-		}()
+		}
+		p := protocol.AgentProfile{
+			ID:              editingID.GetUntracked(),
+			Name:            n,
+			Description:     strings.TrimSpace(descIn.GetUntracked()),
+			Provider:        provIn.GetUntracked(),
+			Model:           modelIn.GetUntracked(),
+			Mode:            modeIn.GetUntracked(),
+			ThinkingOption:  thinkIn.GetUntracked(),
+			SystemPrompt:    strings.TrimSpace(sysPromptIn.GetUntracked()),
+			Skills:          skillsIn.GetUntracked(),
+			McpServers:      mcp,
+			ProviderOptions: optionsIn.GetUntracked(),
+		}
+		app.SaveAgentProfile(p, func(err error) {
+			if err != nil {
+				formErr.Set(err.Error())
+				return
+			}
+			resetForm()
+			app.NotifyInfo(n)
+		})
+	}
+
+	field := func(title func() string, control core.Node) core.Node {
+		return ui.FormRow{
+			TitleFunc: title,
+			Control: core.View{
+				Style:    core.Style{Width: core.Pt(260)},
+				Children: []core.Node{control},
+			},
+		}
 	}
 
 	return core.Group{
 		ui.FormSection{
 			TitleFunc: func() string { return locales.ProfilesTitle(cx) },
 			Children: []core.Node{
-				core.Each(app.Profiles.Get, func(p protocol.AgentProfile) string { return p.ID },
+				core.Each(func() []protocol.AgentProfile { return app.Profiles.Get() }, func(p protocol.AgentProfile) string { return p.ID },
 					func(cx *core.Scope, item func() protocol.AgentProfile, _ func() int) core.Node {
-						p := item()
 						return ui.FormRow{
-							Title:  p.Name,
-							Detail: fmt.Sprintf("%s · %s · %s", p.Provider, p.Mode, p.Description),
+							TitleFunc: func() string { return item().Name },
+							DetailFunc: func() string {
+								p := item()
+								parts := []string{p.Provider}
+								for _, v := range []string{p.Model, p.Mode, p.ThinkingOption, p.Description} {
+									if v != "" {
+										parts = append(parts, v)
+									}
+								}
+								return strings.Join(parts, " · ")
+							},
 							Control: core.View{
 								Style: core.Style{Direction: core.Row, Gap: 6},
 								Children: []core.Node{
@@ -95,6 +178,13 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 										Variant:  ui.ButtonOutline,
 										Size:     ui.SizeSmall,
 										OnPress:  func() { app.ApplyProfile(item()) },
+									},
+									ui.IconButton{
+										TestID:    "profile-edit-" + item().ID,
+										Icon:      lucide.Pencil,
+										Size:      26,
+										LabelFunc: func() string { return locales.ProfilesEdit(cx) },
+										OnPress:   func() { editProfile(item()) },
 									},
 									core.Show{
 										When: func() bool { return !item().Builtin },
@@ -126,43 +216,269 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		ui.FormSection{
-			TitleFunc: func() string { return locales.ProfilesNewTitle(cx) },
+			TestID: "profile-editor",
+			TitleFunc: func() string {
+				if editingID.Get() != "" {
+					return locales.ProfilesEditTitle(cx)
+				}
+				return locales.ProfilesNewTitle(cx)
+			},
 			Children: []core.Node{
-				ui.FormRow{
-					TitleFunc: func() string { return locales.ProjectsName(cx) },
-					Control: core.View{
-						Style: core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{
-							Value:           nameIn.Get,
-							OnChange:        nameIn.Set,
-							PlaceholderFunc: func() string { return locales.ProfilesNamePlaceholder(cx) },
-							LabelFunc:       func() string { return locales.ProjectsName(cx) },
-						}},
+				field(func() string { return locales.ProjectsName(cx) }, ui.Input{
+					TestID: "profile-name-input",
+					Value:  nameIn.Get,
+					OnChange: func(v string) {
+						nameIn.Set(v)
+						formErr.Set("")
+					},
+					PlaceholderFunc: func() string { return locales.ProfilesNamePlaceholder(cx) },
+					LabelFunc:       func() string { return locales.ProjectsName(cx) },
+				}),
+				field(func() string { return locales.ProfilesDescription(cx) }, ui.Input{
+					TestID:    "profile-description-input",
+					Value:     descIn.Get,
+					OnChange:  descIn.Set,
+					LabelFunc: func() string { return locales.ProfilesDescription(cx) },
+				}),
+				field(func() string { return locales.SettingsProviders(cx) }, ui.Select[string]{
+					TestID: "profile-provider-select",
+					Style:  core.Style{Width: core.Pt(260)},
+					Value:  provIn.Get,
+					OnChange: func(id string) {
+						provIn.Set(id)
+						modelIn.Set("")
+						thinkIn.Set("")
+						optionsIn.Set(nil)
+						if p := app.ProviderByID(id); p != nil && p.DefaultModeID != "" {
+							modeIn.Set(p.DefaultModeID)
+						}
+					},
+					OptionsFunc: func() []ui.Option[string] {
+						var out []ui.Option[string]
+						for _, p := range app.Providers.Get() {
+							if !p.Enabled {
+								continue
+							}
+							label := p.Label
+							if label == "" {
+								label = p.Provider
+							}
+							out = append(out, ui.Option[string]{Value: p.Provider, Label: label})
+						}
+						return out
+					},
+					LabelFunc: func() string { return locales.SettingsProviders(cx) },
+				}),
+				field(func() string { return locales.ProfilesModel(cx) }, ui.Select[string]{
+					TestID:      "profile-model-select",
+					Style:       core.Style{Width: core.Pt(260)},
+					Value:       modelIn.Get,
+					Placeholder: locales.ComposerModelDefault(cx),
+					OnClear:     func() { modelIn.Set(""); thinkIn.Set("") },
+					OnChange: func(id string) {
+						modelIn.Set(id)
+						thinkIn.Set("")
+					},
+					Searchable: true,
+					OptionsFunc: func() []ui.Option[string] {
+						p := formProvider()
+						if p == nil {
+							return nil
+						}
+						out := make([]ui.Option[string], 0, len(p.Models))
+						for _, m := range p.Models {
+							out = append(out, ui.Option[string]{Value: m.ID, Label: m.Label})
+						}
+						return out
+					},
+					LabelFunc: func() string { return locales.ProfilesModel(cx) },
+				}),
+				core.Show{
+					When: func() bool { p := formProvider(); return p != nil && len(p.Modes) > 0 },
+					Then: func(cx *core.Scope) core.Node {
+						return field(func() string { return locales.ProfilesMode(cx) }, ui.Select[string]{
+							TestID:   "profile-mode-select",
+							Style:    core.Style{Width: core.Pt(260)},
+							Value:    modeIn.Get,
+							OnChange: modeIn.Set,
+							OptionsFunc: func() []ui.Option[string] {
+								p := formProvider()
+								if p == nil {
+									return nil
+								}
+								out := make([]ui.Option[string], 0, len(p.Modes))
+								for _, m := range p.Modes {
+									out = append(out, ui.Option[string]{Value: m.ID, Label: m.Label})
+								}
+								return out
+							},
+							LabelFunc: func() string { return locales.ProfilesMode(cx) },
+						})
 					},
 				},
-				ui.FormRow{
-					TitleFunc: func() string { return locales.SettingsProviders(cx) },
-					Control: core.View{
-						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: provIn.Get, OnChange: provIn.Set, Placeholder: "claude / codex / opencode / demo", Label: locales.SettingsProviders(cx)}},
+				core.Show{
+					When: func() bool { m := formModel(); return m != nil && len(m.ThinkingOptions) > 0 },
+					Then: func(cx *core.Scope) core.Node {
+						return field(func() string { return locales.ProfilesThinking(cx) }, ui.Select[string]{
+							TestID:      "profile-thinking-select",
+							Style:       core.Style{Width: core.Pt(260)},
+							Value:       thinkIn.Get,
+							Placeholder: locales.ComposerModelDefault(cx),
+							OnClear:     func() { thinkIn.Set("") },
+							OnChange:    thinkIn.Set,
+							OptionsFunc: func() []ui.Option[string] {
+								m := formModel()
+								if m == nil {
+									return nil
+								}
+								out := make([]ui.Option[string], 0, len(m.ThinkingOptions))
+								for _, o := range m.ThinkingOptions {
+									out = append(out, ui.Option[string]{Value: o.ID, Label: o.Label})
+								}
+								return out
+							},
+							LabelFunc: func() string { return locales.ProfilesThinking(cx) },
+						})
 					},
 				},
-				ui.FormRow{
-					TitleFunc: func() string { return locales.SchedulesPrompt(cx) },
-					Control: core.View{
-						Style: core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{
-							Value:           sysPromptIn.Get,
-							OnChange:        sysPromptIn.Set,
-							PlaceholderFunc: func() string { return locales.ProfilesPromptPlaceholder(cx) },
-							LabelFunc:       func() string { return locales.SchedulesPrompt(cx) },
-						}},
+				core.Each(func() []protocol.AgentOptionControl {
+					p := formProvider()
+					if p == nil {
+						return nil
+					}
+					return state.ControlsForModel(*p, modelIn.Get())
+				}, func(c protocol.AgentOptionControl) string { return c.Type + ":" + c.Key },
+					func(cx *core.Scope, item func() protocol.AgentOptionControl, _ func() int) core.Node {
+						c := item()
+						setOption := func(v any) {
+							next := make(map[string]any)
+							for k, val := range optionsIn.GetUntracked() {
+								next[k] = val
+							}
+							if v == nil {
+								delete(next, c.Key)
+							} else {
+								next[c.Key] = v
+							}
+							if len(next) == 0 {
+								next = nil
+							}
+							optionsIn.Set(next)
+						}
+						if c.Type == "select" {
+							choices := make([]ui.Option[string], 0, len(c.Choices))
+							for _, ch := range c.Choices {
+								choices = append(choices, ui.Option[string]{Value: ch.Value, Label: ch.Label})
+							}
+							return field(func() string { return item().Label }, ui.Select[string]{
+								TestID:  "profile-option-" + c.Key,
+								Style:   core.Style{Width: core.Pt(260)},
+								Options: choices,
+								Value: func() string {
+									if v, ok := optionsIn.Get()[c.Key].(string); ok {
+										return v
+									}
+									d, _ := c.DefaultValue.(string)
+									return d
+								},
+								OnChange: func(v string) { setOption(v) },
+								Label:    c.Label,
+							})
+						}
+						return ui.FormRow{
+							TitleFunc:  func() string { return item().Label },
+							DetailFunc: func() string { return item().Description },
+							Control: ui.Switch{
+								TestID:   "profile-option-" + c.Key,
+								Label:    c.Label,
+								Checked:  func() bool { v, _ := optionsIn.Get()[c.Key].(bool); return v },
+								OnChange: func(on bool) { setOption(on) },
+							},
+						}
+					}),
+				field(func() string { return locales.SchedulesPrompt(cx) }, ui.Input{
+					TestID:          "profile-prompt-input",
+					Multiline:       true,
+					Value:           sysPromptIn.Get,
+					OnChange:        sysPromptIn.Set,
+					PlaceholderFunc: func() string { return locales.ProfilesPromptPlaceholder(cx) },
+					LabelFunc:       func() string { return locales.SchedulesPrompt(cx) },
+				}),
+				core.Show{
+					When: func() bool { return len(app.Skills.Get()) > 0 },
+					Then: func(cx *core.Scope) core.Node {
+						return ui.FormRow{
+							TitleFunc: func() string { return locales.SkillsTitle(cx) },
+							Below: core.View{
+								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 10, Padding: core.Edges{Top: 6}},
+								Children: []core.Node{
+									core.Each(app.Skills.Get, func(sk protocol.AgentSkill) string { return sk.ID },
+										func(cx *core.Scope, sk func() protocol.AgentSkill, _ func() int) core.Node {
+											has := func() bool {
+												for _, n := range skillsIn.Get() {
+													if n == sk().Name {
+														return true
+													}
+												}
+												return false
+											}
+											return core.View{
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5},
+												Children: []core.Node{
+													ui.Checkbox{
+														TestID:    "profile-skill-" + sk().Name,
+														LabelFunc: func() string { return sk().Name },
+														Checked:   has,
+														OnChange: func(on bool) {
+															var next []string
+															for _, n := range skillsIn.GetUntracked() {
+																if n != sk().Name {
+																	next = append(next, n)
+																}
+															}
+															if on {
+																next = append(next, sk().Name)
+															}
+															skillsIn.Set(next)
+														},
+													},
+													ui.Textf(func() string { return sk().Name }, 12, ui.Regular, colors.Text),
+												},
+											}
+										}),
+								},
+							},
+						}
+					},
+				},
+				field(func() string { return locales.ProfilesMcpServers(cx) }, ui.Input{
+					TestID:      "profile-mcp-input",
+					Multiline:   true,
+					Value:       mcpIn.Get,
+					OnChange:    mcpIn.Set,
+					Placeholder: `{"docs": {"type": "http", "url": "https://example.com/mcp"}}`,
+					LabelFunc:   func() string { return locales.ProfilesMcpServers(cx) },
+				}),
+				core.Show{
+					When: func() bool { return formErr.Get() != "" },
+					Then: func(cx *core.Scope) core.Node {
+						return core.View{
+							TestID:   "profile-form-error",
+							Style:    core.Style{Padding: core.Symmetric(0, 14)},
+							Children: []core.Node{ui.Textf(formErr.Get, 12, ui.Regular, colors.Danger)},
+						}
 					},
 				},
 				core.View{
-					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Padding: core.All(12)},
+					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 6, Padding: core.All(12)},
 					Children: []core.Node{
-						ui.Button{TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: saveProfile},
+						core.Show{
+							When: func() bool { return editingID.Get() != "" },
+							Then: func(cx *core.Scope) core.Node {
+								return ui.Button{TestID: "profile-cancel-edit", TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: resetForm}
+							},
+						},
+						ui.Button{TestID: "profile-save", TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: saveProfile},
 					},
 				},
 			},

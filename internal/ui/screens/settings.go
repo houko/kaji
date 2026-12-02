@@ -482,6 +482,8 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 	editingProv := core.NewSignal(cx, "")
 	binOverride := core.NewSignal(cx, "")
 	installLog := core.NewSignal(cx, "")
+	detailProv := core.NewSignal(cx, "")
+	acpCatalogOpen := core.NewSignal(cx, false)
 
 	saveBinaryOverride := func() {
 		cl := app.Client()
@@ -606,6 +608,13 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 												},
 											},
 											ui.IconButton{
+												TestID:    "provider-detail-" + p.Provider,
+												Icon:      lucide.SlidersHorizontal,
+												Size:      24,
+												LabelFunc: func() string { return locales.ProviderDetails(cx) },
+												OnPress:   func() { detailProv.Set(p.Provider) },
+											},
+											ui.IconButton{
 												TestID:    "provider-config-" + p.Provider,
 												Icon:      lucide.Settings,
 												Size:      24,
@@ -619,7 +628,19 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 													binOverride.Set(app.DaemonConfig.GetUntracked().Providers[p.Provider].BinaryPath)
 												},
 											},
-											ui.Badge{Text: statusText},
+											core.Show{
+												When: func() bool { return item().UpdateAvailable },
+												Then: func(cx *core.Scope) core.Node {
+													return ui.Badge{TextFunc: func() string { return locales.ProviderUpdateBadge(cx) }, Variant: ui.BadgeWarn}
+												},
+											},
+											core.Show{
+												When: func() bool { return !item().Enabled },
+												Then: func(cx *core.Scope) core.Node {
+													return core.View{TestID: "provider-disabled-" + item().Provider, Children: []core.Node{ui.Badge{TextFunc: func() string { return locales.ProviderDisabledBadge(cx) }}}}
+												},
+												Else: func(cx *core.Scope) core.Node { return ui.Badge{Text: statusText} },
+											},
 										},
 									},
 								},
@@ -688,13 +709,16 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 				core.View{
-					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Padding: core.All(12)},
+					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 6, Padding: core.All(12)},
 					Children: []core.Node{
+						ui.Button{TestID: "acp-catalog-open", Icon: lucide.LayoutGrid, TextFunc: func() string { return locales.AcpCatalogTitle(cx) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { acpCatalogOpen.Set(true) }},
 						ui.Button{TextFunc: func() string { return locales.ActionCreate(cx) }, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: addCustomACP},
 					},
 				},
 			},
 		},
+		providerDetailDialog(cx, app, detailProv),
+		acpCatalogDialog(cx, app, acpCatalogOpen),
 	}
 }
 

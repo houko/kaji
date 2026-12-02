@@ -77,23 +77,24 @@ func (c *CodexProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotE
 			{Provider: "codex", ID: "gpt-5.4", Label: "GPT-5.4", IsDefault: true, IsSelectable: true, ContextWindowMaxTokens: 256000, ThinkingOptions: effort, DefaultThinkingOptionID: "medium"},
 			{Provider: "codex", ID: "gpt-5.3-codex", Label: "GPT-5.3 Codex", IsSelectable: true, ContextWindowMaxTokens: 256000, ThinkingOptions: effort, DefaultThinkingOptionID: "medium"},
 		},
+		Controls: codexControls(nil, true),
 	}
 }
 
 func (c *CodexProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
-	bin, ok := lookupBinary(c.conf.BinaryPath, "codex")
+	bin, prefix, ok := req.Launch.resolve(c.conf.BinaryPath, "codex")
 	if !ok {
 		return TurnResult{}, errors.New("codex CLI not found on PATH; install Codex or choose another provider")
 	}
 
 	// Prefer the interactive `codex app-server` JSON-RPC transport unless explicitly disabled.
 	if strings.ToLower(strings.TrimSpace(os.Getenv("KAJI_CODEX_TRANSPORT"))) != "exec" {
-		res, fallback, err := c.runAppServerTurn(ctx, bin, req, sink)
+		res, fallback, err := c.runAppServerTurn(ctx, bin, prefix, req, sink)
 		if !fallback {
 			return res, err
 		}
 	}
-	return c.runExecTurn(ctx, bin, req, sink)
+	return c.runExecTurn(ctx, bin, prefix, req, sink)
 }
 
 type codexRPCMessage struct {
@@ -111,9 +112,10 @@ type codexRPCMessage struct {
 // runAppServerTurn drives `codex app-server` over bidirectional stdio JSON-RPC 2.0,
 // supporting interactive command/file approval dialogs and request_user_input forms.
 // Returns fallback=true only if startup/initialize failed before any turn work began.
-func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, req TurnRequest, sink EventSink) (TurnResult, bool, error) {
-	cmd := exec.CommandContext(ctx, bin, "app-server")
+func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix []string, req TurnRequest, sink EventSink) (TurnResult, bool, error) {
+	cmd := exec.CommandContext(ctx, bin, append(prefix, "app-server")...)
 	cmd.Dir = req.Cwd
+	req.Launch.apply(cmd)
 	applyTurnEnv(cmd, req.Env)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -588,6 +590,16 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, req Tu
 		sandbox = "danger-full-access"
 	}
 
+	threadConfig := codexThreadConfig(req)
+	// Kaji MCP servers share the thread "config" object with the profile/provider overrides, so merge them instead of letting one replace the other.
+	if mcpConfig := codexMcpConfig(req.McpServers); mcpConfig != nil {
+		if threadConfig == nil {
+			threadConfig = map[string]any{}
+		}
+		for k, v := range mcpConfig {
+			threadConfig[k] = v
+		}
+	}
 	var threadRaw json.RawMessage
 	if req.Resume != nil && req.Resume.SessionID != "" {
 		resumeParams := map[string]any{
@@ -597,8 +609,8 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, req Tu
 			"approvalPolicy": approvalPolicy,
 			"sandbox":        sandbox,
 		}
-		if mcpConfig := codexMcpConfig(req.McpServers); mcpConfig != nil {
-			resumeParams["config"] = mcpConfig
+		if threadConfig != nil {
+			resumeParams["config"] = threadConfig
 		}
 		threadRaw, err = callRPC(ctx, "thread/resume", resumeParams)
 	} else {
@@ -607,14 +619,14 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, req Tu
 			"approvalPolicy": approvalPolicy,
 			"sandbox":        sandbox,
 		}
+		if threadConfig != nil {
+			params["config"] = threadConfig
+		}
 		if req.Model != "" {
 			params["model"] = req.Model
 		}
 		if req.SystemPrompt != "" {
 			params["baseInstructions"] = req.SystemPrompt
-		}
-		if mcpConfig := codexMcpConfig(req.McpServers); mcpConfig != nil {
-			params["config"] = mcpConfig
 		}
 		threadRaw, err = callRPC(ctx, "thread/start", params)
 	}
@@ -658,6 +670,16 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, req Tu
 	}
 	if req.ThinkingOption != "" {
 		turnParams["effort"] = req.ThinkingOption
+	}
+	if tier := optionString(req.Options, "service_tier"); tier != "" {
+		turnParams["serviceTier"] = tier
+	}
+	if planMode, set := optionBool(req.Options, "plan_mode"); set {
+		if modesRaw, err := callRPC(ctx, "collaborationMode/list", map[string]any{}); err == nil {
+			if mode := codexCollaborationMode(modesRaw, planMode, req); mode != nil {
+				turnParams["collaborationMode"] = mode
+			}
+		}
 	}
 	turnRaw, err := callRPC(ctx, "turn/start", turnParams)
 	if err != nil {
@@ -760,8 +782,9 @@ func codexPermissionDecision(decision protocol.PermissionDecision) string {
 	}
 }
 
-func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, req TurnRequest, sink EventSink) (TurnResult, error) {
-	args := []string{"exec", "--json"}
+func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []string, req TurnRequest, sink EventSink) (TurnResult, error) {
+	args := append(prefix, "exec", "--json")
+	args = append(args, codexExecConfigArgs(req)...)
 	if req.Model != "" {
 		args = append(args, "-m", req.Model)
 	}
@@ -795,6 +818,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, req TurnReq
 
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = req.Cwd
+	req.Launch.apply(cmd)
 	applyTurnEnv(cmd, req.Env)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

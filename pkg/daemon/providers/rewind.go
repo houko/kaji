@@ -24,6 +24,8 @@ type RewindRequest struct {
 	DropTurns int
 	// TargetText is the text of the first removed prompt. Providers that can read their transcript use it to confirm the cut lands on the same prompt the timeline shows; empty skips the check.
 	TargetText string
+	// Launch is the provider profile's launch override, filled in by the registry's profile wrapper so the rewind reaches the same binary, environment and session store as the profile's turns.
+	Launch LaunchOverride
 }
 
 // ConversationRewinder is implemented by providers that can rewind their own persisted session, so the next turn resumes a session that no longer contains the removed turns. Implementations must not change the original session when they return an error, except where documented.

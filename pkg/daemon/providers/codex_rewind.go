@@ -31,14 +31,15 @@ func (c *CodexProvider) RewindConversation(ctx context.Context, req RewindReques
 	if req.DropTurns <= 0 {
 		return req.Session, nil
 	}
-	bin, ok := lookupBinary(c.conf.BinaryPath, "codex")
+	bin, prefix, ok := req.Launch.resolve(c.conf.BinaryPath, "codex")
 	if !ok {
 		return nil, errors.New("codex CLI not found on PATH")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "app-server")
+	cmd := exec.CommandContext(ctx, bin, append(prefix, "app-server")...)
 	cmd.Dir = req.Cwd
+	req.Launch.apply(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

@@ -924,3 +924,59 @@ settingsToolGroupSchedules:
   message: 定时任务
 settingsToolGroupBrowser:
   message: 浏览器
+composerModelDefault:
+  message: "默认"
+providerDetails:
+  message: "提供商详情"
+providerEnabled:
+  message: "启用"
+providerDisabledBadge:
+  message: "已停用"
+providerUpdateBadge:
+  message: "可更新"
+providerUpdateAvailable:
+  message: "有可用更新：{version}"
+providerUpToDate:
+  message: "已是最新版本"
+providerUpdateUnknown:
+  message: "无法确定更新状态"
+providerUpdateRun:
+  message: "更新"
+providerRefresh:
+  message: "刷新模型"
+providerCheckUpdate:
+  message: "检查更新"
+providerDiagnostic:
+  message: "诊断"
+providerRemove:
+  message: "移除"
+providerShownModels:
+  message: "在选择器中显示的模型"
+actionCopy:
+  message: "复制"
+acpCatalogTitle:
+  message: "ACP 智能体"
+acpCatalogFilter:
+  message: "筛选智能体"
+acpCatalogAdd:
+  message: "添加"
+acpCatalogAdded:
+  message: "已添加"
+profilesNameRequired:
+  message: "请输入配置方案名称"
+profilesMcpInvalid:
+  message: "MCP 服务器必须是 JSON 对象"
+profilesEdit:
+  message: "编辑配置方案"
+profilesEditTitle:
+  message: "编辑配置方案"
+profilesDescription:
+  message: "描述"
+profilesModel:
+  message: "模型"
+profilesMode:
+  message: "模式"
+profilesThinking:
+  message: "思考强度"
+profilesMcpServers:
+  message: "MCP 服务器（JSON）"
