@@ -24,10 +24,11 @@ import (
 // chatPane renders the Paseo agent conversation surface with multi-agent tabs,
 // streaming Markdown/Mermaid/Math timeline, collapsible reasoning, tool cards,
 // interactive permission prompts, and the full-featured composer.
-func chatPane(cx *core.Scope, app *state.AppState) core.Node {
+func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	convState := chat.NewConversationState(cx)
 	dropActive := core.NewSignal(cx, false)
+	chatMoreOpen := core.NewSignal(cx, false)
 
 	workspaceAgents := core.NewMemoFunc(cx, func() []protocol.AgentSnapshot {
 		wsID := app.SelectedWorkspaceID.Get()
@@ -205,84 +206,158 @@ func chatPane(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return app.SelectedAgent() != nil },
 						Then: func(cx *core.Scope) core.Node {
-							return core.View{
-								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
-								Children: []core.Node{
-									ui.IconButton{
-										TestID:    "btn-context-window-details",
-										Icon:      lucide.Gauge,
-										Size:      26,
-										LabelFunc: func() string { return locales.ContextWindowTitle(cx) },
-										OnPress:   func() { app.ContextWindowOpen.Set(true) },
-									},
-									ui.IconButton{
-										TestID:    "btn-chat-find",
-										Icon:      lucide.FileSearch,
-										Size:      26,
-										Selected:  app.PaneFindOpen.Get,
-										LabelFunc: func() string { return locales.ChatFindPlaceholder(cx) },
-										OnPress:   func() { app.PaneFindOpen.Update(func(v bool) bool { return !v }) },
-									},
-									ui.IconButton{
-										TestID:    "btn-export-chat",
-										Icon:      lucide.Download,
-										Size:      26,
-										LabelFunc: func() string { return locales.ChatExportMarkdown(cx) },
-										OnPress: func() {
-											md := app.ExportActiveConversationMarkdown()
-											if md == "" {
-												app.NotifyError("No conversation to export")
-												return
-											}
-											cx.SetClipboard(md)
-											app.NotifyInfo(locales.ChatExportedToast(cx))
+							exportChat := func() {
+								md := app.ExportActiveConversationMarkdown()
+								if md == "" {
+									app.NotifyError("No conversation to export")
+									return
+								}
+								cx.SetClipboard(md)
+								app.NotifyInfo(locales.ChatExportedToast(cx))
+							}
+							forkAgent := func() {
+								if ag := app.SelectedAgent(); ag != nil {
+									app.ForkAgent(ag.ID, 0)
+								}
+							}
+							rewindAgent := func() {
+								rows := activeTimeline.GetUntracked()
+								for i := len(rows) - 1; i >= 0; i-- {
+									if rows[i].Item.Type == protocol.TimelineUserMessage {
+										rCopy := rows[i]
+										app.RewindTargetRow.Set(&rCopy)
+										return
+									}
+								}
+								if len(rows) > 0 {
+									rCopy := rows[len(rows)-1]
+									app.RewindTargetRow.Set(&rCopy)
+								}
+							}
+							return core.Show{
+								When: func() bool { return isCompact != nil && isCompact() },
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink},
+										Children: []core.Node{
+											ui.IconButton{
+												TestID:    "btn-chat-find",
+												Icon:      lucide.FileSearch,
+												Size:      28,
+												Selected:  app.PaneFindOpen.Get,
+												LabelFunc: func() string { return locales.ChatFindPlaceholder(cx) },
+												OnPress:   func() { app.PaneFindOpen.Update(func(v bool) bool { return !v }) },
+											},
+											ui.IconButton{
+												TestID:    "btn-rewind-agent",
+												Icon:      lucide.RotateCcw,
+												Size:      28,
+												LabelFunc: func() string { return locales.AgentRewind(cx) },
+												OnPress:   rewindAgent,
+											},
+											ui.Menu{
+												TestID:       "btn-chat-more-actions",
+												Open:         chatMoreOpen.Get,
+												OnOpenChange: func(open bool, _ base.Reason) { chatMoreOpen.Set(open) },
+												Presentation: base.PresentSheet,
+												Trigger: ui.Button{
+													TestID:  "btn-chat-more-trigger",
+													Icon:    lucide.Ellipsis,
+													Variant: ui.ButtonGhost,
+													Size:    ui.SizeSmall,
+												},
+												Children: []core.Node{
+													ui.MenuItem{
+														TestID:   "btn-context-window-details",
+														Icon:     lucide.Gauge,
+														TextFunc: func() string { return locales.ContextWindowTitle(cx) },
+														OnSelect: func() { chatMoreOpen.Set(false); app.ContextWindowOpen.Set(true) },
+													},
+													ui.MenuItem{
+														TestID:   "btn-search-chats",
+														Icon:     lucide.Search,
+														TextFunc: func() string { return locales.SearchChatsTitle(cx) },
+														OnSelect: func() { chatMoreOpen.Set(false); app.ChatSearchOpen.Set(true) },
+													},
+													ui.MenuItem{
+														TestID:   "btn-export-chat",
+														Icon:     lucide.Download,
+														TextFunc: func() string { return locales.ChatExportMarkdown(cx) },
+														OnSelect: func() { chatMoreOpen.Set(false); exportChat() },
+													},
+													ui.MenuItem{
+														TestID:   "btn-import-session",
+														Icon:     lucide.ClockFading,
+														TextFunc: func() string { return locales.ImportSessionTitle(cx) },
+														OnSelect: func() { chatMoreOpen.Set(false); app.ImportSessionOpen.Set(true) },
+													},
+													ui.MenuItem{
+														TestID:   "btn-fork-agent",
+														Icon:     lucide.GitFork,
+														TextFunc: func() string { return locales.AgentFork(cx) },
+														OnSelect: func() { chatMoreOpen.Set(false); forkAgent() },
+													},
+												},
+											},
 										},
-									},
-									ui.IconButton{
-										TestID:  "btn-search-chats",
-										Icon:    lucide.Search,
-										Size:    26,
-										Label:   "Search conversations (Cmd+Shift+F)",
-										OnPress: func() { app.ChatSearchOpen.Set(true) },
-									},
-									ui.IconButton{
-										TestID:    "btn-import-session",
-										Icon:      lucide.ClockFading,
-										Size:      26,
-										LabelFunc: func() string { return locales.ImportSessionTitle(cx) },
-										OnPress:   func() { app.ImportSessionOpen.Set(true) },
-									},
-									ui.IconButton{
-										TestID:    "btn-fork-agent",
-										Icon:      lucide.GitFork,
-										Size:      26,
-										LabelFunc: func() string { return locales.AgentFork(cx) },
-										OnPress: func() {
-											if ag := app.SelectedAgent(); ag != nil {
-												app.ForkAgent(ag.ID, 0)
-											}
+									}
+								},
+								Else: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
+										Children: []core.Node{
+											ui.IconButton{
+												TestID:    "btn-context-window-details",
+												Icon:      lucide.Gauge,
+												Size:      26,
+												LabelFunc: func() string { return locales.ContextWindowTitle(cx) },
+												OnPress:   func() { app.ContextWindowOpen.Set(true) },
+											},
+											ui.IconButton{
+												TestID:    "btn-chat-find",
+												Icon:      lucide.FileSearch,
+												Size:      26,
+												Selected:  app.PaneFindOpen.Get,
+												LabelFunc: func() string { return locales.ChatFindPlaceholder(cx) },
+												OnPress:   func() { app.PaneFindOpen.Update(func(v bool) bool { return !v }) },
+											},
+											ui.IconButton{
+												TestID:    "btn-export-chat",
+												Icon:      lucide.Download,
+												Size:      26,
+												LabelFunc: func() string { return locales.ChatExportMarkdown(cx) },
+												OnPress:   exportChat,
+											},
+											ui.IconButton{
+												TestID:  "btn-search-chats",
+												Icon:    lucide.Search,
+												Size:    26,
+												Label:   "Search conversations (Cmd+Shift+F)",
+												OnPress: func() { app.ChatSearchOpen.Set(true) },
+											},
+											ui.IconButton{
+												TestID:    "btn-import-session",
+												Icon:      lucide.ClockFading,
+												Size:      26,
+												LabelFunc: func() string { return locales.ImportSessionTitle(cx) },
+												OnPress:   func() { app.ImportSessionOpen.Set(true) },
+											},
+											ui.IconButton{
+												TestID:    "btn-fork-agent",
+												Icon:      lucide.GitFork,
+												Size:      26,
+												LabelFunc: func() string { return locales.AgentFork(cx) },
+												OnPress:   forkAgent,
+											},
+											ui.IconButton{
+												TestID:    "btn-rewind-agent",
+												Icon:      lucide.RotateCcw,
+												Size:      26,
+												LabelFunc: func() string { return locales.AgentRewind(cx) },
+												OnPress:   rewindAgent,
+											},
 										},
-									},
-									ui.IconButton{
-										TestID:    "btn-rewind-agent",
-										Icon:      lucide.RotateCcw,
-										Size:      26,
-										LabelFunc: func() string { return locales.AgentRewind(cx) },
-										OnPress: func() {
-											rows := activeTimeline.GetUntracked()
-											for i := len(rows) - 1; i >= 0; i-- {
-												if rows[i].Item.Type == protocol.TimelineUserMessage {
-													rCopy := rows[i]
-													app.RewindTargetRow.Set(&rCopy)
-													return
-												}
-											}
-											if len(rows) > 0 {
-												rCopy := rows[len(rows)-1]
-												app.RewindTargetRow.Set(&rCopy)
-											}
-										},
-									},
+									}
 								},
 							}
 						},

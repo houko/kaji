@@ -65,7 +65,7 @@ func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 		},
 		Children: []core.Node{
 			core.View{
-				Style: core.Style{Gap: 10, MinWidth: core.Pt(440), MaxWidth: core.Pt(600)},
+				StyleFunc: responsiveBodyStyle(cx, 10, core.Pt(440), core.Pt(600)),
 				Children: []core.Node{
 					ui.Input{
 						TestID:          "model-browser-search",
@@ -195,7 +195,7 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 		},
 		Children: []core.Node{
 			core.View{
-				Style: core.Style{Gap: 10, MinWidth: core.Pt(440), MaxWidth: core.Pt(620)},
+				StyleFunc: responsiveBodyStyle(cx, 10, core.Pt(440), core.Pt(620)),
 				Children: []core.Node{
 					ui.Input{
 						TestID:          "import-session-filter",
@@ -648,10 +648,10 @@ func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	return ui.Dialog{
-		TestID: "context-window-dialog",
-		Open:   app.ContextWindowOpen.Get,
-		Title:  locales.ContextWindowTitle(cx),
-		Style:  core.Style{Width: core.Pt(440), MaxWidth: core.Pt(480)},
+		TestID:    "context-window-dialog",
+		Open:      app.ContextWindowOpen.Get,
+		Title:     locales.ContextWindowTitle(cx),
+		StyleFunc: responsiveDialogStyle(cx, core.Pt(440), core.Pt(480)),
 		OnOpenChange: func(open bool, _ base.Reason) {
 			app.ContextWindowOpen.Set(open)
 		},
@@ -796,10 +796,10 @@ func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	return ui.Dialog{
-		TestID: "diagnostics-dialog",
-		Open:   app.DiagnosticsOpen.Get,
-		Title:  locales.DiagnosticsTitle(cx),
-		Style:  core.Style{Width: core.Pt(460), MaxWidth: core.Pt(520)},
+		TestID:    "diagnostics-dialog",
+		Open:      app.DiagnosticsOpen.Get,
+		Title:     locales.DiagnosticsTitle(cx),
+		StyleFunc: responsiveDialogStyle(cx, core.Pt(460), core.Pt(520)),
 		OnOpenChange: func(open bool, _ base.Reason) {
 			app.DiagnosticsOpen.Set(open)
 		},

@@ -44,7 +44,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		case state.PaneScripts:
 			return scriptsPane(cx, app)
 		default:
-			return chatPane(cx, app)
+			return chatPane(cx, app, v.IsCompact)
 		}
 	}
 
@@ -170,6 +170,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 												OnOpenChange: func(open bool, _ base.Reason) { paneMenuOpen.Set(open) },
 												Presentation: base.PresentSheet,
 												Trigger: ui.Button{
+													TestID:  "btn-mobile-pane-switcher",
 													Variant: ui.ButtonSecondary,
 													Size:    ui.SizeSmall,
 													Icon: func() *core.SVG {
@@ -700,12 +701,22 @@ func welcomeHero(cx *core.Scope, app *state.AppState, isCompact func() bool) cor
 				When: isCompact,
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
-						Style: core.Style{Padding: core.All(12), Direction: core.Row, AlignItems: core.AlignCenter},
+						Style: core.Style{Padding: core.All(12), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
 						Children: []core.Node{
 							ui.IconButton{
+								TestID:    "btn-toggle-sidebar",
 								Icon:      lucide.Menu,
+								Size:      30,
 								LabelFunc: func() string { return locales.SidebarToggle(cx) },
 								OnPress:   func() { app.SidebarOpen.Set(true) },
+							},
+							ui.Button{
+								TestID:   "welcome-pair-host",
+								TextFunc: func() string { return locales.HostPair(cx) },
+								Icon:     lucide.QrCode,
+								Variant:  ui.ButtonOutline,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { app.PairDialogOpen.Set(true) },
 							},
 						},
 					}

@@ -9,9 +9,34 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
+
+func responsiveDialogStyle(cx *core.Scope, desktopWidth, maxWidth core.Length) func() core.Style {
+	return func() core.Style {
+		w := cx.Env().Window().Width
+		if w > 0 && w < theme.CompactBreakpoint {
+			return core.Style{Width: core.Pct(100), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}
+		}
+		return core.Style{Width: desktopWidth, MaxWidth: maxWidth}
+	}
+}
+
+func responsiveBodyStyle(cx *core.Scope, gap core.Points, desktopMin, desktopMax core.Length) func() core.Style {
+	return func() core.Style {
+		w := cx.Env().Window().Width
+		if w > 0 && w < theme.CompactBreakpoint {
+			return core.Style{Gap: gap, Width: core.Pct(100), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}
+		}
+		st := core.Style{Gap: gap, MinWidth: desktopMin}
+		if desktopMax != (core.Length{}) {
+			st.MaxWidth = desktopMax
+		}
+		return st
+	}
+}
 
 type arenaSlotDraft struct {
 	ID       string
@@ -185,10 +210,10 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	return ui.Dialog{
-		TestID: "arena-launcher-dialog",
-		Open:   app.ArenaLauncherOpen.Get,
-		Title:  locales.ArenaTitle(cx),
-		Style:  core.Style{Width: core.Pt(560), MaxWidth: core.Pt(620)},
+		TestID:    "arena-launcher-dialog",
+		Open:      app.ArenaLauncherOpen.Get,
+		Title:     locales.ArenaTitle(cx),
+		StyleFunc: responsiveDialogStyle(cx, core.Pt(560), core.Pt(620)),
 		OnOpenChange: func(open bool, _ base.Reason) {
 			app.ArenaLauncherOpen.Set(open)
 		},

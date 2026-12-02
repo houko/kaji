@@ -20,10 +20,10 @@ import (
 func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	return ui.Dialog{
-		TestID: "tool-details-dialog",
-		Open:   func() bool { return app.InspectedToolRow.Get() != nil },
-		Title:  locales.ToolInspectTitle(cx),
-		Style:  core.Style{Width: core.Pt(620), MaxWidth: core.Pt(680)},
+		TestID:    "tool-details-dialog",
+		Open:      func() bool { return app.InspectedToolRow.Get() != nil },
+		Title:     locales.ToolInspectTitle(cx),
+		StyleFunc: responsiveDialogStyle(cx, core.Pt(620), core.Pt(680)),
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				app.InspectedToolRow.Set(nil)
@@ -211,7 +211,7 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 						})
 					}
 					return core.View{
-						Style: core.Style{Gap: 10, MinWidth: core.Pt(360)},
+						StyleFunc: responsiveBodyStyle(cx, 10, core.Pt(360), core.Length{}),
 						Children: []core.Node{
 							core.Show{
 								When: func() bool { return row.Item.CheckpointRef != "" },
@@ -274,7 +274,7 @@ func attachmentLightboxDialog(cx *core.Scope, app *state.AppState) core.Node {
 					att := app.LightboxAttachment.Get()
 					isImg := strings.HasPrefix(strings.ToLower(att.MimeType), "image/")
 					return core.View{
-						Style: core.Style{Gap: 10, MinWidth: core.Pt(380), MaxWidth: core.Pt(640)},
+						StyleFunc: responsiveBodyStyle(cx, 10, core.Pt(380), core.Pt(640)),
 						Children: []core.Node{
 							ui.Text(att.Name, 13.5, ui.Semibold, colors.Text),
 							core.Show{

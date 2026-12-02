@@ -25,7 +25,7 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 		},
 		Children: []core.Node{
 			core.View{
-				Style: core.Style{Gap: 10, MinWidth: core.Pt(380), MaxWidth: core.Pt(560)},
+				StyleFunc: responsiveBodyStyle(cx, 10, core.Pt(380), core.Pt(560)),
 				Children: []core.Node{
 					ui.Input{
 						TestID:          "chat-search-input",
