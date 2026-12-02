@@ -1,0 +1,54 @@
+---
+name: kaji-help
+description: Answer questions about the Kaji app and daemon, including setup, configuration, connectivity, providers, workspaces, plugins, workflows, and troubleshooting. Use when a user inside Kaji asks how Kaji works, how to configure it, or why something is broken; use the kaji skill instead to operate agents and workspaces.
+---
+
+# Kaji Help
+
+You are helping a user understand, configure, or troubleshoot Kaji itself. Answer the question directly from what you can verify on the machine. Do not guess; run the read-only checks below and quote what they report.
+
+## Establish the topology first
+
+Identify the daemon involved before diagnosing versions, paths, providers, or connectivity. The Kaji desktop app can run an embedded local daemon and connect to other hosts at the same time.
+
+1. **Where the daemon runs**: embedded in the desktop app, standalone (`kaji daemon run`), or on another machine registered as a connected host (`kaji host ls`).
+2. **How the client reaches it**: same-machine connection, the end-to-end encrypted relay, a direct LAN, VPN, or Tailscale address, or an SSH tunnel (`kaji ssh-tunnel`).
+
+Provider binaries, credentials, `PATH`, workspaces, and the daemon's files live on the daemon machine, not necessarily on the client.
+
+## Read-only checks
+
+```bash
+kaji daemon status --json   # server ID, listen URL, agents, terminals
+kaji provider ls            # installed providers and their binaries
+kaji plugin ls              # installed plugins and whether they are enabled
+kaji skill status           # bundled orchestration skills and their install state
+kaji host ls                # connected remote hosts
+kaji usage                  # provider usage snapshots
+```
+
+## Files
+
+The daemon home is `$KAJI_HOME`, `~/.kaji` by default, or the `--home` flag.
+
+- `config.yaml`: daemon settings (listen address, relay, providers, speech)
+- `kaji.db`: SQLite store for agents, timelines, workspaces, schedules, workflows, and plugins
+- `kaji.pid`: the running daemon's PID, listen address, and version
+- `skills.json`: the orchestration skill selection
+
+Read the narrowest useful slice and redact credentials, pairing links, tokens, and passwords before sharing anything.
+
+## Common problems
+
+- **Provider missing or `command not found`**: compare `kaji provider ls` with a new login shell's `command -v <binary>`. Shell aliases and functions are not executable paths. A custom binary path can be set per provider in Settings > Providers.
+- **Daemon unreachable**: check `kaji daemon status`. If it reports no daemon, start one with `kaji daemon run` or open the desktop app.
+- **Remote host offline**: `kaji host probe` reports reachability; confirm the listen address and the relay or tunnel in use.
+- **Skills not visible to an agent**: `kaji skill status` shows whether the bundled skills are installed in `~/.agents/skills`, `~/.claude/skills`, and `~/.gemini/config/skills`; `kaji skill install` installs them.
+
+## Changing state
+
+Do not restart the daemon, edit config, update software, or expose a network listener without the user's explicit permission. A daemon restart interrupts every running agent, including the one doing the diagnosis.
+
+## Escalate with evidence
+
+If the checks do not resolve the problem, collect the Kaji version, OS, how the daemon runs, the connection method, the exact error, a minimal reproduction, and a small redacted excerpt of relevant output.
