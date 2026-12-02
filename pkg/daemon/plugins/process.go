@@ -1,0 +1,536 @@
+//go:build !js
+
+package plugins
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// Plugin process protocol: newline-delimited JSON objects with a "type" field over the plugin's stdin/stdout, mirroring Paseo's plugin-process-protocol.ts. Any stdout line that is not such an object, and all of stderr, is recorded in the plugin's log tail.
+const (
+	pluginReadyTimeout   = 30 * time.Second
+	pluginRequestTimeout = 30 * time.Second
+	pluginStopGrace      = 5 * time.Second
+)
+
+// ProviderContribution registers an ACP agent provider launched by command.
+type ProviderContribution struct {
+	ID          string            `json:"id"`
+	Label       string            `json:"label"`
+	Description string            `json:"description,omitempty"`
+	Command     []string          `json:"command"`
+	Env         map[string]string `json:"env,omitempty"`
+	DocsURL     string            `json:"docsUrl,omitempty"`
+	LaunchWrap  bool              `json:"launchWrap,omitempty"`
+	Models      []struct {
+		ID        string `json:"id"`
+		Label     string `json:"label"`
+		IsDefault bool   `json:"isDefault,omitempty"`
+	} `json:"models,omitempty"`
+}
+
+// UsageSourceContribution registers a usage source answered by usage.fetch.
+type UsageSourceContribution struct {
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	Provider string `json:"provider,omitempty"`
+}
+
+// TunnelProviderContribution registers a tunnel provider answered by tunnel.open / tunnel.close.
+type TunnelProviderContribution struct {
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+}
+
+// ToolContribution is an agent tool definition; execution stays in the plugin process.
+type ToolContribution struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description,omitempty"`
+	InputSchema json.RawMessage `json:"inputSchema,omitempty"`
+}
+
+// WorktreeManagerCaps declares that the plugin takes over git worktree creation (and optionally removal).
+type WorktreeManagerCaps struct {
+	HasRemove bool `json:"hasRemove"`
+}
+
+// Contributions is what a plugin process declares in its "ready" message. A later "ready" replaces it.
+type Contributions struct {
+	Methods         []string                     `json:"methods,omitempty"`
+	Subscriptions   []string                     `json:"subscriptions,omitempty"`
+	Providers       []ProviderContribution       `json:"providers,omitempty"`
+	UsageSources    []UsageSourceContribution    `json:"usageSources,omitempty"`
+	Hooks           []string                     `json:"hooks,omitempty"`
+	Tools           []ToolContribution           `json:"tools,omitempty"`
+	WorktreeManager *WorktreeManagerCaps         `json:"worktreeManager,omitempty"`
+	TunnelProviders []TunnelProviderContribution `json:"tunnelProviders,omitempty"`
+}
+
+func (c Contributions) hasHook(name string) bool {
+	for _, h := range c.Hooks {
+		if h == name {
+			return true
+		}
+	}
+	return false
+}
+
+func (c Contributions) tool(name string) (ToolContribution, bool) {
+	for _, t := range c.Tools {
+		if t.Name == name {
+			return t, true
+		}
+	}
+	return ToolContribution{}, false
+}
+
+// processMessage is the union of every plugin-to-daemon message.
+type processMessage struct {
+	Type           string          `json:"type"`
+	RequestID      string          `json:"requestId,omitempty"`
+	Output         json.RawMessage `json:"output,omitempty"`
+	Error          string          `json:"error,omitempty"`
+	SubscriptionID string          `json:"subscriptionId,omitempty"`
+	Event          json.RawMessage `json:"event,omitempty"`
+	ExposureID     string          `json:"exposureId,omitempty"`
+	Level          string          `json:"level,omitempty"`
+	Message        string          `json:"message,omitempty"`
+	Notification   json.RawMessage `json:"notification,omitempty"`
+	Item           json.RawMessage `json:"item,omitempty"`
+	Contributions
+}
+
+type processReply struct {
+	output json.RawMessage
+	err    error
+}
+
+type tunnelEvent struct {
+	url string
+	err error
+}
+
+type pluginProcess struct {
+	pluginID string
+	mgr      *Manager
+	cmd      *exec.Cmd
+	stdin    io.WriteCloser
+	logs     *logRing
+
+	writeMu sync.Mutex
+
+	mu       sync.Mutex
+	status   string
+	lastErr  string
+	contrib  Contributions
+	pending  map[string]chan processReply
+	tunnels  map[string]chan tunnelEvent
+	stopping bool
+
+	readyOnce sync.Once
+	ready     chan struct{}
+	done      chan struct{}
+}
+
+// resolvePluginCommand resolves a manifest argv: a relative executable path stays confined to the plugin directory, a bare name resolves on PATH.
+func resolvePluginCommand(root string, argv []string) ([]string, error) {
+	if len(argv) == 0 || strings.TrimSpace(argv[0]) == "" {
+		return nil, errors.New("plugin server.command must be a non-empty argv array")
+	}
+	out := append([]string(nil), argv...)
+	exe := out[0]
+	if strings.ContainsRune(exe, '/') || strings.ContainsRune(exe, filepath.Separator) {
+		if filepath.IsAbs(exe) {
+			return out, nil
+		}
+		full := filepath.Join(root, filepath.Clean(filepath.FromSlash(exe)))
+		rel, err := filepath.Rel(root, full)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return nil, fmt.Errorf("plugin server command %q escapes plugin root", exe)
+		}
+		out[0] = full
+		return out, nil
+	}
+	p, err := exec.LookPath(exe)
+	if err != nil {
+		return nil, fmt.Errorf("plugin server command %q not found on PATH", exe)
+	}
+	out[0] = p
+	return out, nil
+}
+
+func startPluginProcess(mgr *Manager, p protocol.PluginManifest, logs *logRing) (*pluginProcess, error) {
+	root, err := filepath.Abs(p.Path)
+	if err != nil {
+		return nil, err
+	}
+	argv, err := resolvePluginCommand(root, p.Server.Command)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Dir = root
+	dataDir := mgr.pluginDataDir(p.ID)
+	env := append(os.Environ(),
+		"KAJI_PLUGIN_ID="+p.ID,
+		"KAJI_PLUGIN_DIR="+root,
+		"KAJI_PLUGIN_DATA_DIR="+dataDir,
+	)
+	for k, v := range p.Server.Env {
+		env = append(env, k+"="+v)
+	}
+	cmd.Env = env
+	setProcessGroup(cmd)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	stderrW := &lineWriter{stream: "stderr", ring: logs}
+	cmd.Stderr = stderrW
+	proc := &pluginProcess{
+		pluginID: p.ID,
+		mgr:      mgr,
+		cmd:      cmd,
+		stdin:    stdin,
+		logs:     logs,
+		status:   protocol.PluginStatusStarting,
+		pending:  make(map[string]chan processReply),
+		tunnels:  make(map[string]chan tunnelEvent),
+		ready:    make(chan struct{}),
+		done:     make(chan struct{}),
+	}
+	logs.add("kaji", "loading: "+strings.Join(argv, " "))
+	if err := cmd.Start(); err != nil {
+		logs.add("stderr", "start failed: "+err.Error())
+		return nil, err
+	}
+	go proc.readLoop(stdout)
+	go func() {
+		werr := cmd.Wait()
+		stderrW.flush()
+		proc.exited(werr)
+	}()
+
+	settings, _ := mgr.GetSettings(p.ID)
+	if settings == nil {
+		settings = map[string]any{}
+	}
+	if err := proc.send(map[string]any{
+		"type":              "initialize",
+		"pluginId":          p.ID,
+		"pluginDirectory":   root,
+		"settingsDirectory": dataDir,
+		"appVersion":        "kaji",
+		"settings":          settings,
+	}); err != nil {
+		proc.stop()
+		return nil, err
+	}
+	select {
+	case <-proc.ready:
+	case <-proc.done:
+		return nil, fmt.Errorf("plugin %s exited before ready: %s", p.ID, proc.lastError())
+	case <-time.After(pluginReadyTimeout):
+		proc.stop()
+		return nil, fmt.Errorf("plugin %s did not send ready within %s", p.ID, pluginReadyTimeout)
+	}
+	return proc, nil
+}
+
+func (p *pluginProcess) lastError() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.lastErr
+}
+
+func (p *pluginProcess) currentStatus() (string, string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.status, p.lastErr
+}
+
+func (p *pluginProcess) contributions() Contributions {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.contrib
+}
+
+func (p *pluginProcess) alive() bool {
+	select {
+	case <-p.done:
+		return false
+	default:
+		return true
+	}
+}
+
+func (p *pluginProcess) send(msg map[string]any) error {
+	b, err := json.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	p.writeMu.Lock()
+	defer p.writeMu.Unlock()
+	if !p.alive() {
+		return fmt.Errorf("plugin %s is not running", p.pluginID)
+	}
+	_, err = p.stdin.Write(append(b, '\n'))
+	return err
+}
+
+// call sends a correlated request and waits for its result or error message.
+func (p *pluginProcess) call(ctx context.Context, msg map[string]any) (json.RawMessage, error) {
+	reqID := "req-" + uuid.NewString()[:12]
+	msg["requestId"] = reqID
+	ch := make(chan processReply, 1)
+	p.mu.Lock()
+	p.pending[reqID] = ch
+	p.mu.Unlock()
+	defer func() {
+		p.mu.Lock()
+		delete(p.pending, reqID)
+		p.mu.Unlock()
+	}()
+	if err := p.send(msg); err != nil {
+		return nil, err
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, pluginRequestTimeout)
+		defer cancel()
+	}
+	select {
+	case r := <-ch:
+		return r.output, r.err
+	case <-p.done:
+		return nil, fmt.Errorf("plugin %s stopped: %s", p.pluginID, p.lastError())
+	case <-ctx.Done():
+		return nil, fmt.Errorf("plugin %s %v timed out: %w", p.pluginID, msg["type"], ctx.Err())
+	}
+}
+
+func (p *pluginProcess) readLoop(r io.Reader) {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
+	for sc.Scan() {
+		line := sc.Bytes()
+		trimmed := strings.TrimSpace(string(line))
+		if trimmed == "" {
+			continue
+		}
+		var msg processMessage
+		if !strings.HasPrefix(trimmed, "{") || json.Unmarshal([]byte(trimmed), &msg) != nil || msg.Type == "" {
+			p.logs.add("stdout", trimmed)
+			continue
+		}
+		p.handle(msg)
+	}
+}
+
+func (p *pluginProcess) handle(msg processMessage) {
+	switch msg.Type {
+	case "ready":
+		p.mu.Lock()
+		p.contrib = msg.Contributions
+		p.status = protocol.PluginStatusRunning
+		p.mu.Unlock()
+		first := false
+		p.readyOnce.Do(func() {
+			first = true
+			p.logs.add("kaji", "ready")
+			close(p.ready)
+		})
+		if !first {
+			p.mgr.contributionsChanged()
+		}
+	case "result", "error":
+		p.mu.Lock()
+		ch := p.pending[msg.RequestID]
+		p.mu.Unlock()
+		if ch == nil {
+			return
+		}
+		if msg.Type == "error" {
+			ch <- processReply{err: errors.New(msg.Error)}
+		} else {
+			ch <- processReply{output: msg.Output}
+		}
+	case "subscription.event":
+		p.mgr.subscriptionEvent(p.pluginID, msg.SubscriptionID, msg.Event)
+	case "subscription.closed":
+		p.mgr.subscriptionClosed(msg.SubscriptionID, msg.Error)
+	case "notification.send":
+		var in NotificationInput
+		if err := json.Unmarshal(msg.Notification, &in); err != nil {
+			_ = p.send(map[string]any{"type": "notification.error", "requestId": msg.RequestID, "error": "invalid notification: " + err.Error()})
+			return
+		}
+		status, id, err := p.mgr.dispatchNotification(p.pluginID, in)
+		if err != nil {
+			_ = p.send(map[string]any{"type": "notification.error", "requestId": msg.RequestID, "error": err.Error()})
+			return
+		}
+		result := map[string]any{"status": status}
+		if id != "" {
+			result["notificationId"] = id
+		}
+		_ = p.send(map[string]any{"type": "notification.result", "requestId": msg.RequestID, "result": result})
+	case "timeline.append":
+		var req protocol.AgentTimelineAppendRequest
+		err := json.Unmarshal(msg.Item, &req)
+		if err == nil {
+			req.PluginID = p.pluginID
+			err = p.mgr.timelineAppend(req)
+		}
+		if err != nil {
+			_ = p.send(map[string]any{"type": "timeline.append.error", "requestId": msg.RequestID, "error": err.Error()})
+			return
+		}
+		_ = p.send(map[string]any{"type": "timeline.append.result", "requestId": msg.RequestID})
+	case "tunnel.event":
+		var ev struct {
+			Type string `json:"type"`
+			URL  string `json:"url"`
+		}
+		_ = json.Unmarshal(msg.Event, &ev)
+		if ev.URL != "" {
+			p.deliverTunnel(msg.ExposureID, tunnelEvent{url: ev.URL})
+		}
+	case "tunnel.closed":
+		errMsg := msg.Error
+		if errMsg == "" {
+			errMsg = "tunnel closed"
+		}
+		p.deliverTunnel(msg.ExposureID, tunnelEvent{err: errors.New(errMsg)})
+		p.mgr.tunnelClosed(msg.ExposureID)
+	case "log":
+		text := msg.Message
+		if msg.Level != "" {
+			text = "[" + msg.Level + "] " + text
+		}
+		p.logs.add("stdout", text)
+	case "fatal":
+		p.mu.Lock()
+		p.lastErr = msg.Error
+		p.mu.Unlock()
+		p.logs.add("stderr", "fatal: "+msg.Error)
+	default:
+		p.logs.add("kaji", "ignored unknown message type "+msg.Type)
+	}
+}
+
+func (p *pluginProcess) deliverTunnel(exposureID string, ev tunnelEvent) {
+	p.mu.Lock()
+	ch := p.tunnels[exposureID]
+	p.mu.Unlock()
+	if ch == nil {
+		return
+	}
+	select {
+	case ch <- ev:
+	default:
+	}
+}
+
+// openTunnel asks the plugin to expose target and waits for the first URL event.
+func (p *pluginProcess) openTunnel(ctx context.Context, providerID, exposureID, target string) (string, error) {
+	ch := make(chan tunnelEvent, 4)
+	p.mu.Lock()
+	p.tunnels[exposureID] = ch
+	p.mu.Unlock()
+	if err := p.send(map[string]any{
+		"type":       "tunnel.open",
+		"exposureId": exposureID,
+		"providerId": providerID,
+		"target":     map[string]any{"url": target},
+	}); err != nil {
+		return "", err
+	}
+	select {
+	case ev := <-ch:
+		return ev.url, ev.err
+	case <-p.done:
+		return "", fmt.Errorf("plugin %s stopped", p.pluginID)
+	case <-ctx.Done():
+		_ = p.closeTunnel(exposureID)
+		return "", ctx.Err()
+	}
+}
+
+func (p *pluginProcess) closeTunnel(exposureID string) error {
+	p.mu.Lock()
+	delete(p.tunnels, exposureID)
+	p.mu.Unlock()
+	return p.send(map[string]any{"type": "tunnel.close", "exposureId": exposureID})
+}
+
+func (p *pluginProcess) exited(err error) {
+	p.mu.Lock()
+	stopping := p.stopping
+	if stopping {
+		p.status = protocol.PluginStatusStopped
+	} else {
+		p.status = protocol.PluginStatusFailed
+		if p.lastErr == "" {
+			if err != nil {
+				p.lastErr = "process exited: " + err.Error()
+			} else {
+				p.lastErr = "process exited"
+			}
+		}
+	}
+	lastErr := p.lastErr
+	p.mu.Unlock()
+	close(p.done)
+	if stopping {
+		p.logs.add("kaji", "stopped")
+	} else {
+		p.logs.add("kaji", "failed: "+lastErr)
+	}
+	// Run outside the exit path: stop() may be waiting on done while holding no manager lock, but processExited takes it.
+	go p.mgr.processExited(p)
+}
+
+// stop asks the plugin to shut down, then kills its process group after a grace period.
+func (p *pluginProcess) stop() {
+	p.mu.Lock()
+	if p.stopping {
+		p.mu.Unlock()
+		<-p.done
+		return
+	}
+	p.stopping = true
+	p.mu.Unlock()
+	p.logs.add("kaji", "stopping")
+	_ = p.send(map[string]any{"type": "shutdown"})
+	p.writeMu.Lock()
+	_ = p.stdin.Close()
+	p.writeMu.Unlock()
+	select {
+	case <-p.done:
+	case <-time.After(pluginStopGrace):
+		killProcessGroup(p.cmd)
+		<-p.done
+	}
+	// Reap anything the plugin left in its process group.
+	killProcessGroup(p.cmd)
+}

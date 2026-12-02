@@ -42,6 +42,10 @@ type EventHandlers struct {
 	OnWorkflowUpdate  func(protocol.WorkflowRun)
 	OnBrowserCommand  func(protocol.BrowserCommand)
 	OnDisconnect      func(err error)
+	// Plugin runtime events
+	OnPluginNotification func(protocol.PluginNotification)
+	OnPluginRPCEvent     func(protocol.PluginRPCEventPayload)
+	OnPluginRPCClosed    func(protocol.PluginRPCClosedPayload)
 }
 
 type pendingRPC struct {
@@ -468,6 +472,8 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 				c.handlers.OnBrowserCommand(cmd)
 			}
 		}
+	case protocol.MsgPluginNotificationEvent, protocol.MsgPluginRPCEvent, protocol.MsgPluginRPCClosedEvent:
+		c.dispatchPluginEvent(sm)
 	}
 }
 

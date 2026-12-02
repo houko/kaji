@@ -32,6 +32,8 @@ type ACPProviderSpec struct {
 	InstallCommand string
 	Source         string
 	Models         []protocol.AgentModelDefinition
+	// ForceJSONRPC selects ACP JSON-RPC regardless of argv (plugin-registered ACP providers).
+	ForceJSONRPC bool
 }
 
 // ACPProvider runs an Agent Client Protocol (JSON-RPC 2.0 over stdio) coding agent subprocess,
@@ -92,6 +94,9 @@ func (p *ACPProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEnt
 }
 
 func (p *ACPProvider) usesJSONRPC() bool {
+	if p.spec.ForceJSONRPC {
+		return true
+	}
 	for _, a := range p.spec.Args {
 		low := strings.ToLower(a)
 		if strings.Contains(low, "acp") || low == "rpc" || strings.Contains(low, "stdio") {
@@ -144,6 +149,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, req TurnReques
 	}
 	var stderrBuf strings.Builder
 	cmd.Stderr = &stderrBuf
+	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, err
 	}
@@ -664,6 +670,7 @@ func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, req T
 	}
 	var stderrBuf strings.Builder
 	cmd.Stderr = &stderrBuf
+	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, err
 	}

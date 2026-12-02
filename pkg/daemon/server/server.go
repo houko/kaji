@@ -155,6 +155,7 @@ func Start(opts Options) (*Daemon, error) {
 		return nil, err
 	}
 	d.agents = am
+	d.initPluginRuntime()
 	d.workflows = workflows.NewEngine(st, am, func(run protocol.WorkflowRun) {
 		d.broadcastSessionEvent(protocol.MsgWorkflowUpdateEvent, run)
 	})
@@ -240,6 +241,7 @@ func Start(opts Options) (*Daemon, error) {
 	mux.HandleFunc("/health", d.handleHealth)
 	mux.HandleFunc("/hooks/activity", d.handleHookActivity)
 	mux.Handle("/mcp/agents", d.authMiddleware(d.mcp))
+	mux.Handle(plugins.ToolsPathPrefix, d.plugins.ToolsHandler())
 	if opts.WebUIHandler != nil {
 		mux.Handle("/", opts.WebUIHandler)
 	} else {
@@ -263,6 +265,7 @@ func Start(opts Options) (*Daemon, error) {
 	go func() {
 		_ = d.httpServer.Serve(ln)
 	}()
+	d.startPluginRuntime()
 	return d, nil
 }
 
@@ -301,6 +304,9 @@ func (d *Daemon) Close() {
 	}
 	if d.tunnels != nil {
 		d.tunnels.CloseAll()
+	}
+	if d.plugins != nil {
+		d.plugins.Close()
 	}
 	if d.watcher != nil {
 		d.watcher.Close()
@@ -417,6 +423,7 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		d.mu.Lock()
 		delete(d.clients, client.id)
 		d.mu.Unlock()
+		d.plugins.ReleaseOwner(client.id)
 		client.close()
 	}()
 
@@ -890,7 +897,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		if req.RemoveWorktree && ws.Kind == protocol.WorkspaceKindWorktree {
 			if proj, pok, _ := d.store.GetProject(ws.ProjectID); pok {
-				_ = d.git.RemoveWorktree(ctx, proj.Path, ws.Cwd, req.Force)
+				_ = d.removeWorktreeWithPlugins(ctx, proj.Path, ws.Cwd, req.Force)
 			}
 		}
 		now := time.Now().UTC()
@@ -899,6 +906,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		saved, err := d.store.SaveWorkspace(ws)
 		if err == nil {
 			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+			d.plugins.Notify(plugins.HookWorkspaceArchiveAfter, saved.Cwd, map[string]any{"workspace": hookWorkspace(saved)})
 		}
 		d.sendSessionReply(client, protocol.MsgArchiveWorkspaceResp, sm.RequestID, saved, err)
 
@@ -1328,6 +1336,11 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			}
 			profile.Env = merged
 		}
+		profile, err := d.applyTerminalCreateHook(ctx, req, profile)
+		if err != nil {
+			d.sendSessionReply(client, protocol.MsgTerminalCreateResp, sm.RequestID, nil, err)
+			return
+		}
 		info, err := d.terminals.Create(req, profile)
 		d.sendSessionReply(client, protocol.MsgTerminalCreateResp, sm.RequestID, info, err)
 
@@ -1504,6 +1517,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.providers = providers.NewRegistry(saved)
 			d.plugins.SyncProviders(d.providers, saved)
 			d.agents.SetProviders(d.providers)
+			d.plugins.SetGlobalEnabled(saved.PluginsEnabled)
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, saved, err)
 
@@ -1517,6 +1531,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.providers = providers.NewRegistry(cfg)
 			d.plugins.SyncProviders(d.providers, cfg)
 			d.agents.SetProviders(d.providers)
+			d.plugins.SetGlobalEnabled(cfg.PluginsEnabled)
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, cfg, err)
 
@@ -1609,19 +1624,11 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 		if branch == "" {
 			branch = git.AutoBranchName(nonEmptyStr(req.Title, req.InitialPrompt))
 		}
-		wtDir, err := d.git.CreateWorktree(ctx, proj.Path, branch, baseBranch, "")
+		wtDir, wtBranch, err := d.createWorktreeWithPlugins(ctx, proj.Path, branch, baseBranch, "")
 		if err != nil {
 			return protocol.CreateWorkspaceResponse{}, err
 		}
-		if d.plugins.IsEnabled("worktree-include") {
-			_, _ = d.git.ApplyWorktreeInclude(ctx, proj.Path, wtDir)
-		}
-		_ = d.plugins.RunHook(ctx, "onWorktreeCreate", wtDir, map[string]any{
-			"repoRoot":    proj.Path,
-			"worktreeDir": wtDir,
-			"branch":      branch,
-			"baseBranch":  baseBranch,
-		})
+		branch = wtBranch
 		absCwd = wtDir
 		kind = protocol.WorkspaceKindWorktree
 	}
@@ -1657,6 +1664,7 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 		return protocol.CreateWorkspaceResponse{}, err
 	}
 	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, savedWS)
+	d.plugins.Notify(plugins.HookWorkspaceCreateAfter, savedWS.Cwd, map[string]any{"workspace": hookWorkspace(savedWS)})
 
 	resp := protocol.CreateWorkspaceResponse{Workspace: savedWS}
 	if req.InitialAgent != nil || strings.TrimSpace(req.InitialPrompt) != "" {

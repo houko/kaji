@@ -32,6 +32,9 @@ type Manager struct {
 	mu      sync.Mutex
 	active  map[string]*runningTunnel
 	binPath map[string]string
+
+	extOnce  sync.Once
+	external *externalState
 }
 
 func NewManager() *Manager {
@@ -90,7 +93,7 @@ func (m *Manager) Status() []protocol.TunnelStatus {
 			})
 		}
 	}
-	return out
+	return append(out, m.externalStatus()...)
 }
 
 // Start launches a cloudflared or tailscale funnel targeting localAddr (e.g. "http://127.0.0.1:6767").
@@ -98,6 +101,12 @@ func (m *Manager) Start(provider, localAddr string) (protocol.TunnelStatus, erro
 	provider = strings.ToLower(strings.TrimSpace(provider))
 	if provider == "tailscale-funnel" {
 		provider = "tailscale"
+	}
+	if p := m.findExternal(provider); p != nil && provider != "cloudflared" && provider != "tailscale" {
+		if !strings.HasPrefix(localAddr, "http://") && !strings.HasPrefix(localAddr, "https://") {
+			localAddr = "http://" + localAddr
+		}
+		return m.startExternal(p, localAddr)
 	}
 	if provider != "cloudflared" && provider != "tailscale" {
 		return protocol.TunnelStatus{}, fmt.Errorf("unsupported tunnel provider %q (use cloudflared or tailscale)", provider)
@@ -206,6 +215,9 @@ func (m *Manager) Stop(provider string) error {
 	if provider == "tailscale-funnel" {
 		provider = "tailscale"
 	}
+	if m.stopExternal(provider) {
+		return nil
+	}
 	m.mu.Lock()
 	rt, ok := m.active[provider]
 	delete(m.active, provider)
@@ -230,4 +242,5 @@ func (m *Manager) CloseAll() {
 	for _, k := range keys {
 		_ = m.Stop(k)
 	}
+	m.closeExternals()
 }

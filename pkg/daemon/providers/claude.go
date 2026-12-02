@@ -124,6 +124,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, r
 	var stderrBuf strings.Builder
 	cmd.Stderr = &stderrBuf
 
+	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, fmt.Errorf("start claude: %w", err)
 	}
@@ -258,6 +259,7 @@ func (c *ClaudeProvider) runInteractiveStreamJSON(ctx context.Context, bin strin
 	var stderrBuf strings.Builder
 	cmd.Stderr = &stderrBuf
 
+	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, fmt.Errorf("start claude interactive: %w", err)
 	}

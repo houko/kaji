@@ -35,6 +35,8 @@ type liveAgent struct {
 	questionWaiters     map[string]chan protocol.QuestionAnswerRequest
 	finishChans         []chan struct{}
 	alwaysAllow         map[string]bool
+	createEnv           map[string]string // agent.create.before env, used by the first launch only
+	opened              bool
 }
 
 // Manager owns the lifecycle state machine, timeline persistence, permission prompts,
@@ -45,6 +47,7 @@ type Manager struct {
 	registry  *providers.Registry
 	agents    map[string]*liveAgent
 	listeners map[string]Listener
+	lifecycle LifecycleHooks
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
@@ -175,6 +178,15 @@ func (m *Manager) getRegistry() *providers.Registry {
 
 // Create registers a new managed agent and optionally launches its first turn asynchronously.
 func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapshot, error) {
+	hooks := m.lifecycleHooks()
+	var createEnv map[string]string
+	if hooks != nil {
+		env, err := hooks.BeforeCreate(context.Background(), &req)
+		if err != nil {
+			return protocol.AgentSnapshot{}, err
+		}
+		createEnv = env
+	}
 	providerID := req.Config.Provider
 	if providerID == "" {
 		providerID = "demo"
@@ -217,6 +229,7 @@ func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapsho
 		permWaiters:     make(map[string]chan protocol.PermissionDecision),
 		questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
 		alwaysAllow:     make(map[string]bool),
+		createEnv:       createEnv,
 	}
 	m.mu.Lock()
 	m.agents[saved.ID] = la
@@ -248,6 +261,9 @@ func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapsho
 	}
 
 	m.broadcastUpdate(saved)
+	if hooks != nil {
+		hooks.AfterCreate(saved)
+	}
 
 	if strings.TrimSpace(req.Prompt) != "" {
 		if _, err := m.SendMessage(protocol.SendAgentMessageRequest{
@@ -456,6 +472,17 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 		},
 	}
 
+	launch, lerr := m.openLaunch(ctx, la, snap, prov)
+	if lerr != nil {
+		m.finishTurn(la, turnID, nil, lerr)
+		return
+	}
+	applyOpenLaunch(&turnReq, launch)
+	hooks := m.lifecycleHooks()
+	if hooks != nil {
+		hooks.TurnStarted(snap, turnID)
+	}
+
 	startedAt := time.Now()
 	res, err := prov.RunTurn(ctx, turnReq, sink)
 	modelUsed := snap.Model
@@ -464,6 +491,10 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 	}
 	sink.finalize(time.Since(startedAt).Milliseconds(), modelUsed, res.Usage)
 	m.finishTurn(la, turnID, &res, err)
+	if hooks != nil {
+		final, _ := m.Get(snap.ID)
+		hooks.TurnFinished(final, turnID, turnOutcome(err))
+	}
 }
 
 func (m *Manager) requestQuestion(ctx context.Context, la *liveAgent, req protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
@@ -959,6 +990,9 @@ func (m *Manager) Archive(agentID string, archived bool) (protocol.AgentSnapshot
 		return protocol.AgentSnapshot{}, err
 	}
 	m.broadcastUpdate(saved)
+	if h := m.lifecycleHooks(); h != nil && archived {
+		h.Archived(saved)
+	}
 	return saved, nil
 }
 

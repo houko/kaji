@@ -261,10 +261,22 @@ type PluginManifest struct {
 	Path        string            `json:"path,omitempty"`
 	Commands    []SlashCommand    `json:"commands,omitempty"`
 	Providers   []string          `json:"providers,omitempty"`
-	Panels      []string          `json:"panels,omitempty" yaml:"panels,omitempty"`
-	Themes      []string          `json:"themes,omitempty" yaml:"themes,omitempty"`
+	Panels      []PluginPanel     `json:"panels,omitempty" yaml:"panels,omitempty"`
+	Themes      []PluginTheme     `json:"themes,omitempty" yaml:"themes,omitempty"`
 	Hooks       map[string]string `json:"hooks,omitempty" yaml:"hooks,omitempty"` // hookName -> script path relative to plugin dir
 	Metadata    map[string]string `json:"metadata,omitempty" yaml:"metadata,omitempty"`
+	// Server declares the long-running plugin process (JSON lines over stdio, see docs/plugins.md).
+	Server *PluginServerSpec `json:"server,omitempty" yaml:"server,omitempty"`
+	// Build lists argv preparation commands run in the plugin directory on git/npm install and update.
+	Build [][]string `json:"build,omitempty" yaml:"build,omitempty"`
+	// Settings is the schema the app renders as the plugin's settings form.
+	Settings []PluginSettingField `json:"settings,omitempty" yaml:"settings,omitempty"`
+	// Buttons are declarative actions that invoke a plugin RPC method or slash command.
+	Buttons      []PluginButton      `json:"buttons,omitempty" yaml:"buttons,omitempty"`
+	Installation *PluginInstallation `json:"installation,omitempty" yaml:"installation,omitempty"`
+	// Status and StatusError are runtime-only process state filled on list responses.
+	Status      string `json:"status,omitempty" yaml:"-"`
+	StatusError string `json:"statusError,omitempty" yaml:"-"`
 }
 
 // SlashCommand represents a built-in, provider, or plugin slash command.
@@ -294,6 +306,8 @@ type DaemonConfig struct {
 	ServeWebUI       bool                        `json:"serveWebUi" yaml:"serve_web_ui"`
 	InjectKajiTools  bool                        `json:"injectKajiTools" yaml:"inject_kaji_tools"`
 	AutoArchiveMerge bool                        `json:"autoArchiveOnMerge" yaml:"auto_archive_on_merge"`
+	// PluginsEnabled gates every installed (non-builtin) plugin: processes, hooks and commands.
+	PluginsEnabled bool `json:"pluginsEnabled" yaml:"plugins_enabled"`
 }
 
 // ProviderUserConf stores per-provider enablement and binary overrides.

@@ -197,7 +197,7 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 		d.sendSessionReply(client, protocol.MsgJiraIssueListResp, sm.RequestID, issues, err)
 		return true
 	}
-	return false
+	return d.handlePluginRuntimeRPC(ctx, client, sm)
 }
 
 func (d *Daemon) mergedWorkspaceEnv(workspaceID, cwd string) map[string]string {

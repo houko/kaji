@@ -97,6 +97,10 @@ type TimelineItem struct {
 	TurnUsage      *AgentUsage `json:"turnUsage,omitempty"`
 	// Streaming flag
 	Streaming bool `json:"streaming,omitempty"`
+	// Plugin card fields (Type == TimelinePlugin)
+	PluginID   string         `json:"pluginId,omitempty"`
+	Title      string         `json:"title,omitempty"`
+	PluginData map[string]any `json:"pluginData,omitempty"`
 }
 
 // TimelineRow is a daemon-owned persisted row in an agent's append-only timeline.
