@@ -473,6 +473,7 @@ const (
 	textSchedulesTargetNewAgent
 	textSchedulesTargetExistingAgent
 	textSchedulesAgent
+	textSchedulesAgentRequired
 	textSchedulesProvider
 	textSchedulesModel
 	textSchedulesMode
@@ -897,6 +898,7 @@ var keyOfText = [numTexts]string{
 	"schedulesTargetNewAgent",
 	"schedulesTargetExistingAgent",
 	"schedulesAgent",
+	"schedulesAgentRequired",
 	"schedulesProvider",
 	"schedulesModel",
 	"schedulesMode",
@@ -1319,6 +1321,7 @@ var textsEn = i18n.NewTexts(""+
 	"New agent each run"+
 	"Existing agent (heartbeat)"+
 	"Agent"+
+	"Choose the agent to send the prompt to"+
 	"Provider"+
 	"Model"+
 	"Mode"+
@@ -1738,6 +1741,7 @@ var textsEn = i18n.NewTexts(""+
 		18,
 		26,
 		5,
+		38,
 		8,
 		5,
 		4,
@@ -2160,6 +2164,7 @@ var textsJa = i18n.NewTexts(""+
 	"毎回新しいエージェント"+
 	"既存のエージェント（ハートビート）"+
 	"エージェント"+
+	"プロンプトを送るエージェントを選択してください"+
 	"プロバイダー"+
 	"モデル"+
 	"モード"+
@@ -2579,6 +2584,7 @@ var textsJa = i18n.NewTexts(""+
 		33,
 		51,
 		18,
+		69,
 		18,
 		9,
 		9,
@@ -3001,6 +3007,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"每次新建智能体"+
 	"已有智能体（心跳）"+
 	"智能体"+
+	"请选择接收提示词的智能体"+
 	"提供方"+
 	"模型"+
 	"模式"+
@@ -3420,6 +3427,7 @@ var textsZhHans = i18n.NewTexts(""+
 		21,
 		27,
 		9,
+		36,
 		9,
 		6,
 		6,
@@ -6465,6 +6473,13 @@ func SchedulesAgent(cx *core.Scope) string { return For(cx).SchedulesAgent() }
 
 // SchedulesAgent is the package's SchedulesAgent in the language of msgs.
 func (msgs Messages) SchedulesAgent() string { return msgs.text(textSchedulesAgent) }
+
+// SchedulesAgentRequired says "Choose the agent to send the prompt to"
+// in the language the app shows under cx.
+func SchedulesAgentRequired(cx *core.Scope) string { return For(cx).SchedulesAgentRequired() }
+
+// SchedulesAgentRequired is the package's SchedulesAgentRequired in the language of msgs.
+func (msgs Messages) SchedulesAgentRequired() string { return msgs.text(textSchedulesAgentRequired) }
 
 // SchedulesProvider says "Provider"
 // in the language the app shows under cx.

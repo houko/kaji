@@ -812,6 +812,8 @@ schedulesTargetExistingAgent:
   message: "Existing agent (heartbeat)"
 schedulesAgent:
   message: "Agent"
+schedulesAgentRequired:
+  message: "Choose the agent to send the prompt to"
 schedulesProvider:
   message: "Provider"
 schedulesModel:

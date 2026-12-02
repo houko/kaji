@@ -301,3 +301,69 @@ func TestUpdateKeepsDaemonOwnedFieldsAndRestartRecovery(t *testing.T) {
 		t.Fatalf("stale run not failed on restart: %+v", runs)
 	}
 }
+
+func TestAnchoredIntervalSurvivesRestart(t *testing.T) {
+	anchor := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	s := anchoredEvery{anchor: anchor, every: 24 * time.Hour}
+	for _, tc := range []struct{ at, want time.Time }{
+		{anchor.Add(-time.Hour), anchor.Add(24 * time.Hour)},
+		{anchor, anchor.Add(24 * time.Hour)},
+		{anchor.Add(30 * time.Hour), anchor.Add(48 * time.Hour)},
+		{anchor.Add(48 * time.Hour), anchor.Add(72 * time.Hour)},
+	} {
+		if got := s.Next(tc.at); !got.Equal(tc.want) {
+			t.Fatalf("Next(%v) = %v, want %v", tc.at, got, tc.want)
+		}
+	}
+
+	f := newFixture(t)
+	sc, err := f.runner.Create(protocol.Schedule{Name: "daily", Prompt: "x", EveryMs: int64(24 * time.Hour / time.Millisecond)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sc.NextRunAt == nil {
+		t.Fatal("interval schedule has no next run")
+	}
+	// A daemon restart must keep the next run on the same grid instead of restarting the interval.
+	r2, err := NewRunner(f.st, f.agents, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r2.Close()
+	again, err := r2.Get(sc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.NextRunAt == nil || !again.NextRunAt.Equal(*sc.NextRunAt) {
+		t.Fatalf("next run moved across restart: %v -> %v", sc.NextRunAt, again.NextRunAt)
+	}
+}
+
+func TestHeartbeatWithArchivedTargetCanStillBePausedAndEdited(t *testing.T) {
+	f := newFixture(t)
+	ag := f.idleAgent(t)
+	sc, err := f.runner.Create(protocol.Schedule{Name: "hb", Cron: "0 0 1 1 *", Prompt: "ping", TargetAgentID: ag.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.agents.Archive(ag.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	paused, err := f.runner.SetPaused(sc.ID, true)
+	if err != nil || !paused.Paused {
+		t.Fatalf("pause heartbeat with archived target: %+v, %v", paused, err)
+	}
+	paused.Name = "renamed"
+	if renamed, err := f.runner.Update(paused); err != nil || renamed.Name != "renamed" {
+		t.Fatalf("rename heartbeat with archived target: %+v, %v", renamed, err)
+	}
+	// Retargeting to an archived agent is still rejected.
+	other := f.idleAgent(t)
+	if _, err := f.agents.Archive(other.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	paused.TargetAgentID = other.ID
+	if _, err := f.runner.Update(paused); err == nil || !strings.Contains(err.Error(), "archived") {
+		t.Fatalf("expected archived retarget to fail, got %v", err)
+	}
+}

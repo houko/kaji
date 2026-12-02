@@ -184,8 +184,8 @@ func (r *Runner) load(id string) (protocol.Schedule, bool, error) {
 	return protocol.Schedule{}, false, nil
 }
 
-// validate normalizes user-editable fields and rejects invalid cadence, timezone, limits or targets.
-func (r *Runner) validate(sc *protocol.Schedule) error {
+// validate normalizes user-editable fields and rejects invalid cadence, timezone, limits or targets. keptTarget is the target already stored for the schedule: it is not re-checked, so a schedule whose agent was archived can still be paused, renamed or deleted.
+func (r *Runner) validate(sc *protocol.Schedule, keptTarget string) error {
 	sc.Prompt = strings.TrimSpace(sc.Prompt)
 	sc.Name = strings.TrimSpace(sc.Name)
 	sc.Cron = strings.TrimSpace(sc.Cron)
@@ -207,21 +207,38 @@ func (r *Runner) validate(sc *protocol.Schedule) error {
 	}
 	if sc.TargetsAgent() {
 		snap, ok := r.agents.Get(sc.TargetAgentID)
-		if !ok {
-			return fmt.Errorf("agent %q not found", sc.TargetAgentID)
-		}
-		if snap.Archived {
-			return fmt.Errorf("agent %q is archived", sc.TargetAgentID)
+		if sc.TargetAgentID != keptTarget {
+			if !ok {
+				return fmt.Errorf("agent %q not found", sc.TargetAgentID)
+			}
+			if snap.Archived {
+				return fmt.Errorf("agent %q is archived", sc.TargetAgentID)
+			}
 		}
 		sc.IsHeartbeat = true
-		if sc.WorkspaceID == "" {
+		if ok && sc.WorkspaceID == "" {
 			sc.WorkspaceID = snap.WorkspaceID
 		}
-		if sc.Cwd == "" {
+		if ok && sc.Cwd == "" {
 			sc.Cwd = snap.Cwd
 		}
 	}
 	return nil
+}
+
+// anchoredEvery fires every interval on a grid anchored at a fixed time, so the phase survives daemon restarts (robfig's cron.Every restarts the interval from the moment it is registered, which starves long intervals on a daemon that restarts more often than the interval).
+type anchoredEvery struct {
+	anchor time.Time
+	every  time.Duration
+}
+
+// Next returns the first grid point strictly after t; the first run is one interval after the anchor.
+func (s anchoredEvery) Next(t time.Time) time.Time {
+	if t.Before(s.anchor) {
+		return s.anchor.Add(s.every)
+	}
+	n := t.Sub(s.anchor)/s.every + 1
+	return s.anchor.Add(n * s.every)
 }
 
 // scheduleSpec resolves the cadence into a robfig schedule: a fixed interval for EveryMs, else Cron evaluated in Timezone.
@@ -230,7 +247,11 @@ func scheduleSpec(sc protocol.Schedule) (cron.Schedule, error) {
 		if sc.Every() < time.Second {
 			return nil, errors.New("interval must be at least 1s")
 		}
-		return cron.Every(sc.Every()), nil
+		anchor := sc.CreatedAt
+		if anchor.IsZero() {
+			anchor = time.Now()
+		}
+		return anchoredEvery{anchor: anchor, every: sc.Every().Truncate(time.Second)}, nil
 	}
 	if strings.TrimSpace(sc.Cron) == "" {
 		return nil, errors.New("schedule requires a cron expression or an interval")
@@ -256,7 +277,7 @@ func (r *Runner) Create(sc protocol.Schedule) (protocol.Schedule, error) {
 	if sc.ID == "" {
 		sc.ID = "sched-" + uuid.NewString()[:8]
 	}
-	if err := r.validate(&sc); err != nil {
+	if err := r.validate(&sc, ""); err != nil {
 		return sc, err
 	}
 	if sc.ExpiresAt != nil && !sc.ExpiresAt.After(r.now()) {
@@ -284,9 +305,6 @@ func (r *Runner) Create(sc protocol.Schedule) (protocol.Schedule, error) {
 
 // Update replaces the user-editable fields of a schedule; run bookkeeping (RunCount, LastRun*, Completed) stays daemon-owned.
 func (r *Runner) Update(sc protocol.Schedule) (protocol.Schedule, error) {
-	if err := r.validate(&sc); err != nil {
-		return sc, err
-	}
 	r.mu.Lock()
 	cur, ok, err := r.load(sc.ID)
 	if err != nil || !ok {
@@ -294,6 +312,10 @@ func (r *Runner) Update(sc protocol.Schedule) (protocol.Schedule, error) {
 		if err == nil {
 			err = fmt.Errorf("schedule %q not found", sc.ID)
 		}
+		return sc, err
+	}
+	if err := r.validate(&sc, cur.TargetAgentID); err != nil {
+		r.mu.Unlock()
 		return sc, err
 	}
 	if cur.Completed && cur.Paused != sc.Paused {

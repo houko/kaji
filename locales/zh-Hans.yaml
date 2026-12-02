@@ -810,6 +810,8 @@ schedulesTargetExistingAgent:
   message: "已有智能体（心跳）"
 schedulesAgent:
   message: "智能体"
+schedulesAgentRequired:
+  message: "请选择接收提示词的智能体"
 schedulesProvider:
   message: "提供方"
 schedulesModel:

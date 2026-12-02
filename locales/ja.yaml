@@ -810,6 +810,8 @@ schedulesTargetExistingAgent:
   message: "既存のエージェント（ハートビート）"
 schedulesAgent:
   message: "エージェント"
+schedulesAgentRequired:
+  message: "プロンプトを送るエージェントを選択してください"
 schedulesProvider:
   message: "プロバイダー"
 schedulesModel:

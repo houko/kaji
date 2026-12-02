@@ -182,7 +182,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 																				When: func() bool { return item().Running && item().Health != "" },
 																				Then: func(cx *core.Scope) core.Node {
 																					return core.View{
-																						TestID: "script-health-" + item().ScriptID,
+																						TestID:   "script-health-" + item().ScriptID,
 																						Children: []core.Node{scriptHealthBadge(cx, func() string { return item().Health })},
 																					}
 																				},

@@ -2,6 +2,7 @@ package screens
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -133,7 +134,7 @@ func (f *scheduleForm) load(sc protocol.Schedule) {
 }
 
 // apply writes the form onto base (the edited schedule, or a new one) and validates what the daemon would otherwise reject late.
-func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel string) (protocol.Schedule, error) {
+func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, agentRequired string) (protocol.Schedule, error) {
 	sc := base
 	sc.Name = strings.TrimSpace(f.name.GetUntracked())
 	sc.Prompt = strings.TrimSpace(f.prompt.GetUntracked())
@@ -157,6 +158,10 @@ func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel string) (proto
 		sc.Timezone = strings.TrimSpace(f.timezone.GetUntracked())
 	}
 	if f.target.GetUntracked() == targetAgent {
+		// An empty target would silently save a new-agent schedule instead of a heartbeat.
+		if strings.TrimSpace(f.agentID.GetUntracked()) == "" {
+			return sc, errors.New(agentRequired)
+		}
 		sc.TargetAgentID = f.agentID.GetUntracked()
 		sc.Isolation = protocol.ScheduleIsolationNone
 		sc.ArchiveOnFinish = false
@@ -235,7 +240,7 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 			base.Cwd = ws.Cwd
 			base.WorkspaceID = ws.ID
 		}
-		sc, err := form.apply(base, locales.SchedulesMaxRuns(cx))
+		sc, err := form.apply(base, locales.SchedulesMaxRuns(cx), locales.SchedulesAgentRequired(cx))
 		if err != nil {
 			app.NotifyError(err.Error())
 			return
