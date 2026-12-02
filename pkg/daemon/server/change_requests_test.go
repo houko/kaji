@@ -143,6 +143,32 @@ func TestDaemonChangeRequestCheckoutGatePollerAndWatches(t *testing.T) {
 		t.Fatalf("trusted workspace still blocked: %v", err)
 	}
 
+	// 2b. A fork checkout made without a workspace keeps its gate in the worktree: scripts by cwd are blocked, a workspace opened on it later is untrusted, and trusting that workspace clears the gate.
+	bare, err := cl.CreateWorktreeWithOptions(ctx, protocol.WorktreeCreateRequest{
+		RepoRoot:       repo,
+		Action:         protocol.WorktreeActionCheckout,
+		CheckoutSource: &protocol.ChangeRequestCheckoutSource{Kind: "change_request", Forge: "github", Number: 9},
+	})
+	if err != nil || bare.UntrustedSource == nil {
+		t.Fatalf("worktree checkout of fork PR: %+v %v", bare, err)
+	}
+	if _, err := cl.StartScript(ctx, "", bare.Path, "dev"); err == nil || !strings.Contains(err.Error(), "blocked for PR #9") {
+		t.Fatalf("script start in bare fork worktree: %v", err)
+	}
+	opened, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: bare.Path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opened.Workspace.UntrustedSource == nil || opened.Workspace.UntrustedSource.Number != 9 {
+		t.Fatalf("workspace opened on fork worktree must be untrusted: %+v", opened.Workspace.UntrustedSource)
+	}
+	if trusted, err := cl.TrustWorkspace(ctx, opened.Workspace.ID); err != nil || trusted.UntrustedSource != nil {
+		t.Fatalf("trust opened workspace: %+v %v", trusted, err)
+	}
+	if _, err := cl.StartScript(ctx, "", bare.Path, "dev"); err != nil && strings.Contains(err.Error(), "blocked") {
+		t.Fatalf("trusted fork worktree still blocked: %v", err)
+	}
+
 	// 3. Agents can watch the PR over the session API.
 	ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: ws.ID, Cwd: ws.Cwd, Config: protocol.AgentConfig{Provider: "demo"}})
 	if err != nil {

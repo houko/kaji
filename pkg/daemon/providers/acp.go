@@ -561,6 +561,16 @@ func buildACPPromptBlocks(req TurnRequest) []map[string]any {
 		"text": req.Prompt,
 	})
 	for _, a := range req.Attachments {
+		if a.Type == protocol.AttachmentPRContext {
+			// PR comments, threads and checks carry their text inline; their Path is a dedupe key, not a file to link.
+			if text := strings.TrimSpace(a.Data); text != "" {
+				blocks = append(blocks, map[string]any{
+					"type": "text",
+					"text": fmt.Sprintf("<context name=%q>\n%s\n</context>", a.Name, text),
+				})
+			}
+			continue
+		}
 		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
 			if b, err := os.ReadFile(a.Path); err == nil && len(b) <= 10*1024*1024 {
 				blocks = append(blocks, map[string]any{

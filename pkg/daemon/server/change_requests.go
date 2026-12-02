@@ -201,6 +201,11 @@ func (rt *changeRequestRuntime) pollWorkspace(ctx context.Context, id string) er
 	}
 	st := rt.d.git.Status(ctx, ws.Cwd, ws.BaseBranch)
 	st.PullRequest = pr
+	// The forge read can take seconds: re-read the record so an archive, trust or rename made meanwhile is not overwritten by the stale copy.
+	ws, ok, err = rt.d.store.GetWorkspace(id)
+	if err != nil || !ok || ws.Archived {
+		return err
+	}
 	ws.CheckoutStatus = &st
 	if saved, err := rt.d.store.SaveWorkspace(ws); err == nil {
 		rt.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
@@ -277,6 +282,21 @@ func (d *Daemon) assertWorkspaceAutomationAllowed(workspaceID, cwd string) error
 			return workspaceAutomationBlockedError(ws.UntrustedSource)
 		}
 	}
+	// A fork checkout created without a workspace (worktree.create, `kaji worktree create`) or opened later as a plain directory carries its gate in the worktree itself.
+	dirs := []string{cwd}
+	if workspaceID != "" {
+		if ws, ok, _ := d.store.GetWorkspace(workspaceID); ok {
+			dirs = append(dirs, ws.Cwd)
+		}
+	}
+	for _, dir := range dirs {
+		if dir == "" {
+			continue
+		}
+		if src := d.git.CheckoutUntrustedSource(context.Background(), dir); src != nil {
+			return workspaceAutomationBlockedError(src)
+		}
+	}
 	return nil
 }
 
@@ -298,14 +318,21 @@ func (d *Daemon) trustWorkspace(ctx context.Context, workspaceID string) (protoc
 	if !ok {
 		return protocol.Workspace{}, fmt.Errorf("workspace %q not found", workspaceID)
 	}
-	if target.UntrustedSource == nil {
+	marker := d.git.CheckoutUntrustedSource(ctx, target.Cwd)
+	if target.UntrustedSource == nil && marker == nil {
 		return target, nil
+	}
+	if marker != nil {
+		// Clear the checkout's own record first, so a failure leaves every workspace still gated and the trust can be retried.
+		if err := d.git.SetCheckoutUntrustedSource(ctx, target.Cwd, nil); err != nil {
+			return protocol.Workspace{}, err
+		}
 	}
 	list, err := d.store.ListWorkspaces(true)
 	if err != nil {
 		return protocol.Workspace{}, err
 	}
-	var out protocol.Workspace
+	out := target
 	for _, ws := range list {
 		if ws.UntrustedSource == nil || (ws.ID != workspaceID && !sameCheckout(ws.Cwd, target.Cwd)) {
 			continue

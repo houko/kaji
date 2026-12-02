@@ -422,6 +422,66 @@ func untrustedSourceFor(t PullRequestCheckoutTarget) *protocol.UntrustedWorkspac
 	return &protocol.UntrustedWorkspaceSource{Kind: "change_request", Forge: "github", Number: t.Number, HeadRepository: t.HeadRepository()}
 }
 
+// untrustedMarkerFile lives in a worktree's private git dir (.git/worktrees/<name>), so it follows the checkout rather than any workspace record and disappears with the worktree, like Paseo's worktree metadata untrustedSource.
+const untrustedMarkerFile = "kaji-untrusted-source.json"
+
+func untrustedMarkerPath(ctx context.Context, checkout string) (string, error) {
+	out, err := runGit(ctx, checkout, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(strings.TrimSpace(out), untrustedMarkerFile), nil
+}
+
+// SetCheckoutUntrustedSource records (src non-nil) or clears (src nil) the untrusted origin of a checkout.
+func (s *Service) SetCheckoutUntrustedSource(ctx context.Context, checkout string, src *protocol.UntrustedWorkspaceSource) error {
+	path, err := untrustedMarkerPath(ctx, checkout)
+	if err != nil {
+		return err
+	}
+	if src == nil {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	b, err := json.Marshal(src)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, b, 0o644)
+}
+
+// CheckoutUntrustedSource returns the untrusted origin recorded for the checkout containing dir, or nil.
+func (s *Service) CheckoutUntrustedSource(ctx context.Context, dir string) *protocol.UntrustedWorkspaceSource {
+	path, err := untrustedMarkerPath(ctx, dir)
+	if err != nil {
+		return nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var src protocol.UntrustedWorkspaceSource
+	if err := json.Unmarshal(b, &src); err != nil {
+		// A marker that cannot be read still marks the checkout untrusted.
+		return &protocol.UntrustedWorkspaceSource{Kind: "change_request", Forge: "github", HeadRepository: "unknown repository"}
+	}
+	return &src
+}
+
+// markUntrusted records the untrusted origin of a freshly created worktree, failing closed: a fork checkout whose origin cannot be recorded is removed again.
+func (s *Service) markUntrusted(ctx context.Context, repoRoot, dir string, src *protocol.UntrustedWorkspaceSource) error {
+	if src == nil {
+		return nil
+	}
+	if err := s.SetCheckoutUntrustedSource(ctx, dir, src); err != nil {
+		_, _ = runGit(ctx, repoRoot, "worktree", "remove", "--force", dir)
+		return fmt.Errorf("record untrusted checkout: %w", err)
+	}
+	return nil
+}
+
 func (s *Service) checkoutPullRequestWorktree(ctx context.Context, req protocol.WorktreeCreateRequest, number int) (protocol.WorktreeCreateResult, error) {
 	target, err := s.PRCheckoutTarget(ctx, req.RepoRoot, number)
 	if err != nil {
@@ -463,12 +523,16 @@ func (s *Service) checkoutPullRequestTarget(ctx context.Context, req protocol.Wo
 	if _, err := runGit(ctx, req.RepoRoot, "worktree", "add", dir, local); err != nil {
 		return protocol.WorktreeCreateResult{}, err
 	}
+	untrusted := untrustedSourceFor(target)
+	if err := s.markUntrusted(ctx, req.RepoRoot, dir, untrusted); err != nil {
+		return protocol.WorktreeCreateResult{}, err
+	}
 	s.configurePullRequestRemotes(ctx, dir, local, headRef, target)
 	base := target.BaseRefName
 	if base == "" {
 		base = s.DefaultBranch(ctx, req.RepoRoot)
 	}
-	return protocol.WorktreeCreateResult{Path: dir, Branch: local, BaseBranch: base, UntrustedSource: untrustedSourceFor(target)}, nil
+	return protocol.WorktreeCreateResult{Path: dir, Branch: local, BaseBranch: base, UntrustedSource: untrusted}, nil
 }
 
 // configurePullRequestRemotes mirrors Paseo's resolveChangeRequestRemotePlan: a fork's PR pushes to a kaji-pr-<n> remote for the fork and tracks it; a same-repository PR tracks origin/<head>, with a push remote when the local branch name differs from the head. Remote wiring is best effort: the worktree is usable without it.
@@ -560,7 +624,11 @@ func (s *Service) branchOffPullRequestWorktree(ctx context.Context, req protocol
 	if _, err := runGit(ctx, req.RepoRoot, "worktree", "add", "-b", branch, dir, startPoint); err != nil {
 		return protocol.WorktreeCreateResult{}, err
 	}
-	return protocol.WorktreeCreateResult{Path: dir, Branch: branch, BaseBranch: base, UntrustedSource: untrustedSourceFor(target)}, nil
+	untrusted := untrustedSourceFor(target)
+	if err := s.markUntrusted(ctx, req.RepoRoot, dir, untrusted); err != nil {
+		return protocol.WorktreeCreateResult{}, err
+	}
+	return protocol.WorktreeCreateResult{Path: dir, Branch: branch, BaseBranch: base, UntrustedSource: untrusted}, nil
 }
 
 // ArchiveWorktree removes a worktree's directory and keeps its branch. A worktree with uncommitted or untracked changes is refused unless force is set, so archiving never loses work by default.

@@ -340,7 +340,8 @@ func appendAttachmentsToPrompt(prompt string, attachments []protocol.AgentAttach
 			name = a.Path
 		}
 		fmt.Fprintf(&b, "- %s (%s)", name, a.MimeType)
-		if a.Path != "" {
+		// A PR context attachment's Path is a dedupe key, not a file; its text follows in a <context> block.
+		if a.Path != "" && a.Type != protocol.AttachmentPRContext {
 			fmt.Fprintf(&b, " path=%q", a.Path)
 		}
 		b.WriteByte('\n')

@@ -101,6 +101,13 @@ func TestCreateWorktreeChecksOutForkPullRequestUntrusted(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(res.Path, "tokens.txt")); err != nil {
 		t.Fatalf("PR head not checked out: %v", err)
 	}
+	// The gate is recorded in the worktree itself, so it survives without a workspace record; the main checkout stays trusted.
+	if src := svc.CheckoutUntrustedSource(ctx, res.Path); src == nil || src.Number != 9 {
+		t.Fatalf("worktree marker = %+v", src)
+	}
+	if src := svc.CheckoutUntrustedSource(ctx, f.repo); src != nil {
+		t.Fatalf("main checkout marked untrusted: %+v", src)
+	}
 	pushRemote, _ := runGit(ctx, res.Path, "config", "branch.contrib/dark-tokens.pushRemote")
 	if strings.TrimSpace(pushRemote) != "kaji-pr-9" {
 		t.Fatalf("push remote = %q", pushRemote)
@@ -125,6 +132,15 @@ func TestCreateWorktreeChecksOutForkPullRequestUntrusted(t *testing.T) {
 	}
 	if res2.Branch != "contrib/dark-tokens-1" {
 		t.Fatalf("second checkout branch = %q", res2.Branch)
+	}
+	if err := svc.SetCheckoutUntrustedSource(ctx, res.Path, nil); err != nil {
+		t.Fatal(err)
+	}
+	if src := svc.CheckoutUntrustedSource(ctx, res.Path); src != nil {
+		t.Fatalf("cleared marker still read: %+v", src)
+	}
+	if src := svc.CheckoutUntrustedSource(ctx, res2.Path); src == nil {
+		t.Fatal("clearing one worktree's marker cleared another's")
 	}
 }
 

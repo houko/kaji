@@ -1625,6 +1625,9 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 		}
 		absCwd, branch, baseBranch, untrusted = wt.Path, wt.Branch, wt.BaseBranch, wt.UntrustedSource
 		kind = protocol.WorkspaceKindWorktree
+	} else if kind == protocol.WorkspaceKindLocalCheckout {
+		// Opening an existing fork checkout keeps it gated.
+		untrusted = d.git.CheckoutUntrustedSource(ctx, absCwd)
 	}
 	st := d.git.Status(ctx, absCwd, baseBranch)
 	if branch == "" {
