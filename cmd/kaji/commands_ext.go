@@ -214,8 +214,16 @@ func newHooksCmd() *cobra.Command {
 				"event":      args[1],
 				"state":      args[1],
 			})
+			req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(payload))
+			if err != nil {
+				return nil
+			}
+			req.Header.Set("Content-Type", "application/json")
+			if token := localAuthToken(url); token != "" {
+				req.Header.Set("Authorization", "Bearer "+token)
+			}
 			cli := &http.Client{Timeout: 800 * time.Millisecond}
-			resp, err := cli.Post(url, "application/json", bytes.NewReader(payload))
+			resp, err := cli.Do(req)
 			if err == nil {
 				_ = resp.Body.Close()
 			}

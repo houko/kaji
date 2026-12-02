@@ -778,3 +778,65 @@ gitIssueStartWorktree:
   message: 创建 Worktree
 gitChecksSendAgent:
   message: 将失败检查交给智能体修复
+settingsAccess:
+  message: 访问控制
+accessClientsTitle:
+  message: 已连接的客户端
+accessThisSession:
+  message: 当前会话
+accessDevicesTitle:
+  message: 已配对设备
+accessNoDevices:
+  message: 暂无已配对设备
+accessOnline:
+  message: 在线
+accessOffline:
+  message: 离线
+accessRevoke:
+  message: 撤销访问
+accessInviteTitle:
+  message: 邀请设备
+accessPresetOwner:
+  message: 所有者
+accessPresetOwnerDesc:
+  message: 完全控制，包括访问权限与守护进程设置
+accessPresetOperator:
+  message: 操作者
+accessPresetOperatorDesc:
+  message: 运行智能体、编辑文件和终端、管理工作区与自动化
+accessPresetViewer:
+  message: 只读
+accessPresetViewerDesc:
+  message: 查看工作区、智能体和守护进程状态
+accessPresetCustom:
+  message: 自定义
+accessCreateInvite:
+  message: 创建邀请
+accessInviteExpires:
+  message: "一次性链接，{time} 过期"
+accessCopyLink:
+  message: 复制链接
+accessLinkCopied:
+  message: 已复制邀请链接
+accessPendingTitle:
+  message: 待使用的邀请
+accessRevokeInvite:
+  message: 取消邀请
+accessNotAllowed:
+  message: 当前会话无权管理访问
+accessTransportLocal:
+  message: 本机
+accessTransportDirect:
+  message: 直连
+accessTransportRelay:
+  message: 中继
+accessClientDesktop:
+  message: 桌面应用
+accessClientMobile:
+  message: 移动应用
+accessClientBrowser:
+  message: 浏览器
+accessClientCLI:
+  message: 命令行
+accessClientMCP:
+  message: MCP 客户端

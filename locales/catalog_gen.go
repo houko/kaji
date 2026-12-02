@@ -47,6 +47,7 @@ var Parameters = map[string][]string{
 	"AgentWorkingFor":     {"duration"},
 	"AgentWorkedFor":      {"duration"},
 	"ComposerQueuedCount": {"count"},
+	"AccessInviteExpires": {"time_"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -58,6 +59,7 @@ type Translation struct {
 	AgentWorkingFor     func(duration string) string
 	AgentWorkedFor      func(duration string) string
 	ComposerQueuedCount func(count int) string
+	AccessInviteExpires func(time_ string) string
 }
 
 var supplied = map[string]Translation{}
@@ -451,6 +453,36 @@ const (
 	textGitIssuesEmpty
 	textGitIssueStartWorktree
 	textGitChecksSendAgent
+	textSettingsAccess
+	textAccessClientsTitle
+	textAccessThisSession
+	textAccessDevicesTitle
+	textAccessNoDevices
+	textAccessOnline
+	textAccessOffline
+	textAccessRevoke
+	textAccessInviteTitle
+	textAccessPresetOwner
+	textAccessPresetOwnerDesc
+	textAccessPresetOperator
+	textAccessPresetOperatorDesc
+	textAccessPresetViewer
+	textAccessPresetViewerDesc
+	textAccessPresetCustom
+	textAccessCreateInvite
+	textAccessCopyLink
+	textAccessLinkCopied
+	textAccessPendingTitle
+	textAccessRevokeInvite
+	textAccessNotAllowed
+	textAccessTransportLocal
+	textAccessTransportDirect
+	textAccessTransportRelay
+	textAccessClientDesktop
+	textAccessClientMobile
+	textAccessClientBrowser
+	textAccessClientCLI
+	textAccessClientMCP
 	numTexts
 )
 
@@ -844,6 +876,36 @@ var keyOfText = [numTexts]string{
 	"gitIssuesEmpty",
 	"gitIssueStartWorktree",
 	"gitChecksSendAgent",
+	"settingsAccess",
+	"accessClientsTitle",
+	"accessThisSession",
+	"accessDevicesTitle",
+	"accessNoDevices",
+	"accessOnline",
+	"accessOffline",
+	"accessRevoke",
+	"accessInviteTitle",
+	"accessPresetOwner",
+	"accessPresetOwnerDesc",
+	"accessPresetOperator",
+	"accessPresetOperatorDesc",
+	"accessPresetViewer",
+	"accessPresetViewerDesc",
+	"accessPresetCustom",
+	"accessCreateInvite",
+	"accessCopyLink",
+	"accessLinkCopied",
+	"accessPendingTitle",
+	"accessRevokeInvite",
+	"accessNotAllowed",
+	"accessTransportLocal",
+	"accessTransportDirect",
+	"accessTransportRelay",
+	"accessClientDesktop",
+	"accessClientMobile",
+	"accessClientBrowser",
+	"accessClientCLI",
+	"accessClientMCP",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1234,7 +1296,37 @@ var textsEn = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"No open GitHub issues loaded (requires gh CLI in a GitHub repo)"+
 	"Start Worktree"+
-	"Send Failing Checks to Agent",
+	"Send Failing Checks to Agent"+
+	"Access"+
+	"Connected clients"+
+	"This session"+
+	"Paired devices"+
+	"No paired devices"+
+	"Online"+
+	"Offline"+
+	"Revoke access"+
+	"Invite a device"+
+	"Owner"+
+	"Full control, including access and daemon settings"+
+	"Operator"+
+	"Run agents, edit files and terminals, manage workspaces and automations"+
+	"Viewer"+
+	"Read workspaces, agents, and daemon status"+
+	"Custom"+
+	"Create invitation"+
+	"Copy link"+
+	"Invitation link copied"+
+	"Pending invitations"+
+	"Cancel invitation"+
+	"This session can't manage access"+
+	"Local"+
+	"Direct"+
+	"Relay"+
+	"Desktop app"+
+	"Mobile app"+
+	"Browser"+
+	"Command line"+
+	"MCP client",
 	[]uint16{
 		4,
 		7,
@@ -1623,6 +1715,36 @@ var textsEn = i18n.NewTexts(""+
 		63,
 		14,
 		28,
+		6,
+		17,
+		12,
+		14,
+		17,
+		6,
+		7,
+		13,
+		15,
+		5,
+		50,
+		8,
+		71,
+		6,
+		42,
+		6,
+		17,
+		9,
+		22,
+		19,
+		17,
+		32,
+		5,
+		6,
+		5,
+		11,
+		10,
+		7,
+		12,
+		10,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2013,7 +2135,37 @@ var textsJa = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"GitHub Issue が読み込まれていません（GitHub リポジトリと gh CLI が必要です）"+
 	"Worktree 作成"+
-	"失敗チェックをエージェントに送信",
+	"失敗チェックをエージェントに送信"+
+	"アクセス"+
+	"接続中のクライアント"+
+	"このセッション"+
+	"ペアリング済みデバイス"+
+	"ペアリング済みデバイスはありません"+
+	"オンライン"+
+	"オフライン"+
+	"アクセスを取り消す"+
+	"デバイスを招待"+
+	"オーナー"+
+	"アクセスとデーモン設定を含むすべての操作"+
+	"オペレーター"+
+	"エージェントの実行、ファイルと端末の編集、ワークスペースと自動化の管理"+
+	"閲覧者"+
+	"ワークスペース、エージェント、デーモン状態の閲覧"+
+	"カスタム"+
+	"招待を作成"+
+	"リンクをコピー"+
+	"招待リンクをコピーしました"+
+	"保留中の招待"+
+	"招待を取り消す"+
+	"このセッションはアクセスを管理できません"+
+	"ローカル"+
+	"直接"+
+	"リレー"+
+	"デスクトップアプリ"+
+	"モバイルアプリ"+
+	"ブラウザ"+
+	"コマンドライン"+
+	"MCP クライアント",
 	[]uint16{
 		4,
 		9,
@@ -2402,6 +2554,36 @@ var textsJa = i18n.NewTexts(""+
 		100,
 		15,
 		48,
+		12,
+		30,
+		21,
+		33,
+		51,
+		15,
+		15,
+		27,
+		21,
+		12,
+		60,
+		18,
+		105,
+		9,
+		72,
+		12,
+		15,
+		21,
+		39,
+		18,
+		21,
+		60,
+		12,
+		6,
+		9,
+		27,
+		21,
+		12,
+		21,
+		22,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -2792,7 +2974,37 @@ var textsZhHans = i18n.NewTexts(""+
 	"GitHub Issues"+
 	"暂无已加载的 GitHub Issues（需在 GitHub 仓库中安装 gh CLI）"+
 	"创建 Worktree"+
-	"将失败检查交给智能体修复",
+	"将失败检查交给智能体修复"+
+	"访问控制"+
+	"已连接的客户端"+
+	"当前会话"+
+	"已配对设备"+
+	"暂无已配对设备"+
+	"在线"+
+	"离线"+
+	"撤销访问"+
+	"邀请设备"+
+	"所有者"+
+	"完全控制，包括访问权限与守护进程设置"+
+	"操作者"+
+	"运行智能体、编辑文件和终端、管理工作区与自动化"+
+	"只读"+
+	"查看工作区、智能体和守护进程状态"+
+	"自定义"+
+	"创建邀请"+
+	"复制链接"+
+	"已复制邀请链接"+
+	"待使用的邀请"+
+	"取消邀请"+
+	"当前会话无权管理访问"+
+	"本机"+
+	"直连"+
+	"中继"+
+	"桌面应用"+
+	"移动应用"+
+	"浏览器"+
+	"命令行"+
+	"MCP 客户端",
 	[]uint16{
 		4,
 		12,
@@ -3181,6 +3393,36 @@ var textsZhHans = i18n.NewTexts(""+
 		74,
 		15,
 		36,
+		12,
+		21,
+		12,
+		15,
+		21,
+		6,
+		6,
+		12,
+		12,
+		9,
+		54,
+		9,
+		69,
+		6,
+		48,
+		9,
+		12,
+		12,
+		21,
+		18,
+		12,
+		30,
+		6,
+		6,
+		6,
+		12,
+		12,
+		9,
+		9,
+		13,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -3247,6 +3489,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ComposerQueuedCount != nil {
 		s.ComposerQueuedCount = t.ComposerQueuedCount
+	}
+	if t.AccessInviteExpires != nil {
+		s.AccessInviteExpires = t.AccessInviteExpires
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -6078,3 +6323,241 @@ func GitChecksSendAgent(cx *core.Scope) string { return For(cx).GitChecksSendAge
 
 // GitChecksSendAgent is the package's GitChecksSendAgent in the language of msgs.
 func (msgs Messages) GitChecksSendAgent() string { return msgs.text(textGitChecksSendAgent) }
+
+// SettingsAccess says "Access"
+// in the language the app shows under cx.
+func SettingsAccess(cx *core.Scope) string { return For(cx).SettingsAccess() }
+
+// SettingsAccess is the package's SettingsAccess in the language of msgs.
+func (msgs Messages) SettingsAccess() string { return msgs.text(textSettingsAccess) }
+
+// AccessClientsTitle says "Connected clients"
+// in the language the app shows under cx.
+func AccessClientsTitle(cx *core.Scope) string { return For(cx).AccessClientsTitle() }
+
+// AccessClientsTitle is the package's AccessClientsTitle in the language of msgs.
+func (msgs Messages) AccessClientsTitle() string { return msgs.text(textAccessClientsTitle) }
+
+// AccessThisSession says "This session"
+// in the language the app shows under cx.
+func AccessThisSession(cx *core.Scope) string { return For(cx).AccessThisSession() }
+
+// AccessThisSession is the package's AccessThisSession in the language of msgs.
+func (msgs Messages) AccessThisSession() string { return msgs.text(textAccessThisSession) }
+
+// AccessDevicesTitle says "Paired devices"
+// in the language the app shows under cx.
+func AccessDevicesTitle(cx *core.Scope) string { return For(cx).AccessDevicesTitle() }
+
+// AccessDevicesTitle is the package's AccessDevicesTitle in the language of msgs.
+func (msgs Messages) AccessDevicesTitle() string { return msgs.text(textAccessDevicesTitle) }
+
+// AccessNoDevices says "No paired devices"
+// in the language the app shows under cx.
+func AccessNoDevices(cx *core.Scope) string { return For(cx).AccessNoDevices() }
+
+// AccessNoDevices is the package's AccessNoDevices in the language of msgs.
+func (msgs Messages) AccessNoDevices() string { return msgs.text(textAccessNoDevices) }
+
+// AccessOnline says "Online"
+// in the language the app shows under cx.
+func AccessOnline(cx *core.Scope) string { return For(cx).AccessOnline() }
+
+// AccessOnline is the package's AccessOnline in the language of msgs.
+func (msgs Messages) AccessOnline() string { return msgs.text(textAccessOnline) }
+
+// AccessOffline says "Offline"
+// in the language the app shows under cx.
+func AccessOffline(cx *core.Scope) string { return For(cx).AccessOffline() }
+
+// AccessOffline is the package's AccessOffline in the language of msgs.
+func (msgs Messages) AccessOffline() string { return msgs.text(textAccessOffline) }
+
+// AccessRevoke says "Revoke access"
+// in the language the app shows under cx.
+func AccessRevoke(cx *core.Scope) string { return For(cx).AccessRevoke() }
+
+// AccessRevoke is the package's AccessRevoke in the language of msgs.
+func (msgs Messages) AccessRevoke() string { return msgs.text(textAccessRevoke) }
+
+// AccessInviteTitle says "Invite a device"
+// in the language the app shows under cx.
+func AccessInviteTitle(cx *core.Scope) string { return For(cx).AccessInviteTitle() }
+
+// AccessInviteTitle is the package's AccessInviteTitle in the language of msgs.
+func (msgs Messages) AccessInviteTitle() string { return msgs.text(textAccessInviteTitle) }
+
+// AccessPresetOwner says "Owner"
+// in the language the app shows under cx.
+func AccessPresetOwner(cx *core.Scope) string { return For(cx).AccessPresetOwner() }
+
+// AccessPresetOwner is the package's AccessPresetOwner in the language of msgs.
+func (msgs Messages) AccessPresetOwner() string { return msgs.text(textAccessPresetOwner) }
+
+// AccessPresetOwnerDesc says "Full control, including access and daemon settings"
+// in the language the app shows under cx.
+func AccessPresetOwnerDesc(cx *core.Scope) string { return For(cx).AccessPresetOwnerDesc() }
+
+// AccessPresetOwnerDesc is the package's AccessPresetOwnerDesc in the language of msgs.
+func (msgs Messages) AccessPresetOwnerDesc() string { return msgs.text(textAccessPresetOwnerDesc) }
+
+// AccessPresetOperator says "Operator"
+// in the language the app shows under cx.
+func AccessPresetOperator(cx *core.Scope) string { return For(cx).AccessPresetOperator() }
+
+// AccessPresetOperator is the package's AccessPresetOperator in the language of msgs.
+func (msgs Messages) AccessPresetOperator() string { return msgs.text(textAccessPresetOperator) }
+
+// AccessPresetOperatorDesc says "Run agents, edit files and terminals, manage workspaces and automations"
+// in the language the app shows under cx.
+func AccessPresetOperatorDesc(cx *core.Scope) string { return For(cx).AccessPresetOperatorDesc() }
+
+// AccessPresetOperatorDesc is the package's AccessPresetOperatorDesc in the language of msgs.
+func (msgs Messages) AccessPresetOperatorDesc() string {
+	return msgs.text(textAccessPresetOperatorDesc)
+}
+
+// AccessPresetViewer says "Viewer"
+// in the language the app shows under cx.
+func AccessPresetViewer(cx *core.Scope) string { return For(cx).AccessPresetViewer() }
+
+// AccessPresetViewer is the package's AccessPresetViewer in the language of msgs.
+func (msgs Messages) AccessPresetViewer() string { return msgs.text(textAccessPresetViewer) }
+
+// AccessPresetViewerDesc says "Read workspaces, agents, and daemon status"
+// in the language the app shows under cx.
+func AccessPresetViewerDesc(cx *core.Scope) string { return For(cx).AccessPresetViewerDesc() }
+
+// AccessPresetViewerDesc is the package's AccessPresetViewerDesc in the language of msgs.
+func (msgs Messages) AccessPresetViewerDesc() string { return msgs.text(textAccessPresetViewerDesc) }
+
+// AccessPresetCustom says "Custom"
+// in the language the app shows under cx.
+func AccessPresetCustom(cx *core.Scope) string { return For(cx).AccessPresetCustom() }
+
+// AccessPresetCustom is the package's AccessPresetCustom in the language of msgs.
+func (msgs Messages) AccessPresetCustom() string { return msgs.text(textAccessPresetCustom) }
+
+// AccessCreateInvite says "Create invitation"
+// in the language the app shows under cx.
+func AccessCreateInvite(cx *core.Scope) string { return For(cx).AccessCreateInvite() }
+
+// AccessCreateInvite is the package's AccessCreateInvite in the language of msgs.
+func (msgs Messages) AccessCreateInvite() string { return msgs.text(textAccessCreateInvite) }
+
+// AccessInviteExpires says "Single-use link, expires {time}"
+// in the language the app shows under cx.
+func AccessInviteExpires(cx *core.Scope, time_ string) string {
+	return For(cx).AccessInviteExpires(time_)
+}
+
+// AccessInviteExpires is the package's AccessInviteExpires in the language of msgs.
+func (msgs Messages) AccessInviteExpires(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AccessInviteExpires(time_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AccessInviteExpires; f != nil {
+			return f(time_)
+		}
+		switch lang {
+		case "", "en":
+			return "Single-use link, expires " + msgs.arg(time_)
+		case "ja":
+			return "1回限りのリンク、" + time_ + " に期限切れ"
+		case "zh-Hans":
+			return "一次性链接，" + time_ + " 过期"
+		}
+	}
+}
+
+// AccessCopyLink says "Copy link"
+// in the language the app shows under cx.
+func AccessCopyLink(cx *core.Scope) string { return For(cx).AccessCopyLink() }
+
+// AccessCopyLink is the package's AccessCopyLink in the language of msgs.
+func (msgs Messages) AccessCopyLink() string { return msgs.text(textAccessCopyLink) }
+
+// AccessLinkCopied says "Invitation link copied"
+// in the language the app shows under cx.
+func AccessLinkCopied(cx *core.Scope) string { return For(cx).AccessLinkCopied() }
+
+// AccessLinkCopied is the package's AccessLinkCopied in the language of msgs.
+func (msgs Messages) AccessLinkCopied() string { return msgs.text(textAccessLinkCopied) }
+
+// AccessPendingTitle says "Pending invitations"
+// in the language the app shows under cx.
+func AccessPendingTitle(cx *core.Scope) string { return For(cx).AccessPendingTitle() }
+
+// AccessPendingTitle is the package's AccessPendingTitle in the language of msgs.
+func (msgs Messages) AccessPendingTitle() string { return msgs.text(textAccessPendingTitle) }
+
+// AccessRevokeInvite says "Cancel invitation"
+// in the language the app shows under cx.
+func AccessRevokeInvite(cx *core.Scope) string { return For(cx).AccessRevokeInvite() }
+
+// AccessRevokeInvite is the package's AccessRevokeInvite in the language of msgs.
+func (msgs Messages) AccessRevokeInvite() string { return msgs.text(textAccessRevokeInvite) }
+
+// AccessNotAllowed says "This session can't manage access"
+// in the language the app shows under cx.
+func AccessNotAllowed(cx *core.Scope) string { return For(cx).AccessNotAllowed() }
+
+// AccessNotAllowed is the package's AccessNotAllowed in the language of msgs.
+func (msgs Messages) AccessNotAllowed() string { return msgs.text(textAccessNotAllowed) }
+
+// AccessTransportLocal says "Local"
+// in the language the app shows under cx.
+func AccessTransportLocal(cx *core.Scope) string { return For(cx).AccessTransportLocal() }
+
+// AccessTransportLocal is the package's AccessTransportLocal in the language of msgs.
+func (msgs Messages) AccessTransportLocal() string { return msgs.text(textAccessTransportLocal) }
+
+// AccessTransportDirect says "Direct"
+// in the language the app shows under cx.
+func AccessTransportDirect(cx *core.Scope) string { return For(cx).AccessTransportDirect() }
+
+// AccessTransportDirect is the package's AccessTransportDirect in the language of msgs.
+func (msgs Messages) AccessTransportDirect() string { return msgs.text(textAccessTransportDirect) }
+
+// AccessTransportRelay says "Relay"
+// in the language the app shows under cx.
+func AccessTransportRelay(cx *core.Scope) string { return For(cx).AccessTransportRelay() }
+
+// AccessTransportRelay is the package's AccessTransportRelay in the language of msgs.
+func (msgs Messages) AccessTransportRelay() string { return msgs.text(textAccessTransportRelay) }
+
+// AccessClientDesktop says "Desktop app"
+// in the language the app shows under cx.
+func AccessClientDesktop(cx *core.Scope) string { return For(cx).AccessClientDesktop() }
+
+// AccessClientDesktop is the package's AccessClientDesktop in the language of msgs.
+func (msgs Messages) AccessClientDesktop() string { return msgs.text(textAccessClientDesktop) }
+
+// AccessClientMobile says "Mobile app"
+// in the language the app shows under cx.
+func AccessClientMobile(cx *core.Scope) string { return For(cx).AccessClientMobile() }
+
+// AccessClientMobile is the package's AccessClientMobile in the language of msgs.
+func (msgs Messages) AccessClientMobile() string { return msgs.text(textAccessClientMobile) }
+
+// AccessClientBrowser says "Browser"
+// in the language the app shows under cx.
+func AccessClientBrowser(cx *core.Scope) string { return For(cx).AccessClientBrowser() }
+
+// AccessClientBrowser is the package's AccessClientBrowser in the language of msgs.
+func (msgs Messages) AccessClientBrowser() string { return msgs.text(textAccessClientBrowser) }
+
+// AccessClientCLI says "Command line"
+// in the language the app shows under cx.
+func AccessClientCLI(cx *core.Scope) string { return For(cx).AccessClientCLI() }
+
+// AccessClientCLI is the package's AccessClientCLI in the language of msgs.
+func (msgs Messages) AccessClientCLI() string { return msgs.text(textAccessClientCLI) }
+
+// AccessClientMCP says "MCP client"
+// in the language the app shows under cx.
+func AccessClientMCP(cx *core.Scope) string { return For(cx).AccessClientMCP() }
+
+// AccessClientMCP is the package's AccessClientMCP in the language of msgs.
+func (msgs Messages) AccessClientMCP() string { return msgs.text(textAccessClientMCP) }

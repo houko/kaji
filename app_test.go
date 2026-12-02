@@ -479,3 +479,24 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("43-desktop-terminal-split")
 }
+
+func TestKajiDaemonSecurityVisual(t *testing.T) {
+	app, _ := startTestApp(t, 1280, 820)
+	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-hosts")
+	app.WaitFor("id:settings-relay-switch", 3*time.Second)
+	app.WaitFor("id:settings-nav-access", 3*time.Second)
+	app.Screenshot("daemon-security/after-settings-hosts")
+
+	// Access: live sessions, paired devices, and a scoped single-use invitation.
+	app.Press("id:settings-nav-access")
+	app.WaitFor("id:access-clients", 3*time.Second)
+	app.WaitFor("id:access-client-current", 3*time.Second)
+	app.Press("id:access-preset-viewer")
+	app.Press("id:access-create-invite")
+	app.WaitFor("id:access-invite-link", 3*time.Second)
+	app.WaitFor("id:access-pending", 3*time.Second)
+	app.Screenshot("daemon-security/after-settings-access")
+}

@@ -294,6 +294,10 @@ type DaemonConfig struct {
 	ServeWebUI       bool                        `json:"serveWebUi" yaml:"serve_web_ui"`
 	InjectKajiTools  bool                        `json:"injectKajiTools" yaml:"inject_kaji_tools"`
 	AutoArchiveMerge bool                        `json:"autoArchiveOnMerge" yaml:"auto_archive_on_merge"`
+	// Hostnames extends the DNS-rebinding Host allowlist beyond the defaults (localhost, *.localhost, IP literals). A leading dot matches a domain and its subdomains; "*" allows any host.
+	Hostnames []string `json:"hostnames,omitempty" yaml:"hostnames,omitempty"`
+	// CORSAllowedOrigins lists browser origins (or "*") allowed to open WebSockets and call HTTP routes besides same-origin loopback pages.
+	CORSAllowedOrigins []string `json:"corsAllowedOrigins,omitempty" yaml:"cors_allowed_origins,omitempty"`
 }
 
 // ProviderUserConf stores per-provider enablement and binary overrides.

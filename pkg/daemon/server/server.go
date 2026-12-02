@@ -81,6 +81,11 @@ type Daemon struct {
 	listenAddr string
 	opts       Options
 
+	instanceLock    *config.InstanceLock
+	localCredential string
+	// accessMu serializes principal-bound admission with grant updates and revocation.
+	accessMu sync.Mutex
+
 	mu        sync.RWMutex
 	clients   map[string]*wsClient
 	unsubAg   func()
@@ -106,6 +111,14 @@ type wsClient struct {
 	termDetach    map[string]func()
 	fileUploads   map[uint32]*pendingFileUpload
 	labelSub      bool
+
+	meta             connMeta
+	connectedAt      time.Time
+	appVersion       string
+	principalID      string
+	principalName    string
+	perms            sessionPermissions
+	issuedCredential string
 }
 
 type outboundFrame struct {
@@ -119,8 +132,14 @@ func Start(opts Options) (*Daemon, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Single-instance lock: two daemons must never share one KAJI_HOME (SQLite, PID record, PTY workers).
+	lock, err := cfgMgr.AcquireLock()
+	if err != nil {
+		return nil, err
+	}
 	st, err := store.Open(cfgMgr.HomeDir())
 	if err != nil {
+		lock.Release()
 		return nil, err
 	}
 	d := &Daemon{
@@ -140,6 +159,7 @@ func Start(opts Options) (*Daemon, error) {
 		opts:           opts,
 		clients:        make(map[string]*wsClient),
 		startedAt:      time.Now().UTC(),
+		instanceLock:   lock,
 	}
 	d.plugins.SeedBuiltins()
 	d.plugins.SyncProviders(d.providers, cfgMgr.Config())
@@ -152,6 +172,7 @@ func Start(opts Options) (*Daemon, error) {
 	am, err := agent.NewManager(st, d.providers)
 	if err != nil {
 		_ = st.Close()
+		lock.Release()
 		return nil, err
 	}
 	d.agents = am
@@ -173,6 +194,7 @@ func Start(opts Options) (*Daemon, error) {
 	})
 	if err != nil {
 		_ = st.Close()
+		lock.Release()
 		return nil, err
 	}
 	d.schedules = sched
@@ -238,7 +260,7 @@ func Start(opts Options) (*Daemon, error) {
 	mux.HandleFunc("/ws", d.handleWS)
 	mux.HandleFunc("/relay/ws", d.handleRelayWS)
 	mux.HandleFunc("/health", d.handleHealth)
-	mux.HandleFunc("/hooks/activity", d.handleHookActivity)
+	mux.Handle("/hooks/activity", d.authMiddleware(http.HandlerFunc(d.handleHookActivity)))
 	mux.Handle("/mcp/agents", d.authMiddleware(d.mcp))
 	if opts.WebUIHandler != nil {
 		mux.Handle("/", opts.WebUIHandler)
@@ -246,8 +268,12 @@ func Start(opts Options) (*Daemon, error) {
 		mux.HandleFunc("/", d.handleIndex)
 	}
 
+	if cred, err := cfgMgr.WriteLocalCredential(); err == nil {
+		d.localCredential = cred
+	}
+
 	d.httpServer = &http.Server{
-		Handler:           mux,
+		Handler:           d.securityMiddleware(mux),
 		ReadHeaderTimeout: 15 * time.Second,
 	}
 
@@ -330,10 +356,12 @@ func (d *Daemon) Close() {
 	}
 	if d.cfgMgr != nil {
 		d.cfgMgr.ClearPID()
+		d.cfgMgr.DeleteLocalCredential()
 	}
 	if d.store != nil {
 		_ = d.store.Close()
 	}
+	d.instanceLock.Release()
 }
 
 func (d *Daemon) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -353,7 +381,7 @@ func (d *Daemon) handleIndex(w http.ResponseWriter, r *http.Request) {
 
 func (d *Daemon) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if d.cfgMgr.Config().PasswordHash != "" {
+		if d.cfgMgr.PasswordConfigured() {
 			token := strings.TrimSpace(r.Header.Get("X-Kaji-Token"))
 			if token == "" {
 				auth := strings.TrimSpace(r.Header.Get("Authorization"))
@@ -361,7 +389,7 @@ func (d *Daemon) authMiddleware(next http.Handler) http.Handler {
 					token = strings.TrimSpace(auth[7:])
 				}
 			}
-			if !d.cfgMgr.VerifyPassword(token) {
+			if !config.MatchesLocalCredential(d.localCredential, token) && !d.cfgMgr.VerifyPassword(token) {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
@@ -370,6 +398,7 @@ func (d *Daemon) authMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+// Origin and Host are enforced by securityMiddleware before the upgrade (Paseo's allowlist semantics), so coder/websocket's own same-host check is skipped: it would reject allowed loopback aliases and configured origins.
 func (d *Daemon) handleWS(w http.ResponseWriter, r *http.Request) {
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		InsecureSkipVerify: true,
@@ -378,7 +407,7 @@ func (d *Daemon) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn.SetReadLimit(16 * 1024 * 1024)
-	d.serveTransport(r.Context(), relay.RawTransport{Conn: conn})
+	d.serveTransport(r.Context(), relay.RawTransport{Conn: conn}, connMetaFor(r.RemoteAddr, false))
 }
 
 func (d *Daemon) handleRelayWS(w http.ResponseWriter, r *http.Request) {
@@ -396,17 +425,25 @@ func (d *Daemon) handleRelayWS(w http.ResponseWriter, r *http.Request) {
 		_ = conn.Close(websocket.StatusPolicyViolation, "e2ee handshake failed")
 		return
 	}
-	d.serveTransport(r.Context(), st)
+	d.serveTransport(r.Context(), st, connMetaFor(r.RemoteAddr, true))
 }
 
-func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Transport) {
+func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Transport, meta connMeta) {
 	client := &wsClient{
-		id:            "sock-" + uuid.NewString()[:8],
-		transport:     transport,
-		authenticated: d.cfgMgr.Config().PasswordHash == "",
-		sendCh:        make(chan outboundFrame, 256),
-		termDetach:    make(map[string]func()),
-		fileUploads:   make(map[uint32]*pendingFileUpload),
+		id:          "sock-" + uuid.NewString()[:8],
+		transport:   transport,
+		sendCh:      make(chan outboundFrame, 256),
+		termDetach:  make(map[string]func()),
+		fileUploads: make(map[uint32]*pendingFileUpload),
+		meta:        meta,
+		connectedAt: time.Now().UTC(),
+	}
+	// Without a password, a socket is the owner even before its hello (Paseo semantics); with one, it has no authority until the hello is admitted.
+	if !d.cfgMgr.PasswordConfigured() {
+		owner := ownerAdmission()
+		client.authenticated = true
+		client.principalID = owner.principalID
+		client.perms = newSessionPermissions(owner.permissions)
 	}
 
 	d.mu.Lock()
@@ -452,6 +489,9 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 				_ = transport.Close(websocket.StatusPolicyViolation, "unauthorized")
 				return
 			}
+			if !binaryFrameAllowed(client.permissions(), data) {
+				continue
+			}
 			d.handleBinaryFrame(client, data)
 			continue
 		}
@@ -461,22 +501,10 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		}
 		switch env.Type {
 		case protocol.EnvelopeHello:
-			if !d.cfgMgr.VerifyPassword(env.AuthToken) {
-				rejected, _ := json.Marshal(protocol.Envelope{
-					Type:    protocol.EnvelopeStatus,
-					Payload: json.RawMessage(`{"status":"hello.rejected","error":"invalid authentication token"}`),
-				})
-				wctx, wcancel := context.WithTimeout(ctx, 2*time.Second)
-				_ = transport.Write(wctx, websocket.MessageText, rejected)
-				wcancel()
-				_ = transport.Close(websocket.StatusPolicyViolation, "unauthorized")
+			if err := d.admitHello(client, env); err != nil {
+				writeAndClose(ctx, transport, helloRejection(err), "unauthorized")
 				return
 			}
-			client.mu.Lock()
-			client.authenticated = true
-			client.clientID = env.ClientID
-			client.clientType = env.ClientType
-			client.mu.Unlock()
 			d.sendServerInfo(client)
 		case protocol.EnvelopePing:
 			pong, _ := json.Marshal(protocol.Envelope{
@@ -491,6 +519,9 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 			}
 			var sm protocol.SessionMessage
 			if err := json.Unmarshal(env.Payload, &sm); err != nil {
+				continue
+			}
+			if d.rejectInbound(client, sm) {
 				continue
 			}
 			go d.handleSessionRPC(ctx, client, sm)
@@ -552,6 +583,10 @@ func (c *wsClient) close() {
 func (d *Daemon) sendServerInfo(client *wsClient) {
 	host, _ := os.Hostname()
 	cfg := d.cfgMgr.Config()
+	client.mu.Lock()
+	principalID := client.principalID
+	perms := client.perms.list()
+	client.mu.Unlock()
 	payload, _ := json.Marshal(protocol.ServerInfoPayload{
 		Status:       "server_info",
 		ServerID:     d.cfgMgr.ServerID(),
@@ -575,6 +610,8 @@ func (d *Daemon) sendServerInfo(client *wsClient) {
 			RelayE2EE:          true,
 			MCPTools:           true,
 		},
+		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
+		IssuedCredential: client.takeIssuedCredential(),
 	})
 	env, _ := json.Marshal(protocol.Envelope{
 		Type:    protocol.EnvelopeStatus,
@@ -634,6 +671,9 @@ func (d *Daemon) broadcastSessionEvent(eventType string, data any) {
 	}
 	d.mu.RUnlock()
 	for _, c := range list {
+		if !c.permissions().allowsOutbound(eventType) {
+			continue
+		}
 		c.enqueue(websocket.MessageText, envBytes)
 	}
 }
@@ -746,6 +786,9 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 }
 
 func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) {
+	if d.handleAccessSessionRPC(client, sm) {
+		return
+	}
 	switch sm.Type {
 	// --- Projects ---
 	case protocol.MsgProjectListReq:

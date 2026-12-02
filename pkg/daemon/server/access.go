@@ -1,0 +1,470 @@
+//go:build !js
+
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/google/uuid"
+	"github.com/yldm/kaji/pkg/daemon/config"
+	"github.com/yldm/kaji/pkg/daemon/store"
+	"github.com/yldm/kaji/pkg/protocol"
+	"github.com/yldm/kaji/pkg/relay"
+)
+
+// Session admission and access management (principals, device credentials, pairing invitations), following Paseo's docs/permissions.md and session-admission-auth.ts.
+
+const (
+	invitationTokenPrefix = "kji_inv_"
+	deviceTokenPrefix     = "kji_dev_"
+
+	defaultInvitationTTL = 15 * time.Minute
+	maxInvitationTTL     = 7 * 24 * time.Hour
+)
+
+var (
+	errPasswordRequired  = errors.New("password required")
+	errIncorrectPassword = errors.New("invalid authentication token")
+	errUnknownDevice     = errors.New("device credential is unknown or revoked")
+)
+
+// connMeta describes how a socket reached the daemon.
+type connMeta struct {
+	transport  string // "local", "direct", or "relay"
+	remoteAddr string
+}
+
+// admission is the authority resolved for a hello.
+type admission struct {
+	principalID   string
+	principalName string
+	permissions   []protocol.DaemonPermission
+	issued        string
+}
+
+func ownerAdmission() admission {
+	return admission{principalID: protocol.OwnerPrincipalID, permissions: protocol.AllDaemonPermissions}
+}
+
+func randomToken(prefix string) (string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return prefix + base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
+// admit resolves the authority for a hello token. Order: local credential (owner), pairing invitation (redeemed into a new principal), device credential (that principal's grants), then the daemon password. Without a configured password any other token, or none, is admitted as owner, as in Paseo.
+func (d *Daemon) admit(token string, clientType protocol.ClientType) (admission, error) {
+	token = strings.TrimSpace(token)
+	if token != "" && config.MatchesLocalCredential(d.localCredential, token) {
+		return ownerAdmission(), nil
+	}
+	if strings.HasPrefix(token, invitationTokenPrefix) {
+		return d.redeemInvitation(token, clientType)
+	}
+	if strings.HasPrefix(token, deviceTokenPrefix) {
+		p, ok, err := d.store.PrincipalForCredential(token)
+		if err != nil {
+			return admission{}, err
+		}
+		if ok {
+			now := time.Now().UTC()
+			p.LastSeenAt = &now
+			_ = d.store.SavePrincipal(p)
+			return admission{principalID: p.ID, principalName: p.Name, permissions: protocol.NormalizePermissions(p.Permissions)}, nil
+		}
+		// A device credential that no longer resolves was revoked: never fall back to the passwordless owner admission, or an auto-reconnecting revoked device would come back with full authority.
+		return admission{}, errUnknownDevice
+	}
+	if !d.cfgMgr.PasswordConfigured() {
+		return ownerAdmission(), nil
+	}
+	if token == "" {
+		return admission{}, errPasswordRequired
+	}
+	if d.cfgMgr.VerifyPassword(token) {
+		return ownerAdmission(), nil
+	}
+	return admission{}, errIncorrectPassword
+}
+
+// admitHello admits a hello and records the resolved authority on the socket. Principal-bound tokens are resolved and applied under accessMu, so a concurrent grant update or revocation either sees the new session or is seen by it; password and local-credential hellos skip the lock so bcrypt never serializes them.
+func (d *Daemon) admitHello(client *wsClient, env protocol.Envelope) error {
+	token := strings.TrimSpace(env.AuthToken)
+	if strings.HasPrefix(token, invitationTokenPrefix) || strings.HasPrefix(token, deviceTokenPrefix) {
+		d.accessMu.Lock()
+		defer d.accessMu.Unlock()
+	}
+	adm, err := d.admit(token, env.ClientType)
+	if err != nil {
+		return err
+	}
+	client.applyAdmission(adm, env)
+	return nil
+}
+
+func (d *Daemon) redeemInvitation(token string, clientType protocol.ClientType) (admission, error) {
+	credential, err := randomToken(deviceTokenPrefix)
+	if err != nil {
+		return admission{}, err
+	}
+	p, err := d.store.RedeemInvitation(token, protocol.AccessPrincipal{
+		ID:         "pr-" + uuid.NewString()[:8],
+		ClientType: clientType,
+	}, credential, time.Now().UTC())
+	if errors.Is(err, store.ErrInvitationUnavailable) {
+		return admission{}, err
+	}
+	if err != nil {
+		return admission{}, fmt.Errorf("redeem invitation: %w", err)
+	}
+	return admission{principalID: p.ID, principalName: p.Name, permissions: p.Permissions, issued: credential}, nil
+}
+
+// applyAdmission records the resolved authority on the socket.
+func (c *wsClient) applyAdmission(adm admission, env protocol.Envelope) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.authenticated = true
+	c.clientID = env.ClientID
+	c.clientType = env.ClientType
+	c.appVersion = env.AppVersion
+	c.principalID = adm.principalID
+	c.principalName = adm.principalName
+	c.perms = newSessionPermissions(adm.permissions)
+	c.issuedCredential = adm.issued
+}
+
+func (c *wsClient) permissions() sessionPermissions {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.authenticated {
+		return nil
+	}
+	return c.perms
+}
+
+// takeIssuedCredential returns the credential minted for this hello once, then forgets it.
+func (c *wsClient) takeIssuedCredential() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	v := c.issuedCredential
+	c.issuedCredential = ""
+	return v
+}
+
+// binaryFrameAllowed gates terminal input and file transfer frames: input, resize, and uploads need workspace.write; downloads need workspace.read.
+func binaryFrameAllowed(perms sessionPermissions, raw []byte) bool {
+	if len(raw) == 0 || perms == nil {
+		return false
+	}
+	if op := protocol.FileTransferOpcode(raw[0]); op >= protocol.FileOpBegin && op <= protocol.FileOpError {
+		if op == protocol.FileOpBegin {
+			if frame, err := protocol.DecodeFileTransferFrame(raw); err == nil {
+				var meta protocol.FileBeginMeta
+				if json.Unmarshal(frame.Payload, &meta) == nil && meta.Direction == "download" {
+					return perms.has(protocol.PermWorkspaceRead)
+				}
+			}
+		}
+		return perms.has(protocol.PermWorkspaceWrite)
+	}
+	return perms.has(protocol.PermWorkspaceWrite)
+}
+
+// rejectInbound replies with a permission error when the session may not run msgType.
+func (d *Daemon) rejectInbound(client *wsClient, sm protocol.SessionMessage) bool {
+	perms := client.permissions()
+	if perms.allowsInbound(sm.Type) {
+		return false
+	}
+	names := make([]string, 0, len(requiredForInbound(sm.Type)))
+	for _, p := range requiredForInbound(sm.Type) {
+		names = append(names, string(p))
+	}
+	d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("permission denied: %s requires %s", sm.Type, strings.Join(names, " or ")))
+	return true
+}
+
+func (d *Daemon) handleAccessSessionRPC(client *wsClient, sm protocol.SessionMessage) bool {
+	switch sm.Type {
+	case protocol.MsgDaemonClientsListReq:
+		d.sendSessionReply(client, protocol.MsgDaemonClientsListResp, sm.RequestID, d.connectedClients(client), nil)
+
+	case protocol.MsgAccessPrincipalsListReq:
+		list, err := d.listPrincipals()
+		d.sendSessionReply(client, protocol.MsgAccessPrincipalsListResp, sm.RequestID, list, err)
+
+	case protocol.MsgAccessPrincipalUpdateReq:
+		var req protocol.UpdatePrincipalRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgAccessPrincipalUpdateResp, sm.RequestID, nil, err)
+			return true
+		}
+		p, err := d.updatePrincipal(client, req)
+		d.sendSessionReply(client, protocol.MsgAccessPrincipalUpdateResp, sm.RequestID, p, err)
+
+	case protocol.MsgAccessPrincipalRevokeReq:
+		var req protocol.AccessIDRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		d.accessMu.Lock()
+		ok, err := d.store.RevokePrincipal(req.ID)
+		if err == nil && !ok {
+			err = errors.New("principal not found")
+		}
+		if err == nil {
+			d.closePrincipalSessions(req.ID, "credential revoked")
+		}
+		d.accessMu.Unlock()
+		d.sendSessionReply(client, protocol.MsgAccessPrincipalRevokeResp, sm.RequestID, map[string]bool{"revoked": err == nil}, err)
+
+	case protocol.MsgAccessInvitesListReq:
+		list, err := d.store.ListInvitations(time.Now().UTC())
+		d.sendSessionReply(client, protocol.MsgAccessInvitesListResp, sm.RequestID, list, err)
+
+	case protocol.MsgAccessInviteCreateReq:
+		var req protocol.CreateInvitationRequest
+		if len(sm.Data) > 0 {
+			if err := json.Unmarshal(sm.Data, &req); err != nil {
+				d.sendSessionReply(client, protocol.MsgAccessInviteCreateResp, sm.RequestID, nil, err)
+				return true
+			}
+		}
+		res, err := d.createInvitation(client, req)
+		d.sendSessionReply(client, protocol.MsgAccessInviteCreateResp, sm.RequestID, res, err)
+
+	case protocol.MsgAccessInviteRevokeReq:
+		var req protocol.AccessIDRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		ok, err := d.store.RevokeInvitation(req.ID)
+		if err == nil && !ok {
+			err = errors.New("invitation not found")
+		}
+		d.sendSessionReply(client, protocol.MsgAccessInviteRevokeResp, sm.RequestID, map[string]bool{"revoked": err == nil}, err)
+
+	default:
+		return false
+	}
+	return true
+}
+
+// CreateInvitation issues a pairing invitation on behalf of the daemon owner (used by the CLI and tests).
+func (d *Daemon) CreateInvitation(req protocol.CreateInvitationRequest) (protocol.CreateInvitationResponse, error) {
+	return d.issueInvitation(newSessionPermissions(protocol.AllDaemonPermissions), protocol.OwnerPrincipalID, req)
+}
+
+func (d *Daemon) createInvitation(client *wsClient, req protocol.CreateInvitationRequest) (protocol.CreateInvitationResponse, error) {
+	client.mu.Lock()
+	issuer := client.principalID
+	client.mu.Unlock()
+	return d.issueInvitation(client.permissions(), issuer, req)
+}
+
+func (d *Daemon) issueInvitation(issuerPerms sessionPermissions, issuer string, req protocol.CreateInvitationRequest) (protocol.CreateInvitationResponse, error) {
+	perms, err := protocol.ParseDaemonPermissions(permissionStrings(req.Permissions))
+	if err != nil {
+		return protocol.CreateInvitationResponse{}, err
+	}
+	if len(perms) == 0 {
+		preset := req.Preset
+		if preset == "" {
+			preset = protocol.PresetOperator
+		}
+		if perms, err = protocol.PresetPermissions(preset); err != nil {
+			return protocol.CreateInvitationResponse{}, err
+		}
+	}
+	if !issuerPerms.covers(perms) {
+		return protocol.CreateInvitationResponse{}, errors.New("cannot grant permissions this session does not hold")
+	}
+	ttl := time.Duration(req.TTLSeconds) * time.Second
+	if ttl <= 0 {
+		ttl = defaultInvitationTTL
+	}
+	if ttl > maxInvitationTTL {
+		ttl = maxInvitationTTL
+	}
+	token, err := randomToken(invitationTokenPrefix)
+	if err != nil {
+		return protocol.CreateInvitationResponse{}, err
+	}
+	now := time.Now().UTC()
+	inv := protocol.PairingInvitation{
+		ID:          "inv-" + uuid.NewString()[:8],
+		Label:       strings.TrimSpace(req.Label),
+		Permissions: perms,
+		CreatedAt:   now,
+		ExpiresAt:   now.Add(ttl),
+		CreatedBy:   issuer,
+	}
+	if err := d.store.CreateInvitation(inv, token); err != nil {
+		return protocol.CreateInvitationResponse{}, err
+	}
+	offer := d.cfgMgr.PairingOffer(d.listenAddr)
+	offer.AuthToken = token
+	link, _ := relay.EncodePairingURL(offer)
+	return protocol.CreateInvitationResponse{Invitation: inv, Offer: offer, Link: link}, nil
+}
+
+func permissionStrings(perms []protocol.DaemonPermission) []string {
+	out := make([]string, len(perms))
+	for i, p := range perms {
+		out[i] = string(p)
+	}
+	return out
+}
+
+func (d *Daemon) updatePrincipal(client *wsClient, req protocol.UpdatePrincipalRequest) (protocol.AccessPrincipal, error) {
+	perms, err := protocol.ParseDaemonPermissions(permissionStrings(req.Permissions))
+	if err != nil {
+		return protocol.AccessPrincipal{}, err
+	}
+	if !client.permissions().covers(perms) {
+		return protocol.AccessPrincipal{}, errors.New("cannot grant permissions this session does not hold")
+	}
+	d.accessMu.Lock()
+	defer d.accessMu.Unlock()
+	p, ok, err := d.store.GetPrincipal(req.PrincipalID)
+	if err != nil {
+		return p, err
+	}
+	if !ok {
+		return p, errors.New("principal not found")
+	}
+	p.Permissions = perms
+	if name := strings.TrimSpace(req.Name); name != "" {
+		p.Name = name
+	}
+	if err := d.store.SavePrincipal(p); err != nil {
+		return p, err
+	}
+	// Live sessions narrow (or widen) to the new grants immediately.
+	for _, c := range d.sessionsForPrincipal(p.ID) {
+		c.mu.Lock()
+		c.perms = newSessionPermissions(perms)
+		c.principalName = p.Name
+		c.mu.Unlock()
+	}
+	p.Online = len(d.sessionsForPrincipal(p.ID)) > 0
+	return p, nil
+}
+
+func (d *Daemon) listPrincipals() ([]protocol.AccessPrincipal, error) {
+	list, err := d.store.ListPrincipals()
+	if err != nil {
+		return nil, err
+	}
+	online := map[string]bool{}
+	d.mu.RLock()
+	for _, c := range d.clients {
+		c.mu.Lock()
+		if c.authenticated {
+			online[c.principalID] = true
+		}
+		c.mu.Unlock()
+	}
+	d.mu.RUnlock()
+	for i := range list {
+		list[i].Online = online[list[i].ID]
+	}
+	return list, nil
+}
+
+func (d *Daemon) sessionsForPrincipal(id string) []*wsClient {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	var out []*wsClient
+	for _, c := range d.clients {
+		c.mu.Lock()
+		match := c.authenticated && c.principalID == id
+		c.mu.Unlock()
+		if match {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// closePrincipalSessions disconnects every live socket of a revoked principal.
+func (d *Daemon) closePrincipalSessions(id, reason string) {
+	for _, c := range d.sessionsForPrincipal(id) {
+		c.mu.Lock()
+		c.authenticated = false
+		c.perms = nil
+		c.mu.Unlock()
+		_ = c.transport.Close(websocket.StatusPolicyViolation, reason)
+	}
+}
+
+func (d *Daemon) connectedClients(current *wsClient) []protocol.ConnectedClient {
+	d.mu.RLock()
+	list := make([]*wsClient, 0, len(d.clients))
+	for _, c := range d.clients {
+		list = append(list, c)
+	}
+	d.mu.RUnlock()
+	out := make([]protocol.ConnectedClient, 0, len(list))
+	for _, c := range list {
+		c.mu.Lock()
+		if c.authenticated {
+			out = append(out, protocol.ConnectedClient{
+				SessionID:        c.id,
+				ClientID:         c.clientID,
+				ClientType:       c.clientType,
+				AppVersion:       c.appVersion,
+				PrincipalID:      c.principalID,
+				PrincipalName:    c.principalName,
+				Transport:        c.meta.transport,
+				RemoteAddr:       c.meta.remoteAddr,
+				Permissions:      c.perms.list(),
+				ConnectedAt:      c.connectedAt,
+				IsCurrentSession: c == current,
+			})
+		}
+		c.mu.Unlock()
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ConnectedAt.Before(out[j].ConnectedAt) })
+	return out
+}
+
+// connMetaFor classifies a socket: loopback peers are "local", others "direct"; E2EE relay sockets are "relay".
+func connMetaFor(remoteAddr string, relayed bool) connMeta {
+	m := connMeta{transport: "direct", remoteAddr: remoteAddr}
+	if relayed {
+		m.transport = "relay"
+		return m
+	}
+	host := remoteAddr
+	if i := strings.LastIndex(host, ":"); i != -1 {
+		host = host[:i]
+	}
+	if isLoopbackAlias(host) {
+		m.transport = "local"
+	}
+	return m
+}
+
+// helloRejection builds the status frame sent before closing a rejected hello.
+func helloRejection(err error) []byte {
+	payload, _ := json.Marshal(map[string]string{"status": "hello.rejected", "error": err.Error()})
+	env, _ := json.Marshal(protocol.Envelope{Type: protocol.EnvelopeStatus, Payload: payload})
+	return env
+}
+
+// writeAndClose sends a final frame (best effort) and closes the transport.
+func writeAndClose(ctx context.Context, t relay.Transport, frame []byte, reason string) {
+	wctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	_ = t.Write(wctx, websocket.MessageText, frame)
+	cancel()
+	_ = t.Close(websocket.StatusPolicyViolation, reason)
+}

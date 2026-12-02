@@ -79,6 +79,10 @@ type ServerInfoPayload struct {
 	Generation   int64          `json:"generation"`
 	Features     ServerFeatures `json:"features"`
 	RelayEnabled bool           `json:"relayEnabled,omitempty"`
+	// Access describes the authority granted to this session (a pointer keeps the payload comparable for reactive signals).
+	Access *SessionAccess `json:"access,omitempty"`
+	// IssuedCredential is set once, when the hello redeemed a pairing invitation: the client stores it and sends it as its auth token from then on.
+	IssuedCredential string `json:"issuedCredential,omitempty"`
 }
 
 // MaxOutboundBufferBytes is the per-socket outbound high-water mark (8 MiB).
