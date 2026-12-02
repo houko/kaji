@@ -65,6 +65,8 @@ var Parameters = map[string][]string{
 	"GitCommitFiles":           {"count"},
 	"WorkspaceUntrustedBanner": {"number", "repository"},
 	"GitForgeIssuesTitle":      {"forge"},
+	"FileSaveConflict":         {"path"},
+	"ExplorerDuplicated":       {"path"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -94,6 +96,8 @@ type Translation struct {
 	GitCommitFiles           func(count int) string
 	WorkspaceUntrustedBanner func(number string, repository string) string
 	GitForgeIssuesTitle      func(forge string) string
+	FileSaveConflict         func(path string) string
+	ExplorerDuplicated       func(path string) string
 }
 
 var supplied = map[string]Translation{}
@@ -691,6 +695,21 @@ const (
 	textMetadataInstructionsHint
 	textMetadataInstructionsPlaceholder
 	textMetadataSaveError
+	textFileChangedOnDisk
+	textFileDeletedOnDisk
+	textFileConflictDescription
+	textFilePreservedDescription
+	textFileOverwrite
+	textFileReload
+	textEditorViewPreview
+	textEditorViewSource
+	textEditorRevealInFiles
+	textEditorBinaryFile
+	textEditorWebPreviewUnavailable
+	textExplorerNewFolder
+	textExplorerDuplicate
+	textExplorerFilterFiles
+	textExplorerNoMatches
 	numTexts
 )
 
@@ -1288,6 +1307,21 @@ var keyOfText = [numTexts]string{
 	"metadataInstructionsHint",
 	"metadataInstructionsPlaceholder",
 	"metadataSaveError",
+	"fileChangedOnDisk",
+	"fileDeletedOnDisk",
+	"fileConflictDescription",
+	"filePreservedDescription",
+	"fileOverwrite",
+	"fileReload",
+	"editorViewPreview",
+	"editorViewSource",
+	"editorRevealInFiles",
+	"editorBinaryFile",
+	"editorWebPreviewUnavailable",
+	"explorerNewFolder",
+	"explorerDuplicate",
+	"explorerFilterFiles",
+	"explorerNoMatches",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1882,7 +1916,22 @@ var textsEn = i18n.NewTexts(""+
 	"Instructions"+
 	"Applied to all generated metadata on this host"+
 	"Example: Write in Simplified Chinese. Keep phrasing consistent across titles and commits."+
-	"Unable to update metadata generation",
+	"Unable to update metadata generation"+
+	"Changed on disk"+
+	"File deleted on disk"+
+	"The local buffer was preserved. Choose which version to keep."+
+	"The open copy is preserved."+
+	"Overwrite"+
+	"Reload"+
+	"Preview"+
+	"Source"+
+	"Reveal in files"+
+	"This file is binary and cannot be shown."+
+	"Web preview is not available on this device."+
+	"New folder"+
+	"Duplicate"+
+	"Filter files..."+
+	"No matching files",
 	[]uint16{
 		4,
 		7,
@@ -2475,6 +2524,21 @@ var textsEn = i18n.NewTexts(""+
 		46,
 		89,
 		36,
+		15,
+		20,
+		61,
+		27,
+		9,
+		6,
+		7,
+		6,
+		15,
+		40,
+		44,
+		10,
+		9,
+		15,
+		17,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -3069,7 +3133,22 @@ var textsJa = i18n.NewTexts(""+
 	"指示"+
 	"このホストで生成されるすべてのメタデータに適用されます"+
 	"例：日本語で書く。タイトルとコミットの表現をそろえる。"+
-	"メタデータ生成の設定を更新できません",
+	"メタデータ生成の設定を更新できません"+
+	"ディスク上で変更されました"+
+	"ファイルはディスク上から削除されました"+
+	"ローカルの内容は保持されています。残すバージョンを選択してください。"+
+	"開いているコピーは保持されています。"+
+	"上書き"+
+	"再読み込み"+
+	"プレビュー"+
+	"ソース"+
+	"ファイルで表示"+
+	"バイナリファイルのため表示できません。"+
+	"このデバイスでは Web プレビューを利用できません。"+
+	"新規フォルダ"+
+	"複製"+
+	"ファイルを絞り込み..."+
+	"一致するファイルはありません",
 	[]uint16{
 		4,
 		9,
@@ -3662,6 +3741,21 @@ var textsJa = i18n.NewTexts(""+
 		81,
 		81,
 		54,
+		39,
+		57,
+		102,
+		54,
+		9,
+		15,
+		15,
+		9,
+		21,
+		57,
+		71,
+		18,
+		6,
+		30,
+		42,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -4256,7 +4350,22 @@ var textsZhHans = i18n.NewTexts(""+
 	"指令"+
 	"应用于此主机上生成的所有元数据"+
 	"示例：使用简体中文。标题和提交说明的措辞保持一致。"+
-	"无法更新元数据生成设置",
+	"无法更新元数据生成设置"+
+	"磁盘上的文件已更改"+
+	"文件已从磁盘删除"+
+	"本地内容已保留。请选择要保留的版本。"+
+	"打开的副本已保留。"+
+	"覆盖"+
+	"重新加载"+
+	"预览"+
+	"源码"+
+	"在文件中显示"+
+	"这是二进制文件，无法显示。"+
+	"此设备不支持网页预览。"+
+	"新建文件夹"+
+	"创建副本"+
+	"筛选文件..."+
+	"没有匹配的文件",
 	[]uint16{
 		4,
 		12,
@@ -4849,6 +4958,21 @@ var textsZhHans = i18n.NewTexts(""+
 		45,
 		75,
 		33,
+		27,
+		24,
+		54,
+		27,
+		6,
+		12,
+		6,
+		6,
+		18,
+		39,
+		33,
+		15,
+		12,
+		15,
+		21,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -4969,6 +5093,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.GitForgeIssuesTitle != nil {
 		s.GitForgeIssuesTitle = t.GitForgeIssuesTitle
+	}
+	if t.FileSaveConflict != nil {
+		s.FileSaveConflict = t.FileSaveConflict
+	}
+	if t.ExplorerDuplicated != nil {
+		s.ExplorerDuplicated = t.ExplorerDuplicated
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -9777,3 +9907,160 @@ func MetadataSaveError(cx *core.Scope) string { return For(cx).MetadataSaveError
 
 // MetadataSaveError is the package's MetadataSaveError in the language of msgs.
 func (msgs Messages) MetadataSaveError() string { return msgs.text(textMetadataSaveError) }
+
+// FileChangedOnDisk says "Changed on disk"
+// in the language the app shows under cx.
+func FileChangedOnDisk(cx *core.Scope) string { return For(cx).FileChangedOnDisk() }
+
+// FileChangedOnDisk is the package's FileChangedOnDisk in the language of msgs.
+func (msgs Messages) FileChangedOnDisk() string { return msgs.text(textFileChangedOnDisk) }
+
+// FileDeletedOnDisk says "File deleted on disk"
+// in the language the app shows under cx.
+func FileDeletedOnDisk(cx *core.Scope) string { return For(cx).FileDeletedOnDisk() }
+
+// FileDeletedOnDisk is the package's FileDeletedOnDisk in the language of msgs.
+func (msgs Messages) FileDeletedOnDisk() string { return msgs.text(textFileDeletedOnDisk) }
+
+// FileConflictDescription says "The local buffer was preserved. Choose which version to keep."
+// in the language the app shows under cx.
+func FileConflictDescription(cx *core.Scope) string { return For(cx).FileConflictDescription() }
+
+// FileConflictDescription is the package's FileConflictDescription in the language of msgs.
+func (msgs Messages) FileConflictDescription() string { return msgs.text(textFileConflictDescription) }
+
+// FilePreservedDescription says "The open copy is preserved."
+// in the language the app shows under cx.
+func FilePreservedDescription(cx *core.Scope) string { return For(cx).FilePreservedDescription() }
+
+// FilePreservedDescription is the package's FilePreservedDescription in the language of msgs.
+func (msgs Messages) FilePreservedDescription() string {
+	return msgs.text(textFilePreservedDescription)
+}
+
+// FileOverwrite says "Overwrite"
+// in the language the app shows under cx.
+func FileOverwrite(cx *core.Scope) string { return For(cx).FileOverwrite() }
+
+// FileOverwrite is the package's FileOverwrite in the language of msgs.
+func (msgs Messages) FileOverwrite() string { return msgs.text(textFileOverwrite) }
+
+// FileReload says "Reload"
+// in the language the app shows under cx.
+func FileReload(cx *core.Scope) string { return For(cx).FileReload() }
+
+// FileReload is the package's FileReload in the language of msgs.
+func (msgs Messages) FileReload() string { return msgs.text(textFileReload) }
+
+// FileSaveConflict says "{path} changed on disk. Reload it or overwrite it."
+// in the language the app shows under cx.
+func FileSaveConflict(cx *core.Scope, path string) string { return For(cx).FileSaveConflict(path) }
+
+// FileSaveConflict is the package's FileSaveConflict in the language of msgs.
+func (msgs Messages) FileSaveConflict(path string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.FileSaveConflict(path))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].FileSaveConflict; f != nil {
+			return f(path)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(path) + " changed on disk. Reload it or overwrite it."
+		case "ja":
+			return path + " はディスク上で変更されました。再読み込みするか上書きしてください。"
+		case "zh-Hans":
+			return path + " 已在磁盘上更改，请重新加载或覆盖。"
+		}
+	}
+}
+
+// EditorViewPreview says "Preview"
+// in the language the app shows under cx.
+func EditorViewPreview(cx *core.Scope) string { return For(cx).EditorViewPreview() }
+
+// EditorViewPreview is the package's EditorViewPreview in the language of msgs.
+func (msgs Messages) EditorViewPreview() string { return msgs.text(textEditorViewPreview) }
+
+// EditorViewSource says "Source"
+// in the language the app shows under cx.
+func EditorViewSource(cx *core.Scope) string { return For(cx).EditorViewSource() }
+
+// EditorViewSource is the package's EditorViewSource in the language of msgs.
+func (msgs Messages) EditorViewSource() string { return msgs.text(textEditorViewSource) }
+
+// EditorRevealInFiles says "Reveal in files"
+// in the language the app shows under cx.
+func EditorRevealInFiles(cx *core.Scope) string { return For(cx).EditorRevealInFiles() }
+
+// EditorRevealInFiles is the package's EditorRevealInFiles in the language of msgs.
+func (msgs Messages) EditorRevealInFiles() string { return msgs.text(textEditorRevealInFiles) }
+
+// EditorBinaryFile says "This file is binary and cannot be shown."
+// in the language the app shows under cx.
+func EditorBinaryFile(cx *core.Scope) string { return For(cx).EditorBinaryFile() }
+
+// EditorBinaryFile is the package's EditorBinaryFile in the language of msgs.
+func (msgs Messages) EditorBinaryFile() string { return msgs.text(textEditorBinaryFile) }
+
+// EditorWebPreviewUnavailable says "Web preview is not available on this device."
+// in the language the app shows under cx.
+func EditorWebPreviewUnavailable(cx *core.Scope) string { return For(cx).EditorWebPreviewUnavailable() }
+
+// EditorWebPreviewUnavailable is the package's EditorWebPreviewUnavailable in the language of msgs.
+func (msgs Messages) EditorWebPreviewUnavailable() string {
+	return msgs.text(textEditorWebPreviewUnavailable)
+}
+
+// ExplorerNewFolder says "New folder"
+// in the language the app shows under cx.
+func ExplorerNewFolder(cx *core.Scope) string { return For(cx).ExplorerNewFolder() }
+
+// ExplorerNewFolder is the package's ExplorerNewFolder in the language of msgs.
+func (msgs Messages) ExplorerNewFolder() string { return msgs.text(textExplorerNewFolder) }
+
+// ExplorerDuplicate says "Duplicate"
+// in the language the app shows under cx.
+func ExplorerDuplicate(cx *core.Scope) string { return For(cx).ExplorerDuplicate() }
+
+// ExplorerDuplicate is the package's ExplorerDuplicate in the language of msgs.
+func (msgs Messages) ExplorerDuplicate() string { return msgs.text(textExplorerDuplicate) }
+
+// ExplorerDuplicated says "Duplicated as {path}"
+// in the language the app shows under cx.
+func ExplorerDuplicated(cx *core.Scope, path string) string { return For(cx).ExplorerDuplicated(path) }
+
+// ExplorerDuplicated is the package's ExplorerDuplicated in the language of msgs.
+func (msgs Messages) ExplorerDuplicated(path string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerDuplicated(path))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ExplorerDuplicated; f != nil {
+			return f(path)
+		}
+		switch lang {
+		case "", "en":
+			return "Duplicated as " + msgs.arg(path)
+		case "ja":
+			return path + " として複製しました"
+		case "zh-Hans":
+			return "已复制为 " + path
+		}
+	}
+}
+
+// ExplorerFilterFiles says "Filter files..."
+// in the language the app shows under cx.
+func ExplorerFilterFiles(cx *core.Scope) string { return For(cx).ExplorerFilterFiles() }
+
+// ExplorerFilterFiles is the package's ExplorerFilterFiles in the language of msgs.
+func (msgs Messages) ExplorerFilterFiles() string { return msgs.text(textExplorerFilterFiles) }
+
+// ExplorerNoMatches says "No matching files"
+// in the language the app shows under cx.
+func ExplorerNoMatches(cx *core.Scope) string { return For(cx).ExplorerNoMatches() }
+
+// ExplorerNoMatches is the package's ExplorerNoMatches in the language of msgs.
+func (msgs Messages) ExplorerNoMatches() string { return msgs.text(textExplorerNoMatches) }

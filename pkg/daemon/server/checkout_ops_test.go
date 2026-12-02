@@ -156,6 +156,8 @@ func TestCheckoutDiffSubscriptionPushesUpdates(t *testing.T) {
 	if sub.SubscriptionID == "" || len(sub.Diff.Files) != 0 {
 		t.Fatalf("initial subscription = %+v", sub)
 	}
+	// Watches are installed in the background; edit only once they are live.
+	waitForCanary(t, d.watcher, absRoot(repo))
 
 	writeFile(t, repo, "app.txt", "one\ntwo\n")
 	select {
