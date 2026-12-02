@@ -1,0 +1,515 @@
+//go:build !js
+
+// Package prwatch lets agents watch pull requests for check failures, passing checks, new comments, reviews, approvals and closure, ported from Paseo's agent/change-request-watches. Watches are grouped per PR URL with a persisted status snapshot and seen-activity set; changes observed within a 30 second digest window are batched into one message per watching agent, which the agent receives after its current turn.
+package prwatch
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yldm/kaji/pkg/daemon/git"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// DefaultDigestWindow is how long changes to one PR are collected before they are delivered.
+const DefaultDigestWindow = 30 * time.Second
+
+const forgeGitHub = "github"
+
+// Deps wires the watches to the forge, the poller and the agents.
+type Deps struct {
+	HomeDir string
+	Poller  *git.ChangeRequestPoller
+	// Read fetches one snapshot. It may return a snapshot together with a *git.RateLimitError when the read used up the host's quota.
+	Read func(ctx context.Context, url string) (protocol.ChangeRequestSnapshot, error)
+	// IsActive reports whether an agent can still receive updates.
+	IsActive func(agentID string) bool
+	// Deliver sends a digest to an agent; it is queued behind the agent's current turn.
+	Deliver      func(agentID, text string) error
+	DigestWindow time.Duration
+	Logf         func(format string, args ...any)
+}
+
+type watcher struct {
+	AgentID   string    `json:"agentId"`
+	StartedAt time.Time `json:"startedAt"`
+}
+
+type group struct {
+	Forge        string                       `json:"forge"`
+	URL          string                       `json:"url"`
+	Snapshot     protocol.ChangeRequestStatus `json:"snapshot"`
+	SeenActivity []string                     `json:"seenActivity"`
+	Watchers     []watcher                    `json:"watchers"`
+}
+
+type digest struct {
+	dueAt      time.Time
+	timer      *time.Timer
+	recipients map[string][]string
+	order      []string
+}
+
+// Watches is the daemon-wide registry of PR watches.
+type Watches struct {
+	deps    Deps
+	file    string
+	mu      sync.Mutex
+	groups  map[string]*group
+	stale   map[string]bool
+	windows map[string]*digest
+	closed  bool
+}
+
+// New creates the registry; call Start to restore persisted watches.
+func New(deps Deps) *Watches {
+	if deps.DigestWindow <= 0 {
+		deps.DigestWindow = DefaultDigestWindow
+	}
+	if deps.Logf == nil {
+		deps.Logf = func(string, ...any) {}
+	}
+	return &Watches{
+		deps:    deps,
+		file:    filepath.Join(deps.HomeDir, "change-request-watches.json"),
+		groups:  make(map[string]*group),
+		stale:   make(map[string]bool),
+		windows: make(map[string]*digest),
+	}
+}
+
+// Start restores persisted watches, dropping closed PRs and agents that are gone, and resumes polling them.
+func (w *Watches) Start() error {
+	b, err := os.ReadFile(w.file)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var stored []group
+	if err := json.Unmarshal(b, &stored); err != nil {
+		return fmt.Errorf("read %s: %w", w.file, err)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	pruned := false
+	for i := range stored {
+		g := stored[i]
+		if g.Forge == "" {
+			g.Forge = forgeGitHub
+		}
+		if g.Snapshot.State != "open" {
+			pruned = true
+			continue
+		}
+		var active []watcher
+		for _, wt := range g.Watchers {
+			if w.deps.IsActive(wt.AgentID) {
+				active = append(active, wt)
+			}
+		}
+		pruned = pruned || len(active) != len(g.Watchers)
+		if len(active) == 0 {
+			continue
+		}
+		g.Watchers = active
+		w.groups[g.URL] = &g
+		w.stale[g.URL] = true
+		w.observeLocked(g.URL)
+	}
+	if pruned {
+		return w.persistLocked()
+	}
+	return nil
+}
+
+// Close stops pending digests and polling; undelivered digests are dropped as Paseo drops them on shutdown.
+func (w *Watches) Close() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.closed = true
+	for url, d := range w.windows {
+		d.timer.Stop()
+		delete(w.windows, url)
+	}
+	for url := range w.groups {
+		w.deps.Poller.Unobserve(pollKey(url), nil)
+	}
+}
+
+func pollKey(url string) string { return "watch:" + url }
+
+func (w *Watches) observeLocked(url string) {
+	if w.deps.Poller.Observed(pollKey(url)) {
+		return
+	}
+	w.deps.Poller.Observe(pollKey(url), git.ChangeRequestHost(url), 0, func(ctx context.Context) error {
+		snap, err := w.deps.Read(ctx, url)
+		if snap.State == "" {
+			w.mu.Lock()
+			if _, ok := w.groups[url]; ok {
+				w.stale[url] = true
+			}
+			w.mu.Unlock()
+			if err == nil {
+				err = errors.New("empty change request snapshot")
+			}
+			return err
+		}
+		w.apply(url, snap)
+		return err
+	})
+}
+
+// Subscribe registers agentID as a watcher of the PR at input and returns its current status. Closed and merged PRs are reported but not watched.
+func (w *Watches) Subscribe(ctx context.Context, agentID, input string) (protocol.ChangeRequestSubscription, error) {
+	if strings.TrimSpace(agentID) == "" {
+		return protocol.ChangeRequestSubscription{}, errors.New("subscribing to a change request requires an agent")
+	}
+	url, err := w.resolve(input)
+	if err != nil {
+		return protocol.ChangeRequestSubscription{}, err
+	}
+	if !w.deps.IsActive(agentID) {
+		return protocol.ChangeRequestSubscription{}, errors.New("agent is no longer active")
+	}
+	w.mu.Lock()
+	if w.closed {
+		w.mu.Unlock()
+		return protocol.ChangeRequestSubscription{}, errors.New("change request watches are closed")
+	}
+	if g, ok := w.groups[url]; ok {
+		defer w.mu.Unlock()
+		return w.addWatcherLocked(g, agentID, w.stale[url])
+	}
+	w.mu.Unlock()
+
+	snap, readErr := w.deps.Read(ctx, url)
+	if snap.State == "" {
+		if readErr == nil {
+			readErr = errors.New("empty change request snapshot")
+		}
+		return protocol.ChangeRequestSubscription{}, readErr
+	}
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return protocol.ChangeRequestSubscription{}, errors.New("change request watches are closed")
+	}
+	g, ok := w.groups[url]
+	if !ok {
+		// The first read is the baseline: activity already on the PR is not reported as new.
+		seen := make([]string, 0, len(snap.Activity))
+		for _, a := range snap.Activity {
+			seen = append(seen, a.ID)
+		}
+		g = &group{Forge: forgeGitHub, URL: url, Snapshot: snap.ChangeRequestStatus, SeenActivity: seen}
+	}
+	return w.addWatcherLocked(g, agentID, false)
+}
+
+func (w *Watches) addWatcherLocked(g *group, agentID string, stale bool) (protocol.ChangeRequestSubscription, error) {
+	res := protocol.ChangeRequestSubscription{URL: g.URL, Subscribed: g.Snapshot.State == "open", Stale: stale, ChangeRequestStatus: g.Snapshot}
+	if !res.Subscribed {
+		return res, nil
+	}
+	for _, wt := range g.Watchers {
+		if wt.AgentID == agentID {
+			return res, nil
+		}
+	}
+	prev := w.groups[g.URL]
+	g.Watchers = append(g.Watchers, watcher{AgentID: agentID, StartedAt: time.Now().UTC()})
+	w.groups[g.URL] = g
+	if err := w.persistLocked(); err != nil {
+		g.Watchers = g.Watchers[:len(g.Watchers)-1]
+		if prev == nil {
+			delete(w.groups, g.URL)
+		}
+		return protocol.ChangeRequestSubscription{}, err
+	}
+	w.observeLocked(g.URL)
+	return res, nil
+}
+
+// Unsubscribe removes agentID's watch of the PR at input and discards its unsent updates.
+func (w *Watches) Unsubscribe(agentID, input string) (protocol.ChangeRequestUnsubscription, error) {
+	url, err := w.resolve(input)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if err != nil {
+		if _, ok := w.groups[strings.TrimSpace(input)]; !ok {
+			return protocol.ChangeRequestUnsubscription{}, err
+		}
+		url = strings.TrimSpace(input)
+	}
+	removed := w.withdrawLocked(agentID, func(u string) bool { return u == url })
+	if g, ok := w.groups[url]; ok {
+		before := len(g.Watchers)
+		g.Watchers = removeWatcher(g.Watchers, agentID)
+		if len(g.Watchers) != before {
+			removed = true
+			w.dropIfEmptyLocked(g)
+			if err := w.persistLocked(); err != nil {
+				return protocol.ChangeRequestUnsubscription{}, err
+			}
+		}
+	}
+	return protocol.ChangeRequestUnsubscription{URL: url, Removed: removed}, nil
+}
+
+// Archive removes every watch and pending update of an agent that was archived or deleted.
+func (w *Watches) Archive(agentID string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return
+	}
+	w.withdrawLocked(agentID, func(string) bool { return true })
+	changed := false
+	for _, g := range w.groups {
+		before := len(g.Watchers)
+		g.Watchers = removeWatcher(g.Watchers, agentID)
+		if len(g.Watchers) != before {
+			changed = true
+			w.dropIfEmptyLocked(g)
+		}
+	}
+	if changed {
+		if err := w.persistLocked(); err != nil {
+			w.deps.Logf("prwatch: persist after archiving %s: %v", agentID, err)
+		}
+	}
+}
+
+// List returns the watches of agentID, or every watch when agentID is empty.
+func (w *Watches) List(agentID string) []protocol.ChangeRequestWatch {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var out []protocol.ChangeRequestWatch
+	for _, g := range w.groups {
+		for _, wt := range g.Watchers {
+			if agentID != "" && wt.AgentID != agentID {
+				continue
+			}
+			out = append(out, protocol.ChangeRequestWatch{
+				URL:         g.URL,
+				Description: git.DescribeChangeRequest(g.URL),
+				AgentID:     wt.AgentID,
+				StartedAt:   wt.StartedAt,
+				State:       g.Snapshot.State,
+				ChecksState: g.Snapshot.ChecksState,
+			})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].URL != out[j].URL {
+			return out[i].URL < out[j].URL
+		}
+		return out[i].AgentID < out[j].AgentID
+	})
+	return out
+}
+
+func (w *Watches) resolve(input string) (string, error) {
+	return git.ResolveGitHubChangeRequest(input)
+}
+
+func removeWatcher(list []watcher, agentID string) []watcher {
+	out := list[:0]
+	for _, wt := range list {
+		if wt.AgentID != agentID {
+			out = append(out, wt)
+		}
+	}
+	return out
+}
+
+func (w *Watches) dropIfEmptyLocked(g *group) {
+	if len(g.Watchers) > 0 {
+		return
+	}
+	delete(w.groups, g.URL)
+	delete(w.stale, g.URL)
+	w.deps.Poller.Unobserve(pollKey(g.URL), nil)
+}
+
+// withdrawLocked removes agentID from pending digests of URLs that match and reports whether any were removed.
+func (w *Watches) withdrawLocked(agentID string, matches func(string) bool) bool {
+	removed := false
+	for url, d := range w.windows {
+		if _, ok := d.recipients[agentID]; !ok || !matches(url) {
+			continue
+		}
+		delete(d.recipients, agentID)
+		removed = true
+		if len(d.recipients) == 0 {
+			d.timer.Stop()
+			delete(w.windows, url)
+		}
+	}
+	return removed
+}
+
+// describeUpdate lists what changed between the stored status and next: newly failed checks (all failures again on a new head), checks turning green, unseen activity, and closure.
+func describeUpdate(g *group, next protocol.ChangeRequestSnapshot) ([]string, []string) {
+	prev := g.Snapshot
+	failed := make(map[string]bool)
+	for _, c := range prev.Checks {
+		if c.State == "failed" {
+			failed[c.ID] = true
+		}
+	}
+	seen := make(map[string]bool, len(g.SeenActivity))
+	seenList := append([]string(nil), g.SeenActivity...)
+	for _, id := range g.SeenActivity {
+		seen[id] = true
+	}
+	var changes []string
+	for _, c := range next.Checks {
+		if c.State != "failed" || (next.HeadSha == prev.HeadSha && failed[c.ID]) {
+			continue
+		}
+		line := fmt.Sprintf("Check failed on %s: %q", next.HeadSha, c.Name)
+		if c.URL != "" {
+			line += " (" + c.URL + ")"
+		}
+		changes = append(changes, line)
+	}
+	if next.ChecksState == "passed" && (prev.ChecksState != "passed" || prev.HeadSha != next.HeadSha) {
+		changes = append(changes, fmt.Sprintf("Checks passed on %s.", next.HeadSha))
+	}
+	for _, a := range next.Activity {
+		if seen[a.ID] {
+			continue
+		}
+		msg := a.Message
+		if msg == "" {
+			msg = fmt.Sprintf("New %s: %s", a.Kind, a.URL)
+		}
+		changes = append(changes, msg)
+		seen[a.ID] = true
+		seenList = append(seenList, a.ID)
+	}
+	if next.State != "open" {
+		changes = append(changes, fmt.Sprintf("Change request %s.", next.State))
+	}
+	return changes, seenList
+}
+
+func (w *Watches) apply(url string, snap protocol.ChangeRequestSnapshot) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	g, ok := w.groups[url]
+	if !ok || w.closed {
+		return
+	}
+	w.stale[url] = false
+	changes, seen := describeUpdate(g, snap)
+	if len(changes) == 0 {
+		if !reflect.DeepEqual(g.Snapshot, snap.ChangeRequestStatus) {
+			g.Snapshot = snap.ChangeRequestStatus
+			if err := w.persistLocked(); err != nil {
+				w.deps.Logf("prwatch: persist %s: %v", url, err)
+			}
+		}
+		return
+	}
+	recipients := append([]watcher(nil), g.Watchers...)
+	g.Snapshot = snap.ChangeRequestStatus
+	g.SeenActivity = seen
+	if snap.State != "open" {
+		g.Watchers = nil
+		w.dropIfEmptyLocked(g)
+	}
+	if err := w.persistLocked(); err != nil {
+		w.deps.Logf("prwatch: persist %s: %v", url, err)
+	}
+	w.recordLocked(url, recipients, changes, time.Now())
+}
+
+func (w *Watches) recordLocked(url string, recipients []watcher, changes []string, at time.Time) {
+	d := w.windows[url]
+	if d != nil && !at.Before(d.dueAt) {
+		w.handOffLocked(url, d)
+		d = nil
+	}
+	if d == nil {
+		d = &digest{dueAt: at.Add(w.deps.DigestWindow), recipients: make(map[string][]string)}
+		pending := d
+		d.timer = time.AfterFunc(w.deps.DigestWindow, func() {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			w.handOffLocked(url, pending)
+		})
+		w.windows[url] = d
+	}
+	for _, r := range recipients {
+		if _, ok := d.recipients[r.AgentID]; !ok {
+			d.order = append(d.order, r.AgentID)
+		}
+		d.recipients[r.AgentID] = append(d.recipients[r.AgentID], changes...)
+	}
+}
+
+func (w *Watches) handOffLocked(url string, d *digest) {
+	if w.windows[url] != d {
+		return
+	}
+	delete(w.windows, url)
+	d.timer.Stop()
+	for _, agentID := range d.order {
+		events, ok := d.recipients[agentID]
+		if !ok {
+			continue
+		}
+		text := strings.Join(append([]string{"Kaji change request update for " + url}, events...), "\n")
+		go func(id, msg string) {
+			if err := w.deps.Deliver(id, msg); err != nil {
+				w.deps.Logf("prwatch: deliver update for %s to %s: %v", url, id, err)
+			}
+		}(agentID, text)
+	}
+}
+
+func (w *Watches) persistLocked() error {
+	list := make([]group, 0, len(w.groups))
+	for _, g := range w.groups {
+		if len(g.Watchers) > 0 {
+			list = append(list, *g)
+		}
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].URL < list[j].URL })
+	b, err := json.MarshalIndent(list, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(w.file), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(w.file), ".change-request-watches-*.json")
+	if err != nil {
+		return err
+	}
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		os.Remove(tmp.Name())
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	return os.Rename(tmp.Name(), w.file)
+}

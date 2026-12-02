@@ -151,6 +151,10 @@ func (d *Daemon) prepareWorktreeLifecycle(ws *protocol.Workspace, proj *protocol
 
 // startCreatedWorktreeSetup publishes the blocked state or starts the background setup of a freshly created worktree workspace.
 func (d *Daemon) startCreatedWorktreeSetup(ws protocol.Workspace) {
+	if ws.UntrustedSource != nil {
+		// A fork's PR checkout runs no setup until the user trusts it; trustWorkspace starts it then.
+		return
+	}
 	if ws.SetupBlocked {
 		d.publishSetupSnapshot(ws.ID, d.blockedSetupSnapshot(ws))
 		return
@@ -344,6 +348,9 @@ func (d *Daemon) runWorkspaceSetupRequest(workspaceID string) (protocol.Workspac
 	}
 	if _, statErr := os.Stat(ws.Cwd); statErr != nil {
 		return resp, fmt.Errorf("workspace directory is missing: %s", ws.Cwd)
+	}
+	if err := d.assertWorkspaceAutomationAllowed(ws.ID, ws.Cwd); err != nil {
+		return resp, err
 	}
 	if ws.SetupBlocked {
 		if err := d.allowWorkspaceSetup(&ws); err != nil {

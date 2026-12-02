@@ -79,6 +79,8 @@ type Workspace struct {
 	SetupBlocked bool `json:"setupBlocked,omitempty"`
 	// AutoArchivedPRURL remembers the merged PR that auto-archived this workspace, so an unarchived workspace is not archived again for it.
 	AutoArchivedPRURL string `json:"autoArchivedPrUrl,omitempty"`
+	// UntrustedSource is set for checkouts of a fork's pull request; setup hooks and scripts are blocked until the user trusts the workspace.
+	UntrustedSource *UntrustedWorkspaceSource `json:"untrustedSource,omitempty"`
 }
 
 // CheckoutStatus summarizes git state and forge PR status for a directory.

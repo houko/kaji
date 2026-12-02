@@ -208,6 +208,7 @@ func newDaemonCmd() *cobra.Command {
 func newRunCmd() *cobra.Command {
 	var provider, model, mode, cwd, worktree, idempotencyKey string
 	var wait, newWorkspace bool
+	var prNumber int
 	cmd := &cobra.Command{
 		Use:   "run <prompt>",
 		Short: "Create and run an agent on a workspace or new worktree",
@@ -242,7 +243,7 @@ func newRunCmd() *cobra.Command {
 			defer cl.Close()
 
 			// From inside an agent (or a workspace terminal), run creates a subagent in the same workspace instead of minting a new one.
-			if !newWorkspace && worktree == "" {
+			if !newWorkspace && worktree == "" && prNumber == 0 {
 				if target, ok := resolveRunTarget(ctx, cl); ok {
 					// An explicit --cwd wins; otherwise the daemon uses the caller's or the workspace's directory.
 					agentCwd := ""
@@ -268,7 +269,7 @@ func newRunCmd() *cobra.Command {
 				}
 			}
 
-			wsResp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+			wsReq := protocol.CreateWorkspaceRequest{
 				Cwd:            cwd,
 				CreateWorktree: worktree != "",
 				BranchName:     worktree,
@@ -280,7 +281,14 @@ func newRunCmd() *cobra.Command {
 				InitialPrompt:  prompt,
 				IdempotencyKey: idempotencyKey,
 				Subscribe:      idempotencyKey != "",
-			})
+			}
+			if prNumber > 0 {
+				// Run the agent in a worktree checked out from the pull request.
+				wsReq.CreateWorktree = true
+				wsReq.WorktreeAction = protocol.WorktreeActionCheckout
+				wsReq.CheckoutSource = &protocol.ChangeRequestCheckoutSource{Kind: "change_request", Forge: "github", Number: prNumber}
+			}
+			wsResp, err := cl.CreateWorkspace(ctx, wsReq)
 			if err != nil {
 				return err
 			}
@@ -307,6 +315,7 @@ func newRunCmd() *cobra.Command {
 	cmd.Flags().StringVar(&mode, "mode", "default", "Execution mode (default, plan, full-access)")
 	cmd.Flags().StringVar(&cwd, "cwd", "", "Working directory")
 	cmd.Flags().StringVar(&worktree, "worktree", "", "Create a git worktree on this branch")
+	cmd.Flags().IntVar(&prNumber, "pr-number", 0, "Run in a worktree checked out from this pull request")
 	cmd.Flags().BoolVar(&wait, "wait", false, "Stream output and wait for turn completion")
 	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "Make the run safe to retry: rerunning with the same key returns the first result instead of creating again")
 	cmd.Flags().BoolVar(&newWorkspace, "new-workspace", false, "Always create a new workspace, even when run from inside an agent or workspace terminal")

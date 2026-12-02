@@ -48,6 +48,7 @@ func registerExtendedCommands(root *cobra.Command) {
 		newSSHTunnelCmd(),
 		newPTYWorkerCmd(),
 		newCheckoutCmd(),
+		newPRCmd(),
 	)
 }
 
@@ -657,7 +658,8 @@ func newUsageCmd() *cobra.Command {
 
 func newWorktreeCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "worktree", Short: "Manage git worktrees"}
-	var cwd, branch, base string
+	var cwd, branch, base, mode, newBranch string
+	var prNumber int
 	var force bool
 
 	lsCmd := &cobra.Command{
@@ -691,28 +693,70 @@ func newWorktreeCmd() *cobra.Command {
 	createCmd := &cobra.Command{
 		Use:   "create",
 		Short: "Create a new git worktree (honoring .worktreeinclude)",
+		Long:  "Create a git worktree. Without --mode, --branch is created off --base (or reused when it exists). --mode branch-off creates --new-branch off --base (or off --pr-number's head); --mode checkout-branch checks out --branch, fetching it from its remote when it only exists there; --mode checkout-pr checks out pull request --pr-number, forks included.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cwd == "" {
 				cwd, _ = os.Getwd()
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			req, err := worktreeCreateRequest(cwd, mode, branch, newBranch, base, prNumber)
+			if err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 			defer cancel()
 			cl, err := dialClient(ctx, client.EventHandlers{})
 			if err != nil {
 				return err
 			}
 			defer cl.Close()
-			p, err := cl.CreateWorktree(ctx, cwd, branch, base, "")
+			res, err := cl.CreateWorktreeWithOptions(ctx, req)
 			if err != nil {
 				return err
 			}
-			printOutput(map[string]string{"path": p}, func() { fmt.Println(p) })
+			printOutput(res, func() {
+				fmt.Println(res.Path)
+				if res.UntrustedSource != nil {
+					fmt.Printf("Setup hooks skipped: PR #%d comes from %s\n", res.UntrustedSource.Number, res.UntrustedSource.HeadRepository)
+				}
+			})
 			return nil
 		},
 	}
 	createCmd.Flags().StringVar(&cwd, "cwd", "", "Repository path")
-	createCmd.Flags().StringVar(&branch, "branch", "", "New or existing branch name")
+	createCmd.Flags().StringVar(&mode, "mode", "", "branch-off, checkout-branch, or checkout-pr")
+	createCmd.Flags().StringVar(&branch, "branch", "", "Branch to create (no --mode) or check out (checkout-branch)")
+	createCmd.Flags().StringVar(&newBranch, "new-branch", "", "Branch to create (branch-off)")
 	createCmd.Flags().StringVar(&base, "base", "", "Base branch")
+	createCmd.Flags().IntVar(&prNumber, "pr-number", 0, "Pull request number (checkout-pr, or branch-off from its head)")
+
+	archiveCmd := &cobra.Command{
+		Use:   "archive <name>",
+		Short: "Remove a worktree's directory and keep its branch",
+		Long:  "Archive a worktree by path, directory name, or branch. Its branch is kept; a worktree with uncommitted changes is refused unless --force. Workspaces on the worktree are archived too.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if cwd == "" {
+				cwd, _ = os.Getwd()
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			res, err := cl.ArchiveWorktree(ctx, protocol.WorktreeArchiveRequest{RepoRoot: cwd, Name: args[0], Force: force})
+			if err != nil {
+				return err
+			}
+			printOutput(res, func() {
+				fmt.Printf("Archived %s (branch %s kept)\n", res.Path, res.Branch)
+			})
+			return nil
+		},
+	}
+	archiveCmd.Flags().StringVar(&cwd, "cwd", "", "Repository path")
+	archiveCmd.Flags().BoolVar(&force, "force", false, "Archive even with uncommitted changes, discarding them")
 
 	rmCmd := &cobra.Command{
 		Use:   "rm <worktree-dir>",
@@ -739,7 +783,7 @@ func newWorktreeCmd() *cobra.Command {
 	rmCmd.Flags().StringVar(&cwd, "cwd", "", "Repository path")
 	rmCmd.Flags().BoolVar(&force, "force", false, "Force removal")
 
-	cmd.AddCommand(lsCmd, createCmd, rmCmd)
+	cmd.AddCommand(lsCmd, createCmd, archiveCmd, rmCmd)
 	return cmd
 }
 

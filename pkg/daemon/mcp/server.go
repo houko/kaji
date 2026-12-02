@@ -11,6 +11,7 @@ import (
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm/kaji/pkg/daemon/agent"
+	"github.com/yldm/kaji/pkg/daemon/agent/prwatch"
 	"github.com/yldm/kaji/pkg/daemon/git"
 	"github.com/yldm/kaji/pkg/daemon/profiles"
 	"github.com/yldm/kaji/pkg/daemon/store"
@@ -27,6 +28,8 @@ type ExtendedDeps struct {
 	Ops DaemonOps
 	// Config returns the live daemon config used for tool group and per-provider tool policies; nil enables every tool.
 	Config func() protocol.DaemonConfig
+	// ChangeRequests backs the subscribe_change_request / unsubscribe_change_request tools.
+	ChangeRequests *prwatch.Watches
 }
 
 // DaemonOps is the daemon-level surface the agent tools need beyond the agent manager.
@@ -153,6 +156,9 @@ func (s *Server) buildSession(callerID string) (*sdkmcp.Server, []string) {
 	s.registerProviderTools(c)
 	s.registerScheduleTools(c)
 	s.registerBrowserTools(c)
+	if s.deps.ChangeRequests != nil {
+		registerChangeRequestTools(c, s.deps.ChangeRequests)
+	}
 	return c.srv, c.names
 }
 

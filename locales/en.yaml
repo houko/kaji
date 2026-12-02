@@ -1149,3 +1149,29 @@ diffTooLargeFile:
   message: File too large to display
 diffTruncated:
   message: Diff size limit reached; some files show stats only
+gitPRActivity:
+  message: Activity
+gitPRActivityEmpty:
+  message: No reviews or comments yet
+gitPRActivityLoading:
+  message: Loading activity…
+gitPRChecks:
+  message: Checks
+gitPRAddToChat:
+  message: Add to chat
+gitPRCheckout:
+  message: Check out
+gitPRThreadResolved:
+  message: Resolved
+gitPRThreadOutdated:
+  message: Outdated
+gitPRReviewApproved:
+  message: Approved
+gitPRReviewChangesRequested:
+  message: Changes requested
+gitPRReviewCommented:
+  message: Commented
+workspaceUntrustedBanner:
+  message: "Scripts are blocked for PR #{number} from {repository}."
+workspaceTrustAction:
+  message: Allow scripts
