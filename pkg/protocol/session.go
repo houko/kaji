@@ -226,10 +226,10 @@ type CreateWorkspaceRequest struct {
 	InitialAgent   *AgentConfig `json:"initialAgent,omitempty"`
 	InitialPrompt  string       `json:"initialPrompt,omitempty"`
 	IdempotencyKey string       `json:"idempotencyKey,omitempty"`
-	// WorktreeAction ("branch-off" | "checkout"), RefName and CheckoutSource select how CreateWorktree builds the worktree: branch off RefName or a PR head, check out an existing branch, or check out a PR.
-	WorktreeAction string                       `json:"worktreeAction,omitempty"`
-	RefName        string                       `json:"refName,omitempty"`
-	CheckoutSource *ChangeRequestCheckoutSource `json:"checkoutSource,omitempty"`
+	// PRNumber checks out the head of this pull request into the new worktree (requires CreateWorktree).
+	PRNumber int `json:"prNumber,omitempty"`
+	// WorktreeSlug overrides the managed worktree directory slug (requires CreateWorktree).
+	WorktreeSlug string `json:"worktreeSlug,omitempty"`
 }
 
 type CreateWorkspaceResponse struct {
@@ -272,12 +272,20 @@ type UpdateAgentRequest struct {
 	Model          string `json:"model,omitempty"`
 	Mode           string `json:"mode,omitempty"`
 	ThinkingOption string `json:"thinkingOption,omitempty"`
+	// Labels are merged into the agent's existing labels; an empty value removes that key.
+	Labels map[string]string `json:"labels,omitempty"`
 }
 
 type PermissionResponseRequest struct {
 	AgentID      string             `json:"agentId"`
 	PermissionID string             `json:"permissionId"`
 	Decision     PermissionDecision `json:"decision"`
+	// Message is the denial reason relayed to the provider when Decision is deny.
+	Message string `json:"message,omitempty"`
+	// UpdatedInput replaces the tool input when Decision allows the call.
+	UpdatedInput map[string]any `json:"updatedInput,omitempty"`
+	// Interrupt stops the agent's running turn after a denial.
+	Interrupt bool `json:"interrupt,omitempty"`
 }
 
 type FetchTimelineRequest struct {

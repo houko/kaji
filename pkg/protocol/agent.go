@@ -142,6 +142,8 @@ type AgentConfig struct {
 	InjectKajiTools bool                       `json:"injectKajiTools,omitempty"`
 	ParentAgentID   string                     `json:"parentAgentId,omitempty"`
 	Labels          map[string]string          `json:"labels,omitempty"`
+	// Env sets extra environment variables on the agent's provider processes. It is kept in daemon memory only and never broadcast.
+	Env map[string]string `json:"env,omitempty"`
 }
 
 // AgentAttachment represents a file, image, or review context attached to a prompt.

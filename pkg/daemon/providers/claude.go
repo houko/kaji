@@ -228,7 +228,168 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, r
 	return result, nil
 }
 
-// handleClaudeControlTool answers Claude Code's bidirectional stream-json control protocol (--permission-prompt-tool stdio): live permission approval, AskUserQuestion forms, and ExitPlanMode plan approval cards.
+// runInteractiveStreamJSON bridges Claude Code's bidirectional stream-json control protocol
+// (--input-format stream-json --output-format stream-json --permission-prompt-tool stdio),
+// enabling live permission approval, AskUserQuestion forms, and ExitPlanMode plan approval cards.
+func (c *ClaudeProvider) runInteractiveStreamJSON(ctx context.Context, bin string, req TurnRequest, sink EventSink) (TurnResult, error) {
+	prompt := appendAttachmentsToPrompt(req.Prompt, req.Attachments)
+	args := []string{"--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio"}
+	if req.Model != "" {
+		args = append(args, "--model", req.Model)
+	}
+	if req.ThinkingOption != "" {
+		args = append(args, "--effort", req.ThinkingOption)
+	}
+	if req.SystemPrompt != "" {
+		args = append(args, "--append-system-prompt", req.SystemPrompt)
+	}
+	if req.Resume != nil && req.Resume.SessionID != "" {
+		args = append(args, "--resume", req.Resume.SessionID)
+	}
+	if len(req.McpServers) > 0 {
+		if tmpFile, err := writeTempMCPConfig(req.McpServers); err == nil {
+			defer os.Remove(tmpFile)
+			args = append(args, "--mcp-config", tmpFile)
+		}
+	}
+	switch req.Mode {
+	case "plan":
+		args = append(args, "--permission-mode", "plan")
+	case "full-access":
+		args = append(args, "--permission-mode", "bypassPermissions")
+	}
+
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = req.Cwd
+	applyTurnEnv(cmd, req.Env)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return TurnResult{}, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return TurnResult{}, err
+	}
+	var stderrBuf strings.Builder
+	cmd.Stderr = &stderrBuf
+
+	if err := cmd.Start(); err != nil {
+		return TurnResult{}, fmt.Errorf("start claude interactive: %w", err)
+	}
+
+	writeLine := func(v any) {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return
+		}
+		_, _ = stdin.Write(append(b, '\n'))
+	}
+
+	// Send the initial user turn message in stream-json format.
+	writeLine(map[string]any{
+		"type": "user",
+		"message": map[string]any{
+			"role":    "user",
+			"content": prompt,
+		},
+	})
+
+	var result TurnResult
+	scanner := bufio.NewScanner(stdout)
+	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		var ev map[string]any
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			continue
+		}
+		if sid, _ := ev["session_id"].(string); sid != "" {
+			result.Persistence = &protocol.AgentPersistenceHandle{Provider: "claude", SessionID: sid}
+		}
+		typ, _ := ev["type"].(string)
+		switch typ {
+		case "control_request":
+			reqID, _ := ev["request_id"].(string)
+			creq, _ := ev["request"].(map[string]any)
+			subtype, _ := creq["subtype"].(string)
+			if subtype == "can_use_tool" {
+				toolName, _ := creq["tool_name"].(string)
+				inputMap, _ := creq["input"].(map[string]any)
+				c.handleClaudeControlTool(ctx, reqID, toolName, inputMap, req, writeLine)
+			}
+		case "assistant":
+			msg, _ := ev["message"].(map[string]any)
+			content, _ := msg["content"].([]any)
+			for _, blockAny := range content {
+				block, _ := blockAny.(map[string]any)
+				btype, _ := block["type"].(string)
+				switch btype {
+				case "thinking":
+					if t, _ := block["thinking"].(string); t != "" {
+						sink.OnReasoningDelta(t)
+					}
+				case "text":
+					if t, _ := block["text"].(string); t != "" {
+						sink.OnAssistantDelta(t)
+						result.LastText += t
+					}
+				case "tool_use":
+					id, _ := block["id"].(string)
+					name, _ := block["name"].(string)
+					input, _ := block["input"].(map[string]any)
+					sink.OnToolCallStart(id, name, normalizeToolDetail(name, input))
+				}
+			}
+		case "user":
+			msg, _ := ev["message"].(map[string]any)
+			content, _ := msg["content"].([]any)
+			for _, blockAny := range content {
+				block, _ := blockAny.(map[string]any)
+				if block["type"] == "tool_result" {
+					callID, _ := block["tool_use_id"].(string)
+					isErr, _ := block["is_error"].(bool)
+					outText := stringifyToolContent(block["content"])
+					status := protocol.ToolCallCompleted
+					if isErr {
+						status = protocol.ToolCallFailed
+					}
+					sink.OnToolCallUpdate(callID, status, &protocol.ToolCallDetail{
+						Type:   protocol.ToolDetailPlainText,
+						Output: outText,
+					})
+				}
+			}
+		case "result":
+			if cost, ok := ev["total_cost_usd"].(float64); ok {
+				u := protocol.AgentUsage{TotalCostUSD: cost}
+				if usageMap, ok := ev["usage"].(map[string]any); ok {
+					if v, ok := usageMap["input_tokens"].(float64); ok {
+						u.InputTokens = int(v)
+					}
+					if v, ok := usageMap["output_tokens"].(float64); ok {
+						u.OutputTokens = int(v)
+					}
+				}
+				result.Usage = &u
+				sink.OnUsage(u)
+			}
+			_ = stdin.Close()
+		}
+	}
+	_ = stdin.Close()
+	if err := cmd.Wait(); err != nil {
+		msg := strings.TrimSpace(stderrBuf.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return result, fmt.Errorf("claude exited with error: %s", msg)
+	}
+	return result, nil
+}
+
 func (c *ClaudeProvider) handleClaudeControlTool(
 	ctx context.Context,
 	reqID, toolName string,
@@ -252,19 +413,24 @@ func (c *ClaudeProvider) handleClaudeControlTool(
 			},
 		})
 	}
-	replyDeny := func(reason string) {
+	replyDenyWith := func(reason string, interrupt bool) {
+		resp := map[string]any{
+			"behavior": "deny",
+			"message":  reason,
+		}
+		if interrupt {
+			resp["interrupt"] = true
+		}
 		writeLine(map[string]any{
 			"type": "control_response",
 			"response": map[string]any{
 				"subtype":    "success",
 				"request_id": reqID,
-				"response": map[string]any{
-					"behavior": "deny",
-					"message":  reason,
-				},
+				"response":   resp,
 			},
 		})
 	}
+	replyDeny := func(reason string) { replyDenyWith(reason, false) }
 
 	// Structured AskUserQuestion -> QuestionFormCard
 	if toolName == "AskUserQuestion" && req.AskQuestion != nil {
@@ -330,8 +496,8 @@ func (c *ClaudeProvider) handleClaudeControlTool(
 	}
 
 	// Standard tool permission check
-	if req.AskPermission != nil {
-		dec, err := req.AskPermission(ctx, protocol.AgentPermissionRequest{
+	if req.AskPermission != nil || req.AskPermissionResponse != nil {
+		resp, err := req.AskPermissionDetailed(ctx, protocol.AgentPermissionRequest{
 			ID:          reqID,
 			AgentID:     req.AgentID,
 			ToolName:    toolName,
@@ -341,8 +507,16 @@ func (c *ClaudeProvider) handleClaudeControlTool(
 			Description: firstString(input, "description", "command", "file_path"),
 			Input:       input,
 		})
-		if err != nil || dec == protocol.PermissionDeny {
-			replyDeny("Permission denied by user")
+		if err != nil || resp.Decision == protocol.PermissionDeny {
+			reason := strings.TrimSpace(resp.Message)
+			if reason == "" {
+				reason = "Permission denied by user"
+			}
+			replyDenyWith(reason, resp.Interrupt)
+			return
+		}
+		if len(resp.UpdatedInput) > 0 {
+			replyAllow(resp.UpdatedInput)
 			return
 		}
 	}
