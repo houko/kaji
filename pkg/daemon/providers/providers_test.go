@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -88,6 +90,8 @@ func TestHelperProcess(t *testing.T) {
 		runFakeClaudeCLI()
 	case "codex":
 		runFakeCodexCLI()
+	case "codex-app-server":
+		runFakeCodexAppServer()
 	case "opencode":
 		runFakeOpenCodeCLI()
 	}
@@ -313,6 +317,9 @@ func runFakeClaudeCLI() {
 
 func runFakeCodexCLI() {
 	joined := strings.Join(os.Args, " ")
+	if strings.Contains(joined, "app-server") {
+		os.Exit(2)
+	}
 	hasResume := strings.Contains(joined, "resume codex-prev-1")
 	hasEffort := strings.Contains(joined, `model_reasoning_effort="high"`)
 	enc := json.NewEncoder(os.Stdout)
@@ -323,7 +330,108 @@ func runFakeCodexCLI() {
 	_ = enc.Encode(map[string]any{"type": "turn.completed", "usage": map[string]any{"input_tokens": 300, "output_tokens": 90}})
 }
 
+func runFakeCodexAppServer() {
+	enc := json.NewEncoder(os.Stdout)
+	sc := bufio.NewScanner(os.Stdin)
+	var permDecision string
+	var questionAnswer string
+	for sc.Scan() {
+		var msg codexRPCMessage
+		if json.Unmarshal(sc.Bytes(), &msg) != nil {
+			continue
+		}
+		// Handle client replies to our server-initiated approval/question requests.
+		if msg.Method == "" && len(msg.ID) > 0 {
+			idStr := strings.Trim(string(msg.ID), `"`)
+			var res map[string]any
+			_ = json.Unmarshal(msg.Result, &res)
+			switch idStr {
+			case "srv-perm-1":
+				permDecision, _ = res["decision"].(string)
+				_ = enc.Encode(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      "srv-q-1",
+					"method":  "item/tool/requestUserInput",
+					"params": map[string]any{
+						"itemId":   "q-item-1",
+						"threadId": "codex-app-1",
+						"turnId":   "turn-1",
+						"questions": []map[string]any{
+							{
+								"id":       "target",
+								"header":   "Target",
+								"question": "Pick deployment target",
+								"options":  []map[string]any{{"label": "Staging"}, {"label": "Production"}},
+							},
+						},
+					},
+				})
+			case "srv-q-1":
+				if ans, ok := res["answers"].(map[string]any); ok {
+					if t, ok := ans["target"].(map[string]any); ok {
+						if arr, ok := t["answers"].([]any); ok && len(arr) > 0 {
+							questionAnswer, _ = arr[0].(string)
+						}
+					}
+				}
+				_ = enc.Encode(map[string]any{
+					"jsonrpc": "2.0",
+					"method":  "item/reasoning/summaryTextDelta",
+					"params":  map[string]any{"delta": "app-server-reasoning"},
+				})
+				_ = enc.Encode(map[string]any{
+					"jsonrpc": "2.0",
+					"method":  "item/agentMessage/delta",
+					"params":  map[string]any{"delta": fmt.Sprintf("codex-app-ok decision=%s answer=%s", permDecision, questionAnswer)},
+				})
+				_ = enc.Encode(map[string]any{
+					"jsonrpc": "2.0",
+					"method":  "thread/tokenUsage/updated",
+					"params": map[string]any{
+						"tokenUsage": map[string]any{
+							"last": map[string]any{"inputTokens": 410, "outputTokens": 115},
+						},
+					},
+				})
+				_ = enc.Encode(map[string]any{
+					"jsonrpc": "2.0",
+					"method":  "turn/completed",
+					"params":  map[string]any{"turn": map[string]any{"id": "turn-1", "status": "completed"}},
+				})
+			}
+			continue
+		}
+
+		var idVal any
+		_ = json.Unmarshal(msg.ID, &idVal)
+		switch msg.Method {
+		case "initialize":
+			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": idVal, "result": map[string]any{"userAgent": "codex/0.160.0"}})
+		case "thread/start":
+			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": idVal, "result": map[string]any{"thread": map[string]any{"id": "codex-app-1"}}})
+		case "turn/start":
+			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": idVal, "result": map[string]any{"turn": map[string]any{"id": "turn-1"}}})
+			_ = enc.Encode(map[string]any{
+				"jsonrpc": "2.0",
+				"id":      "srv-perm-1",
+				"method":  "item/commandExecution/requestApproval",
+				"params": map[string]any{
+					"itemId":   "cmd-1",
+					"threadId": "codex-app-1",
+					"turnId":   "turn-1",
+					"command":  "go test ./...",
+					"reason":   "Run test suite",
+				},
+			})
+		}
+	}
+}
+
 func runFakeOpenCodeCLI() {
+	joined := strings.Join(os.Args, " ")
+	if strings.Contains(joined, " serve ") || strings.HasSuffix(joined, " serve") {
+		os.Exit(2)
+	}
 	enc := json.NewEncoder(os.Stdout)
 	_ = enc.Encode(map[string]any{"type": "reasoning", "sessionID": "oc-1", "part": map[string]any{"text": "oc-thought"}})
 	_ = enc.Encode(map[string]any{"type": "tool_use", "sessionID": "oc-1", "part": map[string]any{"callID": "oc-tc-1", "tool": "bash", "state": map[string]any{"status": "completed", "output": "ok"}}})
@@ -483,5 +591,171 @@ func TestClaudeCodexOpenCodeProviders(t *testing.T) {
 	}
 	if ocSink.assistant != "oc-ok" || ocRes.Persistence.SessionID != "oc-1" || ocRes.Usage.InputTokens != 80 {
 		t.Fatalf("unexpected OpenCode result: %+v out=%q", ocRes, ocSink.assistant)
+	}
+}
+
+func TestCodexAppServerInteractiveApprovalAndQuestion(t *testing.T) {
+	cwd := t.TempDir()
+	bin := writeHelperWrapper(t, "codex-app-server")
+	cx := NewCodexProvider(protocol.ProviderUserConf{BinaryPath: bin})
+	sink := newRecordingSink()
+
+	askedPerm := false
+	askedQ := false
+	res, err := cx.RunTurn(context.Background(), TurnRequest{
+		Cwd:            cwd,
+		Prompt:         "deploy to staging",
+		ThinkingOption: "high",
+		AskPermission: func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+			askedPerm = true
+			if req.ToolName != "CodexBash" {
+				t.Errorf("unexpected permission tool name: %q", req.ToolName)
+			}
+			return protocol.PermissionAllowAlways, nil
+		},
+		AskQuestion: func(ctx context.Context, req protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+			askedQ = true
+			return protocol.QuestionAnswerRequest{
+				QuestionID: req.ID,
+				Approved:   true,
+				Answers:    map[string]string{"Target": "Staging"},
+			}, nil
+		},
+	}, sink)
+	if err != nil {
+		t.Fatalf("Codex app-server RunTurn failed: %v", err)
+	}
+	if !askedPerm || !askedQ {
+		t.Fatalf("expected both permission (%v) and question (%v) callbacks", askedPerm, askedQ)
+	}
+	if sink.assistant != "codex-app-ok decision=acceptForSession answer=Staging" {
+		t.Fatalf("unexpected codex app-server output: %q", sink.assistant)
+	}
+	if sink.reasoning != "app-server-reasoning" {
+		t.Fatalf("unexpected codex reasoning: %q", sink.reasoning)
+	}
+	if res.Persistence == nil || res.Persistence.SessionID != "codex-app-1" {
+		t.Fatalf("unexpected codex persistence: %+v", res.Persistence)
+	}
+	if res.Usage == nil || res.Usage.InputTokens != 410 || res.Usage.OutputTokens != 115 {
+		t.Fatalf("unexpected codex usage: %+v", res.Usage)
+	}
+}
+
+func TestOpenCodeServePersistentHTTPAndSSE(t *testing.T) {
+	sseReady := make(chan struct{})
+	permReplied := make(chan string, 1)
+	questionReplied := make(chan string, 1)
+	promptSent := make(chan struct{}, 1)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/session":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":"oc-srv-42"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/event":
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.WriteHeader(http.StatusOK)
+			fl, _ := w.(http.Flusher)
+			if fl != nil {
+				fl.Flush()
+			}
+			sendEv := func(ev map[string]any) {
+				b, _ := json.Marshal(ev)
+				_, _ = fmt.Fprintf(w, "data: %s\n\n", b)
+				if fl != nil {
+					fl.Flush()
+				}
+			}
+			close(sseReady)
+			<-promptSent
+			sendEv(map[string]any{
+				"type":       "permission.asked",
+				"properties": map[string]any{"sessionID": "oc-srv-42", "id": "perm-1", "permission": "bash", "title": "Run tests"},
+			})
+			permChoice := <-permReplied
+			sendEv(map[string]any{
+				"type": "question.asked",
+				"properties": map[string]any{
+					"sessionID": "oc-srv-42",
+					"id":        "q-1",
+					"questions": []map[string]any{{"header": "Mode", "question": "Fast or full?", "options": []map[string]any{{"label": "Fast"}}}},
+				},
+			})
+			qChoice := <-questionReplied
+			sendEv(map[string]any{
+				"type": "message.part.updated",
+				"properties": map[string]any{
+					"sessionID": "oc-srv-42",
+					"delta":     fmt.Sprintf("oc-serve-ok perm=%s q=%s", permChoice, qChoice),
+					"part":      map[string]any{"id": "p1", "sessionID": "oc-srv-42", "type": "text"},
+				},
+			})
+			sendEv(map[string]any{
+				"type": "message.updated",
+				"properties": map[string]any{
+					"sessionID": "oc-srv-42",
+					"info":      map[string]any{"cost": 0.012, "tokens": map[string]any{"input": 220, "output": 60}},
+				},
+			})
+			sendEv(map[string]any{
+				"type":       "session.idle",
+				"properties": map[string]any{"sessionID": "oc-srv-42"},
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/session/oc-srv-42/prompt_async":
+			<-sseReady
+			promptSent <- struct{}{}
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPost && r.URL.Path == "/session/oc-srv-42/permissions/perm-1":
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			permReplied <- body["response"]
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPost && r.URL.Path == "/question/q-1/reply":
+			var body struct {
+				Answers [][]string `json:"answers"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			ans := ""
+			if len(body.Answers) > 0 && len(body.Answers[0]) > 0 {
+				ans = body.Answers[0][0]
+			}
+			questionReplied <- ans
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	t.Setenv("OPENCODE_SERVER_URL", srv.URL)
+	oc := NewOpenCodeProvider(protocol.ProviderUserConf{})
+	sink := newRecordingSink()
+	res, err := oc.RunTurn(context.Background(), TurnRequest{
+		Cwd:    t.TempDir(),
+		Prompt: "run checks",
+		AskPermission: func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+			return protocol.PermissionAllowOnce, nil
+		},
+		AskQuestion: func(ctx context.Context, req protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+			return protocol.QuestionAnswerRequest{
+				QuestionID: req.ID,
+				Approved:   true,
+				Answers:    map[string]string{"Mode": "Fast"},
+			}, nil
+		},
+	}, sink)
+	if err != nil {
+		t.Fatalf("OpenCode serve RunTurn failed: %v", err)
+	}
+	if sink.assistant != "oc-serve-ok perm=once q=Fast" {
+		t.Fatalf("unexpected OpenCode serve output: %q", sink.assistant)
+	}
+	if res.Persistence == nil || res.Persistence.SessionID != "oc-srv-42" {
+		t.Fatalf("unexpected OpenCode persistence: %+v", res.Persistence)
+	}
+	if res.Usage == nil || res.Usage.InputTokens != 220 || res.Usage.OutputTokens != 60 {
+		t.Fatalf("unexpected OpenCode usage: %+v", res.Usage)
 	}
 }

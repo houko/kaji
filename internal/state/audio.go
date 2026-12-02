@@ -173,7 +173,109 @@ func (s *AppState) PlayWAVBytes(wav []byte) error {
 	return out.Start()
 }
 
-// ToggleServerMicDictation records 16 kHz mono PCM from NSGo microphone.Capture and sends WAV to the daemon Whisper STT RPC.
+// vadAction describes the outcome of processing one audio chunk through the VAD/Barge-In state machine.
+type vadAction int
+
+const (
+	vadNone vadAction = iota
+	vadBargeIn
+	vadUtteranceComplete
+)
+
+// vadDetector implements real-time Voice Activity Detection (energy threshold + silence endpointing)
+// and TTS Barge-In detection for hands-free continuous Voice Mode.
+type vadDetector struct {
+	speechThreshold  float32
+	silenceThreshold float32
+	bargeInThreshold float32
+	silenceWindow    time.Duration
+
+	bargeHits    int
+	inSpeech     bool
+	silenceStart time.Time
+}
+
+func newVADDetector() *vadDetector {
+	return &vadDetector{
+		speechThreshold:  0.035,
+		silenceThreshold: 0.020,
+		bargeInThreshold: 0.085,
+		silenceWindow:    1200 * time.Millisecond,
+	}
+}
+
+func (v *vadDetector) step(rms float32, now time.Time, aiSpeaking bool) vadAction {
+	if aiSpeaking {
+		if rms >= v.bargeInThreshold {
+			v.bargeHits++
+			if v.bargeHits >= 2 {
+				v.bargeHits = 0
+				v.inSpeech = true
+				v.silenceStart = time.Time{}
+				return vadBargeIn
+			}
+		} else {
+			v.bargeHits = 0
+		}
+		return vadNone
+	}
+
+	v.bargeHits = 0
+	if rms >= v.speechThreshold {
+		v.inSpeech = true
+		v.silenceStart = time.Time{}
+		return vadNone
+	}
+	if v.inSpeech && rms <= v.silenceThreshold {
+		if v.silenceStart.IsZero() {
+			v.silenceStart = now
+		} else if now.Sub(v.silenceStart) >= v.silenceWindow {
+			v.inSpeech = false
+			v.silenceStart = time.Time{}
+			return vadUtteranceComplete
+		}
+	}
+	return vadNone
+}
+
+func (s *AppState) submitCapturedAudio(captured []int16) {
+	if len(captured) < 1600 { // < 0.1s
+		return
+	}
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	wav := encodeWAVPCM16(captured, 16000)
+	b64 := base64.StdEncoding.EncodeToString(wav)
+	baseDraft := s.ComposerDraft.GetUntracked()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+		resp, err := cl.SpeechTranscribe(ctx, protocol.SpeechTranscribeRequest{
+			AudioBase64: b64,
+			MimeType:    "audio/wav",
+		})
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			txt := strings.TrimSpace(resp.Text)
+			if txt == "" {
+				return
+			}
+			combined := strings.TrimSpace(baseDraft + " " + txt)
+			s.ComposerDraft.Set(combined)
+			if s.VoiceModeEnabled.GetUntracked() {
+				s.SendPrompt(combined)
+			}
+		})
+	}()
+}
+
+// ToggleServerMicDictation records 16 kHz mono PCM from NSGo microphone.Capture with
+// live RMS metering, hands-free VAD auto-endpointing, and TTS Barge-In interruption.
 func (s *AppState) ToggleServerMicDictation() {
 	s.mu.Lock()
 	active := s.micStream
@@ -189,40 +291,7 @@ func (s *AppState) ToggleServerMicDictation() {
 		s.VoiceRecording.Set(false)
 		s.VoiceLevel.Set(0)
 		s.VoiceLiveTranscript.Set("")
-
-		if len(captured) < 1600 { // < 0.1s
-			return
-		}
-		cl := s.Client()
-		if cl == nil {
-			return
-		}
-		wav := encodeWAVPCM16(captured, 16000)
-		b64 := base64.StdEncoding.EncodeToString(wav)
-		baseDraft := s.ComposerDraft.GetUntracked()
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-			defer cancel()
-			resp, err := cl.SpeechTranscribe(ctx, protocol.SpeechTranscribeRequest{
-				AudioBase64: b64,
-				MimeType:    "audio/wav",
-			})
-			s.Scope.Post(func() {
-				if err != nil {
-					s.NotifyError(err.Error())
-					return
-				}
-				txt := strings.TrimSpace(resp.Text)
-				if txt == "" {
-					return
-				}
-				combined := strings.TrimSpace(baseDraft + " " + txt)
-				s.ComposerDraft.Set(combined)
-				if s.VoiceModeEnabled.GetUntracked() {
-					s.SendPrompt(combined)
-				}
-			})
-		}()
+		s.submitCapturedAudio(captured)
 		return
 	}
 
@@ -230,6 +299,7 @@ func (s *AppState) ToggleServerMicDictation() {
 	s.micSamples = s.micSamples[:0]
 	s.mu.Unlock()
 
+	vad := newVADDetector()
 	stream, err := microphone.Capture(16000, func(chunk []int16) {
 		if s.VoiceMuted.GetUntracked() {
 			s.Scope.Post(func() { s.VoiceLevel.Set(0) })
@@ -247,12 +317,51 @@ func (s *AppState) ToggleServerMicDictation() {
 				rms = 1
 			}
 		}
+
+		voiceMode := s.VoiceModeEnabled.GetUntracked()
+		aiSpeaking := s.VoiceSpeaking.GetUntracked()
+		action := vadNone
+		if voiceMode {
+			action = vad.step(rms, time.Now(), aiSpeaking)
+		}
+
+		if action == vadBargeIn {
+			// User spoke over AI TTS: immediately interrupt playback and start capturing utterance.
+			s.mu.Lock()
+			s.micSamples = append(s.micSamples[:0], chunk...)
+			s.mu.Unlock()
+			s.Scope.Post(func() {
+				s.StopAudioPlayback()
+				s.VoiceLiveTranscript.Set("Listening (interrupted)…")
+				s.VoiceLevel.Set(rms)
+			})
+			return
+		}
+
+		// While AI is speaking without barge-in, don't record echo into the buffer.
+		if voiceMode && aiSpeaking {
+			s.Scope.Post(func() { s.VoiceLevel.Set(rms) })
+			return
+		}
+
 		s.mu.Lock()
 		// Cap at ~60 seconds of 16 kHz mono PCM to keep memory bounded.
 		if len(s.micSamples) < 16000*60 {
 			s.micSamples = append(s.micSamples, chunk...)
 		}
+		var toFlush []int16
+		if action == vadUtteranceComplete && len(s.micSamples) >= 3200 {
+			toFlush = append([]int16(nil), s.micSamples...)
+			s.micSamples = s.micSamples[:0]
+		}
 		s.mu.Unlock()
+
+		if len(toFlush) > 0 {
+			s.Scope.Post(func() {
+				s.VoiceLiveTranscript.Set("Transcribing…")
+				s.submitCapturedAudio(toFlush)
+			})
+		}
 		s.Scope.Post(func() { s.VoiceLevel.Set(rms) })
 	})
 	if err != nil {
@@ -263,5 +372,5 @@ func (s *AppState) ToggleServerMicDictation() {
 	s.micStream = stream
 	s.mu.Unlock()
 	s.VoiceRecording.Set(true)
-	s.VoiceLiveTranscript.Set("Recording (Whisper STT)…")
+	s.VoiceLiveTranscript.Set("Listening (VAD + Barge-In)…")
 }

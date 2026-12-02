@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"os/exec"
 	"sync"
 	"time"
 
@@ -15,6 +14,14 @@ import (
 )
 
 const maxScrollbackBytes = 256 * 1024
+
+type ptyProcess struct {
+	Shell  string
+	RW     io.ReadWriteCloser
+	Resize func(rows, cols int) error
+	Wait   func() int
+	Kill   func() error
+}
 
 // Subscriber receives live terminal output bytes and exit notifications.
 type Subscriber struct {
@@ -25,9 +32,7 @@ type Subscriber struct {
 type session struct {
 	mu         sync.Mutex
 	info       protocol.TerminalInfo
-	rw         io.ReadWriteCloser
-	cmd        *exec.Cmd
-	resizeFn   func(rows, cols int) error
+	proc       *ptyProcess
 	scrollback bytes.Buffer
 	subs       map[string]Subscriber
 	closed     bool
@@ -68,7 +73,7 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 			env = append(env, k+"="+v)
 		}
 	}
-	rw, cmd, resizeFn, err := startPTY(shell, args, req.Cwd, env, rows, cols)
+	proc, err := startPTY(shell, args, req.Cwd, env, rows, cols)
 	if err != nil {
 		return protocol.TerminalInfo{}, err
 	}
@@ -89,7 +94,7 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 		WorkspaceID: req.WorkspaceID,
 		Title:       title,
 		Cwd:         req.Cwd,
-		Shell:       cmd.Path,
+		Shell:       proc.Shell,
 		Rows:        rows,
 		Cols:        cols,
 		Slot:        slot,
@@ -97,11 +102,9 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 		CreatedAt:   time.Now().UTC(),
 	}
 	s := &session{
-		info:     info,
-		rw:       rw,
-		cmd:      cmd,
-		resizeFn: resizeFn,
-		subs:     make(map[string]Subscriber),
+		info: info,
+		proc: proc,
+		subs: make(map[string]Subscriber),
 	}
 	m.sessions[id] = s
 	m.mu.Unlock()
@@ -116,7 +119,7 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 func (m *Manager) readLoop(s *session) {
 	buf := make([]byte, 8192)
 	for {
-		n, err := s.rw.Read(buf)
+		n, err := s.proc.RW.Read(buf)
 		if n > 0 {
 			chunk := make([]byte, n)
 			copy(chunk, buf[:n])
@@ -144,14 +147,8 @@ func (m *Manager) readLoop(s *session) {
 	}
 
 	exitCode := 0
-	if s.cmd != nil {
-		if err := s.cmd.Wait(); err != nil {
-			if ee, ok := err.(*exec.ExitError); ok {
-				exitCode = ee.ExitCode()
-			} else {
-				exitCode = 1
-			}
-		}
+	if s.proc != nil && s.proc.Wait != nil {
+		exitCode = s.proc.Wait()
 	}
 	s.mu.Lock()
 	s.closed = true
@@ -232,7 +229,7 @@ func (m *Manager) WriteInput(id string, data []byte) error {
 	if !ok {
 		return fmt.Errorf("terminal %q not found", id)
 	}
-	_, err := s.rw.Write(data)
+	_, err := s.proc.RW.Write(data)
 	return err
 }
 
@@ -254,7 +251,7 @@ func (m *Manager) Resize(id string, rows, cols int) error {
 	s.mu.Lock()
 	s.info.Rows = rows
 	s.info.Cols = cols
-	fn := s.resizeFn
+	fn := s.proc.Resize
 	s.mu.Unlock()
 	if fn != nil {
 		return fn(rows, cols)
@@ -293,11 +290,13 @@ func (m *Manager) Kill(id string) error {
 		return fmt.Errorf("terminal %q not found", id)
 	}
 	s.mu.Lock()
-	if s.cmd != nil && s.cmd.Process != nil {
-		_ = s.cmd.Process.Kill()
-	}
-	if s.rw != nil {
-		_ = s.rw.Close()
+	if s.proc != nil {
+		if s.proc.Kill != nil {
+			_ = s.proc.Kill()
+		}
+		if s.proc.RW != nil {
+			_ = s.proc.RW.Close()
+		}
 	}
 	s.mu.Unlock()
 	return nil

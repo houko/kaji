@@ -624,3 +624,27 @@ providerInstallOutput:
   message: Installation Output
 lightboxTitle:
   message: Attachment Preview
+browserDevtoolsTitle:
+  message: DevTools Console
+browserInspectDom:
+  message: Inspect DOM
+browserListLinks:
+  message: List Links
+browserClearLogs:
+  message: Clear
+browserEvalBtn:
+  message: Eval
+browserDevtoolsHint:
+  message: Run JavaScript expressions against the active WebView or click Inspect DOM.
+dirSyncTitle:
+  message: Cross-Host Directory Sync
+dirSyncLocalPlaceholder:
+  message: /local/workspace
+dirSyncRemotePlaceholder:
+  message: /remote/workspace
+dirSyncHostPlaceholder:
+  message: Remote host ID or name (blank = local)
+dirSyncPush:
+  message: Push →
+dirSyncPull:
+  message: ← Pull

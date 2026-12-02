@@ -3,10 +3,16 @@
 package plugins
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/yldm/kaji/pkg/daemon/store"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -119,4 +125,170 @@ func (m *Manager) SlashCommands() []protocol.SlashCommand {
 		}
 	}
 	return out
+}
+
+// HookResult records the outcome of running one plugin's lifecycle hook script.
+type HookResult struct {
+	PluginID string `json:"pluginId"`
+	Hook     string `json:"hook"`
+	Stdout   string `json:"stdout,omitempty"`
+	Stderr   string `json:"stderr,omitempty"`
+	ExitCode int    `json:"exitCode"`
+	Error    string `json:"error,omitempty"`
+}
+
+// RunHook executes all enabled directory plugins that register hookName (via manifest.Hooks
+// or a convention script under <pluginDir>/hooks/<hookName>.{sh,js,mjs,py}).
+func (m *Manager) RunHook(ctx context.Context, hookName, cwd string, payload map[string]any) []HookResult {
+	list, err := m.store.ListPlugins()
+	if err != nil {
+		return nil
+	}
+	var results []HookResult
+	for _, p := range list {
+		if !p.Enabled || strings.TrimSpace(p.Path) == "" {
+			continue
+		}
+		scriptRel := ""
+		if p.Hooks != nil {
+			scriptRel = strings.TrimSpace(p.Hooks[hookName])
+		}
+		if scriptRel == "" {
+			// Convention-based hook discovery inside pluginDir/hooks/
+			for _, ext := range []string{".sh", ".js", ".mjs", ".py"} {
+				cand := filepath.Join("hooks", hookName+ext)
+				if fi, err := os.Stat(filepath.Join(p.Path, cand)); err == nil && !fi.IsDir() {
+					scriptRel = cand
+					break
+				}
+			}
+		}
+		if scriptRel == "" {
+			continue
+		}
+		stdout, stderr, code, execErr := runPluginScript(ctx, p, scriptRel, cwd, "", hookName, payload)
+		hr := HookResult{
+			PluginID: p.ID,
+			Hook:     hookName,
+			Stdout:   stdout,
+			Stderr:   stderr,
+			ExitCode: code,
+		}
+		if execErr != nil {
+			hr.Error = execErr.Error()
+		}
+		results = append(results, hr)
+	}
+	return results
+}
+
+// ExecuteCommand executes a slash command contributed by an enabled plugin (either via
+// a confined script entrypoint in cmd.Exec or prompt template expansion in cmd.Template).
+func (m *Manager) ExecuteCommand(ctx context.Context, commandName, args, cwd string) (protocol.PluginCommandResult, error) {
+	want := strings.TrimPrefix(strings.TrimSpace(commandName), "/")
+	if want == "" {
+		return protocol.PluginCommandResult{}, errors.New("command name is required")
+	}
+	list, err := m.store.ListPlugins()
+	if err != nil {
+		return protocol.PluginCommandResult{}, err
+	}
+	for _, p := range list {
+		if !p.Enabled {
+			continue
+		}
+		for _, cmd := range p.Commands {
+			if strings.TrimPrefix(cmd.Name, "/") != want {
+				continue
+			}
+			res := protocol.PluginCommandResult{
+				PluginID: p.ID,
+				Command:  want,
+			}
+			if strings.TrimSpace(cmd.Template) != "" {
+				res.Prompt = strings.ReplaceAll(cmd.Template, "{{args}}", args)
+			}
+			if strings.TrimSpace(cmd.Exec) != "" && strings.TrimSpace(p.Path) != "" {
+				stdout, stderr, code, execErr := runPluginScript(ctx, p, cmd.Exec, cwd, args, "command:"+want, map[string]any{
+					"command": want,
+					"args":    args,
+					"cwd":     cwd,
+				})
+				res.Stdout = stdout
+				res.Stderr = stderr
+				res.ExitCode = code
+				if res.Prompt == "" && strings.TrimSpace(stdout) != "" {
+					res.Prompt = strings.TrimSpace(stdout)
+				}
+				return res, execErr
+			}
+			return res, nil
+		}
+	}
+	return protocol.PluginCommandResult{}, fmt.Errorf("plugin slash command %q not found", commandName)
+}
+
+func runPluginScript(ctx context.Context, p protocol.PluginManifest, relScript, cwd, args, hookName string, payload map[string]any) (string, string, int, error) {
+	root, err := filepath.Abs(p.Path)
+	if err != nil {
+		return "", "", 1, err
+	}
+	clean := filepath.Clean(filepath.FromSlash(relScript))
+	if filepath.IsAbs(clean) || strings.HasPrefix(clean, "..") {
+		return "", "", 1, fmt.Errorf("plugin script %q escapes plugin root", relScript)
+	}
+	full := filepath.Join(root, clean)
+	relCheck, err := filepath.Rel(root, full)
+	if err != nil || strings.HasPrefix(relCheck, "..") {
+		return "", "", 1, fmt.Errorf("plugin script %q escapes plugin root", relScript)
+	}
+	if _, err := os.Stat(full); err != nil {
+		return "", "", 1, fmt.Errorf("plugin script %q not found: %w", relScript, err)
+	}
+
+	runCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	var cmd *exec.Cmd
+	ext := strings.ToLower(filepath.Ext(full))
+	switch ext {
+	case ".js", ".mjs", ".cjs":
+		cmd = exec.CommandContext(runCtx, "node", full)
+	case ".py":
+		cmd = exec.CommandContext(runCtx, "python3", full)
+	case ".sh":
+		cmd = exec.CommandContext(runCtx, "/bin/sh", full)
+	default:
+		cmd = exec.CommandContext(runCtx, full)
+	}
+	if strings.TrimSpace(cwd) != "" {
+		cmd.Dir = cwd
+	} else {
+		cmd.Dir = root
+	}
+	cmd.Env = append(os.Environ(),
+		"KAJI_PLUGIN_ID="+p.ID,
+		"KAJI_PLUGIN_DIR="+root,
+		"KAJI_HOOK="+hookName,
+		"KAJI_CWD="+cmd.Dir,
+		"KAJI_ARGS="+args,
+	)
+	if payload != nil {
+		if b, err := json.Marshal(payload); err == nil {
+			cmd.Stdin = bytes.NewReader(b)
+		}
+	}
+	var outBuf, errBuf bytes.Buffer
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &errBuf
+	err = cmd.Run()
+	exitCode := 0
+	if err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			exitCode = ee.ExitCode()
+		} else {
+			exitCode = 1
+		}
+	}
+	return strings.TrimSpace(outBuf.String()), strings.TrimSpace(errBuf.String()), exitCode, err
 }

@@ -622,3 +622,27 @@ providerInstallOutput:
   message: 安装日志输出
 lightboxTitle:
   message: 附件预览
+browserDevtoolsTitle:
+  message: 开发者控制台
+browserInspectDom:
+  message: 检视 DOM
+browserListLinks:
+  message: 列出链接
+browserClearLogs:
+  message: 清空
+browserEvalBtn:
+  message: 执行
+browserDevtoolsHint:
+  message: 在当前 WebView 中执行 JavaScript 表达式，或点击「检视 DOM」。
+dirSyncTitle:
+  message: 跨主机目录同步
+dirSyncLocalPlaceholder:
+  message: /本地工作区路径
+dirSyncRemotePlaceholder:
+  message: /目标工作区路径
+dirSyncHostPlaceholder:
+  message: 远程主机 ID 或名称（留空则本机同步）
+dirSyncPush:
+  message: 推送 →
+dirSyncPull:
+  message: ← 拉取

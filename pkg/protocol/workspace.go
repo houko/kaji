@@ -247,17 +247,20 @@ type PluginManifest struct {
 	Path        string            `json:"path,omitempty"`
 	Commands    []SlashCommand    `json:"commands,omitempty"`
 	Providers   []string          `json:"providers,omitempty"`
-	Panels      []string          `json:"panels,omitempty"`
-	Themes      []string          `json:"themes,omitempty"`
-	Metadata    map[string]string `json:"metadata,omitempty"`
+	Panels      []string          `json:"panels,omitempty" yaml:"panels,omitempty"`
+	Themes      []string          `json:"themes,omitempty" yaml:"themes,omitempty"`
+	Hooks       map[string]string `json:"hooks,omitempty" yaml:"hooks,omitempty"` // hookName -> script path relative to plugin dir
+	Metadata    map[string]string `json:"metadata,omitempty" yaml:"metadata,omitempty"`
 }
 
 // SlashCommand represents a built-in, provider, or plugin slash command.
 type SlashCommand struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Source      string `json:"source"` // "builtin" | "provider" | "plugin"
-	ArgsHint    string `json:"argsHint,omitempty"`
+	Name        string `json:"name" yaml:"name"`
+	Description string `json:"description" yaml:"description"`
+	Source      string `json:"source" yaml:"source"` // "builtin" | "provider" | "plugin"
+	ArgsHint    string `json:"argsHint,omitempty" yaml:"argsHint,omitempty"`
+	Exec        string `json:"exec,omitempty" yaml:"exec,omitempty"`         // optional script/binary path inside plugin dir
+	Template    string `json:"template,omitempty" yaml:"template,omitempty"` // optional prompt template (supports {{args}})
 }
 
 // DaemonConfig holds mutable daemon settings persisted at $KAJI_HOME/config.yaml.

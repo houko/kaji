@@ -4,28 +4,42 @@ package providers
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// OpenCodeProvider invokes the local `opencode` CLI in JSON streaming mode and
-// discovers historical sessions from ~/.local/share/opencode.
+// OpenCodeProvider connects to a persistent `opencode serve` HTTP+SSE runtime
+// (or an external OPENCODE_SERVER_URL) with live permission/question handling,
+// falling back to `opencode run --format json` when serve is unavailable.
 type OpenCodeProvider struct {
-	conf protocol.ProviderUserConf
+	conf    protocol.ProviderUserConf
+	mu      sync.Mutex
+	srvCmd  *exec.Cmd
+	srvURL  string
+	httpCli *http.Client
 }
 
 func NewOpenCodeProvider(conf protocol.ProviderUserConf) *OpenCodeProvider {
-	return &OpenCodeProvider{conf: conf}
+	return &OpenCodeProvider{
+		conf:    conf,
+		httpCli: &http.Client{Timeout: 30 * time.Second},
+	}
 }
 
 func (o *OpenCodeProvider) ID() string { return "opencode" }
@@ -47,13 +61,13 @@ func (o *OpenCodeProvider) Capabilities() protocol.AgentCapabilityFlags {
 func (o *OpenCodeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
 	bin, ok := lookupBinary(o.conf.BinaryPath, "opencode")
 	status := protocol.ProviderStatusUnavailable
-	if ok {
+	if ok || strings.TrimSpace(os.Getenv("OPENCODE_SERVER_URL")) != "" {
 		status = protocol.ProviderStatusReady
 	}
 	return protocol.ProviderSnapshotEntry{
 		Provider:       "opencode",
 		Label:          "OpenCode",
-		Description:    "OpenCode open-source coding agent",
+		Description:    "OpenCode coding agent (persistent serve HTTP/SSE + CLI fallback)",
 		DocsURL:        "https://opencode.ai",
 		InstallCommand: "curl -fsSL https://opencode.ai/install | bash",
 		Source:         "builtin",
@@ -76,11 +90,441 @@ func (o *OpenCodeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsh
 }
 
 func (o *OpenCodeProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
+	// 1. Prefer external OPENCODE_SERVER_URL or managed `opencode serve` persistent server.
+	if strings.ToLower(strings.TrimSpace(os.Getenv("KAJI_OPENCODE_TRANSPORT"))) != "cli" {
+		if baseURL, err := o.ensureServer(ctx); err == nil && baseURL != "" {
+			res, fallback, err := o.runServeTurn(ctx, baseURL, req, sink)
+			if !fallback {
+				return res, err
+			}
+		}
+	}
+
 	bin, ok := lookupBinary(o.conf.BinaryPath, "opencode")
 	if !ok {
 		return TurnResult{}, errors.New("opencode CLI not found on PATH; install OpenCode or choose another provider")
 	}
+	return o.runCLITurn(ctx, bin, req, sink)
+}
 
+func (o *OpenCodeProvider) ensureServer(ctx context.Context) (string, error) {
+	if ext := strings.TrimSpace(os.Getenv("OPENCODE_SERVER_URL")); ext != "" {
+		return strings.TrimRight(ext, "/"), nil
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.srvURL != "" && o.srvCmd != nil && o.srvCmd.Process != nil && o.srvCmd.ProcessState == nil {
+		return o.srvURL, nil
+	}
+	bin, ok := lookupBinary(o.conf.BinaryPath, "opencode")
+	if !ok {
+		return "", errors.New("opencode binary not found")
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", err
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+
+	baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
+	cmd := exec.Command(bin, "serve", "--port", fmt.Sprintf("%d", port))
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", err
+	}
+	cmd.Stderr = io.Discard
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+
+	readyCh := make(chan bool, 1)
+	go func() {
+		sc := bufio.NewScanner(stdout)
+		for sc.Scan() {
+			line := strings.ToLower(sc.Text())
+			if strings.Contains(line, "listening on") || strings.Contains(line, fmt.Sprintf(":%d", port)) {
+				select {
+				case readyCh <- true:
+				default:
+				}
+			}
+		}
+		select {
+		case readyCh <- false:
+		default:
+		}
+	}()
+
+	waitCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	select {
+	case ok := <-readyCh:
+		if !ok {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			return "", errors.New("opencode serve exited during startup")
+		}
+	case <-waitCtx.Done():
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return "", errors.New("opencode serve startup timeout")
+	}
+
+	o.srvCmd = cmd
+	o.srvURL = baseURL
+	go func() {
+		_ = cmd.Wait()
+		o.mu.Lock()
+		if o.srvCmd == cmd {
+			o.srvCmd = nil
+			o.srvURL = ""
+		}
+		o.mu.Unlock()
+	}()
+	return baseURL, nil
+}
+
+// runServeTurn runs a turn against an OpenCode HTTP+SSE server, handling real-time
+// deltas, tool invocations, interactive permissions, and question replies.
+func (o *OpenCodeProvider) runServeTurn(ctx context.Context, baseURL string, req TurnRequest, sink EventSink) (TurnResult, bool, error) {
+	dirQuery := ""
+	if req.Cwd != "" {
+		dirQuery = "?directory=" + url.QueryEscape(req.Cwd)
+	}
+
+	// 1. Acquire or create session.
+	sessionID := ""
+	if req.Resume != nil && req.Resume.SessionID != "" {
+		sessionID = req.Resume.SessionID
+	} else {
+		body, _ := json.Marshal(map[string]any{"title": "Kaji session"})
+		httpReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/session"+dirQuery, bytes.NewReader(body))
+		httpReq.Header.Set("Content-Type", "application/json")
+		resp, err := o.httpCli.Do(httpReq)
+		if err != nil {
+			return TurnResult{}, true, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return TurnResult{}, true, fmt.Errorf("opencode create session HTTP %d", resp.StatusCode)
+		}
+		var created struct {
+			ID string `json:"id"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&created); err != nil || created.ID == "" {
+			return TurnResult{}, true, errors.New("opencode create session missing id")
+		}
+		sessionID = created.ID
+	}
+
+	result := TurnResult{
+		Persistence: &protocol.AgentPersistenceHandle{Provider: "opencode", SessionID: sessionID},
+	}
+
+	// 2. Open SSE event stream before sending the prompt so zero events are missed.
+	sseCtx, cancelSSE := context.WithCancel(ctx)
+	defer cancelSSE()
+
+	sseClient := &http.Client{Timeout: 0}
+	sseReq, _ := http.NewRequestWithContext(sseCtx, http.MethodGet, baseURL+"/event"+dirQuery, nil)
+	sseReq.Header.Set("Accept", "text/event-stream")
+	sseResp, err := sseClient.Do(sseReq)
+	if err != nil {
+		return result, true, err
+	}
+	defer sseResp.Body.Close()
+	if sseResp.StatusCode < 200 || sseResp.StatusCode >= 300 {
+		return result, true, fmt.Errorf("opencode SSE HTTP %d", sseResp.StatusCode)
+	}
+
+	// 3. Submit prompt asynchronously.
+	promptText := appendAttachmentsToPrompt(req.Prompt, req.Attachments)
+	promptBody := map[string]any{
+		"parts": []map[string]any{{"type": "text", "text": promptText}},
+	}
+	if req.SystemPrompt != "" {
+		promptBody["system"] = req.SystemPrompt
+	}
+	if req.Mode != "" && req.Mode != "default" {
+		promptBody["agent"] = req.Mode
+	}
+	if req.Model != "" && req.Model != "default" {
+		if parts := strings.SplitN(req.Model, "/", 2); len(parts) == 2 {
+			promptBody["model"] = map[string]any{"providerID": parts[0], "modelID": parts[1]}
+		}
+	}
+	pb, _ := json.Marshal(promptBody)
+	pReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/session/"+url.PathEscape(sessionID)+"/prompt_async"+dirQuery, bytes.NewReader(pb))
+	pReq.Header.Set("Content-Type", "application/json")
+	pResp, err := o.httpCli.Do(pReq)
+	if err != nil {
+		return result, false, err
+	}
+	_, _ = io.Copy(io.Discard, pResp.Body)
+	_ = pResp.Body.Close()
+	if pResp.StatusCode < 200 || pResp.StatusCode >= 300 {
+		return result, false, fmt.Errorf("opencode prompt_async HTTP %d", pResp.StatusCode)
+	}
+
+	// 4. Consume SSE events until session becomes idle or errors out.
+	seenTextLen := make(map[string]int)
+	seenReasonLen := make(map[string]int)
+	seenTools := make(map[string]bool)
+
+	sc := bufio.NewScanner(sseResp.Body)
+	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		rawData := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if rawData == "" || rawData == "[DONE]" {
+			continue
+		}
+		var ev map[string]any
+		if json.Unmarshal([]byte(rawData), &ev) != nil {
+			continue
+		}
+		// GlobalEvent wrapper may nest the event under "payload"
+		if payload, ok := ev["payload"].(map[string]any); ok {
+			ev = payload
+		}
+		evType := firstString(ev, "type")
+		props, _ := ev["properties"].(map[string]any)
+		if props == nil {
+			props = ev
+		}
+		// Filter by sessionID when present
+		if evSID := firstString(props, "sessionID", "sessionId"); evSID != "" && evSID != sessionID {
+			continue
+		}
+
+		switch evType {
+		case "message.part.updated":
+			part, _ := props["part"].(map[string]any)
+			if part == nil {
+				continue
+			}
+			if psid := firstString(part, "sessionID"); psid != "" && psid != sessionID {
+				continue
+			}
+			partID := firstString(part, "id")
+			ptype := firstString(part, "type")
+			switch ptype {
+			case "text":
+				if delta := firstString(props, "delta"); delta != "" {
+					sink.OnAssistantDelta(delta)
+					result.LastText += delta
+				} else if full := firstString(part, "text"); len(full) > seenTextLen[partID] {
+					delta := full[seenTextLen[partID]:]
+					seenTextLen[partID] = len(full)
+					sink.OnAssistantDelta(delta)
+					result.LastText += delta
+				}
+			case "reasoning":
+				if delta := firstString(props, "delta"); delta != "" {
+					sink.OnReasoningDelta(delta)
+				} else if full := firstString(part, "text"); len(full) > seenReasonLen[partID] {
+					delta := full[seenReasonLen[partID]:]
+					seenReasonLen[partID] = len(full)
+					sink.OnReasoningDelta(delta)
+				}
+			case "tool":
+				callID := firstString(part, "callID", "id")
+				toolName := firstString(part, "tool")
+				state, _ := part["state"].(map[string]any)
+				var rawInput map[string]any
+				var outText, stStr string
+				if state != nil {
+					rawInput, _ = state["input"].(map[string]any)
+					outText, _ = state["output"].(string)
+					stStr, _ = state["status"].(string)
+				}
+				detail := normalizeToolDetail(toolName, rawInput)
+				if outText != "" {
+					detail.Output = outText
+				}
+				if !seenTools[callID] {
+					seenTools[callID] = true
+					sink.OnToolCallStart(callID, toolName, detail)
+				}
+				switch stStr {
+				case "completed":
+					sink.OnToolCallUpdate(callID, protocol.ToolCallCompleted, detail)
+				case "error", "failed":
+					sink.OnToolCallUpdate(callID, protocol.ToolCallFailed, detail)
+				}
+			}
+
+		case "message.updated":
+			info, _ := props["info"].(map[string]any)
+			if info != nil {
+				if tokens, ok := info["tokens"].(map[string]any); ok {
+					u := protocol.AgentUsage{}
+					if v, ok := tokens["input"].(float64); ok {
+						u.InputTokens = int(v)
+					}
+					if v, ok := tokens["output"].(float64); ok {
+						u.OutputTokens = int(v)
+					}
+					if cost, ok := info["cost"].(float64); ok {
+						u.TotalCostUSD = cost
+					}
+					if u.InputTokens > 0 || u.OutputTokens > 0 {
+						result.Usage = &u
+						sink.OnUsage(u)
+					}
+				}
+			}
+
+		case "permission.asked", "permission.updated":
+			permID := firstString(props, "id", "permissionID")
+			if permID == "" {
+				continue
+			}
+			permReq := protocol.AgentPermissionRequest{
+				ID:          permID,
+				AgentID:     req.AgentID,
+				ToolName:    firstString(props, "permission", "type", "title"),
+				Title:       firstString(props, "title", "permission"),
+				Description: firstString(props, "pattern", "description"),
+				Input:       props,
+				CreatedAt:   time.Now().UTC(),
+			}
+			go func(pid string, pr protocol.AgentPermissionRequest) {
+				var decision protocol.PermissionDecision = protocol.PermissionAllowOnce
+				if req.AskPermission != nil {
+					if d, err := req.AskPermission(ctx, pr); err == nil {
+						decision = d
+					} else {
+						decision = protocol.PermissionDeny
+					}
+				}
+				replyVal := "reject"
+				switch decision {
+				case protocol.PermissionAllowAlways:
+					replyVal = "always"
+				case protocol.PermissionAllowOnce:
+					replyVal = "once"
+				}
+				rb, _ := json.Marshal(map[string]any{"response": replyVal})
+				rReq, _ := http.NewRequestWithContext(ctx, http.MethodPost,
+					baseURL+"/session/"+url.PathEscape(sessionID)+"/permissions/"+url.PathEscape(pid)+dirQuery,
+					bytes.NewReader(rb))
+				rReq.Header.Set("Content-Type", "application/json")
+				if rResp, err := o.httpCli.Do(rReq); err == nil {
+					_, _ = io.Copy(io.Discard, rResp.Body)
+					_ = rResp.Body.Close()
+				}
+			}(permID, permReq)
+
+		case "question.asked":
+			qid := firstString(props, "id", "requestID")
+			if qid == "" {
+				continue
+			}
+			qReq := protocol.AgentQuestionRequest{
+				ID:        qid,
+				AgentID:   req.AgentID,
+				Kind:      "question",
+				Title:     "Question from OpenCode",
+				CreatedAt: time.Now().UTC(),
+			}
+			if rawQs, ok := props["questions"].([]any); ok {
+				for _, rawQ := range rawQs {
+					qm, ok := rawQ.(map[string]any)
+					if !ok {
+						continue
+					}
+					field := protocol.AgentQuestionItem{
+						Header:   firstString(qm, "header"),
+						Question: firstString(qm, "question"),
+					}
+					if opts, ok := qm["options"].([]any); ok {
+						for _, rawOpt := range opts {
+							if om, ok := rawOpt.(map[string]any); ok {
+								field.Options = append(field.Options, protocol.AgentQuestionOption{
+									Label:       firstString(om, "label"),
+									Description: firstString(om, "description"),
+								})
+							}
+						}
+					}
+					qReq.Questions = append(qReq.Questions, field)
+				}
+			}
+			go func(id string, qr protocol.AgentQuestionRequest) {
+				var answers [][]string
+				if req.AskQuestion != nil {
+					if ans, err := req.AskQuestion(ctx, qr); err == nil && ans.Approved {
+						for idx, f := range qr.Questions {
+							val := ans.Answers[f.Header]
+							if val == "" {
+								val = ans.Answers[f.Question]
+							}
+							if val == "" {
+								val = ans.Answers[fmt.Sprintf("q-%d", idx+1)]
+							}
+							if val == "" {
+								val = ans.Feedback
+							}
+							if val != "" {
+								answers = append(answers, []string{val})
+							} else {
+								answers = append(answers, []string{})
+							}
+						}
+					}
+				}
+				rb, _ := json.Marshal(map[string]any{"answers": answers})
+				rReq, _ := http.NewRequestWithContext(ctx, http.MethodPost,
+					baseURL+"/question/"+url.PathEscape(id)+"/reply"+dirQuery,
+					bytes.NewReader(rb))
+				rReq.Header.Set("Content-Type", "application/json")
+				if rResp, err := o.httpCli.Do(rReq); err == nil {
+					_, _ = io.Copy(io.Discard, rResp.Body)
+					_ = rResp.Body.Close()
+				}
+			}(qid, qReq)
+
+		case "session.idle":
+			return result, false, nil
+
+		case "session.status":
+			if st, ok := props["status"].(map[string]any); ok {
+				if firstString(st, "type") == "idle" {
+					return result, false, nil
+				}
+			}
+
+		case "session.error":
+			msg := firstString(props, "error", "message")
+			if errObj, ok := props["error"].(map[string]any); ok {
+				msg = firstString(errObj, "message", "name")
+			}
+			if msg == "" {
+				msg = "opencode session error"
+			}
+			return result, false, errors.New(msg)
+		}
+	}
+
+	if ctx.Err() != nil {
+		abortCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		aReq, _ := http.NewRequestWithContext(abortCtx, http.MethodPost,
+			baseURL+"/session/"+url.PathEscape(sessionID)+"/abort"+dirQuery, nil)
+		if aResp, err := o.httpCli.Do(aReq); err == nil {
+			_ = aResp.Body.Close()
+		}
+		cancel()
+		return result, false, ctx.Err()
+	}
+	return result, false, nil
+}
+
+func (o *OpenCodeProvider) runCLITurn(ctx context.Context, bin string, req TurnRequest, sink EventSink) (TurnResult, error) {
 	args := []string{"run", "--format", "json"}
 	if req.Model != "" && req.Model != "default" {
 		args = append(args, "--model", req.Model)

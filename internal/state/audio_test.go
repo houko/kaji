@@ -3,6 +3,7 @@ package state
 import (
 	"math"
 	"testing"
+	"time"
 )
 
 func TestWAVEncodeDecodeRoundTrip(t *testing.T) {
@@ -23,5 +24,38 @@ func TestWAVEncodeDecodeRoundTrip(t *testing.T) {
 		if math.Abs(float64(out[i]-want)) > 1e-4 {
 			t.Fatalf("sample %d mismatch: got %f want %f", i, out[i], want)
 		}
+	}
+}
+
+func TestVADEndpointingAndBargeIn(t *testing.T) {
+	vad := newVADDetector()
+	t0 := time.Now()
+
+	// 1. Ambient quiet while AI speaks does not trigger barge-in.
+	if act := vad.step(0.01, t0, true); act != vadNone {
+		t.Fatalf("expected vadNone for quiet chunk, got %v", act)
+	}
+	// 2. Single loud spike during AI TTS does not false-trigger.
+	if act := vad.step(0.12, t0.Add(30*time.Millisecond), true); act != vadNone {
+		t.Fatalf("expected single spike ignored, got %v", act)
+	}
+	// 3. Sustained loud speech triggers barge-in interruption.
+	if act := vad.step(0.14, t0.Add(60*time.Millisecond), true); act != vadBargeIn {
+		t.Fatalf("expected vadBargeIn on sustained user speech, got %v", act)
+	}
+	// 4. Continued speech while AI is now silent keeps utterance open.
+	if act := vad.step(0.06, t0.Add(120*time.Millisecond), false); act != vadNone {
+		t.Fatalf("expected vadNone during speech, got %v", act)
+	}
+	// 5. Short pause (< 1.2s) does not endpoint early.
+	if act := vad.step(0.005, t0.Add(300*time.Millisecond), false); act != vadNone {
+		t.Fatalf("expected vadNone at silence start, got %v", act)
+	}
+	if act := vad.step(0.005, t0.Add(900*time.Millisecond), false); act != vadNone {
+		t.Fatalf("expected vadNone before silence window, got %v", act)
+	}
+	// 6. Full silence window (>= 1.2s) commits the utterance automatically.
+	if act := vad.step(0.005, t0.Add(1600*time.Millisecond), false); act != vadUtteranceComplete {
+		t.Fatalf("expected vadUtteranceComplete after silence window, got %v", act)
 	}
 }

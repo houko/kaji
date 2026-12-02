@@ -8,16 +8,22 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// CodexProvider wraps OpenAI's Codex CLI (`codex exec --json`) and scans ~/.codex/sessions.
+// CodexProvider wraps OpenAI's Codex CLI using the bidirectional `codex app-server`
+// JSON-RPC 2.0 protocol (with interactive command/file approvals and user input
+// questions) and falls back cleanly to `codex exec --json` when needed.
 type CodexProvider struct {
 	conf protocol.ProviderUserConf
 }
@@ -37,6 +43,8 @@ func (c *CodexProvider) Capabilities() protocol.AgentCapabilityFlags {
 		SupportsMcpServers:         true,
 		SupportsReasoningStream:    true,
 		SupportsToolInvocations:    true,
+		SupportsRewindConversation: true,
+		SupportsRewindBoth:         true,
 	}
 }
 
@@ -54,7 +62,7 @@ func (c *CodexProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotE
 	return protocol.ProviderSnapshotEntry{
 		Provider:       "codex",
 		Label:          "Codex",
-		Description:    "OpenAI Codex CLI coding agent",
+		Description:    "OpenAI Codex CLI coding agent (app-server JSON-RPC + exec fallback)",
 		DocsURL:        "https://github.com/openai/codex",
 		InstallCommand: "npm install -g @openai/codex",
 		Source:         "builtin",
@@ -77,6 +85,634 @@ func (c *CodexProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 	if !ok {
 		return TurnResult{}, errors.New("codex CLI not found on PATH; install Codex or choose another provider")
 	}
+
+	// Prefer the interactive `codex app-server` JSON-RPC transport unless explicitly disabled.
+	if strings.ToLower(strings.TrimSpace(os.Getenv("KAJI_CODEX_TRANSPORT"))) != "exec" {
+		res, fallback, err := c.runAppServerTurn(ctx, bin, req, sink)
+		if !fallback {
+			return res, err
+		}
+	}
+	return c.runExecTurn(ctx, bin, req, sink)
+}
+
+type codexRPCMessage struct {
+	JSONRPC string          `json:"jsonrpc,omitempty"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method,omitempty"`
+	Params  json.RawMessage `json:"params,omitempty"`
+	Result  json.RawMessage `json:"result,omitempty"`
+	Error   *struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+	} `json:"error,omitempty"`
+}
+
+// runAppServerTurn drives `codex app-server` over bidirectional stdio JSON-RPC 2.0,
+// supporting interactive command/file approval dialogs and request_user_input forms.
+// Returns fallback=true only if startup/initialize failed before any turn work began.
+func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, req TurnRequest, sink EventSink) (TurnResult, bool, error) {
+	cmd := exec.CommandContext(ctx, bin, "app-server")
+	cmd.Dir = req.Cwd
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return TurnResult{}, true, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return TurnResult{}, true, err
+	}
+	var stderrBuf strings.Builder
+	cmd.Stderr = &stderrBuf
+
+	if err := cmd.Start(); err != nil {
+		return TurnResult{}, true, err
+	}
+	defer func() {
+		_ = stdin.Close()
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+		_ = cmd.Wait()
+	}()
+
+	var writeMu sync.Mutex
+	sendJSON := func(v any) error {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		_, err = stdin.Write(append(b, '\n'))
+		return err
+	}
+
+	var nextID atomic.Int64
+	pendingMu := sync.Mutex{}
+	pending := make(map[string]chan codexRPCMessage)
+
+	callRPC := func(callCtx context.Context, method string, params any) (json.RawMessage, error) {
+		id := fmt.Sprintf("%d", nextID.Add(1))
+		ch := make(chan codexRPCMessage, 1)
+		pendingMu.Lock()
+		pending[id] = ch
+		pendingMu.Unlock()
+		defer func() {
+			pendingMu.Lock()
+			delete(pending, id)
+			pendingMu.Unlock()
+		}()
+		payload := map[string]any{
+			"jsonrpc": "2.0",
+			"id":      id,
+			"method":  method,
+		}
+		if params != nil {
+			payload["params"] = params
+		}
+		if err := sendJSON(payload); err != nil {
+			return nil, err
+		}
+		select {
+		case msg, ok := <-ch:
+			if !ok {
+				return nil, io.EOF
+			}
+			if msg.Error != nil {
+				return nil, fmt.Errorf("codex app-server %s: %s", method, msg.Error.Message)
+			}
+			return msg.Result, nil
+		case <-callCtx.Done():
+			return nil, callCtx.Err()
+		}
+	}
+
+	var result TurnResult
+	var resMu sync.Mutex
+	var threadID string
+	var turnID string
+	seenTools := make(map[string]bool)
+	turnDone := make(chan error, 1)
+
+	signalDone := func(err error) {
+		select {
+		case turnDone <- err:
+		default:
+		}
+	}
+
+	handleServerRequest := func(msg codexRPCMessage) {
+		var rawID any
+		_ = json.Unmarshal(msg.ID, &rawID)
+		reply := func(res any) {
+			_ = sendJSON(map[string]any{
+				"jsonrpc": "2.0",
+				"id":      rawID,
+				"result":  res,
+			})
+		}
+		var params map[string]any
+		_ = json.Unmarshal(msg.Params, &params)
+
+		switch msg.Method {
+		case "item/commandExecution/requestApproval":
+			itemID := firstString(params, "approvalId", "itemId")
+			if itemID == "" {
+				itemID = fmt.Sprintf("codex-cmd-%d", nextID.Add(1))
+			}
+			cmdStr := firstString(params, "command")
+			reason := firstString(params, "reason")
+			title := "Run command"
+			if cmdStr != "" {
+				title = "Run command: " + cmdStr
+			}
+			permReq := protocol.AgentPermissionRequest{
+				ID:          "permission-" + itemID,
+				AgentID:     req.AgentID,
+				ToolName:    "CodexBash",
+				Title:       title,
+				Description: reason,
+				Command:     cmdStr,
+				Input:       params,
+				CreatedAt:   time.Now().UTC(),
+			}
+			var decision protocol.PermissionDecision = protocol.PermissionAllowOnce
+			if req.AskPermission != nil {
+				if d, err := req.AskPermission(ctx, permReq); err == nil {
+					decision = d
+				} else {
+					decision = protocol.PermissionDeny
+				}
+			}
+			reply(map[string]any{"decision": codexPermissionDecision(decision)})
+
+		case "item/fileChange/requestApproval":
+			itemID := firstString(params, "itemId")
+			if itemID == "" {
+				itemID = fmt.Sprintf("codex-file-%d", nextID.Add(1))
+			}
+			permReq := protocol.AgentPermissionRequest{
+				ID:          "permission-" + itemID,
+				AgentID:     req.AgentID,
+				ToolName:    "CodexFileChange",
+				Title:       "Apply file changes",
+				Description: firstString(params, "reason"),
+				FilePath:    firstString(params, "filePath", "path"),
+				Input:       params,
+				CreatedAt:   time.Now().UTC(),
+			}
+			var decision protocol.PermissionDecision = protocol.PermissionAllowOnce
+			if req.AskPermission != nil {
+				if d, err := req.AskPermission(ctx, permReq); err == nil {
+					decision = d
+				} else {
+					decision = protocol.PermissionDeny
+				}
+			}
+			reply(map[string]any{"decision": codexPermissionDecision(decision)})
+
+		case "item/tool/requestUserInput", "tool/requestUserInput":
+			itemID := firstString(params, "itemId")
+			if itemID == "" {
+				itemID = fmt.Sprintf("codex-q-%d", nextID.Add(1))
+			}
+			qReq := protocol.AgentQuestionRequest{
+				ID:        "question-" + itemID,
+				AgentID:   req.AgentID,
+				Kind:      "question",
+				Title:     "Question from Codex",
+				CreatedAt: time.Now().UTC(),
+			}
+			var qIDs []string
+			if rawQs, ok := params["questions"].([]any); ok {
+				for idx, rawQ := range rawQs {
+					qm, ok := rawQ.(map[string]any)
+					if !ok {
+						continue
+					}
+					qid := firstString(qm, "id")
+					if qid == "" {
+						qid = fmt.Sprintf("q-%d", idx+1)
+					}
+					qIDs = append(qIDs, qid)
+					field := protocol.AgentQuestionItem{
+						Header:   firstString(qm, "header"),
+						Question: firstString(qm, "question"),
+					}
+					if field.Header == "" {
+						field.Header = qid
+					}
+					if opts, ok := qm["options"].([]any); ok {
+						for _, rawOpt := range opts {
+							if om, ok := rawOpt.(map[string]any); ok {
+								field.Options = append(field.Options, protocol.AgentQuestionOption{
+									Label:       firstString(om, "label"),
+									Description: firstString(om, "description"),
+								})
+							}
+						}
+					}
+					qReq.Questions = append(qReq.Questions, field)
+				}
+			}
+			if req.AskQuestion == nil {
+				reply(map[string]any{"answers": map[string]any{}})
+				return
+			}
+			ans, err := req.AskQuestion(ctx, qReq)
+			if err != nil || !ans.Approved {
+				reply(map[string]any{"answers": map[string]any{}})
+				return
+			}
+			mapped := make(map[string]any, len(qReq.Questions))
+			for idx, f := range qReq.Questions {
+				qid := qIDs[idx]
+				val := ans.Answers[qid]
+				if val == "" {
+					val = ans.Answers[f.Header]
+				}
+				if val == "" {
+					val = ans.Answers[f.Question]
+				}
+				if val == "" {
+					val = ans.Feedback
+				}
+				if val != "" {
+					mapped[qid] = map[string]any{"answers": []string{val}}
+				}
+			}
+			reply(map[string]any{"answers": mapped})
+
+		case "mcpServer/elicitation/request":
+			permReq := protocol.AgentPermissionRequest{
+				ID:          fmt.Sprintf("codex-mcp-%d", nextID.Add(1)),
+				AgentID:     req.AgentID,
+				ToolName:    "CodexMcpElicitation",
+				Title:       "MCP request: " + firstString(params, "serverName"),
+				Description: firstString(params, "message"),
+				Input:       params,
+				CreatedAt:   time.Now().UTC(),
+			}
+			var decision protocol.PermissionDecision = protocol.PermissionAllowOnce
+			if req.AskPermission != nil {
+				if d, err := req.AskPermission(ctx, permReq); err == nil {
+					decision = d
+				} else {
+					decision = protocol.PermissionDeny
+				}
+			}
+			if decision == protocol.PermissionAllowOnce || decision == protocol.PermissionAllowAlways {
+				reply(map[string]any{"action": "accept", "content": map[string]any{}, "_meta": nil})
+			} else {
+				reply(map[string]any{"action": "decline", "content": nil, "_meta": nil})
+			}
+
+		default:
+			reply(map[string]any{})
+		}
+	}
+
+	handleNotification := func(msg codexRPCMessage) {
+		var params map[string]any
+		_ = json.Unmarshal(msg.Params, &params)
+		switch msg.Method {
+		case "thread/started":
+			if th, ok := params["thread"].(map[string]any); ok {
+				if tid := firstString(th, "id"); tid != "" {
+					resMu.Lock()
+					threadID = tid
+					result.Persistence = &protocol.AgentPersistenceHandle{Provider: "codex", SessionID: tid}
+					resMu.Unlock()
+				}
+			}
+		case "turn/started":
+			if tn, ok := params["turn"].(map[string]any); ok {
+				if id := firstString(tn, "id"); id != "" {
+					resMu.Lock()
+					turnID = id
+					resMu.Unlock()
+				}
+			}
+		case "item/agentMessage/delta":
+			if delta := firstString(params, "delta", "text"); delta != "" {
+				sink.OnAssistantDelta(delta)
+				resMu.Lock()
+				result.LastText += delta
+				resMu.Unlock()
+			}
+		case "item/reasoning/summaryTextDelta":
+			if delta := firstString(params, "delta", "text"); delta != "" {
+				sink.OnReasoningDelta(delta)
+			}
+		case "item/started", "item/completed":
+			item, _ := params["item"].(map[string]any)
+			if item == nil {
+				return
+			}
+			itype := strings.ToLower(firstString(item, "type"))
+			id := firstString(item, "id")
+			if id == "" {
+				id = fmt.Sprintf("codex-item-%d", nextID.Add(1))
+			}
+			switch itype {
+			case "commandexecution", "command_execution":
+				detail := &protocol.ToolCallDetail{
+					Type:    protocol.ToolDetailShell,
+					Command: firstString(item, "command"),
+					Output:  firstString(item, "aggregatedOutput", "aggregated_output", "output"),
+				}
+				if code, ok := item["exitCode"].(float64); ok {
+					ec := int(code)
+					detail.ExitCode = &ec
+				}
+				if !seenTools[id] {
+					seenTools[id] = true
+					sink.OnToolCallStart(id, "shell", detail)
+				}
+				if msg.Method == "item/completed" {
+					st := protocol.ToolCallCompleted
+					if detail.ExitCode != nil && *detail.ExitCode != 0 {
+						st = protocol.ToolCallFailed
+					}
+					sink.OnToolCallUpdate(id, st, detail)
+				}
+			case "filechange", "file_change":
+				detail := &protocol.ToolCallDetail{
+					Type:        protocol.ToolDetailEdit,
+					FilePath:    firstString(item, "filePath", "path"),
+					Description: firstString(item, "description", "summary"),
+				}
+				if !seenTools[id] {
+					seenTools[id] = true
+					sink.OnToolCallStart(id, "edit", detail)
+				}
+				if msg.Method == "item/completed" {
+					sink.OnToolCallUpdate(id, protocol.ToolCallCompleted, detail)
+				}
+			case "agentmessage", "agent_message":
+				if msg.Method == "item/completed" {
+					if txt := firstString(item, "text"); txt != "" {
+						resMu.Lock()
+						already := result.LastText != ""
+						if !already {
+							result.LastText = txt
+						}
+						resMu.Unlock()
+						if !already {
+							sink.OnAssistantDelta(txt)
+						}
+					}
+				}
+			}
+		case "turn/plan/updated":
+			if planItems, ok := params["plan"].([]any); ok {
+				var todos []protocol.TodoItem
+				for idx, raw := range planItems {
+					if m, ok := raw.(map[string]any); ok {
+						todos = append(todos, protocol.TodoItem{
+							ID:      fmt.Sprintf("plan-%d", idx+1),
+							Content: firstString(m, "step", "text", "content"),
+							Status:  firstString(m, "status"),
+						})
+					}
+				}
+				if len(todos) > 0 {
+					sink.OnTodos(todos)
+				}
+			}
+		case "thread/tokenUsage/updated":
+			u := protocol.AgentUsage{}
+			if tu, ok := params["tokenUsage"].(map[string]any); ok {
+				if last, ok := tu["last"].(map[string]any); ok {
+					if v, ok := last["inputTokens"].(float64); ok {
+						u.InputTokens = int(v)
+					}
+					if v, ok := last["outputTokens"].(float64); ok {
+						u.OutputTokens = int(v)
+					}
+					if v, ok := last["cachedInputTokens"].(float64); ok {
+						u.CachedInputTokens = int(v)
+					}
+				}
+			}
+			if u.InputTokens > 0 || u.OutputTokens > 0 {
+				resMu.Lock()
+				result.Usage = &u
+				resMu.Unlock()
+				sink.OnUsage(u)
+			}
+		case "turn/completed":
+			if tn, ok := params["turn"].(map[string]any); ok {
+				if st := firstString(tn, "status"); st == "failed" {
+					if em := firstString(tn, "error"); em != "" {
+						signalDone(errors.New(em))
+						return
+					}
+				}
+			}
+			signalDone(nil)
+		case "error":
+			if em := firstString(params, "message", "error"); em != "" {
+				signalDone(errors.New(em))
+			}
+		}
+	}
+
+	// Background stdout JSON-RPC reader loop.
+	go func() {
+		sc := bufio.NewScanner(stdout)
+		sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
+		for sc.Scan() {
+			line := strings.TrimSpace(sc.Text())
+			if line == "" {
+				continue
+			}
+			var msg codexRPCMessage
+			if json.Unmarshal([]byte(line), &msg) != nil {
+				continue
+			}
+			// Response to one of our outgoing calls
+			if msg.Method == "" && len(msg.ID) > 0 {
+				var idStr string
+				if json.Unmarshal(msg.ID, &idStr) != nil {
+					idStr = strings.Trim(string(msg.ID), `"`)
+				}
+				pendingMu.Lock()
+				ch := pending[idStr]
+				pendingMu.Unlock()
+				if ch != nil {
+					ch <- msg
+				}
+				continue
+			}
+			// Server-to-client RPC request (needs reply)
+			if msg.Method != "" && len(msg.ID) > 0 && string(msg.ID) != "null" {
+				go handleServerRequest(msg)
+				continue
+			}
+			// Server notification
+			if msg.Method != "" {
+				handleNotification(msg)
+			}
+		}
+		// Unblock any pending RPC calls if process exited early
+		pendingMu.Lock()
+		for id, ch := range pending {
+			close(ch)
+			delete(pending, id)
+		}
+		pendingMu.Unlock()
+		signalDone(io.EOF)
+	}()
+
+	// 1. Handshake (`initialize` + `initialized`). If this fails, fall back cleanly to `codex exec`.
+	initCtx, cancelInit := context.WithTimeout(ctx, 8*time.Second)
+	defer cancelInit()
+	if _, err := callRPC(initCtx, "initialize", map[string]any{
+		"clientInfo": map[string]any{"name": "kaji", "version": "0.1.0"},
+	}); err != nil {
+		return TurnResult{}, true, err
+	}
+	_ = sendJSON(map[string]any{"jsonrpc": "2.0", "method": "initialized"})
+
+	// 2. Start or resume thread.
+	approvalPolicy := "on-request"
+	sandbox := "workspace-write"
+	switch req.Mode {
+	case "plan":
+		sandbox = "read-only"
+	case "full-access":
+		approvalPolicy = "never"
+		sandbox = "danger-full-access"
+	}
+
+	var threadRaw json.RawMessage
+	if req.Resume != nil && req.Resume.SessionID != "" {
+		threadRaw, err = callRPC(ctx, "thread/resume", map[string]any{
+			"threadId":       req.Resume.SessionID,
+			"cwd":            req.Cwd,
+			"model":          req.Model,
+			"approvalPolicy": approvalPolicy,
+			"sandbox":        sandbox,
+		})
+	} else {
+		params := map[string]any{
+			"cwd":            req.Cwd,
+			"approvalPolicy": approvalPolicy,
+			"sandbox":        sandbox,
+		}
+		if req.Model != "" {
+			params["model"] = req.Model
+		}
+		if req.SystemPrompt != "" {
+			params["baseInstructions"] = req.SystemPrompt
+		}
+		threadRaw, err = callRPC(ctx, "thread/start", params)
+	}
+	if err != nil {
+		return TurnResult{}, false, err
+	}
+	var threadResp struct {
+		Thread struct {
+			ID string `json:"id"`
+		} `json:"thread"`
+		ThreadID string `json:"threadId"`
+	}
+	_ = json.Unmarshal(threadRaw, &threadResp)
+	tid := threadResp.Thread.ID
+	if tid == "" {
+		tid = threadResp.ThreadID
+	}
+	if tid != "" {
+		resMu.Lock()
+		threadID = tid
+		result.Persistence = &protocol.AgentPersistenceHandle{Provider: "codex", SessionID: tid}
+		resMu.Unlock()
+	}
+
+	// 3. Build turn input (text + localImage attachments) and start turn.
+	var nonImage []protocol.AgentAttachment
+	var inputItems []map[string]any
+	for _, a := range req.Attachments {
+		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
+			inputItems = append(inputItems, map[string]any{"type": "localImage", "path": a.Path})
+		} else {
+			nonImage = append(nonImage, a)
+		}
+	}
+	promptText := appendAttachmentsToPrompt(req.Prompt, nonImage)
+	inputItems = append([]map[string]any{{"type": "text", "text": promptText}}, inputItems...)
+
+	turnParams := map[string]any{
+		"threadId": threadID,
+		"input":    inputItems,
+	}
+	if req.ThinkingOption != "" {
+		turnParams["effort"] = req.ThinkingOption
+	}
+	turnRaw, err := callRPC(ctx, "turn/start", turnParams)
+	if err != nil {
+		return result, false, err
+	}
+	var turnResp struct {
+		Turn struct {
+			ID string `json:"id"`
+		} `json:"turn"`
+	}
+	_ = json.Unmarshal(turnRaw, &turnResp)
+	if turnResp.Turn.ID != "" {
+		resMu.Lock()
+		turnID = turnResp.Turn.ID
+		resMu.Unlock()
+	}
+
+	// 4. Wait for turn completion or context cancellation (sending turn/interrupt).
+	select {
+	case err := <-turnDone:
+		resMu.Lock()
+		out := result
+		resMu.Unlock()
+		if err != nil && !errors.Is(err, io.EOF) {
+			return out, false, err
+		}
+		if errors.Is(err, io.EOF) && out.LastText == "" {
+			msg := strings.TrimSpace(stderrBuf.String())
+			if msg == "" {
+				msg = "codex app-server exited before turn completed"
+			}
+			return out, false, errors.New(msg)
+		}
+		return out, false, nil
+	case <-ctx.Done():
+		resMu.Lock()
+		tidCopy, turnCopy := threadID, turnID
+		out := result
+		resMu.Unlock()
+		if tidCopy != "" && turnCopy != "" {
+			intCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_, _ = callRPC(intCtx, "turn/interrupt", map[string]any{
+				"threadId": tidCopy,
+				"turnId":   turnCopy,
+			})
+			cancel()
+		}
+		return out, false, ctx.Err()
+	}
+}
+
+func codexPermissionDecision(decision protocol.PermissionDecision) string {
+	switch decision {
+	case protocol.PermissionAllowAlways:
+		return "acceptForSession"
+	case protocol.PermissionAllowOnce:
+		return "accept"
+	default:
+		return "decline"
+	}
+}
+
+func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, req TurnRequest, sink EventSink) (TurnResult, error) {
 	args := []string{"exec", "--json"}
 	if req.Model != "" {
 		args = append(args, "-m", req.Model)

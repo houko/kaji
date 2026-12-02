@@ -177,8 +177,16 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		wtDir, err := d.git.CreateWorktree(ctx, req.RepoRoot, req.Branch, req.BaseBranch, req.TargetDir)
-		if err == nil && d.plugins.IsEnabled("worktree-include") {
-			_, _ = d.git.ApplyWorktreeInclude(ctx, req.RepoRoot, wtDir)
+		if err == nil {
+			if d.plugins.IsEnabled("worktree-include") {
+				_, _ = d.git.ApplyWorktreeInclude(ctx, req.RepoRoot, wtDir)
+			}
+			_ = d.plugins.RunHook(ctx, "onWorktreeCreate", wtDir, map[string]any{
+				"repoRoot":    req.RepoRoot,
+				"worktreeDir": wtDir,
+				"branch":      req.Branch,
+				"baseBranch":  req.BaseBranch,
+			})
 		}
 		d.sendSessionReply(client, protocol.MsgWorktreeCreateResp, sm.RequestID, map[string]string{"path": wtDir, "branch": req.Branch}, err)
 		return true
@@ -368,8 +376,38 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			d.sendSessionReply(client, protocol.MsgDirSyncResp, sm.RequestID, nil, err)
 			return true
 		}
-		res, err := d.hub.SyncDirectory(req)
+		res, err := d.hub.SyncDirectoryWithContext(context.Background(), req)
 		d.sendSessionReply(client, protocol.MsgDirSyncResp, sm.RequestID, res, err)
+		return true
+
+	case protocol.MsgDirSyncManifestReq:
+		var req protocol.DirSyncManifestRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgDirSyncManifestResp, sm.RequestID, nil, err)
+			return true
+		}
+		files, err := d.hub.BuildManifest(req.Dir, req.Exclude)
+		d.sendSessionReply(client, protocol.MsgDirSyncManifestResp, sm.RequestID, protocol.DirSyncManifestResponse{Files: files}, err)
+		return true
+
+	case protocol.MsgDirSyncReadReq:
+		var req protocol.DirSyncReadRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgDirSyncReadResp, sm.RequestID, nil, err)
+			return true
+		}
+		files, err := d.hub.ReadSyncFiles(req)
+		d.sendSessionReply(client, protocol.MsgDirSyncReadResp, sm.RequestID, protocol.DirSyncReadResponse{Files: files}, err)
+		return true
+
+	case protocol.MsgDirSyncApplyReq:
+		var req protocol.DirSyncApplyRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgDirSyncApplyResp, sm.RequestID, nil, err)
+			return true
+		}
+		res, err := d.hub.ApplySyncBatch(req)
+		d.sendSessionReply(client, protocol.MsgDirSyncApplyResp, sm.RequestID, res, err)
 		return true
 
 	// --- Push Notifications ---
@@ -435,6 +473,17 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		_ = json.Unmarshal(sm.Data, &res)
 		d.resolveBrowserCommand(res)
 		d.sendSessionReply(client, protocol.MsgBrowserResultResp, sm.RequestID, map[string]bool{"ok": true}, nil)
+		return true
+
+	// --- Plugin Executable Slash Command ---
+	case protocol.MsgPluginExecCommandReq:
+		var req protocol.PluginExecCommandRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgPluginExecCommandResp, sm.RequestID, nil, err)
+			return true
+		}
+		res, err := d.plugins.ExecuteCommand(ctx, req.Command, req.Args, req.Cwd)
+		d.sendSessionReply(client, protocol.MsgPluginExecCommandResp, sm.RequestID, res, err)
 		return true
 	}
 	return false

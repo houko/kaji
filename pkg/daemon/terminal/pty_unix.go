@@ -3,19 +3,13 @@
 package terminal
 
 import (
-	"io"
 	"os"
 	"os/exec"
 
 	"github.com/creack/pty"
 )
 
-type ptyHandle struct {
-	file *os.File
-	cmd  *exec.Cmd
-}
-
-func startPTY(shell string, args []string, cwd string, env []string, rows, cols int) (io.ReadWriteCloser, *exec.Cmd, func(rows, cols int) error, error) {
+func startPTY(shell string, args []string, cwd string, env []string, rows, cols int) (*ptyProcess, error) {
 	if shell == "" {
 		shell = os.Getenv("SHELL")
 		if shell == "" {
@@ -38,13 +32,31 @@ func startPTY(shell string, args []string, cwd string, env []string, rows, cols 
 	winSize := &pty.Winsize{Rows: uint16(max(rows, 24)), Cols: uint16(max(cols, 80))}
 	ptmx, err := pty.StartWithSize(cmd, winSize)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, err
 	}
-	resize := func(r, c int) error {
-		if r <= 0 || c <= 0 {
+	return &ptyProcess{
+		Shell: cmd.Path,
+		RW:    ptmx,
+		Resize: func(r, c int) error {
+			if r <= 0 || c <= 0 {
+				return nil
+			}
+			return pty.Setsize(ptmx, &pty.Winsize{Rows: uint16(r), Cols: uint16(c)})
+		},
+		Wait: func() int {
+			if err := cmd.Wait(); err != nil {
+				if ee, ok := err.(*exec.ExitError); ok {
+					return ee.ExitCode()
+				}
+				return 1
+			}
+			return 0
+		},
+		Kill: func() error {
+			if cmd.Process != nil {
+				return cmd.Process.Kill()
+			}
 			return nil
-		}
-		return pty.Setsize(ptmx, &pty.Winsize{Rows: uint16(r), Cols: uint16(c)})
-	}
-	return ptmx, cmd, resize, nil
+		},
+	}, nil
 }

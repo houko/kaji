@@ -373,6 +373,18 @@ const (
 	textProviderInstallRun
 	textProviderInstallOutput
 	textLightboxTitle
+	textBrowserDevtoolsTitle
+	textBrowserInspectDom
+	textBrowserListLinks
+	textBrowserClearLogs
+	textBrowserEvalBtn
+	textBrowserDevtoolsHint
+	textDirSyncTitle
+	textDirSyncLocalPlaceholder
+	textDirSyncRemotePlaceholder
+	textDirSyncHostPlaceholder
+	textDirSyncPush
+	textDirSyncPull
 	numTexts
 )
 
@@ -688,6 +700,18 @@ var keyOfText = [numTexts]string{
 	"providerInstallRun",
 	"providerInstallOutput",
 	"lightboxTitle",
+	"browserDevtoolsTitle",
+	"browserInspectDom",
+	"browserListLinks",
+	"browserClearLogs",
+	"browserEvalBtn",
+	"browserDevtoolsHint",
+	"dirSyncTitle",
+	"dirSyncLocalPlaceholder",
+	"dirSyncRemotePlaceholder",
+	"dirSyncHostPlaceholder",
+	"dirSyncPush",
+	"dirSyncPull",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1000,7 +1024,19 @@ var textsEn = i18n.NewTexts(""+
 	"Binary path override"+
 	"Install / Update"+
 	"Installation Output"+
-	"Attachment Preview",
+	"Attachment Preview"+
+	"DevTools Console"+
+	"Inspect DOM"+
+	"List Links"+
+	"Clear"+
+	"Eval"+
+	"Run JavaScript expressions against the active WebView or click Inspect DOM."+
+	"Cross-Host Directory Sync"+
+	"/local/workspace"+
+	"/remote/workspace"+
+	"Remote host ID or name (blank = local)"+
+	"Push →"+
+	"← Pull",
 	[]uint16{
 		4,
 		7,
@@ -1311,6 +1347,18 @@ var textsEn = i18n.NewTexts(""+
 		16,
 		19,
 		18,
+		16,
+		11,
+		10,
+		5,
+		4,
+		75,
+		25,
+		16,
+		17,
+		38,
+		8,
+		8,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -1623,7 +1671,19 @@ var textsJa = i18n.NewTexts(""+
 	"バイナリパス上書き"+
 	"インストール / 更新"+
 	"インストールログ"+
-	"添付ファイルプレビュー",
+	"添付ファイルプレビュー"+
+	"DevTools コンソール"+
+	"DOM を検査"+
+	"リンク一覧"+
+	"クリア"+
+	"実行"+
+	"アクティブな WebView で JavaScript を実行するか「DOM を検査」をクリックしてください。"+
+	"ホスト間ディレクトリ同期"+
+	"/ローカルワークスペース"+
+	"/リモートワークスペース"+
+	"リモートホスト ID または名前（空欄=ローカル）"+
+	"プッシュ →"+
+	"← プル",
 	[]uint16{
 		4,
 		9,
@@ -1934,6 +1994,18 @@ var textsJa = i18n.NewTexts(""+
 		27,
 		24,
 		33,
+		24,
+		13,
+		15,
+		9,
+		6,
+		115,
+		36,
+		34,
+		34,
+		65,
+		16,
+		10,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -2246,7 +2318,19 @@ var textsZhHans = i18n.NewTexts(""+
 	"自定义可执行文件路径"+
 	"安装 / 更新"+
 	"安装日志输出"+
-	"附件预览",
+	"附件预览"+
+	"开发者控制台"+
+	"检视 DOM"+
+	"列出链接"+
+	"清空"+
+	"执行"+
+	"在当前 WebView 中执行 JavaScript 表达式，或点击「检视 DOM」。"+
+	"跨主机目录同步"+
+	"/本地工作区路径"+
+	"/目标工作区路径"+
+	"远程主机 ID 或名称（留空则本机同步）"+
+	"推送 →"+
+	"← 拉取",
 	[]uint16{
 		4,
 		12,
@@ -2557,6 +2641,18 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		18,
 		12,
+		18,
+		10,
+		12,
+		6,
+		6,
+		79,
+		21,
+		22,
+		22,
+		52,
+		10,
+		10,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -4902,3 +4998,89 @@ func LightboxTitle(cx *core.Scope) string { return For(cx).LightboxTitle() }
 
 // LightboxTitle is the package's LightboxTitle in the language of msgs.
 func (msgs Messages) LightboxTitle() string { return msgs.text(textLightboxTitle) }
+
+// BrowserDevtoolsTitle says "DevTools Console"
+// in the language the app shows under cx.
+func BrowserDevtoolsTitle(cx *core.Scope) string { return For(cx).BrowserDevtoolsTitle() }
+
+// BrowserDevtoolsTitle is the package's BrowserDevtoolsTitle in the language of msgs.
+func (msgs Messages) BrowserDevtoolsTitle() string { return msgs.text(textBrowserDevtoolsTitle) }
+
+// BrowserInspectDom says "Inspect DOM"
+// in the language the app shows under cx.
+func BrowserInspectDom(cx *core.Scope) string { return For(cx).BrowserInspectDom() }
+
+// BrowserInspectDom is the package's BrowserInspectDom in the language of msgs.
+func (msgs Messages) BrowserInspectDom() string { return msgs.text(textBrowserInspectDom) }
+
+// BrowserListLinks says "List Links"
+// in the language the app shows under cx.
+func BrowserListLinks(cx *core.Scope) string { return For(cx).BrowserListLinks() }
+
+// BrowserListLinks is the package's BrowserListLinks in the language of msgs.
+func (msgs Messages) BrowserListLinks() string { return msgs.text(textBrowserListLinks) }
+
+// BrowserClearLogs says "Clear"
+// in the language the app shows under cx.
+func BrowserClearLogs(cx *core.Scope) string { return For(cx).BrowserClearLogs() }
+
+// BrowserClearLogs is the package's BrowserClearLogs in the language of msgs.
+func (msgs Messages) BrowserClearLogs() string { return msgs.text(textBrowserClearLogs) }
+
+// BrowserEvalBtn says "Eval"
+// in the language the app shows under cx.
+func BrowserEvalBtn(cx *core.Scope) string { return For(cx).BrowserEvalBtn() }
+
+// BrowserEvalBtn is the package's BrowserEvalBtn in the language of msgs.
+func (msgs Messages) BrowserEvalBtn() string { return msgs.text(textBrowserEvalBtn) }
+
+// BrowserDevtoolsHint says "Run JavaScript expressions against the active WebView or click Inspect DOM."
+// in the language the app shows under cx.
+func BrowserDevtoolsHint(cx *core.Scope) string { return For(cx).BrowserDevtoolsHint() }
+
+// BrowserDevtoolsHint is the package's BrowserDevtoolsHint in the language of msgs.
+func (msgs Messages) BrowserDevtoolsHint() string { return msgs.text(textBrowserDevtoolsHint) }
+
+// DirSyncTitle says "Cross-Host Directory Sync"
+// in the language the app shows under cx.
+func DirSyncTitle(cx *core.Scope) string { return For(cx).DirSyncTitle() }
+
+// DirSyncTitle is the package's DirSyncTitle in the language of msgs.
+func (msgs Messages) DirSyncTitle() string { return msgs.text(textDirSyncTitle) }
+
+// DirSyncLocalPlaceholder says "/local/workspace"
+// in the language the app shows under cx.
+func DirSyncLocalPlaceholder(cx *core.Scope) string { return For(cx).DirSyncLocalPlaceholder() }
+
+// DirSyncLocalPlaceholder is the package's DirSyncLocalPlaceholder in the language of msgs.
+func (msgs Messages) DirSyncLocalPlaceholder() string { return msgs.text(textDirSyncLocalPlaceholder) }
+
+// DirSyncRemotePlaceholder says "/remote/workspace"
+// in the language the app shows under cx.
+func DirSyncRemotePlaceholder(cx *core.Scope) string { return For(cx).DirSyncRemotePlaceholder() }
+
+// DirSyncRemotePlaceholder is the package's DirSyncRemotePlaceholder in the language of msgs.
+func (msgs Messages) DirSyncRemotePlaceholder() string {
+	return msgs.text(textDirSyncRemotePlaceholder)
+}
+
+// DirSyncHostPlaceholder says "Remote host ID or name (blank = local)"
+// in the language the app shows under cx.
+func DirSyncHostPlaceholder(cx *core.Scope) string { return For(cx).DirSyncHostPlaceholder() }
+
+// DirSyncHostPlaceholder is the package's DirSyncHostPlaceholder in the language of msgs.
+func (msgs Messages) DirSyncHostPlaceholder() string { return msgs.text(textDirSyncHostPlaceholder) }
+
+// DirSyncPush says "Push →"
+// in the language the app shows under cx.
+func DirSyncPush(cx *core.Scope) string { return For(cx).DirSyncPush() }
+
+// DirSyncPush is the package's DirSyncPush in the language of msgs.
+func (msgs Messages) DirSyncPush() string { return msgs.text(textDirSyncPush) }
+
+// DirSyncPull says "← Pull"
+// in the language the app shows under cx.
+func DirSyncPull(cx *core.Scope) string { return For(cx).DirSyncPull() }
+
+// DirSyncPull is the package's DirSyncPull in the language of msgs.
+func (msgs Messages) DirSyncPull() string { return msgs.text(textDirSyncPull) }

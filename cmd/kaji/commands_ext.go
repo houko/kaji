@@ -363,12 +363,13 @@ func newHubCmd() *cobra.Command {
 	}
 
 	var dryRun, delExtra bool
+	var targetHostID, direction string
 	syncCmd := &cobra.Command{
 		Use:   "sync <source-dir> <target-dir>",
-		Short: "Synchronize workspace files between directories",
+		Short: "Synchronize workspace files locally or across connected remote hosts",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
 			cl, err := dialClient(ctx, client.EventHandlers{})
 			if err != nil {
@@ -376,23 +377,31 @@ func newHubCmd() *cobra.Command {
 			}
 			defer cl.Close()
 			res, err := cl.SyncDirectory(ctx, protocol.DirectorySyncRequest{
-				SourceDir:   args[0],
-				TargetDir:   args[1],
-				DeleteExtra: delExtra,
-				DryRun:      dryRun,
+				SourceDir:    args[0],
+				TargetDir:    args[1],
+				TargetHostID: targetHostID,
+				Direction:    direction,
+				DeleteExtra:  delExtra,
+				DryRun:       dryRun,
 			})
 			if err != nil {
 				return err
 			}
 			printOutput(res, func() {
-				fmt.Printf("Sync complete (dryRun=%v): copied=%d updated=%d deleted=%d skipped=%d (%d bytes)\n",
-					res.DryRun, len(res.Copied), len(res.Updated), len(res.Deleted), res.Skipped, res.Bytes)
+				scope := "local"
+				if res.Remote {
+					scope = "remote:" + res.HostName
+				}
+				fmt.Printf("Sync complete (%s, dryRun=%v): copied=%d updated=%d deleted=%d skipped=%d (%d bytes)\n",
+					scope, res.DryRun, len(res.Copied), len(res.Updated), len(res.Deleted), res.Skipped, res.Bytes)
 			})
 			return nil
 		},
 	}
 	syncCmd.Flags().BoolVar(&dryRun, "dry-run", false, "Preview sync changes without writing files")
 	syncCmd.Flags().BoolVar(&delExtra, "delete", false, "Delete files in target not present in source")
+	syncCmd.Flags().StringVar(&targetHostID, "host", "", "Connected remote host ID or name for cross-host sync")
+	syncCmd.Flags().StringVar(&direction, "direction", "push", "Remote sync direction: push or pull")
 
 	cmd.AddCommand(statusCmd, syncCmd)
 	return cmd

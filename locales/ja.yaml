@@ -622,3 +622,27 @@ providerInstallOutput:
   message: インストールログ
 lightboxTitle:
   message: 添付ファイルプレビュー
+browserDevtoolsTitle:
+  message: DevTools コンソール
+browserInspectDom:
+  message: DOM を検査
+browserListLinks:
+  message: リンク一覧
+browserClearLogs:
+  message: クリア
+browserEvalBtn:
+  message: 実行
+browserDevtoolsHint:
+  message: アクティブな WebView で JavaScript を実行するか「DOM を検査」をクリックしてください。
+dirSyncTitle:
+  message: ホスト間ディレクトリ同期
+dirSyncLocalPlaceholder:
+  message: /ローカルワークスペース
+dirSyncRemotePlaceholder:
+  message: /リモートワークスペース
+dirSyncHostPlaceholder:
+  message: リモートホスト ID または名前（空欄=ローカル）
+dirSyncPush:
+  message: プッシュ →
+dirSyncPull:
+  message: ← プル

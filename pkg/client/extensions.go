@@ -265,6 +265,24 @@ func (c *Client) SyncDirectory(ctx context.Context, req protocol.DirectorySyncRe
 	return out, err
 }
 
+func (c *Client) DirSyncManifest(ctx context.Context, req protocol.DirSyncManifestRequest) (protocol.DirSyncManifestResponse, error) {
+	var out protocol.DirSyncManifestResponse
+	err := c.Call(ctx, protocol.MsgDirSyncManifestReq, req, &out)
+	return out, err
+}
+
+func (c *Client) DirSyncRead(ctx context.Context, req protocol.DirSyncReadRequest) (protocol.DirSyncReadResponse, error) {
+	var out protocol.DirSyncReadResponse
+	err := c.Call(ctx, protocol.MsgDirSyncReadReq, req, &out)
+	return out, err
+}
+
+func (c *Client) DirSyncApply(ctx context.Context, req protocol.DirSyncApplyRequest) (protocol.DirSyncApplyResponse, error) {
+	var out protocol.DirSyncApplyResponse
+	err := c.Call(ctx, protocol.MsgDirSyncApplyReq, req, &out)
+	return out, err
+}
+
 // --- Push Notifications ---
 
 func (c *Client) RegisterPushDevice(ctx context.Context, d protocol.PushDevice) (protocol.PushDevice, error) {
@@ -315,4 +333,10 @@ func (c *Client) SpeechSynthesize(ctx context.Context, req protocol.SpeechSynthe
 
 func (c *Client) SendBrowserResult(ctx context.Context, res protocol.BrowserCommandResult) error {
 	return c.Call(ctx, protocol.MsgBrowserResultReq, res, nil)
+}
+
+func (c *Client) ExecutePluginCommand(ctx context.Context, req protocol.PluginExecCommandRequest) (protocol.PluginCommandResult, error) {
+	var out protocol.PluginCommandResult
+	err := c.Call(ctx, protocol.MsgPluginExecCommandReq, req, &out)
+	return out, err
 }

@@ -1599,6 +1599,12 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 		if d.plugins.IsEnabled("worktree-include") {
 			_, _ = d.git.ApplyWorktreeInclude(ctx, proj.Path, wtDir)
 		}
+		_ = d.plugins.RunHook(ctx, "onWorktreeCreate", wtDir, map[string]any{
+			"repoRoot":    proj.Path,
+			"worktreeDir": wtDir,
+			"branch":      branch,
+			"baseBranch":  baseBranch,
+		})
 		absCwd = wtDir
 		kind = protocol.WorkspaceKindWorktree
 	}

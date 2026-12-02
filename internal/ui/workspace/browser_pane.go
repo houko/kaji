@@ -49,6 +49,38 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 	tabs := core.NewSignalFunc(cx, []browserTab{{ID: "btab-1", Title: browserTabLabel(initialURL), URL: initialURL}}, nil)
 	activeTabID := core.NewSignal(cx, "btab-1")
 	urlInput := core.NewSignal(cx, initialURL)
+	devToolsOpen := core.NewSignal(cx, false)
+	jsInput := core.NewSignal(cx, "")
+	consoleLogs := core.NewSignalFunc(cx, []string{}, nil)
+
+	appendLog := func(entry string) {
+		consoleLogs.Update(func(prev []string) []string {
+			next := append(append([]string(nil), prev...), entry)
+			if len(next) > 60 {
+				next = next[len(next)-60:]
+			}
+			return next
+		})
+	}
+
+	evalJS := func(expr string) {
+		script := strings.TrimSpace(expr)
+		if script == "" {
+			return
+		}
+		appendLog("> " + script)
+		webRef.Evaluate(script, func(out string, err error) {
+			if err != nil {
+				appendLog("ERR: " + err.Error())
+				return
+			}
+			if strings.TrimSpace(out) == "" {
+				appendLog("undefined")
+			} else {
+				appendLog(out)
+			}
+		})
+	}
 
 	updateActiveTabURL := func(u string) {
 		aid := activeTabID.GetUntracked()
@@ -330,6 +362,14 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 						LabelFunc: func() string { return locales.BrowserMobileToggle(cx) },
 						OnPress:   func() { app.BrowserMobileMode.Update(func(v bool) bool { return !v }) },
 					},
+					ui.IconButton{
+						TestID:    "browser-devtools-toggle",
+						Icon:      lucide.Terminal,
+						Size:      26,
+						Selected:  devToolsOpen.Get,
+						LabelFunc: func() string { return locales.BrowserDevtoolsTitle(cx) },
+						OnPress:   func() { devToolsOpen.Update(func(v bool) bool { return !v }) },
+					},
 				},
 			},
 
@@ -432,6 +472,137 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 							}
 						},
 					},
+				},
+			},
+
+			// Built-in DevTools Console & DOM Inspector drawer
+			core.Show{
+				When: devToolsOpen.Get,
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						TestID: "browser-devtools-drawer",
+						Style: core.Style{
+							Height:     core.Pt(210),
+							Borders:    core.Edges{Top: 1},
+							FlexShrink: core.NoShrink,
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Background:   colors.Inset(),
+								BorderColors: core.EdgeColors{Top: colors.Line()},
+							}
+						},
+						Children: []core.Node{
+							core.View{
+								Style: core.Style{
+									Direction:      core.Row,
+									AlignItems:     core.AlignCenter,
+									JustifyContent: core.JustifySpaceBetween,
+									Padding:        core.Symmetric(5, 10),
+									Borders:        core.Edges{Bottom: 1},
+									Gap:            6,
+									FlexShrink:     core.NoShrink,
+								},
+								StyleFunc: func() core.Style {
+									return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+								},
+								Children: []core.Node{
+									core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+										Children: []core.Node{
+											ui.Icon(lucide.Terminal, 13, colors.Accent),
+											ui.Text(locales.BrowserDevtoolsTitle(cx), 11.5, ui.Semibold, colors.Text),
+											ui.Button{
+												TextFunc: func() string { return locales.BrowserInspectDom(cx) },
+												Variant:  ui.ButtonGhost,
+												Size:     ui.SizeSmall,
+												OnPress: func() {
+													evalJS(`JSON.stringify({title: document.title, url: location.href, elements: document.querySelectorAll('*').length, headings: Array.from(document.querySelectorAll('h1,h2')).slice(0,5).map(e=>e.textContent.trim())})`)
+												},
+											},
+											ui.Button{
+												TextFunc: func() string { return locales.BrowserListLinks(cx) },
+												Variant:  ui.ButtonGhost,
+												Size:     ui.SizeSmall,
+												OnPress: func() {
+													evalJS(`JSON.stringify(Array.from(document.querySelectorAll('a[href]')).slice(0,10).map(a=>({text:a.textContent.trim().slice(0,40),href:a.href})))`)
+												},
+											},
+										},
+									},
+									ui.Button{
+										TextFunc: func() string { return locales.BrowserClearLogs(cx) },
+										Variant:  ui.ButtonGhost,
+										Size:     ui.SizeSmall,
+										OnPress:  func() { consoleLogs.Set(nil) },
+									},
+								},
+							},
+							core.Scroll{
+								Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Padding: core.Symmetric(6, 10)},
+								Children: []core.Node{
+									core.View{
+										Style: core.Style{Gap: 3},
+										Children: []core.Node{
+											core.Show{
+												When: func() bool { return len(consoleLogs.Get()) == 0 },
+												Then: func(cx *core.Scope) core.Node {
+													return ui.Text(locales.BrowserDevtoolsHint(cx), 11.5, ui.Regular, colors.Muted)
+												},
+											},
+											core.Each(consoleLogs.Get, func(s string) string { return s },
+												func(cx *core.Scope, item func() string, _ func() int) core.Node {
+													return core.Text{
+														ContentFunc: item,
+														Style:       core.Style{FontSize: 11.5, FontFamily: core.FontMonospace},
+														StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+													}
+												}),
+										},
+									},
+								},
+							},
+							core.View{
+								Style: core.Style{
+									Direction:  core.Row,
+									AlignItems: core.AlignCenter,
+									Gap:        6,
+									Padding:    core.Symmetric(5, 10),
+									Borders:    core.Edges{Top: 1},
+									FlexShrink: core.NoShrink,
+								},
+								StyleFunc: func() core.Style {
+									return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}}
+								},
+								Children: []core.Node{
+									core.View{
+										Style: core.Style{FlexGrow: 1},
+										Children: []core.Node{
+											ui.Input{
+												TestID:      "browser-devtools-input",
+												Value:       jsInput.Get,
+												OnChange:    jsInput.Set,
+												OnSubmit:    func(v string) { evalJS(v); jsInput.Set("") },
+												Placeholder: "document.title",
+												LabelFunc:   func() string { return locales.BrowserDevtoolsTitle(cx) },
+											},
+										},
+									},
+									ui.Button{
+										TestID:   "browser-devtools-run",
+										TextFunc: func() string { return locales.BrowserEvalBtn(cx) },
+										Variant:  ui.ButtonSecondary,
+										Size:     ui.SizeSmall,
+										OnPress: func() {
+											v := jsInput.GetUntracked()
+											evalJS(v)
+											jsInput.Set("")
+										},
+									},
+								},
+							},
+						},
+					}
 				},
 			},
 		},

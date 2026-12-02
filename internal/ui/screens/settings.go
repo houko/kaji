@@ -273,6 +273,41 @@ func settingsAppearance(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	syncSrc := core.NewSignal(cx, "")
+	syncDst := core.NewSignal(cx, "")
+	syncHost := core.NewSignal(cx, "")
+	syncStatus := core.NewSignal(cx, "")
+
+	runDirSync := func(direction string) {
+		cl := app.Client()
+		src := strings.TrimSpace(syncSrc.GetUntracked())
+		dst := strings.TrimSpace(syncDst.GetUntracked())
+		if cl == nil || src == "" || dst == "" {
+			return
+		}
+		hostID := strings.TrimSpace(syncHost.GetUntracked())
+		syncStatus.Set("Syncing (" + direction + ")…")
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			defer cancel()
+			res, err := cl.SyncDirectory(ctx, protocol.DirectorySyncRequest{
+				SourceDir:    src,
+				TargetDir:    dst,
+				TargetHostID: hostID,
+				Direction:    direction,
+			})
+			app.Scope.Post(func() {
+				if err != nil {
+					syncStatus.Set("Error: " + err.Error())
+					return
+				}
+				syncStatus.Set(fmt.Sprintf("Done (%s): +%d ~%d -%d skipped=%d (%d B)",
+					direction, len(res.Copied), len(res.Updated), len(res.Deleted), res.Skipped, res.Bytes))
+			})
+		}()
+	}
+
 	return core.Group{
 		ui.FormSection{
 			TitleFunc: func() string { return locales.SettingsHosts(cx) },
@@ -364,6 +399,66 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 										}
 									}()
 								},
+							},
+						},
+					},
+				},
+			},
+		},
+		ui.FormSection{
+			TitleFunc: func() string { return locales.DirSyncTitle(cx) },
+			Children: []core.Node{
+				core.View{
+					Style: core.Style{Gap: 8, Padding: core.Symmetric(8, 12)},
+					Children: []core.Node{
+						core.View{
+							Style: core.Style{Direction: core.Row, Gap: 8},
+							Children: []core.Node{
+								core.View{
+									Style: core.Style{FlexGrow: 1},
+									Children: []core.Node{
+										ui.Input{Value: syncSrc.Get, OnChange: syncSrc.Set, PlaceholderFunc: func() string { return locales.DirSyncLocalPlaceholder(cx) }, LabelFunc: func() string { return locales.DirSyncLocalPlaceholder(cx) }},
+									},
+								},
+								core.View{
+									Style: core.Style{FlexGrow: 1},
+									Children: []core.Node{
+										ui.Input{Value: syncDst.Get, OnChange: syncDst.Set, PlaceholderFunc: func() string { return locales.DirSyncRemotePlaceholder(cx) }, LabelFunc: func() string { return locales.DirSyncRemotePlaceholder(cx) }},
+									},
+								},
+							},
+						},
+						core.View{
+							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+							Children: []core.Node{
+								core.View{
+									Style: core.Style{FlexGrow: 1},
+									Children: []core.Node{
+										ui.Input{Value: syncHost.Get, OnChange: syncHost.Set, PlaceholderFunc: func() string { return locales.DirSyncHostPlaceholder(cx) }, LabelFunc: func() string { return locales.DirSyncHostPlaceholder(cx) }},
+									},
+								},
+								ui.Button{
+									TextFunc: func() string { return locales.DirSyncPush(cx) },
+									Variant:  ui.ButtonPrimary,
+									Size:     ui.SizeSmall,
+									OnPress:  func() { runDirSync("push") },
+								},
+								ui.Button{
+									TextFunc: func() string { return locales.DirSyncPull(cx) },
+									Variant:  ui.ButtonSecondary,
+									Size:     ui.SizeSmall,
+									OnPress:  func() { runDirSync("pull") },
+								},
+							},
+						},
+						core.Show{
+							When: func() bool { return syncStatus.Get() != "" },
+							Then: func(cx *core.Scope) core.Node {
+								return core.Text{
+									ContentFunc: syncStatus.Get,
+									Style:       core.Style{FontSize: 11.5},
+									StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+								}
 							},
 						},
 					},

@@ -88,16 +88,22 @@ const (
 	MsgTunnelStopResp   = "tunnel.stop.response"
 
 	// Hub & Connected Hosts & Directory Sync
-	MsgHubHostsReq    = "hub.hosts.list.request"
-	MsgHubHostsResp   = "hub.hosts.list.response"
-	MsgHubAddHostReq  = "hub.hosts.add.request"
-	MsgHubAddHostResp = "hub.hosts.add.response"
-	MsgHubRemoveReq   = "hub.hosts.remove.request"
-	MsgHubRemoveResp  = "hub.hosts.remove.response"
-	MsgHubProbeReq    = "hub.hosts.probe.request"
-	MsgHubProbeResp   = "hub.hosts.probe.response"
-	MsgDirSyncReq     = "directory.sync.request"
-	MsgDirSyncResp    = "directory.sync.response"
+	MsgHubHostsReq         = "hub.hosts.list.request"
+	MsgHubHostsResp        = "hub.hosts.list.response"
+	MsgHubAddHostReq       = "hub.hosts.add.request"
+	MsgHubAddHostResp      = "hub.hosts.add.response"
+	MsgHubRemoveReq        = "hub.hosts.remove.request"
+	MsgHubRemoveResp       = "hub.hosts.remove.response"
+	MsgHubProbeReq         = "hub.hosts.probe.request"
+	MsgHubProbeResp        = "hub.hosts.probe.response"
+	MsgDirSyncReq          = "directory.sync.request"
+	MsgDirSyncResp         = "directory.sync.response"
+	MsgDirSyncManifestReq  = "directory.sync.manifest.request"
+	MsgDirSyncManifestResp = "directory.sync.manifest.response"
+	MsgDirSyncReadReq      = "directory.sync.read.request"
+	MsgDirSyncReadResp     = "directory.sync.read.response"
+	MsgDirSyncApplyReq     = "directory.sync.apply.request"
+	MsgDirSyncApplyResp    = "directory.sync.apply.response"
 
 	// Push Notifications
 	MsgPushRegisterReq    = "push.register.request"
@@ -121,6 +127,10 @@ const (
 	MsgBrowserCommandEvent = "browser.command"
 	MsgBrowserResultReq    = "browser.result.request"
 	MsgBrowserResultResp   = "browser.result.response"
+
+	// Plugin Executable Slash Commands
+	MsgPluginExecCommandReq  = "plugins.exec_command.request"
+	MsgPluginExecCommandResp = "plugins.exec_command.response"
 )
 
 // --- Agent Search & Queue ---
@@ -333,21 +343,70 @@ type ConnectedHost struct {
 }
 
 type DirectorySyncRequest struct {
-	SourceDir   string   `json:"sourceDir"`
-	TargetDir   string   `json:"targetDir"`
-	Include     []string `json:"include,omitempty"`
-	Exclude     []string `json:"exclude,omitempty"`
-	DeleteExtra bool     `json:"deleteExtra,omitempty"`
-	DryRun      bool     `json:"dryRun,omitempty"`
+	SourceDir    string   `json:"sourceDir"`
+	TargetDir    string   `json:"targetDir"`
+	TargetHostID string   `json:"targetHostId,omitempty"` // optional ConnectedHost ID for remote WS/Relay sync
+	Direction    string   `json:"direction,omitempty"`    // "push" (default) | "pull"
+	Include      []string `json:"include,omitempty"`
+	Exclude      []string `json:"exclude,omitempty"`
+	DeleteExtra  bool     `json:"deleteExtra,omitempty"`
+	DryRun       bool     `json:"dryRun,omitempty"`
 }
 
 type DirectorySyncResult struct {
-	Copied  []string `json:"copied,omitempty"`
-	Updated []string `json:"updated,omitempty"`
-	Deleted []string `json:"deleted,omitempty"`
-	Skipped int      `json:"skipped,omitempty"`
-	Bytes   int64    `json:"bytes,omitempty"`
-	DryRun  bool     `json:"dryRun,omitempty"`
+	Copied   []string `json:"copied,omitempty"`
+	Updated  []string `json:"updated,omitempty"`
+	Deleted  []string `json:"deleted,omitempty"`
+	Skipped  int      `json:"skipped,omitempty"`
+	Bytes    int64    `json:"bytes,omitempty"`
+	DryRun   bool     `json:"dryRun,omitempty"`
+	Remote   bool     `json:"remote,omitempty"`
+	HostName string   `json:"hostName,omitempty"`
+}
+
+type DirSyncFileMeta struct {
+	RelPath string `json:"relPath"`
+	Size    int64  `json:"size"`
+	SHA256  string `json:"sha256"`
+	Mode    uint32 `json:"mode"`
+	ModTime int64  `json:"modTime"`
+}
+
+type DirSyncManifestRequest struct {
+	Dir     string   `json:"dir"`
+	Exclude []string `json:"exclude,omitempty"`
+}
+
+type DirSyncManifestResponse struct {
+	Files []DirSyncFileMeta `json:"files,omitempty"`
+}
+
+type DirSyncReadRequest struct {
+	Dir   string   `json:"dir"`
+	Paths []string `json:"paths"`
+}
+
+type DirSyncFilePayload struct {
+	RelPath       string `json:"relPath"`
+	Mode          uint32 `json:"mode"`
+	ContentBase64 string `json:"contentBase64"`
+}
+
+type DirSyncReadResponse struct {
+	Files []DirSyncFilePayload `json:"files,omitempty"`
+}
+
+type DirSyncApplyRequest struct {
+	Dir         string               `json:"dir"`
+	Files       []DirSyncFilePayload `json:"files,omitempty"`
+	DeletePaths []string             `json:"deletePaths,omitempty"`
+	DryRun      bool                 `json:"dryRun,omitempty"`
+}
+
+type DirSyncApplyResponse struct {
+	Written int   `json:"written"`
+	Deleted int   `json:"deleted"`
+	Bytes   int64 `json:"bytes"`
 }
 
 // --- Push Notifications ---
@@ -414,4 +473,21 @@ type BrowserCommandResult struct {
 	Result string `json:"result,omitempty"`
 	URL    string `json:"url,omitempty"`
 	Error  string `json:"error,omitempty"`
+}
+
+// --- Plugin Command Execution ---
+
+type PluginExecCommandRequest struct {
+	Command string `json:"command"`
+	Args    string `json:"args,omitempty"`
+	Cwd     string `json:"cwd,omitempty"`
+}
+
+type PluginCommandResult struct {
+	PluginID string `json:"pluginId"`
+	Command  string `json:"command"`
+	Stdout   string `json:"stdout,omitempty"`
+	Stderr   string `json:"stderr,omitempty"`
+	Prompt   string `json:"prompt,omitempty"`
+	ExitCode int    `json:"exitCode"`
 }

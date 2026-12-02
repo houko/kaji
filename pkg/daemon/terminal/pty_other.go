@@ -1,13 +1,9 @@
-//go:build (!unix || ios || android) && !js
+//go:build ((!unix && !windows) || ios || android) && !js
 
 package terminal
 
-import (
-	"errors"
-	"io"
-	"os/exec"
-)
+import "errors"
 
-func startPTY(shell string, args []string, cwd string, env []string, rows, cols int) (io.ReadWriteCloser, *exec.Cmd, func(rows, cols int) error, error) {
-	return nil, nil, nil, errors.New("local PTY is not supported on this platform")
+func startPTY(shell string, args []string, cwd string, env []string, rows, cols int) (*ptyProcess, error) {
+	return nil, errors.New("local PTY is not supported on this platform")
 }

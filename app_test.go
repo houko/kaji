@@ -75,6 +75,9 @@ func TestKajiDesktopFullWorkflow(t *testing.T) {
 
 	app.Press("id:tab-browser")
 	app.WaitFor("id:pane-browser", 3*time.Second)
+	app.Press("id:browser-devtools-toggle")
+	app.WaitFor("id:browser-devtools-drawer", 3*time.Second)
+	app.Screenshot("32-desktop-browser-devtools")
 
 	app.Press("id:tab-scripts")
 	app.WaitFor("id:pane-scripts", 3*time.Second)
