@@ -30,6 +30,8 @@ type PIDRecord struct {
 	Version        string    `json:"version"`
 	DesktopManaged bool      `json:"desktopManaged,omitempty"`
 	StartedAt      time.Time `json:"startedAt"`
+	// Embedded marks a daemon running inside another process (the desktop app), whose PID must never be signalled to stop the daemon.
+	Embedded bool `json:"embedded,omitempty"`
 }
 
 // KeypairFile persists the daemon's static X25519 identity.

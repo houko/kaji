@@ -1,0 +1,269 @@
+//go:build !js && !ios && !android
+
+// Package control starts, finds and stops a Kaji daemon running as its own `kaji daemon run` process, for the CLI and the desktop app.
+package control
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+
+	"github.com/yldm/kaji/pkg/daemon/config"
+)
+
+// DefaultStartTimeout bounds how long Start waits for a spawned daemon to answer /health.
+const DefaultStartTimeout = 60 * time.Second
+
+// Instance is a running daemon as its PID record and /health describe it.
+type Instance struct {
+	config.PIDRecord
+	Healthy bool
+}
+
+// StartOptions configures a detached daemon launch.
+type StartOptions struct {
+	// Home is the Kaji home directory (empty resolves $KAJI_HOME or ~/.kaji).
+	Home string
+	// Binary is the kaji CLI executable to run as `<Binary> daemon run`.
+	Binary string
+	// Args are appended after `daemon run --home <home>` (e.g. --listen, --desktop-managed).
+	Args []string
+	// Env replaces the child's environment when non-nil.
+	Env []string
+	// Timeout bounds the wait for readiness; zero means DefaultStartTimeout.
+	Timeout time.Duration
+}
+
+// StartResult reports what Start did.
+type StartResult struct {
+	Spawned  bool
+	Instance Instance
+	LogPath  string
+}
+
+// StopOptions configures Stop.
+type StopOptions struct {
+	// Timeout bounds the graceful exit; zero means 15s.
+	Timeout time.Duration
+	// Force permits SIGKILL after Timeout.
+	Force bool
+	// KillTimeout bounds the wait after a forced kill; zero means 3s.
+	KillTimeout time.Duration
+	// RequestShutdown asks the daemon to exit over its RPC connection; when nil or failing, Stop signals the process instead.
+	RequestShutdown func(ctx context.Context, inst Instance) error
+}
+
+// StopResult reports what Stop did.
+type StopResult struct {
+	Action string `json:"action"` // "not_running" | "stopped" | "killed"
+	PID    int    `json:"pid,omitempty"`
+	Forced bool   `json:"forced,omitempty"`
+}
+
+// ErrEmbedded is returned when the daemon to stop runs inside the desktop app, whose process must not be signalled.
+var ErrEmbedded = errors.New("the daemon runs inside the Kaji desktop app; stop it from the app or quit the app")
+
+// Find returns the daemon published for home when its process is alive. Healthy reports whether /health answered with the same server ID.
+func Find(home string) (Instance, bool, error) {
+	mgr, err := config.Open(home)
+	if err != nil {
+		return Instance{}, false, err
+	}
+	return find(mgr)
+}
+
+func find(mgr *config.Manager) (Instance, bool, error) {
+	rec, err := mgr.ReadPID()
+	if errors.Is(err, os.ErrNotExist) {
+		return Instance{}, false, nil
+	}
+	if err != nil {
+		return Instance{}, false, err
+	}
+	if !processAlive(rec.PID) {
+		return Instance{}, false, nil
+	}
+	inst := Instance{PIDRecord: rec}
+	inst.Healthy = probeHealth(rec.ListenAddr, rec.ServerID, time.Second)
+	return inst, true, nil
+}
+
+// Start launches `kaji daemon run` detached from the caller (its own session or process group, output appended to daemon.log) unless a healthy daemon already serves home, and waits until it answers /health.
+func Start(opts StartOptions) (StartResult, error) {
+	mgr, err := config.Open(opts.Home)
+	if err != nil {
+		return StartResult{}, err
+	}
+	logPath := mgr.LogPath()
+	if inst, ok, err := find(mgr); err != nil {
+		return StartResult{}, err
+	} else if ok && inst.Healthy {
+		return StartResult{Instance: inst, LogPath: logPath}, nil
+	}
+	if strings.TrimSpace(opts.Binary) == "" {
+		return StartResult{}, errors.New("no kaji executable to launch the daemon with")
+	}
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = DefaultStartTimeout
+	}
+
+	if err := config.RotateLogIfLarge(logPath, config.DaemonLogMaxBytes); err != nil {
+		return StartResult{}, err
+	}
+	logf, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return StartResult{}, fmt.Errorf("open daemon log: %w", err)
+	}
+	defer logf.Close()
+
+	args := append([]string{"daemon", "run", "--home", mgr.HomeDir()}, opts.Args...)
+	cmd := exec.Command(opts.Binary, args...)
+	cmd.Stdout = logf
+	cmd.Stderr = logf
+	cmd.Stdin = nil
+	if opts.Env != nil {
+		cmd.Env = opts.Env
+	}
+	detach(cmd)
+	if err := cmd.Start(); err != nil {
+		return StartResult{}, fmt.Errorf("start daemon: %w", err)
+	}
+	pid := cmd.Process.Pid
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		select {
+		case werr := <-exited:
+			return StartResult{}, startFailure(logPath, werr)
+		case <-time.After(100 * time.Millisecond):
+		}
+		rec, err := mgr.ReadPID()
+		if err != nil || rec.PID != pid {
+			continue
+		}
+		if probeHealth(rec.ListenAddr, rec.ServerID, time.Second) {
+			return StartResult{Spawned: true, Instance: Instance{PIDRecord: rec, Healthy: true}, LogPath: logPath}, nil
+		}
+	}
+	return StartResult{}, fmt.Errorf("daemon (pid %d) was not ready within %s; see %s", pid, timeout, logPath)
+}
+
+func startFailure(logPath string, werr error) error {
+	msg := "daemon exited during startup"
+	if werr != nil {
+		msg += " (" + werr.Error() + ")"
+	}
+	if tail, _ := config.TailFile(logPath, 5, 16*1024); len(tail) > 0 {
+		msg += ":\n" + strings.Join(tail, "\n")
+	}
+	return errors.New(msg)
+}
+
+// Stop asks the daemon for home to exit, first over RequestShutdown and otherwise by signal, and waits for it to go away.
+func Stop(home string, opts StopOptions) (StopResult, error) {
+	mgr, err := config.Open(home)
+	if err != nil {
+		return StopResult{}, err
+	}
+	inst, ok, err := find(mgr)
+	if err != nil {
+		return StopResult{}, err
+	}
+	if !ok {
+		mgr.ClearPID()
+		return StopResult{Action: "not_running"}, nil
+	}
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+	killTimeout := opts.KillTimeout
+	if killTimeout <= 0 {
+		killTimeout = 3 * time.Second
+	}
+
+	requested := false
+	if opts.RequestShutdown != nil && inst.Healthy {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		requested = opts.RequestShutdown(ctx, inst) == nil
+		cancel()
+	}
+	if !requested {
+		if inst.Embedded {
+			return StopResult{PID: inst.PID}, ErrEmbedded
+		}
+		if err := terminate(inst.PID); err != nil && !opts.Force {
+			return StopResult{PID: inst.PID}, fmt.Errorf("signal daemon pid %d: %w", inst.PID, err)
+		}
+	}
+	if waitGone(mgr, inst, timeout) {
+		return StopResult{Action: "stopped", PID: inst.PID}, nil
+	}
+	if !opts.Force {
+		return StopResult{PID: inst.PID}, fmt.Errorf("daemon pid %d did not exit within %s; rerun with --force", inst.PID, timeout)
+	}
+	if inst.Embedded {
+		return StopResult{PID: inst.PID}, ErrEmbedded
+	}
+	if p, err := os.FindProcess(inst.PID); err == nil {
+		_ = p.Kill()
+	}
+	if waitGone(mgr, inst, killTimeout) {
+		mgr.ClearPID()
+		return StopResult{Action: "killed", PID: inst.PID, Forced: true}, nil
+	}
+	return StopResult{PID: inst.PID}, fmt.Errorf("daemon pid %d survived a forced kill", inst.PID)
+}
+
+// waitGone waits until the daemon process exits or (for an embedded daemon, whose host process stays) its PID record is withdrawn or replaced.
+func waitGone(mgr *config.Manager, inst Instance, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		if !processAlive(inst.PID) {
+			return true
+		}
+		rec, err := mgr.ReadPID()
+		if errors.Is(err, os.ErrNotExist) || (err == nil && !rec.StartedAt.Equal(inst.StartedAt)) {
+			if inst.Embedded {
+				return true
+			}
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// probeHealth checks that /health on addr answers for serverID.
+func probeHealth(addr, serverID string, timeout time.Duration) bool {
+	if addr == "" {
+		return false
+	}
+	hc := http.Client{Timeout: timeout}
+	resp, err := hc.Get("http://" + addr + "/health")
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	var body struct {
+		Status   string `json:"status"`
+		ServerID string `json:"serverId"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return false
+	}
+	return body.Status == "ok" && (serverID == "" || body.ServerID == serverID)
+}
