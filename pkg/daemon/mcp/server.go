@@ -53,7 +53,7 @@ type createAgentInput struct {
 }
 
 type sendMessageInput struct {
-	AgentID string `json:"agent_id" jsonschema:"Target agent ID"`
+	AgentID  string `json:"agent_id" jsonschema:"Target agent ID"`
 	Text     string `json:"text" jsonschema:"Follow-up message text"`
 	ServerID string `json:"server_id,omitempty" jsonschema:"Optional connected host serverId that owns the agent"`
 }

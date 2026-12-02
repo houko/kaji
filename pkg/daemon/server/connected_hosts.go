@@ -96,7 +96,7 @@ func (d *Daemon) startConnectedHosts() {
 type mcpRemoteHosts struct{ d *Daemon }
 
 func (m mcpRemoteHosts) ListHosts() ([]protocol.ConnectedHost, error) { return m.d.listHosts() }
-func (m mcpRemoteHosts) IsLocal(serverID string) bool              { return m.d.conn.links.IsLocal(serverID) }
+func (m mcpRemoteHosts) IsLocal(serverID string) bool                 { return m.d.conn.links.IsLocal(serverID) }
 func (m mcpRemoteHosts) Call(ctx context.Context, serverID, msgType string, req, out any) error {
 	return m.d.conn.links.Call(ctx, serverID, msgType, req, out)
 }
