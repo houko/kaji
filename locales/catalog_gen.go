@@ -44,14 +44,10 @@ func For(cx *core.Scope) Messages {
 // its method, for the TSX declarations of the messages
 // (tsx.RegisterMessages).
 var Parameters = map[string][]string{
-	"AgentWorkingFor":       {"duration"},
-	"AgentWorkedFor":        {"duration"},
-	"ComposerQueuedCount":   {"count"},
-	"TrackTasksProgress":    {"completed", "total"},
-	"BackgroundWorkPill":    {"count"},
-	"SubagentsPill":         {"count"},
-	"SubagentsRunning":      {"count"},
-	"SubagentDetachMessage": {"title"},
+	"AgentWorkingFor":          {"duration"},
+	"AgentWorkedFor":           {"duration"},
+	"ComposerQueuedCount":      {"count"},
+	"WorkspaceUntrustedBanner": {"number", "repository"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -59,15 +55,11 @@ var Parameters = map[string][]string{
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts                 map[string]string
-	AgentWorkingFor       func(duration string) string
-	AgentWorkedFor        func(duration string) string
-	ComposerQueuedCount   func(count int) string
-	TrackTasksProgress    func(completed string, total string) string
-	BackgroundWorkPill    func(count int) string
-	SubagentsPill         func(count int) string
-	SubagentsRunning      func(count string) string
-	SubagentDetachMessage func(title string) string
+	Texts                    map[string]string
+	AgentWorkingFor          func(duration string) string
+	AgentWorkedFor           func(duration string) string
+	ComposerQueuedCount      func(count int) string
+	WorkspaceUntrustedBanner func(number string, repository string) string
 }
 
 var supplied = map[string]Translation{}
@@ -461,28 +453,18 @@ const (
 	textGitIssuesEmpty
 	textGitIssueStartWorktree
 	textGitChecksSendAgent
-	textTrackTasksTitle
-	textBackgroundWorkTitle
-	textBackgroundWorkShell
-	textBackgroundWorkMonitor
-	textBackgroundWorkHeartbeat
-	textBackgroundWorkOther
-	textBackgroundWorkStop
-	textBackgroundWorkStopping
-	textSubagentsArchiveFinished
-	textSubagentOpen
-	textSubagentArchive
-	textSubagentDismiss
-	textSubagentDetach
-	textSubagentDetachTitle
-	textSubagentParent
-	textSubagentStatusRunning
-	textSubagentStatusIdle
-	textSubagentStatusCompleted
-	textSubagentStatusFailed
-	textSubagentStatusCanceled
-	textSubagentTranscriptEmpty
-	textToolOpenSubagent
+	textGitPRActivity
+	textGitPRActivityEmpty
+	textGitPRActivityLoading
+	textGitPRChecks
+	textGitPRAddToChat
+	textGitPRCheckout
+	textGitPRThreadResolved
+	textGitPRThreadOutdated
+	textGitPRReviewApproved
+	textGitPRReviewChangesRequested
+	textGitPRReviewCommented
+	textWorkspaceTrustAction
 	numTexts
 )
 
@@ -876,28 +858,18 @@ var keyOfText = [numTexts]string{
 	"gitIssuesEmpty",
 	"gitIssueStartWorktree",
 	"gitChecksSendAgent",
-	"trackTasksTitle",
-	"backgroundWorkTitle",
-	"backgroundWorkShell",
-	"backgroundWorkMonitor",
-	"backgroundWorkHeartbeat",
-	"backgroundWorkOther",
-	"backgroundWorkStop",
-	"backgroundWorkStopping",
-	"subagentsArchiveFinished",
-	"subagentOpen",
-	"subagentArchive",
-	"subagentDismiss",
-	"subagentDetach",
-	"subagentDetachTitle",
-	"subagentParent",
-	"subagentStatusRunning",
-	"subagentStatusIdle",
-	"subagentStatusCompleted",
-	"subagentStatusFailed",
-	"subagentStatusCanceled",
-	"subagentTranscriptEmpty",
-	"toolOpenSubagent",
+	"gitPRActivity",
+	"gitPRActivityEmpty",
+	"gitPRActivityLoading",
+	"gitPRChecks",
+	"gitPRAddToChat",
+	"gitPRCheckout",
+	"gitPRThreadResolved",
+	"gitPRThreadOutdated",
+	"gitPRReviewApproved",
+	"gitPRReviewChangesRequested",
+	"gitPRReviewCommented",
+	"workspaceTrustAction",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1289,28 +1261,18 @@ var textsEn = i18n.NewTexts(""+
 	"No open GitHub issues loaded (requires gh CLI in a GitHub repo)"+
 	"Start Worktree"+
 	"Send Failing Checks to Agent"+
-	"Tasks"+
-	"Background work"+
-	"Shell"+
-	"Monitor"+
-	"Heartbeat"+
-	"Background"+
-	"Stop"+
-	"Stopping…"+
-	"Archive finished"+
-	"Open"+
-	"Archive"+
-	"Dismiss"+
-	"Detach"+
-	"Detach subagent?"+
-	"Parent agent"+
-	"Running"+
-	"Idle"+
-	"Completed"+
-	"Failed"+
-	"Canceled"+
-	"No activity yet"+
-	"Open subagent transcript",
+	"Activity"+
+	"No reviews or comments yet"+
+	"Loading activity…"+
+	"Checks"+
+	"Add to chat"+
+	"Check out"+
+	"Resolved"+
+	"Outdated"+
+	"Approved"+
+	"Changes requested"+
+	"Commented"+
+	"Allow scripts",
 	[]uint16{
 		4,
 		7,
@@ -1699,28 +1661,18 @@ var textsEn = i18n.NewTexts(""+
 		63,
 		14,
 		28,
-		5,
-		15,
-		5,
-		7,
-		9,
-		10,
-		4,
-		11,
-		16,
-		4,
-		7,
-		7,
-		6,
-		16,
-		12,
-		7,
-		4,
-		9,
-		6,
 		8,
-		15,
-		24,
+		26,
+		19,
+		6,
+		11,
+		9,
+		8,
+		8,
+		8,
+		17,
+		9,
+		13,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2112,28 +2064,18 @@ var textsJa = i18n.NewTexts(""+
 	"GitHub Issue が読み込まれていません（GitHub リポジトリと gh CLI が必要です）"+
 	"Worktree 作成"+
 	"失敗チェックをエージェントに送信"+
-	"タスク"+
-	"バックグラウンド処理"+
-	"シェル"+
-	"モニター"+
-	"ハートビート"+
-	"バックグラウンド"+
-	"停止"+
-	"停止中…"+
-	"完了分をアーカイブ"+
-	"開く"+
-	"アーカイブ"+
-	"非表示"+
-	"切り離す"+
-	"サブエージェントを切り離しますか？"+
-	"親エージェント"+
-	"実行中"+
-	"待機中"+
-	"完了"+
-	"失敗"+
-	"キャンセル"+
-	"まだアクティビティはありません"+
-	"サブエージェントの記録を開く",
+	"アクティビティ"+
+	"レビューやコメントはまだありません"+
+	"アクティビティを読み込み中…"+
+	"チェック"+
+	"チャットに追加"+
+	"チェックアウト"+
+	"解決済み"+
+	"古い差分"+
+	"承認"+
+	"変更を要求"+
+	"コメント"+
+	"スクリプトを許可",
 	[]uint16{
 		4,
 		9,
@@ -2522,28 +2464,18 @@ var textsJa = i18n.NewTexts(""+
 		100,
 		15,
 		48,
-		9,
-		30,
-		9,
-		12,
-		18,
-		24,
-		6,
-		12,
-		27,
-		6,
-		15,
-		9,
-		12,
-		51,
 		21,
-		9,
-		9,
-		6,
+		51,
+		42,
+		12,
+		21,
+		21,
+		12,
+		12,
 		6,
 		15,
-		45,
-		42,
+		12,
+		24,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -2935,28 +2867,18 @@ var textsZhHans = i18n.NewTexts(""+
 	"暂无已加载的 GitHub Issues（需在 GitHub 仓库中安装 gh CLI）"+
 	"创建 Worktree"+
 	"将失败检查交给智能体修复"+
-	"任务"+
-	"后台任务"+
-	"Shell"+
-	"监视"+
-	"心跳"+
-	"后台"+
-	"停止"+
-	"正在停止…"+
-	"归档已完成"+
-	"打开"+
-	"归档"+
-	"移除"+
-	"分离"+
-	"分离子智能体？"+
-	"父智能体"+
-	"运行中"+
-	"空闲"+
-	"已完成"+
-	"失败"+
-	"已取消"+
-	"暂无活动"+
-	"打开子智能体记录",
+	"动态"+
+	"还没有评审或评论"+
+	"正在加载动态…"+
+	"检查项"+
+	"添加到对话"+
+	"检出"+
+	"已解决"+
+	"已过时"+
+	"已批准"+
+	"要求修改"+
+	"已评论"+
+	"允许运行脚本",
 	[]uint16{
 		4,
 		12,
@@ -3346,27 +3268,17 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		36,
 		6,
-		12,
-		5,
-		6,
-		6,
-		6,
-		6,
-		15,
-		15,
-		6,
-		6,
-		6,
-		6,
-		21,
-		12,
-		9,
-		6,
-		9,
-		6,
-		9,
-		12,
 		24,
+		21,
+		9,
+		15,
+		6,
+		9,
+		9,
+		9,
+		12,
+		9,
+		18,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -3434,20 +3346,8 @@ func Supply(lang string, t Translation) {
 	if t.ComposerQueuedCount != nil {
 		s.ComposerQueuedCount = t.ComposerQueuedCount
 	}
-	if t.TrackTasksProgress != nil {
-		s.TrackTasksProgress = t.TrackTasksProgress
-	}
-	if t.BackgroundWorkPill != nil {
-		s.BackgroundWorkPill = t.BackgroundWorkPill
-	}
-	if t.SubagentsPill != nil {
-		s.SubagentsPill = t.SubagentsPill
-	}
-	if t.SubagentsRunning != nil {
-		s.SubagentsRunning = t.SubagentsRunning
-	}
-	if t.SubagentDetachMessage != nil {
-		s.SubagentDetachMessage = t.SubagentDetachMessage
+	if t.WorkspaceUntrustedBanner != nil {
+		s.WorkspaceUntrustedBanner = t.WorkspaceUntrustedBanner
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -6280,300 +6180,114 @@ func GitChecksSendAgent(cx *core.Scope) string { return For(cx).GitChecksSendAge
 // GitChecksSendAgent is the package's GitChecksSendAgent in the language of msgs.
 func (msgs Messages) GitChecksSendAgent() string { return msgs.text(textGitChecksSendAgent) }
 
-// TrackTasksTitle says "Tasks"
+// GitPRActivity says "Activity"
 // in the language the app shows under cx.
-func TrackTasksTitle(cx *core.Scope) string { return For(cx).TrackTasksTitle() }
+func GitPRActivity(cx *core.Scope) string { return For(cx).GitPRActivity() }
 
-// TrackTasksTitle is the package's TrackTasksTitle in the language of msgs.
-func (msgs Messages) TrackTasksTitle() string { return msgs.text(textTrackTasksTitle) }
+// GitPRActivity is the package's GitPRActivity in the language of msgs.
+func (msgs Messages) GitPRActivity() string { return msgs.text(textGitPRActivity) }
 
-// TrackTasksProgress says "{completed}/{total} tasks"
+// GitPRActivityEmpty says "No reviews or comments yet"
 // in the language the app shows under cx.
-func TrackTasksProgress(cx *core.Scope, completed string, total string) string {
-	return For(cx).TrackTasksProgress(completed, total)
+func GitPRActivityEmpty(cx *core.Scope) string { return For(cx).GitPRActivityEmpty() }
+
+// GitPRActivityEmpty is the package's GitPRActivityEmpty in the language of msgs.
+func (msgs Messages) GitPRActivityEmpty() string { return msgs.text(textGitPRActivityEmpty) }
+
+// GitPRActivityLoading says "Loading activity…"
+// in the language the app shows under cx.
+func GitPRActivityLoading(cx *core.Scope) string { return For(cx).GitPRActivityLoading() }
+
+// GitPRActivityLoading is the package's GitPRActivityLoading in the language of msgs.
+func (msgs Messages) GitPRActivityLoading() string { return msgs.text(textGitPRActivityLoading) }
+
+// GitPRChecks says "Checks"
+// in the language the app shows under cx.
+func GitPRChecks(cx *core.Scope) string { return For(cx).GitPRChecks() }
+
+// GitPRChecks is the package's GitPRChecks in the language of msgs.
+func (msgs Messages) GitPRChecks() string { return msgs.text(textGitPRChecks) }
+
+// GitPRAddToChat says "Add to chat"
+// in the language the app shows under cx.
+func GitPRAddToChat(cx *core.Scope) string { return For(cx).GitPRAddToChat() }
+
+// GitPRAddToChat is the package's GitPRAddToChat in the language of msgs.
+func (msgs Messages) GitPRAddToChat() string { return msgs.text(textGitPRAddToChat) }
+
+// GitPRCheckout says "Check out"
+// in the language the app shows under cx.
+func GitPRCheckout(cx *core.Scope) string { return For(cx).GitPRCheckout() }
+
+// GitPRCheckout is the package's GitPRCheckout in the language of msgs.
+func (msgs Messages) GitPRCheckout() string { return msgs.text(textGitPRCheckout) }
+
+// GitPRThreadResolved says "Resolved"
+// in the language the app shows under cx.
+func GitPRThreadResolved(cx *core.Scope) string { return For(cx).GitPRThreadResolved() }
+
+// GitPRThreadResolved is the package's GitPRThreadResolved in the language of msgs.
+func (msgs Messages) GitPRThreadResolved() string { return msgs.text(textGitPRThreadResolved) }
+
+// GitPRThreadOutdated says "Outdated"
+// in the language the app shows under cx.
+func GitPRThreadOutdated(cx *core.Scope) string { return For(cx).GitPRThreadOutdated() }
+
+// GitPRThreadOutdated is the package's GitPRThreadOutdated in the language of msgs.
+func (msgs Messages) GitPRThreadOutdated() string { return msgs.text(textGitPRThreadOutdated) }
+
+// GitPRReviewApproved says "Approved"
+// in the language the app shows under cx.
+func GitPRReviewApproved(cx *core.Scope) string { return For(cx).GitPRReviewApproved() }
+
+// GitPRReviewApproved is the package's GitPRReviewApproved in the language of msgs.
+func (msgs Messages) GitPRReviewApproved() string { return msgs.text(textGitPRReviewApproved) }
+
+// GitPRReviewChangesRequested says "Changes requested"
+// in the language the app shows under cx.
+func GitPRReviewChangesRequested(cx *core.Scope) string { return For(cx).GitPRReviewChangesRequested() }
+
+// GitPRReviewChangesRequested is the package's GitPRReviewChangesRequested in the language of msgs.
+func (msgs Messages) GitPRReviewChangesRequested() string {
+	return msgs.text(textGitPRReviewChangesRequested)
 }
 
-// TrackTasksProgress is the package's TrackTasksProgress in the language of msgs.
-func (msgs Messages) TrackTasksProgress(completed string, total string) string {
+// GitPRReviewCommented says "Commented"
+// in the language the app shows under cx.
+func GitPRReviewCommented(cx *core.Scope) string { return For(cx).GitPRReviewCommented() }
+
+// GitPRReviewCommented is the package's GitPRReviewCommented in the language of msgs.
+func (msgs Messages) GitPRReviewCommented() string { return msgs.text(textGitPRReviewCommented) }
+
+// WorkspaceUntrustedBanner says "Scripts are blocked for PR #{number} from {repository}."
+// in the language the app shows under cx.
+func WorkspaceUntrustedBanner(cx *core.Scope, number string, repository string) string {
+	return For(cx).WorkspaceUntrustedBanner(number, repository)
+}
+
+// WorkspaceUntrustedBanner is the package's WorkspaceUntrustedBanner in the language of msgs.
+func (msgs Messages) WorkspaceUntrustedBanner(number string, repository string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TrackTasksProgress(completed, total))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceUntrustedBanner(number, repository))
 	}
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].TrackTasksProgress; f != nil {
-			return f(completed, total)
+		if f := supplied[lang].WorkspaceUntrustedBanner; f != nil {
+			return f(number, repository)
 		}
 		switch lang {
 		case "", "en":
-			return msgs.arg(completed) + "/" + msgs.arg(total) + " tasks"
+			return "Scripts are blocked for PR #" + msgs.arg(number) + " from " + msgs.arg(repository) + "."
 		case "ja":
-			return "タスク " + completed + "/" + total
+			return repository + " からの PR #" + number + " のため、スクリプトはブロックされています。"
 		case "zh-Hans":
-			return "任务 " + completed + "/" + total
+			return "来自 " + repository + " 的 PR #" + number + "，脚本已被阻止。"
 		}
 	}
 }
 
-// BackgroundWorkTitle says "Background work"
+// WorkspaceTrustAction says "Allow scripts"
 // in the language the app shows under cx.
-func BackgroundWorkTitle(cx *core.Scope) string { return For(cx).BackgroundWorkTitle() }
+func WorkspaceTrustAction(cx *core.Scope) string { return For(cx).WorkspaceTrustAction() }
 
-// BackgroundWorkTitle is the package's BackgroundWorkTitle in the language of msgs.
-func (msgs Messages) BackgroundWorkTitle() string { return msgs.text(textBackgroundWorkTitle) }
-
-// BackgroundWorkPill says "{count, plural, one {# background task} other {# background tasks}}"
-// in the language the app shows under cx.
-func BackgroundWorkPill(cx *core.Scope, count int) string { return For(cx).BackgroundWorkPill(count) }
-
-// BackgroundWorkPill is the package's BackgroundWorkPill in the language of msgs.
-func (msgs Messages) BackgroundWorkPill(count int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BackgroundWorkPill(count))
-	}
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].BackgroundWorkPill; f != nil {
-			return f(count)
-		}
-		switch lang {
-		case "", "en":
-			var b strings.Builder
-			switch i18n.Cardinal("en", float64(count)) {
-			case i18n.One:
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" background task")
-			default:
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" background tasks")
-			}
-			return b.String()
-		case "ja":
-			return "バックグラウンド " + i18n.FormatNumber("ja", float64(count)) + " 件"
-		case "zh-Hans":
-			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个后台任务"
-		}
-	}
-}
-
-// BackgroundWorkShell says "Shell"
-// in the language the app shows under cx.
-func BackgroundWorkShell(cx *core.Scope) string { return For(cx).BackgroundWorkShell() }
-
-// BackgroundWorkShell is the package's BackgroundWorkShell in the language of msgs.
-func (msgs Messages) BackgroundWorkShell() string { return msgs.text(textBackgroundWorkShell) }
-
-// BackgroundWorkMonitor says "Monitor"
-// in the language the app shows under cx.
-func BackgroundWorkMonitor(cx *core.Scope) string { return For(cx).BackgroundWorkMonitor() }
-
-// BackgroundWorkMonitor is the package's BackgroundWorkMonitor in the language of msgs.
-func (msgs Messages) BackgroundWorkMonitor() string { return msgs.text(textBackgroundWorkMonitor) }
-
-// BackgroundWorkHeartbeat says "Heartbeat"
-// in the language the app shows under cx.
-func BackgroundWorkHeartbeat(cx *core.Scope) string { return For(cx).BackgroundWorkHeartbeat() }
-
-// BackgroundWorkHeartbeat is the package's BackgroundWorkHeartbeat in the language of msgs.
-func (msgs Messages) BackgroundWorkHeartbeat() string { return msgs.text(textBackgroundWorkHeartbeat) }
-
-// BackgroundWorkOther says "Background"
-// in the language the app shows under cx.
-func BackgroundWorkOther(cx *core.Scope) string { return For(cx).BackgroundWorkOther() }
-
-// BackgroundWorkOther is the package's BackgroundWorkOther in the language of msgs.
-func (msgs Messages) BackgroundWorkOther() string { return msgs.text(textBackgroundWorkOther) }
-
-// BackgroundWorkStop says "Stop"
-// in the language the app shows under cx.
-func BackgroundWorkStop(cx *core.Scope) string { return For(cx).BackgroundWorkStop() }
-
-// BackgroundWorkStop is the package's BackgroundWorkStop in the language of msgs.
-func (msgs Messages) BackgroundWorkStop() string { return msgs.text(textBackgroundWorkStop) }
-
-// BackgroundWorkStopping says "Stopping…"
-// in the language the app shows under cx.
-func BackgroundWorkStopping(cx *core.Scope) string { return For(cx).BackgroundWorkStopping() }
-
-// BackgroundWorkStopping is the package's BackgroundWorkStopping in the language of msgs.
-func (msgs Messages) BackgroundWorkStopping() string { return msgs.text(textBackgroundWorkStopping) }
-
-// SubagentsPill says "{count, plural, one {# subagent} other {# subagents}}"
-// in the language the app shows under cx.
-func SubagentsPill(cx *core.Scope, count int) string { return For(cx).SubagentsPill(count) }
-
-// SubagentsPill is the package's SubagentsPill in the language of msgs.
-func (msgs Messages) SubagentsPill(count int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SubagentsPill(count))
-	}
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SubagentsPill; f != nil {
-			return f(count)
-		}
-		switch lang {
-		case "", "en":
-			var b strings.Builder
-			switch i18n.Cardinal("en", float64(count)) {
-			case i18n.One:
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" subagent")
-			default:
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" subagents")
-			}
-			return b.String()
-		case "ja":
-			return "サブエージェント " + i18n.FormatNumber("ja", float64(count))
-		case "zh-Hans":
-			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个子智能体"
-		}
-	}
-}
-
-// SubagentsRunning says "{count} running"
-// in the language the app shows under cx.
-func SubagentsRunning(cx *core.Scope, count string) string { return For(cx).SubagentsRunning(count) }
-
-// SubagentsRunning is the package's SubagentsRunning in the language of msgs.
-func (msgs Messages) SubagentsRunning(count string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SubagentsRunning(count))
-	}
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SubagentsRunning; f != nil {
-			return f(count)
-		}
-		switch lang {
-		case "", "en":
-			return msgs.arg(count) + " running"
-		case "ja":
-			return "実行中 " + count
-		case "zh-Hans":
-			return count + " 个运行中"
-		}
-	}
-}
-
-// SubagentsArchiveFinished says "Archive finished"
-// in the language the app shows under cx.
-func SubagentsArchiveFinished(cx *core.Scope) string { return For(cx).SubagentsArchiveFinished() }
-
-// SubagentsArchiveFinished is the package's SubagentsArchiveFinished in the language of msgs.
-func (msgs Messages) SubagentsArchiveFinished() string {
-	return msgs.text(textSubagentsArchiveFinished)
-}
-
-// SubagentOpen says "Open"
-// in the language the app shows under cx.
-func SubagentOpen(cx *core.Scope) string { return For(cx).SubagentOpen() }
-
-// SubagentOpen is the package's SubagentOpen in the language of msgs.
-func (msgs Messages) SubagentOpen() string { return msgs.text(textSubagentOpen) }
-
-// SubagentArchive says "Archive"
-// in the language the app shows under cx.
-func SubagentArchive(cx *core.Scope) string { return For(cx).SubagentArchive() }
-
-// SubagentArchive is the package's SubagentArchive in the language of msgs.
-func (msgs Messages) SubagentArchive() string { return msgs.text(textSubagentArchive) }
-
-// SubagentDismiss says "Dismiss"
-// in the language the app shows under cx.
-func SubagentDismiss(cx *core.Scope) string { return For(cx).SubagentDismiss() }
-
-// SubagentDismiss is the package's SubagentDismiss in the language of msgs.
-func (msgs Messages) SubagentDismiss() string { return msgs.text(textSubagentDismiss) }
-
-// SubagentDetach says "Detach"
-// in the language the app shows under cx.
-func SubagentDetach(cx *core.Scope) string { return For(cx).SubagentDetach() }
-
-// SubagentDetach is the package's SubagentDetach in the language of msgs.
-func (msgs Messages) SubagentDetach() string { return msgs.text(textSubagentDetach) }
-
-// SubagentDetachTitle says "Detach subagent?"
-// in the language the app shows under cx.
-func SubagentDetachTitle(cx *core.Scope) string { return For(cx).SubagentDetachTitle() }
-
-// SubagentDetachTitle is the package's SubagentDetachTitle in the language of msgs.
-func (msgs Messages) SubagentDetachTitle() string { return msgs.text(textSubagentDetachTitle) }
-
-// SubagentDetachMessage says "{title} will leave this track and continue as a standalone agent."
-// in the language the app shows under cx.
-func SubagentDetachMessage(cx *core.Scope, title string) string {
-	return For(cx).SubagentDetachMessage(title)
-}
-
-// SubagentDetachMessage is the package's SubagentDetachMessage in the language of msgs.
-func (msgs Messages) SubagentDetachMessage(title string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SubagentDetachMessage(title))
-	}
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SubagentDetachMessage; f != nil {
-			return f(title)
-		}
-		switch lang {
-		case "", "en":
-			return msgs.arg(title) + " will leave this track and continue as a standalone agent."
-		case "ja":
-			return title + " はこの一覧から外れ、独立したエージェントとして続行します。"
-		case "zh-Hans":
-			return title + " 将离开此列表，作为独立智能体继续运行。"
-		}
-	}
-}
-
-// SubagentParent says "Parent agent"
-// in the language the app shows under cx.
-func SubagentParent(cx *core.Scope) string { return For(cx).SubagentParent() }
-
-// SubagentParent is the package's SubagentParent in the language of msgs.
-func (msgs Messages) SubagentParent() string { return msgs.text(textSubagentParent) }
-
-// SubagentStatusRunning says "Running"
-// in the language the app shows under cx.
-func SubagentStatusRunning(cx *core.Scope) string { return For(cx).SubagentStatusRunning() }
-
-// SubagentStatusRunning is the package's SubagentStatusRunning in the language of msgs.
-func (msgs Messages) SubagentStatusRunning() string { return msgs.text(textSubagentStatusRunning) }
-
-// SubagentStatusIdle says "Idle"
-// in the language the app shows under cx.
-func SubagentStatusIdle(cx *core.Scope) string { return For(cx).SubagentStatusIdle() }
-
-// SubagentStatusIdle is the package's SubagentStatusIdle in the language of msgs.
-func (msgs Messages) SubagentStatusIdle() string { return msgs.text(textSubagentStatusIdle) }
-
-// SubagentStatusCompleted says "Completed"
-// in the language the app shows under cx.
-func SubagentStatusCompleted(cx *core.Scope) string { return For(cx).SubagentStatusCompleted() }
-
-// SubagentStatusCompleted is the package's SubagentStatusCompleted in the language of msgs.
-func (msgs Messages) SubagentStatusCompleted() string { return msgs.text(textSubagentStatusCompleted) }
-
-// SubagentStatusFailed says "Failed"
-// in the language the app shows under cx.
-func SubagentStatusFailed(cx *core.Scope) string { return For(cx).SubagentStatusFailed() }
-
-// SubagentStatusFailed is the package's SubagentStatusFailed in the language of msgs.
-func (msgs Messages) SubagentStatusFailed() string { return msgs.text(textSubagentStatusFailed) }
-
-// SubagentStatusCanceled says "Canceled"
-// in the language the app shows under cx.
-func SubagentStatusCanceled(cx *core.Scope) string { return For(cx).SubagentStatusCanceled() }
-
-// SubagentStatusCanceled is the package's SubagentStatusCanceled in the language of msgs.
-func (msgs Messages) SubagentStatusCanceled() string { return msgs.text(textSubagentStatusCanceled) }
-
-// SubagentTranscriptEmpty says "No activity yet"
-// in the language the app shows under cx.
-func SubagentTranscriptEmpty(cx *core.Scope) string { return For(cx).SubagentTranscriptEmpty() }
-
-// SubagentTranscriptEmpty is the package's SubagentTranscriptEmpty in the language of msgs.
-func (msgs Messages) SubagentTranscriptEmpty() string { return msgs.text(textSubagentTranscriptEmpty) }
-
-// ToolOpenSubagent says "Open subagent transcript"
-// in the language the app shows under cx.
-func ToolOpenSubagent(cx *core.Scope) string { return For(cx).ToolOpenSubagent() }
-
-// ToolOpenSubagent is the package's ToolOpenSubagent in the language of msgs.
-func (msgs Messages) ToolOpenSubagent() string { return msgs.text(textToolOpenSubagent) }
+// WorkspaceTrustAction is the package's WorkspaceTrustAction in the language of msgs.
+func (msgs Messages) WorkspaceTrustAction() string { return msgs.text(textWorkspaceTrustAction) }

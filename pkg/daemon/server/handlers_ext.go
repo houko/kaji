@@ -169,26 +169,14 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		return true
 
 	case protocol.MsgWorktreeCreateReq:
-		var req struct {
-			RepoRoot   string `json:"repoRoot"`
-			Branch     string `json:"branch"`
-			BaseBranch string `json:"baseBranch"`
-			TargetDir  string `json:"targetDir"`
-		}
+		var req protocol.WorktreeCreateRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		wtDir, err := d.git.CreateWorktree(ctx, req.RepoRoot, req.Branch, req.BaseBranch, req.TargetDir)
-		if err == nil {
-			if d.plugins.IsEnabled("worktree-include") {
-				_, _ = d.git.ApplyWorktreeInclude(ctx, req.RepoRoot, wtDir)
-			}
-			_ = d.plugins.RunHook(ctx, "onWorktreeCreate", wtDir, map[string]any{
-				"repoRoot":    req.RepoRoot,
-				"worktreeDir": wtDir,
-				"branch":      req.Branch,
-				"baseBranch":  req.BaseBranch,
-			})
+		res, err := d.git.CreateWorktreeFromRequest(ctx, req)
+		if err == nil && res.UntrustedSource == nil {
+			// A fork's PR is untrusted: its setup hooks wait until the user trusts the checkout.
+			d.runWorktreeSetup(ctx, req.RepoRoot, res.Path, res.Branch, res.BaseBranch)
 		}
-		d.sendSessionReply(client, protocol.MsgWorktreeCreateResp, sm.RequestID, map[string]string{"path": wtDir, "branch": req.Branch}, err)
+		d.sendSessionReply(client, protocol.MsgWorktreeCreateResp, sm.RequestID, res, err)
 		return true
 
 	case protocol.MsgWorktreeRemoveReq:

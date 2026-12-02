@@ -342,11 +342,18 @@ func appendAttachmentsToPrompt(prompt string, attachments []protocol.AgentAttach
 			name = a.Path
 		}
 		fmt.Fprintf(&b, "- %s (%s)", name, a.MimeType)
-		if a.Path != "" {
+		// A PR context attachment's Path is a dedupe key, not a file; its text follows in a <context> block.
+		if a.Path != "" && a.Type != protocol.AttachmentPRContext {
 			fmt.Fprintf(&b, " path=%q", a.Path)
 		}
 		b.WriteByte('\n')
 	}
 	b.WriteString("</attachments>")
+	for _, a := range attachments {
+		// Pull request comments, threads and checks attached from the PR panel carry their text inline.
+		if a.Type == protocol.AttachmentPRContext && strings.TrimSpace(a.Data) != "" {
+			fmt.Fprintf(&b, "\n\n<context name=%q>\n%s\n</context>", a.Name, strings.TrimSpace(a.Data))
+		}
+	}
 	return b.String()
 }

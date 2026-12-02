@@ -11,6 +11,7 @@ import (
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm/kaji/pkg/daemon/agent"
+	"github.com/yldm/kaji/pkg/daemon/agent/prwatch"
 	"github.com/yldm/kaji/pkg/daemon/git"
 	"github.com/yldm/kaji/pkg/daemon/profiles"
 	"github.com/yldm/kaji/pkg/daemon/store"
@@ -23,10 +24,8 @@ type ExtendedDeps struct {
 	Profiles    *profiles.Manager
 	Workflows   *workflows.Engine
 	ExecBrowser func(ctx context.Context, cmd protocol.BrowserCommand) (protocol.BrowserCommandResult, error)
-	// Ops runs workspace, terminal, script, schedule and provider operations; nil leaves those tools out.
-	Ops DaemonOps
-	// Config returns the live daemon config used for tool group and per-provider tool policies; nil enables every tool.
-	Config func() protocol.DaemonConfig
+	// ChangeRequests backs the subscribe_change_request / unsubscribe_change_request tools.
+	ChangeRequests *prwatch.Watches
 }
 
 // DaemonOps is the daemon-level surface the agent tools need beyond the agent manager.
@@ -207,8 +206,14 @@ type browserClickInput struct {
 	Y float64 `json:"y" jsonschema:"Y coordinate in points"`
 }
 
-type browserTypeInput struct {
-	Text string `json:"text" jsonschema:"Text to type into the focused element in the embedded browser pane"`
+	if deps.ChangeRequests != nil {
+		registerChangeRequestTools(srv, deps.ChangeRequests)
+	}
+
+	handler := sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server {
+		return srv
+	}, nil)
+	return &Server{mcpServer: srv, handler: handler}
 }
 
 func waitTimeout(ms int, def time.Duration) time.Duration {
