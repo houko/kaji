@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -86,6 +87,8 @@ func dialClient(ctx context.Context, handlers client.EventHandlers) (*client.Cli
 		URL:        resolveWSURL(),
 		ClientType: protocol.ClientCLI,
 		AuthToken:  flagToken,
+		// A command that prints live deltas follows an agent it is about to create, before any subscription could name it.
+		BroadcastDelivery: handlers.OnStreamEvent != nil,
 	}, handlers)
 	if err := cl.Connect(ctx); err != nil {
 		return nil, err
@@ -377,19 +380,23 @@ func newWaitCmd() *cobra.Command {
 }
 
 func newLogsCmd() *cobra.Command {
-	return &cobra.Command{
+	var tail int
+	cmd := &cobra.Command{
 		Use:   "logs <agent-id>",
 		Short: "Print an agent's timeline transcript",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			if tail < 0 {
+				return fmt.Errorf("invalid --tail %d: want n >= 0", tail)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
 			cl, err := dialClient(ctx, client.EventHandlers{})
 			if err != nil {
 				return err
 			}
 			defer cl.Close()
-			tl, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: args[0], Limit: 200})
+			tl, err := readTimelineHistory(ctx, cl, args[0], tail)
 			if err != nil {
 				return err
 			}
@@ -400,6 +407,42 @@ func newLogsCmd() *cobra.Command {
 			})
 			return nil
 		},
+	}
+	cmd.Flags().IntVar(&tail, "tail", 0, "show only the last n entries (0 shows the whole history)")
+	return cmd
+}
+
+// readTimelineHistory reads an agent's history backward from its tail in bounded pages, keeping the last tail rows when tail > 0.
+func readTimelineHistory(ctx context.Context, cl *client.Client, agentID string, tail int) (protocol.FetchTimelineResponse, error) {
+	const pageSize = 200
+	var out protocol.FetchTimelineResponse
+	var cursor *protocol.TimelineCursor
+	for {
+		limit := pageSize
+		if tail > 0 {
+			limit = min(pageSize, tail-len(out.Rows))
+		}
+		dir := protocol.TimelineDirectionTail
+		if cursor != nil {
+			dir = protocol.TimelineDirectionBefore
+		}
+		page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agentID, Direction: dir, Cursor: cursor, Limit: limit})
+		if err != nil {
+			return out, err
+		}
+		if page.Reset || (cursor != nil && page.Epoch != out.Epoch) {
+			return out, errors.New("timeline changed while reading history; retry the command")
+		}
+		if cursor == nil {
+			out = page
+		} else {
+			out.Rows = append(page.Rows, out.Rows...)
+		}
+		out.HasOlder = page.HasOlder
+		if !page.HasOlder || page.StartCursor == nil || (tail > 0 && len(out.Rows) >= tail) {
+			return out, nil
+		}
+		cursor = page.StartCursor
 	}
 }
 

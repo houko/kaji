@@ -510,6 +510,7 @@ func (s *Store) DeleteAgent(id string) error {
 
 // AppendTimelineRow allocates the next monotonic sequence for agentID and inserts the row.
 func (s *Store) AppendTimelineRow(agentID string, epoch int, item protocol.TimelineItem) (protocol.TimelineRow, error) {
+	item = protocol.BoundTimelineItem(item)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var maxSeq int64
@@ -538,7 +539,7 @@ func (s *Store) AppendTimelineRow(agentID string, epoch int, item protocol.Timel
 func (s *Store) UpdateTimelineRow(row protocol.TimelineRow) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, err := json.Marshal(row.Item)
+	b, err := json.Marshal(protocol.BoundTimelineItem(row.Item))
 	if err != nil {
 		return err
 	}
