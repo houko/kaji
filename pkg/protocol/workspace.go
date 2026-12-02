@@ -294,6 +294,8 @@ type DaemonConfig struct {
 	ServeWebUI       bool                        `json:"serveWebUi" yaml:"serve_web_ui"`
 	InjectKajiTools  bool                        `json:"injectKajiTools" yaml:"inject_kaji_tools"`
 	AutoArchiveMerge bool                        `json:"autoArchiveOnMerge" yaml:"auto_archive_on_merge"`
+	// DisabledKajiToolGroups switches off Kaji MCP tool groups (orchestration, schedules, browser) for every agent.
+	DisabledKajiToolGroups []string `json:"disabledKajiToolGroups,omitempty" yaml:"disabled_kaji_tool_groups,omitempty"`
 }
 
 // ProviderUserConf stores per-provider enablement and binary overrides.
@@ -303,6 +305,8 @@ type ProviderUserConf struct {
 	DefaultModel  string   `json:"defaultModel,omitempty" yaml:"default_model,omitempty"`
 	DefaultModeID string   `json:"defaultModeId,omitempty" yaml:"default_mode_id,omitempty"`
 	ShownModels   []string `json:"shownModels,omitempty" yaml:"shown_models,omitempty"`
+	// KajiTools limits the Kaji MCP tools injected into this provider's agents.
+	KajiTools *KajiToolsPolicy `json:"kajiTools,omitempty" yaml:"kaji_tools,omitempty"`
 }
 
 // CustomACPProviderConfig lets users register arbitrary ACP-compatible coding agents.

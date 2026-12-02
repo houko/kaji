@@ -344,9 +344,6 @@ func (s *AppState) SendDesignPickToAgent(pick BrowserElementPick, instruction st
 	}
 	if pick.ScreenshotData != "" {
 		b.WriteString("\nA screenshot of the selected element was captured and is available to the client.\n")
-		if _, err := base64.StdEncoding.DecodeString(pick.ScreenshotData); err == nil {
-			s.PendingAttachments.Set([]protocol.AgentAttachment{{Type: "image", Name: "design-mode.png", MimeType: "image/png", Data: pick.ScreenshotData}})
-		}
 	}
 	s.BrowserPickedElement.Set(nil)
 	s.BrowserDesignMode.Set(false)

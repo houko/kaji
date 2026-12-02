@@ -114,6 +114,7 @@ type codexRPCMessage struct {
 func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, req TurnRequest, sink EventSink) (TurnResult, bool, error) {
 	cmd := exec.CommandContext(ctx, bin, "app-server")
 	cmd.Dir = req.Cwd
+	applyTurnEnv(cmd, req.Env)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return TurnResult{}, true, err
@@ -589,13 +590,17 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, req Tu
 
 	var threadRaw json.RawMessage
 	if req.Resume != nil && req.Resume.SessionID != "" {
-		threadRaw, err = callRPC(ctx, "thread/resume", map[string]any{
+		resumeParams := map[string]any{
 			"threadId":       req.Resume.SessionID,
 			"cwd":            req.Cwd,
 			"model":          req.Model,
 			"approvalPolicy": approvalPolicy,
 			"sandbox":        sandbox,
-		})
+		}
+		if mcpConfig := codexMcpConfig(req.McpServers); mcpConfig != nil {
+			resumeParams["config"] = mcpConfig
+		}
+		threadRaw, err = callRPC(ctx, "thread/resume", resumeParams)
 	} else {
 		params := map[string]any{
 			"cwd":            req.Cwd,
@@ -607,6 +612,9 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, req Tu
 		}
 		if req.SystemPrompt != "" {
 			params["baseInstructions"] = req.SystemPrompt
+		}
+		if mcpConfig := codexMcpConfig(req.McpServers); mcpConfig != nil {
+			params["config"] = mcpConfig
 		}
 		threadRaw, err = callRPC(ctx, "thread/start", params)
 	}
@@ -760,6 +768,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, req TurnReq
 	if req.ThinkingOption != "" {
 		args = append(args, "-c", fmt.Sprintf("model_reasoning_effort=%q", req.ThinkingOption))
 	}
+	args = append(args, codexMcpConfigArgs(req.McpServers)...)
 	switch req.Mode {
 	case "plan":
 		args = append(args, "--sandbox", "read-only")
@@ -786,6 +795,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, req TurnReq
 
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = req.Cwd
+	applyTurnEnv(cmd, req.Env)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return TurnResult{}, err

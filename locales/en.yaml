@@ -780,3 +780,17 @@ gitIssueStartWorktree:
   message: Start Worktree
 gitChecksSendAgent:
   message: Send Failing Checks to Agent
+settingsAgentTools:
+  message: Agent tools
+settingsKajiTools:
+  message: Kaji tools for agents
+settingsKajiToolsDesc:
+  message: Agents launched by Kaji can create subagents and manage workspaces, terminals and schedules. Takes effect on the next turn.
+settingsToolGroupOrchestration:
+  message: Orchestration
+settingsToolGroupOrchestrationDesc:
+  message: Agents, workspaces, scripts, terminals and providers
+settingsToolGroupSchedules:
+  message: Schedules
+settingsToolGroupBrowser:
+  message: Browser
