@@ -322,6 +322,8 @@ func ValidateBranchSlug(slug string) error {
 		return errors.New("Branch name cannot start or end with a hyphen")
 	case strings.Contains(slug, "--"):
 		return errors.New("Branch name cannot have consecutive hyphens")
+	case strings.HasPrefix(slug, "/") || strings.HasSuffix(slug, "/") || strings.Contains(slug, "//"):
+		return errors.New("Branch name cannot have empty path segments")
 	}
 	return nil
 }

@@ -325,6 +325,8 @@ type DaemonConfig struct {
 	CORSAllowedOrigins []string `json:"corsAllowedOrigins,omitempty" yaml:"cors_allowed_origins,omitempty"`
 	// DisabledKajiToolGroups switches off Kaji MCP tool groups (orchestration, schedules, browser) for every agent.
 	DisabledKajiToolGroups []string `json:"disabledKajiToolGroups,omitempty" yaml:"disabled_kaji_tool_groups,omitempty"`
+	// MetadataGeneration configures LLM-generated titles, branch names, commit messages, and PR text.
+	MetadataGeneration MetadataGenerationConfig `json:"metadataGeneration" yaml:"metadata_generation,omitempty"`
 }
 
 // ProviderUserConf stores per-provider overrides. An entry whose key is not a built-in provider id and that sets Extends defines a new provider profile (e.g. a Claude profile with its own ANTHROPIC_BASE_URL).

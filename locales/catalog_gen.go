@@ -671,6 +671,26 @@ const (
 	textComposerAttachForge
 	textComposerForgeEmpty
 	textComposerForgeLoading
+	textMetadataGenerate
+	textMetadataGenerating
+	textMetadataGenerateCommit
+	textMetadataCommitPlaceholder
+	textMetadataPRTitlePlaceholder
+	textMetadataPRBodyPlaceholder
+	textMetadataTitle
+	textMetadataDescription
+	textMetadataSelection
+	textMetadataAutomatic
+	textMetadataManual
+	textMetadataAutomaticHint
+	textMetadataManualHint
+	textMetadataModel
+	textMetadataModelHint
+	textMetadataModelPlaceholder
+	textMetadataInstructions
+	textMetadataInstructionsHint
+	textMetadataInstructionsPlaceholder
+	textMetadataSaveError
 	numTexts
 )
 
@@ -1248,6 +1268,26 @@ var keyOfText = [numTexts]string{
 	"composerAttachForge",
 	"composerForgeEmpty",
 	"composerForgeLoading",
+	"metadataGenerate",
+	"metadataGenerating",
+	"metadataGenerateCommit",
+	"metadataCommitPlaceholder",
+	"metadataPRTitlePlaceholder",
+	"metadataPRBodyPlaceholder",
+	"metadataTitle",
+	"metadataDescription",
+	"metadataSelection",
+	"metadataAutomatic",
+	"metadataManual",
+	"metadataAutomaticHint",
+	"metadataManualHint",
+	"metadataModel",
+	"metadataModelHint",
+	"metadataModelPlaceholder",
+	"metadataInstructions",
+	"metadataInstructionsHint",
+	"metadataInstructionsPlaceholder",
+	"metadataSaveError",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1822,7 +1862,27 @@ var textsEn = i18n.NewTexts(""+
 	"Merge merge request"+
 	"Attach issue or pull request"+
 	"No open issues or pull requests"+
-	"Loading issues and pull requests…",
+	"Loading issues and pull requests…"+
+	"Generate"+
+	"Generating…"+
+	"Generate commit message"+
+	"Commit message, or leave blank to generate"+
+	"Pull request title, or leave blank to generate"+
+	"Describe your changes, or leave blank to generate"+
+	"Metadata generation"+
+	"The model and instructions used for workspace titles, branch names, commit messages, and pull request drafts"+
+	"Model selection"+
+	"Automatic"+
+	"Manual"+
+	"Kaji picks a fast available model"+
+	"Choose the model Kaji uses"+
+	"Model"+
+	"Only this model is used. If it fails, Kaji does not try another model"+
+	"Choose a model"+
+	"Instructions"+
+	"Applied to all generated metadata on this host"+
+	"Example: Write in Simplified Chinese. Keep phrasing consistent across titles and commits."+
+	"Unable to update metadata generation",
 	[]uint16{
 		4,
 		7,
@@ -2395,6 +2455,26 @@ var textsEn = i18n.NewTexts(""+
 		28,
 		31,
 		35,
+		8,
+		13,
+		23,
+		42,
+		46,
+		49,
+		19,
+		108,
+		15,
+		9,
+		6,
+		33,
+		26,
+		5,
+		69,
+		14,
+		12,
+		46,
+		89,
+		36,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2969,7 +3049,27 @@ var textsJa = i18n.NewTexts(""+
 	"マージリクエストをマージ"+
 	"Issue またはプルリクエストを添付"+
 	"オープンな Issue やプルリクエストはありません"+
-	"Issue とプルリクエストを読み込み中…",
+	"Issue とプルリクエストを読み込み中…"+
+	"生成"+
+	"生成中…"+
+	"コミットメッセージを生成"+
+	"コミットメッセージ（空欄なら自動生成）"+
+	"プルリクエストのタイトル（空欄なら自動生成）"+
+	"変更内容（空欄なら自動生成）"+
+	"メタデータ生成"+
+	"ワークスペースのタイトル、ブランチ名、コミットメッセージ、プルリクエストの下書きに使うモデルと指示"+
+	"モデルの選択"+
+	"自動"+
+	"手動"+
+	"Kaji が利用可能な高速モデルを選びます"+
+	"Kaji が使うモデルを選びます"+
+	"モデル"+
+	"このモデルだけを使います。失敗しても Kaji は他のモデルを試しません"+
+	"モデルを選択"+
+	"指示"+
+	"このホストで生成されるすべてのメタデータに適用されます"+
+	"例：日本語で書く。タイトルとコミットの表現をそろえる。"+
+	"メタデータ生成の設定を更新できません",
 	[]uint16{
 		4,
 		9,
@@ -3542,6 +3642,26 @@ var textsJa = i18n.NewTexts(""+
 		45,
 		64,
 		51,
+		6,
+		12,
+		36,
+		57,
+		66,
+		42,
+		21,
+		147,
+		18,
+		6,
+		6,
+		53,
+		38,
+		9,
+		96,
+		18,
+		6,
+		81,
+		81,
+		54,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -4116,7 +4236,27 @@ var textsZhHans = i18n.NewTexts(""+
 	"合并 Merge Request"+
 	"附加 Issue 或 Pull Request"+
 	"没有打开的 Issue 或 Pull Request"+
-	"正在加载 Issue 和 Pull Request…",
+	"正在加载 Issue 和 Pull Request…"+
+	"生成"+
+	"正在生成…"+
+	"生成提交说明"+
+	"提交说明（留空则自动生成）"+
+	"Pull Request 标题（留空则自动生成）"+
+	"描述你的改动（留空则自动生成）"+
+	"元数据生成"+
+	"用于生成工作区标题、分支名、提交说明和 Pull Request 草稿的模型与指令"+
+	"模型选择"+
+	"自动"+
+	"手动"+
+	"Kaji 会选择一个可用的快速模型"+
+	"选择 Kaji 使用的模型"+
+	"模型"+
+	"只使用这个模型。失败时 Kaji 不会改用其他模型"+
+	"选择模型"+
+	"指令"+
+	"应用于此主机上生成的所有元数据"+
+	"示例：使用简体中文。标题和提交说明的措辞保持一致。"+
+	"无法更新元数据生成设置",
 	[]uint16{
 		4,
 		12,
@@ -4689,6 +4829,26 @@ var textsZhHans = i18n.NewTexts(""+
 		29,
 		38,
 		38,
+		6,
+		15,
+		18,
+		39,
+		46,
+		45,
+		15,
+		95,
+		12,
+		6,
+		6,
+		41,
+		27,
+		6,
+		63,
+		12,
+		6,
+		45,
+		75,
+		33,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -9463,3 +9623,157 @@ func ComposerForgeLoading(cx *core.Scope) string { return For(cx).ComposerForgeL
 
 // ComposerForgeLoading is the package's ComposerForgeLoading in the language of msgs.
 func (msgs Messages) ComposerForgeLoading() string { return msgs.text(textComposerForgeLoading) }
+
+// MetadataGenerate says "Generate"
+// in the language the app shows under cx.
+func MetadataGenerate(cx *core.Scope) string { return For(cx).MetadataGenerate() }
+
+// MetadataGenerate is the package's MetadataGenerate in the language of msgs.
+func (msgs Messages) MetadataGenerate() string { return msgs.text(textMetadataGenerate) }
+
+// MetadataGenerating says "Generating…"
+// in the language the app shows under cx.
+func MetadataGenerating(cx *core.Scope) string { return For(cx).MetadataGenerating() }
+
+// MetadataGenerating is the package's MetadataGenerating in the language of msgs.
+func (msgs Messages) MetadataGenerating() string { return msgs.text(textMetadataGenerating) }
+
+// MetadataGenerateCommit says "Generate commit message"
+// in the language the app shows under cx.
+func MetadataGenerateCommit(cx *core.Scope) string { return For(cx).MetadataGenerateCommit() }
+
+// MetadataGenerateCommit is the package's MetadataGenerateCommit in the language of msgs.
+func (msgs Messages) MetadataGenerateCommit() string { return msgs.text(textMetadataGenerateCommit) }
+
+// MetadataCommitPlaceholder says "Commit message, or leave blank to generate"
+// in the language the app shows under cx.
+func MetadataCommitPlaceholder(cx *core.Scope) string { return For(cx).MetadataCommitPlaceholder() }
+
+// MetadataCommitPlaceholder is the package's MetadataCommitPlaceholder in the language of msgs.
+func (msgs Messages) MetadataCommitPlaceholder() string {
+	return msgs.text(textMetadataCommitPlaceholder)
+}
+
+// MetadataPRTitlePlaceholder says "Pull request title, or leave blank to generate"
+// in the language the app shows under cx.
+func MetadataPRTitlePlaceholder(cx *core.Scope) string { return For(cx).MetadataPRTitlePlaceholder() }
+
+// MetadataPRTitlePlaceholder is the package's MetadataPRTitlePlaceholder in the language of msgs.
+func (msgs Messages) MetadataPRTitlePlaceholder() string {
+	return msgs.text(textMetadataPRTitlePlaceholder)
+}
+
+// MetadataPRBodyPlaceholder says "Describe your changes, or leave blank to generate"
+// in the language the app shows under cx.
+func MetadataPRBodyPlaceholder(cx *core.Scope) string { return For(cx).MetadataPRBodyPlaceholder() }
+
+// MetadataPRBodyPlaceholder is the package's MetadataPRBodyPlaceholder in the language of msgs.
+func (msgs Messages) MetadataPRBodyPlaceholder() string {
+	return msgs.text(textMetadataPRBodyPlaceholder)
+}
+
+// MetadataTitle says "Metadata generation"
+// in the language the app shows under cx.
+func MetadataTitle(cx *core.Scope) string { return For(cx).MetadataTitle() }
+
+// MetadataTitle is the package's MetadataTitle in the language of msgs.
+func (msgs Messages) MetadataTitle() string { return msgs.text(textMetadataTitle) }
+
+// MetadataDescription says "The model and instructions used for workspace titles, branch names, commit messages, and pull request drafts"
+// in the language the app shows under cx.
+func MetadataDescription(cx *core.Scope) string { return For(cx).MetadataDescription() }
+
+// MetadataDescription is the package's MetadataDescription in the language of msgs.
+func (msgs Messages) MetadataDescription() string { return msgs.text(textMetadataDescription) }
+
+// MetadataSelection says "Model selection"
+// in the language the app shows under cx.
+func MetadataSelection(cx *core.Scope) string { return For(cx).MetadataSelection() }
+
+// MetadataSelection is the package's MetadataSelection in the language of msgs.
+func (msgs Messages) MetadataSelection() string { return msgs.text(textMetadataSelection) }
+
+// MetadataAutomatic says "Automatic"
+// in the language the app shows under cx.
+func MetadataAutomatic(cx *core.Scope) string { return For(cx).MetadataAutomatic() }
+
+// MetadataAutomatic is the package's MetadataAutomatic in the language of msgs.
+func (msgs Messages) MetadataAutomatic() string { return msgs.text(textMetadataAutomatic) }
+
+// MetadataManual says "Manual"
+// in the language the app shows under cx.
+func MetadataManual(cx *core.Scope) string { return For(cx).MetadataManual() }
+
+// MetadataManual is the package's MetadataManual in the language of msgs.
+func (msgs Messages) MetadataManual() string { return msgs.text(textMetadataManual) }
+
+// MetadataAutomaticHint says "Kaji picks a fast available model"
+// in the language the app shows under cx.
+func MetadataAutomaticHint(cx *core.Scope) string { return For(cx).MetadataAutomaticHint() }
+
+// MetadataAutomaticHint is the package's MetadataAutomaticHint in the language of msgs.
+func (msgs Messages) MetadataAutomaticHint() string { return msgs.text(textMetadataAutomaticHint) }
+
+// MetadataManualHint says "Choose the model Kaji uses"
+// in the language the app shows under cx.
+func MetadataManualHint(cx *core.Scope) string { return For(cx).MetadataManualHint() }
+
+// MetadataManualHint is the package's MetadataManualHint in the language of msgs.
+func (msgs Messages) MetadataManualHint() string { return msgs.text(textMetadataManualHint) }
+
+// MetadataModel says "Model"
+// in the language the app shows under cx.
+func MetadataModel(cx *core.Scope) string { return For(cx).MetadataModel() }
+
+// MetadataModel is the package's MetadataModel in the language of msgs.
+func (msgs Messages) MetadataModel() string { return msgs.text(textMetadataModel) }
+
+// MetadataModelHint says "Only this model is used. If it fails, Kaji does not try another model"
+// in the language the app shows under cx.
+func MetadataModelHint(cx *core.Scope) string { return For(cx).MetadataModelHint() }
+
+// MetadataModelHint is the package's MetadataModelHint in the language of msgs.
+func (msgs Messages) MetadataModelHint() string { return msgs.text(textMetadataModelHint) }
+
+// MetadataModelPlaceholder says "Choose a model"
+// in the language the app shows under cx.
+func MetadataModelPlaceholder(cx *core.Scope) string { return For(cx).MetadataModelPlaceholder() }
+
+// MetadataModelPlaceholder is the package's MetadataModelPlaceholder in the language of msgs.
+func (msgs Messages) MetadataModelPlaceholder() string {
+	return msgs.text(textMetadataModelPlaceholder)
+}
+
+// MetadataInstructions says "Instructions"
+// in the language the app shows under cx.
+func MetadataInstructions(cx *core.Scope) string { return For(cx).MetadataInstructions() }
+
+// MetadataInstructions is the package's MetadataInstructions in the language of msgs.
+func (msgs Messages) MetadataInstructions() string { return msgs.text(textMetadataInstructions) }
+
+// MetadataInstructionsHint says "Applied to all generated metadata on this host"
+// in the language the app shows under cx.
+func MetadataInstructionsHint(cx *core.Scope) string { return For(cx).MetadataInstructionsHint() }
+
+// MetadataInstructionsHint is the package's MetadataInstructionsHint in the language of msgs.
+func (msgs Messages) MetadataInstructionsHint() string {
+	return msgs.text(textMetadataInstructionsHint)
+}
+
+// MetadataInstructionsPlaceholder says "Example: Write in Simplified Chinese. Keep phrasing consistent across titles and commits."
+// in the language the app shows under cx.
+func MetadataInstructionsPlaceholder(cx *core.Scope) string {
+	return For(cx).MetadataInstructionsPlaceholder()
+}
+
+// MetadataInstructionsPlaceholder is the package's MetadataInstructionsPlaceholder in the language of msgs.
+func (msgs Messages) MetadataInstructionsPlaceholder() string {
+	return msgs.text(textMetadataInstructionsPlaceholder)
+}
+
+// MetadataSaveError says "Unable to update metadata generation"
+// in the language the app shows under cx.
+func MetadataSaveError(cx *core.Scope) string { return For(cx).MetadataSaveError() }
+
+// MetadataSaveError is the package's MetadataSaveError in the language of msgs.
+func (msgs Messages) MetadataSaveError() string { return msgs.text(textMetadataSaveError) }

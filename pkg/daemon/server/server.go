@@ -24,6 +24,7 @@ import (
 	"github.com/yldm/kaji/pkg/daemon/git"
 	"github.com/yldm/kaji/pkg/daemon/hub"
 	"github.com/yldm/kaji/pkg/daemon/mcp"
+	"github.com/yldm/kaji/pkg/daemon/metadata"
 	"github.com/yldm/kaji/pkg/daemon/plugins"
 	"github.com/yldm/kaji/pkg/daemon/profiles"
 	"github.com/yldm/kaji/pkg/daemon/providers"
@@ -1269,6 +1270,19 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Message string `json:"message"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
+		if strings.TrimSpace(req.Message) == "" {
+			// Only staged changes are committed; without any there is nothing to describe, so skip the model call and let git report it.
+			if !d.git.HasStagedChanges(ctx, req.Cwd) {
+				d.sendSessionReply(client, protocol.MsgCheckoutCommitResp, sm.RequestID, map[string]bool{"ok": false}, errors.New("nothing staged to commit"))
+				return
+			}
+			msg, genErr := d.metadataService().CommitMessageOrFallback(ctx, req.Cwd, d.metadataSelectionForCwd(req.Cwd))
+			if genErr != nil {
+				d.sendSessionReply(client, protocol.MsgCheckoutCommitResp, sm.RequestID, map[string]bool{"ok": false}, genErr)
+				return
+			}
+			req.Message = msg
+		}
 		err := d.git.Commit(ctx, req.Cwd, req.Message)
 		d.sendSessionReply(client, protocol.MsgCheckoutCommitResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
 
@@ -1307,6 +1321,19 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Draft bool   `json:"draft"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
+		if strings.TrimSpace(req.Title) == "" || strings.TrimSpace(req.Body) == "" {
+			gen, genErr := d.metadataService().PullRequestOrFallback(ctx, req.Cwd, req.Base, d.metadataSelectionForCwd(req.Cwd))
+			if genErr != nil {
+				d.sendSessionReply(client, protocol.MsgCheckoutPRCreateResp, sm.RequestID, nil, genErr)
+				return
+			}
+			if strings.TrimSpace(req.Title) == "" {
+				req.Title = gen.Title
+			}
+			if strings.TrimSpace(req.Body) == "" {
+				req.Body = gen.Body
+			}
+		}
 		pr, err := d.git.CreateChangeRequest(ctx, req.Cwd, req.Title, req.Body, req.Base, req.Draft)
 		d.sendSessionReply(client, protocol.MsgCheckoutPRCreateResp, sm.RequestID, pr, err)
 
@@ -1607,7 +1634,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgImportSessionResp, sm.RequestID, ag, err)
 
 	default:
-		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}
@@ -1757,6 +1784,21 @@ func (d *Daemon) provisionWorkspace(ctx context.Context, req protocol.CreateWork
 		return protocol.Workspace{}, err
 	}
 	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, savedWS)
+	if req.InitialAgent != nil || strings.TrimSpace(req.InitialPrompt) != "" {
+		cfg := protocol.AgentConfig{Provider: "demo"}
+		if req.InitialAgent != nil {
+			cfg = *req.InitialAgent
+		}
+		autoName := workspaceAutoName{workspaceID: savedWS.ID, prompt: req.InitialPrompt, selection: &metadata.Candidate{Provider: cfg.Provider, Model: cfg.Model, ThinkingOptionID: cfg.ThinkingOption}}
+		if strings.TrimSpace(req.Title) == "" {
+			autoName.placeholderTitle = savedWS.Title
+		}
+		// Only a branch createWorkspaceWorktree auto-named is a placeholder; checked-out branches and PRs keep their names.
+		if kind == protocol.WorkspaceKindWorktree && req.BranchName == "" && req.CheckoutSource == nil && req.WorktreeAction != protocol.WorktreeActionCheckout {
+			autoName.placeholderBranch = branch
+		}
+		d.scheduleWorkspaceAutoName(autoName)
+	}
 	if kind == protocol.WorkspaceKindWorktree {
 		d.startCreatedWorktreeSetup(savedWS)
 	}
