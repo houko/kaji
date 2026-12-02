@@ -379,6 +379,9 @@ func TestKajiDeepParityVisualAcceptance(t *testing.T) {
 	app.Screenshot("30-desktop-rewind-modal")
 	app.Press("id:rewind-confirm-btn")
 	app.WaitForGone("id:rewind-modal-dialog", 3*time.Second)
+	// The rewound prompt comes back to the composer; clear it for the slash command below.
+	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:agent-composer >> id:composer").Text == "Create an implementation plan" })
+	app.Clear("id:agent-composer")
 
 	// 6. Keyboard Shortcuts Dialog (Cmd+/)
 	app.Key("mod+/")
@@ -478,4 +481,24 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	time.Sleep(800 * time.Millisecond)
 	app.Settle()
 	app.Screenshot("43-desktop-terminal-split")
+}
+
+func TestKajiRewindRestoresPrompt(t *testing.T) {
+	app, _ := startTestApp(t, 1280, 820)
+
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+
+	// Rewinding the conversation at the last prompt removes that prompt and hands it back to the composer.
+	app.Press("id:btn-rewind-agent")
+	app.WaitFor("id:rewind-modal-dialog", 3*time.Second)
+	app.Press("id:rewind-mode-conversation")
+	app.Press("id:rewind-confirm-btn")
+	app.WaitForGone("id:rewind-modal-dialog", 3*time.Second)
+	app.WaitForGone("text:Analysis for", 5*time.Second)
+	const prompt = "Inspect the demo workspace and summarize the files."
+	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:agent-composer >> id:composer").Text == prompt })
+	app.Screenshot("38-desktop-rewind-restores-prompt")
 }
