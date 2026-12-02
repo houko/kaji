@@ -10,15 +10,33 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
 // Service provides safe workspace-scoped file listing, reading, writing, and directory search.
-type Service struct{}
+type Service struct {
+	observerOnce sync.Once
+	observer     *Observer
+}
 
 func NewService() *Service { return &Service{} }
+
+// Observer returns the service's shared file observer, creating it on first use.
+func (s *Service) Observer() *Observer {
+	s.observerOnce.Do(func() { s.observer = NewObserver(s) })
+	return s.observer
+}
+
+// Close releases the file observer, if one was created.
+func (s *Service) Close() {
+	s.observerOnce.Do(func() {})
+	if s.observer != nil {
+		s.observer.Close()
+	}
+}
 
 func resolveSafe(root, rel string) (string, error) {
 	absRoot, err := filepath.Abs(root)
@@ -101,24 +119,38 @@ func (s *Service) Read(root, rel string) (protocol.FileReadResponse, error) {
 	if info.IsDir() {
 		return protocol.FileReadResponse{}, errors.New("cannot read a directory")
 	}
-	const maxSize = 2 * 1024 * 1024
-	if info.Size() > maxSize {
+	if info.Size() > MaxEditableFileBytes {
+		kind, mimeType := classifyFile(rel, readSample(full))
 		return protocol.FileReadResponse{
-			Path:   rel,
-			Size:   info.Size(),
-			Binary: true,
+			Path:       rel,
+			Size:       info.Size(),
+			Binary:     true,
+			Revision:   fileRevision(info, nil),
+			ModifiedAt: formatModTime(info.ModTime()),
+			Kind:       kind,
+			MimeType:   mimeType,
 		}, nil
 	}
 	b, err := os.ReadFile(full)
 	if err != nil {
 		return protocol.FileReadResponse{}, err
 	}
+	if int64(len(b)) != info.Size() {
+		if fresh, serr := os.Stat(full); serr == nil {
+			info = fresh
+		}
+	}
 	isBinary := !utf8.Valid(b) || strings.ContainsRune(string(b[:min(512, len(b))]), '\x00')
+	kind, mimeType := classifyFile(rel, b)
 	resp := protocol.FileReadResponse{
-		Path:     rel,
-		Language: DetectLanguage(rel),
-		Size:     info.Size(),
-		Binary:   isBinary,
+		Path:       rel,
+		Language:   DetectLanguage(rel),
+		Size:       info.Size(),
+		Binary:     isBinary,
+		Revision:   fileRevision(info, b),
+		ModifiedAt: formatModTime(info.ModTime()),
+		Kind:       kind,
+		MimeType:   mimeType,
 	}
 	if !isBinary {
 		resp.Content = string(b)

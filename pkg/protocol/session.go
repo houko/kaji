@@ -323,6 +323,11 @@ type FileReadResponse struct {
 	Language string `json:"language,omitempty"`
 	Size     int64  `json:"size"`
 	Binary   bool   `json:"binary,omitempty"`
+	// Version fields let editors detect on-disk changes and save with optimistic concurrency.
+	Revision   string `json:"revision,omitempty"`
+	ModifiedAt string `json:"modifiedAt,omitempty"`
+	Kind       string `json:"kind,omitempty"` // text | image | binary
+	MimeType   string `json:"mimeType,omitempty"`
 }
 
 type CreateTerminalRequest struct {

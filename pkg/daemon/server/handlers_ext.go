@@ -497,6 +497,9 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		d.sendSessionReply(client, protocol.MsgAgentSteerResp, sm.RequestID, ag, err)
 		return true
 	}
+	if d.handleFileObservationRPC(ctx, client, sm) {
+		return true
+	}
 	return d.handleOrcaSessionRPC(ctx, client, sm)
 }
 

@@ -76,6 +76,9 @@ type Daemon struct {
 	prLatchMu   sync.Mutex
 	openPRLatch map[string]string
 
+	dirSyncOnce sync.Once
+	dirSync     *directorySync
+
 	httpServer *http.Server
 	listener   net.Listener
 	listenAddr string
@@ -106,6 +109,7 @@ type wsClient struct {
 	termDetach    map[string]func()
 	fileUploads   map[uint32]*pendingFileUpload
 	labelSub      bool
+	fileSubs      map[string]func() // file.subscribe subscription ID -> unsubscribe
 }
 
 type outboundFrame struct {
@@ -302,6 +306,7 @@ func (d *Daemon) Close() {
 	if d.tunnels != nil {
 		d.tunnels.CloseAll()
 	}
+	d.files.Close()
 	if d.watcher != nil {
 		d.watcher.Close()
 	}
@@ -542,6 +547,10 @@ func (c *wsClient) close() {
 	}
 	c.termDetach = nil
 	c.fileUploads = nil
+	for _, fn := range c.fileSubs {
+		detaches = append(detaches, fn)
+	}
+	c.fileSubs = nil
 	c.mu.Unlock()
 	for _, fn := range detaches {
 		fn()
