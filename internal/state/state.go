@@ -167,6 +167,7 @@ type AppState struct {
 	ComposerModel       *core.Signal[string]
 	ComposerMode        *core.Signal[string]
 	ComposerThinking    *core.Signal[string]
+	ComposerOptions     *core.Signal[map[string]any] // provider option controls (Claude Fast, Codex Speed/Plan, ...)
 	PendingAttachments  *core.Signal[[]protocol.AgentAttachment]
 	VoiceRecording      *core.Signal[bool]
 
@@ -325,6 +326,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ComposerModel:        core.NewSignal(cx, ""),
 		ComposerMode:         core.NewSignal(cx, "default"),
 		ComposerThinking:     core.NewSignal(cx, "medium"),
+		ComposerOptions:      core.NewSignalFunc(cx, map[string]any(nil), nil),
 		PendingAttachments:   core.NewSignalFunc(cx, []protocol.AgentAttachment(nil), nil),
 		VoiceRecording:       core.NewSignal(cx, false),
 		WorkspaceFiles:       core.NewSignalFunc(cx, []protocol.FileEntry(nil), nil),
@@ -713,6 +715,11 @@ func (s *AppState) RefreshAll() {
 	if cl == nil {
 		return
 	}
+	cmdProvider := s.ComposerProvider.GetUntracked()
+	cmdCwd := ""
+	if ws := s.SelectedWorkspace(); ws != nil {
+		cmdCwd = ws.Cwd
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -722,7 +729,7 @@ func (s *AppState) RefreshAll() {
 		labels, lblErr := cl.ListLabels(ctx)
 		agents, agErr := cl.ListAgents(ctx, "", false)
 		provs, provErr := cl.ListProviders(ctx)
-		cmds, cmdErr := cl.ListCommands(ctx)
+		cmds, cmdErr := cl.ListCommandsFor(ctx, cmdProvider, cmdCwd)
 		scheds, schedErr := cl.ListSchedules(ctx)
 		plugs, plugErr := cl.ListPlugins(ctx)
 		cfg, cfgErr := cl.GetDaemonConfig(ctx)
@@ -908,6 +915,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 	}
 	s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 	s.RefreshWorkspaceEnv(ws.ID)
+	s.RefreshComposerCommands()
 }
 
 // SelectAgent switches to a specific agent and fetches its authoritative timeline.
@@ -923,6 +931,10 @@ func (s *AppState) SelectAgent(agentID string) {
 				if a.Mode != "" {
 					s.ComposerMode.Set(a.Mode)
 				}
+				if a.ThinkingOption != "" {
+					s.ComposerThinking.Set(a.ThinkingOption)
+				}
+				s.ComposerOptions.Set(a.ProviderOptions)
 				break
 			}
 		}
@@ -1006,6 +1018,7 @@ func (s *AppState) SendPrompt(text string) {
 	model := s.ComposerModel.GetUntracked()
 	mode := s.ComposerMode.GetUntracked()
 	thinking := s.ComposerThinking.GetUntracked()
+	options := s.ComposerOptions.GetUntracked()
 	attachments := append([]protocol.AgentAttachment(nil), s.PendingAttachments.GetUntracked()...)
 	s.ComposerDraft.Set("")
 	s.PendingAttachments.Set(nil)
@@ -1015,10 +1028,11 @@ func (s *AppState) SendPrompt(text string) {
 			createReq := protocol.CreateAgentRequest{
 				WorkspaceID: wsID,
 				Config: protocol.AgentConfig{
-					Provider:       provider,
-					Model:          model,
-					Mode:           mode,
-					ThinkingOption: thinking,
+					Provider:        provider,
+					Model:           model,
+					Mode:            mode,
+					ThinkingOption:  thinking,
+					ProviderOptions: options,
 				},
 				Prompt:         text,
 				IdempotencyKey: newIdempotencyKey(protocol.CreationKindAgent),
@@ -1208,6 +1222,7 @@ func (s *AppState) SendRawPrompt(text string) {
 	model := s.ComposerModel.GetUntracked()
 	mode := s.ComposerMode.GetUntracked()
 	thinking := s.ComposerThinking.GetUntracked()
+	options := s.ComposerOptions.GetUntracked()
 	attachments := append([]protocol.AgentAttachment(nil), s.PendingAttachments.GetUntracked()...)
 	s.PendingAttachments.Set(nil)
 	go func() {
@@ -1215,10 +1230,11 @@ func (s *AppState) SendRawPrompt(text string) {
 			createReq := protocol.CreateAgentRequest{
 				WorkspaceID: wsID,
 				Config: protocol.AgentConfig{
-					Provider:       provider,
-					Model:          model,
-					Mode:           mode,
-					ThinkingOption: thinking,
+					Provider:        provider,
+					Model:           model,
+					Mode:            mode,
+					ThinkingOption:  thinking,
+					ProviderOptions: options,
 				},
 				Prompt:         text,
 				Attachments:    attachments,

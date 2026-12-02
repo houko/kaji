@@ -640,6 +640,7 @@ func newProviderCmd() *cobra.Command {
 			return nil
 		},
 	})
+	addProviderCatalogCommands(cmd)
 	return cmd
 }
 

@@ -211,6 +211,8 @@ type AgentProfile struct {
 	McpServers     map[string]McpServerConfig `json:"mcpServers,omitempty"`
 	Builtin        bool                       `json:"builtin,omitempty"`
 	UpdatedAt      time.Time                  `json:"updatedAt,omitempty"`
+	// ProviderOptions are the profile's provider option controls (feature toggles and selects).
+	ProviderOptions map[string]any `json:"providerOptions,omitempty"`
 }
 
 type AgentSkill struct {
