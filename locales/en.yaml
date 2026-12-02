@@ -1231,3 +1231,37 @@ metadataInstructionsPlaceholder:
   message: "Example: Write in Simplified Chinese. Keep phrasing consistent across titles and commits."
 metadataSaveError:
   message: "Unable to update metadata generation"
+fileChangedOnDisk:
+  message: Changed on disk
+fileDeletedOnDisk:
+  message: File deleted on disk
+fileConflictDescription:
+  message: The local buffer was preserved. Choose which version to keep.
+filePreservedDescription:
+  message: The open copy is preserved.
+fileOverwrite:
+  message: Overwrite
+fileReload:
+  message: Reload
+fileSaveConflict:
+  message: "{path} changed on disk. Reload it or overwrite it."
+editorViewPreview:
+  message: Preview
+editorViewSource:
+  message: Source
+editorRevealInFiles:
+  message: Reveal in files
+editorBinaryFile:
+  message: This file is binary and cannot be shown.
+editorWebPreviewUnavailable:
+  message: Web preview is not available on this device.
+explorerNewFolder:
+  message: New folder
+explorerDuplicate:
+  message: Duplicate
+explorerDuplicated:
+  message: "Duplicated as {path}"
+explorerFilterFiles:
+  message: Filter files...
+explorerNoMatches:
+  message: No matching files

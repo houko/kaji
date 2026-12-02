@@ -1222,3 +1222,37 @@ metadataInstructionsPlaceholder:
   message: "例：日本語で書く。タイトルとコミットの表現をそろえる。"
 metadataSaveError:
   message: "メタデータ生成の設定を更新できません"
+fileChangedOnDisk:
+  message: ディスク上で変更されました
+fileDeletedOnDisk:
+  message: ファイルはディスク上から削除されました
+fileConflictDescription:
+  message: ローカルの内容は保持されています。残すバージョンを選択してください。
+filePreservedDescription:
+  message: 開いているコピーは保持されています。
+fileOverwrite:
+  message: 上書き
+fileReload:
+  message: 再読み込み
+fileSaveConflict:
+  message: "{path} はディスク上で変更されました。再読み込みするか上書きしてください。"
+editorViewPreview:
+  message: プレビュー
+editorViewSource:
+  message: ソース
+editorRevealInFiles:
+  message: ファイルで表示
+editorBinaryFile:
+  message: バイナリファイルのため表示できません。
+editorWebPreviewUnavailable:
+  message: このデバイスでは Web プレビューを利用できません。
+explorerNewFolder:
+  message: 新規フォルダ
+explorerDuplicate:
+  message: 複製
+explorerDuplicated:
+  message: "{path} として複製しました"
+explorerFilterFiles:
+  message: ファイルを絞り込み...
+explorerNoMatches:
+  message: 一致するファイルはありません

@@ -57,6 +57,7 @@ func main() {
 		newPluginCmd(),
 		newCreationCmd(),
 		newForgeCmd(),
+		newFileCmd(),
 	)
 	registerExtendedCommands(root)
 	root.AddCommand(newMetadataCmd())

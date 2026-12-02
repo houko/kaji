@@ -9,7 +9,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	uieditor "github.com/nsgo-dev/nsgo/ui/editor"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/locales"
 )
@@ -134,6 +133,14 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 							return core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 								Children: []core.Node{
+									editorViewerToggle(cx, app),
+									ui.IconButton{
+										TestID:    "editor-reveal-in-files",
+										Icon:      lucide.LocateFixed,
+										Size:      26,
+										LabelFunc: func() string { return locales.EditorRevealInFiles(cx) },
+										OnPress:   func() { app.RevealInExplorer(app.OpenFilePath.GetUntracked()) },
+									},
 									ui.IconButton{
 										TestID:   "editor-find-toggle",
 										Icon:     lucide.Search,
@@ -171,6 +178,8 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			},
+
+			editorConflictBanner(cx, app),
 
 			// In-pane Find & Replace bar (Cmd+F)
 			core.Show{
@@ -276,14 +285,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return app.OpenFilePath.Get() != "" },
 						Then: func(cx *core.Scope) core.Node {
-							return uieditor.Editor{
-								TestID:       "code-editor",
-								Value:        app.OpenFileContent.Get,
-								OnChange:     app.UpdateOpenFileContent,
-								LanguageFunc: app.OpenFileLang.Get,
-								Label:        app.OpenFilePath.Get(),
-								Style:        core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-							}
+							return editorSurface(cx, app)
 						},
 						Else: func(cx *core.Scope) core.Node {
 							return core.View{

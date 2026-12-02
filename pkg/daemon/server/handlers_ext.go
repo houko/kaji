@@ -490,6 +490,9 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	if d.handleCheckoutOpsRPC(ctx, client, sm) {
 		return true
 	}
+	if d.handleFileObservationRPC(ctx, client, sm) {
+		return true
+	}
 	return d.handleOrcaSessionRPC(ctx, client, sm)
 }
 
