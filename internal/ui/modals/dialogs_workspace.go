@@ -99,6 +99,7 @@ func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 															Model:    e.Model.ID,
 														})
 													}
+													app.RememberComposerSelection()
 													app.ModelBrowserOpen.Set(false)
 												},
 												Style: core.Style{

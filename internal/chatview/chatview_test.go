@@ -1,0 +1,205 @@
+package chatview
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+func user(seq int64, text string) protocol.TimelineRow {
+	return protocol.TimelineRow{Sequence: seq, Item: protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: text}}
+}
+
+func reply(seq int64, text string) protocol.TimelineRow {
+	return protocol.TimelineRow{Sequence: seq, Item: protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: text}}
+}
+
+func thought(seq int64) protocol.TimelineRow {
+	return protocol.TimelineRow{Sequence: seq, Item: protocol.TimelineItem{Type: protocol.TimelineReasoning, Text: "thinking"}}
+}
+
+func tool(seq int64, name string, kind protocol.ToolCallDetailType, file string, status protocol.ToolCallStatus) protocol.TimelineRow {
+	return protocol.TimelineRow{Sequence: seq, Item: protocol.TimelineItem{Type: protocol.TimelineToolCall, ToolName: name, ToolStatus: status, Detail: &protocol.ToolCallDetail{Type: kind, FilePath: file}}}
+}
+
+func todo(seq int64) protocol.TimelineRow {
+	return protocol.TimelineRow{Sequence: seq, Item: protocol.TimelineItem{Type: protocol.TimelineTodo}}
+}
+
+func keys(entries []Entry) []string {
+	out := make([]string, len(entries))
+	for i, e := range entries {
+		out[i] = e.Key
+	}
+	return out
+}
+
+func demoTurn(base int64, status protocol.ToolCallStatus) []protocol.TimelineRow {
+	return []protocol.TimelineRow{
+		user(base, "inspect"),
+		thought(base + 1),
+		todo(base + 2),
+		tool(base+3, "Search", protocol.ToolDetailSearch, "", protocol.ToolCallCompleted),
+		tool(base+4, "Edit", protocol.ToolDetailEdit, "main.go", status),
+		tool(base+5, "Edit", protocol.ToolDetailEdit, "main.go", protocol.ToolCallCompleted),
+		tool(base+6, "Bash", protocol.ToolDetailShell, "", protocol.ToolCallCompleted),
+		reply(base+7, "done"),
+	}
+}
+
+func TestProjectFullKeepsEveryRow(t *testing.T) {
+	rows := demoTurn(1, protocol.ToolCallCompleted)
+	got := Project(rows, DisplayFull, false, nil)
+	if len(got) != len(rows) {
+		t.Fatalf("full display: %d entries, want %d", len(got), len(rows))
+	}
+}
+
+func TestProjectGroupsConsecutiveToolCalls(t *testing.T) {
+	rows := demoTurn(1, protocol.ToolCallRunning)
+	got := Project(rows, DisplayCollapseToolCalls, true, nil)
+	want := []string{"r:1", "r:2", "r:3", "g:4", "r:8"}
+	if !reflect.DeepEqual(keys(got), want) {
+		t.Fatalf("keys = %v, want %v", keys(got), want)
+	}
+	g := got[3]
+	if g.Kind != EntryToolGroup || len(g.Calls) != 4 || !g.Loading {
+		t.Fatalf("group = %+v", g)
+	}
+	if want := (Summary{EditedFiles: 1, Commands: 1, Searches: 1}); g.Summary != want {
+		t.Fatalf("summary = %+v, want %+v", g.Summary, want)
+	}
+}
+
+func TestProjectCollapsesAnsweredTurns(t *testing.T) {
+	rows := append(demoTurn(1, protocol.ToolCallCompleted), demoTurn(11, protocol.ToolCallCompleted)...)
+	// The latest turn is still open, so only the first folds.
+	got := Project(rows, DisplayCollapseTurns, true, nil)
+	want := []string{"r:1", "t:1", "r:8", "r:11", "r:12", "r:13", "g:14", "r:18"}
+	if !reflect.DeepEqual(keys(got), want) {
+		t.Fatalf("open latest: keys = %v, want %v", keys(got), want)
+	}
+	if s := got[1].Summary; s.EditedFiles != 1 || s.Commands != 1 || s.Searches != 1 || s.Thoughts != 1 {
+		t.Fatalf("turn summary = %+v", s)
+	}
+
+	got = Project(rows, DisplayCollapseTurns, false, nil)
+	want = []string{"r:1", "t:1", "r:8", "r:11", "t:11", "r:18"}
+	if !reflect.DeepEqual(keys(got), want) {
+		t.Fatalf("closed: keys = %v, want %v", keys(got), want)
+	}
+
+	got = Project(rows, DisplayCollapseTurns, false, func(seq int64) bool { return seq == 11 })
+	want = []string{"r:1", "t:1", "r:8", "r:11", "t:11", "r:12", "r:13", "r:14", "r:15", "r:16", "r:17", "r:18"}
+	if !reflect.DeepEqual(keys(got), want) {
+		t.Fatalf("expanded: keys = %v, want %v", keys(got), want)
+	}
+	if !got[4].Expanded || !got[5].Nested {
+		t.Fatalf("expanded turn should open with nested rows: %+v %+v", got[4], got[5])
+	}
+}
+
+func TestProjectLeavesTurnsWithoutWorkUnfolded(t *testing.T) {
+	rows := []protocol.TimelineRow{user(1, "hi"), reply(2, "hello")}
+	got := Project(rows, DisplayCollapseTurns, false, nil)
+	if !reflect.DeepEqual(keys(got), []string{"r:1", "r:2"}) {
+		t.Fatalf("keys = %v", keys(got))
+	}
+}
+
+func TestProjectHidesPlanApprovalToolRows(t *testing.T) {
+	rows := []protocol.TimelineRow{user(1, "plan"), tool(2, "ExitPlanMode", protocol.ToolDetailPlan, "", protocol.ToolCallCompleted), reply(3, "ok")}
+	got := Project(rows, DisplayFull, false, nil)
+	if !reflect.DeepEqual(keys(got), []string{"r:1", "r:3"}) {
+		t.Fatalf("keys = %v", keys(got))
+	}
+}
+
+func TestProjectSplitsGroupsAtTurnIDs(t *testing.T) {
+	a := tool(1, "Read", protocol.ToolDetailRead, "a.go", protocol.ToolCallCompleted)
+	a.Item.TurnID = "t1"
+	b := tool(2, "Read", protocol.ToolDetailRead, "b.go", protocol.ToolCallCompleted)
+	b.Item.TurnID = "t2"
+	c := tool(3, "Read", protocol.ToolDetailRead, "c.go", protocol.ToolCallCompleted)
+	c.Item.TurnID = "t2"
+	got := Project([]protocol.TimelineRow{a, b, c}, DisplayCollapseToolCalls, false, nil)
+	if !reflect.DeepEqual(keys(got), []string{"r:1", "g:2"}) {
+		t.Fatalf("keys = %v", keys(got))
+	}
+	if got[1].Summary.ReadFiles != 2 {
+		t.Fatalf("read files = %d", got[1].Summary.ReadFiles)
+	}
+}
+
+func TestRecallWalksSentMessagesFromEmptyComposer(t *testing.T) {
+	rows := []protocol.TimelineRow{user(1, "first"), reply(2, "ok"), user(3, "second"), user(4, "  ")}
+	sent := func() []string { return SentMessages(rows) }
+	var r Recall
+	if _, ok := r.Key(true, "draft", sent); ok {
+		t.Fatal("Up over a draft should stay with the input")
+	}
+	if _, ok := r.Key(false, "", sent); ok {
+		t.Fatal("Down from an empty composer should stay with the input")
+	}
+	text, ok := r.Key(true, "", sent)
+	if !ok || text != "second" {
+		t.Fatalf("Up = %q %v, want second", text, ok)
+	}
+	text, ok = r.Key(true, text, sent)
+	if !ok || text != "first" {
+		t.Fatalf("Up again = %q %v, want first", text, ok)
+	}
+	if _, ok := r.Key(true, text, sent); ok {
+		t.Fatal("Up past the oldest message should stay with the input")
+	}
+	text, ok = r.Key(false, "first", sent)
+	if !ok || text != "second" {
+		t.Fatalf("Down = %q %v, want second", text, ok)
+	}
+	text, ok = r.Key(false, text, sent)
+	if !ok || text != "" {
+		t.Fatalf("Down past the newest = %q %v, want empty", text, ok)
+	}
+	// Editing a recalled message hands the arrows back.
+	text, _ = r.Key(true, "", sent)
+	if _, ok := r.Key(true, text+"!", sent); ok {
+		t.Fatal("an edited recall should stay with the input")
+	}
+}
+
+func TestClassifyLink(t *testing.T) {
+	root := "/work/demo"
+	cases := []struct {
+		href string
+		want Link
+	}{
+		{"https://example.com/a", Link{Kind: LinkExternal, URL: "https://example.com/a"}},
+		{"mailto:dev@example.com", Link{Kind: LinkExternal, URL: "mailto:dev@example.com"}},
+		{"#heading", Link{}},
+		{"", Link{}},
+		{"main.go:12", Link{Kind: LinkFile, Path: "main.go", Line: 12}},
+		{"./pkg/a.go#L5-L9", Link{Kind: LinkFile, Path: "pkg/a.go", Line: 5}},
+		{"/work/demo/pkg/my%20file.go", Link{Kind: LinkFile, Path: "pkg/my file.go"}},
+		{"file:///work/demo/README.md#L3", Link{Kind: LinkFile, Path: "README.md", Line: 3}},
+		{"/etc/hosts", Link{Kind: LinkFile, Path: "/etc/hosts"}},
+		{`C:\repo\main.go:4`, Link{Kind: LinkFile, Path: "C:/repo/main.go", Line: 4}},
+	}
+	for _, c := range cases {
+		if got := ClassifyLink(c.href, root); got != c.want {
+			t.Errorf("ClassifyLink(%q) = %+v, want %+v", c.href, got, c.want)
+		}
+	}
+}
+
+func TestImageSource(t *testing.T) {
+	if remote, _ := ImageSource("https://example.com/x.png", "/w"); remote == "" {
+		t.Error("https image should load remotely")
+	}
+	if _, p := ImageSource("/w/docs/shot.png", "/w"); p != "docs/shot.png" {
+		t.Errorf("workspace image path = %q", p)
+	}
+	if r, p := ImageSource("#x", "/w"); r != "" || p != "" {
+		t.Error("anchor is no image")
+	}
+}
