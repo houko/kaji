@@ -80,6 +80,14 @@ type OpenFileTab struct {
 	Language string
 	Content  string
 	Original string
+	// On-disk observation: the revision the buffer was loaded from or last saved as, the daemon subscription pushing changes, and whether the file has since changed or vanished on disk.
+	Revision       string
+	Kind           string // text | image | binary
+	Binary         bool
+	ImageData      []byte // image tabs: raw bytes for the preview
+	SubscriptionID string
+	DiskState      string // "" | DiskChanged | DiskDeleted
+	DiskRevision   string // revision found on disk while DiskState is DiskChanged
 }
 
 func (t OpenFileTab) Dirty() bool { return t.Content != t.Original }
@@ -173,6 +181,8 @@ type AppState struct {
 	OpenFileLang      *core.Signal[string]
 	OpenFileContent   *core.Signal[string]
 	OpenFileOriginal  *core.Signal[string]
+	FileViewerPrefs   *core.Persisted[map[string]string] // file extension -> FileViewerPreview | FileViewerSource
+	RevealFilePath    *core.Signal[string]               // explorer reveal request, cleared once handled
 	CheckoutStatus    *core.Signal[*protocol.CheckoutStatus]
 	DiffMode          *core.Signal[protocol.CheckoutDiffMode]
 	DiffUnified       *core.Signal[bool]
@@ -257,6 +267,8 @@ type AppState struct {
 	localDaemon    *localdaemon.Handle
 	reconnectSeq   uint64
 	closed         bool
+	dirMirror      *client.DirectoryMirror
+	dirMirrorID    string
 }
 
 // NewAppState initializes reactive signals, binds preferences, and starts connection bootstrap.
@@ -389,6 +401,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		liveTerms:           make(map[string]*LiveTerminal),
 		attachingTerms:      make(map[string]bool),
 	}
+	s.FileViewerPrefs = core.NewPersisted(cx, "kaji.fileViewers", map[string]string{}, core.PersistOptions{})
+	s.RevealFilePath = core.NewSignal(cx, "")
 
 	// Hydrate persisted remote hosts beside the local host.
 	if opts.InitialAppearance != "" {
@@ -600,6 +614,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		OnWorkflowUpdate: func(run protocol.WorkflowRun) {
 			s.Scope.Post(func() { s.UpsertWorkflowRun(run) })
 		},
+		OnFileUpdate: func(ev protocol.FileUpdatePayload) {
+			s.Scope.Post(func() { s.applyFileUpdate(ev) })
+		},
 		OnBrowserCommand: func(cmd protocol.BrowserCommand) {
 			s.Scope.Post(func() {
 				cp := cmd
@@ -652,6 +669,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	s.Scope.Post(func() {
 		s.ConnStatus.Set("connected")
 		s.ConnError.Set("")
+		s.resubscribeOpenFiles()
 	})
 	s.RefreshAll()
 }
@@ -686,10 +704,10 @@ func (s *AppState) RefreshAll() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 
-		projects, projErr := cl.ListProjects(ctx)
+		projects, agents, projErr := s.syncDirectory(ctx, cl)
+		agErr := projErr
 		workspaces, wsErr := cl.ListWorkspaces(ctx, true)
 		labels, lblErr := cl.ListLabels(ctx)
-		agents, agErr := cl.ListAgents(ctx, "", false)
 		provs, provErr := cl.ListProviders(ctx)
 		cmds, cmdErr := cl.ListCommands(ctx)
 		scheds, schedErr := cl.ListSchedules(ctx)
@@ -838,6 +856,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 
 	if prevWS != wsID {
 		// Clear workspace-scoped UI state so previous workspace files/diffs/comments/terminals never leak.
+		s.unsubscribeOpenFiles(s.OpenFiles.GetUntracked())
 		s.OpenFiles.Set(nil)
 		s.OpenFilePath.Set("")
 		s.OpenFileContent.Set("")
@@ -1518,13 +1537,16 @@ func (s *AppState) OpenFile(relPath string) {
 			found := false
 			for i := range tabs {
 				if tabs[i].Path == res.Path {
-					tabs[i] = OpenFileTab{Path: res.Path, Language: res.Language, Content: res.Content, Original: res.Content}
+					tab := openFileTabFrom(res)
+					tab.SubscriptionID = tabs[i].SubscriptionID
+					tabs[i] = tab
 					found = true
 					break
 				}
 			}
 			if !found {
-				tabs = append(tabs, OpenFileTab{Path: res.Path, Language: res.Language, Content: res.Content, Original: res.Content})
+				tabs = append(tabs, openFileTabFrom(res))
+				s.subscribeOpenFile(cl, ws.Cwd, res.Path)
 			}
 			s.OpenFiles.Set(tabs)
 			s.OpenFilePath.Set(res.Path)
@@ -1575,6 +1597,8 @@ func (s *AppState) CloseOpenFile(relPath string) {
 	for _, t := range tabs {
 		if t.Path != relPath {
 			next = append(next, t)
+		} else {
+			s.unsubscribeOpenFiles([]OpenFileTab{t})
 		}
 	}
 	s.OpenFiles.Set(next)
@@ -1594,79 +1618,22 @@ func (s *AppState) CloseOpenFile(relPath string) {
 	}
 }
 
-// SaveOpenFile writes the currently open editor file back to the daemon.
+// SaveOpenFile writes the currently open editor file back to the daemon, refusing to overwrite a file that changed on disk since it was loaded.
 func (s *AppState) SaveOpenFile() {
-	cl := s.Client()
-	ws := s.SelectedWorkspace()
-	rel := s.OpenFilePath.GetUntracked()
-	content := s.OpenFileContent.GetUntracked()
-	if cl == nil || ws == nil || rel == "" {
-		return
+	if rel := s.OpenFilePath.GetUntracked(); rel != "" {
+		s.saveOpenFiles([]string{rel}, false)
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := cl.WriteFile(ctx, ws.Cwd, rel, content); err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
-			return
-		}
-		s.Scope.Post(func() {
-			s.OpenFileOriginal.Set(content)
-			tabs := append([]OpenFileTab(nil), s.OpenFiles.GetUntracked()...)
-			for i := range tabs {
-				if tabs[i].Path == rel {
-					tabs[i].Content = content
-					tabs[i].Original = content
-					break
-				}
-			}
-			s.OpenFiles.Set(tabs)
-			s.NotifyInfo("Saved " + rel)
-		})
-		s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
-	}()
 }
 
 // SaveAllOpenFiles saves every dirty open tab to the daemon.
 func (s *AppState) SaveAllOpenFiles() {
-	cl := s.Client()
-	ws := s.SelectedWorkspace()
-	if cl == nil || ws == nil {
-		return
+	var paths []string
+	for _, t := range s.OpenFiles.GetUntracked() {
+		if t.Dirty() {
+			paths = append(paths, t.Path)
+		}
 	}
-	tabs := append([]OpenFileTab(nil), s.OpenFiles.GetUntracked()...)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		savedCount := 0
-		for i := range tabs {
-			if !tabs[i].Dirty() {
-				continue
-			}
-			if err := cl.WriteFile(ctx, ws.Cwd, tabs[i].Path, tabs[i].Content); err != nil {
-				s.Scope.Post(func() { s.NotifyError(err.Error()) })
-				return
-			}
-			tabs[i].Original = tabs[i].Content
-			savedCount++
-		}
-		if savedCount == 0 {
-			return
-		}
-		s.Scope.Post(func() {
-			s.OpenFiles.Set(tabs)
-			if cur := s.OpenFilePath.GetUntracked(); cur != "" {
-				for _, t := range tabs {
-					if t.Path == cur {
-						s.OpenFileOriginal.Set(t.Original)
-						break
-					}
-				}
-			}
-			s.NotifyInfo(fmt.Sprintf("Saved %d file(s)", savedCount))
-		})
-		s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
-	}()
+	s.saveOpenFiles(paths, true)
 }
 
 // KillTerminal destroys a terminal on the daemon and releases local PTY buffers.

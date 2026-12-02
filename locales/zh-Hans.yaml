@@ -778,3 +778,37 @@ gitIssueStartWorktree:
   message: 创建 Worktree
 gitChecksSendAgent:
   message: 将失败检查交给智能体修复
+fileChangedOnDisk:
+  message: 磁盘上的文件已更改
+fileDeletedOnDisk:
+  message: 文件已从磁盘删除
+fileConflictDescription:
+  message: 本地内容已保留。请选择要保留的版本。
+filePreservedDescription:
+  message: 打开的副本已保留。
+fileOverwrite:
+  message: 覆盖
+fileReload:
+  message: 重新加载
+fileSaveConflict:
+  message: "{path} 已在磁盘上更改，请重新加载或覆盖。"
+editorViewPreview:
+  message: 预览
+editorViewSource:
+  message: 源码
+editorRevealInFiles:
+  message: 在文件中显示
+editorBinaryFile:
+  message: 这是二进制文件，无法显示。
+editorWebPreviewUnavailable:
+  message: 此设备不支持网页预览。
+explorerNewFolder:
+  message: 新建文件夹
+explorerDuplicate:
+  message: 创建副本
+explorerDuplicated:
+  message: "已复制为 {path}"
+explorerFilterFiles:
+  message: 筛选文件...
+explorerNoMatches:
+  message: 没有匹配的文件

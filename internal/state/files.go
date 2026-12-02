@@ -1,0 +1,394 @@
+package state
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/yldm/kaji/locales"
+	"github.com/yldm/kaji/pkg/client"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// On-disk states of an open editor tab.
+const (
+	DiskChanged = "changed"
+	DiskDeleted = "deleted"
+)
+
+// File viewers an open file can be shown with.
+const (
+	FileViewerPreview = "preview"
+	FileViewerSource  = "source"
+)
+
+func openFileTabFrom(res protocol.FileReadResponse) OpenFileTab {
+	return OpenFileTab{
+		Path:     res.Path,
+		Language: res.Language,
+		Content:  res.Content,
+		Original: res.Content,
+		Revision: res.Revision,
+		Kind:     res.Kind,
+		Binary:   res.Binary,
+	}
+}
+
+// PreviewKind returns which rendered preview a file supports: "markdown", "html", "image", or "" for source only.
+func PreviewKind(path, kind string) string {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".md", ".markdown":
+		return "markdown"
+	case ".html", ".htm":
+		return "html"
+	}
+	if kind == protocol.FileKindImage {
+		return "image"
+	}
+	return ""
+}
+
+func viewerKey(path string) string {
+	ext := strings.ToLower(filepath.Ext(path))
+	if ext == "" {
+		return "name:" + filepath.Base(path)
+	}
+	return "ext:" + strings.TrimPrefix(ext, ".")
+}
+
+// FileViewer returns the viewer for path: the one remembered for its extension, else the preview when the file has one (Paseo's built-in panels claim their files before Source).
+func (s *AppState) FileViewer(path, kind string) string {
+	pk := PreviewKind(path, kind)
+	if pk == "" {
+		return FileViewerSource
+	}
+	// Images that are not text (PNG, JPEG, ...) have no source view.
+	if pk == "image" && kind == protocol.FileKindImage && !strings.EqualFold(filepath.Ext(path), ".svg") {
+		return FileViewerPreview
+	}
+	if v := s.FileViewerPrefs.Get()[viewerKey(path)]; v == FileViewerSource || v == FileViewerPreview {
+		return v
+	}
+	return FileViewerPreview
+}
+
+// SetFileViewer remembers the viewer for every file sharing path's extension.
+func (s *AppState) SetFileViewer(path, viewer string) {
+	key := viewerKey(path)
+	_ = s.FileViewerPrefs.Update(func(prev map[string]string) map[string]string {
+		next := make(map[string]string, len(prev)+1)
+		for k, v := range prev {
+			next[k] = v
+		}
+		next[key] = viewer
+		return next
+	})
+}
+
+// ActiveOpenFileTab returns the active editor tab (tracked).
+func (s *AppState) ActiveOpenFileTab() (OpenFileTab, bool) {
+	cur := s.OpenFilePath.Get()
+	for _, t := range s.OpenFiles.Get() {
+		if t.Path == cur {
+			return t, true
+		}
+	}
+	return OpenFileTab{}, false
+}
+
+func (s *AppState) updateOpenTab(path string, fn func(*OpenFileTab)) (OpenFileTab, bool) {
+	tabs := append([]OpenFileTab(nil), s.OpenFiles.GetUntracked()...)
+	for i := range tabs {
+		if tabs[i].Path == path {
+			fn(&tabs[i])
+			s.OpenFiles.Set(tabs)
+			if s.OpenFilePath.GetUntracked() == path {
+				s.OpenFileLang.Set(tabs[i].Language)
+				s.OpenFileContent.Set(tabs[i].Content)
+				s.OpenFileOriginal.Set(tabs[i].Original)
+			}
+			return tabs[i], true
+		}
+	}
+	return OpenFileTab{}, false
+}
+
+// subscribeOpenFile asks the daemon to push changes for an open tab and loads image bytes for image tabs.
+func (s *AppState) subscribeOpenFile(cl *client.Client, cwd, path string) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		sub, err := cl.SubscribeFile(ctx, cwd, path)
+		if err != nil {
+			return
+		}
+		s.Scope.Post(func() {
+			ws := s.SelectedWorkspace()
+			_, open := s.updateOpenTab(path, func(t *OpenFileTab) { t.SubscriptionID = sub.SubscriptionID })
+			if !open || ws == nil || filepath.Clean(ws.Cwd) != filepath.Clean(cwd) {
+				// The tab closed or the workspace changed while subscribing.
+				go func() {
+					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					defer cancel()
+					_ = cl.UnsubscribeFile(ctx, sub.SubscriptionID)
+				}()
+				return
+			}
+			s.applyFileVersion(path, sub.Initial)
+		})
+	}()
+	s.loadImageData(cl, cwd, path)
+}
+
+func (s *AppState) loadImageData(cl *client.Client, cwd, path string) {
+	if !isImagePath(path) {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		data, err := cl.DownloadFile(ctx, cwd, path)
+		if err != nil {
+			return
+		}
+		s.Scope.Post(func() {
+			s.updateOpenTab(path, func(t *OpenFileTab) { t.ImageData = data })
+		})
+	}()
+}
+
+func isImagePath(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico":
+		return true
+	}
+	return false
+}
+
+// unsubscribeOpenFiles releases the daemon subscriptions of tabs being closed.
+func (s *AppState) unsubscribeOpenFiles(tabs []OpenFileTab) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	var ids []string
+	for _, t := range tabs {
+		if t.SubscriptionID != "" {
+			ids = append(ids, t.SubscriptionID)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		for _, id := range ids {
+			_ = cl.UnsubscribeFile(ctx, id)
+		}
+	}()
+}
+
+// resubscribeOpenFiles re-establishes subscriptions after a reconnect (they live per connection) and reconciles each tab with the version now on disk.
+func (s *AppState) resubscribeOpenFiles() {
+	cl := s.Client()
+	ws := s.SelectedWorkspace()
+	if cl == nil || ws == nil {
+		return
+	}
+	for _, t := range s.OpenFiles.GetUntracked() {
+		s.updateOpenTab(t.Path, func(t *OpenFileTab) { t.SubscriptionID = "" })
+		s.subscribeOpenFile(cl, ws.Cwd, t.Path)
+	}
+}
+
+// applyFileUpdate routes a pushed file.update to the tab that subscribed.
+func (s *AppState) applyFileUpdate(ev protocol.FileUpdatePayload) {
+	for _, t := range s.OpenFiles.GetUntracked() {
+		if t.SubscriptionID != "" && t.SubscriptionID == ev.SubscriptionID {
+			s.applyFileVersion(t.Path, ev.Version)
+			return
+		}
+	}
+}
+
+// applyFileVersion reconciles an open tab with an on-disk version: a clean tab reloads silently (an agent edited the file), a dirty tab keeps its buffer and shows the changed-on-disk banner, and a vanished file shows the deleted banner.
+func (s *AppState) applyFileVersion(path string, v protocol.FileVersion) {
+	var tab OpenFileTab
+	found := false
+	for _, t := range s.OpenFiles.GetUntracked() {
+		if t.Path == path {
+			tab, found = t, true
+			break
+		}
+	}
+	if !found {
+		return
+	}
+	switch v.Status {
+	case protocol.FileVersionMissing:
+		s.updateOpenTab(path, func(t *OpenFileTab) { t.DiskState, t.DiskRevision = DiskDeleted, "" })
+	case protocol.FileVersionReady:
+		if v.Revision == tab.Revision {
+			if tab.DiskState != "" {
+				s.updateOpenTab(path, func(t *OpenFileTab) { t.DiskState, t.DiskRevision = "", "" })
+			}
+			return
+		}
+		if tab.Dirty() {
+			s.updateOpenTab(path, func(t *OpenFileTab) { t.DiskState, t.DiskRevision = DiskChanged, v.Revision })
+			return
+		}
+		s.ReloadOpenFile(path)
+	}
+}
+
+// ReloadOpenFile replaces a tab's buffer with the file on disk, discarding local edits.
+func (s *AppState) ReloadOpenFile(path string) {
+	cl := s.Client()
+	ws := s.SelectedWorkspace()
+	if cl == nil || ws == nil {
+		return
+	}
+	cwd := ws.Cwd
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		res, err := cl.ReadFile(ctx, cwd, path)
+		if err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		s.Scope.Post(func() {
+			s.updateOpenTab(path, func(t *OpenFileTab) {
+				sub := t.SubscriptionID
+				*t = openFileTabFrom(res)
+				t.Path = path
+				t.SubscriptionID = sub
+			})
+		})
+		s.loadImageData(cl, cwd, path)
+	}()
+}
+
+// OverwriteOpenFile saves the local buffer over the version that changed on disk.
+func (s *AppState) OverwriteOpenFile(path string) {
+	s.saveOpenFiles([]string{path}, false)
+}
+
+// saveOpenFiles writes the given tabs with optimistic concurrency. A tab whose file changed on disk since it was loaded is not written; it gets the changed-on-disk banner instead, unless the banner is already showing, in which case saving is the user's explicit choice to overwrite the version on disk.
+func (s *AppState) saveOpenFiles(paths []string, summary bool) {
+	cl := s.Client()
+	ws := s.SelectedWorkspace()
+	if cl == nil || ws == nil || len(paths) == 0 {
+		return
+	}
+	type job struct {
+		path, content, expected string
+		legacy                  bool // no revision known: a daemon without versioned saves
+	}
+	var jobs []job
+	for _, t := range s.OpenFiles.GetUntracked() {
+		for _, p := range paths {
+			if t.Path != p || t.Binary {
+				continue
+			}
+			expected := t.Revision
+			switch t.DiskState {
+			case DiskChanged:
+				expected = t.DiskRevision
+			case DiskDeleted:
+				expected = ""
+			}
+			jobs = append(jobs, job{t.Path, t.Content, expected, t.Revision == "" && t.DiskState == ""})
+		}
+	}
+	if len(jobs) == 0 {
+		return
+	}
+	cwd := ws.Cwd
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		saved := 0
+		for _, j := range jobs {
+			var res protocol.FileSaveResult
+			var err error
+			if j.legacy {
+				err = cl.WriteFile(ctx, cwd, j.path, j.content)
+				res.Status = protocol.FileSaveWritten
+			} else {
+				res, err = cl.SaveFile(ctx, cwd, j.path, j.content, j.expected)
+			}
+			if err == nil && res.Status == protocol.FileSaveError {
+				err = fmt.Errorf("%s: %s", j.path, res.Error)
+			}
+			if err != nil {
+				s.Scope.Post(func() { s.NotifyError(err.Error()) })
+				continue
+			}
+			j, res := j, res
+			if res.Status == protocol.FileSaveConflict {
+				s.Scope.Post(func() {
+					s.applyConflict(j.path, res.Version)
+					s.NotifyError(locales.FileSaveConflict(s.Scope, j.path))
+				})
+				continue
+			}
+			saved++
+			s.Scope.Post(func() {
+				s.updateOpenTab(j.path, func(t *OpenFileTab) {
+					t.Original = j.content
+					t.Revision = res.Version.Revision
+					t.DiskState, t.DiskRevision = "", ""
+				})
+				if !summary {
+					s.NotifyInfo("Saved " + j.path)
+				}
+			})
+		}
+		if saved == 0 {
+			return
+		}
+		if summary {
+			s.Scope.Post(func() { s.NotifyInfo(fmt.Sprintf("Saved %d file(s)", saved)) })
+		}
+		s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+	}()
+}
+
+func (s *AppState) applyConflict(path string, v protocol.FileVersion) {
+	if v.Status == protocol.FileVersionMissing {
+		s.updateOpenTab(path, func(t *OpenFileTab) { t.DiskState, t.DiskRevision = DiskDeleted, "" })
+		return
+	}
+	s.updateOpenTab(path, func(t *OpenFileTab) { t.DiskState, t.DiskRevision = DiskChanged, v.Revision })
+}
+
+// RevealInExplorer shows path in the Files tree: the explorer expands its ancestors and scrolls to it.
+func (s *AppState) RevealInExplorer(path string) {
+	if path == "" {
+		return
+	}
+	s.ExplorerTab.Set("files")
+	s.RevealFilePath.Set("")
+	s.RevealFilePath.Set(path)
+}
+
+// syncDirectory refreshes projects and agents through cursor-based directory changes, so a reconnect transfers only what changed. The mirror is reset when the client talks to a different daemon.
+func (s *AppState) syncDirectory(ctx context.Context, cl *client.Client) ([]protocol.Project, []protocol.AgentSnapshot, error) {
+	serverID := cl.ServerInfo().ServerID
+	s.mu.Lock()
+	if s.dirMirror == nil || s.dirMirrorID != serverID {
+		s.dirMirror = client.NewDirectoryMirror()
+		s.dirMirrorID = serverID
+	}
+	mirror := s.dirMirror
+	s.mu.Unlock()
+	if _, err := mirror.Sync(ctx, cl); err != nil {
+		return nil, nil, err
+	}
+	return mirror.Projects(), mirror.Agents(), nil
+}
