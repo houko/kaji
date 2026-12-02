@@ -212,7 +212,7 @@ func newHooksCmd() *cobra.Command {
 				"terminalId": os.Getenv("KAJI_TERMINAL_ID"),
 				"provider":   args[0],
 				"event":      args[1],
-				"state":      args[1],
+				"state":      hookActivityState(args[0], args[1], os.Stdin),
 			})
 			cli := &http.Client{Timeout: 800 * time.Millisecond}
 			resp, err := cli.Post(url, "application/json", bytes.NewReader(payload))

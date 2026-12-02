@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/pkg/client"
 	"github.com/yldm/kaji/pkg/daemon/server"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -481,36 +483,135 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.Screenshot("43-desktop-terminal-split")
 }
 
-func TestKajiAgentToolsSettingsVisual(t *testing.T) {
+// dialTestDaemon connects an SDK client to the test daemon, standing in for another device.
+func dialTestDaemon(t *testing.T, d *server.Daemon) *client.Client {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL(), ClientID: "attention-test"}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cl.Close() })
+	return cl
+}
+
+func agentAttention(t *testing.T, cl *client.Client, agentID string) protocol.AgentSnapshot {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	a, err := cl.GetAgent(ctx, agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+func TestKajiAttentionVisualAcceptance(t *testing.T) {
 	app, d := startTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("text:Analysis for", 5*time.Second)
+
+	cl := dialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	wss, err := cl.ListWorkspaces(ctx, false)
+	if err != nil || len(wss) == 0 {
+		t.Fatalf("list workspaces: %v", err)
+	}
+	wsID := wss[0].ID
+	agents, err := cl.ListAgents(ctx, wsID, false)
+	if err != nil || len(agents) == 0 {
+		t.Fatalf("list agents: %v", err)
+	}
+	agentID := agents[0].ID
+
+	// The demo agent finished while it was on screen, so its finish stays unread until the user marks it read or comes back to it.
+	app.WaitUntil(5*time.Second, func() bool { return agentAttention(t, cl, agentID).AttentionRequired })
+
+	// Show a demo file rather than the chat, whose tool output names the host's temp directory.
+	app.WaitFor("id:explorer-file-README.md", 3*time.Second)
+	app.Press("id:explorer-file-README.md")
+	app.WaitFor("id:pane-editor", 3*time.Second)
+	app.Screenshot("attention-01-sidebar")
+
+	app.RightClick("id:ws-row-" + wsID)
+	app.WaitFor("id:ws-mark-read-"+wsID, 3*time.Second)
+	app.Screenshot("attention-02-context-menu")
+	app.Press("id:ws-mark-read-" + wsID)
+	app.WaitUntil(5*time.Second, func() bool { return !agentAttention(t, cl, agentID).AttentionRequired })
+
+	app.RightClick("id:ws-row-" + wsID)
+	app.WaitFor("id:ws-mark-unread-"+wsID, 3*time.Second)
+	app.Screenshot("attention-04-context-menu-read")
+	app.Press("id:ws-mark-unread-" + wsID)
+	app.WaitUntil(5*time.Second, func() bool {
+		a := agentAttention(t, cl, agentID)
+		return a.AttentionRequired && a.AttentionReason == protocol.AttentionFinished
+	})
+
+	// Coming back to the agent reads it again.
+	app.Press("id:tab-chat")
+	app.WaitUntil(5*time.Second, func() bool { return !agentAttention(t, cl, agentID).AttentionRequired })
+	app.Press("id:explorer-file-README.md")
+	app.WaitFor("id:pane-editor", 3*time.Second)
+
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-hosts")
-	app.WaitFor("id:settings-relay-switch", 3*time.Second)
-	app.WaitFor("id:settings-kaji-tools-switch", 3*time.Second)
-	app.WaitFor("id:settings-tool-group-orchestration", 3*time.Second)
+	app.Press("id:settings-nav-notifications")
+	app.WaitFor("id:settings-notify-enabled", 3*time.Second)
+	app.Screenshot("attention-03-settings")
+}
 
-	// Turning a group off persists it in the daemon config.
-	app.Press("id:settings-tool-group-browser")
-	deadline := time.Now().Add(5 * time.Second)
-	for d.Config().KajiToolGroupEnabled(protocol.KajiToolGroupBrowser) {
-		if time.Now().After(deadline) {
-			t.Fatal("browser tool group was not disabled in the daemon config")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	app.Settle()
-	app.Screenshot("agent-mcp-orchestration/settings-host")
+// TestKajiAttentionNotificationRouting checks that the daemon picks this app to notify when another agent finishes while the user works elsewhere, that the preference gates it, and that pressing the notification opens the agent.
+func TestKajiAttentionNotificationRouting(t *testing.T) {
+	app, d := startTestApp(t, 1280, 820)
+	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:explorer-file-README.md", 3*time.Second)
+	app.Press("id:explorer-file-README.md")
+	app.WaitFor("id:pane-editor", 3*time.Second)
 
-	// Turning Kaji tools off persists too; the group switches stay visible but disabled.
-	app.Press("id:settings-kaji-tools-switch")
-	deadline = time.Now().Add(5 * time.Second)
-	for d.Config().InjectKajiTools {
-		if time.Now().After(deadline) {
-			t.Fatal("Kaji tools were not disabled in the daemon config")
-		}
-		time.Sleep(20 * time.Millisecond)
+	// Finished agents notify only once the user opts in, as in Paseo.
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-notifications")
+	app.Press("id:settings-notify-agent-finished")
+
+	cl := dialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	wss, err := cl.ListWorkspaces(ctx, false)
+	if err != nil || len(wss) == 0 {
+		t.Fatalf("list workspaces: %v", err)
 	}
-	app.WaitFor("id:settings-tool-group-orchestration", 3*time.Second)
+	// Back to the first workspace's editor: the user is present but not looking at the new agent.
+	app.Press("id:ws-row-" + wss[0].ID)
+	app.WaitFor("id:pane-editor", 3*time.Second)
+
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+		Cwd:           t.TempDir(),
+		Title:         "Second demo",
+		InitialAgent:  &protocol.AgentConfig{Provider: "demo"},
+		InitialPrompt: "Review the attention flow",
+	})
+	if err != nil || res.Agent == nil {
+		t.Fatalf("create workspace: %v", err)
+	}
+	noteID := "agent:" + res.Agent.ID
+	app.WaitUntil(8*time.Second, func() bool {
+		for _, n := range app.Notifications {
+			if n.ID == noteID {
+				return true
+			}
+		}
+		return false
+	})
+
+	app.PressNotification(noteID)
+	app.WaitUntil(3*time.Second, func() bool { return len(app.Query("text:Review the attention flow")) > 0 })
+	// Opening the agent from the notification reads its finish.
+	app.WaitUntil(5*time.Second, func() bool { return !agentAttention(t, cl, res.Agent.ID).AttentionRequired })
 }

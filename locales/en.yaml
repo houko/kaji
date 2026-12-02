@@ -780,43 +780,53 @@ gitIssueStartWorktree:
   message: Start Worktree
 gitChecksSendAgent:
   message: Send Failing Checks to Agent
-metadataGenerate:
-  message: "Generate"
-metadataGenerating:
-  message: "Generating…"
-metadataGenerateCommit:
-  message: "Generate commit message"
-metadataCommitPlaceholder:
-  message: "Commit message, or leave blank to generate"
-metadataPRTitlePlaceholder:
-  message: "Pull request title, or leave blank to generate"
-metadataPRBodyPlaceholder:
-  message: "Describe your changes, or leave blank to generate"
-metadataTitle:
-  message: "Metadata generation"
-metadataDescription:
-  message: "The model and instructions used for workspace titles, branch names, commit messages, and pull request drafts"
-metadataSelection:
-  message: "Model selection"
-metadataAutomatic:
-  message: "Automatic"
-metadataManual:
-  message: "Manual"
-metadataAutomaticHint:
-  message: "Kaji picks a fast available model"
-metadataManualHint:
-  message: "Choose the model Kaji uses"
-metadataModel:
-  message: "Model"
-metadataModelHint:
-  message: "Only this model is used. If it fails, Kaji does not try another model"
-metadataModelPlaceholder:
-  message: "Choose a model"
-metadataInstructions:
-  message: "Instructions"
-metadataInstructionsHint:
-  message: "Applied to all generated metadata on this host"
-metadataInstructionsPlaceholder:
-  message: "Example: Write in Simplified Chinese. Keep phrasing consistent across titles and commits."
-metadataSaveError:
-  message: "Unable to update metadata generation"
+workspaceMarkRead:
+  message: Mark as read
+workspaceMarkUnread:
+  message: Mark as unread
+settingsNotifications:
+  message: Notifications
+notifyEnabled:
+  message: Enable notifications
+notifyEnabledDetail:
+  message: Receive notifications from agents and terminals on this device
+notifyPausedDetail:
+  message: All notifications are paused on this device
+notifyPlaySound:
+  message: Play sound
+notifyPlaySoundDetail:
+  message: Play a sound when a notification arrives
+notifyEvents:
+  message: Events
+notifyTitleAgentPermission:
+  message: Agent needs permission
+notifyAgentPermissionDetail:
+  message: Approvals, plans, and questions
+notifyAgentErrorLabel:
+  message: Agent errored
+notifyAgentErrorDetail:
+  message: When an agent stops with an error
+notifyTitleAgentError:
+  message: Agent needs attention
+notifyTitleAgentFinished:
+  message: Agent finished
+notifyAgentFinishedDetail:
+  message: When an agent completes a turn
+notifyTitleTerminalNeedsInput:
+  message: Terminal needs input
+notifyTerminalNeedsInputDetail:
+  message: When an agent in a terminal is waiting for input
+notifyTitleTerminalFinished:
+  message: Terminal finished
+notifyTerminalFinishedDetail:
+  message: When an agent in a terminal finishes
+notifyPermission:
+  message: System permission
+notifyPermissionGranted:
+  message: Allowed
+notifyPermissionDenied:
+  message: Denied in system settings
+notifyPermissionUnavailable:
+  message: Unavailable on this platform
+notifyPermissionAllow:
+  message: Allow

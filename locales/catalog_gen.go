@@ -451,26 +451,31 @@ const (
 	textGitIssuesEmpty
 	textGitIssueStartWorktree
 	textGitChecksSendAgent
-	textMetadataGenerate
-	textMetadataGenerating
-	textMetadataGenerateCommit
-	textMetadataCommitPlaceholder
-	textMetadataPRTitlePlaceholder
-	textMetadataPRBodyPlaceholder
-	textMetadataTitle
-	textMetadataDescription
-	textMetadataSelection
-	textMetadataAutomatic
-	textMetadataManual
-	textMetadataAutomaticHint
-	textMetadataManualHint
-	textMetadataModel
-	textMetadataModelHint
-	textMetadataModelPlaceholder
-	textMetadataInstructions
-	textMetadataInstructionsHint
-	textMetadataInstructionsPlaceholder
-	textMetadataSaveError
+	textWorkspaceMarkRead
+	textWorkspaceMarkUnread
+	textSettingsNotifications
+	textNotifyEnabled
+	textNotifyEnabledDetail
+	textNotifyPausedDetail
+	textNotifyPlaySound
+	textNotifyPlaySoundDetail
+	textNotifyEvents
+	textNotifyTitleAgentPermission
+	textNotifyAgentPermissionDetail
+	textNotifyAgentErrorLabel
+	textNotifyAgentErrorDetail
+	textNotifyTitleAgentError
+	textNotifyTitleAgentFinished
+	textNotifyAgentFinishedDetail
+	textNotifyTitleTerminalNeedsInput
+	textNotifyTerminalNeedsInputDetail
+	textNotifyTitleTerminalFinished
+	textNotifyTerminalFinishedDetail
+	textNotifyPermission
+	textNotifyPermissionGranted
+	textNotifyPermissionDenied
+	textNotifyPermissionUnavailable
+	textNotifyPermissionAllow
 	numTexts
 )
 
@@ -864,26 +869,31 @@ var keyOfText = [numTexts]string{
 	"gitIssuesEmpty",
 	"gitIssueStartWorktree",
 	"gitChecksSendAgent",
-	"metadataGenerate",
-	"metadataGenerating",
-	"metadataGenerateCommit",
-	"metadataCommitPlaceholder",
-	"metadataPRTitlePlaceholder",
-	"metadataPRBodyPlaceholder",
-	"metadataTitle",
-	"metadataDescription",
-	"metadataSelection",
-	"metadataAutomatic",
-	"metadataManual",
-	"metadataAutomaticHint",
-	"metadataManualHint",
-	"metadataModel",
-	"metadataModelHint",
-	"metadataModelPlaceholder",
-	"metadataInstructions",
-	"metadataInstructionsHint",
-	"metadataInstructionsPlaceholder",
-	"metadataSaveError",
+	"workspaceMarkRead",
+	"workspaceMarkUnread",
+	"settingsNotifications",
+	"notifyEnabled",
+	"notifyEnabledDetail",
+	"notifyPausedDetail",
+	"notifyPlaySound",
+	"notifyPlaySoundDetail",
+	"notifyEvents",
+	"notifyTitleAgentPermission",
+	"notifyAgentPermissionDetail",
+	"notifyAgentErrorLabel",
+	"notifyAgentErrorDetail",
+	"notifyTitleAgentError",
+	"notifyTitleAgentFinished",
+	"notifyAgentFinishedDetail",
+	"notifyTitleTerminalNeedsInput",
+	"notifyTerminalNeedsInputDetail",
+	"notifyTitleTerminalFinished",
+	"notifyTerminalFinishedDetail",
+	"notifyPermission",
+	"notifyPermissionGranted",
+	"notifyPermissionDenied",
+	"notifyPermissionUnavailable",
+	"notifyPermissionAllow",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1275,26 +1285,31 @@ var textsEn = i18n.NewTexts(""+
 	"No open GitHub issues loaded (requires gh CLI in a GitHub repo)"+
 	"Start Worktree"+
 	"Send Failing Checks to Agent"+
-	"Generate"+
-	"Generating…"+
-	"Generate commit message"+
-	"Commit message, or leave blank to generate"+
-	"Pull request title, or leave blank to generate"+
-	"Describe your changes, or leave blank to generate"+
-	"Metadata generation"+
-	"The model and instructions used for workspace titles, branch names, commit messages, and pull request drafts"+
-	"Model selection"+
-	"Automatic"+
-	"Manual"+
-	"Kaji picks a fast available model"+
-	"Choose the model Kaji uses"+
-	"Model"+
-	"Only this model is used. If it fails, Kaji does not try another model"+
-	"Choose a model"+
-	"Instructions"+
-	"Applied to all generated metadata on this host"+
-	"Example: Write in Simplified Chinese. Keep phrasing consistent across titles and commits."+
-	"Unable to update metadata generation",
+	"Mark as read"+
+	"Mark as unread"+
+	"Notifications"+
+	"Enable notifications"+
+	"Receive notifications from agents and terminals on this device"+
+	"All notifications are paused on this device"+
+	"Play sound"+
+	"Play a sound when a notification arrives"+
+	"Events"+
+	"Agent needs permission"+
+	"Approvals, plans, and questions"+
+	"Agent errored"+
+	"When an agent stops with an error"+
+	"Agent needs attention"+
+	"Agent finished"+
+	"When an agent completes a turn"+
+	"Terminal needs input"+
+	"When an agent in a terminal is waiting for input"+
+	"Terminal finished"+
+	"When an agent in a terminal finishes"+
+	"System permission"+
+	"Allowed"+
+	"Denied in system settings"+
+	"Unavailable on this platform"+
+	"Allow",
 	[]uint16{
 		4,
 		7,
@@ -1683,26 +1698,31 @@ var textsEn = i18n.NewTexts(""+
 		63,
 		14,
 		28,
-		8,
-		13,
-		23,
-		42,
-		46,
-		49,
-		19,
-		108,
-		15,
-		9,
-		6,
-		33,
-		26,
-		5,
-		69,
-		14,
 		12,
-		46,
-		89,
+		14,
+		13,
+		20,
+		62,
+		43,
+		10,
+		40,
+		6,
+		22,
+		31,
+		13,
+		33,
+		21,
+		14,
+		30,
+		20,
+		48,
+		17,
 		36,
+		17,
+		7,
+		25,
+		28,
+		5,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2094,26 +2114,31 @@ var textsJa = i18n.NewTexts(""+
 	"GitHub Issue が読み込まれていません（GitHub リポジトリと gh CLI が必要です）"+
 	"Worktree 作成"+
 	"失敗チェックをエージェントに送信"+
-	"生成"+
-	"生成中…"+
-	"コミットメッセージを生成"+
-	"コミットメッセージ（空欄なら自動生成）"+
-	"プルリクエストのタイトル（空欄なら自動生成）"+
-	"変更内容（空欄なら自動生成）"+
-	"メタデータ生成"+
-	"ワークスペースのタイトル、ブランチ名、コミットメッセージ、プルリクエストの下書きに使うモデルと指示"+
-	"モデルの選択"+
-	"自動"+
-	"手動"+
-	"Kaji が利用可能な高速モデルを選びます"+
-	"Kaji が使うモデルを選びます"+
-	"モデル"+
-	"このモデルだけを使います。失敗しても Kaji は他のモデルを試しません"+
-	"モデルを選択"+
-	"指示"+
-	"このホストで生成されるすべてのメタデータに適用されます"+
-	"例：日本語で書く。タイトルとコミットの表現をそろえる。"+
-	"メタデータ生成の設定を更新できません",
+	"既読にする"+
+	"未読にする"+
+	"通知"+
+	"通知を有効にする"+
+	"このデバイスでエージェントとターミナルからの通知を受け取ります"+
+	"このデバイスのすべての通知が一時停止されています"+
+	"サウンドを再生"+
+	"通知が届いたときにサウンドを再生します"+
+	"イベント"+
+	"エージェントが権限を要求"+
+	"承認、プラン、質問"+
+	"エージェントのエラー"+
+	"エージェントがエラーで停止したとき"+
+	"エージェントの対応が必要"+
+	"エージェントが完了"+
+	"エージェントがターンを完了したとき"+
+	"ターミナルが入力を待機"+
+	"ターミナル内のエージェントが入力を待っているとき"+
+	"ターミナルが完了"+
+	"ターミナル内のエージェントが完了したとき"+
+	"システムの許可"+
+	"許可済み"+
+	"システム設定で拒否されています"+
+	"このプラットフォームでは利用できません"+
+	"許可する",
 	[]uint16{
 		4,
 		9,
@@ -2502,26 +2527,31 @@ var textsJa = i18n.NewTexts(""+
 		100,
 		15,
 		48,
+		15,
+		15,
 		6,
+		24,
+		93,
+		72,
+		21,
+		57,
 		12,
 		36,
-		57,
-		66,
-		42,
+		27,
+		30,
+		51,
+		36,
+		27,
+		51,
+		33,
+		72,
+		24,
+		60,
 		21,
-		147,
-		18,
-		6,
-		6,
-		53,
-		38,
-		9,
-		96,
-		18,
-		6,
-		81,
-		81,
-		54,
+		12,
+		45,
+		57,
+		12,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -2913,26 +2943,31 @@ var textsZhHans = i18n.NewTexts(""+
 	"暂无已加载的 GitHub Issues（需在 GitHub 仓库中安装 gh CLI）"+
 	"创建 Worktree"+
 	"将失败检查交给智能体修复"+
-	"生成"+
-	"正在生成…"+
-	"生成提交说明"+
-	"提交说明（留空则自动生成）"+
-	"Pull Request 标题（留空则自动生成）"+
-	"描述你的改动（留空则自动生成）"+
-	"元数据生成"+
-	"用于生成工作区标题、分支名、提交说明和 Pull Request 草稿的模型与指令"+
-	"模型选择"+
-	"自动"+
-	"手动"+
-	"Kaji 会选择一个可用的快速模型"+
-	"选择 Kaji 使用的模型"+
-	"模型"+
-	"只使用这个模型。失败时 Kaji 不会改用其他模型"+
-	"选择模型"+
-	"指令"+
-	"应用于此主机上生成的所有元数据"+
-	"示例：使用简体中文。标题和提交说明的措辞保持一致。"+
-	"无法更新元数据生成设置",
+	"标记为已读"+
+	"标记为未读"+
+	"通知"+
+	"启用通知"+
+	"在此设备上接收来自智能体和终端的通知"+
+	"此设备上的所有通知均已暂停"+
+	"播放声音"+
+	"收到通知时播放声音"+
+	"事件"+
+	"智能体需要权限"+
+	"审批、计划与提问"+
+	"智能体出错"+
+	"当智能体因错误停止时"+
+	"智能体需要处理"+
+	"智能体已完成"+
+	"当智能体完成一轮回复时"+
+	"终端等待输入"+
+	"当终端中的智能体等待输入时"+
+	"终端命令完成"+
+	"当终端中的智能体完成时"+
+	"系统权限"+
+	"已允许"+
+	"已在系统设置中拒绝"+
+	"此平台不支持"+
+	"允许",
 	[]uint16{
 		4,
 		12,
@@ -3321,26 +3356,31 @@ var textsZhHans = i18n.NewTexts(""+
 		74,
 		15,
 		36,
+		15,
+		15,
 		6,
-		15,
-		18,
-		39,
-		46,
-		45,
-		15,
-		95,
 		12,
-		6,
-		6,
-		41,
+		54,
+		39,
+		12,
 		27,
 		6,
-		63,
-		12,
-		6,
-		45,
-		75,
+		21,
+		24,
+		15,
+		30,
+		21,
+		18,
 		33,
+		18,
+		39,
+		18,
+		33,
+		12,
+		9,
+		27,
+		18,
+		6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -6239,156 +6279,201 @@ func GitChecksSendAgent(cx *core.Scope) string { return For(cx).GitChecksSendAge
 // GitChecksSendAgent is the package's GitChecksSendAgent in the language of msgs.
 func (msgs Messages) GitChecksSendAgent() string { return msgs.text(textGitChecksSendAgent) }
 
-// MetadataGenerate says "Generate"
+// WorkspaceMarkRead says "Mark as read"
 // in the language the app shows under cx.
-func MetadataGenerate(cx *core.Scope) string { return For(cx).MetadataGenerate() }
+func WorkspaceMarkRead(cx *core.Scope) string { return For(cx).WorkspaceMarkRead() }
 
-// MetadataGenerate is the package's MetadataGenerate in the language of msgs.
-func (msgs Messages) MetadataGenerate() string { return msgs.text(textMetadataGenerate) }
+// WorkspaceMarkRead is the package's WorkspaceMarkRead in the language of msgs.
+func (msgs Messages) WorkspaceMarkRead() string { return msgs.text(textWorkspaceMarkRead) }
 
-// MetadataGenerating says "Generating…"
+// WorkspaceMarkUnread says "Mark as unread"
 // in the language the app shows under cx.
-func MetadataGenerating(cx *core.Scope) string { return For(cx).MetadataGenerating() }
+func WorkspaceMarkUnread(cx *core.Scope) string { return For(cx).WorkspaceMarkUnread() }
 
-// MetadataGenerating is the package's MetadataGenerating in the language of msgs.
-func (msgs Messages) MetadataGenerating() string { return msgs.text(textMetadataGenerating) }
+// WorkspaceMarkUnread is the package's WorkspaceMarkUnread in the language of msgs.
+func (msgs Messages) WorkspaceMarkUnread() string { return msgs.text(textWorkspaceMarkUnread) }
 
-// MetadataGenerateCommit says "Generate commit message"
+// SettingsNotifications says "Notifications"
 // in the language the app shows under cx.
-func MetadataGenerateCommit(cx *core.Scope) string { return For(cx).MetadataGenerateCommit() }
+func SettingsNotifications(cx *core.Scope) string { return For(cx).SettingsNotifications() }
 
-// MetadataGenerateCommit is the package's MetadataGenerateCommit in the language of msgs.
-func (msgs Messages) MetadataGenerateCommit() string { return msgs.text(textMetadataGenerateCommit) }
+// SettingsNotifications is the package's SettingsNotifications in the language of msgs.
+func (msgs Messages) SettingsNotifications() string { return msgs.text(textSettingsNotifications) }
 
-// MetadataCommitPlaceholder says "Commit message, or leave blank to generate"
+// NotifyEnabled says "Enable notifications"
 // in the language the app shows under cx.
-func MetadataCommitPlaceholder(cx *core.Scope) string { return For(cx).MetadataCommitPlaceholder() }
+func NotifyEnabled(cx *core.Scope) string { return For(cx).NotifyEnabled() }
 
-// MetadataCommitPlaceholder is the package's MetadataCommitPlaceholder in the language of msgs.
-func (msgs Messages) MetadataCommitPlaceholder() string {
-	return msgs.text(textMetadataCommitPlaceholder)
+// NotifyEnabled is the package's NotifyEnabled in the language of msgs.
+func (msgs Messages) NotifyEnabled() string { return msgs.text(textNotifyEnabled) }
+
+// NotifyEnabledDetail says "Receive notifications from agents and terminals on this device"
+// in the language the app shows under cx.
+func NotifyEnabledDetail(cx *core.Scope) string { return For(cx).NotifyEnabledDetail() }
+
+// NotifyEnabledDetail is the package's NotifyEnabledDetail in the language of msgs.
+func (msgs Messages) NotifyEnabledDetail() string { return msgs.text(textNotifyEnabledDetail) }
+
+// NotifyPausedDetail says "All notifications are paused on this device"
+// in the language the app shows under cx.
+func NotifyPausedDetail(cx *core.Scope) string { return For(cx).NotifyPausedDetail() }
+
+// NotifyPausedDetail is the package's NotifyPausedDetail in the language of msgs.
+func (msgs Messages) NotifyPausedDetail() string { return msgs.text(textNotifyPausedDetail) }
+
+// NotifyPlaySound says "Play sound"
+// in the language the app shows under cx.
+func NotifyPlaySound(cx *core.Scope) string { return For(cx).NotifyPlaySound() }
+
+// NotifyPlaySound is the package's NotifyPlaySound in the language of msgs.
+func (msgs Messages) NotifyPlaySound() string { return msgs.text(textNotifyPlaySound) }
+
+// NotifyPlaySoundDetail says "Play a sound when a notification arrives"
+// in the language the app shows under cx.
+func NotifyPlaySoundDetail(cx *core.Scope) string { return For(cx).NotifyPlaySoundDetail() }
+
+// NotifyPlaySoundDetail is the package's NotifyPlaySoundDetail in the language of msgs.
+func (msgs Messages) NotifyPlaySoundDetail() string { return msgs.text(textNotifyPlaySoundDetail) }
+
+// NotifyEvents says "Events"
+// in the language the app shows under cx.
+func NotifyEvents(cx *core.Scope) string { return For(cx).NotifyEvents() }
+
+// NotifyEvents is the package's NotifyEvents in the language of msgs.
+func (msgs Messages) NotifyEvents() string { return msgs.text(textNotifyEvents) }
+
+// NotifyTitleAgentPermission says "Agent needs permission"
+// in the language the app shows under cx.
+func NotifyTitleAgentPermission(cx *core.Scope) string { return For(cx).NotifyTitleAgentPermission() }
+
+// NotifyTitleAgentPermission is the package's NotifyTitleAgentPermission in the language of msgs.
+func (msgs Messages) NotifyTitleAgentPermission() string {
+	return msgs.text(textNotifyTitleAgentPermission)
 }
 
-// MetadataPRTitlePlaceholder says "Pull request title, or leave blank to generate"
+// NotifyAgentPermissionDetail says "Approvals, plans, and questions"
 // in the language the app shows under cx.
-func MetadataPRTitlePlaceholder(cx *core.Scope) string { return For(cx).MetadataPRTitlePlaceholder() }
+func NotifyAgentPermissionDetail(cx *core.Scope) string { return For(cx).NotifyAgentPermissionDetail() }
 
-// MetadataPRTitlePlaceholder is the package's MetadataPRTitlePlaceholder in the language of msgs.
-func (msgs Messages) MetadataPRTitlePlaceholder() string {
-	return msgs.text(textMetadataPRTitlePlaceholder)
+// NotifyAgentPermissionDetail is the package's NotifyAgentPermissionDetail in the language of msgs.
+func (msgs Messages) NotifyAgentPermissionDetail() string {
+	return msgs.text(textNotifyAgentPermissionDetail)
 }
 
-// MetadataPRBodyPlaceholder says "Describe your changes, or leave blank to generate"
+// NotifyAgentErrorLabel says "Agent errored"
 // in the language the app shows under cx.
-func MetadataPRBodyPlaceholder(cx *core.Scope) string { return For(cx).MetadataPRBodyPlaceholder() }
+func NotifyAgentErrorLabel(cx *core.Scope) string { return For(cx).NotifyAgentErrorLabel() }
 
-// MetadataPRBodyPlaceholder is the package's MetadataPRBodyPlaceholder in the language of msgs.
-func (msgs Messages) MetadataPRBodyPlaceholder() string {
-	return msgs.text(textMetadataPRBodyPlaceholder)
+// NotifyAgentErrorLabel is the package's NotifyAgentErrorLabel in the language of msgs.
+func (msgs Messages) NotifyAgentErrorLabel() string { return msgs.text(textNotifyAgentErrorLabel) }
+
+// NotifyAgentErrorDetail says "When an agent stops with an error"
+// in the language the app shows under cx.
+func NotifyAgentErrorDetail(cx *core.Scope) string { return For(cx).NotifyAgentErrorDetail() }
+
+// NotifyAgentErrorDetail is the package's NotifyAgentErrorDetail in the language of msgs.
+func (msgs Messages) NotifyAgentErrorDetail() string { return msgs.text(textNotifyAgentErrorDetail) }
+
+// NotifyTitleAgentError says "Agent needs attention"
+// in the language the app shows under cx.
+func NotifyTitleAgentError(cx *core.Scope) string { return For(cx).NotifyTitleAgentError() }
+
+// NotifyTitleAgentError is the package's NotifyTitleAgentError in the language of msgs.
+func (msgs Messages) NotifyTitleAgentError() string { return msgs.text(textNotifyTitleAgentError) }
+
+// NotifyTitleAgentFinished says "Agent finished"
+// in the language the app shows under cx.
+func NotifyTitleAgentFinished(cx *core.Scope) string { return For(cx).NotifyTitleAgentFinished() }
+
+// NotifyTitleAgentFinished is the package's NotifyTitleAgentFinished in the language of msgs.
+func (msgs Messages) NotifyTitleAgentFinished() string {
+	return msgs.text(textNotifyTitleAgentFinished)
 }
 
-// MetadataTitle says "Metadata generation"
+// NotifyAgentFinishedDetail says "When an agent completes a turn"
 // in the language the app shows under cx.
-func MetadataTitle(cx *core.Scope) string { return For(cx).MetadataTitle() }
+func NotifyAgentFinishedDetail(cx *core.Scope) string { return For(cx).NotifyAgentFinishedDetail() }
 
-// MetadataTitle is the package's MetadataTitle in the language of msgs.
-func (msgs Messages) MetadataTitle() string { return msgs.text(textMetadataTitle) }
-
-// MetadataDescription says "The model and instructions used for workspace titles, branch names, commit messages, and pull request drafts"
-// in the language the app shows under cx.
-func MetadataDescription(cx *core.Scope) string { return For(cx).MetadataDescription() }
-
-// MetadataDescription is the package's MetadataDescription in the language of msgs.
-func (msgs Messages) MetadataDescription() string { return msgs.text(textMetadataDescription) }
-
-// MetadataSelection says "Model selection"
-// in the language the app shows under cx.
-func MetadataSelection(cx *core.Scope) string { return For(cx).MetadataSelection() }
-
-// MetadataSelection is the package's MetadataSelection in the language of msgs.
-func (msgs Messages) MetadataSelection() string { return msgs.text(textMetadataSelection) }
-
-// MetadataAutomatic says "Automatic"
-// in the language the app shows under cx.
-func MetadataAutomatic(cx *core.Scope) string { return For(cx).MetadataAutomatic() }
-
-// MetadataAutomatic is the package's MetadataAutomatic in the language of msgs.
-func (msgs Messages) MetadataAutomatic() string { return msgs.text(textMetadataAutomatic) }
-
-// MetadataManual says "Manual"
-// in the language the app shows under cx.
-func MetadataManual(cx *core.Scope) string { return For(cx).MetadataManual() }
-
-// MetadataManual is the package's MetadataManual in the language of msgs.
-func (msgs Messages) MetadataManual() string { return msgs.text(textMetadataManual) }
-
-// MetadataAutomaticHint says "Kaji picks a fast available model"
-// in the language the app shows under cx.
-func MetadataAutomaticHint(cx *core.Scope) string { return For(cx).MetadataAutomaticHint() }
-
-// MetadataAutomaticHint is the package's MetadataAutomaticHint in the language of msgs.
-func (msgs Messages) MetadataAutomaticHint() string { return msgs.text(textMetadataAutomaticHint) }
-
-// MetadataManualHint says "Choose the model Kaji uses"
-// in the language the app shows under cx.
-func MetadataManualHint(cx *core.Scope) string { return For(cx).MetadataManualHint() }
-
-// MetadataManualHint is the package's MetadataManualHint in the language of msgs.
-func (msgs Messages) MetadataManualHint() string { return msgs.text(textMetadataManualHint) }
-
-// MetadataModel says "Model"
-// in the language the app shows under cx.
-func MetadataModel(cx *core.Scope) string { return For(cx).MetadataModel() }
-
-// MetadataModel is the package's MetadataModel in the language of msgs.
-func (msgs Messages) MetadataModel() string { return msgs.text(textMetadataModel) }
-
-// MetadataModelHint says "Only this model is used. If it fails, Kaji does not try another model"
-// in the language the app shows under cx.
-func MetadataModelHint(cx *core.Scope) string { return For(cx).MetadataModelHint() }
-
-// MetadataModelHint is the package's MetadataModelHint in the language of msgs.
-func (msgs Messages) MetadataModelHint() string { return msgs.text(textMetadataModelHint) }
-
-// MetadataModelPlaceholder says "Choose a model"
-// in the language the app shows under cx.
-func MetadataModelPlaceholder(cx *core.Scope) string { return For(cx).MetadataModelPlaceholder() }
-
-// MetadataModelPlaceholder is the package's MetadataModelPlaceholder in the language of msgs.
-func (msgs Messages) MetadataModelPlaceholder() string {
-	return msgs.text(textMetadataModelPlaceholder)
+// NotifyAgentFinishedDetail is the package's NotifyAgentFinishedDetail in the language of msgs.
+func (msgs Messages) NotifyAgentFinishedDetail() string {
+	return msgs.text(textNotifyAgentFinishedDetail)
 }
 
-// MetadataInstructions says "Instructions"
+// NotifyTitleTerminalNeedsInput says "Terminal needs input"
 // in the language the app shows under cx.
-func MetadataInstructions(cx *core.Scope) string { return For(cx).MetadataInstructions() }
-
-// MetadataInstructions is the package's MetadataInstructions in the language of msgs.
-func (msgs Messages) MetadataInstructions() string { return msgs.text(textMetadataInstructions) }
-
-// MetadataInstructionsHint says "Applied to all generated metadata on this host"
-// in the language the app shows under cx.
-func MetadataInstructionsHint(cx *core.Scope) string { return For(cx).MetadataInstructionsHint() }
-
-// MetadataInstructionsHint is the package's MetadataInstructionsHint in the language of msgs.
-func (msgs Messages) MetadataInstructionsHint() string {
-	return msgs.text(textMetadataInstructionsHint)
+func NotifyTitleTerminalNeedsInput(cx *core.Scope) string {
+	return For(cx).NotifyTitleTerminalNeedsInput()
 }
 
-// MetadataInstructionsPlaceholder says "Example: Write in Simplified Chinese. Keep phrasing consistent across titles and commits."
-// in the language the app shows under cx.
-func MetadataInstructionsPlaceholder(cx *core.Scope) string {
-	return For(cx).MetadataInstructionsPlaceholder()
+// NotifyTitleTerminalNeedsInput is the package's NotifyTitleTerminalNeedsInput in the language of msgs.
+func (msgs Messages) NotifyTitleTerminalNeedsInput() string {
+	return msgs.text(textNotifyTitleTerminalNeedsInput)
 }
 
-// MetadataInstructionsPlaceholder is the package's MetadataInstructionsPlaceholder in the language of msgs.
-func (msgs Messages) MetadataInstructionsPlaceholder() string {
-	return msgs.text(textMetadataInstructionsPlaceholder)
+// NotifyTerminalNeedsInputDetail says "When an agent in a terminal is waiting for input"
+// in the language the app shows under cx.
+func NotifyTerminalNeedsInputDetail(cx *core.Scope) string {
+	return For(cx).NotifyTerminalNeedsInputDetail()
 }
 
-// MetadataSaveError says "Unable to update metadata generation"
-// in the language the app shows under cx.
-func MetadataSaveError(cx *core.Scope) string { return For(cx).MetadataSaveError() }
+// NotifyTerminalNeedsInputDetail is the package's NotifyTerminalNeedsInputDetail in the language of msgs.
+func (msgs Messages) NotifyTerminalNeedsInputDetail() string {
+	return msgs.text(textNotifyTerminalNeedsInputDetail)
+}
 
-// MetadataSaveError is the package's MetadataSaveError in the language of msgs.
-func (msgs Messages) MetadataSaveError() string { return msgs.text(textMetadataSaveError) }
+// NotifyTitleTerminalFinished says "Terminal finished"
+// in the language the app shows under cx.
+func NotifyTitleTerminalFinished(cx *core.Scope) string { return For(cx).NotifyTitleTerminalFinished() }
+
+// NotifyTitleTerminalFinished is the package's NotifyTitleTerminalFinished in the language of msgs.
+func (msgs Messages) NotifyTitleTerminalFinished() string {
+	return msgs.text(textNotifyTitleTerminalFinished)
+}
+
+// NotifyTerminalFinishedDetail says "When an agent in a terminal finishes"
+// in the language the app shows under cx.
+func NotifyTerminalFinishedDetail(cx *core.Scope) string {
+	return For(cx).NotifyTerminalFinishedDetail()
+}
+
+// NotifyTerminalFinishedDetail is the package's NotifyTerminalFinishedDetail in the language of msgs.
+func (msgs Messages) NotifyTerminalFinishedDetail() string {
+	return msgs.text(textNotifyTerminalFinishedDetail)
+}
+
+// NotifyPermission says "System permission"
+// in the language the app shows under cx.
+func NotifyPermission(cx *core.Scope) string { return For(cx).NotifyPermission() }
+
+// NotifyPermission is the package's NotifyPermission in the language of msgs.
+func (msgs Messages) NotifyPermission() string { return msgs.text(textNotifyPermission) }
+
+// NotifyPermissionGranted says "Allowed"
+// in the language the app shows under cx.
+func NotifyPermissionGranted(cx *core.Scope) string { return For(cx).NotifyPermissionGranted() }
+
+// NotifyPermissionGranted is the package's NotifyPermissionGranted in the language of msgs.
+func (msgs Messages) NotifyPermissionGranted() string { return msgs.text(textNotifyPermissionGranted) }
+
+// NotifyPermissionDenied says "Denied in system settings"
+// in the language the app shows under cx.
+func NotifyPermissionDenied(cx *core.Scope) string { return For(cx).NotifyPermissionDenied() }
+
+// NotifyPermissionDenied is the package's NotifyPermissionDenied in the language of msgs.
+func (msgs Messages) NotifyPermissionDenied() string { return msgs.text(textNotifyPermissionDenied) }
+
+// NotifyPermissionUnavailable says "Unavailable on this platform"
+// in the language the app shows under cx.
+func NotifyPermissionUnavailable(cx *core.Scope) string { return For(cx).NotifyPermissionUnavailable() }
+
+// NotifyPermissionUnavailable is the package's NotifyPermissionUnavailable in the language of msgs.
+func (msgs Messages) NotifyPermissionUnavailable() string {
+	return msgs.text(textNotifyPermissionUnavailable)
+}
+
+// NotifyPermissionAllow says "Allow"
+// in the language the app shows under cx.
+func NotifyPermissionAllow(cx *core.Scope) string { return For(cx).NotifyPermissionAllow() }
+
+// NotifyPermissionAllow is the package's NotifyPermissionAllow in the language of msgs.
+func (msgs Messages) NotifyPermissionAllow() string { return msgs.text(textNotifyPermissionAllow) }

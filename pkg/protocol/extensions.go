@@ -441,6 +441,8 @@ type PushDevice struct {
 	DeviceName   string    `json:"deviceName,omitempty"`
 	EndpointURL  string    `json:"endpointUrl,omitempty"`
 	RegisteredAt time.Time `json:"registeredAt"`
+	// Preferences filters which attention pushes reach this device; nil means the defaults.
+	Preferences *NotificationPreferences `json:"preferences,omitempty"`
 }
 
 // --- Speech / Dictation / Voice ---

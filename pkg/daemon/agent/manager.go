@@ -21,6 +21,8 @@ type Listener struct {
 	OnAgentUpdate func(snap protocol.AgentSnapshot)
 	OnStreamEvent func(ev protocol.AgentStreamEvent)
 	OnDeleted     func(agentID string)
+	// OnAttention hears an agent finish, fail or start waiting for permission, after the matching OnAgentUpdate.
+	OnAttention func(sig AttentionSignal)
 }
 
 type liveAgent struct {
@@ -319,6 +321,7 @@ func (m *Manager) sendMessage(req protocol.SendAgentMessageRequest, src *protoco
 	la.snap.LastError = ""
 	la.snap.AttentionRequired = false
 	la.snap.AttentionReason = ""
+	la.snap.AttentionTimestamp = nil
 	ctx, cancel := context.WithCancel(context.Background())
 	la.cancelTurn = cancel
 	snap := la.snap
@@ -520,14 +523,19 @@ func (m *Manager) requestQuestion(ctx context.Context, la *liveAgent, req protoc
 	}
 	ch := make(chan protocol.QuestionAnswerRequest, 1)
 	la.questionWaiters[req.ID] = ch
+	hadPending := len(la.snap.PendingPermissions) > 0 || len(la.snap.PendingQuestions) > 0
 	la.snap.PendingQuestions = append(la.snap.PendingQuestions, req)
 	la.snap.AttentionRequired = true
 	la.snap.AttentionReason = "question:" + req.Kind
+	la.snap.AttentionTimestamp = nil
 	saved, _ := m.store.SaveAgent(la.snap)
 	la.snap = saved
 	la.mu.Unlock()
 
 	m.broadcastUpdate(saved)
+	if !hadPending {
+		m.broadcastAttention(AttentionSignal{Agent: saved, Reason: protocol.AttentionPermission})
+	}
 	m.broadcastStream(protocol.AgentStreamEvent{
 		Type:      protocol.StreamQuestionRequested,
 		AgentID:   saved.ID,
@@ -557,6 +565,7 @@ func (m *Manager) clearPendingQuestion(la *liveAgent, qID string) {
 	if len(next) == 0 && len(la.snap.PendingPermissions) == 0 {
 		la.snap.AttentionRequired = false
 		la.snap.AttentionReason = ""
+		la.snap.AttentionTimestamp = nil
 	}
 	saved, _ := m.store.SaveAgent(la.snap)
 	la.snap = saved
@@ -613,14 +622,19 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveAgent, req prot
 	}
 	ch := make(chan protocol.PermissionDecision, 1)
 	la.permWaiters[req.ID] = ch
+	hadPending := len(la.snap.PendingPermissions) > 0 || len(la.snap.PendingQuestions) > 0
 	la.snap.PendingPermissions = append(la.snap.PendingPermissions, req)
 	la.snap.AttentionRequired = true
 	la.snap.AttentionReason = "permission:" + req.ToolName
+	la.snap.AttentionTimestamp = nil
 	saved, _ := m.store.SaveAgent(la.snap)
 	la.snap = saved
 	la.mu.Unlock()
 
 	m.broadcastUpdate(saved)
+	if !hadPending {
+		m.broadcastAttention(AttentionSignal{Agent: saved, Reason: protocol.AttentionPermission})
+	}
 	m.broadcastStream(protocol.AgentStreamEvent{
 		Type:       protocol.StreamPermissionRequested,
 		AgentID:    saved.ID,
@@ -653,9 +667,10 @@ func (m *Manager) clearPendingPermission(la *liveAgent, permID, decision string)
 		}
 	}
 	la.snap.PendingPermissions = next
-	if len(next) == 0 {
+	if len(next) == 0 && len(la.snap.PendingQuestions) == 0 {
 		la.snap.AttentionRequired = false
 		la.snap.AttentionReason = ""
+		la.snap.AttentionTimestamp = nil
 	}
 	saved, _ := m.store.SaveAgent(la.snap)
 	la.snap = saved
@@ -704,7 +719,6 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	la.snap.ActiveTurnID = ""
 	la.snap.PendingPermissions = nil
 	la.snap.PendingQuestions = nil
-	la.snap.AttentionRequired = false
 	if res != nil {
 		if res.Persistence != nil {
 			la.snap.Persistence = res.Persistence
@@ -736,6 +750,8 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 			nextQueued = &q
 		}
 	}
+	failed := turnErr != nil && !errors.Is(turnErr, context.Canceled)
+	attention := settleAttention(&la.snap, failed, nextQueued != nil, time.Now().UTC())
 	saved, _ := m.store.SaveAgent(la.snap)
 	la.snap = saved
 	waiters := la.finishChans
@@ -786,6 +802,9 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	}
 
 	m.broadcastUpdate(saved)
+	if attention != "" {
+		m.broadcastAttention(AttentionSignal{Agent: saved, Reason: attention, UnreadSince: saved.AttentionTimestamp})
+	}
 	for _, ch := range waiters {
 		close(ch)
 	}
