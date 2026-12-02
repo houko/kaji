@@ -27,7 +27,7 @@ Run, monitor, and orchestrate local and remote AI coding agents (**Claude Code**
 - **`pkg/daemon/`** — Pure-Go self-hosted daemon:
   - SQLite (`modernc.org/sqlite`) owned agent timelines, directory sync sequences, workspace labels, schedules, and plugins
   - Multi-provider agent runtime (`claude`, `codex`, `acp`, `demo`) with permission flow, prompt queueing, rewind, and fork
-  - Built-in MCP orchestration server (`/mcp/agents`) via `github.com/modelcontextprotocol/go-sdk`
+  - Built-in MCP orchestration server (`/mcp/agents`) via `github.com/modelcontextprotocol/go-sdk`, injected into every launched agent with a per-agent capability token: subagents, `send_agent_prompt` with queue/steer/interrupt, finish/error/permission notifications back to the parent, workspaces, scripts, terminals, schedules and providers (tool groups and per-provider `kaji_tools` policies in `config.yaml`); agent processes also get `KAJI_AGENT_ID`, `KAJI_AGENT_CWD` and `KAJI_WORKSPACE_ID`, so `kaji run` / `kaji send` from inside an agent act as that agent
   - Real PTY terminal manager (`creack/pty`), Git/worktree service, workspace file explorer, script runner, and cron scheduler
 - **`pkg/client/`** — Cross-platform Go SDK & WebSocket driver (including `TerminalConn` adapting binary terminal frames to `io.ReadWriteCloser`)
 - **`cmd/kaji/`** — Docker-style CLI (`kaji run`, `kaji ls`, `kaji send`, `kaji stop`, `kaji wait`, `kaji logs`, `kaji daemon run|status|pair|set-password`, `kaji project`, `kaji workspace`, `kaji terminal`, `kaji schedule`, `kaji provider`, `kaji permit`, `kaji plugin`)
