@@ -1512,3 +1512,13 @@ pluginsColorThemeDefault:
   message: "デフォルト"
 pluginsActions:
   message: "アクション"
+browserAgentTab:
+  message: エージェントが開いたタブ
+browserViewportReset:
+  message: ビューポートをリセット
+browserCopyHostName:
+  message: ブラウザーホスト名をコピー
+settingsBrowserTools:
+  message: エージェント用ブラウザーツール
+settingsBrowserToolsDetail:
+  message: browser_* MCP ツールでエージェントがブラウザーのタブを開き、読み取り、操作できるようにします

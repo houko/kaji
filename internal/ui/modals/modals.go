@@ -89,6 +89,7 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 			base.CommandItem{ID: "pane:browser", Label: locales.PaneBrowser(cx), Group: "Workspace panes", Icon: lucide.Globe()},
 			base.CommandItem{ID: "pane:scripts", Label: locales.PaneScripts(cx), Group: "Workspace panes", Icon: lucide.Play()},
 		)
+		out = append(out, base.CommandItem{ID: "action:copy-browser-host", Label: locales.BrowserCopyHostName(cx), Description: app.Browser.HostLabel, Group: "Workspace panes", Icon: lucide.Copy()})
 
 		// Workspaces
 		for _, w := range app.Workspaces.Get() {
@@ -180,6 +181,8 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 					app.ActiveNav.Set(state.NavPlugins)
 				case id == "nav:settings":
 					app.ActiveNav.Set(state.NavSettings)
+				case id == "action:copy-browser-host":
+					cx.SetClipboard(app.Browser.HostLabel)
 				case strings.HasPrefix(id, "pane:"):
 					app.ActiveNav.Set(state.NavWorkspace)
 					app.ActivePane.Set(state.PaneKind(strings.TrimPrefix(id, "pane:")))

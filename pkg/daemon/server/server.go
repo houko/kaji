@@ -20,6 +20,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
 	"github.com/yldm/kaji/pkg/daemon/agent"
+	"github.com/yldm/kaji/pkg/daemon/browsertools"
 	"github.com/yldm/kaji/pkg/daemon/config"
 	"github.com/yldm/kaji/pkg/daemon/files"
 	"github.com/yldm/kaji/pkg/daemon/git"
@@ -83,6 +84,7 @@ type Daemon struct {
 
 	browserMu      sync.Mutex
 	browserWaiters map[string]chan protocol.BrowserCommandResult
+	browserTools   *browsertools.Broker
 
 	prLatchMu   sync.Mutex
 	openPRLatch map[string]string
@@ -191,6 +193,7 @@ func Start(opts Options) (*Daemon, error) {
 		hub:            hub.NewManager(st),
 		speech:         speech.NewService(func() protocol.SpeechConfig { return cfgMgr.Config().Speech }),
 		browserWaiters: make(map[string]chan protocol.BrowserCommandResult),
+		browserTools:   browsertools.NewBroker(browsertools.DefaultTimeout),
 		openPRLatch:    make(map[string]string),
 		opts:           opts,
 		clients:        make(map[string]*wsClient),
@@ -250,11 +253,9 @@ func Start(opts Options) (*Daemon, error) {
 		Profiles:       d.profiles,
 		Workflows:      d.workflows,
 		ChangeRequests: d.cr.watches,
-		ExecBrowser: func(ctx context.Context, cmd protocol.BrowserCommand) (protocol.BrowserCommandResult, error) {
-			return d.ExecuteBrowserCommand(ctx, cmd)
-		},
-		Ops:    daemonOps{d: d},
-		Config: cfgMgr.Config,
+		Browser:        daemonBrowserTools{d: d},
+		Ops:            daemonOps{d: d},
+		Config:         cfgMgr.Config,
 	})
 	if w, werr := newWorkspaceWatcher(d.git, func(cwd string, status protocol.CheckoutStatus) {
 		d.broadcastSessionEvent(protocol.MsgCheckoutStatusEvent, map[string]any{
@@ -532,6 +533,7 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		delete(d.clients, client.id)
 		d.mu.Unlock()
 		d.plugins.ReleaseOwner(client.id)
+		d.browserTools.UnregisterConnection(client.id)
 		client.close()
 		d.closeClientRoutes(client)
 		d.notifyClientsChanged()
@@ -1725,7 +1727,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.handleLifecycleSessionRPC(ctx, client, sm) {
 			return
 		}
-		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}

@@ -5,7 +5,6 @@ package mcp
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"time"
 
@@ -21,9 +20,9 @@ import (
 
 // ExtendedDeps wires optional daemon subsystems (profiles, workflows, browser automation, workspaces, terminals, scripts, schedules, providers) into MCP tools.
 type ExtendedDeps struct {
-	Profiles    *profiles.Manager
-	Workflows   *workflows.Engine
-	ExecBrowser func(ctx context.Context, cmd protocol.BrowserCommand) (protocol.BrowserCommandResult, error)
+	Profiles  *profiles.Manager
+	Workflows *workflows.Engine
+	Browser   BrowserTools
 	// Ops runs workspace, terminal, script, schedule and provider operations; nil leaves those tools out.
 	Ops DaemonOps
 	// Config returns the live daemon config used for tool group and per-provider tool policies; nil enables every tool.
@@ -157,66 +156,11 @@ func (s *Server) buildSession(callerID string) (*sdkmcp.Server, []string) {
 	s.registerTerminalTools(c)
 	s.registerProviderTools(c)
 	s.registerScheduleTools(c)
-	s.registerBrowserTools(c)
+	registerBrowserTools(c, s.agents, s.deps.Browser)
 	if s.deps.ChangeRequests != nil {
 		registerChangeRequestTools(c, s.deps.ChangeRequests)
 	}
 	return c.srv, c.names
-}
-
-func (s *Server) registerBrowserTools(c *catalog) {
-	addTool(c, protocol.KajiToolGroupBrowser, &sdkmcp.Tool{
-		Name:        "browser_navigate",
-		Description: "Navigate the active Kaji embedded WebView browser pane to a URL",
-	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in browserNavigateInput) (*sdkmcp.CallToolResult, any, error) {
-		return s.browser(ctx, protocol.BrowserCommand{Action: "navigate", URL: in.URL})
-	})
-	addTool(c, protocol.KajiToolGroupBrowser, &sdkmcp.Tool{
-		Name:        "browser_evaluate",
-		Description: "Evaluate a JavaScript expression inside the active Kaji embedded WebView browser pane",
-	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in browserEvaluateInput) (*sdkmcp.CallToolResult, any, error) {
-		return s.browser(ctx, protocol.BrowserCommand{Action: "evaluate", Script: in.Script})
-	})
-	addTool(c, protocol.KajiToolGroupBrowser, &sdkmcp.Tool{
-		Name:        "browser_click",
-		Description: "Send a pointer click at (x, y) to the active Kaji embedded WebView browser pane",
-	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in browserClickInput) (*sdkmcp.CallToolResult, any, error) {
-		return s.browser(ctx, protocol.BrowserCommand{Action: "click", X: in.X, Y: in.Y})
-	})
-	addTool(c, protocol.KajiToolGroupBrowser, &sdkmcp.Tool{
-		Name:        "browser_type",
-		Description: "Type text into the focused element inside the active Kaji embedded WebView browser pane",
-	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in browserTypeInput) (*sdkmcp.CallToolResult, any, error) {
-		return s.browser(ctx, protocol.BrowserCommand{Action: "type", Text: in.Text})
-	})
-}
-
-func (s *Server) browser(ctx context.Context, cmd protocol.BrowserCommand) (*sdkmcp.CallToolResult, any, error) {
-	if s.deps.ExecBrowser == nil {
-		return nil, nil, errors.New("browser bridge unavailable")
-	}
-	res, err := s.deps.ExecBrowser(ctx, cmd)
-	if err != nil {
-		return nil, nil, err
-	}
-	return jsonTextResult(res), nil, nil
-}
-
-type browserNavigateInput struct {
-	URL string `json:"url" jsonschema:"URL to navigate the embedded browser pane to"`
-}
-
-type browserEvaluateInput struct {
-	Script string `json:"script" jsonschema:"JavaScript expression to evaluate in the embedded browser pane"`
-}
-
-type browserClickInput struct {
-	X float64 `json:"x" jsonschema:"X coordinate in points"`
-	Y float64 `json:"y" jsonschema:"Y coordinate in points"`
-}
-
-type browserTypeInput struct {
-	Text string `json:"text" jsonschema:"Text to type into the focused element in the embedded browser pane"`
 }
 
 func waitTimeout(ms int, def time.Duration) time.Duration {

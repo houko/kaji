@@ -846,6 +846,11 @@ const (
 	textPluginsColorTheme
 	textPluginsColorThemeDefault
 	textPluginsActions
+	textBrowserAgentTab
+	textBrowserViewportReset
+	textBrowserCopyHostName
+	textSettingsBrowserTools
+	textSettingsBrowserToolsDetail
 	numTexts
 )
 
@@ -1578,6 +1583,11 @@ var keyOfText = [numTexts]string{
 	"pluginsColorTheme",
 	"pluginsColorThemeDefault",
 	"pluginsActions",
+	"browserAgentTab",
+	"browserViewportReset",
+	"browserCopyHostName",
+	"settingsBrowserTools",
+	"settingsBrowserToolsDetail",
 }
 
 // textsEn are the messages without arguments in en.
@@ -2307,7 +2317,12 @@ var textsEn = i18n.NewTexts(""+
 	"Only Git and npm sources can update"+
 	"Color theme"+
 	"Default"+
-	"Actions",
+	"Actions"+
+	"Opened by agent"+
+	"Reset viewport"+
+	"Copy browser host name"+
+	"Agent browser tools"+
+	"Let agents open, read and control browser tabs through the browser_* MCP tools",
 	[]uint16{
 		4,
 		7,
@@ -3035,6 +3050,11 @@ var textsEn = i18n.NewTexts(""+
 		11,
 		7,
 		7,
+		15,
+		14,
+		22,
+		19,
+		78,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -3764,7 +3784,12 @@ var textsJa = i18n.NewTexts(""+
 	"アップデートできるのは Git と npm のソースのみです"+
 	"カラーテーマ"+
 	"デフォルト"+
-	"アクション",
+	"アクション"+
+	"エージェントが開いたタブ"+
+	"ビューポートをリセット"+
+	"ブラウザーホスト名をコピー"+
+	"エージェント用ブラウザーツール"+
+	"browser_* MCP ツールでエージェントがブラウザーのタブを開き、読み取り、操作できるようにします",
 	[]uint16{
 		4,
 		9,
@@ -4492,6 +4517,11 @@ var textsJa = i18n.NewTexts(""+
 		18,
 		15,
 		15,
+		36,
+		33,
+		39,
+		45,
+		131,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -5221,7 +5251,12 @@ var textsZhHans = i18n.NewTexts(""+
 	"仅 Git 和 npm 来源支持更新"+
 	"配色主题"+
 	"默认"+
-	"操作",
+	"操作"+
+	"由智能体打开"+
+	"重置视口"+
+	"复制浏览器主机名"+
+	"智能体浏览器工具"+
+	"允许智能体通过 browser_* MCP 工具打开、读取和操作浏览器标签页",
 	[]uint16{
 		4,
 		12,
@@ -5949,6 +5984,11 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		6,
 		6,
+		18,
+		12,
+		24,
+		24,
+		84,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -12140,3 +12180,40 @@ func PluginsActions(cx *core.Scope) string { return For(cx).PluginsActions() }
 
 // PluginsActions is the package's PluginsActions in the language of msgs.
 func (msgs Messages) PluginsActions() string { return msgs.text(textPluginsActions) }
+
+// BrowserAgentTab says "Opened by agent"
+// in the language the app shows under cx.
+func BrowserAgentTab(cx *core.Scope) string { return For(cx).BrowserAgentTab() }
+
+// BrowserAgentTab is the package's BrowserAgentTab in the language of msgs.
+func (msgs Messages) BrowserAgentTab() string { return msgs.text(textBrowserAgentTab) }
+
+// BrowserViewportReset says "Reset viewport"
+// in the language the app shows under cx.
+func BrowserViewportReset(cx *core.Scope) string { return For(cx).BrowserViewportReset() }
+
+// BrowserViewportReset is the package's BrowserViewportReset in the language of msgs.
+func (msgs Messages) BrowserViewportReset() string { return msgs.text(textBrowserViewportReset) }
+
+// BrowserCopyHostName says "Copy browser host name"
+// in the language the app shows under cx.
+func BrowserCopyHostName(cx *core.Scope) string { return For(cx).BrowserCopyHostName() }
+
+// BrowserCopyHostName is the package's BrowserCopyHostName in the language of msgs.
+func (msgs Messages) BrowserCopyHostName() string { return msgs.text(textBrowserCopyHostName) }
+
+// SettingsBrowserTools says "Agent browser tools"
+// in the language the app shows under cx.
+func SettingsBrowserTools(cx *core.Scope) string { return For(cx).SettingsBrowserTools() }
+
+// SettingsBrowserTools is the package's SettingsBrowserTools in the language of msgs.
+func (msgs Messages) SettingsBrowserTools() string { return msgs.text(textSettingsBrowserTools) }
+
+// SettingsBrowserToolsDetail says "Let agents open, read and control browser tabs through the browser_* MCP tools"
+// in the language the app shows under cx.
+func SettingsBrowserToolsDetail(cx *core.Scope) string { return For(cx).SettingsBrowserToolsDetail() }
+
+// SettingsBrowserToolsDetail is the package's SettingsBrowserToolsDetail in the language of msgs.
+func (msgs Messages) SettingsBrowserToolsDetail() string {
+	return msgs.text(textSettingsBrowserToolsDetail)
+}

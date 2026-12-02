@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -19,39 +19,34 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-type browserTab struct {
-	ID    string
-	Title string
-	URL   string
-}
-
-func browserTabLabel(rawURL string) string {
-	u, err := url.Parse(rawURL)
-	if err == nil && u.Host != "" {
-		return u.Host
-	}
-	if rawURL == "" {
-		return "New Tab"
-	}
-	if len(rawURL) > 22 {
-		return rawURL[:22] + "…"
-	}
-	return rawURL
-}
-
 // browserPane embeds NSGo's native core.WebView with multi-tab browsing, navigation chrome,
 // mobile layout emulation toggle, MCP browser automation bridge, and localhost preview links.
 func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	webRef := &core.Ref{}
-	initialURL := app.BrowserURL.GetUntracked()
-	if initialURL == "" {
-		initialURL = "https://paseo.sh"
+	br := app.Browser
+	wsID := func() string { return app.SelectedWorkspaceID.Get() }
+	activeID := func() string { return br.ActiveTabID(wsID()) }
+	activeTab := func() (state.BrowserTab, bool) {
+		id := activeID()
+		for _, t := range br.Tabs.Get() {
+			if t.ID == id {
+				return t, true
+			}
+		}
+		return state.BrowserTab{}, false
 	}
-	tabCounter := 1
-	tabs := core.NewSignalFunc(cx, []browserTab{{ID: "btab-1", Title: browserTabLabel(initialURL), URL: initialURL}}, nil)
-	activeTabID := core.NewSignal(cx, "btab-1")
-	urlInput := core.NewSignal(cx, initialURL)
+	// activeRef is the shown tab's web view (untracked); nil until it mounts.
+	activeRef := func() *core.Ref {
+		return br.WebViewRef(core.Untracked(cx, activeID))
+	}
+	evalActive := func(script string, done func(string, error)) {
+		if ref := activeRef(); ref != nil {
+			ref.Evaluate(script, done)
+			return
+		}
+		done("", errors.New("no browser tab is shown"))
+	}
+	urlInput := core.NewSignal(cx, app.BrowserURL.GetUntracked())
 	devToolsOpen := core.NewSignal(cx, false)
 	jsInput := core.NewSignal(cx, "")
 	consoleLogs := core.NewSignalFunc(cx, []string{}, nil)
@@ -142,7 +137,7 @@ return 'design-mode-disabled';
 		}
 		var pick state.BrowserElementPick
 		if json.Unmarshal([]byte(raw), &pick) == nil && pick.Selector != "" {
-			cx.Capture(webRef, func(png []byte, err error) {
+			cx.Capture(activeRef(), func(png []byte, err error) {
 				if err == nil && len(png) > 0 {
 					pick.ScreenshotData = base64.StdEncoding.EncodeToString(png)
 				}
@@ -155,10 +150,10 @@ return 'design-mode-disabled';
 		next := !app.BrowserDesignMode.GetUntracked()
 		app.BrowserDesignMode.Set(next)
 		if next {
-			webRef.Evaluate(designModeEnableJS, func(_ string, _ error) {})
+			evalActive(designModeEnableJS, func(_ string, _ error) {})
 		} else {
 			app.BrowserPickedElement.Set(nil)
-			webRef.Evaluate(designModeDisableJS, func(_ string, _ error) {})
+			evalActive(designModeDisableJS, func(_ string, _ error) {})
 		}
 	}
 
@@ -172,8 +167,8 @@ return 'design-mode-disabled';
 			pick := state.BrowserElementPick{
 				Tag:      "section",
 				Selector: "main > section.hero",
-				Text:     browserTabLabel(u),
-				HTML:     `<section class="hero"><h1>` + browserTabLabel(u) + `</h1></section>`,
+				Text:     state.BrowserURLLabel(u),
+				HTML:     `<section class="hero"><h1>` + state.BrowserURLLabel(u) + `</h1></section>`,
 				Styles: map[string]string{
 					"display":      "flex",
 					"fontSize":     "16px",
@@ -184,7 +179,7 @@ return 'design-mode-disabled';
 			}
 			pick.Rect.W = 640
 			pick.Rect.H = 220
-			cx.Capture(webRef, func(png []byte, err error) {
+			cx.Capture(activeRef(), func(png []byte, err error) {
 				if err == nil && len(png) > 0 {
 					pick.ScreenshotData = base64.StdEncoding.EncodeToString(png)
 				}
@@ -192,7 +187,7 @@ return 'design-mode-disabled';
 			})
 		}
 		time.AfterFunc(700*time.Millisecond, fallbackPick)
-		webRef.Evaluate(`(function(){ if(window.__kajiDesignCapture){return window.__kajiDesignCapture();} return ''; })()`, func(out string, err error) {
+		evalActive(`(function(){ if(window.__kajiDesignCapture){return window.__kajiDesignCapture();} return ''; })()`, func(out string, err error) {
 			if err == nil && strings.Contains(out, "kaji-design-pick") {
 				if done.CompareAndSwap(false, true) {
 					cx.Post(func() { handleWebMessage(out) })
@@ -219,7 +214,7 @@ return 'design-mode-disabled';
 			return
 		}
 		appendLog("> " + script)
-		webRef.Evaluate(script, func(out string, err error) {
+		evalActive(script, func(out string, err error) {
 			if err != nil {
 				appendLog("ERR: " + err.Error())
 				return
@@ -232,20 +227,8 @@ return 'design-mode-disabled';
 		})
 	}
 
-	updateActiveTabURL := func(u string) {
-		aid := activeTabID.GetUntracked()
-		tabs.Update(func(list []browserTab) []browserTab {
-			out := append([]browserTab(nil), list...)
-			for i := range out {
-				if out[i].ID == aid {
-					out[i].URL = u
-					out[i].Title = browserTabLabel(u)
-					break
-				}
-			}
-			return out
-		})
-	}
+	// lastURL is the app-wide BrowserURL the pane last applied, so a change from elsewhere (Open in Browser, legacy navigate) loads in the shown tab.
+	lastURL := app.BrowserURL.GetUntracked()
 
 	navigate := func(raw string) {
 		u := strings.TrimSpace(raw)
@@ -256,53 +239,56 @@ return 'design-mode-disabled';
 			u = "http://" + u
 		}
 		urlInput.Set(u)
+		lastURL = u
 		app.BrowserURL.Set(u)
-		updateActiveTabURL(u)
-	}
-
-	switchTab := func(id string) {
-		for _, t := range tabs.GetUntracked() {
-			if t.ID == id {
-				activeTabID.Set(id)
-				urlInput.Set(t.URL)
-				app.BrowserURL.Set(t.URL)
-				return
-			}
+		if id := core.Untracked(cx, activeID); id != "" {
+			br.Navigate(id, u)
 		}
 	}
 
 	addTab := func(targetURL string) {
-		tabCounter++
-		if targetURL == "" {
-			targetURL = "http://127.0.0.1:3000"
+		if ws := app.SelectedWorkspaceID.GetUntracked(); ws != "" {
+			br.OpenTab(ws, targetURL, true, false)
 		}
-		id := fmt.Sprintf("btab-%d", tabCounter)
-		tabs.Update(func(list []browserTab) []browserTab {
-			return append(append([]browserTab(nil), list...), browserTab{
-				ID:    id,
-				Title: browserTabLabel(targetURL),
-				URL:   targetURL,
-			})
-		})
-		switchTab(id)
 	}
 
-	closeTab := func(id string) {
-		list := tabs.GetUntracked()
-		if len(list) <= 1 {
+	// Every workspace shows at least one tab.
+	cx.Effect(func() {
+		ws := wsID()
+		if ws == "" {
 			return
 		}
-		next := make([]browserTab, 0, len(list)-1)
-		for _, t := range list {
-			if t.ID != id {
-				next = append(next, t)
+		cx.Untrack(func() {
+			if len(br.WorkspaceTabs(ws)) == 0 {
+				initial := app.BrowserURL.GetUntracked()
+				if initial == "" {
+					initial = "https://paseo.sh"
+				}
+				br.OpenTab(ws, initial, true, false)
 			}
+		})
+	})
+
+	// The address bar follows the shown tab.
+	cx.Effect(func() {
+		if t, ok := activeTab(); ok {
+			u := t.URL
+			cx.Untrack(func() { urlInput.Set(u) })
 		}
-		tabs.Set(next)
-		if activeTabID.GetUntracked() == id && len(next) > 0 {
-			switchTab(next[len(next)-1].ID)
-		}
-	}
+	})
+
+	cx.Effect(func() {
+		u := app.BrowserURL.Get()
+		cx.Untrack(func() {
+			if u == "" || u == lastURL {
+				return
+			}
+			lastURL = u
+			if id := activeID(); id != "" {
+				br.Navigate(id, u)
+			}
+		})
+	})
 
 	// Execute incoming MCP browser automation commands directly on the live NSGo WebView.
 	cx.Effect(func() {
@@ -329,10 +315,14 @@ return 'design-mode-disabled';
 					})
 				}()
 			}
+			webRef := activeRef()
+			if webRef == nil {
+				reply(false, "", "no browser tab is shown")
+				return
+			}
 			switch cmd.Action {
 			case "navigate":
 				navigate(cmd.URL)
-				webRef.Load(core.WebSrc(app.BrowserURL.GetUntracked()))
 				reply(true, app.BrowserURL.GetUntracked(), "")
 			case "reload":
 				webRef.Reload()
@@ -385,9 +375,13 @@ return 'design-mode-disabled';
 							core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 								Children: []core.Node{
-									core.Each(tabs.Get, func(t browserTab) string { return t.ID },
-										func(cx *core.Scope, item func() browserTab, _ func() int) core.Node {
-											isActive := func() bool { return activeTabID.Get() == item().ID }
+									core.Each(func() []state.BrowserTab { return br.WorkspaceTabs(wsID()) }, func(t state.BrowserTab) string { return t.ID },
+										func(cx *core.Scope, item func() state.BrowserTab, _ func() int) core.Node {
+											isActive := func() bool { return activeID() == item().ID }
+											tabIcon := lucide.Globe
+											if core.Untracked(cx, item).ByAgent {
+												tabIcon = lucide.Bot
+											}
 											return core.View{
 												Style: core.Style{
 													Direction:    core.Row,
@@ -405,14 +399,19 @@ return 'design-mode-disabled';
 												},
 												Children: []core.Node{
 													base.Button{
-														TestID:  "browser-tab-" + item().ID,
-														Label:   item().Title,
-														OnPress: func(core.PressEvent) { switchTab(item().ID) },
+														TestID: fmt.Sprintf("browser-tab-%d", core.Untracked(cx, item).Seq),
+														LabelFunc: func() string {
+															if item().ByAgent {
+																return item().Label() + " · " + locales.BrowserAgentTab(cx)
+															}
+															return item().Label()
+														},
+														OnPress: func(core.PressEvent) { br.Activate(item().WorkspaceID, item().ID) },
 														Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 														Children: []core.Node{
-															ui.Icon(lucide.Globe, 12, colors.Muted),
+															ui.Icon(tabIcon, 12, colors.Muted),
 															core.Text{
-																ContentFunc: func() string { return item().Title },
+																ContentFunc: func() string { return state.BrowserURLLabel(item().URL) },
 																MaxLines:    1,
 																Style:       core.Style{FontSize: 11.5},
 																StyleFunc: func() core.Style {
@@ -425,13 +424,13 @@ return 'design-mode-disabled';
 														},
 													},
 													core.Show{
-														When: func() bool { return len(tabs.Get()) > 1 },
+														When: func() bool { return len(br.WorkspaceTabs(wsID())) > 1 },
 														Then: func(cx *core.Scope) core.Node {
 															return ui.IconButton{
 																Icon:      lucide.X,
 																Size:      16,
 																LabelFunc: func() string { return locales.ActionClose(cx) },
-																OnPress:   func() { closeTab(item().ID) },
+																OnPress:   func() { br.CloseTab(item().ID) },
 															}
 														},
 													},
@@ -471,19 +470,31 @@ return 'design-mode-disabled';
 						Icon:      lucide.ArrowLeft,
 						Size:      26,
 						LabelFunc: func() string { return locales.BrowserBack(cx) },
-						OnPress:   func() { webRef.GoBack() },
+						OnPress: func() {
+							if ref := activeRef(); ref != nil {
+								ref.GoBack()
+							}
+						},
 					},
 					ui.IconButton{
 						Icon:      lucide.ArrowRight,
 						Size:      26,
 						LabelFunc: func() string { return locales.BrowserForward(cx) },
-						OnPress:   func() { webRef.GoForward() },
+						OnPress: func() {
+							if ref := activeRef(); ref != nil {
+								ref.GoForward()
+							}
+						},
 					},
 					ui.IconButton{
 						Icon:      lucide.RotateCw,
 						Size:      26,
 						LabelFunc: func() string { return locales.BrowserReload(cx) },
-						OnPress:   func() { webRef.Reload() },
+						OnPress: func() {
+							if ref := activeRef(); ref != nil {
+								ref.Reload()
+							}
+						},
 					},
 					core.View{
 						Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(140)},
@@ -512,6 +523,30 @@ return 'design-mode-disabled';
 						Variant:  ui.ButtonOutline,
 						Size:     ui.SizeSmall,
 						OnPress:  toggleDesignMode,
+					},
+					core.Show{
+						When: func() bool {
+							t, ok := activeTab()
+							return ok && t.ViewportW > 0 && t.ViewportH > 0
+						},
+						Then: func(cx *core.Scope) core.Node {
+							return ui.Button{
+								TestID: "browser-viewport-reset",
+								TextFunc: func() string {
+									t, _ := activeTab()
+									return fmt.Sprintf("%d × %d", t.ViewportW, t.ViewportH)
+								},
+								LabelFunc: func() string { return locales.BrowserViewportReset(cx) },
+								Icon:      lucide.Minimize2,
+								Variant:   ui.ButtonOutline,
+								Size:      ui.SizeSmall,
+								OnPress: func() {
+									if t, ok := activeTab(); ok {
+										br.SetViewport(t.ID, 0, 0)
+									}
+								},
+							}
+						},
 					},
 					ui.IconButton{
 						TestID:    "browser-mobile-toggle",
@@ -713,54 +748,23 @@ return 'design-mode-disabled';
 					core.Show{
 						When: func() bool { return cx.Env().HasWebView() },
 						Then: func(cx *core.Scope) core.Node {
-							return core.Show{
-								When: app.BrowserMobileMode.Get,
-								Then: func(cx *core.Scope) core.Node {
-									return core.WebView{
-										TestID:         "browser-webview-mobile",
-										Ref:            webRef,
-										Mobile:         true,
-										MessageOrigins: []string{"*"},
-										OnMessage:      handleWebMessage,
-										SourceFunc: func() core.WebSource {
-											return core.WebSource{Src: app.BrowserURL.Get()}
-										},
-										OnLoad: func(_ core.WebNavigation) {
-											if app.BrowserDesignMode.GetUntracked() {
-												webRef.Evaluate(designModeEnableJS, func(_ string, _ error) {})
-											}
-										},
-										OnNavigationStateChange: func(nav core.WebNavigation) {
-											if nav.URL != "" {
-												urlInput.Set(nav.URL)
-												updateActiveTabURL(nav.URL)
-											}
-										},
-										Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-									}
-								},
-								Else: func(cx *core.Scope) core.Node {
-									return core.WebView{
-										TestID:         "browser-webview",
-										Ref:            webRef,
-										MessageOrigins: []string{"*"},
-										OnMessage:      handleWebMessage,
-										SourceFunc: func() core.WebSource {
-											return core.WebSource{Src: app.BrowserURL.Get()}
-										},
-										OnLoad: func(_ core.WebNavigation) {
-											if app.BrowserDesignMode.GetUntracked() {
-												webRef.Evaluate(designModeEnableJS, func(_ string, _ error) {})
-											}
-										},
-										OnNavigationStateChange: func(nav core.WebNavigation) {
-											if nav.URL != "" {
-												urlInput.Set(nav.URL)
-												updateActiveTabURL(nav.URL)
-											}
-										},
-										Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-									}
+							// Every tab keeps a live web view so agents can drive background tabs; only the workspace's shown tab is visible.
+							return core.View{
+								TestID: "browser-tab-stack",
+								Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Overflow: core.Hidden},
+								Children: []core.Node{
+									core.Each(br.Tabs.Get, func(t state.BrowserTab) string { return t.ID },
+										func(cx *core.Scope, item func() state.BrowserTab, _ func() int) core.Node {
+											return browserTabLayer(cx, app, core.Untracked(cx, item).ID, browserTabLayerHooks{
+												visible:   func() bool { return item().WorkspaceID == wsID() && activeID() == item().ID },
+												onMessage: handleWebMessage,
+												onLoad: func() {
+													if app.BrowserDesignMode.GetUntracked() && core.Untracked(cx, activeID) == item().ID {
+														evalActive(designModeEnableJS, func(_ string, _ error) {})
+													}
+												},
+											})
+										}),
 								},
 							}
 						},

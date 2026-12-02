@@ -292,6 +292,9 @@ type AppState struct {
 	RemoteWorkspaces *core.Signal[[]HostWorkspace]
 	hostExt          hostExtState
 
+	// Browser holds workspace browser tabs and serves browser_* agent tools as this window's browser host.
+	Browser *BrowserState
+
 	// Per-agent timelines & live PTY sessions
 	mu             sync.Mutex
 	timelines      map[string]*core.Signal[[]protocol.TimelineRow]
@@ -461,6 +464,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.ForgeComposer = newForgeComposerState(cx)
 	s.FileViewerPrefs = core.NewPersisted(cx, "kaji.fileViewers", map[string]string{}, core.PersistOptions{})
 	s.RevealFilePath = core.NewSignal(cx, "")
+
+	s.Browser = newBrowserState(s)
 
 	// Hydrate persisted remote hosts beside the local host.
 	if opts.InitialAppearance != "" {
@@ -701,6 +706,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		OnPluginNotification: func(n protocol.PluginNotification) {
 			s.Scope.Post(func() { s.Toasts.Show(ui.ToastContent{Title: n.Title, Description: n.Body}) })
 		},
+		OnBrowserAutomation: func(req protocol.BrowserAutomationRequest) {
+			s.Scope.Post(func() { s.Browser.handleAutomation(req) })
+		},
 		OnDisconnect: func(err error) {
 			s.Scope.Post(func() {
 				s.ConnStatus.Set("disconnected")
@@ -741,6 +749,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	}
 	s.client = cl
 	s.mu.Unlock()
+	s.Browser.registerBrowserHost(cl)
 
 	s.Scope.Post(func() {
 		s.ConnStatus.Set("connected")

@@ -219,6 +219,29 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 					When: localdaemon.Supported,
 					Then: func(cx *core.Scope) core.Node { return cliToolRow(cx, app) },
 				},
+				ui.FormRow{
+					TitleFunc:  func() string { return locales.SettingsBrowserTools(cx) },
+					DetailFunc: func() string { return locales.SettingsBrowserToolsDetail(cx) },
+					Control: ui.Switch{
+						TestID:  "settings-browser-tools-switch",
+						Checked: func() bool { return app.DaemonConfig.Get().BrowserTools },
+						OnChange: func(v bool) {
+							cl := app.Client()
+							if cl == nil {
+								return
+							}
+							cfg := app.DaemonConfig.GetUntracked()
+							cfg.BrowserTools = v
+							go func() {
+								ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+								defer cancel()
+								if saved, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
+									app.Scope.Post(func() { app.DaemonConfig.Set(saved) })
+								}
+							}()
+						},
+					},
+				},
 			},
 		},
 		ui.FormSection{
