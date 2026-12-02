@@ -5,6 +5,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -478,4 +479,56 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	time.Sleep(800 * time.Millisecond)
 	app.Settle()
 	app.Screenshot("43-desktop-terminal-split")
+}
+
+func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
+	// Keep any skill installer reads and writes inside the test's own home directory.
+	t.Setenv("HOME", t.TempDir())
+	d, err := server.Start(server.Options{
+		HomeDir:    t.TempDir(),
+		ListenAddr: "127.0.0.1:0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	// Pin English so the captured screenshots do not depend on the host locale.
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, state.BootOptions{
+			DaemonURL:      d.WSURL(),
+			AutoStartLocal: false,
+		})
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
+		"kaji.language": `{"version":0,"value":"en"}`,
+	}))
+	app.WaitFor("id:welcome-screen", 3*time.Second)
+
+	app.Press("id:nav-workflows")
+	app.WaitFor("id:screen-workflows", 5*time.Second)
+	app.Press("id:workflow-gate-sample-btn")
+	app.WaitFor("id:workflow-yaml-editor", 3*time.Second)
+	app.Press("id:workflow-save-btn")
+	app.WaitFor("text:3 steps", 5*time.Second)
+	app.Press("id:" + workflowRunButtonID(t, app))
+	app.WaitFor("id:workflow-gate-card", 5*time.Second)
+	app.Screenshot("before-workflows")
+
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-profiles")
+	app.WaitFor("text:Discovered Skills", 3*time.Second)
+	app.ScrollIntoView("text:Discovered Skills")
+	app.Screenshot("before-settings-skills")
+}
+
+// workflowRunButtonID returns the test ID of the first saved workflow's Run button, whose suffix is the daemon-generated workflow ID.
+func workflowRunButtonID(t *testing.T, app *nsgotest.App) string {
+	t.Helper()
+	for _, v := range app.Query("role:button") {
+		if strings.HasPrefix(v.Props.TestID, "wf-run-") {
+			return v.Props.TestID
+		}
+	}
+	t.Fatal("no workflow run button found")
+	return ""
 }
