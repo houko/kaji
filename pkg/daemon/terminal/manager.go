@@ -56,6 +56,8 @@ type session struct {
 	osc          oscScanner
 	oscChanged   bool
 	emu          *screenEmulator
+	// released is set once the session is killed or detached, after which a pending title no longer applies.
+	released bool
 }
 
 // Manager owns PTY terminal sessions, scrollback replay buffers, and slot assignment.
@@ -149,7 +151,7 @@ func (m *Manager) applyPendingTitle(s *session) {
 	s.mu.Lock()
 	title := s.pendingTitle
 	s.pendingTitle = ""
-	if s.manualTitle || title == "" || title == s.info.Title {
+	if s.released || s.manualTitle || title == "" || title == s.info.Title {
 		s.mu.Unlock()
 		return
 	}
@@ -481,6 +483,7 @@ func (m *Manager) Kill(id string) error {
 
 // release frees the session's emulator and title timer; s.mu is held.
 func (s *session) release() {
+	s.released = true
 	if s.titleTimer != nil {
 		s.titleTimer.Stop()
 	}
