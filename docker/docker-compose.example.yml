@@ -1,0 +1,25 @@
+# Minimal Kaji daemon + web UI deployment.
+#
+#   docker build -f docker/Dockerfile -t kaji .
+#   cp docker/docker-compose.example.yml docker-compose.yml && docker compose up -d
+#
+# Open http://localhost:6767. The web UI connects back to the daemon at the same origin; static files load without a password, the API and WebSocket require KAJI_PASSWORD. Change it before exposing the port.
+#
+# Behind a reverse proxy (Caddy `reverse_proxy 127.0.0.1:6767`, or nginx with `proxy_http_version 1.1` and the Upgrade/Connection headers), forward plain HTTP and WebSocket upgrades to the same port. Serve it over HTTPS: the app then connects with wss://.
+services:
+  kaji:
+    image: kaji:latest
+    container_name: kaji
+    restart: unless-stopped
+    ports:
+      - "6767:6767"
+    environment:
+      KAJI_PASSWORD: "change-me"
+      # Provider credentials are passed to the agents the daemon launches.
+      # ANTHROPIC_API_KEY: ""
+      # OPENAI_API_KEY: ""
+    volumes:
+      # Daemon state (.kaji) and agent logins and config (.claude, .codex, .config).
+      - ./kaji-home:/home/kaji
+      # Code that Kaji and the agents it launches can read and write.
+      - ./workspace:/workspace

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/signal"
 	"reflect"
@@ -24,7 +25,7 @@ import (
 )
 
 // runDaemonForeground runs the daemon until SIGINT/SIGTERM or a shutdown RPC, and replaces the process on a restart RPC.
-func runDaemonForeground(listen string, desktopManaged bool) error {
+func runDaemonForeground(listen string, desktopManaged bool, webHandler http.Handler) error {
 	intents := make(chan server.LifecycleIntent, 1)
 	exe, _ := os.Executable()
 	d, err := server.Start(server.Options{
@@ -32,6 +33,7 @@ func runDaemonForeground(listen string, desktopManaged bool) error {
 		ListenAddr:     listen,
 		DesktopManaged: desktopManaged,
 		WorkerBinary:   exe,
+		WebUIHandler:   webHandler,
 		OnLifecycle: func(in server.LifecycleIntent) {
 			select {
 			case intents <- in:
@@ -43,6 +45,9 @@ func runDaemonForeground(listen string, desktopManaged bool) error {
 		return err
 	}
 	fmt.Printf("Kaji daemon v%s listening on %s (serverId=%s)\n", server.Version, d.WSURL(), d.ServerID())
+	if webHandler != nil {
+		fmt.Printf("Web UI: http://%s/\n", d.Addr())
+	}
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sigCh)

@@ -87,6 +87,13 @@ var Parameters = map[string][]string{
 	"ToolGroupReadFiles":         {"count"},
 	"ToolGroupSearches":          {"count"},
 	"ToolGroupOtherTools":        {"count"},
+	"UsageResetsIn":              {"duration"},
+	"UsageRunsOutAt":             {"time_"},
+	"UsageDurationDaysHours":     {"days", "hours"},
+	"UsageDurationHoursMinutes":  {"hours", "minutes"},
+	"UsageDurationMinutes":       {"minutes"},
+	"UsagePinWindow":             {"window"},
+	"UsageUnpinWindow":           {"window"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -138,6 +145,13 @@ type Translation struct {
 	ToolGroupReadFiles         func(count int) string
 	ToolGroupSearches          func(count int) string
 	ToolGroupOtherTools        func(count int) string
+	UsageResetsIn              func(duration string) string
+	UsageRunsOutAt             func(time_ string) string
+	UsageDurationDaysHours     func(days string, hours string) string
+	UsageDurationHoursMinutes  func(hours string, minutes string) string
+	UsageDurationMinutes       func(minutes string) string
+	UsagePinWindow             func(window string) string
+	UsageUnpinWindow           func(window string) string
 }
 
 var supplied = map[string]Translation{}
@@ -913,6 +927,9 @@ const (
 	textToolGroupThought
 	textToolGroupAnd
 	textTurnSummaryDetails
+	textUsageResettingNow
+	textUsageMayHaveRunOut
+	textUsageLimitReached
 	numTexts
 )
 
@@ -1688,6 +1705,9 @@ var keyOfText = [numTexts]string{
 	"toolGroupThought",
 	"toolGroupAnd",
 	"turnSummaryDetails",
+	"usageResettingNow",
+	"usageMayHaveRunOut",
+	"usageLimitReached",
 }
 
 // textsEn are the messages without arguments in en.
@@ -2460,7 +2480,10 @@ var textsEn = i18n.NewTexts(""+
 	"Show an outline for jumping between prompts"+
 	"Thought"+
 	"and"+
-	"View turn details",
+	"View turn details"+
+	"Resetting now"+
+	"May have run out"+
+	"Limit reached",
 	[]uint16{
 		4,
 		7,
@@ -3231,6 +3254,9 @@ var textsEn = i18n.NewTexts(""+
 		7,
 		3,
 		17,
+		13,
+		16,
+		13,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -4003,7 +4029,10 @@ var textsJa = i18n.NewTexts(""+
 	"プロンプト間を移動するためのアウトラインを表示します"+
 	"思考"+
 	"および"+
-	"ターンの詳細を表示",
+	"ターンの詳細を表示"+
+	"まもなくリセット"+
+	"上限に達した可能性があります"+
+	"上限に達しました",
 	[]uint16{
 		4,
 		9,
@@ -4774,6 +4803,9 @@ var textsJa = i18n.NewTexts(""+
 		6,
 		9,
 		27,
+		24,
+		42,
+		24,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -5546,7 +5578,10 @@ var textsZhHans = i18n.NewTexts(""+
 	"显示用于在提示词之间跳转的大纲"+
 	"已思考"+
 	"并"+
-	"查看轮次详情",
+	"查看轮次详情"+
+	"即将重置"+
+	"可能已用完"+
+	"已达上限",
 	[]uint16{
 		4,
 		12,
@@ -6317,6 +6352,9 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		3,
 		18,
+		12,
+		15,
+		12,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -6503,6 +6541,27 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ToolGroupOtherTools != nil {
 		s.ToolGroupOtherTools = t.ToolGroupOtherTools
+	}
+	if t.UsageResetsIn != nil {
+		s.UsageResetsIn = t.UsageResetsIn
+	}
+	if t.UsageRunsOutAt != nil {
+		s.UsageRunsOutAt = t.UsageRunsOutAt
+	}
+	if t.UsageDurationDaysHours != nil {
+		s.UsageDurationDaysHours = t.UsageDurationDaysHours
+	}
+	if t.UsageDurationHoursMinutes != nil {
+		s.UsageDurationHoursMinutes = t.UsageDurationHoursMinutes
+	}
+	if t.UsageDurationMinutes != nil {
+		s.UsageDurationMinutes = t.UsageDurationMinutes
+	}
+	if t.UsagePinWindow != nil {
+		s.UsagePinWindow = t.UsagePinWindow
+	}
+	if t.UsageUnpinWindow != nil {
+		s.UsageUnpinWindow = t.UsageUnpinWindow
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -13223,3 +13282,198 @@ func TurnSummaryDetails(cx *core.Scope) string { return For(cx).TurnSummaryDetai
 
 // TurnSummaryDetails is the package's TurnSummaryDetails in the language of msgs.
 func (msgs Messages) TurnSummaryDetails() string { return msgs.text(textTurnSummaryDetails) }
+
+// UsageResetsIn says "Resets in {duration}"
+// in the language the app shows under cx.
+func UsageResetsIn(cx *core.Scope, duration string) string { return For(cx).UsageResetsIn(duration) }
+
+// UsageResetsIn is the package's UsageResetsIn in the language of msgs.
+func (msgs Messages) UsageResetsIn(duration string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UsageResetsIn(duration))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].UsageResetsIn; f != nil {
+			return f(duration)
+		}
+		switch lang {
+		case "", "en":
+			return "Resets in " + msgs.arg(duration)
+		case "ja":
+			return duration + "後にリセット"
+		case "zh-Hans":
+			return duration + "后重置"
+		}
+	}
+}
+
+// UsageResettingNow says "Resetting now"
+// in the language the app shows under cx.
+func UsageResettingNow(cx *core.Scope) string { return For(cx).UsageResettingNow() }
+
+// UsageResettingNow is the package's UsageResettingNow in the language of msgs.
+func (msgs Messages) UsageResettingNow() string { return msgs.text(textUsageResettingNow) }
+
+// UsageRunsOutAt says "Runs out {time}"
+// in the language the app shows under cx.
+func UsageRunsOutAt(cx *core.Scope, time_ string) string { return For(cx).UsageRunsOutAt(time_) }
+
+// UsageRunsOutAt is the package's UsageRunsOutAt in the language of msgs.
+func (msgs Messages) UsageRunsOutAt(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UsageRunsOutAt(time_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].UsageRunsOutAt; f != nil {
+			return f(time_)
+		}
+		switch lang {
+		case "", "en":
+			return "Runs out " + msgs.arg(time_)
+		case "ja":
+			return time_ + "に上限到達の見込み"
+		case "zh-Hans":
+			return "预计 " + time_ + " 用完"
+		}
+	}
+}
+
+// UsageMayHaveRunOut says "May have run out"
+// in the language the app shows under cx.
+func UsageMayHaveRunOut(cx *core.Scope) string { return For(cx).UsageMayHaveRunOut() }
+
+// UsageMayHaveRunOut is the package's UsageMayHaveRunOut in the language of msgs.
+func (msgs Messages) UsageMayHaveRunOut() string { return msgs.text(textUsageMayHaveRunOut) }
+
+// UsageLimitReached says "Limit reached"
+// in the language the app shows under cx.
+func UsageLimitReached(cx *core.Scope) string { return For(cx).UsageLimitReached() }
+
+// UsageLimitReached is the package's UsageLimitReached in the language of msgs.
+func (msgs Messages) UsageLimitReached() string { return msgs.text(textUsageLimitReached) }
+
+// UsageDurationDaysHours says "{days}d {hours}h"
+// in the language the app shows under cx.
+func UsageDurationDaysHours(cx *core.Scope, days string, hours string) string {
+	return For(cx).UsageDurationDaysHours(days, hours)
+}
+
+// UsageDurationDaysHours is the package's UsageDurationDaysHours in the language of msgs.
+func (msgs Messages) UsageDurationDaysHours(days string, hours string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UsageDurationDaysHours(days, hours))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].UsageDurationDaysHours; f != nil {
+			return f(days, hours)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(days) + "d " + msgs.arg(hours) + "h"
+		case "ja":
+			return days + "日" + hours + "時間"
+		case "zh-Hans":
+			return days + "天" + hours + "小时"
+		}
+	}
+}
+
+// UsageDurationHoursMinutes says "{hours}h {minutes}m"
+// in the language the app shows under cx.
+func UsageDurationHoursMinutes(cx *core.Scope, hours string, minutes string) string {
+	return For(cx).UsageDurationHoursMinutes(hours, minutes)
+}
+
+// UsageDurationHoursMinutes is the package's UsageDurationHoursMinutes in the language of msgs.
+func (msgs Messages) UsageDurationHoursMinutes(hours string, minutes string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UsageDurationHoursMinutes(hours, minutes))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].UsageDurationHoursMinutes; f != nil {
+			return f(hours, minutes)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(hours) + "h " + msgs.arg(minutes) + "m"
+		case "ja":
+			return hours + "時間" + minutes + "分"
+		case "zh-Hans":
+			return hours + "小时" + minutes + "分钟"
+		}
+	}
+}
+
+// UsageDurationMinutes says "{minutes}m"
+// in the language the app shows under cx.
+func UsageDurationMinutes(cx *core.Scope, minutes string) string {
+	return For(cx).UsageDurationMinutes(minutes)
+}
+
+// UsageDurationMinutes is the package's UsageDurationMinutes in the language of msgs.
+func (msgs Messages) UsageDurationMinutes(minutes string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UsageDurationMinutes(minutes))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].UsageDurationMinutes; f != nil {
+			return f(minutes)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(minutes) + "m"
+		case "ja":
+			return minutes + "分"
+		case "zh-Hans":
+			return minutes + "分钟"
+		}
+	}
+}
+
+// UsagePinWindow says "Pin {window} to the sidebar"
+// in the language the app shows under cx.
+func UsagePinWindow(cx *core.Scope, window string) string { return For(cx).UsagePinWindow(window) }
+
+// UsagePinWindow is the package's UsagePinWindow in the language of msgs.
+func (msgs Messages) UsagePinWindow(window string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UsagePinWindow(window))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].UsagePinWindow; f != nil {
+			return f(window)
+		}
+		switch lang {
+		case "", "en":
+			return "Pin " + msgs.arg(window) + " to the sidebar"
+		case "ja":
+			return window + "をサイドバーに固定"
+		case "zh-Hans":
+			return "将" + window + "固定到侧边栏"
+		}
+	}
+}
+
+// UsageUnpinWindow says "Unpin {window} from the sidebar"
+// in the language the app shows under cx.
+func UsageUnpinWindow(cx *core.Scope, window string) string { return For(cx).UsageUnpinWindow(window) }
+
+// UsageUnpinWindow is the package's UsageUnpinWindow in the language of msgs.
+func (msgs Messages) UsageUnpinWindow(window string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UsageUnpinWindow(window))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].UsageUnpinWindow; f != nil {
+			return f(window)
+		}
+		switch lang {
+		case "", "en":
+			return "Unpin " + msgs.arg(window) + " from the sidebar"
+		case "ja":
+			return window + "のサイドバー固定を解除"
+		case "zh-Hans":
+			return "从侧边栏取消固定" + window
+		}
+	}
+}

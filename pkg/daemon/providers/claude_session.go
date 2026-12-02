@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm/kaji/pkg/daemon/usage"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -671,6 +672,11 @@ func (s *claudeSession) handle(ev map[string]any) {
 	}
 	typ, _ := ev["type"].(string)
 	switch typ {
+	case "rate_limit_event":
+		// Claude Code reports account utilization once per query after its first API response; it is the only usage a turn reports without spending the usage endpoint's rate limit.
+		if turn := s.currentTurn(); turn != nil {
+			observeUsage(turn.sink, usage.Observation{Provider: "claude", Windows: readClaudeRateLimitUsage(ev["rate_limit_info"])})
+		}
 	case "control_request":
 		go s.handleControlRequest(ev)
 	case "control_response":

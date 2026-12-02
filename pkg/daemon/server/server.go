@@ -225,6 +225,7 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.agents = am
 	d.initPluginRuntime()
+	d.wireLiveUsage()
 	d.workflows = workflows.NewEngine(st, am, func(run protocol.WorkflowRun) {
 		d.broadcastSessionEvent(protocol.MsgWorkflowUpdateEvent, run)
 	})

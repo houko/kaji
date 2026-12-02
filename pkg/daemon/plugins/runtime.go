@@ -13,6 +13,8 @@ import (
 type builtinProviderPlugin struct {
 	pluginID string
 	spec     providers.ACPProviderSpec
+	// newProvider builds a provider that does not speak ACP (Muse speaks its own MSP); nil means an ACP provider from spec.
+	newProvider func(conf protocol.ProviderUserConf) providers.Provider
 }
 
 var builtinProviderPlugins = []builtinProviderPlugin{
@@ -27,6 +29,7 @@ var builtinProviderPlugins = []builtinProviderPlugin{
 			DocsURL:     "https://antigravity.dev",
 			Source:      "plugin",
 			Models:      []protocol.AgentModelDefinition{{Provider: "antigravity", ID: "default", Label: "Antigravity Default", IsDefault: true, IsSelectable: true}},
+			ToolCall:    providers.AntigravityToolCall,
 		},
 	},
 	{
@@ -40,6 +43,7 @@ var builtinProviderPlugins = []builtinProviderPlugin{
 			Source:      "plugin",
 			Models:      []protocol.AgentModelDefinition{{Provider: "muse", ID: "default", Label: "Muse Default", IsDefault: true, IsSelectable: true}},
 		},
+		newProvider: func(conf protocol.ProviderUserConf) providers.Provider { return providers.NewMuseProvider(conf) },
 	},
 	{
 		pluginID: "fx-provider",
@@ -77,18 +81,20 @@ var builtinProviderPlugins = []builtinProviderPlugin{
 			Args:        []string{"acp"},
 			Source:      "plugin",
 			Models:      []protocol.AgentModelDefinition{{Provider: "hermes", ID: "default", Label: "Hermes Default", IsDefault: true, IsSelectable: true}},
+			ToolCall:    providers.HermesToolCall,
 		},
 	},
 	{
 		pluginID: "hoplite-provider",
 		spec: providers.ACPProviderSpec{
-			ID:          "hoplite",
-			Label:       "Hoplite",
-			Description: "Hoplite coding agent via ACP",
-			Command:     "hoplite",
-			Args:        []string{"acp"},
-			Source:      "plugin",
-			Models:      []protocol.AgentModelDefinition{{Provider: "hoplite", ID: "default", Label: "Hoplite Default", IsDefault: true, IsSelectable: true}},
+			ID:           "hoplite",
+			Label:        "Hoplite",
+			Description:  "Hoplite coding agent via ACP",
+			Command:      "hoplite",
+			Args:         []string{"acp"},
+			Source:       "plugin",
+			Models:       []protocol.AgentModelDefinition{{Provider: "hoplite", ID: "default", Label: "Hoplite Default", IsDefault: true, IsSelectable: true}},
+			Notification: providers.HopliteRunPhase,
 		},
 	},
 }
@@ -149,7 +155,9 @@ func (m *Manager) SyncProviders(reg *providers.Registry, cfg protocol.DaemonConf
 		enabled[p.ID] = p.Enabled
 	}
 	for _, bp := range builtinProviderPlugins {
-		if enabled[bp.pluginID] {
+		if enabled[bp.pluginID] && bp.newProvider != nil {
+			reg.Register(bp.newProvider(cfg.Providers[bp.spec.ID]))
+		} else if enabled[bp.pluginID] {
 			reg.Register(providers.NewACPProvider(bp.spec, cfg.Providers[bp.spec.ID]))
 		} else {
 			reg.Unregister(bp.spec.ID)

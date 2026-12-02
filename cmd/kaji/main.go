@@ -105,18 +105,27 @@ func dialClient(ctx context.Context, handlers client.EventHandlers) (*client.Cli
 func newDaemonCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "daemon", Short: "Manage the local Kaji daemon"}
 
-	var listen string
-	var desktopManaged bool
+	var listen, webUIDir string
+	var desktopManaged, webUI bool
 	runCmd := &cobra.Command{
 		Use:   "run",
 		Short: "Run the Kaji daemon in the foreground",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runDaemonForeground(listen, desktopManaged)
+			if listen == "" {
+				listen = os.Getenv("KAJI_LISTEN")
+			}
+			webHandler, err := resolveWebUI(webUI, webUIDir)
+			if err != nil {
+				return err
+			}
+			return runDaemonForeground(listen, desktopManaged, webHandler)
 		},
 	}
 	runCmd.Flags().StringVar(&listen, "listen", "", "Listen address (default 127.0.0.1:6767)")
 	runCmd.Flags().BoolVar(&desktopManaged, "desktop-managed", false, "Mark the daemon as launched and managed by the Kaji desktop app")
 	_ = runCmd.Flags().MarkHidden("desktop-managed")
+	runCmd.Flags().BoolVar(&webUI, "web-ui", false, "Serve the bundled web UI at the daemon's HTTP origin ($KAJI_WEB_UI_ENABLED)")
+	runCmd.Flags().StringVar(&webUIDir, "web-ui-dir", "", "Serve the web UI from this `nsgo build -target web` directory ($KAJI_WEB_UI_DIR)")
 
 	pairCmd := &cobra.Command{
 		Use:   "pair",

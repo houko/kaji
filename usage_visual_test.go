@@ -1,0 +1,132 @@
+//go:build !js
+
+package main
+
+import (
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shell"
+	"github.com/yldm/kaji/pkg/daemon/server"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// isolateUsageSources keeps the daemon's usage probes from reading the machine's real logins, so the views show only the demo snapshots the test sets.
+func isolateUsageSources(t *testing.T) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", home)
+	for _, k := range []string{"OPENAI_API_KEY", "CURSOR_ACCESS_TOKEN", "CURSOR_TOKEN", "KIMI_TOKEN", "KIMI_API_KEY", "OPENCODE_API_KEY", "OPENROUTER_API_KEY", "GROK_API_KEY", "XAI_API_KEY", "MINIMAX_API_KEY", "ZAI_API_KEY"} {
+		t.Setenv(k, "")
+	}
+}
+
+// demoUsageSnapshots are account usage snapshots with demo values only, timed relative to now.
+func demoUsageSnapshots(now time.Time) []protocol.UsageSnapshot {
+	iso := func(d time.Duration) string { return now.Add(d).UTC().Format(time.RFC3339) }
+	return []protocol.UsageSnapshot{
+		{
+			Provider: "claude", Label: "Claude Code", Status: "ok", Plan: "Max", UsedPercent: 62, ResetAt: iso(2 * time.Hour), FetchedAt: now,
+			Metrics: []protocol.UsageMetric{
+				{ID: "five_hour", Label: "5-hour window", ShortLabel: "5h", UsedPercent: 62, ResetAt: iso(2 * time.Hour), DurationSeconds: 5 * 3600, Summary: true},
+				{ID: "weekly", Label: "7-day window", ShortLabel: "wk", UsedPercent: 38, ResetAt: iso(4*24*time.Hour + 6*time.Hour), DurationSeconds: 7 * 86400, Summary: true},
+			},
+		},
+		{
+			Provider: "codex", Label: "OpenAI Codex", Status: "ok", Plan: "pro", UsedPercent: 18, ResetAt: iso(3*time.Hour + 40*time.Minute), FetchedAt: now,
+			Metrics: []protocol.UsageMetric{
+				{ID: "five_hour", Label: "5-hour", ShortLabel: "5h", UsedPercent: 18, ResetAt: iso(3*time.Hour + 40*time.Minute), DurationSeconds: 5 * 3600, Summary: true},
+				{ID: "weekly", Label: "Weekly", ShortLabel: "wk", UsedPercent: 71, ResetAt: iso(5 * 24 * time.Hour), DurationSeconds: 7 * 86400, Summary: true},
+				{ID: "credits", Label: "Credits balance", Used: 24.5, Unit: "credits"},
+			},
+		},
+		{
+			Provider: "demo", Label: "Demo (Local)", Status: "ok", Plan: "Local offline", UsedPercent: 46, ResetAt: iso(90 * time.Minute), FetchedAt: now,
+			Metrics: []protocol.UsageMetric{
+				{ID: "five_hour", Label: "5-hour window", ShortLabel: "5h", UsedPercent: 46, ResetAt: iso(90 * time.Minute), DurationSeconds: 5 * 3600},
+				{ID: "weekly", Label: "7-day window", ShortLabel: "wk", UsedPercent: 23, ResetAt: iso(3 * 24 * time.Hour), DurationSeconds: 7 * 86400},
+				{Label: "Sessions", Used: 1, Unit: "sessions"},
+			},
+		},
+	}
+}
+
+func TestKajiUsagePaceAndPinsVisualAcceptance(t *testing.T) {
+	isolateUsageSources(t)
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+
+	var st *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL()})
+		return shell.Root{App: st}
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
+
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+
+	// The first usage refresh lands with the probes' empty results; demo snapshots replace them.
+	app.Press("id:nav-usage")
+	app.WaitFor("id:usage-card-claude", 5*time.Second)
+	app.Post(func() { st.UsageSnapshots.Set(demoUsageSnapshots(st.Scope.Now())) })
+	app.WaitFor("id:usage-window-claude-five_hour", 3*time.Second)
+	app.WaitFor("id:sidebar-usage-summary", 3*time.Second)
+	// 62% of a 5h window after 3h projects about 103%, so the forecast raises the window to danger.
+	var pace state.UsagePace
+	app.Post(func() {
+		m := demoUsageSnapshots(st.Scope.Now())[0].Metrics[0]
+		pace = state.ComputeUsagePace(m, st.Scope.Now(), st.Scope.Now())
+	})
+	app.Settle()
+	if pace.Kind != state.UsagePaceRunsOut {
+		t.Fatalf("want a runs-out forecast for the demo 5h window, got %+v", pace)
+	}
+	app.Screenshot("after-usage-pace-pins")
+
+	// Unpinning Codex weekly takes it out of the sidebar summary and keeps the rest.
+	app.Press("id:usage-window-codex-weekly")
+	app.Settle()
+	var pinned []state.PinnedUsageWindow
+	app.Post(func() { pinned = st.PinnedUsage() })
+	app.Settle()
+	if len(pinned) != 3 {
+		t.Fatalf("want 3 pinned windows after unpinning codex weekly, got %+v", pinned)
+	}
+	for _, w := range pinned {
+		if w.Key == "codex/weekly" {
+			t.Fatal("codex weekly is still pinned")
+		}
+	}
+
+	// A live usage push replaces the provider's snapshot in place.
+	app.Post(func() {
+		next := demoUsageSnapshots(st.Scope.Now())[0]
+		next.Metrics[0].UsedPercent = 81
+		st.UpsertUsageSnapshot(next)
+	})
+	app.Settle()
+	app.Post(func() { pinned = st.PinnedUsage() })
+	app.Settle()
+	if len(pinned) == 0 || pinned[0].Key != "claude/five_hour" || pinned[0].Metric.UsedPercent != 81 {
+		t.Fatalf("the sidebar summary did not take the pushed snapshot: %+v", pinned)
+	}
+
+	// The context window details show the account usage of the agent's provider.
+	app.Post(func() {
+		st.ActiveNav.Set(state.NavWorkspace)
+		st.ContextWindowOpen.Set(true)
+	})
+	app.WaitFor("id:context-window-dialog", 3*time.Second)
+	app.WaitFor("id:context-account-usage", 3*time.Second)
+	app.WaitFor("id:usage-window-demo-five_hour", 3*time.Second)
+	app.Screenshot("after-context-account-usage")
+}

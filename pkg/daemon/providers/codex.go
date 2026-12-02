@@ -485,6 +485,10 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 					sink.OnTodos(todos)
 				}
 			}
+		case "account/rateLimits/updated":
+			if obs, ok := readCodexRateLimitUsage(params["rateLimits"]); ok {
+				observeUsage(sink, obs)
+			}
 		case "thread/tokenUsage/updated":
 			u := protocol.AgentUsage{}
 			if tu, ok := params["tokenUsage"].(map[string]any); ok {

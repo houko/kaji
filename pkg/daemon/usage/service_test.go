@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -28,7 +29,7 @@ func TestUsageCollectorsRealHTTPParsing(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"plan_type": "pro",
 			"rate_limit": map[string]any{
-				"primary_window":   map[string]any{"used_percent": 31.0, "reset_at": 1800000000},
+				"primary_window":   map[string]any{"used_percent": 31.0, "reset_at": 1800000000, "limit_window_seconds": 18000},
 				"secondary_window": map[string]any{"used_percent": 12.0, "reset_at": 1800500000},
 			},
 			"credits": map[string]any{"balance": 24.5},
@@ -106,9 +107,17 @@ func TestUsageCollectorsRealHTTPParsing(t *testing.T) {
 		ZAI:        srv.URL + "/zai",
 	}
 
+	// Muse and Antigravity start local CLIs; they are covered by muse_test.go.
+	svc.SetPluginFilter(func(pluginID string) bool { return strings.HasSuffix(pluginID, "-usage-source") })
 	snaps := svc.Snapshot(context.Background(), true)
 	byID := make(map[string]float64)
 	for _, s := range snaps {
+		if s.Provider == "codex" && (len(s.Metrics) < 2 || s.Metrics[0].ID != "five_hour" || s.Metrics[0].DurationSeconds != 18000 || s.Metrics[1].ID != "unknown_secondary") {
+			t.Errorf("codex windows must be named by their reported length: %+v", s.Metrics)
+		}
+		if s.Provider == "claude" && (len(s.Metrics) != 2 || s.Metrics[0].ID != "five_hour" || s.Metrics[1].ID != "weekly") {
+			t.Errorf("claude windows must carry merge ids: %+v", s.Metrics)
+		}
 		if s.Status != "ok" {
 			t.Errorf("provider %s expected status ok, got %s (%s)", s.Provider, s.Status, s.Error)
 		}

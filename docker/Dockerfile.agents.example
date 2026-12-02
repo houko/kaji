@@ -1,0 +1,18 @@
+# Example child image that adds agent CLIs to the Kaji image.
+#
+#   docker build -f docker/Dockerfile -t kaji .
+#   docker build -f docker/Dockerfile.agents.example -t kaji-with-agents .
+#
+# Then set `image: kaji-with-agents` in docker-compose.yml. Log agents in once inside the container, for example `docker exec -it --user kaji kaji claude`; their credentials persist in /home/kaji.
+
+FROM kaji:latest
+
+USER root
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends nodejs npm; \
+    rm -rf /var/lib/apt/lists/*; \
+    npm install -g @anthropic-ai/claude-code @openai/codex opencode-ai; \
+    npm cache clean --force
+
+# Leave the image user as root: the entrypoint prepares mounted volumes, then drops the daemon and the agents it launches to the non-root `kaji` user.

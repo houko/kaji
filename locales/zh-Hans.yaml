@@ -1622,3 +1622,23 @@ toolGroupAnd:
   message: 并
 turnSummaryDetails:
   message: 查看轮次详情
+usageResetsIn:
+  message: "{duration}后重置"
+usageResettingNow:
+  message: 即将重置
+usageRunsOutAt:
+  message: "预计 {time} 用完"
+usageMayHaveRunOut:
+  message: 可能已用完
+usageLimitReached:
+  message: 已达上限
+usageDurationDaysHours:
+  message: "{days}天{hours}小时"
+usageDurationHoursMinutes:
+  message: "{hours}小时{minutes}分钟"
+usageDurationMinutes:
+  message: "{minutes}分钟"
+usagePinWindow:
+  message: "将{window}固定到侧边栏"
+usageUnpinWindow:
+  message: "从侧边栏取消固定{window}"

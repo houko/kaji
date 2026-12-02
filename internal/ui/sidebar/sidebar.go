@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/theme"
+	"github.com/yldm/kaji/internal/ui/usageview"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -307,6 +308,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 					navItem(cx, app, state.NavSchedules, lucide.Clock, func() string { return locales.NavSchedules(cx) }, "nav-schedules", selectNav),
 					navItem(cx, app, state.NavWorkflows, lucide.Workflow, func() string { return locales.NavWorkflows(cx) }, "nav-workflows", selectNav),
 					navItem(cx, app, state.NavUsage, lucide.Gauge, func() string { return locales.NavUsage(cx) }, "nav-usage", selectNav),
+					usageview.SidebarSummary(cx, app, func() { selectNav(state.NavUsage) }),
 					navItem(cx, app, state.NavPlugins, lucide.Puzzle, func() string { return locales.NavPlugins(cx) }, "nav-plugins", selectNav),
 					navItem(cx, app, state.NavSettings, lucide.Settings, func() string { return locales.NavSettings(cx) }, "nav-settings", selectNav),
 				},
