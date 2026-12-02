@@ -431,7 +431,7 @@ usageNoSources:
 workflowsTitle:
   message: Workflows Studio
 workflowsSubtitle:
-  message: Author and run declarative YAML multi-step pipelines (agent, shell, condition, parallel, delay, gate, cron).
+  message: Author and run YAML workflows, as step lists or state machines with transitions, loops, approval gates, cron and hook triggers.
 workflowsSaved:
   message: Saved Workflows
 workflowsEmpty:
@@ -780,3 +780,31 @@ gitIssueStartWorktree:
   message: Start Worktree
 gitChecksSendAgent:
   message: Send Failing Checks to Agent
+workflowsNewMachineSample:
+  message: State Machine Sample
+workflowsStatesCount:
+  message: "{count, plural, one {# state} other {# states}}"
+workflowsGateNote:
+  message: Note
+skillsBundleTitle:
+  message: Orchestration Skills
+skillsBundleNotInstalled:
+  message: Not installed
+skillsBundleUpToDate:
+  message: Up to date
+skillsBundleDrift:
+  message: Update available
+skillsBundleInstall:
+  message: Install
+skillsBundleUpdate:
+  message: Update
+skillsBundleUninstall:
+  message: Uninstall
+skillsBundleConfirmRemove:
+  message: "Remove {skills} from agent skill folders?"
+skillsBundleRemove:
+  message: Remove
+skillsBundleKeep:
+  message: Keep
+skillsBundleFolders:
+  message: "Installed into {folders}"

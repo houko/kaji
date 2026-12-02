@@ -429,7 +429,7 @@ usageNoSources:
 workflowsTitle:
   message: ワークフロースタジオ
 workflowsSubtitle:
-  message: 宣言的 YAML パイプライン（agent・shell・condition・parallel・delay・gate 承認・cron）を作成・実行します。
+  message: YAML ワークフローを作成・実行します。ステップ列のほか、遷移・ループ・承認ゲート・cron／フックトリガーを持つステートマシンにも対応します。
 workflowsSaved:
   message: 保存済みワークフロー
 workflowsEmpty:
@@ -778,3 +778,31 @@ gitIssueStartWorktree:
   message: Worktree 作成
 gitChecksSendAgent:
   message: 失敗チェックをエージェントに送信
+workflowsNewMachineSample:
+  message: ステートマシンのサンプル
+workflowsStatesCount:
+  message: "{count} 状態"
+workflowsGateNote:
+  message: メモ
+skillsBundleTitle:
+  message: オーケストレーションスキル
+skillsBundleNotInstalled:
+  message: 未インストール
+skillsBundleUpToDate:
+  message: 最新
+skillsBundleDrift:
+  message: 更新あり
+skillsBundleInstall:
+  message: インストール
+skillsBundleUpdate:
+  message: 更新
+skillsBundleUninstall:
+  message: アンインストール
+skillsBundleConfirmRemove:
+  message: "{skills} をエージェントのスキルフォルダから削除しますか？"
+skillsBundleRemove:
+  message: 削除
+skillsBundleKeep:
+  message: 残す
+skillsBundleFolders:
+  message: "インストール先：{folders}"

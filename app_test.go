@@ -5,7 +5,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -509,26 +508,43 @@ func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:workflow-yaml-editor", 3*time.Second)
 	app.Press("id:workflow-save-btn")
 	app.WaitFor("text:3 steps", 5*time.Second)
-	app.Press("id:" + workflowRunButtonID(t, app))
+
+	// A state-machine workflow: its run stops at a gate with labeled choices, a summary, and a note.
+	app.Press("id:workflow-machine-sample-btn")
+	app.WaitFor("id:workflow-yaml-editor", 3*time.Second)
+	app.Press("id:workflow-save-btn")
+	app.WaitFor("text:2 states", 5*time.Second)
+	app.Press("id:wf-run-release-review")
 	app.WaitFor("id:workflow-gate-card", 5*time.Second)
-	app.Screenshot("before-workflows")
+	app.WaitFor("text:Tests: 128 passed", 5*time.Second)
+	app.WaitFor("text:Request changes", 3*time.Second)
+	app.Screenshot("after-workflows")
+	app.Type("id:wf-gate-note", "Looks good")
+	app.Press("id:wf-gate-choice-ship")
+	app.WaitFor("text:Released 1.4.0", 5*time.Second)
+	app.Screenshot("after-workflows-done")
 
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	app.Press("id:settings-nav-profiles")
-	app.WaitFor("text:Discovered Skills", 3*time.Second)
-	app.ScrollIntoView("text:Discovered Skills")
-	app.Screenshot("before-settings-skills")
-}
+	app.WaitFor("id:settings-bundled-skills", 3*time.Second)
+	app.ScrollIntoView("id:settings-bundled-skills")
+	app.WaitFor("text:Not installed", 5*time.Second)
+	app.WaitFor("id:skills-bundle-toggle-kaji-handoff", 3*time.Second)
+	app.Screenshot("after-settings-skills")
 
-// workflowRunButtonID returns the test ID of the first saved workflow's Run button, whose suffix is the daemon-generated workflow ID.
-func workflowRunButtonID(t *testing.T, app *nsgotest.App) string {
-	t.Helper()
-	for _, v := range app.Query("role:button") {
-		if strings.HasPrefix(v.Props.TestID, "wf-run-") {
-			return v.Props.TestID
-		}
+	app.Press("id:skills-bundle-install")
+	app.WaitFor("text:Up to date", 5*time.Second)
+	if _, err := os.Stat(filepath.Join(os.Getenv("HOME"), ".claude", "skills", "kaji-handoff", "SKILL.md")); err != nil {
+		t.Fatalf("bundled skill not installed: %v", err)
 	}
-	t.Fatal("no workflow run button found")
-	return ""
+	app.Press("id:skills-bundle-toggle-kaji-plugin")
+	app.WaitFor("id:skills-bundle-confirm", 5*time.Second)
+	app.ScrollIntoView("id:settings-bundled-skills")
+	app.Screenshot("after-settings-skills-confirm")
+	app.Press("id:skills-bundle-confirm-remove")
+	app.WaitForGone("id:skills-bundle-confirm", 5*time.Second)
+	if _, err := os.Stat(filepath.Join(os.Getenv("HOME"), ".claude", "skills", "kaji-plugin")); !os.IsNotExist(err) {
+		t.Fatalf("deselected skill still installed: %v", err)
+	}
 }
