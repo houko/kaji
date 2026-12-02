@@ -750,7 +750,7 @@ func groupMenu(cx *core.Scope, app *state.AppState, open *core.Signal[bool]) cor
 		LabelFunc:    func() string { return locales.ShellGroupSidebar(cx) },
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
-		// The menu owns the trigger's press, so the face is a plain view: an IconButton here would take the press with no handler.
+		// The menu owns the trigger's press, so the face is a plain view: an IconButton here would take the press with no handler (https://github.com/nsgo-dev/nsgo/issues/2978).
 		Face: core.View{
 			Style: core.Style{Width: core.Pt(28), Height: core.Pt(28), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 8},
 			StyleFunc: func() core.Style {

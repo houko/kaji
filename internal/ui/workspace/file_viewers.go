@@ -66,7 +66,7 @@ func editorViewerToggle(cx *core.Scope, app *state.AppState) core.Node {
 				}
 			}
 			colors := ui.ColorsOf(cx)
-			// ui.IconButton documents a fill while Selected but draws none (nsgo ui/iconbutton.go:13 vs :65), so the active viewer is tinted with the accent instead.
+			// ui.IconButton documents a fill while Selected but draws none (nsgo ui/iconbutton.go:13 vs :65), so the active viewer is tinted with the accent instead. See https://github.com/nsgo-dev/nsgo/issues/2976.
 			tint := func(v string) func() core.Color {
 				return func() core.Color {
 					if viewer() == v {

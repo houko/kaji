@@ -102,7 +102,7 @@ func mostRecentlyActive(states []clientPresence) int {
 	return best
 }
 
-// withInAppFallback hands a push that would reach no device to the most recently active client instead. Paseo leaves the notification to push when nobody is present, which relies on its desktop app reading the system's idle time; NSGo has no such API, so a Kaji desktop user working in another app looks absent, and many setups register no push device at all. Without this they would never hear about the agent.
+// withInAppFallback hands a push that would reach no device to the most recently active client instead. Paseo leaves the notification to push when nobody is present, which relies on its desktop app reading the system's idle time; NSGo has no such API, so a Kaji desktop user working in another app looks absent, and many setups register no push device at all. Without this they would never hear about the agent. See https://github.com/nsgo-dev/nsgo/issues/2977.
 func withInAppFallback(plan notificationPlan, states []clientPresence, hasPushTarget func() bool) notificationPlan {
 	if !plan.shouldPush || hasPushTarget() {
 		return plan

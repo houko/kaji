@@ -212,7 +212,7 @@ func (s *AppState) initAttention(cx *core.Scope) {
 	}()
 }
 
-// RecordUserActivity notes that the user just interacted with the app, so notifications go to this device rather than to a phone.
+// RecordUserActivity notes that the user just interacted with the app, so notifications go to this device rather than to a phone. NSGo has no system idle-time API, so only input inside the app counts (https://github.com/nsgo-dev/nsgo/issues/2977).
 func (s *AppState) RecordUserActivity() {
 	if s.presence != nil && s.presence.recordActivity(time.Now()) {
 		s.sendHeartbeat()

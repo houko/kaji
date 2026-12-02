@@ -58,7 +58,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 		}
 		return app.TimelineView(agID)
 	}, nil)
-	// rowRefs locate rendered rows so loading older history or jumping to a prompt can reveal one.
+	// rowRefs locate rendered rows so loading older history or jumping to a prompt can reveal one. chat.Conversation has no start-of-transcript callback or prepend anchor (https://github.com/nsgo-dev/nsgo/issues/2973).
 	rowRefs := make(map[int64]*core.Ref)
 	cx.Effect(func() {
 		v := timelineView.Get()
@@ -82,6 +82,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 		ag := app.SelectedAgent()
 		return ag != nil && (ag.Status == protocol.AgentStatusRunning || ag.Status == protocol.AgentStatusInitializing)
 	}
+	// Search().Open/Close skip the focus return that Mod+F gets; ConversationState does not export it (https://github.com/nsgo-dev/nsgo/issues/2974).
 	toggleFind := func() {
 		if convState.SearchOpen() {
 			convState.Search().Close()
@@ -734,7 +735,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 					},
 					core.View{
 						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760)},
-						// chat.Composer reports neither its focus nor its arrow keys, so the wrapper follows the focus inside it and binds Up/Down only while it holds the focus over an empty or recalled draft.
+						// chat.Composer reports neither its focus nor its arrow keys, so the wrapper follows the focus inside it and binds Up/Down only while it holds the focus over an empty or recalled draft. See https://github.com/nsgo-dev/nsgo/issues/2971.
 						OnFocusIn:  func() { composerFocused.Set(true) },
 						OnFocusOut: func() { composerFocused.Set(false) },
 						Children: []core.Node{
@@ -1635,7 +1636,7 @@ func nonEmpty(vals ...string) string {
 	return ""
 }
 
-// composerForgeMenu lists the workspace forge's open issues and change requests and attaches the chosen one to the prompt (Paseo's composer "Issues and PRs" context picker).
+// composerForgeMenu lists the workspace forge's open issues and change requests and attaches the chosen one to the prompt (Paseo's composer "Issues and PRs" context picker). It is a separate menu because chat.Composer Suggest rows can only insert text (https://github.com/nsgo-dev/nsgo/issues/2972).
 func composerForgeMenu(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	open := core.NewSignal(cx, false)

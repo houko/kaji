@@ -117,6 +117,7 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 					return ui.FormRow{
 						TitleFunc:  func() string { return locales.MetadataModel(cx) },
 						DetailFunc: func() string { return locales.MetadataModelHint(cx) },
+						// ui.Select has no PlaceholderFunc, so this placeholder keeps the language it was built in (https://github.com/nsgo-dev/nsgo/issues/2980).
 						Control: ui.Select[string]{
 							TestID:      "settings-metadata-model",
 							LabelFunc:   func() string { return locales.MetadataModel(cx) },

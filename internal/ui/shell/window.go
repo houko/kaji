@@ -89,7 +89,7 @@ func selectInitialWorkspace(cx *core.Scope, app *state.AppState, wsID string) {
 	})
 }
 
-// restoreWindowState puts the main window back where it was at the last quit, clamped to the displays connected now, and keeps the frame up to date (Paseo desktop settings/window-state.ts). nsgo.Run cannot read the app's storage before it opens the window, so the window opens at its default frame and moves once the scope can read the saved one.
+// restoreWindowState puts the main window back where it was at the last quit, clamped to the displays connected now, and keeps the frame up to date (Paseo desktop settings/window-state.ts). nsgo.Run cannot read the app's storage before it opens the window, so the window opens at its default frame and moves once the scope can read the saved one. See https://github.com/nsgo-dev/nsgo/issues/2981.
 func restoreWindowState(cx *core.Scope, app *state.AppState) {
 	if !desktop.IsAvailable(cx) {
 		return

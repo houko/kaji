@@ -502,7 +502,7 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 				}
 			},
 		}
-		// Rows go through a keyed core.Each so FormSection gives each visible row its own hairline: a core.Show child that renders nothing would still get one.
+		// Rows go through a keyed core.Each so FormSection gives each visible row its own hairline: a core.Show child that renders nothing would still get one. See https://github.com/nsgo-dev/nsgo/issues/2975.
 		visibleRows := func() []string {
 			keys := []string{"name", "target"}
 			if !isNewAgent() {
