@@ -69,7 +69,7 @@ func newRootCmd() *cobra.Command {
 		newProviderCmd(),
 		newPermitCmd(),
 		newPluginCmd(),
-		newFileCmd(),
+		newCreationCmd(),
 	)
 	registerExtendedCommands(root)
 	root.AddCommand(newRootDaemonAliases()...)
@@ -162,6 +162,148 @@ func newDaemonCmd() *cobra.Command {
 
 	cmd.AddCommand(runCmd, newDaemonStatusCmd(), pairCmd, setPassCmd)
 	cmd.AddCommand(newDaemonLifecycleCmds()...)
+	return cmd
+}
+
+func newRunCmd() *cobra.Command {
+	var provider, model, mode, cwd, worktree, idempotencyKey string
+	var wait bool
+	cmd := &cobra.Command{
+		Use:   "run <prompt>",
+		Short: "Create and run an agent on a workspace or new worktree",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			prompt := strings.Join(args, " ")
+			if cwd == "" {
+				cwd, _ = os.Getwd()
+			}
+			if strings.Contains(provider, "/") && model == "" {
+				parts := strings.SplitN(provider, "/", 2)
+				provider, model = parts[0], parts[1]
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{
+				OnStreamEvent: func(ev protocol.AgentStreamEvent) {
+					if wait && !flagJSONOut && ev.Delta != "" {
+						fmt.Print(ev.Delta)
+					}
+				},
+				OnCreationUpdate: func(snap protocol.CreationSnapshot) {
+					if !flagJSONOut {
+						printCreationProgress(snap)
+					}
+				},
+			})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+
+			wsResp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+				Cwd:            cwd,
+				CreateWorktree: worktree != "",
+				BranchName:     worktree,
+				InitialAgent: &protocol.AgentConfig{
+					Provider: provider,
+					Model:    model,
+					Mode:     mode,
+				},
+				InitialPrompt:  prompt,
+				IdempotencyKey: idempotencyKey,
+				Subscribe:      idempotencyKey != "",
+			})
+			if err != nil {
+				return err
+			}
+			if wait && wsResp.Agent != nil {
+				res, err := cl.WaitForFinish(ctx, wsResp.Agent.ID, 300000)
+				if err != nil {
+					return err
+				}
+				printOutput(res, func() {
+					fmt.Printf("\n[%s] finished (%s)\n", res.Agent.ID, res.Agent.Status)
+				})
+				return nil
+			}
+			printOutput(wsResp, func() {
+				if wsResp.Agent != nil {
+					fmt.Printf("Started agent %s in workspace %s (%s)\n", wsResp.Agent.ID, wsResp.Workspace.ID, wsResp.Workspace.Cwd)
+				}
+			})
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&provider, "provider", "demo", "Provider or provider/model (e.g. claude/claude-sonnet-4-6, codex, demo)")
+	cmd.Flags().StringVar(&model, "model", "", "Model ID")
+	cmd.Flags().StringVar(&mode, "mode", "default", "Execution mode (default, plan, full-access)")
+	cmd.Flags().StringVar(&cwd, "cwd", "", "Working directory")
+	cmd.Flags().StringVar(&worktree, "worktree", "", "Create a git worktree on this branch")
+	cmd.Flags().BoolVar(&wait, "wait", false, "Stream output and wait for turn completion")
+	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "Make the run safe to retry: rerunning with the same key returns the first result instead of creating again")
+	return cmd
+}
+
+func newListAgentsCmd(name string) *cobra.Command {
+	var all bool
+	cmd := &cobra.Command{
+		Use:   name,
+		Short: "List managed coding agents",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			list, err := cl.ListAgents(ctx, "", all)
+			if err != nil {
+				return err
+			}
+			printOutput(list, func() {
+				if len(list) == 0 {
+					fmt.Println("No agents found.")
+					return
+				}
+				for _, a := range list {
+					fmt.Printf("%-12s %-10s %-10s %s\n", a.ID, a.Status, a.Provider, a.Title)
+				}
+			})
+			return nil
+		},
+	}
+	cmd.Flags().BoolVarP(&all, "all", "a", false, "Include archived agents")
+	return cmd
+}
+
+func newSendCmd() *cobra.Command {
+	var messageID string
+	cmd := &cobra.Command{
+		Use:   "send <agent-id> <message>",
+		Short: "Send a follow-up prompt to an agent",
+		Args:  cobra.MinimumNArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			ag, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{
+				AgentID:         args[0],
+				Text:            strings.Join(args[1:], " "),
+				ClientMessageID: messageID,
+			})
+			if err != nil {
+				return err
+			}
+			printOutput(ag, func() { fmt.Printf("Sent to %s (%s)\n", ag.ID, ag.Status) })
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&messageID, "message-id", "", "Client message ID; resending with the same ID delivers the message only once")
 	return cmd
 }
 

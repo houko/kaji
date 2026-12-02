@@ -226,15 +226,15 @@ type CreateWorkspaceRequest struct {
 	InitialAgent   *AgentConfig `json:"initialAgent,omitempty"`
 	InitialPrompt  string       `json:"initialPrompt,omitempty"`
 	IdempotencyKey string       `json:"idempotencyKey,omitempty"`
-	// PRNumber checks out the head of this pull request into the new worktree (requires CreateWorktree).
-	PRNumber int `json:"prNumber,omitempty"`
-	// WorktreeSlug overrides the managed worktree directory slug (requires CreateWorktree).
-	WorktreeSlug string `json:"worktreeSlug,omitempty"`
+	// Subscribe streams workspace.create.update events to the caller while a keyed creation runs.
+	Subscribe bool `json:"subscribe,omitempty"`
 }
 
 type CreateWorkspaceResponse struct {
 	Workspace Workspace      `json:"workspace"`
 	Agent     *AgentSnapshot `json:"agent,omitempty"`
+	// Creation is set when the request carried an idempotencyKey.
+	Creation *CreationSnapshot `json:"creation,omitempty"`
 }
 
 type CreateAgentRequest struct {
@@ -245,10 +245,10 @@ type CreateAgentRequest struct {
 	Attachments    []AgentAttachment       `json:"attachments,omitempty"`
 	ResumeFrom     *AgentPersistenceHandle `json:"resumeFrom,omitempty"`
 	IdempotencyKey string                  `json:"idempotencyKey,omitempty"`
-	// CallerAgentID names the agent creating this one; it becomes the parent and lends its workspace when none is given.
-	CallerAgentID string `json:"callerAgentId,omitempty"`
-	// NotifyOnFinish tells the caller agent when the new agent finishes, errors, needs permission or is closed.
-	NotifyOnFinish bool `json:"notifyOnFinish,omitempty"`
+	// AgentID lets the caller choose the new agent's ID; the daemon rejects one already in use.
+	AgentID string `json:"agentId,omitempty"`
+	// Subscribe streams agent.create.update events to the caller while a keyed creation runs.
+	Subscribe bool `json:"subscribe,omitempty"`
 }
 
 type SendAgentMessageRequest struct {

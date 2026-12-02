@@ -93,6 +93,9 @@ type Daemon struct {
 
 	diffSubs checkoutDiffSubs
 
+	creationOnce sync.Once
+	creation     *creationService
+
 	httpServer *http.Server
 	listener   net.Listener
 	listenAddr string
@@ -916,6 +919,11 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.sendSessionReply(client, protocol.MsgCreateWorkspaceResp, sm.RequestID, nil, err)
 			return
 		}
+		if strings.TrimSpace(req.IdempotencyKey) != "" {
+			resp, err := d.createWorkspaceKeyed(ctx, client, req)
+			d.sendSessionReply(client, protocol.MsgCreateWorkspaceResp, sm.RequestID, resp, err)
+			return
+		}
 		resp, err := d.createWorkspace(ctx, req)
 		d.sendSessionReply(client, protocol.MsgCreateWorkspaceResp, sm.RequestID, resp, err)
 
@@ -1069,6 +1077,11 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 				req.Cwd = ws.Cwd
 			}
 		}
+		if strings.TrimSpace(req.IdempotencyKey) != "" {
+			ag, err := d.createAgentKeyed(ctx, client, req)
+			d.sendSessionReply(client, protocol.MsgCreateAgentResp, sm.RequestID, ag, err)
+			return
+		}
 		ag, err := d.agents.Create(req)
 		d.sendSessionReply(client, protocol.MsgCreateAgentResp, sm.RequestID, ag, err)
 
@@ -1080,6 +1093,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		ag, err := d.agents.SendMessage(req)
 		d.sendSessionReply(client, protocol.MsgSendAgentMsgResp, sm.RequestID, ag, err)
+
+	case protocol.MsgCreationSubscribeReq:
+		d.handleCreationSubscribe(ctx, client, sm)
 
 	case protocol.MsgAbortAgentReq:
 		var req struct {
@@ -1677,6 +1693,31 @@ func (d *Daemon) createProject(ctx context.Context, req protocol.CreateProjectRe
 }
 
 func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
+	savedWS, err := d.provisionWorkspace(ctx, req, "")
+	if err != nil {
+		return protocol.CreateWorkspaceResponse{}, err
+	}
+	resp := protocol.CreateWorkspaceResponse{Workspace: savedWS}
+	if req.InitialAgent != nil || strings.TrimSpace(req.InitialPrompt) != "" {
+		cfg := protocol.AgentConfig{Provider: "demo"}
+		if req.InitialAgent != nil {
+			cfg = *req.InitialAgent
+		}
+		ag, err := d.agents.Create(protocol.CreateAgentRequest{
+			WorkspaceID: savedWS.ID,
+			Cwd:         savedWS.Cwd,
+			Config:      cfg,
+			Prompt:      req.InitialPrompt,
+		})
+		if err == nil {
+			resp.Agent = &ag
+		}
+	}
+	return resp, nil
+}
+
+// provisionWorkspace resolves the project, optionally creates a worktree, and saves the workspace under wsID (generated when empty). Errors raised before any side effect are wrapped in creationRejectedError.
+func (d *Daemon) provisionWorkspace(ctx context.Context, req protocol.CreateWorkspaceRequest, wsID string) (protocol.Workspace, error) {
 	var proj *protocol.Project
 	if req.ProjectID != "" {
 		if p, ok, _ := d.store.GetProject(req.ProjectID); ok {
@@ -1688,11 +1729,11 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 		cwd = proj.Path
 	}
 	if cwd == "" {
-		return protocol.CreateWorkspaceResponse{}, errors.New("workspace requires cwd or projectId")
+		return protocol.Workspace{}, creationRejectedError{errors.New("workspace requires cwd or projectId")}
 	}
 	absCwd, err := filepath.Abs(cwd)
 	if err != nil {
-		return protocol.CreateWorkspaceResponse{}, err
+		return protocol.Workspace{}, creationRejectedError{err}
 	}
 	if proj == nil {
 		if p, err := d.createProject(ctx, protocol.CreateProjectRequest{Path: absCwd}); err == nil {
@@ -1728,7 +1769,7 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 		}
 		wtDir, err := d.git.CreateWorktree(ctx, proj.Path, branch, baseBranch, targetDir)
 		if err != nil {
-			return protocol.CreateWorkspaceResponse{}, err
+			return protocol.Workspace{}, err
 		}
 		absCwd, branch, baseBranch, untrusted = wt.Path, wt.Branch, wt.BaseBranch, wt.UntrustedSource
 		kind = protocol.WorkspaceKindWorktree
@@ -1748,8 +1789,11 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 			title = filepath.Base(absCwd)
 		}
 	}
+	if wsID == "" {
+		wsID = "ws-" + uuid.NewString()[:8]
+	}
 	ws := protocol.Workspace{
-		ID:             "ws-" + uuid.NewString()[:8],
+		ID:             wsID,
 		Title:          title,
 		Cwd:            absCwd,
 		Kind:           kind,
@@ -1766,35 +1810,10 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 	}
 	savedWS, err := d.store.SaveWorkspace(ws)
 	if err != nil {
-		return protocol.CreateWorkspaceResponse{}, err
+		return protocol.Workspace{}, err
 	}
 	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, savedWS)
-
-	resp := protocol.CreateWorkspaceResponse{Workspace: savedWS}
-	if req.InitialAgent != nil || strings.TrimSpace(req.InitialPrompt) != "" {
-		cfg := protocol.AgentConfig{Provider: "demo"}
-		if req.InitialAgent != nil {
-			cfg = *req.InitialAgent
-		}
-		autoName := workspaceAutoName{workspaceID: savedWS.ID, prompt: req.InitialPrompt, selection: &metadata.Candidate{Provider: cfg.Provider, Model: cfg.Model, ThinkingOptionID: cfg.ThinkingOption}}
-		if strings.TrimSpace(req.Title) == "" {
-			autoName.placeholderTitle = savedWS.Title
-		}
-		if kind == protocol.WorkspaceKindWorktree && req.BranchName == "" {
-			autoName.placeholderBranch = branch
-		}
-		d.scheduleWorkspaceAutoName(autoName)
-		ag, err := d.agents.Create(protocol.CreateAgentRequest{
-			WorkspaceID: savedWS.ID,
-			Cwd:         savedWS.Cwd,
-			Config:      cfg,
-			Prompt:      req.InitialPrompt,
-		})
-		if err == nil {
-			resp.Agent = &ag
-		}
-	}
-	return resp, nil
+	return savedWS, nil
 }
 
 func nonEmptyStr(vals ...string) string {

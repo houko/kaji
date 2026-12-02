@@ -210,6 +210,9 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 	providerVal := core.NewSignal(cx, "demo")
 
 	submit := func() {
+		if app.WorkspaceCreation.GetUntracked() != nil {
+			return
+		}
 		cwd := strings.TrimSpace(pathVal.GetUntracked())
 		if cwd == "" {
 			app.NotifyError("Enter a directory path")
@@ -354,12 +357,29 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 				OnPress:  func() { app.NewWorkspaceOpen.Set(false) },
 			},
 			ui.Button{
-				TestID:   "new-ws-submit",
-				TextFunc: func() string { return locales.ActionCreate(cx) },
-				Variant:  ui.ButtonPrimary,
-				OnPress:  submit,
+				TestID:        "new-ws-submit",
+				TextFunc:      func() string { return locales.ActionCreate(cx) },
+				Variant:       ui.ButtonPrimary,
+				Busy:          app.CreatingWorkspace,
+				BusyLabelFunc: func() string { return workspaceCreationLabel(cx, app.WorkspaceCreation.Get()) },
+				OnPress:       submit,
 			},
 		},
+	}
+}
+
+// workspaceCreationLabel names the step a keyed workspace creation is running.
+func workspaceCreationLabel(cx *core.Scope, snap *protocol.CreationSnapshot) string {
+	if snap == nil || snap.AgentID == "" {
+		return locales.CreatingWorkspace(cx)
+	}
+	switch snap.Phase {
+	case protocol.CreationWorkspaceReady:
+		return locales.StartingAgent(cx)
+	case protocol.CreationAgentReady, protocol.CreationPromptStarted, protocol.CreationCompleted:
+		return locales.SendingPrompt(cx)
+	default:
+		return locales.CreatingWorkspace(cx)
 	}
 }
 
