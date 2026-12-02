@@ -76,6 +76,8 @@ type Daemon struct {
 	prLatchMu   sync.Mutex
 	openPRLatch map[string]string
 
+	lifecycle worktreeLifecycle
+
 	httpServer *http.Server
 	listener   net.Listener
 	listenAddr string
@@ -233,6 +235,7 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.listener = ln
 	d.listenAddr = ln.Addr().String()
+	d.configureServiceBindHost()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", d.handleWS)
@@ -317,6 +320,7 @@ func (d *Daemon) Close() {
 	if d.schedules != nil {
 		d.schedules.Close()
 	}
+	d.lifecycle.stopAll()
 	if d.scripts != nil {
 		d.scripts.StopAll()
 	}
@@ -888,18 +892,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.sendSessionReply(client, protocol.MsgArchiveWorkspaceResp, sm.RequestID, nil, errors.New("workspace not found"))
 			return
 		}
-		if req.RemoveWorktree && ws.Kind == protocol.WorkspaceKindWorktree {
-			if proj, pok, _ := d.store.GetProject(ws.ProjectID); pok {
-				_ = d.git.RemoveWorktree(ctx, proj.Path, ws.Cwd, req.Force)
-			}
-		}
-		now := time.Now().UTC()
-		ws.Archived = true
-		ws.ArchivedAt = &now
-		saved, err := d.store.SaveWorkspace(ws)
-		if err == nil {
-			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-		}
+		saved, err := d.archiveWorkspace(ws, req.RemoveWorktree, req.Force)
 		d.sendSessionReply(client, protocol.MsgArchiveWorkspaceResp, sm.RequestID, saved, err)
 
 	case protocol.MsgUndoArchiveReq:
@@ -907,17 +900,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			WorkspaceID string `json:"workspaceId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
-		if err != nil || !ok {
-			d.sendSessionReply(client, protocol.MsgUndoArchiveResp, sm.RequestID, nil, errors.New("workspace not found"))
-			return
-		}
-		ws.Archived = false
-		ws.ArchivedAt = nil
-		saved, err := d.store.SaveWorkspace(ws)
-		if err == nil {
-			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-		}
+		saved, err := d.undoArchiveWorkspace(ctx, req.WorkspaceID)
 		d.sendSessionReply(client, protocol.MsgUndoArchiveResp, sm.RequestID, saved, err)
 
 	case protocol.MsgLabelListReq:
@@ -1530,7 +1513,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgImportSessionResp, sm.RequestID, ag, err)
 
 	default:
-		if !d.handleExtendedSessionRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}
@@ -1652,11 +1635,17 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 			ws.OriginalWorkDir = proj.Path
 		}
 	}
+	if kind == protocol.WorkspaceKindWorktree {
+		d.prepareWorktreeLifecycle(&ws, proj)
+	}
 	savedWS, err := d.store.SaveWorkspace(ws)
 	if err != nil {
 		return protocol.CreateWorkspaceResponse{}, err
 	}
 	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, savedWS)
+	if kind == protocol.WorkspaceKindWorktree {
+		d.startCreatedWorktreeSetup(savedWS)
+	}
 
 	resp := protocol.CreateWorkspaceResponse{Workspace: savedWS}
 	if req.InitialAgent != nil || strings.TrimSpace(req.InitialPrompt) != "" {

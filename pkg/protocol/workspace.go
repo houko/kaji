@@ -26,6 +26,8 @@ type Project struct {
 	Sequence      int64          `json:"sequence"`
 	CreatedAt     time.Time      `json:"createdAt"`
 	UpdatedAt     time.Time      `json:"updatedAt"`
+	// AllowedSetupHashes lists approved fingerprints of repository worktree lifecycle commands (paseo.json / kaji.yaml).
+	AllowedSetupHashes []string `json:"allowedSetupHashes,omitempty"`
 }
 
 // WorkspaceLabel is a host-local colored tag assigned to workspaces.
@@ -69,6 +71,12 @@ type Workspace struct {
 	UpdatedAt       time.Time            `json:"updatedAt"`
 	ArchivedAt      *time.Time           `json:"archivedAt,omitempty"`
 	OriginalWorkDir string               `json:"originalWorkDir,omitempty"`
+	// ArchivedAgentIDs records the agents archived together with the workspace so undo can restore them.
+	ArchivedAgentIDs []string `json:"archivedAgentIds,omitempty"`
+	// WorktreePort is the stable port exported to worktree lifecycle commands as PASEO_WORKTREE_PORT / KAJI_WORKTREE_PORT.
+	WorktreePort int `json:"worktreePort,omitempty"`
+	// SetupBlocked is set while the repository's lifecycle commands await approval (see Project.AllowedSetupHashes).
+	SetupBlocked bool `json:"setupBlocked,omitempty"`
 }
 
 // CheckoutStatus summarizes git state and forge PR status for a directory.
@@ -200,6 +208,8 @@ type ScriptConfig struct {
 	AutoStart   bool              `json:"autoStart,omitempty"`
 	HealthURL   string            `json:"healthUrl,omitempty"`
 	ServicePort int               `json:"servicePort,omitempty"`
+	// Type is "service" for long-running services that get a planned port and peer service env vars.
+	Type string `json:"type,omitempty" yaml:"type,omitempty"`
 }
 
 // ScriptStatus tracks a running workspace script.

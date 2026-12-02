@@ -1,0 +1,639 @@
+//go:build !js
+
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yldm/kaji/pkg/daemon/worktree"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// setupProgressInterval throttles output-driven setup progress broadcasts; command start/finish events are always sent.
+const setupProgressInterval = 150 * time.Millisecond
+
+// autoTerminalReadyTimeout bounds the wait for a new terminal's first output before typing its command (Paseo WORKTREE_BOOTSTRAP_TERMINAL_READY_TIMEOUT_MS).
+const autoTerminalReadyTimeout = 1500 * time.Millisecond
+
+// worktreeLifecycle tracks background setup runs, their latest snapshots, and in-flight archive teardowns per workspace.
+type worktreeLifecycle struct {
+	mu        sync.Mutex
+	setups    map[string]*lifecycleOp
+	snapshots map[string]protocol.WorkspaceSetupSnapshot
+	archives  map[string]*lifecycleOp
+}
+
+type lifecycleOp struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+func (l *worktreeLifecycle) ensure() {
+	if l.setups == nil {
+		l.setups = make(map[string]*lifecycleOp)
+		l.snapshots = make(map[string]protocol.WorkspaceSetupSnapshot)
+		l.archives = make(map[string]*lifecycleOp)
+	}
+}
+
+// stopAll cancels every setup run and archive teardown and waits for them, used on daemon shutdown.
+func (l *worktreeLifecycle) stopAll() {
+	l.mu.Lock()
+	l.ensure()
+	var ops []*lifecycleOp
+	for _, op := range l.setups {
+		ops = append(ops, op)
+	}
+	for _, op := range l.archives {
+		ops = append(ops, op)
+	}
+	l.mu.Unlock()
+	for _, op := range ops {
+		op.cancel()
+		<-op.done
+	}
+}
+
+// handleWorktreeLifecycleRPC serves workspace.setup.* and workspace.recovery.* requests.
+func (d *Daemon) handleWorktreeLifecycleRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
+	switch sm.Type {
+	case protocol.MsgWorkspaceSetupRunReq:
+		var req protocol.WorkspaceSetupRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		resp, err := d.runWorkspaceSetupRequest(req.WorkspaceID)
+		d.sendSessionReply(client, protocol.MsgWorkspaceSetupRunResp, sm.RequestID, resp, err)
+		return true
+
+	case protocol.MsgWorkspaceSetupStatusReq:
+		var req protocol.WorkspaceSetupRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		resp, err := d.workspaceSetupStatus(req.WorkspaceID)
+		d.sendSessionReply(client, protocol.MsgWorkspaceSetupStatusResp, sm.RequestID, resp, err)
+		return true
+
+	case protocol.MsgWorkspaceRecoveryInspectReq:
+		var req protocol.WorkspaceRecoveryRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		state, _ := d.inspectWorkspaceRecovery(req.WorkspaceID)
+		d.sendSessionReply(client, protocol.MsgWorkspaceRecoveryInspectResp, sm.RequestID, state, nil)
+		return true
+
+	case protocol.MsgWorkspaceRecoveryRestoreReq:
+		var req protocol.WorkspaceRecoveryRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		resp, err := d.restoreWorkspaceRecovery(ctx, req.WorkspaceID)
+		d.sendSessionReply(client, protocol.MsgWorkspaceRecoveryRestoreResp, sm.RequestID, resp, err)
+		return true
+	}
+	return false
+}
+
+// worktreeRuntimeEnv is the PASEO_*/KAJI_* environment of a worktree workspace; other kinds have none.
+func (d *Daemon) worktreeRuntimeEnv(ws protocol.Workspace) map[string]string {
+	if ws.Kind != protocol.WorkspaceKindWorktree {
+		return nil
+	}
+	return worktree.RuntimeEnv(d.worktreeSourceCheckout(ws), ws.Cwd, ws.Branch, ws.WorktreePort)
+}
+
+// worktreeSourceCheckout is the repository root a worktree workspace was created from.
+func (d *Daemon) worktreeSourceCheckout(ws protocol.Workspace) string {
+	if ws.OriginalWorkDir != "" {
+		return ws.OriginalWorkDir
+	}
+	if p, ok, _ := d.store.GetProject(ws.ProjectID); ok {
+		return p.Path
+	}
+	return ""
+}
+
+func projectAllowsSetup(proj *protocol.Project, hash string) bool {
+	return hash == "" || (proj != nil && slices.Contains(proj.AllowedSetupHashes, hash))
+}
+
+// prepareWorktreeLifecycle assigns the worktree port and applies the trust gate before a new worktree workspace is first saved. Commands typed into Kaji's project settings are trusted; commands committed to the repository (paseo.json / kaji.yaml) must be allowed once per project and command set, the role Paseo's untrusted-source gate plays.
+func (d *Daemon) prepareWorktreeLifecycle(ws *protocol.Workspace, proj *protocol.Project) {
+	if port, err := worktree.FreePort(); err == nil {
+		ws.WorktreePort = port
+	}
+	cfg, err := worktree.Load(ws.Cwd)
+	if err != nil {
+		return
+	}
+	ws.SetupBlocked = cfg.HasRepoCommands() && !projectAllowsSetup(proj, cfg.Hash())
+}
+
+// startCreatedWorktreeSetup publishes the blocked state or starts the background setup of a freshly created worktree workspace.
+func (d *Daemon) startCreatedWorktreeSetup(ws protocol.Workspace) {
+	if ws.SetupBlocked {
+		d.publishSetupSnapshot(ws.ID, d.blockedSetupSnapshot(ws))
+		return
+	}
+	d.startWorkspaceSetup(ws)
+}
+
+func (d *Daemon) blockedSetupSnapshot(ws protocol.Workspace) protocol.WorkspaceSetupSnapshot {
+	snap := protocol.WorkspaceSetupSnapshot{
+		Status: protocol.SetupBlocked,
+		Detail: worktree.NewProgress(ws.Cwd, ws.Branch).Detail(),
+	}
+	if cfg, err := worktree.Load(ws.Cwd); err == nil {
+		snap.PendingCommands = cfg.PendingCommands()
+	}
+	return snap
+}
+
+func (d *Daemon) publishSetupSnapshot(workspaceID string, snap protocol.WorkspaceSetupSnapshot) {
+	d.lifecycle.mu.Lock()
+	d.lifecycle.ensure()
+	d.lifecycle.snapshots[workspaceID] = snap
+	d.lifecycle.mu.Unlock()
+	d.broadcastSessionEvent(protocol.MsgWorkspaceSetupProgressEvent, protocol.WorkspaceSetupProgress{WorkspaceID: workspaceID, WorkspaceSetupSnapshot: snap})
+}
+
+// startWorkspaceSetup runs the workspace's setup commands in the background. It returns false when a run is already in progress.
+func (d *Daemon) startWorkspaceSetup(ws protocol.Workspace) bool {
+	l := &d.lifecycle
+	l.mu.Lock()
+	l.ensure()
+	if _, running := l.setups[ws.ID]; running {
+		l.mu.Unlock()
+		return false
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	op := &lifecycleOp{cancel: cancel, done: make(chan struct{})}
+	l.setups[ws.ID] = op
+	l.mu.Unlock()
+
+	progress := worktree.NewProgress(ws.Cwd, ws.Branch)
+	d.publishSetupSnapshot(ws.ID, protocol.WorkspaceSetupSnapshot{Status: protocol.SetupRunning, Detail: progress.Detail()})
+	go func() {
+		defer func() {
+			l.mu.Lock()
+			if l.setups[ws.ID] == op {
+				delete(l.setups, ws.ID)
+			}
+			l.mu.Unlock()
+			cancel()
+			close(op.done)
+		}()
+		d.runWorkspaceSetup(ctx, ws, progress)
+	}()
+	return true
+}
+
+// stopWorkspaceSetup aborts a running setup and waits for it to finish (Paseo WorkspaceSetupRuntime.stop).
+func (d *Daemon) stopWorkspaceSetup(workspaceID string) {
+	d.lifecycle.mu.Lock()
+	d.lifecycle.ensure()
+	op := d.lifecycle.setups[workspaceID]
+	d.lifecycle.mu.Unlock()
+	if op != nil {
+		op.cancel()
+		<-op.done
+	}
+}
+
+// setupThrottle coalesces output-driven progress broadcasts and drops any that would land after the final status.
+type setupThrottle struct {
+	mu       sync.Mutex
+	last     time.Time
+	timer    *time.Timer
+	finished bool
+	publish  func()
+}
+
+func (t *setupThrottle) notify(force bool) {
+	t.mu.Lock()
+	if t.finished {
+		t.mu.Unlock()
+		return
+	}
+	if force || time.Since(t.last) >= setupProgressInterval {
+		if t.timer != nil {
+			t.timer.Stop()
+			t.timer = nil
+		}
+		t.last = time.Now()
+		t.mu.Unlock()
+		t.publish()
+		return
+	}
+	if t.timer == nil {
+		t.timer = time.AfterFunc(setupProgressInterval, func() {
+			t.mu.Lock()
+			t.timer = nil
+			done := t.finished
+			t.last = time.Now()
+			t.mu.Unlock()
+			if !done {
+				t.publish()
+			}
+		})
+	}
+	t.mu.Unlock()
+}
+
+func (t *setupThrottle) finish() {
+	t.mu.Lock()
+	t.finished = true
+	if t.timer != nil {
+		t.timer.Stop()
+		t.timer = nil
+	}
+	t.mu.Unlock()
+}
+
+// runWorkspaceSetup mirrors Paseo's runWorktreeSetupInBackground: run the setup commands with streamed progress, then open the configured worktree terminals.
+func (d *Daemon) runWorkspaceSetup(ctx context.Context, ws protocol.Workspace, progress *worktree.Progress) {
+	fail := func(err error) {
+		d.publishSetupSnapshot(ws.ID, protocol.WorkspaceSetupSnapshot{Status: protocol.SetupFailed, Detail: progress.Detail(), Error: err.Error()})
+	}
+	cfg, err := worktree.Load(ws.Cwd)
+	if err != nil {
+		fail(err)
+		return
+	}
+	commands := cfg.Setup
+	if len(commands) == 0 {
+		if proj, ok, _ := d.store.GetProject(ws.ProjectID); ok && strings.TrimSpace(proj.WorktreeSetup) != "" {
+			commands = []string{proj.WorktreeSetup}
+		}
+	}
+	env := d.mergedWorkspaceEnv(ws.ID, ws.Cwd)
+	throttle := &setupThrottle{publish: func() {
+		d.publishSetupSnapshot(ws.ID, protocol.WorkspaceSetupSnapshot{Status: protocol.SetupRunning, Detail: progress.Detail()})
+	}}
+	_, runErr := worktree.Run(ctx, worktree.RunOptions{
+		Commands: commands,
+		Cwd:      ws.Cwd,
+		Env:      env,
+		OnEvent: func(ev worktree.Event) {
+			progress.Apply(ev)
+			throttle.notify(ev.Type != worktree.EventOutput)
+		},
+	})
+	throttle.finish()
+	if runErr != nil {
+		fail(runErr)
+		return
+	}
+	d.publishSetupSnapshot(ws.ID, protocol.WorkspaceSetupSnapshot{Status: protocol.SetupCompleted, Detail: progress.Detail()})
+	d.openWorktreeTerminals(ctx, ws, cfg.Terminals, env)
+}
+
+// openWorktreeTerminals opens worktree.terminals and types each command once the shell has printed its prompt (Paseo runWorktreeAutoTerminals).
+func (d *Daemon) openWorktreeTerminals(ctx context.Context, ws protocol.Workspace, specs []worktree.TerminalSpec, env map[string]string) {
+	for _, spec := range specs {
+		if ctx.Err() != nil {
+			return
+		}
+		title := spec.Name
+		if title == "" {
+			title = spec.Command
+		}
+		info, err := d.terminals.Create(protocol.CreateTerminalRequest{WorkspaceID: ws.ID, Cwd: ws.Cwd, Title: title}, &protocol.TerminalProfile{Env: env})
+		if err != nil {
+			continue
+		}
+		deadline := time.Now().Add(autoTerminalReadyTimeout)
+		for time.Now().Before(deadline) {
+			if out, err := d.terminals.Capture(info.ID); err != nil || out != "" {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		_ = d.terminals.WriteInput(info.ID, []byte(spec.Command+"\r"))
+	}
+}
+
+// runWorkspaceSetupRequest serves workspace.setup.run: approve blocked repository commands and run setup, or re-run setup when it is not already running.
+func (d *Daemon) runWorkspaceSetupRequest(workspaceID string) (protocol.WorkspaceSetupRunResponse, error) {
+	resp := protocol.WorkspaceSetupRunResponse{WorkspaceID: workspaceID}
+	ws, ok, err := d.store.GetWorkspace(workspaceID)
+	if err != nil {
+		return resp, err
+	}
+	if !ok || ws.Archived {
+		return resp, fmt.Errorf("workspace not found: %s", workspaceID)
+	}
+	if _, statErr := os.Stat(ws.Cwd); statErr != nil {
+		return resp, fmt.Errorf("workspace directory is missing: %s", ws.Cwd)
+	}
+	if ws.SetupBlocked {
+		if err := d.allowWorkspaceSetup(&ws); err != nil {
+			return resp, err
+		}
+		resp.Allowed = true
+	}
+	resp.Started = d.startWorkspaceSetup(ws)
+	return resp, nil
+}
+
+// allowWorkspaceSetup records the repository command fingerprint as approved for the project and clears the workspace's block.
+func (d *Daemon) allowWorkspaceSetup(ws *protocol.Workspace) error {
+	cfg, err := worktree.Load(ws.Cwd)
+	if err != nil {
+		return err
+	}
+	if hash := cfg.Hash(); hash != "" {
+		proj, ok, err := d.store.GetProject(ws.ProjectID)
+		if err != nil {
+			return err
+		}
+		if ok && !slices.Contains(proj.AllowedSetupHashes, hash) {
+			proj.AllowedSetupHashes = append(proj.AllowedSetupHashes, hash)
+			saved, err := d.store.SaveProject(proj)
+			if err != nil {
+				return err
+			}
+			d.broadcastSessionEvent(protocol.MsgProjectUpdateEvent, saved)
+		}
+	}
+	ws.SetupBlocked = false
+	saved, err := d.store.SaveWorkspace(*ws)
+	if err != nil {
+		return err
+	}
+	*ws = saved
+	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+	return nil
+}
+
+func (d *Daemon) workspaceSetupStatus(workspaceID string) (protocol.WorkspaceSetupStatusResponse, error) {
+	resp := protocol.WorkspaceSetupStatusResponse{WorkspaceID: workspaceID}
+	d.lifecycle.mu.Lock()
+	d.lifecycle.ensure()
+	snap, ok := d.lifecycle.snapshots[workspaceID]
+	d.lifecycle.mu.Unlock()
+	if ok {
+		resp.Snapshot = &snap
+		return resp, nil
+	}
+	ws, found, err := d.store.GetWorkspace(workspaceID)
+	if err != nil {
+		return resp, err
+	}
+	if found && ws.SetupBlocked {
+		blocked := d.blockedSetupSnapshot(ws)
+		resp.Snapshot = &blocked
+	}
+	return resp, nil
+}
+
+// archiveWorkspace archives a workspace together with what it owns: it aborts setup, archives its agents, kills its terminals and stops its scripts, like Paseo's archiveWorkspaceContents. When removeWorktree is set, the teardown commands and the worktree removal continue in the background so a slow teardown never blocks the caller; undo cancels them.
+func (d *Daemon) archiveWorkspace(ws protocol.Workspace, removeWorktree, force bool) (protocol.Workspace, error) {
+	d.stopWorkspaceSetup(ws.ID)
+	archivedAgents := append([]string(nil), ws.ArchivedAgentIDs...)
+	for _, ag := range d.agents.List(ws.ID, false) {
+		_ = d.agents.Abort(ag.ID)
+		if _, err := d.agents.Archive(ag.ID, true); err == nil && !slices.Contains(archivedAgents, ag.ID) {
+			archivedAgents = append(archivedAgents, ag.ID)
+		}
+	}
+	for _, t := range d.terminals.List(ws.ID) {
+		_ = d.terminals.Kill(t.ID)
+	}
+	d.scripts.StopWorkspace(ws.ID)
+
+	if !ws.Archived {
+		now := time.Now().UTC()
+		ws.ArchivedAt = &now
+	}
+	ws.Archived = true
+	ws.ArchivedAgentIDs = archivedAgents
+	saved, err := d.store.SaveWorkspace(ws)
+	if err != nil {
+		return ws, err
+	}
+	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+	if removeWorktree && saved.Kind == protocol.WorkspaceKindWorktree {
+		d.startWorktreeRemoval(saved, force)
+	}
+	return saved, nil
+}
+
+// startWorktreeRemoval runs teardown then removes the worktree directory in the background, unless another active workspace still uses the directory.
+func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
+	proj, ok, _ := d.store.GetProject(ws.ProjectID)
+	if !ok {
+		return
+	}
+	if active, err := d.store.ListWorkspaces(false); err == nil {
+		for _, other := range active {
+			if other.ID != ws.ID && samePath(other.Cwd, ws.Cwd) {
+				return
+			}
+		}
+	}
+	l := &d.lifecycle
+	l.mu.Lock()
+	l.ensure()
+	if prev := l.archives[ws.ID]; prev != nil {
+		l.mu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	op := &lifecycleOp{cancel: cancel, done: make(chan struct{})}
+	l.archives[ws.ID] = op
+	l.mu.Unlock()
+	go func() {
+		defer func() {
+			l.mu.Lock()
+			if l.archives[ws.ID] == op {
+				delete(l.archives, ws.ID)
+			}
+			l.mu.Unlock()
+			cancel()
+			close(op.done)
+		}()
+		if !d.runWorktreeTeardown(ctx, ws, &proj) || ctx.Err() != nil {
+			return
+		}
+		rmCtx, rmCancel := context.WithTimeout(ctx, 30*time.Second)
+		defer rmCancel()
+		if err := d.git.RemoveWorktree(rmCtx, proj.Path, ws.Cwd, force); err != nil {
+			return
+		}
+		// Re-announce the workspace so clients re-inspect recovery now that the directory is gone.
+		if cur, ok, _ := d.store.GetWorkspace(ws.ID); ok {
+			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, cur)
+		}
+	}()
+}
+
+// runWorktreeTeardown runs worktree.teardown under one deadline (teardownTimeoutMs, default 1 minute). It returns false when teardown failed or timed out, which keeps the worktree on disk as in Paseo. Repository commands that were never allowed are skipped.
+func (d *Daemon) runWorktreeTeardown(ctx context.Context, ws protocol.Workspace, proj *protocol.Project) bool {
+	if _, err := os.Stat(ws.Cwd); err != nil {
+		return true
+	}
+	cfg, err := worktree.Load(ws.Cwd)
+	if err != nil {
+		return false
+	}
+	if len(cfg.Teardown) == 0 || ws.SetupBlocked || !projectAllowsSetup(proj, cfg.Hash()) {
+		return true
+	}
+	tctx, cancel := context.WithTimeout(ctx, cfg.TeardownTimeout)
+	defer cancel()
+	_, err = worktree.Run(tctx, worktree.RunOptions{Commands: cfg.Teardown, Cwd: ws.Cwd, Env: d.mergedWorkspaceEnv(ws.ID, ws.Cwd)})
+	return err == nil
+}
+
+// cancelWorktreeRemoval stops an in-flight archive teardown/removal and waits for it, so undo never races the directory deletion.
+func (d *Daemon) cancelWorktreeRemoval(workspaceID string) {
+	d.lifecycle.mu.Lock()
+	d.lifecycle.ensure()
+	op := d.lifecycle.archives[workspaceID]
+	d.lifecycle.mu.Unlock()
+	if op != nil {
+		op.cancel()
+		<-op.done
+	}
+}
+
+// inspectWorkspaceRecovery reports whether a workspace can be unarchived or needs its worktree recreated (Paseo workspace-recovery-service inspect). Unlike Paseo it also offers restore for an active worktree workspace whose directory was deleted outside Kaji.
+func (d *Daemon) inspectWorkspaceRecovery(workspaceID string) (protocol.WorkspaceRecoveryState, *protocol.Workspace) {
+	unavailable := func(reason, msg string) protocol.WorkspaceRecoveryState {
+		return protocol.WorkspaceRecoveryState{Kind: protocol.RecoveryKindUnavailable, WorkspaceID: workspaceID, Reason: reason, Message: msg}
+	}
+	ws, ok, err := d.store.GetWorkspace(workspaceID)
+	if err != nil || !ok {
+		return unavailable("workspace_not_found", "This workspace is no longer known to the host."), nil
+	}
+	dirExists := isDir(ws.Cwd)
+	if !ws.Archived && dirExists {
+		return unavailable("workspace_not_archived", "This workspace is not archived."), &ws
+	}
+	recoverable := func(action protocol.WorkspaceRecoveryAction) protocol.WorkspaceRecoveryState {
+		return protocol.WorkspaceRecoveryState{Kind: protocol.RecoveryKindRecoverable, WorkspaceID: ws.ID, WorkspaceName: ws.Title, Action: action, Branch: ws.Branch}
+	}
+	if dirExists {
+		return recoverable(protocol.RecoveryUnarchive), &ws
+	}
+	if ws.Kind != protocol.WorkspaceKindWorktree {
+		return unavailable("workspace_directory_missing", "The workspace directory no longer exists and cannot be recreated."), &ws
+	}
+	proj, pok, _ := d.store.GetProject(ws.ProjectID)
+	if !pok {
+		return unavailable("project_not_found", "The project for this workspace no longer exists."), &ws
+	}
+	source := ws.OriginalWorkDir
+	if source == "" {
+		source = proj.Path
+	}
+	if !isDir(source) {
+		return unavailable("project_directory_missing", "The source repository needed to restore this worktree no longer exists."), &ws
+	}
+	return recoverable(protocol.RecoveryRestore), &ws
+}
+
+// restoreWorkspaceRecovery recreates a missing worktree on its branch when needed, then unarchives the workspace and the agents archive took down.
+func (d *Daemon) restoreWorkspaceRecovery(ctx context.Context, workspaceID string) (protocol.WorkspaceRecoveryRestoreResponse, error) {
+	resp := protocol.WorkspaceRecoveryRestoreResponse{WorkspaceID: workspaceID}
+	d.cancelWorktreeRemoval(workspaceID)
+	state, ws := d.inspectWorkspaceRecovery(workspaceID)
+	if state.Kind != protocol.RecoveryKindRecoverable || ws == nil {
+		return resp, errors.New(state.Message)
+	}
+	resp.Action = state.Action
+	if state.Action == protocol.RecoveryRestore {
+		if err := d.recreateWorktree(ctx, *ws); err != nil {
+			return resp, err
+		}
+	}
+	saved, err := d.unarchiveWorkspaceRecord(*ws)
+	if err != nil {
+		return resp, err
+	}
+	resp.Workspace = saved
+	return resp, nil
+}
+
+// undoArchiveWorkspace cancels an in-flight archive teardown, recreates the worktree if it was already removed, and unarchives the workspace and its agents.
+func (d *Daemon) undoArchiveWorkspace(ctx context.Context, workspaceID string) (protocol.Workspace, error) {
+	d.cancelWorktreeRemoval(workspaceID)
+	ws, ok, err := d.store.GetWorkspace(workspaceID)
+	if err != nil || !ok {
+		return protocol.Workspace{}, errors.New("workspace not found")
+	}
+	if !ws.Archived {
+		return ws, nil
+	}
+	if ws.Kind == protocol.WorkspaceKindWorktree && !isDir(ws.Cwd) {
+		if err := d.recreateWorktree(ctx, ws); err != nil {
+			return ws, err
+		}
+	}
+	return d.unarchiveWorkspaceRecord(ws)
+}
+
+// recreateWorktree prunes the stale registration and adds the worktree back at its original path, on its branch when it still exists or as a new branch from the base otherwise.
+func (d *Daemon) recreateWorktree(ctx context.Context, ws protocol.Workspace) error {
+	source := d.worktreeSourceCheckout(ws)
+	if source == "" {
+		return errors.New("the source repository needed to restore this worktree no longer exists")
+	}
+	_ = d.git.PruneWorktrees(ctx, source)
+	branch := ws.Branch
+	if branch == "" {
+		branch = "restored/" + ws.ID
+	}
+	_, err := d.git.CreateWorktree(ctx, source, branch, ws.BaseBranch, ws.Cwd)
+	if err != nil {
+		return fmt.Errorf("restore worktree: %w", err)
+	}
+	if d.watcher != nil {
+		d.watcher.Watch(ws.Cwd)
+	}
+	return nil
+}
+
+func (d *Daemon) unarchiveWorkspaceRecord(ws protocol.Workspace) (protocol.Workspace, error) {
+	for _, agentID := range ws.ArchivedAgentIDs {
+		_, _ = d.agents.Archive(agentID, false)
+	}
+	ws.Archived = false
+	ws.ArchivedAt = nil
+	ws.ArchivedAgentIDs = nil
+	saved, err := d.store.SaveWorkspace(ws)
+	if err != nil {
+		return ws, err
+	}
+	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+	return saved, nil
+}
+
+func isDir(path string) bool {
+	if path == "" {
+		return false
+	}
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+func samePath(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
+}
+
+// configureServiceBindHost exports HOST=127.0.0.1 to service scripts when the daemon listens on loopback, and 0.0.0.0 otherwise.
+func (d *Daemon) configureServiceBindHost() {
+	host, _, err := net.SplitHostPort(d.listenAddr)
+	if err != nil {
+		host = d.listenAddr
+	}
+	d.scripts.SetServiceBindHost(worktree.ResolveServiceBindHost(host))
+}

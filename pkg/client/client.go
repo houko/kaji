@@ -42,6 +42,8 @@ type EventHandlers struct {
 	OnWorkflowUpdate  func(protocol.WorkflowRun)
 	OnBrowserCommand  func(protocol.BrowserCommand)
 	OnDisconnect      func(err error)
+	// OnWorkspaceSetupProgress receives workspace_setup_progress snapshots of worktree setup runs.
+	OnWorkspaceSetupProgress func(protocol.WorkspaceSetupProgress)
 }
 
 type pendingRPC struct {
@@ -466,6 +468,13 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 			var cmd protocol.BrowserCommand
 			if json.Unmarshal(sm.Data, &cmd) == nil {
 				c.handlers.OnBrowserCommand(cmd)
+			}
+		}
+	case protocol.MsgWorkspaceSetupProgressEvent:
+		if c.handlers.OnWorkspaceSetupProgress != nil {
+			var ev protocol.WorkspaceSetupProgress
+			if json.Unmarshal(sm.Data, &ev) == nil {
+				c.handlers.OnWorkspaceSetupProgress(ev)
 			}
 		}
 	}
