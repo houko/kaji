@@ -76,6 +76,8 @@ type Daemon struct {
 	prLatchMu   sync.Mutex
 	openPRLatch map[string]string
 
+	attn attentionRouter
+
 	httpServer *http.Server
 	listener   net.Listener
 	listenAddr string
@@ -106,6 +108,7 @@ type wsClient struct {
 	termDetach    map[string]func()
 	fileUploads   map[uint32]*pendingFileUpload
 	labelSub      bool
+	presence      *protocol.ClientHeartbeat // latest client_heartbeat; nil until the client sends one
 }
 
 type outboundFrame struct {
@@ -201,18 +204,15 @@ func Start(opts Options) (*Daemon, error) {
 	d.unsubAg = am.Subscribe("daemon-ws-hub", agent.Listener{
 		OnAgentUpdate: func(snap protocol.AgentSnapshot) {
 			d.broadcastSessionEvent(protocol.MsgAgentUpdateEvent, snap)
-			if snap.AttentionRequired && snap.AttentionReason != "" {
-				go func(s protocol.AgentSnapshot) {
-					pctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-					defer cancel()
-					_, _ = d.hub.SendPushNotification(pctx, "Action required: "+s.Title, s.AttentionReason, map[string]any{"agentId": s.ID})
-				}(snap)
-			}
+		},
+		OnAttention: func(sig agent.AttentionSignal) {
+			go d.dispatchAgentAttention(sig)
 		},
 		OnStreamEvent: func(ev protocol.AgentStreamEvent) {
 			d.broadcastSessionEvent(protocol.MsgAgentStreamEvent, ev)
 		},
 		OnDeleted: func(agentID string) {
+			d.attn.forgetAgent(agentID)
 			d.broadcastSessionEvent(protocol.MsgAgentDeletedEvent, map[string]string{"agentId": agentID})
 		},
 	})
@@ -746,6 +746,9 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 }
 
 func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) {
+	if d.handleAttentionSessionRPC(client, sm) {
+		return
+	}
 	switch sm.Type {
 	// --- Projects ---
 	case protocol.MsgProjectListReq:

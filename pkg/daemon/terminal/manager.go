@@ -98,6 +98,11 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 	m.mu.Unlock()
 
 	id := "term-" + uuid.NewString()[:8]
+	// `kaji hooks` reads KAJI_TERMINAL_ID to report agent CLI activity (needs input, finished) for this terminal. The PTY starters add the TERM defaults only to an empty env, so keep them now that env is never empty.
+	if len(env) == 0 {
+		env = append(env, "TERM=xterm-256color", "COLORTERM=truecolor")
+	}
+	env = append(env, "KAJI_TERMINAL_ID="+id)
 	title := req.Title
 	if title == "" {
 		title = "Terminal"

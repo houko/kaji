@@ -562,6 +562,7 @@ func (d *Daemon) handleHookActivity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.broadcastSessionEvent("hook_activity", body)
+	d.handleTerminalHookActivity(body.TerminalID, body.Provider, body.Event, body.State)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 }
