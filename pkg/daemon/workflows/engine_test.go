@@ -93,3 +93,91 @@ waitComplete:
 		}
 	}
 }
+
+func TestWorkflowGatePersistenceSurvivesEngineRestart(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	updates1 := make(chan protocol.WorkflowRun, 16)
+	eng1 := NewEngine(st, nil, func(r protocol.WorkflowRun) {
+		select {
+		case updates1 <- r:
+		default:
+		}
+	})
+
+	wf, err := eng1.Save(protocol.WorkflowSpec{
+		Name: "Restartable Gate",
+		Steps: []protocol.WorkflowStep{
+			{ID: "build", Name: "Build", Kind: "shell", Command: "printf 'artifact-42'"},
+			{ID: "gate", Name: "Ship?", Kind: "gate", Prompt: "Ship {{steps.build.output}}?", Choices: []string{"Approve", "Reject"}},
+			{ID: "ship", Name: "Ship", Kind: "shell", Command: "printf 'shipped-{{steps.build.output}}-{{steps.gate.output}}'"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("save workflow: %v", err)
+	}
+
+	run, err := eng1.Run(wf.ID, t.TempDir(), nil)
+	if err != nil {
+		t.Fatalf("run workflow: %v", err)
+	}
+
+	// Wait for waiting_gate, then gracefully shut down Engine 1 (simulating daemon restart).
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case u := <-updates1:
+			if u.ID == run.ID && u.Status == "waiting_gate" {
+				eng1.Close()
+				goto restarted
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for gate before restart")
+		}
+	}
+
+restarted:
+	time.Sleep(80 * time.Millisecond)
+
+	// Start fresh Engine 2 on the same SQLite store; RecoverWaitingGates must re-arm the gate.
+	updates2 := make(chan protocol.WorkflowRun, 16)
+	eng2 := NewEngine(st, nil, func(r protocol.WorkflowRun) {
+		select {
+		case updates2 <- r:
+		default:
+		}
+	})
+	defer eng2.Close()
+
+	// Wait briefly for recovery goroutine to register the gate channel.
+	var resolveErr error
+	for i := 0; i < 40; i++ {
+		resolveErr = eng2.ResolveGate(run.ID, "Approve")
+		if resolveErr == nil {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if resolveErr != nil {
+		t.Fatalf("ResolveGate after engine restart failed: %v", resolveErr)
+	}
+
+	deadline = time.After(5 * time.Second)
+	for {
+		select {
+		case u := <-updates2:
+			if u.ID == run.ID && u.Status == "completed" {
+				if len(u.Steps) != 3 || u.Steps[2].Output != "shipped-artifact-42-Approve" {
+					t.Fatalf("unexpected resumed workflow output: %+v", u.Steps)
+				}
+				return
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for resumed workflow completion")
+		}
+	}
+}

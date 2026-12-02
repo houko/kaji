@@ -399,6 +399,9 @@ const (
 	textDiagnosticsTitle
 	textDiagnosticsCopy
 	textDiagnosticsCopied
+	textExplorerAttachChat
+	textExplorerCopyPath
+	textExplorerRename
 	numTexts
 )
 
@@ -740,6 +743,9 @@ var keyOfText = [numTexts]string{
 	"diagnosticsTitle",
 	"diagnosticsCopy",
 	"diagnosticsCopied",
+	"explorerAttachChat",
+	"explorerCopyPath",
+	"explorerRename",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1078,7 +1084,10 @@ var textsEn = i18n.NewTexts(""+
 	"Compact context"+
 	"System Diagnostics"+
 	"Copy diagnostics JSON"+
-	"Diagnostics report copied to clipboard",
+	"Diagnostics report copied to clipboard"+
+	"Attach to chat"+
+	"Copy relative path"+
+	"Rename…",
 	[]uint16{
 		4,
 		7,
@@ -1415,6 +1424,9 @@ var textsEn = i18n.NewTexts(""+
 		18,
 		21,
 		38,
+		14,
+		18,
+		9,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -1753,7 +1765,10 @@ var textsJa = i18n.NewTexts(""+
 	"コンテキストを圧縮"+
 	"システム診断"+
 	"診断 JSON をコピー"+
-	"診断レポートをクリップボードにコピーしました",
+	"診断レポートをクリップボードにコピーしました"+
+	"チャットに添付"+
+	"相対パスをコピー"+
+	"名前を変更…",
 	[]uint16{
 		4,
 		9,
@@ -2090,6 +2105,9 @@ var textsJa = i18n.NewTexts(""+
 		18,
 		24,
 		66,
+		21,
+		24,
+		18,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -2428,7 +2446,10 @@ var textsZhHans = i18n.NewTexts(""+
 	"立即压缩上下文"+
 	"系统诊断信息"+
 	"复制诊断 JSON"+
-	"已复制诊断报告到剪贴板",
+	"已复制诊断报告到剪贴板"+
+	"附加到对话"+
+	"复制相对路径"+
+	"重命名…",
 	[]uint16{
 		4,
 		12,
@@ -2765,6 +2786,9 @@ var textsZhHans = i18n.NewTexts(""+
 		18,
 		17,
 		33,
+		15,
+		18,
+		12,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -5294,3 +5318,24 @@ func DiagnosticsCopied(cx *core.Scope) string { return For(cx).DiagnosticsCopied
 
 // DiagnosticsCopied is the package's DiagnosticsCopied in the language of msgs.
 func (msgs Messages) DiagnosticsCopied() string { return msgs.text(textDiagnosticsCopied) }
+
+// ExplorerAttachChat says "Attach to chat"
+// in the language the app shows under cx.
+func ExplorerAttachChat(cx *core.Scope) string { return For(cx).ExplorerAttachChat() }
+
+// ExplorerAttachChat is the package's ExplorerAttachChat in the language of msgs.
+func (msgs Messages) ExplorerAttachChat() string { return msgs.text(textExplorerAttachChat) }
+
+// ExplorerCopyPath says "Copy relative path"
+// in the language the app shows under cx.
+func ExplorerCopyPath(cx *core.Scope) string { return For(cx).ExplorerCopyPath() }
+
+// ExplorerCopyPath is the package's ExplorerCopyPath in the language of msgs.
+func (msgs Messages) ExplorerCopyPath() string { return msgs.text(textExplorerCopyPath) }
+
+// ExplorerRename says "Rename…"
+// in the language the app shows under cx.
+func ExplorerRename(cx *core.Scope) string { return For(cx).ExplorerRename() }
+
+// ExplorerRename is the package's ExplorerRename in the language of msgs.
+func (msgs Messages) ExplorerRename() string { return msgs.text(textExplorerRename) }

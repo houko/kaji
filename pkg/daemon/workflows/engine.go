@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -33,6 +34,7 @@ type Engine struct {
 	gates    map[string]chan string
 	cron     *cron.Cron
 	cronJobs map[string]cron.EntryID
+	closing  atomic.Bool
 }
 
 func NewEngine(st *store.Store, am *agent.Manager, onUpdate func(protocol.WorkflowRun)) *Engine {
@@ -47,11 +49,14 @@ func NewEngine(st *store.Store, am *agent.Manager, onUpdate func(protocol.Workfl
 	}
 	e.cron.Start()
 	e.ReloadCronTriggers()
+	e.RecoverWaitingGates()
 	return e
 }
 
-// Close stops workflow cron triggers and cancels active runs.
+// Close stops workflow cron triggers and cancels active runs while preserving
+// any waiting_gate checkpoints in SQLite so they resume seamlessly on restart.
 func (e *Engine) Close() {
+	e.closing.Store(true)
 	if e.cron != nil {
 		e.cron.Stop()
 	}
@@ -63,6 +68,55 @@ func (e *Engine) Close() {
 	e.mu.Unlock()
 	for _, fn := range cancels {
 		fn()
+	}
+}
+
+// RecoverWaitingGates rehydrates any workflow runs that were paused at a human-approval
+// gate when the daemon stopped, re-registering their gate channels so ResolveGate resumes them.
+func (e *Engine) RecoverWaitingGates() {
+	if e.store == nil {
+		return
+	}
+	runs, err := e.store.ListWorkflowRuns("", 100)
+	if err != nil {
+		return
+	}
+	workflows, err := e.store.ListWorkflows()
+	if err != nil {
+		return
+	}
+	byID := make(map[string]protocol.WorkflowSpec, len(workflows))
+	for _, wf := range workflows {
+		byID[wf.ID] = wf
+	}
+	for _, run := range runs {
+		if run.Status != "waiting_gate" || run.PendingGate == nil {
+			continue
+		}
+		wf, ok := byID[run.WorkflowID]
+		if !ok {
+			continue
+		}
+		startIdx := -1
+		for i, st := range wf.Steps {
+			if st.ID == run.PendingGate.StepID {
+				startIdx = i
+				break
+			}
+		}
+		if startIdx < 0 {
+			continue
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		e.mu.Lock()
+		if _, already := e.active[run.ID]; already {
+			e.mu.Unlock()
+			cancel()
+			continue
+		}
+		e.active[run.ID] = cancel
+		e.mu.Unlock()
+		go e.executeRunFrom(ctx, wf, run, startIdx)
 	}
 }
 
@@ -265,6 +319,10 @@ func (e *Engine) ResolveGate(runID, choice string) error {
 }
 
 func (e *Engine) executeRun(ctx context.Context, wf protocol.WorkflowSpec, run protocol.WorkflowRun) {
+	e.executeRunFrom(ctx, wf, run, 0)
+}
+
+func (e *Engine) executeRunFrom(ctx context.Context, wf protocol.WorkflowSpec, run protocol.WorkflowRun, startIdx int) {
 	defer func() {
 		e.mu.Lock()
 		delete(e.active, run.ID)
@@ -274,6 +332,11 @@ func (e *Engine) executeRun(ctx context.Context, wf protocol.WorkflowSpec, run p
 
 	outputs := make(map[string]string)
 	exitCodes := make(map[string]int)
+	// Hydrate completed predecessor step outputs for checkpoint resumption.
+	for i := 0; i < startIdx && i < len(run.Steps); i++ {
+		outputs[run.Steps[i].StepID] = run.Steps[i].Output
+		exitCodes[run.Steps[i].StepID] = run.Steps[i].ExitCode
+	}
 
 	persist := func() {
 		_ = e.store.SaveWorkflowRun(run)
@@ -283,13 +346,18 @@ func (e *Engine) executeRun(ctx context.Context, wf protocol.WorkflowSpec, run p
 	}
 
 	var runErr error
-	for i, step := range wf.Steps {
+	for i := startIdx; i < len(wf.Steps); i++ {
+		step := wf.Steps[i]
 		if ctx.Err() != nil {
 			runErr = ctx.Err()
 			break
 		}
 		if step.Kind == "gate" {
 			stepRes, err := e.runGateStep(ctx, &run, i, step, outputs, exitCodes, persist)
+			if err != nil && errors.Is(err, context.Canceled) && e.closing.Load() {
+				// Graceful daemon shutdown: keep waiting_gate persisted for recovery on next boot.
+				return
+			}
 			run.Steps[i] = stepRes
 			run.PendingGate = nil
 			run.Status = "running"

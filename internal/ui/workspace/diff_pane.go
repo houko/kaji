@@ -76,10 +76,32 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 		if len(comments) == 0 {
 			return
 		}
+		byPath := make(map[string]string)
+		for _, f := range app.DiffFiles.GetUntracked() {
+			byPath[f.Path] = f.NewContent
+		}
 		var b strings.Builder
 		b.WriteString("Please address these inline code review comments:\n\n")
 		for _, c := range comments {
 			fmt.Fprintf(&b, "- `%s:%d`: %s\n", c.File, c.Line+1, c.Body)
+			if content := byPath[c.File]; content != "" {
+				lines := strings.Split(content, "\n")
+				start := c.Line - 1
+				if start < 0 {
+					start = 0
+				}
+				end := c.Line + 2
+				if end > len(lines) {
+					end = len(lines)
+				}
+				if start < end {
+					b.WriteString("  ```\n")
+					for i := start; i < end; i++ {
+						fmt.Fprintf(&b, "  %d | %s\n", i+1, lines[i])
+					}
+					b.WriteString("  ```\n")
+				}
+			}
 		}
 		app.ReviewComments.Set(nil)
 		app.ActivePane.Set(state.PaneChat)
@@ -165,6 +187,15 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 									}
 									runGitOp(func(ctx context.Context, cwd string) error { return cl.UnstageFiles(ctx, cwd, nil) }, locales.DiffUnstageAll(cx))
 								},
+							},
+							ui.Button{
+								TestID:   "btn-diff-add-comment",
+								TextFunc: func() string { return locales.DiffReviewComment(cx) },
+								Icon:     lucide.MessageSquarePlus,
+								Variant:  ui.ButtonOutline,
+								Size:     ui.SizeSmall,
+								Disabled: func() bool { return selectedFile.Get() == nil },
+								OnPress:  func() { draftCommentLine.Set(0) },
 							},
 							core.Show{
 								When: func() bool { return len(app.ReviewComments.Get()) > 0 },
@@ -412,6 +443,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 												Style: core.Style{FlexGrow: 1},
 												Children: []core.Node{
 													ui.Input{
+														TestID:      "diff-comment-input",
 														Value:       draftCommentText.Get,
 														OnChange:    draftCommentText.Set,
 														Placeholder: locales.DiffReviewComment(cx),
@@ -420,9 +452,10 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 												},
 											},
 											ui.Button{
-												Text:    "Add",
-												Variant: ui.ButtonPrimary,
-												Size:    ui.SizeSmall,
+												TestID:   "diff-comment-save",
+												TextFunc: func() string { return locales.ActionSave(cx) },
+												Variant:  ui.ButtonPrimary,
+												Size:     ui.SizeSmall,
 												OnPress: func() {
 													body := strings.TrimSpace(draftCommentText.GetUntracked())
 													sf := selectedFile.GetUntracked()

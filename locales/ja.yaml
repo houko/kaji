@@ -674,3 +674,9 @@ diagnosticsCopy:
   message: 診断 JSON をコピー
 diagnosticsCopied:
   message: 診断レポートをクリップボードにコピーしました
+explorerAttachChat:
+  message: チャットに添付
+explorerCopyPath:
+  message: 相対パスをコピー
+explorerRename:
+  message: 名前を変更…

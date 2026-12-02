@@ -676,3 +676,9 @@ diagnosticsCopy:
   message: Copy diagnostics JSON
 diagnosticsCopied:
   message: Diagnostics report copied to clipboard
+explorerAttachChat:
+  message: Attach to chat
+explorerCopyPath:
+  message: Copy relative path
+explorerRename:
+  message: Rename…

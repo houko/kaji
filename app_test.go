@@ -66,6 +66,12 @@ func TestKajiDesktopFullWorkflow(t *testing.T) {
 	app.Press("id:diff-toggle-unified")
 	app.Settle()
 	app.Screenshot("05-desktop-diff-unified")
+	app.Press("id:btn-diff-add-comment")
+	app.WaitFor("id:diff-comment-input", 3*time.Second)
+	app.Type("id:diff-comment-input", "Handle nil pointer safely here")
+	app.Press("id:diff-comment-save")
+	app.WaitFor("id:btn-send-review", 3*time.Second)
+	app.Screenshot("36-desktop-diff-review")
 
 	// 5. Switch to Git (with real commit history!), Browser, Scripts, and Terminal (auto-starts live shell!).
 	app.Press("id:tab-git")

@@ -220,6 +220,32 @@ func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapsho
 	m.mu.Lock()
 	m.agents[saved.ID] = la
 	m.mu.Unlock()
+
+	// When importing/resuming a historical provider session, hydrate its full disk transcript
+	// into the agent's SQLite timeline so users immediately see past messages & tool calls.
+	if req.ResumeFrom != nil && req.ResumeFrom.SessionID != "" {
+		if prov, ok := m.getRegistry().Get(providerID); ok {
+			if hr, ok := prov.(providers.HistoryReader); ok {
+				hctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+				histItems, herr := hr.ReadSessionHistory(hctx, req.ResumeFrom.SessionID, req.Cwd)
+				cancel()
+				if herr == nil && len(histItems) > 0 {
+					for _, item := range histItems {
+						if row, err := m.store.AppendTimelineRow(saved.ID, saved.Epoch, item); err == nil {
+							saved.LastSequence = row.Sequence
+						}
+					}
+					if updated, err := m.store.SaveAgent(saved); err == nil {
+						saved = updated
+						la.mu.Lock()
+						la.snap = saved
+						la.mu.Unlock()
+					}
+				}
+			}
+		}
+	}
+
 	m.broadcastUpdate(saved)
 
 	if strings.TrimSpace(req.Prompt) != "" {

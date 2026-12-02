@@ -32,6 +32,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 	filterQuery := core.NewSignal(cx, "")
 	creatingFile := core.NewSignal(cx, false)
 	newFileName := core.NewSignal(cx, "")
+	renamingPath := core.NewSignal(cx, "")
+	renameDraft := core.NewSignal(cx, "")
+	openMenuPath := core.NewSignal(cx, "")
 
 	loadDir := func(rel string) {
 		cl := app.Client()
@@ -100,6 +103,79 @@ func (v View) Render(cx *core.Scope) core.Node {
 			})
 			app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 		}()
+	}
+
+	submitRename := func() {
+		oldRel := strings.TrimSpace(renamingPath.GetUntracked())
+		newRel := strings.TrimSpace(renameDraft.GetUntracked())
+		cl := app.Client()
+		ws := app.SelectedWorkspace()
+		renamingPath.Set("")
+		renameDraft.Set("")
+		if oldRel == "" || newRel == "" || oldRel == newRel || cl == nil || ws == nil {
+			return
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := cl.RenameFile(ctx, ws.Cwd, oldRel, newRel); err != nil {
+				app.Scope.Post(func() { app.NotifyError(err.Error()) })
+				return
+			}
+			app.Scope.Post(func() {
+				if app.OpenFilePath.GetUntracked() == oldRel {
+					app.OpenFile(newRel)
+				}
+				app.NotifyInfo("Renamed to " + newRel)
+				loadDir(curDir.GetUntracked())
+			})
+			app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+		}()
+	}
+
+	deleteEntry := func(rel string) {
+		cl := app.Client()
+		ws := app.SelectedWorkspace()
+		if rel == "" || cl == nil || ws == nil {
+			return
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := cl.DeleteFile(ctx, ws.Cwd, rel); err != nil {
+				app.Scope.Post(func() { app.NotifyError(err.Error()) })
+				return
+			}
+			app.Scope.Post(func() {
+				if app.OpenFilePath.GetUntracked() == rel {
+					app.OpenFilePath.Set("")
+					app.OpenFileContent.Set("")
+				}
+				app.NotifyInfo("Deleted " + rel)
+				loadDir(curDir.GetUntracked())
+			})
+			app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+		}()
+	}
+
+	attachToChat := func(e protocol.FileEntry) {
+		ws := app.SelectedWorkspace()
+		fullPath := e.Path
+		if ws != nil {
+			fullPath = filepath.Join(ws.Cwd, filepath.FromSlash(e.Path))
+		}
+		app.PendingAttachments.Update(func(prev []protocol.AgentAttachment) []protocol.AgentAttachment {
+			return append(append([]protocol.AgentAttachment(nil), prev...), protocol.AgentAttachment{
+				Type: "file",
+				Name: e.Name,
+				Path: fullPath,
+			})
+		})
+		app.ActivePane.Set(state.PaneChat)
+		app.NotifyInfo("Attached " + e.Name)
+		if v.OnNavigate != nil {
+			v.OnNavigate()
+		}
 	}
 
 	gitBadgeColor := func(st string) core.Color {
@@ -240,6 +316,36 @@ func (v View) Render(cx *core.Scope) core.Node {
 											},
 										},
 										core.Show{
+											When: func() bool { return renamingPath.Get() != "" },
+											Then: func(cx *core.Scope) core.Node {
+												return core.View{
+													TestID: "explorer-rename-bar",
+													Style:  core.Style{Direction: core.Row, Gap: 4, AlignItems: core.AlignCenter},
+													Children: []core.Node{
+														ui.Input{
+															TestID:   "explorer-rename-input",
+															Value:    renameDraft.Get,
+															OnChange: renameDraft.Set,
+															OnSubmit: func(string) { submitRename() },
+															Style:    core.Style{FlexGrow: 1, Height: core.Pt(28), FontSize: 12},
+														},
+														ui.Button{
+															TextFunc: func() string { return locales.ActionSave(cx) },
+															Variant:  ui.ButtonPrimary,
+															Size:     ui.SizeSmall,
+															OnPress:  submitRename,
+														},
+														ui.IconButton{
+															Icon:    lucide.X,
+															Size:    22,
+															Label:   locales.ActionCancel(cx),
+															OnPress: func() { renamingPath.Set("") },
+														},
+													},
+												}
+											},
+										},
+										core.Show{
 											When: func() bool { return curDir.Get() != "" },
 											Then: func(cx *core.Scope) core.Node {
 												return base.Button{
@@ -260,42 +366,109 @@ func (v View) Render(cx *core.Scope) core.Node {
 												if e.IsDir {
 													icon = lucide.Folder
 												}
-												return base.Button{
-													TestID: "explorer-file-" + e.Name,
-													Label:  e.Name,
-													OnPress: func(core.PressEvent) {
-														if e.IsDir {
-															loadDir(e.Path)
-														} else {
-															app.OpenFile(e.Path)
-															if v.OnNavigate != nil {
-																v.OnNavigate()
-															}
-														}
-													},
-													Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 6, Padding: core.Symmetric(5, 8), CornerRadius: 6},
-													StyleFunc: func() core.Style {
-														if !e.IsDir && app.OpenFilePath.Get() == e.Path {
-															return core.Style{Background: colors.Now().Selection, Color: colors.Text()}
-														}
-														return core.Style{Color: colors.Muted()}
-													},
+												return core.View{
+													Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
 													Children: []core.Node{
-														core.View{
-															Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, FlexGrow: 1, MinWidth: core.Pt(0)},
+														base.Button{
+															TestID: "explorer-file-" + e.Name,
+															Label:  e.Name,
+															OnPress: func(core.PressEvent) {
+																if e.IsDir {
+																	loadDir(e.Path)
+																} else {
+																	app.OpenFile(e.Path)
+																	if v.OnNavigate != nil {
+																		v.OnNavigate()
+																	}
+																}
+															},
+															Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 6, Padding: core.Symmetric(5, 8), CornerRadius: 6, FlexGrow: 1, MinWidth: core.Pt(0)},
+															StyleFunc: func() core.Style {
+																if !e.IsDir && app.OpenFilePath.Get() == e.Path {
+																	return core.Style{Background: colors.Now().Selection, Color: colors.Text()}
+																}
+																return core.Style{Color: colors.Muted()}
+															},
 															Children: []core.Node{
-																ui.Icon(icon, 14, ui.Inherited),
-																core.Text{Content: e.Name, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)}},
+																core.View{
+																	Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, FlexGrow: 1, MinWidth: core.Pt(0)},
+																	Children: []core.Node{
+																		ui.Icon(icon, 14, ui.Inherited),
+																		core.Text{Content: e.Name, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)}},
+																	},
+																},
+																core.Show{
+																	When: func() bool { return e.GitState != "" },
+																	Then: func(cx *core.Scope) core.Node {
+																		return core.Text{
+																			Content:   e.GitState,
+																			Style:     core.Style{FontSize: 11, FontFamily: ui.Mono, FontWeight: core.FontWeightSemibold, FlexShrink: core.NoShrink},
+																			StyleFunc: func() core.Style { return core.Style{Color: gitBadgeColor(e.GitState)} },
+																		}
+																	},
+																},
 															},
 														},
-														core.Show{
-															When: func() bool { return e.GitState != "" },
-															Then: func(cx *core.Scope) core.Node {
-																return core.Text{
-																	Content:   e.GitState,
-																	Style:     core.Style{FontSize: 11, FontFamily: ui.Mono, FontWeight: core.FontWeightSemibold, FlexShrink: core.NoShrink},
-																	StyleFunc: func() core.Style { return core.Style{Color: gitBadgeColor(e.GitState)} },
+														ui.Menu{
+															Open: func() bool { return openMenuPath.Get() == e.Path },
+															OnOpenChange: func(open bool, _ base.Reason) {
+																if open {
+																	openMenuPath.Set(e.Path)
+																} else if openMenuPath.GetUntracked() == e.Path {
+																	openMenuPath.Set("")
 																}
+															},
+															Trigger: ui.Button{
+																TestID:  "explorer-menu-" + e.Name,
+																Icon:    lucide.Ellipsis,
+																Variant: ui.ButtonGhost,
+																Size:    ui.SizeSmall,
+																Label:   "Actions for " + e.Name,
+																Style:   core.Style{Padding: core.All(3), MinWidth: core.Pt(20), Height: core.Pt(22)},
+															},
+															Children: []core.Node{
+																core.Show{
+																	When: func() bool { return !e.IsDir },
+																	Then: func(cx *core.Scope) core.Node {
+																		return core.Group{
+																			ui.MenuItem{
+																				TextFunc: func() string { return locales.ExplorerAttachChat(cx) },
+																				Icon:     lucide.Paperclip,
+																				OnSelect: func() {
+																					openMenuPath.Set("")
+																					attachToChat(e)
+																				},
+																			},
+																		}
+																	},
+																},
+																ui.MenuItem{
+																	TextFunc: func() string { return locales.ExplorerCopyPath(cx) },
+																	Icon:     lucide.Copy,
+																	OnSelect: func() {
+																		openMenuPath.Set("")
+																		cx.SetClipboard(e.Path)
+																		app.NotifyInfo("Copied " + e.Path)
+																	},
+																},
+																ui.MenuItem{
+																	TextFunc: func() string { return locales.ExplorerRename(cx) },
+																	Icon:     lucide.Pencil,
+																	OnSelect: func() {
+																		openMenuPath.Set("")
+																		renamingPath.Set(e.Path)
+																		renameDraft.Set(e.Path)
+																	},
+																},
+																ui.MenuSeparator{},
+																ui.MenuItem{
+																	TextFunc: func() string { return locales.ActionDelete(cx) },
+																	Icon:     lucide.Trash,
+																	OnSelect: func() {
+																		openMenuPath.Set("")
+																		deleteEntry(e.Path)
+																	},
+																},
 															},
 														},
 													},

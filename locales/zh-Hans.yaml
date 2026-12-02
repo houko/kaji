@@ -674,3 +674,9 @@ diagnosticsCopy:
   message: 复制诊断 JSON
 diagnosticsCopied:
   message: 已复制诊断报告到剪贴板
+explorerAttachChat:
+  message: 附加到对话
+explorerCopyPath:
+  message: 复制相对路径
+explorerRename:
+  message: 重命名…
