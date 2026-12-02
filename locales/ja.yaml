@@ -1182,3 +1182,43 @@ composerForgeEmpty:
   message: オープンな Issue やプルリクエストはありません
 composerForgeLoading:
   message: Issue とプルリクエストを読み込み中…
+metadataGenerate:
+  message: "生成"
+metadataGenerating:
+  message: "生成中…"
+metadataGenerateCommit:
+  message: "コミットメッセージを生成"
+metadataCommitPlaceholder:
+  message: "コミットメッセージ（空欄なら自動生成）"
+metadataPRTitlePlaceholder:
+  message: "プルリクエストのタイトル（空欄なら自動生成）"
+metadataPRBodyPlaceholder:
+  message: "変更内容（空欄なら自動生成）"
+metadataTitle:
+  message: "メタデータ生成"
+metadataDescription:
+  message: "ワークスペースのタイトル、ブランチ名、コミットメッセージ、プルリクエストの下書きに使うモデルと指示"
+metadataSelection:
+  message: "モデルの選択"
+metadataAutomatic:
+  message: "自動"
+metadataManual:
+  message: "手動"
+metadataAutomaticHint:
+  message: "Kaji が利用可能な高速モデルを選びます"
+metadataManualHint:
+  message: "Kaji が使うモデルを選びます"
+metadataModel:
+  message: "モデル"
+metadataModelHint:
+  message: "このモデルだけを使います。失敗しても Kaji は他のモデルを試しません"
+metadataModelPlaceholder:
+  message: "モデルを選択"
+metadataInstructions:
+  message: "指示"
+metadataInstructionsHint:
+  message: "このホストで生成されるすべてのメタデータに適用されます"
+metadataInstructionsPlaceholder:
+  message: "例：日本語で書く。タイトルとコミットの表現をそろえる。"
+metadataSaveError:
+  message: "メタデータ生成の設定を更新できません"

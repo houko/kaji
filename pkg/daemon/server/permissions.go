@@ -120,6 +120,9 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgCheckoutStashReq:          reqWorkspaceWrite,
 	protocol.MsgCheckoutPRCreateReq:       reqWorkspaceWrite,
 	protocol.MsgCheckoutPRMergeReq:        reqWorkspaceWrite,
+	// Drafting commit and PR text runs a provider model over the checkout, so it needs the same permission as committing and opening the PR.
+	protocol.MsgMetadataCommitMessageReq: reqWorkspaceWrite,
+	protocol.MsgMetadataPullRequestReq:   reqWorkspaceWrite,
 
 	protocol.MsgCheckoutMergeToBaseReq:     reqWorkspaceWrite,
 	protocol.MsgCheckoutMergeFromBaseReq:   reqWorkspaceWrite,

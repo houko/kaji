@@ -1,0 +1,198 @@
+//go:build !js
+
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/yldm/kaji/pkg/daemon/git"
+	"github.com/yldm/kaji/pkg/daemon/metadata"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// maxBranchSuffixAttempts bounds the "-2", "-3"... search for a free generated branch name.
+const maxBranchSuffixAttempts = 50
+
+// metadataService builds the metadata generator over the live provider registry and config, so provider reloads and config edits apply to the next generation.
+func (d *Daemon) metadataService() *metadata.Service {
+	return metadata.NewService(
+		d.git,
+		func() metadata.ProviderSource { return d.providers },
+		func() protocol.MetadataGenerationConfig { return d.cfgMgr.Config().MetadataGeneration },
+	)
+}
+
+// handleMetadataSessionRPC serves the explicit "generate" requests behind the commit and pull request drafting buttons. Unlike committing with a blank message, these return the model error so the user sees why nothing was drafted.
+func (d *Daemon) handleMetadataSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
+	switch sm.Type {
+	case protocol.MsgMetadataCommitMessageReq:
+		var req protocol.MetadataCommitMessageRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgMetadataCommitMessageResp, sm.RequestID, nil, err)
+			return true
+		}
+		msg, err := d.metadataService().GenerateCommitMessage(ctx, req.Cwd, d.metadataSelectionForCwd(req.Cwd))
+		if err != nil {
+			log.Printf("metadata: commit message request in %s failed: %v", req.Cwd, err)
+			d.sendSessionReply(client, protocol.MsgMetadataCommitMessageResp, sm.RequestID, nil, err)
+			return true
+		}
+		d.sendSessionReply(client, protocol.MsgMetadataCommitMessageResp, sm.RequestID, protocol.MetadataCommitMessageResponse{Message: msg}, nil)
+		return true
+
+	case protocol.MsgMetadataPullRequestReq:
+		var req protocol.MetadataPullRequestRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgMetadataPullRequestResp, sm.RequestID, nil, err)
+			return true
+		}
+		pr, err := d.metadataService().GeneratePullRequest(ctx, req.Cwd, req.BaseRef, d.metadataSelectionForCwd(req.Cwd))
+		if err != nil {
+			log.Printf("metadata: pull request request in %s failed: %v", req.Cwd, err)
+			d.sendSessionReply(client, protocol.MsgMetadataPullRequestResp, sm.RequestID, nil, err)
+			return true
+		}
+		d.sendSessionReply(client, protocol.MsgMetadataPullRequestResp, sm.RequestID, protocol.MetadataPullRequestResponse{Title: pr.Title, Body: pr.Body}, nil)
+		return true
+	}
+	return false
+}
+
+// metadataSelectionForCwd is the "current selection" Automatic mode falls back to: the provider and model of the most recently active agent in cwd, otherwise the daemon's default provider.
+func (d *Daemon) metadataSelectionForCwd(cwd string) *metadata.Candidate {
+	clean := filepath.Clean(cwd)
+	var best *protocol.AgentSnapshot
+	for _, a := range d.agents.List("", false) {
+		if filepath.Clean(a.Cwd) != clean {
+			continue
+		}
+		if best == nil || a.UpdatedAt.After(best.UpdatedAt) {
+			cp := a
+			best = &cp
+		}
+	}
+	if best != nil {
+		return &metadata.Candidate{Provider: best.Provider, Model: best.Model, ThinkingOptionID: best.ThinkingOption}
+	}
+	cfg := d.cfgMgr.Config()
+	if cfg.DefaultProvider == "" {
+		return nil
+	}
+	return &metadata.Candidate{Provider: cfg.DefaultProvider, Model: cfg.DefaultModel}
+}
+
+// workspaceAutoName records what createWorkspace generated heuristically, so the LLM name only replaces values nobody has changed since.
+type workspaceAutoName struct {
+	workspaceID       string
+	prompt            string
+	placeholderTitle  string // empty when the user supplied a title
+	placeholderBranch string // empty unless the worktree branch was auto-named
+	selection         *metadata.Candidate
+}
+
+// scheduleWorkspaceAutoName runs autoNameWorkspace in the background; generation can take minutes and must not delay the create response.
+func (d *Daemon) scheduleWorkspaceAutoName(n workspaceAutoName) {
+	if strings.TrimSpace(n.prompt) == "" || (n.placeholderTitle == "" && n.placeholderBranch == "") {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), metadata.DefaultTimeout+30*time.Second)
+		defer cancel()
+		if err := d.autoNameWorkspace(ctx, n); err != nil {
+			log.Printf("metadata: auto-naming workspace %s failed: %v", n.workspaceID, err)
+		}
+	}()
+}
+
+// autoNameWorkspace asks the metadata model for a title and branch from the first prompt, renames the placeholder worktree branch when it is still checked out, and replaces the placeholder title when it is still in place (Paseo workspace-auto-name.ts).
+func (d *Daemon) autoNameWorkspace(ctx context.Context, n workspaceAutoName) error {
+	ws, ok, err := d.store.GetWorkspace(n.workspaceID)
+	if err != nil || !ok {
+		return fmt.Errorf("workspace %s not found", n.workspaceID)
+	}
+	name, err := d.metadataService().GenerateWorkspaceName(ctx, ws.Cwd, n.prompt, n.selection)
+	if err != nil {
+		return err
+	}
+
+	renamed := ""
+	if n.placeholderBranch != "" && ws.Kind == protocol.WorkspaceKindWorktree {
+		renamed, err = d.renamePlaceholderBranch(ctx, ws.Cwd, n.placeholderBranch, name.Branch)
+		if err != nil {
+			log.Printf("metadata: keeping branch %s in %s: %v", n.placeholderBranch, ws.Cwd, err)
+		}
+	}
+
+	// Read the checkout status before re-reading the workspace so the read-modify-write window below stays as short as possible.
+	var renamedStatus protocol.CheckoutStatus
+	if renamed != "" {
+		renamedStatus = d.git.Status(ctx, ws.Cwd, ws.BaseBranch)
+	}
+
+	// Re-read so concurrent edits made while the model ran are not clobbered.
+	ws, ok, err = d.store.GetWorkspace(n.workspaceID)
+	if err != nil || !ok {
+		return fmt.Errorf("workspace %s not found", n.workspaceID)
+	}
+	changed := false
+	if n.placeholderTitle != "" && ws.Title == n.placeholderTitle && name.Title != "" {
+		ws.Title = name.Title
+		changed = true
+	}
+	if renamed != "" {
+		ws.Branch = renamed
+		ws.CheckoutStatus = &renamedStatus
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	saved, err := d.store.SaveWorkspace(ws)
+	if err != nil {
+		return err
+	}
+	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+	return nil
+}
+
+// renamePlaceholderBranch renames the worktree's branch from placeholder to the generated name (or name-2, name-3... when taken). It does nothing when the user already switched or renamed the branch.
+func (d *Daemon) renamePlaceholderBranch(ctx context.Context, cwd, placeholder, generated string) (string, error) {
+	if err := validateGeneratedBranch(generated, placeholder); err != nil {
+		return "", err
+	}
+	if d.git.CurrentBranch(ctx, cwd) != placeholder {
+		return "", fmt.Errorf("branch is no longer %s", placeholder)
+	}
+	target := ""
+	if !d.git.LocalBranchExists(ctx, cwd, generated) {
+		target = generated
+	} else {
+		for suffix := 2; suffix <= maxBranchSuffixAttempts; suffix++ {
+			candidate := fmt.Sprintf("%s-%d", generated, suffix)
+			if candidate != placeholder && !d.git.LocalBranchExists(ctx, cwd, candidate) {
+				target = candidate
+				break
+			}
+		}
+	}
+	if target == "" {
+		return "", fmt.Errorf("no free branch name for %s", generated)
+	}
+	if err := d.git.RenameCurrentBranch(ctx, cwd, target); err != nil {
+		return "", err
+	}
+	return target, nil
+}
+
+func validateGeneratedBranch(generated, placeholder string) error {
+	if generated == placeholder {
+		return fmt.Errorf("generated branch equals the placeholder")
+	}
+	return git.ValidateBranchSlug(generated)
+}

@@ -717,6 +717,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 		},
+		settingsMetadataGeneration(cx, app),
 		providerDetailDialog(cx, app, detailProv),
 		acpCatalogDialog(cx, app, acpCatalogOpen),
 	}
