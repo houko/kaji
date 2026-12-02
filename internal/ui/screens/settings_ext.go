@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -516,6 +517,12 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 	sttEndpoint := core.NewSignal(cx, app.DaemonConfig.GetUntracked().Speech.STTEndpoint)
 	ttsEndpoint := core.NewSignal(cx, app.DaemonConfig.GetUntracked().Speech.TTSEndpoint)
 	voiceName := core.NewSignal(cx, app.DaemonConfig.GetUntracked().Speech.Voice)
+	language := core.NewSignal(cx, app.DaemonConfig.GetUntracked().Speech.Language)
+	assistantProvider := core.NewSignal(cx, "")
+	if vm := app.DaemonConfig.GetUntracked().Speech.VoiceMode; vm != nil && vm.LLM != nil {
+		assistantProvider.Set(vm.LLM.Provider)
+	}
+	app.RefreshLocalSpeechModels()
 
 	saveSpeechCfg := func() {
 		cl := app.Client()
@@ -527,6 +534,20 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 		cfg.Speech.STTEndpoint = strings.TrimSpace(sttEndpoint.GetUntracked())
 		cfg.Speech.TTSEndpoint = strings.TrimSpace(ttsEndpoint.GetUntracked())
 		cfg.Speech.Voice = strings.TrimSpace(voiceName.GetUntracked())
+		cfg.Speech.Language = strings.TrimSpace(language.GetUntracked())
+		if p := strings.TrimSpace(assistantProvider.GetUntracked()); p != "" || cfg.Speech.VoiceMode != nil {
+			vm := protocol.SpeechFeatureConfig{}
+			if cfg.Speech.VoiceMode != nil {
+				vm = *cfg.Speech.VoiceMode
+			}
+			llm := protocol.VoiceLLMConfig{}
+			if vm.LLM != nil {
+				llm = *vm.LLM
+			}
+			llm.Provider = p
+			vm.LLM = &llm
+			cfg.Speech.VoiceMode = &vm
+		}
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 			defer cancel()
@@ -562,8 +583,16 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 				ui.FormRow{
+					TitleFunc: func() string { return locales.VoiceAssistantToggle(cx) },
+					Control: ui.Switch{
+						TestID:   "settings-voice-agent-switch",
+						Checked:  app.Speech.UseAgent.Get,
+						OnChange: app.Speech.UseAgent.Set,
+					},
+				},
+				ui.FormRow{
 					Title: "STT",
-					Value: func() string { return app.SpeechStatus.Get().STTProvider },
+					Value: func() string { return speechSiteSummary(app.SpeechStatus.Get()) },
 				},
 				ui.FormRow{
 					Title: "TTS",
@@ -616,6 +645,20 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 						Children: []core.Node{ui.Input{Value: voiceName.Get, OnChange: voiceName.Set, Placeholder: "alloy / nova / shimmer", Label: locales.SettingsVoice(cx)}},
 					},
 				},
+				ui.FormRow{
+					TitleFunc: func() string { return locales.VoiceLanguage(cx) },
+					Control: core.View{
+						Style:    core.Style{Width: core.Pt(240)},
+						Children: []core.Node{ui.Input{TestID: "settings-voice-language", Value: language.Get, OnChange: language.Set, Placeholder: "en / ja / zh", Label: locales.VoiceLanguage(cx)}},
+					},
+				},
+				ui.FormRow{
+					TitleFunc: func() string { return locales.VoiceAssistantProvider(cx) },
+					Control: core.View{
+						Style:    core.Style{Width: core.Pt(240)},
+						Children: []core.Node{ui.Input{TestID: "settings-voice-agent-provider", Value: assistantProvider.Get, OnChange: assistantProvider.Set, Placeholder: app.DaemonConfig.GetUntracked().DefaultProvider, Label: locales.VoiceAssistantProvider(cx)}},
+					},
+				},
 				core.View{
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Padding: core.All(12)},
 					Children: []core.Node{
@@ -623,6 +666,101 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			},
+		},
+		localSpeechModelsSection(cx, app),
+	}
+}
+
+// speechSiteSummary describes the dictation STT engine: provider, model, and language.
+func speechSiteSummary(st protocol.SpeechStatus) string {
+	if st.Dictation == nil {
+		return st.STTProvider
+	}
+	parts := []string{st.Dictation.STTProvider}
+	if st.Dictation.STTModel != "" && st.Dictation.STTModel != st.Dictation.STTProvider {
+		parts = append(parts, st.Dictation.STTModel)
+	}
+	if st.Dictation.Language != "" {
+		parts = append(parts, st.Dictation.Language)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// localSpeechModelsSection lists downloadable whisper.cpp models for the whisper-cli provider with download progress and delete.
+func localSpeechModelsSection(cx *core.Scope, app *state.AppState) core.Node {
+	return ui.FormSection{
+		TitleFunc: func() string { return locales.VoiceLocalModels(cx) },
+		Children: []core.Node{
+			core.Each(app.Speech.LocalModels.Get, func(m protocol.LocalSpeechModel) string { return m.ID },
+				func(cx *core.Scope, item func() protocol.LocalSpeechModel, _ func() int) core.Node {
+					return ui.FormRow{
+						TestID:    "local-model-row-" + item().ID,
+						TitleFunc: func() string { return item().Label },
+						DetailFunc: func() string {
+							m := item()
+							size := locales.VoiceModelSize(cx, strconv.FormatInt(m.DownloadSizeBytes/1_000_000, 10))
+							if m.Status == "failed" && m.Error != "" {
+								return size + " · " + m.Error
+							}
+							return size
+						},
+						Control: core.View{
+							Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter},
+							Children: []core.Node{
+								core.Show{
+									When: func() bool { return item().Status == "installed" },
+									Then: func(cx *core.Scope) core.Node {
+										return core.Group{
+											ui.Badge{TextFunc: func() string {
+												if item().InUse {
+													return locales.VoiceModelInUse(cx)
+												}
+												return locales.VoiceModelInstalled(cx)
+											}},
+											ui.Button{
+												TestID:   "local-model-delete-" + item().ID,
+												TextFunc: func() string { return locales.VoiceModelDelete(cx) },
+												Variant:  ui.ButtonGhost,
+												Size:     ui.SizeSmall,
+												OnPress:  func() { app.DeleteLocalSpeechModel(item().ID) },
+											},
+										}
+									},
+									Else: func(cx *core.Scope) core.Node {
+										return core.Show{
+											When: func() bool { return item().Status == "downloading" },
+											Then: func(cx *core.Scope) core.Node {
+												return ui.Badge{TextFunc: func() string {
+													m := item()
+													pct := 0
+													if m.TotalBytes > 0 {
+														pct = int(m.ReceivedBytes * 100 / m.TotalBytes)
+													}
+													return locales.VoiceModelDownloading(cx, strconv.Itoa(pct))
+												}}
+											},
+											Else: func(cx *core.Scope) core.Node {
+												return ui.Button{
+													TestID: "local-model-download-" + item().ID,
+													TextFunc: func() string {
+														if item().Status == "failed" {
+															return locales.VoiceModelRetry(cx)
+														}
+														return locales.VoiceModelDownload(cx)
+													},
+													Icon:    lucide.Download,
+													Variant: ui.ButtonOutline,
+													Size:    ui.SizeSmall,
+													OnPress: func() { app.DownloadLocalSpeechModel(item().ID) },
+												}
+											},
+										}
+									},
+								},
+							},
+						},
+					}
+				}),
 		},
 	}
 }

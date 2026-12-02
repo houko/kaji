@@ -1,0 +1,527 @@
+//go:build !js
+
+package speech
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// Streaming dictation tuning, mirroring Paseo's dictation-stream-manager defaults.
+const (
+	dictationSampleRate             = 16000
+	defaultDictationFinalTimeout    = 10 * time.Second
+	defaultDictationAutoCommit      = 15 * time.Second
+	dictationFinalTimeoutMax        = 5 * time.Minute
+	dictationTimeoutPerPendingSeg   = 15 * time.Second
+	dictationTimeoutPerAudioSecond  = 1500 * time.Millisecond
+	dictationTimeoutPerMissingSeq   = 250 * time.Millisecond
+	defaultDictationSilencePeak     = 300
+	defaultDictationSilenceCommit   = 800 * time.Millisecond
+	dictationMinSilenceCommitLength = time.Second
+	dictationSegmentTimeout         = 2 * time.Minute
+	// Input rates outside this range are rejected: upsampling from a tiny rate would multiply each chunk into an unbounded allocation.
+	dictationMinInputRate = 8000
+	dictationMaxInputRate = 192000
+)
+
+// SegmentTranscriber transcribes one committed 16 kHz mono WAV segment for a speech site.
+type SegmentTranscriber func(ctx context.Context, wav []byte, site, language string) (string, error)
+
+// DictationEmitter delivers stream events to the client that owns the stream.
+type DictationEmitter func(protocol.DictationStreamEvent)
+
+// DictationManager runs chunked PCM dictation streams: it reorders sequenced chunks, resamples them to 16 kHz, commits segments on a size budget or a pause after speech, transcribes each segment, and pushes partial and final transcripts (port of Paseo's DictationStreamManager on top of segment STT).
+type DictationManager struct {
+	transcribe SegmentTranscriber
+	debugDir   string
+
+	// Tunables; tests shrink them.
+	FinalTimeout     time.Duration
+	AutoCommit       time.Duration
+	SilenceCommit    time.Duration
+	SilencePeakLimit int
+
+	mu      sync.Mutex
+	streams map[string]*dictationStream
+}
+
+type dictationSegment struct {
+	text  string
+	final bool
+}
+
+type dictationStream struct {
+	id       string
+	owner    string
+	format   string
+	site     string
+	language string
+	emit     DictationEmitter
+	ctx      context.Context
+	cancel   context.CancelFunc
+	// emitMu is taken while m.mu is still held and released after delivery, so events reach the client in the order they were computed even though segments finish on separate goroutines.
+	emitMu sync.Mutex
+
+	resampler *pcm16Resampler
+	received  map[int][]int16
+	nextSeq   int
+	ackSeq    int
+
+	pending         []int16
+	peakSinceCommit int
+	heardSpeech     bool
+	trailingSilence int
+	segments        []*dictationSegment
+	inFlight        int
+	awaitingFinal   bool
+	finishRequested bool
+	finishSealed    bool
+	finalSeq        int
+	finalTimer      *time.Timer
+	debugAudio      []int16
+	debugRecording  string
+	finished        bool
+}
+
+// NewDictationManager creates a manager. debugDir, when non-empty, receives a WAV of every finished or failed stream.
+func NewDictationManager(transcribe SegmentTranscriber, debugDir string) *DictationManager {
+	m := &DictationManager{
+		transcribe:       transcribe,
+		debugDir:         debugDir,
+		FinalTimeout:     defaultDictationFinalTimeout,
+		AutoCommit:       defaultDictationAutoCommit,
+		SilenceCommit:    defaultDictationSilenceCommit,
+		SilencePeakLimit: defaultDictationSilencePeak,
+		streams:          make(map[string]*dictationStream),
+	}
+	if v := envDuration("KAJI_DICTATION_AUTO_COMMIT_SECONDS"); v >= 0 {
+		m.AutoCommit = v
+	}
+	if v := envInt("KAJI_DICTATION_SILENCE_PEAK_THRESHOLD"); v > 0 {
+		m.SilencePeakLimit = v
+	}
+	return m
+}
+
+func isDictationDebugEnabled() bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("KAJI_DICTATION_DEBUG")))
+	return v == "1" || v == "true" || v == "yes"
+}
+
+func envDuration(name string) time.Duration {
+	var f float64
+	if _, err := fmt.Sscanf(strings.TrimSpace(os.Getenv(name)), "%g", &f); err != nil || f < 0 {
+		return -1
+	}
+	return time.Duration(f * float64(time.Second))
+}
+
+func envInt(name string) int {
+	var n int
+	if _, err := fmt.Sscanf(strings.TrimSpace(os.Getenv(name)), "%d", &n); err != nil {
+		return 0
+	}
+	return n
+}
+
+// Active reports the number of live streams.
+func (m *DictationManager) Active() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.streams)
+}
+
+// Start opens (or restarts) a stream. owner scopes the stream to one connection for CancelOwner.
+func (m *DictationManager) Start(owner string, req protocol.DictationStartRequest, emit DictationEmitter) (protocol.DictationStartResponse, error) {
+	id := strings.TrimSpace(req.DictationID)
+	if id == "" {
+		return protocol.DictationStartResponse{}, errors.New("dictationId is required")
+	}
+	format := strings.TrimSpace(req.Format)
+	if format == "" {
+		format = protocol.DictationPCMFormat
+	}
+	inputRate := parsePCMRate(format, dictationSampleRate)
+	if inputRate < dictationMinInputRate || inputRate > dictationMaxInputRate {
+		return protocol.DictationStartResponse{}, fmt.Errorf("unsupported dictation sample rate %d (want %d-%d Hz)", inputRate, dictationMinInputRate, dictationMaxInputRate)
+	}
+	m.Cancel(id)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	st := &dictationStream{
+		id:       id,
+		owner:    owner,
+		format:   format,
+		site:     normalizeSite(req.Site),
+		language: strings.TrimSpace(req.Language),
+		emit:     emit,
+		ctx:      ctx,
+		cancel:   cancel,
+		received: make(map[int][]int16),
+		ackSeq:   -1,
+		finalSeq: -1,
+	}
+	if inputRate != dictationSampleRate {
+		st.resampler = newPCM16Resampler(inputRate, dictationSampleRate)
+	}
+	m.mu.Lock()
+	m.streams[id] = st
+	m.mu.Unlock()
+	return protocol.DictationStartResponse{DictationID: id, AckSeq: -1}, nil
+}
+
+// Chunk ingests one sequenced PCM chunk and acks the highest contiguous sequence. It returns false when the stream is unknown (never started or already dropped).
+func (m *DictationManager) Chunk(msg protocol.DictationChunkMessage) bool {
+	var events []protocol.DictationStreamEvent
+	m.mu.Lock()
+	st := m.streams[msg.DictationID]
+	if st == nil {
+		m.mu.Unlock()
+		return false
+	}
+	emit := st.emit
+	if msg.Format != "" && msg.Format != st.format {
+		events = m.failLocked(st, "Mismatched dictation stream format: "+msg.Format, false)
+		m.unlockAndEmit(st, emit, events)
+		return true
+	}
+	if msg.Seq >= st.nextSeq {
+		if _, dup := st.received[msg.Seq]; !dup {
+			raw, err := base64.StdEncoding.DecodeString(msg.AudioBase64)
+			var samples []int16
+			if err == nil {
+				samples, err = decodePCM16LE(raw)
+			}
+			if err != nil {
+				events = m.failLocked(st, "Invalid dictation audio chunk: "+err.Error(), false)
+				m.unlockAndEmit(st, emit, events)
+				return true
+			}
+			st.received[msg.Seq] = samples
+		}
+		for {
+			samples, ok := st.received[st.nextSeq]
+			if !ok {
+				break
+			}
+			delete(st.received, st.nextSeq)
+			if st.resampler != nil {
+				samples = st.resampler.process(samples)
+			}
+			m.appendLocked(st, samples)
+			st.nextSeq++
+			st.ackSeq = st.nextSeq - 1
+		}
+	}
+	events = append(events, protocol.DictationStreamEvent{DictationID: st.id, Kind: protocol.DictationEventAck, AckSeq: st.ackSeq})
+	events = append(events, m.sealLocked(st)...)
+	events = append(events, m.finalizeLocked(st)...)
+	m.unlockAndEmit(st, emit, events)
+	return true
+}
+
+// Finish marks the last sequence number and returns the adaptive finalization timeout.
+func (m *DictationManager) Finish(req protocol.DictationFinishRequest) (protocol.DictationFinishResponse, error) {
+	m.mu.Lock()
+	st := m.streams[req.DictationID]
+	if st == nil {
+		m.mu.Unlock()
+		return protocol.DictationFinishResponse{}, errors.New("dictation stream not started")
+	}
+	emit := st.emit
+	// Unlike Paseo, the daemon handles each session message on its own goroutine, so finish can overtake the chunks sent before it. A finish that arrives before any chunk therefore waits for them like any other gap; the timeout reports the no-audio case.
+	st.finishRequested = true
+	st.finalSeq = req.FinalSeq
+	events := m.sealLocked(st)
+	events = append(events, m.finalizeLocked(st)...)
+	timeout := m.estimateTimeoutLocked(st)
+	if !st.finished {
+		if st.finalTimer != nil {
+			st.finalTimer.Stop()
+		}
+		st.finalTimer = time.AfterFunc(timeout, func() { m.timeout(st) })
+	}
+	m.unlockAndEmit(st, emit, events)
+	return protocol.DictationFinishResponse{DictationID: req.DictationID, TimeoutMs: int(timeout / time.Millisecond)}, nil
+}
+
+// Cancel drops a stream without emitting events.
+func (m *DictationManager) Cancel(id string) {
+	m.mu.Lock()
+	if st := m.streams[id]; st != nil {
+		m.cleanupLocked(st)
+	}
+	m.mu.Unlock()
+}
+
+// CancelOwner drops every stream owned by a disconnected client.
+func (m *DictationManager) CancelOwner(owner string) {
+	m.mu.Lock()
+	for _, st := range m.streams {
+		if st.owner == owner {
+			m.cleanupLocked(st)
+		}
+	}
+	m.mu.Unlock()
+}
+
+// unlockAndEmit releases m.mu and delivers events for st in computation order.
+func (m *DictationManager) unlockAndEmit(st *dictationStream, emit DictationEmitter, events []protocol.DictationStreamEvent) {
+	st.emitMu.Lock()
+	m.mu.Unlock()
+	defer st.emitMu.Unlock()
+	emitAll(emit, events)
+}
+
+func emitAll(emit DictationEmitter, events []protocol.DictationStreamEvent) {
+	if emit == nil {
+		return
+	}
+	for _, ev := range events {
+		emit(ev)
+	}
+}
+
+func samplesFor(d time.Duration) int {
+	return int(d.Seconds() * dictationSampleRate)
+}
+
+func (m *DictationManager) appendLocked(st *dictationStream, samples []int16) {
+	if len(samples) == 0 {
+		return
+	}
+	st.pending = append(st.pending, samples...)
+	if m.debugDir != "" {
+		st.debugAudio = append(st.debugAudio, samples...)
+	}
+	peak := peakAbs(samples)
+	if peak > st.peakSinceCommit {
+		st.peakSinceCommit = peak
+	}
+	if peak >= m.SilencePeakLimit {
+		st.heardSpeech = true
+		st.trailingSilence = 0
+	} else {
+		st.trailingSilence += len(samples)
+	}
+	if st.finishRequested {
+		return
+	}
+	// Size budget: commit speech, drop silence-only audio.
+	if m.AutoCommit > 0 && len(st.pending) >= samplesFor(m.AutoCommit) {
+		if st.peakSinceCommit < m.SilencePeakLimit {
+			m.clearPendingLocked(st)
+			return
+		}
+		m.commitLocked(st)
+		return
+	}
+	// Pause after speech: commit early so partial transcripts arrive while the user keeps talking.
+	if m.SilenceCommit > 0 && st.heardSpeech && st.trailingSilence >= samplesFor(m.SilenceCommit) && len(st.pending) >= samplesFor(dictationMinSilenceCommitLength) {
+		m.commitLocked(st)
+	}
+}
+
+func (m *DictationManager) clearPendingLocked(st *dictationStream) {
+	st.pending = nil
+	st.peakSinceCommit = 0
+	st.heardSpeech = false
+	st.trailingSilence = 0
+}
+
+func (m *DictationManager) commitLocked(st *dictationStream) {
+	audio := st.pending
+	m.clearPendingLocked(st)
+	seg := &dictationSegment{}
+	st.segments = append(st.segments, seg)
+	st.inFlight++
+	go m.runSegment(st, seg, encodeWAV16(audio, dictationSampleRate))
+}
+
+func (m *DictationManager) runSegment(st *dictationStream, seg *dictationSegment, wav []byte) {
+	ctx, cancel := context.WithTimeout(st.ctx, dictationSegmentTimeout)
+	text, err := m.transcribe(ctx, wav, st.site, st.language)
+	cancel()
+
+	m.mu.Lock()
+	if m.streams[st.id] != st {
+		m.mu.Unlock()
+		return
+	}
+	emit := st.emit
+	var events []protocol.DictationStreamEvent
+	if err != nil {
+		events = m.failLocked(st, err.Error(), true)
+		m.unlockAndEmit(st, emit, events)
+		return
+	}
+	st.inFlight--
+	seg.text = strings.TrimSpace(text)
+	seg.final = true
+	if st.finishRequested && st.awaitingFinal {
+		st.awaitingFinal = false
+	}
+	events = append(events, protocol.DictationStreamEvent{DictationID: st.id, Kind: protocol.DictationEventPartial, Text: joinFinalPrefix(st.segments)})
+	events = append(events, m.sealLocked(st)...)
+	events = append(events, m.finalizeLocked(st)...)
+	m.unlockAndEmit(st, emit, events)
+}
+
+// joinFinalPrefix joins the transcribed segments up to the first one still in flight, so a later segment that finishes first never shows ahead of the audio before it.
+func joinFinalPrefix(segs []*dictationSegment) string {
+	for i, s := range segs {
+		if !s.final {
+			return joinSegments(segs[:i])
+		}
+	}
+	return joinSegments(segs)
+}
+
+func joinSegments(segs []*dictationSegment) string {
+	parts := make([]string, 0, len(segs))
+	for _, s := range segs {
+		if s.text != "" {
+			parts = append(parts, s.text)
+		}
+	}
+	return strings.TrimSpace(strings.Join(parts, " "))
+}
+
+// sealLocked commits (or discards, if silent) the tail once every chunk up to finalSeq has arrived.
+func (m *DictationManager) sealLocked(st *dictationStream) []protocol.DictationStreamEvent {
+	if st.finished || !st.finishRequested || st.finishSealed || st.ackSeq < st.finalSeq {
+		return nil
+	}
+	if len(st.pending) > 0 {
+		if st.peakSinceCommit < m.SilencePeakLimit {
+			m.clearPendingLocked(st)
+			st.awaitingFinal = false
+		} else {
+			st.awaitingFinal = true
+			m.commitLocked(st)
+		}
+	} else {
+		st.awaitingFinal = false
+	}
+	st.finishSealed = true
+	return nil
+}
+
+func (m *DictationManager) finalizeLocked(st *dictationStream) []protocol.DictationStreamEvent {
+	if st.finished || !st.finishRequested || !st.finishSealed || st.ackSeq < st.finalSeq || st.awaitingFinal || st.inFlight > 0 {
+		return nil
+	}
+	for _, seg := range st.segments {
+		if !seg.final {
+			return nil
+		}
+	}
+	ev := protocol.DictationStreamEvent{DictationID: st.id, Kind: protocol.DictationEventFinal, Text: joinSegments(st.segments)}
+	ev.DebugRecordingPath = m.persistDebugLocked(st)
+	m.cleanupLocked(st)
+	return []protocol.DictationStreamEvent{ev}
+}
+
+func (m *DictationManager) failLocked(st *dictationStream, msg string, retryable bool) []protocol.DictationStreamEvent {
+	ev := protocol.DictationStreamEvent{DictationID: st.id, Kind: protocol.DictationEventError, Error: msg, Retryable: retryable}
+	ev.DebugRecordingPath = m.persistDebugLocked(st)
+	m.cleanupLocked(st)
+	return []protocol.DictationStreamEvent{ev}
+}
+
+func (m *DictationManager) timeout(st *dictationStream) {
+	m.mu.Lock()
+	if m.streams[st.id] != st {
+		m.mu.Unlock()
+		return
+	}
+	emit := st.emit
+	msg := "Timed out waiting for final transcription"
+	if st.finalSeq >= 0 && st.ackSeq < 0 && len(st.received) == 0 {
+		msg = fmt.Sprintf("Dictation finished (finalSeq=%d) but no audio chunks were received", st.finalSeq)
+	}
+	events := m.failLocked(st, msg, true)
+	m.unlockAndEmit(st, emit, events)
+}
+
+func (m *DictationManager) cleanupLocked(st *dictationStream) {
+	st.finished = true
+	if st.finalTimer != nil {
+		st.finalTimer.Stop()
+	}
+	st.cancel()
+	if m.streams[st.id] == st {
+		delete(m.streams, st.id)
+	}
+}
+
+// estimateTimeoutLocked scales the finalization budget by pending segments, uncommitted audio, and missing chunks.
+func (m *DictationManager) estimateTimeoutLocked(st *dictationStream) time.Duration {
+	pendingSegs := 0
+	for _, seg := range st.segments {
+		if !seg.final {
+			pendingSegs++
+		}
+	}
+	pendingAudioSeconds := (len(st.pending) + dictationSampleRate - 1) / dictationSampleRate
+	missing := 0
+	if st.finalSeq > st.ackSeq {
+		missing = st.finalSeq - st.ackSeq
+	}
+	extra := time.Duration(pendingSegs)*dictationTimeoutPerPendingSeg +
+		time.Duration(pendingAudioSeconds)*dictationTimeoutPerAudioSecond +
+		time.Duration(missing)*dictationTimeoutPerMissingSeq
+	timeout := m.FinalTimeout + extra
+	if timeout > dictationFinalTimeoutMax {
+		timeout = dictationFinalTimeoutMax
+	}
+	if timeout < m.FinalTimeout {
+		timeout = m.FinalTimeout
+	}
+	return timeout
+}
+
+func (m *DictationManager) persistDebugLocked(st *dictationStream) string {
+	if m.debugDir == "" || len(st.debugAudio) == 0 {
+		return ""
+	}
+	if st.debugRecording != "" {
+		return st.debugRecording
+	}
+	if err := os.MkdirAll(m.debugDir, 0o700); err != nil {
+		return ""
+	}
+	name := fmt.Sprintf("%s-%s.wav", time.Now().UTC().Format("20060102T150405"), sanitizeFileComponent(st.id))
+	path := filepath.Join(m.debugDir, name)
+	if err := os.WriteFile(path, encodeWAV16(st.debugAudio, dictationSampleRate), 0o600); err != nil {
+		return ""
+	}
+	st.debugRecording = path
+	return path
+}
+
+func sanitizeFileComponent(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	if b.Len() == 0 {
+		return "dictation"
+	}
+	return b.String()
+}

@@ -780,21 +780,33 @@ gitIssueStartWorktree:
   message: Start Worktree
 gitChecksSendAgent:
   message: Send Failing Checks to Agent
-timelineLoadOlder:
-  message: Load earlier messages
-  description: Button at the top of a chat that loads the previous page of its history.
-timelineUpdating:
-  message: Updating messages
-  description: Status shown while a chat catches up with the host after reconnecting.
-timelineReconnecting:
-  message: Reconnecting
-  description: Status shown in a chat while its host connection is down.
-timelineSyncFailed:
-  message: Couldn't refresh agent history.
-timelineSyncRetry:
+voiceMute:
+  message: Mute
+voiceUnmute:
+  message: Unmute
+voiceStateMuted:
+  message: Muted
+voiceStateTranscribing:
+  message: Transcribing…
+voiceAssistantToggle:
+  message: Send voice mode to a voice assistant agent
+voiceAssistantProvider:
+  message: Voice assistant provider
+voiceLanguage:
+  message: Language
+voiceLocalModels:
+  message: Local speech models
+voiceModelSize:
+  message: "{size} MB"
+voiceModelDownload:
+  message: Download
+voiceModelRetry:
   message: Retry
-timelineJumpToPrompt:
-  message: Jump to prompt
-  description: Menu listing the human prompts of a chat; choosing one scrolls to it.
-timelineNoPrompts:
-  message: No prompts yet
+voiceModelDelete:
+  message: Delete
+voiceModelInstalled:
+  message: Installed
+voiceModelInUse:
+  message: In use
+voiceModelDownloading:
+  message: "Downloading {percent}%"

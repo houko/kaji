@@ -160,7 +160,7 @@ func Start(opts Options) (*Daemon, error) {
 		usage:          usage.NewService(st),
 		tunnels:        tunnels.NewManager(),
 		hub:            hub.NewManager(st),
-		speech:         speech.NewService(func() protocol.SpeechConfig { return cfgMgr.Config().Speech }),
+		speech:         speech.NewService(func() protocol.SpeechConfig { return cfgMgr.Config().Speech }).WithHomeDir(cfgMgr.HomeDir()),
 		browserWaiters: make(map[string]chan protocol.BrowserCommandResult),
 		openPRLatch:    make(map[string]string),
 		opts:           opts,

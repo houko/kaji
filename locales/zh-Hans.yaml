@@ -778,17 +778,33 @@ gitIssueStartWorktree:
   message: 创建 Worktree
 gitChecksSendAgent:
   message: 将失败检查交给智能体修复
-timelineLoadOlder:
-  message: 加载更早的消息
-timelineUpdating:
-  message: 正在更新消息
-timelineReconnecting:
-  message: 正在重新连接
-timelineSyncFailed:
-  message: 无法刷新智能体历史记录。
-timelineSyncRetry:
+voiceMute:
+  message: 静音
+voiceUnmute:
+  message: 取消静音
+voiceStateMuted:
+  message: 已静音
+voiceStateTranscribing:
+  message: 正在转写…
+voiceAssistantToggle:
+  message: 语音模式交给语音助手智能体
+voiceAssistantProvider:
+  message: 语音助手提供商
+voiceLanguage:
+  message: 语言
+voiceLocalModels:
+  message: 本地语音模型
+voiceModelSize:
+  message: "{size} MB"
+voiceModelDownload:
+  message: 下载
+voiceModelRetry:
   message: 重试
-timelineJumpToPrompt:
-  message: 跳转到提示词
-timelineNoPrompts:
-  message: 还没有提示词
+voiceModelDelete:
+  message: 删除
+voiceModelInstalled:
+  message: 已安装
+voiceModelInUse:
+  message: 使用中
+voiceModelDownloading:
+  message: "下载中 {percent}%"
