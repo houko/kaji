@@ -117,6 +117,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, r
 
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = req.Cwd
+	applyTurnEnv(cmd, req.Env)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return TurnResult{}, err
@@ -247,6 +248,7 @@ func (c *ClaudeProvider) runInteractiveStreamJSON(ctx context.Context, bin strin
 
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = req.Cwd
+	applyTurnEnv(cmd, req.Env)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return TurnResult{}, err
