@@ -35,6 +35,7 @@ func newTestEngine(t *testing.T, st *store.Store, am *agent.Manager) (*Engine, *
 		}
 	})
 	t.Cleanup(eng.Close)
+	eng.RecoverMachineRuns()
 	return eng, w
 }
 
@@ -584,5 +585,95 @@ func TestExpressions(t *testing.T) {
 	}
 	if ok, _ := evalCondition("{{ inputs.n }} == 3", c); !ok {
 		t.Fatal("legacy interpolated condition failed")
+	}
+}
+
+func TestCanceledQueuedRunIsSkippedWhenSubjectFrees(t *testing.T) {
+	st := openStore(t)
+	eng, w := newTestEngine(t, st, nil)
+	wf, err := eng.Save(protocol.WorkflowSpec{YAMLSource: `
+id: subj-queue-cancel
+initial: wait
+subject:
+  key: "pr-${{ inputs.pr }}"
+  on_conflict: queue
+states:
+  wait:
+    kind: gate
+    on:
+      approve: done
+`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vars := func() map[string]string { return map[string]string{"pr": "9"} }
+	active, err := eng.Run(wf.ID, "", vars())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.waitFor(t, active.ID, func(r protocol.WorkflowRun) bool { return r.Status == "waiting_gate" })
+	dropped, err := eng.Run(wf.ID, "", vars())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Distinct StartedAt so the oldest-first pick is deterministic.
+	time.Sleep(5 * time.Millisecond)
+	kept, err := eng.Run(wf.ID, "", vars())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dropped.Status != "queued" || kept.Status != "queued" {
+		t.Fatalf("statuses = %q, %q", dropped.Status, kept.Status)
+	}
+	if err := eng.Cancel(dropped.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.Cancel(dropped.ID); err == nil {
+		t.Fatal("canceling an already canceled queued run succeeded")
+	}
+	if err := eng.ResolveGate(active.ID, "approve"); err != nil {
+		t.Fatal(err)
+	}
+	w.waitFor(t, kept.ID, func(r protocol.WorkflowRun) bool { return r.Status == "waiting_gate" })
+	if r, ok := eng.loadRun(wf.ID, dropped.ID); !ok || r.Status != "canceled" {
+		t.Fatalf("canceled queued run = %+v", r)
+	}
+}
+
+func TestRecoveredWorktreeAttemptWaitsForCreator(t *testing.T) {
+	st := openStore(t)
+	eng := NewEngine(st, nil, nil)
+	t.Cleanup(eng.Close)
+	wf, err := eng.Save(protocol.WorkflowSpec{YAMLSource: `
+id: wt-recover
+initial: work
+states:
+  work:
+    prompt: "do it"
+    target:
+      worktree:
+        mode: branch-off
+        new_branch: feature
+    on:
+      ok: done
+`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A run the daemon stopped while preparing the worktree: the attempt started but no agent was created yet.
+	started := time.Now().UTC()
+	if err := st.SaveWorkflowRun(protocol.WorkflowRun{
+		ID: "wfrun-wtrecov", WorkflowID: wf.ID, Name: wf.Name, Status: "running", Cwd: t.TempDir(), StartedAt: started,
+		Steps:                    []protocol.WorkflowStepRun{{StepID: "work", Name: "work", Kind: "agent", Status: "running", StartedAt: started, WorkflowAttemptFields: protocol.WorkflowAttemptFields{Attempt: 1}}},
+		WorkflowMachineRunFields: protocol.WorkflowMachineRunFields{CurrentState: "work", LoopCounts: map[string]int{"work": 1}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Constructing an engine must not resume the run before the owner wires the worktree creator.
+	eng2 := NewEngine(st, nil, nil)
+	t.Cleanup(eng2.Close)
+	time.Sleep(100 * time.Millisecond)
+	if r, ok := eng2.loadRun(wf.ID, "wfrun-wtrecov"); !ok || r.Status != "running" || len(r.Steps) != 1 {
+		t.Fatalf("run resumed before RecoverMachineRuns: %+v", r)
 	}
 }

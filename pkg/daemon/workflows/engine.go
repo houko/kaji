@@ -52,7 +52,6 @@ func NewEngine(st *store.Store, am *agent.Manager, onUpdate func(protocol.Workfl
 	e.cron.Start()
 	e.ReloadCronTriggers()
 	e.RecoverWaitingGates()
-	e.RecoverMachineRuns()
 	return e
 }
 
@@ -328,23 +327,27 @@ func (e *Engine) Run(workflowID, cwd string, vars map[string]string) (protocol.W
 func (e *Engine) Cancel(runID string) error {
 	e.mu.Lock()
 	cancel, ok := e.active[runID]
-	e.mu.Unlock()
 	if ok {
+		e.mu.Unlock()
 		cancel()
 		return nil
 	}
-	// A queued run is not executing yet; cancel it in place.
-	if run, found := e.loadRun("", runID); found && run.Status == "queued" {
-		now := time.Now().UTC()
-		run.Status = "canceled"
-		run.FinishedAt = &now
-		if err := e.store.SaveWorkflowRun(run); err != nil {
-			return err
-		}
-		e.notify(run)
-		return nil
+	// A queued run is not executing yet; cancel it in place. This holds the lock startNextQueued claims under, so the run cannot start between the status check and the save.
+	run, found := e.loadRun("", runID)
+	if !found || run.Status != "queued" {
+		e.mu.Unlock()
+		return fmt.Errorf("workflow run %q is not active", runID)
 	}
-	return fmt.Errorf("workflow run %q is not active", runID)
+	now := time.Now().UTC()
+	run.Status = "canceled"
+	run.FinishedAt = &now
+	err := e.store.SaveWorkflowRun(run)
+	e.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	e.notify(run)
+	return nil
 }
 
 // ResolveGate resolves a waiting human-approval gate step on a running workflow.

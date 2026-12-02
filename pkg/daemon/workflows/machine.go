@@ -436,8 +436,10 @@ func (e *Engine) startMachineRun(wf protocol.WorkflowSpec, cwd string, vars map[
 			switch wf.Subject.OnConflict {
 			case protocol.WorkflowConflictQueue:
 				run.Status = "queued"
+				// Persist while holding the lock: the holder's release lists queued runs under the same lock, so it either sees this run or runs strictly before it and this run finds the slot busy.
+				err := e.store.SaveWorkflowRun(run)
 				e.mu.Unlock()
-				if err := e.store.SaveWorkflowRun(run); err != nil {
+				if err != nil {
 					return protocol.WorkflowRun{}, err
 				}
 				e.notify(run)
@@ -510,14 +512,21 @@ func (e *Engine) release(run protocol.WorkflowRun) {
 	}
 }
 
-// startNextQueued starts the oldest queued run holding subject key when no other run holds it.
+// startNextQueued starts the oldest queued run holding subject key when no other run holds it. It lists and claims under the engine lock, so a queued run canceled or enqueued concurrently is never missed or started after its cancellation.
 func (e *Engine) startNextQueued(workflowID, key string) {
 	wf, ok, err := e.store.GetWorkflow(workflowID)
 	if err != nil || !ok || !isMachine(wf) {
 		return
 	}
+	e.mu.Lock()
+	slot := subjectSlot(workflowID, key)
+	if _, busy := e.subjects[slot]; busy {
+		e.mu.Unlock()
+		return
+	}
 	runs, err := e.store.ListWorkflowRuns(workflowID, 200)
 	if err != nil {
+		e.mu.Unlock()
 		return
 	}
 	var next *protocol.WorkflowRun
@@ -528,11 +537,6 @@ func (e *Engine) startNextQueued(workflowID, key string) {
 		}
 	}
 	if next == nil {
-		return
-	}
-	e.mu.Lock()
-	slot := subjectSlot(workflowID, key)
-	if _, busy := e.subjects[slot]; busy {
 		e.mu.Unlock()
 		return
 	}
@@ -1088,7 +1092,7 @@ func matchGateChoice(choices []protocol.WorkflowGateChoice, submitted string) (s
 	return "", false
 }
 
-// RecoverMachineRuns resumes state-machine runs the daemon stopped in the middle of: waiting gates and sleeps continue, an agent attempt reattaches to its agent, any other interrupted attempt runs again, and queued runs start once their subject is free.
+// RecoverMachineRuns resumes state-machine runs the daemon stopped in the middle of: waiting gates and sleeps continue, an agent attempt reattaches to its agent, any other interrupted attempt runs again, and queued runs start once their subject is free. NewEngine does not call it: the owner calls it once after SetWorktreeCreator, because a recovered attempt reruns immediately and an agent state targeting a worktree would otherwise fail for lack of a creator.
 func (e *Engine) RecoverMachineRuns() {
 	if e.store == nil {
 		return

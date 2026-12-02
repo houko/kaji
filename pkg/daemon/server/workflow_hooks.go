@@ -18,7 +18,7 @@ const (
 	hookAgentError      = "agent.error"
 )
 
-// wireWorkflowHooks lets workflow agent states create worktrees through the daemon's git service and dispatches agent lifecycle transitions to hook-triggered workflows.
+// wireWorkflowHooks lets workflow agent states create worktrees through the daemon's git service, resumes interrupted state-machine runs, and dispatches agent lifecycle transitions to hook-triggered workflows.
 func (d *Daemon) wireWorkflowHooks() {
 	d.workflows.SetWorktreeCreator(func(ctx context.Context, repoRoot, branch, base string) (string, error) {
 		wtDir, err := d.git.CreateWorktree(ctx, repoRoot, branch, base, "")
@@ -36,6 +36,8 @@ func (d *Daemon) wireWorkflowHooks() {
 		})
 		return wtDir, nil
 	})
+	// Resume interrupted state-machine runs only now that worktree targets can be served.
+	d.workflows.RecoverMachineRuns()
 
 	var mu sync.Mutex
 	last := map[string]protocol.AgentStatus{}
