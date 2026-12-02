@@ -218,6 +218,8 @@ type QueuedMessage struct {
 	Text        string            `json:"text"`
 	Attachments []AgentAttachment `json:"attachments,omitempty"`
 	CreatedAt   time.Time         `json:"createdAt"`
+	// Source marks a queued message sent by another agent or by the daemon.
+	Source *AgentMessageSource `json:"source,omitempty"`
 }
 
 // AgentSnapshot is the daemon's authoritative view of a managed agent.

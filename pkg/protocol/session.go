@@ -241,6 +241,10 @@ type CreateAgentRequest struct {
 	Attachments    []AgentAttachment       `json:"attachments,omitempty"`
 	ResumeFrom     *AgentPersistenceHandle `json:"resumeFrom,omitempty"`
 	IdempotencyKey string                  `json:"idempotencyKey,omitempty"`
+	// CallerAgentID names the agent creating this one; it becomes the parent and lends its workspace when none is given.
+	CallerAgentID string `json:"callerAgentId,omitempty"`
+	// NotifyOnFinish tells the caller agent when the new agent finishes, errors, needs permission or is closed.
+	NotifyOnFinish bool `json:"notifyOnFinish,omitempty"`
 }
 
 type SendAgentMessageRequest struct {
@@ -249,6 +253,12 @@ type SendAgentMessageRequest struct {
 	Attachments     []AgentAttachment `json:"attachments,omitempty"`
 	ClientMessageID string            `json:"clientMessageId,omitempty"`
 	Queue           bool              `json:"queue,omitempty"`
+	// SourceAgentID marks the message as sent by another agent.
+	SourceAgentID string `json:"sourceAgentId,omitempty"`
+	// ActiveTurnBehavior is queue, steer or interrupt; empty queues.
+	ActiveTurnBehavior string `json:"activeTurnBehavior,omitempty"`
+	// NotifyOnFinish tells the source agent when the recipient finishes this work.
+	NotifyOnFinish bool `json:"notifyOnFinish,omitempty"`
 }
 
 type UpdateAgentRequest struct {
