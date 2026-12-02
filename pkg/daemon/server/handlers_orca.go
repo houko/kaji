@@ -214,7 +214,10 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 	if d.handleTerminalSessionRPC(ctx, client, sm) {
 		return true
 	}
-	return d.handlePluginRuntimeRPC(ctx, client, sm)
+	if d.handlePluginRuntimeRPC(ctx, client, sm) {
+		return true
+	}
+	return d.handleWorkspaceShellRPC(ctx, client, sm)
 }
 
 func (d *Daemon) mergedWorkspaceEnv(workspaceID, cwd string) map[string]string {

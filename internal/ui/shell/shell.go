@@ -14,6 +14,7 @@ import (
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/modals"
 	"github.com/yldm/kaji/internal/ui/screens"
+	"github.com/yldm/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/internal/ui/sidebar"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/internal/ui/workspace"
@@ -24,6 +25,10 @@ import (
 // modals, desktop menus, and toast stack.
 type Root struct {
 	App *state.AppState
+	// Secondary marks a window opened with New Window: it leaves the tray, the application menu, notifications and first-run sheets to the main window.
+	Secondary bool
+	// InitialWorkspaceID opens this workspace once the host lists it.
+	InitialWorkspaceID string
 }
 
 func (r Root) Render(cx *core.Scope) core.Node {
@@ -44,10 +49,16 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	cx.Effect(func() {
 		cx.SetLocale(app.LanguagePref.Get())
 	})
-	// Plugin color themes replace the palette roles they name; clearing the choice restores the default theme. The first SetTheme runs during render so the subtree built below subscribes to the theme signal.
-	cx.Untrack(func() { cx.SetTheme(theme.PluginTheme(app.PluginTheme.Get(), app.Plugins.Get())) })
+	// Plugin color themes replace the palette roles they name and take precedence over the built-in dark variants (Paseo theme picker); with neither chosen, NSGo's default theme applies. The first SetTheme runs during render so the subtree built below subscribes to the theme signal.
+	activeTheme := func() *core.Theme {
+		if t := theme.PluginTheme(app.PluginTheme.Get(), app.Plugins.Get()); t != nil {
+			return t
+		}
+		return theme.VariantTheme(app.Shell.ThemeVariant.Get())
+	}
+	cx.Untrack(func() { cx.SetTheme(activeTheme()) })
 	cx.Effect(func() {
-		t := theme.PluginTheme(app.PluginTheme.Get(), app.Plugins.Get())
+		t := activeTheme()
 		cx.Untrack(func() { cx.SetTheme(t) })
 	})
 
@@ -82,35 +93,29 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		})
 	})
 
-	// Keyboard shortcuts (cross-platform: mod = Cmd on Apple, Ctrl elsewhere).
-	cx.OnKey("mod+k", func() { app.CommandOpen.Update(func(v bool) bool { return !v }) })
-	cx.OnKey("mod+b", func() { app.SidebarOpen.Update(func(v bool) bool { return !v }) })
-	cx.OnKey("mod+shift+e", func() { app.ExplorerOpen.Update(func(v bool) bool { return !v }) })
-	cx.OnKey("mod+n", func() { app.NewWorkspaceOpen.Set(true) })
-	cx.OnKey("mod+f", func() { app.PaneFindOpen.Update(func(v bool) bool { return !v }) })
-	cx.OnKey("mod+shift+f", func() { app.ChatSearchOpen.Update(func(v bool) bool { return !v }) })
-	cx.OnKey("mod+/", func() { app.ShortcutsDialogOpen.Update(func(v bool) bool { return !v }) })
-	cx.OnKey("mod+s", func() {
-		if app.ActivePane.GetUntracked() == state.PaneEditor || app.SplitPane.GetUntracked() == state.PaneEditor {
-			app.SaveOpenFile()
-		}
-	})
-	cx.OnKey("mod+0", func() { app.ActiveNav.Set(state.NavFleet) })
-	cx.OnKey("mod+8", func() { app.ActiveNav.Set(state.NavBots) })
-	cx.OnKey("mod+1", func() { app.ActiveNav.Set(state.NavWorkspace); app.ActivePane.Set(state.PaneChat) })
-	cx.OnKey("mod+2", func() { app.ActiveNav.Set(state.NavWorkspace); app.ActivePane.Set(state.PaneTerminal) })
-	cx.OnKey("mod+3", func() { app.ActiveNav.Set(state.NavWorkspace); app.ActivePane.Set(state.PaneEditor) })
-	cx.OnKey("mod+4", func() { app.ActiveNav.Set(state.NavWorkspace); app.ActivePane.Set(state.PaneDiff) })
-	cx.OnKey("mod+5", func() { app.ActiveNav.Set(state.NavWorkspace); app.ActivePane.Set(state.PaneGit) })
-	cx.OnKey("mod+6", func() { app.ActiveNav.Set(state.NavWorkspace); app.ActivePane.Set(state.PaneBrowser) })
-	cx.OnKey("mod+7", func() { app.ActiveNav.Set(state.NavWorkspace); app.ActivePane.Set(state.PaneScripts) })
+	// Keyboard shortcuts come from state.ShortcutActions and the user's overrides (see shortcuts.Bindings below).
+	selectInitialWorkspace(cx, app, r.InitialWorkspaceID)
+	if !r.Secondary {
+		installNewWindow(cx, app)
+		restoreWindowState(cx, app)
+		showFirstRunSheets(cx, app)
+	}
 
-	// Native OS notification press -> jump straight to the agent or terminal that raised it.
-	cx.OnNotificationPress(func(id string) { app.OpenNotificationTarget(id) })
+	// Native OS notification press -> jump straight to the agent or terminal that raised it. Only the primary window owns notifications and the badge.
+	notificationsOwner := !r.Secondary
+	cx.OnNotificationPress(func(id string) {
+		if !notificationsOwner {
+			return
+		}
+		app.OpenNotificationTarget(id)
+	})
 
 	// Keep the app badge on the number of agents with unread attention. OS notifications come from the daemon's agent_attention_required events, which pick one device (see state.handleAgentAttention).
 	cx.Effect(func() {
 		agents := app.Agents.Get()
+		if !notificationsOwner {
+			return
+		}
 		cx.Untrack(func() {
 			attention := 0
 			for _, a := range agents {
@@ -143,23 +148,27 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			}
 		}
 	}
-	desktop.OnOpenLinks(cx, handleLinks)
-	mobile.OnOpenLinks(cx, handleLinks)
+	if !r.Secondary {
+		desktop.OnOpenLinks(cx, handleLinks)
+		mobile.OnOpenLinks(cx, handleLinks)
+	}
 
-	// Folders opened from the Finder, the Dock, `kaji open` or the command line select (or create) their workspace.
-	desktop.OnOpenFiles(cx, func(paths []string) {
-		for _, p := range paths {
-			if dir := openProjectDir(p); dir != "" {
-				app.OpenProjectPath(dir)
+	if !r.Secondary {
+		// Folders opened from the Finder, the Dock, `kaji open` or the command line select (or create) their workspace.
+		desktop.OnOpenFiles(cx, func(paths []string) {
+			for _, p := range paths {
+				if dir := openProjectDir(p); dir != "" {
+					app.OpenProjectPath(dir)
+				}
 			}
-		}
-	})
+		})
 
-	// Background update checks once a day while automatic checks are on (Sparkle and WinSparkle keep their own schedule).
-	updater.CheckDaily(cx)
+		// Background update checks once a day while automatic checks are on (Sparkle and WinSparkle keep their own schedule).
+		updater.CheckDaily(cx)
+	}
 
 	// Install native desktop application menu & system tray.
-	if desktop.IsAvailable(cx) {
+	if desktop.IsAvailable(cx) && !r.Secondary {
 		desktop.NewTray(cx, desktop.TrayOptions{
 			Tooltip: locales.AppName(cx),
 			Width:   28,
@@ -201,6 +210,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				Label: locales.AppName(cx),
 				Items: []desktop.MenuItem{
 					{Label: locales.SettingsCheckUpdates(cx), OnSelect: func() { updater.Check(cx) }},
+					{Label: locales.ShellWhatsNew(cx), OnSelect: func() { app.Shell.ChangelogOpen.Set(true) }},
 					{Label: locales.NavSettings(cx), Shortcut: "mod+,", OnSelect: func() { app.ActiveNav.Set(state.NavSettings) }},
 					{Separator: true},
 					{Label: locales.TrayQuit(cx), Role: core.MenuQuit, Shortcut: "mod+q"},
@@ -210,6 +220,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				Label: "File",
 				Items: []desktop.MenuItem{
 					{Label: locales.NewWorkspace(cx), Shortcut: "mod+n", OnSelect: func() { app.NewWorkspaceOpen.Set(true) }},
+					{Label: locales.ShellNewWindow(cx), Shortcut: core.Untracked(cx, func() string { return app.Shell.ShortcutCombo("window.new") }), OnSelect: func() { runAction(cx, app, "window.new") }},
+					{Label: locales.ShellAddProject(cx), OnSelect: func() { app.Shell.AddProjectTab.Set(state.AddProjectFolder); app.Shell.AddProjectOpen.Set(true) }},
 					{Label: locales.WelcomeStartDemo(cx), OnSelect: func() { app.CreateDemoWorkspace() }},
 					{Separator: true},
 					{Label: locales.EditorSave(cx), Shortcut: "mod+s", OnSelect: func() { app.SaveOpenFile() }},
@@ -235,6 +247,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 					{Label: locales.CommandCenter(cx), Shortcut: "mod+k", OnSelect: func() { app.CommandOpen.Set(true) }},
 					{Label: locales.SidebarToggle(cx), Shortcut: "mod+b", OnSelect: func() { app.SidebarOpen.Update(func(v bool) bool { return !v }) }},
 					{Label: locales.ExplorerToggle(cx), Shortcut: "mod+shift+e", OnSelect: func() { app.ExplorerOpen.Update(func(v bool) bool { return !v }) }},
+					{Label: locales.ShellFocusMode(cx), OnSelect: func() { app.Shell.ToggleFocusMode() }},
+					{Label: locales.ShellCycleTheme(cx), OnSelect: func() { app.Shell.CycleTheme() }},
 					{Separator: true},
 					{Label: "Toggle Full Screen", OnSelect: func() { desktop.ToggleFullScreen(cx) }},
 				},
@@ -353,6 +367,9 @@ func (r Root) Render(cx *core.Scope) core.Node {
 
 			// Global modals, dialogs & Command Center
 			modals.Root{App: app},
+
+			// Rebindable keyboard shortcuts
+			shortcuts.Bindings(app, func(id string) bool { return runAction(cx, app, id) }),
 
 			// Toast stack (bottom-end so it never obscures the workspace header or agent toolbar)
 			ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Polite: true},

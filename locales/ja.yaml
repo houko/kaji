@@ -1642,3 +1642,249 @@ usagePinWindow:
   message: "{window}をサイドバーに固定"
 usageUnpinWindow:
   message: "{window}のサイドバー固定を解除"
+shellArchivedCount:
+  message: "{count, plural, other {# 個のワークスペースをアーカイブしました}}"
+shellArchivedOne:
+  message: "{title} をアーカイブしました"
+shellUndo:
+  message: "元に戻す"
+shellProjectsAdded:
+  message: "{count, plural, other {# 件のプロジェクトを追加しました}}"
+shellFolderCreated:
+  message: "{path} を作成しました"
+shellClonedInto:
+  message: "{path} にクローンしました"
+shellAboutKaji:
+  message: "Kaji について"
+shellAddProject:
+  message: "プロジェクトを追加"
+shellAddSelected:
+  message: "{count, plural, other {# 件を追加}}"
+shellAgent:
+  message: "エージェント"
+shellArchiveCountTitle:
+  message: "{count, plural, other {# 個のワークスペースをアーカイブしますか？}}"
+shellArchiveProject:
+  message: "プロジェクトのワークスペースをアーカイブ"
+shellArchiveSelected:
+  message: "{count, plural, other {選択した # 件をアーカイブ}}"
+shellArchiveWorkspace:
+  message: "ワークスペースをアーカイブ"
+shellBack:
+  message: "戻る"
+shellClone:
+  message: "クローン"
+shellCloneInto:
+  message: "クローン先のフォルダ"
+shellCloneIntoPlaceholder:
+  message: "ホスト上の親フォルダ（任意）"
+shellCloning:
+  message: "{repo} をクローン中…"
+shellCloseLeft:
+  message: "左側のタブを閉じる"
+shellCloseOthers:
+  message: "他のタブを閉じる"
+shellCloseRight:
+  message: "右側のタブを閉じる"
+shellCloseTab:
+  message: "タブを閉じる"
+shellCopied:
+  message: "{text} をコピーしました"
+shellCopyFilePath:
+  message: "ファイルパスをコピー"
+shellCopyResume:
+  message: "再開コマンドをコピー"
+shellCustomize:
+  message: "カスタマイズ"
+shellCycleTheme:
+  message: "テーマを切り替え"
+shellDiscard:
+  message: "破棄"
+shellDiscardTitle:
+  message: "保存していない変更を破棄しますか？"
+shellFindInPane:
+  message: "ペイン内を検索"
+shellFinish:
+  message: "完了"
+shellFocusMode:
+  message: "フォーカスモード"
+shellFolderPlaceholder:
+  message: "/path/to/folder または ~/projects"
+shellFolderRequired:
+  message: "フォルダを選択してください"
+shellGroupActions:
+  message: "操作"
+shellGroupAgent:
+  message: "エージェント"
+shellGroupArchived:
+  message: "アーカイブ済みのワークスペース"
+shellGroupByNone:
+  message: "グループ化しない"
+shellGroupByProject:
+  message: "プロジェクトでグループ化"
+shellGroupByStatus:
+  message: "状態でグループ化"
+shellGroupFiles:
+  message: "ファイル"
+shellGroupNavigate:
+  message: "移動"
+shellGroupPanes:
+  message: "ワークスペースのペイン"
+shellGroupSidebar:
+  message: "サイドバーのグループ化"
+shellGroupTabs:
+  message: "タブ"
+shellInterruptAgent:
+  message: "エージェントを中断"
+shellLinesAdded:
+  message: "{count, plural, other {# 行追加}}"
+shellLinesDeleted:
+  message: "{count, plural, other {# 行削除}}"
+shellNavBots:
+  message: "エージェントボット"
+shellNewTerminal:
+  message: "新しいターミナル"
+shellNewWindow:
+  message: "新しいウインドウ"
+shellNext:
+  message: "次へ"
+shellNextTab:
+  message: "次のタブ"
+shellNextWorkspace:
+  message: "次のワークスペース"
+shellNoProject:
+  message: "プロジェクトなし"
+shellNoSuggestions:
+  message: "プロジェクト外に最近のエージェントセッションはありません"
+shellOnboardAppearance:
+  message: "テーマを選ぶ"
+shellOnboardPhone:
+  message: "スマートフォンをペアリング"
+shellOnboardProjects:
+  message: "プロジェクトを追加"
+shellOnboardProviders:
+  message: "エージェントを確認"
+shellOnboardWelcome:
+  message: "Kaji へようこそ"
+shellOpen:
+  message: "開く"
+shellOpenInNewWindow:
+  message: "新しいウインドウで開く"
+shellPanes:
+  message: "ペイン"
+shellParentFolder:
+  message: "親フォルダ"
+shellPhoneHint:
+  message: "スマートフォンの Kaji または Paseo でペアリングコードを読み取ると、席を離れてもエージェントを確認できます。"
+shellPinned:
+  message: "ピン留め"
+shellPinWorkspace:
+  message: "ワークスペースをピン留め"
+shellPressKeys:
+  message: "キーを押してください…"
+shellPrevTab:
+  message: "前のタブ"
+shellPrevWorkspace:
+  message: "前のワークスペース"
+shellProviderDisabled:
+  message: "無効"
+shellProviderMissing:
+  message: "未インストール"
+shellProviderReady:
+  message: "準備完了"
+shellProviderSettings:
+  message: "プロバイダ設定"
+shellReadingHistory:
+  message: "エージェント履歴を読み込み中…"
+shellRecordShortcut:
+  message: "ショートカットを記録"
+shellReloadAgent:
+  message: "エージェントを再読み込み"
+shellRename:
+  message: "名前を変更"
+shellRepoPlaceholder:
+  message: "リポジトリを検索、または owner/repo"
+shellRepoRequired:
+  message: "リポジトリを入力してください"
+shellRepository:
+  message: "GitHub リポジトリ"
+shellResetAll:
+  message: "すべてリセット"
+shellResetShortcut:
+  message: "既定に戻す"
+shellResumeUnavailable:
+  message: "このエージェントには再開コマンドがありません"
+shellRevealInFiles:
+  message: "ファイルで表示"
+shellSearchFiles:
+  message: "ファイルを検索"
+shellSearchingFiles:
+  message: "ファイルを検索中…"
+shellSearchShortcuts:
+  message: "ショートカットを検索"
+shellSelect:
+  message: "選択"
+shellSelectAll:
+  message: "すべて選択"
+shellSelectedCount:
+  message: "{count, plural, other {# 件選択中}}"
+shellSessionCount:
+  message: "{count, plural, other {# セッション}}"
+shellShortcutTaken:
+  message: "{key} は「{action}」で使用中です"
+shellShowMore:
+  message: "さらに表示"
+shellSkip:
+  message: "スキップ"
+shellStatusAttention:
+  message: "対応が必要"
+shellStatusIdle:
+  message: "待機中"
+shellStatusInactive:
+  message: "エージェントなし"
+shellStatusRunning:
+  message: "実行中"
+shellStepOf:
+  message: "ステップ {step}/{total}"
+shellSuggested:
+  message: "エージェント履歴からの候補"
+shellSwitchMode:
+  message: "モード: {name}"
+shellSwitchModel:
+  message: "モデル: {name}"
+shellSwitchThinking:
+  message: "思考: {name}"
+shellTabClone:
+  message: "クローン"
+shellTabFolder:
+  message: "フォルダ"
+shellTabNewFolder:
+  message: "新しいフォルダ"
+shellThemeClaude:
+  message: "Claude"
+shellThemeGhostty:
+  message: "Ghostty"
+shellThemeMidnight:
+  message: "ミッドナイト"
+shellThemePureBlack:
+  message: "ピュアブラック"
+shellThemes:
+  message: "テーマ"
+shellThemeZinc:
+  message: "ジンク"
+shellUnassign:
+  message: "割り当て解除"
+shellUnassigned:
+  message: "未割り当て"
+shellUncommitted:
+  message: "コミットしていない変更があります"
+shellUncommittedWithDiff:
+  message: "コミットしていない変更があります（{diffStat}）"
+shellUndoArchive:
+  message: "アーカイブを元に戻す"
+shellUnpushedCommits:
+  message: "{count, plural, other {未プッシュのコミット # 件}}"
+shellUseProfile:
+  message: "プロファイルを使用: {name}"
+shellWhatsNew:
+  message: "新機能"

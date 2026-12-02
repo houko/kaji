@@ -94,6 +94,28 @@ var Parameters = map[string][]string{
 	"UsageDurationMinutes":       {"minutes"},
 	"UsagePinWindow":             {"window"},
 	"UsageUnpinWindow":           {"window"},
+	"ShellArchivedCount":         {"count"},
+	"ShellArchivedOne":           {"title"},
+	"ShellProjectsAdded":         {"count"},
+	"ShellFolderCreated":         {"path"},
+	"ShellClonedInto":            {"path"},
+	"ShellAddSelected":           {"count"},
+	"ShellArchiveCountTitle":     {"count"},
+	"ShellArchiveSelected":       {"count"},
+	"ShellCloning":               {"repo"},
+	"ShellCopied":                {"text"},
+	"ShellLinesAdded":            {"count"},
+	"ShellLinesDeleted":          {"count"},
+	"ShellSelectedCount":         {"count"},
+	"ShellSessionCount":          {"count"},
+	"ShellShortcutTaken":         {"key", "action"},
+	"ShellStepOf":                {"step", "total"},
+	"ShellSwitchMode":            {"name"},
+	"ShellSwitchModel":           {"name"},
+	"ShellSwitchThinking":        {"name"},
+	"ShellUncommittedWithDiff":   {"diffStat"},
+	"ShellUnpushedCommits":       {"count"},
+	"ShellUseProfile":            {"name"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -152,6 +174,28 @@ type Translation struct {
 	UsageDurationMinutes       func(minutes string) string
 	UsagePinWindow             func(window string) string
 	UsageUnpinWindow           func(window string) string
+	ShellArchivedCount         func(count int) string
+	ShellArchivedOne           func(title string) string
+	ShellProjectsAdded         func(count int) string
+	ShellFolderCreated         func(path string) string
+	ShellClonedInto            func(path string) string
+	ShellAddSelected           func(count int) string
+	ShellArchiveCountTitle     func(count int) string
+	ShellArchiveSelected       func(count int) string
+	ShellCloning               func(repo string) string
+	ShellCopied                func(text string) string
+	ShellLinesAdded            func(count int) string
+	ShellLinesDeleted          func(count int) string
+	ShellSelectedCount         func(count int) string
+	ShellSessionCount          func(count int) string
+	ShellShortcutTaken         func(key string, action string) string
+	ShellStepOf                func(step string, total string) string
+	ShellSwitchMode            func(name string) string
+	ShellSwitchModel           func(name string) string
+	ShellSwitchThinking        func(name string) string
+	ShellUncommittedWithDiff   func(diffStat string) string
+	ShellUnpushedCommits       func(count int) string
+	ShellUseProfile            func(name string) string
 }
 
 var supplied = map[string]Translation{}
@@ -930,6 +974,107 @@ const (
 	textUsageResettingNow
 	textUsageMayHaveRunOut
 	textUsageLimitReached
+	textShellUndo
+	textShellAboutKaji
+	textShellAddProject
+	textShellAgent
+	textShellArchiveProject
+	textShellArchiveWorkspace
+	textShellBack
+	textShellClone
+	textShellCloneInto
+	textShellCloneIntoPlaceholder
+	textShellCloseLeft
+	textShellCloseOthers
+	textShellCloseRight
+	textShellCloseTab
+	textShellCopyFilePath
+	textShellCopyResume
+	textShellCustomize
+	textShellCycleTheme
+	textShellDiscard
+	textShellDiscardTitle
+	textShellFindInPane
+	textShellFinish
+	textShellFocusMode
+	textShellFolderPlaceholder
+	textShellFolderRequired
+	textShellGroupActions
+	textShellGroupAgent
+	textShellGroupArchived
+	textShellGroupByNone
+	textShellGroupByProject
+	textShellGroupByStatus
+	textShellGroupFiles
+	textShellGroupNavigate
+	textShellGroupPanes
+	textShellGroupSidebar
+	textShellGroupTabs
+	textShellInterruptAgent
+	textShellNavBots
+	textShellNewTerminal
+	textShellNewWindow
+	textShellNext
+	textShellNextTab
+	textShellNextWorkspace
+	textShellNoProject
+	textShellNoSuggestions
+	textShellOnboardAppearance
+	textShellOnboardPhone
+	textShellOnboardProjects
+	textShellOnboardProviders
+	textShellOnboardWelcome
+	textShellOpen
+	textShellOpenInNewWindow
+	textShellPanes
+	textShellParentFolder
+	textShellPhoneHint
+	textShellPinned
+	textShellPinWorkspace
+	textShellPressKeys
+	textShellPrevTab
+	textShellPrevWorkspace
+	textShellProviderDisabled
+	textShellProviderMissing
+	textShellProviderReady
+	textShellProviderSettings
+	textShellReadingHistory
+	textShellRecordShortcut
+	textShellReloadAgent
+	textShellRename
+	textShellRepoPlaceholder
+	textShellRepoRequired
+	textShellRepository
+	textShellResetAll
+	textShellResetShortcut
+	textShellResumeUnavailable
+	textShellRevealInFiles
+	textShellSearchFiles
+	textShellSearchingFiles
+	textShellSearchShortcuts
+	textShellSelect
+	textShellSelectAll
+	textShellShowMore
+	textShellSkip
+	textShellStatusAttention
+	textShellStatusIdle
+	textShellStatusInactive
+	textShellStatusRunning
+	textShellSuggested
+	textShellTabClone
+	textShellTabFolder
+	textShellTabNewFolder
+	textShellThemeClaude
+	textShellThemeGhostty
+	textShellThemeMidnight
+	textShellThemePureBlack
+	textShellThemes
+	textShellThemeZinc
+	textShellUnassign
+	textShellUnassigned
+	textShellUncommitted
+	textShellUndoArchive
+	textShellWhatsNew
 	numTexts
 )
 
@@ -1708,6 +1853,107 @@ var keyOfText = [numTexts]string{
 	"usageResettingNow",
 	"usageMayHaveRunOut",
 	"usageLimitReached",
+	"shellUndo",
+	"shellAboutKaji",
+	"shellAddProject",
+	"shellAgent",
+	"shellArchiveProject",
+	"shellArchiveWorkspace",
+	"shellBack",
+	"shellClone",
+	"shellCloneInto",
+	"shellCloneIntoPlaceholder",
+	"shellCloseLeft",
+	"shellCloseOthers",
+	"shellCloseRight",
+	"shellCloseTab",
+	"shellCopyFilePath",
+	"shellCopyResume",
+	"shellCustomize",
+	"shellCycleTheme",
+	"shellDiscard",
+	"shellDiscardTitle",
+	"shellFindInPane",
+	"shellFinish",
+	"shellFocusMode",
+	"shellFolderPlaceholder",
+	"shellFolderRequired",
+	"shellGroupActions",
+	"shellGroupAgent",
+	"shellGroupArchived",
+	"shellGroupByNone",
+	"shellGroupByProject",
+	"shellGroupByStatus",
+	"shellGroupFiles",
+	"shellGroupNavigate",
+	"shellGroupPanes",
+	"shellGroupSidebar",
+	"shellGroupTabs",
+	"shellInterruptAgent",
+	"shellNavBots",
+	"shellNewTerminal",
+	"shellNewWindow",
+	"shellNext",
+	"shellNextTab",
+	"shellNextWorkspace",
+	"shellNoProject",
+	"shellNoSuggestions",
+	"shellOnboardAppearance",
+	"shellOnboardPhone",
+	"shellOnboardProjects",
+	"shellOnboardProviders",
+	"shellOnboardWelcome",
+	"shellOpen",
+	"shellOpenInNewWindow",
+	"shellPanes",
+	"shellParentFolder",
+	"shellPhoneHint",
+	"shellPinned",
+	"shellPinWorkspace",
+	"shellPressKeys",
+	"shellPrevTab",
+	"shellPrevWorkspace",
+	"shellProviderDisabled",
+	"shellProviderMissing",
+	"shellProviderReady",
+	"shellProviderSettings",
+	"shellReadingHistory",
+	"shellRecordShortcut",
+	"shellReloadAgent",
+	"shellRename",
+	"shellRepoPlaceholder",
+	"shellRepoRequired",
+	"shellRepository",
+	"shellResetAll",
+	"shellResetShortcut",
+	"shellResumeUnavailable",
+	"shellRevealInFiles",
+	"shellSearchFiles",
+	"shellSearchingFiles",
+	"shellSearchShortcuts",
+	"shellSelect",
+	"shellSelectAll",
+	"shellShowMore",
+	"shellSkip",
+	"shellStatusAttention",
+	"shellStatusIdle",
+	"shellStatusInactive",
+	"shellStatusRunning",
+	"shellSuggested",
+	"shellTabClone",
+	"shellTabFolder",
+	"shellTabNewFolder",
+	"shellThemeClaude",
+	"shellThemeGhostty",
+	"shellThemeMidnight",
+	"shellThemePureBlack",
+	"shellThemes",
+	"shellThemeZinc",
+	"shellUnassign",
+	"shellUnassigned",
+	"shellUncommitted",
+	"shellUndoArchive",
+	"shellWhatsNew",
 }
 
 // textsEn are the messages without arguments in en.
@@ -2483,7 +2729,108 @@ var textsEn = i18n.NewTexts(""+
 	"View turn details"+
 	"Resetting now"+
 	"May have run out"+
-	"Limit reached",
+	"Limit reached"+
+	"Undo"+
+	"About Kaji"+
+	"Add project"+
+	"Agent"+
+	"Archive project workspaces"+
+	"Archive workspace"+
+	"Back"+
+	"Clone"+
+	"Clone into folder"+
+	"Parent folder on the host (optional)"+
+	"Close tabs to the left"+
+	"Close other tabs"+
+	"Close tabs to the right"+
+	"Close tab"+
+	"Copy file path"+
+	"Copy resume command"+
+	"Customize"+
+	"Cycle theme"+
+	"Discard"+
+	"Discard unsaved changes?"+
+	"Find in pane"+
+	"Finish"+
+	"Focus mode"+
+	"/path/to/folder or ~/projects"+
+	"Choose a folder"+
+	"Actions"+
+	"Agent"+
+	"Archived workspaces"+
+	"No grouping"+
+	"Group by project"+
+	"Group by status"+
+	"Files"+
+	"Navigate"+
+	"Workspace panes"+
+	"Sidebar grouping"+
+	"Tabs"+
+	"Interrupt agent"+
+	"Agent Bots"+
+	"New terminal"+
+	"New window"+
+	"Next"+
+	"Next tab"+
+	"Next workspace"+
+	"No project"+
+	"No recent agent sessions outside your projects"+
+	"Choose a theme"+
+	"Pair your phone"+
+	"Add your projects"+
+	"Check your agents"+
+	"Welcome to Kaji"+
+	"Open"+
+	"Open in new window"+
+	"Panes"+
+	"Parent folder"+
+	"Scan the pairing code with Kaji or Paseo on your phone to follow your agents away from your desk."+
+	"Pinned"+
+	"Pin workspace"+
+	"Press keys…"+
+	"Previous tab"+
+	"Previous workspace"+
+	"Disabled"+
+	"Not installed"+
+	"Ready"+
+	"Provider settings"+
+	"Reading agent history…"+
+	"Record shortcut"+
+	"Reload agent"+
+	"Rename"+
+	"Search repositories or owner/repo"+
+	"Enter a repository"+
+	"GitHub repository"+
+	"Reset all"+
+	"Reset to default"+
+	"This agent has no resume command"+
+	"Reveal in files"+
+	"Search files"+
+	"Searching files…"+
+	"Search shortcuts"+
+	"Select"+
+	"Select all"+
+	"Show more"+
+	"Skip"+
+	"Needs attention"+
+	"Idle"+
+	"No agents"+
+	"Running"+
+	"Suggested from agent history"+
+	"Clone"+
+	"Folder"+
+	"New folder"+
+	"Claude"+
+	"Ghostty"+
+	"Midnight"+
+	"Pure black"+
+	"Themes"+
+	"Zinc"+
+	"Unassign"+
+	"Unassigned"+
+	"Uncommitted changes"+
+	"Undo archive"+
+	"What's new",
 	[]uint16{
 		4,
 		7,
@@ -3257,6 +3604,107 @@ var textsEn = i18n.NewTexts(""+
 		13,
 		16,
 		13,
+		4,
+		10,
+		11,
+		5,
+		26,
+		17,
+		4,
+		5,
+		17,
+		36,
+		22,
+		16,
+		23,
+		9,
+		14,
+		19,
+		9,
+		11,
+		7,
+		24,
+		12,
+		6,
+		10,
+		29,
+		15,
+		7,
+		5,
+		19,
+		11,
+		16,
+		15,
+		5,
+		8,
+		15,
+		16,
+		4,
+		15,
+		10,
+		12,
+		10,
+		4,
+		8,
+		14,
+		10,
+		46,
+		14,
+		15,
+		17,
+		17,
+		15,
+		4,
+		18,
+		5,
+		13,
+		97,
+		6,
+		13,
+		13,
+		12,
+		18,
+		8,
+		13,
+		5,
+		17,
+		24,
+		15,
+		12,
+		6,
+		33,
+		18,
+		17,
+		9,
+		16,
+		32,
+		15,
+		12,
+		18,
+		16,
+		6,
+		10,
+		9,
+		4,
+		15,
+		4,
+		9,
+		7,
+		28,
+		5,
+		6,
+		10,
+		6,
+		7,
+		8,
+		10,
+		6,
+		4,
+		8,
+		10,
+		19,
+		12,
+		10,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -4032,7 +4480,108 @@ var textsJa = i18n.NewTexts(""+
 	"ターンの詳細を表示"+
 	"まもなくリセット"+
 	"上限に達した可能性があります"+
-	"上限に達しました",
+	"上限に達しました"+
+	"元に戻す"+
+	"Kaji について"+
+	"プロジェクトを追加"+
+	"エージェント"+
+	"プロジェクトのワークスペースをアーカイブ"+
+	"ワークスペースをアーカイブ"+
+	"戻る"+
+	"クローン"+
+	"クローン先のフォルダ"+
+	"ホスト上の親フォルダ（任意）"+
+	"左側のタブを閉じる"+
+	"他のタブを閉じる"+
+	"右側のタブを閉じる"+
+	"タブを閉じる"+
+	"ファイルパスをコピー"+
+	"再開コマンドをコピー"+
+	"カスタマイズ"+
+	"テーマを切り替え"+
+	"破棄"+
+	"保存していない変更を破棄しますか？"+
+	"ペイン内を検索"+
+	"完了"+
+	"フォーカスモード"+
+	"/path/to/folder または ~/projects"+
+	"フォルダを選択してください"+
+	"操作"+
+	"エージェント"+
+	"アーカイブ済みのワークスペース"+
+	"グループ化しない"+
+	"プロジェクトでグループ化"+
+	"状態でグループ化"+
+	"ファイル"+
+	"移動"+
+	"ワークスペースのペイン"+
+	"サイドバーのグループ化"+
+	"タブ"+
+	"エージェントを中断"+
+	"エージェントボット"+
+	"新しいターミナル"+
+	"新しいウインドウ"+
+	"次へ"+
+	"次のタブ"+
+	"次のワークスペース"+
+	"プロジェクトなし"+
+	"プロジェクト外に最近のエージェントセッションはありません"+
+	"テーマを選ぶ"+
+	"スマートフォンをペアリング"+
+	"プロジェクトを追加"+
+	"エージェントを確認"+
+	"Kaji へようこそ"+
+	"開く"+
+	"新しいウインドウで開く"+
+	"ペイン"+
+	"親フォルダ"+
+	"スマートフォンの Kaji または Paseo でペアリングコードを読み取ると、席を離れてもエージェントを確認できます。"+
+	"ピン留め"+
+	"ワークスペースをピン留め"+
+	"キーを押してください…"+
+	"前のタブ"+
+	"前のワークスペース"+
+	"無効"+
+	"未インストール"+
+	"準備完了"+
+	"プロバイダ設定"+
+	"エージェント履歴を読み込み中…"+
+	"ショートカットを記録"+
+	"エージェントを再読み込み"+
+	"名前を変更"+
+	"リポジトリを検索、または owner/repo"+
+	"リポジトリを入力してください"+
+	"GitHub リポジトリ"+
+	"すべてリセット"+
+	"既定に戻す"+
+	"このエージェントには再開コマンドがありません"+
+	"ファイルで表示"+
+	"ファイルを検索"+
+	"ファイルを検索中…"+
+	"ショートカットを検索"+
+	"選択"+
+	"すべて選択"+
+	"さらに表示"+
+	"スキップ"+
+	"対応が必要"+
+	"待機中"+
+	"エージェントなし"+
+	"実行中"+
+	"エージェント履歴からの候補"+
+	"クローン"+
+	"フォルダ"+
+	"新しいフォルダ"+
+	"Claude"+
+	"Ghostty"+
+	"ミッドナイト"+
+	"ピュアブラック"+
+	"テーマ"+
+	"ジンク"+
+	"割り当て解除"+
+	"未割り当て"+
+	"コミットしていない変更があります"+
+	"アーカイブを元に戻す"+
+	"新機能",
 	[]uint16{
 		4,
 		9,
@@ -4806,6 +5355,107 @@ var textsJa = i18n.NewTexts(""+
 		24,
 		42,
 		24,
+		12,
+		17,
+		27,
+		18,
+		60,
+		39,
+		6,
+		12,
+		30,
+		42,
+		27,
+		24,
+		27,
+		18,
+		30,
+		30,
+		18,
+		24,
+		6,
+		51,
+		21,
+		6,
+		24,
+		36,
+		39,
+		6,
+		18,
+		45,
+		24,
+		36,
+		24,
+		12,
+		6,
+		33,
+		33,
+		6,
+		27,
+		27,
+		24,
+		24,
+		6,
+		12,
+		27,
+		24,
+		84,
+		18,
+		39,
+		27,
+		27,
+		20,
+		6,
+		33,
+		9,
+		15,
+		154,
+		12,
+		36,
+		33,
+		12,
+		27,
+		6,
+		21,
+		12,
+		21,
+		45,
+		30,
+		36,
+		15,
+		47,
+		42,
+		22,
+		21,
+		15,
+		66,
+		21,
+		21,
+		27,
+		30,
+		6,
+		15,
+		15,
+		12,
+		15,
+		9,
+		24,
+		9,
+		39,
+		12,
+		12,
+		21,
+		6,
+		7,
+		18,
+		21,
+		9,
+		9,
+		18,
+		15,
+		48,
+		30,
+		9,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -5581,7 +6231,108 @@ var textsZhHans = i18n.NewTexts(""+
 	"查看轮次详情"+
 	"即将重置"+
 	"可能已用完"+
-	"已达上限",
+	"已达上限"+
+	"撤销"+
+	"关于 Kaji"+
+	"添加项目"+
+	"智能体"+
+	"归档该项目的工作区"+
+	"归档工作区"+
+	"上一步"+
+	"克隆"+
+	"克隆到文件夹"+
+	"主机上的父文件夹（可选）"+
+	"关闭左侧标签页"+
+	"关闭其他标签页"+
+	"关闭右侧标签页"+
+	"关闭标签页"+
+	"复制文件路径"+
+	"复制恢复命令"+
+	"自定义"+
+	"切换主题"+
+	"放弃"+
+	"放弃未保存的更改？"+
+	"在面板中查找"+
+	"完成"+
+	"专注模式"+
+	"/路径/到/文件夹 或 ~/projects"+
+	"请选择文件夹"+
+	"操作"+
+	"智能体"+
+	"已归档的工作区"+
+	"不分组"+
+	"按项目分组"+
+	"按状态分组"+
+	"文件"+
+	"导航"+
+	"工作区面板"+
+	"侧边栏分组"+
+	"标签页"+
+	"中断智能体"+
+	"智能体机器人"+
+	"新建终端"+
+	"新建窗口"+
+	"下一步"+
+	"下一个标签页"+
+	"下一个工作区"+
+	"无项目"+
+	"项目之外没有最近的智能体会话"+
+	"选择主题"+
+	"配对手机"+
+	"添加项目"+
+	"检查智能体"+
+	"欢迎使用 Kaji"+
+	"打开"+
+	"在新窗口中打开"+
+	"面板"+
+	"父文件夹"+
+	"用手机上的 Kaji 或 Paseo 扫描配对码，离开电脑也能跟进智能体。"+
+	"已置顶"+
+	"置顶工作区"+
+	"请按键…"+
+	"上一个标签页"+
+	"上一个工作区"+
+	"已停用"+
+	"未安装"+
+	"就绪"+
+	"提供方设置"+
+	"正在读取智能体历史…"+
+	"录制快捷键"+
+	"重新加载智能体"+
+	"重命名"+
+	"搜索仓库或 owner/repo"+
+	"请输入仓库"+
+	"GitHub 仓库"+
+	"全部重置"+
+	"恢复默认"+
+	"该智能体没有可用的恢复命令"+
+	"在文件中显示"+
+	"搜索文件"+
+	"正在搜索文件…"+
+	"搜索快捷键"+
+	"选择"+
+	"全选"+
+	"显示更多"+
+	"跳过"+
+	"需要处理"+
+	"空闲"+
+	"无智能体"+
+	"运行中"+
+	"根据智能体历史推荐"+
+	"克隆"+
+	"文件夹"+
+	"新建文件夹"+
+	"Claude"+
+	"Ghostty"+
+	"午夜"+
+	"纯黑"+
+	"主题"+
+	"锌灰"+
+	"取消分配"+
+	"未分配"+
+	"有未提交的更改"+
+	"撤销归档"+
+	"新功能",
 	[]uint16{
 		4,
 		12,
@@ -6355,6 +7106,107 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		15,
 		12,
+		6,
+		11,
+		12,
+		9,
+		27,
+		15,
+		9,
+		6,
+		18,
+		36,
+		21,
+		21,
+		21,
+		15,
+		18,
+		18,
+		9,
+		12,
+		6,
+		27,
+		18,
+		6,
+		12,
+		36,
+		18,
+		6,
+		9,
+		21,
+		9,
+		15,
+		15,
+		6,
+		6,
+		15,
+		15,
+		9,
+		15,
+		18,
+		12,
+		12,
+		9,
+		18,
+		18,
+		9,
+		42,
+		12,
+		12,
+		12,
+		15,
+		17,
+		6,
+		21,
+		6,
+		12,
+		85,
+		9,
+		15,
+		12,
+		18,
+		18,
+		9,
+		9,
+		6,
+		15,
+		30,
+		15,
+		21,
+		9,
+		26,
+		15,
+		13,
+		12,
+		12,
+		39,
+		18,
+		12,
+		21,
+		15,
+		6,
+		6,
+		12,
+		6,
+		12,
+		6,
+		12,
+		9,
+		27,
+		6,
+		9,
+		15,
+		6,
+		7,
+		6,
+		6,
+		6,
+		6,
+		12,
+		9,
+		21,
+		12,
+		9,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -6562,6 +7414,72 @@ func Supply(lang string, t Translation) {
 	}
 	if t.UsageUnpinWindow != nil {
 		s.UsageUnpinWindow = t.UsageUnpinWindow
+	}
+	if t.ShellArchivedCount != nil {
+		s.ShellArchivedCount = t.ShellArchivedCount
+	}
+	if t.ShellArchivedOne != nil {
+		s.ShellArchivedOne = t.ShellArchivedOne
+	}
+	if t.ShellProjectsAdded != nil {
+		s.ShellProjectsAdded = t.ShellProjectsAdded
+	}
+	if t.ShellFolderCreated != nil {
+		s.ShellFolderCreated = t.ShellFolderCreated
+	}
+	if t.ShellClonedInto != nil {
+		s.ShellClonedInto = t.ShellClonedInto
+	}
+	if t.ShellAddSelected != nil {
+		s.ShellAddSelected = t.ShellAddSelected
+	}
+	if t.ShellArchiveCountTitle != nil {
+		s.ShellArchiveCountTitle = t.ShellArchiveCountTitle
+	}
+	if t.ShellArchiveSelected != nil {
+		s.ShellArchiveSelected = t.ShellArchiveSelected
+	}
+	if t.ShellCloning != nil {
+		s.ShellCloning = t.ShellCloning
+	}
+	if t.ShellCopied != nil {
+		s.ShellCopied = t.ShellCopied
+	}
+	if t.ShellLinesAdded != nil {
+		s.ShellLinesAdded = t.ShellLinesAdded
+	}
+	if t.ShellLinesDeleted != nil {
+		s.ShellLinesDeleted = t.ShellLinesDeleted
+	}
+	if t.ShellSelectedCount != nil {
+		s.ShellSelectedCount = t.ShellSelectedCount
+	}
+	if t.ShellSessionCount != nil {
+		s.ShellSessionCount = t.ShellSessionCount
+	}
+	if t.ShellShortcutTaken != nil {
+		s.ShellShortcutTaken = t.ShellShortcutTaken
+	}
+	if t.ShellStepOf != nil {
+		s.ShellStepOf = t.ShellStepOf
+	}
+	if t.ShellSwitchMode != nil {
+		s.ShellSwitchMode = t.ShellSwitchMode
+	}
+	if t.ShellSwitchModel != nil {
+		s.ShellSwitchModel = t.ShellSwitchModel
+	}
+	if t.ShellSwitchThinking != nil {
+		s.ShellSwitchThinking = t.ShellSwitchThinking
+	}
+	if t.ShellUncommittedWithDiff != nil {
+		s.ShellUncommittedWithDiff = t.ShellUncommittedWithDiff
+	}
+	if t.ShellUnpushedCommits != nil {
+		s.ShellUnpushedCommits = t.ShellUnpushedCommits
+	}
+	if t.ShellUseProfile != nil {
+		s.ShellUseProfile = t.ShellUseProfile
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -13477,3 +14395,1477 @@ func (msgs Messages) UsageUnpinWindow(window string) string {
 		}
 	}
 }
+
+// ShellArchivedCount says "{count, plural, one {Archived # workspace} other {Archived # workspaces}}"
+// in the language the app shows under cx.
+func ShellArchivedCount(cx *core.Scope, count int) string { return For(cx).ShellArchivedCount(count) }
+
+// ShellArchivedCount is the package's ShellArchivedCount in the language of msgs.
+func (msgs Messages) ShellArchivedCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellArchivedCount(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellArchivedCount; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Archived ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" workspace")
+			default:
+				b.WriteString("Archived ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" workspaces")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 個のワークスペースをアーカイブしました")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("已归档 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个工作区")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ShellArchivedOne says "Archived {title}"
+// in the language the app shows under cx.
+func ShellArchivedOne(cx *core.Scope, title string) string { return For(cx).ShellArchivedOne(title) }
+
+// ShellArchivedOne is the package's ShellArchivedOne in the language of msgs.
+func (msgs Messages) ShellArchivedOne(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellArchivedOne(title))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellArchivedOne; f != nil {
+			return f(title)
+		}
+		switch lang {
+		case "", "en":
+			return "Archived " + msgs.arg(title)
+		case "ja":
+			return title + " をアーカイブしました"
+		case "zh-Hans":
+			return "已归档 " + title
+		}
+	}
+}
+
+// ShellUndo says "Undo"
+// in the language the app shows under cx.
+func ShellUndo(cx *core.Scope) string { return For(cx).ShellUndo() }
+
+// ShellUndo is the package's ShellUndo in the language of msgs.
+func (msgs Messages) ShellUndo() string { return msgs.text(textShellUndo) }
+
+// ShellProjectsAdded says "{count, plural, one {Added # project} other {Added # projects}}"
+// in the language the app shows under cx.
+func ShellProjectsAdded(cx *core.Scope, count int) string { return For(cx).ShellProjectsAdded(count) }
+
+// ShellProjectsAdded is the package's ShellProjectsAdded in the language of msgs.
+func (msgs Messages) ShellProjectsAdded(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellProjectsAdded(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellProjectsAdded; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Added ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" project")
+			default:
+				b.WriteString("Added ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" projects")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件のプロジェクトを追加しました")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("已添加 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个项目")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ShellFolderCreated says "Created {path}"
+// in the language the app shows under cx.
+func ShellFolderCreated(cx *core.Scope, path string) string { return For(cx).ShellFolderCreated(path) }
+
+// ShellFolderCreated is the package's ShellFolderCreated in the language of msgs.
+func (msgs Messages) ShellFolderCreated(path string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellFolderCreated(path))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellFolderCreated; f != nil {
+			return f(path)
+		}
+		switch lang {
+		case "", "en":
+			return "Created " + msgs.arg(path)
+		case "ja":
+			return path + " を作成しました"
+		case "zh-Hans":
+			return "已创建 " + path
+		}
+	}
+}
+
+// ShellClonedInto says "Cloned into {path}"
+// in the language the app shows under cx.
+func ShellClonedInto(cx *core.Scope, path string) string { return For(cx).ShellClonedInto(path) }
+
+// ShellClonedInto is the package's ShellClonedInto in the language of msgs.
+func (msgs Messages) ShellClonedInto(path string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellClonedInto(path))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellClonedInto; f != nil {
+			return f(path)
+		}
+		switch lang {
+		case "", "en":
+			return "Cloned into " + msgs.arg(path)
+		case "ja":
+			return path + " にクローンしました"
+		case "zh-Hans":
+			return "已克隆到 " + path
+		}
+	}
+}
+
+// ShellAboutKaji says "About Kaji"
+// in the language the app shows under cx.
+func ShellAboutKaji(cx *core.Scope) string { return For(cx).ShellAboutKaji() }
+
+// ShellAboutKaji is the package's ShellAboutKaji in the language of msgs.
+func (msgs Messages) ShellAboutKaji() string { return msgs.text(textShellAboutKaji) }
+
+// ShellAddProject says "Add project"
+// in the language the app shows under cx.
+func ShellAddProject(cx *core.Scope) string { return For(cx).ShellAddProject() }
+
+// ShellAddProject is the package's ShellAddProject in the language of msgs.
+func (msgs Messages) ShellAddProject() string { return msgs.text(textShellAddProject) }
+
+// ShellAddSelected says "{count, plural, one {Add # project} other {Add # projects}}"
+// in the language the app shows under cx.
+func ShellAddSelected(cx *core.Scope, count int) string { return For(cx).ShellAddSelected(count) }
+
+// ShellAddSelected is the package's ShellAddSelected in the language of msgs.
+func (msgs Messages) ShellAddSelected(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellAddSelected(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellAddSelected; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Add ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" project")
+			default:
+				b.WriteString("Add ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" projects")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件を追加")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("添加 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个项目")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ShellAgent says "Agent"
+// in the language the app shows under cx.
+func ShellAgent(cx *core.Scope) string { return For(cx).ShellAgent() }
+
+// ShellAgent is the package's ShellAgent in the language of msgs.
+func (msgs Messages) ShellAgent() string { return msgs.text(textShellAgent) }
+
+// ShellArchiveCountTitle says "{count, plural, one {Archive # workspace?} other {Archive # workspaces?}}"
+// in the language the app shows under cx.
+func ShellArchiveCountTitle(cx *core.Scope, count int) string {
+	return For(cx).ShellArchiveCountTitle(count)
+}
+
+// ShellArchiveCountTitle is the package's ShellArchiveCountTitle in the language of msgs.
+func (msgs Messages) ShellArchiveCountTitle(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellArchiveCountTitle(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellArchiveCountTitle; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Archive ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" workspace?")
+			default:
+				b.WriteString("Archive ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" workspaces?")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 個のワークスペースをアーカイブしますか？")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("归档 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个工作区？")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ShellArchiveProject says "Archive project workspaces"
+// in the language the app shows under cx.
+func ShellArchiveProject(cx *core.Scope) string { return For(cx).ShellArchiveProject() }
+
+// ShellArchiveProject is the package's ShellArchiveProject in the language of msgs.
+func (msgs Messages) ShellArchiveProject() string { return msgs.text(textShellArchiveProject) }
+
+// ShellArchiveSelected says "{count, plural, other {Archive # selected}}"
+// in the language the app shows under cx.
+func ShellArchiveSelected(cx *core.Scope, count int) string {
+	return For(cx).ShellArchiveSelected(count)
+}
+
+// ShellArchiveSelected is the package's ShellArchiveSelected in the language of msgs.
+func (msgs Messages) ShellArchiveSelected(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellArchiveSelected(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellArchiveSelected; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			default:
+				b.WriteString("Archive ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" selected")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("選択した ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件をアーカイブ")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("归档所选 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 项")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ShellArchiveWorkspace says "Archive workspace"
+// in the language the app shows under cx.
+func ShellArchiveWorkspace(cx *core.Scope) string { return For(cx).ShellArchiveWorkspace() }
+
+// ShellArchiveWorkspace is the package's ShellArchiveWorkspace in the language of msgs.
+func (msgs Messages) ShellArchiveWorkspace() string { return msgs.text(textShellArchiveWorkspace) }
+
+// ShellBack says "Back"
+// in the language the app shows under cx.
+func ShellBack(cx *core.Scope) string { return For(cx).ShellBack() }
+
+// ShellBack is the package's ShellBack in the language of msgs.
+func (msgs Messages) ShellBack() string { return msgs.text(textShellBack) }
+
+// ShellClone says "Clone"
+// in the language the app shows under cx.
+func ShellClone(cx *core.Scope) string { return For(cx).ShellClone() }
+
+// ShellClone is the package's ShellClone in the language of msgs.
+func (msgs Messages) ShellClone() string { return msgs.text(textShellClone) }
+
+// ShellCloneInto says "Clone into folder"
+// in the language the app shows under cx.
+func ShellCloneInto(cx *core.Scope) string { return For(cx).ShellCloneInto() }
+
+// ShellCloneInto is the package's ShellCloneInto in the language of msgs.
+func (msgs Messages) ShellCloneInto() string { return msgs.text(textShellCloneInto) }
+
+// ShellCloneIntoPlaceholder says "Parent folder on the host (optional)"
+// in the language the app shows under cx.
+func ShellCloneIntoPlaceholder(cx *core.Scope) string { return For(cx).ShellCloneIntoPlaceholder() }
+
+// ShellCloneIntoPlaceholder is the package's ShellCloneIntoPlaceholder in the language of msgs.
+func (msgs Messages) ShellCloneIntoPlaceholder() string {
+	return msgs.text(textShellCloneIntoPlaceholder)
+}
+
+// ShellCloning says "Cloning {repo}…"
+// in the language the app shows under cx.
+func ShellCloning(cx *core.Scope, repo string) string { return For(cx).ShellCloning(repo) }
+
+// ShellCloning is the package's ShellCloning in the language of msgs.
+func (msgs Messages) ShellCloning(repo string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellCloning(repo))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellCloning; f != nil {
+			return f(repo)
+		}
+		switch lang {
+		case "", "en":
+			return "Cloning " + msgs.arg(repo) + "…"
+		case "ja":
+			return repo + " をクローン中…"
+		case "zh-Hans":
+			return "正在克隆 " + repo + "…"
+		}
+	}
+}
+
+// ShellCloseLeft says "Close tabs to the left"
+// in the language the app shows under cx.
+func ShellCloseLeft(cx *core.Scope) string { return For(cx).ShellCloseLeft() }
+
+// ShellCloseLeft is the package's ShellCloseLeft in the language of msgs.
+func (msgs Messages) ShellCloseLeft() string { return msgs.text(textShellCloseLeft) }
+
+// ShellCloseOthers says "Close other tabs"
+// in the language the app shows under cx.
+func ShellCloseOthers(cx *core.Scope) string { return For(cx).ShellCloseOthers() }
+
+// ShellCloseOthers is the package's ShellCloseOthers in the language of msgs.
+func (msgs Messages) ShellCloseOthers() string { return msgs.text(textShellCloseOthers) }
+
+// ShellCloseRight says "Close tabs to the right"
+// in the language the app shows under cx.
+func ShellCloseRight(cx *core.Scope) string { return For(cx).ShellCloseRight() }
+
+// ShellCloseRight is the package's ShellCloseRight in the language of msgs.
+func (msgs Messages) ShellCloseRight() string { return msgs.text(textShellCloseRight) }
+
+// ShellCloseTab says "Close tab"
+// in the language the app shows under cx.
+func ShellCloseTab(cx *core.Scope) string { return For(cx).ShellCloseTab() }
+
+// ShellCloseTab is the package's ShellCloseTab in the language of msgs.
+func (msgs Messages) ShellCloseTab() string { return msgs.text(textShellCloseTab) }
+
+// ShellCopied says "Copied {text}"
+// in the language the app shows under cx.
+func ShellCopied(cx *core.Scope, text string) string { return For(cx).ShellCopied(text) }
+
+// ShellCopied is the package's ShellCopied in the language of msgs.
+func (msgs Messages) ShellCopied(text string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellCopied(text))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellCopied; f != nil {
+			return f(text)
+		}
+		switch lang {
+		case "", "en":
+			return "Copied " + msgs.arg(text)
+		case "ja":
+			return text + " をコピーしました"
+		case "zh-Hans":
+			return "已复制 " + text
+		}
+	}
+}
+
+// ShellCopyFilePath says "Copy file path"
+// in the language the app shows under cx.
+func ShellCopyFilePath(cx *core.Scope) string { return For(cx).ShellCopyFilePath() }
+
+// ShellCopyFilePath is the package's ShellCopyFilePath in the language of msgs.
+func (msgs Messages) ShellCopyFilePath() string { return msgs.text(textShellCopyFilePath) }
+
+// ShellCopyResume says "Copy resume command"
+// in the language the app shows under cx.
+func ShellCopyResume(cx *core.Scope) string { return For(cx).ShellCopyResume() }
+
+// ShellCopyResume is the package's ShellCopyResume in the language of msgs.
+func (msgs Messages) ShellCopyResume() string { return msgs.text(textShellCopyResume) }
+
+// ShellCustomize says "Customize"
+// in the language the app shows under cx.
+func ShellCustomize(cx *core.Scope) string { return For(cx).ShellCustomize() }
+
+// ShellCustomize is the package's ShellCustomize in the language of msgs.
+func (msgs Messages) ShellCustomize() string { return msgs.text(textShellCustomize) }
+
+// ShellCycleTheme says "Cycle theme"
+// in the language the app shows under cx.
+func ShellCycleTheme(cx *core.Scope) string { return For(cx).ShellCycleTheme() }
+
+// ShellCycleTheme is the package's ShellCycleTheme in the language of msgs.
+func (msgs Messages) ShellCycleTheme() string { return msgs.text(textShellCycleTheme) }
+
+// ShellDiscard says "Discard"
+// in the language the app shows under cx.
+func ShellDiscard(cx *core.Scope) string { return For(cx).ShellDiscard() }
+
+// ShellDiscard is the package's ShellDiscard in the language of msgs.
+func (msgs Messages) ShellDiscard() string { return msgs.text(textShellDiscard) }
+
+// ShellDiscardTitle says "Discard unsaved changes?"
+// in the language the app shows under cx.
+func ShellDiscardTitle(cx *core.Scope) string { return For(cx).ShellDiscardTitle() }
+
+// ShellDiscardTitle is the package's ShellDiscardTitle in the language of msgs.
+func (msgs Messages) ShellDiscardTitle() string { return msgs.text(textShellDiscardTitle) }
+
+// ShellFindInPane says "Find in pane"
+// in the language the app shows under cx.
+func ShellFindInPane(cx *core.Scope) string { return For(cx).ShellFindInPane() }
+
+// ShellFindInPane is the package's ShellFindInPane in the language of msgs.
+func (msgs Messages) ShellFindInPane() string { return msgs.text(textShellFindInPane) }
+
+// ShellFinish says "Finish"
+// in the language the app shows under cx.
+func ShellFinish(cx *core.Scope) string { return For(cx).ShellFinish() }
+
+// ShellFinish is the package's ShellFinish in the language of msgs.
+func (msgs Messages) ShellFinish() string { return msgs.text(textShellFinish) }
+
+// ShellFocusMode says "Focus mode"
+// in the language the app shows under cx.
+func ShellFocusMode(cx *core.Scope) string { return For(cx).ShellFocusMode() }
+
+// ShellFocusMode is the package's ShellFocusMode in the language of msgs.
+func (msgs Messages) ShellFocusMode() string { return msgs.text(textShellFocusMode) }
+
+// ShellFolderPlaceholder says "/path/to/folder or ~/projects"
+// in the language the app shows under cx.
+func ShellFolderPlaceholder(cx *core.Scope) string { return For(cx).ShellFolderPlaceholder() }
+
+// ShellFolderPlaceholder is the package's ShellFolderPlaceholder in the language of msgs.
+func (msgs Messages) ShellFolderPlaceholder() string { return msgs.text(textShellFolderPlaceholder) }
+
+// ShellFolderRequired says "Choose a folder"
+// in the language the app shows under cx.
+func ShellFolderRequired(cx *core.Scope) string { return For(cx).ShellFolderRequired() }
+
+// ShellFolderRequired is the package's ShellFolderRequired in the language of msgs.
+func (msgs Messages) ShellFolderRequired() string { return msgs.text(textShellFolderRequired) }
+
+// ShellGroupActions says "Actions"
+// in the language the app shows under cx.
+func ShellGroupActions(cx *core.Scope) string { return For(cx).ShellGroupActions() }
+
+// ShellGroupActions is the package's ShellGroupActions in the language of msgs.
+func (msgs Messages) ShellGroupActions() string { return msgs.text(textShellGroupActions) }
+
+// ShellGroupAgent says "Agent"
+// in the language the app shows under cx.
+func ShellGroupAgent(cx *core.Scope) string { return For(cx).ShellGroupAgent() }
+
+// ShellGroupAgent is the package's ShellGroupAgent in the language of msgs.
+func (msgs Messages) ShellGroupAgent() string { return msgs.text(textShellGroupAgent) }
+
+// ShellGroupArchived says "Archived workspaces"
+// in the language the app shows under cx.
+func ShellGroupArchived(cx *core.Scope) string { return For(cx).ShellGroupArchived() }
+
+// ShellGroupArchived is the package's ShellGroupArchived in the language of msgs.
+func (msgs Messages) ShellGroupArchived() string { return msgs.text(textShellGroupArchived) }
+
+// ShellGroupByNone says "No grouping"
+// in the language the app shows under cx.
+func ShellGroupByNone(cx *core.Scope) string { return For(cx).ShellGroupByNone() }
+
+// ShellGroupByNone is the package's ShellGroupByNone in the language of msgs.
+func (msgs Messages) ShellGroupByNone() string { return msgs.text(textShellGroupByNone) }
+
+// ShellGroupByProject says "Group by project"
+// in the language the app shows under cx.
+func ShellGroupByProject(cx *core.Scope) string { return For(cx).ShellGroupByProject() }
+
+// ShellGroupByProject is the package's ShellGroupByProject in the language of msgs.
+func (msgs Messages) ShellGroupByProject() string { return msgs.text(textShellGroupByProject) }
+
+// ShellGroupByStatus says "Group by status"
+// in the language the app shows under cx.
+func ShellGroupByStatus(cx *core.Scope) string { return For(cx).ShellGroupByStatus() }
+
+// ShellGroupByStatus is the package's ShellGroupByStatus in the language of msgs.
+func (msgs Messages) ShellGroupByStatus() string { return msgs.text(textShellGroupByStatus) }
+
+// ShellGroupFiles says "Files"
+// in the language the app shows under cx.
+func ShellGroupFiles(cx *core.Scope) string { return For(cx).ShellGroupFiles() }
+
+// ShellGroupFiles is the package's ShellGroupFiles in the language of msgs.
+func (msgs Messages) ShellGroupFiles() string { return msgs.text(textShellGroupFiles) }
+
+// ShellGroupNavigate says "Navigate"
+// in the language the app shows under cx.
+func ShellGroupNavigate(cx *core.Scope) string { return For(cx).ShellGroupNavigate() }
+
+// ShellGroupNavigate is the package's ShellGroupNavigate in the language of msgs.
+func (msgs Messages) ShellGroupNavigate() string { return msgs.text(textShellGroupNavigate) }
+
+// ShellGroupPanes says "Workspace panes"
+// in the language the app shows under cx.
+func ShellGroupPanes(cx *core.Scope) string { return For(cx).ShellGroupPanes() }
+
+// ShellGroupPanes is the package's ShellGroupPanes in the language of msgs.
+func (msgs Messages) ShellGroupPanes() string { return msgs.text(textShellGroupPanes) }
+
+// ShellGroupSidebar says "Sidebar grouping"
+// in the language the app shows under cx.
+func ShellGroupSidebar(cx *core.Scope) string { return For(cx).ShellGroupSidebar() }
+
+// ShellGroupSidebar is the package's ShellGroupSidebar in the language of msgs.
+func (msgs Messages) ShellGroupSidebar() string { return msgs.text(textShellGroupSidebar) }
+
+// ShellGroupTabs says "Tabs"
+// in the language the app shows under cx.
+func ShellGroupTabs(cx *core.Scope) string { return For(cx).ShellGroupTabs() }
+
+// ShellGroupTabs is the package's ShellGroupTabs in the language of msgs.
+func (msgs Messages) ShellGroupTabs() string { return msgs.text(textShellGroupTabs) }
+
+// ShellInterruptAgent says "Interrupt agent"
+// in the language the app shows under cx.
+func ShellInterruptAgent(cx *core.Scope) string { return For(cx).ShellInterruptAgent() }
+
+// ShellInterruptAgent is the package's ShellInterruptAgent in the language of msgs.
+func (msgs Messages) ShellInterruptAgent() string { return msgs.text(textShellInterruptAgent) }
+
+// ShellLinesAdded says "{count, plural, one {# line added} other {# lines added}}"
+// in the language the app shows under cx.
+func ShellLinesAdded(cx *core.Scope, count int) string { return For(cx).ShellLinesAdded(count) }
+
+// ShellLinesAdded is the package's ShellLinesAdded in the language of msgs.
+func (msgs Messages) ShellLinesAdded(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellLinesAdded(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellLinesAdded; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" line added")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" lines added")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 行追加")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("新增 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 行")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ShellLinesDeleted says "{count, plural, one {# line deleted} other {# lines deleted}}"
+// in the language the app shows under cx.
+func ShellLinesDeleted(cx *core.Scope, count int) string { return For(cx).ShellLinesDeleted(count) }
+
+// ShellLinesDeleted is the package's ShellLinesDeleted in the language of msgs.
+func (msgs Messages) ShellLinesDeleted(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellLinesDeleted(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellLinesDeleted; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" line deleted")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" lines deleted")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 行削除")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("删除 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 行")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ShellNavBots says "Agent Bots"
+// in the language the app shows under cx.
+func ShellNavBots(cx *core.Scope) string { return For(cx).ShellNavBots() }
+
+// ShellNavBots is the package's ShellNavBots in the language of msgs.
+func (msgs Messages) ShellNavBots() string { return msgs.text(textShellNavBots) }
+
+// ShellNewTerminal says "New terminal"
+// in the language the app shows under cx.
+func ShellNewTerminal(cx *core.Scope) string { return For(cx).ShellNewTerminal() }
+
+// ShellNewTerminal is the package's ShellNewTerminal in the language of msgs.
+func (msgs Messages) ShellNewTerminal() string { return msgs.text(textShellNewTerminal) }
+
+// ShellNewWindow says "New window"
+// in the language the app shows under cx.
+func ShellNewWindow(cx *core.Scope) string { return For(cx).ShellNewWindow() }
+
+// ShellNewWindow is the package's ShellNewWindow in the language of msgs.
+func (msgs Messages) ShellNewWindow() string { return msgs.text(textShellNewWindow) }
+
+// ShellNext says "Next"
+// in the language the app shows under cx.
+func ShellNext(cx *core.Scope) string { return For(cx).ShellNext() }
+
+// ShellNext is the package's ShellNext in the language of msgs.
+func (msgs Messages) ShellNext() string { return msgs.text(textShellNext) }
+
+// ShellNextTab says "Next tab"
+// in the language the app shows under cx.
+func ShellNextTab(cx *core.Scope) string { return For(cx).ShellNextTab() }
+
+// ShellNextTab is the package's ShellNextTab in the language of msgs.
+func (msgs Messages) ShellNextTab() string { return msgs.text(textShellNextTab) }
+
+// ShellNextWorkspace says "Next workspace"
+// in the language the app shows under cx.
+func ShellNextWorkspace(cx *core.Scope) string { return For(cx).ShellNextWorkspace() }
+
+// ShellNextWorkspace is the package's ShellNextWorkspace in the language of msgs.
+func (msgs Messages) ShellNextWorkspace() string { return msgs.text(textShellNextWorkspace) }
+
+// ShellNoProject says "No project"
+// in the language the app shows under cx.
+func ShellNoProject(cx *core.Scope) string { return For(cx).ShellNoProject() }
+
+// ShellNoProject is the package's ShellNoProject in the language of msgs.
+func (msgs Messages) ShellNoProject() string { return msgs.text(textShellNoProject) }
+
+// ShellNoSuggestions says "No recent agent sessions outside your projects"
+// in the language the app shows under cx.
+func ShellNoSuggestions(cx *core.Scope) string { return For(cx).ShellNoSuggestions() }
+
+// ShellNoSuggestions is the package's ShellNoSuggestions in the language of msgs.
+func (msgs Messages) ShellNoSuggestions() string { return msgs.text(textShellNoSuggestions) }
+
+// ShellOnboardAppearance says "Choose a theme"
+// in the language the app shows under cx.
+func ShellOnboardAppearance(cx *core.Scope) string { return For(cx).ShellOnboardAppearance() }
+
+// ShellOnboardAppearance is the package's ShellOnboardAppearance in the language of msgs.
+func (msgs Messages) ShellOnboardAppearance() string { return msgs.text(textShellOnboardAppearance) }
+
+// ShellOnboardPhone says "Pair your phone"
+// in the language the app shows under cx.
+func ShellOnboardPhone(cx *core.Scope) string { return For(cx).ShellOnboardPhone() }
+
+// ShellOnboardPhone is the package's ShellOnboardPhone in the language of msgs.
+func (msgs Messages) ShellOnboardPhone() string { return msgs.text(textShellOnboardPhone) }
+
+// ShellOnboardProjects says "Add your projects"
+// in the language the app shows under cx.
+func ShellOnboardProjects(cx *core.Scope) string { return For(cx).ShellOnboardProjects() }
+
+// ShellOnboardProjects is the package's ShellOnboardProjects in the language of msgs.
+func (msgs Messages) ShellOnboardProjects() string { return msgs.text(textShellOnboardProjects) }
+
+// ShellOnboardProviders says "Check your agents"
+// in the language the app shows under cx.
+func ShellOnboardProviders(cx *core.Scope) string { return For(cx).ShellOnboardProviders() }
+
+// ShellOnboardProviders is the package's ShellOnboardProviders in the language of msgs.
+func (msgs Messages) ShellOnboardProviders() string { return msgs.text(textShellOnboardProviders) }
+
+// ShellOnboardWelcome says "Welcome to Kaji"
+// in the language the app shows under cx.
+func ShellOnboardWelcome(cx *core.Scope) string { return For(cx).ShellOnboardWelcome() }
+
+// ShellOnboardWelcome is the package's ShellOnboardWelcome in the language of msgs.
+func (msgs Messages) ShellOnboardWelcome() string { return msgs.text(textShellOnboardWelcome) }
+
+// ShellOpen says "Open"
+// in the language the app shows under cx.
+func ShellOpen(cx *core.Scope) string { return For(cx).ShellOpen() }
+
+// ShellOpen is the package's ShellOpen in the language of msgs.
+func (msgs Messages) ShellOpen() string { return msgs.text(textShellOpen) }
+
+// ShellOpenInNewWindow says "Open in new window"
+// in the language the app shows under cx.
+func ShellOpenInNewWindow(cx *core.Scope) string { return For(cx).ShellOpenInNewWindow() }
+
+// ShellOpenInNewWindow is the package's ShellOpenInNewWindow in the language of msgs.
+func (msgs Messages) ShellOpenInNewWindow() string { return msgs.text(textShellOpenInNewWindow) }
+
+// ShellPanes says "Panes"
+// in the language the app shows under cx.
+func ShellPanes(cx *core.Scope) string { return For(cx).ShellPanes() }
+
+// ShellPanes is the package's ShellPanes in the language of msgs.
+func (msgs Messages) ShellPanes() string { return msgs.text(textShellPanes) }
+
+// ShellParentFolder says "Parent folder"
+// in the language the app shows under cx.
+func ShellParentFolder(cx *core.Scope) string { return For(cx).ShellParentFolder() }
+
+// ShellParentFolder is the package's ShellParentFolder in the language of msgs.
+func (msgs Messages) ShellParentFolder() string { return msgs.text(textShellParentFolder) }
+
+// ShellPhoneHint says "Scan the pairing code with Kaji or Paseo on your phone to follow your agents away from your desk."
+// in the language the app shows under cx.
+func ShellPhoneHint(cx *core.Scope) string { return For(cx).ShellPhoneHint() }
+
+// ShellPhoneHint is the package's ShellPhoneHint in the language of msgs.
+func (msgs Messages) ShellPhoneHint() string { return msgs.text(textShellPhoneHint) }
+
+// ShellPinned says "Pinned"
+// in the language the app shows under cx.
+func ShellPinned(cx *core.Scope) string { return For(cx).ShellPinned() }
+
+// ShellPinned is the package's ShellPinned in the language of msgs.
+func (msgs Messages) ShellPinned() string { return msgs.text(textShellPinned) }
+
+// ShellPinWorkspace says "Pin workspace"
+// in the language the app shows under cx.
+func ShellPinWorkspace(cx *core.Scope) string { return For(cx).ShellPinWorkspace() }
+
+// ShellPinWorkspace is the package's ShellPinWorkspace in the language of msgs.
+func (msgs Messages) ShellPinWorkspace() string { return msgs.text(textShellPinWorkspace) }
+
+// ShellPressKeys says "Press keys…"
+// in the language the app shows under cx.
+func ShellPressKeys(cx *core.Scope) string { return For(cx).ShellPressKeys() }
+
+// ShellPressKeys is the package's ShellPressKeys in the language of msgs.
+func (msgs Messages) ShellPressKeys() string { return msgs.text(textShellPressKeys) }
+
+// ShellPrevTab says "Previous tab"
+// in the language the app shows under cx.
+func ShellPrevTab(cx *core.Scope) string { return For(cx).ShellPrevTab() }
+
+// ShellPrevTab is the package's ShellPrevTab in the language of msgs.
+func (msgs Messages) ShellPrevTab() string { return msgs.text(textShellPrevTab) }
+
+// ShellPrevWorkspace says "Previous workspace"
+// in the language the app shows under cx.
+func ShellPrevWorkspace(cx *core.Scope) string { return For(cx).ShellPrevWorkspace() }
+
+// ShellPrevWorkspace is the package's ShellPrevWorkspace in the language of msgs.
+func (msgs Messages) ShellPrevWorkspace() string { return msgs.text(textShellPrevWorkspace) }
+
+// ShellProviderDisabled says "Disabled"
+// in the language the app shows under cx.
+func ShellProviderDisabled(cx *core.Scope) string { return For(cx).ShellProviderDisabled() }
+
+// ShellProviderDisabled is the package's ShellProviderDisabled in the language of msgs.
+func (msgs Messages) ShellProviderDisabled() string { return msgs.text(textShellProviderDisabled) }
+
+// ShellProviderMissing says "Not installed"
+// in the language the app shows under cx.
+func ShellProviderMissing(cx *core.Scope) string { return For(cx).ShellProviderMissing() }
+
+// ShellProviderMissing is the package's ShellProviderMissing in the language of msgs.
+func (msgs Messages) ShellProviderMissing() string { return msgs.text(textShellProviderMissing) }
+
+// ShellProviderReady says "Ready"
+// in the language the app shows under cx.
+func ShellProviderReady(cx *core.Scope) string { return For(cx).ShellProviderReady() }
+
+// ShellProviderReady is the package's ShellProviderReady in the language of msgs.
+func (msgs Messages) ShellProviderReady() string { return msgs.text(textShellProviderReady) }
+
+// ShellProviderSettings says "Provider settings"
+// in the language the app shows under cx.
+func ShellProviderSettings(cx *core.Scope) string { return For(cx).ShellProviderSettings() }
+
+// ShellProviderSettings is the package's ShellProviderSettings in the language of msgs.
+func (msgs Messages) ShellProviderSettings() string { return msgs.text(textShellProviderSettings) }
+
+// ShellReadingHistory says "Reading agent history…"
+// in the language the app shows under cx.
+func ShellReadingHistory(cx *core.Scope) string { return For(cx).ShellReadingHistory() }
+
+// ShellReadingHistory is the package's ShellReadingHistory in the language of msgs.
+func (msgs Messages) ShellReadingHistory() string { return msgs.text(textShellReadingHistory) }
+
+// ShellRecordShortcut says "Record shortcut"
+// in the language the app shows under cx.
+func ShellRecordShortcut(cx *core.Scope) string { return For(cx).ShellRecordShortcut() }
+
+// ShellRecordShortcut is the package's ShellRecordShortcut in the language of msgs.
+func (msgs Messages) ShellRecordShortcut() string { return msgs.text(textShellRecordShortcut) }
+
+// ShellReloadAgent says "Reload agent"
+// in the language the app shows under cx.
+func ShellReloadAgent(cx *core.Scope) string { return For(cx).ShellReloadAgent() }
+
+// ShellReloadAgent is the package's ShellReloadAgent in the language of msgs.
+func (msgs Messages) ShellReloadAgent() string { return msgs.text(textShellReloadAgent) }
+
+// ShellRename says "Rename"
+// in the language the app shows under cx.
+func ShellRename(cx *core.Scope) string { return For(cx).ShellRename() }
+
+// ShellRename is the package's ShellRename in the language of msgs.
+func (msgs Messages) ShellRename() string { return msgs.text(textShellRename) }
+
+// ShellRepoPlaceholder says "Search repositories or owner/repo"
+// in the language the app shows under cx.
+func ShellRepoPlaceholder(cx *core.Scope) string { return For(cx).ShellRepoPlaceholder() }
+
+// ShellRepoPlaceholder is the package's ShellRepoPlaceholder in the language of msgs.
+func (msgs Messages) ShellRepoPlaceholder() string { return msgs.text(textShellRepoPlaceholder) }
+
+// ShellRepoRequired says "Enter a repository"
+// in the language the app shows under cx.
+func ShellRepoRequired(cx *core.Scope) string { return For(cx).ShellRepoRequired() }
+
+// ShellRepoRequired is the package's ShellRepoRequired in the language of msgs.
+func (msgs Messages) ShellRepoRequired() string { return msgs.text(textShellRepoRequired) }
+
+// ShellRepository says "GitHub repository"
+// in the language the app shows under cx.
+func ShellRepository(cx *core.Scope) string { return For(cx).ShellRepository() }
+
+// ShellRepository is the package's ShellRepository in the language of msgs.
+func (msgs Messages) ShellRepository() string { return msgs.text(textShellRepository) }
+
+// ShellResetAll says "Reset all"
+// in the language the app shows under cx.
+func ShellResetAll(cx *core.Scope) string { return For(cx).ShellResetAll() }
+
+// ShellResetAll is the package's ShellResetAll in the language of msgs.
+func (msgs Messages) ShellResetAll() string { return msgs.text(textShellResetAll) }
+
+// ShellResetShortcut says "Reset to default"
+// in the language the app shows under cx.
+func ShellResetShortcut(cx *core.Scope) string { return For(cx).ShellResetShortcut() }
+
+// ShellResetShortcut is the package's ShellResetShortcut in the language of msgs.
+func (msgs Messages) ShellResetShortcut() string { return msgs.text(textShellResetShortcut) }
+
+// ShellResumeUnavailable says "This agent has no resume command"
+// in the language the app shows under cx.
+func ShellResumeUnavailable(cx *core.Scope) string { return For(cx).ShellResumeUnavailable() }
+
+// ShellResumeUnavailable is the package's ShellResumeUnavailable in the language of msgs.
+func (msgs Messages) ShellResumeUnavailable() string { return msgs.text(textShellResumeUnavailable) }
+
+// ShellRevealInFiles says "Reveal in files"
+// in the language the app shows under cx.
+func ShellRevealInFiles(cx *core.Scope) string { return For(cx).ShellRevealInFiles() }
+
+// ShellRevealInFiles is the package's ShellRevealInFiles in the language of msgs.
+func (msgs Messages) ShellRevealInFiles() string { return msgs.text(textShellRevealInFiles) }
+
+// ShellSearchFiles says "Search files"
+// in the language the app shows under cx.
+func ShellSearchFiles(cx *core.Scope) string { return For(cx).ShellSearchFiles() }
+
+// ShellSearchFiles is the package's ShellSearchFiles in the language of msgs.
+func (msgs Messages) ShellSearchFiles() string { return msgs.text(textShellSearchFiles) }
+
+// ShellSearchingFiles says "Searching files…"
+// in the language the app shows under cx.
+func ShellSearchingFiles(cx *core.Scope) string { return For(cx).ShellSearchingFiles() }
+
+// ShellSearchingFiles is the package's ShellSearchingFiles in the language of msgs.
+func (msgs Messages) ShellSearchingFiles() string { return msgs.text(textShellSearchingFiles) }
+
+// ShellSearchShortcuts says "Search shortcuts"
+// in the language the app shows under cx.
+func ShellSearchShortcuts(cx *core.Scope) string { return For(cx).ShellSearchShortcuts() }
+
+// ShellSearchShortcuts is the package's ShellSearchShortcuts in the language of msgs.
+func (msgs Messages) ShellSearchShortcuts() string { return msgs.text(textShellSearchShortcuts) }
+
+// ShellSelect says "Select"
+// in the language the app shows under cx.
+func ShellSelect(cx *core.Scope) string { return For(cx).ShellSelect() }
+
+// ShellSelect is the package's ShellSelect in the language of msgs.
+func (msgs Messages) ShellSelect() string { return msgs.text(textShellSelect) }
+
+// ShellSelectAll says "Select all"
+// in the language the app shows under cx.
+func ShellSelectAll(cx *core.Scope) string { return For(cx).ShellSelectAll() }
+
+// ShellSelectAll is the package's ShellSelectAll in the language of msgs.
+func (msgs Messages) ShellSelectAll() string { return msgs.text(textShellSelectAll) }
+
+// ShellSelectedCount says "{count, plural, other {# selected}}"
+// in the language the app shows under cx.
+func ShellSelectedCount(cx *core.Scope, count int) string { return For(cx).ShellSelectedCount(count) }
+
+// ShellSelectedCount is the package's ShellSelectedCount in the language of msgs.
+func (msgs Messages) ShellSelectedCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellSelectedCount(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellSelectedCount; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" selected")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件選択中")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("已选 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 项")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ShellSessionCount says "{count, plural, one {# session} other {# sessions}}"
+// in the language the app shows under cx.
+func ShellSessionCount(cx *core.Scope, count int) string { return For(cx).ShellSessionCount(count) }
+
+// ShellSessionCount is the package's ShellSessionCount in the language of msgs.
+func (msgs Messages) ShellSessionCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellSessionCount(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellSessionCount; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" session")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" sessions")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" セッション")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个会话")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ShellShortcutTaken says "{key} is already used by {action}"
+// in the language the app shows under cx.
+func ShellShortcutTaken(cx *core.Scope, key string, action string) string {
+	return For(cx).ShellShortcutTaken(key, action)
+}
+
+// ShellShortcutTaken is the package's ShellShortcutTaken in the language of msgs.
+func (msgs Messages) ShellShortcutTaken(key string, action string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellShortcutTaken(key, action))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellShortcutTaken; f != nil {
+			return f(key, action)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(key) + " is already used by " + msgs.arg(action)
+		case "ja":
+			return key + " は「" + action + "」で使用中です"
+		case "zh-Hans":
+			return key + " 已被“" + action + "”使用"
+		}
+	}
+}
+
+// ShellShowMore says "Show more"
+// in the language the app shows under cx.
+func ShellShowMore(cx *core.Scope) string { return For(cx).ShellShowMore() }
+
+// ShellShowMore is the package's ShellShowMore in the language of msgs.
+func (msgs Messages) ShellShowMore() string { return msgs.text(textShellShowMore) }
+
+// ShellSkip says "Skip"
+// in the language the app shows under cx.
+func ShellSkip(cx *core.Scope) string { return For(cx).ShellSkip() }
+
+// ShellSkip is the package's ShellSkip in the language of msgs.
+func (msgs Messages) ShellSkip() string { return msgs.text(textShellSkip) }
+
+// ShellStatusAttention says "Needs attention"
+// in the language the app shows under cx.
+func ShellStatusAttention(cx *core.Scope) string { return For(cx).ShellStatusAttention() }
+
+// ShellStatusAttention is the package's ShellStatusAttention in the language of msgs.
+func (msgs Messages) ShellStatusAttention() string { return msgs.text(textShellStatusAttention) }
+
+// ShellStatusIdle says "Idle"
+// in the language the app shows under cx.
+func ShellStatusIdle(cx *core.Scope) string { return For(cx).ShellStatusIdle() }
+
+// ShellStatusIdle is the package's ShellStatusIdle in the language of msgs.
+func (msgs Messages) ShellStatusIdle() string { return msgs.text(textShellStatusIdle) }
+
+// ShellStatusInactive says "No agents"
+// in the language the app shows under cx.
+func ShellStatusInactive(cx *core.Scope) string { return For(cx).ShellStatusInactive() }
+
+// ShellStatusInactive is the package's ShellStatusInactive in the language of msgs.
+func (msgs Messages) ShellStatusInactive() string { return msgs.text(textShellStatusInactive) }
+
+// ShellStatusRunning says "Running"
+// in the language the app shows under cx.
+func ShellStatusRunning(cx *core.Scope) string { return For(cx).ShellStatusRunning() }
+
+// ShellStatusRunning is the package's ShellStatusRunning in the language of msgs.
+func (msgs Messages) ShellStatusRunning() string { return msgs.text(textShellStatusRunning) }
+
+// ShellStepOf says "Step {step} of {total}"
+// in the language the app shows under cx.
+func ShellStepOf(cx *core.Scope, step string, total string) string {
+	return For(cx).ShellStepOf(step, total)
+}
+
+// ShellStepOf is the package's ShellStepOf in the language of msgs.
+func (msgs Messages) ShellStepOf(step string, total string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellStepOf(step, total))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellStepOf; f != nil {
+			return f(step, total)
+		}
+		switch lang {
+		case "", "en":
+			return "Step " + msgs.arg(step) + " of " + msgs.arg(total)
+		case "ja":
+			return "ステップ " + step + "/" + total
+		case "zh-Hans":
+			return "第 " + step + " 步，共 " + total + " 步"
+		}
+	}
+}
+
+// ShellSuggested says "Suggested from agent history"
+// in the language the app shows under cx.
+func ShellSuggested(cx *core.Scope) string { return For(cx).ShellSuggested() }
+
+// ShellSuggested is the package's ShellSuggested in the language of msgs.
+func (msgs Messages) ShellSuggested() string { return msgs.text(textShellSuggested) }
+
+// ShellSwitchMode says "Mode: {name}"
+// in the language the app shows under cx.
+func ShellSwitchMode(cx *core.Scope, name string) string { return For(cx).ShellSwitchMode(name) }
+
+// ShellSwitchMode is the package's ShellSwitchMode in the language of msgs.
+func (msgs Messages) ShellSwitchMode(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellSwitchMode(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellSwitchMode; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Mode: " + msgs.arg(name)
+		case "ja":
+			return "モード: " + name
+		case "zh-Hans":
+			return "模式：" + name
+		}
+	}
+}
+
+// ShellSwitchModel says "Model: {name}"
+// in the language the app shows under cx.
+func ShellSwitchModel(cx *core.Scope, name string) string { return For(cx).ShellSwitchModel(name) }
+
+// ShellSwitchModel is the package's ShellSwitchModel in the language of msgs.
+func (msgs Messages) ShellSwitchModel(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellSwitchModel(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellSwitchModel; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Model: " + msgs.arg(name)
+		case "ja":
+			return "モデル: " + name
+		case "zh-Hans":
+			return "模型：" + name
+		}
+	}
+}
+
+// ShellSwitchThinking says "Thinking: {name}"
+// in the language the app shows under cx.
+func ShellSwitchThinking(cx *core.Scope, name string) string {
+	return For(cx).ShellSwitchThinking(name)
+}
+
+// ShellSwitchThinking is the package's ShellSwitchThinking in the language of msgs.
+func (msgs Messages) ShellSwitchThinking(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellSwitchThinking(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellSwitchThinking; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Thinking: " + msgs.arg(name)
+		case "ja":
+			return "思考: " + name
+		case "zh-Hans":
+			return "思考：" + name
+		}
+	}
+}
+
+// ShellTabClone says "Clone"
+// in the language the app shows under cx.
+func ShellTabClone(cx *core.Scope) string { return For(cx).ShellTabClone() }
+
+// ShellTabClone is the package's ShellTabClone in the language of msgs.
+func (msgs Messages) ShellTabClone() string { return msgs.text(textShellTabClone) }
+
+// ShellTabFolder says "Folder"
+// in the language the app shows under cx.
+func ShellTabFolder(cx *core.Scope) string { return For(cx).ShellTabFolder() }
+
+// ShellTabFolder is the package's ShellTabFolder in the language of msgs.
+func (msgs Messages) ShellTabFolder() string { return msgs.text(textShellTabFolder) }
+
+// ShellTabNewFolder says "New folder"
+// in the language the app shows under cx.
+func ShellTabNewFolder(cx *core.Scope) string { return For(cx).ShellTabNewFolder() }
+
+// ShellTabNewFolder is the package's ShellTabNewFolder in the language of msgs.
+func (msgs Messages) ShellTabNewFolder() string { return msgs.text(textShellTabNewFolder) }
+
+// ShellThemeClaude says "Claude"
+// in the language the app shows under cx.
+func ShellThemeClaude(cx *core.Scope) string { return For(cx).ShellThemeClaude() }
+
+// ShellThemeClaude is the package's ShellThemeClaude in the language of msgs.
+func (msgs Messages) ShellThemeClaude() string { return msgs.text(textShellThemeClaude) }
+
+// ShellThemeGhostty says "Ghostty"
+// in the language the app shows under cx.
+func ShellThemeGhostty(cx *core.Scope) string { return For(cx).ShellThemeGhostty() }
+
+// ShellThemeGhostty is the package's ShellThemeGhostty in the language of msgs.
+func (msgs Messages) ShellThemeGhostty() string { return msgs.text(textShellThemeGhostty) }
+
+// ShellThemeMidnight says "Midnight"
+// in the language the app shows under cx.
+func ShellThemeMidnight(cx *core.Scope) string { return For(cx).ShellThemeMidnight() }
+
+// ShellThemeMidnight is the package's ShellThemeMidnight in the language of msgs.
+func (msgs Messages) ShellThemeMidnight() string { return msgs.text(textShellThemeMidnight) }
+
+// ShellThemePureBlack says "Pure black"
+// in the language the app shows under cx.
+func ShellThemePureBlack(cx *core.Scope) string { return For(cx).ShellThemePureBlack() }
+
+// ShellThemePureBlack is the package's ShellThemePureBlack in the language of msgs.
+func (msgs Messages) ShellThemePureBlack() string { return msgs.text(textShellThemePureBlack) }
+
+// ShellThemes says "Themes"
+// in the language the app shows under cx.
+func ShellThemes(cx *core.Scope) string { return For(cx).ShellThemes() }
+
+// ShellThemes is the package's ShellThemes in the language of msgs.
+func (msgs Messages) ShellThemes() string { return msgs.text(textShellThemes) }
+
+// ShellThemeZinc says "Zinc"
+// in the language the app shows under cx.
+func ShellThemeZinc(cx *core.Scope) string { return For(cx).ShellThemeZinc() }
+
+// ShellThemeZinc is the package's ShellThemeZinc in the language of msgs.
+func (msgs Messages) ShellThemeZinc() string { return msgs.text(textShellThemeZinc) }
+
+// ShellUnassign says "Unassign"
+// in the language the app shows under cx.
+func ShellUnassign(cx *core.Scope) string { return For(cx).ShellUnassign() }
+
+// ShellUnassign is the package's ShellUnassign in the language of msgs.
+func (msgs Messages) ShellUnassign() string { return msgs.text(textShellUnassign) }
+
+// ShellUnassigned says "Unassigned"
+// in the language the app shows under cx.
+func ShellUnassigned(cx *core.Scope) string { return For(cx).ShellUnassigned() }
+
+// ShellUnassigned is the package's ShellUnassigned in the language of msgs.
+func (msgs Messages) ShellUnassigned() string { return msgs.text(textShellUnassigned) }
+
+// ShellUncommitted says "Uncommitted changes"
+// in the language the app shows under cx.
+func ShellUncommitted(cx *core.Scope) string { return For(cx).ShellUncommitted() }
+
+// ShellUncommitted is the package's ShellUncommitted in the language of msgs.
+func (msgs Messages) ShellUncommitted() string { return msgs.text(textShellUncommitted) }
+
+// ShellUncommittedWithDiff says "Uncommitted changes ({diffStat})"
+// in the language the app shows under cx.
+func ShellUncommittedWithDiff(cx *core.Scope, diffStat string) string {
+	return For(cx).ShellUncommittedWithDiff(diffStat)
+}
+
+// ShellUncommittedWithDiff is the package's ShellUncommittedWithDiff in the language of msgs.
+func (msgs Messages) ShellUncommittedWithDiff(diffStat string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellUncommittedWithDiff(diffStat))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellUncommittedWithDiff; f != nil {
+			return f(diffStat)
+		}
+		switch lang {
+		case "", "en":
+			return "Uncommitted changes (" + msgs.arg(diffStat) + ")"
+		case "ja":
+			return "コミットしていない変更があります（" + diffStat + "）"
+		case "zh-Hans":
+			return "有未提交的更改（" + diffStat + "）"
+		}
+	}
+}
+
+// ShellUndoArchive says "Undo archive"
+// in the language the app shows under cx.
+func ShellUndoArchive(cx *core.Scope) string { return For(cx).ShellUndoArchive() }
+
+// ShellUndoArchive is the package's ShellUndoArchive in the language of msgs.
+func (msgs Messages) ShellUndoArchive() string { return msgs.text(textShellUndoArchive) }
+
+// ShellUnpushedCommits says "{count, plural, one {# unpushed commit} other {# unpushed commits}}"
+// in the language the app shows under cx.
+func ShellUnpushedCommits(cx *core.Scope, count int) string {
+	return For(cx).ShellUnpushedCommits(count)
+}
+
+// ShellUnpushedCommits is the package's ShellUnpushedCommits in the language of msgs.
+func (msgs Messages) ShellUnpushedCommits(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellUnpushedCommits(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellUnpushedCommits; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" unpushed commit")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" unpushed commits")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("未プッシュのコミット ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个未推送的提交")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ShellUseProfile says "Use profile: {name}"
+// in the language the app shows under cx.
+func ShellUseProfile(cx *core.Scope, name string) string { return For(cx).ShellUseProfile(name) }
+
+// ShellUseProfile is the package's ShellUseProfile in the language of msgs.
+func (msgs Messages) ShellUseProfile(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellUseProfile(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellUseProfile; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Use profile: " + msgs.arg(name)
+		case "ja":
+			return "プロファイルを使用: " + name
+		case "zh-Hans":
+			return "使用配置：" + name
+		}
+	}
+}
+
+// ShellWhatsNew says "What's new"
+// in the language the app shows under cx.
+func ShellWhatsNew(cx *core.Scope) string { return For(cx).ShellWhatsNew() }
+
+// ShellWhatsNew is the package's ShellWhatsNew in the language of msgs.
+func (msgs Messages) ShellWhatsNew() string { return msgs.text(textShellWhatsNew) }

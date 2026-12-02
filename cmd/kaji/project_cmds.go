@@ -163,6 +163,7 @@ func newProjectCmd() *cobra.Command {
 	}
 
 	cmd.AddCommand(lsCmd, createCmd, renameCmd, deleteCmd)
+	addProjectShellCommands(cmd)
 	return cmd
 }
 

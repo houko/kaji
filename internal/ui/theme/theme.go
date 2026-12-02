@@ -155,6 +155,9 @@ func DotRunning(dark bool) core.Color {
 
 // SidebarSurface returns Paseo's quiet sidebar fill slightly recessed from the main surface.
 func SidebarSurface(cx *core.Scope) core.Color {
+	if c, ok := cx.Palette().Colors[sidebarRole]; ok && cx.Dark() {
+		return c
+	}
 	if cx.Dark() {
 		return core.RGB(0x141416)
 	}

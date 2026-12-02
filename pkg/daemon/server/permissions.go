@@ -231,6 +231,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgProjectUpdateReq:            reqWorkspaceManage,
 	protocol.MsgProjectRemoveReq:            reqWorkspaceManage,
 	protocol.MsgProjectSuggestReq:           reqWorkspaceRead,
+	protocol.MsgProjectCreateDirReq:         reqWorkspaceManage,
 	protocol.MsgFetchWorkspacesReq:          reqReadOrHub,
 	protocol.MsgCreateWorkspaceReq:          reqWorkspaceManage,
 	protocol.MsgRenameWorkspaceReq:          reqWorkspaceManage,

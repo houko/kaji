@@ -975,7 +975,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		err := d.store.DeleteProject(req.ProjectID)
 		d.sendSessionReply(client, protocol.MsgProjectRemoveResp, sm.RequestID, map[string]bool{"removed": err == nil}, err)
 
-	case protocol.MsgProjectSuggestReq, protocol.MsgDirSuggestReq:
+	case protocol.MsgDirSuggestReq:
 		var req struct {
 			Cwd   string `json:"cwd"`
 			Query string `json:"query"`
@@ -983,11 +983,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		list := d.files.SuggestDirectories(req.Cwd, req.Query, req.Limit)
-		respType := protocol.MsgDirSuggestResp
-		if sm.Type == protocol.MsgProjectSuggestReq {
-			respType = protocol.MsgProjectSuggestResp
-		}
-		d.sendSessionReply(client, respType, sm.RequestID, list, nil)
+		d.sendSessionReply(client, protocol.MsgDirSuggestResp, sm.RequestID, list, nil)
 
 	// --- Workspaces & Labels ---
 	case protocol.MsgFetchWorkspacesReq:

@@ -1,0 +1,553 @@
+package modals
+
+import (
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/internal/changelog"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shellkit"
+	"github.com/yldm/kaji/locales"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// archiveRiskReasons lists why archiving may lose work (Paseo buildWorktreeArchiveRiskReasons).
+func archiveRiskReasons(cx *core.Scope, r state.ArchiveRisk) []string {
+	var out []string
+	if r.Uncommitted {
+		var stat []string
+		if r.Additions > 0 {
+			stat = append(stat, locales.ShellLinesAdded(cx, r.Additions))
+		}
+		if r.Deletions > 0 {
+			stat = append(stat, locales.ShellLinesDeleted(cx, r.Deletions))
+		}
+		if len(stat) > 0 {
+			out = append(out, locales.ShellUncommittedWithDiff(cx, strings.Join(stat, ", ")))
+		} else {
+			out = append(out, locales.ShellUncommitted(cx))
+		}
+	}
+	if r.Unpushed > 0 {
+		out = append(out, locales.ShellUnpushedCommits(cx, r.Unpushed))
+	}
+	return out
+}
+
+// archiveConfirmDescription explains the single-workspace archive confirmation.
+func archiveConfirmDescription(cx *core.Scope, w *protocol.Workspace) string {
+	if w == nil {
+		return ""
+	}
+	if reasons := archiveRiskReasons(cx, state.WorkspaceArchiveRisk(*w)); len(reasons) > 0 {
+		return strings.Join(reasons, "\n")
+	}
+	return locales.ConfirmArchiveDirty(cx)
+}
+
+// bulkArchiveDialog confirms archiving several workspaces when some could lose work (Paseo confirmRiskyBulkWorktreeArchive).
+func bulkArchiveDialog(cx *core.Scope, app *state.AppState) core.Node {
+	sh := app.Shell
+	return ui.AlertDialog{
+		TestID:    "bulk-archive-dialog",
+		Open:      func() bool { return len(sh.BulkArchiveRisks.Get()) > 0 },
+		TitleFunc: func() string { return locales.ShellArchiveCountTitle(cx, len(sh.BulkArchiveRisks.Get())) },
+		DescriptionFunc: func() string {
+			var lines []string
+			for _, r := range sh.BulkArchiveRisks.Get() {
+				if reasons := archiveRiskReasons(cx, r); len(reasons) > 0 {
+					lines = append(lines, r.Workspace.Title+": "+strings.Join(reasons, ", "))
+				}
+			}
+			return strings.Join(lines, "\n")
+		},
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				sh.BulkArchiveRisks.Set(nil)
+			}
+		},
+		Actions: []ui.AlertAction{
+			{
+				TextFunc: func() string { return locales.ActionCancel(cx) },
+				Role:     core.AlertCancel,
+				OnPress:  func() { sh.BulkArchiveRisks.Set(nil) },
+			},
+			{
+				TextFunc: func() string { return locales.AgentArchive(cx) },
+				Role:     core.AlertDestructive,
+				Variant:  ui.ButtonDanger,
+				OnPress: func() {
+					risks := sh.BulkArchiveRisks.GetUntracked()
+					sh.BulkArchiveRisks.Set(nil)
+					targets := make([]protocol.Workspace, 0, len(risks))
+					for _, r := range risks {
+						targets = append(targets, r.Workspace)
+					}
+					sh.ArchiveWorkspacesNow(targets, true)
+				},
+			},
+		},
+	}
+}
+
+// dirtyCloseDialog confirms closing editor tabs with unsaved edits.
+func dirtyCloseDialog(cx *core.Scope, app *state.AppState) core.Node {
+	sh := app.Shell
+	return ui.AlertDialog{
+		TestID:    "dirty-close-dialog",
+		Open:      func() bool { return sh.DirtyClose.Get() != nil },
+		TitleFunc: func() string { return locales.ShellDiscardTitle(cx) },
+		DescriptionFunc: func() string {
+			req := sh.DirtyClose.Get()
+			if req == nil {
+				return ""
+			}
+			names := make([]string, 0, len(req.Dirty))
+			for _, p := range req.Dirty {
+				names = append(names, filepath.Base(p))
+			}
+			return strings.Join(names, ", ")
+		},
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				sh.DirtyClose.Set(nil)
+			}
+		},
+		Actions: []ui.AlertAction{
+			{
+				TestID:   "dirty-close-cancel",
+				TextFunc: func() string { return locales.ActionCancel(cx) },
+				Role:     core.AlertCancel,
+				OnPress:  func() { sh.DirtyClose.Set(nil) },
+			},
+			{
+				TestID:   "dirty-close-discard",
+				TextFunc: func() string { return locales.ShellDiscard(cx) },
+				Role:     core.AlertDestructive,
+				Variant:  ui.ButtonDanger,
+				OnPress:  sh.ConfirmDirtyClose,
+			},
+		},
+	}
+}
+
+// addProjectDialog is Paseo's add-project flow: a folder on the connected host, a GitHub repository to clone, or a new folder, with suggestions from agent history.
+func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	sh := app.Shell
+	folder := core.NewSignal(cx, "")
+	repo := core.NewSignal(cx, "")
+	cloneDir := core.NewSignal(cx, "")
+	parent := core.NewSignal(cx, "")
+	name := core.NewSignal(cx, "")
+	errText := core.NewSignal(cx, "")
+	busy := core.NewSignal(cx, false)
+
+	finish := func(err error) {
+		busy.Set(false)
+		if err != nil {
+			errText.Set(err.Error())
+			return
+		}
+		errText.Set("")
+		folder.Set("")
+		repo.Set("")
+		cloneDir.Set("")
+		name.Set("")
+		sh.AddProjectOpen.Set(false)
+		app.ActiveNav.Set(state.NavProjects)
+	}
+	submit := func() {
+		if busy.GetUntracked() {
+			return
+		}
+		errText.Set("")
+		switch sh.AddProjectTab.GetUntracked() {
+		case state.AddProjectClone:
+			r := strings.TrimSpace(repo.GetUntracked())
+			if r == "" {
+				errText.Set(locales.ShellRepoRequired(cx))
+				return
+			}
+			busy.Set(true)
+			app.NotifyInfo(locales.ShellCloning(cx, r))
+			sh.CloneProject(r, strings.TrimSpace(cloneDir.GetUntracked()), finish)
+		case state.AddProjectNewFolder:
+			busy.Set(true)
+			sh.CreateProjectFolder(strings.TrimSpace(parent.GetUntracked()), name.GetUntracked(), finish)
+		default:
+			p := strings.TrimSpace(folder.GetUntracked())
+			if p == "" {
+				errText.Set(locales.ShellFolderRequired(cx))
+				return
+			}
+			busy.Set(true)
+			sh.AddProjects([]string{p}, func(failed map[string]string) {
+				if msg, bad := failed[p]; bad {
+					finish(errorString(msg))
+					return
+				}
+				finish(nil)
+			})
+		}
+	}
+	tab := func(id string, build func(cx *core.Scope) core.Node) core.Node {
+		return core.Show{When: func() bool { return sh.AddProjectTab.Get() == id }, Then: build}
+	}
+
+	return ui.Dialog{
+		TestID:    "add-project-dialog",
+		Open:      sh.AddProjectOpen.Get,
+		TitleFunc: func() string { return locales.ShellAddProject(cx) },
+		OnOpenChange: func(open bool, _ base.Reason) {
+			sh.AddProjectOpen.Set(open)
+			if !open {
+				errText.Set("")
+			}
+		},
+		OnConfirm: submit,
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Gap: 12, MinWidth: core.Pt(360)},
+				Children: []core.Node{
+					ui.Tabs[string]{
+						TestID: "add-project-tabs",
+						OptionsFunc: func() []ui.Option[string] {
+							return []ui.Option[string]{
+								{Value: state.AddProjectFolder, Label: locales.ShellTabFolder(cx), TestID: "add-project-tab-folder"},
+								{Value: state.AddProjectClone, Label: locales.ShellTabClone(cx), TestID: "add-project-tab-clone"},
+								{Value: state.AddProjectNewFolder, Label: locales.ShellTabNewFolder(cx), TestID: "add-project-tab-new-folder"},
+							}
+						},
+						Value:    sh.AddProjectTab.Get,
+						OnChange: func(v string) { errText.Set(""); sh.AddProjectTab.Set(v) },
+					},
+					tab(state.AddProjectFolder, func(cx *core.Scope) core.Node {
+						return core.View{
+							Style: core.Style{Gap: 12},
+							Children: []core.Node{
+								modalField(cx, func() string { return locales.ProjectsPath(cx) }, "",
+									shellkit.PathField(cx, app, folder, "add-project-path", func() string { return locales.ShellFolderPlaceholder(cx) })),
+								ui.Textf(func() string { return locales.ShellSuggested(cx) }, 12.5, ui.Medium, colors.Text),
+								shellkit.SuggestionList(cx, app, func() { sh.AddProjectOpen.Set(false); app.ActiveNav.Set(state.NavProjects) }),
+							},
+						}
+					}),
+					tab(state.AddProjectClone, func(cx *core.Scope) core.Node {
+						return core.View{
+							Style: core.Style{Gap: 12},
+							Children: []core.Node{
+								modalField(cx, func() string { return locales.ShellRepository(cx) }, "", shellkit.RepoField(cx, app, repo, "add-project-repo")),
+								modalField(cx, func() string { return locales.ShellCloneInto(cx) }, "",
+									shellkit.PathField(cx, app, cloneDir, "add-project-clone-dir", func() string { return locales.ShellCloneIntoPlaceholder(cx) })),
+							},
+						}
+					}),
+					tab(state.AddProjectNewFolder, func(cx *core.Scope) core.Node {
+						return core.View{
+							Style: core.Style{Gap: 12},
+							Children: []core.Node{
+								modalField(cx, func() string { return locales.ShellParentFolder(cx) }, "",
+									shellkit.PathField(cx, app, parent, "add-project-parent", func() string { return locales.ShellFolderPlaceholder(cx) })),
+								modalField(cx, func() string { return locales.ProjectsName(cx) }, "",
+									ui.Input{
+										TestID:    "add-project-name",
+										Value:     name.Get,
+										OnChange:  name.Set,
+										LabelFunc: func() string { return locales.ProjectsName(cx) },
+									}),
+							},
+						}
+					}),
+					core.Show{
+						When: func() bool { return errText.Get() != "" },
+						Then: func(cx *core.Scope) core.Node {
+							return ui.Textf(errText.Get, 12, ui.Regular, colors.Danger)
+						},
+					},
+				},
+			},
+		},
+		Footer: []core.Node{
+			ui.Button{
+				TextFunc: func() string { return locales.ActionCancel(cx) },
+				Variant:  ui.ButtonSecondary,
+				OnPress:  func() { sh.AddProjectOpen.Set(false) },
+			},
+			ui.Button{
+				TestID: "add-project-submit",
+				TextFunc: func() string {
+					switch sh.AddProjectTab.Get() {
+					case state.AddProjectClone:
+						return locales.ShellClone(cx)
+					case state.AddProjectNewFolder:
+						return locales.ActionCreate(cx)
+					}
+					return locales.ShellAddProject(cx)
+				},
+				Variant:  ui.ButtonPrimary,
+				Disabled: busy.Get,
+				OnPress:  submit,
+			},
+		},
+	}
+}
+
+type errorString string
+
+func (e errorString) Error() string { return string(e) }
+
+// onboardingDialog walks a fresh client through appearance, providers, projects and pairing a phone (Paseo onboarding/internal/steps).
+func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	sh := app.Shell
+	step := sh.OnboardingStep
+	stepTitle := func() string {
+		switch step.Get() {
+		case state.OnboardingProviders:
+			return locales.ShellOnboardProviders(cx)
+		case state.OnboardingProjects:
+			return locales.ShellOnboardProjects(cx)
+		case state.OnboardingPhone:
+			return locales.ShellOnboardPhone(cx)
+		}
+		return locales.ShellOnboardAppearance(cx)
+	}
+	page := func(n int, build func(cx *core.Scope) core.Node) core.Node {
+		return core.Show{When: func() bool { return step.Get() == n }, Then: build}
+	}
+	complete := func() { sh.CompleteOnboarding(changelog.Latest()) }
+
+	return ui.Dialog{
+		TestID:    "onboarding-dialog",
+		Open:      sh.OnboardingOpen.Get,
+		TitleFunc: func() string { return locales.ShellOnboardWelcome(cx) },
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				complete()
+			}
+		},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Gap: 14, MinWidth: core.Pt(360)},
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
+						Children: []core.Node{
+							ui.Textf(stepTitle, 15, ui.Semibold, colors.Text),
+							ui.Textf(func() string {
+								return locales.ShellStepOf(cx, strconv.Itoa(step.Get()+1), strconv.Itoa(state.OnboardingStepCount))
+							}, 12, ui.Regular, colors.Muted),
+						},
+					},
+					page(state.OnboardingAppearance, func(cx *core.Scope) core.Node {
+						return shellkit.ThemePicker(cx, app)
+					}),
+					page(state.OnboardingProviders, func(cx *core.Scope) core.Node {
+						return core.View{
+							TestID: "onboarding-providers",
+							Style:  core.Style{Gap: 6},
+							Children: []core.Node{
+								core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
+									func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
+										return core.View{
+											Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(6, 8), CornerRadius: 8, BorderWidth: 1},
+											StyleFunc: func() core.Style {
+												return core.Style{BorderColor: colors.Line()}
+											},
+											Children: []core.Node{
+												ui.Textf(func() string {
+													p := item()
+													if p.Label != "" {
+														return p.Label
+													}
+													return p.Provider
+												}, 13, ui.Regular, colors.Text),
+												ui.Badge{TextFunc: func() string { return providerStatusText(cx, item()) }},
+											},
+										}
+									}),
+								ui.Button{
+									TestID:   "onboarding-open-providers",
+									TextFunc: func() string { return locales.ShellProviderSettings(cx) },
+									Icon:     lucide.Settings,
+									Variant:  ui.ButtonGhost,
+									Size:     ui.SizeSmall,
+									OnPress: func() {
+										app.SettingsSection.Set("providers")
+										app.ActiveNav.Set(state.NavSettings)
+										complete()
+									},
+								},
+							},
+						}
+					}),
+					page(state.OnboardingProjects, func(cx *core.Scope) core.Node {
+						return core.View{
+							Style: core.Style{Gap: 8},
+							Children: []core.Node{
+								shellkit.SuggestionList(cx, app, nil),
+								ui.Button{
+									TestID:   "onboarding-add-project",
+									TextFunc: func() string { return locales.ShellAddProject(cx) },
+									Icon:     lucide.Plus,
+									Variant:  ui.ButtonOutline,
+									Size:     ui.SizeSmall,
+									OnPress: func() {
+										sh.AddProjectTab.Set(state.AddProjectFolder)
+										sh.AddProjectOpen.Set(true)
+									},
+								},
+							},
+						}
+					}),
+					page(state.OnboardingPhone, func(cx *core.Scope) core.Node {
+						return core.View{
+							Style: core.Style{Gap: 8},
+							Children: []core.Node{
+								ui.Textf(func() string { return locales.ShellPhoneHint(cx) }, 12.5, ui.Regular, colors.Muted),
+								ui.Button{
+									TestID:   "onboarding-pair",
+									TextFunc: func() string { return locales.HostPair(cx) },
+									Icon:     lucide.QrCode,
+									Variant:  ui.ButtonOutline,
+									Size:     ui.SizeSmall,
+									OnPress:  func() { app.PairDialogOpen.Set(true) },
+								},
+							},
+						}
+					}),
+				},
+			},
+		},
+		Footer: []core.Node{
+			ui.Button{
+				TestID:   "onboarding-skip",
+				TextFunc: func() string { return locales.ShellSkip(cx) },
+				Variant:  ui.ButtonGhost,
+				OnPress:  complete,
+			},
+			core.Show{
+				When: func() bool { return step.Get() > 0 },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.Button{
+						TestID:   "onboarding-back",
+						TextFunc: func() string { return locales.ShellBack(cx) },
+						Variant:  ui.ButtonSecondary,
+						OnPress:  func() { step.Update(func(v int) int { return v - 1 }) },
+					}
+				},
+			},
+			ui.Button{
+				TestID: "onboarding-next",
+				TextFunc: func() string {
+					if step.Get() == state.OnboardingStepCount-1 {
+						return locales.ShellFinish(cx)
+					}
+					return locales.ShellNext(cx)
+				},
+				Variant: ui.ButtonPrimary,
+				OnPress: func() {
+					if step.GetUntracked() >= state.OnboardingStepCount-1 {
+						complete()
+						return
+					}
+					step.Update(func(v int) int { return v + 1 })
+				},
+			},
+		},
+	}
+}
+
+func providerStatusText(cx *core.Scope, p protocol.ProviderSnapshotEntry) string {
+	if p.Status == protocol.ProviderStatusReady {
+		return locales.ShellProviderReady(cx)
+	}
+	if !p.Enabled {
+		return locales.ShellProviderDisabled(cx)
+	}
+	return locales.ShellProviderMissing(cx)
+}
+
+// changelogDialog is the what's-new sheet over the embedded release notes, the latest release first and older ones a page at a time (Paseo changelog-sheet.tsx and use-revealed-releases.ts).
+func changelogDialog(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	sh := app.Shell
+	releases := changelog.Releases()
+	shown := core.NewSignal(cx, 5)
+	visible := func() []changelog.Release {
+		n := shown.Get()
+		if n > len(releases) {
+			n = len(releases)
+		}
+		return releases[:n]
+	}
+	return ui.Dialog{
+		TestID:    "changelog-dialog",
+		Open:      sh.ChangelogOpen.Get,
+		TitleFunc: func() string { return locales.ShellWhatsNew(cx) },
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				sh.CloseChangelog(changelog.Latest())
+			}
+		},
+		Children: []core.Node{
+			core.Scroll{
+				Style: core.Style{MinWidth: core.Pt(360), MaxHeight: core.Pt(520)},
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{Gap: 18},
+						Children: []core.Node{
+							core.Each(visible, func(r changelog.Release) string { return r.Version },
+								func(cx *core.Scope, item func() changelog.Release, _ func() int) core.Node {
+									r := item()
+									children := []core.Node{
+										core.View{
+											Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8},
+											Children: []core.Node{
+												ui.Textf(func() string { return r.Version }, 15, ui.Semibold, colors.Text),
+												ui.Textf(func() string { return r.Date }, 12, ui.Regular, colors.Muted),
+											},
+										},
+									}
+									if r.Highlights != "" {
+										children = append(children, ui.TextView{Markdown: r.Highlights, Selectable: true})
+									}
+									for _, s := range r.Sections {
+										children = append(children,
+											ui.Textf(func() string { return s.Title }, 13, ui.Semibold, colors.Text),
+											ui.TextView{Markdown: s.Body, Selectable: true})
+									}
+									return core.View{TestID: "changelog-release-" + r.Version, Style: core.Style{Gap: 8}, Children: children}
+								}),
+							core.Show{
+								When: func() bool { return shown.Get() < len(releases) },
+								Then: func(cx *core.Scope) core.Node {
+									return ui.Button{
+										TextFunc: func() string { return locales.ShellShowMore(cx) },
+										Variant:  ui.ButtonGhost,
+										Size:     ui.SizeSmall,
+										OnPress:  func() { shown.Update(func(v int) int { return v + 10 }) },
+									}
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		Footer: []core.Node{
+			ui.Button{
+				TestID:   "changelog-close",
+				TextFunc: func() string { return locales.ActionClose(cx) },
+				Variant:  ui.ButtonPrimary,
+				OnPress:  func() { sh.CloseChangelog(changelog.Latest()) },
+			},
+		},
+	}
+}

@@ -1,0 +1,125 @@
+// Package shortcuts binds the app's rebindable keyboard actions and names them for menus and settings.
+package shortcuts
+
+import (
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/locales"
+)
+
+// Label names action id in the app's language.
+func Label(cx *core.Scope, id string) string {
+	switch id {
+	case "command-center.toggle":
+		return locales.CommandCenter(cx)
+	case "command-center.files":
+		return locales.ShellSearchFiles(cx)
+	case "sidebar.toggle.left":
+		return locales.SidebarToggle(cx)
+	case "sidebar.toggle.right":
+		return locales.ExplorerToggle(cx)
+	case "view.toggle.focus":
+		return locales.ShellFocusMode(cx)
+	case "theme.cycle":
+		return locales.ShellCycleTheme(cx)
+	case "settings.open":
+		return locales.NavSettings(cx)
+	case "shortcuts.dialog.toggle":
+		return locales.ShortcutsModalTitle(cx)
+	case "window.new":
+		return locales.ShellNewWindow(cx)
+	case "search.chats":
+		return locales.SearchChatsTitle(cx)
+	case "pane.find":
+		return locales.ShellFindInPane(cx)
+	case "workspace.new":
+		return locales.NewWorkspace(cx)
+	case "workspace.navigate.previous":
+		return locales.ShellPrevWorkspace(cx)
+	case "workspace.navigate.next":
+		return locales.ShellNextWorkspace(cx)
+	case "workspace.tab.previous":
+		return locales.ShellPrevTab(cx)
+	case "workspace.tab.next":
+		return locales.ShellNextTab(cx)
+	case "workspace.archive":
+		return locales.ShellArchiveWorkspace(cx)
+	case "workspace.archive.undo":
+		return locales.ShellUndoArchive(cx)
+	case "workspace.pin":
+		return locales.ShellPinWorkspace(cx)
+	case "workspace.terminal.new":
+		return locales.ShellNewTerminal(cx)
+	case "file.save":
+		return locales.EditorSave(cx)
+	case "nav.fleet":
+		return locales.NavFleet(cx)
+	case "nav.bots":
+		return locales.ShellNavBots(cx)
+	case "pane.chat":
+		return locales.PaneChat(cx)
+	case "pane.terminal":
+		return locales.PaneTerminal(cx)
+	case "pane.editor":
+		return locales.PaneEditor(cx)
+	case "pane.diff":
+		return locales.PaneDiff(cx)
+	case "pane.git":
+		return locales.PaneGit(cx)
+	case "pane.browser":
+		return locales.PaneBrowser(cx)
+	case "pane.scripts":
+		return locales.PaneScripts(cx)
+	case "agent.new":
+		return locales.AgentNew(cx)
+	case "agent.interrupt":
+		return locales.ShellInterruptAgent(cx)
+	}
+	return id
+}
+
+// GroupLabel names a shortcut group.
+func GroupLabel(cx *core.Scope, group string) string {
+	switch group {
+	case state.ShortcutGroupWorkspace:
+		return locales.NavWorkspaces(cx)
+	case state.ShortcutGroupPanes:
+		return locales.ShellPanes(cx)
+	case state.ShortcutGroupAgent:
+		return locales.ShellAgent(cx)
+	}
+	return locales.SettingsGeneral(cx)
+}
+
+// Display shows combo as the platform does, or "" when unassigned.
+func Display(cx *core.Scope, combo string) string {
+	if combo == "" {
+		return ""
+	}
+	return cx.KeyLabel(combo)
+}
+
+// Bindings registers every action's current key and binds them again whenever an override changes, so a rebind takes effect at once. run performs an action by id and reports whether it applied.
+func Bindings(app *state.AppState, run func(id string) bool) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		for _, a := range state.ShortcutActions {
+			id := a.ID
+			combo := app.Shell.ShortcutCombo(id)
+			if combo == "" {
+				continue
+			}
+			if combo == "escape" {
+				// A plain Escape goes through the back chain, so open menus, popovers and dialogs close first; it takes the press only when the action applied, leaving back to the navigation stacks otherwise.
+				cx.OnBackPress(func() bool { return run(id) })
+				continue
+			}
+			opts := core.KeyOptions{}
+			if id == "agent.interrupt" {
+				// Escape belongs to fields, menus and dialogs first; it interrupts the agent only from the rest of the workspace.
+				opts.When = core.KeyNotEditing
+			}
+			cx.OnKeyWith(combo, opts, func() { run(id) })
+		}
+		return core.Group{}
+	})
+}

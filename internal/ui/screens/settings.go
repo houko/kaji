@@ -13,6 +13,8 @@ import (
 	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/yldm/kaji/internal/localdaemon"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shellkit"
+	"github.com/yldm/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -126,7 +128,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "voice" }, Then: func(cx *core.Scope) core.Node { return settingsVoiceAndSpeech(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "tunnels" }, Then: func(cx *core.Scope) core.Node { return settingsTunnelsAndHub(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "integrations" }, Then: func(cx *core.Scope) core.Node { return settingsIntegrations(cx, app) }},
-											core.Show{When: func() bool { return app.SettingsSection.Get() == "shortcuts" }, Then: func(cx *core.Scope) core.Node { return settingsShortcuts(cx) }},
+											core.Show{When: func() bool { return app.SettingsSection.Get() == "shortcuts" }, Then: func(cx *core.Scope) core.Node { return settingsShortcuts(cx, app) }},
 										},
 									},
 								},
@@ -264,19 +266,61 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		settingsDaemonSection(cx, app),
+		ui.FormSection{
+			TitleFunc: func() string { return locales.ShellAboutKaji(cx) },
+			Children: []core.Node{
+				ui.FormRow{
+					TitleFunc: func() string { return locales.ShellWhatsNew(cx) },
+					Control: ui.Button{
+						TestID:   "settings-whats-new",
+						TextFunc: func() string { return locales.ShellOpen(cx) },
+						Variant:  ui.ButtonOutline,
+						Size:     ui.SizeSmall,
+						OnPress:  func() { app.Shell.ChangelogOpen.Set(true) },
+					},
+				},
+				ui.FormRow{
+					TitleFunc: func() string { return locales.ShellOnboardWelcome(cx) },
+					Control: ui.Button{
+						TestID:   "settings-onboarding",
+						TextFunc: func() string { return locales.ShellOpen(cx) },
+						Variant:  ui.ButtonOutline,
+						Size:     ui.SizeSmall,
+						OnPress: func() {
+							app.Shell.OnboardingStep.Set(state.OnboardingAppearance)
+							app.Shell.OnboardingOpen.Set(true)
+						},
+					},
+				},
+			},
+		},
 	}
 }
 
 func settingsAppearance(cx *core.Scope, app *state.AppState) core.Node {
+	return core.Group{settingsAppearanceForm(cx, app), ui.FormSection{
+		TitleFunc: func() string { return locales.ShellThemes(cx) },
+		Children: []core.Node{
+			core.View{Style: core.Style{Padding: core.All(12)}, Children: []core.Node{shellkit.ThemePicker(cx, app)}},
+		},
+	}}
+}
+
+func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 	return ui.FormSection{
 		TitleFunc: func() string { return locales.SettingsAppearance(cx) },
 		Children: []core.Node{
 			ui.FormRow{
 				TitleFunc: func() string { return locales.SettingsTheme(cx) },
 				Control: ui.Select[string]{
-					TestID:   "settings-theme-select",
-					Value:    app.AppearancePref.Get,
-					OnChange: func(v string) { _ = app.AppearancePref.Set(v) },
+					TestID: "settings-theme-select",
+					Value:  app.AppearancePref.Get,
+					OnChange: func(v string) {
+						_ = app.AppearancePref.Set(v)
+						if v != "dark" {
+							_ = app.Shell.ThemeVariant.Set("")
+						}
+					},
 					Options: []ui.Option[string]{
 						{Value: "system", Label: locales.SettingsThemeSystem(cx)},
 						{Value: "light", Label: locales.SettingsThemeLight(cx)},
@@ -780,29 +824,133 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-func settingsShortcuts(cx *core.Scope) core.Node {
-	type binding struct {
-		action string
-		keys   string
+// settingsShortcuts lists every keyboard action with its key, and lets the user record a new key, unassign it or reset it (Paseo keyboard/shortcut-override-store.ts).
+func settingsShortcuts(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	sh := app.Shell
+	groups := []string{state.ShortcutGroupGeneral, state.ShortcutGroupWorkspace, state.ShortcutGroupPanes, state.ShortcutGroupAgent}
+	sectionsOut := []core.Node{
+		core.View{
+			Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
+			Children: []core.Node{
+				ui.Button{
+					TestID:   "shortcuts-reset-all",
+					TextFunc: func() string { return locales.ShellResetAll(cx) },
+					Variant:  ui.ButtonGhost,
+					Size:     ui.SizeSmall,
+					Disabled: func() bool { return len(sh.ShortcutOverrides.Get()) == 0 },
+					OnPress:  sh.ResetAllShortcuts,
+				},
+			},
+		},
 	}
-	bindings := []binding{
-		{locales.CommandCenter(cx), "⌘K / Ctrl+K"},
-		{locales.SidebarToggle(cx), "⌘B / Ctrl+B"},
-		{locales.ExplorerToggle(cx), "⌘⇧E / Ctrl+Shift+E"},
-		{locales.NewWorkspace(cx), "⌘N / Ctrl+N"},
-		{locales.EditorSave(cx), "⌘S / Ctrl+S"},
-		{"Switch workspace pane 1–7", "⌘1 … ⌘7"},
-	}
-	rows := make([]core.Node, 0, len(bindings))
-	for _, b := range bindings {
-		rows = append(rows, ui.FormRow{
-			Title:   b.action,
-			Control: ui.Badge{Text: b.keys},
+	for _, g := range groups {
+		group := g
+		var rows []core.Node
+		for _, a := range state.ShortcutActions {
+			if a.Group != group {
+				continue
+			}
+			rows = append(rows, shortcutRow(cx, app, a.ID, colors))
+		}
+		sectionsOut = append(sectionsOut, ui.FormSection{
+			TitleFunc: func() string { return shortcuts.GroupLabel(cx, group) },
+			Children:  rows,
 		})
 	}
-	return ui.FormSection{
-		TitleFunc: func() string { return locales.SettingsShortcuts(cx) },
-		Children:  rows,
+	return core.View{TestID: "settings-shortcuts", Style: core.Style{Gap: 16}, Children: sectionsOut}
+}
+
+func shortcutRow(cx *core.Scope, app *state.AppState, id string, colors ui.Colors) core.Node {
+	sh := app.Shell
+	recording := func() bool { return sh.ShortcutCapture.Get() == id }
+	recorder := &core.Ref{}
+	return ui.FormRow{
+		TitleFunc: func() string { return shortcuts.Label(cx, id) },
+		Control: core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+			Children: []core.Node{
+				core.View{
+					TestID:    "shortcut-key-" + id,
+					Ref:       recorder,
+					Focusable: func() bool { return true },
+					OnKeyDown: func(ev core.KeyEvent) bool {
+						if !recording() {
+							return false
+						}
+						if ev.Key == "escape" && ev.Modifiers == (core.Modifiers{}) {
+							sh.ShortcutCapture.Set("")
+							return true
+						}
+						combo := state.ComboFromKeyEvent(ev, cx.Env().AppleKeys())
+						if combo == "" {
+							return true
+						}
+						if other := sh.ShortcutConflict(id, combo); other != "" {
+							app.NotifyError(locales.ShellShortcutTaken(cx, shortcuts.Display(cx, combo), shortcuts.Label(cx, other)))
+							return true
+						}
+						sh.SetShortcut(id, combo)
+						sh.ShortcutCapture.Set("")
+						return true
+					},
+					OnBlur: func() {
+						if recording() {
+							sh.ShortcutCapture.Set("")
+						}
+					},
+					Style: core.Style{MinWidth: core.Pt(96), Padding: core.Symmetric(3, 8), CornerRadius: 6, BorderWidth: 1, AlignItems: core.AlignCenter},
+					StyleFunc: func() core.Style {
+						if recording() {
+							return core.Style{BorderColor: colors.Accent(), Background: colors.Now().Selection}
+						}
+						return core.Style{BorderColor: colors.Line(), Background: colors.Inset()}
+					},
+					Children: []core.Node{
+						core.Text{
+							ContentFunc: func() string {
+								if recording() {
+									return locales.ShellPressKeys(cx)
+								}
+								if label := shortcuts.Display(cx, sh.ShortcutCombo(id)); label != "" {
+									return label
+								}
+								return locales.ShellUnassigned(cx)
+							},
+							MaxLines:  1,
+							Style:     core.Style{FontSize: 12, FontFamily: ui.Mono},
+							StyleFunc: ui.Colored(colors.Text),
+						},
+					},
+				},
+				ui.IconButton{
+					TestID:    "shortcut-record-" + id,
+					Icon:      lucide.Keyboard,
+					Size:      26,
+					LabelFunc: func() string { return locales.ShellRecordShortcut(cx) },
+					OnPress: func() {
+						sh.ShortcutCapture.Set(id)
+						cx.Post(recorder.Focus)
+					},
+				},
+				ui.IconButton{
+					TestID:    "shortcut-unassign-" + id,
+					Icon:      lucide.CircleSlash,
+					Size:      26,
+					LabelFunc: func() string { return locales.ShellUnassign(cx) },
+					Disabled:  func() bool { return sh.ShortcutCombo(id) == "" },
+					OnPress:   func() { sh.SetShortcut(id, "") },
+				},
+				ui.IconButton{
+					TestID:    "shortcut-reset-" + id,
+					Icon:      lucide.RotateCcw,
+					Size:      26,
+					LabelFunc: func() string { return locales.ShellResetShortcut(cx) },
+					Disabled:  func() bool { return !sh.IsShortcutOverridden(id) },
+					OnPress:   func() { sh.ResetShortcut(id) },
+				},
+			},
+		},
 	}
 }
 

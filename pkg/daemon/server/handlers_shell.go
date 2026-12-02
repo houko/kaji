@@ -1,0 +1,302 @@
+//go:build !js
+
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+const (
+	projectSuggestionWindow       = 30 * 24 * time.Hour
+	projectSuggestionDefaultLimit = 20
+	projectSuggestionMaxLimit     = 100
+)
+
+// handleWorkspaceShellRPC implements the add-project and onboarding RPCs ported from Paseo: project suggestions from provider session history (server/project-suggestions.ts) and creating a project folder on the host (server/project-directory-service.ts).
+func (d *Daemon) handleWorkspaceShellRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
+	switch sm.Type {
+	case protocol.MsgProjectSuggestReq:
+		var req protocol.ProjectSuggestionsRequest
+		if len(sm.Data) > 0 {
+			if err := json.Unmarshal(sm.Data, &req); err != nil {
+				d.sendSessionReply(client, protocol.MsgProjectSuggestResp, sm.RequestID, nil, err)
+				return true
+			}
+		}
+		resp, err := d.listProjectSuggestions(ctx, req, time.Now())
+		d.sendSessionReply(client, protocol.MsgProjectSuggestResp, sm.RequestID, resp, err)
+		return true
+
+	case protocol.MsgProjectCreateDirReq:
+		var req protocol.ProjectCreateDirectoryRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgProjectCreateDirResp, sm.RequestID, nil, err)
+			return true
+		}
+		resp := d.createProjectDirectory(ctx, req)
+		d.sendSessionReply(client, protocol.MsgProjectCreateDirResp, sm.RequestID, resp, nil)
+		return true
+	}
+	return false
+}
+
+func (d *Daemon) listProjectSuggestions(ctx context.Context, req protocol.ProjectSuggestionsRequest, now time.Time) (protocol.ProjectSuggestionsResponse, error) {
+	since, err := parseSuggestionSince(req.Since, now)
+	if err != nil {
+		return protocol.ProjectSuggestionsResponse{}, err
+	}
+	sessions := d.providers.ListAllSessions(ctx, "")
+	if len(req.Providers) > 0 {
+		allowed := make(map[string]bool, len(req.Providers))
+		for _, p := range req.Providers {
+			allowed[p] = true
+		}
+		kept := sessions[:0]
+		for _, s := range sessions {
+			if allowed[s.Provider] {
+				kept = append(kept, s)
+			}
+		}
+		sessions = kept
+	}
+
+	home, _ := os.UserHomeDir()
+	var projectPaths []string
+	if projects, err := d.store.ListProjects(); err == nil {
+		for _, p := range projects {
+			projectPaths = append(projectPaths, p.Path)
+		}
+	}
+	excluded := suggestionExclusions(home, projectPaths)
+
+	resolve := func(cwd string) (string, bool) {
+		if !isDir(cwd) {
+			return "", false
+		}
+		root := cwd
+		if main, ok := d.git.MainRepoRoot(ctx, cwd); ok {
+			root = main
+		}
+		if root != cwd && !isDir(root) {
+			return "", false
+		}
+		return root, true
+	}
+
+	return protocol.ProjectSuggestionsResponse{
+		Suggestions:    buildProjectSuggestions(sessions, since, req.Limit, excluded, resolve),
+		ProviderErrors: []protocol.ProviderSuggestionError{},
+	}, nil
+}
+
+// suggestionExclusions returns the folders never suggested: the home directory, the filesystem root and the added projects. Each is keyed both as written and with symlinks resolved, because git reports repository roots with symlinks resolved (/var is /private/var on macOS) while projects keep the path they were added with.
+func suggestionExclusions(home string, projectPaths []string) map[string]bool {
+	excluded := map[string]bool{}
+	add := func(p string) {
+		c := filepath.Clean(p)
+		excluded[c] = true
+		if resolved, err := filepath.EvalSymlinks(c); err == nil {
+			excluded[resolved] = true
+		}
+	}
+	if home != "" {
+		add(home)
+		excluded[filepath.VolumeName(home)+string(filepath.Separator)] = true
+	}
+	for _, p := range projectPaths {
+		if p != "" {
+			add(p)
+		}
+	}
+	return excluded
+}
+
+func parseSuggestionSince(raw string, now time.Time) (time.Time, error) {
+	if strings.TrimSpace(raw) == "" {
+		return now.Add(-projectSuggestionWindow), nil
+	}
+	t, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid since timestamp: %s", raw)
+	}
+	return t, nil
+}
+
+// buildProjectSuggestions groups sessions by the folder a project would be added at, most recent first. resolve maps a session cwd to that folder and reports false when it no longer exists; each cwd is resolved once.
+func buildProjectSuggestions(sessions []protocol.ProviderSessionSummary, since time.Time, limit int, excluded map[string]bool, resolve func(cwd string) (string, bool)) []protocol.ProjectSuggestion {
+	if limit <= 0 {
+		limit = projectSuggestionDefaultLimit
+	}
+	if limit > projectSuggestionMaxLimit {
+		limit = projectSuggestionMaxLimit
+	}
+	type group struct {
+		root      string
+		count     int
+		providers map[string]bool
+		last      time.Time
+	}
+	roots := map[string]string{}
+	unresolved := map[string]bool{}
+	groups := map[string]*group{}
+	for _, s := range sessions {
+		if s.Cwd == "" || s.UpdatedAt.Before(since) {
+			continue
+		}
+		cwd := filepath.Clean(s.Cwd)
+		if unresolved[cwd] {
+			continue
+		}
+		root, ok := roots[cwd]
+		if !ok {
+			r, found := resolve(cwd)
+			if !found {
+				unresolved[cwd] = true
+				continue
+			}
+			root = filepath.Clean(r)
+			roots[cwd] = root
+		}
+		if excluded[root] {
+			continue
+		}
+		g := groups[root]
+		if g == nil {
+			g = &group{root: root, providers: map[string]bool{}}
+			groups[root] = g
+		}
+		g.count++
+		if s.Provider != "" {
+			g.providers[s.Provider] = true
+		}
+		if s.UpdatedAt.After(g.last) {
+			g.last = s.UpdatedAt
+		}
+	}
+
+	list := make([]*group, 0, len(groups))
+	for _, g := range groups {
+		list = append(list, g)
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if !list[i].last.Equal(list[j].last) {
+			return list[i].last.After(list[j].last)
+		}
+		return list[i].root < list[j].root
+	})
+	if len(list) > limit {
+		list = list[:limit]
+	}
+	out := make([]protocol.ProjectSuggestion, 0, len(list))
+	for _, g := range list {
+		providers := make([]string, 0, len(g.providers))
+		for p := range g.providers {
+			providers = append(providers, p)
+		}
+		sort.Strings(providers)
+		name := filepath.Base(g.root)
+		if name == "." || name == string(filepath.Separator) || name == "" {
+			name = g.root
+		}
+		out = append(out, protocol.ProjectSuggestion{
+			RootPath:       g.root,
+			DisplayName:    name,
+			SessionCount:   g.count,
+			ProviderIDs:    providers,
+			LastActivityAt: g.last.UTC().Format(time.RFC3339),
+		})
+	}
+	return out
+}
+
+// createProjectDirectory creates req.Name inside req.ParentPath and registers it as a project, removing the new folder again when registration fails.
+func (d *Daemon) createProjectDirectory(ctx context.Context, req protocol.ProjectCreateDirectoryRequest) protocol.ProjectCreateDirectoryResponse {
+	fail := func(code, msg, dir string) protocol.ProjectCreateDirectoryResponse {
+		return protocol.ProjectCreateDirectoryResponse{DirectoryPath: dir, Error: msg, ErrorCode: code}
+	}
+	if msg := validateDirectoryName(req.Name); msg != "" {
+		return fail(protocol.CreateDirInvalidName, msg, "")
+	}
+	parentRaw := strings.TrimSpace(req.ParentPath)
+	if parentRaw == "" {
+		return fail(protocol.CreateDirParentNotFound, "Parent directory is required", "")
+	}
+	parent, err := filepath.Abs(expandHome(parentRaw))
+	if err != nil {
+		return fail(protocol.CreateDirParentNotFound, "Parent directory not found: "+parentRaw, "")
+	}
+	dir := filepath.Join(parent, req.Name)
+	if rel, err := filepath.Rel(parent, dir); err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fail(protocol.CreateDirInvalidName, "Directory name must resolve inside the selected parent", "")
+	}
+	info, err := os.Stat(parent)
+	switch {
+	case err == nil && !info.IsDir():
+		return fail(protocol.CreateDirParentNotFound, "Parent directory not found: "+parent, "")
+	case errors.Is(err, fs.ErrPermission):
+		return fail(protocol.CreateDirPermissionDenied, "Permission denied reading parent directory: "+parent, "")
+	case errors.Is(err, fs.ErrNotExist):
+		return fail(protocol.CreateDirParentNotFound, "Parent directory not found: "+parent, "")
+	case err != nil:
+		return fail(protocol.CreateDirFilesystemError, "Failed to inspect parent directory: "+err.Error(), "")
+	}
+
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		switch {
+		case errors.Is(err, fs.ErrExist):
+			return fail(protocol.CreateDirExists, "Directory already exists: "+dir, dir)
+		case errors.Is(err, fs.ErrPermission):
+			return fail(protocol.CreateDirPermissionDenied, "Permission denied creating directory: "+dir, dir)
+		case errors.Is(err, fs.ErrNotExist):
+			return fail(protocol.CreateDirParentNotFound, "Parent directory not found: "+parent, dir)
+		default:
+			return fail(protocol.CreateDirFilesystemError, "Failed to create directory: "+err.Error(), dir)
+		}
+	}
+
+	proj, err := d.createProject(ctx, protocol.CreateProjectRequest{Path: dir})
+	if err != nil {
+		if rmErr := os.Remove(dir); rmErr != nil {
+			return fail(protocol.CreateDirRegistrationFailed, "Failed to register project and roll back directory: "+rmErr.Error(), dir)
+		}
+		return fail(protocol.CreateDirRegistrationFailed, "Failed to register project: "+err.Error(), dir)
+	}
+	return protocol.ProjectCreateDirectoryResponse{DirectoryPath: dir, Project: &proj}
+}
+
+// validateDirectoryName returns why name cannot be a single new folder name, or "" when it can.
+func validateDirectoryName(name string) string {
+	switch {
+	case strings.TrimSpace(name) == "":
+		return "Directory name cannot be empty"
+	case name != strings.TrimSpace(name):
+		return "Directory name cannot start or end with whitespace"
+	case name == "." || name == "..":
+		return "Directory name cannot be . or .."
+	case strings.ContainsAny(name, "/\\\x00"):
+		return "Directory name must be a single name without path separators"
+	case filepath.IsAbs(name) || filepath.VolumeName(name) != "" || (len(name) >= 2 && name[1] == ':'):
+		return "Directory name cannot be an absolute path"
+	}
+	return ""
+}
+
+func expandHome(p string) string {
+	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, p[1:])
+		}
+	}
+	return p
+}

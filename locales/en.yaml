@@ -1651,3 +1651,249 @@ usagePinWindow:
   message: "Pin {window} to the sidebar"
 usageUnpinWindow:
   message: "Unpin {window} from the sidebar"
+shellArchivedCount:
+  message: "{count, plural, one {Archived # workspace} other {Archived # workspaces}}"
+shellArchivedOne:
+  message: "Archived {title}"
+shellUndo:
+  message: "Undo"
+shellProjectsAdded:
+  message: "{count, plural, one {Added # project} other {Added # projects}}"
+shellFolderCreated:
+  message: "Created {path}"
+shellClonedInto:
+  message: "Cloned into {path}"
+shellAboutKaji:
+  message: "About Kaji"
+shellAddProject:
+  message: "Add project"
+shellAddSelected:
+  message: "{count, plural, one {Add # project} other {Add # projects}}"
+shellAgent:
+  message: "Agent"
+shellArchiveCountTitle:
+  message: "{count, plural, one {Archive # workspace?} other {Archive # workspaces?}}"
+shellArchiveProject:
+  message: "Archive project workspaces"
+shellArchiveSelected:
+  message: "{count, plural, other {Archive # selected}}"
+shellArchiveWorkspace:
+  message: "Archive workspace"
+shellBack:
+  message: "Back"
+shellClone:
+  message: "Clone"
+shellCloneInto:
+  message: "Clone into folder"
+shellCloneIntoPlaceholder:
+  message: "Parent folder on the host (optional)"
+shellCloning:
+  message: "Cloning {repo}…"
+shellCloseLeft:
+  message: "Close tabs to the left"
+shellCloseOthers:
+  message: "Close other tabs"
+shellCloseRight:
+  message: "Close tabs to the right"
+shellCloseTab:
+  message: "Close tab"
+shellCopied:
+  message: "Copied {text}"
+shellCopyFilePath:
+  message: "Copy file path"
+shellCopyResume:
+  message: "Copy resume command"
+shellCustomize:
+  message: "Customize"
+shellCycleTheme:
+  message: "Cycle theme"
+shellDiscard:
+  message: "Discard"
+shellDiscardTitle:
+  message: "Discard unsaved changes?"
+shellFindInPane:
+  message: "Find in pane"
+shellFinish:
+  message: "Finish"
+shellFocusMode:
+  message: "Focus mode"
+shellFolderPlaceholder:
+  message: "/path/to/folder or ~/projects"
+shellFolderRequired:
+  message: "Choose a folder"
+shellGroupActions:
+  message: "Actions"
+shellGroupAgent:
+  message: "Agent"
+shellGroupArchived:
+  message: "Archived workspaces"
+shellGroupByNone:
+  message: "No grouping"
+shellGroupByProject:
+  message: "Group by project"
+shellGroupByStatus:
+  message: "Group by status"
+shellGroupFiles:
+  message: "Files"
+shellGroupNavigate:
+  message: "Navigate"
+shellGroupPanes:
+  message: "Workspace panes"
+shellGroupSidebar:
+  message: "Sidebar grouping"
+shellGroupTabs:
+  message: "Tabs"
+shellInterruptAgent:
+  message: "Interrupt agent"
+shellLinesAdded:
+  message: "{count, plural, one {# line added} other {# lines added}}"
+shellLinesDeleted:
+  message: "{count, plural, one {# line deleted} other {# lines deleted}}"
+shellNavBots:
+  message: "Agent Bots"
+shellNewTerminal:
+  message: "New terminal"
+shellNewWindow:
+  message: "New window"
+shellNext:
+  message: "Next"
+shellNextTab:
+  message: "Next tab"
+shellNextWorkspace:
+  message: "Next workspace"
+shellNoProject:
+  message: "No project"
+shellNoSuggestions:
+  message: "No recent agent sessions outside your projects"
+shellOnboardAppearance:
+  message: "Choose a theme"
+shellOnboardPhone:
+  message: "Pair your phone"
+shellOnboardProjects:
+  message: "Add your projects"
+shellOnboardProviders:
+  message: "Check your agents"
+shellOnboardWelcome:
+  message: "Welcome to Kaji"
+shellOpen:
+  message: "Open"
+shellOpenInNewWindow:
+  message: "Open in new window"
+shellPanes:
+  message: "Panes"
+shellParentFolder:
+  message: "Parent folder"
+shellPhoneHint:
+  message: "Scan the pairing code with Kaji or Paseo on your phone to follow your agents away from your desk."
+shellPinned:
+  message: "Pinned"
+shellPinWorkspace:
+  message: "Pin workspace"
+shellPressKeys:
+  message: "Press keys…"
+shellPrevTab:
+  message: "Previous tab"
+shellPrevWorkspace:
+  message: "Previous workspace"
+shellProviderDisabled:
+  message: "Disabled"
+shellProviderMissing:
+  message: "Not installed"
+shellProviderReady:
+  message: "Ready"
+shellProviderSettings:
+  message: "Provider settings"
+shellReadingHistory:
+  message: "Reading agent history…"
+shellRecordShortcut:
+  message: "Record shortcut"
+shellReloadAgent:
+  message: "Reload agent"
+shellRename:
+  message: "Rename"
+shellRepoPlaceholder:
+  message: "Search repositories or owner/repo"
+shellRepoRequired:
+  message: "Enter a repository"
+shellRepository:
+  message: "GitHub repository"
+shellResetAll:
+  message: "Reset all"
+shellResetShortcut:
+  message: "Reset to default"
+shellResumeUnavailable:
+  message: "This agent has no resume command"
+shellRevealInFiles:
+  message: "Reveal in files"
+shellSearchFiles:
+  message: "Search files"
+shellSearchingFiles:
+  message: "Searching files…"
+shellSearchShortcuts:
+  message: "Search shortcuts"
+shellSelect:
+  message: "Select"
+shellSelectAll:
+  message: "Select all"
+shellSelectedCount:
+  message: "{count, plural, other {# selected}}"
+shellSessionCount:
+  message: "{count, plural, one {# session} other {# sessions}}"
+shellShortcutTaken:
+  message: "{key} is already used by {action}"
+shellShowMore:
+  message: "Show more"
+shellSkip:
+  message: "Skip"
+shellStatusAttention:
+  message: "Needs attention"
+shellStatusIdle:
+  message: "Idle"
+shellStatusInactive:
+  message: "No agents"
+shellStatusRunning:
+  message: "Running"
+shellStepOf:
+  message: "Step {step} of {total}"
+shellSuggested:
+  message: "Suggested from agent history"
+shellSwitchMode:
+  message: "Mode: {name}"
+shellSwitchModel:
+  message: "Model: {name}"
+shellSwitchThinking:
+  message: "Thinking: {name}"
+shellTabClone:
+  message: "Clone"
+shellTabFolder:
+  message: "Folder"
+shellTabNewFolder:
+  message: "New folder"
+shellThemeClaude:
+  message: "Claude"
+shellThemeGhostty:
+  message: "Ghostty"
+shellThemeMidnight:
+  message: "Midnight"
+shellThemePureBlack:
+  message: "Pure black"
+shellThemes:
+  message: "Themes"
+shellThemeZinc:
+  message: "Zinc"
+shellUnassign:
+  message: "Unassign"
+shellUnassigned:
+  message: "Unassigned"
+shellUncommitted:
+  message: "Uncommitted changes"
+shellUncommittedWithDiff:
+  message: "Uncommitted changes ({diffStat})"
+shellUndoArchive:
+  message: "Undo archive"
+shellUnpushedCommits:
+  message: "{count, plural, one {# unpushed commit} other {# unpushed commits}}"
+shellUseProfile:
+  message: "Use profile: {name}"
+shellWhatsNew:
+  message: "What's new"

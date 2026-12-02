@@ -1,0 +1,26 @@
+package client
+
+import (
+	"context"
+	"errors"
+
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// ListProjectSuggestions asks the host for folders the user already ran agents in, grouped by repository root.
+func (c *Client) ListProjectSuggestions(ctx context.Context, req protocol.ProjectSuggestionsRequest) (protocol.ProjectSuggestionsResponse, error) {
+	var out protocol.ProjectSuggestionsResponse
+	return out, c.Call(ctx, protocol.MsgProjectSuggestReq, req, &out)
+}
+
+// CreateProjectDirectory creates name inside parentPath on the host and registers it as a project. A host-side failure returns the response with its ErrorCode and an error carrying its message.
+func (c *Client) CreateProjectDirectory(ctx context.Context, parentPath, name string) (protocol.ProjectCreateDirectoryResponse, error) {
+	var out protocol.ProjectCreateDirectoryResponse
+	if err := c.Call(ctx, protocol.MsgProjectCreateDirReq, protocol.ProjectCreateDirectoryRequest{ParentPath: parentPath, Name: name}, &out); err != nil {
+		return out, err
+	}
+	if out.Error != "" {
+		return out, errors.New(out.Error)
+	}
+	return out, nil
+}

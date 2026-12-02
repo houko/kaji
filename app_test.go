@@ -42,6 +42,7 @@ func startTestApp(t *testing.T, w, h core.Points) (*nsgotest.App, *server.Daemon
 		return RootWithOptions(cx, state.BootOptions{
 			DaemonURL:      d.WSURL(),
 			AutoStartLocal: false,
+			SkipFirstRun:   true,
 		})
 	}, nsgotest.Size(w, h), nsgotest.Idiom(core.IdiomDesktop))
 	return app, d
@@ -188,6 +189,7 @@ func TestKajiCompactMobileLayout(t *testing.T) {
 		return RootWithOptions(cx, state.BootOptions{
 			DaemonURL:      d.WSURL(),
 			AutoStartLocal: false,
+			SkipFirstRun:   true,
 		})
 	}, nsgotest.Size(390, 844))
 
@@ -218,6 +220,7 @@ func TestKajiDarkModeVisualAcceptance(t *testing.T) {
 			DaemonURL:         d.WSURL(),
 			AutoStartLocal:    false,
 			InitialAppearance: "dark",
+			SkipFirstRun:      true,
 		})
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
 
@@ -257,6 +260,7 @@ func TestKajiPhaseADVisualAcceptance(t *testing.T) {
 		return RootWithOptions(cx, state.BootOptions{
 			DaemonURL:      d.WSURL(),
 			AutoStartLocal: false,
+			SkipFirstRun:   true,
 		})
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
 
@@ -2117,4 +2121,325 @@ func TestKajiChatUXVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:settings-chat-display-select", 3*time.Second)
 	app.WaitFor("id:settings-chat-outline-switch", 3*time.Second)
 	app.Screenshot("chat-ux/10-settings-appearance")
+}
+
+// seedAgentHistory points HOME at a temporary folder holding Claude Code sessions for two demo folders, so project suggestions show demo data rather than the machine's own history.
+func seedAgentHistory(t *testing.T) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for name, sessions := range map[string]int{"tetris-clone": 3, "blog": 1} {
+		dir := filepath.Join(home, "src", name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		store := filepath.Join(home, ".claude", "projects", "-src-"+name)
+		if err := os.MkdirAll(store, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < sessions; i++ {
+			line := fmt.Sprintf(`{"type":"user","cwd":%q,"message":{"role":"user","content":"Session %d"}}`, dir, i+1)
+			if err := os.WriteFile(filepath.Join(store, fmt.Sprintf("%s-%d.jsonl", name, i)), []byte(line+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func TestKajiWorkspaceShellVisual(t *testing.T) {
+	seedAgentHistory(t)
+	app, d := startTestApp(t, 1280, 820)
+
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+
+	// A second workspace in its own project, so grouping, ranges and tab switching have something to work with.
+	second := filepath.Join(t.TempDir(), "notes-app")
+	if err := os.MkdirAll(second, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(second, "TODO.md"), []byte("# Notes\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	created, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: second, Title: "notes-app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wsList, err := cl.ListWorkspaces(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var demo protocol.Workspace
+	for _, w := range wsList {
+		if w.ID != created.Workspace.ID {
+			demo = w
+		}
+	}
+	app.WaitFor("id:ws-row-"+created.Workspace.ID, 5*time.Second)
+
+	// Per-workspace tabs: a file opened in the demo workspace is still open after visiting another workspace.
+	app.WaitFor("id:explorer-file-main.go", 3*time.Second)
+	app.Press("id:explorer-file-main.go")
+	app.WaitFor("id:editor-tab-main.go", 3*time.Second)
+	app.Press("id:ws-row-" + created.Workspace.ID)
+	app.WaitForGone("id:editor-tab-main.go", 3*time.Second)
+	app.Press("id:ws-row-" + demo.ID)
+	app.WaitFor("id:editor-tab-main.go", 3*time.Second)
+	app.WaitFor("id:ws-tab-"+created.Workspace.ID, 3*time.Second)
+	app.Press("id:tab-chat")
+	app.Settle()
+	app.Screenshot("workspace-shell/after-sidebar")
+
+	// Sidebar grouped by project, with a collapsible section per project.
+	app.Press("id:btn-sidebar-group")
+	app.Press("id:sidebar-group-project")
+	section := "id:sidebar-section-project:" + created.Workspace.ProjectID
+	app.WaitFor(section, 3*time.Second)
+	app.Press(section)
+	app.WaitForGone("id:ws-row-"+created.Workspace.ID, 3*time.Second)
+	app.Press(section)
+	app.WaitFor("id:ws-row-"+created.Workspace.ID, 3*time.Second)
+	app.Screenshot("workspace-shell/after-sidebar-grouped")
+
+	// Shift-click enters select mode; a second Shift-click selects the range; the bar archives or clears it.
+	app.PressWith("id:ws-row-"+demo.ID, core.Modifiers{Shift: true})
+	app.WaitFor("id:sidebar-selection-bar", 3*time.Second)
+	app.PressWith("id:ws-row-"+created.Workspace.ID, core.Modifiers{Shift: true})
+	app.Settle()
+	app.Screenshot("workspace-shell/after-sidebar-selection")
+	app.Press("id:btn-selection-clear")
+	app.WaitForGone("id:sidebar-selection-bar", 3*time.Second)
+
+	// Rename opens from the row's context menu.
+	app.RightClick("id:ws-row-" + created.Workspace.ID)
+	app.Press("id:ws-menu-rename-" + created.Workspace.ID)
+	app.WaitFor("id:workspace-rename-dialog", 3*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:workspace-rename-dialog", 3*time.Second)
+
+	// Command center: the full palette, then file search alone opening a file.
+	app.Key("mod+k")
+	app.WaitFor("id:command-center-palette", 3*time.Second)
+	app.Screenshot("workspace-shell/after-command-center")
+	app.Key("escape")
+	app.WaitForGone("id:command-center-palette", 2*time.Second)
+	app.Press("id:tab-chat")
+	app.Key("mod+p")
+	app.WaitFor("id:command-center-palette", 3*time.Second)
+	app.Type("id:command-center-palette >> role:textbox", "notes")
+	app.WaitFor("id:command-center-palette >> role:option notes.md", 5*time.Second)
+	app.Screenshot("workspace-shell/after-command-files")
+	app.Key("enter")
+	app.WaitFor("id:editor-tab-notes.md", 5*time.Second)
+
+	app.Press("id:btn-new-workspace")
+	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
+	app.Screenshot("workspace-shell/after-new-workspace")
+	app.Key("escape")
+	app.WaitForGone("id:new-workspace-dialog", 2*time.Second)
+
+	// Settings: theme variants, What's new, onboarding, and rebinding a shortcut.
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-appearance")
+	app.WaitFor("id:theme-picker", 3*time.Second)
+	app.Press("id:theme-choice-dark-midnight")
+	app.Settle()
+	app.Screenshot("workspace-shell/after-settings-appearance")
+	app.Press("id:theme-choice-light")
+	app.Settle()
+
+	app.Key("mod+k")
+	app.WaitFor("id:command-center-palette", 3*time.Second)
+	app.Type("id:command-center-palette >> role:textbox", "changelog")
+	app.Key("enter")
+	app.WaitFor("id:changelog-dialog", 3*time.Second)
+	app.WaitFor("id:changelog-release-0.1.0", 3*time.Second)
+	app.Screenshot("workspace-shell/after-changelog")
+	app.Press("id:changelog-close")
+	app.WaitForGone("id:changelog-dialog", 3*time.Second)
+
+	app.Key("mod+k")
+	app.WaitFor("id:command-center-palette", 3*time.Second)
+	app.Type("id:command-center-palette >> role:textbox", "onboarding")
+	app.Key("enter")
+	app.WaitFor("id:onboarding-dialog", 3*time.Second)
+	app.Screenshot("workspace-shell/after-onboarding")
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:onboarding-providers", 3*time.Second)
+	app.Press("id:onboarding-skip")
+	app.WaitForGone("id:onboarding-dialog", 3*time.Second)
+
+	app.Press("id:settings-nav-shortcuts")
+	app.WaitFor("id:settings-shortcuts", 3*time.Second)
+	app.Press("id:shortcut-unassign-theme.cycle")
+	app.Press("id:shortcut-record-command-center.toggle")
+	app.Settle()
+	app.Screenshot("workspace-shell/after-settings-shortcuts")
+	app.Press("id:shortcuts-reset-all")
+
+	// Add-project flow: create a new folder on the host and register it.
+	app.Press("id:nav-projects")
+	app.WaitFor("id:screen-projects", 3*time.Second)
+	app.Screenshot("workspace-shell/after-projects")
+	app.Press("id:projects-add-btn")
+	app.WaitFor("id:add-project-dialog", 3*time.Second)
+	app.WaitFor("id:suggestion-check-tetris-clone", 5*time.Second)
+	app.Screenshot("workspace-shell/after-add-project")
+	app.Press("id:add-project-tab-new-folder")
+	app.Type("id:add-project-parent", filepath.Dir(second))
+	app.Type("id:add-project-name", "fresh-folder")
+	app.Press("id:add-project-submit")
+	app.WaitForGone("id:add-project-dialog", 5*time.Second)
+	app.WaitFor("label:fresh-folder", 5*time.Second)
+	if info, err := os.Stat(filepath.Join(filepath.Dir(second), "fresh-folder")); err != nil || !info.IsDir() {
+		t.Fatalf("new folder not created: %v", err)
+	}
+}
+
+func startShellTestApp(t *testing.T, opts state.BootOptions, extra ...nsgotest.Option) *nsgotest.App {
+	t.Helper()
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	opts.DaemonURL = d.WSURL()
+	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, opts)
+	}, append([]nsgotest.Option{nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop)}, extra...)...)
+}
+
+func TestKajiShortcutOverridesRebind(t *testing.T) {
+	// A stored override moves the command center from mod+k to mod+j (Paseo shortcut-override-store).
+	app := startShellTestApp(t, state.BootOptions{SkipFirstRun: true}, nsgotest.Storage(map[string]string{
+		"kaji.shortcutOverrides": `{"version":0,"value":{"command-center.toggle":"mod+j","theme.cycle":""}}`,
+	}))
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Key("mod+k")
+	app.Settle()
+	if app.Exists("id:command-center-palette") {
+		t.Fatal("the default key still opens the command center after a rebind")
+	}
+	app.Key("mod+j")
+	app.WaitFor("id:command-center-palette", 3*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:command-center-palette", 2*time.Second)
+
+	app.Press("id:nav-settings")
+	app.Press("id:settings-nav-shortcuts")
+	app.WaitFor("id:shortcut-key-theme.cycle >> text:Unassigned", 3*time.Second)
+	app.Press("id:shortcut-reset-command-center.toggle")
+	app.Key("mod+k")
+	app.WaitFor("id:command-center-palette", 3*time.Second)
+}
+
+func TestKajiFirstRunOnboarding(t *testing.T) {
+	// A fresh client opens onboarding once the host connects; finishing it marks the release notes as seen.
+	app := startShellTestApp(t, state.BootOptions{})
+	app.WaitFor("id:onboarding-dialog", 5*time.Second)
+	for i := 0; i < state.OnboardingStepCount; i++ {
+		app.Press("id:onboarding-next")
+	}
+	app.WaitForGone("id:onboarding-dialog", 3*time.Second)
+	app.Key("mod+k")
+	app.WaitFor("id:command-center-palette", 3*time.Second)
+}
+
+func TestKajiDirtyTabCloseConfirm(t *testing.T) {
+	// Closing an editor tab with unsaved edits asks first; cancelling keeps the tab and its edits, discarding closes it.
+	app := startShellTestApp(t, state.BootOptions{SkipFirstRun: true})
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:explorer-file-notes.md", 5*time.Second)
+	app.Press("id:explorer-file-notes.md")
+	app.WaitFor("id:editor-tab-notes.md", 3*time.Second)
+	// Markdown opens in the rendered preview; Source shows the editor.
+	app.Press("id:editor-view-source")
+	app.WaitFor("id:code-editor", 3*time.Second)
+	app.Type("id:code-editor", "draft ")
+	app.Press("id:editor-tab-close-notes.md")
+	app.WaitFor("id:dirty-close-dialog", 3*time.Second)
+	app.Press("id:dirty-close-cancel")
+	app.WaitForGone("id:dirty-close-dialog", 3*time.Second)
+	app.WaitFor("id:editor-tab-notes.md", 3*time.Second)
+	app.Press("id:editor-tab-close-notes.md")
+	app.WaitFor("id:dirty-close-dialog", 3*time.Second)
+	app.Press("id:dirty-close-discard")
+	app.WaitForGone("id:editor-tab-notes.md", 3*time.Second)
+}
+
+func TestKajiArchiveUndoKeepsWorktree(t *testing.T) {
+	// Archiving a worktree workspace keeps its checkout on disk while Undo is offered, so Undo restores a working workspace; the checkout is removed once the undo window passes.
+	app, d := startTestApp(t, 1280, 820)
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+
+	repo := filepath.Join(t.TempDir(), "archive-repo")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"init", "-b", "main"},
+		{"config", "user.email", "test@kaji.dev"},
+		{"config", "user.name", "Kaji Test"},
+		{"commit", "--allow-empty", "-m", "init"},
+	} {
+		if out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	created, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "archive-wt", CreateWorktree: true, BranchName: "feat/archive-undo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt := created.Workspace.Cwd
+	row := "id:ws-row-" + created.Workspace.ID
+	archive := func() {
+		app.WaitFor(row, 5*time.Second)
+		app.RightClick(row)
+		app.Press("id:ws-menu-archive-" + created.Workspace.ID)
+		app.WaitForGone(row, 5*time.Second)
+	}
+
+	archive()
+	if _, err := os.Stat(wt); err != nil {
+		t.Fatalf("worktree removed while undo is still offered: %v", err)
+	}
+	app.Press("text:Undo")
+	app.WaitFor(row, 5*time.Second)
+	time.Sleep(7 * time.Second)
+	app.Settle()
+	time.Sleep(time.Second)
+	if _, err := os.Stat(wt); err != nil {
+		t.Fatalf("undone archive still removed the worktree: %v", err)
+	}
+
+	archive()
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		if _, err := os.Stat(wt); os.IsNotExist(err) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("worktree still on disk after the undo window passed")
+		}
+		app.Settle()
+		time.Sleep(200 * time.Millisecond)
+	}
 }
