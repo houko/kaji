@@ -490,6 +490,7 @@ func newTerminalCmd() *cobra.Command {
 			return nil
 		},
 	})
+	addTerminalSubcommands(cmd)
 	return cmd
 }
 
