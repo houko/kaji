@@ -1,0 +1,162 @@
+//go:build !js && !ios && !android
+
+package sshtunnel
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os/exec"
+	"strings"
+	"sync"
+)
+
+const stderrLimit = 8192
+
+// Proxy is a loopback WebSocket endpoint whose every accepted connection runs its own `ssh -W` process to the remote daemon.
+type Proxy struct {
+	target Target
+	args   []string
+	ln     net.Listener
+	sshBin string
+
+	mu      sync.Mutex
+	failure string
+	procs   map[*exec.Cmd]struct{}
+	closed  bool
+}
+
+// Start opens the loopback listener; ssh runs lazily when a connection arrives, so failures surface as connection errors with FailureDetail explaining them.
+func Start(t Target) (*Proxy, error) {
+	args, err := t.Args()
+	if err != nil {
+		return nil, err
+	}
+	bin, err := exec.LookPath("ssh")
+	if err != nil {
+		return nil, errors.New("ssh client not found on PATH")
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, fmt.Errorf("allocate SSH proxy port: %w", err)
+	}
+	p := &Proxy{target: t, args: args, ln: ln, sshBin: bin, procs: make(map[*exec.Cmd]struct{})}
+	go p.accept()
+	return p, nil
+}
+
+// URL is the WebSocket endpoint that reaches the remote daemon.
+func (p *Proxy) URL() string { return "ws://" + p.ln.Addr().String() + "/ws" }
+
+// FailureDetail returns the last ssh failure (its stderr or exit status), if any.
+func (p *Proxy) FailureDetail() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.failure
+}
+
+// Close stops the listener and every running ssh process.
+func (p *Proxy) Close() {
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
+	p.closed = true
+	procs := make([]*exec.Cmd, 0, len(p.procs))
+	for c := range p.procs {
+		procs = append(procs, c)
+	}
+	p.mu.Unlock()
+	_ = p.ln.Close()
+	for _, c := range procs {
+		if c.Process != nil {
+			_ = c.Process.Kill()
+		}
+	}
+}
+
+func (p *Proxy) accept() {
+	for {
+		conn, err := p.ln.Accept()
+		if err != nil {
+			return
+		}
+		go p.serve(conn)
+	}
+}
+
+type limitedBuffer struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+func (b *limitedBuffer) Write(d []byte) (int, error) {
+	b.mu.Lock()
+	b.buf = append(b.buf, d...)
+	if len(b.buf) > stderrLimit {
+		b.buf = b.buf[len(b.buf)-stderrLimit:]
+	}
+	b.mu.Unlock()
+	return len(d), nil
+}
+
+func (b *limitedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return strings.TrimSpace(string(b.buf))
+}
+
+func (p *Proxy) serve(conn net.Conn) {
+	defer conn.Close()
+	cmd := exec.Command(p.sshBin, p.args...)
+	var stderr limitedBuffer
+	cmd.Stderr = &stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		p.setFailure(err.Error())
+		return
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		p.setFailure(err.Error())
+		return
+	}
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
+	if err := cmd.Start(); err != nil {
+		p.mu.Unlock()
+		p.setFailure(err.Error())
+		return
+	}
+	p.procs[cmd] = struct{}{}
+	p.mu.Unlock()
+
+	go func() {
+		_, _ = io.Copy(stdin, conn)
+		_ = stdin.Close()
+	}()
+	_, _ = io.Copy(conn, stdout)
+	werr := cmd.Wait()
+	p.mu.Lock()
+	delete(p.procs, cmd)
+	closed := p.closed
+	p.mu.Unlock()
+	if werr != nil && !closed {
+		detail := stderr.String()
+		if detail == "" {
+			detail = "ssh exited: " + werr.Error()
+		}
+		p.setFailure(detail)
+	}
+}
+
+func (p *Proxy) setFailure(msg string) {
+	p.mu.Lock()
+	p.failure = msg
+	p.mu.Unlock()
+}

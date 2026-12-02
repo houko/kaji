@@ -1,0 +1,16 @@
+//go:build js || ios || android
+
+package state
+
+import (
+	"errors"
+
+	"github.com/yldm/kaji/pkg/sshtunnel"
+)
+
+func startSSHProxy(sshtunnel.Target) (sshProxy, error) {
+	return nil, errors.New("SSH hosts need the desktop app")
+}
+
+// SSHHostsSupported reports whether this build can reach hosts over SSH (it runs the system ssh client).
+func SSHHostsSupported() bool { return false }

@@ -330,7 +330,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 
 	// --- Hub Hosts & Directory Sync ---
 	case protocol.MsgHubHostsReq:
-		list, err := d.hub.ListHosts()
+		list, err := d.listHosts()
 		d.sendSessionReply(client, protocol.MsgHubHostsResp, sm.RequestID, list, err)
 		return true
 
@@ -341,6 +341,9 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			return true
 		}
 		saved, err := d.hub.AddHost(req)
+		if err == nil {
+			d.conn.links.Sync()
+		}
 		d.sendSessionReply(client, protocol.MsgHubAddHostResp, sm.RequestID, saved, err)
 		return true
 
@@ -350,6 +353,9 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.hub.RemoveHost(req.ID)
+		if err == nil {
+			d.conn.links.Sync()
+		}
 		d.sendSessionReply(client, protocol.MsgHubRemoveResp, sm.RequestID, map[string]bool{"removed": err == nil}, err)
 		return true
 

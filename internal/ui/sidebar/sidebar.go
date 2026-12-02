@@ -282,6 +282,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 										})
 								},
 							},
+							otherHostWorkspaces(cx, app, v.OnDismiss),
 						},
 					},
 				},

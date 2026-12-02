@@ -487,102 +487,105 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.Screenshot("43-desktop-terminal-split")
 }
 
-func TestKajiChatUXVisualAcceptance(t *testing.T) {
-	app, _ := startTestApp(t, 1280, 820)
+// startRemoteHost runs a second daemon with one demo workspace, standing in for another machine.
+func startRemoteHost(t *testing.T, title string) *server.Daemon {
+	t.Helper()
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	dir := filepath.Join(t.TempDir(), title)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	proj, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: dir, Name: title})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{ProjectID: proj.ID, Cwd: dir, Title: title}); err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
 
-	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+func TestKajiConnectedHostsVisualAcceptance(t *testing.T) {
+	t.Setenv("KAJI_DEVICE_NAME", "Studio Desktop")
+	app, local := startTestApp(t, 1280, 820)
+	remote := startRemoteHost(t, "billing-api")
+	app.WaitFor("id:welcome-screen", 3*time.Second)
+
+	// The add-host dialog offers pairing links and SSH.
+	app.Press("id:btn-add-host")
+	app.WaitFor("id:add-host-dialog", 3*time.Second)
+	app.Press("id:add-host-method-ssh")
+	app.WaitFor("id:add-host-ssh-target", 3*time.Second)
+	app.Type("id:add-host-ssh-target", "dev@build-box")
+	app.Settle()
+	app.Screenshot("connected-hosts/add-host-ssh")
+	app.Press("id:add-host-method-pairing")
+	app.WaitFor("id:add-host-url", 3*time.Second)
+	app.Screenshot("connected-hosts/add-host")
+	app.Key("escape")
+	app.WaitForGone("id:add-host-dialog", 3*time.Second)
+
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
-	app.WaitFor("text:Analysis for", 5*time.Second)
-	app.Type("id:agent-composer", "Summarize the README")
-	app.Key("enter")
-	time.Sleep(3 * time.Second)
-	app.Settle()
 
-	// 1. Answered turns fold into summary rows; the outline rail lists the prompts.
-	app.WaitFor("id:turn-summary >> nth=0", 3*time.Second)
-	app.WaitFor("id:chat-outline-rail", 3*time.Second)
-	app.Screenshot("chat-ux/01-chat-timeline")
-	composerText := func() string { return app.Find("id:composer").Text }
-	waitComposer := func(want string) {
-		t.Helper()
-		app.WaitUntil(3*time.Second, func() bool { return composerText() == want })
-		if got := composerText(); got != want {
-			t.Fatalf("composer = %q, want %q", got, want)
-		}
+	// A phone paired with the local daemon shows up as a connected device.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	phone := client.New(client.Options{URL: local.WSURL(), ClientType: protocol.ClientMobile, ClientName: "Pixel 9", Platform: "android"}, client.EventHandlers{})
+	if err := phone.Connect(ctx); err != nil {
+		t.Fatal(err)
 	}
+	defer phone.Close()
 
-	// 2. Opening a turn reveals its tool calls beneath it; the outline jumps to a prompt.
-	app.Press("id:turn-summary >> nth=0")
-	app.Press("id:chat-outline-tick >> nth=0")
-	app.Settle()
-	app.Screenshot("chat-ux/02-turn-expanded")
+	// Adding the second daemon switches to it; the local workspaces stay listed under other hosts.
+	app.Press("id:btn-add-host")
+	app.WaitFor("id:add-host-url", 3*time.Second)
+	app.Type("id:add-host-name", "Build Server")
+	app.Type("id:add-host-url", remote.WSURL())
+	app.Press("id:add-host-submit")
+	app.WaitForGone("id:add-host-dialog", 3*time.Second)
+	app.WaitFor("text:billing-api", 10*time.Second)
+	app.WaitFor("id:sidebar-other-hosts", 10*time.Second)
 
-	// 3. Find highlights matches in the transcript, prompts included.
-	app.Press("id:btn-chat-find")
-	app.WaitFor("id:chat-find", 3*time.Second)
-	app.Type("id:chat-find-input", "README")
-	app.Settle()
-	app.Screenshot("chat-ux/03-chat-find")
-	app.Press("id:chat-find-close")
-	app.WaitForGone("id:chat-find", 2*time.Second)
+	// Opening a local workspace from the other-hosts list switches back to the local daemon, and the remote one keeps its host badge.
+	localCli := client.New(client.Options{URL: local.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	if err := localCli.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer localCli.Close()
+	localWS, err := localCli.ListWorkspaces(ctx, false)
+	if err != nil || len(localWS) == 0 {
+		t.Fatalf("local workspaces: %v", err)
+	}
+	app.Press("id:host-ws-row-local-" + localWS[0].ID)
+	app.WaitFor("id:ws-row-"+localWS[0].ID, 10*time.Second)
+	app.WaitFor("id:workspace-surface", 10*time.Second)
+	app.WaitFor("text:Build Server", 10*time.Second)
 
-	// 4. A message queued behind a running turn can be edited back into the composer.
-	app.Type("id:agent-composer", "Run shell verification with permission")
-	app.Key("enter")
-	app.WaitFor("id:perm-allow-once", 5*time.Second)
-	app.Type("id:agent-composer", "Queued follow-up")
-	app.Key("enter")
-	app.WaitFor("id:agent-queue-drawer", 5*time.Second)
-	app.Screenshot("chat-ux/04-queue")
-	app.Press("id:queue-edit >> nth=0")
-	app.WaitForGone("id:agent-queue-drawer", 5*time.Second)
-	waitComposer("Queued follow-up")
-	app.Settle()
-	app.Screenshot("chat-ux/05-queue-edited")
-	app.Press("id:perm-allow-once")
-	app.WaitForGone("id:permission-bar", 8*time.Second)
-	app.Key("enter")
-	time.Sleep(2 * time.Second)
-	app.Settle()
-
-	// 5. Up from an empty composer recalls the last prompt sent.
-	waitComposer("")
-	app.Focus("id:composer")
-	app.Key("up")
-	waitComposer("Queued follow-up")
-	app.Settle()
-	app.Screenshot("chat-ux/06-recall")
-	app.Key("down")
-	waitComposer("")
-	app.Settle()
-
-	// 6. Each agent keeps its own draft: a new-agent draft starts empty and the agent's text comes back.
-	app.Type("id:agent-composer", "draft for the demo agent")
-	app.Press("id:btn-new-agent")
-	waitComposer("")
-	app.Settle()
-	app.Screenshot("chat-ux/07-new-agent-draft")
-	app.Press("text:Inspect the demo")
-	app.WaitFor("id:btn-archive-agent", 3*time.Second)
-	waitComposer("draft for the demo agent")
-	app.Settle()
-	app.Screenshot("chat-ux/08-draft-restored")
-
-	// 7. /exit archives the agent and leaves a fresh draft.
-	app.Key("enter")
-	time.Sleep(1500 * time.Millisecond)
-	app.Type("id:agent-composer", "/exit")
-	app.Key("enter")
-	app.WaitForGone("id:btn-archive-agent", 5*time.Second)
-	app.Settle()
-	app.Screenshot("chat-ux/09-agent-archived")
-
-	// 8. Chat display and outline settings.
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-appearance")
-	app.WaitFor("id:settings-chat-display-select", 3*time.Second)
-	app.WaitFor("id:settings-chat-outline-switch", 3*time.Second)
-	app.Screenshot("chat-ux/10-settings-appearance")
+	app.Press("id:settings-nav-hosts")
+	app.WaitFor("text:Pixel 9", 10*time.Second)
+	app.WaitFor("text:Studio Desktop", 5*time.Second)
+	app.Settle()
+	app.Screenshot("connected-hosts/settings-hosts")
+
+	// Disconnecting the phone removes it from the list.
+	phoneSessions, err := phone.ListConnectedClients(ctx, false, false)
+	if err != nil || len(phoneSessions.Sessions) == 0 || !phoneSessions.Sessions[0].IsCurrentSession {
+		t.Fatalf("phone session: %v", err)
+	}
+	app.Press("id:device-disconnect-" + phoneSessions.Sessions[0].SessionID)
+	app.WaitForGone("text:Pixel 9", 5*time.Second)
 }

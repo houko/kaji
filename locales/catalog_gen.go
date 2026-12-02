@@ -44,16 +44,10 @@ func For(cx *core.Scope) Messages {
 // its method, for the TSX declarations of the messages
 // (tsx.RegisterMessages).
 var Parameters = map[string][]string{
-	"AgentWorkingFor":            {"duration"},
-	"AgentWorkedFor":             {"duration"},
-	"ComposerQueuedCount":        {"count"},
-	"AgentArchivedToast":         {"title"},
-	"ComposerAttachmentTooLarge": {"name", "limit"},
-	"ToolGroupEditedFiles":       {"count"},
-	"ToolGroupCommands":          {"count"},
-	"ToolGroupReadFiles":         {"count"},
-	"ToolGroupSearches":          {"count"},
-	"ToolGroupOtherTools":        {"count"},
+	"AgentWorkingFor":     {"duration"},
+	"AgentWorkedFor":      {"duration"},
+	"ComposerQueuedCount": {"count"},
+	"DevicesConnectedFor": {"transport", "duration"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -61,17 +55,11 @@ var Parameters = map[string][]string{
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts                      map[string]string
-	AgentWorkingFor            func(duration string) string
-	AgentWorkedFor             func(duration string) string
-	ComposerQueuedCount        func(count int) string
-	AgentArchivedToast         func(title string) string
-	ComposerAttachmentTooLarge func(name string, limit string) string
-	ToolGroupEditedFiles       func(count int) string
-	ToolGroupCommands          func(count int) string
-	ToolGroupReadFiles         func(count int) string
-	ToolGroupSearches          func(count int) string
-	ToolGroupOtherTools        func(count int) string
+	Texts               map[string]string
+	AgentWorkingFor     func(duration string) string
+	AgentWorkedFor      func(duration string) string
+	ComposerQueuedCount func(count int) string
+	DevicesConnectedFor func(transport string, duration string) string
 }
 
 var supplied = map[string]Translation{}
@@ -465,20 +453,15 @@ const (
 	textGitIssuesEmpty
 	textGitIssueStartWorktree
 	textGitChecksSendAgent
-	textAgentNothingToArchive
-	textQueueEdit
-	textQueueAlreadySending
-	textChatDetailLevelTitle
-	textChatDisplayLabel
-	textChatDisplayDescription
-	textChatDisplayFull
-	textChatDisplayCollapseToolCalls
-	textChatDisplayCollapseTurns
-	textChatOutlineTitle
-	textChatOutlineDescription
-	textToolGroupThought
-	textToolGroupAnd
-	textTurnSummaryDetails
+	textHostMethodPairing
+	textHostMethodSSH
+	textHostSSHTarget
+	textHostSSHPort
+	textHostDaemonPort
+	textHostOtherHosts
+	textDevicesTitle
+	textDevicesThisDevice
+	textDevicesDisconnect
 	numTexts
 )
 
@@ -872,20 +855,15 @@ var keyOfText = [numTexts]string{
 	"gitIssuesEmpty",
 	"gitIssueStartWorktree",
 	"gitChecksSendAgent",
-	"agentNothingToArchive",
-	"queueEdit",
-	"queueAlreadySending",
-	"chatDetailLevelTitle",
-	"chatDisplayLabel",
-	"chatDisplayDescription",
-	"chatDisplayFull",
-	"chatDisplayCollapseToolCalls",
-	"chatDisplayCollapseTurns",
-	"chatOutlineTitle",
-	"chatOutlineDescription",
-	"toolGroupThought",
-	"toolGroupAnd",
-	"turnSummaryDetails",
+	"hostMethodPairing",
+	"hostMethodSSH",
+	"hostSSHTarget",
+	"hostSSHPort",
+	"hostDaemonPort",
+	"hostOtherHosts",
+	"devicesTitle",
+	"devicesThisDevice",
+	"devicesDisconnect",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1277,20 +1255,15 @@ var textsEn = i18n.NewTexts(""+
 	"No open GitHub issues loaded (requires gh CLI in a GitHub repo)"+
 	"Start Worktree"+
 	"Send Failing Checks to Agent"+
-	"No agent to archive"+
-	"Edit"+
-	"The message is already being sent"+
-	"Detail level"+
-	"Chat display"+
-	"How much of an agent's work the chat shows"+
-	"Full"+
-	"Collapse tool calls"+
-	"Collapse turns"+
-	"Chat outline"+
-	"Show an outline for jumping between prompts"+
-	"Thought"+
-	"and"+
-	"View turn details",
+	"Pairing link"+
+	"SSH"+
+	"SSH host"+
+	"SSH port"+
+	"Daemon port"+
+	"Other hosts"+
+	"Connected devices"+
+	"This device"+
+	"Disconnect",
 	[]uint16{
 		4,
 		7,
@@ -1679,20 +1652,15 @@ var textsEn = i18n.NewTexts(""+
 		63,
 		14,
 		28,
-		19,
-		4,
-		33,
 		12,
-		12,
-		42,
-		4,
-		19,
-		14,
-		12,
-		43,
-		7,
 		3,
+		8,
+		8,
+		11,
+		11,
 		17,
+		11,
+		10,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -2084,20 +2052,15 @@ var textsJa = i18n.NewTexts(""+
 	"GitHub Issue が読み込まれていません（GitHub リポジトリと gh CLI が必要です）"+
 	"Worktree 作成"+
 	"失敗チェックをエージェントに送信"+
-	"アーカイブするエージェントがありません"+
-	"編集"+
-	"このメッセージはすでに送信中です"+
-	"詳細レベル"+
-	"チャットの表示"+
-	"チャットに表示するエージェントの作業量"+
-	"すべて"+
-	"ツール呼び出しを折りたたむ"+
-	"ターンを折りたたむ"+
-	"チャットのアウトライン"+
-	"プロンプト間を移動するためのアウトラインを表示します"+
-	"思考"+
-	"および"+
-	"ターンの詳細を表示",
+	"ペアリングリンク"+
+	"SSH"+
+	"SSH ホスト"+
+	"SSH ポート"+
+	"デーモンポート"+
+	"ほかのホスト"+
+	"接続中のデバイス"+
+	"このデバイス"+
+	"切断",
 	[]uint16{
 		4,
 		9,
@@ -2486,20 +2449,15 @@ var textsJa = i18n.NewTexts(""+
 		100,
 		15,
 		48,
-		57,
-		6,
-		48,
-		15,
+		24,
+		3,
+		13,
+		13,
 		21,
-		57,
-		9,
-		39,
-		27,
-		33,
-		78,
+		18,
+		24,
+		18,
 		6,
-		9,
-		27,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -2891,20 +2849,15 @@ var textsZhHans = i18n.NewTexts(""+
 	"暂无已加载的 GitHub Issues（需在 GitHub 仓库中安装 gh CLI）"+
 	"创建 Worktree"+
 	"将失败检查交给智能体修复"+
-	"没有可归档的智能体"+
-	"编辑"+
-	"该消息已在发送中"+
-	"详细程度"+
-	"聊天显示"+
-	"聊天中显示多少智能体的工作"+
-	"完整"+
-	"折叠工具调用"+
-	"折叠轮次"+
-	"聊天大纲"+
-	"显示用于在提示词之间跳转的大纲"+
-	"已思考"+
-	"并"+
-	"查看轮次详情",
+	"配对链接"+
+	"SSH"+
+	"SSH 主机"+
+	"SSH 端口"+
+	"守护进程端口"+
+	"其他主机"+
+	"已连接设备"+
+	"本设备"+
+	"断开",
 	[]uint16{
 		4,
 		12,
@@ -3293,20 +3246,15 @@ var textsZhHans = i18n.NewTexts(""+
 		74,
 		15,
 		36,
-		27,
-		6,
-		24,
 		12,
-		12,
-		39,
-		6,
-		18,
-		12,
-		12,
-		45,
-		9,
 		3,
+		10,
+		10,
 		18,
+		12,
+		15,
+		9,
+		6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -3374,26 +3322,8 @@ func Supply(lang string, t Translation) {
 	if t.ComposerQueuedCount != nil {
 		s.ComposerQueuedCount = t.ComposerQueuedCount
 	}
-	if t.AgentArchivedToast != nil {
-		s.AgentArchivedToast = t.AgentArchivedToast
-	}
-	if t.ComposerAttachmentTooLarge != nil {
-		s.ComposerAttachmentTooLarge = t.ComposerAttachmentTooLarge
-	}
-	if t.ToolGroupEditedFiles != nil {
-		s.ToolGroupEditedFiles = t.ToolGroupEditedFiles
-	}
-	if t.ToolGroupCommands != nil {
-		s.ToolGroupCommands = t.ToolGroupCommands
-	}
-	if t.ToolGroupReadFiles != nil {
-		s.ToolGroupReadFiles = t.ToolGroupReadFiles
-	}
-	if t.ToolGroupSearches != nil {
-		s.ToolGroupSearches = t.ToolGroupSearches
-	}
-	if t.ToolGroupOtherTools != nil {
-		s.ToolGroupOtherTools = t.ToolGroupOtherTools
+	if t.DevicesConnectedFor != nil {
+		s.DevicesConnectedFor = t.DevicesConnectedFor
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -6226,335 +6156,91 @@ func GitChecksSendAgent(cx *core.Scope) string { return For(cx).GitChecksSendAge
 // GitChecksSendAgent is the package's GitChecksSendAgent in the language of msgs.
 func (msgs Messages) GitChecksSendAgent() string { return msgs.text(textGitChecksSendAgent) }
 
-// AgentArchivedToast says "Archived {title}"
+// HostMethodPairing says "Pairing link"
 // in the language the app shows under cx.
-func AgentArchivedToast(cx *core.Scope, title string) string {
-	return For(cx).AgentArchivedToast(title)
+func HostMethodPairing(cx *core.Scope) string { return For(cx).HostMethodPairing() }
+
+// HostMethodPairing is the package's HostMethodPairing in the language of msgs.
+func (msgs Messages) HostMethodPairing() string { return msgs.text(textHostMethodPairing) }
+
+// HostMethodSSH says "SSH"
+// in the language the app shows under cx.
+func HostMethodSSH(cx *core.Scope) string { return For(cx).HostMethodSSH() }
+
+// HostMethodSSH is the package's HostMethodSSH in the language of msgs.
+func (msgs Messages) HostMethodSSH() string { return msgs.text(textHostMethodSSH) }
+
+// HostSSHTarget says "SSH host"
+// in the language the app shows under cx.
+func HostSSHTarget(cx *core.Scope) string { return For(cx).HostSSHTarget() }
+
+// HostSSHTarget is the package's HostSSHTarget in the language of msgs.
+func (msgs Messages) HostSSHTarget() string { return msgs.text(textHostSSHTarget) }
+
+// HostSSHPort says "SSH port"
+// in the language the app shows under cx.
+func HostSSHPort(cx *core.Scope) string { return For(cx).HostSSHPort() }
+
+// HostSSHPort is the package's HostSSHPort in the language of msgs.
+func (msgs Messages) HostSSHPort() string { return msgs.text(textHostSSHPort) }
+
+// HostDaemonPort says "Daemon port"
+// in the language the app shows under cx.
+func HostDaemonPort(cx *core.Scope) string { return For(cx).HostDaemonPort() }
+
+// HostDaemonPort is the package's HostDaemonPort in the language of msgs.
+func (msgs Messages) HostDaemonPort() string { return msgs.text(textHostDaemonPort) }
+
+// HostOtherHosts says "Other hosts"
+// in the language the app shows under cx.
+func HostOtherHosts(cx *core.Scope) string { return For(cx).HostOtherHosts() }
+
+// HostOtherHosts is the package's HostOtherHosts in the language of msgs.
+func (msgs Messages) HostOtherHosts() string { return msgs.text(textHostOtherHosts) }
+
+// DevicesTitle says "Connected devices"
+// in the language the app shows under cx.
+func DevicesTitle(cx *core.Scope) string { return For(cx).DevicesTitle() }
+
+// DevicesTitle is the package's DevicesTitle in the language of msgs.
+func (msgs Messages) DevicesTitle() string { return msgs.text(textDevicesTitle) }
+
+// DevicesThisDevice says "This device"
+// in the language the app shows under cx.
+func DevicesThisDevice(cx *core.Scope) string { return For(cx).DevicesThisDevice() }
+
+// DevicesThisDevice is the package's DevicesThisDevice in the language of msgs.
+func (msgs Messages) DevicesThisDevice() string { return msgs.text(textDevicesThisDevice) }
+
+// DevicesDisconnect says "Disconnect"
+// in the language the app shows under cx.
+func DevicesDisconnect(cx *core.Scope) string { return For(cx).DevicesDisconnect() }
+
+// DevicesDisconnect is the package's DevicesDisconnect in the language of msgs.
+func (msgs Messages) DevicesDisconnect() string { return msgs.text(textDevicesDisconnect) }
+
+// DevicesConnectedFor says "{transport} · connected {duration}"
+// in the language the app shows under cx.
+func DevicesConnectedFor(cx *core.Scope, transport string, duration string) string {
+	return For(cx).DevicesConnectedFor(transport, duration)
 }
 
-// AgentArchivedToast is the package's AgentArchivedToast in the language of msgs.
-func (msgs Messages) AgentArchivedToast(title string) string {
+// DevicesConnectedFor is the package's DevicesConnectedFor in the language of msgs.
+func (msgs Messages) DevicesConnectedFor(transport string, duration string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentArchivedToast(title))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DevicesConnectedFor(transport, duration))
 	}
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentArchivedToast; f != nil {
-			return f(title)
+		if f := supplied[lang].DevicesConnectedFor; f != nil {
+			return f(transport, duration)
 		}
 		switch lang {
 		case "", "en":
-			return "Archived " + msgs.arg(title)
+			return msgs.arg(transport) + " · connected " + msgs.arg(duration)
 		case "ja":
-			return title + " をアーカイブしました"
+			return transport + " · 接続 " + duration
 		case "zh-Hans":
-			return "已归档 " + title
+			return transport + " · 已连接 " + duration
 		}
 	}
 }
-
-// AgentNothingToArchive says "No agent to archive"
-// in the language the app shows under cx.
-func AgentNothingToArchive(cx *core.Scope) string { return For(cx).AgentNothingToArchive() }
-
-// AgentNothingToArchive is the package's AgentNothingToArchive in the language of msgs.
-func (msgs Messages) AgentNothingToArchive() string { return msgs.text(textAgentNothingToArchive) }
-
-// QueueEdit says "Edit"
-// in the language the app shows under cx.
-func QueueEdit(cx *core.Scope) string { return For(cx).QueueEdit() }
-
-// QueueEdit is the package's QueueEdit in the language of msgs.
-func (msgs Messages) QueueEdit() string { return msgs.text(textQueueEdit) }
-
-// QueueAlreadySending says "The message is already being sent"
-// in the language the app shows under cx.
-func QueueAlreadySending(cx *core.Scope) string { return For(cx).QueueAlreadySending() }
-
-// QueueAlreadySending is the package's QueueAlreadySending in the language of msgs.
-func (msgs Messages) QueueAlreadySending() string { return msgs.text(textQueueAlreadySending) }
-
-// ComposerAttachmentTooLarge says "{name} is larger than {limit}"
-// in the language the app shows under cx.
-func ComposerAttachmentTooLarge(cx *core.Scope, name string, limit string) string {
-	return For(cx).ComposerAttachmentTooLarge(name, limit)
-}
-
-// ComposerAttachmentTooLarge is the package's ComposerAttachmentTooLarge in the language of msgs.
-func (msgs Messages) ComposerAttachmentTooLarge(name string, limit string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerAttachmentTooLarge(name, limit))
-	}
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ComposerAttachmentTooLarge; f != nil {
-			return f(name, limit)
-		}
-		switch lang {
-		case "", "en":
-			return msgs.arg(name) + " is larger than " + msgs.arg(limit)
-		case "ja":
-			return name + " は " + limit + " を超えています"
-		case "zh-Hans":
-			return name + " 超过 " + limit
-		}
-	}
-}
-
-// ChatDetailLevelTitle says "Detail level"
-// in the language the app shows under cx.
-func ChatDetailLevelTitle(cx *core.Scope) string { return For(cx).ChatDetailLevelTitle() }
-
-// ChatDetailLevelTitle is the package's ChatDetailLevelTitle in the language of msgs.
-func (msgs Messages) ChatDetailLevelTitle() string { return msgs.text(textChatDetailLevelTitle) }
-
-// ChatDisplayLabel says "Chat display"
-// in the language the app shows under cx.
-func ChatDisplayLabel(cx *core.Scope) string { return For(cx).ChatDisplayLabel() }
-
-// ChatDisplayLabel is the package's ChatDisplayLabel in the language of msgs.
-func (msgs Messages) ChatDisplayLabel() string { return msgs.text(textChatDisplayLabel) }
-
-// ChatDisplayDescription says "How much of an agent's work the chat shows"
-// in the language the app shows under cx.
-func ChatDisplayDescription(cx *core.Scope) string { return For(cx).ChatDisplayDescription() }
-
-// ChatDisplayDescription is the package's ChatDisplayDescription in the language of msgs.
-func (msgs Messages) ChatDisplayDescription() string { return msgs.text(textChatDisplayDescription) }
-
-// ChatDisplayFull says "Full"
-// in the language the app shows under cx.
-func ChatDisplayFull(cx *core.Scope) string { return For(cx).ChatDisplayFull() }
-
-// ChatDisplayFull is the package's ChatDisplayFull in the language of msgs.
-func (msgs Messages) ChatDisplayFull() string { return msgs.text(textChatDisplayFull) }
-
-// ChatDisplayCollapseToolCalls says "Collapse tool calls"
-// in the language the app shows under cx.
-func ChatDisplayCollapseToolCalls(cx *core.Scope) string {
-	return For(cx).ChatDisplayCollapseToolCalls()
-}
-
-// ChatDisplayCollapseToolCalls is the package's ChatDisplayCollapseToolCalls in the language of msgs.
-func (msgs Messages) ChatDisplayCollapseToolCalls() string {
-	return msgs.text(textChatDisplayCollapseToolCalls)
-}
-
-// ChatDisplayCollapseTurns says "Collapse turns"
-// in the language the app shows under cx.
-func ChatDisplayCollapseTurns(cx *core.Scope) string { return For(cx).ChatDisplayCollapseTurns() }
-
-// ChatDisplayCollapseTurns is the package's ChatDisplayCollapseTurns in the language of msgs.
-func (msgs Messages) ChatDisplayCollapseTurns() string {
-	return msgs.text(textChatDisplayCollapseTurns)
-}
-
-// ChatOutlineTitle says "Chat outline"
-// in the language the app shows under cx.
-func ChatOutlineTitle(cx *core.Scope) string { return For(cx).ChatOutlineTitle() }
-
-// ChatOutlineTitle is the package's ChatOutlineTitle in the language of msgs.
-func (msgs Messages) ChatOutlineTitle() string { return msgs.text(textChatOutlineTitle) }
-
-// ChatOutlineDescription says "Show an outline for jumping between prompts"
-// in the language the app shows under cx.
-func ChatOutlineDescription(cx *core.Scope) string { return For(cx).ChatOutlineDescription() }
-
-// ChatOutlineDescription is the package's ChatOutlineDescription in the language of msgs.
-func (msgs Messages) ChatOutlineDescription() string { return msgs.text(textChatOutlineDescription) }
-
-// ToolGroupThought says "Thought"
-// in the language the app shows under cx.
-func ToolGroupThought(cx *core.Scope) string { return For(cx).ToolGroupThought() }
-
-// ToolGroupThought is the package's ToolGroupThought in the language of msgs.
-func (msgs Messages) ToolGroupThought() string { return msgs.text(textToolGroupThought) }
-
-// ToolGroupEditedFiles says "{count, plural, one {edited # file} other {edited # files}}"
-// in the language the app shows under cx.
-func ToolGroupEditedFiles(cx *core.Scope, count int) string {
-	return For(cx).ToolGroupEditedFiles(count)
-}
-
-// ToolGroupEditedFiles is the package's ToolGroupEditedFiles in the language of msgs.
-func (msgs Messages) ToolGroupEditedFiles(count int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ToolGroupEditedFiles(count))
-	}
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ToolGroupEditedFiles; f != nil {
-			return f(count)
-		}
-		switch lang {
-		case "", "en":
-			var b strings.Builder
-			switch i18n.Cardinal("en", float64(count)) {
-			case i18n.One:
-				b.WriteString("edited ")
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" file")
-			default:
-				b.WriteString("edited ")
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" files")
-			}
-			return b.String()
-		case "ja":
-			return i18n.FormatNumber("ja", float64(count)) + "個のファイルを編集"
-		case "zh-Hans":
-			return "编辑了 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 个文件"
-		}
-	}
-}
-
-// ToolGroupCommands says "{count, plural, one {ran # command} other {ran # commands}}"
-// in the language the app shows under cx.
-func ToolGroupCommands(cx *core.Scope, count int) string { return For(cx).ToolGroupCommands(count) }
-
-// ToolGroupCommands is the package's ToolGroupCommands in the language of msgs.
-func (msgs Messages) ToolGroupCommands(count int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ToolGroupCommands(count))
-	}
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ToolGroupCommands; f != nil {
-			return f(count)
-		}
-		switch lang {
-		case "", "en":
-			var b strings.Builder
-			switch i18n.Cardinal("en", float64(count)) {
-			case i18n.One:
-				b.WriteString("ran ")
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" command")
-			default:
-				b.WriteString("ran ")
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" commands")
-			}
-			return b.String()
-		case "ja":
-			return i18n.FormatNumber("ja", float64(count)) + "個のコマンドを実行"
-		case "zh-Hans":
-			return "运行了 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 个命令"
-		}
-	}
-}
-
-// ToolGroupReadFiles says "{count, plural, one {read # file} other {read # files}}"
-// in the language the app shows under cx.
-func ToolGroupReadFiles(cx *core.Scope, count int) string { return For(cx).ToolGroupReadFiles(count) }
-
-// ToolGroupReadFiles is the package's ToolGroupReadFiles in the language of msgs.
-func (msgs Messages) ToolGroupReadFiles(count int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ToolGroupReadFiles(count))
-	}
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ToolGroupReadFiles; f != nil {
-			return f(count)
-		}
-		switch lang {
-		case "", "en":
-			var b strings.Builder
-			switch i18n.Cardinal("en", float64(count)) {
-			case i18n.One:
-				b.WriteString("read ")
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" file")
-			default:
-				b.WriteString("read ")
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" files")
-			}
-			return b.String()
-		case "ja":
-			return i18n.FormatNumber("ja", float64(count)) + "個のファイルを読み取り"
-		case "zh-Hans":
-			return "读取了 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 个文件"
-		}
-	}
-}
-
-// ToolGroupSearches says "{count, plural, one {searched # time} other {searched # times}}"
-// in the language the app shows under cx.
-func ToolGroupSearches(cx *core.Scope, count int) string { return For(cx).ToolGroupSearches(count) }
-
-// ToolGroupSearches is the package's ToolGroupSearches in the language of msgs.
-func (msgs Messages) ToolGroupSearches(count int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ToolGroupSearches(count))
-	}
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ToolGroupSearches; f != nil {
-			return f(count)
-		}
-		switch lang {
-		case "", "en":
-			var b strings.Builder
-			switch i18n.Cardinal("en", float64(count)) {
-			case i18n.One:
-				b.WriteString("searched ")
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" time")
-			default:
-				b.WriteString("searched ")
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" times")
-			}
-			return b.String()
-		case "ja":
-			return i18n.FormatNumber("ja", float64(count)) + "回検索"
-		case "zh-Hans":
-			return "搜索了 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 次"
-		}
-	}
-}
-
-// ToolGroupOtherTools says "{count, plural, one {used # other tool} other {used # other tools}}"
-// in the language the app shows under cx.
-func ToolGroupOtherTools(cx *core.Scope, count int) string { return For(cx).ToolGroupOtherTools(count) }
-
-// ToolGroupOtherTools is the package's ToolGroupOtherTools in the language of msgs.
-func (msgs Messages) ToolGroupOtherTools(count int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ToolGroupOtherTools(count))
-	}
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ToolGroupOtherTools; f != nil {
-			return f(count)
-		}
-		switch lang {
-		case "", "en":
-			var b strings.Builder
-			switch i18n.Cardinal("en", float64(count)) {
-			case i18n.One:
-				b.WriteString("used ")
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" other tool")
-			default:
-				b.WriteString("used ")
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" other tools")
-			}
-			return b.String()
-		case "ja":
-			return "その他のツールを" + i18n.FormatNumber("ja", float64(count)) + "回使用"
-		case "zh-Hans":
-			return "使用了 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 个其他工具"
-		}
-	}
-}
-
-// ToolGroupAnd says "and"
-// in the language the app shows under cx.
-func ToolGroupAnd(cx *core.Scope) string { return For(cx).ToolGroupAnd() }
-
-// ToolGroupAnd is the package's ToolGroupAnd in the language of msgs.
-func (msgs Messages) ToolGroupAnd() string { return msgs.text(textToolGroupAnd) }
-
-// TurnSummaryDetails says "View turn details"
-// in the language the app shows under cx.
-func TurnSummaryDetails(cx *core.Scope) string { return For(cx).TurnSummaryDetails() }
-
-// TurnSummaryDetails is the package's TurnSummaryDetails in the language of msgs.
-func (msgs Messages) TurnSummaryDetails() string { return msgs.text(textTurnSummaryDetails) }

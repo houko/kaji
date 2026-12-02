@@ -1,0 +1,71 @@
+package modals
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/locales"
+)
+
+// parsePortField reads an optional port field: empty means the default (0) and unparsable text becomes -1 so validation reports the allowed range.
+func parsePortField(v string) int {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return -1
+	}
+	return n
+}
+
+// sshHostFields are the add-host inputs for a daemon reached over SSH (Paseo add-remote-ssh-host-modal.tsx).
+func sshHostFields(cx *core.Scope, errVal, target, sshPort, daemonPort *core.Signal[string]) core.Node {
+	return core.View{
+		Style: core.Style{Gap: 12},
+		Children: []core.Node{
+			modalFieldErr(cx, func() string { return locales.HostSSHTarget(cx) }, errVal.Get,
+				ui.Input{
+					TestID:      "add-host-ssh-target",
+					Value:       target.Get,
+					OnChange:    target.Set,
+					Placeholder: "user@host",
+					LabelFunc:   func() string { return locales.HostSSHTarget(cx) },
+				}),
+			core.View{
+				Style: core.Style{Direction: core.Row, Gap: 10},
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0)},
+						Children: []core.Node{
+							modalField(cx, func() string { return locales.HostSSHPort(cx) }, "",
+								ui.Input{
+									TestID:      "add-host-ssh-port",
+									Value:       sshPort.Get,
+									OnChange:    sshPort.Set,
+									Placeholder: "22",
+									LabelFunc:   func() string { return locales.HostSSHPort(cx) },
+								}),
+						},
+					},
+					core.View{
+						Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0)},
+						Children: []core.Node{
+							modalField(cx, func() string { return locales.HostDaemonPort(cx) }, "",
+								ui.Input{
+									TestID:      "add-host-daemon-port",
+									Value:       daemonPort.Get,
+									OnChange:    daemonPort.Set,
+									Placeholder: "6767",
+									LabelFunc:   func() string { return locales.HostDaemonPort(cx) },
+								}),
+						},
+					},
+				},
+			},
+		},
+	}
+}

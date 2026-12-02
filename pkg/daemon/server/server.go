@@ -72,6 +72,7 @@ type Daemon struct {
 	speech    *speech.Service
 	mcp       *mcp.Server
 	watcher   *workspaceWatcher
+	conn      *connectedHostsState // connected clients, relay connector, host links/routes, network tunnel
 
 	browserMu      sync.Mutex
 	browserWaiters map[string]chan protocol.BrowserCommandResult
@@ -112,7 +113,9 @@ type wsClient struct {
 	termDetach    map[string]func()
 	fileUploads   map[uint32]*pendingFileUpload
 	labelSub      bool
-	presence      *protocol.ClientHeartbeat // latest client_heartbeat; nil until the client sends one
+	meta          clientMeta
+	clientsSub    bool // observes daemon.clients.changed
+	clientsSubAll bool // observation includes CLI/MCP sessions
 }
 
 type outboundFrame struct {
@@ -174,6 +177,7 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.scripts = scripts.NewManager(func(st protocol.ScriptStatus) {
 		d.broadcastSessionEvent(protocol.MsgScriptUpdateEvent, st)
+		d.onScriptStatusForTunnels(st)
 	})
 	sched, err := schedule.NewRunner(st, am, func(sc protocol.Schedule) {
 		d.broadcastSessionEvent(protocol.MsgScheduleUpdateEvent, sc)
@@ -247,6 +251,7 @@ func Start(opts Options) (*Daemon, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", d.handleWS)
 	mux.HandleFunc("/relay/ws", d.handleRelayWS)
+	d.startConnectedHosts()
 	mux.HandleFunc("/health", d.handleHealth)
 	mux.HandleFunc("/hooks/activity", d.handleHookActivity)
 	mux.Handle("/mcp/agents", d.agentMCPHandler())
@@ -309,6 +314,7 @@ func (d *Daemon) Close() {
 	if d.agents != nil {
 		d.agents.CaptureRunningForRestart()
 	}
+	d.stopConnectedHosts()
 	if d.tunnels != nil {
 		d.tunnels.CloseAll()
 	}
@@ -391,7 +397,7 @@ func (d *Daemon) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn.SetReadLimit(16 * 1024 * 1024)
-	d.serveTransport(r.Context(), relay.RawTransport{Conn: conn})
+	d.serveTransportMeta(r.Context(), relay.RawTransport{Conn: conn}, directClientMeta(r.RemoteAddr))
 }
 
 func (d *Daemon) handleRelayWS(w http.ResponseWriter, r *http.Request) {
@@ -409,11 +415,17 @@ func (d *Daemon) handleRelayWS(w http.ResponseWriter, r *http.Request) {
 		_ = conn.Close(websocket.StatusPolicyViolation, "e2ee handshake failed")
 		return
 	}
-	d.serveTransport(r.Context(), st)
+	d.serveTransportMeta(r.Context(), st, clientMeta{transport: protocol.SessionTransportRelay, remoteAddr: r.RemoteAddr})
 }
 
 func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Transport) {
+	d.serveTransportMeta(parentCtx, transport, clientMeta{transport: protocol.SessionTransportDirect})
+}
+
+func (d *Daemon) serveTransportMeta(parentCtx context.Context, transport relay.Transport, meta clientMeta) {
+	meta.connectedAt = time.Now().UTC()
 	client := &wsClient{
+		meta:          meta,
 		id:            "sock-" + uuid.NewString()[:8],
 		transport:     transport,
 		authenticated: d.cfgMgr.Config().PasswordHash == "",
@@ -431,6 +443,8 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		delete(d.clients, client.id)
 		d.mu.Unlock()
 		client.close()
+		d.closeClientRoutes(client)
+		d.notifyClientsChanged()
 	}()
 
 	ctx, cancel := context.WithCancel(parentCtx)
@@ -489,8 +503,16 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 			client.authenticated = true
 			client.clientID = env.ClientID
 			client.clientType = env.ClientType
+			client.meta.clientInfo = env.ClientInfo
+			client.meta.appVersion = env.AppVersion
 			client.mu.Unlock()
 			d.sendServerInfo(client)
+			d.notifyClientsChanged()
+		case protocol.EnvelopeTunnelHello:
+			// The socket becomes a multiplexed TCP tunnel; the tunnel session owns it from here on.
+			if d.attachNetTunnel(ctx, client, env) {
+				return
+			}
 		case protocol.EnvelopePing:
 			pong, _ := json.Marshal(protocol.Envelope{
 				Type:      protocol.EnvelopePong,
@@ -506,9 +528,9 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 			if err := json.Unmarshal(env.Payload, &sm); err != nil {
 				continue
 			}
-			// Heartbeats are applied in arrival order (a goroutine each could let an older one overwrite a newer presence).
-			if sm.Type == protocol.MsgClientHeartbeat {
-				d.handleAttentionSessionRPC(client, sm)
+			if sm.Type == protocol.MsgHubRouteFrame && d.conn != nil {
+				// Routed frames must reach the destination in order, so they skip the per-message goroutine.
+				d.enqueueRouteFrame(client, sm)
 				continue
 			}
 			go d.handleSessionRPC(ctx, client, sm)
@@ -1555,6 +1577,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.providers = providers.NewRegistry(saved)
 			d.plugins.SyncProviders(d.providers, saved)
 			d.agents.SetProviders(d.providers)
+			d.restartRelayConnector()
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, saved, err)
 
@@ -1568,6 +1591,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.providers = providers.NewRegistry(cfg)
 			d.plugins.SyncProviders(d.providers, cfg)
 			d.agents.SetProviders(d.providers)
+			d.restartRelayConnector()
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, cfg, err)
 

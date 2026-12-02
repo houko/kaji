@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -63,6 +64,11 @@ type HostEntry struct {
 	IsLocal  bool   `json:"isLocal,omitempty"`
 	RelayURL string `json:"relayUrl,omitempty"`
 	PubKey   string `json:"pubKey,omitempty"`
+	// SSH transport (Transport == HostTransportSSH): the daemon on SSHTarget is reached with `ssh -W` through a loopback proxy.
+	Transport  string `json:"transport,omitempty"`
+	SSHTarget  string `json:"sshTarget,omitempty"`
+	SSHPort    int    `json:"sshPort,omitempty"`
+	DaemonPort int    `json:"daemonPort,omitempty"`
 }
 
 // ReviewDraftComment stores a workspace-scoped inline code review comment on a diff line.
@@ -244,11 +250,10 @@ type AppState struct {
 	BrowserDesignMode    *core.Signal[bool]
 	BrowserPickedElement *core.Signal[*BrowserElementPick]
 
-	// Attention, presence & notifications (see attention.go)
-	NotificationPrefsPref *core.Persisted[string] // JSON protocol.NotificationPreferences
-	NotificationSound     *core.Persisted[bool]
-	presence              *presenceTracker
-	attnClear             *attentionClearer
+	// Connected hosts: sessions on the active daemon and workspaces of the other saved hosts
+	ConnectedClients *core.Signal[[]protocol.ConnectedClient]
+	RemoteWorkspaces *core.Signal[[]HostWorkspace]
+	hostExt          hostExtState
 
 	// Per-agent timelines & live PTY sessions
 	mu             sync.Mutex
@@ -395,6 +400,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		SplitTerminalID:      core.NewSignal(cx, ""),
 		BrowserDesignMode:    core.NewSignal(cx, false),
 		BrowserPickedElement: core.NewSignal[*BrowserElementPick](cx, nil),
+		ConnectedClients:     core.NewSignalFunc(cx, []protocol.ConnectedClient(nil), nil),
+		RemoteWorkspaces:     core.NewSignalFunc(cx, []HostWorkspace(nil), nil),
 		timelines:            make(map[string]*core.Signal[[]protocol.TimelineRow]),
 		liveTerms:           make(map[string]*LiveTerminal),
 		attachingTerms:      make(map[string]bool),
@@ -454,6 +461,7 @@ func (s *AppState) shutdown() {
 	if cl != nil {
 		_ = cl.Close()
 	}
+	s.shutdownHostExt()
 	if ld != nil {
 		ld.Close()
 	}
@@ -557,11 +565,20 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		s.ConnError.Set("")
 	})
 
-	dialURL := host.URL
+	dialURL, dialErr := s.resolveDialURL(host)
+	if dialErr != nil {
+		s.Scope.Post(func() {
+			s.ConnStatus.Set("error")
+			s.ConnError.Set(dialErr.Error())
+		})
+		return
+	}
 	relayPub := ""
+	relayServer := ""
 	if host.PubKey != "" && host.RelayURL != "" && (dialURL == "" || dialURL == host.RelayURL) {
 		dialURL = host.RelayURL
 		relayPub = host.PubKey
+		relayServer = host.ID
 	}
 
 	cl := client.New(client.Options{
@@ -569,7 +586,11 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		ClientType:     protocol.ClientDesktop,
 		AuthToken:      host.Token,
 		RelayPublicKey: relayPub,
+		RelayServerID:  relayServer,
+		ClientName:     deviceName(),
+		Platform:       runtime.GOOS,
 	}, client.EventHandlers{
+		OnEvent: s.handleHostExtEvent,
 		OnServerInfo: func(info protocol.ServerInfoPayload) {
 			s.Scope.Post(func() { s.ServerInfo.Set(info) })
 		},
@@ -651,6 +672,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		return
 	}
 	if err != nil {
+		err = s.sshFailure(host, err)
 		s.Scope.Post(func() {
 			s.ConnStatus.Set("error")
 			s.ConnError.Set(err.Error())
@@ -674,6 +696,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	})
 	s.sendHeartbeat()
 	s.RefreshAll()
+	s.afterHostConnected(cl)
 }
 
 func (s *AppState) scheduleReconnect(host HostEntry, seq uint64, attempt int) {
@@ -1718,6 +1741,8 @@ func (s *AppState) RemoveHost(id string) {
 	}
 	s.Hosts.Set(next)
 	s.persistRemoteHosts(next)
+	s.closeSSHProxy(id)
+	s.SyncBackgroundHosts()
 	if s.ActiveHostID.GetUntracked() == id && len(next) > 0 {
 		go s.ConnectHost(next[0])
 	}

@@ -778,45 +778,23 @@ gitIssueStartWorktree:
   message: Worktree 作成
 gitChecksSendAgent:
   message: 失敗チェックをエージェントに送信
-agentArchivedToast:
-  message: "{title} をアーカイブしました"
-agentNothingToArchive:
-  message: アーカイブするエージェントがありません
-queueEdit:
-  message: 編集
-queueAlreadySending:
-  message: このメッセージはすでに送信中です
-composerAttachmentTooLarge:
-  message: "{name} は {limit} を超えています"
-chatDetailLevelTitle:
-  message: 詳細レベル
-chatDisplayLabel:
-  message: チャットの表示
-chatDisplayDescription:
-  message: チャットに表示するエージェントの作業量
-chatDisplayFull:
-  message: すべて
-chatDisplayCollapseToolCalls:
-  message: ツール呼び出しを折りたたむ
-chatDisplayCollapseTurns:
-  message: ターンを折りたたむ
-chatOutlineTitle:
-  message: チャットのアウトライン
-chatOutlineDescription:
-  message: プロンプト間を移動するためのアウトラインを表示します
-toolGroupThought:
-  message: 思考
-toolGroupEditedFiles:
-  message: "{count}個のファイルを編集"
-toolGroupCommands:
-  message: "{count}個のコマンドを実行"
-toolGroupReadFiles:
-  message: "{count}個のファイルを読み取り"
-toolGroupSearches:
-  message: "{count}回検索"
-toolGroupOtherTools:
-  message: "その他のツールを{count}回使用"
-toolGroupAnd:
-  message: および
-turnSummaryDetails:
-  message: ターンの詳細を表示
+hostMethodPairing:
+  message: "ペアリングリンク"
+hostMethodSSH:
+  message: "SSH"
+hostSSHTarget:
+  message: "SSH ホスト"
+hostSSHPort:
+  message: "SSH ポート"
+hostDaemonPort:
+  message: "デーモンポート"
+hostOtherHosts:
+  message: "ほかのホスト"
+devicesTitle:
+  message: "接続中のデバイス"
+devicesThisDevice:
+  message: "このデバイス"
+devicesDisconnect:
+  message: "切断"
+devicesConnectedFor:
+  message: "{transport} · 接続 {duration}"
