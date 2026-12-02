@@ -37,24 +37,38 @@ type WorkspaceLabel struct {
 }
 
 // Workspace is a working directory or git worktree hosting agents, terminals, and scripts.
+// WorkspaceBoardStatus represents Orca-style Kanban board columns projected onto workspace cards.
+type WorkspaceBoardStatus string
+
+const (
+	BoardTodo       WorkspaceBoardStatus = "todo"
+	BoardInProgress WorkspaceBoardStatus = "in_progress"
+	BoardInReview   WorkspaceBoardStatus = "in_review"
+	BoardDone       WorkspaceBoardStatus = "done"
+)
+
 type Workspace struct {
-	ID              string          `json:"id"`
-	ProjectID       string          `json:"projectId,omitempty"`
-	Title           string          `json:"title"`
-	Cwd             string          `json:"cwd"`
-	Kind            WorkspaceKind   `json:"kind"`
-	Branch          string          `json:"branch,omitempty"`
-	BaseBranch      string          `json:"baseBranch,omitempty"`
-	Pinned          bool            `json:"pinned,omitempty"`
-	Archived        bool            `json:"archived,omitempty"`
-	LabelIDs        []string        `json:"labelIds,omitempty"`
-	CheckoutStatus  *CheckoutStatus `json:"checkoutStatus,omitempty"`
-	ActiveAgentIDs  []string        `json:"activeAgentIds,omitempty"`
-	Sequence        int64           `json:"sequence"`
-	CreatedAt       time.Time       `json:"createdAt"`
-	UpdatedAt       time.Time       `json:"updatedAt"`
-	ArchivedAt      *time.Time      `json:"archivedAt,omitempty"`
-	OriginalWorkDir string          `json:"originalWorkDir,omitempty"`
+	ID              string               `json:"id"`
+	ProjectID       string               `json:"projectId,omitempty"`
+	Title           string               `json:"title"`
+	Cwd             string               `json:"cwd"`
+	Kind            WorkspaceKind        `json:"kind"`
+	Branch          string               `json:"branch,omitempty"`
+	BaseBranch      string               `json:"baseBranch,omitempty"`
+	Pinned          bool                 `json:"pinned,omitempty"`
+	Archived        bool                 `json:"archived,omitempty"`
+	LabelIDs        []string             `json:"labelIds,omitempty"`
+	BoardStatus     WorkspaceBoardStatus `json:"boardStatus,omitempty"`
+	Env             map[string]string    `json:"env,omitempty"`
+	ArenaGroupID    string               `json:"arenaGroupId,omitempty"`
+	ArenaPrompt     string               `json:"arenaPrompt,omitempty"`
+	CheckoutStatus  *CheckoutStatus      `json:"checkoutStatus,omitempty"`
+	ActiveAgentIDs  []string             `json:"activeAgentIds,omitempty"`
+	Sequence        int64                `json:"sequence"`
+	CreatedAt       time.Time            `json:"createdAt"`
+	UpdatedAt       time.Time            `json:"updatedAt"`
+	ArchivedAt      *time.Time           `json:"archivedAt,omitempty"`
+	OriginalWorkDir string               `json:"originalWorkDir,omitempty"`
 }
 
 // CheckoutStatus summarizes git state and forge PR status for a directory.

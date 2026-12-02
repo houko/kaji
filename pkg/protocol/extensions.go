@@ -135,6 +135,22 @@ const (
 	// Mid-Turn Agent Steer (e.g. Codex turn/steer)
 	MsgAgentSteerReq  = "agent.steer.request"
 	MsgAgentSteerResp = "agent.steer.response"
+
+	// Orca ADE Extensions: Board Status, Per-Workspace Env, Live Ports, Parallel Worktree Arena, GitHub Issues
+	MsgWorkspaceBoardStatusReq  = "workspace.board_status.set.request"
+	MsgWorkspaceBoardStatusResp = "workspace.board_status.set.response"
+	MsgWorkspaceEnvGetReq       = "workspace.env.get.request"
+	MsgWorkspaceEnvGetResp      = "workspace.env.get.response"
+	MsgWorkspaceEnvSetReq       = "workspace.env.set.request"
+	MsgWorkspaceEnvSetResp      = "workspace.env.set.response"
+	MsgPortsListReq             = "ports.list.request"
+	MsgPortsListResp            = "ports.list.response"
+	MsgArenaLaunchReq           = "arena.launch.request"
+	MsgArenaLaunchResp          = "arena.launch.response"
+	MsgArenaAdoptReq            = "arena.adopt.request"
+	MsgArenaAdoptResp           = "arena.adopt.response"
+	MsgForgeIssueListReq        = "checkout.forge.issues.list.request"
+	MsgForgeIssueListResp       = "checkout.forge.issues.list.response"
 )
 
 // --- Agent Search & Queue ---
@@ -499,4 +515,96 @@ type PluginCommandResult struct {
 type SteerAgentRequest struct {
 	AgentID string `json:"agentId"`
 	Text    string `json:"text"`
+}
+
+// --- Orca ADE Extensions ---
+
+type WorkspaceBoardStatusRequest struct {
+	WorkspaceID string               `json:"workspaceId"`
+	Status      WorkspaceBoardStatus `json:"status"`
+}
+
+type WorkspaceEnvRequest struct {
+	WorkspaceID string            `json:"workspaceId"`
+	Env         map[string]string `json:"env,omitempty"`
+	SyncDotEnv  bool              `json:"syncDotEnv,omitempty"`
+}
+
+type WorkspaceEnvResponse struct {
+	WorkspaceID string            `json:"workspaceId"`
+	Env         map[string]string `json:"env"`
+	DotEnvPath  string            `json:"dotEnvPath,omitempty"`
+}
+
+type ListeningPort struct {
+	Port        int    `json:"port"`
+	PID         int    `json:"pid"`
+	Process     string `json:"process"`
+	Address     string `json:"address"`
+	URL         string `json:"url"`
+	Cwd         string `json:"cwd,omitempty"`
+	WorkspaceID string `json:"workspaceId,omitempty"`
+}
+
+type PortsListRequest struct {
+	WorkspaceID string `json:"workspaceId,omitempty"`
+	Cwd         string `json:"cwd,omitempty"`
+}
+
+type ArenaSlot struct {
+	Provider       string `json:"provider"`
+	Model          string `json:"model,omitempty"`
+	Mode           string `json:"mode,omitempty"`
+	ThinkingOption string `json:"thinkingOption,omitempty"`
+	Label          string `json:"label,omitempty"`
+}
+
+type ArenaLaunchRequest struct {
+	BaseWorkspaceID string      `json:"baseWorkspaceId,omitempty"`
+	Cwd             string      `json:"cwd,omitempty"`
+	Title           string      `json:"title,omitempty"`
+	Prompt          string      `json:"prompt"`
+	BaseBranch      string      `json:"baseBranch,omitempty"`
+	Slots           []ArenaSlot `json:"slots"`
+}
+
+type ArenaLane struct {
+	Workspace Workspace      `json:"workspace"`
+	Agent     *AgentSnapshot `json:"agent,omitempty"`
+}
+
+type ArenaLaunchResponse struct {
+	GroupID string      `json:"groupId"`
+	Prompt  string      `json:"prompt"`
+	Lanes   []ArenaLane `json:"lanes"`
+}
+
+type ArenaAdoptRequest struct {
+	WinnerWorkspaceID string `json:"winnerWorkspaceId"`
+	ArchiveLosers     bool   `json:"archiveLosers"`
+}
+
+type ArenaAdoptResponse struct {
+	WinnerWorkspaceID string   `json:"winnerWorkspaceId"`
+	MergedBranch      string   `json:"mergedBranch,omitempty"`
+	TargetCwd         string   `json:"targetCwd,omitempty"`
+	ArchivedIDs       []string `json:"archivedIds,omitempty"`
+	Message           string   `json:"message"`
+}
+
+type ForgeIssue struct {
+	Number    int       `json:"number"`
+	Title     string    `json:"title"`
+	Body      string    `json:"body,omitempty"`
+	State     string    `json:"state"`
+	URL       string    `json:"url"`
+	Author    string    `json:"author,omitempty"`
+	Labels    []string  `json:"labels,omitempty"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+type ForgeIssueListRequest struct {
+	Cwd   string `json:"cwd"`
+	State string `json:"state,omitempty"` // "open" | "closed" | "all"
+	Limit int    `json:"limit,omitempty"`
 }

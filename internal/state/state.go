@@ -30,6 +30,7 @@ type NavSection string
 
 const (
 	NavWorkspace NavSection = "workspace"
+	NavFleet     NavSection = "fleet"
 	NavProjects  NavSection = "projects"
 	NavSessions  NavSection = "sessions"
 	NavSchedules NavSection = "schedules"
@@ -226,6 +227,19 @@ type AppState struct {
 	EditingProjectID    *core.Signal[string]
 	ExternalEditors     []ExternalEditor
 
+	// Orca ADE Extensions: Fleet Dashboard, Kanban, Parallel Arena, Ports, Workspace Env, Design Mode, Split Terminal, Issues
+	SidebarActiveFirst   *core.Signal[bool]
+	SidebarGroupByProj   *core.Signal[bool]
+	FleetViewMode        *core.Signal[string] // "lanes" | "kanban"
+	ArenaLauncherOpen    *core.Signal[bool]
+	ListeningPorts       *core.Signal[[]protocol.ListeningPort]
+	WorkspaceEnv         *core.Signal[map[string]string]
+	WorkspaceEnvPath     *core.Signal[string]
+	ForgeIssues          *core.Signal[[]protocol.ForgeIssue]
+	SplitTerminalID      *core.Signal[string]
+	BrowserDesignMode    *core.Signal[bool]
+	BrowserPickedElement *core.Signal[*BrowserElementPick]
+
 	// Per-agent timelines & live PTY sessions
 	mu             sync.Mutex
 	timelines      map[string]*core.Signal[[]protocol.TimelineRow]
@@ -351,11 +365,22 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ContextWindowOpen:   core.NewSignal(cx, false),
 		DiagnosticsOpen:     core.NewSignal(cx, false),
 		ChatFindIndex:       core.NewSignal(cx, 0),
-		RenameWorkspaceID:   core.NewSignal(cx, ""),
-		ArchiveWorkspaceID:  core.NewSignal(cx, ""),
-		EditingProjectID:    core.NewSignal(cx, ""),
-		ExternalEditors:     DetectExternalEditors(),
-		timelines:           make(map[string]*core.Signal[[]protocol.TimelineRow]),
+		RenameWorkspaceID:    core.NewSignal(cx, ""),
+		ArchiveWorkspaceID:   core.NewSignal(cx, ""),
+		EditingProjectID:     core.NewSignal(cx, ""),
+		ExternalEditors:      DetectExternalEditors(),
+		SidebarActiveFirst:   core.NewSignal(cx, true),
+		SidebarGroupByProj:   core.NewSignal(cx, false),
+		FleetViewMode:        core.NewSignal(cx, "lanes"),
+		ArenaLauncherOpen:    core.NewSignal(cx, false),
+		ListeningPorts:       core.NewSignalFunc(cx, []protocol.ListeningPort(nil), nil),
+		WorkspaceEnv:         core.NewSignalFunc(cx, map[string]string{}, nil),
+		WorkspaceEnvPath:     core.NewSignal(cx, ""),
+		ForgeIssues:          core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
+		SplitTerminalID:      core.NewSignal(cx, ""),
+		BrowserDesignMode:    core.NewSignal(cx, false),
+		BrowserPickedElement: core.NewSignal[*BrowserElementPick](cx, nil),
+		timelines:            make(map[string]*core.Signal[[]protocol.TimelineRow]),
 		liveTerms:           make(map[string]*LiveTerminal),
 		attachingTerms:      make(map[string]bool),
 	}
@@ -815,7 +840,10 @@ func (s *AppState) SelectWorkspace(wsID string) {
 		s.SelectedDiffPath.Set("")
 		s.ReviewComments.Set(nil)
 		s.ActiveTerminalID.Set("")
+		s.SplitTerminalID.Set("")
 		s.PendingAttachments.Set(nil)
+		s.WorkspaceEnv.Set(map[string]string{})
+		s.ForgeIssues.Set(nil)
 	}
 
 	var ws *protocol.Workspace
@@ -843,6 +871,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 		s.LoadTimeline(foundAgent)
 	}
 	s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+	s.RefreshWorkspaceEnv(ws.ID)
 }
 
 // SelectAgent switches to a specific agent and fetches its authoritative timeline.

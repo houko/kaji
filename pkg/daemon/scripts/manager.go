@@ -142,6 +142,10 @@ func (m *Manager) ListStatuses(workspaceID, cwd string) []protocol.ScriptStatus 
 }
 
 func (m *Manager) Start(workspaceID, cwd, scriptID string) (protocol.ScriptStatus, error) {
+	return m.StartWithEnv(workspaceID, cwd, scriptID, nil)
+}
+
+func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[string]string) (protocol.ScriptStatus, error) {
 	configs := m.Discover(cwd)
 	var target *protocol.ScriptConfig
 	for i := range configs {
@@ -172,6 +176,11 @@ func (m *Manager) Start(workspaceID, cwd, scriptID string) (protocol.ScriptStatu
 		cmd.Dir = filepath.Join(cwd, target.Cwd)
 	}
 	env := append(os.Environ(), fmt.Sprintf("PORT=%d", port), fmt.Sprintf("KAJI_PORT=%d", port))
+	for k, v := range extraEnv {
+		if k != "" {
+			env = append(env, k+"="+v)
+		}
+	}
 	for k, v := range target.Env {
 		env = append(env, k+"="+v)
 	}

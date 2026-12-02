@@ -86,6 +86,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			app.SaveOpenFile()
 		}
 	})
+	cx.OnKey("mod+0", func() { app.ActiveNav.Set(state.NavFleet) })
 	cx.OnKey("mod+1", func() { app.ActiveNav.Set(state.NavWorkspace); app.ActivePane.Set(state.PaneChat) })
 	cx.OnKey("mod+2", func() { app.ActiveNav.Set(state.NavWorkspace); app.ActivePane.Set(state.PaneTerminal) })
 	cx.OnKey("mod+3", func() { app.ActiveNav.Set(state.NavWorkspace); app.ActivePane.Set(state.PaneEditor) })
@@ -264,6 +265,9 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		Children: []core.Node{
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavWorkspace }, Then: func(cx *core.Scope) core.Node {
 				return workspace.View{App: app, IsCompact: isCompact.Get}
+			}},
+			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavFleet }, Then: func(cx *core.Scope) core.Node {
+				return screens.FleetScreen(cx, app)
 			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavProjects }, Then: func(cx *core.Scope) core.Node {
 				return screens.ProjectsScreen(cx, app)

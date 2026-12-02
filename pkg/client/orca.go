@@ -1,0 +1,71 @@
+package client
+
+import (
+	"context"
+
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// SetWorkspaceBoardStatus updates a workspace's Orca-style Kanban board column.
+func (c *Client) SetWorkspaceBoardStatus(ctx context.Context, workspaceID string, status protocol.WorkspaceBoardStatus) (protocol.Workspace, error) {
+	var out protocol.Workspace
+	err := c.Call(ctx, protocol.MsgWorkspaceBoardStatusReq, protocol.WorkspaceBoardStatusRequest{
+		WorkspaceID: workspaceID,
+		Status:      status,
+	}, &out)
+	return out, err
+}
+
+// GetWorkspaceEnv returns the merged per-workspace environment variables (.env + stored overrides).
+func (c *Client) GetWorkspaceEnv(ctx context.Context, workspaceID string) (protocol.WorkspaceEnvResponse, error) {
+	var out protocol.WorkspaceEnvResponse
+	err := c.Call(ctx, protocol.MsgWorkspaceEnvGetReq, protocol.WorkspaceEnvRequest{
+		WorkspaceID: workspaceID,
+	}, &out)
+	return out, err
+}
+
+// SetWorkspaceEnv saves per-workspace environment variables and optionally syncs .env on disk.
+func (c *Client) SetWorkspaceEnv(ctx context.Context, req protocol.WorkspaceEnvRequest) (protocol.WorkspaceEnvResponse, error) {
+	var out protocol.WorkspaceEnvResponse
+	err := c.Call(ctx, protocol.MsgWorkspaceEnvSetReq, req, &out)
+	return out, err
+}
+
+// ListListeningPorts discovers active local TCP listeners matched to workspaces.
+func (c *Client) ListListeningPorts(ctx context.Context, workspaceID, cwd string) ([]protocol.ListeningPort, error) {
+	var out []protocol.ListeningPort
+	err := c.Call(ctx, protocol.MsgPortsListReq, protocol.PortsListRequest{
+		WorkspaceID: workspaceID,
+		Cwd:         cwd,
+	}, &out)
+	return out, err
+}
+
+// LaunchArena spins up N isolated Git worktrees + concurrent agents for one prompt.
+func (c *Client) LaunchArena(ctx context.Context, req protocol.ArenaLaunchRequest) (protocol.ArenaLaunchResponse, error) {
+	var out protocol.ArenaLaunchResponse
+	err := c.Call(ctx, protocol.MsgArenaLaunchReq, req, &out)
+	return out, err
+}
+
+// AdoptArenaWinner merges the winning worktree branch back into the base repo and optionally archives losers.
+func (c *Client) AdoptArenaWinner(ctx context.Context, winnerWorkspaceID string, archiveLosers bool) (protocol.ArenaAdoptResponse, error) {
+	var out protocol.ArenaAdoptResponse
+	err := c.Call(ctx, protocol.MsgArenaAdoptReq, protocol.ArenaAdoptRequest{
+		WinnerWorkspaceID: winnerWorkspaceID,
+		ArchiveLosers:     archiveLosers,
+	}, &out)
+	return out, err
+}
+
+// ListForgeIssues lists GitHub issues for cwd via gh CLI.
+func (c *Client) ListForgeIssues(ctx context.Context, cwd, state string, limit int) ([]protocol.ForgeIssue, error) {
+	var out []protocol.ForgeIssue
+	err := c.Call(ctx, protocol.MsgForgeIssueListReq, protocol.ForgeIssueListRequest{
+		Cwd:   cwd,
+		State: state,
+		Limit: limit,
+	}, &out)
+	return out, err
+}

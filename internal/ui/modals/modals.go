@@ -40,6 +40,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		shortcutsDialog(cx, r.App),
 		contextWindowDetailsDialog(cx, r.App),
 		diagnosticsDialog(cx, r.App),
+		arenaLauncherDialog(cx, r.App),
 	}
 }
 
@@ -50,6 +51,8 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 		// Quick Actions
 		out = append(out,
 			base.CommandItem{ID: "action:new-workspace", Label: locales.NewWorkspace(cx), Group: "Actions", Icon: lucide.Plus()},
+			base.CommandItem{ID: "action:launch-arena", Label: locales.ArenaTitle(cx), Group: "Actions", Icon: lucide.GitFork()},
+			base.CommandItem{ID: "action:open-fleet", Label: locales.NavFleet(cx), Group: "Actions", Icon: lucide.LayoutGrid()},
 			base.CommandItem{ID: "action:demo-workspace", Label: locales.WelcomeStartDemo(cx), Group: "Actions", Icon: lucide.Sparkles()},
 			base.CommandItem{ID: "action:search-chats", Label: locales.SearchChatsTitle(cx), Group: "Actions", Icon: lucide.Search()},
 			base.CommandItem{ID: "action:model-browser", Label: locales.ModelBrowserTitle(cx), Group: "Actions", Icon: lucide.Cpu()},
@@ -133,6 +136,10 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 				switch {
 				case id == "action:new-workspace":
 					app.NewWorkspaceOpen.Set(true)
+				case id == "action:launch-arena":
+					app.ArenaLauncherOpen.Set(true)
+				case id == "action:open-fleet":
+					app.ActiveNav.Set(state.NavFleet)
 				case id == "action:demo-workspace":
 					app.CreateDemoWorkspace()
 				case id == "action:search-chats":

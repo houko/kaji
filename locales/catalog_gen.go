@@ -405,6 +405,52 @@ const (
 	textExplorerRevealFinder
 	textChatDropFilesTitle
 	textChatDropFilesHint
+	textNavFleet
+	textFleetTitle
+	textFleetSubtitle
+	textFleetViewLanes
+	textFleetViewKanban
+	textFleetLaunchArena
+	textFleetKpiRunning
+	textFleetKpiAttention
+	textFleetKpiReview
+	textFleetKpiDone
+	textFleetKpiPorts
+	textFleetArenaGroups
+	textFleetAdoptWinner
+	textFleetOpenLane
+	textBoardTodo
+	textBoardInProgress
+	textBoardInReview
+	textBoardDone
+	textSidebarActiveFirst
+	textSidebarGroupProject
+	textArenaTitle
+	textArenaSubtitle
+	textArenaBaseRepo
+	textArenaPromptPlaceholder
+	textArenaAddSlot
+	textArenaLaunchBtn
+	textBrowserDesignMode
+	textBrowserDesignHint
+	textBrowserDesignCaptureSample
+	textBrowserDesignInstruction
+	textBrowserDesignSend
+	textExplorerPorts
+	textExplorerPortsEmpty
+	textExplorerPortsPreview
+	textWsEnvTitle
+	textWsEnvSubtitle
+	textWsEnvAddVar
+	textWsEnvKeyPlaceholder
+	textWsEnvValPlaceholder
+	textWsEnvSyncDisk
+	textTerminalSplit
+	textTerminalUnsplit
+	textGitIssuesTitle
+	textGitIssuesEmpty
+	textGitIssueStartWorktree
+	textGitChecksSendAgent
 	numTexts
 )
 
@@ -752,6 +798,52 @@ var keyOfText = [numTexts]string{
 	"explorerRevealFinder",
 	"chatDropFilesTitle",
 	"chatDropFilesHint",
+	"navFleet",
+	"fleetTitle",
+	"fleetSubtitle",
+	"fleetViewLanes",
+	"fleetViewKanban",
+	"fleetLaunchArena",
+	"fleetKpiRunning",
+	"fleetKpiAttention",
+	"fleetKpiReview",
+	"fleetKpiDone",
+	"fleetKpiPorts",
+	"fleetArenaGroups",
+	"fleetAdoptWinner",
+	"fleetOpenLane",
+	"boardTodo",
+	"boardInProgress",
+	"boardInReview",
+	"boardDone",
+	"sidebarActiveFirst",
+	"sidebarGroupProject",
+	"arenaTitle",
+	"arenaSubtitle",
+	"arenaBaseRepo",
+	"arenaPromptPlaceholder",
+	"arenaAddSlot",
+	"arenaLaunchBtn",
+	"browserDesignMode",
+	"browserDesignHint",
+	"browserDesignCaptureSample",
+	"browserDesignInstruction",
+	"browserDesignSend",
+	"explorerPorts",
+	"explorerPortsEmpty",
+	"explorerPortsPreview",
+	"wsEnvTitle",
+	"wsEnvSubtitle",
+	"wsEnvAddVar",
+	"wsEnvKeyPlaceholder",
+	"wsEnvValPlaceholder",
+	"wsEnvSyncDisk",
+	"terminalSplit",
+	"terminalUnsplit",
+	"gitIssuesTitle",
+	"gitIssuesEmpty",
+	"gitIssueStartWorktree",
+	"gitChecksSendAgent",
 }
 
 // textsEn are the messages without arguments in en.
@@ -1096,7 +1188,53 @@ var textsEn = i18n.NewTexts(""+
 	"Rename…"+
 	"Reveal in file manager"+
 	"Drop files to attach"+
-	"Images and source files will be uploaded to the active agent",
+	"Images and source files will be uploaded to the active agent"+
+	"Agent Fleet"+
+	"Agent Fleet & Kanban"+
+	"Supervise parallel worktree lanes, review blocked approvals, and adopt winning implementations."+
+	"Active Lanes"+
+	"Kanban Board"+
+	"Parallel Arena"+
+	"Running"+
+	"Needs Input"+
+	"In Review"+
+	"Done"+
+	"Active Ports"+
+	"Parallel Worktree Arenas"+
+	"Adopt Winner"+
+	"Open Lane"+
+	"Todo"+
+	"In Progress"+
+	"In Review"+
+	"Done"+
+	"Active-first sort"+
+	"Group by project"+
+	"Parallel Worktree Arena"+
+	"Broadcast one prompt to multiple isolated Git worktrees simultaneously, then compare diffs and adopt the best result."+
+	"Base workspace / repository"+
+	"Describe the feature or fix to race across parallel worktree agents…"+
+	"Add lane"+
+	"Launch Parallel Lanes"+
+	"Design Mode"+
+	"Click any element in the page to capture its selector, HTML, and computed CSS for your agent."+
+	"Pick active element"+
+	"Describe the visual tweak you want…"+
+	"Send to Agent"+
+	"Ports"+
+	"No listening TCP ports detected"+
+	"Preview"+
+	"Workspace Environment (.env)"+
+	"Automatically injected into this workspace's terminals and scripts."+
+	"Add variable"+
+	"KEY_NAME"+
+	"value"+
+	"Sync .env file"+
+	"Split Terminal"+
+	"Single View"+
+	"GitHub Issues"+
+	"No open GitHub issues loaded (requires gh CLI in a GitHub repo)"+
+	"Start Worktree"+
+	"Send Failing Checks to Agent",
 	[]uint16{
 		4,
 		7,
@@ -1439,6 +1577,52 @@ var textsEn = i18n.NewTexts(""+
 		22,
 		20,
 		60,
+		11,
+		20,
+		95,
+		12,
+		12,
+		14,
+		7,
+		11,
+		9,
+		4,
+		12,
+		24,
+		12,
+		9,
+		4,
+		11,
+		9,
+		4,
+		17,
+		16,
+		23,
+		117,
+		27,
+		70,
+		8,
+		21,
+		11,
+		93,
+		19,
+		37,
+		13,
+		5,
+		31,
+		7,
+		28,
+		67,
+		12,
+		8,
+		5,
+		14,
+		14,
+		11,
+		13,
+		63,
+		14,
+		28,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -1783,7 +1967,53 @@ var textsJa = i18n.NewTexts(""+
 	"名前を変更…"+
 	"ファイルマネージャーで表示"+
 	"ファイルをドロップして添付"+
-	"画像やソースファイルがアクティブなエージェントに添付されます",
+	"画像やソースファイルがアクティブなエージェントに添付されます"+
+	"フリート"+
+	"エージェントフリート・カンバン"+
+	"並列 Worktree レーンを監督し、承認待ちを解消して最良の実装を採用します。"+
+	"アクティブ一覧"+
+	"カンバンボード"+
+	"並列アリーナ"+
+	"実行中"+
+	"確認待ち"+
+	"レビュー中"+
+	"完了"+
+	"稼働ポート"+
+	"並列 Worktree アリーナ"+
+	"勝者を採用・マージ"+
+	"レーンを開く"+
+	"未着手"+
+	"進行中"+
+	"レビュー中"+
+	"完了"+
+	"アクティブ優先"+
+	"プロジェクト別表示"+
+	"並列 Worktree アリーナ"+
+	"1つのプロンプトを複数の独立した Git Worktree に同時配信し、差分を比較して最良の結果をマージします。"+
+	"ベースワークスペース / リポジトリ"+
+	"複数のエージェントで並列検証したいタスクを入力…"+
+	"レーンを追加"+
+	"並列レーンを起動"+
+	"デザインモード"+
+	"ページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してエージェントに送れます。"+
+	"要素を取得"+
+	"修正したいUIの詳細を入力…"+
+	"エージェントに送信"+
+	"ポート"+
+	"リッスン中の TCP ポートはありません"+
+	"プレビュー"+
+	"ワークスペース環境変数 (.env)"+
+	"このワークスペースのターミナルとスクリプトに自動注入されます。"+
+	"変数を追加"+
+	"KEY_NAME"+
+	"値"+
+	".env ファイルに同期"+
+	"ターミナル分割"+
+	"単一表示"+
+	"GitHub Issues"+
+	"GitHub Issue が読み込まれていません（GitHub リポジトリと gh CLI が必要です）"+
+	"Worktree 作成"+
+	"失敗チェックをエージェントに送信",
 	[]uint16{
 		4,
 		9,
@@ -2126,6 +2356,52 @@ var textsJa = i18n.NewTexts(""+
 		39,
 		39,
 		90,
+		12,
+		45,
+		103,
+		21,
+		21,
+		18,
+		9,
+		12,
+		15,
+		6,
+		15,
+		28,
+		27,
+		18,
+		9,
+		9,
+		15,
+		6,
+		21,
+		27,
+		28,
+		141,
+		48,
+		72,
+		18,
+		24,
+		21,
+		130,
+		15,
+		38,
+		27,
+		9,
+		50,
+		15,
+		40,
+		93,
+		15,
+		8,
+		3,
+		26,
+		21,
+		12,
+		13,
+		100,
+		15,
+		48,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -2470,7 +2746,53 @@ var textsZhHans = i18n.NewTexts(""+
 	"重命名…"+
 	"在访达 / 文件管理器中显示"+
 	"松开即可附加文件"+
-	"图片与源码文件将自动上传并附加到当前智能体对话",
+	"图片与源码文件将自动上传并附加到当前智能体对话"+
+	"智能体调度"+
+	"智能体调度大盘与看板"+
+	"统一监督并行 Worktree 任务、处理待审批阻塞并一键采纳胜出方案。"+
+	"活跃任务流"+
+	"看板视图"+
+	"并行竞技场"+
+	"运行中"+
+	"待确认"+
+	"待评审"+
+	"已完成"+
+	"活跃端口"+
+	"并行 Worktree 对比组"+
+	"采纳胜出分支"+
+	"进入工作区"+
+	"待办"+
+	"进行中"+
+	"待评审"+
+	"已完成"+
+	"活跃优先排序"+
+	"按项目分组"+
+	"并行 Worktree 竞技场"+
+	"将同一条指令并发派发到多个独立 Git Worktree，对比结果后一键合并胜出分支。"+
+	"基准工作区 / 仓库"+
+	"输入要让多个并行智能体同时攻关的需求或修复任务…"+
+	"添加赛道"+
+	"并发启动所有赛道"+
+	"设计模式"+
+	"点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给智能体。"+
+	"捕获当前元素"+
+	"输入希望智能体修改的视觉或交互细节…"+
+	"发送给智能体"+
+	"端口"+
+	"未检测到正在监听的 TCP 端口"+
+	"预览"+
+	"工作区环境变量 (.env)"+
+	"自动注入到当前工作区的终端与脚本进程中。"+
+	"添加变量"+
+	"变量名"+
+	"变量值"+
+	"同步写入 .env 文件"+
+	"分屏终端"+
+	"单窗视图"+
+	"GitHub Issues"+
+	"暂无已加载的 GitHub Issues（需在 GitHub 仓库中安装 gh CLI）"+
+	"创建 Worktree"+
+	"将失败检查交给智能体修复",
 	[]uint16{
 		4,
 		12,
@@ -2813,6 +3135,52 @@ var textsZhHans = i18n.NewTexts(""+
 		36,
 		24,
 		69,
+		15,
+		30,
+		88,
+		15,
+		12,
+		15,
+		9,
+		9,
+		9,
+		9,
+		12,
+		25,
+		18,
+		15,
+		6,
+		9,
+		9,
+		9,
+		18,
+		15,
+		25,
+		103,
+		24,
+		72,
+		12,
+		24,
+		12,
+		95,
+		18,
+		54,
+		18,
+		6,
+		38,
+		6,
+		28,
+		60,
+		12,
+		9,
+		9,
+		24,
+		12,
+		12,
+		13,
+		74,
+		15,
+		36,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -5384,3 +5752,329 @@ func ChatDropFilesHint(cx *core.Scope) string { return For(cx).ChatDropFilesHint
 
 // ChatDropFilesHint is the package's ChatDropFilesHint in the language of msgs.
 func (msgs Messages) ChatDropFilesHint() string { return msgs.text(textChatDropFilesHint) }
+
+// NavFleet says "Agent Fleet"
+// in the language the app shows under cx.
+func NavFleet(cx *core.Scope) string { return For(cx).NavFleet() }
+
+// NavFleet is the package's NavFleet in the language of msgs.
+func (msgs Messages) NavFleet() string { return msgs.text(textNavFleet) }
+
+// FleetTitle says "Agent Fleet & Kanban"
+// in the language the app shows under cx.
+func FleetTitle(cx *core.Scope) string { return For(cx).FleetTitle() }
+
+// FleetTitle is the package's FleetTitle in the language of msgs.
+func (msgs Messages) FleetTitle() string { return msgs.text(textFleetTitle) }
+
+// FleetSubtitle says "Supervise parallel worktree lanes, review blocked approvals, and adopt winning implementations."
+// in the language the app shows under cx.
+func FleetSubtitle(cx *core.Scope) string { return For(cx).FleetSubtitle() }
+
+// FleetSubtitle is the package's FleetSubtitle in the language of msgs.
+func (msgs Messages) FleetSubtitle() string { return msgs.text(textFleetSubtitle) }
+
+// FleetViewLanes says "Active Lanes"
+// in the language the app shows under cx.
+func FleetViewLanes(cx *core.Scope) string { return For(cx).FleetViewLanes() }
+
+// FleetViewLanes is the package's FleetViewLanes in the language of msgs.
+func (msgs Messages) FleetViewLanes() string { return msgs.text(textFleetViewLanes) }
+
+// FleetViewKanban says "Kanban Board"
+// in the language the app shows under cx.
+func FleetViewKanban(cx *core.Scope) string { return For(cx).FleetViewKanban() }
+
+// FleetViewKanban is the package's FleetViewKanban in the language of msgs.
+func (msgs Messages) FleetViewKanban() string { return msgs.text(textFleetViewKanban) }
+
+// FleetLaunchArena says "Parallel Arena"
+// in the language the app shows under cx.
+func FleetLaunchArena(cx *core.Scope) string { return For(cx).FleetLaunchArena() }
+
+// FleetLaunchArena is the package's FleetLaunchArena in the language of msgs.
+func (msgs Messages) FleetLaunchArena() string { return msgs.text(textFleetLaunchArena) }
+
+// FleetKpiRunning says "Running"
+// in the language the app shows under cx.
+func FleetKpiRunning(cx *core.Scope) string { return For(cx).FleetKpiRunning() }
+
+// FleetKpiRunning is the package's FleetKpiRunning in the language of msgs.
+func (msgs Messages) FleetKpiRunning() string { return msgs.text(textFleetKpiRunning) }
+
+// FleetKpiAttention says "Needs Input"
+// in the language the app shows under cx.
+func FleetKpiAttention(cx *core.Scope) string { return For(cx).FleetKpiAttention() }
+
+// FleetKpiAttention is the package's FleetKpiAttention in the language of msgs.
+func (msgs Messages) FleetKpiAttention() string { return msgs.text(textFleetKpiAttention) }
+
+// FleetKpiReview says "In Review"
+// in the language the app shows under cx.
+func FleetKpiReview(cx *core.Scope) string { return For(cx).FleetKpiReview() }
+
+// FleetKpiReview is the package's FleetKpiReview in the language of msgs.
+func (msgs Messages) FleetKpiReview() string { return msgs.text(textFleetKpiReview) }
+
+// FleetKpiDone says "Done"
+// in the language the app shows under cx.
+func FleetKpiDone(cx *core.Scope) string { return For(cx).FleetKpiDone() }
+
+// FleetKpiDone is the package's FleetKpiDone in the language of msgs.
+func (msgs Messages) FleetKpiDone() string { return msgs.text(textFleetKpiDone) }
+
+// FleetKpiPorts says "Active Ports"
+// in the language the app shows under cx.
+func FleetKpiPorts(cx *core.Scope) string { return For(cx).FleetKpiPorts() }
+
+// FleetKpiPorts is the package's FleetKpiPorts in the language of msgs.
+func (msgs Messages) FleetKpiPorts() string { return msgs.text(textFleetKpiPorts) }
+
+// FleetArenaGroups says "Parallel Worktree Arenas"
+// in the language the app shows under cx.
+func FleetArenaGroups(cx *core.Scope) string { return For(cx).FleetArenaGroups() }
+
+// FleetArenaGroups is the package's FleetArenaGroups in the language of msgs.
+func (msgs Messages) FleetArenaGroups() string { return msgs.text(textFleetArenaGroups) }
+
+// FleetAdoptWinner says "Adopt Winner"
+// in the language the app shows under cx.
+func FleetAdoptWinner(cx *core.Scope) string { return For(cx).FleetAdoptWinner() }
+
+// FleetAdoptWinner is the package's FleetAdoptWinner in the language of msgs.
+func (msgs Messages) FleetAdoptWinner() string { return msgs.text(textFleetAdoptWinner) }
+
+// FleetOpenLane says "Open Lane"
+// in the language the app shows under cx.
+func FleetOpenLane(cx *core.Scope) string { return For(cx).FleetOpenLane() }
+
+// FleetOpenLane is the package's FleetOpenLane in the language of msgs.
+func (msgs Messages) FleetOpenLane() string { return msgs.text(textFleetOpenLane) }
+
+// BoardTodo says "Todo"
+// in the language the app shows under cx.
+func BoardTodo(cx *core.Scope) string { return For(cx).BoardTodo() }
+
+// BoardTodo is the package's BoardTodo in the language of msgs.
+func (msgs Messages) BoardTodo() string { return msgs.text(textBoardTodo) }
+
+// BoardInProgress says "In Progress"
+// in the language the app shows under cx.
+func BoardInProgress(cx *core.Scope) string { return For(cx).BoardInProgress() }
+
+// BoardInProgress is the package's BoardInProgress in the language of msgs.
+func (msgs Messages) BoardInProgress() string { return msgs.text(textBoardInProgress) }
+
+// BoardInReview says "In Review"
+// in the language the app shows under cx.
+func BoardInReview(cx *core.Scope) string { return For(cx).BoardInReview() }
+
+// BoardInReview is the package's BoardInReview in the language of msgs.
+func (msgs Messages) BoardInReview() string { return msgs.text(textBoardInReview) }
+
+// BoardDone says "Done"
+// in the language the app shows under cx.
+func BoardDone(cx *core.Scope) string { return For(cx).BoardDone() }
+
+// BoardDone is the package's BoardDone in the language of msgs.
+func (msgs Messages) BoardDone() string { return msgs.text(textBoardDone) }
+
+// SidebarActiveFirst says "Active-first sort"
+// in the language the app shows under cx.
+func SidebarActiveFirst(cx *core.Scope) string { return For(cx).SidebarActiveFirst() }
+
+// SidebarActiveFirst is the package's SidebarActiveFirst in the language of msgs.
+func (msgs Messages) SidebarActiveFirst() string { return msgs.text(textSidebarActiveFirst) }
+
+// SidebarGroupProject says "Group by project"
+// in the language the app shows under cx.
+func SidebarGroupProject(cx *core.Scope) string { return For(cx).SidebarGroupProject() }
+
+// SidebarGroupProject is the package's SidebarGroupProject in the language of msgs.
+func (msgs Messages) SidebarGroupProject() string { return msgs.text(textSidebarGroupProject) }
+
+// ArenaTitle says "Parallel Worktree Arena"
+// in the language the app shows under cx.
+func ArenaTitle(cx *core.Scope) string { return For(cx).ArenaTitle() }
+
+// ArenaTitle is the package's ArenaTitle in the language of msgs.
+func (msgs Messages) ArenaTitle() string { return msgs.text(textArenaTitle) }
+
+// ArenaSubtitle says "Broadcast one prompt to multiple isolated Git worktrees simultaneously, then compare diffs and adopt the best result."
+// in the language the app shows under cx.
+func ArenaSubtitle(cx *core.Scope) string { return For(cx).ArenaSubtitle() }
+
+// ArenaSubtitle is the package's ArenaSubtitle in the language of msgs.
+func (msgs Messages) ArenaSubtitle() string { return msgs.text(textArenaSubtitle) }
+
+// ArenaBaseRepo says "Base workspace / repository"
+// in the language the app shows under cx.
+func ArenaBaseRepo(cx *core.Scope) string { return For(cx).ArenaBaseRepo() }
+
+// ArenaBaseRepo is the package's ArenaBaseRepo in the language of msgs.
+func (msgs Messages) ArenaBaseRepo() string { return msgs.text(textArenaBaseRepo) }
+
+// ArenaPromptPlaceholder says "Describe the feature or fix to race across parallel worktree agents…"
+// in the language the app shows under cx.
+func ArenaPromptPlaceholder(cx *core.Scope) string { return For(cx).ArenaPromptPlaceholder() }
+
+// ArenaPromptPlaceholder is the package's ArenaPromptPlaceholder in the language of msgs.
+func (msgs Messages) ArenaPromptPlaceholder() string { return msgs.text(textArenaPromptPlaceholder) }
+
+// ArenaAddSlot says "Add lane"
+// in the language the app shows under cx.
+func ArenaAddSlot(cx *core.Scope) string { return For(cx).ArenaAddSlot() }
+
+// ArenaAddSlot is the package's ArenaAddSlot in the language of msgs.
+func (msgs Messages) ArenaAddSlot() string { return msgs.text(textArenaAddSlot) }
+
+// ArenaLaunchBtn says "Launch Parallel Lanes"
+// in the language the app shows under cx.
+func ArenaLaunchBtn(cx *core.Scope) string { return For(cx).ArenaLaunchBtn() }
+
+// ArenaLaunchBtn is the package's ArenaLaunchBtn in the language of msgs.
+func (msgs Messages) ArenaLaunchBtn() string { return msgs.text(textArenaLaunchBtn) }
+
+// BrowserDesignMode says "Design Mode"
+// in the language the app shows under cx.
+func BrowserDesignMode(cx *core.Scope) string { return For(cx).BrowserDesignMode() }
+
+// BrowserDesignMode is the package's BrowserDesignMode in the language of msgs.
+func (msgs Messages) BrowserDesignMode() string { return msgs.text(textBrowserDesignMode) }
+
+// BrowserDesignHint says "Click any element in the page to capture its selector, HTML, and computed CSS for your agent."
+// in the language the app shows under cx.
+func BrowserDesignHint(cx *core.Scope) string { return For(cx).BrowserDesignHint() }
+
+// BrowserDesignHint is the package's BrowserDesignHint in the language of msgs.
+func (msgs Messages) BrowserDesignHint() string { return msgs.text(textBrowserDesignHint) }
+
+// BrowserDesignCaptureSample says "Pick active element"
+// in the language the app shows under cx.
+func BrowserDesignCaptureSample(cx *core.Scope) string { return For(cx).BrowserDesignCaptureSample() }
+
+// BrowserDesignCaptureSample is the package's BrowserDesignCaptureSample in the language of msgs.
+func (msgs Messages) BrowserDesignCaptureSample() string {
+	return msgs.text(textBrowserDesignCaptureSample)
+}
+
+// BrowserDesignInstruction says "Describe the visual tweak you want…"
+// in the language the app shows under cx.
+func BrowserDesignInstruction(cx *core.Scope) string { return For(cx).BrowserDesignInstruction() }
+
+// BrowserDesignInstruction is the package's BrowserDesignInstruction in the language of msgs.
+func (msgs Messages) BrowserDesignInstruction() string {
+	return msgs.text(textBrowserDesignInstruction)
+}
+
+// BrowserDesignSend says "Send to Agent"
+// in the language the app shows under cx.
+func BrowserDesignSend(cx *core.Scope) string { return For(cx).BrowserDesignSend() }
+
+// BrowserDesignSend is the package's BrowserDesignSend in the language of msgs.
+func (msgs Messages) BrowserDesignSend() string { return msgs.text(textBrowserDesignSend) }
+
+// ExplorerPorts says "Ports"
+// in the language the app shows under cx.
+func ExplorerPorts(cx *core.Scope) string { return For(cx).ExplorerPorts() }
+
+// ExplorerPorts is the package's ExplorerPorts in the language of msgs.
+func (msgs Messages) ExplorerPorts() string { return msgs.text(textExplorerPorts) }
+
+// ExplorerPortsEmpty says "No listening TCP ports detected"
+// in the language the app shows under cx.
+func ExplorerPortsEmpty(cx *core.Scope) string { return For(cx).ExplorerPortsEmpty() }
+
+// ExplorerPortsEmpty is the package's ExplorerPortsEmpty in the language of msgs.
+func (msgs Messages) ExplorerPortsEmpty() string { return msgs.text(textExplorerPortsEmpty) }
+
+// ExplorerPortsPreview says "Preview"
+// in the language the app shows under cx.
+func ExplorerPortsPreview(cx *core.Scope) string { return For(cx).ExplorerPortsPreview() }
+
+// ExplorerPortsPreview is the package's ExplorerPortsPreview in the language of msgs.
+func (msgs Messages) ExplorerPortsPreview() string { return msgs.text(textExplorerPortsPreview) }
+
+// WsEnvTitle says "Workspace Environment (.env)"
+// in the language the app shows under cx.
+func WsEnvTitle(cx *core.Scope) string { return For(cx).WsEnvTitle() }
+
+// WsEnvTitle is the package's WsEnvTitle in the language of msgs.
+func (msgs Messages) WsEnvTitle() string { return msgs.text(textWsEnvTitle) }
+
+// WsEnvSubtitle says "Automatically injected into this workspace's terminals and scripts."
+// in the language the app shows under cx.
+func WsEnvSubtitle(cx *core.Scope) string { return For(cx).WsEnvSubtitle() }
+
+// WsEnvSubtitle is the package's WsEnvSubtitle in the language of msgs.
+func (msgs Messages) WsEnvSubtitle() string { return msgs.text(textWsEnvSubtitle) }
+
+// WsEnvAddVar says "Add variable"
+// in the language the app shows under cx.
+func WsEnvAddVar(cx *core.Scope) string { return For(cx).WsEnvAddVar() }
+
+// WsEnvAddVar is the package's WsEnvAddVar in the language of msgs.
+func (msgs Messages) WsEnvAddVar() string { return msgs.text(textWsEnvAddVar) }
+
+// WsEnvKeyPlaceholder says "KEY_NAME"
+// in the language the app shows under cx.
+func WsEnvKeyPlaceholder(cx *core.Scope) string { return For(cx).WsEnvKeyPlaceholder() }
+
+// WsEnvKeyPlaceholder is the package's WsEnvKeyPlaceholder in the language of msgs.
+func (msgs Messages) WsEnvKeyPlaceholder() string { return msgs.text(textWsEnvKeyPlaceholder) }
+
+// WsEnvValPlaceholder says "value"
+// in the language the app shows under cx.
+func WsEnvValPlaceholder(cx *core.Scope) string { return For(cx).WsEnvValPlaceholder() }
+
+// WsEnvValPlaceholder is the package's WsEnvValPlaceholder in the language of msgs.
+func (msgs Messages) WsEnvValPlaceholder() string { return msgs.text(textWsEnvValPlaceholder) }
+
+// WsEnvSyncDisk says "Sync .env file"
+// in the language the app shows under cx.
+func WsEnvSyncDisk(cx *core.Scope) string { return For(cx).WsEnvSyncDisk() }
+
+// WsEnvSyncDisk is the package's WsEnvSyncDisk in the language of msgs.
+func (msgs Messages) WsEnvSyncDisk() string { return msgs.text(textWsEnvSyncDisk) }
+
+// TerminalSplit says "Split Terminal"
+// in the language the app shows under cx.
+func TerminalSplit(cx *core.Scope) string { return For(cx).TerminalSplit() }
+
+// TerminalSplit is the package's TerminalSplit in the language of msgs.
+func (msgs Messages) TerminalSplit() string { return msgs.text(textTerminalSplit) }
+
+// TerminalUnsplit says "Single View"
+// in the language the app shows under cx.
+func TerminalUnsplit(cx *core.Scope) string { return For(cx).TerminalUnsplit() }
+
+// TerminalUnsplit is the package's TerminalUnsplit in the language of msgs.
+func (msgs Messages) TerminalUnsplit() string { return msgs.text(textTerminalUnsplit) }
+
+// GitIssuesTitle says "GitHub Issues"
+// in the language the app shows under cx.
+func GitIssuesTitle(cx *core.Scope) string { return For(cx).GitIssuesTitle() }
+
+// GitIssuesTitle is the package's GitIssuesTitle in the language of msgs.
+func (msgs Messages) GitIssuesTitle() string { return msgs.text(textGitIssuesTitle) }
+
+// GitIssuesEmpty says "No open GitHub issues loaded (requires gh CLI in a GitHub repo)"
+// in the language the app shows under cx.
+func GitIssuesEmpty(cx *core.Scope) string { return For(cx).GitIssuesEmpty() }
+
+// GitIssuesEmpty is the package's GitIssuesEmpty in the language of msgs.
+func (msgs Messages) GitIssuesEmpty() string { return msgs.text(textGitIssuesEmpty) }
+
+// GitIssueStartWorktree says "Start Worktree"
+// in the language the app shows under cx.
+func GitIssueStartWorktree(cx *core.Scope) string { return For(cx).GitIssueStartWorktree() }
+
+// GitIssueStartWorktree is the package's GitIssueStartWorktree in the language of msgs.
+func (msgs Messages) GitIssueStartWorktree() string { return msgs.text(textGitIssueStartWorktree) }
+
+// GitChecksSendAgent says "Send Failing Checks to Agent"
+// in the language the app shows under cx.
+func GitChecksSendAgent(cx *core.Scope) string { return For(cx).GitChecksSendAgent() }
+
+// GitChecksSendAgent is the package's GitChecksSendAgent in the language of msgs.
+func (msgs Messages) GitChecksSendAgent() string { return msgs.text(textGitChecksSendAgent) }

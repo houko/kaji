@@ -686,3 +686,95 @@ chatDropFilesTitle:
   message: 松开即可附加文件
 chatDropFilesHint:
   message: 图片与源码文件将自动上传并附加到当前智能体对话
+navFleet:
+  message: 智能体调度
+fleetTitle:
+  message: 智能体调度大盘与看板
+fleetSubtitle:
+  message: 统一监督并行 Worktree 任务、处理待审批阻塞并一键采纳胜出方案。
+fleetViewLanes:
+  message: 活跃任务流
+fleetViewKanban:
+  message: 看板视图
+fleetLaunchArena:
+  message: 并行竞技场
+fleetKpiRunning:
+  message: 运行中
+fleetKpiAttention:
+  message: 待确认
+fleetKpiReview:
+  message: 待评审
+fleetKpiDone:
+  message: 已完成
+fleetKpiPorts:
+  message: 活跃端口
+fleetArenaGroups:
+  message: 并行 Worktree 对比组
+fleetAdoptWinner:
+  message: 采纳胜出分支
+fleetOpenLane:
+  message: 进入工作区
+boardTodo:
+  message: 待办
+boardInProgress:
+  message: 进行中
+boardInReview:
+  message: 待评审
+boardDone:
+  message: 已完成
+sidebarActiveFirst:
+  message: 活跃优先排序
+sidebarGroupProject:
+  message: 按项目分组
+arenaTitle:
+  message: 并行 Worktree 竞技场
+arenaSubtitle:
+  message: 将同一条指令并发派发到多个独立 Git Worktree，对比结果后一键合并胜出分支。
+arenaBaseRepo:
+  message: 基准工作区 / 仓库
+arenaPromptPlaceholder:
+  message: 输入要让多个并行智能体同时攻关的需求或修复任务…
+arenaAddSlot:
+  message: 添加赛道
+arenaLaunchBtn:
+  message: 并发启动所有赛道
+browserDesignMode:
+  message: 设计模式
+browserDesignHint:
+  message: 点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给智能体。
+browserDesignCaptureSample:
+  message: 捕获当前元素
+browserDesignInstruction:
+  message: 输入希望智能体修改的视觉或交互细节…
+browserDesignSend:
+  message: 发送给智能体
+explorerPorts:
+  message: 端口
+explorerPortsEmpty:
+  message: 未检测到正在监听的 TCP 端口
+explorerPortsPreview:
+  message: 预览
+wsEnvTitle:
+  message: 工作区环境变量 (.env)
+wsEnvSubtitle:
+  message: 自动注入到当前工作区的终端与脚本进程中。
+wsEnvAddVar:
+  message: 添加变量
+wsEnvKeyPlaceholder:
+  message: 变量名
+wsEnvValPlaceholder:
+  message: 变量值
+wsEnvSyncDisk:
+  message: 同步写入 .env 文件
+terminalSplit:
+  message: 分屏终端
+terminalUnsplit:
+  message: 单窗视图
+gitIssuesTitle:
+  message: GitHub Issues
+gitIssuesEmpty:
+  message: 暂无已加载的 GitHub Issues（需在 GitHub 仓库中安装 gh CLI）
+gitIssueStartWorktree:
+  message: 创建 Worktree
+gitChecksSendAgent:
+  message: 将失败检查交给智能体修复

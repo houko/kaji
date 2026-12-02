@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"time"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/nsgo-dev/nsgo/core"
@@ -12,7 +14,8 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// terminalPane embeds NSGo's Ghostty-powered ui/terminal.View connected over the daemon's binary PTY stream.
+// terminalPane embeds NSGo's Ghostty-powered ui/terminal.View connected over the daemon's binary PTY stream,
+// with Orca-style side-by-side multi-terminal split grid support.
 func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	autoStartedWS := core.NewSignal(cx, "")
@@ -53,6 +56,50 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) co
 		if lt := app.LiveTerminal(tid); lt != nil && lt.Conn != nil {
 			go func() { _, _ = lt.Conn.Write(seq) }()
 		}
+	}
+
+	toggleSplitTerminal := func() {
+		if app.SplitTerminalID.GetUntracked() != "" {
+			app.SplitTerminalID.Set("")
+			return
+		}
+		activeID := app.ActiveTerminalID.GetUntracked()
+		for _, t := range app.Terminals.GetUntracked() {
+			if t.ID != activeID {
+				if app.LiveTerminal(t.ID) == nil {
+					app.AttachTerminal(t)
+					if activeID != "" {
+						app.ActiveTerminalID.Set(activeID)
+					}
+				}
+				app.SplitTerminalID.Set(t.ID)
+				return
+			}
+		}
+		// Only 1 terminal exists: spawn a second terminal and split side-by-side once attached.
+		prevActive := activeID
+		app.CreateAndAttachTerminal()
+		go func() {
+			for range 25 {
+				var secondID string
+				for _, t := range app.Terminals.GetUntracked() {
+					if t.ID != prevActive && app.LiveTerminal(t.ID) != nil {
+						secondID = t.ID
+						break
+					}
+				}
+				if secondID != "" {
+					app.Scope.Post(func() {
+						if prevActive != "" {
+							app.ActiveTerminalID.Set(prevActive)
+						}
+						app.SplitTerminalID.Set(secondID)
+					})
+					return
+				}
+				time.Sleep(80 * time.Millisecond)
+			}
+		}()
 	}
 
 	return core.View{
@@ -122,78 +169,162 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) co
 							},
 						},
 					},
-					core.Show{
-						When: func() bool { return app.ActiveTerminalID.Get() != "" },
-						Then: func(cx *core.Scope) core.Node {
-							return ui.IconButton{
-								TestID:    "btn-kill-terminal",
-								Icon:      lucide.Trash,
-								LabelFunc: func() string { return locales.TerminalKill(cx) },
-								OnPress: func() {
-									if tid := app.ActiveTerminalID.GetUntracked(); tid != "" {
-										app.KillTerminal(tid)
+					core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
+						Children: []core.Node{
+							core.Show{
+								When: func() bool { return app.ActiveTerminalID.Get() != "" && (isCompact == nil || !isCompact()) },
+								Then: func(cx *core.Scope) core.Node {
+									return ui.Button{
+										TestID: "btn-terminal-split",
+										Icon:   lucide.Columns2,
+										TextFunc: func() string {
+											if app.SplitTerminalID.Get() != "" {
+												return locales.TerminalUnsplit(cx)
+											}
+											return locales.TerminalSplit(cx)
+										},
+										Variant: ui.ButtonOutline,
+										Size:    ui.SizeSmall,
+										OnPress: toggleSplitTerminal,
 									}
 								},
-							}
+							},
+							core.Show{
+								When: func() bool { return app.ActiveTerminalID.Get() != "" },
+								Then: func(cx *core.Scope) core.Node {
+									return ui.IconButton{
+										TestID:    "btn-kill-terminal",
+										Icon:      lucide.Trash,
+										LabelFunc: func() string { return locales.TerminalKill(cx) },
+										OnPress: func() {
+											if tid := app.ActiveTerminalID.GetUntracked(); tid != "" {
+												if app.SplitTerminalID.GetUntracked() == tid {
+													app.SplitTerminalID.Set("")
+												}
+												app.KillTerminal(tid)
+											}
+										},
+									}
+								},
+							},
 						},
 					},
 				},
 			},
 
-			// Terminal viewport (keyed per terminal ID via core.Each so switching tabs mounts the right Session)
+			// Terminal viewport (single or Orca-style side-by-side split grid)
 			core.View{
-				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+				Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 				Children: []core.Node{
-					core.Each(func() []protocol.TerminalInfo {
-						tid := app.ActiveTerminalID.Get()
-						if tid == "" || app.LiveTerminal(tid) == nil {
-							return nil
-						}
-						for _, t := range app.Terminals.Get() {
-							if t.ID == tid {
-								return []protocol.TerminalInfo{t}
-							}
-						}
-						return nil
-					}, func(t protocol.TerminalInfo) string { return t.ID },
-						func(cx *core.Scope, item func() protocol.TerminalInfo, _ func() int) core.Node {
-							tid := item().ID
-							lt := app.LiveTerminal(tid)
-							if lt == nil || lt.Session == nil {
+					core.View{
+						Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+						Children: []core.Node{
+							core.Each(func() []protocol.TerminalInfo {
+								tid := app.ActiveTerminalID.Get()
+								if tid == "" || app.LiveTerminal(tid) == nil {
+									return nil
+								}
+								for _, t := range app.Terminals.Get() {
+									if t.ID == tid {
+										return []protocol.TerminalInfo{t}
+									}
+								}
 								return nil
-							}
-							termTheme := terminal.DarkTheme()
-							if !cx.Dark() {
-								termTheme = terminal.LightTheme()
-							}
-							return uiterm.View{
-								TestID:    "terminal-view-" + tid,
-								Label:     "Interactive Terminal",
-								Terminal:  lt.Session,
-								Theme:     termTheme,
-								Font:      core.Font{Size: core.Points(app.CodeSize.Get())},
-								AutoFocus: true,
-								Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-							}
-						}),
+							}, func(t protocol.TerminalInfo) string { return t.ID },
+								func(cx *core.Scope, item func() protocol.TerminalInfo, _ func() int) core.Node {
+									tid := item().ID
+									lt := app.LiveTerminal(tid)
+									if lt == nil || lt.Session == nil {
+										return nil
+									}
+									termTheme := terminal.DarkTheme()
+									if !cx.Dark() {
+										termTheme = terminal.LightTheme()
+									}
+									return uiterm.View{
+										TestID:    "terminal-view-" + tid,
+										Label:     "Interactive Terminal",
+										Terminal:  lt.Session,
+										Theme:     termTheme,
+										Font:      core.Font{Size: core.Points(app.CodeSize.Get())},
+										AutoFocus: true,
+										Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+									}
+								}),
+							core.Show{
+								When: func() bool {
+									tid := app.ActiveTerminalID.Get()
+									return tid == "" || app.LiveTerminal(tid) == nil
+								},
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 10},
+										Children: []core.Node{
+											ui.Icon(lucide.Terminal, 24, colors.Muted),
+											ui.Textf(func() string { return locales.PaneTerminal(cx) }, 14, ui.Medium, colors.Text),
+											ui.Button{
+												TestID:   "btn-start-terminal",
+												TextFunc: func() string { return locales.TerminalNew(cx) },
+												Icon:     lucide.Plus,
+												Variant:  ui.ButtonSecondary,
+												OnPress:  func() { app.CreateAndAttachTerminal() },
+											},
+										},
+									}
+								},
+							},
+						},
+					},
 					core.Show{
 						When: func() bool {
-							tid := app.ActiveTerminalID.Get()
-							return tid == "" || app.LiveTerminal(tid) == nil
+							sid := app.SplitTerminalID.Get()
+							return sid != "" && sid != app.ActiveTerminalID.Get() && app.LiveTerminal(sid) != nil && (isCompact == nil || !isCompact())
 						},
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
-								Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 10},
+								TestID: "terminal-split-pane",
+								Style: core.Style{
+									FlexGrow:  1,
+									MinHeight: core.Pt(0),
+									MinWidth:  core.Pt(0),
+									Borders:   core.Edges{Left: 1},
+								},
+								StyleFunc: func() core.Style {
+									return core.Style{BorderColors: core.EdgeColors{Left: colors.Line()}}
+								},
 								Children: []core.Node{
-									ui.Icon(lucide.Terminal, 24, colors.Muted),
-									ui.Textf(func() string { return locales.PaneTerminal(cx) }, 14, ui.Medium, colors.Text),
-									ui.Button{
-										TestID:   "btn-start-terminal",
-										TextFunc: func() string { return locales.TerminalNew(cx) },
-										Icon:     lucide.Plus,
-										Variant:  ui.ButtonSecondary,
-										OnPress:  func() { app.CreateAndAttachTerminal() },
-									},
+									core.Each(func() []protocol.TerminalInfo {
+										sid := app.SplitTerminalID.Get()
+										if sid == "" || app.LiveTerminal(sid) == nil {
+											return nil
+										}
+										for _, t := range app.Terminals.Get() {
+											if t.ID == sid {
+												return []protocol.TerminalInfo{t}
+											}
+										}
+										return nil
+									}, func(t protocol.TerminalInfo) string { return t.ID },
+										func(cx *core.Scope, item func() protocol.TerminalInfo, _ func() int) core.Node {
+											sid := item().ID
+											lt := app.LiveTerminal(sid)
+											if lt == nil || lt.Session == nil {
+												return nil
+											}
+											termTheme := terminal.DarkTheme()
+											if !cx.Dark() {
+												termTheme = terminal.LightTheme()
+											}
+											return uiterm.View{
+												TestID:   "terminal-split-view-" + sid,
+												Label:    "Split Terminal",
+												Terminal: lt.Session,
+												Theme:    termTheme,
+												Font:     core.Font{Size: core.Points(app.CodeSize.Get())},
+												Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+											}
+										}),
 								},
 							}
 						},

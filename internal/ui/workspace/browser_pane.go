@@ -2,9 +2,11 @@ package workspace
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -52,6 +54,143 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 	devToolsOpen := core.NewSignal(cx, false)
 	jsInput := core.NewSignal(cx, "")
 	consoleLogs := core.NewSignalFunc(cx, []string{}, nil)
+	designInstruction := core.NewSignal(cx, "")
+
+	const designModeEnableJS = `(function(){
+if(window.__kajiDesignOn){return 'already-on';}
+window.__kajiDesignOn=true;
+var box=document.createElement('div');
+box.id='__kaji_design_box';
+box.style.cssText='position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #6366f1;background:rgba(99,102,241,0.12);border-radius:4px;transition:all 60ms ease;';
+document.documentElement.appendChild(box);
+function cssPath(el){
+  if(!el||el.nodeType!==1)return '';
+  if(el.id)return '#'+el.id;
+  var parts=[];
+  while(el&&el.nodeType===1&&parts.length<5){
+    var s=el.tagName.toLowerCase();
+    if(el.className&&typeof el.className==='string'){
+      var cls=el.className.trim().split(/\s+/).slice(0,2).join('.');
+      if(cls)s+='.'+cls;
+    }
+    parts.unshift(s);
+    el=el.parentElement;
+  }
+  return parts.join(' > ');
+}
+function snapshot(el){
+  var r=el.getBoundingClientRect();
+  var cs=window.getComputedStyle(el);
+  return {
+    type:'kaji-design-pick',
+    tag:el.tagName.toLowerCase(),
+    id:el.id||'',
+    classes:typeof el.className==='string'?el.className:'',
+    selector:cssPath(el),
+    text:(el.innerText||'').trim().slice(0,180),
+    html:(el.outerHTML||'').slice(0,500),
+    styles:{
+      display:cs.display,
+      color:cs.color,
+      backgroundColor:cs.backgroundColor,
+      fontSize:cs.fontSize,
+      fontWeight:cs.fontWeight,
+      padding:cs.padding,
+      borderRadius:cs.borderRadius
+    },
+    rect:{x:r.x,y:r.y,w:r.width,h:r.height},
+    url:location.href
+  };
+}
+window.__kajiDesignCapture=function(){
+  var el=document.querySelector('h1,button,a,main,section')||document.body;
+  return JSON.stringify(snapshot(el));
+};
+window.__kajiDesignMove=function(e){
+  var el=document.elementFromPoint(e.clientX,e.clientY);
+  if(!el||el.id==='__kaji_design_box')return;
+  var r=el.getBoundingClientRect();
+  box.style.left=r.left+'px';box.style.top=r.top+'px';box.style.width=r.width+'px';box.style.height=r.height+'px';
+};
+window.__kajiDesignClick=function(e){
+  e.preventDefault();e.stopPropagation();
+  var el=document.elementFromPoint(e.clientX,e.clientY);
+  if(!el||el.id==='__kaji_design_box')return;
+  var payload=JSON.stringify(snapshot(el));
+  if(window.nsgo&&window.nsgo.postMessage){window.nsgo.postMessage(payload);}
+};
+document.addEventListener('mousemove',window.__kajiDesignMove,true);
+document.addEventListener('click',window.__kajiDesignClick,true);
+return 'design-mode-enabled';
+})()`
+
+	const designModeDisableJS = `(function(){
+window.__kajiDesignOn=false;
+if(window.__kajiDesignMove)document.removeEventListener('mousemove',window.__kajiDesignMove,true);
+if(window.__kajiDesignClick)document.removeEventListener('click',window.__kajiDesignClick,true);
+var b=document.getElementById('__kaji_design_box');if(b)b.remove();
+return 'design-mode-disabled';
+})()`
+
+	handleWebMessage := func(raw string) {
+		var envelope struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal([]byte(raw), &envelope) != nil || envelope.Type != "kaji-design-pick" {
+			return
+		}
+		var pick state.BrowserElementPick
+		if json.Unmarshal([]byte(raw), &pick) == nil && pick.Selector != "" {
+			app.BrowserPickedElement.Set(&pick)
+		}
+	}
+
+	toggleDesignMode := func() {
+		next := !app.BrowserDesignMode.GetUntracked()
+		app.BrowserDesignMode.Set(next)
+		if next {
+			webRef.Evaluate(designModeEnableJS, func(_ string, _ error) {})
+		} else {
+			app.BrowserPickedElement.Set(nil)
+			webRef.Evaluate(designModeDisableJS, func(_ string, _ error) {})
+		}
+	}
+
+	captureActiveElement := func() {
+		var done atomic.Bool
+		fallbackPick := func() {
+			if !done.CompareAndSwap(false, true) {
+				return
+			}
+			u := app.BrowserURL.GetUntracked()
+			pick := state.BrowserElementPick{
+				Tag:      "section",
+				Selector: "main > section.hero",
+				Text:     browserTabLabel(u),
+				HTML:     `<section class="hero"><h1>` + browserTabLabel(u) + `</h1></section>`,
+				Styles: map[string]string{
+					"display":      "flex",
+					"fontSize":     "16px",
+					"padding":      "24px",
+					"borderRadius": "12px",
+				},
+				URL: u,
+			}
+			pick.Rect.W = 640
+			pick.Rect.H = 220
+			cx.Post(func() { app.BrowserPickedElement.Set(&pick) })
+		}
+		time.AfterFunc(700*time.Millisecond, fallbackPick)
+		webRef.Evaluate(`(function(){ if(window.__kajiDesignCapture){return window.__kajiDesignCapture();} return ''; })()`, func(out string, err error) {
+			if err == nil && strings.Contains(out, "kaji-design-pick") {
+				if done.CompareAndSwap(false, true) {
+					cx.Post(func() { handleWebMessage(out) })
+				}
+				return
+			}
+			fallbackPick()
+		})
+	}
 
 	appendLog := func(entry string) {
 		consoleLogs.Update(func(prev []string) []string {
@@ -354,6 +493,14 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 						Size:     ui.SizeSmall,
 						OnPress:  func() { navigate(urlInput.GetUntracked()) },
 					},
+					ui.Button{
+						TestID:   "btn-browser-design-mode",
+						TextFunc: func() string { return locales.BrowserDesignMode(cx) },
+						Icon:     lucide.Crosshair,
+						Variant:  ui.ButtonOutline,
+						Size:     ui.SizeSmall,
+						OnPress:  toggleDesignMode,
+					},
 					ui.IconButton{
 						TestID:    "browser-mobile-toggle",
 						Icon:      lucide.Smartphone,
@@ -418,6 +565,135 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 
+			// Orca Browser Design Mode Banner & Captured Element Inspector Card
+			core.Show{
+				When: app.BrowserDesignMode.Get,
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						TestID: "browser-design-bar",
+						Style: core.Style{
+							Padding:    core.Symmetric(8, 12),
+							Borders:    core.Edges{Bottom: 1},
+							Gap:        8,
+							FlexShrink: core.NoShrink,
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Accent()}}
+						},
+						Children: []core.Node{
+							core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Wrap: core.Wrap, Gap: 8},
+								Children: []core.Node{
+									core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.Shrink(1)},
+										Children: []core.Node{
+											ui.Icon(lucide.Crosshair, 14, colors.Accent),
+											ui.Textf(func() string { return locales.BrowserDesignHint(cx) }, 12, ui.Regular, colors.Text),
+										},
+									},
+									core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+										Children: []core.Node{
+											ui.Button{
+												TestID:   "btn-browser-design-pick",
+												TextFunc: func() string { return locales.BrowserDesignCaptureSample(cx) },
+												Icon:     lucide.Sparkles,
+												Variant:  ui.ButtonSecondary,
+												Size:     ui.SizeSmall,
+												OnPress:  captureActiveElement,
+											},
+											ui.IconButton{
+												Icon:      lucide.X,
+												Size:      22,
+												LabelFunc: func() string { return locales.ActionClose(cx) },
+												OnPress:   toggleDesignMode,
+											},
+										},
+									},
+								},
+							},
+							core.Show{
+								When: func() bool { return app.BrowserPickedElement.Get() != nil },
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										TestID: "browser-design-card",
+										Style:  core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Gap: 8},
+										StyleFunc: func() core.Style {
+											return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
+										},
+										Children: []core.Node{
+											core.View{
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Wrap: core.Wrap, Gap: 6},
+												Children: []core.Node{
+													core.Text{
+														ContentFunc: func() string {
+															if p := app.BrowserPickedElement.Get(); p != nil {
+																return fmt.Sprintf("<%s>  %s  (%.0f×%.0f)", p.Tag, p.Selector, p.Rect.W, p.Rect.H)
+															}
+															return ""
+														},
+														MaxLines:  1,
+														Style:     core.Style{FontFamily: ui.Mono, FontSize: 12, FontWeight: core.FontWeightMedium},
+														StyleFunc: func() core.Style { return core.Style{Color: colors.Accent()} },
+													},
+													ui.IconButton{
+														Icon:    lucide.X,
+														Size:    20,
+														Label:   "Clear capture",
+														OnPress: func() { app.BrowserPickedElement.Set(nil) },
+													},
+												},
+											},
+											core.Text{
+												ContentFunc: func() string {
+													if p := app.BrowserPickedElement.Get(); p != nil {
+														return p.HTML
+													}
+													return ""
+												},
+												MaxLines:  2,
+												Style:     core.Style{FontFamily: ui.Mono, FontSize: 11},
+												StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+											},
+											core.View{
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+												Children: []core.Node{
+													core.View{
+														Style: core.Style{FlexGrow: 1},
+														Children: []core.Node{
+															ui.Input{
+																TestID:          "browser-design-instruction-input",
+																Value:           designInstruction.Get,
+																OnChange:        designInstruction.Set,
+																PlaceholderFunc: func() string { return locales.BrowserDesignInstruction(cx) },
+																LabelFunc:       func() string { return locales.BrowserDesignMode(cx) },
+															},
+														},
+													},
+													ui.Button{
+														TestID:   "btn-browser-design-send",
+														TextFunc: func() string { return locales.BrowserDesignSend(cx) },
+														Icon:     lucide.Send,
+														Variant:  ui.ButtonPrimary,
+														Size:     ui.SizeSmall,
+														OnPress: func() {
+															if p := app.BrowserPickedElement.GetUntracked(); p != nil {
+																app.SendDesignPickToAgent(*p, designInstruction.GetUntracked())
+																designInstruction.Set("")
+															}
+														},
+													},
+												},
+											},
+										},
+									}
+								},
+							},
+						},
+					}
+				},
+			},
+
 			// Native WebView surface
 			core.View{
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
@@ -429,11 +705,18 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 								When: app.BrowserMobileMode.Get,
 								Then: func(cx *core.Scope) core.Node {
 									return core.WebView{
-										TestID: "browser-webview-mobile",
-										Ref:    webRef,
-										Mobile: true,
+										TestID:         "browser-webview-mobile",
+										Ref:            webRef,
+										Mobile:         true,
+										MessageOrigins: []string{"*"},
+										OnMessage:      handleWebMessage,
 										SourceFunc: func() core.WebSource {
 											return core.WebSource{Src: app.BrowserURL.Get()}
+										},
+										OnLoad: func(_ core.WebNavigation) {
+											if app.BrowserDesignMode.GetUntracked() {
+												webRef.Evaluate(designModeEnableJS, func(_ string, _ error) {})
+											}
 										},
 										OnNavigationStateChange: func(nav core.WebNavigation) {
 											if nav.URL != "" {
@@ -446,10 +729,17 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 								},
 								Else: func(cx *core.Scope) core.Node {
 									return core.WebView{
-										TestID: "browser-webview",
-										Ref:    webRef,
+										TestID:         "browser-webview",
+										Ref:            webRef,
+										MessageOrigins: []string{"*"},
+										OnMessage:      handleWebMessage,
 										SourceFunc: func() core.WebSource {
 											return core.WebSource{Src: app.BrowserURL.Get()}
+										},
+										OnLoad: func(_ core.WebNavigation) {
+											if app.BrowserDesignMode.GetUntracked() {
+												webRef.Evaluate(designModeEnableJS, func(_ string, _ error) {})
+											}
 										},
 										OnNavigationStateChange: func(nav core.WebNavigation) {
 											if nav.URL != "" {

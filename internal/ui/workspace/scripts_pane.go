@@ -3,6 +3,8 @@ package workspace
 import (
 	"context"
 	"fmt"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -14,10 +16,65 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// scriptsPane lists discovered workspace scripts with start/stop controls, allocated ports, and live logs.
+type envEntry struct {
+	Key   string
+	Value string
+}
+
+// scriptsPane lists discovered workspace scripts with start/stop controls, allocated ports, live logs,
+// and Orca's per-workspace .env environment variable editor (automatically injected into terminals & scripts).
 func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	selectedScript := core.NewSignal(cx, "")
+	newEnvKey := core.NewSignal(cx, "")
+	newEnvVal := core.NewSignal(cx, "")
+	revealEnv := core.NewSignal(cx, false)
+	syncDotEnv := core.NewSignal(cx, true)
+
+	sortedEnv := core.NewMemoFunc(cx, func() []envEntry {
+		m := app.WorkspaceEnv.Get()
+		keys := make([]string, 0, len(m))
+		for k := range m {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		out := make([]envEntry, 0, len(keys))
+		for _, k := range keys {
+			out = append(out, envEntry{Key: k, Value: m[k]})
+		}
+		return out
+	}, nil)
+
+	addEnvVar := func() {
+		k := strings.TrimSpace(newEnvKey.GetUntracked())
+		v := newEnvVal.GetUntracked()
+		ws := app.SelectedWorkspace()
+		if k == "" || ws == nil {
+			return
+		}
+		next := make(map[string]string)
+		for ek, ev := range app.WorkspaceEnv.GetUntracked() {
+			next[ek] = ev
+		}
+		next[k] = v
+		newEnvKey.Set("")
+		newEnvVal.Set("")
+		app.SaveWorkspaceEnv(ws.ID, next, syncDotEnv.GetUntracked())
+	}
+
+	deleteEnvVar := func(key string) {
+		ws := app.SelectedWorkspace()
+		if ws == nil || key == "" {
+			return
+		}
+		next := make(map[string]string)
+		for ek, ev := range app.WorkspaceEnv.GetUntracked() {
+			if ek != key {
+				next[ek] = ev
+			}
+		}
+		app.SaveWorkspaceEnv(ws.ID, next, syncDotEnv.GetUntracked())
+	}
 
 	startScript := func(scriptID string) {
 		cl := app.Client()
@@ -48,27 +105,31 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 		}()
 	}
 
-	return core.View{
+	return core.Scroll{
 		TestID: "pane-scripts",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			core.Show{
-				When: func() bool { return len(app.WorkspaceScripts.Get()) == 0 },
-				Then: func(cx *core.Scope) core.Node {
-					return core.View{
-						Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8},
-						Children: []core.Node{
-							ui.Icon(lucide.Play, 24, colors.Muted),
-							ui.Textf(func() string { return locales.ScriptsEmpty(cx) }, 13, ui.Regular, colors.Muted),
+			core.View{
+				Style: core.Style{Padding: core.All(16), Gap: 18},
+				Children: []core.Node{
+					// Section 1: Workspace Scripts
+					core.Show{
+						When: func() bool { return len(app.WorkspaceScripts.Get()) == 0 },
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{Padding: core.All(18), CornerRadius: 10, BorderWidth: 1, AlignItems: core.AlignCenter, Gap: 6},
+								StyleFunc: func() core.Style {
+									return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
+								},
+								Children: []core.Node{
+									ui.Icon(lucide.Play, 20, colors.Muted),
+									ui.Textf(func() string { return locales.ScriptsEmpty(cx) }, 12.5, ui.Regular, colors.Muted),
+								},
+							}
 						},
-					}
-				},
-				Else: func(cx *core.Scope) core.Node {
-					return core.Scroll{
-						Style: core.Style{FlexGrow: 1},
-						Children: []core.Node{
-							core.View{
-								Style: core.Style{Padding: core.All(16), Gap: 12},
+						Else: func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{Gap: 10},
 								Children: []core.Node{
 									core.Each(app.WorkspaceScripts.Get, func(sc protocol.ScriptStatus) string { return sc.ScriptID },
 										func(cx *core.Scope, item func() protocol.ScriptStatus, _ func() int) core.Node {
@@ -119,8 +180,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 																						Variant:  ui.ButtonGhost,
 																						Size:     ui.SizeSmall,
 																						OnPress: func() {
-																							app.BrowserURL.Set(fmt.Sprintf("http://127.0.0.1:%d", item().Port))
-																							app.ActivePane.Set(state.PaneBrowser)
+																							app.OpenURLInBrowser(fmt.Sprintf("http://127.0.0.1:%d", item().Port))
 																						},
 																					}
 																				},
@@ -188,9 +248,144 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 											}
 										}),
 								},
+							}
+						},
+					},
+
+					// Section 2: Orca Per-Workspace Environment (.env) Editor
+					core.View{
+						TestID: "ws-env-section",
+						Style:  core.Style{Padding: core.All(14), CornerRadius: 10, BorderWidth: 1, Gap: 10},
+						StyleFunc: func() core.Style {
+							return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
+						},
+						Children: []core.Node{
+							core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Wrap: core.Wrap, Gap: 8},
+								Children: []core.Node{
+									core.View{
+										Style: core.Style{Gap: 2},
+										Children: []core.Node{
+											ui.Textf(func() string { return locales.WsEnvTitle(cx) }, 14, ui.Semibold, colors.Text),
+											ui.Textf(func() string { return locales.WsEnvSubtitle(cx) }, 12, ui.Regular, colors.Muted),
+										},
+									},
+									core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+										Children: []core.Node{
+											core.View{
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5},
+												Children: []core.Node{
+													ui.Checkbox{
+														LabelFunc: func() string { return locales.WsEnvSyncDisk(cx) },
+														Checked:   syncDotEnv.Get,
+														OnChange:  syncDotEnv.Set,
+													},
+													ui.Textf(func() string { return locales.WsEnvSyncDisk(cx) }, 11.5, ui.Regular, colors.Muted),
+												},
+											},
+											ui.IconButton{
+												TestID:  "btn-ws-env-reveal",
+												Icon:    lucide.Eye,
+												Size:    26,
+												Selected: revealEnv.Get,
+												Label:   "Show/hide values",
+												OnPress: func() { revealEnv.Update(func(v bool) bool { return !v }) },
+											},
+										},
+									},
+								},
+							},
+							// Existing env key/value rows
+							core.Each(sortedEnv.Get, func(e envEntry) string { return e.Key },
+								func(cx *core.Scope, item func() envEntry, _ func() int) core.Node {
+									e := item()
+									return core.View{
+										TestID: "ws-env-row-" + e.Key,
+										Style: core.Style{
+											Direction:      core.Row,
+											AlignItems:     core.AlignCenter,
+											JustifyContent: core.JustifySpaceBetween,
+											Padding:        core.Symmetric(6, 10),
+											CornerRadius:   7,
+											BorderWidth:    1,
+											Gap:            8,
+										},
+										StyleFunc: func() core.Style {
+											return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
+										},
+										Children: []core.Node{
+											core.View{
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, FlexGrow: 1, MinWidth: core.Pt(0)},
+												Children: []core.Node{
+													core.Text{
+														Content:   e.Key,
+														Style:     core.Style{FontFamily: ui.Mono, FontSize: 12, FontWeight: core.FontWeightSemibold},
+														StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
+													},
+													core.Text{
+														ContentFunc: func() string {
+															if revealEnv.Get() {
+																return item().Value
+															}
+															return "••••••••"
+														},
+														MaxLines:  1,
+														Style:     core.Style{FontFamily: ui.Mono, FontSize: 12, FlexShrink: core.Shrink(1)},
+														StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+													},
+												},
+											},
+											ui.IconButton{
+												Icon:      lucide.Trash,
+												Size:      22,
+												LabelFunc: func() string { return locales.ActionDelete(cx) },
+												OnPress:   func() { deleteEnvVar(e.Key) },
+											},
+										},
+									}
+								}),
+							// Add new variable row
+							core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+								Children: []core.Node{
+									core.View{
+										Style: core.Style{FlexGrow: 1},
+										Children: []core.Node{
+											ui.Input{
+												TestID:          "ws-env-key-input",
+												Value:           newEnvKey.Get,
+												OnChange:        newEnvKey.Set,
+												PlaceholderFunc: func() string { return locales.WsEnvKeyPlaceholder(cx) },
+												LabelFunc:       func() string { return locales.WsEnvKeyPlaceholder(cx) },
+											},
+										},
+									},
+									core.View{
+										Style: core.Style{FlexGrow: 1},
+										Children: []core.Node{
+											ui.Input{
+												TestID:          "ws-env-val-input",
+												Value:           newEnvVal.Get,
+												OnChange:        newEnvVal.Set,
+												OnSubmit:        func(string) { addEnvVar() },
+												PlaceholderFunc: func() string { return locales.WsEnvValPlaceholder(cx) },
+												LabelFunc:       func() string { return locales.WsEnvValPlaceholder(cx) },
+											},
+										},
+									},
+									ui.Button{
+										TestID:   "btn-ws-env-add",
+										TextFunc: func() string { return locales.WsEnvAddVar(cx) },
+										Icon:     lucide.Plus,
+										Variant:  ui.ButtonPrimary,
+										Size:     ui.SizeSmall,
+										OnPress:  addEnvVar,
+									},
+								},
 							},
 						},
-					}
+					},
 				},
 			},
 		},

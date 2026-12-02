@@ -3,6 +3,7 @@ package sidebar
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -35,9 +36,29 @@ func (v View) Render(cx *core.Scope) core.Node {
 
 	filteredWorkspaces := core.NewMemoFunc(cx, func() []protocol.Workspace {
 		all := app.Workspaces.Get()
+		agents := app.Agents.Get()
 		query := strings.ToLower(strings.TrimSpace(app.SidebarFilter.Get()))
 		labelID := app.SelectedLabelID.Get()
 		showArch := app.ShowArchived.Get()
+		activeFirst := app.SidebarActiveFirst.Get()
+
+		wsUrgency := func(wsID string) int {
+			best := 2
+			for _, a := range agents {
+				if a.WorkspaceID != wsID || a.Archived {
+					continue
+				}
+				if a.AttentionRequired || len(a.PendingPermissions) > 0 || len(a.PendingQuestions) > 0 {
+					return 0
+				}
+				if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
+					if best > 1 {
+						best = 1
+					}
+				}
+			}
+			return best
+		}
 
 		var pinned, regular []protocol.Workspace
 		for _, w := range all {
@@ -55,6 +76,15 @@ func (v View) Render(cx *core.Scope) core.Node {
 			} else {
 				regular = append(regular, w)
 			}
+		}
+		if activeFirst {
+			sort.SliceStable(regular, func(i, j int) bool {
+				ui, uj := wsUrgency(regular[i].ID), wsUrgency(regular[j].ID)
+				if ui != uj {
+					return ui < uj
+				}
+				return regular[i].UpdatedAt.After(regular[j].UpdatedAt)
+			})
 		}
 		return append(pinned, regular...)
 	}, nil)
@@ -117,6 +147,12 @@ func (v View) Render(cx *core.Scope) core.Node {
 								OnPress:   func() { app.CommandOpen.Set(true) },
 							},
 							ui.IconButton{
+								TestID:    "btn-sidebar-arena",
+								Icon:      lucide.GitFork,
+								LabelFunc: func() string { return locales.FleetLaunchArena(cx) },
+								OnPress:   func() { app.ArenaLauncherOpen.Set(true) },
+							},
+							ui.IconButton{
 								TestID:    "btn-new-workspace",
 								Icon:      lucide.Plus,
 								LabelFunc: func() string { return locales.NewWorkspace(cx) },
@@ -138,6 +174,14 @@ func (v View) Render(cx *core.Scope) core.Node {
 						PlaceholderFunc: func() string { return locales.SidebarFilterPlaceholder(cx) },
 						LabelFunc:       func() string { return locales.SidebarFilterPlaceholder(cx) },
 						Style:           core.Style{FlexGrow: 1, Height: core.Pt(30)},
+					},
+					ui.IconButton{
+						TestID:    "btn-sidebar-active-first",
+						Icon:      lucide.Zap,
+						Size:      28,
+						Selected:  app.SidebarActiveFirst.Get,
+						LabelFunc: func() string { return locales.SidebarActiveFirst(cx) },
+						OnPress:   func() { app.SidebarActiveFirst.Update(func(v bool) bool { return !v }) },
 					},
 					ui.IconButton{
 						TestID:    "btn-manage-labels",
@@ -255,6 +299,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 					return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}}
 				},
 				Children: []core.Node{
+					navItem(cx, app, state.NavFleet, lucide.LayoutGrid, func() string { return locales.NavFleet(cx) }, "nav-fleet", selectNav),
 					navItem(cx, app, state.NavProjects, lucide.FolderGit2, func() string { return locales.NavProjects(cx) }, "nav-projects", selectNav),
 					navItem(cx, app, state.NavSessions, lucide.ClockFading, func() string { return locales.NavSessions(cx) }, "nav-sessions", selectNav),
 					navItem(cx, app, state.NavSchedules, lucide.Clock, func() string { return locales.NavSchedules(cx) }, "nav-schedules", selectNav),

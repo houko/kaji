@@ -11,6 +11,7 @@ import (
 	"github.com/yldm/kaji/internal/ui/explorer"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
+	"github.com/yldm/kaji/pkg/protocol"
 )
 
 // View renders the main Workspace surface with responsive desktop/mobile header chrome,
@@ -26,6 +27,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 	paneMenuOpen := core.NewSignal(cx, false)
 	editorMenuOpen := core.NewSignal(cx, false)
 	branchMenuOpen := core.NewSignal(cx, false)
+	boardMenuOpen := core.NewSignal(cx, false)
 
 	renderPane := func(kind state.PaneKind) core.Node {
 		switch kind {
@@ -280,6 +282,74 @@ func (v View) Render(cx *core.Scope) core.Node {
 															},
 														},
 													}
+												},
+											},
+											// Orca-style clickable Kanban Board Status pill
+											ui.Menu{
+												Open:         boardMenuOpen.Get,
+												OnOpenChange: func(open bool, _ base.Reason) { boardMenuOpen.Set(open) },
+												Trigger: ui.Button{
+													TestID: "btn-ws-board-status",
+													TextFunc: func() string {
+														ws := app.SelectedWorkspace()
+														if ws == nil {
+															return ""
+														}
+														switch app.EffectiveBoardStatus(*ws) {
+														case protocol.BoardInProgress:
+															return locales.BoardInProgress(cx)
+														case protocol.BoardInReview:
+															return locales.BoardInReview(cx)
+														case protocol.BoardDone:
+															return locales.BoardDone(cx)
+														default:
+															return locales.BoardTodo(cx)
+														}
+													},
+													Variant: ui.ButtonGhost,
+													Size:    ui.SizeSmall,
+												},
+												Children: []core.Node{
+													ui.MenuItem{
+														TextFunc: func() string { return locales.BoardTodo(cx) },
+														Icon:     lucide.Circle,
+														OnSelect: func() {
+															boardMenuOpen.Set(false)
+															if ws := app.SelectedWorkspace(); ws != nil {
+																app.SetWorkspaceBoardStatus(ws.ID, protocol.BoardTodo)
+															}
+														},
+													},
+													ui.MenuItem{
+														TextFunc: func() string { return locales.BoardInProgress(cx) },
+														Icon:     lucide.Play,
+														OnSelect: func() {
+															boardMenuOpen.Set(false)
+															if ws := app.SelectedWorkspace(); ws != nil {
+																app.SetWorkspaceBoardStatus(ws.ID, protocol.BoardInProgress)
+															}
+														},
+													},
+													ui.MenuItem{
+														TextFunc: func() string { return locales.BoardInReview(cx) },
+														Icon:     lucide.GitPullRequest,
+														OnSelect: func() {
+															boardMenuOpen.Set(false)
+															if ws := app.SelectedWorkspace(); ws != nil {
+																app.SetWorkspaceBoardStatus(ws.ID, protocol.BoardInReview)
+															}
+														},
+													},
+													ui.MenuItem{
+														TextFunc: func() string { return locales.BoardDone(cx) },
+														Icon:     lucide.Check,
+														OnSelect: func() {
+															boardMenuOpen.Set(false)
+															if ws := app.SelectedWorkspace(); ws != nil {
+																app.SetWorkspaceBoardStatus(ws.ID, protocol.BoardDone)
+															}
+														},
+													},
 												},
 											},
 										},

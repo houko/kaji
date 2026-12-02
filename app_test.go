@@ -411,3 +411,71 @@ func TestKajiDeepParityVisualAcceptance(t *testing.T) {
 	app.Press("id:diagnostics-close")
 	app.WaitForGone("id:diagnostics-dialog", 2*time.Second)
 }
+
+func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
+	app, _ := startTestApp(t, 1280, 820)
+
+	// Start from interactive demo git workspace so Arena spawns real isolated git worktrees!
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+
+	// 1. Open Parallel Worktree Arena Launcher Modal & launch 2 concurrent worktree lanes
+	app.Press("id:btn-sidebar-arena")
+	app.WaitFor("id:arena-launcher-dialog", 3*time.Second)
+	app.Type("id:arena-prompt-input", "Compare two caching implementations across parallel worktrees")
+	app.Screenshot("37-desktop-arena-launcher")
+	app.Press("id:arena-launch-submit")
+
+	// 2. Agent Fleet Dashboard with live Parallel Worktree Arena comparison + KPI cards
+	app.WaitFor("id:screen-fleet", 8*time.Second)
+	app.WaitFor("id:fleet-arena-section", 8*time.Second)
+	app.Settle()
+	app.Screenshot("38-desktop-fleet-dashboard")
+
+	// 3. 4-Column Kanban Board view
+	app.Press("id:fleet-tab-kanban")
+	app.WaitFor("id:fleet-kanban-board", 3*time.Second)
+	app.WaitFor("id:kanban-col-in_progress", 3*time.Second)
+	app.Screenshot("39-desktop-fleet-kanban")
+
+	// Return to active workspace for Browser Design Mode, Ports, Workspace .env, and Split Terminal
+	app.Press("id:fleet-tab-lanes")
+	app.WaitFor("id:fleet-lanes-list", 3*time.Second)
+	app.Key("mod+6") // Workspace -> Browser pane
+	app.WaitFor("id:pane-browser", 5*time.Second)
+
+	// 4. Browser Design Mode element capture inspector card
+	app.Press("id:btn-browser-design-mode")
+	app.WaitFor("id:browser-design-bar", 3*time.Second)
+	app.Press("id:btn-browser-design-pick")
+	app.WaitFor("id:browser-design-card", 5*time.Second)
+	app.Type("id:browser-design-instruction-input", "Increase spacing and align CTA button")
+	app.Screenshot("40-desktop-browser-design-mode")
+
+	// 5. Explorer Live Listening Ports tab
+	app.Press("id:explorer-tab-ports")
+	app.WaitFor("id:explorer-ports-panel", 5*time.Second)
+	time.Sleep(500 * time.Millisecond)
+	app.Settle()
+	app.Screenshot("41-desktop-explorer-ports")
+
+	// 6. Per-Workspace .env Environment Editor in Scripts pane
+	app.Press("id:tab-scripts")
+	app.WaitFor("id:ws-env-section", 5*time.Second)
+	app.Type("id:ws-env-key-input", "KAJI_STAGE")
+	app.Type("id:ws-env-val-input", "production")
+	app.Press("id:btn-ws-env-add")
+	app.WaitFor("id:ws-env-row-KAJI_STAGE", 5*time.Second)
+	app.Screenshot("42-desktop-workspace-env")
+
+	// 7. Side-by-Side Split Terminal Grid (two live Ghostty PTYs)
+	app.Press("id:tab-terminal")
+	app.WaitFor("id:btn-terminal-split", 5*time.Second)
+	app.Press("id:btn-terminal-split")
+	app.WaitFor("id:terminal-split-pane", 8*time.Second)
+	time.Sleep(800 * time.Millisecond)
+	app.Settle()
+	app.Screenshot("43-desktop-terminal-split")
+}

@@ -497,7 +497,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		d.sendSessionReply(client, protocol.MsgAgentSteerResp, sm.RequestID, ag, err)
 		return true
 	}
-	return false
+	return d.handleOrcaSessionRPC(ctx, client, sm)
 }
 
 // ExecuteBrowserCommand dispatches a browser automation command to connected UI clients

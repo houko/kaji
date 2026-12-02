@@ -25,6 +25,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 	prDraft := core.NewSignal(cx, false)
 	showPRForm := core.NewSignal(cx, false)
 	showOpenPRs := core.NewSignal(cx, false)
+	showIssues := core.NewSignal(cx, false)
 	openPRs := core.NewSignalFunc(cx, []protocol.PullRequestInfo(nil), nil)
 	showNewBranch := core.NewSignal(cx, false)
 	newBranchName := core.NewSignal(cx, "")
@@ -227,6 +228,22 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 							ui.Button{
+								TestID:   "git-issues-btn",
+								TextFunc: func() string { return locales.GitIssuesTitle(cx) },
+								Icon:     lucide.CircleDot,
+								Variant:  ui.ButtonOutline,
+								Size:     ui.SizeSmall,
+								OnPress: func() {
+									next := !showIssues.GetUntracked()
+									showIssues.Set(next)
+									if next {
+										if ws := app.SelectedWorkspace(); ws != nil {
+											app.RefreshForgeIssues(ws.Cwd)
+										}
+									}
+								},
+							},
+							ui.Button{
 								TestID:   "git-open-prs-btn",
 								TextFunc: func() string { return locales.GitOpenPRs(cx) },
 								Icon:     lucide.ListChecks,
@@ -377,8 +394,38 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 														},
 													},
 													core.View{
-														Style: core.Style{Direction: core.Row, Gap: 6},
+														Style: core.Style{Direction: core.Row, Gap: 6, Wrap: core.Wrap},
 														Children: []core.Node{
+															core.Show{
+																When: func() bool {
+																	for _, c := range pr.Checks {
+																		if c.Conclusion == "failure" || c.Conclusion == "cancelled" || c.Conclusion == "timed_out" {
+																			return true
+																		}
+																	}
+																	return false
+																},
+																Then: func(cx *core.Scope) core.Node {
+																	return ui.Button{
+																		TestID:   "btn-git-send-failed-checks",
+																		TextFunc: func() string { return locales.GitChecksSendAgent(cx) },
+																		Icon:     lucide.Bot,
+																		Variant:  ui.ButtonSecondary,
+																		Size:     ui.SizeSmall,
+																		OnPress: func() {
+																			var lines []string
+																			lines = append(lines, fmt.Sprintf("Please investigate and fix the failing CI checks on PR #%d (%s):", pr.Number, pr.Title))
+																			for _, c := range pr.Checks {
+																				if c.Conclusion == "failure" || c.Conclusion == "cancelled" || c.Conclusion == "timed_out" {
+																					lines = append(lines, fmt.Sprintf("- %s (%s) %s", c.Name, c.Conclusion, c.URL))
+																				}
+																			}
+																			app.ActivePane.Set(state.PaneChat)
+																			app.SendRawPrompt(strings.Join(lines, "\n"))
+																		},
+																	}
+																},
+															},
 															ui.Button{
 																Text:    "Open",
 																Variant: ui.ButtonOutline,
@@ -600,6 +647,88 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																Children: []core.Node{
 																	ui.Text(fmt.Sprintf("#%d %s", p.Number, p.Title), 12, ui.Medium, colors.Text),
 																	ui.Badge{Text: p.HeadBranch},
+																},
+															}
+														}),
+												},
+											},
+										},
+									}
+								},
+							},
+						},
+					}
+				},
+			},
+
+			// GitHub Issues drawer (Orca-style one-click Start Worktree & Agent from Issue)
+			core.Show{
+				When: showIssues.Get,
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						TestID: "git-issues-section",
+						Style: core.Style{
+							Padding:    core.Symmetric(8, 12),
+							Borders:    core.Edges{Bottom: 1},
+							Gap:        6,
+							FlexShrink: core.NoShrink,
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+						},
+						Children: []core.Node{
+							core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
+								Children: []core.Node{
+									ui.Textf(func() string { return fmt.Sprintf("%s (%d)", locales.GitIssuesTitle(cx), len(app.ForgeIssues.Get())) }, 12.5, ui.Semibold, colors.Text),
+									ui.IconButton{
+										Icon:    lucide.X,
+										Size:    20,
+										Label:   "Close",
+										OnPress: func() { showIssues.Set(false) },
+									},
+								},
+							},
+							core.Show{
+								When: func() bool { return len(app.ForgeIssues.Get()) == 0 },
+								Then: func(cx *core.Scope) core.Node {
+									return ui.Textf(func() string { return locales.GitIssuesEmpty(cx) }, 12, ui.Regular, colors.Muted)
+								},
+								Else: func(cx *core.Scope) core.Node {
+									return core.Scroll{
+										Style: core.Style{MaxHeight: core.Pt(160)},
+										Children: []core.Node{
+											core.View{
+												Style: core.Style{Gap: 5},
+												Children: []core.Node{
+													core.Each(app.ForgeIssues.Get, func(is protocol.ForgeIssue) string { return fmt.Sprintf("#%d", is.Number) },
+														func(cx *core.Scope, item func() protocol.ForgeIssue, _ func() int) core.Node {
+															is := item()
+															return core.View{
+																Style: core.Style{
+																	Direction:      core.Row,
+																	AlignItems:     core.AlignCenter,
+																	JustifyContent: core.JustifySpaceBetween,
+																	Padding:        core.Symmetric(6, 8),
+																	CornerRadius:   6,
+																	Gap:            8,
+																},
+																StyleFunc: func() core.Style { return core.Style{Background: colors.Surface()} },
+																Children: []core.Node{
+																	core.Text{
+																		Content:   fmt.Sprintf("#%d %s", is.Number, is.Title),
+																		MaxLines:  1,
+																		Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)},
+																		StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
+																	},
+																	ui.Button{
+																		TestID:   fmt.Sprintf("btn-issue-start-%d", is.Number),
+																		TextFunc: func() string { return locales.GitIssueStartWorktree(cx) },
+																		Icon:     lucide.GitFork,
+																		Variant:  ui.ButtonSecondary,
+																		Size:     ui.SizeSmall,
+																		OnPress:  func() { app.StartWorkspaceFromIssue(is) },
+																	},
 																},
 															}
 														}),

@@ -54,6 +54,12 @@ func (v View) Render(cx *core.Scope) core.Node {
 	}
 
 	cx.Effect(func() {
+		if app.ExplorerTab.Get() == "ports" {
+			cx.Untrack(func() { app.RefreshListeningPorts() })
+		}
+	})
+
+	cx.Effect(func() {
 		files := app.WorkspaceFiles.Get()
 		cx.Untrack(func() {
 			if curDir.GetUntracked() == "" {
@@ -229,17 +235,24 @@ func (v View) Render(cx *core.Scope) core.Node {
 					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 				},
 				Children: []core.Node{
-					core.View{
-						Style: core.Style{Direction: core.Row, Gap: 4},
+					core.Scroll{
+						Horizontal: true,
+						Style:      core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 						Children: []core.Node{
-							tabBtn(cx, app, "files", func() string { return locales.ExplorerFiles(cx) }),
-							tabBtn(cx, app, "changes", func() string {
-								if n := len(app.DiffFiles.Get()); n > 0 {
-									return fmt.Sprintf("%s (%d)", locales.ExplorerChanges(cx), n)
-								}
-								return locales.ExplorerChanges(cx)
-							}),
-							tabBtn(cx, app, "scripts", func() string { return locales.ExplorerScripts(cx) }),
+							core.View{
+								Style: core.Style{Direction: core.Row, Gap: 3},
+								Children: []core.Node{
+									tabBtn(cx, app, "files", func() string { return locales.ExplorerFiles(cx) }),
+									tabBtn(cx, app, "changes", func() string {
+										if n := len(app.DiffFiles.Get()); n > 0 {
+											return fmt.Sprintf("%s (%d)", locales.ExplorerChanges(cx), n)
+										}
+										return locales.ExplorerChanges(cx)
+									}),
+									tabBtn(cx, app, "scripts", func() string { return locales.ExplorerScripts(cx) }),
+									tabBtn(cx, app, "ports", func() string { return locales.ExplorerPorts(cx) }),
+								},
+							},
 						},
 					},
 					core.View{
@@ -565,6 +578,111 @@ func (v View) Render(cx *core.Scope) core.Node {
 										})
 								},
 							},
+							// Ports tab (Orca-style live TCP listener discovery + 1-click preview)
+							core.Show{
+								When: func() bool { return app.ExplorerTab.Get() == "ports" },
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										TestID: "explorer-ports-panel",
+										Style:  core.Style{Gap: 6},
+										Children: []core.Node{
+											core.View{
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(2, 4)},
+												Children: []core.Node{
+													ui.Textf(func() string { return fmt.Sprintf("%s (%d)", locales.ExplorerPorts(cx), len(app.ListeningPorts.Get())) }, 11.5, ui.Medium, colors.Muted),
+													ui.IconButton{
+														TestID:    "btn-explorer-ports-refresh",
+														Icon:      lucide.RefreshCw,
+														Size:      22,
+														LabelFunc: func() string { return locales.UsageRefresh(cx) },
+														OnPress:   func() { app.RefreshListeningPorts() },
+													},
+												},
+											},
+											core.Show{
+												When: func() bool { return len(app.ListeningPorts.Get()) == 0 },
+												Then: func(cx *core.Scope) core.Node {
+													return core.View{
+														Style:    core.Style{Padding: core.All(12), AlignItems: core.AlignCenter},
+														Children: []core.Node{ui.Textf(func() string { return locales.ExplorerPortsEmpty(cx) }, 11.5, ui.Regular, colors.Muted)},
+													}
+												},
+												Else: func(cx *core.Scope) core.Node {
+													return core.Each(app.ListeningPorts.Get, func(p protocol.ListeningPort) string { return fmt.Sprintf("%d:%d", p.Port, p.PID) },
+														func(cx *core.Scope, item func() protocol.ListeningPort, _ func() int) core.Node {
+															p := item()
+															return core.View{
+																TestID: fmt.Sprintf("explorer-port-%d", p.Port),
+																Style: core.Style{
+																	Padding:      core.Symmetric(7, 8),
+																	CornerRadius: 8,
+																	BorderWidth:  1,
+																	Gap:          4,
+																},
+																StyleFunc: func() core.Style {
+																	return core.Style{Background: colors.Surface(), BorderColor: colors.Line()}
+																},
+																Children: []core.Node{
+																	core.View{
+																		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 6},
+																		Children: []core.Node{
+																			core.View{
+																				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+																				Children: []core.Node{
+																					core.View{
+																						Style:     core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, FlexShrink: core.NoShrink},
+																						StyleFunc: func() core.Style { return core.Style{Background: theme.DotSuccess(cx.Dark())} },
+																					},
+																					core.Text{
+																						Content:   fmt.Sprintf(":%d", p.Port),
+																						Style:     core.Style{FontFamily: ui.Mono, FontSize: 12, FontWeight: core.FontWeightSemibold},
+																						StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
+																					},
+																					core.Text{
+																						Content:   p.Process,
+																						MaxLines:  1,
+																						Style:     core.Style{FontSize: 11.5, FlexShrink: core.Shrink(1)},
+																						StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+																					},
+																				},
+																			},
+																			core.View{
+																				Style: core.Style{Direction: core.Row, Gap: 3, FlexShrink: core.NoShrink},
+																				Children: []core.Node{
+																					ui.Button{
+																						TestID:   fmt.Sprintf("btn-port-preview-%d", p.Port),
+																						TextFunc: func() string { return locales.ExplorerPortsPreview(cx) },
+																						Variant:  ui.ButtonSecondary,
+																						Size:     ui.SizeSmall,
+																						OnPress: func() {
+																							app.OpenURLInBrowser(p.URL)
+																							if v.OnNavigate != nil {
+																								v.OnNavigate()
+																							}
+																						},
+																					},
+																					ui.IconButton{
+																						Icon:  lucide.Copy,
+																						Size:  22,
+																						Label: "Copy URL",
+																						OnPress: func() {
+																							cx.SetClipboard(p.URL)
+																							app.NotifyInfo("Copied " + p.URL)
+																						},
+																					},
+																				},
+																			},
+																		},
+																	},
+																},
+															}
+														})
+												},
+											},
+										},
+									}
+								},
+							},
 						},
 					},
 				},
@@ -580,7 +698,7 @@ func tabBtn(cx *core.Scope, app *state.AppState, id string, label func() string)
 		TestID:    "explorer-tab-" + id,
 		LabelFunc: label,
 		OnPress:   func(core.PressEvent) { app.ExplorerTab.Set(id) },
-		Style:     core.Style{Padding: core.Symmetric(4, 8), CornerRadius: 6},
+		Style:     core.Style{Padding: core.Symmetric(4, 6), CornerRadius: 6},
 		StyleFunc: func() core.Style {
 			if active() {
 				return core.Style{Background: colors.Now().Selection, Color: colors.Text()}

@@ -641,3 +641,77 @@ func (s *Service) MergePR(ctx context.Context, cwd string, number int) error {
 	}
 	return nil
 }
+
+// MergeBranch merges branch into the currently checked-out branch of cwd (used by Arena Winner Adoption).
+func (s *Service) MergeBranch(ctx context.Context, cwd, branch string) (string, error) {
+	if strings.TrimSpace(branch) == "" {
+		return "", errors.New("branch is required")
+	}
+	out, err := runGit(ctx, cwd, "merge", "--no-edit", branch)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// ListGitHubIssues returns GitHub issues for the repository at cwd via the gh CLI (GitHub only).
+func (s *Service) ListGitHubIssues(ctx context.Context, cwd, state string, limit int) ([]protocol.ForgeIssue, error) {
+	if _, err := exec.LookPath("gh"); err != nil {
+		return nil, errors.New("gh CLI not found on PATH")
+	}
+	if state == "" {
+		state = "open"
+	}
+	if limit <= 0 || limit > 100 {
+		limit = 30
+	}
+	tctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(tctx, "gh", "issue", "list",
+		"--state", state,
+		"--limit", strconv.Itoa(limit),
+		"--json", "number,title,body,state,url,author,labels,updatedAt",
+	)
+	cmd.Dir = cwd
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("gh issue list: %s", strings.TrimSpace(string(out)))
+	}
+	var raw []struct {
+		Number    int       `json:"number"`
+		Title     string    `json:"title"`
+		Body      string    `json:"body"`
+		State     string    `json:"state"`
+		URL       string    `json:"url"`
+		UpdatedAt time.Time `json:"updatedAt"`
+		Author    struct {
+			Login string `json:"login"`
+		} `json:"author"`
+		Labels []struct {
+			Name string `json:"name"`
+		} `json:"labels"`
+	}
+	if err := json.Unmarshal(out, &raw); err != nil {
+		return nil, err
+	}
+	res := make([]protocol.ForgeIssue, 0, len(raw))
+	for _, r := range raw {
+		labels := make([]string, 0, len(r.Labels))
+		for _, l := range r.Labels {
+			if l.Name != "" {
+				labels = append(labels, l.Name)
+			}
+		}
+		res = append(res, protocol.ForgeIssue{
+			Number:    r.Number,
+			Title:     r.Title,
+			Body:      r.Body,
+			State:     strings.ToLower(r.State),
+			URL:       r.URL,
+			Author:    r.Author.Login,
+			Labels:    labels,
+			UpdatedAt: r.UpdatedAt,
+		})
+	}
+	return res, nil
+}

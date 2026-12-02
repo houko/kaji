@@ -688,3 +688,95 @@ chatDropFilesTitle:
   message: Drop files to attach
 chatDropFilesHint:
   message: Images and source files will be uploaded to the active agent
+navFleet:
+  message: Agent Fleet
+fleetTitle:
+  message: Agent Fleet & Kanban
+fleetSubtitle:
+  message: Supervise parallel worktree lanes, review blocked approvals, and adopt winning implementations.
+fleetViewLanes:
+  message: Active Lanes
+fleetViewKanban:
+  message: Kanban Board
+fleetLaunchArena:
+  message: Parallel Arena
+fleetKpiRunning:
+  message: Running
+fleetKpiAttention:
+  message: Needs Input
+fleetKpiReview:
+  message: In Review
+fleetKpiDone:
+  message: Done
+fleetKpiPorts:
+  message: Active Ports
+fleetArenaGroups:
+  message: Parallel Worktree Arenas
+fleetAdoptWinner:
+  message: Adopt Winner
+fleetOpenLane:
+  message: Open Lane
+boardTodo:
+  message: Todo
+boardInProgress:
+  message: In Progress
+boardInReview:
+  message: In Review
+boardDone:
+  message: Done
+sidebarActiveFirst:
+  message: Active-first sort
+sidebarGroupProject:
+  message: Group by project
+arenaTitle:
+  message: Parallel Worktree Arena
+arenaSubtitle:
+  message: Broadcast one prompt to multiple isolated Git worktrees simultaneously, then compare diffs and adopt the best result.
+arenaBaseRepo:
+  message: Base workspace / repository
+arenaPromptPlaceholder:
+  message: Describe the feature or fix to race across parallel worktree agents…
+arenaAddSlot:
+  message: Add lane
+arenaLaunchBtn:
+  message: Launch Parallel Lanes
+browserDesignMode:
+  message: Design Mode
+browserDesignHint:
+  message: Click any element in the page to capture its selector, HTML, and computed CSS for your agent.
+browserDesignCaptureSample:
+  message: Pick active element
+browserDesignInstruction:
+  message: Describe the visual tweak you want…
+browserDesignSend:
+  message: Send to Agent
+explorerPorts:
+  message: Ports
+explorerPortsEmpty:
+  message: No listening TCP ports detected
+explorerPortsPreview:
+  message: Preview
+wsEnvTitle:
+  message: Workspace Environment (.env)
+wsEnvSubtitle:
+  message: Automatically injected into this workspace's terminals and scripts.
+wsEnvAddVar:
+  message: Add variable
+wsEnvKeyPlaceholder:
+  message: KEY_NAME
+wsEnvValPlaceholder:
+  message: value
+wsEnvSyncDisk:
+  message: Sync .env file
+terminalSplit:
+  message: Split Terminal
+terminalUnsplit:
+  message: Single View
+gitIssuesTitle:
+  message: GitHub Issues
+gitIssuesEmpty:
+  message: No open GitHub issues loaded (requires gh CLI in a GitHub repo)
+gitIssueStartWorktree:
+  message: Start Worktree
+gitChecksSendAgent:
+  message: Send Failing Checks to Agent

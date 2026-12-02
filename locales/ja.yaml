@@ -686,3 +686,95 @@ chatDropFilesTitle:
   message: ファイルをドロップして添付
 chatDropFilesHint:
   message: 画像やソースファイルがアクティブなエージェントに添付されます
+navFleet:
+  message: フリート
+fleetTitle:
+  message: エージェントフリート・カンバン
+fleetSubtitle:
+  message: 並列 Worktree レーンを監督し、承認待ちを解消して最良の実装を採用します。
+fleetViewLanes:
+  message: アクティブ一覧
+fleetViewKanban:
+  message: カンバンボード
+fleetLaunchArena:
+  message: 並列アリーナ
+fleetKpiRunning:
+  message: 実行中
+fleetKpiAttention:
+  message: 確認待ち
+fleetKpiReview:
+  message: レビュー中
+fleetKpiDone:
+  message: 完了
+fleetKpiPorts:
+  message: 稼働ポート
+fleetArenaGroups:
+  message: 並列 Worktree アリーナ
+fleetAdoptWinner:
+  message: 勝者を採用・マージ
+fleetOpenLane:
+  message: レーンを開く
+boardTodo:
+  message: 未着手
+boardInProgress:
+  message: 進行中
+boardInReview:
+  message: レビュー中
+boardDone:
+  message: 完了
+sidebarActiveFirst:
+  message: アクティブ優先
+sidebarGroupProject:
+  message: プロジェクト別表示
+arenaTitle:
+  message: 並列 Worktree アリーナ
+arenaSubtitle:
+  message: 1つのプロンプトを複数の独立した Git Worktree に同時配信し、差分を比較して最良の結果をマージします。
+arenaBaseRepo:
+  message: ベースワークスペース / リポジトリ
+arenaPromptPlaceholder:
+  message: 複数のエージェントで並列検証したいタスクを入力…
+arenaAddSlot:
+  message: レーンを追加
+arenaLaunchBtn:
+  message: 並列レーンを起動
+browserDesignMode:
+  message: デザインモード
+browserDesignHint:
+  message: ページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してエージェントに送れます。
+browserDesignCaptureSample:
+  message: 要素を取得
+browserDesignInstruction:
+  message: 修正したいUIの詳細を入力…
+browserDesignSend:
+  message: エージェントに送信
+explorerPorts:
+  message: ポート
+explorerPortsEmpty:
+  message: リッスン中の TCP ポートはありません
+explorerPortsPreview:
+  message: プレビュー
+wsEnvTitle:
+  message: ワークスペース環境変数 (.env)
+wsEnvSubtitle:
+  message: このワークスペースのターミナルとスクリプトに自動注入されます。
+wsEnvAddVar:
+  message: 変数を追加
+wsEnvKeyPlaceholder:
+  message: KEY_NAME
+wsEnvValPlaceholder:
+  message: 値
+wsEnvSyncDisk:
+  message: .env ファイルに同期
+terminalSplit:
+  message: ターミナル分割
+terminalUnsplit:
+  message: 単一表示
+gitIssuesTitle:
+  message: GitHub Issues
+gitIssuesEmpty:
+  message: GitHub Issue が読み込まれていません（GitHub リポジトリと gh CLI が必要です）
+gitIssueStartWorktree:
+  message: Worktree 作成
+gitChecksSendAgent:
+  message: 失敗チェックをエージェントに送信

@@ -1,0 +1,405 @@
+//go:build !js
+
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/yldm/kaji/pkg/daemon/ports"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// handleOrcaSessionRPC implements Orca-inspired ADE backend RPCs:
+// Kanban board status, per-workspace .env management, live TCP port scanning,
+// parallel multi-agent Git worktree Arena launch & winner adoption, and GitHub Issues.
+func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
+	switch sm.Type {
+
+	// --- Kanban Board Status ---
+	case protocol.MsgWorkspaceBoardStatusReq:
+		var req protocol.WorkspaceBoardStatusRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgWorkspaceBoardStatusResp, sm.RequestID, nil, err)
+			return true
+		}
+		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
+		if err != nil || !ok {
+			if err == nil {
+				err = fmt.Errorf("workspace %q not found", req.WorkspaceID)
+			}
+			d.sendSessionReply(client, protocol.MsgWorkspaceBoardStatusResp, sm.RequestID, nil, err)
+			return true
+		}
+		switch req.Status {
+		case protocol.BoardTodo, protocol.BoardInProgress, protocol.BoardInReview, protocol.BoardDone:
+			ws.BoardStatus = req.Status
+		default:
+			ws.BoardStatus = protocol.BoardInProgress
+		}
+		saved, err := d.store.SaveWorkspace(ws)
+		if err == nil {
+			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+		}
+		d.sendSessionReply(client, protocol.MsgWorkspaceBoardStatusResp, sm.RequestID, saved, err)
+		return true
+
+	// --- Per-Workspace .env Manager ---
+	case protocol.MsgWorkspaceEnvGetReq:
+		var req protocol.WorkspaceEnvRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
+		if err != nil || !ok {
+			if err == nil {
+				err = fmt.Errorf("workspace %q not found", req.WorkspaceID)
+			}
+			d.sendSessionReply(client, protocol.MsgWorkspaceEnvGetResp, sm.RequestID, nil, err)
+			return true
+		}
+		merged := d.mergedWorkspaceEnv(ws.ID, ws.Cwd)
+		dotEnvPath := ""
+		if ws.Cwd != "" {
+			dotEnvPath = filepath.Join(ws.Cwd, ".env")
+		}
+		d.sendSessionReply(client, protocol.MsgWorkspaceEnvGetResp, sm.RequestID, protocol.WorkspaceEnvResponse{
+			WorkspaceID: ws.ID,
+			Env:         merged,
+			DotEnvPath:  dotEnvPath,
+		}, nil)
+		return true
+
+	case protocol.MsgWorkspaceEnvSetReq:
+		var req protocol.WorkspaceEnvRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgWorkspaceEnvSetResp, sm.RequestID, nil, err)
+			return true
+		}
+		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
+		if err != nil || !ok {
+			if err == nil {
+				err = fmt.Errorf("workspace %q not found", req.WorkspaceID)
+			}
+			d.sendSessionReply(client, protocol.MsgWorkspaceEnvSetResp, sm.RequestID, nil, err)
+			return true
+		}
+		clean := make(map[string]string, len(req.Env))
+		for k, v := range req.Env {
+			k = strings.TrimSpace(k)
+			if k != "" {
+				clean[k] = v
+			}
+		}
+		ws.Env = clean
+		saved, err := d.store.SaveWorkspace(ws)
+		if err != nil {
+			d.sendSessionReply(client, protocol.MsgWorkspaceEnvSetResp, sm.RequestID, nil, err)
+			return true
+		}
+		dotEnvPath := ""
+		if saved.Cwd != "" {
+			dotEnvPath = filepath.Join(saved.Cwd, ".env")
+			if req.SyncDotEnv {
+				_ = writeDotEnvFile(dotEnvPath, clean)
+			}
+		}
+		d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+		d.sendSessionReply(client, protocol.MsgWorkspaceEnvSetResp, sm.RequestID, protocol.WorkspaceEnvResponse{
+			WorkspaceID: saved.ID,
+			Env:         clean,
+			DotEnvPath:  dotEnvPath,
+		}, nil)
+		return true
+
+	// --- Live Listening Ports Scanner ---
+	case protocol.MsgPortsListReq:
+		var req protocol.PortsListRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		wss, _ := d.store.ListWorkspaces(false)
+		hints := make([]ports.WorkspaceHint, 0, len(wss)+1)
+		for _, w := range wss {
+			hints = append(hints, ports.WorkspaceHint{ID: w.ID, Cwd: w.Cwd})
+		}
+		if req.Cwd != "" {
+			hints = append(hints, ports.WorkspaceHint{ID: req.WorkspaceID, Cwd: req.Cwd})
+		}
+		found := ports.Scan(ctx, hints)
+		if req.WorkspaceID != "" {
+			// Prioritize matching workspace ports first while keeping all visible.
+			sort.SliceStable(found, func(i, j int) bool {
+				mi := found[i].WorkspaceID == req.WorkspaceID
+				mj := found[j].WorkspaceID == req.WorkspaceID
+				if mi != mj {
+					return mi
+				}
+				return found[i].Port < found[j].Port
+			})
+		}
+		d.sendSessionReply(client, protocol.MsgPortsListResp, sm.RequestID, found, nil)
+		return true
+
+	// --- Parallel Multi-Agent Git Worktree Arena ---
+	case protocol.MsgArenaLaunchReq:
+		var req protocol.ArenaLaunchRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgArenaLaunchResp, sm.RequestID, nil, err)
+			return true
+		}
+		resp, err := d.handleArenaLaunch(ctx, req)
+		d.sendSessionReply(client, protocol.MsgArenaLaunchResp, sm.RequestID, resp, err)
+		return true
+
+	case protocol.MsgArenaAdoptReq:
+		var req protocol.ArenaAdoptRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgArenaAdoptResp, sm.RequestID, nil, err)
+			return true
+		}
+		resp, err := d.handleArenaAdopt(ctx, req)
+		d.sendSessionReply(client, protocol.MsgArenaAdoptResp, sm.RequestID, resp, err)
+		return true
+
+	// --- GitHub Issues (GitHub only via gh CLI) ---
+	case protocol.MsgForgeIssueListReq:
+		var req protocol.ForgeIssueListRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgForgeIssueListResp, sm.RequestID, nil, err)
+			return true
+		}
+		issues, err := d.git.ListGitHubIssues(ctx, req.Cwd, req.State, req.Limit)
+		d.sendSessionReply(client, protocol.MsgForgeIssueListResp, sm.RequestID, issues, err)
+		return true
+	}
+	return false
+}
+
+func (d *Daemon) mergedWorkspaceEnv(workspaceID, cwd string) map[string]string {
+	merged := make(map[string]string)
+	if cwd == "" && workspaceID != "" {
+		if ws, ok, _ := d.store.GetWorkspace(workspaceID); ok {
+			cwd = ws.Cwd
+		}
+	}
+	if cwd != "" {
+		for k, v := range parseDotEnvFile(filepath.Join(cwd, ".env")) {
+			merged[k] = v
+		}
+	}
+	if workspaceID != "" {
+		if ws, ok, _ := d.store.GetWorkspace(workspaceID); ok {
+			for k, v := range ws.Env {
+				merged[k] = v
+			}
+		}
+	}
+	return merged
+}
+
+func parseDotEnvFile(path string) map[string]string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	out := make(map[string]string)
+	for _, raw := range strings.Split(string(b), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimPrefix(line, "export ")
+		eq := strings.IndexByte(line, '=')
+		if eq <= 0 {
+			continue
+		}
+		k := strings.TrimSpace(line[:eq])
+		v := strings.TrimSpace(line[eq+1:])
+		if len(v) >= 2 && ((v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'')) {
+			v = v[1 : len(v)-1]
+		}
+		if k != "" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func writeDotEnvFile(path string, env map[string]string) error {
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for _, k := range keys {
+		v := env[k]
+		if strings.ContainsAny(v, " \t\n\"'") {
+			v = fmt.Sprintf("%q", v)
+		}
+		fmt.Fprintf(&b, "%s=%s\n", k, v)
+	}
+	return os.WriteFile(path, []byte(b.String()), 0o600)
+}
+
+func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunchRequest) (protocol.ArenaLaunchResponse, error) {
+	prompt := strings.TrimSpace(req.Prompt)
+	if prompt == "" {
+		return protocol.ArenaLaunchResponse{}, errors.New("arena prompt is required")
+	}
+	if len(req.Slots) == 0 {
+		return protocol.ArenaLaunchResponse{}, errors.New("at least one agent slot is required")
+	}
+
+	baseCwd := strings.TrimSpace(req.Cwd)
+	baseBranch := strings.TrimSpace(req.BaseBranch)
+	projectID := ""
+	baseTitle := strings.TrimSpace(req.Title)
+
+	if req.BaseWorkspaceID != "" {
+		if baseWS, ok, _ := d.store.GetWorkspace(req.BaseWorkspaceID); ok {
+			if baseCwd == "" {
+				if baseWS.OriginalWorkDir != "" {
+					baseCwd = baseWS.OriginalWorkDir
+				} else {
+					baseCwd = baseWS.Cwd
+				}
+			}
+			if baseBranch == "" {
+				baseBranch = baseWS.BaseBranch
+			}
+			projectID = baseWS.ProjectID
+			if baseTitle == "" {
+				baseTitle = baseWS.Title
+			}
+		}
+	}
+	if baseCwd == "" {
+		return protocol.ArenaLaunchResponse{}, errors.New("base workspace or cwd is required")
+	}
+	if baseTitle == "" {
+		baseTitle = filepath.Base(baseCwd)
+	}
+	isGit := d.git.IsGitRepo(ctx, baseCwd)
+	if isGit && baseBranch == "" {
+		baseBranch = d.git.DefaultBranch(ctx, baseCwd)
+	}
+
+	groupID := "arena-" + uuid.NewString()[:8]
+	lanes := make([]protocol.ArenaLane, 0, len(req.Slots))
+
+	for i, slot := range req.Slots {
+		prov := strings.TrimSpace(slot.Provider)
+		if prov == "" {
+			prov = "demo"
+		}
+		label := strings.TrimSpace(slot.Label)
+		if label == "" {
+			if slot.Model != "" {
+				label = fmt.Sprintf("%s (%s)", prov, slot.Model)
+			} else {
+				label = fmt.Sprintf("%s #%d", prov, i+1)
+			}
+		}
+		branch := fmt.Sprintf("arena/%s-%d", groupID[len("arena-"):], i+1)
+
+		laneResp, err := d.createWorkspace(ctx, protocol.CreateWorkspaceRequest{
+			ProjectID:      projectID,
+			Cwd:            baseCwd,
+			Title:          fmt.Sprintf("%s · %s", baseTitle, label),
+			CreateWorktree: isGit,
+			BranchName:     branch,
+			BaseBranch:     baseBranch,
+			InitialAgent: &protocol.AgentConfig{
+				Provider:       prov,
+				Model:          slot.Model,
+				Mode:           slot.Mode,
+				ThinkingOption: slot.ThinkingOption,
+				Title:          label,
+			},
+			InitialPrompt: prompt,
+		})
+		if err != nil {
+			return protocol.ArenaLaunchResponse{}, fmt.Errorf("arena lane %d (%s): %w", i+1, label, err)
+		}
+
+		ws := laneResp.Workspace
+		ws.ArenaGroupID = groupID
+		ws.ArenaPrompt = prompt
+		ws.BoardStatus = protocol.BoardInProgress
+		if saved, err := d.store.SaveWorkspace(ws); err == nil {
+			ws = saved
+			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+		}
+		lanes = append(lanes, protocol.ArenaLane{
+			Workspace: ws,
+			Agent:     laneResp.Agent,
+		})
+	}
+
+	return protocol.ArenaLaunchResponse{
+		GroupID: groupID,
+		Prompt:  prompt,
+		Lanes:   lanes,
+	}, nil
+}
+
+func (d *Daemon) handleArenaAdopt(ctx context.Context, req protocol.ArenaAdoptRequest) (protocol.ArenaAdoptResponse, error) {
+	winner, ok, err := d.store.GetWorkspace(req.WinnerWorkspaceID)
+	if err != nil || !ok {
+		if err == nil {
+			err = fmt.Errorf("winner workspace %q not found", req.WinnerWorkspaceID)
+		}
+		return protocol.ArenaAdoptResponse{}, err
+	}
+
+	targetCwd := winner.OriginalWorkDir
+	if targetCwd == "" && winner.ProjectID != "" {
+		if proj, ok, _ := d.store.GetProject(winner.ProjectID); ok {
+			targetCwd = proj.Path
+		}
+	}
+	resp := protocol.ArenaAdoptResponse{
+		WinnerWorkspaceID: winner.ID,
+		MergedBranch:      winner.Branch,
+		TargetCwd:         targetCwd,
+	}
+
+	// If this is a real git worktree with an original repository root, merge the winning branch back.
+	if winner.Kind == protocol.WorkspaceKindWorktree && targetCwd != "" && winner.Branch != "" {
+		if _, err := d.git.MergeBranch(ctx, targetCwd, winner.Branch); err != nil {
+			return protocol.ArenaAdoptResponse{}, fmt.Errorf("merge winning branch %q into %s: %w", winner.Branch, targetCwd, err)
+		}
+		resp.Message = fmt.Sprintf("Merged %s into %s", winner.Branch, filepath.Base(targetCwd))
+	} else {
+		resp.Message = fmt.Sprintf("Adopted %s as winner", winner.Title)
+	}
+
+	winner.BoardStatus = protocol.BoardDone
+	if saved, err := d.store.SaveWorkspace(winner); err == nil {
+		d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+	}
+
+	// Optionally archive competing workspaces in the same Arena group.
+	if req.ArchiveLosers && winner.ArenaGroupID != "" {
+		all, _ := d.store.ListWorkspaces(false)
+		for _, other := range all {
+			if other.ID != winner.ID && other.ArenaGroupID == winner.ArenaGroupID && !other.Archived {
+				now := time.Now().UTC()
+				other.Archived = true
+				other.ArchivedAt = &now
+				if saved, err := d.store.SaveWorkspace(other); err == nil {
+					resp.ArchivedIDs = append(resp.ArchivedIDs, saved.ID)
+					d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+				}
+			}
+		}
+	}
+
+	return resp, nil
+}

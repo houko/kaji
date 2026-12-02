@@ -1315,6 +1315,19 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 				}
 			}
 		}
+		if wsEnv := d.mergedWorkspaceEnv(req.WorkspaceID, req.Cwd); len(wsEnv) > 0 {
+			if profile == nil {
+				profile = &protocol.TerminalProfile{}
+			}
+			merged := make(map[string]string, len(wsEnv)+len(profile.Env))
+			for k, v := range wsEnv {
+				merged[k] = v
+			}
+			for k, v := range profile.Env {
+				merged[k] = v
+			}
+			profile.Env = merged
+		}
 		info, err := d.terminals.Create(req, profile)
 		d.sendSessionReply(client, protocol.MsgTerminalCreateResp, sm.RequestID, info, err)
 
@@ -1374,7 +1387,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			ScriptID    string `json:"scriptId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		st, err := d.scripts.Start(req.WorkspaceID, req.Cwd, req.ScriptID)
+		st, err := d.scripts.StartWithEnv(req.WorkspaceID, req.Cwd, req.ScriptID, d.mergedWorkspaceEnv(req.WorkspaceID, req.Cwd))
 		d.sendSessionReply(client, protocol.MsgScriptStartResp, sm.RequestID, st, err)
 
 	case protocol.MsgScriptStopReq:
@@ -1635,6 +1648,9 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 	}
 	if proj != nil {
 		ws.ProjectID = proj.ID
+		if kind == protocol.WorkspaceKindWorktree {
+			ws.OriginalWorkDir = proj.Path
+		}
 	}
 	savedWS, err := d.store.SaveWorkspace(ws)
 	if err != nil {
