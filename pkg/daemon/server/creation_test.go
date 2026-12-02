@@ -1,0 +1,214 @@
+//go:build !js
+
+package server_test
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/yldm/kaji/pkg/client"
+	"github.com/yldm/kaji/pkg/daemon/server"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+func connectTestClient(t *testing.T, ctx context.Context, d *server.Daemon, handlers client.EventHandlers) *client.Client {
+	t.Helper()
+	cl := client.New(client.Options{URL: d.WSURL()}, handlers)
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { cl.Close() })
+	return cl
+}
+
+func countUserRows(t *testing.T, ctx context.Context, cl *client.Client, agentID string) int {
+	t.Helper()
+	tl, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agentID, Limit: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, row := range tl.Rows {
+		if row.Item.Type == protocol.TimelineUserMessage {
+			n++
+		}
+	}
+	return n
+}
+
+func TestKeyedWorkspaceCreationIsIdempotentAcrossRestart(t *testing.T) {
+	home := t.TempDir()
+	dir := t.TempDir()
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	var mu sync.Mutex
+	var phases []protocol.CreationPhase
+	cl := connectTestClient(t, ctx, d, client.EventHandlers{
+		OnCreationUpdate: func(s protocol.CreationSnapshot) {
+			mu.Lock()
+			phases = append(phases, s.Phase)
+			mu.Unlock()
+		},
+	})
+	req := protocol.CreateWorkspaceRequest{
+		Cwd:            dir,
+		Title:          "Keyed demo",
+		InitialAgent:   &protocol.AgentConfig{Provider: "demo"},
+		InitialPrompt:  "Summarize the demo files",
+		IdempotencyKey: "ws-key-1",
+		Subscribe:      true,
+	}
+	first, err := cl.CreateWorkspace(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Agent == nil || first.Creation == nil || first.Creation.Phase != protocol.CreationCompleted {
+		t.Fatalf("unexpected first response: %+v", first)
+	}
+	mu.Lock()
+	got := append([]protocol.CreationPhase(nil), phases...)
+	mu.Unlock()
+	want := []protocol.CreationPhase{protocol.CreationAccepted, protocol.CreationWorkspaceReady, protocol.CreationAgentReady, protocol.CreationPromptStarted, protocol.CreationCompleted}
+	if strings.Join(phaseStrings(got), ",") != strings.Join(phaseStrings(want), ",") {
+		t.Fatalf("progress phases = %v, want %v", got, want)
+	}
+
+	// The retry a client sends after a dropped socket replays the result.
+	again, err := cl.CreateWorkspace(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Workspace.ID != first.Workspace.ID || again.Agent == nil || again.Agent.ID != first.Agent.ID {
+		t.Fatalf("retry created new resources: %s/%v vs %s/%s", again.Workspace.ID, again.Agent, first.Workspace.ID, first.Agent.ID)
+	}
+
+	conflict := req
+	conflict.Title = "Other title"
+	if _, err := cl.CreateWorkspace(ctx, conflict); err == nil || !strings.Contains(err.Error(), "workspace_request_key_conflict") {
+		t.Fatalf("expected key conflict, got %v", err)
+	}
+
+	sub, err := cl.SubscribeCreation(ctx, protocol.CreationKindWorkspace, "ws-key-1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sub == nil || sub.Phase != protocol.CreationCompleted || sub.WorkspaceID != first.Workspace.ID {
+		t.Fatalf("subscribe snapshot = %+v", sub)
+	}
+	if missing, err := cl.SubscribeCreation(ctx, protocol.CreationKindWorkspace, "never-sent", true); err != nil || missing != nil {
+		t.Fatalf("unknown key should yield nil snapshot, got %+v / %v", missing, err)
+	}
+	if _, err := cl.WaitForFinish(ctx, first.Agent.ID, 10000); err != nil {
+		t.Fatal(err)
+	}
+	cl.Close()
+	d.Close()
+
+	// Receipts survive a daemon restart.
+	d2, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d2.Close()
+	cl2 := connectTestClient(t, ctx, d2, client.EventHandlers{})
+	afterRestart, err := cl2.CreateWorkspace(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterRestart.Workspace.ID != first.Workspace.ID {
+		t.Fatalf("restart replay created a new workspace %s", afterRestart.Workspace.ID)
+	}
+	list, err := cl2.ListWorkspaces(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 {
+		t.Fatalf("expected one workspace, got %d", len(list))
+	}
+	agents, err := cl2.ListAgents(ctx, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(agents) != 1 {
+		t.Fatalf("expected one agent, got %d", len(agents))
+	}
+	if n := countUserRows(t, ctx, cl2, first.Agent.ID); n != 1 {
+		t.Fatalf("initial prompt delivered %d times", n)
+	}
+}
+
+func TestKeyedAgentCreationAndClientMessageID(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cl := connectTestClient(t, ctx, d, client.EventHandlers{})
+
+	req := protocol.CreateAgentRequest{
+		Cwd:            t.TempDir(),
+		Config:         protocol.AgentConfig{Provider: "demo"},
+		Prompt:         "Summarize the repository layout",
+		IdempotencyKey: "agent-key-1",
+	}
+	first, err := cl.CreateAgent(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Title != "Summarize the repository layout" {
+		t.Fatalf("title should derive from the prompt, got %q", first.Title)
+	}
+	second, err := cl.CreateAgent(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.ID != first.ID {
+		t.Fatalf("retry created a second agent: %s vs %s", second.ID, first.ID)
+	}
+	if _, err := cl.WaitForFinish(ctx, first.ID, 10000); err != nil {
+		t.Fatal(err)
+	}
+
+	msg := protocol.SendAgentMessageRequest{AgentID: first.ID, Text: "Now list the tests", ClientMessageID: "cm-42"}
+	if _, err := cl.SendMessage(ctx, msg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.SendMessage(ctx, msg); err != nil {
+		t.Fatalf("retried send: %v", err)
+	}
+	if _, err := cl.WaitForFinish(ctx, first.ID, 10000); err != nil {
+		t.Fatal(err)
+	}
+	if n := countUserRows(t, ctx, cl, first.ID); n != 2 {
+		t.Fatalf("expected the prompt plus one follow-up, got %d user rows", n)
+	}
+	msg.Text = "Different text"
+	if _, err := cl.SendMessage(ctx, msg); err == nil || !strings.Contains(err.Error(), "agent_request_key_conflict") {
+		t.Fatalf("expected key conflict, got %v", err)
+	}
+	agents, err := cl.ListAgents(ctx, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(agents) != 1 {
+		t.Fatalf("expected one agent, got %d", len(agents))
+	}
+}
+
+func phaseStrings(ps []protocol.CreationPhase) []string {
+	out := make([]string, len(ps))
+	for i, p := range ps {
+		out[i] = string(p)
+	}
+	return out
+}

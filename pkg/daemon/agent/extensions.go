@@ -156,11 +156,11 @@ func (m *Manager) PromoteQueuedMessageNow(agentID, messageID string) (protocol.A
 	la.snap = saved
 	la.mu.Unlock()
 	m.broadcastUpdate(saved)
-	return m.SendMessage(protocol.SendAgentMessageRequest{
+	return m.deliverMessage(protocol.SendAgentMessageRequest{
 		AgentID:     agentID,
 		Text:        target.Text,
 		Attachments: target.Attachments,
-	})
+	}, target.ClientMessageID)
 }
 
 // buildProviderSwitchHandoff formats recent conversation turns as a compact context block

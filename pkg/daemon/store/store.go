@@ -168,8 +168,10 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	registered_at INTEGER NOT NULL
 );
 `
-	_, err := s.db.Exec(schema)
-	return err
+	if _, err := s.db.Exec(schema); err != nil {
+		return err
+	}
+	return s.migrateReceipts()
 }
 
 func (s *Store) loadSequences() {

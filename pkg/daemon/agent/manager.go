@@ -45,6 +45,7 @@ type Manager struct {
 	registry  *providers.Registry
 	agents    map[string]*liveAgent
 	listeners map[string]Listener
+	receipts  *messageReceipts
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
@@ -53,6 +54,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		registry:  reg,
 		agents:    make(map[string]*liveAgent),
 		listeners: make(map[string]Listener),
+		receipts:  newMessageReceipts(),
 	}
 	existing, err := st.ListAgents("", true)
 	if err != nil {
@@ -190,8 +192,14 @@ func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapsho
 	if mode == "" {
 		mode = "default"
 	}
+	agentID := strings.TrimSpace(req.AgentID)
+	if agentID == "" {
+		agentID = "ag-" + uuid.NewString()[:8]
+	} else if _, exists := m.Get(agentID); exists {
+		return protocol.AgentSnapshot{}, errors.New("agent_id_conflict")
+	}
 	snap := protocol.AgentSnapshot{
-		ID:             "ag-" + uuid.NewString()[:8],
+		ID:             agentID,
 		WorkspaceID:    req.WorkspaceID,
 		Cwd:            req.Cwd,
 		Title:          title,
@@ -262,8 +270,16 @@ func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapsho
 	return saved, nil
 }
 
-// SendMessage appends a user prompt to the timeline and starts a turn, or queues it if running.
+// SendMessage appends a user prompt to the timeline and starts a turn, or queues it if running. A ClientMessageID makes the send idempotent and becomes the user row ID.
 func (m *Manager) SendMessage(req protocol.SendAgentMessageRequest) (protocol.AgentSnapshot, error) {
+	if messageID := protocol.NormalizeClientMessageID(req.ClientMessageID); messageID != "" {
+		return m.sendWithReceipt(req, messageID)
+	}
+	return m.deliverMessage(req, "")
+}
+
+// deliverMessage records and dispatches one prompt; userMessageID, when set, is used as the user row ID (and kept on the queued entry until dispatch).
+func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessageID string) (protocol.AgentSnapshot, error) {
 	m.mu.RLock()
 	la, ok := m.agents[req.AgentID]
 	m.mu.RUnlock()
@@ -278,10 +294,11 @@ func (m *Manager) SendMessage(req protocol.SendAgentMessageRequest) (protocol.Ag
 	}
 	if la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing {
 		la.snap.QueuedMessages = append(la.snap.QueuedMessages, protocol.QueuedMessage{
-			ID:          "q-" + uuid.NewString()[:8],
-			Text:        req.Text,
-			Attachments: req.Attachments,
-			CreatedAt:   time.Now().UTC(),
+			ID:              "q-" + uuid.NewString()[:8],
+			Text:            req.Text,
+			Attachments:     req.Attachments,
+			CreatedAt:       time.Now().UTC(),
+			ClientMessageID: userMessageID,
 		})
 		saved, _ := m.store.SaveAgent(la.snap)
 		la.snap = saved
@@ -305,9 +322,12 @@ func (m *Manager) SendMessage(req protocol.SendAgentMessageRequest) (protocol.Ag
 	la.mu.Unlock()
 
 	cpRef := CaptureGitCheckpoint(snap.Cwd)
+	if userMessageID == "" {
+		userMessageID = "msg-" + uuid.NewString()[:8]
+	}
 	userRow, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, protocol.TimelineItem{
 		Type:          protocol.TimelineUserMessage,
-		ID:            "msg-" + uuid.NewString()[:8],
+		ID:            userMessageID,
 		TurnID:        turnID,
 		Text:          req.Text,
 		Attachments:   req.Attachments,
@@ -752,11 +772,12 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	}
 
 	if nextQueued != nil {
-		_, _ = m.SendMessage(protocol.SendAgentMessageRequest{
+		// The queued prompt already holds its delivery receipt, so dispatch it directly.
+		_, _ = m.deliverMessage(protocol.SendAgentMessageRequest{
 			AgentID:     saved.ID,
 			Text:        nextQueued.Text,
 			Attachments: nextQueued.Attachments,
-		})
+		}, nextQueued.ClientMessageID)
 	}
 }
 
