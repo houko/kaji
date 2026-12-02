@@ -60,6 +60,16 @@ func TestAttentionClearerClearsOnEnteringFocus(t *testing.T) {
 	if got := c.observe("a1", true, unread); got != "" {
 		t.Fatalf("a finish while on screen must stay unread, got %q", got)
 	}
+	// Working in its composer reads it; a request for another agent does nothing.
+	c.request("b1")
+	if got := c.observe("a1", true, unread); got != "" {
+		t.Fatalf("a request for another agent must not clear, got %q", got)
+	}
+	c.request("a1")
+	if got := c.observe("a1", true, unread); got != "a1" {
+		t.Fatalf("typing in the agent's composer should clear, got %q", got)
+	}
+	c.inFlight = false
 	c.observe("", true, nil)
 	if got := c.observe("a1", true, read); got != "" {
 		t.Fatalf("a read agent needs no clear, got %q", got)

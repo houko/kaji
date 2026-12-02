@@ -493,6 +493,11 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 			if err := json.Unmarshal(env.Payload, &sm); err != nil {
 				continue
 			}
+			// Heartbeats are applied in arrival order (a goroutine each could let an older one overwrite a newer presence).
+			if sm.Type == protocol.MsgClientHeartbeat {
+				d.handleAttentionSessionRPC(client, sm)
+				continue
+			}
 			go d.handleSessionRPC(ctx, client, sm)
 		}
 	}

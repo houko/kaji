@@ -28,10 +28,12 @@ type presenceTracker struct {
 	focusedAgentID      string
 	focusedTerminalID   string
 	lastImmediateAt     time.Time
+	// kick asks the heartbeat loop for an immediate heartbeat. All heartbeats go out from that one loop so they reach the daemon in order and the latest presence wins.
+	kick chan struct{}
 }
 
 func newPresenceTracker(deviceType string, visible bool, now time.Time) *presenceTracker {
-	return &presenceTracker{deviceType: deviceType, lastActivityAt: now, appVisible: visible, visibilityChangedAt: now}
+	return &presenceTracker{deviceType: deviceType, lastActivityAt: now, appVisible: visible, visibilityChangedAt: now, kick: make(chan struct{}, 1)}
 }
 
 // recordActivity notes a user interaction and reports whether an immediate heartbeat is due (at most one per activityHeartbeatThrottle).
@@ -86,6 +88,13 @@ type attentionClearer struct {
 	focusedAgentID string
 	pending        bool
 	inFlight       bool
+}
+
+// request asks to read the agent on screen again, as Paseo's controller does when its input gains focus; observe performs it.
+func (c *attentionClearer) request(focusedAgentID string) {
+	if focusedAgentID != "" && focusedAgentID == c.focusedAgentID {
+		c.pending = true
+	}
 }
 
 // observe takes the agent currently on screen ("" for none) and whether the client is ready to clear it; it returns the agent to clear, or "".
@@ -149,13 +158,8 @@ func (s *AppState) initAttention(cx *core.Scope) {
 			}
 		})
 	})
-	// Typing a prompt is activity too.
-	cx.Effect(func() {
-		_ = s.ComposerDraft.Get()
-		cx.Untrack(s.RecordUserActivity)
-	})
-	// Bringing an agent on screen marks its finish or error as read.
-	cx.Effect(func() {
+	// Bringing an agent on screen marks its finish or error as read; requested is true when the user works in the agent's composer, which reads a finish that arrived while the agent was already on screen (Paseo's clearOnInputFocus).
+	acknowledgeFocusedAgent := func(requested bool) {
 		agentID := focusedAgent()
 		visible := cx.Env().Lifecycle() != core.LifecycleBackground
 		ready := s.ConnStatus.Get() == "connected"
@@ -173,9 +177,21 @@ func (s *AppState) initAttention(cx *core.Scope) {
 			agentID = ""
 		}
 		cx.Untrack(func() {
+			if requested {
+				s.attnClear.request(agentID)
+			}
 			if id := s.attnClear.observe(agentID, ready, agent); id != "" {
 				s.clearAgentAttentionAsync(id)
 			}
+		})
+	}
+	cx.Effect(func() { acknowledgeFocusedAgent(false) })
+	// Typing a prompt is activity too, and reads the agent on screen.
+	cx.Effect(func() {
+		_ = s.ComposerDraft.Get()
+		cx.Untrack(func() {
+			s.RecordUserActivity()
+			acknowledgeFocusedAgent(true)
 		})
 	})
 
@@ -189,8 +205,9 @@ func (s *AppState) initAttention(cx *core.Scope) {
 			case <-stop:
 				return
 			case <-t.C:
-				s.sendHeartbeat()
+			case <-s.presence.kick:
 			}
+			s.writeHeartbeat()
 		}
 	}()
 }
@@ -202,18 +219,26 @@ func (s *AppState) RecordUserActivity() {
 	}
 }
 
-// sendHeartbeat reports presence to the connected daemon without blocking the caller.
+// sendHeartbeat asks the heartbeat loop to report presence now, without blocking the caller.
 func (s *AppState) sendHeartbeat() {
-	cl := s.Client()
-	if cl == nil || s.presence == nil {
+	if s.presence == nil {
 		return
 	}
-	hb := s.presence.heartbeat()
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = cl.SendClientHeartbeat(ctx, hb)
-	}()
+	select {
+	case s.presence.kick <- struct{}{}:
+	default:
+	}
+}
+
+// writeHeartbeat sends the current presence to the connected daemon; only the heartbeat loop calls it.
+func (s *AppState) writeHeartbeat() {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = cl.SendClientHeartbeat(ctx, s.presence.heartbeat())
 }
 
 func (s *AppState) clearAgentAttentionAsync(agentID string) {
