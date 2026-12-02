@@ -697,7 +697,10 @@ func (s *AppState) RefreshAll() {
 						fetched = s.stripResolvedPermissions(fetched)
 						if cur, ok := existing[fetched.ID]; ok {
 							cur = s.stripResolvedPermissions(cur)
-							if cur.Sequence > fetched.Sequence || (cur.UpdatedAt.After(fetched.UpdatedAt) && (len(cur.PendingPermissions) > len(fetched.PendingPermissions) || len(cur.PendingQuestions) > len(fetched.PendingQuestions))) {
+							staleFetched := cur.Sequence > fetched.Sequence ||
+								(fetched.Sequence == cur.Sequence && fetched.Status == protocol.AgentStatusRunning &&
+									(len(cur.PendingPermissions) > len(fetched.PendingPermissions) || len(cur.PendingQuestions) > len(fetched.PendingQuestions)))
+							if staleFetched {
 								merged = append(merged, cur)
 								continue
 							}
@@ -1294,10 +1297,6 @@ func (s *AppState) UpdateActiveAgent(req protocol.UpdateAgentRequest) {
 
 func (s *AppState) ResolvePermission(agentID, permID string, dec protocol.PermissionDecision) {
 	cl := s.Client()
-	if f, err := os.OpenFile("/tmp/kaji-perm-diag.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
-		fmt.Fprintf(f, "%s ResolvePermission start agent=%q perm=%q dec=%q clNil=%v\n", time.Now().Format("15:04:05.000"), agentID, permID, dec, cl == nil)
-		_ = f.Close()
-	}
 	if cl == nil {
 		return
 	}
