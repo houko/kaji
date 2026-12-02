@@ -253,6 +253,8 @@ func (d *Daemon) disconnectClients(current *wsClient, req protocol.DisconnectCli
 		return 0, errors.New("session not found")
 	}
 	for _, c := range targets {
+		// Tunnels opened with this session's tickets go with it.
+		d.conn.net.RevokeOwner(c.id)
 		_ = c.transport.Close(websocket.StatusPolicyViolation, "disconnected by host")
 	}
 	return len(targets), nil
