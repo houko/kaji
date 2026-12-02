@@ -194,7 +194,7 @@ func Start(opts Options) (*Daemon, error) {
 	}); werr == nil {
 		d.watcher = w
 		d.watcher.SetOnTouch(d.refreshCheckoutDiffs)
-		d.watcher.StartPoll(prPollInterval, d.openPRLatchRoots)
+		d.watcher.StartPoll(prPollInterval, d.autoArchivePollRoots)
 		if existingWS, err := st.ListWorkspaces(false); err == nil {
 			for _, ws := range existingWS {
 				d.watcher.Watch(ws.Cwd)

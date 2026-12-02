@@ -19,6 +19,8 @@ type liveDiffKey struct {
 	wsID, cwd, base  string
 	mode             protocol.CheckoutDiffMode
 	ignoreWhitespace bool
+	// connected re-keys the subscription on reconnect: daemon subscriptions die with the old connection.
+	connected bool
 }
 
 // subscribeLiveDiff keeps a daemon diff subscription for the selected workspace while the diff pane is mounted, so edits anywhere in the checkout reach the pane (Paseo's subscribe_checkout_diff_request).
@@ -28,12 +30,12 @@ func subscribeLiveDiff(cx *core.Scope, app *state.AppState) {
 		if ws == nil {
 			return liveDiffKey{}
 		}
-		return liveDiffKey{wsID: ws.ID, cwd: ws.Cwd, base: ws.BaseBranch, mode: app.DiffMode.Get(), ignoreWhitespace: app.DiffIgnoreWhitespace.Get()}
+		return liveDiffKey{wsID: ws.ID, cwd: ws.Cwd, base: ws.BaseBranch, mode: app.DiffMode.Get(), ignoreWhitespace: app.DiffIgnoreWhitespace.Get(), connected: app.ConnStatus.Get() == "connected"}
 	})
 	cx.Effect(func() {
 		k := key.Get()
 		cl := app.Client()
-		if k.cwd == "" || cl == nil {
+		if k.cwd == "" || !k.connected || cl == nil {
 			return
 		}
 		var mu sync.Mutex

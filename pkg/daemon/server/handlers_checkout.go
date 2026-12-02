@@ -23,6 +23,9 @@ func (d *Daemon) handleCheckoutOpsRPC(ctx context.Context, client *wsClient, sm 
 			d.sendSessionReply(client, protocol.MsgCheckoutMergeToBaseResp, sm.RequestID, nil, err)
 			return true
 		}
+		if strings.TrimSpace(req.BaseRef) == "" {
+			req.BaseRef = d.storedBaseRef(req.Cwd)
+		}
 		opCwd, err := d.git.MergeToBase(ctx, req)
 		resp := checkoutOpResponse(req.Cwd, err)
 		resp.OperationCwd = opCwd
@@ -40,6 +43,9 @@ func (d *Daemon) handleCheckoutOpsRPC(ctx context.Context, client *wsClient, sm 
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgCheckoutMergeFromBaseResp, sm.RequestID, nil, err)
 			return true
+		}
+		if strings.TrimSpace(req.BaseRef) == "" {
+			req.BaseRef = d.storedBaseRef(req.Cwd)
 		}
 		err := d.git.MergeFromBase(ctx, req)
 		if err == nil {
@@ -150,6 +156,21 @@ func (d *Daemon) notifyCheckoutMutation(cwd string) {
 		d.broadcastSessionEvent(protocol.MsgCheckoutStatusEvent, map[string]any{"cwd": cwd, "status": st})
 		d.refreshCheckoutDiffs(absRoot(cwd))
 	}()
+}
+
+// storedBaseRef returns the base branch recorded on the workspace whose checkout is cwd, so a merge request without a base targets the workspace's base rather than the repository default (Paseo's resolveBaseRefForCwd prefers the stored base ref the same way).
+func (d *Daemon) storedBaseRef(cwd string) string {
+	list, err := d.store.ListWorkspaces(false)
+	if err != nil {
+		return ""
+	}
+	root := absRoot(cwd)
+	for _, ws := range list {
+		if absRoot(ws.Cwd) == root && strings.TrimSpace(ws.BaseBranch) != "" {
+			return ws.BaseBranch
+		}
+	}
+	return ""
 }
 
 // syncWorkspaceBranch records a renamed branch on the workspaces whose checkout is cwd.
@@ -275,13 +296,30 @@ func (d *Daemon) autoArchiveIfSafe(cwd string, prURL string) {
 	}
 }
 
-// openPRLatchRoots lists checkouts with a latched open PR, which the watcher polls so a merge on the forge is noticed without local file changes.
-func (d *Daemon) openPRLatchRoots() []string {
+// autoArchivePollRoots lists the checkouts the watcher re-reads every prPollInterval while auto-archive is on: every active worktree workspace plus every checkout with a latched open PR. Worktree checkouts must be polled even before a PR is latched, because their .git is a file, so the watcher sees no ref changes there and a PR opened or merged on the forge would otherwise never be observed.
+func (d *Daemon) autoArchivePollRoots() []string {
+	if !d.cfgMgr.Config().AutoArchiveMerge {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	add := func(p string) {
+		if p != "" && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
 	d.prLatchMu.Lock()
-	defer d.prLatchMu.Unlock()
-	out := make([]string, 0, len(d.openPRLatch))
 	for cwd := range d.openPRLatch {
-		out = append(out, cwd)
+		add(cwd)
+	}
+	d.prLatchMu.Unlock()
+	if list, err := d.store.ListWorkspaces(false); err == nil {
+		for _, ws := range list {
+			if !ws.Archived && ws.Kind == protocol.WorkspaceKindWorktree {
+				add(absRoot(ws.Cwd))
+			}
+		}
 	}
 	return out
 }

@@ -215,25 +215,88 @@ func TestAutoArchiveLatch(t *testing.T) {
 	cwd := t.TempDir()
 	open := protocol.CheckoutStatus{PullRequest: &protocol.PullRequestInfo{State: "open", URL: "https://example.com/pr/1"}}
 	d.maybeAutoArchiveMergedPR(cwd, open)
-	if roots := d.openPRLatchRoots(); len(roots) != 1 || roots[0] != cwd {
+	if roots := latchedRoots(d); len(roots) != 1 || roots[0] != cwd {
 		t.Fatalf("open PR not latched: %v", roots)
 	}
 	closed := protocol.CheckoutStatus{PullRequest: &protocol.PullRequestInfo{State: "closed", URL: "https://example.com/pr/1"}}
 	d.maybeAutoArchiveMergedPR(cwd, closed)
-	if roots := d.openPRLatchRoots(); len(roots) != 0 {
+	if roots := latchedRoots(d); len(roots) != 0 {
 		t.Fatalf("closed PR kept latch: %v", roots)
 	}
 	d.maybeAutoArchiveMergedPR(cwd, open)
 	merged := protocol.CheckoutStatus{PullRequest: &protocol.PullRequestInfo{State: "merged", URL: "https://example.com/pr/1"}}
 	d.maybeAutoArchiveMergedPR(cwd, merged)
-	if roots := d.openPRLatchRoots(); len(roots) != 0 {
+	if roots := latchedRoots(d); len(roots) != 0 {
 		t.Fatalf("merged PR kept latch: %v", roots)
 	}
 	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.AutoArchiveMerge = false }); err != nil {
 		t.Fatal(err)
 	}
 	d.maybeAutoArchiveMergedPR(cwd, open)
-	if roots := d.openPRLatchRoots(); len(roots) != 0 {
+	if roots := latchedRoots(d); len(roots) != 0 {
 		t.Fatalf("disabled auto-archive latched: %v", roots)
+	}
+}
+
+func latchedRoots(d *Daemon) []string {
+	d.prLatchMu.Lock()
+	defer d.prLatchMu.Unlock()
+	out := make([]string, 0, len(d.openPRLatch))
+	for cwd := range d.openPRLatch {
+		out = append(out, cwd)
+	}
+	return out
+}
+
+func TestAutoArchivePollRootsCoverWorktreeWorkspaces(t *testing.T) {
+	repo := seedCheckoutRepo(t)
+	d, cl, ctx := startCheckoutDaemon(t)
+	resp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "wt", CreateWorktree: true, BranchName: "feat/poll-me", BaseBranch: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if roots := d.autoArchivePollRoots(); len(roots) != 0 {
+		t.Fatalf("polling with auto-archive off: %v", roots)
+	}
+	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.AutoArchiveMerge = true }); err != nil {
+		t.Fatal(err)
+	}
+	roots := d.autoArchivePollRoots()
+	want := absRoot(resp.Workspace.Cwd)
+	found := false
+	for _, r := range roots {
+		if r == want {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("worktree workspace %s not polled before any PR is latched: %v", want, roots)
+	}
+}
+
+func TestMergeToBaseDefaultsToWorkspaceBaseBranch(t *testing.T) {
+	repo := seedCheckoutRepo(t)
+	_, cl, ctx := startCheckoutDaemon(t)
+	gitCmd(t, repo, "branch", "develop")
+	resp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "wt", CreateWorktree: true, BranchName: "feat/stored-base", BaseBranch: "develop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt := resp.Workspace.Cwd
+	if resp.Workspace.BaseBranch != "develop" {
+		t.Fatalf("workspace base = %q", resp.Workspace.BaseBranch)
+	}
+	writeFile(t, wt, "app.txt", "feature\n")
+	gitCmd(t, wt, "commit", "-am", "feat: stored base")
+
+	res, err := cl.MergeToBase(ctx, protocol.MergeToBaseRequest{Cwd: wt})
+	if err != nil || !res.Success {
+		t.Fatalf("merge to stored base: %+v %v", res, err)
+	}
+	if got := gitCmd(t, repo, "log", "-1", "--format=%s", "develop"); got != "feat: stored base\n" {
+		t.Fatalf("develop head = %q, want the feature commit", got)
+	}
+	if got := gitCmd(t, repo, "log", "-1", "--format=%s", "main"); got != "initial\n" {
+		t.Fatalf("main moved to %q; the merge ignored the workspace base", got)
 	}
 }

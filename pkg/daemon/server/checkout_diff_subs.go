@@ -64,6 +64,10 @@ func (d *Daemon) subscribeCheckoutDiff(ctx context.Context, client *wsClient, re
 	if reg.byID == nil {
 		reg.byID = make(map[string]*checkoutDiffSub)
 	}
+	if s, ok := reg.byID[req.SubscriptionID]; ok && s.client != client {
+		reg.mu.Unlock()
+		return protocol.CheckoutDiffSubscribeResponse{}, errors.New("subscription id is in use")
+	}
 	count := 0
 	for _, s := range reg.byID {
 		if s.client == client && s.id != req.SubscriptionID {

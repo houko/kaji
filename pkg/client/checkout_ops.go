@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"sync"
 
+	"github.com/google/uuid"
+
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -84,16 +86,23 @@ func (c *Client) CommitFileDiff(ctx context.Context, cwd, sha, path string) (pro
 
 // SubscribeCheckoutDiff starts a live diff subscription. onUpdate runs on the client's reader goroutine for every pushed change; the initial diff is returned. Call UnsubscribeCheckoutDiff with the returned id to stop it.
 func (c *Client) SubscribeCheckoutDiff(ctx context.Context, req protocol.CheckoutDiffSubscribeRequest, onUpdate func(protocol.CheckoutDiffResponse)) (protocol.CheckoutDiffSubscribeResponse, error) {
-	var out protocol.CheckoutDiffSubscribeResponse
-	if err := c.Call(ctx, protocol.MsgCheckoutDiffSubscribeReq, req, &out); err != nil {
-		return out, err
+	// Register the callback under a client-chosen id before the request goes out: the daemon may push an update right after its reply, and the reader goroutine dispatches it before Call returns here.
+	if req.SubscriptionID == "" {
+		req.SubscriptionID = "diff-" + uuid.NewString()
 	}
 	c.diffSubs.mu.Lock()
 	if c.diffSubs.callbacks == nil {
 		c.diffSubs.callbacks = make(map[string]func(protocol.CheckoutDiffResponse))
 	}
-	c.diffSubs.callbacks[out.SubscriptionID] = onUpdate
+	c.diffSubs.callbacks[req.SubscriptionID] = onUpdate
 	c.diffSubs.mu.Unlock()
+	var out protocol.CheckoutDiffSubscribeResponse
+	if err := c.Call(ctx, protocol.MsgCheckoutDiffSubscribeReq, req, &out); err != nil {
+		c.diffSubs.mu.Lock()
+		delete(c.diffSubs.callbacks, req.SubscriptionID)
+		c.diffSubs.mu.Unlock()
+		return out, err
+	}
 	return out, nil
 }
 
