@@ -229,10 +229,11 @@ type setupThrottle struct {
 	publish  func()
 }
 
+// notify publishes now or schedules a coalesced publish. Publishing happens under t.mu so that finish waits for an in-flight publish and no running snapshot can overwrite the final status.
 func (t *setupThrottle) notify(force bool) {
 	t.mu.Lock()
+	defer t.mu.Unlock()
 	if t.finished {
-		t.mu.Unlock()
 		return
 	}
 	if force || time.Since(t.last) >= setupProgressInterval {
@@ -241,23 +242,21 @@ func (t *setupThrottle) notify(force bool) {
 			t.timer = nil
 		}
 		t.last = time.Now()
-		t.mu.Unlock()
 		t.publish()
 		return
 	}
 	if t.timer == nil {
 		t.timer = time.AfterFunc(setupProgressInterval, func() {
 			t.mu.Lock()
+			defer t.mu.Unlock()
 			t.timer = nil
-			done := t.finished
-			t.last = time.Now()
-			t.mu.Unlock()
-			if !done {
-				t.publish()
+			if t.finished {
+				return
 			}
+			t.last = time.Now()
+			t.publish()
 		})
 	}
-	t.mu.Unlock()
 }
 
 func (t *setupThrottle) finish() {
@@ -351,9 +350,47 @@ func (d *Daemon) runWorkspaceSetupRequest(workspaceID string) (protocol.Workspac
 			return resp, err
 		}
 		resp.Allowed = true
+	} else if !d.setupRunning(ws.ID) {
+		// The repository commands may have changed since they were approved (a commit or pull in the worktree); a re-run must not execute commands the user never saw.
+		if blocked, err := d.reblockChangedSetup(&ws); err != nil || blocked {
+			return resp, err
+		}
 	}
 	resp.Started = d.startWorkspaceSetup(ws)
 	return resp, nil
+}
+
+func (d *Daemon) setupRunning(workspaceID string) bool {
+	d.lifecycle.mu.Lock()
+	defer d.lifecycle.mu.Unlock()
+	d.lifecycle.ensure()
+	_, ok := d.lifecycle.setups[workspaceID]
+	return ok
+}
+
+// reblockChangedSetup puts the workspace back into the blocked state when its current repository commands are not approved for the project, and reports whether it did.
+func (d *Daemon) reblockChangedSetup(ws *protocol.Workspace) (bool, error) {
+	cfg, err := worktree.Load(ws.Cwd)
+	if err != nil || !cfg.HasRepoCommands() {
+		// An unreadable config is reported by the setup run itself as a failed snapshot.
+		return false, nil
+	}
+	var proj *protocol.Project
+	if p, ok, _ := d.store.GetProject(ws.ProjectID); ok {
+		proj = &p
+	}
+	if projectAllowsSetup(proj, cfg.Hash()) {
+		return false, nil
+	}
+	ws.SetupBlocked = true
+	saved, err := d.store.SaveWorkspace(*ws)
+	if err != nil {
+		return false, err
+	}
+	*ws = saved
+	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+	d.publishSetupSnapshot(saved.ID, d.blockedSetupSnapshot(saved))
+	return true, nil
 }
 
 // allowWorkspaceSetup records the repository command fingerprint as approved for the project and clears the workspace's block.
@@ -476,7 +513,8 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 		if !d.runWorktreeTeardown(ctx, ws, &proj) || ctx.Err() != nil {
 			return
 		}
-		rmCtx, rmCancel := context.WithTimeout(ctx, 30*time.Second)
+		// Removing the directory is the point of no return, as in Paseo: cancelling it midway would leave a half-deleted checkout that undo then treats as intact. Undo waits for it and recreates the worktree instead.
+		rmCtx, rmCancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer rmCancel()
 		if err := d.git.RemoveWorktree(rmCtx, proj.Path, ws.Cwd, force); err != nil {
 			return

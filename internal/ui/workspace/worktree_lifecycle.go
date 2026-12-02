@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -258,7 +259,11 @@ func commandStatus(c protocol.WorktreeSetupCommand) protocol.WorkspaceSetupStatu
 func renderSetupLog(log string) string {
 	log = strings.TrimRight(log, "\n")
 	if len(log) > maxSetupLogRender {
-		log = "…" + log[len(log)-maxSetupLogRender:]
+		i := len(log) - maxSetupLogRender
+		for i < len(log) && !utf8.RuneStart(log[i]) {
+			i++
+		}
+		log = "…" + log[i:]
 	}
 	return log
 }

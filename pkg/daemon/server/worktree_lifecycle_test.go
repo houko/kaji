@@ -313,3 +313,63 @@ func TestWorktreeSetupFailureAndProjectSetupFallback(t *testing.T) {
 		t.Fatalf("unexpected re-run detail: %+v", ok.Detail)
 	}
 }
+
+func TestWorktreeSetupRerunReblocksChangedRepoCommands(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	rec := &setupRecorder{}
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{OnWorkspaceSetupProgress: rec.record})
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+
+	repo := lifecycleRepo(t, t.TempDir())
+	proj, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{ProjectID: proj.ID, CreateWorktree: true, BranchName: "feat/rerun"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := created.Workspace
+	rec.waitStatus(t, ws.ID, protocol.SetupBlocked)
+	if run, err := cl.RunWorkspaceSetup(ctx, ws.ID); err != nil || !run.Allowed || !run.Started {
+		t.Fatalf("expected first run to be allowed and started, got %+v err=%v", run, err)
+	}
+	rec.waitStatus(t, ws.ID, protocol.SetupCompleted)
+
+	// The worktree's paseo.json changes after approval: a re-run must ask again instead of running the new command.
+	marker := filepath.Join(ws.Cwd, "changed.txt")
+	changed := `{"worktree": {"setup": "echo changed > changed.txt"}}`
+	if err := os.WriteFile(filepath.Join(ws.Cwd, "paseo.json"), []byte(changed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run, err := cl.RunWorkspaceSetup(ctx, ws.ID)
+	if err != nil || run.Started || run.Allowed {
+		t.Fatalf("expected changed commands to block the re-run, got %+v err=%v", run, err)
+	}
+	blocked := rec.waitStatus(t, ws.ID, protocol.SetupBlocked)
+	if len(blocked.PendingCommands) != 1 || blocked.PendingCommands[0] != "echo changed > changed.txt" {
+		t.Fatalf("expected the changed command pending approval, got %v", blocked.PendingCommands)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("unapproved changed command must not run")
+	}
+
+	// Approving the new command set runs it.
+	run, err = cl.RunWorkspaceSetup(ctx, ws.ID)
+	if err != nil || !run.Allowed || !run.Started {
+		t.Fatalf("expected approval of the changed commands, got %+v err=%v", run, err)
+	}
+	rec.waitStatus(t, ws.ID, protocol.SetupCompleted)
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("expected approved changed command to run: %v", err)
+	}
+}
