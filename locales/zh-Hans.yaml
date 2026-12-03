@@ -366,6 +366,14 @@ projectsWorktreeSetup:
   message: Worktree 初始化命令
 projectsSharedPaths:
   message: 共享目录
+projectsCleanup:
+  message: 工作区清理
+projectsCleanupInherit:
+  message: 使用全局规则
+projectsCleanupOff:
+  message: 关闭
+projectsCleanupCustom:
+  message: 自定义规则
 projectsRemove:
   message: 移除项目
 schedulesTitle:
@@ -904,6 +912,8 @@ fleetViewLanes:
   message: 活跃任务流
 fleetViewKanban:
   message: 看板视图
+fleetViewCleanup:
+  message: 清理
 fleetLaunchArena:
   message: 并行竞技场
 fleetKpiRunning:
@@ -922,6 +932,134 @@ fleetAdoptWinner:
   message: 采纳胜出分支
 fleetOpenLane:
   message: 进入工作区
+cleanupFacetMerged:
+  message: 已合并
+cleanupFacetInactive:
+  message: 不活跃
+cleanupFacetDirty:
+  message: 本地改动
+cleanupFacetLarge:
+  message: 占用大
+cleanupSortVerdict:
+  message: 结论
+cleanupSortSize:
+  message: 大小
+cleanupSortActivity:
+  message: 活动
+cleanupSortName:
+  message: 名称
+cleanupScan:
+  message: 统计磁盘占用
+cleanupScanning:
+  message: "正在统计 {done}/{total}"
+cleanupRunRules:
+  message: 立即执行规则
+cleanupSelected:
+  message: "{count, plural, other {清理所选 # 个}}"
+cleanupSelectAll:
+  message: 全选
+cleanupSelectRow:
+  message: "选择 {title}"
+cleanupColWorkspace:
+  message: 工作区
+cleanupColVerdict:
+  message: 结论
+cleanupColActivity:
+  message: 最近活动
+cleanupColSize:
+  message: 大小
+cleanupColReclaimable:
+  message: 可回收
+cleanupColGit:
+  message: Git
+cleanupColReason:
+  message: 原因
+cleanupEmpty:
+  message: 没有可清理的 worktree
+cleanupArchived:
+  message: 已归档
+cleanupActionDelete:
+  message: 删除
+cleanupActionArchive:
+  message: 归档
+cleanupActionKeep:
+  message: 保留
+cleanupActiveToday:
+  message: 今天
+cleanupActiveDaysAgo:
+  message: "{days, plural, other {# 天前}}"
+cleanupGitClean:
+  message: 无改动
+cleanupPRMerged:
+  message: "PR #{number} 已合并"
+cleanupPROpen:
+  message: "PR #{number} 未合并"
+cleanupPRClosed:
+  message: "PR #{number} 已关闭"
+cleanupReasonMerged:
+  message: PR 已合并
+cleanupReasonInactive:
+  message: 长期不活跃
+cleanupReasonScheduleRun:
+  message: 已结束的定时任务
+cleanupReasonArenaLane:
+  message: 已结束的竞技场分支
+cleanupReasonManual:
+  message: 手动选择
+cleanupKeepNotRemovable:
+  message: 主检出目录
+cleanupKeepProjectOff:
+  message: 此项目已关闭清理
+cleanupKeepRulesOff:
+  message: 未开启任何清理规则
+cleanupKeepPinned:
+  message: 已置顶
+cleanupKeepNoRule:
+  message: 没有匹配的规则
+cleanupKeepWaiting:
+  message: "{days, plural, other {# 天后触发不活跃规则}}"
+cleanupKeepRecentlyActive:
+  message: 最近一小时内有活动
+cleanupKeepAgentRunning:
+  message: 智能体运行中
+cleanupKeepTerminalRunning:
+  message: 终端正在执行命令
+cleanupKeepSetupRunning:
+  message: 初始化运行中
+cleanupKeepScheduleRunning:
+  message: 定时任务进行中
+cleanupKeepSharedWorktree:
+  message: 另一个工作区正在使用此目录
+cleanupKeepOpenPR:
+  message: PR 尚未合并
+cleanupKeepUnpushed:
+  message: 有未推送的提交
+cleanupKeepLocalFiles:
+  message: 有主检出目录中没有的本地文件
+cleanupKeepGitUnknown:
+  message: Git 状态未知
+cleanupKeepAlreadyArchived:
+  message: 已归档
+cleanupKeepWorkspaceMissing:
+  message: 工作区已不存在
+cleanupFailed:
+  message: "失败：{error}"
+cleanupKeptOnRun:
+  message: "已保留：{reason}"
+cleanupRetry:
+  message: 重试
+cleanupRunSummary:
+  message: "已删除 {removed, plural, other {#}} · 已归档 {archived, plural, other {#}} · 已保留 {kept, plural, other {#}} · 失败 {failed, plural, other {#}}"
+cleanupRunFreed:
+  message: "释放了 {size}"
+cleanupReviewBranches:
+  message: "{count, plural, other {查看保留的 # 个分支}}"
+cleanupKeptBranchesTitle:
+  message: 保留的分支
+cleanupKeptBranchesDesc:
+  message: Git 保留了这些分支，因为它们尚未合并。删除后，仅存在于该分支上的提交将会丢失。
+cleanupDeleteBranches:
+  message: "{count, plural, other {删除 # 个分支}}"
 boardTodo:
   message: 待办
 boardInProgress:
@@ -1804,6 +1942,36 @@ settingsTerminalHooks:
   message: 终端智能体钩子
 settingsTerminalHooksDetail:
   message: 显示终端中运行的 Claude Code、Codex 和 OpenCode 的状态并发送通知。会在它们的配置文件中安装钩子。
+settingsCleanupTitle:
+  message: 工作区清理
+settingsCleanupMerged:
+  message: 已合并的 PR
+settingsCleanupMergedDetail:
+  message: PR 合并后立即删除对应的 worktree
+settingsCleanupInactive:
+  message: 不活跃的工作区
+settingsCleanupInactiveOff:
+  message: 关闭
+settingsCleanupInactiveDays:
+  message: "{days, plural, other {# 天后}}"
+settingsCleanupInactiveAction:
+  message: 不活跃时
+settingsCleanupActionArchive:
+  message: 归档
+settingsCleanupActionDelete:
+  message: 删除 worktree
+settingsCleanupScheduleRuns:
+  message: 已结束的定时任务
+settingsCleanupArenaLanes:
+  message: 已结束的竞技场分支
+settingsCleanupKeepWhen:
+  message: 保留含有以下内容的 worktree
+settingsCleanupKeepAnyLocal:
+  message: 任何本地改动（含被忽略的文件）
+settingsCleanupKeepUnpushed:
+  message: 未提交或未推送的改动
+settingsCleanupKeepUncommitted:
+  message: 未提交的改动
 schedulesEdit:
   message: "编辑定时任务"
 schedulesRequired:

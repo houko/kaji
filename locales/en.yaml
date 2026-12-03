@@ -370,6 +370,14 @@ projectsWorktreeSetup:
   message: Worktree setup command
 projectsSharedPaths:
   message: Shared directories
+projectsCleanup:
+  message: Workspace cleanup
+projectsCleanupInherit:
+  message: Use global rules
+projectsCleanupOff:
+  message: Off
+projectsCleanupCustom:
+  message: Custom rules
 projectsRemove:
   message: Remove project
 schedulesTitle:
@@ -908,6 +916,8 @@ fleetViewLanes:
   message: Active Lanes
 fleetViewKanban:
   message: Kanban Board
+fleetViewCleanup:
+  message: Cleanup
 fleetLaunchArena:
   message: Parallel Arena
 fleetKpiRunning:
@@ -926,6 +936,134 @@ fleetAdoptWinner:
   message: Adopt Winner
 fleetOpenLane:
   message: Open Lane
+cleanupFacetMerged:
+  message: Merged
+cleanupFacetInactive:
+  message: Inactive
+cleanupFacetDirty:
+  message: Local work
+cleanupFacetLarge:
+  message: Large
+cleanupSortVerdict:
+  message: Verdict
+cleanupSortSize:
+  message: Size
+cleanupSortActivity:
+  message: Activity
+cleanupSortName:
+  message: Name
+cleanupScan:
+  message: Measure disk usage
+cleanupScanning:
+  message: "Measuring {done} of {total}"
+cleanupRunRules:
+  message: Run rules now
+cleanupSelected:
+  message: "{count, plural, other {Clean up # selected}}"
+cleanupSelectAll:
+  message: Select all
+cleanupSelectRow:
+  message: "Select {title}"
+cleanupColWorkspace:
+  message: Workspace
+cleanupColVerdict:
+  message: Verdict
+cleanupColActivity:
+  message: Last active
+cleanupColSize:
+  message: Size
+cleanupColReclaimable:
+  message: Reclaimable
+cleanupColGit:
+  message: Git
+cleanupColReason:
+  message: Reason
+cleanupEmpty:
+  message: No worktrees to clean up
+cleanupArchived:
+  message: Archived
+cleanupActionDelete:
+  message: Delete
+cleanupActionArchive:
+  message: Archive
+cleanupActionKeep:
+  message: Keep
+cleanupActiveToday:
+  message: Today
+cleanupActiveDaysAgo:
+  message: "{days, plural, one {# day ago} other {# days ago}}"
+cleanupGitClean:
+  message: Clean
+cleanupPRMerged:
+  message: "PR #{number} merged"
+cleanupPROpen:
+  message: "PR #{number} open"
+cleanupPRClosed:
+  message: "PR #{number} closed"
+cleanupReasonMerged:
+  message: PR merged
+cleanupReasonInactive:
+  message: Inactive
+cleanupReasonScheduleRun:
+  message: Finished schedule run
+cleanupReasonArenaLane:
+  message: Finished arena lane
+cleanupReasonManual:
+  message: Picked by hand
+cleanupKeepNotRemovable:
+  message: Main checkout
+cleanupKeepProjectOff:
+  message: Cleanup is off for this project
+cleanupKeepRulesOff:
+  message: No cleanup rule is on
+cleanupKeepPinned:
+  message: Pinned
+cleanupKeepNoRule:
+  message: No rule matches
+cleanupKeepWaiting:
+  message: "{days, plural, one {Inactive rule in # day} other {Inactive rule in # days}}"
+cleanupKeepRecentlyActive:
+  message: Active in the last hour
+cleanupKeepAgentRunning:
+  message: Agent running
+cleanupKeepTerminalRunning:
+  message: Terminal running a command
+cleanupKeepSetupRunning:
+  message: Setup running
+cleanupKeepScheduleRunning:
+  message: Schedule run in progress
+cleanupKeepSharedWorktree:
+  message: Another workspace uses this folder
+cleanupKeepOpenPR:
+  message: Pull request open
+cleanupKeepUnpushed:
+  message: Unpushed commits
+cleanupKeepLocalFiles:
+  message: Local files not in the main checkout
+cleanupKeepGitUnknown:
+  message: Git state unknown
+cleanupKeepAlreadyArchived:
+  message: Already archived
+cleanupKeepWorkspaceMissing:
+  message: Workspace no longer exists
+cleanupFailed:
+  message: "Failed: {error}"
+cleanupKeptOnRun:
+  message: "Kept: {reason}"
+cleanupRetry:
+  message: Retry
+cleanupRunSummary:
+  message: "{removed, plural, other {# removed}} · {archived, plural, other {# archived}} · {kept, plural, other {# kept}} · {failed, plural, other {# failed}}"
+cleanupRunFreed:
+  message: "Freed {size}"
+cleanupReviewBranches:
+  message: "{count, plural, one {Review # kept branch} other {Review # kept branches}}"
+cleanupKeptBranchesTitle:
+  message: Kept branches
+cleanupKeptBranchesDesc:
+  message: Git kept these branches because they are not merged. Deleting one discards the commits only it holds.
+cleanupDeleteBranches:
+  message: "{count, plural, one {Delete # branch} other {Delete # branches}}"
 boardTodo:
   message: Todo
 boardInProgress:
@@ -1819,6 +1957,36 @@ settingsTerminalHooks:
   message: Terminal agent hooks
 settingsTerminalHooksDetail:
   message: Status and notifications from Claude Code, Codex and OpenCode running in terminals. Installs hooks in their config files.
+settingsCleanupTitle:
+  message: Workspace cleanup
+settingsCleanupMerged:
+  message: Merged pull requests
+settingsCleanupMergedDetail:
+  message: Delete a worktree as soon as its pull request merges
+settingsCleanupInactive:
+  message: Inactive workspaces
+settingsCleanupInactiveOff:
+  message: Off
+settingsCleanupInactiveDays:
+  message: "{days, plural, one {After # day} other {After # days}}"
+settingsCleanupInactiveAction:
+  message: When inactive
+settingsCleanupActionArchive:
+  message: Archive
+settingsCleanupActionDelete:
+  message: Delete worktree
+settingsCleanupScheduleRuns:
+  message: Finished schedule runs
+settingsCleanupArenaLanes:
+  message: Finished arena lanes
+settingsCleanupKeepWhen:
+  message: Keep worktrees with
+settingsCleanupKeepAnyLocal:
+  message: Any local work, ignored files included
+settingsCleanupKeepUnpushed:
+  message: Uncommitted or unpushed work
+settingsCleanupKeepUncommitted:
+  message: Uncommitted changes
 schedulesEdit:
   message: "Edit schedule"
 schedulesRequired:
