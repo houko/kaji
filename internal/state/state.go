@@ -226,6 +226,8 @@ type AppState struct {
 	ViewedFiles *FileCacheState
 	// GitRecovery hands failed commits, rejected pushes and conflicts to an agent (see git_recovery.go).
 	GitRecovery *GitRecoveryState
+	// Ship holds the Ship primary action's runs and the dialogs it opens (see ship.go and ship_run.go).
+	Ship *ShipState
 
 	// Workspace Explorer / Editor / Diff / Git / Browser / Scripts / Terminals
 	WorkspaceFiles    *core.Signal[[]protocol.FileEntry]
@@ -235,6 +237,8 @@ type AppState struct {
 	OpenFileContent   *core.Signal[string]
 	OpenFileOriginal  *core.Signal[string]
 	FileViewerPrefs   *core.Persisted[map[string]string] // file extension -> FileViewerPreview | FileViewerSource
+	// MergeMethod is the change request merge method Ship's Merge last used: protocol.MergeMethodSquash, MergeMethodMerge or MergeMethodRebase.
+	MergeMethod *core.Persisted[string]
 	RevealFilePath    *core.Signal[string]               // explorer reveal request, cleared once handled
 	CheckoutStatus    *core.Signal[*protocol.CheckoutStatus]
 	DiffMode          *core.Signal[protocol.CheckoutDiffMode]
@@ -557,6 +561,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.ForgeComposer = newForgeComposerState(cx)
 	s.AgentPRRefs = core.NewSignalFunc(cx, map[string][]protocol.AgentPRRef(nil), nil)
 	s.FileViewerPrefs = core.NewPersisted(cx, "kaji.fileViewers", map[string]string{}, core.PersistOptions{})
+	s.MergeMethod = core.NewPersisted(cx, "kaji.mergeMethod", protocol.MergeMethodSquash, core.PersistOptions{})
 	s.RevealFilePath = core.NewSignal(cx, "")
 
 	s.Browser = newBrowserState(s)
@@ -572,6 +577,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Reviews = newReviewsState(cx, s)
 	s.Prompts = newPromptsState(cx, s)
 	s.GitRecovery = newGitRecoveryState(cx, s)
+	s.Ship = newShipState(cx, s)
 
 	// Hydrate persisted remote hosts beside the local host.
 	if opts.InitialAppearance != "" {

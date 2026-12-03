@@ -385,8 +385,22 @@ func (s *Service) Push(ctx context.Context, cwd string) error {
 	return nil
 }
 
+// ForcePush pushes the current branch over its upstream with --force-with-lease, which git refuses when the remote branch moved since this checkout last fetched it. A rejection becomes PUSH_REJECTED.
+func (s *Service) ForcePush(ctx context.Context, cwd string) error {
+	mctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
+	_, err := runGit(mctx, cwd, "push", "--force-with-lease")
+	return pushFailure(err)
+}
+
 func (s *Service) Pull(ctx context.Context, cwd string) error {
 	_, err := runGit(ctx, cwd, "pull", "--ff-only")
+	return err
+}
+
+// PullRebase replays the local commits onto the upstream branch of a diverged checkout. A rebase that stops on conflicts stays paused, so the checkout status reports it for an agent to resolve.
+func (s *Service) PullRebase(ctx context.Context, cwd string) error {
+	_, err := runGit(ctx, cwd, "pull", "--rebase")
 	return err
 }
 

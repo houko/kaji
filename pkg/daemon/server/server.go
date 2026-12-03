@@ -1567,17 +1567,31 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgCheckoutPushReq:
 		var req struct {
 			Cwd string `json:"cwd"`
+			// Force pushes with --force-with-lease; a plain force push is never offered.
+			Force bool `json:"force"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		err := d.git.Push(ctx, req.Cwd)
+		var err error
+		if req.Force {
+			err = d.git.ForcePush(ctx, req.Cwd)
+		} else {
+			err = d.git.Push(ctx, req.Cwd)
+		}
 		d.sendSessionReply(client, protocol.MsgCheckoutPushResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
 
 	case protocol.MsgCheckoutPullReq:
 		var req struct {
 			Cwd string `json:"cwd"`
+			// Rebase replays local commits onto the upstream instead of the fast-forward-only pull.
+			Rebase bool `json:"rebase"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		err := d.git.Pull(ctx, req.Cwd)
+		var err error
+		if req.Rebase {
+			err = d.git.PullRebase(ctx, req.Cwd)
+		} else {
+			err = d.git.Pull(ctx, req.Cwd)
+		}
 		d.sendSessionReply(client, protocol.MsgCheckoutPullResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
 
 	case protocol.MsgCheckoutStashReq:

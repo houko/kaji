@@ -170,6 +170,17 @@ var Parameters = map[string][]string{
 	"GitShipTargetCustom":               {"prompt", "branch"},
 	"GitShipAgent":                      {"agent"},
 	"GitShipSent":                       {"agent"},
+	"ShipRebase":                        {"upstream"},
+	"ShipCommitPushPR":                  {"cr"},
+	"ShipPushPR":                        {"cr"},
+	"ShipCreatePR":                      {"cr"},
+	"ShipCreatePRForm":                  {"cr"},
+	"ShipBlockChecksPending":            {"done", "total"},
+	"ShipStagePR":                       {"cr"},
+	"ShipResultPushed":                  {"count"},
+	"ShipResultMerged":                  {"ref"},
+	"ShipFailed":                        {"step"},
+	"ShipCommitFileToggle":              {"path"},
 	"GitRestackSent":                    {"count", "agent"},
 	"GitRestackDone":                    {"from", "count"},
 	"GitRestackPushed":                  {"branch"},
@@ -441,6 +452,17 @@ type Translation struct {
 	GitShipTargetCustom               func(prompt string, branch string) string
 	GitShipAgent                      func(agent string) string
 	GitShipSent                       func(agent string) string
+	ShipRebase                        func(upstream string) string
+	ShipCommitPushPR                  func(cr string) string
+	ShipPushPR                        func(cr string) string
+	ShipCreatePR                      func(cr string) string
+	ShipCreatePRForm                  func(cr string) string
+	ShipBlockChecksPending            func(done string, total string) string
+	ShipStagePR                       func(cr string) string
+	ShipResultPushed                  func(count string) string
+	ShipResultMerged                  func(ref string) string
+	ShipFailed                        func(step string) string
+	ShipCommitFileToggle              func(path string) string
 	GitRestackSent                    func(count int, agent string) string
 	GitRestackDone                    func(from string, count int) string
 	GitRestackPushed                  func(branch string) string
@@ -1536,6 +1558,47 @@ const (
 	textGitShipTitle
 	textGitShipNewAgent
 	textGitShipping
+	textShipApprove
+	textShipAnswer
+	textShipStop
+	textShipResolve
+	textShipReview
+	textShipCommitPush
+	textShipCommitDialog
+	textShipPublish
+	textShipFixChecks
+	textShipMerge
+	textShipArchive
+	textShipMergeMethod
+	textShipStash
+	textShipForcePush
+	textShipMore
+	textShipBlockNotRepo
+	textShipBlockDetached
+	textShipBlockDiverged
+	textShipBlockDraft
+	textShipBlockNotMergeable
+	textShipBlockUpToDate
+	textShipBlockNoChanges
+	textShipBlockNoRemote
+	textShipBlockNotPushed
+	textShipBlockOnDefault
+	textShipBlockPROpen
+	textShipStageCommit
+	textShipStagePush
+	textShipStageMerge
+	textShipStagePull
+	textShipStageRebase
+	textShipStageStash
+	textShipStageRename
+	textShipResultPushedBranch
+	textShipResultCommitted
+	textShipResultPulled
+	textShipResultRebased
+	textShipResultStashed
+	textShipShowOutput
+	textShipOutputTitle
+	textShipCommitTitle
 	textGitRestack
 	textGitRestackViewCommits
 	textGitRestackMismatch
@@ -3106,6 +3169,47 @@ var keyOfText = [numTexts]string{
 	"gitShipTitle",
 	"gitShipNewAgent",
 	"gitShipping",
+	"shipApprove",
+	"shipAnswer",
+	"shipStop",
+	"shipResolve",
+	"shipReview",
+	"shipCommitPush",
+	"shipCommitDialog",
+	"shipPublish",
+	"shipFixChecks",
+	"shipMerge",
+	"shipArchive",
+	"shipMergeMethod",
+	"shipStash",
+	"shipForcePush",
+	"shipMore",
+	"shipBlockNotRepo",
+	"shipBlockDetached",
+	"shipBlockDiverged",
+	"shipBlockDraft",
+	"shipBlockNotMergeable",
+	"shipBlockUpToDate",
+	"shipBlockNoChanges",
+	"shipBlockNoRemote",
+	"shipBlockNotPushed",
+	"shipBlockOnDefault",
+	"shipBlockPROpen",
+	"shipStageCommit",
+	"shipStagePush",
+	"shipStageMerge",
+	"shipStagePull",
+	"shipStageRebase",
+	"shipStageStash",
+	"shipStageRename",
+	"shipResultPushedBranch",
+	"shipResultCommitted",
+	"shipResultPulled",
+	"shipResultRebased",
+	"shipResultStashed",
+	"shipShowOutput",
+	"shipOutputTitle",
+	"shipCommitTitle",
 	"gitRestack",
 	"gitRestackViewCommits",
 	"gitRestackMismatch",
@@ -4674,6 +4778,47 @@ var textsEn = i18n.NewTexts(""+
 	"Ship this work?"+
 	"Agent: a new agent"+
 	"Shipping"+
+	"Approve"+
+	"Answer"+
+	"Stop"+
+	"Resolve with agent"+
+	"Review changes"+
+	"Commit & push"+
+	"Commit…"+
+	"Publish"+
+	"Send failed checks to agent"+
+	"Merge"+
+	"Archive"+
+	"Merge method"+
+	"Stash"+
+	"Force push"+
+	"More delivery actions"+
+	"Not a git repository"+
+	"Detached HEAD"+
+	"Rebase first"+
+	"Draft"+
+	"Not mergeable"+
+	"Up to date"+
+	"No changes"+
+	"No remote"+
+	"Not pushed yet"+
+	"On the default branch"+
+	"Already open"+
+	"Committing…"+
+	"Pushing…"+
+	"Merging…"+
+	"Pulling…"+
+	"Rebasing…"+
+	"Stashing…"+
+	"Renaming…"+
+	"Pushed"+
+	"Committed"+
+	"Pulled"+
+	"Rebased"+
+	"Stashed"+
+	"Show output"+
+	"Output"+
+	"Commit changes"+
 	"Restack commits"+
 	"View commits"+
 	"Restack changed the code"+
@@ -6239,6 +6384,47 @@ var textsEn = i18n.NewTexts(""+
 		15,
 		18,
 		8,
+		7,
+		6,
+		4,
+		18,
+		14,
+		13,
+		9,
+		7,
+		27,
+		5,
+		7,
+		12,
+		5,
+		10,
+		21,
+		20,
+		13,
+		12,
+		5,
+		13,
+		10,
+		10,
+		9,
+		14,
+		21,
+		12,
+		13,
+		10,
+		10,
+		10,
+		11,
+		11,
+		11,
+		6,
+		9,
+		6,
+		7,
+		7,
+		11,
+		6,
+		14,
 		15,
 		12,
 		24,
@@ -7807,6 +7993,47 @@ var textsJa = i18n.NewTexts(""+
 	"この作業をシップしますか？"+
 	"エージェント：新しいエージェント"+
 	"シップ中"+
+	"承認"+
+	"回答"+
+	"停止"+
+	"エージェントに解決させる"+
+	"変更をレビュー"+
+	"コミットしてプッシュ"+
+	"コミット…"+
+	"公開"+
+	"失敗したチェックをエージェントに渡す"+
+	"マージ"+
+	"アーカイブ"+
+	"マージ方法"+
+	"スタッシュ"+
+	"強制プッシュ"+
+	"その他の配信操作"+
+	"Git リポジトリではありません"+
+	"HEAD がデタッチされています"+
+	"先にリベースが必要です"+
+	"下書き"+
+	"マージできません"+
+	"最新です"+
+	"変更なし"+
+	"リモートなし"+
+	"未プッシュ"+
+	"デフォルトブランチ上です"+
+	"作成済み"+
+	"コミット中…"+
+	"プッシュ中…"+
+	"マージ中…"+
+	"プル中…"+
+	"リベース中…"+
+	"スタッシュ中…"+
+	"名前を変更中…"+
+	"プッシュ済み"+
+	"コミット済み"+
+	"プル済み"+
+	"リベース済み"+
+	"スタッシュ済み"+
+	"出力を表示"+
+	"出力"+
+	"変更をコミット"+
 	"コミットを整理"+
 	"コミットを表示"+
 	"整理でコードが変わりました"+
@@ -9372,6 +9599,47 @@ var textsJa = i18n.NewTexts(""+
 		39,
 		48,
 		12,
+		6,
+		6,
+		6,
+		36,
+		21,
+		30,
+		15,
+		6,
+		54,
+		9,
+		15,
+		15,
+		15,
+		18,
+		24,
+		40,
+		38,
+		33,
+		9,
+		24,
+		12,
+		12,
+		18,
+		15,
+		36,
+		12,
+		18,
+		18,
+		15,
+		12,
+		18,
+		21,
+		21,
+		18,
+		18,
+		12,
+		18,
+		21,
+		15,
+		6,
+		21,
 		21,
 		21,
 		39,
@@ -10940,6 +11208,47 @@ var textsZhHans = i18n.NewTexts(""+
 	"交付这些工作？"+
 	"代理：新代理"+
 	"交付中"+
+	"批准"+
+	"作答"+
+	"停止"+
+	"让 agent 解决"+
+	"审阅改动"+
+	"提交并推送"+
+	"提交…"+
+	"发布"+
+	"把失败的 check 交给 agent"+
+	"合并"+
+	"归档"+
+	"合并方式"+
+	"Stash"+
+	"强制推送"+
+	"更多交付操作"+
+	"不是 git 仓库"+
+	"HEAD 处于分离状态"+
+	"需要先 rebase"+
+	"草稿"+
+	"无法合并"+
+	"已是最新"+
+	"没有改动"+
+	"没有 remote"+
+	"尚未推送"+
+	"在默认分支上"+
+	"已经打开"+
+	"正在提交…"+
+	"正在推送…"+
+	"正在合并…"+
+	"正在拉取…"+
+	"正在 rebase…"+
+	"正在 stash…"+
+	"正在重命名…"+
+	"已推送"+
+	"已提交"+
+	"已拉取"+
+	"已 rebase"+
+	"已 stash"+
+	"查看完整输出"+
+	"输出"+
+	"提交改动"+
 	"重整提交"+
 	"查看提交"+
 	"重整改动了代码"+
@@ -12505,6 +12814,47 @@ var textsZhHans = i18n.NewTexts(""+
 		21,
 		18,
 		9,
+		6,
+		6,
+		6,
+		16,
+		12,
+		15,
+		9,
+		6,
+		31,
+		6,
+		6,
+		12,
+		5,
+		12,
+		18,
+		17,
+		23,
+		16,
+		6,
+		12,
+		12,
+		12,
+		13,
+		12,
+		18,
+		12,
+		15,
+		15,
+		15,
+		15,
+		16,
+		15,
+		18,
+		9,
+		9,
+		9,
+		10,
+		9,
+		18,
+		6,
+		12,
 		12,
 		12,
 		21,
@@ -13552,6 +13902,39 @@ func Supply(lang string, t Translation) {
 	}
 	if t.GitShipSent != nil {
 		s.GitShipSent = t.GitShipSent
+	}
+	if t.ShipRebase != nil {
+		s.ShipRebase = t.ShipRebase
+	}
+	if t.ShipCommitPushPR != nil {
+		s.ShipCommitPushPR = t.ShipCommitPushPR
+	}
+	if t.ShipPushPR != nil {
+		s.ShipPushPR = t.ShipPushPR
+	}
+	if t.ShipCreatePR != nil {
+		s.ShipCreatePR = t.ShipCreatePR
+	}
+	if t.ShipCreatePRForm != nil {
+		s.ShipCreatePRForm = t.ShipCreatePRForm
+	}
+	if t.ShipBlockChecksPending != nil {
+		s.ShipBlockChecksPending = t.ShipBlockChecksPending
+	}
+	if t.ShipStagePR != nil {
+		s.ShipStagePR = t.ShipStagePR
+	}
+	if t.ShipResultPushed != nil {
+		s.ShipResultPushed = t.ShipResultPushed
+	}
+	if t.ShipResultMerged != nil {
+		s.ShipResultMerged = t.ShipResultMerged
+	}
+	if t.ShipFailed != nil {
+		s.ShipFailed = t.ShipFailed
+	}
+	if t.ShipCommitFileToggle != nil {
+		s.ShipCommitFileToggle = t.ShipCommitFileToggle
 	}
 	if t.GitRestackSent != nil {
 		s.GitRestackSent = t.GitRestackSent
@@ -24560,6 +24943,561 @@ func GitShipping(cx *core.Scope) string { return For(cx).GitShipping() }
 
 // GitShipping is the package's GitShipping in the language of msgs.
 func (msgs Messages) GitShipping() string { return msgs.text(textGitShipping) }
+
+// ShipApprove says "Approve"
+// in the language the app shows under cx.
+func ShipApprove(cx *core.Scope) string { return For(cx).ShipApprove() }
+
+// ShipApprove is the package's ShipApprove in the language of msgs.
+func (msgs Messages) ShipApprove() string { return msgs.text(textShipApprove) }
+
+// ShipAnswer says "Answer"
+// in the language the app shows under cx.
+func ShipAnswer(cx *core.Scope) string { return For(cx).ShipAnswer() }
+
+// ShipAnswer is the package's ShipAnswer in the language of msgs.
+func (msgs Messages) ShipAnswer() string { return msgs.text(textShipAnswer) }
+
+// ShipStop says "Stop"
+// in the language the app shows under cx.
+func ShipStop(cx *core.Scope) string { return For(cx).ShipStop() }
+
+// ShipStop is the package's ShipStop in the language of msgs.
+func (msgs Messages) ShipStop() string { return msgs.text(textShipStop) }
+
+// ShipResolve says "Resolve with agent"
+// in the language the app shows under cx.
+func ShipResolve(cx *core.Scope) string { return For(cx).ShipResolve() }
+
+// ShipResolve is the package's ShipResolve in the language of msgs.
+func (msgs Messages) ShipResolve() string { return msgs.text(textShipResolve) }
+
+// ShipRebase says "Rebase onto {upstream}"
+// in the language the app shows under cx.
+func ShipRebase(cx *core.Scope, upstream string) string { return For(cx).ShipRebase(upstream) }
+
+// ShipRebase is the package's ShipRebase in the language of msgs.
+func (msgs Messages) ShipRebase(upstream string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShipRebase(upstream))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShipRebase; f != nil {
+			return f(upstream)
+		}
+		switch lang {
+		case "", "en":
+			return "Rebase onto " + msgs.arg(upstream)
+		case "ja":
+			return upstream + " にリベース"
+		case "zh-Hans":
+			return "rebase 到 " + upstream
+		}
+	}
+}
+
+// ShipReview says "Review changes"
+// in the language the app shows under cx.
+func ShipReview(cx *core.Scope) string { return For(cx).ShipReview() }
+
+// ShipReview is the package's ShipReview in the language of msgs.
+func (msgs Messages) ShipReview() string { return msgs.text(textShipReview) }
+
+// ShipCommitPushPR says "Commit, push & {cr}"
+// in the language the app shows under cx.
+func ShipCommitPushPR(cx *core.Scope, cr string) string { return For(cx).ShipCommitPushPR(cr) }
+
+// ShipCommitPushPR is the package's ShipCommitPushPR in the language of msgs.
+func (msgs Messages) ShipCommitPushPR(cr string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShipCommitPushPR(cr))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShipCommitPushPR; f != nil {
+			return f(cr)
+		}
+		switch lang {
+		case "", "en":
+			return "Commit, push & " + msgs.arg(cr)
+		case "ja":
+			return "コミット・プッシュ・" + cr
+		case "zh-Hans":
+			return "提交、推送并开 " + cr
+		}
+	}
+}
+
+// ShipCommitPush says "Commit & push"
+// in the language the app shows under cx.
+func ShipCommitPush(cx *core.Scope) string { return For(cx).ShipCommitPush() }
+
+// ShipCommitPush is the package's ShipCommitPush in the language of msgs.
+func (msgs Messages) ShipCommitPush() string { return msgs.text(textShipCommitPush) }
+
+// ShipCommitDialog says "Commit…"
+// in the language the app shows under cx.
+func ShipCommitDialog(cx *core.Scope) string { return For(cx).ShipCommitDialog() }
+
+// ShipCommitDialog is the package's ShipCommitDialog in the language of msgs.
+func (msgs Messages) ShipCommitDialog() string { return msgs.text(textShipCommitDialog) }
+
+// ShipPushPR says "Push & {cr}"
+// in the language the app shows under cx.
+func ShipPushPR(cx *core.Scope, cr string) string { return For(cx).ShipPushPR(cr) }
+
+// ShipPushPR is the package's ShipPushPR in the language of msgs.
+func (msgs Messages) ShipPushPR(cr string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShipPushPR(cr))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShipPushPR; f != nil {
+			return f(cr)
+		}
+		switch lang {
+		case "", "en":
+			return "Push & " + msgs.arg(cr)
+		case "ja":
+			return "プッシュして " + cr
+		case "zh-Hans":
+			return "推送并开 " + cr
+		}
+	}
+}
+
+// ShipPublish says "Publish"
+// in the language the app shows under cx.
+func ShipPublish(cx *core.Scope) string { return For(cx).ShipPublish() }
+
+// ShipPublish is the package's ShipPublish in the language of msgs.
+func (msgs Messages) ShipPublish() string { return msgs.text(textShipPublish) }
+
+// ShipCreatePR says "Create {cr}"
+// in the language the app shows under cx.
+func ShipCreatePR(cx *core.Scope, cr string) string { return For(cx).ShipCreatePR(cr) }
+
+// ShipCreatePR is the package's ShipCreatePR in the language of msgs.
+func (msgs Messages) ShipCreatePR(cr string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShipCreatePR(cr))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShipCreatePR; f != nil {
+			return f(cr)
+		}
+		switch lang {
+		case "", "en":
+			return "Create " + msgs.arg(cr)
+		case "ja":
+			return cr + " を作成"
+		case "zh-Hans":
+			return "创建 " + cr
+		}
+	}
+}
+
+// ShipCreatePRForm says "Create {cr}…"
+// in the language the app shows under cx.
+func ShipCreatePRForm(cx *core.Scope, cr string) string { return For(cx).ShipCreatePRForm(cr) }
+
+// ShipCreatePRForm is the package's ShipCreatePRForm in the language of msgs.
+func (msgs Messages) ShipCreatePRForm(cr string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShipCreatePRForm(cr))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShipCreatePRForm; f != nil {
+			return f(cr)
+		}
+		switch lang {
+		case "", "en":
+			return "Create " + msgs.arg(cr) + "…"
+		case "ja":
+			return cr + " を作成…"
+		case "zh-Hans":
+			return "创建 " + cr + "…"
+		}
+	}
+}
+
+// ShipFixChecks says "Send failed checks to agent"
+// in the language the app shows under cx.
+func ShipFixChecks(cx *core.Scope) string { return For(cx).ShipFixChecks() }
+
+// ShipFixChecks is the package's ShipFixChecks in the language of msgs.
+func (msgs Messages) ShipFixChecks() string { return msgs.text(textShipFixChecks) }
+
+// ShipMerge says "Merge"
+// in the language the app shows under cx.
+func ShipMerge(cx *core.Scope) string { return For(cx).ShipMerge() }
+
+// ShipMerge is the package's ShipMerge in the language of msgs.
+func (msgs Messages) ShipMerge() string { return msgs.text(textShipMerge) }
+
+// ShipArchive says "Archive"
+// in the language the app shows under cx.
+func ShipArchive(cx *core.Scope) string { return For(cx).ShipArchive() }
+
+// ShipArchive is the package's ShipArchive in the language of msgs.
+func (msgs Messages) ShipArchive() string { return msgs.text(textShipArchive) }
+
+// ShipMergeMethod says "Merge method"
+// in the language the app shows under cx.
+func ShipMergeMethod(cx *core.Scope) string { return For(cx).ShipMergeMethod() }
+
+// ShipMergeMethod is the package's ShipMergeMethod in the language of msgs.
+func (msgs Messages) ShipMergeMethod() string { return msgs.text(textShipMergeMethod) }
+
+// ShipStash says "Stash"
+// in the language the app shows under cx.
+func ShipStash(cx *core.Scope) string { return For(cx).ShipStash() }
+
+// ShipStash is the package's ShipStash in the language of msgs.
+func (msgs Messages) ShipStash() string { return msgs.text(textShipStash) }
+
+// ShipForcePush says "Force push"
+// in the language the app shows under cx.
+func ShipForcePush(cx *core.Scope) string { return For(cx).ShipForcePush() }
+
+// ShipForcePush is the package's ShipForcePush in the language of msgs.
+func (msgs Messages) ShipForcePush() string { return msgs.text(textShipForcePush) }
+
+// ShipMore says "More delivery actions"
+// in the language the app shows under cx.
+func ShipMore(cx *core.Scope) string { return For(cx).ShipMore() }
+
+// ShipMore is the package's ShipMore in the language of msgs.
+func (msgs Messages) ShipMore() string { return msgs.text(textShipMore) }
+
+// ShipBlockNotRepo says "Not a git repository"
+// in the language the app shows under cx.
+func ShipBlockNotRepo(cx *core.Scope) string { return For(cx).ShipBlockNotRepo() }
+
+// ShipBlockNotRepo is the package's ShipBlockNotRepo in the language of msgs.
+func (msgs Messages) ShipBlockNotRepo() string { return msgs.text(textShipBlockNotRepo) }
+
+// ShipBlockDetached says "Detached HEAD"
+// in the language the app shows under cx.
+func ShipBlockDetached(cx *core.Scope) string { return For(cx).ShipBlockDetached() }
+
+// ShipBlockDetached is the package's ShipBlockDetached in the language of msgs.
+func (msgs Messages) ShipBlockDetached() string { return msgs.text(textShipBlockDetached) }
+
+// ShipBlockDiverged says "Rebase first"
+// in the language the app shows under cx.
+func ShipBlockDiverged(cx *core.Scope) string { return For(cx).ShipBlockDiverged() }
+
+// ShipBlockDiverged is the package's ShipBlockDiverged in the language of msgs.
+func (msgs Messages) ShipBlockDiverged() string { return msgs.text(textShipBlockDiverged) }
+
+// ShipBlockChecksPending says "checks {done}/{total}"
+// in the language the app shows under cx.
+func ShipBlockChecksPending(cx *core.Scope, done string, total string) string {
+	return For(cx).ShipBlockChecksPending(done, total)
+}
+
+// ShipBlockChecksPending is the package's ShipBlockChecksPending in the language of msgs.
+func (msgs Messages) ShipBlockChecksPending(done string, total string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShipBlockChecksPending(done, total))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShipBlockChecksPending; f != nil {
+			return f(done, total)
+		}
+		switch lang {
+		case "", "en":
+			return "checks " + msgs.arg(done) + "/" + msgs.arg(total)
+		case "ja":
+			return "チェック " + done + "/" + total
+		case "zh-Hans":
+			return "checks " + done + "/" + total
+		}
+	}
+}
+
+// ShipBlockDraft says "Draft"
+// in the language the app shows under cx.
+func ShipBlockDraft(cx *core.Scope) string { return For(cx).ShipBlockDraft() }
+
+// ShipBlockDraft is the package's ShipBlockDraft in the language of msgs.
+func (msgs Messages) ShipBlockDraft() string { return msgs.text(textShipBlockDraft) }
+
+// ShipBlockNotMergeable says "Not mergeable"
+// in the language the app shows under cx.
+func ShipBlockNotMergeable(cx *core.Scope) string { return For(cx).ShipBlockNotMergeable() }
+
+// ShipBlockNotMergeable is the package's ShipBlockNotMergeable in the language of msgs.
+func (msgs Messages) ShipBlockNotMergeable() string { return msgs.text(textShipBlockNotMergeable) }
+
+// ShipBlockUpToDate says "Up to date"
+// in the language the app shows under cx.
+func ShipBlockUpToDate(cx *core.Scope) string { return For(cx).ShipBlockUpToDate() }
+
+// ShipBlockUpToDate is the package's ShipBlockUpToDate in the language of msgs.
+func (msgs Messages) ShipBlockUpToDate() string { return msgs.text(textShipBlockUpToDate) }
+
+// ShipBlockNoChanges says "No changes"
+// in the language the app shows under cx.
+func ShipBlockNoChanges(cx *core.Scope) string { return For(cx).ShipBlockNoChanges() }
+
+// ShipBlockNoChanges is the package's ShipBlockNoChanges in the language of msgs.
+func (msgs Messages) ShipBlockNoChanges() string { return msgs.text(textShipBlockNoChanges) }
+
+// ShipBlockNoRemote says "No remote"
+// in the language the app shows under cx.
+func ShipBlockNoRemote(cx *core.Scope) string { return For(cx).ShipBlockNoRemote() }
+
+// ShipBlockNoRemote is the package's ShipBlockNoRemote in the language of msgs.
+func (msgs Messages) ShipBlockNoRemote() string { return msgs.text(textShipBlockNoRemote) }
+
+// ShipBlockNotPushed says "Not pushed yet"
+// in the language the app shows under cx.
+func ShipBlockNotPushed(cx *core.Scope) string { return For(cx).ShipBlockNotPushed() }
+
+// ShipBlockNotPushed is the package's ShipBlockNotPushed in the language of msgs.
+func (msgs Messages) ShipBlockNotPushed() string { return msgs.text(textShipBlockNotPushed) }
+
+// ShipBlockOnDefault says "On the default branch"
+// in the language the app shows under cx.
+func ShipBlockOnDefault(cx *core.Scope) string { return For(cx).ShipBlockOnDefault() }
+
+// ShipBlockOnDefault is the package's ShipBlockOnDefault in the language of msgs.
+func (msgs Messages) ShipBlockOnDefault() string { return msgs.text(textShipBlockOnDefault) }
+
+// ShipBlockPROpen says "Already open"
+// in the language the app shows under cx.
+func ShipBlockPROpen(cx *core.Scope) string { return For(cx).ShipBlockPROpen() }
+
+// ShipBlockPROpen is the package's ShipBlockPROpen in the language of msgs.
+func (msgs Messages) ShipBlockPROpen() string { return msgs.text(textShipBlockPROpen) }
+
+// ShipStageCommit says "Committing…"
+// in the language the app shows under cx.
+func ShipStageCommit(cx *core.Scope) string { return For(cx).ShipStageCommit() }
+
+// ShipStageCommit is the package's ShipStageCommit in the language of msgs.
+func (msgs Messages) ShipStageCommit() string { return msgs.text(textShipStageCommit) }
+
+// ShipStagePush says "Pushing…"
+// in the language the app shows under cx.
+func ShipStagePush(cx *core.Scope) string { return For(cx).ShipStagePush() }
+
+// ShipStagePush is the package's ShipStagePush in the language of msgs.
+func (msgs Messages) ShipStagePush() string { return msgs.text(textShipStagePush) }
+
+// ShipStagePR says "Opening {cr}…"
+// in the language the app shows under cx.
+func ShipStagePR(cx *core.Scope, cr string) string { return For(cx).ShipStagePR(cr) }
+
+// ShipStagePR is the package's ShipStagePR in the language of msgs.
+func (msgs Messages) ShipStagePR(cr string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShipStagePR(cr))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShipStagePR; f != nil {
+			return f(cr)
+		}
+		switch lang {
+		case "", "en":
+			return "Opening " + msgs.arg(cr) + "…"
+		case "ja":
+			return cr + " を作成中…"
+		case "zh-Hans":
+			return "正在创建 " + cr + "…"
+		}
+	}
+}
+
+// ShipStageMerge says "Merging…"
+// in the language the app shows under cx.
+func ShipStageMerge(cx *core.Scope) string { return For(cx).ShipStageMerge() }
+
+// ShipStageMerge is the package's ShipStageMerge in the language of msgs.
+func (msgs Messages) ShipStageMerge() string { return msgs.text(textShipStageMerge) }
+
+// ShipStagePull says "Pulling…"
+// in the language the app shows under cx.
+func ShipStagePull(cx *core.Scope) string { return For(cx).ShipStagePull() }
+
+// ShipStagePull is the package's ShipStagePull in the language of msgs.
+func (msgs Messages) ShipStagePull() string { return msgs.text(textShipStagePull) }
+
+// ShipStageRebase says "Rebasing…"
+// in the language the app shows under cx.
+func ShipStageRebase(cx *core.Scope) string { return For(cx).ShipStageRebase() }
+
+// ShipStageRebase is the package's ShipStageRebase in the language of msgs.
+func (msgs Messages) ShipStageRebase() string { return msgs.text(textShipStageRebase) }
+
+// ShipStageStash says "Stashing…"
+// in the language the app shows under cx.
+func ShipStageStash(cx *core.Scope) string { return For(cx).ShipStageStash() }
+
+// ShipStageStash is the package's ShipStageStash in the language of msgs.
+func (msgs Messages) ShipStageStash() string { return msgs.text(textShipStageStash) }
+
+// ShipStageRename says "Renaming…"
+// in the language the app shows under cx.
+func ShipStageRename(cx *core.Scope) string { return For(cx).ShipStageRename() }
+
+// ShipStageRename is the package's ShipStageRename in the language of msgs.
+func (msgs Messages) ShipStageRename() string { return msgs.text(textShipStageRename) }
+
+// ShipResultPushed says "Pushed ↑{count}"
+// in the language the app shows under cx.
+func ShipResultPushed(cx *core.Scope, count string) string { return For(cx).ShipResultPushed(count) }
+
+// ShipResultPushed is the package's ShipResultPushed in the language of msgs.
+func (msgs Messages) ShipResultPushed(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShipResultPushed(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShipResultPushed; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			return "Pushed ↑" + msgs.arg(count)
+		case "ja":
+			return "プッシュ済み ↑" + count
+		case "zh-Hans":
+			return "已推送 ↑" + count
+		}
+	}
+}
+
+// ShipResultPushedBranch says "Pushed"
+// in the language the app shows under cx.
+func ShipResultPushedBranch(cx *core.Scope) string { return For(cx).ShipResultPushedBranch() }
+
+// ShipResultPushedBranch is the package's ShipResultPushedBranch in the language of msgs.
+func (msgs Messages) ShipResultPushedBranch() string { return msgs.text(textShipResultPushedBranch) }
+
+// ShipResultMerged says "Merged {ref}"
+// in the language the app shows under cx.
+func ShipResultMerged(cx *core.Scope, ref string) string { return For(cx).ShipResultMerged(ref) }
+
+// ShipResultMerged is the package's ShipResultMerged in the language of msgs.
+func (msgs Messages) ShipResultMerged(ref string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShipResultMerged(ref))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShipResultMerged; f != nil {
+			return f(ref)
+		}
+		switch lang {
+		case "", "en":
+			return "Merged " + msgs.arg(ref)
+		case "ja":
+			return ref + " をマージ済み"
+		case "zh-Hans":
+			return "已合并 " + ref
+		}
+	}
+}
+
+// ShipResultCommitted says "Committed"
+// in the language the app shows under cx.
+func ShipResultCommitted(cx *core.Scope) string { return For(cx).ShipResultCommitted() }
+
+// ShipResultCommitted is the package's ShipResultCommitted in the language of msgs.
+func (msgs Messages) ShipResultCommitted() string { return msgs.text(textShipResultCommitted) }
+
+// ShipResultPulled says "Pulled"
+// in the language the app shows under cx.
+func ShipResultPulled(cx *core.Scope) string { return For(cx).ShipResultPulled() }
+
+// ShipResultPulled is the package's ShipResultPulled in the language of msgs.
+func (msgs Messages) ShipResultPulled() string { return msgs.text(textShipResultPulled) }
+
+// ShipResultRebased says "Rebased"
+// in the language the app shows under cx.
+func ShipResultRebased(cx *core.Scope) string { return For(cx).ShipResultRebased() }
+
+// ShipResultRebased is the package's ShipResultRebased in the language of msgs.
+func (msgs Messages) ShipResultRebased() string { return msgs.text(textShipResultRebased) }
+
+// ShipResultStashed says "Stashed"
+// in the language the app shows under cx.
+func ShipResultStashed(cx *core.Scope) string { return For(cx).ShipResultStashed() }
+
+// ShipResultStashed is the package's ShipResultStashed in the language of msgs.
+func (msgs Messages) ShipResultStashed() string { return msgs.text(textShipResultStashed) }
+
+// ShipFailed says "{step} failed"
+// in the language the app shows under cx.
+func ShipFailed(cx *core.Scope, step string) string { return For(cx).ShipFailed(step) }
+
+// ShipFailed is the package's ShipFailed in the language of msgs.
+func (msgs Messages) ShipFailed(step string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShipFailed(step))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShipFailed; f != nil {
+			return f(step)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(step) + " failed"
+		case "ja":
+			return step + "に失敗"
+		case "zh-Hans":
+			return step + "失败"
+		}
+	}
+}
+
+// ShipShowOutput says "Show output"
+// in the language the app shows under cx.
+func ShipShowOutput(cx *core.Scope) string { return For(cx).ShipShowOutput() }
+
+// ShipShowOutput is the package's ShipShowOutput in the language of msgs.
+func (msgs Messages) ShipShowOutput() string { return msgs.text(textShipShowOutput) }
+
+// ShipOutputTitle says "Output"
+// in the language the app shows under cx.
+func ShipOutputTitle(cx *core.Scope) string { return For(cx).ShipOutputTitle() }
+
+// ShipOutputTitle is the package's ShipOutputTitle in the language of msgs.
+func (msgs Messages) ShipOutputTitle() string { return msgs.text(textShipOutputTitle) }
+
+// ShipCommitTitle says "Commit changes"
+// in the language the app shows under cx.
+func ShipCommitTitle(cx *core.Scope) string { return For(cx).ShipCommitTitle() }
+
+// ShipCommitTitle is the package's ShipCommitTitle in the language of msgs.
+func (msgs Messages) ShipCommitTitle() string { return msgs.text(textShipCommitTitle) }
+
+// ShipCommitFileToggle says "Include {path}"
+// in the language the app shows under cx.
+func ShipCommitFileToggle(cx *core.Scope, path string) string {
+	return For(cx).ShipCommitFileToggle(path)
+}
+
+// ShipCommitFileToggle is the package's ShipCommitFileToggle in the language of msgs.
+func (msgs Messages) ShipCommitFileToggle(path string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShipCommitFileToggle(path))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShipCommitFileToggle; f != nil {
+			return f(path)
+		}
+		switch lang {
+		case "", "en":
+			return "Include " + msgs.arg(path)
+		case "ja":
+			return path + " を含める"
+		case "zh-Hans":
+			return "包含 " + path
+		}
+	}
+}
 
 // GitRestack says "Restack commits"
 // in the language the app shows under cx.

@@ -845,8 +845,18 @@ func (c *Client) Push(ctx context.Context, cwd string) error {
 	return c.Call(ctx, protocol.MsgCheckoutPushReq, map[string]string{"cwd": cwd}, nil)
 }
 
+// ForcePush pushes the current branch with --force-with-lease.
+func (c *Client) ForcePush(ctx context.Context, cwd string) error {
+	return c.Call(ctx, protocol.MsgCheckoutPushReq, map[string]any{"cwd": cwd, "force": true}, nil)
+}
+
 func (c *Client) Pull(ctx context.Context, cwd string) error {
 	return c.Call(ctx, protocol.MsgCheckoutPullReq, map[string]string{"cwd": cwd}, nil)
+}
+
+// PullRebase replays the local commits onto the upstream branch (git pull --rebase).
+func (c *Client) PullRebase(ctx context.Context, cwd string) error {
+	return c.Call(ctx, protocol.MsgCheckoutPullReq, map[string]any{"cwd": cwd, "rebase": true}, nil)
 }
 
 func (c *Client) CreatePR(ctx context.Context, cwd, title, body, base string, draft bool) (*protocol.PullRequestInfo, error) {
