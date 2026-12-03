@@ -263,10 +263,10 @@ func form(cx *core.Scope, testID string, editing *core.Signal[*draft], name, val
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Wrap: core.Wrap, Gap: 8},
 				Children: []core.Node{
 					ui.Checkbox{
-						TestID:    testID + "-reveal",
-						TextFunc:  func() string { return locales.SecretsShowValue(cx) },
-						Checked:   reveal.Get,
-						OnChange:  reveal.Set,
+						TestID:   testID + "-reveal",
+						TextFunc: func() string { return locales.SecretsShowValue(cx) },
+						Checked:  reveal.Get,
+						OnChange: reveal.Set,
 					},
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
