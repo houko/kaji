@@ -5,6 +5,7 @@ package git
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -316,28 +317,41 @@ func TestResolveGitHubChangeRequest(t *testing.T) {
 func TestParseCLIHTTPResponseAndRetryAfter(t *testing.T) {
 	raw := "HTTP/1.1 100 Continue\r\n\r\nHTTP/2.0 429 Too Many Requests\r\nRetry-After: 30\r\nX-RateLimit-Remaining: 0\r\n\r\n{\"message\":\"slow down\"}"
 	status, headers, body := ParseCLIHTTPResponse(raw)
-	if status != 429 || headers["retry-after"] != "30" || body != `{"message":"slow down"}` {
+	if status != 429 || headers.Get("Retry-After") != "30" || body != `{"message":"slow down"}` {
 		t.Fatalf("status=%d headers=%v body=%q", status, headers, body)
 	}
 	now := time.Unix(1_000_000, 0)
 	if at, ok := RetryAfter(headers, now, false); !ok || !at.Equal(now.Add(30*time.Second)) {
 		t.Fatalf("retry-after: %v %v", at, ok)
 	}
-	reset := map[string]string{"x-ratelimit-remaining": "1", "x-ratelimit-reset": "1000120"}
+	reset := http.Header{"X-Ratelimit-Remaining": {"1"}, "X-Ratelimit-Reset": {"1000120"}}
 	if at, ok := RetryAfter(reset, now, false); !ok || !at.Equal(time.Unix(1_000_120, 0)) {
 		t.Fatalf("exhausted quota: %v %v", at, ok)
 	}
-	if _, ok := RetryAfter(map[string]string{"x-ratelimit-remaining": "4000"}, now, false); ok {
+	if _, ok := RetryAfter(http.Header{"X-Ratelimit-Remaining": {"4000"}}, now, false); ok {
 		t.Fatal("quota left must not pause")
 	}
-	if at, ok := RetryAfter(map[string]string{}, now, true); !ok || !at.Equal(now.Add(time.Minute)) {
+	if at, ok := RetryAfter(http.Header{}, now, true); !ok || !at.Equal(now.Add(time.Minute)) {
 		t.Fatalf("forced default: %v %v", at, ok)
 	}
-	if at, _ := RetryAfter(map[string]string{"retry-after": "86400"}, now, false); !at.Equal(now.Add(15 * time.Minute)) {
+	if at, _ := RetryAfter(http.Header{"Retry-After": {"86400"}}, now, false); !at.Equal(now.Add(15 * time.Minute)) {
 		t.Fatalf("pause must be clamped to 15m: %v", at)
 	}
 	if s, _, b := ParseCLIHTTPResponse(`{"data":{}}`); s != 0 || b != `{"data":{}}` {
 		t.Fatalf("no header block: %d %q", s, b)
+	} // Every HTTP date format: IMF-fixdate, RFC 850 and asctime.
+	for _, date := range []string{"Mon, 12 Jan 1970 13:46:50 GMT", "Monday, 12-Jan-70 13:46:50 GMT", "Mon Jan 12 13:46:50 1970"} {
+		if at, ok := RetryAfter(http.Header{"Retry-After": {date}}, now, false); !ok || !at.Equal(time.Unix(1_000_010, 0)) {
+			t.Fatalf("Retry-After %q: %v %v", date, at, ok)
+		}
+	}
+	// gh prints HTTP/2 heads; repeated headers are all kept.
+	status, headers, body = ParseCLIHTTPResponse("HTTP/2.0 200 OK\r\nLink: <a>\r\nLink: <b>\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: 1000060\r\n\r\n{\"data\":{}}\n")
+	if status != 200 || len(headers.Values("Link")) != 2 || body != `{"data":{}}` {
+		t.Fatalf("HTTP/2 head: status=%d headers=%v body=%q", status, headers, body)
+	}
+	if at, ok := RetryAfter(headers, now, false); !ok || !at.Equal(time.Unix(1_000_060, 0)) {
+		t.Fatalf("exhausted quota from parsed headers: %v %v", at, ok)
 	}
 }
 

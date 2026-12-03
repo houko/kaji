@@ -3,11 +3,14 @@
 package git
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -958,64 +961,23 @@ func (e *RateLimitError) Error() string {
 	return fmt.Sprintf("change request polling for %s is rate-limited until %s", e.Host, e.ResetAt.UTC().Format(time.RFC3339))
 }
 
-var httpStatusLineRe = regexp.MustCompile(`^HTTP/\d(?:\.\d)?\s+(\d{3})[^\r\n]*\r?\n`)
-var headerBodySepRe = regexp.MustCompile(`\r?\n\r?\n`)
-
-// ParseCLIHTTPResponse splits `gh api --include` output into the final status code, lower-cased headers and body, skipping interim responses such as 100 Continue; status is 0 when no header block is present.
-func ParseCLIHTTPResponse(raw string) (int, map[string]string, string) {
-	remaining := strings.TrimLeft(raw, " \t\r\n")
-	status := 0
-	headers := map[string]string{}
+// ParseCLIHTTPResponse splits `gh api --include` output into the final status code, headers and body, skipping interim responses such as 100 Continue; status is 0 when the output does not start with a response head.
+func ParseCLIHTTPResponse(raw string) (int, http.Header, string) {
+	trimmed := strings.TrimLeft(raw, " \t\r\n")
+	br := bufio.NewReader(strings.NewReader(trimmed))
 	for {
-		m := httpStatusLineRe.FindStringSubmatchIndex(remaining)
-		if m == nil {
-			break
+		resp, err := http.ReadResponse(br, nil)
+		if err != nil {
+			return 0, http.Header{}, strings.TrimSpace(trimmed)
 		}
-		code, _ := strconv.Atoi(remaining[m[2]:m[3]])
-		status = code
-		rest := remaining[m[1]:]
-		if body, ok := cutLineBreak(rest); ok {
-			// A response without headers, such as an interim 100 Continue.
-			headers = map[string]string{}
-			remaining = body
+		if resp.StatusCode >= 100 && resp.StatusCode < 200 && resp.StatusCode != http.StatusSwitchingProtocols {
 			continue
 		}
-		sep := headerBodySepRe.FindStringIndex(rest)
-		if sep == nil {
-			headers = parseHeaderLines(rest)
-			remaining = ""
-			break
-		}
-		headers = parseHeaderLines(rest[:sep[0]])
-		remaining = rest[sep[1]:]
+		// gh prints the body it received, so a framing header that disagrees with it only shortens the read; what was read is the body.
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		return resp.StatusCode, resp.Header, strings.TrimSpace(string(body))
 	}
-	return status, headers, strings.TrimSpace(remaining)
-}
-
-func cutLineBreak(s string) (string, bool) {
-	if rest, ok := strings.CutPrefix(s, "\r\n"); ok {
-		return rest, true
-	}
-	return strings.CutPrefix(s, "\n")
-}
-
-func parseHeaderLines(block string) map[string]string {
-	headers := map[string]string{}
-	for _, line := range strings.Split(block, "\n") {
-		line = strings.TrimRight(line, "\r")
-		name, value, ok := strings.Cut(line, ":")
-		name = strings.ToLower(strings.TrimSpace(name))
-		if !ok || name == "" {
-			continue
-		}
-		value = strings.TrimSpace(value)
-		if prev, ok := headers[name]; ok {
-			headers[name] = prev + ", " + value
-		} else {
-			headers[name] = value
-		}
-	}
-	return headers
 }
 
 const (
@@ -1034,22 +996,22 @@ func clampPause(target, now time.Time) time.Time {
 }
 
 // RetryAfter reads Retry-After or an exhausted (X-)RateLimit-Remaining with its reset into the time polling may resume. force treats a missing signal as a 60 second pause (for a 403/429 without headers).
-func RetryAfter(headers map[string]string, now time.Time, force bool) (time.Time, bool) {
-	if ra := headers["retry-after"]; ra != "" {
+func RetryAfter(headers http.Header, now time.Time, force bool) (time.Time, bool) {
+	if ra := headers.Get("Retry-After"); ra != "" {
 		if secs, err := strconv.ParseFloat(ra, 64); err == nil && secs >= 0 {
 			return clampPause(now.Add(time.Duration(secs*float64(time.Second))), now), true
 		}
-		if t, err := http1Date(ra); err == nil {
+		if t, err := http.ParseTime(ra); err == nil {
 			return clampPause(t, now), true
 		}
 	}
-	remainingRaw := headers["ratelimit-remaining"]
+	remainingRaw := headers.Get("RateLimit-Remaining")
 	if remainingRaw == "" {
-		remainingRaw = headers["x-ratelimit-remaining"]
+		remainingRaw = headers.Get("X-RateLimit-Remaining")
 	}
-	resetRaw := headers["ratelimit-reset"]
+	resetRaw := headers.Get("RateLimit-Reset")
 	if resetRaw == "" {
-		resetRaw = headers["x-ratelimit-reset"]
+		resetRaw = headers.Get("X-RateLimit-Reset")
 	}
 	remaining, remErr := strconv.ParseFloat(remainingRaw, 64)
 	reset, resetErr := strconv.ParseFloat(resetRaw, 64)
@@ -1060,10 +1022,6 @@ func RetryAfter(headers map[string]string, now time.Time, force bool) (time.Time
 		return clampPause(now.Add(time.Minute), now), true
 	}
 	return time.Time{}, false
-}
-
-func http1Date(v string) (time.Time, error) {
-	return time.Parse(time.RFC1123, v)
 }
 
 const changeRequestSnapshotQuery = `query($owner: String!, $name: String!, $number: Int!) {
