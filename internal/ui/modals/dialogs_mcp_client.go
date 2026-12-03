@@ -197,7 +197,6 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 									StyleFunc:  func() core.Style { return core.Style{Color: colors.Text()} },
 								},
 								ui.Badge{
-									TestID: "mcp-client-url-source",
 									TextFunc: func() string {
 										if res := created.Get(); res != nil && res.URLSource == protocol.MCPURLSourceTunnel {
 											return locales.AccessMCPEndpointTunnel(cx)
