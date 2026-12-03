@@ -307,6 +307,8 @@ type InstallPlan struct {
 	Restart bool
 	// UpToDate means the host already runs this version healthily; nothing is installed.
 	UpToDate bool
+	// Service runs the daemon as a user service: when asked, or when the host already does, since setup never takes a service away.
+	Service bool
 }
 
 // PlanInstall decides how to bring a probed host to opts.Version, in the reviewer-ordered sources: the local binary when the platform matches, then the configured URL templates, else a typed no_binary_for_platform error.
@@ -316,16 +318,17 @@ func PlanInstall(probe ProbeResult, opts BootstrapOptions) (InstallPlan, error) 
 		// Same version string, different build (development binaries): replace it like an update.
 		sameBinary = false
 	}
+	service := opts.Service || probe.ServiceManaged
 	running := probe.DaemonRunning && probe.DaemonHealthy
-	if sameBinary && running && probe.DaemonVersion == opts.Version && probe.ServiceManaged == opts.Service {
-		return InstallPlan{Source: SourceNone, UpToDate: true}, nil
+	if sameBinary && running && probe.DaemonVersion == opts.Version && probe.ServiceManaged == service {
+		return InstallPlan{Source: SourceNone, UpToDate: true, Service: service}, nil
 	}
 	outdated := running && (!sameBinary || (probe.DaemonVersion != "" && probe.DaemonVersion != opts.Version))
-	restart := outdated || (running && probe.ServiceManaged != opts.Service)
+	restart := outdated || (running && probe.ServiceManaged != service)
 	if restart && probe.LiveSessions() && !opts.Force {
 		return InstallPlan{}, &BootstrapError{Code: ErrSessionsBlockUpdate, Detail: fmt.Sprintf("%d running agents, %d terminals", probe.RunningAgents, probe.Terminals)}
 	}
-	plan := InstallPlan{Restart: restart}
+	plan := InstallPlan{Restart: restart, Service: service}
 	switch {
 	case sameBinary:
 		plan.Source = SourceNone
@@ -358,7 +361,7 @@ func installArgs(plan InstallPlan, opts BootstrapOptions, daemonPort int) []stri
 		}
 		return "0"
 	}
-	return []string{opts.Version, fmt.Sprint(daemonPort), string(plan.Source), arg1, arg2, flag(opts.Service), flag(plan.Restart)}
+	return []string{opts.Version, fmt.Sprint(daemonPort), string(plan.Source), arg1, arg2, flag(plan.Service), flag(plan.Restart)}
 }
 
 // shellQuote single-quotes s for the remote shell that runs the ssh command line.

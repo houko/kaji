@@ -126,14 +126,20 @@ func TestPlanInstallUpdatesAndProtectsLiveSessions(t *testing.T) {
 		t.Fatalf("forced update: %+v, %v", p, err)
 	}
 	opts.Force, opts.Service = false, true
-	if p, err := PlanInstall(current, opts); err != nil || p.UpToDate || !p.Restart || p.Source != SourceNone {
+	if p, err := PlanInstall(current, opts); err != nil || p.UpToDate || !p.Restart || p.Source != SourceNone || !p.Service {
 		t.Fatalf("switching to a service restarts under it: %+v, %v", p, err)
+	}
+	opts.Service = false
+	managed := current
+	managed.ServiceManaged = true
+	if p, err := PlanInstall(managed, opts); err != nil || !p.UpToDate || !p.Service {
+		t.Fatalf("a service-managed host stays a service: %+v, %v", p, err)
 	}
 }
 
 func TestInstallCommandQuotesArguments(t *testing.T) {
-	plan := InstallPlan{Source: SourceURL, URL: "https://dl.example.com/it's/kaji", Restart: true}
-	got := installCommand(installArgs(plan, BootstrapOptions{Version: "0.1.0", Service: true}, 7000))
+	plan := InstallPlan{Source: SourceURL, URL: "https://dl.example.com/it's/kaji", Restart: true, Service: true}
+	got := installCommand(installArgs(plan, BootstrapOptions{Version: "0.1.0"}, 7000))
 	want := `bash -s -- '0.1.0' '7000' 'url' 'https://dl.example.com/it'\''s/kaji' '' '1' '1'`
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
