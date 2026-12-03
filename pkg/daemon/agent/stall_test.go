@@ -176,6 +176,20 @@ func requireStillRunning(t *testing.T, mgr *Manager, agentID string) {
 	}
 }
 
+// waitPendingPermission waits for the agent's turn to ask for permission.
+func waitPendingPermission(t *testing.T, mgr *Manager, agentID string) protocol.AgentPermissionRequest {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if snap, _ := mgr.Get(agentID); len(snap.PendingPermissions) > 0 {
+			return snap.PendingPermissions[0]
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("the turn never asked for permission")
+	return protocol.AgentPermissionRequest{}
+}
+
 func TestTurnStallAbortsHungTurn(t *testing.T) {
 	prov := newStallProvider(false)
 	mgr := newStallTestManager(t, prov, 1)
@@ -243,17 +257,14 @@ func TestTurnStallPausedWhileWaitingForPermission(t *testing.T) {
 	mgr := newStallTestManager(t, newStallProvider(false), 1)
 	ag := createStallAgent(t, mgr)
 	send(t, mgr, protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "ask"})
+	perm := waitPendingPermission(t, mgr, ag.ID)
 	requireStillRunning(t, mgr, ag.ID)
 
-	snap, _ := mgr.Get(ag.ID)
-	if len(snap.PendingPermissions) != 1 {
-		t.Fatalf("pending permissions = %d, want 1", len(snap.PendingPermissions))
-	}
-	if err := mgr.ResolvePermission(protocol.PermissionResponseRequest{AgentID: ag.ID, PermissionID: snap.PendingPermissions[0].ID, Decision: protocol.PermissionAllow}); err != nil {
+	if err := mgr.ResolvePermission(protocol.PermissionResponseRequest{AgentID: ag.ID, PermissionID: perm.ID, Decision: protocol.PermissionAllowOnce}); err != nil {
 		t.Fatal(err)
 	}
 	waitTurnFinished(t, mgr, ag.ID)
-	if snap, _ = mgr.Get(ag.ID); snap.Status != protocol.AgentStatusIdle {
+	if snap, _ := mgr.Get(ag.ID); snap.Status != protocol.AgentStatusIdle {
 		t.Fatalf("status = %s (%s), want idle", snap.Status, snap.LastError)
 	}
 }
@@ -324,13 +335,14 @@ func TestTurnStallOverrideSurvivesTheQueue(t *testing.T) {
 	mgr := newStallTestManager(t, newStallProvider(false), 0)
 	ag := createStallAgent(t, mgr)
 	send(t, mgr, protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "ask"})
+	perm := waitPendingPermission(t, mgr, ag.ID)
 	one := 1
 	send(t, mgr, protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "hang", TurnStallMinutes: &one})
 	snap, _ := mgr.Get(ag.ID)
 	if len(snap.QueuedMessages) != 1 || snap.QueuedMessages[0].TurnStallMinutes == nil {
 		t.Fatalf("queued = %+v", snap.QueuedMessages)
 	}
-	if err := mgr.ResolvePermission(protocol.PermissionResponseRequest{AgentID: ag.ID, PermissionID: snap.PendingPermissions[0].ID, Decision: protocol.PermissionAllow}); err != nil {
+	if err := mgr.ResolvePermission(protocol.PermissionResponseRequest{AgentID: ag.ID, PermissionID: perm.ID, Decision: protocol.PermissionAllowOnce}); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
