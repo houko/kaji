@@ -304,7 +304,7 @@ func (m *Manager) resumeAfterUsageLimit(agentID, runID string, now bool) error {
 	return err
 }
 
-// turnPrompt finds the prompt that started turn turnID: a user message, an earlier continuation, or a message another agent sent.
+// turnPrompt finds the prompt that started turn turnID: a user message, an earlier continuation, a goal turn's directive, or a message another agent sent.
 func (m *Manager) turnPrompt(agentID, turnID string) (string, []protocol.AgentAttachment, bool) {
 	rows, _, err := m.store.FetchTimelineTail(agentID, 500, false)
 	if err != nil {
@@ -316,7 +316,7 @@ func (m *Manager) turnPrompt(agentID, turnID string) (string, []protocol.AgentAt
 			continue
 		}
 		switch {
-		case it.Type == protocol.TimelineUserMessage && !isSteerRow(it), it.Type == protocol.TimelineUsageResumed:
+		case it.Type == protocol.TimelineUserMessage && !isSteerRow(it), it.Type == protocol.TimelineUsageResumed, it.Type == protocol.TimelineGoalTurn:
 			return it.Text, it.Attachments, true
 		case it.Type == protocol.TimelineToolCall && strings.HasPrefix(it.CallID, "kaji-agent-message:") && it.Detail != nil:
 			return it.Detail.Output, it.Attachments, true

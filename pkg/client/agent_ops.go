@@ -26,3 +26,24 @@ func (c *Client) CreateSideChat(ctx context.Context, req protocol.SideChatCreate
 	err := c.Call(ctx, protocol.MsgAgentSideChatCreateReq, req, &out)
 	return out.Agent, err
 }
+
+// SetAgentGoal sets or replaces an agent's goal.
+func (c *Client) SetAgentGoal(ctx context.Context, req protocol.AgentGoalSetRequest) (protocol.AgentSnapshot, error) {
+	var out protocol.AgentGoalResponse
+	err := c.Call(ctx, protocol.MsgAgentGoalSetReq, req, &out)
+	return out.Agent, err
+}
+
+// UpdateAgentGoal pauses or resumes an agent's goal or changes its objective or limits.
+func (c *Client) UpdateAgentGoal(ctx context.Context, req protocol.AgentGoalUpdateRequest) (protocol.AgentSnapshot, error) {
+	var out protocol.AgentGoalResponse
+	err := c.Call(ctx, protocol.MsgAgentGoalUpdateReq, req, &out)
+	return out.Agent, err
+}
+
+// ClearAgentGoal removes an agent's goal.
+func (c *Client) ClearAgentGoal(ctx context.Context, agentID string) (protocol.AgentSnapshot, error) {
+	var out protocol.AgentGoalResponse
+	err := c.Call(ctx, protocol.MsgAgentGoalClearReq, protocol.AgentGoalClearRequest{AgentID: agentID}, &out)
+	return out.Agent, err
+}

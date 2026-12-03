@@ -28,6 +28,8 @@ const (
 	AgentMessageKindQuestion = "agent-question"
 	// AgentMessageKindReply carries the parent's answer (or the ask timeout) back to the asking child.
 	AgentMessageKindReply = "agent-reply"
+	// AgentMessageKindGoal is the daemon starting the next turn of the agent's goal; it is recorded as a TimelineGoalTurn row, not as a user message.
+	AgentMessageKindGoal = "goal"
 )
 
 // Events carried by an agent-notification source.

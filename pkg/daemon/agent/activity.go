@@ -162,6 +162,8 @@ func activityLine(item protocol.TimelineItem) string {
 		}
 	case protocol.TimelineError:
 		return "[Error] " + clip(item.Text, activityTextLimit)
+	case protocol.TimelineGoalTurn, protocol.TimelineGoalAchieved:
+		return goalRowLine(item, activityTextLimit)
 	}
 	return ""
 }

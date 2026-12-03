@@ -50,6 +50,8 @@ type liveAgent struct {
 	stallErr      error
 	// usage tracks the running turn's usage-limit evidence and the armed continuation at reset (see usage_limit.go).
 	usage usageLimitState
+	// goal tracks the running turn's goal progress evidence (see goal.go).
+	goal goalRun
 	// turnCP is the running turn's start checkpoint (see turn_checkpoint.go).
 	turnCP *turnCheckpoint
 }
@@ -99,6 +101,10 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			a, _ = st.SaveAgent(a)
 		}
 		if settleRecoveredRuntime(&a) {
+			a, _ = st.SaveAgent(a)
+		}
+		// The restart cut the goal's turn short without a verdict, so the goal waits for the user to resume it; a goal waiting for its usage limit keeps waiting.
+		if a.Goal != nil && a.Goal.Status == protocol.GoalActive && pauseGoalLocked(&a) {
 			a, _ = st.SaveAgent(a)
 		}
 		la := &liveAgent{
@@ -408,6 +414,7 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 	}
 	turnID := "turn-" + uuid.NewString()[:8]
 	la.beginTurnUsageLocked()
+	goalRow := la.beginGoalTurnLocked(turnID, src)
 	la.snap.Status = protocol.AgentStatusRunning
 	la.snap.ActiveTurnID = turnID
 	la.snap.LastError = ""
@@ -438,6 +445,8 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 	switch {
 	case src != nil && src.Kind == protocol.AgentMessageKindUsageResume:
 		item = usageResumedItem(item)
+	case src != nil && src.Kind == protocol.AgentMessageKindGoal:
+		item = goalTurnItem(item, goalRow)
 	case src != nil:
 		item = sourcedMessageItem(item, src)
 		prompt = formatAgentMessage(item.ID, src, req.Text)
@@ -911,11 +920,13 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		}
 	}
 	failed := turnErr != nil && !errors.Is(turnErr, context.Canceled)
+	goalFires, goalAchieved := m.settleGoalLocked(la, turnID, res, turnErr, nextQueued != nil)
+	continues := nextQueued != nil || goalFires
 	if nextQueued != nil && la.snap.Labels[protocol.LabelScheduleSilent] != "" {
 		// A message that arrived during a silent scheduled run means someone is engaging with the agent, so the round is no longer quiet.
 		la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{protocol.LabelScheduleSilent: ""})
 	}
-	attention := settleAttention(&la.snap, failed, nextQueued != nil, time.Now().UTC())
+	attention := settleAttention(&la.snap, failed, continues, time.Now().UTC())
 	saved, _ := m.store.SaveAgent(la.snap)
 	la.snap = saved
 	waiters := la.finishChans
@@ -967,6 +978,9 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	if switchFrom != "" {
 		m.finishProviderSwitch(saved, switchFrom, switchResumed)
 	}
+	if goalAchieved != nil {
+		m.recordGoalAchieved(saved, turnID, goalAchieved)
+	}
 
 	m.broadcastUpdate(saved)
 	if attention != "" {
@@ -975,8 +989,11 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	for _, ch := range waiters {
 		close(ch)
 	}
-	m.notifyFinishSettled(saved, turnID, turnErr, nextQueued != nil)
+	m.notifyFinishSettled(saved, turnID, turnErr, continues)
 
+	if goalFires && nextQueued == nil {
+		m.continueGoal(saved.ID)
+	}
 	if nextQueued != nil {
 		// The queued prompt already holds its delivery receipt, so dispatch it directly.
 		_, _ = m.deliverMessage(protocol.SendAgentMessageRequest{
@@ -1003,8 +1020,9 @@ func (m *Manager) Abort(agentID string) error {
 		cancel()
 		return nil
 	}
-	// Stopping an agent that waits for its usage limit to reset cancels the continuation.
+	// Stopping an agent that waits for its usage limit to reset cancels the continuation, and stopping an agent pauses its goal.
 	m.cancelUsageResume(la)
+	m.pauseGoal(la)
 	return nil
 }
 
@@ -1094,6 +1112,7 @@ func (m *Manager) Archive(agentID string, archived bool) (protocol.AgentSnapshot
 	la.snap.Archived = archived
 	if archived {
 		la.cancelUsageResumeLocked()
+		pauseGoalLocked(&la.snap)
 	}
 	saved, err := m.store.SaveAgent(la.snap)
 	if err == nil {
@@ -1326,6 +1345,7 @@ func (s *managerSink) OnAssistantDelta(text string) {
 
 func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.ToolCallDetail) {
 	s.markOutput()
+	s.markToolUse()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Reset assistant row so prose after a tool call begins a fresh message block.
