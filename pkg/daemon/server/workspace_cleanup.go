@@ -697,12 +697,12 @@ func (d *Daemon) scanWorkspaceSpace(ctx context.Context, req protocol.WorkspaceS
 			if usage.Error == "" && ctx.Err() == nil {
 				d.rememberSpace(usage)
 			}
+			// Reporting under the lock keeps Done increasing in the order the events go out.
 			mu.Lock()
+			defer mu.Unlock()
 			done++
-			n := done
-			mu.Unlock()
 			if progress != nil {
-				progress(protocol.WorkspaceSpaceProgress{ScanID: req.ScanID, Done: n, Total: len(targets), Usage: usage})
+				progress(protocol.WorkspaceSpaceProgress{ScanID: req.ScanID, Done: done, Total: len(targets), Usage: usage})
 			}
 		}()
 	}

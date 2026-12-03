@@ -223,6 +223,7 @@ func TestWorkspaceCleanupProjectOverrideAndMergedLatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	waitSetupDone(t, d, resp.Workspace.ID)
 	ws := backdateWorkspace(t, d, resp.Workspace.ID, 10)
 	if d.mergedCleanupRuleOn() {
 		t.Fatal("merged rule on by default")
