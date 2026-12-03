@@ -3,6 +3,7 @@
 package server
 
 import (
+	"strings"
 	"sync"
 	"time"
 
@@ -118,14 +119,10 @@ func wakesSnooze(reason string) bool {
 	return reason != protocol.AttentionFinished
 }
 
-// wakeOnUserInput ends the snooze of the workspace a user prompt was just recorded in; prompts sent by other agents arrive as tool rows and do not wake it.
-func (d *Daemon) wakeOnUserInput(ev protocol.AgentStreamEvent) {
-	if ev.Type != protocol.StreamTimeline || ev.Row == nil || ev.Row.Item.Type != protocol.TimelineUserMessage {
+// wakeOnUserInput ends the snooze of the workspace a client just sent a prompt into (a message, a steer, or a new agent's first prompt). It hooks the client requests rather than the agent's timeline, so the prompts a schedule round or a PR watch sends an agent do not wake the workspace: a quiet automated round stays snoozed, and only an error, a question or a permission prompt from it wakes the workspace (Cindy task inbox).
+func (d *Daemon) wakeOnUserInput(ag protocol.AgentSnapshot, err error, prompt string) {
+	if err != nil || strings.TrimSpace(prompt) == "" {
 		return
 	}
-	d.goAttention(func() {
-		if a, ok := d.agents.Get(ev.AgentID); ok && a.ParentAgentID == "" {
-			d.wakeWorkspace(a.WorkspaceID)
-		}
-	})
+	d.wakeWorkspace(ag.WorkspaceID)
 }

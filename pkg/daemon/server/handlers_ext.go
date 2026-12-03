@@ -508,6 +508,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		}
 		ag, err := d.agents.Steer(req.AgentID, req.Text)
 		d.sendSessionReply(client, protocol.MsgAgentSteerResp, sm.RequestID, ag, err)
+		d.wakeOnUserInput(ag, err, req.Text)
 		return true
 	}
 	if d.handleCheckoutOpsRPC(ctx, client, sm) {

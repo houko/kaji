@@ -110,6 +110,19 @@ func TestWorkspaceSnoozeLifecycle(t *testing.T) {
 	if ws := snooze(protocol.WorkspaceSnoozeRequest{Indefinite: true}); !protocol.IsSnoozeIndefinite(ws.SnoozedUntil) {
 		t.Fatalf("indefinite snooze: %v", ws.SnoozedUntil)
 	}
+	// A prompt an automation sends (a schedule round, a PR watch update) runs quietly and keeps the snooze.
+	if _, err := d.agents.SendMessage(protocol.SendAgentMessageRequest{AgentID: agentID, Text: "Schedule fired: check the build"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.WaitForFinish(ctx, agentID, 15000); err != nil {
+		t.Fatal(err)
+	}
+	if ev := next(); ev.ShouldNotify {
+		t.Fatal("a snoozed workspace's automated round must not notify")
+	}
+	if !protocol.IsSnoozeIndefinite(stored().SnoozedUntil) {
+		t.Fatal("an automated prompt must not wake the workspace")
+	}
 	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: agentID, Text: "One more thing"}); err != nil {
 		t.Fatal(err)
 	}
