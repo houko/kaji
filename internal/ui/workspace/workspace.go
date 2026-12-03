@@ -386,17 +386,47 @@ func (v View) Render(cx *core.Scope) core.Node {
 													edItems := make([]core.Node, 0, len(app.ExternalEditors))
 													for _, ed := range app.ExternalEditors {
 														editor := ed
-														edItems = append(edItems, ui.MenuItem{
-															Text: "Open in " + editor.Label,
-															Icon: lucide.ExternalLink,
+														// Workspaces of a remote host live on that machine: only editors that open SSH folders can reach them (Orca remote-ssh-editor-launch.ts).
+														unavailable := func() bool {
+															_, isSSH, remote := app.ActiveHostLocation()
+															return remote && !(isSSH && editor.SupportsRemoteSSH())
+														}
+														item := ui.MenuItem{
+															Text:     "Open in " + editor.Label,
+															Icon:     lucide.ExternalLink,
+															TestID:   "open-external-editor-" + editor.ID,
+															Disabled: unavailable,
 															OnSelect: func() {
 																editorMenuOpen.Set(false)
-																if ws := app.SelectedWorkspace(); ws != nil {
-																	if err := state.OpenInExternalEditor(editor, ws.Cwd); err != nil {
-																		app.NotifyError(err.Error())
-																	}
+																ws := app.SelectedWorkspace()
+																if ws == nil {
+																	return
+																}
+																var err error
+																if t, isSSH, remote := app.ActiveHostLocation(); isSSH {
+																	err = state.OpenRemoteInExternalEditor(editor, t, ws.Cwd)
+																} else if !remote {
+																	err = state.OpenInExternalEditor(editor, ws.Cwd)
+																}
+																if err != nil {
+																	app.NotifyError(err.Error())
 																}
 															},
+														}
+														edItems = append(edItems, core.Show{
+															When: unavailable,
+															Then: func(cx *core.Scope) core.Node {
+																return ui.Tooltip{
+																	TextFunc: func() string {
+																		if _, isSSH, _ := app.ActiveHostLocation(); isSSH {
+																			return locales.EditorRemoteUnsupported(cx)
+																		}
+																		return locales.EditorRemoteNoSSH(cx)
+																	},
+																	Trigger: item,
+																}
+															},
+															Else: func(cx *core.Scope) core.Node { return item },
 														})
 													}
 													return ui.Menu{

@@ -32,8 +32,10 @@ type DaemonLifecycle struct {
 	Mode   *core.Signal[string]
 	PID    *core.Signal[int]
 	Status *core.Signal[map[string]any]
-	// Busy names the lifecycle action in flight: "start" | "stop" | "restart" | "".
+	// Busy names the lifecycle action in flight: "start" | "stop" | "restart" | "service" | "".
 	Busy *core.Signal[string]
+	// Service is the launchd/systemd user service that can run the local daemon instead of the app.
+	Service *core.Signal[DaemonServiceStatus]
 
 	LogsOpen *core.Signal[bool]
 	LogLines *core.Signal[[]string]
@@ -66,6 +68,7 @@ func newDaemonLifecycle(cx *core.Scope) *DaemonLifecycle {
 		PID:              core.NewSignal(cx, 0),
 		Status:           core.NewSignalFunc(cx, map[string]any(nil), nil),
 		Busy:             core.NewSignal(cx, ""),
+		Service:          core.NewSignalFunc(cx, DaemonServiceStatus{}, nil),
 		LogsOpen:         core.NewSignal(cx, false),
 		LogLines:         core.NewSignalFunc(cx, []string(nil), nil),
 		LogPath:          core.NewSignal(cx, ""),

@@ -159,6 +159,9 @@ type AppState struct {
 	SettingsSection  *core.Signal[string]
 	SelectedProjID   *core.Signal[string]
 
+	// SSHSetup drives installing and starting kaji on SSH hosts (add-host step and the per-host setup dialog).
+	SSHSetup *SSHSetupState
+
 	// Host & Connection
 	Hosts        *core.Signal[[]HostEntry]
 	ActiveHostID *core.Signal[string]
@@ -357,6 +360,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		NewWorkspaceOpen:     core.NewSignal(cx, false),
 		WorkspaceCreation:    core.NewSignal[*protocol.CreationSnapshot](cx, nil),
 		AddHostOpen:          core.NewSignal(cx, false),
+		SSHSetup:             newSSHSetupState(cx),
 		PairDialogOpen:       core.NewSignal(cx, false),
 		NewScheduleOpen:      core.NewSignal(cx, false),
 		ArchiveConfirmWS:     core.NewSignal[*protocol.Workspace](cx, nil),
@@ -758,6 +762,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		s.Scope.Post(func() {
 			s.ConnStatus.Set("error")
 			s.ConnError.Set(err.Error())
+			s.offerSSHSetup(host)
 		})
 		s.scheduleReconnect(host, seq, attempt+1)
 		return
