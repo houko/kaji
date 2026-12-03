@@ -703,10 +703,11 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 																			return ui.FormRow{
 																				Title: rItem().StartedAt.Local().Format("2006-01-02 15:04:05"),
 																				DetailFunc: func() string {
-																					if r := rItem(); r.Error != "" {
-																						return r.Error
+																					// A skip's summary is the first line its pre-run check printed.
+																					if r := rItem(); r.Status == protocol.ScheduleRunSkipped {
+																						return r.Summary
 																					}
-																					return rItem().Summary
+																					return rItem().Error
 																				},
 																				Control: ui.Badge{
 																					TextFunc: func() string {

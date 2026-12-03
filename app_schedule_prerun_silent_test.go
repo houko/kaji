@@ -110,5 +110,6 @@ func TestKajiSchedulePreRunSilentVisual(t *testing.T) {
 	// Editing loads the check and the switch state back into the form.
 	app.Press(card + " >> id:schedule-edit-" + sc.ID)
 	app.WaitFor("id:sched-pre-run-timeout", 3*time.Second)
-	app.WaitFor("value:1m", 3*time.Second)
+	app.WaitFor(`text:"1m"`, 3*time.Second)
+	app.WaitFor(`text:"[ -f .ci-red ] || exit 2"`, 3*time.Second)
 }
