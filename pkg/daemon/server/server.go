@@ -404,6 +404,7 @@ func Start(opts Options) (*Daemon, error) {
 		ServiceManaged: opts.ServiceManaged,
 		StartedAt:      d.startedAt,
 		Embedded:       opts.Embedded,
+		Executable:     daemonExecutable(opts.Embedded),
 	})
 
 	go func() {

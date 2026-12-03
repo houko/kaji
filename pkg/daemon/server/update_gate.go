@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"sync"
 	"time"
@@ -349,4 +350,16 @@ func (d *Daemon) handleUpdateGateRPC(client *wsClient, sm protocol.SessionMessag
 		return true
 	}
 	return false
+}
+
+// daemonExecutable is the binary this daemon process runs, recorded in its PID record; empty for a daemon embedded in the desktop app, which no one starts on its own.
+func daemonExecutable(embedded bool) string {
+	if embedded {
+		return ""
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return exe
 }
