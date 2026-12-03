@@ -150,4 +150,13 @@ func TestKajiKanbanDispatchVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:kanban-col-done >> id:board-card-"+card.ID, 5*time.Second)
 	app.Settle()
 	app.Screenshot("kanban-dispatch/03-dragged-and-accepted")
+
+	// New board adds a second board to the project and shows it, empty, with the board picker.
+	app.Press("id:board-new")
+	app.WaitFor("id:board-select", 5*time.Second)
+	app.WaitForGone("id:board-card-"+card.ID, 5*time.Second)
+	list, err := cl.ListBoards(ctx, board.ProjectID)
+	if err != nil || len(list) != 2 || list[1].Name != "Board 2" {
+		t.Fatalf("boards after New board: %+v, %v", list, err)
+	}
 }

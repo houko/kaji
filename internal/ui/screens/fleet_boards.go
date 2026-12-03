@@ -251,6 +251,21 @@ func fleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: hasBoard,
 						Then: func(cx *core.Scope) core.Node {
+							return ui.IconButton{
+								TestID:    "board-new",
+								Icon:      lucide.SquarePlus,
+								Size:      26,
+								LabelFunc: func() string { return locales.BoardNew(cx) },
+								OnPress: func() {
+									n := len(core.Untracked(cx, func() []protocol.Board { return boards.Boards(boards.CurrentProjectID()) }))
+									boards.NewBoard(fmt.Sprintf("%s %d", locales.BoardSelect(cx), n+1))
+								},
+							}
+						},
+					},
+					core.Show{
+						When: hasBoard,
+						Then: func(cx *core.Scope) core.Node {
 							return core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8, FlexGrow: 1, JustifyContent: core.JustifyEnd},
 								Children: []core.Node{

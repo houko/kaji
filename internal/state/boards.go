@@ -335,6 +335,21 @@ func (b *BoardsState) SetAutoRun(enabled bool, concurrency int) {
 	})
 }
 
+// NewBoard adds a board named name to the shown project and shows it.
+func (b *BoardsState) NewBoard(name string) {
+	projectID := core.Untracked(b.app.Scope, b.CurrentProjectID)
+	if projectID == "" {
+		return
+	}
+	b.do(10*time.Second, func(ctx context.Context, cl *client.Client) error {
+		saved, err := cl.UpsertBoard(ctx, protocol.Board{ProjectID: projectID, Name: name})
+		if err == nil {
+			b.app.Scope.Post(func() { b.BoardID.Set(saved.ID) })
+		}
+		return err
+	})
+}
+
 // SaveBoard saves the current board's name and agent settings.
 func (b *BoardsState) SaveBoard(bd protocol.Board) {
 	b.do(10*time.Second, func(ctx context.Context, cl *client.Client) error {

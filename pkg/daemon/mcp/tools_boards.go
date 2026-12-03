@@ -89,6 +89,13 @@ func (s *Server) registerBoardTools(c *catalog) {
 		}
 		return list[0], nil
 	}
+	// A card a supervised client writes keeps its mode within the client's ceiling, because the card may later start without the client: from the board's auto-run or by a person. An empty mode keeps following the board.
+	cardMode := func(mode string) (string, error) {
+		if mode = strings.TrimSpace(mode); mode == "" {
+			return "", nil
+		}
+		return c.clampMode(mode)
+	}
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "list_board_cards",
@@ -125,7 +132,11 @@ func (s *Server) registerBoardTools(c *catalog) {
 		if err != nil {
 			return nil, nil, err
 		}
-		card, err := bd.UpsertCard(protocol.BoardCard{BoardID: b.ID, Title: in.Title, Prompt: in.Prompt, Provider: in.Provider, Model: in.Model, ModeID: in.Mode})
+		mode, err := cardMode(in.Mode)
+		if err != nil {
+			return nil, nil, err
+		}
+		card, err := bd.UpsertCard(protocol.BoardCard{BoardID: b.ID, Title: in.Title, Prompt: in.Prompt, Provider: in.Provider, Model: in.Model, ModeID: mode})
 		if err != nil {
 			return nil, nil, err
 		}
@@ -143,6 +154,11 @@ func (s *Server) registerBoardTools(c *catalog) {
 		for dst, src := range map[*string]*string{&card.Title: in.Title, &card.Prompt: in.Prompt, &card.Provider: in.Provider, &card.Model: in.Model, &card.ModeID: in.Mode} {
 			if src != nil {
 				*dst = strings.TrimSpace(*src)
+			}
+		}
+		if in.Mode != nil {
+			if card.ModeID, err = cardMode(card.ModeID); err != nil {
+				return nil, nil, err
 			}
 		}
 		saved, err := bd.UpsertCard(card)
