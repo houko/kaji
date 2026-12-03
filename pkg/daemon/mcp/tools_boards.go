@@ -1,0 +1,214 @@
+//go:build !js
+
+package mcp
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+type listBoardCardsInput struct {
+	BoardID   string `json:"boardId,omitempty" jsonschema:"Board to list; omitted: the first board of projectId, else of your workspace's project"`
+	ProjectID string `json:"projectId,omitempty" jsonschema:"Project whose first board to list when boardId is omitted"`
+	Status    string `json:"status,omitempty" jsonschema:"Only cards in this column: todo, in_progress, review or done"`
+}
+
+type createBoardCardInput struct {
+	BoardID   string `json:"boardId,omitempty" jsonschema:"Board to add the card to; omitted: the first board of projectId, else of your workspace's project"`
+	ProjectID string `json:"projectId,omitempty" jsonschema:"Project whose first board gets the card when boardId is omitted"`
+	Title     string `json:"title" jsonschema:"Card title, also the title of the workspace the card starts"`
+	Prompt    string `json:"prompt,omitempty" jsonschema:"What the card's agent is asked to do (up to 20000 characters); omitted: the title"`
+	Provider  string `json:"provider,omitempty" jsonschema:"Agent provider for this card; omitted: the board's"`
+	Model     string `json:"model,omitempty" jsonschema:"Model for this card; omitted: the board's"`
+	Mode      string `json:"mode,omitempty" jsonschema:"Agent mode for this card; omitted: the board's"`
+}
+
+type updateBoardCardInput struct {
+	CardID   string  `json:"cardId"`
+	Title    *string `json:"title,omitempty" jsonschema:"New title"`
+	Prompt   *string `json:"prompt,omitempty" jsonschema:"New prompt"`
+	Provider *string `json:"provider,omitempty" jsonschema:"New provider override; empty uses the board's"`
+	Model    *string `json:"model,omitempty" jsonschema:"New model override; empty uses the board's"`
+	Mode     *string `json:"mode,omitempty" jsonschema:"New mode override; empty uses the board's"`
+}
+
+type moveBoardCardInput struct {
+	CardID string   `json:"cardId"`
+	Status string   `json:"status" jsonschema:"Column to move to: todo, in_progress, review or done; a card that has not started goes to in_progress through start_board_card"`
+	Order  *float64 `json:"order,omitempty" jsonschema:"Position in the column, lower first; omitted: last"`
+}
+
+type startBoardCardInput struct {
+	CardID string `json:"cardId"`
+}
+
+// boardCardView is a card as the board tools report it, without attachment contents.
+type boardCardView struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Status      string `json:"status"`
+	Prompt      string `json:"prompt,omitempty"`
+	Attachments int    `json:"attachments,omitempty"`
+	WorkspaceID string `json:"workspaceId,omitempty"`
+	AgentID     string `json:"agentId,omitempty"`
+	NeedsYou    bool   `json:"needsYou,omitempty"`
+	LastMessage string `json:"lastMessage,omitempty"`
+	Error       string `json:"error,omitempty"`
+}
+
+func boardCardSummary(c protocol.BoardCard) boardCardView {
+	return boardCardView{ID: c.ID, Title: c.Title, Status: string(c.Status), Prompt: c.Prompt, Attachments: len(c.Attachments), WorkspaceID: c.WorkspaceID, AgentID: c.AgentID, NeedsYou: c.NeedsYou, LastMessage: c.LastMessage, Error: c.Error}
+}
+
+// registerBoardTools adds the Kanban board tools, so a lead agent can plan work as cards and dispatch them to their own worktrees and agents.
+func (s *Server) registerBoardTools(c *catalog) {
+	bd := s.deps.Boards
+	if bd == nil {
+		return
+	}
+	g := protocol.KajiToolGroupOrchestration
+	resolveBoard := func(boardID, projectID string) (protocol.Board, error) {
+		if boardID = strings.TrimSpace(boardID); boardID != "" {
+			b, _, err := bd.Cards(boardID)
+			return b, err
+		}
+		if projectID = strings.TrimSpace(projectID); projectID == "" {
+			ws, ok := s.callerWorkspace(c)
+			if !ok || ws.ProjectID == "" {
+				return protocol.Board{}, errors.New("boardId or projectId is required")
+			}
+			projectID = ws.ProjectID
+		}
+		list, err := bd.ListBoards(projectID)
+		if err != nil {
+			return protocol.Board{}, err
+		}
+		return list[0], nil
+	}
+	// A card a supervised client writes keeps its mode within the client's ceiling, because the card may later start without the client: from the board's auto-run or by a person. An empty mode keeps following the board.
+	cardMode := func(mode string) (string, error) {
+		if mode = strings.TrimSpace(mode); mode == "" {
+			return "", nil
+		}
+		return c.clampMode(mode)
+	}
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "list_board_cards",
+		Description: "List a Kanban board's cards by column (todo, in_progress, review, done) with their workspace, agent, whether they wait on the user, the agent's last message and errors",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in listBoardCardsInput) (*sdkmcp.CallToolResult, any, error) {
+		b, err := resolveBoard(in.BoardID, in.ProjectID)
+		if err != nil {
+			return nil, nil, err
+		}
+		var status protocol.WorkspaceBoardStatus
+		if strings.TrimSpace(in.Status) != "" {
+			if status, err = protocol.ParseBoardCardStatus(in.Status); err != nil {
+				return nil, nil, err
+			}
+		}
+		_, cards, err := bd.Cards(b.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		views := []boardCardView{}
+		for _, card := range cards {
+			if status == "" || card.Status == status {
+				views = append(views, boardCardSummary(card))
+			}
+		}
+		return jsonTextResult(map[string]any{"board": b, "cards": views}), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "create_board_card",
+		Description: "Add a card to the bottom of a Kanban board's To do column. Starting it (start_board_card, or the board's auto-run) gives it its own worktree workspace and agent",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in createBoardCardInput) (*sdkmcp.CallToolResult, any, error) {
+		b, err := resolveBoard(in.BoardID, in.ProjectID)
+		if err != nil {
+			return nil, nil, err
+		}
+		mode, err := cardMode(in.Mode)
+		if err != nil {
+			return nil, nil, err
+		}
+		card, err := bd.UpsertCard(protocol.BoardCard{BoardID: b.ID, Title: in.Title, Prompt: in.Prompt, Provider: in.Provider, Model: in.Model, ModeID: mode})
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(boardCardSummary(card)), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "update_board_card",
+		Description: "Change a board card's title, prompt or agent overrides; fields left out stay as they are",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in updateBoardCardInput) (*sdkmcp.CallToolResult, any, error) {
+		card, err := bd.Card(in.CardID)
+		if err != nil {
+			return nil, nil, err
+		}
+		for dst, src := range map[*string]*string{&card.Title: in.Title, &card.Prompt: in.Prompt, &card.Provider: in.Provider, &card.Model: in.Model, &card.ModeID: in.Mode} {
+			if src != nil {
+				*dst = strings.TrimSpace(*src)
+			}
+		}
+		if in.Mode != nil {
+			if card.ModeID, err = cardMode(card.ModeID); err != nil {
+				return nil, nil, err
+			}
+		}
+		saved, err := bd.UpsertCard(card)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(boardCardSummary(saved)), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "move_board_card",
+		Description: "Move a board card to another column or position. Moving it to review or done does not message its agent; start_board_card starts a To do card",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in moveBoardCardInput) (*sdkmcp.CallToolResult, any, error) {
+		status, err := protocol.ParseBoardCardStatus(in.Status)
+		if err != nil {
+			return nil, nil, err
+		}
+		saved, err := bd.MoveCard(protocol.BoardCardMoveRequest{CardID: in.CardID, Status: status, Order: in.Order})
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(boardCardSummary(saved)), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "start_board_card",
+		Description: "Start a To do board card: Kaji creates its own worktree workspace titled after the card and an agent that runs the card's prompt with the card's (else the board's) provider. The card moves to review with the agent's last message when the agent finishes",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in startBoardCardInput) (*sdkmcp.CallToolResult, any, error) {
+		card, err := bd.Card(in.CardID)
+		if err != nil {
+			return nil, nil, err
+		}
+		b, _, err := bd.Cards(card.BoardID)
+		if err != nil {
+			return nil, nil, err
+		}
+		// The card's agent runs in the card's or board's mode, which a supervised client's ceiling pins, as create_agent does.
+		mode := protocol.BoardCardAgentConfig(b, card, "").Mode
+		clamped, err := c.clampMode(mode)
+		if err != nil {
+			return nil, nil, err
+		}
+		start := protocol.BoardCardStartRequest{CardID: card.ID}
+		if clamped != mode {
+			start.Mode = clamped
+		}
+		saved, err := bd.StartCard(context.WithoutCancel(ctx), start)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(boardCardSummary(saved)), nil, nil
+	})
+}

@@ -26,6 +26,8 @@ type Listener struct {
 	OnDeleted     func(agentID string)
 	// OnAttention hears an agent finish, fail or start waiting for permission, after the matching OnAgentUpdate.
 	OnAttention func(sig AttentionSignal)
+	// OnTurnSettled hears every turn end, after the matching OnAgentUpdate (see turn_settled.go).
+	OnTurnSettled func(TurnSettled)
 }
 
 type liveAgent struct {
@@ -1095,6 +1097,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		close(ch)
 	}
 	m.notifyFinishSettled(saved, turnID, turnErr, continues)
+	m.broadcastTurnSettled(TurnSettled{Agent: saved, TurnID: turnID, Failed: failed, Canceled: errors.Is(turnErr, context.Canceled), Continues: continues})
 
 	if goalFires && nextQueued == nil {
 		m.continueGoal(saved.ID)
@@ -1318,8 +1321,17 @@ func (m *Manager) lastAssistantText(agentID string) string {
 	return ""
 }
 
-// lastAssistantPreview is the latest assistant reply as plain inbox preview text (protocol.PreviewText of its markdown stripped), joining the consecutive chunks a provider may stream it in.
+// lastAssistantPreview is the latest assistant reply as plain inbox preview text (protocol.PreviewText of its markdown stripped).
 func (m *Manager) lastAssistantPreview(agentID string) string {
+	reply := m.LastReply(agentID)
+	if reply == "" {
+		return ""
+	}
+	return protocol.PreviewText(protocol.PlainMarkdown(reply))
+}
+
+// LastReply is the agent's latest assistant reply as markdown, joining the consecutive chunks a provider may stream it in.
+func (m *Manager) LastReply(agentID string) string {
 	rows, _, err := m.store.FetchTimelineTail(agentID, 200, false)
 	if err != nil {
 		return ""
@@ -1342,7 +1354,7 @@ func (m *Manager) lastAssistantPreview(agentID string) string {
 	for _, r := range rows[start : end+1] {
 		b.WriteString(r.Item.Text)
 	}
-	return protocol.PreviewText(protocol.PlainMarkdown(b.String()))
+	return b.String()
 }
 
 func (m *Manager) FetchTimeline(req protocol.FetchTimelineRequest) (protocol.FetchTimelineResponse, error) {

@@ -247,6 +247,8 @@ type AppState struct {
 	DiffReview *DiffReviewState
 	// ReviewNotes holds each workspace's diff review notes as the daemon keeps them.
 	ReviewNotes *ReviewNotesState
+	// Boards holds the Kanban boards that dispatch cards to their own workspaces and agents.
+	Boards *BoardsState
 
 	// Extended Phase A-D State
 	Profiles            *core.Signal[[]protocol.AgentProfile]
@@ -537,6 +539,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Chat = newChatUXState(cx, s)
 	s.DiffReview = newDiffReviewState(cx, s)
 	s.ReviewNotes = newReviewNotesState(cx, s)
+	s.Boards = newBoardsState(cx, s)
 	s.GitRecovery = newGitRecoveryState(cx, s)
 
 	// Hydrate persisted remote hosts beside the local host.

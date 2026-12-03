@@ -198,6 +198,9 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateReviewNotes(); err != nil {
 		return err
 	}
+	if err := s.migrateBoards(); err != nil {
+		return err
+	}
 	if err := s.migrateWorkspaceCleanup(); err != nil {
 		return err
 	}

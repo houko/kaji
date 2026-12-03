@@ -1192,6 +1192,62 @@ boardInReview:
   message: 待评审
 boardDone:
   message: 已完成
+boardAddCard:
+  message: 添加卡片
+boardCardTitle:
+  message: 标题
+boardCardPrompt:
+  message: 提示词
+boardCardAttach:
+  message: 附加文件
+boardCardStart:
+  message: 开始
+boardCardOpenChat:
+  message: 打开对话
+boardCardSendBack:
+  message: 退回
+boardCardSendBackPlaceholder:
+  message: 需要修改什么？
+boardCardAccept:
+  message: 通过
+boardCardEdit:
+  message: 编辑
+boardCardMore:
+  message: 更多操作
+boardCardNeedsYou:
+  message: 需要你处理
+boardCardRunning:
+  message: 运行中
+boardCardIdle:
+  message: 空闲
+boardCardStarting:
+  message: 启动中
+boardCardMoveLeft:
+  message: 左移
+boardCardMoveRight:
+  message: 右移
+boardProject:
+  message: 项目
+boardSelect:
+  message: 看板
+boardNew:
+  message: 新建看板
+boardAutoRun:
+  message: 自动运行
+boardConcurrency:
+  message: 同时进行的卡片数
+boardSettings:
+  message: 看板设置
+boardName:
+  message: 名称
+boardProvider:
+  message: 提供方
+boardModel:
+  message: 模型
+boardBaseBranch:
+  message: 基准分支
+boardArchiveOnAccept:
+  message: 卡片通过时归档其工作区
 sidebarActiveFirst:
   message: 活跃优先排序
 sidebarHideAutomation:
@@ -2002,6 +2058,10 @@ composerAttachForge:
   message: 附加 Issue 或 Pull Request
 composerForgeEmpty:
   message: 没有打开的 Issue 或 Pull Request
+composerBoards:
+  message: 在此对话中运行看板卡片
+composerBoardsEmpty:
+  message: 待办中没有卡片
 composerForgeLoading:
   message: 正在加载 Issue 和 Pull Request…
 metadataGenerate:
