@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"unicode/utf8"
 
 	"github.com/sourcegraph/jsonrpc2"
 )
@@ -209,7 +210,12 @@ func (e *Error) dataText() string {
 		text = buf.String()
 	}
 	if len(text) > maxErrorData {
-		text = text[:maxErrorData] + "…"
+		// Cut on a rune boundary so the message stays valid UTF-8.
+		cut := maxErrorData
+		for cut > 0 && !utf8.RuneStart(text[cut]) {
+			cut--
+		}
+		text = text[:cut] + "…"
 	}
 	return text
 }

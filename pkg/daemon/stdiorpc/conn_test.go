@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sourcegraph/jsonrpc2"
 )
@@ -110,6 +111,18 @@ func TestErrorDataStringIsShownAsText(t *testing.T) {
 	err := &Error{Method: "initialize", Message: "Authentication required", Data: json.RawMessage(`"run agent login first"`)}
 	if got, want := err.Error(), "initialize: Authentication required (run agent login first)"; got != want {
 		t.Fatalf("message = %q, want %q", got, want)
+	}
+}
+
+// Long data is cut on a rune boundary, so a multi-byte character straddling the cap is dropped whole.
+func TestErrorDataCapKeepsValidUTF8(t *testing.T) {
+	data, _ := json.Marshal("a" + strings.Repeat("界", maxErrorData))
+	msg := (&Error{Method: "m", Message: "failed", Data: data}).Error()
+	if !utf8.ValidString(msg) {
+		t.Fatalf("message is not valid UTF-8: %q", msg[len(msg)-16:])
+	}
+	if !strings.HasSuffix(msg, "界…)") {
+		t.Fatalf("message tail = %q", msg[len(msg)-16:])
 	}
 }
 
