@@ -100,6 +100,8 @@ type ShellUIState struct {
 	ChangeRequestWatches *core.Signal[[]protocol.ChangeRequestWatch]
 	InboxFrozen          *core.Signal[[]SidebarSection]
 	SnoozeCustomWS       *core.Signal[string]
+	// FocusAttentionSlot is raised when AppState.OpenAttention lands on an agent that waits on the user; the attention slot takes focus and lowers it.
+	FocusAttentionSlot *core.Signal[bool]
 
 	OnboardingOpen *core.Signal[bool]
 	OnboardingStep *core.Signal[int]
@@ -151,6 +153,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		ChangeRequestWatches:      core.NewSignalFunc(cx, []protocol.ChangeRequestWatch(nil), nil),
 		InboxFrozen:               core.NewSignalFunc(cx, []SidebarSection(nil), nil),
 		SnoozeCustomWS:            core.NewSignal(cx, ""),
+		FocusAttentionSlot:        core.NewSignal(cx, false),
 		OnboardingOpen:            core.NewSignal(cx, false),
 		OnboardingStep:            core.NewSignal(cx, OnboardingAppearance),
 		ChangelogOpen:             core.NewSignal(cx, false),

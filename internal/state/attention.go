@@ -439,6 +439,81 @@ func (s *AppState) OpenAgent(agentID string) bool {
 	return false
 }
 
+// OpenAttention is where every "go handle it" entry lands (sidebar row, workspace.navigate.next_attention, Bots): the workspace's agent that waits on the user, on its chat, with the attention slot asked to take focus. A workspace with nothing pending opens as SelectWorkspace restores it. It reports whether it landed on an agent.
+func (s *AppState) OpenAttention(wsID string) bool {
+	if id := attentionAgent(s.Agents.GetUntracked(), wsID); id != "" && s.OpenAgent(id) {
+		s.Shell.FocusAttentionSlot.Set(true)
+		return true
+	}
+	s.SelectWorkspace(wsID)
+	return false
+}
+
+// Ranks of what an agent waits on, most urgent first, for OpenAttention. attention-rank replaces them with the shared ranking table.
+const (
+	openRankPermission = iota
+	openRankQuestion
+	openRankFailed
+	openRankUsageLimited
+	openRankUnread
+	openRankNone
+)
+
+// agentOpenRank is what the agent waits on: a permission prompt, a question or plan, an unread failure, a usage limit, an unread finish, or nothing.
+func agentOpenRank(a protocol.AgentSnapshot) int {
+	reason := ""
+	if a.AttentionRequired {
+		reason = a.AttentionReason
+	}
+	usageLimited := a.UsageLimit != nil && a.Status == protocol.AgentStatusError
+	switch {
+	case len(a.PendingPermissions) > 0 || reason == protocol.AttentionPermission || strings.HasPrefix(reason, "permission:"):
+		return openRankPermission
+	case len(a.PendingQuestions) > 0 || strings.HasPrefix(reason, "question:"):
+		return openRankQuestion
+	case reason == protocol.AttentionError && !usageLimited:
+		return openRankFailed
+	case usageLimited:
+		return openRankUsageLimited
+	case a.AttentionRequired:
+		return openRankUnread
+	}
+	return openRankNone
+}
+
+// attentionAgent picks the agent OpenAttention opens in workspace wsID, "" when none waits on the user. The most urgent wait wins, the most recently active on a tie; a child agent or side chat waits through its top-level agent, whose chat carries its approvals.
+func attentionAgent(agents []protocol.AgentSnapshot, wsID string) string {
+	live := map[string]protocol.AgentSnapshot{}
+	for _, a := range agents {
+		if a.WorkspaceID == wsID && !a.Archived {
+			live[a.ID] = a
+		}
+	}
+	top := func(a protocol.AgentSnapshot) string {
+		seen := map[string]bool{a.ID: true}
+		for {
+			parent, ok := live[a.ParentAgentID]
+			if !ok || seen[parent.ID] {
+				return a.ID
+			}
+			seen[parent.ID] = true
+			a = parent
+		}
+	}
+	best, bestRank := "", openRankNone
+	var bestAt time.Time
+	for _, a := range agents {
+		if _, ok := live[a.ID]; !ok {
+			continue
+		}
+		rank := agentOpenRank(a)
+		if rank < bestRank || (rank == bestRank && rank != openRankNone && a.UpdatedAt.After(bestAt)) {
+			best, bestRank, bestAt = top(a), rank, a.UpdatedAt
+		}
+	}
+	return best
+}
+
 // NotificationLinkTarget turns a kaji://agent/<id> or kaji://terminal/<workspace>/<id> link (paseo:// too) into an OpenNotificationTarget ID, or "".
 func NotificationLinkTarget(link string) string {
 	rest, ok := strings.CutPrefix(link, "kaji://")

@@ -62,7 +62,7 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 								}},
 							},
 						},
-						ui.Button{TextFunc: func() string { return locales.BotsOpen(cx) }, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() { app.SelectAgent(item().ID); app.SelectWorkspace(item().WorkspaceID) }},
+						ui.Button{TestID: "bots-open-" + item().ID, TextFunc: func() string { return locales.BotsOpen(cx) }, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() { app.OpenAgent(item().ID) }},
 					},
 				},
 				core.Show{When: func() bool { return urgent }, Then: func(cx *core.Scope) core.Node {
@@ -98,7 +98,7 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 				OnPress: func() {
 					app.ActiveNav.Set(state.NavWorkspace)
 					app.ActivePane.Set(state.PaneChat)
-					app.SelectedAgentID.Set("")
+					app.StartNewAgentDraft()
 				},
 			}),
 			core.Scroll{
