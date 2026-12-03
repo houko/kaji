@@ -35,7 +35,7 @@ const (
 	AutoReviewCodePrivilege      = "privilege_escalation"
 )
 
-// AutoReview records one auto mode decision: on a TimelineAutoReview row, and on the permission request an ask decision turns into.
+// AutoReview records one auto mode or plugin decision: on a TimelineAutoReview row, and on the permission request an auto mode ask decision turns into.
 type AutoReview struct {
 	Decision AutoReviewDecision `json:"decision"`
 	Source   AutoReviewSource   `json:"source"`

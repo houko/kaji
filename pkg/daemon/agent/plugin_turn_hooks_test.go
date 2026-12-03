@@ -373,3 +373,34 @@ func TestPluginPermissionAskFallsThroughToAutoMode(t *testing.T) {
 		t.Fatalf("auto mode did not decide after the plugins passed: %+v", rows)
 	}
 }
+
+func TestPluginPermissionStoppedTurnShowsNoCard(t *testing.T) {
+	mgr, perms := autoTestManager(t)
+	hooks := &mutableHooks{mgr: mgr}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	hooks.permission = func(protocol.AgentPermissionRequest, PermissionAction) (PermissionVerdict, bool) {
+		close(entered)
+		<-release
+		return PermissionVerdict{}, false
+	}
+	mgr.SetLifecycleHooks(hooks)
+	ag, err := mgr.Create(protocol.CreateAgentRequest{WorkspaceID: "ws-1", Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo"}, Prompt: "run the permission check"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("tool.permission.before was not asked")
+	}
+	if err := mgr.Abort(ag.ID); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	waitAutoTurn(t, mgr, ag.ID)
+	noPermission(t, perms)
+	if snap, _ := mgr.Get(ag.ID); len(snap.PendingPermissions) > 0 || snap.AttentionRequired {
+		t.Fatalf("a turn stopped while plugins answered left a permission card: %+v", snap.PendingPermissions)
+	}
+}

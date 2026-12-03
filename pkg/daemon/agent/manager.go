@@ -810,6 +810,10 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveAgent, sink *ma
 	if resp, done := m.pluginPermissionDecision(ctx, la, sink, req); done {
 		return resp, nil
 	}
+	if err := ctx.Err(); err != nil {
+		// The turn ended while plugins answered; nobody is left to review the request or answer a card.
+		return protocol.PermissionResponseRequest{AgentID: req.AgentID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, err
+	}
 	if auto {
 		// Auto mode classifies before "allow always" applies, so one allow-always on a shell tool cannot switch off review of every later command.
 		resp, review, done := m.autoReviewPermission(ctx, la, sink, req, alwaysAllowed)
