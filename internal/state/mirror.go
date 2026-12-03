@@ -35,6 +35,8 @@ type MirrorState struct {
 	Starting *core.Signal[bool]
 
 	checkSeq int
+	// checked is the folder the last check was for.
+	checked string
 }
 
 // MirrorSource is a workspace of a connected host, named by the host's serverId.
@@ -263,6 +265,7 @@ func (m *MirrorState) Check() {
 	req, ok := m.request(true)
 	m.checkSeq++
 	seq := m.checkSeq
+	m.checked = req.TargetDir
 	m.Plan.Set(nil)
 	m.Err.Set("")
 	if !ok || cl == nil {
@@ -286,9 +289,17 @@ func (m *MirrorState) Check() {
 			m.Plan.Set(&plan)
 			if strings.TrimSpace(m.Target.GetUntracked()) == "" {
 				m.Target.Set(plan.TargetDir)
+				m.checked = plan.TargetDir
 			}
 		})
 	}()
+}
+
+// CheckIfChanged checks the folder again when it was edited since the last check.
+func (m *MirrorState) CheckIfChanged() {
+	if m.Source.GetUntracked() != nil && strings.TrimSpace(m.Target.GetUntracked()) != m.checked {
+		m.Check()
+	}
 }
 
 // CanStart reports whether the sheet has a checkout the daemon accepted. Reactive.

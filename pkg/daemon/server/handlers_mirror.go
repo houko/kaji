@@ -449,8 +449,17 @@ func (d *Daemon) startMirrors() {
 	d.conn.links.SetEventHandler(d.handleLinkEvent)
 }
 
-// stopMirrors stops scheduling syncs and waits for the running ones.
+// stopMirrors stops scheduling syncs and waits for the running ones, and drops the pending change events of this host's workspaces.
 func (d *Daemon) stopMirrors() {
+	src := &d.mirrorSrc
+	src.mu.Lock()
+	for id, sub := range src.subs {
+		if sub.timer != nil {
+			sub.timer.Stop()
+		}
+		delete(src.subs, id)
+	}
+	src.mu.Unlock()
 	rt := &d.mirrors
 	if rt.cancel == nil {
 		return
