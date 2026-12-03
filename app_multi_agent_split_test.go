@@ -81,7 +81,9 @@ func TestKajiMultiAgentSplit(t *testing.T) {
 	app.WaitForGone("id:pane-agent-split", 3*time.Second)
 	app.RightClick("id:agent-tab-" + impl.ID)
 	app.Press("id:agent-tab-split-" + impl.ID)
-	app.WaitUntil(3*time.Second, func() bool { return !app.Exists("id:agent-conversation >> text:Run shell verification with permission") })
+	app.WaitUntil(3*time.Second, func() bool {
+		return !app.Exists("id:agent-conversation >> text:Run shell verification with permission")
+	})
 	app.WaitFor("id:agent-conversation >> text:/Analysis for/ >> nth=0", 3*time.Second)
 	if app.Exists("id:pane-agent-split") {
 		t.Fatal("a compact window shows the split")
