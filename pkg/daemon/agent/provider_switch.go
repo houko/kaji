@@ -28,9 +28,23 @@ const (
 // SetHandoffTokenBudget sets where the configured chat-history handoff budget (DaemonConfig.EffectiveHandoffTokenBudget) is read from.
 func (m *Manager) SetHandoffTokenBudget(fn func() int) {
 	m.handoffBudget.Store(&fn)
+	// NewManager restored pending handoffs before the configured budget was known, so rebuild those of agents not yet running a turn with it.
+	m.mu.RLock()
+	agents := make([]*liveAgent, 0, len(m.agents))
+	for _, la := range m.agents {
+		agents = append(agents, la)
+	}
+	m.mu.RUnlock()
+	for _, la := range agents {
+		la.mu.Lock()
+		if la.cancelTurn == nil && la.handoffInFlight == "" {
+			m.restorePendingHandoff(la)
+		}
+		la.mu.Unlock()
+	}
 }
 
-// handoffBudgetTokens returns the handoff budget for a session of providerID and model: the configured budget, lowered to a quarter of the model's context window when the provider's catalog reports one. It reads the provider registry, so call it before taking an agent's lock.
+// handoffBudgetTokens returns the handoff budget for a session of providerID and model: the configured budget, lowered to a quarter of the model's context window when the provider's catalog reports one. It reads the provider catalog, which is cached in memory, so it may run under an agent's lock.
 func (m *Manager) handoffBudgetTokens(providerID, model string) int {
 	budget := protocol.DefaultHandoffTokenBudget
 	if fn := m.handoffBudget.Load(); fn != nil && *fn != nil {

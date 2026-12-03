@@ -212,6 +212,29 @@ func TestHandoffBudgetFollowsConfigAndContextWindow(t *testing.T) {
 	}
 }
 
+func TestHandoffRestoredAtStartupUsesConfiguredBudget(t *testing.T) {
+	mgr, st := newRewindTestManager(t, &recordingProvider{id: "alpha"}, &recordingProvider{id: "beta"})
+	prompts := make([]string, 10)
+	for i := range prompts {
+		prompts[i] = fmt.Sprintf("prompt %d %s", i, strings.Repeat("x", 2_000))
+	}
+	ag := runTurns(t, mgr, "alpha", prompts...)
+	switchProvider(t, mgr, ag.ID, "beta")
+
+	restarted, err := NewManager(st, mgr.getRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted.SetHandoffTokenBudget(func() int { return protocol.MinHandoffTokenBudget })
+	la, _ := restarted.lookup(ag.ID)
+	la.mu.Lock()
+	handoff := la.pendingHandoff
+	la.mu.Unlock()
+	if len(handoff) > protocol.MinHandoffTokenBudget*handoffCharsPerToken || !strings.Contains(handoff, "[Omitted ") || !strings.Contains(handoff, "prompt 9") {
+		t.Fatalf("expected the restored handoff to be rebuilt within the configured budget, got %d bytes:\n%s", len(handoff), handoff)
+	}
+}
+
 func TestActivityRangePagesBySequence(t *testing.T) {
 	mgr, _ := newRewindTestManager(t, &recordingProvider{id: "plain"})
 	ag := runTurns(t, mgr, "plain", "one", "two", "three")
