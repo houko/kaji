@@ -366,10 +366,12 @@ type AppState struct {
 	// Continue on host sheet: moving or copying an idle agent to a connected host
 	AgentMove *AgentMoveState
 
-	// Native context compaction state.
+	// Native context compaction: the fresh-start offer for providers that cannot compact
 	Compaction *CompactionState
-	// Titles drives title regeneration dialogs and actions.
+
+	// Regenerate title on agents and workspaces
 	Titles *TitlesState
+
 	// Workspace mirrors of connected hosts into local checkouts, and the Mirror to local checkout sheet
 	Mirror *MirrorState
 
@@ -596,6 +598,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Cleanup = newWorkspaceCleanupState(cx, s)
 	s.AgentMove = newAgentMoveState(cx, s)
 	s.Mirror = newMirrorState(cx, s)
+	s.initAgentSplit(cx)
 
 	cx.Cleanup(func() {
 		s.shutdown()

@@ -283,6 +283,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.initPluginRuntime()
 	d.wireLiveUsage()
 	d.wireAutoReview()
+	d.wireTitleGenerator()
 	d.wireAgentReader()
 	d.workflows = workflows.NewEngine(st, am, func(run protocol.WorkflowRun) {
 		d.keepAwakeWorkflowRun(run)
@@ -1943,7 +1944,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.handleLifecycleSessionRPC(ctx, client, sm) {
 			return
 		}
-		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handleAgentMoveRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handleAgentMoveRPC(ctx, client, sm) && !d.handleAgentReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}

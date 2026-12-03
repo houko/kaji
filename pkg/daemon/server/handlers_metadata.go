@@ -28,7 +28,7 @@ func (d *Daemon) metadataService() *metadata.Service {
 	)
 }
 
-// handleMetadataSessionRPC serves the explicit "generate" requests behind the commit and pull request drafting buttons and the Regenerate title actions. Unlike committing with a blank message, these return the model error so the user sees why nothing was drafted.
+// handleMetadataSessionRPC serves the explicit "generate" requests behind the commit and pull request drafting buttons and the Regenerate title actions, and the diff pane's file ordering. Unlike committing with a blank message, the drafting requests return the model error so the user sees why nothing was drafted; the file ordering falls back to its heuristic instead.
 func (d *Daemon) handleMetadataSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgMetadataCommitMessageReq:

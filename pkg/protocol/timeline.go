@@ -125,7 +125,8 @@ type TimelineItem struct {
 	// Goal details a TimelineGoalTurn or TimelineGoalAchieved row.
 	Goal *TimelineGoal `json:"goal,omitempty"`
 	// AutoReview details a TimelineAutoReview row.
-	AutoReview *AutoReview       `json:"autoReview,omitempty"`
+	AutoReview *AutoReview `json:"autoReview,omitempty"`
+	// Compaction details a TimelineCompaction row.
 	Compaction *CompactionDetail `json:"compaction,omitempty"`
 	// Cancel details a TimelinePromptCanceled row.
 	Cancel *PromptCancel `json:"cancel,omitempty"`

@@ -56,6 +56,7 @@ func registerExtendedCommands(root *cobra.Command) {
 		newBoardCmd(),
 		newForwardCmd(),
 		newMirrorCmd(),
+		newSecretCmd(),
 	)
 }
 

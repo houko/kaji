@@ -33,6 +33,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		archiveConfirmDialog(cx, r.App),
 		resourceEndDialog(cx, r.App),
 		agentMoveDialog(cx, r.App),
+		titleRegenerateDialog(cx, r.App),
 		workspaceMirrorDialog(cx, r.App),
 		replaceDraftDialog(cx, r.App),
 		promptFormDialog(cx, r.App),

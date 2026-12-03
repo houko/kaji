@@ -54,6 +54,10 @@ func newComposerTestState(backend mapBackend) *AppState {
 		Agents:              core.NewSignalFunc(cx, []protocol.AgentSnapshot(nil), nil),
 		Workspaces:          core.NewSignalFunc(cx, []protocol.Workspace(nil), nil),
 		Providers:           core.NewSignalFunc(cx, []protocol.ProviderSnapshotEntry(nil), nil),
+		SplitPane:           core.NewSignal(cx, PaneKind("")),
+		SplitAgentID:        core.NewSignal(cx, ""),
+		SplitDraft:          core.NewSignal(cx, ""),
+		SplitAttachments:    core.NewSignalFunc(cx, []protocol.AgentAttachment(nil), nil),
 		HubHosts:            core.NewSignalFunc(cx, []protocol.ConnectedHost(nil), nil),
 		ServerInfo:          core.NewSignal(cx, protocol.ServerInfoPayload{}),
 	}

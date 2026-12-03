@@ -536,6 +536,10 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		}
 	}
 	trigger = withLabelChips(cx, app, item, nest, trigger)
+	// The row's agent can be dragged onto the composer to mention it, and the row onto the chat's right edge to open the workspace's most recent agent in the split (its menu's Open in split does the same); on compact screens the sidebar is a sheet over the composer and there is no split, so the row only scrolls.
+	if onDismiss == nil {
+		trigger = agentDragSource(cx, app, item, trigger)
+	}
 	return ui.ContextMenu{
 		Trigger: trigger,
 		Children: []core.Node{
@@ -602,6 +606,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 				When: func() bool { return !item().Archived },
 				Then: func(cx *core.Scope) core.Node { return snoozeSubmenu(cx, app, item) },
 			},
+			agentRefMenuItems(cx, app, item),
 			core.Show{
 				When: func() bool { return !item().Archived },
 				Then: func(cx *core.Scope) core.Node { return rowMuteMenu(cx, app, item) },

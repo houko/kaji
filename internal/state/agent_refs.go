@@ -24,10 +24,11 @@ const (
 	remoteAgentRefsTimeout = 5 * time.Second
 )
 
-// AgentRefDrag is what dragging an agent carries; dropping it on the composer mentions the agent.
+// AgentRefDrag is what dragging a sidebar row carries: dropping it on the composer mentions the row's agent, and dropping it on the chat's right edge opens workspace WorkspaceID in the agent split (AgentSplitDrag).
 type AgentRefDrag struct {
-	AgentID string
-	Title   string
+	AgentID     string
+	Title       string
+	WorkspaceID string
 }
 
 // AgentRefCandidate is an agent the @ suggestions offer: Ref is what its mention names, Detail its workspace, or its host for an agent on a connected host.

@@ -48,16 +48,24 @@ func agentRefMenuItems(cx *core.Scope, app *state.AppState, item func() protocol
 	}
 }
 
-// agentDragSource lets a workspace row be dragged onto the composer, which mentions the row's agent. A short movement keeps the row's press.
-func agentDragSource(app *state.AppState, item func() protocol.Workspace, row core.Node) core.Node {
+// agentDragSource lets a workspace row be dragged onto the composer, which mentions the row's agent, or onto the chat's right edge, which opens the workspace in the agent split. A short movement keeps the row's press.
+func agentDragSource(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, row core.Node) core.Node {
 	return dragdrop.Source{
-		View: core.View{TestID: "ws-drag-" + item().ID, Children: []core.Node{row}},
+		View: core.View{
+			TestID:    "ws-drag-" + item().ID,
+			LabelFunc: func() string { return item().Title },
+			Style:     core.Style{MinWidth: core.Pt(0)},
+			Children:  []core.Node{row},
+		},
 		Data: func() any {
 			id, title := rowAgent(app, item)
-			return state.AgentRefDrag{AgentID: id, Title: title}
+			return state.AgentRefDrag{AgentID: id, Title: title, WorkspaceID: item().ID}
 		},
 		Preview: func(data any) core.Node {
 			ref, _ := data.(state.AgentRefDrag)
+			if ref.AgentID == "" {
+				return splitDragPreview(cx, item().Title)
+			}
 			return agentDragPreview(ref.Title)
 		},
 	}
