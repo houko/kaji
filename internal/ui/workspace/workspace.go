@@ -551,6 +551,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 					// Worktree recovery (removed or deleted worktree) and setup status banners
 					recoveryBanner(cx, app),
 					setupBanner(cx, app),
+					mirrorBar(cx, app),
 
 					// Untrusted checkout banner: a fork's PR keeps setup hooks and scripts blocked until allowed.
 					core.Show{

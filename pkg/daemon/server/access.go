@@ -163,7 +163,7 @@ func (c *wsClient) takeIssuedCredential() string {
 	return v
 }
 
-// binaryFrameAllowed gates terminal input and file transfer frames: input, resize, and uploads need workspace.write; downloads need workspace.read; agent move parts need workspace.manage, like the agent.import request that applies them.
+// binaryFrameAllowed gates terminal input and file transfer frames: input, resize, and uploads need workspace.write; downloads, including workspace mirror parts, need workspace.read; agent move parts need workspace.manage, like the agent.import request that applies them.
 func binaryFrameAllowed(perms sessionPermissions, raw []byte) bool {
 	if len(raw) == 0 || perms == nil {
 		return false
@@ -173,6 +173,9 @@ func binaryFrameAllowed(perms sessionPermissions, raw []byte) bool {
 			if frame, err := protocol.DecodeFileTransferFrame(raw); err == nil {
 				var meta protocol.FileBeginMeta
 				if json.Unmarshal(frame.Payload, &meta) == nil {
+					if meta.MirrorPackage != "" {
+						return perms.has(protocol.PermWorkspaceRead)
+					}
 					if meta.MoveID != "" {
 						return perms.has(protocol.PermWorkspaceManage)
 					}

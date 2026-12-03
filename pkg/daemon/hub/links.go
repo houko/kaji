@@ -42,6 +42,8 @@ type LinkManager struct {
 	mu     sync.Mutex
 	links  map[string]*hostLink
 	closed bool
+	// onEvent receives the push events a linked host sends this daemon, with the saved host's ID.
+	onEvent func(hostID string, sm protocol.SessionMessage)
 }
 
 type hostLink struct {
@@ -67,6 +69,22 @@ func NewLinkManager(st *store.Store, localServerID string, onChange func()) *Lin
 		links:         make(map[string]*hostLink),
 	}
 	return m
+}
+
+// SetEventHandler registers fn to receive the push events linked hosts send this daemon (from the links' read goroutines), such as workspace.mirror.changed for the mirrors it subscribed to.
+func (m *LinkManager) SetEventHandler(fn func(hostID string, sm protocol.SessionMessage)) {
+	m.mu.Lock()
+	m.onEvent = fn
+	m.mu.Unlock()
+}
+
+func (m *LinkManager) dispatchEvent(hostID string, sm protocol.SessionMessage) {
+	m.mu.Lock()
+	fn := m.onEvent
+	m.mu.Unlock()
+	if fn != nil {
+		fn(hostID, sm)
+	}
 }
 
 // hostDialTarget picks the URL and optional Noise public key used to reach a host: the direct URL first, the relay with E2EE otherwise.
@@ -273,6 +291,7 @@ func (m *LinkManager) connect(ctx context.Context, h protocol.ConnectedHost, onD
 		RelayServerID:  h.ServerID,
 	}, client.EventHandlers{
 		OnDisconnect: func(error) { onDisconnect() },
+		OnEvent:      func(sm protocol.SessionMessage) { m.dispatchEvent(h.ID, sm) },
 	})
 	if err := cli.Connect(ctx); err != nil {
 		return nil, err

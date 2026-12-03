@@ -351,8 +351,8 @@ type AppState struct {
 	// Continue on host sheet: moving or copying an idle agent to a connected host
 	AgentMove *AgentMoveState
 
-	// Native context compaction: the fresh-start offer for providers that cannot compact
-	Compaction *CompactionState
+	// Workspace mirrors of connected hosts into local checkouts, and the Mirror to local checkout sheet
+	Mirror *MirrorState
 
 	// Per-agent timelines & live PTY sessions
 	mu             sync.Mutex
@@ -569,7 +569,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Resources = newResourcesState(cx, s)
 	s.Cleanup = newWorkspaceCleanupState(cx, s)
 	s.AgentMove = newAgentMoveState(cx, s)
-	s.Compaction = newCompactionState(cx)
+	s.Mirror = newMirrorState(cx, s)
 
 	cx.Cleanup(func() {
 		s.shutdown()

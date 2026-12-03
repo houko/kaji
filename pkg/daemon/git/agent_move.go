@@ -42,11 +42,12 @@ type MoveSnapshot struct {
 	Blockers []protocol.AgentMoveBlocker
 }
 
-// MoveSnapshotOptions bounds a move snapshot. Dir receives the parts and must exist.
+// MoveSnapshotOptions bounds a move snapshot. Dir receives the parts and must exist. Have lists commits the receiver already has, which the bundle leaves out with their history; commits unknown here are ignored.
 type MoveSnapshotOptions struct {
 	Dir      string
 	MaxBytes int64
 	MaxFiles int
+	Have     []string
 }
 
 // BuildMoveSnapshot packs the checkout containing cwd for an agent move. A checkout that cannot move (no repository, no origin, LFS files, submodules, unresolved conflicts, over the size or file caps) is reported through Blockers with no parts written; errors are failures to read the checkout.
@@ -120,7 +121,13 @@ func (s *Service) BuildMoveSnapshot(ctx context.Context, cwd string, opts MoveSn
 	if snap.Files > opts.MaxFiles {
 		return block(protocol.AgentMoveBlockTooManyFiles, fmt.Sprintf("%d files, limit %d", snap.Files, opts.MaxFiles))
 	}
-	count, err := runGit(ctx, top, "rev-list", "--count", "HEAD", "--not", "--remotes=origin")
+	exclude := []string{"--not", "--remotes=origin"}
+	for _, h := range opts.Have {
+		if h != "" && s.hasCommit(ctx, top, h) {
+			exclude = append(exclude, h)
+		}
+	}
+	count, err := runGit(ctx, top, append([]string{"rev-list", "--count", "HEAD"}, exclude...)...)
 	if err != nil {
 		return snap, err
 	}
@@ -150,7 +157,7 @@ func (s *Service) BuildMoveSnapshot(ctx context.Context, cwd string, opts MoveSn
 
 	if snap.Commits > 0 {
 		bundle := filepath.Join(opts.Dir, protocol.AgentMovePartBundle)
-		if _, err := runGit(ctx, top, "bundle", "create", bundle, "HEAD", "--not", "--remotes=origin"); err != nil {
+		if _, err := runGit(ctx, top, append([]string{"bundle", "create", bundle, "HEAD"}, exclude...)...); err != nil {
 			return snap, err
 		}
 		part, err := filePart(bundle)
@@ -386,28 +393,9 @@ var ErrMoveMissingBase = errors.New("the destination lacks commits the moved wor
 
 // PrepareMoveBranch brings the moved commits into repoRoot and points a branch at the source HEAD, returning the branch a new worktree checks out. The source branch is created, or moved forward when it is an ancestor of the source HEAD; a branch some checkout has, or a detached source, continues on fallback instead. bundle is "" when every commit is on origin.
 func (s *Service) PrepareMoveBranch(ctx context.Context, repoRoot string, g protocol.AgentMoveGit, bundle, fallback string) (string, error) {
-	remote := s.MoveRemoteName(ctx, repoRoot, g.RemoteURL)
-	fetchRemote := func() {
-		if remote != "" {
-			// A failed fetch (offline) is fine while the commits are already here; the checks below report what is missing.
-			_, _ = runGit(ctx, repoRoot, "fetch", "--quiet", "--no-tags", remote)
-		}
-	}
-	if bundle != "" {
-		if _, err := runGit(ctx, repoRoot, "bundle", "verify", bundle); err != nil {
-			fetchRemote()
-			if _, err := runGit(ctx, repoRoot, "bundle", "verify", bundle); err != nil {
-				return "", ErrMoveMissingBase
-			}
-		}
-		if _, err := runGit(ctx, repoRoot, "fetch", "--quiet", "--no-tags", bundle, "HEAD"); err != nil {
-			return "", err
-		}
-	} else if !s.hasCommit(ctx, repoRoot, g.HeadSHA) {
-		fetchRemote()
-	}
-	if !s.hasCommit(ctx, repoRoot, g.HeadSHA) {
-		return "", ErrMoveMissingBase
+	remote, err := s.fetchMoveCommits(ctx, repoRoot, g, bundle)
+	if err != nil {
+		return "", err
 	}
 
 	branch := g.Branch
@@ -451,6 +439,34 @@ func (s *Service) PrepareMoveBranch(ctx context.Context, repoRoot string, g prot
 		}
 	}
 	return branch, nil
+}
+
+// fetchMoveCommits brings the commits up to g.HeadSHA into repoRoot from bundle ("" when every commit is on the remote), fetching the remote with the same repository when the bundle's base or the HEAD is missing. It returns that remote's name, "" when repoRoot has none.
+func (s *Service) fetchMoveCommits(ctx context.Context, repoRoot string, g protocol.AgentMoveGit, bundle string) (string, error) {
+	remote := s.MoveRemoteName(ctx, repoRoot, g.RemoteURL)
+	fetchRemote := func() {
+		if remote != "" {
+			// A failed fetch (offline) is fine while the commits are already here; the checks below report what is missing.
+			_, _ = runGit(ctx, repoRoot, "fetch", "--quiet", "--no-tags", remote)
+		}
+	}
+	if bundle != "" {
+		if _, err := runGit(ctx, repoRoot, "bundle", "verify", bundle); err != nil {
+			fetchRemote()
+			if _, err := runGit(ctx, repoRoot, "bundle", "verify", bundle); err != nil {
+				return remote, ErrMoveMissingBase
+			}
+		}
+		if _, err := runGit(ctx, repoRoot, "fetch", "--quiet", "--no-tags", bundle, "HEAD"); err != nil {
+			return remote, err
+		}
+	} else if !s.hasCommit(ctx, repoRoot, g.HeadSHA) {
+		fetchRemote()
+	}
+	if !s.hasCommit(ctx, repoRoot, g.HeadSHA) {
+		return remote, ErrMoveMissingBase
+	}
+	return remote, nil
 }
 
 func (s *Service) hasCommit(ctx context.Context, repo, sha string) bool {

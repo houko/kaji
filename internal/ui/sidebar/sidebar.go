@@ -639,6 +639,22 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 				Icon:     lucide.SquareCheck,
 				OnSelect: func() { sh.PressWorkspaceRow(item().ID, core.Modifiers{Shift: true}, false, nil) },
 			},
+			core.Show{
+				// While another host is active, its workspaces can be mirrored into a checkout on this machine when the local daemon is linked to it.
+				When: func() bool {
+					return app.ActiveHostID.Get() != "local" && !item().Archived && app.Mirror.CanMirror(app.ServerInfo.Get().ServerID)
+				},
+				Then: func(cx *core.Scope) core.Node {
+					return ui.MenuItem{
+						TestID:   "ws-menu-mirror-" + item().ID,
+						TextFunc: func() string { return locales.WorkspaceMirrorAction(cx) },
+						Icon:     lucide.FolderSync,
+						OnSelect: func() {
+							app.Mirror.OpenActive(item())
+						},
+					}
+				},
+			},
 			ui.MenuItem{
 				TextFunc: func() string { return locales.ShellArchiveProject(cx) },
 				Icon:     lucide.FolderArchive,
