@@ -15,13 +15,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yldm/kaji/pkg/daemon/power"
 	"github.com/yldm/kaji/pkg/protocol"
+	"golang.org/x/mod/semver"
 )
 
 // updateCheckTTL is how long an update check result is reused.
@@ -67,53 +67,28 @@ func checkByLatestRelease(lookup func(ctx context.Context, bin string, launch La
 	}
 }
 
-type releaseVersion struct {
-	text       string
-	numbers    [3]int
-	prerelease bool
-}
+var releasePattern = regexp.MustCompile(`\bv?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)`)
 
-var releasePattern = regexp.MustCompile(`\b(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?`)
-
-func parseReleaseVersion(s string) *releaseVersion {
+// parseReleaseVersion extracts the first major.minor.patch version from CLI output or a release tag and returns it as a canonical semver string with a leading "v", or "" when there is none.
+func parseReleaseVersion(s string) string {
 	m := releasePattern.FindStringSubmatch(s)
-	if m == nil {
-		return nil
+	if m == nil || !semver.IsValid("v"+m[1]) {
+		return ""
 	}
-	v := &releaseVersion{text: m[0], prerelease: m[4] != ""}
-	for i := 0; i < 3; i++ {
-		v.numbers[i], _ = strconv.Atoi(m[i+1])
-	}
-	return v
+	return "v" + m[1]
 }
 
-// compareWithLatestRelease compares major.minor.patch releases; a prerelease sorts before its release.
+// compareWithLatestRelease compares major.minor.patch releases with semver precedence, so a prerelease sorts before its release and prereleases order by their dot-separated identifiers.
 func compareWithLatestRelease(installed, latest string) protocol.ProviderUpdateCheck {
 	iv := parseReleaseVersion(installed)
 	lv := parseReleaseVersion(latest)
-	if iv == nil {
+	if iv == "" {
 		return protocol.ProviderUpdateCheck{Status: "unknown", Message: "The installed version is not readable"}
 	}
-	if lv == nil {
+	if lv == "" {
 		return protocol.ProviderUpdateCheck{Status: "unknown", Message: "Unrecognized release " + latest}
 	}
-	order := 0
-	for i := 0; i < 3 && order == 0; i++ {
-		order = lv.numbers[i] - iv.numbers[i]
-	}
-	if order == 0 {
-		switch {
-		case lv.prerelease && iv.prerelease:
-			if lv.text != iv.text {
-				return protocol.ProviderUpdateCheck{Status: "unknown", Message: fmt.Sprintf("Cannot compare %s with %s", iv.text, lv.text)}
-			}
-		case iv.prerelease:
-			order = 1
-		case lv.prerelease:
-			order = -1
-		}
-	}
-	if order > 0 {
+	if semver.Compare(lv, iv) > 0 {
 		return protocol.ProviderUpdateCheck{Status: "available", LatestVersion: strings.TrimSpace(latest)}
 	}
 	return protocol.ProviderUpdateCheck{Status: "current"}

@@ -542,6 +542,8 @@ settingsProviderUnavailable:
   message: 未インストール
 settingsProviderCustom:
   message: カスタム ACP プロバイダーを追加
+settingsProviderCustomInvalid:
+  message: "コマンドが無効です: {error}"
 settingsPluginInstall:
   message: プラグインをインストール
 settingsPluginEmpty:

@@ -3,7 +3,6 @@
 package providers
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"os"
@@ -11,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/yldm/kaji/pkg/daemon/frontmatter"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -285,52 +285,14 @@ func scanSkillDirs(dir string) []protocol.SlashCommand {
 
 // readMarkdownFrontmatter returns the `description` and `argument-hint` frontmatter values, falling back to the first body line for the description.
 func readMarkdownFrontmatter(path string) (desc, hint string) {
-	f, err := os.Open(path)
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return "", ""
 	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 16*1024), 256*1024)
-	inFront := false
-	lineNo := 0
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		lineNo++
-		if lineNo == 1 && line == "---" {
-			inFront = true
-			continue
-		}
-		if inFront {
-			if line == "---" {
-				inFront = false
-				continue
-			}
-			key, val, ok := strings.Cut(line, ":")
-			if !ok {
-				continue
-			}
-			val = strings.Trim(strings.TrimSpace(val), `"'`)
-			switch strings.TrimSpace(key) {
-			case "description":
-				desc = val
-			case "argument-hint":
-				hint = val
-			}
-			continue
-		}
-		if desc == "" && line != "" && !strings.HasPrefix(line, "#") {
-			desc = line
-		}
-		if desc != "" {
-			break
-		}
-		if lineNo > 40 {
-			break
-		}
+	fields, body, _ := frontmatter.Fields(b)
+	desc = frontmatter.Clip(fields["description"])
+	if desc == "" {
+		desc = frontmatter.Lead(body)
 	}
-	if len([]rune(desc)) > 120 {
-		desc = string([]rune(desc)[:120]) + "…"
-	}
-	return desc, hint
+	return desc, fields["argument-hint"]
 }

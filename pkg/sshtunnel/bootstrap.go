@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"mvdan.cc/sh/v3/syntax"
 )
 
 // bootstrapScript installs, verifies and starts kaji on a remote host; it is streamed to `bash -s` over the SSH channel, so it needs no temp file and works through ProxyJump (Cindy bootstrap-script.ts).
@@ -364,21 +366,17 @@ func installArgs(plan InstallPlan, opts BootstrapOptions, daemonPort int) []stri
 	return []string{opts.Version, fmt.Sprint(daemonPort), string(plan.Source), arg1, arg2, flag(plan.Service), flag(plan.Restart)}
 }
 
-// shellQuote single-quotes s for the remote shell that runs the ssh command line.
-func shellQuote(s string) string {
-	if s == "" {
-		return "''"
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
-// installCommand is the remote command line that runs the streamed script with args.
-func installCommand(args []string) string {
+// installCommand is the remote command line that runs the streamed script with args, each quoted as one POSIX shell word because the remote login shell is unknown.
+func installCommand(args []string) (string, error) {
 	parts := []string{"bash", "-s", "--"}
 	for _, a := range args {
-		parts = append(parts, shellQuote(a))
+		q, err := syntax.Quote(a, syntax.LangPOSIX)
+		if err != nil {
+			return "", fmt.Errorf("install argument %q: %w", a, err)
+		}
+		parts = append(parts, q)
 	}
-	return strings.Join(parts, " ")
+	return strings.Join(parts, " "), nil
 }
 
 // sshArgs are the ssh options for a bootstrap command: non-interactive, trust-on-first-use host keys (a changed key still fails hard), no forwardings.

@@ -13,8 +13,10 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/joho/godotenv"
 	"github.com/yldm/kaji/pkg/daemon/ports"
 	"github.com/yldm/kaji/pkg/protocol"
+	"mvdan.cc/sh/v3/syntax"
 )
 
 // handleOrcaSessionRPC implements Orca-inspired ADE backend RPCs:
@@ -242,34 +244,16 @@ func (d *Daemon) mergedWorkspaceEnv(workspaceID, cwd string) map[string]string {
 	return merged
 }
 
+// parseDotEnvFile reads a workspace .env file with dotenv rules: `export` prefixes, inline `# comments`, single and double quotes, `\n` escapes and multi-line values in double quotes. A missing or malformed file contributes no variables.
 func parseDotEnvFile(path string) map[string]string {
-	b, err := os.ReadFile(path)
+	env, err := godotenv.Read(path)
 	if err != nil {
 		return nil
 	}
-	out := make(map[string]string)
-	for _, raw := range strings.Split(string(b), "\n") {
-		line := strings.TrimSpace(raw)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		line = strings.TrimPrefix(line, "export ")
-		eq := strings.IndexByte(line, '=')
-		if eq <= 0 {
-			continue
-		}
-		k := strings.TrimSpace(line[:eq])
-		v := strings.TrimSpace(line[eq+1:])
-		if len(v) >= 2 && ((v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'')) {
-			v = v[1 : len(v)-1]
-		}
-		if k != "" {
-			out[k] = v
-		}
-	}
-	return out
+	return env
 }
 
+// writeDotEnvFile writes env as a .env file that parseDotEnvFile reads back, keeping it private to the owner. A value a POSIX shell reads literally (no spaces, quotes, `$`, `#` or escapes) is written bare, as .env files are often sourced by shells; any other value gets godotenv's escaped double-quoted form.
 func writeDotEnvFile(path string, env map[string]string) error {
 	keys := make([]string, 0, len(env))
 	for k := range env {
@@ -279,10 +263,15 @@ func writeDotEnvFile(path string, env map[string]string) error {
 	var b strings.Builder
 	for _, k := range keys {
 		v := env[k]
-		if strings.ContainsAny(v, " \t\n\"'") {
-			v = fmt.Sprintf("%q", v)
+		if q, err := syntax.Quote(v, syntax.LangPOSIX); err == nil && q == v {
+			fmt.Fprintf(&b, "%s=%s\n", k, v)
+			continue
 		}
-		fmt.Fprintf(&b, "%s=%s\n", k, v)
+		line, err := godotenv.Marshal(map[string]string{k: v})
+		if err != nil {
+			return err
+		}
+		b.WriteString(line + "\n")
 	}
 	return os.WriteFile(path, []byte(b.String()), 0o600)
 }

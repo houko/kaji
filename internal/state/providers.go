@@ -2,9 +2,11 @@ package state
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/yldm/kaji/pkg/protocol"
+	"mvdan.cc/sh/v3/shell"
 )
 
 // ProviderByID returns the provider snapshot with the given id.
@@ -295,6 +297,27 @@ func (s *AppState) SaveProviderConf(id string, edit func(*protocol.ProviderUserC
 	next[id] = conf
 	cfg.Providers = next
 	s.saveDaemonConfig(cfg)
+}
+
+// ParseCustomACPCommand splits a custom ACP agent command line into the executable and its arguments with POSIX shell rules, so quoted paths such as `"/Applications/My Agent/agent" --acp` stay one word. The command runs on the connected daemon's host, which may not be this machine, so nothing expands against this app's environment: `~` and `$HOME` become a leading `~` that the daemon resolves to its own home, and any other variable stays as written.
+func ParseCustomACPCommand(line string) (command string, args []string, err error) {
+	fields, err := shell.Fields(line, func(name string) string {
+		switch name {
+		case "IFS":
+			// Unset, so words split on the default blanks.
+			return ""
+		case "HOME":
+			return "~"
+		}
+		return "$" + name
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	if len(fields) == 0 || fields[0] == "" {
+		return "", nil, errors.New("empty command")
+	}
+	return fields[0], fields[1:], nil
 }
 
 // RemoveProvider deletes a custom provider (an `extends` profile or a custom ACP entry) from the daemon config.

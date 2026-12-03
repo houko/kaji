@@ -542,6 +542,8 @@ settingsProviderUnavailable:
   message: 未安装
 settingsProviderCustom:
   message: 添加自定义 ACP 提供商
+settingsProviderCustomInvalid:
+  message: "命令无效：{error}"
 settingsPluginInstall:
   message: 安装插件
 settingsPluginEmpty:

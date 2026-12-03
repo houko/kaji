@@ -86,6 +86,7 @@ var Parameters = map[string][]string{
 	"AutoReviewAllowed":              {"tool"},
 	"AutoReviewBlocked":              {"tool"},
 	"DiffNotesClearDescription":      {"count"},
+	"SettingsProviderCustomInvalid":  {"error_"},
 	"ResourcesProcesses":             {"count"},
 	"ResourcesEndTitle":              {"name"},
 	"ContentSearchSummary":           {"results", "files"},
@@ -279,6 +280,7 @@ type Translation struct {
 	AutoReviewAllowed              func(tool string) string
 	AutoReviewBlocked              func(tool string) string
 	DiffNotesClearDescription      func(count int) string
+	SettingsProviderCustomInvalid  func(error_ string) string
 	ResourcesProcesses             func(count int) string
 	ResourcesEndTitle              func(name string) string
 	ContentSearchSummary           func(results int, files int) string
@@ -11065,6 +11067,9 @@ func Supply(lang string, t Translation) {
 	if t.DiffNotesClearDescription != nil {
 		s.DiffNotesClearDescription = t.DiffNotesClearDescription
 	}
+	if t.SettingsProviderCustomInvalid != nil {
+		s.SettingsProviderCustomInvalid = t.SettingsProviderCustomInvalid
+	}
 	if t.ResourcesProcesses != nil {
 		s.ResourcesProcesses = t.ResourcesProcesses
 	}
@@ -14342,6 +14347,32 @@ func SettingsProviderCustom(cx *core.Scope) string { return For(cx).SettingsProv
 
 // SettingsProviderCustom is the package's SettingsProviderCustom in the language of msgs.
 func (msgs Messages) SettingsProviderCustom() string { return msgs.text(textSettingsProviderCustom) }
+
+// SettingsProviderCustomInvalid says "Invalid command: {error}"
+// in the language the app shows under cx.
+func SettingsProviderCustomInvalid(cx *core.Scope, error_ string) string {
+	return For(cx).SettingsProviderCustomInvalid(error_)
+}
+
+// SettingsProviderCustomInvalid is the package's SettingsProviderCustomInvalid in the language of msgs.
+func (msgs Messages) SettingsProviderCustomInvalid(error_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsProviderCustomInvalid(error_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SettingsProviderCustomInvalid; f != nil {
+			return f(error_)
+		}
+		switch lang {
+		case "", "en":
+			return "Invalid command: " + msgs.arg(error_)
+		case "ja":
+			return "コマンドが無効です: " + error_
+		case "zh-Hans":
+			return "命令无效：" + error_
+		}
+	}
+}
 
 // SettingsPluginInstall says "Install plugin"
 // in the language the app shows under cx.
