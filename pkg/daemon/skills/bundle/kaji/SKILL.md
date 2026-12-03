@@ -8,6 +8,9 @@ Kaji is a local daemon that runs and supervises coding agents (Claude Code, Code
 ## MCP tools
 
 - `list_workspaces` `{ include_archived? }` lists workspaces with their `id` and `cwd`.
+- `get_current_workspace` `{ workspaceId? }` reads your workspace: its status `comment`, `boardStatus`, provenance, parent and nested workspaces.
+- `set_workspace_status` `{ comment?, boardStatus?, workspaceId? }` replaces your workspace's status comment and moves its Kanban column (`todo`, `in_progress`, `in_review`, `done`). See Checkpoints.
+- `create_workspace` `{ cwd?, projectId?, createWorktree?, branchName?, parentWorkspaceId?, topLevel? }` creates a workspace; in your own project it nests under your workspace unless you pass `topLevel`.
 - `list_agents` `{ workspace_id?, include_archived? }` lists agents with status, provider, and title.
 - `list_profiles` lists saved agent profiles (provider, model, mode, system prompt, description). Read it before choosing who to create.
 - `create_agent` `{ cwd, prompt, provider?, model?, workspace_id? }` starts a new agent with an initial prompt and returns its snapshot (`id`).
@@ -49,6 +52,9 @@ kaji wait <agent-id>
 kaji logs <agent-id>
 kaji stop <agent-id>
 kaji workspace ls
+kaji workspace current --json             # read the status comment before replacing it
+kaji workspace set --comment "Reproduced the auth failure; testing the credential-chain fix" --status in_progress
+kaji workspace create --isolation worktree --new-branch feat/x --parent <workspace-id>
 kaji worktree create --cwd . --branch feat/x --base origin/main
 kaji profile ls
 kaji schedule ls
@@ -61,6 +67,12 @@ Add `--json` to any command for machine-readable output. `kaji run --worktree <b
 ## Isolation
 
 Use a worktree (`kaji worktree create` or `kaji run --worktree`) when the agent will edit files in parallel with you or other agents. Use the current directory only for read-only analysis or when the user asks for it.
+
+## Checkpoints
+
+Your workspace's status comment is what the user sees under it in the sidebar and Fleet while many agents run in parallel, so keep it a one-line live snapshot of the work, not a log. Update it when you finish a slice, confirm or rule out a hypothesis, hit a blocker that needs the user, or move to another phase (investigating, implementing, verifying, in review), and move the board status with it (`in_review` once a pull request is open, `done` when the work is finished). Read the workspace first (`get_current_workspace` or `kaji workspace current --json`): when the comment holds the user's own goal or instructions rather than an earlier checkpoint of yours, keep its meaning in your update instead of overwriting it.
+
+When you split work across worker worktrees, create them with `create_workspace` (or `kaji workspace create --parent <your-workspace-id>`) so they nest under your workspace and can be archived together with it.
 
 ## Visual replies
 

@@ -199,7 +199,7 @@ func newWorkspaceCmd() *cobra.Command {
 	}
 	lsCmd.Flags().BoolVarP(&includeArchived, "all", "a", false, "Include archived workspaces")
 
-	var path, project, title, isolation, mode, slug, newBranch, base, branch string
+	var path, project, title, isolation, mode, slug, newBranch, base, branch, parent string
 	var prNumber int
 	createCmd := &cobra.Command{
 		Use:   "create",
@@ -225,7 +225,9 @@ func newWorkspaceCmd() *cobra.Command {
 				return err
 			}
 			req.ProjectID = project
+			req.ParentWorkspaceID = strings.TrimSpace(parent)
 			return withClient(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
+				req.CallerAgentID = resolveCallerAgentID(ctx, cl)
 				resp, err := cl.CreateWorkspace(ctx, req)
 				if err != nil {
 					return err
@@ -246,6 +248,7 @@ func newWorkspaceCmd() *cobra.Command {
 	cf.StringVar(&base, "base", "", "Base ref (branch-off)")
 	cf.StringVar(&branch, "branch", "", "Existing branch (checkout-branch)")
 	cf.IntVar(&prNumber, "pr-number", 0, "Pull request number (checkout-pr)")
+	cf.StringVar(&parent, "parent", "", "Nest the workspace under this workspace ID (same project)")
 
 	var resetTitle bool
 	renameCmd := &cobra.Command{
@@ -286,6 +289,7 @@ func newWorkspaceCmd() *cobra.Command {
 	// archive, setup, recovery and restore come from the workspace lifecycle commands.
 	addWorkspaceLifecycleCommands(cmd)
 	cmd.AddCommand(newWorkspaceSnoozeCmd())
+	cmd.AddCommand(newWorkspaceSetCmd(), newWorkspaceCurrentCmd())
 	return cmd
 }
 
