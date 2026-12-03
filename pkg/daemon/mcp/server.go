@@ -213,6 +213,7 @@ func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincip
 	if s.deps.ChangeRequests != nil {
 		registerChangeRequestTools(c, s.deps.ChangeRequests)
 	}
+	s.registerForgeTools(c)
 	registerToolSearch(c)
 	return c.srv, c.names
 }

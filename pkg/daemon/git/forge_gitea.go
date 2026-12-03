@@ -229,6 +229,7 @@ func (g giteaForge) apiToPR(p giteaPRAPI) *protocol.PullRequestInfo {
 		State:      state,
 		URL:        p.HTMLURL,
 		HeadBranch: p.Head.Ref,
+		HeadSHA:    p.Head.SHA,
 		BaseBranch: p.Base.Ref,
 		Draft:      draft,
 		Mergeable:  p.Mergeable,
@@ -517,8 +518,8 @@ func (g giteaForge) CreatePR(ctx context.Context, cwd string, in CreatePRInput) 
 	return &protocol.PullRequestInfo{Number: n, Title: title, Body: in.Body, State: "open", URL: m[0], HeadBranch: in.Head, BaseBranch: in.Base, Draft: in.Draft, Forge: g.id}, nil
 }
 
-// MergePR refuses unless Gitea reports the PR as mergeable, mirroring Paseo's assertGiteaDirectMergeReady.
-func (g giteaForge) MergePR(ctx context.Context, cwd string, number int, method string) error {
+// MergePR refuses unless Gitea reports the PR as mergeable, mirroring Paseo's assertGiteaDirectMergeReady. tea pr merge cannot pin the head, so a headSHA merges through the REST endpoint with head_commit_id, which Gitea refuses when the head moved.
+func (g giteaForge) MergePR(ctx context.Context, cwd string, number int, method, headSHA string) error {
 	repoPath, _ := giteaRepoAPIPath(ctx, cwd)
 	var p giteaPRAPI
 	if err := forgeCLIJSON(ctx, cwd, "tea", &p, "api", repoPath+"/pulls/"+strconv.Itoa(number)); err != nil {
@@ -529,6 +530,9 @@ func (g giteaForge) MergePR(ctx context.Context, cwd string, number int, method 
 	}
 	if p.Mergeable == nil || !*p.Mergeable {
 		return errors.New("Gitea does not report this pull request as ready for direct merge")
+	}
+	if headSHA != "" {
+		return giteaAPIWrite(ctx, cwd, "POST", repoPath+"/pulls/"+strconv.Itoa(number)+"/merge", map[string]any{"Do": method, "head_commit_id": headSHA})
 	}
 	_, err := forgeCLI(ctx, cwd, "tea", "pr", "merge", strconv.Itoa(number), "--style", method)
 	return err

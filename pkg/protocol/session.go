@@ -242,6 +242,8 @@ type CreateWorkspaceRequest struct {
 	CallerAgentID string `json:"callerAgentId,omitempty"`
 	// CreatedBy is set by the daemon from the requesting connection or tool, never by the client.
 	CreatedBy WorkspaceProvenance `json:"-"`
+	// Issue starts the workspace from a forge or tracker issue: the daemon renders the repository's issue prompt (the git-ignored .kaji/issue-prompt override, else worktree.issuePrompt, else the default) into an empty InitialPrompt and derives an empty BranchName and Title from the issue.
+	Issue *ForgeIssue `json:"issue,omitempty"`
 }
 
 type CreateWorkspaceResponse struct {

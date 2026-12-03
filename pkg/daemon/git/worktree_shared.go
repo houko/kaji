@@ -170,6 +170,15 @@ func checkIgnored(ctx context.Context, cwd, rel string) (bool, error) {
 	return false, err
 }
 
+// IsPrivateFile reports whether rel, relative to the checkout at dir, is git-ignored and tracked by no commit, the condition for honoring a personal override file such as .kaji/issue-prompt. The tracked check matches case-insensitively, because a case-insensitive filesystem checks a committed .KAJI/issue-prompt out as the same file.
+func (s *Service) IsPrivateFile(ctx context.Context, dir, rel string) bool {
+	if ignored, err := checkIgnored(ctx, dir, rel); err != nil || !ignored {
+		return false
+	}
+	out, err := runGit(ctx, dir, "ls-files", "-z", "--", ":(literal,icase)"+rel)
+	return err == nil && strings.Trim(out, "\x00") == ""
+}
+
 // excludeSharedLink adds the anchored link path to the repository's info/exclude, which every worktree shares. The main checkout already ignores the directory, so the entry changes nothing there.
 func excludeSharedLink(ctx context.Context, worktreeDir, rel string) error {
 	out, err := runGit(ctx, worktreeDir, "rev-parse", "--git-path", "info/exclude")

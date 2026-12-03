@@ -468,6 +468,11 @@ func normalizeMergeMethod(method string) (string, error) {
 
 // MergePRWithMethod merges a pull request via gh with the given method (squash, merge or rebase).
 func (s *Service) MergePRWithMethod(ctx context.Context, cwd string, number int, method string) error {
+	return s.mergeGitHubPR(ctx, cwd, number, method, "")
+}
+
+// mergeGitHubPR merges via gh; a non-empty headSHA passes --match-head-commit, so GitHub refuses the merge when the head moved.
+func (s *Service) mergeGitHubPR(ctx context.Context, cwd string, number int, method, headSHA string) error {
 	m, err := normalizeMergeMethod(method)
 	if err != nil {
 		return err
@@ -477,6 +482,9 @@ func (s *Service) MergePRWithMethod(ctx context.Context, cwd string, number int,
 		args = append(args, strconv.Itoa(number))
 	}
 	args = append(args, "--"+m)
+	if headSHA != "" {
+		args = append(args, "--match-head-commit", headSHA)
+	}
 	_, err = runGH(ctx, cwd, args...)
 	return err
 }
@@ -529,16 +537,26 @@ func isFailedConclusion(c string) bool {
 
 // tailLog keeps the last checkLogTailLines lines and checkLogTailBytes bytes of a log.
 func tailLog(log string) (string, bool) {
+	return tailLogLines(log, checkLogTailLines)
+}
+
+// tailLogLines keeps the last n lines of a log (checkLogTailLines when unset, at most protocol.MaxCILogTailLines), within a byte budget that grows with n from checkLogTailBytes at checkLogTailLines.
+func tailLogLines(log string, n int) (string, bool) {
+	if n <= 0 {
+		n = checkLogTailLines
+	}
+	n = min(n, protocol.MaxCILogTailLines)
+	maxBytes := max(checkLogTailBytes, checkLogTailBytes*n/checkLogTailLines)
 	log = strings.TrimRight(log, "\n")
 	truncated := false
 	lines := strings.Split(log, "\n")
-	if len(lines) > checkLogTailLines {
-		lines = lines[len(lines)-checkLogTailLines:]
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
 		truncated = true
 	}
 	out := strings.Join(lines, "\n")
-	if len(out) > checkLogTailBytes {
-		out = out[len(out)-checkLogTailBytes:]
+	if len(out) > maxBytes {
+		out = out[len(out)-maxBytes:]
 		if i := strings.IndexByte(out, '\n'); i >= 0 {
 			out = out[i+1:]
 		}
@@ -547,7 +565,7 @@ func tailLog(log string) (string, bool) {
 	return out, truncated
 }
 
-// CheckDetails loads a CI check's failed GitHub Actions jobs and the tails of their logs. Checks outside GitHub Actions return their name and URL only.
+// CheckDetails loads a CI check's failed GitHub Actions jobs and the tails of their logs (req.TailLines lines, checkLogTailLines when unset). Checks outside GitHub Actions return their name and URL only.
 func (s *Service) CheckDetails(ctx context.Context, req protocol.CheckDetailsRequest) (protocol.CheckDetails, error) {
 	details := protocol.CheckDetails{Name: req.Name, URL: req.URL}
 	runID, jobID := req.WorkflowRunID, req.JobID
@@ -610,7 +628,7 @@ func (s *Service) CheckDetails(ctx context.Context, req protocol.CheckDetailsReq
 		if err != nil {
 			continue
 		}
-		failed[i].LogTail, failed[i].LogTruncated = tailLog(string(logOut))
+		failed[i].LogTail, failed[i].LogTruncated = tailLogLines(string(logOut), req.TailLines)
 		details.Truncated = details.Truncated || failed[i].LogTruncated
 	}
 	details.FailedJobs = failed

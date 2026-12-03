@@ -123,6 +123,7 @@ func (mr gitlabMR) toPR() *protocol.PullRequestInfo {
 		URL:              mr.WebURL,
 		Author:           mr.Author.Username,
 		HeadBranch:       mr.SourceBranch,
+		HeadSHA:          mr.SHA,
 		BaseBranch:       mr.TargetBranch,
 		Draft:            mr.Draft || mr.WorkInProgress,
 		Mergeable:        gitlabMergeable(mr),
@@ -359,8 +360,8 @@ func (g gitlabForge) CreatePR(ctx context.Context, cwd string, in CreatePRInput)
 	return &protocol.PullRequestInfo{Number: n, Title: in.Title, Body: in.Body, State: "open", URL: m[0], HeadBranch: in.Head, BaseBranch: in.Base, Draft: in.Draft, Forge: "gitlab"}, nil
 }
 
-// MergePR refuses unless GitLab reports the MR as directly mergeable (Paseo's assertGitLabDirectMergeReady) and passes --auto-merge=false so a running pipeline cannot turn the merge into a scheduled auto-merge.
-func (g gitlabForge) MergePR(ctx context.Context, cwd string, number int, method string) error {
+// MergePR refuses unless GitLab reports the MR as directly mergeable (Paseo's assertGitLabDirectMergeReady) and passes --auto-merge=false so a running pipeline cannot turn the merge into a scheduled auto-merge. A headSHA becomes --sha, which GitLab refuses when the source head moved; a rebase merge rewrites the head first, so it relies on the caller's check before merging, as T3 Code's GitLab adapter does.
+func (g gitlabForge) MergePR(ctx context.Context, cwd string, number int, method, headSHA string) error {
 	ref, err := gitlabNumberArg(number)
 	if err != nil {
 		return err
@@ -381,6 +382,9 @@ func (g gitlabForge) MergePR(ctx context.Context, cwd string, number int, method
 		args = append(args, "--squash")
 	case "rebase":
 		args = append(args, "--rebase")
+	}
+	if headSHA != "" && method != "rebase" {
+		args = append(args, "--sha", headSHA)
 	}
 	_, err = forgeCLI(ctx, cwd, "glab", args...)
 	return err

@@ -1065,6 +1065,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.sendSessionReply(client, protocol.MsgCreateWorkspaceResp, sm.RequestID, nil, err)
 			return
 		}
+		req = d.applyIssuePrompt(ctx, req)
 		req.CreatedBy = workspaceCreator(client)
 		if strings.TrimSpace(req.IdempotencyKey) != "" {
 			resp, err := d.createWorkspaceKeyed(ctx, client, req)
@@ -1485,12 +1486,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	case protocol.MsgCheckoutPRMergeReq:
 		var req struct {
-			Cwd    string `json:"cwd"`
-			Number int    `json:"number"`
-			Method string `json:"method"`
+			Cwd             string `json:"cwd"`
+			Number          int    `json:"number"`
+			Method          string `json:"method"`
+			ExpectedHeadSHA string `json:"expectedHeadSha"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		err := d.git.MergeChangeRequest(ctx, req.Cwd, req.Number, req.Method)
+		err := d.git.MergeChangeRequest(ctx, req.Cwd, req.Number, req.Method, req.ExpectedHeadSHA)
 		d.sendSessionReply(client, protocol.MsgCheckoutPRMergeResp, sm.RequestID, map[string]bool{"merged": err == nil}, err)
 
 	// --- Files ---

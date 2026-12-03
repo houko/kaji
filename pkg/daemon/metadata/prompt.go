@@ -104,9 +104,11 @@ type PromptOptions struct {
 	Trailing         string
 	HostInstructions string
 	Project          ProjectInstructions
+	// Template is the repository's pull request template, which the generated body fills in.
+	Template string
 }
 
-// BuildMetadataPrompt renders the contract, the style sections (project overrides replacing defaults), host-wide instructions, and the trailing material.
+// BuildMetadataPrompt renders the contract, the style sections (project overrides replacing defaults), host-wide instructions, the repository's pull request template, and the trailing material.
 func BuildMetadataPrompt(o PromptOptions) string {
 	blocks := []string{o.Contract}
 	hasProjectOverride := false
@@ -127,6 +129,9 @@ func BuildMetadataPrompt(o PromptOptions) string {
 			label = "Additional host instructions (follow these too, unless the style above says otherwise)"
 		}
 		blocks = append(blocks, label+":\n"+host)
+	}
+	if tmpl := strings.TrimSpace(o.Template); tmpl != "" {
+		blocks = append(blocks, "Pull request template of this repository. Write the body in its structure: keep its headings and checklists, fill in each section from the changes, and drop HTML comments that only explain how to fill it in.\n<pull-request-template>\n"+tmpl+"\n</pull-request-template>")
 	}
 	blocks = append(blocks, o.After)
 	out := strings.Join(blocks, "\n\n")

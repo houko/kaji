@@ -33,7 +33,7 @@ func PrincipalFrom(ctx context.Context) *protocol.AccessPrincipal {
 	return &p
 }
 
-// toolPermissions maps every tool to the permission a principal needs to see and call it. Reads need workspace.read; starting, messaging and steering agents needs workspace.write; workspaces, terminals and destructive agent operations need workspace.manage; schedules, heartbeats and workflows need automation.manage. A tool missing from this table is hidden from principals.
+// toolPermissions maps every tool to the permission a principal needs to see and call it. Reads need workspace.read; starting, messaging and steering agents and writing to pull requests and issues needs workspace.write; workspaces, terminals, merges and destructive agent operations need workspace.manage; schedules, heartbeats and workflows need automation.manage. A tool missing from this table is hidden from principals.
 var toolPermissions = map[string]protocol.DaemonPermission{
 	// Agents
 	"list_agents":              protocol.PermWorkspaceRead,
@@ -104,6 +104,17 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	// Change request watches
 	"subscribe_change_request":   protocol.PermWorkspaceWrite,
 	"unsubscribe_change_request": protocol.PermWorkspaceWrite,
+
+	// Pull requests, CI and issues through the forge layer. A merge lands code on the base branch and cannot be taken back, so it needs workspace.manage.
+	"pull_request_read":    protocol.PermWorkspaceRead,
+	"ci_logs":              protocol.PermWorkspaceRead,
+	"pull_request_create":  protocol.PermWorkspaceWrite,
+	"pull_request_update":  protocol.PermWorkspaceWrite,
+	"pull_request_respond": protocol.PermWorkspaceWrite,
+	"pull_request_review":  protocol.PermWorkspaceWrite,
+	"comment_on_issue":     protocol.PermWorkspaceWrite,
+	"set_issue_state":      protocol.PermWorkspaceWrite,
+	"pull_request_merge":   protocol.PermWorkspaceManage,
 
 	// Browser automation
 	"browser_list_hosts": protocol.PermWorkspaceRead,

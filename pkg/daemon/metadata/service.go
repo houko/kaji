@@ -31,6 +31,8 @@ type GitSource interface {
 	PendingCommitDiff(ctx context.Context, cwd string) (git.MetadataDiff, error)
 	BranchDiff(ctx context.Context, cwd, baseRef string) (git.MetadataDiff, error)
 	RepoRoot(ctx context.Context, cwd string) (string, error)
+	// PullRequestTemplate returns the repository's pull request template for its forge, or "".
+	PullRequestTemplate(ctx context.Context, cwd string) string
 }
 
 // Service generates commit messages, pull request text and workspace names.
@@ -155,13 +157,14 @@ func CommitMessagePrompt(diff git.MetadataDiff, hostInstructions string, project
 	})
 }
 
-// PullRequestPrompt renders the pull request prompt for a diff.
-func PullRequestPrompt(diff git.MetadataDiff, hostInstructions string, project ProjectInstructions) string {
+// PullRequestPrompt renders the pull request prompt for a diff; a non-empty template shapes the body.
+func PullRequestPrompt(diff git.MetadataDiff, hostInstructions string, project ProjectInstructions, template string) string {
 	return BuildMetadataPrompt(PromptOptions{
 		Contract:         "Write a pull request title and body for the changes below.",
 		Styles:           []StyleSection{{Key: StylePullRequest, Default: "Clear, descriptive title; body explaining what changed and why."}},
 		HostInstructions: hostInstructions,
 		Project:          project,
+		Template:         template,
 		After:            diffMaterial("Return JSON only with fields 'title' and 'body'.", diff, maxPullRequestPatchChars),
 	})
 }
@@ -269,7 +272,7 @@ func (s *Service) GeneratePullRequest(ctx context.Context, cwd, baseRef string, 
 	if err != nil {
 		return PullRequestText{}, err
 	}
-	prompt := PullRequestPrompt(diff, s.config().Instructions, s.projectInstructions(ctx, cwd))
+	prompt := PullRequestPrompt(diff, s.config().Instructions, s.projectInstructions(ctx, cwd), s.git.PullRequestTemplate(ctx, cwd))
 	out, err := GenerateWithFallback(ctx, s.providers(), cwd, prompt, pullRequestSchema, validatePullRequest, s.candidates(ctx, current), s.timeout)
 	if err != nil {
 		return PullRequestText{}, err
