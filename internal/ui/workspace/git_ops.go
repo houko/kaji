@@ -91,16 +91,23 @@ func (g *gitOps) mergedPR() bool {
 	return st != nil && st.PullRequest != nil && st.PullRequest.State == "merged"
 }
 
-// describeErr renders a checkout error, listing the files of a merge conflict.
+// describeErr renders a checkout error, listing the files of a merge conflict and naming hook failures and push rejections, whose output the recovery card shows.
 func describeErr(cx *core.Scope, err error) string {
 	var ce *protocol.CheckoutError
-	if errors.As(err, &ce) && ce.Code == protocol.CheckoutErrMergeConflict && len(ce.ConflictFiles) > 0 {
-		return locales.GitMergeConflict(cx, strings.Join(ce.ConflictFiles, ", "))
+	if errors.As(err, &ce) {
+		switch {
+		case ce.Code == protocol.CheckoutErrMergeConflict && len(ce.ConflictFiles) > 0:
+			return locales.GitMergeConflict(cx, strings.Join(ce.ConflictFiles, ", "))
+		case ce.Code == protocol.CheckoutErrCommitHookFailed:
+			return locales.GitRecoveryCommitHook(cx)
+		case ce.Code == protocol.CheckoutErrPushRejected:
+			return locales.GitRecoveryPushRejected(cx)
+		}
 	}
 	return err.Error()
 }
 
-// run executes op against the selected workspace off the UI thread, then reports success or failure and refreshes the pane.
+// run executes op against the selected workspace off the UI thread, then reports success or failure and refreshes the pane. A merge that stops on conflicts goes to the recovery card.
 func (g *gitOps) run(cx *core.Scope, timeout time.Duration, op func(ctx context.Context, cl *client.Client, ws protocol.Workspace) error, okMsg func() string) {
 	cl := g.app.Client()
 	ws := g.app.SelectedWorkspace()
@@ -108,12 +115,16 @@ func (g *gitOps) run(cx *core.Scope, timeout time.Duration, op func(ctx context.
 		return
 	}
 	w := *ws
+	base := g.baseBranch()
+	done := g.app.GitRecovery.BeginCheckoutOp()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		err := op(ctx, cl, w)
 		g.app.Scope.Post(func() {
+			done()
 			if err != nil {
+				g.app.GitRecovery.RecordFailure(w, err, "", base)
 				g.app.NotifyError(describeErr(cx, err))
 				return
 			}

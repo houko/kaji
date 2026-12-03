@@ -255,14 +255,22 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 									if cl == nil || ws == nil {
 										return
 									}
+									w := *ws
+									done := app.GitRecovery.BeginCheckoutOp()
 									go func() {
-										ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+										// Pre-push hooks may run a test suite, so the push gets as long as a merge.
+										ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 										defer cancel()
-										if err := cl.Push(ctx, ws.Cwd); err != nil {
-											app.Scope.Post(func() { app.NotifyError(err.Error()) })
-											return
-										}
-										app.Scope.Post(func() { app.NotifyInfo("Pushed to remote") })
+										err := cl.Push(ctx, w.Cwd)
+										app.Scope.Post(func() {
+											done()
+											if err != nil {
+												app.GitRecovery.RecordFailure(w, err, "", "")
+												app.NotifyError(describeErr(cx, err))
+												return
+											}
+											app.NotifyInfo("Pushed to remote")
+										})
 										refresh()
 									}()
 								},
@@ -389,6 +397,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 			},
 
 			ops.renameForm(cx),
+			gitRecoveryCard(cx, app),
 
 			// PR Status / Create PR card
 			core.Show{
