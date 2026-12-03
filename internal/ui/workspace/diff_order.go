@@ -105,7 +105,8 @@ func requestDiffRanking(cx *core.Scope, app *state.AppState, scrolled *core.Sign
 		if r, ok := app.DiffReview.Ranked(scope); ok && r.Hash == hash {
 			return
 		}
-		key := scope + "\x00" + hash
+		// One ranking runs per scope at a time: a diff that changed meanwhile is ranked again once the answer is stored, so a burst of edits asks the metadata model once more rather than once per edit.
+		key := scope
 		cl := core.Untracked(cx, app.Client)
 		if cl == nil || inFlight[key] {
 			return
