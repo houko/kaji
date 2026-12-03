@@ -91,6 +91,8 @@ type ShellUIState struct {
 	SelectedWorkspaceIDs *core.Signal[[]string]
 	selectionAnchor      string
 	BulkArchiveRisks     *core.Signal[[]ArchiveRisk]
+	// bulkArchiveAction carries out what the bulk archive confirmation approves: archiving, or a workspace cleanup that deletes the worktrees.
+	bulkArchiveAction func(targets []protocol.Workspace, force bool)
 	// ArchiveConfirmRisk is the inspected risk behind the single-workspace archive confirmation (AppState.ArchiveConfirmWS).
 	ArchiveConfirmRisk *core.Signal[ArchiveRisk]
 
@@ -326,13 +328,35 @@ func (sh *ShellUIState) RequestArchiveWorkspaces(ids []string) {
 	if len(targets) == 0 {
 		return
 	}
+	sh.confirmRiskyThen(targets, sh.ArchiveWorkspacesNow)
+}
+
+// confirmRiskyThen runs act on targets right away, or through the bulk archive confirmation when any of them could lose work, which then passes force.
+func (sh *ShellUIState) confirmRiskyThen(targets []protocol.Workspace, act func(targets []protocol.Workspace, force bool)) {
 	sh.inspectArchiveRisks(targets, func(all []ArchiveRisk) {
 		if slices.ContainsFunc(all, ArchiveRisk.Risky) {
+			sh.bulkArchiveAction = act
 			sh.BulkArchiveRisks.Set(all)
 			return
 		}
-		sh.ArchiveWorkspacesNow(targets, false)
+		act(targets, false)
 	})
+}
+
+// ConfirmBulkArchive carries out the bulk archive the user confirmed, deleting the local work the confirmation named.
+func (sh *ShellUIState) ConfirmBulkArchive() {
+	risks := sh.BulkArchiveRisks.GetUntracked()
+	sh.BulkArchiveRisks.Set(nil)
+	act := sh.bulkArchiveAction
+	sh.bulkArchiveAction = nil
+	if act == nil {
+		act = sh.ArchiveWorkspacesNow
+	}
+	targets := make([]protocol.Workspace, 0, len(risks))
+	for _, r := range risks {
+		targets = append(targets, r.Workspace)
+	}
+	act(targets, true)
 }
 
 // ConfirmArchiveWorkspace archives one workspace, asking first when it has uncommitted changes or could lose work; with always set it asks in any case.

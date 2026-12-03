@@ -113,15 +113,7 @@ func bulkArchiveDialog(cx *core.Scope, app *state.AppState) core.Node {
 				},
 				Role:    core.AlertDestructive,
 				Variant: ui.ButtonDanger,
-				OnPress: func() {
-					risks := sh.BulkArchiveRisks.GetUntracked()
-					sh.BulkArchiveRisks.Set(nil)
-					targets := make([]protocol.Workspace, 0, len(risks))
-					for _, r := range risks {
-						targets = append(targets, r.Workspace)
-					}
-					sh.ArchiveWorkspacesNow(targets, true)
-				},
+				OnPress: sh.ConfirmBulkArchive,
 			},
 		},
 	}
