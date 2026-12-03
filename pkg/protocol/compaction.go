@@ -1,6 +1,10 @@
 package protocol
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+	"time"
+)
 
 // Native context compaction: /compact asks the agent's provider to shrink its own session context (Claude Code /compact, Codex thread/compact/start, OpenCode summarize, Pi compact, Muse session/compact) instead of adding a summary request to it, and auto-compact does the same once a finished turn filled the context window past a threshold (Alma and Amp context compaction).
 const (
@@ -122,4 +126,40 @@ type AgentAutoCompactSetRequest struct {
 // AgentAutoCompactSetResponse returns the agent after the change.
 type AgentAutoCompactSetResponse struct {
 	Agent AgentSnapshot `json:"agent"`
+}
+
+// Summary describes a compaction row in one line for text views such as the CLI log and agent activity, e.g. "Compacted · 182k → 31k tokens · 12s".
+func (d CompactionDetail) Summary(streaming bool) string {
+	switch {
+	case d.Trigger == CompactionHandoff:
+		return "Started a fresh session with the chat history"
+	case streaming:
+		return "Compacting context…"
+	case d.Canceled:
+		return "Compaction canceled"
+	case d.Error != "":
+		return "Compaction failed: " + d.Error
+	}
+	out := "Compacted"
+	switch {
+	case d.BeforeTokens > 0 && d.AfterTokens > 0:
+		out += " · " + shortTokens(d.BeforeTokens) + " → " + shortTokens(d.AfterTokens) + " tokens"
+	case d.AfterTokens > 0:
+		out += " · " + shortTokens(d.AfterTokens) + " tokens left"
+	}
+	if d.DurationMs >= 1000 {
+		out += " · " + (time.Duration(d.DurationMs) * time.Millisecond).Round(time.Second).String()
+	}
+	return out
+}
+
+// shortTokens renders a token count as 950, 9.5k or 182k.
+func shortTokens(n int) string {
+	switch {
+	case n >= 10_000:
+		return strconv.Itoa((n+500)/1000) + "k"
+	case n >= 1_000:
+		return strconv.FormatFloat(float64(n)/1000, 'f', 1, 64) + "k"
+	}
+	return strconv.Itoa(n)
 }
