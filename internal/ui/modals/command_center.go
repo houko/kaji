@@ -109,6 +109,7 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 			base.CommandItem{ID: "action:diagnostics", Label: locales.DiagnosticsTitle(cx), Group: actions, Icon: lucide.Activity()},
 			base.CommandItem{ID: "action:shortcuts", Label: locales.ShortcutsModalTitle(cx), Group: actions, Icon: lucide.Keyboard(), Shortcut: key("shortcuts.dialog.toggle")},
 			base.CommandItem{ID: "action:pair-device", Label: locales.HostPair(cx), Group: actions, Icon: lucide.QrCode()},
+			base.CommandItem{ID: "action:connect-mcp-client", Label: locales.AccessMCPConnect(cx), Keywords: []string{"mcp", "claude code", "codex", "outside agent"}, Group: actions, Icon: lucide.Plug()},
 			base.CommandItem{ID: "action:add-host", Label: locales.HostAdd(cx), Group: actions, Icon: lucide.Server()},
 			base.CommandItem{ID: "action:toggle-explorer", Label: locales.ExplorerToggle(cx), Group: actions, Icon: lucide.PanelRight(), Shortcut: key("sidebar.toggle.right")},
 			base.CommandItem{ID: "action:focus-mode", Label: locales.ShellFocusMode(cx), Group: actions, Icon: lucide.Maximize(), Shortcut: key("view.toggle.focus"), Checked: sh.FocusMode.Get()},
@@ -286,6 +287,8 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 			app.ShortcutsDialogOpen.Set(true)
 		case id == "action:pair-device":
 			app.PairDialogOpen.Set(true)
+		case id == "action:connect-mcp-client":
+			app.MCPClientDialogOpen.Set(true)
 		case id == "action:add-host":
 			app.AddHostOpen.Set(true)
 		case id == "action:toggle-explorer":

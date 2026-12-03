@@ -55,6 +55,8 @@ var Parameters = map[string][]string{
 	"ContentSearchSummary":           {"results", "files"},
 	"ContentSearchSummaryTruncated":  {"results", "files"},
 	"AccessInviteExpires":            {"time_"},
+	"AccessMCPDays":                  {"days"},
+	"AccessMCPExpires":               {"date"},
 	"InboxWakeTomorrow":              {"time_"},
 	"InboxWakeDate":                  {"month", "day", "time_"},
 	"ProviderUpdateAvailable":        {"version"},
@@ -161,6 +163,8 @@ type Translation struct {
 	ContentSearchSummary           func(results int, files int) string
 	ContentSearchSummaryTruncated  func(results int, files int) string
 	AccessInviteExpires            func(time_ string) string
+	AccessMCPDays                  func(days string) string
+	AccessMCPExpires               func(date string) string
 	InboxWakeTomorrow              func(time_ string) string
 	InboxWakeDate                  func(month string, day string, time_ string) string
 	ProviderUpdateAvailable        func(version string) string
@@ -691,6 +695,30 @@ const (
 	textAccessClientBrowser
 	textAccessClientCLI
 	textAccessClientMCP
+	textAccessMCPTitle
+	textAccessMCPNone
+	textAccessMCPConnect
+	textAccessMCPName
+	textAccessMCPNamePlaceholder
+	textAccessMCPPresetRead
+	textAccessMCPPresetReadDesc
+	textAccessMCPPresetSupervised
+	textAccessMCPPresetSupervisedDesc
+	textAccessMCPPresetFull
+	textAccessMCPPresetFullDesc
+	textAccessMCPExpiry
+	textAccessMCPCreate
+	textAccessMCPEndpointListen
+	textAccessMCPEndpointTunnel
+	textAccessMCPInsecure
+	textAccessMCPTokenOnce
+	textAccessMCPClaude
+	textAccessMCPCodex
+	textAccessMCPCodexHint
+	textAccessMCPGeneric
+	textAccessMCPCopy
+	textAccessMCPCopied
+	textAccessMCPExpired
 	textCreatingWorkspace
 	textStartingAgent
 	textSendingPrompt
@@ -1719,6 +1747,30 @@ var keyOfText = [numTexts]string{
 	"accessClientBrowser",
 	"accessClientCLI",
 	"accessClientMCP",
+	"accessMCPTitle",
+	"accessMCPNone",
+	"accessMCPConnect",
+	"accessMCPName",
+	"accessMCPNamePlaceholder",
+	"accessMCPPresetRead",
+	"accessMCPPresetReadDesc",
+	"accessMCPPresetSupervised",
+	"accessMCPPresetSupervisedDesc",
+	"accessMCPPresetFull",
+	"accessMCPPresetFullDesc",
+	"accessMCPExpiry",
+	"accessMCPCreate",
+	"accessMCPEndpointListen",
+	"accessMCPEndpointTunnel",
+	"accessMCPInsecure",
+	"accessMCPTokenOnce",
+	"accessMCPClaude",
+	"accessMCPCodex",
+	"accessMCPCodexHint",
+	"accessMCPGeneric",
+	"accessMCPCopy",
+	"accessMCPCopied",
+	"accessMCPExpired",
 	"creatingWorkspace",
 	"startingAgent",
 	"sendingPrompt",
@@ -2745,6 +2797,30 @@ var textsEn = i18n.NewTexts(""+
 	"Browser"+
 	"Command line"+
 	"MCP client"+
+	"External agents (MCP)"+
+	"No external agents connected"+
+	"Connect an external agent (MCP)…"+
+	"Name"+
+	"Claude Code on laptop"+
+	"Read only"+
+	"Inspect workspaces, agents, schedules, and chats"+
+	"Supervised"+
+	"Also start, message, and stop agents that ask before risky tools"+
+	"Full access"+
+	"Also manage workspaces, terminals, schedules, and approval-skipping agents"+
+	"Sign-in lasts"+
+	"Create sign-in"+
+	"Listen address"+
+	"Tunnel"+
+	"Plain http on a network address sends the token unencrypted. Use a tunnel or a loopback address."+
+	"Copy a command now: the token is shown only once."+
+	"Claude Code"+
+	"Codex CLI"+
+	"Keep KAJI_MCP_TOKEN exported in the shell that runs Codex"+
+	"Other MCP clients"+
+	"Copy"+
+	"Command copied"+
+	"Expired"+
 	"Creating workspace…"+
 	"Starting agent…"+
 	"Sending prompt…"+
@@ -3768,6 +3844,30 @@ var textsEn = i18n.NewTexts(""+
 		7,
 		12,
 		10,
+		21,
+		28,
+		34,
+		4,
+		21,
+		9,
+		48,
+		10,
+		64,
+		11,
+		74,
+		13,
+		14,
+		14,
+		6,
+		96,
+		49,
+		11,
+		9,
+		57,
+		17,
+		4,
+		14,
+		7,
 		21,
 		17,
 		17,
@@ -4794,6 +4894,30 @@ var textsJa = i18n.NewTexts(""+
 	"ブラウザ"+
 	"コマンドライン"+
 	"MCP クライアント"+
+	"外部エージェント（MCP）"+
+	"接続中の外部エージェントはありません"+
+	"外部エージェントを接続（MCP）…"+
+	"名前"+
+	"ノート PC の Claude Code"+
+	"読み取り専用"+
+	"ワークスペース、エージェント、スケジュール、チャットの閲覧"+
+	"監督付き"+
+	"危険なツールの前に承認を求めるエージェントの起動・メッセージ送信・停止も可能"+
+	"フルアクセス"+
+	"ワークスペース、ターミナル、スケジュール、承認を省略するエージェントの管理も可能"+
+	"サインインの有効期間"+
+	"サインインを作成"+
+	"待ち受けアドレス"+
+	"トンネル"+
+	"ネットワークアドレス上の平文 http ではトークンが暗号化されずに送信されます。トンネルかループバックアドレスを使ってください。"+
+	"今すぐコマンドをコピーしてください。トークンは一度しか表示されません。"+
+	"Claude Code"+
+	"Codex CLI"+
+	"Codex を実行するシェルで KAJI_MCP_TOKEN をエクスポートしたままにしてください"+
+	"その他の MCP クライアント"+
+	"コピー"+
+	"コマンドをコピーしました"+
+	"期限切れ"+
 	"ワークスペースを作成中…"+
 	"エージェントを起動中…"+
 	"プロンプトを送信中…"+
@@ -5817,6 +5941,30 @@ var textsJa = i18n.NewTexts(""+
 		12,
 		21,
 		22,
+		33,
+		54,
+		45,
+		6,
+		28,
+		18,
+		87,
+		12,
+		114,
+		18,
+		120,
+		30,
+		24,
+		24,
+		12,
+		183,
+		105,
+		11,
+		9,
+		103,
+		35,
+		9,
+		36,
+		12,
 		36,
 		33,
 		30,
@@ -6843,6 +6991,30 @@ var textsZhHans = i18n.NewTexts(""+
 	"浏览器"+
 	"命令行"+
 	"MCP 客户端"+
+	"外部智能体（MCP）"+
+	"没有已连接的外部智能体"+
+	"连接外部智能体（MCP）…"+
+	"名称"+
+	"笔记本上的 Claude Code"+
+	"只读"+
+	"查看工作区、智能体、定时任务和对话"+
+	"受监督"+
+	"还可启动、发消息和停止在执行危险工具前请求批准的智能体"+
+	"完全访问"+
+	"还可管理工作区、终端、定时任务和跳过批准的智能体"+
+	"登录有效期"+
+	"创建登录"+
+	"监听地址"+
+	"隧道"+
+	"网络地址上的明文 http 会以未加密方式发送令牌。请使用隧道或回环地址。"+
+	"请立即复制命令：令牌只显示一次。"+
+	"Claude Code"+
+	"Codex CLI"+
+	"在运行 Codex 的 shell 中保持导出 KAJI_MCP_TOKEN"+
+	"其他 MCP 客户端"+
+	"复制"+
+	"命令已复制"+
+	"已过期"+
 	"正在创建工作区…"+
 	"正在启动智能体…"+
 	"正在发送提示词…"+
@@ -7867,6 +8039,30 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		13,
 		24,
+		33,
+		33,
+		6,
+		27,
+		6,
+		51,
+		9,
+		81,
+		12,
+		72,
+		15,
+		12,
+		12,
+		6,
+		99,
+		48,
+		11,
+		9,
+		56,
+		20,
+		6,
+		15,
+		9,
+		24,
 		24,
 		24,
 		21,
@@ -8541,6 +8737,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.AccessInviteExpires != nil {
 		s.AccessInviteExpires = t.AccessInviteExpires
+	}
+	if t.AccessMCPDays != nil {
+		s.AccessMCPDays = t.AccessMCPDays
+	}
+	if t.AccessMCPExpires != nil {
+		s.AccessMCPExpires = t.AccessMCPExpires
 	}
 	if t.InboxWakeTomorrow != nil {
 		s.InboxWakeTomorrow = t.InboxWakeTomorrow
@@ -12263,6 +12465,230 @@ func AccessClientMCP(cx *core.Scope) string { return For(cx).AccessClientMCP() }
 
 // AccessClientMCP is the package's AccessClientMCP in the language of msgs.
 func (msgs Messages) AccessClientMCP() string { return msgs.text(textAccessClientMCP) }
+
+// AccessMCPTitle says "External agents (MCP)"
+// in the language the app shows under cx.
+func AccessMCPTitle(cx *core.Scope) string { return For(cx).AccessMCPTitle() }
+
+// AccessMCPTitle is the package's AccessMCPTitle in the language of msgs.
+func (msgs Messages) AccessMCPTitle() string { return msgs.text(textAccessMCPTitle) }
+
+// AccessMCPNone says "No external agents connected"
+// in the language the app shows under cx.
+func AccessMCPNone(cx *core.Scope) string { return For(cx).AccessMCPNone() }
+
+// AccessMCPNone is the package's AccessMCPNone in the language of msgs.
+func (msgs Messages) AccessMCPNone() string { return msgs.text(textAccessMCPNone) }
+
+// AccessMCPConnect says "Connect an external agent (MCP)…"
+// in the language the app shows under cx.
+func AccessMCPConnect(cx *core.Scope) string { return For(cx).AccessMCPConnect() }
+
+// AccessMCPConnect is the package's AccessMCPConnect in the language of msgs.
+func (msgs Messages) AccessMCPConnect() string { return msgs.text(textAccessMCPConnect) }
+
+// AccessMCPName says "Name"
+// in the language the app shows under cx.
+func AccessMCPName(cx *core.Scope) string { return For(cx).AccessMCPName() }
+
+// AccessMCPName is the package's AccessMCPName in the language of msgs.
+func (msgs Messages) AccessMCPName() string { return msgs.text(textAccessMCPName) }
+
+// AccessMCPNamePlaceholder says "Claude Code on laptop"
+// in the language the app shows under cx.
+func AccessMCPNamePlaceholder(cx *core.Scope) string { return For(cx).AccessMCPNamePlaceholder() }
+
+// AccessMCPNamePlaceholder is the package's AccessMCPNamePlaceholder in the language of msgs.
+func (msgs Messages) AccessMCPNamePlaceholder() string {
+	return msgs.text(textAccessMCPNamePlaceholder)
+}
+
+// AccessMCPPresetRead says "Read only"
+// in the language the app shows under cx.
+func AccessMCPPresetRead(cx *core.Scope) string { return For(cx).AccessMCPPresetRead() }
+
+// AccessMCPPresetRead is the package's AccessMCPPresetRead in the language of msgs.
+func (msgs Messages) AccessMCPPresetRead() string { return msgs.text(textAccessMCPPresetRead) }
+
+// AccessMCPPresetReadDesc says "Inspect workspaces, agents, schedules, and chats"
+// in the language the app shows under cx.
+func AccessMCPPresetReadDesc(cx *core.Scope) string { return For(cx).AccessMCPPresetReadDesc() }
+
+// AccessMCPPresetReadDesc is the package's AccessMCPPresetReadDesc in the language of msgs.
+func (msgs Messages) AccessMCPPresetReadDesc() string { return msgs.text(textAccessMCPPresetReadDesc) }
+
+// AccessMCPPresetSupervised says "Supervised"
+// in the language the app shows under cx.
+func AccessMCPPresetSupervised(cx *core.Scope) string { return For(cx).AccessMCPPresetSupervised() }
+
+// AccessMCPPresetSupervised is the package's AccessMCPPresetSupervised in the language of msgs.
+func (msgs Messages) AccessMCPPresetSupervised() string {
+	return msgs.text(textAccessMCPPresetSupervised)
+}
+
+// AccessMCPPresetSupervisedDesc says "Also start, message, and stop agents that ask before risky tools"
+// in the language the app shows under cx.
+func AccessMCPPresetSupervisedDesc(cx *core.Scope) string {
+	return For(cx).AccessMCPPresetSupervisedDesc()
+}
+
+// AccessMCPPresetSupervisedDesc is the package's AccessMCPPresetSupervisedDesc in the language of msgs.
+func (msgs Messages) AccessMCPPresetSupervisedDesc() string {
+	return msgs.text(textAccessMCPPresetSupervisedDesc)
+}
+
+// AccessMCPPresetFull says "Full access"
+// in the language the app shows under cx.
+func AccessMCPPresetFull(cx *core.Scope) string { return For(cx).AccessMCPPresetFull() }
+
+// AccessMCPPresetFull is the package's AccessMCPPresetFull in the language of msgs.
+func (msgs Messages) AccessMCPPresetFull() string { return msgs.text(textAccessMCPPresetFull) }
+
+// AccessMCPPresetFullDesc says "Also manage workspaces, terminals, schedules, and approval-skipping agents"
+// in the language the app shows under cx.
+func AccessMCPPresetFullDesc(cx *core.Scope) string { return For(cx).AccessMCPPresetFullDesc() }
+
+// AccessMCPPresetFullDesc is the package's AccessMCPPresetFullDesc in the language of msgs.
+func (msgs Messages) AccessMCPPresetFullDesc() string { return msgs.text(textAccessMCPPresetFullDesc) }
+
+// AccessMCPExpiry says "Sign-in lasts"
+// in the language the app shows under cx.
+func AccessMCPExpiry(cx *core.Scope) string { return For(cx).AccessMCPExpiry() }
+
+// AccessMCPExpiry is the package's AccessMCPExpiry in the language of msgs.
+func (msgs Messages) AccessMCPExpiry() string { return msgs.text(textAccessMCPExpiry) }
+
+// AccessMCPDays says "{days} days"
+// in the language the app shows under cx.
+func AccessMCPDays(cx *core.Scope, days string) string { return For(cx).AccessMCPDays(days) }
+
+// AccessMCPDays is the package's AccessMCPDays in the language of msgs.
+func (msgs Messages) AccessMCPDays(days string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AccessMCPDays(days))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AccessMCPDays; f != nil {
+			return f(days)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(days) + " days"
+		case "ja":
+			return days + " 日"
+		case "zh-Hans":
+			return days + " 天"
+		}
+	}
+}
+
+// AccessMCPCreate says "Create sign-in"
+// in the language the app shows under cx.
+func AccessMCPCreate(cx *core.Scope) string { return For(cx).AccessMCPCreate() }
+
+// AccessMCPCreate is the package's AccessMCPCreate in the language of msgs.
+func (msgs Messages) AccessMCPCreate() string { return msgs.text(textAccessMCPCreate) }
+
+// AccessMCPEndpointListen says "Listen address"
+// in the language the app shows under cx.
+func AccessMCPEndpointListen(cx *core.Scope) string { return For(cx).AccessMCPEndpointListen() }
+
+// AccessMCPEndpointListen is the package's AccessMCPEndpointListen in the language of msgs.
+func (msgs Messages) AccessMCPEndpointListen() string { return msgs.text(textAccessMCPEndpointListen) }
+
+// AccessMCPEndpointTunnel says "Tunnel"
+// in the language the app shows under cx.
+func AccessMCPEndpointTunnel(cx *core.Scope) string { return For(cx).AccessMCPEndpointTunnel() }
+
+// AccessMCPEndpointTunnel is the package's AccessMCPEndpointTunnel in the language of msgs.
+func (msgs Messages) AccessMCPEndpointTunnel() string { return msgs.text(textAccessMCPEndpointTunnel) }
+
+// AccessMCPInsecure says "Plain http on a network address sends the token unencrypted. Use a tunnel or a loopback address."
+// in the language the app shows under cx.
+func AccessMCPInsecure(cx *core.Scope) string { return For(cx).AccessMCPInsecure() }
+
+// AccessMCPInsecure is the package's AccessMCPInsecure in the language of msgs.
+func (msgs Messages) AccessMCPInsecure() string { return msgs.text(textAccessMCPInsecure) }
+
+// AccessMCPTokenOnce says "Copy a command now: the token is shown only once."
+// in the language the app shows under cx.
+func AccessMCPTokenOnce(cx *core.Scope) string { return For(cx).AccessMCPTokenOnce() }
+
+// AccessMCPTokenOnce is the package's AccessMCPTokenOnce in the language of msgs.
+func (msgs Messages) AccessMCPTokenOnce() string { return msgs.text(textAccessMCPTokenOnce) }
+
+// AccessMCPClaude says "Claude Code"
+// in the language the app shows under cx.
+func AccessMCPClaude(cx *core.Scope) string { return For(cx).AccessMCPClaude() }
+
+// AccessMCPClaude is the package's AccessMCPClaude in the language of msgs.
+func (msgs Messages) AccessMCPClaude() string { return msgs.text(textAccessMCPClaude) }
+
+// AccessMCPCodex says "Codex CLI"
+// in the language the app shows under cx.
+func AccessMCPCodex(cx *core.Scope) string { return For(cx).AccessMCPCodex() }
+
+// AccessMCPCodex is the package's AccessMCPCodex in the language of msgs.
+func (msgs Messages) AccessMCPCodex() string { return msgs.text(textAccessMCPCodex) }
+
+// AccessMCPCodexHint says "Keep KAJI_MCP_TOKEN exported in the shell that runs Codex"
+// in the language the app shows under cx.
+func AccessMCPCodexHint(cx *core.Scope) string { return For(cx).AccessMCPCodexHint() }
+
+// AccessMCPCodexHint is the package's AccessMCPCodexHint in the language of msgs.
+func (msgs Messages) AccessMCPCodexHint() string { return msgs.text(textAccessMCPCodexHint) }
+
+// AccessMCPGeneric says "Other MCP clients"
+// in the language the app shows under cx.
+func AccessMCPGeneric(cx *core.Scope) string { return For(cx).AccessMCPGeneric() }
+
+// AccessMCPGeneric is the package's AccessMCPGeneric in the language of msgs.
+func (msgs Messages) AccessMCPGeneric() string { return msgs.text(textAccessMCPGeneric) }
+
+// AccessMCPCopy says "Copy"
+// in the language the app shows under cx.
+func AccessMCPCopy(cx *core.Scope) string { return For(cx).AccessMCPCopy() }
+
+// AccessMCPCopy is the package's AccessMCPCopy in the language of msgs.
+func (msgs Messages) AccessMCPCopy() string { return msgs.text(textAccessMCPCopy) }
+
+// AccessMCPCopied says "Command copied"
+// in the language the app shows under cx.
+func AccessMCPCopied(cx *core.Scope) string { return For(cx).AccessMCPCopied() }
+
+// AccessMCPCopied is the package's AccessMCPCopied in the language of msgs.
+func (msgs Messages) AccessMCPCopied() string { return msgs.text(textAccessMCPCopied) }
+
+// AccessMCPExpires says "Expires {date}"
+// in the language the app shows under cx.
+func AccessMCPExpires(cx *core.Scope, date string) string { return For(cx).AccessMCPExpires(date) }
+
+// AccessMCPExpires is the package's AccessMCPExpires in the language of msgs.
+func (msgs Messages) AccessMCPExpires(date string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AccessMCPExpires(date))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AccessMCPExpires; f != nil {
+			return f(date)
+		}
+		switch lang {
+		case "", "en":
+			return "Expires " + msgs.arg(date)
+		case "ja":
+			return date + " に期限切れ"
+		case "zh-Hans":
+			return date + " 过期"
+		}
+	}
+}
+
+// AccessMCPExpired says "Expired"
+// in the language the app shows under cx.
+func AccessMCPExpired(cx *core.Scope) string { return For(cx).AccessMCPExpired() }
+
+// AccessMCPExpired is the package's AccessMCPExpired in the language of msgs.
+func (msgs Messages) AccessMCPExpired() string { return msgs.text(textAccessMCPExpired) }
 
 // CreatingWorkspace says "Creating workspace…"
 // in the language the app shows under cx.

@@ -894,6 +894,58 @@ accessClientCLI:
   message: 命令行
 accessClientMCP:
   message: MCP 客户端
+accessMCPTitle:
+  message: 外部智能体（MCP）
+accessMCPNone:
+  message: 没有已连接的外部智能体
+accessMCPConnect:
+  message: 连接外部智能体（MCP）…
+accessMCPName:
+  message: 名称
+accessMCPNamePlaceholder:
+  message: 笔记本上的 Claude Code
+accessMCPPresetRead:
+  message: 只读
+accessMCPPresetReadDesc:
+  message: 查看工作区、智能体、定时任务和对话
+accessMCPPresetSupervised:
+  message: 受监督
+accessMCPPresetSupervisedDesc:
+  message: 还可启动、发消息和停止在执行危险工具前请求批准的智能体
+accessMCPPresetFull:
+  message: 完全访问
+accessMCPPresetFullDesc:
+  message: 还可管理工作区、终端、定时任务和跳过批准的智能体
+accessMCPExpiry:
+  message: 登录有效期
+accessMCPDays:
+  message: "{days} 天"
+accessMCPCreate:
+  message: 创建登录
+accessMCPEndpointListen:
+  message: 监听地址
+accessMCPEndpointTunnel:
+  message: 隧道
+accessMCPInsecure:
+  message: 网络地址上的明文 http 会以未加密方式发送令牌。请使用隧道或回环地址。
+accessMCPTokenOnce:
+  message: 请立即复制命令：令牌只显示一次。
+accessMCPClaude:
+  message: Claude Code
+accessMCPCodex:
+  message: Codex CLI
+accessMCPCodexHint:
+  message: 在运行 Codex 的 shell 中保持导出 KAJI_MCP_TOKEN
+accessMCPGeneric:
+  message: 其他 MCP 客户端
+accessMCPCopy:
+  message: 复制
+accessMCPCopied:
+  message: 命令已复制
+accessMCPExpires:
+  message: "{date} 过期"
+accessMCPExpired:
+  message: 已过期
 creatingWorkspace:
   message: 正在创建工作区…
 startingAgent:

@@ -162,6 +162,9 @@ type AppState struct {
 	// SSHSetup drives installing and starting kaji on SSH hosts (add-host step and the per-host setup dialog).
 	SSHSetup *SSHSetupState
 
+	// MCPClientDialogOpen shows the dialog that signs in an outside agent (Claude Code, Codex, other MCP clients).
+	MCPClientDialogOpen *core.Signal[bool]
+
 	// Host & Connection
 	Hosts        *core.Signal[[]HostEntry]
 	ActiveHostID *core.Signal[string]
@@ -370,6 +373,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		AddHostOpen:          core.NewSignal(cx, false),
 		SSHSetup:             newSSHSetupState(cx),
 		PairDialogOpen:       core.NewSignal(cx, false),
+		MCPClientDialogOpen:  core.NewSignal(cx, false),
 		NewScheduleOpen:      core.NewSignal(cx, false),
 		ArchiveConfirmWS:     core.NewSignal[*protocol.Workspace](cx, nil),
 		SettingsSection:      core.NewSignal(cx, "general"),

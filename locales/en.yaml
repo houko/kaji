@@ -898,6 +898,58 @@ accessClientCLI:
   message: Command line
 accessClientMCP:
   message: MCP client
+accessMCPTitle:
+  message: External agents (MCP)
+accessMCPNone:
+  message: No external agents connected
+accessMCPConnect:
+  message: Connect an external agent (MCP)…
+accessMCPName:
+  message: Name
+accessMCPNamePlaceholder:
+  message: Claude Code on laptop
+accessMCPPresetRead:
+  message: Read only
+accessMCPPresetReadDesc:
+  message: Inspect workspaces, agents, schedules, and chats
+accessMCPPresetSupervised:
+  message: Supervised
+accessMCPPresetSupervisedDesc:
+  message: Also start, message, and stop agents that ask before risky tools
+accessMCPPresetFull:
+  message: Full access
+accessMCPPresetFullDesc:
+  message: Also manage workspaces, terminals, schedules, and approval-skipping agents
+accessMCPExpiry:
+  message: Sign-in lasts
+accessMCPDays:
+  message: "{days} days"
+accessMCPCreate:
+  message: Create sign-in
+accessMCPEndpointListen:
+  message: Listen address
+accessMCPEndpointTunnel:
+  message: Tunnel
+accessMCPInsecure:
+  message: Plain http on a network address sends the token unencrypted. Use a tunnel or a loopback address.
+accessMCPTokenOnce:
+  message: "Copy a command now: the token is shown only once."
+accessMCPClaude:
+  message: Claude Code
+accessMCPCodex:
+  message: Codex CLI
+accessMCPCodexHint:
+  message: Keep KAJI_MCP_TOKEN exported in the shell that runs Codex
+accessMCPGeneric:
+  message: Other MCP clients
+accessMCPCopy:
+  message: Copy
+accessMCPCopied:
+  message: Command copied
+accessMCPExpires:
+  message: "Expires {date}"
+accessMCPExpired:
+  message: Expired
 creatingWorkspace:
   message: Creating workspace…
   description: Create button label while a new workspace is being provisioned.
