@@ -404,6 +404,10 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 			app.ActiveNav.Set(state.NavWorkspace)
 			app.ActivePane.Set(state.PaneChat)
 			app.Chat.RestoreStash(strings.TrimPrefix(id, "stash:"))
+		case strings.HasPrefix(id, "prompt:"):
+			app.ActiveNav.Set(state.NavWorkspace)
+			app.ActivePane.Set(state.PaneChat)
+			app.Prompts.Start(strings.TrimPrefix(id, "prompt:"), state.PromptRun, nil)
 		case strings.HasPrefix(id, "file:"):
 			app.ActiveNav.Set(state.NavWorkspace)
 			app.OpenFile(strings.TrimPrefix(id, "file:"))

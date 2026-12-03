@@ -368,3 +368,16 @@ func (p *PromptsState) ConfirmDelete() {
 		})
 	}()
 }
+
+// SavedPromptScopeLabel names where a saved prompt comes from, marking a built-in prompt this host edited.
+func SavedPromptScopeLabel(cx *core.Scope, sp protocol.SavedPrompt) string {
+	switch {
+	case sp.Scope == protocol.PromptScopeRepo:
+		return locales.SavedPromptScopeRepo(cx)
+	case sp.Scope == protocol.PromptScopeDaemon && sp.ShadowsBuiltin():
+		return locales.SavedPromptEdited(cx)
+	case sp.Scope == protocol.PromptScopeDaemon:
+		return locales.SavedPromptScopeDaemon(cx)
+	}
+	return locales.SavedPromptScopeBuiltin(cx)
+}

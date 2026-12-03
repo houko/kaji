@@ -892,6 +892,21 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 											}
 										}
 									}
+									// Saved prompts, picked by a token the composer swaps for the rendered prompt or its field form (see state.PromptsState).
+									for i, sp := range app.Prompts.Candidates(query) {
+										if i >= 6 {
+											break
+										}
+										out = append(out, chat.Suggestion{
+											SuggestItem: base.SuggestItem{
+												ID:     "prompt:" + sp.Name,
+												Label:  "/" + sp.Name,
+												Detail: savedPromptDetail(cx, sp),
+												Insert: state.PromptMention(sp.Name) + " ",
+											},
+											Icon: lucide.ScrollText,
+										})
+									}
 									for _, sk := range app.Skills.GetUntracked() {
 										if q == "" || strings.Contains(strings.ToLower(sk.Name), q) {
 											out = append(out, chat.Suggestion{
