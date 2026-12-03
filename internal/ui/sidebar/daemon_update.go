@@ -12,11 +12,11 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// daemonUpdateNotice shows the local daemon's pending update in the host status area (Alma's idle-gated update): what it waits for, a Restart now that asks first while work runs, and how a failed update ended.
+// daemonUpdateNotice shows the local daemon's pending update in the host status area (Alma's idle-gated update): what it waits for, a Restart now that asks first while work runs, and how a failed update ended. It shows only while the local host is active: the busy report and the agents it names are the active host's, and Restart now acts on the local daemon.
 func daemonUpdateNotice(cx *core.Scope, app *state.AppState) core.Node {
 	u := app.Lifecycle.Updates
 	return core.Show{
-		When: func() bool { return u.Current.Get().Phase != "" },
+		When: func() bool { return u.Current.Get().Phase != "" && app.ActiveHostID.Get() == "local" },
 		Then: func(cx *core.Scope) core.Node {
 			colors := ui.ColorsOf(cx)
 			failed := func() bool {

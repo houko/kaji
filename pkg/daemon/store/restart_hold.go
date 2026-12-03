@@ -19,6 +19,9 @@ func (s *Store) migrateRestartHold() error {
 
 // AddRestartHeldAgent records that agentID holds queued prompts for the end of a restart hold.
 func (s *Store) AddRestartHeldAgent(agentID string) error {
+	// Serialized with TakeRestartHeldAgents, so a record added between its read and its delete is not lost.
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	_, err := s.db.Exec(`INSERT INTO restart_held_agents(agent_id, held_at) VALUES (?, ?) ON CONFLICT(agent_id) DO NOTHING`, agentID, time.Now().UTC().UnixNano())
 	return err
 }

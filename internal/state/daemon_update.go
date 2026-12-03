@@ -156,11 +156,12 @@ func (s *AppState) runDaemonUpdate(force bool) {
 	u := s.Lifecycle.Updates
 	up := u.Current.GetUntracked()
 	ld := s.localHandle()
-	if up.Phase == UpdatePreparing || up.Phase == UpdateReplacing || ld == nil || ld.PendingUpdate() == nil {
+	// The swap reconnects to the local host, so it runs only while that host is active.
+	if up.Phase == UpdatePreparing || up.Phase == UpdateReplacing || ld == nil || ld.PendingUpdate() == nil || s.ActiveHostID.GetUntracked() != "local" {
 		return
 	}
 	cl := s.Client()
-	gated := s.ServerInfo.GetUntracked().Features.UpdateGate && s.ActiveHostID.GetUntracked() == "local"
+	gated := s.ServerInfo.GetUntracked().Features.UpdateGate
 	up.Phase, up.RetryAt, up.Error = UpdatePreparing, time.Time{}, ""
 	u.Current.Set(up)
 	go func() {

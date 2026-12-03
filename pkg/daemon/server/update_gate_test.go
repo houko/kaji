@@ -5,6 +5,7 @@ package server_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -137,6 +138,10 @@ func TestDaemonBusyAndPrepareRestart(t *testing.T) {
 	}
 	if ag, err := cl.GetAgent(ctx, idle.ID); err != nil || len(ag.QueuedMessages) != 1 {
 		t.Fatalf("queued prompt after ready: %+v, %v", ag.QueuedMessages, err)
+	}
+	// A workflow run started now would be cut short by the restart, so the hold refuses it.
+	if _, err := cl.RunWorkflow(ctx, "wf-any", "", nil); err == nil || !strings.Contains(err.Error(), "preparing to restart") {
+		t.Fatalf("workflow run during the hold: %v", err)
 	}
 
 	// Cancel releases the hold and the queued prompt runs.

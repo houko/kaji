@@ -421,8 +421,10 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 	// A message withdraws a move the agent proposed.
 	la.snap.MoveProposal = nil
 	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session; so does one sent while a restart hold is in effect.
-	if held || la.rewinding || la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing {
-		if held {
+	busy := la.rewinding || la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing
+	if held || busy {
+		if held && !busy {
+			// Only a prompt the hold kept from starting is recorded; one queued behind a running turn or a rewind is recorded when that ends under the hold (finishTurn, endRewind).
 			m.noteHeld(la.snap.ID)
 		}
 		la.snap.QueuedMessages = append(la.snap.QueuedMessages, protocol.QueuedMessage{
@@ -939,18 +941,19 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	if switchFrom != "" {
 		switchResumed = m.applyProviderSwitchLocked(la, switchFrom, m.handoffBudgetTokens(la.snap.Provider, la.snap.Model))
 	}
-	// A restart hold leaves the queue waiting for the end of the hold.
+	// A restart hold leaves the queue waiting for the end of the hold; the agent is recorded only where the queue would have run now, so a failed turn keeps its queue as it does without a hold.
 	held := m.turnHold.Load()
-	if held && len(la.snap.QueuedMessages) > 0 {
-		m.noteHeld(la.snap.ID)
-	}
 	switch {
 	case errors.Is(turnErr, context.Canceled):
 		la.snap.Status = protocol.AgentStatusIdle
-		if la.dispatchAfterCancel && !held && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
-			q := la.snap.QueuedMessages[0]
-			la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
-			nextQueued = &q
+		if la.dispatchAfterCancel && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
+			if held {
+				m.noteHeld(la.snap.ID)
+			} else {
+				q := la.snap.QueuedMessages[0]
+				la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
+				nextQueued = &q
+			}
 		}
 		la.dispatchAfterCancel = false
 	case turnErr != nil:
@@ -965,10 +968,14 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		la.snap.Status = protocol.AgentStatusIdle
 		la.snap.LastError = ""
 		la.dispatchAfterCancel = false
-		if !held && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
-			q := la.snap.QueuedMessages[0]
-			la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
-			nextQueued = &q
+		if !la.rewinding && len(la.snap.QueuedMessages) > 0 {
+			if held {
+				m.noteHeld(la.snap.ID)
+			} else {
+				q := la.snap.QueuedMessages[0]
+				la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
+				nextQueued = &q
+			}
 		}
 	}
 	failed := turnErr != nil && !errors.Is(turnErr, context.Canceled)

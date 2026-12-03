@@ -356,6 +356,12 @@ func (m *Manager) endRewind(la *liveAgent) {
 		la.mu.Unlock()
 		return
 	}
+	if m.turnHold.Load() {
+		// A restart hold keeps the queue, in order, for the end of the hold.
+		m.noteHeld(la.snap.ID)
+		la.mu.Unlock()
+		return
+	}
 	next := la.snap.QueuedMessages[0]
 	la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
 	saved, err := m.store.SaveAgent(la.snap)
