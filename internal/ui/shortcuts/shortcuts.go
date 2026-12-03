@@ -80,6 +80,8 @@ func Label(cx *core.Scope, id string) string {
 		return locales.AgentNew(cx)
 	case "agent.interrupt":
 		return locales.ShellInterruptAgent(cx)
+	case "agent.split.toggle":
+		return locales.AgentSplitToggle(cx)
 	case "composer.stash":
 		return locales.ComposerStash(cx)
 	case "composer.send.background":

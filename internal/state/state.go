@@ -54,6 +54,8 @@ const (
 	PaneScripts  PaneKind = "scripts"
 	// PaneSideChat shows the side chat SideChatID names, only ever as the split pane (a sheet on compact windows).
 	PaneSideChat PaneKind = "side_chat"
+	// PaneAgentChat shows the agent SplitAgentID names with its own composer, only ever as the split pane (see agent_split.go).
+	PaneAgentChat PaneKind = "agent_chat"
 )
 
 // HostEntry describes a configured local or remote Kaji/Paseo daemon host.
@@ -189,14 +191,26 @@ type AppState struct {
 	ActivePane          *core.Signal[PaneKind]
 	SplitPane           *core.Signal[PaneKind] // "" when single pane, else right split pane
 	SideChatID          *core.Signal[string]   // the side chat PaneSideChat shows
-	ComposerDraft       *core.Signal[string]
-	ComposerProvider    *core.Signal[string]
-	ComposerModel       *core.Signal[string]
-	ComposerMode        *core.Signal[string]
-	ComposerThinking    *core.Signal[string]
-	ComposerOptions     *core.Signal[map[string]any] // provider option controls (Claude Fast, Codex Speed/Plan, ...)
-	PendingAttachments  *core.Signal[[]protocol.AgentAttachment]
-	VoiceRecording      *core.Signal[bool]
+	SplitAgentID        *core.Signal[string]   // the agent PaneAgentChat shows beside the selected one
+	SplitRatio          *core.Signal[float64]  // the split pane's share of the pane row, 0 for the default even split
+	// FocusedChatPane is the chat whose composer last held the keyboard: ChatPaneMain or ChatPaneSplit.
+	FocusedChatPane *core.Signal[string]
+	// SplitDraft and SplitAttachments are the split composer's draft, stored per agent as the main composer's (see ChatUXState).
+	SplitDraft       *core.Signal[string]
+	SplitAttachments *core.Signal[[]protocol.AgentAttachment]
+	// CompactLayout mirrors the shell's compact breakpoint: compact windows show no split pane.
+	CompactLayout *core.Signal[bool]
+	// recentAgents are the agents shown in the main view, most recent first, for the split toggle.
+	recentAgents       []string
+	lastSelected       string
+	ComposerDraft      *core.Signal[string]
+	ComposerProvider   *core.Signal[string]
+	ComposerModel      *core.Signal[string]
+	ComposerMode       *core.Signal[string]
+	ComposerThinking   *core.Signal[string]
+	ComposerOptions    *core.Signal[map[string]any] // provider option controls (Claude Fast, Codex Speed/Plan, ...)
+	PendingAttachments *core.Signal[[]protocol.AgentAttachment]
+	VoiceRecording     *core.Signal[bool]
 	// Chat holds per-agent composer drafts, create-agent preferences and chat display settings.
 	Chat *ChatUXState
 	// GitRecovery hands failed commits, rejected pushes and conflicts to an agent (see git_recovery.go).
@@ -414,6 +428,12 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ActivePane:           core.NewSignal(cx, PaneChat),
 		SplitPane:            core.NewSignal(cx, PaneKind("")),
 		SideChatID:           core.NewSignal(cx, ""),
+		SplitAgentID:         core.NewSignal(cx, ""),
+		SplitRatio:           core.NewSignal(cx, 0.0),
+		FocusedChatPane:      core.NewSignal(cx, ChatPaneMain),
+		SplitDraft:           core.NewSignal(cx, ""),
+		SplitAttachments:     core.NewSignalFunc(cx, []protocol.AgentAttachment(nil), nil),
+		CompactLayout:        core.NewSignal(cx, false),
 		ComposerDraft:        core.NewSignal(cx, ""),
 		ComposerProvider:     core.NewSignal(cx, "demo"),
 		ComposerModel:        core.NewSignal(cx, ""),
@@ -543,6 +563,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Resources = newResourcesState(cx, s)
 	s.Cleanup = newWorkspaceCleanupState(cx, s)
 	s.AgentMove = newAgentMoveState(cx, s)
+	s.initAgentSplit(cx)
 
 	cx.Cleanup(func() {
 		s.shutdown()
@@ -1853,7 +1874,14 @@ func (s *AppState) KillTerminal(id string) {
 
 // AttachLocalFile uploads a local file via binary file transfer into the workspace and queues it as a prompt attachment.
 func (s *AppState) AttachLocalFile(absPath string) {
-	if s.Client() == nil || s.SelectedWorkspace() == nil || absPath == "" || !s.checkUploadSize(absPath) {
+	if ws := s.SelectedWorkspace(); ws != nil {
+		s.attachLocalFileTo(s.Chat.ActiveDraftKey(), ws.Cwd, absPath)
+	}
+}
+
+// attachLocalFileTo uploads a local file into directory cwd and queues it as a prompt attachment of composer key.
+func (s *AppState) attachLocalFileTo(key, cwd, absPath string) {
+	if s.Client() == nil || cwd == "" || absPath == "" || !s.checkUploadSize(absPath) {
 		return
 	}
 	go func() {
@@ -1863,7 +1891,7 @@ func (s *AppState) AttachLocalFile(absPath string) {
 				s.NotifyError(err.Error())
 				return
 			}
-			s.AttachBytes(filepath.Base(absPath), "", data)
+			s.attachBytesTo(key, cwd, filepath.Base(absPath), "", data)
 		})
 	}()
 }

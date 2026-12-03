@@ -111,8 +111,21 @@ func runAction(cx *core.Scope, app *state.AppState, id string) bool {
 	case "agent.new":
 		toPane(state.PaneChat)
 		app.SelectedAgentID.Set("")
+	case "agent.split.toggle":
+		if app.ActiveNav.GetUntracked() != state.NavWorkspace || app.SelectedWorkspaceID.GetUntracked() == "" {
+			return false
+		}
+		app.ToggleAgentSplit()
 	case "agent.interrupt":
 		if app.ActiveNav.GetUntracked() != state.NavWorkspace {
+			return false
+		}
+		// Escape stops the agent of the chat whose composer last held the keyboard, the split's when it was there.
+		if app.FocusedChatPane.GetUntracked() == state.ChatPaneSplit && core.Untracked(cx, app.AgentSplitVisible) {
+			if a := core.Untracked(cx, app.SplitAgent); a != nil && (a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing) {
+				app.StopSplitAgent()
+				return true
+			}
 			return false
 		}
 		for _, a := range app.Agents.GetUntracked() {

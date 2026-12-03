@@ -1737,6 +1737,22 @@ sideChatNeedsAgent:
   message: "Open an agent to start a side chat"
 sideChatAwaitingInput:
   message: "The side chat is waiting for your answer"
+agentSplitOpen:
+  message: "Open in split"
+agentSplitToggle:
+  message: "Toggle agent split"
+agentSplitSwap:
+  message: "Swap"
+agentSplitOpenMain:
+  message: "Open in main view"
+agentSplitUngroup:
+  message: "Ungroup"
+agentSplitEmpty:
+  message: "No messages yet."
+agentSplitPlaceholder:
+  message: "Message this agent"
+agentSplitNoOther:
+  message: "No other agent to open beside this one"
 setupTitle:
   message: Worktree setup
 setupStatusRunning:

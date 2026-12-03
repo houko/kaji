@@ -182,7 +182,7 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 // quoteSelectionButton floats a Quote button over the text selected in an assistant response; it cites the selection in the composer (T3 Code AssistantSelectionToolbar).
-func quoteSelectionButton(cx *core.Scope, app *state.AppState, itemFn func() protocol.TimelineRow, selection *core.Signal[core.TextSelection]) core.Node {
+func quoteSelectionButton(cx *core.Scope, app *state.AppState, agentID func() string, itemFn func() protocol.TimelineRow, selection *core.Signal[core.TextSelection]) core.Node {
 	selected := func() string {
 		sel := selection.Get()
 		if strings.TrimSpace(sel.Markdown) != "" {
@@ -214,7 +214,7 @@ func quoteSelectionButton(cx *core.Scope, app *state.AppState, itemFn func() pro
 						OnPress: func() {
 							text := core.Untracked(cx, selected)
 							selection.Set(core.TextSelection{})
-							app.AttachResponseQuote(app.SelectedAgentID.GetUntracked(), itemFn().Item.ID, text)
+							app.AttachResponseQuote(core.Untracked(cx, agentID), itemFn().Item.ID, text)
 						},
 					},
 				},

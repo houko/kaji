@@ -1720,6 +1720,22 @@ sideChatNeedsAgent:
   message: "サイドチャットを始めるにはエージェントを開いてください"
 sideChatAwaitingInput:
   message: "サイドチャットがあなたの回答を待っています"
+agentSplitOpen:
+  message: "分割ビューで開く"
+agentSplitToggle:
+  message: "エージェント分割を切り替え"
+agentSplitSwap:
+  message: "入れ替え"
+agentSplitOpenMain:
+  message: "メインビューで開く"
+agentSplitUngroup:
+  message: "分割を解除"
+agentSplitEmpty:
+  message: "まだメッセージはありません。"
+agentSplitPlaceholder:
+  message: "このエージェントにメッセージ"
+agentSplitNoOther:
+  message: "横に開ける他のエージェントがありません"
 setupTitle:
   message: Worktree セットアップ
 setupStatusRunning:
