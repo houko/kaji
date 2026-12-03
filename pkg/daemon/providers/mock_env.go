@@ -29,7 +29,7 @@ func (m *MockProvider) runDemoEcho(ctx context.Context, req TurnRequest, sink Ev
 	code := 0
 	sink.OnToolCallUpdate(callID, protocol.ToolCallCompleted, &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Command: "echo $" + name, ExitCode: &code, Output: value + "\n"})
 	third := len(value) / 3
-	for _, piece := range []string{"`" + name + "` is `" + value[:third], value[third : 2*third], value[2*third:] + "`.\n\n"} {
+	for _, piece := range []string{"`" + name + "` is " + value[:third], value[third : 2*third], value[2*third:] + ".\n\n"} {
 		sink.OnAssistantDelta(piece)
 		if err := m.sleep(ctx, m.StepDelay/2); err != nil {
 			return err
