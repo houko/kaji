@@ -278,7 +278,7 @@ type AppState struct {
 	// Orca ADE Extensions: Fleet Dashboard, Kanban, Parallel Arena, Ports, Workspace Env, Design Mode, Split Terminal, Issues
 	SidebarActiveFirst   *core.Signal[bool]
 	SidebarGroupByProj   *core.Signal[bool]
-	FleetViewMode        *core.Signal[string] // "lanes" | "kanban"
+	FleetViewMode        *core.Signal[string] // "lanes" | "kanban" | FleetViewCleanup
 	ArenaLauncherOpen    *core.Signal[bool]
 	ListeningPorts       *core.Signal[[]protocol.ListeningPort]
 	WorkspaceEnv         *core.Signal[map[string]string]
@@ -327,6 +327,9 @@ type AppState struct {
 
 	// Host status and resource pressure (sidebar notice, Usage > Resources, hosts' machine status)
 	Resources *ResourcesState
+
+	// Workspace cleanup (Fleet > Cleanup)
+	Cleanup *WorkspaceCleanupState
 
 	// Per-agent timelines & live PTY sessions
 	mu             sync.Mutex
@@ -533,6 +536,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Shell = newShellUIState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)
 	s.Resources = newResourcesState(cx, s)
+	s.Cleanup = newWorkspaceCleanupState(cx, s)
 
 	cx.Cleanup(func() {
 		s.shutdown()

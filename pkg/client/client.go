@@ -100,6 +100,7 @@ type Client struct {
 	diffSubs     checkoutDiffSubscriptions
 	routes       map[string]*RouteTransport
 	dictations   map[string]*DictationStream
+	spaceScans   map[string]func(protocol.WorkspaceSpaceProgress)
 }
 
 func New(opts Options, handlers EventHandlers) *Client {
@@ -501,6 +502,8 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 		}
 	case protocol.MsgDictationStreamEvent:
 		c.dispatchDictationEvent(sm)
+	case protocol.MsgWorkspaceSpaceProgressEvent:
+		c.dispatchSpaceProgress(sm)
 	case protocol.MsgBrowserCommandEvent:
 		if c.handlers.OnBrowserCommand != nil {
 			var cmd protocol.BrowserCommand

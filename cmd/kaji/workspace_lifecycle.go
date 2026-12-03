@@ -131,6 +131,7 @@ func addWorkspaceLifecycleCommands(cmd *cobra.Command) {
 			})
 		},
 	})
+	addWorkspaceCleanupCommands(cmd)
 }
 
 func withLifecycleClient(fn func(ctx context.Context, cl *client.Client) error) error {

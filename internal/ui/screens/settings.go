@@ -170,28 +170,6 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 				ui.FormRow{
-					Title:  "Auto-archive merged PR worktrees",
-					Detail: "Automatically archive clean Kaji worktrees once their latched GitHub PR merges",
-					Control: ui.Switch{
-						Checked: func() bool { return app.DaemonConfig.Get().AutoArchiveMerge },
-						OnChange: func(v bool) {
-							cl := app.Client()
-							if cl == nil {
-								return
-							}
-							cfg := app.DaemonConfig.GetUntracked()
-							cfg.AutoArchiveMerge = v
-							go func() {
-								ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-								defer cancel()
-								if saved, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
-									app.Scope.Post(func() { app.DaemonConfig.Set(saved) })
-								}
-							}()
-						},
-					},
-				},
-				ui.FormRow{
 					TitleFunc:  func() string { return locales.SettingsTerminalHooks(cx) },
 					DetailFunc: func() string { return locales.SettingsTerminalHooksDetail(cx) },
 					Control: ui.Switch{
@@ -276,6 +254,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 		},
+		settingsWorkspaceCleanup(cx, app),
 		ui.FormSection{
 			TitleFunc: func() string { return locales.SettingsUpdatesTitle(cx) },
 			Children: []core.Node{

@@ -70,6 +70,20 @@ var Parameters = map[string][]string{
 	"QuestionAttachmentLimit":        {"count"},
 	"WorkspaceNestedUnder":           {"title"},
 	"WorkspaceCreatedByNamedAgent":   {"agent"},
+	"CleanupScanning":                {"done", "total"},
+	"CleanupSelected":                {"count"},
+	"CleanupSelectRow":               {"title"},
+	"CleanupActiveDaysAgo":           {"days"},
+	"CleanupPRMerged":                {"number"},
+	"CleanupPROpen":                  {"number"},
+	"CleanupPRClosed":                {"number"},
+	"CleanupKeepWaiting":             {"days"},
+	"CleanupFailed":                  {"error_"},
+	"CleanupKeptOnRun":               {"reason"},
+	"CleanupRunSummary":              {"removed", "archived", "kept", "failed"},
+	"CleanupRunFreed":                {"size"},
+	"CleanupReviewBranches":          {"count"},
+	"CleanupDeleteBranches":          {"count"},
 	"AccessInviteExpires":            {"time_"},
 	"AccessMCPDays":                  {"days"},
 	"AccessMCPExpires":               {"date"},
@@ -103,6 +117,7 @@ var Parameters = map[string][]string{
 	"FileSaveConflict":               {"path"},
 	"ExplorerDuplicated":             {"path"},
 	"TerminalFindCount":              {"selected", "total"},
+	"SettingsCleanupInactiveDays":    {"days"},
 	"SchedulesTriggerWebhook":        {"sender"},
 	"SchedulesTriggerPR":             {"pr"},
 	"SchedulesRunsProgress":          {"progress"},
@@ -224,6 +239,20 @@ type Translation struct {
 	QuestionAttachmentLimit        func(count string) string
 	WorkspaceNestedUnder           func(title string) string
 	WorkspaceCreatedByNamedAgent   func(agent string) string
+	CleanupScanning                func(done string, total string) string
+	CleanupSelected                func(count int) string
+	CleanupSelectRow               func(title string) string
+	CleanupActiveDaysAgo           func(days int) string
+	CleanupPRMerged                func(number string) string
+	CleanupPROpen                  func(number string) string
+	CleanupPRClosed                func(number string) string
+	CleanupKeepWaiting             func(days int) string
+	CleanupFailed                  func(error_ string) string
+	CleanupKeptOnRun               func(reason string) string
+	CleanupRunSummary              func(removed int, archived int, kept int, failed int) string
+	CleanupRunFreed                func(size string) string
+	CleanupReviewBranches          func(count int) string
+	CleanupDeleteBranches          func(count int) string
 	AccessInviteExpires            func(time_ string) string
 	AccessMCPDays                  func(days string) string
 	AccessMCPExpires               func(date string) string
@@ -257,6 +286,7 @@ type Translation struct {
 	FileSaveConflict               func(path string) string
 	ExplorerDuplicated             func(path string) string
 	TerminalFindCount              func(selected string, total string) string
+	SettingsCleanupInactiveDays    func(days int) string
 	SchedulesTriggerWebhook        func(sender string) string
 	SchedulesTriggerPR             func(pr string) string
 	SchedulesRunsProgress          func(progress string) string
@@ -516,6 +546,10 @@ const (
 	textProjectsName
 	textProjectsWorktreeSetup
 	textProjectsSharedPaths
+	textProjectsCleanup
+	textProjectsCleanupInherit
+	textProjectsCleanupOff
+	textProjectsCleanupCustom
 	textProjectsRemove
 	textSchedulesTitle
 	textSchedulesEmpty
@@ -777,6 +811,7 @@ const (
 	textFleetSubtitle
 	textFleetViewLanes
 	textFleetViewKanban
+	textFleetViewCleanup
 	textFleetLaunchArena
 	textFleetKpiRunning
 	textFleetKpiAttention
@@ -786,6 +821,56 @@ const (
 	textFleetArenaGroups
 	textFleetAdoptWinner
 	textFleetOpenLane
+	textCleanupFacetMerged
+	textCleanupFacetInactive
+	textCleanupFacetDirty
+	textCleanupFacetLarge
+	textCleanupSortVerdict
+	textCleanupSortSize
+	textCleanupSortActivity
+	textCleanupSortName
+	textCleanupScan
+	textCleanupRunRules
+	textCleanupSelectAll
+	textCleanupColWorkspace
+	textCleanupColVerdict
+	textCleanupColActivity
+	textCleanupColSize
+	textCleanupColReclaimable
+	textCleanupColGit
+	textCleanupColReason
+	textCleanupEmpty
+	textCleanupArchived
+	textCleanupActionDelete
+	textCleanupActionArchive
+	textCleanupActionKeep
+	textCleanupActiveToday
+	textCleanupGitClean
+	textCleanupReasonMerged
+	textCleanupReasonInactive
+	textCleanupReasonScheduleRun
+	textCleanupReasonArenaLane
+	textCleanupReasonManual
+	textCleanupKeepNotRemovable
+	textCleanupKeepProjectOff
+	textCleanupKeepRulesOff
+	textCleanupKeepPinned
+	textCleanupKeepNoRule
+	textCleanupKeepRecentlyActive
+	textCleanupKeepAgentRunning
+	textCleanupKeepTerminalRunning
+	textCleanupKeepSetupRunning
+	textCleanupKeepScheduleRunning
+	textCleanupKeepSharedWorktree
+	textCleanupKeepOpenPR
+	textCleanupKeepUnpushed
+	textCleanupKeepLocalFiles
+	textCleanupKeepGitUnknown
+	textCleanupKeepAlreadyArchived
+	textCleanupKeepWorkspaceMissing
+	textCleanupRetry
+	textCleanupKeptBranchesTitle
+	textCleanupKeptBranchesDesc
 	textBoardTodo
 	textBoardInProgress
 	textBoardInReview
@@ -1194,6 +1279,20 @@ const (
 	textNewWsLaunchTerminal
 	textSettingsTerminalHooks
 	textSettingsTerminalHooksDetail
+	textSettingsCleanupTitle
+	textSettingsCleanupMerged
+	textSettingsCleanupMergedDetail
+	textSettingsCleanupInactive
+	textSettingsCleanupInactiveOff
+	textSettingsCleanupInactiveAction
+	textSettingsCleanupActionArchive
+	textSettingsCleanupActionDelete
+	textSettingsCleanupScheduleRuns
+	textSettingsCleanupArenaLanes
+	textSettingsCleanupKeepWhen
+	textSettingsCleanupKeepAnyLocal
+	textSettingsCleanupKeepUnpushed
+	textSettingsCleanupKeepUncommitted
 	textSchedulesEdit
 	textSchedulesRequired
 	textSchedulesCadence
@@ -1735,6 +1834,10 @@ var keyOfText = [numTexts]string{
 	"projectsName",
 	"projectsWorktreeSetup",
 	"projectsSharedPaths",
+	"projectsCleanup",
+	"projectsCleanupInherit",
+	"projectsCleanupOff",
+	"projectsCleanupCustom",
 	"projectsRemove",
 	"schedulesTitle",
 	"schedulesEmpty",
@@ -1996,6 +2099,7 @@ var keyOfText = [numTexts]string{
 	"fleetSubtitle",
 	"fleetViewLanes",
 	"fleetViewKanban",
+	"fleetViewCleanup",
 	"fleetLaunchArena",
 	"fleetKpiRunning",
 	"fleetKpiAttention",
@@ -2005,6 +2109,56 @@ var keyOfText = [numTexts]string{
 	"fleetArenaGroups",
 	"fleetAdoptWinner",
 	"fleetOpenLane",
+	"cleanupFacetMerged",
+	"cleanupFacetInactive",
+	"cleanupFacetDirty",
+	"cleanupFacetLarge",
+	"cleanupSortVerdict",
+	"cleanupSortSize",
+	"cleanupSortActivity",
+	"cleanupSortName",
+	"cleanupScan",
+	"cleanupRunRules",
+	"cleanupSelectAll",
+	"cleanupColWorkspace",
+	"cleanupColVerdict",
+	"cleanupColActivity",
+	"cleanupColSize",
+	"cleanupColReclaimable",
+	"cleanupColGit",
+	"cleanupColReason",
+	"cleanupEmpty",
+	"cleanupArchived",
+	"cleanupActionDelete",
+	"cleanupActionArchive",
+	"cleanupActionKeep",
+	"cleanupActiveToday",
+	"cleanupGitClean",
+	"cleanupReasonMerged",
+	"cleanupReasonInactive",
+	"cleanupReasonScheduleRun",
+	"cleanupReasonArenaLane",
+	"cleanupReasonManual",
+	"cleanupKeepNotRemovable",
+	"cleanupKeepProjectOff",
+	"cleanupKeepRulesOff",
+	"cleanupKeepPinned",
+	"cleanupKeepNoRule",
+	"cleanupKeepRecentlyActive",
+	"cleanupKeepAgentRunning",
+	"cleanupKeepTerminalRunning",
+	"cleanupKeepSetupRunning",
+	"cleanupKeepScheduleRunning",
+	"cleanupKeepSharedWorktree",
+	"cleanupKeepOpenPR",
+	"cleanupKeepUnpushed",
+	"cleanupKeepLocalFiles",
+	"cleanupKeepGitUnknown",
+	"cleanupKeepAlreadyArchived",
+	"cleanupKeepWorkspaceMissing",
+	"cleanupRetry",
+	"cleanupKeptBranchesTitle",
+	"cleanupKeptBranchesDesc",
 	"boardTodo",
 	"boardInProgress",
 	"boardInReview",
@@ -2413,6 +2567,20 @@ var keyOfText = [numTexts]string{
 	"newWsLaunchTerminal",
 	"settingsTerminalHooks",
 	"settingsTerminalHooksDetail",
+	"settingsCleanupTitle",
+	"settingsCleanupMerged",
+	"settingsCleanupMergedDetail",
+	"settingsCleanupInactive",
+	"settingsCleanupInactiveOff",
+	"settingsCleanupInactiveAction",
+	"settingsCleanupActionArchive",
+	"settingsCleanupActionDelete",
+	"settingsCleanupScheduleRuns",
+	"settingsCleanupArenaLanes",
+	"settingsCleanupKeepWhen",
+	"settingsCleanupKeepAnyLocal",
+	"settingsCleanupKeepUnpushed",
+	"settingsCleanupKeepUncommitted",
 	"schedulesEdit",
 	"schedulesRequired",
 	"schedulesCadence",
@@ -2952,6 +3120,10 @@ var textsEn = i18n.NewTexts(""+
 	"Name"+
 	"Worktree setup command"+
 	"Shared directories"+
+	"Workspace cleanup"+
+	"Use global rules"+
+	"Off"+
+	"Custom rules"+
 	"Remove project"+
 	"Schedules"+
 	"No schedules yet"+
@@ -3213,6 +3385,7 @@ var textsEn = i18n.NewTexts(""+
 	"Supervise parallel worktree lanes, review blocked approvals, and adopt winning implementations."+
 	"Active Lanes"+
 	"Kanban Board"+
+	"Cleanup"+
 	"Parallel Arena"+
 	"Running"+
 	"Needs Input"+
@@ -3222,6 +3395,56 @@ var textsEn = i18n.NewTexts(""+
 	"Parallel Worktree Arenas"+
 	"Adopt Winner"+
 	"Open Lane"+
+	"Merged"+
+	"Inactive"+
+	"Local work"+
+	"Large"+
+	"Verdict"+
+	"Size"+
+	"Activity"+
+	"Name"+
+	"Measure disk usage"+
+	"Run rules now"+
+	"Select all"+
+	"Workspace"+
+	"Verdict"+
+	"Last active"+
+	"Size"+
+	"Reclaimable"+
+	"Git"+
+	"Reason"+
+	"No worktrees to clean up"+
+	"Archived"+
+	"Delete"+
+	"Archive"+
+	"Keep"+
+	"Today"+
+	"Clean"+
+	"PR merged"+
+	"Inactive"+
+	"Finished schedule run"+
+	"Finished arena lane"+
+	"Picked by hand"+
+	"Main checkout"+
+	"Cleanup is off for this project"+
+	"No cleanup rule is on"+
+	"Pinned"+
+	"No rule matches"+
+	"Active in the last hour"+
+	"Agent running"+
+	"Terminal running a command"+
+	"Setup running"+
+	"Schedule run in progress"+
+	"Another workspace uses this folder"+
+	"Pull request open"+
+	"Unpushed commits"+
+	"Local files not in the main checkout"+
+	"Git state unknown"+
+	"Already archived"+
+	"Workspace no longer exists"+
+	"Retry"+
+	"Kept branches"+
+	"Git kept these branches because they are not merged. Deleting one discards the commits only it holds."+
 	"Todo"+
 	"In Progress"+
 	"In Review"+
@@ -3630,6 +3853,20 @@ var textsEn = i18n.NewTexts(""+
 	"Blank terminal"+
 	"Terminal agent hooks"+
 	"Status and notifications from Claude Code, Codex and OpenCode running in terminals. Installs hooks in their config files."+
+	"Workspace cleanup"+
+	"Merged pull requests"+
+	"Delete a worktree as soon as its pull request merges"+
+	"Inactive workspaces"+
+	"Off"+
+	"When inactive"+
+	"Archive"+
+	"Delete worktree"+
+	"Finished schedule runs"+
+	"Finished arena lanes"+
+	"Keep worktrees with"+
+	"Any local files"+
+	"Uncommitted or unpushed work"+
+	"Uncommitted changes"+
 	"Edit schedule"+
 	"Name and prompt are required"+
 	"Cadence"+
@@ -4166,6 +4403,10 @@ var textsEn = i18n.NewTexts(""+
 		4,
 		22,
 		18,
+		17,
+		16,
+		3,
+		12,
 		14,
 		9,
 		16,
@@ -4427,6 +4668,7 @@ var textsEn = i18n.NewTexts(""+
 		95,
 		12,
 		12,
+		7,
 		14,
 		7,
 		11,
@@ -4436,6 +4678,56 @@ var textsEn = i18n.NewTexts(""+
 		24,
 		12,
 		9,
+		6,
+		8,
+		10,
+		5,
+		7,
+		4,
+		8,
+		4,
+		18,
+		13,
+		10,
+		9,
+		7,
+		11,
+		4,
+		11,
+		3,
+		6,
+		24,
+		8,
+		6,
+		7,
+		4,
+		5,
+		5,
+		9,
+		8,
+		21,
+		19,
+		14,
+		13,
+		31,
+		21,
+		6,
+		15,
+		23,
+		13,
+		26,
+		13,
+		24,
+		34,
+		17,
+		16,
+		36,
+		17,
+		16,
+		26,
+		5,
+		13,
+		101,
 		4,
 		11,
 		9,
@@ -4844,6 +5136,20 @@ var textsEn = i18n.NewTexts(""+
 		14,
 		20,
 		121,
+		17,
+		20,
+		52,
+		19,
+		3,
+		13,
+		7,
+		15,
+		22,
+		20,
+		19,
+		15,
+		28,
+		19,
 		13,
 		28,
 		7,
@@ -5383,6 +5689,10 @@ var textsJa = i18n.NewTexts(""+
 	"名前"+
 	"Worktree セットアップコマンド"+
 	"共有ディレクトリ"+
+	"ワークスペースのクリーンアップ"+
+	"全体のルールを使用"+
+	"オフ"+
+	"カスタムルール"+
 	"プロジェクトを削除"+
 	"スケジュール"+
 	"スケジュールがありません"+
@@ -5644,6 +5954,7 @@ var textsJa = i18n.NewTexts(""+
 	"並列 Worktree レーンを監督し、承認待ちを解消して最良の実装を採用します。"+
 	"アクティブ一覧"+
 	"カンバンボード"+
+	"クリーンアップ"+
 	"並列アリーナ"+
 	"実行中"+
 	"確認待ち"+
@@ -5653,6 +5964,56 @@ var textsJa = i18n.NewTexts(""+
 	"並列 Worktree アリーナ"+
 	"勝者を採用・マージ"+
 	"レーンを開く"+
+	"マージ済み"+
+	"非アクティブ"+
+	"ローカルの作業"+
+	"大きい"+
+	"判定"+
+	"サイズ"+
+	"アクティビティ"+
+	"名前"+
+	"ディスク使用量を計測"+
+	"今すぐルールを実行"+
+	"すべて選択"+
+	"ワークスペース"+
+	"判定"+
+	"最終アクティビティ"+
+	"サイズ"+
+	"回収可能"+
+	"Git"+
+	"理由"+
+	"クリーンアップできる worktree はありません"+
+	"アーカイブ済み"+
+	"削除"+
+	"アーカイブ"+
+	"保持"+
+	"今日"+
+	"変更なし"+
+	"PR がマージ済み"+
+	"非アクティブ"+
+	"完了したスケジュール実行"+
+	"完了したアリーナのレーン"+
+	"手動で選択"+
+	"メインのチェックアウト"+
+	"このプロジェクトはクリーンアップがオフです"+
+	"クリーンアップのルールがオフです"+
+	"ピン留め済み"+
+	"一致するルールはありません"+
+	"直近 1 時間以内にアクティビティあり"+
+	"エージェントが実行中"+
+	"ターミナルでコマンドを実行中"+
+	"セットアップを実行中"+
+	"スケジュール実行中"+
+	"別のワークスペースがこのフォルダを使用中"+
+	"プルリクエストがオープン"+
+	"未プッシュのコミットあり"+
+	"メインのチェックアウトにないローカルファイルあり"+
+	"Git の状態が不明"+
+	"アーカイブ済み"+
+	"ワークスペースはもう存在しません"+
+	"再試行"+
+	"保持されたブランチ"+
+	"これらのブランチはマージされていないため Git が保持しました。削除すると、そのブランチにしかないコミットは失われます。"+
 	"未着手"+
 	"進行中"+
 	"レビュー中"+
@@ -6061,6 +6422,20 @@ var textsJa = i18n.NewTexts(""+
 	"空のターミナル"+
 	"ターミナルエージェントフック"+
 	"ターミナルで動く Claude Code・Codex・OpenCode の状態と通知を表示します。各設定ファイルにフックをインストールします。"+
+	"ワークスペースのクリーンアップ"+
+	"マージ済みのプルリクエスト"+
+	"プルリクエストがマージされたらすぐに worktree を削除"+
+	"非アクティブなワークスペース"+
+	"オフ"+
+	"非アクティブになったら"+
+	"アーカイブ"+
+	"worktree を削除"+
+	"完了したスケジュール実行"+
+	"完了したアリーナのレーン"+
+	"次を含む worktree を保持"+
+	"すべてのローカルファイル"+
+	"未コミットまたは未プッシュの作業"+
+	"未コミットの変更"+
 	"スケジュールを編集"+
 	"名前とプロンプトは必須です"+
 	"頻度"+
@@ -6597,6 +6972,10 @@ var textsJa = i18n.NewTexts(""+
 		6,
 		39,
 		24,
+		45,
+		27,
+		6,
+		21,
 		27,
 		18,
 		36,
@@ -6858,6 +7237,7 @@ var textsJa = i18n.NewTexts(""+
 		103,
 		21,
 		21,
+		21,
 		18,
 		9,
 		12,
@@ -6867,6 +7247,56 @@ var textsJa = i18n.NewTexts(""+
 		28,
 		27,
 		18,
+		15,
+		18,
+		21,
+		9,
+		6,
+		9,
+		21,
+		6,
+		30,
+		27,
+		15,
+		21,
+		6,
+		27,
+		9,
+		12,
+		3,
+		6,
+		58,
+		21,
+		6,
+		15,
+		6,
+		6,
+		12,
+		21,
+		18,
+		36,
+		36,
+		15,
+		33,
+		63,
+		48,
+		18,
+		39,
+		51,
+		30,
+		42,
+		30,
+		27,
+		60,
+		36,
+		36,
+		72,
+		22,
+		21,
+		48,
+		9,
+		27,
+		173,
 		9,
 		9,
 		15,
@@ -7275,6 +7705,20 @@ var textsJa = i18n.NewTexts(""+
 		21,
 		42,
 		161,
+		45,
+		39,
+		73,
+		42,
+		6,
+		33,
+		15,
+		18,
+		36,
+		36,
+		31,
+		36,
+		48,
+		24,
 		27,
 		39,
 		6,
@@ -7814,6 +8258,10 @@ var textsZhHans = i18n.NewTexts(""+
 	"名称"+
 	"Worktree 初始化命令"+
 	"共享目录"+
+	"工作区清理"+
+	"使用全局规则"+
+	"关闭"+
+	"自定义规则"+
 	"移除项目"+
 	"定时任务"+
 	"暂无定时任务"+
@@ -8075,6 +8523,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"统一监督并行 Worktree 任务、处理待审批阻塞并一键采纳胜出方案。"+
 	"活跃任务流"+
 	"看板视图"+
+	"清理"+
 	"并行竞技场"+
 	"运行中"+
 	"待确认"+
@@ -8084,6 +8533,56 @@ var textsZhHans = i18n.NewTexts(""+
 	"并行 Worktree 对比组"+
 	"采纳胜出分支"+
 	"进入工作区"+
+	"已合并"+
+	"不活跃"+
+	"本地改动"+
+	"占用大"+
+	"结论"+
+	"大小"+
+	"活动"+
+	"名称"+
+	"统计磁盘占用"+
+	"立即执行规则"+
+	"全选"+
+	"工作区"+
+	"结论"+
+	"最近活动"+
+	"大小"+
+	"可回收"+
+	"Git"+
+	"原因"+
+	"没有可清理的 worktree"+
+	"已归档"+
+	"删除"+
+	"归档"+
+	"保留"+
+	"今天"+
+	"无改动"+
+	"PR 已合并"+
+	"长期不活跃"+
+	"已结束的定时任务"+
+	"已结束的竞技场分支"+
+	"手动选择"+
+	"主检出目录"+
+	"此项目已关闭清理"+
+	"未开启任何清理规则"+
+	"已置顶"+
+	"没有匹配的规则"+
+	"最近一小时内有活动"+
+	"智能体运行中"+
+	"终端正在执行命令"+
+	"初始化运行中"+
+	"定时任务进行中"+
+	"另一个工作区正在使用此目录"+
+	"PR 尚未合并"+
+	"有未推送的提交"+
+	"有主检出目录中没有的本地文件"+
+	"Git 状态未知"+
+	"已归档"+
+	"工作区已不存在"+
+	"重试"+
+	"保留的分支"+
+	"Git 保留了这些分支，因为它们尚未合并。删除后，仅存在于该分支上的提交将会丢失。"+
 	"待办"+
 	"进行中"+
 	"待评审"+
@@ -8492,6 +8991,20 @@ var textsZhHans = i18n.NewTexts(""+
 	"空白终端"+
 	"终端智能体钩子"+
 	"显示终端中运行的 Claude Code、Codex 和 OpenCode 的状态并发送通知。会在它们的配置文件中安装钩子。"+
+	"工作区清理"+
+	"已合并的 PR"+
+	"PR 合并后立即删除对应的 worktree"+
+	"不活跃的工作区"+
+	"关闭"+
+	"不活跃时"+
+	"归档"+
+	"删除 worktree"+
+	"已结束的定时任务"+
+	"已结束的竞技场分支"+
+	"保留含有以下内容的 worktree"+
+	"任何本地文件"+
+	"未提交或未推送的改动"+
+	"未提交的改动"+
 	"编辑定时任务"+
 	"名称和提示词为必填项"+
 	"频率"+
@@ -9028,6 +9541,10 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		24,
 		12,
+		15,
+		18,
+		6,
+		15,
 		12,
 		12,
 		18,
@@ -9289,6 +9806,7 @@ var textsZhHans = i18n.NewTexts(""+
 		88,
 		15,
 		12,
+		6,
 		15,
 		9,
 		9,
@@ -9298,6 +9816,56 @@ var textsZhHans = i18n.NewTexts(""+
 		25,
 		18,
 		15,
+		9,
+		9,
+		12,
+		9,
+		6,
+		6,
+		6,
+		6,
+		18,
+		18,
+		6,
+		9,
+		6,
+		12,
+		6,
+		9,
+		3,
+		6,
+		27,
+		9,
+		6,
+		6,
+		6,
+		6,
+		9,
+		12,
+		15,
+		24,
+		27,
+		12,
+		15,
+		24,
+		27,
+		9,
+		21,
+		27,
+		18,
+		24,
+		18,
+		21,
+		39,
+		15,
+		21,
+		42,
+		16,
+		9,
+		21,
+		6,
+		15,
+		115,
 		6,
 		9,
 		9,
@@ -9706,6 +10274,20 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		21,
 		130,
+		15,
+		15,
+		42,
+		21,
+		6,
+		12,
+		6,
+		15,
+		24,
+		27,
+		36,
+		18,
+		30,
+		18,
 		18,
 		30,
 		6,
@@ -10211,6 +10793,48 @@ func Supply(lang string, t Translation) {
 	if t.WorkspaceCreatedByNamedAgent != nil {
 		s.WorkspaceCreatedByNamedAgent = t.WorkspaceCreatedByNamedAgent
 	}
+	if t.CleanupScanning != nil {
+		s.CleanupScanning = t.CleanupScanning
+	}
+	if t.CleanupSelected != nil {
+		s.CleanupSelected = t.CleanupSelected
+	}
+	if t.CleanupSelectRow != nil {
+		s.CleanupSelectRow = t.CleanupSelectRow
+	}
+	if t.CleanupActiveDaysAgo != nil {
+		s.CleanupActiveDaysAgo = t.CleanupActiveDaysAgo
+	}
+	if t.CleanupPRMerged != nil {
+		s.CleanupPRMerged = t.CleanupPRMerged
+	}
+	if t.CleanupPROpen != nil {
+		s.CleanupPROpen = t.CleanupPROpen
+	}
+	if t.CleanupPRClosed != nil {
+		s.CleanupPRClosed = t.CleanupPRClosed
+	}
+	if t.CleanupKeepWaiting != nil {
+		s.CleanupKeepWaiting = t.CleanupKeepWaiting
+	}
+	if t.CleanupFailed != nil {
+		s.CleanupFailed = t.CleanupFailed
+	}
+	if t.CleanupKeptOnRun != nil {
+		s.CleanupKeptOnRun = t.CleanupKeptOnRun
+	}
+	if t.CleanupRunSummary != nil {
+		s.CleanupRunSummary = t.CleanupRunSummary
+	}
+	if t.CleanupRunFreed != nil {
+		s.CleanupRunFreed = t.CleanupRunFreed
+	}
+	if t.CleanupReviewBranches != nil {
+		s.CleanupReviewBranches = t.CleanupReviewBranches
+	}
+	if t.CleanupDeleteBranches != nil {
+		s.CleanupDeleteBranches = t.CleanupDeleteBranches
+	}
 	if t.AccessInviteExpires != nil {
 		s.AccessInviteExpires = t.AccessInviteExpires
 	}
@@ -10309,6 +10933,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.TerminalFindCount != nil {
 		s.TerminalFindCount = t.TerminalFindCount
+	}
+	if t.SettingsCleanupInactiveDays != nil {
+		s.SettingsCleanupInactiveDays = t.SettingsCleanupInactiveDays
 	}
 	if t.SchedulesTriggerWebhook != nil {
 		s.SchedulesTriggerWebhook = t.SchedulesTriggerWebhook
@@ -12296,6 +12923,34 @@ func ProjectsSharedPaths(cx *core.Scope) string { return For(cx).ProjectsSharedP
 
 // ProjectsSharedPaths is the package's ProjectsSharedPaths in the language of msgs.
 func (msgs Messages) ProjectsSharedPaths() string { return msgs.text(textProjectsSharedPaths) }
+
+// ProjectsCleanup says "Workspace cleanup"
+// in the language the app shows under cx.
+func ProjectsCleanup(cx *core.Scope) string { return For(cx).ProjectsCleanup() }
+
+// ProjectsCleanup is the package's ProjectsCleanup in the language of msgs.
+func (msgs Messages) ProjectsCleanup() string { return msgs.text(textProjectsCleanup) }
+
+// ProjectsCleanupInherit says "Use global rules"
+// in the language the app shows under cx.
+func ProjectsCleanupInherit(cx *core.Scope) string { return For(cx).ProjectsCleanupInherit() }
+
+// ProjectsCleanupInherit is the package's ProjectsCleanupInherit in the language of msgs.
+func (msgs Messages) ProjectsCleanupInherit() string { return msgs.text(textProjectsCleanupInherit) }
+
+// ProjectsCleanupOff says "Off"
+// in the language the app shows under cx.
+func ProjectsCleanupOff(cx *core.Scope) string { return For(cx).ProjectsCleanupOff() }
+
+// ProjectsCleanupOff is the package's ProjectsCleanupOff in the language of msgs.
+func (msgs Messages) ProjectsCleanupOff() string { return msgs.text(textProjectsCleanupOff) }
+
+// ProjectsCleanupCustom says "Custom rules"
+// in the language the app shows under cx.
+func ProjectsCleanupCustom(cx *core.Scope) string { return For(cx).ProjectsCleanupCustom() }
+
+// ProjectsCleanupCustom is the package's ProjectsCleanupCustom in the language of msgs.
+func (msgs Messages) ProjectsCleanupCustom() string { return msgs.text(textProjectsCleanupCustom) }
 
 // ProjectsRemove says "Remove project"
 // in the language the app shows under cx.
@@ -14403,6 +15058,13 @@ func FleetViewKanban(cx *core.Scope) string { return For(cx).FleetViewKanban() }
 // FleetViewKanban is the package's FleetViewKanban in the language of msgs.
 func (msgs Messages) FleetViewKanban() string { return msgs.text(textFleetViewKanban) }
 
+// FleetViewCleanup says "Cleanup"
+// in the language the app shows under cx.
+func FleetViewCleanup(cx *core.Scope) string { return For(cx).FleetViewCleanup() }
+
+// FleetViewCleanup is the package's FleetViewCleanup in the language of msgs.
+func (msgs Messages) FleetViewCleanup() string { return msgs.text(textFleetViewCleanup) }
+
 // FleetLaunchArena says "Parallel Arena"
 // in the language the app shows under cx.
 func FleetLaunchArena(cx *core.Scope) string { return For(cx).FleetLaunchArena() }
@@ -14465,6 +15127,896 @@ func FleetOpenLane(cx *core.Scope) string { return For(cx).FleetOpenLane() }
 
 // FleetOpenLane is the package's FleetOpenLane in the language of msgs.
 func (msgs Messages) FleetOpenLane() string { return msgs.text(textFleetOpenLane) }
+
+// CleanupFacetMerged says "Merged"
+// in the language the app shows under cx.
+func CleanupFacetMerged(cx *core.Scope) string { return For(cx).CleanupFacetMerged() }
+
+// CleanupFacetMerged is the package's CleanupFacetMerged in the language of msgs.
+func (msgs Messages) CleanupFacetMerged() string { return msgs.text(textCleanupFacetMerged) }
+
+// CleanupFacetInactive says "Inactive"
+// in the language the app shows under cx.
+func CleanupFacetInactive(cx *core.Scope) string { return For(cx).CleanupFacetInactive() }
+
+// CleanupFacetInactive is the package's CleanupFacetInactive in the language of msgs.
+func (msgs Messages) CleanupFacetInactive() string { return msgs.text(textCleanupFacetInactive) }
+
+// CleanupFacetDirty says "Local work"
+// in the language the app shows under cx.
+func CleanupFacetDirty(cx *core.Scope) string { return For(cx).CleanupFacetDirty() }
+
+// CleanupFacetDirty is the package's CleanupFacetDirty in the language of msgs.
+func (msgs Messages) CleanupFacetDirty() string { return msgs.text(textCleanupFacetDirty) }
+
+// CleanupFacetLarge says "Large"
+// in the language the app shows under cx.
+func CleanupFacetLarge(cx *core.Scope) string { return For(cx).CleanupFacetLarge() }
+
+// CleanupFacetLarge is the package's CleanupFacetLarge in the language of msgs.
+func (msgs Messages) CleanupFacetLarge() string { return msgs.text(textCleanupFacetLarge) }
+
+// CleanupSortVerdict says "Verdict"
+// in the language the app shows under cx.
+func CleanupSortVerdict(cx *core.Scope) string { return For(cx).CleanupSortVerdict() }
+
+// CleanupSortVerdict is the package's CleanupSortVerdict in the language of msgs.
+func (msgs Messages) CleanupSortVerdict() string { return msgs.text(textCleanupSortVerdict) }
+
+// CleanupSortSize says "Size"
+// in the language the app shows under cx.
+func CleanupSortSize(cx *core.Scope) string { return For(cx).CleanupSortSize() }
+
+// CleanupSortSize is the package's CleanupSortSize in the language of msgs.
+func (msgs Messages) CleanupSortSize() string { return msgs.text(textCleanupSortSize) }
+
+// CleanupSortActivity says "Activity"
+// in the language the app shows under cx.
+func CleanupSortActivity(cx *core.Scope) string { return For(cx).CleanupSortActivity() }
+
+// CleanupSortActivity is the package's CleanupSortActivity in the language of msgs.
+func (msgs Messages) CleanupSortActivity() string { return msgs.text(textCleanupSortActivity) }
+
+// CleanupSortName says "Name"
+// in the language the app shows under cx.
+func CleanupSortName(cx *core.Scope) string { return For(cx).CleanupSortName() }
+
+// CleanupSortName is the package's CleanupSortName in the language of msgs.
+func (msgs Messages) CleanupSortName() string { return msgs.text(textCleanupSortName) }
+
+// CleanupScan says "Measure disk usage"
+// in the language the app shows under cx.
+func CleanupScan(cx *core.Scope) string { return For(cx).CleanupScan() }
+
+// CleanupScan is the package's CleanupScan in the language of msgs.
+func (msgs Messages) CleanupScan() string { return msgs.text(textCleanupScan) }
+
+// CleanupScanning says "Measuring {done} of {total}"
+// in the language the app shows under cx.
+func CleanupScanning(cx *core.Scope, done string, total string) string {
+	return For(cx).CleanupScanning(done, total)
+}
+
+// CleanupScanning is the package's CleanupScanning in the language of msgs.
+func (msgs Messages) CleanupScanning(done string, total string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupScanning(done, total))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].CleanupScanning; f != nil {
+			return f(done, total)
+		}
+		switch lang {
+		case "", "en":
+			return "Measuring " + msgs.arg(done) + " of " + msgs.arg(total)
+		case "ja":
+			return "計測中 " + done + "/" + total
+		case "zh-Hans":
+			return "正在统计 " + done + "/" + total
+		}
+	}
+}
+
+// CleanupRunRules says "Run rules now"
+// in the language the app shows under cx.
+func CleanupRunRules(cx *core.Scope) string { return For(cx).CleanupRunRules() }
+
+// CleanupRunRules is the package's CleanupRunRules in the language of msgs.
+func (msgs Messages) CleanupRunRules() string { return msgs.text(textCleanupRunRules) }
+
+// CleanupSelected says "{count, plural, other {Clean up # selected}}"
+// in the language the app shows under cx.
+func CleanupSelected(cx *core.Scope, count int) string { return For(cx).CleanupSelected(count) }
+
+// CleanupSelected is the package's CleanupSelected in the language of msgs.
+func (msgs Messages) CleanupSelected(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupSelected(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].CleanupSelected; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			default:
+				b.WriteString("Clean up ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" selected")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("選択した ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件をクリーンアップ")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("清理所选 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个")
+			}
+			return b.String()
+		}
+	}
+}
+
+// CleanupSelectAll says "Select all"
+// in the language the app shows under cx.
+func CleanupSelectAll(cx *core.Scope) string { return For(cx).CleanupSelectAll() }
+
+// CleanupSelectAll is the package's CleanupSelectAll in the language of msgs.
+func (msgs Messages) CleanupSelectAll() string { return msgs.text(textCleanupSelectAll) }
+
+// CleanupSelectRow says "Select {title}"
+// in the language the app shows under cx.
+func CleanupSelectRow(cx *core.Scope, title string) string { return For(cx).CleanupSelectRow(title) }
+
+// CleanupSelectRow is the package's CleanupSelectRow in the language of msgs.
+func (msgs Messages) CleanupSelectRow(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupSelectRow(title))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].CleanupSelectRow; f != nil {
+			return f(title)
+		}
+		switch lang {
+		case "", "en":
+			return "Select " + msgs.arg(title)
+		case "ja":
+			return title + " を選択"
+		case "zh-Hans":
+			return "选择 " + title
+		}
+	}
+}
+
+// CleanupColWorkspace says "Workspace"
+// in the language the app shows under cx.
+func CleanupColWorkspace(cx *core.Scope) string { return For(cx).CleanupColWorkspace() }
+
+// CleanupColWorkspace is the package's CleanupColWorkspace in the language of msgs.
+func (msgs Messages) CleanupColWorkspace() string { return msgs.text(textCleanupColWorkspace) }
+
+// CleanupColVerdict says "Verdict"
+// in the language the app shows under cx.
+func CleanupColVerdict(cx *core.Scope) string { return For(cx).CleanupColVerdict() }
+
+// CleanupColVerdict is the package's CleanupColVerdict in the language of msgs.
+func (msgs Messages) CleanupColVerdict() string { return msgs.text(textCleanupColVerdict) }
+
+// CleanupColActivity says "Last active"
+// in the language the app shows under cx.
+func CleanupColActivity(cx *core.Scope) string { return For(cx).CleanupColActivity() }
+
+// CleanupColActivity is the package's CleanupColActivity in the language of msgs.
+func (msgs Messages) CleanupColActivity() string { return msgs.text(textCleanupColActivity) }
+
+// CleanupColSize says "Size"
+// in the language the app shows under cx.
+func CleanupColSize(cx *core.Scope) string { return For(cx).CleanupColSize() }
+
+// CleanupColSize is the package's CleanupColSize in the language of msgs.
+func (msgs Messages) CleanupColSize() string { return msgs.text(textCleanupColSize) }
+
+// CleanupColReclaimable says "Reclaimable"
+// in the language the app shows under cx.
+func CleanupColReclaimable(cx *core.Scope) string { return For(cx).CleanupColReclaimable() }
+
+// CleanupColReclaimable is the package's CleanupColReclaimable in the language of msgs.
+func (msgs Messages) CleanupColReclaimable() string { return msgs.text(textCleanupColReclaimable) }
+
+// CleanupColGit says "Git"
+// in the language the app shows under cx.
+func CleanupColGit(cx *core.Scope) string { return For(cx).CleanupColGit() }
+
+// CleanupColGit is the package's CleanupColGit in the language of msgs.
+func (msgs Messages) CleanupColGit() string { return msgs.text(textCleanupColGit) }
+
+// CleanupColReason says "Reason"
+// in the language the app shows under cx.
+func CleanupColReason(cx *core.Scope) string { return For(cx).CleanupColReason() }
+
+// CleanupColReason is the package's CleanupColReason in the language of msgs.
+func (msgs Messages) CleanupColReason() string { return msgs.text(textCleanupColReason) }
+
+// CleanupEmpty says "No worktrees to clean up"
+// in the language the app shows under cx.
+func CleanupEmpty(cx *core.Scope) string { return For(cx).CleanupEmpty() }
+
+// CleanupEmpty is the package's CleanupEmpty in the language of msgs.
+func (msgs Messages) CleanupEmpty() string { return msgs.text(textCleanupEmpty) }
+
+// CleanupArchived says "Archived"
+// in the language the app shows under cx.
+func CleanupArchived(cx *core.Scope) string { return For(cx).CleanupArchived() }
+
+// CleanupArchived is the package's CleanupArchived in the language of msgs.
+func (msgs Messages) CleanupArchived() string { return msgs.text(textCleanupArchived) }
+
+// CleanupActionDelete says "Delete"
+// in the language the app shows under cx.
+func CleanupActionDelete(cx *core.Scope) string { return For(cx).CleanupActionDelete() }
+
+// CleanupActionDelete is the package's CleanupActionDelete in the language of msgs.
+func (msgs Messages) CleanupActionDelete() string { return msgs.text(textCleanupActionDelete) }
+
+// CleanupActionArchive says "Archive"
+// in the language the app shows under cx.
+func CleanupActionArchive(cx *core.Scope) string { return For(cx).CleanupActionArchive() }
+
+// CleanupActionArchive is the package's CleanupActionArchive in the language of msgs.
+func (msgs Messages) CleanupActionArchive() string { return msgs.text(textCleanupActionArchive) }
+
+// CleanupActionKeep says "Keep"
+// in the language the app shows under cx.
+func CleanupActionKeep(cx *core.Scope) string { return For(cx).CleanupActionKeep() }
+
+// CleanupActionKeep is the package's CleanupActionKeep in the language of msgs.
+func (msgs Messages) CleanupActionKeep() string { return msgs.text(textCleanupActionKeep) }
+
+// CleanupActiveToday says "Today"
+// in the language the app shows under cx.
+func CleanupActiveToday(cx *core.Scope) string { return For(cx).CleanupActiveToday() }
+
+// CleanupActiveToday is the package's CleanupActiveToday in the language of msgs.
+func (msgs Messages) CleanupActiveToday() string { return msgs.text(textCleanupActiveToday) }
+
+// CleanupActiveDaysAgo says "{days, plural, one {# day ago} other {# days ago}}"
+// in the language the app shows under cx.
+func CleanupActiveDaysAgo(cx *core.Scope, days int) string { return For(cx).CleanupActiveDaysAgo(days) }
+
+// CleanupActiveDaysAgo is the package's CleanupActiveDaysAgo in the language of msgs.
+func (msgs Messages) CleanupActiveDaysAgo(days int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupActiveDaysAgo(days))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].CleanupActiveDaysAgo; f != nil {
+			return f(days)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(days)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(days))))
+				b.WriteString(" day ago")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(days))))
+				b.WriteString(" days ago")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(days)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(days)))
+				b.WriteString(" 日前")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(days)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(days)))
+				b.WriteString(" 天前")
+			}
+			return b.String()
+		}
+	}
+}
+
+// CleanupGitClean says "Clean"
+// in the language the app shows under cx.
+func CleanupGitClean(cx *core.Scope) string { return For(cx).CleanupGitClean() }
+
+// CleanupGitClean is the package's CleanupGitClean in the language of msgs.
+func (msgs Messages) CleanupGitClean() string { return msgs.text(textCleanupGitClean) }
+
+// CleanupPRMerged says "PR #{number} merged"
+// in the language the app shows under cx.
+func CleanupPRMerged(cx *core.Scope, number string) string { return For(cx).CleanupPRMerged(number) }
+
+// CleanupPRMerged is the package's CleanupPRMerged in the language of msgs.
+func (msgs Messages) CleanupPRMerged(number string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupPRMerged(number))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].CleanupPRMerged; f != nil {
+			return f(number)
+		}
+		switch lang {
+		case "", "en":
+			return "PR #" + msgs.arg(number) + " merged"
+		case "ja":
+			return "PR #" + number + " マージ済み"
+		case "zh-Hans":
+			return "PR #" + number + " 已合并"
+		}
+	}
+}
+
+// CleanupPROpen says "PR #{number} open"
+// in the language the app shows under cx.
+func CleanupPROpen(cx *core.Scope, number string) string { return For(cx).CleanupPROpen(number) }
+
+// CleanupPROpen is the package's CleanupPROpen in the language of msgs.
+func (msgs Messages) CleanupPROpen(number string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupPROpen(number))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].CleanupPROpen; f != nil {
+			return f(number)
+		}
+		switch lang {
+		case "", "en":
+			return "PR #" + msgs.arg(number) + " open"
+		case "ja":
+			return "PR #" + number + " オープン"
+		case "zh-Hans":
+			return "PR #" + number + " 未合并"
+		}
+	}
+}
+
+// CleanupPRClosed says "PR #{number} closed"
+// in the language the app shows under cx.
+func CleanupPRClosed(cx *core.Scope, number string) string { return For(cx).CleanupPRClosed(number) }
+
+// CleanupPRClosed is the package's CleanupPRClosed in the language of msgs.
+func (msgs Messages) CleanupPRClosed(number string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupPRClosed(number))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].CleanupPRClosed; f != nil {
+			return f(number)
+		}
+		switch lang {
+		case "", "en":
+			return "PR #" + msgs.arg(number) + " closed"
+		case "ja":
+			return "PR #" + number + " クローズ"
+		case "zh-Hans":
+			return "PR #" + number + " 已关闭"
+		}
+	}
+}
+
+// CleanupReasonMerged says "PR merged"
+// in the language the app shows under cx.
+func CleanupReasonMerged(cx *core.Scope) string { return For(cx).CleanupReasonMerged() }
+
+// CleanupReasonMerged is the package's CleanupReasonMerged in the language of msgs.
+func (msgs Messages) CleanupReasonMerged() string { return msgs.text(textCleanupReasonMerged) }
+
+// CleanupReasonInactive says "Inactive"
+// in the language the app shows under cx.
+func CleanupReasonInactive(cx *core.Scope) string { return For(cx).CleanupReasonInactive() }
+
+// CleanupReasonInactive is the package's CleanupReasonInactive in the language of msgs.
+func (msgs Messages) CleanupReasonInactive() string { return msgs.text(textCleanupReasonInactive) }
+
+// CleanupReasonScheduleRun says "Finished schedule run"
+// in the language the app shows under cx.
+func CleanupReasonScheduleRun(cx *core.Scope) string { return For(cx).CleanupReasonScheduleRun() }
+
+// CleanupReasonScheduleRun is the package's CleanupReasonScheduleRun in the language of msgs.
+func (msgs Messages) CleanupReasonScheduleRun() string {
+	return msgs.text(textCleanupReasonScheduleRun)
+}
+
+// CleanupReasonArenaLane says "Finished arena lane"
+// in the language the app shows under cx.
+func CleanupReasonArenaLane(cx *core.Scope) string { return For(cx).CleanupReasonArenaLane() }
+
+// CleanupReasonArenaLane is the package's CleanupReasonArenaLane in the language of msgs.
+func (msgs Messages) CleanupReasonArenaLane() string { return msgs.text(textCleanupReasonArenaLane) }
+
+// CleanupReasonManual says "Picked by hand"
+// in the language the app shows under cx.
+func CleanupReasonManual(cx *core.Scope) string { return For(cx).CleanupReasonManual() }
+
+// CleanupReasonManual is the package's CleanupReasonManual in the language of msgs.
+func (msgs Messages) CleanupReasonManual() string { return msgs.text(textCleanupReasonManual) }
+
+// CleanupKeepNotRemovable says "Main checkout"
+// in the language the app shows under cx.
+func CleanupKeepNotRemovable(cx *core.Scope) string { return For(cx).CleanupKeepNotRemovable() }
+
+// CleanupKeepNotRemovable is the package's CleanupKeepNotRemovable in the language of msgs.
+func (msgs Messages) CleanupKeepNotRemovable() string { return msgs.text(textCleanupKeepNotRemovable) }
+
+// CleanupKeepProjectOff says "Cleanup is off for this project"
+// in the language the app shows under cx.
+func CleanupKeepProjectOff(cx *core.Scope) string { return For(cx).CleanupKeepProjectOff() }
+
+// CleanupKeepProjectOff is the package's CleanupKeepProjectOff in the language of msgs.
+func (msgs Messages) CleanupKeepProjectOff() string { return msgs.text(textCleanupKeepProjectOff) }
+
+// CleanupKeepRulesOff says "No cleanup rule is on"
+// in the language the app shows under cx.
+func CleanupKeepRulesOff(cx *core.Scope) string { return For(cx).CleanupKeepRulesOff() }
+
+// CleanupKeepRulesOff is the package's CleanupKeepRulesOff in the language of msgs.
+func (msgs Messages) CleanupKeepRulesOff() string { return msgs.text(textCleanupKeepRulesOff) }
+
+// CleanupKeepPinned says "Pinned"
+// in the language the app shows under cx.
+func CleanupKeepPinned(cx *core.Scope) string { return For(cx).CleanupKeepPinned() }
+
+// CleanupKeepPinned is the package's CleanupKeepPinned in the language of msgs.
+func (msgs Messages) CleanupKeepPinned() string { return msgs.text(textCleanupKeepPinned) }
+
+// CleanupKeepNoRule says "No rule matches"
+// in the language the app shows under cx.
+func CleanupKeepNoRule(cx *core.Scope) string { return For(cx).CleanupKeepNoRule() }
+
+// CleanupKeepNoRule is the package's CleanupKeepNoRule in the language of msgs.
+func (msgs Messages) CleanupKeepNoRule() string { return msgs.text(textCleanupKeepNoRule) }
+
+// CleanupKeepWaiting says "{days, plural, one {Inactive rule in # day} other {Inactive rule in # days}}"
+// in the language the app shows under cx.
+func CleanupKeepWaiting(cx *core.Scope, days int) string { return For(cx).CleanupKeepWaiting(days) }
+
+// CleanupKeepWaiting is the package's CleanupKeepWaiting in the language of msgs.
+func (msgs Messages) CleanupKeepWaiting(days int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupKeepWaiting(days))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].CleanupKeepWaiting; f != nil {
+			return f(days)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(days)) {
+			case i18n.One:
+				b.WriteString("Inactive rule in ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(days))))
+				b.WriteString(" day")
+			default:
+				b.WriteString("Inactive rule in ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(days))))
+				b.WriteString(" days")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(days)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(days)))
+				b.WriteString(" 日後に非アクティブのルールが適用")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(days)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(days)))
+				b.WriteString(" 天后触发不活跃规则")
+			}
+			return b.String()
+		}
+	}
+}
+
+// CleanupKeepRecentlyActive says "Active in the last hour"
+// in the language the app shows under cx.
+func CleanupKeepRecentlyActive(cx *core.Scope) string { return For(cx).CleanupKeepRecentlyActive() }
+
+// CleanupKeepRecentlyActive is the package's CleanupKeepRecentlyActive in the language of msgs.
+func (msgs Messages) CleanupKeepRecentlyActive() string {
+	return msgs.text(textCleanupKeepRecentlyActive)
+}
+
+// CleanupKeepAgentRunning says "Agent running"
+// in the language the app shows under cx.
+func CleanupKeepAgentRunning(cx *core.Scope) string { return For(cx).CleanupKeepAgentRunning() }
+
+// CleanupKeepAgentRunning is the package's CleanupKeepAgentRunning in the language of msgs.
+func (msgs Messages) CleanupKeepAgentRunning() string { return msgs.text(textCleanupKeepAgentRunning) }
+
+// CleanupKeepTerminalRunning says "Terminal running a command"
+// in the language the app shows under cx.
+func CleanupKeepTerminalRunning(cx *core.Scope) string { return For(cx).CleanupKeepTerminalRunning() }
+
+// CleanupKeepTerminalRunning is the package's CleanupKeepTerminalRunning in the language of msgs.
+func (msgs Messages) CleanupKeepTerminalRunning() string {
+	return msgs.text(textCleanupKeepTerminalRunning)
+}
+
+// CleanupKeepSetupRunning says "Setup running"
+// in the language the app shows under cx.
+func CleanupKeepSetupRunning(cx *core.Scope) string { return For(cx).CleanupKeepSetupRunning() }
+
+// CleanupKeepSetupRunning is the package's CleanupKeepSetupRunning in the language of msgs.
+func (msgs Messages) CleanupKeepSetupRunning() string { return msgs.text(textCleanupKeepSetupRunning) }
+
+// CleanupKeepScheduleRunning says "Schedule run in progress"
+// in the language the app shows under cx.
+func CleanupKeepScheduleRunning(cx *core.Scope) string { return For(cx).CleanupKeepScheduleRunning() }
+
+// CleanupKeepScheduleRunning is the package's CleanupKeepScheduleRunning in the language of msgs.
+func (msgs Messages) CleanupKeepScheduleRunning() string {
+	return msgs.text(textCleanupKeepScheduleRunning)
+}
+
+// CleanupKeepSharedWorktree says "Another workspace uses this folder"
+// in the language the app shows under cx.
+func CleanupKeepSharedWorktree(cx *core.Scope) string { return For(cx).CleanupKeepSharedWorktree() }
+
+// CleanupKeepSharedWorktree is the package's CleanupKeepSharedWorktree in the language of msgs.
+func (msgs Messages) CleanupKeepSharedWorktree() string {
+	return msgs.text(textCleanupKeepSharedWorktree)
+}
+
+// CleanupKeepOpenPR says "Pull request open"
+// in the language the app shows under cx.
+func CleanupKeepOpenPR(cx *core.Scope) string { return For(cx).CleanupKeepOpenPR() }
+
+// CleanupKeepOpenPR is the package's CleanupKeepOpenPR in the language of msgs.
+func (msgs Messages) CleanupKeepOpenPR() string { return msgs.text(textCleanupKeepOpenPR) }
+
+// CleanupKeepUnpushed says "Unpushed commits"
+// in the language the app shows under cx.
+func CleanupKeepUnpushed(cx *core.Scope) string { return For(cx).CleanupKeepUnpushed() }
+
+// CleanupKeepUnpushed is the package's CleanupKeepUnpushed in the language of msgs.
+func (msgs Messages) CleanupKeepUnpushed() string { return msgs.text(textCleanupKeepUnpushed) }
+
+// CleanupKeepLocalFiles says "Local files not in the main checkout"
+// in the language the app shows under cx.
+func CleanupKeepLocalFiles(cx *core.Scope) string { return For(cx).CleanupKeepLocalFiles() }
+
+// CleanupKeepLocalFiles is the package's CleanupKeepLocalFiles in the language of msgs.
+func (msgs Messages) CleanupKeepLocalFiles() string { return msgs.text(textCleanupKeepLocalFiles) }
+
+// CleanupKeepGitUnknown says "Git state unknown"
+// in the language the app shows under cx.
+func CleanupKeepGitUnknown(cx *core.Scope) string { return For(cx).CleanupKeepGitUnknown() }
+
+// CleanupKeepGitUnknown is the package's CleanupKeepGitUnknown in the language of msgs.
+func (msgs Messages) CleanupKeepGitUnknown() string { return msgs.text(textCleanupKeepGitUnknown) }
+
+// CleanupKeepAlreadyArchived says "Already archived"
+// in the language the app shows under cx.
+func CleanupKeepAlreadyArchived(cx *core.Scope) string { return For(cx).CleanupKeepAlreadyArchived() }
+
+// CleanupKeepAlreadyArchived is the package's CleanupKeepAlreadyArchived in the language of msgs.
+func (msgs Messages) CleanupKeepAlreadyArchived() string {
+	return msgs.text(textCleanupKeepAlreadyArchived)
+}
+
+// CleanupKeepWorkspaceMissing says "Workspace no longer exists"
+// in the language the app shows under cx.
+func CleanupKeepWorkspaceMissing(cx *core.Scope) string { return For(cx).CleanupKeepWorkspaceMissing() }
+
+// CleanupKeepWorkspaceMissing is the package's CleanupKeepWorkspaceMissing in the language of msgs.
+func (msgs Messages) CleanupKeepWorkspaceMissing() string {
+	return msgs.text(textCleanupKeepWorkspaceMissing)
+}
+
+// CleanupFailed says "Failed: {error}"
+// in the language the app shows under cx.
+func CleanupFailed(cx *core.Scope, error_ string) string { return For(cx).CleanupFailed(error_) }
+
+// CleanupFailed is the package's CleanupFailed in the language of msgs.
+func (msgs Messages) CleanupFailed(error_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupFailed(error_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].CleanupFailed; f != nil {
+			return f(error_)
+		}
+		switch lang {
+		case "", "en":
+			return "Failed: " + msgs.arg(error_)
+		case "ja":
+			return "失敗: " + error_
+		case "zh-Hans":
+			return "失败：" + error_
+		}
+	}
+}
+
+// CleanupKeptOnRun says "Kept: {reason}"
+// in the language the app shows under cx.
+func CleanupKeptOnRun(cx *core.Scope, reason string) string { return For(cx).CleanupKeptOnRun(reason) }
+
+// CleanupKeptOnRun is the package's CleanupKeptOnRun in the language of msgs.
+func (msgs Messages) CleanupKeptOnRun(reason string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupKeptOnRun(reason))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].CleanupKeptOnRun; f != nil {
+			return f(reason)
+		}
+		switch lang {
+		case "", "en":
+			return "Kept: " + msgs.arg(reason)
+		case "ja":
+			return "保持: " + reason
+		case "zh-Hans":
+			return "已保留：" + reason
+		}
+	}
+}
+
+// CleanupRetry says "Retry"
+// in the language the app shows under cx.
+func CleanupRetry(cx *core.Scope) string { return For(cx).CleanupRetry() }
+
+// CleanupRetry is the package's CleanupRetry in the language of msgs.
+func (msgs Messages) CleanupRetry() string { return msgs.text(textCleanupRetry) }
+
+// CleanupRunSummary says "{removed, plural, other {# removed}} · {archived, plural, other {# archived}} · {kept, plural, other {# kept}} · {failed, plural, other {# failed}}"
+// in the language the app shows under cx.
+func CleanupRunSummary(cx *core.Scope, removed int, archived int, kept int, failed int) string {
+	return For(cx).CleanupRunSummary(removed, archived, kept, failed)
+}
+
+// CleanupRunSummary is the package's CleanupRunSummary in the language of msgs.
+func (msgs Messages) CleanupRunSummary(removed int, archived int, kept int, failed int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupRunSummary(removed, archived, kept, failed))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].CleanupRunSummary; f != nil {
+			return f(removed, archived, kept, failed)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(removed)) {
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(removed))))
+				b.WriteString(" removed")
+			}
+			b.WriteString(" · ")
+			switch i18n.Cardinal("en", float64(archived)) {
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(archived))))
+				b.WriteString(" archived")
+			}
+			b.WriteString(" · ")
+			switch i18n.Cardinal("en", float64(kept)) {
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(kept))))
+				b.WriteString(" kept")
+			}
+			b.WriteString(" · ")
+			switch i18n.Cardinal("en", float64(failed)) {
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(failed))))
+				b.WriteString(" failed")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			b.WriteString("削除 ")
+			switch i18n.Cardinal("ja", float64(removed)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(removed)))
+			}
+			b.WriteString(" · アーカイブ ")
+			switch i18n.Cardinal("ja", float64(archived)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(archived)))
+			}
+			b.WriteString(" · 保持 ")
+			switch i18n.Cardinal("ja", float64(kept)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(kept)))
+			}
+			b.WriteString(" · 失敗 ")
+			switch i18n.Cardinal("ja", float64(failed)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(failed)))
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			b.WriteString("已删除 ")
+			switch i18n.Cardinal("zh-Hans", float64(removed)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(removed)))
+			}
+			b.WriteString(" · 已归档 ")
+			switch i18n.Cardinal("zh-Hans", float64(archived)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(archived)))
+			}
+			b.WriteString(" · 已保留 ")
+			switch i18n.Cardinal("zh-Hans", float64(kept)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(kept)))
+			}
+			b.WriteString(" · 失败 ")
+			switch i18n.Cardinal("zh-Hans", float64(failed)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(failed)))
+			}
+			return b.String()
+		}
+	}
+}
+
+// CleanupRunFreed says "Freed {size}"
+// in the language the app shows under cx.
+func CleanupRunFreed(cx *core.Scope, size string) string { return For(cx).CleanupRunFreed(size) }
+
+// CleanupRunFreed is the package's CleanupRunFreed in the language of msgs.
+func (msgs Messages) CleanupRunFreed(size string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupRunFreed(size))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].CleanupRunFreed; f != nil {
+			return f(size)
+		}
+		switch lang {
+		case "", "en":
+			return "Freed " + msgs.arg(size)
+		case "ja":
+			return size + " を解放"
+		case "zh-Hans":
+			return "释放了 " + size
+		}
+	}
+}
+
+// CleanupReviewBranches says "{count, plural, one {Review # kept branch} other {Review # kept branches}}"
+// in the language the app shows under cx.
+func CleanupReviewBranches(cx *core.Scope, count int) string {
+	return For(cx).CleanupReviewBranches(count)
+}
+
+// CleanupReviewBranches is the package's CleanupReviewBranches in the language of msgs.
+func (msgs Messages) CleanupReviewBranches(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupReviewBranches(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].CleanupReviewBranches; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Review ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" kept branch")
+			default:
+				b.WriteString("Review ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" kept branches")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("保持された ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件のブランチを確認")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("查看保留的 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个分支")
+			}
+			return b.String()
+		}
+	}
+}
+
+// CleanupKeptBranchesTitle says "Kept branches"
+// in the language the app shows under cx.
+func CleanupKeptBranchesTitle(cx *core.Scope) string { return For(cx).CleanupKeptBranchesTitle() }
+
+// CleanupKeptBranchesTitle is the package's CleanupKeptBranchesTitle in the language of msgs.
+func (msgs Messages) CleanupKeptBranchesTitle() string {
+	return msgs.text(textCleanupKeptBranchesTitle)
+}
+
+// CleanupKeptBranchesDesc says "Git kept these branches because they are not merged. Deleting one discards the commits only it holds."
+// in the language the app shows under cx.
+func CleanupKeptBranchesDesc(cx *core.Scope) string { return For(cx).CleanupKeptBranchesDesc() }
+
+// CleanupKeptBranchesDesc is the package's CleanupKeptBranchesDesc in the language of msgs.
+func (msgs Messages) CleanupKeptBranchesDesc() string { return msgs.text(textCleanupKeptBranchesDesc) }
+
+// CleanupDeleteBranches says "{count, plural, one {Delete # branch} other {Delete # branches}}"
+// in the language the app shows under cx.
+func CleanupDeleteBranches(cx *core.Scope, count int) string {
+	return For(cx).CleanupDeleteBranches(count)
+}
+
+// CleanupDeleteBranches is the package's CleanupDeleteBranches in the language of msgs.
+func (msgs Messages) CleanupDeleteBranches(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupDeleteBranches(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].CleanupDeleteBranches; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Delete ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" branch")
+			default:
+				b.WriteString("Delete ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" branches")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件のブランチを削除")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("删除 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个分支")
+			}
+			return b.String()
+		}
+	}
+}
 
 // BoardTodo says "Todo"
 // in the language the app shows under cx.
@@ -18443,6 +19995,179 @@ func SettingsTerminalHooksDetail(cx *core.Scope) string { return For(cx).Setting
 // SettingsTerminalHooksDetail is the package's SettingsTerminalHooksDetail in the language of msgs.
 func (msgs Messages) SettingsTerminalHooksDetail() string {
 	return msgs.text(textSettingsTerminalHooksDetail)
+}
+
+// SettingsCleanupTitle says "Workspace cleanup"
+// in the language the app shows under cx.
+func SettingsCleanupTitle(cx *core.Scope) string { return For(cx).SettingsCleanupTitle() }
+
+// SettingsCleanupTitle is the package's SettingsCleanupTitle in the language of msgs.
+func (msgs Messages) SettingsCleanupTitle() string { return msgs.text(textSettingsCleanupTitle) }
+
+// SettingsCleanupMerged says "Merged pull requests"
+// in the language the app shows under cx.
+func SettingsCleanupMerged(cx *core.Scope) string { return For(cx).SettingsCleanupMerged() }
+
+// SettingsCleanupMerged is the package's SettingsCleanupMerged in the language of msgs.
+func (msgs Messages) SettingsCleanupMerged() string { return msgs.text(textSettingsCleanupMerged) }
+
+// SettingsCleanupMergedDetail says "Delete a worktree as soon as its pull request merges"
+// in the language the app shows under cx.
+func SettingsCleanupMergedDetail(cx *core.Scope) string { return For(cx).SettingsCleanupMergedDetail() }
+
+// SettingsCleanupMergedDetail is the package's SettingsCleanupMergedDetail in the language of msgs.
+func (msgs Messages) SettingsCleanupMergedDetail() string {
+	return msgs.text(textSettingsCleanupMergedDetail)
+}
+
+// SettingsCleanupInactive says "Inactive workspaces"
+// in the language the app shows under cx.
+func SettingsCleanupInactive(cx *core.Scope) string { return For(cx).SettingsCleanupInactive() }
+
+// SettingsCleanupInactive is the package's SettingsCleanupInactive in the language of msgs.
+func (msgs Messages) SettingsCleanupInactive() string { return msgs.text(textSettingsCleanupInactive) }
+
+// SettingsCleanupInactiveOff says "Off"
+// in the language the app shows under cx.
+func SettingsCleanupInactiveOff(cx *core.Scope) string { return For(cx).SettingsCleanupInactiveOff() }
+
+// SettingsCleanupInactiveOff is the package's SettingsCleanupInactiveOff in the language of msgs.
+func (msgs Messages) SettingsCleanupInactiveOff() string {
+	return msgs.text(textSettingsCleanupInactiveOff)
+}
+
+// SettingsCleanupInactiveDays says "{days, plural, one {After # day} other {After # days}}"
+// in the language the app shows under cx.
+func SettingsCleanupInactiveDays(cx *core.Scope, days int) string {
+	return For(cx).SettingsCleanupInactiveDays(days)
+}
+
+// SettingsCleanupInactiveDays is the package's SettingsCleanupInactiveDays in the language of msgs.
+func (msgs Messages) SettingsCleanupInactiveDays(days int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsCleanupInactiveDays(days))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SettingsCleanupInactiveDays; f != nil {
+			return f(days)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(days)) {
+			case i18n.One:
+				b.WriteString("After ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(days))))
+				b.WriteString(" day")
+			default:
+				b.WriteString("After ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(days))))
+				b.WriteString(" days")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(days)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(days)))
+				b.WriteString(" 日後")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(days)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(days)))
+				b.WriteString(" 天后")
+			}
+			return b.String()
+		}
+	}
+}
+
+// SettingsCleanupInactiveAction says "When inactive"
+// in the language the app shows under cx.
+func SettingsCleanupInactiveAction(cx *core.Scope) string {
+	return For(cx).SettingsCleanupInactiveAction()
+}
+
+// SettingsCleanupInactiveAction is the package's SettingsCleanupInactiveAction in the language of msgs.
+func (msgs Messages) SettingsCleanupInactiveAction() string {
+	return msgs.text(textSettingsCleanupInactiveAction)
+}
+
+// SettingsCleanupActionArchive says "Archive"
+// in the language the app shows under cx.
+func SettingsCleanupActionArchive(cx *core.Scope) string {
+	return For(cx).SettingsCleanupActionArchive()
+}
+
+// SettingsCleanupActionArchive is the package's SettingsCleanupActionArchive in the language of msgs.
+func (msgs Messages) SettingsCleanupActionArchive() string {
+	return msgs.text(textSettingsCleanupActionArchive)
+}
+
+// SettingsCleanupActionDelete says "Delete worktree"
+// in the language the app shows under cx.
+func SettingsCleanupActionDelete(cx *core.Scope) string { return For(cx).SettingsCleanupActionDelete() }
+
+// SettingsCleanupActionDelete is the package's SettingsCleanupActionDelete in the language of msgs.
+func (msgs Messages) SettingsCleanupActionDelete() string {
+	return msgs.text(textSettingsCleanupActionDelete)
+}
+
+// SettingsCleanupScheduleRuns says "Finished schedule runs"
+// in the language the app shows under cx.
+func SettingsCleanupScheduleRuns(cx *core.Scope) string { return For(cx).SettingsCleanupScheduleRuns() }
+
+// SettingsCleanupScheduleRuns is the package's SettingsCleanupScheduleRuns in the language of msgs.
+func (msgs Messages) SettingsCleanupScheduleRuns() string {
+	return msgs.text(textSettingsCleanupScheduleRuns)
+}
+
+// SettingsCleanupArenaLanes says "Finished arena lanes"
+// in the language the app shows under cx.
+func SettingsCleanupArenaLanes(cx *core.Scope) string { return For(cx).SettingsCleanupArenaLanes() }
+
+// SettingsCleanupArenaLanes is the package's SettingsCleanupArenaLanes in the language of msgs.
+func (msgs Messages) SettingsCleanupArenaLanes() string {
+	return msgs.text(textSettingsCleanupArenaLanes)
+}
+
+// SettingsCleanupKeepWhen says "Keep worktrees with"
+// in the language the app shows under cx.
+func SettingsCleanupKeepWhen(cx *core.Scope) string { return For(cx).SettingsCleanupKeepWhen() }
+
+// SettingsCleanupKeepWhen is the package's SettingsCleanupKeepWhen in the language of msgs.
+func (msgs Messages) SettingsCleanupKeepWhen() string { return msgs.text(textSettingsCleanupKeepWhen) }
+
+// SettingsCleanupKeepAnyLocal says "Any local files"
+// in the language the app shows under cx.
+func SettingsCleanupKeepAnyLocal(cx *core.Scope) string { return For(cx).SettingsCleanupKeepAnyLocal() }
+
+// SettingsCleanupKeepAnyLocal is the package's SettingsCleanupKeepAnyLocal in the language of msgs.
+func (msgs Messages) SettingsCleanupKeepAnyLocal() string {
+	return msgs.text(textSettingsCleanupKeepAnyLocal)
+}
+
+// SettingsCleanupKeepUnpushed says "Uncommitted or unpushed work"
+// in the language the app shows under cx.
+func SettingsCleanupKeepUnpushed(cx *core.Scope) string { return For(cx).SettingsCleanupKeepUnpushed() }
+
+// SettingsCleanupKeepUnpushed is the package's SettingsCleanupKeepUnpushed in the language of msgs.
+func (msgs Messages) SettingsCleanupKeepUnpushed() string {
+	return msgs.text(textSettingsCleanupKeepUnpushed)
+}
+
+// SettingsCleanupKeepUncommitted says "Uncommitted changes"
+// in the language the app shows under cx.
+func SettingsCleanupKeepUncommitted(cx *core.Scope) string {
+	return For(cx).SettingsCleanupKeepUncommitted()
+}
+
+// SettingsCleanupKeepUncommitted is the package's SettingsCleanupKeepUncommitted in the language of msgs.
+func (msgs Messages) SettingsCleanupKeepUncommitted() string {
+	return msgs.text(textSettingsCleanupKeepUncommitted)
 }
 
 // SchedulesEdit says "Edit schedule"

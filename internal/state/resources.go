@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"fmt"
 	"sort"
 	"time"
 
@@ -321,22 +320,7 @@ func (r *ResourcesState) setHostMachines(edit func(map[string]HostMachine)) {
 }
 
 // FormatBytes renders a byte count with binary units, as memory and disk sizes are shown.
-func FormatBytes(n uint64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
-	}
-	div, exp := uint64(unit), 0
-	for v := n / unit; v >= unit && exp < 4; v /= unit {
-		div *= unit
-		exp++
-	}
-	value := float64(n) / float64(div)
-	if value >= 100 {
-		return fmt.Sprintf("%.0f %cB", value, "KMGTP"[exp])
-	}
-	return fmt.Sprintf("%.1f %cB", value, "KMGTP"[exp])
-}
+func FormatBytes(n uint64) string { return protocol.FormatBytes(n) }
 
 // SetHostPressureWarnings turns the active daemon's host pressure sampler on or off through its config.
 func (s *AppState) SetHostPressureWarnings(on bool) {

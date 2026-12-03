@@ -469,6 +469,11 @@ func (d *Daemon) archiveWorkspace(ws protocol.Workspace, removeWorktree, force b
 			return ws, &protocol.AtRiskLocalFilesError{Path: ws.Cwd, Files: files}
 		}
 	}
+	return d.archiveWorkspaceContents(ws, removeWorktree, force)
+}
+
+// archiveWorkspaceContents is archiveWorkspace without the local files check, for workspace cleanup under a keep_when level that lets gitignored files go with the worktree. force still decides whether git removes a worktree with changes.
+func (d *Daemon) archiveWorkspaceContents(ws protocol.Workspace, removeWorktree, force bool) (protocol.Workspace, error) {
 	d.stopWorkspaceSetup(ws.ID)
 	archivedAgents := append([]string(nil), ws.ArchivedAgentIDs...)
 	for _, ag := range d.agents.List(ws.ID, false) {

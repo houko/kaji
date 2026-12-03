@@ -366,6 +366,14 @@ projectsWorktreeSetup:
   message: Worktree セットアップコマンド
 projectsSharedPaths:
   message: 共有ディレクトリ
+projectsCleanup:
+  message: ワークスペースのクリーンアップ
+projectsCleanupInherit:
+  message: 全体のルールを使用
+projectsCleanupOff:
+  message: オフ
+projectsCleanupCustom:
+  message: カスタムルール
 projectsRemove:
   message: プロジェクトを削除
 schedulesTitle:
@@ -904,6 +912,8 @@ fleetViewLanes:
   message: アクティブ一覧
 fleetViewKanban:
   message: カンバンボード
+fleetViewCleanup:
+  message: クリーンアップ
 fleetLaunchArena:
   message: 並列アリーナ
 fleetKpiRunning:
@@ -922,6 +932,134 @@ fleetAdoptWinner:
   message: 勝者を採用・マージ
 fleetOpenLane:
   message: レーンを開く
+cleanupFacetMerged:
+  message: マージ済み
+cleanupFacetInactive:
+  message: 非アクティブ
+cleanupFacetDirty:
+  message: ローカルの作業
+cleanupFacetLarge:
+  message: 大きい
+cleanupSortVerdict:
+  message: 判定
+cleanupSortSize:
+  message: サイズ
+cleanupSortActivity:
+  message: アクティビティ
+cleanupSortName:
+  message: 名前
+cleanupScan:
+  message: ディスク使用量を計測
+cleanupScanning:
+  message: "計測中 {done}/{total}"
+cleanupRunRules:
+  message: 今すぐルールを実行
+cleanupSelected:
+  message: "{count, plural, other {選択した # 件をクリーンアップ}}"
+cleanupSelectAll:
+  message: すべて選択
+cleanupSelectRow:
+  message: "{title} を選択"
+cleanupColWorkspace:
+  message: ワークスペース
+cleanupColVerdict:
+  message: 判定
+cleanupColActivity:
+  message: 最終アクティビティ
+cleanupColSize:
+  message: サイズ
+cleanupColReclaimable:
+  message: 回収可能
+cleanupColGit:
+  message: Git
+cleanupColReason:
+  message: 理由
+cleanupEmpty:
+  message: クリーンアップできる worktree はありません
+cleanupArchived:
+  message: アーカイブ済み
+cleanupActionDelete:
+  message: 削除
+cleanupActionArchive:
+  message: アーカイブ
+cleanupActionKeep:
+  message: 保持
+cleanupActiveToday:
+  message: 今日
+cleanupActiveDaysAgo:
+  message: "{days, plural, other {# 日前}}"
+cleanupGitClean:
+  message: 変更なし
+cleanupPRMerged:
+  message: "PR #{number} マージ済み"
+cleanupPROpen:
+  message: "PR #{number} オープン"
+cleanupPRClosed:
+  message: "PR #{number} クローズ"
+cleanupReasonMerged:
+  message: PR がマージ済み
+cleanupReasonInactive:
+  message: 非アクティブ
+cleanupReasonScheduleRun:
+  message: 完了したスケジュール実行
+cleanupReasonArenaLane:
+  message: 完了したアリーナのレーン
+cleanupReasonManual:
+  message: 手動で選択
+cleanupKeepNotRemovable:
+  message: メインのチェックアウト
+cleanupKeepProjectOff:
+  message: このプロジェクトはクリーンアップがオフです
+cleanupKeepRulesOff:
+  message: クリーンアップのルールがオフです
+cleanupKeepPinned:
+  message: ピン留め済み
+cleanupKeepNoRule:
+  message: 一致するルールはありません
+cleanupKeepWaiting:
+  message: "{days, plural, other {# 日後に非アクティブのルールが適用}}"
+cleanupKeepRecentlyActive:
+  message: 直近 1 時間以内にアクティビティあり
+cleanupKeepAgentRunning:
+  message: エージェントが実行中
+cleanupKeepTerminalRunning:
+  message: ターミナルでコマンドを実行中
+cleanupKeepSetupRunning:
+  message: セットアップを実行中
+cleanupKeepScheduleRunning:
+  message: スケジュール実行中
+cleanupKeepSharedWorktree:
+  message: 別のワークスペースがこのフォルダを使用中
+cleanupKeepOpenPR:
+  message: プルリクエストがオープン
+cleanupKeepUnpushed:
+  message: 未プッシュのコミットあり
+cleanupKeepLocalFiles:
+  message: メインのチェックアウトにないローカルファイルあり
+cleanupKeepGitUnknown:
+  message: Git の状態が不明
+cleanupKeepAlreadyArchived:
+  message: アーカイブ済み
+cleanupKeepWorkspaceMissing:
+  message: ワークスペースはもう存在しません
+cleanupFailed:
+  message: "失敗: {error}"
+cleanupKeptOnRun:
+  message: "保持: {reason}"
+cleanupRetry:
+  message: 再試行
+cleanupRunSummary:
+  message: "削除 {removed, plural, other {#}} · アーカイブ {archived, plural, other {#}} · 保持 {kept, plural, other {#}} · 失敗 {failed, plural, other {#}}"
+cleanupRunFreed:
+  message: "{size} を解放"
+cleanupReviewBranches:
+  message: "{count, plural, other {保持された # 件のブランチを確認}}"
+cleanupKeptBranchesTitle:
+  message: 保持されたブランチ
+cleanupKeptBranchesDesc:
+  message: これらのブランチはマージされていないため Git が保持しました。削除すると、そのブランチにしかないコミットは失われます。
+cleanupDeleteBranches:
+  message: "{count, plural, other {# 件のブランチを削除}}"
 boardTodo:
   message: 未着手
 boardInProgress:
@@ -1804,6 +1942,36 @@ settingsTerminalHooks:
   message: ターミナルエージェントフック
 settingsTerminalHooksDetail:
   message: ターミナルで動く Claude Code・Codex・OpenCode の状態と通知を表示します。各設定ファイルにフックをインストールします。
+settingsCleanupTitle:
+  message: ワークスペースのクリーンアップ
+settingsCleanupMerged:
+  message: マージ済みのプルリクエスト
+settingsCleanupMergedDetail:
+  message: プルリクエストがマージされたらすぐに worktree を削除
+settingsCleanupInactive:
+  message: 非アクティブなワークスペース
+settingsCleanupInactiveOff:
+  message: オフ
+settingsCleanupInactiveDays:
+  message: "{days, plural, other {# 日後}}"
+settingsCleanupInactiveAction:
+  message: 非アクティブになったら
+settingsCleanupActionArchive:
+  message: アーカイブ
+settingsCleanupActionDelete:
+  message: worktree を削除
+settingsCleanupScheduleRuns:
+  message: 完了したスケジュール実行
+settingsCleanupArenaLanes:
+  message: 完了したアリーナのレーン
+settingsCleanupKeepWhen:
+  message: 次を含む worktree を保持
+settingsCleanupKeepAnyLocal:
+  message: すべてのローカルファイル
+settingsCleanupKeepUnpushed:
+  message: 未コミットまたは未プッシュの作業
+settingsCleanupKeepUncommitted:
+  message: 未コミットの変更
 schedulesEdit:
   message: "スケジュールを編集"
 schedulesRequired:

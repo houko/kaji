@@ -239,7 +239,7 @@ func (d *Daemon) autoArchiveIfSafe(cwd string, prURL string) {
 		if ws.Archived || ws.Kind != protocol.WorkspaceKindWorktree || absRoot(ws.Cwd) != root {
 			continue
 		}
-		if ws.AutoArchivedPRURL == pr.URL {
+		if ws.AutoArchivedPRURL == pr.URL || !d.workspaceMergedRuleOn(ws) {
 			continue
 		}
 		ws.AutoArchivedPRURL = pr.URL
@@ -252,7 +252,7 @@ func (d *Daemon) autoArchiveIfSafe(cwd string, prURL string) {
 
 // autoArchivePollRoots lists the checkouts the watcher re-reads every prPollInterval while auto-archive is on: every active worktree workspace plus every checkout with a latched open PR. Worktree checkouts must be polled even before a PR is latched, because their .git is a file, so the watcher sees no ref changes there and a PR opened or merged on the forge would otherwise never be observed.
 func (d *Daemon) autoArchivePollRoots() []string {
-	if !d.cfgMgr.Config().AutoArchiveMerge {
+	if !d.mergedCleanupRuleOn() {
 		return nil
 	}
 	seen := map[string]bool{}

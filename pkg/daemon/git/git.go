@@ -111,6 +111,24 @@ func (s *Service) DefaultBranch(ctx context.Context, cwd string) string {
 
 // Status inspects git status, ahead/behind, diff stats, and optional PR info for cwd.
 func (s *Service) Status(ctx context.Context, cwd string, baseBranch string) protocol.CheckoutStatus {
+	st := s.LocalStatus(ctx, cwd, baseBranch)
+	if !st.IsGitRepo {
+		return st
+	}
+	// Best-effort change request detection through the forge that hosts origin (gh, glab, or tea). When origin is not on a recognized forge, gh still gets a chance to resolve the PR, as it did before forges were resolved per remote.
+	st.Forge = s.ForgeInfo(ctx, cwd)
+	if st.Branch != "" && st.Branch != st.BaseBranch && st.Branch != "(detached)" {
+		if st.Forge != nil {
+			st.PullRequest = s.currentPR(ctx, cwd, st.Forge)
+		} else {
+			st.PullRequest = stampPR(s.lookupGitHubPR(ctx, cwd), "github")
+		}
+	}
+	return st
+}
+
+// LocalStatus is Status without the forge lookup: branch, ahead/behind, working tree counts and diff stats, read from git alone.
+func (s *Service) LocalStatus(ctx context.Context, cwd string, baseBranch string) protocol.CheckoutStatus {
 	st := protocol.CheckoutStatus{
 		Cwd:       cwd,
 		UpdatedAt: time.Now().UTC(),
@@ -175,16 +193,6 @@ func (s *Service) Status(ctx context.Context, cwd string, baseBranch string) pro
 		add, del := parseNumstatTotals(statOut)
 		st.Additions += add
 		st.Deletions += del
-	}
-
-	// Best-effort change request detection through the forge that hosts origin (gh, glab, or tea). When origin is not on a recognized forge, gh still gets a chance to resolve the PR, as it did before forges were resolved per remote.
-	st.Forge = s.ForgeInfo(ctx, cwd)
-	if st.Branch != "" && st.Branch != st.BaseBranch && st.Branch != "(detached)" {
-		if st.Forge != nil {
-			st.PullRequest = s.currentPR(ctx, cwd, st.Forge)
-		} else {
-			st.PullRequest = stampPR(s.lookupGitHubPR(ctx, cwd), "github")
-		}
 	}
 	return st
 }

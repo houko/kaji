@@ -312,6 +312,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := cfg.Schedules.Validate(); err != nil {
 		return err
 	}
+	if err := cfg.WorkspaceCleanup.Validate(); err != nil {
+		return err
+	}
 	return protocol.ValidateKajiToolsModes(cfg)
 }
 
