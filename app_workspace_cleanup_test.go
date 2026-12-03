@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -137,7 +138,8 @@ func TestKajiWorkspaceCleanupVisual(t *testing.T) {
 	}, nsgotest.Size(1360, 860), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
 		"kaji.language": `{"version":0,"value":"en"}`,
 	}))
-	app.WaitFor("id:nav-fleet", 5*time.Second)
+	// The first refresh selects the first workspace; wait for it so it does not pull the view away from Fleet later.
+	app.WaitFor("id:workspace-surface", 30*time.Second)
 	row := func(title string) string { return "id:cleanup-row-" + byTitle[title].ID }
 
 	// 1. The cleanup tab previews every worktree with its verdict and evidence, and fills in sizes as the scan measures them.
@@ -154,7 +156,8 @@ func TestKajiWorkspaceCleanupVisual(t *testing.T) {
 	app.WaitFor("text:Inactive · 1 local file not in the main checkout: .env", 10*time.Second)
 	app.WaitFor("text:Inactive rule in 14 days", 5*time.Second)
 	app.WaitFor("text:Measure disk usage", 20*time.Second)
-	app.WaitFor("text:3.0 MB", 5*time.Second)
+	// Size and reclaimable both read 3.0 MB for the merged worktree, so the text is not unique.
+	app.WaitUntil(5*time.Second, func() bool { return slices.Contains(app.Texts(), "3.0 MB") })
 	app.Settle()
 	app.Screenshot("after-01-cleanup-preview")
 
