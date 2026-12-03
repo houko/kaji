@@ -46,6 +46,8 @@ func For(cx *core.Scope) Messages {
 var Parameters = map[string][]string{
 	"AgentWorkingFor":            {"duration"},
 	"AgentWorkedFor":             {"duration"},
+	"AgentTurnStalled":           {"minutes"},
+	"AgentTurnStalledTools":      {"tools"},
 	"ComposerQueuedCount":        {"count"},
 	"AccessInviteExpires":        {"time_"},
 	"ProviderUpdateAvailable":    {"version"},
@@ -126,6 +128,8 @@ type Translation struct {
 	Texts                      map[string]string
 	AgentWorkingFor            func(duration string) string
 	AgentWorkedFor             func(duration string) string
+	AgentTurnStalled           func(minutes string) string
+	AgentTurnStalledTools      func(tools string) string
 	ComposerQueuedCount        func(count int) string
 	AccessInviteExpires        func(time_ string) string
 	ProviderUpdateAvailable    func(version string) string
@@ -7295,6 +7299,12 @@ func Supply(lang string, t Translation) {
 	if t.AgentWorkedFor != nil {
 		s.AgentWorkedFor = t.AgentWorkedFor
 	}
+	if t.AgentTurnStalled != nil {
+		s.AgentTurnStalled = t.AgentTurnStalled
+	}
+	if t.AgentTurnStalledTools != nil {
+		s.AgentTurnStalledTools = t.AgentTurnStalledTools
+	}
 	if t.ComposerQueuedCount != nil {
 		s.ComposerQueuedCount = t.ComposerQueuedCount
 	}
@@ -8013,6 +8023,62 @@ func (msgs Messages) AgentWorkedFor(duration string) string {
 			return duration + " 完了"
 		case "zh-Hans":
 			return "共耗时 " + duration
+		}
+	}
+}
+
+// AgentTurnStalled says "No progress for {minutes} min — turn stopped"
+// in the language the app shows under cx.
+//
+// Error shown when the stall watchdog stops a running turn that produced no events.
+func AgentTurnStalled(cx *core.Scope, minutes string) string {
+	return For(cx).AgentTurnStalled(minutes)
+}
+
+// AgentTurnStalled is the package's AgentTurnStalled in the language of msgs.
+func (msgs Messages) AgentTurnStalled(minutes string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentTurnStalled(minutes))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentTurnStalled; f != nil {
+			return f(minutes)
+		}
+		switch lang {
+		case "", "en":
+			return "No progress for " + msgs.arg(minutes) + " min — turn stopped"
+		case "ja":
+			return minutes + " 分間進捗がないため、このターンを停止しました"
+		case "zh-Hans":
+			return minutes + " 分钟没有进展，已停止本轮"
+		}
+	}
+}
+
+// AgentTurnStalledTools says "Still running: {tools}"
+// in the language the app shows under cx.
+//
+// Lists the tools that were in flight when a stalled turn was stopped.
+func AgentTurnStalledTools(cx *core.Scope, tools string) string {
+	return For(cx).AgentTurnStalledTools(tools)
+}
+
+// AgentTurnStalledTools is the package's AgentTurnStalledTools in the language of msgs.
+func (msgs Messages) AgentTurnStalledTools(tools string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentTurnStalledTools(tools))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentTurnStalledTools; f != nil {
+			return f(tools)
+		}
+		switch lang {
+		case "", "en":
+			return "Still running: " + msgs.arg(tools)
+		case "ja":
+			return "実行中だったツール：" + tools
+		case "zh-Hans":
+			return "仍在运行：" + tools
 		}
 	}
 }
