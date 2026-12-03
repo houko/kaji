@@ -412,7 +412,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 				Children: []core.Node{
 					core.Scroll{
 						Horizontal: true,
-						// On the desktop a press within 12 points of a horizontal scroll's bottom edge grabs its indicator, which on this 23-point strip is the lower half of every tab once the tabs overflow (NSGo internal/platform/macos/scroll.go onThumbTrack); the strip still scrolls by wheel and trackpad.
+						// On the desktop a press within 12 points of a horizontal scroll's bottom edge grabs its indicator, which on this 23-point strip is the lower half of every tab once the tabs overflow (NSGo internal/platform/macos/scroll.go onThumbTrack, https://github.com/nsgo-dev/nsgo/issues/3089); the strip still scrolls by wheel and trackpad.
 						HideIndicator: true,
 						Style:         core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 						Children: []core.Node{
