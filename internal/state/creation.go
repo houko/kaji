@@ -25,7 +25,7 @@ func (s *AppState) callAcrossReconnect(window time.Duration, fn func(ctx context
 	deadline := time.Now().Add(window)
 	cl := s.WaitClient(5 * time.Second)
 	if cl == nil {
-		return errors.New("Not connected to daemon")
+		return errNotConnected
 	}
 	for {
 		ctx, cancel := context.WithDeadline(context.Background(), deadline)

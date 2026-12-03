@@ -17,6 +17,7 @@ import (
 	"github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/microphone"
+	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/localdaemon"
 	"github.com/yldm/kaji/locales"
@@ -110,6 +111,7 @@ type BootOptions struct {
 	SeedDemo          bool
 	InitialAppearance string // optional override: "light" | "dark"
 	SkipFirstRun      bool   // never open onboarding or the what's-new sheet (tests and secondary windows)
+	CacheViewedFiles  bool   // keep viewed files for offline reading on a desktop build too; phones always do
 }
 
 // AppState is the central reactive state graph for the entire Kaji NSGo app.
@@ -199,6 +201,12 @@ type AppState struct {
 	VoiceRecording      *core.Signal[bool]
 	// Chat holds per-agent composer drafts, create-agent preferences and chat display settings.
 	Chat *ChatUXState
+	// Outbox holds messages written while their host is disconnected (outbox.go).
+	Outbox *OutboxState
+	// Shares holds what other apps shared into Kaji until the share sheet sends or discards it (share_in.go).
+	Shares *ShareInState
+	// ViewedFiles keeps files opened on a phone for reading while the host is unreachable (file_cache.go).
+	ViewedFiles *FileCacheState
 	// GitRecovery hands failed commits, rejected pushes and conflicts to an agent (see git_recovery.go).
 	GitRecovery *GitRecoveryState
 
@@ -513,6 +521,9 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 
 	s.Browser = newBrowserState(s)
 	s.Chat = newChatUXState(cx, s)
+	s.Outbox = newOutboxState(cx, s)
+	s.Shares = newShareInState(cx, s)
+	s.ViewedFiles = newFileCacheState(cx, s, opts.CacheViewedFiles || mobile.IsAvailable(cx))
 	s.DiffReview = newDiffReviewState(cx, s)
 	s.ReviewNotes = newReviewNotesState(cx, s)
 	s.GitRecovery = newGitRecoveryState(cx, s)
@@ -948,6 +959,10 @@ func (s *AppState) refreshAll() {
 					}
 				}
 			})
+			// Messages written while the host was away go out now that the agents and workspaces their files upload into are known.
+			if agErr == nil && wsErr == nil {
+				s.Outbox.Flush()
+			}
 		})
 
 		// Load historical sessions, tunnels/hub/profiles, workflows, and usage asynchronously
@@ -1185,13 +1200,13 @@ func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 	if text == "" {
 		return
 	}
-	if s.Client() == nil {
-		s.NotifyError("Not connected to a daemon")
-		return
-	}
 
 	// Built-in client slash commands
 	if strings.HasPrefix(text, "/") {
+		if s.Client() == nil {
+			s.NotifyError("Not connected to a daemon")
+			return
+		}
 		// Clear first: a client command may switch the composer to another agent's draft.
 		draft := s.ComposerDraft.GetUntracked()
 		s.ComposerDraft.Set("")
@@ -1377,7 +1392,7 @@ func (s *AppState) handleSlashCommand(text string) bool {
 // SendRawPrompt sends text directly to the active agent without slash-command interception.
 func (s *AppState) SendRawPrompt(text string) {
 	text = strings.TrimSpace(text)
-	if text == "" || s.Client() == nil {
+	if text == "" {
 		return
 	}
 	attachments := append([]protocol.AgentAttachment(nil), s.PendingAttachments.GetUntracked()...)

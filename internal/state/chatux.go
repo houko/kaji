@@ -329,13 +329,10 @@ func (s *AppState) RememberComposerSelection() {
 	s.Chat.remember(s.ComposerProvider.GetUntracked(), s.ComposerModel.GetUntracked(), s.ComposerMode.GetUntracked(), s.ComposerThinking.GetUntracked())
 }
 
-// dispatchPrompt sends text with attachments to the selected agent, or creates one with them; how says whether a new agent opens or starts in the background, and whether a running agent is steered (see composer_power.go). A send that fails puts the message back into the composer it came from, or offers to for a background start; restoreText false restores the attachments only, for prompts the app wrote itself.
+// dispatchPrompt sends text with attachments to the selected agent, or creates one with them; how says whether a new agent opens or starts in the background, and whether a running agent is steered (see composer_power.go). A send that fails puts the message back into the composer it came from, or offers to for a background start; restoreText false restores the attachments only, for prompts the app wrote itself. A message written while the host is disconnected, or whose send was cut off by a dropped connection, waits in the host's outbox under the same ID until the host connects again.
 func (s *AppState) dispatchPrompt(text string, attachments []protocol.AgentAttachment, restoreText bool, how sendMode) {
-	if s.Client() == nil {
-		s.NotifyError("Not connected to a daemon")
-		return
-	}
 	key := s.Chat.ActiveDraftKey()
+	host := s.ActiveHostID.GetUntracked()
 	wsID := s.SelectedWorkspaceID.GetUntracked()
 	agentID := s.SelectedAgentID.GetUntracked()
 	provider := s.ComposerProvider.GetUntracked()
@@ -343,8 +340,40 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.AgentAttac
 	mode := s.ComposerMode.GetUntracked()
 	thinking := s.ComposerThinking.GetUntracked()
 	options := s.ComposerOptions.GetUntracked()
+	config := protocol.AgentConfig{
+		Provider:        provider,
+		Model:           model,
+		Mode:            mode,
+		ThinkingOption:  thinking,
+		ProviderOptions: options,
+	}
+	// One ID per message, made before the first attempt, so the outbox resends it as the same message.
+	messageID := newClientMessageID()
+	if agentID == "" {
+		messageID = newIdempotencyKey(protocol.CreationKindAgent)
+	}
+	outboxEntry := func() OutboxEntry {
+		e := OutboxEntry{ID: messageID, AgentID: agentID, Text: text, Attachments: attachments}
+		if agentID == "" {
+			cfg := config
+			e.WorkspaceID, e.Config = wsID, &cfg
+		}
+		return e
+	}
+	if s.Client() == nil {
+		if agentID == "" && wsID == "" {
+			s.NotifyError("Not connected to a daemon")
+			return
+		}
+		s.Outbox.Enqueue(host, outboxEntry())
+		return
+	}
 	fail := func(err error) {
 		s.Scope.Post(func() {
+			if outboxRetryable(err) && how != sendSteer {
+				s.Outbox.Enqueue(host, outboxEntry())
+				return
+			}
 			restored := ""
 			if restoreText {
 				restored = text
@@ -363,17 +392,11 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.AgentAttac
 	go func() {
 		if agentID == "" {
 			createReq := protocol.CreateAgentRequest{
-				WorkspaceID: wsID,
-				Config: protocol.AgentConfig{
-					Provider:        provider,
-					Model:           model,
-					Mode:            mode,
-					ThinkingOption:  thinking,
-					ProviderOptions: options,
-				},
+				WorkspaceID:    wsID,
+				Config:         config,
 				Prompt:         text,
 				Attachments:    attachments,
-				IdempotencyKey: newIdempotencyKey(protocol.CreationKindAgent),
+				IdempotencyKey: messageID,
 			}
 			var ag protocol.AgentSnapshot
 			err := s.callAcrossReconnect(30*time.Second, func(ctx context.Context, cl *client.Client) error {
@@ -404,7 +427,7 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.AgentAttac
 			AgentID:         agentID,
 			Text:            text,
 			Attachments:     attachments,
-			ClientMessageID: newClientMessageID(),
+			ClientMessageID: messageID,
 		}
 		var ag protocol.AgentSnapshot
 		err := s.callAcrossReconnect(30*time.Second, func(ctx context.Context, cl *client.Client) error {
@@ -583,19 +606,25 @@ func (s *AppState) AttachBytes(name, mimeType string, data []byte) {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
 			return
 		}
-		attType := "uploaded_file"
-		if strings.HasPrefix(mimeType, "image/") {
-			attType = "image"
-		}
-		att := protocol.AgentAttachment{Type: attType, Name: name, MimeType: mimeType, Path: relUpload}
-		if strings.HasPrefix(mimeType, "image/") && len(data) <= 512*1024 {
-			att.Data = base64.StdEncoding.EncodeToString(data)
-		}
+		att := attachmentFor(name, mimeType, relUpload, data)
 		s.Scope.Post(func() {
 			// The upload belongs to the composer it was attached in, even if the user switched agents meanwhile.
 			s.Chat.appendAttachment(key, att)
 		})
 	}()
+}
+
+// attachmentFor describes a file uploaded to relUpload as a prompt attachment; a small image also carries its bytes for the chat's preview.
+func attachmentFor(name, mimeType, relUpload string, data []byte) protocol.AgentAttachment {
+	attType := "uploaded_file"
+	if strings.HasPrefix(mimeType, "image/") {
+		attType = "image"
+	}
+	att := protocol.AgentAttachment{Type: attType, Name: name, MimeType: mimeType, Path: relUpload}
+	if strings.HasPrefix(mimeType, "image/") && len(data) <= 512*1024 {
+		att.Data = base64.StdEncoding.EncodeToString(data)
+	}
+	return att
 }
 
 // checkUploadSize reports a file too large to attach.
