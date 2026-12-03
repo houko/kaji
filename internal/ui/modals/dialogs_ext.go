@@ -90,7 +90,10 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 																Children: []core.Node{
 																	core.Text{Content: m.AgentTitle, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)},
 																	ui.Badge{Text: chatSearchKindLabel(cx, m.MatchKind), Variant: ui.BadgeAccent},
-																	ui.Badge{Text: m.Provider},
+																	core.View{
+																		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+																		Children: []core.Node{theme.ProviderMark{Provider: m.Provider, Extends: app.ProviderExtends(m.Provider), Size: 14}, ui.Badge{Text: m.Provider}},
+																	},
 																},
 															},
 															core.Text{

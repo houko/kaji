@@ -316,6 +316,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 												Children: []core.Node{
 													ui.Icon(lucide.GitBranch, 13, colors.Accent),
 													ui.Textf(func() string { return item().Label }, 12.5, ui.Medium, colors.Text),
+													theme.ProviderMark{Provider: item().Provider, Extends: app.ProviderExtends(item().Provider), Size: 14},
 													ui.Badge{Text: item().Provider + " · " + item().Model},
 												},
 											},

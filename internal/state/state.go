@@ -844,8 +844,12 @@ func (s *AppState) scheduleReconnect(host HostEntry, seq uint64, attempt int) {
 	})
 }
 
-// RefreshAll fetches directory, agents, providers, commands, schedules, plugins, and config from the connected daemon.
+// RefreshAll fetches directory, agents, providers, commands, schedules, plugins, and config from the connected daemon. It may be called from any goroutine: connection and action goroutines call it, so the signal reads it starts from run on the graph goroutine through Scope.Post.
 func (s *AppState) RefreshAll() {
+	s.Scope.Post(s.refreshAll)
+}
+
+func (s *AppState) refreshAll() {
 	cl := s.Client()
 	if cl == nil {
 		return
@@ -954,11 +958,13 @@ func (s *AppState) RefreshAll() {
 			sessions, _ := cl.ListProviderSessions(sctx, "")
 			s.Scope.Post(func() { s.Sessions.Set(sessions) })
 		}()
-		s.RefreshTunnelsAndHub()
-		s.RefreshWorkflows()
-		if len(s.UsageSnapshots.GetUntracked()) == 0 {
-			s.RefreshUsage(false)
-		}
+		s.Scope.Post(func() {
+			s.RefreshTunnelsAndHub()
+			s.RefreshWorkflows()
+			if len(s.UsageSnapshots.GetUntracked()) == 0 {
+				s.RefreshUsage(false)
+			}
+		})
 	}()
 }
 
@@ -1106,8 +1112,12 @@ func (s *AppState) LoadTimeline(agentID string) {
 	s.openTimeline(agentID)
 }
 
-// RefreshWorkspaceSurface reloads files, git status, diff, commits, branches, scripts, and terminals for cwd.
+// RefreshWorkspaceSurface reloads files, git status, diff, commits, branches, scripts, and terminals for cwd. It may be called from any goroutine: building the diff request reads signals and memos, so that part runs on the graph goroutine through Scope.Post.
 func (s *AppState) RefreshWorkspaceSurface(wsID, cwd, baseBranch string) {
+	s.Scope.Post(func() { s.refreshWorkspaceSurface(wsID, cwd, baseBranch) })
+}
+
+func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 	cl := s.Client()
 	if cl == nil || cwd == "" {
 		return
@@ -1136,10 +1146,13 @@ func (s *AppState) RefreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 			if stErr == nil {
 				s.setCheckoutStatus(st)
 			}
-			s.DiffFiles.Set(diffResp.Files)
-			s.DiffReview.Error.Set(diffResp.Error)
-			if len(diffResp.Files) > 0 && s.SelectedDiffPath.GetUntracked() == "" {
-				s.SelectedDiffPath.Set(diffResp.Files[0].Path)
+			// A diff fetched for a scope the pane has since left (a turn chip pressed while it ran) must not replace the live subscription's diff of the new scope.
+			if cur, curOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: cwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()}); cur == diffReq && curOK == diffOK {
+				s.DiffFiles.Set(diffResp.Files)
+				s.DiffReview.Error.Set(diffResp.Error)
+				if len(diffResp.Files) > 0 && s.SelectedDiffPath.GetUntracked() == "" {
+					s.SelectedDiffPath.Set(diffResp.Files[0].Path)
+				}
 			}
 			if notesErr == nil {
 				s.ReviewNotes.apply(notes)
