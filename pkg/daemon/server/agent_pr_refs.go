@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/pkg/daemon/agent"
 	"github.com/yldm/kaji/pkg/daemon/git"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -185,10 +184,10 @@ func (rt *changeRequestRuntime) forgetAgentPRRefs(agentID string) {
 	rt.syncPRRefs()
 }
 
-// onAgentAttention scans a turn that finished or failed for change request URLs.
-func (rt *changeRequestRuntime) onAgentAttention(sig agent.AttentionSignal) {
-	if sig.Reason != protocol.AttentionFinished && sig.Reason != protocol.AttentionError {
-		return
+// onAgentStream scans every turn that ends (completed, failed or canceled, sub-agents included) for change request URLs.
+func (rt *changeRequestRuntime) onAgentStream(ev protocol.AgentStreamEvent) {
+	switch ev.Type {
+	case protocol.StreamTurnCompleted, protocol.StreamTurnFailed, protocol.StreamTurnCanceled:
+		go rt.linkAgentPRRefs(ev.AgentID)
 	}
-	go rt.linkAgentPRRefs(sig.Agent.ID)
 }

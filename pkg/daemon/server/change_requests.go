@@ -85,7 +85,7 @@ func (rt *changeRequestRuntime) start() {
 			rt.watches.Archive(agentID)
 			rt.forgetAgentPRRefs(agentID)
 		},
-		OnAttention: rt.onAgentAttention,
+		OnStreamEvent: rt.onAgentStream,
 	})
 	rt.poller.Start()
 	rt.stop = make(chan struct{})
