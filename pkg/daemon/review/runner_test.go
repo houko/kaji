@@ -134,8 +134,8 @@ func newReviewFixture(t *testing.T, autoSend bool) *reviewFixture {
 	return &reviewFixture{runner: runner, st: st, am: am, host: host, ws: ws, target: target}
 }
 
-// waitRun polls the store until the run leaves the running status.
-func (f *reviewFixture) waitRun(t *testing.T, id string) protocol.ReviewRun {
+// waitRun polls the store until the run leaves the running status and meets cond (nil: no more).
+func (f *reviewFixture) waitRun(t *testing.T, id string, cond func(protocol.ReviewRun) bool) protocol.ReviewRun {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
@@ -143,12 +143,13 @@ func (f *reviewFixture) waitRun(t *testing.T, id string) protocol.ReviewRun {
 		if err != nil || !ok {
 			t.Fatalf("run %s: %v", id, err)
 		}
-		if run.Finished() {
+		if run.Finished() && (cond == nil || cond(run)) {
 			return run
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatalf("run %s is still running", id)
+	run, _, _ := f.st.GetReviewRun(id)
+	t.Fatalf("run %s did not settle: %+v", id, run)
 	return protocol.ReviewRun{}
 }
 
@@ -159,6 +160,22 @@ func firstPrompt(t *testing.T, st *store.Store, agentID string) string {
 		t.Fatalf("prompts of %s: %v (%d rows)", agentID, err, len(rows))
 	}
 	return rows[0].Item.Text
+}
+
+// agentMessage returns the text of the newest message another agent sent to agentID, which its timeline keeps as an agent_message row.
+func agentMessage(t *testing.T, st *store.Store, agentID string) string {
+	t.Helper()
+	rows, _, err := st.FetchTimelineTail(agentID, 200, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := len(rows) - 1; i >= 0; i-- {
+		if d := rows[i].Item.Detail; rows[i].Item.ToolName == "agent_message" && d != nil {
+			return d.Output
+		}
+	}
+	t.Fatalf("%s got no message from another agent", agentID)
+	return ""
 }
 
 func TestReviewRunLifecycle(t *testing.T) {
@@ -243,7 +260,7 @@ func TestReviewRunLifecycle(t *testing.T) {
 	if err := f.am.Abort(reviewer.ID); err != nil {
 		t.Fatal(err)
 	}
-	run = f.waitRun(t, run.ID)
+	run = f.waitRun(t, run.ID, nil)
 	if run.Status != protocol.ReviewStatusDone || run.Verdict != protocol.ReviewVerdictChangesRequested || run.Summary != "Total is a stub." || !run.SentAt.IsZero() || run.SendPending {
 		t.Fatalf("done run = %+v", run)
 	}
@@ -253,7 +270,7 @@ func TestReviewRunLifecycle(t *testing.T) {
 	if err != nil || run.SentAt.IsZero() {
 		t.Fatalf("send = %+v, %v", run, err)
 	}
-	msg := firstPrompt(t, f.st, f.target.ID)
+	msg := agentMessage(t, f.st, f.target.ID)
 	if !strings.Contains(msg, "Please address these review findings:") || !strings.Contains(msg, "a.go:3 (error, check general)") || !strings.Contains(msg, "Total ignores its input.") {
 		t.Fatalf("findings message:\n%s", msg)
 	}
@@ -290,7 +307,7 @@ func TestReviewStoppedThenAutoSend(t *testing.T) {
 	if err := f.am.Abort(res.Run.ReviewerAgentID); err != nil {
 		t.Fatal(err)
 	}
-	stopped := f.waitRun(t, res.Run.ID)
+	stopped := f.waitRun(t, res.Run.ID, nil)
 	if stopped.Status != protocol.ReviewStatusStopped || stopped.SendPending || !stopped.SentAt.IsZero() {
 		t.Fatalf("stopped run = %+v", stopped)
 	}
@@ -312,11 +329,11 @@ func TestReviewStoppedThenAutoSend(t *testing.T) {
 	if err := f.am.Abort(res.Run.ReviewerAgentID); err != nil {
 		t.Fatal(err)
 	}
-	done := f.waitRun(t, res.Run.ID)
+	done := f.waitRun(t, res.Run.ID, func(r protocol.ReviewRun) bool { return !r.SentAt.IsZero() })
 	if done.Status != protocol.ReviewStatusDone || done.SentAt.IsZero() || done.SendPending {
 		t.Fatalf("auto-sent run = %+v", done)
 	}
-	msg := firstPrompt(t, f.st, f.target.ID)
+	msg := agentMessage(t, f.st, f.target.ID)
 	if !strings.Contains(msg, "Return the sum of xs.") || strings.Contains(msg, "Unfinished.") {
 		t.Fatalf("auto-sent findings:\n%s", msg)
 	}

@@ -173,8 +173,9 @@ func TestKajiReviewAgentChecksVisualAcceptance(t *testing.T) {
 			return false
 		}
 		for _, r := range page.Rows {
-			if r.Item.Type == protocol.TimelineUserMessage && strings.Contains(r.Item.Text, "Please address these review findings:") {
-				sent = r.Item.Text
+			// A message from another agent is kept as an agent_message row carrying its text.
+			if d := r.Item.Detail; r.Item.ToolName == "agent_message" && d != nil && strings.Contains(d.Output, "Please address these review findings:") {
+				sent = d.Output
 			}
 		}
 		return sent != ""
