@@ -434,6 +434,8 @@ type DaemonConfig struct {
 	HostPressureWarnings bool `json:"hostPressureWarnings" yaml:"host_pressure_warnings"`
 	// Schedules caps concurrent schedule runs and sets their turn stall limit.
 	Schedules SchedulesConfig `json:"schedules" yaml:"schedules"`
+	// UpdateRestartWindow caps how often the desktop app restarts its daemon to update it.
+	UpdateRestartWindow UpdateRestartWindowConfig `json:"updateRestartWindow" yaml:"update_restart_window,omitempty"`
 }
 
 // RemoteInstallConfig locates kaji release binaries for SSH host setup. Both templates expand {version}, {os} and {arch} (Go GOOS/GOARCH names); the checksum file holds the binary's SHA-256 hex digest, optionally followed by a file name.

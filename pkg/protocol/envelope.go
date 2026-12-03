@@ -74,20 +74,24 @@ type ServerFeatures struct {
 	DaemonLifecycle bool `json:"daemonLifecycle,omitempty"`
 	// TerminalsSurviveRestart means terminals run in detached PTY workers that outlive a daemon restart.
 	TerminalsSurviveRestart bool `json:"terminalsSurviveRestart,omitempty"`
+	// UpdateGate advertises daemon.busy.request and daemon.prepare_restart.request, so an updating client can wait for the daemon to be idle.
+	UpdateGate bool `json:"updateGate,omitempty"`
 }
 
 // ServerInfoPayload is sent immediately after accepting a hello handshake.
 type ServerInfoPayload struct {
-	Status       string         `json:"status"` // "server_info"
-	ServerID     string         `json:"serverId"`
-	Hostname     string         `json:"hostname"`
-	Version      string         `json:"version"`
-	OS           string         `json:"os,omitempty"`
-	Arch         string         `json:"arch,omitempty"`
-	HomeDir      string         `json:"homeDir,omitempty"`
-	Generation   int64          `json:"generation"`
-	Features     ServerFeatures `json:"features"`
-	RelayEnabled bool           `json:"relayEnabled,omitempty"`
+	Status   string `json:"status"` // "server_info"
+	ServerID string `json:"serverId"`
+	Hostname string `json:"hostname"`
+	Version  string `json:"version"`
+	// ProtocolVersion is the daemon's wire protocol version; 0 from daemons that predate it, which speak version 1.
+	ProtocolVersion int            `json:"protocolVersion,omitempty"`
+	OS              string         `json:"os,omitempty"`
+	Arch            string         `json:"arch,omitempty"`
+	HomeDir         string         `json:"homeDir,omitempty"`
+	Generation      int64          `json:"generation"`
+	Features        ServerFeatures `json:"features"`
+	RelayEnabled    bool           `json:"relayEnabled,omitempty"`
 	// Access describes the authority granted to this session (a pointer keeps the payload comparable for reactive signals).
 	Access *SessionAccess `json:"access,omitempty"`
 	// IssuedCredential is set once, when the hello redeemed a pairing invitation: the client stores it and sends it as its auth token from then on.

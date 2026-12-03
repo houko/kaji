@@ -204,7 +204,10 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateOrchestration(); err != nil {
 		return err
 	}
-	return s.migrateAgentMoves()
+	if err := s.migrateAgentMoves(); err != nil {
+		return err
+	}
+	return s.migrateRestartHold()
 }
 
 func (s *Store) loadSequences() {

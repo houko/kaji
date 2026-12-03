@@ -84,6 +84,8 @@ type Manager struct {
 	autoResumeDefault func() bool
 	// autoReviewer is the model reviewer of the auto permission mode (see auto_review.go). It is atomic because it is read while a turn waits on a permission.
 	autoReviewer atomic.Pointer[autoreview.Generator]
+	// turnHold keeps new turns from starting while the daemon settles for a restart (see restart_hold.go).
+	turnHold atomic.Bool
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
@@ -408,10 +410,21 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 		la.mu.Unlock()
 		return snap, nil
 	}
+	held := m.turnHold.Load()
+	if held && src != nil && src.Kind == protocol.AgentMessageKindGoal {
+		// The goal turn is not queued as a prompt: the end of the hold continues the goal, and a restart pauses it.
+		m.noteHeld(la.snap.ID)
+		snap := la.snap
+		la.mu.Unlock()
+		return snap, nil
+	}
 	// A message withdraws a move the agent proposed.
 	la.snap.MoveProposal = nil
-	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session.
-	if la.rewinding || la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing {
+	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session; so does one sent while a restart hold is in effect.
+	if held || la.rewinding || la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing {
+		if held {
+			m.noteHeld(la.snap.ID)
+		}
 		la.snap.QueuedMessages = append(la.snap.QueuedMessages, protocol.QueuedMessage{
 			ID:               "q-" + uuid.NewString()[:8],
 			Text:             req.Text,
@@ -926,10 +939,15 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	if switchFrom != "" {
 		switchResumed = m.applyProviderSwitchLocked(la, switchFrom, m.handoffBudgetTokens(la.snap.Provider, la.snap.Model))
 	}
+	// A restart hold leaves the queue waiting for the end of the hold.
+	held := m.turnHold.Load()
+	if held && len(la.snap.QueuedMessages) > 0 {
+		m.noteHeld(la.snap.ID)
+	}
 	switch {
 	case errors.Is(turnErr, context.Canceled):
 		la.snap.Status = protocol.AgentStatusIdle
-		if la.dispatchAfterCancel && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
+		if la.dispatchAfterCancel && !held && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
 			q := la.snap.QueuedMessages[0]
 			la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
 			nextQueued = &q
@@ -947,7 +965,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		la.snap.Status = protocol.AgentStatusIdle
 		la.snap.LastError = ""
 		la.dispatchAfterCancel = false
-		if !la.rewinding && len(la.snap.QueuedMessages) > 0 {
+		if !held && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
 			q := la.snap.QueuedMessages[0]
 			la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
 			nextQueued = &q
