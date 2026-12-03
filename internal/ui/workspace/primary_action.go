@@ -31,7 +31,7 @@ func PrimaryAction(cx *core.Scope, app *state.AppState) core.Node {
 	}, nil)
 	// confirming is the step whose confirmation layer is open, and method the merge method it shows.
 	confirming := core.NewSignal[*state.ShipStep](cx, nil)
-	method := core.NewSignal(cx, app.MergeMethod.GetUntracked())
+	method := core.NewSignal(cx, core.Untracked(cx, app.MergeMethod.Get))
 	outputOpen := core.NewSignal(cx, false)
 	anchor := &core.Ref{}
 	// The layer belongs to the workspace it opened in.
@@ -47,7 +47,7 @@ func PrimaryAction(cx *core.Scope, app *state.AppState) core.Node {
 			return
 		}
 		if step.Confirm {
-			method.Set(app.MergeMethod.GetUntracked())
+			method.Set(core.Untracked(cx, app.MergeMethod.Get))
 			confirming.Set(&step)
 			return
 		}
