@@ -113,6 +113,8 @@ func TestHelperProcess(t *testing.T) {
 		runFakeCodexCLI()
 	case "acp-rich":
 		runFakeRichACPServer()
+	case "acp-large":
+		runFakeLargeACPServer()
 	case "codex-catalog":
 		runFakeCodexCatalogServer()
 	case "codex-app-server":
