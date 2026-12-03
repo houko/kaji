@@ -81,6 +81,7 @@ func DefaultConfig() protocol.DaemonConfig {
 		InjectKajiTools:      true,
 		TurnStallMinutes:     protocol.DefaultTurnStallMinutes,
 		UsageLimitAutoResume: true,
+		AutoCompact:          protocol.AutoCompactConfig{ThresholdPercent: protocol.DefaultAutoCompactThreshold},
 		KeepAwake:            protocol.KeepAwakeAgent,
 		HostPressureWarnings: true,
 		Schedules: protocol.SchedulesConfig{
@@ -316,6 +317,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 		return err
 	}
 	if err := cfg.WorkspaceCleanup.Validate(); err != nil {
+		return err
+	}
+	if err := cfg.AutoCompact.Validate(); err != nil {
 		return err
 	}
 	return protocol.ValidateKajiToolsModes(cfg)

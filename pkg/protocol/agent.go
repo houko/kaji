@@ -110,6 +110,8 @@ type AgentCapabilityFlags struct {
 	SupportsRewindConversation bool `json:"supportsRewindConversation,omitempty"`
 	SupportsRewindFiles        bool `json:"supportsRewindFiles,omitempty"`
 	SupportsRewindBoth         bool `json:"supportsRewindBoth,omitempty"`
+	// SupportsCompaction reports that the provider can compact its own session context (/compact).
+	SupportsCompaction bool `json:"supportsCompaction,omitempty"`
 }
 
 // AgentPersistenceHandle identifies a provider-native session for resume.
@@ -307,6 +309,10 @@ type AgentSnapshot struct {
 	SideChatOf string `json:"sideChatOf,omitempty"`
 	// MoveProposal is a move to another host the agent asked for, waiting on the user's confirmation.
 	MoveProposal *AgentMoveProposal `json:"moveProposal,omitempty"`
+	// AutoCompact overrides the daemon's auto-compact default for this agent; nil follows it.
+	AutoCompact *AutoCompactSetting `json:"autoCompact,omitempty"`
+	// CompactionCount is how many times the agent's provider context was compacted.
+	CompactionCount int `json:"compactionCount,omitempty"`
 }
 
 // ProviderSessionSummary describes a historical provider session available to import/resume.

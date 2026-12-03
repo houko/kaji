@@ -456,6 +456,8 @@ type DaemonConfig struct {
 	ChildAgentDefaultBudget ChildBudget `json:"childAgentDefaultBudget" yaml:"child_agent_default_budget,omitempty"`
 	// UsageLimitAutoResume continues an agent automatically when the account usage limit its turn hit resets; on by default, and each agent's banner can cancel or re-arm it.
 	UsageLimitAutoResume bool `json:"usageLimitAutoResume" yaml:"usage_limit_auto_resume"`
+	// AutoCompact compacts an agent's provider context once a finished turn used its threshold share of the context window; off by default, and each agent can override it.
+	AutoCompact AutoCompactConfig `json:"autoCompact" yaml:"auto_compact,omitempty"`
 	// KeepAwake keeps the daemon's host from idle-sleeping: off, on, or agent (only while agents, schedule runs and workflow runs work; the default). Read it through KeepAwakeMode.
 	KeepAwake KeepAwakeMode `json:"keepAwake,omitempty" yaml:"keep_awake,omitempty"`
 	// RemoteInstall says where SSH host setup downloads kaji for a remote platform this machine's own binary cannot serve.

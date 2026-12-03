@@ -1016,6 +1016,46 @@ contextEstCost:
   message: 推定コスト
 contextCompactNow:
   message: コンテキストを圧縮
+compactionRunning:
+  message: コンテキストを圧縮中…
+compactionDone:
+  message: 圧縮しました
+compactionAuto:
+  message: 自動で圧縮しました
+compactionOverflow:
+  message: コンテキストウィンドウが満杯のため圧縮しました
+compactionTokens:
+  message: "{before} → {after} トークン"
+compactionTokensLeft:
+  message: "残り {after} トークン"
+compactionFailed:
+  message: 圧縮に失敗しました
+compactionCanceled:
+  message: 圧縮をキャンセルしました
+compactionHandoff:
+  message: 会話履歴で新しいセッションを開始しました
+compactUnsupportedTitle:
+  message: このプロバイダーはネイティブの圧縮に対応していません
+compactUnsupportedMessage:
+  message: 代わりに、この会話の履歴を引き継いだ新しいセッションを開始しますか？会話はそのまま残ります。
+compactStartFresh:
+  message: 引き継いで新しく開始
+contextAutoCompactAt:
+  message: "{percent}% で自動圧縮"
+contextAutoCompactOff:
+  message: 自動圧縮はオフ
+contextCompactions:
+  message: "{count, plural, other {# 回圧縮済み}}"
+autoCompactMenu:
+  message: 自動圧縮
+autoCompactDefaultAt:
+  message: "デフォルト（{percent}%）"
+autoCompactDefaultOff:
+  message: デフォルト（オフ）
+autoCompactOff:
+  message: オフ
+autoCompactAt:
+  message: "{percent}% で圧縮"
 diagnosticsTitle:
   message: システム診断
 diagnosticsCopy:
@@ -2658,6 +2698,16 @@ settingsUsageLimitAutoResume:
   message: 使用量上限のリセット後に自動で再開
 settingsUsageLimitAutoResumeDetail:
   message: Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開します
+settingsAutoCompact:
+  message: コンテキストを自動圧縮
+settingsAutoCompactDetail:
+  message: ターン終了時にエージェントのコンテキストウィンドウがしきい値まで埋まったら、続行する前にプロバイダーのネイティブ /compact で圧縮します
+settingsAutoCompactThreshold:
+  message: 自動圧縮のしきい値
+settingsAutoCompactInstructions:
+  message: 自動圧縮の指示
+settingsAutoCompactInstructionsPlaceholder:
+  message: 要約に必ず残す内容
 voiceMute:
   message: ミュート
 voiceUnmute:

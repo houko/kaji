@@ -62,8 +62,8 @@ type liveAgent struct {
 	autoReviewNoticed bool
 	// moving holds prompts off while another host imports the agent (see agent_move.go).
 	moving bool
-	// titleTried is set once this daemon run tried to generate the agent's title after a turn (see titles.go).
-	titleTried bool
+	// compact tracks the prompt resent after a context window overflow (see compaction.go).
+	compact compactionState
 }
 
 // Manager owns the lifecycle state machine, timeline persistence, permission prompts,
@@ -91,8 +91,8 @@ type Manager struct {
 	autoResumeDefault func() bool
 	// autoReviewer is the model reviewer of the auto permission mode (see auto_review.go). It is atomic because it is read while a turn waits on a permission.
 	autoReviewer atomic.Pointer[autoreview.Generator]
-	// titleGen writes agent titles after the first turn and on regenerate (see titles.go).
-	titleGen atomic.Pointer[TitleGenerator]
+	// autoCompactDefault reads the daemon's auto-compact setting (see compaction.go).
+	autoCompactDefault func() protocol.AutoCompactConfig
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
@@ -426,26 +426,9 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 	}
 	// A message withdraws a move the agent proposed.
 	la.snap.MoveProposal = nil
-	held := la.limitHoldLocked(limitCfg)
-	if held != nil && src != nil && src.Kind == protocol.AgentMessageKindGoal {
-		// A goal turn is not queued behind a cost cap or budget; the goal continues once the limit is raised. A cap lowered in settings holds the goal without a turn ending in it, so the stop is recorded here then.
-		stop := holdTurnLocked(la, held, "")
-		if stop == nil {
-			snap := la.snap
-			la.mu.Unlock()
-			return snap, nil
-		}
-		markHeldAttention(&la.snap, time.Now().UTC())
-		saved, _ := m.store.SaveAgent(la.snap)
-		la.snap = saved
-		la.mu.Unlock()
-		m.broadcastUpdate(saved)
-		m.recordLimitRow(la, limitStopItem(*stop))
-		return saved, nil
-	}
-	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session; one sent to an agent held at its cost cap or budget waits until the limit is raised.
-	if la.rewinding || held != nil || la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing {
-		la.snap.QueuedMessages = append(la.snap.QueuedMessages, protocol.QueuedMessage{
+	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session.
+	if la.rewinding || la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing {
+		queued := protocol.QueuedMessage{
 			ID:               "q-" + uuid.NewString()[:8],
 			Text:             req.Text,
 			Attachments:      req.Attachments,
@@ -453,12 +436,14 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 			ClientMessageID:  userMessageID,
 			Source:           src,
 			TurnStallMinutes: req.TurnStallMinutes,
-		})
-		var stop *protocol.TurnLimit
-		if held != nil && !la.rewinding && la.snap.Status != protocol.AgentStatusRunning && la.snap.Status != protocol.AgentStatusInitializing {
-			if stop = holdTurnLocked(la, held, ""); stop != nil {
-				markHeldAttention(&la.snap, time.Now().UTC())
+		}
+		if isCompactionSource(src) {
+			// A compaction runs right after the running turn, ahead of queued prompts, and once however often it is asked for; one already running answers the request.
+			if !strings.HasPrefix(la.snap.ActiveTurnID, compactTurnPrefix) && (len(la.snap.QueuedMessages) == 0 || !isCompactionSource(la.snap.QueuedMessages[0].Source)) {
+				la.snap.QueuedMessages = append([]protocol.QueuedMessage{queued}, la.snap.QueuedMessages...)
 			}
+		} else {
+			la.snap.QueuedMessages = append(la.snap.QueuedMessages, queued)
 		}
 		saved, _ := m.store.SaveAgent(la.snap)
 		la.snap = saved
@@ -470,11 +455,18 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 		return saved, nil
 	}
 
-	if src == nil && la.snap.Title == protocol.DefaultAgentTitle && !la.snap.UserTitled() && strings.TrimSpace(req.Text) != "" {
-		la.snap.Title = protocol.DeriveAgentTitle(req.Text)
+	if isCompactionSource(src) {
+		return m.startCompactionLocked(la, req.Text, src.Event)
+	}
+
+	if src == nil && la.snap.Title == "New agent" && strings.TrimSpace(req.Text) != "" {
+		la.snap.Title = deriveAgentTitle(req.Text)
 	}
 	turnID := "turn-" + uuid.NewString()[:8]
-	budgetNote, waive := la.beginTurnLimitsLocked()
+	if la.compact.resendPending {
+		la.compact.retryTurnID = turnID
+		la.compact.resendPending = false
+	}
 	la.beginTurnUsageLocked()
 	goalRow := la.beginGoalTurnLocked(turnID, src)
 	la.snap.Status = protocol.AgentStatusRunning
@@ -509,6 +501,8 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 		item = usageResumedItem(item)
 	case src != nil && src.Kind == protocol.AgentMessageKindGoal:
 		item = goalTurnItem(item, goalRow)
+	case src != nil && src.Kind == protocol.AgentMessageKindCompactRetry:
+		// The prompt whose turn overflowed the context window is sent again as it was.
 	case src != nil:
 		item = sourcedMessageItem(item, src)
 		prompt = formatAgentMessage(item.ID, src, req.Text)
@@ -658,33 +652,10 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 		la.mu.Unlock()
 	}()
 
-	turnReq := providers.TurnRequest{
-		AgentID:        snap.ID,
-		TurnID:         turnID,
-		Cwd:            snap.Cwd,
-		Prompt:         effectivePrompt,
-		Attachments:    attachments,
-		Model:          snap.Model,
-		Mode:           snap.Mode,
-		ThinkingOption: snap.ThinkingOption,
-		SystemPrompt:   sysPrompt,
-		McpServers:     m.turnMcpServers(snap),
-		Env:            mergeTurnEnv(m.withSecretEnv(snap.WorkspaceID, agentEnv), turnEnv(snap)),
-		Resume:         snap.Persistence,
-		SteerCh:        steerCh,
-		Options:        snap.ProviderOptions,
-		AskPermission: func(pctx context.Context, permReq protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
-			resp, err := m.requestPermission(pctx, la, sink, permReq)
-			return resp.Decision, err
-		},
-		AskPermissionResponse: func(pctx context.Context, permReq protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error) {
-			return m.requestPermission(pctx, la, sink, permReq)
-		},
-		AskQuestion: func(qctx context.Context, qReq protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
-			return m.requestQuestion(qctx, la, qReq)
-		},
-		Background: &agentReporter{m: m, agentID: snap.ID, provider: snap.Provider},
-	}
+	turnReq := m.turnRequest(la, snap, sysPrompt, agentEnv, turnID, sink)
+	turnReq.Prompt = effectivePrompt
+	turnReq.Attachments = attachments
+	turnReq.SteerCh = steerCh
 
 	launch, lerr := m.openLaunch(ctx, la, snap, prov)
 	if lerr != nil {
@@ -708,6 +679,34 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 	if hooks != nil {
 		final, _ := m.Get(snap.ID)
 		hooks.TurnFinished(final, turnID, turnOutcome(turnErrAfterStall(la, turnID, err)))
+	}
+}
+
+// turnRequest builds the provider request of turn turnID from the agent's settings, with permission and question prompts routed through sink; the caller adds the prompt.
+func (m *Manager) turnRequest(la *liveAgent, snap protocol.AgentSnapshot, sysPrompt string, agentEnv map[string]string, turnID string, sink *managerSink) providers.TurnRequest {
+	return providers.TurnRequest{
+		AgentID:        snap.ID,
+		TurnID:         turnID,
+		Cwd:            snap.Cwd,
+		Model:          snap.Model,
+		Mode:           snap.Mode,
+		ThinkingOption: snap.ThinkingOption,
+		SystemPrompt:   sysPrompt,
+		McpServers:     m.turnMcpServers(snap),
+		Env:            mergeTurnEnv(m.withSecretEnv(snap.WorkspaceID, agentEnv), turnEnv(snap)),
+		Resume:         snap.Persistence,
+		Options:        snap.ProviderOptions,
+		AskPermission: func(pctx context.Context, permReq protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+			resp, err := m.requestPermission(pctx, la, sink, permReq)
+			return resp.Decision, err
+		},
+		AskPermissionResponse: func(pctx context.Context, permReq protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error) {
+			return m.requestPermission(pctx, la, sink, permReq)
+		},
+		AskQuestion: func(qctx context.Context, qReq protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+			return m.requestQuestion(qctx, la, qReq)
+		},
+		Background: &agentReporter{m: m, agentID: snap.ID, provider: snap.Provider},
 	}
 }
 
@@ -942,7 +941,7 @@ func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) erro
 func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnResult, turnErr error) {
 	var nextQueued *protocol.QueuedMessage
 	limitInputs := m.usageLimitInputs()
-	limitCfg := m.limitConfig()
+	compactIn := m.compactionInputs()
 	// The end checkpoint is taken before the agent reads as idle, so a queued prompt's next turn cannot start in between.
 	m.settleTurnCheckpoint(la, turnID)
 
@@ -978,6 +977,10 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	if switchFrom != "" {
 		switchResumed = m.applyProviderSwitchLocked(la, switchFrom, m.handoffBudgetTokens(la.snap.Provider, la.snap.Model))
 	}
+	if !stalled && turnErr != nil && m.queueOverflowCompactionLocked(la, compactIn, turnID, turnErr) {
+		// The context window overflowed: the queued compaction runs next and the prompt is sent again after it, so the turn settles as handed over rather than failed.
+		turnErr = nil
+	}
 	switch {
 	case errors.Is(turnErr, context.Canceled):
 		la.snap.Status = protocol.AgentStatusIdle
@@ -999,6 +1002,9 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		la.snap.Status = protocol.AgentStatusIdle
 		la.snap.LastError = ""
 		la.dispatchAfterCancel = false
+		if compactIn.autoCompactLocked(la) {
+			la.snap.QueuedMessages = append([]protocol.QueuedMessage{compactionQueued(la.snap.ID, protocol.CompactionAuto, compactIn.def.Instructions)}, la.snap.QueuedMessages...)
+		}
 		if !la.rewinding && len(la.snap.QueuedMessages) > 0 {
 			q := la.snap.QueuedMessages[0]
 			la.snap.QueuedMessages = la.snap.QueuedMessages[1:]

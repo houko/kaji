@@ -257,6 +257,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		settingsWorkspaceCleanup(cx, app),
+		settingsAutoCompact(cx, app),
 		ui.FormSection{
 			TitleFunc: func() string { return locales.SettingsUpdatesTitle(cx) },
 			Children: []core.Node{

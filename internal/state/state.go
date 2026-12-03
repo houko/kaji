@@ -351,8 +351,8 @@ type AppState struct {
 	// Continue on host sheet: moving or copying an idle agent to a connected host
 	AgentMove *AgentMoveState
 
-	// Regenerate title on agents and workspaces
-	Titles *TitlesState
+	// Native context compaction: the fresh-start offer for providers that cannot compact
+	Compaction *CompactionState
 
 	// Per-agent timelines & live PTY sessions
 	mu             sync.Mutex
@@ -569,7 +569,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Resources = newResourcesState(cx, s)
 	s.Cleanup = newWorkspaceCleanupState(cx, s)
 	s.AgentMove = newAgentMoveState(cx, s)
-	s.Titles = newTitlesState(cx, s)
+	s.Compaction = newCompactionState(cx)
 
 	cx.Cleanup(func() {
 		s.shutdown()
@@ -1309,8 +1309,8 @@ func (s *AppState) handleSlashCommand(text string) bool {
 		s.NotifyInfo("Started fresh conversation")
 		return true
 	case "/compact":
-		if s.SelectedAgentID.GetUntracked() != "" {
-			s.SendRawPrompt("Please summarize our conversation so far into a concise working context checkpoint (decisions made, files modified, open TODOs) so we can continue cleanly.")
+		if agID := s.SelectedAgentID.GetUntracked(); agID != "" {
+			s.CompactAgent(agID, rawArgs)
 			return true
 		}
 	case "/review":

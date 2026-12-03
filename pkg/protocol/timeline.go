@@ -122,6 +122,8 @@ type TimelineItem struct {
 	Goal *TimelineGoal `json:"goal,omitempty"`
 	// AutoReview details a TimelineAutoReview row.
 	AutoReview *AutoReview `json:"autoReview,omitempty"`
+	// Compaction details a TimelineCompaction row.
+	Compaction *CompactionDetail `json:"compaction,omitempty"`
 }
 
 // TurnDiffStat summarizes what one agent turn changed in its checkout, between its start and end checkpoints.
