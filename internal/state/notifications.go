@@ -82,7 +82,7 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 func (s *AppState) showNotification(n core.Notification, done func(shown bool)) {
 	cx := s.Scope
 	prefs := s.NotificationPreferences()
-	sound := s.NotificationSound.GetUntracked()
+	sound := core.Untracked(cx, s.NotificationSound.Get)
 	ownSound := sound && prefs.Sound != protocol.NotificationSoundSystem
 	n.Silent = !sound || ownSound
 	answer := func(shown bool) {
@@ -223,23 +223,36 @@ func (s *AppState) showAttentionActions(ev protocol.AgentAttentionEvent, title s
 	cx := s.Scope
 	id := protocol.AgentNotificationID(ev.AgentID)
 	agentID, req := ev.AgentID, *act
+	decide := func(dec protocol.PermissionDecision) func() {
+		return func() {
+			s.Toasts.Dismiss(id)
+			s.AnswerNotificationPermission(agentID, req, dec)
+		}
+	}
 	s.Toasts.Show(ui.ToastContent{
 		ID:          id,
 		Type:        ui.ToastWarning,
 		Title:       title,
 		Description: ev.Notification.Body,
 		Duration:    -1,
-		Action:      locales.PermissionAllowOnce(cx),
-		OnAction:    func() { s.AnswerNotificationPermission(agentID, req, protocol.PermissionAllowOnce) },
-		Trailing: ui.Button{
-			TestID:   "notify-action-deny",
-			TextFunc: func() string { return locales.PermissionDeny(cx) },
-			Icon:     lucide.X,
-			Variant:  ui.ButtonOutline,
-			Size:     ui.SizeSmall,
-			OnPress: func() {
-				s.Toasts.Dismiss(id)
-				s.AnswerNotificationPermission(agentID, req, protocol.PermissionDeny)
+		Trailing: core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+			Children: []core.Node{
+				ui.Button{
+					TestID:   "notify-action-deny",
+					TextFunc: func() string { return locales.PermissionDeny(cx) },
+					Variant:  ui.ButtonOutline,
+					Size:     ui.SizeSmall,
+					OnPress:  decide(protocol.PermissionDeny),
+				},
+				ui.Button{
+					TestID:   "notify-action-allow",
+					TextFunc: func() string { return locales.PermissionAllowOnce(cx) },
+					Icon:     lucide.Check,
+					Variant:  ui.ButtonPrimary,
+					Size:     ui.SizeSmall,
+					OnPress:  decide(protocol.PermissionAllowOnce),
+				},
 			},
 		},
 		OnPress: func() { s.OpenAgent(agentID) },

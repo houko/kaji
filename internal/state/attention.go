@@ -129,7 +129,7 @@ func (s *AppState) initAttention(cx *core.Scope) {
 	s.presence = newPresenceTracker(deviceType, cx.Env().Lifecycle() != core.LifecycleBackground, time.Now())
 	s.attnClear = &attentionClearer{}
 	s.notifySound = &notificationSound{}
-	s.QuestionDrafts = core.NewSignal(cx, questionDraftMap{})
+	s.QuestionDrafts = core.NewSignalFunc(cx, questionDraftMap{}, nil)
 	s.initNotificationRetirement(cx)
 
 	focusedAgent := func() string {
