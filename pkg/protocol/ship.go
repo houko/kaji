@@ -231,3 +231,12 @@ type WorkspaceRestackResolveRequest struct {
 	RestackID string `json:"restackId"`
 	Action    string `json:"action"`
 }
+
+// ValidateShip checks the project's ship settings: a known mode, and a saved prompt name for a custom one.
+func (p Project) ValidateShip() error {
+	if p.ShipMode == "" && p.ShipPrompt == "" {
+		return nil
+	}
+	_, err := ResolveShipPolicy(nil, &p)
+	return err
+}

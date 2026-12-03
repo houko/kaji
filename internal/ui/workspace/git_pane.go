@@ -334,10 +334,12 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								Size:     ui.SizeSmall,
 								OnPress:  func() { showPRForm.Update(func(v bool) bool { return !v }) },
 							},
+							ops.ship.button(cx),
 						},
 					},
 				},
 			},
+			ops.ship.dialog(cx),
 			// New branch inline form
 			core.Show{
 				When: showNewBranch.Get,

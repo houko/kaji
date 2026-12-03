@@ -135,6 +135,7 @@ func agentSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 				Style: core.Style{Padding: core.Edges{Top: 6, Right: 12, Bottom: 12, Left: 12}, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Gap: 6},
 				Children: []core.Node{
 					goalChip(cx, app, agentID),
+					shipChip(cx, app, agentID),
 					core.View{
 						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(640)},
 						// The composer that last held the keyboard takes the composer shortcuts; see chatPane for why the wrapper follows the focus.

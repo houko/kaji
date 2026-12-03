@@ -33,6 +33,8 @@ type gitOps struct {
 	checkDetails *core.Signal[*protocol.CheckDetails]
 	showTimeline *core.Signal[bool]
 	timeline     *core.Signal[[]protocol.PullRequestTimelineItem]
+	// ship holds the agent-driven Ship and Restack actions (see git_ship.go).
+	ship *shipOps
 }
 
 func newGitOps(cx *core.Scope, app *state.AppState, refresh func(), selection *ui.Selection) *gitOps {
@@ -48,6 +50,7 @@ func newGitOps(cx *core.Scope, app *state.AppState, refresh func(), selection *u
 		checkDetails: core.NewSignal[*protocol.CheckDetails](cx, nil),
 		showTimeline: core.NewSignal(cx, false),
 		timeline:     core.NewSignalFunc(cx, []protocol.PullRequestTimelineItem(nil), nil),
+		ship:         newShipOps(cx, app, refresh),
 	}
 	// Choosing a commit in the graph opens its diff, as Paseo's commit rows open a commit_diff tab.
 	cx.Effect(func() {
@@ -305,7 +308,7 @@ func (g *gitOps) baseBranchSelect(cx *core.Scope) core.Node {
 	}
 }
 
-// mergeMenu is the split of Paseo's git actions: PR merge methods, auto-merge, local merges with the base branch, branch rename and archive after merge.
+// mergeMenu is the split of Paseo's git actions: the agent-driven Ship and Restack, PR merge methods, auto-merge, local merges with the base branch, branch rename and archive after merge.
 func (g *gitOps) mergeMenu(cx *core.Scope) core.Node {
 	noOpenPR := func() bool { return g.openPR() == nil }
 	autoMergeOn := func() bool { pr := g.openPR(); return pr != nil && pr.AutoMerge }
@@ -319,6 +322,9 @@ func (g *gitOps) mergeMenu(cx *core.Scope) core.Node {
 			Size:     ui.SizeSmall,
 		},
 		Children: []core.Node{
+			ui.MenuItem{TestID: "git-ship", Icon: lucide.Rocket, TextFunc: func() string { return locales.GitShip(cx) }, Disabled: g.ship.disabled, OnSelect: func() { g.ship.start(cx) }},
+			ui.MenuItem{TestID: "git-restack", Icon: lucide.Layers, TextFunc: func() string { return locales.GitRestack(cx) }, Disabled: func() bool { return g.ship.disabled() || g.onBaseBranch() }, OnSelect: func() { g.ship.restack(cx) }},
+			ui.MenuSeparator{},
 			ui.MenuItem{TestID: "git-merge-pr-squash", TextFunc: func() string { return locales.GitMergeSquash(cx) }, Disabled: noOpenPR, OnSelect: func() { g.mergePR(cx, protocol.MergeMethodSquash) }},
 			ui.MenuItem{TestID: "git-merge-pr-merge", TextFunc: func() string { return locales.GitMergeCommit(cx) }, Disabled: noOpenPR, OnSelect: func() { g.mergePR(cx, protocol.MergeMethodMerge) }},
 			ui.MenuItem{TestID: "git-merge-pr-rebase", TextFunc: func() string { return locales.GitMergeRebase(cx) }, Disabled: noOpenPR, OnSelect: func() { g.mergePR(cx, protocol.MergeMethodRebase) }},
