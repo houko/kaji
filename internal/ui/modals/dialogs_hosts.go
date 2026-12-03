@@ -341,18 +341,24 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 							return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 						},
 						Children: []core.Node{
-							core.Text{
-								TestID: "agent-move-summary",
-								ContentFunc: func() string {
-									e := est()
-									parts := []string{locales.AgentMoveFiles(cx, e.Files), state.FormatBytes(uint64(max(e.Bytes, 0)))}
-									if e.Commits > 0 {
-										parts = append(parts, locales.AgentMoveCommits(cx, e.Commits))
+							core.Show{
+								// A checkout that could not be read (not a repository) has nothing to count.
+								When: func() bool { e := est(); return e.Files > 0 || e.Bytes > 0 || len(e.Blockers) == 0 },
+								Then: func(cx *core.Scope) core.Node {
+									return core.Text{
+										TestID: "agent-move-summary",
+										ContentFunc: func() string {
+											e := est()
+											parts := []string{locales.AgentMoveFiles(cx, e.Files), state.FormatBytes(uint64(max(e.Bytes, 0)))}
+											if e.Commits > 0 {
+												parts = append(parts, locales.AgentMoveCommits(cx, e.Commits))
+											}
+											return strings.Join(parts, " · ")
+										},
+										Style:     core.Style{FontSize: 13, FontWeight: core.FontWeightMedium},
+										StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
 									}
-									return strings.Join(parts, " · ")
 								},
-								Style:     core.Style{FontSize: 13, FontWeight: core.FontWeightMedium},
-								StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
 							},
 							core.Show{
 								When: func() bool { return est().Branch != "" || est().Project != "" },
@@ -504,12 +510,12 @@ func agentMoveProgress(cx *core.Scope, app *state.AppState, move func() *protoco
 				Value: func() float32 {
 					s := m()
 					if s.Phase == protocol.AgentMoveDone {
-						return 1
+						return 100
 					}
 					if s.TotalBytes <= 0 {
 						return 0
 					}
-					return float32(s.SentBytes) / float32(s.TotalBytes)
+					return 100 * float32(s.SentBytes) / float32(s.TotalBytes)
 				},
 				Indeterminate: func() bool {
 					p := m().Phase
