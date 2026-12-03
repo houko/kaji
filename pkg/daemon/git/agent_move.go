@@ -107,12 +107,12 @@ func (s *Service) BuildMoveSnapshot(ctx context.Context, cwd string, opts MoveSn
 	if err != nil {
 		return snap, err
 	}
-	untrackedPaths := splitNUL(untracked)
+	untrackedPaths := nulPaths(untracked)
 	changed, err := runGit(ctx, top, "diff", "--name-only", "-z", "HEAD")
 	if err != nil {
 		return snap, err
 	}
-	snap.Files = len(splitNUL(changed)) + len(untrackedPaths)
+	snap.Files = len(nulPaths(changed)) + len(untrackedPaths)
 	if snap.Files > opts.MaxFiles {
 		return block(protocol.AgentMoveBlockTooManyFiles, fmt.Sprintf("%d files, limit %d", snap.Files, opts.MaxFiles))
 	}
@@ -199,7 +199,7 @@ func isExitCode(err error, code int) bool {
 	return errors.As(err, &exitErr) && exitErr.ExitCode() == code
 }
 
-func splitNUL(s string) []string {
+func nulPaths(s string) []string {
 	var out []string
 	for _, p := range strings.Split(s, "\x00") {
 		if p != "" {
@@ -308,6 +308,11 @@ func normalizeRemote(raw string) string {
 	if s == "" {
 		return ""
 	}
+	if strings.HasPrefix(s, "file://") {
+		if u, err := url.Parse(s); err == nil {
+			s = u.Path
+		}
+	}
 	var host, p string
 	if u, err := url.Parse(s); err == nil && u.Scheme != "" && u.Host != "" {
 		host, p = u.Hostname(), u.Path
@@ -317,9 +322,6 @@ func normalizeRemote(raw string) string {
 			host = h
 		}
 	} else {
-		if u, err := url.Parse(s); err == nil && u.Scheme == "file" {
-			s = u.Path
-		}
 		return filepath.Clean(strings.TrimSuffix(strings.TrimRight(s, "/"), ".git"))
 	}
 	p = strings.TrimSuffix(strings.Trim(p, "/"), ".git")

@@ -22,16 +22,6 @@ func mustGit(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(out)
 }
 
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // moveRepos creates a bare origin with one pushed commit and two clones of it: the source an agent worked in and the destination's checkout.
 func moveRepos(t *testing.T) (origin, src, dst string) {
 	t.Helper()
@@ -152,9 +142,9 @@ func TestMoveSnapshotRoundTrip(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(wt, ".env")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("ignored .env moved: %v", err)
 	}
-	// The destination shows the same uncommitted changes as the source.
-	if got, want := mustGit(t, wt, "status", "--porcelain"), mustGit(t, src, "status", "--porcelain"); got != strings.ReplaceAll(want, "A  logo.bin", "?? logo.bin") && got != want {
-		t.Fatalf("destination status\n%s\nsource status\n%s", got, want)
+		// The staged binary file arrives as a new file; staging is not carried.
+	if got, want := mustGit(t, wt, "status", "--porcelain"), "M app.go\n?? TODO\n?? logo.bin\n?? notes/todo.md"; got != want {
+		t.Fatalf("destination status\n%s\nwant\n%s", got, want)
 	}
 }
 
