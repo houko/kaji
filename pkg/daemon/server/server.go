@@ -124,6 +124,8 @@ type Daemon struct {
 	creation     *creationService
 
 	attn attentionRouter
+	// ship serializes restack verification (see handlers_ship.go).
+	ship shipState
 	// snooze wakes snoozed workspaces at their wake time.
 	snooze snoozeWaker
 	// attnDispatch tracks in-flight attention dispatches and pushes, which read the store; Close waits for them before closing it.
@@ -371,7 +373,10 @@ func Start(opts Options) (*Daemon, error) {
 		OnStreamEvent: func(ev protocol.AgentStreamEvent) {
 			d.broadcastSessionEvent(protocol.MsgAgentStreamEvent, ev)
 		},
-		OnTurnSettled: d.boards.TurnSettled,
+		OnTurnSettled: func(ev agent.TurnSettled) {
+			d.boards.TurnSettled(ev)
+			d.settleShipTurn(ev)
+		},
 		OnDeleted: func(agentID string) {
 			d.attn.forgetAgent(agentID)
 			d.retireAgentPush(protocol.AgentSnapshot{ID: agentID})
@@ -385,6 +390,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.schedules.ResumeQueuedTriggers()
 	d.boards.Start()
 	d.reviews.Start()
+	d.recoverShipState()
 	d.scheduleWorkspaceCleanup()
 	d.startSearchBackfill()
 	// Resume any agents that were active before a graceful restart.
@@ -1146,6 +1152,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			return
 		}
 		if err := p.Cleanup.Validate(); err != nil {
+			d.sendSessionReply(client, protocol.MsgProjectUpdateResp, sm.RequestID, nil, err)
+			return
+		}
+		if err := p.ValidateShip(); err != nil {
 			d.sendSessionReply(client, protocol.MsgProjectUpdateResp, sm.RequestID, nil, err)
 			return
 		}

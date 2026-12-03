@@ -512,6 +512,8 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 				Children: []core.Node{
 					// Goal chip: the objective the daemon keeps the agent working toward
 					goalChip(cx, app, app.SelectedAgentID.Get),
+					// Ship chip: the agent is delivering the work through Ship
+					shipChip(cx, app, app.SelectedAgentID.Get),
 					// Composer tracks: latest task list, background work, and subagents
 					composerTracks(cx, app, activeTimeline.Get),
 					// Paseo-style floating diff stats pill (+N -M) right above composer when repo has changes
@@ -1222,6 +1224,9 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 
 	case protocol.TimelinePromptCanceled:
 		return promptCanceledRow(cx, itemFn)
+
+	case protocol.TimelineRestack:
+		return restackTimelineCard(cx, app, itemFn)
 
 	default:
 		return core.View{

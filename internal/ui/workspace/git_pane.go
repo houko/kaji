@@ -202,6 +202,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap},
 						Children: []core.Node{
+							ops.ship.button(cx),
 							ui.Button{
 								Text:    "Stash",
 								Icon:    lucide.Archive,
@@ -338,6 +339,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			},
+			ops.ship.dialog(cx),
 			// New branch inline form
 			core.Show{
 				When: showNewBranch.Get,

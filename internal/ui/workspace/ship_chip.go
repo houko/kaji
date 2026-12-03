@@ -1,0 +1,50 @@
+package workspace
+
+import (
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/locales"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// shipChip marks an agent that is shipping: the daemon labels it with protocol.LabelShip from the Ship request until the turn the ship prompt started ends.
+func shipChip(cx *core.Scope, app *state.AppState, agentID func() string) core.Node {
+	return core.Show{
+		When: func() bool {
+			ag := app.Agent(agentID())
+			return ag != nil && ag.Labels[protocol.LabelShip] != ""
+		},
+		Then: func(cx *core.Scope) core.Node {
+			colors := ui.ColorsOf(cx)
+			return core.View{
+				Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760), Direction: core.Row},
+				Children: []core.Node{
+					core.View{
+						TestID: "ship-chip",
+						Style: core.Style{
+							Direction:    core.Row,
+							AlignItems:   core.AlignCenter,
+							Gap:          6,
+							Padding:      core.Symmetric(4, 10),
+							CornerRadius: 999,
+							BorderWidth:  1,
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{Background: colors.Raised(), BorderColor: colors.Accent()}
+						},
+						Children: []core.Node{
+							ui.Icon(lucide.Rocket, 13, colors.Accent),
+							core.Text{
+								ContentFunc: func() string { return locales.GitShipping(cx) },
+								Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
+								StyleFunc:   func() core.Style { return core.Style{Color: colors.Accent()} },
+							},
+						},
+					},
+				},
+			}
+		},
+	}
+}

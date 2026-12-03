@@ -189,10 +189,11 @@ func DiffFileList(files []git.DiffStat) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-// RunOptions qualify a run for its caller: Source is the calling agent ("" for people and outside clients), and ClampMode caps the mode of an agent the run starts (nil keeps it).
+// RunOptions qualify a run for its caller: Source is the calling agent ("" for people and outside clients), ClampMode caps the mode of an agent the run starts (nil keeps it), and MessageID becomes the ID of the prompt's user row (and of its queued entry), so the caller can find the turn the prompt starts (Ship and Restack).
 type RunOptions struct {
 	Source    string
 	ClampMode func(mode string) (string, error)
+	MessageID string
 }
 
 // Run renders req's prompt and sends it to the agent req.AgentID, or with req.NewAgent starts an agent in req.WorkspaceID with it. An agent that runs a prompt on itself gets it queued behind its running turn; a prompt sent to another agent reports back to the calling agent when that work finishes.
@@ -219,7 +220,7 @@ func (l *Library) runOnAgent(ctx context.Context, req protocol.PromptRunRequest,
 	if err != nil {
 		return protocol.PromptRunResponse{}, err
 	}
-	msg := protocol.SendAgentMessageRequest{AgentID: target.ID, Text: rendered.Text, ActiveTurnBehavior: req.ActiveTurnBehavior}
+	msg := protocol.SendAgentMessageRequest{AgentID: target.ID, Text: rendered.Text, ActiveTurnBehavior: req.ActiveTurnBehavior, ClientMessageID: opts.MessageID}
 	switch opts.Source {
 	case "":
 	case target.ID:
@@ -263,7 +264,7 @@ func (l *Library) runNewAgent(ctx context.Context, req protocol.PromptRunRequest
 			return protocol.PromptRunResponse{}, err
 		}
 	}
-	ag, err := l.agents.Create(protocol.CreateAgentRequest{
+	create := protocol.CreateAgentRequest{
 		WorkspaceID: ws.ID,
 		Cwd:         ws.Cwd,
 		Config: protocol.AgentConfig{
@@ -276,9 +277,21 @@ func (l *Library) runNewAgent(ctx context.Context, req protocol.PromptRunRequest
 		Prompt:         text,
 		CallerAgentID:  opts.Source,
 		NotifyOnFinish: opts.Source != "",
-	})
+	}
+	if opts.MessageID != "" {
+		// The first prompt of a new agent gets a generated row ID, so a prompt that must keep the caller's ID is sent once the agent exists.
+		create.Prompt = ""
+	}
+	ag, err := l.agents.Create(create)
 	if err != nil {
 		return protocol.PromptRunResponse{}, err
+	}
+	if opts.MessageID != "" {
+		receipt, err := l.agents.Deliver(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: text, ClientMessageID: opts.MessageID})
+		if err != nil {
+			return protocol.PromptRunResponse{}, err
+		}
+		ag = receipt.Agent
 	}
 	return protocol.PromptRunResponse{Agent: ag, Text: text, Created: true}, nil
 }

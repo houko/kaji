@@ -25,6 +25,8 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	nameDraft := core.NewSignal(cx, "")
 	cleanupModeDraft := core.NewSignal(cx, protocol.ProjectCleanupInherit)
 	cleanupRulesDraft := core.NewSignal(cx, protocol.WorkspaceCleanupRules{})
+	shipModeDraft := core.NewSignal(cx, protocol.ShipBranchPR)
+	shipPromptDraft := core.NewSignal(cx, "")
 	openAddProject := func(tab string) {
 		app.Shell.AddProjectTab.Set(tab)
 		app.Shell.AddProjectOpen.Set(true)
@@ -57,6 +59,11 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 					cleanupModeDraft.Set(p.Cleanup.Mode)
 				}
 				cleanupRulesDraft.Set(app.CleanupRulesFor(*p))
+				shipModeDraft.Set(protocol.ShipBranchPR)
+				if p.ShipMode != "" {
+					shipModeDraft.Set(p.ShipMode)
+				}
+				shipPromptDraft.Set(p.ShipPrompt)
 			}
 		})
 	})
@@ -270,6 +277,33 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																	return core.Group(workspaceCleanupRuleRows(cx, "projects-cleanup", cleanupRulesDraft.Get, cleanupRulesDraft.Set))
 																},
 															},
+															ui.FormRow{
+																TitleFunc: func() string { return locales.ProjectsShipMode(cx) },
+																Control: ui.Select[protocol.ShipMode]{
+																	TestID:   "projects-ship-mode",
+																	Value:    shipModeDraft.Get,
+																	OnChange: shipModeDraft.Set,
+																	Options: []ui.Option[protocol.ShipMode]{
+																		{Value: protocol.ShipBranchPR, Label: locales.ProjectsShipBranchPR(cx)},
+																		{Value: protocol.ShipTrunk, Label: locales.ProjectsShipTrunk(cx)},
+																		{Value: protocol.ShipCustom, Label: locales.ProjectsShipCustom(cx)},
+																	},
+																},
+															},
+															core.Show{
+																When: func() bool { return shipModeDraft.Get() == protocol.ShipCustom },
+																Then: func(cx *core.Scope) core.Node {
+																	return ui.FormRow{
+																		TitleFunc: func() string { return locales.ProjectsShipPrompt(cx) },
+																		Control: core.View{
+																			Style: core.Style{Width: core.Pt(260)},
+																			Children: []core.Node{
+																				ui.Input{TestID: "projects-ship-prompt", Value: shipPromptDraft.Get, OnChange: shipPromptDraft.Set, Placeholder: "ship-staging", LabelFunc: func() string { return locales.ProjectsShipPrompt(cx) }},
+																			},
+																		},
+																	}
+																},
+															},
 														},
 													},
 													core.View{
@@ -288,6 +322,11 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																	updated.Name = strings.TrimSpace(nameDraft.GetUntracked())
 																	updated.WorktreeSetup = strings.TrimSpace(setupDraft.GetUntracked())
 																	updated.SharedPaths = shellkit.ParseSharedPaths(sharedDraft.GetUntracked())
+																	updated.ShipMode = shipModeDraft.GetUntracked()
+																	updated.ShipPrompt = ""
+																	if updated.ShipMode == protocol.ShipCustom {
+																		updated.ShipPrompt = strings.TrimSpace(shipPromptDraft.GetUntracked())
+																	}
 																	switch mode := cleanupModeDraft.GetUntracked(); mode {
 																	case protocol.ProjectCleanupInherit:
 																		updated.Cleanup = nil

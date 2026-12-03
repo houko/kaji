@@ -90,6 +90,16 @@ func (s *Service) RemoteURL(ctx context.Context, cwd string) string {
 	return strings.TrimSpace(out)
 }
 
+// BranchRemote is the remote branch tracks, origin when it tracks none.
+func (s *Service) BranchRemote(ctx context.Context, cwd, branch string) string {
+	if out, err := runGit(ctx, cwd, "config", "--get", "branch."+branch+".remote"); err == nil {
+		if remote := strings.TrimSpace(out); remote != "" && remote != "." {
+			return remote
+		}
+	}
+	return "origin"
+}
+
 // DefaultBranch guesses the repository's default branch (origin/HEAD -> main -> master -> current).
 func (s *Service) DefaultBranch(ctx context.Context, cwd string) string {
 	if out, err := runGit(ctx, cwd, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"); err == nil {

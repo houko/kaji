@@ -614,6 +614,16 @@ projectsCleanupOff:
   message: 关闭
 projectsCleanupCustom:
   message: 自定义规则
+projectsShipMode:
+  message: 交付方式
+projectsShipBranchPR:
+  message: 分支与拉取请求
+projectsShipTrunk:
+  message: 直接推送到主干
+projectsShipCustom:
+  message: 自定义提示词
+projectsShipPrompt:
+  message: 交付提示词
 projectsRemove:
   message: 移除项目
 schedulesTitle:
@@ -2124,6 +2134,52 @@ gitBranchRenamed:
   message: "分支已重命名为 {branch}"
 gitArchiveWorkspace:
   message: 归档工作区
+gitShip:
+  message: 交付
+gitShipTitle:
+  message: 交付这些工作？
+gitShipTargetTrunk:
+  message: "变基到 {remote} 上的 {base} 后直接推送"
+gitShipTargetBranch:
+  message: "推送分支 {branch} 并向 {base} 发起 PR"
+gitShipTargetBranchUpdate:
+  message: "推送分支 {branch} 并更新它已打开的 PR"
+gitShipTargetCustom:
+  message: "在 {branch} 上运行已保存的提示词 {prompt}"
+gitShipAgent:
+  message: "代理：{agent}"
+gitShipNewAgent:
+  message: "代理：新代理"
+gitShipSent:
+  message: "正在由 {agent} 交付"
+gitShipping:
+  message: 交付中
+gitRestack:
+  message: 重整提交
+gitRestackSent:
+  message: "正在由 {agent} 重整 {count, plural, other {# 个提交}}"
+gitRestackDone:
+  message: "已重整：{from} → {count, plural, other {# 个提交}}"
+gitRestackViewCommits:
+  message: 查看提交
+gitRestackPushed:
+  message: "{branch} 已推送过：更新远端需要强制推送，Kaji 不会代为执行。"
+gitRestackMismatch:
+  message: 重整改动了代码
+gitRestackMismatchDetail:
+  message: "最终的文件树与之前的 HEAD {head} 不同。"
+gitRestackReset:
+  message: 重置到之前的 HEAD
+gitRestackKeep:
+  message: 保留
+gitRestackResetTitle:
+  message: 重置到之前的 HEAD？
+gitRestackResetDescription:
+  message: "这会把 {branch} 硬重置到 {head}，并丢弃重写后的提交。"
+gitRestackWasReset:
+  message: "已将 {branch} 重置到 {head}"
+gitRestackKept:
+  message: 已保留重写后的提交
 gitBaseBranch:
   message: 基准分支
 gitBaseBranchChanged:

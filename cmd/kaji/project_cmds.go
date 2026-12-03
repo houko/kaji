@@ -281,6 +281,7 @@ func newWorkspaceCmd() *cobra.Command {
 	addWorkspaceLifecycleCommands(cmd)
 	cmd.AddCommand(newWorkspaceSnoozeCmd(), newWorkspaceMuteCmd(), newWorkspaceLabelCmd())
 	cmd.AddCommand(newWorkspaceSetCmd(), newWorkspaceCurrentCmd())
+	cmd.AddCommand(newWorkspaceShipCmd(), newWorkspaceRestackCmd())
 	return cmd
 }
 
