@@ -878,6 +878,8 @@ func (d *Daemon) startMirror(ctx context.Context, req protocol.MirrorStartReques
 		return protocol.MirrorSnapshot{}, err
 	}
 	rt.jobs[snap.ID] = &mirrorJob{rec: rec}
+	// The link is up (the source just answered), so losing it later pauses this mirror.
+	rt.online[host.ID] = true
 	rt.mu.Unlock()
 	d.broadcastSessionEvent(protocol.MsgMirrorChanged, snap)
 	d.scheduleMirrorSync(snap.ID)
