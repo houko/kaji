@@ -94,6 +94,11 @@ func TestKajiMutableHooks(t *testing.T) {
 	app.WaitFor("text:Plugin prompt-guard approved Bash", 10*time.Second)
 	app.WaitFor("text:git status --short --branch", 5*time.Second)
 	app.WaitForGone("id:permission-bar", 3*time.Second)
+	// The finished turn folds its work into one summary line; open it to show the plugin's decision next to the command it changed.
+	app.WaitFor("text:Edited 1 file, ran 1 command, and searched 1 time", 5*time.Second)
+	app.Press("text:Edited 1 file, ran 1 command, and searched 1 time")
+	app.WaitFor("id:auto-review-row", 3*time.Second)
+	app.ScrollIntoView("id:auto-review-row")
 	app.Settle()
 	app.Screenshot("mutable-hooks/01-plugin-approval")
 
