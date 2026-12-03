@@ -32,7 +32,7 @@ func newTitlesState(cx *core.Scope, app *AppState) *TitlesState {
 	return &TitlesState{
 		app:     app,
 		Pending: core.NewSignal(cx, (*TitleRegeneration)(nil)),
-		running: core.NewSignal(cx, map[string]bool{}),
+		running: core.NewSignalFunc(cx, map[string]bool(nil), nil),
 	}
 }
 
