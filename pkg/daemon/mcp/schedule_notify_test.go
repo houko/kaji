@@ -59,6 +59,11 @@ func TestScheduleToolsPreRunAndSilent(t *testing.T) {
 	if explicit.PreRun != nil || !explicit.Silent {
 		t.Fatalf("explicit silent: %+v", explicit)
 	}
+	var beat protocol.Schedule
+	call(t, cs, "create_heartbeat", map[string]any{"every": "15m", "prompt": "Review new comments", "preRun": "./has-comments.sh"}, &beat)
+	if beat.TargetAgentID != ag.ID || beat.PreRun == nil || beat.PreRun.Command != "./has-comments.sh" || !beat.Silent {
+		t.Fatalf("a gated heartbeat should default to silent: %+v %+v", beat, beat.PreRun)
+	}
 	res, err := cs.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: "create_schedule", Arguments: map[string]any{"every": "1h", "prompt": "x", "preRunTimeout": "2m"}})
 	if err != nil {
 		t.Fatal(err)

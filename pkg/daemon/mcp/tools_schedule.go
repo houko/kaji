@@ -50,14 +50,17 @@ type createScheduleInput struct {
 }
 
 type createHeartbeatInput struct {
-	Cron      string `json:"cron,omitempty" jsonschema:"Five-field cron expression (e.g. '0 9 * * 1-5'); set exactly one of cron or every"`
-	Every     string `json:"every,omitempty" jsonschema:"Fixed interval such as 30m, 2h or 1d; set exactly one of cron or every"`
-	Timezone  string `json:"timezone,omitempty" jsonschema:"IANA time zone for the cron expression (default: daemon local time)"`
-	AgentID   string `json:"agentId,omitempty" jsonschema:"Agent that receives the recurring prompt; defaults to your own agent"`
-	Prompt    string `json:"prompt" jsonschema:"Prompt sent to the agent on each heartbeat"`
-	Name      string `json:"name,omitempty" jsonschema:"Optional heartbeat name"`
-	MaxRuns   int    `json:"maxRuns,omitempty" jsonschema:"Complete the heartbeat after this many runs"`
-	ExpiresIn string `json:"expiresIn,omitempty" jsonschema:"Complete the heartbeat after this duration (e.g. 2h)"`
+	Cron          string `json:"cron,omitempty" jsonschema:"Five-field cron expression (e.g. '0 9 * * 1-5'); set exactly one of cron or every"`
+	Every         string `json:"every,omitempty" jsonschema:"Fixed interval such as 30m, 2h or 1d; set exactly one of cron or every"`
+	Timezone      string `json:"timezone,omitempty" jsonschema:"IANA time zone for the cron expression (default: daemon local time)"`
+	AgentID       string `json:"agentId,omitempty" jsonschema:"Agent that receives the recurring prompt; defaults to your own agent"`
+	Prompt        string `json:"prompt" jsonschema:"Prompt sent to the agent on each heartbeat"`
+	Name          string `json:"name,omitempty" jsonschema:"Optional heartbeat name"`
+	MaxRuns       int    `json:"maxRuns,omitempty" jsonschema:"Complete the heartbeat after this many runs"`
+	ExpiresIn     string `json:"expiresIn,omitempty" jsonschema:"Complete the heartbeat after this duration (e.g. 2h)"`
+	PreRun        string `json:"preRun,omitempty" jsonschema:"Shell command run in the agent's working directory before each heartbeat, with the run context as JSON on stdin: exit 0 sends the prompt, exit 2 skips the run, anything else fails it"`
+	PreRunTimeout string `json:"preRunTimeout,omitempty" jsonschema:"Kill the pre-run command and fail the run after this long (e.g. 2m); no timeout by default"`
+	Silent        *bool  `json:"silent,omitempty" jsonschema:"Successful heartbeats do not notify; the agent calls schedule_notify when the user must look. Defaults to true when preRun is set"`
 }
 
 type deleteHeartbeatInput struct {
@@ -355,6 +358,13 @@ func (s *Server) registerScheduleTools(c *catalog) {
 		}
 		if err := applyCadence(&sc, scheduleCadenceInput{Cron: in.Cron, Every: in.Every, Timezone: in.Timezone}, false); err != nil {
 			return nil, nil, err
+		}
+		if err := applyPreRun(&sc, &in.PreRun, &in.PreRunTimeout); err != nil {
+			return nil, nil, err
+		}
+		sc.Silent = sc.PreRun != nil
+		if in.Silent != nil {
+			sc.Silent = *in.Silent
 		}
 		if in.ExpiresIn != "" {
 			exp, err := expiresFromNow(in.ExpiresIn)
