@@ -1175,6 +1175,44 @@ diffTooLargeFile:
   message: File too large to display
 diffTruncated:
   message: Diff size limit reached; some files show stats only
+diffLatestTurn:
+  message: Latest turn
+diffTurnsGroup:
+  message: Turns
+diffTurnOption:
+  message: "Turn {number}: {prompt}"
+diffTurnInProgress:
+  message: In progress
+diffTurnStat:
+  message: "+{additions} −{deletions} · {files, plural, one {# file} other {# files}}"
+diffNoTurns:
+  message: No agent turn with a checkpoint yet
+diffCheckpointMissing:
+  message: This turn's checkpoint is no longer in the repository
+diffSharedWorktree:
+  message: "Shared worktree: other agents ran here during this turn, so their edits are included"
+diffHideTests:
+  message: Hide tests
+diffOnlyTests:
+  message: Only test files changed
+diffChangedFiles:
+  message: Changed files
+diffCopyPath:
+  message: Copy path
+diffOpenInEditor:
+  message: Open in editor
+diffViewed:
+  message: Viewed
+diffFileChanged:
+  message: Changed
+diffCollapseFile:
+  message: Collapse file
+diffExpandFile:
+  message: Expand file
+diffToggleFolder:
+  message: Expand or collapse folder
+diffViewTurnChanges:
+  message: View this turn's changes
 gitPRActivity:
   message: Activity
 gitPRActivityEmpty:

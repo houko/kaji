@@ -363,6 +363,9 @@ type CheckoutDiffRequest struct {
 	BaseRef string           `json:"baseRef,omitempty"`
 	// IgnoreWhitespace drops whitespace-only changes (git diff -w).
 	IgnoreWhitespace bool `json:"ignoreWhitespace,omitempty"`
+	// FromRef and ToRef select the checkpoints of a DiffModeTurn diff; ToRef empty compares with the working tree.
+	FromRef string `json:"fromRef,omitempty"`
+	ToRef   string `json:"toRef,omitempty"`
 }
 
 type CheckoutDiffResponse struct {
@@ -371,6 +374,8 @@ type CheckoutDiffResponse struct {
 	Files []CheckoutDiffFile `json:"files"`
 	// Truncated reports that the total diff size cap was reached and later files carry stats only.
 	Truncated bool `json:"truncated,omitempty"`
+	// Error is a typed failure of the comparison itself, such as CHECKPOINT_MISSING for a turn diff.
+	Error *CheckoutError `json:"error,omitempty"`
 }
 
 type FileReadResponse struct {

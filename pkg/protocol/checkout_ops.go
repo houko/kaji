@@ -37,6 +37,9 @@ const MaxCheckoutDiffSubscriptionsPerClient = 32
 // DiffModeAll compares the merge base with the base branch against the working tree, so committed, staged, unstaged and untracked changes show together (Paseo's "all" compare mode).
 const DiffModeAll CheckoutDiffMode = "all"
 
+// DiffModeTurn compares one agent turn's start checkpoint (FromRef) with its end checkpoint (ToRef), or with the working tree while the turn runs (ToRef empty). Checkpoints snapshot untracked files too, so the diff holds exactly what changed in the checkout during the turn.
+const DiffModeTurn CheckoutDiffMode = "turn"
+
 // PR merge methods accepted by gh and Paseo's checkout_pr_merge_request.
 const (
 	MergeMethodSquash = "squash"
@@ -51,7 +54,9 @@ const (
 	CheckoutErrNotGitRepo    CheckoutErrorCode = "NOT_GIT_REPO"
 	CheckoutErrNotAllowed    CheckoutErrorCode = "NOT_ALLOWED"
 	CheckoutErrMergeConflict CheckoutErrorCode = "MERGE_CONFLICT"
-	CheckoutErrUnknown       CheckoutErrorCode = "UNKNOWN"
+	// CheckoutErrCheckpointMissing reports a turn checkpoint the repository no longer holds, such as one recorded before checkpoints were pinned and since garbage-collected.
+	CheckoutErrCheckpointMissing CheckoutErrorCode = "CHECKPOINT_MISSING"
+	CheckoutErrUnknown           CheckoutErrorCode = "UNKNOWN"
 )
 
 // CheckoutError is a typed checkout failure. It implements error so the daemon and client can pass it through errors.As.
@@ -129,6 +134,9 @@ type CheckoutDiffSubscribeRequest struct {
 	Mode             CheckoutDiffMode `json:"mode"`
 	BaseRef          string           `json:"baseRef,omitempty"`
 	IgnoreWhitespace bool             `json:"ignoreWhitespace,omitempty"`
+	// FromRef and ToRef select the checkpoints of a DiffModeTurn diff.
+	FromRef string `json:"fromRef,omitempty"`
+	ToRef   string `json:"toRef,omitempty"`
 }
 
 type CheckoutDiffSubscribeResponse struct {

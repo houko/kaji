@@ -212,6 +212,7 @@ func (m *Manager) Fork(req protocol.ForkAgentRequest) (protocol.AgentSnapshot, e
 		}
 		copied = append(copied, row)
 	}
+	pinForkedCheckpoints(forked.Cwd, forked.ID, copied)
 
 	budget := m.handoffBudgetTokens(forked.Provider, forked.Model)
 	m.mu.RLock()

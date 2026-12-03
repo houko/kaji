@@ -50,6 +50,8 @@ type liveAgent struct {
 	stallErr      error
 	// usage tracks the running turn's usage-limit evidence and the armed continuation at reset (see usage_limit.go).
 	usage usageLimitState
+	// turnCP is the running turn's start checkpoint (see turn_checkpoint.go).
+	turnCP *turnCheckpoint
 }
 
 // Manager owns the lifecycle state machine, timeline persistence, permission prompts,
@@ -409,7 +411,7 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 	snap := la.snap
 	la.mu.Unlock()
 
-	cpRef := CaptureGitCheckpoint(snap.Cwd)
+	cpRef := m.beginTurnCheckpoint(la, snap.ID, snap.Cwd, turnID)
 	if userMessageID == "" {
 		userMessageID = "msg-" + uuid.NewString()[:8]
 	}
@@ -431,6 +433,7 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 	}
 	userRow, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, item)
 	if err == nil {
+		m.notePromptRow(la, userRow)
 		la.mu.Lock()
 		la.snap.LastSequence = userRow.Sequence
 		saved, _ := m.store.SaveAgent(la.snap)
@@ -829,6 +832,8 @@ func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) erro
 func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnResult, turnErr error) {
 	var nextQueued *protocol.QueuedMessage
 	limitInputs := m.usageLimitInputs()
+	// The end checkpoint is taken before the agent reads as idle, so a queued prompt's next turn cannot start in between.
+	m.settleTurnCheckpoint(la, turnID)
 
 	la.mu.Lock()
 	if la.snap.ActiveTurnID != turnID {
@@ -1098,13 +1103,17 @@ func (m *Manager) afterArchiveChange(saved protocol.AgentSnapshot) {
 func (m *Manager) Delete(agentID string) error {
 	m.releaseOrchestration(agentID)
 	_ = m.Abort(agentID)
+	cwd := ""
 	if la, ok := m.lookup(agentID); ok {
 		la.mu.Lock()
 		la.deleted = true
 		la.usage.settle(false)
 		providerID := la.snap.Provider
+		cwd = la.snap.Cwd
 		la.mu.Unlock()
 		m.forgetAgentRuntime(agentID, providerID)
+	} else if snap, ok, _ := m.store.GetAgent(agentID); ok {
+		cwd = snap.Cwd
 	}
 	m.mu.Lock()
 	delete(m.agents, agentID)
@@ -1112,6 +1121,7 @@ func (m *Manager) Delete(agentID string) error {
 	if err := m.store.DeleteAgent(agentID); err != nil {
 		return err
 	}
+	deleteGitCheckpoints(cwd, agentID)
 	m.broadcastDeleted(agentID)
 	return nil
 }

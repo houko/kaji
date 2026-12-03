@@ -1164,6 +1164,44 @@ diffTooLargeFile:
   message: ファイルが大きすぎるため表示できません
 diffTruncated:
   message: 差分がサイズ上限に達したため、一部のファイルは統計のみ表示します
+diffLatestTurn:
+  message: 最新のターン
+diffTurnsGroup:
+  message: ターン
+diffTurnOption:
+  message: "ターン {number}: {prompt}"
+diffTurnInProgress:
+  message: 進行中
+diffTurnStat:
+  message: "+{additions} −{deletions} · {files, plural, other {# ファイル}}"
+diffNoTurns:
+  message: チェックポイント付きのエージェントのターンはまだありません
+diffCheckpointMissing:
+  message: このターンのチェックポイントはリポジトリにもうありません
+diffSharedWorktree:
+  message: "共有ワークツリー: このターン中に他のエージェントもここで実行されたため、その変更も含まれます"
+diffHideTests:
+  message: テストを隠す
+diffOnlyTests:
+  message: 変更されたのはテストファイルのみです
+diffChangedFiles:
+  message: 変更されたファイル
+diffCopyPath:
+  message: パスをコピー
+diffOpenInEditor:
+  message: エディタで開く
+diffViewed:
+  message: 閲覧済み
+diffFileChanged:
+  message: 変更あり
+diffCollapseFile:
+  message: ファイルを折りたたむ
+diffExpandFile:
+  message: ファイルを展開
+diffToggleFolder:
+  message: フォルダを展開または折りたたむ
+diffViewTurnChanges:
+  message: このターンの変更を表示
 gitPRActivity:
   message: アクティビティ
 gitPRActivityEmpty:

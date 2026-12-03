@@ -19,6 +19,10 @@ type liveDiffKey struct {
 	wsID, cwd, base  string
 	mode             protocol.CheckoutDiffMode
 	ignoreWhitespace bool
+	// fromRef and toRef are a turn diff's checkpoints; a running turn's end checkpoint arriving resubscribes.
+	fromRef, toRef string
+	// noTurn is a turn scope while the agent has no turn with a checkpoint: there is nothing to subscribe to.
+	noTurn bool
 	// connected re-keys the subscription on reconnect: daemon subscriptions die with the old connection.
 	connected bool
 }
@@ -30,7 +34,15 @@ func subscribeLiveDiff(cx *core.Scope, app *state.AppState) {
 		if ws == nil {
 			return liveDiffKey{}
 		}
-		return liveDiffKey{wsID: ws.ID, cwd: ws.Cwd, base: ws.BaseBranch, mode: app.DiffMode.Get(), ignoreWhitespace: app.DiffIgnoreWhitespace.Get(), connected: app.ConnStatus.Get() == "connected"}
+		k := liveDiffKey{wsID: ws.ID, cwd: ws.Cwd, base: ws.BaseBranch, mode: app.DiffMode.Get(), ignoreWhitespace: app.DiffIgnoreWhitespace.Get(), connected: app.ConnStatus.Get() == "connected"}
+		if k.mode == protocol.DiffModeTurn {
+			if t := app.DiffReview.SelectedTurn(); t != nil {
+				k.fromRef, k.toRef = t.FromRef, t.ToRef
+			} else {
+				k.noTurn = true
+			}
+		}
+		return k
 	})
 	cx.Effect(func() {
 		k := key.Get()
@@ -38,16 +50,27 @@ func subscribeLiveDiff(cx *core.Scope, app *state.AppState) {
 		if k.cwd == "" || !k.connected || cl == nil {
 			return
 		}
+		if k.noTurn {
+			app.DiffFiles.Set(nil)
+			app.DiffReview.Error.Set(nil)
+			return
+		}
 		var mu sync.Mutex
 		subID := ""
 		cancelled := false
+		// updated is set once a pushed update arrived, which is newer than the subscription's initial diff.
+		updated := false
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			resp, err := cl.SubscribeCheckoutDiff(ctx, protocol.CheckoutDiffSubscribeRequest{Cwd: k.cwd, Mode: k.mode, BaseRef: k.base, IgnoreWhitespace: k.ignoreWhitespace}, func(d protocol.CheckoutDiffResponse) {
+			resp, err := cl.SubscribeCheckoutDiff(ctx, protocol.CheckoutDiffSubscribeRequest{Cwd: k.cwd, Mode: k.mode, BaseRef: k.base, IgnoreWhitespace: k.ignoreWhitespace, FromRef: k.fromRef, ToRef: k.toRef}, func(d protocol.CheckoutDiffResponse) {
+				mu.Lock()
+				updated = true
+				mu.Unlock()
 				app.Scope.Post(func() {
-					if app.SelectedWorkspaceID.GetUntracked() == k.wsID && app.DiffMode.GetUntracked() == k.mode {
+					if liveDiffCurrent(app, k) {
 						app.DiffFiles.Set(d.Files)
+						app.DiffReview.Error.Set(d.Error)
 					}
 				})
 			})
@@ -59,9 +82,20 @@ func subscribeLiveDiff(cx *core.Scope, app *state.AppState) {
 			if !stale {
 				subID = resp.SubscriptionID
 			}
+			superseded := updated
 			mu.Unlock()
 			if stale {
 				_ = cl.UnsubscribeCheckoutDiff(ctx, resp.SubscriptionID)
+				return
+			}
+			// The daemon pushes only changes, so the initial diff fills the pane: a scope chosen without a refresh, such as a chat turn chip, shows at once.
+			if !superseded {
+				app.Scope.Post(func() {
+					if liveDiffCurrent(app, k) {
+						app.DiffFiles.Set(resp.Diff.Files)
+						app.DiffReview.Error.Set(resp.Diff.Error)
+					}
+				})
 			}
 		}()
 		cx.Cleanup(func() {
@@ -79,6 +113,18 @@ func subscribeLiveDiff(cx *core.Scope, app *state.AppState) {
 			}()
 		})
 	})
+}
+
+// liveDiffCurrent reports whether an update of subscription k still matches what the pane shows, without tracking.
+func liveDiffCurrent(app *state.AppState, k liveDiffKey) bool {
+	if app.SelectedWorkspaceID.GetUntracked() != k.wsID || app.DiffMode.GetUntracked() != k.mode {
+		return false
+	}
+	if k.mode != protocol.DiffModeTurn {
+		return true
+	}
+	t := core.Untracked(app.Scope, app.DiffReview.SelectedTurn)
+	return t != nil && t.FromRef == k.fromRef && t.ToRef == k.toRef
 }
 
 // diffFileNotice explains why a binary or oversized file has no diff body.
@@ -104,8 +150,8 @@ func diffFileNotice(cx *core.Scope, file func() *protocol.CheckoutDiffFile) core
 	}
 }
 
-// whitespaceFreeDiffView renders the file's `git diff -w` patch, which leaves whitespace-only lines out.
-func whitespaceFreeDiffView(cx *core.Scope, app *state.AppState, file func() *protocol.CheckoutDiffFile) core.Node {
+// whitespaceFreeDiffView renders the file's `git diff -w` patch, which leaves whitespace-only lines out. onScroll and styleFunc size it inside the stacked diffs (see diffFileBody).
+func whitespaceFreeDiffView(cx *core.Scope, app *state.AppState, file func() *protocol.CheckoutDiffFile, onScroll func(core.ScrollEvent), styleFunc func() core.Style) core.Node {
 	return uidiff.View{
 		TestID: "diff-viewer-ignore-whitespace",
 		Patch: func() string {
@@ -117,6 +163,8 @@ func whitespaceFreeDiffView(cx *core.Scope, app *state.AppState, file func() *pr
 		UnifiedFunc: app.DiffUnified.Get,
 		Selectable:  true,
 		FontSize:    core.Points(app.CodeSize.Get()),
-		Style:       core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		OnScroll:    onScroll,
+		Style:       core.Style{Width: core.Pct(100)},
+		StyleFunc:   styleFunc,
 	}
 }

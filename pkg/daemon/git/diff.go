@@ -37,6 +37,8 @@ type DiffOptions struct {
 	Mode             protocol.CheckoutDiffMode
 	BaseRef          string
 	IgnoreWhitespace bool
+	// FromRef and ToRef are a DiffModeTurn diff's checkpoints; ToRef empty compares with the working tree.
+	FromRef, ToRef string
 }
 
 // diffSpec is one tracked comparison: args are the git diff arguments that select both sides, oldRef/newRef read file contents (newRef "" is the working tree, ":0" the index).
@@ -97,6 +99,14 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 			return resp, err
 		}
 		files = tracked
+
+	case protocol.DiffModeTurn:
+		turn, typed, err := s.turnDiff(ctx, cwd, opts, budget)
+		if err != nil {
+			return resp, err
+		}
+		resp.Error = typed
+		files = turn
 
 	case protocol.DiffModeAll:
 		base := s.comparisonBase(ctx, cwd, opts.BaseRef)

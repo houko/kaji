@@ -65,6 +65,8 @@ var Parameters = map[string][]string{
 	"GitBranchRenamed":           {"branch"},
 	"GitBaseBranchChanged":       {"branch"},
 	"GitCommitFiles":             {"count"},
+	"DiffTurnOption":             {"number", "prompt"},
+	"DiffTurnStat":               {"additions", "deletions", "files"},
 	"WorkspaceUntrustedBanner":   {"number", "repository"},
 	"GitForgeIssuesTitle":        {"forge"},
 	"FileSaveConflict":           {"path"},
@@ -150,6 +152,8 @@ type Translation struct {
 	GitBranchRenamed           func(branch string) string
 	GitBaseBranchChanged       func(branch string) string
 	GitCommitFiles             func(count int) string
+	DiffTurnOption             func(number string, prompt string) string
+	DiffTurnStat               func(additions string, deletions string, files int) string
 	WorkspaceUntrustedBanner   func(number string, repository string) string
 	GitForgeIssuesTitle        func(forge string) string
 	FileSaveConflict           func(path string) string
@@ -774,6 +778,23 @@ const (
 	textDiffBinaryFile
 	textDiffTooLargeFile
 	textDiffTruncated
+	textDiffLatestTurn
+	textDiffTurnsGroup
+	textDiffTurnInProgress
+	textDiffNoTurns
+	textDiffCheckpointMissing
+	textDiffSharedWorktree
+	textDiffHideTests
+	textDiffOnlyTests
+	textDiffChangedFiles
+	textDiffCopyPath
+	textDiffOpenInEditor
+	textDiffViewed
+	textDiffFileChanged
+	textDiffCollapseFile
+	textDiffExpandFile
+	textDiffToggleFolder
+	textDiffViewTurnChanges
 	textGitPRActivity
 	textGitPRActivityEmpty
 	textGitPRActivityLoading
@@ -1685,6 +1706,23 @@ var keyOfText = [numTexts]string{
 	"diffBinaryFile",
 	"diffTooLargeFile",
 	"diffTruncated",
+	"diffLatestTurn",
+	"diffTurnsGroup",
+	"diffTurnInProgress",
+	"diffNoTurns",
+	"diffCheckpointMissing",
+	"diffSharedWorktree",
+	"diffHideTests",
+	"diffOnlyTests",
+	"diffChangedFiles",
+	"diffCopyPath",
+	"diffOpenInEditor",
+	"diffViewed",
+	"diffFileChanged",
+	"diffCollapseFile",
+	"diffExpandFile",
+	"diffToggleFolder",
+	"diffViewTurnChanges",
 	"gitPRActivity",
 	"gitPRActivityEmpty",
 	"gitPRActivityLoading",
@@ -2594,6 +2632,23 @@ var textsEn = i18n.NewTexts(""+
 	"Binary file not shown"+
 	"File too large to display"+
 	"Diff size limit reached; some files show stats only"+
+	"Latest turn"+
+	"Turns"+
+	"In progress"+
+	"No agent turn with a checkpoint yet"+
+	"This turn's checkpoint is no longer in the repository"+
+	"Shared worktree: other agents ran here during this turn, so their edits are included"+
+	"Hide tests"+
+	"Only test files changed"+
+	"Changed files"+
+	"Copy path"+
+	"Open in editor"+
+	"Viewed"+
+	"Changed"+
+	"Collapse file"+
+	"Expand file"+
+	"Expand or collapse folder"+
+	"View this turn's changes"+
 	"Activity"+
 	"No reviews or comments yet"+
 	"Loading activity…"+
@@ -3500,6 +3555,23 @@ var textsEn = i18n.NewTexts(""+
 		21,
 		25,
 		51,
+		11,
+		5,
+		11,
+		35,
+		53,
+		84,
+		10,
+		23,
+		13,
+		9,
+		14,
+		6,
+		7,
+		13,
+		11,
+		25,
+		24,
 		8,
 		26,
 		19,
@@ -4409,6 +4481,23 @@ var textsJa = i18n.NewTexts(""+
 	"バイナリファイルは表示されません"+
 	"ファイルが大きすぎるため表示できません"+
 	"差分がサイズ上限に達したため、一部のファイルは統計のみ表示します"+
+	"最新のターン"+
+	"ターン"+
+	"進行中"+
+	"チェックポイント付きのエージェントのターンはまだありません"+
+	"このターンのチェックポイントはリポジトリにもうありません"+
+	"共有ワークツリー: このターン中に他のエージェントもここで実行されたため、その変更も含まれます"+
+	"テストを隠す"+
+	"変更されたのはテストファイルのみです"+
+	"変更されたファイル"+
+	"パスをコピー"+
+	"エディタで開く"+
+	"閲覧済み"+
+	"変更あり"+
+	"ファイルを折りたたむ"+
+	"ファイルを展開"+
+	"フォルダを展開または折りたたむ"+
+	"このターンの変更を表示"+
 	"アクティビティ"+
 	"レビューやコメントはまだありません"+
 	"アクティビティを読み込み中…"+
@@ -5315,6 +5404,23 @@ var textsJa = i18n.NewTexts(""+
 		48,
 		57,
 		96,
+		18,
+		9,
+		9,
+		87,
+		84,
+		137,
+		18,
+		54,
+		27,
+		18,
+		21,
+		12,
+		12,
+		30,
+		21,
+		45,
+		33,
 		21,
 		51,
 		42,
@@ -6224,6 +6330,23 @@ var textsZhHans = i18n.NewTexts(""+
 	"二进制文件不显示"+
 	"文件过大，无法显示"+
 	"差异超出大小上限，部分文件仅显示统计"+
+	"最近一轮"+
+	"轮次"+
+	"进行中"+
+	"还没有带检查点的代理轮次"+
+	"该轮次的检查点已不在仓库中"+
+	"共享工作树：本轮期间其他代理也在此运行，其改动也包含在内"+
+	"隐藏测试"+
+	"只有测试文件有改动"+
+	"已更改的文件"+
+	"复制路径"+
+	"在编辑器中打开"+
+	"已查看"+
+	"已变更"+
+	"折叠文件"+
+	"展开文件"+
+	"展开或折叠文件夹"+
+	"查看本轮改动"+
 	"动态"+
 	"还没有评审或评论"+
 	"正在加载动态…"+
@@ -7130,6 +7253,23 @@ var textsZhHans = i18n.NewTexts(""+
 		24,
 		27,
 		54,
+		12,
+		6,
+		9,
+		36,
+		39,
+		84,
+		12,
+		27,
+		18,
+		12,
+		21,
+		9,
+		9,
+		12,
+		12,
+		24,
+		18,
 		6,
 		24,
 		21,
@@ -7593,6 +7733,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.GitCommitFiles != nil {
 		s.GitCommitFiles = t.GitCommitFiles
+	}
+	if t.DiffTurnOption != nil {
+		s.DiffTurnOption = t.DiffTurnOption
+	}
+	if t.DiffTurnStat != nil {
+		s.DiffTurnStat = t.DiffTurnStat
 	}
 	if t.WorkspaceUntrustedBanner != nil {
 		s.WorkspaceUntrustedBanner = t.WorkspaceUntrustedBanner
@@ -12360,6 +12506,213 @@ func DiffTruncated(cx *core.Scope) string { return For(cx).DiffTruncated() }
 
 // DiffTruncated is the package's DiffTruncated in the language of msgs.
 func (msgs Messages) DiffTruncated() string { return msgs.text(textDiffTruncated) }
+
+// DiffLatestTurn says "Latest turn"
+// in the language the app shows under cx.
+func DiffLatestTurn(cx *core.Scope) string { return For(cx).DiffLatestTurn() }
+
+// DiffLatestTurn is the package's DiffLatestTurn in the language of msgs.
+func (msgs Messages) DiffLatestTurn() string { return msgs.text(textDiffLatestTurn) }
+
+// DiffTurnsGroup says "Turns"
+// in the language the app shows under cx.
+func DiffTurnsGroup(cx *core.Scope) string { return For(cx).DiffTurnsGroup() }
+
+// DiffTurnsGroup is the package's DiffTurnsGroup in the language of msgs.
+func (msgs Messages) DiffTurnsGroup() string { return msgs.text(textDiffTurnsGroup) }
+
+// DiffTurnOption says "Turn {number}: {prompt}"
+// in the language the app shows under cx.
+func DiffTurnOption(cx *core.Scope, number string, prompt string) string {
+	return For(cx).DiffTurnOption(number, prompt)
+}
+
+// DiffTurnOption is the package's DiffTurnOption in the language of msgs.
+func (msgs Messages) DiffTurnOption(number string, prompt string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DiffTurnOption(number, prompt))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DiffTurnOption; f != nil {
+			return f(number, prompt)
+		}
+		switch lang {
+		case "", "en":
+			return "Turn " + msgs.arg(number) + ": " + msgs.arg(prompt)
+		case "ja":
+			return "ターン " + number + ": " + prompt
+		case "zh-Hans":
+			return "第 " + number + " 轮：" + prompt
+		}
+	}
+}
+
+// DiffTurnInProgress says "In progress"
+// in the language the app shows under cx.
+func DiffTurnInProgress(cx *core.Scope) string { return For(cx).DiffTurnInProgress() }
+
+// DiffTurnInProgress is the package's DiffTurnInProgress in the language of msgs.
+func (msgs Messages) DiffTurnInProgress() string { return msgs.text(textDiffTurnInProgress) }
+
+// DiffTurnStat says "+{additions} −{deletions} · {files, plural, one {# file} other {# files}}"
+// in the language the app shows under cx.
+func DiffTurnStat(cx *core.Scope, additions string, deletions string, files int) string {
+	return For(cx).DiffTurnStat(additions, deletions, files)
+}
+
+// DiffTurnStat is the package's DiffTurnStat in the language of msgs.
+func (msgs Messages) DiffTurnStat(additions string, deletions string, files int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DiffTurnStat(additions, deletions, files))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DiffTurnStat; f != nil {
+			return f(additions, deletions, files)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			b.WriteString("+")
+			b.WriteString(msgs.arg(additions))
+			b.WriteString(" −")
+			b.WriteString(msgs.arg(deletions))
+			b.WriteString(" · ")
+			switch i18n.Cardinal("en", float64(files)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(files))))
+				b.WriteString(" file")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(files))))
+				b.WriteString(" files")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			b.WriteString("+")
+			b.WriteString(additions)
+			b.WriteString(" −")
+			b.WriteString(deletions)
+			b.WriteString(" · ")
+			switch i18n.Cardinal("ja", float64(files)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(files)))
+				b.WriteString(" ファイル")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			b.WriteString("+")
+			b.WriteString(additions)
+			b.WriteString(" −")
+			b.WriteString(deletions)
+			b.WriteString(" · ")
+			switch i18n.Cardinal("zh-Hans", float64(files)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(files)))
+				b.WriteString(" 个文件")
+			}
+			return b.String()
+		}
+	}
+}
+
+// DiffNoTurns says "No agent turn with a checkpoint yet"
+// in the language the app shows under cx.
+func DiffNoTurns(cx *core.Scope) string { return For(cx).DiffNoTurns() }
+
+// DiffNoTurns is the package's DiffNoTurns in the language of msgs.
+func (msgs Messages) DiffNoTurns() string { return msgs.text(textDiffNoTurns) }
+
+// DiffCheckpointMissing says "This turn's checkpoint is no longer in the repository"
+// in the language the app shows under cx.
+func DiffCheckpointMissing(cx *core.Scope) string { return For(cx).DiffCheckpointMissing() }
+
+// DiffCheckpointMissing is the package's DiffCheckpointMissing in the language of msgs.
+func (msgs Messages) DiffCheckpointMissing() string { return msgs.text(textDiffCheckpointMissing) }
+
+// DiffSharedWorktree says "Shared worktree: other agents ran here during this turn, so their edits are included"
+// in the language the app shows under cx.
+func DiffSharedWorktree(cx *core.Scope) string { return For(cx).DiffSharedWorktree() }
+
+// DiffSharedWorktree is the package's DiffSharedWorktree in the language of msgs.
+func (msgs Messages) DiffSharedWorktree() string { return msgs.text(textDiffSharedWorktree) }
+
+// DiffHideTests says "Hide tests"
+// in the language the app shows under cx.
+func DiffHideTests(cx *core.Scope) string { return For(cx).DiffHideTests() }
+
+// DiffHideTests is the package's DiffHideTests in the language of msgs.
+func (msgs Messages) DiffHideTests() string { return msgs.text(textDiffHideTests) }
+
+// DiffOnlyTests says "Only test files changed"
+// in the language the app shows under cx.
+func DiffOnlyTests(cx *core.Scope) string { return For(cx).DiffOnlyTests() }
+
+// DiffOnlyTests is the package's DiffOnlyTests in the language of msgs.
+func (msgs Messages) DiffOnlyTests() string { return msgs.text(textDiffOnlyTests) }
+
+// DiffChangedFiles says "Changed files"
+// in the language the app shows under cx.
+func DiffChangedFiles(cx *core.Scope) string { return For(cx).DiffChangedFiles() }
+
+// DiffChangedFiles is the package's DiffChangedFiles in the language of msgs.
+func (msgs Messages) DiffChangedFiles() string { return msgs.text(textDiffChangedFiles) }
+
+// DiffCopyPath says "Copy path"
+// in the language the app shows under cx.
+func DiffCopyPath(cx *core.Scope) string { return For(cx).DiffCopyPath() }
+
+// DiffCopyPath is the package's DiffCopyPath in the language of msgs.
+func (msgs Messages) DiffCopyPath() string { return msgs.text(textDiffCopyPath) }
+
+// DiffOpenInEditor says "Open in editor"
+// in the language the app shows under cx.
+func DiffOpenInEditor(cx *core.Scope) string { return For(cx).DiffOpenInEditor() }
+
+// DiffOpenInEditor is the package's DiffOpenInEditor in the language of msgs.
+func (msgs Messages) DiffOpenInEditor() string { return msgs.text(textDiffOpenInEditor) }
+
+// DiffViewed says "Viewed"
+// in the language the app shows under cx.
+func DiffViewed(cx *core.Scope) string { return For(cx).DiffViewed() }
+
+// DiffViewed is the package's DiffViewed in the language of msgs.
+func (msgs Messages) DiffViewed() string { return msgs.text(textDiffViewed) }
+
+// DiffFileChanged says "Changed"
+// in the language the app shows under cx.
+func DiffFileChanged(cx *core.Scope) string { return For(cx).DiffFileChanged() }
+
+// DiffFileChanged is the package's DiffFileChanged in the language of msgs.
+func (msgs Messages) DiffFileChanged() string { return msgs.text(textDiffFileChanged) }
+
+// DiffCollapseFile says "Collapse file"
+// in the language the app shows under cx.
+func DiffCollapseFile(cx *core.Scope) string { return For(cx).DiffCollapseFile() }
+
+// DiffCollapseFile is the package's DiffCollapseFile in the language of msgs.
+func (msgs Messages) DiffCollapseFile() string { return msgs.text(textDiffCollapseFile) }
+
+// DiffExpandFile says "Expand file"
+// in the language the app shows under cx.
+func DiffExpandFile(cx *core.Scope) string { return For(cx).DiffExpandFile() }
+
+// DiffExpandFile is the package's DiffExpandFile in the language of msgs.
+func (msgs Messages) DiffExpandFile() string { return msgs.text(textDiffExpandFile) }
+
+// DiffToggleFolder says "Expand or collapse folder"
+// in the language the app shows under cx.
+func DiffToggleFolder(cx *core.Scope) string { return For(cx).DiffToggleFolder() }
+
+// DiffToggleFolder is the package's DiffToggleFolder in the language of msgs.
+func (msgs Messages) DiffToggleFolder() string { return msgs.text(textDiffToggleFolder) }
+
+// DiffViewTurnChanges says "View this turn's changes"
+// in the language the app shows under cx.
+func DiffViewTurnChanges(cx *core.Scope) string { return For(cx).DiffViewTurnChanges() }
+
+// DiffViewTurnChanges is the package's DiffViewTurnChanges in the language of msgs.
+func (msgs Messages) DiffViewTurnChanges() string { return msgs.text(textDiffViewTurnChanges) }
 
 // GitPRActivity says "Activity"
 // in the language the app shows under cx.

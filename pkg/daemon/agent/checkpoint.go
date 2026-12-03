@@ -7,46 +7,83 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/yldm/kaji/pkg/daemon/git"
+	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// CaptureGitCheckpoint creates a non-destructive git snapshot SHA representing the current
-// working tree (using `git stash create` when dirty, or `HEAD` when clean). Returns "" if not a git repo.
-func CaptureGitCheckpoint(cwd string) string {
+// checkpointRefPrefix namespaces the refs that pin turn checkpoints, so git gc keeps them for as long as the agent exists.
+const checkpointRefPrefix = "refs/kaji/checkpoints/"
+
+// checkpointRef names the ref pinning one edge ("start" or "end") of an agent turn.
+func checkpointRef(agentID, turnID, edge string) string {
+	return checkpointRefPrefix + agentID + "/" + turnID + "/" + edge
+}
+
+// CaptureGitCheckpoint snapshots the working tree, untracked files that .gitignore does not exclude included, as a commit built in a temporary index, pins it under ref, and returns its SHA. It leaves the index and working tree untouched and returns "" outside a git repository.
+func CaptureGitCheckpoint(cwd, ref string) string {
 	if strings.TrimSpace(cwd) == "" {
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-
-	// Ensure cwd is inside a git repository.
-	check := exec.CommandContext(ctx, "git", "rev-parse", "--is-inside-work-tree")
-	check.Dir = cwd
-	if out, err := check.Output(); err != nil || strings.TrimSpace(string(out)) != "true" {
+	sha, err := git.PinSnapshot(ctx, cwd, ref)
+	if err != nil {
 		return ""
 	}
-
-	// `git stash create` builds a dangling commit of tracked staged+unstaged state without touching the worktree.
-	stashCmd := exec.CommandContext(ctx, "git", "stash", "create")
-	stashCmd.Dir = cwd
-	if out, err := stashCmd.Output(); err == nil {
-		if sha := strings.TrimSpace(string(out)); sha != "" {
-			return sha
-		}
-	}
-
-	// Working tree is clean -> record HEAD commit SHA.
-	headCmd := exec.CommandContext(ctx, "git", "rev-parse", "HEAD")
-	headCmd.Dir = cwd
-	if out, err := headCmd.Output(); err == nil {
-		return strings.TrimSpace(string(out))
-	}
-	return ""
+	return sha
 }
 
-// RestoreGitCheckpoint restores tracked workspace files to the exact tree recorded in ref.
+// deleteGitCheckpoints drops every checkpoint ref an agent pinned in cwd, letting git gc reclaim the snapshots.
+func deleteGitCheckpoints(cwd, agentID string) {
+	if strings.TrimSpace(cwd) == "" || agentID == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := git.DeleteRefs(ctx, cwd, checkpointRefPrefix+agentID+"/"); err != nil {
+		log.Printf("agent %s: delete checkpoint refs: %v", agentID, err)
+	}
+}
+
+// turnDiffStat counts what a turn changed between its start and end checkpoints.
+func turnDiffStat(cwd, from, to string) *protocol.TurnDiffStat {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	st, err := git.TurnDiffStat(ctx, cwd, from, to)
+	if err != nil {
+		return nil
+	}
+	return &st
+}
+
+// pinForkedCheckpoints pins a fork's copy of its parent's turn checkpoints under the fork's own refs, so deleting the parent does not let git gc drop the snapshots the fork's turn diffs and rewinds still read.
+func pinForkedCheckpoints(cwd, agentID string, rows []protocol.TimelineRow) {
+	if strings.TrimSpace(cwd) == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	for _, r := range rows {
+		if r.Item.TurnID == "" {
+			continue
+		}
+		for edge, sha := range map[string]string{"start": r.Item.CheckpointRef, "end": r.Item.EndCheckpointRef} {
+			if sha == "" {
+				continue
+			}
+			if err := git.PinRef(ctx, cwd, checkpointRef(agentID, r.Item.TurnID, edge), sha); err != nil {
+				log.Printf("agent %s: pin forked checkpoint: %v", agentID, err)
+			}
+		}
+	}
+}
+
+// RestoreGitCheckpoint restores the workspace files recorded in ref, untracked ones included, without touching the index or removing files the checkpoint does not hold.
 func RestoreGitCheckpoint(cwd, ref string) error {
 	if strings.TrimSpace(cwd) == "" || strings.TrimSpace(ref) == "" {
 		return errors.New("checkpoint ref unavailable for this turn")
@@ -54,7 +91,8 @@ func RestoreGitCheckpoint(cwd, ref string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, "git", "checkout", ref, "--", ".")
+	// Overlay mode keeps files the checkpoint lacks; restoring only the worktree keeps a checkpoint's untracked files untracked instead of staging them.
+	cmd := exec.CommandContext(ctx, "git", "restore", "--source="+ref, "--worktree", "--overlay", "--", ".")
 	cmd.Dir = cwd
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

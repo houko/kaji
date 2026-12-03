@@ -1,0 +1,181 @@
+//go:build !js
+
+package git
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// snapshotIdentity signs checkpoint commits, so a snapshot never depends on the user's git identity being configured.
+var snapshotIdentity = []string{"GIT_AUTHOR_NAME=Kaji", "GIT_AUTHOR_EMAIL=kaji@localhost", "GIT_COMMITTER_NAME=Kaji", "GIT_COMMITTER_EMAIL=kaji@localhost"}
+
+// runGitEnv is runGit with extra environment variables.
+func runGitEnv(ctx context.Context, cwd string, env []string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = cwd
+	cmd.Env = append(os.Environ(), env...)
+	var stdout, stderr strings.Builder
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return stdout.String(), fmt.Errorf("git %s: %s", strings.Join(args, " "), msg)
+	}
+	return stdout.String(), nil
+}
+
+// SnapshotTree writes the checkout's working tree as a tree object, untracked files that .gitignore does not exclude included, and returns its id. It stages into a private copy of the index (GIT_INDEX_FILE), so the repository's own index and working tree stay untouched; the copy keeps git's stat cache, so unchanged files are not hashed again.
+func SnapshotTree(ctx context.Context, cwd string) (string, error) {
+	top, err := runGit(ctx, cwd, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", err
+	}
+	top = strings.TrimSpace(top)
+	dir, err := os.MkdirTemp("", "kaji-snapshot-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+	index := filepath.Join(dir, "index")
+	env := []string{"GIT_INDEX_FILE=" + index}
+
+	seeded := false
+	if real, err := runGit(ctx, top, "rev-parse", "--path-format=absolute", "--git-path", "index"); err == nil {
+		real = strings.TrimSpace(real)
+		// The copy keeps the index's modification time: git trusts a cached stat only for files last modified before the index was written ("racy git"), so a fresh mtime would hide a same-size edit made in the second the index was last written. The time is read first, so an index rewritten meanwhile only makes git rehash more.
+		if info, err := os.Stat(real); err == nil {
+			if raw, err := os.ReadFile(real); err == nil && os.WriteFile(index, raw, 0o600) == nil {
+				seeded = os.Chtimes(index, info.ModTime(), info.ModTime()) == nil
+			}
+		}
+	}
+	if !seeded {
+		base := "HEAD"
+		if _, err := runGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
+			base = emptyTreeObjectID
+		}
+		if _, err := runGitEnv(ctx, top, env, "read-tree", base); err != nil {
+			return "", err
+		}
+	}
+	if _, err := runGitEnv(ctx, top, env, "add", "-A"); err != nil {
+		return "", err
+	}
+	tree, err := runGitEnv(ctx, top, env, "write-tree")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(tree), nil
+}
+
+// PinSnapshot records the working tree (see SnapshotTree) as a commit whose parent is HEAD, pins it under ref so git gc keeps it, and returns the commit id.
+func PinSnapshot(ctx context.Context, cwd, ref string) (string, error) {
+	tree, err := SnapshotTree(ctx, cwd)
+	if err != nil {
+		return "", err
+	}
+	args := []string{"commit-tree", tree, "-m", "kaji checkpoint"}
+	if head, err := runGit(ctx, cwd, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
+		args = append(args, "-p", strings.TrimSpace(head))
+	}
+	out, err := runGitEnv(ctx, cwd, snapshotIdentity, args...)
+	if err != nil {
+		return "", err
+	}
+	sha := strings.TrimSpace(out)
+	if err := PinRef(ctx, cwd, ref, sha); err != nil {
+		return "", err
+	}
+	return sha, nil
+}
+
+// PinRef points ref at an existing commit, such as a forked agent's copy of another agent's checkpoint, so git gc keeps the commit while ref exists.
+func PinRef(ctx context.Context, cwd, ref, sha string) error {
+	_, err := runGit(ctx, cwd, "update-ref", ref, sha)
+	return err
+}
+
+// DeleteRefs removes every ref under prefix, such as an agent's pinned checkpoints.
+func DeleteRefs(ctx context.Context, cwd, prefix string) error {
+	out, err := runGit(ctx, cwd, "for-each-ref", "--format=%(refname)", prefix)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, ref := range strings.Split(strings.TrimSpace(out), "\n") {
+		if ref = strings.TrimSpace(ref); ref != "" {
+			if _, err := runGit(ctx, cwd, "update-ref", "-d", ref); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// objectExists reports whether the repository still holds the commit or tree id names.
+func objectExists(ctx context.Context, cwd, id string) bool {
+	_, err := runGit(ctx, cwd, "cat-file", "-e", id+"^{tree}")
+	return err == nil
+}
+
+// TurnDiffStat counts the lines and files that changed between two commits or trees.
+func TurnDiffStat(ctx context.Context, cwd, from, to string) (protocol.TurnDiffStat, error) {
+	out, err := runGit(ctx, cwd, "--no-optional-locks", "diff", "--numstat", "-z", "-M", from, to)
+	if err != nil {
+		return protocol.TurnDiffStat{}, err
+	}
+	var st protocol.TurnDiffStat
+	for path, e := range parseNumstatZ(out) {
+		if path == "" {
+			continue
+		}
+		st.Files++
+		st.Additions += e.add
+		st.Deletions += e.del
+	}
+	return st, nil
+}
+
+// turnDiff compares a turn's start checkpoint with its end checkpoint, or with the working tree right now while the turn runs (toRef empty). A checkpoint git no longer holds fails with CHECKPOINT_MISSING in resp.Error.
+func (s *Service) turnDiff(ctx context.Context, cwd string, opts DiffOptions, budget *diffBudget) ([]protocol.CheckoutDiffFile, *protocol.CheckoutError, error) {
+	from, to := strings.TrimSpace(opts.FromRef), strings.TrimSpace(opts.ToRef)
+	if from == "" {
+		return nil, &protocol.CheckoutError{Code: protocol.CheckoutErrCheckpointMissing, Message: "turn has no start checkpoint"}, nil
+	}
+	// The refs come from the client and end up as git arguments, so one that git would read as an option is rejected.
+	if strings.HasPrefix(from, "-") || strings.HasPrefix(to, "-") {
+		return nil, nil, errors.New("invalid turn checkpoint")
+	}
+	for _, id := range []string{from, to} {
+		if id != "" && !objectExists(ctx, cwd, id) {
+			return nil, &protocol.CheckoutError{Code: protocol.CheckoutErrCheckpointMissing, Message: "checkpoint " + shortID(id) + " is no longer in the repository"}, nil
+		}
+	}
+	if to == "" {
+		tree, err := SnapshotTree(ctx, cwd)
+		if err != nil {
+			return nil, nil, err
+		}
+		to = tree
+	}
+	files, err := s.trackedDiff(ctx, cwd, diffSpec{args: []string{"diff", from, to}, oldRef: from, newRef: to}, opts.IgnoreWhitespace, budget)
+	return files, nil, err
+}
+
+func shortID(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
+}
