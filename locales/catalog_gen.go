@@ -59,6 +59,8 @@ var Parameters = map[string][]string{
 	"AgentTurnStalledTools":          {"tools"},
 	"ComposerQueuedCount":            {"count"},
 	"PermissionFromChild":            {"name"},
+	"AutoReviewAllowed":              {"tool"},
+	"AutoReviewBlocked":              {"tool"},
 	"ResourcesProcesses":             {"count"},
 	"ResourcesEndTitle":              {"name"},
 	"ContentSearchSummary":           {"results", "files"},
@@ -210,6 +212,8 @@ type Translation struct {
 	AgentTurnStalledTools          func(tools string) string
 	ComposerQueuedCount            func(count int) string
 	PermissionFromChild            func(name string) string
+	AutoReviewAllowed              func(tool string) string
+	AutoReviewBlocked              func(tool string) string
 	ResourcesProcesses             func(count int) string
 	ResourcesEndTitle              func(name string) string
 	ContentSearchSummary           func(results int, files int) string
@@ -433,6 +437,15 @@ const (
 	textPermissionAllowOnce
 	textPermissionAllowAlways
 	textPermissionDeny
+	textPermissionAutoReviewUnavailable
+	textPermissionAutoReviewCredential
+	textPermissionAutoReviewSystemPath
+	textPermissionAutoReviewPrivilege
+	textAutoReviewUnavailableNotice
+	textModeDescriptionDefault
+	textModeDescriptionPlan
+	textModeDescriptionAuto
+	textModeDescriptionFullAccess
 	textDiffUnified
 	textDiffSplit
 	textDiffWorkingTree
@@ -1128,6 +1141,12 @@ const (
 	textMetadataInstructionsHint
 	textMetadataInstructionsPlaceholder
 	textMetadataSaveError
+	textAutoReviewTitle
+	textAutoReviewDescription
+	textAutoReviewModel
+	textAutoReviewModelHint
+	textAutoReviewModelInherit
+	textAutoReviewSaveError
 	textFileChangedOnDisk
 	textFileDeletedOnDisk
 	textFileConflictDescription
@@ -1626,6 +1645,15 @@ var keyOfText = [numTexts]string{
 	"permissionAllowOnce",
 	"permissionAllowAlways",
 	"permissionDeny",
+	"permissionAutoReviewUnavailable",
+	"permissionAutoReviewCredential",
+	"permissionAutoReviewSystemPath",
+	"permissionAutoReviewPrivilege",
+	"autoReviewUnavailableNotice",
+	"modeDescriptionDefault",
+	"modeDescriptionPlan",
+	"modeDescriptionAuto",
+	"modeDescriptionFullAccess",
 	"diffUnified",
 	"diffSplit",
 	"diffWorkingTree",
@@ -2321,6 +2349,12 @@ var keyOfText = [numTexts]string{
 	"metadataInstructionsHint",
 	"metadataInstructionsPlaceholder",
 	"metadataSaveError",
+	"autoReviewTitle",
+	"autoReviewDescription",
+	"autoReviewModel",
+	"autoReviewModelHint",
+	"autoReviewModelInherit",
+	"autoReviewSaveError",
 	"fileChangedOnDisk",
 	"fileDeletedOnDisk",
 	"fileConflictDescription",
@@ -2817,6 +2851,15 @@ var textsEn = i18n.NewTexts(""+
 	"Allow once"+
 	"Allow always"+
 	"Deny"+
+	"Auto review could not run, so this action needs your confirmation."+
+	"Auto review never approves access to credential or key files."+
+	"Auto review never approves writes to system directories."+
+	"Auto review never approves commands run with elevated privileges."+
+	"Auto review is unavailable, so the actions it checks need your confirmation. Choose a reviewer model in Settings, or switch to Full access to avoid interruptions at higher risk."+
+	"Ask before risky tools"+
+	"Read-only exploration and planning"+
+	"Approve safe actions, review the rest, ask only when risky"+
+	"Approve every edit and command"+
 	"Unified"+
 	"Split"+
 	"Working tree"+
@@ -3512,6 +3555,12 @@ var textsEn = i18n.NewTexts(""+
 	"Applied to all generated metadata on this host"+
 	"Example: Write in Simplified Chinese. Keep phrasing consistent across titles and commits."+
 	"Unable to update metadata generation"+
+	"Auto review"+
+	"The model that reviews tool requests of agents in Auto mode when Kaji's safety rules cannot approve them on their own"+
+	"Reviewer model"+
+	"A small, fast model keeps reviews within their 10 second limit"+
+	"Same as metadata generation"+
+	"Unable to update auto review"+
 	"Changed on disk"+
 	"File deleted on disk"+
 	"The local buffer was preserved. Choose which version to keep."+
@@ -4005,6 +4054,15 @@ var textsEn = i18n.NewTexts(""+
 		10,
 		12,
 		4,
+		66,
+		61,
+		56,
+		65,
+		177,
+		22,
+		34,
+		58,
+		30,
 		7,
 		5,
 		12,
@@ -4700,6 +4758,12 @@ var textsEn = i18n.NewTexts(""+
 		46,
 		89,
 		36,
+		11,
+		117,
+		14,
+		62,
+		27,
+		28,
 		15,
 		20,
 		61,
@@ -5196,6 +5260,15 @@ var textsJa = i18n.NewTexts(""+
 	"今回のみ許可"+
 	"常に許可"+
 	"拒否"+
+	"自動レビューを実行できなかったため、この操作には確認が必要です。"+
+	"自動レビューは認証情報や鍵ファイルへのアクセスを承認しません。"+
+	"自動レビューはシステムディレクトリへの書き込みを承認しません。"+
+	"自動レビューは昇格した権限で実行するコマンドを承認しません。"+
+	"自動レビューを利用できないため、レビュー対象の操作には確認が必要です。設定でレビュー用モデルを選ぶか、中断を避けたい場合はフルアクセスに切り替えてください（リスクが高くなります）。"+
+	"リスクのあるツールの前に確認"+
+	"読み取り専用の調査と計画"+
+	"安全な操作は承認し、残りはレビューし、リスクがあるときだけ確認"+
+	"すべての編集とコマンドを承認"+
 	"統合"+
 	"分割"+
 	"作業ツリー"+
@@ -5891,6 +5964,12 @@ var textsJa = i18n.NewTexts(""+
 	"このホストで生成されるすべてのメタデータに適用されます"+
 	"例：日本語で書く。タイトルとコミットの表現をそろえる。"+
 	"メタデータ生成の設定を更新できません"+
+	"自動レビュー"+
+	"Kaji の安全ルールだけでは承認できないとき、自動モードのエージェントのツール要求をレビューするモデル"+
+	"レビュー用モデル"+
+	"小さく高速なモデルなら 10 秒の制限内にレビューが終わります"+
+	"メタデータ生成と同じ"+
+	"自動レビューの設定を更新できません"+
 	"ディスク上で変更されました"+
 	"ファイルはディスク上から削除されました"+
 	"ローカルの内容は保持されています。残すバージョンを選択してください。"+
@@ -6384,6 +6463,15 @@ var textsJa = i18n.NewTexts(""+
 		18,
 		12,
 		6,
+		96,
+		93,
+		93,
+		90,
+		270,
+		42,
+		36,
+		93,
+		42,
 		6,
 		6,
 		15,
@@ -7079,6 +7167,12 @@ var textsJa = i18n.NewTexts(""+
 		81,
 		81,
 		54,
+		18,
+		146,
+		24,
+		85,
+		30,
+		51,
 		39,
 		57,
 		102,
@@ -7575,6 +7669,15 @@ var textsZhHans = i18n.NewTexts(""+
 	"仅允许一次"+
 	"始终允许"+
 	"拒绝"+
+	"自动审查未能运行，此操作需要你确认。"+
+	"自动审查从不批准访问凭据或密钥文件。"+
+	"自动审查从不批准写入系统目录。"+
+	"自动审查从不批准以提升权限运行的命令。"+
+	"自动审查不可用，需要审查的操作将请你确认。可在设置中选择审查模型，或切换到完全访问以免被打断（风险更高）。"+
+	"运行有风险的工具前询问"+
+	"只读探索与规划"+
+	"自动批准安全操作，审查其余操作，仅在有风险时询问"+
+	"批准所有编辑和命令"+
 	"统一视图"+
 	"分栏视图"+
 	"工作区更改"+
@@ -8270,6 +8373,12 @@ var textsZhHans = i18n.NewTexts(""+
 	"应用于此主机上生成的所有元数据"+
 	"示例：使用简体中文。标题和提交说明的措辞保持一致。"+
 	"无法更新元数据生成设置"+
+	"自动审查"+
+	"当 Kaji 的安全规则无法自行批准时，用于审查自动模式下智能体工具请求的模型"+
+	"审查模型"+
+	"小而快的模型能让审查在 10 秒限制内完成"+
+	"与元数据生成相同"+
+	"无法更新自动审查设置"+
 	"磁盘上的文件已更改"+
 	"文件已从磁盘删除"+
 	"本地内容已保留。请选择要保留的版本。"+
@@ -8763,6 +8872,15 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		12,
 		6,
+		54,
+		54,
+		45,
+		57,
+		159,
+		33,
+		21,
+		72,
+		27,
 		12,
 		12,
 		15,
@@ -9458,6 +9576,12 @@ var textsZhHans = i18n.NewTexts(""+
 		45,
 		75,
 		33,
+		12,
+		105,
+		12,
+		55,
+		24,
+		30,
 		27,
 		24,
 		54,
@@ -9963,6 +10087,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PermissionFromChild != nil {
 		s.PermissionFromChild = t.PermissionFromChild
+	}
+	if t.AutoReviewAllowed != nil {
+		s.AutoReviewAllowed = t.AutoReviewAllowed
+	}
+	if t.AutoReviewBlocked != nil {
+		s.AutoReviewBlocked = t.AutoReviewBlocked
 	}
 	if t.ResourcesProcesses != nil {
 		s.ResourcesProcesses = t.ResourcesProcesses
@@ -11414,6 +11544,137 @@ func (msgs Messages) PermissionFromChild(name string) string {
 			return "来自 " + name + " 的审批请求"
 		}
 	}
+}
+
+// PermissionAutoReviewUnavailable says "Auto review could not run, so this action needs your confirmation."
+// in the language the app shows under cx.
+func PermissionAutoReviewUnavailable(cx *core.Scope) string {
+	return For(cx).PermissionAutoReviewUnavailable()
+}
+
+// PermissionAutoReviewUnavailable is the package's PermissionAutoReviewUnavailable in the language of msgs.
+func (msgs Messages) PermissionAutoReviewUnavailable() string {
+	return msgs.text(textPermissionAutoReviewUnavailable)
+}
+
+// PermissionAutoReviewCredential says "Auto review never approves access to credential or key files."
+// in the language the app shows under cx.
+func PermissionAutoReviewCredential(cx *core.Scope) string {
+	return For(cx).PermissionAutoReviewCredential()
+}
+
+// PermissionAutoReviewCredential is the package's PermissionAutoReviewCredential in the language of msgs.
+func (msgs Messages) PermissionAutoReviewCredential() string {
+	return msgs.text(textPermissionAutoReviewCredential)
+}
+
+// PermissionAutoReviewSystemPath says "Auto review never approves writes to system directories."
+// in the language the app shows under cx.
+func PermissionAutoReviewSystemPath(cx *core.Scope) string {
+	return For(cx).PermissionAutoReviewSystemPath()
+}
+
+// PermissionAutoReviewSystemPath is the package's PermissionAutoReviewSystemPath in the language of msgs.
+func (msgs Messages) PermissionAutoReviewSystemPath() string {
+	return msgs.text(textPermissionAutoReviewSystemPath)
+}
+
+// PermissionAutoReviewPrivilege says "Auto review never approves commands run with elevated privileges."
+// in the language the app shows under cx.
+func PermissionAutoReviewPrivilege(cx *core.Scope) string {
+	return For(cx).PermissionAutoReviewPrivilege()
+}
+
+// PermissionAutoReviewPrivilege is the package's PermissionAutoReviewPrivilege in the language of msgs.
+func (msgs Messages) PermissionAutoReviewPrivilege() string {
+	return msgs.text(textPermissionAutoReviewPrivilege)
+}
+
+// AutoReviewAllowed says "Auto review approved {tool}"
+// in the language the app shows under cx.
+func AutoReviewAllowed(cx *core.Scope, tool string) string { return For(cx).AutoReviewAllowed(tool) }
+
+// AutoReviewAllowed is the package's AutoReviewAllowed in the language of msgs.
+func (msgs Messages) AutoReviewAllowed(tool string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AutoReviewAllowed(tool))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AutoReviewAllowed; f != nil {
+			return f(tool)
+		}
+		switch lang {
+		case "", "en":
+			return "Auto review approved " + msgs.arg(tool)
+		case "ja":
+			return "自動レビューが " + tool + " を承認しました"
+		case "zh-Hans":
+			return "自动审查已批准 " + tool
+		}
+	}
+}
+
+// AutoReviewBlocked says "Auto review blocked {tool}"
+// in the language the app shows under cx.
+func AutoReviewBlocked(cx *core.Scope, tool string) string { return For(cx).AutoReviewBlocked(tool) }
+
+// AutoReviewBlocked is the package's AutoReviewBlocked in the language of msgs.
+func (msgs Messages) AutoReviewBlocked(tool string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AutoReviewBlocked(tool))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AutoReviewBlocked; f != nil {
+			return f(tool)
+		}
+		switch lang {
+		case "", "en":
+			return "Auto review blocked " + msgs.arg(tool)
+		case "ja":
+			return "自動レビューが " + tool + " をブロックしました"
+		case "zh-Hans":
+			return "自动审查已拦截 " + tool
+		}
+	}
+}
+
+// AutoReviewUnavailableNotice says "Auto review is unavailable, so the actions it checks need your confirmation. Choose a reviewer model in Settings, or switch to Full access to avoid interruptions at higher risk."
+// in the language the app shows under cx.
+func AutoReviewUnavailableNotice(cx *core.Scope) string { return For(cx).AutoReviewUnavailableNotice() }
+
+// AutoReviewUnavailableNotice is the package's AutoReviewUnavailableNotice in the language of msgs.
+func (msgs Messages) AutoReviewUnavailableNotice() string {
+	return msgs.text(textAutoReviewUnavailableNotice)
+}
+
+// ModeDescriptionDefault says "Ask before risky tools"
+// in the language the app shows under cx.
+func ModeDescriptionDefault(cx *core.Scope) string { return For(cx).ModeDescriptionDefault() }
+
+// ModeDescriptionDefault is the package's ModeDescriptionDefault in the language of msgs.
+func (msgs Messages) ModeDescriptionDefault() string { return msgs.text(textModeDescriptionDefault) }
+
+// ModeDescriptionPlan says "Read-only exploration and planning"
+// in the language the app shows under cx.
+func ModeDescriptionPlan(cx *core.Scope) string { return For(cx).ModeDescriptionPlan() }
+
+// ModeDescriptionPlan is the package's ModeDescriptionPlan in the language of msgs.
+func (msgs Messages) ModeDescriptionPlan() string { return msgs.text(textModeDescriptionPlan) }
+
+// ModeDescriptionAuto says "Approve safe actions, review the rest, ask only when risky"
+// in the language the app shows under cx.
+func ModeDescriptionAuto(cx *core.Scope) string { return For(cx).ModeDescriptionAuto() }
+
+// ModeDescriptionAuto is the package's ModeDescriptionAuto in the language of msgs.
+func (msgs Messages) ModeDescriptionAuto() string { return msgs.text(textModeDescriptionAuto) }
+
+// ModeDescriptionFullAccess says "Approve every edit and command"
+// in the language the app shows under cx.
+func ModeDescriptionFullAccess(cx *core.Scope) string { return For(cx).ModeDescriptionFullAccess() }
+
+// ModeDescriptionFullAccess is the package's ModeDescriptionFullAccess in the language of msgs.
+func (msgs Messages) ModeDescriptionFullAccess() string {
+	return msgs.text(textModeDescriptionFullAccess)
 }
 
 // DiffUnified says "Unified"
@@ -17596,6 +17857,48 @@ func MetadataSaveError(cx *core.Scope) string { return For(cx).MetadataSaveError
 
 // MetadataSaveError is the package's MetadataSaveError in the language of msgs.
 func (msgs Messages) MetadataSaveError() string { return msgs.text(textMetadataSaveError) }
+
+// AutoReviewTitle says "Auto review"
+// in the language the app shows under cx.
+func AutoReviewTitle(cx *core.Scope) string { return For(cx).AutoReviewTitle() }
+
+// AutoReviewTitle is the package's AutoReviewTitle in the language of msgs.
+func (msgs Messages) AutoReviewTitle() string { return msgs.text(textAutoReviewTitle) }
+
+// AutoReviewDescription says "The model that reviews tool requests of agents in Auto mode when Kaji's safety rules cannot approve them on their own"
+// in the language the app shows under cx.
+func AutoReviewDescription(cx *core.Scope) string { return For(cx).AutoReviewDescription() }
+
+// AutoReviewDescription is the package's AutoReviewDescription in the language of msgs.
+func (msgs Messages) AutoReviewDescription() string { return msgs.text(textAutoReviewDescription) }
+
+// AutoReviewModel says "Reviewer model"
+// in the language the app shows under cx.
+func AutoReviewModel(cx *core.Scope) string { return For(cx).AutoReviewModel() }
+
+// AutoReviewModel is the package's AutoReviewModel in the language of msgs.
+func (msgs Messages) AutoReviewModel() string { return msgs.text(textAutoReviewModel) }
+
+// AutoReviewModelHint says "A small, fast model keeps reviews within their 10 second limit"
+// in the language the app shows under cx.
+func AutoReviewModelHint(cx *core.Scope) string { return For(cx).AutoReviewModelHint() }
+
+// AutoReviewModelHint is the package's AutoReviewModelHint in the language of msgs.
+func (msgs Messages) AutoReviewModelHint() string { return msgs.text(textAutoReviewModelHint) }
+
+// AutoReviewModelInherit says "Same as metadata generation"
+// in the language the app shows under cx.
+func AutoReviewModelInherit(cx *core.Scope) string { return For(cx).AutoReviewModelInherit() }
+
+// AutoReviewModelInherit is the package's AutoReviewModelInherit in the language of msgs.
+func (msgs Messages) AutoReviewModelInherit() string { return msgs.text(textAutoReviewModelInherit) }
+
+// AutoReviewSaveError says "Unable to update auto review"
+// in the language the app shows under cx.
+func AutoReviewSaveError(cx *core.Scope) string { return For(cx).AutoReviewSaveError() }
+
+// AutoReviewSaveError is the package's AutoReviewSaveError in the language of msgs.
+func (msgs Messages) AutoReviewSaveError() string { return msgs.text(textAutoReviewSaveError) }
 
 // FileChangedOnDisk says "Changed on disk"
 // in the language the app shows under cx.

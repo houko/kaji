@@ -171,6 +171,7 @@ func composerProviderControls(cx *core.Scope, app *state.AppState, chip func(tes
 								return ui.MenuItem{
 									TestID:   "composer-mode-" + item().ID,
 									TextFunc: func() string { return item().Label },
+									Trailing: core.Text{ContentFunc: func() string { return modeDescription(cx, item()) }, MaxLines: 1, Style: core.Style{FontSize: 11.5, Margin: core.Edges{Left: 16}}, StyleFunc: ui.Colored(colors.Muted)},
 									Checked:  func() bool { return app.ComposerMode.Get() == item().ID },
 									OnSelect: func() {
 										modeOpen.Set(false)

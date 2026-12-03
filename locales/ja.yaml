@@ -206,6 +206,28 @@ permissionDeny:
   message: 拒否
 permissionFromChild:
   message: "{name} からの承認依頼"
+permissionAutoReviewUnavailable:
+  message: "自動レビューを実行できなかったため、この操作には確認が必要です。"
+permissionAutoReviewCredential:
+  message: "自動レビューは認証情報や鍵ファイルへのアクセスを承認しません。"
+permissionAutoReviewSystemPath:
+  message: "自動レビューはシステムディレクトリへの書き込みを承認しません。"
+permissionAutoReviewPrivilege:
+  message: "自動レビューは昇格した権限で実行するコマンドを承認しません。"
+autoReviewAllowed:
+  message: "自動レビューが {tool} を承認しました"
+autoReviewBlocked:
+  message: "自動レビューが {tool} をブロックしました"
+autoReviewUnavailableNotice:
+  message: "自動レビューを利用できないため、レビュー対象の操作には確認が必要です。設定でレビュー用モデルを選ぶか、中断を避けたい場合はフルアクセスに切り替えてください（リスクが高くなります）。"
+modeDescriptionDefault:
+  message: "リスクのあるツールの前に確認"
+modeDescriptionPlan:
+  message: "読み取り専用の調査と計画"
+modeDescriptionAuto:
+  message: "安全な操作は承認し、残りはレビューし、リスクがあるときだけ確認"
+modeDescriptionFullAccess:
+  message: "すべての編集とコマンドを承認"
 diffUnified:
   message: 統合
 diffSplit:
@@ -1672,6 +1694,18 @@ metadataInstructionsPlaceholder:
   message: "例：日本語で書く。タイトルとコミットの表現をそろえる。"
 metadataSaveError:
   message: "メタデータ生成の設定を更新できません"
+autoReviewTitle:
+  message: "自動レビュー"
+autoReviewDescription:
+  message: "Kaji の安全ルールだけでは承認できないとき、自動モードのエージェントのツール要求をレビューするモデル"
+autoReviewModel:
+  message: "レビュー用モデル"
+autoReviewModelHint:
+  message: "小さく高速なモデルなら 10 秒の制限内にレビューが終わります"
+autoReviewModelInherit:
+  message: "メタデータ生成と同じ"
+autoReviewSaveError:
+  message: "自動レビューの設定を更新できません"
 fileChangedOnDisk:
   message: ディスク上で変更されました
 fileDeletedOnDisk:

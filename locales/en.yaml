@@ -210,6 +210,28 @@ permissionDeny:
   message: Deny
 permissionFromChild:
   message: "Approval from {name}"
+permissionAutoReviewUnavailable:
+  message: "Auto review could not run, so this action needs your confirmation."
+permissionAutoReviewCredential:
+  message: "Auto review never approves access to credential or key files."
+permissionAutoReviewSystemPath:
+  message: "Auto review never approves writes to system directories."
+permissionAutoReviewPrivilege:
+  message: "Auto review never approves commands run with elevated privileges."
+autoReviewAllowed:
+  message: "Auto review approved {tool}"
+autoReviewBlocked:
+  message: "Auto review blocked {tool}"
+autoReviewUnavailableNotice:
+  message: "Auto review is unavailable, so the actions it checks need your confirmation. Choose a reviewer model in Settings, or switch to Full access to avoid interruptions at higher risk."
+modeDescriptionDefault:
+  message: "Ask before risky tools"
+modeDescriptionPlan:
+  message: "Read-only exploration and planning"
+modeDescriptionAuto:
+  message: "Approve safe actions, review the rest, ask only when risky"
+modeDescriptionFullAccess:
+  message: "Approve every edit and command"
 diffUnified:
   message: Unified
 diffSplit:
@@ -1687,6 +1709,18 @@ metadataInstructionsPlaceholder:
   message: "Example: Write in Simplified Chinese. Keep phrasing consistent across titles and commits."
 metadataSaveError:
   message: "Unable to update metadata generation"
+autoReviewTitle:
+  message: "Auto review"
+autoReviewDescription:
+  message: "The model that reviews tool requests of agents in Auto mode when Kaji's safety rules cannot approve them on their own"
+autoReviewModel:
+  message: "Reviewer model"
+autoReviewModelHint:
+  message: "A small, fast model keeps reviews within their 10 second limit"
+autoReviewModelInherit:
+  message: "Same as metadata generation"
+autoReviewSaveError:
+  message: "Unable to update auto review"
 fileChangedOnDisk:
   message: Changed on disk
 fileDeletedOnDisk:
