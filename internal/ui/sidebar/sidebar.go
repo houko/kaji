@@ -207,78 +207,69 @@ func (v View) Render(cx *core.Scope) core.Node {
 			},
 
 			// Workspace list, with the time scrubber on its right edge
-			core.View{
-				Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)},
+			withScrubber(cx, app, v.OnDismiss != nil, ticks.Get, anchors, core.Scroll{
+				TestID: "sidebar-workspace-list",
+				Ref:    anchors.scroll,
+				Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 				Children: []core.Node{
-					core.Scroll{
-						TestID: "sidebar-workspace-list",
-						Ref:    anchors.scroll,
-						Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+					core.View{
+						Ref:   anchors.content,
+						Style: core.Style{Padding: core.Edges{Top: 6, Right: 8, Bottom: 12, Left: 8}, Gap: 2},
 						Children: []core.Node{
-							core.View{
-								Ref:   anchors.content,
-								Style: core.Style{Padding: core.Edges{Top: 6, Right: 8, Bottom: 12, Left: 8}, Gap: 2},
-								Children: []core.Node{
-									core.Show{
-										When: isEmpty,
-										Then: func(cx *core.Scope) core.Node {
-											return core.View{
-												Style: core.Style{
-													Padding:      core.All(12),
-													CornerRadius: 10,
-													BorderWidth:  1,
-													Gap:          6,
-													Margin:       core.Edges{Top: 8},
-												},
-												StyleFunc: func() core.Style {
-													return core.Style{
-														Background:  colors.Surface(),
-														BorderColor: colors.Border(),
-													}
-												},
-												Children: []core.Node{
-													ui.Textf(func() string { return locales.SidebarNoWorkspaces(cx) }, 13, ui.Medium, colors.Text),
-													ui.Textf(func() string { return locales.SidebarNoWorkspacesDesc(cx) }, 12, ui.Regular, colors.Muted),
-													core.View{
-														Style: core.Style{Direction: core.Row, Gap: 6, Margin: core.Edges{Top: 4}},
-														Children: []core.Node{
-															ui.Button{
-																TestID:   "sidebar-empty-new",
-																TextFunc: func() string { return locales.NewWorkspace(cx) },
-																Variant:  ui.ButtonSecondary,
-																Size:     ui.SizeSmall,
-																OnPress:  func() { app.NewWorkspaceOpen.Set(true) },
-															},
-															ui.Button{
-																TestID:   "sidebar-empty-demo",
-																TextFunc: func() string { return locales.WelcomeStartDemo(cx) },
-																Variant:  ui.ButtonOutline,
-																Size:     ui.SizeSmall,
-																OnPress:  func() { app.CreateDemoWorkspace() },
-															},
-														},
-													},
-												},
+							core.Show{
+								When: isEmpty,
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{
+											Padding:      core.All(12),
+											CornerRadius: 10,
+											BorderWidth:  1,
+											Gap:          6,
+											Margin:       core.Edges{Top: 8},
+										},
+										StyleFunc: func() core.Style {
+											return core.Style{
+												Background:  colors.Surface(),
+												BorderColor: colors.Border(),
 											}
 										},
-										Else: func(cx *core.Scope) core.Node {
-											return core.Each(sections.Get, func(sec state.SidebarSection) string { return sec.Key },
-												func(cx *core.Scope, item func() state.SidebarSection, _ func() int) core.Node {
-													return sidebarSection(cx, app, item, order.Get, v.OnDismiss, anchors)
-												})
+										Children: []core.Node{
+											ui.Textf(func() string { return locales.SidebarNoWorkspaces(cx) }, 13, ui.Medium, colors.Text),
+											ui.Textf(func() string { return locales.SidebarNoWorkspacesDesc(cx) }, 12, ui.Regular, colors.Muted),
+											core.View{
+												Style: core.Style{Direction: core.Row, Gap: 6, Margin: core.Edges{Top: 4}},
+												Children: []core.Node{
+													ui.Button{
+														TestID:   "sidebar-empty-new",
+														TextFunc: func() string { return locales.NewWorkspace(cx) },
+														Variant:  ui.ButtonSecondary,
+														Size:     ui.SizeSmall,
+														OnPress:  func() { app.NewWorkspaceOpen.Set(true) },
+													},
+													ui.Button{
+														TestID:   "sidebar-empty-demo",
+														TextFunc: func() string { return locales.WelcomeStartDemo(cx) },
+														Variant:  ui.ButtonOutline,
+														Size:     ui.SizeSmall,
+														OnPress:  func() { app.CreateDemoWorkspace() },
+													},
+												},
+											},
 										},
-									},
-									otherHostWorkspaces(cx, app, v.OnDismiss),
+									}
+								},
+								Else: func(cx *core.Scope) core.Node {
+									return core.Each(sections.Get, func(sec state.SidebarSection) string { return sec.Key },
+										func(cx *core.Scope, item func() state.SidebarSection, _ func() int) core.Node {
+											return sidebarSection(cx, app, item, order.Get, v.OnDismiss, anchors)
+										})
 								},
 							},
+							otherHostWorkspaces(cx, app, v.OnDismiss),
 						},
 					},
-					core.Show{
-						When: func() bool { return scrubberShown(app, v.OnDismiss != nil, ticks.Get) },
-						Then: func(cx *core.Scope) core.Node { return scrubberRail(cx, app, ticks.Get, anchors) },
-					},
 				},
-			},
+			}),
 
 			// Multi-select bulk actions (Paseo sidebar-selection)
 			core.Show{

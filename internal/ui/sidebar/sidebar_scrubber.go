@@ -254,3 +254,17 @@ func pageKeys(cx *core.Scope, app *state.AppState, sections func() []state.Sideb
 	cx.OnKeyWith("pagedown", core.KeyOptions{When: core.KeyNotEditing}, func() { jump(1) })
 	return core.Group{}
 }
+
+// withScrubber lays the workspace list out beside the scrubber rail, which shows while scrubberShown says so.
+func withScrubber(cx *core.Scope, app *state.AppState, compact bool, ticks func() []state.SidebarScrubberTick, anchors *sidebarAnchors, list core.Node) core.Node {
+	return core.View{
+		Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)},
+		Children: []core.Node{
+			list,
+			core.Show{
+				When: func() bool { return scrubberShown(app, compact, ticks) },
+				Then: func(cx *core.Scope) core.Node { return scrubberRail(cx, app, ticks, anchors) },
+			},
+		},
+	}
+}
