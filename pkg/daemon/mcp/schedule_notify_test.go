@@ -47,15 +47,17 @@ func TestScheduleToolsPreRunAndSilent(t *testing.T) {
 	if sc.PreRun == nil || sc.PreRun.Command != "./ci-red.sh" || sc.PreRun.TimeoutMs != 120000 || !sc.Silent {
 		t.Fatalf("a gated schedule should default to silent: %+v %+v", sc, sc.PreRun)
 	}
-	call(t, cs, "update_schedule", map[string]any{"id": sc.ID, "preRun": "", "silent": false}, &sc)
-	if sc.PreRun != nil || sc.Silent || ops.schedules[0].PreRun != nil {
-		t.Fatalf("update did not clear the gate and silence: %+v", sc)
+	var updated protocol.Schedule
+	call(t, cs, "update_schedule", map[string]any{"id": sc.ID, "preRun": "", "silent": false}, &updated)
+	if updated.PreRun != nil || updated.Silent || ops.schedules[0].PreRun != nil {
+		t.Fatalf("update did not clear the gate and silence: %+v", updated)
 	}
 
 	ops.schedules = nil
-	call(t, cs, "create_schedule", map[string]any{"every": "1h", "prompt": "Report", "silent": true}, &sc)
-	if sc.PreRun != nil || !sc.Silent {
-		t.Fatalf("explicit silent: %+v", sc)
+	var explicit protocol.Schedule
+	call(t, cs, "create_schedule", map[string]any{"every": "1h", "prompt": "Report", "silent": true}, &explicit)
+	if explicit.PreRun != nil || !explicit.Silent {
+		t.Fatalf("explicit silent: %+v", explicit)
 	}
 	res, err := cs.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: "create_schedule", Arguments: map[string]any{"every": "1h", "prompt": "x", "preRunTimeout": "2m"}})
 	if err != nil {

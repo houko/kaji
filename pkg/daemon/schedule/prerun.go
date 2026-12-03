@@ -185,10 +185,11 @@ func runPreRun(ctx context.Context, hook protocol.ScheduleHook, in protocol.Sche
 		cmd := hookCommand(checkCtx, shell, checkArgs, cwd, environ)
 		cmd.Stderr = stderr
 		err := cmd.Run()
+		checkErr := checkCtx.Err()
 		cancel()
 		var exitErr *exec.ExitError
 		// Only a parse pass that ran to completion and rejected the command is a verdict; one that could not start or ran out of time leaves the real run to report the problem.
-		if errors.As(err, &exitErr) && checkCtx.Err() == nil {
+		if errors.As(err, &exitErr) && checkErr == nil {
 			res.StderrTail = stderr.String()
 			reason := "pre-run command has a shell syntax error"
 			if line := firstLine(res.StderrTail); line != "" {
