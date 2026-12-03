@@ -549,6 +549,10 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 			trigger = treeRow(cx, app, item, nest, row)
 		}
 	}
+	// The row's agent can be dragged onto the composer to mention it; on compact screens the sidebar is a sheet over the composer, so the row only scrolls.
+	if onDismiss == nil {
+		trigger = agentDragSource(app, item, trigger)
+	}
 	return ui.ContextMenu{
 		Trigger: trigger,
 		Children: []core.Node{
@@ -602,6 +606,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 				When: func() bool { return !item().Archived },
 				Then: func(cx *core.Scope) core.Node { return snoozeSubmenu(cx, app, item) },
 			},
+			agentRefMenuItems(cx, app, item),
 			ui.MenuItem{
 				TestID:   "ws-menu-rename-" + item().ID,
 				TextFunc: func() string { return locales.ShellRename(cx) },

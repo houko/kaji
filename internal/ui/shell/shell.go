@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -337,7 +338,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				},
 			}
 		},
-		Children: []core.Node{
+		// One drag area for the window, so a sidebar row can be dropped on the composer to mention its agent.
+		Children: []core.Node{dragdrop.Area{Children: []core.Node{
 			// Wide pinned Left Sidebar
 			core.Show{
 				When: func() bool { return !isCompact.Get() && app.SidebarOpen.Get() },
@@ -383,7 +385,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 
 			// Toast stack (bottom-end so it never obscures the workspace header or agent toolbar)
 			ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Polite: true},
-		},
+		}}},
 	}
 }
 
