@@ -217,9 +217,11 @@ type CreateProjectRequest struct {
 }
 
 type CreateWorkspaceRequest struct {
-	ProjectID      string       `json:"projectId,omitempty"`
-	Cwd            string       `json:"cwd,omitempty"`
-	Title          string       `json:"title,omitempty"`
+	ProjectID string `json:"projectId,omitempty"`
+	Cwd       string `json:"cwd,omitempty"`
+	Title     string `json:"title,omitempty"`
+	// TitleSource overrides who Title counts as set by; empty means TitleSourceUser when Title is set and TitleSourceAuto otherwise.
+	TitleSource    TitleSource  `json:"titleSource,omitempty"`
 	CreateWorktree bool         `json:"createWorktree,omitempty"`
 	BranchName     string       `json:"branchName,omitempty"`
 	BaseBranch     string       `json:"baseBranch,omitempty"`

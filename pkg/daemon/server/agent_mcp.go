@@ -89,19 +89,11 @@ func (o daemonOps) CreateWorkspace(ctx context.Context, req protocol.CreateWorks
 }
 
 func (o daemonOps) RenameWorkspace(workspaceID, title string) (protocol.Workspace, error) {
-	ws, ok, err := o.d.store.GetWorkspace(workspaceID)
-	if err != nil {
-		return protocol.Workspace{}, err
-	}
-	if !ok {
-		return protocol.Workspace{}, errors.New("workspace not found")
-	}
-	ws.Title = strings.TrimSpace(title)
-	saved, err := o.d.store.SaveWorkspace(ws)
-	if err == nil {
-		o.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-	}
-	return saved, err
+	return o.d.renameWorkspace(workspaceID, title)
+}
+
+func (o daemonOps) RegenerateWorkspaceTitle(ctx context.Context, workspaceID string, force bool) (protocol.Workspace, error) {
+	return o.d.regenerateWorkspaceTitle(ctx, workspaceID, force)
 }
 
 func (o daemonOps) ArchiveWorkspace(ctx context.Context, workspaceID string, removeWorktree bool) (protocol.Workspace, error) {

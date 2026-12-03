@@ -82,6 +82,7 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"stop_workspace_script":  protocol.PermWorkspaceWrite,
 	"set_workspace_snooze":   protocol.PermWorkspaceWrite,
 	"set_workspace_status":   protocol.PermWorkspaceWrite,
+	"regenerate_title":       protocol.PermWorkspaceWrite,
 	"create_workspace":       protocol.PermWorkspaceManage,
 	"rename_workspace":       protocol.PermWorkspaceManage,
 	"archive_workspace":      protocol.PermWorkspaceManage,

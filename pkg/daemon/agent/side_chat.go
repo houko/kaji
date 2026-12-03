@@ -19,7 +19,7 @@ func sideChatTitle(prompt string) string {
 	if strings.TrimSpace(prompt) == "" {
 		return "Side chat"
 	}
-	return deriveAgentTitle(prompt)
+	return protocol.DeriveAgentTitle(prompt)
 }
 
 // CreateSideChat starts a side chat beside req.ParentAgentID without interrupting it: a new agent in the parent's directory with its provider, model, thinking level and permission mode, seeded with the newest part of its conversation (T3 Code useSideChat). The prompt, when given, is sent at once. A side chat that fails to start is removed, so no empty fork is left behind.
@@ -47,6 +47,7 @@ func (m *Manager) CreateSideChat(req protocol.SideChatCreateRequest) (protocol.A
 			Mode:            parent.Mode,
 			ThinkingOption:  parent.ThinkingOption,
 			Title:           sideChatTitle(req.Prompt),
+			TitleSource:     protocol.TitleSourceAuto,
 			ParentAgentID:   parent.ID,
 			ProviderOptions: parent.ProviderOptions,
 		},

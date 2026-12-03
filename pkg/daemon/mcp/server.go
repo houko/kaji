@@ -38,6 +38,8 @@ type ExtendedDeps struct {
 type DaemonOps interface {
 	CreateWorkspace(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error)
 	RenameWorkspace(workspaceID, title string) (protocol.Workspace, error)
+	// RegenerateWorkspaceTitle replaces the workspace title with a generated one, refusing a user-set title unless force.
+	RegenerateWorkspaceTitle(ctx context.Context, workspaceID string, force bool) (protocol.Workspace, error)
 	ArchiveWorkspace(ctx context.Context, workspaceID string, removeWorktree bool) (protocol.Workspace, error)
 	SetWorkspaceSnooze(req protocol.WorkspaceSnoozeRequest) (protocol.Workspace, error)
 	SetWorkspaceStatus(req protocol.WorkspaceStatusRequest) (protocol.Workspace, error)
@@ -206,6 +208,7 @@ func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincip
 	registerRemoteHostTools(c, s.remote)
 	registerMoveTools(c, s)
 	s.registerWorkspaceTools(c)
+	s.registerTitleTools(c)
 	s.registerTerminalTools(c)
 	s.registerProviderTools(c)
 	s.registerScheduleTools(c)

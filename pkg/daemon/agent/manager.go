@@ -59,6 +59,8 @@ type liveAgent struct {
 	autoReviewNoticed bool
 	// moving holds prompts off while another host imports the agent (see agent_move.go).
 	moving bool
+	// titleTried is set once this daemon run tried to generate the agent's title after a turn (see titles.go).
+	titleTried bool
 }
 
 // Manager owns the lifecycle state machine, timeline persistence, permission prompts,
@@ -84,6 +86,8 @@ type Manager struct {
 	autoResumeDefault func() bool
 	// autoReviewer is the model reviewer of the auto permission mode (see auto_review.go). It is atomic because it is read while a turn waits on a permission.
 	autoReviewer atomic.Pointer[autoreview.Generator]
+	// titleGen writes agent titles after the first turn and on regenerate (see titles.go).
+	titleGen atomic.Pointer[TitleGenerator]
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
@@ -263,7 +267,7 @@ func (m *Manager) create(req protocol.CreateAgentRequest, sideChatOf string) (pr
 	}
 	title := strings.TrimSpace(req.Config.Title)
 	if title == "" {
-		title = deriveAgentTitle(req.Prompt)
+		title = protocol.DeriveAgentTitle(req.Prompt)
 	}
 	mode := req.Config.Mode
 	if mode == "" {
@@ -285,6 +289,7 @@ func (m *Manager) create(req protocol.CreateAgentRequest, sideChatOf string) (pr
 		WorkspaceID:    req.WorkspaceID,
 		Cwd:            req.Cwd,
 		Title:          title,
+		TitleSource:    titleSourceFor(req.Config),
 		Provider:       providerID,
 		Model:          req.Config.Model,
 		Mode:           mode,
@@ -428,8 +433,8 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 		return saved, nil
 	}
 
-	if src == nil && la.snap.Title == "New agent" && strings.TrimSpace(req.Text) != "" {
-		la.snap.Title = deriveAgentTitle(req.Text)
+	if src == nil && la.snap.Title == protocol.DefaultAgentTitle && !la.snap.UserTitled() && strings.TrimSpace(req.Text) != "" {
+		la.snap.Title = protocol.DeriveAgentTitle(req.Text)
 	}
 	turnID := "turn-" + uuid.NewString()[:8]
 	la.beginTurnUsageLocked()
@@ -1024,6 +1029,9 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		close(ch)
 	}
 	m.notifyFinishSettled(saved, turnID, turnErr, continues)
+	if turnErr == nil {
+		m.scheduleAutoTitle(saved)
+	}
 
 	if goalFires && nextQueued == nil {
 		m.continueGoal(saved.ID)
@@ -1068,8 +1076,16 @@ func (m *Manager) Update(req protocol.UpdateAgentRequest) (protocol.AgentSnapsho
 	if !ok {
 		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", req.AgentID)
 	}
-	// The handoff budget reads the provider catalog, so it is looked up before the agent is locked.
+	// The handoff budget reads the provider catalog and a title reset reads the first prompt, so both are looked up before the agent is locked.
 	current, _ := m.Get(req.AgentID)
+	resetTitle := ""
+	if req.ResetTitle {
+		prompt, _, err := m.store.FirstExchange(req.AgentID)
+		if err != nil {
+			return protocol.AgentSnapshot{}, err
+		}
+		resetTitle = protocol.DeriveAgentTitle(prompt)
+	}
 	budget := 0
 	if req.Provider != "" && req.Provider != current.Provider {
 		if _, exists := m.getRegistry().Get(req.Provider); !exists {
@@ -1083,8 +1099,15 @@ func (m *Manager) Update(req protocol.UpdateAgentRequest) (protocol.AgentSnapsho
 	}
 	la.mu.Lock()
 	oldProvider, oldModel := la.snap.Provider, la.snap.Model
-	if req.Title != "" {
+	switch {
+	case req.ResetTitle:
+		la.snap.Title = resetTitle
+		la.snap.TitleSource = protocol.TitleSourceAuto
+		// The derived title is Kaji's again, so the next turn may generate a better one.
+		la.titleTried = false
+	case req.Title != "":
 		la.snap.Title = req.Title
+		la.snap.TitleSource = protocol.TitleSourceUser
 	}
 	// A switch made while a turn runs waits for the turn to end (see finishTurn); an idle agent switches now.
 	switchNow := false
@@ -1515,19 +1538,4 @@ func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.A
 			Timestamp: time.Now().UTC(),
 		})
 	}
-}
-
-func deriveAgentTitle(prompt string) string {
-	p := strings.TrimSpace(prompt)
-	if p == "" {
-		return "New agent"
-	}
-	if nl := strings.IndexByte(p, '\n'); nl >= 0 {
-		p = p[:nl]
-	}
-	runes := []rune(p)
-	if len(runes) > 48 {
-		return string(runes[:48]) + "…"
-	}
-	return p
 }
