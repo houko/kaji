@@ -2,6 +2,7 @@ package screens
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -16,7 +17,7 @@ import (
 func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	split := core.NewMemoFunc(cx, func() [2][]protocol.AgentSnapshot {
-		needs, working := state.InboxAgents(app.Agents.Get())
+		needs, working := state.InboxAgents(app.Agents.Get(), app.Workspaces.Get(), time.Now())
 		return [2][]protocol.AgentSnapshot{needs, working}
 	}, nil)
 	needsYou := func() []protocol.AgentSnapshot { return split.Get()[0] }

@@ -50,8 +50,10 @@ func TestInboxAgents(t *testing.T) {
 		{ID: "ask", Status: protocol.AgentStatusRunning, PendingQuestions: []protocol.AgentQuestionRequest{{ID: "q"}}, UpdatedAt: t0},
 		{ID: "new-run", Status: protocol.AgentStatusRunning, UpdatedAt: t0.Add(time.Minute)},
 		{ID: "read", Status: protocol.AgentStatusIdle, UpdatedAt: t0},
+		{ID: "snoozed", WorkspaceID: "ws-later", Status: protocol.AgentStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, UpdatedAt: t0},
 	}
-	needs, working := InboxAgents(agents)
+	later := t0.Add(time.Hour)
+	needs, working := InboxAgents(agents, []protocol.Workspace{{ID: "ws-later", SnoozedUntil: &later}}, t0)
 	if len(needs) != 1 || needs[0].ID != "ask" {
 		t.Fatalf("needs: %+v", needs)
 	}

@@ -42,10 +42,19 @@ func InboxAgentSection(a protocol.AgentSnapshot) string {
 	return ""
 }
 
-// InboxAgents splits agents into the Needs you and Working lists of the Bots screen, each most recently active first.
-func InboxAgents(agents []protocol.AgentSnapshot) (needs, working []protocol.AgentSnapshot) {
+// InboxAgents splits agents into the Needs you and Working lists of the Bots screen, each most recently active first; agents of a workspace snoozed at now wait with it.
+func InboxAgents(agents []protocol.AgentSnapshot, workspaces []protocol.Workspace, now time.Time) (needs, working []protocol.AgentSnapshot) {
+	snoozed := map[string]bool{}
+	for _, w := range workspaces {
+		if w.IsSnoozed(now) {
+			snoozed[w.ID] = true
+		}
+	}
 	needs, working = []protocol.AgentSnapshot{}, []protocol.AgentSnapshot{}
 	for _, a := range agents {
+		if snoozed[a.WorkspaceID] {
+			continue
+		}
 		switch InboxAgentSection(a) {
 		case InboxNeedsYou:
 			needs = append(needs, a)
