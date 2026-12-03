@@ -770,7 +770,10 @@ func TestKajiAttentionNotificationRouting(t *testing.T) {
 	if err != nil || len(wss) == 0 {
 		t.Fatalf("list workspaces: %v", err)
 	}
-	// Back to the first workspace's editor: the user is present but not looking at the new agent.
+	// Back to the first workspace's editor: the user is present but not looking at the new agent. With its finish read, the row restores the editor instead of landing on the agent.
+	if _, err := cl.ClearWorkspaceAttention(ctx, wss[0].ID); err != nil {
+		t.Fatal(err)
+	}
 	app.Press("id:ws-row-" + wss[0].ID)
 	app.WaitFor("id:pane-editor", 3*time.Second)
 
@@ -2214,6 +2217,10 @@ func TestKajiWorkspaceShellVisual(t *testing.T) {
 	app.WaitFor("id:editor-tab-main.go", 3*time.Second)
 	app.Press("id:ws-row-" + created.Workspace.ID)
 	app.WaitForGone("id:editor-tab-main.go", 3*time.Second)
+	// With the demo agent's finish read, the row restores the workspace's layout instead of landing on the agent.
+	if _, err := cl.ClearWorkspaceAttention(ctx, demo.ID); err != nil {
+		t.Fatal(err)
+	}
 	app.Press("id:ws-row-" + demo.ID)
 	app.WaitFor("id:editor-tab-main.go", 3*time.Second)
 	app.WaitFor("id:ws-tab-"+created.Workspace.ID, 3*time.Second)
