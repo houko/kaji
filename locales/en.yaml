@@ -546,6 +546,8 @@ settingsProviderUnavailable:
   message: Not installed
 settingsProviderCustom:
   message: Add custom ACP provider
+settingsProviderCustomInvalid:
+  message: "Invalid command: {error}"
 settingsPluginInstall:
   message: Install plugin
 settingsPluginEmpty:

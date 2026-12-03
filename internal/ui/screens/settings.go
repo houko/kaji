@@ -655,16 +655,17 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 		if cl == nil || id == "" || cmd == "" {
 			return
 		}
-		parts := strings.Fields(cmd)
-		if len(parts) == 0 {
+		command, args, err := state.ParseCustomACPCommand(cmd)
+		if err != nil {
+			app.NotifyError(locales.SettingsProviderCustomInvalid(cx, err.Error()))
 			return
 		}
 		cfg := app.DaemonConfig.GetUntracked()
 		cfg.CustomACP = append(cfg.CustomACP, protocol.CustomACPProviderConfig{
 			ID:      id,
 			Label:   id,
-			Command: parts[0],
-			Args:    parts[1:],
+			Command: command,
+			Args:    args,
 		})
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
