@@ -164,7 +164,8 @@ func TestACPFetchCatalogReadsSessionState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FetchCatalog: %v", err)
 	}
-	if len(cat.Modes) != 3 || cat.Modes[2].ID != "yolo" {
+	// Kaji's auto mode follows the agent's default mode.
+	if len(cat.Modes) != 4 || cat.Modes[1].ID != protocol.AgentModeAuto || cat.Modes[3].ID != "yolo" {
 		t.Fatalf("modes = %+v", cat.Modes)
 	}
 	if len(cat.Models) != 2 || !cat.Models[0].IsDefault || len(cat.Models[0].ThinkingOptions) != 3 || cat.Models[0].DefaultThinkingOptionID != "medium" {
@@ -510,7 +511,7 @@ func TestDiagnosticRunsACPProbe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(diag.Text, "Catalog probe: ok") || !strings.Contains(diag.Text, "2 models · 3 modes · 1 commands") {
+	if !strings.Contains(diag.Text, "Catalog probe: ok") || !strings.Contains(diag.Text, "2 models · 4 modes · 1 commands") {
 		t.Fatalf("diagnostic = %s", diag.Text)
 	}
 	if strings.Contains(diag.Text, "secret-value") || !strings.Contains(diag.Text, "Environment: RICH_TOKEN") {

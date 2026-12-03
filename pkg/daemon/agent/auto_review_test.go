@@ -54,7 +54,7 @@ func createAutoAgent(t *testing.T, mgr *Manager, prompt string) protocol.AgentSn
 	return ag
 }
 
-func waitIdle(t *testing.T, mgr *Manager, agentID string) protocol.WaitForFinishResponse {
+func waitAutoTurn(t *testing.T, mgr *Manager, agentID string) protocol.WaitForFinishResponse {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -97,7 +97,7 @@ func TestAutoModeApprovesAllowlistedCommandWithoutReviewer(t *testing.T) {
 		return autoreview.ModelVerdict{Decision: "block", Reason: "unexpected"}, nil
 	})
 	ag := createAutoAgent(t, mgr, "Please run shell check with permission")
-	res := waitIdle(t, mgr, ag.ID)
+	res := waitAutoTurn(t, mgr, ag.ID)
 	if res.Agent.Status != protocol.AgentStatusIdle {
 		t.Fatalf("status = %s (%s)", res.Agent.Status, res.Agent.LastError)
 	}
@@ -118,7 +118,7 @@ func TestAutoModeBlockReturnsReasonToAgent(t *testing.T) {
 		return autoreview.ModelVerdict{Decision: "block", Reason: "Publishing was not requested; prepare the release notes instead."}, nil
 	})
 	ag := createAutoAgent(t, mgr, "Get the package ready to publish")
-	res := waitIdle(t, mgr, ag.ID)
+	res := waitAutoTurn(t, mgr, ag.ID)
 	noPermission(t, perms)
 	got := <-reqs
 	if !strings.Contains(got.Prompt, "npm publish --access public") || !strings.Contains(got.Prompt, "Get the package ready to publish") {
@@ -170,7 +170,7 @@ func TestAutoModeReviewerFailureAsksWithOneNotice(t *testing.T) {
 		}
 	}
 	answer(protocol.PermissionAllowAlways)
-	waitIdle(t, mgr, ag.ID)
+	waitAutoTurn(t, mgr, ag.ID)
 
 	// "Allow always" on the shell tool must not switch off review of the next command.
 	var calls atomic.Int32
@@ -182,7 +182,7 @@ func TestAutoModeReviewerFailureAsksWithOneNotice(t *testing.T) {
 		t.Fatal(err)
 	}
 	answer(protocol.PermissionAllowOnce)
-	waitIdle(t, mgr, ag.ID)
+	waitAutoTurn(t, mgr, ag.ID)
 	if calls.Load() != 1 {
 		t.Fatalf("reviewer calls after allow always = %d, want 1", calls.Load())
 	}
@@ -220,10 +220,10 @@ func TestDefaultModeKeepsAllowAlways(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("default mode did not ask")
 	}
-	waitIdle(t, mgr, ag.ID)
+	waitAutoTurn(t, mgr, ag.ID)
 	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "Publish it again"}); err != nil {
 		t.Fatal(err)
 	}
-	waitIdle(t, mgr, ag.ID)
+	waitAutoTurn(t, mgr, ag.ID)
 	noPermission(t, perms)
 }
