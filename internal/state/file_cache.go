@@ -50,6 +50,8 @@ type FileCacheState struct {
 	enabled bool
 	dir     string
 	index   *core.Persisted[[]ViewedFile]
+	// maxBytes and maxFile are viewedFilesMaxBytes and viewedFileMaxBytes outside tests.
+	maxBytes, maxFile int64
 
 	// mu guards lru and bytes, which the copies' disk writes update off the UI goroutine.
 	mu    sync.Mutex
@@ -58,17 +60,20 @@ type FileCacheState struct {
 }
 
 func newFileCacheState(cx *core.Scope, s *AppState, enabled bool) *FileCacheState {
-	c := &FileCacheState{app: s, enabled: enabled && cx.DataDir() != ""}
-	if !c.enabled {
-		return c
+	if !enabled || cx.DataDir() == "" {
+		return &FileCacheState{app: s}
 	}
-	c.dir = filepath.Join(cx.DataDir(), "viewed-files")
+	return newFileCacheIn(cx, s, filepath.Join(cx.DataDir(), "viewed-files"), viewedFilesMaxCount, viewedFilesMaxBytes, viewedFileMaxBytes)
+}
+
+// newFileCacheIn keeps copies in dir within the given limits.
+func newFileCacheIn(cx *core.Scope, s *AppState, dir string, maxCount int, maxBytes, maxFile int64) *FileCacheState {
+	c := &FileCacheState{app: s, enabled: true, dir: dir, maxBytes: maxBytes, maxFile: maxFile}
 	c.index = core.NewPersisted(cx, "kaji.viewedFiles", []ViewedFile(nil), core.PersistOptions{})
 	seed := maphash.MakeSeed()
-	lru, err := freelru.New[string, ViewedFile](viewedFilesMaxCount, func(k string) uint32 { return uint32(maphash.String(seed, k)) })
+	lru, err := freelru.New[string, ViewedFile](uint32(maxCount), func(k string) uint32 { return uint32(maphash.String(seed, k)) })
 	if err != nil {
-		c.enabled = false
-		return c
+		return &FileCacheState{app: s}
 	}
 	lru.SetOnEvict(func(_ string, v ViewedFile) {
 		c.bytes -= v.Size
@@ -76,7 +81,7 @@ func newFileCacheState(cx *core.Scope, s *AppState, enabled bool) *FileCacheStat
 	})
 	c.lru = lru
 	for _, v := range core.Untracked(cx, c.index.Get) {
-		if v.Size <= viewedFileMaxBytes {
+		if v.Size <= c.maxFile {
 			c.lru.Add(viewedFileKey(v.Kind, v.HostID, v.Cwd, v.Path), v)
 			c.bytes += v.Size
 		}
@@ -88,9 +93,9 @@ func newFileCacheState(cx *core.Scope, s *AppState, enabled bool) *FileCacheStat
 // Enabled reports whether this build keeps viewed files.
 func (c *FileCacheState) Enabled() bool { return c.enabled }
 
-// trimLocked evicts the least recently opened copies until the cache fits viewedFilesMaxBytes; the count limit is the LRU's capacity.
+// trimLocked evicts the least recently opened copies until the cache fits maxBytes; the count limit is the LRU's capacity.
 func (c *FileCacheState) trimLocked() {
-	for c.bytes > viewedFilesMaxBytes {
+	for c.bytes > c.maxBytes {
 		if _, _, ok := c.lru.RemoveOldest(); !ok {
 			c.bytes = 0
 			return
@@ -110,58 +115,61 @@ func (c *FileCacheState) snapshotLocked() []ViewedFile {
 	return out
 }
 
-// put stores a copy of data under kind's key and makes it the most recently opened, off the UI goroutine. A file over viewedFileMaxBytes, or an image without bytes, drops any older copy instead.
+// put stores a copy of data under kind's key off the UI goroutine (see store).
 func (c *FileCacheState) put(kind, hostID, cwd, path string, size int64, read protocol.FileReadResponse, data []byte) {
 	if !c.enabled || hostID == "" || path == "" {
 		return
 	}
 	fetched := c.app.Scope.WallTime()
-	go func() {
-		key := viewedFileKey(kind, hostID, cwd, path)
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if size > viewedFileMaxBytes || len(data) > viewedFileMaxBytes || kind == viewedImage && len(data) == 0 {
-			if c.lru.Remove(key) {
-				c.persistLocked()
-			}
-			return
-		}
-		sum := sha256.Sum256(data)
-		name := sha256.Sum256([]byte(key))
-		v := ViewedFile{
-			Kind:      kind,
-			HostID:    hostID,
-			Cwd:       filepath.Clean(cwd),
-			Path:      path,
-			Hash:      hex.EncodeToString(sum[:]),
-			Size:      int64(len(data)),
-			FetchedAt: fetched,
-			Blob:      hex.EncodeToString(name[:]),
-		}
-		if kind == viewedText {
-			read.Content = ""
-			v.Read = read
-		}
-		if old, ok := c.lru.Peek(key); ok && old.Hash == v.Hash {
-			// Same content: refresh its place and time without writing it again.
-			c.lru.Add(key, v)
+	go c.store(kind, hostID, cwd, path, size, read, data, fetched)
+}
+
+// store keeps data as the copy under kind's key and makes it the most recently opened. A file over maxFile, or an image without bytes, drops any older copy instead.
+func (c *FileCacheState) store(kind, hostID, cwd, path string, size int64, read protocol.FileReadResponse, data []byte, fetched time.Time) {
+	key := viewedFileKey(kind, hostID, cwd, path)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if size > c.maxFile || int64(len(data)) > c.maxFile || kind == viewedImage && len(data) == 0 {
+		if c.lru.Remove(key) {
 			c.persistLocked()
-			return
 		}
-		if err := os.MkdirAll(c.dir, 0o700); err != nil {
-			return
-		}
-		if err := os.WriteFile(filepath.Join(c.dir, v.Blob), data, 0o600); err != nil {
-			return
-		}
-		if old, ok := c.lru.Peek(key); ok {
-			c.bytes -= old.Size
-		}
+		return
+	}
+	sum := sha256.Sum256(data)
+	name := sha256.Sum256([]byte(key))
+	v := ViewedFile{
+		Kind:      kind,
+		HostID:    hostID,
+		Cwd:       filepath.Clean(cwd),
+		Path:      path,
+		Hash:      hex.EncodeToString(sum[:]),
+		Size:      int64(len(data)),
+		FetchedAt: fetched,
+		Blob:      hex.EncodeToString(name[:]),
+	}
+	if kind == viewedText {
+		read.Content = ""
+		v.Read = read
+	}
+	if old, ok := c.lru.Peek(key); ok && old.Hash == v.Hash {
+		// Same content: refresh its place and time without writing it again.
 		c.lru.Add(key, v)
-		c.bytes += v.Size
-		c.trimLocked()
 		c.persistLocked()
-	}()
+		return
+	}
+	if err := os.MkdirAll(c.dir, 0o700); err != nil {
+		return
+	}
+	if err := os.WriteFile(filepath.Join(c.dir, v.Blob), data, 0o600); err != nil {
+		return
+	}
+	if old, ok := c.lru.Peek(key); ok {
+		c.bytes -= old.Size
+	}
+	c.lru.Add(key, v)
+	c.bytes += v.Size
+	c.trimLocked()
+	c.persistLocked()
 }
 
 func (c *FileCacheState) persistLocked() {
