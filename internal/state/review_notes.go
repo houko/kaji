@@ -2,8 +2,6 @@ package state
 
 import (
 	"context"
-	"fmt"
-	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -130,7 +128,7 @@ func (r *ReviewNotesState) SendTo(agentID string) {
 	for _, f := range app.DiffFiles.GetUntracked() {
 		contents[f.Path] = f.NewContent
 	}
-	prompt := ReviewCommentsPrompt("Please address these inline code review comments:", notes, contents)
+	prompt := protocol.ReviewCommentsPrompt("Please address these inline code review comments:", notes, contents)
 	r.SendMenuOpen.Set(false)
 	app.ActivePane.Set(PaneChat)
 	if agentID == "" {
@@ -201,48 +199,4 @@ func AnchorReviewNotes(notes []protocol.ReviewNote, files []protocol.CheckoutDif
 		out[i] = protocol.ReanchorReviewNote(n, content)
 	}
 	return out
-}
-
-// ReviewCommentsPrompt is the review prompt builder shared by the diff pane's "Send notes to" menu and the PR panel's "Queue for agent": heading, then one bullet per note at path:line (path:start-end for a range) with the new-side lines around it when the file's content is known.
-func ReviewCommentsPrompt(heading string, notes []protocol.ReviewNote, contents map[string]string) string {
-	const maxQuoted = 20
-	var b strings.Builder
-	b.WriteString(heading)
-	b.WriteString("\n\n")
-	for _, n := range notes {
-		loc := n.File
-		switch {
-		case n.StartLine < 0:
-		case n.EndLine > n.StartLine:
-			loc = fmt.Sprintf("%s:%d-%d", n.File, n.StartLine+1, n.EndLine+1)
-		default:
-			loc = fmt.Sprintf("%s:%d", n.File, n.StartLine+1)
-		}
-		var marks []string
-		if n.OnOldSide() {
-			marks = append(marks, "removed lines")
-		}
-		if n.Outdated {
-			marks = append(marks, "outdated")
-		}
-		if len(marks) > 0 {
-			loc += " (" + strings.Join(marks, ", ") + ")"
-		}
-		fmt.Fprintf(&b, "- `%s`: %s\n", loc, n.Body)
-		content := contents[n.File]
-		if content == "" || n.StartLine < 0 || n.OnOldSide() || n.Outdated {
-			continue
-		}
-		lines := strings.Split(content, "\n")
-		start := max(n.StartLine-1, 0)
-		end := min(max(n.EndLine, n.StartLine)+2, len(lines), start+maxQuoted)
-		if start < end {
-			b.WriteString("  ```\n")
-			for i := start; i < end; i++ {
-				fmt.Fprintf(&b, "  %d | %s\n", i+1, lines[i])
-			}
-			b.WriteString("  ```\n")
-		}
-	}
-	return b.String()
 }

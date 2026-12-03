@@ -8,7 +8,7 @@ import (
 
 func TestReviewCommentsPromptRangesAndMarks(t *testing.T) {
 	contents := map[string]string{"app.go": "a\nb\nc\nd\ne\n"}
-	got := ReviewCommentsPrompt("Review:", []protocol.ReviewNote{
+	got := protocol.ReviewCommentsPrompt("Review:", []protocol.ReviewNote{
 		{File: "app.go", StartLine: 1, EndLine: 2, Body: "Merge these"},
 		{File: "app.go", StartLine: 0, EndLine: 0, Side: protocol.ReviewNoteSideOld, Body: "Keep the old check"},
 		{File: "app.go", StartLine: 3, EndLine: 3, Outdated: true, Body: "Was here"},

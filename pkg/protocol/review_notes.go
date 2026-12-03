@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"fmt"
 	"strings"
 	"time"
 )
@@ -46,6 +47,12 @@ type ReviewNote struct {
 	Outdated  bool      `json:"outdated,omitempty"`
 	CreatedAt time.Time `json:"createdAt,omitzero"`
 	UpdatedAt time.Time `json:"updatedAt,omitzero"`
+	// Review agent findings: ReviewID is the review run that wrote the note, AuthorAgentID its reviewer agent and AgentID the agent whose changes it reviewed; Severity and Check grade the finding. Notes people write leave them empty.
+	ReviewID      string         `json:"reviewId,omitempty"`
+	AuthorAgentID string         `json:"authorAgentId,omitempty"`
+	AgentID       string         `json:"agentId,omitempty"`
+	Severity      ReviewSeverity `json:"severity,omitempty"`
+	Check         string         `json:"check,omitempty"`
 }
 
 // OnOldSide reports whether the note is on the diff's old side; notes without a side are on the new one.
@@ -138,4 +145,54 @@ func absInt(v int) int {
 		return -v
 	}
 	return v
+}
+
+// ReviewCommentsPrompt is the review prompt builder shared by the diff pane's "Send notes to" menu, the PR panel's "Queue for agent" and review agent findings: heading, then one bullet per note at path:line (path:start-end for a range), marked with its severity and check when a reviewer wrote it, with the new-side lines around it when contents has the file.
+func ReviewCommentsPrompt(heading string, notes []ReviewNote, contents map[string]string) string {
+	const maxQuoted = 20
+	var b strings.Builder
+	b.WriteString(heading)
+	b.WriteString("\n\n")
+	for _, n := range notes {
+		loc := n.File
+		switch {
+		case n.StartLine < 0:
+		case n.EndLine > n.StartLine:
+			loc = fmt.Sprintf("%s:%d-%d", n.File, n.StartLine+1, n.EndLine+1)
+		default:
+			loc = fmt.Sprintf("%s:%d", n.File, n.StartLine+1)
+		}
+		var marks []string
+		if n.OnOldSide() {
+			marks = append(marks, "removed lines")
+		}
+		if n.Outdated {
+			marks = append(marks, "outdated")
+		}
+		if n.Severity != "" {
+			marks = append(marks, string(n.Severity))
+		}
+		if n.Check != "" {
+			marks = append(marks, "check "+n.Check)
+		}
+		if len(marks) > 0 {
+			loc += " (" + strings.Join(marks, ", ") + ")"
+		}
+		fmt.Fprintf(&b, "- `%s`: %s\n", loc, n.Body)
+		content := contents[n.File]
+		if content == "" || n.StartLine < 0 || n.OnOldSide() || n.Outdated {
+			continue
+		}
+		lines := strings.Split(content, "\n")
+		start := max(n.StartLine-1, 0)
+		end := min(max(n.EndLine, n.StartLine)+2, len(lines), start+maxQuoted)
+		if start < end {
+			b.WriteString("  ```\n")
+			for i := start; i < end; i++ {
+				fmt.Fprintf(&b, "  %d | %s\n", i+1, lines[i])
+			}
+			b.WriteString("  ```\n")
+		}
+	}
+	return b.String()
 }
