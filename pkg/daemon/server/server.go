@@ -103,6 +103,8 @@ type Daemon struct {
 	creation     *creationService
 
 	attn attentionRouter
+	// snooze wakes snoozed workspaces at their wake time.
+	snooze snoozeWaker
 	// attnDispatch tracks in-flight attention dispatches and pushes, which read the store; Close waits for them before closing it.
 	attnDispatch sync.WaitGroup
 
@@ -310,6 +312,7 @@ func Start(opts Options) (*Daemon, error) {
 		},
 	})
 	d.cr.start()
+	d.scheduleSnoozeWake()
 	d.wireWorkflowHooks()
 	// Resume any agents that were active before a graceful restart.
 	go d.agents.ResumeRecoveredAgents("")
@@ -464,6 +467,7 @@ func (d *Daemon) Close() {
 		d.cfgMgr.ClearPIDIfOwned(os.Getpid(), d.startedAt)
 		d.cfgMgr.DeleteLocalCredential()
 	}
+	d.stopSnoozeWake()
 	d.attnDispatch.Wait()
 	if d.store != nil {
 		_ = d.store.Close()
@@ -1180,10 +1184,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if strings.TrimSpace(req.IdempotencyKey) != "" {
 			ag, err := d.createAgentKeyed(ctx, client, req)
 			d.sendSessionReply(client, protocol.MsgCreateAgentResp, sm.RequestID, ag, err)
+			d.wakeOnUserInput(ag, err, req.Prompt)
 			return
 		}
 		ag, err := d.agents.Create(req)
 		d.sendSessionReply(client, protocol.MsgCreateAgentResp, sm.RequestID, ag, err)
+		d.wakeOnUserInput(ag, err, req.Prompt)
 
 	case protocol.MsgSendAgentMsgReq:
 		var req protocol.SendAgentMessageRequest
@@ -1193,6 +1199,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		ag, err := d.agents.SendMessage(req)
 		d.sendSessionReply(client, protocol.MsgSendAgentMsgResp, sm.RequestID, ag, err)
+		d.wakeOnUserInput(ag, err, req.Text)
 
 	case protocol.MsgCreationSubscribeReq:
 		d.handleCreationSubscribe(ctx, client, sm)

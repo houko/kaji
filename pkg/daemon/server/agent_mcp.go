@@ -120,11 +120,16 @@ func (o daemonOps) ArchiveWorkspace(ctx context.Context, workspaceID string, rem
 	now := time.Now().UTC()
 	ws.Archived = true
 	ws.ArchivedAt = &now
+	ws.SnoozedUntil = nil
 	saved, err := o.d.store.SaveWorkspace(ws)
 	if err == nil {
 		o.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	}
 	return saved, err
+}
+
+func (o daemonOps) SetWorkspaceSnooze(req protocol.WorkspaceSnoozeRequest) (protocol.Workspace, error) {
+	return o.d.setWorkspaceSnooze(req)
 }
 
 func (o daemonOps) ListTerminals(workspaceID string) []protocol.TerminalInfo {

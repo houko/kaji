@@ -306,6 +306,23 @@ var (
 
 // NotificationPreview strips markdown, collapses whitespace and truncates text to a notification-sized preview ("" when nothing is left).
 func NotificationPreview(text string) string {
+	t := PlainMarkdown(text)
+	if t == "" {
+		return ""
+	}
+	r := []rune(t)
+	if len(r) <= notificationPreviewLimit {
+		return t
+	}
+	cut := strings.TrimRight(string(r[:notificationPreviewLimit-3]), " ")
+	if cut == "" {
+		return string(r[:notificationPreviewLimit])
+	}
+	return cut + "..."
+}
+
+// PlainMarkdown strips markdown syntax from text and collapses its whitespace, leaving what a one-line preview shows.
+func PlainMarkdown(text string) string {
 	t := strings.ReplaceAll(text, "\r\n", "\n")
 	t = mdFence.ReplaceAllString(t, "")
 	t = mdImage.ReplaceAllString(t, "$1")
@@ -321,19 +338,7 @@ func NotificationPreview(text string) string {
 	t = mdItalicUndr.ReplaceAllString(t, "$1")
 	t = mdStrike.ReplaceAllString(t, "$1")
 	t = mdAutolink.ReplaceAllString(t, "$1")
-	t = strings.Join(strings.Fields(t), " ")
-	if t == "" {
-		return ""
-	}
-	r := []rune(t)
-	if len(r) <= notificationPreviewLimit {
-		return t
-	}
-	cut := strings.TrimRight(string(r[:notificationPreviewLimit-3]), " ")
-	if cut == "" {
-		return string(r[:notificationPreviewLimit])
-	}
-	return cut + "..."
+	return strings.Join(strings.Fields(t), " ")
 }
 
 // BuildAgentAttentionNotification renders the notification for an agent attention event: the agent title, the reason, and a preview of the last assistant message or the pending permission.

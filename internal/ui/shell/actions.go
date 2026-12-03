@@ -49,6 +49,8 @@ func runAction(cx *core.Scope, app *state.AppState, id string) bool {
 		sh.NavigateWorkspace(core.Untracked(cx, sh.VisibleWorkspaceOrder), -1)
 	case "workspace.navigate.next":
 		sh.NavigateWorkspace(core.Untracked(cx, sh.VisibleWorkspaceOrder), 1)
+	case "workspace.navigate.next_attention":
+		sh.NavigateNextAttention()
 	case "workspace.tab.previous":
 		if app.ActivePane.GetUntracked() == state.PaneEditor && len(app.OpenFiles.GetUntracked()) > 1 {
 			sh.NavigateFileTab(-1)

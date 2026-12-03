@@ -7,7 +7,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// SidebarSection is one group of sidebar rows. Kind is "all" for the ungrouped list, "pinned", "project" or "status"; Key identifies it for collapsing ("project:<id>", "status:running"); Name is the project's name or the status bucket.
+// SidebarSection is one group of sidebar rows. Kind is "all" for the ungrouped list, "pinned", "project", "status" or "inbox"; Key identifies it for collapsing ("project:<id>", "status:running", "inbox:needs"); Name is the project's name, the status bucket or the inbox section.
 type SidebarSection struct {
 	Kind       string
 	Key        string
@@ -19,8 +19,11 @@ type SidebarSection struct {
 // Status buckets in the order the status grouping shows them.
 var sidebarStatusOrder = []string{"attention", "running", "idle", "inactive"}
 
-// SidebarSections filters and groups the sidebar's workspaces as the grouping mode says (tracked): Paseo's sidebar-workspace-list (by project) and sidebar-status-list (by status).
+// SidebarSections filters and groups the sidebar's workspaces as the grouping mode says, or projects them into the inbox in inbox mode (tracked): Paseo's sidebar-workspace-list (by project) and sidebar-status-list (by status).
 func (sh *ShellUIState) SidebarSections() []SidebarSection {
+	if sh.SidebarMode.Get() == SidebarModeInbox {
+		return sh.InboxSections()
+	}
 	app := sh.app
 	all := app.Workspaces.Get()
 	agents := app.Agents.Get()

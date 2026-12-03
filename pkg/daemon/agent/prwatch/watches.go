@@ -37,6 +37,8 @@ type Deps struct {
 	Deliver      func(agentID, text string) error
 	DigestWindow time.Duration
 	Logf         func(format string, args ...any)
+	// OnChange is told, on its own goroutine, that the watch list or a watched PR's state changed and was saved.
+	OnChange func()
 }
 
 type watcher struct {
@@ -557,5 +559,11 @@ func (w *Watches) persistLocked() error {
 		os.Remove(tmp.Name())
 		return err
 	}
-	return os.Rename(tmp.Name(), w.file)
+	if err := os.Rename(tmp.Name(), w.file); err != nil {
+		return err
+	}
+	if w.deps.OnChange != nil {
+		go w.deps.OnChange()
+	}
+	return nil
 }

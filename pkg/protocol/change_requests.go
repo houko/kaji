@@ -14,8 +14,10 @@ const (
 	MsgChangeRequestUnsubResp     = "change_request.unsubscribe.response"
 	MsgChangeRequestWatchListReq  = "change_request.watch.list.request"
 	MsgChangeRequestWatchListResp = "change_request.watch.list.response"
-	MsgWorktreeArchiveReq         = "worktree.archive.request"
-	MsgWorktreeArchiveResp        = "worktree.archive.response"
+	// MsgChangeRequestWatchesEvent carries every PR watch ([]ChangeRequestWatch) whenever one starts, ends or its PR changes state.
+	MsgChangeRequestWatchesEvent = "change_request.watches.updated"
+	MsgWorktreeArchiveReq        = "worktree.archive.request"
+	MsgWorktreeArchiveResp       = "worktree.archive.response"
 )
 
 // AttachmentPRContext is the AgentAttachment type of a pull request comment, review thread or check added to chat; its Data is the text the agent reads.

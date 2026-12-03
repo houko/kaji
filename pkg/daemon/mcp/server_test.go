@@ -23,6 +23,7 @@ type fakeOps struct {
 	schedules []protocol.Schedule
 	written   []string
 	notified  []string
+	snoozes   []protocol.WorkspaceSnoozeRequest
 }
 
 func (f *fakeOps) CreateWorkspace(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
@@ -33,6 +34,10 @@ func (f *fakeOps) RenameWorkspace(id, title string) (protocol.Workspace, error) 
 }
 func (f *fakeOps) ArchiveWorkspace(ctx context.Context, id string, removeWorktree bool) (protocol.Workspace, error) {
 	return protocol.Workspace{ID: id, Archived: true}, nil
+}
+func (f *fakeOps) SetWorkspaceSnooze(req protocol.WorkspaceSnoozeRequest) (protocol.Workspace, error) {
+	f.snoozes = append(f.snoozes, req)
+	return protocol.Workspace{ID: req.WorkspaceID, SnoozedUntil: req.Until}, nil
 }
 func (f *fakeOps) ListTerminals(string) []protocol.TerminalInfo { return nil }
 func (f *fakeOps) CreateTerminal(req protocol.CreateTerminalRequest) (protocol.TerminalInfo, error) {

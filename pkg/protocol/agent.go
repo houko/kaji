@@ -277,6 +277,9 @@ type AgentSnapshot struct {
 	ProviderSubagents []ProviderSubagent `json:"providerSubagents,omitempty"`
 	// UsageLimit is set while the last turn's failure is an account usage limit; it clears when the next turn starts.
 	UsageLimit *AgentUsageLimit `json:"usageLimit,omitempty"`
+	// LastUserText and LastAssistantText preview the latest prompt and the latest finished reply (PreviewText), for inbox rows and cards.
+	LastUserText      string `json:"lastUserText,omitempty"`
+	LastAssistantText string `json:"lastAssistantText,omitempty"`
 }
 
 // ProviderSessionSummary describes a historical provider session available to import/resume.

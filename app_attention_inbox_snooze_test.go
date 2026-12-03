@@ -1,0 +1,127 @@
+package main
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// TestKajiAttentionInboxSnooze drives the sidebar inbox: the mode toggle, Needs you rows with reply previews, snoozing from the row menu and the custom dialog, Done opening the next row that needs the user, and the quiet all-clear state.
+func TestKajiAttentionInboxSnooze(t *testing.T) {
+	app, d := startTestApp(t, 1280, 820)
+	cl := dialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	// Long prompts keep the demo agent's reply, whose tail names the workspace directory, past the two preview lines.
+	type demo struct{ title, prompt string }
+	demos := []demo{
+		{"Release notes", "Draft the release notes for the inbox and snooze work"},
+		{"Flaky checkout test", "Find out why the checkout test fails on every third run"},
+		{"Docs refresh", "Refresh the getting started guide for the new sidebar"},
+	}
+	ws := make([]protocol.CreateWorkspaceResponse, 0, len(demos))
+	for _, dm := range demos {
+		res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+			Cwd:           t.TempDir(),
+			Title:         dm.title,
+			InitialAgent:  &protocol.AgentConfig{Provider: "demo"},
+			InitialPrompt: dm.prompt,
+		})
+		if err != nil || res.Agent == nil {
+			t.Fatalf("create %s: %v", dm.title, err)
+		}
+		if _, err := cl.WaitForFinish(ctx, res.Agent.ID, 15000); err != nil {
+			t.Fatal(err)
+		}
+		ws = append(ws, res)
+	}
+	release, flaky, docs := ws[0], ws[1], ws[2]
+	for _, w := range ws {
+		app.WaitFor("id:ws-row-"+w.Workspace.ID, 5*time.Second)
+	}
+	workspace := func(id string) protocol.Workspace {
+		list, err := cl.ListWorkspaces(ctx, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range list {
+			if w.ID == id {
+				return w
+			}
+		}
+		t.Fatalf("workspace %s not found", id)
+		return protocol.Workspace{}
+	}
+
+	// Bots shares the inbox's agent projection: unread finishes need the user.
+	app.Press("id:nav-bots")
+	app.WaitFor("id:screen-bots", 3*time.Second)
+	app.WaitFor("id:bots-reason-"+docs.Agent.ID, 5*time.Second)
+	app.Screenshot("inbox-00-bots")
+
+	app.Press("id:btn-sidebar-inbox")
+	app.WaitFor("id:sidebar-section-inbox:needs", 3*time.Second)
+	app.WaitFor("id:ws-preview-"+docs.Workspace.ID, 5*time.Second)
+	app.Screenshot("inbox-01-needs-you")
+
+	// Snooze from the row's context menu: the menu shows each choice's wake time, and the row moves to Snoozed with it.
+	app.RightClick("id:ws-row-" + flaky.Workspace.ID)
+	app.Press("id:ws-menu-snooze-" + flaky.Workspace.ID)
+	app.WaitFor("id:ws-snooze-tomorrow-"+flaky.Workspace.ID, 3*time.Second)
+	app.Screenshot("inbox-02-snooze-menu")
+	app.Press("id:ws-snooze-tomorrow-" + flaky.Workspace.ID)
+	app.WaitUntil(5*time.Second, func() bool { return workspace(flaky.Workspace.ID).IsSnoozed(time.Now()) })
+	app.WaitFor("id:sidebar-section-inbox:snoozed", 3*time.Second)
+	app.WaitFor("id:ws-wake-label-"+flaky.Workspace.ID, 3*time.Second)
+	if got := workspace(flaky.Workspace.ID).SnoozedUntil.Local(); got.Hour() != 9 || got.Minute() != 0 || !got.After(time.Now()) {
+		t.Fatalf("snoozed until %v, want tomorrow at 09:00", got)
+	}
+	app.Screenshot("inbox-03-snoozed")
+
+	// Done on the open workspace archives it and opens the other row that needs the user, which reads it.
+	app.Press("id:ws-row-" + release.Workspace.ID)
+	app.WaitUntil(5*time.Second, func() bool { return !agentAttention(t, cl, release.Agent.ID).AttentionRequired })
+	if !agentAttention(t, cl, docs.Agent.ID).AttentionRequired {
+		t.Fatal("the docs workspace was read before Done opened it")
+	}
+	app.Hover("id:ws-row-" + release.Workspace.ID)
+	app.WaitFor("id:ws-done-"+release.Workspace.ID, 3*time.Second)
+	app.Press("id:ws-done-" + release.Workspace.ID)
+	app.WaitUntil(5*time.Second, func() bool { return workspace(release.Workspace.ID).Archived })
+	app.WaitUntil(5*time.Second, func() bool { return !agentAttention(t, cl, docs.Agent.ID).AttentionRequired })
+	app.WaitForGone("id:ws-tab-"+release.Workspace.ID, 3*time.Second)
+	// Show the diff rather than the chat, whose demo reply names the host's temp directory.
+	app.Press("id:tab-diff")
+	app.WaitFor("id:pane-diff", 3*time.Second)
+	app.HoverOut()
+	app.Press("id:sidebar-section-inbox:done")
+	app.WaitFor("id:ws-row-"+release.Workspace.ID, 3*time.Second)
+	app.Screenshot("inbox-04-done-next")
+
+	// A custom wake time within a year empties Needs you, which turns quiet.
+	app.RightClick("id:ws-row-" + docs.Workspace.ID)
+	app.Press("id:ws-menu-snooze-" + docs.Workspace.ID)
+	app.WaitFor("id:ws-snooze-custom-"+docs.Workspace.ID, 3*time.Second)
+	app.Press("id:ws-snooze-custom-" + docs.Workspace.ID)
+	app.WaitFor("id:snooze-custom-dialog", 3*time.Second)
+	app.Screenshot("inbox-05-custom-snooze")
+	app.Press("id:snooze-custom-save")
+	app.WaitUntil(5*time.Second, func() bool { return workspace(docs.Workspace.ID).IsSnoozed(time.Now()) })
+	app.WaitFor("id:inbox-all-clear", 3*time.Second)
+	app.Screenshot("inbox-06-all-clear")
+
+	// Wake now brings a snoozed workspace back at once.
+	app.RightClick("id:ws-row-" + docs.Workspace.ID)
+	app.Press("id:ws-menu-snooze-" + docs.Workspace.ID)
+	app.WaitFor("id:ws-wake-"+docs.Workspace.ID, 3*time.Second)
+	app.Press("id:ws-wake-" + docs.Workspace.ID)
+	app.WaitUntil(5*time.Second, func() bool { return workspace(docs.Workspace.ID).SnoozedUntil == nil })
+	app.WaitForGone("id:inbox-all-clear", 3*time.Second)
+
+	// Back to the workspace list.
+	app.Press("id:btn-sidebar-inbox")
+	app.WaitForGone("id:sidebar-section-inbox:needs", 3*time.Second)
+}

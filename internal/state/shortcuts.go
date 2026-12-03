@@ -38,6 +38,7 @@ var ShortcutActions = []ShortcutAction{
 	{"workspace.new", "mod+n", ShortcutGroupWorkspace},
 	{"workspace.navigate.previous", "mod+[", ShortcutGroupWorkspace},
 	{"workspace.navigate.next", "mod+]", ShortcutGroupWorkspace},
+	{"workspace.navigate.next_attention", "mod+shift+u", ShortcutGroupWorkspace},
 	{"workspace.tab.previous", "mod+shift+[", ShortcutGroupWorkspace},
 	{"workspace.tab.next", "mod+shift+]", ShortcutGroupWorkspace},
 	{"workspace.archive", "mod+shift+backspace", ShortcutGroupWorkspace},

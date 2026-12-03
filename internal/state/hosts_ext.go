@@ -176,6 +176,7 @@ func (s *AppState) afterHostConnected(cl *client.Client) {
 		if snap, err := cl.ListConnectedClients(ctx, false, true); err == nil {
 			s.Scope.Post(func() { s.ConnectedClients.Set(snap.Sessions) })
 		}
+		s.Shell.refreshChangeRequestWatches(ctx)
 	}()
 	s.Scope.Post(s.SyncBackgroundHosts)
 }
@@ -201,6 +202,11 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		var update protocol.AgentPRRefsUpdate
 		if json.Unmarshal(sm.Data, &update) == nil {
 			s.Scope.Post(func() { s.applyAgentPRRefs(update) })
+		}
+	case protocol.MsgChangeRequestWatchesEvent:
+		var watches []protocol.ChangeRequestWatch
+		if json.Unmarshal(sm.Data, &watches) == nil {
+			s.Scope.Post(func() { s.Shell.ChangeRequestWatches.Set(watches) })
 		}
 	}
 }

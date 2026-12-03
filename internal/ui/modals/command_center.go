@@ -119,13 +119,15 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 			out = append(out, base.CommandItem{ID: "action:archive-selected", Label: locales.ShellArchiveSelected(cx, len(sh.SelectedWorkspaceIDs.Get())), Group: actions, Icon: lucide.Archive()})
 		}
 
-		// Sidebar grouping (Paseo root-contributions)
+		// Sidebar grouping (Paseo root-contributions) and the inbox mode (Cindy task inbox), which the groupings leave
 		mode := sh.SidebarGroupMode.Get()
+		inbox := sh.SidebarMode.Get() == state.SidebarModeInbox
 		sidebarGroup := locales.ShellGroupSidebar(cx)
 		out = append(out,
-			base.CommandItem{ID: "group:none", Label: locales.ShellGroupByNone(cx), Group: sidebarGroup, Icon: lucide.List(), Checked: mode == state.SidebarGroupNone},
-			base.CommandItem{ID: "group:project", Label: locales.ShellGroupByProject(cx), Group: sidebarGroup, Icon: lucide.FolderGit2(), Checked: mode == state.SidebarGroupProject},
-			base.CommandItem{ID: "group:status", Label: locales.ShellGroupByStatus(cx), Group: sidebarGroup, Icon: lucide.Activity(), Checked: mode == state.SidebarGroupStatus},
+			base.CommandItem{ID: "group:none", Label: locales.ShellGroupByNone(cx), Group: sidebarGroup, Icon: lucide.List(), Checked: !inbox && mode == state.SidebarGroupNone},
+			base.CommandItem{ID: "group:project", Label: locales.ShellGroupByProject(cx), Group: sidebarGroup, Icon: lucide.FolderGit2(), Checked: !inbox && mode == state.SidebarGroupProject},
+			base.CommandItem{ID: "group:status", Label: locales.ShellGroupByStatus(cx), Group: sidebarGroup, Icon: lucide.Activity(), Checked: !inbox && mode == state.SidebarGroupStatus},
+			base.CommandItem{ID: "sidebar:inbox", Label: locales.SidebarInbox(cx), Group: sidebarGroup, Icon: lucide.Inbox(), Checked: inbox},
 		)
 
 		// Navigation
@@ -302,6 +304,9 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 				mode = state.SidebarGroupNone
 			}
 			_ = sh.SidebarGroupMode.Set(mode)
+			_ = sh.SidebarMode.Set(state.SidebarModeList)
+		case id == "sidebar:inbox":
+			_ = sh.SidebarMode.Set(state.SidebarModeInbox)
 		case id == "nav:projects":
 			app.ActiveNav.Set(state.NavProjects)
 		case id == "nav:sessions":

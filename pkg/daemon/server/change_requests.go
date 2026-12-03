@@ -27,6 +27,8 @@ type changeRequestRuntime struct {
 	watches  *prwatch.Watches
 	interval time.Duration
 
+	watchesMu sync.Mutex
+
 	mu       sync.Mutex
 	observed map[string]time.Duration // workspace poll key -> interval it is observed with
 	lastPR   map[string]string        // workspace id -> fingerprint of the last PR read
@@ -70,8 +72,20 @@ func (d *Daemon) newChangeRequestRuntime(interval time.Duration) *changeRequestR
 		},
 		OnStatus: func(url string, st protocol.ChangeRequestStatus, err error) { rt.applyPRRefStatus(url, st, err) },
 		Logf:     log.Printf,
+		OnChange: rt.broadcastWatches,
 	})
 	return rt
+}
+
+// broadcastWatches tells clients the current PR watches, so the inbox knows which workspaces an automation still works on. watchesMu keeps concurrent broadcasts in order, the last one listing the latest state.
+func (rt *changeRequestRuntime) broadcastWatches() {
+	rt.watchesMu.Lock()
+	defer rt.watchesMu.Unlock()
+	list := rt.watches.List("")
+	if list == nil {
+		list = []protocol.ChangeRequestWatch{}
+	}
+	rt.d.broadcastSessionEvent(protocol.MsgChangeRequestWatchesEvent, list)
 }
 
 func (rt *changeRequestRuntime) start() {
@@ -414,6 +428,7 @@ func (d *Daemon) archiveWorktree(ctx context.Context, req protocol.WorktreeArchi
 		now := time.Now().UTC()
 		ws.Archived = true
 		ws.ArchivedAt = &now
+		ws.SnoozedUntil = nil
 		if saved, err := d.store.SaveWorkspace(ws); err == nil {
 			res.ArchivedWorkspaces = append(res.ArchivedWorkspaces, saved.ID)
 			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)

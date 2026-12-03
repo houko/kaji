@@ -49,6 +49,7 @@ func (o scheduleWorkspaceOps) ArchiveWorkspace(_ context.Context, workspaceID st
 	now := time.Now().UTC()
 	ws.Archived = true
 	ws.ArchivedAt = &now
+	ws.SnoozedUntil = nil
 	saved, err := o.d.store.SaveWorkspace(ws)
 	if err != nil {
 		return err

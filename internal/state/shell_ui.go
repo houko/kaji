@@ -76,6 +76,7 @@ type ShellUIState struct {
 	app *AppState
 
 	SidebarGroupMode    *core.Persisted[string]
+	SidebarMode         *core.Persisted[string]
 	CollapsedSections   *core.Persisted[[]string]
 	ThemeVariant        *core.Persisted[string]
 	ShortcutOverrides   *core.Persisted[map[string]string]
@@ -90,6 +91,11 @@ type ShellUIState struct {
 	BulkArchiveRisks     *core.Signal[[]ArchiveRisk]
 	// ArchiveConfirmRisk is the inspected risk behind the single-workspace archive confirmation (AppState.ArchiveConfirmWS).
 	ArchiveConfirmRisk *core.Signal[ArchiveRisk]
+
+	// Inbox (Cindy task inbox): the PR watches that keep workspaces Working, the layout held while the pointer rests on a Done button, and the workspace whose custom snooze dialog is open.
+	ChangeRequestWatches *core.Signal[[]protocol.ChangeRequestWatch]
+	InboxFrozen          *core.Signal[[]SidebarSection]
+	SnoozeCustomWS       *core.Signal[string]
 
 	OnboardingOpen *core.Signal[bool]
 	OnboardingStep *core.Signal[int]
@@ -124,6 +130,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 	sh := &ShellUIState{
 		app:                       app,
 		SidebarGroupMode:          core.NewPersisted(cx, "kaji.sidebarGroupMode", SidebarGroupNone, core.PersistOptions{}),
+		SidebarMode:               core.NewPersisted(cx, "kaji.sidebarMode", SidebarModeList, core.PersistOptions{}),
 		CollapsedSections:         core.NewPersisted(cx, "kaji.sidebarCollapsed", []string(nil), core.PersistOptions{}),
 		ThemeVariant:              core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}),
 		ShortcutOverrides:         core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{}),
@@ -134,6 +141,9 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		SelectedWorkspaceIDs:      core.NewSignalFunc(cx, []string(nil), nil),
 		BulkArchiveRisks:          core.NewSignalFunc(cx, []ArchiveRisk(nil), nil),
 		ArchiveConfirmRisk:        core.NewSignalFunc(cx, ArchiveRisk{}, nil),
+		ChangeRequestWatches:      core.NewSignalFunc(cx, []protocol.ChangeRequestWatch(nil), nil),
+		InboxFrozen:               core.NewSignalFunc(cx, []SidebarSection(nil), nil),
+		SnoozeCustomWS:            core.NewSignal(cx, ""),
 		OnboardingOpen:            core.NewSignal(cx, false),
 		OnboardingStep:            core.NewSignal(cx, OnboardingAppearance),
 		ChangelogOpen:             core.NewSignal(cx, false),
@@ -157,17 +167,19 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 
 // --- Sidebar sections ---
 
-// SectionCollapsed reports whether the sidebar section key is collapsed (tracked).
+// SectionCollapsed reports whether the sidebar section key is collapsed (tracked). The inbox's Working and Done sections start collapsed, so for them a remembered key means expanded.
 func (sh *ShellUIState) SectionCollapsed(key string) bool {
+	listed := false
 	for _, k := range sh.CollapsedSections.Get() {
 		if k == key {
-			return true
+			listed = true
+			break
 		}
 	}
-	return false
+	return listed != inboxCollapsedByDefault[key]
 }
 
-// ToggleSection collapses or expands the sidebar section key and remembers it across launches.
+// ToggleSection collapses or expands the sidebar section key and remembers it across launches, by flipping whether the key is listed.
 func (sh *ShellUIState) ToggleSection(key string) {
 	_ = sh.CollapsedSections.Update(func(list []string) []string {
 		next := make([]string, 0, len(list)+1)
