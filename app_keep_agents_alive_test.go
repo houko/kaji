@@ -18,7 +18,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// startKeepAwakeApp is startTestApp in English that also hands back the app state, so the test can stand in for an app-managed local daemon.
+// startKeepAwakeApp is startTestApp in English that also hands back the app state, so the test can stand in for an app-managed local daemon. It runs as macOS, where desktop.IsAvailable holds and the quit guard's desktop.RequestQuit acts.
 func startKeepAwakeApp(t *testing.T, w, h core.Points) (*nsgotest.App, *server.Daemon, *state.AppState) {
 	t.Helper()
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
@@ -30,9 +30,7 @@ func startKeepAwakeApp(t *testing.T, w, h core.Points) (*nsgotest.App, *server.D
 	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 		return shell.Root{App: app}
-	}, nsgotest.Size(w, h), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
-		"kaji.language": `{"version":0,"value":"en"}`,
-	}))
+	}, nsgotest.Size(w, h), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), englishStorage(nil))
 	return ui, d, app
 }
 

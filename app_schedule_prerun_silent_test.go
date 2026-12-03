@@ -83,7 +83,7 @@ func TestKajiSchedulePreRunSilentVisual(t *testing.T) {
 	card := "id:schedule-card-" + sc.ID
 
 	// Nothing to do: the check exits 2 and the run is skipped without an agent.
-	app.Press(card + " >> text:/Run now|立即运行|今すぐ実行/")
+	app.Press(card + " >> text:/Run now/")
 	if run := waitScheduleRun(t, cl, sc.ID, 1); run.Status != protocol.ScheduleRunSkipped || run.AgentID != "" {
 		t.Fatalf("first run: %+v", run)
 	}
@@ -92,7 +92,7 @@ func TestKajiSchedulePreRunSilentVisual(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(sc.Cwd, ".ci-red"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	app.Press(card + " >> text:/Run now|立即运行|今すぐ実行/")
+	app.Press(card + " >> text:/Run now/")
 	run := waitScheduleRun(t, cl, sc.ID, 2)
 	if !run.Quiet() {
 		t.Fatalf("second run: %+v", run)
@@ -101,9 +101,9 @@ func TestKajiSchedulePreRunSilentVisual(t *testing.T) {
 		t.Fatalf("quiet round agent: attention=%v archived=%v", a.AttentionRequired, a.Archived)
 	}
 
-	app.Press(card + " >> text:/Sessions|会话历史|セッション/")
-	app.WaitFor("text:/Skipped|已跳过|スキップ/", 5*time.Second)
-	app.WaitFor("text:/Quiet|静默|サイレント$/", 5*time.Second)
+	app.Press(card + " >> text:/Sessions/")
+	app.WaitFor("text:/Skipped/", 5*time.Second)
+	app.WaitFor("text:/Quiet$/", 5*time.Second)
 	app.Settle()
 	app.Screenshot("schedule-run-badges")
 

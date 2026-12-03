@@ -27,9 +27,8 @@ func startApprovalsTestApp(t *testing.T) (*nsgotest.App, *client.Client, protoco
 	}
 	t.Cleanup(func() { d.Close() })
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		core.NewPersisted(cx, "kaji.language", "", core.PersistOptions{}).Set("en")
 		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)

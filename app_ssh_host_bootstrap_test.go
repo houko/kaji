@@ -66,14 +66,6 @@ Match host *.corp
 
 	app, _ := startTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-screen", 3*time.Second)
-	// Screenshots read in English whatever the machine's language.
-	app.Press("id:nav-settings")
-	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-language-select")
-	app.WaitFor("id:settings-language-select-1", 3*time.Second)
-	app.Press("id:settings-language-select-1")
-	app.Settle()
-	// Settings lists the builder's hostname under the daemon; keep it out of the dialog screenshots.
 	app.Press("id:nav-projects")
 	app.Settle()
 

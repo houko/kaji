@@ -6,16 +6,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm/kaji/internal/state"
 )
 
 // TestKajiProjectContentSearch covers search in files: the dialog opens from its shortcut, lists matching lines grouped by file, narrows with the match-case toggle, reports an invalid regular expression it searched as text, and opens the chosen line in the editor.
 func TestKajiProjectContentSearch(t *testing.T) {
-	// English whatever the build machine's language, as the assertions read the dialog's words.
-	app := startShellTestApp(t, state.BootOptions{SkipFirstRun: true}, nsgotest.Storage(map[string]string{
-		"kaji.language": `{"version":0,"value":"en"}`,
-	}))
+	app := startShellTestApp(t, state.BootOptions{SkipFirstRun: true})
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")

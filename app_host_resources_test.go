@@ -33,10 +33,7 @@ func startPressuredApp(t *testing.T, w, h core.Points) (*nsgotest.App, *server.D
 	t.Cleanup(func() { d.Close() })
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-	}, nsgotest.Size(w, h), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
-		// Pin English so the captured screenshots do not depend on the host locale.
-		"kaji.language": `{"version":0,"value":"en"}`,
-	}))
+	}, nsgotest.Size(w, h), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
 	return app, d
 }
 
