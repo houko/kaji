@@ -72,17 +72,18 @@ func workspaceHiddenByProvenance(w protocol.Workspace, agents []protocol.AgentSn
 	return f != "" && containsID(hidden, f)
 }
 
-// NestWorkspaces orders list as a tree: each workspace follows its parent one level deeper, siblings keep their order in list, and a workspace whose parent is not in list stays at the top level. Rows under a parent that collapsed reports true for are left out. It returns the rows, each row's depth and each parent's number of nested workspaces in list.
-func NestWorkspaces(list []protocol.Workspace, collapsed func(parentID string) bool) ([]protocol.Workspace, map[string]int, map[string]int) {
+// NestWorkspaces orders list as a tree: each workspace follows its nearest ancestor in list one level deeper, siblings keep their order in list, and a workspace with no ancestor in list stays at the top level. all holds every known workspace by ID, so a workspace whose parent is not listed (archived or filtered out) nests under the parent's own nearest listed ancestor (Amp's children moving up under the nearest listed ancestor); nil walks list alone. Rows under a parent that collapsed reports true for are left out. It returns the rows, each row's depth and each parent's number of nested workspaces in list.
+func NestWorkspaces(list []protocol.Workspace, all map[string]protocol.Workspace, collapsed func(parentID string) bool) ([]protocol.Workspace, map[string]int, map[string]int) {
 	byID := make(map[string]protocol.Workspace, len(list))
 	for _, w := range list {
 		byID[w.ID] = w
 	}
+	parent := listedParents(list, byID, all)
 	kids := map[string][]protocol.Workspace{}
 	var roots []protocol.Workspace
 	for _, w := range list {
-		if _, ok := byID[w.ParentWorkspaceID]; ok && w.ParentWorkspaceID != w.ID {
-			kids[w.ParentWorkspaceID] = append(kids[w.ParentWorkspaceID], w)
+		if p := parent[w.ID]; p != "" {
+			kids[p] = append(kids[p], w)
 			continue
 		}
 		roots = append(roots, w)
@@ -114,29 +115,45 @@ func NestWorkspaces(list []protocol.Workspace, collapsed func(parentID string) b
 	}
 	// A parent chain that loops has no root; show its members flat rather than lose them.
 	for _, w := range list {
-		if !placed[w.ID] && !underCollapsed(w, byID, collapsed) {
+		if !placed[w.ID] && !underCollapsed(w.ID, parent, collapsed) {
 			walk(w, 0)
 		}
 	}
 	return out, depth, children
 }
 
-// underCollapsed reports whether one of w's ancestors in byID is collapsed, so its absence from the tree is intended.
-func underCollapsed(w protocol.Workspace, byID map[string]protocol.Workspace, collapsed func(string) bool) bool {
+// listedParents maps each workspace of list to its nearest ancestor in listed, walking ParentWorkspaceID through all past ancestors that are not listed; a workspace with none is left out. A chain that loops back on itself stops the walk.
+func listedParents(list []protocol.Workspace, listed, all map[string]protocol.Workspace) map[string]string {
+	parent := make(map[string]string, len(list))
+	for _, w := range list {
+		seen := map[string]bool{w.ID: true}
+		for p := w.ParentWorkspaceID; p != "" && !seen[p]; {
+			if _, ok := listed[p]; ok {
+				parent[w.ID] = p
+				break
+			}
+			up, ok := all[p]
+			if !ok {
+				break
+			}
+			seen[p] = true
+			p = up.ParentWorkspaceID
+		}
+	}
+	return parent
+}
+
+// underCollapsed reports whether one of id's listed ancestors (parent, from listedParents) is collapsed, so its absence from the tree is intended.
+func underCollapsed(id string, parent map[string]string, collapsed func(string) bool) bool {
 	if collapsed == nil {
 		return false
 	}
-	seen := map[string]bool{w.ID: true}
-	for p := w.ParentWorkspaceID; p != "" && !seen[p]; {
-		parent, ok := byID[p]
-		if !ok {
-			return false
-		}
+	seen := map[string]bool{id: true}
+	for p := parent[id]; p != "" && !seen[p]; p = parent[p] {
 		if collapsed(p) {
 			return true
 		}
 		seen[p] = true
-		p = parent.ParentWorkspaceID
 	}
 	return false
 }

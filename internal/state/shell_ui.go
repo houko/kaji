@@ -86,6 +86,13 @@ type ShellUIState struct {
 	WindowState         *core.Persisted[WindowState]
 	// HiddenProvenance lists the sidebar provenance filters that are on (SidebarHide*).
 	HiddenProvenance *core.Persisted[[]string]
+	// QuickFilters lists the sidebar quick filters on for the whole list, ProjectQuickFilters those on for one project's section by project ID (SidebarFilter*).
+	QuickFilters        *core.Persisted[[]string]
+	ProjectQuickFilters *core.Persisted[map[string][]string]
+	// SidebarProjectRecent is how many top-level workspaces a project section shows before "Show all"; 0 shows them all.
+	SidebarProjectRecent *core.Persisted[int]
+	// sidebarToday is the local midnight that starts today, which the sidebar's time buckets count from; it moves on at each midnight.
+	sidebarToday *core.Signal[time.Time]
 
 	// Sidebar multi-select (Paseo sidebar-selection): Shift-click enters select mode, Cmd/Ctrl-click toggles, Shift-click selects a range from the anchor.
 	SelectedWorkspaceIDs *core.Signal[[]string]
@@ -139,6 +146,10 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		SidebarMode:               core.NewPersisted(cx, "kaji.sidebarMode", SidebarModeList, core.PersistOptions{}),
 		CollapsedSections:         core.NewPersisted(cx, "kaji.sidebarCollapsed", []string(nil), core.PersistOptions{}),
 		HiddenProvenance:          core.NewPersisted(cx, "kaji.sidebarHiddenProvenance", []string(nil), core.PersistOptions{}),
+		QuickFilters:              core.NewPersisted(cx, "kaji.sidebarQuickFilters", []string(nil), core.PersistOptions{}),
+		ProjectQuickFilters:       core.NewPersisted(cx, "kaji.sidebarProjectQuickFilters", map[string][]string(nil), core.PersistOptions{}),
+		SidebarProjectRecent:      core.NewPersisted(cx, "kaji.sidebarProjectRecent", SidebarProjectRecentDefault, core.PersistOptions{}),
+		sidebarToday:              core.NewSignal(cx, startOfDay(time.Now())),
 		ThemeVariant:              core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}),
 		ShortcutOverrides:         core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{}),
 		OnboardingCompleted:       core.NewPersisted(cx, "kaji.onboardingCompleted", false, core.PersistOptions{}),
@@ -170,12 +181,30 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		pendingWorktreeRemoval:    map[string]bool{},
 	}
 	sh.watchLayout(cx)
+	sh.followMidnight(cx)
 	return sh
+}
+
+// startOfDay is the local midnight that starts t's day.
+func startOfDay(t time.Time) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
+}
+
+// followMidnight moves sidebarToday on at each local midnight, so rows slide from Today to Yesterday while the app stays open.
+func (sh *ShellUIState) followMidnight(cx *core.Scope) {
+	now := time.Now()
+	next := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
+	// A second past midnight, so the timer never fires a hair early and lands on the old day.
+	cx.AfterFunc(next.Sub(now)+time.Second, func() {
+		sh.sidebarToday.Set(startOfDay(time.Now()))
+		sh.followMidnight(cx)
+	})
 }
 
 // --- Sidebar sections ---
 
-// SectionCollapsed reports whether the sidebar section key is collapsed (tracked). The inbox's Working and Done sections start collapsed, so for them a remembered key means expanded.
+// SectionCollapsed reports whether the sidebar section key is collapsed (tracked). The inbox's Working and Done sections, the empty projects row and the rows past a project's cap start collapsed, so for them a remembered key means expanded.
 func (sh *ShellUIState) SectionCollapsed(key string) bool {
 	listed := false
 	for _, k := range sh.CollapsedSections.Get() {
@@ -184,7 +213,7 @@ func (sh *ShellUIState) SectionCollapsed(key string) bool {
 			break
 		}
 	}
-	return listed != inboxCollapsedByDefault[key]
+	return listed != sidebarCollapsedByDefault(key)
 }
 
 // ToggleSection collapses or expands the sidebar section key and remembers it across launches, by flipping whether the key is listed.
