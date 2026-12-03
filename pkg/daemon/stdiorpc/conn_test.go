@@ -164,7 +164,8 @@ func TestHandlerOrderRepliesAndStringIDs(t *testing.T) {
 		if req["id"] != "1" {
 			t.Errorf("request id = %#v, want the string \"1\"", req["id"])
 		}
-		peer.write(t,
+		// io.Pipe has no buffer, so the peer writes from its own goroutine while it reads the client's replies, as a real process with OS pipes can.
+		go peer.write(t,
 			`{"jsonrpc":"2.0","method":"session/update","params":{"n":1}}`,
 			`{"jsonrpc":"2.0","method":"session/update","params":{"n":2}}`,
 			`{"jsonrpc":"2.0","id":7,"method":"fs/read_text_file","params":{}}`,
