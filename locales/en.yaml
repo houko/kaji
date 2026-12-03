@@ -228,6 +228,60 @@ agentMoveProposalCopy:
   message: "The agent asks to copy itself to {host}."
 agentMoveProposalReview:
   message: "Review"
+workspaceMirrorAction:
+  message: "Mirror to local checkout…"
+workspaceMirrorTitle:
+  message: "Mirror to local checkout"
+workspaceMirrorSource:
+  message: "{workspace} on {host}"
+workspaceMirrorCheckout:
+  message: "Local checkout"
+workspaceMirrorCheckoutPlaceholder:
+  message: "Folder of a clean checkout of this repository"
+workspaceMirrorBrowse:
+  message: "Choose…"
+workspaceMirrorChecking:
+  message: "Checking the checkout…"
+workspaceMirrorBranch:
+  message: "Checks out {branch}"
+workspaceMirrorModeLive:
+  message: "Live"
+workspaceMirrorModeOnce:
+  message: "Once"
+workspaceMirrorModeLiveHint:
+  message: "Follows the agent's commits and edits until you stop it. Editing the checkout pauses it."
+workspaceMirrorModeOnceHint:
+  message: "Copies the workspace as it is now."
+workspaceMirrorStart:
+  message: "Start mirror"
+workspaceMirrorTo:
+  message: "Mirroring to {dir}"
+workspaceMirrorFrom:
+  message: "Mirroring from {host}"
+workspaceMirrorStateLive:
+  message: "live"
+workspaceMirrorStateSyncing:
+  message: "syncing"
+workspaceMirrorStateApplied:
+  message: "applied once"
+workspaceMirrorPaused:
+  message: "Mirror paused"
+workspaceMirrorPauseLocalChanges:
+  message: "Local changes detected"
+workspaceMirrorPauseSourceOffline:
+  message: "{host} is offline"
+workspaceMirrorPauseTooLarge:
+  message: "Too large to mirror; push the branch"
+workspaceMirrorPauseFailed:
+  message: "Sync failed"
+workspaceMirrorPause:
+  message: "Pause"
+workspaceMirrorResume:
+  message: "Resume"
+workspaceMirrorStop:
+  message: "Stop mirror"
+workspaceMirrorStopRestore:
+  message: "Stop and switch back to {branch}"
 agentMoveProposalDismiss:
   message: "Decline"
 agentPRChecksFailed:

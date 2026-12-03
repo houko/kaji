@@ -226,6 +226,60 @@ agentMoveProposalCopy:
   message: "エージェントが {host} へのコピーを求めています。"
 agentMoveProposalReview:
   message: "確認"
+workspaceMirrorAction:
+  message: "ローカルのチェックアウトにミラー…"
+workspaceMirrorTitle:
+  message: "ローカルのチェックアウトにミラー"
+workspaceMirrorSource:
+  message: "{host} の {workspace}"
+workspaceMirrorCheckout:
+  message: "ローカルのチェックアウト"
+workspaceMirrorCheckoutPlaceholder:
+  message: "このリポジトリのクリーンなチェックアウトのフォルダ"
+workspaceMirrorBrowse:
+  message: "選択…"
+workspaceMirrorChecking:
+  message: "チェックアウトを確認しています…"
+workspaceMirrorBranch:
+  message: "{branch} をチェックアウト"
+workspaceMirrorModeLive:
+  message: "ライブ"
+workspaceMirrorModeOnce:
+  message: "1 回"
+workspaceMirrorModeLiveHint:
+  message: "停止するまでエージェントのコミットと編集に追従します。チェックアウトを編集すると一時停止します。"
+workspaceMirrorModeOnceHint:
+  message: "現在のワークスペースをコピーします。"
+workspaceMirrorStart:
+  message: "ミラーを開始"
+workspaceMirrorTo:
+  message: "{dir} にミラー中"
+workspaceMirrorFrom:
+  message: "{host} からミラー中"
+workspaceMirrorStateLive:
+  message: "ライブ"
+workspaceMirrorStateSyncing:
+  message: "同期中"
+workspaceMirrorStateApplied:
+  message: "1 回適用済み"
+workspaceMirrorPaused:
+  message: "ミラー一時停止中"
+workspaceMirrorPauseLocalChanges:
+  message: "ローカルの変更を検出"
+workspaceMirrorPauseSourceOffline:
+  message: "{host} はオフラインです"
+workspaceMirrorPauseTooLarge:
+  message: "大きすぎるためミラーできません。ブランチをプッシュしてください"
+workspaceMirrorPauseFailed:
+  message: "同期に失敗しました"
+workspaceMirrorPause:
+  message: "一時停止"
+workspaceMirrorResume:
+  message: "再開"
+workspaceMirrorStop:
+  message: "ミラーを停止"
+workspaceMirrorStopRestore:
+  message: "停止して {branch} に戻す"
 agentMoveProposalDismiss:
   message: "断る"
 agentPRChecksFailed:

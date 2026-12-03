@@ -226,6 +226,60 @@ agentMoveProposalCopy:
   message: "代理请求将自身复制到 {host}。"
 agentMoveProposalReview:
   message: "查看"
+workspaceMirrorAction:
+  message: "镜像到本地检出…"
+workspaceMirrorTitle:
+  message: "镜像到本地检出"
+workspaceMirrorSource:
+  message: "{host} 上的 {workspace}"
+workspaceMirrorCheckout:
+  message: "本地检出"
+workspaceMirrorCheckoutPlaceholder:
+  message: "此仓库的一个干净检出所在的文件夹"
+workspaceMirrorBrowse:
+  message: "选择…"
+workspaceMirrorChecking:
+  message: "正在检查本地检出…"
+workspaceMirrorBranch:
+  message: "检出 {branch}"
+workspaceMirrorModeLive:
+  message: "实时"
+workspaceMirrorModeOnce:
+  message: "一次"
+workspaceMirrorModeLiveHint:
+  message: "持续跟随智能体的提交和改动，直到你停止。修改本地检出会暂停镜像。"
+workspaceMirrorModeOnceHint:
+  message: "复制工作区当前的状态。"
+workspaceMirrorStart:
+  message: "开始镜像"
+workspaceMirrorTo:
+  message: "正在镜像到 {dir}"
+workspaceMirrorFrom:
+  message: "正在从 {host} 镜像"
+workspaceMirrorStateLive:
+  message: "实时"
+workspaceMirrorStateSyncing:
+  message: "同步中"
+workspaceMirrorStateApplied:
+  message: "已应用一次"
+workspaceMirrorPaused:
+  message: "镜像已暂停"
+workspaceMirrorPauseLocalChanges:
+  message: "检测到本地修改"
+workspaceMirrorPauseSourceOffline:
+  message: "{host} 已离线"
+workspaceMirrorPauseTooLarge:
+  message: "改动过大，请先推送分支"
+workspaceMirrorPauseFailed:
+  message: "同步失败"
+workspaceMirrorPause:
+  message: "暂停"
+workspaceMirrorResume:
+  message: "继续"
+workspaceMirrorStop:
+  message: "停止镜像"
+workspaceMirrorStopRestore:
+  message: "停止并切回 {branch}"
 agentMoveProposalDismiss:
   message: "拒绝"
 agentPRChecksFailed:
