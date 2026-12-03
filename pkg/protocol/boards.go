@@ -123,7 +123,7 @@ type BoardListResponse struct {
 	Boards []Board `json:"boards"`
 }
 
-// BoardUpsertRequest creates a board (no ID) or replaces a board's settings.
+// BoardUpsertRequest creates a board (no ID) or replaces a board's settings. Auto-run is left out: a new board starts with it off at the given concurrency, and BoardAutoRunSetRequest changes it.
 type BoardUpsertRequest struct {
 	Board Board `json:"board"`
 }

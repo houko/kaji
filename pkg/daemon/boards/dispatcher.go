@@ -131,16 +131,16 @@ func (d *Dispatcher) ListBoards(projectID string) ([]protocol.Board, error) {
 	return []protocol.Board{b}, nil
 }
 
-// UpsertBoard creates a board (no ID) or replaces a board's settings; the project and creation time stay.
+// UpsertBoard creates a board (no ID) or replaces a board's settings; the project and creation time stay. Auto-run only changes through SetAutoRun, which needs more permission: a new board starts with it off, and an edit keeps it.
 func (d *Dispatcher) UpsertBoard(b protocol.Board) (protocol.Board, error) {
 	b.Name = strings.TrimSpace(b.Name)
 	if b.Name == "" {
 		b.Name = protocol.DefaultBoardName
 	}
-	b.AutoRun.Concurrency = b.AutoRun.EffectiveConcurrency()
 	b.BaseBranch = strings.TrimSpace(b.BaseBranch)
 	d.mu.Lock()
 	if b.ID == "" {
+		b.AutoRun = protocol.BoardAutoRun{Concurrency: b.AutoRun.EffectiveConcurrency()}
 		if !d.ops.ProjectExists(b.ProjectID) {
 			d.mu.Unlock()
 			return protocol.Board{}, fmt.Errorf("project %q not found", b.ProjectID)
@@ -152,7 +152,7 @@ func (d *Dispatcher) UpsertBoard(b protocol.Board) (protocol.Board, error) {
 			d.mu.Unlock()
 			return protocol.Board{}, err
 		}
-		b.ProjectID, b.CreatedAt = cur.ProjectID, cur.CreatedAt
+		b.ProjectID, b.CreatedAt, b.AutoRun = cur.ProjectID, cur.CreatedAt, cur.AutoRun
 	}
 	saved, err := d.store.SaveBoard(b)
 	d.mu.Unlock()
@@ -415,26 +415,23 @@ func (d *Dispatcher) StartCard(ctx context.Context, req protocol.BoardCardStartR
 	return protocol.BoardCard{}, runErr
 }
 
-// SendBack sends a card's agent a message and returns the card to in progress.
+// SendBack returns a card to in progress and sends its agent a message; the card moves first, so the turn the message starts settles it into review again. A failed send puts the card back where it was.
 func (d *Dispatcher) SendBack(req protocol.BoardCardSendBackRequest) (protocol.BoardCard, error) {
 	msg := strings.TrimSpace(req.Message)
 	if msg == "" {
 		return protocol.BoardCard{}, errors.New("a message is required to send a card back")
 	}
 	d.mu.Lock()
-	c, err := d.card(req.CardID)
+	prev, err := d.card(req.CardID)
 	if err != nil {
 		d.mu.Unlock()
 		return protocol.BoardCard{}, err
 	}
-	if c.AgentID == "" {
+	if prev.AgentID == "" {
 		d.mu.Unlock()
 		return protocol.BoardCard{}, errors.New("the card has no agent: start it first")
 	}
-	if err := d.ops.SendMessage(c.AgentID, msg, nil); err != nil {
-		d.mu.Unlock()
-		return protocol.BoardCard{}, err
-	}
+	c := prev
 	if c.Status != protocol.BoardInProgress {
 		if c.Order, err = d.lastOrder(c.BoardID, protocol.BoardInProgress, c.ID); err != nil {
 			d.mu.Unlock()
@@ -447,9 +444,21 @@ func (d *Dispatcher) SendBack(req protocol.BoardCardSendBackRequest) (protocol.B
 	if err != nil {
 		return protocol.BoardCard{}, err
 	}
+	// The message goes out with the card unlocked: a turn that settles right away takes the lock to move the card.
+	if err := d.ops.SendMessage(c.AgentID, msg, nil); err != nil {
+		d.mu.Lock()
+		if cur, cerr := d.card(c.ID); cerr == nil && cur.Status == protocol.BoardInProgress {
+			cur.Status, cur.Order, cur.Error, cur.FinishedAt = prev.Status, prev.Order, prev.Error, prev.FinishedAt
+			saved, _ = d.store.SaveBoardCard(cur)
+		}
+		d.mu.Unlock()
+		d.mirror(saved)
+		d.cardsChanged(saved)
+		return protocol.BoardCard{}, err
+	}
 	d.mirror(saved)
 	d.cardsChanged(saved)
-	return d.withNeedsYou(saved), nil
+	return d.Card(saved.ID)
 }
 
 // Accept moves a card to done and, when its board archives on accept, archives the workspace started for it.

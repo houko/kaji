@@ -20,6 +20,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
 	"github.com/yldm/kaji/pkg/daemon/agent"
+	"github.com/yldm/kaji/pkg/daemon/boards"
 	"github.com/yldm/kaji/pkg/daemon/browsertools"
 	"github.com/yldm/kaji/pkg/daemon/config"
 	"github.com/yldm/kaji/pkg/daemon/files"
@@ -80,6 +81,8 @@ type Daemon struct {
 	terminals *terminal.Manager
 	scripts   *scripts.Manager
 	schedules *schedule.Runner
+	// boards keeps the Kanban boards and moves their cards as card agents work (see handlers_boards.go).
+	boards    *boards.Dispatcher
 	plugins   *plugins.Manager
 	usage     *usage.Service
 	workflows *workflows.Engine
@@ -288,8 +291,11 @@ func Start(opts Options) (*Daemon, error) {
 	sched.SetWorkspaceOps(scheduleWorkspaceOps{d: d})
 	sched.SetNotifyAvailable(d.scheduleNotifyAvailable)
 	sched.SetLimits(func() protocol.SchedulesConfig { return cfgMgr.Config().Schedules })
+	d.boards = d.newBoardDispatcher()
 	sched.SetRuntimeListener(func(snap protocol.ScheduleRuntimeSnapshot) {
 		d.broadcastSessionEvent(protocol.MsgScheduleRuntimeSnapshot, snap)
+		// A freed run slot may let a board's auto-run start its next card.
+		d.boards.Kick()
 	})
 	d.wireKeepAwake()
 	d.cr = d.newChangeRequestRuntime(opts.ChangeRequestPollInterval)
@@ -300,6 +306,7 @@ func Start(opts Options) (*Daemon, error) {
 		ChangeRequests: d.cr.watches,
 		Browser:        daemonBrowserTools{d: d},
 		Ops:            daemonOps{d: d},
+		Boards:         d.boards,
 		Config:         cfgMgr.Config,
 		Principal:      d.activePrincipal,
 	})
@@ -331,6 +338,7 @@ func Start(opts Options) (*Daemon, error) {
 		OnStreamEvent: func(ev protocol.AgentStreamEvent) {
 			d.broadcastSessionEvent(protocol.MsgAgentStreamEvent, ev)
 		},
+		OnTurnSettled: d.boards.TurnSettled,
 		OnDeleted: func(agentID string) {
 			d.attn.forgetAgent(agentID)
 			d.retireAgentPush(protocol.AgentSnapshot{ID: agentID})
@@ -342,6 +350,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.wireWorkflowHooks()
 	d.startResources()
 	d.schedules.ResumeQueuedTriggers()
+	d.boards.Start()
 	d.scheduleWorkspaceCleanup()
 	// Resume any agents that were active before a graceful restart.
 	go d.agents.ResumeRecoveredAgents("")
@@ -480,6 +489,9 @@ func (d *Daemon) Close() {
 	}
 	if d.schedules != nil {
 		d.schedules.Close()
+	}
+	if d.boards != nil {
+		d.boards.Close()
 	}
 	d.stopWorkspaceCleanup()
 	d.lifecycle.stopAll()

@@ -520,6 +520,9 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	if d.handleReviewNotesRPC(client, sm) {
 		return true
 	}
+	if d.handleBoardsRPC(ctx, client, sm) {
+		return true
+	}
 	if d.handleFileObservationRPC(ctx, client, sm) {
 		return true
 	}

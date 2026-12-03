@@ -163,6 +163,18 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgReviewNoteDeleteReq:   reqWorkspaceWrite,
 	protocol.MsgReviewNoteResolveReq:  reqWorkspaceWrite,
 	protocol.MsgReviewNoteMarkSentReq: reqWorkspaceWrite,
+	// Kanban boards plan work on workspaces: reading boards and cards needs workspace.read, editing and moving them, sending a card back and accepting it workspace.write. Starting a card creates a workspace and agent, so it needs workspace.manage like workspace.create; auto-run starts cards unattended, so turning it on needs automation.manage.
+	protocol.MsgBoardListReq:         reqWorkspaceRead,
+	protocol.MsgBoardCardListReq:     reqWorkspaceRead,
+	protocol.MsgBoardUpsertReq:       reqWorkspaceWrite,
+	protocol.MsgBoardDeleteReq:       reqWorkspaceWrite,
+	protocol.MsgBoardCardUpsertReq:   reqWorkspaceWrite,
+	protocol.MsgBoardCardDeleteReq:   reqWorkspaceWrite,
+	protocol.MsgBoardCardMoveReq:     reqWorkspaceWrite,
+	protocol.MsgBoardCardSendBackReq: reqWorkspaceWrite,
+	protocol.MsgBoardCardAcceptReq:   reqWorkspaceWrite,
+	protocol.MsgBoardCardStartReq:    reqWorkspaceManage,
+	protocol.MsgBoardAutoRunSetReq:   reqAutomation,
 
 	// Plugins
 	protocol.MsgPluginSettingsGetReq:    reqDaemonManage,
@@ -370,6 +382,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgTerminalAttentionEvent:        reqWorkspaceRead,
 	protocol.MsgChangeRequestWatchesEvent:     reqWorkspaceRead,
 	protocol.MsgReviewNotesEvent:              reqWorkspaceRead,
+	protocol.MsgBoardChangedEvent:             reqWorkspaceRead,
 	protocol.MsgHubHostsChanged:               reqDaemonRead,
 	protocol.MsgKeepAwakeChanged:              reqDaemonRead,
 	protocol.MsgHostPressureEvent:             reqDaemonRead,
