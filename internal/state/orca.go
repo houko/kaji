@@ -30,8 +30,11 @@ type BrowserElementPick struct {
 	ScreenshotData string `json:"screenshotData,omitempty"`
 }
 
-// EffectiveBoardStatus computes a workspace's Orca Kanban column (explicit status or derived from agents).
+// EffectiveBoardStatus computes a workspace's Orca Kanban column: the column of the board card it was started for, else its explicit status, else derived from its agents.
 func (s *AppState) EffectiveBoardStatus(ws protocol.Workspace) protocol.WorkspaceBoardStatus {
+	if card, ok := s.Boards.CardForWorkspace(ws); ok {
+		return card.Status
+	}
 	if ws.BoardStatus != "" {
 		return ws.BoardStatus
 	}
