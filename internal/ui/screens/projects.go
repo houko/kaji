@@ -22,6 +22,8 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	setupDraft := core.NewSignal(cx, "")
 	sharedDraft := core.NewSignal(cx, "")
 	nameDraft := core.NewSignal(cx, "")
+	cleanupModeDraft := core.NewSignal(cx, protocol.ProjectCleanupInherit)
+	cleanupRulesDraft := core.NewSignal(cx, protocol.WorkspaceCleanupRules{})
 	openAddProject := func(tab string) {
 		app.Shell.AddProjectTab.Set(tab)
 		app.Shell.AddProjectOpen.Set(true)
@@ -49,6 +51,11 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 				nameDraft.Set(p.Name)
 				setupDraft.Set(p.WorktreeSetup)
 				sharedDraft.Set(shellkit.SharedPathsText(p.SharedPaths))
+				cleanupModeDraft.Set(protocol.ProjectCleanupInherit)
+				if p.Cleanup != nil && p.Cleanup.Mode != "" {
+					cleanupModeDraft.Set(p.Cleanup.Mode)
+				}
+				cleanupRulesDraft.Set(app.CleanupRulesFor(*p))
 			}
 		})
 	})
@@ -243,6 +250,25 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																	},
 																},
 															},
+															ui.FormRow{
+																TitleFunc: func() string { return locales.ProjectsCleanup(cx) },
+																Control: ui.Select[protocol.ProjectCleanupMode]{
+																	TestID:   "projects-cleanup-mode",
+																	Value:    cleanupModeDraft.Get,
+																	OnChange: cleanupModeDraft.Set,
+																	Options: []ui.Option[protocol.ProjectCleanupMode]{
+																		{Value: protocol.ProjectCleanupInherit, Label: locales.ProjectsCleanupInherit(cx)},
+																		{Value: protocol.ProjectCleanupOff, Label: locales.ProjectsCleanupOff(cx)},
+																		{Value: protocol.ProjectCleanupCustom, Label: locales.ProjectsCleanupCustom(cx)},
+																	},
+																},
+															},
+															core.Show{
+																When: func() bool { return cleanupModeDraft.Get() == protocol.ProjectCleanupCustom },
+																Then: func(cx *core.Scope) core.Node {
+																	return core.Group(workspaceCleanupRuleRows(cx, "projects-cleanup", cleanupRulesDraft.Get, cleanupRulesDraft.Set))
+																},
+															},
 														},
 													},
 													core.View{
@@ -261,6 +287,15 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																	updated.Name = strings.TrimSpace(nameDraft.GetUntracked())
 																	updated.WorktreeSetup = strings.TrimSpace(setupDraft.GetUntracked())
 																	updated.SharedPaths = shellkit.ParseSharedPaths(sharedDraft.GetUntracked())
+																	switch mode := cleanupModeDraft.GetUntracked(); mode {
+																	case protocol.ProjectCleanupInherit:
+																		updated.Cleanup = nil
+																	case protocol.ProjectCleanupCustom:
+																		rules := cleanupRulesDraft.GetUntracked()
+																		updated.Cleanup = &protocol.ProjectWorkspaceCleanup{Mode: mode, Rules: &rules}
+																	default:
+																		updated.Cleanup = &protocol.ProjectWorkspaceCleanup{Mode: mode}
+																	}
 																	go func() {
 																		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 																		defer cancel()

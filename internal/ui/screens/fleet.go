@@ -271,6 +271,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 												Children: []core.Node{
 													viewTab("fleet-tab-lanes", "lanes", lucide.Activity, func() string { return locales.FleetViewLanes(cx) }),
 													viewTab("fleet-tab-kanban", "kanban", lucide.LayoutGrid, func() string { return locales.FleetViewKanban(cx) }),
+													viewTab("fleet-tab-cleanup", state.FleetViewCleanup, lucide.BrushCleaning, func() string { return locales.FleetViewCleanup(cx) }),
 												},
 											},
 											core.Show{
@@ -313,9 +314,9 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 
-							// Parallel Worktree Arena Comparison Groups (shown whenever parallel lanes exist)
+							// Parallel Worktree Arena Comparison Groups (shown whenever parallel lanes exist, except on the cleanup tab)
 							core.Show{
-								When: func() bool { return len(arenaGroups.Get()) > 0 },
+								When: func() bool { return len(arenaGroups.Get()) > 0 && app.FleetViewMode.Get() != state.FleetViewCleanup },
 								Then: func(cx *core.Scope) core.Node {
 									return core.View{
 										TestID: "fleet-arena-section",
@@ -368,14 +369,20 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 
-							// Main Body: Active-First Lanes OR 4-Column Kanban Board
+							// Main Body: Active-First Lanes, 4-Column Kanban Board OR workspace cleanup
 							core.Show{
-								When: func() bool { return app.FleetViewMode.Get() == "kanban" },
-								Then: func(cx *core.Scope) core.Node {
-									return fleetKanbanBoard(cx, app, activeWorkspaces.Get, isCompact.Get)
-								},
+								When: func() bool { return app.FleetViewMode.Get() == state.FleetViewCleanup },
+								Then: func(cx *core.Scope) core.Node { return fleetCleanupView(cx, app) },
 								Else: func(cx *core.Scope) core.Node {
-									return fleetActiveLanes(cx, app, activeWorkspaces.Get)
+									return core.Show{
+										When: func() bool { return app.FleetViewMode.Get() == "kanban" },
+										Then: func(cx *core.Scope) core.Node {
+											return fleetKanbanBoard(cx, app, activeWorkspaces.Get, isCompact.Get)
+										},
+										Else: func(cx *core.Scope) core.Node {
+											return fleetActiveLanes(cx, app, activeWorkspaces.Get)
+										},
+									}
 								},
 							},
 						},

@@ -50,6 +50,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		daemonLogsDialog(cx, r.App),
 		arenaLauncherDialog(cx, r.App),
 		bulkArchiveDialog(cx, r.App),
+		keptBranchesDialog(cx, r.App),
 		dirtyCloseDialog(cx, r.App),
 		addProjectDialog(cx, r.App),
 		onboardingDialog(cx, r.App),
