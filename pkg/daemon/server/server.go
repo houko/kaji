@@ -1291,7 +1291,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgCheckoutDiffReq:
 		var req protocol.CheckoutDiffRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		resp, err := d.git.DiffWithOptions(ctx, req.Cwd, git.DiffOptions{Mode: req.Mode, BaseRef: req.BaseRef, IgnoreWhitespace: req.IgnoreWhitespace})
+		resp, err := d.git.DiffWithOptions(ctx, req.Cwd, git.DiffOptions{Mode: req.Mode, BaseRef: req.BaseRef, IgnoreWhitespace: req.IgnoreWhitespace, FromRef: req.FromRef, ToRef: req.ToRef})
 		resp.Mode = req.Mode
 		d.sendSessionReply(client, protocol.MsgCheckoutDiffResp, sm.RequestID, resp, err)
 

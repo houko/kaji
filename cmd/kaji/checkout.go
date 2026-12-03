@@ -106,16 +106,19 @@ func newCheckoutCmd() *cobra.Command {
 		},
 	}
 
-	var mode, diffBase string
+	var mode, diffBase, diffFrom, diffTo string
 	var ignoreWS bool
 	diffCmd := &cobra.Command{
 		Use:   "diff",
-		Short: "Show changed files (modes: working_tree, staged, branch_base, all)",
+		Short: "Show changed files (modes: working_tree, staged, branch_base, all, turn)",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withCheckoutClient(&cwd, time.Minute, func(ctx context.Context, cl *client.Client) error {
-				resp, err := cl.CheckoutDiff(ctx, protocol.CheckoutDiffRequest{Cwd: cwd, Mode: protocol.CheckoutDiffMode(mode), BaseRef: diffBase, IgnoreWhitespace: ignoreWS})
+				resp, err := cl.CheckoutDiff(ctx, protocol.CheckoutDiffRequest{Cwd: cwd, Mode: protocol.CheckoutDiffMode(mode), BaseRef: diffBase, IgnoreWhitespace: ignoreWS, FromRef: diffFrom, ToRef: diffTo})
 				if err != nil {
 					return err
+				}
+				if resp.Error != nil {
+					return resp.Error
 				}
 				printOutput(resp, func() { printDiffFiles(resp.Files, resp.Truncated) })
 				return nil
@@ -125,6 +128,8 @@ func newCheckoutCmd() *cobra.Command {
 	diffCmd.Flags().StringVar(&mode, "mode", string(protocol.DiffModeWorkingTree), "Compare mode")
 	diffCmd.Flags().StringVar(&diffBase, "base", "", "Base branch for branch_base and all")
 	diffCmd.Flags().BoolVarP(&ignoreWS, "ignore-whitespace", "w", false, "Ignore whitespace-only changes")
+	diffCmd.Flags().StringVar(&diffFrom, "from", "", "Start checkpoint of a turn diff")
+	diffCmd.Flags().StringVar(&diffTo, "to", "", "End checkpoint of a turn diff (the working tree when empty)")
 
 	var commitPath string
 	showCmd := &cobra.Command{

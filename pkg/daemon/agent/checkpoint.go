@@ -7,43 +7,58 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/yldm/kaji/pkg/daemon/git"
+	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// CaptureGitCheckpoint creates a non-destructive git snapshot SHA representing the current
-// working tree (using `git stash create` when dirty, or `HEAD` when clean). Returns "" if not a git repo.
-func CaptureGitCheckpoint(cwd string) string {
+// checkpointRefPrefix namespaces the refs that pin turn checkpoints, so git gc keeps them for as long as the agent exists.
+const checkpointRefPrefix = "refs/kaji/checkpoints/"
+
+// checkpointRef names the ref pinning one edge ("start" or "end") of an agent turn.
+func checkpointRef(agentID, turnID, edge string) string {
+	return checkpointRefPrefix + agentID + "/" + turnID + "/" + edge
+}
+
+// CaptureGitCheckpoint snapshots the working tree, untracked files that .gitignore does not exclude included, as a commit built in a temporary index, pins it under ref, and returns its SHA. It leaves the index and working tree untouched and returns "" outside a git repository.
+func CaptureGitCheckpoint(cwd, ref string) string {
 	if strings.TrimSpace(cwd) == "" {
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-
-	// Ensure cwd is inside a git repository.
-	check := exec.CommandContext(ctx, "git", "rev-parse", "--is-inside-work-tree")
-	check.Dir = cwd
-	if out, err := check.Output(); err != nil || strings.TrimSpace(string(out)) != "true" {
+	sha, err := git.PinSnapshot(ctx, cwd, ref)
+	if err != nil {
 		return ""
 	}
+	return sha
+}
 
-	// `git stash create` builds a dangling commit of tracked staged+unstaged state without touching the worktree.
-	stashCmd := exec.CommandContext(ctx, "git", "stash", "create")
-	stashCmd.Dir = cwd
-	if out, err := stashCmd.Output(); err == nil {
-		if sha := strings.TrimSpace(string(out)); sha != "" {
-			return sha
-		}
+// deleteGitCheckpoints drops every checkpoint ref an agent pinned in cwd, letting git gc reclaim the snapshots.
+func deleteGitCheckpoints(cwd, agentID string) {
+	if strings.TrimSpace(cwd) == "" || agentID == "" {
+		return
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := git.DeleteRefs(ctx, cwd, checkpointRefPrefix+agentID+"/"); err != nil {
+		log.Printf("agent %s: delete checkpoint refs: %v", agentID, err)
+	}
+}
 
-	// Working tree is clean -> record HEAD commit SHA.
-	headCmd := exec.CommandContext(ctx, "git", "rev-parse", "HEAD")
-	headCmd.Dir = cwd
-	if out, err := headCmd.Output(); err == nil {
-		return strings.TrimSpace(string(out))
+// turnDiffStat counts what a turn changed between its start and end checkpoints.
+func turnDiffStat(cwd, from, to string) *protocol.TurnDiffStat {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	st, err := git.TurnDiffStat(ctx, cwd, from, to)
+	if err != nil {
+		return nil
 	}
-	return ""
+	return &st
 }
 
 // RestoreGitCheckpoint restores tracked workspace files to the exact tree recorded in ref.

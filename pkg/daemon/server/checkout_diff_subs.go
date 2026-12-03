@@ -48,7 +48,7 @@ func absRoot(cwd string) string {
 }
 
 func (d *Daemon) computeSubscribedDiff(ctx context.Context, req protocol.CheckoutDiffSubscribeRequest) (protocol.CheckoutDiffResponse, error) {
-	return d.git.DiffWithOptions(ctx, req.Cwd, git.DiffOptions{Mode: req.Mode, BaseRef: req.BaseRef, IgnoreWhitespace: req.IgnoreWhitespace})
+	return d.git.DiffWithOptions(ctx, req.Cwd, git.DiffOptions{Mode: req.Mode, BaseRef: req.BaseRef, IgnoreWhitespace: req.IgnoreWhitespace, FromRef: req.FromRef, ToRef: req.ToRef})
 }
 
 // subscribeCheckoutDiff registers a subscription, returns the initial diff, and starts watching its checkout.

@@ -94,17 +94,28 @@ type TimelineItem struct {
 	Severity     string     `json:"severity,omitempty"` // "info" | "warning" | "error"
 	FromProvider string     `json:"fromProvider,omitempty"`
 	ToProvider   string     `json:"toProvider,omitempty"`
-	// Checkpoint & per-turn metrics
-	CheckpointRef  string      `json:"checkpointRef,omitempty"`
-	TurnDurationMs int64       `json:"turnDurationMs,omitempty"`
-	TurnModel      string      `json:"turnModel,omitempty"`
-	TurnUsage      *AgentUsage `json:"turnUsage,omitempty"`
+	// Checkpoint & per-turn metrics. CheckpointRef is the working tree when the turn started; the same row gets EndCheckpointRef and TurnDiff once the turn ends, so the turn's start and end snapshots stay together on the row that opened it.
+	CheckpointRef    string        `json:"checkpointRef,omitempty"`
+	EndCheckpointRef string        `json:"endCheckpointRef,omitempty"`
+	TurnDiff         *TurnDiffStat `json:"turnDiff,omitempty"`
+	TurnDurationMs   int64         `json:"turnDurationMs,omitempty"`
+	TurnModel        string        `json:"turnModel,omitempty"`
+	TurnUsage        *AgentUsage   `json:"turnUsage,omitempty"`
 	// Streaming flag
 	Streaming bool `json:"streaming,omitempty"`
 	// Plugin card fields (Type == TimelinePlugin)
 	PluginID   string         `json:"pluginId,omitempty"`
 	Title      string         `json:"title,omitempty"`
 	PluginData map[string]any `json:"pluginData,omitempty"`
+}
+
+// TurnDiffStat summarizes what one agent turn changed in its checkout, between its start and end checkpoints.
+type TurnDiffStat struct {
+	Additions int `json:"additions"`
+	Deletions int `json:"deletions"`
+	Files     int `json:"files"`
+	// SharedWorktree reports that another agent ran in the same checkout during the turn, so the diff includes that agent's edits too.
+	SharedWorktree bool `json:"sharedWorktree,omitempty"`
 }
 
 // TimelineRow is a daemon-owned persisted row in an agent's append-only timeline.
