@@ -143,14 +143,15 @@ func TestKajiLiveWorkspaceMirrorVisualAcceptance(t *testing.T) {
 	app.Press("id:workspace-mirror-start")
 	app.WaitForGone("id:workspace-mirror-dialog", 15*time.Second)
 
-	// The checkout's workspace says where it is mirrored from once the first apply lands.
+	// The checkout's workspace says where it is mirrored from once the first apply lands, and offers to pause or stop.
 	app.Press("id:ws-row-" + seed.localWS.ID)
-	app.WaitFor("id:workspace-mirror-chip", 10*time.Second)
+	app.WaitFor("id:workspace-mirror-bar", 10*time.Second)
 	app.WaitFor("text:Mirroring from Build Server · live", 30*time.Second)
 	waitForFile(t, filepath.Join(seed.checkout, "retry.go"), "package billing\n\nfunc Retry() {}\n")
 	app.WaitFor("text:kaji-mirror/feature/retry-invoices", 15*time.Second)
+	app.WaitFor("id:workspace-mirror-pause", 3*time.Second)
 	app.Settle()
-	app.Screenshot("live-workspace-mirror/chip-live")
+	app.Screenshot("live-workspace-mirror/bar-live")
 
 	// Editing the checkout pauses the mirror at the next change instead of overwriting the edit.
 	if err := os.WriteFile(filepath.Join(seed.checkout, "DEBUG.md"), []byte("local notes\n"), 0o644); err != nil {
@@ -161,16 +162,16 @@ func TestKajiLiveWorkspaceMirrorVisualAcceptance(t *testing.T) {
 	}
 	app.WaitFor("text:Mirror paused · Local changes detected", 30*time.Second)
 	app.Settle()
-	app.Screenshot("live-workspace-mirror/chip-paused")
-	app.Press("id:workspace-mirror-chip")
+	app.Screenshot("live-workspace-mirror/bar-paused")
 	app.WaitFor("id:workspace-mirror-resume", 3*time.Second)
 	app.WaitFor("text:Stop and switch back to main", 3*time.Second)
-	app.Settle()
-	app.Screenshot("live-workspace-mirror/chip-menu")
+	if app.Exists("id:workspace-mirror-pause") {
+		t.Fatal("a paused mirror offers Pause")
+	}
 
-	// Stopping leaves the checkout where it is and removes the chip.
+	// Stopping leaves the checkout where it is and removes the strip.
 	app.Press("id:workspace-mirror-stop")
-	app.WaitForGone("id:workspace-mirror-chip", 10*time.Second)
+	app.WaitForGone("id:workspace-mirror-bar", 10*time.Second)
 }
 
 // waitForFile waits until path holds body.
