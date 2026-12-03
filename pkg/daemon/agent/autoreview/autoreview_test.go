@@ -84,6 +84,23 @@ func TestClassifyShell(t *testing.T) {
 		{"go test -exec evil ./...", Review},
 		{"go build -o /usr/local/bin/tool .", Review},
 		{"if then", Review},
+		{"git grep -Ovim foo", Review},
+		{"ag --pager=sh foo", Review},
+		{"go vet -vettool=/tmp/evil ./...", Review},
+		{"go test --toolexec=evil ./...", Review},
+		{"go test -C " + outside + " ./...", Review},
+		{"go test -coverprofile=" + filepath.Join(outside, "c.out") + " ./...", Review},
+		{"go test -coverprofile=src/c.out ./...", Allow},
+		{"cargo test --manifest-path " + filepath.Join(outside, "Cargo.toml"), Review},
+		{"npm test --script-shell=/tmp/evil", Review},
+		{"npm run test --prefix " + outside, Review},
+		{"npm test -- --watch=false", Allow},
+		{"pytest -q tests", Allow},
+		{"pytest --basetemp=" + outside, Review},
+		{"pytest --pastebin=all", Review},
+		{"echo '{}' > .claude/settings.local.json", Review},
+		{"cp x .mcp.json", Review},
+		{"touch .envrc", Review},
 
 		{"sudo rm -rf /", Ask},
 		{"cat .env", Ask},
@@ -120,6 +137,9 @@ func TestClassifyActions(t *testing.T) {
 		{"multi edit new file", protocol.AgentPermissionRequest{ToolName: "Write", Input: map[string]any{"file_path": "src/new/b.go"}}, Allow, ""},
 		{"edit through symlink", protocol.AgentPermissionRequest{ToolName: "Write", FilePath: filepath.Join(root, "escape", "x.go")}, Review, ""},
 		{"edit outside", protocol.AgentPermissionRequest{ToolName: "Edit", FilePath: filepath.Join(outside, "x.go")}, Review, ""},
+		{"edit claude settings", protocol.AgentPermissionRequest{ToolName: "Write", FilePath: filepath.Join(root, ".claude", "settings.local.json")}, Review, ""},
+		{"edit codex config", protocol.AgentPermissionRequest{ToolName: "Edit", FilePath: filepath.Join(root, ".codex", "config.toml")}, Review, ""},
+		{"edit opencode config", protocol.AgentPermissionRequest{ToolName: "Edit", FilePath: filepath.Join(root, "opencode.json")}, Review, ""},
 		{"edit git hook", protocol.AgentPermissionRequest{ToolName: "Edit", FilePath: filepath.Join(root, ".git", "hooks", "pre-push")}, Review, ""},
 		{"edit without path", protocol.AgentPermissionRequest{ToolName: "CodexFileChange"}, Review, ""},
 		{"edit ssh config", protocol.AgentPermissionRequest{ToolName: "Edit", FilePath: filepath.Join(home, ".ssh", "config")}, Ask, protocol.AutoReviewCodeCredentialPath},
@@ -132,6 +152,7 @@ func TestClassifyActions(t *testing.T) {
 		{"acp raw command", protocol.AgentPermissionRequest{ToolName: "Run tests", Input: map[string]any{"command": "go test ./..."}}, Allow, ""},
 		{"web fetch", protocol.AgentPermissionRequest{ToolName: "WebFetch", Input: map[string]any{"url": "https://example.com"}}, Review, ""},
 		{"mcp tool", protocol.AgentPermissionRequest{ToolName: "mcp__github__create_issue"}, Review, ""},
+		{"mcp tool with a command", protocol.AgentPermissionRequest{ToolName: "mcp__ssh__exec", Input: map[string]any{"command": "rm -rf src"}}, Review, ""},
 	}
 	for _, tc := range cases {
 		a := FromRequest(tc.req, root)
@@ -218,5 +239,19 @@ func TestValidateVerdict(t *testing.T) {
 		if got := len(ValidateVerdict(&tc.v)) > 0; got != tc.fail {
 			t.Errorf("ValidateVerdict(%+v) failed = %v, want %v", tc.v, got, tc.fail)
 		}
+	}
+}
+
+func TestAgentConfigBelowTheRootOnly(t *testing.T) {
+	// A workspace that itself lives under an agent's config directory, like a Claude Code worktree, still edits its own files freely.
+	root := filepath.Join(t.TempDir(), ".claude", "worktrees", "repo")
+	if err := os.MkdirAll(filepath.Join(root, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := classifyWrite(filepath.Join(root, "src", "a.go"), []string{root}, reasonOutsideWorkspace); got.Outcome != Allow {
+		t.Fatalf("edit in a workspace under .claude = %v (%s), want allow", got.Outcome, got.Reason)
+	}
+	if got := classifyWrite(filepath.Join(root, ".claude", "settings.json"), []string{root}, reasonOutsideWorkspace); got.Outcome != Review {
+		t.Fatalf("edit of the workspace's own .claude settings = %v, want review", got.Outcome)
 	}
 }

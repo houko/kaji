@@ -36,6 +36,7 @@ const (
 	reasonNoPath            = "the request names no file path"
 	reasonOutsideWorkspace  = "writes outside the workspace"
 	reasonGitInternals      = "writes inside a .git directory"
+	reasonAgentConfig       = "writes agent, editor or shell hook configuration that can grant tool permissions or run commands"
 	reasonNetwork           = "sends data over the network"
 	reasonUnknownTool       = "tool has no static policy"
 	reasonCredential        = "touches a credential or key file"
@@ -88,7 +89,7 @@ func Classify(a Action, roots []string) Verdict {
 	return Verdict{Outcome: Review, Reason: reasonUnknownTool}
 }
 
-// classifyWrite decides a write to an absolute path: credentials and system paths need the user, anything outside the roots or inside .git needs review.
+// classifyWrite decides a write to an absolute path: credentials and system paths need the user, anything outside the roots, inside .git or in agent and editor configuration needs review.
 func classifyWrite(p string, roots []string, outsideReason string) Verdict {
 	switch {
 	case isCredentialPath(p):
@@ -99,6 +100,8 @@ func classifyWrite(p string, roots []string, outsideReason string) Verdict {
 		return Verdict{Outcome: Review, Reason: outsideReason}
 	case inGitDir(p):
 		return Verdict{Outcome: Review, Reason: reasonGitInternals}
+	case isAgentConfigPath(p, roots):
+		return Verdict{Outcome: Review, Reason: reasonAgentConfig}
 	}
 	return Verdict{Outcome: Allow, Reason: reasonWorkspaceEdit}
 }

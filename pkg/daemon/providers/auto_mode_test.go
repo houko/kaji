@@ -25,6 +25,17 @@ func TestAutoModeRunsOnTheAgentDefaultMode(t *testing.T) {
 	if got := withAutoMode(nil); got != nil {
 		t.Fatalf("withAutoMode(nil) = %+v", got)
 	}
+	// codex-acp has no default-like mode; its native auto is its ask mode and stays, and Kaji's auto selects it.
+	codexACP := []protocol.AgentMode{{ID: "read-only"}, {ID: "auto", Label: "Native auto"}, {ID: "full-access"}}
+	if got := withAutoMode(codexACP); len(got) != 3 || got[1].Label != "Native auto" {
+		t.Fatalf("withAutoMode without a default-like mode = %+v, want the list unchanged", got)
+	}
+	if got := acpModeAlias(&acpSessionState{Modes: codexACP}, protocol.AgentModeAuto); got != "auto" {
+		t.Fatalf("auto on codex-acp mapped to %q, want its native auto", got)
+	}
+	if got := acpModeAlias(&acpSessionState{Modes: []protocol.AgentMode{{ID: "yolo"}, {ID: "plan"}}}, protocol.AgentModeAuto); got != "" {
+		t.Fatalf("auto on an agent without an ask mode mapped to %q, want no switch", got)
+	}
 	for _, m := range defaultModes() {
 		if m.ID == protocol.AgentModeAuto {
 			return

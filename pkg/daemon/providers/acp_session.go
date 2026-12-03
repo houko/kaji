@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -263,9 +264,11 @@ func acpModeAlias(st *acpSessionState, mode string) string {
 		candidates = []string{"bypassPermissions", "yolo", "full-access", "auto", "agent"}
 	case "plan":
 		candidates = []string{"plan", "read-only", "readonly"}
-	case "default", protocol.AgentModeAuto:
-		// Auto runs on the agent's ask-before-acting mode, never on a native "auto" that may approve tools itself, so every permission request reaches Kaji's review.
+	case "default":
 		candidates = defaultLikeModes
+	case protocol.AgentModeAuto:
+		// Auto runs on the agent's ask-before-acting mode, never on a native "auto" that may approve tools itself, so every permission request reaches Kaji's review. Only an agent without a default-like mode keeps its native auto, which withAutoMode then offers in place of Kaji's.
+		candidates = append(slices.Clone(defaultLikeModes), protocol.AgentModeAuto)
 	}
 	for _, c := range candidates {
 		for _, m := range st.Modes {

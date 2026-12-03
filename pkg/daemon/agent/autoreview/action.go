@@ -101,7 +101,8 @@ func FromRequest(req protocol.AgentPermissionRequest, cwd string) Action {
 		}
 	case networkTools[name]:
 		a.Kind = KindNetwork
-	case command != "":
+	case command != "" && !strings.Contains(name, "__"):
+		// Harnesses that title their tools freely (ACP) still send a plain shell command; an MCP tool's (mcp__server__tool) command argument means whatever its server makes of it, possibly on another machine, so it is never classified as a local shell command.
 		a.Kind = KindShell
 	default:
 		a.Kind = KindOther

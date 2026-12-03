@@ -270,7 +270,8 @@ func (c *shellCheck) git(args []string) {
 	sub, rest := args[i], args[i+1:]
 	for _, a := range rest {
 		for _, opt := range gitExternalOptions {
-			if a == opt || strings.HasPrefix(a, opt+"=") || (strings.HasPrefix(opt, "--") && strings.HasPrefix(a, opt)) {
+			// Prefix matching also covers values attached to the option (-Ovim, --output=x) and unambiguous abbreviations of long options.
+			if strings.HasPrefix(a, opt) {
 				c.review(reasonGitExternal)
 				return
 			}
@@ -334,9 +335,27 @@ func (c *shellCheck) toolchain(name string, args []string) {
 		return
 	}
 	sub := args[0]
-	if (name == "npm" || name == "pnpm" || name == "yarn" || name == "bun") && sub == "run" {
-		if len(args) < 2 || !npmRunScripts[args[1]] {
+	if name == "npm" || name == "pnpm" || name == "yarn" || name == "bun" {
+		script := args[1:]
+		if sub == "run" {
+			if len(args) < 2 || !npmRunScripts[args[1]] {
+				c.review(reasonNotAllowlisted)
+				return
+			}
+			script = args[2:]
+		} else if !subs[sub] {
 			c.review(reasonNotAllowlisted)
+			return
+		}
+		// Options before "--" configure the package manager itself (--prefix, --script-shell, --node-options) rather than the script, and can point it at other code or programs.
+		for _, a := range script {
+			if a == "--" {
+				break
+			}
+			if strings.HasPrefix(a, "-") {
+				c.review(reasonUnsafeOption)
+				return
+			}
 		}
 		return
 	}
@@ -351,20 +370,41 @@ func (c *shellCheck) toolchain(name string, args []string) {
 			return
 		}
 		for i, a := range args[1:] {
-			if a == "-exec" || a == "-toolexec" || strings.HasPrefix(a, "-exec=") || strings.HasPrefix(a, "-toolexec=") || strings.HasPrefix(a, "-overlay") {
+			if a == "--" || !strings.HasPrefix(a, "-") {
+				continue
+			}
+			// The go command accepts every flag with one or two dashes.
+			dashed, _, _ := strings.Cut(a, "=")
+			flag := strings.TrimLeft(dashed, "-")
+			if goUnsafeFlags[flag] {
 				c.review(reasonUnsafeOption)
 				return
 			}
-			if out, ok := flagValue(args[1:], i, "-o"); ok {
-				c.note(classifyWrite(absPath(out, c.cwd), c.roots, reasonOutsideWriteBuild))
+			if goOutputFlags[flag] {
+				if out, ok := flagValue(args[1:], i, dashed); ok {
+					c.note(classifyWrite(absPath(out, c.cwd), c.roots, reasonOutsideWriteBuild))
+				}
 			}
 		}
 	case "cargo":
-		if hasAnyFlag(args[1:], "--config", "-Z", "--target-dir") {
+		if hasAnyFlag(args[1:], "--config", "-Z", "--target-dir", "--manifest-path", "--artifact-dir", "--out-dir") {
+			c.review(reasonUnsafeOption)
+		}
+	case "pytest":
+		if hasAnyFlag(args, pytestUnsafeFlags...) {
 			c.review(reasonUnsafeOption)
 		}
 	}
 }
+
+// goUnsafeFlags run other programs, build another module or rewrite the build's inputs; goOutputFlags write a file, which must stay in the workspace. Names are without their leading dash.
+var (
+	goUnsafeFlags = map[string]bool{"exec": true, "toolexec": true, "vettool": true, "overlay": true, "C": true, "modfile": true, "pkgdir": true}
+	goOutputFlags = map[string]bool{"o": true, "coverprofile": true, "cpuprofile": true, "memprofile": true, "blockprofile": true, "mutexprofile": true, "trace": true, "outputdir": true}
+)
+
+// pytestUnsafeFlags delete or write paths of the caller's choosing (--basetemp is emptied before the run), upload the session output (--pastebin), or load other code and configuration.
+var pytestUnsafeFlags = []string{"--basetemp", "--pastebin", "--junitxml", "--junit-xml", "--resultlog", "--result-log", "--report-log", "--debug", "--confcutdir", "--rootdir", "--override-ini", "--config-file", "-p", "-c", "-o"}
 
 // unsafeOption reports read-only tools invoked with an option that writes a file or runs a program.
 func unsafeOption(name string, args []string) bool {
@@ -375,6 +415,8 @@ func unsafeOption(name string, args []string) bool {
 		return hasAnyFlag(args, "-x", "--exec", "-X", "--exec-batch")
 	case "rg":
 		return hasAnyFlag(args, "--pre")
+	case "ag":
+		return hasAnyFlag(args, "--pager")
 	case "sort":
 		return hasAnyFlag(args, "-o", "--output")
 	case "tree":

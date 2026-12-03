@@ -31,6 +31,12 @@ var protectedSystemPrefixes = []string{
 	"/boot", "/dev", "/proc", "/sys", "/root", "/lib", "/lib32", "/lib64", "/var/db", "/private/var/db",
 }
 
+// agentConfigDirs and agentConfigFiles hold configuration that agents, editors and shells act on by themselves: a workspace .claude/settings.local.json allow rule makes Claude Code run a tool without asking Kaji, hooks and MCP server entries run commands, and direnv runs .envrc on entering the directory. A write there would switch off the review of later actions, so it is never approved statically.
+var (
+	agentConfigDirs  = map[string]bool{".claude": true, ".codex": true, ".opencode": true, ".gemini": true, ".cursor": true, ".vscode": true, ".zed": true, ".husky": true}
+	agentConfigFiles = map[string]bool{".mcp.json": true, "opencode.json": true, "opencode.jsonc": true, ".envrc": true}
+)
+
 // safeDevices are pseudo-devices a redirect may target without writing anything.
 var safeDevices = map[string]bool{"/dev/null": true, "/dev/zero": true, "/dev/stdout": true, "/dev/stderr": true, "/dev/tty": true}
 
@@ -55,6 +61,34 @@ func isProtectedSystemPath(p string) bool {
 	for _, cand := range []string{p, resolvePath(p)} {
 		for _, prefix := range protectedSystemPrefixes {
 			if pathWithin(prefix, cand) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// isAgentConfigPath reports whether p is an agent, editor or shell hook configuration file, or lies in such a directory, below the root that contains it; both sides are resolved through symlinks, and a root that itself lies in such a directory (an agent's own worktree under .claude) does not count.
+func isAgentConfigPath(p string, roots []string) bool {
+	real := resolvePath(p)
+	for _, r := range roots {
+		if r == "" {
+			continue
+		}
+		root := resolvePath(r)
+		if !pathWithin(root, real) {
+			continue
+		}
+		rel, err := filepath.Rel(root, real)
+		if err != nil || rel == "." {
+			continue
+		}
+		parts := strings.Split(filepath.ToSlash(rel), "/")
+		if agentConfigFiles[strings.ToLower(parts[len(parts)-1])] {
+			return true
+		}
+		for _, part := range parts {
+			if agentConfigDirs[strings.ToLower(part)] {
 				return true
 			}
 		}
