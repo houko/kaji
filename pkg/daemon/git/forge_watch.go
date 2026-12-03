@@ -47,9 +47,9 @@ func ClassifyForgeError(err error) string {
 	switch {
 	case strings.Contains(msg, "not found on path"):
 		return protocol.ForgeFailureCLIMissing
-	case strings.Contains(msg, "auth login"), strings.Contains(msg, "not logged"), strings.Contains(msg, "no login"), strings.Contains(msg, "authentication"), strings.Contains(msg, "401"), strings.Contains(msg, "bad credentials"):
+	case strings.Contains(msg, "auth login"), strings.Contains(msg, "not logged"), strings.Contains(msg, "no login"), strings.Contains(msg, "authentication"), strings.Contains(msg, "http 401"), strings.Contains(msg, "401 unauthorized"), strings.Contains(msg, "bad credentials"):
 		return protocol.ForgeFailureNotAuthenticated
-	case strings.Contains(msg, "could not resolve to"), strings.Contains(msg, "not found"), strings.Contains(msg, "404"):
+	case strings.Contains(msg, "could not resolve to"), strings.Contains(msg, "not found"), strings.Contains(msg, "http 404"):
 		return protocol.ForgeFailureNotFound
 	}
 	return protocol.ForgeFailureError

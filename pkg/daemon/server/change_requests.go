@@ -33,6 +33,9 @@ type changeRequestRuntime struct {
 	stop     chan struct{}
 	done     chan struct{}
 	unsubAg  func()
+
+	// refsMu serializes the read-modify-write of agent PR refs, so a status read and a link from a finished turn never overwrite each other's fields.
+	refsMu sync.Mutex
 }
 
 func (d *Daemon) newChangeRequestRuntime(interval time.Duration) *changeRequestRuntime {

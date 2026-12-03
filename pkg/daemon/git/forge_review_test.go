@@ -333,6 +333,16 @@ func TestClassifyForgeError(t *testing.T) {
 			t.Fatalf("ClassifyForgeError(%v) = %q, want %q", err, got, want)
 		}
 	}
+	// A change request number or URL that happens to contain 401 or 404 is not an HTTP status.
+	if got := ClassifyForgeError(errors.New("GraphQL: Could not resolve to a PullRequest with the number of 4011.")); got != protocol.ForgeFailureNotFound {
+		t.Fatalf("number containing 401 = %q, want not found", got)
+	}
+	if got := ClassifyForgeError(errors.New("read https://gitea.example.com/acme/widgets/pulls/404: connection refused")); got != protocol.ForgeFailureError {
+		t.Fatalf("URL containing 404 = %q, want error", got)
+	}
+	if got := ClassifyForgeError(errors.New("HTTP 401: Bad credentials (https://api.github.com/graphql)")); got != protocol.ForgeFailureNotAuthenticated {
+		t.Fatalf("HTTP 401 = %q, want not authenticated", got)
+	}
 	if ClassifyForgeError(nil) != "" {
 		t.Fatal("no error, no reason")
 	}

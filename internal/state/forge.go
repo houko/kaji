@@ -310,10 +310,11 @@ func (s *AppState) SubmitPRReview(req protocol.ForgePRReviewRequest, done func(e
 	}, done)
 }
 
-// PostReviewCommentsAsPRReview submits the pending diff review comments as one comment review with inline comments on change request number, and clears them once the forge accepted the review.
-func (s *AppState) PostReviewCommentsAsPRReview(number int) {
+// PostReviewCommentsAsPRReview submits the pending diff review comments as one comment review with inline comments on change request number, clears them once the forge accepted the review, and then calls done on the UI thread either way.
+func (s *AppState) PostReviewCommentsAsPRReview(number int, done func()) {
 	comments := s.ReviewComments.GetUntracked()
 	if len(comments) == 0 {
+		done()
 		return
 	}
 	req := protocol.ForgePRReviewRequest{Number: number, Event: protocol.PRReviewComment}
@@ -321,6 +322,7 @@ func (s *AppState) PostReviewCommentsAsPRReview(number int) {
 		req.Comments = append(req.Comments, protocol.ForgePRReviewComment{Path: c.File, Line: c.Line + 1, Body: c.Body})
 	}
 	s.SubmitPRReview(req, func(err error) {
+		defer done()
 		if err != nil {
 			return
 		}

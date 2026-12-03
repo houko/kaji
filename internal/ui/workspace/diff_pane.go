@@ -24,6 +24,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	generatingCommit := core.NewSignal(cx, false)
 	committing := core.NewSignal(cx, false)
 	draftCommentLine := core.NewSignal(cx, -1)
+	postingPRReview := core.NewSignal(cx, false)
 	draftCommentText := core.NewSignal(cx, "")
 
 	// visibleFiles are the diff's files in file tree order, test files left out while Hide tests is on.
@@ -226,7 +227,11 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 										Icon:     lucide.GitPullRequest,
 										Variant:  ui.ButtonOutline,
 										Size:     ui.SizeSmall,
-										OnPress:  func() { app.PostReviewCommentsAsPRReview(openPRNumber()) },
+										Busy:     postingPRReview.Get,
+										OnPress: func() {
+											postingPRReview.Set(true)
+											app.PostReviewCommentsAsPRReview(openPRNumber(), func() { postingPRReview.Set(false) })
+										},
 									}
 								},
 							},

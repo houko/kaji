@@ -24,8 +24,10 @@ func (rt *changeRequestRuntime) linkAgentPRRefs(agentID string) {
 	if err != nil || len(mentions) == 0 {
 		return
 	}
+	rt.refsMu.Lock()
 	existing, err := rt.d.store.ListAgentPRRefs(agentID)
 	if err != nil {
+		rt.refsMu.Unlock()
 		log.Printf("agent PR refs for %s: %v", agentID, err)
 		return
 	}
@@ -59,6 +61,7 @@ func (rt *changeRequestRuntime) linkAgentPRRefs(agentID string) {
 			go rt.autoSubscribe(agentID, ref.URL)
 		}
 	}
+	rt.refsMu.Unlock()
 	if changed {
 		rt.broadcastAgentPRRefs(agentID)
 	}
@@ -87,10 +90,13 @@ func (rt *changeRequestRuntime) readPRRef(forge, url string) {
 
 // applyPRRefStatus stores a read of a linked change request on every agent that links it and pushes the changed lists. A failed read keeps the last status and records the typed reason; a read that succeeded but exhausted the quota is not a failure.
 func (rt *changeRequestRuntime) applyPRRefStatus(url string, st protocol.ChangeRequestStatus, readErr error) {
+	rt.refsMu.Lock()
 	refs, err := rt.d.store.ListAgentPRRefsByURL(url)
 	if err != nil || len(refs) == 0 {
+		rt.refsMu.Unlock()
 		return
 	}
+	var changed []string
 	now := time.Now().UTC()
 	for _, ref := range refs {
 		next := ref
@@ -111,7 +117,11 @@ func (rt *changeRequestRuntime) applyPRRefStatus(url string, st protocol.ChangeR
 			log.Printf("agent PR refs for %s: %v", ref.AgentID, err)
 			continue
 		}
-		rt.broadcastAgentPRRefs(ref.AgentID)
+		changed = append(changed, ref.AgentID)
+	}
+	rt.refsMu.Unlock()
+	for _, agentID := range changed {
+		rt.broadcastAgentPRRefs(agentID)
 	}
 	if st.State != "" && st.State != "open" {
 		rt.syncPRRefs()
