@@ -115,8 +115,7 @@ func TestKajiPRLoopVisualAcceptance(t *testing.T) {
 	runGitT(t, demoDir, "push", "origin", "main")
 
 	// A feature branch with one commit, so its pull request has activity and branch mode has a diff to review.
-	// The pane's shortcut rather than its tab: the push makes the header re-read the checkout and re-lay out its branch chip, which can move the tab strip while a -target click is on its way, so the click lands on the Diff tab beside Git.
-	app.Key("mod+5")
+	app.Press("id:tab-git")
 	app.WaitFor("id:pane-git", 3*time.Second)
 	app.Press("id:git-new-branch-btn")
 	app.Type("id:git-new-branch-input", "feat/pr-demo")

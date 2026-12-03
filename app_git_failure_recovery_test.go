@@ -26,7 +26,8 @@ func TestKajiGitFailureRecovery(t *testing.T) {
 
 	cwd := demoWorkspaceCwd(t, d)
 	cl := dialTestDaemon(t, d)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// The context spans the commit, the recovery card and the prompt reaching the agent, which can take longer than 10 seconds on a -target run.
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	list, err := cl.ListWorkspaces(ctx, false)
 	if err != nil || len(list) == 0 {
