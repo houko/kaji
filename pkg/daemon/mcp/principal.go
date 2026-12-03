@@ -126,6 +126,9 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"browser_forward":    protocol.PermWorkspaceWrite,
 	"browser_reload":     protocol.PermWorkspaceWrite,
 	"browser_evaluate":   protocol.PermWorkspaceWrite,
+
+	// Visuals. render_visual is only registered for Kaji agents, so outside principals never see it.
+	"render_visual": protocol.PermWorkspaceWrite,
 }
 
 // principalAllows reports whether p may use the named tool; unclassified tools are denied.
