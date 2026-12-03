@@ -83,7 +83,7 @@ func TestKajiSavedPromptsVisualAcceptance(t *testing.T) {
 	}
 	app.Focus("id:agent-composer >> id:composer")
 	app.Key("enter")
-	app.WaitFor("text:"+rendered, 5*time.Second)
+	app.WaitFor("text:"+rendered+" >> nth=0", 5*time.Second)
 	app.WaitUntil(10*time.Second, idle)
 
 	// 2. A prompt without fields renders straight into the draft, built-in variables filled in by the daemon.
