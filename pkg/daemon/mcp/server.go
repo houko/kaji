@@ -16,6 +16,7 @@ import (
 	"github.com/yldm/kaji/pkg/daemon/git"
 	"github.com/yldm/kaji/pkg/daemon/profiles"
 	"github.com/yldm/kaji/pkg/daemon/prompts"
+	"github.com/yldm/kaji/pkg/daemon/review"
 	"github.com/yldm/kaji/pkg/daemon/store"
 	"github.com/yldm/kaji/pkg/daemon/workflows"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -34,6 +35,8 @@ type ExtendedDeps struct {
 	ChangeRequests *prwatch.Watches
 	// Prompts backs list_prompts and run_prompt; nil leaves them out.
 	Prompts *prompts.Library
+	// Reviews backs run_review and the reviewer's add_review_note and finish_review; nil leaves them out.
+	Reviews *review.Runner
 	// Principal re-reads an outside client's access principal at call time; ok is false once it is revoked or expired. Nil trusts the principal fixed at session start.
 	Principal func(id string) (protocol.AccessPrincipal, bool)
 }
@@ -213,6 +216,7 @@ func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincip
 	s.registerAgentReadTools(c)
 	s.registerGoalTools(c)
 	s.registerPromptTools(c)
+	s.registerReviewTools(c)
 	s.registerLeadTools(c)
 	registerRemoteHostTools(c, s.remote)
 	registerMoveTools(c, s)

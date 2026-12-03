@@ -69,6 +69,10 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	// Saved prompts: listing them reads, running one messages or starts an agent.
 	"list_prompts": protocol.PermWorkspaceRead,
 	"run_prompt":   protocol.PermWorkspaceWrite,
+	// Review agent: requesting a review starts a reviewer agent, and a reviewer's findings and verdict write review notes.
+	"run_review":      protocol.PermWorkspaceWrite,
+	"add_review_note": protocol.PermWorkspaceWrite,
+	"finish_review":   protocol.PermWorkspaceWrite,
 
 	// Hosts and providers
 	"list_hosts": protocol.PermWorkspaceRead,
