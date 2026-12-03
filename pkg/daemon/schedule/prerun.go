@@ -85,7 +85,7 @@ func shouldEscalateTransient(o store.ScheduleHookOutage, now time.Time) bool {
 	return !anchor.IsZero() && now.Sub(anchor) >= transientEscalation
 }
 
-// hookShell returns the shell that runs a gate command with its arguments, and the arguments of the parse-only pass over it (nil where the shell has none). POSIX systems use the user's login shell, so the gate sees the same PATH and tools as their terminal.
+// hookShell returns the shell that runs a gate command with its arguments, and the arguments of the parse-only pass over it (nil where the shell has none). POSIX gates run without login startup files so unrelated user profile failures cannot change gate results.
 func hookShell(command string) (shell string, runArgs, checkArgs []string) {
 	if runtime.GOOS == "windows" {
 		shell = os.Getenv("ComSpec")
@@ -98,7 +98,7 @@ func hookShell(command string) (shell string, runArgs, checkArgs []string) {
 	if shell == "" {
 		shell = "/bin/sh"
 	}
-	return shell, []string{"-l", "-c", command}, []string{"-n", "-c", command}
+	return shell, []string{"-c", command}, []string{"-n", "-c", command}
 }
 
 // hookEnviron is the daemon environment with the workspace environment laid over it.
