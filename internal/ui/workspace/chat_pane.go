@@ -576,7 +576,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 
 			// Interactive pending permission cards & structured question / plan approval cards
 			pendingPermissionsBar(cx, app),
-			pendingQuestionsBar(cx, app),
+			pendingQuestionsBar(cx, app, composerFocused.Get),
 			usageLimitBar(cx, app),
 
 			// Interactive Agent Queue drawer (Send Now / Remove per queued message)
@@ -1340,15 +1340,10 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 	}
 }
 
+// pendingPermissionsBar shows the permission requests of the selected agent and of its child agents, each child's labelled with its title, with the decision buttons answering the agent that asks.
 func pendingPermissionsBar(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	perms := func() []protocol.AgentPermissionRequest {
-		ag := app.SelectedAgent()
-		if ag == nil {
-			return nil
-		}
-		return ag.PendingPermissions
-	}
+	perms := func() []pendingApproval { return pendingApprovals(app) }
 	return core.Show{
 		When: func() bool { return len(perms()) > 0 },
 		Then: func(cx *core.Scope) core.Node {
@@ -1356,10 +1351,21 @@ func pendingPermissionsBar(cx *core.Scope, app *state.AppState) core.Node {
 				TestID: "permission-bar",
 				Style:  core.Style{Padding: core.Symmetric(8, 16), Gap: 8, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter},
 				Children: []core.Node{
-					core.Each(perms, func(p protocol.AgentPermissionRequest) string { return p.ID },
-						func(cx *core.Scope, item func() protocol.AgentPermissionRequest, _ func() int) core.Node {
+					core.Each(perms, func(p pendingApproval) string { return p.ID },
+						func(cx *core.Scope, item func() pendingApproval, _ func() int) core.Node {
 							p := item()
+							testID := ""
+							if p.FromTitle != "" {
+								testID = "child-approval-" + p.AgentID
+							}
+							decide := func(dec protocol.PermissionDecision) func() {
+								return func() {
+									cur := item()
+									app.ResolvePermission(cur.AgentID, cur.ID, dec)
+								}
+							}
 							return core.View{
+								TestID: testID,
 								Style: core.Style{
 									Width:        core.Pct(100),
 									MaxWidth:     core.Pt(760),
@@ -1376,7 +1382,13 @@ func pendingPermissionsBar(cx *core.Scope, app *state.AppState) core.Node {
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 										Children: []core.Node{
 											ui.Icon(lucide.ShieldAlert, 16, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
-											ui.Textf(func() string { return locales.PermissionTitle(cx) + " · " + p.ToolName }, 13, ui.Medium, colors.Text),
+											ui.Textf(func() string {
+												title := locales.PermissionTitle(cx)
+												if from := item().FromTitle; from != "" {
+													title = locales.PermissionFromChild(cx, from)
+												}
+												return title + " · " + item().ToolName
+											}, 13, ui.Medium, colors.Text),
 										},
 									},
 									core.Text{
@@ -1392,42 +1404,21 @@ func pendingPermissionsBar(cx *core.Scope, app *state.AppState) core.Node {
 												TextFunc: func() string { return locales.PermissionAllowOnce(cx) },
 												Variant:  ui.ButtonPrimary,
 												Size:     ui.SizeSmall,
-												OnPress: func() {
-													cur := item()
-													agID := cur.AgentID
-													if agID == "" {
-														agID = app.SelectedAgentID.GetUntracked()
-													}
-													app.ResolvePermission(agID, cur.ID, protocol.PermissionAllowOnce)
-												},
+												OnPress:  decide(protocol.PermissionAllowOnce),
 											},
 											ui.Button{
 												TestID:   "perm-allow-always",
 												TextFunc: func() string { return locales.PermissionAllowAlways(cx) },
 												Variant:  ui.ButtonSecondary,
 												Size:     ui.SizeSmall,
-												OnPress: func() {
-													cur := item()
-													agID := cur.AgentID
-													if agID == "" {
-														agID = app.SelectedAgentID.GetUntracked()
-													}
-													app.ResolvePermission(agID, cur.ID, protocol.PermissionAllowAlways)
-												},
+												OnPress:  decide(protocol.PermissionAllowAlways),
 											},
 											ui.Button{
 												TestID:   "perm-deny",
 												TextFunc: func() string { return locales.PermissionDeny(cx) },
 												Variant:  ui.ButtonOutline,
 												Size:     ui.SizeSmall,
-												OnPress: func() {
-													cur := item()
-													agID := cur.AgentID
-													if agID == "" {
-														agID = app.SelectedAgentID.GetUntracked()
-													}
-													app.ResolvePermission(agID, cur.ID, protocol.PermissionDeny)
-												},
+												OnPress:  decide(protocol.PermissionDeny),
 											},
 										},
 									},

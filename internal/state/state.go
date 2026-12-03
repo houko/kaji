@@ -294,6 +294,9 @@ type AppState struct {
 	NotificationSound     *core.Persisted[bool]
 	presence              *presenceTracker
 	attnClear             *attentionClearer
+	notifySound           *notificationSound
+	// QuestionDrafts holds each pending question's attachment draft (see question_drafts.go).
+	QuestionDrafts *core.Signal[questionDraftMap]
 
 	// Worktree lifecycle: latest setup snapshot and recovery state per workspace ID.
 	WorkspaceSetups   *core.Signal[map[string]protocol.WorkspaceSetupSnapshot]

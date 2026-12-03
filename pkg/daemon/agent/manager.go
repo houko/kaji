@@ -701,9 +701,14 @@ func (m *Manager) ResolveQuestion(req protocol.QuestionAnswerRequest) error {
 	}
 	la.mu.Lock()
 	ch, ok := la.questionWaiters[req.QuestionID]
+	cwd := la.snap.Cwd
 	la.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("question %q not pending", req.QuestionID)
+	}
+	req, err := foldQuestionAttachments(req, cwd)
+	if err != nil {
+		return err
 	}
 	m.clearPendingQuestion(la, req.QuestionID)
 	m.broadcastStream(protocol.AgentStreamEvent{

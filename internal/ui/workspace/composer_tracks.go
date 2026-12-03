@@ -137,6 +137,8 @@ func subagentStatusVariant(status protocol.ProviderSubagentStatus) ui.BadgeVaria
 
 func childStatusLabel(cx *core.Scope, a protocol.AgentSnapshot) string {
 	switch {
+	case protocol.AgentNeedsInput(a):
+		return locales.SubagentStatusAwaitingApproval(cx)
 	case childIsRunning(a):
 		return locales.SubagentStatusRunning(cx)
 	case protocol.AgentStateBucket(a) == protocol.BucketWaitingReset:
@@ -150,6 +152,8 @@ func childStatusLabel(cx *core.Scope, a protocol.AgentSnapshot) string {
 
 func childStatusVariant(a protocol.AgentSnapshot) ui.BadgeVariant {
 	switch {
+	case protocol.AgentNeedsInput(a):
+		return ui.BadgeWarn
 	case childIsRunning(a):
 		return ui.BadgeAccent
 	case protocol.AgentStateBucket(a) == protocol.BucketWaitingReset:

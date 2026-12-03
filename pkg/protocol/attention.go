@@ -3,6 +3,7 @@ package protocol
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"regexp"
 	"sort"
 	"strings"
@@ -120,6 +121,57 @@ type AttentionNotification struct {
 	Title string         `json:"title"`
 	Body  string         `json:"body"`
 	Data  map[string]any `json:"data,omitempty"`
+	// Action, when set, is what the notification lets the user answer without opening the agent; the daemon sets it only where answering from a notification is safe (see NotificationAction).
+	Action *NotificationAction `json:"action,omitempty"`
+}
+
+// AgentNotificationID names an agent's attention notification on every client and push device, so a later notification replaces it and a dismissal retires it.
+func AgentNotificationID(agentID string) string { return "agent:" + agentID }
+
+// TerminalNotificationID names a terminal's attention notification, as AgentNotificationID does an agent's.
+func TerminalNotificationID(workspaceID, terminalID string) string {
+	return "terminal:" + workspaceID + ":" + terminalID
+}
+
+// Notification action kinds (Cindy's notification actions).
+const (
+	// NotificationActionPermission offers Allow once and Deny for the one pending permission request.
+	NotificationActionPermission = "permission"
+	// NotificationActionQuestion offers the options of the one pending question, and a reply.
+	NotificationActionQuestion = "question"
+	// NotificationActionReply offers a reply to a finished agent.
+	NotificationActionReply = "reply"
+)
+
+// Limits on a question notification's option buttons: past them the notification offers only a reply.
+const (
+	NotificationActionMaxOptions     = 8
+	NotificationActionMaxOptionRunes = 80
+)
+
+// NotificationAction is the structured action a notification carries. RequestID names the permission or question it answers, so an answer to a request already resolved elsewhere does nothing (the first decision wins). OperationText is a permission's full operation, verbatim, which the notification body ends with and which a client must find unchanged on the pending request before it allows it.
+type NotificationAction struct {
+	Kind          string   `json:"kind"`
+	RequestID     string   `json:"requestId,omitempty"`
+	OperationText string   `json:"operationText,omitempty"`
+	Options       []string `json:"options,omitempty"`
+}
+
+// NotificationActionCategory is the push category (Expo's categoryId) that shows a kind's buttons on mobile.
+func NotificationActionCategory(kind string) string {
+	switch kind {
+	case NotificationActionPermission, NotificationActionQuestion, NotificationActionReply:
+		return "agent-" + kind
+	}
+	return ""
+}
+
+// PermissionOperationText is a permission request's operation as a notification shows it in full: the command, else the file path, else "" for a request only the app can show. The daemon writing a notification and a client checking a press use this one function, so they always agree.
+func PermissionOperationText(p AgentPermissionRequest) string {
+	if c := strings.TrimSpace(p.Command); c != "" {
+		return c
+	}
+	return strings.TrimSpace(p.FilePath)
 }
 
 // AgentAttentionEvent tells clients an agent finished, failed or asked for permission. ShouldNotify is true only for the one client the daemon picked to show an in-app/OS notification.
@@ -161,11 +213,33 @@ type NotificationPluginPreferences struct {
 	Muted   []string `json:"muted"`
 }
 
-// NotificationPreferences says which events notify a device (per push device on the daemon, per app install locally).
+// Built-in notification sounds. NotificationSoundSystem leaves the sound to the system notification; the others the app plays itself. Any other NotificationPreferences.Sound is the path of a sound file (WAV, AAC/M4A or MP3).
+const (
+	NotificationSoundSystem = "system"
+	NotificationSoundChime  = "chime"
+	NotificationSoundBell   = "bell"
+	NotificationSoundPop    = "pop"
+)
+
+// DefaultNotificationVolume is the volume the app plays its own notification sounds at.
+const DefaultNotificationVolume = 0.8
+
+// NotificationPreferences says which events notify a device (per push device on the daemon, per app install locally). Sound and Volume apply to the app's own notifications only.
 type NotificationPreferences struct {
 	Enabled bool                          `json:"enabled"`
 	Events  NotificationEventPreferences  `json:"events"`
 	Plugins NotificationPluginPreferences `json:"plugins"`
+	Sound   string                        `json:"sound"`
+	Volume  float64                       `json:"volume"`
+}
+
+// NotificationSoundIsBuiltin reports whether sound names one of the sounds the app plays itself rather than a file.
+func NotificationSoundIsBuiltin(sound string) bool {
+	switch sound {
+	case NotificationSoundChime, NotificationSoundBell, NotificationSoundPop:
+		return true
+	}
+	return false
 }
 
 // DefaultNotificationPreferences matches Paseo's defaults: permission, error and terminal-input events notify, finishes do not.
@@ -180,6 +254,8 @@ func DefaultNotificationPreferences() NotificationPreferences {
 			TerminalFinished:   false,
 		},
 		Plugins: NotificationPluginPreferences{Enabled: true, Muted: []string{}},
+		Sound:   NotificationSoundSystem,
+		Volume:  DefaultNotificationVolume,
 	}
 }
 
@@ -199,6 +275,8 @@ func ParseNotificationPreferences(raw []byte) NotificationPreferences {
 			Enabled *bool    `json:"enabled"`
 			Muted   []string `json:"muted"`
 		} `json:"plugins"`
+		Sound  *string  `json:"sound"`
+		Volume *float64 `json:"volume"`
 	}
 	if len(raw) == 0 || json.Unmarshal(raw, &in) != nil {
 		return out
@@ -221,6 +299,14 @@ func ParseNotificationPreferences(raw []byte) NotificationPreferences {
 		if p.Muted != nil {
 			out.Plugins.Muted = normalizeMuted(p.Muted)
 		}
+	}
+	if in.Sound != nil {
+		if snd := strings.TrimSpace(*in.Sound); snd != "" {
+			out.Sound = snd
+		}
+	}
+	if in.Volume != nil && !math.IsNaN(*in.Volume) {
+		out.Volume = min(max(*in.Volume, 0), 1)
 	}
 	return out
 }
@@ -363,9 +449,10 @@ func BuildAgentAttentionNotification(serverID string, agent AgentSnapshot, reaso
 		body = fallback
 	}
 	data := map[string]any{
-		"serverId": serverID,
-		"agentId":  agent.ID,
-		"reason":   reason,
+		"serverId":       serverID,
+		"agentId":        agent.ID,
+		"reason":         reason,
+		"notificationId": AgentNotificationID(agent.ID),
 	}
 	if agent.WorkspaceID != "" {
 		data["workspaceId"] = agent.WorkspaceID

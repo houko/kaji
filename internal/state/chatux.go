@@ -449,28 +449,32 @@ func (s *AppState) AttachPasted(p core.PasteEvent) {
 		if len(f.Data) == 0 {
 			continue
 		}
-		name := f.Name
-		if name == "" {
-			ext := ".bin"
-			if exts, _ := mime.ExtensionsByType(f.MIME); len(exts) > 0 {
-				ext = exts[0]
-			}
-			// ExtensionsByType sorts its result, so a JPEG would get ".jfif" or ".jpe"; name the common image types as they are usually written.
-			switch f.MIME {
-			case "image/png":
-				ext = ".png"
-			case "image/jpeg":
-				ext = ".jpg"
-			}
-			name = "pasted-" + uuid.NewString()[:8] + ext
-		}
-		s.AttachBytes(name, f.MIME, f.Data)
+		s.AttachBytes(pastedFileName(f), f.MIME, f.Data)
 	}
 	for _, u := range p.URIs {
 		if f, err := core.FileFromURL(u); err == nil && f.Path != "" {
 			s.AttachLocalFile(f.Path)
 		}
 	}
+}
+
+// pastedFileName names a pasted file: its own name, else a unique one with the extension its type usually has.
+func pastedFileName(f core.PastedFile) string {
+	if f.Name != "" {
+		return f.Name
+	}
+	ext := ".bin"
+	if exts, _ := mime.ExtensionsByType(f.MIME); len(exts) > 0 {
+		ext = exts[0]
+	}
+	// ExtensionsByType sorts its result, so a JPEG would get ".jfif" or ".jpe"; name the common image types as they are usually written.
+	switch f.MIME {
+	case "image/png":
+		ext = ".png"
+	case "image/jpeg":
+		ext = ".jpg"
+	}
+	return "pasted-" + uuid.NewString()[:8] + ext
 }
 
 // AttachBytes uploads data into the workspace and queues it as a prompt attachment of the composer on screen.
@@ -492,7 +496,7 @@ func (s *AppState) AttachBytes(name, mimeType string, data []byte) {
 	}
 	key := s.Chat.ActiveDraftKey()
 	go func() {
-		relUpload := filepath.ToSlash(filepath.Join(".kaji", "uploads", name))
+		relUpload := protocol.AttachmentUploadPath(name)
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		if err := cl.UploadFile(ctx, ws.Cwd, relUpload, mimeType, data); err != nil {

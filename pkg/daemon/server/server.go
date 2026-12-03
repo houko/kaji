@@ -302,6 +302,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.unsubAg = am.Subscribe("daemon-ws-hub", agent.Listener{
 		OnAgentUpdate: func(snap protocol.AgentSnapshot) {
 			d.broadcastSessionEvent(protocol.MsgAgentUpdateEvent, snap)
+			d.retireAgentPush(snap)
 		},
 		OnAttention: func(sig agent.AttentionSignal) {
 			d.goAttention(func() { d.dispatchAgentAttention(sig) })
@@ -311,6 +312,7 @@ func Start(opts Options) (*Daemon, error) {
 		},
 		OnDeleted: func(agentID string) {
 			d.attn.forgetAgent(agentID)
+			d.retireAgentPush(protocol.AgentSnapshot{ID: agentID})
 			d.broadcastSessionEvent(protocol.MsgAgentDeletedEvent, map[string]string{"agentId": agentID})
 		},
 	})

@@ -188,6 +188,8 @@ permissionAllowAlways:
   message: 常に許可
 permissionDeny:
   message: 拒否
+permissionFromChild:
+  message: "{name} からの承認依頼"
 diffUnified:
   message: 統合
 diffSplit:
@@ -606,6 +608,12 @@ questionSubmit:
   message: 回答を送信
 questionOtherPlaceholder:
   message: カスタム回答（任意）…
+questionAttach:
+  message: "ファイルを添付"
+questionRemoveAttachment:
+  message: "{name} を削除"
+questionAttachmentLimit:
+  message: "1 つの回答に添付できるファイルは {count} 個までです"
 planApproveBtn:
   message: 計画を承認して実行
 planReviseBtn:
@@ -1030,6 +1038,36 @@ notifyPlaySound:
   message: サウンドを再生
 notifyPlaySoundDetail:
   message: 通知が届いたときにサウンドを再生します
+notifySound:
+  message: "サウンド"
+notifySoundSystem:
+  message: "システム標準"
+notifySoundChime:
+  message: "チャイム"
+notifySoundBell:
+  message: "ベル"
+notifySoundPop:
+  message: "ポップ"
+notifySoundFile:
+  message: "ファイルを選択…"
+notifySoundPreview:
+  message: "試聴"
+notifySoundFailed:
+  message: "サウンドを再生できません"
+notifyVolume:
+  message: "音量"
+notifyTest:
+  message: "テスト通知"
+notifyTestSend:
+  message: "送信"
+notifyTestSent:
+  message: "送信しました"
+notifyTestNotShown:
+  message: "表示されませんでした"
+notifyTestTitle:
+  message: "Kaji の通知は有効です"
+notifyTestBody:
+  message: "エージェントとターミナルはこのように通知します。"
 notifyEvents:
   message: イベント
 notifyTitleAgentPermission:
@@ -1060,10 +1098,16 @@ notifyPermissionGranted:
   message: 許可済み
 notifyPermissionDenied:
   message: システム設定で拒否されています
+notifyPermissionDeniedHint:
+  message: "システム設定 › 通知 で Kaji の通知をオンにしてください。"
 notifyPermissionUnavailable:
   message: このプラットフォームでは利用できません
 notifyPermissionAllow:
   message: 許可する
+notifyActionNotDelivered:
+  message: "デーモンに接続できません。エージェントを開いて対応してください。"
+notifyActionStale:
+  message: "このリクエストはすでに処理されたか、変更されています。"
 settingsAgentTools:
   message: エージェントツール
 settingsKajiTools:
@@ -1192,6 +1236,8 @@ subagentStatusFailed:
   message: "失敗"
 subagentStatusCanceled:
   message: "キャンセル"
+subagentStatusAwaitingApproval:
+  message: "承認待ち"
 subagentTranscriptEmpty:
   message: "まだアクティビティはありません"
 toolOpenSubagent:

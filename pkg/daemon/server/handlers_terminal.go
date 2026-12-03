@@ -66,6 +66,9 @@ func applyTerminalAgentHooks(enabled bool) {
 // onTerminalActivity raises terminal attention when a terminal's agent finishes a turn or waits for input, through the same audience and push plan as hook-reported attention.
 func (d *Daemon) onTerminalActivity(info protocol.TerminalInfo, previous *protocol.TerminalActivity) {
 	if info.Activity == nil || info.Activity.AttentionReason == "" {
+		if previous != nil && previous.AttentionReason != "" {
+			d.retireTerminalPush(info.ID)
+		}
 		return
 	}
 	if previous != nil && previous.AttentionReason == info.Activity.AttentionReason {

@@ -52,8 +52,11 @@ var Parameters = map[string][]string{
 	"AgentTurnStalled":               {"minutes"},
 	"AgentTurnStalledTools":          {"tools"},
 	"ComposerQueuedCount":            {"count"},
+	"PermissionFromChild":            {"name"},
 	"ContentSearchSummary":           {"results", "files"},
 	"ContentSearchSummaryTruncated":  {"results", "files"},
+	"QuestionRemoveAttachment":       {"name"},
+	"QuestionAttachmentLimit":        {"count"},
 	"AccessInviteExpires":            {"time_"},
 	"AccessMCPDays":                  {"days"},
 	"AccessMCPExpires":               {"date"},
@@ -160,8 +163,11 @@ type Translation struct {
 	AgentTurnStalled               func(minutes string) string
 	AgentTurnStalledTools          func(tools string) string
 	ComposerQueuedCount            func(count int) string
+	PermissionFromChild            func(name string) string
 	ContentSearchSummary           func(results int, files int) string
 	ContentSearchSummaryTruncated  func(results int, files int) string
+	QuestionRemoveAttachment       func(name string) string
+	QuestionAttachmentLimit        func(count string) string
 	AccessInviteExpires            func(time_ string) string
 	AccessMCPDays                  func(days string) string
 	AccessMCPExpires               func(date string) string
@@ -552,6 +558,7 @@ const (
 	textProfilePickerLabel
 	textQuestionSubmit
 	textQuestionOtherPlaceholder
+	textQuestionAttach
 	textPlanApproveBtn
 	textPlanReviseBtn
 	textPlanFeedbackPlaceholder
@@ -759,6 +766,21 @@ const (
 	textNotifyPausedDetail
 	textNotifyPlaySound
 	textNotifyPlaySoundDetail
+	textNotifySound
+	textNotifySoundSystem
+	textNotifySoundChime
+	textNotifySoundBell
+	textNotifySoundPop
+	textNotifySoundFile
+	textNotifySoundPreview
+	textNotifySoundFailed
+	textNotifyVolume
+	textNotifyTest
+	textNotifyTestSend
+	textNotifyTestSent
+	textNotifyTestNotShown
+	textNotifyTestTitle
+	textNotifyTestBody
 	textNotifyEvents
 	textNotifyTitleAgentPermission
 	textNotifyAgentPermissionDetail
@@ -774,8 +796,11 @@ const (
 	textNotifyPermission
 	textNotifyPermissionGranted
 	textNotifyPermissionDenied
+	textNotifyPermissionDeniedHint
 	textNotifyPermissionUnavailable
 	textNotifyPermissionAllow
+	textNotifyActionNotDelivered
+	textNotifyActionStale
 	textSettingsAgentTools
 	textSettingsKajiTools
 	textSettingsKajiToolsDesc
@@ -834,6 +859,7 @@ const (
 	textSubagentStatusCompleted
 	textSubagentStatusFailed
 	textSubagentStatusCanceled
+	textSubagentStatusAwaitingApproval
 	textSubagentTranscriptEmpty
 	textToolOpenSubagent
 	textSetupTitle
@@ -1604,6 +1630,7 @@ var keyOfText = [numTexts]string{
 	"profilePickerLabel",
 	"questionSubmit",
 	"questionOtherPlaceholder",
+	"questionAttach",
 	"planApproveBtn",
 	"planReviseBtn",
 	"planFeedbackPlaceholder",
@@ -1811,6 +1838,21 @@ var keyOfText = [numTexts]string{
 	"notifyPausedDetail",
 	"notifyPlaySound",
 	"notifyPlaySoundDetail",
+	"notifySound",
+	"notifySoundSystem",
+	"notifySoundChime",
+	"notifySoundBell",
+	"notifySoundPop",
+	"notifySoundFile",
+	"notifySoundPreview",
+	"notifySoundFailed",
+	"notifyVolume",
+	"notifyTest",
+	"notifyTestSend",
+	"notifyTestSent",
+	"notifyTestNotShown",
+	"notifyTestTitle",
+	"notifyTestBody",
 	"notifyEvents",
 	"notifyTitleAgentPermission",
 	"notifyAgentPermissionDetail",
@@ -1826,8 +1868,11 @@ var keyOfText = [numTexts]string{
 	"notifyPermission",
 	"notifyPermissionGranted",
 	"notifyPermissionDenied",
+	"notifyPermissionDeniedHint",
 	"notifyPermissionUnavailable",
 	"notifyPermissionAllow",
+	"notifyActionNotDelivered",
+	"notifyActionStale",
 	"settingsAgentTools",
 	"settingsKajiTools",
 	"settingsKajiToolsDesc",
@@ -1886,6 +1931,7 @@ var keyOfText = [numTexts]string{
 	"subagentStatusCompleted",
 	"subagentStatusFailed",
 	"subagentStatusCanceled",
+	"subagentStatusAwaitingApproval",
 	"subagentTranscriptEmpty",
 	"toolOpenSubagent",
 	"setupTitle",
@@ -2654,6 +2700,7 @@ var textsEn = i18n.NewTexts(""+
 	"Profile"+
 	"Submit Answer"+
 	"Custom answer (optional)…"+
+	"Attach files"+
 	"Approve Plan & Execute"+
 	"Request Changes"+
 	"Feedback or requested changes…"+
@@ -2861,6 +2908,21 @@ var textsEn = i18n.NewTexts(""+
 	"All notifications are paused on this device"+
 	"Play sound"+
 	"Play a sound when a notification arrives"+
+	"Sound"+
+	"System default"+
+	"Chime"+
+	"Bell"+
+	"Pop"+
+	"Choose file…"+
+	"Preview sound"+
+	"Could not play the sound"+
+	"Volume"+
+	"Test notification"+
+	"Send"+
+	"Sent"+
+	"Not shown"+
+	"Kaji notifications work"+
+	"Agents and terminals will notify you like this."+
 	"Events"+
 	"Agent needs permission"+
 	"Approvals, plans, and questions"+
@@ -2876,8 +2938,11 @@ var textsEn = i18n.NewTexts(""+
 	"System permission"+
 	"Allowed"+
 	"Denied in system settings"+
+	"Turn on notifications for Kaji in System Settings › Notifications."+
 	"Unavailable on this platform"+
 	"Allow"+
+	"Could not reach the daemon. Open the agent to answer."+
+	"This request was already handled or has changed."+
 	"Agent tools"+
 	"Kaji tools for agents"+
 	"Agents launched by Kaji can create subagents and manage workspaces, terminals and schedules. Takes effect on the next turn."+
@@ -2936,6 +3001,7 @@ var textsEn = i18n.NewTexts(""+
 	"Completed"+
 	"Failed"+
 	"Canceled"+
+	"Awaiting approval"+
 	"No activity yet"+
 	"Open subagent transcript"+
 	"Worktree setup"+
@@ -3701,6 +3767,7 @@ var textsEn = i18n.NewTexts(""+
 		7,
 		13,
 		27,
+		12,
 		22,
 		15,
 		32,
@@ -3908,6 +3975,21 @@ var textsEn = i18n.NewTexts(""+
 		43,
 		10,
 		40,
+		5,
+		14,
+		5,
+		4,
+		3,
+		14,
+		13,
+		24,
+		6,
+		17,
+		4,
+		4,
+		9,
+		23,
+		47,
 		6,
 		22,
 		31,
@@ -3923,8 +4005,11 @@ var textsEn = i18n.NewTexts(""+
 		17,
 		7,
 		25,
+		68,
 		28,
 		5,
+		53,
+		48,
 		11,
 		21,
 		123,
@@ -3983,6 +4068,7 @@ var textsEn = i18n.NewTexts(""+
 		9,
 		6,
 		8,
+		17,
 		15,
 		24,
 		14,
@@ -4751,6 +4837,7 @@ var textsJa = i18n.NewTexts(""+
 	"プロファイル"+
 	"回答を送信"+
 	"カスタム回答（任意）…"+
+	"ファイルを添付"+
 	"計画を承認して実行"+
 	"修正を依頼"+
 	"フィードバックや修正内容…"+
@@ -4958,6 +5045,21 @@ var textsJa = i18n.NewTexts(""+
 	"このデバイスのすべての通知が一時停止されています"+
 	"サウンドを再生"+
 	"通知が届いたときにサウンドを再生します"+
+	"サウンド"+
+	"システム標準"+
+	"チャイム"+
+	"ベル"+
+	"ポップ"+
+	"ファイルを選択…"+
+	"試聴"+
+	"サウンドを再生できません"+
+	"音量"+
+	"テスト通知"+
+	"送信"+
+	"送信しました"+
+	"表示されませんでした"+
+	"Kaji の通知は有効です"+
+	"エージェントとターミナルはこのように通知します。"+
 	"イベント"+
 	"エージェントが権限を要求"+
 	"承認、プラン、質問"+
@@ -4973,8 +5075,11 @@ var textsJa = i18n.NewTexts(""+
 	"システムの許可"+
 	"許可済み"+
 	"システム設定で拒否されています"+
+	"システム設定 › 通知 で Kaji の通知をオンにしてください。"+
 	"このプラットフォームでは利用できません"+
 	"許可する"+
+	"デーモンに接続できません。エージェントを開いて対応してください。"+
+	"このリクエストはすでに処理されたか、変更されています。"+
 	"エージェントツール"+
 	"エージェントに Kaji ツールを提供"+
 	"Kaji が起動したエージェントがサブエージェントを作成し、ワークスペース・ターミナル・スケジュールを管理できます。次のターンから反映されます。"+
@@ -5033,6 +5138,7 @@ var textsJa = i18n.NewTexts(""+
 	"完了"+
 	"失敗"+
 	"キャンセル"+
+	"承認待ち"+
 	"まだアクティビティはありません"+
 	"サブエージェントの記録を開く"+
 	"Worktree セットアップ"+
@@ -5798,6 +5904,7 @@ var textsJa = i18n.NewTexts(""+
 		18,
 		15,
 		33,
+		21,
 		27,
 		15,
 		39,
@@ -6006,6 +6113,21 @@ var textsJa = i18n.NewTexts(""+
 		21,
 		57,
 		12,
+		18,
+		12,
+		6,
+		9,
+		24,
+		6,
+		36,
+		6,
+		15,
+		6,
+		18,
+		30,
+		29,
+		72,
+		12,
 		36,
 		27,
 		30,
@@ -6020,8 +6142,11 @@ var textsJa = i18n.NewTexts(""+
 		21,
 		12,
 		45,
+		81,
 		57,
 		12,
+		96,
+		81,
 		27,
 		45,
 		206,
@@ -6080,6 +6205,7 @@ var textsJa = i18n.NewTexts(""+
 		6,
 		6,
 		15,
+		12,
 		45,
 		42,
 		27,
@@ -6848,6 +6974,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"配置"+
 	"提交回答"+
 	"自定义补充说明（可选）…"+
+	"添加附件"+
 	"批准计划并执行"+
 	"提出修改意见"+
 	"输入修改意见…"+
@@ -7055,6 +7182,21 @@ var textsZhHans = i18n.NewTexts(""+
 	"此设备上的所有通知均已暂停"+
 	"播放声音"+
 	"收到通知时播放声音"+
+	"提示音"+
+	"系统默认"+
+	"风铃"+
+	"铃声"+
+	"轻响"+
+	"选择文件…"+
+	"试听"+
+	"无法播放该提示音"+
+	"音量"+
+	"测试通知"+
+	"发送"+
+	"已发送"+
+	"未显示"+
+	"Kaji 通知已开启"+
+	"智能体和终端会像这样通知你。"+
 	"事件"+
 	"智能体需要权限"+
 	"审批、计划与提问"+
@@ -7070,8 +7212,11 @@ var textsZhHans = i18n.NewTexts(""+
 	"系统权限"+
 	"已允许"+
 	"已在系统设置中拒绝"+
+	"请在“系统设置 › 通知”中为 Kaji 打开通知。"+
 	"此平台不支持"+
 	"允许"+
+	"无法连接守护进程，请打开智能体处理。"+
+	"该请求已被处理或已变更。"+
 	"智能体工具"+
 	"为智能体提供 Kaji 工具"+
 	"由 Kaji 启动的智能体可以创建子智能体，并管理工作区、终端和定时任务。下一轮对话起生效。"+
@@ -7130,6 +7275,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"已完成"+
 	"失败"+
 	"已取消"+
+	"等待审批"+
 	"暂无活动"+
 	"打开子智能体记录"+
 	"Worktree 初始化"+
@@ -7895,6 +8041,7 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		12,
 		36,
+		12,
 		21,
 		18,
 		21,
@@ -8102,6 +8249,21 @@ var textsZhHans = i18n.NewTexts(""+
 		39,
 		12,
 		27,
+		9,
+		12,
+		6,
+		6,
+		6,
+		15,
+		6,
+		24,
+		6,
+		12,
+		6,
+		9,
+		9,
+		20,
+		42,
 		6,
 		21,
 		24,
@@ -8117,8 +8279,11 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		9,
 		27,
+		62,
 		18,
 		6,
+		54,
+		36,
 		15,
 		30,
 		126,
@@ -8177,6 +8342,7 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		6,
 		9,
+		12,
 		12,
 		24,
 		18,
@@ -8729,11 +8895,20 @@ func Supply(lang string, t Translation) {
 	if t.ComposerQueuedCount != nil {
 		s.ComposerQueuedCount = t.ComposerQueuedCount
 	}
+	if t.PermissionFromChild != nil {
+		s.PermissionFromChild = t.PermissionFromChild
+	}
 	if t.ContentSearchSummary != nil {
 		s.ContentSearchSummary = t.ContentSearchSummary
 	}
 	if t.ContentSearchSummaryTruncated != nil {
 		s.ContentSearchSummaryTruncated = t.ContentSearchSummaryTruncated
+	}
+	if t.QuestionRemoveAttachment != nil {
+		s.QuestionRemoveAttachment = t.QuestionRemoveAttachment
+	}
+	if t.QuestionAttachmentLimit != nil {
+		s.QuestionAttachmentLimit = t.QuestionAttachmentLimit
 	}
 	if t.AccessInviteExpires != nil {
 		s.AccessInviteExpires = t.AccessInviteExpires
@@ -9875,6 +10050,32 @@ func PermissionDeny(cx *core.Scope) string { return For(cx).PermissionDeny() }
 
 // PermissionDeny is the package's PermissionDeny in the language of msgs.
 func (msgs Messages) PermissionDeny() string { return msgs.text(textPermissionDeny) }
+
+// PermissionFromChild says "Approval from {name}"
+// in the language the app shows under cx.
+func PermissionFromChild(cx *core.Scope, name string) string {
+	return For(cx).PermissionFromChild(name)
+}
+
+// PermissionFromChild is the package's PermissionFromChild in the language of msgs.
+func (msgs Messages) PermissionFromChild(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PermissionFromChild(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].PermissionFromChild; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Approval from " + msgs.arg(name)
+		case "ja":
+			return name + " からの承認依頼"
+		case "zh-Hans":
+			return "来自 " + name + " 的审批请求"
+		}
+	}
+}
 
 // DiffUnified says "Unified"
 // in the language the app shows under cx.
@@ -11427,6 +11628,65 @@ func QuestionOtherPlaceholder(cx *core.Scope) string { return For(cx).QuestionOt
 // QuestionOtherPlaceholder is the package's QuestionOtherPlaceholder in the language of msgs.
 func (msgs Messages) QuestionOtherPlaceholder() string {
 	return msgs.text(textQuestionOtherPlaceholder)
+}
+
+// QuestionAttach says "Attach files"
+// in the language the app shows under cx.
+func QuestionAttach(cx *core.Scope) string { return For(cx).QuestionAttach() }
+
+// QuestionAttach is the package's QuestionAttach in the language of msgs.
+func (msgs Messages) QuestionAttach() string { return msgs.text(textQuestionAttach) }
+
+// QuestionRemoveAttachment says "Remove {name}"
+// in the language the app shows under cx.
+func QuestionRemoveAttachment(cx *core.Scope, name string) string {
+	return For(cx).QuestionRemoveAttachment(name)
+}
+
+// QuestionRemoveAttachment is the package's QuestionRemoveAttachment in the language of msgs.
+func (msgs Messages) QuestionRemoveAttachment(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.QuestionRemoveAttachment(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].QuestionRemoveAttachment; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Remove " + msgs.arg(name)
+		case "ja":
+			return name + " を削除"
+		case "zh-Hans":
+			return "移除 " + name
+		}
+	}
+}
+
+// QuestionAttachmentLimit says "An answer takes at most {count} files"
+// in the language the app shows under cx.
+func QuestionAttachmentLimit(cx *core.Scope, count string) string {
+	return For(cx).QuestionAttachmentLimit(count)
+}
+
+// QuestionAttachmentLimit is the package's QuestionAttachmentLimit in the language of msgs.
+func (msgs Messages) QuestionAttachmentLimit(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.QuestionAttachmentLimit(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].QuestionAttachmentLimit; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			return "An answer takes at most " + msgs.arg(count) + " files"
+		case "ja":
+			return "1 つの回答に添付できるファイルは " + count + " 個までです"
+		case "zh-Hans":
+			return "每个回答最多附加 " + count + " 个文件"
+		}
+	}
 }
 
 // PlanApproveBtn says "Approve Plan & Execute"
@@ -13042,6 +13302,111 @@ func NotifyPlaySoundDetail(cx *core.Scope) string { return For(cx).NotifyPlaySou
 // NotifyPlaySoundDetail is the package's NotifyPlaySoundDetail in the language of msgs.
 func (msgs Messages) NotifyPlaySoundDetail() string { return msgs.text(textNotifyPlaySoundDetail) }
 
+// NotifySound says "Sound"
+// in the language the app shows under cx.
+func NotifySound(cx *core.Scope) string { return For(cx).NotifySound() }
+
+// NotifySound is the package's NotifySound in the language of msgs.
+func (msgs Messages) NotifySound() string { return msgs.text(textNotifySound) }
+
+// NotifySoundSystem says "System default"
+// in the language the app shows under cx.
+func NotifySoundSystem(cx *core.Scope) string { return For(cx).NotifySoundSystem() }
+
+// NotifySoundSystem is the package's NotifySoundSystem in the language of msgs.
+func (msgs Messages) NotifySoundSystem() string { return msgs.text(textNotifySoundSystem) }
+
+// NotifySoundChime says "Chime"
+// in the language the app shows under cx.
+func NotifySoundChime(cx *core.Scope) string { return For(cx).NotifySoundChime() }
+
+// NotifySoundChime is the package's NotifySoundChime in the language of msgs.
+func (msgs Messages) NotifySoundChime() string { return msgs.text(textNotifySoundChime) }
+
+// NotifySoundBell says "Bell"
+// in the language the app shows under cx.
+func NotifySoundBell(cx *core.Scope) string { return For(cx).NotifySoundBell() }
+
+// NotifySoundBell is the package's NotifySoundBell in the language of msgs.
+func (msgs Messages) NotifySoundBell() string { return msgs.text(textNotifySoundBell) }
+
+// NotifySoundPop says "Pop"
+// in the language the app shows under cx.
+func NotifySoundPop(cx *core.Scope) string { return For(cx).NotifySoundPop() }
+
+// NotifySoundPop is the package's NotifySoundPop in the language of msgs.
+func (msgs Messages) NotifySoundPop() string { return msgs.text(textNotifySoundPop) }
+
+// NotifySoundFile says "Choose file…"
+// in the language the app shows under cx.
+func NotifySoundFile(cx *core.Scope) string { return For(cx).NotifySoundFile() }
+
+// NotifySoundFile is the package's NotifySoundFile in the language of msgs.
+func (msgs Messages) NotifySoundFile() string { return msgs.text(textNotifySoundFile) }
+
+// NotifySoundPreview says "Preview sound"
+// in the language the app shows under cx.
+func NotifySoundPreview(cx *core.Scope) string { return For(cx).NotifySoundPreview() }
+
+// NotifySoundPreview is the package's NotifySoundPreview in the language of msgs.
+func (msgs Messages) NotifySoundPreview() string { return msgs.text(textNotifySoundPreview) }
+
+// NotifySoundFailed says "Could not play the sound"
+// in the language the app shows under cx.
+func NotifySoundFailed(cx *core.Scope) string { return For(cx).NotifySoundFailed() }
+
+// NotifySoundFailed is the package's NotifySoundFailed in the language of msgs.
+func (msgs Messages) NotifySoundFailed() string { return msgs.text(textNotifySoundFailed) }
+
+// NotifyVolume says "Volume"
+// in the language the app shows under cx.
+func NotifyVolume(cx *core.Scope) string { return For(cx).NotifyVolume() }
+
+// NotifyVolume is the package's NotifyVolume in the language of msgs.
+func (msgs Messages) NotifyVolume() string { return msgs.text(textNotifyVolume) }
+
+// NotifyTest says "Test notification"
+// in the language the app shows under cx.
+func NotifyTest(cx *core.Scope) string { return For(cx).NotifyTest() }
+
+// NotifyTest is the package's NotifyTest in the language of msgs.
+func (msgs Messages) NotifyTest() string { return msgs.text(textNotifyTest) }
+
+// NotifyTestSend says "Send"
+// in the language the app shows under cx.
+func NotifyTestSend(cx *core.Scope) string { return For(cx).NotifyTestSend() }
+
+// NotifyTestSend is the package's NotifyTestSend in the language of msgs.
+func (msgs Messages) NotifyTestSend() string { return msgs.text(textNotifyTestSend) }
+
+// NotifyTestSent says "Sent"
+// in the language the app shows under cx.
+func NotifyTestSent(cx *core.Scope) string { return For(cx).NotifyTestSent() }
+
+// NotifyTestSent is the package's NotifyTestSent in the language of msgs.
+func (msgs Messages) NotifyTestSent() string { return msgs.text(textNotifyTestSent) }
+
+// NotifyTestNotShown says "Not shown"
+// in the language the app shows under cx.
+func NotifyTestNotShown(cx *core.Scope) string { return For(cx).NotifyTestNotShown() }
+
+// NotifyTestNotShown is the package's NotifyTestNotShown in the language of msgs.
+func (msgs Messages) NotifyTestNotShown() string { return msgs.text(textNotifyTestNotShown) }
+
+// NotifyTestTitle says "Kaji notifications work"
+// in the language the app shows under cx.
+func NotifyTestTitle(cx *core.Scope) string { return For(cx).NotifyTestTitle() }
+
+// NotifyTestTitle is the package's NotifyTestTitle in the language of msgs.
+func (msgs Messages) NotifyTestTitle() string { return msgs.text(textNotifyTestTitle) }
+
+// NotifyTestBody says "Agents and terminals will notify you like this."
+// in the language the app shows under cx.
+func NotifyTestBody(cx *core.Scope) string { return For(cx).NotifyTestBody() }
+
+// NotifyTestBody is the package's NotifyTestBody in the language of msgs.
+func (msgs Messages) NotifyTestBody() string { return msgs.text(textNotifyTestBody) }
+
 // NotifyEvents says "Events"
 // in the language the app shows under cx.
 func NotifyEvents(cx *core.Scope) string { return For(cx).NotifyEvents() }
@@ -13169,6 +13534,15 @@ func NotifyPermissionDenied(cx *core.Scope) string { return For(cx).NotifyPermis
 // NotifyPermissionDenied is the package's NotifyPermissionDenied in the language of msgs.
 func (msgs Messages) NotifyPermissionDenied() string { return msgs.text(textNotifyPermissionDenied) }
 
+// NotifyPermissionDeniedHint says "Turn on notifications for Kaji in System Settings › Notifications."
+// in the language the app shows under cx.
+func NotifyPermissionDeniedHint(cx *core.Scope) string { return For(cx).NotifyPermissionDeniedHint() }
+
+// NotifyPermissionDeniedHint is the package's NotifyPermissionDeniedHint in the language of msgs.
+func (msgs Messages) NotifyPermissionDeniedHint() string {
+	return msgs.text(textNotifyPermissionDeniedHint)
+}
+
 // NotifyPermissionUnavailable says "Unavailable on this platform"
 // in the language the app shows under cx.
 func NotifyPermissionUnavailable(cx *core.Scope) string { return For(cx).NotifyPermissionUnavailable() }
@@ -13184,6 +13558,22 @@ func NotifyPermissionAllow(cx *core.Scope) string { return For(cx).NotifyPermiss
 
 // NotifyPermissionAllow is the package's NotifyPermissionAllow in the language of msgs.
 func (msgs Messages) NotifyPermissionAllow() string { return msgs.text(textNotifyPermissionAllow) }
+
+// NotifyActionNotDelivered says "Could not reach the daemon. Open the agent to answer."
+// in the language the app shows under cx.
+func NotifyActionNotDelivered(cx *core.Scope) string { return For(cx).NotifyActionNotDelivered() }
+
+// NotifyActionNotDelivered is the package's NotifyActionNotDelivered in the language of msgs.
+func (msgs Messages) NotifyActionNotDelivered() string {
+	return msgs.text(textNotifyActionNotDelivered)
+}
+
+// NotifyActionStale says "This request was already handled or has changed."
+// in the language the app shows under cx.
+func NotifyActionStale(cx *core.Scope) string { return For(cx).NotifyActionStale() }
+
+// NotifyActionStale is the package's NotifyActionStale in the language of msgs.
+func (msgs Messages) NotifyActionStale() string { return msgs.text(textNotifyActionStale) }
 
 // SettingsAgentTools says "Agent tools"
 // in the language the app shows under cx.
@@ -13784,6 +14174,17 @@ func SubagentStatusCanceled(cx *core.Scope) string { return For(cx).SubagentStat
 
 // SubagentStatusCanceled is the package's SubagentStatusCanceled in the language of msgs.
 func (msgs Messages) SubagentStatusCanceled() string { return msgs.text(textSubagentStatusCanceled) }
+
+// SubagentStatusAwaitingApproval says "Awaiting approval"
+// in the language the app shows under cx.
+func SubagentStatusAwaitingApproval(cx *core.Scope) string {
+	return For(cx).SubagentStatusAwaitingApproval()
+}
+
+// SubagentStatusAwaitingApproval is the package's SubagentStatusAwaitingApproval in the language of msgs.
+func (msgs Messages) SubagentStatusAwaitingApproval() string {
+	return msgs.text(textSubagentStatusAwaitingApproval)
+}
 
 // SubagentTranscriptEmpty says "No activity yet"
 // in the language the app shows under cx.

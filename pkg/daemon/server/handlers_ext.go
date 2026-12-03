@@ -52,7 +52,10 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	case protocol.MsgAgentQuestionAnswerReq:
 		var req protocol.QuestionAnswerRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		err := d.agents.ResolveQuestion(req)
+		req, err := d.saveQuestionAttachments(req)
+		if err == nil {
+			err = d.agents.ResolveQuestion(req)
+		}
 		d.sendSessionReply(client, protocol.MsgAgentQuestionAnswerResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
 		return true
 

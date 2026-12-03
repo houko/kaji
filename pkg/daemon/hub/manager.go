@@ -610,12 +610,33 @@ func (m *Manager) ListPushDevices() ([]protocol.PushDevice, error) {
 
 // SendPushNotification delivers a push alert to all registered Expo or webhook devices.
 func (m *Manager) SendPushNotification(ctx context.Context, title, body string, data map[string]any) (int, error) {
-	return m.sendPush(ctx, title, body, data, nil)
+	return m.sendPush(ctx, pushMessage{title: title, body: body, data: data}, nil)
 }
 
-// SendAttentionPush delivers an attention push to the registered devices whose notification preferences accept this kind of event.
+// SendAttentionPush delivers an attention push to the registered devices whose notification preferences accept this kind of event. A notification with an action carries it in its data and names the category that shows its buttons, for the mobile app.
 func (m *Manager) SendAttentionPush(ctx context.Context, n protocol.AttentionNotification, kind protocol.NotificationKind) (int, error) {
-	return m.sendPush(ctx, n.Title, n.Body, n.Data, &kind)
+	msg := pushMessage{title: n.Title, body: n.Body, data: n.Data}
+	if n.Action != nil {
+		data := make(map[string]any, len(n.Data)+1)
+		for k, v := range n.Data {
+			data[k] = v
+		}
+		data["action"] = n.Action
+		msg.data = data
+		msg.categoryID = protocol.NotificationActionCategory(n.Action.Kind)
+	}
+	return m.sendPush(ctx, msg, &kind)
+}
+
+// SendDismissPush tells every registered device to remove the notification it shows as notificationID, with a data-only message: the attention behind it was answered or read on another client.
+func (m *Manager) SendDismissPush(ctx context.Context, notificationID string, data map[string]any) (int, error) {
+	payload := make(map[string]any, len(data)+2)
+	for k, v := range data {
+		payload[k] = v
+	}
+	payload["type"] = "dismiss"
+	payload["notificationId"] = notificationID
+	return m.sendPush(ctx, pushMessage{data: payload, dismiss: true}, nil)
 }
 
 // HasAttentionPushTarget reports whether any registered device can receive this kind of attention push.
@@ -632,10 +653,13 @@ func (m *Manager) HasAttentionPushTarget(kind protocol.NotificationKind) bool {
 	return false
 }
 
+func isExpoToken(token string) bool {
+	return strings.HasPrefix(token, "ExponentPushToken[") || strings.HasPrefix(token, "ExpoPushToken[")
+}
+
 // acceptsPush reports whether the device has a delivery route (Expo token or webhook URL) and its preferences take the event.
 func acceptsPush(dev protocol.PushDevice, kind protocol.NotificationKind) bool {
-	isExpo := strings.HasPrefix(dev.Token, "ExponentPushToken[") || strings.HasPrefix(dev.Token, "ExpoPushToken[")
-	if !isExpo && dev.EndpointURL == "" {
+	if !isExpoToken(dev.Token) && dev.EndpointURL == "" {
 		return false
 	}
 	prefs := protocol.DefaultNotificationPreferences()
@@ -645,7 +669,56 @@ func acceptsPush(dev protocol.PushDevice, kind protocol.NotificationKind) bool {
 	return prefs.ShouldDeliver(kind)
 }
 
-func (m *Manager) sendPush(ctx context.Context, title, body string, data map[string]any, kind *protocol.NotificationKind) (int, error) {
+// pushMessage is one push: an alert, or with dismiss a data-only message that shows nothing.
+type pushMessage struct {
+	title, body string
+	data        map[string]any
+	categoryID  string
+	dismiss     bool
+}
+
+// expoPayload is msg as an Expo push request for token. A dismissal carries no title, body or sound, so it reaches the app silently in the background.
+func expoPayload(token string, msg pushMessage) map[string]any {
+	if msg.dismiss {
+		return map[string]any{
+			"to":                token,
+			"data":              msg.data,
+			"priority":          "normal",
+			"_contentAvailable": true,
+		}
+	}
+	payload := map[string]any{
+		"to":       token,
+		"title":    msg.title,
+		"body":     msg.body,
+		"sound":    "default",
+		"priority": "high",
+		"data":     msg.data,
+	}
+	if msg.categoryID != "" {
+		payload["categoryId"] = msg.categoryID
+	}
+	return payload
+}
+
+// webhookPayload is msg as a webhook device's request body.
+func webhookPayload(token string, msg pushMessage) map[string]any {
+	if msg.dismiss {
+		return map[string]any{"token": token, "type": "dismiss", "data": msg.data}
+	}
+	payload := map[string]any{
+		"token": token,
+		"title": msg.title,
+		"body":  msg.body,
+		"data":  msg.data,
+	}
+	if msg.categoryID != "" {
+		payload["categoryId"] = msg.categoryID
+	}
+	return payload
+}
+
+func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.NotificationKind) (int, error) {
 	devices, err := m.store.ListPushDevices()
 	if err != nil {
 		return 0, err
@@ -658,24 +731,12 @@ func (m *Manager) sendPush(ctx context.Context, title, body string, data map[str
 		var targetURL string
 		var payload any
 		switch {
-		case strings.HasPrefix(dev.Token, "ExponentPushToken[") || strings.HasPrefix(dev.Token, "ExpoPushToken["):
+		case isExpoToken(dev.Token):
 			targetURL = "https://exp.host/--/api/v2/push/send"
-			payload = map[string]any{
-				"to":       dev.Token,
-				"title":    title,
-				"body":     body,
-				"sound":    "default",
-				"priority": "high",
-				"data":     data,
-			}
+			payload = expoPayload(dev.Token, msg)
 		case dev.EndpointURL != "":
 			targetURL = dev.EndpointURL
-			payload = map[string]any{
-				"token": dev.Token,
-				"title": title,
-				"body":  body,
-				"data":  data,
-			}
+			payload = webhookPayload(dev.Token, msg)
 		default:
 			continue
 		}

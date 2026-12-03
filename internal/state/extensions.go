@@ -439,7 +439,9 @@ func (s *AppState) AnswerQuestion(req protocol.QuestionAnswerRequest) {
 		defer cancel()
 		if err := cl.AnswerQuestion(ctx, req); err != nil {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
 		}
+		s.Scope.Post(func() { s.clearQuestionDraft(req.QuestionID) })
 	}()
 }
 

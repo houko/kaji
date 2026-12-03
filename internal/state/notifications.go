@@ -1,0 +1,308 @@
+package state
+
+import (
+	"cmp"
+	"context"
+	"math"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/audio"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/locales"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// testNotificationID names the sample notification Settings > Notifications sends.
+const testNotificationID = "kaji:test-notification"
+
+// --- Retirement (Cindy's notification reconciliation) ---
+
+// retireNotifications compares the attention each notification may still show (live, by notification ID: the agent's attention kind or the terminal's attention reason, "" for none) with the current agents and terminals, and returns the IDs whose attention has gone or changed, read or answered on any client, with the next live map. A change of kind counts, as an answered permission whose agent then finishes may never be seen without attention in between; a new notification of the new kind replaces the retired one. With reconcile, the first full list of agents also retires every settled agent's notification, so one an earlier run left behind goes once the app learns its agent is settled; later new agents never do, as one may notify in the same frame it first shows. Terminals are listed per workspace, so one missing from the list keeps its entry until it shows again.
+func retireNotifications(live map[string]string, agents []protocol.AgentSnapshot, terminals []protocol.TerminalInfo, reconcile bool) ([]string, map[string]string) {
+	next := make(map[string]string, len(agents)+len(terminals))
+	var retired []string
+	for _, a := range agents {
+		id := protocol.AgentNotificationID(a.ID)
+		kind := ""
+		if a.AttentionRequired && !a.Archived {
+			kind = cmp.Or(protocol.AttentionKind(a.AttentionReason), a.AttentionReason)
+		}
+		if was, seen := live[id]; was != "" && was != kind || reconcile && !seen && kind == "" {
+			retired = append(retired, id)
+		}
+		next[id] = kind
+	}
+	listed := make(map[string]bool, len(terminals))
+	for _, t := range terminals {
+		id := protocol.TerminalNotificationID(t.WorkspaceID, t.ID)
+		listed[id] = true
+		reason := ""
+		if t.Activity != nil {
+			reason = t.Activity.AttentionReason
+		}
+		if was := live[id]; was != "" && was != reason {
+			retired = append(retired, id)
+		}
+		next[id] = reason
+	}
+	for id, was := range live {
+		if _, ok := next[id]; ok {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(id, "agent:"):
+			// The agent was deleted or archived out of the list.
+			if was != "" {
+				retired = append(retired, id)
+			}
+		case !listed[id]:
+			next[id] = was
+		}
+	}
+	sort.Strings(retired)
+	return retired, next
+}
+
+// initNotificationRetirement closes the OS notification and the in-app toast of every agent and terminal whose attention clears, wherever it was answered or read.
+func (s *AppState) initNotificationRetirement(cx *core.Scope) {
+	var live map[string]string
+	reconciled := false
+	cx.Effect(func() {
+		agents, terminals := s.Agents.Get(), s.Terminals.Get()
+		cx.Untrack(func() {
+			reconcile := !reconciled && len(agents) > 0
+			reconciled = reconciled || reconcile
+			var retired []string
+			retired, live = retireNotifications(live, agents, terminals, reconcile)
+			for _, id := range retired {
+				cx.CloseNotification(id)
+				s.Toasts.Dismiss(id)
+			}
+		})
+	})
+}
+
+// --- Delivery and sound ---
+
+// showNotification shows n once the system lets the app notify, asking the first time a notification is due, and answers done (when set) with whether the system showed it. With a sound of the app's own chosen, the notification goes out silent and the app plays the sound itself. NSGo workaround: core.Notification has no custom sound.
+func (s *AppState) showNotification(n core.Notification, done func(shown bool)) {
+	cx := s.Scope
+	prefs := s.NotificationPreferences()
+	sound := core.Untracked(cx, s.NotificationSound.Get)
+	ownSound := sound && prefs.Sound != protocol.NotificationSoundSystem
+	n.Silent = !sound || ownSound
+	answer := func(shown bool) {
+		if shown && ownSound {
+			s.PlayNotificationSound(prefs, nil)
+		}
+		if done != nil {
+			done(shown)
+		}
+	}
+	show := func() {
+		if err := cx.ShowNotification(n, answer); err != nil {
+			answer(false)
+		}
+	}
+	cx.NotificationPermission(func(p core.NotificationPermission) {
+		switch p {
+		case core.NotificationsGranted:
+			show()
+		case core.NotificationsNotAsked:
+			cx.RequestNotificationPermission(func(p core.NotificationPermission) {
+				if p == core.NotificationsGranted {
+					show()
+				} else if done != nil {
+					done(false)
+				}
+			})
+		default:
+			if done != nil {
+				done(false)
+			}
+		}
+	})
+}
+
+// SendTestNotification shows a sample notification the way agent notifications show, with the chosen sound, and answers done with whether the system showed it.
+func (s *AppState) SendTestNotification(done func(shown bool)) {
+	cx := s.Scope
+	s.showNotification(core.Notification{
+		ID:    testNotificationID,
+		Title: locales.NotifyTestTitle(cx),
+		Body:  locales.NotifyTestBody(cx),
+	}, done)
+}
+
+// notificationSound is the app's own notification sound, decoded once and kept while the preference names it.
+type notificationSound struct {
+	key   string
+	sound *audio.Sound
+}
+
+// PlayNotificationSound plays the preferences' built-in or file sound at their volume; the system sound and a zero volume play nothing here. done, when set, gets the load error, if any.
+func (s *AppState) PlayNotificationSound(p protocol.NotificationPreferences, done func(error)) {
+	finish := func(err error) {
+		if done != nil {
+			done(err)
+		}
+	}
+	if p.Sound == protocol.NotificationSoundSystem || p.Volume <= 0 {
+		finish(nil)
+		return
+	}
+	// audio.Voice treats a zero volume as full volume, so a muted sound never reaches Play.
+	voice := audio.Voice{Volume: float32(p.Volume)}
+	ns := s.notifySound
+	if ns.sound != nil && ns.key == p.Sound {
+		ns.sound.Play(voice)
+		finish(nil)
+		return
+	}
+	src := audio.Source{URI: p.Sound}
+	if protocol.NotificationSoundIsBuiltin(p.Sound) {
+		src = audio.Source{Data: builtinNotificationSound(p.Sound)}
+	}
+	key := p.Sound
+	audio.LoadSound(s.Scope, src, func(snd *audio.Sound, err error) {
+		if err != nil {
+			finish(err)
+			return
+		}
+		if ns.sound != nil {
+			ns.sound.Close()
+		}
+		ns.key, ns.sound = key, snd
+		snd.Play(voice)
+		finish(nil)
+	})
+}
+
+// builtinNotificationSound synthesizes a built-in sound as 16-bit mono WAV: a two-note chime, a bell with its overtones, or a short falling pop.
+func builtinNotificationSound(id string) []byte {
+	type tone struct{ start, dur, freq, gain, sweep float64 }
+	var tones []tone
+	switch id {
+	case protocol.NotificationSoundChime:
+		tones = []tone{{0, 0.35, 880, 0.45, 0}, {0.12, 0.5, 1318.5, 0.4, 0}}
+	case protocol.NotificationSoundBell:
+		tones = []tone{{0, 0.9, 660, 0.45, 0}, {0, 0.6, 1320, 0.18, 0}, {0, 0.4, 1980, 0.08, 0}}
+	default:
+		tones = []tone{{0, 0.09, 620, 0.6, 0.5}}
+	}
+	const rate = 44100
+	length := 0.0
+	for _, t := range tones {
+		length = math.Max(length, t.start+t.dur)
+	}
+	mix := make([]float64, int(length*rate)+1)
+	for _, t := range tones {
+		first := int(t.start * rate)
+		n := int(t.dur * rate)
+		phase := 0.0
+		for i := 0; i < n && first+i < len(mix); i++ {
+			at := float64(i) / rate
+			env := math.Exp(-5 * at / t.dur)
+			if attack := 0.005; at < attack {
+				env *= at / attack
+			}
+			freq := t.freq * (1 - t.sweep*at/t.dur)
+			phase += 2 * math.Pi * freq / rate
+			mix[first+i] += t.gain * env * math.Sin(phase)
+		}
+	}
+	samples := make([]int16, len(mix))
+	for i, v := range mix {
+		samples[i] = int16(math.Max(-1, math.Min(1, v)) * 32767)
+	}
+	return encodeWAVPCM16(samples, rate)
+}
+
+// --- Actionable attention (Cindy's notification actions, in-app) ---
+
+// showAttentionActions shows the actions an agent's notification carries as an in-app toast until the attention retires: Allow once and Deny for its one permission request. NSGo workaround: core.Notification has no actions, so the OS notification cannot carry the buttons and the toast is where they are pressed.
+func (s *AppState) showAttentionActions(ev protocol.AgentAttentionEvent, title string) {
+	act := ev.Notification.Action
+	if act == nil || act.Kind != protocol.NotificationActionPermission || act.RequestID == "" {
+		return
+	}
+	cx := s.Scope
+	id := protocol.AgentNotificationID(ev.AgentID)
+	agentID, req := ev.AgentID, *act
+	decide := func(dec protocol.PermissionDecision) func() {
+		return func() {
+			s.Toasts.Dismiss(id)
+			s.AnswerNotificationPermission(agentID, req, dec)
+		}
+	}
+	s.Toasts.Show(ui.ToastContent{
+		ID:          id,
+		Type:        ui.ToastWarning,
+		Title:       title,
+		Description: ev.Notification.Body,
+		Duration:    -1,
+		Trailing: core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+			Children: []core.Node{
+				ui.Button{
+					TestID:   "notify-action-deny",
+					TextFunc: func() string { return locales.PermissionDeny(cx) },
+					Variant:  ui.ButtonOutline,
+					Size:     ui.SizeSmall,
+					OnPress:  decide(protocol.PermissionDeny),
+				},
+				ui.Button{
+					TestID:   "notify-action-allow",
+					TextFunc: func() string { return locales.PermissionAllowOnce(cx) },
+					Icon:     lucide.Check,
+					Variant:  ui.ButtonPrimary,
+					Size:     ui.SizeSmall,
+					OnPress:  decide(protocol.PermissionAllowOnce),
+				},
+			},
+		},
+		OnPress: func() { s.OpenAgent(agentID) },
+	})
+}
+
+// notificationPermissionStillMatches reports whether a notification's permission decision may still go through: the request it names still waits on the agent, and for an allow it is the agent's only pending request and shows exactly the operation the notification showed, so a stale or tampered notification never allows something the user did not read.
+func notificationPermissionStillMatches(a protocol.AgentSnapshot, act protocol.NotificationAction, dec protocol.PermissionDecision) bool {
+	for _, p := range a.PendingPermissions {
+		if p.ID != act.RequestID {
+			continue
+		}
+		if dec == protocol.PermissionDeny {
+			return true
+		}
+		return len(a.PendingPermissions)+len(a.PendingQuestions) == 1 && protocol.PermissionOperationText(p) == act.OperationText
+	}
+	return false
+}
+
+// AnswerNotificationPermission answers a permission from its notification: it re-reads the agent from the daemon and decides only when the request still matches what the notification showed, sending the request ID so a request already answered elsewhere is not affected (the first decision wins).
+func (s *AppState) AnswerNotificationPermission(agentID string, act protocol.NotificationAction, dec protocol.PermissionDecision) {
+	cl := s.Client()
+	if cl == nil {
+		s.NotifyError(locales.NotifyActionNotDelivered(s.Scope))
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		a, err := cl.GetAgent(ctx, agentID)
+		s.Scope.Post(func() {
+			switch {
+			case err != nil:
+				s.NotifyError(locales.NotifyActionNotDelivered(s.Scope))
+			case !notificationPermissionStillMatches(a, act, dec):
+				s.NotifyError(locales.NotifyActionStale(s.Scope))
+			default:
+				s.ResolvePermission(agentID, act.RequestID, dec)
+			}
+		})
+	}()
+}
