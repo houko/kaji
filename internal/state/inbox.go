@@ -413,7 +413,7 @@ func (sh *ShellUIState) inboxNeedsOrder() []string {
 	return ids
 }
 
-// DoneWorkspace is the inbox's Done: it archives the workspace, or only marks it read while an automation still works on it, and when it was the open workspace opens the next Needs you row in visible order (the previous one when it was last, the new workspace page when none is left).
+// DoneWorkspace is the inbox's Done: it archives the workspace, or only marks it read while an automation still works on it, and when it was the open workspace opens the next Needs you row in visible order (the previous one when it was last, the new workspace page when none is left) and closes its tab. A workspace whose archive needs confirmation (uncommitted changes, unpushed work) goes through the usual archive confirmation instead, which leaves it open if the user cancels.
 func (sh *ShellUIState) DoneWorkspace(wsID string) {
 	app := sh.app
 	var target *protocol.Workspace
@@ -428,20 +428,25 @@ func (sh *ShellUIState) DoneWorkspace(wsID string) {
 	}
 	needs := sh.untrackedNeedsOrder()
 	automated := sh.automatedUntracked()[wsID]
-	if app.ActiveNav.GetUntracked() == NavWorkspace && app.SelectedWorkspaceID.GetUntracked() == wsID {
-		if next := NextAfterDone(needs, wsID); next != "" {
-			app.SelectWorkspace(next)
-		} else if !automated {
-			app.SelectedWorkspaceID.Set("")
-		}
-	}
+	open := app.ActiveNav.GetUntracked() == NavWorkspace && app.SelectedWorkspaceID.GetUntracked() == wsID
 	if automated {
+		if next := NextAfterDone(needs, wsID); open && next != "" {
+			app.SelectWorkspace(next)
+		}
 		app.MarkWorkspaceRead(wsID)
 		return
 	}
 	if (target.CheckoutStatus != nil && target.CheckoutStatus.Dirty) || WorkspaceArchiveRisk(*target).Risky() {
 		app.ArchiveConfirmWS.Set(target)
 		return
+	}
+	if open {
+		if next := NextAfterDone(needs, wsID); next != "" {
+			app.SelectWorkspace(next)
+		} else {
+			app.SelectedWorkspaceID.Set("")
+		}
+		app.CloseWorkspaceTab(wsID)
 	}
 	sh.ArchiveWorkspacesNow([]protocol.Workspace{*target}, false)
 }

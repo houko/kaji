@@ -92,6 +92,7 @@ func TestKajiAttentionInboxSnooze(t *testing.T) {
 	app.Press("id:ws-done-" + release.Workspace.ID)
 	app.WaitUntil(5*time.Second, func() bool { return workspace(release.Workspace.ID).Archived })
 	app.WaitUntil(5*time.Second, func() bool { return !agentAttention(t, cl, docs.Agent.ID).AttentionRequired })
+	app.WaitForGone("id:ws-tab-"+release.Workspace.ID, 3*time.Second)
 	// Show the diff rather than the chat, whose demo reply names the host's temp directory.
 	app.Press("id:tab-diff")
 	app.WaitFor("id:pane-diff", 3*time.Second)
