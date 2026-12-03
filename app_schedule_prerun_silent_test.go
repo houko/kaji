@@ -72,6 +72,14 @@ func TestKajiSchedulePreRunSilentVisual(t *testing.T) {
 	if sc.PreRun == nil || sc.PreRun.Command != "[ -f .ci-red ] || exit 2" || sc.PreRun.TimeoutMs != 60000 || !sc.Silent {
 		t.Fatalf("saved schedule: %+v pre-run %+v", sc, sc.PreRun)
 	}
+	// Runs use the demo provider whatever provider the form defaulted to on this machine.
+	sc.Provider, sc.Model = "demo", ""
+	ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
+	sc, err = cl.UpdateSchedule(ctx, sc)
+	cancel()
+	if err != nil {
+		t.Fatal(err)
+	}
 	card := "id:schedule-card-" + sc.ID
 
 	// Nothing to do: the check exits 2 and the run is skipped without an agent.

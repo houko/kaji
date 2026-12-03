@@ -699,18 +699,24 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 																Children: []core.Node{
 																	core.Each(app.ScheduleRuns.Get, func(r protocol.ScheduleRun) string { return r.ID },
 																		func(cx *core.Scope, rItem func() protocol.ScheduleRun, _ func() int) core.Node {
-																			r := rItem()
-																			detail := r.Error
-																			if detail == "" {
-																				detail = r.Summary
-																			}
-																			text, variant := scheduleRunBadge(cx, r)
+																			// A run keeps its key while it moves from running to its outcome, so the row reads it reactively.
 																			return ui.FormRow{
-																				Title:  r.StartedAt.Local().Format("2006-01-02 15:04:05"),
-																				Detail: detail,
+																				Title: rItem().StartedAt.Local().Format("2006-01-02 15:04:05"),
+																				DetailFunc: func() string {
+																					if r := rItem(); r.Error != "" {
+																						return r.Error
+																					}
+																					return rItem().Summary
+																				},
 																				Control: ui.Badge{
-																					Text:    text,
-																					Variant: variant,
+																					TextFunc: func() string {
+																						text, _ := scheduleRunBadge(cx, rItem())
+																						return text
+																					},
+																					VariantFunc: func() ui.BadgeVariant {
+																						_, variant := scheduleRunBadge(cx, rItem())
+																						return variant
+																					},
 																				},
 																			}
 																		}),
