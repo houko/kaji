@@ -339,16 +339,21 @@ func (s *Store) SearchText(q SearchTextQuery) ([]SearchHit, bool, error) {
 		limit = 50
 	}
 	args = append(args, limit+1, max(q.Offset, 0))
+	// The page is sorted and cut before the timeline rows are joined, so a broad query does not carry every hit's item JSON through the sort.
 	rows, err := s.db.Query(`
 		WITH hits AS MATERIALIZED (
 			SELECT s.agent_id, s.seq, s.kind, s.ts FROM agent_search_text s WHERE `+strings.Join(where, " AND ")+`
+		), page AS (
+			SELECT h.agent_id, h.seq, h.kind, h.ts, titled.agent_id IS NOT NULL AS titled
+			FROM hits h
+			LEFT JOIN (SELECT DISTINCT agent_id FROM hits WHERE kind = 'title') titled ON titled.agent_id = h.agent_id
+			ORDER BY titled DESC, h.kind = 'title' DESC, h.ts DESC, h.seq DESC
+			LIMIT ? OFFSET ?
 		)
-		SELECT h.agent_id, h.seq, h.kind, h.ts, COALESCE(t.item_json, '')
-		FROM hits h
-		LEFT JOIN (SELECT DISTINCT agent_id FROM hits WHERE kind = 'title') titled ON titled.agent_id = h.agent_id
-		LEFT JOIN timeline_rows t ON h.kind != 'title' AND t.agent_id = h.agent_id AND t.seq = h.seq
-		ORDER BY titled.agent_id IS NOT NULL DESC, h.kind = 'title' DESC, h.ts DESC, h.seq DESC
-		LIMIT ? OFFSET ?
+		SELECT p.agent_id, p.seq, p.kind, p.ts, COALESCE(t.item_json, '')
+		FROM page p
+		LEFT JOIN timeline_rows t ON p.kind != 'title' AND t.agent_id = p.agent_id AND t.seq = p.seq
+		ORDER BY p.titled DESC, p.kind = 'title' DESC, p.ts DESC, p.seq DESC
 	`, args...)
 	if err != nil {
 		return nil, false, err
@@ -462,8 +467,8 @@ func matchesAnyPath(patterns []string, p string) bool {
 	return false
 }
 
-// DiffNamesFunc lists the files changed between two checkpoints of the checkout at cwd; an error (a checkpoint git has since pruned) skips the turn.
-type DiffNamesFunc func(cwd, from, to string) ([]string, error)
+// DiffNamesFunc lists the files changed between two checkpoints of the checkout at cwd, giving up when ctx ends; an error (a checkpoint git has since pruned) skips the turn.
+type DiffNamesFunc func(ctx context.Context, cwd, from, to string) ([]string, error)
 
 // BackfillSearchIndex indexes timeline rows written before the search index existed, a batch at a time, and records the files each finished turn changed through diffNames. Progress is kept in store_meta, so an interrupted backfill resumes where it stopped; it returns at once when the index is complete.
 func (s *Store) BackfillSearchIndex(ctx context.Context, diffNames DiffNamesFunc) error {
@@ -509,7 +514,7 @@ func (s *Store) backfillSearchBatch(ctx context.Context, diffNames DiffNamesFunc
 		if ctx.Err() != nil {
 			return false, ctx.Err()
 		}
-		names, err := diffNames(d.cwd, d.from, d.to)
+		names, err := diffNames(ctx, d.cwd, d.from, d.to)
 		if err != nil {
 			continue
 		}

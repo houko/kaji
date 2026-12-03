@@ -188,7 +188,7 @@ func TestSearchIndexBackfillResumes(t *testing.T) {
 	}
 	defer func(n int) { searchBackfillBatch = n }(searchBackfillBatch)
 	searchBackfillBatch = 2
-	diffs := func(cwd, from, to string) ([]string, error) {
+	diffs := func(_ context.Context, cwd, from, to string) ([]string, error) {
 		if from == "pruned" {
 			return nil, errors.New("bad object")
 		}

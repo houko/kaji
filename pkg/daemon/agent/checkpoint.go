@@ -61,9 +61,9 @@ func turnDiffStat(cwd, from, to string) *protocol.TurnDiffStat {
 	return &st
 }
 
-// turnDiffNames lists the files a turn changed between its start and end checkpoints, relative to the repository root.
-func turnDiffNames(cwd, from, to string) ([]string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+// turnDiffNames lists the files a turn changed between its start and end checkpoints, relative to the repository root, giving up when ctx ends.
+func turnDiffNames(ctx context.Context, cwd, from, to string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	return git.TurnDiffNames(ctx, cwd, from, to)
 }
