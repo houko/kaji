@@ -67,6 +67,8 @@ type ChatUXState struct {
 	suppressedPaste string
 	// removedAgentRefs are agents the user detached; their @agent mention does not attach them again while it stays in the draft.
 	removedAgentRefs map[string]bool
+	// remoteRefs are the agents of connected hosts the @ suggestions offer (see agent_refs.go).
+	remoteRefs remoteAgentRefs
 
 	store     *core.Persisted[map[string]ComposerDraftEntry]
 	drafts    map[string]ComposerDraftEntry

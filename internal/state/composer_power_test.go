@@ -52,10 +52,8 @@ func newComposerTestState(backend mapBackend) *AppState {
 		Agents:              core.NewSignalFunc(cx, []protocol.AgentSnapshot(nil), nil),
 		Workspaces:          core.NewSignalFunc(cx, []protocol.Workspace(nil), nil),
 		Providers:           core.NewSignalFunc(cx, []protocol.ProviderSnapshotEntry(nil), nil),
-		SplitPane:           core.NewSignal(cx, PaneKind("")),
-		SplitAgentID:        core.NewSignal(cx, ""),
-		SplitDraft:          core.NewSignal(cx, ""),
-		SplitAttachments:    core.NewSignalFunc(cx, []protocol.AgentAttachment(nil), nil),
+		HubHosts:            core.NewSignalFunc(cx, []protocol.ConnectedHost(nil), nil),
+		ServerInfo:          core.NewSignal(cx, protocol.ServerInfoPayload{}),
 	}
 	s.ForgeComposer = newForgeComposerState(cx)
 	s.Chat = newChatUXState(cx, s)
@@ -158,17 +156,17 @@ func TestLargePasteIsSuppressedAndAgentMentionsAttach(t *testing.T) {
 		t.Fatalf("a large paste reached the draft (%d bytes)", len(got))
 	}
 
-	s.UpdateComposerDraft("compare with @agent:ag-1 and @agent:ag-2 ")
+	s.UpdateComposerDraft("compare with @agent:ag-1 and @agent:ag-missing ")
 	atts := s.PendingAttachments.GetUntracked()
 	if len(atts) != 1 || atts[0].Type != protocol.AttachmentAgentRef || atts[0].Path != "ag-1" || atts[0].Name != "Login fix" {
-		t.Fatalf("attachments = %+v, want a reference to the visible agent only", atts)
+		t.Fatalf("attachments = %+v, want a reference to the known agent only", atts)
 	}
 	s.RemovePendingAttachment(atts[0])
 	s.UpdateComposerDraft("compare with @agent:ag-1 and more")
 	if n := len(s.PendingAttachments.GetUntracked()); n != 0 {
 		t.Fatal("a detached reference came back while its mention stayed")
 	}
-	if got := s.AgentRefCandidates("login"); len(got) != 1 || got[0].ID != "ag-1" {
+	if got := s.AgentRefCandidates("login"); len(got) != 1 || got[0].Ref != "ag-1" {
 		t.Fatalf("candidates = %+v", got)
 	}
 }

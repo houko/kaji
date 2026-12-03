@@ -36,13 +36,13 @@ type LaunchOptions struct {
 	Listen string // empty: adopt this home's daemon, else 127.0.0.1:6767 with an ephemeral-port fallback
 	// PreferManaged runs the bundled CLI out of process when the build ships one, so agents can outlive the app.
 	PreferManaged bool
-	// AppVersion is this app's daemon version (server.Version by default): an app-managed daemon of another version is replaced.
+	// AppVersion is this app's daemon version (server.Version by default): an app-managed daemon of another version is adopted with a PendingUpdate, and Replace swaps it for this version once it is idle.
 	AppVersion string
 	// StartTimeout bounds a managed daemon's startup; zero uses the control default.
 	StartTimeout time.Duration
 }
 
-// Launch connects the app to its local daemon: it adopts one already serving the home (replacing an app-managed daemon of another version), else starts the bundled CLI detached when PreferManaged, else embeds the daemon in this process.
+// Launch connects the app to its local daemon: it adopts one already serving the home, else starts the bundled CLI detached when PreferManaged, else embeds the daemon in this process. An app-managed daemon of another version is adopted too, not stopped, since it may be running agents: the handle reports a PendingUpdate and Replace swaps it once it is idle.
 func Launch(opts LaunchOptions) (*Handle, error) {
 	if opts.AppVersion == "" {
 		opts.AppVersion = server.Version
@@ -50,15 +50,14 @@ func Launch(opts LaunchOptions) (*Handle, error) {
 	if opts.Listen == "" {
 		if inst, ok, err := control.Find(opts.Home); err == nil && ok && inst.Healthy {
 			ownedByApp := inst.DesktopManaged && !inst.Embedded
-			if !(ownedByApp && opts.AppVersion != "" && inst.Version != opts.AppVersion && ManagedSupported()) {
-				mode := ModeExternal
-				if ownedByApp {
-					mode = ModeManaged
-				}
-				return &Handle{mode: mode, home: opts.Home, addr: inst.ListenAddr, pid: inst.PID}, nil
+			if !ownedByApp {
+				return &Handle{mode: ModeExternal, home: opts.Home, addr: inst.ListenAddr, pid: inst.PID}, nil
 			}
-			stale := &Handle{mode: ModeManaged, home: opts.Home, addr: inst.ListenAddr, pid: inst.PID}
-			_ = stale.Stop()
+			h := &Handle{mode: ModeManaged, home: opts.Home, addr: inst.ListenAddr, pid: inst.PID, startTimeout: opts.StartTimeout}
+			if opts.AppVersion != "" && inst.Version != opts.AppVersion && ManagedSupported() {
+				h.pending = &PendingUpdate{From: inst.Version, To: opts.AppVersion, Executable: inst.Executable}
+			}
+			return h, nil
 		} else if control.Healthy(defaultListen) {
 			// A daemon without a PID record for this home (another home, an older build) already serves the default port.
 			return &Handle{mode: ModeExternal, home: opts.Home, addr: defaultListen}, nil
@@ -66,6 +65,7 @@ func Launch(opts LaunchOptions) (*Handle, error) {
 	}
 	if opts.PreferManaged && ManagedSupported() {
 		if h, err := StartManaged(opts.Home, opts.Listen, opts.StartTimeout); err == nil {
+			h.startTimeout = opts.StartTimeout
 			return h, nil
 		}
 	}
@@ -90,6 +90,10 @@ type Handle struct {
 	daemon      *server.Daemon
 	pid         int
 	keepRunning bool
+	// pending is the update waiting to replace an adopted app-managed daemon of another version (see update_desktop.go).
+	pending *PendingUpdate
+	// startTimeout bounds a managed daemon's startup; zero uses the control default.
+	startTimeout time.Duration
 }
 
 // Start launches an in-process Kaji daemon listening on listenAddr (e.g. "127.0.0.1:6767" or "127.0.0.1:0"). A restart request replaces it in place on the same address.
@@ -257,6 +261,10 @@ func (h *Handle) Close() {
 
 // Stop shuts the daemon down and closes its terminals, over the shutdown RPC first and by signal otherwise.
 func (h *Handle) Stop() error {
+	return h.stop(false)
+}
+
+func (h *Handle) stop(keepTerminals bool) error {
 	if h == nil {
 		return nil
 	}
@@ -265,7 +273,7 @@ func (h *Handle) Stop() error {
 	h.mu.Unlock()
 	if mode == ModeEmbedded {
 		if d != nil {
-			d.Shutdown(false)
+			d.Shutdown(keepTerminals)
 		}
 		return nil
 	}
@@ -278,7 +286,7 @@ func (h *Handle) Stop() error {
 				return err
 			}
 			defer cl.Close()
-			_, err := cl.ShutdownServer(ctx, false)
+			_, err := cl.ShutdownServer(ctx, keepTerminals)
 			return err
 		},
 	})

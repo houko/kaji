@@ -34,6 +34,7 @@ var (
 var inboundPermissions = map[string]permissionRequirement{
 	// Agents
 	protocol.MsgAgentSearchReq:             reqWorkspaceRead,
+	protocol.MsgAgentFindByFileReq:         reqWorkspaceRead,
 	protocol.MsgAgentQueueRemoveReq:        reqWriteOrHub,
 	protocol.MsgAgentQueueReorderReq:       reqWorkspaceWrite,
 	protocol.MsgAgentQueueSendNowReq:       reqWriteOrHub,
@@ -76,6 +77,9 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgAgentMoveListReq:        reqWorkspaceRead,
 	protocol.MsgAgentImportPreflightReq: reqWorkspaceRead,
 	protocol.MsgAgentImportReq:          reqWorkspaceManage,
+	// Reading another agent's conversation runs a model over it but changes nothing; a reference to another host also needs an owner session (handleAgentReadRPC).
+	protocol.MsgAgentReadReq:     reqWorkspaceRead,
+	protocol.MsgAgentActivityReq: reqWorkspaceRead,
 
 	// Background work and provider subagents
 	protocol.MsgBackgroundWorkListReq:       reqReadOrHub,
@@ -359,6 +363,9 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgDaemonLogsReq:                   reqDaemonRead,
 	protocol.MsgKeepAwakeGetReq:                 reqDaemonRead,
 	protocol.MsgKeepAwakeSetReq:                 reqDaemonManage,
+	protocol.MsgDaemonBusyReq:                   reqDaemonRead,
+	protocol.MsgDaemonPrepareRestartReq:         reqDaemonManage,
+	protocol.MsgDaemonPrepareRestartCancelReq:   reqDaemonManage,
 	protocol.MsgUnsubscribeReq:                  reqNone,
 	protocol.MsgSessionEventsSetSubscriptionReq: reqNone,
 	protocol.MsgClientHeartbeat:                 reqWorkspaceRead,
@@ -401,6 +408,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgBoardChangedEvent:             reqWorkspaceRead,
 	protocol.MsgHubHostsChanged:               reqDaemonRead,
 	protocol.MsgKeepAwakeChanged:              reqDaemonRead,
+	protocol.MsgDaemonBusyChanged:             reqDaemonRead,
 	protocol.MsgHostPressureEvent:             reqDaemonRead,
 	protocol.MsgTunnelExposureChanged:         reqTunnelRead,
 	protocol.MsgWorkspaceSpaceProgressEvent:   reqWorkspaceRead,

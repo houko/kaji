@@ -809,9 +809,25 @@ pluginsBinaryPath:
 searchChatsTitle:
   message: 全局对话搜索
 searchChatsPlaceholder:
-  message: 搜索全部工作区与对话历史…
+  message: 搜索对话，或用 provider:、file:、in:title、after:3d 筛选…
 searchChatsEmpty:
   message: 输入关键词以搜索历史对话。
+searchChatsNoMatches:
+  message: 没有匹配的对话。
+searchChatsKindTitle:
+  message: 标题
+searchChatsKindMessage:
+  message: 消息
+searchChatsKindTool:
+  message: 工具
+searchChatsKindFile:
+  message: 文件
+searchChatsWarnUnknownField:
+  message: "{token} 中的字段未知，已按文本搜索"
+searchChatsWarnInvalid:
+  message: "{token} 不是有效的筛选条件，已忽略"
+searchChatsWarnCommit:
+  message: "commit: 需要提交尾注（commit trailers），目前不会筛选任何内容"
 contentSearchTitle:
   message: 在文件中搜索
 contentSearchPlaceholder:
@@ -2506,6 +2522,8 @@ schedulesDeferredUserActive:
   message: "智能体正在对话，{time} 重试"
 schedulesDeferredUsageLimit:
   message: "已达用量上限，{time} 重试"
+schedulesDeferredDaemonRestart:
+  message: "守护进程正在为更新重启，{time} 重试"
 scriptsHealthPending:
   message: "启动中"
 scriptsHealthHealthy:
@@ -2566,6 +2584,62 @@ daemonKeepAwakeActive:
   message: "正在保持电脑唤醒"
 daemonKeepAwakeFailed:
   message: "无法保持唤醒：{reason}"
+daemonRunningWork:
+  message: "运行中的工作"
+daemonRunningWorkDetail:
+  message: "更新只会在这些工作结束后重启守护进程。终端在重启后保持打开。"
+daemonBusyIdle:
+  message: "空闲"
+daemonBusyTurns:
+  message: "{count} 个运行中的智能体"
+daemonBusySchedules:
+  message: "{count} 个定时任务运行"
+daemonBusyWorkflows:
+  message: "{count} 个工作流运行"
+daemonBusyMoves:
+  message: "{count} 个智能体迁移"
+daemonBusySeparator:
+  message: "、"
+daemonBusyScheduleItem:
+  message: "{title}（定时任务）"
+daemonBusyWorkflowItem:
+  message: "{title}（工作流）"
+daemonBusyMoveItem:
+  message: "{title}（迁移）"
+daemonUpdateRestartsPerDay:
+  message: "每日更新重启次数"
+daemonUpdateRestartsPerDayDetail:
+  message: "当天超过此次数的守护进程重启会推迟到第二天。"
+daemonUpdateReady:
+  message: "守护进程更新已就绪（v{from} → v{to}）"
+daemonUpdateWaiting:
+  message: "正在等待 {work}"
+daemonUpdateIdle:
+  message: "守护进程空闲后立即重启"
+daemonUpdateCapped:
+  message: "已达每日重启上限 · {time} 后重启"
+daemonUpdateIncompatible:
+  message: "此应用需要重启守护进程才能完整工作"
+daemonUpdatePreparing:
+  message: "正在等待运行中的工作结束…"
+daemonUpdateReplacing:
+  message: "正在重启守护进程…"
+daemonUpdateFailed:
+  message: "守护进程更新到 v{to} 失败"
+daemonUpdateFailedEarlier:
+  message: "上次未能启动；点击“立即重启”再试一次"
+daemonUpdateRolledBack:
+  message: "更新失败，已回滚到 v{version}"
+daemonUpdateLog:
+  message: "日志：{path}"
+daemonUpdateRestartNow:
+  message: "立即重启"
+daemonUpdateDismiss:
+  message: "关闭"
+daemonUpdateConfirmTitle:
+  message: "立即重启守护进程？"
+daemonUpdateConfirmStops:
+  message: "立即重启会停止以下工作："
 quitGuardAgentsRunning:
   message: "{count} 个智能体正在运行"
 quitGuardPressAgain:
@@ -2884,6 +2958,12 @@ composerCopyPromptLink:
   message: 复制提示词链接
 composerPromptLinkCopied:
   message: 已复制提示词链接
+composerCopyAgentLink:
+  message: 复制智能体链接
+composerAgentLinkCopied:
+  message: 已复制智能体链接
+composerAgentRefArchived:
+  message: 已归档
 promptLinkHiddenStripped:
   message: "{count, plural, other {已从链接中的提示词移除 # 个隐藏字符}}"
 promptLinkTooLong:

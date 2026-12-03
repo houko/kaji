@@ -102,6 +102,8 @@ var Parameters = map[string][]string{
 	"SettingsProviderCustomInvalid":  {"error_"},
 	"ResourcesProcesses":             {"count"},
 	"ResourcesEndTitle":              {"name"},
+	"SearchChatsWarnUnknownField":    {"token"},
+	"SearchChatsWarnInvalid":         {"token"},
 	"ContentSearchSummary":           {"results", "files"},
 	"ContentSearchSummaryTruncated":  {"results", "files"},
 	"QuestionRemoveAttachment":       {"name"},
@@ -181,9 +183,23 @@ var Parameters = map[string][]string{
 	"SchedulesDeferredAgentRunning":  {"time_"},
 	"SchedulesDeferredUserActive":    {"time_"},
 	"SchedulesDeferredUsageLimit":    {"time_"},
+	"SchedulesDeferredDaemonRestart": {"time_"},
 	"SchedulesEveryInterval":         {"interval"},
 	"DaemonRunning":                  {"pid"},
 	"DaemonKeepAwakeFailed":          {"reason"},
+	"DaemonBusyTurns":                {"count"},
+	"DaemonBusySchedules":            {"count"},
+	"DaemonBusyWorkflows":            {"count"},
+	"DaemonBusyMoves":                {"count"},
+	"DaemonBusyScheduleItem":         {"title"},
+	"DaemonBusyWorkflowItem":         {"title"},
+	"DaemonBusyMoveItem":             {"title"},
+	"DaemonUpdateReady":              {"from", "to"},
+	"DaemonUpdateWaiting":            {"work"},
+	"DaemonUpdateCapped":             {"time_"},
+	"DaemonUpdateFailed":             {"to"},
+	"DaemonUpdateRolledBack":         {"version"},
+	"DaemonUpdateLog":                {"path"},
 	"QuitGuardAgentsRunning":         {"count"},
 	"QuitGuardPressAgain":            {"key"},
 	"CliInstalledAt":                 {"path"},
@@ -324,6 +340,8 @@ type Translation struct {
 	SettingsProviderCustomInvalid  func(error_ string) string
 	ResourcesProcesses             func(count int) string
 	ResourcesEndTitle              func(name string) string
+	SearchChatsWarnUnknownField    func(token string) string
+	SearchChatsWarnInvalid         func(token string) string
 	ContentSearchSummary           func(results int, files int) string
 	ContentSearchSummaryTruncated  func(results int, files int) string
 	QuestionRemoveAttachment       func(name string) string
@@ -403,9 +421,23 @@ type Translation struct {
 	SchedulesDeferredAgentRunning  func(time_ string) string
 	SchedulesDeferredUserActive    func(time_ string) string
 	SchedulesDeferredUsageLimit    func(time_ string) string
+	SchedulesDeferredDaemonRestart func(time_ string) string
 	SchedulesEveryInterval         func(interval string) string
 	DaemonRunning                  func(pid string) string
 	DaemonKeepAwakeFailed          func(reason string) string
+	DaemonBusyTurns                func(count int) string
+	DaemonBusySchedules            func(count int) string
+	DaemonBusyWorkflows            func(count int) string
+	DaemonBusyMoves                func(count int) string
+	DaemonBusyScheduleItem         func(title string) string
+	DaemonBusyWorkflowItem         func(title string) string
+	DaemonBusyMoveItem             func(title string) string
+	DaemonUpdateReady              func(from string, to string) string
+	DaemonUpdateWaiting            func(work string) string
+	DaemonUpdateCapped             func(time_ string) string
+	DaemonUpdateFailed             func(to string) string
+	DaemonUpdateRolledBack         func(version string) string
+	DaemonUpdateLog                func(path string) string
 	QuitGuardAgentsRunning         func(count int) string
 	QuitGuardPressAgain            func(key string) string
 	CliInstalledAt                 func(path string) string
@@ -835,6 +867,12 @@ const (
 	textSearchChatsTitle
 	textSearchChatsPlaceholder
 	textSearchChatsEmpty
+	textSearchChatsNoMatches
+	textSearchChatsKindTitle
+	textSearchChatsKindMessage
+	textSearchChatsKindTool
+	textSearchChatsKindFile
+	textSearchChatsWarnCommit
 	textContentSearchTitle
 	textContentSearchPlaceholder
 	textContentSearchMatchCase
@@ -1630,6 +1668,21 @@ const (
 	textDaemonKeepAwakeOn
 	textDaemonKeepAwakeAgent
 	textDaemonKeepAwakeActive
+	textDaemonRunningWork
+	textDaemonRunningWorkDetail
+	textDaemonBusyIdle
+	textDaemonBusySeparator
+	textDaemonUpdateRestartsPerDay
+	textDaemonUpdateRestartsPerDayDetail
+	textDaemonUpdateIdle
+	textDaemonUpdateIncompatible
+	textDaemonUpdatePreparing
+	textDaemonUpdateReplacing
+	textDaemonUpdateFailedEarlier
+	textDaemonUpdateRestartNow
+	textDaemonUpdateDismiss
+	textDaemonUpdateConfirmTitle
+	textDaemonUpdateConfirmStops
 	textQuitGuardKeepDaemon
 	textDaemonRunAsService
 	textDaemonRunAsServiceDetail
@@ -1768,6 +1821,9 @@ const (
 	textComposerReferenceAgent
 	textComposerCopyPromptLink
 	textComposerPromptLinkCopied
+	textComposerCopyAgentLink
+	textComposerAgentLinkCopied
+	textComposerAgentRefArchived
 	textPromptLinkOnlyHidden
 	textPromptLinkBadRepo
 	textPromptLinkNoWorkspace
@@ -2271,6 +2327,12 @@ var keyOfText = [numTexts]string{
 	"searchChatsTitle",
 	"searchChatsPlaceholder",
 	"searchChatsEmpty",
+	"searchChatsNoMatches",
+	"searchChatsKindTitle",
+	"searchChatsKindMessage",
+	"searchChatsKindTool",
+	"searchChatsKindFile",
+	"searchChatsWarnCommit",
 	"contentSearchTitle",
 	"contentSearchPlaceholder",
 	"contentSearchMatchCase",
@@ -3066,6 +3128,21 @@ var keyOfText = [numTexts]string{
 	"daemonKeepAwakeOn",
 	"daemonKeepAwakeAgent",
 	"daemonKeepAwakeActive",
+	"daemonRunningWork",
+	"daemonRunningWorkDetail",
+	"daemonBusyIdle",
+	"daemonBusySeparator",
+	"daemonUpdateRestartsPerDay",
+	"daemonUpdateRestartsPerDayDetail",
+	"daemonUpdateIdle",
+	"daemonUpdateIncompatible",
+	"daemonUpdatePreparing",
+	"daemonUpdateReplacing",
+	"daemonUpdateFailedEarlier",
+	"daemonUpdateRestartNow",
+	"daemonUpdateDismiss",
+	"daemonUpdateConfirmTitle",
+	"daemonUpdateConfirmStops",
 	"quitGuardKeepDaemon",
 	"daemonRunAsService",
 	"daemonRunAsServiceDetail",
@@ -3204,6 +3281,9 @@ var keyOfText = [numTexts]string{
 	"composerReferenceAgent",
 	"composerCopyPromptLink",
 	"composerPromptLinkCopied",
+	"composerCopyAgentLink",
+	"composerAgentLinkCopied",
+	"composerAgentRefArchived",
 	"promptLinkOnlyHidden",
 	"promptLinkBadRepo",
 	"promptLinkNoWorkspace",
@@ -3703,8 +3783,14 @@ var textsEn = i18n.NewTexts(""+
 	"Plugin Settings"+
 	"Custom binary path (optional)"+
 	"Global Chat Search"+
-	"Search across all workspaces and timelines…"+
+	"Search chats, or narrow with provider:, file:, in:title, after:3d…"+
 	"Type to search conversation timelines."+
+	"No matching chats."+
+	"Title"+
+	"Message"+
+	"Tool"+
+	"File"+
+	"commit: needs commit trailers, so it filters nothing yet"+
 	"Search in Files"+
 	"Search file contents…"+
 	"Match case"+
@@ -4500,6 +4586,21 @@ var textsEn = i18n.NewTexts(""+
 	"On"+
 	"While agents run"+
 	"Keeping the computer awake"+
+	"Running work"+
+	"An update restarts the daemon only after this work ends. Terminals stay open across the restart."+
+	"Idle"+
+	", "+
+	"Update restarts per day"+
+	"Updates past this many daemon restarts in a day wait until the next day."+
+	"Restarts as soon as the daemon is idle"+
+	"This app needs the daemon restart to work fully"+
+	"Letting running work finish…"+
+	"Restarting the daemon…"+
+	"It did not start last time; Restart now tries again"+
+	"Restart now"+
+	"Dismiss"+
+	"Restart the daemon now?"+
+	"Restarting now stops this work:"+
 	"Keep daemon & quit"+
 	"Run as a login service"+
 	"Starts the daemon at login with launchd or systemd and restarts it after a crash, without the app"+
@@ -4638,6 +4739,9 @@ var textsEn = i18n.NewTexts(""+
 	"Reference in prompt"+
 	"Copy prompt link"+
 	"Prompt link copied"+
+	"Copy agent link"+
+	"Agent link copied"+
+	"Archived"+
 	"This link's prompt holds only hidden characters"+
 	"This link names a repository Kaji cannot read"+
 	"Open a project to use this prompt link"+
@@ -5134,8 +5238,14 @@ var textsEn = i18n.NewTexts(""+
 		15,
 		29,
 		18,
-		45,
+		68,
 		38,
+		18,
+		5,
+		7,
+		4,
+		4,
+		56,
 		15,
 		23,
 		10,
@@ -5931,6 +6041,21 @@ var textsEn = i18n.NewTexts(""+
 		2,
 		16,
 		26,
+		12,
+		96,
+		4,
+		2,
+		23,
+		72,
+		38,
+		47,
+		30,
+		24,
+		51,
+		11,
+		7,
+		23,
+		31,
 		18,
 		22,
 		97,
@@ -6069,6 +6194,9 @@ var textsEn = i18n.NewTexts(""+
 		19,
 		16,
 		18,
+		15,
+		17,
+		8,
 		47,
 		45,
 		38,
@@ -6568,8 +6696,14 @@ var textsJa = i18n.NewTexts(""+
 	"プラグイン設定"+
 	"カスタム実行ファイルパス（任意）"+
 	"グローバルチャット検索"+
-	"すべてのワークスペースと履歴を検索…"+
+	"チャットを検索、provider:・file:・in:title・after:3d で絞り込み…"+
 	"キーワードを入力して検索します。"+
+	"一致するチャットはありません。"+
+	"タイトル"+
+	"メッセージ"+
+	"ツール"+
+	"ファイル"+
+	"commit: にはコミットトレーラーが必要なため、まだ何も絞り込みません"+
 	"ファイル内を検索"+
 	"ファイルの内容を検索…"+
 	"大文字と小文字を区別"+
@@ -7365,6 +7499,21 @@ var textsJa = i18n.NewTexts(""+
 	"オン"+
 	"エージェント実行中のみ"+
 	"スリープを防止しています"+
+	"実行中の作業"+
+	"更新によるデーモンの再起動は、この作業が終わるまで待ちます。ターミナルは再起動後も開いたままです。"+
+	"アイドル"+
+	"、"+
+	"1 日の更新再起動回数"+
+	"1 日にこの回数を超えるデーモンの再起動は翌日まで待ちます。"+
+	"デーモンがアイドルになり次第再起動します"+
+	"このアプリを完全に使うにはデーモンの再起動が必要です"+
+	"実行中の作業の完了を待っています…"+
+	"デーモンを再起動しています…"+
+	"前回は起動しませんでした。「今すぐ再起動」で再試行します"+
+	"今すぐ再起動"+
+	"閉じる"+
+	"今すぐデーモンを再起動しますか？"+
+	"今すぐ再起動すると次の作業が止まります:"+
 	"デーモンを残して終了"+
 	"ログインサービスとして実行"+
 	"launchd または systemd がログイン時にデーモンを起動し、クラッシュ後に再起動します。アプリは不要です"+
@@ -7503,6 +7652,9 @@ var textsJa = i18n.NewTexts(""+
 	"プロンプトで参照"+
 	"プロンプトリンクをコピー"+
 	"プロンプトリンクをコピーしました"+
+	"エージェントのリンクをコピー"+
+	"エージェントのリンクをコピーしました"+
+	"アーカイブ済み"+
 	"このリンクのプロンプトには不可視文字しか含まれていません"+
 	"このリンクのリポジトリを読み取れません"+
 	"このプロンプトリンクを使うにはプロジェクトを開いてください"+
@@ -7999,8 +8151,14 @@ var textsJa = i18n.NewTexts(""+
 		21,
 		48,
 		33,
-		54,
+		82,
 		48,
+		45,
+		12,
+		15,
+		9,
+		12,
+		95,
 		24,
 		33,
 		30,
@@ -8796,6 +8954,21 @@ var textsJa = i18n.NewTexts(""+
 		6,
 		33,
 		36,
+		18,
+		147,
+		12,
+		3,
+		29,
+		86,
+		60,
+		78,
+		51,
+		42,
+		84,
+		18,
+		9,
+		48,
+		58,
 		30,
 		39,
 		140,
@@ -8934,6 +9107,9 @@ var textsJa = i18n.NewTexts(""+
 		24,
 		36,
 		48,
+		42,
+		54,
+		21,
 		84,
 		57,
 		87,
@@ -9433,8 +9609,14 @@ var textsZhHans = i18n.NewTexts(""+
 	"插件设置"+
 	"自定义可执行文件路径（可选）"+
 	"全局对话搜索"+
-	"搜索全部工作区与对话历史…"+
+	"搜索对话，或用 provider:、file:、in:title、after:3d 筛选…"+
 	"输入关键词以搜索历史对话。"+
+	"没有匹配的对话。"+
+	"标题"+
+	"消息"+
+	"工具"+
+	"文件"+
+	"commit: 需要提交尾注（commit trailers），目前不会筛选任何内容"+
 	"在文件中搜索"+
 	"搜索文件内容…"+
 	"区分大小写"+
@@ -10230,6 +10412,21 @@ var textsZhHans = i18n.NewTexts(""+
 	"开启"+
 	"智能体运行时"+
 	"正在保持电脑唤醒"+
+	"运行中的工作"+
+	"更新只会在这些工作结束后重启守护进程。终端在重启后保持打开。"+
+	"空闲"+
+	"、"+
+	"每日更新重启次数"+
+	"当天超过此次数的守护进程重启会推迟到第二天。"+
+	"守护进程空闲后立即重启"+
+	"此应用需要重启守护进程才能完整工作"+
+	"正在等待运行中的工作结束…"+
+	"正在重启守护进程…"+
+	"上次未能启动；点击“立即重启”再试一次"+
+	"立即重启"+
+	"关闭"+
+	"立即重启守护进程？"+
+	"立即重启会停止以下工作："+
 	"保留守护进程并退出"+
 	"作为登录服务运行"+
 	"由 launchd 或 systemd 在登录时启动守护进程，崩溃后自动重启，无需打开应用"+
@@ -10368,6 +10565,9 @@ var textsZhHans = i18n.NewTexts(""+
 	"在提示词中引用"+
 	"复制提示词链接"+
 	"已复制提示词链接"+
+	"复制智能体链接"+
+	"已复制智能体链接"+
+	"已归档"+
 	"该链接的提示词只包含隐藏字符"+
 	"该链接指向的仓库无法识别"+
 	"请先打开一个项目再使用该提示词链接"+
@@ -10864,8 +11064,14 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		42,
 		18,
+		71,
 		39,
-		39,
+		24,
+		6,
+		6,
+		6,
+		6,
+		80,
 		18,
 		21,
 		15,
@@ -11661,6 +11867,21 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		18,
 		24,
+		18,
+		90,
+		6,
+		3,
+		24,
+		66,
+		33,
+		51,
+		39,
+		27,
+		57,
+		12,
+		6,
+		27,
+		36,
 		27,
 		24,
 		99,
@@ -11799,6 +12020,9 @@ var textsZhHans = i18n.NewTexts(""+
 		21,
 		21,
 		24,
+		21,
+		24,
+		9,
 		42,
 		36,
 		51,
@@ -12179,6 +12403,12 @@ func Supply(lang string, t Translation) {
 	if t.ResourcesEndTitle != nil {
 		s.ResourcesEndTitle = t.ResourcesEndTitle
 	}
+	if t.SearchChatsWarnUnknownField != nil {
+		s.SearchChatsWarnUnknownField = t.SearchChatsWarnUnknownField
+	}
+	if t.SearchChatsWarnInvalid != nil {
+		s.SearchChatsWarnInvalid = t.SearchChatsWarnInvalid
+	}
 	if t.ContentSearchSummary != nil {
 		s.ContentSearchSummary = t.ContentSearchSummary
 	}
@@ -12416,6 +12646,9 @@ func Supply(lang string, t Translation) {
 	if t.SchedulesDeferredUsageLimit != nil {
 		s.SchedulesDeferredUsageLimit = t.SchedulesDeferredUsageLimit
 	}
+	if t.SchedulesDeferredDaemonRestart != nil {
+		s.SchedulesDeferredDaemonRestart = t.SchedulesDeferredDaemonRestart
+	}
 	if t.SchedulesEveryInterval != nil {
 		s.SchedulesEveryInterval = t.SchedulesEveryInterval
 	}
@@ -12424,6 +12657,45 @@ func Supply(lang string, t Translation) {
 	}
 	if t.DaemonKeepAwakeFailed != nil {
 		s.DaemonKeepAwakeFailed = t.DaemonKeepAwakeFailed
+	}
+	if t.DaemonBusyTurns != nil {
+		s.DaemonBusyTurns = t.DaemonBusyTurns
+	}
+	if t.DaemonBusySchedules != nil {
+		s.DaemonBusySchedules = t.DaemonBusySchedules
+	}
+	if t.DaemonBusyWorkflows != nil {
+		s.DaemonBusyWorkflows = t.DaemonBusyWorkflows
+	}
+	if t.DaemonBusyMoves != nil {
+		s.DaemonBusyMoves = t.DaemonBusyMoves
+	}
+	if t.DaemonBusyScheduleItem != nil {
+		s.DaemonBusyScheduleItem = t.DaemonBusyScheduleItem
+	}
+	if t.DaemonBusyWorkflowItem != nil {
+		s.DaemonBusyWorkflowItem = t.DaemonBusyWorkflowItem
+	}
+	if t.DaemonBusyMoveItem != nil {
+		s.DaemonBusyMoveItem = t.DaemonBusyMoveItem
+	}
+	if t.DaemonUpdateReady != nil {
+		s.DaemonUpdateReady = t.DaemonUpdateReady
+	}
+	if t.DaemonUpdateWaiting != nil {
+		s.DaemonUpdateWaiting = t.DaemonUpdateWaiting
+	}
+	if t.DaemonUpdateCapped != nil {
+		s.DaemonUpdateCapped = t.DaemonUpdateCapped
+	}
+	if t.DaemonUpdateFailed != nil {
+		s.DaemonUpdateFailed = t.DaemonUpdateFailed
+	}
+	if t.DaemonUpdateRolledBack != nil {
+		s.DaemonUpdateRolledBack = t.DaemonUpdateRolledBack
+	}
+	if t.DaemonUpdateLog != nil {
+		s.DaemonUpdateLog = t.DaemonUpdateLog
 	}
 	if t.QuitGuardAgentsRunning != nil {
 		s.QuitGuardAgentsRunning = t.QuitGuardAgentsRunning
@@ -16769,7 +17041,7 @@ func SearchChatsTitle(cx *core.Scope) string { return For(cx).SearchChatsTitle()
 // SearchChatsTitle is the package's SearchChatsTitle in the language of msgs.
 func (msgs Messages) SearchChatsTitle() string { return msgs.text(textSearchChatsTitle) }
 
-// SearchChatsPlaceholder says "Search across all workspaces and timelines…"
+// SearchChatsPlaceholder says "Search chats, or narrow with provider:, file:, in:title, after:3d…"
 // in the language the app shows under cx.
 func SearchChatsPlaceholder(cx *core.Scope) string { return For(cx).SearchChatsPlaceholder() }
 
@@ -16782,6 +17054,100 @@ func SearchChatsEmpty(cx *core.Scope) string { return For(cx).SearchChatsEmpty()
 
 // SearchChatsEmpty is the package's SearchChatsEmpty in the language of msgs.
 func (msgs Messages) SearchChatsEmpty() string { return msgs.text(textSearchChatsEmpty) }
+
+// SearchChatsNoMatches says "No matching chats."
+// in the language the app shows under cx.
+func SearchChatsNoMatches(cx *core.Scope) string { return For(cx).SearchChatsNoMatches() }
+
+// SearchChatsNoMatches is the package's SearchChatsNoMatches in the language of msgs.
+func (msgs Messages) SearchChatsNoMatches() string { return msgs.text(textSearchChatsNoMatches) }
+
+// SearchChatsKindTitle says "Title"
+// in the language the app shows under cx.
+func SearchChatsKindTitle(cx *core.Scope) string { return For(cx).SearchChatsKindTitle() }
+
+// SearchChatsKindTitle is the package's SearchChatsKindTitle in the language of msgs.
+func (msgs Messages) SearchChatsKindTitle() string { return msgs.text(textSearchChatsKindTitle) }
+
+// SearchChatsKindMessage says "Message"
+// in the language the app shows under cx.
+func SearchChatsKindMessage(cx *core.Scope) string { return For(cx).SearchChatsKindMessage() }
+
+// SearchChatsKindMessage is the package's SearchChatsKindMessage in the language of msgs.
+func (msgs Messages) SearchChatsKindMessage() string { return msgs.text(textSearchChatsKindMessage) }
+
+// SearchChatsKindTool says "Tool"
+// in the language the app shows under cx.
+func SearchChatsKindTool(cx *core.Scope) string { return For(cx).SearchChatsKindTool() }
+
+// SearchChatsKindTool is the package's SearchChatsKindTool in the language of msgs.
+func (msgs Messages) SearchChatsKindTool() string { return msgs.text(textSearchChatsKindTool) }
+
+// SearchChatsKindFile says "File"
+// in the language the app shows under cx.
+func SearchChatsKindFile(cx *core.Scope) string { return For(cx).SearchChatsKindFile() }
+
+// SearchChatsKindFile is the package's SearchChatsKindFile in the language of msgs.
+func (msgs Messages) SearchChatsKindFile() string { return msgs.text(textSearchChatsKindFile) }
+
+// SearchChatsWarnUnknownField says "Unknown field in {token}, searched as text"
+// in the language the app shows under cx.
+func SearchChatsWarnUnknownField(cx *core.Scope, token string) string {
+	return For(cx).SearchChatsWarnUnknownField(token)
+}
+
+// SearchChatsWarnUnknownField is the package's SearchChatsWarnUnknownField in the language of msgs.
+func (msgs Messages) SearchChatsWarnUnknownField(token string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SearchChatsWarnUnknownField(token))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SearchChatsWarnUnknownField; f != nil {
+			return f(token)
+		}
+		switch lang {
+		case "", "en":
+			return "Unknown field in " + msgs.arg(token) + ", searched as text"
+		case "ja":
+			return token + " のフィールドは不明なため、テキストとして検索します"
+		case "zh-Hans":
+			return token + " 中的字段未知，已按文本搜索"
+		}
+	}
+}
+
+// SearchChatsWarnInvalid says "{token} is not a valid filter and is ignored"
+// in the language the app shows under cx.
+func SearchChatsWarnInvalid(cx *core.Scope, token string) string {
+	return For(cx).SearchChatsWarnInvalid(token)
+}
+
+// SearchChatsWarnInvalid is the package's SearchChatsWarnInvalid in the language of msgs.
+func (msgs Messages) SearchChatsWarnInvalid(token string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SearchChatsWarnInvalid(token))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SearchChatsWarnInvalid; f != nil {
+			return f(token)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(token) + " is not a valid filter and is ignored"
+		case "ja":
+			return token + " は有効な絞り込み条件ではないため無視します"
+		case "zh-Hans":
+			return token + " 不是有效的筛选条件，已忽略"
+		}
+	}
+}
+
+// SearchChatsWarnCommit says "commit: needs commit trailers, so it filters nothing yet"
+// in the language the app shows under cx.
+func SearchChatsWarnCommit(cx *core.Scope) string { return For(cx).SearchChatsWarnCommit() }
+
+// SearchChatsWarnCommit is the package's SearchChatsWarnCommit in the language of msgs.
+func (msgs Messages) SearchChatsWarnCommit() string { return msgs.text(textSearchChatsWarnCommit) }
 
 // ContentSearchTitle says "Search in Files"
 // in the language the app shows under cx.
@@ -24893,6 +25259,32 @@ func (msgs Messages) SchedulesDeferredUsageLimit(time_ string) string {
 	}
 }
 
+// SchedulesDeferredDaemonRestart says "Daemon restarting for an update, retry {time}"
+// in the language the app shows under cx.
+func SchedulesDeferredDaemonRestart(cx *core.Scope, time_ string) string {
+	return For(cx).SchedulesDeferredDaemonRestart(time_)
+}
+
+// SchedulesDeferredDaemonRestart is the package's SchedulesDeferredDaemonRestart in the language of msgs.
+func (msgs Messages) SchedulesDeferredDaemonRestart(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesDeferredDaemonRestart(time_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SchedulesDeferredDaemonRestart; f != nil {
+			return f(time_)
+		}
+		switch lang {
+		case "", "en":
+			return "Daemon restarting for an update, retry " + msgs.arg(time_)
+		case "ja":
+			return "デーモンが更新のため再起動中、" + time_ + " に再試行"
+		case "zh-Hans":
+			return "守护进程正在为更新重启，" + time_ + " 重试"
+		}
+	}
+}
+
 // ScriptsHealthPending says "Starting"
 // in the language the app shows under cx.
 func ScriptsHealthPending(cx *core.Scope) string { return For(cx).ScriptsHealthPending() }
@@ -25160,6 +25552,487 @@ func (msgs Messages) DaemonKeepAwakeFailed(reason string) string {
 			return "无法保持唤醒：" + reason
 		}
 	}
+}
+
+// DaemonRunningWork says "Running work"
+// in the language the app shows under cx.
+func DaemonRunningWork(cx *core.Scope) string { return For(cx).DaemonRunningWork() }
+
+// DaemonRunningWork is the package's DaemonRunningWork in the language of msgs.
+func (msgs Messages) DaemonRunningWork() string { return msgs.text(textDaemonRunningWork) }
+
+// DaemonRunningWorkDetail says "An update restarts the daemon only after this work ends. Terminals stay open across the restart."
+// in the language the app shows under cx.
+func DaemonRunningWorkDetail(cx *core.Scope) string { return For(cx).DaemonRunningWorkDetail() }
+
+// DaemonRunningWorkDetail is the package's DaemonRunningWorkDetail in the language of msgs.
+func (msgs Messages) DaemonRunningWorkDetail() string { return msgs.text(textDaemonRunningWorkDetail) }
+
+// DaemonBusyIdle says "Idle"
+// in the language the app shows under cx.
+func DaemonBusyIdle(cx *core.Scope) string { return For(cx).DaemonBusyIdle() }
+
+// DaemonBusyIdle is the package's DaemonBusyIdle in the language of msgs.
+func (msgs Messages) DaemonBusyIdle() string { return msgs.text(textDaemonBusyIdle) }
+
+// DaemonBusyTurns says "{count, plural, one {# running agent} other {# running agents}}"
+// in the language the app shows under cx.
+func DaemonBusyTurns(cx *core.Scope, count int) string { return For(cx).DaemonBusyTurns(count) }
+
+// DaemonBusyTurns is the package's DaemonBusyTurns in the language of msgs.
+func (msgs Messages) DaemonBusyTurns(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusyTurns(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonBusyTurns; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" running agent")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" running agents")
+			}
+			return b.String()
+		case "ja":
+			return "実行中のエージェント " + i18n.FormatNumber("ja", float64(count)) + " 個"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个运行中的智能体"
+		}
+	}
+}
+
+// DaemonBusySchedules says "{count, plural, one {# schedule run} other {# schedule runs}}"
+// in the language the app shows under cx.
+func DaemonBusySchedules(cx *core.Scope, count int) string { return For(cx).DaemonBusySchedules(count) }
+
+// DaemonBusySchedules is the package's DaemonBusySchedules in the language of msgs.
+func (msgs Messages) DaemonBusySchedules(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusySchedules(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonBusySchedules; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" schedule run")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" schedule runs")
+			}
+			return b.String()
+		case "ja":
+			return "スケジュール実行 " + i18n.FormatNumber("ja", float64(count)) + " 件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个定时任务运行"
+		}
+	}
+}
+
+// DaemonBusyWorkflows says "{count, plural, one {# workflow run} other {# workflow runs}}"
+// in the language the app shows under cx.
+func DaemonBusyWorkflows(cx *core.Scope, count int) string { return For(cx).DaemonBusyWorkflows(count) }
+
+// DaemonBusyWorkflows is the package's DaemonBusyWorkflows in the language of msgs.
+func (msgs Messages) DaemonBusyWorkflows(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusyWorkflows(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonBusyWorkflows; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" workflow run")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" workflow runs")
+			}
+			return b.String()
+		case "ja":
+			return "ワークフロー実行 " + i18n.FormatNumber("ja", float64(count)) + " 件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个工作流运行"
+		}
+	}
+}
+
+// DaemonBusyMoves says "{count, plural, one {# agent move} other {# agent moves}}"
+// in the language the app shows under cx.
+func DaemonBusyMoves(cx *core.Scope, count int) string { return For(cx).DaemonBusyMoves(count) }
+
+// DaemonBusyMoves is the package's DaemonBusyMoves in the language of msgs.
+func (msgs Messages) DaemonBusyMoves(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusyMoves(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonBusyMoves; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" agent move")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" agent moves")
+			}
+			return b.String()
+		case "ja":
+			return "エージェントの移動 " + i18n.FormatNumber("ja", float64(count)) + " 件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个智能体迁移"
+		}
+	}
+}
+
+// DaemonBusySeparator says ", "
+// in the language the app shows under cx.
+func DaemonBusySeparator(cx *core.Scope) string { return For(cx).DaemonBusySeparator() }
+
+// DaemonBusySeparator is the package's DaemonBusySeparator in the language of msgs.
+func (msgs Messages) DaemonBusySeparator() string { return msgs.text(textDaemonBusySeparator) }
+
+// DaemonBusyScheduleItem says "{title} (schedule)"
+// in the language the app shows under cx.
+func DaemonBusyScheduleItem(cx *core.Scope, title string) string {
+	return For(cx).DaemonBusyScheduleItem(title)
+}
+
+// DaemonBusyScheduleItem is the package's DaemonBusyScheduleItem in the language of msgs.
+func (msgs Messages) DaemonBusyScheduleItem(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusyScheduleItem(title))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonBusyScheduleItem; f != nil {
+			return f(title)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(title) + " (schedule)"
+		case "ja":
+			return title + "（スケジュール）"
+		case "zh-Hans":
+			return title + "（定时任务）"
+		}
+	}
+}
+
+// DaemonBusyWorkflowItem says "{title} (workflow)"
+// in the language the app shows under cx.
+func DaemonBusyWorkflowItem(cx *core.Scope, title string) string {
+	return For(cx).DaemonBusyWorkflowItem(title)
+}
+
+// DaemonBusyWorkflowItem is the package's DaemonBusyWorkflowItem in the language of msgs.
+func (msgs Messages) DaemonBusyWorkflowItem(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusyWorkflowItem(title))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonBusyWorkflowItem; f != nil {
+			return f(title)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(title) + " (workflow)"
+		case "ja":
+			return title + "（ワークフロー）"
+		case "zh-Hans":
+			return title + "（工作流）"
+		}
+	}
+}
+
+// DaemonBusyMoveItem says "{title} (move)"
+// in the language the app shows under cx.
+func DaemonBusyMoveItem(cx *core.Scope, title string) string {
+	return For(cx).DaemonBusyMoveItem(title)
+}
+
+// DaemonBusyMoveItem is the package's DaemonBusyMoveItem in the language of msgs.
+func (msgs Messages) DaemonBusyMoveItem(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusyMoveItem(title))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonBusyMoveItem; f != nil {
+			return f(title)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(title) + " (move)"
+		case "ja":
+			return title + "（移動）"
+		case "zh-Hans":
+			return title + "（迁移）"
+		}
+	}
+}
+
+// DaemonUpdateRestartsPerDay says "Update restarts per day"
+// in the language the app shows under cx.
+func DaemonUpdateRestartsPerDay(cx *core.Scope) string { return For(cx).DaemonUpdateRestartsPerDay() }
+
+// DaemonUpdateRestartsPerDay is the package's DaemonUpdateRestartsPerDay in the language of msgs.
+func (msgs Messages) DaemonUpdateRestartsPerDay() string {
+	return msgs.text(textDaemonUpdateRestartsPerDay)
+}
+
+// DaemonUpdateRestartsPerDayDetail says "Updates past this many daemon restarts in a day wait until the next day."
+// in the language the app shows under cx.
+func DaemonUpdateRestartsPerDayDetail(cx *core.Scope) string {
+	return For(cx).DaemonUpdateRestartsPerDayDetail()
+}
+
+// DaemonUpdateRestartsPerDayDetail is the package's DaemonUpdateRestartsPerDayDetail in the language of msgs.
+func (msgs Messages) DaemonUpdateRestartsPerDayDetail() string {
+	return msgs.text(textDaemonUpdateRestartsPerDayDetail)
+}
+
+// DaemonUpdateReady says "Daemon update ready (v{from} → v{to})"
+// in the language the app shows under cx.
+func DaemonUpdateReady(cx *core.Scope, from string, to string) string {
+	return For(cx).DaemonUpdateReady(from, to)
+}
+
+// DaemonUpdateReady is the package's DaemonUpdateReady in the language of msgs.
+func (msgs Messages) DaemonUpdateReady(from string, to string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonUpdateReady(from, to))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonUpdateReady; f != nil {
+			return f(from, to)
+		}
+		switch lang {
+		case "", "en":
+			return "Daemon update ready (v" + msgs.arg(from) + " → v" + msgs.arg(to) + ")"
+		case "ja":
+			return "デーモンの更新の準備ができました（v" + from + " → v" + to + "）"
+		case "zh-Hans":
+			return "守护进程更新已就绪（v" + from + " → v" + to + "）"
+		}
+	}
+}
+
+// DaemonUpdateWaiting says "Waiting for {work}"
+// in the language the app shows under cx.
+func DaemonUpdateWaiting(cx *core.Scope, work string) string {
+	return For(cx).DaemonUpdateWaiting(work)
+}
+
+// DaemonUpdateWaiting is the package's DaemonUpdateWaiting in the language of msgs.
+func (msgs Messages) DaemonUpdateWaiting(work string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonUpdateWaiting(work))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonUpdateWaiting; f != nil {
+			return f(work)
+		}
+		switch lang {
+		case "", "en":
+			return "Waiting for " + msgs.arg(work)
+		case "ja":
+			return work + " の完了を待っています"
+		case "zh-Hans":
+			return "正在等待 " + work
+		}
+	}
+}
+
+// DaemonUpdateIdle says "Restarts as soon as the daemon is idle"
+// in the language the app shows under cx.
+func DaemonUpdateIdle(cx *core.Scope) string { return For(cx).DaemonUpdateIdle() }
+
+// DaemonUpdateIdle is the package's DaemonUpdateIdle in the language of msgs.
+func (msgs Messages) DaemonUpdateIdle() string { return msgs.text(textDaemonUpdateIdle) }
+
+// DaemonUpdateCapped says "Daily restart limit reached · restarts after {time}"
+// in the language the app shows under cx.
+func DaemonUpdateCapped(cx *core.Scope, time_ string) string {
+	return For(cx).DaemonUpdateCapped(time_)
+}
+
+// DaemonUpdateCapped is the package's DaemonUpdateCapped in the language of msgs.
+func (msgs Messages) DaemonUpdateCapped(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonUpdateCapped(time_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonUpdateCapped; f != nil {
+			return f(time_)
+		}
+		switch lang {
+		case "", "en":
+			return "Daily restart limit reached · restarts after " + msgs.arg(time_)
+		case "ja":
+			return "1 日の再起動上限に達しました · " + time_ + " 以降に再起動します"
+		case "zh-Hans":
+			return "已达每日重启上限 · " + time_ + " 后重启"
+		}
+	}
+}
+
+// DaemonUpdateIncompatible says "This app needs the daemon restart to work fully"
+// in the language the app shows under cx.
+func DaemonUpdateIncompatible(cx *core.Scope) string { return For(cx).DaemonUpdateIncompatible() }
+
+// DaemonUpdateIncompatible is the package's DaemonUpdateIncompatible in the language of msgs.
+func (msgs Messages) DaemonUpdateIncompatible() string {
+	return msgs.text(textDaemonUpdateIncompatible)
+}
+
+// DaemonUpdatePreparing says "Letting running work finish…"
+// in the language the app shows under cx.
+func DaemonUpdatePreparing(cx *core.Scope) string { return For(cx).DaemonUpdatePreparing() }
+
+// DaemonUpdatePreparing is the package's DaemonUpdatePreparing in the language of msgs.
+func (msgs Messages) DaemonUpdatePreparing() string { return msgs.text(textDaemonUpdatePreparing) }
+
+// DaemonUpdateReplacing says "Restarting the daemon…"
+// in the language the app shows under cx.
+func DaemonUpdateReplacing(cx *core.Scope) string { return For(cx).DaemonUpdateReplacing() }
+
+// DaemonUpdateReplacing is the package's DaemonUpdateReplacing in the language of msgs.
+func (msgs Messages) DaemonUpdateReplacing() string { return msgs.text(textDaemonUpdateReplacing) }
+
+// DaemonUpdateFailed says "Daemon update to v{to} failed"
+// in the language the app shows under cx.
+func DaemonUpdateFailed(cx *core.Scope, to string) string { return For(cx).DaemonUpdateFailed(to) }
+
+// DaemonUpdateFailed is the package's DaemonUpdateFailed in the language of msgs.
+func (msgs Messages) DaemonUpdateFailed(to string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonUpdateFailed(to))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonUpdateFailed; f != nil {
+			return f(to)
+		}
+		switch lang {
+		case "", "en":
+			return "Daemon update to v" + msgs.arg(to) + " failed"
+		case "ja":
+			return "デーモンの v" + to + " への更新に失敗しました"
+		case "zh-Hans":
+			return "守护进程更新到 v" + to + " 失败"
+		}
+	}
+}
+
+// DaemonUpdateFailedEarlier says "It did not start last time; Restart now tries again"
+// in the language the app shows under cx.
+func DaemonUpdateFailedEarlier(cx *core.Scope) string { return For(cx).DaemonUpdateFailedEarlier() }
+
+// DaemonUpdateFailedEarlier is the package's DaemonUpdateFailedEarlier in the language of msgs.
+func (msgs Messages) DaemonUpdateFailedEarlier() string {
+	return msgs.text(textDaemonUpdateFailedEarlier)
+}
+
+// DaemonUpdateRolledBack says "Update failed, rolled back to v{version}"
+// in the language the app shows under cx.
+func DaemonUpdateRolledBack(cx *core.Scope, version string) string {
+	return For(cx).DaemonUpdateRolledBack(version)
+}
+
+// DaemonUpdateRolledBack is the package's DaemonUpdateRolledBack in the language of msgs.
+func (msgs Messages) DaemonUpdateRolledBack(version string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonUpdateRolledBack(version))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonUpdateRolledBack; f != nil {
+			return f(version)
+		}
+		switch lang {
+		case "", "en":
+			return "Update failed, rolled back to v" + msgs.arg(version)
+		case "ja":
+			return "更新に失敗したため v" + version + " に戻しました"
+		case "zh-Hans":
+			return "更新失败，已回滚到 v" + version
+		}
+	}
+}
+
+// DaemonUpdateLog says "Log: {path}"
+// in the language the app shows under cx.
+func DaemonUpdateLog(cx *core.Scope, path string) string { return For(cx).DaemonUpdateLog(path) }
+
+// DaemonUpdateLog is the package's DaemonUpdateLog in the language of msgs.
+func (msgs Messages) DaemonUpdateLog(path string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonUpdateLog(path))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonUpdateLog; f != nil {
+			return f(path)
+		}
+		switch lang {
+		case "", "en":
+			return "Log: " + msgs.arg(path)
+		case "ja":
+			return "ログ: " + path
+		case "zh-Hans":
+			return "日志：" + path
+		}
+	}
+}
+
+// DaemonUpdateRestartNow says "Restart now"
+// in the language the app shows under cx.
+func DaemonUpdateRestartNow(cx *core.Scope) string { return For(cx).DaemonUpdateRestartNow() }
+
+// DaemonUpdateRestartNow is the package's DaemonUpdateRestartNow in the language of msgs.
+func (msgs Messages) DaemonUpdateRestartNow() string { return msgs.text(textDaemonUpdateRestartNow) }
+
+// DaemonUpdateDismiss says "Dismiss"
+// in the language the app shows under cx.
+func DaemonUpdateDismiss(cx *core.Scope) string { return For(cx).DaemonUpdateDismiss() }
+
+// DaemonUpdateDismiss is the package's DaemonUpdateDismiss in the language of msgs.
+func (msgs Messages) DaemonUpdateDismiss() string { return msgs.text(textDaemonUpdateDismiss) }
+
+// DaemonUpdateConfirmTitle says "Restart the daemon now?"
+// in the language the app shows under cx.
+func DaemonUpdateConfirmTitle(cx *core.Scope) string { return For(cx).DaemonUpdateConfirmTitle() }
+
+// DaemonUpdateConfirmTitle is the package's DaemonUpdateConfirmTitle in the language of msgs.
+func (msgs Messages) DaemonUpdateConfirmTitle() string {
+	return msgs.text(textDaemonUpdateConfirmTitle)
+}
+
+// DaemonUpdateConfirmStops says "Restarting now stops this work:"
+// in the language the app shows under cx.
+func DaemonUpdateConfirmStops(cx *core.Scope) string { return For(cx).DaemonUpdateConfirmStops() }
+
+// DaemonUpdateConfirmStops is the package's DaemonUpdateConfirmStops in the language of msgs.
+func (msgs Messages) DaemonUpdateConfirmStops() string {
+	return msgs.text(textDaemonUpdateConfirmStops)
 }
 
 // QuitGuardAgentsRunning says "{count, plural, one {# agent running} other {# agents running}}"
@@ -26744,6 +27617,29 @@ func ComposerPromptLinkCopied(cx *core.Scope) string { return For(cx).ComposerPr
 // ComposerPromptLinkCopied is the package's ComposerPromptLinkCopied in the language of msgs.
 func (msgs Messages) ComposerPromptLinkCopied() string {
 	return msgs.text(textComposerPromptLinkCopied)
+}
+
+// ComposerCopyAgentLink says "Copy agent link"
+// in the language the app shows under cx.
+func ComposerCopyAgentLink(cx *core.Scope) string { return For(cx).ComposerCopyAgentLink() }
+
+// ComposerCopyAgentLink is the package's ComposerCopyAgentLink in the language of msgs.
+func (msgs Messages) ComposerCopyAgentLink() string { return msgs.text(textComposerCopyAgentLink) }
+
+// ComposerAgentLinkCopied says "Agent link copied"
+// in the language the app shows under cx.
+func ComposerAgentLinkCopied(cx *core.Scope) string { return For(cx).ComposerAgentLinkCopied() }
+
+// ComposerAgentLinkCopied is the package's ComposerAgentLinkCopied in the language of msgs.
+func (msgs Messages) ComposerAgentLinkCopied() string { return msgs.text(textComposerAgentLinkCopied) }
+
+// ComposerAgentRefArchived says "Archived"
+// in the language the app shows under cx.
+func ComposerAgentRefArchived(cx *core.Scope) string { return For(cx).ComposerAgentRefArchived() }
+
+// ComposerAgentRefArchived is the package's ComposerAgentRefArchived in the language of msgs.
+func (msgs Messages) ComposerAgentRefArchived() string {
+	return msgs.text(textComposerAgentRefArchived)
 }
 
 // PromptLinkHiddenStripped says "{count, plural, one {Removed # hidden character from the linked prompt} other {Removed # hidden characters from the linked prompt}}"

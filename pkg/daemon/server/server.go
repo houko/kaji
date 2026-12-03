@@ -104,6 +104,8 @@ type Daemon struct {
 	// awake holds the host sleep assertion per DaemonConfig.KeepAwake.
 	awake      *power.Holder
 	unsubAwake func()
+	// gate tracks the work that blocks a restart and the prepare_restart hold (see update_gate.go).
+	gate updateGate
 
 	browserMu      sync.Mutex
 	browserWaiters map[string]chan protocol.BrowserCommandResult
@@ -126,6 +128,8 @@ type Daemon struct {
 	// cleanup runs the workspace cleanup rules daily and remembers measured worktree sizes.
 	cleanup workspaceCleanup
 	moves   agentMoves
+	// searchBackfill indexes timelines older than the agent search index.
+	searchBackfill searchBackfill
 
 	diffSubs checkoutDiffSubs
 	// reviewNotesMu serializes the read-modify-write of diff review notes across clients.
@@ -269,9 +273,10 @@ func Start(opts Options) (*Daemon, error) {
 	d.initPluginRuntime()
 	d.wireLiveUsage()
 	d.wireAutoReview()
-	d.wireTitleGenerator()
+	d.wireAgentReader()
 	d.workflows = workflows.NewEngine(st, am, func(run protocol.WorkflowRun) {
 		d.keepAwakeWorkflowRun(run)
+		d.trackWorkflowRun(run)
 		d.broadcastSessionEvent(protocol.MsgWorkflowUpdateEvent, run)
 	})
 	d.terminals = terminal.NewManager(func(info protocol.TerminalInfo) {
@@ -310,6 +315,7 @@ func Start(opts Options) (*Daemon, error) {
 		d.boards.Kick()
 	})
 	d.wireKeepAwake()
+	d.wireUpdateGate()
 	d.cr = d.newChangeRequestRuntime(opts.ChangeRequestPollInterval)
 	sched.SetPRTriggers(d.cr.triggers)
 	d.mcp = mcp.NewServer(st, am, d.git, mcp.ExtendedDeps{
@@ -364,6 +370,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.schedules.ResumeQueuedTriggers()
 	d.boards.Start()
 	d.scheduleWorkspaceCleanup()
+	d.startSearchBackfill()
 	// Resume any agents that were active before a graceful restart.
 	go d.agents.ResumeRecoveredAgents("")
 
@@ -421,12 +428,15 @@ func Start(opts Options) (*Daemon, error) {
 		ServiceManaged: opts.ServiceManaged,
 		StartedAt:      d.startedAt,
 		Embedded:       opts.Embedded,
+		Executable:     daemonExecutable(opts.Embedded),
 	})
 
 	go func() {
 		_ = d.httpServer.Serve(ln)
 	}()
 	d.startPluginRuntime()
+	// Prompts the previous daemon held for its restart start now.
+	go d.agents.ResumeHeldTurns()
 	d.logger().Info("daemon listening", "addr", d.listenAddr, "serverId", cfgMgr.ServerID())
 	return d, nil
 }
@@ -493,6 +503,7 @@ func (d *Daemon) Close() {
 	if d.unsubAwake != nil {
 		d.unsubAwake()
 	}
+	d.closeUpdateGate()
 	for _, c := range clients {
 		c.close()
 	}
@@ -506,6 +517,7 @@ func (d *Daemon) Close() {
 		d.boards.Close()
 	}
 	d.stopWorkspaceCleanup()
+	d.stopSearchBackfill()
 	d.lifecycle.stopAll()
 	if d.awake != nil {
 		d.awake.Close()
@@ -792,15 +804,16 @@ func (d *Daemon) sendServerInfo(client *wsClient) {
 	perms := client.perms.list()
 	client.mu.Unlock()
 	payload, _ := json.Marshal(protocol.ServerInfoPayload{
-		Status:       "server_info",
-		ServerID:     d.cfgMgr.ServerID(),
-		Hostname:     host,
-		Version:      Version,
-		OS:           runtime.GOOS,
-		Arch:         runtime.GOARCH,
-		HomeDir:      d.cfgMgr.HomeDir(),
-		Generation:   d.store.Generation(),
-		RelayEnabled: cfg.RelayEnabled,
+		Status:          "server_info",
+		ServerID:        d.cfgMgr.ServerID(),
+		Hostname:        host,
+		Version:         Version,
+		ProtocolVersion: protocol.ProtocolVersion,
+		OS:              runtime.GOOS,
+		Arch:            runtime.GOARCH,
+		HomeDir:         d.cfgMgr.HomeDir(),
+		Generation:      d.store.Generation(),
+		RelayEnabled:    cfg.RelayEnabled,
 		Features: protocol.ServerFeatures{
 			OwnedSubscriptions:      true,
 			DirectorySync:           true,
@@ -818,6 +831,7 @@ func (d *Daemon) sendServerInfo(client *wsClient) {
 			WholeTurnTimeline:       true,
 			DaemonLifecycle:         true,
 			TerminalsSurviveRestart: d.terminals.SurvivesRestart(),
+			UpdateGate:              true,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),
@@ -1890,7 +1904,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.handleLifecycleSessionRPC(ctx, client, sm) {
 			return
 		}
-		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handleAgentMoveRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handleAgentMoveRPC(ctx, client, sm) && !d.handleAgentReadRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}
