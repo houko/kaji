@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -39,6 +40,9 @@ type DiffOptions struct {
 	IgnoreWhitespace bool
 	// FromRef and ToRef are a DiffModeTurn diff's checkpoints; ToRef empty compares with the working tree.
 	FromRef, ToRef string
+	// Paths narrows the diff to these files; LoadGenerated loads large generated files' contents instead of leaving them Deferred.
+	Paths         []string
+	LoadGenerated bool
 }
 
 // diffSpec is one tracked comparison: args are the git diff arguments that select both sides, oldRef/newRef read file contents (newRef "" is the working tree, ":0" the index).
@@ -48,6 +52,8 @@ type diffSpec struct {
 	newRef string
 	staged bool
 	paths  []string
+	// loadGenerated keeps the contents of generated files above generatedDiffMaxLines changed lines.
+	loadGenerated bool
 }
 
 type numstatEntry struct {
@@ -70,6 +76,11 @@ func (b *diffBudget) take(n int) bool {
 	return true
 }
 
+// give returns bytes a file took but no longer holds.
+func (b *diffBudget) give(n int) {
+	b.remaining += n
+}
+
 // DiffWithOptions returns per-file diffs (old/new contents and unified patch) for the requested compare mode, honoring ignore-whitespace, binary detection, and per-file and total size caps.
 func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOptions) (protocol.CheckoutDiffResponse, error) {
 	mode := opts.Mode
@@ -82,11 +93,16 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 	}
 	budget := &diffBudget{remaining: totalDiffMaxBytes}
 	ws := opts.IgnoreWhitespace
+	// narrow applies the requested paths and generated-file loading to one comparison.
+	narrow := func(spec diffSpec) diffSpec {
+		spec.paths, spec.loadGenerated = opts.Paths, opts.LoadGenerated
+		return spec
+	}
 
 	var files []protocol.CheckoutDiffFile
 	switch mode {
 	case protocol.DiffModeStaged:
-		staged, err := s.trackedDiff(ctx, cwd, diffSpec{args: []string{"diff", "--cached"}, oldRef: s.headOrEmptyTree(ctx, cwd), newRef: diffRefIndex, staged: true}, ws, budget)
+		staged, err := s.trackedDiff(ctx, cwd, narrow(diffSpec{args: []string{"diff", "--cached"}, oldRef: s.headOrEmptyTree(ctx, cwd), newRef: diffRefIndex, staged: true}), ws, budget)
 		if err != nil {
 			return resp, err
 		}
@@ -94,7 +110,7 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 
 	case protocol.DiffModeBranchBase:
 		base := s.comparisonBase(ctx, cwd, opts.BaseRef)
-		tracked, err := s.trackedDiff(ctx, cwd, diffSpec{args: []string{"diff", base, "HEAD"}, oldRef: base, newRef: "HEAD"}, ws, budget)
+		tracked, err := s.trackedDiff(ctx, cwd, narrow(diffSpec{args: []string{"diff", base, "HEAD"}, oldRef: base, newRef: "HEAD"}), ws, budget)
 		if err != nil {
 			return resp, err
 		}
@@ -110,23 +126,23 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 
 	case protocol.DiffModeAll:
 		base := s.comparisonBase(ctx, cwd, opts.BaseRef)
-		tracked, err := s.trackedDiff(ctx, cwd, diffSpec{args: []string{"diff", base}, oldRef: base, newRef: diffRefWorktree}, ws, budget)
+		tracked, err := s.trackedDiff(ctx, cwd, narrow(diffSpec{args: []string{"diff", base}, oldRef: base, newRef: diffRefWorktree}), ws, budget)
 		if err != nil {
 			return resp, err
 		}
-		untracked := s.untrackedFiles(ctx, cwd, budget)
+		untracked := s.untrackedFiles(ctx, cwd, opts, budget)
 		files = mergeUntrackedIntoAll(tracked, untracked)
 
 	default: // working tree: staged + unstaged + untracked
 		head := s.headOrEmptyTree(ctx, cwd)
-		if staged, err := s.trackedDiff(ctx, cwd, diffSpec{args: []string{"diff", "--cached"}, oldRef: head, newRef: diffRefIndex, staged: true}, ws, budget); err == nil {
+		if staged, err := s.trackedDiff(ctx, cwd, narrow(diffSpec{args: []string{"diff", "--cached"}, oldRef: head, newRef: diffRefIndex, staged: true}), ws, budget); err == nil {
 			files = append(files, staged...)
 		}
-		unstaged, err := s.trackedDiff(ctx, cwd, diffSpec{args: []string{"diff"}, oldRef: diffRefIndex, newRef: diffRefWorktree}, ws, budget)
+		unstaged, err := s.trackedDiff(ctx, cwd, narrow(diffSpec{args: []string{"diff"}, oldRef: diffRefIndex, newRef: diffRefWorktree}), ws, budget)
 		if err == nil {
 			files = append(files, unstaged...)
 		}
-		files = append(files, s.untrackedFiles(ctx, cwd, budget)...)
+		files = append(files, s.untrackedFiles(ctx, cwd, opts, budget)...)
 	}
 	resp.Files = files
 	resp.Truncated = budget.exhausted
@@ -185,8 +201,10 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 		numOK = true
 	}
 
+	gen := newGeneratedIndex(ctx, cwd, files, spec.loadGenerated)
 	kept := files[:0]
 	for _, f := range files {
+		gen.markByPath(&f)
 		st, ok := stats[f.Path]
 		if ok && st.binary {
 			f.Binary = true
@@ -200,7 +218,13 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 		if ok {
 			f.Additions, f.Deletions = st.add, st.del
 		}
+		if gen.defers(&f) {
+			f.Deferred = true
+			kept = append(kept, f)
+			continue
+		}
 		s.populateDiffContents(ctx, cwd, &f, spec, ignoreWhitespace, budget)
+		gen.markByHeader(&f, budget)
 		kept = append(kept, f)
 	}
 	return kept, nil
@@ -263,18 +287,27 @@ func (s *Service) readRefFile(ctx context.Context, cwd, ref, path string) string
 	return content
 }
 
-func (s *Service) untrackedFiles(ctx context.Context, cwd string, budget *diffBudget) []protocol.CheckoutDiffFile {
+// untrackedFiles lists the files git does not track and .gitignore does not exclude, narrowed to opts.Paths when set, with their contents as additions.
+func (s *Service) untrackedFiles(ctx context.Context, cwd string, opts DiffOptions, budget *diffBudget) []protocol.CheckoutDiffFile {
 	out, err := runGit(ctx, cwd, "ls-files", "--others", "--exclude-standard", "-z")
 	if err != nil {
 		return nil
 	}
-	var files []protocol.CheckoutDiffFile
+	var paths []string
 	for _, rel := range strings.Split(out, "\x00") {
-		if rel == "" {
-			continue
+		if rel != "" && (len(opts.Paths) == 0 || slices.Contains(opts.Paths, rel)) {
+			paths = append(paths, rel)
 		}
-		f := protocol.CheckoutDiffFile{Path: rel, Status: diffStatusUntracked}
-		raw, err := os.ReadFile(filepath.Join(cwd, rel))
+	}
+	listed := make([]protocol.CheckoutDiffFile, len(paths))
+	for i, rel := range paths {
+		listed[i] = protocol.CheckoutDiffFile{Path: rel, Status: diffStatusUntracked}
+	}
+	gen := newGeneratedIndex(ctx, cwd, listed, opts.LoadGenerated)
+	var files []protocol.CheckoutDiffFile
+	for _, f := range listed {
+		gen.markByPath(&f)
+		raw, err := os.ReadFile(filepath.Join(cwd, f.Path))
 		if err != nil {
 			files = append(files, f)
 			continue
@@ -296,9 +329,15 @@ func (s *Service) untrackedFiles(ctx context.Context, cwd string, budget *diffBu
 				f.Additions++
 			}
 		}
+		if gen.defers(&f) {
+			f.Deferred = true
+			files = append(files, f)
+			continue
+		}
 		if budget.take(len(content)) {
 			f.NewContent = content
 		}
+		gen.markByHeader(&f, budget)
 		files = append(files, f)
 	}
 	return files
@@ -320,6 +359,12 @@ func mergeUntrackedIntoAll(tracked, untracked []protocol.CheckoutDiffFile) []pro
 			t.NewContent = u.NewContent
 			t.Binary = t.Binary || u.Binary
 			t.TooLarge = t.TooLarge || u.TooLarge
+			if u.Generated && !t.Generated {
+				t.Generated, t.GeneratedReason = true, u.GeneratedReason
+			}
+			if u.Deferred {
+				t.Deferred, t.Patch, t.OldContent = true, "", ""
+			}
 			out[i] = t
 			continue
 		}

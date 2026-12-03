@@ -72,9 +72,18 @@ func (u *ChatUXState) stashUntracked() []PromptStashEntry {
 
 // StashComposer moves the composer's text and attachments into the stash and clears the composer. It reports whether anything was stashed.
 func (u *ChatUXState) StashComposer() bool {
+	return u.stash(u.app.ComposerDraft, u.app.PendingAttachments)
+}
+
+// StashSplitComposer sets the split composer's content aside, as StashComposer does the main composer's.
+func (u *ChatUXState) StashSplitComposer() bool {
+	return u.stash(u.app.SplitDraft, u.app.SplitAttachments)
+}
+
+func (u *ChatUXState) stash(draft *core.Signal[string], attachments *core.Signal[[]protocol.AgentAttachment]) bool {
 	s := u.app
-	text := s.ComposerDraft.GetUntracked()
-	atts := s.PendingAttachments.GetUntracked()
+	text := draft.GetUntracked()
+	atts := attachments.GetUntracked()
 	if strings.TrimSpace(text) == "" && len(atts) == 0 {
 		return false
 	}
@@ -89,8 +98,8 @@ func (u *ChatUXState) StashComposer() bool {
 		s.NotifyError(err.Error())
 		return false
 	}
-	s.ComposerDraft.Set("")
-	s.PendingAttachments.Set(nil)
+	draft.Set("")
+	attachments.Set(nil)
 	return true
 }
 
@@ -151,10 +160,10 @@ func (u *ChatUXState) ConfirmReplacement() {
 
 func (u *ChatUXState) applyReplacement(r DraftReplacement) {
 	e := ComposerDraftEntry{Text: r.Entry.Text, Attachments: append([]protocol.AgentAttachment(nil), r.Entry.Attachments...)}
-	if r.Key == u.activeKey {
+	if text, atts := u.live(r.Key); text != nil {
 		u.app.Scope.Batch(func() {
-			u.app.ComposerDraft.Set(e.Text)
-			u.app.PendingAttachments.Set(e.Attachments)
+			text.Set(e.Text)
+			atts.Set(e.Attachments)
 		})
 	} else {
 		u.put(r.Key, e)
@@ -314,7 +323,12 @@ func (s *AppState) AttachResponseQuote(agentID, itemID, text string) {
 			break
 		}
 	}
-	s.attachOnce(protocol.AgentAttachment{Type: protocol.AttachmentResponseQuote, Name: title, Path: itemID, MimeType: "application/kaji-response-quote", Data: text})
+	// A quote from the split's transcript goes into the split's composer.
+	key := s.Chat.ActiveDraftKey()
+	if s.SplitPane.GetUntracked() == PaneAgentChat && agentID != "" && s.SplitAgentID.GetUntracked() == agentID {
+		key = AgentDraftKey(agentID)
+	}
+	s.attachOnceTo(key, protocol.AgentAttachment{Type: protocol.AttachmentResponseQuote, Name: title, Path: itemID, MimeType: "application/kaji-response-quote", Data: text})
 	if clipped {
 		s.NotifyInfo(locales.ComposerQuoteClipped(s.Scope, strconv.Itoa(protocol.ResponseQuoteMaxChars)))
 	}
@@ -332,13 +346,18 @@ func quoteKey(a protocol.AgentAttachment) string {
 
 // attachOnce adds att to the composer on screen unless it is already there.
 func (s *AppState) attachOnce(att protocol.AgentAttachment) {
+	s.attachOnceTo(s.Chat.ActiveDraftKey(), att)
+}
+
+// attachOnceTo adds att to composer draftKey unless it is already there.
+func (s *AppState) attachOnceTo(draftKey string, att protocol.AgentAttachment) {
 	key := AttachmentKey(att)
-	for _, a := range s.PendingAttachments.GetUntracked() {
+	for _, a := range s.Chat.Draft(draftKey).Attachments {
 		if AttachmentKey(a) == key {
 			return
 		}
 	}
-	s.Chat.appendAttachment(s.Chat.ActiveDraftKey(), att)
+	s.Chat.appendAttachment(draftKey, att)
 }
 
 // ContextAttachmentLabel is the chip text of a quoted response, a side chat's answer or an agent reference.

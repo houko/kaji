@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yldm/kaji/pkg/daemon/stdiorpc"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -45,6 +46,7 @@ func (c *CodexProvider) Capabilities() protocol.AgentCapabilityFlags {
 		SupportsToolInvocations:    true,
 		SupportsRewindConversation: true,
 		SupportsRewindBoth:         true,
+		SupportsCompaction:         true,
 	}
 }
 
@@ -89,7 +91,7 @@ func (c *CodexProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 
 	// Prefer the interactive `codex app-server` JSON-RPC transport unless explicitly disabled.
 	if strings.ToLower(strings.TrimSpace(os.Getenv("KAJI_CODEX_TRANSPORT"))) != "exec" {
-		res, fallback, err := c.runAppServerTurn(ctx, bin, prefix, req, sink)
+		res, fallback, err := c.runAppServerTurn(ctx, bin, prefix, req, sink, nil)
 		if !fallback {
 			return res, err
 		}
@@ -109,10 +111,8 @@ type codexRPCMessage struct {
 	} `json:"error,omitempty"`
 }
 
-// runAppServerTurn drives `codex app-server` over bidirectional stdio JSON-RPC 2.0,
-// supporting interactive command/file approval dialogs and request_user_input forms.
-// Returns fallback=true only if startup/initialize failed before any turn work began.
-func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix []string, req TurnRequest, sink EventSink) (TurnResult, bool, error) {
+// runAppServerTurn drives `codex app-server` over bidirectional stdio JSON-RPC 2.0, supporting interactive command/file approval dialogs and request_user_input forms. A non-nil compact compacts the resumed thread with thread/compact/start instead of starting a turn. Returns fallback=true only if startup/initialize failed before any turn work began.
+func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix []string, req TurnRequest, sink EventSink, compact *CompactRequest) (TurnResult, bool, error) {
 	cmd := exec.CommandContext(ctx, bin, append(prefix, "app-server")...)
 	cmd.Dir = req.Cwd
 	req.Launch.apply(cmd)
@@ -142,22 +142,9 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		_ = cmd.Wait()
 	}()
 
-	var writeMu sync.Mutex
-	sendJSON := func(v any) error {
-		b, err := json.Marshal(v)
-		if err != nil {
-			return err
-		}
-		writeMu.Lock()
-		defer writeMu.Unlock()
-		_, err = stdin.Write(append(b, '\n'))
-		return err
-	}
-
+	// nextID numbers the item ids Kaji makes up for requests that carry none.
 	var nextID atomic.Int64
-	pendingMu := sync.Mutex{}
-	pending := make(map[string]chan codexRPCMessage)
-
+	var conn *stdiorpc.Conn
 	callRPC := func(callCtx context.Context, method string, params any) (json.RawMessage, error) {
 		id := fmt.Sprintf("%d", nextID.Add(1))
 		ch := make(chan codexRPCMessage, 1)
@@ -186,7 +173,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				return nil, io.EOF
 			}
 			if msg.Error != nil {
-				return nil, fmt.Errorf("codex app-server %s: %s", method, msg.Error.Message)
+				return nil, &codexRPCError{method: method, code: msg.Error.Code, message: msg.Error.Message}
 			}
 			return msg.Result, nil
 		case <-callCtx.Done():
@@ -208,15 +195,9 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		}
 	}
 
-	handleServerRequest := func(msg codexRPCMessage) {
-		var rawID any
-		_ = json.Unmarshal(msg.ID, &rawID)
+	handleServerRequest := func(msg *stdiorpc.Request) {
 		reply := func(res any) {
-			_ = sendJSON(map[string]any{
-				"jsonrpc": "2.0",
-				"id":      rawID,
-				"result":  res,
-			})
+			_ = msg.Reply(res, nil)
 		}
 		var params map[string]any
 		_ = json.Unmarshal(msg.Params, &params)
@@ -379,7 +360,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		}
 	}
 
-	handleNotification := func(msg codexRPCMessage) {
+	handleNotification := func(msg *stdiorpc.Request) {
 		var params map[string]any
 		_ = json.Unmarshal(msg.Params, &params)
 		switch msg.Method {
@@ -456,6 +437,11 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				if msg.Method == "item/completed" {
 					sink.OnToolCallUpdate(id, protocol.ToolCallCompleted, detail)
 				}
+			case "contextcompaction":
+				// A compaction settles when its item completes; some Codex builds report it only through thread/compacted.
+				if compact != nil && msg.Method == "item/completed" {
+					signalDone(nil)
+				}
 			case "agentmessage", "agent_message":
 				if msg.Method == "item/completed" {
 					if txt := firstString(item, "text"); txt != "" {
@@ -491,9 +477,22 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			if obs, ok := readCodexRateLimitUsage(params["rateLimits"]); ok {
 				observeUsage(sink, obs)
 			}
+		case "thread/compacted":
+			if compact != nil {
+				signalDone(nil)
+			}
 		case "thread/tokenUsage/updated":
 			u := protocol.AgentUsage{}
 			if tu, ok := params["tokenUsage"].(map[string]any); ok {
+				// The last request's total is what the thread holds in the model's context window.
+				if window, ok := tu["modelContextWindow"].(float64); ok && window > 0 {
+					u.ContextWindowMaxTokens = int(window)
+					if last, ok := tu["last"].(map[string]any); ok {
+						if v, ok := last["totalTokens"].(float64); ok {
+							u.ContextWindowUsed = int(v)
+						}
+					}
+				}
 				if last, ok := tu["last"].(map[string]any); ok {
 					if v, ok := last["inputTokens"].(float64); ok {
 						u.InputTokens = int(v)
@@ -506,7 +505,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 					}
 				}
 			}
-			if u.InputTokens > 0 || u.OutputTokens > 0 {
+			if u.InputTokens > 0 || u.OutputTokens > 0 || u.ContextWindowMaxTokens > 0 {
 				resMu.Lock()
 				result.Usage = &u
 				resMu.Unlock()
@@ -535,50 +534,20 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		}
 	}
 
-	// Background stdout JSON-RPC reader loop.
+	// Notifications are handled in order on the read goroutine; server requests wait on the user, so each replies from its own goroutine.
+	conn = stdiorpc.New(stdin, stdout, stdiorpc.Options{Name: "codex app-server", StringIDs: true, Handle: func(r *stdiorpc.Request) {
+		if r.Notif {
+			handleNotification(r)
+			return
+		}
+		go handleServerRequest(r)
+	}})
 	go func() {
-		sc := bufio.NewScanner(stdout)
-		sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
-		for sc.Scan() {
-			line := strings.TrimSpace(sc.Text())
-			if line == "" {
-				continue
-			}
-			var msg codexRPCMessage
-			if json.Unmarshal([]byte(line), &msg) != nil {
-				continue
-			}
-			// Response to one of our outgoing calls
-			if msg.Method == "" && len(msg.ID) > 0 {
-				var idStr string
-				if json.Unmarshal(msg.ID, &idStr) != nil {
-					idStr = strings.Trim(string(msg.ID), `"`)
-				}
-				pendingMu.Lock()
-				ch := pending[idStr]
-				pendingMu.Unlock()
-				if ch != nil {
-					ch <- msg
-				}
-				continue
-			}
-			// Server-to-client RPC request (needs reply)
-			if msg.Method != "" && len(msg.ID) > 0 && string(msg.ID) != "null" {
-				go handleServerRequest(msg)
-				continue
-			}
-			// Server notification
-			if msg.Method != "" {
-				handleNotification(msg)
-			}
+		<-conn.Drained()
+		if err := conn.Err(); err != nil {
+			signalDone(err)
+			return
 		}
-		// Unblock any pending RPC calls if process exited early
-		pendingMu.Lock()
-		for id, ch := range pending {
-			close(ch)
-			delete(pending, id)
-		}
-		pendingMu.Unlock()
 		signalDone(io.EOF)
 	}()
 
@@ -590,7 +559,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}); err != nil {
 		return TurnResult{}, true, err
 	}
-	_ = sendJSON(map[string]any{"jsonrpc": "2.0", "method": "initialized"})
+	_ = conn.Notify("initialized", nil)
 
 	// 2. Start or resume thread. Auto keeps default's on-request approvals in the workspace-write sandbox, so approval requests reach Kaji's auto review.
 	approvalPolicy := "on-request"
@@ -662,6 +631,10 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		threadID = tid
 		result.Persistence = &protocol.AgentPersistenceHandle{Provider: "codex", SessionID: tid}
 		resMu.Unlock()
+	}
+
+	if compact != nil {
+		return codexCompactThread(ctx, callRPC, threadID, turnDone, &result, &resMu)
 	}
 
 	// 3. Build turn input (text + localImage attachments) and start turn.
@@ -848,10 +821,9 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 
 	var result TurnResult
 	seenTools := make(map[string]bool)
-	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
+	lines := stdiorpc.NewLineReader(stdout)
+	for raw := range lines.Lines() {
+		line := strings.TrimSpace(string(raw))
 		if line == "" {
 			continue
 		}
@@ -973,6 +945,11 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 				sink.OnUsage(usage)
 			}
 		}
+	}
+	if readErr := lines.Err(); readErr != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return result, fmt.Errorf("reading codex output: %w", readErr)
 	}
 	if err := cmd.Wait(); err != nil {
 		msg := strings.TrimSpace(stderrBuf.String())

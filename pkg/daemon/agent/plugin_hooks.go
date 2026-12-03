@@ -29,8 +29,12 @@ type LifecycleHooks interface {
 	AfterCreate(snap protocol.AgentSnapshot)
 	// BeforeOpen runs each time the harness starts; reason is "create" for the first launch and "resume" after.
 	BeforeOpen(ctx context.Context, snap protocol.AgentSnapshot, reason string, env map[string]string) (OpenLaunch, error)
-	TurnStarted(snap protocol.AgentSnapshot, turnID string)
+	// BeforeTurn runs agent.turn.before for the prompt of turn turnID and returns the text to send, or the plugin that dropped the turn. A plugin that fails is skipped, so it never fails the turn.
+	BeforeTurn(ctx context.Context, snap protocol.AgentSnapshot, turnID string, prompt TurnPrompt) TurnPromptResult
+	// TurnFinished fires agent.turn.after without delaying the agent; a plugin that asks the agent to continue comes back through Manager.ContinueFromPlugin.
 	TurnFinished(snap protocol.AgentSnapshot, turnID string, outcome map[string]any)
+	// BeforePermission runs tool.permission.before for a tool request that would reach auto mode or the user; decided is false when no plugin allowed or denied it.
+	BeforePermission(ctx context.Context, snap protocol.AgentSnapshot, req protocol.AgentPermissionRequest, action PermissionAction) (verdict PermissionVerdict, decided bool)
 	Archived(snap protocol.AgentSnapshot)
 }
 
@@ -104,6 +108,8 @@ func turnOutcome(err error) map[string]any {
 	switch {
 	case err == nil:
 		return map[string]any{"kind": "completed"}
+	case errors.Is(err, errCanceledByPlugin):
+		return map[string]any{"kind": "canceled", "reason": "plugin"}
 	case errors.Is(err, context.Canceled):
 		return map[string]any{"kind": "canceled", "reason": "interrupted"}
 	default:

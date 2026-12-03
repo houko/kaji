@@ -39,8 +39,10 @@ func (s *managerSink) OnSessionInfo(info providers.SessionInfo) {
 		s.la.snap.Mode = info.ModeID
 		changed = true
 	}
-	if title := strings.TrimSpace(info.Title); title != "" && title != s.la.snap.Title {
+	// A provider's generated title replaces only a title Kaji owns, never one the user chose.
+	if title := strings.TrimSpace(info.Title); title != "" && title != s.la.snap.Title && !s.la.snap.UserTitled() {
 		s.la.snap.Title = title
+		s.la.snap.TitleSource = protocol.TitleSourceAuto
 		changed = true
 	}
 	if !changed {

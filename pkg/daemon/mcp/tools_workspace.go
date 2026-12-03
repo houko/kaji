@@ -7,10 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -463,14 +463,12 @@ func (s *Server) registerTerminalTools(c *catalog) {
 	})
 }
 
-var ansiPattern = regexp.MustCompile(`\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])`)
-
 const defaultCaptureLines = 200
 
 // captureLines slices terminal scrollback into lines. Without a range it returns the last defaultCaptureLines lines.
 func captureLines(raw string, start, end *int, scrollback, stripAnsi bool) ([]string, int) {
 	if stripAnsi {
-		raw = ansiPattern.ReplaceAllString(raw, "")
+		raw = ansi.Strip(raw)
 	}
 	raw = strings.ReplaceAll(raw, "\r\n", "\n")
 	raw = strings.ReplaceAll(raw, "\r", "\n")

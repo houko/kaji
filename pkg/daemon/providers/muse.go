@@ -66,6 +66,7 @@ func (p *MuseProvider) Capabilities() protocol.AgentCapabilityFlags {
 		SupportsMcpServers:         true,
 		SupportsReasoningStream:    true,
 		SupportsToolInvocations:    true,
+		SupportsCompaction:         true,
 	}
 }
 
@@ -247,9 +248,18 @@ type museTurn struct {
 	usage    protocol.AgentUsage
 	hasUsage bool
 	outcomes chan museTurnOutcome
+	// compactions hears compaction items that settled, and compaction records the one a requested compaction produced (see muse_compact.go).
+	compactions    chan msp.Item
+	compaction     *protocol.CompactionDetail
+	compactCommand string
 }
 
 func (p *MuseProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
+	return p.run(ctx, req, sink, false)
+}
+
+// run opens or resumes the Muse session and runs a turn on it, or with compact the session's compaction (see muse_compact.go).
+func (p *MuseProvider) run(ctx context.Context, req TurnRequest, sink EventSink, compact bool) (TurnResult, error) {
 	bin, ok := lookupBinary(p.conf.BinaryPath, "muse")
 	if !ok {
 		return TurnResult{}, errors.New("Muse Code CLI (muse) not found on PATH")
@@ -266,12 +276,13 @@ func (p *MuseProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 
 	t := &museTurn{
 		p: p, ctx: ctx, conn: conn, req: req, sink: sink,
-		mode:     museApprovalMode(req.Mode),
-		items:    make(map[string]msp.Item),
-		emitted:  make(map[string]string),
-		started:  make(map[string]bool),
-		asked:    make(map[string]bool),
-		outcomes: make(chan museTurnOutcome, 16),
+		mode:        museApprovalMode(req.Mode),
+		items:       make(map[string]msp.Item),
+		emitted:     make(map[string]string),
+		started:     make(map[string]bool),
+		asked:       make(map[string]bool),
+		outcomes:    make(chan museTurnOutcome, 16),
+		compactions: make(chan msp.Item, 4),
 	}
 	sess, resumed, err := t.open()
 	if err != nil {
@@ -297,13 +308,16 @@ func (p *MuseProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	}
 	t.restorePending(sess)
 
-	prompt := strings.TrimSpace(req.Prompt)
-	if prompt == "/compact" {
-		if err := conn.Command(ctx, "session/compact", map[string]any{"sessionId": t.nativeID}, nil); err != nil {
-			return result, museActionableError(err)
+	if compact {
+		err := t.compact()
+		t.mu.Lock()
+		if t.hasUsage {
+			u := t.usage
+			result.Usage = &u
 		}
-		sink.OnNotice("info", "Muse compacted the conversation context.")
-		return result, nil
+		result.Compaction = t.compaction
+		t.mu.Unlock()
+		return result, err
 	}
 
 	turnID, err := t.startTurn(req.Prompt, req.Attachments, !resumed, "queue")
@@ -695,8 +709,14 @@ func (t *museTurn) emit(it msp.Item, patch string) {
 		first := !t.started[it.ItemID]
 		t.started[it.ItemID] = true
 		t.mu.Unlock()
-		if first && it.Status == "inProgress" {
+		if first && it.Status == "inProgress" && !t.compactRequested() {
 			t.sink.OnNotice("info", "Muse: compacting context…")
+		}
+		if museCompactionSettled(it) {
+			select {
+			case t.compactions <- it:
+			default:
+			}
 		}
 		return
 	}

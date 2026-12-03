@@ -109,7 +109,11 @@ func Bootstrap(ctx context.Context, opts BootstrapOptions, onEvent func(Bootstra
 	if plan.UpToDate {
 		return probe, finishBootstrap(ctx, t, opts.Version, onEvent)
 	}
-	args, err := t.sshArgs(installCommand(installArgs(plan, opts, t.DaemonPort)))
+	command, err := installCommand(installArgs(plan, opts, t.DaemonPort))
+	if err != nil {
+		return probe, err
+	}
+	args, err := t.sshArgs(command)
 	if err != nil {
 		return probe, err
 	}

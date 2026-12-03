@@ -35,6 +35,9 @@ func (f *fakeOps) CreateWorkspace(ctx context.Context, req protocol.CreateWorksp
 func (f *fakeOps) RenameWorkspace(id, title string) (protocol.Workspace, error) {
 	return protocol.Workspace{ID: id, Title: title}, nil
 }
+func (f *fakeOps) RegenerateWorkspaceTitle(ctx context.Context, id string, force bool) (protocol.Workspace, error) {
+	return protocol.Workspace{ID: id, Title: "Generated title", TitleSource: protocol.TitleSourceAuto}, nil
+}
 func (f *fakeOps) ArchiveWorkspace(ctx context.Context, id string, removeWorktree bool) (protocol.Workspace, error) {
 	return protocol.Workspace{ID: id, Archived: true}, nil
 }
