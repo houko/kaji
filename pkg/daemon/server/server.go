@@ -253,6 +253,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.agents = am
 	am.SetHandoffTokenBudget(func() int { return d.cfgMgr.Config().EffectiveHandoffTokenBudget() })
 	am.SetTurnStallMinutes(func() int { return cfgMgr.Config().TurnStallMinutes })
+	am.SetLimitConfig(cfgMgr.Config)
 	d.initPluginRuntime()
 	d.wireLiveUsage()
 	d.wireAutoReview()

@@ -20,6 +20,13 @@ func (c *Client) SetAgentUsageLimit(ctx context.Context, req protocol.AgentUsage
 	return out.Agent, err
 }
 
+// SetAgentLimits changes an agent's own turn limits, cost cap or budget, or continues it once past the limit it stopped at.
+func (c *Client) SetAgentLimits(ctx context.Context, req protocol.AgentLimitsSetRequest) (protocol.AgentSnapshot, error) {
+	var out protocol.AgentLimitsSetResponse
+	err := c.Call(ctx, protocol.MsgAgentLimitsSetReq, req, &out)
+	return out.Agent, err
+}
+
 // CreateSideChat starts a side chat beside an agent, sending its first question when one is given.
 func (c *Client) CreateSideChat(ctx context.Context, req protocol.SideChatCreateRequest) (protocol.AgentSnapshot, error) {
 	var out protocol.SideChatCreateResponse
