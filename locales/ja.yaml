@@ -1770,6 +1770,8 @@ schedulesPresetCustomCron:
   message: "カスタム cron"
 schedulesPresetInterval:
   message: "一定間隔"
+schedulesPresetEventOnly:
+  message: "イベント時のみ"
 schedulesInterval:
   message: "間隔"
 schedulesTimezone:
@@ -1814,6 +1816,54 @@ schedulesSilent:
   message: "サイレント実行"
 schedulesSilentDetail:
   message: "エージェントが求めたときだけ通知"
+schedulesWebhook:
+  message: "Webhook"
+schedulesWebhookOff:
+  message: "オフ"
+schedulesWebhookEvents:
+  message: "イベント"
+schedulesWebhookMaxRuns:
+  message: "Webhook 実行上限"
+schedulesWebhookMaxRunsDetail:
+  message: "達するとスケジュールを一時停止"
+schedulesWebhookURL:
+  message: "URL"
+schedulesWebhookSaveFirst:
+  message: "スケジュールの保存後に表示されます"
+schedulesWebhookLocalOnly:
+  message: "ローカルのみ。外部から送るにはデーモンのトンネルを開いてください"
+schedulesWebhookSecret:
+  message: "シークレット"
+schedulesWebhookReveal:
+  message: "一度だけ表示"
+schedulesWebhookRotate:
+  message: "再生成"
+schedulesWebhookSecretOnce:
+  message: "今すぐコピーしてください。再表示されません"
+schedulesWebhookSecretShown:
+  message: "表示済み。再生成すると置き換わります"
+schedulesWebhookCopied:
+  message: "コピーしました"
+schedulesPRTrigger:
+  message: "プルリクエスト"
+schedulesPRChange:
+  message: "実行する条件"
+schedulesPRChangeAny:
+  message: "変更があったとき"
+schedulesPRChangeMerged:
+  message: "マージされたとき"
+schedulesPRChangeReview:
+  message: "レビューやコメントがあったとき"
+schedulesPRChangeCI:
+  message: "新しい CI 結果が出たとき"
+schedulesTriggerRequired:
+  message: "イベントで実行するには Webhook かプルリクエストを選んでください"
+schedulesOnEvents:
+  message: "イベント"
+schedulesTriggerWebhook:
+  message: "Webhook: {sender}"
+schedulesTriggerPR:
+  message: "PR: {pr}"
 schedulesStatusCompleted:
   message: "完了"
 schedulesStatusPaused:

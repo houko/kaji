@@ -61,6 +61,7 @@ type scheduleForm struct {
 	silent        *core.Signal[bool]
 	// silentTouched stops a new schedule's Silent switch from following its pre-run command once the user set it.
 	silentTouched *core.Signal[bool]
+	triggerForm
 }
 
 func newScheduleForm(cx *core.Scope) *scheduleForm {
@@ -86,6 +87,7 @@ func newScheduleForm(cx *core.Scope) *scheduleForm {
 		preRunTimeout: core.NewSignal(cx, ""),
 		silent:        core.NewSignal(cx, false),
 		silentTouched: core.NewSignal(cx, false),
+		triggerForm:   newTriggerForm(cx),
 	}
 }
 
@@ -110,6 +112,7 @@ func (f *scheduleForm) reset(defaultProvider string) {
 	f.preRunTimeout.Set("")
 	f.silent.Set(false)
 	f.silentTouched.Set(false)
+	f.resetTriggers()
 }
 
 // setPreRun edits the pre-run command; a new schedule with a command is a check, so it turns silent until the user sets the switch.
@@ -132,6 +135,8 @@ func (f *scheduleForm) load(sc protocol.Schedule) {
 	f.timezone.Set(sc.Timezone)
 	f.cron.Set(sc.Cron)
 	switch {
+	case sc.EventOnly():
+		f.preset.Set(presetEventOnly)
 	case sc.EveryMs > 0:
 		f.preset.Set(presetInterval)
 		f.interval.Set(protocol.FormatEveryDuration(sc.Every()))
@@ -171,10 +176,11 @@ func (f *scheduleForm) load(sc protocol.Schedule) {
 	}
 	f.silent.Set(sc.Silent)
 	f.silentTouched.Set(true)
+	f.loadTriggers(sc)
 }
 
 // apply writes the form onto base (the edited schedule, or a new one) and validates what the daemon would otherwise reject late.
-func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, preRunTimeoutLabel, agentRequired string) (protocol.Schedule, error) {
+func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, preRunTimeoutLabel, agentRequired, webhookMaxRunsLabel string, triggerRequired error) (protocol.Schedule, error) {
 	sc := base
 	sc.Name = strings.TrimSpace(f.name.GetUntracked())
 	sc.Prompt = strings.TrimSpace(f.prompt.GetUntracked())
@@ -188,6 +194,8 @@ func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, preRunTimeout
 	case presetCustomCron:
 		sc.EveryMs, sc.Cron = 0, strings.TrimSpace(f.cron.GetUntracked())
 		sc.Timezone = strings.TrimSpace(f.timezone.GetUntracked())
+	case presetEventOnly:
+		sc.EveryMs, sc.Cron, sc.Timezone = 0, "", ""
 	default:
 		sc.EveryMs = 0
 		for _, p := range cadencePresets {
@@ -235,6 +243,12 @@ func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, preRunTimeout
 		}
 	}
 	sc.Silent = f.silent.GetUntracked()
+	if err := f.applyTriggers(&sc, webhookMaxRunsLabel); err != nil {
+		return sc, err
+	}
+	if sc.EventOnly() && !sc.HasTrigger() {
+		return sc, triggerRequired
+	}
 	return sc, nil
 }
 
@@ -272,6 +286,7 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	openEdit := func(sc protocol.Schedule) {
 		form.load(sc)
+		form.loadEndpoint(app, sc)
 		showForm.Set(true)
 	}
 
@@ -292,7 +307,7 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 			base.Cwd = ws.Cwd
 			base.WorkspaceID = ws.ID
 		}
-		sc, err := form.apply(base, locales.SchedulesMaxRuns(cx), locales.SchedulesPreRunTimeout(cx), locales.SchedulesAgentRequired(cx))
+		sc, err := form.apply(base, locales.SchedulesMaxRuns(cx), locales.SchedulesPreRunTimeout(cx), locales.SchedulesAgentRequired(cx), locales.SchedulesWebhookMaxRuns(cx), errNoTrigger(cx))
 		if err != nil {
 			app.NotifyError(err.Error())
 			return
@@ -304,16 +319,22 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
+			var saved protocol.Schedule
 			if editingID != "" {
-				_, err = cl.UpdateSchedule(ctx, sc)
+				saved, err = cl.UpdateSchedule(ctx, sc)
 			} else {
-				_, err = cl.CreateSchedule(ctx, sc)
+				saved, err = cl.CreateSchedule(ctx, sc)
 			}
 			if err != nil {
 				app.Scope.Post(func() { app.NotifyError(err.Error()) })
 				return
 			}
 			app.Scope.Post(func() {
+				if editingID == "" && saved.Webhook != nil {
+					// A new webhook's address and one-time secret only exist now, so the dialog stays open on the saved schedule to show them.
+					openEdit(saved)
+					return
+				}
 				showForm.Set(false)
 				form.reset(defaultScheduleProvider(app))
 			})
@@ -321,6 +342,7 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 		}()
 	}
 
+	triggerRows := form.triggerRows(app)
 	selectedProvider := func() protocol.ProviderSnapshotEntry {
 		p, _ := scheduleProvider(app, form.provider.Get())
 		return p
@@ -395,6 +417,7 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 							out = append(out,
 								ui.Option[string]{Value: presetCustomCron, LabelFunc: func() string { return locales.SchedulesPresetCustomCron(cx) }},
 								ui.Option[string]{Value: presetInterval, LabelFunc: func() string { return locales.SchedulesPresetInterval(cx) }},
+								ui.Option[string]{Value: presetEventOnly, LabelFunc: func() string { return locales.SchedulesPresetEventOnly(cx) }},
 							)
 							return out
 						},
@@ -579,6 +602,9 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 				}
 			},
 		}
+		for k, row := range triggerRows {
+			rowNodes[k] = row
+		}
 		// Rows go through a keyed core.Each so FormSection gives each visible row its own hairline: a core.Show child that renders nothing would still get one. See https://github.com/nsgo-dev/nsgo/issues/2975.
 		visibleRows := func() []string {
 			keys := []string{"name", "target"}
@@ -591,9 +617,11 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 				keys = append(keys, "cron", "timezone")
 			case presetInterval:
 				keys = append(keys, "interval")
+			case presetEventOnly:
 			default:
 				keys = append(keys, "timezone")
 			}
+			keys = append(keys, form.triggerRowKeys(form.editingID.Get() != "")...)
 			if isNewAgent() {
 				keys = append(keys, "provider")
 				if len(selectedProvider().Models) > 0 {
@@ -709,11 +737,16 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 																			return ui.FormRow{
 																				Title: rItem().StartedAt.Local().Format("2006-01-02 15:04:05"),
 																				DetailFunc: func() string {
+																					r := rItem()
 																					// A skip's summary is the first line its pre-run check printed.
-																					if r := rItem(); r.Status == protocol.ScheduleRunSkipped {
-																						return r.Summary
+																					detail := r.Error
+																					if r.Status == protocol.ScheduleRunSkipped {
+																						detail = r.Summary
 																					}
-																					return rItem().Error
+																					if r.Trigger != nil {
+																						return strings.TrimSuffix(r.Trigger.Label()+" · "+detail, " · ")
+																					}
+																					return detail
 																				},
 																				Control: ui.Badge{
 																					TextFunc: func() string {
@@ -791,6 +824,7 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 		if sc.NextRunAt != nil && !sc.Paused && !sc.Completed {
 			parts = append(parts, locales.SchedulesNextRunAt(cx, sc.NextRunAt.Local().Format("01-02 15:04")))
 		}
+		parts = append(parts, scheduleTriggerMeta(cx, sc)...)
 		return strings.Join(parts, " · ")
 	}
 	return core.View{
@@ -976,8 +1010,11 @@ func scheduleRunBadge(cx *core.Scope, r protocol.ScheduleRun) (string, ui.BadgeV
 	return locales.SchedulesStatusCompleted(cx), ui.BadgeSuccess
 }
 
-// scheduleCadenceLabel localizes interval cadences; cron cadences show the expression and its time zone.
+// scheduleCadenceLabel localizes interval and event-only cadences; cron cadences show the expression and its time zone.
 func scheduleCadenceLabel(cx *core.Scope, sc protocol.Schedule) string {
+	if sc.EventOnly() {
+		return locales.SchedulesOnEvents(cx)
+	}
 	if sc.EveryMs > 0 {
 		return locales.SchedulesEveryInterval(cx, protocol.FormatEveryDuration(sc.Every()))
 	}

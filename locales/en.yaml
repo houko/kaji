@@ -1785,6 +1785,8 @@ schedulesPresetCustomCron:
   message: "Custom cron"
 schedulesPresetInterval:
   message: "Fixed interval"
+schedulesPresetEventOnly:
+  message: "Only on events"
 schedulesInterval:
   message: "Interval"
 schedulesTimezone:
@@ -1829,6 +1831,54 @@ schedulesSilent:
   message: "Silent runs"
 schedulesSilentDetail:
   message: "Notify only when the agent asks for you"
+schedulesWebhook:
+  message: "Webhook"
+schedulesWebhookOff:
+  message: "Off"
+schedulesWebhookEvents:
+  message: "Events"
+schedulesWebhookMaxRuns:
+  message: "Webhook run limit"
+schedulesWebhookMaxRunsDetail:
+  message: "Pauses the schedule once reached"
+schedulesWebhookURL:
+  message: "URL"
+schedulesWebhookSaveFirst:
+  message: "Appears once the schedule is saved"
+schedulesWebhookLocalOnly:
+  message: "Local only; open a daemon tunnel for outside senders"
+schedulesWebhookSecret:
+  message: "Secret"
+schedulesWebhookReveal:
+  message: "Show once"
+schedulesWebhookRotate:
+  message: "Rotate"
+schedulesWebhookSecretOnce:
+  message: "Copy it now; it is not shown again"
+schedulesWebhookSecretShown:
+  message: "Already shown; rotating replaces it"
+schedulesWebhookCopied:
+  message: "Copied"
+schedulesPRTrigger:
+  message: "Pull request"
+schedulesPRChange:
+  message: "Run when it"
+schedulesPRChangeAny:
+  message: "Changes"
+schedulesPRChangeMerged:
+  message: "Is merged"
+schedulesPRChangeReview:
+  message: "Gets reviews or comments"
+schedulesPRChangeCI:
+  message: "Has new CI results"
+schedulesTriggerRequired:
+  message: "Choose a webhook or a pull request to run on events"
+schedulesOnEvents:
+  message: "On events"
+schedulesTriggerWebhook:
+  message: "Webhook: {sender}"
+schedulesTriggerPR:
+  message: "PR: {pr}"
 schedulesStatusCompleted:
   message: "Completed"
 schedulesStatusPaused:
