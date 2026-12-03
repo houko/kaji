@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -154,16 +155,16 @@ func diffEmptyState(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// orderDiffFiles lists files in the order the file tree shows them, keeping a path's staged and unstaged entries together.
-func orderDiffFiles(files []protocol.CheckoutDiffFile) []protocol.CheckoutDiffFile {
+// orderDiffFiles lists files in the order the stack shows them (state.OrderedPaths): the paths of order first, then the file tree's order, generated files last, keeping a path's staged and unstaged entries together.
+func orderDiffFiles(files []protocol.CheckoutDiffFile, order []string) []protocol.CheckoutDiffFile {
 	byPath := make(map[string][]protocol.CheckoutDiffFile, len(files))
 	for _, f := range files {
 		p := strings.Trim(f.Path, "/")
 		byPath[p] = append(byPath[p], f)
 	}
 	out := make([]protocol.CheckoutDiffFile, 0, len(files))
-	for _, p := range state.DiffTreeFiles(state.BuildDiffTree(files)) {
-		out = append(out, byPath[p]...)
+	for _, p := range state.OrderedPaths(files, order) {
+		out = append(out, byPath[strings.Trim(p, "/")]...)
 	}
 	return out
 }
@@ -205,11 +206,36 @@ func diffCounts(cx *core.Scope, additions, deletions func() int) core.Node {
 	}
 }
 
-// diffFilesView shows the changed files as a folder tree beside their diffs stacked one under another (t3code DiffFileTree and DiffPanel): choosing a file in the tree scrolls to its diff, and each diff collapses on its own.
-func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.CheckoutDiffFile, runGitOp gitOp, notes diffNoteHooks) core.Node {
+// diffFilesView shows the changed files as a folder tree beside their diffs stacked one under another (t3code DiffFileTree and DiffPanel): choosing a file in the tree scrolls to its diff, and each diff collapses on its own. Generated files come last, greyed in the tree and closed under one "N generated files" row in the stack.
+func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.CheckoutDiffFile, runGitOp gitOp, notes diffNoteHooks, hooks diffStackHooks) core.Node {
 	colors := ui.ColorsOf(cx)
 	paneWidth := core.NewSignal(cx, core.Points(0))
 	refs := map[string]*core.Ref{}
+	generatedOpen := core.NewSignal(cx, false)
+	authored := core.NewMemoFunc(cx, func() []protocol.CheckoutDiffFile {
+		return slices.DeleteFunc(slices.Clone(files()), func(f protocol.CheckoutDiffFile) bool { return f.Generated })
+	}, nil)
+	generated := core.NewMemoFunc(cx, func() []protocol.CheckoutDiffFile {
+		return slices.DeleteFunc(slices.Clone(files()), func(f protocol.CheckoutDiffFile) bool { return !f.Generated })
+	}, nil)
+	revealNow := func(p string) bool {
+		r := refs[p]
+		if r != nil {
+			r.Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart, Animated: true})
+		}
+		return r != nil
+	}
+	// reveal scrolls to a file's diff, first opening the generated files when it is one of them: its section mounts with the next commit, so the reveal waits for it.
+	reveal := func(p string) {
+		app.SelectedDiffPath.Set(p)
+		if revealNow(p) {
+			return
+		}
+		if slices.ContainsFunc(generated.GetUntracked(), func(f protocol.CheckoutDiffFile) bool { return f.Path == p }) {
+			generatedOpen.Set(true)
+			app.Scope.Post(func() { revealNow(p) })
+		}
+	}
 
 	nodes := core.NewMemoFunc(cx, func() []*state.DiffTreeNode { return state.BuildDiffTree(files()) }, nil)
 	byKey := core.NewMemoFunc(cx, func() map[string]*state.DiffTreeNode {
@@ -234,10 +260,8 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		}
 		cx.Untrack(func() {
 			notes.reveal.Set("")
-			app.SelectedDiffPath.Set(p)
-			if r := refs[p]; r != nil {
-				r.Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart, Animated: true})
-			}
+			hooks.started.Set(true)
+			reveal(p)
 		})
 	})
 	cx.Effect(func() {
@@ -247,10 +271,8 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 			return
 		}
 		cx.Untrack(func() {
-			app.SelectedDiffPath.Set(p)
-			if r := refs[p]; r != nil {
-				r.Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart, Animated: true})
-			}
+			hooks.started.Set(true)
+			reveal(p)
 		})
 	})
 	keysOf := func(ns []*state.DiffTreeNode) []any {
@@ -316,8 +338,13 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 						return lucide.File()
 					}, 13, colors.Muted),
 					core.Text{ContentFunc: func() string { return cur().Name }, MaxLines: 1,
-						Style:     core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-						StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
+						Style: core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+						StyleFunc: func() core.Style {
+							if cur().Generated {
+								return core.Style{Color: colors.Muted()}
+							}
+							return core.Style{Color: colors.Text()}
+						}},
 					diffCounts(cx, func() int { return cur().Additions }, func() int { return cur().Deletions }),
 					core.Show{
 						When: func() bool { return !cur().Dir },
@@ -333,26 +360,48 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		Style: core.Style{FlexGrow: 1},
 	}
 
+	section := func(cx *core.Scope, item func() protocol.CheckoutDiffFile, _ func() int) core.Node {
+		ref := &core.Ref{}
+		path := item().Path
+		if refs[path] == nil {
+			refs[path] = ref
+		}
+		cx.Cleanup(func() {
+			if refs[path] == ref {
+				delete(refs, path)
+			}
+		})
+		return core.View{Ref: ref, Children: []core.Node{diffFileSection(cx, app, item, runGitOp, notes, hooks)}}
+	}
+	sectionKey := func(f protocol.CheckoutDiffFile) string { return fmt.Sprintf("%v:%s", f.Staged, f.Path) }
 	stack := core.Scroll{
 		TestID: "diff-file-stack",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		// Scrolling the stack starts reading it, after which a first ranking no longer reorders it on its own.
+		OnScroll: func(e core.ScrollEvent) {
+			if e.Offset.Y > 0 && !hooks.started.GetUntracked() {
+				hooks.started.Set(true)
+			}
+		},
 		Children: []core.Node{
 			core.View{
+				Ref: hooks.top,
 				Children: []core.Node{
-					core.Each(files, func(f protocol.CheckoutDiffFile) string { return fmt.Sprintf("%v:%s", f.Staged, f.Path) },
-						func(cx *core.Scope, item func() protocol.CheckoutDiffFile, _ func() int) core.Node {
-							ref := &core.Ref{}
-							path := item().Path
-							if refs[path] == nil {
-								refs[path] = ref
-							}
-							cx.Cleanup(func() {
-								if refs[path] == ref {
-									delete(refs, path)
-								}
-							})
-							return core.View{Ref: ref, Children: []core.Node{diffFileSection(cx, app, item, runGitOp, notes)}}
-						}),
+					core.Each(authored.Get, sectionKey, section),
+					core.Show{
+						When: func() bool { return len(generated.Get()) > 0 },
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{Children: []core.Node{
+								diffGeneratedGroupHeader(cx, func() int { return len(generated.Get()) }, generatedOpen),
+								core.Show{
+									When: generatedOpen.Get,
+									Then: func(cx *core.Scope) core.Node {
+										return core.View{Children: []core.Node{core.Each(generated.Get, sectionKey, section)}}
+									},
+								},
+							}}
+						},
+					},
 				},
 			},
 		},
@@ -380,7 +429,7 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 }
 
 // diffFileSection is one file of the stacked diffs: a header with its path, counts and actions, and its diff unless collapsed.
-func diffFileSection(cx *core.Scope, app *state.AppState, file func() protocol.CheckoutDiffFile, runGitOp gitOp, notes diffNoteHooks) core.Node {
+func diffFileSection(cx *core.Scope, app *state.AppState, file func() protocol.CheckoutDiffFile, runGitOp gitOp, notes diffNoteHooks, hooks diffStackHooks) core.Node {
 	colors := ui.ColorsOf(cx)
 	wsID := func() string {
 		if ws := app.SelectedWorkspace(); ws != nil {
@@ -454,9 +503,14 @@ func diffFileSection(cx *core.Scope, app *state.AppState, file func() protocol.C
 									}
 									return f.Path
 								},
-								MaxLines:  1,
-								Style:     core.Style{FontFamily: ui.Mono, FontSize: 12, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-								StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
+								MaxLines: 1,
+								Style:    core.Style{FontFamily: ui.Mono, FontSize: 12, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+								StyleFunc: func() core.Style {
+									if file().Generated {
+										return core.Style{Color: colors.Muted()}
+									}
+									return core.Style{Color: colors.Text()}
+								},
 							},
 							diffCounts(cx, func() int { return file().Additions }, func() int { return file().Deletions }),
 							core.Show{
@@ -512,14 +566,14 @@ func diffFileSection(cx *core.Scope, app *state.AppState, file func() protocol.C
 			},
 			core.Show{
 				When: func() bool { return !collapsed() },
-				Then: func(cx *core.Scope) core.Node { return diffFileBody(cx, app, file, notes) },
+				Then: func(cx *core.Scope) core.Node { return diffFileBody(cx, app, file, notes, hooks) },
 			},
 		},
 	}
 }
 
 // diffFileBody is one stacked file's diff, with its inline review annotations. A uidiff.View has no height of its own: its rows scroll in an absolutely positioned core.Scroll (nsgo base/diff/view.go:453-455), so the body starts at an estimated height, takes the content height the view reports through OnScroll, and the pane's scroll view scrolls the whole stack (https://github.com/nsgo-dev/nsgo/issues/3021). Each file gets its own view rather than one multi-file Patch view because a diff Annotation names no file, so one view could not hold per-file review comments (https://github.com/nsgo-dev/nsgo/issues/3022).
-func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.CheckoutDiffFile, notes diffNoteHooks) core.Node {
+func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.CheckoutDiffFile, notes diffNoteHooks, hooks diffStackHooks) core.Node {
 	height := core.NewSignal(cx, core.Points(160))
 	sized := core.Style{Width: core.Pct(100)}
 	styleFunc := func() core.Style { return core.Style{Height: core.Pt(height.Get())} }
@@ -541,9 +595,9 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 	}
 	return core.View{
 		Children: []core.Node{
-			diffFileNotice(cx, fileFn),
+			diffFileNotice(cx, fileFn, hooks),
 			core.Show{
-				When: func() bool { f := file(); return !f.Binary && !f.TooLarge },
+				When: func() bool { f := file(); return !f.Binary && !f.TooLarge && !f.Deferred },
 				Then: func(cx *core.Scope) core.Node {
 					return core.Show{
 						When: func() bool { return app.DiffIgnoreWhitespace.Get() && file().Patch != "" },

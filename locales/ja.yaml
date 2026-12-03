@@ -1814,6 +1814,20 @@ diffSharedWorktree:
   message: "共有ワークツリー: このターン中に他のエージェントもここで実行されたため、その変更も含まれます"
 diffHideTests:
   message: テストを隠す
+diffFileOrder:
+  message: ファイルの順序
+diffOrderTree:
+  message: "順序: ツリー"
+diffOrderImportance:
+  message: "順序: 重要度"
+diffApplyFileOrder:
+  message: 更新されたファイル順を適用
+diffGeneratedFiles:
+  message: "{count, plural, other {生成ファイル # 件}}"
+diffGeneratedDeferred:
+  message: 大きな生成ファイルの変更は読み込まれていません
+diffLoadDiff:
+  message: 差分を読み込む
 diffOnlyTests:
   message: 変更されたのはテストファイルのみです
 diffChangedFiles:

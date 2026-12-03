@@ -133,6 +133,7 @@ var Parameters = map[string][]string{
 	"GitCommitFiles":                 {"count"},
 	"DiffTurnOption":                 {"number", "prompt"},
 	"DiffTurnStat":                   {"additions", "deletions", "files"},
+	"DiffGeneratedFiles":             {"count"},
 	"GitPRQueueForAgent":             {"count"},
 	"GitPRQueued":                    {"count"},
 	"GitPRReviewPosted":              {"count"},
@@ -326,6 +327,7 @@ type Translation struct {
 	GitCommitFiles                 func(count int) string
 	DiffTurnOption                 func(number string, prompt string) string
 	DiffTurnStat                   func(additions string, deletions string, files int) string
+	DiffGeneratedFiles             func(count int) string
 	GitPRQueueForAgent             func(count int) string
 	GitPRQueued                    func(count int) string
 	GitPRReviewPosted              func(count int) string
@@ -1247,6 +1249,12 @@ const (
 	textDiffCheckpointMissing
 	textDiffSharedWorktree
 	textDiffHideTests
+	textDiffFileOrder
+	textDiffOrderTree
+	textDiffOrderImportance
+	textDiffApplyFileOrder
+	textDiffGeneratedDeferred
+	textDiffLoadDiff
 	textDiffOnlyTests
 	textDiffChangedFiles
 	textDiffCopyPath
@@ -2557,6 +2565,12 @@ var keyOfText = [numTexts]string{
 	"diffCheckpointMissing",
 	"diffSharedWorktree",
 	"diffHideTests",
+	"diffFileOrder",
+	"diffOrderTree",
+	"diffOrderImportance",
+	"diffApplyFileOrder",
+	"diffGeneratedDeferred",
+	"diffLoadDiff",
 	"diffOnlyTests",
 	"diffChangedFiles",
 	"diffCopyPath",
@@ -3865,6 +3879,12 @@ var textsEn = i18n.NewTexts(""+
 	"This turn's checkpoint is no longer in the repository"+
 	"Shared worktree: other agents ran here during this turn, so their edits are included"+
 	"Hide tests"+
+	"File order"+
+	"Order: tree"+
+	"Order: importance"+
+	"Apply updated file order"+
+	"Large generated change not loaded"+
+	"Load diff"+
 	"Only test files changed"+
 	"Changed files"+
 	"Copy path"+
@@ -5170,6 +5190,12 @@ var textsEn = i18n.NewTexts(""+
 		53,
 		84,
 		10,
+		10,
+		11,
+		17,
+		24,
+		33,
+		9,
 		23,
 		13,
 		9,
@@ -6478,6 +6504,12 @@ var textsJa = i18n.NewTexts(""+
 	"このターンのチェックポイントはリポジトリにもうありません"+
 	"共有ワークツリー: このターン中に他のエージェントもここで実行されたため、その変更も含まれます"+
 	"テストを隠す"+
+	"ファイルの順序"+
+	"順序: ツリー"+
+	"順序: 重要度"+
+	"更新されたファイル順を適用"+
+	"大きな生成ファイルの変更は読み込まれていません"+
+	"差分を読み込む"+
 	"変更されたのはテストファイルのみです"+
 	"変更されたファイル"+
 	"パスをコピー"+
@@ -7783,6 +7815,12 @@ var textsJa = i18n.NewTexts(""+
 		84,
 		137,
 		18,
+		21,
+		17,
+		17,
+		39,
+		69,
+		21,
 		54,
 		27,
 		18,
@@ -9091,6 +9129,12 @@ var textsZhHans = i18n.NewTexts(""+
 	"该轮次的检查点已不在仓库中"+
 	"共享工作树：本轮期间其他代理也在此运行，其改动也包含在内"+
 	"隐藏测试"+
+	"文件顺序"+
+	"顺序：目录树"+
+	"顺序：重要性"+
+	"应用更新后的文件顺序"+
+	"较大的生成文件改动未加载"+
+	"加载差异"+
 	"只有测试文件有改动"+
 	"已更改的文件"+
 	"复制路径"+
@@ -10396,6 +10440,12 @@ var textsZhHans = i18n.NewTexts(""+
 		39,
 		84,
 		12,
+		12,
+		18,
+		18,
+		30,
+		36,
+		12,
 		27,
 		18,
 		12,
@@ -11205,6 +11255,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.DiffTurnStat != nil {
 		s.DiffTurnStat = t.DiffTurnStat
+	}
+	if t.DiffGeneratedFiles != nil {
+		s.DiffGeneratedFiles = t.DiffGeneratedFiles
 	}
 	if t.GitPRQueueForAgent != nil {
 		s.GitPRQueueForAgent = t.GitPRQueueForAgent
@@ -20097,6 +20150,94 @@ func DiffHideTests(cx *core.Scope) string { return For(cx).DiffHideTests() }
 
 // DiffHideTests is the package's DiffHideTests in the language of msgs.
 func (msgs Messages) DiffHideTests() string { return msgs.text(textDiffHideTests) }
+
+// DiffFileOrder says "File order"
+// in the language the app shows under cx.
+func DiffFileOrder(cx *core.Scope) string { return For(cx).DiffFileOrder() }
+
+// DiffFileOrder is the package's DiffFileOrder in the language of msgs.
+func (msgs Messages) DiffFileOrder() string { return msgs.text(textDiffFileOrder) }
+
+// DiffOrderTree says "Order: tree"
+// in the language the app shows under cx.
+func DiffOrderTree(cx *core.Scope) string { return For(cx).DiffOrderTree() }
+
+// DiffOrderTree is the package's DiffOrderTree in the language of msgs.
+func (msgs Messages) DiffOrderTree() string { return msgs.text(textDiffOrderTree) }
+
+// DiffOrderImportance says "Order: importance"
+// in the language the app shows under cx.
+func DiffOrderImportance(cx *core.Scope) string { return For(cx).DiffOrderImportance() }
+
+// DiffOrderImportance is the package's DiffOrderImportance in the language of msgs.
+func (msgs Messages) DiffOrderImportance() string { return msgs.text(textDiffOrderImportance) }
+
+// DiffApplyFileOrder says "Apply updated file order"
+// in the language the app shows under cx.
+func DiffApplyFileOrder(cx *core.Scope) string { return For(cx).DiffApplyFileOrder() }
+
+// DiffApplyFileOrder is the package's DiffApplyFileOrder in the language of msgs.
+func (msgs Messages) DiffApplyFileOrder() string { return msgs.text(textDiffApplyFileOrder) }
+
+// DiffGeneratedFiles says "{count, plural, one {# generated file} other {# generated files}}"
+// in the language the app shows under cx.
+func DiffGeneratedFiles(cx *core.Scope, count int) string { return For(cx).DiffGeneratedFiles(count) }
+
+// DiffGeneratedFiles is the package's DiffGeneratedFiles in the language of msgs.
+func (msgs Messages) DiffGeneratedFiles(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DiffGeneratedFiles(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DiffGeneratedFiles; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" generated file")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" generated files")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("生成ファイル ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个生成文件")
+			}
+			return b.String()
+		}
+	}
+}
+
+// DiffGeneratedDeferred says "Large generated change not loaded"
+// in the language the app shows under cx.
+func DiffGeneratedDeferred(cx *core.Scope) string { return For(cx).DiffGeneratedDeferred() }
+
+// DiffGeneratedDeferred is the package's DiffGeneratedDeferred in the language of msgs.
+func (msgs Messages) DiffGeneratedDeferred() string { return msgs.text(textDiffGeneratedDeferred) }
+
+// DiffLoadDiff says "Load diff"
+// in the language the app shows under cx.
+func DiffLoadDiff(cx *core.Scope) string { return For(cx).DiffLoadDiff() }
+
+// DiffLoadDiff is the package's DiffLoadDiff in the language of msgs.
+func (msgs Messages) DiffLoadDiff() string { return msgs.text(textDiffLoadDiff) }
 
 // DiffOnlyTests says "Only test files changed"
 // in the language the app shows under cx.

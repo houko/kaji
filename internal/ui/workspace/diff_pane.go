@@ -35,9 +35,18 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	})
 
-	// visibleFiles are the diff's files in file tree order, test files left out while Hide tests is on.
+	generatedLoads := newGeneratedLoads(cx)
+	stackHooks := diffStackHooks{
+		started: core.NewSignal(cx, false),
+		top:     &core.Ref{},
+		load:    func(f protocol.CheckoutDiffFile) { generatedLoads.load(app, f) },
+		loading: func(f protocol.CheckoutDiffFile) bool { return generatedLoads.isLoading(app, f) },
+	}
+	requestDiffRanking(cx, app, stackHooks.started)
+
+	// visibleFiles are the diff's files in the stack's order, loaded generated diffs swapped in and test files left out while Hide tests is on.
 	visibleFiles := core.NewMemoFunc(cx, func() []protocol.CheckoutDiffFile {
-		files := app.DiffFiles.Get()
+		files := generatedLoads.substitute(app, app.DiffFiles.Get())
 		if app.DiffReview.HideTests.Get() {
 			kept := make([]protocol.CheckoutDiffFile, 0, len(files))
 			for _, f := range files {
@@ -47,7 +56,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			files = kept
 		}
-		return orderDiffFiles(files)
+		return orderedDiffFiles(app, files)
 	}, nil)
 	selectedFile := core.NewMemo(cx, func() *protocol.CheckoutDiffFile {
 		files := visibleFiles.Get()
@@ -196,6 +205,8 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 								Size:    ui.SizeSmall,
 								OnPress: func() { app.DiffUnified.Update(func(v bool) bool { return !v }) },
 							},
+							diffOrderSelect(cx, app),
+							diffApplyOrderButton(cx, app, app.DiffFiles.Get, stackHooks),
 						},
 					},
 					core.View{
@@ -411,7 +422,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 
-							diffFilesView(cx, app, visibleFiles.Get, runGitOp, noteHooks),
+							diffFilesView(cx, app, visibleFiles.Get, runGitOp, noteHooks, stackHooks),
 						},
 					}
 				},

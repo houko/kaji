@@ -1814,6 +1814,20 @@ diffSharedWorktree:
   message: 共享工作树：本轮期间其他代理也在此运行，其改动也包含在内
 diffHideTests:
   message: 隐藏测试
+diffFileOrder:
+  message: 文件顺序
+diffOrderTree:
+  message: "顺序：目录树"
+diffOrderImportance:
+  message: "顺序：重要性"
+diffApplyFileOrder:
+  message: 应用更新后的文件顺序
+diffGeneratedFiles:
+  message: "{count, plural, other {# 个生成文件}}"
+diffGeneratedDeferred:
+  message: 较大的生成文件改动未加载
+diffLoadDiff:
+  message: 加载差异
 diffOnlyTests:
   message: 只有测试文件有改动
 diffChangedFiles:
