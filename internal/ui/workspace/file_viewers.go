@@ -7,7 +7,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	uieditor "github.com/nsgo-dev/nsgo/ui/editor"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
@@ -253,14 +252,7 @@ func editorSurface(cx *core.Scope, app *state.AppState) core.Node {
 		case viewBinary:
 			return notice(cx, "editor-binary-notice", lucide.FileX, func() string { return locales.EditorBinaryFile(cx) })
 		default:
-			return uieditor.Editor{
-				TestID:       "code-editor",
-				Value:        app.OpenFileContent.Get,
-				OnChange:     app.UpdateOpenFileContent,
-				LanguageFunc: app.OpenFileLang.Get,
-				Label:        app.OpenFilePath.GetUntracked(),
-				Style:        fill,
-			}
+			return sourceEditor(cx, app, fill)
 		}
 	})
 }
