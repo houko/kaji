@@ -357,6 +357,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 													},
 												},
 											},
+											mirrorChip(cx, app),
 										},
 									},
 

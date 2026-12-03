@@ -5,6 +5,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/theme"
@@ -85,7 +86,7 @@ func otherHostRow(cx *core.Scope, app *state.AppState, item func() state.HostWor
 	if key == "" {
 		key = hw.Workspace.Title
 	}
-	return base.Button{
+	row := base.Button{
 		TestID:    "host-ws-row-" + hw.HostID + "-" + hw.Workspace.ID,
 		LabelFunc: func() string { return item().Workspace.Title + ", " + item().HostName },
 		OnPress: func(core.PressEvent) {
@@ -131,5 +132,26 @@ func otherHostRow(cx *core.Scope, app *state.AppState, item func() state.HostWor
 				},
 			},
 		},
+	}
+	// A workspace of a host the local daemon is linked to can be mirrored into a checkout on this machine.
+	return core.Show{
+		When: func() bool { return app.Mirror.CanMirror(item().ServerID) },
+		Then: func(cx *core.Scope) core.Node {
+			return ui.ContextMenu{
+				Trigger: row,
+				Children: []core.Node{
+					ui.MenuItem{
+						TestID:   "host-ws-mirror-" + hw.HostID + "-" + hw.Workspace.ID,
+						TextFunc: func() string { return locales.WorkspaceMirrorAction(cx) },
+						Icon:     lucide.FolderSync,
+						OnSelect: func() {
+							w := item()
+							app.Mirror.Open(state.MirrorSource{ServerID: w.ServerID, HostName: w.HostName, Workspace: w.Workspace})
+						},
+					},
+				},
+			}
+		},
+		Else: func(cx *core.Scope) core.Node { return row },
 	}
 }
