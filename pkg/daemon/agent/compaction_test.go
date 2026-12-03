@@ -289,6 +289,31 @@ func TestOverflowAfterTheRetrySurfacesTheError(t *testing.T) {
 	}
 }
 
+func TestGoalTurnOverflowCompactsThenTheNextGoalTurnRuns(t *testing.T) {
+	p := &overflowProvider{MockProvider: fastMock()}
+	mgr := newCompactionManager(t, p)
+	ag := createAgent(t, mgr, "overflow-test", "hello")
+	waitAgent(t, mgr, ag.ID, idleAfter(0))
+	// Every goal directive repeats the objective, so every goal turn overflows: the first is compacted once, and the goal turn after the compaction surfaces the error instead of compacting again.
+	if _, err := mgr.SetGoal(protocol.AgentGoalSetRequest{AgentID: ag.ID, Objective: "a big refactor", MaxTurns: 10}); err != nil {
+		t.Fatal(err)
+	}
+	snap := waitAgent(t, mgr, ag.ID, func(s protocol.AgentSnapshot) bool { return s.Status == protocol.AgentStatusError })
+	if snap.CompactionCount != 1 || len(snap.QueuedMessages) != 0 {
+		t.Fatalf("agent = compactions %d, queue %v", snap.CompactionCount, snap.QueuedMessages)
+	}
+	prompts, compactions := p.received()
+	goalTurns := 0
+	for _, pr := range prompts {
+		if strings.HasPrefix(pr, "[Goal] Turn ") {
+			goalTurns++
+		}
+	}
+	if goalTurns != 2 || compactions != 1 || !strings.HasPrefix(prompts[len(prompts)-1], "[Goal] Turn 2.") {
+		t.Fatalf("want goal turns 1 and 2 around one compaction and no resent directive, got %q and %d compactions", prompts, compactions)
+	}
+}
+
 func TestCompactWhileRunningQueuesAheadOfPrompts(t *testing.T) {
 	mgr := newCompactionManager(t)
 	ag := createAgent(t, mgr, "demo", "first")
