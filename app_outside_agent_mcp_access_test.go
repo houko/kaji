@@ -18,7 +18,7 @@ func TestKajiOutsideAgentMCPAccess(t *testing.T) {
 
 	app.Key("mod+k")
 	app.WaitFor("id:command-center-palette", 3*time.Second)
-	app.Type("id:command-center-palette >> role:textbox", "external agent")
+	app.Type("id:command-center-palette >> role:textbox", "mcp")
 	app.Key("enter")
 	app.WaitFor("id:mcp-client-dialog", 3*time.Second)
 	app.WaitFor("id:mcp-client-preset-supervised", 3*time.Second)
