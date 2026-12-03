@@ -18,6 +18,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm/kaji/internal/chatview"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -278,6 +279,17 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 														Icon:     lucide.Archive,
 														TextFunc: func() string { return locales.AgentArchive(cx) },
 														OnSelect: func() { app.ArchiveAgent(item().ID) },
+													},
+													core.Show{
+														When: func() bool { return !selected() },
+														Then: func(cx *core.Scope) core.Node {
+															return ui.MenuItem{
+																TestID:   "agent-tab-reference-" + item().ID,
+																Icon:     lucide.AtSign,
+																TextFunc: func() string { return locales.ComposerReferenceAgent(cx) },
+																OnSelect: func() { app.AttachAgentRef(item().ID) },
+															}
+														},
 													},
 												},
 											}
@@ -752,6 +764,12 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 									return core.View{}
 								},
 							},
+							core.Show{
+								When: composerFocused.Get,
+								Then: func(cx *core.Scope) core.Node {
+									return shortcuts.ComposerBindings(app, func(id string) { runComposerAction(app, id) })
+								},
+							},
 							chat.Composer{
 								TestID:          "agent-composer",
 								OnPaste:         app.AttachPasted,
@@ -780,6 +798,9 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 															icon = lucide.GitPullRequest
 														}
 														testID = "composer-forge-attachment-" + strings.ReplaceAll(state.AttachmentKey(att), ":", "-")
+													}
+													if protocol.IsContextAttachment(att) {
+														icon, label, testID = contextAttachmentIcon(att), state.ContextAttachmentLabel(att), "composer-context-attachment-"+att.Type
 													}
 													return core.View{
 														TestID: testID,
@@ -851,6 +872,25 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 												break
 											}
 										}
+									}
+									// Other agents of this session, referenced by identity (T3 Code ThreadLinkPicker).
+									wsTitles := map[string]string{}
+									for _, w := range app.Workspaces.GetUntracked() {
+										wsTitles[w.ID] = w.Title
+									}
+									for i, a := range app.AgentRefCandidates(query) {
+										if i >= 5 {
+											break
+										}
+										out = append(out, chat.Suggestion{
+											SuggestItem: base.SuggestItem{
+												ID:     "agent:" + a.ID,
+												Label:  "@" + a.Title,
+												Detail: wsTitles[a.WorkspaceID],
+												Insert: state.AgentMention(a.ID) + " ",
+											},
+											Icon: lucide.Bot,
+										})
 									}
 									for _, f := range app.WorkspaceFiles.GetUntracked() {
 										if q == "" || strings.Contains(strings.ToLower(f.Path), q) {
@@ -937,7 +977,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 				delete(promptRefs, seq)
 			}
 		})
-		return core.View{Ref: ref, Children: []core.Node{chat.Message{
+		message := chat.Message{
 			Outgoing: true,
 			Children: []core.Node{
 				chat.Bubble{
@@ -958,6 +998,20 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 											func(a protocol.AgentAttachment) string { return state.AttachmentKey(a) + a.Name },
 											func(cx *core.Scope, aFn func() protocol.AgentAttachment, _ func() int) core.Node {
 												att := aFn()
+												if att.Type == protocol.AttachmentAgentRef {
+													return ui.Button{
+														Text:    state.ContextAttachmentLabel(att),
+														Icon:    contextAttachmentIcon(att),
+														Variant: ui.ButtonOutline,
+														Size:    ui.SizeSmall,
+														OnPress: func() {
+															app.OpenAgentDeepLink(state.AgentDeepLink{ServerID: app.ServerInfo.GetUntracked().ServerID, AgentID: att.Path})
+														},
+													}
+												}
+												if att.Type == protocol.AttachmentResponseQuote {
+													return sentQuoteChip(cx, att)
+												}
 												if protocol.IsForgeAttachment(att) {
 													icon := lucide.CircleDot
 													if att.Type == protocol.AttachmentForgeChangeRequest {
@@ -993,6 +1047,21 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 					},
 				},
 			},
+		}
+		// The message's menu copies a link that opens its prompt as a new draft (T3 Code "Copy prompt link" on sent messages).
+		return core.View{Ref: ref, TestID: "user-message", Children: []core.Node{ui.ContextMenu{
+			Trigger: message,
+			Children: []core.Node{
+				ui.MenuItem{
+					TestID:   "message-copy-prompt-link",
+					Icon:     lucide.Link,
+					TextFunc: func() string { return locales.ComposerCopyPromptLink(cx) },
+					OnSelect: func() {
+						cx.SetClipboard(app.MessagePromptLink(app.SelectedAgentID.GetUntracked(), itemFn().Item.Text))
+						app.NotifyInfo(locales.ComposerPromptLinkCopied(cx))
+					},
+				},
+			},
 		}}}
 
 	case protocol.TimelineReasoning:
@@ -1010,17 +1079,26 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 		}
 
 	case protocol.TimelineAssistantMessage:
+		selection := core.NewSignalFunc(cx, core.TextSelection{}, nil)
 		return chat.Message{
 			Children: []core.Node{
-				ui.TextView{
-					MarkdownFunc:  func() string { return itemFn().Item.Text },
-					Options:       textview.Options{Streaming: row.Item.Streaming},
-					FadeIn:        140 * time.Millisecond,
-					Selectable:    true,
-					RenderDiagram: diagram.RenderDiagram,
-					RenderMath:    formula.RenderMath,
-					OnLinkPress:   func(e textview.LinkPressEvent) { openReplyLink(cx, app, e.URL) },
-					RenderImage:   func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
+				core.View{
+					Style: core.Style{Position: core.Relative},
+					Children: []core.Node{
+						ui.TextView{
+							TestID:          "assistant-message",
+							MarkdownFunc:    func() string { return itemFn().Item.Text },
+							Options:         textview.Options{Streaming: row.Item.Streaming},
+							FadeIn:          140 * time.Millisecond,
+							Selectable:      true,
+							OnTextSelection: selection.Set,
+							RenderDiagram:   diagram.RenderDiagram,
+							RenderMath:      formula.RenderMath,
+							OnLinkPress:     func(e textview.LinkPressEvent) { openReplyLink(cx, app, e.URL) },
+							RenderImage:     func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
+						},
+						quoteSelectionButton(cx, app, itemFn, selection),
+					},
 				},
 				// Clickable file-path chips extracted from assistant response (opens directly in Editor!)
 				core.Show{
@@ -1559,6 +1637,8 @@ func composerTrailing(cx *core.Scope, app *state.AppState) core.Node {
 					return fmt.Sprintf("%d / %d (%d%%)", ag.Usage.ContextWindowUsed, ag.Usage.ContextWindowMaxTokens, pct)
 				},
 			},
+			composerStashMenu(cx, app),
+			composerSendMenu(cx, app),
 			ui.IconButton{
 				TestID: "btn-voice-overlay",
 				Icon:   lucide.AudioLines,

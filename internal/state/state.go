@@ -1149,7 +1149,10 @@ func (s *AppState) setCheckoutStatus(st protocol.CheckoutStatus) {
 }
 
 // SendPrompt sends the current composer draft (or creates a new agent if none is selected). A send that fails puts the message and its attachments back into the composer.
-func (s *AppState) SendPrompt(text string) {
+func (s *AppState) SendPrompt(text string) { s.sendComposerPrompt(text, sendForeground) }
+
+// sendComposerPrompt sends the composer's text and attachments as how says, after the client slash commands.
+func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return
@@ -1173,7 +1176,7 @@ func (s *AppState) SendPrompt(text string) {
 	attachments := append([]protocol.AgentAttachment(nil), s.PendingAttachments.GetUntracked()...)
 	s.ComposerDraft.Set("")
 	s.PendingAttachments.Set(nil)
-	s.dispatchPrompt(text, attachments, true)
+	s.dispatchComposer(text, attachments, how)
 }
 
 func (s *AppState) handleSlashCommand(text string) bool {
@@ -1333,7 +1336,7 @@ func (s *AppState) SendRawPrompt(text string) {
 	}
 	attachments := append([]protocol.AgentAttachment(nil), s.PendingAttachments.GetUntracked()...)
 	s.PendingAttachments.Set(nil)
-	s.dispatchPrompt(text, attachments, false)
+	s.dispatchPrompt(text, attachments, false, sendForeground)
 }
 
 // SteerActiveAgent sends a live mid-turn steering instruction (e.g. Codex turn/steer).

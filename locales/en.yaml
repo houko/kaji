@@ -2103,6 +2103,68 @@ queueAlreadySending:
   message: The message is already being sent
 composerAttachmentTooLarge:
   message: "{name} is larger than {limit}"
+composerStash:
+  message: Stash prompt
+composerStashFull:
+  message: "The stash already holds {limit} prompts; delete one to stash another"
+composerStashList:
+  message: Stashed prompts
+composerStashAttachments:
+  message: "{count, plural, one {# attachment} other {# attachments}}"
+composerStashDelete:
+  message: Delete stashed prompt
+composerReplaceDraftTitle:
+  message: Replace your draft?
+composerReplaceDraftDescription:
+  message: The composer already holds a draft. Replacing it discards that text.
+composerReplaceDraft:
+  message: Replace
+composerSendOptions:
+  message: Send options
+composerSendBackground:
+  message: Start in background
+composerSendAndNew:
+  message: Send and start new agent
+composerSendSteer:
+  message: Steer running turn
+composerSteerQueued:
+  message: Attachments cannot join a running turn, so the message was queued
+composerBackgroundStarted:
+  message: "Started {title} in the background"
+composerRestorePrompt:
+  message: Restore prompt
+composerPasteAsText:
+  message: Paste as text
+composerPasteAttached:
+  message: "Large paste attached as {name}"
+composerQuote:
+  message: Quote
+composerQuoteClipped:
+  message: "Quote shortened to {limit} characters"
+composerReferenceAgent:
+  message: Reference in prompt
+composerCopyPromptLink:
+  message: Copy prompt link
+composerPromptLinkCopied:
+  message: Prompt link copied
+promptLinkHiddenStripped:
+  message: "{count, plural, one {Removed # hidden character from the linked prompt} other {Removed # hidden characters from the linked prompt}}"
+promptLinkTooLong:
+  message: "This prompt is longer than {limit} characters, so it was not opened"
+promptLinkOnlyHidden:
+  message: This link's prompt holds only hidden characters
+promptLinkBadRepo:
+  message: This link names a repository Kaji cannot read
+promptLinkAddProject:
+  message: "Add {repo} to open this prompt"
+promptLinkNoWorkspace:
+  message: Open a project to use this prompt link
+promptLinkProviderFallback:
+  message: "{provider} is not available; using {fallback}"
+promptLinkModelFallback:
+  message: "Model {model} is not available; using the default"
+shortcutGroupComposer:
+  message: Composer
 chatDetailLevelTitle:
   message: Detail level
 chatDisplayLabel:

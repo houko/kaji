@@ -2088,6 +2088,68 @@ queueAlreadySending:
   message: このメッセージはすでに送信中です
 composerAttachmentTooLarge:
   message: "{name} は {limit} を超えています"
+composerStash:
+  message: プロンプトを退避
+composerStashFull:
+  message: "退避できるプロンプトは {limit} 件までです。1 件削除してから退避してください"
+composerStashList:
+  message: 退避したプロンプト
+composerStashAttachments:
+  message: "{count, plural, other {添付 # 件}}"
+composerStashDelete:
+  message: 退避したプロンプトを削除
+composerReplaceDraftTitle:
+  message: 下書きを置き換えますか？
+composerReplaceDraftDescription:
+  message: 入力欄にはすでに下書きがあります。置き換えるとその内容は破棄されます。
+composerReplaceDraft:
+  message: 置き換える
+composerSendOptions:
+  message: 送信オプション
+composerSendBackground:
+  message: バックグラウンドで開始
+composerSendAndNew:
+  message: 送信して新しいエージェントを開始
+composerSendSteer:
+  message: 実行中のターンに指示
+composerSteerQueued:
+  message: 添付は実行中のターンに加えられないため、メッセージをキューに追加しました
+composerBackgroundStarted:
+  message: "{title} をバックグラウンドで開始しました"
+composerRestorePrompt:
+  message: プロンプトを戻す
+composerPasteAsText:
+  message: テキストとして貼り付け
+composerPasteAttached:
+  message: "大きな貼り付けを {name} として添付しました"
+composerQuote:
+  message: 引用
+composerQuoteClipped:
+  message: "引用を {limit} 文字に短縮しました"
+composerReferenceAgent:
+  message: プロンプトで参照
+composerCopyPromptLink:
+  message: プロンプトリンクをコピー
+composerPromptLinkCopied:
+  message: プロンプトリンクをコピーしました
+promptLinkHiddenStripped:
+  message: "{count, plural, other {リンクのプロンプトから不可視文字を # 個削除しました}}"
+promptLinkTooLong:
+  message: "このプロンプトは {limit} 文字を超えているため開きませんでした"
+promptLinkOnlyHidden:
+  message: このリンクのプロンプトには不可視文字しか含まれていません
+promptLinkBadRepo:
+  message: このリンクのリポジトリを読み取れません
+promptLinkAddProject:
+  message: "このプロンプトを開くには {repo} を追加してください"
+promptLinkNoWorkspace:
+  message: このプロンプトリンクを使うにはプロジェクトを開いてください
+promptLinkProviderFallback:
+  message: "{provider} は利用できないため {fallback} を使用します"
+promptLinkModelFallback:
+  message: "モデル {model} は利用できないため既定のモデルを使用します"
+shortcutGroupComposer:
+  message: 入力欄
 chatDetailLevelTitle:
   message: 詳細レベル
 chatDisplayLabel:

@@ -193,6 +193,9 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 		// Agent controls for the focused agent (Paseo agent-control-contributions)
 		out = append(out, agentControlItems(cx, app)...)
 
+		// Composer stash and prompt links (T3 Code composer.stash, "Copy prompt link")
+		out = append(out, composerItems(cx, app)...)
+
 		// Workspace files
 		out = append(out, fileItems()...)
 
@@ -387,6 +390,17 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 					app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: app.SelectedAgentID.GetUntracked(), Model: p.Model, Mode: p.Mode})
 				}
 			}
+		case id == "composer:stash":
+			app.Chat.StashComposer()
+		case id == "composer:copy-prompt-link":
+			if link := app.ComposerPromptLink(); link != "" {
+				cx.SetClipboard(link)
+				app.NotifyInfo(locales.ComposerPromptLinkCopied(cx))
+			}
+		case strings.HasPrefix(id, "stash:"):
+			app.ActiveNav.Set(state.NavWorkspace)
+			app.ActivePane.Set(state.PaneChat)
+			app.Chat.RestoreStash(strings.TrimPrefix(id, "stash:"))
 		case strings.HasPrefix(id, "file:"):
 			app.ActiveNav.Set(state.NavWorkspace)
 			app.OpenFile(strings.TrimPrefix(id, "file:"))

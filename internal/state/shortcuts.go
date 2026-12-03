@@ -19,6 +19,8 @@ const (
 	ShortcutGroupWorkspace = "workspace"
 	ShortcutGroupPanes     = "panes"
 	ShortcutGroupAgent     = "agent"
+	// ShortcutGroupComposer actions are bound by the composer itself, while it has the keyboard focus.
+	ShortcutGroupComposer = "composer"
 )
 
 // ShortcutActions lists every action the app binds, in the order settings shows them.
@@ -60,6 +62,11 @@ var ShortcutActions = []ShortcutAction{
 
 	{"agent.new", "mod+o", ShortcutGroupAgent},
 	{"agent.interrupt", "escape", ShortcutGroupAgent},
+
+	{"composer.stash", "mod+shift+s", ShortcutGroupComposer},
+	{"composer.send.background", "mod+shift+enter", ShortcutGroupComposer},
+	{"composer.send.alternate", "mod+enter", ShortcutGroupComposer},
+	{"composer.paste.text", "mod+shift+v", ShortcutGroupComposer},
 }
 
 // ShortcutActionByID returns the action with id.

@@ -5,6 +5,7 @@ package agent
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/yldm/kaji/pkg/protocol"
@@ -14,6 +15,7 @@ const (
 	defaultActivityLimit  = 20
 	activityTextLimit     = 2000
 	activityToolInputSize = 400
+	activityPageRows      = 200
 )
 
 // AgentActivity is a curated plain-text summary of an agent's recent timeline.
@@ -24,10 +26,12 @@ type AgentActivity struct {
 	Content       string `json:"content"`
 	// NextSinceSeq is set by ActivityRange when the range holds more entries than the limit allowed; pass it as sinceSeq to read on.
 	NextSinceSeq int64 `json:"nextSinceSeq,omitempty"`
+	// HasMore says older entries remain; read them with a larger offset.
+	HasMore bool `json:"hasMore,omitempty"`
 }
 
-// Activity summarizes the most recent timeline entries of an agent, oldest first.
-func (m *Manager) Activity(agentID string, limit int) (AgentActivity, error) {
+// Activity summarizes an agent's timeline entries, oldest first: the limit most recent ones after skipping the offset newest, so a reader pages back through a long conversation. HasMore says older entries remain.
+func (m *Manager) Activity(agentID string, limit, offset int) (AgentActivity, error) {
 	snap, ok := m.Get(agentID)
 	if !ok {
 		return AgentActivity{}, fmt.Errorf("agent %q not found", agentID)
@@ -35,25 +39,39 @@ func (m *Manager) Activity(agentID string, limit int) (AgentActivity, error) {
 	if limit <= 0 {
 		limit = defaultActivityLimit
 	}
-	// Some rows (status, permission) produce no line, so read more rows than entries are wanted.
-	rows, _, err := m.store.FetchTimelineTail(agentID, min(max(limit*4, 200), 1000), false)
-	if err != nil {
-		return AgentActivity{}, err
-	}
+	offset = max(offset, 0)
+	// Some rows (status, permission) produce no line, so read pages of rows back from the newest until enough entries are collected.
 	var entries []string
-	for _, r := range rows {
-		if line := activityLine(r.Item); line != "" {
-			entries = append(entries, line)
+	before := int64(math.MaxInt64)
+	older := true
+	for older && len(entries) < limit+offset {
+		rows, more, err := m.store.FetchTimelineBefore(agentID, before, activityPageRows, false)
+		if err != nil {
+			return AgentActivity{}, err
 		}
+		if len(rows) == 0 {
+			older = false
+			break
+		}
+		var page []string
+		for _, r := range rows {
+			if line := activityLine(r.Item); line != "" {
+				page = append(page, line)
+			}
+		}
+		entries = append(page, entries...)
+		before = rows[0].Sequence
+		older = more
 	}
-	if len(entries) > limit {
-		entries = entries[len(entries)-limit:]
-	}
+	end := max(len(entries)-offset, 0)
+	start := max(end-limit, 0)
+	entries = entries[start:end]
 	return AgentActivity{
 		AgentID:       agentID,
 		UpdateCount:   len(entries),
 		CurrentModeID: snap.Mode,
 		Content:       strings.Join(entries, "\n\n"),
+		HasMore:       start > 0 || older,
 	}, nil
 }
 

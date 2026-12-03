@@ -571,7 +571,7 @@ func TestLastResponseAndActivityReadTheTimelineTail(t *testing.T) {
 	if got := mgr.LastAssistantText(ag.ID); got != "newest reply" {
 		t.Fatalf("last response = %q, want the newest reply", got)
 	}
-	act, err := mgr.Activity(ag.ID, 3)
+	act, err := mgr.Activity(ag.ID, 3, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
