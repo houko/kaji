@@ -614,6 +614,16 @@ projectsCleanupOff:
   message: オフ
 projectsCleanupCustom:
   message: カスタムルール
+projectsShipMode:
+  message: シップ方法
+projectsShipBranchPR:
+  message: ブランチとプルリクエスト
+projectsShipTrunk:
+  message: トランクへ直接プッシュ
+projectsShipCustom:
+  message: カスタムプロンプト
+projectsShipPrompt:
+  message: シッププロンプト
 projectsRemove:
   message: プロジェクトを削除
 schedulesTitle:
@@ -2124,6 +2134,52 @@ gitBranchRenamed:
   message: "ブランチ名を {branch} に変更しました"
 gitArchiveWorkspace:
   message: ワークスペースをアーカイブ
+gitShip:
+  message: シップ
+gitShipTitle:
+  message: この作業をシップしますか？
+gitShipTargetTrunk:
+  message: "{remote} の {base} にリプレイしてから直接プッシュ"
+gitShipTargetBranch:
+  message: "ブランチ {branch} をプッシュして {base} への PR を作成"
+gitShipTargetBranchUpdate:
+  message: "ブランチ {branch} をプッシュしてオープン中の PR を更新"
+gitShipTargetCustom:
+  message: "{branch} で保存済みプロンプト {prompt} を実行"
+gitShipAgent:
+  message: "エージェント：{agent}"
+gitShipNewAgent:
+  message: "エージェント：新しいエージェント"
+gitShipSent:
+  message: "{agent} がシップ中"
+gitShipping:
+  message: シップ中
+gitRestack:
+  message: コミットを整理
+gitRestackSent:
+  message: "{agent} が {count, plural, other {# 件のコミット}}を整理中"
+gitRestackDone:
+  message: "整理済み：{from} → {count, plural, other {# 件のコミット}}"
+gitRestackViewCommits:
+  message: コミットを表示
+gitRestackPushed:
+  message: "{branch} はプッシュ済みです。リモートの更新には強制プッシュが必要で、Kaji は行いません。"
+gitRestackMismatch:
+  message: 整理でコードが変わりました
+gitRestackMismatchDetail:
+  message: "最終的なツリーが以前の HEAD {head} と異なります。"
+gitRestackReset:
+  message: 以前の HEAD にリセット
+gitRestackKeep:
+  message: 維持
+gitRestackResetTitle:
+  message: 以前の HEAD にリセットしますか？
+gitRestackResetDescription:
+  message: "{branch} を {head} にハードリセットし、書き換えたコミットを破棄します。"
+gitRestackWasReset:
+  message: "{branch} を {head} にリセットしました"
+gitRestackKept:
+  message: 書き換えたコミットを維持しました
 gitBaseBranch:
   message: ベースブランチ
 gitBaseBranchChanged:

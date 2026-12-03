@@ -620,6 +620,16 @@ projectsCleanupOff:
   message: Off
 projectsCleanupCustom:
   message: Custom rules
+projectsShipMode:
+  message: Ship
+projectsShipBranchPR:
+  message: Branch and pull request
+projectsShipTrunk:
+  message: Push to trunk
+projectsShipCustom:
+  message: Custom prompt
+projectsShipPrompt:
+  message: Ship prompt
 projectsRemove:
   message: Remove project
 schedulesTitle:
@@ -2143,6 +2153,52 @@ gitBranchRenamed:
   message: "Renamed branch to {branch}"
 gitArchiveWorkspace:
   message: Archive workspace
+gitShip:
+  message: Ship
+gitShipTitle:
+  message: Ship this work?
+gitShipTargetTrunk:
+  message: "Push to {base} on {remote} after replaying onto it"
+gitShipTargetBranch:
+  message: "Push branch {branch} and open a PR into {base}"
+gitShipTargetBranchUpdate:
+  message: "Push branch {branch} and update its open PR"
+gitShipTargetCustom:
+  message: "Run the saved prompt {prompt} on {branch}"
+gitShipAgent:
+  message: "Agent: {agent}"
+gitShipNewAgent:
+  message: "Agent: a new agent"
+gitShipSent:
+  message: "Shipping with {agent}"
+gitShipping:
+  message: Shipping
+gitRestack:
+  message: Restack commits
+gitRestackSent:
+  message: "Restacking {count, plural, one {# commit} other {# commits}} with {agent}"
+gitRestackDone:
+  message: "Restacked: {from} → {count, plural, one {# commit} other {# commits}}"
+gitRestackViewCommits:
+  message: View commits
+gitRestackPushed:
+  message: "{branch} was already pushed: updating the remote needs a force push, which Kaji leaves to you."
+gitRestackMismatch:
+  message: Restack changed the code
+gitRestackMismatchDetail:
+  message: "The final tree differs from the previous HEAD {head}."
+gitRestackReset:
+  message: Reset to previous HEAD
+gitRestackKeep:
+  message: Keep
+gitRestackResetTitle:
+  message: Reset to the previous HEAD?
+gitRestackResetDescription:
+  message: "This hard-resets {branch} to {head} and discards the rewritten commits."
+gitRestackWasReset:
+  message: "Reset {branch} to {head}"
+gitRestackKept:
+  message: Kept the rewritten commits
 gitBaseBranch:
   message: Base branch
 gitBaseBranchChanged:

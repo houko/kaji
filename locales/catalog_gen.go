@@ -164,6 +164,18 @@ var Parameters = map[string][]string{
 	"GitRecoveryMergeAborted":           {"base"},
 	"GitRecoveryConflictCount":          {"count"},
 	"GitBranchRenamed":                  {"branch"},
+	"GitShipTargetTrunk":                {"base", "remote"},
+	"GitShipTargetBranch":               {"branch", "base"},
+	"GitShipTargetBranchUpdate":         {"branch"},
+	"GitShipTargetCustom":               {"prompt", "branch"},
+	"GitShipAgent":                      {"agent"},
+	"GitShipSent":                       {"agent"},
+	"GitRestackSent":                    {"count", "agent"},
+	"GitRestackDone":                    {"from", "count"},
+	"GitRestackPushed":                  {"branch"},
+	"GitRestackMismatchDetail":          {"head"},
+	"GitRestackResetDescription":        {"branch", "head"},
+	"GitRestackWasReset":                {"branch", "head"},
 	"GitBaseBranchChanged":              {"branch"},
 	"GitCommitFiles":                    {"count"},
 	"DiffTurnOption":                    {"number", "prompt"},
@@ -423,6 +435,18 @@ type Translation struct {
 	GitRecoveryMergeAborted           func(base string) string
 	GitRecoveryConflictCount          func(count int) string
 	GitBranchRenamed                  func(branch string) string
+	GitShipTargetTrunk                func(base string, remote string) string
+	GitShipTargetBranch               func(branch string, base string) string
+	GitShipTargetBranchUpdate         func(branch string) string
+	GitShipTargetCustom               func(prompt string, branch string) string
+	GitShipAgent                      func(agent string) string
+	GitShipSent                       func(agent string) string
+	GitRestackSent                    func(count int, agent string) string
+	GitRestackDone                    func(from string, count int) string
+	GitRestackPushed                  func(branch string) string
+	GitRestackMismatchDetail          func(head string) string
+	GitRestackResetDescription        func(branch string, head string) string
+	GitRestackWasReset                func(branch string, head string) string
 	GitBaseBranchChanged              func(branch string) string
 	GitCommitFiles                    func(count int) string
 	DiffTurnOption                    func(number string, prompt string) string
@@ -804,6 +828,11 @@ const (
 	textProjectsCleanupInherit
 	textProjectsCleanupOff
 	textProjectsCleanupCustom
+	textProjectsShipMode
+	textProjectsShipBranchPR
+	textProjectsShipTrunk
+	textProjectsShipCustom
+	textProjectsShipPrompt
 	textProjectsRemove
 	textSchedulesTitle
 	textSchedulesEmpty
@@ -1503,6 +1532,17 @@ const (
 	textGitRecoveryFix
 	textGitRenameBranch
 	textGitArchiveWorkspace
+	textGitShip
+	textGitShipTitle
+	textGitShipNewAgent
+	textGitShipping
+	textGitRestack
+	textGitRestackViewCommits
+	textGitRestackMismatch
+	textGitRestackReset
+	textGitRestackKeep
+	textGitRestackResetTitle
+	textGitRestackKept
 	textGitBaseBranch
 	textGitCommitDiffClose
 	textGitCheckFailedJobs
@@ -2358,6 +2398,11 @@ var keyOfText = [numTexts]string{
 	"projectsCleanupInherit",
 	"projectsCleanupOff",
 	"projectsCleanupCustom",
+	"projectsShipMode",
+	"projectsShipBranchPR",
+	"projectsShipTrunk",
+	"projectsShipCustom",
+	"projectsShipPrompt",
 	"projectsRemove",
 	"schedulesTitle",
 	"schedulesEmpty",
@@ -3057,6 +3102,17 @@ var keyOfText = [numTexts]string{
 	"gitRecoveryFix",
 	"gitRenameBranch",
 	"gitArchiveWorkspace",
+	"gitShip",
+	"gitShipTitle",
+	"gitShipNewAgent",
+	"gitShipping",
+	"gitRestack",
+	"gitRestackViewCommits",
+	"gitRestackMismatch",
+	"gitRestackReset",
+	"gitRestackKeep",
+	"gitRestackResetTitle",
+	"gitRestackKept",
 	"gitBaseBranch",
 	"gitCommitDiffClose",
 	"gitCheckFailedJobs",
@@ -3910,6 +3966,11 @@ var textsEn = i18n.NewTexts(""+
 	"Use global rules"+
 	"Off"+
 	"Custom rules"+
+	"Ship"+
+	"Branch and pull request"+
+	"Push to trunk"+
+	"Custom prompt"+
+	"Ship prompt"+
 	"Remove project"+
 	"Schedules"+
 	"No schedules yet"+
@@ -4609,6 +4670,17 @@ var textsEn = i18n.NewTexts(""+
 	"Fix with agent"+
 	"Rename branch"+
 	"Archive workspace"+
+	"Ship"+
+	"Ship this work?"+
+	"Agent: a new agent"+
+	"Shipping"+
+	"Restack commits"+
+	"View commits"+
+	"Restack changed the code"+
+	"Reset to previous HEAD"+
+	"Keep"+
+	"Reset to the previous HEAD?"+
+	"Kept the rewritten commits"+
 	"Base branch"+
 	"Close commit diff"+
 	"Failed jobs"+
@@ -5459,6 +5531,11 @@ var textsEn = i18n.NewTexts(""+
 		16,
 		3,
 		12,
+		4,
+		23,
+		13,
+		13,
+		11,
 		14,
 		9,
 		16,
@@ -6158,6 +6235,17 @@ var textsEn = i18n.NewTexts(""+
 		14,
 		13,
 		17,
+		4,
+		15,
+		18,
+		8,
+		15,
+		12,
+		24,
+		22,
+		4,
+		27,
+		26,
 		11,
 		17,
 		11,
@@ -7011,6 +7099,11 @@ var textsJa = i18n.NewTexts(""+
 	"全体のルールを使用"+
 	"オフ"+
 	"カスタムルール"+
+	"シップ方法"+
+	"ブランチとプルリクエスト"+
+	"トランクへ直接プッシュ"+
+	"カスタムプロンプト"+
+	"シッププロンプト"+
 	"プロジェクトを削除"+
 	"スケジュール"+
 	"スケジュールがありません"+
@@ -7710,6 +7803,17 @@ var textsJa = i18n.NewTexts(""+
 	"エージェントで修正"+
 	"ブランチ名を変更"+
 	"ワークスペースをアーカイブ"+
+	"シップ"+
+	"この作業をシップしますか？"+
+	"エージェント：新しいエージェント"+
+	"シップ中"+
+	"コミットを整理"+
+	"コミットを表示"+
+	"整理でコードが変わりました"+
+	"以前の HEAD にリセット"+
+	"維持"+
+	"以前の HEAD にリセットしますか？"+
+	"書き換えたコミットを維持しました"+
 	"ベースブランチ"+
 	"コミット差分を閉じる"+
 	"失敗したジョブ"+
@@ -8560,6 +8664,11 @@ var textsJa = i18n.NewTexts(""+
 		27,
 		6,
 		21,
+		15,
+		36,
+		33,
+		27,
+		24,
 		27,
 		18,
 		36,
@@ -9259,6 +9368,17 @@ var textsJa = i18n.NewTexts(""+
 		27,
 		24,
 		39,
+		9,
+		39,
+		48,
+		12,
+		21,
+		21,
+		39,
+		30,
+		6,
+		45,
+		48,
 		21,
 		30,
 		21,
@@ -10112,6 +10232,11 @@ var textsZhHans = i18n.NewTexts(""+
 	"使用全局规则"+
 	"关闭"+
 	"自定义规则"+
+	"交付方式"+
+	"分支与拉取请求"+
+	"直接推送到主干"+
+	"自定义提示词"+
+	"交付提示词"+
 	"移除项目"+
 	"定时任务"+
 	"暂无定时任务"+
@@ -10811,6 +10936,17 @@ var textsZhHans = i18n.NewTexts(""+
 	"交给智能体修复"+
 	"重命名分支"+
 	"归档工作区"+
+	"交付"+
+	"交付这些工作？"+
+	"代理：新代理"+
+	"交付中"+
+	"重整提交"+
+	"查看提交"+
+	"重整改动了代码"+
+	"重置到之前的 HEAD"+
+	"保留"+
+	"重置到之前的 HEAD？"+
+	"已保留重写后的提交"+
 	"基准分支"+
 	"关闭提交差异"+
 	"失败的任务"+
@@ -11662,6 +11798,11 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		15,
 		12,
+		21,
+		21,
+		18,
+		15,
+		12,
 		12,
 		18,
 		18,
@@ -12360,6 +12501,17 @@ var textsZhHans = i18n.NewTexts(""+
 		21,
 		15,
 		15,
+		6,
+		21,
+		18,
+		9,
+		12,
+		12,
+		21,
+		23,
+		6,
+		26,
+		27,
 		12,
 		18,
 		15,
@@ -13382,6 +13534,42 @@ func Supply(lang string, t Translation) {
 	}
 	if t.GitBranchRenamed != nil {
 		s.GitBranchRenamed = t.GitBranchRenamed
+	}
+	if t.GitShipTargetTrunk != nil {
+		s.GitShipTargetTrunk = t.GitShipTargetTrunk
+	}
+	if t.GitShipTargetBranch != nil {
+		s.GitShipTargetBranch = t.GitShipTargetBranch
+	}
+	if t.GitShipTargetBranchUpdate != nil {
+		s.GitShipTargetBranchUpdate = t.GitShipTargetBranchUpdate
+	}
+	if t.GitShipTargetCustom != nil {
+		s.GitShipTargetCustom = t.GitShipTargetCustom
+	}
+	if t.GitShipAgent != nil {
+		s.GitShipAgent = t.GitShipAgent
+	}
+	if t.GitShipSent != nil {
+		s.GitShipSent = t.GitShipSent
+	}
+	if t.GitRestackSent != nil {
+		s.GitRestackSent = t.GitRestackSent
+	}
+	if t.GitRestackDone != nil {
+		s.GitRestackDone = t.GitRestackDone
+	}
+	if t.GitRestackPushed != nil {
+		s.GitRestackPushed = t.GitRestackPushed
+	}
+	if t.GitRestackMismatchDetail != nil {
+		s.GitRestackMismatchDetail = t.GitRestackMismatchDetail
+	}
+	if t.GitRestackResetDescription != nil {
+		s.GitRestackResetDescription = t.GitRestackResetDescription
+	}
+	if t.GitRestackWasReset != nil {
+		s.GitRestackWasReset = t.GitRestackWasReset
 	}
 	if t.GitBaseBranchChanged != nil {
 		s.GitBaseBranchChanged = t.GitBaseBranchChanged
@@ -17415,6 +17603,41 @@ func ProjectsCleanupCustom(cx *core.Scope) string { return For(cx).ProjectsClean
 
 // ProjectsCleanupCustom is the package's ProjectsCleanupCustom in the language of msgs.
 func (msgs Messages) ProjectsCleanupCustom() string { return msgs.text(textProjectsCleanupCustom) }
+
+// ProjectsShipMode says "Ship"
+// in the language the app shows under cx.
+func ProjectsShipMode(cx *core.Scope) string { return For(cx).ProjectsShipMode() }
+
+// ProjectsShipMode is the package's ProjectsShipMode in the language of msgs.
+func (msgs Messages) ProjectsShipMode() string { return msgs.text(textProjectsShipMode) }
+
+// ProjectsShipBranchPR says "Branch and pull request"
+// in the language the app shows under cx.
+func ProjectsShipBranchPR(cx *core.Scope) string { return For(cx).ProjectsShipBranchPR() }
+
+// ProjectsShipBranchPR is the package's ProjectsShipBranchPR in the language of msgs.
+func (msgs Messages) ProjectsShipBranchPR() string { return msgs.text(textProjectsShipBranchPR) }
+
+// ProjectsShipTrunk says "Push to trunk"
+// in the language the app shows under cx.
+func ProjectsShipTrunk(cx *core.Scope) string { return For(cx).ProjectsShipTrunk() }
+
+// ProjectsShipTrunk is the package's ProjectsShipTrunk in the language of msgs.
+func (msgs Messages) ProjectsShipTrunk() string { return msgs.text(textProjectsShipTrunk) }
+
+// ProjectsShipCustom says "Custom prompt"
+// in the language the app shows under cx.
+func ProjectsShipCustom(cx *core.Scope) string { return For(cx).ProjectsShipCustom() }
+
+// ProjectsShipCustom is the package's ProjectsShipCustom in the language of msgs.
+func (msgs Messages) ProjectsShipCustom() string { return msgs.text(textProjectsShipCustom) }
+
+// ProjectsShipPrompt says "Ship prompt"
+// in the language the app shows under cx.
+func ProjectsShipPrompt(cx *core.Scope) string { return For(cx).ProjectsShipPrompt() }
+
+// ProjectsShipPrompt is the package's ProjectsShipPrompt in the language of msgs.
+func (msgs Messages) ProjectsShipPrompt() string { return msgs.text(textProjectsShipPrompt) }
 
 // ProjectsRemove says "Remove project"
 // in the language the app shows under cx.
@@ -24157,6 +24380,449 @@ func GitArchiveWorkspace(cx *core.Scope) string { return For(cx).GitArchiveWorks
 
 // GitArchiveWorkspace is the package's GitArchiveWorkspace in the language of msgs.
 func (msgs Messages) GitArchiveWorkspace() string { return msgs.text(textGitArchiveWorkspace) }
+
+// GitShip says "Ship"
+// in the language the app shows under cx.
+func GitShip(cx *core.Scope) string { return For(cx).GitShip() }
+
+// GitShip is the package's GitShip in the language of msgs.
+func (msgs Messages) GitShip() string { return msgs.text(textGitShip) }
+
+// GitShipTitle says "Ship this work?"
+// in the language the app shows under cx.
+func GitShipTitle(cx *core.Scope) string { return For(cx).GitShipTitle() }
+
+// GitShipTitle is the package's GitShipTitle in the language of msgs.
+func (msgs Messages) GitShipTitle() string { return msgs.text(textGitShipTitle) }
+
+// GitShipTargetTrunk says "Push to {base} on {remote} after replaying onto it"
+// in the language the app shows under cx.
+func GitShipTargetTrunk(cx *core.Scope, base string, remote string) string {
+	return For(cx).GitShipTargetTrunk(base, remote)
+}
+
+// GitShipTargetTrunk is the package's GitShipTargetTrunk in the language of msgs.
+func (msgs Messages) GitShipTargetTrunk(base string, remote string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitShipTargetTrunk(base, remote))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitShipTargetTrunk; f != nil {
+			return f(base, remote)
+		}
+		switch lang {
+		case "", "en":
+			return "Push to " + msgs.arg(base) + " on " + msgs.arg(remote) + " after replaying onto it"
+		case "ja":
+			return remote + " の " + base + " にリプレイしてから直接プッシュ"
+		case "zh-Hans":
+			return "变基到 " + remote + " 上的 " + base + " 后直接推送"
+		}
+	}
+}
+
+// GitShipTargetBranch says "Push branch {branch} and open a PR into {base}"
+// in the language the app shows under cx.
+func GitShipTargetBranch(cx *core.Scope, branch string, base string) string {
+	return For(cx).GitShipTargetBranch(branch, base)
+}
+
+// GitShipTargetBranch is the package's GitShipTargetBranch in the language of msgs.
+func (msgs Messages) GitShipTargetBranch(branch string, base string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitShipTargetBranch(branch, base))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitShipTargetBranch; f != nil {
+			return f(branch, base)
+		}
+		switch lang {
+		case "", "en":
+			return "Push branch " + msgs.arg(branch) + " and open a PR into " + msgs.arg(base)
+		case "ja":
+			return "ブランチ " + branch + " をプッシュして " + base + " への PR を作成"
+		case "zh-Hans":
+			return "推送分支 " + branch + " 并向 " + base + " 发起 PR"
+		}
+	}
+}
+
+// GitShipTargetBranchUpdate says "Push branch {branch} and update its open PR"
+// in the language the app shows under cx.
+func GitShipTargetBranchUpdate(cx *core.Scope, branch string) string {
+	return For(cx).GitShipTargetBranchUpdate(branch)
+}
+
+// GitShipTargetBranchUpdate is the package's GitShipTargetBranchUpdate in the language of msgs.
+func (msgs Messages) GitShipTargetBranchUpdate(branch string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitShipTargetBranchUpdate(branch))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitShipTargetBranchUpdate; f != nil {
+			return f(branch)
+		}
+		switch lang {
+		case "", "en":
+			return "Push branch " + msgs.arg(branch) + " and update its open PR"
+		case "ja":
+			return "ブランチ " + branch + " をプッシュしてオープン中の PR を更新"
+		case "zh-Hans":
+			return "推送分支 " + branch + " 并更新它已打开的 PR"
+		}
+	}
+}
+
+// GitShipTargetCustom says "Run the saved prompt {prompt} on {branch}"
+// in the language the app shows under cx.
+func GitShipTargetCustom(cx *core.Scope, prompt string, branch string) string {
+	return For(cx).GitShipTargetCustom(prompt, branch)
+}
+
+// GitShipTargetCustom is the package's GitShipTargetCustom in the language of msgs.
+func (msgs Messages) GitShipTargetCustom(prompt string, branch string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitShipTargetCustom(prompt, branch))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitShipTargetCustom; f != nil {
+			return f(prompt, branch)
+		}
+		switch lang {
+		case "", "en":
+			return "Run the saved prompt " + msgs.arg(prompt) + " on " + msgs.arg(branch)
+		case "ja":
+			return branch + " で保存済みプロンプト " + prompt + " を実行"
+		case "zh-Hans":
+			return "在 " + branch + " 上运行已保存的提示词 " + prompt
+		}
+	}
+}
+
+// GitShipAgent says "Agent: {agent}"
+// in the language the app shows under cx.
+func GitShipAgent(cx *core.Scope, agent string) string { return For(cx).GitShipAgent(agent) }
+
+// GitShipAgent is the package's GitShipAgent in the language of msgs.
+func (msgs Messages) GitShipAgent(agent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitShipAgent(agent))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitShipAgent; f != nil {
+			return f(agent)
+		}
+		switch lang {
+		case "", "en":
+			return "Agent: " + msgs.arg(agent)
+		case "ja":
+			return "エージェント：" + agent
+		case "zh-Hans":
+			return "代理：" + agent
+		}
+	}
+}
+
+// GitShipNewAgent says "Agent: a new agent"
+// in the language the app shows under cx.
+func GitShipNewAgent(cx *core.Scope) string { return For(cx).GitShipNewAgent() }
+
+// GitShipNewAgent is the package's GitShipNewAgent in the language of msgs.
+func (msgs Messages) GitShipNewAgent() string { return msgs.text(textGitShipNewAgent) }
+
+// GitShipSent says "Shipping with {agent}"
+// in the language the app shows under cx.
+func GitShipSent(cx *core.Scope, agent string) string { return For(cx).GitShipSent(agent) }
+
+// GitShipSent is the package's GitShipSent in the language of msgs.
+func (msgs Messages) GitShipSent(agent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitShipSent(agent))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitShipSent; f != nil {
+			return f(agent)
+		}
+		switch lang {
+		case "", "en":
+			return "Shipping with " + msgs.arg(agent)
+		case "ja":
+			return agent + " がシップ中"
+		case "zh-Hans":
+			return "正在由 " + agent + " 交付"
+		}
+	}
+}
+
+// GitShipping says "Shipping"
+// in the language the app shows under cx.
+func GitShipping(cx *core.Scope) string { return For(cx).GitShipping() }
+
+// GitShipping is the package's GitShipping in the language of msgs.
+func (msgs Messages) GitShipping() string { return msgs.text(textGitShipping) }
+
+// GitRestack says "Restack commits"
+// in the language the app shows under cx.
+func GitRestack(cx *core.Scope) string { return For(cx).GitRestack() }
+
+// GitRestack is the package's GitRestack in the language of msgs.
+func (msgs Messages) GitRestack() string { return msgs.text(textGitRestack) }
+
+// GitRestackSent says "Restacking {count, plural, one {# commit} other {# commits}} with {agent}"
+// in the language the app shows under cx.
+func GitRestackSent(cx *core.Scope, count int, agent string) string {
+	return For(cx).GitRestackSent(count, agent)
+}
+
+// GitRestackSent is the package's GitRestackSent in the language of msgs.
+func (msgs Messages) GitRestackSent(count int, agent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitRestackSent(count, agent))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitRestackSent; f != nil {
+			return f(count, agent)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			b.WriteString("Restacking ")
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" commit")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" commits")
+			}
+			b.WriteString(" with ")
+			b.WriteString(msgs.arg(agent))
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			b.WriteString(agent)
+			b.WriteString(" が ")
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件のコミット")
+			}
+			b.WriteString("を整理中")
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			b.WriteString("正在由 ")
+			b.WriteString(agent)
+			b.WriteString(" 重整 ")
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个提交")
+			}
+			return b.String()
+		}
+	}
+}
+
+// GitRestackDone says "Restacked: {from} → {count, plural, one {# commit} other {# commits}}"
+// in the language the app shows under cx.
+func GitRestackDone(cx *core.Scope, from string, count int) string {
+	return For(cx).GitRestackDone(from, count)
+}
+
+// GitRestackDone is the package's GitRestackDone in the language of msgs.
+func (msgs Messages) GitRestackDone(from string, count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitRestackDone(from, count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitRestackDone; f != nil {
+			return f(from, count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			b.WriteString("Restacked: ")
+			b.WriteString(msgs.arg(from))
+			b.WriteString(" → ")
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" commit")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" commits")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			b.WriteString("整理済み：")
+			b.WriteString(from)
+			b.WriteString(" → ")
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件のコミット")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			b.WriteString("已重整：")
+			b.WriteString(from)
+			b.WriteString(" → ")
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个提交")
+			}
+			return b.String()
+		}
+	}
+}
+
+// GitRestackViewCommits says "View commits"
+// in the language the app shows under cx.
+func GitRestackViewCommits(cx *core.Scope) string { return For(cx).GitRestackViewCommits() }
+
+// GitRestackViewCommits is the package's GitRestackViewCommits in the language of msgs.
+func (msgs Messages) GitRestackViewCommits() string { return msgs.text(textGitRestackViewCommits) }
+
+// GitRestackPushed says "{branch} was already pushed: updating the remote needs a force push, which Kaji leaves to you."
+// in the language the app shows under cx.
+func GitRestackPushed(cx *core.Scope, branch string) string { return For(cx).GitRestackPushed(branch) }
+
+// GitRestackPushed is the package's GitRestackPushed in the language of msgs.
+func (msgs Messages) GitRestackPushed(branch string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitRestackPushed(branch))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitRestackPushed; f != nil {
+			return f(branch)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(branch) + " was already pushed: updating the remote needs a force push, which Kaji leaves to you."
+		case "ja":
+			return branch + " はプッシュ済みです。リモートの更新には強制プッシュが必要で、Kaji は行いません。"
+		case "zh-Hans":
+			return branch + " 已推送过：更新远端需要强制推送，Kaji 不会代为执行。"
+		}
+	}
+}
+
+// GitRestackMismatch says "Restack changed the code"
+// in the language the app shows under cx.
+func GitRestackMismatch(cx *core.Scope) string { return For(cx).GitRestackMismatch() }
+
+// GitRestackMismatch is the package's GitRestackMismatch in the language of msgs.
+func (msgs Messages) GitRestackMismatch() string { return msgs.text(textGitRestackMismatch) }
+
+// GitRestackMismatchDetail says "The final tree differs from the previous HEAD {head}."
+// in the language the app shows under cx.
+func GitRestackMismatchDetail(cx *core.Scope, head string) string {
+	return For(cx).GitRestackMismatchDetail(head)
+}
+
+// GitRestackMismatchDetail is the package's GitRestackMismatchDetail in the language of msgs.
+func (msgs Messages) GitRestackMismatchDetail(head string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitRestackMismatchDetail(head))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitRestackMismatchDetail; f != nil {
+			return f(head)
+		}
+		switch lang {
+		case "", "en":
+			return "The final tree differs from the previous HEAD " + msgs.arg(head) + "."
+		case "ja":
+			return "最終的なツリーが以前の HEAD " + head + " と異なります。"
+		case "zh-Hans":
+			return "最终的文件树与之前的 HEAD " + head + " 不同。"
+		}
+	}
+}
+
+// GitRestackReset says "Reset to previous HEAD"
+// in the language the app shows under cx.
+func GitRestackReset(cx *core.Scope) string { return For(cx).GitRestackReset() }
+
+// GitRestackReset is the package's GitRestackReset in the language of msgs.
+func (msgs Messages) GitRestackReset() string { return msgs.text(textGitRestackReset) }
+
+// GitRestackKeep says "Keep"
+// in the language the app shows under cx.
+func GitRestackKeep(cx *core.Scope) string { return For(cx).GitRestackKeep() }
+
+// GitRestackKeep is the package's GitRestackKeep in the language of msgs.
+func (msgs Messages) GitRestackKeep() string { return msgs.text(textGitRestackKeep) }
+
+// GitRestackResetTitle says "Reset to the previous HEAD?"
+// in the language the app shows under cx.
+func GitRestackResetTitle(cx *core.Scope) string { return For(cx).GitRestackResetTitle() }
+
+// GitRestackResetTitle is the package's GitRestackResetTitle in the language of msgs.
+func (msgs Messages) GitRestackResetTitle() string { return msgs.text(textGitRestackResetTitle) }
+
+// GitRestackResetDescription says "This hard-resets {branch} to {head} and discards the rewritten commits."
+// in the language the app shows under cx.
+func GitRestackResetDescription(cx *core.Scope, branch string, head string) string {
+	return For(cx).GitRestackResetDescription(branch, head)
+}
+
+// GitRestackResetDescription is the package's GitRestackResetDescription in the language of msgs.
+func (msgs Messages) GitRestackResetDescription(branch string, head string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitRestackResetDescription(branch, head))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitRestackResetDescription; f != nil {
+			return f(branch, head)
+		}
+		switch lang {
+		case "", "en":
+			return "This hard-resets " + msgs.arg(branch) + " to " + msgs.arg(head) + " and discards the rewritten commits."
+		case "ja":
+			return branch + " を " + head + " にハードリセットし、書き換えたコミットを破棄します。"
+		case "zh-Hans":
+			return "这会把 " + branch + " 硬重置到 " + head + "，并丢弃重写后的提交。"
+		}
+	}
+}
+
+// GitRestackWasReset says "Reset {branch} to {head}"
+// in the language the app shows under cx.
+func GitRestackWasReset(cx *core.Scope, branch string, head string) string {
+	return For(cx).GitRestackWasReset(branch, head)
+}
+
+// GitRestackWasReset is the package's GitRestackWasReset in the language of msgs.
+func (msgs Messages) GitRestackWasReset(branch string, head string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitRestackWasReset(branch, head))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitRestackWasReset; f != nil {
+			return f(branch, head)
+		}
+		switch lang {
+		case "", "en":
+			return "Reset " + msgs.arg(branch) + " to " + msgs.arg(head)
+		case "ja":
+			return branch + " を " + head + " にリセットしました"
+		case "zh-Hans":
+			return "已将 " + branch + " 重置到 " + head
+		}
+	}
+}
+
+// GitRestackKept says "Kept the rewritten commits"
+// in the language the app shows under cx.
+func GitRestackKept(cx *core.Scope) string { return For(cx).GitRestackKept() }
+
+// GitRestackKept is the package's GitRestackKept in the language of msgs.
+func (msgs Messages) GitRestackKept() string { return msgs.text(textGitRestackKept) }
 
 // GitBaseBranch says "Base branch"
 // in the language the app shows under cx.
