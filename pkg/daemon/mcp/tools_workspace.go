@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -37,6 +38,13 @@ type workspaceTitleInput struct {
 type archiveWorkspaceInput struct {
 	WorkspaceID    string `json:"workspaceId" jsonschema:"Workspace ID"`
 	RemoveWorktree bool   `json:"removeWorktree,omitempty" jsonschema:"Also remove the git worktree directory"`
+}
+
+type workspaceSnoozeInput struct {
+	WorkspaceID string `json:"workspaceId,omitempty" jsonschema:"Workspace ID; defaults to your own workspace"`
+	Until       string `json:"until,omitempty" jsonschema:"Wake time as an RFC 3339 timestamp, within a year"`
+	Indefinite  bool   `json:"indefinite,omitempty" jsonschema:"Snooze until something wakes the workspace: new input, a question, a permission prompt or an error"`
+	Clear       bool   `json:"clear,omitempty" jsonschema:"Wake the workspace now"`
 }
 
 type workspaceIDInput struct {
@@ -181,6 +189,29 @@ func (s *Server) registerWorkspaceTools(c *catalog) {
 			return nil, nil, errors.New("an agent cannot archive its own workspace")
 		}
 		saved, err := ops.ArchiveWorkspace(ctx, in.WorkspaceID, in.RemoveWorktree)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(saved), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "set_workspace_snooze",
+		Description: "Snooze a workspace out of the user's inbox until a time or until woken, or wake it. New input, questions, permission prompts and errors wake it early",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in workspaceSnoozeInput) (*sdkmcp.CallToolResult, any, error) {
+		ws, err := s.workspaceOrCaller(c, in.WorkspaceID)
+		if err != nil {
+			return nil, nil, err
+		}
+		sr := protocol.WorkspaceSnoozeRequest{WorkspaceID: ws.ID, Indefinite: in.Indefinite, Clear: in.Clear}
+		if until := strings.TrimSpace(in.Until); until != "" {
+			t, err := time.Parse(time.RFC3339, until)
+			if err != nil {
+				return nil, nil, fmt.Errorf("until must be an RFC 3339 timestamp: %w", err)
+			}
+			sr.Until = &t
+		}
+		saved, err := ops.SetWorkspaceSnooze(sr)
 		if err != nil {
 			return nil, nil, err
 		}

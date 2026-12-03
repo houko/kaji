@@ -128,6 +128,10 @@ func (o daemonOps) ArchiveWorkspace(ctx context.Context, workspaceID string, rem
 	return saved, err
 }
 
+func (o daemonOps) SetWorkspaceSnooze(req protocol.WorkspaceSnoozeRequest) (protocol.Workspace, error) {
+	return o.d.setWorkspaceSnooze(req)
+}
+
 func (o daemonOps) ListTerminals(workspaceID string) []protocol.TerminalInfo {
 	return o.d.terminals.List(workspaceID)
 }
