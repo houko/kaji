@@ -86,7 +86,7 @@ func (u *AgentUsage) ContextFraction() float64 {
 	return float64(u.ContextWindowUsed) / float64(u.ContextWindowMaxTokens)
 }
 
-// CompactionDetail details a TimelineCompaction row. A row without AfterTokens, DurationMs and Error is still compacting.
+// CompactionDetail details a TimelineCompaction row; the row streams while the compaction runs.
 type CompactionDetail struct {
 	// Trigger is CompactionManual, CompactionAuto, CompactionOverflow or CompactionHandoff.
 	Trigger      string `json:"trigger"`
@@ -95,8 +95,9 @@ type CompactionDetail struct {
 	BeforeTokens int   `json:"beforeTokens,omitempty"`
 	AfterTokens  int   `json:"afterTokens,omitempty"`
 	DurationMs   int64 `json:"durationMs,omitempty"`
-	// Error is why the compaction failed; empty on success.
-	Error string `json:"error,omitempty"`
+	// Error is why the compaction failed and Canceled that it was stopped; both are empty on success.
+	Error    string `json:"error,omitempty"`
+	Canceled bool   `json:"canceled,omitempty"`
 }
 
 // AgentCompactRequest compacts an agent's provider context with optional instructions. A running agent compacts once its turn ends. Handoff instead starts a fresh provider session seeded with the conversation's chat history, for providers that cannot compact natively.
