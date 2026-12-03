@@ -646,6 +646,8 @@ navUsage:
   message: 用量
 settingsProfiles:
   message: 配置与技能
+settingsPrompts:
+  message: 提示词
 settingsTunnelsHub:
   message: 隧道与多机互联
 settingsUpdatesTitle:
@@ -2958,12 +2960,92 @@ composerCopyPromptLink:
   message: 复制提示词链接
 composerPromptLinkCopied:
   message: 已复制提示词链接
-composerCopyAgentLink:
-  message: 复制智能体链接
-composerAgentLinkCopied:
-  message: 已复制智能体链接
-composerAgentRefArchived:
-  message: 已归档
+savedPromptsSection:
+  message: 已保存的提示词
+savedPromptNew:
+  message: 新建提示词
+savedPromptEdit:
+  message: 编辑
+savedPromptReset:
+  message: 恢复默认
+savedPromptScopeBuiltin:
+  message: 内置
+savedPromptScopeDaemon:
+  message: 本主机
+savedPromptScopeRepo:
+  message: 仓库
+savedPromptEdited:
+  message: 已修改
+savedPromptRepoSource:
+  message: "在仓库的 {source} 中修改"
+savedPromptRepoError:
+  message: "已跳过部分仓库提示词：{error}"
+savedPromptEditorEdit:
+  message: "编辑 {name}"
+savedPromptName:
+  message: 名称
+savedPromptNameHint:
+  message: 小写字母、数字和连字符
+savedPromptTitle:
+  message: 标题
+savedPromptDescription:
+  message: 描述
+savedPromptBody:
+  message: 模板
+savedPromptVariables:
+  message: 变量
+savedPromptFields:
+  message: 字段
+savedPromptAddField:
+  message: 添加字段
+savedPromptRemoveField:
+  message: 移除字段
+savedPromptFieldLabel:
+  message: 标签
+savedPromptFieldType:
+  message: 类型
+savedPromptFieldOptions:
+  message: 选项，用逗号分隔
+savedPromptFieldDefault:
+  message: 默认值
+savedPromptFieldRequired:
+  message: 必填
+savedPromptTypeText:
+  message: 文本
+savedPromptTypeMultiline:
+  message: 多行文本
+savedPromptTypeSelect:
+  message: 选项
+savedPromptTypeBool:
+  message: 是或否
+savedPromptTypeNumber:
+  message: 数字
+savedPromptRunSettings:
+  message: 新智能体设置
+savedPromptRunSettingsDetail:
+  message: 提示词启动智能体时使用；留空则沿用输入框的选择
+savedPromptProviderAny:
+  message: 沿用输入框的选择
+savedPromptSaved:
+  message: "已保存 {name}"
+savedPromptInsert:
+  message: 插入
+savedPromptRun:
+  message: 运行
+savedPromptMissing:
+  message: "请填写 {fields}"
+savedPromptNeedsWorkspace:
+  message: 请先打开一个工作区再运行提示词
+savedPromptSaveAs:
+  message: 另存为提示词…
+savedPromptDeleteTitle:
+  message: "删除 {name}？"
+savedPromptDeleteDescription:
+  message: 该提示词将从本主机删除，所有客户端都会失去它。
+savedPromptResetTitle:
+  message: "将 {name} 恢复为默认？"
+savedPromptResetDescription:
+  message: 你对这个内置提示词的修改将被丢弃。
 promptLinkHiddenStripped:
   message: "{count, plural, other {已从链接中的提示词移除 # 个隐藏字符}}"
 promptLinkTooLong:

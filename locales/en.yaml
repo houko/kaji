@@ -652,6 +652,8 @@ navUsage:
   message: Usage
 settingsProfiles:
   message: Profiles & Skills
+settingsPrompts:
+  message: Prompts
 settingsTunnelsHub:
   message: Tunnels & Hub
 settingsUpdatesTitle:
@@ -2978,12 +2980,92 @@ composerCopyPromptLink:
   message: Copy prompt link
 composerPromptLinkCopied:
   message: Prompt link copied
-composerCopyAgentLink:
-  message: Copy agent link
-composerAgentLinkCopied:
-  message: Agent link copied
-composerAgentRefArchived:
-  message: Archived
+savedPromptsSection:
+  message: Saved prompts
+savedPromptNew:
+  message: New prompt
+savedPromptEdit:
+  message: Edit
+savedPromptReset:
+  message: Reset to default
+savedPromptScopeBuiltin:
+  message: Built-in
+savedPromptScopeDaemon:
+  message: This host
+savedPromptScopeRepo:
+  message: Repository
+savedPromptEdited:
+  message: Edited
+savedPromptRepoSource:
+  message: "Change it in {source} in the repository"
+savedPromptRepoError:
+  message: "Some repository prompts were skipped: {error}"
+savedPromptEditorEdit:
+  message: "Edit {name}"
+savedPromptName:
+  message: Name
+savedPromptNameHint:
+  message: Lowercase letters, digits and dashes
+savedPromptTitle:
+  message: Title
+savedPromptDescription:
+  message: Description
+savedPromptBody:
+  message: Template
+savedPromptVariables:
+  message: Variables
+savedPromptFields:
+  message: Fields
+savedPromptAddField:
+  message: Add field
+savedPromptRemoveField:
+  message: Remove field
+savedPromptFieldLabel:
+  message: Label
+savedPromptFieldType:
+  message: Type
+savedPromptFieldOptions:
+  message: Choices, comma-separated
+savedPromptFieldDefault:
+  message: Default
+savedPromptFieldRequired:
+  message: Required
+savedPromptTypeText:
+  message: Text
+savedPromptTypeMultiline:
+  message: Long text
+savedPromptTypeSelect:
+  message: Choice
+savedPromptTypeBool:
+  message: Yes or no
+savedPromptTypeNumber:
+  message: Number
+savedPromptRunSettings:
+  message: New agent settings
+savedPromptRunSettingsDetail:
+  message: Used when the prompt starts an agent; empty ones keep the composer's choice
+savedPromptProviderAny:
+  message: Composer's choice
+savedPromptSaved:
+  message: "Saved {name}"
+savedPromptInsert:
+  message: Insert
+savedPromptRun:
+  message: Run
+savedPromptMissing:
+  message: "Fill in {fields}"
+savedPromptNeedsWorkspace:
+  message: Open a workspace to run a prompt
+savedPromptSaveAs:
+  message: Save as prompt…
+savedPromptDeleteTitle:
+  message: "Delete {name}?"
+savedPromptDeleteDescription:
+  message: The prompt is removed from this host for every client.
+savedPromptResetTitle:
+  message: "Reset {name} to the default?"
+savedPromptResetDescription:
+  message: Your edits to this built-in prompt are discarded.
 promptLinkHiddenStripped:
   message: "{count, plural, one {Removed # hidden character from the linked prompt} other {Removed # hidden characters from the linked prompt}}"
 promptLinkTooLong:

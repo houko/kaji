@@ -39,7 +39,7 @@ func replaceDraftDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// composerItems are the command center's composer commands while a workspace is open: stash the prompt, copy a prompt link for it, and restore a stashed prompt.
+// composerItems are the command center's composer commands while a workspace is open: stash the prompt, copy a prompt link for it, restore a stashed prompt, and run a saved prompt.
 func composerItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 	if app.ActiveNav.Get() != state.NavWorkspace || app.SelectedWorkspaceID.Get() == "" {
 		return nil
@@ -58,6 +58,11 @@ func composerItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 			label = locales.ComposerStashAttachments(cx, len(e.Attachments))
 		}
 		out = append(out, base.CommandItem{ID: "stash:" + e.ID, Label: label, Description: locales.ComposerStashList(cx), Keywords: []string{e.Text}, Group: group, Icon: lucide.ArchiveRestore()})
+	}
+	// Saved prompts run in the agent on screen, or start an agent from a new-agent draft.
+	prompts := locales.SavedPromptsSection(cx)
+	for _, sp := range app.Prompts.List.Get() {
+		out = append(out, base.CommandItem{ID: "prompt:" + sp.Name, Label: sp.DisplayTitle(), Description: "/" + sp.Name + " · " + state.SavedPromptScopeLabel(cx, sp), Keywords: []string{sp.Name, sp.Description}, Group: prompts, Icon: lucide.ScrollText()})
 	}
 	return out
 }

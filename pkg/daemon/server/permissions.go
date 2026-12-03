@@ -177,18 +177,12 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgReviewNoteDeleteReq:   reqWorkspaceWrite,
 	protocol.MsgReviewNoteResolveReq:  reqWorkspaceWrite,
 	protocol.MsgReviewNoteMarkSentReq: reqWorkspaceWrite,
-	// Kanban boards plan work on workspaces: reading boards and cards needs workspace.read, editing and moving them, sending a card back and accepting it workspace.write. Starting a card creates a workspace and agent, so it needs workspace.manage like workspace.create; auto-run starts cards unattended, so turning it on needs automation.manage.
-	protocol.MsgBoardListReq:         reqWorkspaceRead,
-	protocol.MsgBoardCardListReq:     reqWorkspaceRead,
-	protocol.MsgBoardUpsertReq:       reqWorkspaceWrite,
-	protocol.MsgBoardDeleteReq:       reqWorkspaceWrite,
-	protocol.MsgBoardCardUpsertReq:   reqWorkspaceWrite,
-	protocol.MsgBoardCardDeleteReq:   reqWorkspaceWrite,
-	protocol.MsgBoardCardMoveReq:     reqWorkspaceWrite,
-	protocol.MsgBoardCardSendBackReq: reqWorkspaceWrite,
-	protocol.MsgBoardCardAcceptReq:   reqWorkspaceWrite,
-	protocol.MsgBoardCardStartReq:    reqWorkspaceManage,
-	protocol.MsgBoardAutoRunSetReq:   reqAutomation,
+	// Saved prompts: listing and rendering need workspace.read and running one workspace.write, as sending a message does. The daemon library is host-wide and its copies shadow the built-in prompts the owner's Ship and Review actions run, so editing it needs daemon.manage.
+	protocol.MsgPromptListReq:   reqWorkspaceRead,
+	protocol.MsgPromptRenderReq: reqWorkspaceRead,
+	protocol.MsgPromptRunReq:    reqWriteOrHub,
+	protocol.MsgPromptUpsertReq: reqDaemonManage,
+	protocol.MsgPromptDeleteReq: reqDaemonManage,
 
 	// Plugins
 	protocol.MsgPluginSettingsGetReq:    reqDaemonManage,
@@ -405,7 +399,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgTerminalAttentionEvent:        reqWorkspaceRead,
 	protocol.MsgChangeRequestWatchesEvent:     reqWorkspaceRead,
 	protocol.MsgReviewNotesEvent:              reqWorkspaceRead,
-	protocol.MsgBoardChangedEvent:             reqWorkspaceRead,
+	protocol.MsgPromptsChangedEvent:           reqWorkspaceRead,
 	protocol.MsgHubHostsChanged:               reqDaemonRead,
 	protocol.MsgKeepAwakeChanged:              reqDaemonRead,
 	protocol.MsgDaemonBusyChanged:             reqDaemonRead,
