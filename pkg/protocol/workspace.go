@@ -393,6 +393,14 @@ type DaemonConfig struct {
 	UsageLimitAutoResume bool `json:"usageLimitAutoResume" yaml:"usage_limit_auto_resume"`
 	// KeepAwake keeps the daemon's host from idle-sleeping: off, on, or agent (only while agents, schedule runs and workflow runs work; the default). Read it through KeepAwakeMode.
 	KeepAwake KeepAwakeMode `json:"keepAwake,omitempty" yaml:"keep_awake,omitempty"`
+	// RemoteInstall says where SSH host setup downloads kaji for a remote platform this machine's own binary cannot serve.
+	RemoteInstall RemoteInstallConfig `json:"remoteInstall" yaml:"remote_install,omitempty"`
+}
+
+// RemoteInstallConfig locates kaji release binaries for SSH host setup. Both templates expand {version}, {os} and {arch} (Go GOOS/GOARCH names); the checksum file holds the binary's SHA-256 hex digest, optionally followed by a file name.
+type RemoteInstallConfig struct {
+	URLTemplate         string `json:"urlTemplate,omitempty" yaml:"url_template,omitempty"`
+	ChecksumURLTemplate string `json:"checksumUrlTemplate,omitempty" yaml:"checksum_url_template,omitempty"`
 }
 
 // ProviderUserConf stores per-provider overrides. An entry whose key is not a built-in provider id and that sets Extends defines a new provider profile (e.g. a Claude profile with its own ANTHROPIC_BASE_URL).
