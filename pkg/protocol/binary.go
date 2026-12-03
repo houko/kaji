@@ -113,6 +113,9 @@ type FileBeginMeta struct {
 	Size      int64  `json:"size"`
 	MimeType  string `json:"mimeType,omitempty"`
 	Direction string `json:"direction,omitempty"` // "upload" (default) or "download"
+	// MoveID uploads Path as a part of an agent move package into the daemon's staging area instead of Cwd; SHA256 is the part's digest, checked when the upload ends.
+	MoveID string `json:"moveId,omitempty"`
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 // FileTransferChunkSize is 256 KiB per Paseo's architecture spec.
