@@ -326,7 +326,7 @@ func reviewNotesList(cx *core.Scope, app *state.AppState, reveal func(path strin
 												},
 												core.Text{
 													ContentFunc: func() string { return item().Body },
-													MaxLines:    2,
+													MaxLines:    1,
 													Style:       core.Style{FontSize: 12.5},
 													StyleFunc: func() core.Style {
 														if item().Resolved {
