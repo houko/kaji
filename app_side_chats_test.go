@@ -56,8 +56,8 @@ func TestKajiSideChats(t *testing.T) {
 	app.Type("id:agent-composer", "/btw Which files did you inspect?")
 	app.Key("enter")
 	app.WaitFor("id:split-pane-host >> id:pane-side-chat", 5*time.Second)
-	app.WaitFor("id:side-chat-conversation >> text:Which files did you inspect?", 5*time.Second)
-	app.WaitFor("id:side-chat-conversation >> text:/Analysis for/", 10*time.Second)
+	app.WaitFor("id:side-chat-conversation >> text:Which files did you inspect? >> nth=0", 5*time.Second)
+	app.WaitFor("id:side-chat-conversation >> text:/Analysis for/ >> nth=0", 10*time.Second)
 	var side protocol.AgentSnapshot
 	app.WaitUntil(5*time.Second, func() bool {
 		list := sideChats(t, cl)
