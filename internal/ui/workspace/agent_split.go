@@ -225,7 +225,7 @@ func splitDropTarget(cx *core.Scope, app *state.AppState, content core.Node) cor
 	return dragdrop.Target{
 		View: core.View{
 			Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-			OnLayout: func(b core.Bounds) { width.Set(b.Width) },
+			OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) },
 			Children: []core.Node{
 				content,
 				core.View{

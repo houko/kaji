@@ -664,7 +664,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 								Axis:        base.Horizontal,
 								HandleLabel: "Resize workspace panes",
 								Style:       core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-								OnLayout:    func(b core.Bounds) { rowWidth.Set(b.Width) },
+								OnLayout:    func(b core.Bounds) { rowWidth.Set(b.Size.Width) },
 								Panels: []base.ResizablePanel{
 									{
 										MinSize: 220,
