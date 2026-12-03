@@ -40,11 +40,11 @@ func (q *postQueue) drain() {
 	}
 }
 
-// newShareTestState builds the parts of AppState the share sheet, the outbox and the viewed-file cache use, over storage kept in backend and files kept in dir. It has no daemon client, as an app whose host is unreachable.
+// newShareTestState builds the parts of AppState the share sheet, the outbox and the viewed-file cache use, over storage kept in backend and dir as the app's data directory. The viewed-file cache holds 3 files and 40 bytes, and no file over 16 bytes. It has no daemon client, as an app whose host is unreachable.
 func newShareTestState(t *testing.T, backend mapBackend, dir string) (*AppState, *postQueue) {
 	t.Helper()
 	q := &postQueue{}
-	cx := core.NewRoot(core.RootOptions{Storage: core.NewStore(backend), Post: q.post})
+	cx := core.NewRoot(core.RootOptions{Storage: core.NewStore(backend), Post: q.post, DataDir: dir})
 	s := &AppState{
 		Scope:               cx,
 		Toasts:              ui.NewToaster(cx),
@@ -73,7 +73,6 @@ func newShareTestState(t *testing.T, backend mapBackend, dir string) (*AppState,
 	s.Chat = newChatUXState(cx, s)
 	s.Outbox = newOutboxState(cx, s)
 	s.Shares = newShareInState(cx, s)
-	s.Shares.dir = filepath.Join(dir, "shared")
 	s.ViewedFiles = newFileCacheIn(cx, s, filepath.Join(dir, "viewed-files"), 3, 40, 16)
 	return s, q
 }
