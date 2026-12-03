@@ -23,7 +23,7 @@ type processMemoryCounters struct {
 	PeakPagefileUsage          uintptr
 }
 
-// listProcesses walks a toolhelp snapshot and reads each process's times and working set; processes the daemon's user may not open keep zero usage.
+// listProcesses walks one toolhelp snapshot and reads each process's times and working set; processes the daemon's user may not open keep zero usage. gopsutil is not used here: its Windows Ppid takes a fresh toolhelp snapshot of every process for each PID, which makes a full listing quadratic.
 func listProcesses(context.Context) ([]procInfo, error) {
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
@@ -60,4 +60,8 @@ func readProcessUsage(p *procInfo, now time.Time) {
 	if r, _, _ := procK32GetProcessMemoryInfo.Call(uintptr(h), uintptr(unsafe.Pointer(&mc)), uintptr(mc.CB)); r != 0 {
 		p.RSS = uint64(mc.WorkingSetSize)
 	}
+}
+
+func filetimeTicks(ft windows.Filetime) uint64 {
+	return uint64(ft.HighDateTime)<<32 | uint64(ft.LowDateTime)
 }

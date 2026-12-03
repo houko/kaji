@@ -3,7 +3,6 @@
 package plugins
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm/kaji/pkg/daemon/stdiorpc"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -329,10 +329,8 @@ func (p *pluginProcess) call(ctx context.Context, msg map[string]any) (json.RawM
 }
 
 func (p *pluginProcess) readLoop(r io.Reader) {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
-	for sc.Scan() {
-		line := sc.Bytes()
+	lines := stdiorpc.NewLineReader(r)
+	for line := range lines.Lines() {
 		trimmed := strings.TrimSpace(string(line))
 		if trimmed == "" {
 			continue
@@ -343,6 +341,15 @@ func (p *pluginProcess) readLoop(r io.Reader) {
 			continue
 		}
 		p.handle(msg)
+	}
+	// A plugin whose output can no longer be read would block on a full pipe, so it is failed with the read error instead.
+	if err := lines.Err(); err != nil {
+		p.mu.Lock()
+		if p.lastErr == "" {
+			p.lastErr = "reading plugin output: " + err.Error()
+		}
+		p.mu.Unlock()
+		killProcessGroup(p.cmd)
 	}
 }
 

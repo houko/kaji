@@ -176,12 +176,17 @@ func (s *AppState) RefreshWorkflows() {
 	}()
 }
 
-// RefreshTunnelsAndHub loads tunnel states, hub hosts, push devices, and speech status.
+// RefreshTunnelsAndHub loads tunnel states, hub hosts, push devices, and speech status. It may be called from any goroutine (daemon events and action goroutines call it); the selected workspace is read on the graph goroutine through Scope.Post.
 func (s *AppState) RefreshTunnelsAndHub() {
+	s.Scope.Post(s.refreshTunnelsAndHub)
+}
+
+func (s *AppState) refreshTunnelsAndHub() {
 	cl := s.Client()
 	if cl == nil {
 		return
 	}
+	skillsCwd := s.selectedWorkspaceCwdUntracked()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -190,7 +195,7 @@ func (s *AppState) RefreshTunnelsAndHub() {
 		devs, _ := cl.ListPushDevices(ctx)
 		sp, _ := cl.SpeechStatus(ctx)
 		profs, _ := cl.ListProfiles(ctx)
-		skills, _ := cl.ListSkills(ctx, s.selectedWorkspaceCwdUntracked())
+		skills, _ := cl.ListSkills(ctx, skillsCwd)
 		s.Scope.Post(func() {
 			s.Tunnels.Set(tuns)
 			s.HubHosts.Set(hosts)
@@ -470,10 +475,10 @@ func (s *AppState) RewindAgentWithMode(agentID string, toSeq int64, mode string)
 			return
 		}
 		s.LoadTimeline(agentID)
-		if ws := s.SelectedWorkspace(); ws != nil {
-			s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
-		}
 		s.Scope.Post(func() {
+			if ws := s.SelectedWorkspace(); ws != nil {
+				s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+			}
 			s.RewindTargetRow.Set(nil)
 			if restoreDraft != "" && s.SelectedAgentID.GetUntracked() == agentID && strings.TrimSpace(s.ComposerDraft.GetUntracked()) == "" {
 				s.ComposerDraft.Set(restoreDraft)

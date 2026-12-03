@@ -19,6 +19,19 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
+// rpcEnvelope is any JSON-RPC 2.0 frame, as the fake ACP and Codex servers in these tests read them.
+type rpcEnvelope struct {
+	JSONRPC string          `json:"jsonrpc,omitempty"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method,omitempty"`
+	Params  json.RawMessage `json:"params,omitempty"`
+	Result  json.RawMessage `json:"result,omitempty"`
+	Error   *struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+	} `json:"error,omitempty"`
+}
+
 type recordingSink struct {
 	mu        sync.Mutex
 	reasoning string
@@ -100,6 +113,8 @@ func TestHelperProcess(t *testing.T) {
 		runFakeCodexCLI()
 	case "acp-rich":
 		runFakeRichACPServer()
+	case "acp-large":
+		runFakeLargeACPServer()
 	case "codex-catalog":
 		runFakeCodexCatalogServer()
 	case "codex-app-server":
@@ -380,7 +395,7 @@ func runFakeCodexAppServer() {
 	var questionAnswer string
 	var steeredText string
 	for sc.Scan() {
-		var msg codexRPCMessage
+		var msg rpcEnvelope
 		if json.Unmarshal(sc.Bytes(), &msg) != nil {
 			continue
 		}
