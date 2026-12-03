@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -1207,7 +1208,7 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 				s.setCheckoutStatus(st)
 			}
 			// A diff fetched for a scope the pane has since left (a turn chip pressed while it ran) must not replace the live subscription's diff of the new scope.
-			if cur, curOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: cwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()}); cur == diffReq && curOK == diffOK {
+			if cur, curOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: cwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()}); reflect.DeepEqual(cur, diffReq) && curOK == diffOK {
 				s.DiffFiles.Set(diffResp.Files)
 				s.DiffReview.Error.Set(diffResp.Error)
 				if len(diffResp.Files) > 0 && s.SelectedDiffPath.GetUntracked() == "" {

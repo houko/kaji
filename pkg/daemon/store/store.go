@@ -203,6 +203,12 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateReviewNotes(); err != nil {
 		return err
 	}
+	if err := s.migrateSavedPrompts(); err != nil {
+		return err
+	}
+	if err := s.migrateSecrets(); err != nil {
+		return err
+	}
 	if err := s.migrateReviewRuns(); err != nil {
 		return err
 	}
