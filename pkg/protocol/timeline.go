@@ -26,6 +26,8 @@ const (
 	TimelineAutoReview TimelineItemType = "auto_review"
 	// TimelinePromptCanceled records a prompt a plugin's agent.turn.before dropped before it reached the agent: PluginID names the plugin, Text and Attachments are the prompt, and Cancel holds the reason.
 	TimelinePromptCanceled TimelineItemType = "prompt_canceled"
+	// TimelineRestack records the verification of a restack when the agent's restack turn ends; Restack holds it.
+	TimelineRestack TimelineItemType = "restack"
 )
 
 // ToolCallStatus tracks the lifecycle of an individual tool invocation.
@@ -127,6 +129,8 @@ type TimelineItem struct {
 	Compaction *CompactionDetail `json:"compaction,omitempty"`
 	// Cancel details a TimelinePromptCanceled row.
 	Cancel *PromptCancel `json:"cancel,omitempty"`
+	// Restack details a TimelineRestack row.
+	Restack *Restack `json:"restack,omitempty"`
 }
 
 // TurnDiffStat summarizes what one agent turn changed in its checkout, between its start and end checkpoints.

@@ -32,6 +32,9 @@ type Project struct {
 	SharedPaths []string `json:"sharedPaths,omitempty"`
 	// Cleanup overrides the daemon-wide workspace cleanup rules for this project; nil inherits them.
 	Cleanup *ProjectWorkspaceCleanup `json:"cleanup,omitempty"`
+	// ShipMode is how Ship delivers this project's work when its repository's kaji.yaml declares no ship section; empty means branch_pr. ShipPrompt names the saved prompt a custom mode runs.
+	ShipMode   ShipMode `json:"shipMode,omitempty"`
+	ShipPrompt string   `json:"shipPrompt,omitempty"`
 }
 
 // WorkspaceLabel is a host-local colored tag assigned to workspaces.

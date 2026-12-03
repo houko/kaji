@@ -212,6 +212,9 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateReviewRuns(); err != nil {
 		return err
 	}
+	if err := s.migrateRestacks(); err != nil {
+		return err
+	}
 	if err := s.migrateBoards(); err != nil {
 		return err
 	}
@@ -395,6 +398,9 @@ func (s *Store) DeleteWorkspace(id string) error {
 		return err
 	}
 	if _, err := s.db.Exec(`DELETE FROM review_runs WHERE workspace_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(`DELETE FROM restacks WHERE workspace_id = ?`, id); err != nil {
 		return err
 	}
 	_, err := s.db.Exec(`DELETE FROM secrets WHERE scope = 'workspace' AND scope_id = ?`, id)

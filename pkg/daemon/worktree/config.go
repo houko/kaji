@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm/kaji/pkg/protocol"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -132,6 +133,33 @@ func Load(dir string) (Config, error) {
 		return Config{}, nil
 	}
 	return normalize("paseo.json", *doc.Worktree)
+}
+
+// LoadShip reads the top-level ship section of kaji.yaml in dir, the repository's delivery policy for Ship. It returns nil when the file or the section is absent, and an error when kaji.yaml does not parse or names an unknown mode.
+func LoadShip(dir string) (*protocol.ShipPolicy, error) {
+	if dir == "" {
+		return nil, nil
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "kaji.yaml"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var doc struct {
+		Ship *protocol.ShipPolicy `yaml:"ship"`
+	}
+	if err := yaml.Unmarshal(b, &doc); err != nil {
+		return nil, fmt.Errorf("failed to parse kaji.yaml in %s: %w", dir, err)
+	}
+	if doc.Ship == nil {
+		return nil, nil
+	}
+	if doc.Ship.Mode != "" && !doc.Ship.Mode.Valid() {
+		return nil, fmt.Errorf("kaji.yaml: unknown ship.mode %q (want trunk, branch_pr or custom)", doc.Ship.Mode)
+	}
+	return doc.Ship, nil
 }
 
 var portRangeRe = regexp.MustCompile(`^(\d{1,5})-(\d{1,5})$`)
