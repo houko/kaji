@@ -370,14 +370,41 @@ func newHostCmd() *cobra.Command {
 		},
 	}
 
-	var label, token string
+	var label, token, sshHost string
+	var sshFlags sshTargetFlags
+	var bootstrap, asService bool
 	addCmd := &cobra.Command{
-		Use:   "add <url-or-pairing-link>",
-		Short: "Register a remote Kaji daemon host",
-		Args:  cobra.ExactArgs(1),
+		Use:   "add <url-or-pairing-link> | --ssh <ssh-host>",
+		Short: "Register a remote Kaji daemon host, directly or over SSH (optionally installing kaji there first with --bootstrap)",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if sshHost != "" {
+				return cobra.NoArgs(cmd, args)
+			}
+			return cobra.ExactArgs(1)(cmd, args)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			h := protocol.ConnectedHost{Name: label, URL: args[0], AuthToken: token}
-			if offer, err := relay.DecodePairingURL(args[0]); err == nil {
+			if sshHost == "" && (bootstrap || asService) {
+				return errors.New("--bootstrap and --service need --ssh")
+			}
+			var h protocol.ConnectedHost
+			if sshHost != "" {
+				t, err := sshFlags.target(sshHost)
+				if err != nil {
+					return err
+				}
+				if bootstrap {
+					if err := runSSHBootstrap(t, asService, false); err != nil {
+						return err
+					}
+				}
+				h = protocol.ConnectedHost{Name: label, URL: t.URI(), AuthToken: token}
+				if h.Name == "" {
+					h.Name = t.Host
+				}
+			} else {
+				h = protocol.ConnectedHost{Name: label, URL: args[0], AuthToken: token}
+			}
+			if offer, err := relay.DecodePairingURL(h.URL); err == nil {
 				h.URL = offer.DirectURL
 				h.RelayURL = offer.RelayURL
 				h.PublicKey = offer.DaemonPublicKey
@@ -402,6 +429,10 @@ func newHostCmd() *cobra.Command {
 	}
 	addCmd.Flags().StringVar(&label, "label", "", "Display label")
 	addCmd.Flags().StringVar(&token, "auth-token", "", "Optional auth token")
+	addCmd.Flags().StringVar(&sshHost, "ssh", "", "Reach the host through ssh: an ssh config alias, [user@]host or ssh:// URI")
+	sshFlags.register(addCmd)
+	addCmd.Flags().BoolVar(&bootstrap, "bootstrap", false, "Install, upgrade and start kaji on the --ssh host first")
+	addCmd.Flags().BoolVar(&asService, "service", false, "With --bootstrap, run the remote daemon as a launchd/systemd user service")
 
 	probeCmd := &cobra.Command{
 		Use:   "probe",
@@ -447,7 +478,7 @@ func newHostCmd() *cobra.Command {
 		},
 	}
 
-	cmd.AddCommand(lsCmd, addCmd, probeCmd, rmCmd, newHostUpdateCmd())
+	cmd.AddCommand(lsCmd, addCmd, probeCmd, rmCmd, newHostUpdateCmd(), newHostInstallCmd())
 	return cmd
 }
 

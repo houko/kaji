@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"syscall"
@@ -20,18 +21,20 @@ import (
 	"github.com/yldm/kaji/pkg/daemon/config"
 	"github.com/yldm/kaji/pkg/daemon/control"
 	"github.com/yldm/kaji/pkg/daemon/server"
+	"github.com/yldm/kaji/pkg/daemon/service"
 	"github.com/yldm/kaji/pkg/protocol"
 	"go.yaml.in/yaml/v3"
 )
 
 // runDaemonForeground runs the daemon until SIGINT/SIGTERM or a shutdown RPC, and replaces the process on a restart RPC.
-func runDaemonForeground(listen string, desktopManaged bool, webHandler http.Handler) error {
+func runDaemonForeground(listen string, desktopManaged, serviceManaged bool, webHandler http.Handler) error {
 	intents := make(chan server.LifecycleIntent, 1)
 	exe, _ := os.Executable()
 	d, err := server.Start(server.Options{
 		HomeDir:        flagHome,
 		ListenAddr:     listen,
 		DesktopManaged: desktopManaged,
+		ServiceManaged: serviceManaged,
 		WorkerBinary:   exe,
 		WebUIHandler:   webHandler,
 		OnLifecycle: func(in server.LifecycleIntent) {
@@ -77,6 +80,7 @@ func newDaemonLifecycleCmds() []*cobra.Command {
 		newDaemonDiagnosticsCmd(),
 		newDaemonConfigCmd(),
 		newDaemonAwakeCmd(),
+		newDaemonServiceCmd(),
 	}
 }
 
@@ -146,7 +150,7 @@ func newDaemonStatusCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				out["process"] = map[string]any{"running": running, "pid": inst.PID, "healthy": inst.Healthy, "desktopManaged": inst.DesktopManaged, "embedded": inst.Embedded}
+				out["process"] = map[string]any{"running": running, "pid": inst.PID, "healthy": inst.Healthy, "desktopManaged": inst.DesktopManaged, "serviceManaged": inst.ServiceManaged, "embedded": inst.Embedded}
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -173,6 +177,8 @@ func newDaemonStatusCmd() *cobra.Command {
 							kind = "inside the desktop app"
 						} else if p["desktopManaged"] == true {
 							kind = "managed by the desktop app"
+						} else if p["serviceManaged"] == true {
+							kind = "managed by " + service.Manager(runtime.GOOS)
 						}
 						fmt.Printf("Process:  running, PID %v (%s), health %s\n", p["pid"], kind, map[bool]string{true: "ok", false: "unreachable"}[p["healthy"] == true])
 					} else {
