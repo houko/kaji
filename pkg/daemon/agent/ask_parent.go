@@ -81,7 +81,7 @@ func (m *Manager) Reply(callerID, questionID, answer string) (protocol.AgentSnap
 	if callerID != "" {
 		subID = m.SubscribeFinish(callerID, q.AskerAgentID)
 	}
-	body := fmt.Sprintf("Answer to your question %s:\n\n%s", q.ID, answer)
+	body := fmt.Sprintf("Your parent answered %s:\n\n%s", q.ID, answer)
 	snap, err := m.sendMessage(protocol.SendAgentMessageRequest{AgentID: q.AskerAgentID, Text: body}, src)
 	if err != nil {
 		if subID != "" {

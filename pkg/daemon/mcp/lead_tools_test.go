@@ -192,12 +192,15 @@ func TestLeadToolsOverMCP(t *testing.T) {
 	if asked.QuestionID == "" || status.Agent.AwaitingQuestionID != asked.QuestionID {
 		t.Fatalf("awaiting state: %q %+v", asked.QuestionID, status.Agent)
 	}
-	waitSettled(t, am, lead.ID)
+	// The demo provider answers a prompt mentioning a question with a question of its own, so the lead stays busy; reply does not need it idle.
 	call(t, cs, "reply", map[string]any{"questionId": asked.QuestionID, "answer": "main"}, nil)
+	status.Agent = agentSummary{}
 	call(t, cs, "get_agent_status", map[string]any{"agentId": kids[0].AgentID}, &status)
 	if status.Agent.AwaitingQuestionID != "" {
 		t.Fatalf("answered question still awaited: %+v", status.Agent)
 	}
 	waitSettled(t, am, kids[0].AgentID)
-	waitSettled(t, am, lead.ID)
+	if err := am.Abort(lead.ID); err != nil {
+		t.Fatal(err)
+	}
 }

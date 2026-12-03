@@ -149,6 +149,7 @@ func TestSendQueuedNowChecksOwner(t *testing.T) {
 	if _, err := mgr.SendQueuedNow(child.ID, lead.ID, r.QueuedMessageID); err != nil {
 		t.Fatal(err)
 	}
+	sp.release(child.ID)
 	waitSettled(t, mgr, child.ID)
 	if reqs := sp.requestsFor(child.ID); len(reqs) != 2 || !strings.HasPrefix(reqs[1].Prompt, "urgent fix") {
 		t.Fatalf("send now should interrupt and run the message: %+v", reqs)

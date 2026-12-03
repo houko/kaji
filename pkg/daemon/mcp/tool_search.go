@@ -177,6 +177,11 @@ func registerToolSearch(c *catalog) {
 		slices.SortStableFunc(found, func(a, b scored) int {
 			return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(a.d.tool.Name, b.d.tool.Name))
 		})
+		// Whole groups load, so only matches close to the best one count; a stray description hit must not load an unrelated group.
+		if len(found) > 0 {
+			floor := (found[0].score + 1) / 2
+			found = slices.DeleteFunc(found, func(f scored) bool { return f.score < floor })
+		}
 		if len(found) > toolSearchLimit {
 			found = found[:toolSearchLimit]
 		}
