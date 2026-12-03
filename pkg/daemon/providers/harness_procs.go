@@ -20,7 +20,7 @@ var harnessProcs = struct {
 	byID map[int]HarnessProcess
 }{byID: make(map[int]HarnessProcess)}
 
-// trackHarness records a started harness process of agentID. Entries are pruned by the sampler once the process is gone, so no exit hook is needed.
+// trackHarness records a started harness process of agentID. The provider calls untrackHarness once it has waited for the process; the sampler also drops entries whose process is gone or was replaced.
 func trackHarness(cmd *exec.Cmd, agentID string) {
 	if cmd.Process == nil || agentID == "" {
 		return
@@ -28,6 +28,14 @@ func trackHarness(cmd *exec.Cmd, agentID string) {
 	harnessProcs.mu.Lock()
 	harnessProcs.byID[cmd.Process.Pid] = HarnessProcess{PID: cmd.Process.Pid, AgentID: agentID, StartedAt: time.Now()}
 	harnessProcs.mu.Unlock()
+}
+
+// untrackHarness drops cmd's entry after the provider waited for it, so the list stays bounded while the sampler is off.
+func untrackHarness(cmd *exec.Cmd) {
+	if cmd.Process == nil {
+		return
+	}
+	ForgetHarnessProcess(cmd.Process.Pid)
 }
 
 // HarnessProcesses lists the recorded harness processes. A PID may have exited or been reused since; callers compare StartedAt with the process start time.

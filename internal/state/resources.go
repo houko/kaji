@@ -152,6 +152,9 @@ func (r *ResourcesState) RefreshSnapshot() {
 		defer cancel()
 		snap, err := cl.ResourcesSnapshot(ctx)
 		r.app.Scope.Post(func() {
+			if r.app.Client() != cl {
+				return
+			}
 			if err != nil {
 				r.SnapshotErr.Set(err.Error())
 				return
@@ -262,7 +265,7 @@ func GroupResourceUsage(usage []protocol.ResourceUsage, workspaces []protocol.Wo
 	return out
 }
 
-// RefreshHostMachines asks every connected saved host for its machine status; the Hosts settings list calls it when shown. The active host answers through the app's client, the others through their background sessions.
+// RefreshHostMachines asks every connected saved host for its machine status; the Hosts settings list calls it when shown and as hosts connect. The active host answers through the app's client, the others through their background sessions. A host that is no longer connected, or fails to answer, loses its status rather than keep a stale one. Runs on the UI goroutine.
 func (r *ResourcesState) RefreshHostMachines() {
 	clients := map[string]*client.Client{}
 	if cl := r.app.Client(); cl != nil {
@@ -275,6 +278,13 @@ func (r *ResourcesState) RefreshHostMachines() {
 		}
 	}
 	r.app.hostExt.mu.Unlock()
+	r.setHostMachines(func(m map[string]HostMachine) {
+		for id := range m {
+			if clients[id] == nil {
+				delete(m, id)
+			}
+		}
+	})
 	for id, cl := range clients {
 		go func(id string, cl *client.Client) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -286,19 +296,28 @@ func (r *ResourcesState) RefreshHostMachines() {
 				hm.Status = &st
 			case protocol.IsUnsupportedRPCError(err):
 				hm.NeedsUpdate = true
-			default:
-				return
 			}
 			r.app.Scope.Post(func() {
-				next := map[string]HostMachine{}
-				for k, v := range r.Machines.GetUntracked() {
-					next[k] = v
-				}
-				next[id] = hm
-				r.Machines.Set(next)
+				r.setHostMachines(func(m map[string]HostMachine) {
+					if hm.Status == nil && !hm.NeedsUpdate {
+						delete(m, id)
+						return
+					}
+					m[id] = hm
+				})
 			})
 		}(id, cl)
 	}
+}
+
+// setHostMachines applies edit to a copy of the host machine statuses and publishes it.
+func (r *ResourcesState) setHostMachines(edit func(map[string]HostMachine)) {
+	next := map[string]HostMachine{}
+	for k, v := range r.Machines.GetUntracked() {
+		next[k] = v
+	}
+	edit(next)
+	r.Machines.Set(next)
 }
 
 // FormatBytes renders a byte count with binary units, as memory and disk sizes are shown.

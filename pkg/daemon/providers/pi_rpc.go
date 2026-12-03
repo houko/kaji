@@ -154,6 +154,7 @@ func (p *PiRPCProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 		return TurnResult{}, fmt.Errorf("start %s: %w", p.spec.ID, err)
 	}
 	trackHarness(cmd, req.AgentID)
+	defer untrackHarness(cmd)
 
 	var (
 		writeMu   sync.Mutex

@@ -491,6 +491,7 @@ func (s *claudeSession) readLoop(stdout io.Reader) {
 		s.handle(ev)
 	}
 	waitErr := s.cmd.Wait()
+	untrackHarness(s.cmd)
 	s.terminate(waitErr)
 }
 

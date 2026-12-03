@@ -137,6 +137,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 		return TurnResult{}, fmt.Errorf("start claude: %w", err)
 	}
 	trackHarness(cmd, req.AgentID)
+	defer untrackHarness(cmd)
 
 	var result TurnResult
 	scanner := bufio.NewScanner(stdout)

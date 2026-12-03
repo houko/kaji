@@ -133,6 +133,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		return TurnResult{}, true, err
 	}
 	trackHarness(cmd, req.AgentID)
+	defer untrackHarness(cmd)
 	defer func() {
 		_ = stdin.Close()
 		if cmd.Process != nil {
@@ -843,6 +844,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 		return TurnResult{}, fmt.Errorf("start codex: %w", err)
 	}
 	trackHarness(cmd, req.AgentID)
+	defer untrackHarness(cmd)
 
 	var result TurnResult
 	seenTools := make(map[string]bool)
