@@ -97,24 +97,25 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) co
 		// Only 1 terminal exists: spawn a second terminal and split side-by-side once attached.
 		prevActive := activeID
 		app.CreateAndAttachTerminal()
+		// The poll reads Terminals, so each check runs on the graph goroutine; done is only touched there.
+		done := false
 		go func() {
 			for range 25 {
-				var secondID string
-				for _, t := range app.Terminals.GetUntracked() {
-					if t.ID != prevActive && app.LiveTerminal(t.ID) != nil {
-						secondID = t.ID
-						break
+				app.Scope.Post(func() {
+					if done {
+						return
 					}
-				}
-				if secondID != "" {
-					app.Scope.Post(func() {
-						if prevActive != "" {
-							app.ActiveTerminalID.Set(prevActive)
+					for _, t := range app.Terminals.GetUntracked() {
+						if t.ID != prevActive && app.LiveTerminal(t.ID) != nil {
+							done = true
+							if prevActive != "" {
+								app.ActiveTerminalID.Set(prevActive)
+							}
+							app.SplitTerminalID.Set(t.ID)
+							return
 						}
-						app.SplitTerminalID.Set(secondID)
-					})
-					return
-				}
+					}
+				})
 				time.Sleep(80 * time.Millisecond)
 			}
 		}()

@@ -57,6 +57,11 @@ type claudeTurn struct {
 	autonomousDone func(TurnResult, error)
 	// limitText is the text of a rate_limit API error envelope; the turn's error result then reports a usage limit instead of streaming it as a reply.
 	limitText string
+	// compacting marks a /compact turn (see claude_compact.go); compacted records that Claude Code reported the compact boundary.
+	compacting bool
+	compacted  bool
+	// contextTokens is what the turn's latest main-thread API request held in the context window (see claudeContextTokens).
+	contextTokens int
 }
 
 type claudeTaskInfo struct {
@@ -429,7 +434,12 @@ func (s *claudeSession) interrupt() {
 
 // runTurn drives one user turn over the session and blocks until its result, an abort, or process exit.
 func (s *claudeSession) runTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
-	turn := &claudeTurn{ctx: ctx, req: req, sink: sink, done: make(chan struct{})}
+	return s.run(&claudeTurn{ctx: ctx, req: req, sink: sink, done: make(chan struct{})})
+}
+
+// run sends turn's prompt and blocks until its result, an abort, or process exit.
+func (s *claudeSession) run(turn *claudeTurn) (TurnResult, error) {
+	ctx, req := turn.ctx, turn.req
 	s.mu.Lock()
 	if s.closing {
 		// terminate already ran (or is about to), so nothing would ever settle this turn.
@@ -717,6 +727,11 @@ func (s *claudeSession) handle(ev map[string]any) {
 				turn.limitText = assistantText(ev)
 				return
 			}
+			if typ == "assistant" {
+				if n := claudeContextTokens(ev); n > 0 {
+					turn.contextTokens = n
+				}
+			}
 			s.dispatch(turn, typ, ev)
 		}
 	case "result":
@@ -734,6 +749,11 @@ func (s *claudeSession) handle(ev map[string]any) {
 					u.OutputTokens = int(v)
 				}
 			}
+			// A /compact turn's own request says nothing about the compacted context, which the compaction row reports instead.
+			if window := claudeContextWindow(ev); window > 0 && turn.contextTokens > 0 && !turn.compacting {
+				u.ContextWindowMaxTokens = window
+				u.ContextWindowUsed = turn.contextTokens
+			}
 			turn.result.Usage = &u
 			turn.sink.OnUsage(u)
 		}
@@ -744,6 +764,8 @@ func (s *claudeSession) handle(ev map[string]any) {
 			err = turn.ctx.Err()
 		} else if limitErr := s.usageLimitResult(turn, ev); limitErr != nil {
 			err = limitErr
+		} else if turn.compacting && !turn.compacted && turn.ctx.Err() == nil {
+			err = compactNotDone(ev)
 		}
 		s.finishTurn(turn, err)
 	}
@@ -910,6 +932,11 @@ func (s *claudeSession) handleSystem(ev map[string]any) {
 		close(s.bgChanged)
 		s.bgChanged = make(chan struct{})
 		s.mu.Unlock()
+	case "compact_boundary":
+		if turn := s.currentTurn(); turn != nil && turn.compacting {
+			turn.compacted = true
+			turn.result.Compaction = readClaudeCompactBoundary(ev)
+		}
 	case "task_started":
 		s.emit(s.observeTaskStarted(ev))
 	case "task_updated":

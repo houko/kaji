@@ -54,8 +54,10 @@ func AttentionKind(reason string) string {
 
 // ClientHeartbeat reports where a client's user is looking, so the daemon can route notifications to the right device and skip the ones the user is already watching.
 type ClientHeartbeat struct {
-	DeviceType             string     `json:"deviceType"` // "web" | "mobile" | "desktop"
-	FocusedAgentID         string     `json:"focusedAgentId,omitempty"`
+	DeviceType     string `json:"deviceType"` // "web" | "mobile" | "desktop"
+	FocusedAgentID string `json:"focusedAgentId,omitempty"`
+	// SplitAgentID is a second agent on screen, in Kaji's split pane beside the focused one; it counts as watched too.
+	SplitAgentID           string     `json:"splitAgentId,omitempty"`
 	FocusedTerminalID      string     `json:"focusedTerminalId,omitempty"`
 	LastActivityAt         time.Time  `json:"lastActivityAt"`
 	AppVisible             bool       `json:"appVisible"`
@@ -182,6 +184,8 @@ type AgentAttentionEvent struct {
 	Timestamp    time.Time             `json:"timestamp"`
 	ShouldNotify bool                  `json:"shouldNotify"`
 	Notification AttentionNotification `json:"notification"`
+	// Muted is set when the agent or its workspace is muted: a client then shows the notification only for a prompt, and only while its MutedAllowUrgent preference is on.
+	Muted bool `json:"muted,omitempty"`
 }
 
 // TerminalAttentionEvent tells clients an agent CLI running in a terminal needs input or finished.
@@ -194,6 +198,8 @@ type TerminalAttentionEvent struct {
 	Title        string `json:"title"`
 	Body         string `json:"body"`
 	ShouldNotify bool   `json:"shouldNotify"`
+	// Muted is set when the terminal's workspace is muted, as AgentAttentionEvent.Muted.
+	Muted bool `json:"muted,omitempty"`
 }
 
 // --- Notification preferences ---
@@ -224,13 +230,14 @@ const (
 // DefaultNotificationVolume is the volume the app plays its own notification sounds at.
 const DefaultNotificationVolume = 0.8
 
-// NotificationPreferences says which events notify a device (per push device on the daemon, per app install locally). Sound and Volume apply to the app's own notifications only.
+// NotificationPreferences says which events notify a device (per push device on the daemon, per app install locally). Sound and Volume apply to the app's own notifications only. MutedAllowUrgent lets permission and question prompts (and terminals asking for input) of a muted workspace or agent still notify.
 type NotificationPreferences struct {
-	Enabled bool                          `json:"enabled"`
-	Events  NotificationEventPreferences  `json:"events"`
-	Plugins NotificationPluginPreferences `json:"plugins"`
-	Sound   string                        `json:"sound"`
-	Volume  float64                       `json:"volume"`
+	Enabled          bool                          `json:"enabled"`
+	Events           NotificationEventPreferences  `json:"events"`
+	Plugins          NotificationPluginPreferences `json:"plugins"`
+	Sound            string                        `json:"sound"`
+	Volume           float64                       `json:"volume"`
+	MutedAllowUrgent bool                          `json:"mutedAllowUrgent"`
 }
 
 // NotificationSoundIsBuiltin reports whether sound names one of the sounds the app plays itself rather than a file.
@@ -253,9 +260,10 @@ func DefaultNotificationPreferences() NotificationPreferences {
 			TerminalNeedsInput: true,
 			TerminalFinished:   false,
 		},
-		Plugins: NotificationPluginPreferences{Enabled: true, Muted: []string{}},
-		Sound:   NotificationSoundSystem,
-		Volume:  DefaultNotificationVolume,
+		Plugins:          NotificationPluginPreferences{Enabled: true, Muted: []string{}},
+		Sound:            NotificationSoundSystem,
+		Volume:           DefaultNotificationVolume,
+		MutedAllowUrgent: true,
 	}
 }
 
@@ -275,8 +283,9 @@ func ParseNotificationPreferences(raw []byte) NotificationPreferences {
 			Enabled *bool    `json:"enabled"`
 			Muted   []string `json:"muted"`
 		} `json:"plugins"`
-		Sound  *string  `json:"sound"`
-		Volume *float64 `json:"volume"`
+		Sound            *string  `json:"sound"`
+		Volume           *float64 `json:"volume"`
+		MutedAllowUrgent *bool    `json:"mutedAllowUrgent"`
 	}
 	if len(raw) == 0 || json.Unmarshal(raw, &in) != nil {
 		return out
@@ -287,6 +296,7 @@ func ParseNotificationPreferences(raw []byte) NotificationPreferences {
 		}
 	}
 	set(&out.Enabled, in.Enabled)
+	set(&out.MutedAllowUrgent, in.MutedAllowUrgent)
 	if e := in.Events; e != nil {
 		set(&out.Events.AgentPermission, e.AgentPermission)
 		set(&out.Events.AgentError, e.AgentError)
@@ -326,16 +336,20 @@ func normalizeMuted(in []string) []string {
 	return out
 }
 
-// NotificationKind identifies what a notification is about, for ShouldDeliver.
+// NotificationKind identifies what a notification is about, for ShouldDeliver. Muted marks an event of a muted workspace or agent.
 type NotificationKind struct {
 	Kind     string // "agent" | "terminal" | "plugin"
 	Reason   string // agent: finished|error|permission; terminal: needs_input|finished
 	PluginID string
+	Muted    bool
 }
 
 // ShouldDeliver reports whether these preferences let the notification through.
 func (p NotificationPreferences) ShouldDeliver(k NotificationKind) bool {
 	if !p.Enabled {
+		return false
+	}
+	if k.Muted && !(p.MutedAllowUrgent && k.NotificationUrgent()) {
 		return false
 	}
 	switch k.Kind {

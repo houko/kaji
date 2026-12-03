@@ -60,38 +60,29 @@ func (s *Service) ListWorktrees(ctx context.Context, cwd string) ([]protocol.Wor
 	return entries, nil
 }
 
-// ApplyWorktreeInclude mirrors Paseo's worktree-include plugin: copies gitignored files
-// listed in `.worktreeinclude` (e.g. .env, .env.local) from repoRoot into a new worktreeDir.
+// ApplyWorktreeInclude mirrors Paseo's worktree-include plugin: copies gitignored files that `.worktreeinclude` (gitignore syntax, e.g. .env, **/.env.local, !.env.example) selects from repoRoot into a new worktreeDir. Git itself evaluates the patterns, so `**`, `!` negation and `/` anchoring behave exactly as in .gitignore.
 func (s *Service) ApplyWorktreeInclude(ctx context.Context, repoRoot, worktreeDir string) ([]string, error) {
 	incFile := filepath.Join(repoRoot, ".worktreeinclude")
-	b, err := os.ReadFile(incFile)
+	if info, err := os.Stat(incFile); err != nil || info.IsDir() {
+		return nil, nil
+	}
+	selected, err := runGit(ctx, repoRoot, "ls-files", "-z", "--others", "--ignored", "--exclude-from="+incFile)
+	if err != nil || selected == "" {
+		return nil, nil
+	}
+	ignored, err := runGit(ctx, repoRoot, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
 	if err != nil {
 		return nil, nil
 	}
-	var patterns []string
-	for _, line := range strings.Split(string(b), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
+	gitignored := map[string]bool{}
+	for _, rel := range strings.Split(ignored, "\x00") {
+		if rel != "" {
+			gitignored[rel] = true
 		}
-		patterns = append(patterns, line)
-	}
-	if len(patterns) == 0 {
-		return nil, nil
-	}
-
-	// List untracked/ignored files in repoRoot and match against patterns.
-	out, err := runGit(ctx, repoRoot, "ls-files", "--others", "--ignored", "--exclude-standard")
-	if err != nil {
-		return nil, nil
 	}
 	var copied []string
-	for _, rel := range strings.Split(strings.TrimSpace(out), "\n") {
-		rel = strings.TrimSpace(rel)
-		if rel == "" {
-			continue
-		}
-		if !matchesAnyPattern(rel, patterns) {
+	for _, rel := range strings.Split(selected, "\x00") {
+		if rel == "" || !gitignored[rel] {
 			continue
 		}
 		src := filepath.Join(repoRoot, filepath.FromSlash(rel))
@@ -101,25 +92,6 @@ func (s *Service) ApplyWorktreeInclude(ctx context.Context, repoRoot, worktreeDi
 		}
 	}
 	return copied, nil
-}
-
-func matchesAnyPattern(rel string, patterns []string) bool {
-	base := filepath.Base(rel)
-	for _, pat := range patterns {
-		if pat == rel || pat == base {
-			return true
-		}
-		if ok, _ := filepath.Match(pat, rel); ok {
-			return true
-		}
-		if ok, _ := filepath.Match(pat, base); ok {
-			return true
-		}
-		if strings.HasSuffix(pat, "/") && strings.HasPrefix(rel, pat) {
-			return true
-		}
-	}
-	return false
 }
 
 func copyFileRegular(src, dst string) error {

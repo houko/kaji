@@ -20,7 +20,7 @@ const (
 // MachineStatus reports facts about the daemon's machine; the client or agent decides how to use them. A nil field is unknown on this platform or could not be read; it is never faked.
 type MachineStatus struct {
 	Cores int `json:"cores"`
-	// CPUBusyPercent is the share of all cores busy over a short sampling window.
+	// CPUBusyPercent is the share of all cores busy since the host's previous reading, a window of a quarter second to about a minute.
 	CPUBusyPercent *float64 `json:"cpuBusyPercent"`
 	// Load1 is the one-minute load average; nil on Windows.
 	Load1 *float64 `json:"load1"`

@@ -86,6 +86,7 @@ func (d *Daemon) startConnectedHosts() {
 	d.startMirrors()
 	d.conn.links.Sync()
 	d.mcp.SetRemoteHosts(mcpRemoteHosts{d: d})
+	d.agents.SetRemoteAgents(mcpRemoteHosts{d: d})
 	d.tunnels.OnChange(func(e protocol.TunnelExposure) {
 		d.broadcastSessionEvent(protocol.MsgTunnelExposureChanged, e)
 	})

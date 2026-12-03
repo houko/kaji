@@ -15,16 +15,16 @@ import (
 )
 
 // pendingQuestionsBar renders Paseo-style interactive QuestionFormCards (AskUserQuestion) and PlanApprovalCards (ExitPlanMode) above the composer whenever an agent pauses for input. composerFocused keeps the digit shortcuts off while the composer holds the keyboard.
-func pendingQuestionsBar(cx *core.Scope, app *state.AppState, composerFocused func() bool) core.Node {
+func pendingQuestionsBar(cx *core.Scope, app *state.AppState, agentID func() string, composerFocused func() bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{
 		When: func() bool {
-			ag := app.SelectedAgent()
+			ag := app.Agent(agentID())
 			return ag != nil && len(ag.PendingQuestions) > 0
 		},
 		Then: func(cx *core.Scope) core.Node {
 			questions := func() []protocol.AgentQuestionRequest {
-				if ag := app.SelectedAgent(); ag != nil {
+				if ag := app.Agent(agentID()); ag != nil {
 					return ag.PendingQuestions
 				}
 				return nil

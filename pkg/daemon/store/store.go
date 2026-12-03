@@ -26,6 +26,8 @@ type Store struct {
 	wsSeq      int64
 	agentSeq   int64
 	labelSeq   int64
+	// searchFTS is set when SQLite offers the FTS5 trigram index the agent search uses (see search_index.go).
+	searchFTS bool
 }
 
 // Open opens or initializes the SQLite database in homeDir/kaji.db (or ":memory:").
@@ -192,10 +194,16 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateWebhooks(); err != nil {
 		return err
 	}
+	if err := s.migrateSearchIndex(); err != nil {
+		return err
+	}
 	if err := s.migrateAgentPRRefs(); err != nil {
 		return err
 	}
 	if err := s.migrateReviewNotes(); err != nil {
+		return err
+	}
+	if err := s.migrateBoards(); err != nil {
 		return err
 	}
 	if err := s.migrateWorkspaceCleanup(); err != nil {
@@ -291,7 +299,10 @@ func (s *Store) ListProjects() ([]protocol.Project, error) {
 func (s *Store) DeleteProject(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM projects WHERE id = ?`, id)
+	if _, err := s.db.Exec(`DELETE FROM projects WHERE id = ?`, id); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`DELETE FROM secrets WHERE scope = 'project' AND scope_id = ?`, id)
 	return err
 }
 
@@ -320,7 +331,10 @@ func (s *Store) SaveWorkspace(w protocol.Workspace) (protocol.Workspace, error) 
 		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id, cwd=excluded.cwd, archived=excluded.archived, data=excluded.data, seq=excluded.seq, updated_at=excluded.updated_at
 	`, w.ID, w.ProjectID, w.Cwd, arch, string(b), w.Sequence, now.UnixNano())
-	return w, err
+	if err != nil {
+		return w, err
+	}
+	return w, writeAgentSearchTitles(s.db, w.ID)
 }
 
 func (s *Store) GetWorkspace(id string) (protocol.Workspace, bool, error) {
@@ -368,7 +382,10 @@ func (s *Store) DeleteWorkspace(id string) error {
 	if _, err := s.db.Exec(`DELETE FROM workspaces WHERE id = ?`, id); err != nil {
 		return err
 	}
-	_, err := s.db.Exec(`DELETE FROM review_notes WHERE workspace_id = ?`, id)
+	if _, err := s.db.Exec(`DELETE FROM review_notes WHERE workspace_id = ?`, id); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`DELETE FROM secrets WHERE scope = 'workspace' AND scope_id = ?`, id)
 	return err
 }
 
@@ -486,7 +503,10 @@ func (s *Store) SaveAgent(a protocol.AgentSnapshot) (protocol.AgentSnapshot, err
 		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET workspace_id=excluded.workspace_id, cwd=excluded.cwd, archived=excluded.archived, data=excluded.data, seq=excluded.seq, updated_at=excluded.updated_at
 	`, a.ID, a.WorkspaceID, a.Cwd, arch, string(b), a.Sequence, now.UnixNano())
-	return a, err
+	if err != nil {
+		return a, err
+	}
+	return a, writeSearchTitle(s.db, a.ID, a.Title, a.WorkspaceID, a.CreatedAt)
 }
 
 func (s *Store) GetAgent(id string) (protocol.AgentSnapshot, bool, error) {
@@ -546,13 +566,19 @@ func (s *Store) DeleteAgent(id string) error {
 	if _, err := s.db.Exec(`DELETE FROM agent_parked_sessions WHERE agent_id = ?`, id); err != nil {
 		return err
 	}
+	if _, err := s.db.Exec(`DELETE FROM agent_search_text WHERE agent_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(`DELETE FROM agent_files WHERE agent_id = ?`, id); err != nil {
+		return err
+	}
 	_, err := s.db.Exec(`DELETE FROM agents WHERE id = ?`, id)
 	return err
 }
 
 // --- Append-only Timeline ---
 
-// AppendTimelineRow allocates the next monotonic sequence for agentID and inserts the row.
+// AppendTimelineRow allocates the next monotonic sequence for agentID and inserts the row, indexing it for search in the same transaction.
 func (s *Store) AppendTimelineRow(agentID string, epoch int, item protocol.TimelineItem) (protocol.TimelineRow, error) {
 	item = protocol.BoundTimelineItem(item)
 	s.mu.Lock()
@@ -572,25 +598,56 @@ func (s *Store) AppendTimelineRow(agentID string, epoch int, item protocol.Timel
 	if err != nil {
 		return row, err
 	}
-	_, err = s.db.Exec(`
+	tx, err := s.db.Begin()
+	if err != nil {
+		return row, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`
 		INSERT INTO timeline_rows(agent_id, epoch, seq, retired, ts, item_json)
 		VALUES (?, ?, ?, 0, ?, ?)
-	`, agentID, epoch, seq, now.UnixNano(), string(b))
-	return row, err
+	`, agentID, epoch, seq, now.UnixNano(), string(b)); err != nil {
+		return row, err
+	}
+	if err := indexTimelineRow(tx, agentID, seq, now, false, item); err != nil {
+		return row, err
+	}
+	return row, tx.Commit()
 }
 
-// UpdateTimelineRow updates an in-progress streaming row in place (e.g. tool call completion or streaming text chunk).
+// UpdateTimelineRow updates an in-progress streaming row in place (e.g. tool call completion or streaming text chunk), re-indexing it for search in the same transaction. Chunks of a message still streaming leave the index alone until the message settles.
 func (s *Store) UpdateTimelineRow(row protocol.TimelineRow) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, err := json.Marshal(protocol.BoundTimelineItem(row.Item))
+	item := protocol.BoundTimelineItem(row.Item)
+	b, err := json.Marshal(item)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var ts int64
+	var retired int
+	if err := tx.QueryRow(`SELECT ts, retired FROM timeline_rows WHERE agent_id = ? AND seq = ?`, row.AgentID, row.Sequence).Scan(&ts, &retired); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+	if _, err := tx.Exec(`
 		UPDATE timeline_rows SET item_json = ? WHERE agent_id = ? AND seq = ?
-	`, string(b), row.AgentID, row.Sequence)
-	return err
+	`, string(b), row.AgentID, row.Sequence); err != nil {
+		return err
+	}
+	if !item.Streaming {
+		if err := indexTimelineRow(tx, row.AgentID, row.Sequence, time.Unix(0, ts).UTC(), retired != 0, item); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // FetchTimeline returns paged timeline rows after afterSeq (default limit 200 per Paseo spec).
@@ -638,12 +695,25 @@ func (s *Store) FetchTimeline(agentID string, afterSeq int64, limit int, include
 	return out, hasMore, lastSeq, nil
 }
 
-// RetireTimelineAfter marks all timeline rows with seq > toSeq as retired (used by rewind).
+// RetireTimelineAfter marks all timeline rows with seq > toSeq as retired (used by rewind) and drops them from the search and files indexes.
 func (s *Store) RetireTimelineAfter(agentID string, toSeq int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`UPDATE timeline_rows SET retired = 1 WHERE agent_id = ? AND seq > ?`, agentID, toSeq)
-	return err
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE timeline_rows SET retired = 1 WHERE agent_id = ? AND seq > ?`, agentID, toSeq); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM agent_search_text WHERE agent_id = ? AND seq > ? AND kind != ?`, agentID, toSeq, protocol.SearchKindTitle); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM agent_files WHERE agent_id = ? AND turn_seq > ?`, agentID, toSeq); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // --- Schedules ---

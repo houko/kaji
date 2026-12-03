@@ -93,9 +93,9 @@ func composerProviderControls(cx *core.Scope, app *state.AppState, chip func(tes
 			OnOpenChange: func(open bool, _ base.Reason) { provOpen.Set(open) },
 			Face: chip("composer-provider", func() *core.SVG {
 				if p := provider(); p != nil {
-					return theme.ProviderIconSVG(p.Provider, p.Extends)
+					return theme.ProviderIconSVG(p.Provider, p.Extends, cx.Dark())
 				}
-				return theme.ProviderIconSVG(app.ComposerProvider.Get(), "")
+				return theme.ProviderIconSVG(app.ComposerProvider.Get(), "", cx.Dark())
 			}, providerLabel),
 			Children: []core.Node{
 				core.Each(func() []protocol.ProviderSnapshotEntry {
@@ -110,7 +110,7 @@ func composerProviderControls(cx *core.Scope, app *state.AppState, chip func(tes
 					func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
 						return ui.MenuItem{
 							TestID: "composer-provider-" + item().Provider,
-							Icon:   theme.ProviderIcon(item().Provider, item().Extends),
+							Icon:   theme.ProviderIcon(cx, item().Provider, item().Extends),
 							TextFunc: func() string {
 								if l := item().Label; l != "" {
 									return l

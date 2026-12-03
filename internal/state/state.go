@@ -54,6 +54,8 @@ const (
 	PaneScripts  PaneKind = "scripts"
 	// PaneSideChat shows the side chat SideChatID names, only ever as the split pane (a sheet on compact windows).
 	PaneSideChat PaneKind = "side_chat"
+	// PaneAgentChat shows the agent SplitAgentID names with its own composer, only ever as the split pane (see agent_split.go).
+	PaneAgentChat PaneKind = "agent_chat"
 )
 
 // HostEntry describes a configured local or remote Kaji/Paseo daemon host.
@@ -189,14 +191,26 @@ type AppState struct {
 	ActivePane          *core.Signal[PaneKind]
 	SplitPane           *core.Signal[PaneKind] // "" when single pane, else right split pane
 	SideChatID          *core.Signal[string]   // the side chat PaneSideChat shows
-	ComposerDraft       *core.Signal[string]
-	ComposerProvider    *core.Signal[string]
-	ComposerModel       *core.Signal[string]
-	ComposerMode        *core.Signal[string]
-	ComposerThinking    *core.Signal[string]
-	ComposerOptions     *core.Signal[map[string]any] // provider option controls (Claude Fast, Codex Speed/Plan, ...)
-	PendingAttachments  *core.Signal[[]protocol.AgentAttachment]
-	VoiceRecording      *core.Signal[bool]
+	SplitAgentID        *core.Signal[string]   // the agent PaneAgentChat shows beside the selected one
+	SplitRatio          *core.Signal[float64]  // the split pane's share of the pane row, 0 for the default even split
+	// FocusedChatPane is the chat whose composer last held the keyboard: ChatPaneMain or ChatPaneSplit.
+	FocusedChatPane *core.Signal[string]
+	// SplitDraft and SplitAttachments are the split composer's draft, stored per agent as the main composer's (see ChatUXState).
+	SplitDraft       *core.Signal[string]
+	SplitAttachments *core.Signal[[]protocol.AgentAttachment]
+	// CompactLayout mirrors the shell's compact breakpoint: compact windows show no split pane.
+	CompactLayout *core.Signal[bool]
+	// recentAgents are the agents shown in the main view, most recent first, for the split toggle.
+	recentAgents       []string
+	lastSelected       string
+	ComposerDraft      *core.Signal[string]
+	ComposerProvider   *core.Signal[string]
+	ComposerModel      *core.Signal[string]
+	ComposerMode       *core.Signal[string]
+	ComposerThinking   *core.Signal[string]
+	ComposerOptions    *core.Signal[map[string]any] // provider option controls (Claude Fast, Codex Speed/Plan, ...)
+	PendingAttachments *core.Signal[[]protocol.AgentAttachment]
+	VoiceRecording     *core.Signal[bool]
 	// Chat holds per-agent composer drafts, create-agent preferences and chat display settings.
 	Chat *ChatUXState
 	// GitRecovery hands failed commits, rejected pushes and conflicts to an agent (see git_recovery.go).
@@ -233,6 +247,8 @@ type AppState struct {
 	DiffReview *DiffReviewState
 	// ReviewNotes holds each workspace's diff review notes as the daemon keeps them.
 	ReviewNotes *ReviewNotesState
+	// Prompts holds the saved prompts the selected workspace can use, their field form and the prompt editor.
+	Prompts *PromptsState
 
 	// Extended Phase A-D State
 	Profiles            *core.Signal[[]protocol.AgentProfile]
@@ -283,6 +299,7 @@ type AppState struct {
 	ListeningPorts       *core.Signal[[]protocol.ListeningPort]
 	WorkspaceEnv         *core.Signal[map[string]string]
 	WorkspaceEnvPath     *core.Signal[string]
+	WorkspaceSecrets     *core.Signal[[]protocol.SecretInfo] // names of the secrets in effect, never values: locked rows in the env editor
 	ForgeIssues          *core.Signal[[]protocol.ForgeIssue]
 	LinearIssues         *core.Signal[[]protocol.ForgeIssue]
 	JiraIssues           *core.Signal[[]protocol.ForgeIssue]
@@ -416,6 +433,12 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ActivePane:           core.NewSignal(cx, PaneChat),
 		SplitPane:            core.NewSignal(cx, PaneKind("")),
 		SideChatID:           core.NewSignal(cx, ""),
+		SplitAgentID:         core.NewSignal(cx, ""),
+		SplitRatio:           core.NewSignal(cx, 0.0),
+		FocusedChatPane:      core.NewSignal(cx, ChatPaneMain),
+		SplitDraft:           core.NewSignal(cx, ""),
+		SplitAttachments:     core.NewSignalFunc(cx, []protocol.AgentAttachment(nil), nil),
+		CompactLayout:        core.NewSignal(cx, false),
 		ComposerDraft:        core.NewSignal(cx, ""),
 		ComposerProvider:     core.NewSignal(cx, "demo"),
 		ComposerModel:        core.NewSignal(cx, ""),
@@ -491,6 +514,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ListeningPorts:       core.NewSignalFunc(cx, []protocol.ListeningPort(nil), nil),
 		WorkspaceEnv:         core.NewSignalFunc(cx, map[string]string{}, nil),
 		WorkspaceEnvPath:     core.NewSignal(cx, ""),
+		WorkspaceSecrets:     core.NewSignalFunc(cx, []protocol.SecretInfo(nil), nil),
 		ForgeIssues:          core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
 		LinearIssues:         core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
 		JiraIssues:           core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
@@ -518,6 +542,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Chat = newChatUXState(cx, s)
 	s.DiffReview = newDiffReviewState(cx, s)
 	s.ReviewNotes = newReviewNotesState(cx, s)
+	s.Prompts = newPromptsState(cx, s)
 	s.GitRecovery = newGitRecoveryState(cx, s)
 
 	// Hydrate persisted remote hosts beside the local host.
@@ -848,8 +873,12 @@ func (s *AppState) scheduleReconnect(host HostEntry, seq uint64, attempt int) {
 	})
 }
 
-// RefreshAll fetches directory, agents, providers, commands, schedules, plugins, and config from the connected daemon.
+// RefreshAll fetches directory, agents, providers, commands, schedules, plugins, and config from the connected daemon. It may be called from any goroutine: connection and action goroutines call it, so the signal reads it starts from run on the graph goroutine through Scope.Post.
 func (s *AppState) RefreshAll() {
+	s.Scope.Post(s.refreshAll)
+}
+
+func (s *AppState) refreshAll() {
 	cl := s.Client()
 	if cl == nil {
 		return
@@ -960,6 +989,7 @@ func (s *AppState) RefreshAll() {
 		}()
 		s.RefreshTunnelsAndHub()
 		s.RefreshWorkflows()
+		s.Scope.Post(s.Prompts.Refresh)
 		if len(s.UsageSnapshots.GetUntracked()) == 0 {
 			s.RefreshUsage(false)
 		}
@@ -1041,6 +1071,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 		s.ActiveTerminalID.Set("")
 		s.SplitTerminalID.Set("")
 		s.WorkspaceEnv.Set(map[string]string{})
+		s.WorkspaceSecrets.Set(nil)
 		s.ForgeIssues.Set(nil)
 		s.Shell.restoreWorkspaceSession(wsID)
 	}
@@ -1075,6 +1106,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 	s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 	s.RefreshWorkspaceEnv(ws.ID)
 	s.RefreshComposerCommands()
+	s.Prompts.Refresh()
 	s.RefreshWorkspaceLifecycle(ws.ID)
 }
 
@@ -1110,8 +1142,12 @@ func (s *AppState) LoadTimeline(agentID string) {
 	s.openTimeline(agentID)
 }
 
-// RefreshWorkspaceSurface reloads files, git status, diff, commits, branches, scripts, and terminals for cwd.
+// RefreshWorkspaceSurface reloads files, git status, diff, commits, branches, scripts, and terminals for cwd. It may be called from any goroutine: building the diff request reads signals and memos, so that part runs on the graph goroutine through Scope.Post.
 func (s *AppState) RefreshWorkspaceSurface(wsID, cwd, baseBranch string) {
+	s.Scope.Post(func() { s.refreshWorkspaceSurface(wsID, cwd, baseBranch) })
+}
+
+func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 	cl := s.Client()
 	if cl == nil || cwd == "" {
 		return
@@ -1140,10 +1176,13 @@ func (s *AppState) RefreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 			if stErr == nil {
 				s.setCheckoutStatus(st)
 			}
-			s.DiffFiles.Set(diffResp.Files)
-			s.DiffReview.Error.Set(diffResp.Error)
-			if len(diffResp.Files) > 0 && s.SelectedDiffPath.GetUntracked() == "" {
-				s.SelectedDiffPath.Set(diffResp.Files[0].Path)
+			// A diff fetched for a scope the pane has since left (a turn chip pressed while it ran) must not replace the live subscription's diff of the new scope.
+			if cur, curOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: cwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()}); cur == diffReq && curOK == diffOK {
+				s.DiffFiles.Set(diffResp.Files)
+				s.DiffReview.Error.Set(diffResp.Error)
+				if len(diffResp.Files) > 0 && s.SelectedDiffPath.GetUntracked() == "" {
+					s.SelectedDiffPath.Set(diffResp.Files[0].Path)
+				}
 			}
 			if notesErr == nil {
 				s.ReviewNotes.apply(notes)
@@ -1270,26 +1309,14 @@ func (s *AppState) handleSlashCommand(text string) bool {
 		s.NotifyInfo("Started fresh conversation")
 		return true
 	case "/compact":
-		if s.SelectedAgentID.GetUntracked() != "" {
-			s.SendRawPrompt("Please summarize our conversation so far into a concise working context checkpoint (decisions made, files modified, open TODOs) so we can continue cleanly.")
+		if agID := s.SelectedAgentID.GetUntracked(); agID != "" {
+			s.CompactAgent(agID, rawArgs)
 			return true
 		}
 	case "/review":
-		ws := s.SelectedWorkspace()
-		if ws != nil {
-			diffSummary := ""
-			if diffs := s.DiffFiles.GetUntracked(); len(diffs) > 0 {
-				var b strings.Builder
-				for _, f := range diffs {
-					fmt.Fprintf(&b, "- %s (+%d -%d)\n", f.Path, f.Additions, f.Deletions)
-				}
-				diffSummary = "\n\nChanged files:\n" + b.String()
-			}
-			prompt := "Please review the current workspace changes for bugs, edge cases, and test gaps."
-			if rawArgs != "" {
-				prompt += " Focus: " + rawArgs
-			}
-			s.SendRawPrompt(prompt + diffSummary)
+		// The built-in review saved prompt (or the repository's or this host's copy of it), with the argument as its focus; the daemon fills in the changed files.
+		if s.SelectedWorkspace() != nil {
+			s.Prompts.Start("review", PromptRun, map[string]string{"focus": rawArgs})
 			return true
 		}
 	case "/export":
@@ -1361,6 +1388,26 @@ func (s *AppState) handleSlashCommand(text string) bool {
 			}()
 			return true
 		}
+	}
+
+	// A saved prompt runs by its name, unless the agent's provider has its own command of that name; an argument fills its first text field, and a prompt with fields still to fill opens the form sheet.
+	for _, sc := range s.Commands.GetUntracked() {
+		if sc.Source == "provider" && strings.EqualFold(strings.TrimPrefix(sc.Name, "/"), wantName) {
+			return false
+		}
+	}
+	if sp, ok := s.Prompts.Find(wantName); ok && s.SelectedWorkspace() != nil {
+		var values map[string]string
+		if rawArgs != "" {
+			for _, f := range sp.Fields {
+				if t := f.EffectiveType(); t == protocol.PromptFieldText || t == protocol.PromptFieldMultiline {
+					values = map[string]string{f.Name: rawArgs}
+					break
+				}
+			}
+		}
+		s.Prompts.Start(sp.Name, PromptRun, values)
+		return true
 	}
 	return false
 }
@@ -1841,7 +1888,14 @@ func (s *AppState) KillTerminal(id string) {
 
 // AttachLocalFile uploads a local file via binary file transfer into the workspace and queues it as a prompt attachment.
 func (s *AppState) AttachLocalFile(absPath string) {
-	if s.Client() == nil || s.SelectedWorkspace() == nil || absPath == "" || !s.checkUploadSize(absPath) {
+	if ws := s.SelectedWorkspace(); ws != nil {
+		s.attachLocalFileTo(s.Chat.ActiveDraftKey(), ws.Cwd, absPath)
+	}
+}
+
+// attachLocalFileTo uploads a local file into directory cwd and queues it as a prompt attachment of composer key.
+func (s *AppState) attachLocalFileTo(key, cwd, absPath string) {
+	if s.Client() == nil || cwd == "" || absPath == "" || !s.checkUploadSize(absPath) {
 		return
 	}
 	go func() {
@@ -1851,7 +1905,7 @@ func (s *AppState) AttachLocalFile(absPath string) {
 				s.NotifyError(err.Error())
 				return
 			}
-			s.AttachBytes(filepath.Base(absPath), "", data)
+			s.attachBytesTo(key, cwd, filepath.Base(absPath), "", data)
 		})
 	}()
 }
@@ -2183,6 +2237,7 @@ func (s *AppState) applyStreamEvent(ev protocol.AgentStreamEvent) {
 		}
 		if !replaced {
 			rows = s.placeLiveTimelineRow(rows, *ev.Row)
+			s.restoreCanceledPrompt(ev.AgentID, *ev.Row)
 		}
 		sig.Set(rows)
 		s.noteLiveTimelineRow(*ev.Row)

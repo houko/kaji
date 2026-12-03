@@ -39,9 +39,11 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"list_agents":              protocol.PermWorkspaceRead,
 	"get_agent_status":         protocol.PermWorkspaceRead,
 	"get_agent_activity":       protocol.PermWorkspaceRead,
+	"read_agent":               protocol.PermWorkspaceRead,
 	"list_pending_permissions": protocol.PermWorkspaceRead,
 	"git_status":               protocol.PermWorkspaceRead,
 	"search_chats":             protocol.PermWorkspaceRead,
+	"find_agents":              protocol.PermWorkspaceRead,
 	"list_profiles":            protocol.PermWorkspaceRead,
 	"create_agent":             protocol.PermWorkspaceWrite,
 	"send_agent_prompt":        protocol.PermWorkspaceWrite,
@@ -53,6 +55,7 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"update_agent":             protocol.PermWorkspaceWrite,
 	"set_agent_mode":           protocol.PermWorkspaceWrite,
 	"set_agent_goal":           protocol.PermWorkspaceWrite,
+	"compact_agent":            protocol.PermWorkspaceWrite,
 	"archive_agent":            protocol.PermWorkspaceWrite,
 	"kill_agent":               protocol.PermWorkspaceManage,
 	"list_agent_queue":         protocol.PermWorkspaceRead,
@@ -63,6 +66,9 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"send_queued_now":          protocol.PermWorkspaceWrite,
 	"reply":                    protocol.PermWorkspaceWrite,
 	"run_workflow":             protocol.PermAutomationManage,
+	// Saved prompts: listing them reads, running one messages or starts an agent.
+	"list_prompts": protocol.PermWorkspaceRead,
+	"run_prompt":   protocol.PermWorkspaceWrite,
 
 	// Hosts and providers
 	"list_hosts": protocol.PermWorkspaceRead,
@@ -75,6 +81,7 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	// Workspaces, scripts and terminals. Terminal input runs arbitrary shell commands outside any agent's approvals, so it needs workspace.manage.
 	"list_workspaces":        protocol.PermWorkspaceRead,
 	"get_current_workspace":  protocol.PermWorkspaceRead,
+	"list_labels":            protocol.PermWorkspaceRead,
 	"list_workspace_scripts": protocol.PermWorkspaceRead,
 	"list_terminals":         protocol.PermWorkspaceRead,
 	"capture_terminal":       protocol.PermWorkspaceRead,
@@ -82,12 +89,20 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"stop_workspace_script":  protocol.PermWorkspaceWrite,
 	"set_workspace_snooze":   protocol.PermWorkspaceWrite,
 	"set_workspace_status":   protocol.PermWorkspaceWrite,
+	"set_workspace_mute":     protocol.PermWorkspaceWrite,
+	"set_workspace_labels":   protocol.PermWorkspaceWrite,
 	"create_workspace":       protocol.PermWorkspaceManage,
-	"rename_workspace":       protocol.PermWorkspaceManage,
-	"archive_workspace":      protocol.PermWorkspaceManage,
-	"create_terminal":        protocol.PermWorkspaceManage,
-	"kill_terminal":          protocol.PermWorkspaceManage,
-	"send_terminal_keys":     protocol.PermWorkspaceManage,
+	// Board cards plan work: reading them needs workspace.read, writing and moving them workspace.write, and starting one creates a workspace and agent, so it needs workspace.manage like create_workspace.
+	"list_board_cards":   protocol.PermWorkspaceRead,
+	"create_board_card":  protocol.PermWorkspaceWrite,
+	"update_board_card":  protocol.PermWorkspaceWrite,
+	"move_board_card":    protocol.PermWorkspaceWrite,
+	"start_board_card":   protocol.PermWorkspaceManage,
+	"rename_workspace":   protocol.PermWorkspaceManage,
+	"archive_workspace":  protocol.PermWorkspaceManage,
+	"create_terminal":    protocol.PermWorkspaceManage,
+	"kill_terminal":      protocol.PermWorkspaceManage,
+	"send_terminal_keys": protocol.PermWorkspaceManage,
 
 	// Schedules and heartbeats
 	"list_schedules":    protocol.PermWorkspaceRead,

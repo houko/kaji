@@ -27,7 +27,9 @@ type presenceTracker struct {
 	visibilityChangedAt time.Time
 	focusedAgentID      string
 	focusedTerminalID   string
-	lastImmediateAt     time.Time
+	// splitAgentID is the agent the split pane shows beside the focused one.
+	splitAgentID    string
+	lastImmediateAt time.Time
 	// kick asks the heartbeat loop for an immediate heartbeat. All heartbeats go out from that one loop so they reach the daemon in order and the latest presence wins.
 	kick chan struct{}
 }
@@ -69,6 +71,18 @@ func (p *presenceTracker) update(agentID, terminalID string, visible bool, now t
 	return changed
 }
 
+// setSplitAgent applies the agent the split pane shows and reports whether it changed, which counts as user activity as a focus change does.
+func (p *presenceTracker) setSplitAgent(agentID string, now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.splitAgentID == agentID {
+		return false
+	}
+	p.splitAgentID = agentID
+	p.lastActivityAt = now
+	return true
+}
+
 func (p *presenceTracker) heartbeat() protocol.ClientHeartbeat {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -76,6 +90,7 @@ func (p *presenceTracker) heartbeat() protocol.ClientHeartbeat {
 	return protocol.ClientHeartbeat{
 		DeviceType:             p.deviceType,
 		FocusedAgentID:         p.focusedAgentID,
+		SplitAgentID:           p.splitAgentID,
 		FocusedTerminalID:      p.focusedTerminalID,
 		LastActivityAt:         p.lastActivityAt.UTC(),
 		AppVisible:             p.appVisible,
@@ -153,10 +168,12 @@ func (s *AppState) initAttention(cx *core.Scope) {
 
 	// Report focus and visibility changes at once.
 	cx.Effect(func() {
-		agentID, terminalID := focusedAgent(), focusedTerminal()
+		agentID, terminalID, splitID := focusedAgent(), focusedTerminal(), s.presenceSplitAgent()
 		visible := cx.Env().Lifecycle() != core.LifecycleBackground
 		cx.Untrack(func() {
-			if s.presence.update(agentID, terminalID, visible, time.Now()) {
+			now := time.Now()
+			changed := s.presence.update(agentID, terminalID, visible, now)
+			if s.presence.setSplitAgent(splitID, now) || changed {
 				s.sendHeartbeat()
 			}
 		})
@@ -318,7 +335,7 @@ func (s *AppState) handleAgentAttention(ev protocol.AgentAttentionEvent) {
 	if !ev.ShouldNotify {
 		return
 	}
-	if !s.NotificationPreferences().ShouldDeliver(protocol.NotificationKind{Kind: "agent", Reason: ev.Reason}) {
+	if !s.NotificationPreferences().ShouldDeliver(protocol.NotificationKind{Kind: "agent", Reason: ev.Reason, Muted: ev.Muted}) {
 		return
 	}
 	cx := s.Scope
@@ -331,10 +348,23 @@ func (s *AppState) handleAgentAttention(ev protocol.AgentAttentionEvent) {
 	default:
 		title = locales.NotifyTitleAgentFinished(cx)
 	}
+	agentTitle := ""
 	for _, a := range s.Agents.GetUntracked() {
-		if a.ID == ev.AgentID && strings.TrimSpace(a.Title) != "" {
-			title += " · " + a.Title
+		if a.ID == ev.AgentID {
+			agentTitle = a.Title
 			break
+		}
+	}
+	if strings.TrimSpace(agentTitle) != "" {
+		title += " · " + agentTitle
+	}
+	// A finish names where it happened, "<workspace> · <agent>", and its body is the workspace status or the reply's first sentence the daemon chose.
+	if ev.Reason == protocol.AttentionFinished {
+		for _, w := range s.Workspaces.GetUntracked() {
+			if w.ID == ev.WorkspaceID && strings.TrimSpace(w.Title) != "" {
+				title = protocol.WorkspaceAgentTitle(w.Title, agentTitle)
+				break
+			}
 		}
 	}
 	s.showNotification(core.Notification{
@@ -350,7 +380,7 @@ func (s *AppState) handleTerminalAttention(ev protocol.TerminalAttentionEvent) {
 	if !ev.ShouldNotify {
 		return
 	}
-	if !s.NotificationPreferences().ShouldDeliver(protocol.NotificationKind{Kind: "terminal", Reason: ev.Reason}) {
+	if !s.NotificationPreferences().ShouldDeliver(protocol.NotificationKind{Kind: "terminal", Reason: ev.Reason, Muted: ev.Muted}) {
 		return
 	}
 	cx := s.Scope

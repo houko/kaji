@@ -227,7 +227,7 @@ func epochSecondsToISO(seconds float64) string {
 	return time.Unix(int64(seconds), 0).UTC().Format(time.RFC3339)
 }
 
-// codexTurnError converts a Codex app-server turn error, either a message string or a TurnError object {message, codexErrorInfo}, into an error; usageLimitExceeded becomes a UsageLimitError whose reset time the agent manager resolves from the account windows or the message.
+// codexTurnError converts a Codex app-server turn error, either a message string or a TurnError object {message, codexErrorInfo}, into an error; usageLimitExceeded becomes a UsageLimitError whose reset time the agent manager resolves from the account windows or the message, and contextWindowExceeded a ContextWindowExceededError the agent manager compacts and retries.
 func codexTurnError(v any) error {
 	switch e := v.(type) {
 	case string:
@@ -241,6 +241,12 @@ func codexTurnError(v any) error {
 				msg = "Codex usage limit reached"
 			}
 			return &UsageLimitError{Message: msg}
+		}
+		if info, _ := e["codexErrorInfo"].(string); info == "contextWindowExceeded" {
+			if msg == "" {
+				msg = "Codex ran out of room in the model's context window"
+			}
+			return &ContextWindowExceededError{Message: msg}
 		}
 		if msg != "" {
 			return errors.New(msg)

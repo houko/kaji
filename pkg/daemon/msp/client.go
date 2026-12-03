@@ -4,7 +4,6 @@
 package msp
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +17,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/sourcegraph/jsonrpc2"
+	"github.com/yldm/kaji/pkg/daemon/stdiorpc"
 )
 
 // Fingerprint is the MSP schema fingerprint the client was written against; a host reporting another one still works but may differ in shape.
@@ -44,22 +45,6 @@ type Notification struct {
 	Params json.RawMessage
 }
 
-type frame struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id,omitempty"`
-	Method  string          `json:"method,omitempty"`
-	Params  json.RawMessage `json:"params,omitempty"`
-	Result  json.RawMessage `json:"result,omitempty"`
-	Error   *struct {
-		Code    int    `json:"code"`
-		Message string `json:"message"`
-		Data    *struct {
-			Kind   string `json:"kind"`
-			Reason string `json:"reason"`
-		} `json:"data,omitempty"`
-	} `json:"error,omitempty"`
-}
-
 // Options configure how `muse serve` is started.
 type Options struct {
 	// Binary is the muse executable.
@@ -76,14 +61,12 @@ type Options struct {
 // Conn is one running `muse serve` host.
 type Conn struct {
 	cmd     *exec.Cmd
-	stdin   io.WriteCloser
+	rpc     *stdiorpc.Conn
 	timeout time.Duration
 
-	writeMu sync.Mutex
 	mu      sync.Mutex
-	seq     int64
-	pending map[int64]chan frame
 	failure error
+	failed  chan struct{}
 	closing bool
 
 	notify    chan Notification
@@ -111,9 +94,8 @@ func Start(opts Options) (*Conn, error) {
 	}
 	c := &Conn{
 		cmd:     cmd,
-		stdin:   stdin,
 		timeout: opts.Timeout,
-		pending: make(map[int64]chan frame),
+		failed:  make(chan struct{}),
 		notify:  make(chan Notification, 256),
 		exited:  make(chan struct{}),
 	}
@@ -124,7 +106,24 @@ func Start(opts Options) (*Conn, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, &Error{Kind: "spawn", Message: err.Error()}
 	}
-	go c.read(stdout)
+	c.rpc = stdiorpc.New(stdin, stdout, stdiorpc.Options{
+		Name:   "muse",
+		Handle: c.receive,
+		OnInvalidLine: func(_ []byte, err error) {
+			c.fail(&Error{Kind: "invalidFrame", Message: "invalid MSP frame: " + err.Error()})
+		},
+		OnUnmatchedResponse: func(resp *jsonrpc2.Response) {
+			// Requests carry ids from 1, so the zero id is the null id Muse puts on an error that answers no request.
+			if resp.ID == (jsonrpc2.ID{}) && resp.Error != nil {
+				var data json.RawMessage
+				if resp.Error.Data != nil {
+					data = *resp.Error.Data
+				}
+				c.fail(responseError(resp.Error.Code, resp.Error.Message, data))
+			}
+		},
+	})
+	go c.wait()
 	return c, nil
 }
 
@@ -140,26 +139,22 @@ func (s stderrTail) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (c *Conn) read(stdout io.Reader) {
-	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
-			continue
-		}
-		var f frame
-		if err := json.Unmarshal([]byte(line), &f); err != nil {
-			c.fail(&Error{Kind: "invalidFrame", Message: "invalid MSP frame: " + err.Error()})
-			continue
-		}
-		c.receive(f)
+// wait reaps the host once its output has ended (killing it first when reading failed, since it would block on a full pipe) and records why it exited.
+func (c *Conn) wait() {
+	<-c.rpc.Drained()
+	readErr := c.rpc.Err()
+	if readErr != nil && c.cmd.Process != nil {
+		_ = c.cmd.Process.Kill()
 	}
 	err := c.cmd.Wait()
 	c.stderrMu.Lock()
 	tail := strings.TrimSpace(string(c.stderrBuf))
 	c.stderrMu.Unlock()
-	c.fail(classifyExit(c.cmd.ProcessState, err, tail))
+	exit := classifyExit(c.cmd.ProcessState, err, tail)
+	if readErr != nil {
+		exit.Message += " " + readErr.Error()
+	}
+	c.fail(exit)
 	close(c.notify)
 	close(c.exited)
 }
@@ -184,61 +179,44 @@ func classifyExit(state *os.ProcessState, err error, stderr string) *Error {
 	return &Error{Kind: kind, Message: msg}
 }
 
-func (c *Conn) receive(f frame) {
-	if f.Method != "" {
-		if len(f.ID) > 0 && string(f.ID) != "null" {
-			// Muse delivers approvals and questions as notifications; its request forms only need an acknowledgement.
-			if f.Method == "approval/request" || f.Method == "userInput/request" {
-				_ = c.write(map[string]any{"jsonrpc": "2.0", "id": f.ID, "result": map[string]any{}})
-			} else {
-				_ = c.write(map[string]any{"jsonrpc": "2.0", "id": f.ID, "error": map[string]any{"code": -32601, "message": "Unsupported server request"}})
-			}
-			return
-		}
-		select {
-		case c.notify <- Notification{Method: f.Method, Params: f.Params}:
-		case <-time.After(30 * time.Second):
-			c.fail(&Error{Kind: "backpressured", Message: "Muse notifications are not being consumed"})
+// receive handles a server request or notification on the read goroutine, so notifications keep their order.
+func (c *Conn) receive(r *stdiorpc.Request) {
+	if !r.Notif {
+		// Muse delivers approvals and questions as notifications; its request forms only need an acknowledgement.
+		if r.Method == "approval/request" || r.Method == "userInput/request" {
+			_ = r.Reply(map[string]any{}, nil)
+		} else {
+			_ = r.Reply(nil, stdiorpc.MethodNotFound("Unsupported server request"))
 		}
 		return
 	}
-	if len(f.ID) == 0 {
-		c.fail(&Error{Kind: "invalidFrame", Message: "MSP response has no id"})
-		return
-	}
-	if string(f.ID) == "null" {
-		if f.Error != nil {
-			c.fail(responseError(f))
-		}
-		return
-	}
-	id, err := strconv.ParseInt(strings.Trim(string(f.ID), `"`), 10, 64)
-	if err != nil {
-		return
-	}
-	c.mu.Lock()
-	ch := c.pending[id]
-	delete(c.pending, id)
-	c.mu.Unlock()
-	if ch != nil {
-		ch <- f
+	select {
+	case c.notify <- Notification{Method: r.Method, Params: r.Params}:
+	case <-time.After(30 * time.Second):
+		c.fail(&Error{Kind: "backpressured", Message: "Muse notifications are not being consumed"})
 	}
 }
 
-func responseError(f frame) *Error {
-	e := &Error{Kind: "rpc", Message: f.Error.Message}
-	if f.Error.Data != nil {
-		if f.Error.Data.Kind != "" {
-			e.Kind = f.Error.Data.Kind
-		}
-		e.Reason = f.Error.Data.Reason
+// responseError classifies an MSP error response by the kind and reason in its data.
+func responseError(code int64, message string, data json.RawMessage) *Error {
+	e := &Error{Kind: "rpc", Message: message}
+	var d struct {
+		Kind   string `json:"kind"`
+		Reason string `json:"reason"`
 	}
-	if f.Error.Code == -32020 {
+	if len(data) > 0 && json.Unmarshal(data, &d) == nil {
+		if d.Kind != "" {
+			e.Kind = d.Kind
+		}
+		e.Reason = d.Reason
+	}
+	if code == -32020 {
 		e.Kind = "sessionNotFound"
 	}
 	return e
 }
 
+// fail records the first failure and ends every pending request with it.
 func (c *Conn) fail(err *Error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -246,21 +224,7 @@ func (c *Conn) fail(err *Error) {
 		return
 	}
 	c.failure = err
-	for id, ch := range c.pending {
-		close(ch)
-		delete(c.pending, id)
-	}
-}
-
-func (c *Conn) write(v any) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
-	_, err = c.stdin.Write(append(b, '\n'))
-	return err
+	close(c.failed)
 }
 
 // Notifications delivers server notifications in order; it closes when the host exits.
@@ -296,7 +260,7 @@ func (c *Conn) Initialize(ctx context.Context, timeout time.Duration) (string, e
 	if err := c.request(ctx, "initialize", params, &res, timeout); err != nil {
 		return "", err
 	}
-	if err := c.write(map[string]any{"jsonrpc": "2.0", "method": "initialized", "params": map[string]any{}}); err != nil {
+	if err := c.rpc.Notify("initialized", map[string]any{}); err != nil {
 		return "", err
 	}
 	return res.Schema.Fingerprint, nil
@@ -336,50 +300,52 @@ func (c *Conn) request(ctx context.Context, method string, params any, out any, 
 		c.mu.Unlock()
 		return &Error{Kind: "closed", Message: "Muse host is closing"}
 	}
-	c.seq++
-	id := c.seq
-	ch := make(chan frame, 1)
-	c.pending[id] = ch
 	c.mu.Unlock()
 	if params == nil {
 		params = map[string]any{}
 	}
-	if err := c.write(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}); err != nil {
-		c.mu.Lock()
-		delete(c.pending, id)
-		c.mu.Unlock()
-		return &Error{Kind: "closed", Message: err.Error()}
-	}
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	select {
-	case f, ok := <-ch:
-		if !ok {
-			if err := c.Err(); err != nil {
-				return err
-			}
-			return &Error{Kind: "closed", Message: "Muse host closed"}
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	go func() {
+		select {
+		case <-c.failed:
+			cancel()
+		case <-callCtx.Done():
 		}
-		if f.Error != nil {
-			return responseError(f)
-		}
-		if out != nil && len(f.Result) > 0 {
-			if err := json.Unmarshal(f.Result, out); err != nil {
+	}()
+	raw, err := c.rpc.Call(callCtx, method, params)
+	if err == nil {
+		if out != nil && len(raw) > 0 {
+			if err := json.Unmarshal(raw, out); err != nil {
 				return &Error{Kind: "invalidFrame", Message: fmt.Sprintf("Muse %s result: %v", method, err)}
 			}
 		}
 		return nil
-	case <-timer.C:
-		c.mu.Lock()
-		delete(c.pending, id)
-		c.mu.Unlock()
-		return &Error{Kind: "timeout", Message: "Muse " + method + " timed out"}
-	case <-ctx.Done():
-		c.mu.Lock()
-		delete(c.pending, id)
-		c.mu.Unlock()
+	}
+	var rpcErr *stdiorpc.Error
+	switch {
+	case errors.As(err, &rpcErr):
+		return responseError(rpcErr.Code, rpcErr.Message, rpcErr.Data)
+	case errors.Is(err, io.EOF) || c.rpc.Err() != nil:
+		// The host's output ended; how it exited is known once it has been reaped.
+		select {
+		case <-c.exited:
+		case <-callCtx.Done():
+		}
+	}
+	if failure := c.Err(); failure != nil {
+		return failure
+	}
+	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return &Error{Kind: "timeout", Message: "Muse " + method + " timed out"}
+	}
+	if errors.Is(err, io.EOF) {
+		return &Error{Kind: "closed", Message: "Muse host closed"}
+	}
+	return &Error{Kind: "closed", Message: err.Error()}
 }
 
 // Close ends stdin, waits a second for the host to drain, then kills it and waits up to five seconds more.
@@ -392,7 +358,7 @@ func (c *Conn) Close() error {
 	}
 	c.closing = true
 	c.mu.Unlock()
-	_ = c.stdin.Close()
+	_ = c.rpc.Close()
 	select {
 	case <-c.exited:
 		return nil

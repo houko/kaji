@@ -141,11 +141,19 @@ func (d *Daemon) addACPCatalogEntry(id string) (protocol.DaemonConfig, error) {
 	return saved, nil
 }
 
+// registerOptionProviders adds the providers Options brought to reg.
+func (d *Daemon) registerOptionProviders(reg *providers.Registry) {
+	for _, p := range d.opts.Providers {
+		reg.Register(p)
+	}
+}
+
 // replaceProviders rebuilds the provider registry from cfg and stops the previous registry's background probes.
 func (d *Daemon) replaceProviders(cfg protocol.DaemonConfig) {
 	old := d.providers
 	d.providers = providers.NewRegistry(cfg)
 	d.plugins.SyncProviders(d.providers, cfg)
+	d.registerOptionProviders(d.providers)
 	d.agents.SetProviders(d.providers)
 	if old != nil {
 		old.Close()

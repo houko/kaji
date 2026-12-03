@@ -1,16 +1,14 @@
 package terminal
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
-// ansiPattern matches CSI, OSC, DCS/SOS/PM/APC strings and two-byte escapes, as strip-ansi does.
-var ansiPattern = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[P^_X][^\x1b]*\x1b\\|\x1b[@-Z\\-_]|\x9b[0-?]*[ -/]*[@-~]`)
-
-// stripANSI removes terminal escape sequences and the carriage returns and backspaces raw output carries.
+// stripANSI removes terminal escape sequences (7-bit and 8-bit C1 forms, via a VT parser state machine) and the carriage returns and backspaces raw output carries.
 func stripANSI(s string) string {
-	s = ansiPattern.ReplaceAllString(s, "")
+	s = ansi.Strip(s)
 	if !strings.ContainsAny(s, "\r\b") {
 		return s
 	}

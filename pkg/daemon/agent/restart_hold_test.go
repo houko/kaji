@@ -1,0 +1,76 @@
+//go:build !js
+
+package agent
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+func TestRestartHoldQueuesPromptsUntilReleased(t *testing.T) {
+	mgr := newOpsTestManager(t)
+	ag, err := mgr.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr.HoldTurns(true)
+	if !mgr.TurnsHeld() {
+		t.Fatal("the hold is not in effect")
+	}
+	snap, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "hello while holding"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.Status == protocol.AgentStatusRunning || len(snap.QueuedMessages) != 1 {
+		t.Fatalf("held prompt: status %s, queue %d; want idle with one queued", snap.Status, len(snap.QueuedMessages))
+	}
+	mgr.HoldTurns(false)
+	waitFor(t, "the held prompt to run", func() bool {
+		s, _ := mgr.Get(ag.ID)
+		return len(s.QueuedMessages) == 0 && s.Status == protocol.AgentStatusIdle && s.LastUserText == "hello while holding"
+	})
+}
+
+func TestRestartHoldKeepsQueueAfterTurnEndsAndSurvivesRestart(t *testing.T) {
+	mgr := newOpsTestManager(t)
+	perms := subscribePermissions(t, mgr)
+	ag, err := mgr.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo"}, Prompt: "run shell check with permission"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	perm := waitPermission(t, perms)
+	mgr.HoldTurns(true)
+	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "next step"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.ResolvePermission(protocol.PermissionResponseRequest{AgentID: ag.ID, PermissionID: perm.ID, Decision: protocol.PermissionAllowOnce}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := mgr.WaitForFinish(ctx, ag.ID); err != nil {
+		t.Fatal(err)
+	}
+	// The turn ended under the hold: the queued prompt waits instead of starting.
+	time.Sleep(100 * time.Millisecond)
+	if s, _ := mgr.Get(ag.ID); s.Status == protocol.AgentStatusRunning || len(s.QueuedMessages) != 1 {
+		t.Fatalf("after the turn: status %s, queue %d; want idle with one queued", s.Status, len(s.QueuedMessages))
+	}
+
+	// The daemon restarts during the hold: a new manager on the same store starts what the previous one held.
+	next, err := NewManager(mgr.store, mgr.registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next.ResumeHeldTurns()
+	waitFor(t, "the held prompt to run after the restart", func() bool {
+		s, _ := next.Get(ag.ID)
+		return len(s.QueuedMessages) == 0 && s.Status == protocol.AgentStatusIdle && s.LastUserText == "next step"
+	})
+	if ids, err := mgr.store.TakeRestartHeldAgents(); err != nil || len(ids) != 0 {
+		t.Fatalf("held agents left after resuming: %v, %v", ids, err)
+	}
+}

@@ -153,6 +153,7 @@ func (s *AppState) UpdateComposerDraft(v string) {
 	if s.Chat.takeSuppressedPaste(v) {
 		return
 	}
+	v = s.Prompts.takeMention(v)
 	s.ComposerDraft.Set(v)
 	s.ScheduleForgeAutoAttach()
 	s.attachMentionedAgents(v)

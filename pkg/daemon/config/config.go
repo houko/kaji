@@ -33,6 +33,8 @@ type PIDRecord struct {
 	StartedAt      time.Time `json:"startedAt"`
 	// Embedded marks a daemon running inside another process (the desktop app), whose PID must never be signalled to stop the daemon.
 	Embedded bool `json:"embedded,omitempty"`
+	// Executable is the binary the daemon process runs, so the desktop app can start it again when an update's daemon fails to come up.
+	Executable string `json:"executable,omitempty"`
 }
 
 // KeypairFile persists the daemon's static X25519 identity.
@@ -81,6 +83,7 @@ func DefaultConfig() protocol.DaemonConfig {
 		InjectKajiTools:      true,
 		TurnStallMinutes:     protocol.DefaultTurnStallMinutes,
 		UsageLimitAutoResume: true,
+		AutoCompact:          protocol.AutoCompactConfig{ThresholdPercent: protocol.DefaultAutoCompactThreshold},
 		KeepAwake:            protocol.KeepAwakeAgent,
 		HostPressureWarnings: true,
 		Schedules: protocol.SchedulesConfig{
@@ -309,10 +312,16 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := protocol.ValidateTurnStallMinutes(cfg.TurnStallMinutes); err != nil {
 		return err
 	}
+	if err := protocol.ValidateLimitSettings(cfg); err != nil {
+		return err
+	}
 	if err := cfg.Schedules.Validate(); err != nil {
 		return err
 	}
 	if err := cfg.WorkspaceCleanup.Validate(); err != nil {
+		return err
+	}
+	if err := cfg.AutoCompact.Validate(); err != nil {
 		return err
 	}
 	return protocol.ValidateKajiToolsModes(cfg)

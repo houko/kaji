@@ -256,6 +256,17 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 					func() string { return locales.NotifyTerminalFinishedDetail(cx) },
 					func(e protocol.NotificationEventPreferences) bool { return e.TerminalFinished },
 					func(e *protocol.NotificationEventPreferences, v bool) { e.TerminalFinished = v }),
+				ui.FormRow{
+					TitleFunc:  func() string { return locales.NotifyMutedUrgent(cx) },
+					DetailFunc: func() string { return locales.NotifyMutedUrgentDetail(cx) },
+					Control: ui.Switch{
+						TestID:    "settings-notify-muted-urgent",
+						LabelFunc: func() string { return locales.NotifyMutedUrgent(cx) },
+						Disabled:  disabled,
+						Checked:   func() bool { return prefs().MutedAllowUrgent },
+						OnChange:  func(v bool) { update(func(p *protocol.NotificationPreferences) { p.MutedAllowUrgent = v }) },
+					},
+				},
 			},
 		},
 	}

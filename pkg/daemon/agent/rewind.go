@@ -182,9 +182,10 @@ func (m *Manager) Fork(req protocol.ForkAgentRequest) (protocol.AgentSnapshot, e
 			return protocol.AgentSnapshot{}, errors.New("selected timeline position is no longer available")
 		}
 	}
-	title := req.Title
+	title, titleSource := req.Title, protocol.TitleSourceUser
 	if title == "" {
-		title = orig.Title + " (fork)"
+		// A fork named after its original is the user's only if the original's title was.
+		title, titleSource = orig.Title+" (fork)", orig.TitleSource
 	}
 	forked, err := m.Create(protocol.CreateAgentRequest{
 		WorkspaceID: orig.WorkspaceID,
@@ -195,6 +196,7 @@ func (m *Manager) Fork(req protocol.ForkAgentRequest) (protocol.AgentSnapshot, e
 			Mode:           orig.Mode,
 			ThinkingOption: orig.ThinkingOption,
 			Title:          title,
+			TitleSource:    titleSource,
 			ParentAgentID:  orig.ID,
 		},
 	})
@@ -356,6 +358,12 @@ func (m *Manager) endRewind(la *liveAgent) {
 		la.mu.Unlock()
 		return
 	}
+	if m.turnHold.Load() {
+		// A restart hold keeps the queue, in order, for the end of the hold.
+		m.noteHeld(la.snap.ID)
+		la.mu.Unlock()
+		return
+	}
 	next := la.snap.QueuedMessages[0]
 	la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
 	saved, err := m.store.SaveAgent(la.snap)
@@ -364,6 +372,13 @@ func (m *Manager) endRewind(la *liveAgent) {
 	}
 	snapID := la.snap.ID
 	la.mu.Unlock()
+	if isCompactionSource(next.Source) {
+		// A compaction asked for during the rewind compacts the rewound session rather than reaching the provider as a prompt.
+		if _, err := m.sendMessage(protocol.SendAgentMessageRequest{AgentID: snapID, Text: next.Text}, next.Source); err != nil {
+			log.Printf("agent %s: compaction queued during rewind: %v", snapID, err)
+		}
+		return
+	}
 	if _, err := m.SendMessage(protocol.SendAgentMessageRequest{AgentID: snapID, Text: next.Text, Attachments: next.Attachments}); err != nil {
 		log.Printf("agent %s: send prompt queued during rewind: %v", snapID, err)
 	}
@@ -441,6 +456,7 @@ const (
 	chatHistorySwitched
 	chatHistoryResumed
 	chatHistoryContinued
+	chatHistoryCompacted
 )
 
 func chatHistoryHeader(kind chatHistoryKind, sourceTitle, sourceCwd string) string {
@@ -456,6 +472,8 @@ func chatHistoryHeader(kind chatHistoryKind, sourceTitle, sourceCwd string) stri
 		lines = append(lines, "What happened in this conversation since you last worked on it, while another coding agent continued it.")
 	case chatHistoryContinued:
 		lines = append(lines, "Chat history of this conversation so far. It moved here from another Kaji host together with its uncommitted code; continue where it left off.")
+	case chatHistoryCompacted:
+		lines = append(lines, "Chat history of this conversation so far. Its previous session grew too long for the context window, so this new session starts from this history; continue where it left off.")
 	default:
 		lines = append(lines, "Chat history of this conversation so far.")
 	}

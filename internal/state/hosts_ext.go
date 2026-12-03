@@ -171,9 +171,10 @@ func (s *AppState) AddSSHHost(name, target string, sshPort, daemonPort int, pass
 	return nil
 }
 
-// afterHostConnected runs once the active host is connected: it observes connected clients, loads the host's keep-awake status and refreshes the background sessions of the other saved hosts.
+// afterHostConnected runs once the active host is connected: it observes connected clients, loads the host's keep-awake status and busy report and refreshes the background sessions of the other saved hosts.
 func (s *AppState) afterHostConnected(cl *client.Client) {
 	s.refreshKeepAwake(cl)
+	s.refreshDaemonBusy(cl)
 	s.refreshScheduleRuntime(cl)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -216,6 +217,8 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		s.RefreshTunnelsAndHub()
 	case protocol.MsgKeepAwakeChanged:
 		s.handleKeepAwakeChanged(sm.Data)
+	case protocol.MsgDaemonBusyChanged:
+		s.handleDaemonBusyChanged(sm.Data)
 	case protocol.MsgScheduleRuntimeSnapshot:
 		s.handleScheduleRuntime(sm.Data)
 	case protocol.MsgAgentPRRefsEvent:
@@ -228,11 +231,18 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		if json.Unmarshal(sm.Data, &watches) == nil {
 			s.Scope.Post(func() { s.Shell.ChangeRequestWatches.Set(watches) })
 		}
+	case protocol.MsgBoardChangedEvent:
+		var ev protocol.BoardChanged
+		if json.Unmarshal(sm.Data, &ev) == nil {
+			s.Scope.Post(func() { s.Boards.apply(ev) })
+		}
 	case protocol.MsgReviewNotesEvent:
 		var update protocol.ReviewNotesUpdate
 		if json.Unmarshal(sm.Data, &update) == nil {
 			s.Scope.Post(func() { s.ReviewNotes.apply(update) })
 		}
+	case protocol.MsgPromptsChangedEvent:
+		s.Scope.Post(s.Prompts.Refresh)
 	case protocol.MsgHostPressureEvent:
 		var ev protocol.HostPressureEvent
 		if json.Unmarshal(sm.Data, &ev) == nil {

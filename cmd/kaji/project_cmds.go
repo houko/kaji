@@ -264,16 +264,7 @@ func newWorkspaceCmd() *cobra.Command {
 				return errors.New("provide either a new title or --reset")
 			}
 			return withClient(cliTimeout, func(ctx context.Context, cl *client.Client) error {
-				if resetTitle {
-					w, err := findWorkspace(ctx, cl, args[0])
-					if err != nil {
-						return err
-					}
-					newTitle = w.Branch
-					if newTitle == "" {
-						newTitle = filepath.Base(w.Cwd)
-					}
-				}
+				// An empty title makes the daemon revert to the branch or directory name, which Kaji owns again.
 				w, err := cl.RenameWorkspace(ctx, args[0], newTitle)
 				if err != nil {
 					return err
@@ -288,7 +279,7 @@ func newWorkspaceCmd() *cobra.Command {
 	cmd.AddCommand(lsCmd, createCmd, renameCmd)
 	// archive, setup, recovery and restore come from the workspace lifecycle commands.
 	addWorkspaceLifecycleCommands(cmd)
-	cmd.AddCommand(newWorkspaceSnoozeCmd())
+	cmd.AddCommand(newWorkspaceSnoozeCmd(), newWorkspaceMuteCmd(), newWorkspaceLabelCmd())
 	cmd.AddCommand(newWorkspaceSetCmd(), newWorkspaceCurrentCmd())
 	return cmd
 }
