@@ -255,3 +255,75 @@ func TestProfileCompactForwardsOrRefuses(t *testing.T) {
 		t.Fatalf("an ACP provider must refuse to compact, got %v", err)
 	}
 }
+
+func TestClaudeTurnReportsContextWindowUsage(t *testing.T) {
+	written := &lockedBuffer{}
+	s := &claudeSession{stdin: nopWriteCloser{written}, exited: make(chan struct{})}
+	t.Cleanup(func() {
+		s.mu.Lock()
+		if s.idleTimer != nil {
+			s.idleTimer.Stop()
+		}
+		s.mu.Unlock()
+	})
+	turn := &claudeTurn{ctx: context.Background(), req: TurnRequest{Prompt: "fix the tests"}, sink: newRecordingSink(), done: make(chan struct{})}
+	type outcome struct {
+		res TurnResult
+		err error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		res, err := s.run(turn)
+		done <- outcome{res, err}
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(written.String(), "\n") {
+		if time.Now().After(deadline) {
+			t.Fatal("the prompt was never written")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	assistant := func(input, cacheRead, output float64) map[string]any {
+		return map[string]any{"type": "assistant", "message": map[string]any{
+			"id": "msg-1", "role": "assistant",
+			"content": []any{map[string]any{"type": "text", "text": "Done."}},
+			"usage":   map[string]any{"input_tokens": input, "cache_creation_input_tokens": 0.0, "cache_read_input_tokens": cacheRead, "output_tokens": output},
+		}}
+	}
+	s.handle(assistant(10, 20000, 300))
+	s.handle(assistant(12, 150000, 800))
+	s.handle(map[string]any{"type": "result", "subtype": "success", "is_error": false, "result": "Done.", "total_cost_usd": 0.42,
+		"usage": map[string]any{"input_tokens": 22.0, "output_tokens": 1100.0},
+		"modelUsage": map[string]any{
+			"claude-haiku-4-5": map[string]any{"inputTokens": 900.0, "contextWindow": 200000.0},
+			"claude-sonnet-5":  map[string]any{"inputTokens": 22.0, "cacheReadInputTokens": 170000.0, "contextWindow": 200000.0},
+		},
+	})
+	var out outcome
+	select {
+	case out = <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the turn never settled")
+	}
+	if out.err != nil {
+		t.Fatal(out.err)
+	}
+	u := out.res.Usage
+	if u == nil || u.ContextWindowMaxTokens != 200000 || u.ContextWindowUsed != 12+150000+800 {
+		t.Fatalf("usage = %+v, want the last request's 150812 of a 200000 window", u)
+	}
+}
+
+func TestClaudeContextWindowPicksTheConversationModel(t *testing.T) {
+	ev := map[string]any{"modelUsage": map[string]any{
+		"claude-haiku-4-5": map[string]any{"inputTokens": 900.0, "contextWindow": 200000.0},
+		"claude-opus-5-5":  map[string]any{"inputTokens": 40.0, "cacheReadInputTokens": 400000.0, "contextWindow": 1000000.0},
+		"claude-no-window": map[string]any{"inputTokens": 9e6},
+	}}
+	if got := claudeContextWindow(ev); got != 1000000 {
+		t.Fatalf("claudeContextWindow = %d, want the conversation model's 1000000", got)
+	}
+	if got := claudeContextWindow(map[string]any{}); got != 0 {
+		t.Fatalf("without modelUsage the window is unknown, got %d", got)
+	}
+}
