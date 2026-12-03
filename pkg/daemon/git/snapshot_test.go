@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"testing"
+	"time"
 
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -128,5 +129,34 @@ func TestTurnDiffReportsMissingCheckpoint(t *testing.T) {
 	}
 	if len(resp.Files) != 0 {
 		t.Fatalf("files = %v, want none", resp.Files)
+	}
+}
+
+func TestSnapshotTreeSeesSameSizeEditInTheIndexsSecond(t *testing.T) {
+	r := newTestRepo(t)
+	// Compare only mtime seconds and size, as git builds without nanosecond stat support do, so the racy-git case is deterministic.
+	r.git("config", "core.trustctime", "false")
+	r.git("config", "core.checkStat", "minimal")
+	at := time.Now().Add(-time.Hour).Truncate(time.Second)
+	file := filepath.Join(r.dir, "same.txt")
+	r.write("same.txt", "aaaa\n")
+	if err := os.Chtimes(file, at, at); err != nil {
+		t.Fatal(err)
+	}
+	r.commitAll("same size")
+	// The edit keeps the size and lands in the second the index was last written.
+	r.write("same.txt", "bbbb\n")
+	index := filepath.Join(r.dir, ".git", "index")
+	for _, p := range []string{file, index} {
+		if err := os.Chtimes(p, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tree, err := SnapshotTree(r.ctx, r.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.git("show", tree+":same.txt"); got != "bbbb" {
+		t.Fatalf("snapshot same.txt = %q, want the edit", got)
 	}
 }

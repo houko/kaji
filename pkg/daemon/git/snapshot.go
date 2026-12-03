@@ -52,8 +52,12 @@ func SnapshotTree(ctx context.Context, cwd string) (string, error) {
 
 	seeded := false
 	if real, err := runGit(ctx, top, "rev-parse", "--path-format=absolute", "--git-path", "index"); err == nil {
-		if raw, err := os.ReadFile(strings.TrimSpace(real)); err == nil {
-			seeded = os.WriteFile(index, raw, 0o600) == nil
+		real = strings.TrimSpace(real)
+		// The copy keeps the index's modification time: git trusts a cached stat only for files last modified before the index was written ("racy git"), so a fresh mtime would hide a same-size edit made in the second the index was last written. The time is read first, so an index rewritten meanwhile only makes git rehash more.
+		if info, err := os.Stat(real); err == nil {
+			if raw, err := os.ReadFile(real); err == nil && os.WriteFile(index, raw, 0o600) == nil {
+				seeded = os.Chtimes(index, info.ModTime(), info.ModTime()) == nil
+			}
 		}
 	}
 	if !seeded {
