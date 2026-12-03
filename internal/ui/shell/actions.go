@@ -84,6 +84,12 @@ func runAction(cx *core.Scope, app *state.AppState, id string) bool {
 		if app.ActivePane.GetUntracked() == state.PaneEditor || app.SplitPane.GetUntracked() == state.PaneEditor {
 			app.SaveOpenFile()
 		}
+	case "review.sendNotes":
+		if app.SelectedWorkspaceID.GetUntracked() == "" || len(core.Untracked(cx, app.ReviewNotes.Unresolved)) == 0 {
+			return false
+		}
+		toPane(state.PaneDiff)
+		app.ReviewNotes.SendMenuOpen.Set(true)
 	case "nav.fleet":
 		app.ActiveNav.Set(state.NavFleet)
 	case "nav.bots":

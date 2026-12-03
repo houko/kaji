@@ -195,6 +195,9 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateAgentPRRefs(); err != nil {
 		return err
 	}
+	if err := s.migrateReviewNotes(); err != nil {
+		return err
+	}
 	return s.migrateOrchestration()
 }
 
@@ -353,7 +356,10 @@ func (s *Store) ListWorkspaces(includeArchived bool) ([]protocol.Workspace, erro
 func (s *Store) DeleteWorkspace(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM workspaces WHERE id = ?`, id)
+	if _, err := s.db.Exec(`DELETE FROM workspaces WHERE id = ?`, id); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`DELETE FROM review_notes WHERE workspace_id = ?`, id)
 	return err
 }
 

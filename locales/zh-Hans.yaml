@@ -260,6 +260,30 @@ diffSendReview:
   message: 发送评审给智能体
 diffPostPRReview:
   message: 作为 PR 评审发布
+diffNotes:
+  message: 批注
+diffNoteResolve:
+  message: 解决
+diffNoteReopen:
+  message: 重新打开
+diffNoteResolved:
+  message: 已解决
+diffNoteOutdated:
+  message: 已过时
+diffNoteSent:
+  message: 已发送
+diffSendNotesTo:
+  message: 发送批注给
+diffSendNotesNewAgent:
+  message: 新智能体
+diffSendNotesShortcut:
+  message: 发送评审批注给智能体
+diffNotesClearAll:
+  message: 全部清除
+diffNotesClearTitle:
+  message: 清除全部批注？
+diffNotesClearDescription:
+  message: "{count, plural, other {将在所有设备上删除此工作区的 # 条批注。}}"
 gitBranch:
   message: 分支
 gitPush:

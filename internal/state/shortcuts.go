@@ -49,6 +49,8 @@ var ShortcutActions = []ShortcutAction{
 	{"workspace.pin", "mod+shift+p", ShortcutGroupWorkspace},
 	{"workspace.terminal.new", "mod+shift+t", ShortcutGroupWorkspace},
 	{"file.save", "mod+s", ShortcutGroupWorkspace},
+	// Unbound by default, as in Orca, so it takes no chord another action may want.
+	{"review.sendNotes", "", ShortcutGroupWorkspace},
 	{"nav.fleet", "mod+0", ShortcutGroupWorkspace},
 	{"nav.bots", "mod+8", ShortcutGroupWorkspace},
 

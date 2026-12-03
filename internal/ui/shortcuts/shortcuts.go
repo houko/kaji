@@ -56,6 +56,8 @@ func Label(cx *core.Scope, id string) string {
 		return locales.ShellNewTerminal(cx)
 	case "file.save":
 		return locales.EditorSave(cx)
+	case "review.sendNotes":
+		return locales.DiffSendNotesShortcut(cx)
 	case "nav.fleet":
 		return locales.NavFleet(cx)
 	case "nav.bots":

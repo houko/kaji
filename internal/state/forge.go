@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -322,27 +321,6 @@ func (s *AppState) SubmitPRReview(req protocol.ForgePRReviewRequest, done func(e
 	}, done)
 }
 
-// PostReviewCommentsAsPRReview submits the pending diff review comments as one comment review with inline comments on change request number, clears them once the forge accepted the review, and then calls done on the UI thread either way.
-func (s *AppState) PostReviewCommentsAsPRReview(number int, done func()) {
-	comments := s.ReviewComments.GetUntracked()
-	if len(comments) == 0 {
-		done()
-		return
-	}
-	req := protocol.ForgePRReviewRequest{Number: number, Event: protocol.PRReviewComment}
-	for _, c := range comments {
-		req.Comments = append(req.Comments, protocol.ForgePRReviewComment{Path: c.File, Line: c.Line + 1, Body: c.Body})
-	}
-	s.SubmitPRReview(req, func(err error) {
-		defer done()
-		if err != nil {
-			return
-		}
-		s.ReviewComments.Set(nil)
-		s.NotifyInfo(locales.GitPRReviewPosted(s.Scope, len(req.Comments)))
-	})
-}
-
 // WithPRThreadResolved returns a copy of tl with every comment of thread threadID marked resolved or unresolved, for an optimistic update before the forge answers.
 func WithPRThreadResolved(tl *protocol.PRTimeline, threadID string, resolved bool) *protocol.PRTimeline {
 	if tl == nil {
@@ -382,38 +360,9 @@ func WithPRThreadReply(tl *protocol.PRTimeline, threadID, body string, at time.T
 	return &next
 }
 
-// ReviewCommentsPrompt is the review prompt builder shared by the diff pane's "Send to agent" and the PR panel's "Queue for agent": heading, then one bullet per comment at path:line with a few lines of the file around it when its content is known.
-func ReviewCommentsPrompt(heading string, comments []ReviewDraftComment, contents map[string]string) string {
-	var b strings.Builder
-	b.WriteString(heading)
-	b.WriteString("\n\n")
-	for _, c := range comments {
-		loc := c.File
-		if c.Line >= 0 {
-			loc = fmt.Sprintf("%s:%d", c.File, c.Line+1)
-		}
-		fmt.Fprintf(&b, "- `%s`: %s\n", loc, c.Body)
-		content := contents[c.File]
-		if content == "" || c.Line < 0 {
-			continue
-		}
-		lines := strings.Split(content, "\n")
-		start := max(c.Line-1, 0)
-		end := min(c.Line+2, len(lines))
-		if start < end {
-			b.WriteString("  ```\n")
-			for i := start; i < end; i++ {
-				fmt.Fprintf(&b, "  %d | %s\n", i+1, lines[i])
-			}
-			b.WriteString("  ```\n")
-		}
-	}
-	return b.String()
-}
-
 // PRThreadsPrompt batches review threads into one prompt through ReviewCommentsPrompt: each thread becomes a comment at its location carrying the conversation and its URL.
 func PRThreadsPrompt(pr protocol.PullRequestInfo, threads []protocol.PRThread, contents map[string]string) string {
-	comments := make([]ReviewDraftComment, 0, len(threads))
+	notes := make([]protocol.ReviewNote, 0, len(threads))
 	for _, th := range threads {
 		var convo []string
 		for _, c := range th.Comments {
@@ -425,8 +374,8 @@ func PRThreadsPrompt(pr protocol.PullRequestInfo, threads []protocol.PRThread, c
 		if len(th.Comments) > 0 && th.Comments[0].URL != "" {
 			text += " (" + th.Comments[0].URL + ")"
 		}
-		comments = append(comments, ReviewDraftComment{ID: th.ID, File: th.Path, Line: th.Line - 1, Body: text})
+		notes = append(notes, protocol.ReviewNote{ID: th.ID, File: th.Path, StartLine: th.Line - 1, EndLine: th.Line - 1, Body: text})
 	}
 	heading := fmt.Sprintf("Please address these review threads on %s %s (%s):", protocol.ForgeItemLabel(pr.Forge, protocol.ForgeItemChangeRequest, pr.Number), pr.Title, pr.URL)
-	return ReviewCommentsPrompt(heading, comments, contents)
+	return ReviewCommentsPrompt(heading, notes, contents)
 }
