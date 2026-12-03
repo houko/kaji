@@ -365,6 +365,7 @@ func setupSection(cx *core.Scope, app *state.AppState) core.Node {
 							}
 						},
 					},
+					setupSharedDirectories(cx, app),
 					core.Each(commands, func(c protocol.WorktreeSetupCommand) int { return c.Index },
 						func(cx *core.Scope, item func() protocol.WorktreeSetupCommand, _ func() int) core.Node {
 							cmdStatus := func() protocol.WorkspaceSetupStatus { return commandStatus(item()) }

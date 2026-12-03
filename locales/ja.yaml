@@ -278,6 +278,8 @@ projectsName:
   message: 名前
 projectsWorktreeSetup:
   message: Worktree セットアップコマンド
+projectsSharedPaths:
+  message: 共有ディレクトリ
 projectsRemove:
   message: プロジェクトを削除
 schedulesTitle:
@@ -618,6 +620,8 @@ archiveKeepWorktree:
   message: アーカイブ（ファイル保持）
 archiveDeleteWorktree:
   message: アーカイブして Worktree を削除
+archiveAnyway:
+  message: それでもアーカイブ
 providerCustomBinary:
   message: バイナリパス上書き
 providerInstallRun:
@@ -1058,6 +1062,20 @@ setupDetails:
   message: 詳細
 setupRun:
   message: セットアップを実行
+setupSharedLinked:
+  message: リンク済み
+setupSharedSkipUnsafe:
+  message: "スキップ：リポジトリの外です"
+setupSharedSkipMissing:
+  message: "スキップ：メインのチェックアウトにありません"
+setupSharedSkipNotDirectory:
+  message: "スキップ：ディレクトリではありません"
+setupSharedSkipNotIgnored:
+  message: "スキップ：git で無視されていません"
+setupSharedSkipExists:
+  message: "スキップ：Worktree に既にあります"
+setupSharedSkipFailed:
+  message: "スキップ：リンクできませんでした"
 setupRunAgain:
   message: 再実行
 setupPendingCommands:
@@ -1894,6 +1912,10 @@ shellUndoArchive:
   message: "アーカイブを元に戻す"
 shellUnpushedCommits:
   message: "{count, plural, other {未プッシュのコミット # 件}}"
+shellLocalFilesAtRisk:
+  message: "{count, plural, other {メインのチェックアウトにないローカルファイル # 件}}：{paths}"
+shellLocalFilesUnchecked:
+  message: "一部のローカルファイルを確認できませんでした"
 shellUseProfile:
   message: "プロファイルを使用: {name}"
 shellWhatsNew:

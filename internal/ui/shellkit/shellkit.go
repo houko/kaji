@@ -4,6 +4,7 @@ package shellkit
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -404,4 +405,20 @@ func SuggestionList(cx *core.Scope, app *state.AppState, onAdded func()) core.No
 			},
 		},
 	}
+}
+
+// --- Project shared directories (Orca Worktree Shared Paths) ---
+
+// SharedPathsText renders a project's shared directories for a one-line input.
+func SharedPathsText(paths []string) string { return strings.Join(paths, ", ") }
+
+// ParseSharedPaths splits a shared directories input on commas and newlines, dropping blanks and repeats.
+func ParseSharedPaths(text string) []string {
+	var out []string
+	for _, p := range strings.FieldsFunc(text, func(r rune) bool { return r == ',' || r == '\n' }) {
+		if p = strings.TrimSpace(p); p != "" && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
 }

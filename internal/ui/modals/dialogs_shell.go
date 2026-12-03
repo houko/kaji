@@ -2,6 +2,7 @@ package modals
 
 import (
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -36,18 +37,46 @@ func archiveRiskReasons(cx *core.Scope, r state.ArchiveRisk) []string {
 	if r.Unpushed > 0 {
 		out = append(out, locales.ShellUnpushedCommits(cx, r.Unpushed))
 	}
+	if r.LocalFiles.Total > 0 {
+		out = append(out, locales.ShellLocalFilesAtRisk(cx, r.LocalFiles.Total, strings.Join(r.LocalFiles.Sample(3), ", ")))
+	}
+	if r.LocalFiles.Unknown {
+		out = append(out, locales.ShellLocalFilesUnchecked(cx))
+	}
 	return out
 }
 
-// archiveConfirmDescription explains the single-workspace archive confirmation.
-func archiveConfirmDescription(cx *core.Scope, w *protocol.Workspace) string {
+// archiveConfirmRisk is the risk shown by the single-workspace archive confirmation: the checkout status plus the local files the daemon found when the confirmation was requested.
+func archiveConfirmRisk(app *state.AppState) (state.ArchiveRisk, bool) {
+	w := app.ArchiveConfirmWS.Get()
 	if w == nil {
+		return state.ArchiveRisk{}, false
+	}
+	r := state.WorkspaceArchiveRisk(*w)
+	if inspected := app.Shell.ArchiveConfirmRisk.Get(); inspected.Workspace.ID == w.ID {
+		r.LocalFiles = inspected.LocalFiles
+	}
+	return r, true
+}
+
+// archiveConfirmDescription explains the single-workspace archive confirmation.
+func archiveConfirmDescription(cx *core.Scope, app *state.AppState) string {
+	r, ok := archiveConfirmRisk(app)
+	if !ok {
 		return ""
 	}
-	if reasons := archiveRiskReasons(cx, state.WorkspaceArchiveRisk(*w)); len(reasons) > 0 {
+	if reasons := archiveRiskReasons(cx, r); len(reasons) > 0 {
 		return strings.Join(reasons, "\n")
 	}
 	return locales.ConfirmArchiveDirty(cx)
+}
+
+// archiveDeleteLabel names the destructive archive action, which reads "Archive anyway" when it would delete local files only the worktree holds.
+func archiveDeleteLabel(cx *core.Scope, localFilesAtRisk bool, fallback func(*core.Scope) string) string {
+	if localFilesAtRisk {
+		return locales.ArchiveAnyway(cx)
+	}
+	return fallback(cx)
 }
 
 // bulkArchiveDialog confirms archiving several workspaces when some could lose work (Paseo confirmRiskyBulkWorktreeArchive).
@@ -78,9 +107,12 @@ func bulkArchiveDialog(cx *core.Scope, app *state.AppState) core.Node {
 				OnPress:  func() { sh.BulkArchiveRisks.Set(nil) },
 			},
 			{
-				TextFunc: func() string { return locales.AgentArchive(cx) },
-				Role:     core.AlertDestructive,
-				Variant:  ui.ButtonDanger,
+				TestID: "bulk-archive-confirm",
+				TextFunc: func() string {
+					return archiveDeleteLabel(cx, slices.ContainsFunc(sh.BulkArchiveRisks.Get(), func(r state.ArchiveRisk) bool { return r.LocalFiles.Risky() }), locales.AgentArchive)
+				},
+				Role:    core.AlertDestructive,
+				Variant: ui.ButtonDanger,
 				OnPress: func() {
 					risks := sh.BulkArchiveRisks.GetUntracked()
 					sh.BulkArchiveRisks.Set(nil)

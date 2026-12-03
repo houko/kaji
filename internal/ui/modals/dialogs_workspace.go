@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/internal/ui/usageview"
@@ -502,6 +503,7 @@ func workspaceRenameDialog(cx *core.Scope, app *state.AppState) core.Node {
 func projectEditDialog(cx *core.Scope, app *state.AppState) core.Node {
 	nameIn := core.NewSignal(cx, "")
 	setupIn := core.NewSignal(cx, "")
+	sharedIn := core.NewSignal(cx, "")
 	cx.Effect(func() {
 		id := app.EditingProjectID.Get()
 		if id == "" {
@@ -511,6 +513,7 @@ func projectEditDialog(cx *core.Scope, app *state.AppState) core.Node {
 			if p.ID == id {
 				nameIn.Set(p.Name)
 				setupIn.Set(p.WorktreeSetup)
+				sharedIn.Set(shellkit.SharedPathsText(p.SharedPaths))
 				return
 			}
 		}
@@ -535,6 +538,7 @@ func projectEditDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		target.Name = strings.TrimSpace(nameIn.GetUntracked())
 		target.WorktreeSetup = strings.TrimSpace(setupIn.GetUntracked())
+		target.SharedPaths = shellkit.ParseSharedPaths(sharedIn.GetUntracked())
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 			defer cancel()
@@ -561,6 +565,7 @@ func projectEditDialog(cx *core.Scope, app *state.AppState) core.Node {
 				Children: []core.Node{
 					ui.Input{Value: nameIn.Get, OnChange: nameIn.Set, LabelFunc: func() string { return locales.ProjectsName(cx) }},
 					ui.Input{Value: setupIn.Get, OnChange: setupIn.Set, LabelFunc: func() string { return locales.ProjectsWorktreeSetup(cx) }, Placeholder: "npm ci && go mod download"},
+					ui.Input{Value: sharedIn.Get, OnChange: sharedIn.Set, LabelFunc: func() string { return locales.ProjectsSharedPaths(cx) }, Placeholder: "node_modules, .venv"},
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
 						Children: []core.Node{
