@@ -139,6 +139,8 @@ var Parameters = map[string][]string{
 	"WorkspaceUntrustedBanner":       {"number", "repository"},
 	"GitForgeIssuesTitle":            {"forge"},
 	"FileSaveConflict":               {"path"},
+	"EditorOfflineCopy":              {"time_"},
+	"FileOfflineUnavailable":         {"path"},
 	"ExplorerDuplicated":             {"path"},
 	"TerminalFindCount":              {"selected", "total"},
 	"SettingsCleanupInactiveDays":    {"days"},
@@ -170,6 +172,9 @@ var Parameters = map[string][]string{
 	"SkillsBundleConfirmRemove":      {"skills"},
 	"SkillsBundleFolders":            {"folders"},
 	"AgentArchivedToast":             {"title"},
+	"OutboxAttachmentCount":          {"count"},
+	"OutboxSendFailed":               {"error_"},
+	"ShareTooManyItems":              {"count"},
 	"ComposerAttachmentTooLarge":     {"name", "limit"},
 	"ComposerStashFull":              {"limit"},
 	"ComposerStashAttachments":       {"count"},
@@ -332,6 +337,8 @@ type Translation struct {
 	WorkspaceUntrustedBanner       func(number string, repository string) string
 	GitForgeIssuesTitle            func(forge string) string
 	FileSaveConflict               func(path string) string
+	EditorOfflineCopy              func(time_ string) string
+	FileOfflineUnavailable         func(path string) string
 	ExplorerDuplicated             func(path string) string
 	TerminalFindCount              func(selected string, total string) string
 	SettingsCleanupInactiveDays    func(days int) string
@@ -363,6 +370,9 @@ type Translation struct {
 	SkillsBundleConfirmRemove      func(skills string) string
 	SkillsBundleFolders            func(folders string) string
 	AgentArchivedToast             func(title string) string
+	OutboxAttachmentCount          func(count int) string
+	OutboxSendFailed               func(error_ string) string
+	ShareTooManyItems              func(count int) string
 	ComposerAttachmentTooLarge     func(name string, limit string) string
 	ComposerStashFull              func(limit string) string
 	ComposerStashAttachments       func(count int) string
@@ -1567,6 +1577,20 @@ const (
 	textAgentNothingToArchive
 	textQueueEdit
 	textQueueAlreadySending
+	textOutboxWaiting
+	textShareTitle
+	textShareHost
+	textShareExistingAgent
+	textShareNewAgent
+	textShareWorkspace
+	textShareMessage
+	textShareSearchAgents
+	textShareNoAgents
+	textShareHostOffline
+	textShareDiscard
+	textShareSend
+	textShareRemoveFile
+	textShareFilesUnsupported
 	textComposerStash
 	textComposerStashList
 	textComposerStashDelete
@@ -2877,6 +2901,20 @@ var keyOfText = [numTexts]string{
 	"agentNothingToArchive",
 	"queueEdit",
 	"queueAlreadySending",
+	"outboxWaiting",
+	"shareTitle",
+	"shareHost",
+	"shareExistingAgent",
+	"shareNewAgent",
+	"shareWorkspace",
+	"shareMessage",
+	"shareSearchAgents",
+	"shareNoAgents",
+	"shareHostOffline",
+	"shareDiscard",
+	"shareSend",
+	"shareRemoveFile",
+	"shareFilesUnsupported",
 	"composerStash",
 	"composerStashList",
 	"composerStashDelete",
@@ -4185,6 +4223,20 @@ var textsEn = i18n.NewTexts(""+
 	"No agent to archive"+
 	"Edit"+
 	"The message is already being sent"+
+	"Waiting to send"+
+	"Share to Kaji"+
+	"Host"+
+	"Existing agent"+
+	"New agent"+
+	"Workspace"+
+	"Message"+
+	"Search agents"+
+	"No agents match"+
+	"The host is offline. The message waits and sends when it connects."+
+	"Discard"+
+	"Send"+
+	"Remove file"+
+	"files cannot be shared into this version of Kaji"+
 	"Stash prompt"+
 	"Stashed prompts"+
 	"Delete stashed prompt"+
@@ -5490,6 +5542,20 @@ var textsEn = i18n.NewTexts(""+
 		19,
 		4,
 		33,
+		15,
+		13,
+		4,
+		14,
+		9,
+		9,
+		7,
+		13,
+		15,
+		66,
+		7,
+		4,
+		11,
+		48,
 		12,
 		15,
 		21,
@@ -6798,6 +6864,20 @@ var textsJa = i18n.NewTexts(""+
 	"アーカイブするエージェントがありません"+
 	"編集"+
 	"このメッセージはすでに送信中です"+
+	"送信待ち"+
+	"Kaji に共有"+
+	"ホスト"+
+	"既存のエージェント"+
+	"新しいエージェント"+
+	"ワークスペース"+
+	"メッセージ"+
+	"エージェントを検索"+
+	"一致するエージェントはありません"+
+	"ホストはオフラインです。メッセージは接続時に送信されます。"+
+	"破棄"+
+	"送信"+
+	"ファイルを削除"+
+	"このバージョンの Kaji ではファイルを共有できません"+
 	"プロンプトを退避"+
 	"退避したプロンプト"+
 	"退避したプロンプトを削除"+
@@ -8103,6 +8183,20 @@ var textsJa = i18n.NewTexts(""+
 		57,
 		6,
 		48,
+		12,
+		14,
+		9,
+		27,
+		27,
+		21,
+		15,
+		27,
+		48,
+		87,
+		6,
+		6,
+		21,
+		72,
 		24,
 		27,
 		36,
@@ -9411,6 +9505,20 @@ var textsZhHans = i18n.NewTexts(""+
 	"没有可归档的智能体"+
 	"编辑"+
 	"该消息已在发送中"+
+	"等待发送"+
+	"分享到 Kaji"+
+	"主机"+
+	"现有智能体"+
+	"新智能体"+
+	"工作区"+
+	"消息"+
+	"搜索智能体"+
+	"没有匹配的智能体"+
+	"主机离线。消息会先等待，连接后自动发送。"+
+	"丢弃"+
+	"发送"+
+	"移除文件"+
+	"此版本的 Kaji 无法接收分享的文件"+
 	"暂存提示词"+
 	"暂存的提示词"+
 	"删除暂存的提示词"+
@@ -10716,6 +10824,20 @@ var textsZhHans = i18n.NewTexts(""+
 		27,
 		6,
 		24,
+		12,
+		14,
+		6,
+		15,
+		12,
+		9,
+		6,
+		15,
+		24,
+		60,
+		6,
+		6,
+		12,
+		45,
 		15,
 		18,
 		24,
@@ -11224,6 +11346,12 @@ func Supply(lang string, t Translation) {
 	if t.FileSaveConflict != nil {
 		s.FileSaveConflict = t.FileSaveConflict
 	}
+	if t.EditorOfflineCopy != nil {
+		s.EditorOfflineCopy = t.EditorOfflineCopy
+	}
+	if t.FileOfflineUnavailable != nil {
+		s.FileOfflineUnavailable = t.FileOfflineUnavailable
+	}
 	if t.ExplorerDuplicated != nil {
 		s.ExplorerDuplicated = t.ExplorerDuplicated
 	}
@@ -11316,6 +11444,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.AgentArchivedToast != nil {
 		s.AgentArchivedToast = t.AgentArchivedToast
+	}
+	if t.OutboxAttachmentCount != nil {
+		s.OutboxAttachmentCount = t.OutboxAttachmentCount
+	}
+	if t.OutboxSendFailed != nil {
+		s.OutboxSendFailed = t.OutboxSendFailed
+	}
+	if t.ShareTooManyItems != nil {
+		s.ShareTooManyItems = t.ShareTooManyItems
 	}
 	if t.ComposerAttachmentTooLarge != nil {
 		s.ComposerAttachmentTooLarge = t.ComposerAttachmentTooLarge
@@ -20899,6 +21036,56 @@ func (msgs Messages) EditorWebPreviewUnavailable() string {
 	return msgs.text(textEditorWebPreviewUnavailable)
 }
 
+// EditorOfflineCopy says "Offline copy from {time}"
+// in the language the app shows under cx.
+func EditorOfflineCopy(cx *core.Scope, time_ string) string { return For(cx).EditorOfflineCopy(time_) }
+
+// EditorOfflineCopy is the package's EditorOfflineCopy in the language of msgs.
+func (msgs Messages) EditorOfflineCopy(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.EditorOfflineCopy(time_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].EditorOfflineCopy; f != nil {
+			return f(time_)
+		}
+		switch lang {
+		case "", "en":
+			return "Offline copy from " + msgs.arg(time_)
+		case "ja":
+			return "オフラインコピー（" + time_ + " に取得）"
+		case "zh-Hans":
+			return "离线副本，获取于 " + time_
+		}
+	}
+}
+
+// FileOfflineUnavailable says "{path} has no offline copy yet. Open it once while the host is connected."
+// in the language the app shows under cx.
+func FileOfflineUnavailable(cx *core.Scope, path string) string {
+	return For(cx).FileOfflineUnavailable(path)
+}
+
+// FileOfflineUnavailable is the package's FileOfflineUnavailable in the language of msgs.
+func (msgs Messages) FileOfflineUnavailable(path string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.FileOfflineUnavailable(path))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].FileOfflineUnavailable; f != nil {
+			return f(path)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(path) + " has no offline copy yet. Open it once while the host is connected."
+		case "ja":
+			return path + " のオフラインコピーはまだありません。ホストに接続中に一度開いてください。"
+		case "zh-Hans":
+			return path + " 还没有离线副本。请在主机连接时打开一次。"
+		}
+	}
+}
+
 // ExplorerNewFolder says "New folder"
 // in the language the app shows under cx.
 func ExplorerNewFolder(cx *core.Scope) string { return For(cx).ExplorerNewFolder() }
@@ -23508,6 +23695,198 @@ func QueueAlreadySending(cx *core.Scope) string { return For(cx).QueueAlreadySen
 
 // QueueAlreadySending is the package's QueueAlreadySending in the language of msgs.
 func (msgs Messages) QueueAlreadySending() string { return msgs.text(textQueueAlreadySending) }
+
+// OutboxWaiting says "Waiting to send"
+// in the language the app shows under cx.
+func OutboxWaiting(cx *core.Scope) string { return For(cx).OutboxWaiting() }
+
+// OutboxWaiting is the package's OutboxWaiting in the language of msgs.
+func (msgs Messages) OutboxWaiting() string { return msgs.text(textOutboxWaiting) }
+
+// OutboxAttachmentCount says "{count, plural, one {# file} other {# files}}"
+// in the language the app shows under cx.
+func OutboxAttachmentCount(cx *core.Scope, count int) string {
+	return For(cx).OutboxAttachmentCount(count)
+}
+
+// OutboxAttachmentCount is the package's OutboxAttachmentCount in the language of msgs.
+func (msgs Messages) OutboxAttachmentCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.OutboxAttachmentCount(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].OutboxAttachmentCount; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" file")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" files")
+			}
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(count)) + " ファイル"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个文件"
+		}
+	}
+}
+
+// OutboxSendFailed says "A waiting message was not sent: {error}"
+// in the language the app shows under cx.
+func OutboxSendFailed(cx *core.Scope, error_ string) string { return For(cx).OutboxSendFailed(error_) }
+
+// OutboxSendFailed is the package's OutboxSendFailed in the language of msgs.
+func (msgs Messages) OutboxSendFailed(error_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.OutboxSendFailed(error_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].OutboxSendFailed; f != nil {
+			return f(error_)
+		}
+		switch lang {
+		case "", "en":
+			return "A waiting message was not sent: " + msgs.arg(error_)
+		case "ja":
+			return "送信待ちのメッセージを送信できませんでした: " + error_
+		case "zh-Hans":
+			return "一条等待中的消息未能发送：" + error_
+		}
+	}
+}
+
+// ShareTitle says "Share to Kaji"
+// in the language the app shows under cx.
+func ShareTitle(cx *core.Scope) string { return For(cx).ShareTitle() }
+
+// ShareTitle is the package's ShareTitle in the language of msgs.
+func (msgs Messages) ShareTitle() string { return msgs.text(textShareTitle) }
+
+// ShareHost says "Host"
+// in the language the app shows under cx.
+func ShareHost(cx *core.Scope) string { return For(cx).ShareHost() }
+
+// ShareHost is the package's ShareHost in the language of msgs.
+func (msgs Messages) ShareHost() string { return msgs.text(textShareHost) }
+
+// ShareExistingAgent says "Existing agent"
+// in the language the app shows under cx.
+func ShareExistingAgent(cx *core.Scope) string { return For(cx).ShareExistingAgent() }
+
+// ShareExistingAgent is the package's ShareExistingAgent in the language of msgs.
+func (msgs Messages) ShareExistingAgent() string { return msgs.text(textShareExistingAgent) }
+
+// ShareNewAgent says "New agent"
+// in the language the app shows under cx.
+func ShareNewAgent(cx *core.Scope) string { return For(cx).ShareNewAgent() }
+
+// ShareNewAgent is the package's ShareNewAgent in the language of msgs.
+func (msgs Messages) ShareNewAgent() string { return msgs.text(textShareNewAgent) }
+
+// ShareWorkspace says "Workspace"
+// in the language the app shows under cx.
+func ShareWorkspace(cx *core.Scope) string { return For(cx).ShareWorkspace() }
+
+// ShareWorkspace is the package's ShareWorkspace in the language of msgs.
+func (msgs Messages) ShareWorkspace() string { return msgs.text(textShareWorkspace) }
+
+// ShareMessage says "Message"
+// in the language the app shows under cx.
+func ShareMessage(cx *core.Scope) string { return For(cx).ShareMessage() }
+
+// ShareMessage is the package's ShareMessage in the language of msgs.
+func (msgs Messages) ShareMessage() string { return msgs.text(textShareMessage) }
+
+// ShareSearchAgents says "Search agents"
+// in the language the app shows under cx.
+func ShareSearchAgents(cx *core.Scope) string { return For(cx).ShareSearchAgents() }
+
+// ShareSearchAgents is the package's ShareSearchAgents in the language of msgs.
+func (msgs Messages) ShareSearchAgents() string { return msgs.text(textShareSearchAgents) }
+
+// ShareNoAgents says "No agents match"
+// in the language the app shows under cx.
+func ShareNoAgents(cx *core.Scope) string { return For(cx).ShareNoAgents() }
+
+// ShareNoAgents is the package's ShareNoAgents in the language of msgs.
+func (msgs Messages) ShareNoAgents() string { return msgs.text(textShareNoAgents) }
+
+// ShareHostOffline says "The host is offline. The message waits and sends when it connects."
+// in the language the app shows under cx.
+func ShareHostOffline(cx *core.Scope) string { return For(cx).ShareHostOffline() }
+
+// ShareHostOffline is the package's ShareHostOffline in the language of msgs.
+func (msgs Messages) ShareHostOffline() string { return msgs.text(textShareHostOffline) }
+
+// ShareDiscard says "Discard"
+// in the language the app shows under cx.
+func ShareDiscard(cx *core.Scope) string { return For(cx).ShareDiscard() }
+
+// ShareDiscard is the package's ShareDiscard in the language of msgs.
+func (msgs Messages) ShareDiscard() string { return msgs.text(textShareDiscard) }
+
+// ShareSend says "Send"
+// in the language the app shows under cx.
+func ShareSend(cx *core.Scope) string { return For(cx).ShareSend() }
+
+// ShareSend is the package's ShareSend in the language of msgs.
+func (msgs Messages) ShareSend() string { return msgs.text(textShareSend) }
+
+// ShareRemoveFile says "Remove file"
+// in the language the app shows under cx.
+func ShareRemoveFile(cx *core.Scope) string { return For(cx).ShareRemoveFile() }
+
+// ShareRemoveFile is the package's ShareRemoveFile in the language of msgs.
+func (msgs Messages) ShareRemoveFile() string { return msgs.text(textShareRemoveFile) }
+
+// ShareTooManyItems says "{count, plural, one {A share brings in # item; the rest were left out} other {A share brings in up to # items; the rest were left out}}"
+// in the language the app shows under cx.
+func ShareTooManyItems(cx *core.Scope, count int) string { return For(cx).ShareTooManyItems(count) }
+
+// ShareTooManyItems is the package's ShareTooManyItems in the language of msgs.
+func (msgs Messages) ShareTooManyItems(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShareTooManyItems(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShareTooManyItems; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("A share brings in ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" item; the rest were left out")
+			default:
+				b.WriteString("A share brings in up to ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" items; the rest were left out")
+			}
+			return b.String()
+		case "ja":
+			return "1 回の共有で取り込めるのは " + i18n.FormatNumber("ja", float64(count)) + " 件までです。残りは除外しました"
+		case "zh-Hans":
+			return "一次分享最多带入 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 项，其余已略去"
+		}
+	}
+}
+
+// ShareFilesUnsupported says "files cannot be shared into this version of Kaji"
+// in the language the app shows under cx.
+func ShareFilesUnsupported(cx *core.Scope) string { return For(cx).ShareFilesUnsupported() }
+
+// ShareFilesUnsupported is the package's ShareFilesUnsupported in the language of msgs.
+func (msgs Messages) ShareFilesUnsupported() string { return msgs.text(textShareFilesUnsupported) }
 
 // ComposerAttachmentTooLarge says "{name} is larger than {limit}"
 // in the language the app shows under cx.

@@ -623,6 +623,9 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 			usageLimitBar(cx, app),
 			agentMoveBar(cx, app),
 
+			// Messages waiting for the host to connect (outbox)
+			outboxDrawer(cx, app),
+
 			// Interactive Agent Queue drawer (Send Now / Remove per queued message)
 			core.Show{
 				When: func() bool {

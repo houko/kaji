@@ -250,6 +250,19 @@ func (sh *ShareInState) Send(id string, target ShareTarget, text string, keep []
 	app.Outbox.Enqueue(target.HostID, entry)
 }
 
+// SelectHost makes hostID the active host, connecting to it, so the share sheet lists its agents and workspaces.
+func (sh *ShareInState) SelectHost(hostID string) {
+	if hostID == sh.app.ActiveHostID.GetUntracked() {
+		return
+	}
+	for _, h := range sh.app.Hosts.GetUntracked() {
+		if h.ID == hostID {
+			go sh.app.ConnectHost(h)
+			return
+		}
+	}
+}
+
 // HostsByRecent lists the saved hosts with the one the last share went to first.
 func (sh *ShareInState) HostsByRecent() []HostEntry {
 	hosts := slices.Clone(sh.app.Hosts.Get())

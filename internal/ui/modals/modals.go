@@ -57,6 +57,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		addProjectDialog(cx, r.App),
 		onboardingDialog(cx, r.App),
 		changelogDialog(cx, r.App),
+		shareTargetDialog(cx, r.App),
 	}
 }
 
