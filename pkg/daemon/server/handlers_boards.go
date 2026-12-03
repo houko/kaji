@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"github.com/yldm/kaji/pkg/daemon/boards"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -170,16 +169,7 @@ func (o boardOps) StartWorkspace(ctx context.Context, b protocol.Board, c protoc
 		ws = saved
 		o.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	}
-	cfg := protocol.AgentConfig{
-		Provider: firstNonEmpty(c.Provider, b.Provider, o.d.cfgMgr.Config().DefaultProvider),
-		Model:    c.Model,
-		Mode:     c.ModeID,
-		Title:    c.Title,
-	}
-	if c.Provider == "" || c.Provider == b.Provider {
-		// The board's model, mode and thinking settings belong to the board's provider, so a card on another provider does not inherit them.
-		cfg.Model, cfg.Mode, cfg.ThinkingOption = firstNonEmpty(c.Model, b.Model), firstNonEmpty(c.ModeID, b.ModeID), b.ThinkingOptionID
-	}
+	cfg := protocol.BoardCardAgentConfig(b, c, o.d.cfgMgr.Config().DefaultProvider)
 	if _, err := o.d.agents.Create(protocol.CreateAgentRequest{
 		AgentID:     c.AgentID,
 		WorkspaceID: ws.ID,
@@ -239,13 +229,4 @@ func (o boardOps) ScheduleCapReached() bool {
 
 func (o boardOps) Changed(ev protocol.BoardChanged) {
 	o.d.broadcastSessionEvent(protocol.MsgBoardChangedEvent, ev)
-}
-
-func firstNonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if v = strings.TrimSpace(v); v != "" {
-			return v
-		}
-	}
-	return ""
 }

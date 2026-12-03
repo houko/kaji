@@ -386,7 +386,11 @@ func (d *Dispatcher) StartCard(ctx context.Context, req protocol.BoardCardStartR
 	var runErr error
 	switch {
 	case linked.ID == "":
-		runErr = d.ops.StartWorkspace(ctx, b, started)
+		run := started
+		if req.Mode != "" {
+			run.ModeID = req.Mode
+		}
+		runErr = d.ops.StartWorkspace(ctx, b, run)
 	case req.Send:
 		runErr = d.ops.SendMessage(linked.ID, protocol.BoardCardRunPrompt(started), started.Attachments)
 	}

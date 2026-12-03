@@ -162,6 +162,8 @@ type BoardCardStartRequest struct {
 	CardID  string `json:"cardId"`
 	AgentID string `json:"agentId,omitempty"`
 	Send    bool   `json:"send,omitempty"`
+	// Mode is set by the daemon, never the client: the mode a supervised caller's ceiling pins the new agent to, over the card's and board's.
+	Mode string `json:"-"`
 }
 
 // BoardCardSendBackRequest sends a card in review back to its agent with Message and returns it to in progress.
@@ -216,6 +218,28 @@ func BoardCardRunPrompt(c BoardCard) string {
 		return p
 	}
 	return c.Title
+}
+
+// BoardCardAgentConfig is the agent a card starts: the card's provider, model and mode over the board's, else defaultProvider. The board's model, mode and thinking settings belong to the board's provider, so a card on another provider does not inherit them.
+func BoardCardAgentConfig(b Board, c BoardCard, defaultProvider string) AgentConfig {
+	provider := c.Provider
+	if provider == "" {
+		provider = b.Provider
+	}
+	if provider == "" {
+		provider = defaultProvider
+	}
+	cfg := AgentConfig{Provider: provider, Model: c.Model, Mode: c.ModeID, Title: c.Title}
+	if c.Provider == "" || c.Provider == b.Provider {
+		if cfg.Model == "" {
+			cfg.Model = b.Model
+		}
+		if cfg.Mode == "" {
+			cfg.Mode = b.ModeID
+		}
+		cfg.ThinkingOption = b.ThinkingOptionID
+	}
+	return cfg
 }
 
 // BoardCardLastMessage cuts an agent's reply to MaxBoardCardLastMessageRunes, keeping its end, where agents put their conclusion.

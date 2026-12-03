@@ -83,11 +83,17 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"set_workspace_snooze":   protocol.PermWorkspaceWrite,
 	"set_workspace_status":   protocol.PermWorkspaceWrite,
 	"create_workspace":       protocol.PermWorkspaceManage,
-	"rename_workspace":       protocol.PermWorkspaceManage,
-	"archive_workspace":      protocol.PermWorkspaceManage,
-	"create_terminal":        protocol.PermWorkspaceManage,
-	"kill_terminal":          protocol.PermWorkspaceManage,
-	"send_terminal_keys":     protocol.PermWorkspaceManage,
+	// Board cards plan work: reading them needs workspace.read, writing and moving them workspace.write, and starting one creates a workspace and agent, so it needs workspace.manage like create_workspace.
+	"list_board_cards":   protocol.PermWorkspaceRead,
+	"create_board_card":  protocol.PermWorkspaceWrite,
+	"update_board_card":  protocol.PermWorkspaceWrite,
+	"move_board_card":    protocol.PermWorkspaceWrite,
+	"start_board_card":   protocol.PermWorkspaceManage,
+	"rename_workspace":   protocol.PermWorkspaceManage,
+	"archive_workspace":  protocol.PermWorkspaceManage,
+	"create_terminal":    protocol.PermWorkspaceManage,
+	"kill_terminal":      protocol.PermWorkspaceManage,
+	"send_terminal_keys": protocol.PermWorkspaceManage,
 
 	// Schedules and heartbeats
 	"list_schedules":    protocol.PermWorkspaceRead,
