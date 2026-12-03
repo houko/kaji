@@ -223,6 +223,11 @@ func (m *Manager) getRegistry() *providers.Registry {
 
 // Create registers a new managed agent and optionally launches its first turn asynchronously.
 func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapshot, error) {
+	return m.create(req, "")
+}
+
+// create is Create; sideChatOf, when set, marks the agent as a side chat of that agent from its first broadcast on.
+func (m *Manager) create(req protocol.CreateAgentRequest, sideChatOf string) (protocol.AgentSnapshot, error) {
 	req, err := m.resolveCreateCaller(req)
 	if err != nil {
 		return protocol.AgentSnapshot{}, err
@@ -278,6 +283,7 @@ func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapsho
 		Epoch:          1,
 		CreatedAt:      time.Now().UTC(),
 		UpdatedAt:      time.Now().UTC(),
+		SideChatOf:     sideChatOf,
 	}
 	snap.ProviderOptions = req.Config.ProviderOptions
 	saved, err := m.store.SaveAgent(snap)
@@ -1101,7 +1107,7 @@ func (m *Manager) Archive(agentID string, archived bool) (protocol.AgentSnapshot
 	return saved, nil
 }
 
-// afterArchiveChange broadcasts an agent whose archived flag was just saved and, when it was archived, settles its orchestration and runs the archive hooks.
+// afterArchiveChange broadcasts an agent whose archived flag was just saved and, when it was archived, settles its orchestration and runs the archive hooks. Its side chats follow it into or out of the archive.
 func (m *Manager) afterArchiveChange(saved protocol.AgentSnapshot) {
 	m.broadcastUpdate(saved)
 	if saved.Archived {
@@ -1112,9 +1118,12 @@ func (m *Manager) afterArchiveChange(saved protocol.AgentSnapshot) {
 	if h := m.lifecycleHooks(); h != nil && saved.Archived {
 		h.Archived(saved)
 	}
+	m.archiveSideChats(saved)
 }
 
+// Delete removes an agent with its side chats, timeline and checkpoints.
 func (m *Manager) Delete(agentID string) error {
+	m.deleteSideChats(agentID)
 	m.releaseOrchestration(agentID)
 	_ = m.Abort(agentID)
 	cwd := ""
