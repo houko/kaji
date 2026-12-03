@@ -23,6 +23,21 @@ func (d *Daemon) saveQuestionAttachments(req protocol.QuestionAnswerRequest) (pr
 	if !ok {
 		return req, fmt.Errorf("agent %q not found", req.AgentID)
 	}
+	// Refuse before writing anything: an answer to a question no longer pending, or with more files than an answer takes, would leave its files behind in the agent's directory.
+	pending := false
+	for _, q := range snap.PendingQuestions {
+		pending = pending || q.ID == req.QuestionID
+	}
+	if !pending {
+		return req, fmt.Errorf("question %q not pending", req.QuestionID)
+	}
+	total := 0
+	for _, atts := range req.Attachments {
+		total += len(atts)
+	}
+	if total > protocol.MaxQuestionAttachments {
+		return req, fmt.Errorf("an answer takes at most %d attachments", protocol.MaxQuestionAttachments)
+	}
 	out := make(map[string][]protocol.AgentAttachment, len(req.Attachments))
 	for key, atts := range req.Attachments {
 		saved := make([]protocol.AgentAttachment, 0, len(atts))

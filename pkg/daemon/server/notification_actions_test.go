@@ -210,6 +210,19 @@ func TestQuestionAnswerAttachments(t *testing.T) {
 			t.Fatal("no pending question")
 		}
 	}
+	// An answer to a question that is not pending writes none of its files.
+	err = cl.AnswerQuestion(ctx, protocol.QuestionAnswerRequest{
+		AgentID:     res.Agent.ID,
+		QuestionID:  "not-pending",
+		Approved:    true,
+		Attachments: map[string][]protocol.AgentAttachment{"Storage": {{Name: "stale.txt", Data: "c3RhbGU="}}},
+	})
+	if err == nil {
+		t.Fatal("an answer to a question that is not pending was accepted")
+	}
+	if _, err := os.Stat(filepath.Join(cwd, ".kaji", "uploads", "stale.txt")); !os.IsNotExist(err) {
+		t.Fatalf("a refused answer left its attachment behind: %v", err)
+	}
 	err = cl.AnswerQuestion(ctx, protocol.QuestionAnswerRequest{
 		AgentID:    res.Agent.ID,
 		QuestionID: q.ID,
