@@ -150,7 +150,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 				},
 				Children: []core.Node{
 					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap},
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						Children: []core.Node{
 							ui.Icon(lucide.GitBranch, 15, colors.Muted),
 							ui.Select[string]{
@@ -200,7 +200,8 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap},
+						// Unset FlexShrink is 0 in NSGo, so without it the row keeps its one-line width and runs past a narrow pane instead of wrapping its buttons.
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						Children: []core.Node{
 							ops.ship.button(cx),
 							ui.Button{
