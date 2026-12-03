@@ -1697,13 +1697,13 @@ metadataSaveError:
 autoReviewTitle:
   message: "自動レビュー"
 autoReviewDescription:
-  message: "Kaji の安全ルールだけでは承認できないとき、自動モードのエージェントのツール要求をレビューするモデル"
+  message: "Kaji の安全ルールだけでは承認できないとき、自動モードのエージェントのツール要求をレビューするモデル。自動ではメタデータ生成のモデルを使います"
 autoReviewModel:
   message: "レビュー用モデル"
 autoReviewModelHint:
   message: "小さく高速なモデルなら 10 秒の制限内にレビューが終わります"
 autoReviewModelInherit:
-  message: "メタデータ生成と同じ"
+  message: "自動"
 autoReviewSaveError:
   message: "自動レビューの設定を更新できません"
 fileChangedOnDisk:

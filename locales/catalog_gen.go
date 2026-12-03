@@ -3556,10 +3556,10 @@ var textsEn = i18n.NewTexts(""+
 	"Example: Write in Simplified Chinese. Keep phrasing consistent across titles and commits."+
 	"Unable to update metadata generation"+
 	"Auto review"+
-	"The model that reviews tool requests of agents in Auto mode when Kaji's safety rules cannot approve them on their own"+
+	"The model that reviews tool requests of agents in Auto mode when Kaji's safety rules cannot approve them on their own. Automatic uses the metadata generation model"+
 	"Reviewer model"+
 	"A small, fast model keeps reviews within their 10 second limit"+
-	"Same as metadata generation"+
+	"Automatic"+
 	"Unable to update auto review"+
 	"Changed on disk"+
 	"File deleted on disk"+
@@ -4759,10 +4759,10 @@ var textsEn = i18n.NewTexts(""+
 		89,
 		36,
 		11,
-		117,
+		163,
 		14,
 		62,
-		27,
+		9,
 		28,
 		15,
 		20,
@@ -5965,10 +5965,10 @@ var textsJa = i18n.NewTexts(""+
 	"例：日本語で書く。タイトルとコミットの表現をそろえる。"+
 	"メタデータ生成の設定を更新できません"+
 	"自動レビュー"+
-	"Kaji の安全ルールだけでは承認できないとき、自動モードのエージェントのツール要求をレビューするモデル"+
+	"Kaji の安全ルールだけでは承認できないとき、自動モードのエージェントのツール要求をレビューするモデル。自動ではメタデータ生成のモデルを使います"+
 	"レビュー用モデル"+
 	"小さく高速なモデルなら 10 秒の制限内にレビューが終わります"+
-	"メタデータ生成と同じ"+
+	"自動"+
 	"自動レビューの設定を更新できません"+
 	"ディスク上で変更されました"+
 	"ファイルはディスク上から削除されました"+
@@ -7168,10 +7168,10 @@ var textsJa = i18n.NewTexts(""+
 		81,
 		54,
 		18,
-		146,
+		209,
 		24,
 		85,
-		30,
+		6,
 		51,
 		39,
 		57,
@@ -8374,10 +8374,10 @@ var textsZhHans = i18n.NewTexts(""+
 	"示例：使用简体中文。标题和提交说明的措辞保持一致。"+
 	"无法更新元数据生成设置"+
 	"自动审查"+
-	"当 Kaji 的安全规则无法自行批准时，用于审查自动模式下智能体工具请求的模型"+
+	"当 Kaji 的安全规则无法自行批准时，用于审查自动模式下智能体工具请求的模型。自动时使用元数据生成的模型"+
 	"审查模型"+
 	"小而快的模型能让审查在 10 秒限制内完成"+
-	"与元数据生成相同"+
+	"自动"+
 	"无法更新自动审查设置"+
 	"磁盘上的文件已更改"+
 	"文件已从磁盘删除"+
@@ -9577,10 +9577,10 @@ var textsZhHans = i18n.NewTexts(""+
 		75,
 		33,
 		12,
-		105,
+		147,
 		12,
 		55,
-		24,
+		6,
 		30,
 		27,
 		24,
@@ -17865,7 +17865,7 @@ func AutoReviewTitle(cx *core.Scope) string { return For(cx).AutoReviewTitle() }
 // AutoReviewTitle is the package's AutoReviewTitle in the language of msgs.
 func (msgs Messages) AutoReviewTitle() string { return msgs.text(textAutoReviewTitle) }
 
-// AutoReviewDescription says "The model that reviews tool requests of agents in Auto mode when Kaji's safety rules cannot approve them on their own"
+// AutoReviewDescription says "The model that reviews tool requests of agents in Auto mode when Kaji's safety rules cannot approve them on their own. Automatic uses the metadata generation model"
 // in the language the app shows under cx.
 func AutoReviewDescription(cx *core.Scope) string { return For(cx).AutoReviewDescription() }
 
@@ -17886,7 +17886,7 @@ func AutoReviewModelHint(cx *core.Scope) string { return For(cx).AutoReviewModel
 // AutoReviewModelHint is the package's AutoReviewModelHint in the language of msgs.
 func (msgs Messages) AutoReviewModelHint() string { return msgs.text(textAutoReviewModelHint) }
 
-// AutoReviewModelInherit says "Same as metadata generation"
+// AutoReviewModelInherit says "Automatic"
 // in the language the app shows under cx.
 func AutoReviewModelInherit(cx *core.Scope) string { return For(cx).AutoReviewModelInherit() }
 

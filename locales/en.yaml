@@ -1712,13 +1712,13 @@ metadataSaveError:
 autoReviewTitle:
   message: "Auto review"
 autoReviewDescription:
-  message: "The model that reviews tool requests of agents in Auto mode when Kaji's safety rules cannot approve them on their own"
+  message: "The model that reviews tool requests of agents in Auto mode when Kaji's safety rules cannot approve them on their own. Automatic uses the metadata generation model"
 autoReviewModel:
   message: "Reviewer model"
 autoReviewModelHint:
   message: "A small, fast model keeps reviews within their 10 second limit"
 autoReviewModelInherit:
-  message: "Same as metadata generation"
+  message: "Automatic"
 autoReviewSaveError:
   message: "Unable to update auto review"
 fileChangedOnDisk:

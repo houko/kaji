@@ -1697,13 +1697,13 @@ metadataSaveError:
 autoReviewTitle:
   message: "自动审查"
 autoReviewDescription:
-  message: "当 Kaji 的安全规则无法自行批准时，用于审查自动模式下智能体工具请求的模型"
+  message: "当 Kaji 的安全规则无法自行批准时，用于审查自动模式下智能体工具请求的模型。自动时使用元数据生成的模型"
 autoReviewModel:
   message: "审查模型"
 autoReviewModelHint:
   message: "小而快的模型能让审查在 10 秒限制内完成"
 autoReviewModelInherit:
-  message: "与元数据生成相同"
+  message: "自动"
 autoReviewSaveError:
   message: "无法更新自动审查设置"
 fileChangedOnDisk:
