@@ -60,3 +60,30 @@ func TestUpdateAgentToolSetsUserTitle(t *testing.T) {
 		t.Fatalf("update_agent title = %q (%s)", snap.Title, snap.TitleSource)
 	}
 }
+
+// A supervised client may regenerate agent titles but not workspace titles, which need workspace.manage like rename_workspace.
+func TestRegenerateTitleWorkspaceNeedsManage(t *testing.T) {
+	srv, am, _ := newTestServer(t, protocol.DaemonConfig{})
+	am.SetTitleGenerator(func(context.Context, agent.TitleRequest) (string, error) { return "Generated agent title", nil })
+	target, err := am.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo"}, Prompt: "Summarize the logs"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitSettled(t, am, target.ID)
+	supervised := connectPrincipal(t, srv, presetPrincipal(t, protocol.MCPClientSupervised))
+	if msg := callErr(t, supervised, "regenerate_title", map[string]any{"workspaceId": "ws-1", "force": true}); !strings.Contains(msg, "permission denied") {
+		t.Fatalf("supervised workspace regenerate = %q, want permission denied", msg)
+	}
+	var out struct {
+		Title string `json:"title"`
+	}
+	call(t, supervised, "regenerate_title", map[string]any{"agentId": target.ID}, &out)
+	if out.Title != "Generated agent title" {
+		t.Fatalf("supervised agent regenerate = %+v", out)
+	}
+	full := connectPrincipal(t, srv, presetPrincipal(t, protocol.MCPClientFull))
+	call(t, full, "regenerate_title", map[string]any{"workspaceId": "ws-1"}, &out)
+	if out.Title != "Generated title" {
+		t.Fatalf("full workspace regenerate = %+v", out)
+	}
+}

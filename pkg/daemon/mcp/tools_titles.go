@@ -29,6 +29,10 @@ func (s *Server) registerTitleTools(c *catalog) {
 		case agentID != "" && workspaceID != "":
 			return nil, nil, errors.New("pass agentId or workspaceId, not both")
 		case workspaceID != "":
+			// Renaming a workspace needs workspace.manage (rename_workspace), so a workspace.write principal may only regenerate agent titles.
+			if err := c.authorize("rename_workspace"); err != nil {
+				return nil, nil, err
+			}
 			if ops == nil {
 				return nil, nil, errors.New("workspace operations are not available")
 			}
