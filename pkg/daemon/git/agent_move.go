@@ -78,6 +78,10 @@ func (s *Service) BuildMoveSnapshot(ctx context.Context, cwd string, opts MoveSn
 	}
 	snap.Git.RepoPath = filepath.Base(top)
 	if home, err := os.UserHomeDir(); err == nil {
+		// The toplevel git reports has its symlinks resolved (/private/var on macOS), so the home must be too.
+		if real, err := filepath.EvalSymlinks(home); err == nil {
+			home = real
+		}
 		if rel, err := filepath.Rel(home, top); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
 			snap.Git.RepoPath = filepath.ToSlash(rel)
 		}
