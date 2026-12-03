@@ -825,7 +825,8 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		la.mu.Unlock()
 		return
 	}
-	if la.stalledTurnID == turnID {
+	stalled := la.stalledTurnID == turnID
+	if stalled {
 		turnErr = la.stallErr
 	}
 	la.cancelTurn = nil
@@ -878,6 +879,9 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	la.finishChans = nil
 	la.mu.Unlock()
 	m.settleTurnWatch(saved.ID, turnID)
+	if stalled {
+		m.cancelStalledTools(saved.ID, turnID)
+	}
 
 	if turnErr != nil && !errors.Is(turnErr, context.Canceled) {
 		errRow, err := m.store.AppendTimelineRow(saved.ID, saved.Epoch, turnErrorItem(turnID, turnErr))

@@ -214,6 +214,8 @@ func (m *Manager) abortStalledTurn(la *liveAgent, w *turnWatchdog, grace time.Du
 	la.mu.Lock()
 	if la.deleted || la.snap.ActiveTurnID != w.turnID {
 		la.mu.Unlock()
+		// The turn settled already, or its agent was deleted while the provider hangs; either way the watchdog is done.
+		m.settleTurnWatch(w.agentID, w.turnID)
 		return
 	}
 	la.stalledTurnID = w.turnID
@@ -233,35 +235,66 @@ func (m *Manager) abortStalledTurn(la *liveAgent, w *turnWatchdog, grace time.Du
 	gone := la.deleted || la.snap.ActiveTurnID != w.turnID
 	la.mu.Unlock()
 	if gone {
+		m.settleTurnWatch(w.agentID, w.turnID)
 		return
 	}
 	m.releaseProviderSession(w.agentID, providerID)
 	m.finishTurn(la, w.turnID, nil, stallErr)
 }
 
-// inFlightToolNames lists up to maxStallDiagnosticTools distinct tools of the turn that never finished.
-func (m *Manager) inFlightToolNames(agentID, turnID string) []string {
+// inFlightToolRows returns the tool rows of the turn that never finished, newest first.
+func (m *Manager) inFlightToolRows(agentID, turnID string) []protocol.TimelineRow {
 	rows, _, err := m.store.FetchTimelineTail(agentID, turnStallToolScan, false)
 	if err != nil {
 		return nil
 	}
-	var names []string
-	seen := map[string]bool{}
+	var out []protocol.TimelineRow
 	for _, r := range rows {
 		it := r.Item
-		if it.Type != protocol.TimelineToolCall || it.TurnID != turnID || it.ToolName == "" || seen[it.ToolName] {
+		if it.Type != protocol.TimelineToolCall || it.TurnID != turnID {
 			continue
 		}
-		if it.ToolStatus != protocol.ToolCallRunning && it.ToolStatus != protocol.ToolCallWaiting {
+		if it.ToolStatus == protocol.ToolCallRunning || it.ToolStatus == protocol.ToolCallWaiting {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// inFlightToolNames lists up to maxStallDiagnosticTools distinct tools of the turn that never finished.
+func (m *Manager) inFlightToolNames(agentID, turnID string) []string {
+	var names []string
+	seen := map[string]bool{}
+	for _, r := range m.inFlightToolRows(agentID, turnID) {
+		name := r.Item.ToolName
+		if name == "" || seen[name] {
 			continue
 		}
-		seen[it.ToolName] = true
-		names = append(names, it.ToolName)
+		seen[name] = true
+		names = append(names, name)
 		if len(names) == maxStallDiagnosticTools {
 			break
 		}
 	}
 	return names
+}
+
+// cancelStalledTools marks the tool calls a stalled turn left running as canceled, so the transcript stops showing them as in progress after the turn was stopped.
+func (m *Manager) cancelStalledTools(agentID, turnID string) {
+	for _, r := range m.inFlightToolRows(agentID, turnID) {
+		r.Item.ToolStatus = protocol.ToolCallCanceled
+		if err := m.store.UpdateTimelineRow(r); err != nil {
+			continue
+		}
+		row := r
+		m.broadcastStream(protocol.AgentStreamEvent{
+			Type:      protocol.StreamTimeline,
+			AgentID:   agentID,
+			TurnID:    turnID,
+			Row:       &row,
+			Timestamp: time.Now().UTC(),
+		})
+	}
 }
 
 // turnErrAfterStall returns the stall error of a turn the watchdog stopped, else err.

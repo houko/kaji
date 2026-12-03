@@ -166,6 +166,16 @@ func stallRows(t *testing.T, mgr *Manager, agentID string) []protocol.TimelineRo
 	return out
 }
 
+// requireToolsSettled fails if a tool row of the agent is still shown as running.
+func requireToolsSettled(t *testing.T, mgr *Manager, agentID string) {
+	t.Helper()
+	for _, r := range activeRows(t, mgr, agentID) {
+		if r.Item.Type == protocol.TimelineToolCall && r.Item.ToolStatus != protocol.ToolCallCanceled {
+			t.Fatalf("tool %s left %q after the stalled turn stopped", r.Item.ToolName, r.Item.ToolStatus)
+		}
+	}
+}
+
 // requireStillRunning fails unless the agent is still running after several stall limits.
 func requireStillRunning(t *testing.T, mgr *Manager, agentID string) {
 	t.Helper()
@@ -211,6 +221,7 @@ func TestTurnStallAbortsHungTurn(t *testing.T) {
 	if st := rows[0].Item.Stall; st == nil || st.Minutes != 1 || len(st.InFlightTools) != 1 || st.InFlightTools[0] != "Bash" {
 		t.Fatalf("stall details = %+v", rows[0].Item.Stall)
 	}
+	requireToolsSettled(t, mgr, ag.ID)
 	if n := prov.closeCount(); n != 0 {
 		t.Fatalf("a provider that honored the interrupt had its session closed %d times", n)
 	}
@@ -230,6 +241,7 @@ func TestTurnStallForceClosesIgnoredInterrupt(t *testing.T) {
 	if snap.Status != protocol.AgentStatusError || len(stallRows(t, mgr, ag.ID)) != 1 {
 		t.Fatalf("status = %s (%s), want a stalled error", snap.Status, snap.LastError)
 	}
+	requireToolsSettled(t, mgr, ag.ID)
 	if n := prov.closeCount(); n != 1 {
 		t.Fatalf("closed the provider session %d times, want 1", n)
 	}
