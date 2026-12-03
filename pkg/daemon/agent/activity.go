@@ -22,6 +22,8 @@ type AgentActivity struct {
 	UpdateCount   int    `json:"updateCount"`
 	CurrentModeID string `json:"currentModeId,omitempty"`
 	Content       string `json:"content"`
+	// NextSinceSeq is set by ActivityRange when the range holds more entries than the limit allowed; pass it as sinceSeq to read on.
+	NextSinceSeq int64 `json:"nextSinceSeq,omitempty"`
 }
 
 // Activity summarizes the most recent timeline entries of an agent, oldest first.
@@ -53,6 +55,49 @@ func (m *Manager) Activity(agentID string, limit int) (AgentActivity, error) {
 		CurrentModeID: snap.Mode,
 		Content:       strings.Join(entries, "\n\n"),
 	}, nil
+}
+
+// ActivityRange summarizes an agent's timeline entries with sequence numbers from sinceSeq through untilSeq (0 for no upper bound), oldest first, each prefixed with its sequence so omitted history named by a context handoff can be paged in.
+func (m *Manager) ActivityRange(agentID string, sinceSeq, untilSeq int64, limit int) (AgentActivity, error) {
+	snap, ok := m.Get(agentID)
+	if !ok {
+		return AgentActivity{}, fmt.Errorf("agent %q not found", agentID)
+	}
+	if limit <= 0 {
+		limit = defaultActivityLimit
+	}
+	act := AgentActivity{AgentID: agentID, CurrentModeID: snap.Mode}
+	var entries []string
+	after := max(sinceSeq, 1) - 1
+	for {
+		rows, hasMore, _, err := m.store.FetchTimeline(agentID, after, 1000, false)
+		if err != nil {
+			return AgentActivity{}, err
+		}
+		for _, r := range rows {
+			if untilSeq > 0 && r.Sequence > untilSeq {
+				hasMore = false
+				break
+			}
+			line := activityLine(r.Item)
+			if line == "" {
+				continue
+			}
+			if len(entries) == limit {
+				act.NextSinceSeq = r.Sequence
+				hasMore = false
+				break
+			}
+			entries = append(entries, fmt.Sprintf("#%d %s", r.Sequence, line))
+		}
+		if !hasMore || len(rows) == 0 {
+			break
+		}
+		after = rows[len(rows)-1].Sequence
+	}
+	act.UpdateCount = len(entries)
+	act.Content = strings.Join(entries, "\n\n")
+	return act, nil
 }
 
 func activityLine(item protocol.TimelineItem) string {
