@@ -38,14 +38,14 @@ type createAgentInput struct {
 }
 
 type sendPromptInput struct {
-	AgentID            string `json:"agentId" jsonschema:"Target agent ID"`
+	AgentID            string `json:"agentId" jsonschema:"Target agent ID, or a group of your children: @children, @idle, @<provider> or @workspace:<id>"`
 	Prompt             string `json:"prompt" jsonschema:"Message text"`
 	ActiveTurnBehavior string `json:"activeTurnBehavior,omitempty" jsonschema:"For a running recipient: queue (wait for the turn to end), steer (join the running turn) or interrupt (replace it). Leave out unless the message cannot wait"`
 	NotifyOnFinish     *bool  `json:"notifyOnFinish,omitempty" jsonschema:"From an agent: get a message when the recipient finishes this work (default true)"`
 }
 
 type sendMessageInput struct {
-	AgentID  string `json:"agent_id" jsonschema:"Target agent ID"`
+	AgentID  string `json:"agent_id" jsonschema:"Target agent ID, or a group of your children: @children, @idle, @<provider> or @workspace:<id>"`
 	Text     string `json:"text" jsonschema:"Follow-up message text"`
 	ServerID string `json:"server_id,omitempty" jsonschema:"Optional connected host serverId that owns the agent"`
 }
@@ -125,7 +125,9 @@ type agentSummary struct {
 	QueuedMessages     int                               `json:"queuedMessages,omitempty"`
 	PendingPermissions []protocol.AgentPermissionRequest `json:"pendingPermissions,omitempty"`
 	UsageLimit         *protocol.AgentUsageLimit         `json:"usageLimit,omitempty"`
-	UpdatedAt          time.Time                         `json:"updatedAt"`
+	// AwaitingQuestionID is the ask_parent question the agent waits on.
+	AwaitingQuestionID string    `json:"awaitingQuestionId,omitempty"`
+	UpdatedAt          time.Time `json:"updatedAt"`
 }
 
 func summarize(a protocol.AgentSnapshot) agentSummary {
@@ -155,6 +157,52 @@ func splitProviderModel(provider, model string) (string, string) {
 	return provider, model
 }
 
+// summarizeAwaiting is summarize plus the ask_parent question the agent waits on.
+func summarizeAwaiting(am *agent.Manager, a protocol.AgentSnapshot) agentSummary {
+	out := summarize(a)
+	if q, ok := am.OpenParentQuestion(a.ID); ok {
+		out.AwaitingQuestionID = q.ID
+	}
+	return out
+}
+
+// receiptResult is the per-recipient report of a send: what happens to the message, its queue entry and the sender's other waiting messages.
+func receiptResult(r agent.DeliveryReceipt) map[string]any {
+	out := map[string]any{
+		"agentId":            r.Agent.ID,
+		"status":             r.Agent.Status,
+		"activeTurnBehavior": r.Behavior,
+		"guidance":           r.Guidance,
+	}
+	if r.QueuedMessageID != "" {
+		out["queuedMessageId"] = r.QueuedMessageID
+	}
+	if len(r.PendingFromSender) > 0 {
+		out["pendingFromSender"] = r.PendingFromSender
+	}
+	return out
+}
+
+// deliverGroup sends one message to every child a group address resolves to and reports each delivery; one failed recipient does not stop the rest.
+func deliverGroup(am *agent.Manager, caller, addr string, req protocol.SendAgentMessageRequest) (*sdkmcp.CallToolResult, any, error) {
+	targets, err := am.ResolveGroupAddress(caller, addr)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := make([]map[string]any, 0, len(targets))
+	for _, t := range targets {
+		r := req
+		r.AgentID = t.ID
+		receipt, err := am.Deliver(r)
+		if err != nil {
+			out = append(out, map[string]any{"agentId": t.ID, "error": err.Error()})
+			continue
+		}
+		out = append(out, receiptResult(receipt))
+	}
+	return jsonTextResult(map[string]any{"address": addr, "recipients": out}), nil, nil
+}
+
 func boolOr(v *bool, def bool) bool {
 	if v == nil {
 		return def
@@ -176,7 +224,7 @@ func (s *Server) registerAgentTools(c *catalog) {
 		list := am.List(in.WorkspaceID, in.IncludeArchived)
 		out := make([]agentSummary, 0, len(list))
 		for _, a := range list {
-			out = append(out, summarize(a))
+			out = append(out, summarizeAwaiting(am, a))
 		}
 		return jsonTextResult(out), nil, nil
 	})
@@ -247,28 +295,33 @@ func (s *Server) registerAgentTools(c *catalog) {
 		if behavior == "" && c.caller == "" {
 			behavior = protocol.ActiveTurnInterrupt
 		}
-		receipt, err := am.Deliver(protocol.SendAgentMessageRequest{
+		msg := protocol.SendAgentMessageRequest{
 			AgentID:            in.AgentID,
 			Text:               in.Prompt,
 			SourceAgentID:      c.caller,
 			ActiveTurnBehavior: behavior,
 			NotifyOnFinish:     c.caller != "" && boolOr(in.NotifyOnFinish, true),
-		})
+		}
+		if agent.IsGroupAddress(in.AgentID) {
+			return deliverGroup(am, c.caller, in.AgentID, msg)
+		}
+		receipt, err := am.Deliver(msg)
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonTextResult(map[string]any{
-			"agentId":            receipt.Agent.ID,
-			"status":             receipt.Agent.Status,
-			"activeTurnBehavior": receipt.Behavior,
-			"guidance":           receipt.Guidance,
-		}), nil, nil
+		return jsonTextResult(receiptResult(receipt)), nil, nil
 	})
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "send_agent_message",
 		Description: "Send a follow-up task message to an existing coding agent (queued while it is running). Prefer send_agent_prompt",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in sendMessageInput) (*sdkmcp.CallToolResult, any, error) {
+		if agent.IsGroupAddress(in.AgentID) {
+			if !s.remote.isLocal(in.ServerID) {
+				return nil, nil, errors.New("group addresses resolve among your children on this daemon; omit server_id")
+			}
+			return deliverGroup(am, c.caller, in.AgentID, protocol.SendAgentMessageRequest{Text: in.Text, SourceAgentID: c.caller})
+		}
 		if res, ok, err := s.remote.forward(ctx, in.ServerID, protocol.MsgSendAgentMsgReq, protocol.SendAgentMessageRequest{AgentID: in.AgentID, Text: in.Text}); ok {
 			return res, nil, err
 		}
@@ -280,7 +333,14 @@ func (s *Server) registerAgentTools(c *catalog) {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonTextResult(map[string]any{"agent": summarize(receipt.Agent), "guidance": receipt.Guidance}), nil, nil
+		out := map[string]any{"agent": summarize(receipt.Agent), "guidance": receipt.Guidance}
+		if receipt.QueuedMessageID != "" {
+			out["queuedMessageId"] = receipt.QueuedMessageID
+		}
+		if len(receipt.PendingFromSender) > 0 {
+			out["pendingFromSender"] = receipt.PendingFromSender
+		}
+		return jsonTextResult(out), nil, nil
 	})
 
 	addTool(c, g, &sdkmcp.Tool{
@@ -311,7 +371,7 @@ func (s *Server) registerAgentTools(c *catalog) {
 		if !ok {
 			return nil, nil, fmt.Errorf("agent %q not found", in.AgentID)
 		}
-		return jsonTextResult(map[string]any{"agent": summarize(snap), "lastMessage": am.LastAssistantText(in.AgentID)}), nil, nil
+		return jsonTextResult(map[string]any{"agent": summarizeAwaiting(am, snap), "lastMessage": am.LastAssistantText(in.AgentID)}), nil, nil
 	})
 
 	addTool(c, g, &sdkmcp.Tool{

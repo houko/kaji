@@ -1036,9 +1036,15 @@ settingsKajiToolsDesc:
 settingsToolGroupOrchestration:
   message: Orchestration
 settingsToolGroupOrchestrationDesc:
-  message: Agents, workspaces, scripts, terminals and providers
+  message: Agents, queues and providers
+settingsToolGroupWorkspace:
+  message: Workspaces
+settingsToolGroupWorkspaceDesc:
+  message: Workspaces, scripts and terminals
 settingsToolGroupSchedules:
   message: Schedules
+settingsToolGroupPullRequests:
+  message: Pull requests
 settingsToolGroupBrowser:
   message: Browser
 composerModelDefault:

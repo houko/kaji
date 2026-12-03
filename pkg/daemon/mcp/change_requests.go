@@ -37,7 +37,7 @@ func callerAgentID(sessionCaller string, req *sdkmcp.CallToolRequest, explicit s
 }
 
 func registerChangeRequestTools(c *catalog, watches *prwatch.Watches) {
-	addTool(c, protocol.KajiToolGroupOrchestration, &sdkmcp.Tool{
+	addTool(c, protocol.KajiToolGroupPullRequests, &sdkmcp.Tool{
 		Name:        "subscribe_change_request",
 		Description: "Watch a pull request for check failures, passing checks, new comments, reviews, approvals, and closure. Returns the current state and sends future updates after your current turn.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in changeRequestInput) (*sdkmcp.CallToolResult, any, error) {
@@ -52,7 +52,7 @@ func registerChangeRequestTools(c *catalog, watches *prwatch.Watches) {
 		return jsonTextResult(res), nil, nil
 	})
 
-	addTool(c, protocol.KajiToolGroupOrchestration, &sdkmcp.Tool{
+	addTool(c, protocol.KajiToolGroupPullRequests, &sdkmcp.Tool{
 		Name:        "unsubscribe_change_request",
 		Description: "Stop your watch of a pull request and discard its unsent updates.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in changeRequestInput) (*sdkmcp.CallToolResult, any, error) {

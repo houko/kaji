@@ -30,6 +30,17 @@ type FinishSubscription struct {
 	CreatedAt      time.Time `json:"createdAt"`
 }
 
+// ParentQuestion is a child agent's open ask_parent question; the child awaits the parent's reply until the question is answered, times out or either agent goes away.
+type ParentQuestion struct {
+	ID            string `json:"id"`
+	AskerAgentID  string `json:"askerAgentId"`
+	ParentAgentID string `json:"parentAgentId"`
+	Question      string `json:"question"`
+	// Deadline is when the asker stops waiting and is told to continue on its own; nil waits indefinitely.
+	Deadline  *time.Time `json:"deadline,omitempty"`
+	CreatedAt time.Time  `json:"createdAt"`
+}
+
 func (s *Store) migrateOrchestration() error {
 	_, err := s.db.Exec(`
 CREATE TABLE IF NOT EXISTS agent_launch_configs (
@@ -42,6 +53,14 @@ CREATE TABLE IF NOT EXISTS finish_subscriptions (
 	id TEXT PRIMARY KEY,
 	caller_agent_id TEXT NOT NULL,
 	child_agent_id TEXT NOT NULL,
+	data TEXT NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS parent_questions (
+	id TEXT PRIMARY KEY,
+	asker_agent_id TEXT NOT NULL,
+	parent_agent_id TEXT NOT NULL,
 	data TEXT NOT NULL,
 	updated_at INTEGER NOT NULL
 );
@@ -128,5 +147,50 @@ func (s *Store) DeleteFinishSubscription(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.Exec(`DELETE FROM finish_subscriptions WHERE id = ?`, id)
+	return err
+}
+
+// SaveParentQuestion inserts or replaces an open ask_parent question.
+func (s *Store) SaveParentQuestion(q ParentQuestion) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := json.Marshal(q)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`
+		INSERT INTO parent_questions(id, asker_agent_id, parent_agent_id, data, updated_at) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET asker_agent_id=excluded.asker_agent_id, parent_agent_id=excluded.parent_agent_id, data=excluded.data, updated_at=excluded.updated_at
+	`, q.ID, q.AskerAgentID, q.ParentAgentID, string(b), time.Now().UTC().UnixNano())
+	return err
+}
+
+// ListParentQuestions returns every open ask_parent question, oldest first.
+func (s *Store) ListParentQuestions() ([]ParentQuestion, error) {
+	rows, err := s.db.Query(`SELECT data FROM parent_questions ORDER BY updated_at ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ParentQuestion
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var q ParentQuestion
+		if err := json.Unmarshal([]byte(raw), &q); err != nil {
+			continue
+		}
+		out = append(out, q)
+	}
+	return out, rows.Err()
+}
+
+// DeleteParentQuestion removes an answered, timed-out or orphaned question.
+func (s *Store) DeleteParentQuestion(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM parent_questions WHERE id = ?`, id)
 	return err
 }

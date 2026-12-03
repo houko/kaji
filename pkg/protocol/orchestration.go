@@ -1,5 +1,11 @@
 package protocol
 
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
 // Agent-to-agent orchestration types: active-turn delivery behaviors, marked message sources, and the policy that decides which Kaji MCP tools an agent receives.
 
 // Active-turn behaviors for a message sent to an agent that is already running a turn.
@@ -18,6 +24,10 @@ const (
 	AgentMessageKindNotification = "agent-notification"
 	// AgentMessageKindUsageResume is the daemon continuing a turn once its account usage limit reset; it is recorded as a TimelineUsageResumed row, not as a user message.
 	AgentMessageKindUsageResume = "usage-resume"
+	// AgentMessageKindQuestion carries a child's ask_parent question to its parent; the parent answers with reply.
+	AgentMessageKindQuestion = "agent-question"
+	// AgentMessageKindReply carries the parent's answer (or the ask timeout) back to the asking child.
+	AgentMessageKindReply = "agent-reply"
 )
 
 // Events carried by an agent-notification source.
@@ -26,6 +36,8 @@ const (
 	AgentNotificationErrored            = "errored"
 	AgentNotificationPermissionRequired = "permission-required"
 	AgentNotificationClosed             = "closed"
+	// AgentNotificationQuestionTimedOut marks the reply a child receives when its parent did not answer within the ask timeout.
+	AgentNotificationQuestionTimedOut = "question-timed-out"
 )
 
 // AgentMessageSource marks a prompt that was sent by another agent or by the daemon on an agent's behalf (for example a child agent's finish notification).
@@ -41,15 +53,68 @@ const (
 	KajiToolGroupOrchestration = "orchestration"
 	KajiToolGroupSchedules     = "schedules"
 	KajiToolGroupBrowser       = "browser"
+	KajiToolGroupWorkspace     = "workspace"
+	KajiToolGroupPullRequests  = "pull_requests"
 )
 
 // KajiToolGroups lists every Kaji MCP tool group in display order.
-var KajiToolGroups = []string{KajiToolGroupOrchestration, KajiToolGroupSchedules, KajiToolGroupBrowser}
+var KajiToolGroups = []string{KajiToolGroupOrchestration, KajiToolGroupWorkspace, KajiToolGroupSchedules, KajiToolGroupPullRequests, KajiToolGroupBrowser}
+
+// KajiToolGroupsLayoutVersion is the current tool group layout. Version 1 split the workspace/terminal tools and the pull request watch tools out of the orchestration group into the workspace and pull_requests groups.
+const KajiToolGroupsLayoutVersion = 1
+
+// MigrateKajiToolGroups upgrades DisabledKajiToolGroups written for an older group layout and stamps the current layout version. A legacy config that disabled orchestration also disabled the tools that now live in workspace and pull_requests, so those groups are disabled too. It reports whether the config changed. Configs already at the current version are left untouched, so a user can later enable workspace while keeping orchestration off.
+func MigrateKajiToolGroups(c *DaemonConfig) bool {
+	if c.KajiToolGroupsVersion >= KajiToolGroupsLayoutVersion {
+		return false
+	}
+	if !c.KajiToolGroupEnabled(KajiToolGroupOrchestration) {
+		for _, g := range []string{KajiToolGroupWorkspace, KajiToolGroupPullRequests} {
+			if c.KajiToolGroupEnabled(g) {
+				c.DisabledKajiToolGroups = append(c.DisabledKajiToolGroups, g)
+			}
+		}
+	}
+	c.KajiToolGroupsVersion = KajiToolGroupsLayoutVersion
+	return true
+}
+
+// Tool exposure modes of a KajiToolsPolicy.
+const (
+	// KajiToolsModeAll lists every enabled tool at session start.
+	KajiToolsModeAll = "all"
+	// KajiToolsModeDeferred lists only the orchestration group plus tool_search and tool_call; the other groups load when tool_search matches them.
+	KajiToolsModeDeferred = "deferred"
+)
+
+// ValidateKajiToolsModes rejects a per-provider kaji_tools mode other than all or deferred (compared case-insensitively; empty means all).
+func ValidateKajiToolsModes(c DaemonConfig) error {
+	ids := make([]string, 0, len(c.Providers))
+	for id := range c.Providers {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		p := c.Providers[id].KajiTools
+		if p == nil || p.Mode == "" || strings.EqualFold(p.Mode, KajiToolsModeAll) || strings.EqualFold(p.Mode, KajiToolsModeDeferred) {
+			continue
+		}
+		return fmt.Errorf("providers.%s.kaji_tools.mode must be %q or %q, got %q", id, KajiToolsModeAll, KajiToolsModeDeferred, p.Mode)
+	}
+	return nil
+}
 
 // KajiToolsPolicy limits the Kaji MCP tool catalog presented to agents of one provider. Omitting it enables the complete catalog.
 type KajiToolsPolicy struct {
 	Enabled       *bool    `json:"enabled,omitempty" yaml:"enabled,omitempty"`
 	DisabledTools []string `json:"disabledTools,omitempty" yaml:"disabled_tools,omitempty"`
+	// Mode is KajiToolsModeAll (the default) or KajiToolsModeDeferred.
+	Mode string `json:"mode,omitempty" yaml:"mode,omitempty"`
+}
+
+// Deferred reports whether the policy defers every tool group except orchestration until tool_search loads it.
+func (p *KajiToolsPolicy) Deferred() bool {
+	return p != nil && strings.EqualFold(p.Mode, KajiToolsModeDeferred)
 }
 
 // ToolsEnabled reports whether the policy keeps the Kaji tool catalog on.

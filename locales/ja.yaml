@@ -1021,9 +1021,15 @@ settingsKajiToolsDesc:
 settingsToolGroupOrchestration:
   message: オーケストレーション
 settingsToolGroupOrchestrationDesc:
-  message: エージェント、ワークスペース、スクリプト、ターミナル、プロバイダー
+  message: エージェント、キュー、プロバイダー
+settingsToolGroupWorkspace:
+  message: ワークスペース
+settingsToolGroupWorkspaceDesc:
+  message: ワークスペース、スクリプト、ターミナル
 settingsToolGroupSchedules:
   message: スケジュール
+settingsToolGroupPullRequests:
+  message: プルリクエスト
 settingsToolGroupBrowser:
   message: ブラウザー
 composerModelDefault:

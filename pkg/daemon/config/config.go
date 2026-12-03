@@ -139,6 +139,8 @@ func (m *Manager) UpdateConfig(fn func(*protocol.DaemonConfig)) (protocol.Daemon
 	defer m.mu.Unlock()
 	next := m.config
 	fn(&next)
+	// The group layout marker is daemon-owned; a client replacing the whole config never carries it.
+	next.KajiToolGroupsVersion = m.config.KajiToolGroupsVersion
 	if next.ListenAddr == "" {
 		next.ListenAddr = "127.0.0.1:6767"
 	}
@@ -275,6 +277,7 @@ func (m *Manager) loadOrInitConfig() error {
 	path := m.configPath()
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
+		m.config.KajiToolGroupsVersion = protocol.KajiToolGroupsLayoutVersion
 		return m.saveConfigLocked(m.config)
 	}
 	if err != nil {
@@ -287,13 +290,21 @@ func (m *Manager) loadOrInitConfig() error {
 	if err := validateConfig(cfg); err != nil {
 		return fmt.Errorf("parse %s: %w", path, err)
 	}
+	if protocol.MigrateKajiToolGroups(&cfg) {
+		if err := m.saveConfigLocked(cfg); err != nil {
+			return fmt.Errorf("migrate %s: %w", path, err)
+		}
+	}
 	m.config = cfg
 	return nil
 }
 
 // validateConfig rejects setting values the daemon cannot run with.
 func validateConfig(cfg protocol.DaemonConfig) error {
-	return protocol.ValidateTurnStallMinutes(cfg.TurnStallMinutes)
+	if err := protocol.ValidateTurnStallMinutes(cfg.TurnStallMinutes); err != nil {
+		return err
+	}
+	return protocol.ValidateKajiToolsModes(cfg)
 }
 
 func (m *Manager) saveConfigLocked(cfg protocol.DaemonConfig) error {

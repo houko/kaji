@@ -753,7 +753,10 @@ const (
 	textSettingsKajiToolsDesc
 	textSettingsToolGroupOrchestration
 	textSettingsToolGroupOrchestrationDesc
+	textSettingsToolGroupWorkspace
+	textSettingsToolGroupWorkspaceDesc
 	textSettingsToolGroupSchedules
+	textSettingsToolGroupPullRequests
 	textSettingsToolGroupBrowser
 	textComposerModelDefault
 	textProviderDetails
@@ -1778,7 +1781,10 @@ var keyOfText = [numTexts]string{
 	"settingsKajiToolsDesc",
 	"settingsToolGroupOrchestration",
 	"settingsToolGroupOrchestrationDesc",
+	"settingsToolGroupWorkspace",
+	"settingsToolGroupWorkspaceDesc",
 	"settingsToolGroupSchedules",
+	"settingsToolGroupPullRequests",
 	"settingsToolGroupBrowser",
 	"composerModelDefault",
 	"providerDetails",
@@ -2800,8 +2806,11 @@ var textsEn = i18n.NewTexts(""+
 	"Kaji tools for agents"+
 	"Agents launched by Kaji can create subagents and manage workspaces, terminals and schedules. Takes effect on the next turn."+
 	"Orchestration"+
-	"Agents, workspaces, scripts, terminals and providers"+
+	"Agents, queues and providers"+
+	"Workspaces"+
+	"Workspaces, scripts and terminals"+
 	"Schedules"+
+	"Pull requests"+
 	"Browser"+
 	"Default"+
 	"Provider details"+
@@ -3820,8 +3829,11 @@ var textsEn = i18n.NewTexts(""+
 		21,
 		123,
 		13,
-		52,
+		28,
+		10,
+		33,
 		9,
+		13,
 		7,
 		7,
 		16,
@@ -4843,8 +4855,11 @@ var textsJa = i18n.NewTexts(""+
 	"エージェントに Kaji ツールを提供"+
 	"Kaji が起動したエージェントがサブエージェントを作成し、ワークスペース・ターミナル・スケジュールを管理できます。次のターンから反映されます。"+
 	"オーケストレーション"+
-	"エージェント、ワークスペース、スクリプト、ターミナル、プロバイダー"+
+	"エージェント、キュー、プロバイダー"+
+	"ワークスペース"+
+	"ワークスペース、スクリプト、ターミナル"+
 	"スケジュール"+
+	"プルリクエスト"+
 	"ブラウザー"+
 	"デフォルト"+
 	"プロバイダーの詳細"+
@@ -5863,8 +5878,11 @@ var textsJa = i18n.NewTexts(""+
 		45,
 		206,
 		30,
-		99,
+		51,
+		21,
+		57,
 		18,
+		21,
 		15,
 		15,
 		27,
@@ -6886,8 +6904,11 @@ var textsZhHans = i18n.NewTexts(""+
 	"为智能体提供 Kaji 工具"+
 	"由 Kaji 启动的智能体可以创建子智能体，并管理工作区、终端和定时任务。下一轮对话起生效。"+
 	"编排"+
-	"智能体、工作区、脚本、终端和提供商"+
+	"智能体、消息队列和提供商"+
+	"工作区"+
+	"工作区、脚本和终端"+
 	"定时任务"+
+	"拉取请求"+
 	"浏览器"+
 	"默认"+
 	"提供商详情"+
@@ -7906,7 +7927,10 @@ var textsZhHans = i18n.NewTexts(""+
 		30,
 		126,
 		6,
-		51,
+		36,
+		9,
+		27,
+		12,
 		12,
 		9,
 		6,
@@ -12767,7 +12791,7 @@ func (msgs Messages) SettingsToolGroupOrchestration() string {
 	return msgs.text(textSettingsToolGroupOrchestration)
 }
 
-// SettingsToolGroupOrchestrationDesc says "Agents, workspaces, scripts, terminals and providers"
+// SettingsToolGroupOrchestrationDesc says "Agents, queues and providers"
 // in the language the app shows under cx.
 func SettingsToolGroupOrchestrationDesc(cx *core.Scope) string {
 	return For(cx).SettingsToolGroupOrchestrationDesc()
@@ -12778,6 +12802,26 @@ func (msgs Messages) SettingsToolGroupOrchestrationDesc() string {
 	return msgs.text(textSettingsToolGroupOrchestrationDesc)
 }
 
+// SettingsToolGroupWorkspace says "Workspaces"
+// in the language the app shows under cx.
+func SettingsToolGroupWorkspace(cx *core.Scope) string { return For(cx).SettingsToolGroupWorkspace() }
+
+// SettingsToolGroupWorkspace is the package's SettingsToolGroupWorkspace in the language of msgs.
+func (msgs Messages) SettingsToolGroupWorkspace() string {
+	return msgs.text(textSettingsToolGroupWorkspace)
+}
+
+// SettingsToolGroupWorkspaceDesc says "Workspaces, scripts and terminals"
+// in the language the app shows under cx.
+func SettingsToolGroupWorkspaceDesc(cx *core.Scope) string {
+	return For(cx).SettingsToolGroupWorkspaceDesc()
+}
+
+// SettingsToolGroupWorkspaceDesc is the package's SettingsToolGroupWorkspaceDesc in the language of msgs.
+func (msgs Messages) SettingsToolGroupWorkspaceDesc() string {
+	return msgs.text(textSettingsToolGroupWorkspaceDesc)
+}
+
 // SettingsToolGroupSchedules says "Schedules"
 // in the language the app shows under cx.
 func SettingsToolGroupSchedules(cx *core.Scope) string { return For(cx).SettingsToolGroupSchedules() }
@@ -12785,6 +12829,17 @@ func SettingsToolGroupSchedules(cx *core.Scope) string { return For(cx).Settings
 // SettingsToolGroupSchedules is the package's SettingsToolGroupSchedules in the language of msgs.
 func (msgs Messages) SettingsToolGroupSchedules() string {
 	return msgs.text(textSettingsToolGroupSchedules)
+}
+
+// SettingsToolGroupPullRequests says "Pull requests"
+// in the language the app shows under cx.
+func SettingsToolGroupPullRequests(cx *core.Scope) string {
+	return For(cx).SettingsToolGroupPullRequests()
+}
+
+// SettingsToolGroupPullRequests is the package's SettingsToolGroupPullRequests in the language of msgs.
+func (msgs Messages) SettingsToolGroupPullRequests() string {
+	return msgs.text(textSettingsToolGroupPullRequests)
 }
 
 // SettingsToolGroupBrowser says "Browser"

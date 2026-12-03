@@ -47,6 +47,9 @@ func (d *Daemon) configureAgentTools() {
 			}
 			return cfg.KajiToolsPolicyFor(providerID).ToolsEnabled()
 		},
+		AskTimeout: func() time.Duration {
+			return time.Duration(d.cfgMgr.Config().AskParentTimeoutMinutes) * time.Minute
+		},
 	})
 }
 
