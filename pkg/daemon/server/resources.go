@@ -48,16 +48,6 @@ func (d *Daemon) resourceWorkspaceDirs() []string {
 	return dirs
 }
 
-func (d *Daemon) runningAgentCount() int {
-	n := 0
-	for _, a := range d.agents.List("", false) {
-		if a.Status == protocol.AgentStatusRunning {
-			n++
-		}
-	}
-	return n
-}
-
 // resourceOwners lists the process tree roots this daemon started: agent harnesses, terminal shells and running scripts.
 func (d *Daemon) resourceOwners() []resources.Owner {
 	var out []resources.Owner
