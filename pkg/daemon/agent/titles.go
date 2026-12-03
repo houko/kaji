@@ -59,9 +59,12 @@ func titleSourceFor(cfg protocol.AgentConfig) protocol.TitleSource {
 	return protocol.TitleSourceAuto
 }
 
+// demoProviderID is Kaji's scripted demo agent; its canned conversations are not worth a model call, so they keep the title cut from the prompt until the user regenerates it.
+const demoProviderID = "demo"
+
 // scheduleAutoTitle generates a title in the background after a completed turn of an agent whose title Kaji still owns, once per agent per daemon run. Side chats keep the title cut from their question.
 func (m *Manager) scheduleAutoTitle(snap protocol.AgentSnapshot) {
-	if snap.SideChatOf != "" || snap.UserTitled() || m.titleGenerator() == nil {
+	if snap.SideChatOf != "" || snap.Provider == demoProviderID || snap.UserTitled() || m.titleGenerator() == nil {
 		return
 	}
 	la, ok := m.lookup(snap.ID)

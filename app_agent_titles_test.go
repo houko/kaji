@@ -53,7 +53,7 @@ func (p *titleWriterProvider) RunTurn(_ context.Context, req providers.TurnReque
 }
 
 func TestKajiAgentTitlesVisualAcceptance(t *testing.T) {
-	writer := &titleWriterProvider{titles: []string{"Plan invoice retries", "Retry failed invoices with backoff", "Log every invoice retry attempt"}}
+	writer := &titleWriterProvider{titles: []string{"Retry failed invoices with backoff", "Log every invoice retry attempt"}}
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{writer}})
 	if err != nil {
 		t.Fatal(err)
@@ -89,8 +89,9 @@ func TestKajiAgentTitlesVisualAcceptance(t *testing.T) {
 	if _, err := cl.WaitForFinish(ctx, agentID, 20000); err != nil {
 		t.Fatal(err)
 	}
-	// The first turn replaces the title cut from the prompt with a generated one.
-	waitAgentTitle(t, cl, agentID, "Plan invoice retries", protocol.TitleSourceAuto)
+	// The demo agent keeps the title cut from its prompt until it is regenerated.
+	cut := created.Agent.Title
+	waitAgentTitle(t, cl, agentID, cut, protocol.TitleSourceAuto)
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
@@ -98,7 +99,7 @@ func TestKajiAgentTitlesVisualAcceptance(t *testing.T) {
 	tab := "id:agent-tab-" + agentID
 	app.WaitFor("id:ws-row-"+wsID+" >> text:Invoice retry backoff", 10*time.Second)
 	app.Press("id:ws-row-" + wsID)
-	app.WaitFor(tab+" >> text:Plan invoice retries", 5*time.Second)
+	app.WaitFor(tab+" >> text:"+cut, 5*time.Second)
 
 	// Regenerate title on an auto title replaces it at once.
 	app.RightClick(tab)
