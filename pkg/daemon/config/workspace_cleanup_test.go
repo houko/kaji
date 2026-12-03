@@ -61,7 +61,9 @@ func TestWorkspaceCleanupSettings(t *testing.T) {
 			t.Fatalf("accepted %s = %s", key, bad)
 		}
 	}
-	if _, err := mgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.WorkspaceCleanup.Inactive.Days = protocol.MaxWorkspaceCleanupDays + 1 }); err == nil {
+	if _, err := mgr.UpdateConfig(func(c *protocol.DaemonConfig) {
+		c.WorkspaceCleanup.Inactive.Days = protocol.MaxWorkspaceCleanupDays + 1
+	}); err == nil {
 		t.Fatal("UpdateConfig accepted inactive days above the maximum")
 	}
 }
