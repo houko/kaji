@@ -13,18 +13,28 @@ import (
 	"github.com/yldm/kaji/pkg/daemon/server"
 )
 
-// sshBootstrapFakeSSH stands in for the system ssh client: it runs the remote command locally with sh, as sshd would through the login shell, answers `-W` like a daemon's /health, and fails authentication for locked-box.
+// sshBootstrapFakeSSH stands in for the system ssh client: it runs the remote command locally with sh, as sshd would through the login shell, answers `-W` like a daemon's /health, prints the test config's resolution for `-G` (the real client would read the account's own ~/.ssh/config, not the test HOME), and fails authentication for locked-box.
 const sshBootstrapFakeSSH = `#!/bin/sh
 w=""
+g=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -o|-p) shift 2 ;;
     -W) w=1; shift 2 ;;
+    -G) g=1; shift ;;
     -*) shift ;;
     *) break ;;
   esac
 done
 host=$1; shift
+if [ -n "$g" ]; then
+  case "$host" in
+    build-box) printf 'host build-box\nhostname 10.0.0.5\nuser dev\nport 22\n' ;;
+    gpu-box) printf 'host gpu-box\nhostname gpu.example.com\nuser admin\nport 2200\n' ;;
+    *) printf 'host %s\nhostname 10.0.0.9\nuser admin\nport 22\n' "$host" ;;
+  esac
+  exit 0
+fi
 if [ "$host" = "locked-box" ]; then
   echo "$host: Permission denied (publickey)." >&2
   exit 255
@@ -55,6 +65,8 @@ Host *.corp
   User ops
 Match host *.corp
   ForwardAgent yes
+Host *
+  User admin
 `)
 	bin := t.TempDir()
 	writeTestFile(t, filepath.Join(bin, "ssh"), sshBootstrapFakeSSH)
@@ -73,12 +85,12 @@ Match host *.corp
 	app.WaitFor("id:add-host-dialog", 3*time.Second)
 	app.Press("id:add-host-method-ssh")
 	app.WaitFor("id:add-host-ssh-alias", 5*time.Second)
-	app.WaitFor("id:add-host-ssh-config-diagnostics", 3*time.Second)
 	app.Press("id:add-host-ssh-alias")
 	// The first alias row: ui.Select names its options by index and ignores Option.TestID (https://github.com/nsgo-dev/nsgo/issues/3020).
 	app.WaitFor("id:add-host-ssh-alias-0", 3*time.Second)
 	app.WaitFor("text:dev@10.0.0.5", 3*time.Second)
-	app.WaitFor("text:gpu.example.com:2200", 3*time.Second)
+	// gpu-box's user comes from the wildcard Host block, which only ssh -G resolves.
+	app.WaitFor("text:admin@gpu.example.com:2200", 3*time.Second)
 	app.Screenshot("ssh-host-bootstrap/alias-picker")
 	app.Press("id:add-host-ssh-alias-0")
 	app.Settle()

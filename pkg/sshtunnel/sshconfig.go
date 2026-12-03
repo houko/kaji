@@ -3,18 +3,24 @@ package sshtunnel
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"fmt"
 	"os"
+	"os/exec"
+	"os/user"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
+
+	"golang.org/x/sync/errgroup"
 )
 
 // maxIncludeDepth matches OpenSSH's READCONF_MAX_DEPTH.
 const maxIncludeDepth = 16
 
-// ConfigHost is one concrete Host alias of the user's OpenSSH config (Cindy sshConfig.ts readSshConfigDetailed). HostName, User and Port are the first values ssh would apply from the alias's own blocks; Match blocks and wildcard Host blocks are not evaluated.
+// ConfigHost is one concrete Host alias of the user's OpenSSH config (Cindy sshConfig.ts readSshConfigDetailed). HostName, User and Port are what `ssh -G` resolves for the alias, so wildcard Host blocks, Match blocks and Include apply exactly as when Kaji connects; a value equal to ssh's own default (the alias itself, the local user, port 22) is left empty.
 type ConfigHost struct {
 	Alias    string `json:"alias"`
 	HostName string `json:"hostName,omitempty"`
@@ -22,7 +28,7 @@ type ConfigHost struct {
 	Port     int    `json:"port,omitempty"`
 }
 
-// ConfigDiagnostic explains a part of the config that discovery could not evaluate (Match blocks, conditional or unreadable Include).
+// ConfigDiagnostic explains a part of the config that alias discovery could not evaluate (an Include inside a Host or Match block, or one nested too deep).
 type ConfigDiagnostic struct {
 	File    string `json:"file"`
 	Line    int    `json:"line"`
@@ -39,40 +45,129 @@ type ConfigHosts struct {
 	Diagnostics []ConfigDiagnostic `json:"diagnostics,omitempty"`
 }
 
-// ReadUserConfigHosts lists the Host aliases of ~/.ssh/config, following Include; a missing config yields an empty list.
+// ReadUserConfigHosts lists the Host aliases of ~/.ssh/config, following Include, resolved through ssh exactly as Kaji's connections are (user and system config); a missing config yields an empty list.
 func ReadUserConfigHosts() (ConfigHosts, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return ConfigHosts{}, err
 	}
-	return ReadConfigHosts(filepath.Join(home, ".ssh", "config"), home)
+	return readConfigHosts(filepath.Join(home, ".ssh", "config"), home, "")
 }
 
-// ReadConfigHosts lists the concrete Host aliases of the config at path. Relative Include paths resolve against home/.ssh, as for a user config; wildcard and negated patterns are skipped.
+// ReadConfigHosts lists the concrete Host aliases of the config at path and resolves them with `ssh -G -F path`. Relative Include paths resolve against home/.ssh, as for a user config; wildcard and negated patterns are skipped.
 func ReadConfigHosts(path, home string) (ConfigHosts, error) {
-	r := &configReader{home: home, seen: make(map[string]bool), hosts: make(map[string]*ConfigHost)}
+	return readConfigHosts(path, home, path)
+}
+
+// readConfigHosts enumerates the aliases of the config at path and resolves each through `ssh -G`, passing -F configFile when it is set. ssh cannot list aliases, so the enumeration reads Host lines itself; every value comes from ssh.
+func readConfigHosts(path, home, configFile string) (ConfigHosts, error) {
+	r := &configReader{home: home, seen: make(map[string]bool), known: make(map[string]bool)}
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return ConfigHosts{}, nil
 	}
 	if err := r.readFile(path, 0, true); err != nil {
 		return ConfigHosts{}, err
 	}
-	out := ConfigHosts{Diagnostics: r.diags}
-	for _, alias := range r.order {
-		out.Hosts = append(out.Hosts, *r.hosts[alias])
+	out := ConfigHosts{Hosts: make([]ConfigHost, len(r.order)), Diagnostics: r.diags}
+	ctx, cancel := context.WithTimeout(context.Background(), sshResolveTimeout)
+	defer cancel()
+	bin, lookErr := exec.LookPath("ssh")
+	local := localUserName()
+	var g errgroup.Group
+	g.SetLimit(sshResolveParallelism)
+	for i, alias := range r.order {
+		out.Hosts[i] = ConfigHost{Alias: alias}
+		if lookErr != nil {
+			continue
+		}
+		g.Go(func() error {
+			if h, err := resolveConfigHost(ctx, bin, configFile, alias, local); err == nil {
+				out.Hosts[i] = h
+			}
+			return nil
+		})
 	}
+	_ = g.Wait()
 	return out, nil
+}
+
+const (
+	// sshResolveTimeout bounds resolving every alias; `ssh -G` only reads config files, but a Match exec in the config runs its command.
+	sshResolveTimeout     = 15 * time.Second
+	sshResolveParallelism = 8
+)
+
+// resolveConfigHost runs `ssh -G` for alias and keeps HostName, User and Port where they differ from ssh's defaults (the alias, localUser, 22).
+func resolveConfigHost(ctx context.Context, bin, configFile, alias, localUser string) (ConfigHost, error) {
+	args := []string{"-G"}
+	if configFile != "" {
+		args = append(args, "-F", configFile)
+	}
+	// "--" keeps an alias that starts with "-" from being read as an option.
+	args = append(args, "--", alias)
+	out, err := exec.CommandContext(ctx, bin, args...).Output()
+	if err != nil {
+		return ConfigHost{}, err
+	}
+	h := parseSSHG(out)
+	h.Alias = alias
+	if strings.EqualFold(h.HostName, alias) {
+		h.HostName = ""
+	}
+	if h.User == localUser {
+		h.User = ""
+	}
+	if h.Port == 22 {
+		h.Port = 0
+	}
+	return h, nil
+}
+
+// parseSSHG reads the hostname, user and port of `ssh -G` output, one lowercase "keyword value" pair per line.
+func parseSSHG(out []byte) ConfigHost {
+	var h ConfigHost
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
+	for sc.Scan() {
+		key, value, ok := strings.Cut(strings.TrimSpace(sc.Text()), " ")
+		if !ok {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		switch key {
+		case "hostname":
+			h.HostName = value
+		case "user":
+			h.User = value
+		case "port":
+			if n, err := strconv.Atoi(value); err == nil && n > 0 && n <= 65535 {
+				h.Port = n
+			}
+		}
+	}
+	return h
+}
+
+// localUserName is the account ssh falls back to when no User applies; Windows names carry a DOMAIN\ prefix that ssh drops.
+func localUserName() string {
+	u, err := user.Current()
+	if err != nil {
+		return ""
+	}
+	name := u.Username
+	if i := strings.LastIndex(name, `\`); i >= 0 {
+		name = name[i+1:]
+	}
+	return name
 }
 
 type configReader struct {
 	home  string
 	seen  map[string]bool
 	order []string
-	hosts map[string]*ConfigHost
+	known map[string]bool
 	diags []ConfigDiagnostic
-	// active are the aliases the current Host block applies to; nil inside Match or a wildcard-only block.
-	active []string
-	// unconditional is true at top level and inside `Host *`, where an Include applies to every host.
+	// unconditional is true at top level, inside `Host *` and inside `Match all`, where an Include applies to every host.
 	unconditional bool
 }
 
@@ -114,27 +209,19 @@ func (r *configReader) readFile(path string, depth int, top bool) error {
 		}
 		switch keyword {
 		case "host":
-			r.active = nil
 			r.unconditional = false
 			for _, p := range args {
 				if p == "*" {
 					r.unconditional = true
 				}
-				if strings.ContainsAny(p, "*?!") {
+				if strings.ContainsAny(p, "*?!") || r.known[p] {
 					continue
 				}
-				if _, ok := r.hosts[p]; !ok {
-					r.hosts[p] = &ConfigHost{Alias: p}
-					r.order = append(r.order, p)
-				}
-				r.active = append(r.active, p)
+				r.known[p] = true
+				r.order = append(r.order, p)
 			}
 		case "match":
-			r.active = nil
 			r.unconditional = strings.EqualFold(strings.Join(args, " "), "all")
-			if !r.unconditional {
-				r.diag(path, line, "Match blocks are not evaluated; hosts they configure may connect differently")
-			}
 		case "include":
 			if !r.unconditional {
 				r.diag(path, line, "Include inside a Host or Match block was not expanded")
@@ -153,32 +240,9 @@ func (r *configReader) readFile(path string, depth int, top bool) error {
 				sort.Strings(matches)
 				for _, m := range matches {
 					// An included file starts at the including block's scope, as OpenSSH processes it inline.
-					active, unconditional := r.active, r.unconditional
+					unconditional := r.unconditional
 					_ = r.readFile(m, depth+1, false)
-					r.active, r.unconditional = active, unconditional
-				}
-			}
-		case "hostname", "user", "port":
-			if len(args) == 0 {
-				continue
-			}
-			for _, alias := range r.active {
-				h := r.hosts[alias]
-				switch keyword {
-				case "hostname":
-					if h.HostName == "" {
-						h.HostName = args[0]
-					}
-				case "user":
-					if h.User == "" {
-						h.User = args[0]
-					}
-				case "port":
-					if h.Port == 0 {
-						if n, err := strconv.Atoi(args[0]); err == nil && n > 0 && n <= 65535 {
-							h.Port = n
-						}
-					}
+					r.unconditional = unconditional
 				}
 			}
 		}
