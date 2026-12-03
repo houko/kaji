@@ -1708,6 +1708,10 @@ schedulesPresetWeekdays9:
   message: "平日 9:00"
 schedulesPresetMondays9:
   message: "毎週月曜 9:00"
+schedulesPresetMonthly1:
+  message: "毎月1日 9:00"
+schedulesPresetMonthEnd:
+  message: "毎月末日 9:00"
 schedulesPresetCustomCron:
   message: "カスタム cron"
 schedulesPresetInterval:
@@ -1770,10 +1774,26 @@ schedulesRunQuiet:
   message: "サイレント"
 schedulesRunAlerted:
   message: "通知済み"
+schedulesRunInterrupted:
+  message: "中断"
 schedulesRunsProgress:
   message: "{progress} 回実行"
 schedulesNextRunAt:
   message: "次回 {time}"
+schedulesRuntimeRunning:
+  message: "{running}/{limit} 実行中"
+schedulesRuntimeWaiting:
+  message: "{count} 件待機中"
+schedulesRuntimeDeferred:
+  message: "{count} 件延期"
+schedulesDeferredBadge:
+  message: "延期 ×{count}"
+schedulesDeferredAgentRunning:
+  message: "エージェントが作業中、{time} に再試行"
+schedulesDeferredUserActive:
+  message: "エージェントが会話中、{time} に再試行"
+schedulesDeferredUsageLimit:
+  message: "使用量の上限、{time} に再試行"
 scriptsHealthPending:
   message: "起動中"
 scriptsHealthHealthy:

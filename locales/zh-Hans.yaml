@@ -1708,6 +1708,10 @@ schedulesPresetWeekdays9:
   message: "工作日 9:00"
 schedulesPresetMondays9:
   message: "每周一 9:00"
+schedulesPresetMonthly1:
+  message: "每月 1 日 9:00"
+schedulesPresetMonthEnd:
+  message: "每月最后一天 9:00"
 schedulesPresetCustomCron:
   message: "自定义 Cron"
 schedulesPresetInterval:
@@ -1770,10 +1774,26 @@ schedulesRunQuiet:
   message: "静默"
 schedulesRunAlerted:
   message: "已提醒"
+schedulesRunInterrupted:
+  message: "已中断"
 schedulesRunsProgress:
   message: "已运行 {progress} 次"
 schedulesNextRunAt:
   message: "下次 {time}"
+schedulesRuntimeRunning:
+  message: "{running}/{limit} 运行中"
+schedulesRuntimeWaiting:
+  message: "{count} 个等待中"
+schedulesRuntimeDeferred:
+  message: "{count} 个已推迟"
+schedulesDeferredBadge:
+  message: "已推迟 ×{count}"
+schedulesDeferredAgentRunning:
+  message: "智能体忙碌，{time} 重试"
+schedulesDeferredUserActive:
+  message: "智能体正在对话，{time} 重试"
+schedulesDeferredUsageLimit:
+  message: "已达用量上限，{time} 重试"
 scriptsHealthPending:
   message: "启动中"
 scriptsHealthHealthy:

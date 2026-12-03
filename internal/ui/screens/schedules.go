@@ -16,7 +16,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// Cadence presets mirror Paseo's schedule-cadence-options; "custom" edits the cron expression and "interval" a fixed duration.
+// Cadence presets mirror Paseo's schedule-cadence-options; "custom" edits the cron expression and "interval" a fixed duration. The month-end preset relies on the daemon running a monthly day past a short month's end on its last day (protocol.MonthlyCron).
 const (
 	presetCustomCron = "custom"
 	presetInterval   = "interval"
@@ -33,6 +33,8 @@ var cadencePresets = []struct {
 	{"daily-9", "0 9 * * *", locales.SchedulesPresetDaily9},
 	{"weekdays-9", "0 9 * * 1-5", locales.SchedulesPresetWeekdays9},
 	{"mondays-9", "0 9 * * 1", locales.SchedulesPresetMondays9},
+	{"monthly-1-9", "0 9 1 * *", locales.SchedulesPresetMonthly1},
+	{"month-end-9", "0 9 31 * *", locales.SchedulesPresetMonthEnd},
 }
 
 // scheduleForm holds the shared create/edit dialog state.
@@ -687,6 +689,10 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 											return core.View{
 												Style: core.Style{Gap: 10},
 												Children: []core.Node{
+													core.Show{
+														When: func() bool { return app.ScheduleRuntime.Get().MaxConcurrentRuns > 0 },
+														Then: func(cx *core.Scope) core.Node { return scheduleRuntimeLine(cx, app) },
+													},
 													core.Each(app.Schedules.Get, func(sc protocol.Schedule) string { return sc.ID },
 														func(cx *core.Scope, item func() protocol.Schedule, _ func() int) core.Node {
 															return scheduleCard(cx, app, item, openEdit)
@@ -771,6 +777,10 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 			}
 			parts = append(parts, p)
 		}
+		// The deferral comes before the run count and next fire, which the one-line meta may cut off.
+		if scheduleDeferred(sc) {
+			parts = append(parts, scheduleDeferralLabel(cx, *sc.Deferred))
+		}
 		if sc.RunCount > 0 || sc.MaxRuns > 0 {
 			progress := strconv.Itoa(sc.RunCount)
 			if sc.MaxRuns > 0 {
@@ -801,6 +811,20 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 								Children: []core.Node{
 									ui.Textf(func() string { return item().Name }, 14, ui.Medium, colors.Text),
 									ui.Badge{TextFunc: func() string { return scheduleCadenceLabel(cx, item()) }},
+									core.Show{
+										When: func() bool { return scheduleDeferred(item()) },
+										Then: func(cx *core.Scope) core.Node {
+											return ui.Badge{
+												TextFunc: func() string {
+													if d := item().Deferred; d != nil {
+														return locales.SchedulesDeferredBadge(cx, strconv.Itoa(d.Count))
+													}
+													return ""
+												},
+												Variant: ui.BadgeWarn,
+											}
+										},
+									},
 									core.Show{
 										When: func() bool { return item().Completed || item().Paused },
 										Then: func(cx *core.Scope) core.Node {
@@ -942,6 +966,8 @@ func scheduleRunBadge(cx *core.Scope, r protocol.ScheduleRun) (string, ui.BadgeV
 		return locales.SchedulesRunSkipped(cx), ui.BadgeNeutral
 	case r.Status == protocol.ScheduleRunFailed:
 		return locales.SchedulesRunFailed(cx), ui.BadgeDanger
+	case r.Status == protocol.ScheduleRunInterrupted:
+		return locales.SchedulesRunInterrupted(cx), ui.BadgeWarn
 	case r.Quiet():
 		return locales.SchedulesRunQuiet(cx), ui.BadgeNeutral
 	case r.Notified:
@@ -956,4 +982,42 @@ func scheduleCadenceLabel(cx *core.Scope, sc protocol.Schedule) string {
 		return locales.SchedulesEveryInterval(cx, protocol.FormatEveryDuration(sc.Every()))
 	}
 	return sc.CadenceLabel()
+}
+
+// scheduleDeferred reports whether the schedule's runs are being deferred; a paused or completed schedule has no run to defer.
+func scheduleDeferred(sc protocol.Schedule) bool {
+	return sc.Deferred != nil && !sc.Paused && !sc.Completed
+}
+
+// scheduleDeferralLabel says why the schedule's run is deferred and when it is tried again.
+func scheduleDeferralLabel(cx *core.Scope, d protocol.ScheduleDeferral) string {
+	at := d.RetryAt.Local().Format("15:04")
+	switch d.LastReason {
+	case protocol.ScheduleDeferUserActive:
+		return locales.SchedulesDeferredUserActive(cx, at)
+	case protocol.ScheduleDeferUsageLimit:
+		return locales.SchedulesDeferredUsageLimit(cx, at)
+	}
+	return locales.SchedulesDeferredAgentRunning(cx, at)
+}
+
+// scheduleRuntimeLine summarizes the host's schedule runs: slots in use out of the cap, then runs waiting for a slot and deferred schedules when there are any.
+func scheduleRuntimeLine(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.Text{
+		TestID: "schedules-runtime",
+		ContentFunc: func() string {
+			rt := app.ScheduleRuntime.Get()
+			parts := []string{locales.SchedulesRuntimeRunning(cx, strconv.Itoa(rt.SlotsInUse), strconv.Itoa(rt.MaxConcurrentRuns))}
+			if n := len(rt.Waiting); n > 0 {
+				parts = append(parts, locales.SchedulesRuntimeWaiting(cx, strconv.Itoa(n)))
+			}
+			if n := len(rt.Deferred); n > 0 {
+				parts = append(parts, locales.SchedulesRuntimeDeferred(cx, strconv.Itoa(n)))
+			}
+			return strings.Join(parts, " · ")
+		},
+		Style:     core.Style{FontSize: 12},
+		StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+	}
 }

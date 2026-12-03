@@ -1594,7 +1594,7 @@ func TestKajiSchedulesAndScriptsVisual(t *testing.T) {
 	app.Press("id:sched-agent")
 	app.Press("id:sched-agent-0")
 	app.Press("id:sched-cadence")
-	app.Press("id:sched-cadence-6")
+	app.Press("id:sched-cadence-8")
 	app.WaitFor("id:sched-interval", 3*time.Second)
 	app.WaitForGone("id:sched-isolation", 2*time.Second)
 	app.Press("id:sched-create-submit")
