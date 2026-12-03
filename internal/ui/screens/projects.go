@@ -20,6 +20,7 @@ import (
 func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	setupDraft := core.NewSignal(cx, "")
+	sharedDraft := core.NewSignal(cx, "")
 	nameDraft := core.NewSignal(cx, "")
 	openAddProject := func(tab string) {
 		app.Shell.AddProjectTab.Set(tab)
@@ -47,6 +48,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 			if p != nil {
 				nameDraft.Set(p.Name)
 				setupDraft.Set(p.WorktreeSetup)
+				sharedDraft.Set(shellkit.SharedPathsText(p.SharedPaths))
 			}
 		})
 	})
@@ -232,6 +234,15 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																	},
 																},
 															},
+															ui.FormRow{
+																TitleFunc: func() string { return locales.ProjectsSharedPaths(cx) },
+																Control: core.View{
+																	Style: core.Style{Width: core.Pt(260)},
+																	Children: []core.Node{
+																		ui.Input{TestID: "projects-shared-paths", Value: sharedDraft.Get, OnChange: sharedDraft.Set, Placeholder: "node_modules, .venv", LabelFunc: func() string { return locales.ProjectsSharedPaths(cx) }},
+																	},
+																},
+															},
 														},
 													},
 													core.View{
@@ -249,6 +260,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																	updated := *p
 																	updated.Name = strings.TrimSpace(nameDraft.GetUntracked())
 																	updated.WorktreeSetup = strings.TrimSpace(setupDraft.GetUntracked())
+																	updated.SharedPaths = shellkit.ParseSharedPaths(sharedDraft.GetUntracked())
 																	go func() {
 																		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 																		defer cancel()

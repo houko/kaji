@@ -2,8 +2,10 @@ package state
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -49,10 +51,12 @@ type ArchiveRisk struct {
 	Additions   int
 	Deletions   int
 	Unpushed    int
+	// LocalFiles are the gitignored files removing the worktree would lose, as the daemon reported them (Orca at-risk local files).
+	LocalFiles protocol.AtRiskLocalFiles
 }
 
 // Risky reports whether the archive needs a confirmation.
-func (r ArchiveRisk) Risky() bool { return r.Uncommitted || r.Unpushed > 0 }
+func (r ArchiveRisk) Risky() bool { return r.Uncommitted || r.Unpushed > 0 || r.LocalFiles.Risky() }
 
 // WorkspaceArchiveRisk reads the risk of archiving w from its last checkout status. Only worktree workspaces are removed from disk, so only they can lose work.
 func WorkspaceArchiveRisk(w protocol.Workspace) ArchiveRisk {
@@ -84,6 +88,8 @@ type ShellUIState struct {
 	SelectedWorkspaceIDs *core.Signal[[]string]
 	selectionAnchor      string
 	BulkArchiveRisks     *core.Signal[[]ArchiveRisk]
+	// ArchiveConfirmRisk is the inspected risk behind the single-workspace archive confirmation (AppState.ArchiveConfirmWS).
+	ArchiveConfirmRisk *core.Signal[ArchiveRisk]
 
 	OnboardingOpen *core.Signal[bool]
 	OnboardingStep *core.Signal[int]
@@ -127,6 +133,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		WindowState:               core.NewPersisted(cx, "kaji.windowState", WindowState{}, core.PersistOptions{}),
 		SelectedWorkspaceIDs:      core.NewSignalFunc(cx, []string(nil), nil),
 		BulkArchiveRisks:          core.NewSignalFunc(cx, []ArchiveRisk(nil), nil),
+		ArchiveConfirmRisk:        core.NewSignalFunc(cx, ArchiveRisk{}, nil),
 		OnboardingOpen:            core.NewSignal(cx, false),
 		OnboardingStep:            core.NewSignal(cx, OnboardingAppearance),
 		ChangelogOpen:             core.NewSignal(cx, false),
@@ -282,36 +289,76 @@ func (sh *ShellUIState) SelectAllWorkspaces(ordered []string) {
 	sh.SelectedWorkspaceIDs.Set(append([]string(nil), ordered...))
 }
 
-// RequestArchiveWorkspaces archives ids, asking first when any of them could lose uncommitted or unpushed work (Paseo sidebar-selection/archive-selected.ts).
+// RequestArchiveWorkspaces archives ids, asking first when any of them could lose uncommitted or unpushed work or local files only its worktree holds (Paseo sidebar-selection/archive-selected.ts).
 func (sh *ShellUIState) RequestArchiveWorkspaces(ids []string) {
 	byID := map[string]protocol.Workspace{}
 	for _, w := range sh.app.Workspaces.GetUntracked() {
 		byID[w.ID] = w
 	}
-	var risks []ArchiveRisk
 	var targets []protocol.Workspace
 	for _, id := range ids {
-		w, ok := byID[id]
-		if !ok || w.Archived {
-			continue
-		}
-		targets = append(targets, w)
-		if r := WorkspaceArchiveRisk(w); r.Risky() {
-			risks = append(risks, r)
+		if w, ok := byID[id]; ok && !w.Archived {
+			targets = append(targets, w)
 		}
 	}
 	if len(targets) == 0 {
 		return
 	}
-	if len(risks) > 0 {
-		all := make([]ArchiveRisk, 0, len(targets))
-		for _, w := range targets {
-			all = append(all, WorkspaceArchiveRisk(w))
+	sh.inspectArchiveRisks(targets, func(all []ArchiveRisk) {
+		if slices.ContainsFunc(all, ArchiveRisk.Risky) {
+			sh.BulkArchiveRisks.Set(all)
+			return
 		}
-		sh.BulkArchiveRisks.Set(all)
-		return
+		sh.ArchiveWorkspacesNow(targets, false)
+	})
+}
+
+// ConfirmArchiveWorkspace archives one workspace, asking first when it has uncommitted changes or could lose work; with always set it asks in any case.
+func (sh *ShellUIState) ConfirmArchiveWorkspace(w protocol.Workspace, always bool) {
+	sh.inspectArchiveRisks([]protocol.Workspace{w}, func(risks []ArchiveRisk) {
+		if always || (w.CheckoutStatus != nil && w.CheckoutStatus.Dirty) || risks[0].Risky() {
+			sh.ArchiveConfirmRisk.Set(risks[0])
+			cp := w
+			sh.app.ArchiveConfirmWS.Set(&cp)
+			return
+		}
+		sh.ArchiveWorkspacesNow([]protocol.Workspace{w}, false)
+	})
+}
+
+// archiveInspectConcurrency bounds the daemon's parallel at-risk scans when many worktrees are archived at once.
+const archiveInspectConcurrency = 4
+
+// inspectArchiveRisks reads each target's risk from its checkout status, asks the daemon which gitignored files removing a worktree would lose, and hands the risks to done on the UI thread. A daemon that cannot inspect still refuses the removal itself.
+func (sh *ShellUIState) inspectArchiveRisks(targets []protocol.Workspace, done func([]ArchiveRisk)) {
+	app := sh.app
+	cl := app.Client()
+	risks := make([]ArchiveRisk, len(targets))
+	for i, w := range targets {
+		risks[i] = WorkspaceArchiveRisk(w)
 	}
-	sh.ArchiveWorkspacesNow(targets, false)
+	go func() {
+		var wg sync.WaitGroup
+		sem := make(chan struct{}, archiveInspectConcurrency)
+		for i, w := range targets {
+			if cl == nil || w.Kind != protocol.WorkspaceKindWorktree {
+				continue
+			}
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				defer cancel()
+				if insp, err := cl.InspectWorkspaceArchive(ctx, w.ID); err == nil {
+					risks[i].LocalFiles = insp.LocalFiles
+				}
+			}()
+		}
+		wg.Wait()
+		app.Scope.Post(func() { done(risks) })
+	}()
 }
 
 // archiveUndoWindow is how long an archive can be undone; worktrees stay on disk until it passes (Paseo WORKSPACE_ARCHIVE_UNDO_WINDOW_MS).

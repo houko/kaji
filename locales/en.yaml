@@ -282,6 +282,8 @@ projectsName:
   message: Name
 projectsWorktreeSetup:
   message: Worktree setup command
+projectsSharedPaths:
+  message: Shared directories
 projectsRemove:
   message: Remove project
 schedulesTitle:
@@ -622,6 +624,8 @@ archiveKeepWorktree:
   message: Archive (keep files)
 archiveDeleteWorktree:
   message: Archive & delete worktree
+archiveAnyway:
+  message: Archive anyway
 providerCustomBinary:
   message: Binary path override
 providerInstallRun:
@@ -1069,6 +1073,20 @@ setupDetails:
   message: Details
 setupRun:
   message: Run setup
+setupSharedLinked:
+  message: Linked
+setupSharedSkipUnsafe:
+  message: "Skipped: outside the repository"
+setupSharedSkipMissing:
+  message: "Skipped: not in the main checkout"
+setupSharedSkipNotDirectory:
+  message: "Skipped: not a directory"
+setupSharedSkipNotIgnored:
+  message: "Skipped: not ignored by git"
+setupSharedSkipExists:
+  message: "Skipped: already in the worktree"
+setupSharedSkipFailed:
+  message: "Skipped: could not link"
 setupRunAgain:
   message: Run again
 setupPendingCommands:
@@ -1905,6 +1923,10 @@ shellUndoArchive:
   message: "Undo archive"
 shellUnpushedCommits:
   message: "{count, plural, one {# unpushed commit} other {# unpushed commits}}"
+shellLocalFilesAtRisk:
+  message: "{count, plural, one {# local file not in the main checkout} other {# local files not in the main checkout}}: {paths}"
+shellLocalFilesUnchecked:
+  message: "Some local files could not be checked"
 shellUseProfile:
   message: "Use profile: {name}"
 shellWhatsNew:

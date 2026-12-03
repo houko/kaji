@@ -859,7 +859,7 @@ func newWorktreeCmd() *cobra.Command {
 	archiveCmd := &cobra.Command{
 		Use:   "archive <name>",
 		Short: "Remove a worktree's directory and keep its branch",
-		Long:  "Archive a worktree by path, directory name, or branch. Its branch is kept; a worktree with uncommitted changes is refused unless --force. Workspaces on the worktree are archived too.",
+		Long:  "Archive a worktree by path, directory name, or branch. Its branch is kept; a worktree with uncommitted changes, or with gitignored files the main checkout has no copy of (an edited .env), is refused unless --force. Workspaces on the worktree are archived too.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cwd == "" {
@@ -883,7 +883,7 @@ func newWorktreeCmd() *cobra.Command {
 		},
 	}
 	archiveCmd.Flags().StringVar(&cwd, "cwd", "", "Repository path")
-	archiveCmd.Flags().BoolVar(&force, "force", false, "Archive even with uncommitted changes, discarding them")
+	archiveCmd.Flags().BoolVar(&force, "force", false, "Archive even with uncommitted changes or local files at risk, discarding them")
 
 	rmCmd := &cobra.Command{
 		Use:   "rm <worktree-dir>",

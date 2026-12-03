@@ -117,6 +117,7 @@ var Parameters = map[string][]string{
 	"ShellSwitchThinking":        {"name"},
 	"ShellUncommittedWithDiff":   {"diffStat"},
 	"ShellUnpushedCommits":       {"count"},
+	"ShellLocalFilesAtRisk":      {"count", "paths"},
 	"ShellUseProfile":            {"name"},
 }
 
@@ -199,6 +200,7 @@ type Translation struct {
 	ShellSwitchThinking        func(name string) string
 	ShellUncommittedWithDiff   func(diffStat string) string
 	ShellUnpushedCommits       func(count int) string
+	ShellLocalFilesAtRisk      func(count int, paths string) string
 	ShellUseProfile            func(name string) string
 }
 
@@ -341,6 +343,7 @@ const (
 	textProjectsPath
 	textProjectsName
 	textProjectsWorktreeSetup
+	textProjectsSharedPaths
 	textProjectsRemove
 	textSchedulesTitle
 	textSchedulesEmpty
@@ -511,6 +514,7 @@ const (
 	textShortcutsModalTitle
 	textArchiveKeepWorktree
 	textArchiveDeleteWorktree
+	textArchiveAnyway
 	textProviderCustomBinary
 	textProviderInstallRun
 	textProviderInstallOutput
@@ -724,6 +728,13 @@ const (
 	textSetupBannerBlocked
 	textSetupDetails
 	textSetupRun
+	textSetupSharedLinked
+	textSetupSharedSkipUnsafe
+	textSetupSharedSkipMissing
+	textSetupSharedSkipNotDirectory
+	textSetupSharedSkipNotIgnored
+	textSetupSharedSkipExists
+	textSetupSharedSkipFailed
 	textSetupRunAgain
 	textSetupPendingCommands
 	textRecoveryWorktreeMissing
@@ -1081,6 +1092,7 @@ const (
 	textShellUnassigned
 	textShellUncommitted
 	textShellUndoArchive
+	textShellLocalFilesUnchecked
 	textShellWhatsNew
 	numTexts
 )
@@ -1223,6 +1235,7 @@ var keyOfText = [numTexts]string{
 	"projectsPath",
 	"projectsName",
 	"projectsWorktreeSetup",
+	"projectsSharedPaths",
 	"projectsRemove",
 	"schedulesTitle",
 	"schedulesEmpty",
@@ -1393,6 +1406,7 @@ var keyOfText = [numTexts]string{
 	"shortcutsModalTitle",
 	"archiveKeepWorktree",
 	"archiveDeleteWorktree",
+	"archiveAnyway",
 	"providerCustomBinary",
 	"providerInstallRun",
 	"providerInstallOutput",
@@ -1606,6 +1620,13 @@ var keyOfText = [numTexts]string{
 	"setupBannerBlocked",
 	"setupDetails",
 	"setupRun",
+	"setupSharedLinked",
+	"setupSharedSkipUnsafe",
+	"setupSharedSkipMissing",
+	"setupSharedSkipNotDirectory",
+	"setupSharedSkipNotIgnored",
+	"setupSharedSkipExists",
+	"setupSharedSkipFailed",
 	"setupRunAgain",
 	"setupPendingCommands",
 	"recoveryWorktreeMissing",
@@ -1963,6 +1984,7 @@ var keyOfText = [numTexts]string{
 	"shellUnassigned",
 	"shellUncommitted",
 	"shellUndoArchive",
+	"shellLocalFilesUnchecked",
 	"shellWhatsNew",
 }
 
@@ -2103,6 +2125,7 @@ var textsEn = i18n.NewTexts(""+
 	"Directory path"+
 	"Name"+
 	"Worktree setup command"+
+	"Shared directories"+
 	"Remove project"+
 	"Schedules"+
 	"No schedules yet"+
@@ -2273,6 +2296,7 @@ var textsEn = i18n.NewTexts(""+
 	"Keyboard Shortcuts"+
 	"Archive (keep files)"+
 	"Archive & delete worktree"+
+	"Archive anyway"+
 	"Binary path override"+
 	"Install / Update"+
 	"Installation Output"+
@@ -2486,6 +2510,13 @@ var textsEn = i18n.NewTexts(""+
 	"This repository's setup commands run only after you approve them."+
 	"Details"+
 	"Run setup"+
+	"Linked"+
+	"Skipped: outside the repository"+
+	"Skipped: not in the main checkout"+
+	"Skipped: not a directory"+
+	"Skipped: not ignored by git"+
+	"Skipped: already in the worktree"+
+	"Skipped: could not link"+
 	"Run again"+
 	"Commands to approve"+
 	"The worktree folder for this workspace is missing."+
@@ -2843,6 +2874,7 @@ var textsEn = i18n.NewTexts(""+
 	"Unassigned"+
 	"Uncommitted changes"+
 	"Undo archive"+
+	"Some local files could not be checked"+
 	"What's new",
 	[]uint16{
 		4,
@@ -2980,6 +3012,7 @@ var textsEn = i18n.NewTexts(""+
 		14,
 		4,
 		22,
+		18,
 		14,
 		9,
 		16,
@@ -3150,6 +3183,7 @@ var textsEn = i18n.NewTexts(""+
 		18,
 		20,
 		25,
+		14,
 		20,
 		16,
 		19,
@@ -3363,6 +3397,13 @@ var textsEn = i18n.NewTexts(""+
 		65,
 		7,
 		9,
+		6,
+		31,
+		33,
+		24,
+		27,
+		32,
+		23,
 		9,
 		19,
 		50,
@@ -3720,6 +3761,7 @@ var textsEn = i18n.NewTexts(""+
 		10,
 		19,
 		12,
+		37,
 		10,
 	})
 
@@ -3860,6 +3902,7 @@ var textsJa = i18n.NewTexts(""+
 	"ディレクトリパス"+
 	"名前"+
 	"Worktree セットアップコマンド"+
+	"共有ディレクトリ"+
 	"プロジェクトを削除"+
 	"スケジュール"+
 	"スケジュールがありません"+
@@ -4030,6 +4073,7 @@ var textsJa = i18n.NewTexts(""+
 	"キーボードショートカット"+
 	"アーカイブ（ファイル保持）"+
 	"アーカイブして Worktree を削除"+
+	"それでもアーカイブ"+
 	"バイナリパス上書き"+
 	"インストール / 更新"+
 	"インストールログ"+
@@ -4243,6 +4287,13 @@ var textsJa = i18n.NewTexts(""+
 	"このリポジトリのセットアップコマンドは承認後にのみ実行されます。"+
 	"詳細"+
 	"セットアップを実行"+
+	"リンク済み"+
+	"スキップ：リポジトリの外です"+
+	"スキップ：メインのチェックアウトにありません"+
+	"スキップ：ディレクトリではありません"+
+	"スキップ：git で無視されていません"+
+	"スキップ：Worktree に既にあります"+
+	"スキップ：リンクできませんでした"+
 	"再実行"+
 	"承認するコマンド"+
 	"このワークスペースの Worktree フォルダが見つかりません。"+
@@ -4600,6 +4651,7 @@ var textsJa = i18n.NewTexts(""+
 	"未割り当て"+
 	"コミットしていない変更があります"+
 	"アーカイブを元に戻す"+
+	"一部のローカルファイルを確認できませんでした"+
 	"新機能",
 	[]uint16{
 		4,
@@ -4737,6 +4789,7 @@ var textsJa = i18n.NewTexts(""+
 		24,
 		6,
 		39,
+		24,
 		27,
 		18,
 		36,
@@ -4907,6 +4960,7 @@ var textsJa = i18n.NewTexts(""+
 		36,
 		39,
 		40,
+		27,
 		27,
 		27,
 		24,
@@ -5120,6 +5174,13 @@ var textsJa = i18n.NewTexts(""+
 		96,
 		6,
 		27,
+		15,
+		42,
+		66,
+		54,
+		49,
+		45,
+		48,
 		9,
 		24,
 		79,
@@ -5477,6 +5538,7 @@ var textsJa = i18n.NewTexts(""+
 		15,
 		48,
 		30,
+		66,
 		9,
 	})
 
@@ -5617,6 +5679,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"目录路径"+
 	"名称"+
 	"Worktree 初始化命令"+
+	"共享目录"+
 	"移除项目"+
 	"定时任务"+
 	"暂无定时任务"+
@@ -5787,6 +5850,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"快捷键一览"+
 	"仅归档（保留文件）"+
 	"归档并删除 Worktree"+
+	"仍然归档"+
 	"自定义可执行文件路径"+
 	"安装 / 更新"+
 	"安装日志输出"+
@@ -6000,6 +6064,13 @@ var textsZhHans = i18n.NewTexts(""+
 	"此仓库的初始化命令需经你批准后才会运行。"+
 	"详情"+
 	"运行初始化"+
+	"已链接"+
+	"已跳过：位于仓库之外"+
+	"已跳过：主检出中不存在"+
+	"已跳过：不是目录"+
+	"已跳过：未被 git 忽略"+
+	"已跳过：Worktree 中已存在"+
+	"已跳过：无法创建链接"+
 	"重新运行"+
 	"待批准的命令"+
 	"此工作区的 worktree 文件夹已不存在。"+
@@ -6357,6 +6428,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"未分配"+
 	"有未提交的更改"+
 	"撤销归档"+
+	"部分本地文件未能检查"+
 	"新功能",
 	[]uint16{
 		4,
@@ -6494,6 +6566,7 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		6,
 		24,
+		12,
 		12,
 		12,
 		18,
@@ -6664,6 +6737,7 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		27,
 		24,
+		12,
 		30,
 		15,
 		18,
@@ -6877,6 +6951,13 @@ var textsZhHans = i18n.NewTexts(""+
 		60,
 		6,
 		15,
+		9,
+		30,
+		33,
+		24,
+		29,
+		33,
+		30,
 		12,
 		18,
 		49,
@@ -7234,6 +7315,7 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		21,
 		12,
+		30,
 		9,
 	})
 
@@ -7511,6 +7593,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ShellUnpushedCommits != nil {
 		s.ShellUnpushedCommits = t.ShellUnpushedCommits
+	}
+	if t.ShellLocalFilesAtRisk != nil {
+		s.ShellLocalFilesAtRisk = t.ShellLocalFilesAtRisk
 	}
 	if t.ShellUseProfile != nil {
 		s.ShellUseProfile = t.ShellUseProfile
@@ -8619,6 +8704,13 @@ func ProjectsWorktreeSetup(cx *core.Scope) string { return For(cx).ProjectsWorkt
 
 // ProjectsWorktreeSetup is the package's ProjectsWorktreeSetup in the language of msgs.
 func (msgs Messages) ProjectsWorktreeSetup() string { return msgs.text(textProjectsWorktreeSetup) }
+
+// ProjectsSharedPaths says "Shared directories"
+// in the language the app shows under cx.
+func ProjectsSharedPaths(cx *core.Scope) string { return For(cx).ProjectsSharedPaths() }
+
+// ProjectsSharedPaths is the package's ProjectsSharedPaths in the language of msgs.
+func (msgs Messages) ProjectsSharedPaths() string { return msgs.text(textProjectsSharedPaths) }
 
 // ProjectsRemove says "Remove project"
 // in the language the app shows under cx.
@@ -9821,6 +9913,13 @@ func ArchiveDeleteWorktree(cx *core.Scope) string { return For(cx).ArchiveDelete
 
 // ArchiveDeleteWorktree is the package's ArchiveDeleteWorktree in the language of msgs.
 func (msgs Messages) ArchiveDeleteWorktree() string { return msgs.text(textArchiveDeleteWorktree) }
+
+// ArchiveAnyway says "Archive anyway"
+// in the language the app shows under cx.
+func ArchiveAnyway(cx *core.Scope) string { return For(cx).ArchiveAnyway() }
+
+// ArchiveAnyway is the package's ArchiveAnyway in the language of msgs.
+func (msgs Messages) ArchiveAnyway() string { return msgs.text(textArchiveAnyway) }
 
 // ProviderCustomBinary says "Binary path override"
 // in the language the app shows under cx.
@@ -11566,6 +11665,59 @@ func SetupRun(cx *core.Scope) string { return For(cx).SetupRun() }
 
 // SetupRun is the package's SetupRun in the language of msgs.
 func (msgs Messages) SetupRun() string { return msgs.text(textSetupRun) }
+
+// SetupSharedLinked says "Linked"
+// in the language the app shows under cx.
+func SetupSharedLinked(cx *core.Scope) string { return For(cx).SetupSharedLinked() }
+
+// SetupSharedLinked is the package's SetupSharedLinked in the language of msgs.
+func (msgs Messages) SetupSharedLinked() string { return msgs.text(textSetupSharedLinked) }
+
+// SetupSharedSkipUnsafe says "Skipped: outside the repository"
+// in the language the app shows under cx.
+func SetupSharedSkipUnsafe(cx *core.Scope) string { return For(cx).SetupSharedSkipUnsafe() }
+
+// SetupSharedSkipUnsafe is the package's SetupSharedSkipUnsafe in the language of msgs.
+func (msgs Messages) SetupSharedSkipUnsafe() string { return msgs.text(textSetupSharedSkipUnsafe) }
+
+// SetupSharedSkipMissing says "Skipped: not in the main checkout"
+// in the language the app shows under cx.
+func SetupSharedSkipMissing(cx *core.Scope) string { return For(cx).SetupSharedSkipMissing() }
+
+// SetupSharedSkipMissing is the package's SetupSharedSkipMissing in the language of msgs.
+func (msgs Messages) SetupSharedSkipMissing() string { return msgs.text(textSetupSharedSkipMissing) }
+
+// SetupSharedSkipNotDirectory says "Skipped: not a directory"
+// in the language the app shows under cx.
+func SetupSharedSkipNotDirectory(cx *core.Scope) string { return For(cx).SetupSharedSkipNotDirectory() }
+
+// SetupSharedSkipNotDirectory is the package's SetupSharedSkipNotDirectory in the language of msgs.
+func (msgs Messages) SetupSharedSkipNotDirectory() string {
+	return msgs.text(textSetupSharedSkipNotDirectory)
+}
+
+// SetupSharedSkipNotIgnored says "Skipped: not ignored by git"
+// in the language the app shows under cx.
+func SetupSharedSkipNotIgnored(cx *core.Scope) string { return For(cx).SetupSharedSkipNotIgnored() }
+
+// SetupSharedSkipNotIgnored is the package's SetupSharedSkipNotIgnored in the language of msgs.
+func (msgs Messages) SetupSharedSkipNotIgnored() string {
+	return msgs.text(textSetupSharedSkipNotIgnored)
+}
+
+// SetupSharedSkipExists says "Skipped: already in the worktree"
+// in the language the app shows under cx.
+func SetupSharedSkipExists(cx *core.Scope) string { return For(cx).SetupSharedSkipExists() }
+
+// SetupSharedSkipExists is the package's SetupSharedSkipExists in the language of msgs.
+func (msgs Messages) SetupSharedSkipExists() string { return msgs.text(textSetupSharedSkipExists) }
+
+// SetupSharedSkipFailed says "Skipped: could not link"
+// in the language the app shows under cx.
+func SetupSharedSkipFailed(cx *core.Scope) string { return For(cx).SetupSharedSkipFailed() }
+
+// SetupSharedSkipFailed is the package's SetupSharedSkipFailed in the language of msgs.
+func (msgs Messages) SetupSharedSkipFailed() string { return msgs.text(textSetupSharedSkipFailed) }
 
 // SetupRunAgain says "Run again"
 // in the language the app shows under cx.
@@ -15948,6 +16100,69 @@ func (msgs Messages) ShellUnpushedCommits(count int) string {
 			return b.String()
 		}
 	}
+}
+
+// ShellLocalFilesAtRisk says "{count, plural, one {# local file not in the main checkout} other {# local files not in the main checkout}}: {paths}"
+// in the language the app shows under cx.
+func ShellLocalFilesAtRisk(cx *core.Scope, count int, paths string) string {
+	return For(cx).ShellLocalFilesAtRisk(count, paths)
+}
+
+// ShellLocalFilesAtRisk is the package's ShellLocalFilesAtRisk in the language of msgs.
+func (msgs Messages) ShellLocalFilesAtRisk(count int, paths string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellLocalFilesAtRisk(count, paths))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellLocalFilesAtRisk; f != nil {
+			return f(count, paths)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" local file not in the main checkout")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" local files not in the main checkout")
+			}
+			b.WriteString(": ")
+			b.WriteString(msgs.arg(paths))
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("メインのチェックアウトにないローカルファイル ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件")
+			}
+			b.WriteString("：")
+			b.WriteString(paths)
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个本地文件不在主检出中")
+			}
+			b.WriteString("：")
+			b.WriteString(paths)
+			return b.String()
+		}
+	}
+}
+
+// ShellLocalFilesUnchecked says "Some local files could not be checked"
+// in the language the app shows under cx.
+func ShellLocalFilesUnchecked(cx *core.Scope) string { return For(cx).ShellLocalFilesUnchecked() }
+
+// ShellLocalFilesUnchecked is the package's ShellLocalFilesUnchecked in the language of msgs.
+func (msgs Messages) ShellLocalFilesUnchecked() string {
+	return msgs.text(textShellLocalFilesUnchecked)
 }
 
 // ShellUseProfile says "Use profile: {name}"

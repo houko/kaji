@@ -265,11 +265,12 @@ func (d *Daemon) createWorkspaceWorktree(ctx context.Context, repoRoot string, r
 	return res, nil
 }
 
-// runWorktreeSetup copies .worktreeinclude files and runs onWorktreeCreate plugin hooks for a new worktree.
+// runWorktreeSetup copies .worktreeinclude files, links shared directories and runs onWorktreeCreate plugin hooks for a new worktree.
 func (d *Daemon) runWorktreeSetup(ctx context.Context, repoRoot, wtDir, branch, baseBranch string) {
 	if d.plugins.IsEnabled("worktree-include") {
 		_, _ = d.git.ApplyWorktreeInclude(ctx, repoRoot, wtDir)
 	}
+	d.shareWorktreeDirectories(ctx, repoRoot, wtDir)
 	_ = d.plugins.RunHook(ctx, "onWorktreeCreate", wtDir, map[string]any{
 		"repoRoot":    repoRoot,
 		"worktreeDir": wtDir,
@@ -376,9 +377,15 @@ func (d *Daemon) trustWorkspace(ctx context.Context, workspaceID string) (protoc
 	return out, nil
 }
 
-// archiveWorktree removes a worktree directory (keeping its branch) and archives the workspaces that pointed at it.
+// archiveWorktree removes a worktree directory (keeping its branch) and archives the workspaces that pointed at it. A refusal over local files at risk is a result with ErrorCode set, so clients get the files as data.
 func (d *Daemon) archiveWorktree(ctx context.Context, req protocol.WorktreeArchiveRequest) (protocol.WorktreeArchiveResult, error) {
 	res, err := d.git.ArchiveWorktree(ctx, req.RepoRoot, req.Name, req.Force)
+	var atRisk *protocol.AtRiskLocalFilesError
+	if errors.As(err, &atRisk) {
+		res.ErrorCode = protocol.ArchiveErrAtRiskLocalFiles
+		res.LocalFiles = &atRisk.Files
+		return res, nil
+	}
 	if err != nil {
 		return res, err
 	}

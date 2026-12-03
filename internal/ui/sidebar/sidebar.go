@@ -552,15 +552,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 				TestID:   "ws-menu-archive-" + item().ID,
 				TextFunc: func() string { return locales.AgentArchive(cx) },
 				Icon:     lucide.Archive,
-				OnSelect: func() {
-					w := item()
-					if (w.CheckoutStatus != nil && w.CheckoutStatus.Dirty) || state.WorkspaceArchiveRisk(w).Risky() {
-						cp := w
-						app.ArchiveConfirmWS.Set(&cp)
-						return
-					}
-					sh.ArchiveWorkspacesNow([]protocol.Workspace{w}, false)
-				},
+				OnSelect: func() { sh.ConfirmArchiveWorkspace(item(), false) },
 			},
 		},
 	}

@@ -268,6 +268,7 @@ type Progress struct {
 	branch       string
 	commands     map[int]*progressCommand
 	order        []int
+	shared       []protocol.WorktreeSharedDirectory
 }
 
 type progressCommand struct {
@@ -304,6 +305,13 @@ func (p *Progress) Apply(ev Event) {
 	}
 }
 
+// SetSharedDirectories records how the worktree's shared directories were linked.
+func (p *Progress) SetSharedDirectories(dirs []protocol.WorktreeSharedDirectory) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.shared = append([]protocol.WorktreeSharedDirectory(nil), dirs...)
+}
+
 // Detail renders the current state as Paseo's worktree_setup detail.
 func (p *Progress) Detail() protocol.WorktreeSetupDetail {
 	p.mu.Lock()
@@ -313,6 +321,9 @@ func (p *Progress) Detail() protocol.WorktreeSetupDetail {
 		WorktreePath: p.worktreePath,
 		BranchName:   p.branch,
 		Commands:     make([]protocol.WorktreeSetupCommand, 0, len(p.order)),
+	}
+	if len(p.shared) > 0 {
+		d.SharedDirectories = append([]protocol.WorktreeSharedDirectory(nil), p.shared...)
 	}
 	for _, idx := range p.order {
 		pc := p.commands[idx]

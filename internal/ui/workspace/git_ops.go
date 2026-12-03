@@ -333,8 +333,7 @@ func (g *gitOps) mergeMenu(cx *core.Scope) core.Node {
 				Disabled: func() bool { return !g.mergedPR() },
 				OnSelect: func() {
 					if ws := g.app.SelectedWorkspace(); ws != nil {
-						cp := *ws
-						g.app.ArchiveConfirmWS.Set(&cp)
+						g.app.Shell.ConfirmArchiveWorkspace(*ws, true)
 					}
 				}},
 		},

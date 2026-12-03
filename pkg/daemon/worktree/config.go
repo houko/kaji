@@ -46,6 +46,8 @@ type Config struct {
 	TeardownTimeout time.Duration
 	Terminals       []TerminalSpec
 	ServicePorts    *ServicePortAllocation
+	// SharedDirectories names gitignored directories of the main checkout (node_modules, .venv) that new worktrees link to instead of reinstalling. They are not commands, so they stay out of Hash.
+	SharedDirectories []string
 }
 
 // HasRepoCommands reports whether the checkout declares any command the daemon would run on its own.
@@ -91,6 +93,7 @@ type rawWorktree struct {
 	TeardownTimeoutMs any            `json:"teardownTimeoutMs" yaml:"teardownTimeoutMs"`
 	Terminals         any            `json:"terminals" yaml:"terminals"`
 	ServicePorts      map[string]any `json:"servicePorts" yaml:"servicePorts"`
+	SharedDirectories any            `json:"sharedDirectories" yaml:"sharedDirectories"`
 }
 
 // Load reads the worktree section of kaji.yaml or, failing that, paseo.json in dir. A file that exists but does not parse is an error, as in Paseo's readPaseoConfigOrThrow.
@@ -137,6 +140,9 @@ func normalize(source string, raw rawWorktree) (Config, error) {
 		Teardown:        normalizeCommands(raw.Teardown),
 		TeardownTimeout: DefaultTeardownTimeout,
 		Terminals:       normalizeTerminals(raw.Terminals),
+	}
+	for _, dir := range normalizeCommands(raw.SharedDirectories) {
+		cfg.SharedDirectories = append(cfg.SharedDirectories, strings.TrimSpace(dir))
 	}
 	// An invalid limit falls back to the default instead of dropping the commands (Paseo's per-field catch).
 	if ms, ok := toPositiveInt(raw.TeardownTimeoutMs); ok && ms <= maxTimerDelayMs {

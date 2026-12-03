@@ -503,7 +503,7 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 		TestID:          "archive-confirm-dialog",
 		Open:            func() bool { return app.ArchiveConfirmWS.Get() != nil },
 		TitleFunc:       func() string { return locales.ConfirmArchiveTitle(cx) },
-		DescriptionFunc: func() string { return archiveConfirmDescription(cx, app.ArchiveConfirmWS.Get()) },
+		DescriptionFunc: func() string { return archiveConfirmDescription(cx, app) },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				app.ArchiveConfirmWS.Set(nil)
@@ -534,9 +534,13 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 			{
-				TextFunc: func() string { return locales.ArchiveDeleteWorktree(cx) },
-				Role:     core.AlertDestructive,
-				Variant:  ui.ButtonDanger,
+				TestID: "archive-confirm-delete",
+				TextFunc: func() string {
+					r, _ := archiveConfirmRisk(app)
+					return archiveDeleteLabel(cx, r.LocalFiles.Risky(), locales.ArchiveDeleteWorktree)
+				},
+				Role:    core.AlertDestructive,
+				Variant: ui.ButtonDanger,
 				OnPress: func() {
 					w := app.ArchiveConfirmWS.GetUntracked()
 					app.ArchiveConfirmWS.Set(nil)

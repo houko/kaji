@@ -278,6 +278,8 @@ projectsName:
   message: 名称
 projectsWorktreeSetup:
   message: Worktree 初始化命令
+projectsSharedPaths:
+  message: 共享目录
 projectsRemove:
   message: 移除项目
 schedulesTitle:
@@ -618,6 +620,8 @@ archiveKeepWorktree:
   message: 仅归档（保留文件）
 archiveDeleteWorktree:
   message: 归档并删除 Worktree
+archiveAnyway:
+  message: 仍然归档
 providerCustomBinary:
   message: 自定义可执行文件路径
 providerInstallRun:
@@ -1058,6 +1062,20 @@ setupDetails:
   message: 详情
 setupRun:
   message: 运行初始化
+setupSharedLinked:
+  message: 已链接
+setupSharedSkipUnsafe:
+  message: "已跳过：位于仓库之外"
+setupSharedSkipMissing:
+  message: "已跳过：主检出中不存在"
+setupSharedSkipNotDirectory:
+  message: "已跳过：不是目录"
+setupSharedSkipNotIgnored:
+  message: "已跳过：未被 git 忽略"
+setupSharedSkipExists:
+  message: "已跳过：Worktree 中已存在"
+setupSharedSkipFailed:
+  message: "已跳过：无法创建链接"
 setupRunAgain:
   message: 重新运行
 setupPendingCommands:
@@ -1894,6 +1912,10 @@ shellUndoArchive:
   message: "撤销归档"
 shellUnpushedCommits:
   message: "{count, plural, other {# 个未推送的提交}}"
+shellLocalFilesAtRisk:
+  message: "{count, plural, other {# 个本地文件不在主检出中}}：{paths}"
+shellLocalFilesUnchecked:
+  message: "部分本地文件未能检查"
 shellUseProfile:
   message: "使用配置：{name}"
 shellWhatsNew:
