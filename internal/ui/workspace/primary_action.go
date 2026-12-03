@@ -476,7 +476,7 @@ func shipConfirmTarget(app *state.AppState, step state.ShipStep) string {
 	return st.Branch + " → origin/" + st.Branch
 }
 
-// The layer is a core.Overlay anchored on the primary button rather than a ui.Popover, because a Popover's trigger ignores its OnPress and Disabled (nsgo ui/popover.go:21) and the button must stay disabled with a reason and run directly when no confirmation is needed.
+// The layer is a core.Overlay anchored on the primary button rather than a ui.Popover, because a Popover's trigger ignores its OnPress and Disabled (nsgo ui/popover.go:19) and the button must stay disabled with a reason and run directly when no confirmation is needed.
 // shipConfirmLayer asks before a step that publishes to the default branch, merges, or rewrites the remote: it names the target and, for a merge, the method Tab steps through. Enter confirms and Escape cancels.
 func shipConfirmLayer(cx *core.Scope, app *state.AppState, anchor *core.Ref, confirming *core.Signal[*state.ShipStep], method *core.Signal[string], confirm func(), cr func() string) core.Node {
 	colors := ui.ColorsOf(cx)
