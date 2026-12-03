@@ -327,7 +327,10 @@ func (c *shellCheck) toolchain(name string, args []string) {
 		c.review(reasonNotAllowlisted)
 		return
 	}
-	if subs == nil {
+	if name == "pytest" {
+		if hasAnyFlag(args, pytestUnsafeFlags...) {
+			c.review(reasonUnsafeOption)
+		}
 		return
 	}
 	if len(args) == 0 {
@@ -388,10 +391,6 @@ func (c *shellCheck) toolchain(name string, args []string) {
 		}
 	case "cargo":
 		if hasAnyFlag(args[1:], "--config", "-Z", "--target-dir", "--manifest-path", "--artifact-dir", "--out-dir") {
-			c.review(reasonUnsafeOption)
-		}
-	case "pytest":
-		if hasAnyFlag(args, pytestUnsafeFlags...) {
 			c.review(reasonUnsafeOption)
 		}
 	}
