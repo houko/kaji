@@ -264,6 +264,10 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 														MaxLines:    1,
 														Style:       core.Style{FontSize: 12, MaxWidth: core.Pt(180)},
 													},
+													core.Show{
+														When: func() bool { return len(app.AgentPRRefsFor(item().ID)) > 0 },
+														Then: func(cx *core.Scope) core.Node { return agentPRBadge(cx, app, item().ID) },
+													},
 												},
 											}
 											return ui.ContextMenu{
