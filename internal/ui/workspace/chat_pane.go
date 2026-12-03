@@ -370,6 +370,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 												LabelFunc: func() string { return locales.AgentRewind(cx) },
 												OnPress:   rewindAgent,
 											},
+											autoCompactMenu(cx, app),
 											ui.Menu{
 												TestID:       "btn-chat-more-actions",
 												Open:         chatMoreOpen.Get,
@@ -451,6 +452,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 												LabelFunc: func() string { return locales.ContextWindowTitle(cx) },
 												OnPress:   func() { app.ContextWindowOpen.Set(true) },
 											},
+											autoCompactMenu(cx, app),
 											ui.IconButton{
 												TestID:    "btn-chat-find",
 												Icon:      lucide.FileSearch,
@@ -622,6 +624,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 			pendingQuestionsBar(cx, app, composerFocused.Get),
 			usageLimitBar(cx, app),
 			agentMoveBar(cx, app),
+			compactHandoffDialog(cx, app),
 
 			// Interactive Agent Queue drawer (Send Now / Remove per queued message)
 			core.Show{
@@ -1439,6 +1442,9 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 	case protocol.TimelineUsageResumed:
 		return usageLimitResumedRow(cx)
 
+	case protocol.TimelineCompaction:
+		return compactionCard(cx, itemFn)
+
 	case protocol.TimelineGoalTurn:
 		return goalTurnRow(cx, itemFn)
 
@@ -1668,25 +1674,7 @@ func composerTrailing(cx *core.Scope, app *state.AppState) core.Node {
 	return core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 		Children: []core.Node{
-			chat.ContextMeter{
-				Label: "Context window",
-				Title: "Context window",
-				Fraction: func() float64 {
-					ag := app.SelectedAgent()
-					if ag == nil || ag.Usage == nil || ag.Usage.ContextWindowMaxTokens <= 0 {
-						return -1
-					}
-					return float64(ag.Usage.ContextWindowUsed) / float64(ag.Usage.ContextWindowMaxTokens)
-				},
-				Value: func() string {
-					ag := app.SelectedAgent()
-					if ag == nil || ag.Usage == nil || ag.Usage.ContextWindowMaxTokens <= 0 {
-						return "—"
-					}
-					pct := int(100 * float64(ag.Usage.ContextWindowUsed) / float64(ag.Usage.ContextWindowMaxTokens))
-					return fmt.Sprintf("%d / %d (%d%%)", ag.Usage.ContextWindowUsed, ag.Usage.ContextWindowMaxTokens, pct)
-				},
-			},
+			contextMeter(cx, app),
 			composerStashMenu(cx, app),
 			composerSendMenu(cx, app),
 			ui.IconButton{
