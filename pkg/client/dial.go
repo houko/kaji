@@ -35,13 +35,20 @@ func RelayClientURL(raw, serverID string) string {
 	return u.String()
 }
 
-// DialTransport opens a WebSocket to a daemon and, when relayPublicKey is set, upgrades it to a Noise NK E2EE transport. relayServerID adds the relay v2 routing query.
+// DialTransport opens a WebSocket to a daemon and, when relayPublicKey is set, upgrades it to a Noise NK E2EE transport. relayServerID adds the relay v2 routing query. An ssh:// URL (sshtunnel.ParseURI) reaches the daemon through the system ssh client.
 func DialTransport(ctx context.Context, rawURL, relayPublicKey, relayServerID string) (relay.Transport, error) {
 	dialURL := rawURL
 	if relayPublicKey != "" {
 		dialURL = RelayClientURL(rawURL, relayServerID)
 	}
-	conn, _, err := websocket.Dial(ctx, dialURL, nil)
+	var opts *websocket.DialOptions
+	if strings.HasPrefix(strings.TrimSpace(rawURL), "ssh://") {
+		var err error
+		if dialURL, opts, err = sshDialOptions(rawURL); err != nil {
+			return nil, err
+		}
+	}
+	conn, _, err := websocket.Dial(ctx, dialURL, opts)
 	if err != nil {
 		return nil, fmt.Errorf("dial %s: %w", rawURL, err)
 	}

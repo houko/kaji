@@ -81,6 +81,9 @@ var Parameters = map[string][]string{
 	"QuitGuardPressAgain":        {"key"},
 	"CliInstalledAt":             {"path"},
 	"CliShellUpdated":            {"file"},
+	"HostSetupReady":             {"version"},
+	"HostSetupTitle":             {"host"},
+	"HostSetupNotRunning":        {"host"},
 	"DevicesConnectedFor":        {"transport", "duration"},
 	"VoiceModelSize":             {"size"},
 	"VoiceModelDownloading":      {"percent"},
@@ -171,6 +174,9 @@ type Translation struct {
 	QuitGuardPressAgain        func(key string) string
 	CliInstalledAt             func(path string) string
 	CliShellUpdated            func(file string) string
+	HostSetupReady             func(version string) string
+	HostSetupTitle             func(host string) string
+	HostSetupNotRunning        func(host string) string
 	DevicesConnectedFor        func(transport string, duration string) string
 	VoiceModelSize             func(size string) string
 	VoiceModelDownloading      func(percent string) string
@@ -921,6 +927,7 @@ const (
 	textDaemonModeEmbedded
 	textDaemonModeManaged
 	textDaemonModeExternal
+	textDaemonModeService
 	textDaemonModeRemote
 	textDaemonRestart
 	textDaemonRestarting
@@ -938,6 +945,8 @@ const (
 	textDaemonKeepAwakeAgent
 	textDaemonKeepAwakeActive
 	textQuitGuardKeepDaemon
+	textDaemonRunAsService
+	textDaemonRunAsServiceDetail
 	textDaemonLogs
 	textDaemonViewLogs
 	textDaemonLogsTitle
@@ -966,6 +975,23 @@ const (
 	textHostDaemonPassword
 	textHostShowPassword
 	textHostHidePassword
+	textHostSSHConfigHost
+	textHostSetupInstall
+	textHostSetupRunning
+	textHostSetupAsService
+	textHostSetupDone
+	textHostSetupAction
+	textHostSetupErrUnsupported
+	textHostSetupErrNoBinary
+	textHostSetupErrDownload
+	textHostSetupErrForwarding
+	textHostSetupErrHostKey
+	textHostSetupErrAuth
+	textHostSetupErrUnreachable
+	textHostSetupErrBusy
+	textHostSetupErrFailed
+	textEditorRemoteUnsupported
+	textEditorRemoteNoSSH
 	textHostOtherHosts
 	textDevicesTitle
 	textDevicesThisDevice
@@ -1857,6 +1883,7 @@ var keyOfText = [numTexts]string{
 	"daemonModeEmbedded",
 	"daemonModeManaged",
 	"daemonModeExternal",
+	"daemonModeService",
 	"daemonModeRemote",
 	"daemonRestart",
 	"daemonRestarting",
@@ -1874,6 +1901,8 @@ var keyOfText = [numTexts]string{
 	"daemonKeepAwakeAgent",
 	"daemonKeepAwakeActive",
 	"quitGuardKeepDaemon",
+	"daemonRunAsService",
+	"daemonRunAsServiceDetail",
 	"daemonLogs",
 	"daemonViewLogs",
 	"daemonLogsTitle",
@@ -1902,6 +1931,23 @@ var keyOfText = [numTexts]string{
 	"hostDaemonPassword",
 	"hostShowPassword",
 	"hostHidePassword",
+	"hostSSHConfigHost",
+	"hostSetupInstall",
+	"hostSetupRunning",
+	"hostSetupAsService",
+	"hostSetupDone",
+	"hostSetupAction",
+	"hostSetupErrUnsupported",
+	"hostSetupErrNoBinary",
+	"hostSetupErrDownload",
+	"hostSetupErrForwarding",
+	"hostSetupErrHostKey",
+	"hostSetupErrAuth",
+	"hostSetupErrUnreachable",
+	"hostSetupErrBusy",
+	"hostSetupErrFailed",
+	"editorRemoteUnsupported",
+	"editorRemoteNoSSH",
 	"hostOtherHosts",
 	"devicesTitle",
 	"devicesThisDevice",
@@ -2791,6 +2837,7 @@ var textsEn = i18n.NewTexts(""+
 	"In the app"+
 	"Managed by the app"+
 	"Started outside the app"+
+	"User service"+
 	"Remote host"+
 	"Restart"+
 	"Restarting…"+
@@ -2808,6 +2855,8 @@ var textsEn = i18n.NewTexts(""+
 	"While agents run"+
 	"Keeping the computer awake"+
 	"Keep daemon & quit"+
+	"Run as a login service"+
+	"Starts the daemon at login with launchd or systemd and restarts it after a crash, without the app"+
 	"Logs"+
 	"View logs"+
 	"Daemon logs"+
@@ -2836,6 +2885,23 @@ var textsEn = i18n.NewTexts(""+
 	"Daemon password"+
 	"Show password"+
 	"Hide password"+
+	"SSH config host"+
+	"Install / start Kaji"+
+	"Setting up…"+
+	"Run as a service"+
+	"Done"+
+	"Set up"+
+	"The host's OS or CPU is not supported"+
+	"No Kaji build for the host's platform: set remote_install.url_template in config.yaml"+
+	"The host could not download Kaji"+
+	"The host's sshd forbids TCP forwarding (AllowTcpForwarding)"+
+	"The host key changed: remove the old key from known_hosts if this is expected"+
+	"SSH authentication failed: add your key to ssh-agent or the SSH config"+
+	"The host is unreachable"+
+	"Agents or terminals are running on the host, so its daemon was not updated"+
+	"Setting up Kaji failed"+
+	"This editor cannot open folders over SSH"+
+	"Workspaces on this host are not reachable over SSH"+
 	"Other hosts"+
 	"Connected devices"+
 	"This device"+
@@ -3722,6 +3788,7 @@ var textsEn = i18n.NewTexts(""+
 		10,
 		18,
 		23,
+		12,
 		11,
 		7,
 		13,
@@ -3739,6 +3806,8 @@ var textsEn = i18n.NewTexts(""+
 		16,
 		26,
 		18,
+		22,
+		97,
 		4,
 		9,
 		11,
@@ -3767,6 +3836,23 @@ var textsEn = i18n.NewTexts(""+
 		15,
 		13,
 		13,
+		15,
+		20,
+		13,
+		16,
+		4,
+		6,
+		37,
+		85,
+		32,
+		59,
+		77,
+		70,
+		23,
+		74,
+		22,
+		40,
+		50,
 		11,
 		17,
 		11,
@@ -4656,6 +4742,7 @@ var textsJa = i18n.NewTexts(""+
 	"アプリ内で実行"+
 	"アプリが管理"+
 	"アプリ外で起動"+
+	"ユーザーサービス"+
 	"リモートホスト"+
 	"再起動"+
 	"再起動中…"+
@@ -4673,6 +4760,8 @@ var textsJa = i18n.NewTexts(""+
 	"エージェント実行中のみ"+
 	"スリープを防止しています"+
 	"デーモンを残して終了"+
+	"ログインサービスとして実行"+
+	"launchd または systemd がログイン時にデーモンを起動し、クラッシュ後に再起動します。アプリは不要です"+
 	"ログ"+
 	"ログを表示"+
 	"デーモンログ"+
@@ -4701,6 +4790,23 @@ var textsJa = i18n.NewTexts(""+
 	"デーモンパスワード"+
 	"パスワードを表示"+
 	"パスワードを隠す"+
+	"SSH 設定のホスト"+
+	"Kaji をインストール / 起動"+
+	"セットアップ中…"+
+	"サービスとして実行"+
+	"完了"+
+	"セットアップ"+
+	"ホストの OS または CPU はサポートされていません"+
+	"ホストのプラットフォーム向けの Kaji がありません。config.yaml で remote_install.url_template を設定してください"+
+	"ホストが Kaji をダウンロードできませんでした"+
+	"ホストの sshd が TCP 転送を禁止しています（AllowTcpForwarding）"+
+	"ホスト鍵が変わりました。想定どおりなら known_hosts から古い鍵を削除してください"+
+	"SSH 認証に失敗しました。鍵を ssh-agent または SSH 設定に追加してください"+
+	"ホストに接続できません"+
+	"ホストでエージェントまたはターミナルが動作中のため、デーモンを更新しませんでした"+
+	"Kaji のセットアップに失敗しました"+
+	"このエディタは SSH 経由でフォルダを開けません"+
+	"このホストのワークスペースには SSH でアクセスできません"+
 	"ほかのホスト"+
 	"接続中のデバイス"+
 	"このデバイス"+
@@ -5587,6 +5693,7 @@ var textsJa = i18n.NewTexts(""+
 		21,
 		18,
 		21,
+		24,
 		21,
 		9,
 		15,
@@ -5604,6 +5711,8 @@ var textsJa = i18n.NewTexts(""+
 		33,
 		36,
 		30,
+		39,
+		140,
 		6,
 		15,
 		18,
@@ -5632,6 +5741,23 @@ var textsJa = i18n.NewTexts(""+
 		27,
 		24,
 		24,
+		22,
+		35,
+		24,
+		27,
+		6,
+		18,
+		66,
+		143,
+		63,
+		80,
+		112,
+		98,
+		33,
+		120,
+		47,
+		65,
+		80,
 		18,
 		24,
 		18,
@@ -6521,6 +6647,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"在应用内运行"+
 	"由应用管理"+
 	"在应用外启动"+
+	"用户服务"+
 	"远程主机"+
 	"重启"+
 	"正在重启…"+
@@ -6538,6 +6665,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"智能体运行时"+
 	"正在保持电脑唤醒"+
 	"保留守护进程并退出"+
+	"作为登录服务运行"+
+	"由 launchd 或 systemd 在登录时启动守护进程，崩溃后自动重启，无需打开应用"+
 	"日志"+
 	"查看日志"+
 	"守护进程日志"+
@@ -6566,6 +6695,23 @@ var textsZhHans = i18n.NewTexts(""+
 	"守护进程密码"+
 	"显示密码"+
 	"隐藏密码"+
+	"SSH 配置主机"+
+	"安装 / 启动 Kaji"+
+	"正在设置…"+
+	"作为服务运行"+
+	"完成"+
+	"设置"+
+	"不支持该主机的操作系统或 CPU"+
+	"没有适用于该主机平台的 Kaji：请在 config.yaml 中设置 remote_install.url_template"+
+	"主机无法下载 Kaji"+
+	"主机的 sshd 禁止 TCP 转发（AllowTcpForwarding）"+
+	"主机密钥已变更：如属预期，请从 known_hosts 删除旧密钥"+
+	"SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置"+
+	"无法连接主机"+
+	"主机上有正在运行的代理或终端，未更新其守护进程"+
+	"设置 Kaji 失败"+
+	"此编辑器无法通过 SSH 打开文件夹"+
+	"此主机上的工作区无法通过 SSH 访问"+
 	"其他主机"+
 	"已连接设备"+
 	"本设备"+
@@ -7453,6 +7599,7 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		18,
 		12,
+		12,
 		6,
 		15,
 		6,
@@ -7469,6 +7616,8 @@ var textsZhHans = i18n.NewTexts(""+
 		18,
 		24,
 		27,
+		24,
+		99,
 		6,
 		12,
 		18,
@@ -7497,6 +7646,23 @@ var textsZhHans = i18n.NewTexts(""+
 		18,
 		12,
 		12,
+		16,
+		20,
+		15,
+		18,
+		6,
+		6,
+		40,
+		97,
+		23,
+		56,
+		73,
+		62,
+		18,
+		69,
+		18,
+		44,
+		47,
 		12,
 		15,
 		9,
@@ -7851,6 +8017,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.CliShellUpdated != nil {
 		s.CliShellUpdated = t.CliShellUpdated
+	}
+	if t.HostSetupReady != nil {
+		s.HostSetupReady = t.HostSetupReady
+	}
+	if t.HostSetupTitle != nil {
+		s.HostSetupTitle = t.HostSetupTitle
+	}
+	if t.HostSetupNotRunning != nil {
+		s.HostSetupNotRunning = t.HostSetupNotRunning
 	}
 	if t.DevicesConnectedFor != nil {
 		s.DevicesConnectedFor = t.DevicesConnectedFor
@@ -13907,6 +14082,13 @@ func DaemonModeExternal(cx *core.Scope) string { return For(cx).DaemonModeExtern
 // DaemonModeExternal is the package's DaemonModeExternal in the language of msgs.
 func (msgs Messages) DaemonModeExternal() string { return msgs.text(textDaemonModeExternal) }
 
+// DaemonModeService says "User service"
+// in the language the app shows under cx.
+func DaemonModeService(cx *core.Scope) string { return For(cx).DaemonModeService() }
+
+// DaemonModeService is the package's DaemonModeService in the language of msgs.
+func (msgs Messages) DaemonModeService() string { return msgs.text(textDaemonModeService) }
+
 // DaemonModeRemote says "Remote host"
 // in the language the app shows under cx.
 func DaemonModeRemote(cx *core.Scope) string { return For(cx).DaemonModeRemote() }
@@ -14112,6 +14294,22 @@ func QuitGuardKeepDaemon(cx *core.Scope) string { return For(cx).QuitGuardKeepDa
 
 // QuitGuardKeepDaemon is the package's QuitGuardKeepDaemon in the language of msgs.
 func (msgs Messages) QuitGuardKeepDaemon() string { return msgs.text(textQuitGuardKeepDaemon) }
+
+// DaemonRunAsService says "Run as a login service"
+// in the language the app shows under cx.
+func DaemonRunAsService(cx *core.Scope) string { return For(cx).DaemonRunAsService() }
+
+// DaemonRunAsService is the package's DaemonRunAsService in the language of msgs.
+func (msgs Messages) DaemonRunAsService() string { return msgs.text(textDaemonRunAsService) }
+
+// DaemonRunAsServiceDetail says "Starts the daemon at login with launchd or systemd and restarts it after a crash, without the app"
+// in the language the app shows under cx.
+func DaemonRunAsServiceDetail(cx *core.Scope) string { return For(cx).DaemonRunAsServiceDetail() }
+
+// DaemonRunAsServiceDetail is the package's DaemonRunAsServiceDetail in the language of msgs.
+func (msgs Messages) DaemonRunAsServiceDetail() string {
+	return msgs.text(textDaemonRunAsServiceDetail)
+}
 
 // DaemonLogs says "Logs"
 // in the language the app shows under cx.
@@ -14356,6 +14554,199 @@ func HostHidePassword(cx *core.Scope) string { return For(cx).HostHidePassword()
 
 // HostHidePassword is the package's HostHidePassword in the language of msgs.
 func (msgs Messages) HostHidePassword() string { return msgs.text(textHostHidePassword) }
+
+// HostSSHConfigHost says "SSH config host"
+// in the language the app shows under cx.
+func HostSSHConfigHost(cx *core.Scope) string { return For(cx).HostSSHConfigHost() }
+
+// HostSSHConfigHost is the package's HostSSHConfigHost in the language of msgs.
+func (msgs Messages) HostSSHConfigHost() string { return msgs.text(textHostSSHConfigHost) }
+
+// HostSetupInstall says "Install / start Kaji"
+// in the language the app shows under cx.
+func HostSetupInstall(cx *core.Scope) string { return For(cx).HostSetupInstall() }
+
+// HostSetupInstall is the package's HostSetupInstall in the language of msgs.
+func (msgs Messages) HostSetupInstall() string { return msgs.text(textHostSetupInstall) }
+
+// HostSetupRunning says "Setting up…"
+// in the language the app shows under cx.
+func HostSetupRunning(cx *core.Scope) string { return For(cx).HostSetupRunning() }
+
+// HostSetupRunning is the package's HostSetupRunning in the language of msgs.
+func (msgs Messages) HostSetupRunning() string { return msgs.text(textHostSetupRunning) }
+
+// HostSetupAsService says "Run as a service"
+// in the language the app shows under cx.
+func HostSetupAsService(cx *core.Scope) string { return For(cx).HostSetupAsService() }
+
+// HostSetupAsService is the package's HostSetupAsService in the language of msgs.
+func (msgs Messages) HostSetupAsService() string { return msgs.text(textHostSetupAsService) }
+
+// HostSetupReady says "Kaji {version} is running on the host"
+// in the language the app shows under cx.
+func HostSetupReady(cx *core.Scope, version string) string { return For(cx).HostSetupReady(version) }
+
+// HostSetupReady is the package's HostSetupReady in the language of msgs.
+func (msgs Messages) HostSetupReady(version string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HostSetupReady(version))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].HostSetupReady; f != nil {
+			return f(version)
+		}
+		switch lang {
+		case "", "en":
+			return "Kaji " + msgs.arg(version) + " is running on the host"
+		case "ja":
+			return "ホストで Kaji " + version + " が動作中"
+		case "zh-Hans":
+			return "主机上的 Kaji " + version + " 已在运行"
+		}
+	}
+}
+
+// HostSetupTitle says "Set up Kaji on {host}"
+// in the language the app shows under cx.
+func HostSetupTitle(cx *core.Scope, host string) string { return For(cx).HostSetupTitle(host) }
+
+// HostSetupTitle is the package's HostSetupTitle in the language of msgs.
+func (msgs Messages) HostSetupTitle(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HostSetupTitle(host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].HostSetupTitle; f != nil {
+			return f(host)
+		}
+		switch lang {
+		case "", "en":
+			return "Set up Kaji on " + msgs.arg(host)
+		case "ja":
+			return host + " に Kaji をセットアップ"
+		case "zh-Hans":
+			return "在 " + host + " 上设置 Kaji"
+		}
+	}
+}
+
+// HostSetupDone says "Done"
+// in the language the app shows under cx.
+func HostSetupDone(cx *core.Scope) string { return For(cx).HostSetupDone() }
+
+// HostSetupDone is the package's HostSetupDone in the language of msgs.
+func (msgs Messages) HostSetupDone() string { return msgs.text(textHostSetupDone) }
+
+// HostSetupNotRunning says "Kaji is not running on {host}"
+// in the language the app shows under cx.
+func HostSetupNotRunning(cx *core.Scope, host string) string {
+	return For(cx).HostSetupNotRunning(host)
+}
+
+// HostSetupNotRunning is the package's HostSetupNotRunning in the language of msgs.
+func (msgs Messages) HostSetupNotRunning(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HostSetupNotRunning(host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].HostSetupNotRunning; f != nil {
+			return f(host)
+		}
+		switch lang {
+		case "", "en":
+			return "Kaji is not running on " + msgs.arg(host)
+		case "ja":
+			return host + " で Kaji が動作していません"
+		case "zh-Hans":
+			return host + " 上没有运行 Kaji"
+		}
+	}
+}
+
+// HostSetupAction says "Set up"
+// in the language the app shows under cx.
+func HostSetupAction(cx *core.Scope) string { return For(cx).HostSetupAction() }
+
+// HostSetupAction is the package's HostSetupAction in the language of msgs.
+func (msgs Messages) HostSetupAction() string { return msgs.text(textHostSetupAction) }
+
+// HostSetupErrUnsupported says "The host's OS or CPU is not supported"
+// in the language the app shows under cx.
+func HostSetupErrUnsupported(cx *core.Scope) string { return For(cx).HostSetupErrUnsupported() }
+
+// HostSetupErrUnsupported is the package's HostSetupErrUnsupported in the language of msgs.
+func (msgs Messages) HostSetupErrUnsupported() string { return msgs.text(textHostSetupErrUnsupported) }
+
+// HostSetupErrNoBinary says "No Kaji build for the host's platform: set remote_install.url_template in config.yaml"
+// in the language the app shows under cx.
+func HostSetupErrNoBinary(cx *core.Scope) string { return For(cx).HostSetupErrNoBinary() }
+
+// HostSetupErrNoBinary is the package's HostSetupErrNoBinary in the language of msgs.
+func (msgs Messages) HostSetupErrNoBinary() string { return msgs.text(textHostSetupErrNoBinary) }
+
+// HostSetupErrDownload says "The host could not download Kaji"
+// in the language the app shows under cx.
+func HostSetupErrDownload(cx *core.Scope) string { return For(cx).HostSetupErrDownload() }
+
+// HostSetupErrDownload is the package's HostSetupErrDownload in the language of msgs.
+func (msgs Messages) HostSetupErrDownload() string { return msgs.text(textHostSetupErrDownload) }
+
+// HostSetupErrForwarding says "The host's sshd forbids TCP forwarding (AllowTcpForwarding)"
+// in the language the app shows under cx.
+func HostSetupErrForwarding(cx *core.Scope) string { return For(cx).HostSetupErrForwarding() }
+
+// HostSetupErrForwarding is the package's HostSetupErrForwarding in the language of msgs.
+func (msgs Messages) HostSetupErrForwarding() string { return msgs.text(textHostSetupErrForwarding) }
+
+// HostSetupErrHostKey says "The host key changed: remove the old key from known_hosts if this is expected"
+// in the language the app shows under cx.
+func HostSetupErrHostKey(cx *core.Scope) string { return For(cx).HostSetupErrHostKey() }
+
+// HostSetupErrHostKey is the package's HostSetupErrHostKey in the language of msgs.
+func (msgs Messages) HostSetupErrHostKey() string { return msgs.text(textHostSetupErrHostKey) }
+
+// HostSetupErrAuth says "SSH authentication failed: add your key to ssh-agent or the SSH config"
+// in the language the app shows under cx.
+func HostSetupErrAuth(cx *core.Scope) string { return For(cx).HostSetupErrAuth() }
+
+// HostSetupErrAuth is the package's HostSetupErrAuth in the language of msgs.
+func (msgs Messages) HostSetupErrAuth() string { return msgs.text(textHostSetupErrAuth) }
+
+// HostSetupErrUnreachable says "The host is unreachable"
+// in the language the app shows under cx.
+func HostSetupErrUnreachable(cx *core.Scope) string { return For(cx).HostSetupErrUnreachable() }
+
+// HostSetupErrUnreachable is the package's HostSetupErrUnreachable in the language of msgs.
+func (msgs Messages) HostSetupErrUnreachable() string { return msgs.text(textHostSetupErrUnreachable) }
+
+// HostSetupErrBusy says "Agents or terminals are running on the host, so its daemon was not updated"
+// in the language the app shows under cx.
+func HostSetupErrBusy(cx *core.Scope) string { return For(cx).HostSetupErrBusy() }
+
+// HostSetupErrBusy is the package's HostSetupErrBusy in the language of msgs.
+func (msgs Messages) HostSetupErrBusy() string { return msgs.text(textHostSetupErrBusy) }
+
+// HostSetupErrFailed says "Setting up Kaji failed"
+// in the language the app shows under cx.
+func HostSetupErrFailed(cx *core.Scope) string { return For(cx).HostSetupErrFailed() }
+
+// HostSetupErrFailed is the package's HostSetupErrFailed in the language of msgs.
+func (msgs Messages) HostSetupErrFailed() string { return msgs.text(textHostSetupErrFailed) }
+
+// EditorRemoteUnsupported says "This editor cannot open folders over SSH"
+// in the language the app shows under cx.
+func EditorRemoteUnsupported(cx *core.Scope) string { return For(cx).EditorRemoteUnsupported() }
+
+// EditorRemoteUnsupported is the package's EditorRemoteUnsupported in the language of msgs.
+func (msgs Messages) EditorRemoteUnsupported() string { return msgs.text(textEditorRemoteUnsupported) }
+
+// EditorRemoteNoSSH says "Workspaces on this host are not reachable over SSH"
+// in the language the app shows under cx.
+func EditorRemoteNoSSH(cx *core.Scope) string { return For(cx).EditorRemoteNoSSH() }
+
+// EditorRemoteNoSSH is the package's EditorRemoteNoSSH in the language of msgs.
+func (msgs Messages) EditorRemoteNoSSH() string { return msgs.text(textEditorRemoteNoSSH) }
 
 // HostOtherHosts says "Other hosts"
 // in the language the app shows under cx.

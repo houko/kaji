@@ -1,0 +1,127 @@
+# Kaji remote bootstrap, streamed over `ssh <host> bash -s -- <args>` (Cindy bootstrap-script.ts, VS Code Remote-SSH). One stdout line per event:
+#   PROGRESS <message>
+#   READY <version>
+#   ERROR <code> <detail>
+# Arguments: <version> <daemon-port> <source> <arg1> <arg2> <service> <restart>
+#   source "stdin": arg1 is the byte size and arg2 the SHA-256 of the kaji binary that follows this script on stdin.
+#   source "url":   arg1 is the download URL and arg2 the checksum URL (may be empty).
+#   source "none":  the binary for <version> is already installed.
+#   service "1" runs the daemon as a launchd/systemd user service; restart "1" stops an older running daemon first.
+# Everything runs inside main, which bash parses in full before it reads the streamed binary.
+set -u
+
+main() {
+	version=$1 port=$2 source=$3 arg1=${4:-} arg2=${5:-} service=${6:-0} restart=${7:-0}
+	root="$HOME/.kaji"
+	dir="$root/server/$version"
+	bin="$dir/kaji"
+	link="$root/bin/kaji"
+
+	case "$(uname -s)" in
+	Linux) os=linux ;;
+	Darwin) os=darwin ;;
+	*) fail unsupported_platform "$(uname -sm)" ;;
+	esac
+	case "$(uname -m)" in
+	x86_64 | amd64) arch=amd64 ;;
+	aarch64 | arm64) arch=arm64 ;;
+	*) fail unsupported_platform "$(uname -sm)" ;;
+	esac
+
+	mkdir -p "$dir" "$root/bin" || fail install_failed "cannot create $dir"
+	tmp="$bin.tmp.$$"
+	case "$source" in
+	stdin)
+		emit PROGRESS "Receiving kaji $version ($os/$arch)"
+		head -c "$arg1" >"$tmp" || fail install_failed "cannot write $tmp"
+		got=$(wc -c <"$tmp" | tr -d ' ')
+		[ "$got" = "$arg1" ] || fail install_failed "received $got of $arg1 bytes"
+		verify_checksum "$tmp" "$arg2"
+		install_binary
+		;;
+	url)
+		command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || fail no_downloader "neither curl nor wget is installed"
+		emit PROGRESS "Downloading kaji $version ($os/$arch)"
+		download "$arg1" "$tmp" || fail download_failed "$arg1"
+		if [ -n "$arg2" ]; then
+			sum=$(download_stdout "$arg2" | awk 'NR==1{print $1}') || fail download_failed "$arg2"
+			[ -n "$sum" ] || fail download_failed "$arg2"
+			verify_checksum "$tmp" "$sum"
+		fi
+		install_binary
+		;;
+	none)
+		[ -x "$bin" ] || fail install_failed "$bin is missing"
+		;;
+	*) fail install_failed "unknown source $source" ;;
+	esac
+
+	reported=$("$bin" version --json 2>/dev/null) || fail install_failed "$bin does not run on $os/$arch"
+	case "$reported" in
+	*"\"$version\""*) ;;
+	*) fail install_failed "$bin reports $reported, want $version" ;;
+	esac
+	ln -sfn "$bin" "$link" || fail install_failed "cannot link $link"
+	emit PROGRESS "Installed ~/.kaji/bin/kaji -> ~/.kaji/server/$version/kaji"
+
+	if [ "$restart" = "1" ]; then
+		emit PROGRESS "Stopping the previous daemon"
+		"$link" daemon stop --keep-terminals >/dev/null 2>&1 || "$link" daemon stop >/dev/null 2>&1 || true
+	fi
+	if [ "$service" = "1" ]; then
+		emit PROGRESS "Installing the user service"
+		out=$("$link" daemon service install --listen "127.0.0.1:$port" 2>&1) || fail start_failed "$(echo "$out" | tail -n 3 | tr '\n' ' ')"
+	else
+		emit PROGRESS "Starting the daemon on 127.0.0.1:$port"
+		out=$("$link" daemon start --listen "127.0.0.1:$port" 2>&1) || fail start_failed "$(echo "$out" | tail -n 3 | tr '\n' ' ')"
+	fi
+	emit READY "$version"
+}
+
+emit() { printf '%s %s\n' "$1" "$2"; }
+
+fail() {
+	rm -f "${tmp:-}"
+	printf 'ERROR %s %s\n' "$1" "$2"
+	exit 1
+}
+
+sha256() {
+	if command -v sha256sum >/dev/null 2>&1; then
+		sha256sum "$1" | awk '{print $1}'
+	elif command -v shasum >/dev/null 2>&1; then
+		shasum -a 256 "$1" | awk '{print $1}'
+	else
+		openssl dgst -sha256 -r "$1" | awk '{print $1}'
+	fi
+}
+
+verify_checksum() {
+	want=$(printf '%s' "$2" | tr 'A-F' 'a-f')
+	have=$(sha256 "$1")
+	[ "$have" = "$want" ] || fail checksum_mismatch "got $have, want $want"
+}
+
+install_binary() {
+	chmod 755 "$tmp" || fail install_failed "cannot chmod $tmp"
+	mv -f "$tmp" "$bin" || fail install_failed "cannot move $tmp"
+}
+
+download() {
+	if command -v curl >/dev/null 2>&1; then
+		curl -fsSL --retry 2 -o "$2" "$1"
+	else
+		wget -q -O "$2" "$1"
+	fi
+}
+
+download_stdout() {
+	if command -v curl >/dev/null 2>&1; then
+		curl -fsSL --retry 2 "$1"
+	else
+		wget -q -O - "$1"
+	fi
+}
+
+# Keep this the last line: bash reads it whole before main runs, so the streamed binary starts right after it.
+main "$@"; exit $?

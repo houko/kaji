@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/locales"
 )
 
@@ -23,11 +24,12 @@ func parsePortField(v string) int {
 	return n
 }
 
-// sshHostFields are the add-host inputs for a daemon reached over SSH (Paseo add-remote-ssh-host-modal.tsx).
-func sshHostFields(cx *core.Scope, errVal, target, sshPort, daemonPort, daemonPassword *core.Signal[string]) core.Node {
+// sshHostFields are the add-host inputs for a daemon reached over SSH (Paseo add-remote-ssh-host-modal.tsx), with the ~/.ssh/config host picker and the step that installs and starts kaji on the host.
+func sshHostFields(cx *core.Scope, app *state.AppState, errVal, target, sshPort, daemonPort, daemonPassword *core.Signal[string]) core.Node {
 	return core.View{
 		Style: core.Style{Gap: 12},
 		Children: []core.Node{
+			sshAliasPicker(cx, app, target, sshPort),
 			modalFieldErr(cx, func() string { return locales.HostSSHTarget(cx) }, errVal.Get,
 				ui.Input{
 					TestID:      "add-host-ssh-target",
@@ -68,6 +70,9 @@ func sshHostFields(cx *core.Scope, errVal, target, sshPort, daemonPort, daemonPa
 				},
 			},
 			modalField(cx, func() string { return locales.HostDaemonPassword(cx) }, "", daemonPasswordInput(cx, daemonPassword)),
+			sshSetupPanel(cx, app, func() {
+				app.SetupSSHHost(target.GetUntracked(), parsePortField(sshPort.GetUntracked()), parsePortField(daemonPort.GetUntracked()))
+			}),
 		},
 	}
 }

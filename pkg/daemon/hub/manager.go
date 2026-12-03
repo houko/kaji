@@ -22,6 +22,7 @@ import (
 	"github.com/yldm/kaji/pkg/client"
 	"github.com/yldm/kaji/pkg/daemon/store"
 	"github.com/yldm/kaji/pkg/protocol"
+	"github.com/yldm/kaji/pkg/sshtunnel"
 )
 
 // Manager manages Connected Hosts (Hub federation), Directory Sync, and Push Notification delivery.
@@ -74,6 +75,20 @@ func (m *Manager) ProbeHosts(ctx context.Context) ([]protocol.ConnectedHost, err
 	}
 	for i := range hosts {
 		healthURL := wsToHealthURL(hosts[i].URL)
+		httpCli := m.httpCli
+		if strings.HasPrefix(strings.TrimSpace(hosts[i].URL), "ssh://") {
+			// SSH hosts answer /health on the remote loopback, reached through `ssh -W`.
+			t, err := sshtunnel.ParseURI(hosts[i].URL)
+			if err != nil {
+				continue
+			}
+			hc, base, err := client.SSHHTTPClient(t)
+			if err != nil {
+				continue
+			}
+			hc.Timeout = 15 * time.Second
+			httpCli, healthURL = hc, base+"/health"
+		}
 		if healthURL == "" {
 			continue
 		}
@@ -82,7 +97,7 @@ func (m *Manager) ProbeHosts(ctx context.Context) ([]protocol.ConnectedHost, err
 		if hosts[i].AuthToken != "" {
 			req.Header.Set("X-Kaji-Token", hosts[i].AuthToken)
 		}
-		resp, err := m.httpCli.Do(req)
+		resp, err := httpCli.Do(req)
 		if err != nil {
 			hosts[i].Status = "offline"
 			hosts[i], _ = m.store.SaveConnectedHost(hosts[i])

@@ -51,6 +51,8 @@ type Options struct {
 	HomeDir        string
 	ListenAddr     string // overrides config.yaml if non-empty
 	DesktopManaged bool
+	// ServiceManaged marks a daemon launched by launchd or systemd from `kaji daemon service install`.
+	ServiceManaged bool
 	WebUIHandler   http.Handler // optional embedded web client handler
 	// ChangeRequestPollInterval overrides the 20s PR polling interval (tests).
 	ChangeRequestPollInterval time.Duration
@@ -362,6 +364,7 @@ func Start(opts Options) (*Daemon, error) {
 		ServerID:       cfgMgr.ServerID(),
 		Version:        Version,
 		DesktopManaged: opts.DesktopManaged,
+		ServiceManaged: opts.ServiceManaged,
 		StartedAt:      d.startedAt,
 		Embedded:       opts.Embedded,
 	})
@@ -1696,10 +1699,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			"homeDir":        d.cfgMgr.HomeDir(),
 			"uptimeSec":      int(time.Since(d.startedAt).Seconds()),
 			"agents":         len(d.agents.List("", false)),
+			"runningAgents":  d.runningAgentCount(),
 			"terminals":      len(d.terminals.List("")),
 			"pid":            os.Getpid(),
 			"startedAt":      d.startedAt,
 			"desktopManaged": d.opts.DesktopManaged,
+			"serviceManaged": d.opts.ServiceManaged,
 			"logPath":        d.cfgMgr.LogPath(),
 			"keepAwake":      d.awake.Status(),
 		}, nil)

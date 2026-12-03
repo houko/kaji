@@ -145,6 +145,7 @@ func (d *Daemon) collectDiagnostics(ctx context.Context) string {
 			{"Uptime", formatDiagDuration(time.Since(d.startedAt))},
 			{"Kaji home", d.cfgMgr.HomeDir()},
 			{"Desktop managed", fmt.Sprint(d.opts.DesktopManaged)},
+			{"Service managed", fmt.Sprint(d.opts.ServiceManaged)},
 			{"Heap in use", formatDiagBytes(mem.HeapInuse)},
 			{"System memory", formatDiagBytes(mem.Sys)},
 			{"Goroutines", fmt.Sprint(runtime.NumGoroutine())},
@@ -401,4 +402,15 @@ func redactLines(lines []string) []string {
 		lines[i] = redactDiagnostic(l)
 	}
 	return lines
+}
+
+// runningAgentCount counts agents mid-turn; SSH host setup will not replace a daemon while any are (Orca managed-server-update-check.ts).
+func (d *Daemon) runningAgentCount() int {
+	n := 0
+	for _, a := range d.agents.List("", false) {
+		if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
+			n++
+		}
+	}
+	return n
 }

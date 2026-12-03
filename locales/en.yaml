@@ -1471,6 +1471,8 @@ daemonModeManaged:
   message: "Managed by the app"
 daemonModeExternal:
   message: "Started outside the app"
+daemonModeService:
+  message: "User service"
 daemonModeRemote:
   message: "Remote host"
 daemonRestart:
@@ -1511,6 +1513,10 @@ quitGuardPressAgain:
   message: "Press {key} again to quit"
 quitGuardKeepDaemon:
   message: "Keep daemon & quit"
+daemonRunAsService:
+  message: "Run as a login service"
+daemonRunAsServiceDetail:
+  message: "Starts the daemon at login with launchd or systemd and restarts it after a crash, without the app"
 daemonLogs:
   message: "Logs"
 daemonViewLogs:
@@ -1571,6 +1577,46 @@ hostShowPassword:
   message: "Show password"
 hostHidePassword:
   message: "Hide password"
+hostSSHConfigHost:
+  message: "SSH config host"
+hostSetupInstall:
+  message: "Install / start Kaji"
+hostSetupRunning:
+  message: "Setting up…"
+hostSetupAsService:
+  message: "Run as a service"
+hostSetupReady:
+  message: "Kaji {version} is running on the host"
+hostSetupTitle:
+  message: "Set up Kaji on {host}"
+hostSetupDone:
+  message: "Done"
+hostSetupNotRunning:
+  message: "Kaji is not running on {host}"
+hostSetupAction:
+  message: "Set up"
+hostSetupErrUnsupported:
+  message: "The host's OS or CPU is not supported"
+hostSetupErrNoBinary:
+  message: "No Kaji build for the host's platform: set remote_install.url_template in config.yaml"
+hostSetupErrDownload:
+  message: "The host could not download Kaji"
+hostSetupErrForwarding:
+  message: "The host's sshd forbids TCP forwarding (AllowTcpForwarding)"
+hostSetupErrHostKey:
+  message: "The host key changed: remove the old key from known_hosts if this is expected"
+hostSetupErrAuth:
+  message: "SSH authentication failed: add your key to ssh-agent or the SSH config"
+hostSetupErrUnreachable:
+  message: "The host is unreachable"
+hostSetupErrBusy:
+  message: "Agents or terminals are running on the host, so its daemon was not updated"
+hostSetupErrFailed:
+  message: "Setting up Kaji failed"
+editorRemoteUnsupported:
+  message: "This editor cannot open folders over SSH"
+editorRemoteNoSSH:
+  message: "Workspaces on this host are not reachable over SSH"
 hostOtherHosts:
   message: "Other hosts"
 devicesTitle:

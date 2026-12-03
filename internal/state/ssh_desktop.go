@@ -2,7 +2,14 @@
 
 package state
 
-import "github.com/yldm/kaji/pkg/sshtunnel"
+import (
+	"context"
+
+	"github.com/yldm/kaji/internal/localdaemon"
+	"github.com/yldm/kaji/pkg/daemon/config"
+	"github.com/yldm/kaji/pkg/daemon/server"
+	"github.com/yldm/kaji/pkg/sshtunnel"
+)
 
 func startSSHProxy(t sshtunnel.Target) (sshProxy, error) {
 	p, err := sshtunnel.Start(t)
@@ -14,3 +21,17 @@ func startSSHProxy(t sshtunnel.Target) (sshProxy, error) {
 
 // SSHHostsSupported reports whether this build can reach hosts over SSH (it runs the system ssh client).
 func SSHHostsSupported() bool { return true }
+
+// runSSHBootstrap sets up kaji on an SSH host with this app's version: it streams the bundled CLI to hosts of this platform and otherwise downloads with the local daemon's remote_install templates.
+func runSSHBootstrap(ctx context.Context, home string, t sshtunnel.Target, asService bool, onEvent func(sshtunnel.BootstrapEvent)) error {
+	opts := sshtunnel.BootstrapOptions{Target: t, Version: server.Version, Service: asService}
+	if cli := localdaemon.BundledCLI(); cli != "" {
+		opts.Local, _ = sshtunnel.LocalCLI(cli, server.Version)
+	}
+	if mgr, err := config.Open(home); err == nil {
+		ri := mgr.Config().RemoteInstall
+		opts.URLTemplate, opts.ChecksumURLTemplate = ri.URLTemplate, ri.ChecksumURLTemplate
+	}
+	_, err := sshtunnel.Bootstrap(ctx, opts, onEvent)
+	return err
+}
