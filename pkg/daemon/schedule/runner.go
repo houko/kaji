@@ -273,7 +273,7 @@ func (r *Runner) validate(sc *protocol.Schedule, keptTarget string) error {
 	}
 	if sc.EventOnly() {
 		if !sc.HasTrigger() {
-			return errors.New("schedule requires a cron expression, an interval, or a webhook or pull request trigger")
+			return errors.New("schedule requires a cron expression or an interval, or a webhook or pull request trigger")
 		}
 		sc.Cron, sc.EveryMs, sc.Timezone = "", 0, ""
 	} else if _, err := scheduleSpec(*sc); err != nil {
