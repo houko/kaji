@@ -34,7 +34,7 @@ func TestWorktreeSharedDirectoriesAndAtRiskArchive(t *testing.T) {
 
 	repo := filepath.Join(t.TempDir(), "shop")
 	files := map[string]string{
-		".gitignore": "node_modules/\n.venv/\n.env\n",
+		".gitignore": "node_modules/\n.venv/\n.env\nsecrets/\n",
 		"kaji.yaml":  "worktree:\n  sharedDirectories:\n    - .venv\n    - docs\n",
 		"docs/a.md":  "tracked\n",
 	}
@@ -78,6 +78,19 @@ func TestWorktreeSharedDirectoriesAndAtRiskArchive(t *testing.T) {
 		}
 	}
 
+	// The repository list comes from the main checkout: a worktree's own kaji.yaml (a fork's branch) cannot pick other main checkout directories to link.
+	writeTestFile(t, filepath.Join(repo, "secrets", "token"), "local\n")
+	writeTestFile(t, filepath.Join(ws.Cwd, "kaji.yaml"), "worktree:\n  sharedDirectories:\n    - secrets\n")
+	before := rec.count()
+	if _, err := cl.RunWorkspaceSetup(ctx, ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "setup re-run", func() bool { return rec.count() > before && rec.lastStatus(ws.ID) == protocol.SetupCompleted })
+	if _, err := os.Lstat(filepath.Join(ws.Cwd, "secrets")); !os.IsNotExist(err) {
+		t.Fatalf("a worktree's own config linked a main checkout directory: %v", err)
+	}
+	lifecycleGit(t, ws.Cwd, "checkout", "--", "kaji.yaml")
+
 	// 2. An edited .env is reported before archiving and blocks removal without force, changing nothing.
 	writeTestFile(t, filepath.Join(ws.Cwd, ".env"), "API_URL=http://localhost:4000\n")
 	insp, err := cl.InspectWorkspaceArchive(ctx, ws.ID)
@@ -119,4 +132,16 @@ func writeTestFile(t *testing.T, path, body string) {
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func (r *setupRecorder) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.all)
+}
+
+func (r *setupRecorder) lastStatus(wsID string) protocol.WorkspaceSetupStatus {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.last[wsID].Status
 }

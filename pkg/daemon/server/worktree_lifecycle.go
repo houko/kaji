@@ -505,12 +505,8 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 	if !ok {
 		return
 	}
-	if active, err := d.store.ListWorkspaces(false); err == nil {
-		for _, other := range active {
-			if other.ID != ws.ID && samePath(other.Cwd, ws.Cwd) {
-				return
-			}
-		}
+	if d.worktreeUsedByOtherWorkspace(ws) {
+		return
 	}
 	l := &d.lifecycle
 	l.mu.Lock()
@@ -547,6 +543,20 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, cur)
 		}
 	}()
+}
+
+// worktreeUsedByOtherWorkspace reports whether another active workspace still uses ws's directory, in which case archiving ws keeps the worktree on disk.
+func (d *Daemon) worktreeUsedByOtherWorkspace(ws protocol.Workspace) bool {
+	active, err := d.store.ListWorkspaces(false)
+	if err != nil {
+		return false
+	}
+	for _, other := range active {
+		if other.ID != ws.ID && samePath(other.Cwd, ws.Cwd) {
+			return true
+		}
+	}
+	return false
 }
 
 // runWorktreeTeardown runs worktree.teardown under one deadline (teardownTimeoutMs, default 1 minute). It returns false when teardown failed or timed out, which keeps the worktree on disk as in Paseo. Repository commands that were never allowed are skipped.

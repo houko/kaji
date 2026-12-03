@@ -11,14 +11,14 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// shareWorktreeDirectories links the main checkout's shared directories into a new worktree: the repository's worktree.sharedDirectories plus the project's SharedPaths.
+// shareWorktreeDirectories links the main checkout's shared directories into a new worktree: the repository's worktree.sharedDirectories plus the project's SharedPaths. The repository list is read from the main checkout, like .worktreeinclude, never from the new worktree: shared directories need no command approval, so a branch checked out from an untrusted fork must not choose which of the main checkout's directories it gets write access to.
 func (d *Daemon) shareWorktreeDirectories(ctx context.Context, repoRoot, wtDir string) []protocol.WorktreeSharedDirectory {
 	main, ok := d.git.MainRepoRoot(ctx, wtDir)
 	if !ok {
 		return nil
 	}
 	var entries []string
-	if cfg, err := worktree.Load(wtDir); err == nil {
+	if cfg, err := worktree.Load(main); err == nil {
 		entries = append(entries, cfg.SharedDirectories...)
 	}
 	if proj, ok := d.projectForCheckout(repoRoot, main); ok {
@@ -48,12 +48,15 @@ func (d *Daemon) projectForCheckout(paths ...string) (protocol.Project, bool) {
 	return protocol.Project{}, false
 }
 
-// workspaceLocalFilesAtRisk checks a worktree workspace for gitignored files that removing its directory would lose. Other kinds, and worktrees already gone from disk, have nothing at risk.
+// workspaceLocalFilesAtRisk checks a worktree workspace for gitignored files that removing its directory would lose. Other kinds, worktrees already gone from disk, and worktrees another active workspace still uses (startWorktreeRemoval keeps those) have nothing at risk.
 func (d *Daemon) workspaceLocalFilesAtRisk(ctx context.Context, ws protocol.Workspace) protocol.AtRiskLocalFiles {
 	if ws.Kind != protocol.WorkspaceKindWorktree {
 		return protocol.AtRiskLocalFiles{}
 	}
 	if _, err := os.Stat(ws.Cwd); err != nil {
+		return protocol.AtRiskLocalFiles{}
+	}
+	if d.worktreeUsedByOtherWorkspace(ws) {
 		return protocol.AtRiskLocalFiles{}
 	}
 	main, ok := d.git.MainRepoRoot(ctx, ws.Cwd)
