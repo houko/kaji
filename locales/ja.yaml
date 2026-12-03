@@ -2476,6 +2476,8 @@ schedulesDeferredUserActive:
   message: "エージェントが会話中、{time} に再試行"
 schedulesDeferredUsageLimit:
   message: "使用量の上限、{time} に再試行"
+schedulesDeferredDaemonRestart:
+  message: "デーモンが更新のため再起動中、{time} に再試行"
 scriptsHealthPending:
   message: "起動中"
 scriptsHealthHealthy:
@@ -2536,6 +2538,62 @@ daemonKeepAwakeActive:
   message: "スリープを防止しています"
 daemonKeepAwakeFailed:
   message: "スリープを防止できません: {reason}"
+daemonRunningWork:
+  message: "実行中の作業"
+daemonRunningWorkDetail:
+  message: "更新によるデーモンの再起動は、この作業が終わるまで待ちます。ターミナルは再起動後も開いたままです。"
+daemonBusyIdle:
+  message: "アイドル"
+daemonBusyTurns:
+  message: "実行中のエージェント {count} 個"
+daemonBusySchedules:
+  message: "スケジュール実行 {count} 件"
+daemonBusyWorkflows:
+  message: "ワークフロー実行 {count} 件"
+daemonBusyMoves:
+  message: "エージェントの移動 {count} 件"
+daemonBusySeparator:
+  message: "、"
+daemonBusyScheduleItem:
+  message: "{title}（スケジュール）"
+daemonBusyWorkflowItem:
+  message: "{title}（ワークフロー）"
+daemonBusyMoveItem:
+  message: "{title}（移動）"
+daemonUpdateRestartsPerDay:
+  message: "1 日の更新再起動回数"
+daemonUpdateRestartsPerDayDetail:
+  message: "1 日にこの回数を超えるデーモンの再起動は翌日まで待ちます。"
+daemonUpdateReady:
+  message: "デーモンの更新の準備ができました（v{from} → v{to}）"
+daemonUpdateWaiting:
+  message: "{work} の完了を待っています"
+daemonUpdateIdle:
+  message: "デーモンがアイドルになり次第再起動します"
+daemonUpdateCapped:
+  message: "1 日の再起動上限に達しました · {time} 以降に再起動します"
+daemonUpdateIncompatible:
+  message: "このアプリを完全に使うにはデーモンの再起動が必要です"
+daemonUpdatePreparing:
+  message: "実行中の作業の完了を待っています…"
+daemonUpdateReplacing:
+  message: "デーモンを再起動しています…"
+daemonUpdateFailed:
+  message: "デーモンの v{to} への更新に失敗しました"
+daemonUpdateFailedEarlier:
+  message: "前回は起動しませんでした。「今すぐ再起動」で再試行します"
+daemonUpdateRolledBack:
+  message: "更新に失敗したため v{version} に戻しました"
+daemonUpdateLog:
+  message: "ログ: {path}"
+daemonUpdateRestartNow:
+  message: "今すぐ再起動"
+daemonUpdateDismiss:
+  message: "閉じる"
+daemonUpdateConfirmTitle:
+  message: "今すぐデーモンを再起動しますか？"
+daemonUpdateConfirmStops:
+  message: "今すぐ再起動すると次の作業が止まります:"
 quitGuardAgentsRunning:
   message: "{count} 個のエージェントが実行中"
 quitGuardPressAgain:

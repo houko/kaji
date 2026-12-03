@@ -2,8 +2,6 @@ package screens
 
 import (
 	"fmt"
-	"os"
-	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -11,10 +9,11 @@ import (
 	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/yldm/kaji/internal/localdaemon"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/locales"
 )
 
-// settingsDaemonSection shows the connected daemon and Paseo's desktop daemon controls: status, restart, stop/start, keep-running-after-quit, built-in daemon management, the quit guard, keep-awake, logs and diagnostics.
+// settingsDaemonSection shows the connected daemon and Paseo's desktop daemon controls: status, restart, stop/start, keep-running-after-quit, built-in daemon management, the quit guard, keep-awake, the work that holds an update restart and the daily restart cap, logs and diagnostics.
 func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 	lc := app.Lifecycle
 	cx.Effect(func() {
@@ -170,6 +169,7 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 			quitGuardRow(cx, app),
 			keepAwakeRow(cx, app),
 		)
+		rows = append(rows, daemonUpdateRows(cx, app)...)
 	}
 	rows = append(rows,
 		ui.FormRow{
@@ -297,10 +297,4 @@ func updateModeRow(cx *core.Scope) core.Node {
 }
 
 // tildePath shortens a path under the home directory to ~/..., keeping the account name off the settings screen.
-func tildePath(p string) string {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" || !strings.HasPrefix(p, home+string(os.PathSeparator)) {
-		return p
-	}
-	return "~" + p[len(home):]
-}
+func tildePath(p string) string { return shellkit.TildePath(p) }

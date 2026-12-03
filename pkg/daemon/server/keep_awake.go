@@ -41,6 +41,7 @@ func (d *Daemon) wireKeepAwake() {
 	}
 	d.schedules.SetRunActivity(func(runID string, active bool) {
 		d.awake.Set(awakeLeaseScheduleRun+runID, active)
+		d.busyChanged()
 	})
 	d.awake.SetMode(d.cfgMgr.Config().KeepAwakeMode())
 }

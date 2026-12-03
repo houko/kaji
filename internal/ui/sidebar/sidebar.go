@@ -255,6 +255,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			},
 
 			hostPressureNotice(cx, app),
+			daemonUpdateNotice(cx, app),
 
 			// Bottom navigation items
 			core.View{

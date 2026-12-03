@@ -2493,6 +2493,8 @@ schedulesDeferredUserActive:
   message: "Agent in a conversation, retry {time}"
 schedulesDeferredUsageLimit:
   message: "Usage limit reached, retry {time}"
+schedulesDeferredDaemonRestart:
+  message: "Daemon restarting for an update, retry {time}"
 scriptsHealthPending:
   message: "Starting"
 scriptsHealthHealthy:
@@ -2553,6 +2555,62 @@ daemonKeepAwakeActive:
   message: "Keeping the computer awake"
 daemonKeepAwakeFailed:
   message: "Could not keep awake: {reason}"
+daemonRunningWork:
+  message: "Running work"
+daemonRunningWorkDetail:
+  message: "An update restarts the daemon only after this work ends. Terminals stay open across the restart."
+daemonBusyIdle:
+  message: "Idle"
+daemonBusyTurns:
+  message: "{count, plural, one {# running agent} other {# running agents}}"
+daemonBusySchedules:
+  message: "{count, plural, one {# schedule run} other {# schedule runs}}"
+daemonBusyWorkflows:
+  message: "{count, plural, one {# workflow run} other {# workflow runs}}"
+daemonBusyMoves:
+  message: "{count, plural, one {# agent move} other {# agent moves}}"
+daemonBusySeparator:
+  message: ", "
+daemonBusyScheduleItem:
+  message: "{title} (schedule)"
+daemonBusyWorkflowItem:
+  message: "{title} (workflow)"
+daemonBusyMoveItem:
+  message: "{title} (move)"
+daemonUpdateRestartsPerDay:
+  message: "Update restarts per day"
+daemonUpdateRestartsPerDayDetail:
+  message: "Updates past this many daemon restarts in a day wait until the next day."
+daemonUpdateReady:
+  message: "Daemon update ready (v{from} → v{to})"
+daemonUpdateWaiting:
+  message: "Waiting for {work}"
+daemonUpdateIdle:
+  message: "Restarts as soon as the daemon is idle"
+daemonUpdateCapped:
+  message: "Daily restart limit reached · restarts after {time}"
+daemonUpdateIncompatible:
+  message: "This app needs the daemon restart to work fully"
+daemonUpdatePreparing:
+  message: "Letting running work finish…"
+daemonUpdateReplacing:
+  message: "Restarting the daemon…"
+daemonUpdateFailed:
+  message: "Daemon update to v{to} failed"
+daemonUpdateFailedEarlier:
+  message: "It did not start last time; Restart now tries again"
+daemonUpdateRolledBack:
+  message: "Update failed, rolled back to v{version}"
+daemonUpdateLog:
+  message: "Log: {path}"
+daemonUpdateRestartNow:
+  message: "Restart now"
+daemonUpdateDismiss:
+  message: "Dismiss"
+daemonUpdateConfirmTitle:
+  message: "Restart the daemon now?"
+daemonUpdateConfirmStops:
+  message: "Restarting now stops this work:"
 quitGuardAgentsRunning:
   message: "{count, plural, one {# agent running} other {# agents running}}"
 quitGuardPressAgain:

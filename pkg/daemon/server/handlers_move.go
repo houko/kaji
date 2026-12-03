@@ -201,6 +201,9 @@ func (d *Daemon) startAgentMove(req protocol.AgentMoveRequest) (protocol.AgentMo
 	if mode != protocol.AgentMoveModeMove && mode != protocol.AgentMoveModeCopy {
 		return protocol.AgentMoveSnapshot{}, fmt.Errorf("unknown move mode %q (want move or copy)", mode)
 	}
+	if d.restartHeld() {
+		return protocol.AgentMoveSnapshot{}, errRestartHold
+	}
 	ag, blocker, err := d.agents.MoveBlocker(req.AgentID)
 	if err != nil {
 		return protocol.AgentMoveSnapshot{}, err
@@ -280,6 +283,7 @@ func (d *Daemon) publishAgentMove(snap protocol.AgentMoveSnapshot, persist bool)
 		}
 	}
 	d.broadcastSessionEvent(protocol.MsgAgentMoveProgress, snap)
+	d.busyChanged()
 }
 
 func (d *Daemon) runAgentMove(ctx context.Context, job *moveJob, ag protocol.AgentSnapshot, addProject bool) {

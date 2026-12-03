@@ -80,6 +80,7 @@ func newDaemonLifecycleCmds() []*cobra.Command {
 		newDaemonDiagnosticsCmd(),
 		newDaemonConfigCmd(),
 		newDaemonAwakeCmd(),
+		newDaemonBusyCmd(),
 		newDaemonServiceCmd(),
 	}
 }

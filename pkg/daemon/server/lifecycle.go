@@ -47,7 +47,7 @@ const (
 	lifecycleFlushDelay = 150 * time.Millisecond
 )
 
-// handleLifecycleSessionRPC serves restart, shutdown, diagnostics, log-tail and keep-awake RPCs.
+// handleLifecycleSessionRPC serves restart, shutdown, diagnostics, log-tail, busy, prepare-restart and keep-awake RPCs.
 func (d *Daemon) handleLifecycleSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgRestartServerReq:
@@ -89,6 +89,9 @@ func (d *Daemon) handleLifecycleSessionRPC(ctx context.Context, client *wsClient
 		path := d.cfgMgr.LogPath()
 		lines, err := config.TailFile(path, n, logTailMaxBytes)
 		d.sendSessionReply(client, protocol.MsgDaemonLogsResp, sm.RequestID, protocol.DaemonLogsResponse{Path: path, Lines: redactLines(lines)}, err)
+		return true
+	}
+	if d.handleUpdateGateRPC(client, sm) {
 		return true
 	}
 	return d.handleKeepAwakeRPC(client, sm)
