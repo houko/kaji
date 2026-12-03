@@ -194,6 +194,7 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 								Style:     core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4},
 								StyleFunc: func() core.Style { return core.Style{Background: statusColor()} },
 							},
+							theme.ProviderMark{Provider: u.Provider, Extends: app.ProviderExtends(u.Provider), Size: 16},
 							ui.Textf(func() string { return item().Label }, 14, ui.Semibold, colors.Text),
 							core.Show{
 								When: func() bool { return item().Plan != "" },

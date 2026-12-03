@@ -1573,7 +1573,12 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 				CornerRadius: 6,
 			},
 			Children: []core.Node{
-				ui.Icon(icon, 13, colors.Muted),
+				// SVGFunc keeps the provider chip's brand mark in step with the selected provider.
+				core.Icon{
+					SVGFunc:   icon,
+					Style:     core.Style{Width: core.Pt(13), Height: core.Pt(13), FlexShrink: core.Shrink(0)},
+					StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+				},
 				core.Text{
 					ContentFunc: text,
 					MaxLines:    1,
