@@ -391,6 +391,12 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 		la.mu.Unlock()
 		return protocol.AgentSnapshot{}, errors.New("agent is closed")
 	}
+	if src != nil && src.Kind == protocol.AgentMessageKindGoal && !la.goalTurnReadyLocked() {
+		// The goal was paused or cleared, or other work started, after continueGoal checked; that work's end sends the goal turn instead.
+		snap := la.snap
+		la.mu.Unlock()
+		return snap, nil
+	}
 	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session.
 	if la.rewinding || la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing {
 		la.snap.QueuedMessages = append(la.snap.QueuedMessages, protocol.QueuedMessage{

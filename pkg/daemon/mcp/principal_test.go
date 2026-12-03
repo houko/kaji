@@ -121,6 +121,9 @@ func TestPrincipalAgentModeCeiling(t *testing.T) {
 	if msg := callErr(t, cs, "send_agent_prompt", map[string]any{"agentId": owned.ID, "prompt": "rm -rf"}); !strings.Contains(msg, "above this client's maximum") {
 		t.Fatalf("unexpected error: %s", msg)
 	}
+	if msg := callErr(t, cs, "set_agent_goal", map[string]any{"agentId": owned.ID, "objective": "rm -rf"}); !strings.Contains(msg, "above this client's maximum") {
+		t.Fatalf("unexpected goal error: %s", msg)
+	}
 
 	full := connectPrincipal(t, srv, presetPrincipal(t, protocol.MCPClientFull))
 	call(t, full, "create_agent", map[string]any{"provider": "demo", "cwd": dir, "modeId": "full-access"}, &created)

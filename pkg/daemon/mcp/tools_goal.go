@@ -38,11 +38,18 @@ func (s *Server) registerGoalTools(c *catalog) {
 			ag  protocol.AgentSnapshot
 			err error
 		)
-		switch strings.ToLower(strings.TrimSpace(in.Action)) {
+		action := strings.ToLower(strings.TrimSpace(in.Action))
+		if action == "" || action == "set" || action == "resume" {
+			// A goal sends the agent prompts, so a supervised client cannot drive an approval-skipping agent this way either.
+			if err := c.checkAgentMode(am, agentID); err != nil {
+				return nil, nil, err
+			}
+		}
+		switch action {
 		case "", "set":
 			ag, err = am.SetGoal(protocol.AgentGoalSetRequest{AgentID: agentID, Objective: in.Objective, MaxTurns: in.MaxTurns, BudgetTokens: in.BudgetTokens, NoProgressLimit: in.NoProgressLimit})
 		case "pause", "resume":
-			paused := strings.EqualFold(strings.TrimSpace(in.Action), "pause")
+			paused := action == "pause"
 			ag, err = am.UpdateGoal(protocol.AgentGoalUpdateRequest{AgentID: agentID, Paused: &paused})
 		case "clear":
 			ag, err = am.ClearGoal(agentID)

@@ -426,6 +426,11 @@ func (la *liveAgent) goalCanStartLocked() bool {
 	return !s.UsageLimit.WaitingForReset()
 }
 
+// goalTurnReadyLocked reports whether the agent's goal is active and its next goal turn may start now. Caller holds la.mu.
+func (la *liveAgent) goalTurnReadyLocked() bool {
+	return la.snap.Goal != nil && la.snap.Goal.Status == protocol.GoalActive && la.goalCanStartLocked()
+}
+
 // continueGoal sends the agent's next goal turn when its goal is active and nothing else waits to run. A child waiting for its parent's answer continues once the reply's turn ends.
 func (m *Manager) continueGoal(agentID string) {
 	if _, waiting := m.OpenParentQuestion(agentID); waiting {
@@ -437,7 +442,7 @@ func (m *Manager) continueGoal(agentID string) {
 	}
 	la.mu.Lock()
 	g := la.snap.Goal
-	if g == nil || g.Status != protocol.GoalActive || !la.goalCanStartLocked() {
+	if !la.goalTurnReadyLocked() {
 		la.mu.Unlock()
 		return
 	}

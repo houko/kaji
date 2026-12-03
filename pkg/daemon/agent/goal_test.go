@@ -428,3 +428,40 @@ func TestGoalPausesAfterRestart(t *testing.T) {
 		t.Fatalf("goal after restart = %+v", got.Goal)
 	}
 }
+
+func TestStaleGoalTurnIsDropped(t *testing.T) {
+	p := &goalProvider{Provider: providers.NewMockProvider(), gate: make(chan struct{})}
+	mgr, _, ag := newGoalManager(t, p)
+	src := &protocol.AgentMessageSource{Kind: protocol.AgentMessageKindGoal, AgentID: ag.ID}
+	// A goal turn sent after the goal was cleared, as continueGoal can race with a clear, does not run.
+	if _, err := mgr.sendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "[Goal] Turn 1"}, src); err != nil {
+		t.Fatal(err)
+	}
+	if snap, _ := mgr.Get(ag.ID); snap.Status == protocol.AgentStatusRunning || len(p.received()) != 0 {
+		t.Fatalf("a goal turn without an active goal must not run: %s, %d prompts", snap.Status, len(p.received()))
+	}
+
+	// A goal turn sent while the user's turn runs is not queued behind it; the goal continues when that turn ends.
+	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "user work"}); err != nil {
+		t.Fatal(err)
+	}
+	waitAgent(t, mgr, ag.ID, func(s protocol.AgentSnapshot) bool { return s.Status == protocol.AgentStatusRunning })
+	if _, err := mgr.SetGoal(protocol.AgentGoalSetRequest{AgentID: ag.ID, Objective: "Ship the release", MaxTurns: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.sendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "[Goal] Turn 1"}, src); err != nil {
+		t.Fatal(err)
+	}
+	if snap, _ := mgr.Get(ag.ID); len(snap.QueuedMessages) != 0 {
+		t.Fatalf("a goal turn must not queue behind other work: %+v", snap.QueuedMessages)
+	}
+	p.release()
+	waitAgent(t, mgr, ag.ID, func(s protocol.AgentSnapshot) bool {
+		return s.Status == protocol.AgentStatusRunning && s.Goal != nil && s.Goal.Turns == 1
+	})
+	p.release()
+	snap := waitAgent(t, mgr, ag.ID, settled(protocol.GoalBudgetLimited))
+	if got := goalPrompts(p.received()); got != 1 || snap.Goal.Turns != 1 {
+		t.Fatalf("exactly one goal turn should run: %d prompts, %+v", got, snap.Goal)
+	}
+}
