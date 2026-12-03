@@ -10,11 +10,17 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// treeIndent is how far each nesting level moves a workspace row right; it matches the disclosure button, so nested rows line up under their parent's content.
+// treeIndent is how far each nesting level moves a workspace row right; it is also the width of the disclosure slot every row of a section with nested workspaces keeps, so rows of one level line up whether or not they hold nested workspaces.
 const treeIndent = 16
 
-// treeRow indents a workspace row by its nesting depth and puts a disclosure before it when nested workspaces hang under it (Orca parent workspaces). nest reports the row's depth and its number of nested workspaces.
-func treeRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, nest func() (int, int), row core.Node) core.Node {
+// treeSlot is a workspace row's place in its section's tree: its nesting depth, its number of nested workspaces, and whether the section nests any workspace at all.
+type treeSlot struct {
+	Depth, Children int
+	Nested          bool
+}
+
+// treeRow indents a workspace row by its nesting depth and puts a disclosure before it when nested workspaces hang under it (Orca parent workspaces).
+func treeRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, slot func() treeSlot, row core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	collapsed := func() bool { return sh.SectionCollapsed(state.WorkspaceTreeKey(item().ID)) }
@@ -30,12 +36,16 @@ func treeRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 			core.View{
 				Style: core.Style{FlexShrink: core.NoShrink},
 				StyleFunc: func() core.Style {
-					depth, _ := nest()
-					return core.Style{Width: core.Pt(core.Points(depth * treeIndent))}
+					sl := slot()
+					indent := sl.Depth * treeIndent
+					if sl.Nested && sl.Children == 0 {
+						indent += treeIndent
+					}
+					return core.Style{Width: core.Pt(core.Points(indent))}
 				},
 			},
 			core.Show{
-				When: func() bool { _, n := nest(); return n > 0 },
+				When: func() bool { return slot().Children > 0 },
 				Then: func(cx *core.Scope) core.Node {
 					return base.Button{
 						TestID:    "ws-tree-toggle-" + item().ID,

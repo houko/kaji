@@ -330,8 +330,8 @@ func labelChip(cx *core.Scope, app *state.AppState, id, label, colorName string)
 	}
 }
 
-// workspaceRow renders one workspace. inboxSection is the row's inbox section in inbox mode, nil in the workspace list; nest reports the row's depth and number of nested workspaces in a section that shows the workspace tree, nil in flat sections.
-func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, order func() []string, onDismiss func(), inboxSection func() string, nest func() (int, int)) core.Node {
+// workspaceRow renders one workspace. inboxSection is the row's inbox section in inbox mode, nil in the workspace list; nest reports the row's place in the workspace tree of a section that shows it, nil in flat sections.
+func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, order func() []string, onDismiss func(), inboxSection func() string, nest func() treeSlot) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	isSelected := func() bool {
@@ -904,11 +904,11 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 	nested := item().Depth != nil
 	var list core.Node = core.Each(rows, func(w protocol.Workspace) string { return w.ID },
 		func(cx *core.Scope, w func() protocol.Workspace, _ func() int) core.Node {
-			var nest func() (int, int)
+			var nest func() treeSlot
 			if nested {
-				nest = func() (int, int) {
+				nest = func() treeSlot {
 					sec, id := item(), w().ID
-					return sec.Depth[id], sec.Children[id]
+					return treeSlot{Depth: sec.Depth[id], Children: sec.Children[id], Nested: len(sec.Children) > 0}
 				}
 			}
 			return workspaceRow(cx, app, w, order, onDismiss, inboxSection, nest)

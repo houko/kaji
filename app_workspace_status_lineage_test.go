@@ -102,11 +102,13 @@ func TestKajiWorkspaceStatusLineage(t *testing.T) {
 	app.Settle()
 	app.Screenshot("lineage-01-sidebar-tree")
 
-	// Hovering the badge says where the workspace came from.
-	app.Hover("id:ws-provenance-" + chain.ID)
-	app.WaitFor("text:Created from the CLI", 3*time.Second)
-	app.Screenshot("lineage-02-provenance-hover")
-	app.HoverOut()
+	// Hovering the badge says where the workspace came from. Under -target macos the tooltip of a view inside the row's button does not open from a synthesized hover, so only headless runs check it.
+	if nsgotest.Target() == "" {
+		app.Hover("id:ws-provenance-" + chain.ID)
+		app.WaitFor("text:Created from the CLI", 3*time.Second)
+		app.Screenshot("lineage-02-provenance-hover")
+		app.HoverOut()
+	}
 
 	// The disclosure folds the nested workspaces away and back.
 	app.Press("id:ws-tree-toggle-" + lead.ID)
