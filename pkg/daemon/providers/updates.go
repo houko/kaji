@@ -67,15 +67,15 @@ func checkByLatestRelease(lookup func(ctx context.Context, bin string, launch La
 	}
 }
 
-var releasePattern = regexp.MustCompile(`\b\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?`)
+var releasePattern = regexp.MustCompile(`\bv?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)`)
 
 // parseReleaseVersion extracts the first major.minor.patch version from CLI output or a release tag and returns it as a canonical semver string with a leading "v", or "" when there is none.
 func parseReleaseVersion(s string) string {
-	v := "v" + releasePattern.FindString(s)
-	if !semver.IsValid(v) {
+	m := releasePattern.FindStringSubmatch(s)
+	if m == nil || !semver.IsValid("v"+m[1]) {
 		return ""
 	}
-	return v
+	return "v" + m[1]
 }
 
 // compareWithLatestRelease compares major.minor.patch releases with semver precedence, so a prerelease sorts before its release and prereleases order by their dot-separated identifiers.
