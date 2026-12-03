@@ -299,9 +299,14 @@ func (s *AppState) SaveProviderConf(id string, edit func(*protocol.ProviderUserC
 	s.saveDaemonConfig(cfg)
 }
 
-// ParseCustomACPCommand splits a custom ACP agent command line into the executable and its arguments with POSIX shell rules, so quoted paths such as `"/Applications/My Agent/agent" --acp` stay one word. Variables and `~` expand against this app's environment.
+// ParseCustomACPCommand splits a custom ACP agent command line into the executable and its arguments with POSIX shell rules, so quoted paths such as `"/Applications/My Agent/agent" --acp` stay one word. The command runs on the connected daemon's host, which may not be this machine, so nothing expands against this app's environment: `~` and `$HOME` become a leading `~` that the daemon resolves to its own home, and any other variable stays as written.
 func ParseCustomACPCommand(line string) (command string, args []string, err error) {
-	fields, err := shell.Fields(line, nil)
+	fields, err := shell.Fields(line, func(name string) string {
+		if name == "HOME" {
+			return "~"
+		}
+		return "$" + name
+	})
 	if err != nil {
 		return "", nil, err
 	}

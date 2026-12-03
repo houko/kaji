@@ -15,6 +15,8 @@ func TestParseCustomACPCommandQuotedPaths(t *testing.T) {
 		{`"/Applications/My Agent/agent" --acp`, "/Applications/My Agent/agent", []string{"--acp"}},
 		{`/opt/agent --prompt 'it is "fine"' --name=it\'s`, "/opt/agent", []string{"--prompt", `it is "fine"`, "--name=it's"}},
 		{`/opt/My\ Agent/bin`, "/opt/My Agent/bin", []string{}},
+		// The daemon may run on another host, so the home directory and variables are left for it rather than expanded here.
+		{`~/bin/agent --root "$HOME/src" --token $AGENT_TOKEN`, "~/bin/agent", []string{"--root", "~/src", "--token", "$AGENT_TOKEN"}},
 	}
 	for _, c := range cases {
 		command, args, err := ParseCustomACPCommand(c.line)
