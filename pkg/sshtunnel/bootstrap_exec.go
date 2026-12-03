@@ -107,8 +107,7 @@ func Bootstrap(ctx context.Context, opts BootstrapOptions, onEvent func(Bootstra
 		return probe, err
 	}
 	if plan.UpToDate {
-		onEvent(BootstrapEvent{Kind: "ready", Message: opts.Version})
-		return probe, nil
+		return probe, finishBootstrap(ctx, t, opts.Version, onEvent)
 	}
 	args, err := t.sshArgs(installCommand(installArgs(plan, opts, t.DaemonPort)))
 	if err != nil {
@@ -136,7 +135,9 @@ func Bootstrap(ctx context.Context, opts BootstrapOptions, onEvent func(Bootstra
 				e := ev
 				final = &e
 			}
-			onEvent(ev)
+			if ev.Kind != "ready" {
+				onEvent(ev)
+			}
 		}
 		_, _ = io.Copy(io.Discard, pr)
 	}()
@@ -145,11 +146,48 @@ func Bootstrap(ctx context.Context, opts BootstrapOptions, onEvent func(Bootstra
 	<-done
 	switch {
 	case final != nil && final.Kind == "ready":
-		return probe, nil
+		return probe, finishBootstrap(ctx, t, final.Message, onEvent)
 	case final != nil:
 		return probe, &BootstrapError{Code: final.Code, Detail: final.Message}
 	case ctx.Err() != nil:
 		return probe, ctx.Err()
 	}
 	return probe, sshError(stderr, runErr)
+}
+
+// finishBootstrap checks that the daemon is reachable the way the app connects, through `ssh -W`, before reporting READY: sshd may forbid TCP forwarding even though commands run (Orca ssh-host-server-setup-failure.ts).
+func finishBootstrap(ctx context.Context, t Target, version string, onEvent func(BootstrapEvent)) error {
+	onEvent(BootstrapEvent{Kind: "progress", Message: fmt.Sprintf("Checking the tunnel to 127.0.0.1:%d", t.DaemonPort)})
+	if err := checkTunnel(ctx, t); err != nil {
+		return err
+	}
+	onEvent(BootstrapEvent{Kind: "ready", Message: version})
+	return nil
+}
+
+// checkTunnel sends one HTTP request for /health through `ssh -W`; any HTTP response proves the path works.
+func checkTunnel(ctx context.Context, t Target) error {
+	conn, err := DialContext(ctx, t)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	if _, err := io.WriteString(conn, "GET /health HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"); err != nil {
+		return &BootstrapError{Code: ErrSSHFailed, Detail: err.Error()}
+	}
+	line, err := bufio.NewReader(conn).ReadString('\n')
+	if strings.HasPrefix(line, "HTTP/") {
+		return nil
+	}
+	var be *BootstrapError
+	if errors.As(err, &be) {
+		return be
+	}
+	detail := strings.TrimSpace(line)
+	if err != nil {
+		detail = err.Error()
+	}
+	return &BootstrapError{Code: ErrDaemonNotRunning, Detail: detail}
 }
