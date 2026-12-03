@@ -171,9 +171,9 @@ func (g GitState) Diverged() bool { return g.Ahead > 0 && g.Behind > 0 }
 type PRState struct {
 	Number int
 	// State is "open", "merged" or "closed"; empty without a change request.
-	State        string
-	Draft        bool
-	NotMergeable bool
+	State                                     string
+	Draft                                     bool
+	NotMergeable                              bool
 	ChecksPassed, ChecksFailed, ChecksPending int
 }
 

@@ -230,16 +230,16 @@ type AppState struct {
 	Ship *ShipState
 
 	// Workspace Explorer / Editor / Diff / Git / Browser / Scripts / Terminals
-	WorkspaceFiles    *core.Signal[[]protocol.FileEntry]
-	OpenFiles         *core.Signal[[]OpenFileTab]
-	OpenFilePath      *core.Signal[string]
-	OpenFileLang      *core.Signal[string]
-	OpenFileContent   *core.Signal[string]
-	OpenFileOriginal  *core.Signal[string]
-	FileViewerPrefs   *core.Persisted[map[string]string] // file extension -> FileViewerPreview | FileViewerSource
+	WorkspaceFiles   *core.Signal[[]protocol.FileEntry]
+	OpenFiles        *core.Signal[[]OpenFileTab]
+	OpenFilePath     *core.Signal[string]
+	OpenFileLang     *core.Signal[string]
+	OpenFileContent  *core.Signal[string]
+	OpenFileOriginal *core.Signal[string]
+	FileViewerPrefs  *core.Persisted[map[string]string] // file extension -> FileViewerPreview | FileViewerSource
 	// MergeMethod is the change request merge method Ship's Merge last used: protocol.MergeMethodSquash, MergeMethodMerge or MergeMethodRebase.
-	MergeMethod *core.Persisted[string]
-	RevealFilePath    *core.Signal[string]               // explorer reveal request, cleared once handled
+	MergeMethod       *core.Persisted[string]
+	RevealFilePath    *core.Signal[string] // explorer reveal request, cleared once handled
 	CheckoutStatus    *core.Signal[*protocol.CheckoutStatus]
 	DiffMode          *core.Signal[protocol.CheckoutDiffMode]
 	DiffUnified       *core.Signal[bool]

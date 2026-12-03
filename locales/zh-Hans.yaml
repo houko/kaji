@@ -2188,6 +2188,12 @@ shipArchive:
   message: 归档
 shipMergeMethod:
   message: 合并方式
+shipMethodSquash:
+  message: 压缩合并
+shipMethodMerge:
+  message: 合并提交
+shipMethodRebase:
+  message: 变基合并
 shipStash:
   message: Stash
 shipForcePush:

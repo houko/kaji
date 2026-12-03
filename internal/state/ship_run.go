@@ -67,9 +67,10 @@ type ShipState struct {
 	runs *core.Signal[map[string]ShipRun]
 	// reviewed maps an agent to the latest turn of it the Review pane has shown.
 	reviewed *core.Signal[map[string]string]
-	// CommitOpen shows the Commit… dialog; PRFormOpen the change request form of the PR pane.
+	// CommitOpen shows the Commit… dialog; PRFormOpen and RenameOpen the change request form and the branch rename form of the PR pane.
 	CommitOpen *core.Signal[bool]
 	PRFormOpen *core.Signal[bool]
+	RenameOpen *core.Signal[bool]
 	seq        int
 }
 
@@ -80,6 +81,7 @@ func newShipState(cx *core.Scope, s *AppState) *ShipState {
 		reviewed:   core.NewSignalFunc(cx, map[string]string{}, nil),
 		CommitOpen: core.NewSignal(cx, false),
 		PRFormOpen: core.NewSignal(cx, false),
+		RenameOpen: core.NewSignal(cx, false),
 	}
 	// Showing the Review pane reviews the selected agent's latest turn.
 	cx.Effect(func() {
@@ -255,8 +257,8 @@ type CommitSelection struct {
 	Exclude []string
 }
 
-// CommitChanges stages sel and commits it; a blank message asks the daemon to generate one from the staged changes.
-func CommitChanges(ctx context.Context, cl *client.Client, cwd string, sel CommitSelection, message string) error {
+// StageSelection stages sel: Exclude leaves the index first, then every change or the listed paths enter it.
+func StageSelection(ctx context.Context, cl *client.Client, cwd string, sel CommitSelection) error {
 	if len(sel.Exclude) > 0 {
 		if err := cl.UnstageFiles(ctx, cwd, sel.Exclude); err != nil {
 			return err
@@ -264,13 +266,17 @@ func CommitChanges(ctx context.Context, cl *client.Client, cwd string, sel Commi
 	}
 	switch {
 	case sel.All:
-		if err := cl.StageFiles(ctx, cwd, nil); err != nil {
-			return err
-		}
+		return cl.StageFiles(ctx, cwd, nil)
 	case len(sel.Paths) > 0:
-		if err := cl.StageFiles(ctx, cwd, sel.Paths); err != nil {
-			return err
-		}
+		return cl.StageFiles(ctx, cwd, sel.Paths)
+	}
+	return nil
+}
+
+// CommitChanges stages sel and commits it; a blank message asks the daemon to generate one from the staged changes.
+func CommitChanges(ctx context.Context, cl *client.Client, cwd string, sel CommitSelection, message string) error {
+	if err := StageSelection(ctx, cl, cwd, sel); err != nil {
+		return err
 	}
 	return cl.Commit(ctx, cwd, message)
 }

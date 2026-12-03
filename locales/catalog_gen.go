@@ -1570,6 +1570,9 @@ const (
 	textShipMerge
 	textShipArchive
 	textShipMergeMethod
+	textShipMethodSquash
+	textShipMethodMerge
+	textShipMethodRebase
 	textShipStash
 	textShipForcePush
 	textShipMore
@@ -3181,6 +3184,9 @@ var keyOfText = [numTexts]string{
 	"shipMerge",
 	"shipArchive",
 	"shipMergeMethod",
+	"shipMethodSquash",
+	"shipMethodMerge",
+	"shipMethodRebase",
 	"shipStash",
 	"shipForcePush",
 	"shipMore",
@@ -4790,6 +4796,9 @@ var textsEn = i18n.NewTexts(""+
 	"Merge"+
 	"Archive"+
 	"Merge method"+
+	"Squash"+
+	"Merge commit"+
+	"Rebase"+
 	"Stash"+
 	"Force push"+
 	"More delivery actions"+
@@ -6396,6 +6405,9 @@ var textsEn = i18n.NewTexts(""+
 		5,
 		7,
 		12,
+		6,
+		12,
+		6,
 		5,
 		10,
 		21,
@@ -8005,6 +8017,9 @@ var textsJa = i18n.NewTexts(""+
 	"マージ"+
 	"アーカイブ"+
 	"マージ方法"+
+	"スカッシュ"+
+	"マージコミット"+
+	"リベース"+
 	"スタッシュ"+
 	"強制プッシュ"+
 	"その他の配信操作"+
@@ -9611,6 +9626,9 @@ var textsJa = i18n.NewTexts(""+
 		9,
 		15,
 		15,
+		15,
+		21,
+		12,
 		15,
 		18,
 		24,
@@ -11220,6 +11238,9 @@ var textsZhHans = i18n.NewTexts(""+
 	"合并"+
 	"归档"+
 	"合并方式"+
+	"压缩合并"+
+	"合并提交"+
+	"变基合并"+
 	"Stash"+
 	"强制推送"+
 	"更多交付操作"+
@@ -12825,6 +12846,9 @@ var textsZhHans = i18n.NewTexts(""+
 		31,
 		6,
 		6,
+		12,
+		12,
+		12,
 		12,
 		5,
 		12,
@@ -25147,6 +25171,27 @@ func ShipMergeMethod(cx *core.Scope) string { return For(cx).ShipMergeMethod() }
 
 // ShipMergeMethod is the package's ShipMergeMethod in the language of msgs.
 func (msgs Messages) ShipMergeMethod() string { return msgs.text(textShipMergeMethod) }
+
+// ShipMethodSquash says "Squash"
+// in the language the app shows under cx.
+func ShipMethodSquash(cx *core.Scope) string { return For(cx).ShipMethodSquash() }
+
+// ShipMethodSquash is the package's ShipMethodSquash in the language of msgs.
+func (msgs Messages) ShipMethodSquash() string { return msgs.text(textShipMethodSquash) }
+
+// ShipMethodMerge says "Merge commit"
+// in the language the app shows under cx.
+func ShipMethodMerge(cx *core.Scope) string { return For(cx).ShipMethodMerge() }
+
+// ShipMethodMerge is the package's ShipMethodMerge in the language of msgs.
+func (msgs Messages) ShipMethodMerge() string { return msgs.text(textShipMethodMerge) }
+
+// ShipMethodRebase says "Rebase"
+// in the language the app shows under cx.
+func ShipMethodRebase(cx *core.Scope) string { return For(cx).ShipMethodRebase() }
+
+// ShipMethodRebase is the package's ShipMethodRebase in the language of msgs.
+func (msgs Messages) ShipMethodRebase() string { return msgs.text(textShipMethodRebase) }
 
 // ShipStash says "Stash"
 // in the language the app shows under cx.

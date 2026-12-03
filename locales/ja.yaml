@@ -2188,6 +2188,12 @@ shipArchive:
   message: アーカイブ
 shipMergeMethod:
   message: マージ方法
+shipMethodSquash:
+  message: スカッシュ
+shipMethodMerge:
+  message: マージコミット
+shipMethodRebase:
+  message: リベース
 shipStash:
   message: スタッシュ
 shipForcePush:

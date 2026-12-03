@@ -2207,6 +2207,12 @@ shipArchive:
   message: Archive
 shipMergeMethod:
   message: Merge method
+shipMethodSquash:
+  message: Squash
+shipMethodMerge:
+  message: Merge commit
+shipMethodRebase:
+  message: Rebase
 shipStash:
   message: Stash
 shipForcePush:
