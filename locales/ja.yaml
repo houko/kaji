@@ -1160,6 +1160,62 @@ boardInReview:
   message: レビュー中
 boardDone:
   message: 完了
+boardAddCard:
+  message: カードを追加
+boardCardTitle:
+  message: タイトル
+boardCardPrompt:
+  message: プロンプト
+boardCardAttach:
+  message: ファイルを添付
+boardCardStart:
+  message: 開始
+boardCardOpenChat:
+  message: チャットを開く
+boardCardSendBack:
+  message: 差し戻す
+boardCardSendBackPlaceholder:
+  message: 何を直しますか？
+boardCardAccept:
+  message: 承認
+boardCardEdit:
+  message: 編集
+boardCardMore:
+  message: その他の操作
+boardCardNeedsYou:
+  message: 対応が必要
+boardCardRunning:
+  message: 実行中
+boardCardIdle:
+  message: 待機中
+boardCardStarting:
+  message: 開始中
+boardCardMoveLeft:
+  message: 左へ移動
+boardCardMoveRight:
+  message: 右へ移動
+boardProject:
+  message: プロジェクト
+boardSelect:
+  message: ボード
+boardNew:
+  message: 新しいボード
+boardAutoRun:
+  message: 自動実行
+boardConcurrency:
+  message: 同時に進めるカード数
+boardSettings:
+  message: ボード設定
+boardName:
+  message: 名前
+boardProvider:
+  message: プロバイダー
+boardModel:
+  message: モデル
+boardBaseBranch:
+  message: ベースブランチ
+boardArchiveOnAccept:
+  message: カードの承認時にワークスペースをアーカイブ
 sidebarActiveFirst:
   message: アクティブ優先
 sidebarHideAutomation:
@@ -1906,6 +1962,10 @@ composerAttachForge:
   message: Issue またはプルリクエストを添付
 composerForgeEmpty:
   message: オープンな Issue やプルリクエストはありません
+composerBoards:
+  message: このチャットでボードのカードを実行
+composerBoardsEmpty:
+  message: 未着手のカードはありません
 composerForgeLoading:
   message: Issue とプルリクエストを読み込み中…
 metadataGenerate:

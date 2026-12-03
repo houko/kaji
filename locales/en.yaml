@@ -1164,6 +1164,62 @@ boardInReview:
   message: In Review
 boardDone:
   message: Done
+boardAddCard:
+  message: Add card
+boardCardTitle:
+  message: Title
+boardCardPrompt:
+  message: Prompt
+boardCardAttach:
+  message: Attach files
+boardCardStart:
+  message: Start
+boardCardOpenChat:
+  message: Open chat
+boardCardSendBack:
+  message: Send back
+boardCardSendBackPlaceholder:
+  message: "What should change?"
+boardCardAccept:
+  message: Accept
+boardCardEdit:
+  message: Edit
+boardCardMore:
+  message: More actions
+boardCardNeedsYou:
+  message: Needs you
+boardCardRunning:
+  message: Running
+boardCardIdle:
+  message: Idle
+boardCardStarting:
+  message: Starting
+boardCardMoveLeft:
+  message: Move left
+boardCardMoveRight:
+  message: Move right
+boardProject:
+  message: Project
+boardSelect:
+  message: Board
+boardNew:
+  message: New board
+boardAutoRun:
+  message: Auto-run
+boardConcurrency:
+  message: Cards in progress at once
+boardSettings:
+  message: Board settings
+boardName:
+  message: Name
+boardProvider:
+  message: Provider
+boardModel:
+  message: Model
+boardBaseBranch:
+  message: Base branch
+boardArchiveOnAccept:
+  message: Archive the workspace when a card is accepted
 sidebarActiveFirst:
   message: Active-first sort
 sidebarHideAutomation:
@@ -1921,6 +1977,10 @@ composerAttachForge:
   message: Attach issue or pull request
 composerForgeEmpty:
   message: No open issues or pull requests
+composerBoards:
+  message: Run a board card in this chat
+composerBoardsEmpty:
+  message: No cards in To do
 composerForgeLoading:
   message: Loading issues and pull requests…
 metadataGenerate:

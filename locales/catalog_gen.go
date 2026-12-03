@@ -945,6 +945,34 @@ const (
 	textBoardInProgress
 	textBoardInReview
 	textBoardDone
+	textBoardAddCard
+	textBoardCardTitle
+	textBoardCardPrompt
+	textBoardCardAttach
+	textBoardCardStart
+	textBoardCardOpenChat
+	textBoardCardSendBack
+	textBoardCardSendBackPlaceholder
+	textBoardCardAccept
+	textBoardCardEdit
+	textBoardCardMore
+	textBoardCardNeedsYou
+	textBoardCardRunning
+	textBoardCardIdle
+	textBoardCardStarting
+	textBoardCardMoveLeft
+	textBoardCardMoveRight
+	textBoardProject
+	textBoardSelect
+	textBoardNew
+	textBoardAutoRun
+	textBoardConcurrency
+	textBoardSettings
+	textBoardName
+	textBoardProvider
+	textBoardModel
+	textBoardBaseBranch
+	textBoardArchiveOnAccept
 	textSidebarActiveFirst
 	textSidebarHideAutomation
 	textSidebarHideCLI
@@ -1288,6 +1316,8 @@ const (
 	textGitMergeMR
 	textComposerAttachForge
 	textComposerForgeEmpty
+	textComposerBoards
+	textComposerBoardsEmpty
 	textComposerForgeLoading
 	textMetadataGenerate
 	textMetadataGenerating
@@ -2255,6 +2285,34 @@ var keyOfText = [numTexts]string{
 	"boardInProgress",
 	"boardInReview",
 	"boardDone",
+	"boardAddCard",
+	"boardCardTitle",
+	"boardCardPrompt",
+	"boardCardAttach",
+	"boardCardStart",
+	"boardCardOpenChat",
+	"boardCardSendBack",
+	"boardCardSendBackPlaceholder",
+	"boardCardAccept",
+	"boardCardEdit",
+	"boardCardMore",
+	"boardCardNeedsYou",
+	"boardCardRunning",
+	"boardCardIdle",
+	"boardCardStarting",
+	"boardCardMoveLeft",
+	"boardCardMoveRight",
+	"boardProject",
+	"boardSelect",
+	"boardNew",
+	"boardAutoRun",
+	"boardConcurrency",
+	"boardSettings",
+	"boardName",
+	"boardProvider",
+	"boardModel",
+	"boardBaseBranch",
+	"boardArchiveOnAccept",
 	"sidebarActiveFirst",
 	"sidebarHideAutomation",
 	"sidebarHideCLI",
@@ -2598,6 +2656,8 @@ var keyOfText = [numTexts]string{
 	"gitMergeMR",
 	"composerAttachForge",
 	"composerForgeEmpty",
+	"composerBoards",
+	"composerBoardsEmpty",
 	"composerForgeLoading",
 	"metadataGenerate",
 	"metadataGenerating",
@@ -3563,6 +3623,34 @@ var textsEn = i18n.NewTexts(""+
 	"In Progress"+
 	"In Review"+
 	"Done"+
+	"Add card"+
+	"Title"+
+	"Prompt"+
+	"Attach files"+
+	"Start"+
+	"Open chat"+
+	"Send back"+
+	"What should change?"+
+	"Accept"+
+	"Edit"+
+	"More actions"+
+	"Needs you"+
+	"Running"+
+	"Idle"+
+	"Starting"+
+	"Move left"+
+	"Move right"+
+	"Project"+
+	"Board"+
+	"New board"+
+	"Auto-run"+
+	"Cards in progress at once"+
+	"Board settings"+
+	"Name"+
+	"Provider"+
+	"Model"+
+	"Base branch"+
+	"Archive the workspace when a card is accepted"+
 	"Active-first sort"+
 	"Hide automation-created"+
 	"Hide CLI-created"+
@@ -3906,6 +3994,8 @@ var textsEn = i18n.NewTexts(""+
 	"Merge merge request"+
 	"Attach issue or pull request"+
 	"No open issues or pull requests"+
+	"Run a board card in this chat"+
+	"No cards in To do"+
 	"Loading issues and pull requests…"+
 	"Generate"+
 	"Generating…"+
@@ -4868,6 +4958,34 @@ var textsEn = i18n.NewTexts(""+
 		11,
 		9,
 		4,
+		8,
+		5,
+		6,
+		12,
+		5,
+		9,
+		9,
+		19,
+		6,
+		4,
+		12,
+		9,
+		7,
+		4,
+		8,
+		9,
+		10,
+		7,
+		5,
+		9,
+		8,
+		25,
+		14,
+		4,
+		8,
+		5,
+		11,
+		45,
 		17,
 		23,
 		16,
@@ -5211,6 +5329,8 @@ var textsEn = i18n.NewTexts(""+
 		19,
 		28,
 		31,
+		29,
+		17,
 		35,
 		8,
 		13,
@@ -6176,6 +6296,34 @@ var textsJa = i18n.NewTexts(""+
 	"進行中"+
 	"レビュー中"+
 	"完了"+
+	"カードを追加"+
+	"タイトル"+
+	"プロンプト"+
+	"ファイルを添付"+
+	"開始"+
+	"チャットを開く"+
+	"差し戻す"+
+	"何を直しますか？"+
+	"承認"+
+	"編集"+
+	"その他の操作"+
+	"対応が必要"+
+	"実行中"+
+	"待機中"+
+	"開始中"+
+	"左へ移動"+
+	"右へ移動"+
+	"プロジェクト"+
+	"ボード"+
+	"新しいボード"+
+	"自動実行"+
+	"同時に進めるカード数"+
+	"ボード設定"+
+	"名前"+
+	"プロバイダー"+
+	"モデル"+
+	"ベースブランチ"+
+	"カードの承認時にワークスペースをアーカイブ"+
 	"アクティブ優先"+
 	"自動化で作成されたものを隠す"+
 	"CLI で作成されたものを隠す"+
@@ -6519,6 +6667,8 @@ var textsJa = i18n.NewTexts(""+
 	"マージリクエストをマージ"+
 	"Issue またはプルリクエストを添付"+
 	"オープンな Issue やプルリクエストはありません"+
+	"このチャットでボードのカードを実行"+
+	"未着手のカードはありません"+
 	"Issue とプルリクエストを読み込み中…"+
 	"生成"+
 	"生成中…"+
@@ -7481,6 +7631,34 @@ var textsJa = i18n.NewTexts(""+
 		9,
 		15,
 		6,
+		18,
+		12,
+		15,
+		21,
+		6,
+		21,
+		12,
+		24,
+		6,
+		6,
+		18,
+		15,
+		9,
+		9,
+		9,
+		12,
+		12,
+		18,
+		9,
+		18,
+		12,
+		30,
+		15,
+		6,
+		18,
+		9,
+		21,
+		63,
 		21,
 		42,
 		37,
@@ -7824,6 +8002,8 @@ var textsJa = i18n.NewTexts(""+
 		36,
 		45,
 		64,
+		51,
+		39,
 		51,
 		6,
 		12,
@@ -8789,6 +8969,34 @@ var textsZhHans = i18n.NewTexts(""+
 	"进行中"+
 	"待评审"+
 	"已完成"+
+	"添加卡片"+
+	"标题"+
+	"提示词"+
+	"附加文件"+
+	"开始"+
+	"打开对话"+
+	"退回"+
+	"需要修改什么？"+
+	"通过"+
+	"编辑"+
+	"更多操作"+
+	"需要你处理"+
+	"运行中"+
+	"空闲"+
+	"启动中"+
+	"左移"+
+	"右移"+
+	"项目"+
+	"看板"+
+	"新建看板"+
+	"自动运行"+
+	"同时进行的卡片数"+
+	"看板设置"+
+	"名称"+
+	"提供方"+
+	"模型"+
+	"基准分支"+
+	"卡片通过时归档其工作区"+
 	"活跃优先排序"+
 	"隐藏自动化创建的工作区"+
 	"隐藏命令行创建的工作区"+
@@ -9132,6 +9340,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"合并 Merge Request"+
 	"附加 Issue 或 Pull Request"+
 	"没有打开的 Issue 或 Pull Request"+
+	"在此对话中运行看板卡片"+
+	"待办中没有卡片"+
 	"正在加载 Issue 和 Pull Request…"+
 	"生成"+
 	"正在生成…"+
@@ -10094,6 +10304,34 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		9,
 		9,
+		12,
+		6,
+		9,
+		12,
+		6,
+		12,
+		6,
+		21,
+		6,
+		6,
+		12,
+		15,
+		9,
+		6,
+		9,
+		6,
+		6,
+		6,
+		6,
+		12,
+		12,
+		24,
+		12,
+		6,
+		9,
+		6,
+		12,
+		33,
 		18,
 		33,
 		33,
@@ -10437,6 +10675,8 @@ var textsZhHans = i18n.NewTexts(""+
 		20,
 		29,
 		38,
+		33,
+		21,
 		38,
 		6,
 		15,
@@ -17167,6 +17407,206 @@ func BoardDone(cx *core.Scope) string { return For(cx).BoardDone() }
 // BoardDone is the package's BoardDone in the language of msgs.
 func (msgs Messages) BoardDone() string { return msgs.text(textBoardDone) }
 
+// BoardAddCard says "Add card"
+// in the language the app shows under cx.
+func BoardAddCard(cx *core.Scope) string { return For(cx).BoardAddCard() }
+
+// BoardAddCard is the package's BoardAddCard in the language of msgs.
+func (msgs Messages) BoardAddCard() string { return msgs.text(textBoardAddCard) }
+
+// BoardCardTitle says "Title"
+// in the language the app shows under cx.
+func BoardCardTitle(cx *core.Scope) string { return For(cx).BoardCardTitle() }
+
+// BoardCardTitle is the package's BoardCardTitle in the language of msgs.
+func (msgs Messages) BoardCardTitle() string { return msgs.text(textBoardCardTitle) }
+
+// BoardCardPrompt says "Prompt"
+// in the language the app shows under cx.
+func BoardCardPrompt(cx *core.Scope) string { return For(cx).BoardCardPrompt() }
+
+// BoardCardPrompt is the package's BoardCardPrompt in the language of msgs.
+func (msgs Messages) BoardCardPrompt() string { return msgs.text(textBoardCardPrompt) }
+
+// BoardCardAttach says "Attach files"
+// in the language the app shows under cx.
+func BoardCardAttach(cx *core.Scope) string { return For(cx).BoardCardAttach() }
+
+// BoardCardAttach is the package's BoardCardAttach in the language of msgs.
+func (msgs Messages) BoardCardAttach() string { return msgs.text(textBoardCardAttach) }
+
+// BoardCardStart says "Start"
+// in the language the app shows under cx.
+func BoardCardStart(cx *core.Scope) string { return For(cx).BoardCardStart() }
+
+// BoardCardStart is the package's BoardCardStart in the language of msgs.
+func (msgs Messages) BoardCardStart() string { return msgs.text(textBoardCardStart) }
+
+// BoardCardOpenChat says "Open chat"
+// in the language the app shows under cx.
+func BoardCardOpenChat(cx *core.Scope) string { return For(cx).BoardCardOpenChat() }
+
+// BoardCardOpenChat is the package's BoardCardOpenChat in the language of msgs.
+func (msgs Messages) BoardCardOpenChat() string { return msgs.text(textBoardCardOpenChat) }
+
+// BoardCardSendBack says "Send back"
+// in the language the app shows under cx.
+func BoardCardSendBack(cx *core.Scope) string { return For(cx).BoardCardSendBack() }
+
+// BoardCardSendBack is the package's BoardCardSendBack in the language of msgs.
+func (msgs Messages) BoardCardSendBack() string { return msgs.text(textBoardCardSendBack) }
+
+// BoardCardSendBackPlaceholder says "What should change?"
+// in the language the app shows under cx.
+func BoardCardSendBackPlaceholder(cx *core.Scope) string {
+	return For(cx).BoardCardSendBackPlaceholder()
+}
+
+// BoardCardSendBackPlaceholder is the package's BoardCardSendBackPlaceholder in the language of msgs.
+func (msgs Messages) BoardCardSendBackPlaceholder() string {
+	return msgs.text(textBoardCardSendBackPlaceholder)
+}
+
+// BoardCardAccept says "Accept"
+// in the language the app shows under cx.
+func BoardCardAccept(cx *core.Scope) string { return For(cx).BoardCardAccept() }
+
+// BoardCardAccept is the package's BoardCardAccept in the language of msgs.
+func (msgs Messages) BoardCardAccept() string { return msgs.text(textBoardCardAccept) }
+
+// BoardCardEdit says "Edit"
+// in the language the app shows under cx.
+func BoardCardEdit(cx *core.Scope) string { return For(cx).BoardCardEdit() }
+
+// BoardCardEdit is the package's BoardCardEdit in the language of msgs.
+func (msgs Messages) BoardCardEdit() string { return msgs.text(textBoardCardEdit) }
+
+// BoardCardMore says "More actions"
+// in the language the app shows under cx.
+func BoardCardMore(cx *core.Scope) string { return For(cx).BoardCardMore() }
+
+// BoardCardMore is the package's BoardCardMore in the language of msgs.
+func (msgs Messages) BoardCardMore() string { return msgs.text(textBoardCardMore) }
+
+// BoardCardNeedsYou says "Needs you"
+// in the language the app shows under cx.
+func BoardCardNeedsYou(cx *core.Scope) string { return For(cx).BoardCardNeedsYou() }
+
+// BoardCardNeedsYou is the package's BoardCardNeedsYou in the language of msgs.
+func (msgs Messages) BoardCardNeedsYou() string { return msgs.text(textBoardCardNeedsYou) }
+
+// BoardCardRunning says "Running"
+// in the language the app shows under cx.
+func BoardCardRunning(cx *core.Scope) string { return For(cx).BoardCardRunning() }
+
+// BoardCardRunning is the package's BoardCardRunning in the language of msgs.
+func (msgs Messages) BoardCardRunning() string { return msgs.text(textBoardCardRunning) }
+
+// BoardCardIdle says "Idle"
+// in the language the app shows under cx.
+func BoardCardIdle(cx *core.Scope) string { return For(cx).BoardCardIdle() }
+
+// BoardCardIdle is the package's BoardCardIdle in the language of msgs.
+func (msgs Messages) BoardCardIdle() string { return msgs.text(textBoardCardIdle) }
+
+// BoardCardStarting says "Starting"
+// in the language the app shows under cx.
+func BoardCardStarting(cx *core.Scope) string { return For(cx).BoardCardStarting() }
+
+// BoardCardStarting is the package's BoardCardStarting in the language of msgs.
+func (msgs Messages) BoardCardStarting() string { return msgs.text(textBoardCardStarting) }
+
+// BoardCardMoveLeft says "Move left"
+// in the language the app shows under cx.
+func BoardCardMoveLeft(cx *core.Scope) string { return For(cx).BoardCardMoveLeft() }
+
+// BoardCardMoveLeft is the package's BoardCardMoveLeft in the language of msgs.
+func (msgs Messages) BoardCardMoveLeft() string { return msgs.text(textBoardCardMoveLeft) }
+
+// BoardCardMoveRight says "Move right"
+// in the language the app shows under cx.
+func BoardCardMoveRight(cx *core.Scope) string { return For(cx).BoardCardMoveRight() }
+
+// BoardCardMoveRight is the package's BoardCardMoveRight in the language of msgs.
+func (msgs Messages) BoardCardMoveRight() string { return msgs.text(textBoardCardMoveRight) }
+
+// BoardProject says "Project"
+// in the language the app shows under cx.
+func BoardProject(cx *core.Scope) string { return For(cx).BoardProject() }
+
+// BoardProject is the package's BoardProject in the language of msgs.
+func (msgs Messages) BoardProject() string { return msgs.text(textBoardProject) }
+
+// BoardSelect says "Board"
+// in the language the app shows under cx.
+func BoardSelect(cx *core.Scope) string { return For(cx).BoardSelect() }
+
+// BoardSelect is the package's BoardSelect in the language of msgs.
+func (msgs Messages) BoardSelect() string { return msgs.text(textBoardSelect) }
+
+// BoardNew says "New board"
+// in the language the app shows under cx.
+func BoardNew(cx *core.Scope) string { return For(cx).BoardNew() }
+
+// BoardNew is the package's BoardNew in the language of msgs.
+func (msgs Messages) BoardNew() string { return msgs.text(textBoardNew) }
+
+// BoardAutoRun says "Auto-run"
+// in the language the app shows under cx.
+func BoardAutoRun(cx *core.Scope) string { return For(cx).BoardAutoRun() }
+
+// BoardAutoRun is the package's BoardAutoRun in the language of msgs.
+func (msgs Messages) BoardAutoRun() string { return msgs.text(textBoardAutoRun) }
+
+// BoardConcurrency says "Cards in progress at once"
+// in the language the app shows under cx.
+func BoardConcurrency(cx *core.Scope) string { return For(cx).BoardConcurrency() }
+
+// BoardConcurrency is the package's BoardConcurrency in the language of msgs.
+func (msgs Messages) BoardConcurrency() string { return msgs.text(textBoardConcurrency) }
+
+// BoardSettings says "Board settings"
+// in the language the app shows under cx.
+func BoardSettings(cx *core.Scope) string { return For(cx).BoardSettings() }
+
+// BoardSettings is the package's BoardSettings in the language of msgs.
+func (msgs Messages) BoardSettings() string { return msgs.text(textBoardSettings) }
+
+// BoardName says "Name"
+// in the language the app shows under cx.
+func BoardName(cx *core.Scope) string { return For(cx).BoardName() }
+
+// BoardName is the package's BoardName in the language of msgs.
+func (msgs Messages) BoardName() string { return msgs.text(textBoardName) }
+
+// BoardProvider says "Provider"
+// in the language the app shows under cx.
+func BoardProvider(cx *core.Scope) string { return For(cx).BoardProvider() }
+
+// BoardProvider is the package's BoardProvider in the language of msgs.
+func (msgs Messages) BoardProvider() string { return msgs.text(textBoardProvider) }
+
+// BoardModel says "Model"
+// in the language the app shows under cx.
+func BoardModel(cx *core.Scope) string { return For(cx).BoardModel() }
+
+// BoardModel is the package's BoardModel in the language of msgs.
+func (msgs Messages) BoardModel() string { return msgs.text(textBoardModel) }
+
+// BoardBaseBranch says "Base branch"
+// in the language the app shows under cx.
+func BoardBaseBranch(cx *core.Scope) string { return For(cx).BoardBaseBranch() }
+
+// BoardBaseBranch is the package's BoardBaseBranch in the language of msgs.
+func (msgs Messages) BoardBaseBranch() string { return msgs.text(textBoardBaseBranch) }
+
+// BoardArchiveOnAccept says "Archive the workspace when a card is accepted"
+// in the language the app shows under cx.
+func BoardArchiveOnAccept(cx *core.Scope) string { return For(cx).BoardArchiveOnAccept() }
+
+// BoardArchiveOnAccept is the package's BoardArchiveOnAccept in the language of msgs.
+func (msgs Messages) BoardArchiveOnAccept() string { return msgs.text(textBoardArchiveOnAccept) }
+
 // SidebarActiveFirst says "Active-first sort"
 // in the language the app shows under cx.
 func SidebarActiveFirst(cx *core.Scope) string { return For(cx).SidebarActiveFirst() }
@@ -20590,6 +21030,20 @@ func ComposerForgeEmpty(cx *core.Scope) string { return For(cx).ComposerForgeEmp
 
 // ComposerForgeEmpty is the package's ComposerForgeEmpty in the language of msgs.
 func (msgs Messages) ComposerForgeEmpty() string { return msgs.text(textComposerForgeEmpty) }
+
+// ComposerBoards says "Run a board card in this chat"
+// in the language the app shows under cx.
+func ComposerBoards(cx *core.Scope) string { return For(cx).ComposerBoards() }
+
+// ComposerBoards is the package's ComposerBoards in the language of msgs.
+func (msgs Messages) ComposerBoards() string { return msgs.text(textComposerBoards) }
+
+// ComposerBoardsEmpty says "No cards in To do"
+// in the language the app shows under cx.
+func ComposerBoardsEmpty(cx *core.Scope) string { return For(cx).ComposerBoardsEmpty() }
+
+// ComposerBoardsEmpty is the package's ComposerBoardsEmpty in the language of msgs.
+func (msgs Messages) ComposerBoardsEmpty() string { return msgs.text(textComposerBoardsEmpty) }
 
 // ComposerForgeLoading says "Loading issues and pull requests…"
 // in the language the app shows under cx.
