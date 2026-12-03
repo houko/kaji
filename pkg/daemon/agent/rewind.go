@@ -397,13 +397,13 @@ func (m *Manager) setHandoffLocked(la *liveAgent, text, labelValue string) {
 	la.snap.Labels = labels
 }
 
-// restorePendingHandoff rebuilds the chat-history handoff of an agent whose daemon restarted before its next turn ran; a side chat's is rebuilt from its parent.
+// restorePendingHandoff rebuilds the chat-history handoff of an agent whose daemon restarted before its next turn ran; a side chat's unsent seed is rebuilt from its parent.
 func (m *Manager) restorePendingHandoff(la *liveAgent) {
 	value := la.snap.Labels[handoffPendingLabel]
 	if value == "" {
 		return
 	}
-	if la.snap.SideChatOf != "" {
+	if value == sideChatSeedPending {
 		m.restoreSideChatSeed(la)
 		return
 	}

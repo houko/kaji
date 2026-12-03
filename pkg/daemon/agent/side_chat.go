@@ -11,6 +11,9 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
+// sideChatSeedPending is the handoffPendingLabel value of a side chat whose seed from its parent is still to be sent, so a restart rebuilds it from the parent; a later handoff of the side chat's own history (a provider switch) replaces it with the usual value.
+const sideChatSeedPending = "side_chat"
+
 // sideChatTitle names a new side chat after its question.
 func sideChatTitle(prompt string) string {
 	if strings.TrimSpace(prompt) == "" {
@@ -56,7 +59,7 @@ func (m *Manager) CreateSideChat(req protocol.SideChatCreateRequest) (protocol.A
 		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", side.ID)
 	}
 	la.mu.Lock()
-	m.setPendingHandoffLocked(la, seed)
+	m.setHandoffLocked(la, seed, sideChatSeedPending)
 	saved, err := m.store.SaveAgent(la.snap)
 	if err == nil {
 		la.snap = saved
@@ -124,7 +127,7 @@ func (m *Manager) restoreSideChatSeed(la *liveAgent) {
 	if err != nil {
 		return
 	}
-	m.setPendingHandoffLocked(la, seed)
+	m.setHandoffLocked(la, seed, sideChatSeedPending)
 }
 
 // sideChatsOf returns the side chats beside parentID, archived ones included.

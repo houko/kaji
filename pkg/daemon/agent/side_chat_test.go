@@ -74,7 +74,7 @@ func TestEmptySideChatSeedSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if side.Title != "Side chat" || side.Status != protocol.AgentStatusIdle || side.Labels[handoffPendingLabel] != "true" {
+	if side.Title != "Side chat" || side.Status != protocol.AgentStatusIdle || side.Labels[handoffPendingLabel] != sideChatSeedPending {
 		t.Fatalf("unexpected empty side chat: %+v", side)
 	}
 	if rows := activeRows(t, mgr, side.ID); len(rows) != 0 {
@@ -92,6 +92,40 @@ func TestEmptySideChatSeedSurvivesRestart(t *testing.T) {
 	turn := prov.lastTurn()
 	if !strings.Contains(turn.Prompt, "You are in a side chat") || !strings.Contains(turn.Prompt, "[User] Refactor the lexer") || !strings.HasSuffix(turn.Prompt, "Is the lexer done?") {
 		t.Fatalf("restarted side chat lost its seed:\n%s", turn.Prompt)
+	}
+}
+
+func TestUsedSideChatHandoffKeepsItsOwnHistoryAfterRestart(t *testing.T) {
+	prov := &recordingProvider{id: "plain"}
+	mgr, st := newRewindTestManager(t, prov)
+	parent := runTurns(t, mgr, "plain", "Refactor the lexer")
+	side, err := mgr.CreateSideChat(protocol.SideChatCreateRequest{ParentAgentID: parent.ID, Prompt: "Is the lexer done?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitTurnFinished(t, mgr, side.ID)
+
+	// A later handoff of the side chat's own history, as a provider switch leaves, must not be replaced by its parent's seed on restart.
+	la, _ := mgr.lookup(side.ID)
+	la.mu.Lock()
+	mgr.setPendingHandoffLocked(la, "pending")
+	if _, err := st.SaveAgent(la.snap); err != nil {
+		la.mu.Unlock()
+		t.Fatal(err)
+	}
+	la.mu.Unlock()
+
+	restarted, err := NewManager(st, mgr.getRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := restarted.SendMessage(protocol.SendAgentMessageRequest{AgentID: side.ID, Text: "And the parser?"}); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnFinished(t, restarted, side.ID)
+	turn := prov.lastTurn()
+	if strings.Contains(turn.Prompt, "You are in a side chat") || !strings.Contains(turn.Prompt, "Is the lexer done?") {
+		t.Fatalf("restarted side chat lost its own history:\n%s", turn.Prompt)
 	}
 }
 

@@ -50,6 +50,7 @@ func (d *Daemon) handleAgentOpsRPC(ctx context.Context, client *wsClient, sm pro
 			return true
 		}
 		d.sendSessionReply(client, protocol.MsgAgentSideChatCreateResp, sm.RequestID, protocol.SideChatCreateResponse{Agent: snap}, nil)
+		d.wakeOnUserInput(snap, nil, req.Prompt)
 		return true
 	}
 	return false
