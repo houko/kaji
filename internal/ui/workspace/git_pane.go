@@ -83,10 +83,13 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 		}()
 	}
 
+	// Git operation goroutines call this after their RPC, so the selection is read on the graph goroutine.
 	refresh := func() {
-		if ws := app.SelectedWorkspace(); ws != nil {
-			app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
-		}
+		app.Scope.Post(func() {
+			if ws := app.SelectedWorkspace(); ws != nil {
+				app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+			}
+		})
 	}
 	ops := newGitOps(cx, app, refresh, selection)
 

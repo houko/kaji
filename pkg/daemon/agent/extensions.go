@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -119,7 +120,15 @@ func (m *Manager) PromoteQueuedMessageNow(agentID, messageID string) (protocol.A
 	if !ok {
 		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", agentID)
 	}
+	limitCfg := m.limitConfig()
 	la.mu.Lock()
+	if la.cancelTurn == nil {
+		if la.limitHoldLocked(limitCfg) != nil {
+			// The message keeps its place in the queue; it runs once the limit is raised or continued past.
+			la.mu.Unlock()
+			return protocol.AgentSnapshot{}, errors.New("the agent reached its cost cap or budget; raise the limit or continue once to send queued messages")
+		}
+	}
 	var target *protocol.QueuedMessage
 	next := make([]protocol.QueuedMessage, 0, len(la.snap.QueuedMessages))
 	for _, q := range la.snap.QueuedMessages {

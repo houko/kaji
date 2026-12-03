@@ -290,6 +290,9 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 			return TurnResult{}, err
 		}
 	}
+	if err := m.runDemoEcho(ctx, req, sink); err != nil {
+		return TurnResult{}, err
+	}
 	if host, ok := demoMoveHost(req.Prompt); ok {
 		if err := m.runDemoMove(ctx, req, sink, host); err != nil {
 			return TurnResult{}, err

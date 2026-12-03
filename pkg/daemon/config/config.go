@@ -310,6 +310,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := protocol.ValidateTurnStallMinutes(cfg.TurnStallMinutes); err != nil {
 		return err
 	}
+	if err := protocol.ValidateLimitSettings(cfg); err != nil {
+		return err
+	}
 	if err := cfg.Schedules.Validate(); err != nil {
 		return err
 	}

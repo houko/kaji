@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yldm/kaji/pkg/daemon/stdiorpc"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -141,22 +142,9 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		_ = cmd.Wait()
 	}()
 
-	var writeMu sync.Mutex
-	sendJSON := func(v any) error {
-		b, err := json.Marshal(v)
-		if err != nil {
-			return err
-		}
-		writeMu.Lock()
-		defer writeMu.Unlock()
-		_, err = stdin.Write(append(b, '\n'))
-		return err
-	}
-
+	// nextID numbers the item ids Kaji makes up for requests that carry none.
 	var nextID atomic.Int64
-	pendingMu := sync.Mutex{}
-	pending := make(map[string]chan codexRPCMessage)
-
+	var conn *stdiorpc.Conn
 	callRPC := func(callCtx context.Context, method string, params any) (json.RawMessage, error) {
 		id := fmt.Sprintf("%d", nextID.Add(1))
 		ch := make(chan codexRPCMessage, 1)
@@ -207,15 +195,9 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		}
 	}
 
-	handleServerRequest := func(msg codexRPCMessage) {
-		var rawID any
-		_ = json.Unmarshal(msg.ID, &rawID)
+	handleServerRequest := func(msg *stdiorpc.Request) {
 		reply := func(res any) {
-			_ = sendJSON(map[string]any{
-				"jsonrpc": "2.0",
-				"id":      rawID,
-				"result":  res,
-			})
+			_ = msg.Reply(res, nil)
 		}
 		var params map[string]any
 		_ = json.Unmarshal(msg.Params, &params)
@@ -378,7 +360,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		}
 	}
 
-	handleNotification := func(msg codexRPCMessage) {
+	handleNotification := func(msg *stdiorpc.Request) {
 		var params map[string]any
 		_ = json.Unmarshal(msg.Params, &params)
 		switch msg.Method {
@@ -552,50 +534,20 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		}
 	}
 
-	// Background stdout JSON-RPC reader loop.
+	// Notifications are handled in order on the read goroutine; server requests wait on the user, so each replies from its own goroutine.
+	conn = stdiorpc.New(stdin, stdout, stdiorpc.Options{Name: "codex app-server", StringIDs: true, Handle: func(r *stdiorpc.Request) {
+		if r.Notif {
+			handleNotification(r)
+			return
+		}
+		go handleServerRequest(r)
+	}})
 	go func() {
-		sc := bufio.NewScanner(stdout)
-		sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
-		for sc.Scan() {
-			line := strings.TrimSpace(sc.Text())
-			if line == "" {
-				continue
-			}
-			var msg codexRPCMessage
-			if json.Unmarshal([]byte(line), &msg) != nil {
-				continue
-			}
-			// Response to one of our outgoing calls
-			if msg.Method == "" && len(msg.ID) > 0 {
-				var idStr string
-				if json.Unmarshal(msg.ID, &idStr) != nil {
-					idStr = strings.Trim(string(msg.ID), `"`)
-				}
-				pendingMu.Lock()
-				ch := pending[idStr]
-				pendingMu.Unlock()
-				if ch != nil {
-					ch <- msg
-				}
-				continue
-			}
-			// Server-to-client RPC request (needs reply)
-			if msg.Method != "" && len(msg.ID) > 0 && string(msg.ID) != "null" {
-				go handleServerRequest(msg)
-				continue
-			}
-			// Server notification
-			if msg.Method != "" {
-				handleNotification(msg)
-			}
+		<-conn.Drained()
+		if err := conn.Err(); err != nil {
+			signalDone(err)
+			return
 		}
-		// Unblock any pending RPC calls if process exited early
-		pendingMu.Lock()
-		for id, ch := range pending {
-			close(ch)
-			delete(pending, id)
-		}
-		pendingMu.Unlock()
 		signalDone(io.EOF)
 	}()
 
@@ -607,7 +559,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}); err != nil {
 		return TurnResult{}, true, err
 	}
-	_ = sendJSON(map[string]any{"jsonrpc": "2.0", "method": "initialized"})
+	_ = conn.Notify("initialized", nil)
 
 	// 2. Start or resume thread. Auto keeps default's on-request approvals in the workspace-write sandbox, so approval requests reach Kaji's auto review.
 	approvalPolicy := "on-request"
@@ -869,10 +821,9 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 
 	var result TurnResult
 	seenTools := make(map[string]bool)
-	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
+	lines := stdiorpc.NewLineReader(stdout)
+	for raw := range lines.Lines() {
+		line := strings.TrimSpace(string(raw))
 		if line == "" {
 			continue
 		}
@@ -994,6 +945,11 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 				sink.OnUsage(usage)
 			}
 		}
+	}
+	if readErr := lines.Err(); readErr != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return result, fmt.Errorf("reading codex output: %w", readErr)
 	}
 	if err := cmd.Wait(); err != nil {
 		msg := strings.TrimSpace(stderrBuf.String())

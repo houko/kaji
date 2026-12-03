@@ -38,7 +38,7 @@ func newWorkspaceSnoozeCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&until, "until", "", "Wake time: a duration such as 90m or 3h, or an RFC 3339 timestamp")
+	f.StringVar(&until, "until", "", "Wake time: a duration such as 90m, 3h or 1d, or an RFC 3339 timestamp")
 	f.BoolVar(&indefinite, "indefinite", false, "Snooze until new input, a question, a permission prompt or an error wakes it")
 	f.BoolVar(&clear, "clear", false, "Wake the workspace now")
 	return cmd
@@ -60,14 +60,14 @@ func snoozeRequest(workspaceID, until string, indefinite, clear bool, now time.T
 	if until == "" {
 		return req, nil
 	}
-	if d, err := time.ParseDuration(until); err == nil {
+	if d, err := protocol.ParseDuration(until); err == nil {
 		t := now.Add(d)
 		req.Until = &t
 		return req, nil
 	}
 	t, err := time.Parse(time.RFC3339, until)
 	if err != nil {
-		return req, fmt.Errorf("--until must be a duration such as 3h or an RFC 3339 timestamp: %w", err)
+		return req, fmt.Errorf("--until must be a duration such as 3h or 1d or an RFC 3339 timestamp: %w", err)
 	}
 	req.Until = &t
 	return req, nil

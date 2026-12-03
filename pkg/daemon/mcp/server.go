@@ -12,6 +12,7 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm/kaji/pkg/daemon/agent"
 	"github.com/yldm/kaji/pkg/daemon/agent/prwatch"
+	"github.com/yldm/kaji/pkg/daemon/boards"
 	"github.com/yldm/kaji/pkg/daemon/git"
 	"github.com/yldm/kaji/pkg/daemon/profiles"
 	"github.com/yldm/kaji/pkg/daemon/store"
@@ -30,6 +31,8 @@ type ExtendedDeps struct {
 	Config func() protocol.DaemonConfig
 	// ChangeRequests backs the subscribe_change_request / unsubscribe_change_request tools.
 	ChangeRequests *prwatch.Watches
+	// Boards backs the Kanban board tools; nil leaves them out.
+	Boards *boards.Dispatcher
 	// Principal re-reads an outside client's access principal at call time; ok is false once it is revoked or expired. Nil trusts the principal fixed at session start.
 	Principal func(id string) (protocol.AccessPrincipal, bool)
 }
@@ -38,6 +41,8 @@ type ExtendedDeps struct {
 type DaemonOps interface {
 	CreateWorkspace(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error)
 	RenameWorkspace(workspaceID, title string) (protocol.Workspace, error)
+	// RegenerateWorkspaceTitle replaces the workspace title with a generated one, refusing a user-set title unless force.
+	RegenerateWorkspaceTitle(ctx context.Context, workspaceID string, force bool) (protocol.Workspace, error)
 	ArchiveWorkspace(ctx context.Context, workspaceID string, removeWorktree bool) (protocol.Workspace, error)
 	SetWorkspaceSnooze(req protocol.WorkspaceSnoozeRequest) (protocol.Workspace, error)
 	SetWorkspaceStatus(req protocol.WorkspaceStatusRequest) (protocol.Workspace, error)
@@ -207,9 +212,11 @@ func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincip
 	registerRemoteHostTools(c, s.remote)
 	registerMoveTools(c, s)
 	s.registerWorkspaceTools(c)
+	s.registerTitleTools(c)
 	s.registerTerminalTools(c)
 	s.registerProviderTools(c)
 	s.registerScheduleTools(c)
+	s.registerBoardTools(c)
 	registerBrowserTools(c, s.agents, s.deps.Browser)
 	s.registerVisualTools(c)
 	if s.deps.ChangeRequests != nil {

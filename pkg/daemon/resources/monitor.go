@@ -6,7 +6,6 @@ package resources
 import (
 	"context"
 	"os"
-	"os/exec"
 	"runtime"
 	"sync"
 	"time"
@@ -19,7 +18,7 @@ const (
 	DefaultInterval = 15 * time.Second
 	// machineCacheTTL bounds how often an on-demand machine status is recomputed.
 	machineCacheTTL = 5 * time.Second
-	// toolTimeout bounds each external command (ps, top, vm_stat, pmset, ioreg).
+	// toolTimeout bounds each external command (pmset, ioreg) and each pressure sample.
 	toolTimeout = 5 * time.Second
 	// cpuMarkTTL drops the previous CPU reading of processes that were not seen for this long, so a reused PID never inherits it.
 	cpuMarkTTL = 2 * time.Minute
@@ -56,6 +55,8 @@ type cpuMark struct {
 type Monitor struct {
 	src  Sources
 	opts Options
+	sys  provider
+	cpu  cpuBusy
 
 	// sampleMu serializes process sampling, which owns the previous CPU readings.
 	sampleMu sync.Mutex
@@ -82,10 +83,10 @@ func New(src Sources, opts Options) *Monitor {
 	if opts.Thresholds != nil {
 		th = *opts.Thresholds
 	}
-	return &Monitor{src: src, opts: opts, marks: map[int]cpuMark{}, tracker: newPressureTracker(th)}
+	return &Monitor{src: src, opts: opts, sys: hostProvider{}, marks: map[int]cpuMark{}, tracker: newPressureTracker(th)}
 }
 
-// MachineStatus returns the full machine status, recomputed at most every few seconds. On macOS the CPU reading takes about a second.
+// MachineStatus returns the full machine status, recomputed at most every few seconds. Only the first CPU reading, or one after a minute without readings, waits a quarter second for a second counter reading.
 func (m *Monitor) MachineStatus(ctx context.Context) protocol.MachineStatus {
 	m.machineMu.Lock()
 	defer m.machineMu.Unlock()
@@ -97,22 +98,20 @@ func (m *Monitor) MachineStatus(ctx context.Context) protocol.MachineStatus {
 	return st
 }
 
-// readMachine reads every field; withCPU false skips the CPU busy sample where a load average already describes CPU pressure, since the sampler must stay cheap.
-func (m *Monitor) readMachine(ctx context.Context, withCPU bool) protocol.MachineStatus {
+// readMachine reads every field; withPower false skips the battery and input idle readings, which run external commands on macOS, since the sampler must stay cheap. The CPU reading is a counter read, so the sampler also keeps its baseline fresh.
+func (m *Monitor) readMachine(ctx context.Context, withPower bool) protocol.MachineStatus {
 	st := protocol.MachineStatus{Cores: runtime.NumCPU(), CollectedAt: time.Now().UTC()}
-	if v, ok := readLoad1(); ok {
+	if v, ok := readLoad1(ctx); ok {
 		st.Load1 = &v
 	}
-	if withCPU || st.Load1 == nil {
-		if v, ok := readCPUBusy(ctx); ok {
-			st.CPUBusyPercent = &v
-		}
+	if v, ok := m.cpu.read(ctx, m.sys); ok {
+		st.CPUBusyPercent = &v
 	}
 	if total, avail, ok := readMemory(ctx); ok {
 		st.MemoryTotal, st.MemoryAvailable = &total, &avail
 	}
 	st.Disks = m.readDisks()
-	if withCPU {
+	if withPower {
 		if v, ok := readOnBattery(ctx); ok {
 			st.OnBattery = &v
 		}
@@ -161,7 +160,7 @@ func (m *Monitor) Usage(ctx context.Context) ([]protocol.ResourceUsage, error) {
 	}
 	m.sampleMu.Lock()
 	defer m.sampleMu.Unlock()
-	procs, err := listProcesses(ctx)
+	procs, err := m.sys.processes(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -283,12 +282,4 @@ func (m *Monitor) sample(ctx context.Context) {
 	if m.opts.OnPressure != nil && (next != nil || prev != nil) {
 		m.opts.OnPressure(protocol.HostPressureEvent{Pressure: next})
 	}
-}
-
-// runTool runs a short external command and returns its standard output.
-func runTool(ctx context.Context, name string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, toolTimeout)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, name, args...).Output()
-	return string(out), err
 }

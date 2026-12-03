@@ -1,0 +1,90 @@
+//go:build !js
+
+package store
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+const secretsSchema = `
+CREATE TABLE IF NOT EXISTS secrets (
+	id TEXT PRIMARY KEY,
+	scope TEXT NOT NULL,
+	scope_id TEXT NOT NULL,
+	name TEXT NOT NULL,
+	nonce BLOB NOT NULL,
+	ciphertext BLOB NOT NULL,
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL,
+	UNIQUE(scope, scope_id, name)
+);
+`
+
+func (s *Store) migrateSecrets() error {
+	_, err := s.db.Exec(secretsSchema)
+	return err
+}
+
+// SecretRow is one encrypted secret as stored: the pkg/daemon/secrets service seals and opens Ciphertext, the store never sees a value.
+type SecretRow struct {
+	ID         string
+	Scope      string
+	ScopeID    string
+	Name       string
+	Nonce      []byte
+	Ciphertext []byte
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+// UpsertSecret stores a secret's sealed value, replacing the value of the secret of the same scope and name, and returns the row as stored.
+func (s *Store) UpsertSecret(r SecretRow) (SecretRow, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	r.ID = "sec-" + uuid.NewString()[:8]
+	r.CreatedAt, r.UpdatedAt = now, now
+	var created int64
+	err := s.db.QueryRow(`
+		INSERT INTO secrets(id, scope, scope_id, name, nonce, ciphertext, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(scope, scope_id, name) DO UPDATE SET nonce=excluded.nonce, ciphertext=excluded.ciphertext, updated_at=excluded.updated_at
+		RETURNING id, created_at
+	`, r.ID, r.Scope, r.ScopeID, r.Name, r.Nonce, r.Ciphertext, now.UnixNano(), now.UnixNano()).Scan(&r.ID, &created)
+	r.CreatedAt = time.Unix(0, created).UTC()
+	return r, err
+}
+
+// ListSecrets returns the sealed secrets of one scope ordered by name.
+func (s *Store) ListSecrets(scope, scopeID string) ([]SecretRow, error) {
+	rows, err := s.db.Query(`SELECT id, scope, scope_id, name, nonce, ciphertext, created_at, updated_at FROM secrets WHERE scope = ? AND scope_id = ? ORDER BY name ASC`, scope, scopeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SecretRow
+	for rows.Next() {
+		var r SecretRow
+		var created, updated int64
+		if err := rows.Scan(&r.ID, &r.Scope, &r.ScopeID, &r.Name, &r.Nonce, &r.Ciphertext, &created, &updated); err != nil {
+			return nil, err
+		}
+		r.CreatedAt = time.Unix(0, created).UTC()
+		r.UpdatedAt = time.Unix(0, updated).UTC()
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// DeleteSecret removes a secret and reports whether it existed.
+func (s *Store) DeleteSecret(scope, scopeID, name string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.Exec(`DELETE FROM secrets WHERE scope = ? AND scope_id = ? AND name = ?`, scope, scopeID, name)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}

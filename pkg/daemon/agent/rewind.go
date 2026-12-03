@@ -182,9 +182,10 @@ func (m *Manager) Fork(req protocol.ForkAgentRequest) (protocol.AgentSnapshot, e
 			return protocol.AgentSnapshot{}, errors.New("selected timeline position is no longer available")
 		}
 	}
-	title := req.Title
+	title, titleSource := req.Title, protocol.TitleSourceUser
 	if title == "" {
-		title = orig.Title + " (fork)"
+		// A fork named after its original is the user's only if the original's title was.
+		title, titleSource = orig.Title+" (fork)", orig.TitleSource
 	}
 	forked, err := m.Create(protocol.CreateAgentRequest{
 		WorkspaceID: orig.WorkspaceID,
@@ -195,6 +196,7 @@ func (m *Manager) Fork(req protocol.ForkAgentRequest) (protocol.AgentSnapshot, e
 			Mode:           orig.Mode,
 			ThinkingOption: orig.ThinkingOption,
 			Title:          title,
+			TitleSource:    titleSource,
 			ParentAgentID:  orig.ID,
 		},
 	})

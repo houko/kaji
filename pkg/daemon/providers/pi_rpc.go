@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yldm/kaji/pkg/daemon/stdiorpc"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -247,10 +248,9 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 			}
 		}()
 
-		scanner := bufio.NewScanner(stdout)
-		scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-		for scanner.Scan() {
-			line := strings.TrimSpace(scanner.Text())
+		lines := stdiorpc.NewLineReader(stdout)
+		for rawLine := range lines.Lines() {
+			line := strings.TrimSpace(string(rawLine))
 			if line == "" {
 				continue
 			}
@@ -398,6 +398,12 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 				case turnDone <- errors.New(errStr):
 				default:
 				}
+			}
+		}
+		if err := lines.Err(); err != nil {
+			select {
+			case turnDone <- fmt.Errorf("reading %s output: %w", p.spec.Label, err):
+			default:
 			}
 		}
 	}()

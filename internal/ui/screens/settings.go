@@ -35,6 +35,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 		{"notifications", lucide.Bell, func() string { return locales.SettingsNotifications(cx) }},
 		{"hosts", lucide.Server, func() string { return locales.SettingsHosts(cx) }},
 		{"access", lucide.ShieldCheck, func() string { return locales.SettingsAccess(cx) }},
+		{"secrets", lucide.KeyRound, func() string { return locales.SecretsTitle(cx) }},
 		{"providers", lucide.Bot, func() string { return locales.SettingsProviders(cx) }},
 		{"profiles", lucide.UserCheck, func() string { return locales.SettingsProfiles(cx) }},
 		{"voice", lucide.Mic, func() string { return locales.SettingsVoice(cx) }},
@@ -124,6 +125,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "notifications" }, Then: func(cx *core.Scope) core.Node { return settingsNotifications(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "hosts" }, Then: func(cx *core.Scope) core.Node { return settingsHosts(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "access" }, Then: func(cx *core.Scope) core.Node { return settingsAccess(cx, app) }},
+											core.Show{When: func() bool { return app.SettingsSection.Get() == "secrets" }, Then: func(cx *core.Scope) core.Node { return settingsSecrets(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "providers" }, Then: func(cx *core.Scope) core.Node { return settingsProviders(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "profiles" }, Then: func(cx *core.Scope) core.Node { return settingsProfilesAndSkills(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "voice" }, Then: func(cx *core.Scope) core.Node { return settingsVoiceAndSpeech(cx, app) }},
@@ -656,16 +658,17 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 		if cl == nil || id == "" || cmd == "" {
 			return
 		}
-		parts := strings.Fields(cmd)
-		if len(parts) == 0 {
+		command, args, err := state.ParseCustomACPCommand(cmd)
+		if err != nil {
+			app.NotifyError(locales.SettingsProviderCustomInvalid(cx, err.Error()))
 			return
 		}
 		cfg := app.DaemonConfig.GetUntracked()
 		cfg.CustomACP = append(cfg.CustomACP, protocol.CustomACPProviderConfig{
 			ID:      id,
 			Label:   id,
-			Command: parts[0],
-			Args:    parts[1:],
+			Command: command,
+			Args:    args,
 		})
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -861,6 +864,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 		},
 		settingsMetadataGeneration(cx, app),
 		settingsAutoReview(cx, app),
+		settingsLimits(cx, app),
 		providerDetailDialog(cx, app, detailProv),
 		acpCatalogDialog(cx, app, acpCatalogOpen),
 	}

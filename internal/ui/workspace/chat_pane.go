@@ -45,83 +45,15 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 		return out
 	}, nil)
 
-	activeTimeline := core.NewMemoFunc(cx, func() []protocol.TimelineRow {
-		agID := app.SelectedAgentID.Get()
-		if agID == "" {
-			return nil
-		}
-		return app.TimelineSignal(agID).Get()
-	}, nil)
-
-	timelineView := core.NewMemoFunc(cx, func() *state.TimelineView {
-		agID := app.SelectedAgentID.Get()
-		if agID == "" {
-			return nil
-		}
-		return app.TimelineView(agID)
-	}, nil)
-	// rowRefs locate rendered rows so loading older history or jumping to a prompt can reveal one. chat.Conversation has no start-of-transcript callback or prepend anchor (https://github.com/nsgo-dev/nsgo/issues/2973).
-	rowRefs := make(map[int64]*core.Ref)
-	cx.Effect(func() {
-		v := timelineView.Get()
-		if v == nil {
-			return
-		}
-		seq := v.RevealSeq.Get()
-		if seq == 0 {
-			return
-		}
-		// Reveal after the commit that mounts the rows the reveal targets.
-		cx.Post(func() {
-			if ref := rowRefs[seq]; ref != nil {
-				ref.Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart})
-			}
-			v.RevealSeq.Set(0)
-		})
-	})
-
-	isRunning := func() bool {
-		ag := app.SelectedAgent()
-		return ag != nil && (ag.Status == protocol.AgentStatusRunning || ag.Status == protocol.AgentStatusInitializing)
-	}
+	conversation := newAgentConversation(cx, app, app.SelectedAgentID.Get, convState)
+	activeTimeline, timelineView := conversation.Timeline, conversation.View
+	isRunning := conversation.Running
 	// Search().Open/Close skip the focus return that Mod+F gets; ConversationState does not export it (https://github.com/nsgo-dev/nsgo/issues/2974).
 	toggleFind := func() {
 		if convState.SearchOpen() {
 			convState.Search().Close()
 		} else {
 			convState.Search().Open()
-		}
-	}
-
-	// Turns the reader opened, by agent and prompt sequence.
-	expandedTurns := core.NewSignalFunc(cx, map[string]bool{}, nil)
-	turnKey := func(agentID string, seq int64) string { return agentID + ":" + strconv.FormatInt(seq, 10) }
-	toggleTurn := func(seq int64) {
-		k := turnKey(app.SelectedAgentID.GetUntracked(), seq)
-		expandedTurns.Update(func(m map[string]bool) map[string]bool {
-			next := make(map[string]bool, len(m)+1)
-			for key, v := range m {
-				next[key] = v
-			}
-			next[k] = !m[k]
-			return next
-		})
-	}
-	projected := core.NewMemoFunc(cx, func() []chatview.Entry {
-		agID := app.SelectedAgentID.Get()
-		open := expandedTurns.Get()
-		// Find reaches folded turns: while it has a query every turn shows its rows.
-		searching := convState.SearchOpen() && convState.Search().Query() != ""
-		return chatview.Project(activeTimeline.Get(), chatview.ParseDisplay(app.Chat.Display.Get()), isRunning(), func(seq int64) bool {
-			return searching || open[turnKey(agID, seq)]
-		})
-	}, nil)
-	prompts := core.NewMemoFunc(cx, func() []protocol.TimelineRow { return chatview.Prompts(activeTimeline.Get()) }, nil)
-	// The user messages on screen, by sequence, for the outline rail to scroll to.
-	promptRefs := map[int64]*core.Ref{}
-	jumpToPrompt := func(seq int64) {
-		if ref := promptRefs[seq]; ref != nil {
-			ref.Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart, Animated: true, Margin: core.Edges{Top: 12}})
 		}
 	}
 
@@ -139,17 +71,6 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 		if ok {
 			app.ComposerDraft.Set(text)
 		}
-	}
-
-	isActivelyWorking := func() bool {
-		ag := app.SelectedAgent()
-		if ag == nil {
-			return false
-		}
-		if ag.Status != protocol.AgentStatusRunning && ag.Status != protocol.AgentStatusInitializing {
-			return false
-		}
-		return len(ag.PendingPermissions) == 0 && len(ag.PendingQuestions) == 0
 	}
 
 	return core.View{
@@ -276,11 +197,19 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 												Trigger: pill,
 												Children: []core.Node{
 													ui.MenuItem{
+														TestID:   "agent-tab-regenerate-title-" + item().ID,
+														Icon:     lucide.Sparkles,
+														TextFunc: func() string { return locales.TitleRegenerate(cx) },
+														Disabled: func() bool { return app.Titles.AgentRunning(item().ID) },
+														OnSelect: func() { app.Titles.RegenerateAgent(item().ID) },
+													},
+													ui.MenuItem{
 														TestID:   "agent-tab-move-" + item().ID,
 														Icon:     lucide.ArrowRightLeft,
 														TextFunc: func() string { return locales.AgentMoveAction(cx) },
 														OnSelect: func() { app.AgentMove.Open(item().ID, "", "") },
 													},
+													openInSplitItem(cx, app, "agent-tab-split-"+item().ID, func() string { return item().ID }),
 													ui.MenuItem{
 														TestID:   "agent-tab-archive-" + item().ID,
 														Icon:     lucide.Archive,
@@ -420,6 +349,13 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 														OnSelect: func() { chatMoreOpen.Set(false); forkAgent() },
 													},
 													ui.MenuItem{
+														TestID:   "btn-regenerate-agent-title",
+														Icon:     lucide.Sparkles,
+														TextFunc: func() string { return locales.TitleRegenerate(cx) },
+														Disabled: func() bool { return app.Titles.AgentRunning(app.SelectedAgentID.Get()) },
+														OnSelect: func() { chatMoreOpen.Set(false); app.Titles.RegenerateAgent(app.SelectedAgentID.GetUntracked()) },
+													},
+													ui.MenuItem{
 														TestID:   "btn-move-agent",
 														Icon:     lucide.ArrowRightLeft,
 														TextFunc: func() string { return locales.AgentMoveAction(cx) },
@@ -461,7 +397,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 												LabelFunc: func() string { return locales.ChatFindPlaceholder(cx) },
 												OnPress:   toggleFind,
 											},
-											timelinePromptsMenu(cx, app, timelineView.Get),
+											timelinePromptsMenu(cx, app, app.SelectedAgentID.Get, timelineView.Get),
 											ui.IconButton{
 												TestID:    "btn-export-chat",
 												Icon:      lucide.Download,
@@ -524,201 +460,17 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 			subagentParentCallout(cx, app),
 
 			// Conversation viewport
-			core.View{
-				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-				Children: []core.Node{
-					chat.Conversation{
-						TestID:       "agent-conversation",
-						State:        convState,
-						ContentWidth: 760,
-						JumpLabel:    "Jump to latest",
-						Children: []core.Node{
-							core.Show{
-								When: func() bool { return len(activeTimeline.Get()) == 0 },
-								Then: func(cx *core.Scope) core.Node {
-									return emptyChatState(cx, app)
-								},
-								Else: func(cx *core.Scope) core.Node {
-									return core.View{
-										Style: core.Style{Gap: 14, Padding: core.Symmetric(16, 16)},
-										Children: []core.Node{
-											timelineHistoryStart(cx, app, timelineView.Get),
-											core.Each(projected.Get, func(e chatview.Entry) string { return e.Key },
-												func(cx *core.Scope, item func() chatview.Entry, _ func() int) core.Node {
-													// Every row an entry shows maps to the entry's ref, so loading older history or the prompts menu can reveal it.
-													ref := &core.Ref{}
-													var owned []int64
-													release := func() {
-														for _, seq := range owned {
-															if rowRefs[seq] == ref {
-																delete(rowRefs, seq)
-															}
-														}
-														owned = nil
-													}
-													cx.Effect(func() {
-														e := item()
-														release()
-														switch e.Kind {
-														case chatview.EntryToolGroup:
-															for _, r := range e.Calls {
-																owned = append(owned, r.Sequence)
-															}
-														case chatview.EntryTurnSummary:
-														default:
-															owned = append(owned, e.Row.Sequence)
-														}
-														for _, seq := range owned {
-															rowRefs[seq] = ref
-														}
-													})
-													cx.Cleanup(release)
-													var node core.Node
-													switch item().Kind {
-													case chatview.EntryToolGroup:
-														node = toolGroupNode(cx, app, item, convState, promptRefs)
-													case chatview.EntryTurnSummary:
-														node = turnSummaryNode(cx, item, toggleTurn)
-													default:
-														row := timelineRowNode(cx, app, func() protocol.TimelineRow { return item().Row }, convState, promptRefs)
-														node = core.Show{
-															When: func() bool { return item().Nested },
-															Then: func(cx *core.Scope) core.Node { return nestedRows(cx, row) },
-															Else: func(cx *core.Scope) core.Node { return row },
-														}
-													}
-													return core.View{Ref: ref, Children: []core.Node{node}}
-												}),
-											// Working indicator when agent is actively running (hidden while paused on permission/question prompts)
-											core.Show{
-												When: isActivelyWorking,
-												Then: func(cx *core.Scope) core.Node {
-													return core.View{
-														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(4, 2)},
-														Children: []core.Node{
-															ui.Spinner{Size: 14},
-															ui.Textf(func() string { return locales.AgentStatusRunning(cx) }, 12.5, ui.Regular, colors.Muted),
-														},
-													}
-												},
-											},
-										},
-									}
-								},
-							},
-						},
-					},
-					timelineSyncStatus(cx, app, timelineView.Get),
-					// Prompt outline rail (wide layouts only, as Paseo's web rail)
-					core.Show{
-						When: func() bool {
-							return app.Chat.OutlineEnabled.Get() && (isCompact == nil || !isCompact()) && len(prompts.Get()) >= 2
-						},
-						Then: func(cx *core.Scope) core.Node { return chatOutlineRail(cx, prompts.Get, jumpToPrompt) },
-					},
-				},
-			},
+			conversation.Viewport(cx, "agent-conversation", 760, func(cx *core.Scope) core.Node { return emptyChatState(cx, app) }, func() bool { return isCompact == nil || !isCompact() }),
 
 			// Interactive pending permission cards & structured question / plan approval cards
-			pendingPermissionsBar(cx, app),
-			pendingQuestionsBar(cx, app, composerFocused.Get),
+			pendingPermissionsBar(cx, app, app.SelectedAgentID.Get),
+			pendingQuestionsBar(cx, app, app.SelectedAgentID.Get, composerFocused.Get),
 			usageLimitBar(cx, app),
 			agentMoveBar(cx, app),
 			compactHandoffDialog(cx, app),
 
 			// Interactive Agent Queue drawer (Send Now / Remove per queued message)
-			core.Show{
-				When: func() bool {
-					ag := app.SelectedAgent()
-					return ag != nil && len(ag.QueuedMessages) > 0
-				},
-				Then: func(cx *core.Scope) core.Node {
-					queued := func() []protocol.QueuedMessage {
-						if ag := app.SelectedAgent(); ag != nil {
-							return ag.QueuedMessages
-						}
-						return nil
-					}
-					return core.View{
-						TestID: "agent-queue-drawer",
-						Style: core.Style{
-							Gap:        4,
-							Padding:    core.Symmetric(6, 16),
-							Borders:    core.Edges{Top: 1},
-							FlexShrink: core.NoShrink,
-						},
-						StyleFunc: func() core.Style {
-							return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
-						},
-						Children: []core.Node{
-							core.View{
-								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-								Children: []core.Node{
-									ui.Icon(lucide.ListOrdered, 13, colors.Muted),
-									ui.Textf(func() string {
-										if ag := app.SelectedAgent(); ag != nil {
-											return locales.ComposerQueuedCount(cx, len(ag.QueuedMessages))
-										}
-										return ""
-									}, 12, ui.Medium, colors.Muted),
-								},
-							},
-							core.Each(queued, func(q protocol.QueuedMessage) string { return q.ID },
-								func(cx *core.Scope, item func() protocol.QueuedMessage, _ func() int) core.Node {
-									q := item()
-									return core.View{
-										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
-										Children: []core.Node{
-											core.Text{
-												Content:   q.Text,
-												MaxLines:  1,
-												Style:     core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1)},
-												StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
-											},
-											core.View{
-												Style: core.Style{Direction: core.Row, Gap: 4, FlexShrink: core.NoShrink},
-												Children: []core.Node{
-													ui.Button{
-														TestID:   "queue-edit",
-														TextFunc: func() string { return locales.QueueEdit(cx) },
-														Icon:     lucide.Pencil,
-														Variant:  ui.ButtonGhost,
-														Size:     ui.SizeSmall,
-														OnPress: func() {
-															if ag := app.SelectedAgent(); ag != nil {
-																app.EditQueuedMessage(ag.ID, q)
-															}
-														},
-													},
-													ui.Button{
-														Text:    "Send now",
-														Variant: ui.ButtonOutline,
-														Size:    ui.SizeSmall,
-														OnPress: func() {
-															if ag := app.SelectedAgent(); ag != nil {
-																app.SendQueuedMessageNow(ag.ID, q.ID)
-															}
-														},
-													},
-													ui.IconButton{
-														Icon:  lucide.X,
-														Size:  22,
-														Label: "Remove queued message",
-														OnPress: func() {
-															if ag := app.SelectedAgent(); ag != nil {
-																app.RemoveQueuedMessage(ag.ID, q.ID)
-															}
-														},
-													},
-												},
-											},
-										},
-									}
-								}),
-						},
-					}
-				},
-			},
+			agentQueueDrawer(cx, app, app.SelectedAgentID.Get),
 
 			// Composer dock
 			core.View{
@@ -730,7 +482,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 				},
 				Children: []core.Node{
 					// Goal chip: the objective the daemon keeps the agent working toward
-					goalChip(cx, app),
+					goalChip(cx, app, app.SelectedAgentID.Get),
 					// Composer tracks: latest task list, background work, and subagents
 					composerTracks(cx, app, activeTimeline.Get),
 					// Paseo-style floating diff stats pill (+N -M) right above composer when repo has changes
@@ -790,7 +542,10 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 					core.View{
 						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760)},
 						// chat.Composer reports neither its focus nor its arrow keys, so the wrapper follows the focus inside it and binds Up/Down only while it holds the focus over an empty or recalled draft. See https://github.com/nsgo-dev/nsgo/issues/2971.
-						OnFocusIn:  func() { composerFocused.Set(true) },
+						OnFocusIn: func() {
+							composerFocused.Set(true)
+							app.FocusedChatPane.Set(state.ChatPaneMain)
+						},
 						OnFocusOut: func() { composerFocused.Set(false) },
 						Children: []core.Node{
 							core.Show{
@@ -828,42 +583,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 										Children: []core.Node{
 											core.Each(app.PendingAttachments.Get, state.AttachmentKey,
 												func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
-													att := item()
-													icon, label, testID := lucide.Paperclip, att.Name, ""
-													if protocol.IsForgeAttachment(att) {
-														icon, label = lucide.CircleDot, state.ForgeAttachmentLabel(att)
-														if att.Type == protocol.AttachmentForgeChangeRequest {
-															icon = lucide.GitPullRequest
-														}
-														testID = "composer-forge-attachment-" + strings.ReplaceAll(state.AttachmentKey(att), ":", "-")
-													}
-													if protocol.IsContextAttachment(att) {
-														icon, label, testID = contextAttachmentIcon(att), state.ContextAttachmentLabel(att), "composer-context-attachment-"+att.Type
-													}
-													return core.View{
-														TestID: testID,
-														Style: core.Style{
-															Direction:    core.Row,
-															AlignItems:   core.AlignCenter,
-															Gap:          4,
-															Padding:      core.Symmetric(3, 8),
-															CornerRadius: 999,
-															BorderWidth:  1,
-														},
-														StyleFunc: func() core.Style {
-															return core.Style{Background: colors.Inset(), BorderColor: colors.Border()}
-														},
-														Children: []core.Node{
-															ui.Icon(icon, 11, colors.Muted),
-															core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
-															ui.IconButton{
-																Icon:    lucide.X,
-																Size:    16,
-																Label:   "Remove attachment",
-																OnPress: func() { app.RemovePendingAttachment(att) },
-															},
-														},
-													}
+													return composerAttachmentChip(cx, item(), func() { app.RemovePendingAttachment(item()) })
 												}),
 										},
 									}
@@ -1002,9 +722,12 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol.TimelineRow, conv *chat.ConversationState, promptRefs map[int64]*core.Ref) core.Node {
+func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string, itemFn func() protocol.TimelineRow, conv *chat.ConversationState, promptRefs map[int64]*core.Ref) core.Node {
 	colors := ui.ColorsOf(cx)
 	row := itemFn()
+	if row.Item.Limit != nil {
+		return turnLimitRow(cx, app, itemFn)
+	}
 	switch row.Item.Type {
 	case protocol.TimelineUserMessage:
 		ref := &core.Ref{}
@@ -1095,7 +818,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 					Icon:     lucide.Link,
 					TextFunc: func() string { return locales.ComposerCopyPromptLink(cx) },
 					OnSelect: func() {
-						cx.SetClipboard(app.MessagePromptLink(app.SelectedAgentID.GetUntracked(), itemFn().Item.Text))
+						cx.SetClipboard(app.MessagePromptLink(core.Untracked(cx, agentID), itemFn().Item.Text))
 						app.NotifyInfo(locales.ComposerPromptLinkCopied(cx))
 					},
 				},
@@ -1134,8 +857,10 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 							RenderMath:      formula.RenderMath,
 							OnLinkPress:     func(e textview.LinkPressEvent) { openReplyLink(cx, app, e.URL) },
 							RenderImage:     func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
+							Extensions:      []textview.Extension{redactedExtension},
+							RenderCustom:    redactedChip,
 						},
-						quoteSelectionButton(cx, app, itemFn, selection),
+						quoteSelectionButton(cx, app, agentID, itemFn, selection),
 					},
 				},
 				// Clickable file-path chips extracted from assistant response (opens directly in Editor!)
@@ -1188,18 +913,24 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 									Size:  24,
 									Label: "Fork from here",
 									OnPress: func() {
-										if ag := app.SelectedAgent(); ag != nil {
-											app.ForkAgent(ag.ID, itemFn().Sequence)
+										if id := core.Untracked(cx, agentID); id != "" {
+											app.ForkAgent(id, itemFn().Sequence)
 										}
 									},
 								},
-								ui.IconButton{
-									Icon:  lucide.RotateCcw,
-									Size:  24,
-									Label: "Rewind to here",
-									OnPress: func() {
-										rCopy := itemFn()
-										app.RewindTargetRow.Set(&rCopy)
+								// The rewind dialog acts on the agent in the main view, so the split's rows leave it out.
+								core.Show{
+									When: func() bool { return agentID() == app.SelectedAgentID.Get() },
+									Then: func(cx *core.Scope) core.Node {
+										return ui.IconButton{
+											Icon:  lucide.RotateCcw,
+											Size:  24,
+											Label: "Rewind to here",
+											OnPress: func() {
+												rCopy := itemFn()
+												app.RewindTargetRow.Set(&rCopy)
+											},
+										}
 									},
 								},
 							},
@@ -1472,9 +1203,9 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 }
 
 // pendingPermissionsBar shows the permission requests of the selected agent and of its child agents, each child's labelled with its title, with the decision buttons answering the agent that asks.
-func pendingPermissionsBar(cx *core.Scope, app *state.AppState) core.Node {
+func pendingPermissionsBar(cx *core.Scope, app *state.AppState, agentID func() string) core.Node {
 	colors := ui.ColorsOf(cx)
-	perms := func() []pendingApproval { return pendingApprovals(app) }
+	perms := func() []pendingApproval { return pendingApprovals(app, agentID) }
 	return core.Show{
 		When: func() bool { return len(perms()) > 0 },
 		Then: func(cx *core.Scope) core.Node {
@@ -1625,6 +1356,15 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return app.CurrentForge() != nil },
 						Then: func(cx *core.Scope) core.Node { return composerForgeMenu(cx, app) },
+					},
+
+					// Board cards to run in the open agent's chat.
+					core.Show{
+						When: func() bool {
+							ws := app.SelectedWorkspace()
+							return app.SelectedAgentID.Get() != "" && ws != nil && ws.ProjectID != ""
+						},
+						Then: func(cx *core.Scope) core.Node { return composerBoardsMenu(cx, app) },
 					},
 
 					// Provider, model, mode, thinking and provider option controls

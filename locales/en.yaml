@@ -138,6 +138,14 @@ agentFork:
   message: Fork
 agentArchive:
   message: Archive
+titleRegenerate:
+  message: "Regenerate title"
+titleRegenerateConfirmTitle:
+  message: "Replace “{title}”?"
+titleRegenerateConfirmDescription:
+  message: "You chose this title. Kaji will write a new one from the first prompt, and won't keep your title."
+titleRegenerateConfirm:
+  message: "Replace title"
 agentMoveAction:
   message: "Continue on host…"
 agentMoveTitle:
@@ -264,6 +272,38 @@ agentTurnStalled:
 agentTurnStalledTools:
   message: "Still running: {tools}"
   description: Lists the tools that were in flight when a stalled turn was stopped.
+turnLimitTimeNotice:
+  message: "Turn time limit: {left} of {limit} minutes left"
+  description: Timeline warning when a turn used most of its wall-time limit.
+turnLimitCostNotice:
+  message: "Turn cost limit: {left} of {limit} left"
+  description: Timeline warning when a turn used most of its cost limit; amounts include the currency sign.
+turnLimitTimeStopped:
+  message: "Turn time limit reached ({minutes} min) — turn stopped"
+turnLimitCostStopped:
+  message: "Turn cost limit reached ({amount}) — turn stopped"
+turnLimitCostCap:
+  message: "Cost cap reached: {amount}"
+turnLimitBudgetTurns:
+  message: "{count, plural, one {Budget used up: # turn} other {Budget used up: # turns}}"
+turnLimitBudgetTokens:
+  message: "Budget used up: {tokens} tokens"
+turnLimitBudgetCost:
+  message: "Budget used up: {amount}"
+turnLimitHeldDetail:
+  message: New messages wait in the queue until the limit is raised.
+turnLimitRaise:
+  message: Raise limit
+turnLimitContinueOnce:
+  message: Continue once
+turnLimitNewLimit:
+  message: New limit
+turnLimitUnitMinutes:
+  message: min
+turnLimitUnitTurns:
+  message: turns
+turnLimitUnitTokens:
+  message: tokens
 agentReasoning:
   message: Thinking
 agentToolOutput:
@@ -546,6 +586,8 @@ settingsProviderUnavailable:
   message: Not installed
 settingsProviderCustom:
   message: Add custom ACP provider
+settingsProviderCustomInvalid:
+  message: "Invalid command: {error}"
 settingsPluginInstall:
   message: Install plugin
 settingsPluginEmpty:
@@ -1204,6 +1246,62 @@ boardInReview:
   message: In Review
 boardDone:
   message: Done
+boardAddCard:
+  message: Add card
+boardCardTitle:
+  message: Title
+boardCardPrompt:
+  message: Prompt
+boardCardAttach:
+  message: Attach files
+boardCardStart:
+  message: Start
+boardCardOpenChat:
+  message: Open chat
+boardCardSendBack:
+  message: Send back
+boardCardSendBackPlaceholder:
+  message: "What should change?"
+boardCardAccept:
+  message: Accept
+boardCardEdit:
+  message: Edit
+boardCardMore:
+  message: More actions
+boardCardNeedsYou:
+  message: Needs you
+boardCardRunning:
+  message: Running
+boardCardIdle:
+  message: Idle
+boardCardStarting:
+  message: Starting
+boardCardMoveLeft:
+  message: Move left
+boardCardMoveRight:
+  message: Move right
+boardProject:
+  message: Project
+boardSelect:
+  message: Board
+boardNew:
+  message: New board
+boardAutoRun:
+  message: Auto-run
+boardConcurrency:
+  message: Cards in progress at once
+boardSettings:
+  message: Board settings
+boardName:
+  message: Name
+boardProvider:
+  message: Provider
+boardModel:
+  message: Model
+boardBaseBranch:
+  message: Base branch
+boardArchiveOnAccept:
+  message: Archive the workspace when a card is accepted
 sidebarActiveFirst:
   message: Active-first sort
 sidebarHideAutomation:
@@ -1258,6 +1356,40 @@ wsEnvValPlaceholder:
   message: value
 wsEnvSyncDisk:
   message: Sync .env file
+secretsTitle:
+  message: Secrets
+secretsSubtitle:
+  message: Injected into agents, terminals and scripts as environment variables and masked as [REDACTED:NAME] in timelines, notifications and tool results. A saved value can't be read back.
+secretsModelNote:
+  message: Masking happens in Kaji. A model still sees a value its agent prints, because the provider receives the output first.
+secretsEmpty:
+  message: No secrets
+secretsAdd:
+  message: Add secret
+secretsReplace:
+  message: Replace
+secretsNamePlaceholder:
+  message: SECRET_NAME
+secretsValuePlaceholder:
+  message: Value
+secretsShowValue:
+  message: Show value while typing
+secretsNameHint:
+  message: Upper-case letters, digits and underscores
+secretsTooShort:
+  message: "At least {count} characters"
+secretsShortWarning:
+  message: Short values are masked wherever they appear, including normal words.
+secretsSaved:
+  message: "Saved secret {name}"
+secretsScopeDaemon:
+  message: All workspaces
+secretsScopeProject:
+  message: Project
+secretsScopeWorkspace:
+  message: Workspace
+secretsRedacted:
+  message: "Secret {name}, redacted"
 terminalSplit:
   message: Split Terminal
 terminalUnsplit:
@@ -1709,6 +1841,22 @@ sideChatNeedsAgent:
   message: "Open an agent to start a side chat"
 sideChatAwaitingInput:
   message: "The side chat is waiting for your answer"
+agentSplitOpen:
+  message: "Open in split"
+agentSplitToggle:
+  message: "Toggle agent split"
+agentSplitSwap:
+  message: "Swap"
+agentSplitOpenMain:
+  message: "Open in main view"
+agentSplitUngroup:
+  message: "Ungroup"
+agentSplitEmpty:
+  message: "No messages yet."
+agentSplitPlaceholder:
+  message: "Message this agent"
+agentSplitNoOther:
+  message: "No other agent to open beside this one"
 setupTitle:
   message: Worktree setup
 setupStatusRunning:
@@ -1869,6 +2017,20 @@ diffSharedWorktree:
   message: "Shared worktree: other agents ran here during this turn, so their edits are included"
 diffHideTests:
   message: Hide tests
+diffFileOrder:
+  message: File order
+diffOrderTree:
+  message: "Order: tree"
+diffOrderImportance:
+  message: "Order: importance"
+diffApplyFileOrder:
+  message: Apply updated file order
+diffGeneratedFiles:
+  message: "{count, plural, one {# generated file} other {# generated files}}"
+diffGeneratedDeferred:
+  message: Large generated change not loaded
+diffLoadDiff:
+  message: Load diff
 diffOnlyTests:
   message: Only test files changed
 diffChangedFiles:
@@ -1961,6 +2123,10 @@ composerAttachForge:
   message: Attach issue or pull request
 composerForgeEmpty:
   message: No open issues or pull requests
+composerBoards:
+  message: Run a board card in this chat
+composerBoardsEmpty:
+  message: No cards in To do
 composerForgeLoading:
   message: Loading issues and pull requests…
 metadataGenerate:
@@ -2015,6 +2181,38 @@ autoReviewModelInherit:
   message: "Automatic"
 autoReviewSaveError:
   message: "Unable to update auto review"
+settingsLimitsTitle:
+  message: Limits
+settingsLimitsFooter:
+  message: Time spent waiting for your answer or with the computer asleep does not count. Cost limits apply only to providers that report cost; Claude reports a turn's cost when the turn ends, so its turn cost limit warns rather than stops. Other providers are limited by time, turns and tokens. Override them for one agent with kaji agent limits.
+settingsLimitsTurnTime:
+  message: Turn time limit
+settingsLimitsTurnTimeDetail:
+  message: Stops a turn that runs longer
+settingsLimitsTurnCost:
+  message: Turn cost limit
+settingsLimitsCostDetail:
+  message: Stops a turn that costs more
+settingsLimitsAgentCost:
+  message: Cost cap per agent
+settingsLimitsAgentCostDetail:
+  message: Holds an agent's next turn until you raise its cap
+settingsLimitsChildTurns:
+  message: Subagent turn budget
+settingsLimitsChildDetail:
+  message: For agents another agent creates without a budget; they are warned at 80%
+settingsLimitsChildTokens:
+  message: Subagent token budget
+settingsLimitsChildCost:
+  message: Subagent cost budget
+settingsLimitsOff:
+  message: Off
+settingsLimitsMinutes:
+  message: "{minutes, plural, one {# minute} other {# minutes}}"
+settingsLimitsTurns:
+  message: "{count, plural, one {# turn} other {# turns}}"
+settingsLimitsTokens:
+  message: "{tokens} tokens"
 fileChangedOnDisk:
   message: Changed on disk
 fileDeletedOnDisk:
