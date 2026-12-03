@@ -1131,6 +1131,8 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 							RenderMath:      formula.RenderMath,
 							OnLinkPress:     func(e textview.LinkPressEvent) { openReplyLink(cx, app, e.URL) },
 							RenderImage:     func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
+							Extensions:      []textview.Extension{redactedExtension},
+							RenderCustom:    redactedChip,
 						},
 						quoteSelectionButton(cx, app, itemFn, selection),
 					},

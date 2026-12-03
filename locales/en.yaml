@@ -1218,6 +1218,40 @@ wsEnvValPlaceholder:
   message: value
 wsEnvSyncDisk:
   message: Sync .env file
+secretsTitle:
+  message: Secrets
+secretsSubtitle:
+  message: Injected into agents, terminals and scripts as environment variables and masked as [REDACTED:NAME] in timelines, notifications and tool results. A saved value can't be read back.
+secretsModelNote:
+  message: Masking happens in Kaji. A model still sees a value its agent prints, because the provider receives the output first.
+secretsEmpty:
+  message: No secrets
+secretsAdd:
+  message: Add secret
+secretsReplace:
+  message: Replace
+secretsNamePlaceholder:
+  message: SECRET_NAME
+secretsValuePlaceholder:
+  message: Value
+secretsShowValue:
+  message: Show value while typing
+secretsNameHint:
+  message: Upper-case letters, digits and underscores
+secretsTooShort:
+  message: "At least {count} characters"
+secretsShortWarning:
+  message: Short values are masked wherever they appear, including normal words.
+secretsSaved:
+  message: "Saved secret {name}"
+secretsScopeDaemon:
+  message: All workspaces
+secretsScopeProject:
+  message: Project
+secretsScopeWorkspace:
+  message: Workspace
+secretsRedacted:
+  message: "Secret {name}, redacted"
 terminalSplit:
   message: Split Terminal
 terminalUnsplit:

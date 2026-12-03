@@ -283,6 +283,7 @@ type AppState struct {
 	ListeningPorts       *core.Signal[[]protocol.ListeningPort]
 	WorkspaceEnv         *core.Signal[map[string]string]
 	WorkspaceEnvPath     *core.Signal[string]
+	WorkspaceSecrets     *core.Signal[[]protocol.SecretInfo] // names of the secrets in effect, never values: locked rows in the env editor
 	ForgeIssues          *core.Signal[[]protocol.ForgeIssue]
 	LinearIssues         *core.Signal[[]protocol.ForgeIssue]
 	JiraIssues           *core.Signal[[]protocol.ForgeIssue]
@@ -488,6 +489,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ListeningPorts:       core.NewSignalFunc(cx, []protocol.ListeningPort(nil), nil),
 		WorkspaceEnv:         core.NewSignalFunc(cx, map[string]string{}, nil),
 		WorkspaceEnvPath:     core.NewSignal(cx, ""),
+		WorkspaceSecrets:     core.NewSignalFunc(cx, []protocol.SecretInfo(nil), nil),
 		ForgeIssues:          core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
 		LinearIssues:         core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
 		JiraIssues:           core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
@@ -1037,6 +1039,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 		s.ActiveTerminalID.Set("")
 		s.SplitTerminalID.Set("")
 		s.WorkspaceEnv.Set(map[string]string{})
+		s.WorkspaceSecrets.Set(nil)
 		s.ForgeIssues.Set(nil)
 		s.Shell.restoreWorkspaceSession(wsID)
 	}
