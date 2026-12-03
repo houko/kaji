@@ -55,10 +55,11 @@ const (
 	KajiToolGroupBrowser       = "browser"
 	KajiToolGroupWorkspace     = "workspace"
 	KajiToolGroupPullRequests  = "pull_requests"
+	KajiToolGroupVisuals       = "visuals"
 )
 
 // KajiToolGroups lists every Kaji MCP tool group in display order.
-var KajiToolGroups = []string{KajiToolGroupOrchestration, KajiToolGroupWorkspace, KajiToolGroupSchedules, KajiToolGroupPullRequests, KajiToolGroupBrowser}
+var KajiToolGroups = []string{KajiToolGroupOrchestration, KajiToolGroupWorkspace, KajiToolGroupSchedules, KajiToolGroupPullRequests, KajiToolGroupBrowser, KajiToolGroupVisuals}
 
 // KajiToolGroupsLayoutVersion is the current tool group layout. Version 1 split the workspace/terminal tools and the pull request watch tools out of the orchestration group into the workspace and pull_requests groups.
 const KajiToolGroupsLayoutVersion = 1
