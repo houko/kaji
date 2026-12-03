@@ -205,6 +205,7 @@ func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincip
 	s.registerProviderTools(c)
 	s.registerScheduleTools(c)
 	registerBrowserTools(c, s.agents, s.deps.Browser)
+	s.registerVisualTools(c)
 	if s.deps.ChangeRequests != nil {
 		registerChangeRequestTools(c, s.deps.ChangeRequests)
 	}

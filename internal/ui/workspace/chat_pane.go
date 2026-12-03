@@ -1326,6 +1326,9 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 	case protocol.TimelineUsageResumed:
 		return usageLimitResumedRow(cx)
 
+	case protocol.TimelineVisual:
+		return visualTimelineCard(cx, app, itemFn)
+
 	default:
 		return core.View{
 			Style: core.Style{Padding: core.Symmetric(4, 8), AlignItems: core.AlignCenter},

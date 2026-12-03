@@ -18,6 +18,7 @@ const (
 	TimelineProviderSwitch   TimelineItemType = "provider_switch"
 	// TimelineUsageResumed records the prompt the daemon sent to continue a turn after its account usage limit reset.
 	TimelineUsageResumed TimelineItemType = "usage_resumed"
+	TimelineVisual       TimelineItemType = "visual"
 )
 
 // ToolCallStatus tracks the lifecycle of an individual tool invocation.
@@ -107,6 +108,9 @@ type TimelineItem struct {
 	PluginID   string         `json:"pluginId,omitempty"`
 	Title      string         `json:"title,omitempty"`
 	PluginData map[string]any `json:"pluginData,omitempty"`
+	// Visual fields (Type == TimelineVisual): the HTML visual an agent published with render_visual, stored at VisualPath(VisualID) in the workspace and titled by Title.
+	VisualID     string `json:"visualId,omitempty"`
+	VisualHeight int    `json:"visualHeight,omitempty"`
 }
 
 // TurnDiffStat summarizes what one agent turn changed in its checkout, between its start and end checkpoints.

@@ -119,24 +119,29 @@ func (m *Manager) AppendPluginTimeline(req protocol.AgentTimelineAppendRequest) 
 	if strings.TrimSpace(req.Title) == "" && strings.TrimSpace(req.Text) == "" {
 		return protocol.TimelineRow{}, errors.New("a plugin timeline item needs a title or text")
 	}
-	m.mu.RLock()
-	la, ok := m.agents[req.AgentID]
-	m.mu.RUnlock()
-	if !ok {
-		return protocol.TimelineRow{}, fmt.Errorf("agent %q not found", req.AgentID)
-	}
-	la.mu.Lock()
-	snap := la.snap
-	la.mu.Unlock()
-	row, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, protocol.TimelineItem{
+	return m.appendLiveTimelineItem(req.AgentID, protocol.TimelineItem{
 		Type:       protocol.TimelinePlugin,
 		ID:         "plugin-" + uuid.NewString()[:8],
-		TurnID:     snap.ActiveTurnID,
 		PluginID:   req.PluginID,
 		Title:      req.Title,
 		Text:       req.Text,
 		PluginData: req.Data,
 	})
+}
+
+// appendLiveTimelineItem appends an item outside the provider's own stream to an agent's timeline, in its active turn, and streams it to clients.
+func (m *Manager) appendLiveTimelineItem(agentID string, item protocol.TimelineItem) (protocol.TimelineRow, error) {
+	m.mu.RLock()
+	la, ok := m.agents[agentID]
+	m.mu.RUnlock()
+	if !ok {
+		return protocol.TimelineRow{}, fmt.Errorf("agent %q not found", agentID)
+	}
+	la.mu.Lock()
+	snap := la.snap
+	la.mu.Unlock()
+	item.TurnID = snap.ActiveTurnID
+	row, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, item)
 	if err != nil {
 		return protocol.TimelineRow{}, err
 	}

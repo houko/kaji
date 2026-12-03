@@ -718,6 +718,20 @@ chatExportMarkdown:
   message: 会話を Markdown でエクスポート
 chatExportedToast:
   message: 会話の Markdown をクリップボードにコピーしました
+visualExpand:
+  message: "拡大"
+visualCopyHtml:
+  message: "HTML をコピー"
+visualCopied:
+  message: "ビジュアルの HTML をコピーしました"
+visualSaveAs:
+  message: "名前を付けて保存…"
+visualUnavailable:
+  message: "このビジュアルは利用できなくなりました"
+visualOpenLinkTitle:
+  message: "ブラウザーでリンクを開きますか？"
+visualOpenLink:
+  message: "開く"
 contextWindowTitle:
   message: コンテキストウィンドウ詳細
 contextInputTokens:
@@ -1128,6 +1142,10 @@ settingsToolGroupPullRequests:
   message: プルリクエスト
 settingsToolGroupBrowser:
   message: ブラウザー
+settingsToolGroupVisuals:
+  message: "ビジュアル返信"
+settingsToolGroupVisualsDesc:
+  message: "エージェントがチャットに表示するグラフ・表・図"
 composerModelDefault:
   message: "デフォルト"
 providerDetails:

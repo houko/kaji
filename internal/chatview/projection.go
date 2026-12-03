@@ -246,11 +246,16 @@ func isReply(e Entry) bool {
 	return e.Kind == EntryRow && e.Row.Item.Type == protocol.TimelineAssistantMessage
 }
 
+// staysVisibleWhenCollapsed keeps turn triggers, context markers and published visuals out of a folded turn; a visual is part of the answer and shows above the reply.
 func staysVisibleWhenCollapsed(e Entry) bool {
 	if e.Kind != EntryRow {
 		return false
 	}
-	return IsTurnTrigger(e.Row) || e.Row.Item.Type == protocol.TimelineCompaction || e.Row.Item.Type == protocol.TimelineProviderSwitch
+	switch e.Row.Item.Type {
+	case protocol.TimelineCompaction, protocol.TimelineProviderSwitch, protocol.TimelineVisual:
+		return true
+	}
+	return IsTurnTrigger(e.Row)
 }
 
 // lastReplyIndex finds the start of the turn's last reply in [start, end), keeping a reply split across rows of one provider message whole.

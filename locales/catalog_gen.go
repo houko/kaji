@@ -611,6 +611,13 @@ const (
 	textChatFindPlaceholder
 	textChatExportMarkdown
 	textChatExportedToast
+	textVisualExpand
+	textVisualCopyHtml
+	textVisualCopied
+	textVisualSaveAs
+	textVisualUnavailable
+	textVisualOpenLinkTitle
+	textVisualOpenLink
 	textContextWindowTitle
 	textContextInputTokens
 	textContextCachedTokens
@@ -811,6 +818,8 @@ const (
 	textSettingsToolGroupSchedules
 	textSettingsToolGroupPullRequests
 	textSettingsToolGroupBrowser
+	textSettingsToolGroupVisuals
+	textSettingsToolGroupVisualsDesc
 	textComposerModelDefault
 	textProviderDetails
 	textProviderEnabled
@@ -1683,6 +1692,13 @@ var keyOfText = [numTexts]string{
 	"chatFindPlaceholder",
 	"chatExportMarkdown",
 	"chatExportedToast",
+	"visualExpand",
+	"visualCopyHtml",
+	"visualCopied",
+	"visualSaveAs",
+	"visualUnavailable",
+	"visualOpenLinkTitle",
+	"visualOpenLink",
 	"contextWindowTitle",
 	"contextInputTokens",
 	"contextCachedTokens",
@@ -1883,6 +1899,8 @@ var keyOfText = [numTexts]string{
 	"settingsToolGroupSchedules",
 	"settingsToolGroupPullRequests",
 	"settingsToolGroupBrowser",
+	"settingsToolGroupVisuals",
+	"settingsToolGroupVisualsDesc",
 	"composerModelDefault",
 	"providerDetails",
 	"providerEnabled",
@@ -2753,6 +2771,13 @@ var textsEn = i18n.NewTexts(""+
 	"Find in conversation…"+
 	"Export conversation as Markdown"+
 	"Conversation Markdown copied to clipboard"+
+	"Expand"+
+	"Copy HTML"+
+	"Visual HTML copied to clipboard"+
+	"Save as…"+
+	"This visual is no longer available"+
+	"Open link in your browser?"+
+	"Open"+
 	"Context Window Breakdown"+
 	"Input tokens"+
 	"Cached input tokens"+
@@ -2953,6 +2978,8 @@ var textsEn = i18n.NewTexts(""+
 	"Schedules"+
 	"Pull requests"+
 	"Browser"+
+	"Visual replies"+
+	"Charts, tables and diagrams agents show in the chat"+
 	"Default"+
 	"Provider details"+
 	"Enabled"+
@@ -3820,6 +3847,13 @@ var textsEn = i18n.NewTexts(""+
 		23,
 		31,
 		41,
+		6,
+		9,
+		31,
+		10,
+		34,
+		26,
+		4,
 		24,
 		12,
 		19,
@@ -4020,6 +4054,8 @@ var textsEn = i18n.NewTexts(""+
 		9,
 		13,
 		7,
+		14,
+		51,
 		7,
 		16,
 		7,
@@ -4890,6 +4926,13 @@ var textsJa = i18n.NewTexts(""+
 	"会話内を検索…"+
 	"会話を Markdown でエクスポート"+
 	"会話の Markdown をクリップボードにコピーしました"+
+	"拡大"+
+	"HTML をコピー"+
+	"ビジュアルの HTML をコピーしました"+
+	"名前を付けて保存…"+
+	"このビジュアルは利用できなくなりました"+
+	"ブラウザーでリンクを開きますか？"+
+	"開く"+
 	"コンテキストウィンドウ詳細"+
 	"入力トークン"+
 	"キャッシュ入力トークン"+
@@ -5090,6 +5133,8 @@ var textsJa = i18n.NewTexts(""+
 	"スケジュール"+
 	"プルリクエスト"+
 	"ブラウザー"+
+	"ビジュアル返信"+
+	"エージェントがチャットに表示するグラフ・表・図"+
 	"デフォルト"+
 	"プロバイダーの詳細"+
 	"有効"+
@@ -5957,6 +6002,13 @@ var textsJa = i18n.NewTexts(""+
 		21,
 		40,
 		67,
+		6,
+		17,
+		48,
+		27,
+		57,
+		48,
+		6,
 		39,
 		18,
 		33,
@@ -6157,6 +6209,8 @@ var textsJa = i18n.NewTexts(""+
 		18,
 		21,
 		15,
+		21,
+		69,
 		15,
 		27,
 		6,
@@ -7027,6 +7081,13 @@ var textsZhHans = i18n.NewTexts(""+
 	"在当前对话中查找…"+
 	"导出对话为 Markdown"+
 	"已复制对话 Markdown 到剪贴板"+
+	"展开"+
+	"复制 HTML"+
+	"已复制可视化内容的 HTML"+
+	"另存为…"+
+	"此可视化内容已不可用"+
+	"在浏览器中打开链接？"+
+	"打开"+
 	"上下文窗口明细"+
 	"输入 Token"+
 	"缓存命中 Token"+
@@ -7227,6 +7288,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"定时任务"+
 	"拉取请求"+
 	"浏览器"+
+	"可视化回复"+
+	"智能体在对话中展示的图表、表格和示意图"+
 	"默认"+
 	"提供商详情"+
 	"启用"+
@@ -8094,6 +8157,13 @@ var textsZhHans = i18n.NewTexts(""+
 		27,
 		24,
 		37,
+		6,
+		11,
+		32,
+		12,
+		30,
+		30,
+		6,
 		21,
 		12,
 		18,
@@ -8294,6 +8364,8 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		12,
 		9,
+		15,
+		57,
 		6,
 		15,
 		6,
@@ -12057,6 +12129,55 @@ func ChatExportedToast(cx *core.Scope) string { return For(cx).ChatExportedToast
 // ChatExportedToast is the package's ChatExportedToast in the language of msgs.
 func (msgs Messages) ChatExportedToast() string { return msgs.text(textChatExportedToast) }
 
+// VisualExpand says "Expand"
+// in the language the app shows under cx.
+func VisualExpand(cx *core.Scope) string { return For(cx).VisualExpand() }
+
+// VisualExpand is the package's VisualExpand in the language of msgs.
+func (msgs Messages) VisualExpand() string { return msgs.text(textVisualExpand) }
+
+// VisualCopyHtml says "Copy HTML"
+// in the language the app shows under cx.
+func VisualCopyHtml(cx *core.Scope) string { return For(cx).VisualCopyHtml() }
+
+// VisualCopyHtml is the package's VisualCopyHtml in the language of msgs.
+func (msgs Messages) VisualCopyHtml() string { return msgs.text(textVisualCopyHtml) }
+
+// VisualCopied says "Visual HTML copied to clipboard"
+// in the language the app shows under cx.
+func VisualCopied(cx *core.Scope) string { return For(cx).VisualCopied() }
+
+// VisualCopied is the package's VisualCopied in the language of msgs.
+func (msgs Messages) VisualCopied() string { return msgs.text(textVisualCopied) }
+
+// VisualSaveAs says "Save as…"
+// in the language the app shows under cx.
+func VisualSaveAs(cx *core.Scope) string { return For(cx).VisualSaveAs() }
+
+// VisualSaveAs is the package's VisualSaveAs in the language of msgs.
+func (msgs Messages) VisualSaveAs() string { return msgs.text(textVisualSaveAs) }
+
+// VisualUnavailable says "This visual is no longer available"
+// in the language the app shows under cx.
+func VisualUnavailable(cx *core.Scope) string { return For(cx).VisualUnavailable() }
+
+// VisualUnavailable is the package's VisualUnavailable in the language of msgs.
+func (msgs Messages) VisualUnavailable() string { return msgs.text(textVisualUnavailable) }
+
+// VisualOpenLinkTitle says "Open link in your browser?"
+// in the language the app shows under cx.
+func VisualOpenLinkTitle(cx *core.Scope) string { return For(cx).VisualOpenLinkTitle() }
+
+// VisualOpenLinkTitle is the package's VisualOpenLinkTitle in the language of msgs.
+func (msgs Messages) VisualOpenLinkTitle() string { return msgs.text(textVisualOpenLinkTitle) }
+
+// VisualOpenLink says "Open"
+// in the language the app shows under cx.
+func VisualOpenLink(cx *core.Scope) string { return For(cx).VisualOpenLink() }
+
+// VisualOpenLink is the package's VisualOpenLink in the language of msgs.
+func (msgs Messages) VisualOpenLink() string { return msgs.text(textVisualOpenLink) }
+
 // ContextWindowTitle says "Context Window Breakdown"
 // in the language the app shows under cx.
 func ContextWindowTitle(cx *core.Scope) string { return For(cx).ContextWindowTitle() }
@@ -13665,6 +13786,26 @@ func SettingsToolGroupBrowser(cx *core.Scope) string { return For(cx).SettingsTo
 // SettingsToolGroupBrowser is the package's SettingsToolGroupBrowser in the language of msgs.
 func (msgs Messages) SettingsToolGroupBrowser() string {
 	return msgs.text(textSettingsToolGroupBrowser)
+}
+
+// SettingsToolGroupVisuals says "Visual replies"
+// in the language the app shows under cx.
+func SettingsToolGroupVisuals(cx *core.Scope) string { return For(cx).SettingsToolGroupVisuals() }
+
+// SettingsToolGroupVisuals is the package's SettingsToolGroupVisuals in the language of msgs.
+func (msgs Messages) SettingsToolGroupVisuals() string {
+	return msgs.text(textSettingsToolGroupVisuals)
+}
+
+// SettingsToolGroupVisualsDesc says "Charts, tables and diagrams agents show in the chat"
+// in the language the app shows under cx.
+func SettingsToolGroupVisualsDesc(cx *core.Scope) string {
+	return For(cx).SettingsToolGroupVisualsDesc()
+}
+
+// SettingsToolGroupVisualsDesc is the package's SettingsToolGroupVisualsDesc in the language of msgs.
+func (msgs Messages) SettingsToolGroupVisualsDesc() string {
+	return msgs.text(textSettingsToolGroupVisualsDesc)
 }
 
 // ComposerModelDefault says "Default"

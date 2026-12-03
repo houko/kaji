@@ -722,6 +722,20 @@ chatExportMarkdown:
   message: Export conversation as Markdown
 chatExportedToast:
   message: Conversation Markdown copied to clipboard
+visualExpand:
+  message: "Expand"
+visualCopyHtml:
+  message: "Copy HTML"
+visualCopied:
+  message: "Visual HTML copied to clipboard"
+visualSaveAs:
+  message: "Save as…"
+visualUnavailable:
+  message: "This visual is no longer available"
+visualOpenLinkTitle:
+  message: "Open link in your browser?"
+visualOpenLink:
+  message: "Open"
 contextWindowTitle:
   message: Context Window Breakdown
 contextInputTokens:
@@ -1143,6 +1157,10 @@ settingsToolGroupPullRequests:
   message: Pull requests
 settingsToolGroupBrowser:
   message: Browser
+settingsToolGroupVisuals:
+  message: "Visual replies"
+settingsToolGroupVisualsDesc:
+  message: "Charts, tables and diagrams agents show in the chat"
 composerModelDefault:
   message: "Default"
 providerDetails:
