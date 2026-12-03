@@ -68,6 +68,7 @@ type agentIDInput struct {
 type agentActivityInput struct {
 	AgentID  string `json:"agentId" jsonschema:"Agent ID"`
 	Limit    int    `json:"limit,omitempty" jsonschema:"Number of entries to include (default 20): the most recent ones, or the first ones of the sinceSeq/untilSeq range"`
+	Offset   int    `json:"offset,omitempty" jsonschema:"Number of newest entries to skip, to page back through older activity (default 0); ignored when sinceSeq/untilSeq is set"`
 	SinceSeq int64  `json:"sinceSeq,omitempty" jsonschema:"Read entries from this timeline sequence on, oldest first, each prefixed with #sequence; nextSinceSeq in the result continues the range"`
 	UntilSeq int64  `json:"untilSeq,omitempty" jsonschema:"Last timeline sequence to read when sinceSeq is set (default: the newest)"`
 }
@@ -386,14 +387,14 @@ func (s *Server) registerAgentTools(c *catalog) {
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "get_agent_activity",
-		Description: "Return recent agent timeline entries as a curated summary, or the entries of a timeline sequence range (sinceSeq/untilSeq), such as history a context handoff omitted",
+		Description: "Return recent agent timeline entries as a curated summary (page back through older entries with offset while hasMore is true), or the entries of a timeline sequence range (sinceSeq/untilSeq), such as history a context handoff omitted",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in agentActivityInput) (*sdkmcp.CallToolResult, any, error) {
 		var act agent.AgentActivity
 		var err error
 		if in.SinceSeq > 0 || in.UntilSeq > 0 {
 			act, err = am.ActivityRange(in.AgentID, in.SinceSeq, in.UntilSeq, in.Limit)
 		} else {
-			act, err = am.Activity(in.AgentID, in.Limit)
+			act, err = am.Activity(in.AgentID, in.Limit, in.Offset)
 		}
 		if err != nil {
 			return nil, nil, err

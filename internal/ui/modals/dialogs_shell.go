@@ -179,6 +179,14 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 	name := core.NewSignal(cx, "")
 	errText := core.NewSignal(cx, "")
 	busy := core.NewSignal(cx, false)
+	cx.Effect(func() {
+		if r := sh.AddProjectRepo.Get(); r != "" {
+			cx.Untrack(func() {
+				repo.Set(r)
+				sh.AddProjectRepo.Set("")
+			})
+		}
+	})
 
 	finish := func(err error) {
 		busy.Set(false)

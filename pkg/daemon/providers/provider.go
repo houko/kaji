@@ -469,12 +469,17 @@ func appendAttachmentsToPrompt(prompt string, attachments []protocol.AgentAttach
 	}
 	var b strings.Builder
 	b.WriteString(prompt)
-	// Forge issues and change requests carry their content inline, so they render as text blocks instead of file references.
+	// Forge issues and change requests carry their content inline, and quoted responses and agent references are reference blocks, so they render as text instead of file references.
 	var files []protocol.AgentAttachment
 	for _, a := range attachments {
 		if protocol.IsForgeAttachment(a) {
 			b.WriteString("\n\n")
 			b.WriteString(protocol.RenderForgeAttachment(a))
+			continue
+		}
+		if protocol.IsContextAttachment(a) {
+			b.WriteString("\n\n")
+			b.WriteString(protocol.RenderContextAttachment(a))
 			continue
 		}
 		files = append(files, a)

@@ -48,10 +48,15 @@ func forgeAttachmentRefKey(a protocol.AgentAttachment) string {
 	return forgeRefKey(kind, a.Number)
 }
 
-// AttachmentKey identifies a pending attachment: forge items by kind and number, files by path.
+// AttachmentKey identifies a pending attachment: forge items by kind and number, agent references by agent, quoted responses by message and text, files by path.
 func AttachmentKey(a protocol.AgentAttachment) string {
-	if protocol.IsForgeAttachment(a) {
+	switch {
+	case protocol.IsForgeAttachment(a):
 		return "forge:" + forgeAttachmentRefKey(a)
+	case a.Type == protocol.AttachmentAgentRef:
+		return "agent:" + a.Path
+	case a.Type == protocol.AttachmentResponseQuote:
+		return quoteKey(a)
 	}
 	return a.Path
 }
@@ -108,6 +113,9 @@ func (s *AppState) RemovePendingAttachment(att protocol.AgentAttachment) {
 	if protocol.IsForgeAttachment(att) {
 		s.ForgeComposer.removed[forgeAttachmentRefKey(att)] = true
 	}
+	if att.Type == protocol.AttachmentAgentRef {
+		s.Chat.removedAgentRefs[att.Path] = true
+	}
 }
 
 // RefreshForgeItems loads open issues and change requests of the selected workspace's forge for the composer picker.
@@ -143,8 +151,12 @@ func (s *AppState) RefreshForgeItems() {
 
 // UpdateComposerDraft stores an edited draft and schedules forge URL auto-attachment.
 func (s *AppState) UpdateComposerDraft(v string) {
+	if s.Chat.takeSuppressedPaste(v) {
+		return
+	}
 	s.ComposerDraft.Set(v)
 	s.ScheduleForgeAutoAttach()
+	s.attachMentionedAgents(v)
 }
 
 // ScheduleForgeAutoAttach debounces draft edits, then attaches every issue / change request URL of the workspace's repository found in the draft, as Paseo's composer does for pasted forge URLs.

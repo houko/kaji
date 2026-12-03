@@ -128,10 +128,19 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		})
 	})
 
-	// Handle incoming kaji://pair?..., kaji://agent/<id> and kaji://terminal/<workspace>/<id> deep links (paseo:// too) on desktop and mobile, and agent links (kaji://h/<serverId>/agent/<agentId>) that wait until their agent loads.
+	// Handle incoming kaji://pair?..., kaji://agent/<id> and kaji://terminal/<workspace>/<id> deep links (paseo:// too) on desktop and mobile, agent links (kaji://h/<serverId>/agent/<agentId>) that wait until their agent loads, and prompt links that wait until their project has a workspace.
 	app.WatchPendingAgentLinks(cx)
+	app.WatchPendingPromptLinks(cx)
 	handleLinks := func(links []string) {
 		for _, u := range links {
+			// Prompt links (kaji://new?prompt=…, an agent link with ?prompt=) open a draft and never send it.
+			if link, err := state.ParsePromptLink(u); err != nil {
+				app.NotifyError(state.PromptLinkErrorText(cx, err))
+				continue
+			} else if link != nil {
+				app.OpenPromptLink(*link)
+				continue
+			}
 			if link := state.ParseAgentDeepLink(u); link != nil {
 				app.OpenAgentDeepLink(*link)
 				continue

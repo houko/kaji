@@ -884,7 +884,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 func settingsShortcuts(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
-	groups := []string{state.ShortcutGroupGeneral, state.ShortcutGroupWorkspace, state.ShortcutGroupPanes, state.ShortcutGroupAgent}
+	groups := []string{state.ShortcutGroupGeneral, state.ShortcutGroupWorkspace, state.ShortcutGroupPanes, state.ShortcutGroupAgent, state.ShortcutGroupComposer}
 	sectionsOut := []core.Node{
 		core.View{
 			Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},

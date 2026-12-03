@@ -360,6 +360,7 @@ func (m *Manager) sendMessage(req protocol.SendAgentMessageRequest, src *protoco
 
 // deliverMessage records and dispatches one prompt, or queues it if the agent is running; userMessageID, when set, is used as the user row ID (and kept on the queued entry until dispatch). A non-nil src marks a prompt sent by another agent or by the daemon.
 func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessageID string, src *protocol.AgentMessageSource) (protocol.AgentSnapshot, error) {
+	req.Attachments = m.resolveContextAttachments(req.AgentID, req.Attachments)
 	m.mu.RLock()
 	la, ok := m.agents[req.AgentID]
 	m.mu.RUnlock()

@@ -2088,6 +2088,68 @@ queueAlreadySending:
   message: 该消息已在发送中
 composerAttachmentTooLarge:
   message: "{name} 超过 {limit}"
+composerStash:
+  message: 暂存提示词
+composerStashFull:
+  message: "暂存区已有 {limit} 条提示词，请先删除一条再暂存"
+composerStashList:
+  message: 暂存的提示词
+composerStashAttachments:
+  message: "{count, plural, other {# 个附件}}"
+composerStashDelete:
+  message: 删除暂存的提示词
+composerReplaceDraftTitle:
+  message: 替换当前草稿？
+composerReplaceDraftDescription:
+  message: 输入框中已有草稿，替换后这段文字将被丢弃。
+composerReplaceDraft:
+  message: 替换
+composerSendOptions:
+  message: 发送选项
+composerSendBackground:
+  message: 在后台启动
+composerSendAndNew:
+  message: 发送并新建智能体
+composerSendSteer:
+  message: 引导进行中的回合
+composerSteerQueued:
+  message: 附件无法加入进行中的回合，消息已排队
+composerBackgroundStarted:
+  message: "已在后台启动 {title}"
+composerRestorePrompt:
+  message: 恢复提示词
+composerPasteAsText:
+  message: 以文本粘贴
+composerPasteAttached:
+  message: "大段粘贴已作为 {name} 附加"
+composerQuote:
+  message: 引用
+composerQuoteClipped:
+  message: "引用已截短至 {limit} 个字符"
+composerReferenceAgent:
+  message: 在提示词中引用
+composerCopyPromptLink:
+  message: 复制提示词链接
+composerPromptLinkCopied:
+  message: 已复制提示词链接
+promptLinkHiddenStripped:
+  message: "{count, plural, other {已从链接中的提示词移除 # 个隐藏字符}}"
+promptLinkTooLong:
+  message: "该提示词超过 {limit} 个字符，未打开"
+promptLinkOnlyHidden:
+  message: 该链接的提示词只包含隐藏字符
+promptLinkBadRepo:
+  message: 该链接指向的仓库无法识别
+promptLinkAddProject:
+  message: "添加 {repo} 后即可打开该提示词"
+promptLinkNoWorkspace:
+  message: 请先打开一个项目再使用该提示词链接
+promptLinkProviderFallback:
+  message: "{provider} 不可用，改用 {fallback}"
+promptLinkModelFallback:
+  message: "模型 {model} 不可用，改用默认模型"
+shortcutGroupComposer:
+  message: 输入框
 chatDetailLevelTitle:
   message: 详细程度
 chatDisplayLabel:

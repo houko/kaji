@@ -117,6 +117,16 @@ var Parameters = map[string][]string{
 	"SkillsBundleFolders":            {"folders"},
 	"AgentArchivedToast":             {"title"},
 	"ComposerAttachmentTooLarge":     {"name", "limit"},
+	"ComposerStashFull":              {"limit"},
+	"ComposerStashAttachments":       {"count"},
+	"ComposerBackgroundStarted":      {"title"},
+	"ComposerPasteAttached":          {"name"},
+	"ComposerQuoteClipped":           {"limit"},
+	"PromptLinkHiddenStripped":       {"count"},
+	"PromptLinkTooLong":              {"limit"},
+	"PromptLinkAddProject":           {"repo"},
+	"PromptLinkProviderFallback":     {"provider", "fallback"},
+	"PromptLinkModelFallback":        {"model"},
 	"ToolGroupEditedFiles":           {"count"},
 	"ToolGroupCommands":              {"count"},
 	"ToolGroupReadFiles":             {"count"},
@@ -236,6 +246,16 @@ type Translation struct {
 	SkillsBundleFolders            func(folders string) string
 	AgentArchivedToast             func(title string) string
 	ComposerAttachmentTooLarge     func(name string, limit string) string
+	ComposerStashFull              func(limit string) string
+	ComposerStashAttachments       func(count int) string
+	ComposerBackgroundStarted      func(title string) string
+	ComposerPasteAttached          func(name string) string
+	ComposerQuoteClipped           func(limit string) string
+	PromptLinkHiddenStripped       func(count int) string
+	PromptLinkTooLong              func(limit string) string
+	PromptLinkAddProject           func(repo string) string
+	PromptLinkProviderFallback     func(provider string, fallback string) string
+	PromptLinkModelFallback        func(model string) string
 	ToolGroupEditedFiles           func(count int) string
 	ToolGroupCommands              func(count int) string
 	ToolGroupReadFiles             func(count int) string
@@ -1252,6 +1272,27 @@ const (
 	textAgentNothingToArchive
 	textQueueEdit
 	textQueueAlreadySending
+	textComposerStash
+	textComposerStashList
+	textComposerStashDelete
+	textComposerReplaceDraftTitle
+	textComposerReplaceDraftDescription
+	textComposerReplaceDraft
+	textComposerSendOptions
+	textComposerSendBackground
+	textComposerSendAndNew
+	textComposerSendSteer
+	textComposerSteerQueued
+	textComposerRestorePrompt
+	textComposerPasteAsText
+	textComposerQuote
+	textComposerReferenceAgent
+	textComposerCopyPromptLink
+	textComposerPromptLinkCopied
+	textPromptLinkOnlyHidden
+	textPromptLinkBadRepo
+	textPromptLinkNoWorkspace
+	textShortcutGroupComposer
 	textChatDetailLevelTitle
 	textChatDisplayLabel
 	textChatDisplayDescription
@@ -2359,6 +2400,27 @@ var keyOfText = [numTexts]string{
 	"agentNothingToArchive",
 	"queueEdit",
 	"queueAlreadySending",
+	"composerStash",
+	"composerStashList",
+	"composerStashDelete",
+	"composerReplaceDraftTitle",
+	"composerReplaceDraftDescription",
+	"composerReplaceDraft",
+	"composerSendOptions",
+	"composerSendBackground",
+	"composerSendAndNew",
+	"composerSendSteer",
+	"composerSteerQueued",
+	"composerRestorePrompt",
+	"composerPasteAsText",
+	"composerQuote",
+	"composerReferenceAgent",
+	"composerCopyPromptLink",
+	"composerPromptLinkCopied",
+	"promptLinkOnlyHidden",
+	"promptLinkBadRepo",
+	"promptLinkNoWorkspace",
+	"shortcutGroupComposer",
 	"chatDetailLevelTitle",
 	"chatDisplayLabel",
 	"chatDisplayDescription",
@@ -3464,6 +3526,27 @@ var textsEn = i18n.NewTexts(""+
 	"No agent to archive"+
 	"Edit"+
 	"The message is already being sent"+
+	"Stash prompt"+
+	"Stashed prompts"+
+	"Delete stashed prompt"+
+	"Replace your draft?"+
+	"The composer already holds a draft. Replacing it discards that text."+
+	"Replace"+
+	"Send options"+
+	"Start in background"+
+	"Send and start new agent"+
+	"Steer running turn"+
+	"Attachments cannot join a running turn, so the message was queued"+
+	"Restore prompt"+
+	"Paste as text"+
+	"Quote"+
+	"Reference in prompt"+
+	"Copy prompt link"+
+	"Prompt link copied"+
+	"This link's prompt holds only hidden characters"+
+	"This link names a repository Kaji cannot read"+
+	"Open a project to use this prompt link"+
+	"Composer"+
 	"Detail level"+
 	"Chat display"+
 	"How much of an agent's work the chat shows"+
@@ -4566,6 +4649,27 @@ var textsEn = i18n.NewTexts(""+
 		19,
 		4,
 		33,
+		12,
+		15,
+		21,
+		19,
+		68,
+		7,
+		12,
+		19,
+		24,
+		18,
+		65,
+		14,
+		13,
+		5,
+		19,
+		16,
+		18,
+		47,
+		45,
+		38,
+		8,
 		12,
 		12,
 		42,
@@ -5671,6 +5775,27 @@ var textsJa = i18n.NewTexts(""+
 	"アーカイブするエージェントがありません"+
 	"編集"+
 	"このメッセージはすでに送信中です"+
+	"プロンプトを退避"+
+	"退避したプロンプト"+
+	"退避したプロンプトを削除"+
+	"下書きを置き換えますか？"+
+	"入力欄にはすでに下書きがあります。置き換えるとその内容は破棄されます。"+
+	"置き換える"+
+	"送信オプション"+
+	"バックグラウンドで開始"+
+	"送信して新しいエージェントを開始"+
+	"実行中のターンに指示"+
+	"添付は実行中のターンに加えられないため、メッセージをキューに追加しました"+
+	"プロンプトを戻す"+
+	"テキストとして貼り付け"+
+	"引用"+
+	"プロンプトで参照"+
+	"プロンプトリンクをコピー"+
+	"プロンプトリンクをコピーしました"+
+	"このリンクのプロンプトには不可視文字しか含まれていません"+
+	"このリンクのリポジトリを読み取れません"+
+	"このプロンプトリンクを使うにはプロジェクトを開いてください"+
+	"入力欄"+
 	"詳細レベル"+
 	"チャットの表示"+
 	"チャットに表示するエージェントの作業量"+
@@ -6773,6 +6898,27 @@ var textsJa = i18n.NewTexts(""+
 		57,
 		6,
 		48,
+		24,
+		27,
+		36,
+		36,
+		105,
+		15,
+		21,
+		33,
+		48,
+		30,
+		108,
+		24,
+		33,
+		6,
+		24,
+		36,
+		48,
+		84,
+		57,
+		87,
+		9,
 		15,
 		21,
 		57,
@@ -7878,6 +8024,27 @@ var textsZhHans = i18n.NewTexts(""+
 	"没有可归档的智能体"+
 	"编辑"+
 	"该消息已在发送中"+
+	"暂存提示词"+
+	"暂存的提示词"+
+	"删除暂存的提示词"+
+	"替换当前草稿？"+
+	"输入框中已有草稿，替换后这段文字将被丢弃。"+
+	"替换"+
+	"发送选项"+
+	"在后台启动"+
+	"发送并新建智能体"+
+	"引导进行中的回合"+
+	"附件无法加入进行中的回合，消息已排队"+
+	"恢复提示词"+
+	"以文本粘贴"+
+	"引用"+
+	"在提示词中引用"+
+	"复制提示词链接"+
+	"已复制提示词链接"+
+	"该链接的提示词只包含隐藏字符"+
+	"该链接指向的仓库无法识别"+
+	"请先打开一个项目再使用该提示词链接"+
+	"输入框"+
 	"详细程度"+
 	"聊天显示"+
 	"聊天中显示多少智能体的工作"+
@@ -8980,6 +9147,27 @@ var textsZhHans = i18n.NewTexts(""+
 		27,
 		6,
 		24,
+		15,
+		18,
+		24,
+		21,
+		63,
+		6,
+		12,
+		15,
+		24,
+		24,
+		54,
+		15,
+		15,
+		6,
+		21,
+		21,
+		24,
+		42,
+		36,
+		51,
+		9,
 		12,
 		12,
 		39,
@@ -9385,6 +9573,36 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ComposerAttachmentTooLarge != nil {
 		s.ComposerAttachmentTooLarge = t.ComposerAttachmentTooLarge
+	}
+	if t.ComposerStashFull != nil {
+		s.ComposerStashFull = t.ComposerStashFull
+	}
+	if t.ComposerStashAttachments != nil {
+		s.ComposerStashAttachments = t.ComposerStashAttachments
+	}
+	if t.ComposerBackgroundStarted != nil {
+		s.ComposerBackgroundStarted = t.ComposerBackgroundStarted
+	}
+	if t.ComposerPasteAttached != nil {
+		s.ComposerPasteAttached = t.ComposerPasteAttached
+	}
+	if t.ComposerQuoteClipped != nil {
+		s.ComposerQuoteClipped = t.ComposerQuoteClipped
+	}
+	if t.PromptLinkHiddenStripped != nil {
+		s.PromptLinkHiddenStripped = t.PromptLinkHiddenStripped
+	}
+	if t.PromptLinkTooLong != nil {
+		s.PromptLinkTooLong = t.PromptLinkTooLong
+	}
+	if t.PromptLinkAddProject != nil {
+		s.PromptLinkAddProject = t.PromptLinkAddProject
+	}
+	if t.PromptLinkProviderFallback != nil {
+		s.PromptLinkProviderFallback = t.PromptLinkProviderFallback
+	}
+	if t.PromptLinkModelFallback != nil {
+		s.PromptLinkModelFallback = t.PromptLinkModelFallback
 	}
 	if t.ToolGroupEditedFiles != nil {
 		s.ToolGroupEditedFiles = t.ToolGroupEditedFiles
@@ -18623,6 +18841,464 @@ func (msgs Messages) ComposerAttachmentTooLarge(name string, limit string) strin
 		}
 	}
 }
+
+// ComposerStash says "Stash prompt"
+// in the language the app shows under cx.
+func ComposerStash(cx *core.Scope) string { return For(cx).ComposerStash() }
+
+// ComposerStash is the package's ComposerStash in the language of msgs.
+func (msgs Messages) ComposerStash() string { return msgs.text(textComposerStash) }
+
+// ComposerStashFull says "The stash already holds {limit} prompts; delete one to stash another"
+// in the language the app shows under cx.
+func ComposerStashFull(cx *core.Scope, limit string) string { return For(cx).ComposerStashFull(limit) }
+
+// ComposerStashFull is the package's ComposerStashFull in the language of msgs.
+func (msgs Messages) ComposerStashFull(limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerStashFull(limit))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ComposerStashFull; f != nil {
+			return f(limit)
+		}
+		switch lang {
+		case "", "en":
+			return "The stash already holds " + msgs.arg(limit) + " prompts; delete one to stash another"
+		case "ja":
+			return "退避できるプロンプトは " + limit + " 件までです。1 件削除してから退避してください"
+		case "zh-Hans":
+			return "暂存区已有 " + limit + " 条提示词，请先删除一条再暂存"
+		}
+	}
+}
+
+// ComposerStashList says "Stashed prompts"
+// in the language the app shows under cx.
+func ComposerStashList(cx *core.Scope) string { return For(cx).ComposerStashList() }
+
+// ComposerStashList is the package's ComposerStashList in the language of msgs.
+func (msgs Messages) ComposerStashList() string { return msgs.text(textComposerStashList) }
+
+// ComposerStashAttachments says "{count, plural, one {# attachment} other {# attachments}}"
+// in the language the app shows under cx.
+func ComposerStashAttachments(cx *core.Scope, count int) string {
+	return For(cx).ComposerStashAttachments(count)
+}
+
+// ComposerStashAttachments is the package's ComposerStashAttachments in the language of msgs.
+func (msgs Messages) ComposerStashAttachments(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerStashAttachments(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ComposerStashAttachments; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" attachment")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" attachments")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("添付 ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个附件")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ComposerStashDelete says "Delete stashed prompt"
+// in the language the app shows under cx.
+func ComposerStashDelete(cx *core.Scope) string { return For(cx).ComposerStashDelete() }
+
+// ComposerStashDelete is the package's ComposerStashDelete in the language of msgs.
+func (msgs Messages) ComposerStashDelete() string { return msgs.text(textComposerStashDelete) }
+
+// ComposerReplaceDraftTitle says "Replace your draft?"
+// in the language the app shows under cx.
+func ComposerReplaceDraftTitle(cx *core.Scope) string { return For(cx).ComposerReplaceDraftTitle() }
+
+// ComposerReplaceDraftTitle is the package's ComposerReplaceDraftTitle in the language of msgs.
+func (msgs Messages) ComposerReplaceDraftTitle() string {
+	return msgs.text(textComposerReplaceDraftTitle)
+}
+
+// ComposerReplaceDraftDescription says "The composer already holds a draft. Replacing it discards that text."
+// in the language the app shows under cx.
+func ComposerReplaceDraftDescription(cx *core.Scope) string {
+	return For(cx).ComposerReplaceDraftDescription()
+}
+
+// ComposerReplaceDraftDescription is the package's ComposerReplaceDraftDescription in the language of msgs.
+func (msgs Messages) ComposerReplaceDraftDescription() string {
+	return msgs.text(textComposerReplaceDraftDescription)
+}
+
+// ComposerReplaceDraft says "Replace"
+// in the language the app shows under cx.
+func ComposerReplaceDraft(cx *core.Scope) string { return For(cx).ComposerReplaceDraft() }
+
+// ComposerReplaceDraft is the package's ComposerReplaceDraft in the language of msgs.
+func (msgs Messages) ComposerReplaceDraft() string { return msgs.text(textComposerReplaceDraft) }
+
+// ComposerSendOptions says "Send options"
+// in the language the app shows under cx.
+func ComposerSendOptions(cx *core.Scope) string { return For(cx).ComposerSendOptions() }
+
+// ComposerSendOptions is the package's ComposerSendOptions in the language of msgs.
+func (msgs Messages) ComposerSendOptions() string { return msgs.text(textComposerSendOptions) }
+
+// ComposerSendBackground says "Start in background"
+// in the language the app shows under cx.
+func ComposerSendBackground(cx *core.Scope) string { return For(cx).ComposerSendBackground() }
+
+// ComposerSendBackground is the package's ComposerSendBackground in the language of msgs.
+func (msgs Messages) ComposerSendBackground() string { return msgs.text(textComposerSendBackground) }
+
+// ComposerSendAndNew says "Send and start new agent"
+// in the language the app shows under cx.
+func ComposerSendAndNew(cx *core.Scope) string { return For(cx).ComposerSendAndNew() }
+
+// ComposerSendAndNew is the package's ComposerSendAndNew in the language of msgs.
+func (msgs Messages) ComposerSendAndNew() string { return msgs.text(textComposerSendAndNew) }
+
+// ComposerSendSteer says "Steer running turn"
+// in the language the app shows under cx.
+func ComposerSendSteer(cx *core.Scope) string { return For(cx).ComposerSendSteer() }
+
+// ComposerSendSteer is the package's ComposerSendSteer in the language of msgs.
+func (msgs Messages) ComposerSendSteer() string { return msgs.text(textComposerSendSteer) }
+
+// ComposerSteerQueued says "Attachments cannot join a running turn, so the message was queued"
+// in the language the app shows under cx.
+func ComposerSteerQueued(cx *core.Scope) string { return For(cx).ComposerSteerQueued() }
+
+// ComposerSteerQueued is the package's ComposerSteerQueued in the language of msgs.
+func (msgs Messages) ComposerSteerQueued() string { return msgs.text(textComposerSteerQueued) }
+
+// ComposerBackgroundStarted says "Started {title} in the background"
+// in the language the app shows under cx.
+func ComposerBackgroundStarted(cx *core.Scope, title string) string {
+	return For(cx).ComposerBackgroundStarted(title)
+}
+
+// ComposerBackgroundStarted is the package's ComposerBackgroundStarted in the language of msgs.
+func (msgs Messages) ComposerBackgroundStarted(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerBackgroundStarted(title))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ComposerBackgroundStarted; f != nil {
+			return f(title)
+		}
+		switch lang {
+		case "", "en":
+			return "Started " + msgs.arg(title) + " in the background"
+		case "ja":
+			return title + " をバックグラウンドで開始しました"
+		case "zh-Hans":
+			return "已在后台启动 " + title
+		}
+	}
+}
+
+// ComposerRestorePrompt says "Restore prompt"
+// in the language the app shows under cx.
+func ComposerRestorePrompt(cx *core.Scope) string { return For(cx).ComposerRestorePrompt() }
+
+// ComposerRestorePrompt is the package's ComposerRestorePrompt in the language of msgs.
+func (msgs Messages) ComposerRestorePrompt() string { return msgs.text(textComposerRestorePrompt) }
+
+// ComposerPasteAsText says "Paste as text"
+// in the language the app shows under cx.
+func ComposerPasteAsText(cx *core.Scope) string { return For(cx).ComposerPasteAsText() }
+
+// ComposerPasteAsText is the package's ComposerPasteAsText in the language of msgs.
+func (msgs Messages) ComposerPasteAsText() string { return msgs.text(textComposerPasteAsText) }
+
+// ComposerPasteAttached says "Large paste attached as {name}"
+// in the language the app shows under cx.
+func ComposerPasteAttached(cx *core.Scope, name string) string {
+	return For(cx).ComposerPasteAttached(name)
+}
+
+// ComposerPasteAttached is the package's ComposerPasteAttached in the language of msgs.
+func (msgs Messages) ComposerPasteAttached(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerPasteAttached(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ComposerPasteAttached; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Large paste attached as " + msgs.arg(name)
+		case "ja":
+			return "大きな貼り付けを " + name + " として添付しました"
+		case "zh-Hans":
+			return "大段粘贴已作为 " + name + " 附加"
+		}
+	}
+}
+
+// ComposerQuote says "Quote"
+// in the language the app shows under cx.
+func ComposerQuote(cx *core.Scope) string { return For(cx).ComposerQuote() }
+
+// ComposerQuote is the package's ComposerQuote in the language of msgs.
+func (msgs Messages) ComposerQuote() string { return msgs.text(textComposerQuote) }
+
+// ComposerQuoteClipped says "Quote shortened to {limit} characters"
+// in the language the app shows under cx.
+func ComposerQuoteClipped(cx *core.Scope, limit string) string {
+	return For(cx).ComposerQuoteClipped(limit)
+}
+
+// ComposerQuoteClipped is the package's ComposerQuoteClipped in the language of msgs.
+func (msgs Messages) ComposerQuoteClipped(limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerQuoteClipped(limit))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ComposerQuoteClipped; f != nil {
+			return f(limit)
+		}
+		switch lang {
+		case "", "en":
+			return "Quote shortened to " + msgs.arg(limit) + " characters"
+		case "ja":
+			return "引用を " + limit + " 文字に短縮しました"
+		case "zh-Hans":
+			return "引用已截短至 " + limit + " 个字符"
+		}
+	}
+}
+
+// ComposerReferenceAgent says "Reference in prompt"
+// in the language the app shows under cx.
+func ComposerReferenceAgent(cx *core.Scope) string { return For(cx).ComposerReferenceAgent() }
+
+// ComposerReferenceAgent is the package's ComposerReferenceAgent in the language of msgs.
+func (msgs Messages) ComposerReferenceAgent() string { return msgs.text(textComposerReferenceAgent) }
+
+// ComposerCopyPromptLink says "Copy prompt link"
+// in the language the app shows under cx.
+func ComposerCopyPromptLink(cx *core.Scope) string { return For(cx).ComposerCopyPromptLink() }
+
+// ComposerCopyPromptLink is the package's ComposerCopyPromptLink in the language of msgs.
+func (msgs Messages) ComposerCopyPromptLink() string { return msgs.text(textComposerCopyPromptLink) }
+
+// ComposerPromptLinkCopied says "Prompt link copied"
+// in the language the app shows under cx.
+func ComposerPromptLinkCopied(cx *core.Scope) string { return For(cx).ComposerPromptLinkCopied() }
+
+// ComposerPromptLinkCopied is the package's ComposerPromptLinkCopied in the language of msgs.
+func (msgs Messages) ComposerPromptLinkCopied() string {
+	return msgs.text(textComposerPromptLinkCopied)
+}
+
+// PromptLinkHiddenStripped says "{count, plural, one {Removed # hidden character from the linked prompt} other {Removed # hidden characters from the linked prompt}}"
+// in the language the app shows under cx.
+func PromptLinkHiddenStripped(cx *core.Scope, count int) string {
+	return For(cx).PromptLinkHiddenStripped(count)
+}
+
+// PromptLinkHiddenStripped is the package's PromptLinkHiddenStripped in the language of msgs.
+func (msgs Messages) PromptLinkHiddenStripped(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PromptLinkHiddenStripped(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].PromptLinkHiddenStripped; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Removed ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" hidden character from the linked prompt")
+			default:
+				b.WriteString("Removed ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" hidden characters from the linked prompt")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("リンクのプロンプトから不可視文字を ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 個削除しました")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("已从链接中的提示词移除 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个隐藏字符")
+			}
+			return b.String()
+		}
+	}
+}
+
+// PromptLinkTooLong says "This prompt is longer than {limit} characters, so it was not opened"
+// in the language the app shows under cx.
+func PromptLinkTooLong(cx *core.Scope, limit string) string { return For(cx).PromptLinkTooLong(limit) }
+
+// PromptLinkTooLong is the package's PromptLinkTooLong in the language of msgs.
+func (msgs Messages) PromptLinkTooLong(limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PromptLinkTooLong(limit))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].PromptLinkTooLong; f != nil {
+			return f(limit)
+		}
+		switch lang {
+		case "", "en":
+			return "This prompt is longer than " + msgs.arg(limit) + " characters, so it was not opened"
+		case "ja":
+			return "このプロンプトは " + limit + " 文字を超えているため開きませんでした"
+		case "zh-Hans":
+			return "该提示词超过 " + limit + " 个字符，未打开"
+		}
+	}
+}
+
+// PromptLinkOnlyHidden says "This link's prompt holds only hidden characters"
+// in the language the app shows under cx.
+func PromptLinkOnlyHidden(cx *core.Scope) string { return For(cx).PromptLinkOnlyHidden() }
+
+// PromptLinkOnlyHidden is the package's PromptLinkOnlyHidden in the language of msgs.
+func (msgs Messages) PromptLinkOnlyHidden() string { return msgs.text(textPromptLinkOnlyHidden) }
+
+// PromptLinkBadRepo says "This link names a repository Kaji cannot read"
+// in the language the app shows under cx.
+func PromptLinkBadRepo(cx *core.Scope) string { return For(cx).PromptLinkBadRepo() }
+
+// PromptLinkBadRepo is the package's PromptLinkBadRepo in the language of msgs.
+func (msgs Messages) PromptLinkBadRepo() string { return msgs.text(textPromptLinkBadRepo) }
+
+// PromptLinkAddProject says "Add {repo} to open this prompt"
+// in the language the app shows under cx.
+func PromptLinkAddProject(cx *core.Scope, repo string) string {
+	return For(cx).PromptLinkAddProject(repo)
+}
+
+// PromptLinkAddProject is the package's PromptLinkAddProject in the language of msgs.
+func (msgs Messages) PromptLinkAddProject(repo string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PromptLinkAddProject(repo))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].PromptLinkAddProject; f != nil {
+			return f(repo)
+		}
+		switch lang {
+		case "", "en":
+			return "Add " + msgs.arg(repo) + " to open this prompt"
+		case "ja":
+			return "このプロンプトを開くには " + repo + " を追加してください"
+		case "zh-Hans":
+			return "添加 " + repo + " 后即可打开该提示词"
+		}
+	}
+}
+
+// PromptLinkNoWorkspace says "Open a project to use this prompt link"
+// in the language the app shows under cx.
+func PromptLinkNoWorkspace(cx *core.Scope) string { return For(cx).PromptLinkNoWorkspace() }
+
+// PromptLinkNoWorkspace is the package's PromptLinkNoWorkspace in the language of msgs.
+func (msgs Messages) PromptLinkNoWorkspace() string { return msgs.text(textPromptLinkNoWorkspace) }
+
+// PromptLinkProviderFallback says "{provider} is not available; using {fallback}"
+// in the language the app shows under cx.
+func PromptLinkProviderFallback(cx *core.Scope, provider string, fallback string) string {
+	return For(cx).PromptLinkProviderFallback(provider, fallback)
+}
+
+// PromptLinkProviderFallback is the package's PromptLinkProviderFallback in the language of msgs.
+func (msgs Messages) PromptLinkProviderFallback(provider string, fallback string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PromptLinkProviderFallback(provider, fallback))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].PromptLinkProviderFallback; f != nil {
+			return f(provider, fallback)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(provider) + " is not available; using " + msgs.arg(fallback)
+		case "ja":
+			return provider + " は利用できないため " + fallback + " を使用します"
+		case "zh-Hans":
+			return provider + " 不可用，改用 " + fallback
+		}
+	}
+}
+
+// PromptLinkModelFallback says "Model {model} is not available; using the default"
+// in the language the app shows under cx.
+func PromptLinkModelFallback(cx *core.Scope, model string) string {
+	return For(cx).PromptLinkModelFallback(model)
+}
+
+// PromptLinkModelFallback is the package's PromptLinkModelFallback in the language of msgs.
+func (msgs Messages) PromptLinkModelFallback(model string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PromptLinkModelFallback(model))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].PromptLinkModelFallback; f != nil {
+			return f(model)
+		}
+		switch lang {
+		case "", "en":
+			return "Model " + msgs.arg(model) + " is not available; using the default"
+		case "ja":
+			return "モデル " + model + " は利用できないため既定のモデルを使用します"
+		case "zh-Hans":
+			return "模型 " + model + " 不可用，改用默认模型"
+		}
+	}
+}
+
+// ShortcutGroupComposer says "Composer"
+// in the language the app shows under cx.
+func ShortcutGroupComposer(cx *core.Scope) string { return For(cx).ShortcutGroupComposer() }
+
+// ShortcutGroupComposer is the package's ShortcutGroupComposer in the language of msgs.
+func (msgs Messages) ShortcutGroupComposer() string { return msgs.text(textShortcutGroupComposer) }
 
 // ChatDetailLevelTitle says "Detail level"
 // in the language the app shows under cx.

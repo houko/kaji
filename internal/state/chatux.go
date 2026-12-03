@@ -57,6 +57,16 @@ type ChatUXState struct {
 	OutlineEnabled *core.Persisted[bool]
 	// Preferences are the create-agent preferences.
 	Preferences *core.Persisted[ComposerPreferences]
+	// Stash holds composer content set aside with composer.stash, newest first (see composer_power.go).
+	Stash *core.Persisted[[]PromptStashEntry]
+	// PendingReplacement is content waiting for the user to confirm it replaces a composer's draft.
+	PendingReplacement *core.Signal[*DraftReplacement]
+
+	pendingLink *core.Signal[*PromptLink]
+	// suppressedPaste is a large paste attached as a file, whose text the composer's next edit must not insert.
+	suppressedPaste string
+	// removedAgentRefs are agents the user detached; their @agent mention does not attach them again while it stays in the draft.
+	removedAgentRefs map[string]bool
 
 	store          *core.Persisted[map[string]ComposerDraftEntry]
 	drafts         map[string]ComposerDraftEntry
@@ -66,13 +76,17 @@ type ChatUXState struct {
 
 func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 	u := &ChatUXState{
-		app:            s,
-		Display:        core.NewPersisted(cx, "kaji.chatDisplay", string(chatview.DisplayCollapseTurns), core.PersistOptions{}),
-		OutlineEnabled: core.NewPersisted(cx, "kaji.chatOutline", true, core.PersistOptions{}),
-		Preferences:    core.NewPersisted(cx, "kaji.composerPreferences", ComposerPreferences{}, core.PersistOptions{}),
-		store:          core.NewPersisted(cx, "kaji.composerDrafts", map[string]ComposerDraftEntry{}, core.PersistOptions{}),
+		app:                s,
+		Display:            core.NewPersisted(cx, "kaji.chatDisplay", string(chatview.DisplayCollapseTurns), core.PersistOptions{}),
+		OutlineEnabled:     core.NewPersisted(cx, "kaji.chatOutline", true, core.PersistOptions{}),
+		Preferences:        core.NewPersisted(cx, "kaji.composerPreferences", ComposerPreferences{}, core.PersistOptions{}),
+		store:              core.NewPersisted(cx, "kaji.composerDrafts", map[string]ComposerDraftEntry{}, core.PersistOptions{}),
+		Stash:              core.NewPersisted(cx, "kaji.promptStash", []PromptStashEntry(nil), core.PersistOptions{}),
+		PendingReplacement: core.NewSignal[*DraftReplacement](cx, nil),
+		pendingLink:        core.NewSignal[*PromptLink](cx, nil),
 	}
 	u.drafts = make(map[string]ComposerDraftEntry)
+	u.removedAgentRefs = make(map[string]bool)
 	for k, v := range core.Untracked(cx, u.store.Get) {
 		if !v.empty() {
 			u.drafts[k] = v
@@ -265,8 +279,8 @@ func (s *AppState) RememberComposerSelection() {
 	s.Chat.remember(s.ComposerProvider.GetUntracked(), s.ComposerModel.GetUntracked(), s.ComposerMode.GetUntracked(), s.ComposerThinking.GetUntracked())
 }
 
-// dispatchPrompt sends text with attachments to the selected agent, or creates one with them. A send that fails puts the message back into the composer it came from; restoreText false restores the attachments only, for prompts the app wrote itself.
-func (s *AppState) dispatchPrompt(text string, attachments []protocol.AgentAttachment, restoreText bool) {
+// dispatchPrompt sends text with attachments to the selected agent, or creates one with them; how says whether a new agent opens or starts in the background, and whether a running agent is steered (see composer_power.go). A send that fails puts the message back into the composer it came from, or offers to for a background start; restoreText false restores the attachments only, for prompts the app wrote itself.
+func (s *AppState) dispatchPrompt(text string, attachments []protocol.AgentAttachment, restoreText bool, how sendMode) {
 	if s.Client() == nil {
 		s.NotifyError("Not connected to a daemon")
 		return
@@ -281,11 +295,16 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.AgentAttac
 	options := s.ComposerOptions.GetUntracked()
 	fail := func(err error) {
 		s.Scope.Post(func() {
-			s.NotifyError(err.Error())
 			restored := ""
 			if restoreText {
 				restored = text
 			}
+			if how == sendBackground {
+				// The user already moved on to the next draft, so the prompt comes back only when asked for.
+				s.notifyRestorablePrompt(err, key, restored, attachments)
+				return
+			}
+			s.NotifyError(err.Error())
 			if restored != "" || len(attachments) > 0 {
 				s.Chat.RestoreDraft(key, restored, attachments)
 			}
@@ -319,8 +338,16 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.AgentAttac
 			s.Scope.Post(func() {
 				s.Chat.remember(provider, model, mode, thinking)
 				s.upsertAgent(ag)
+				if how == sendBackground {
+					s.notifyBackgroundStart(ag)
+					return
+				}
 				s.SelectAgent(ag.ID)
 			})
+			return
+		}
+		if how == sendSteer {
+			s.steerPrompt(agentID, text, fail)
 			return
 		}
 		sendReq := protocol.SendAgentMessageRequest{
@@ -443,8 +470,11 @@ func (s *AppState) EditQueuedMessage(agentID string, msg protocol.QueuedMessage)
 	}()
 }
 
-// AttachPasted attaches the files a paste into the composer carries: images and files copied as data, and files copied by URL.
+// AttachPasted attaches the files a paste into the composer carries: images and files copied as data, files copied by URL, and text too large for the draft.
 func (s *AppState) AttachPasted(p core.PasteEvent) {
+	if s.attachLargePaste(p) {
+		return
+	}
 	for _, f := range p.Files {
 		if len(f.Data) == 0 {
 			continue

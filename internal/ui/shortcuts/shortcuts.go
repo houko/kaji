@@ -78,6 +78,14 @@ func Label(cx *core.Scope, id string) string {
 		return locales.AgentNew(cx)
 	case "agent.interrupt":
 		return locales.ShellInterruptAgent(cx)
+	case "composer.stash":
+		return locales.ComposerStash(cx)
+	case "composer.send.background":
+		return locales.ComposerSendBackground(cx) + " / " + locales.ComposerSendAndNew(cx)
+	case "composer.send.alternate":
+		return locales.ComposerSendSteer(cx)
+	case "composer.paste.text":
+		return locales.ComposerPasteAsText(cx)
 	}
 	return id
 }
@@ -91,6 +99,8 @@ func GroupLabel(cx *core.Scope, group string) string {
 		return locales.ShellPanes(cx)
 	case state.ShortcutGroupAgent:
 		return locales.ShellAgent(cx)
+	case state.ShortcutGroupComposer:
+		return locales.ShortcutGroupComposer(cx)
 	}
 	return locales.SettingsGeneral(cx)
 }
@@ -103,10 +113,13 @@ func Display(cx *core.Scope, combo string) string {
 	return cx.KeyLabel(combo)
 }
 
-// Bindings registers every action's current key and binds them again whenever an override changes, so a rebind takes effect at once. run performs an action by id and reports whether it applied.
+// Bindings registers every action's current key and binds them again whenever an override changes, so a rebind takes effect at once. run performs an action by id and reports whether it applied. Composer actions are left to the composer (see ComposerBindings).
 func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		for _, a := range state.ShortcutActions {
+			if a.Group == state.ShortcutGroupComposer {
+				continue
+			}
 			id := a.ID
 			combo := app.Shell.ShortcutCombo(id)
 			if combo == "" {
@@ -123,6 +136,22 @@ func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 				opts.When = core.KeyNotEditing
 			}
 			cx.OnKeyWith(combo, opts, func() { run(id) })
+		}
+		return core.Group{}
+	})
+}
+
+// ComposerBindings binds the composer actions' current keys for as long as cx lives, which the composer keeps while it has the keyboard focus. They fire even though the composer's editor has the focus, ahead of its own keys. run performs an action by id.
+func ComposerBindings(app *state.AppState, run func(id string)) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		for _, a := range state.ShortcutActions {
+			if a.Group != state.ShortcutGroupComposer {
+				continue
+			}
+			id := a.ID
+			if combo := app.Shell.ShortcutCombo(id); combo != "" {
+				cx.OnKeyWith(combo, core.KeyOptions{When: core.KeyAlways}, func() { run(id) })
+			}
 		}
 		return core.Group{}
 	})

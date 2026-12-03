@@ -106,6 +106,8 @@ type ShellUIState struct {
 	ProjectSuggestions        *core.Signal[[]protocol.ProjectSuggestion]
 	ProjectSuggestionsLoading *core.Signal[bool]
 	ProjectSuggestionsLoaded  *core.Signal[bool]
+	// AddProjectRepo prefills the clone tab's repository, as a prompt link for a repository not added yet does.
+	AddProjectRepo *core.Signal[string]
 
 	// CommandFilesOnly opens the command center on workspace file search alone (Paseo command-center.files).
 	CommandFilesOnly *core.Signal[bool]
@@ -149,6 +151,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		ChangelogOpen:             core.NewSignal(cx, false),
 		AddProjectOpen:            core.NewSignal(cx, false),
 		AddProjectTab:             core.NewSignal(cx, AddProjectFolder),
+		AddProjectRepo:            core.NewSignal(cx, ""),
 		ProjectSuggestions:        core.NewSignalFunc(cx, []protocol.ProjectSuggestion(nil), nil),
 		ProjectSuggestionsLoading: core.NewSignal(cx, false),
 		ProjectSuggestionsLoaded:  core.NewSignal(cx, false),
