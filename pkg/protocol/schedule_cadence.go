@@ -142,8 +142,11 @@ func (s Schedule) TargetsAgent() bool { return strings.TrimSpace(s.TargetAgentID
 // Every returns the interval cadence, or 0 for cron schedules.
 func (s Schedule) Every() time.Duration { return time.Duration(s.EveryMs) * time.Millisecond }
 
-// CadenceLabel renders the cadence compactly, e.g. "every 30m" or "0 9 * * 1-5 (Asia/Tokyo)".
+// CadenceLabel renders the cadence compactly, e.g. "every 30m", "0 9 * * 1-5 (Asia/Tokyo)" or "on events" for a schedule only its triggers start.
 func (s Schedule) CadenceLabel() string {
+	if s.EventOnly() {
+		return "on events"
+	}
 	if s.EveryMs > 0 {
 		return "every " + FormatEveryDuration(s.Every())
 	}
