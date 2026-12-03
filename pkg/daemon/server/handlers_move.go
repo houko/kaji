@@ -391,7 +391,20 @@ func (d *Daemon) runAgentMove(ctx context.Context, job *moveJob, ag protocol.Age
 		fail(err)
 		return
 	}
-	d.updateAgentMove(job, true, func(s *protocol.AgentMoveSnapshot) { s.Phase, s.SentBytes = protocol.AgentMoveImporting, total })
+	// The switch to importing and cancelAgentMove both run under the lock, so a cancel either lands before it or is refused.
+	d.moves.mu.Lock()
+	if ctx.Err() != nil {
+		d.moves.mu.Unlock()
+		if _, err := d.agents.EndMove(ag.ID, "", ""); err != nil {
+			d.logger().Warn("agent move: release agent", "agent", ag.ID, "err", err)
+		}
+		fail(ctx.Err())
+		return
+	}
+	job.snap.Phase, job.snap.SentBytes, job.snap.UpdatedAt = protocol.AgentMoveImporting, total, time.Now().UTC()
+	importing := job.snap
+	d.moves.mu.Unlock()
+	d.publishAgentMove(importing, true)
 	host, _ := os.Hostname()
 	ictx, icancel := context.WithTimeout(context.Background(), agentImportTimeout)
 	var res protocol.AgentImportResult
@@ -425,18 +438,15 @@ func (d *Daemon) runAgentMove(ctx context.Context, job *moveJob, ag protocol.Age
 // cancelAgentMove stops a move that has not reached the destination's import yet.
 func (d *Daemon) cancelAgentMove(moveID string) error {
 	d.moves.mu.Lock()
+	defer d.moves.mu.Unlock()
 	job := d.moves.jobs[moveID]
-	var cancelable bool
-	if job != nil {
-		cancelable = job.snap.Cancelable()
-	}
-	d.moves.mu.Unlock()
 	switch {
 	case job == nil:
 		return fmt.Errorf("move %q is not running", moveID)
-	case !cancelable:
+	case !job.snap.Cancelable():
 		return errors.New("the destination is already importing; the move can no longer be canceled")
 	}
+	// Canceling under the lock keeps runAgentMove from switching to importing in between (see there).
 	job.cancel()
 	return nil
 }

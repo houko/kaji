@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -92,6 +93,14 @@ func TestSessionPermissionChecks(t *testing.T) {
 	}
 	if binaryFrameAllowed(viewer, protocol.EncodeTerminalFrame(protocol.TerminalOpInput, 1, []byte("ls\n"))) {
 		t.Fatal("viewer must not type into terminals")
+	}
+	moveBegin, _ := json.Marshal(protocol.FileBeginMeta{Path: protocol.AgentMovePartPatch, Size: 1, Direction: "download", MoveID: "mv-1234", SHA256: "x"})
+	writer := newSessionPermissions([]protocol.DaemonPermission{protocol.PermWorkspaceRead, protocol.PermWorkspaceWrite})
+	if binaryFrameAllowed(writer, protocol.EncodeFileTransferFrame(protocol.FileOpBegin, 1, moveBegin)) {
+		t.Fatal("agent move parts must need workspace.manage, like agent.import")
+	}
+	if !binaryFrameAllowed(owner, protocol.EncodeFileTransferFrame(protocol.FileOpBegin, 1, moveBegin)) {
+		t.Fatal("owner must upload agent move parts")
 	}
 }
 

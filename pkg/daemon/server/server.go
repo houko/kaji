@@ -923,8 +923,13 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 			if client.fileUploads == nil {
 				client.fileUploads = make(map[uint32]*pendingFileUpload)
 			}
+			prev := client.fileUploads[frame.StreamID]
 			client.fileUploads[frame.StreamID] = &pendingFileUpload{meta: meta, move: up}
 			client.mu.Unlock()
+			// A begin that reuses a stream replaces its upload; close the staging file it left open (without removing it, since the new upload may have reopened the same path).
+			if prev != nil && prev.move != nil {
+				_ = prev.move.file.Close()
+			}
 			return
 		}
 		if meta.Cwd == "" || meta.Path == "" {
