@@ -45,7 +45,7 @@ func usageLimitBar(cx *core.Scope, app *state.AppState) core.Node {
 				if lim.ResetAt == nil {
 					return text
 				}
-				at := usageResetClock(cx, *lim.ResetAt, cx.Now())
+				at := usageResetClock(cx, *lim.ResetAt, cx.WallTime())
 				if lim.AutoResume {
 					return text + " · " + locales.UsageLimitContinuesAt(cx, at)
 				}

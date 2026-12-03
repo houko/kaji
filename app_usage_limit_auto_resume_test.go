@@ -6,11 +6,26 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/pkg/daemon/server"
 )
 
 // TestKajiUsageLimitAutoResumeBanner checks the banner above the composer when the demo account hits its usage limit: it says when the turn continues, cancels and re-arms the continuation, shows the raw error behind Details, and "Resume now" records the continuation as an activity row rather than a user message.
 func TestKajiUsageLimitAutoResumeBanner(t *testing.T) {
-	app, _ := startTestApp(t, 1280, 820)
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	// English text and the real wall clock, so the banner reads "continues at <time>" for the demo reset two hours from now.
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), nsgotest.WallTime(time.Now()), nsgotest.Storage(map[string]string{
+		"kaji.language": `{"version":0,"value":"en"}`,
+	}))
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
