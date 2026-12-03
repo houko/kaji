@@ -128,7 +128,7 @@ func compactionRows(rows []protocol.TimelineRow) []protocol.TimelineItem {
 	return out
 }
 
-func userRow(text string) func(protocol.TimelineItem) bool {
+func userTextRow(text string) func(protocol.TimelineItem) bool {
 	return func(it protocol.TimelineItem) bool { return it.Type == protocol.TimelineUserMessage && it.Text == text }
 }
 
@@ -168,11 +168,11 @@ func TestAutoCompactRunsBeforeTheQueuedMessage(t *testing.T) {
 		t.Fatalf("want one compaction row, got %+v", compactions)
 	}
 	c := compactions[0]
-	if c.Streaming || c.Compaction == nil || c.Compaction.Trigger != protocol.CompactionAuto || c.Compaction.Instructions != "keep the decisions" || c.Compaction.BeforeTokens != 118000 || c.Compaction.AfterTokens != 9000 || c.Compaction.DurationMs <= 0 {
+	if c.Streaming || c.Compaction == nil || c.Compaction.Trigger != protocol.CompactionAuto || c.Compaction.Instructions != "keep the decisions" || c.Compaction.BeforeTokens != 118000 || c.Compaction.AfterTokens != 11800 || c.Compaction.DurationMs <= 0 {
 		t.Fatalf("compaction row = %+v %+v", c, c.Compaction)
 	}
 	cmp := rowIndex(rows, func(it protocol.TimelineItem) bool { return it.Type == protocol.TimelineCompaction })
-	next := rowIndex(rows, userRow("next step"))
+	next := rowIndex(rows, userTextRow("next step"))
 	if cmp < 0 || next < 0 || cmp > next {
 		t.Fatalf("the compaction must run before the queued message (compaction %d, message %d)", cmp, next)
 	}
@@ -243,7 +243,7 @@ func TestOverflowCompactsAndSendsThePromptAgain(t *testing.T) {
 	rows := timelineRows(t, mgr, ag.ID)
 	sent := 0
 	for _, r := range rows {
-		if userRow("overflow context with the logs")(r.Item) {
+		if userTextRow("overflow context with the logs")(r.Item) {
 			sent++
 		}
 		if r.Item.Type == protocol.TimelineError {
@@ -310,7 +310,7 @@ func TestCompactWhileRunningQueuesAheadOfPrompts(t *testing.T) {
 	waitAgent(t, mgr, ag.ID, func(s protocol.AgentSnapshot) bool { return idleAfter(1)(s) && s.LastUserText == "second" })
 	rows := timelineRows(t, mgr, ag.ID)
 	cmp := rowIndex(rows, func(it protocol.TimelineItem) bool { return it.Type == protocol.TimelineCompaction })
-	if cmp < 0 || cmp > rowIndex(rows, userRow("second")) || rows[cmp].Item.Compaction.Instructions != "focus on the tests" || rows[cmp].Item.Compaction.Trigger != protocol.CompactionManual {
+	if cmp < 0 || cmp > rowIndex(rows, userTextRow("second")) || rows[cmp].Item.Compaction.Instructions != "focus on the tests" || rows[cmp].Item.Compaction.Trigger != protocol.CompactionManual {
 		t.Fatalf("the compaction must run right after the turn, before the queued prompt: %+v", rows[cmp].Item)
 	}
 }
@@ -339,7 +339,9 @@ func TestCompactUnsupportedOffersAHandoff(t *testing.T) {
 	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "carry on"}); err != nil {
 		t.Fatal(err)
 	}
-	waitAgent(t, mgr, ag.ID, func(s protocol.AgentSnapshot) bool { return s.Status == protocol.AgentStatusIdle && s.LastUserText == "carry on" })
+	waitAgent(t, mgr, ag.ID, func(s protocol.AgentSnapshot) bool {
+		return s.Status == protocol.AgentStatusIdle && s.LastUserText == "carry on"
+	})
 	p.mu.Lock()
 	last := p.prompts[len(p.prompts)-1]
 	p.mu.Unlock()

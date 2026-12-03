@@ -24,9 +24,10 @@ type MockProvider struct {
 	bgMu sync.Mutex
 	bg   map[string]*mockBackground
 
-	// compacted marks agents whose demo context was compacted since a prompt last overflowed it (see mock_compact.go).
-	compactMu sync.Mutex
-	compacted map[string]bool
+	// compacted marks agents whose demo context was compacted since a prompt last overflowed it, and contextUsed is the context each agent's last turn left (see mock_compact.go).
+	compactMu   sync.Mutex
+	compacted   map[string]bool
+	contextUsed map[string]int
 }
 
 func NewMockProvider() *MockProvider {
@@ -326,7 +327,7 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 		InputTokens:            420,
 		OutputTokens:           len(summary) / 4,
 		ContextWindowMaxTokens: demoContextWindow,
-		ContextWindowUsed:      demoContextUsage(req.Prompt, 420+len(summary)/4),
+		ContextWindowUsed:      m.demoContextUsage(req.AgentID, req.Prompt, 420+len(summary)/4),
 	}
 	sink.OnUsage(usage)
 	return TurnResult{

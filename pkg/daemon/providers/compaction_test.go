@@ -240,8 +240,11 @@ func TestProfileCompactForwardsOrRefuses(t *testing.T) {
 	if !demo.Capabilities().SupportsCompaction {
 		t.Fatal("the demo provider compacts")
 	}
+	if _, err := demo.RunTurn(context.Background(), TurnRequest{AgentID: "ag-1", Cwd: t.TempDir(), Prompt: "fill context"}, newRecordingSink()); err != nil {
+		t.Fatal(err)
+	}
 	res, err := demo.(Compactor).Compact(context.Background(), CompactRequest{TurnRequest: TurnRequest{AgentID: "ag-1"}}, newRecordingSink())
-	if err != nil || res.Persistence == nil || res.Persistence.Provider != "demo" || res.Usage == nil || res.Usage.ContextWindowUsed != demoCompactedContext {
+	if err != nil || res.Persistence == nil || res.Persistence.Provider != "demo" || res.Usage == nil || res.Usage.ContextWindowUsed != demoFilledContext/demoCompactedShare {
 		t.Fatalf("demo compact = %+v, %v", res, err)
 	}
 	gemini, _ := reg.Get("gemini")

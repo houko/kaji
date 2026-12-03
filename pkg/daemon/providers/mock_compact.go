@@ -9,19 +9,25 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// Demo context window figures: a turn asked to "fill context" leaves the window nearly full, so auto-compact can be explored, and a compaction brings it back down.
+// Demo context window figures: a turn asked to "fill context" leaves the window nearly full, so auto-compact can be explored, and a compaction keeps a tenth of what the context held.
 const (
 	demoContextWindow     = 128000
 	demoFilledContext     = 118000
-	demoCompactedContext  = 9000
+	demoCompactedShare    = 10
 	demoContextOverflowed = "prompt is too long: 131072 tokens > 128000 maximum"
 )
 
-// demoContextUsage is the context window usage the demo agent reports for a turn's prompt and reply.
-func demoContextUsage(prompt string, used int) int {
+// demoContextUsage is the context window usage the demo agent reports for a turn's prompt and reply, which it remembers for the agent's next compaction.
+func (m *MockProvider) demoContextUsage(agentID, prompt string, used int) int {
 	if strings.Contains(strings.ToLower(prompt), "fill context") {
-		return demoFilledContext
+		used = demoFilledContext
 	}
+	m.compactMu.Lock()
+	defer m.compactMu.Unlock()
+	if m.contextUsed == nil {
+		m.contextUsed = make(map[string]int)
+	}
+	m.contextUsed[agentID] = used
 	return used
 }
 
@@ -39,7 +45,7 @@ func (m *MockProvider) demoOverflow(agentID, prompt string) bool {
 	return true
 }
 
-// Compact compacts the demo session: it takes one step and leaves the context window mostly empty.
+// Compact compacts the demo session: it takes two steps and keeps a tenth of the context.
 func (m *MockProvider) Compact(ctx context.Context, req CompactRequest, sink EventSink) (TurnResult, error) {
 	if err := m.sleep(ctx, 2*m.StepDelay); err != nil {
 		return TurnResult{}, err
@@ -49,8 +55,12 @@ func (m *MockProvider) Compact(ctx context.Context, req CompactRequest, sink Eve
 		m.compacted = make(map[string]bool)
 	}
 	m.compacted[req.AgentID] = true
+	after := m.contextUsed[req.AgentID] / demoCompactedShare
+	if m.contextUsed != nil {
+		m.contextUsed[req.AgentID] = after
+	}
 	m.compactMu.Unlock()
-	usage := protocol.AgentUsage{ContextWindowMaxTokens: demoContextWindow, ContextWindowUsed: demoCompactedContext}
+	usage := protocol.AgentUsage{ContextWindowMaxTokens: demoContextWindow, ContextWindowUsed: after}
 	sink.OnUsage(usage)
 	return TurnResult{
 		Persistence: &protocol.AgentPersistenceHandle{Provider: "demo", SessionID: "demo-" + req.AgentID},

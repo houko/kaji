@@ -232,7 +232,6 @@ func autoCompactMenu(cx *core.Scope, app *state.AppState) core.Node {
 		OnOpenChange: func(isOpen bool, _ base.Reason) { open.Set(isOpen) },
 		LabelFunc:    func() string { return locales.AutoCompactMenu(cx) },
 		Trigger: ui.Button{
-			TestID:  "btn-auto-compact-trigger",
 			Icon:    lucide.FoldVertical,
 			Variant: ui.ButtonGhost,
 			Size:    ui.SizeSmall,
