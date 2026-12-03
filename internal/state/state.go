@@ -88,6 +88,8 @@ type OpenFileTab struct {
 	SubscriptionID string
 	DiskState      string // "" | DiskChanged | DiskDeleted
 	DiskRevision   string // revision found on disk while DiskState is DiskChanged
+	// OfflineAt is when the copy the tab shows was fetched, set while the host is unreachable and the tab shows the viewed-file cache's copy.
+	OfflineAt time.Time
 }
 
 func (t OpenFileTab) Dirty() bool { return t.Content != t.Original }
@@ -1692,12 +1694,12 @@ func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
 	}()
 }
 
-// OpenFile loads a workspace file into a tab in the multi-tab Editor pane.
+// OpenFile loads a workspace file into a tab in the multi-tab Editor pane. While the host is unreachable it opens the copy kept from the last time the file was viewed (file_cache.go).
 func (s *AppState) OpenFile(relPath string) {
 	s.EditorReveal.Set(EditorReveal{})
 	cl := s.Client()
 	ws := s.SelectedWorkspace()
-	if cl == nil || ws == nil || relPath == "" {
+	if ws == nil || relPath == "" {
 		return
 	}
 	// If already open in a tab, just activate it.
@@ -1710,40 +1712,59 @@ func (s *AppState) OpenFile(relPath string) {
 			return
 		}
 	}
+	host := s.ActiveHostID.GetUntracked()
+	cwd := ws.Cwd
+	if cl == nil {
+		s.openOfflineCopy(host, cwd, relPath, errNotConnected)
+		return
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		res, err := cl.ReadFile(ctx, ws.Cwd, relPath)
+		res, err := cl.ReadFile(ctx, cwd, relPath)
 		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			s.Scope.Post(func() {
+				if outboxRetryable(err) {
+					s.openOfflineCopy(host, cwd, relPath, err)
+					return
+				}
+				s.NotifyError(err.Error())
+			})
 			return
 		}
 		s.Scope.Post(func() {
-			tabs := append([]OpenFileTab(nil), s.OpenFiles.GetUntracked()...)
-			found := false
-			for i := range tabs {
-				if tabs[i].Path == res.Path {
-					tab := openFileTabFrom(res)
-					tab.SubscriptionID = tabs[i].SubscriptionID
-					tabs[i] = tab
-					found = true
-					break
-				}
-			}
-			if !found {
-				tabs = append(tabs, openFileTabFrom(res))
-				s.subscribeOpenFile(cl, ws.Cwd, res.Path)
-			}
-			s.OpenFiles.Set(tabs)
-			s.OpenFilePath.Set(res.Path)
-			s.OpenFileLang.Set(res.Language)
-			s.OpenFileContent.Set(res.Content)
-			s.OpenFileOriginal.Set(res.Content)
-			if s.ActivePane.GetUntracked() != PaneEditor && s.SplitPane.GetUntracked() != PaneEditor {
-				s.ActivePane.Set(PaneEditor)
+			s.ViewedFiles.PutRead(host, cwd, res)
+			if s.showOpenFileTab(openFileTabFrom(res)) {
+				s.subscribeOpenFile(cl, cwd, res.Path)
 			}
 		})
 	}()
+}
+
+// showOpenFileTab puts tab into the editor, replacing an open tab of the same file, and makes it the active one; it reports whether the tab is new.
+func (s *AppState) showOpenFileTab(tab OpenFileTab) bool {
+	tabs := append([]OpenFileTab(nil), s.OpenFiles.GetUntracked()...)
+	found := false
+	for i := range tabs {
+		if tabs[i].Path == tab.Path {
+			tab.SubscriptionID = tabs[i].SubscriptionID
+			tabs[i] = tab
+			found = true
+			break
+		}
+	}
+	if !found {
+		tabs = append(tabs, tab)
+	}
+	s.OpenFiles.Set(tabs)
+	s.OpenFilePath.Set(tab.Path)
+	s.OpenFileLang.Set(tab.Language)
+	s.OpenFileContent.Set(tab.Content)
+	s.OpenFileOriginal.Set(tab.Original)
+	if s.ActivePane.GetUntracked() != PaneEditor && s.SplitPane.GetUntracked() != PaneEditor {
+		s.ActivePane.Set(PaneEditor)
+	}
+	return !found
 }
 
 // SwitchOpenFile activates an already-open editor tab.

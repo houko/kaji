@@ -193,6 +193,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 			},
 
 			editorConflictBanner(cx, app),
+			editorOfflineBanner(cx, app),
 
 			// In-pane Find & Replace bar (Cmd+F)
 			core.Show{
