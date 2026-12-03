@@ -28,8 +28,10 @@ type View struct {
 func (v View) Render(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	app := v.App
-	// Files tree (Paseo workspace-tree): directory listings load lazily per expanded folder; the root listing is the workspace's file list.
+	// Files tree (Paseo workspace-tree): directory listings load lazily per expanded folder, the root's included.
 	listings := core.NewSignalFunc(cx, map[string][]protocol.FileEntry{}, nil)
+	// listingSeq numbers the listing requests per folder. Replies can come back out of order, so only the latest request's reply is kept: an older one would put back entries created or deleted since.
+	listingSeq := map[string]uint64{}
 	expanded := core.NewSignalFunc(cx, map[string]bool{}, nil)
 	filterQuery := core.NewSignal(cx, "")
 	searchResults := core.NewSignalFunc(cx, []protocol.FileEntry(nil), nil)
@@ -61,12 +63,14 @@ func (v View) Render(cx *core.Scope) core.Node {
 			return
 		}
 		cwd := ws.Cwd
+		listingSeq[rel]++
+		seq := listingSeq[rel]
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			list, err := cl.ListFiles(ctx, cwd, rel)
 			app.Scope.Post(func() {
-				if ws := app.SelectedWorkspace(); ws == nil || ws.Cwd != cwd {
+				if ws := app.SelectedWorkspace(); ws == nil || ws.Cwd != cwd || listingSeq[rel] != seq {
 					return
 				}
 				if err != nil {
@@ -113,11 +117,14 @@ func (v View) Render(cx *core.Scope) core.Node {
 		})
 	})
 
-	// The root listing follows the workspace file list, which refreshes on checkout status changes; expanded folders refresh with it so the tree stays live while agents edit.
+	// The tree reloads whenever the workspace file list refreshes, on checkout status changes, so it stays live while agents edit. That list only fills an empty root: it was read when its refresh started, and refreshes finish out of order, so it can predate entries the explorer itself has listed.
 	cx.Effect(func() {
 		files := app.WorkspaceFiles.Get()
 		cx.Untrack(func() {
-			setListing("", files)
+			if _, ok := listings.GetUntracked()[""]; !ok && files != nil {
+				setListing("", files)
+			}
+			loadDir("")
 			for dir := range expanded.GetUntracked() {
 				loadDir(dir)
 			}

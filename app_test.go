@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -44,8 +45,15 @@ func startTestApp(t *testing.T, w, h core.Points) (*nsgotest.App, *server.Daemon
 			AutoStartLocal: false,
 			SkipFirstRun:   true,
 		})
-	}, nsgotest.Size(w, h), nsgotest.Idiom(core.IdiomDesktop))
+	}, nsgotest.Size(w, h), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
 	return app, d
+}
+
+// englishStorage starts the app with entries in its storage and English as its language, so tests read the same words headless and under -target. Kaji forces its locale from kaji.language and follows the system's only while that is unset, which under -target macos is the build machine's. Storage replaces the whole store, so a test that seeds other entries passes them here.
+func englishStorage(entries map[string]string) nsgotest.Option {
+	seed := map[string]string{"kaji.language": `{"version":0,"value":"en"}`}
+	maps.Copy(seed, entries)
+	return nsgotest.Storage(seed)
 }
 
 func TestKajiDesktopFullWorkflow(t *testing.T) {
@@ -879,6 +887,7 @@ func TestKajiProviderCatalogVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("provider-catalog/provider-detail")
 	app.Press("id:provider-enabled-switch")
+	// The Disabled badge is found through the view wrapping it: ui.Badge has no TestID (https://github.com/nsgo-dev/nsgo/issues/3025).
 	app.WaitFor("id:provider-disabled-demo", 5*time.Second)
 	app.Press("id:provider-enabled-switch")
 	app.WaitForGone("id:provider-disabled-demo", 5*time.Second)
@@ -919,11 +928,9 @@ func TestKajiBackgroundWorkAndSubagentTracks(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	// English regardless of the host's language, so selectors and screenshots stay stable.
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		core.NewPersisted(cx, "kaji.language", "", core.PersistOptions{}).Set("en")
 		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false})
-	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
@@ -1562,7 +1569,7 @@ func TestKajiSchedulesAndScriptsVisual(t *testing.T) {
 	// A service probes healthy once its port accepts connections.
 	app.Press("id:script-run-web")
 	app.WaitFor("id:script-health-web", 5*time.Second)
-	app.WaitFor("id:script-health-web >> text:/Healthy|正常/", 20*time.Second)
+	app.WaitFor("id:script-health-web >> text:/Healthy/", 20*time.Second)
 	app.Press("id:script-run-worker")
 	app.WaitFor("id:script-health-worker", 5*time.Second)
 	app.Settle()
@@ -1590,7 +1597,7 @@ func TestKajiSchedulesAndScriptsVisual(t *testing.T) {
 	app.Type("id:sched-prompt", "Reassess progress and continue")
 	// Submitting without an agent must not fall back to a new-agent schedule.
 	app.Press("id:sched-create-submit")
-	app.WaitFor("text:/Choose the agent to send the prompt to|请选择接收提示词的智能体|プロンプトを送るエージェントを選択してください/", 3*time.Second)
+	app.WaitFor("text:/Choose the agent to send the prompt to/", 3*time.Second)
 	app.Press("id:sched-agent")
 	app.Press("id:sched-agent-0")
 	app.Press("id:sched-cadence")
@@ -1604,7 +1611,7 @@ func TestKajiSchedulesAndScriptsVisual(t *testing.T) {
 	app.Screenshot("schedules-list")
 
 	// Edit the heartbeat's interval in place.
-	app.Press("label:/Edit schedule|编辑定时任务|スケジュールを編集/ >> nth=0")
+	app.Press("label:/Edit schedule/ >> nth=0")
 	app.WaitFor("id:sched-interval", 3*time.Second)
 	app.Type("id:sched-name", " v2")
 	app.Press("id:sched-create-submit")
@@ -1974,15 +1981,12 @@ func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	// Pin English so the captured screenshots do not depend on the host locale.
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return RootWithOptions(cx, state.BootOptions{
 			DaemonURL:      d.WSURL(),
 			AutoStartLocal: false,
 		})
-	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
-		"kaji.language": `{"version":0,"value":"en"}`,
-	}))
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
 	app.WaitFor("id:welcome-screen", 3*time.Second)
 
 	app.Press("id:nav-workflows")
@@ -2326,12 +2330,12 @@ func startShellTestApp(t *testing.T, opts state.BootOptions, extra ...nsgotest.O
 	opts.DaemonURL = d.WSURL()
 	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return RootWithOptions(cx, opts)
-	}, append([]nsgotest.Option{nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop)}, extra...)...)
+	}, append([]nsgotest.Option{nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil)}, extra...)...)
 }
 
 func TestKajiShortcutOverridesRebind(t *testing.T) {
 	// A stored override moves the command center from mod+k to mod+j (Paseo shortcut-override-store).
-	app := startShellTestApp(t, state.BootOptions{SkipFirstRun: true}, nsgotest.Storage(map[string]string{
+	app := startShellTestApp(t, state.BootOptions{SkipFirstRun: true}, englishStorage(map[string]string{
 		"kaji.shortcutOverrides": `{"version":0,"value":{"command-center.toggle":"mod+j","theme.cycle":""}}`,
 	}))
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)

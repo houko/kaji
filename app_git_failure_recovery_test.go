@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -16,15 +15,6 @@ import (
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
-
-// localizedText selects a text in any of the app's languages, since the macOS target follows the system language.
-func localizedText(msg func(locales.Messages) string) string {
-	var alts []string
-	for _, lang := range []string{"en", "zh-Hans", "ja"} {
-		alts = append(alts, regexp.QuoteMeta(msg(locales.In(lang))))
-	}
-	return "text:/^(" + strings.Join(alts, "|") + ")$/"
-}
 
 // TestKajiGitFailureRecovery covers Orca's "Fix with agent": a failing pre-commit hook shows the recovery card with the hook output, and the prompt goes to the agent picked in the card; a rebase stopped on conflicts shows the card in the git pane.
 func TestKajiGitFailureRecovery(t *testing.T) {
@@ -63,7 +53,7 @@ func TestKajiGitFailureRecovery(t *testing.T) {
 	app.Type("id:diff-commit-msg", "feat: count greetings")
 	app.Press("id:diff-commit-btn")
 	app.WaitFor("id:git-recovery-card", 10*time.Second)
-	app.WaitFor("id:git-recovery-card >> "+localizedText(locales.Messages.GitRecoveryCommitHook), 3*time.Second)
+	app.WaitFor("id:git-recovery-card >> "+"text:"+locales.In("en").GitRecoveryCommitHook(), 3*time.Second)
 	app.WaitFor("id:git-recovery-card >> text:1 issue found", 3*time.Second)
 	app.Type("id:git-recovery-instruction", "Keep the greeting text unchanged")
 	app.Settle()
@@ -120,7 +110,7 @@ func TestKajiGitFailureRecovery(t *testing.T) {
 
 	app.Press("id:tab-git")
 	app.WaitFor("id:pane-git", 3*time.Second)
-	app.WaitFor("id:git-recovery-card >> "+localizedText(locales.Messages.GitRecoveryRebaseStopped), 15*time.Second)
+	app.WaitFor("id:git-recovery-card >> "+"text:"+locales.In("en").GitRecoveryRebaseStopped(), 15*time.Second)
 	app.WaitFor("id:git-recovery-card >> text:README.md", 3*time.Second)
 	if app.Exists("id:git-recovery-dismiss") {
 		t.Fatal("a paused rebase cannot be dismissed")

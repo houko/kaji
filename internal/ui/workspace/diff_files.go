@@ -504,7 +504,7 @@ func diffFileSection(cx *core.Scope, app *state.AppState, file func() protocol.C
 	}
 }
 
-// diffFileBody is one stacked file's diff, with its inline review annotations. A uidiff.View has no height of its own: its rows scroll in an absolutely positioned core.Scroll (nsgo base/diff/view.go:453-455), so the body takes the content height the view reports through OnScroll, and the pane's scroll view scrolls the whole stack.
+// diffFileBody is one stacked file's diff, with its inline review annotations. A uidiff.View has no height of its own: its rows scroll in an absolutely positioned core.Scroll (nsgo base/diff/view.go:453-455), so the body starts at an estimated height, takes the content height the view reports through OnScroll, and the pane's scroll view scrolls the whole stack (https://github.com/nsgo-dev/nsgo/issues/3021). Each file gets its own view rather than one multi-file Patch view because a diff Annotation names no file, so one view could not hold per-file review comments (https://github.com/nsgo-dev/nsgo/issues/3022).
 func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.CheckoutDiffFile, startComment func(path string, line int)) core.Node {
 	colors := ui.ColorsOf(cx)
 	height := core.NewSignal(cx, core.Points(160))

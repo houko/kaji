@@ -46,8 +46,8 @@ func installQuitGuard(cx *core.Scope, app *state.AppState) {
 			toast.Action = locales.QuitGuardKeepDaemon(cx)
 			toast.OnAction = func() {
 				app.SetKeepDaemonRunning(true)
-				// The guard runs only on desktop, so this is desktop.RequestQuit without its availability check, which a simulated test environment fails; the request comes back through this handler, which now lets it through.
-				cx.RequestQuit()
+				// The request comes back through this handler, which now lets it through.
+				desktop.RequestQuit(cx)
 			}
 		}
 		app.Toasts.Show(toast)

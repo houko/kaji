@@ -794,6 +794,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 											core.Show{
 												When: func() bool { return !item().Enabled },
 												Then: func(cx *core.Scope) core.Node {
+													// The view carries the TestID, as ui.Badge has none (https://github.com/nsgo-dev/nsgo/issues/3025).
 													return core.View{TestID: "provider-disabled-" + item().Provider, Children: []core.Node{ui.Badge{TextFunc: func() string { return locales.ProviderDisabledBadge(cx) }}}}
 												},
 												Else: func(cx *core.Scope) core.Node { return ui.Badge{Text: statusText} },
