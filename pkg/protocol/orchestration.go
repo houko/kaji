@@ -30,6 +30,10 @@ const (
 	AgentMessageKindReply = "agent-reply"
 	// AgentMessageKindGoal is the daemon starting the next turn of the agent's goal; it is recorded as a TimelineGoalTurn row, not as a user message.
 	AgentMessageKindGoal = "goal"
+	// AgentMessageKindCompaction queues a compaction of the agent's provider context behind its running turn; the queued text is the /compact command, and it is recorded as a TimelineCompaction row, not as a user message.
+	AgentMessageKindCompaction = "compaction"
+	// AgentMessageKindCompactRetry is the daemon sending a prompt again after compacting the context window that prompt's turn overflowed.
+	AgentMessageKindCompactRetry = "compact-retry"
 )
 
 // Events carried by an agent-notification source.
