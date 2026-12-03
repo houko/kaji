@@ -929,7 +929,7 @@ func TestKajiBackgroundWorkAndSubagentTracks(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false})
+		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
@@ -1985,6 +1985,7 @@ func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
 		return RootWithOptions(cx, state.BootOptions{
 			DaemonURL:      d.WSURL(),
 			AutoStartLocal: false,
+			SkipFirstRun:   true,
 		})
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
 	app.WaitFor("id:welcome-screen", 3*time.Second)

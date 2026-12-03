@@ -65,9 +65,9 @@ func TestKajiUsagePaceAndPinsVisualAcceptance(t *testing.T) {
 
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL()})
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 		return shell.Root{App: st}
-	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
