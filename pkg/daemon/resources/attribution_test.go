@@ -9,7 +9,14 @@ import (
 
 func TestAttributeSumsTreesPerOwner(t *testing.T) {
 	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
-	procs := parsePS(fixture(t, "ps_darwin.txt"))
+	procs := []procInfo{
+		{PID: 1, PPID: 0, RSS: 14512 << 10, CPUTime: 161 * time.Second, Elapsed: 291 * time.Hour},
+		{PID: 412, PPID: 1, RSS: 9024 << 10, CPUTime: 310 * time.Millisecond, Elapsed: time.Hour},
+		{PID: 5001, PPID: 412, RSS: 204800 << 10, CPUTime: 12 * time.Minute, Elapsed: 10 * time.Minute},
+		{PID: 5002, PPID: 5001, RSS: 102400 << 10, CPUTime: time.Second, Elapsed: 10*time.Minute - time.Second},
+		{PID: 5003, PPID: 5002, RSS: 51200 << 10, CPUTime: 500 * time.Millisecond, Elapsed: 30 * time.Second},
+		{PID: 6000, PPID: 1, RSS: 1024 << 10, CPUTime: 10 * time.Millisecond, Elapsed: 5 * time.Second},
+	}
 	// 5004 claims 5001 as its parent but started long before it: its real parent exited and the PID was reused.
 	procs = append(procs, procInfo{PID: 5004, PPID: 5001, RSS: 1 << 30, Elapsed: 24 * time.Hour})
 	owners := []Owner{
