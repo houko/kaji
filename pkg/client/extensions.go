@@ -20,6 +20,13 @@ func (c *Client) SearchChats(ctx context.Context, req protocol.SearchAgentsReque
 	return out, err
 }
 
+// FindAgents lists the agents that touched files matching req.Path, newest first.
+func (c *Client) FindAgents(ctx context.Context, req protocol.FindAgentsRequest) (protocol.FindAgentsResponse, error) {
+	var out protocol.FindAgentsResponse
+	err := c.Call(ctx, protocol.MsgAgentFindByFileReq, req, &out)
+	return out, err
+}
+
 func (c *Client) RemoveQueuedMessage(ctx context.Context, agentID, messageID string) (protocol.AgentSnapshot, error) {
 	var out protocol.AgentSnapshot
 	err := c.Call(ctx, protocol.MsgAgentQueueRemoveReq, protocol.QueueRemoveRequest{AgentID: agentID, MessageID: messageID}, &out)

@@ -131,6 +131,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 
 	// Handle incoming kaji://pair?..., kaji://agent/<id> and kaji://terminal/<workspace>/<id> deep links (paseo:// too) on desktop and mobile, agent links (kaji://h/<serverId>/agent/<agentId>) that wait until their agent loads, and prompt links that wait until their project has a workspace.
 	app.WatchPendingAgentLinks(cx)
+	app.WatchDaemonUpdate(cx)
 	app.WatchPendingPromptLinks(cx)
 	handleLinks := func(links []string) {
 		for _, u := range links {

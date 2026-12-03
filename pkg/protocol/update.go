@@ -1,0 +1,83 @@
+package protocol
+
+import "time"
+
+// Idle-gated daemon updates (Alma's auto-update-idle-restart): clients ask whether the daemon runs work a restart would cut short, and the desktop app asks it to hold new work and settle before it replaces the daemon with its own version.
+const (
+	MsgDaemonBusyReq  = "daemon.busy.request"
+	MsgDaemonBusyResp = "daemon.busy.response"
+	// MsgDaemonBusyChanged pushes a DaemonBusy whenever the work that blocks a restart changes.
+	MsgDaemonBusyChanged = "daemon.busy.changed"
+	// MsgDaemonPrepareRestartReq holds new turns, schedule runs and agent moves and answers once the daemon is idle or the deadline passed.
+	MsgDaemonPrepareRestartReq  = "daemon.prepare_restart.request"
+	MsgDaemonPrepareRestartResp = "daemon.prepare_restart.response"
+	// MsgDaemonPrepareRestartCancelReq releases the hold and starts the work that waited for it.
+	MsgDaemonPrepareRestartCancelReq  = "daemon.prepare_restart.cancel.request"
+	MsgDaemonPrepareRestartCancelResp = "daemon.prepare_restart.cancel.response"
+)
+
+// Kinds of DaemonBusyWork.
+const (
+	BusyWorkTurn     = "turn"
+	BusyWorkSchedule = "schedule"
+	BusyWorkWorkflow = "workflow"
+	BusyWorkMove     = "move"
+)
+
+// DaemonBusy is the work a daemon restart would cut short. Running turns, schedule runs, workflow runs and agent moves block a restart; terminals do not (they live on in their PTY workers) and idle agents do not, so they are only counted.
+type DaemonBusy struct {
+	Busy               bool `json:"busy"`
+	RunningTurns       int  `json:"runningTurns"`
+	PendingPermissions int  `json:"pendingPermissions"`
+	RunningSchedules   int  `json:"runningSchedules"`
+	RunningWorkflows   int  `json:"runningWorkflows"`
+	ActiveMoves        int  `json:"activeMoves"`
+	Terminals          int  `json:"terminals"`
+	// Reasons summarizes the blocking work in English for the CLI and logs, e.g. "2 running agent turns".
+	Reasons []string `json:"reasons,omitempty"`
+	// Work lists each blocking item, so a client can name what a forced restart stops.
+	Work []DaemonBusyWork `json:"work,omitempty"`
+	// PreparingRestart is set while a prepare_restart hold is in effect.
+	PreparingRestart bool `json:"preparingRestart,omitempty"`
+}
+
+// DaemonBusyWork is one piece of work that blocks a restart.
+type DaemonBusyWork struct {
+	Kind  string `json:"kind"` // BusyWorkTurn | BusyWorkSchedule | BusyWorkWorkflow | BusyWorkMove
+	ID    string `json:"id"`
+	Title string `json:"title,omitempty"`
+}
+
+// DaemonPrepareRestartRequest asks the daemon to stop admitting new work and settle before a restart. Deadline bounds the wait; zero waits DefaultPrepareRestartWait, and the daemon never waits longer than MaxPrepareRestartWait.
+type DaemonPrepareRestartRequest struct {
+	Deadline time.Time `json:"deadline,omitempty"`
+}
+
+// Prepare-restart waits.
+const (
+	DefaultPrepareRestartWait = 2 * time.Minute
+	MaxPrepareRestartWait     = 10 * time.Minute
+)
+
+// DaemonPrepareRestartResponse reports whether the daemon is idle and holding new work. A daemon that is not ready (still busy at the deadline, or canceled) has already released the hold.
+type DaemonPrepareRestartResponse struct {
+	Ready bool       `json:"ready"`
+	Busy  DaemonBusy `json:"busy"`
+}
+
+// UpdateRestartWindowConfig is DaemonConfig.UpdateRestartWindow: how often an update may restart the daemon.
+type UpdateRestartWindowConfig struct {
+	// MaxPerDay caps the update restarts in a local calendar day; a restart past the cap waits for the next day. 0 uses DefaultUpdateRestartsPerDay.
+	MaxPerDay int `json:"maxPerDay" yaml:"max_per_day"`
+}
+
+// DefaultUpdateRestartsPerDay is the restart cap when update_restart_window.max_per_day is unset.
+const DefaultUpdateRestartsPerDay = 2
+
+// EffectiveMaxPerDay returns MaxPerDay, or DefaultUpdateRestartsPerDay when it is unset or negative.
+func (c UpdateRestartWindowConfig) EffectiveMaxPerDay() int {
+	if c.MaxPerDay > 0 {
+		return c.MaxPerDay
+	}
+	return DefaultUpdateRestartsPerDay
+}

@@ -40,6 +40,8 @@ const (
 	ScheduleDeferUserActive = "user-active"
 	// ScheduleDeferUsageLimit: the target agent waits for its account usage limit to reset.
 	ScheduleDeferUsageLimit = "usage-limit"
+	// ScheduleDeferDaemonRestart: the daemon was settling for an update restart.
+	ScheduleDeferDaemonRestart = "daemon-restart"
 )
 
 // ScheduleDeferral tracks consecutive deferred runs of a schedule (Cindy's consecutiveDeferrals), so a schedule that keeps finding its agent busy is visible. It is cleared when a run reaches its agent.

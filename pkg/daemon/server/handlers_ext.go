@@ -28,6 +28,13 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		d.sendSessionReply(client, protocol.MsgAgentSearchResp, sm.RequestID, res, err)
 		return true
 
+	case protocol.MsgAgentFindByFileReq:
+		var req protocol.FindAgentsRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		res, err := d.agents.FindAgents(req)
+		d.sendSessionReply(client, protocol.MsgAgentFindByFileResp, sm.RequestID, res, err)
+		return true
+
 	case protocol.MsgAgentQueueRemoveReq:
 		var req protocol.QueueRemoveRequest
 		_ = json.Unmarshal(sm.Data, &req)
@@ -288,6 +295,11 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			Variables  map[string]string `json:"variables"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
+		if d.restartHeld() {
+			// A run started now would be cut short by the restart the hold prepares.
+			d.sendSessionReply(client, protocol.MsgWorkflowRunResp, sm.RequestID, protocol.WorkflowRun{}, errRestartHold)
+			return true
+		}
 		run, err := d.workflows.Run(req.WorkflowID, req.Cwd, req.Variables)
 		d.sendSessionReply(client, protocol.MsgWorkflowRunResp, sm.RequestID, run, err)
 		return true
