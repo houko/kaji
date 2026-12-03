@@ -350,16 +350,16 @@ func TestUsageLimitKeysLoopGuardByResetTime(t *testing.T) {
 	now := time.Now()
 	resetAt := now.Add(time.Hour).Truncate(time.Second)
 	la.usage.lastFired = resetAt
-	lim := mgr.usageLimitLocked(la, "turn-2", &providers.UsageLimitError{Message: "limit", ResetAt: resetAt}, now)
+	lim := mgr.usageLimitInputs().classifyLocked(la, "turn-2", &providers.UsageLimitError{Message: "limit", ResetAt: resetAt}, now)
 	if lim == nil || lim.AutoResume || lim.ResetAt == nil {
 		t.Fatalf("a failure reporting the window that already fired must not arm again: %+v", lim)
 	}
 	mgr.SetUsageLimitAutoResume(func() bool { return false })
-	lim = mgr.usageLimitLocked(la, "turn-3", &providers.UsageLimitError{Message: "limit", ResetAt: resetAt.Add(time.Hour)}, now)
+	lim = mgr.usageLimitInputs().classifyLocked(la, "turn-3", &providers.UsageLimitError{Message: "limit", ResetAt: resetAt.Add(time.Hour)}, now)
 	if lim == nil || lim.AutoResume {
 		t.Fatalf("the daemon setting must decide the default: %+v", lim)
 	}
-	if lim := mgr.usageLimitLocked(la, "turn-4", errors.New("compile error"), now); lim != nil {
+	if lim := mgr.usageLimitInputs().classifyLocked(la, "turn-4", errors.New("compile error"), now); lim != nil {
 		t.Fatalf("an ordinary failure is not a usage limit: %+v", lim)
 	}
 }

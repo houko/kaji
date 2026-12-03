@@ -211,14 +211,23 @@ func (u *usageLimitState) settle(fired bool) {
 	u.waiters = nil
 }
 
-// usageLimitLocked classifies a failed turn and returns the limit to record on the agent, or nil when the failure is not a usage limit. Caller holds la.mu.
-func (m *Manager) usageLimitLocked(la *liveAgent, turnID string, turnErr error, now time.Time) *protocol.AgentUsageLimit {
+// usageLimitInputs are the daemon hooks usage-limit classification reads. Fetch them before taking an agent's lock: m.mu is always taken before la.mu.
+type usageLimitInputs struct {
+	windows    func(provider string) []protocol.UsageMetric
+	autoResume func() bool
+}
+
+func (m *Manager) usageLimitInputs() usageLimitInputs {
 	m.mu.RLock()
-	cached, autoDefault := m.usageWindows, m.autoResumeDefault
-	m.mu.RUnlock()
+	defer m.mu.RUnlock()
+	return usageLimitInputs{windows: m.usageWindows, autoResume: m.autoResumeDefault}
+}
+
+// classifyLocked classifies a failed turn and returns the limit to record on the agent, or nil when the failure is not a usage limit. Caller holds la.mu.
+func (in usageLimitInputs) classifyLocked(la *liveAgent, turnID string, turnErr error, now time.Time) *protocol.AgentUsageLimit {
 	var windows []protocol.UsageMetric
-	if cached != nil {
-		windows = cached(la.snap.Provider)
+	if in.windows != nil {
+		windows = in.windows(la.snap.Provider)
 	}
 	resetAt, limited := classifyUsageLimit(turnErr, mergeUsageWindows(windows, la.usage.windows), now)
 	if !limited {
@@ -233,7 +242,7 @@ func (m *Manager) usageLimitLocked(la *liveAgent, turnID string, turnErr error, 
 	}
 	lim.ResetAt = &resetAt
 	// A failure that reports the window the last continuation already waited for would schedule the same wait forever.
-	lim.AutoResume = !resetAt.Equal(la.usage.lastFired) && (autoDefault == nil || autoDefault())
+	lim.AutoResume = !resetAt.Equal(la.usage.lastFired) && (in.autoResume == nil || in.autoResume())
 	return lim
 }
 

@@ -828,6 +828,7 @@ func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) erro
 
 func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnResult, turnErr error) {
 	var nextQueued *protocol.QueuedMessage
+	limitInputs := m.usageLimitInputs()
 
 	la.mu.Lock()
 	if la.snap.ActiveTurnID != turnID {
@@ -871,7 +872,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		la.snap.Status = protocol.AgentStatusError
 		la.snap.LastError = turnErr.Error()
 		la.dispatchAfterCancel = false
-		la.snap.UsageLimit = m.usageLimitLocked(la, turnID, turnErr, time.Now())
+		la.snap.UsageLimit = limitInputs.classifyLocked(la, turnID, turnErr, time.Now())
 		if la.snap.UsageLimit.WaitingForReset() {
 			m.armUsageResumeLocked(la)
 		}
