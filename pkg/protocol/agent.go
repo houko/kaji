@@ -139,11 +139,13 @@ type AgentMetric struct {
 
 // AgentConfig configures how an agent is created or updated.
 type AgentConfig struct {
-	Provider        string                     `json:"provider"`
-	Model           string                     `json:"model,omitempty"`
-	Mode            string                     `json:"mode,omitempty"`
-	ThinkingOption  string                     `json:"thinkingOption,omitempty"`
-	Title           string                     `json:"title,omitempty"`
+	Provider       string `json:"provider"`
+	Model          string `json:"model,omitempty"`
+	Mode           string `json:"mode,omitempty"`
+	ThinkingOption string `json:"thinkingOption,omitempty"`
+	Title          string `json:"title,omitempty"`
+	// TitleSource overrides who Title counts as set by; empty means TitleSourceUser when Title is set and TitleSourceAuto otherwise.
+	TitleSource     TitleSource                `json:"titleSource,omitempty"`
 	SystemPrompt    string                     `json:"systemPrompt,omitempty"`
 	McpServers      map[string]McpServerConfig `json:"mcpServers,omitempty"`
 	InjectKajiTools bool                       `json:"injectKajiTools,omitempty"`
@@ -262,6 +264,7 @@ type AgentSnapshot struct {
 	ProjectID          string                   `json:"projectId,omitempty"`
 	Cwd                string                   `json:"cwd"`
 	Title              string                   `json:"title"`
+	TitleSource        TitleSource              `json:"titleSource,omitempty"`
 	Provider           string                   `json:"provider"`
 	Model              string                   `json:"model,omitempty"`
 	Mode               string                   `json:"mode,omitempty"`

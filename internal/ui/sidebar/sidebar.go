@@ -623,6 +623,13 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 				OnSelect: func() { app.RenameWorkspaceID.Set(item().ID) },
 			},
 			ui.MenuItem{
+				TestID:   "ws-menu-regenerate-title-" + item().ID,
+				TextFunc: func() string { return locales.TitleRegenerate(cx) },
+				Icon:     lucide.Sparkles,
+				Disabled: func() bool { return app.Titles.WorkspaceRunning(item().ID) },
+				OnSelect: func() { app.Titles.RegenerateWorkspace(item().ID) },
+			},
+			ui.MenuItem{
 				TextFunc: func() string { return locales.ShellOpenInNewWindow(cx) },
 				Icon:     lucide.AppWindow,
 				Disabled: func() bool { return sh.OpenWindowWithWS == nil },

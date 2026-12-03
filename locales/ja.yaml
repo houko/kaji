@@ -136,6 +136,14 @@ agentFork:
   message: フォーク
 agentArchive:
   message: アーカイブ
+titleRegenerate:
+  message: "タイトルを再生成"
+titleRegenerateConfirmTitle:
+  message: "「{title}」を置き換えますか？"
+titleRegenerateConfirmDescription:
+  message: "このタイトルはあなたが設定したものです。Kaji は最初のプロンプトから新しいタイトルを作成し、あなたのタイトルは残りません。"
+titleRegenerateConfirm:
+  message: "タイトルを置き換える"
 agentMoveAction:
   message: "別のホストで続ける…"
 agentMoveTitle:

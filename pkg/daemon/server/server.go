@@ -68,6 +68,8 @@ type Options struct {
 	Embedded bool
 	// WorkerBinary is the kaji CLI executable used for detached PTY workers; empty falls back to the current executable when it is the kaji CLI.
 	WorkerBinary string
+	// Providers are registered beside the configured providers and kept across provider reloads (tests and embedders that bring their own agent).
+	Providers []providers.Provider
 }
 
 // Daemon is the full Paseo-compatible local/remote agent orchestration server.
@@ -245,6 +247,7 @@ func Start(opts Options) (*Daemon, error) {
 	go func() { _, _ = d.skills.AutoUpdate() }()
 	d.plugins.SeedBuiltins()
 	d.plugins.SyncProviders(d.providers, cfgMgr.Config())
+	d.registerOptionProviders(d.providers)
 	d.usage.SetPluginFilter(d.plugins.IsEnabled)
 	if settings, err := d.plugins.GetSettings("cloudflared-tunnel"); err == nil {
 		if bp, _ := settings["binaryPath"].(string); bp != "" {
@@ -266,6 +269,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.initPluginRuntime()
 	d.wireLiveUsage()
 	d.wireAutoReview()
+	d.wireTitleGenerator()
 	d.workflows = workflows.NewEngine(st, am, func(run protocol.WorkflowRun) {
 		d.keepAwakeWorkflowRun(run)
 		d.broadcastSessionEvent(protocol.MsgWorkflowUpdateEvent, run)
@@ -1160,16 +1164,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Title       string `json:"title"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
-		if err != nil || !ok {
-			d.sendSessionReply(client, protocol.MsgRenameWorkspaceResp, sm.RequestID, nil, errors.New("workspace not found"))
-			return
-		}
-		ws.Title = strings.TrimSpace(req.Title)
-		saved, err := d.store.SaveWorkspace(ws)
-		if err == nil {
-			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-		}
+		saved, err := d.renameWorkspace(req.WorkspaceID, req.Title)
 		d.sendSessionReply(client, protocol.MsgRenameWorkspaceResp, sm.RequestID, saved, err)
 
 	case protocol.MsgPinWorkspaceReq:
@@ -2019,13 +2014,12 @@ func (d *Daemon) provisionWorkspace(ctx context.Context, req protocol.CreateWork
 	if branch == "" {
 		branch = st.Branch
 	}
-	title := strings.TrimSpace(req.Title)
-	if title == "" {
-		if branch != "" {
-			title = branch
-		} else {
-			title = filepath.Base(absCwd)
-		}
+	title, titleSource := strings.TrimSpace(req.Title), req.TitleSource
+	switch {
+	case title == "":
+		title, titleSource = protocol.WorkspacePlaceholderTitle(branch, absCwd), protocol.TitleSourceAuto
+	case titleSource == "":
+		titleSource = protocol.TitleSourceUser
 	}
 	if wsID == "" {
 		wsID = "ws-" + uuid.NewString()[:8]
@@ -2033,6 +2027,7 @@ func (d *Daemon) provisionWorkspace(ctx context.Context, req protocol.CreateWork
 	ws := protocol.Workspace{
 		ID:             wsID,
 		Title:          title,
+		TitleSource:    titleSource,
 		Cwd:            absCwd,
 		Kind:           kind,
 		Branch:         branch,

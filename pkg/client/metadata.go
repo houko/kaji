@@ -22,9 +22,16 @@ func (c *Client) GeneratePullRequestText(ctx context.Context, cwd, baseRef strin
 	return out, err
 }
 
-// RankDiffFiles asks the daemon for the order a reviewer should read a diff's files in.
-func (c *Client) RankDiffFiles(ctx context.Context, req protocol.CheckoutDiffRankRequest) (protocol.CheckoutDiffRankResponse, error) {
-	var out protocol.CheckoutDiffRankResponse
-	err := c.Call(ctx, protocol.MsgCheckoutDiffRankReq, req, &out)
+// RegenerateAgentTitle asks the daemon's metadata model for a new agent title from its first prompt and reply. A user-set title is replaced only with force.
+func (c *Client) RegenerateAgentTitle(ctx context.Context, agentID string, force bool) (protocol.AgentSnapshot, error) {
+	var out protocol.AgentSnapshot
+	err := c.Call(ctx, protocol.MsgAgentTitleRegenerateReq, protocol.AgentTitleRegenerateRequest{AgentID: agentID, Force: force}, &out)
+	return out, err
+}
+
+// RegenerateWorkspaceTitle asks the daemon's metadata model for a new workspace title from its first prompt; the branch keeps its name. A user-set title is replaced only with force.
+func (c *Client) RegenerateWorkspaceTitle(ctx context.Context, workspaceID string, force bool) (protocol.Workspace, error) {
+	var out protocol.Workspace
+	err := c.Call(ctx, protocol.MsgWorkspaceTitleRegenerateReq, protocol.WorkspaceTitleRegenerateRequest{WorkspaceID: workspaceID, Force: force}, &out)
 	return out, err
 }

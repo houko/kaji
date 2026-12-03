@@ -136,6 +136,14 @@ agentFork:
   message: 分叉
 agentArchive:
   message: 归档
+titleRegenerate:
+  message: "重新生成标题"
+titleRegenerateConfirmTitle:
+  message: "替换“{title}”？"
+titleRegenerateConfirmDescription:
+  message: "这个标题是你设置的。Kaji 会根据第一条提示重新生成标题，不会保留你的标题。"
+titleRegenerateConfirm:
+  message: "替换标题"
 agentMoveAction:
   message: "在其他主机上继续…"
 agentMoveTitle:

@@ -197,6 +197,13 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 												Trigger: pill,
 												Children: []core.Node{
 													ui.MenuItem{
+														TestID:   "agent-tab-regenerate-title-" + item().ID,
+														Icon:     lucide.Sparkles,
+														TextFunc: func() string { return locales.TitleRegenerate(cx) },
+														Disabled: func() bool { return app.Titles.AgentRunning(item().ID) },
+														OnSelect: func() { app.Titles.RegenerateAgent(item().ID) },
+													},
+													ui.MenuItem{
 														TestID:   "agent-tab-move-" + item().ID,
 														Icon:     lucide.ArrowRightLeft,
 														TextFunc: func() string { return locales.AgentMoveAction(cx) },
@@ -339,6 +346,13 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 														Icon:     lucide.GitFork,
 														TextFunc: func() string { return locales.AgentFork(cx) },
 														OnSelect: func() { chatMoreOpen.Set(false); forkAgent() },
+													},
+													ui.MenuItem{
+														TestID:   "btn-regenerate-agent-title",
+														Icon:     lucide.Sparkles,
+														TextFunc: func() string { return locales.TitleRegenerate(cx) },
+														Disabled: func() bool { return app.Titles.AgentRunning(app.SelectedAgentID.Get()) },
+														OnSelect: func() { chatMoreOpen.Set(false); app.Titles.RegenerateAgent(app.SelectedAgentID.GetUntracked()) },
 													},
 													ui.MenuItem{
 														TestID:   "btn-move-agent",

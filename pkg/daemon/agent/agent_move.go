@@ -153,6 +153,7 @@ func (m *Manager) ImportMoved(in MovedAgent) (protocol.AgentSnapshot, error) {
 			Mode:           protocol.ClampAgentMode(src.Mode, protocol.AgentModeDefault),
 			ThinkingOption: src.ThinkingOption,
 			Title:          src.Title,
+			TitleSource:    src.TitleSource,
 			Labels:         map[string]string{protocol.LabelContinuedFrom: protocol.AgentMoveLink(in.SourceServerID, src.ID)},
 		},
 	})

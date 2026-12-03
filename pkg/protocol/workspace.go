@@ -57,6 +57,7 @@ type Workspace struct {
 	ID              string               `json:"id"`
 	ProjectID       string               `json:"projectId,omitempty"`
 	Title           string               `json:"title"`
+	TitleSource     TitleSource          `json:"titleSource,omitempty"`
 	Cwd             string               `json:"cwd"`
 	Kind            WorkspaceKind        `json:"kind"`
 	Branch          string               `json:"branch,omitempty"`

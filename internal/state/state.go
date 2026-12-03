@@ -351,6 +351,9 @@ type AppState struct {
 	// Continue on host sheet: moving or copying an idle agent to a connected host
 	AgentMove *AgentMoveState
 
+	// Regenerate title on agents and workspaces
+	Titles *TitlesState
+
 	// Per-agent timelines & live PTY sessions
 	mu             sync.Mutex
 	timelines      map[string]*core.Signal[[]protocol.TimelineRow]
@@ -566,7 +569,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Resources = newResourcesState(cx, s)
 	s.Cleanup = newWorkspaceCleanupState(cx, s)
 	s.AgentMove = newAgentMoveState(cx, s)
-	s.initAgentSplit(cx)
+	s.Titles = newTitlesState(cx, s)
 
 	cx.Cleanup(func() {
 		s.shutdown()
