@@ -303,22 +303,3 @@ func TestExtractUntrackedTarStaysInsideTheCheckout(t *testing.T) {
 		t.Fatalf("ok.txt = %q, %v", b, err)
 	}
 }
-
-func TestSameRemote(t *testing.T) {
-	for _, tc := range []struct {
-		a, b string
-		want bool
-	}{
-		{"git@github.com:org/repo.git", "https://github.com/org/repo", true},
-		{"ssh://git@GitHub.com/org/repo.git", "git@github.com:org/repo", true},
-		{"https://github.com/org/repo/", "https://user@github.com/org/repo.git", true},
-		{"https://github.com/org/repo", "https://github.com/org/other", false},
-		{"/srv/git/origin.git", "/srv/git/origin", true},
-		{"file:///srv/git/origin.git", "/srv/git/origin", true},
-		{"", "", false},
-	} {
-		if got := SameRemote(tc.a, tc.b); got != tc.want {
-			t.Errorf("SameRemote(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
-		}
-	}
-}

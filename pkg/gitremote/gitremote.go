@@ -32,7 +32,12 @@ func Parse(raw string) (Remote, bool) {
 	if raw == "" {
 		return Remote{}, false
 	}
-	u, err := giturls.Parse(raw)
+	// A "://" URL must use a git transport; giturls would otherwise read it as an scp address or a local path.
+	parse := giturls.Parse
+	if strings.Contains(raw, "://") {
+		parse = giturls.ParseTransport
+	}
+	u, err := parse(raw)
 	if err != nil {
 		return Remote{}, false
 	}
@@ -43,10 +48,6 @@ func Parse(raw string) (Remote, bool) {
 		scp = false
 	}
 	if u.Scheme == "file" {
-		// giturls falls back to a local path for anything else, including URLs with a scheme git does not speak.
-		if strings.Contains(raw, "://") && !strings.HasPrefix(raw, "file://") {
-			return Remote{}, false
-		}
 		p := strings.TrimSuffix(strings.TrimRight(filepath.Clean(filepath.FromSlash(u.Path)), `/\`), ".git")
 		if p == "" || p == "." {
 			return Remote{}, false
@@ -85,14 +86,6 @@ func (r Remote) SSH() bool {
 		return true
 	}
 	return false
-}
-
-// HostPort returns the host with its explicit port, e.g. "git.example.com:2222".
-func (r Remote) HostPort() string {
-	if r.Port == "" {
-		return r.Host
-	}
-	return r.Host + ":" + r.Port
 }
 
 // Owner returns the namespace part of the repository path: "owner" for "owner/name", "group/sub" for GitLab subgroups; "" when the path has a single segment.
