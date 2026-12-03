@@ -22,7 +22,7 @@ func settingsAutoCompact(cx *core.Scope, app *state.AppState) core.Node {
 		fn(&c)
 		app.SetAutoCompactConfig(c)
 	}
-	instructions := core.NewSignal(cx, cfg().Instructions)
+	instructions := core.NewSignal(cx, app.DaemonConfig.GetUntracked().AutoCompact.Instructions)
 	saveInstructions := func() {
 		text := strings.TrimSpace(instructions.GetUntracked())
 		if text != app.DaemonConfig.GetUntracked().AutoCompact.Instructions {
