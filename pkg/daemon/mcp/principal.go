@@ -53,6 +53,7 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"update_agent":             protocol.PermWorkspaceWrite,
 	"set_agent_mode":           protocol.PermWorkspaceWrite,
 	"set_agent_goal":           protocol.PermWorkspaceWrite,
+	"set_agent_limits":         protocol.PermWorkspaceWrite,
 	"archive_agent":            protocol.PermWorkspaceWrite,
 	"kill_agent":               protocol.PermWorkspaceManage,
 	"list_agent_queue":         protocol.PermWorkspaceRead,
