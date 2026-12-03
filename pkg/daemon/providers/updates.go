@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yldm/kaji/pkg/daemon/power"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -235,7 +236,7 @@ func (p *profileProvider) resolvedBinary() (bin string, prefix []string, ok bool
 	return snap.BinaryPath, nil, true
 }
 
-// CheckUpdate checks one provider for a newer CLI release, reusing a result younger than an hour unless force is set.
+// CheckUpdate checks one provider for a newer CLI release, reusing a result younger than an hour (four on battery) unless force is set.
 func (r *Registry) CheckUpdate(ctx context.Context, providerID string, force bool) (protocol.ProviderUpdateCheck, error) {
 	pp, ok := r.profile(providerID)
 	if !ok {
@@ -256,7 +257,8 @@ func (r *Registry) CheckUpdate(ctx context.Context, providerID string, force boo
 	updateCacheMu.Lock()
 	cached, hit := updateCache[key]
 	updateCacheMu.Unlock()
-	if hit && !force && time.Since(cached.at) < updateCheckTTL {
+	// On battery the cached result is kept four times as long, so background checks run less often (power.StretchInterval).
+	if hit && !force && time.Since(cached.at) < power.StretchInterval(updateCheckTTL) {
 		c := cached.check
 		c.Provider = providerID
 		c.CanUpdate = result.CanUpdate

@@ -80,6 +80,7 @@ func DefaultConfig() protocol.DaemonConfig {
 		InjectKajiTools:      true,
 		TurnStallMinutes:     protocol.DefaultTurnStallMinutes,
 		UsageLimitAutoResume: true,
+		KeepAwake:            protocol.KeepAwakeAgent,
 		TerminalProfiles: []protocol.TerminalProfile{
 			{ID: "default", Name: "Default Shell", Default: true},
 		},

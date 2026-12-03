@@ -292,6 +292,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgShutdownServerReq:               reqDaemonManage,
 	protocol.MsgDiagnosticsReq:                  reqDaemonRead,
 	protocol.MsgDaemonLogsReq:                   reqDaemonRead,
+	protocol.MsgKeepAwakeGetReq:                 reqDaemonRead,
+	protocol.MsgKeepAwakeSetReq:                 reqDaemonManage,
 	protocol.MsgUnsubscribeReq:                  reqNone,
 	protocol.MsgSessionEventsSetSubscriptionReq: reqNone,
 	protocol.MsgClientHeartbeat:                 reqWorkspaceRead,
@@ -326,6 +328,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgAgentAttentionEvent:           reqReadOrHub,
 	protocol.MsgTerminalAttentionEvent:        reqWorkspaceRead,
 	protocol.MsgHubHostsChanged:               reqDaemonRead,
+	protocol.MsgKeepAwakeChanged:              reqDaemonRead,
 	protocol.MsgTunnelExposureChanged:         reqTunnelRead,
 	hookActivityEvent:                         reqWorkspaceRead,
 }

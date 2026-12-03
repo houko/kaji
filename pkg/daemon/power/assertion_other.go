@@ -1,0 +1,11 @@
+//go:build !darwin && !linux && !windows && !js
+
+package power
+
+import "errors"
+
+const assertionSupported = false
+
+func acquireAssertion(func(error)) (Assertion, error) {
+	return nil, errors.New("keeping the computer awake is not supported on this platform")
+}
