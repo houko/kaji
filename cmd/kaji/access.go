@@ -63,7 +63,7 @@ func withDaemon(fn func(ctx context.Context, cl *client.Client) error) error {
 	return fn(ctx, cl)
 }
 
-// newDaemonAccessCmds returns the `kaji daemon clients|invite|invitations|devices` commands.
+// newDaemonAccessCmds returns the `kaji daemon clients|invite|invitations|devices|mcp-client` commands.
 func newDaemonAccessCmds() []*cobra.Command {
 	var clientsAll bool
 	clientsCmd := &cobra.Command{
@@ -230,5 +230,52 @@ func newDaemonAccessCmds() []*cobra.Command {
 	setCmd.Flags().StringSliceVar(&setPerms, "permissions", nil, "Explicit permissions (overrides --preset)")
 	devicesCmd.AddCommand(setCmd)
 
-	return []*cobra.Command{clientsCmd, inviteCmd, invitationsCmd, devicesCmd}
+	return []*cobra.Command{clientsCmd, inviteCmd, invitationsCmd, devicesCmd, newMCPClientCmd()}
+}
+
+// newMCPClientCmd returns `kaji daemon mcp-client create`, which signs in an outside agent (Claude Code, Codex CLI or any MCP client). Revoke it with `kaji daemon devices revoke`.
+func newMCPClientCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "mcp-client",
+		Short: "Connect outside agents (Claude Code, Codex, other MCP clients) to this daemon",
+	}
+	var name, preset string
+	var days int
+	create := &cobra.Command{
+		Use:   "create",
+		Short: "Create a scoped MCP sign-in and print the client setup commands",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withDaemon(func(ctx context.Context, cl *client.Client) error {
+				res, err := cl.CreateMCPClient(ctx, protocol.CreateMCPClientRequest{
+					Name:          name,
+					Preset:        protocol.MCPClientPreset(preset),
+					ExpiresInDays: days,
+				})
+				if err != nil {
+					return err
+				}
+				printOutput(res, func() {
+					fmt.Printf("MCP client %s (%s, agents up to %s), expires %s\n", res.PrincipalID, preset, res.Principal.AgentModeCeiling(), res.Principal.ExpiresAt.Local().Format(time.RFC3339))
+					fmt.Printf("Endpoint (%s): %s\n", res.URLSource, res.URL)
+					if res.Insecure {
+						fmt.Println("Warning: plain http on a non-loopback address sends the token unencrypted.")
+					}
+					fmt.Println("The token is shown only once.")
+					fmt.Println()
+					fmt.Println("Claude Code:")
+					fmt.Println("  " + res.Commands.Claude)
+					fmt.Println("Codex CLI (keep " + protocol.MCPTokenEnvVar + " exported in the shell that runs Codex):")
+					fmt.Println("  " + res.Commands.Codex)
+					fmt.Println("Other MCP clients:")
+					fmt.Println(res.Commands.Generic)
+				})
+				return nil
+			})
+		},
+	}
+	create.Flags().StringVar(&name, "name", "", "Name shown in Settings > Access")
+	create.Flags().StringVar(&preset, "preset", string(protocol.MCPClientSupervised), "Access level: read, supervised, or full")
+	create.Flags().IntVar(&days, "days", protocol.DefaultMCPClientDays, "Days until the sign-in expires (max 365)")
+	cmd.AddCommand(create)
+	return cmd
 }
