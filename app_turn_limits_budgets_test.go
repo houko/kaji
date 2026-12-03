@@ -74,7 +74,7 @@ func TestKajiTurnLimitCard(t *testing.T) {
 	// The editor starts at twice the limit; saving it runs the queued message.
 	app.Press("id:turn-limit-raise-save")
 	app.WaitForGone("id:agent-queue-drawer", 10*time.Second)
-	app.WaitFor("text:Summarize the failures", 5*time.Second)
+	app.WaitFor("text:Received prompt: Summarize the failures", 10*time.Second)
 	app.WaitUntil(10*time.Second, func() bool {
 		a := demo()
 		return a.Status == protocol.AgentStatusIdle && a.Limits != nil && a.Limits.Budget.TurnsUsed == 2
