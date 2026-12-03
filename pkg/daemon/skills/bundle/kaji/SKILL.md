@@ -21,6 +21,7 @@ Kaji is a local daemon that runs and supervises coding agents (Claude Code, Code
 - `search_chats` `{ query, workspace_id?, limit? }` searches agent timelines.
 - `run_workflow` `{ workflow_id, cwd?, variables? }` starts a saved workflow run.
 - `browser_navigate`, `browser_evaluate`, `browser_click`, `browser_type` drive the Kaji in-app browser pane.
+- `render_visual` `{ title, html, height? }` shows a self-contained HTML visual in your chat above your reply.
 
 Keep the `id` returned by `create_agent`; every later call needs it.
 
@@ -60,6 +61,10 @@ Add `--json` to any command for machine-readable output. `kaji run --worktree <b
 ## Isolation
 
 Use a worktree (`kaji worktree create` or `kaji run --worktree`) when the agent will edit files in parallel with you or other agents. Use the current directory only for read-only analysis or when the user asks for it.
+
+## Visual replies
+
+Call `render_visual` when a picture answers better than prose: comparisons, benchmark or metric charts, tables with many columns, diagrams, and UI mockups. Keep the reply's text for what the visual does not say. Send one complete HTML document with inline CSS and scripts; chart libraries may load from `https://cdn.jsdelivr.net` or `https://unpkg.com`, but the page cannot fetch data, submit forms, or navigate at runtime, so embed the data in the page. Style it with `var(--kaji-bg)`, `--kaji-surface`, `--kaji-text`, `--kaji-muted`, `--kaji-accent` and `--kaji-border` (or `[data-theme=dark]` selectors) so it follows the user's light or dark theme. `<img>` paths to files in your workspace are inlined, so the visual keeps working after the files move; the stored page must stay under 2 MB. `height` is the card height in points (120 to 640); the user can expand the visual, copy its HTML, or save it.
 
 ## Workflows
 
