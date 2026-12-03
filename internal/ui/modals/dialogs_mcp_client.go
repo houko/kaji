@@ -55,6 +55,10 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 					app.NotifyError(err.Error())
 					return
 				}
+				// A dialog closed while the request was in flight starts over when reopened; the sign-in still shows in Settings > Access, where it can be revoked.
+				if !app.MCPClientDialogOpen.GetUntracked() {
+					return
+				}
 				created.Set(&res)
 			})
 		}()

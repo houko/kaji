@@ -186,6 +186,19 @@ func TestMCPFailedBearerAttemptsAreThrottled(t *testing.T) {
 	if rec.Code == http.StatusTooManyRequests || rec.Code == http.StatusUnauthorized {
 		t.Fatalf("another address must not be throttled, got %d", rec.Code)
 	}
+
+	// Clients behind a tunnel share its loopback peer; their failures must not lock out clients on this machine.
+	for i := 0; i < mcpAuthMaxFailures; i++ {
+		req := mcpTestRequest("127.0.0.1:50000", d.Addr())
+		req.Header.Set("X-Forwarded-For", "203.0.113.7")
+		req.Header.Set("Authorization", "Bearer "+mcpTokenPrefix+"guess")
+		h.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, mcpTestRequest("127.0.0.1:50001", d.Addr()))
+	if rec.Code == http.StatusTooManyRequests || rec.Code == http.StatusUnauthorized {
+		t.Fatalf("a local client must not be throttled by forwarded failures, got %d", rec.Code)
+	}
 }
 
 func TestMCPClientIssuerCannotEscalate(t *testing.T) {

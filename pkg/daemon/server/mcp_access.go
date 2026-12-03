@@ -91,15 +91,17 @@ func isLocalRequest(r *http.Request) bool {
 	if ip == nil || !ip.IsLoopback() {
 		return false
 	}
-	if !isLoopbackAlias(parseHostnameFromHostHeader(r.Host)) {
-		return false
-	}
+	return isLoopbackAlias(parseHostnameFromHostHeader(r.Host)) && !isForwarded(r)
+}
+
+// isForwarded reports whether r carries a proxy or tunnel forwarding header.
+func isForwarded(r *http.Request) bool {
 	for _, h := range forwardingHeaders {
 		if r.Header.Get(h) != "" {
-			return false
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 func bearerToken(r *http.Request) string {
@@ -117,6 +119,10 @@ func bearerToken(r *http.Request) string {
 func (d *Daemon) serveExternalMCP(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	host := remoteHost(r)
+	if isForwarded(r) {
+		// Every client behind a tunnel or proxy shares its loopback peer address; count their failures apart so they cannot lock out clients on this machine.
+		host += " (forwarded)"
+	}
 	if d.mcpAuthFailures.blocked(host, now) {
 		http.Error(w, "too many failed authentication attempts", http.StatusTooManyRequests)
 		return
