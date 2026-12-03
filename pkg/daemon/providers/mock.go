@@ -266,6 +266,12 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 		})
 	}
 
+	if strings.Contains(lowPrompt, "chart") {
+		if err := m.runDemoVisual(ctx, req, sink); err != nil {
+			return TurnResult{}, err
+		}
+	}
+
 	// 5. Update todos to completed.
 	sink.OnTodos([]protocol.TodoItem{
 		{ID: "t1", Content: "Inspect workspace structure", Status: "completed"},
