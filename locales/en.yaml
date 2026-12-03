@@ -1383,10 +1383,30 @@ schedulesIsolationWorktree:
   message: "New worktree per run"
 schedulesArchiveOnFinish:
   message: "Archive when finished"
+schedulesPreRun:
+  message: "Pre-run check"
+schedulesPreRunDetail:
+  message: "Exit 0 runs the agent, exit 2 skips the run"
+schedulesPreRunTimeout:
+  message: "Check timeout"
+schedulesSilent:
+  message: "Silent runs"
+schedulesSilentDetail:
+  message: "Notify only when the agent asks for you"
 schedulesStatusCompleted:
   message: "Completed"
 schedulesStatusPaused:
   message: "Paused"
+schedulesRunRunning:
+  message: "Running"
+schedulesRunFailed:
+  message: "Failed"
+schedulesRunSkipped:
+  message: "Skipped"
+schedulesRunQuiet:
+  message: "Quiet"
+schedulesRunAlerted:
+  message: "Alerted"
 schedulesRunsProgress:
   message: "{progress} runs"
 schedulesNextRunAt:

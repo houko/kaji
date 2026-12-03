@@ -1372,10 +1372,30 @@ schedulesIsolationWorktree:
   message: "実行ごとに新しいワークツリー"
 schedulesArchiveOnFinish:
   message: "完了後にアーカイブ"
+schedulesPreRun:
+  message: "実行前チェック"
+schedulesPreRunDetail:
+  message: "終了コード 0 でエージェントを実行、2 で今回をスキップ"
+schedulesPreRunTimeout:
+  message: "チェックのタイムアウト"
+schedulesSilent:
+  message: "サイレント実行"
+schedulesSilentDetail:
+  message: "エージェントが求めたときだけ通知"
 schedulesStatusCompleted:
   message: "完了"
 schedulesStatusPaused:
   message: "一時停止中"
+schedulesRunRunning:
+  message: "実行中"
+schedulesRunFailed:
+  message: "失敗"
+schedulesRunSkipped:
+  message: "スキップ"
+schedulesRunQuiet:
+  message: "サイレント"
+schedulesRunAlerted:
+  message: "通知済み"
 schedulesRunsProgress:
   message: "{progress} 回実行"
 schedulesNextRunAt:

@@ -76,18 +76,18 @@ type scheduleIDInput struct {
 }
 
 type updateScheduleInput struct {
-	ID        string  `json:"id" jsonschema:"Schedule ID"`
-	Name      *string `json:"name,omitempty" jsonschema:"New name"`
-	Cron      *string `json:"cron,omitempty" jsonschema:"New five-field cron expression; replaces an interval cadence"`
-	Every     *string `json:"every,omitempty" jsonschema:"New fixed interval such as 30m, 2h or 1d; replaces a cron cadence"`
-	Timezone  *string `json:"timezone,omitempty" jsonschema:"IANA time zone for a new cron expression"`
-	Prompt    *string `json:"prompt,omitempty" jsonschema:"New prompt"`
-	Provider  *string `json:"provider,omitempty" jsonschema:"New provider ID or provider/model"`
-	Model     *string `json:"model,omitempty" jsonschema:"New model ID"`
-	ModeID    *string `json:"modeId,omitempty" jsonschema:"New session mode"`
-	Cwd       *string `json:"cwd,omitempty" jsonschema:"New working directory"`
-	MaxRuns   *int    `json:"maxRuns,omitempty" jsonschema:"New run limit (0 clears it)"`
-	ExpiresIn *string `json:"expiresIn,omitempty" jsonschema:"New time to live from now; 'none' clears it"`
+	ID            string  `json:"id" jsonschema:"Schedule ID"`
+	Name          *string `json:"name,omitempty" jsonschema:"New name"`
+	Cron          *string `json:"cron,omitempty" jsonschema:"New five-field cron expression; replaces an interval cadence"`
+	Every         *string `json:"every,omitempty" jsonschema:"New fixed interval such as 30m, 2h or 1d; replaces a cron cadence"`
+	Timezone      *string `json:"timezone,omitempty" jsonschema:"IANA time zone for a new cron expression"`
+	Prompt        *string `json:"prompt,omitempty" jsonschema:"New prompt"`
+	Provider      *string `json:"provider,omitempty" jsonschema:"New provider ID or provider/model"`
+	Model         *string `json:"model,omitempty" jsonschema:"New model ID"`
+	ModeID        *string `json:"modeId,omitempty" jsonschema:"New session mode"`
+	Cwd           *string `json:"cwd,omitempty" jsonschema:"New working directory"`
+	MaxRuns       *int    `json:"maxRuns,omitempty" jsonschema:"New run limit (0 clears it)"`
+	ExpiresIn     *string `json:"expiresIn,omitempty" jsonschema:"New time to live from now; 'none' clears it"`
 	PreRun        *string `json:"preRun,omitempty" jsonschema:"New pre-run gate command; empty removes the gate"`
 	PreRunTimeout *string `json:"preRunTimeout,omitempty" jsonschema:"New pre-run timeout (e.g. 2m); 'none' clears it"`
 	Silent        *bool   `json:"silent,omitempty" jsonschema:"Whether successful runs stay silent"`
