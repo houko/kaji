@@ -62,6 +62,22 @@ hostPair:
   message: デバイスをペアリング
 hostRemove:
   message: ホストを削除
+machineLoad:
+  message: "負荷 {value}"
+machineCPU:
+  message: "CPU {value}"
+machineMemory:
+  message: "空き {available} / {total}"
+machineDisk:
+  message: "ディスク空き {free}"
+machineOnBattery:
+  message: "バッテリー駆動"
+machineIdle:
+  message: "アイドル {duration}"
+machineAgentsRunning:
+  message: "{count} 件のエージェントが実行中"
+machineNeedsUpdate:
+  message: "要アップデート"
 hostRestartDaemon:
   message: デーモンを再起動
 hostStopDaemon:
@@ -456,6 +472,54 @@ usageRecordedSpend:
   message: 記録済み費用
 usageNoSources:
   message: 使用量ソースが有効になっていません。プラグイン画面で有効にしてください。
+usageTabQuotas:
+  message: "クォータ"
+usageTabResources:
+  message: "リソース"
+resourcesEmpty:
+  message: "実行中のエージェント、ターミナル、スクリプトはありません。"
+resourcesSortMemory:
+  message: "メモリ"
+resourcesSortCPU:
+  message: "CPU"
+resourcesSortName:
+  message: "名前"
+resourcesOther:
+  message: "その他"
+resourcesKindAgent:
+  message: "エージェント"
+resourcesKindTerminal:
+  message: "ターミナル"
+resourcesKindScript:
+  message: "スクリプト"
+resourcesProcesses:
+  message: "{count} プロセス"
+resourcesEnd:
+  message: "終了"
+resourcesEndTitle:
+  message: "{name} を終了しますか？"
+resourcesEndAgent:
+  message: "エージェントの実行中のターンと、起動したすべてのプロセスを停止します。会話は残ります。"
+resourcesEndTerminal:
+  message: "ターミナルと、その中で実行中のすべてのプロセスを閉じます。"
+resourcesEndScript:
+  message: "スクリプトとそのプロセスグループを停止します。"
+pressureMemoryTitle:
+  message: "メモリ不足でエージェントが遅くなっています"
+pressureDiskTitle:
+  message: "ディスク容量がほぼありません"
+pressureCPUTitle:
+  message: "マシンが過負荷です"
+pressureStop:
+  message: "停止"
+pressureHide:
+  message: "非表示"
+pressureHideUntilClear:
+  message: "解消するまで"
+pressureHideHour:
+  message: "1 時間"
+pressureHideTomorrow:
+  message: "明日まで"
 workflowsTitle:
   message: ワークフロースタジオ
 workflowsSubtitle:
@@ -1746,6 +1810,10 @@ daemonKeepRunning:
   message: "終了後も実行を続ける"
 daemonKeepRunningDetail:
   message: "Kaji を閉じてもエージェントが動き続けます"
+settingsHostPressure:
+  message: "リソース警告"
+settingsHostPressureDetail:
+  message: "メモリ、ディスク、CPU が不足したときにサイドバーで警告します。"
 daemonManageBuiltIn:
   message: "内蔵デーモンを管理"
 daemonManageBuiltInDetail:

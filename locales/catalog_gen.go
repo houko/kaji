@@ -44,6 +44,12 @@ func For(cx *core.Scope) Messages {
 // its method, for the TSX declarations of the messages
 // (tsx.RegisterMessages).
 var Parameters = map[string][]string{
+	"MachineLoad":                    {"value"},
+	"MachineCPU":                     {"value"},
+	"MachineMemory":                  {"available", "total"},
+	"MachineDisk":                    {"free"},
+	"MachineIdle":                    {"duration"},
+	"MachineAgentsRunning":           {"count"},
 	"AgentPRUnresolvedThreads":       {"count"},
 	"AgentPRFailureCLIMissing":       {"cli"},
 	"AgentPRFailureNotAuthenticated": {"command"},
@@ -53,6 +59,8 @@ var Parameters = map[string][]string{
 	"AgentTurnStalledTools":          {"tools"},
 	"ComposerQueuedCount":            {"count"},
 	"PermissionFromChild":            {"name"},
+	"ResourcesProcesses":             {"count"},
+	"ResourcesEndTitle":              {"name"},
 	"ContentSearchSummary":           {"results", "files"},
 	"ContentSearchSummaryTruncated":  {"results", "files"},
 	"QuestionRemoveAttachment":       {"name"},
@@ -155,6 +163,12 @@ var Parameters = map[string][]string{
 // catalog.
 type Translation struct {
 	Texts                          map[string]string
+	MachineLoad                    func(value string) string
+	MachineCPU                     func(value string) string
+	MachineMemory                  func(available string, total string) string
+	MachineDisk                    func(free string) string
+	MachineIdle                    func(duration string) string
+	MachineAgentsRunning           func(count int) string
 	AgentPRUnresolvedThreads       func(count int) string
 	AgentPRFailureCLIMissing       func(cli string) string
 	AgentPRFailureNotAuthenticated func(command string) string
@@ -164,6 +178,8 @@ type Translation struct {
 	AgentTurnStalledTools          func(tools string) string
 	ComposerQueuedCount            func(count int) string
 	PermissionFromChild            func(name string) string
+	ResourcesProcesses             func(count int) string
+	ResourcesEndTitle              func(name string) string
 	ContentSearchSummary           func(results int, files int) string
 	ContentSearchSummaryTruncated  func(results int, files int) string
 	QuestionRemoveAttachment       func(name string) string
@@ -296,6 +312,8 @@ const (
 	textHostAdd
 	textHostPair
 	textHostRemove
+	textMachineOnBattery
+	textMachineNeedsUpdate
 	textHostRestartDaemon
 	textHostStopDaemon
 	textHostStartDaemon
@@ -484,6 +502,28 @@ const (
 	textUsageTotalTokens
 	textUsageRecordedSpend
 	textUsageNoSources
+	textUsageTabQuotas
+	textUsageTabResources
+	textResourcesEmpty
+	textResourcesSortMemory
+	textResourcesSortCPU
+	textResourcesSortName
+	textResourcesOther
+	textResourcesKindAgent
+	textResourcesKindTerminal
+	textResourcesKindScript
+	textResourcesEnd
+	textResourcesEndAgent
+	textResourcesEndTerminal
+	textResourcesEndScript
+	textPressureMemoryTitle
+	textPressureDiskTitle
+	textPressureCPUTitle
+	textPressureStop
+	textPressureHide
+	textPressureHideUntilClear
+	textPressureHideHour
+	textPressureHideTomorrow
 	textWorkflowsTitle
 	textWorkflowsSubtitle
 	textWorkflowsSaved
@@ -1089,6 +1129,8 @@ const (
 	textDaemonStart
 	textDaemonKeepRunning
 	textDaemonKeepRunningDetail
+	textSettingsHostPressure
+	textSettingsHostPressureDetail
 	textDaemonManageBuiltIn
 	textDaemonManageBuiltInDetail
 	textDaemonQuitGuard
@@ -1377,6 +1419,8 @@ var keyOfText = [numTexts]string{
 	"hostAdd",
 	"hostPair",
 	"hostRemove",
+	"machineOnBattery",
+	"machineNeedsUpdate",
 	"hostRestartDaemon",
 	"hostStopDaemon",
 	"hostStartDaemon",
@@ -1565,6 +1609,28 @@ var keyOfText = [numTexts]string{
 	"usageTotalTokens",
 	"usageRecordedSpend",
 	"usageNoSources",
+	"usageTabQuotas",
+	"usageTabResources",
+	"resourcesEmpty",
+	"resourcesSortMemory",
+	"resourcesSortCPU",
+	"resourcesSortName",
+	"resourcesOther",
+	"resourcesKindAgent",
+	"resourcesKindTerminal",
+	"resourcesKindScript",
+	"resourcesEnd",
+	"resourcesEndAgent",
+	"resourcesEndTerminal",
+	"resourcesEndScript",
+	"pressureMemoryTitle",
+	"pressureDiskTitle",
+	"pressureCPUTitle",
+	"pressureStop",
+	"pressureHide",
+	"pressureHideUntilClear",
+	"pressureHideHour",
+	"pressureHideTomorrow",
 	"workflowsTitle",
 	"workflowsSubtitle",
 	"workflowsSaved",
@@ -2170,6 +2236,8 @@ var keyOfText = [numTexts]string{
 	"daemonStart",
 	"daemonKeepRunning",
 	"daemonKeepRunningDetail",
+	"settingsHostPressure",
+	"settingsHostPressureDetail",
 	"daemonManageBuiltIn",
 	"daemonManageBuiltInDetail",
 	"daemonQuitGuard",
@@ -2456,6 +2524,8 @@ var textsEn = i18n.NewTexts(""+
 	"Add host"+
 	"Pair device"+
 	"Remove host"+
+	"On battery"+
+	"Needs update"+
 	"Restart daemon"+
 	"Stop daemon"+
 	"Start daemon"+
@@ -2644,6 +2714,28 @@ var textsEn = i18n.NewTexts(""+
 	"Total Tokens"+
 	"Recorded Spend"+
 	"No usage sources enabled. Enable usage plugins in Plugins."+
+	"Quotas"+
+	"Resources"+
+	"No agents, terminals or scripts are running."+
+	"Memory"+
+	"CPU"+
+	"Name"+
+	"Other"+
+	"Agent"+
+	"Terminal"+
+	"Script"+
+	"End"+
+	"Stops the agent's running turn and every process it started. The conversation stays."+
+	"Closes the terminal and every process running in it."+
+	"Stops the script and its process group."+
+	"Memory is slowing agents down"+
+	"Almost out of disk space"+
+	"Machine overloaded"+
+	"Stop"+
+	"Hide"+
+	"Until it clears"+
+	"For 1 hour"+
+	"Until tomorrow"+
 	"Workflows Studio"+
 	"Author and run YAML workflows, as step lists or state machines with transitions, loops, approval gates, cron and hook triggers."+
 	"Saved Workflows"+
@@ -3249,6 +3341,8 @@ var textsEn = i18n.NewTexts(""+
 	"Start"+
 	"Keep running after quit"+
 	"Agents keep working when Kaji is closed"+
+	"Resource warnings"+
+	"Warn in the sidebar when memory, disk or CPU runs short."+
 	"Manage built-in daemon"+
 	"Applies at next launch"+
 	"Confirm quit while agents run"+
@@ -3532,6 +3626,8 @@ var textsEn = i18n.NewTexts(""+
 		8,
 		11,
 		11,
+		10,
+		12,
 		14,
 		11,
 		12,
@@ -3720,6 +3816,28 @@ var textsEn = i18n.NewTexts(""+
 		12,
 		14,
 		58,
+		6,
+		9,
+		44,
+		6,
+		3,
+		4,
+		5,
+		5,
+		8,
+		6,
+		3,
+		84,
+		52,
+		39,
+		29,
+		24,
+		18,
+		4,
+		4,
+		15,
+		10,
+		14,
 		16,
 		127,
 		15,
@@ -4325,6 +4443,8 @@ var textsEn = i18n.NewTexts(""+
 		5,
 		23,
 		39,
+		17,
+		56,
 		22,
 		22,
 		29,
@@ -4611,6 +4731,8 @@ var textsJa = i18n.NewTexts(""+
 	"ホストを追加"+
 	"デバイスをペアリング"+
 	"ホストを削除"+
+	"バッテリー駆動"+
+	"要アップデート"+
 	"デーモンを再起動"+
 	"デーモンを停止"+
 	"デーモンを起動"+
@@ -4799,6 +4921,28 @@ var textsJa = i18n.NewTexts(""+
 	"総トークン数"+
 	"記録済み費用"+
 	"使用量ソースが有効になっていません。プラグイン画面で有効にしてください。"+
+	"クォータ"+
+	"リソース"+
+	"実行中のエージェント、ターミナル、スクリプトはありません。"+
+	"メモリ"+
+	"CPU"+
+	"名前"+
+	"その他"+
+	"エージェント"+
+	"ターミナル"+
+	"スクリプト"+
+	"終了"+
+	"エージェントの実行中のターンと、起動したすべてのプロセスを停止します。会話は残ります。"+
+	"ターミナルと、その中で実行中のすべてのプロセスを閉じます。"+
+	"スクリプトとそのプロセスグループを停止します。"+
+	"メモリ不足でエージェントが遅くなっています"+
+	"ディスク容量がほぼありません"+
+	"マシンが過負荷です"+
+	"停止"+
+	"非表示"+
+	"解消するまで"+
+	"1 時間"+
+	"明日まで"+
 	"ワークフロースタジオ"+
 	"YAML ワークフローを作成・実行します。ステップ列のほか、遷移・ループ・承認ゲート・cron／フックトリガーを持つステートマシンにも対応します。"+
 	"保存済みワークフロー"+
@@ -5404,6 +5548,8 @@ var textsJa = i18n.NewTexts(""+
 	"起動"+
 	"終了後も実行を続ける"+
 	"Kaji を閉じてもエージェントが動き続けます"+
+	"リソース警告"+
+	"メモリ、ディスク、CPU が不足したときにサイドバーで警告します。"+
 	"内蔵デーモンを管理"+
 	"次回起動時に適用"+
 	"エージェント実行中は終了を確認"+
@@ -5687,6 +5833,8 @@ var textsJa = i18n.NewTexts(""+
 		18,
 		30,
 		18,
+		21,
+		21,
 		24,
 		21,
 		21,
@@ -5875,6 +6023,28 @@ var textsJa = i18n.NewTexts(""+
 		18,
 		18,
 		108,
+		12,
+		12,
+		87,
+		9,
+		3,
+		6,
+		9,
+		18,
+		15,
+		15,
+		6,
+		129,
+		87,
+		69,
+		63,
+		42,
+		27,
+		6,
+		9,
+		18,
+		8,
+		12,
 		30,
 		201,
 		30,
@@ -6480,6 +6650,8 @@ var textsJa = i18n.NewTexts(""+
 		6,
 		30,
 		59,
+		18,
+		91,
 		27,
 		24,
 		45,
@@ -6766,6 +6938,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"添加主机"+
 	"配对设备"+
 	"移除主机"+
+	"使用电池"+
+	"需要更新"+
 	"重启守护进程"+
 	"停止守护进程"+
 	"启动守护进程"+
@@ -6954,6 +7128,28 @@ var textsZhHans = i18n.NewTexts(""+
 	"总 Token 数"+
 	"已记录费用"+
 	"尚未启用用量源，请在“插件”中开启用量源插件。"+
+	"配额"+
+	"资源"+
+	"没有正在运行的智能体、终端或脚本。"+
+	"内存"+
+	"CPU"+
+	"名称"+
+	"其他"+
+	"智能体"+
+	"终端"+
+	"脚本"+
+	"结束"+
+	"停止该智能体当前的回合及其启动的所有进程。对话会保留。"+
+	"关闭该终端及其中运行的所有进程。"+
+	"停止该脚本及其进程组。"+
+	"内存不足，智能体变慢"+
+	"磁盘空间即将耗尽"+
+	"机器负载过高"+
+	"停止"+
+	"隐藏"+
+	"直到恢复"+
+	"1 小时"+
+	"直到明天"+
 	"工作流工作室"+
 	"编写并运行 YAML 工作流：既可以是步骤列表，也可以是带状态转换、循环、人工审批闸门以及 cron／钩子触发的状态机。"+
 	"已保存工作流"+
@@ -7559,6 +7755,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"启动"+
 	"退出后保持运行"+
 	"关闭 Kaji 后智能体继续工作"+
+	"资源警告"+
+	"内存、磁盘或 CPU 不足时在侧边栏提醒。"+
 	"管理内置守护进程"+
 	"下次启动时生效"+
 	"智能体运行时确认退出"+
@@ -7842,6 +8040,8 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		12,
 		12,
+		12,
+		12,
 		18,
 		18,
 		18,
@@ -8030,6 +8230,28 @@ var textsZhHans = i18n.NewTexts(""+
 		13,
 		15,
 		69,
+		6,
+		6,
+		51,
+		6,
+		3,
+		6,
+		6,
+		9,
+		6,
+		6,
+		6,
+		81,
+		48,
+		33,
+		30,
+		24,
+		18,
+		6,
+		6,
+		12,
+		8,
+		12,
 		18,
 		158,
 		18,
@@ -8635,6 +8857,8 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		21,
 		36,
+		12,
+		53,
 		24,
 		21,
 		30,
@@ -8943,6 +9167,24 @@ func Supply(lang string, t Translation) {
 		}
 	}
 	s := supplied[lang]
+	if t.MachineLoad != nil {
+		s.MachineLoad = t.MachineLoad
+	}
+	if t.MachineCPU != nil {
+		s.MachineCPU = t.MachineCPU
+	}
+	if t.MachineMemory != nil {
+		s.MachineMemory = t.MachineMemory
+	}
+	if t.MachineDisk != nil {
+		s.MachineDisk = t.MachineDisk
+	}
+	if t.MachineIdle != nil {
+		s.MachineIdle = t.MachineIdle
+	}
+	if t.MachineAgentsRunning != nil {
+		s.MachineAgentsRunning = t.MachineAgentsRunning
+	}
 	if t.AgentPRUnresolvedThreads != nil {
 		s.AgentPRUnresolvedThreads = t.AgentPRUnresolvedThreads
 	}
@@ -8969,6 +9211,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PermissionFromChild != nil {
 		s.PermissionFromChild = t.PermissionFromChild
+	}
+	if t.ResourcesProcesses != nil {
+		s.ResourcesProcesses = t.ResourcesProcesses
+	}
+	if t.ResourcesEndTitle != nil {
+		s.ResourcesEndTitle = t.ResourcesEndTitle
 	}
 	if t.ContentSearchSummary != nil {
 		s.ContentSearchSummary = t.ContentSearchSummary
@@ -9496,6 +9744,177 @@ func HostRemove(cx *core.Scope) string { return For(cx).HostRemove() }
 
 // HostRemove is the package's HostRemove in the language of msgs.
 func (msgs Messages) HostRemove() string { return msgs.text(textHostRemove) }
+
+// MachineLoad says "Load {value}"
+// in the language the app shows under cx.
+func MachineLoad(cx *core.Scope, value string) string { return For(cx).MachineLoad(value) }
+
+// MachineLoad is the package's MachineLoad in the language of msgs.
+func (msgs Messages) MachineLoad(value string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MachineLoad(value))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MachineLoad; f != nil {
+			return f(value)
+		}
+		switch lang {
+		case "", "en":
+			return "Load " + msgs.arg(value)
+		case "ja":
+			return "負荷 " + value
+		case "zh-Hans":
+			return "负载 " + value
+		}
+	}
+}
+
+// MachineCPU says "CPU {value}"
+// in the language the app shows under cx.
+func MachineCPU(cx *core.Scope, value string) string { return For(cx).MachineCPU(value) }
+
+// MachineCPU is the package's MachineCPU in the language of msgs.
+func (msgs Messages) MachineCPU(value string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MachineCPU(value))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MachineCPU; f != nil {
+			return f(value)
+		}
+		switch lang {
+		case "", "en":
+			return "CPU " + msgs.arg(value)
+		case "ja":
+			return "CPU " + value
+		case "zh-Hans":
+			return "CPU " + value
+		}
+	}
+}
+
+// MachineMemory says "{available} of {total} free"
+// in the language the app shows under cx.
+func MachineMemory(cx *core.Scope, available string, total string) string {
+	return For(cx).MachineMemory(available, total)
+}
+
+// MachineMemory is the package's MachineMemory in the language of msgs.
+func (msgs Messages) MachineMemory(available string, total string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MachineMemory(available, total))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MachineMemory; f != nil {
+			return f(available, total)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(available) + " of " + msgs.arg(total) + " free"
+		case "ja":
+			return "空き " + available + " / " + total
+		case "zh-Hans":
+			return "可用 " + available + " / " + total
+		}
+	}
+}
+
+// MachineDisk says "{free} disk free"
+// in the language the app shows under cx.
+func MachineDisk(cx *core.Scope, free string) string { return For(cx).MachineDisk(free) }
+
+// MachineDisk is the package's MachineDisk in the language of msgs.
+func (msgs Messages) MachineDisk(free string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MachineDisk(free))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MachineDisk; f != nil {
+			return f(free)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(free) + " disk free"
+		case "ja":
+			return "ディスク空き " + free
+		case "zh-Hans":
+			return "磁盘剩余 " + free
+		}
+	}
+}
+
+// MachineOnBattery says "On battery"
+// in the language the app shows under cx.
+func MachineOnBattery(cx *core.Scope) string { return For(cx).MachineOnBattery() }
+
+// MachineOnBattery is the package's MachineOnBattery in the language of msgs.
+func (msgs Messages) MachineOnBattery() string { return msgs.text(textMachineOnBattery) }
+
+// MachineIdle says "Idle {duration}"
+// in the language the app shows under cx.
+func MachineIdle(cx *core.Scope, duration string) string { return For(cx).MachineIdle(duration) }
+
+// MachineIdle is the package's MachineIdle in the language of msgs.
+func (msgs Messages) MachineIdle(duration string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MachineIdle(duration))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MachineIdle; f != nil {
+			return f(duration)
+		}
+		switch lang {
+		case "", "en":
+			return "Idle " + msgs.arg(duration)
+		case "ja":
+			return "アイドル " + duration
+		case "zh-Hans":
+			return "空闲 " + duration
+		}
+	}
+}
+
+// MachineAgentsRunning says "{count, plural, one {# agent running} other {# agents running}}"
+// in the language the app shows under cx.
+func MachineAgentsRunning(cx *core.Scope, count int) string {
+	return For(cx).MachineAgentsRunning(count)
+}
+
+// MachineAgentsRunning is the package's MachineAgentsRunning in the language of msgs.
+func (msgs Messages) MachineAgentsRunning(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MachineAgentsRunning(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MachineAgentsRunning; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" agent running")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" agents running")
+			}
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(count)) + " 件のエージェントが実行中"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个智能体运行中"
+		}
+	}
+}
+
+// MachineNeedsUpdate says "Needs update"
+// in the language the app shows under cx.
+func MachineNeedsUpdate(cx *core.Scope) string { return For(cx).MachineNeedsUpdate() }
+
+// MachineNeedsUpdate is the package's MachineNeedsUpdate in the language of msgs.
+func (msgs Messages) MachineNeedsUpdate() string { return msgs.text(textMachineNeedsUpdate) }
 
 // HostRestartDaemon says "Restart daemon"
 // in the language the app shows under cx.
@@ -11083,6 +11502,217 @@ func UsageNoSources(cx *core.Scope) string { return For(cx).UsageNoSources() }
 
 // UsageNoSources is the package's UsageNoSources in the language of msgs.
 func (msgs Messages) UsageNoSources() string { return msgs.text(textUsageNoSources) }
+
+// UsageTabQuotas says "Quotas"
+// in the language the app shows under cx.
+func UsageTabQuotas(cx *core.Scope) string { return For(cx).UsageTabQuotas() }
+
+// UsageTabQuotas is the package's UsageTabQuotas in the language of msgs.
+func (msgs Messages) UsageTabQuotas() string { return msgs.text(textUsageTabQuotas) }
+
+// UsageTabResources says "Resources"
+// in the language the app shows under cx.
+func UsageTabResources(cx *core.Scope) string { return For(cx).UsageTabResources() }
+
+// UsageTabResources is the package's UsageTabResources in the language of msgs.
+func (msgs Messages) UsageTabResources() string { return msgs.text(textUsageTabResources) }
+
+// ResourcesEmpty says "No agents, terminals or scripts are running."
+// in the language the app shows under cx.
+func ResourcesEmpty(cx *core.Scope) string { return For(cx).ResourcesEmpty() }
+
+// ResourcesEmpty is the package's ResourcesEmpty in the language of msgs.
+func (msgs Messages) ResourcesEmpty() string { return msgs.text(textResourcesEmpty) }
+
+// ResourcesSortMemory says "Memory"
+// in the language the app shows under cx.
+func ResourcesSortMemory(cx *core.Scope) string { return For(cx).ResourcesSortMemory() }
+
+// ResourcesSortMemory is the package's ResourcesSortMemory in the language of msgs.
+func (msgs Messages) ResourcesSortMemory() string { return msgs.text(textResourcesSortMemory) }
+
+// ResourcesSortCPU says "CPU"
+// in the language the app shows under cx.
+func ResourcesSortCPU(cx *core.Scope) string { return For(cx).ResourcesSortCPU() }
+
+// ResourcesSortCPU is the package's ResourcesSortCPU in the language of msgs.
+func (msgs Messages) ResourcesSortCPU() string { return msgs.text(textResourcesSortCPU) }
+
+// ResourcesSortName says "Name"
+// in the language the app shows under cx.
+func ResourcesSortName(cx *core.Scope) string { return For(cx).ResourcesSortName() }
+
+// ResourcesSortName is the package's ResourcesSortName in the language of msgs.
+func (msgs Messages) ResourcesSortName() string { return msgs.text(textResourcesSortName) }
+
+// ResourcesOther says "Other"
+// in the language the app shows under cx.
+func ResourcesOther(cx *core.Scope) string { return For(cx).ResourcesOther() }
+
+// ResourcesOther is the package's ResourcesOther in the language of msgs.
+func (msgs Messages) ResourcesOther() string { return msgs.text(textResourcesOther) }
+
+// ResourcesKindAgent says "Agent"
+// in the language the app shows under cx.
+func ResourcesKindAgent(cx *core.Scope) string { return For(cx).ResourcesKindAgent() }
+
+// ResourcesKindAgent is the package's ResourcesKindAgent in the language of msgs.
+func (msgs Messages) ResourcesKindAgent() string { return msgs.text(textResourcesKindAgent) }
+
+// ResourcesKindTerminal says "Terminal"
+// in the language the app shows under cx.
+func ResourcesKindTerminal(cx *core.Scope) string { return For(cx).ResourcesKindTerminal() }
+
+// ResourcesKindTerminal is the package's ResourcesKindTerminal in the language of msgs.
+func (msgs Messages) ResourcesKindTerminal() string { return msgs.text(textResourcesKindTerminal) }
+
+// ResourcesKindScript says "Script"
+// in the language the app shows under cx.
+func ResourcesKindScript(cx *core.Scope) string { return For(cx).ResourcesKindScript() }
+
+// ResourcesKindScript is the package's ResourcesKindScript in the language of msgs.
+func (msgs Messages) ResourcesKindScript() string { return msgs.text(textResourcesKindScript) }
+
+// ResourcesProcesses says "{count, plural, one {# process} other {# processes}}"
+// in the language the app shows under cx.
+func ResourcesProcesses(cx *core.Scope, count int) string { return For(cx).ResourcesProcesses(count) }
+
+// ResourcesProcesses is the package's ResourcesProcesses in the language of msgs.
+func (msgs Messages) ResourcesProcesses(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ResourcesProcesses(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ResourcesProcesses; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" process")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" processes")
+			}
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(count)) + " プロセス"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个进程"
+		}
+	}
+}
+
+// ResourcesEnd says "End"
+// in the language the app shows under cx.
+func ResourcesEnd(cx *core.Scope) string { return For(cx).ResourcesEnd() }
+
+// ResourcesEnd is the package's ResourcesEnd in the language of msgs.
+func (msgs Messages) ResourcesEnd() string { return msgs.text(textResourcesEnd) }
+
+// ResourcesEndTitle says "End {name}?"
+// in the language the app shows under cx.
+func ResourcesEndTitle(cx *core.Scope, name string) string { return For(cx).ResourcesEndTitle(name) }
+
+// ResourcesEndTitle is the package's ResourcesEndTitle in the language of msgs.
+func (msgs Messages) ResourcesEndTitle(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ResourcesEndTitle(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ResourcesEndTitle; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "End " + msgs.arg(name) + "?"
+		case "ja":
+			return name + " を終了しますか？"
+		case "zh-Hans":
+			return "结束 " + name + "？"
+		}
+	}
+}
+
+// ResourcesEndAgent says "Stops the agent's running turn and every process it started. The conversation stays."
+// in the language the app shows under cx.
+func ResourcesEndAgent(cx *core.Scope) string { return For(cx).ResourcesEndAgent() }
+
+// ResourcesEndAgent is the package's ResourcesEndAgent in the language of msgs.
+func (msgs Messages) ResourcesEndAgent() string { return msgs.text(textResourcesEndAgent) }
+
+// ResourcesEndTerminal says "Closes the terminal and every process running in it."
+// in the language the app shows under cx.
+func ResourcesEndTerminal(cx *core.Scope) string { return For(cx).ResourcesEndTerminal() }
+
+// ResourcesEndTerminal is the package's ResourcesEndTerminal in the language of msgs.
+func (msgs Messages) ResourcesEndTerminal() string { return msgs.text(textResourcesEndTerminal) }
+
+// ResourcesEndScript says "Stops the script and its process group."
+// in the language the app shows under cx.
+func ResourcesEndScript(cx *core.Scope) string { return For(cx).ResourcesEndScript() }
+
+// ResourcesEndScript is the package's ResourcesEndScript in the language of msgs.
+func (msgs Messages) ResourcesEndScript() string { return msgs.text(textResourcesEndScript) }
+
+// PressureMemoryTitle says "Memory is slowing agents down"
+// in the language the app shows under cx.
+func PressureMemoryTitle(cx *core.Scope) string { return For(cx).PressureMemoryTitle() }
+
+// PressureMemoryTitle is the package's PressureMemoryTitle in the language of msgs.
+func (msgs Messages) PressureMemoryTitle() string { return msgs.text(textPressureMemoryTitle) }
+
+// PressureDiskTitle says "Almost out of disk space"
+// in the language the app shows under cx.
+func PressureDiskTitle(cx *core.Scope) string { return For(cx).PressureDiskTitle() }
+
+// PressureDiskTitle is the package's PressureDiskTitle in the language of msgs.
+func (msgs Messages) PressureDiskTitle() string { return msgs.text(textPressureDiskTitle) }
+
+// PressureCPUTitle says "Machine overloaded"
+// in the language the app shows under cx.
+func PressureCPUTitle(cx *core.Scope) string { return For(cx).PressureCPUTitle() }
+
+// PressureCPUTitle is the package's PressureCPUTitle in the language of msgs.
+func (msgs Messages) PressureCPUTitle() string { return msgs.text(textPressureCPUTitle) }
+
+// PressureStop says "Stop"
+// in the language the app shows under cx.
+func PressureStop(cx *core.Scope) string { return For(cx).PressureStop() }
+
+// PressureStop is the package's PressureStop in the language of msgs.
+func (msgs Messages) PressureStop() string { return msgs.text(textPressureStop) }
+
+// PressureHide says "Hide"
+// in the language the app shows under cx.
+func PressureHide(cx *core.Scope) string { return For(cx).PressureHide() }
+
+// PressureHide is the package's PressureHide in the language of msgs.
+func (msgs Messages) PressureHide() string { return msgs.text(textPressureHide) }
+
+// PressureHideUntilClear says "Until it clears"
+// in the language the app shows under cx.
+func PressureHideUntilClear(cx *core.Scope) string { return For(cx).PressureHideUntilClear() }
+
+// PressureHideUntilClear is the package's PressureHideUntilClear in the language of msgs.
+func (msgs Messages) PressureHideUntilClear() string { return msgs.text(textPressureHideUntilClear) }
+
+// PressureHideHour says "For 1 hour"
+// in the language the app shows under cx.
+func PressureHideHour(cx *core.Scope) string { return For(cx).PressureHideHour() }
+
+// PressureHideHour is the package's PressureHideHour in the language of msgs.
+func (msgs Messages) PressureHideHour() string { return msgs.text(textPressureHideHour) }
+
+// PressureHideTomorrow says "Until tomorrow"
+// in the language the app shows under cx.
+func PressureHideTomorrow(cx *core.Scope) string { return For(cx).PressureHideTomorrow() }
+
+// PressureHideTomorrow is the package's PressureHideTomorrow in the language of msgs.
+func (msgs Messages) PressureHideTomorrow() string { return msgs.text(textPressureHideTomorrow) }
 
 // WorkflowsTitle says "Workflows Studio"
 // in the language the app shows under cx.
@@ -16684,6 +17314,22 @@ func DaemonKeepRunningDetail(cx *core.Scope) string { return For(cx).DaemonKeepR
 
 // DaemonKeepRunningDetail is the package's DaemonKeepRunningDetail in the language of msgs.
 func (msgs Messages) DaemonKeepRunningDetail() string { return msgs.text(textDaemonKeepRunningDetail) }
+
+// SettingsHostPressure says "Resource warnings"
+// in the language the app shows under cx.
+func SettingsHostPressure(cx *core.Scope) string { return For(cx).SettingsHostPressure() }
+
+// SettingsHostPressure is the package's SettingsHostPressure in the language of msgs.
+func (msgs Messages) SettingsHostPressure() string { return msgs.text(textSettingsHostPressure) }
+
+// SettingsHostPressureDetail says "Warn in the sidebar when memory, disk or CPU runs short."
+// in the language the app shows under cx.
+func SettingsHostPressureDetail(cx *core.Scope) string { return For(cx).SettingsHostPressureDetail() }
+
+// SettingsHostPressureDetail is the package's SettingsHostPressureDetail in the language of msgs.
+func (msgs Messages) SettingsHostPressureDetail() string {
+	return msgs.text(textSettingsHostPressureDetail)
+}
 
 // DaemonManageBuiltIn says "Manage built-in daemon"
 // in the language the app shows under cx.

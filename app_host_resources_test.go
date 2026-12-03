@@ -1,0 +1,151 @@
+//go:build !js
+
+package main
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/pkg/client"
+	"github.com/yldm/kaji/pkg/daemon/resources"
+	"github.com/yldm/kaji/pkg/daemon/server"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// startPressuredApp runs the app against a daemon whose memory threshold every machine is under, so the host pressure notice shows real samples of the test's own terminals.
+func startPressuredApp(t *testing.T, w, h core.Points) (*nsgotest.App, *server.Daemon) {
+	t.Helper()
+	th := resources.DefaultThresholds()
+	th.MemoryEnter, th.MemoryExit = 1.01, 2
+	d, err := server.Start(server.Options{
+		HomeDir:                t.TempDir(),
+		ListenAddr:             "127.0.0.1:0",
+		ResourceSampleInterval: 200 * time.Millisecond,
+		ResourceThresholds:     &th,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+	}, nsgotest.Size(w, h), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
+		// Pin English so the captured screenshots do not depend on the host locale.
+		"kaji.language": `{"version":0,"value":"en"}`,
+	}))
+	return app, d
+}
+
+func TestKajiHostResourcesVisualAcceptance(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	t.Setenv("KAJI_DEVICE_NAME", "Studio Desktop")
+	app, d := startPressuredApp(t, 1280, 860)
+	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	list, err := cl.ListWorkspaces(ctx, false)
+	if err != nil || len(list) == 0 {
+		t.Fatalf("workspaces: %v", err)
+	}
+	ws := list[0]
+	devServer, err := cl.CreateTerminal(ctx, protocol.CreateTerminalRequest{WorkspaceID: ws.ID, Cwd: ws.Cwd, Title: "dev-server", Rows: 24, Cols: 80})
+	if err != nil {
+		t.Fatal(err)
+	}
+	testWatch, err := cl.CreateTerminal(ctx, protocol.CreateTerminalRequest{WorkspaceID: ws.ID, Cwd: ws.Cwd, Title: "test-watch", Rows: 24, Cols: 80})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The sidebar notice names the heaviest process trees, each with a Stop.
+	app.WaitFor("id:host-pressure-notice", 10*time.Second)
+	app.WaitFor("text:Memory is slowing agents down", 3*time.Second)
+	app.WaitFor("id:host-pressure-row-"+devServer.ID, 10*time.Second)
+	app.WaitFor("id:host-pressure-row-"+testWatch.ID, 10*time.Second)
+	app.Settle()
+	app.Screenshot("host-resources/sidebar-notice")
+
+	// Stop asks first, then ends the terminal through its kill path.
+	app.Press("id:host-pressure-stop-" + devServer.ID)
+	app.WaitFor("id:resource-end-dialog", 3*time.Second)
+	app.WaitFor("text:End dev-server?", 3*time.Second)
+	app.Settle()
+	app.Screenshot("host-resources/end-confirm")
+	app.Press("id:resource-end-confirm")
+	app.WaitForGone("id:resource-end-dialog", 3*time.Second)
+	app.WaitForGone("id:host-pressure-row-"+devServer.ID, 10*time.Second)
+	terms, err := cl.ListTerminals(ctx, ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ti := range terms {
+		if ti.ID == devServer.ID {
+			t.Fatal("dev-server terminal still runs after End")
+		}
+	}
+
+	// Hiding for an hour keeps the notice away through later samples of the same episode.
+	app.Press("id:host-pressure-hide")
+	app.WaitFor("id:host-pressure-hide-hour", 3*time.Second)
+	app.Settle()
+	app.Screenshot("host-resources/notice-hide-menu")
+	app.Press("id:host-pressure-hide-hour")
+	app.WaitForGone("id:host-pressure-notice", 3*time.Second)
+	time.Sleep(time.Second)
+	app.Settle()
+	if n := len(app.Query("id:host-pressure-notice")); n != 0 {
+		t.Fatal("a hidden notice came back within the same episode")
+	}
+
+	// Usage > Resources lists the remaining terminal under its workspace with memory, CPU and End.
+	app.Press("id:nav-usage")
+	app.WaitFor("id:screen-usage", 3*time.Second)
+	app.Press("id:usage-tab-resources")
+	app.WaitFor("id:usage-resources", 3*time.Second)
+	app.WaitFor("id:usage-resource-row-"+testWatch.ID, 10*time.Second)
+	app.WaitFor("id:usage-resources-group-"+ws.ID, 3*time.Second)
+	app.WaitFor("text:/Load [0-9.]+ · .* free/", 10*time.Second)
+	app.Settle()
+	app.Screenshot("host-resources/usage-resources")
+	app.Press("id:usage-resource-end-" + testWatch.ID)
+	app.WaitFor("id:resource-end-dialog", 3*time.Second)
+	app.Press("id:resource-end-confirm")
+	app.WaitForGone("id:usage-resource-row-"+testWatch.ID, 10*time.Second)
+
+	// Settings > Hosts shows each host's machine status under its address.
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-hosts")
+	app.WaitFor("text:/Load [0-9.]+ · .* free/", 10*time.Second)
+	app.Settle()
+	app.Screenshot("host-resources/settings-hosts")
+
+	// The warning switch writes the daemon config, which stops the sampler.
+	app.Press("id:settings-nav-general")
+	app.WaitFor("id:settings-host-pressure", 3*time.Second)
+	app.Press("id:settings-host-pressure")
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		cfg, err := cl.GetDaemonConfig(ctx)
+		if err == nil && !cfg.HostPressureWarnings {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("host pressure warnings still on: %v", err)
+		}
+		app.Settle()
+		time.Sleep(50 * time.Millisecond)
+	}
+}

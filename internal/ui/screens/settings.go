@@ -16,6 +16,7 @@ import (
 	"github.com/yldm/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/internal/ui/theme"
+	"github.com/yldm/kaji/internal/ui/usageview"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -412,6 +413,12 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 	syncDst := core.NewSignal(cx, "")
 	syncHost := core.NewSignal(cx, "")
 	syncStatus := core.NewSignal(cx, "")
+	// Machine status is read when the list is shown, and again as hosts connect.
+	cx.Effect(func() {
+		_ = app.ConnStatus.Get()
+		_ = app.RemoteWorkspaces.Get()
+		cx.Untrack(app.Resources.RefreshHostMachines)
+	})
 
 	runDirSync := func(direction string) {
 		cl := app.Client()
@@ -450,8 +457,17 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 					func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
 						h := item()
 						return ui.FormRow{
-							Title:  h.Name,
-							Detail: h.URL,
+							Title: h.Name,
+							DetailFunc: func() string {
+								hm, ok := app.Resources.Machines.Get()[h.ID]
+								switch {
+								case ok && hm.Status != nil:
+									return h.URL + "\n" + usageview.MachineSummary(cx, *hm.Status)
+								case ok && hm.NeedsUpdate:
+									return h.URL + "\n" + locales.MachineNeedsUpdate(cx)
+								}
+								return h.URL
+							},
 							Control: core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 								Children: []core.Node{
