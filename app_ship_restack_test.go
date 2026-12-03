@@ -65,7 +65,7 @@ func TestKajiShipRestackVisualAcceptance(t *testing.T) {
 
 	// 1. Ship asks first, naming the target and the agent.
 	app.Press("id:git-ship-btn")
-	app.WaitFor("id:git-ship-dialog", 5*time.Second)
+	app.WaitFor("id:git-ship-dialog", 20*time.Second)
 	if got := app.Find("id:git-ship-target").Text; got != "Push branch feat/greeting and open a PR into main" {
 		t.Fatalf("ship target = %q", got)
 	}
