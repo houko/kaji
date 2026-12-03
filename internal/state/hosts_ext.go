@@ -241,6 +241,11 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		if json.Unmarshal(sm.Data, &update) == nil {
 			s.Scope.Post(func() { s.ReviewNotes.apply(update) })
 		}
+	case protocol.MsgReviewUpdatedEvent:
+		var run protocol.ReviewRun
+		if json.Unmarshal(sm.Data, &run) == nil {
+			s.Scope.Post(func() { s.Reviews.apply(run) })
+		}
 	case protocol.MsgPromptsChangedEvent:
 		s.Scope.Post(s.Prompts.Refresh)
 	case protocol.MsgHostPressureEvent:
