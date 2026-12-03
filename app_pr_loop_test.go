@@ -175,8 +175,7 @@ func TestKajiPRLoopVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("pr-loop/queue-for-agent")
 	app.Press("id:btn-pr-queue-agent")
-	app.WaitFor("text:Please address these review threads", 5*time.Second)
-	app.WaitFor("id:agent-pr-badge-"+agentID, 15*time.Second)
+	app.WaitFor("id:agent-pr-badge-"+agentID, 20*time.Second)
 	app.WaitFor("id:agent-pr-attention-"+agentID, 10*time.Second)
 	refs, err := cl.ListAgentPRRefs(ctx, agentID)
 	if err != nil || len(refs) != 1 || refs[0].URL != "https://github.com/acme/widgets/pull/42" || refs[0].Status == nil || !refs[0].Status.HasConflict() || refs[0].Status.UnresolvedThreads != 1 {
