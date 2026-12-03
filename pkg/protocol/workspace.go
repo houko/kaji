@@ -268,7 +268,7 @@ type ScriptStatus struct {
 	Health string `json:"health,omitempty"`
 }
 
-// Schedule defines a cron-based scheduled coding agent task.
+// Schedule defines a scheduled coding agent task run on a cron or interval cadence, by webhook or PR triggers, or both.
 type Schedule struct {
 	ID          string     `json:"id"`
 	Name        string     `json:"name"`
@@ -308,6 +308,10 @@ type Schedule struct {
 	Silent bool `json:"silent,omitempty"`
 	// Deferred is set while due runs keep being deferred because the target agent is busy; it is daemon-owned and cleared when a run reaches the agent.
 	Deferred *ScheduleDeferral `json:"deferred,omitempty"`
+	// Webhook starts a run on each verified webhook delivery that passes its event filters.
+	Webhook *ScheduleWebhookTrigger `json:"webhook,omitempty"`
+	// PRTrigger starts a run when a pull or merge request changes in the chosen way.
+	PRTrigger *SchedulePRTrigger `json:"prTrigger,omitempty"`
 }
 
 // ScheduleRun records one execution of a scheduled agent.
@@ -330,6 +334,8 @@ type ScheduleRun struct {
 	// Silent marks a run dispatched as a silent round; Notified marks a run that alerted the user (schedule_notify, or a failed gate that escalated).
 	Silent   bool `json:"silent,omitempty"`
 	Notified bool `json:"notified,omitempty"`
+	// Trigger is the event that started the run, when a webhook or PR trigger did.
+	Trigger *ScheduleRunTrigger `json:"trigger,omitempty"`
 }
 
 // PluginManifest describes an installed Kaji/Paseo plugin.

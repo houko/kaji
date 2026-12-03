@@ -265,9 +265,21 @@ func (e *Engine) Save(wf protocol.WorkflowSpec) (protocol.WorkflowSpec, error) {
 	} else if err := normalizeSpec(&wf); err != nil {
 		return protocol.WorkflowSpec{}, err
 	}
+	trig := strings.TrimSpace(wf.Trigger)
+	preset, _, isWebhook := protocol.ParseWorkflowWebhookTrigger(trig)
+	if !isWebhook && strings.HasPrefix(strings.ToLower(trig), protocol.WorkflowWebhookTriggerPrefix) {
+		return protocol.WorkflowSpec{}, fmt.Errorf("invalid webhook trigger %q (expected webhook:<%s>[:<event>,...])", trig, strings.Join(protocol.WebhookPresets, "|"))
+	}
 	saved, err := e.store.SaveWorkflow(wf)
-	if err == nil {
-		e.ReloadCronTriggers()
+	if err != nil {
+		return saved, err
+	}
+	e.ReloadCronTriggers()
+	// A webhook trigger gets an inbound endpoint (its id and secret survive edits); any other trigger drops it.
+	if isWebhook {
+		_, err = e.store.EnsureWebhookEndpoint(protocol.WebhookTargetWorkflow, saved.ID, preset)
+	} else {
+		err = e.store.DeleteWebhookEndpoint(protocol.WebhookTargetWorkflow, saved.ID)
 	}
 	return saved, err
 }
@@ -276,6 +288,7 @@ func (e *Engine) Delete(id string) error {
 	err := e.store.DeleteWorkflow(id)
 	if err == nil {
 		e.ReloadCronTriggers()
+		err = e.store.DeleteWebhookEndpoint(protocol.WebhookTargetWorkflow, id)
 	}
 	return err
 }

@@ -1770,6 +1770,8 @@ schedulesPresetCustomCron:
   message: "自定义 Cron"
 schedulesPresetInterval:
   message: "固定间隔"
+schedulesPresetEventOnly:
+  message: "仅由事件触发"
 schedulesInterval:
   message: "间隔"
 schedulesTimezone:
@@ -1814,6 +1816,54 @@ schedulesSilent:
   message: "静默运行"
 schedulesSilentDetail:
   message: "仅在智能体请求时通知你"
+schedulesWebhook:
+  message: "Webhook"
+schedulesWebhookOff:
+  message: "关闭"
+schedulesWebhookEvents:
+  message: "事件"
+schedulesWebhookMaxRuns:
+  message: "Webhook 运行上限"
+schedulesWebhookMaxRunsDetail:
+  message: "达到后暂停该计划"
+schedulesWebhookURL:
+  message: "地址"
+schedulesWebhookSaveFirst:
+  message: "保存计划后显示"
+schedulesWebhookLocalOnly:
+  message: "仅限本机；外部发送方需先为守护进程开启隧道"
+schedulesWebhookSecret:
+  message: "密钥"
+schedulesWebhookReveal:
+  message: "显示一次"
+schedulesWebhookRotate:
+  message: "重新生成"
+schedulesWebhookSecretOnce:
+  message: "请立即复制，之后不会再显示"
+schedulesWebhookSecretShown:
+  message: "已显示过；重新生成会替换它"
+schedulesWebhookCopied:
+  message: "已复制"
+schedulesPRTrigger:
+  message: "拉取请求"
+schedulesPRChange:
+  message: "触发条件"
+schedulesPRChangeAny:
+  message: "有任何变化"
+schedulesPRChangeMerged:
+  message: "被合并"
+schedulesPRChangeReview:
+  message: "收到评审或评论"
+schedulesPRChangeCI:
+  message: "有新的 CI 结果"
+schedulesTriggerRequired:
+  message: "由事件触发时，请选择 Webhook 或拉取请求"
+schedulesOnEvents:
+  message: "事件触发"
+schedulesTriggerWebhook:
+  message: "Webhook：{sender}"
+schedulesTriggerPR:
+  message: "PR：{pr}"
 schedulesStatusCompleted:
   message: "已结束"
 schedulesStatusPaused:

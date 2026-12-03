@@ -76,6 +76,11 @@ func (d *Daemon) originAllowed(origin, requestHost string) bool {
 // securityMiddleware rejects requests whose Host header is not allowlisted (DNS rebinding) and requests from browser origins that are not allowed (cross-site WebSocket hijacking and CSRF). Allowed origins receive CORS headers.
 func (d *Daemon) securityMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isWebhookPath(r.URL.Path) {
+			// Webhook senders reach the daemon under whatever Host a tunnel or proxy gives it and are no browser page; each delivery is authenticated by its signature instead (handleScheduleWebhook).
+			next.ServeHTTP(w, r)
+			return
+		}
 		if !d.hostAllowed(r.Host) {
 			http.Error(w, "invalid Host header", http.StatusForbidden)
 			return

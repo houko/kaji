@@ -32,6 +32,8 @@ type ScheduleHookInput struct {
 	RunID      string `json:"runId"`
 	FiredAt    string `json:"firedAt"`
 	WorkingDir string `json:"workingDir,omitempty"`
+	// Trigger is the event that started the run, so the gate can check it before an agent starts.
+	Trigger *ScheduleRunTrigger `json:"trigger,omitempty"`
 }
 
 // ScheduleHookResult is the outcome of one pre-run gate.

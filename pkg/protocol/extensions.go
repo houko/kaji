@@ -317,7 +317,7 @@ type WorkflowSpec struct {
 	Name        string            `json:"name" yaml:"name"`
 	Description string            `json:"description,omitempty" yaml:"description,omitempty"`
 	Cwd         string            `json:"cwd,omitempty" yaml:"cwd,omitempty"`
-	Trigger     string            `json:"trigger,omitempty" yaml:"trigger,omitempty"` // "manual" | "cron:<expr>" | "hook:<event>"
+	Trigger     string            `json:"trigger,omitempty" yaml:"trigger,omitempty"` // "manual" | "cron:<expr>" | "hook:<event>" | "webhook:<preset>[:<event>,...]"
 	Variables   map[string]string `json:"variables,omitempty" yaml:"variables,omitempty"`
 	Steps       []WorkflowStep    `json:"steps" yaml:"steps"`
 	YAMLSource  string            `json:"yamlSource,omitempty" yaml:"-"`

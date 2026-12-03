@@ -93,6 +93,14 @@ func (f *fakeOps) ScheduleLogs(string, int) ([]protocol.ScheduleRun, error) {
 func (f *fakeOps) RunScheduleOnce(id string) (protocol.ScheduleRun, error) {
 	return protocol.ScheduleRun{ScheduleID: id}, nil
 }
+func (f *fakeOps) ScheduleWebhookEndpoint(id string) (protocol.WebhookEndpoint, bool, error) {
+	for _, sc := range f.schedules {
+		if sc.ID == id && sc.Webhook != nil {
+			return protocol.WebhookEndpoint{ID: sc.Webhook.EndpointID, TargetKind: protocol.WebhookTargetSchedule, TargetID: id, Preset: sc.Webhook.Preset, Path: protocol.WebhookPathPrefix + sc.Webhook.EndpointID}, true, nil
+		}
+	}
+	return protocol.WebhookEndpoint{}, false, nil
+}
 func (f *fakeOps) NotifyScheduleRun(agentID, message string) (protocol.ScheduleRun, error) {
 	f.notified = append(f.notified, agentID+": "+message)
 	return protocol.ScheduleRun{ID: "run-1", ScheduleID: "sched-1", Notified: true}, nil

@@ -181,12 +181,14 @@ func newScheduleCmd() *cobra.Command {
 		newScheduleDeleteCmd(),
 		newScheduleRunOnceCmd(),
 		newScheduleUpdateCmd(),
+		newScheduleHooksCmd(),
 	)
 	return cmd
 }
 
 func newScheduleCreateCmd() *cobra.Command {
 	var cadence scheduleCadenceFlags
+	var triggers scheduleTriggerFlags
 	var name, provider, mode, thinking, cwd, isolation, expiresIn string
 	var maxRuns int
 	var runNow, archiveOnFinish, silent bool
@@ -194,7 +196,7 @@ func newScheduleCreateCmd() *cobra.Command {
 	var preRunTimeout time.Duration
 	c := &cobra.Command{
 		Use:   "create <prompt>",
-		Short: "Create a schedule that starts a new agent on each run",
+		Short: "Create a schedule that starts a new agent on each run, on a cadence, on webhook deliveries or PR changes",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			sc := protocol.Schedule{
@@ -206,7 +208,11 @@ func newScheduleCreateCmd() *cobra.Command {
 				ArchiveOnFinish: archiveOnFinish,
 				MaxRuns:         maxRuns,
 			}
-			if err := cadence.apply(&sc, true); err != nil {
+			if err := triggers.apply(&sc, cmd.Flags().Changed); err != nil {
+				return err
+			}
+			// A schedule with a webhook or PR trigger may run on its events alone.
+			if err := cadence.apply(&sc, !sc.HasTrigger()); err != nil {
 				return err
 			}
 			if err := applyPreRunFlags(&sc, cmd.Flags().Changed, preRun, preRunTimeout); err != nil {
@@ -246,12 +252,17 @@ func newScheduleCreateCmd() *cobra.Command {
 						return err
 					}
 				}
-				printOutput(saved, func() { fmt.Printf("Created schedule %s (%s)\n", saved.ID, saved.CadenceLabel()) })
-				return nil
+				if structuredOutput() {
+					printOutput(saved, nil)
+					return nil
+				}
+				fmt.Printf("Created schedule %s (%s)\n", saved.ID, saved.CadenceLabel())
+				return printNewWebhook(ctx, cl, saved)
 			})
 		},
 	}
 	cadence.register(c)
+	triggers.register(c, false)
 	c.Flags().StringVar(&name, "name", "", "Schedule name")
 	c.Flags().StringVar(&provider, "provider", "claude", "Agent provider, or provider/model (e.g. codex/gpt-5.4)")
 	c.Flags().StringVar(&mode, "mode", "", "Provider-specific mode")
@@ -324,7 +335,7 @@ func newScheduleInspectCmd() *cobra.Command {
 						{"Cadence", sc.CadenceLabel()}, {"Target", scheduleTarget(sc)}, {"Cwd", sc.Cwd},
 						{"Mode", sc.Mode}, {"Thinking", sc.ThinkingOption}, {"Isolation", sc.Isolation},
 						{"Archive on finish", fmt.Sprint(sc.ArchiveOnFinish)},
-						{"Pre-run", preRunLabel(sc)}, {"Silent", fmt.Sprint(sc.Silent)},
+						{"Pre-run", preRunLabel(sc)}, {"Silent", fmt.Sprint(sc.Silent)}, {"Triggers", triggersLabel(sc)},
 						{"Runs", runsLabel(sc)}, {"Expires", formatOptTime(sc.ExpiresAt)},
 						{"Next run", formatOptTime(sc.NextRunAt)}, {"Last run", formatOptTime(sc.LastRunAt) + " " + sc.LastStatus},
 						{"Deferred", deferredLabel(sc.Deferred)},
@@ -381,6 +392,9 @@ func newScheduleLogsCmd() *cobra.Command {
 						detail := r.Error
 						if detail == "" {
 							detail = firstLine(r.Summary)
+						}
+						if r.Trigger != nil {
+							detail = strings.TrimSpace("[" + r.Trigger.Label() + "] " + detail)
 						}
 						fmt.Printf("%-14s %-22s %-17s %-14s %s\n", r.ID, runStatusLabel(r), r.StartedAt.Local().Format("2006-01-02 15:04"), shortID(r.AgentID), detail)
 					}
@@ -469,6 +483,7 @@ func newScheduleRunOnceCmd() *cobra.Command {
 
 func newScheduleUpdateCmd() *cobra.Command {
 	var cadence scheduleCadenceFlags
+	var triggers scheduleTriggerFlags
 	var name, prompt, provider, model, mode, cwd, isolation, expiresIn string
 	var maxRuns int
 	var archiveOnFinish, clearMaxRuns, clearExpires, silent bool
@@ -484,6 +499,7 @@ func newScheduleUpdateCmd() *cobra.Command {
 			for _, f := range []string{"every", "cron", "timezone", "name", "prompt", "provider", "model", "mode", "cwd", "isolation", "archive-on-finish", "max-runs", "no-max-runs", "expires-in", "no-expires-in", "pre-run", "pre-run-timeout", "silent"} {
 				anyChanged = anyChanged || changed(f)
 			}
+			anyChanged = anyChanged || triggers.any(changed)
 			if !anyChanged {
 				return errors.New("specify at least one field to update")
 			}
@@ -535,6 +551,10 @@ func newScheduleUpdateCmd() *cobra.Command {
 				if changed("silent") {
 					sc.Silent = silent
 				}
+				hadWebhook := sc.Webhook != nil
+				if err := triggers.apply(&sc, changed); err != nil {
+					return err
+				}
 				switch {
 				case clearMaxRuns:
 					sc.MaxRuns = 0
@@ -558,12 +578,17 @@ func newScheduleUpdateCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				printOutput(saved, func() { fmt.Printf("Updated schedule %s (%s)\n", saved.ID, saved.CadenceLabel()) })
-				return nil
+				if structuredOutput() || hadWebhook {
+					printOutput(saved, func() { fmt.Printf("Updated schedule %s (%s)\n", saved.ID, saved.CadenceLabel()) })
+					return nil
+				}
+				fmt.Printf("Updated schedule %s (%s)\n", saved.ID, saved.CadenceLabel())
+				return printNewWebhook(ctx, cl, saved)
 			})
 		},
 	}
 	cadence.register(c)
+	triggers.register(c, true)
 	c.Flags().StringVar(&name, "name", "", "Rename the schedule")
 	c.Flags().StringVar(&prompt, "prompt", "", "Replace the prompt")
 	c.Flags().StringVar(&provider, "provider", "", "New agent provider, or provider/model")

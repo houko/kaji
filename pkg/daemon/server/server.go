@@ -131,6 +131,8 @@ type Daemon struct {
 	accessMu sync.Mutex
 	// mcpAuthFailures throttles failed bearer attempts on /mcp/agents per remote address.
 	mcpAuthFailures authFailureLimiter
+	// webhookAdmission rate-limits deliveries to schedule and workflow webhook endpoints.
+	webhookAdmission *schedule.WebhookAdmission
 
 	mu        sync.RWMutex
 	clients   map[string]*wsClient
@@ -200,24 +202,25 @@ func Start(opts Options) (*Daemon, error) {
 		return nil, err
 	}
 	d := &Daemon{
-		cfgMgr:         cfgMgr,
-		store:          st,
-		git:            git.NewService(),
-		files:          files.NewService(),
-		providers:      providers.NewRegistry(cfgMgr.Config()),
-		plugins:        plugins.NewManager(st),
-		profiles:       profiles.NewManager(st),
-		usage:          usage.NewService(st),
-		tunnels:        tunnels.NewManager(),
-		hub:            hub.NewManager(st),
-		speech:         speech.NewService(func() protocol.SpeechConfig { return cfgMgr.Config().Speech }).WithHomeDir(cfgMgr.HomeDir()),
-		browserWaiters: make(map[string]chan protocol.BrowserCommandResult),
-		browserTools:   browsertools.NewBroker(browsertools.DefaultTimeout),
-		openPRLatch:    make(map[string]string),
-		opts:           opts,
-		clients:        make(map[string]*wsClient),
-		startedAt:      time.Now().UTC(),
-		instanceLock:   lock,
+		cfgMgr:           cfgMgr,
+		store:            st,
+		git:              git.NewService(),
+		files:            files.NewService(),
+		providers:        providers.NewRegistry(cfgMgr.Config()),
+		plugins:          plugins.NewManager(st),
+		profiles:         profiles.NewManager(st),
+		usage:            usage.NewService(st),
+		tunnels:          tunnels.NewManager(),
+		hub:              hub.NewManager(st),
+		speech:           speech.NewService(func() protocol.SpeechConfig { return cfgMgr.Config().Speech }).WithHomeDir(cfgMgr.HomeDir()),
+		browserWaiters:   make(map[string]chan protocol.BrowserCommandResult),
+		browserTools:     browsertools.NewBroker(browsertools.DefaultTimeout),
+		openPRLatch:      make(map[string]string),
+		opts:             opts,
+		webhookAdmission: schedule.NewWebhookAdmission(),
+		clients:          make(map[string]*wsClient),
+		startedAt:        time.Now().UTC(),
+		instanceLock:     lock,
 	}
 	d.openLog()
 	d.logger().Info("daemon starting", "version", Version, "pid", os.Getpid(), "home", cfgMgr.HomeDir(), "desktopManaged", opts.DesktopManaged)
@@ -282,6 +285,7 @@ func Start(opts Options) (*Daemon, error) {
 	})
 	d.wireKeepAwake()
 	d.cr = d.newChangeRequestRuntime(opts.ChangeRequestPollInterval)
+	sched.SetPRTriggers(d.cr.triggers)
 	d.mcp = mcp.NewServer(st, am, d.git, mcp.ExtendedDeps{
 		Profiles:       d.profiles,
 		Workflows:      d.workflows,
@@ -329,6 +333,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.scheduleSnoozeWake()
 	d.wireWorkflowHooks()
 	d.startResources()
+	d.schedules.ResumeQueuedTriggers()
 	// Resume any agents that were active before a graceful restart.
 	go d.agents.ResumeRecoveredAgents("")
 
@@ -357,6 +362,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.startConnectedHosts()
 	mux.HandleFunc("/health", d.handleHealth)
 	mux.Handle("/hooks/activity", d.authMiddleware(http.HandlerFunc(d.handleHookActivity)))
+	mux.HandleFunc(protocol.WebhookPathPrefix, d.handleScheduleWebhook)
 	mux.HandleFunc(terminalActivityPath, d.handleTerminalActivity)
 	d.setupTerminalActivity()
 	mux.Handle("/mcp/agents", d.agentMCPHandler())
@@ -967,6 +973,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		return
 	}
 	if d.handleWorkspaceStatusRPC(client, sm) {
+		return
+	}
+	if d.handleScheduleWebhookRPC(client, sm) {
 		return
 	}
 	switch sm.Type {

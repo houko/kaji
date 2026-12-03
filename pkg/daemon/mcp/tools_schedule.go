@@ -418,7 +418,7 @@ func (s *Server) registerScheduleTools(c *catalog) {
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "inspect_schedule",
-		Description: "Return one schedule and its recent runs",
+		Description: "Return one schedule, its recent runs and, for a schedule with a webhook trigger, the endpoint senders post to (its signing secret is never returned)",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in scheduleIDInput) (*sdkmcp.CallToolResult, any, error) {
 		sc, err := get(in.ID)
 		if err != nil {
@@ -428,7 +428,17 @@ func (s *Server) registerScheduleTools(c *catalog) {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonTextResult(map[string]any{"schedule": sc, "recentRuns": runs}), nil, nil
+		out := map[string]any{"schedule": sc, "recentRuns": runs}
+		if sc.Webhook != nil {
+			ep, ok, err := ops.ScheduleWebhookEndpoint(sc.ID)
+			if err != nil {
+				return nil, nil, err
+			}
+			if ok {
+				out["webhookEndpoint"] = ep
+			}
+		}
+		return jsonTextResult(out), nil, nil
 	})
 
 	addTool(c, g, &sdkmcp.Tool{

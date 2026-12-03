@@ -100,6 +100,8 @@ var Parameters = map[string][]string{
 	"FileSaveConflict":               {"path"},
 	"ExplorerDuplicated":             {"path"},
 	"TerminalFindCount":              {"selected", "total"},
+	"SchedulesTriggerWebhook":        {"sender"},
+	"SchedulesTriggerPR":             {"pr"},
 	"SchedulesRunsProgress":          {"progress"},
 	"SchedulesNextRunAt":             {"time_"},
 	"SchedulesRuntimeRunning":        {"running", "limit"},
@@ -249,6 +251,8 @@ type Translation struct {
 	FileSaveConflict               func(path string) string
 	ExplorerDuplicated             func(path string) string
 	TerminalFindCount              func(selected string, total string) string
+	SchedulesTriggerWebhook        func(sender string) string
+	SchedulesTriggerPR             func(pr string) string
 	SchedulesRunsProgress          func(progress string) string
 	SchedulesNextRunAt             func(time_ string) string
 	SchedulesRuntimeRunning        func(running string, limit string) string
@@ -1170,6 +1174,7 @@ const (
 	textSchedulesPresetMonthEnd
 	textSchedulesPresetCustomCron
 	textSchedulesPresetInterval
+	textSchedulesPresetEventOnly
 	textSchedulesInterval
 	textSchedulesTimezone
 	textSchedulesTarget
@@ -1192,6 +1197,28 @@ const (
 	textSchedulesPreRunTimeout
 	textSchedulesSilent
 	textSchedulesSilentDetail
+	textSchedulesWebhook
+	textSchedulesWebhookOff
+	textSchedulesWebhookEvents
+	textSchedulesWebhookMaxRuns
+	textSchedulesWebhookMaxRunsDetail
+	textSchedulesWebhookURL
+	textSchedulesWebhookSaveFirst
+	textSchedulesWebhookLocalOnly
+	textSchedulesWebhookSecret
+	textSchedulesWebhookReveal
+	textSchedulesWebhookRotate
+	textSchedulesWebhookSecretOnce
+	textSchedulesWebhookSecretShown
+	textSchedulesWebhookCopied
+	textSchedulesPRTrigger
+	textSchedulesPRChange
+	textSchedulesPRChangeAny
+	textSchedulesPRChangeMerged
+	textSchedulesPRChangeReview
+	textSchedulesPRChangeCI
+	textSchedulesTriggerRequired
+	textSchedulesOnEvents
 	textSchedulesStatusCompleted
 	textSchedulesStatusPaused
 	textSchedulesRunRunning
@@ -2340,6 +2367,7 @@ var keyOfText = [numTexts]string{
 	"schedulesPresetMonthEnd",
 	"schedulesPresetCustomCron",
 	"schedulesPresetInterval",
+	"schedulesPresetEventOnly",
 	"schedulesInterval",
 	"schedulesTimezone",
 	"schedulesTarget",
@@ -2362,6 +2390,28 @@ var keyOfText = [numTexts]string{
 	"schedulesPreRunTimeout",
 	"schedulesSilent",
 	"schedulesSilentDetail",
+	"schedulesWebhook",
+	"schedulesWebhookOff",
+	"schedulesWebhookEvents",
+	"schedulesWebhookMaxRuns",
+	"schedulesWebhookMaxRunsDetail",
+	"schedulesWebhookURL",
+	"schedulesWebhookSaveFirst",
+	"schedulesWebhookLocalOnly",
+	"schedulesWebhookSecret",
+	"schedulesWebhookReveal",
+	"schedulesWebhookRotate",
+	"schedulesWebhookSecretOnce",
+	"schedulesWebhookSecretShown",
+	"schedulesWebhookCopied",
+	"schedulesPRTrigger",
+	"schedulesPRChange",
+	"schedulesPRChangeAny",
+	"schedulesPRChangeMerged",
+	"schedulesPRChangeReview",
+	"schedulesPRChangeCI",
+	"schedulesTriggerRequired",
+	"schedulesOnEvents",
 	"schedulesStatusCompleted",
 	"schedulesStatusPaused",
 	"schedulesRunRunning",
@@ -3508,6 +3558,7 @@ var textsEn = i18n.NewTexts(""+
 	"Last day of each month 9:00"+
 	"Custom cron"+
 	"Fixed interval"+
+	"Only on events"+
 	"Interval"+
 	"Time zone"+
 	"Target"+
@@ -3530,6 +3581,28 @@ var textsEn = i18n.NewTexts(""+
 	"Check timeout"+
 	"Silent runs"+
 	"Notify only when the agent asks for you"+
+	"Webhook"+
+	"Off"+
+	"Events"+
+	"Webhook run limit"+
+	"Pauses the schedule once reached"+
+	"URL"+
+	"Appears once the schedule is saved"+
+	"Local only; open a daemon tunnel for outside senders"+
+	"Secret"+
+	"Show once"+
+	"Rotate"+
+	"Copy it now; it is not shown again"+
+	"Already shown; rotating replaces it"+
+	"Copied"+
+	"Pull request"+
+	"Run when it"+
+	"Changes"+
+	"Is merged"+
+	"Gets reviews or comments"+
+	"Has new CI results"+
+	"Choose a webhook or a pull request to run on events"+
+	"On events"+
 	"Completed"+
 	"Paused"+
 	"Running"+
@@ -4673,6 +4746,7 @@ var textsEn = i18n.NewTexts(""+
 		27,
 		11,
 		14,
+		14,
 		8,
 		9,
 		6,
@@ -4695,6 +4769,28 @@ var textsEn = i18n.NewTexts(""+
 		13,
 		11,
 		39,
+		7,
+		3,
+		6,
+		17,
+		32,
+		3,
+		34,
+		52,
+		6,
+		9,
+		6,
+		34,
+		35,
+		6,
+		12,
+		11,
+		7,
+		9,
+		24,
+		18,
+		51,
+		9,
 		9,
 		6,
 		7,
@@ -5841,6 +5937,7 @@ var textsJa = i18n.NewTexts(""+
 	"毎月末日 9:00"+
 	"カスタム cron"+
 	"一定間隔"+
+	"イベント時のみ"+
 	"間隔"+
 	"タイムゾーン"+
 	"対象"+
@@ -5863,6 +5960,28 @@ var textsJa = i18n.NewTexts(""+
 	"チェックのタイムアウト"+
 	"サイレント実行"+
 	"エージェントが求めたときだけ通知"+
+	"Webhook"+
+	"オフ"+
+	"イベント"+
+	"Webhook 実行上限"+
+	"達するとスケジュールを一時停止"+
+	"URL"+
+	"スケジュールの保存後に表示されます"+
+	"ローカルのみ。外部から送るにはデーモンのトンネルを開いてください"+
+	"シークレット"+
+	"一度だけ表示"+
+	"再生成"+
+	"今すぐコピーしてください。再表示されません"+
+	"表示済み。再生成すると置き換わります"+
+	"コピーしました"+
+	"プルリクエスト"+
+	"実行する条件"+
+	"変更があったとき"+
+	"マージされたとき"+
+	"レビューやコメントがあったとき"+
+	"新しい CI 結果が出たとき"+
+	"イベントで実行するには Webhook かプルリクエストを選んでください"+
+	"イベント"+
 	"完了"+
 	"一時停止中"+
 	"実行中"+
@@ -7006,6 +7125,7 @@ var textsJa = i18n.NewTexts(""+
 		17,
 		17,
 		12,
+		21,
 		6,
 		18,
 		6,
@@ -7028,6 +7148,28 @@ var textsJa = i18n.NewTexts(""+
 		33,
 		21,
 		48,
+		7,
+		6,
+		12,
+		20,
+		45,
+		3,
+		51,
+		96,
+		18,
+		18,
+		9,
+		63,
+		54,
+		21,
+		21,
+		18,
+		24,
+		24,
+		45,
+		34,
+		90,
+		12,
 		6,
 		15,
 		9,
@@ -8174,6 +8316,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"每月最后一天 9:00"+
 	"自定义 Cron"+
 	"固定间隔"+
+	"仅由事件触发"+
 	"间隔"+
 	"时区"+
 	"目标"+
@@ -8196,6 +8339,28 @@ var textsZhHans = i18n.NewTexts(""+
 	"检查超时"+
 	"静默运行"+
 	"仅在智能体请求时通知你"+
+	"Webhook"+
+	"关闭"+
+	"事件"+
+	"Webhook 运行上限"+
+	"达到后暂停该计划"+
+	"地址"+
+	"保存计划后显示"+
+	"仅限本机；外部发送方需先为守护进程开启隧道"+
+	"密钥"+
+	"显示一次"+
+	"重新生成"+
+	"请立即复制，之后不会再显示"+
+	"已显示过；重新生成会替换它"+
+	"已复制"+
+	"拉取请求"+
+	"触发条件"+
+	"有任何变化"+
+	"被合并"+
+	"收到评审或评论"+
+	"有新的 CI 结果"+
+	"由事件触发时，请选择 Webhook 或拉取请求"+
+	"事件触发"+
 	"已结束"+
 	"已暂停"+
 	"运行中"+
@@ -9339,6 +9504,7 @@ var textsZhHans = i18n.NewTexts(""+
 		23,
 		14,
 		12,
+		18,
 		6,
 		6,
 		6,
@@ -9361,6 +9527,28 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		12,
 		33,
+		7,
+		6,
+		6,
+		20,
+		24,
+		6,
+		21,
+		63,
+		6,
+		12,
+		12,
+		39,
+		39,
+		9,
+		12,
+		12,
+		15,
+		9,
+		21,
+		19,
+		54,
+		12,
 		9,
 		9,
 		9,
@@ -9898,6 +10086,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.TerminalFindCount != nil {
 		s.TerminalFindCount = t.TerminalFindCount
+	}
+	if t.SchedulesTriggerWebhook != nil {
+		s.SchedulesTriggerWebhook = t.SchedulesTriggerWebhook
+	}
+	if t.SchedulesTriggerPR != nil {
+		s.SchedulesTriggerPR = t.SchedulesTriggerPR
 	}
 	if t.SchedulesRunsProgress != nil {
 		s.SchedulesRunsProgress = t.SchedulesRunsProgress
@@ -17819,6 +18013,15 @@ func SchedulesPresetInterval(cx *core.Scope) string { return For(cx).SchedulesPr
 // SchedulesPresetInterval is the package's SchedulesPresetInterval in the language of msgs.
 func (msgs Messages) SchedulesPresetInterval() string { return msgs.text(textSchedulesPresetInterval) }
 
+// SchedulesPresetEventOnly says "Only on events"
+// in the language the app shows under cx.
+func SchedulesPresetEventOnly(cx *core.Scope) string { return For(cx).SchedulesPresetEventOnly() }
+
+// SchedulesPresetEventOnly is the package's SchedulesPresetEventOnly in the language of msgs.
+func (msgs Messages) SchedulesPresetEventOnly() string {
+	return msgs.text(textSchedulesPresetEventOnly)
+}
+
 // SchedulesInterval says "Interval"
 // in the language the app shows under cx.
 func SchedulesInterval(cx *core.Scope) string { return For(cx).SchedulesInterval() }
@@ -17980,6 +18183,224 @@ func SchedulesSilentDetail(cx *core.Scope) string { return For(cx).SchedulesSile
 
 // SchedulesSilentDetail is the package's SchedulesSilentDetail in the language of msgs.
 func (msgs Messages) SchedulesSilentDetail() string { return msgs.text(textSchedulesSilentDetail) }
+
+// SchedulesWebhook says "Webhook"
+// in the language the app shows under cx.
+func SchedulesWebhook(cx *core.Scope) string { return For(cx).SchedulesWebhook() }
+
+// SchedulesWebhook is the package's SchedulesWebhook in the language of msgs.
+func (msgs Messages) SchedulesWebhook() string { return msgs.text(textSchedulesWebhook) }
+
+// SchedulesWebhookOff says "Off"
+// in the language the app shows under cx.
+func SchedulesWebhookOff(cx *core.Scope) string { return For(cx).SchedulesWebhookOff() }
+
+// SchedulesWebhookOff is the package's SchedulesWebhookOff in the language of msgs.
+func (msgs Messages) SchedulesWebhookOff() string { return msgs.text(textSchedulesWebhookOff) }
+
+// SchedulesWebhookEvents says "Events"
+// in the language the app shows under cx.
+func SchedulesWebhookEvents(cx *core.Scope) string { return For(cx).SchedulesWebhookEvents() }
+
+// SchedulesWebhookEvents is the package's SchedulesWebhookEvents in the language of msgs.
+func (msgs Messages) SchedulesWebhookEvents() string { return msgs.text(textSchedulesWebhookEvents) }
+
+// SchedulesWebhookMaxRuns says "Webhook run limit"
+// in the language the app shows under cx.
+func SchedulesWebhookMaxRuns(cx *core.Scope) string { return For(cx).SchedulesWebhookMaxRuns() }
+
+// SchedulesWebhookMaxRuns is the package's SchedulesWebhookMaxRuns in the language of msgs.
+func (msgs Messages) SchedulesWebhookMaxRuns() string { return msgs.text(textSchedulesWebhookMaxRuns) }
+
+// SchedulesWebhookMaxRunsDetail says "Pauses the schedule once reached"
+// in the language the app shows under cx.
+func SchedulesWebhookMaxRunsDetail(cx *core.Scope) string {
+	return For(cx).SchedulesWebhookMaxRunsDetail()
+}
+
+// SchedulesWebhookMaxRunsDetail is the package's SchedulesWebhookMaxRunsDetail in the language of msgs.
+func (msgs Messages) SchedulesWebhookMaxRunsDetail() string {
+	return msgs.text(textSchedulesWebhookMaxRunsDetail)
+}
+
+// SchedulesWebhookURL says "URL"
+// in the language the app shows under cx.
+func SchedulesWebhookURL(cx *core.Scope) string { return For(cx).SchedulesWebhookURL() }
+
+// SchedulesWebhookURL is the package's SchedulesWebhookURL in the language of msgs.
+func (msgs Messages) SchedulesWebhookURL() string { return msgs.text(textSchedulesWebhookURL) }
+
+// SchedulesWebhookSaveFirst says "Appears once the schedule is saved"
+// in the language the app shows under cx.
+func SchedulesWebhookSaveFirst(cx *core.Scope) string { return For(cx).SchedulesWebhookSaveFirst() }
+
+// SchedulesWebhookSaveFirst is the package's SchedulesWebhookSaveFirst in the language of msgs.
+func (msgs Messages) SchedulesWebhookSaveFirst() string {
+	return msgs.text(textSchedulesWebhookSaveFirst)
+}
+
+// SchedulesWebhookLocalOnly says "Local only; open a daemon tunnel for outside senders"
+// in the language the app shows under cx.
+func SchedulesWebhookLocalOnly(cx *core.Scope) string { return For(cx).SchedulesWebhookLocalOnly() }
+
+// SchedulesWebhookLocalOnly is the package's SchedulesWebhookLocalOnly in the language of msgs.
+func (msgs Messages) SchedulesWebhookLocalOnly() string {
+	return msgs.text(textSchedulesWebhookLocalOnly)
+}
+
+// SchedulesWebhookSecret says "Secret"
+// in the language the app shows under cx.
+func SchedulesWebhookSecret(cx *core.Scope) string { return For(cx).SchedulesWebhookSecret() }
+
+// SchedulesWebhookSecret is the package's SchedulesWebhookSecret in the language of msgs.
+func (msgs Messages) SchedulesWebhookSecret() string { return msgs.text(textSchedulesWebhookSecret) }
+
+// SchedulesWebhookReveal says "Show once"
+// in the language the app shows under cx.
+func SchedulesWebhookReveal(cx *core.Scope) string { return For(cx).SchedulesWebhookReveal() }
+
+// SchedulesWebhookReveal is the package's SchedulesWebhookReveal in the language of msgs.
+func (msgs Messages) SchedulesWebhookReveal() string { return msgs.text(textSchedulesWebhookReveal) }
+
+// SchedulesWebhookRotate says "Rotate"
+// in the language the app shows under cx.
+func SchedulesWebhookRotate(cx *core.Scope) string { return For(cx).SchedulesWebhookRotate() }
+
+// SchedulesWebhookRotate is the package's SchedulesWebhookRotate in the language of msgs.
+func (msgs Messages) SchedulesWebhookRotate() string { return msgs.text(textSchedulesWebhookRotate) }
+
+// SchedulesWebhookSecretOnce says "Copy it now; it is not shown again"
+// in the language the app shows under cx.
+func SchedulesWebhookSecretOnce(cx *core.Scope) string { return For(cx).SchedulesWebhookSecretOnce() }
+
+// SchedulesWebhookSecretOnce is the package's SchedulesWebhookSecretOnce in the language of msgs.
+func (msgs Messages) SchedulesWebhookSecretOnce() string {
+	return msgs.text(textSchedulesWebhookSecretOnce)
+}
+
+// SchedulesWebhookSecretShown says "Already shown; rotating replaces it"
+// in the language the app shows under cx.
+func SchedulesWebhookSecretShown(cx *core.Scope) string { return For(cx).SchedulesWebhookSecretShown() }
+
+// SchedulesWebhookSecretShown is the package's SchedulesWebhookSecretShown in the language of msgs.
+func (msgs Messages) SchedulesWebhookSecretShown() string {
+	return msgs.text(textSchedulesWebhookSecretShown)
+}
+
+// SchedulesWebhookCopied says "Copied"
+// in the language the app shows under cx.
+func SchedulesWebhookCopied(cx *core.Scope) string { return For(cx).SchedulesWebhookCopied() }
+
+// SchedulesWebhookCopied is the package's SchedulesWebhookCopied in the language of msgs.
+func (msgs Messages) SchedulesWebhookCopied() string { return msgs.text(textSchedulesWebhookCopied) }
+
+// SchedulesPRTrigger says "Pull request"
+// in the language the app shows under cx.
+func SchedulesPRTrigger(cx *core.Scope) string { return For(cx).SchedulesPRTrigger() }
+
+// SchedulesPRTrigger is the package's SchedulesPRTrigger in the language of msgs.
+func (msgs Messages) SchedulesPRTrigger() string { return msgs.text(textSchedulesPRTrigger) }
+
+// SchedulesPRChange says "Run when it"
+// in the language the app shows under cx.
+func SchedulesPRChange(cx *core.Scope) string { return For(cx).SchedulesPRChange() }
+
+// SchedulesPRChange is the package's SchedulesPRChange in the language of msgs.
+func (msgs Messages) SchedulesPRChange() string { return msgs.text(textSchedulesPRChange) }
+
+// SchedulesPRChangeAny says "Changes"
+// in the language the app shows under cx.
+func SchedulesPRChangeAny(cx *core.Scope) string { return For(cx).SchedulesPRChangeAny() }
+
+// SchedulesPRChangeAny is the package's SchedulesPRChangeAny in the language of msgs.
+func (msgs Messages) SchedulesPRChangeAny() string { return msgs.text(textSchedulesPRChangeAny) }
+
+// SchedulesPRChangeMerged says "Is merged"
+// in the language the app shows under cx.
+func SchedulesPRChangeMerged(cx *core.Scope) string { return For(cx).SchedulesPRChangeMerged() }
+
+// SchedulesPRChangeMerged is the package's SchedulesPRChangeMerged in the language of msgs.
+func (msgs Messages) SchedulesPRChangeMerged() string { return msgs.text(textSchedulesPRChangeMerged) }
+
+// SchedulesPRChangeReview says "Gets reviews or comments"
+// in the language the app shows under cx.
+func SchedulesPRChangeReview(cx *core.Scope) string { return For(cx).SchedulesPRChangeReview() }
+
+// SchedulesPRChangeReview is the package's SchedulesPRChangeReview in the language of msgs.
+func (msgs Messages) SchedulesPRChangeReview() string { return msgs.text(textSchedulesPRChangeReview) }
+
+// SchedulesPRChangeCI says "Has new CI results"
+// in the language the app shows under cx.
+func SchedulesPRChangeCI(cx *core.Scope) string { return For(cx).SchedulesPRChangeCI() }
+
+// SchedulesPRChangeCI is the package's SchedulesPRChangeCI in the language of msgs.
+func (msgs Messages) SchedulesPRChangeCI() string { return msgs.text(textSchedulesPRChangeCI) }
+
+// SchedulesTriggerRequired says "Choose a webhook or a pull request to run on events"
+// in the language the app shows under cx.
+func SchedulesTriggerRequired(cx *core.Scope) string { return For(cx).SchedulesTriggerRequired() }
+
+// SchedulesTriggerRequired is the package's SchedulesTriggerRequired in the language of msgs.
+func (msgs Messages) SchedulesTriggerRequired() string {
+	return msgs.text(textSchedulesTriggerRequired)
+}
+
+// SchedulesOnEvents says "On events"
+// in the language the app shows under cx.
+func SchedulesOnEvents(cx *core.Scope) string { return For(cx).SchedulesOnEvents() }
+
+// SchedulesOnEvents is the package's SchedulesOnEvents in the language of msgs.
+func (msgs Messages) SchedulesOnEvents() string { return msgs.text(textSchedulesOnEvents) }
+
+// SchedulesTriggerWebhook says "Webhook: {sender}"
+// in the language the app shows under cx.
+func SchedulesTriggerWebhook(cx *core.Scope, sender string) string {
+	return For(cx).SchedulesTriggerWebhook(sender)
+}
+
+// SchedulesTriggerWebhook is the package's SchedulesTriggerWebhook in the language of msgs.
+func (msgs Messages) SchedulesTriggerWebhook(sender string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesTriggerWebhook(sender))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SchedulesTriggerWebhook; f != nil {
+			return f(sender)
+		}
+		switch lang {
+		case "", "en":
+			return "Webhook: " + msgs.arg(sender)
+		case "ja":
+			return "Webhook: " + sender
+		case "zh-Hans":
+			return "Webhook：" + sender
+		}
+	}
+}
+
+// SchedulesTriggerPR says "PR: {pr}"
+// in the language the app shows under cx.
+func SchedulesTriggerPR(cx *core.Scope, pr string) string { return For(cx).SchedulesTriggerPR(pr) }
+
+// SchedulesTriggerPR is the package's SchedulesTriggerPR in the language of msgs.
+func (msgs Messages) SchedulesTriggerPR(pr string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesTriggerPR(pr))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SchedulesTriggerPR; f != nil {
+			return f(pr)
+		}
+		switch lang {
+		case "", "en":
+			return "PR: " + msgs.arg(pr)
+		case "ja":
+			return "PR: " + pr
+		case "zh-Hans":
+			return "PR：" + pr
+		}
+	}
+}
 
 // SchedulesStatusCompleted says "Completed"
 // in the language the app shows under cx.
