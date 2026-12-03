@@ -185,6 +185,7 @@ func startPTY(shell string, args []string, cwd string, env []string, rows, cols 
 	return &ptyProcess{
 		Shell: shell,
 		RW:    rw,
+		PID:   int(pi.ProcessId),
 		Resize: func(r, c int) error {
 			if r <= 0 || c <= 0 {
 				return nil

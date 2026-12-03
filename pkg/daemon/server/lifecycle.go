@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yldm/kaji/pkg/daemon/config"
+	"github.com/yldm/kaji/pkg/daemon/resources"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -178,7 +179,7 @@ func (d *Daemon) collectDiagnostics(ctx context.Context) string {
 }
 
 func (d *Daemon) diagDiskSection() string {
-	free, total, err := diskUsage(d.cfgMgr.HomeDir())
+	free, total, err := resources.DiskUsage(d.cfgMgr.HomeDir())
 	if err != nil {
 		return formatDiagSection("Disk", [][2]string{{"Error", err.Error()}})
 	}

@@ -53,6 +53,8 @@ type workerState struct {
 	// Token authenticates the activity reports of the agent hooks in the terminal, whose environment keeps it across daemon restarts.
 	Token       string `json:"token,omitempty"`
 	ManualTitle bool   `json:"manualTitle,omitempty"`
+	// ShellPID is the worker's shell, which the worker records once it starts; resource sampling attributes the terminal's processes from it.
+	ShellPID int `json:"shellPid,omitempty"`
 }
 
 // workerMetaMu serializes metadata read-modify-writes, so a rename and a resize landing together do not drop one another's change.
@@ -124,6 +126,10 @@ func RunWorker(opts WorkerOptions) error {
 	proc, err := startPTY(opts.Shell, opts.Args, opts.Cwd, opts.Env, opts.Rows, opts.Cols)
 	if err != nil {
 		return err
+	}
+	// Recorded before the socket listens, so the daemon reads it when it first connects.
+	if opts.MetaPath != "" {
+		updateWorkerMeta(opts.MetaPath, func(meta *workerMeta) { meta.ShellPID = proc.PID })
 	}
 
 	ln, err := net.Listen("unix", opts.SocketPath)
@@ -334,6 +340,7 @@ func dialWorkerProcess(socketPath, metaPath, shell string) (*ptyProcess, error) 
 		Shell:    shell,
 		RW:       wc,
 		MetaPath: metaPath,
+		PID:      workerShellPID(metaPath),
 		Resize: func(rows, cols int) error {
 			if rows <= 0 || cols <= 0 {
 				return nil
@@ -516,4 +523,17 @@ func (m *Manager) RestoreDetached() int {
 		restored++
 	}
 	return restored
+}
+
+// workerShellPID reads the shell PID a detached worker recorded in its metadata; 0 when it has not.
+func workerShellPID(metaPath string) int {
+	b, err := os.ReadFile(metaPath)
+	if err != nil {
+		return 0
+	}
+	var meta workerMeta
+	if json.Unmarshal(b, &meta) != nil {
+		return 0
+	}
+	return meta.ShellPID
 }

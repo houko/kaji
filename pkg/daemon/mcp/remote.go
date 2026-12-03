@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"sync"
+	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -65,12 +66,44 @@ type hostSummary struct {
 	Status   string `json:"status"`
 	Version  string `json:"version,omitempty"`
 	Error    string `json:"error,omitempty"`
+	// Machine is the host's CPU, memory, disk, battery and idle status, so an orchestrator can pick an idle host.
+	Machine *protocol.MachineStatus `json:"machine,omitempty"`
+	// NeedsUpdate marks an online host whose Kaji predates machine.status.
+	NeedsUpdate bool `json:"needsUpdate,omitempty"`
+}
+
+// machineStatusTimeout bounds each host's machine.status call; on macOS the CPU sample alone takes a second.
+const machineStatusTimeout = 4 * time.Second
+
+// fillMachineStatus asks every online host for its machine status in parallel. A host that fails keeps its summary without one.
+func fillMachineStatus(ctx context.Context, h RemoteHosts, out []hostSummary) {
+	var wg sync.WaitGroup
+	for i := range out {
+		if out[i].Status != "online" {
+			continue
+		}
+		wg.Add(1)
+		go func(s *hostSummary) {
+			defer wg.Done()
+			cctx, cancel := context.WithTimeout(ctx, machineStatusTimeout)
+			defer cancel()
+			var raw json.RawMessage
+			if err := h.Call(cctx, s.ID, protocol.MsgMachineStatusReq, nil, &raw); err != nil {
+				s.NeedsUpdate = protocol.IsUnsupportedRPCError(err)
+				return
+			}
+			if st, err := protocol.ParseMachineStatus(raw); err == nil {
+				s.Machine = &st
+			}
+		}(&out[i])
+	}
+	wg.Wait()
 }
 
 func registerRemoteHostTools(c *catalog, remote *remoteHostsRef) {
 	addTool(c, protocol.KajiToolGroupOrchestration, &sdkmcp.Tool{
 		Name:        "list_hosts",
-		Description: "List connected Kaji hosts this daemon can delegate to. Pass a host's serverId as server_id to list_workspaces, list_agents, create_agent, send_agent_message, wait_for_agent or stop_agent to act on that host.",
+		Description: "List connected Kaji hosts this daemon can delegate to, with each online host's machine status (cores, CPU busy percent, load, available memory, free disk, battery, seconds since the last keyboard or mouse input, running agents) to help pick an idle host. Pass a host's serverId as server_id to list_workspaces, list_agents, create_agent, send_agent_message, wait_for_agent or stop_agent to act on that host.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in listHostsInput) (*sdkmcp.CallToolResult, any, error) {
 		h := remote.get()
 		out := []hostSummary{}
@@ -82,6 +115,7 @@ func registerRemoteHostTools(c *catalog, remote *remoteHostsRef) {
 			for _, x := range hosts {
 				out = append(out, hostSummary{ServerID: x.ServerID, ID: x.ID, Name: x.Name, Status: x.Status, Version: x.Version, Error: x.Error})
 			}
+			fillMachineStatus(ctx, h, out)
 		}
 		return jsonTextResult(out), nil, nil
 	})

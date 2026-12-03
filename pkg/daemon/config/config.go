@@ -82,6 +82,7 @@ func DefaultConfig() protocol.DaemonConfig {
 		TurnStallMinutes:     protocol.DefaultTurnStallMinutes,
 		UsageLimitAutoResume: true,
 		KeepAwake:            protocol.KeepAwakeAgent,
+		HostPressureWarnings: true,
 		TerminalProfiles: []protocol.TerminalProfile{
 			{ID: "default", Name: "Default Shell", Default: true},
 		},

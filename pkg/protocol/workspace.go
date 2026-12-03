@@ -407,6 +407,8 @@ type DaemonConfig struct {
 	KeepAwake KeepAwakeMode `json:"keepAwake,omitempty" yaml:"keep_awake,omitempty"`
 	// RemoteInstall says where SSH host setup downloads kaji for a remote platform this machine's own binary cannot serve.
 	RemoteInstall RemoteInstallConfig `json:"remoteInstall" yaml:"remote_install,omitempty"`
+	// HostPressureWarnings samples memory, disk and CPU every 15 seconds and pushes host.pressure when the machine runs short, naming the heaviest agents; on by default.
+	HostPressureWarnings bool `json:"hostPressureWarnings" yaml:"host_pressure_warnings"`
 }
 
 // RemoteInstallConfig locates kaji release binaries for SSH host setup. Both templates expand {version}, {os} and {arch} (Go GOOS/GOARCH names); the checksum file holds the binary's SHA-256 hex digest, optionally followed by a file name.

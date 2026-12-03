@@ -30,6 +30,8 @@ type ptyProcess struct {
 	Detach func() error // optional: disconnect without killing a detached PTY worker
 	// MetaPath is a detached worker's metadata file, which keeps what a restarted daemon restores.
 	MetaPath string
+	// PID is the shell's process ID, the root of every process the terminal runs; 0 when unknown.
+	PID int
 }
 
 // Subscriber receives live terminal output bytes and exit notifications.
