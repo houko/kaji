@@ -1478,6 +1478,28 @@ daemonManageBuiltIn:
   message: "内蔵デーモンを管理"
 daemonManageBuiltInDetail:
   message: "次回起動時に適用"
+daemonQuitGuard:
+  message: "エージェント実行中は終了を確認"
+daemonQuitGuardDetail:
+  message: "実行中のエージェントが止まる場合は 2 回で終了"
+daemonKeepAwake:
+  message: "コンピュータをスリープさせない"
+daemonKeepAwakeOff:
+  message: "オフ"
+daemonKeepAwakeOn:
+  message: "オン"
+daemonKeepAwakeAgent:
+  message: "エージェント実行中のみ"
+daemonKeepAwakeActive:
+  message: "スリープを防止しています"
+daemonKeepAwakeFailed:
+  message: "スリープを防止できません: {reason}"
+quitGuardAgentsRunning:
+  message: "{count} 個のエージェントが実行中"
+quitGuardPressAgain:
+  message: "もう一度 {key} を押すと終了します"
+quitGuardKeepDaemon:
+  message: "デーモンを動かしたまま終了"
 daemonLogs:
   message: "ログ"
 daemonViewLogs:

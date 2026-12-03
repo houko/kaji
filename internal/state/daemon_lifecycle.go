@@ -23,6 +23,10 @@ type DaemonLifecycle struct {
 	KeepRunning *core.Persisted[bool]
 	// ManageBuiltIn lets the app start and stop its own daemon; off, it only connects to one already running.
 	ManageBuiltIn *core.Persisted[bool]
+	// QuitGuard asks for a second quit request when quitting would stop agents running on the local daemon.
+	QuitGuard *core.Persisted[bool]
+	// KeepAwake is the active host's keep-awake mode and whether it holds its computer awake now.
+	KeepAwake *core.Signal[protocol.KeepAwakeStatus]
 
 	// Mode is the local daemon's localdaemon.Mode, "stopped" after the user stops it, or "" before launch and for remote hosts.
 	Mode   *core.Signal[string]
@@ -56,6 +60,8 @@ func newDaemonLifecycle(cx *core.Scope) *DaemonLifecycle {
 	lc := &DaemonLifecycle{
 		KeepRunning:      core.NewPersisted(cx, "kaji.daemon.keepRunningAfterQuit", false, core.PersistOptions{}),
 		ManageBuiltIn:    core.NewPersisted(cx, "kaji.daemon.manageBuiltIn", true, core.PersistOptions{}),
+		QuitGuard:        core.NewPersisted(cx, "kaji.daemon.quitGuard", true, core.PersistOptions{}),
+		KeepAwake:        core.NewSignal(cx, protocol.KeepAwakeStatus{}),
 		Mode:             core.NewSignal(cx, ""),
 		PID:              core.NewSignal(cx, 0),
 		Status:           core.NewSignalFunc(cx, map[string]any(nil), nil),

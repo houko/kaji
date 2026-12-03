@@ -99,6 +99,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		installNewWindow(cx, app)
 		restoreWindowState(cx, app)
 		showFirstRunSheets(cx, app)
+		installQuitGuard(cx, app)
 	}
 
 	// Native OS notification press -> jump straight to the agent or terminal that raised it. Only the primary window owns notifications and the badge.

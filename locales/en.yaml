@@ -1489,6 +1489,28 @@ daemonManageBuiltIn:
   message: "Manage built-in daemon"
 daemonManageBuiltInDetail:
   message: "Applies at next launch"
+daemonQuitGuard:
+  message: "Confirm quit while agents run"
+daemonQuitGuardDetail:
+  message: "Quitting asks twice when it would stop running agents"
+daemonKeepAwake:
+  message: "Keep computer awake"
+daemonKeepAwakeOff:
+  message: "Off"
+daemonKeepAwakeOn:
+  message: "On"
+daemonKeepAwakeAgent:
+  message: "While agents run"
+daemonKeepAwakeActive:
+  message: "Keeping the computer awake"
+daemonKeepAwakeFailed:
+  message: "Could not keep awake: {reason}"
+quitGuardAgentsRunning:
+  message: "{count, plural, one {# agent running} other {# agents running}}"
+quitGuardPressAgain:
+  message: "Press {key} again to quit"
+quitGuardKeepDaemon:
+  message: "Keep daemon running and quit"
 daemonLogs:
   message: "Logs"
 daemonViewLogs:

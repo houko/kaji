@@ -76,6 +76,9 @@ var Parameters = map[string][]string{
 	"SchedulesNextRunAt":         {"time_"},
 	"SchedulesEveryInterval":     {"interval"},
 	"DaemonRunning":              {"pid"},
+	"DaemonKeepAwakeFailed":      {"reason"},
+	"QuitGuardAgentsRunning":     {"count"},
+	"QuitGuardPressAgain":        {"key"},
 	"CliInstalledAt":             {"path"},
 	"CliShellUpdated":            {"file"},
 	"DevicesConnectedFor":        {"transport", "duration"},
@@ -163,6 +166,9 @@ type Translation struct {
 	SchedulesNextRunAt         func(time_ string) string
 	SchedulesEveryInterval     func(interval string) string
 	DaemonRunning              func(pid string) string
+	DaemonKeepAwakeFailed      func(reason string) string
+	QuitGuardAgentsRunning     func(count int) string
+	QuitGuardPressAgain        func(key string) string
 	CliInstalledAt             func(path string) string
 	CliShellUpdated            func(file string) string
 	DevicesConnectedFor        func(transport string, duration string) string
@@ -924,6 +930,14 @@ const (
 	textDaemonKeepRunningDetail
 	textDaemonManageBuiltIn
 	textDaemonManageBuiltInDetail
+	textDaemonQuitGuard
+	textDaemonQuitGuardDetail
+	textDaemonKeepAwake
+	textDaemonKeepAwakeOff
+	textDaemonKeepAwakeOn
+	textDaemonKeepAwakeAgent
+	textDaemonKeepAwakeActive
+	textQuitGuardKeepDaemon
 	textDaemonLogs
 	textDaemonViewLogs
 	textDaemonLogsTitle
@@ -1852,6 +1866,14 @@ var keyOfText = [numTexts]string{
 	"daemonKeepRunningDetail",
 	"daemonManageBuiltIn",
 	"daemonManageBuiltInDetail",
+	"daemonQuitGuard",
+	"daemonQuitGuardDetail",
+	"daemonKeepAwake",
+	"daemonKeepAwakeOff",
+	"daemonKeepAwakeOn",
+	"daemonKeepAwakeAgent",
+	"daemonKeepAwakeActive",
+	"quitGuardKeepDaemon",
 	"daemonLogs",
 	"daemonViewLogs",
 	"daemonLogsTitle",
@@ -2778,6 +2800,14 @@ var textsEn = i18n.NewTexts(""+
 	"Agents keep working when Kaji is closed"+
 	"Manage built-in daemon"+
 	"Applies at next launch"+
+	"Confirm quit while agents run"+
+	"Quitting asks twice when it would stop running agents"+
+	"Keep computer awake"+
+	"Off"+
+	"On"+
+	"While agents run"+
+	"Keeping the computer awake"+
+	"Keep daemon running and quit"+
 	"Logs"+
 	"View logs"+
 	"Daemon logs"+
@@ -3701,6 +3731,14 @@ var textsEn = i18n.NewTexts(""+
 		39,
 		22,
 		22,
+		29,
+		53,
+		19,
+		3,
+		2,
+		16,
+		26,
+		28,
 		4,
 		9,
 		11,
@@ -4627,6 +4665,14 @@ var textsJa = i18n.NewTexts(""+
 	"Kaji を閉じてもエージェントが動き続けます"+
 	"内蔵デーモンを管理"+
 	"次回起動時に適用"+
+	"エージェント実行中は終了を確認"+
+	"実行中のエージェントが止まる場合は 2 回で終了"+
+	"コンピュータをスリープさせない"+
+	"オフ"+
+	"オン"+
+	"エージェント実行中のみ"+
+	"スリープを防止しています"+
+	"デーモンを動かしたまま終了"+
 	"ログ"+
 	"ログを表示"+
 	"デーモンログ"+
@@ -5550,6 +5596,14 @@ var textsJa = i18n.NewTexts(""+
 		59,
 		27,
 		24,
+		45,
+		66,
+		45,
+		6,
+		6,
+		33,
+		36,
+		39,
 		6,
 		15,
 		18,
@@ -6476,6 +6530,14 @@ var textsZhHans = i18n.NewTexts(""+
 	"关闭 Kaji 后智能体继续工作"+
 	"管理内置守护进程"+
 	"下次启动时生效"+
+	"智能体运行时确认退出"+
+	"退出会停止运行中的智能体时需再按一次"+
+	"保持电脑唤醒"+
+	"关闭"+
+	"开启"+
+	"智能体运行时"+
+	"正在保持电脑唤醒"+
+	"保持守护进程运行并退出"+
 	"日志"+
 	"查看日志"+
 	"守护进程日志"+
@@ -7399,6 +7461,14 @@ var textsZhHans = i18n.NewTexts(""+
 		36,
 		24,
 		21,
+		30,
+		54,
+		18,
+		6,
+		6,
+		18,
+		24,
+		33,
 		6,
 		12,
 		18,
@@ -7766,6 +7836,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.DaemonRunning != nil {
 		s.DaemonRunning = t.DaemonRunning
+	}
+	if t.DaemonKeepAwakeFailed != nil {
+		s.DaemonKeepAwakeFailed = t.DaemonKeepAwakeFailed
+	}
+	if t.QuitGuardAgentsRunning != nil {
+		s.QuitGuardAgentsRunning = t.QuitGuardAgentsRunning
+	}
+	if t.QuitGuardPressAgain != nil {
+		s.QuitGuardPressAgain = t.QuitGuardPressAgain
 	}
 	if t.CliInstalledAt != nil {
 		s.CliInstalledAt = t.CliInstalledAt
@@ -13892,6 +13971,147 @@ func DaemonManageBuiltInDetail(cx *core.Scope) string { return For(cx).DaemonMan
 func (msgs Messages) DaemonManageBuiltInDetail() string {
 	return msgs.text(textDaemonManageBuiltInDetail)
 }
+
+// DaemonQuitGuard says "Confirm quit while agents run"
+// in the language the app shows under cx.
+func DaemonQuitGuard(cx *core.Scope) string { return For(cx).DaemonQuitGuard() }
+
+// DaemonQuitGuard is the package's DaemonQuitGuard in the language of msgs.
+func (msgs Messages) DaemonQuitGuard() string { return msgs.text(textDaemonQuitGuard) }
+
+// DaemonQuitGuardDetail says "Quitting asks twice when it would stop running agents"
+// in the language the app shows under cx.
+func DaemonQuitGuardDetail(cx *core.Scope) string { return For(cx).DaemonQuitGuardDetail() }
+
+// DaemonQuitGuardDetail is the package's DaemonQuitGuardDetail in the language of msgs.
+func (msgs Messages) DaemonQuitGuardDetail() string { return msgs.text(textDaemonQuitGuardDetail) }
+
+// DaemonKeepAwake says "Keep computer awake"
+// in the language the app shows under cx.
+func DaemonKeepAwake(cx *core.Scope) string { return For(cx).DaemonKeepAwake() }
+
+// DaemonKeepAwake is the package's DaemonKeepAwake in the language of msgs.
+func (msgs Messages) DaemonKeepAwake() string { return msgs.text(textDaemonKeepAwake) }
+
+// DaemonKeepAwakeOff says "Off"
+// in the language the app shows under cx.
+func DaemonKeepAwakeOff(cx *core.Scope) string { return For(cx).DaemonKeepAwakeOff() }
+
+// DaemonKeepAwakeOff is the package's DaemonKeepAwakeOff in the language of msgs.
+func (msgs Messages) DaemonKeepAwakeOff() string { return msgs.text(textDaemonKeepAwakeOff) }
+
+// DaemonKeepAwakeOn says "On"
+// in the language the app shows under cx.
+func DaemonKeepAwakeOn(cx *core.Scope) string { return For(cx).DaemonKeepAwakeOn() }
+
+// DaemonKeepAwakeOn is the package's DaemonKeepAwakeOn in the language of msgs.
+func (msgs Messages) DaemonKeepAwakeOn() string { return msgs.text(textDaemonKeepAwakeOn) }
+
+// DaemonKeepAwakeAgent says "While agents run"
+// in the language the app shows under cx.
+func DaemonKeepAwakeAgent(cx *core.Scope) string { return For(cx).DaemonKeepAwakeAgent() }
+
+// DaemonKeepAwakeAgent is the package's DaemonKeepAwakeAgent in the language of msgs.
+func (msgs Messages) DaemonKeepAwakeAgent() string { return msgs.text(textDaemonKeepAwakeAgent) }
+
+// DaemonKeepAwakeActive says "Keeping the computer awake"
+// in the language the app shows under cx.
+func DaemonKeepAwakeActive(cx *core.Scope) string { return For(cx).DaemonKeepAwakeActive() }
+
+// DaemonKeepAwakeActive is the package's DaemonKeepAwakeActive in the language of msgs.
+func (msgs Messages) DaemonKeepAwakeActive() string { return msgs.text(textDaemonKeepAwakeActive) }
+
+// DaemonKeepAwakeFailed says "Could not keep awake: {reason}"
+// in the language the app shows under cx.
+func DaemonKeepAwakeFailed(cx *core.Scope, reason string) string {
+	return For(cx).DaemonKeepAwakeFailed(reason)
+}
+
+// DaemonKeepAwakeFailed is the package's DaemonKeepAwakeFailed in the language of msgs.
+func (msgs Messages) DaemonKeepAwakeFailed(reason string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonKeepAwakeFailed(reason))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonKeepAwakeFailed; f != nil {
+			return f(reason)
+		}
+		switch lang {
+		case "", "en":
+			return "Could not keep awake: " + msgs.arg(reason)
+		case "ja":
+			return "スリープを防止できません: " + reason
+		case "zh-Hans":
+			return "无法保持唤醒：" + reason
+		}
+	}
+}
+
+// QuitGuardAgentsRunning says "{count, plural, one {# agent running} other {# agents running}}"
+// in the language the app shows under cx.
+func QuitGuardAgentsRunning(cx *core.Scope, count int) string {
+	return For(cx).QuitGuardAgentsRunning(count)
+}
+
+// QuitGuardAgentsRunning is the package's QuitGuardAgentsRunning in the language of msgs.
+func (msgs Messages) QuitGuardAgentsRunning(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.QuitGuardAgentsRunning(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].QuitGuardAgentsRunning; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" agent running")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" agents running")
+			}
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(count)) + " 個のエージェントが実行中"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个智能体正在运行"
+		}
+	}
+}
+
+// QuitGuardPressAgain says "Press {key} again to quit"
+// in the language the app shows under cx.
+func QuitGuardPressAgain(cx *core.Scope, key string) string { return For(cx).QuitGuardPressAgain(key) }
+
+// QuitGuardPressAgain is the package's QuitGuardPressAgain in the language of msgs.
+func (msgs Messages) QuitGuardPressAgain(key string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.QuitGuardPressAgain(key))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].QuitGuardPressAgain; f != nil {
+			return f(key)
+		}
+		switch lang {
+		case "", "en":
+			return "Press " + msgs.arg(key) + " again to quit"
+		case "ja":
+			return "もう一度 " + key + " を押すと終了します"
+		case "zh-Hans":
+			return "再按一次 " + key + " 退出"
+		}
+	}
+}
+
+// QuitGuardKeepDaemon says "Keep daemon running and quit"
+// in the language the app shows under cx.
+func QuitGuardKeepDaemon(cx *core.Scope) string { return For(cx).QuitGuardKeepDaemon() }
+
+// QuitGuardKeepDaemon is the package's QuitGuardKeepDaemon in the language of msgs.
+func (msgs Messages) QuitGuardKeepDaemon() string { return msgs.text(textQuitGuardKeepDaemon) }
 
 // DaemonLogs says "Logs"
 // in the language the app shows under cx.

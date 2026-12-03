@@ -701,6 +701,7 @@ func hostFooter(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{Direction: core.Row, Gap: 2},
 				Children: []core.Node{
+					keepAwakeIndicator(cx, app),
 					ui.IconButton{
 						TestID:    "btn-pair-device",
 						Icon:      lucide.QrCode,
