@@ -1216,6 +1216,40 @@ wsEnvValPlaceholder:
   message: 値
 wsEnvSyncDisk:
   message: .env ファイルに同期
+secretsTitle:
+  message: シークレット
+secretsSubtitle:
+  message: 環境変数としてエージェント、ターミナル、スクリプトに渡され、タイムライン、通知、ツール結果では [REDACTED:NAME] と表示されます。保存した値は読み出せません。
+secretsModelNote:
+  message: マスクは Kaji 内で行われます。エージェントが出力した値はプロバイダーが先に受け取るため、モデルには見えます。
+secretsEmpty:
+  message: シークレットはありません
+secretsAdd:
+  message: シークレットを追加
+secretsReplace:
+  message: 置き換え
+secretsNamePlaceholder:
+  message: SECRET_NAME
+secretsValuePlaceholder:
+  message: 値
+secretsShowValue:
+  message: 入力中に値を表示
+secretsNameHint:
+  message: 英大文字、数字、アンダースコアのみ
+secretsTooShort:
+  message: "{count} 文字以上"
+secretsShortWarning:
+  message: 短い値は、通常の単語を含め、現れるすべての場所でマスクされます。
+secretsSaved:
+  message: "シークレット {name} を保存しました"
+secretsScopeDaemon:
+  message: すべてのワークスペース
+secretsScopeProject:
+  message: プロジェクト
+secretsScopeWorkspace:
+  message: ワークスペース
+secretsRedacted:
+  message: "シークレット {name}（マスク済み）"
 terminalSplit:
   message: ターミナル分割
 terminalUnsplit:

@@ -109,6 +109,9 @@ var Parameters = map[string][]string{
 	"CleanupRunFreed":                {"size"},
 	"CleanupReviewBranches":          {"count"},
 	"CleanupDeleteBranches":          {"count"},
+	"SecretsTooShort":                {"count"},
+	"SecretsSaved":                   {"name"},
+	"SecretsRedacted":                {"name"},
 	"AccessInviteExpires":            {"time_"},
 	"AccessMCPDays":                  {"days"},
 	"AccessMCPExpires":               {"date"},
@@ -304,6 +307,9 @@ type Translation struct {
 	CleanupRunFreed                func(size string) string
 	CleanupReviewBranches          func(count int) string
 	CleanupDeleteBranches          func(count int) string
+	SecretsTooShort                func(count string) string
+	SecretsSaved                   func(name string) string
+	SecretsRedacted                func(name string) string
 	AccessInviteExpires            func(time_ string) string
 	AccessMCPDays                  func(days string) string
 	AccessMCPExpires               func(date string) string
@@ -976,6 +982,20 @@ const (
 	textWsEnvKeyPlaceholder
 	textWsEnvValPlaceholder
 	textWsEnvSyncDisk
+	textSecretsTitle
+	textSecretsSubtitle
+	textSecretsModelNote
+	textSecretsEmpty
+	textSecretsAdd
+	textSecretsReplace
+	textSecretsNamePlaceholder
+	textSecretsValuePlaceholder
+	textSecretsShowValue
+	textSecretsNameHint
+	textSecretsShortWarning
+	textSecretsScopeDaemon
+	textSecretsScopeProject
+	textSecretsScopeWorkspace
 	textTerminalSplit
 	textTerminalUnsplit
 	textGitIssuesTitle
@@ -2292,6 +2312,20 @@ var keyOfText = [numTexts]string{
 	"wsEnvKeyPlaceholder",
 	"wsEnvValPlaceholder",
 	"wsEnvSyncDisk",
+	"secretsTitle",
+	"secretsSubtitle",
+	"secretsModelNote",
+	"secretsEmpty",
+	"secretsAdd",
+	"secretsReplace",
+	"secretsNamePlaceholder",
+	"secretsValuePlaceholder",
+	"secretsShowValue",
+	"secretsNameHint",
+	"secretsShortWarning",
+	"secretsScopeDaemon",
+	"secretsScopeProject",
+	"secretsScopeWorkspace",
 	"terminalSplit",
 	"terminalUnsplit",
 	"gitIssuesTitle",
@@ -3606,6 +3640,20 @@ var textsEn = i18n.NewTexts(""+
 	"KEY_NAME"+
 	"value"+
 	"Sync .env file"+
+	"Secrets"+
+	"Injected into agents, terminals and scripts as environment variables and masked as [REDACTED:NAME] in timelines, notifications and tool results. A saved value can't be read back."+
+	"Masking happens in Kaji. A model still sees a value its agent prints, because the provider receives the output first."+
+	"No secrets"+
+	"Add secret"+
+	"Replace"+
+	"SECRET_NAME"+
+	"Value"+
+	"Show value while typing"+
+	"Upper-case letters, digits and underscores"+
+	"Short values are masked wherever they appear, including normal words."+
+	"All workspaces"+
+	"Project"+
+	"Workspace"+
 	"Split Terminal"+
 	"Single View"+
 	"Issues"+
@@ -4917,6 +4965,20 @@ var textsEn = i18n.NewTexts(""+
 		8,
 		5,
 		14,
+		7,
+		178,
+		117,
+		10,
+		10,
+		7,
+		11,
+		5,
+		23,
+		42,
+		69,
+		14,
+		7,
+		9,
 		14,
 		11,
 		6,
@@ -6231,6 +6293,20 @@ var textsJa = i18n.NewTexts(""+
 	"KEY_NAME"+
 	"値"+
 	".env ファイルに同期"+
+	"シークレット"+
+	"環境変数としてエージェント、ターミナル、スクリプトに渡され、タイムライン、通知、ツール結果では [REDACTED:NAME] と表示されます。保存した値は読み出せません。"+
+	"マスクは Kaji 内で行われます。エージェントが出力した値はプロバイダーが先に受け取るため、モデルには見えます。"+
+	"シークレットはありません"+
+	"シークレットを追加"+
+	"置き換え"+
+	"SECRET_NAME"+
+	"値"+
+	"入力中に値を表示"+
+	"英大文字、数字、アンダースコアのみ"+
+	"短い値は、通常の単語を含め、現れるすべての場所でマスクされます。"+
+	"すべてのワークスペース"+
+	"プロジェクト"+
+	"ワークスペース"+
 	"ターミナル分割"+
 	"単一表示"+
 	"Issue"+
@@ -7542,6 +7618,20 @@ var textsJa = i18n.NewTexts(""+
 		8,
 		3,
 		26,
+		18,
+		224,
+		159,
+		36,
+		27,
+		12,
+		11,
+		3,
+		24,
+		51,
+		96,
+		33,
+		18,
+		21,
 		21,
 		12,
 		5,
@@ -8856,6 +8946,20 @@ var textsZhHans = i18n.NewTexts(""+
 	"变量名"+
 	"变量值"+
 	"同步写入 .env 文件"+
+	"密钥"+
+	"以环境变量注入智能体、终端和脚本，并在时间线、通知和工具结果中显示为 [REDACTED:NAME]。保存后无法再读取值。"+
+	"遮盖发生在 Kaji 内。智能体打印出的值仍会被模型看到，因为提供方会先收到输出。"+
+	"暂无密钥"+
+	"添加密钥"+
+	"替换"+
+	"SECRET_NAME"+
+	"值"+
+	"输入时显示值"+
+	"仅限大写字母、数字和下划线"+
+	"过短的值会在任何出现之处被遮盖，包括普通单词。"+
+	"所有工作区"+
+	"项目"+
+	"工作区"+
 	"分屏终端"+
 	"单窗视图"+
 	"Issues"+
@@ -10167,6 +10271,20 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		9,
 		24,
+		6,
+		151,
+		111,
+		12,
+		12,
+		6,
+		11,
+		3,
+		18,
+		39,
+		69,
+		15,
+		6,
+		9,
 		12,
 		12,
 		6,
@@ -11185,6 +11303,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.CleanupDeleteBranches != nil {
 		s.CleanupDeleteBranches = t.CleanupDeleteBranches
+	}
+	if t.SecretsTooShort != nil {
+		s.SecretsTooShort = t.SecretsTooShort
+	}
+	if t.SecretsSaved != nil {
+		s.SecretsSaved = t.SecretsSaved
+	}
+	if t.SecretsRedacted != nil {
+		s.SecretsRedacted = t.SecretsRedacted
 	}
 	if t.AccessInviteExpires != nil {
 		s.AccessInviteExpires = t.AccessInviteExpires
@@ -17443,6 +17570,176 @@ func WsEnvSyncDisk(cx *core.Scope) string { return For(cx).WsEnvSyncDisk() }
 
 // WsEnvSyncDisk is the package's WsEnvSyncDisk in the language of msgs.
 func (msgs Messages) WsEnvSyncDisk() string { return msgs.text(textWsEnvSyncDisk) }
+
+// SecretsTitle says "Secrets"
+// in the language the app shows under cx.
+func SecretsTitle(cx *core.Scope) string { return For(cx).SecretsTitle() }
+
+// SecretsTitle is the package's SecretsTitle in the language of msgs.
+func (msgs Messages) SecretsTitle() string { return msgs.text(textSecretsTitle) }
+
+// SecretsSubtitle says "Injected into agents, terminals and scripts as environment variables and masked as [REDACTED:NAME] in timelines, notifications and tool results. A saved value can't be read back."
+// in the language the app shows under cx.
+func SecretsSubtitle(cx *core.Scope) string { return For(cx).SecretsSubtitle() }
+
+// SecretsSubtitle is the package's SecretsSubtitle in the language of msgs.
+func (msgs Messages) SecretsSubtitle() string { return msgs.text(textSecretsSubtitle) }
+
+// SecretsModelNote says "Masking happens in Kaji. A model still sees a value its agent prints, because the provider receives the output first."
+// in the language the app shows under cx.
+func SecretsModelNote(cx *core.Scope) string { return For(cx).SecretsModelNote() }
+
+// SecretsModelNote is the package's SecretsModelNote in the language of msgs.
+func (msgs Messages) SecretsModelNote() string { return msgs.text(textSecretsModelNote) }
+
+// SecretsEmpty says "No secrets"
+// in the language the app shows under cx.
+func SecretsEmpty(cx *core.Scope) string { return For(cx).SecretsEmpty() }
+
+// SecretsEmpty is the package's SecretsEmpty in the language of msgs.
+func (msgs Messages) SecretsEmpty() string { return msgs.text(textSecretsEmpty) }
+
+// SecretsAdd says "Add secret"
+// in the language the app shows under cx.
+func SecretsAdd(cx *core.Scope) string { return For(cx).SecretsAdd() }
+
+// SecretsAdd is the package's SecretsAdd in the language of msgs.
+func (msgs Messages) SecretsAdd() string { return msgs.text(textSecretsAdd) }
+
+// SecretsReplace says "Replace"
+// in the language the app shows under cx.
+func SecretsReplace(cx *core.Scope) string { return For(cx).SecretsReplace() }
+
+// SecretsReplace is the package's SecretsReplace in the language of msgs.
+func (msgs Messages) SecretsReplace() string { return msgs.text(textSecretsReplace) }
+
+// SecretsNamePlaceholder says "SECRET_NAME"
+// in the language the app shows under cx.
+func SecretsNamePlaceholder(cx *core.Scope) string { return For(cx).SecretsNamePlaceholder() }
+
+// SecretsNamePlaceholder is the package's SecretsNamePlaceholder in the language of msgs.
+func (msgs Messages) SecretsNamePlaceholder() string { return msgs.text(textSecretsNamePlaceholder) }
+
+// SecretsValuePlaceholder says "Value"
+// in the language the app shows under cx.
+func SecretsValuePlaceholder(cx *core.Scope) string { return For(cx).SecretsValuePlaceholder() }
+
+// SecretsValuePlaceholder is the package's SecretsValuePlaceholder in the language of msgs.
+func (msgs Messages) SecretsValuePlaceholder() string { return msgs.text(textSecretsValuePlaceholder) }
+
+// SecretsShowValue says "Show value while typing"
+// in the language the app shows under cx.
+func SecretsShowValue(cx *core.Scope) string { return For(cx).SecretsShowValue() }
+
+// SecretsShowValue is the package's SecretsShowValue in the language of msgs.
+func (msgs Messages) SecretsShowValue() string { return msgs.text(textSecretsShowValue) }
+
+// SecretsNameHint says "Upper-case letters, digits and underscores"
+// in the language the app shows under cx.
+func SecretsNameHint(cx *core.Scope) string { return For(cx).SecretsNameHint() }
+
+// SecretsNameHint is the package's SecretsNameHint in the language of msgs.
+func (msgs Messages) SecretsNameHint() string { return msgs.text(textSecretsNameHint) }
+
+// SecretsTooShort says "At least {count} characters"
+// in the language the app shows under cx.
+func SecretsTooShort(cx *core.Scope, count string) string { return For(cx).SecretsTooShort(count) }
+
+// SecretsTooShort is the package's SecretsTooShort in the language of msgs.
+func (msgs Messages) SecretsTooShort(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SecretsTooShort(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SecretsTooShort; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			return "At least " + msgs.arg(count) + " characters"
+		case "ja":
+			return count + " 文字以上"
+		case "zh-Hans":
+			return "至少 " + count + " 个字符"
+		}
+	}
+}
+
+// SecretsShortWarning says "Short values are masked wherever they appear, including normal words."
+// in the language the app shows under cx.
+func SecretsShortWarning(cx *core.Scope) string { return For(cx).SecretsShortWarning() }
+
+// SecretsShortWarning is the package's SecretsShortWarning in the language of msgs.
+func (msgs Messages) SecretsShortWarning() string { return msgs.text(textSecretsShortWarning) }
+
+// SecretsSaved says "Saved secret {name}"
+// in the language the app shows under cx.
+func SecretsSaved(cx *core.Scope, name string) string { return For(cx).SecretsSaved(name) }
+
+// SecretsSaved is the package's SecretsSaved in the language of msgs.
+func (msgs Messages) SecretsSaved(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SecretsSaved(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SecretsSaved; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Saved secret " + msgs.arg(name)
+		case "ja":
+			return "シークレット " + name + " を保存しました"
+		case "zh-Hans":
+			return "已保存密钥 " + name
+		}
+	}
+}
+
+// SecretsScopeDaemon says "All workspaces"
+// in the language the app shows under cx.
+func SecretsScopeDaemon(cx *core.Scope) string { return For(cx).SecretsScopeDaemon() }
+
+// SecretsScopeDaemon is the package's SecretsScopeDaemon in the language of msgs.
+func (msgs Messages) SecretsScopeDaemon() string { return msgs.text(textSecretsScopeDaemon) }
+
+// SecretsScopeProject says "Project"
+// in the language the app shows under cx.
+func SecretsScopeProject(cx *core.Scope) string { return For(cx).SecretsScopeProject() }
+
+// SecretsScopeProject is the package's SecretsScopeProject in the language of msgs.
+func (msgs Messages) SecretsScopeProject() string { return msgs.text(textSecretsScopeProject) }
+
+// SecretsScopeWorkspace says "Workspace"
+// in the language the app shows under cx.
+func SecretsScopeWorkspace(cx *core.Scope) string { return For(cx).SecretsScopeWorkspace() }
+
+// SecretsScopeWorkspace is the package's SecretsScopeWorkspace in the language of msgs.
+func (msgs Messages) SecretsScopeWorkspace() string { return msgs.text(textSecretsScopeWorkspace) }
+
+// SecretsRedacted says "Secret {name}, redacted"
+// in the language the app shows under cx.
+func SecretsRedacted(cx *core.Scope, name string) string { return For(cx).SecretsRedacted(name) }
+
+// SecretsRedacted is the package's SecretsRedacted in the language of msgs.
+func (msgs Messages) SecretsRedacted(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SecretsRedacted(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SecretsRedacted; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Secret " + msgs.arg(name) + ", redacted"
+		case "ja":
+			return "シークレット " + name + "（マスク済み）"
+		case "zh-Hans":
+			return "密钥 " + name + "，已遮盖"
+		}
+	}
+}
 
 // TerminalSplit says "Split Terminal"
 // in the language the app shows under cx.

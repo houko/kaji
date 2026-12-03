@@ -1216,6 +1216,40 @@ wsEnvValPlaceholder:
   message: 变量值
 wsEnvSyncDisk:
   message: 同步写入 .env 文件
+secretsTitle:
+  message: 密钥
+secretsSubtitle:
+  message: 以环境变量注入智能体、终端和脚本，并在时间线、通知和工具结果中显示为 [REDACTED:NAME]。保存后无法再读取值。
+secretsModelNote:
+  message: 遮盖发生在 Kaji 内。智能体打印出的值仍会被模型看到，因为提供方会先收到输出。
+secretsEmpty:
+  message: 暂无密钥
+secretsAdd:
+  message: 添加密钥
+secretsReplace:
+  message: 替换
+secretsNamePlaceholder:
+  message: SECRET_NAME
+secretsValuePlaceholder:
+  message: 值
+secretsShowValue:
+  message: 输入时显示值
+secretsNameHint:
+  message: 仅限大写字母、数字和下划线
+secretsTooShort:
+  message: "至少 {count} 个字符"
+secretsShortWarning:
+  message: 过短的值会在任何出现之处被遮盖，包括普通单词。
+secretsSaved:
+  message: "已保存密钥 {name}"
+secretsScopeDaemon:
+  message: 所有工作区
+secretsScopeProject:
+  message: 项目
+secretsScopeWorkspace:
+  message: 工作区
+secretsRedacted:
+  message: "密钥 {name}，已遮盖"
 terminalSplit:
   message: 分屏终端
 terminalUnsplit:

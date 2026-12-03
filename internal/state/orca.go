@@ -135,6 +135,7 @@ func (s *AppState) RefreshWorkspaceEnv(workspaceID string) {
 				}
 				s.WorkspaceEnv.Set(resp.Env)
 				s.WorkspaceEnvPath.Set(resp.DotEnvPath)
+				s.WorkspaceSecrets.Set(resp.Secrets)
 			}
 		})
 	}()
@@ -164,6 +165,7 @@ func (s *AppState) SaveWorkspaceEnv(workspaceID string, env map[string]string, s
 			}
 			s.WorkspaceEnv.Set(resp.Env)
 			s.WorkspaceEnvPath.Set(resp.DotEnvPath)
+			s.WorkspaceSecrets.Set(resp.Secrets)
 			s.NotifyInfo("Saved workspace environment")
 		})
 	}()

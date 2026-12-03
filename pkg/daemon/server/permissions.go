@@ -26,6 +26,9 @@ var (
 	reqReadOrHub                             = permissionRequirement{protocol.PermWorkspaceRead, protocol.PermHubExecute}
 	reqWriteOrHub                            = permissionRequirement{protocol.PermWorkspaceWrite, protocol.PermHubExecute}
 	reqDaemonReadOrHub                       = permissionRequirement{protocol.PermDaemonRead, protocol.PermHubExecute}
+	// Secret operations admit either scope's permission here; handleSecretsRPC then requires the request's own scope's (daemon.* for daemon secrets, workspace.* for project and workspace secrets).
+	reqSecretRead   = permissionRequirement{protocol.PermWorkspaceRead, protocol.PermDaemonRead}
+	reqSecretManage = permissionRequirement{protocol.PermWorkspaceManage, protocol.PermDaemonManage}
 )
 
 var inboundPermissions = map[string]permissionRequirement{
@@ -271,6 +274,9 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgWorkspaceStatusSetReq:       reqWorkspaceWrite,
 	protocol.MsgWorkspaceEnvGetReq:          reqWorkspaceRead,
 	protocol.MsgWorkspaceEnvSetReq:          reqWorkspaceWrite,
+	protocol.MsgSecretListReq:               reqSecretRead,
+	protocol.MsgSecretSetReq:                reqSecretManage,
+	protocol.MsgSecretDeleteReq:             reqSecretManage,
 	protocol.MsgWorkspaceSetupRunReq:        reqWorkspaceManage,
 	protocol.MsgWorkspaceSetupStatusReq:     reqWorkspaceRead,
 	protocol.MsgWorkspaceRecoveryInspectReq: reqWorkspaceRead,

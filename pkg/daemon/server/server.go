@@ -34,6 +34,7 @@ import (
 	"github.com/yldm/kaji/pkg/daemon/resources"
 	"github.com/yldm/kaji/pkg/daemon/schedule"
 	"github.com/yldm/kaji/pkg/daemon/scripts"
+	"github.com/yldm/kaji/pkg/daemon/secrets"
 	"github.com/yldm/kaji/pkg/daemon/skills"
 	"github.com/yldm/kaji/pkg/daemon/speech"
 	"github.com/yldm/kaji/pkg/daemon/store"
@@ -91,6 +92,9 @@ type Daemon struct {
 	watcher   *workspaceWatcher
 	resources *resources.Monitor
 	conn      *connectedHostsState // connected clients, relay connector, host links/routes, network tunnel
+
+	// secrets keeps the write-only secrets injected into workspace processes and masked in their output (see handlers_secrets.go).
+	secrets *secrets.Service
 
 	// awake holds the host sleep assertion per DaemonConfig.KeepAwake.
 	awake      *power.Holder
@@ -219,6 +223,7 @@ func Start(opts Options) (*Daemon, error) {
 		usage:            usage.NewService(st),
 		tunnels:          tunnels.NewManager(),
 		hub:              hub.NewManager(st),
+		secrets:          secrets.NewService(st, cfgMgr.HomeDir()),
 		speech:           speech.NewService(func() protocol.SpeechConfig { return cfgMgr.Config().Speech }).WithHomeDir(cfgMgr.HomeDir()),
 		browserWaiters:   make(map[string]chan protocol.BrowserCommandResult),
 		browserTools:     browsertools.NewBroker(browsertools.DefaultTimeout),
@@ -251,6 +256,7 @@ func Start(opts Options) (*Daemon, error) {
 		return nil, err
 	}
 	d.agents = am
+	am.SetSecretSource(agentSecrets{d: d})
 	am.SetHandoffTokenBudget(func() int { return d.cfgMgr.Config().EffectiveHandoffTokenBudget() })
 	am.SetTurnStallMinutes(func() int { return cfgMgr.Config().TurnStallMinutes })
 	d.initPluginRuntime()
@@ -275,6 +281,7 @@ func Start(opts Options) (*Daemon, error) {
 		d.broadcastSessionEvent(protocol.MsgScriptUpdateEvent, st)
 		d.onScriptStatusForTunnels(st)
 	})
+	d.scripts.SetOutputRedactor(func(workspaceID, text string) string { return d.secretRedactor(workspaceID).Redact(text) })
 	sched, err := schedule.NewRunner(st, am, func(sc protocol.Schedule) {
 		d.broadcastSessionEvent(protocol.MsgScheduleUpdateEvent, sc)
 	})
@@ -1640,7 +1647,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			for k, v := range profile.Env {
 				merged[k] = v
 			}
-			profile.Env = merged
+			profile.Env = d.withWorkspaceSecrets(req.WorkspaceID, merged)
 		}
 		profile, err := d.applyTerminalCreateHook(ctx, req, profile)
 		if err != nil {
@@ -1685,6 +1692,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req protocol.TerminalCaptureRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		res, err := d.terminals.CaptureLines(req)
+		res = d.redactTerminalCapture(req.TerminalID, res)
 		d.sendSessionReply(client, protocol.MsgTerminalCaptureResp, sm.RequestID, res, err)
 
 	// --- Scripts ---

@@ -204,6 +204,9 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateOrchestration(); err != nil {
 		return err
 	}
+	if err := s.migrateSecrets(); err != nil {
+		return err
+	}
 	return s.migrateAgentMoves()
 }
 
@@ -288,7 +291,10 @@ func (s *Store) ListProjects() ([]protocol.Project, error) {
 func (s *Store) DeleteProject(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM projects WHERE id = ?`, id)
+	if _, err := s.db.Exec(`DELETE FROM projects WHERE id = ?`, id); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`DELETE FROM secrets WHERE scope = 'project' AND scope_id = ?`, id)
 	return err
 }
 
@@ -365,7 +371,10 @@ func (s *Store) DeleteWorkspace(id string) error {
 	if _, err := s.db.Exec(`DELETE FROM workspaces WHERE id = ?`, id); err != nil {
 		return err
 	}
-	_, err := s.db.Exec(`DELETE FROM review_notes WHERE workspace_id = ?`, id)
+	if _, err := s.db.Exec(`DELETE FROM review_notes WHERE workspace_id = ?`, id); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`DELETE FROM secrets WHERE scope = 'workspace' AND scope_id = ?`, id)
 	return err
 }
 
