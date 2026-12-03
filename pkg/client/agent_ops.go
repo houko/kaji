@@ -20,6 +20,20 @@ func (c *Client) SetAgentUsageLimit(ctx context.Context, req protocol.AgentUsage
 	return out.Agent, err
 }
 
+// CompactAgent compacts an agent's provider context, after its running turn when it is busy; Unsupported reports a provider that cannot compact natively. Handoff starts a fresh session seeded with the chat history instead.
+func (c *Client) CompactAgent(ctx context.Context, req protocol.AgentCompactRequest) (protocol.AgentCompactResponse, error) {
+	var out protocol.AgentCompactResponse
+	err := c.Call(ctx, protocol.MsgAgentCompactReq, req, &out)
+	return out, err
+}
+
+// SetAgentAutoCompact sets an agent's auto-compact override, or follows the daemon default again with a nil setting.
+func (c *Client) SetAgentAutoCompact(ctx context.Context, req protocol.AgentAutoCompactSetRequest) (protocol.AgentSnapshot, error) {
+	var out protocol.AgentAutoCompactSetResponse
+	err := c.Call(ctx, protocol.MsgAgentAutoCompactSetReq, req, &out)
+	return out.Agent, err
+}
+
 // CreateSideChat starts a side chat beside an agent, sending its first question when one is given.
 func (c *Client) CreateSideChat(ctx context.Context, req protocol.SideChatCreateRequest) (protocol.AgentSnapshot, error) {
 	var out protocol.SideChatCreateResponse

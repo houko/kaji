@@ -136,6 +136,14 @@ agentFork:
   message: 分叉
 agentArchive:
   message: 归档
+titleRegenerate:
+  message: "重新生成标题"
+titleRegenerateConfirmTitle:
+  message: "替换“{title}”？"
+titleRegenerateConfirmDescription:
+  message: "这个标题是你设置的。Kaji 会根据第一条提示重新生成标题，不会保留你的标题。"
+titleRegenerateConfirm:
+  message: "替换标题"
 agentMoveAction:
   message: "在其他主机上继续…"
 agentMoveTitle:
@@ -260,6 +268,36 @@ agentTurnStalled:
   message: "{minutes} 分钟没有进展，已停止本轮"
 agentTurnStalledTools:
   message: "仍在运行：{tools}"
+turnLimitTimeNotice:
+  message: "单轮时长上限：还剩 {left} 分钟（共 {limit} 分钟）"
+turnLimitCostNotice:
+  message: "单轮费用上限：还剩 {left}（共 {limit}）"
+turnLimitTimeStopped:
+  message: "已达到单轮时长上限（{minutes} 分钟），本轮已停止"
+turnLimitCostStopped:
+  message: "已达到单轮费用上限（{amount}），本轮已停止"
+turnLimitCostCap:
+  message: "已达到费用上限：{amount}"
+turnLimitBudgetTurns:
+  message: "{count, plural, other {预算已用完：# 轮}}"
+turnLimitBudgetTokens:
+  message: "预算已用完：{tokens} tokens"
+turnLimitBudgetCost:
+  message: "预算已用完：{amount}"
+turnLimitHeldDetail:
+  message: 新消息会留在队列中，直到上限被调高。
+turnLimitRaise:
+  message: 调高上限
+turnLimitContinueOnce:
+  message: 继续一次
+turnLimitNewLimit:
+  message: 新上限
+turnLimitUnitMinutes:
+  message: 分钟
+turnLimitUnitTurns:
+  message: 轮
+turnLimitUnitTokens:
+  message: tokens
 agentReasoning:
   message: 思考过程
 agentToolOutput:
@@ -312,6 +350,14 @@ autoReviewBlocked:
   message: "自动审查已拦截 {tool}"
 autoReviewUnavailableNotice:
   message: "自动审查不可用，需要审查的操作将请你确认。可在设置中选择审查模型，或切换到完全访问以免被打断（风险更高）。"
+pluginPermissionAllowed:
+  message: "插件 {plugin} 已批准 {tool}"
+pluginPermissionBlocked:
+  message: "插件 {plugin} 已拦截 {tool}"
+promptCanceledByPlugin:
+  message: "已被 {plugin} 取消：{reason}"
+promptCanceledByPluginNoReason:
+  message: "已被 {plugin} 取消"
 modeDescriptionDefault:
   message: "运行有风险的工具前询问"
 modeDescriptionPlan:
@@ -542,6 +588,8 @@ settingsProviderUnavailable:
   message: 未安装
 settingsProviderCustom:
   message: 添加自定义 ACP 提供商
+settingsProviderCustomInvalid:
+  message: "命令无效：{error}"
 settingsPluginInstall:
   message: 安装插件
 settingsPluginEmpty:
@@ -992,6 +1040,46 @@ contextEstCost:
   message: 预估费用
 contextCompactNow:
   message: 立即压缩上下文
+compactionRunning:
+  message: 正在压缩上下文…
+compactionDone:
+  message: 已压缩
+compactionAuto:
+  message: 已自动压缩
+compactionOverflow:
+  message: 上下文窗口已满，已压缩
+compactionTokens:
+  message: "{before} → {after} tokens"
+compactionTokensLeft:
+  message: "剩余 {after} tokens"
+compactionFailed:
+  message: 压缩失败
+compactionCanceled:
+  message: 已取消压缩
+compactionHandoff:
+  message: 已用对话记录开始新会话
+compactUnsupportedTitle:
+  message: 此提供方不支持原生压缩
+compactUnsupportedMessage:
+  message: 改为开始一个新会话，并用这段对话的记录作为开头？当前对话保持不变。
+compactStartFresh:
+  message: 用交接开始新会话
+contextAutoCompactAt:
+  message: "达到 {percent}% 时自动压缩"
+contextAutoCompactOff:
+  message: 自动压缩已关闭
+contextCompactions:
+  message: "{count, plural, other {已压缩 # 次}}"
+autoCompactMenu:
+  message: 自动压缩
+autoCompactDefaultAt:
+  message: "默认（{percent}%）"
+autoCompactDefaultOff:
+  message: 默认（关闭）
+autoCompactOff:
+  message: 关闭
+autoCompactAt:
+  message: "达到 {percent}% 时"
 diagnosticsTitle:
   message: 系统诊断信息
 diagnosticsCopy:
@@ -1176,6 +1264,62 @@ boardInReview:
   message: 待评审
 boardDone:
   message: 已完成
+boardAddCard:
+  message: 添加卡片
+boardCardTitle:
+  message: 标题
+boardCardPrompt:
+  message: 提示词
+boardCardAttach:
+  message: 附加文件
+boardCardStart:
+  message: 开始
+boardCardOpenChat:
+  message: 打开对话
+boardCardSendBack:
+  message: 退回
+boardCardSendBackPlaceholder:
+  message: 需要修改什么？
+boardCardAccept:
+  message: 通过
+boardCardEdit:
+  message: 编辑
+boardCardMore:
+  message: 更多操作
+boardCardNeedsYou:
+  message: 需要你处理
+boardCardRunning:
+  message: 运行中
+boardCardIdle:
+  message: 空闲
+boardCardStarting:
+  message: 启动中
+boardCardMoveLeft:
+  message: 左移
+boardCardMoveRight:
+  message: 右移
+boardProject:
+  message: 项目
+boardSelect:
+  message: 看板
+boardNew:
+  message: 新建看板
+boardAutoRun:
+  message: 自动运行
+boardConcurrency:
+  message: 同时进行的卡片数
+boardSettings:
+  message: 看板设置
+boardName:
+  message: 名称
+boardProvider:
+  message: 提供方
+boardModel:
+  message: 模型
+boardBaseBranch:
+  message: 基准分支
+boardArchiveOnAccept:
+  message: 卡片通过时归档其工作区
 sidebarActiveFirst:
   message: 活跃优先排序
 sidebarHideAutomation:
@@ -1230,6 +1374,40 @@ wsEnvValPlaceholder:
   message: 变量值
 wsEnvSyncDisk:
   message: 同步写入 .env 文件
+secretsTitle:
+  message: 密钥
+secretsSubtitle:
+  message: 以环境变量注入智能体、终端和脚本，并在时间线、通知和工具结果中显示为 [REDACTED:NAME]。保存后无法再读取值。
+secretsModelNote:
+  message: 遮盖发生在 Kaji 内。智能体打印出的值仍会被模型看到，因为提供方会先收到输出。
+secretsEmpty:
+  message: 暂无密钥
+secretsAdd:
+  message: 添加密钥
+secretsReplace:
+  message: 替换
+secretsNamePlaceholder:
+  message: SECRET_NAME
+secretsValuePlaceholder:
+  message: 值
+secretsShowValue:
+  message: 输入时显示值
+secretsNameHint:
+  message: 仅限大写字母、数字和下划线
+secretsTooShort:
+  message: "至少 {count} 个字符"
+secretsShortWarning:
+  message: 过短的值会在任何出现之处被遮盖，包括普通单词。
+secretsSaved:
+  message: "已保存密钥 {name}"
+secretsScopeDaemon:
+  message: 所有工作区
+secretsScopeProject:
+  message: 项目
+secretsScopeWorkspace:
+  message: 工作区
+secretsRedacted:
+  message: "密钥 {name}，已遮盖"
 terminalSplit:
   message: 分屏终端
 terminalUnsplit:
@@ -1670,6 +1848,22 @@ sideChatNeedsAgent:
   message: "先打开一个智能体，再开始旁聊"
 sideChatAwaitingInput:
   message: "旁聊正在等待你的回答"
+agentSplitOpen:
+  message: "在分屏中打开"
+agentSplitToggle:
+  message: "切换智能体分屏"
+agentSplitSwap:
+  message: "交换"
+agentSplitOpenMain:
+  message: "在主视图中打开"
+agentSplitUngroup:
+  message: "取消分屏"
+agentSplitEmpty:
+  message: "还没有消息。"
+agentSplitPlaceholder:
+  message: "给这个智能体发消息"
+agentSplitNoOther:
+  message: "没有可以并排打开的其他智能体"
 setupTitle:
   message: Worktree 初始化
 setupStatusRunning:
@@ -1830,6 +2024,20 @@ diffSharedWorktree:
   message: 共享工作树：本轮期间其他代理也在此运行，其改动也包含在内
 diffHideTests:
   message: 隐藏测试
+diffFileOrder:
+  message: 文件顺序
+diffOrderTree:
+  message: "顺序：目录树"
+diffOrderImportance:
+  message: "顺序：重要性"
+diffApplyFileOrder:
+  message: 应用更新后的文件顺序
+diffGeneratedFiles:
+  message: "{count, plural, other {# 个生成文件}}"
+diffGeneratedDeferred:
+  message: 较大的生成文件改动未加载
+diffLoadDiff:
+  message: 加载差异
 diffOnlyTests:
   message: 只有测试文件有改动
 diffChangedFiles:
@@ -1922,6 +2130,10 @@ composerAttachForge:
   message: 附加 Issue 或 Pull Request
 composerForgeEmpty:
   message: 没有打开的 Issue 或 Pull Request
+composerBoards:
+  message: 在此对话中运行看板卡片
+composerBoardsEmpty:
+  message: 待办中没有卡片
 composerForgeLoading:
   message: 正在加载 Issue 和 Pull Request…
 metadataGenerate:
@@ -1976,6 +2188,38 @@ autoReviewModelInherit:
   message: "自动"
 autoReviewSaveError:
   message: "无法更新自动审查设置"
+settingsLimitsTitle:
+  message: 上限
+settingsLimitsFooter:
+  message: 等待你回复或电脑休眠的时间不计入。费用上限只对会报告费用的提供方生效；Claude 在一轮结束时才报告费用，所以单轮费用上限对它只提醒、不中止。其他提供方受时长、轮数和 token 限制。可用 kaji agent limits 为单个代理单独设置。
+settingsLimitsTurnTime:
+  message: 单轮时长上限
+settingsLimitsTurnTimeDetail:
+  message: 超过后停止本轮
+settingsLimitsTurnCost:
+  message: 单轮费用上限
+settingsLimitsCostDetail:
+  message: 超过后停止本轮
+settingsLimitsAgentCost:
+  message: 每个代理的费用上限
+settingsLimitsAgentCostDetail:
+  message: 达到后暂停该代理的下一轮，直到你调高上限
+settingsLimitsChildTurns:
+  message: 子代理轮数预算
+settingsLimitsChildDetail:
+  message: 用于其他代理创建且未指定预算的代理，用到 80% 时会提醒它
+settingsLimitsChildTokens:
+  message: 子代理 token 预算
+settingsLimitsChildCost:
+  message: 子代理费用预算
+settingsLimitsOff:
+  message: 关闭
+settingsLimitsMinutes:
+  message: "{minutes, plural, other {# 分钟}}"
+settingsLimitsTurns:
+  message: "{count, plural, other {# 轮}}"
+settingsLimitsTokens:
+  message: "{tokens} tokens"
 fileChangedOnDisk:
   message: 磁盘上的文件已更改
 fileDeletedOnDisk:
@@ -2446,6 +2690,16 @@ pluginsLogs:
   message: "最近输出"
 pluginsLogsEmpty:
   message: "暂无输出"
+pluginsHooks:
+  message: "钩子"
+pluginsHookPriority:
+  message: "优先级 {priority}"
+pluginsHookTurnBefore:
+  message: "可在智能体收到前改写或取消每条提示。"
+pluginsHookPermissionBefore:
+  message: "可在自动审查或你看到之前批准或拒绝工具请求。完全访问模式下的智能体不会请求权限。"
+pluginsHookTurnAfter:
+  message: "可让空闲的智能体继续工作，最多连续 3 轮。"
 pluginsCheckUpdates:
   message: "检查更新"
 pluginsApplyUpdate:
@@ -2478,6 +2732,16 @@ settingsUsageLimitAutoResume:
   message: 用量上限重置后自动继续
 settingsUsageLimitAutoResumeDetail:
   message: Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续
+settingsAutoCompact:
+  message: 自动压缩上下文
+settingsAutoCompactDetail:
+  message: 回合结束后若代理的上下文窗口用量达到阈值，先用提供方原生的 /compact 压缩，再继续工作
+settingsAutoCompactThreshold:
+  message: 自动压缩阈值
+settingsAutoCompactInstructions:
+  message: 自动压缩说明
+settingsAutoCompactInstructionsPlaceholder:
+  message: 摘要必须保留的内容
 voiceMute:
   message: 静音
 voiceUnmute:

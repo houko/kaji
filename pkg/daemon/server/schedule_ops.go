@@ -62,3 +62,8 @@ func (o scheduleWorkspaceOps) ArchiveWorkspace(_ context.Context, workspaceID st
 func (o scheduleWorkspaceOps) ProcessEnv(workspaceID, cwd string) map[string]string {
 	return o.d.workspaceProcessEnv(workspaceID, cwd)
 }
+
+// RedactOutput masks the workspace's secrets in a pre-run gate's output.
+func (o scheduleWorkspaceOps) RedactOutput(workspaceID, text string) string {
+	return o.d.secretRedactor(workspaceID).Redact(text)
+}

@@ -24,6 +24,8 @@ const (
 	AutoReviewSourceModel AutoReviewSource = "model"
 	// AutoReviewSourceUnavailable is a reviewer that could not run (no model, quota, timeout, invalid reply), which always resolves to ask.
 	AutoReviewSourceUnavailable AutoReviewSource = "unavailable"
+	// AutoReviewSourcePlugin is a plugin's tool.permission.before answer; PluginID names the plugin and its reason is the plugin's free text.
+	AutoReviewSourcePlugin AutoReviewSource = "plugin"
 )
 
 // Reason codes of the consent boundaries the classifier always hands to the user; an AutoReview from AutoReviewSourcePolicy carries one of them as its Reason so clients can localize it.
@@ -33,7 +35,7 @@ const (
 	AutoReviewCodePrivilege      = "privilege_escalation"
 )
 
-// AutoReview records one auto mode decision: on a TimelineAutoReview row, and on the permission request an ask decision turns into.
+// AutoReview records one auto mode or plugin decision: on a TimelineAutoReview row, and on the permission request an auto mode ask decision turns into.
 type AutoReview struct {
 	Decision AutoReviewDecision `json:"decision"`
 	Source   AutoReviewSource   `json:"source"`
@@ -43,6 +45,8 @@ type AutoReview struct {
 	Reason string `json:"reason,omitempty"`
 	// Notice marks the once-per-session row that tells the user the reviewer is unavailable and requests need their confirmation.
 	Notice bool `json:"notice,omitempty"`
+	// PluginID is the plugin that decided a request from AutoReviewSourcePlugin.
+	PluginID string `json:"pluginId,omitempty"`
 }
 
 // AutoReviewConfig selects the models that review tool requests in auto mode. An empty Providers list uses the metadata generation selection: its Manual list when set, otherwise the built-in small-model defaults followed by the agent's own model.

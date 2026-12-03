@@ -60,6 +60,8 @@ type TurnResult struct {
 	Persistence *protocol.AgentPersistenceHandle
 	Usage       *protocol.AgentUsage
 	LastText    string
+	// Compaction carries the context window tokens before and after that a provider reported for a compaction; only Compact sets it.
+	Compaction *protocol.CompactionDetail
 }
 
 // Provider adapts an external or built-in coding agent harness.
@@ -233,12 +235,17 @@ func NewRegistry(cfg protocol.DaemonConfig) *Registry {
 			continue
 		}
 		conf := cfg.Providers[custom.ID]
+		// The settings screen keeps `~` unexpanded because this daemon may run on another host than the app; resolve it against this host's home, as a shell would.
+		args := make([]string, len(custom.Args))
+		for i, a := range custom.Args {
+			args[i] = expandHome(a)
+		}
 		r.Register(r.newProfile(custom.ID, "acp", NewACPProvider(ACPProviderSpec{
 			ID:          custom.ID,
 			Label:       custom.Label,
 			Description: "Custom ACP provider (" + custom.Command + ")",
-			Command:     custom.Command,
-			Args:        custom.Args,
+			Command:     expandHome(custom.Command),
+			Args:        args,
 			Env:         custom.Env,
 			Source:      "custom",
 		}, conf), conf))

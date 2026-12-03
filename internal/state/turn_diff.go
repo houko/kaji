@@ -73,7 +73,7 @@ func ReconcileTurnSelection(selected string, turns []TurnDiff) string {
 // DiffFileFingerprint identifies a changed file's current content: git's blob id of its new text when the diff carries it, else a hash of its patch and counts. Marking a file viewed remembers it, so a later change reopens the file.
 func DiffFileFingerprint(f protocol.CheckoutDiffFile) string {
 	h := sha1.New()
-	if f.NewContent != "" || (f.Patch == "" && f.Status != "deleted" && !f.Binary && !f.TooLarge) {
+	if f.NewContent != "" || (f.Patch == "" && f.Status != "deleted" && !f.Binary && !f.TooLarge && !f.Deferred) {
 		h.Write([]byte("blob " + strconv.Itoa(len(f.NewContent)) + "\x00"))
 		h.Write([]byte(f.NewContent))
 	} else {
@@ -97,7 +97,7 @@ type DiffViewedMark struct {
 	At          int64  `json:"at"`
 }
 
-// DiffReviewState holds the diff pane's review state: the turn it is scoped to, files collapsed per workspace and scope, files marked viewed per workspace, and the Hide tests toggle.
+// DiffReviewState holds the diff pane's review state: the turn it is scoped to, files collapsed per workspace and scope, files marked viewed per workspace, the Hide tests toggle, and the file order with its importance rankings.
 type DiffReviewState struct {
 	app *AppState
 	// TurnID is the turn a DiffModeTurn diff shows, "" for the latest.
@@ -108,9 +108,14 @@ type DiffReviewState struct {
 	HideTests *core.Persisted[bool]
 	// Turns are the selected agent's turns with checkpoints, newest first.
 	Turns *core.Memo[[]TurnDiff]
+	// Order is how the pane stacks the files: DiffOrderTree or DiffOrderImportance.
+	Order *core.Persisted[string]
 
 	collapsed *core.Persisted[map[string]DiffCollapsedScope]
 	viewed    *core.Persisted[map[string]DiffViewedMark]
+	// ranked is the latest importance ranking per RankScope, and applied the one the pane shows there.
+	ranked  *core.Persisted[map[string]DiffRankedOrder]
+	applied *core.Persisted[map[string]DiffRankedOrder]
 }
 
 func newDiffReviewState(cx *core.Scope, s *AppState) *DiffReviewState {
@@ -121,6 +126,9 @@ func newDiffReviewState(cx *core.Scope, s *AppState) *DiffReviewState {
 		HideTests: core.NewPersisted(cx, "kaji.diffHideTests", false, core.PersistOptions{}),
 		collapsed: core.NewPersisted(cx, "kaji.diffCollapsed", map[string]DiffCollapsedScope{}, core.PersistOptions{}),
 		viewed:    core.NewPersisted(cx, "kaji.diffViewed", map[string]DiffViewedMark{}, core.PersistOptions{}),
+		Order:     core.NewPersisted(cx, "kaji.diffFileOrder", DiffOrderTree, core.PersistOptions{}),
+		ranked:    core.NewPersisted(cx, "kaji.diffRankedOrder", map[string]DiffRankedOrder{}, core.PersistOptions{}),
+		applied:   core.NewPersisted(cx, "kaji.diffAppliedOrder", map[string]DiffRankedOrder{}, core.PersistOptions{}),
 	}
 	d.Turns = core.NewMemoFunc(cx, func() []TurnDiff {
 		agentID := s.SelectedAgentID.Get()
@@ -267,7 +275,12 @@ func (d *DiffReviewState) SetViewed(wsID string, f protocol.CheckoutDiffFile, vi
 
 // pruneOldest drops the oldest entries beyond diffReviewMaxEntries.
 func pruneOldest[V any](m map[string]V, at func(V) int64) map[string]V {
-	if len(m) <= diffReviewMaxEntries {
+	return pruneOldestTo(m, diffReviewMaxEntries, at)
+}
+
+// pruneOldestTo drops the oldest entries beyond maxEntries.
+func pruneOldestTo[V any](m map[string]V, maxEntries int, at func(V) int64) map[string]V {
+	if len(m) <= maxEntries {
 		return m
 	}
 	keys := make([]string, 0, len(m))
@@ -275,7 +288,7 @@ func pruneOldest[V any](m map[string]V, at func(V) int64) map[string]V {
 		keys = append(keys, k)
 	}
 	sort.Slice(keys, func(i, j int) bool { return at(m[keys[i]]) < at(m[keys[j]]) })
-	for _, k := range keys[:len(m)-diffReviewMaxEntries] {
+	for _, k := range keys[:len(m)-maxEntries] {
 		delete(m, k)
 	}
 	return m

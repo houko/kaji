@@ -33,6 +33,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		archiveConfirmDialog(cx, r.App),
 		resourceEndDialog(cx, r.App),
 		agentMoveDialog(cx, r.App),
+		titleRegenerateDialog(cx, r.App),
 		replaceDraftDialog(cx, r.App),
 		chatSearchDialog(cx, r.App),
 		contentSearchDialog(cx, r.App),

@@ -208,38 +208,43 @@ func (m *Manager) stallPaused(la *liveAgent, agentID string) bool {
 	return waiting || backgroundWorkKeepsBusy(m.bg.list(agentID))
 }
 
-// abortStalledTurn stops a stalled turn: it aborts it like the user would, and if the provider has not returned after the grace period it closes the provider session so the next send starts fresh, then settles the turn itself.
+// abortStalledTurn stops a stalled turn with its stall error.
 func (m *Manager) abortStalledTurn(la *liveAgent, w *turnWatchdog, grace time.Duration) {
 	stallErr := &turnStalledError{minutes: w.minutes, tools: m.inFlightToolNames(w.agentID, w.turnID)}
+	m.stopTurn(la, w.agentID, w.turnID, w.settled, func() { m.settleTurnWatch(w.agentID, w.turnID) }, grace, stallErr)
+}
+
+// stopTurn ends a turn a watchdog gave up on, so it settles with cause however the provider returns: it aborts the turn like the user would, and if the provider has not returned after the grace period it closes the provider session so the next send starts fresh, then settles the turn itself. settled closes when the turn finishes; settle releases the watchdog when the turn is already gone.
+func (m *Manager) stopTurn(la *liveAgent, agentID, turnID string, settled <-chan struct{}, settle func(), grace time.Duration, cause error) {
 	la.mu.Lock()
-	if la.deleted || la.snap.ActiveTurnID != w.turnID {
+	if la.deleted || la.snap.ActiveTurnID != turnID {
 		la.mu.Unlock()
 		// The turn settled already, or its agent was deleted while the provider hangs; either way the watchdog is done.
-		m.settleTurnWatch(w.agentID, w.turnID)
+		settle()
 		return
 	}
-	la.stalledTurnID = w.turnID
-	la.stallErr = stallErr
+	la.stalledTurnID = turnID
+	la.stallErr = cause
 	providerID := la.snap.Provider
 	la.mu.Unlock()
 
-	_ = m.Abort(w.agentID)
+	_ = m.Abort(agentID)
 	timer := time.NewTimer(grace)
 	defer timer.Stop()
 	select {
-	case <-w.settled:
+	case <-settled:
 		return
 	case <-timer.C:
 	}
 	la.mu.Lock()
-	gone := la.deleted || la.snap.ActiveTurnID != w.turnID
+	gone := la.deleted || la.snap.ActiveTurnID != turnID
 	la.mu.Unlock()
 	if gone {
-		m.settleTurnWatch(w.agentID, w.turnID)
+		settle()
 		return
 	}
-	m.releaseProviderSession(w.agentID, providerID)
-	m.finishTurn(la, w.turnID, nil, stallErr)
+	m.releaseProviderSession(agentID, providerID)
+	m.finishTurn(la, turnID, nil, cause)
 }
 
 // inFlightToolRows returns the tool rows of the turn that never finished, newest first.
@@ -307,12 +312,17 @@ func turnErrAfterStall(la *liveAgent, turnID string, err error) error {
 	return err
 }
 
-// turnErrorItem is the timeline row of a failed turn; a stalled turn carries its code and details for localized rendering.
+// turnErrorItem is the timeline row of a failed turn; a turn the stall watchdog or a turn limit stopped carries its code and details for localized rendering.
 func turnErrorItem(turnID string, turnErr error) protocol.TimelineItem {
 	item := protocol.TimelineItem{Type: protocol.TimelineError, TurnID: turnID, Text: turnErr.Error()}
-	if stalled, ok := turnErr.(*turnStalledError); ok {
+	switch e := turnErr.(type) {
+	case *turnStalledError:
 		item.ErrorCode = protocol.ErrorCodeTurnStalled
-		item.Stall = &protocol.TurnStall{Minutes: stalled.minutes, InFlightTools: stalled.tools}
+		item.Stall = &protocol.TurnStall{Minutes: e.minutes, InFlightTools: e.tools}
+	case *turnLimitError:
+		lim := e.limit
+		item.ErrorCode = protocol.ErrorCodeTurnLimit
+		item.Limit = &lim
 	}
 	return item
 }

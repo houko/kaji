@@ -55,6 +55,7 @@ func (o *OpenCodeProvider) Capabilities() protocol.AgentCapabilityFlags {
 		SupportsToolInvocations:    true,
 		SupportsRewindConversation: true,
 		SupportsRewindBoth:         true,
+		SupportsCompaction:         true,
 	}
 }
 

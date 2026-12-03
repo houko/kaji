@@ -73,7 +73,12 @@ func (h *fakeHooks) BeforeOpen(ctx context.Context, snap protocol.AgentSnapshot,
 		McpServers:         map[string]protocol.McpServerConfig{"plugin-demo": {Type: "http", URL: "http://127.0.0.1:1/mcp/plugin-tools/x"}},
 	}, nil
 }
-func (h *fakeHooks) TurnStarted(snap protocol.AgentSnapshot, turnID string) {}
+func (h *fakeHooks) BeforeTurn(ctx context.Context, snap protocol.AgentSnapshot, turnID string, prompt TurnPrompt) TurnPromptResult {
+	return TurnPromptResult{Text: prompt.Text}
+}
+func (h *fakeHooks) BeforePermission(ctx context.Context, snap protocol.AgentSnapshot, req protocol.AgentPermissionRequest, action PermissionAction) (PermissionVerdict, bool) {
+	return PermissionVerdict{}, false
+}
 func (h *fakeHooks) TurnFinished(snap protocol.AgentSnapshot, turnID string, outcome map[string]any) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

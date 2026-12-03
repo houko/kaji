@@ -35,6 +35,7 @@ type createAgentInput struct {
 	NotifyOnFinish   *bool             `json:"notifyOnFinish,omitempty" jsonschema:"From an agent: get a message when the new agent finishes, errors, needs permission or is closed (default true)"`
 	Labels           map[string]string `json:"labels,omitempty" jsonschema:"Optional string labels"`
 	ServerID         string            `json:"server_id,omitempty" jsonschema:"Optional connected host serverId (from list_hosts); remote creation needs workspaceId and provider"`
+	Budget           *budgetInput      `json:"budget,omitempty" jsonschema:"From an agent: what the subagent may spend (turns, tokens, costUsd); it is told when it runs low and stops when it runs out. Omitted: the daemon's default child budget"`
 }
 
 type sendPromptInput struct {
@@ -144,6 +145,7 @@ type agentSummary struct {
 	PendingPermissions []protocol.AgentPermissionRequest `json:"pendingPermissions,omitempty"`
 	UsageLimit         *protocol.AgentUsageLimit         `json:"usageLimit,omitempty"`
 	Goal               *protocol.AgentGoal               `json:"goal,omitempty"`
+	Limits             *protocol.AgentLimits             `json:"limits,omitempty"`
 	// AwaitingQuestionID is the ask_parent question the agent waits on.
 	AwaitingQuestionID string    `json:"awaitingQuestionId,omitempty"`
 	UpdatedAt          time.Time `json:"updatedAt"`
@@ -166,6 +168,7 @@ func summarize(a protocol.AgentSnapshot) agentSummary {
 		PendingPermissions: a.PendingPermissions,
 		UsageLimit:         a.UsageLimit,
 		Goal:               a.Goal,
+		Limits:             a.Limits,
 		UpdatedAt:          a.UpdatedAt,
 	}
 }
@@ -283,6 +286,7 @@ func (s *Server) registerAgentTools(c *catalog) {
 				Labels:         in.Labels,
 			},
 			Prompt: prompt,
+			Budget: in.Budget.budget(),
 		}
 		if !s.remote.isLocal(in.ServerID) {
 			// The caller agent lives on this daemon, so the remote agent is created without parent notifications.

@@ -1,0 +1,68 @@
+//go:build !js
+
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/spf13/cobra"
+	"github.com/yldm/kaji/pkg/client"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// newAgentCompactCmd compacts an agent's provider context natively, or starts it fresh with a chat-history handoff.
+func newAgentCompactCmd() *cobra.Command {
+	var instructions string
+	var handoff bool
+	cmd := &cobra.Command{
+		Use:   "compact <agent-id>",
+		Short: "Compact an agent's context with its provider's native /compact, after its running turn if it is busy",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if handoff && instructions != "" {
+				return errors.New("--instructions applies to a native compaction, not to --handoff")
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), cliTimeout)
+			defer cancel()
+			cl, err := dialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			a, err := resolveAgent(ctx, cl, args[0])
+			if err != nil {
+				return err
+			}
+			resp, err := cl.CompactAgent(ctx, protocol.AgentCompactRequest{AgentID: a.ID, Instructions: instructions, Handoff: handoff})
+			if err != nil {
+				return err
+			}
+			if resp.Unsupported {
+				return fmt.Errorf("%s: this provider cannot compact natively; run again with --handoff to start a fresh session with the chat history", a.ID)
+			}
+			status := "compacting"
+			switch {
+			case handoff:
+				status = "handoff"
+			case len(resp.Agent.QueuedMessages) > 0 && resp.Agent.QueuedMessages[0].Source != nil && resp.Agent.QueuedMessages[0].Source.Kind == protocol.AgentMessageKindCompaction:
+				status = "queued"
+			}
+			printOutput(map[string]any{"agentId": a.ID, "status": status}, func() {
+				switch status {
+				case "handoff":
+					fmt.Printf("%s starts a fresh session with its chat history on the next message\n", a.ID)
+				case "queued":
+					fmt.Printf("%s compacts its context once the running turn ends\n", a.ID)
+				default:
+					fmt.Printf("Compacting %s\n", a.ID)
+				}
+			})
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&instructions, "instructions", "", "What the summary must keep (Claude Code, Pi and OMP use it)")
+	cmd.Flags().BoolVar(&handoff, "handoff", false, "Start a fresh session seeded with the chat history, for providers that cannot compact natively")
+	return cmd
+}

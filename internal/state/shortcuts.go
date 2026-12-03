@@ -64,6 +64,7 @@ var ShortcutActions = []ShortcutAction{
 
 	{"agent.new", "mod+o", ShortcutGroupAgent},
 	{"agent.interrupt", "escape", ShortcutGroupAgent},
+	{"agent.split.toggle", "mod+shift+\\", ShortcutGroupAgent},
 
 	{"composer.stash", "mod+shift+s", ShortcutGroupComposer},
 	{"composer.send.background", "mod+shift+enter", ShortcutGroupComposer},

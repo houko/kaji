@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -107,7 +108,15 @@ func (m *Manager) PromoteQueuedMessageNow(agentID, messageID string) (protocol.A
 	if !ok {
 		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", agentID)
 	}
+	limitCfg := m.limitConfig()
 	la.mu.Lock()
+	if la.cancelTurn == nil {
+		if la.limitHoldLocked(limitCfg) != nil {
+			// The message keeps its place in the queue; it runs once the limit is raised or continued past.
+			la.mu.Unlock()
+			return protocol.AgentSnapshot{}, errors.New("the agent reached its cost cap or budget; raise the limit or continue once to send queued messages")
+		}
+	}
 	var target *protocol.QueuedMessage
 	next := make([]protocol.QueuedMessage, 0, len(la.snap.QueuedMessages))
 	for _, q := range la.snap.QueuedMessages {
@@ -139,12 +148,12 @@ func (m *Manager) PromoteQueuedMessageNow(agentID, messageID string) (protocol.A
 	la.snap = saved
 	la.mu.Unlock()
 	m.broadcastUpdate(saved)
-	return m.deliverMessage(protocol.SendAgentMessageRequest{
+	return m.deliverPrompt(protocol.SendAgentMessageRequest{
 		AgentID:          agentID,
 		Text:             target.Text,
 		Attachments:      target.Attachments,
 		TurnStallMinutes: target.TurnStallMinutes,
-	}, target.ClientMessageID, target.Source)
+	}, target.ClientMessageID, target.Source, true)
 }
 
 // CaptureRunningForRestart tags active running agents so they can be resumed on next daemon startup.

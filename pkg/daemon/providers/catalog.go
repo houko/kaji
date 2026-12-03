@@ -3,7 +3,6 @@
 package providers
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,9 +12,9 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
+	"github.com/yldm/kaji/pkg/daemon/stdiorpc"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -57,17 +56,12 @@ func reportSessionInfo(sink EventSink, info SessionInfo) {
 // probeEnv keeps catalog probes from opening a browser for an auth flow; Gemini CLI honors NO_BROWSER.
 var probeEnv = map[string]string{"NO_BROWSER": "true"}
 
-// stdioRPC is a minimal JSON-RPC 2.0 client over a child process's stdin/stdout, used by short-lived catalog probes.
+// stdioRPC is a JSON-RPC 2.0 client over a child process's stdin/stdout, used by short-lived catalog probes.
 type stdioRPC struct {
-	cmd      *exec.Cmd
-	stdin    io.WriteCloser
-	writeMu  sync.Mutex
-	nextID   atomic.Int64
-	mu       sync.Mutex
-	pending  map[string]chan rpcEnvelope
-	onNotify func(method string, params json.RawMessage)
-	done     chan struct{}
-	stderr   strings.Builder
+	cmd    *exec.Cmd
+	conn   *stdiorpc.Conn
+	mu     sync.Mutex
+	stderr strings.Builder
 }
 
 func startStdioRPC(ctx context.Context, bin string, args []string, dir string, env []string, onNotify func(string, json.RawMessage)) (*stdioRPC, error) {
@@ -79,7 +73,7 @@ func startStdioRPC(ctx context.Context, bin string, args []string, dir string, e
 		killProcessGroup(cmd)
 		return nil
 	}
-	c := &stdioRPC{cmd: cmd, pending: make(map[string]chan rpcEnvelope), onNotify: onNotify, done: make(chan struct{})}
+	c := &stdioRPC{cmd: cmd}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -92,8 +86,16 @@ func startStdioRPC(ctx context.Context, bin string, args []string, dir string, e
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	c.stdin = stdin
-	go c.read(stdout)
+	c.conn = stdiorpc.New(stdin, stdout, stdiorpc.Options{Handle: func(r *stdiorpc.Request) {
+		if !r.Notif {
+			// Probes never serve client requests (permissions, fs, terminals).
+			_ = r.Reply(nil, stdiorpc.MethodNotFound("method not supported during catalog probe: "+r.Method))
+			return
+		}
+		if onNotify != nil {
+			onNotify(r.Method, r.Params)
+		}
+	}})
 	return c, nil
 }
 
@@ -111,100 +113,18 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (c *stdioRPC) read(stdout io.Reader) {
-	defer close(c.done)
-	defer func() {
-		c.mu.Lock()
-		for k, ch := range c.pending {
-			close(ch)
-			delete(c.pending, k)
-		}
-		c.mu.Unlock()
-	}()
-	sc := bufio.NewScanner(stdout)
-	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
-			continue
-		}
-		var msg rpcEnvelope
-		if json.Unmarshal([]byte(line), &msg) != nil {
-			continue
-		}
-		if msg.Method == "" && len(msg.ID) > 0 {
-			key := strings.Trim(string(msg.ID), `"`)
-			c.mu.Lock()
-			ch := c.pending[key]
-			c.mu.Unlock()
-			if ch != nil {
-				ch <- msg
-			}
-			continue
-		}
-		if msg.Method != "" && len(msg.ID) > 0 && string(msg.ID) != "null" {
-			// Probes never serve client requests (permissions, fs, terminals).
-			_ = c.send(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "error": map[string]any{"code": -32601, "message": "method not supported during catalog probe: " + msg.Method}})
-			continue
-		}
-		if msg.Method != "" && c.onNotify != nil {
-			c.onNotify(msg.Method, msg.Params)
-		}
-	}
-}
-
-func (c *stdioRPC) send(v any) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
-	_, err = c.stdin.Write(append(b, '\n'))
-	return err
-}
-
 // Call sends a request and waits for its response.
 func (c *stdioRPC) Call(ctx context.Context, method string, params any) (json.RawMessage, error) {
-	id := c.nextID.Add(1)
-	key := fmt.Sprintf("%d", id)
-	ch := make(chan rpcEnvelope, 1)
-	c.mu.Lock()
-	c.pending[key] = ch
-	c.mu.Unlock()
-	defer func() {
-		c.mu.Lock()
-		delete(c.pending, key)
-		c.mu.Unlock()
-	}()
-	payload := map[string]any{"jsonrpc": "2.0", "id": id, "method": method}
-	if params != nil {
-		payload["params"] = params
+	raw, err := c.conn.Call(ctx, method, params)
+	if errors.Is(err, io.EOF) {
+		return nil, c.exitError(method)
 	}
-	if err := c.send(payload); err != nil {
-		return nil, err
-	}
-	select {
-	case resp, ok := <-ch:
-		if !ok {
-			return nil, c.exitError(method)
-		}
-		if resp.Error != nil {
-			return nil, fmt.Errorf("%s: %s", method, resp.Error.Message)
-		}
-		return resp.Result, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
+	return raw, err
 }
 
 // Notify sends a notification without waiting.
 func (c *stdioRPC) Notify(method string, params any) {
-	payload := map[string]any{"jsonrpc": "2.0", "method": method}
-	if params != nil {
-		payload["params"] = params
-	}
-	_ = c.send(payload)
+	_ = c.conn.Notify(method, params)
 }
 
 func (c *stdioRPC) exitError(method string) error {
@@ -220,9 +140,9 @@ func (c *stdioRPC) exitError(method string) error {
 
 // Close ends the process: stdin is closed first so well-behaved servers exit, then the process is killed.
 func (c *stdioRPC) Close() {
-	_ = c.stdin.Close()
+	_ = c.conn.Close()
 	select {
-	case <-c.done:
+	case <-c.conn.Drained():
 	case <-time.After(500 * time.Millisecond):
 	}
 	killProcessGroup(c.cmd)
