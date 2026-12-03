@@ -114,14 +114,14 @@ func resolveCurrentWorkspace(ctx context.Context, cl *client.Client, explicit st
 	if err != nil {
 		return protocol.Workspace{}, err
 	}
-	if ws, ok := workspaceForDir(list, wd); ok {
+	if ws, ok := deepestWorkspaceFor(list, wd); ok {
 		return ws, nil
 	}
 	return protocol.Workspace{}, errors.New("no workspace holds the current directory; pass --workspace")
 }
 
-// workspaceForDir picks the workspace whose directory is dir or its deepest ancestor.
-func workspaceForDir(list []protocol.Workspace, dir string) (protocol.Workspace, bool) {
+// deepestWorkspaceFor picks the workspace whose directory is dir or its deepest ancestor.
+func deepestWorkspaceFor(list []protocol.Workspace, dir string) (protocol.Workspace, bool) {
 	var best protocol.Workspace
 	found := false
 	for _, w := range list {

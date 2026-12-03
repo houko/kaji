@@ -124,9 +124,9 @@ func (sh *ShellUIState) SidebarSections() []SidebarSection {
 		}
 		return out
 	}
-	all := SidebarSection{Kind: "all", Key: "all", Workspaces: append(pinned, regular...)}
-	sh.nestSection(&all)
-	return []SidebarSection{all}
+	flat := SidebarSection{Kind: "all", Key: "all", Workspaces: append(pinned, regular...)}
+	sh.nestSection(&flat)
+	return []SidebarSection{flat}
 }
 
 // nestSection orders the section's rows as a tree under their parent workspaces, leaving out the rows of collapsed parents.

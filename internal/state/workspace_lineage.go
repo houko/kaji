@@ -82,7 +82,7 @@ func NestWorkspaces(list []protocol.Workspace, collapsed func(parentID string) b
 	var roots []protocol.Workspace
 	for _, w := range list {
 		if _, ok := byID[w.ParentWorkspaceID]; ok && w.ParentWorkspaceID != w.ID {
-			kids[p] = append(kids[p], w)
+			kids[w.ParentWorkspaceID] = append(kids[w.ParentWorkspaceID], w)
 			continue
 		}
 		roots = append(roots, w)
