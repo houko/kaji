@@ -167,20 +167,23 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 			Open:         expanded.Get,
 			Title:        title,
 			OnOpenChange: func(open bool, _ base.Reason) { expanded.Set(open) },
+			// The dialog takes most of the window; it keeps its inset from the edges.
+			StyleFunc: func() core.Style {
+				if win := cx.Env().Window(); win.Width > 0 {
+					return core.Style{Width: core.Pt(min(win.Width-120, 1200))}
+				}
+				return core.Style{Width: core.Pt(960)}
+			},
 			Children: []core.Node{
 				core.Show{
 					When: func() bool { return ready() && cx.Env().HasWebView() },
 					Then: func(cx *core.Scope) core.Node {
 						return visualWebView(cx, "visual-expanded-webview-"+item.VisualID, page.Get, func() core.Style {
-							win := cx.Env().Window()
-							w, h := core.Points(960), core.Points(640)
-							if win.Width > 0 {
-								w = min(max(win.Width-160, 280), 1200)
-							}
-							if win.Height > 0 {
+							h := core.Points(640)
+							if win := cx.Env().Window(); win.Height > 0 {
 								h = max(win.Height-220, 200)
 							}
-							return core.Style{Width: core.Pt(w), Height: core.Pt(h), MaxWidth: core.Pct(100), CornerRadius: 6}
+							return core.Style{Width: core.Pct(100), Height: core.Pt(h), CornerRadius: 6}
 						}, openLink)
 					},
 				},
