@@ -172,6 +172,7 @@ func (s *AppState) AddSSHHost(name, target string, sshPort, daemonPort int, pass
 // afterHostConnected runs once the active host is connected: it observes connected clients, loads the host's keep-awake status and refreshes the background sessions of the other saved hosts.
 func (s *AppState) afterHostConnected(cl *client.Client) {
 	s.refreshKeepAwake(cl)
+	s.refreshScheduleRuntime(cl)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -201,6 +202,8 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		s.RefreshTunnelsAndHub()
 	case protocol.MsgKeepAwakeChanged:
 		s.handleKeepAwakeChanged(sm.Data)
+	case protocol.MsgScheduleRuntimeSnapshot:
+		s.handleScheduleRuntime(sm.Data)
 	case protocol.MsgAgentPRRefsEvent:
 		var update protocol.AgentPRRefsUpdate
 		if json.Unmarshal(sm.Data, &update) == nil {

@@ -98,6 +98,14 @@ func runStatusLabel(r protocol.ScheduleRun) string {
 	return r.Status
 }
 
+// deferredLabel describes a schedule whose runs keep being deferred, e.g. "3 times since 2026-12-01 09:00 (agent-running), retry 09:15"; "" when it is not deferred.
+func deferredLabel(d *protocol.ScheduleDeferral) string {
+	if d == nil {
+		return ""
+	}
+	return fmt.Sprintf("%d times since %s (%s), retry %s", d.Count, formatOptTime(&d.Since), d.LastReason, formatOptTime(&d.RetryAt))
+}
+
 func scheduleStatus(sc protocol.Schedule) string {
 	switch {
 	case sc.Completed:
@@ -319,6 +327,7 @@ func newScheduleInspectCmd() *cobra.Command {
 						{"Pre-run", preRunLabel(sc)}, {"Silent", fmt.Sprint(sc.Silent)},
 						{"Runs", runsLabel(sc)}, {"Expires", formatOptTime(sc.ExpiresAt)},
 						{"Next run", formatOptTime(sc.NextRunAt)}, {"Last run", formatOptTime(sc.LastRunAt) + " " + sc.LastStatus},
+						{"Deferred", deferredLabel(sc.Deferred)},
 						{"Prompt", sc.Prompt},
 					}
 					for _, r := range rows {

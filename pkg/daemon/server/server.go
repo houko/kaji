@@ -276,6 +276,10 @@ func Start(opts Options) (*Daemon, error) {
 	d.schedules = sched
 	sched.SetWorkspaceOps(scheduleWorkspaceOps{d: d})
 	sched.SetNotifyAvailable(d.scheduleNotifyAvailable)
+	sched.SetLimits(func() protocol.SchedulesConfig { return cfgMgr.Config().Schedules })
+	sched.SetRuntimeListener(func(snap protocol.ScheduleRuntimeSnapshot) {
+		d.broadcastSessionEvent(protocol.MsgScheduleRuntimeSnapshot, snap)
+	})
 	d.wireKeepAwake()
 	d.cr = d.newChangeRequestRuntime(opts.ChangeRequestPollInterval)
 	d.mcp = mcp.NewServer(st, am, d.git, mcp.ExtendedDeps{
@@ -1683,6 +1687,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		runs, err := d.schedules.Logs(req.ScheduleID, req.Limit)
 		d.sendSessionReply(client, protocol.MsgScheduleLogsResp, sm.RequestID, runs, err)
 
+	case protocol.MsgScheduleRuntimeReq:
+		d.sendSessionReply(client, protocol.MsgScheduleRuntimeResp, sm.RequestID, d.schedules.Runtime(), nil)
+
 	// --- Plugins ---
 	case protocol.MsgPluginListReq:
 		list, err := d.plugins.List()
@@ -1759,6 +1766,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.plugins.SetGlobalEnabled(saved.PluginsEnabled)
 			d.awake.SetMode(saved.KeepAwakeMode())
 			d.resources.SetEnabled(saved.HostPressureWarnings)
+			go d.schedules.LimitsChanged()
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, saved, err)
 
@@ -1774,6 +1782,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.plugins.SetGlobalEnabled(cfg.PluginsEnabled)
 			d.awake.SetMode(cfg.KeepAwakeMode())
 			d.resources.SetEnabled(cfg.HostPressureWarnings)
+			go d.schedules.LimitsChanged()
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, cfg, err)
 

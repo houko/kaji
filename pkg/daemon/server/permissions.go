@@ -180,6 +180,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgScheduleDeleteReq:      reqAutomation,
 	protocol.MsgScheduleRunOnceReq:     reqAutomation,
 	protocol.MsgScheduleLogsReq:        reqAutomation,
+	protocol.MsgScheduleRuntimeReq:     reqAutomation,
 
 	// Tunnels, hub, connected hosts
 	protocol.MsgTunnelStatusReq: reqTunnelRead,
@@ -333,6 +334,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgScriptUpdateEvent:             reqWorkspaceRead,
 	protocol.MsgWorkspaceSetupProgressEvent:   reqWorkspaceRead,
 	protocol.MsgScheduleUpdateEvent:           reqAutomation,
+	protocol.MsgScheduleRuntimeSnapshot:       reqAutomation,
 	protocol.MsgWorkflowUpdateEvent:           reqAutomation,
 	protocol.MsgBrowserCommandEvent:           reqWorkspaceWrite,
 	protocol.MsgBrowserAutomationExecuteEvent: reqWorkspaceWrite,

@@ -83,3 +83,11 @@ func (s *Store) GetScheduleRun(id string) (protocol.ScheduleRun, bool, error) {
 	var r protocol.ScheduleRun
 	return r, true, json.Unmarshal([]byte(raw), &r)
 }
+
+// DeleteScheduleRun removes a run that never reached its agent, such as one deferred because its agent turned busy at dispatch.
+func (s *Store) DeleteScheduleRun(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM schedule_runs WHERE id = ?`, id)
+	return err
+}

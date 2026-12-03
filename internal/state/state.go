@@ -227,6 +227,8 @@ type AppState struct {
 	Terminals         *core.Signal[[]protocol.TerminalInfo]
 	ActiveTerminalID  *core.Signal[string]
 	ScheduleRuns      *core.Signal[[]protocol.ScheduleRun]
+	// ScheduleRuntime is the active host's live schedule run state (see schedule_runtime.go).
+	ScheduleRuntime *core.Signal[protocol.ScheduleRuntimeSnapshot]
 
 	// DiffIgnoreWhitespace hides whitespace-only changes in the diff pane (git diff -w).
 	DiffIgnoreWhitespace *core.Signal[bool]
@@ -433,6 +435,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		Terminals:            core.NewSignalFunc(cx, []protocol.TerminalInfo(nil), nil),
 		ActiveTerminalID:     core.NewSignal(cx, ""),
 		ScheduleRuns:         core.NewSignalFunc(cx, []protocol.ScheduleRun(nil), nil),
+		ScheduleRuntime:      core.NewSignalFunc(cx, protocol.ScheduleRuntimeSnapshot{}, nil),
 		Profiles:             core.NewSignalFunc(cx, []protocol.AgentProfile(nil), nil),
 		SelectedProfileID:    core.NewSignal(cx, ""),
 		Skills:               core.NewSignalFunc(cx, []protocol.AgentSkill(nil), nil),

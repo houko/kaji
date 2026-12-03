@@ -119,10 +119,11 @@ func wakesSnooze(reason string) bool {
 	return reason != protocol.AttentionFinished
 }
 
-// wakeOnUserInput ends the snooze of the workspace a client just sent a prompt into (a message, a steer, or a new agent's first prompt). It hooks the client requests rather than the agent's timeline, so the prompts a schedule round or a PR watch sends an agent do not wake the workspace: a quiet automated round stays snoozed, and only an error, a question or a permission prompt from it wakes the workspace (Cindy task inbox).
+// wakeOnUserInput ends the snooze of the workspace a client just sent a prompt into (a message, a steer, or a new agent's first prompt), and tells the schedule runner the agent is in a conversation so its heartbeats wait. It hooks the client requests rather than the agent's timeline, so the prompts a schedule round or a PR watch sends an agent do not wake the workspace: a quiet automated round stays snoozed, and only an error, a question or a permission prompt from it wakes the workspace (Cindy task inbox).
 func (d *Daemon) wakeOnUserInput(ag protocol.AgentSnapshot, err error, prompt string) {
 	if err != nil || strings.TrimSpace(prompt) == "" {
 		return
 	}
 	d.wakeWorkspace(ag.WorkspaceID)
+	d.schedules.NoteUserInput(ag.ID)
 }

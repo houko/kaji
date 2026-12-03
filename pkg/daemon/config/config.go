@@ -83,6 +83,10 @@ func DefaultConfig() protocol.DaemonConfig {
 		UsageLimitAutoResume: true,
 		KeepAwake:            protocol.KeepAwakeAgent,
 		HostPressureWarnings: true,
+		Schedules: protocol.SchedulesConfig{
+			MaxConcurrentRuns: protocol.DefaultScheduleMaxConcurrentRuns,
+			StallMinutes:      protocol.DefaultScheduleStallMinutes,
+		},
 		TerminalProfiles: []protocol.TerminalProfile{
 			{ID: "default", Name: "Default Shell", Default: true},
 		},
@@ -303,6 +307,9 @@ func (m *Manager) loadOrInitConfig() error {
 // validateConfig rejects setting values the daemon cannot run with.
 func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := protocol.ValidateTurnStallMinutes(cfg.TurnStallMinutes); err != nil {
+		return err
+	}
+	if err := cfg.Schedules.Validate(); err != nil {
 		return err
 	}
 	return protocol.ValidateKajiToolsModes(cfg)

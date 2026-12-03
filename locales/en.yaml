@@ -1723,6 +1723,10 @@ schedulesPresetWeekdays9:
   message: "Weekdays 9:00"
 schedulesPresetMondays9:
   message: "Mondays 9:00"
+schedulesPresetMonthly1:
+  message: "Monthly on the 1st 9:00"
+schedulesPresetMonthEnd:
+  message: "Last day of each month 9:00"
 schedulesPresetCustomCron:
   message: "Custom cron"
 schedulesPresetInterval:
@@ -1785,10 +1789,26 @@ schedulesRunQuiet:
   message: "Quiet"
 schedulesRunAlerted:
   message: "Alerted"
+schedulesRunInterrupted:
+  message: "Interrupted"
 schedulesRunsProgress:
   message: "{progress} runs"
 schedulesNextRunAt:
   message: "Next {time}"
+schedulesRuntimeRunning:
+  message: "{running}/{limit} running"
+schedulesRuntimeWaiting:
+  message: "{count} waiting"
+schedulesRuntimeDeferred:
+  message: "{count} deferred"
+schedulesDeferredBadge:
+  message: "Deferred ×{count}"
+schedulesDeferredAgentRunning:
+  message: "Agent busy, retry {time}"
+schedulesDeferredUserActive:
+  message: "Agent in a conversation, retry {time}"
+schedulesDeferredUsageLimit:
+  message: "Usage limit reached, retry {time}"
 scriptsHealthPending:
   message: "Starting"
 scriptsHealthHealthy:

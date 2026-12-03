@@ -99,6 +99,13 @@ var Parameters = map[string][]string{
 	"TerminalFindCount":              {"selected", "total"},
 	"SchedulesRunsProgress":          {"progress"},
 	"SchedulesNextRunAt":             {"time_"},
+	"SchedulesRuntimeRunning":        {"running", "limit"},
+	"SchedulesRuntimeWaiting":        {"count"},
+	"SchedulesRuntimeDeferred":       {"count"},
+	"SchedulesDeferredBadge":         {"count"},
+	"SchedulesDeferredAgentRunning":  {"time_"},
+	"SchedulesDeferredUserActive":    {"time_"},
+	"SchedulesDeferredUsageLimit":    {"time_"},
 	"SchedulesEveryInterval":         {"interval"},
 	"DaemonRunning":                  {"pid"},
 	"DaemonKeepAwakeFailed":          {"reason"},
@@ -228,6 +235,13 @@ type Translation struct {
 	TerminalFindCount              func(selected string, total string) string
 	SchedulesRunsProgress          func(progress string) string
 	SchedulesNextRunAt             func(time_ string) string
+	SchedulesRuntimeRunning        func(running string, limit string) string
+	SchedulesRuntimeWaiting        func(count string) string
+	SchedulesRuntimeDeferred       func(count string) string
+	SchedulesDeferredBadge         func(count string) string
+	SchedulesDeferredAgentRunning  func(time_ string) string
+	SchedulesDeferredUserActive    func(time_ string) string
+	SchedulesDeferredUsageLimit    func(time_ string) string
 	SchedulesEveryInterval         func(interval string) string
 	DaemonRunning                  func(pid string) string
 	DaemonKeepAwakeFailed          func(reason string) string
@@ -1102,6 +1116,8 @@ const (
 	textSchedulesPresetDaily9
 	textSchedulesPresetWeekdays9
 	textSchedulesPresetMondays9
+	textSchedulesPresetMonthly1
+	textSchedulesPresetMonthEnd
 	textSchedulesPresetCustomCron
 	textSchedulesPresetInterval
 	textSchedulesInterval
@@ -1133,6 +1149,7 @@ const (
 	textSchedulesRunSkipped
 	textSchedulesRunQuiet
 	textSchedulesRunAlerted
+	textSchedulesRunInterrupted
 	textScriptsHealthPending
 	textScriptsHealthHealthy
 	textScriptsHealthUnhealthy
@@ -2230,6 +2247,8 @@ var keyOfText = [numTexts]string{
 	"schedulesPresetDaily9",
 	"schedulesPresetWeekdays9",
 	"schedulesPresetMondays9",
+	"schedulesPresetMonthly1",
+	"schedulesPresetMonthEnd",
 	"schedulesPresetCustomCron",
 	"schedulesPresetInterval",
 	"schedulesInterval",
@@ -2261,6 +2280,7 @@ var keyOfText = [numTexts]string{
 	"schedulesRunSkipped",
 	"schedulesRunQuiet",
 	"schedulesRunAlerted",
+	"schedulesRunInterrupted",
 	"scriptsHealthPending",
 	"scriptsHealthHealthy",
 	"scriptsHealthUnhealthy",
@@ -3356,6 +3376,8 @@ var textsEn = i18n.NewTexts(""+
 	"Daily 9:00"+
 	"Weekdays 9:00"+
 	"Mondays 9:00"+
+	"Monthly on the 1st 9:00"+
+	"Last day of each month 9:00"+
 	"Custom cron"+
 	"Fixed interval"+
 	"Interval"+
@@ -3387,6 +3409,7 @@ var textsEn = i18n.NewTexts(""+
 	"Skipped"+
 	"Quiet"+
 	"Alerted"+
+	"Interrupted"+
 	"Starting"+
 	"Healthy"+
 	"Unreachable"+
@@ -4479,6 +4502,8 @@ var textsEn = i18n.NewTexts(""+
 		10,
 		13,
 		12,
+		23,
+		27,
 		11,
 		14,
 		8,
@@ -4510,6 +4535,7 @@ var textsEn = i18n.NewTexts(""+
 		7,
 		5,
 		7,
+		11,
 		8,
 		7,
 		11,
@@ -5605,6 +5631,8 @@ var textsJa = i18n.NewTexts(""+
 	"毎日 9:00"+
 	"平日 9:00"+
 	"毎週月曜 9:00"+
+	"毎月1日 9:00"+
+	"毎月末日 9:00"+
 	"カスタム cron"+
 	"一定間隔"+
 	"間隔"+
@@ -5636,6 +5664,7 @@ var textsJa = i18n.NewTexts(""+
 	"スキップ"+
 	"サイレント"+
 	"通知済み"+
+	"中断"+
 	"起動中"+
 	"正常"+
 	"応答なし"+
@@ -6728,6 +6757,8 @@ var textsJa = i18n.NewTexts(""+
 		11,
 		11,
 		17,
+		15,
+		17,
 		17,
 		12,
 		6,
@@ -6759,6 +6790,7 @@ var textsJa = i18n.NewTexts(""+
 		12,
 		15,
 		12,
+		6,
 		9,
 		6,
 		12,
@@ -7854,6 +7886,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"每天 9:00"+
 	"工作日 9:00"+
 	"每周一 9:00"+
+	"每月 1 日 9:00"+
+	"每月最后一天 9:00"+
 	"自定义 Cron"+
 	"固定间隔"+
 	"间隔"+
@@ -7885,6 +7919,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"已跳过"+
 	"静默"+
 	"已提醒"+
+	"已中断"+
 	"启动中"+
 	"正常"+
 	"无响应"+
@@ -8977,6 +9012,8 @@ var textsZhHans = i18n.NewTexts(""+
 		11,
 		14,
 		14,
+		17,
+		23,
 		14,
 		12,
 		6,
@@ -9007,6 +9044,7 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		9,
 		6,
+		9,
 		9,
 		9,
 		6,
@@ -9519,6 +9557,27 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SchedulesNextRunAt != nil {
 		s.SchedulesNextRunAt = t.SchedulesNextRunAt
+	}
+	if t.SchedulesRuntimeRunning != nil {
+		s.SchedulesRuntimeRunning = t.SchedulesRuntimeRunning
+	}
+	if t.SchedulesRuntimeWaiting != nil {
+		s.SchedulesRuntimeWaiting = t.SchedulesRuntimeWaiting
+	}
+	if t.SchedulesRuntimeDeferred != nil {
+		s.SchedulesRuntimeDeferred = t.SchedulesRuntimeDeferred
+	}
+	if t.SchedulesDeferredBadge != nil {
+		s.SchedulesDeferredBadge = t.SchedulesDeferredBadge
+	}
+	if t.SchedulesDeferredAgentRunning != nil {
+		s.SchedulesDeferredAgentRunning = t.SchedulesDeferredAgentRunning
+	}
+	if t.SchedulesDeferredUserActive != nil {
+		s.SchedulesDeferredUserActive = t.SchedulesDeferredUserActive
+	}
+	if t.SchedulesDeferredUsageLimit != nil {
+		s.SchedulesDeferredUsageLimit = t.SchedulesDeferredUsageLimit
 	}
 	if t.SchedulesEveryInterval != nil {
 		s.SchedulesEveryInterval = t.SchedulesEveryInterval
@@ -17090,6 +17149,20 @@ func SchedulesPresetMondays9(cx *core.Scope) string { return For(cx).SchedulesPr
 // SchedulesPresetMondays9 is the package's SchedulesPresetMondays9 in the language of msgs.
 func (msgs Messages) SchedulesPresetMondays9() string { return msgs.text(textSchedulesPresetMondays9) }
 
+// SchedulesPresetMonthly1 says "Monthly on the 1st 9:00"
+// in the language the app shows under cx.
+func SchedulesPresetMonthly1(cx *core.Scope) string { return For(cx).SchedulesPresetMonthly1() }
+
+// SchedulesPresetMonthly1 is the package's SchedulesPresetMonthly1 in the language of msgs.
+func (msgs Messages) SchedulesPresetMonthly1() string { return msgs.text(textSchedulesPresetMonthly1) }
+
+// SchedulesPresetMonthEnd says "Last day of each month 9:00"
+// in the language the app shows under cx.
+func SchedulesPresetMonthEnd(cx *core.Scope) string { return For(cx).SchedulesPresetMonthEnd() }
+
+// SchedulesPresetMonthEnd is the package's SchedulesPresetMonthEnd in the language of msgs.
+func (msgs Messages) SchedulesPresetMonthEnd() string { return msgs.text(textSchedulesPresetMonthEnd) }
+
 // SchedulesPresetCustomCron says "Custom cron"
 // in the language the app shows under cx.
 func SchedulesPresetCustomCron(cx *core.Scope) string { return For(cx).SchedulesPresetCustomCron() }
@@ -17319,6 +17392,13 @@ func SchedulesRunAlerted(cx *core.Scope) string { return For(cx).SchedulesRunAle
 // SchedulesRunAlerted is the package's SchedulesRunAlerted in the language of msgs.
 func (msgs Messages) SchedulesRunAlerted() string { return msgs.text(textSchedulesRunAlerted) }
 
+// SchedulesRunInterrupted says "Interrupted"
+// in the language the app shows under cx.
+func SchedulesRunInterrupted(cx *core.Scope) string { return For(cx).SchedulesRunInterrupted() }
+
+// SchedulesRunInterrupted is the package's SchedulesRunInterrupted in the language of msgs.
+func (msgs Messages) SchedulesRunInterrupted() string { return msgs.text(textSchedulesRunInterrupted) }
+
 // SchedulesRunsProgress says "{progress} runs"
 // in the language the app shows under cx.
 func SchedulesRunsProgress(cx *core.Scope, progress string) string {
@@ -17367,6 +17447,188 @@ func (msgs Messages) SchedulesNextRunAt(time_ string) string {
 			return "次回 " + time_
 		case "zh-Hans":
 			return "下次 " + time_
+		}
+	}
+}
+
+// SchedulesRuntimeRunning says "{running}/{limit} running"
+// in the language the app shows under cx.
+func SchedulesRuntimeRunning(cx *core.Scope, running string, limit string) string {
+	return For(cx).SchedulesRuntimeRunning(running, limit)
+}
+
+// SchedulesRuntimeRunning is the package's SchedulesRuntimeRunning in the language of msgs.
+func (msgs Messages) SchedulesRuntimeRunning(running string, limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesRuntimeRunning(running, limit))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SchedulesRuntimeRunning; f != nil {
+			return f(running, limit)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(running) + "/" + msgs.arg(limit) + " running"
+		case "ja":
+			return running + "/" + limit + " 実行中"
+		case "zh-Hans":
+			return running + "/" + limit + " 运行中"
+		}
+	}
+}
+
+// SchedulesRuntimeWaiting says "{count} waiting"
+// in the language the app shows under cx.
+func SchedulesRuntimeWaiting(cx *core.Scope, count string) string {
+	return For(cx).SchedulesRuntimeWaiting(count)
+}
+
+// SchedulesRuntimeWaiting is the package's SchedulesRuntimeWaiting in the language of msgs.
+func (msgs Messages) SchedulesRuntimeWaiting(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesRuntimeWaiting(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SchedulesRuntimeWaiting; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " waiting"
+		case "ja":
+			return count + " 件待機中"
+		case "zh-Hans":
+			return count + " 个等待中"
+		}
+	}
+}
+
+// SchedulesRuntimeDeferred says "{count} deferred"
+// in the language the app shows under cx.
+func SchedulesRuntimeDeferred(cx *core.Scope, count string) string {
+	return For(cx).SchedulesRuntimeDeferred(count)
+}
+
+// SchedulesRuntimeDeferred is the package's SchedulesRuntimeDeferred in the language of msgs.
+func (msgs Messages) SchedulesRuntimeDeferred(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesRuntimeDeferred(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SchedulesRuntimeDeferred; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " deferred"
+		case "ja":
+			return count + " 件延期"
+		case "zh-Hans":
+			return count + " 个已推迟"
+		}
+	}
+}
+
+// SchedulesDeferredBadge says "Deferred ×{count}"
+// in the language the app shows under cx.
+func SchedulesDeferredBadge(cx *core.Scope, count string) string {
+	return For(cx).SchedulesDeferredBadge(count)
+}
+
+// SchedulesDeferredBadge is the package's SchedulesDeferredBadge in the language of msgs.
+func (msgs Messages) SchedulesDeferredBadge(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesDeferredBadge(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SchedulesDeferredBadge; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			return "Deferred ×" + msgs.arg(count)
+		case "ja":
+			return "延期 ×" + count
+		case "zh-Hans":
+			return "已推迟 ×" + count
+		}
+	}
+}
+
+// SchedulesDeferredAgentRunning says "Agent busy, retry {time}"
+// in the language the app shows under cx.
+func SchedulesDeferredAgentRunning(cx *core.Scope, time_ string) string {
+	return For(cx).SchedulesDeferredAgentRunning(time_)
+}
+
+// SchedulesDeferredAgentRunning is the package's SchedulesDeferredAgentRunning in the language of msgs.
+func (msgs Messages) SchedulesDeferredAgentRunning(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesDeferredAgentRunning(time_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SchedulesDeferredAgentRunning; f != nil {
+			return f(time_)
+		}
+		switch lang {
+		case "", "en":
+			return "Agent busy, retry " + msgs.arg(time_)
+		case "ja":
+			return "エージェントが作業中、" + time_ + " に再試行"
+		case "zh-Hans":
+			return "智能体忙碌，" + time_ + " 重试"
+		}
+	}
+}
+
+// SchedulesDeferredUserActive says "Agent in a conversation, retry {time}"
+// in the language the app shows under cx.
+func SchedulesDeferredUserActive(cx *core.Scope, time_ string) string {
+	return For(cx).SchedulesDeferredUserActive(time_)
+}
+
+// SchedulesDeferredUserActive is the package's SchedulesDeferredUserActive in the language of msgs.
+func (msgs Messages) SchedulesDeferredUserActive(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesDeferredUserActive(time_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SchedulesDeferredUserActive; f != nil {
+			return f(time_)
+		}
+		switch lang {
+		case "", "en":
+			return "Agent in a conversation, retry " + msgs.arg(time_)
+		case "ja":
+			return "エージェントが会話中、" + time_ + " に再試行"
+		case "zh-Hans":
+			return "智能体正在对话，" + time_ + " 重试"
+		}
+	}
+}
+
+// SchedulesDeferredUsageLimit says "Usage limit reached, retry {time}"
+// in the language the app shows under cx.
+func SchedulesDeferredUsageLimit(cx *core.Scope, time_ string) string {
+	return For(cx).SchedulesDeferredUsageLimit(time_)
+}
+
+// SchedulesDeferredUsageLimit is the package's SchedulesDeferredUsageLimit in the language of msgs.
+func (msgs Messages) SchedulesDeferredUsageLimit(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesDeferredUsageLimit(time_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SchedulesDeferredUsageLimit; f != nil {
+			return f(time_)
+		}
+		switch lang {
+		case "", "en":
+			return "Usage limit reached, retry " + msgs.arg(time_)
+		case "ja":
+			return "使用量の上限、" + time_ + " に再試行"
+		case "zh-Hans":
+			return "已达用量上限，" + time_ + " 重试"
 		}
 	}
 }

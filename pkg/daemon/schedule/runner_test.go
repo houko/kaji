@@ -306,8 +306,8 @@ func TestUpdateKeepsDaemonOwnedFieldsAndRestartRecovery(t *testing.T) {
 	}
 	defer r2.Close()
 	runs, _ := r2.Logs(sc.ID, 10)
-	if len(runs) != 1 || runs[0].Status != protocol.ScheduleRunFailed || !strings.Contains(runs[0].Error, "restarted") {
-		t.Fatalf("stale run not failed on restart: %+v", runs)
+	if len(runs) != 1 || runs[0].Status != protocol.ScheduleRunInterrupted || !strings.Contains(runs[0].Error, "daemon stopped") {
+		t.Fatalf("stale run not interrupted on restart: %+v", runs)
 	}
 }
 

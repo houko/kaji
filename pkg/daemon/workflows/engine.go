@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/robfig/cron/v3"
 	"github.com/yldm/kaji/pkg/daemon/agent"
+	"github.com/yldm/kaji/pkg/daemon/cronwake"
 	"github.com/yldm/kaji/pkg/daemon/store"
 	"github.com/yldm/kaji/pkg/protocol"
 	"go.yaml.in/yaml/v3"
@@ -35,7 +36,9 @@ type Engine struct {
 	worktrees WorktreeFunc
 	cron      *cron.Cron
 	cronJobs  map[string]cron.EntryID
-	closing   atomic.Bool
+	// stopWake ends the cronwake watch that catches cron triggers up after the host slept.
+	stopWake context.CancelFunc
+	closing  atomic.Bool
 }
 
 func NewEngine(st *store.Store, am *agent.Manager, onUpdate func(protocol.WorkflowRun)) *Engine {
@@ -50,6 +53,9 @@ func NewEngine(st *store.Store, am *agent.Manager, onUpdate func(protocol.Workfl
 		cronJobs: make(map[string]cron.EntryID),
 	}
 	e.cron.Start()
+	wakeCtx, stopWake := context.WithCancel(context.Background())
+	e.stopWake = stopWake
+	go cronwake.Watch(wakeCtx, e.reconcileCron)
 	e.ReloadCronTriggers()
 	e.RecoverWaitingGates()
 	return e
@@ -59,6 +65,9 @@ func NewEngine(st *store.Store, am *agent.Manager, onUpdate func(protocol.Workfl
 // any waiting_gate checkpoints in SQLite so they resume seamlessly on restart.
 func (e *Engine) Close() {
 	e.closing.Store(true)
+	if e.stopWake != nil {
+		e.stopWake()
+	}
 	if e.cron != nil {
 		e.cron.Stop()
 	}
@@ -119,6 +128,16 @@ func (e *Engine) RecoverWaitingGates() {
 		e.active[run.ID] = cancel
 		e.mu.Unlock()
 		go e.executeRunFrom(ctx, wf, run, startIdx)
+	}
+}
+
+// reconcileCron runs each cron trigger missed while the host slept once, and re-arms the triggers after a sleep.
+func (e *Engine) reconcileCron(now time.Time, slept bool) {
+	e.mu.Lock()
+	missed := cronwake.Reconcile(e.cron, e.cronJobs, now, slept)
+	e.mu.Unlock()
+	for _, job := range missed {
+		go job.Run()
 	}
 }
 
