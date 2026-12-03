@@ -3864,7 +3864,7 @@ var textsEn = i18n.NewTexts(""+
 	"Finished schedule runs"+
 	"Finished arena lanes"+
 	"Keep worktrees with"+
-	"Any local work, ignored files included"+
+	"Any local files"+
 	"Uncommitted or unpushed work"+
 	"Uncommitted changes"+
 	"Edit schedule"+
@@ -5147,7 +5147,7 @@ var textsEn = i18n.NewTexts(""+
 		22,
 		20,
 		19,
-		38,
+		15,
 		28,
 		19,
 		13,
@@ -6433,7 +6433,7 @@ var textsJa = i18n.NewTexts(""+
 	"完了したスケジュール実行"+
 	"完了したアリーナのレーン"+
 	"次を含む worktree を保持"+
-	"ローカルの作業すべて（無視されたファイルを含む）"+
+	"すべてのローカルファイル"+
 	"未コミットまたは未プッシュの作業"+
 	"未コミットの変更"+
 	"スケジュールを編集"+
@@ -7716,7 +7716,7 @@ var textsJa = i18n.NewTexts(""+
 		36,
 		36,
 		31,
-		72,
+		36,
 		48,
 		24,
 		27,
@@ -9002,7 +9002,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"已结束的定时任务"+
 	"已结束的竞技场分支"+
 	"保留含有以下内容的 worktree"+
-	"任何本地改动（含被忽略的文件）"+
+	"任何本地文件"+
 	"未提交或未推送的改动"+
 	"未提交的改动"+
 	"编辑定时任务"+
@@ -10285,7 +10285,7 @@ var textsZhHans = i18n.NewTexts(""+
 		24,
 		27,
 		36,
-		45,
+		18,
 		30,
 		18,
 		18,
@@ -20141,7 +20141,7 @@ func SettingsCleanupKeepWhen(cx *core.Scope) string { return For(cx).SettingsCle
 // SettingsCleanupKeepWhen is the package's SettingsCleanupKeepWhen in the language of msgs.
 func (msgs Messages) SettingsCleanupKeepWhen() string { return msgs.text(textSettingsCleanupKeepWhen) }
 
-// SettingsCleanupKeepAnyLocal says "Any local work, ignored files included"
+// SettingsCleanupKeepAnyLocal says "Any local files"
 // in the language the app shows under cx.
 func SettingsCleanupKeepAnyLocal(cx *core.Scope) string { return For(cx).SettingsCleanupKeepAnyLocal() }
 

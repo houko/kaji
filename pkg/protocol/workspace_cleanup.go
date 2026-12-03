@@ -136,6 +136,22 @@ type ProjectWorkspaceCleanup struct {
 	Rules *WorkspaceCleanupRules `json:"rules,omitempty"`
 }
 
+// Validate rejects an override mode or custom rule values the daemon cannot run with; nil is valid and inherits.
+func (o *ProjectWorkspaceCleanup) Validate() error {
+	if o == nil {
+		return nil
+	}
+	switch o.Mode {
+	case "", ProjectCleanupInherit, ProjectCleanupOff, ProjectCleanupCustom:
+	default:
+		return fmt.Errorf("project cleanup mode must be inherit, off or custom, got %q", o.Mode)
+	}
+	if o.Rules != nil {
+		return o.Rules.Validate()
+	}
+	return nil
+}
+
 // WorkspaceCleanupPolicySource says where a workspace's rules came from.
 type WorkspaceCleanupPolicySource string
 

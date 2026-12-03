@@ -1967,7 +1967,7 @@ settingsCleanupArenaLanes:
 settingsCleanupKeepWhen:
   message: 保留含有以下内容的 worktree
 settingsCleanupKeepAnyLocal:
-  message: 任何本地改动（含被忽略的文件）
+  message: 任何本地文件
 settingsCleanupKeepUnpushed:
   message: 未提交或未推送的改动
 settingsCleanupKeepUncommitted:

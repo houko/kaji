@@ -241,6 +241,16 @@ func TestWorkspaceCleanupProjectOverrideAndMergedLatch(t *testing.T) {
 	if !d.mergedCleanupRuleOn() || !d.workspaceMergedRuleOn(ws) {
 		t.Fatal("project merged rule not seen by the latch")
 	}
+	// A remote client cannot store an override the daemon could not run with.
+	bad := proj
+	bad.Cleanup = &protocol.ProjectWorkspaceCleanup{Mode: protocol.ProjectCleanupCustom, Rules: &protocol.WorkspaceCleanupRules{WorkspaceCleanupConfig: protocol.WorkspaceCleanupConfig{KeepWhen: "never"}}}
+	if _, err := cl.UpdateProject(ctx, bad); err == nil {
+		t.Fatal("UpdateProject accepted an invalid keep_when")
+	}
+	bad.Cleanup = &protocol.ProjectWorkspaceCleanup{Mode: "sometimes"}
+	if _, err := cl.UpdateProject(ctx, bad); err == nil {
+		t.Fatal("UpdateProject accepted an invalid cleanup mode")
+	}
 
 	// The project's rules decide: its merged rule matches the PR the poller stored, while the daemon-wide rules stay off.
 	ws.CheckoutStatus = &protocol.CheckoutStatus{IsGitRepo: true, Branch: ws.Branch, PullRequest: &protocol.PullRequestInfo{Number: 7, State: "merged", URL: "https://example.test/pr/7"}}

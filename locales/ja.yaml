@@ -1967,7 +1967,7 @@ settingsCleanupArenaLanes:
 settingsCleanupKeepWhen:
   message: 次を含む worktree を保持
 settingsCleanupKeepAnyLocal:
-  message: ローカルの作業すべて（無視されたファイルを含む）
+  message: すべてのローカルファイル
 settingsCleanupKeepUnpushed:
   message: 未コミットまたは未プッシュの作業
 settingsCleanupKeepUncommitted:
