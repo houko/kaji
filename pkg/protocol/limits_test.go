@@ -17,7 +17,8 @@ func TestAgentLimitsHeldAndEffective(t *testing.T) {
 	if h := l.Held(cfg); h == nil || h.Kind != LimitCostCap || h.Limit != 5 || !h.Holds() {
 		t.Fatalf("held = %+v", h)
 	}
-	l.MaxCostUSD = &[]float64{0}[0]
+	off := 0.0
+	l.MaxCostUSD = &off
 	if h := l.Held(cfg); h == nil || h.Kind != LimitBudget || h.Measure != LimitMeasureTurns || h.Text() != "Budget used up: 2 turns" {
 		t.Fatalf("held = %+v", h)
 	}
