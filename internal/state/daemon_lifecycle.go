@@ -27,6 +27,8 @@ type DaemonLifecycle struct {
 	QuitGuard *core.Persisted[bool]
 	// KeepAwake is the active host's keep-awake mode and whether it holds its computer awake now.
 	KeepAwake *core.Signal[protocol.KeepAwakeStatus]
+	// Updates is the local daemon's pending update and the active host's busy report (see daemon_update.go).
+	Updates *DaemonUpdates
 
 	// Mode is the local daemon's localdaemon.Mode, "stopped" after the user stops it, or "" before launch and for remote hosts.
 	Mode   *core.Signal[string]
@@ -64,6 +66,7 @@ func newDaemonLifecycle(cx *core.Scope) *DaemonLifecycle {
 		ManageBuiltIn:    core.NewPersisted(cx, "kaji.daemon.manageBuiltIn", true, core.PersistOptions{}),
 		QuitGuard:        core.NewPersisted(cx, "kaji.daemon.quitGuard", true, core.PersistOptions{}),
 		KeepAwake:        core.NewSignal(cx, protocol.KeepAwakeStatus{}),
+		Updates:          newDaemonUpdates(cx),
 		Mode:             core.NewSignal(cx, ""),
 		PID:              core.NewSignal(cx, 0),
 		Status:           core.NewSignalFunc(cx, map[string]any(nil), nil),
@@ -107,10 +110,11 @@ func (s *AppState) launchLocalDaemon(resolveEnv bool) (string, error) {
 	s.mu.Lock()
 	s.localDaemon = ld
 	s.mu.Unlock()
-	mode, pid := string(ld.Mode()), ld.PID()
+	mode, pid, pending := string(ld.Mode()), ld.PID(), ld.PendingUpdate()
 	s.Scope.Post(func() {
 		lc.Mode.Set(mode)
 		lc.PID.Set(pid)
+		s.offerDaemonUpdate(pending)
 	})
 	return ld.WSURL(), nil
 }
