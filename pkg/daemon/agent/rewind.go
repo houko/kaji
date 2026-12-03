@@ -364,6 +364,13 @@ func (m *Manager) endRewind(la *liveAgent) {
 	}
 	snapID := la.snap.ID
 	la.mu.Unlock()
+	if isCompactionSource(next.Source) {
+		// A compaction asked for during the rewind compacts the rewound session rather than reaching the provider as a prompt.
+		if _, err := m.sendMessage(protocol.SendAgentMessageRequest{AgentID: snapID, Text: next.Text}, next.Source); err != nil {
+			log.Printf("agent %s: compaction queued during rewind: %v", snapID, err)
+		}
+		return
+	}
 	if _, err := m.SendMessage(protocol.SendAgentMessageRequest{AgentID: snapID, Text: next.Text, Attachments: next.Attachments}); err != nil {
 		log.Printf("agent %s: send prompt queued during rewind: %v", snapID, err)
 	}

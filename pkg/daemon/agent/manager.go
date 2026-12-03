@@ -426,8 +426,8 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 			TurnStallMinutes: req.TurnStallMinutes,
 		}
 		if isCompactionSource(src) {
-			// A compaction runs right after the running turn, ahead of queued prompts, and once however often it is asked for.
-			if len(la.snap.QueuedMessages) == 0 || !isCompactionSource(la.snap.QueuedMessages[0].Source) {
+			// A compaction runs right after the running turn, ahead of queued prompts, and once however often it is asked for; one already running answers the request.
+			if !strings.HasPrefix(la.snap.ActiveTurnID, compactTurnPrefix) && (len(la.snap.QueuedMessages) == 0 || !isCompactionSource(la.snap.QueuedMessages[0].Source)) {
 				la.snap.QueuedMessages = append([]protocol.QueuedMessage{queued}, la.snap.QueuedMessages...)
 			}
 		} else {
@@ -448,8 +448,9 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 		la.snap.Title = deriveAgentTitle(req.Text)
 	}
 	turnID := "turn-" + uuid.NewString()[:8]
-	if src != nil && src.Kind == protocol.AgentMessageKindCompactRetry {
+	if la.compact.resendPending {
 		la.compact.retryTurnID = turnID
+		la.compact.resendPending = false
 	}
 	la.beginTurnUsageLocked()
 	goalRow := la.beginGoalTurnLocked(turnID, src)

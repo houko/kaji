@@ -20,10 +20,15 @@ import (
 // compactCommand is the text a queued compaction shows; the instructions follow the command.
 const compactCommand = "/compact"
 
+// compactTurnPrefix starts the turn ID of a compaction running in the agent's turn slot.
+const compactTurnPrefix = "compact-"
+
 // compactionState is the per-agent compaction bookkeeping kept on liveAgent and guarded by its mutex.
 type compactionState struct {
-	// retryTurnID is the turn that sent a prompt again after compacting the context window it overflowed; overflowing again surfaces the error instead of compacting once more.
+	// retryTurnID is the first turn after a compaction that answered a context window overflow, such as the resent prompt or the goal's next turn; overflowing again surfaces the error instead of compacting once more.
 	retryTurnID string
+	// resendPending marks that an overflow compaction was queued, so the next turn that starts becomes retryTurnID.
+	resendPending bool
 }
 
 // SetAutoCompactDefault registers where the manager reads the daemon's auto-compact setting.
@@ -85,7 +90,7 @@ func (m *Manager) queueOverflowCompactionLocked(la *liveAgent, in compactionInpu
 		return false
 	}
 	var retry *protocol.QueuedMessage
-	if !m.isGoalTurn(la.snap.ID, turnID) {
+	if g := la.snap.Goal; g == nil || g.RunID != turnID {
 		text, attachments, ok := m.turnPrompt(la.snap.ID, turnID)
 		if !ok {
 			return false
@@ -108,21 +113,8 @@ func (m *Manager) queueOverflowCompactionLocked(la *liveAgent, in compactionInpu
 		head = append(head, *retry)
 	}
 	la.snap.QueuedMessages = append(append([]protocol.QueuedMessage(nil), head...), queue...)
+	la.compact.resendPending = true
 	return true
-}
-
-// isGoalTurn reports whether turn turnID was started by the agent's goal.
-func (m *Manager) isGoalTurn(agentID, turnID string) bool {
-	rows, _, err := m.store.FetchTimelineTail(agentID, 50, false)
-	if err != nil {
-		return false
-	}
-	for _, r := range rows {
-		if r.Item.TurnID == turnID && r.Item.Type == protocol.TimelineGoalTurn {
-			return true
-		}
-	}
-	return false
 }
 
 // Compact compacts an agent's provider context, right away when it is idle and right after its running turn otherwise. A provider that cannot compact natively changes nothing and reports Unsupported; Handoff instead starts a fresh provider session seeded with the conversation's chat history.
@@ -232,7 +224,7 @@ func (m *Manager) startCompactionLocked(la *liveAgent, text, trigger string) (pr
 		trigger = protocol.CompactionManual
 	}
 	instructions := compactInstructions(text)
-	turnID := "compact-" + uuid.NewString()[:8]
+	turnID := compactTurnPrefix + uuid.NewString()[:8]
 	la.beginTurnUsageLocked()
 	la.snap.Status = protocol.AgentStatusRunning
 	la.snap.ActiveTurnID = turnID
@@ -434,6 +426,7 @@ func compactedUsage(prev, reported *protocol.AgentUsage, after int) *protocol.Ag
 
 // dropCompactRetryLocked removes the prompt queued to run again after a compaction that did not happen; the overflow it answers stays the turn's outcome. Caller holds la.mu.
 func dropCompactRetryLocked(la *liveAgent) {
+	la.compact.resendPending = false
 	q := la.snap.QueuedMessages
 	if len(q) > 0 && q[0].Source != nil && q[0].Source.Kind == protocol.AgentMessageKindCompactRetry {
 		la.snap.QueuedMessages = q[1:]
