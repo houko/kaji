@@ -9,7 +9,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// handleAgentOpsRPC implements agent lifecycle RPCs used by `kaji agent reload` and `kaji agent resume`, usage-limit continuations and side chats; detach is served by the background/subagent handlers.
+// handleAgentOpsRPC implements agent lifecycle RPCs used by `kaji agent reload`, `kaji agent resume` and `kaji agent goal`, usage-limit continuations and side chats; detach is served by the background/subagent handlers.
 func (d *Daemon) handleAgentOpsRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgAgentReloadReq:
@@ -52,6 +52,42 @@ func (d *Daemon) handleAgentOpsRPC(ctx context.Context, client *wsClient, sm pro
 		d.sendSessionReply(client, protocol.MsgAgentSideChatCreateResp, sm.RequestID, protocol.SideChatCreateResponse{Agent: snap}, nil)
 		d.wakeOnUserInput(snap, nil, req.Prompt)
 		return true
+	case protocol.MsgAgentGoalSetReq:
+		var req protocol.AgentGoalSetRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgAgentGoalSetResp, sm.RequestID, nil, err)
+			return true
+		}
+		snap, err := d.agents.SetGoal(req)
+		d.replyGoal(client, protocol.MsgAgentGoalSetResp, sm.RequestID, snap, err)
+		return true
+	case protocol.MsgAgentGoalUpdateReq:
+		var req protocol.AgentGoalUpdateRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgAgentGoalUpdateResp, sm.RequestID, nil, err)
+			return true
+		}
+		snap, err := d.agents.UpdateGoal(req)
+		d.replyGoal(client, protocol.MsgAgentGoalUpdateResp, sm.RequestID, snap, err)
+		return true
+	case protocol.MsgAgentGoalClearReq:
+		var req protocol.AgentGoalClearRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgAgentGoalClearResp, sm.RequestID, nil, err)
+			return true
+		}
+		snap, err := d.agents.ClearGoal(req.AgentID)
+		d.replyGoal(client, protocol.MsgAgentGoalClearResp, sm.RequestID, snap, err)
+		return true
 	}
 	return false
+}
+
+// replyGoal answers a goal request with the agent after the change, or the error.
+func (d *Daemon) replyGoal(client *wsClient, respType, requestID string, snap protocol.AgentSnapshot, err error) {
+	if err != nil {
+		d.sendSessionReply(client, respType, requestID, nil, err)
+		return
+	}
+	d.sendSessionReply(client, respType, requestID, protocol.AgentGoalResponse{Agent: snap}, nil)
 }

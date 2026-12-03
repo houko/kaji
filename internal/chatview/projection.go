@@ -93,7 +93,7 @@ var deliveredPromptTools = map[string]bool{
 // IsTurnTrigger reports whether the row starts a turn when history has no turn IDs.
 func IsTurnTrigger(r protocol.TimelineRow) bool {
 	switch r.Item.Type {
-	case protocol.TimelineUserMessage, protocol.TimelineProviderSwitch, protocol.TimelineUsageResumed:
+	case protocol.TimelineUserMessage, protocol.TimelineProviderSwitch, protocol.TimelineUsageResumed, protocol.TimelineGoalTurn:
 		return true
 	case protocol.TimelineToolCall:
 		return deliveredPromptTools[r.Item.ToolName]
@@ -246,13 +246,13 @@ func isReply(e Entry) bool {
 	return e.Kind == EntryRow && e.Row.Item.Type == protocol.TimelineAssistantMessage
 }
 
-// staysVisibleWhenCollapsed keeps turn triggers, context markers and published visuals out of a folded turn; a visual is part of the answer and shows above the reply.
+// staysVisibleWhenCollapsed keeps turn triggers, context markers, goal completion dividers and published visuals out of a folded turn; a visual is part of the answer and shows above the reply.
 func staysVisibleWhenCollapsed(e Entry) bool {
 	if e.Kind != EntryRow {
 		return false
 	}
 	switch e.Row.Item.Type {
-	case protocol.TimelineCompaction, protocol.TimelineProviderSwitch, protocol.TimelineVisual:
+	case protocol.TimelineCompaction, protocol.TimelineProviderSwitch, protocol.TimelineVisual, protocol.TimelineGoalAchieved:
 		return true
 	}
 	return IsTurnTrigger(e.Row)

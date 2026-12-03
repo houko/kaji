@@ -2250,6 +2250,52 @@ usageLimitDetails:
   message: 详情
 usageLimitResumed:
   message: 用量已恢复，已自动继续
+goalStatusActive:
+  message: 目标
+goalStatusPaused:
+  message: 目标已暂停
+goalStatusBlocked:
+  message: 目标受阻
+goalStatusBudgetLimited:
+  message: 目标已达上限
+goalStatusUsageLimited:
+  message: 目标等待用量恢复
+goalTurns:
+  message: "第 {turn} 轮"
+goalTurnsOf:
+  message: "第 {turn}/{max} 轮"
+goalTokens:
+  message: "{used} 个 token"
+goalTokensOf:
+  message: "{used}/{budget} 个 token"
+goalTurnLimitReached:
+  message: 已达轮数上限，提高上限后可继续。
+goalTokenBudgetReached:
+  message: 已达 token 预算，提高预算后可继续。
+goalNoProgress:
+  message: "{count, plural, other {连续 # 轮没有进展}}"
+goalResumesAt:
+  message: "{time} 恢复"
+goalPause:
+  message: 暂停
+goalResume:
+  message: 继续
+goalClear:
+  message: 清除目标
+goalStarted:
+  message: "目标：{objective}"
+goalTurnRow:
+  message: "目标第 {turn} 轮"
+goalTurnRowOf:
+  message: "目标第 {turn}/{max} 轮"
+goalAchieved:
+  message: "目标已达成 · {count, plural, other {# 轮}} · {duration}"
+goalNeedsAgent:
+  message: 先选择一个智能体再设置目标
+goalNoAttachments:
+  message: /goal 不能带附件
+goalCommandUsage:
+  message: "/goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标"
 usageDurationDaysHours:
   message: "{days}天{hours}小时"
 usageDurationHoursMinutes:

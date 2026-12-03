@@ -126,6 +126,7 @@ type agentSummary struct {
 	QueuedMessages     int                               `json:"queuedMessages,omitempty"`
 	PendingPermissions []protocol.AgentPermissionRequest `json:"pendingPermissions,omitempty"`
 	UsageLimit         *protocol.AgentUsageLimit         `json:"usageLimit,omitempty"`
+	Goal               *protocol.AgentGoal               `json:"goal,omitempty"`
 	// AwaitingQuestionID is the ask_parent question the agent waits on.
 	AwaitingQuestionID string    `json:"awaitingQuestionId,omitempty"`
 	UpdatedAt          time.Time `json:"updatedAt"`
@@ -147,6 +148,7 @@ func summarize(a protocol.AgentSnapshot) agentSummary {
 		QueuedMessages:     len(a.QueuedMessages),
 		PendingPermissions: a.PendingPermissions,
 		UsageLimit:         a.UsageLimit,
+		Goal:               a.Goal,
 		UpdatedAt:          a.UpdatedAt,
 	}
 }

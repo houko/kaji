@@ -378,6 +378,7 @@ func (m *Manager) startAutonomousTurn(agentID string) (context.Context, provider
 	}
 	turnID := "turn-" + uuid.NewString()[:8]
 	la.beginTurnUsageLocked()
+	la.beginGoalTurnLocked(turnID, nil)
 	la.snap.Status = protocol.AgentStatusRunning
 	la.snap.ActiveTurnID = turnID
 	la.snap.LastError = ""

@@ -285,7 +285,7 @@ func isSteerRow(item protocol.TimelineItem) bool {
 // isTurnContent reports rows a provider produced or received within a turn, as opposed to Kaji's own notices.
 func isTurnContent(t protocol.TimelineItemType) bool {
 	switch t {
-	case protocol.TimelineUserMessage, protocol.TimelineAssistantMessage, protocol.TimelineReasoning, protocol.TimelineToolCall, protocol.TimelineUsageResumed:
+	case protocol.TimelineUserMessage, protocol.TimelineAssistantMessage, protocol.TimelineReasoning, protocol.TimelineToolCall, protocol.TimelineUsageResumed, protocol.TimelineGoalTurn:
 		return true
 	}
 	return false

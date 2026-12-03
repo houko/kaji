@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -67,6 +68,16 @@ func formatTimelineItem(item protocol.TimelineItem) string {
 		return "[Provider] " + text
 	case protocol.TimelineUsageResumed:
 		return "[Usage restored] " + text
+	case protocol.TimelineGoalTurn:
+		if g := item.Goal; g != nil {
+			return fmt.Sprintf("[Goal turn %d] %s", g.Turn, g.Objective)
+		}
+		return ""
+	case protocol.TimelineGoalAchieved:
+		if g := item.Goal; g != nil {
+			return fmt.Sprintf("[Goal achieved · %d turns · %s] %s", g.Turns, (time.Duration(g.DurationMs) * time.Millisecond).Round(time.Second), g.Objective)
+		}
+		return ""
 	default:
 		if text == "" {
 			return ""

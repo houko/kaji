@@ -209,6 +209,8 @@ func handoffEntryText(item protocol.TimelineItem) string {
 		if text := strings.Join(strings.Fields(item.Text), " "); text != "" {
 			return "[Error] " + truncateRunes(text, maxHandoffErrorChars)
 		}
+	case protocol.TimelineGoalTurn, protocol.TimelineGoalAchieved:
+		return goalRowLine(item, maxHandoffErrorChars)
 	}
 	return ""
 }

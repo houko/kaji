@@ -708,6 +708,8 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 					Gap:        6,
 				},
 				Children: []core.Node{
+					// Goal chip: the objective the daemon keeps the agent working toward
+					goalChip(cx, app),
 					// Composer tracks: latest task list, background work, and subagents
 					composerTracks(cx, app, activeTimeline.Get),
 					// Paseo-style floating diff stats pill (+N -M) right above composer when repo has changes
@@ -1417,6 +1419,12 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 
 	case protocol.TimelineUsageResumed:
 		return usageLimitResumedRow(cx)
+
+	case protocol.TimelineGoalTurn:
+		return goalTurnRow(cx, itemFn)
+
+	case protocol.TimelineGoalAchieved:
+		return goalAchievedDivider(cx, itemFn)
 
 	case protocol.TimelineVisual:
 		return visualTimelineCard(cx, app, itemFn)

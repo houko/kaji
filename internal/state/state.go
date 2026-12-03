@@ -1218,6 +1218,9 @@ func (s *AppState) handleSlashCommand(text string) bool {
 			s.NotifyInfo("Handed off to " + target)
 			return true
 		}
+	case "/goal":
+		s.handleGoalCommand(text, rawArgs)
+		return true
 	case "/fork":
 		if agID := s.SelectedAgentID.GetUntracked(); agID != "" {
 			s.ForkAgent(agID, 0)

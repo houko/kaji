@@ -90,6 +90,11 @@ func (m *MockProvider) sleep(ctx context.Context, d time.Duration) error {
 func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
 	// The demo agent keeps no memory between turns, so chat history handed to a forked, rewound or switched agent only gets in the way of its prompt keywords.
 	req.Prompt = stripChatHistoryHandoff(req.Prompt)
+	// A goal turn is answered for its objective, and the verdict closes the reply.
+	goal, isGoal := parseDemoGoal(req.Prompt)
+	if isGoal {
+		req.Prompt = goal.objective
+	}
 
 	// The demo account hits its usage limit on request, so the reset banner and automatic continuation can be explored without a subscription.
 	if strings.Contains(strings.ToLower(req.Prompt), "usage limit") {
@@ -289,6 +294,9 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 		nonEmpty(req.Model, "kaji-fast"),
 		extraNotes,
 	)
+	if isGoal {
+		summary += goal.verdict()
+	}
 	chunks := strings.SplitAfter(summary, "\n")
 	for _, ch := range chunks {
 		sink.OnAssistantDelta(ch)

@@ -144,6 +144,16 @@ var Parameters = map[string][]string{
 	"UsageRunsOutAt":                 {"time_"},
 	"UsageLimitContinuesAt":          {"time_"},
 	"UsageLimitResetsAt":             {"time_"},
+	"GoalTurns":                      {"turn"},
+	"GoalTurnsOf":                    {"turn", "max_"},
+	"GoalTokens":                     {"used"},
+	"GoalTokensOf":                   {"used", "budget"},
+	"GoalNoProgress":                 {"count"},
+	"GoalResumesAt":                  {"time_"},
+	"GoalStarted":                    {"objective"},
+	"GoalTurnRow":                    {"turn"},
+	"GoalTurnRowOf":                  {"turn", "max_"},
+	"GoalAchieved":                   {"count", "duration"},
 	"UsageDurationDaysHours":         {"days", "hours"},
 	"UsageDurationHoursMinutes":      {"hours", "minutes"},
 	"UsageDurationMinutes":           {"minutes"},
@@ -281,6 +291,16 @@ type Translation struct {
 	UsageRunsOutAt                 func(time_ string) string
 	UsageLimitContinuesAt          func(time_ string) string
 	UsageLimitResetsAt             func(time_ string) string
+	GoalTurns                      func(turn string) string
+	GoalTurnsOf                    func(turn string, max_ string) string
+	GoalTokens                     func(used string) string
+	GoalTokensOf                   func(used string, budget string) string
+	GoalNoProgress                 func(count int) string
+	GoalResumesAt                  func(time_ string) string
+	GoalStarted                    func(objective string) string
+	GoalTurnRow                    func(turn string) string
+	GoalTurnRowOf                  func(turn string, max_ string) string
+	GoalAchieved                   func(count int, duration string) string
 	UsageDurationDaysHours         func(days string, hours string) string
 	UsageDurationHoursMinutes      func(hours string, minutes string) string
 	UsageDurationMinutes           func(minutes string) string
@@ -1342,6 +1362,19 @@ const (
 	textUsageLimitResumeNow
 	textUsageLimitDetails
 	textUsageLimitResumed
+	textGoalStatusActive
+	textGoalStatusPaused
+	textGoalStatusBlocked
+	textGoalStatusBudgetLimited
+	textGoalStatusUsageLimited
+	textGoalTurnLimitReached
+	textGoalTokenBudgetReached
+	textGoalPause
+	textGoalResume
+	textGoalClear
+	textGoalNeedsAgent
+	textGoalNoAttachments
+	textGoalCommandUsage
 	textShellUndo
 	textShellAboutKaji
 	textShellAddProject
@@ -2483,6 +2516,19 @@ var keyOfText = [numTexts]string{
 	"usageLimitResumeNow",
 	"usageLimitDetails",
 	"usageLimitResumed",
+	"goalStatusActive",
+	"goalStatusPaused",
+	"goalStatusBlocked",
+	"goalStatusBudgetLimited",
+	"goalStatusUsageLimited",
+	"goalTurnLimitReached",
+	"goalTokenBudgetReached",
+	"goalPause",
+	"goalResume",
+	"goalClear",
+	"goalNeedsAgent",
+	"goalNoAttachments",
+	"goalCommandUsage",
 	"shellUndo",
 	"shellAboutKaji",
 	"shellAddProject",
@@ -3622,6 +3668,19 @@ var textsEn = i18n.NewTexts(""+
 	"Resume now"+
 	"Details"+
 	"Usage restored, continued automatically"+
+	"Goal"+
+	"Goal paused"+
+	"Goal blocked"+
+	"Goal limit reached"+
+	"Goal waiting for usage reset"+
+	"Turn limit reached. Raise it to resume."+
+	"Token budget reached. Raise it to resume."+
+	"Pause"+
+	"Resume"+
+	"Clear goal"+
+	"Select an agent to give it a goal"+
+	"/goal does not take attachments"+
+	"/goal <objective> sets a goal; /goal pause, resume or clear controls it"+
 	"Undo"+
 	"About Kaji"+
 	"Add project"+
@@ -4758,6 +4817,19 @@ var textsEn = i18n.NewTexts(""+
 		10,
 		7,
 		39,
+		4,
+		11,
+		12,
+		18,
+		28,
+		39,
+		41,
+		5,
+		6,
+		10,
+		33,
+		31,
+		71,
 		4,
 		10,
 		11,
@@ -5897,6 +5969,19 @@ var textsJa = i18n.NewTexts(""+
 	"今すぐ再開"+
 	"詳細"+
 	"使用量が回復したため自動で再開しました"+
+	"ゴール"+
+	"ゴール一時停止中"+
+	"ゴールが停止しています"+
+	"ゴールの上限に到達"+
+	"ゴールは使用量の回復待ち"+
+	"ターン数の上限に達しました。上限を上げると再開できます。"+
+	"トークン予算に達しました。予算を上げると再開できます。"+
+	"一時停止"+
+	"再開"+
+	"ゴールを解除"+
+	"ゴールを設定するエージェントを選択してください"+
+	"/goal には添付ファイルを付けられません"+
+	"/goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します"+
 	"元に戻す"+
 	"Kaji について"+
 	"プロジェクトを追加"+
@@ -7033,6 +7118,19 @@ var textsJa = i18n.NewTexts(""+
 		15,
 		6,
 		57,
+		9,
+		24,
+		33,
+		27,
+		36,
+		84,
+		81,
+		12,
+		6,
+		18,
+		69,
+		54,
+		89,
 		12,
 		17,
 		27,
@@ -8172,6 +8270,19 @@ var textsZhHans = i18n.NewTexts(""+
 	"立即继续"+
 	"详情"+
 	"用量已恢复，已自动继续"+
+	"目标"+
+	"目标已暂停"+
+	"目标受阻"+
+	"目标已达上限"+
+	"目标等待用量恢复"+
+	"已达轮数上限，提高上限后可继续。"+
+	"已达 token 预算，提高预算后可继续。"+
+	"暂停"+
+	"继续"+
+	"清除目标"+
+	"先选择一个智能体再设置目标"+
+	"/goal 不能带附件"+
+	"/goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标"+
 	"撤销"+
 	"关于 Kaji"+
 	"添加项目"+
@@ -9309,6 +9420,19 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		33,
 		6,
+		15,
+		12,
+		18,
+		24,
+		48,
+		49,
+		6,
+		6,
+		12,
+		39,
+		21,
+		73,
+		6,
 		11,
 		12,
 		9,
@@ -9774,6 +9898,36 @@ func Supply(lang string, t Translation) {
 	}
 	if t.UsageLimitResetsAt != nil {
 		s.UsageLimitResetsAt = t.UsageLimitResetsAt
+	}
+	if t.GoalTurns != nil {
+		s.GoalTurns = t.GoalTurns
+	}
+	if t.GoalTurnsOf != nil {
+		s.GoalTurnsOf = t.GoalTurnsOf
+	}
+	if t.GoalTokens != nil {
+		s.GoalTokens = t.GoalTokens
+	}
+	if t.GoalTokensOf != nil {
+		s.GoalTokensOf = t.GoalTokensOf
+	}
+	if t.GoalNoProgress != nil {
+		s.GoalNoProgress = t.GoalNoProgress
+	}
+	if t.GoalResumesAt != nil {
+		s.GoalResumesAt = t.GoalResumesAt
+	}
+	if t.GoalStarted != nil {
+		s.GoalStarted = t.GoalStarted
+	}
+	if t.GoalTurnRow != nil {
+		s.GoalTurnRow = t.GoalTurnRow
+	}
+	if t.GoalTurnRowOf != nil {
+		s.GoalTurnRowOf = t.GoalTurnRowOf
+	}
+	if t.GoalAchieved != nil {
+		s.GoalAchieved = t.GoalAchieved
 	}
 	if t.UsageDurationDaysHours != nil {
 		s.UsageDurationDaysHours = t.UsageDurationDaysHours
@@ -20172,6 +20326,399 @@ func UsageLimitResumed(cx *core.Scope) string { return For(cx).UsageLimitResumed
 
 // UsageLimitResumed is the package's UsageLimitResumed in the language of msgs.
 func (msgs Messages) UsageLimitResumed() string { return msgs.text(textUsageLimitResumed) }
+
+// GoalStatusActive says "Goal"
+// in the language the app shows under cx.
+func GoalStatusActive(cx *core.Scope) string { return For(cx).GoalStatusActive() }
+
+// GoalStatusActive is the package's GoalStatusActive in the language of msgs.
+func (msgs Messages) GoalStatusActive() string { return msgs.text(textGoalStatusActive) }
+
+// GoalStatusPaused says "Goal paused"
+// in the language the app shows under cx.
+func GoalStatusPaused(cx *core.Scope) string { return For(cx).GoalStatusPaused() }
+
+// GoalStatusPaused is the package's GoalStatusPaused in the language of msgs.
+func (msgs Messages) GoalStatusPaused() string { return msgs.text(textGoalStatusPaused) }
+
+// GoalStatusBlocked says "Goal blocked"
+// in the language the app shows under cx.
+func GoalStatusBlocked(cx *core.Scope) string { return For(cx).GoalStatusBlocked() }
+
+// GoalStatusBlocked is the package's GoalStatusBlocked in the language of msgs.
+func (msgs Messages) GoalStatusBlocked() string { return msgs.text(textGoalStatusBlocked) }
+
+// GoalStatusBudgetLimited says "Goal limit reached"
+// in the language the app shows under cx.
+func GoalStatusBudgetLimited(cx *core.Scope) string { return For(cx).GoalStatusBudgetLimited() }
+
+// GoalStatusBudgetLimited is the package's GoalStatusBudgetLimited in the language of msgs.
+func (msgs Messages) GoalStatusBudgetLimited() string { return msgs.text(textGoalStatusBudgetLimited) }
+
+// GoalStatusUsageLimited says "Goal waiting for usage reset"
+// in the language the app shows under cx.
+func GoalStatusUsageLimited(cx *core.Scope) string { return For(cx).GoalStatusUsageLimited() }
+
+// GoalStatusUsageLimited is the package's GoalStatusUsageLimited in the language of msgs.
+func (msgs Messages) GoalStatusUsageLimited() string { return msgs.text(textGoalStatusUsageLimited) }
+
+// GoalTurns says "Turn {turn}"
+// in the language the app shows under cx.
+func GoalTurns(cx *core.Scope, turn string) string { return For(cx).GoalTurns(turn) }
+
+// GoalTurns is the package's GoalTurns in the language of msgs.
+func (msgs Messages) GoalTurns(turn string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GoalTurns(turn))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GoalTurns; f != nil {
+			return f(turn)
+		}
+		switch lang {
+		case "", "en":
+			return "Turn " + msgs.arg(turn)
+		case "ja":
+			return "ターン " + turn
+		case "zh-Hans":
+			return "第 " + turn + " 轮"
+		}
+	}
+}
+
+// GoalTurnsOf says "Turn {turn}/{max}"
+// in the language the app shows under cx.
+func GoalTurnsOf(cx *core.Scope, turn string, max_ string) string {
+	return For(cx).GoalTurnsOf(turn, max_)
+}
+
+// GoalTurnsOf is the package's GoalTurnsOf in the language of msgs.
+func (msgs Messages) GoalTurnsOf(turn string, max_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GoalTurnsOf(turn, max_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GoalTurnsOf; f != nil {
+			return f(turn, max_)
+		}
+		switch lang {
+		case "", "en":
+			return "Turn " + msgs.arg(turn) + "/" + msgs.arg(max_)
+		case "ja":
+			return "ターン " + turn + "/" + max_
+		case "zh-Hans":
+			return "第 " + turn + "/" + max_ + " 轮"
+		}
+	}
+}
+
+// GoalTokens says "{used} tokens"
+// in the language the app shows under cx.
+func GoalTokens(cx *core.Scope, used string) string { return For(cx).GoalTokens(used) }
+
+// GoalTokens is the package's GoalTokens in the language of msgs.
+func (msgs Messages) GoalTokens(used string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GoalTokens(used))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GoalTokens; f != nil {
+			return f(used)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(used) + " tokens"
+		case "ja":
+			return used + " トークン"
+		case "zh-Hans":
+			return used + " 个 token"
+		}
+	}
+}
+
+// GoalTokensOf says "{used}/{budget} tokens"
+// in the language the app shows under cx.
+func GoalTokensOf(cx *core.Scope, used string, budget string) string {
+	return For(cx).GoalTokensOf(used, budget)
+}
+
+// GoalTokensOf is the package's GoalTokensOf in the language of msgs.
+func (msgs Messages) GoalTokensOf(used string, budget string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GoalTokensOf(used, budget))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GoalTokensOf; f != nil {
+			return f(used, budget)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(used) + "/" + msgs.arg(budget) + " tokens"
+		case "ja":
+			return used + "/" + budget + " トークン"
+		case "zh-Hans":
+			return used + "/" + budget + " 个 token"
+		}
+	}
+}
+
+// GoalTurnLimitReached says "Turn limit reached. Raise it to resume."
+// in the language the app shows under cx.
+func GoalTurnLimitReached(cx *core.Scope) string { return For(cx).GoalTurnLimitReached() }
+
+// GoalTurnLimitReached is the package's GoalTurnLimitReached in the language of msgs.
+func (msgs Messages) GoalTurnLimitReached() string { return msgs.text(textGoalTurnLimitReached) }
+
+// GoalTokenBudgetReached says "Token budget reached. Raise it to resume."
+// in the language the app shows under cx.
+func GoalTokenBudgetReached(cx *core.Scope) string { return For(cx).GoalTokenBudgetReached() }
+
+// GoalTokenBudgetReached is the package's GoalTokenBudgetReached in the language of msgs.
+func (msgs Messages) GoalTokenBudgetReached() string { return msgs.text(textGoalTokenBudgetReached) }
+
+// GoalNoProgress says "{count, plural, one {No progress in # turn} other {No progress in # turns}}"
+// in the language the app shows under cx.
+func GoalNoProgress(cx *core.Scope, count int) string { return For(cx).GoalNoProgress(count) }
+
+// GoalNoProgress is the package's GoalNoProgress in the language of msgs.
+func (msgs Messages) GoalNoProgress(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GoalNoProgress(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GoalNoProgress; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("No progress in ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" turn")
+			default:
+				b.WriteString("No progress in ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" turns")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" ターン連続で進展なし")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("连续 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 轮没有进展")
+			}
+			return b.String()
+		}
+	}
+}
+
+// GoalResumesAt says "Resumes at {time}"
+// in the language the app shows under cx.
+func GoalResumesAt(cx *core.Scope, time_ string) string { return For(cx).GoalResumesAt(time_) }
+
+// GoalResumesAt is the package's GoalResumesAt in the language of msgs.
+func (msgs Messages) GoalResumesAt(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GoalResumesAt(time_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GoalResumesAt; f != nil {
+			return f(time_)
+		}
+		switch lang {
+		case "", "en":
+			return "Resumes at " + msgs.arg(time_)
+		case "ja":
+			return time_ + " に再開"
+		case "zh-Hans":
+			return time_ + " 恢复"
+		}
+	}
+}
+
+// GoalPause says "Pause"
+// in the language the app shows under cx.
+func GoalPause(cx *core.Scope) string { return For(cx).GoalPause() }
+
+// GoalPause is the package's GoalPause in the language of msgs.
+func (msgs Messages) GoalPause() string { return msgs.text(textGoalPause) }
+
+// GoalResume says "Resume"
+// in the language the app shows under cx.
+func GoalResume(cx *core.Scope) string { return For(cx).GoalResume() }
+
+// GoalResume is the package's GoalResume in the language of msgs.
+func (msgs Messages) GoalResume() string { return msgs.text(textGoalResume) }
+
+// GoalClear says "Clear goal"
+// in the language the app shows under cx.
+func GoalClear(cx *core.Scope) string { return For(cx).GoalClear() }
+
+// GoalClear is the package's GoalClear in the language of msgs.
+func (msgs Messages) GoalClear() string { return msgs.text(textGoalClear) }
+
+// GoalStarted says "Goal: {objective}"
+// in the language the app shows under cx.
+func GoalStarted(cx *core.Scope, objective string) string { return For(cx).GoalStarted(objective) }
+
+// GoalStarted is the package's GoalStarted in the language of msgs.
+func (msgs Messages) GoalStarted(objective string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GoalStarted(objective))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GoalStarted; f != nil {
+			return f(objective)
+		}
+		switch lang {
+		case "", "en":
+			return "Goal: " + msgs.arg(objective)
+		case "ja":
+			return "ゴール：" + objective
+		case "zh-Hans":
+			return "目标：" + objective
+		}
+	}
+}
+
+// GoalTurnRow says "Goal turn {turn}"
+// in the language the app shows under cx.
+func GoalTurnRow(cx *core.Scope, turn string) string { return For(cx).GoalTurnRow(turn) }
+
+// GoalTurnRow is the package's GoalTurnRow in the language of msgs.
+func (msgs Messages) GoalTurnRow(turn string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GoalTurnRow(turn))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GoalTurnRow; f != nil {
+			return f(turn)
+		}
+		switch lang {
+		case "", "en":
+			return "Goal turn " + msgs.arg(turn)
+		case "ja":
+			return "ゴールのターン " + turn
+		case "zh-Hans":
+			return "目标第 " + turn + " 轮"
+		}
+	}
+}
+
+// GoalTurnRowOf says "Goal turn {turn}/{max}"
+// in the language the app shows under cx.
+func GoalTurnRowOf(cx *core.Scope, turn string, max_ string) string {
+	return For(cx).GoalTurnRowOf(turn, max_)
+}
+
+// GoalTurnRowOf is the package's GoalTurnRowOf in the language of msgs.
+func (msgs Messages) GoalTurnRowOf(turn string, max_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GoalTurnRowOf(turn, max_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GoalTurnRowOf; f != nil {
+			return f(turn, max_)
+		}
+		switch lang {
+		case "", "en":
+			return "Goal turn " + msgs.arg(turn) + "/" + msgs.arg(max_)
+		case "ja":
+			return "ゴールのターン " + turn + "/" + max_
+		case "zh-Hans":
+			return "目标第 " + turn + "/" + max_ + " 轮"
+		}
+	}
+}
+
+// GoalAchieved says "Goal achieved · {count, plural, one {# turn} other {# turns}} · {duration}"
+// in the language the app shows under cx.
+func GoalAchieved(cx *core.Scope, count int, duration string) string {
+	return For(cx).GoalAchieved(count, duration)
+}
+
+// GoalAchieved is the package's GoalAchieved in the language of msgs.
+func (msgs Messages) GoalAchieved(count int, duration string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GoalAchieved(count, duration))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GoalAchieved; f != nil {
+			return f(count, duration)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			b.WriteString("Goal achieved · ")
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" turn")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" turns")
+			}
+			b.WriteString(" · ")
+			b.WriteString(msgs.arg(duration))
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			b.WriteString("ゴール達成 · ")
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" ターン")
+			}
+			b.WriteString(" · ")
+			b.WriteString(duration)
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			b.WriteString("目标已达成 · ")
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 轮")
+			}
+			b.WriteString(" · ")
+			b.WriteString(duration)
+			return b.String()
+		}
+	}
+}
+
+// GoalNeedsAgent says "Select an agent to give it a goal"
+// in the language the app shows under cx.
+func GoalNeedsAgent(cx *core.Scope) string { return For(cx).GoalNeedsAgent() }
+
+// GoalNeedsAgent is the package's GoalNeedsAgent in the language of msgs.
+func (msgs Messages) GoalNeedsAgent() string { return msgs.text(textGoalNeedsAgent) }
+
+// GoalNoAttachments says "/goal does not take attachments"
+// in the language the app shows under cx.
+func GoalNoAttachments(cx *core.Scope) string { return For(cx).GoalNoAttachments() }
+
+// GoalNoAttachments is the package's GoalNoAttachments in the language of msgs.
+func (msgs Messages) GoalNoAttachments() string { return msgs.text(textGoalNoAttachments) }
+
+// GoalCommandUsage says "/goal <objective> sets a goal; /goal pause, resume or clear controls it"
+// in the language the app shows under cx.
+func GoalCommandUsage(cx *core.Scope) string { return For(cx).GoalCommandUsage() }
+
+// GoalCommandUsage is the package's GoalCommandUsage in the language of msgs.
+func (msgs Messages) GoalCommandUsage() string { return msgs.text(textGoalCommandUsage) }
 
 // UsageDurationDaysHours says "{days}d {hours}h"
 // in the language the app shows under cx.

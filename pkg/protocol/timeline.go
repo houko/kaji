@@ -19,6 +19,9 @@ const (
 	// TimelineUsageResumed records the prompt the daemon sent to continue a turn after its account usage limit reset.
 	TimelineUsageResumed TimelineItemType = "usage_resumed"
 	TimelineVisual       TimelineItemType = "visual"
+	// TimelineGoalTurn records the directive the daemon sent to start a goal turn; TimelineGoalAchieved is the divider recorded when the agent completes its goal.
+	TimelineGoalTurn     TimelineItemType = "goal_turn"
+	TimelineGoalAchieved TimelineItemType = "goal_achieved"
 )
 
 // ToolCallStatus tracks the lifecycle of an individual tool invocation.
@@ -111,6 +114,8 @@ type TimelineItem struct {
 	// Visual fields (Type == TimelineVisual): the HTML visual an agent published with render_visual, stored at VisualPath(VisualID) in the workspace and titled by Title.
 	VisualID     string `json:"visualId,omitempty"`
 	VisualHeight int    `json:"visualHeight,omitempty"`
+	// Goal details a TimelineGoalTurn or TimelineGoalAchieved row.
+	Goal *TimelineGoal `json:"goal,omitempty"`
 }
 
 // TurnDiffStat summarizes what one agent turn changed in its checkout, between its start and end checkpoints.
