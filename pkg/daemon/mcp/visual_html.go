@@ -51,8 +51,8 @@ func buildVisualPage(src, root, cwd string) (visualPage, error) {
 	}
 	in := &visualInliner{root: realRoot, cwd: cwd}
 	var out bytes.Buffer
-	// cspAt is where the CSP meta goes: after <head>, else after <html>, else after the doctype, else first.
-	cspAt, headSeen, htmlSeen := 0, false, false
+	// cspAt is where the CSP meta goes: after <head>, else after <html>, else after the doctype, else first. It never moves past markup the page renders or runs, as a meta CSP only guards what follows it; fixed records that such markup was seen.
+	cspAt, headSeen, htmlSeen, fixed := 0, false, false, false
 	z := xhtml.NewTokenizer(strings.NewReader(src))
 	for {
 		tt := z.Next()
@@ -66,16 +66,35 @@ func buildVisualPage(src, root, cwd string) (visualPage, error) {
 		switch tt {
 		case xhtml.DoctypeToken:
 			out.Write(raw)
-			if !htmlSeen && !headSeen {
+			if !fixed && !htmlSeen && !headSeen {
 				cspAt = out.Len()
 			}
+			continue
+		case xhtml.CommentToken:
+			out.Write(raw)
+			continue
+		case xhtml.TextToken:
+			out.Write(raw)
+			fixed = fixed || strings.TrimSpace(string(raw)) != ""
 			continue
 		case xhtml.StartTagToken, xhtml.SelfClosingTagToken:
 		default:
 			out.Write(raw)
+			fixed = true
 			continue
 		}
 		tok := z.Token()
+		switch {
+		case tok.Data == "head" && !headSeen && !fixed:
+			out.Write(raw)
+			headSeen, cspAt = true, out.Len()
+			continue
+		case tok.Data == "html" && !htmlSeen && !headSeen && !fixed:
+			out.Write(raw)
+			htmlSeen, cspAt = true, out.Len()
+			continue
+		}
+		fixed = true
 		switch tok.Data {
 		case "base":
 			continue
@@ -94,12 +113,6 @@ func buildVisualPage(src, root, cwd string) (visualPage, error) {
 			}
 		}
 		out.Write(raw)
-		switch {
-		case tok.Data == "head" && !headSeen:
-			headSeen, cspAt = true, out.Len()
-		case tok.Data == "html" && !htmlSeen && !headSeen:
-			htmlSeen, cspAt = true, out.Len()
-		}
 	}
 	b := out.Bytes()
 	page := make([]byte, 0, len(b)+len(visualCSPMeta))

