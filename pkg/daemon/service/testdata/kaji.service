@@ -1,0 +1,17 @@
+[Unit]
+Description=Kaji daemon
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/home/dev/.kaji/bin/kaji daemon run --home /home/dev/.kaji --service-managed
+Environment=PATH=/home/dev/.local/bin:/usr/bin:/bin
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=30
+StandardOutput=append:/home/dev/.kaji/daemon.log
+StandardError=append:/home/dev/.kaji/daemon.log
+
+[Install]
+WantedBy=default.target

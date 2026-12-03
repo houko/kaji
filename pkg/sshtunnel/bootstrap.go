@@ -321,10 +321,11 @@ func PlanInstall(probe ProbeResult, opts BootstrapOptions) (InstallPlan, error) 
 		return InstallPlan{Source: SourceNone, UpToDate: true}, nil
 	}
 	outdated := running && (!sameBinary || (probe.DaemonVersion != "" && probe.DaemonVersion != opts.Version))
-	if outdated && probe.LiveSessions() && !opts.Force {
+	restart := outdated || (running && probe.ServiceManaged != opts.Service)
+	if restart && probe.LiveSessions() && !opts.Force {
 		return InstallPlan{}, &BootstrapError{Code: ErrSessionsBlockUpdate, Detail: fmt.Sprintf("%d running agents, %d terminals", probe.RunningAgents, probe.Terminals)}
 	}
-	plan := InstallPlan{Restart: outdated || (running && probe.ServiceManaged != opts.Service)}
+	plan := InstallPlan{Restart: restart}
 	switch {
 	case sameBinary:
 		plan.Source = SourceNone
