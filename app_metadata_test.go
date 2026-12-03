@@ -24,7 +24,7 @@ func TestKajiAIMetadataVisual(t *testing.T) {
 	app.WaitFor("id:pane-diff", 3*time.Second)
 	app.WaitFor("id:diff-commit-msg", 5*time.Second)
 	app.WaitFor("id:diff-commit-generate", 3*time.Second)
-	app.WaitFor("id:diff-viewer", 5*time.Second)
+	app.WaitFor("id:diff-file-main.go >> id:diff-viewer", 5*time.Second)
 	app.Settle()
 	app.Screenshot("ai-metadata/after-diff-commit")
 

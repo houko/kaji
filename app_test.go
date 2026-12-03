@@ -71,7 +71,7 @@ func TestKajiDesktopFullWorkflow(t *testing.T) {
 	// 4. Switch to Diff pane (demo repo has real uncommitted edits!) and toggle Unified vs Split reactively.
 	app.Press("id:tab-diff")
 	app.WaitFor("id:pane-diff", 3*time.Second)
-	app.WaitFor("id:diff-viewer", 5*time.Second)
+	app.WaitFor("id:diff-file-main.go >> id:diff-viewer", 5*time.Second)
 	app.Screenshot("04-desktop-diff-split")
 	app.Press("id:diff-toggle-unified")
 	app.Settle()
@@ -231,7 +231,7 @@ func TestKajiDarkModeVisualAcceptance(t *testing.T) {
 	app.WaitFor("text:Analysis for", 5*time.Second)
 	app.Press("id:btn-split-pane")
 	app.WaitFor("id:split-pane-host", 3*time.Second)
-	app.WaitFor("id:diff-viewer", 5*time.Second)
+	app.WaitFor("id:diff-file-main.go >> id:diff-viewer", 5*time.Second)
 	app.Screenshot("16-desktop-dark-chat-diff-split")
 
 	// Also verify live interactive Ghostty terminal in dark mode with real shell command output.
@@ -1099,9 +1099,9 @@ func TestKajiGitCheckoutOpsVisualAcceptance(t *testing.T) {
 
 	// Diff pane: the all-changes mode and the ignore-whitespace toggle.
 	app.Press("id:tab-diff")
-	app.WaitFor("id:diff-viewer", 5*time.Second)
+	app.WaitFor("id:diff-file-main.go >> id:diff-viewer", 5*time.Second)
 	app.Press("id:diff-ignore-whitespace")
-	app.WaitFor("id:diff-viewer-ignore-whitespace", 5*time.Second)
+	app.WaitFor("id:diff-file-main.go >> id:diff-viewer-ignore-whitespace", 5*time.Second)
 	app.Settle()
 	app.Screenshot("git-checkout-ops/diff-pane")
 }
