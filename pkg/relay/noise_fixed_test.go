@@ -1,25 +1,17 @@
 package relay
 
-import "testing"
+import (
+	"bytes"
+	"testing"
+)
 
+// fixedEphemeralNKInitiator and fixedEphemeralNKResponder draw the ephemeral private key from fixed bytes so handshakes are reproducible.
 func fixedEphemeralNKInitiator(t *testing.T, remoteStatic [KeyLength]byte, prologue, ephemeralSecret []byte) *NoiseNKHandshake {
 	t.Helper()
-	kp, err := KeyPairFromSecret(ephemeralSecret)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hs := NewNoiseNKInitiator(remoteStatic, prologue)
-	hs.ephemeral = &kp
-	return hs
+	return newNoiseNKInitiator(remoteStatic, prologue, bytes.NewReader(ephemeralSecret))
 }
 
 func fixedEphemeralNKResponder(t *testing.T, localStatic KeyPair, prologue, ephemeralSecret []byte) *NoiseNKHandshake {
 	t.Helper()
-	kp, err := KeyPairFromSecret(ephemeralSecret)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hs := NewNoiseNKResponder(localStatic, prologue)
-	hs.ephemeral = &kp
-	return hs
+	return newNoiseNKResponder(localStatic, prologue, bytes.NewReader(ephemeralSecret))
 }
