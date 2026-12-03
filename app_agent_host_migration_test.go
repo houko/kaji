@@ -237,7 +237,7 @@ func TestKajiAgentHostMigrationVisualAcceptance(t *testing.T) {
 		t.Fatalf("continued agent %+v", moved)
 	}
 	app.WaitFor("id:agent-tab-"+moved.ID, 15*time.Second)
-	app.WaitFor("text:/Retry failed invoices with backoff/", 10*time.Second)
+	app.WaitFor("text:Retry failed invoices with backoff", 10*time.Second)
 	if app.Exists("id:agent-moved-banner") {
 		t.Fatal("the continued agent shows the moved banner")
 	}
