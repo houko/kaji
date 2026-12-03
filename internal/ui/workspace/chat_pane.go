@@ -838,7 +838,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 							OnLinkPress:     func(e textview.LinkPressEvent) { openReplyLink(cx, app, e.URL) },
 							RenderImage:     func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
 						},
-						quoteSelectionButton(cx, app, itemFn, selection),
+						quoteSelectionButton(cx, app, agentID, itemFn, selection),
 					},
 				},
 				// Clickable file-path chips extracted from assistant response (opens directly in Editor!)

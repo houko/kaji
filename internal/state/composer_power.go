@@ -324,7 +324,12 @@ func (s *AppState) AttachResponseQuote(agentID, itemID, text string) {
 			break
 		}
 	}
-	s.attachOnce(protocol.AgentAttachment{Type: protocol.AttachmentResponseQuote, Name: title, Path: itemID, MimeType: "application/kaji-response-quote", Data: text})
+	// A quote from the split's transcript goes into the split's composer.
+	key := s.Chat.ActiveDraftKey()
+	if s.SplitPane.GetUntracked() == PaneAgentChat && agentID != "" && s.SplitAgentID.GetUntracked() == agentID {
+		key = AgentDraftKey(agentID)
+	}
+	s.attachOnceTo(key, protocol.AgentAttachment{Type: protocol.AttachmentResponseQuote, Name: title, Path: itemID, MimeType: "application/kaji-response-quote", Data: text})
 	if clipped {
 		s.NotifyInfo(locales.ComposerQuoteClipped(s.Scope, strconv.Itoa(protocol.ResponseQuoteMaxChars)))
 	}
@@ -342,13 +347,18 @@ func quoteKey(a protocol.AgentAttachment) string {
 
 // attachOnce adds att to the composer on screen unless it is already there.
 func (s *AppState) attachOnce(att protocol.AgentAttachment) {
+	s.attachOnceTo(s.Chat.ActiveDraftKey(), att)
+}
+
+// attachOnceTo adds att to composer draftKey unless it is already there.
+func (s *AppState) attachOnceTo(draftKey string, att protocol.AgentAttachment) {
 	key := AttachmentKey(att)
-	for _, a := range s.PendingAttachments.GetUntracked() {
+	for _, a := range s.Chat.Draft(draftKey).Attachments {
 		if AttachmentKey(a) == key {
 			return
 		}
 	}
-	s.Chat.appendAttachment(s.Chat.ActiveDraftKey(), att)
+	s.Chat.appendAttachment(draftKey, att)
 }
 
 // --- Agent references ---
