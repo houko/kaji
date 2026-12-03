@@ -28,6 +28,8 @@ type triggerForm struct {
 	prChange       *core.Signal[string]
 	endpoint       *core.Signal[*protocol.WebhookEndpoint]
 	secret         *core.Signal[string]
+	// endpointWanted is the endpoint the dialog last asked for, so a reply that arrives after the dialog moved to another schedule is dropped.
+	endpointWanted string
 }
 
 func newTriggerForm(cx *core.Scope) triggerForm {
@@ -50,6 +52,7 @@ func (f *triggerForm) resetTriggers() {
 	f.prChange.Set(protocol.PRChangeAny)
 	f.endpoint.Set(nil)
 	f.secret.Set("")
+	f.endpointWanted = ""
 }
 
 func (f *triggerForm) loadTriggers(sc protocol.Schedule) {
@@ -120,6 +123,7 @@ func (f *triggerForm) loadEndpoint(app *state.AppState, sc protocol.Schedule) {
 		return
 	}
 	id := sc.Webhook.EndpointID
+	f.endpointWanted = id
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -131,7 +135,11 @@ func (f *triggerForm) loadEndpoint(app *state.AppState, sc protocol.Schedule) {
 		for i := range hooks {
 			if hooks[i].ID == id {
 				ep := hooks[i]
-				app.Scope.Post(func() { f.endpoint.Set(&ep) })
+				app.Scope.Post(func() {
+					if f.endpointWanted == id {
+						f.endpoint.Set(&ep)
+					}
+				})
 			}
 		}
 	}()
@@ -152,6 +160,9 @@ func (f *triggerForm) revealSecret(app *state.AppState, rotate bool) {
 			return
 		}
 		app.Scope.Post(func() {
+			if f.endpointWanted != ep.ID {
+				return
+			}
 			shown := *ep
 			shown.SecretRevealed = true
 			f.endpoint.Set(&shown)

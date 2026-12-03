@@ -140,7 +140,13 @@ func newScheduleHooksCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "hooks",
 		Short: "List the webhook endpoints of schedules and workflows",
-		Args:  cobra.NoArgs,
+		Long: `List the webhook endpoints of schedules and workflows, or show or rotate an endpoint's signing secret.
+
+Senders POST to the endpoint URL and sign each delivery according to the endpoint's preset:
+  github        X-Hub-Signature-256: sha256=<hex HMAC-SHA256 of the body>; event in X-GitHub-Event, delivery id in X-GitHub-Delivery
+  gitlab-token  X-Gitlab-Token: <secret>; event from the body's object_kind, delivery id in X-Gitlab-Event-UUID
+  generic-hmac  X-Webhook-Timestamp: <unix seconds, within 5 minutes> and X-Webhook-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<body>">; event in X-Webhook-Event (or the body's event/type), delivery id in X-Webhook-Id (or the body's id)`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if reveal != "" && rotate != "" {
 				return errors.New("specify at most one of --reveal or --rotate")

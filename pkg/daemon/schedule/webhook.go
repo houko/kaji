@@ -170,7 +170,7 @@ func VerifyWebhook(preset, secret string, h http.Header, payload []byte, now tim
 	return nil
 }
 
-// SignWebhook computes the signature header value a sender using preset would send; tests and `kaji schedule hooks` examples use it. timestamp is ignored by presets that do not sign one.
+// SignWebhook computes the signature header value a sender using preset would send; tests use it to sign their deliveries. timestamp is ignored by presets that do not sign one.
 func SignWebhook(preset, secret string, payload []byte, timestamp int64) (headerName, value string) {
 	p := webhookPresets[preset]
 	if p.signature.token {

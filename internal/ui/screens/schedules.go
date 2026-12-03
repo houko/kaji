@@ -316,6 +316,8 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 			app.NotifyError(locales.SchedulesRequired(cx))
 			return
 		}
+		// A webhook without an endpoint yet (a new schedule, or one the webhook was just turned on for) only gets its address and one-time secret from this save.
+		newWebhook := sc.Webhook != nil && sc.Webhook.EndpointID == ""
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -330,8 +332,8 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 				return
 			}
 			app.Scope.Post(func() {
-				if editingID == "" && saved.Webhook != nil {
-					// A new webhook's address and one-time secret only exist now, so the dialog stays open on the saved schedule to show them.
+				if newWebhook && saved.Webhook != nil {
+					// The dialog stays open on the saved schedule to show them.
 					openEdit(saved)
 					return
 				}

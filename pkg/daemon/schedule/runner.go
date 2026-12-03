@@ -568,7 +568,8 @@ func (r *Runner) Trigger(scheduleID string, ev protocol.ScheduleRunTrigger) (boo
 	if !queued {
 		return false, ErrTriggerQueueFull
 	}
-	r.drain(scheduleID)
+	// Starting the agent (a worktree, setup scripts) can outlast a sender's delivery timeout, so the run starts in the background and the caller answers at once.
+	go r.drain(scheduleID)
 	return true, nil
 }
 
