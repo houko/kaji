@@ -412,7 +412,7 @@ func goalTurnItem(item protocol.TimelineItem, goal *protocol.TimelineGoal) proto
 	return item
 }
 
-// goalCanStartLocked reports whether nothing else should run before the agent's next goal turn: no running turn, rewind, queued input, pending approval or question, and no armed usage-limit continuation. Caller holds la.mu.
+// goalCanStartLocked reports whether nothing else should run before the agent's next goal turn: no running turn, rewind, queued input, pending approval or question, cost cap or budget holding the agent, and no armed usage-limit continuation. Caller holds la.mu.
 func (la *liveAgent) goalCanStartLocked() bool {
 	s := la.snap
 	switch {
@@ -421,6 +421,8 @@ func (la *liveAgent) goalCanStartLocked() bool {
 	case s.Status == protocol.AgentStatusRunning, s.Status == protocol.AgentStatusInitializing, s.Status == protocol.AgentStatusClosed:
 		return false
 	case len(s.QueuedMessages) > 0, len(s.PendingPermissions) > 0, len(s.PendingQuestions) > 0:
+		return false
+	case s.Limits != nil && s.Limits.Stop.Holds():
 		return false
 	}
 	return !s.UsageLimit.WaitingForReset()

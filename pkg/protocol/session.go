@@ -217,9 +217,11 @@ type CreateProjectRequest struct {
 }
 
 type CreateWorkspaceRequest struct {
-	ProjectID      string       `json:"projectId,omitempty"`
-	Cwd            string       `json:"cwd,omitempty"`
-	Title          string       `json:"title,omitempty"`
+	ProjectID string `json:"projectId,omitempty"`
+	Cwd       string `json:"cwd,omitempty"`
+	Title     string `json:"title,omitempty"`
+	// TitleSource overrides who Title counts as set by; empty means TitleSourceUser when Title is set and TitleSourceAuto otherwise.
+	TitleSource    TitleSource  `json:"titleSource,omitempty"`
 	CreateWorktree bool         `json:"createWorktree,omitempty"`
 	BranchName     string       `json:"branchName,omitempty"`
 	BaseBranch     string       `json:"baseBranch,omitempty"`
@@ -271,6 +273,8 @@ type CreateAgentRequest struct {
 	NotifyOnFinish bool `json:"notifyOnFinish,omitempty"`
 	// TurnStallMinutes overrides the daemon's turn_stall_minutes for the turn Prompt starts; 0 disables the stall watchdog for it.
 	TurnStallMinutes *int `json:"turnStallMinutes,omitempty"`
+	// Budget limits what the new agent may spend; nil gives an agent created by another agent the daemon's child_agent_default_budget.
+	Budget *ChildBudget `json:"budget,omitempty"`
 }
 
 type SendAgentMessageRequest struct {
@@ -300,6 +304,8 @@ type UpdateAgentRequest struct {
 	ProviderOptions map[string]any `json:"providerOptions,omitempty"`
 	// Labels are merged into the agent's existing labels; an empty value removes that key.
 	Labels map[string]string `json:"labels,omitempty"`
+	// ResetTitle clears a title the user set: the agent goes back to the title derived from its first prompt, which generation may replace. It wins over Title.
+	ResetTitle bool `json:"resetTitle,omitempty"`
 }
 
 type PermissionResponseRequest struct {
@@ -376,6 +382,9 @@ type CheckoutDiffRequest struct {
 	// FromRef and ToRef select the checkpoints of a DiffModeTurn diff; ToRef empty compares with the working tree.
 	FromRef string `json:"fromRef,omitempty"`
 	ToRef   string `json:"toRef,omitempty"`
+	// Paths narrows the diff to these files, and LoadGenerated loads the contents of large generated files a full diff leaves Deferred (the diff pane's "Load diff").
+	Paths         []string `json:"paths,omitempty"`
+	LoadGenerated bool     `json:"loadGenerated,omitempty"`
 }
 
 type CheckoutDiffResponse struct {

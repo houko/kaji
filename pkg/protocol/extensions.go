@@ -569,6 +569,8 @@ type WorkspaceEnvResponse struct {
 	WorkspaceID string            `json:"workspaceId"`
 	Env         map[string]string `json:"env"`
 	DotEnvPath  string            `json:"dotEnvPath,omitempty"`
+	// Secrets names the secrets in effect for the workspace, which processes get over Env; never their values.
+	Secrets []SecretInfo `json:"secrets,omitempty"`
 }
 
 type ListeningPort struct {

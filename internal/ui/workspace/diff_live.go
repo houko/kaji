@@ -127,11 +127,11 @@ func liveDiffCurrent(app *state.AppState, k liveDiffKey) bool {
 	return t != nil && t.FromRef == k.fromRef && t.ToRef == k.toRef
 }
 
-// diffFileNotice explains why a binary or oversized file has no diff body.
-func diffFileNotice(cx *core.Scope, file func() *protocol.CheckoutDiffFile) core.Node {
+// diffFileNotice explains why a binary, oversized or deferred generated file has no diff body, and offers to load a deferred one.
+func diffFileNotice(cx *core.Scope, file func() *protocol.CheckoutDiffFile, hooks diffStackHooks) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{
-		When: func() bool { f := file(); return f != nil && (f.Binary || f.TooLarge) },
+		When: func() bool { f := file(); return f != nil && (f.Binary || f.TooLarge || f.Deferred) },
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
 				TestID: "diff-file-notice",
@@ -139,11 +139,28 @@ func diffFileNotice(cx *core.Scope, file func() *protocol.CheckoutDiffFile) core
 				Children: []core.Node{
 					ui.Icon(lucide.FileText, 14, colors.Muted),
 					ui.Textf(func() string {
-						if f := file(); f != nil && f.Binary {
+						f := file()
+						switch {
+						case f != nil && f.Binary:
 							return locales.DiffBinaryFile(cx)
+						case f != nil && f.Deferred:
+							return locales.DiffGeneratedDeferred(cx)
 						}
 						return locales.DiffTooLargeFile(cx)
 					}, 12.5, ui.Regular, colors.Muted),
+					core.Show{
+						When: func() bool { f := file(); return f != nil && f.Deferred && !f.Binary },
+						Then: func(cx *core.Scope) core.Node {
+							return ui.Button{
+								TestID:   "diff-file-load-" + core.Untracked(cx, file).Path,
+								TextFunc: func() string { return locales.DiffLoadDiff(cx) },
+								Variant:  ui.ButtonOutline,
+								Size:     ui.SizeSmall,
+								Busy:     func() bool { return hooks.loading(*file()) },
+								OnPress:  func() { hooks.load(*file()) },
+							}
+						},
+					},
 				},
 			}
 		},

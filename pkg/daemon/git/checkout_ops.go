@@ -392,8 +392,10 @@ func (s *Service) CommitDiff(ctx context.Context, cwd, sha, path string) (protoc
 		parent = strings.TrimSpace(p)
 	}
 	spec := diffSpec{args: []string{"diff", parent, full}, oldRef: parent, newRef: full}
+	// A single file asked for by path loads in full, even a large generated one.
 	if path != "" {
 		spec.paths = []string{path}
+		spec.loadGenerated = true
 	}
 	budget := &diffBudget{remaining: totalDiffMaxBytes}
 	files, err := s.trackedDiff(ctx, cwd, spec, false, budget)
@@ -416,6 +418,8 @@ func (s *Service) CommitDiff(ctx context.Context, cwd, sha, path string) (protoc
 			fmt.Fprintf(&patch, "# %s: binary diff omitted\n", f.Path)
 		case f.TooLarge:
 			fmt.Fprintf(&patch, "# %s: diff too large omitted\n", f.Path)
+		case f.Deferred:
+			fmt.Fprintf(&patch, "# %s: generated file diff omitted\n", f.Path)
 		default:
 			patch.WriteString(f.Patch)
 		}
