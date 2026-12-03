@@ -88,6 +88,8 @@ var Parameters = map[string][]string{
 	"DiffNotesClearDescription":      {"count"},
 	"ResourcesProcesses":             {"count"},
 	"ResourcesEndTitle":              {"name"},
+	"SearchChatsWarnUnknownField":    {"token"},
+	"SearchChatsWarnInvalid":         {"token"},
 	"ContentSearchSummary":           {"results", "files"},
 	"ContentSearchSummaryTruncated":  {"results", "files"},
 	"QuestionRemoveAttachment":       {"name"},
@@ -281,6 +283,8 @@ type Translation struct {
 	DiffNotesClearDescription      func(count int) string
 	ResourcesProcesses             func(count int) string
 	ResourcesEndTitle              func(name string) string
+	SearchChatsWarnUnknownField    func(token string) string
+	SearchChatsWarnInvalid         func(token string) string
 	ContentSearchSummary           func(results int, files int) string
 	ContentSearchSummaryTruncated  func(results int, files int) string
 	QuestionRemoveAttachment       func(name string) string
@@ -766,6 +770,12 @@ const (
 	textSearchChatsTitle
 	textSearchChatsPlaceholder
 	textSearchChatsEmpty
+	textSearchChatsNoMatches
+	textSearchChatsKindTitle
+	textSearchChatsKindMessage
+	textSearchChatsKindTool
+	textSearchChatsKindFile
+	textSearchChatsWarnCommit
 	textContentSearchTitle
 	textContentSearchPlaceholder
 	textContentSearchMatchCase
@@ -2076,6 +2086,12 @@ var keyOfText = [numTexts]string{
 	"searchChatsTitle",
 	"searchChatsPlaceholder",
 	"searchChatsEmpty",
+	"searchChatsNoMatches",
+	"searchChatsKindTitle",
+	"searchChatsKindMessage",
+	"searchChatsKindTool",
+	"searchChatsKindFile",
+	"searchChatsWarnCommit",
 	"contentSearchTitle",
 	"contentSearchPlaceholder",
 	"contentSearchMatchCase",
@@ -3382,8 +3398,14 @@ var textsEn = i18n.NewTexts(""+
 	"Plugin Settings"+
 	"Custom binary path (optional)"+
 	"Global Chat Search"+
-	"Search across all workspaces and timelines…"+
+	"Search chats, or narrow with provider:, file:, in:title, after:3d…"+
 	"Type to search conversation timelines."+
+	"No matching chats."+
+	"Title"+
+	"Message"+
+	"Tool"+
+	"File"+
+	"commit: needs commit trailers, so it filters nothing yet"+
 	"Search in Files"+
 	"Search file contents…"+
 	"Match case"+
@@ -4687,8 +4709,14 @@ var textsEn = i18n.NewTexts(""+
 		15,
 		29,
 		18,
-		45,
+		68,
 		38,
+		18,
+		5,
+		7,
+		4,
+		4,
+		56,
 		15,
 		23,
 		10,
@@ -5995,8 +6023,14 @@ var textsJa = i18n.NewTexts(""+
 	"プラグイン設定"+
 	"カスタム実行ファイルパス（任意）"+
 	"グローバルチャット検索"+
-	"すべてのワークスペースと履歴を検索…"+
+	"チャットを検索、provider:・file:・in:title・after:3d で絞り込み…"+
 	"キーワードを入力して検索します。"+
+	"一致するチャットはありません。"+
+	"タイトル"+
+	"メッセージ"+
+	"ツール"+
+	"ファイル"+
+	"commit: にはコミットトレーラーが必要なため、まだ何も絞り込みません"+
 	"ファイル内を検索"+
 	"ファイルの内容を検索…"+
 	"大文字と小文字を区別"+
@@ -7300,8 +7334,14 @@ var textsJa = i18n.NewTexts(""+
 		21,
 		48,
 		33,
-		54,
+		82,
 		48,
+		45,
+		12,
+		15,
+		9,
+		12,
+		95,
 		24,
 		33,
 		30,
@@ -8608,8 +8648,14 @@ var textsZhHans = i18n.NewTexts(""+
 	"插件设置"+
 	"自定义可执行文件路径（可选）"+
 	"全局对话搜索"+
-	"搜索全部工作区与对话历史…"+
+	"搜索对话，或用 provider:、file:、in:title、after:3d 筛选…"+
 	"输入关键词以搜索历史对话。"+
+	"没有匹配的对话。"+
+	"标题"+
+	"消息"+
+	"工具"+
+	"文件"+
+	"commit: 需要提交尾注（commit trailers），目前不会筛选任何内容"+
 	"在文件中搜索"+
 	"搜索文件内容…"+
 	"区分大小写"+
@@ -9913,8 +9959,14 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		42,
 		18,
+		71,
 		39,
-		39,
+		24,
+		6,
+		6,
+		6,
+		6,
+		80,
 		18,
 		21,
 		15,
@@ -11070,6 +11122,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ResourcesEndTitle != nil {
 		s.ResourcesEndTitle = t.ResourcesEndTitle
+	}
+	if t.SearchChatsWarnUnknownField != nil {
+		s.SearchChatsWarnUnknownField = t.SearchChatsWarnUnknownField
+	}
+	if t.SearchChatsWarnInvalid != nil {
+		s.SearchChatsWarnInvalid = t.SearchChatsWarnInvalid
 	}
 	if t.ContentSearchSummary != nil {
 		s.ContentSearchSummary = t.ContentSearchSummary
@@ -15144,7 +15202,7 @@ func SearchChatsTitle(cx *core.Scope) string { return For(cx).SearchChatsTitle()
 // SearchChatsTitle is the package's SearchChatsTitle in the language of msgs.
 func (msgs Messages) SearchChatsTitle() string { return msgs.text(textSearchChatsTitle) }
 
-// SearchChatsPlaceholder says "Search across all workspaces and timelines…"
+// SearchChatsPlaceholder says "Search chats, or narrow with provider:, file:, in:title, after:3d…"
 // in the language the app shows under cx.
 func SearchChatsPlaceholder(cx *core.Scope) string { return For(cx).SearchChatsPlaceholder() }
 
@@ -15157,6 +15215,100 @@ func SearchChatsEmpty(cx *core.Scope) string { return For(cx).SearchChatsEmpty()
 
 // SearchChatsEmpty is the package's SearchChatsEmpty in the language of msgs.
 func (msgs Messages) SearchChatsEmpty() string { return msgs.text(textSearchChatsEmpty) }
+
+// SearchChatsNoMatches says "No matching chats."
+// in the language the app shows under cx.
+func SearchChatsNoMatches(cx *core.Scope) string { return For(cx).SearchChatsNoMatches() }
+
+// SearchChatsNoMatches is the package's SearchChatsNoMatches in the language of msgs.
+func (msgs Messages) SearchChatsNoMatches() string { return msgs.text(textSearchChatsNoMatches) }
+
+// SearchChatsKindTitle says "Title"
+// in the language the app shows under cx.
+func SearchChatsKindTitle(cx *core.Scope) string { return For(cx).SearchChatsKindTitle() }
+
+// SearchChatsKindTitle is the package's SearchChatsKindTitle in the language of msgs.
+func (msgs Messages) SearchChatsKindTitle() string { return msgs.text(textSearchChatsKindTitle) }
+
+// SearchChatsKindMessage says "Message"
+// in the language the app shows under cx.
+func SearchChatsKindMessage(cx *core.Scope) string { return For(cx).SearchChatsKindMessage() }
+
+// SearchChatsKindMessage is the package's SearchChatsKindMessage in the language of msgs.
+func (msgs Messages) SearchChatsKindMessage() string { return msgs.text(textSearchChatsKindMessage) }
+
+// SearchChatsKindTool says "Tool"
+// in the language the app shows under cx.
+func SearchChatsKindTool(cx *core.Scope) string { return For(cx).SearchChatsKindTool() }
+
+// SearchChatsKindTool is the package's SearchChatsKindTool in the language of msgs.
+func (msgs Messages) SearchChatsKindTool() string { return msgs.text(textSearchChatsKindTool) }
+
+// SearchChatsKindFile says "File"
+// in the language the app shows under cx.
+func SearchChatsKindFile(cx *core.Scope) string { return For(cx).SearchChatsKindFile() }
+
+// SearchChatsKindFile is the package's SearchChatsKindFile in the language of msgs.
+func (msgs Messages) SearchChatsKindFile() string { return msgs.text(textSearchChatsKindFile) }
+
+// SearchChatsWarnUnknownField says "Unknown field in {token}, searched as text"
+// in the language the app shows under cx.
+func SearchChatsWarnUnknownField(cx *core.Scope, token string) string {
+	return For(cx).SearchChatsWarnUnknownField(token)
+}
+
+// SearchChatsWarnUnknownField is the package's SearchChatsWarnUnknownField in the language of msgs.
+func (msgs Messages) SearchChatsWarnUnknownField(token string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SearchChatsWarnUnknownField(token))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SearchChatsWarnUnknownField; f != nil {
+			return f(token)
+		}
+		switch lang {
+		case "", "en":
+			return "Unknown field in " + msgs.arg(token) + ", searched as text"
+		case "ja":
+			return token + " のフィールドは不明なため、テキストとして検索します"
+		case "zh-Hans":
+			return token + " 中的字段未知，已按文本搜索"
+		}
+	}
+}
+
+// SearchChatsWarnInvalid says "{token} is not a valid filter and is ignored"
+// in the language the app shows under cx.
+func SearchChatsWarnInvalid(cx *core.Scope, token string) string {
+	return For(cx).SearchChatsWarnInvalid(token)
+}
+
+// SearchChatsWarnInvalid is the package's SearchChatsWarnInvalid in the language of msgs.
+func (msgs Messages) SearchChatsWarnInvalid(token string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SearchChatsWarnInvalid(token))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SearchChatsWarnInvalid; f != nil {
+			return f(token)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(token) + " is not a valid filter and is ignored"
+		case "ja":
+			return token + " は有効な絞り込み条件ではないため無視します"
+		case "zh-Hans":
+			return token + " 不是有效的筛选条件，已忽略"
+		}
+	}
+}
+
+// SearchChatsWarnCommit says "commit: needs commit trailers, so it filters nothing yet"
+// in the language the app shows under cx.
+func SearchChatsWarnCommit(cx *core.Scope) string { return For(cx).SearchChatsWarnCommit() }
+
+// SearchChatsWarnCommit is the package's SearchChatsWarnCommit in the language of msgs.
+func (msgs Messages) SearchChatsWarnCommit() string { return msgs.text(textSearchChatsWarnCommit) }
 
 // ContentSearchTitle says "Search in Files"
 // in the language the app shows under cx.

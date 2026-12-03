@@ -132,12 +132,15 @@ func ParseSearchQuery(q string, now time.Time) (SearchQuery, []SearchWarning) {
 			continue
 		}
 		field := strings.ToLower(tok.field)
+		v := strings.TrimSpace(tok.value)
 		if !slices.Contains(SearchFields, field) {
-			warns = append(warns, SearchWarning{Code: SearchWarnUnknownField, Token: tok.raw})
+			// A bare "name:" is still being typed, so it is searched as text without a warning yet.
+			if v != "" {
+				warns = append(warns, SearchWarning{Code: SearchWarnUnknownField, Token: tok.raw})
+			}
 			out.addTerm(strings.TrimPrefix(tok.raw, "-"), tok.neg)
 			continue
 		}
-		v := strings.TrimSpace(tok.value)
 		if v == "" {
 			// A field still being typed filters nothing yet.
 			continue

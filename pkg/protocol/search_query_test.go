@@ -38,6 +38,7 @@ func TestParseSearchQuery(t *testing.T) {
 		{name: "invalid values", query: "status:sleeping after:soon archived:maybe pr:x in:files", want: SearchQuery{}, warns: []SearchWarning{{SearchWarnInvalidValue, "status:sleeping"}, {SearchWarnInvalidValue, "after:soon"}, {SearchWarnInvalidValue, "archived:maybe"}, {SearchWarnInvalidValue, "pr:x"}, {SearchWarnInvalidValue, "in:files"}}},
 		{name: "negated field", query: "-provider:codex", want: SearchQuery{}, warns: []SearchWarning{{SearchWarnInvalidValue, "-provider:codex"}}},
 		{name: "field being typed", query: "provider: foo", want: SearchQuery{Terms: []string{"foo"}}},
+		{name: "unknown field being typed", query: "pro:", want: SearchQuery{Terms: []string{"pro:"}}},
 		{name: "urls and times stay text", query: "https://example.com/x 10:30", want: SearchQuery{Terms: []string{"https://example.com/x", "10:30"}}},
 		{name: "lone dash", query: "a - b", want: SearchQuery{Terms: []string{"a", "-", "b"}}},
 	}

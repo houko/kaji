@@ -763,9 +763,25 @@ pluginsBinaryPath:
 searchChatsTitle:
   message: Global Chat Search
 searchChatsPlaceholder:
-  message: Search across all workspaces and timelines…
+  message: Search chats, or narrow with provider:, file:, in:title, after:3d…
 searchChatsEmpty:
   message: Type to search conversation timelines.
+searchChatsNoMatches:
+  message: No matching chats.
+searchChatsKindTitle:
+  message: Title
+searchChatsKindMessage:
+  message: Message
+searchChatsKindTool:
+  message: Tool
+searchChatsKindFile:
+  message: File
+searchChatsWarnUnknownField:
+  message: "Unknown field in {token}, searched as text"
+searchChatsWarnInvalid:
+  message: "{token} is not a valid filter and is ignored"
+searchChatsWarnCommit:
+  message: "commit: needs commit trailers, so it filters nothing yet"
 contentSearchTitle:
   message: Search in Files
 contentSearchPlaceholder:

@@ -50,14 +50,17 @@ func TestSearchToolsForOutsidePrincipal(t *testing.T) {
 		}
 	}
 	// A workspace: field cannot widen the scope the caller asked for.
+	res = protocol.SearchAgentsResponse{}
 	call(t, cs, "search_chats", map[string]any{"query": "greeting workspace:ws-b", "workspace_id": "ws-a"}, &res)
 	if len(res.Matches) != 0 {
 		t.Fatalf("fields must only narrow the scope: %+v", res.Matches)
 	}
+	res = protocol.SearchAgentsResponse{}
 	call(t, cs, "search_chats", map[string]any{"query": "file:main.go", "limit": 1}, &res)
 	if len(res.Matches) != 1 || !res.HasMore || res.Matches[0].MatchKind != protocol.SearchKindFile {
 		t.Fatalf("file search page: %+v", res)
 	}
+	res = protocol.SearchAgentsResponse{}
 	call(t, cs, "search_chats", map[string]any{"query": "file:main.go", "limit": 1, "offset": 1}, &res)
 	if len(res.Matches) != 1 || res.HasMore {
 		t.Fatalf("file search second page: %+v", res)
