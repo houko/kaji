@@ -33,6 +33,14 @@ type Forge interface {
 	SetAutoMerge(ctx context.Context, cwd string, number int, method string, enabled bool) error
 	ListIssues(ctx context.Context, cwd, state string, limit int) ([]protocol.ForgeIssue, error)
 	GetIssue(ctx context.Context, cwd string, number int) (*protocol.ForgeIssue, error)
+	// ReplyToThread answers a review thread (a GitHub review thread node id, a GitLab discussion id); forges without thread replies return an error wrapping errors.ErrUnsupported.
+	ReplyToThread(ctx context.Context, cwd string, number int, threadID, body string) error
+	// SetThreadResolved resolves or reopens a review thread, or returns an error wrapping errors.ErrUnsupported.
+	SetThreadResolved(ctx context.Context, cwd string, number int, threadID string, resolved bool) error
+	// SubmitReview submits a review with a summary and inline comments; an event the forge cannot express returns an error wrapping errors.ErrUnsupported.
+	SubmitReview(ctx context.Context, cwd string, number int, in ReviewInput) error
+	// WatchSnapshot reads a change request by its canonical URL, without a checkout, for agent PR watches and linked PR badges.
+	WatchSnapshot(ctx context.Context, ref protocol.ChangeRequestRef) (protocol.ChangeRequestSnapshot, error)
 }
 
 // CreatePRInput carries the fields for opening a change request.
@@ -50,10 +58,17 @@ var ErrNoForge = errors.New("no supported forge (GitHub, GitLab, Gitea, Forgejo,
 // forgeCLI runs a forge CLI (gh, glab, tea) and returns stdout. Tests replace it to feed recorded CLI output.
 var forgeCLI = runForgeCLI
 
+// forgeCLIInput runs a forge CLI with stdin, for API requests whose JSON body is piped in (`gh api --input -`, `glab api --input -`, `tea api -d @-`). Tests replace it to record request bodies.
+var forgeCLIInput = runForgeCLIInput
+
 // forgeCLIEnv keeps forge CLIs non-interactive and their output machine-readable.
 var forgeCLIEnv = []string{"GH_PROMPT_DISABLED=1", "GLAB_NO_PROMPT=1", "NO_COLOR=1", "GLAB_CHECK_UPDATE=false", "GH_NO_UPDATE_NOTIFIER=1", "TEA_NO_UPDATE_CHECK=1"}
 
 func runForgeCLI(ctx context.Context, cwd, bin string, args ...string) (string, error) {
+	return runForgeCLIInput(ctx, cwd, bin, nil, args...)
+}
+
+func runForgeCLIInput(ctx context.Context, cwd, bin string, stdin []byte, args ...string) (string, error) {
 	path, err := exec.LookPath(bin)
 	if err != nil {
 		return "", fmt.Errorf("%s CLI not found on PATH", bin)
@@ -66,6 +81,9 @@ func runForgeCLI(ctx context.Context, cwd, bin string, args ...string) (string, 
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Dir = cwd
 	cmd.Env = append(os.Environ(), forgeCLIEnv...)
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -90,6 +108,10 @@ func redactForgeArgs(args []string) string {
 			switch args[i-1] {
 			case "--title", "--body", "--description", "-t", "-d", "-b":
 				a = "<redacted>"
+			case "-f", "-F", "--raw-field", "--field":
+				if k, _, ok := strings.Cut(a, "="); ok && k == "body" {
+					a = k + "=<redacted>"
+				}
 			}
 		}
 		out[i] = a

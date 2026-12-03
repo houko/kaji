@@ -116,20 +116,21 @@ func (mr gitlabMR) toPR() *protocol.PullRequestInfo {
 		state = "merged"
 	}
 	return &protocol.PullRequestInfo{
-		Number:      mr.IID,
-		Title:       mr.Title,
-		Body:        mr.Description,
-		State:       state,
-		URL:         mr.WebURL,
-		Author:      mr.Author.Username,
-		HeadBranch:  mr.SourceBranch,
-		BaseBranch:  mr.TargetBranch,
-		Draft:       mr.Draft || mr.WorkInProgress,
-		Mergeable:   !mr.HasConflicts && gitlabMergeReady(mr),
-		AutoMerge:   mr.MergeWhenPipelineSucceeds,
-		UpdatedAt:   parseForgeTime(mr.UpdatedAt),
-		Forge:       "gitlab",
-		ProjectPath: gitlabProjectPath(mr.References.Full),
+		Number:           mr.IID,
+		Title:            mr.Title,
+		Body:             mr.Description,
+		State:            state,
+		URL:              mr.WebURL,
+		Author:           mr.Author.Username,
+		HeadBranch:       mr.SourceBranch,
+		BaseBranch:       mr.TargetBranch,
+		Draft:            mr.Draft || mr.WorkInProgress,
+		Mergeable:        gitlabMergeable(mr),
+		MergeStateStatus: gitlabMergeState(mr),
+		AutoMerge:        mr.MergeWhenPipelineSucceeds,
+		UpdatedAt:        parseForgeTime(mr.UpdatedAt),
+		Forge:            "gitlab",
+		ProjectPath:      gitlabProjectPath(mr.References.Full),
 	}
 }
 

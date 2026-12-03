@@ -120,6 +120,26 @@ agentFork:
   message: フォーク
 agentArchive:
   message: アーカイブ
+agentPRChecksFailed:
+  message: チェック失敗
+agentPRUnresolvedThreads:
+  message: "{count, plural, other {未解決のスレッド # 件}}"
+agentPRConflict:
+  message: マージコンフリクトあり
+agentPRBehind:
+  message: ベースブランチより遅れています
+agentPRCreated:
+  message: このエージェントが作成
+agentPRFailureCLIMissing:
+  message: "この変更リクエストを追跡するには {cli} をインストールしてください"
+agentPRFailureNotAuthenticated:
+  message: "この変更リクエストを追跡するには {command} でサインインしてください"
+agentPRFailureNotFound:
+  message: 見つからないか、サインイン中のアカウントにアクセス権がありません
+agentPRFailureRateLimited:
+  message: レート制限中です。後で再試行します
+agentPRFailureError:
+  message: 状態を読み取れませんでした
 agentDelete:
   message: 削除
 agentCopyMessage:
@@ -198,6 +218,8 @@ diffReviewComment:
   message: レビューコメントを追加
 diffSendReview:
   message: レビューをエージェントに送信
+diffPostPRReview:
+  message: PR レビューとして投稿
 gitBranch:
   message: ブランチ
 gitPush:
@@ -1224,6 +1246,38 @@ gitPRReviewChangesRequested:
   message: 変更を要求
 gitPRReviewCommented:
   message: コメント
+gitPRThreadReply:
+  message: 返信
+gitPRThreadReplyPlaceholder:
+  message: 返信を入力（Markdown）
+gitPRThreadSend:
+  message: 返信を送信
+gitPRThreadResolve:
+  message: 解決済みにする
+gitPRThreadUnresolve:
+  message: 未解決に戻す
+gitPRThreadSelect:
+  message: スレッドを選択
+gitPRQueueForAgent:
+  message: "{count, plural, other {# 件のスレッドをエージェントに渡す}}"
+gitPRQueued:
+  message: "{count, plural, other {# 件のスレッドをエージェントに渡しました}}"
+gitPRReview:
+  message: レビュー
+gitPRReviewBodyPlaceholder:
+  message: レビューの概要（Markdown）
+gitPRReviewEventComment:
+  message: コメント
+gitPRReviewEventApprove:
+  message: 承認
+gitPRReviewEventRequestChanges:
+  message: 変更を依頼
+gitPRReviewSubmit:
+  message: レビューを送信
+gitPRReviewSubmitted:
+  message: レビューを送信しました
+gitPRReviewPosted:
+  message: "{count, plural, other {# 件のレビューコメントを投稿しました}}"
 workspaceUntrustedBanner:
   message: "{repository} からの PR #{number} のため、スクリプトはブロックされています。"
 workspaceTrustAction:

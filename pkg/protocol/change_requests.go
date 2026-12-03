@@ -205,6 +205,11 @@ type ChangeRequestStatus struct {
 	ChecksState    string               `json:"checksState"`
 	Checks         []ChangeRequestCheck `json:"checks"`
 	ReviewDecision string               `json:"reviewDecision,omitempty"`
+	// Mergeable is false when the head conflicts with the base branch and nil while the forge has not computed it (GitHub UNKNOWN, GitLab checking).
+	Mergeable *bool `json:"mergeable,omitempty"`
+	// MergeStateStatus is the forge's merge readiness: GitHub's mergeStateStatus (CLEAN, BEHIND, BLOCKED, DIRTY, UNSTABLE, ...) or GitLab's detailed_merge_status (mergeable, need_rebase, conflict, ...).
+	MergeStateStatus  string `json:"mergeStateStatus,omitempty"`
+	UnresolvedThreads int    `json:"unresolvedThreads,omitempty"`
 }
 
 // ChangeRequestActivity is a comment, inline comment, review or approval seen on a watched change request.

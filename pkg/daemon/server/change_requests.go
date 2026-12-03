@@ -20,7 +20,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// changeRequestRuntime owns background PR polling for workspaces (PR badges and auto-archive on merge) and the agent PR watches, both sharing one per-host poller.
+// changeRequestRuntime owns background PR polling for workspaces (PR badges and auto-archive on merge), the agent PR watches, and the change requests linked to agents from their output, all sharing one per-host poller.
 type changeRequestRuntime struct {
 	d        *Daemon
 	poller   *git.ChangeRequestPoller
@@ -33,6 +33,9 @@ type changeRequestRuntime struct {
 	stop     chan struct{}
 	done     chan struct{}
 	unsubAg  func()
+
+	// refsMu serializes the read-modify-write of agent PR refs, so a status read and a link from a finished turn never overwrite each other's fields.
+	refsMu sync.Mutex
 }
 
 func (d *Daemon) newChangeRequestRuntime(interval time.Duration) *changeRequestRuntime {
@@ -56,7 +59,7 @@ func (d *Daemon) newChangeRequestRuntime(interval time.Duration) *changeRequestR
 	rt.watches = prwatch.New(prwatch.Deps{
 		HomeDir: d.cfgMgr.HomeDir(),
 		Poller:  poller,
-		Read:    d.git.ReadGitHubChangeRequest,
+		Read:    d.git.ReadChangeRequest,
 		IsActive: func(agentID string) bool {
 			snap, ok := d.agents.Get(agentID)
 			return ok && !snap.Archived && snap.Status != protocol.AgentStatusClosed
@@ -65,7 +68,8 @@ func (d *Daemon) newChangeRequestRuntime(interval time.Duration) *changeRequestR
 			_, err := d.agents.SendMessage(protocol.SendAgentMessageRequest{AgentID: agentID, Text: text})
 			return err
 		},
-		Logf: log.Printf,
+		OnStatus: func(url string, st protocol.ChangeRequestStatus, err error) { rt.applyPRRefStatus(url, st, err) },
+		Logf:     log.Printf,
 	})
 	return rt
 }
@@ -80,7 +84,11 @@ func (rt *changeRequestRuntime) start() {
 				rt.watches.Archive(snap.ID)
 			}
 		},
-		OnDeleted: rt.watches.Archive,
+		OnDeleted: func(agentID string) {
+			rt.watches.Archive(agentID)
+			rt.forgetAgentPRRefs(agentID)
+		},
+		OnStreamEvent: rt.onAgentStream,
 	})
 	rt.poller.Start()
 	rt.stop = make(chan struct{})
@@ -91,6 +99,7 @@ func (rt *changeRequestRuntime) start() {
 		defer t.Stop()
 		for {
 			rt.syncWorkspaces()
+			rt.syncPRRefs()
 			select {
 			case <-rt.stop:
 				return
@@ -121,7 +130,8 @@ func prFingerprint(pr *protocol.PullRequestInfo) string {
 	}
 	cp := *pr
 	cp.UpdatedAt = time.Time{}
-	cp.Mergeable = false
+	cp.Mergeable = nil
+	cp.MergeStateStatus = ""
 	cp.AutoMerge = false
 	b, _ := json.Marshal(cp)
 	return string(b)

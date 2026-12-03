@@ -295,6 +295,8 @@ type AppState struct {
 
 	// Forge issue / change request attachments for the composer.
 	ForgeComposer *ForgeComposerState
+	// AgentPRRefs maps agent ID to the change requests linked from that agent's output.
+	AgentPRRefs *core.Signal[map[string][]protocol.AgentPRRef]
 
 	// Connected hosts: sessions on the active daemon and workspaces of the other saved hosts
 	ConnectedClients *core.Signal[[]protocol.ConnectedClient]
@@ -480,6 +482,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	}
 	s.DiffIgnoreWhitespace = core.NewSignal(cx, false)
 	s.ForgeComposer = newForgeComposerState(cx)
+	s.AgentPRRefs = core.NewSignalFunc(cx, map[string][]protocol.AgentPRRef(nil), nil)
 	s.FileViewerPrefs = core.NewPersisted(cx, "kaji.fileViewers", map[string]string{}, core.PersistOptions{})
 	s.RevealFilePath = core.NewSignal(cx, "")
 
@@ -818,6 +821,7 @@ func (s *AppState) RefreshAll() {
 	}
 	cmdProvider := s.ComposerProvider.GetUntracked()
 	cmdCwd := s.selectedWorkspaceCwdUntracked()
+	s.LoadAgentPRRefs()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()

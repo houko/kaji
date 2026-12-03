@@ -38,3 +38,25 @@ func (c *Client) SetChangeRequestAutoMerge(ctx context.Context, req protocol.For
 func (c *Client) MergeChangeRequest(ctx context.Context, cwd string, number int, method string) error {
 	return c.Call(ctx, protocol.MsgCheckoutPRMergeReq, map[string]any{"cwd": cwd, "number": number, "method": method}, nil)
 }
+
+// ReplyToPRThread posts a reply to a review thread of a change request.
+func (c *Client) ReplyToPRThread(ctx context.Context, req protocol.ForgePRThreadReplyRequest) error {
+	return c.Call(ctx, protocol.MsgForgePRThreadReplyReq, req, nil)
+}
+
+// SetPRThreadResolved resolves or reopens a review thread of a change request.
+func (c *Client) SetPRThreadResolved(ctx context.Context, req protocol.ForgePRThreadResolveRequest) error {
+	return c.Call(ctx, protocol.MsgForgePRThreadResolveReq, req, nil)
+}
+
+// SubmitPRReview submits a review (comment, approval or change request) with optional inline comments.
+func (c *Client) SubmitPRReview(ctx context.Context, req protocol.ForgePRReviewRequest) error {
+	return c.Call(ctx, protocol.MsgForgePRReviewSubmitReq, req, nil)
+}
+
+// ListAgentPRRefs lists the change requests linked to an agent from its output, or every agent's for an empty id.
+func (c *Client) ListAgentPRRefs(ctx context.Context, agentID string) ([]protocol.AgentPRRef, error) {
+	var out []protocol.AgentPRRef
+	err := c.Call(ctx, protocol.MsgAgentPRRefListReq, map[string]string{"agentId": agentID}, &out)
+	return out, err
+}

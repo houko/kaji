@@ -24,6 +24,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	generatingCommit := core.NewSignal(cx, false)
 	committing := core.NewSignal(cx, false)
 	draftCommentLine := core.NewSignal(cx, -1)
+	postingPRReview := core.NewSignal(cx, false)
 	draftCommentText := core.NewSignal(cx, "")
 
 	// visibleFiles are the diff's files in file tree order, test files left out while Hide tests is on.
@@ -94,36 +95,19 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 		if len(comments) == 0 {
 			return
 		}
-		byPath := make(map[string]string)
-		for _, f := range app.DiffFiles.GetUntracked() {
-			byPath[f.Path] = f.NewContent
-		}
-		var b strings.Builder
-		b.WriteString("Please address these inline code review comments:\n\n")
-		for _, c := range comments {
-			fmt.Fprintf(&b, "- `%s:%d`: %s\n", c.File, c.Line+1, c.Body)
-			if content := byPath[c.File]; content != "" {
-				lines := strings.Split(content, "\n")
-				start := c.Line - 1
-				if start < 0 {
-					start = 0
-				}
-				end := c.Line + 2
-				if end > len(lines) {
-					end = len(lines)
-				}
-				if start < end {
-					b.WriteString("  ```\n")
-					for i := start; i < end; i++ {
-						fmt.Fprintf(&b, "  %d | %s\n", i+1, lines[i])
-					}
-					b.WriteString("  ```\n")
-				}
-			}
-		}
+		prompt := state.ReviewCommentsPrompt("Please address these inline code review comments:", comments, diffContents(app))
 		app.ReviewComments.Set(nil)
 		app.ActivePane.Set(state.PaneChat)
-		app.SendPrompt(b.String())
+		app.SendPrompt(prompt)
+	}
+
+	// openPRNumber is the open change request of the checkout, which branch mode can post the review comments to.
+	openPRNumber := func() int {
+		st := app.CheckoutStatus.Get()
+		if st == nil || st.PullRequest == nil || st.PullRequest.State != "open" {
+			return 0
+		}
+		return st.PullRequest.Number
 	}
 
 	return core.View{
@@ -229,6 +213,25 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 										Variant: ui.ButtonPrimary,
 										Size:    ui.SizeSmall,
 										OnPress: sendReviewToAgent,
+									}
+								},
+							},
+							core.Show{
+								When: func() bool {
+									return len(app.ReviewComments.Get()) > 0 && app.DiffMode.Get() == protocol.DiffModeBranchBase && openPRNumber() > 0
+								},
+								Then: func(cx *core.Scope) core.Node {
+									return ui.Button{
+										TestID:   "btn-post-pr-review",
+										TextFunc: func() string { return locales.DiffPostPRReview(cx) },
+										Icon:     lucide.GitPullRequest,
+										Variant:  ui.ButtonOutline,
+										Size:     ui.SizeSmall,
+										Busy:     postingPRReview.Get,
+										OnPress: func() {
+											postingPRReview.Set(true)
+											app.PostReviewCommentsAsPRReview(openPRNumber(), func() { postingPRReview.Set(false) })
+										},
 									}
 								},
 							},
@@ -421,4 +424,13 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 	}
+}
+
+// diffContents maps each diff file to its new content, for review prompts that quote lines around a comment.
+func diffContents(app *state.AppState) map[string]string {
+	byPath := make(map[string]string)
+	for _, f := range app.DiffFiles.GetUntracked() {
+		byPath[f.Path] = f.NewContent
+	}
+	return byPath
 }
