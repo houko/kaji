@@ -114,6 +114,8 @@ type Daemon struct {
 	attnDispatch sync.WaitGroup
 
 	lifecycle worktreeLifecycle
+	// cleanup runs the workspace cleanup rules daily and remembers measured worktree sizes.
+	cleanup workspaceCleanup
 
 	diffSubs checkoutDiffSubs
 	// reviewNotesMu serializes the read-modify-write of diff review notes across clients.
@@ -337,6 +339,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.wireWorkflowHooks()
 	d.startResources()
 	d.schedules.ResumeQueuedTriggers()
+	d.scheduleWorkspaceCleanup()
 	// Resume any agents that were active before a graceful restart.
 	go d.agents.ResumeRecoveredAgents("")
 
@@ -475,6 +478,7 @@ func (d *Daemon) Close() {
 	if d.schedules != nil {
 		d.schedules.Close()
 	}
+	d.stopWorkspaceCleanup()
 	d.lifecycle.stopAll()
 	if d.awake != nil {
 		d.awake.Close()
@@ -1815,7 +1819,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.handleLifecycleSessionRPC(ctx, client, sm) {
 			return
 		}
-		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}

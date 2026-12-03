@@ -274,6 +274,13 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgLabelUpdateReq:              reqWorkspaceManage,
 	protocol.MsgLabelDeleteReq:              reqWorkspaceManage,
 
+	// Workspace cleanup and disk usage
+	protocol.MsgWorkspaceCleanupPreviewReq:        reqWorkspaceRead,
+	protocol.MsgWorkspaceCleanupReportReq:         reqWorkspaceRead,
+	protocol.MsgWorkspaceCleanupRunReq:            reqWorkspaceManage,
+	protocol.MsgWorkspaceCleanupDeleteBranchesReq: reqWorkspaceManage,
+	protocol.MsgWorkspaceSpaceScanReq:             reqWorkspaceRead,
+
 	// Files, terminals, scripts
 	protocol.MsgFileListReq:           reqWorkspaceRead,
 	protocol.MsgFileReadReq:           reqWorkspaceRead,
@@ -359,6 +366,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgKeepAwakeChanged:              reqDaemonRead,
 	protocol.MsgHostPressureEvent:             reqDaemonRead,
 	protocol.MsgTunnelExposureChanged:         reqTunnelRead,
+	protocol.MsgWorkspaceSpaceProgressEvent:   reqWorkspaceRead,
 	hookActivityEvent:                         reqWorkspaceRead,
 }
 

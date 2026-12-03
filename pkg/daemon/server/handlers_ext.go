@@ -597,13 +597,14 @@ func (d *Daemon) handleHookActivity(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 }
 
-// maybeAutoArchiveMergedPR implements Paseo's auto-archive-on-merge latch: remember the URL of an open PR per checkout, and when that same PR is later seen merged, hand off to autoArchiveIfSafe, which re-reads the checkout and archives only when it is safe.
+// maybeAutoArchiveMergedPR implements Paseo's auto-archive-on-merge latch, the real-time half of the workspace cleanup merged rule: remember the URL of an open PR per checkout, and when that same PR is later seen merged, hand off to autoArchiveIfSafe, which re-reads the checkout and archives only when it is safe.
 func (d *Daemon) maybeAutoArchiveMergedPR(cwd string, status protocol.CheckoutStatus) {
+	on := d.mergedCleanupRuleOn()
 	d.prLatchMu.Lock()
 	if d.openPRLatch == nil {
 		d.openPRLatch = make(map[string]string)
 	}
-	if !d.cfgMgr.Config().AutoArchiveMerge {
+	if !on {
 		delete(d.openPRLatch, cwd)
 		d.prLatchMu.Unlock()
 		return
