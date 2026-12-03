@@ -211,9 +211,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 				Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{
 					core.Scroll{
-						Ref:      anchors.scroll,
-						OnScroll: func(ev core.ScrollEvent) { anchors.offset = ev.Offset.Y },
-						Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+						TestID: "sidebar-workspace-list",
+						Ref:    anchors.scroll,
+						Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 						Children: []core.Node{
 							core.View{
 								Ref:   anchors.content,

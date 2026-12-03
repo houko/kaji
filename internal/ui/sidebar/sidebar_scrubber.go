@@ -15,8 +15,6 @@ import (
 type sidebarAnchors struct {
 	scroll, content *core.Ref
 	refs            map[string]*core.Ref
-	// offset is the list's scroll offset as the platform last reported it.
-	offset core.Points
 }
 
 func newSidebarAnchors() *sidebarAnchors {
@@ -64,6 +62,13 @@ func (a *sidebarAnchors) scrollTo(key string) {
 
 // page scrolls to the next time bucket header below the top of the list (dir 1) or the previous one above it (dir -1), for PageDown and PageUp.
 func (a *sidebarAnchors) page(headers []string, dir int) {
+	view, ok := a.scroll.Bounds()
+	content, ok2 := a.content.Bounds()
+	if !ok || !ok2 {
+		return
+	}
+	// The content moves up by the scroll offset, so the offset is how far its top sits above the list's.
+	offset := view.Origin.Y - content.Origin.Y
 	var target string
 	for _, key := range headers {
 		y, ok := a.top(key)
@@ -71,11 +76,11 @@ func (a *sidebarAnchors) page(headers []string, dir int) {
 			continue
 		}
 		y = max(y-4, 0)
-		if dir > 0 && y > a.offset+2 {
+		if dir > 0 && y > offset+2 {
 			target = key
 			break
 		}
-		if dir < 0 && y < a.offset-2 {
+		if dir < 0 && y < offset-2 {
 			target = key
 		}
 	}
