@@ -76,6 +76,7 @@ func newDaemonLifecycleCmds() []*cobra.Command {
 		newDaemonLogsCmd(),
 		newDaemonDiagnosticsCmd(),
 		newDaemonConfigCmd(),
+		newDaemonAwakeCmd(),
 	}
 }
 
