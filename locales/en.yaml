@@ -138,6 +138,14 @@ agentFork:
   message: Fork
 agentArchive:
   message: Archive
+titleRegenerate:
+  message: "Regenerate title"
+titleRegenerateConfirmTitle:
+  message: "Replace “{title}”?"
+titleRegenerateConfirmDescription:
+  message: "You chose this title. Kaji will write a new one from the first prompt, and won't keep your title."
+titleRegenerateConfirm:
+  message: "Replace title"
 agentMoveAction:
   message: "Continue on host…"
 agentMoveTitle:

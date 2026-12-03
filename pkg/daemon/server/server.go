@@ -66,6 +66,8 @@ type Options struct {
 	Embedded bool
 	// WorkerBinary is the kaji CLI executable used for detached PTY workers; empty falls back to the current executable when it is the kaji CLI.
 	WorkerBinary string
+	// Providers are registered beside the configured providers and kept across provider reloads (tests and embedders that bring their own agent).
+	Providers []providers.Provider
 }
 
 // Daemon is the full Paseo-compatible local/remote agent orchestration server.
@@ -237,6 +239,7 @@ func Start(opts Options) (*Daemon, error) {
 	go func() { _, _ = d.skills.AutoUpdate() }()
 	d.plugins.SeedBuiltins()
 	d.plugins.SyncProviders(d.providers, cfgMgr.Config())
+	d.registerOptionProviders(d.providers)
 	d.usage.SetPluginFilter(d.plugins.IsEnabled)
 	if settings, err := d.plugins.GetSettings("cloudflared-tunnel"); err == nil {
 		if bp, _ := settings["binaryPath"].(string); bp != "" {

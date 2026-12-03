@@ -50,6 +50,7 @@ var Parameters = map[string][]string{
 	"MachineDisk":                    {"free"},
 	"MachineIdle":                    {"duration"},
 	"MachineAgentsRunning":           {"count"},
+	"TitleRegenerateConfirmTitle":    {"title"},
 	"AgentMoveHostOffline":           {"name"},
 	"AgentMoveFiles":                 {"count"},
 	"AgentMoveCommits":               {"count"},
@@ -243,6 +244,7 @@ type Translation struct {
 	MachineDisk                    func(free string) string
 	MachineIdle                    func(duration string) string
 	MachineAgentsRunning           func(count int) string
+	TitleRegenerateConfirmTitle    func(title string) string
 	AgentMoveHostOffline           func(name string) string
 	AgentMoveFiles                 func(count int) string
 	AgentMoveCommits               func(count int) string
@@ -491,6 +493,9 @@ const (
 	textAgentRewind
 	textAgentFork
 	textAgentArchive
+	textTitleRegenerate
+	textTitleRegenerateConfirmDescription
+	textTitleRegenerateConfirm
 	textAgentMoveAction
 	textAgentMoveTitle
 	textAgentMoveHost
@@ -1801,6 +1806,9 @@ var keyOfText = [numTexts]string{
 	"agentRewind",
 	"agentFork",
 	"agentArchive",
+	"titleRegenerate",
+	"titleRegenerateConfirmDescription",
+	"titleRegenerateConfirm",
 	"agentMoveAction",
 	"agentMoveTitle",
 	"agentMoveHost",
@@ -3109,6 +3117,9 @@ var textsEn = i18n.NewTexts(""+
 	"Rewind"+
 	"Fork"+
 	"Archive"+
+	"Regenerate title"+
+	"You chose this title. Kaji will write a new one from the first prompt, and won't keep your title."+
+	"Replace title"+
 	"Continue on host…"+
 	"Continue on another host"+
 	"Host"+
@@ -4414,6 +4425,9 @@ var textsEn = i18n.NewTexts(""+
 		6,
 		4,
 		7,
+		16,
+		97,
+		13,
 		19,
 		24,
 		4,
@@ -5722,6 +5736,9 @@ var textsJa = i18n.NewTexts(""+
 	"巻き戻し"+
 	"フォーク"+
 	"アーカイブ"+
+	"タイトルを再生成"+
+	"このタイトルはあなたが設定したものです。Kaji は最初のプロンプトから新しいタイトルを作成し、あなたのタイトルは残りません。"+
+	"タイトルを置き換える"+
 	"別のホストで続ける…"+
 	"別のホストで続ける"+
 	"ホスト"+
@@ -7027,6 +7044,9 @@ var textsJa = i18n.NewTexts(""+
 		12,
 		12,
 		15,
+		24,
+		179,
+		30,
 		30,
 		27,
 		9,
@@ -8335,6 +8355,9 @@ var textsZhHans = i18n.NewTexts(""+
 	"回退"+
 	"分叉"+
 	"归档"+
+	"重新生成标题"+
+	"这个标题是你设置的。Kaji 会根据第一条提示重新生成标题，不会保留你的标题。"+
+	"替换标题"+
 	"在其他主机上继续…"+
 	"在其他主机上继续"+
 	"主机"+
@@ -9640,6 +9663,9 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		6,
 		6,
+		18,
+		107,
+		12,
 		27,
 		24,
 		6,
@@ -10957,6 +10983,9 @@ func Supply(lang string, t Translation) {
 	if t.MachineAgentsRunning != nil {
 		s.MachineAgentsRunning = t.MachineAgentsRunning
 	}
+	if t.TitleRegenerateConfirmTitle != nil {
+		s.TitleRegenerateConfirmTitle = t.TitleRegenerateConfirmTitle
+	}
 	if t.AgentMoveHostOffline != nil {
 		s.AgentMoveHostOffline = t.AgentMoveHostOffline
 	}
@@ -12112,6 +12141,57 @@ func AgentArchive(cx *core.Scope) string { return For(cx).AgentArchive() }
 
 // AgentArchive is the package's AgentArchive in the language of msgs.
 func (msgs Messages) AgentArchive() string { return msgs.text(textAgentArchive) }
+
+// TitleRegenerate says "Regenerate title"
+// in the language the app shows under cx.
+func TitleRegenerate(cx *core.Scope) string { return For(cx).TitleRegenerate() }
+
+// TitleRegenerate is the package's TitleRegenerate in the language of msgs.
+func (msgs Messages) TitleRegenerate() string { return msgs.text(textTitleRegenerate) }
+
+// TitleRegenerateConfirmTitle says "Replace “{title}”?"
+// in the language the app shows under cx.
+func TitleRegenerateConfirmTitle(cx *core.Scope, title string) string {
+	return For(cx).TitleRegenerateConfirmTitle(title)
+}
+
+// TitleRegenerateConfirmTitle is the package's TitleRegenerateConfirmTitle in the language of msgs.
+func (msgs Messages) TitleRegenerateConfirmTitle(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TitleRegenerateConfirmTitle(title))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].TitleRegenerateConfirmTitle; f != nil {
+			return f(title)
+		}
+		switch lang {
+		case "", "en":
+			return "Replace “" + msgs.arg(title) + "”?"
+		case "ja":
+			return "「" + title + "」を置き換えますか？"
+		case "zh-Hans":
+			return "替换“" + title + "”？"
+		}
+	}
+}
+
+// TitleRegenerateConfirmDescription says "You chose this title. Kaji will write a new one from the first prompt, and won't keep your title."
+// in the language the app shows under cx.
+func TitleRegenerateConfirmDescription(cx *core.Scope) string {
+	return For(cx).TitleRegenerateConfirmDescription()
+}
+
+// TitleRegenerateConfirmDescription is the package's TitleRegenerateConfirmDescription in the language of msgs.
+func (msgs Messages) TitleRegenerateConfirmDescription() string {
+	return msgs.text(textTitleRegenerateConfirmDescription)
+}
+
+// TitleRegenerateConfirm says "Replace title"
+// in the language the app shows under cx.
+func TitleRegenerateConfirm(cx *core.Scope) string { return For(cx).TitleRegenerateConfirm() }
+
+// TitleRegenerateConfirm is the package's TitleRegenerateConfirm in the language of msgs.
+func (msgs Messages) TitleRegenerateConfirm() string { return msgs.text(textTitleRegenerateConfirm) }
 
 // AgentMoveAction says "Continue on host…"
 // in the language the app shows under cx.
