@@ -150,6 +150,7 @@ func reviewNoteCard(cx *core.Scope, app *state.AppState, path func() string, id 
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 						Children: []core.Node{
 							ui.Textf(func() string { n := note.Get(); return noteLines(n.StartLine, n.EndLine) }, 11.5, ui.Medium, colors.Muted),
+							reviewNoteAuthor(cx, app, note.Get),
 							reviewNoteBadges(cx, note.Get),
 							core.View{Style: core.Style{FlexGrow: 1}},
 							ui.Button{
