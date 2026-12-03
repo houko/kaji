@@ -89,19 +89,11 @@ func (o daemonOps) CreateWorkspace(ctx context.Context, req protocol.CreateWorks
 }
 
 func (o daemonOps) RenameWorkspace(workspaceID, title string) (protocol.Workspace, error) {
-	ws, ok, err := o.d.store.GetWorkspace(workspaceID)
-	if err != nil {
-		return protocol.Workspace{}, err
-	}
-	if !ok {
-		return protocol.Workspace{}, errors.New("workspace not found")
-	}
-	ws.Title = strings.TrimSpace(title)
-	saved, err := o.d.store.SaveWorkspace(ws)
-	if err == nil {
-		o.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-	}
-	return saved, err
+	return o.d.renameWorkspace(workspaceID, title)
+}
+
+func (o daemonOps) RegenerateWorkspaceTitle(ctx context.Context, workspaceID string, force bool) (protocol.Workspace, error) {
+	return o.d.regenerateWorkspaceTitle(ctx, workspaceID, force)
 }
 
 func (o daemonOps) ArchiveWorkspace(ctx context.Context, workspaceID string, removeWorktree bool) (protocol.Workspace, error) {
@@ -149,7 +141,7 @@ func (o daemonOps) CreateTerminal(req protocol.CreateTerminalRequest) (protocol.
 		}
 	}
 	var profile *protocol.TerminalProfile
-	if env := o.d.mergedWorkspaceEnv(req.WorkspaceID, req.Cwd); len(env) > 0 {
+	if env := o.d.withWorkspaceSecrets(req.WorkspaceID, o.d.mergedWorkspaceEnv(req.WorkspaceID, req.Cwd)); len(env) > 0 {
 		profile = &protocol.TerminalProfile{Env: env}
 	}
 	return o.d.terminals.Create(req, profile)
@@ -158,7 +150,8 @@ func (o daemonOps) CreateTerminal(req protocol.CreateTerminalRequest) (protocol.
 func (o daemonOps) KillTerminal(terminalID string) error { return o.d.terminals.Kill(terminalID) }
 
 func (o daemonOps) CaptureTerminal(terminalID string) (string, error) {
-	return o.d.terminals.Capture(terminalID)
+	out, err := o.d.terminals.Capture(terminalID)
+	return o.d.secretRedactor(o.d.terminalWorkspaceID(terminalID)).Redact(out), err
 }
 
 func (o daemonOps) WriteTerminal(terminalID string, data []byte) error {
@@ -170,7 +163,7 @@ func (o daemonOps) ListScripts(workspaceID, cwd string) []protocol.ScriptStatus 
 }
 
 func (o daemonOps) StartScript(workspaceID, cwd, scriptID string) (protocol.ScriptStatus, error) {
-	return o.d.scripts.StartWithEnv(workspaceID, cwd, scriptID, o.d.mergedWorkspaceEnv(workspaceID, cwd))
+	return o.d.scripts.StartWithEnv(workspaceID, cwd, scriptID, o.d.withWorkspaceSecrets(workspaceID, o.d.mergedWorkspaceEnv(workspaceID, cwd)))
 }
 
 func (o daemonOps) StopScript(workspaceID, scriptID string) error {

@@ -487,6 +487,9 @@ func pluginDetail(cx *core.Scope, app *state.AppState, pluginID string) core.Nod
 			},
 		})
 	}
+	if len(p.ActiveHooks) > 0 {
+		children = append(children, pluginHooksSection(cx, pluginID, p.ActiveHooks))
+	}
 	children = append(children, core.View{
 		Style: core.Style{Padding: core.All(12), Gap: 6},
 		Children: []core.Node{

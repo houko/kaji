@@ -136,6 +136,14 @@ agentFork:
   message: フォーク
 agentArchive:
   message: アーカイブ
+titleRegenerate:
+  message: "タイトルを再生成"
+titleRegenerateConfirmTitle:
+  message: "「{title}」を置き換えますか？"
+titleRegenerateConfirmDescription:
+  message: "このタイトルはあなたが設定したものです。Kaji は最初のプロンプトから新しいタイトルを作成し、あなたのタイトルは残りません。"
+titleRegenerateConfirm:
+  message: "タイトルを置き換える"
 agentMoveAction:
   message: "別のホストで続ける…"
 agentMoveTitle:
@@ -260,6 +268,36 @@ agentTurnStalled:
   message: "{minutes} 分間進捗がないため、このターンを停止しました"
 agentTurnStalledTools:
   message: "実行中だったツール：{tools}"
+turnLimitTimeNotice:
+  message: "ターンの時間上限：残り {left} 分（上限 {limit} 分）"
+turnLimitCostNotice:
+  message: "ターンの費用上限：残り {left}（上限 {limit}）"
+turnLimitTimeStopped:
+  message: "ターンの時間上限（{minutes} 分）に達したため停止しました"
+turnLimitCostStopped:
+  message: "ターンの費用上限（{amount}）に達したため停止しました"
+turnLimitCostCap:
+  message: "費用上限に達しました：{amount}"
+turnLimitBudgetTurns:
+  message: "{count, plural, other {予算を使い切りました：# ターン}}"
+turnLimitBudgetTokens:
+  message: "予算を使い切りました：{tokens} トークン"
+turnLimitBudgetCost:
+  message: "予算を使い切りました：{amount}"
+turnLimitHeldDetail:
+  message: 上限が引き上げられるまで、新しいメッセージはキューで待機します。
+turnLimitRaise:
+  message: 上限を引き上げる
+turnLimitContinueOnce:
+  message: 一度だけ続行
+turnLimitNewLimit:
+  message: 新しい上限
+turnLimitUnitMinutes:
+  message: 分
+turnLimitUnitTurns:
+  message: ターン
+turnLimitUnitTokens:
+  message: トークン
 agentReasoning:
   message: 思考プロセス
 agentToolOutput:
@@ -312,6 +350,14 @@ autoReviewBlocked:
   message: "自動レビューが {tool} をブロックしました"
 autoReviewUnavailableNotice:
   message: "自動レビューを利用できないため、レビュー対象の操作には確認が必要です。設定でレビュー用モデルを選ぶか、中断を避けたい場合はフルアクセスに切り替えてください（リスクが高くなります）。"
+pluginPermissionAllowed:
+  message: "プラグイン {plugin} が {tool} を承認しました"
+pluginPermissionBlocked:
+  message: "プラグイン {plugin} が {tool} をブロックしました"
+promptCanceledByPlugin:
+  message: "{plugin} によりキャンセルされました：{reason}"
+promptCanceledByPluginNoReason:
+  message: "{plugin} によりキャンセルされました"
 modeDescriptionDefault:
   message: "リスクのあるツールの前に確認"
 modeDescriptionPlan:
@@ -542,6 +588,8 @@ settingsProviderUnavailable:
   message: 未インストール
 settingsProviderCustom:
   message: カスタム ACP プロバイダーを追加
+settingsProviderCustomInvalid:
+  message: "コマンドが無効です: {error}"
 settingsPluginInstall:
   message: プラグインをインストール
 settingsPluginEmpty:
@@ -759,9 +807,25 @@ pluginsBinaryPath:
 searchChatsTitle:
   message: グローバルチャット検索
 searchChatsPlaceholder:
-  message: すべてのワークスペースと履歴を検索…
+  message: チャットを検索、provider:・file:・in:title・after:3d で絞り込み…
 searchChatsEmpty:
   message: キーワードを入力して検索します。
+searchChatsNoMatches:
+  message: 一致するチャットはありません。
+searchChatsKindTitle:
+  message: タイトル
+searchChatsKindMessage:
+  message: メッセージ
+searchChatsKindTool:
+  message: ツール
+searchChatsKindFile:
+  message: ファイル
+searchChatsWarnUnknownField:
+  message: "{token} のフィールドは不明なため、テキストとして検索します"
+searchChatsWarnInvalid:
+  message: "{token} は有効な絞り込み条件ではないため無視します"
+searchChatsWarnCommit:
+  message: "commit: にはコミットトレーラーが必要なため、まだ何も絞り込みません"
 contentSearchTitle:
   message: ファイル内を検索
 contentSearchPlaceholder:
@@ -976,6 +1040,46 @@ contextEstCost:
   message: 推定コスト
 contextCompactNow:
   message: コンテキストを圧縮
+compactionRunning:
+  message: コンテキストを圧縮中…
+compactionDone:
+  message: 圧縮しました
+compactionAuto:
+  message: 自動で圧縮しました
+compactionOverflow:
+  message: コンテキストウィンドウが満杯のため圧縮しました
+compactionTokens:
+  message: "{before} → {after} トークン"
+compactionTokensLeft:
+  message: "残り {after} トークン"
+compactionFailed:
+  message: 圧縮に失敗しました
+compactionCanceled:
+  message: 圧縮をキャンセルしました
+compactionHandoff:
+  message: 会話履歴で新しいセッションを開始しました
+compactUnsupportedTitle:
+  message: このプロバイダーはネイティブの圧縮に対応していません
+compactUnsupportedMessage:
+  message: 代わりに、この会話の履歴を引き継いだ新しいセッションを開始しますか？会話はそのまま残ります。
+compactStartFresh:
+  message: 引き継いで新しく開始
+contextAutoCompactAt:
+  message: "{percent}% で自動圧縮"
+contextAutoCompactOff:
+  message: 自動圧縮はオフ
+contextCompactions:
+  message: "{count, plural, other {# 回圧縮済み}}"
+autoCompactMenu:
+  message: 自動圧縮
+autoCompactDefaultAt:
+  message: "デフォルト（{percent}%）"
+autoCompactDefaultOff:
+  message: デフォルト（オフ）
+autoCompactOff:
+  message: オフ
+autoCompactAt:
+  message: "{percent}% で圧縮"
 diagnosticsTitle:
   message: システム診断
 diagnosticsCopy:
@@ -1160,6 +1264,62 @@ boardInReview:
   message: レビュー中
 boardDone:
   message: 完了
+boardAddCard:
+  message: カードを追加
+boardCardTitle:
+  message: タイトル
+boardCardPrompt:
+  message: プロンプト
+boardCardAttach:
+  message: ファイルを添付
+boardCardStart:
+  message: 開始
+boardCardOpenChat:
+  message: チャットを開く
+boardCardSendBack:
+  message: 差し戻す
+boardCardSendBackPlaceholder:
+  message: 何を直しますか？
+boardCardAccept:
+  message: 承認
+boardCardEdit:
+  message: 編集
+boardCardMore:
+  message: その他の操作
+boardCardNeedsYou:
+  message: 対応が必要
+boardCardRunning:
+  message: 実行中
+boardCardIdle:
+  message: 待機中
+boardCardStarting:
+  message: 開始中
+boardCardMoveLeft:
+  message: 左へ移動
+boardCardMoveRight:
+  message: 右へ移動
+boardProject:
+  message: プロジェクト
+boardSelect:
+  message: ボード
+boardNew:
+  message: 新しいボード
+boardAutoRun:
+  message: 自動実行
+boardConcurrency:
+  message: 同時に進めるカード数
+boardSettings:
+  message: ボード設定
+boardName:
+  message: 名前
+boardProvider:
+  message: プロバイダー
+boardModel:
+  message: モデル
+boardBaseBranch:
+  message: ベースブランチ
+boardArchiveOnAccept:
+  message: カードの承認時にワークスペースをアーカイブ
 sidebarActiveFirst:
   message: アクティブ優先
 sidebarHideAutomation:
@@ -1214,6 +1374,40 @@ wsEnvValPlaceholder:
   message: 値
 wsEnvSyncDisk:
   message: .env ファイルに同期
+secretsTitle:
+  message: シークレット
+secretsSubtitle:
+  message: 環境変数としてエージェント、ターミナル、スクリプトに渡され、タイムライン、通知、ツール結果では [REDACTED:NAME] と表示されます。保存した値は読み出せません。
+secretsModelNote:
+  message: マスクは Kaji 内で行われます。エージェントが出力した値はプロバイダーが先に受け取るため、モデルには見えます。
+secretsEmpty:
+  message: シークレットはありません
+secretsAdd:
+  message: シークレットを追加
+secretsReplace:
+  message: 置き換え
+secretsNamePlaceholder:
+  message: SECRET_NAME
+secretsValuePlaceholder:
+  message: 値
+secretsShowValue:
+  message: 入力中に値を表示
+secretsNameHint:
+  message: 英大文字、数字、アンダースコアのみ
+secretsTooShort:
+  message: "{count} 文字以上"
+secretsShortWarning:
+  message: 短い値は、通常の単語を含め、現れるすべての場所でマスクされます。
+secretsSaved:
+  message: "シークレット {name} を保存しました"
+secretsScopeDaemon:
+  message: すべてのワークスペース
+secretsScopeProject:
+  message: プロジェクト
+secretsScopeWorkspace:
+  message: ワークスペース
+secretsRedacted:
+  message: "シークレット {name}（マスク済み）"
 terminalSplit:
   message: ターミナル分割
 terminalUnsplit:
@@ -1654,6 +1848,22 @@ sideChatNeedsAgent:
   message: "サイドチャットを始めるにはエージェントを開いてください"
 sideChatAwaitingInput:
   message: "サイドチャットがあなたの回答を待っています"
+agentSplitOpen:
+  message: "分割ビューで開く"
+agentSplitToggle:
+  message: "エージェント分割を切り替え"
+agentSplitSwap:
+  message: "入れ替え"
+agentSplitOpenMain:
+  message: "メインビューで開く"
+agentSplitUngroup:
+  message: "分割を解除"
+agentSplitEmpty:
+  message: "まだメッセージはありません。"
+agentSplitPlaceholder:
+  message: "このエージェントにメッセージ"
+agentSplitNoOther:
+  message: "横に開ける他のエージェントがありません"
 setupTitle:
   message: Worktree セットアップ
 setupStatusRunning:
@@ -1814,6 +2024,20 @@ diffSharedWorktree:
   message: "共有ワークツリー: このターン中に他のエージェントもここで実行されたため、その変更も含まれます"
 diffHideTests:
   message: テストを隠す
+diffFileOrder:
+  message: ファイルの順序
+diffOrderTree:
+  message: "順序: ツリー"
+diffOrderImportance:
+  message: "順序: 重要度"
+diffApplyFileOrder:
+  message: 更新されたファイル順を適用
+diffGeneratedFiles:
+  message: "{count, plural, other {生成ファイル # 件}}"
+diffGeneratedDeferred:
+  message: 大きな生成ファイルの変更は読み込まれていません
+diffLoadDiff:
+  message: 差分を読み込む
 diffOnlyTests:
   message: 変更されたのはテストファイルのみです
 diffChangedFiles:
@@ -1906,6 +2130,10 @@ composerAttachForge:
   message: Issue またはプルリクエストを添付
 composerForgeEmpty:
   message: オープンな Issue やプルリクエストはありません
+composerBoards:
+  message: このチャットでボードのカードを実行
+composerBoardsEmpty:
+  message: 未着手のカードはありません
 composerForgeLoading:
   message: Issue とプルリクエストを読み込み中…
 metadataGenerate:
@@ -1960,6 +2188,38 @@ autoReviewModelInherit:
   message: "自動"
 autoReviewSaveError:
   message: "自動レビューの設定を更新できません"
+settingsLimitsTitle:
+  message: 上限
+settingsLimitsFooter:
+  message: 返答待ちやスリープ中の時間は数えません。費用の上限は費用を報告するプロバイダーにだけ適用されます。Claude はターンの終了時に費用を報告するため、ターンの費用上限は警告のみで停止しません。その他のプロバイダーは時間、ターン数、トークン数で制限されます。個別のエージェントは kaji agent limits で上書きできます。
+settingsLimitsTurnTime:
+  message: ターンの時間上限
+settingsLimitsTurnTimeDetail:
+  message: 超えたターンを停止します
+settingsLimitsTurnCost:
+  message: ターンの費用上限
+settingsLimitsCostDetail:
+  message: 超えたターンを停止します
+settingsLimitsAgentCost:
+  message: エージェントごとの費用上限
+settingsLimitsAgentCostDetail:
+  message: 上限を引き上げるまで次のターンを保留します
+settingsLimitsChildTurns:
+  message: サブエージェントのターン予算
+settingsLimitsChildDetail:
+  message: 予算なしで他のエージェントが作成したエージェントに適用し、80% で警告します
+settingsLimitsChildTokens:
+  message: サブエージェントのトークン予算
+settingsLimitsChildCost:
+  message: サブエージェントの費用予算
+settingsLimitsOff:
+  message: オフ
+settingsLimitsMinutes:
+  message: "{minutes, plural, other {# 分}}"
+settingsLimitsTurns:
+  message: "{count, plural, other {# ターン}}"
+settingsLimitsTokens:
+  message: "{tokens} トークン"
 fileChangedOnDisk:
   message: ディスク上で変更されました
 fileDeletedOnDisk:
@@ -2488,6 +2748,16 @@ pluginsLogs:
   message: "最近の出力"
 pluginsLogsEmpty:
   message: "まだ出力はありません"
+pluginsHooks:
+  message: "フック"
+pluginsHookPriority:
+  message: "優先度 {priority}"
+pluginsHookTurnBefore:
+  message: "エージェントに届く前に各プロンプトを書き換えたりキャンセルしたりできます。"
+pluginsHookPermissionBefore:
+  message: "自動レビューやあなたに届く前にツールの要求を承認または拒否できます。フルアクセスのエージェントは確認を求めません。"
+pluginsHookTurnAfter:
+  message: "待機中のエージェントに続行を依頼できます（連続 3 ターンまで）。"
 pluginsCheckUpdates:
   message: "アップデートを確認"
 pluginsApplyUpdate:
@@ -2520,6 +2790,16 @@ settingsUsageLimitAutoResume:
   message: 使用量上限のリセット後に自動で再開
 settingsUsageLimitAutoResumeDetail:
   message: Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開します
+settingsAutoCompact:
+  message: コンテキストを自動圧縮
+settingsAutoCompactDetail:
+  message: ターン終了時にエージェントのコンテキストウィンドウがしきい値まで埋まったら、続行する前にプロバイダーのネイティブ /compact で圧縮します
+settingsAutoCompactThreshold:
+  message: 自動圧縮のしきい値
+settingsAutoCompactInstructions:
+  message: 自動圧縮の指示
+settingsAutoCompactInstructionsPlaceholder:
+  message: 要約に必ず残す内容
 voiceMute:
   message: ミュート
 voiceUnmute:

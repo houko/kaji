@@ -1,0 +1,33 @@
+package workspace
+
+import (
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/locales"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// promptCanceledRow is the timeline line of a prompt a plugin's agent.turn.before dropped before it reached the agent, naming the plugin and its reason.
+func promptCanceledRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{
+		TestID: "prompt-canceled-" + itemFn().Item.ID,
+		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(4, 8)},
+		Children: []core.Node{
+			ui.Icon(lucide.MessageSquareX, 13, colors.Muted),
+			core.Text{
+				ContentFunc: func() string { return promptCanceledText(cx, itemFn().Item) },
+				Style:       core.Style{FontSize: 11.5, FlexShrink: core.Shrink(1)},
+				StyleFunc:   ui.Colored(colors.Muted),
+			},
+		},
+	}
+}
+
+func promptCanceledText(cx *core.Scope, item protocol.TimelineItem) string {
+	if item.Cancel != nil && item.Cancel.Reason != "" {
+		return locales.PromptCanceledByPlugin(cx, item.PluginID, item.Cancel.Reason)
+	}
+	return locales.PromptCanceledByPluginNoReason(cx, item.PluginID)
+}

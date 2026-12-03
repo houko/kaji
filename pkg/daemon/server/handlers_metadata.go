@@ -28,7 +28,7 @@ func (d *Daemon) metadataService() *metadata.Service {
 	)
 }
 
-// handleMetadataSessionRPC serves the explicit "generate" requests behind the commit and pull request drafting buttons. Unlike committing with a blank message, these return the model error so the user sees why nothing was drafted.
+// handleMetadataSessionRPC serves the explicit "generate" requests behind the commit and pull request drafting buttons and the Regenerate title actions. Unlike committing with a blank message, these return the model error so the user sees why nothing was drafted.
 func (d *Daemon) handleMetadataSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgMetadataCommitMessageReq:
@@ -60,8 +60,18 @@ func (d *Daemon) handleMetadataSessionRPC(ctx context.Context, client *wsClient,
 		}
 		d.sendSessionReply(client, protocol.MsgMetadataPullRequestResp, sm.RequestID, protocol.MetadataPullRequestResponse{Title: pr.Title, Body: pr.Body}, nil)
 		return true
+
+	case protocol.MsgCheckoutDiffRankReq:
+		var req protocol.CheckoutDiffRankRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgCheckoutDiffRankResp, sm.RequestID, nil, err)
+			return true
+		}
+		paths, source := d.metadataService().RankDiffFiles(ctx, req.Cwd, req.Files)
+		d.sendSessionReply(client, protocol.MsgCheckoutDiffRankResp, sm.RequestID, protocol.CheckoutDiffRankResponse{Scope: req.Scope, Paths: paths, Source: source}, nil)
+		return true
 	}
-	return false
+	return d.handleTitleRPC(ctx, client, sm)
 }
 
 // metadataSelectionForCwd is the "current selection" Automatic mode falls back to: the provider and model of the most recently active agent in cwd, otherwise the daemon's default provider.
@@ -141,7 +151,7 @@ func (d *Daemon) autoNameWorkspace(ctx context.Context, n workspaceAutoName) err
 		return fmt.Errorf("workspace %s not found", n.workspaceID)
 	}
 	changed := false
-	if n.placeholderTitle != "" && ws.Title == n.placeholderTitle && name.Title != "" {
+	if n.placeholderTitle != "" && ws.Title == n.placeholderTitle && !ws.UserTitled() && name.Title != "" {
 		ws.Title = name.Title
 		changed = true
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/yldm/kaji/internal/changelog"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/shellkit"
+	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -393,13 +394,19 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 												return core.Style{BorderColor: colors.Line()}
 											},
 											Children: []core.Node{
-												ui.Textf(func() string {
-													p := item()
-													if p.Label != "" {
-														return p.Label
-													}
-													return p.Provider
-												}, 13, ui.Regular, colors.Text),
+												core.View{
+													Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+													Children: []core.Node{
+														theme.ProviderMark{Provider: item().Provider, Extends: item().Extends, Size: 16, TestID: "provider-icon-" + item().Provider},
+														ui.Textf(func() string {
+															p := item()
+															if p.Label != "" {
+																return p.Label
+															}
+															return p.Provider
+														}, 13, ui.Regular, colors.Text),
+													},
+												},
 												ui.Badge{TextFunc: func() string { return providerStatusText(cx, item()) }},
 											},
 										}

@@ -12,9 +12,9 @@ type pendingApproval struct {
 	FromTitle string
 }
 
-// pendingApprovals lists the selected agent's permission requests, then its children's, depth first, tracked.
-func pendingApprovals(app *state.AppState) []pendingApproval {
-	ag := app.SelectedAgent()
+// pendingApprovals lists the permission requests of the agent a chat shows, then its children's, depth first, tracked.
+func pendingApprovals(app *state.AppState, agentID func() string) []pendingApproval {
+	ag := app.Agent(agentID())
 	if ag == nil {
 		return nil
 	}

@@ -1,0 +1,266 @@
+package protocol
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// Kanban boards that dispatch work (Alma's boards with agent chats): a project's board holds cards in the Fleet board's columns; starting a card creates its own worktree workspace and agent, the agent's finished turn puts the card in review with its last words, and auto-run keeps a fixed number of cards in progress.
+const (
+	MsgBoardListReq          = "board.list.request"
+	MsgBoardListResp         = "board.list.response"
+	MsgBoardUpsertReq        = "board.upsert.request"
+	MsgBoardUpsertResp       = "board.upsert.response"
+	MsgBoardDeleteReq        = "board.delete.request"
+	MsgBoardDeleteResp       = "board.delete.response"
+	MsgBoardCardListReq      = "board.card.list.request"
+	MsgBoardCardListResp     = "board.card.list.response"
+	MsgBoardCardUpsertReq    = "board.card.upsert.request"
+	MsgBoardCardUpsertResp   = "board.card.upsert.response"
+	MsgBoardCardDeleteReq    = "board.card.delete.request"
+	MsgBoardCardDeleteResp   = "board.card.delete.response"
+	MsgBoardCardMoveReq      = "board.card.move.request"
+	MsgBoardCardMoveResp     = "board.card.move.response"
+	MsgBoardCardStartReq     = "board.card.start.request"
+	MsgBoardCardStartResp    = "board.card.start.response"
+	MsgBoardCardSendBackReq  = "board.card.send_back.request"
+	MsgBoardCardSendBackResp = "board.card.send_back.response"
+	MsgBoardCardAcceptReq    = "board.card.accept.request"
+	MsgBoardCardAcceptResp   = "board.card.accept.response"
+	MsgBoardAutoRunSetReq    = "board.autorun.set.request"
+	MsgBoardAutoRunSetResp   = "board.autorun.set.response"
+	// MsgBoardChangedEvent carries a BoardChanged whenever a board or some of its cards change.
+	MsgBoardChangedEvent = "board.changed"
+)
+
+// Board limits.
+const (
+	// MaxBoardCardPromptRunes bounds the prompt a card starts its agent with.
+	MaxBoardCardPromptRunes = 20000
+	// MaxBoardCardLastMessageRunes bounds the agent's last words kept on a card in review.
+	MaxBoardCardLastMessageRunes = 2000
+	// MinBoardAutoRunConcurrency, MaxBoardAutoRunConcurrency and DefaultBoardAutoRunConcurrency bound how many cards auto-run keeps in progress.
+	MinBoardAutoRunConcurrency     = 1
+	MaxBoardAutoRunConcurrency     = 20
+	DefaultBoardAutoRunConcurrency = 5
+	// DefaultBoardName names the board a project gets on first use.
+	DefaultBoardName = "Board"
+)
+
+// BoardAutoRun keeps up to Concurrency cards in progress, starting the top To do cards as others finish.
+type BoardAutoRun struct {
+	Enabled     bool `json:"enabled,omitempty"`
+	Concurrency int  `json:"concurrency,omitempty"`
+}
+
+// EffectiveConcurrency is Concurrency within its bounds, DefaultBoardAutoRunConcurrency when unset.
+func (a BoardAutoRun) EffectiveConcurrency() int {
+	if a.Concurrency <= 0 {
+		return DefaultBoardAutoRunConcurrency
+	}
+	return min(max(a.Concurrency, MinBoardAutoRunConcurrency), MaxBoardAutoRunConcurrency)
+}
+
+// Board is a project's Kanban board. Provider, Model, ModeID and ThinkingOptionID configure the agents its cards start unless a card overrides them; BaseBranch is the branch card worktrees branch off (empty: the project's default branch). ArchiveOnAccept archives a card's workspace when the card is accepted.
+type Board struct {
+	ID               string       `json:"id"`
+	ProjectID        string       `json:"projectId"`
+	Name             string       `json:"name"`
+	Provider         string       `json:"provider,omitempty"`
+	Model            string       `json:"model,omitempty"`
+	ModeID           string       `json:"modeId,omitempty"`
+	ThinkingOptionID string       `json:"thinkingOptionId,omitempty"`
+	AutoRun          BoardAutoRun `json:"autoRun"`
+	BaseBranch       string       `json:"baseBranch,omitempty"`
+	ArchiveOnAccept  bool         `json:"archiveOnAccept,omitempty"`
+	CreatedAt        time.Time    `json:"createdAt,omitzero"`
+}
+
+// BoardCard is one planned piece of work. Status is a Fleet board column (todo, in_progress, in_review or done); Order sorts cards within their column, lowest first, and is fractional so a card can go between two others. Provider, Model and ModeID override the board's (empty: the board's). WorkspaceID and AgentID are set once the card started, LastMessage holds the agent's last words when the card went to review, and Error the reason the card failed to start or its agent's last turn failed. NeedsYou is derived when the card is read: its agent waits on a permission or a question.
+type BoardCard struct {
+	ID          string               `json:"id"`
+	BoardID     string               `json:"boardId"`
+	Title       string               `json:"title"`
+	Prompt      string               `json:"prompt,omitempty"`
+	Attachments []AgentAttachment    `json:"attachments,omitempty"`
+	Status      WorkspaceBoardStatus `json:"status"`
+	Order       float64              `json:"order"`
+	Provider    string               `json:"provider,omitempty"`
+	Model       string               `json:"model,omitempty"`
+	ModeID      string               `json:"modeId,omitempty"`
+	WorkspaceID string               `json:"workspaceId,omitempty"`
+	AgentID     string               `json:"agentId,omitempty"`
+	LastMessage string               `json:"lastMessage,omitempty"`
+	Error       string               `json:"error,omitempty"`
+	NeedsYou    bool                 `json:"needsYou,omitempty"`
+	CreatedAt   time.Time            `json:"createdAt,omitzero"`
+	UpdatedAt   time.Time            `json:"updatedAt,omitzero"`
+	StartedAt   *time.Time           `json:"startedAt,omitempty"`
+	FinishedAt  *time.Time           `json:"finishedAt,omitempty"`
+}
+
+// Started reports whether the card has its agent, or is getting one.
+func (c BoardCard) Started() bool { return c.StartedAt != nil }
+
+// BoardChanged is the MsgBoardChangedEvent payload: the board as it now is, the cards that changed and the IDs of cards deleted. Deleted is set when the whole board was deleted.
+type BoardChanged struct {
+	BoardID        string      `json:"boardId"`
+	Board          *Board      `json:"board,omitempty"`
+	Cards          []BoardCard `json:"cards,omitempty"`
+	DeletedCardIDs []string    `json:"deletedCardIds,omitempty"`
+	Deleted        bool        `json:"deleted,omitempty"`
+}
+
+// BoardListRequest lists a project's boards; the project gets its default board when it has none.
+type BoardListRequest struct {
+	ProjectID string `json:"projectId"`
+}
+
+type BoardListResponse struct {
+	Boards []Board `json:"boards"`
+}
+
+// BoardUpsertRequest creates a board (no ID) or replaces a board's settings. Auto-run is left out: a new board starts with it off at the given concurrency, and BoardAutoRunSetRequest changes it.
+type BoardUpsertRequest struct {
+	Board Board `json:"board"`
+}
+
+type BoardDeleteRequest struct {
+	BoardID string `json:"boardId"`
+}
+
+type BoardCardListRequest struct {
+	BoardID string `json:"boardId"`
+}
+
+type BoardCardListResponse struct {
+	Board Board       `json:"board"`
+	Cards []BoardCard `json:"cards"`
+}
+
+// BoardCardUpsertRequest adds a card to To do (no ID) or edits a card's title, prompt, attachments and agent overrides; status, order and run state change only through their own requests.
+type BoardCardUpsertRequest struct {
+	Card BoardCard `json:"card"`
+}
+
+type BoardCardDeleteRequest struct {
+	CardID string `json:"cardId"`
+}
+
+// BoardCardMoveRequest moves a card to Status at Order; a nil Order puts it last in that column. A card that has not started cannot be moved to in progress: starting it is BoardCardStartRequest, which needs more permission.
+type BoardCardMoveRequest struct {
+	CardID string               `json:"cardId"`
+	Status WorkspaceBoardStatus `json:"status"`
+	Order  *float64             `json:"order,omitempty"`
+}
+
+// BoardCardStartRequest starts a To do card in its own worktree workspace and agent. With AgentID the card runs in that existing agent's chat instead: Send sends it the card's prompt, otherwise the caller puts the prompt in the agent's composer itself and the card only follows the agent.
+type BoardCardStartRequest struct {
+	CardID  string `json:"cardId"`
+	AgentID string `json:"agentId,omitempty"`
+	Send    bool   `json:"send,omitempty"`
+	// Mode is set by the daemon, never the client: the mode a supervised caller's ceiling pins the new agent to, over the card's and board's.
+	Mode string `json:"-"`
+}
+
+// BoardCardSendBackRequest sends a card in review back to its agent with Message and returns it to in progress.
+type BoardCardSendBackRequest struct {
+	CardID  string `json:"cardId"`
+	Message string `json:"message"`
+}
+
+// BoardCardAcceptRequest moves a card to done, archiving its workspace when the board says so.
+type BoardCardAcceptRequest struct {
+	CardID string `json:"cardId"`
+}
+
+// BoardAutoRunSetRequest turns a board's auto-run on or off and sets how many cards it keeps in progress (0 keeps the current number).
+type BoardAutoRunSetRequest struct {
+	BoardID     string `json:"boardId"`
+	Enabled     bool   `json:"enabled"`
+	Concurrency int    `json:"concurrency,omitempty"`
+}
+
+// ParseBoardCardStatus reads a column name as the CLI and MCP tools take it: todo, in_progress (in-progress, progress), review (in_review) or done.
+func ParseBoardCardStatus(s string) (WorkspaceBoardStatus, error) {
+	switch strings.ReplaceAll(strings.ToLower(strings.TrimSpace(s)), "-", "_") {
+	case "todo", "to_do":
+		return BoardTodo, nil
+	case "in_progress", "progress", "doing":
+		return BoardInProgress, nil
+	case "review", "in_review":
+		return BoardInReview, nil
+	case "done":
+		return BoardDone, nil
+	}
+	return "", fmt.Errorf("unknown board column %q (want todo, in_progress, review or done)", s)
+}
+
+// NormalizeBoardCard trims a card's title and prompt and checks them against the board limits.
+func NormalizeBoardCard(c BoardCard) (BoardCard, error) {
+	c.Title = strings.TrimSpace(c.Title)
+	c.Prompt = strings.TrimSpace(c.Prompt)
+	if c.Title == "" {
+		return c, errors.New("a card needs a title")
+	}
+	if utf8.RuneCountInString(c.Prompt) > MaxBoardCardPromptRunes {
+		return c, fmt.Errorf("card prompt exceeds %d characters", MaxBoardCardPromptRunes)
+	}
+	return c, nil
+}
+
+// BoardCardRunPrompt is what a card's agent is asked: the prompt, or the title for a card without one.
+func BoardCardRunPrompt(c BoardCard) string {
+	if p := strings.TrimSpace(c.Prompt); p != "" {
+		return p
+	}
+	return c.Title
+}
+
+// BoardCardAgentConfig is the agent a card starts: the card's provider, model and mode over the board's, else defaultProvider. The board's model, mode and thinking settings belong to the board's provider, so a card on another provider does not inherit them.
+func BoardCardAgentConfig(b Board, c BoardCard, defaultProvider string) AgentConfig {
+	provider := c.Provider
+	if provider == "" {
+		provider = b.Provider
+	}
+	if provider == "" {
+		provider = defaultProvider
+	}
+	cfg := AgentConfig{Provider: provider, Model: c.Model, Mode: c.ModeID, Title: c.Title}
+	if c.Provider == "" || c.Provider == b.Provider {
+		if cfg.Model == "" {
+			cfg.Model = b.Model
+		}
+		if cfg.Mode == "" {
+			cfg.Mode = b.ModeID
+		}
+		cfg.ThinkingOption = b.ThinkingOptionID
+	}
+	return cfg
+}
+
+// BoardCardLastMessage cuts an agent's reply to MaxBoardCardLastMessageRunes, keeping its end, where agents put their conclusion.
+func BoardCardLastMessage(s string) string {
+	s = strings.TrimSpace(s)
+	if n := utf8.RuneCountInString(s); n > MaxBoardCardLastMessageRunes {
+		r := []rune(s)
+		s = "…" + strings.TrimSpace(string(r[n-MaxBoardCardLastMessageRunes+1:]))
+	}
+	return s
+}
+
+// BoardOrderBetween is an Order between prev and next (nil: no card on that side), so a card dropped between two keeps both in place.
+func BoardOrderBetween(prev, next *float64) float64 {
+	switch {
+	case prev == nil && next == nil:
+		return 1
+	case prev == nil:
+		return *next - 1
+	case next == nil:
+		return *prev + 1
+	}
+	return (*prev + *next) / 2
+}

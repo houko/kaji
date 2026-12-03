@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/yldm/kaji/pkg/daemon/agent/autoreview"
 	"github.com/yldm/kaji/pkg/daemon/providers"
+	"github.com/yldm/kaji/pkg/daemon/secrets"
 	"github.com/yldm/kaji/pkg/daemon/store"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -25,6 +26,8 @@ type Listener struct {
 	OnDeleted     func(agentID string)
 	// OnAttention hears an agent finish, fail or start waiting for permission, after the matching OnAgentUpdate.
 	OnAttention func(sig AttentionSignal)
+	// OnTurnSettled hears every turn end, after the matching OnAgentUpdate (see turn_settled.go).
+	OnTurnSettled func(TurnSettled)
 }
 
 type liveAgent struct {
@@ -46,7 +49,7 @@ type liveAgent struct {
 	deleted   bool
 	createEnv map[string]string // agent.create.before env, used by the first launch only
 	opened    bool
-	// stalledTurnID and stallErr mark the turn the stall watchdog stopped, so it settles as stalled however the provider returns.
+	// stalledTurnID and stallErr mark the turn the stall watchdog or a turn limit stopped, so it settles with that error however the provider returns.
 	stalledTurnID string
 	stallErr      error
 	// usage tracks the running turn's usage-limit evidence and the armed continuation at reset (see usage_limit.go).
@@ -59,6 +62,10 @@ type liveAgent struct {
 	autoReviewNoticed bool
 	// moving holds prompts off while another host imports the agent (see agent_move.go).
 	moving bool
+	// lastTurnID is the turn that settled last, scheduleRun the schedule run whose prompt already started a turn, and continueGuard the agent.turn.after loop guard (see plugin_turn_hooks.go).
+	lastTurnID    string
+	scheduleRun   string
+	continueGuard pluginContinueGuard
 }
 
 // Manager owns the lifecycle state machine, timeline persistence, permission prompts,
@@ -79,6 +86,8 @@ type Manager struct {
 	handoffBudget atomic.Pointer[func() int]
 	// stall aborts running turns that stop making progress (see stall.go).
 	stall turnStallWatch
+	// limits stops turns at their time and cost limits and holds agents at their cost cap or budget (see limits.go).
+	limits turnLimitWatch
 	// usageWindows and autoResumeDefault feed usage-limit recovery (see usage_limit.go).
 	usageWindows      func(provider string) []protocol.UsageMetric
 	autoResumeDefault func() bool
@@ -121,6 +130,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			permWaiters:     make(map[string]chan protocol.PermissionResponseRequest),
 			questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
 			alwaysAllow:     make(map[string]bool),
+			scheduleRun:     a.Labels[protocol.LabelScheduleRun],
 		}
 		m.restorePendingHandoff(la)
 		m.restoreStagedSwitch(la)
@@ -260,12 +270,16 @@ func (m *Manager) create(req protocol.CreateAgentRequest, sideChatOf string) (pr
 	if providerID == "" {
 		providerID = "demo"
 	}
+	limits, err := createLimits(req, m.limitConfig())
+	if err != nil {
+		return protocol.AgentSnapshot{}, err
+	}
 	if _, ok := m.getRegistry().Get(providerID); !ok {
 		return protocol.AgentSnapshot{}, fmt.Errorf("unknown provider %q", providerID)
 	}
 	title := strings.TrimSpace(req.Config.Title)
 	if title == "" {
-		title = deriveAgentTitle(req.Prompt)
+		title = protocol.DeriveAgentTitle(req.Prompt)
 	}
 	mode := req.Config.Mode
 	if mode == "" {
@@ -287,6 +301,7 @@ func (m *Manager) create(req protocol.CreateAgentRequest, sideChatOf string) (pr
 		WorkspaceID:    req.WorkspaceID,
 		Cwd:            req.Cwd,
 		Title:          title,
+		TitleSource:    titleSourceFor(req.Config),
 		Provider:       providerID,
 		Model:          req.Config.Model,
 		Mode:           mode,
@@ -299,6 +314,7 @@ func (m *Manager) create(req protocol.CreateAgentRequest, sideChatOf string) (pr
 		CreatedAt:      time.Now().UTC(),
 		UpdatedAt:      time.Now().UTC(),
 		SideChatOf:     sideChatOf,
+		Limits:         limits,
 	}
 	snap.ProviderOptions = req.Config.ProviderOptions
 	saved, err := m.store.SaveAgent(snap)
@@ -382,6 +398,11 @@ func (m *Manager) sendMessage(req protocol.SendAgentMessageRequest, src *protoco
 
 // deliverMessage records and dispatches one prompt, or queues it if the agent is running; userMessageID, when set, is used as the user row ID (and kept on the queued entry until dispatch). A non-nil src marks a prompt sent by another agent or by the daemon.
 func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessageID string, src *protocol.AgentMessageSource) (protocol.AgentSnapshot, error) {
+	return m.deliverPrompt(req, userMessageID, src, false)
+}
+
+// deliverPrompt is deliverMessage; queued marks a prompt taken off the agent's queue, which agent.turn.before reports as such.
+func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessageID string, src *protocol.AgentMessageSource, queued bool) (protocol.AgentSnapshot, error) {
 	req.Attachments = m.resolveContextAttachments(req.AgentID, req.Attachments)
 	m.mu.RLock()
 	la, ok := m.agents[req.AgentID]
@@ -394,6 +415,7 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 			return protocol.AgentSnapshot{}, err
 		}
 	}
+	limitCfg := m.limitConfig()
 
 	la.mu.Lock()
 	if la.snap.Status == protocol.AgentStatusClosed {
@@ -435,18 +457,34 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 			ClientMessageID:  userMessageID,
 			Source:           src,
 			TurnStallMinutes: req.TurnStallMinutes,
-		})
+		}
+		if isCompactionSource(src) {
+			// A compaction runs right after the running turn, ahead of queued prompts, and once however often it is asked for; one already running answers the request.
+			if !strings.HasPrefix(la.snap.ActiveTurnID, compactTurnPrefix) && (len(la.snap.QueuedMessages) == 0 || !isCompactionSource(la.snap.QueuedMessages[0].Source)) {
+				la.snap.QueuedMessages = append([]protocol.QueuedMessage{queued}, la.snap.QueuedMessages...)
+			}
+		} else {
+			la.snap.QueuedMessages = append(la.snap.QueuedMessages, queued)
+		}
 		saved, _ := m.store.SaveAgent(la.snap)
 		la.snap = saved
 		la.mu.Unlock()
 		m.broadcastUpdate(saved)
+		if stop != nil {
+			m.recordLimitRow(la, limitStopItem(*stop))
+		}
 		return saved, nil
+	}
+
+	if isCompactionSource(src) {
+		return m.startCompactionLocked(la, req.Text, src.Event)
 	}
 
 	if src == nil && la.snap.Title == "New agent" && strings.TrimSpace(req.Text) != "" {
 		la.snap.Title = deriveAgentTitle(req.Text)
 	}
 	turnID := "turn-" + uuid.NewString()[:8]
+	source := la.turnSourceLocked(src, queued)
 	la.beginTurnUsageLocked()
 	goalRow := la.beginGoalTurnLocked(turnID, src)
 	la.snap.Status = protocol.AgentStatusRunning
@@ -475,15 +513,23 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 		Attachments:   req.Attachments,
 		CheckpointRef: cpRef,
 	}
-	prompt := req.Text
+	in := turnInput{text: req.Text, attachments: req.Attachments, source: source}
 	switch {
 	case src != nil && src.Kind == protocol.AgentMessageKindUsageResume:
 		item = usageResumedItem(item)
 	case src != nil && src.Kind == protocol.AgentMessageKindGoal:
 		item = goalTurnItem(item, goalRow)
+		in = goalTurnInput(in, req.Text)
+	case src != nil && src.Kind == protocol.AgentMessageKindPlugin:
+		item = sourcedMessageItem(item, src)
 	case src != nil:
 		item = sourcedMessageItem(item, src)
-		prompt = formatAgentMessage(item.ID, src, req.Text)
+		messageID := item.ID
+		in.frame = func(text string) string { return formatAgentMessage(messageID, src, text) }
+	}
+	if budgetNote != "" {
+		// The note reaches the model only; the conversation shows the prompt as sent.
+		prompt += "\n\n" + budgetNote
 	}
 	userRow, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, item)
 	if err == nil {
@@ -505,7 +551,7 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 	}
 
 	m.watchTurn(la, snap.ID, turnID, req.TurnStallMinutes)
-	go m.executeTurn(ctx, la, turnID, prompt, req.Attachments)
+	go m.executeTurn(ctx, la, turnID, in)
 	return snap, nil
 }
 
@@ -575,7 +621,12 @@ func (m *Manager) steer(agentID, text string, src *protocol.AgentMessageSource) 
 	return snap, nil
 }
 
-func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt string, attachments []protocol.AgentAttachment) {
+func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID string, in turnInput) {
+	hooks := m.lifecycleHooks()
+	prompt, ok := m.hookTurnPrompt(ctx, la, turnID, in, hooks)
+	if !ok {
+		return
+	}
 	la.mu.Lock()
 	snap := la.snap
 	sysPrompt := la.systemPrompt
@@ -610,6 +661,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 		epoch:   snap.Epoch,
 		turnID:  turnID,
 		tools:   make(map[string]*protocol.TimelineRow),
+		red:     m.redactorFor(snap.WorkspaceID),
 	}
 
 	steerCh := make(chan string, 8)
@@ -624,20 +676,51 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 		la.mu.Unlock()
 	}()
 
-	turnReq := providers.TurnRequest{
+	turnReq := m.turnRequest(la, snap, sysPrompt, agentEnv, turnID, sink)
+	turnReq.Prompt = effectivePrompt
+	turnReq.Attachments = attachments
+	turnReq.SteerCh = steerCh
+
+	launch, lerr := m.openLaunch(ctx, la, snap, prov)
+	if lerr != nil {
+		m.finishTurn(la, turnID, nil, lerr)
+		return
+	}
+	applyOpenLaunch(&turnReq, launch)
+	hooks := m.lifecycleHooks()
+	if hooks != nil {
+		hooks.TurnStarted(snap, turnID)
+	}
+
+	startedAt := time.Now()
+	res, err := prov.RunTurn(ctx, turnReq, sink)
+	modelUsed := snap.Model
+	if modelUsed == "" {
+		modelUsed = snap.Provider
+	}
+	sink.finalize(time.Since(startedAt).Milliseconds(), modelUsed, res.Usage)
+	m.finishTurn(la, turnID, &res, err)
+	if hooks != nil {
+		final, _ := m.Get(snap.ID)
+		hooks.TurnFinished(final, turnID, turnOutcome(turnErrAfterStall(la, turnID, err)))
+	}
+}
+
+// turnRequest builds the provider request of turn turnID from the agent's settings, with permission and question prompts routed through sink; the caller adds the prompt.
+func (m *Manager) turnRequest(la *liveAgent, snap protocol.AgentSnapshot, sysPrompt string, agentEnv map[string]string, turnID string, sink *managerSink) providers.TurnRequest {
+	return providers.TurnRequest{
 		AgentID:        snap.ID,
 		TurnID:         turnID,
 		Cwd:            snap.Cwd,
 		Prompt:         effectivePrompt,
-		Attachments:    attachments,
+		Attachments:    in.attachments,
 		Model:          snap.Model,
 		Mode:           snap.Mode,
 		ThinkingOption: snap.ThinkingOption,
 		SystemPrompt:   sysPrompt,
 		McpServers:     m.turnMcpServers(snap),
-		Env:            mergeTurnEnv(agentEnv, turnEnv(snap)),
+		Env:            mergeTurnEnv(m.withSecretEnv(snap.WorkspaceID, agentEnv), turnEnv(snap)),
 		Resume:         snap.Persistence,
-		SteerCh:        steerCh,
 		Options:        snap.ProviderOptions,
 		AskPermission: func(pctx context.Context, permReq protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
 			resp, err := m.requestPermission(pctx, la, sink, permReq)
@@ -658,10 +741,6 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 		return
 	}
 	applyOpenLaunch(&turnReq, launch)
-	hooks := m.lifecycleHooks()
-	if hooks != nil {
-		hooks.TurnStarted(snap, turnID)
-	}
 
 	startedAt := time.Now()
 	res, err := prov.RunTurn(ctx, turnReq, sink)
@@ -790,10 +869,23 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveAgent, sink *ma
 	if req.CreatedAt.IsZero() {
 		req.CreatedAt = time.Now().UTC()
 	}
+	// The provider keeps its own copy of the call; the card, the push, the stored snapshot and the auto reviewer get it with secrets masked.
+	req = sink.redactPermission(req)
 	la.mu.Lock()
 	auto := la.snap.Mode == protocol.AgentModeAuto
 	alwaysAllowed := la.alwaysAllow[req.ToolName]
 	la.mu.Unlock()
+	if !auto && alwaysAllowed {
+		return protocol.PermissionResponseRequest{AgentID: req.AgentID, PermissionID: req.ID, Decision: protocol.PermissionAllowAlways}, nil
+	}
+	// Plugins see only the requests that would otherwise reach auto mode's review or the user.
+	if resp, done := m.pluginPermissionDecision(ctx, la, sink, req); done {
+		return resp, nil
+	}
+	if err := ctx.Err(); err != nil {
+		// The turn ended while plugins answered; nobody is left to review the request or answer a card.
+		return protocol.PermissionResponseRequest{AgentID: req.AgentID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, err
+	}
 	if auto {
 		// Auto mode classifies before "allow always" applies, so one allow-always on a shell tool cannot switch off review of every later command.
 		resp, review, done := m.autoReviewPermission(ctx, la, sink, req, alwaysAllowed)
@@ -805,8 +897,6 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveAgent, sink *ma
 			return protocol.PermissionResponseRequest{AgentID: req.AgentID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, err
 		}
 		req.AutoReview = review
-	} else if alwaysAllowed {
-		return protocol.PermissionResponseRequest{AgentID: req.AgentID, PermissionID: req.ID, Decision: protocol.PermissionAllowAlways}, nil
 	}
 	la.mu.Lock()
 	ch := make(chan protocol.PermissionResponseRequest, 1)
@@ -906,6 +996,7 @@ func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) erro
 func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnResult, turnErr error) {
 	var nextQueued *protocol.QueuedMessage
 	limitInputs := m.usageLimitInputs()
+	compactIn := m.compactionInputs()
 	// The end checkpoint is taken before the agent reads as idle, so a queued prompt's next turn cannot start in between.
 	m.settleTurnCheckpoint(la, turnID)
 
@@ -920,6 +1011,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		turnErr = la.stallErr
 	}
 	la.cancelTurn = nil
+	la.lastTurnID = turnID
 	la.snap.ActiveTurnID = ""
 	la.snap.PendingPermissions = nil
 	la.snap.PendingQuestions = nil
@@ -958,7 +1050,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		la.dispatchAfterCancel = false
 	case turnErr != nil:
 		la.snap.Status = protocol.AgentStatusError
-		la.snap.LastError = turnErr.Error()
+		la.snap.LastError = m.redactorFor(la.snap.WorkspaceID).Redact(turnErr.Error())
 		la.dispatchAfterCancel = false
 		la.snap.UsageLimit = limitInputs.classifyLocked(la, turnID, turnErr, time.Now())
 		if la.snap.UsageLimit.WaitingForReset() {
@@ -968,6 +1060,9 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		la.snap.Status = protocol.AgentStatusIdle
 		la.snap.LastError = ""
 		la.dispatchAfterCancel = false
+		if compactIn.autoCompactLocked(la) {
+			la.snap.QueuedMessages = append([]protocol.QueuedMessage{compactionQueued(la.snap.ID, protocol.CompactionAuto, compactIn.def.Instructions)}, la.snap.QueuedMessages...)
+		}
 		if !la.rewinding && len(la.snap.QueuedMessages) > 0 {
 			if held {
 				m.noteHeld(la.snap.ID)
@@ -978,14 +1073,30 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 			}
 		}
 	}
+	heldStop := m.settleTurnLimitsLocked(la, turnID, res, turnErr, limitCfg)
+	held := la.snap.Limits != nil && la.snap.Limits.Stop.Holds()
+	if held && nextQueued != nil {
+		// The cost cap or budget holds the next turn, so the queued message keeps its place until the limit is raised.
+		la.snap.QueuedMessages = append([]protocol.QueuedMessage{*nextQueued}, la.snap.QueuedMessages...)
+		nextQueued = nil
+	}
 	failed := turnErr != nil && !errors.Is(turnErr, context.Canceled)
 	goalFires, goalAchieved := m.settleGoalLocked(la, turnID, res, turnErr, nextQueued != nil)
+	if held {
+		goalFires = false
+	}
 	continues := nextQueued != nil || goalFires
 	if nextQueued != nil && la.snap.Labels[protocol.LabelScheduleSilent] != "" {
 		// A message that arrived during a silent scheduled run means someone is engaging with the agent, so the round is no longer quiet.
 		la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{protocol.LabelScheduleSilent: ""})
 	}
 	attention := settleAttention(&la.snap, failed, continues, time.Now().UTC())
+	if heldStop != nil {
+		markHeldAttention(&la.snap, time.Now().UTC())
+		if attention == "" {
+			attention = protocol.AttentionFinished
+		}
+	}
 	saved, _ := m.store.SaveAgent(la.snap)
 	la.snap = saved
 	waiters := la.finishChans
@@ -997,7 +1108,10 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	}
 
 	if turnErr != nil && !errors.Is(turnErr, context.Canceled) {
-		errRow, err := m.store.AppendTimelineRow(saved.ID, saved.Epoch, turnErrorItem(turnID, turnErr))
+		red := m.redactorFor(saved.WorkspaceID)
+		errItem := turnErrorItem(turnID, turnErr)
+		errItem.Text = red.Redact(errItem.Text)
+		errRow, err := m.store.AppendTimelineRow(saved.ID, saved.Epoch, errItem)
 		if err == nil {
 			m.broadcastStream(protocol.AgentStreamEvent{
 				Type:      protocol.StreamTimeline,
@@ -1011,7 +1125,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 			Type:      protocol.StreamTurnFailed,
 			AgentID:   saved.ID,
 			TurnID:    turnID,
-			Error:     turnErr.Error(),
+			Error:     red.Redact(turnErr.Error()),
 			Timestamp: time.Now().UTC(),
 		})
 	} else if errors.Is(turnErr, context.Canceled) {
@@ -1034,6 +1148,9 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 			Timestamp: time.Now().UTC(),
 		})
 	}
+	if heldStop != nil {
+		m.recordLimitRow(la, limitStopItem(*heldStop))
+	}
 	if switchFrom != "" {
 		m.finishProviderSwitch(saved, switchFrom, switchResumed)
 	}
@@ -1049,18 +1166,21 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		close(ch)
 	}
 	m.notifyFinishSettled(saved, turnID, turnErr, continues)
+	if turnErr == nil {
+		m.scheduleAutoTitle(saved)
+	}
 
 	if goalFires && nextQueued == nil {
 		m.continueGoal(saved.ID)
 	}
 	if nextQueued != nil {
 		// The queued prompt already holds its delivery receipt, so dispatch it directly.
-		_, _ = m.deliverMessage(protocol.SendAgentMessageRequest{
+		_, _ = m.deliverPrompt(protocol.SendAgentMessageRequest{
 			AgentID:          saved.ID,
 			Text:             nextQueued.Text,
 			Attachments:      nextQueued.Attachments,
 			TurnStallMinutes: nextQueued.TurnStallMinutes,
-		}, nextQueued.ClientMessageID, nextQueued.Source)
+		}, nextQueued.ClientMessageID, nextQueued.Source, true)
 	}
 }
 
@@ -1093,8 +1213,16 @@ func (m *Manager) Update(req protocol.UpdateAgentRequest) (protocol.AgentSnapsho
 	if !ok {
 		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", req.AgentID)
 	}
-	// The handoff budget reads the provider catalog, so it is looked up before the agent is locked.
+	// The handoff budget reads the provider catalog and a title reset reads the first prompt, so both are looked up before the agent is locked.
 	current, _ := m.Get(req.AgentID)
+	resetTitle := ""
+	if req.ResetTitle {
+		prompt, _, err := m.store.FirstExchange(req.AgentID)
+		if err != nil {
+			return protocol.AgentSnapshot{}, err
+		}
+		resetTitle = protocol.DeriveAgentTitle(prompt)
+	}
 	budget := 0
 	if req.Provider != "" && req.Provider != current.Provider {
 		if _, exists := m.getRegistry().Get(req.Provider); !exists {
@@ -1108,8 +1236,15 @@ func (m *Manager) Update(req protocol.UpdateAgentRequest) (protocol.AgentSnapsho
 	}
 	la.mu.Lock()
 	oldProvider, oldModel := la.snap.Provider, la.snap.Model
-	if req.Title != "" {
+	switch {
+	case req.ResetTitle:
+		la.snap.Title = resetTitle
+		la.snap.TitleSource = protocol.TitleSourceAuto
+		// The derived title is Kaji's again, so the next turn may generate a better one.
+		la.titleTried = false
+	case req.Title != "":
 		la.snap.Title = req.Title
+		la.snap.TitleSource = protocol.TitleSourceUser
 	}
 	// A switch made while a turn runs waits for the turn to end (see finishTurn); an idle agent switches now.
 	switchNow := false
@@ -1272,8 +1407,17 @@ func (m *Manager) lastAssistantText(agentID string) string {
 	return ""
 }
 
-// lastAssistantPreview is the latest assistant reply as plain inbox preview text (protocol.PreviewText of its markdown stripped), joining the consecutive chunks a provider may stream it in.
+// lastAssistantPreview is the latest assistant reply as plain inbox preview text (protocol.PreviewText of its markdown stripped).
 func (m *Manager) lastAssistantPreview(agentID string) string {
+	reply := m.LastReply(agentID)
+	if reply == "" {
+		return ""
+	}
+	return protocol.PreviewText(protocol.PlainMarkdown(reply))
+}
+
+// LastReply is the agent's latest assistant reply as markdown, joining the consecutive chunks a provider may stream it in.
+func (m *Manager) LastReply(agentID string) string {
 	rows, _, err := m.store.FetchTimelineTail(agentID, 200, false)
 	if err != nil {
 		return ""
@@ -1296,7 +1440,7 @@ func (m *Manager) lastAssistantPreview(agentID string) string {
 	for _, r := range rows[start : end+1] {
 		b.WriteString(r.Item.Text)
 	}
-	return protocol.PreviewText(protocol.PlainMarkdown(b.String()))
+	return b.String()
 }
 
 func (m *Manager) FetchTimeline(req protocol.FetchTimelineRequest) (protocol.FetchTimelineResponse, error) {
@@ -1332,6 +1476,10 @@ type managerSink struct {
 	reasoningRow *protocol.TimelineRow
 	assistantRow *protocol.TimelineRow
 	tools        map[string]*protocol.TimelineRow
+	// red masks the workspace's secrets before anything is stored or broadcast; the streams hold back streamed text that could be the start of a value (see secrets.go).
+	red             *secrets.Redactor
+	reasoningStream *secrets.Stream
+	assistantStream *secrets.Stream
 }
 
 func (s *managerSink) updateLastSeq(seq int64) {
@@ -1345,6 +1493,14 @@ func (s *managerSink) updateLastSeq(seq int64) {
 func (s *managerSink) OnReasoningDelta(text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.appendReasoningLocked(s.reasoning().Write(text))
+}
+
+// appendReasoningLocked adds redacted reasoning text to the turn's reasoning row.
+func (s *managerSink) appendReasoningLocked(text string) {
+	if text == "" {
+		return
+	}
 	if s.reasoningRow == nil {
 		row, err := s.mgr.store.AppendTimelineRow(s.agentID, s.epoch, protocol.TimelineItem{
 			Type:      protocol.TimelineReasoning,
@@ -1377,6 +1533,14 @@ func (s *managerSink) OnAssistantDelta(text string) {
 	s.markOutput()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.appendAssistantLocked(s.assistant().Write(text))
+}
+
+// appendAssistantLocked adds redacted reply text to the current assistant row, opening one when there is none.
+func (s *managerSink) appendAssistantLocked(text string) {
+	if text == "" {
+		return
+	}
 	if s.assistantRow == nil {
 		row, err := s.mgr.store.AppendTimelineRow(s.agentID, s.epoch, protocol.TimelineItem{
 			Type:      protocol.TimelineAssistantMessage,
@@ -1410,6 +1574,8 @@ func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.Tool
 	s.markToolUse()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.flushStreamsLocked()
+	detail = s.red.RedactDetail(detail)
 	// Reset assistant row so prose after a tool call begins a fresh message block.
 	if s.assistantRow != nil {
 		s.assistantRow.Item.Streaming = false
@@ -1448,6 +1614,7 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 		return
 	}
 	row.Item.ToolStatus = status
+	detail = s.red.RedactDetail(detail)
 	if detail != nil {
 		if row.Item.Detail != nil && detail.Type == protocol.ToolDetailPlainText {
 			row.Item.Detail.Output = detail.Output
@@ -1472,7 +1639,7 @@ func (s *managerSink) OnTodos(todos []protocol.TodoItem) {
 	row, err := s.mgr.store.AppendTimelineRow(s.agentID, s.epoch, protocol.TimelineItem{
 		Type:   protocol.TimelineTodo,
 		TurnID: s.turnID,
-		Todos:  todos,
+		Todos:  s.redactTodos(todos),
 	})
 	if err != nil {
 		return
@@ -1494,7 +1661,7 @@ func (s *managerSink) OnNotice(severity, text string) {
 		Type:     protocol.TimelineNotification,
 		TurnID:   s.turnID,
 		Severity: severity,
-		Text:     text,
+		Text:     s.red.Redact(text),
 	})
 	if err != nil {
 		return
@@ -1509,15 +1676,11 @@ func (s *managerSink) OnNotice(severity, text string) {
 	})
 }
 
-func (s *managerSink) OnUsage(usage protocol.AgentUsage) {
-	s.la.mu.Lock()
-	s.la.snap.Usage = &usage
-	s.la.mu.Unlock()
-}
-
 func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.AgentUsage) {
+	s.mgr.turnLimitsReturned(s.agentID, s.turnID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.flushStreamsLocked()
 	if s.reasoningRow != nil && s.reasoningRow.Item.Streaming {
 		s.reasoningRow.Item.Streaming = false
 		_ = s.mgr.store.UpdateTimelineRow(*s.reasoningRow)
@@ -1540,19 +1703,4 @@ func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.A
 			Timestamp: time.Now().UTC(),
 		})
 	}
-}
-
-func deriveAgentTitle(prompt string) string {
-	p := strings.TrimSpace(prompt)
-	if p == "" {
-		return "New agent"
-	}
-	if nl := strings.IndexByte(p, '\n'); nl >= 0 {
-		p = p[:nl]
-	}
-	runes := []rune(p)
-	if len(runes) > 48 {
-		return string(runes[:48]) + "…"
-	}
-	return p
 }

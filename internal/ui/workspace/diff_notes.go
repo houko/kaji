@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -27,10 +28,10 @@ type diffNoteHooks struct {
 	reveal      *core.Signal[string]
 }
 
-// newReviewNote is a note on the draft's lines, anchored to their text in the diff shown.
-func newReviewNote(app *state.AppState, d diffNoteDraft, body string) protocol.ReviewNote {
+// newReviewNote is a note on the draft's lines, anchored to their text in the files the pane shows, which carry the contents of generated files loaded on request.
+func newReviewNote(files []protocol.CheckoutDiffFile, d diffNoteDraft, body string) protocol.ReviewNote {
 	n := protocol.ReviewNote{File: d.Path, Side: d.Side, StartLine: d.Start, EndLine: d.End, Body: body}
-	for _, f := range app.DiffFiles.GetUntracked() {
+	for _, f := range files {
 		if f.Path != d.Path {
 			continue
 		}
@@ -231,7 +232,7 @@ func reviewNotesControls(cx *core.Scope, app *state.AppState, openPRNumber func(
 											}
 											return item().Provider
 										},
-										Icon:     lucide.Bot,
+										Icon:     theme.ProviderIcon(cx, item().Provider, app.ProviderExtends(item().Provider)),
 										Checked:  func() bool { return app.SelectedAgentID.Get() == id },
 										OnSelect: func() { app.ReviewNotes.SendTo(id) },
 									}

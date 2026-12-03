@@ -4,7 +4,6 @@
 package skills
 
 import (
-	"bufio"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -13,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/yldm/kaji/pkg/daemon/frontmatter"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -82,25 +82,8 @@ func frontMatterValue(bundle fs.FS, file, key string) string {
 	if err != nil {
 		return ""
 	}
-	sc := bufio.NewScanner(strings.NewReader(string(b)))
-	inFront := false
-	for sc.Scan() {
-		line := sc.Text()
-		if strings.TrimSpace(line) == "---" {
-			if inFront {
-				return ""
-			}
-			inFront = true
-			continue
-		}
-		if !inFront {
-			return ""
-		}
-		if v, ok := strings.CutPrefix(line, key+":"); ok {
-			return strings.Trim(strings.TrimSpace(v), `"`)
-		}
-	}
-	return ""
+	fields, _, _ := frontmatter.Fields(b)
+	return fields[key]
 }
 
 func sha256Hex(b []byte) string {

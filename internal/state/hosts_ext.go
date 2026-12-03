@@ -217,6 +217,11 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		if json.Unmarshal(sm.Data, &watches) == nil {
 			s.Scope.Post(func() { s.Shell.ChangeRequestWatches.Set(watches) })
 		}
+	case protocol.MsgBoardChangedEvent:
+		var ev protocol.BoardChanged
+		if json.Unmarshal(sm.Data, &ev) == nil {
+			s.Scope.Post(func() { s.Boards.apply(ev) })
+		}
 	case protocol.MsgReviewNotesEvent:
 		var update protocol.ReviewNotesUpdate
 		if json.Unmarshal(sm.Data, &update) == nil {

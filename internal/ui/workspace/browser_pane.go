@@ -303,6 +303,7 @@ return 'design-mode-disabled';
 				if cl == nil {
 					return
 				}
+				url := app.BrowserURL.GetUntracked()
 				go func() {
 					rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 					defer cancel()
@@ -310,7 +311,7 @@ return 'design-mode-disabled';
 						ID:     cmd.ID,
 						OK:     ok,
 						Result: res,
-						URL:    app.BrowserURL.GetUntracked(),
+						URL:    url,
 						Error:  errMsg,
 					})
 				}()

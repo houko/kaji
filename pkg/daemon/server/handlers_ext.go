@@ -28,6 +28,13 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		d.sendSessionReply(client, protocol.MsgAgentSearchResp, sm.RequestID, res, err)
 		return true
 
+	case protocol.MsgAgentFindByFileReq:
+		var req protocol.FindAgentsRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		res, err := d.agents.FindAgents(req)
+		d.sendSessionReply(client, protocol.MsgAgentFindByFileResp, sm.RequestID, res, err)
+		return true
+
 	case protocol.MsgAgentQueueRemoveReq:
 		var req protocol.QueueRemoveRequest
 		_ = json.Unmarshal(sm.Data, &req)
@@ -525,10 +532,16 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	if d.handleReviewNotesRPC(client, sm) {
 		return true
 	}
+	if d.handleBoardsRPC(ctx, client, sm) {
+		return true
+	}
 	if d.handleFileObservationRPC(ctx, client, sm) {
 		return true
 	}
 	if d.handleSkillsSessionRPC(client, sm) {
+		return true
+	}
+	if d.handleSecretsRPC(client, sm) {
 		return true
 	}
 	return d.handleOrcaSessionRPC(ctx, client, sm)

@@ -25,6 +25,7 @@ func (d *Daemon) applyIssuePrompt(ctx context.Context, req protocol.CreateWorksp
 	}
 	if strings.TrimSpace(req.Title) == "" {
 		req.Title = worktree.IssueWorkspaceTitle(issue)
+		req.TitleSource = protocol.TitleSourceAuto
 	}
 	return req
 }

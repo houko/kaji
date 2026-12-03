@@ -2,6 +2,7 @@ package modals
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -17,9 +18,9 @@ import (
 func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	return ui.Dialog{
-		TestID: "chat-search-dialog",
-		Open:   app.ChatSearchOpen.Get,
-		Title:  locales.SearchChatsTitle(cx),
+		TestID:    "chat-search-dialog",
+		Open:      app.ChatSearchOpen.Get,
+		TitleFunc: func() string { return locales.SearchChatsTitle(cx) },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			app.ChatSearchOpen.Set(open)
 		},
@@ -34,6 +35,7 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 						PlaceholderFunc: func() string { return locales.SearchChatsPlaceholder(cx) },
 						LabelFunc:       func() string { return locales.SearchChatsTitle(cx) },
 					},
+					chatSearchHints(cx, app),
 					core.Scroll{
 						Style: core.Style{MaxHeight: core.Pt(320)},
 						Children: []core.Node{
@@ -50,18 +52,21 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 														if strings.TrimSpace(app.ChatSearchQuery.Get()) == "" {
 															return locales.SearchChatsEmpty(cx)
 														}
-														return locales.SearchChatsEmpty(cx)
+														return locales.SearchChatsNoMatches(cx)
 													}, 12.5, ui.Regular, colors.Muted),
 												},
 											}
 										},
 										Else: func(cx *core.Scope) core.Node {
 											return core.Each(app.ChatSearchResults.Get,
-												func(m protocol.ChatSearchMatch) string { return fmt.Sprintf("%s:%d", m.AgentID, m.Sequence) },
+												func(m protocol.ChatSearchMatch) string {
+													return fmt.Sprintf("%s:%d:%s:%s", m.AgentID, m.Sequence, m.MatchKind, m.Path)
+												},
 												func(cx *core.Scope, item func() protocol.ChatSearchMatch, _ func() int) core.Node {
 													m := item()
 													return base.Button{
-														Label: m.AgentTitle,
+														TestID: "chat-search-result-" + m.AgentID + "-" + strconv.FormatInt(m.Sequence, 10),
+														Label:  m.AgentTitle,
 														OnPress: func(core.PressEvent) {
 															app.ChatSearchOpen.Set(false)
 															if m.WorkspaceID != "" {
@@ -81,10 +86,14 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 														},
 														Children: []core.Node{
 															core.View{
-																Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, Gap: 8},
+																Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 																Children: []core.Node{
-																	ui.Text(m.AgentTitle, 12.5, ui.Semibold, colors.Text),
-																	ui.Badge{Text: m.Provider},
+																	core.Text{Content: m.AgentTitle, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)},
+																	ui.Badge{Text: chatSearchKindLabel(cx, m.MatchKind), Variant: ui.BadgeAccent},
+																	core.View{
+																		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+																		Children: []core.Node{theme.ProviderMark{Provider: m.Provider, Extends: app.ProviderExtends(m.Provider), Size: 14}, ui.Badge{Text: m.Provider}},
+																	},
 																},
 															},
 															core.Text{

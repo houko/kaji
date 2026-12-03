@@ -24,6 +24,8 @@ type WorkspaceOps interface {
 	CreateRunWorkspace(ctx context.Context, sc protocol.Schedule) (protocol.Workspace, error)
 	ArchiveWorkspace(ctx context.Context, workspaceID string) error
 	ProcessEnv(workspaceID, cwd string) map[string]string
+	// RedactOutput masks the workspace's secrets, which ProcessEnv injects, in a pre-run gate's output before it is stored or shown.
+	RedactOutput(workspaceID, text string) string
 }
 
 // ErrScheduleCompleted is returned when pausing, resuming or running a schedule that reached its end.
@@ -890,6 +892,11 @@ func (r *Runner) gate(sc protocol.Schedule, run protocol.ScheduleRun, ops Worksp
 	if r.ctx.Err() != nil {
 		// Daemon shutdown: the run stays "running" and is marked interrupted on the next start.
 		return
+	}
+	if ops != nil {
+		res.StdoutTail = ops.RedactOutput(sc.WorkspaceID, res.StdoutTail)
+		res.StderrTail = ops.RedactOutput(sc.WorkspaceID, res.StderrTail)
+		reason = ops.RedactOutput(sc.WorkspaceID, reason)
 	}
 	run.Hook = &res
 	switch res.Decision {

@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -457,7 +458,7 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 							var out []ui.Option[string]
 							for _, p := range app.Providers.Get() {
 								if p.Enabled {
-									out = append(out, ui.Option[string]{Value: p.Provider, Label: p.Provider})
+									out = append(out, ui.Option[string]{Value: p.Provider, Label: p.Provider, Leading: theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 14}})
 								}
 							}
 							return out
