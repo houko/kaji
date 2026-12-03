@@ -256,6 +256,34 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				},
+				ui.FormRow{
+					TitleFunc:  func() string { return locales.SettingsReviewAutoSend(cx) },
+					DetailFunc: func() string { return locales.SettingsReviewAutoSendDetail(cx) },
+					Control: ui.Switch{
+						TestID:  "settings-review-auto-send-switch",
+						Checked: func() bool { return app.DaemonConfig.Get().Review.AutoSend },
+						OnChange: func(v bool) {
+							cl := app.Client()
+							if cl == nil {
+								return
+							}
+							cfg := app.DaemonConfig.GetUntracked()
+							cfg.Review.AutoSend = v
+							go func() {
+								ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+								defer cancel()
+								saved, err := cl.SetDaemonConfig(ctx, cfg)
+								app.Scope.Post(func() {
+									if err != nil {
+										app.NotifyError(err.Error())
+										return
+									}
+									app.DaemonConfig.Set(saved)
+								})
+							}()
+						},
+					},
+				},
 			},
 		},
 		settingsWorkspaceCleanup(cx, app),

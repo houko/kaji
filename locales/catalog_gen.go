@@ -1853,6 +1853,8 @@ const (
 	textSettingsBrowserToolsDetail
 	textSettingsUsageLimitAutoResume
 	textSettingsUsageLimitAutoResumeDetail
+	textSettingsReviewAutoSend
+	textSettingsReviewAutoSendDetail
 	textSettingsAutoCompact
 	textSettingsAutoCompactDetail
 	textSettingsAutoCompactThreshold
@@ -3399,6 +3401,8 @@ var keyOfText = [numTexts]string{
 	"settingsBrowserToolsDetail",
 	"settingsUsageLimitAutoResume",
 	"settingsUsageLimitAutoResumeDetail",
+	"settingsReviewAutoSend",
+	"settingsReviewAutoSendDetail",
 	"settingsAutoCompact",
 	"settingsAutoCompactDetail",
 	"settingsAutoCompactThreshold",
@@ -4943,6 +4947,8 @@ var textsEn = i18n.NewTexts(""+
 	"Let agents open, read and control browser tabs through the browser_* MCP tools"+
 	"Continue after usage limits reset"+
 	"When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets"+
+	"Send review findings automatically"+
+	"When a review agent finishes with findings, send them to the reviewed agent once it is idle. A repository's kaji.yaml review.auto_send overrides this"+
 	"Auto-compact context"+
 	"Once a finished turn fills an agent's context window to the threshold, compact it with the provider's native /compact before the agent continues"+
 	"Auto-compact threshold"+
@@ -6484,6 +6490,8 @@ var textsEn = i18n.NewTexts(""+
 		78,
 		33,
 		114,
+		34,
+		149,
 		20,
 		144,
 		22,
@@ -8028,6 +8036,8 @@ var textsJa = i18n.NewTexts(""+
 	"browser_* MCP ツールでエージェントがブラウザーのタブを開き、読み取り、操作できるようにします"+
 	"使用量上限のリセット後に自動で再開"+
 	"Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開します"+
+	"レビューの指摘を自動で送信"+
+	"レビュアーが指摘を残して終了したら、レビュー対象のエージェントが待機中になった時点で送信します。リポジトリの kaji.yaml の review.auto_send が優先されます"+
 	"コンテキストを自動圧縮"+
 	"ターン終了時にエージェントのコンテキストウィンドウがしきい値まで埋まったら、続行する前にプロバイダーのネイティブ /compact で圧縮します"+
 	"自動圧縮のしきい値"+
@@ -9569,6 +9579,8 @@ var textsJa = i18n.NewTexts(""+
 		131,
 		51,
 		151,
+		39,
+		215,
 		33,
 		196,
 		27,
@@ -11113,6 +11125,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"允许智能体通过 browser_* MCP 工具打开、读取和操作浏览器标签页"+
 	"用量上限重置后自动继续"+
 	"Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续"+
+	"自动发送审查结果"+
+	"审查智能体发现问题并结束后，在被审查的智能体空闲时自动把结果发给它。仓库 kaji.yaml 中的 review.auto_send 优先"+
 	"自动压缩上下文"+
 	"回合结束后若代理的上下文窗口用量达到阈值，先用提供方原生的 /compact 压缩，再继续工作"+
 	"自动压缩阈值"+
@@ -12654,6 +12668,8 @@ var textsZhHans = i18n.NewTexts(""+
 		84,
 		33,
 		94,
+		24,
+		149,
 		21,
 		121,
 		18,
@@ -28353,6 +28369,24 @@ func SettingsUsageLimitAutoResumeDetail(cx *core.Scope) string {
 // SettingsUsageLimitAutoResumeDetail is the package's SettingsUsageLimitAutoResumeDetail in the language of msgs.
 func (msgs Messages) SettingsUsageLimitAutoResumeDetail() string {
 	return msgs.text(textSettingsUsageLimitAutoResumeDetail)
+}
+
+// SettingsReviewAutoSend says "Send review findings automatically"
+// in the language the app shows under cx.
+func SettingsReviewAutoSend(cx *core.Scope) string { return For(cx).SettingsReviewAutoSend() }
+
+// SettingsReviewAutoSend is the package's SettingsReviewAutoSend in the language of msgs.
+func (msgs Messages) SettingsReviewAutoSend() string { return msgs.text(textSettingsReviewAutoSend) }
+
+// SettingsReviewAutoSendDetail says "When a review agent finishes with findings, send them to the reviewed agent once it is idle. A repository's kaji.yaml review.auto_send overrides this"
+// in the language the app shows under cx.
+func SettingsReviewAutoSendDetail(cx *core.Scope) string {
+	return For(cx).SettingsReviewAutoSendDetail()
+}
+
+// SettingsReviewAutoSendDetail is the package's SettingsReviewAutoSendDetail in the language of msgs.
+func (msgs Messages) SettingsReviewAutoSendDetail() string {
+	return msgs.text(textSettingsReviewAutoSendDetail)
 }
 
 // SettingsAutoCompact says "Auto-compact context"

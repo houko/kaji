@@ -2936,6 +2936,10 @@ settingsUsageLimitAutoResume:
   message: 使用量上限のリセット後に自動で再開
 settingsUsageLimitAutoResumeDetail:
   message: Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開します
+settingsReviewAutoSend:
+  message: レビューの指摘を自動で送信
+settingsReviewAutoSendDetail:
+  message: レビュアーが指摘を残して終了したら、レビュー対象のエージェントが待機中になった時点で送信します。リポジトリの kaji.yaml の review.auto_send が優先されます
 settingsAutoCompact:
   message: コンテキストを自動圧縮
 settingsAutoCompactDetail:

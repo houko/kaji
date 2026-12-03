@@ -2956,6 +2956,10 @@ settingsUsageLimitAutoResume:
   message: Continue after usage limits reset
 settingsUsageLimitAutoResumeDetail:
   message: When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets
+settingsReviewAutoSend:
+  message: Send review findings automatically
+settingsReviewAutoSendDetail:
+  message: "When a review agent finishes with findings, send them to the reviewed agent once it is idle. A repository's kaji.yaml review.auto_send overrides this"
 settingsAutoCompact:
   message: Auto-compact context
 settingsAutoCompactDetail:
