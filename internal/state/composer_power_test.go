@@ -41,6 +41,8 @@ func newComposerTestState(backend mapBackend) *AppState {
 	s := &AppState{
 		Scope:               cx,
 		Toasts:              ui.NewToaster(cx),
+		Hosts:               core.NewSignalFunc(cx, []HostEntry{{ID: "local", Name: "Local", IsLocal: true}}, nil),
+		ActiveHostID:        core.NewSignal(cx, "local"),
 		SelectedAgentID:     core.NewSignal(cx, ""),
 		SelectedWorkspaceID: core.NewSignal(cx, "ws-1"),
 		ComposerDraft:       core.NewSignal(cx, ""),

@@ -36,6 +36,7 @@ require (
 	github.com/dlclark/regexp2/v2 v2.11.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect
+	github.com/elastic/go-freelru v0.16.0 // indirect
 	github.com/evanw/esbuild v0.28.2 // indirect
 	github.com/firede/limu v0.5.1 // indirect
 	github.com/gdamore/encoding v1.0.1 // indirect

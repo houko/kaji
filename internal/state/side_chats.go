@@ -90,7 +90,7 @@ func (s *AppState) StartSideChat(parentID, prompt string, attachments []protocol
 	restore := func(err error) {
 		s.NotifyError(err.Error())
 		if prompt != "" || len(attachments) > 0 {
-			s.Chat.RestoreDraft(AgentDraftKey(parentID), strings.TrimSpace("/side "+prompt), attachments)
+			s.Chat.RestoreDraft(s.Chat.AgentDraftKey(parentID), strings.TrimSpace("/side "+prompt), attachments)
 		}
 	}
 	cl := s.Client()
@@ -248,7 +248,7 @@ func (s *AppState) AddSideChatToChat(id string) {
 	if s.SelectedAgentID.GetUntracked() != side.SideChatOf {
 		s.SelectAgent(side.SideChatOf)
 	}
-	key := AgentDraftKey(side.SideChatOf)
+	key := s.Chat.AgentDraftKey(side.SideChatOf)
 	for _, a := range s.Chat.Draft(key).Attachments {
 		if AttachmentKey(a) == AttachmentKey(att) {
 			return

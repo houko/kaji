@@ -68,8 +68,10 @@ type ChatUXState struct {
 	// removedAgentRefs are agents the user detached; their @agent mention does not attach them again while it stays in the draft.
 	removedAgentRefs map[string]bool
 
-	store          *core.Persisted[map[string]ComposerDraftEntry]
-	drafts         map[string]ComposerDraftEntry
+	store  *core.Persisted[map[string]ComposerDraftEntry]
+	drafts map[string]ComposerDraftEntry
+	// legacy holds drafts stored before drafts were kept per host, by their unscoped key; the first host that shows that composer claims one (see claimLegacy).
+	legacy         map[string]ComposerDraftEntry
 	activeKey      string
 	persistPending bool
 }
@@ -86,9 +88,15 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 		pendingLink:        core.NewSignal[*PromptLink](cx, nil),
 	}
 	u.drafts = make(map[string]ComposerDraftEntry)
+	u.legacy = make(map[string]ComposerDraftEntry)
 	u.removedAgentRefs = make(map[string]bool)
 	for k, v := range core.Untracked(cx, u.store.Get) {
-		if !v.empty() {
+		if v.empty() {
+			continue
+		}
+		if isLegacyDraftKey(k) {
+			u.legacy[k] = v
+		} else {
 			u.drafts[k] = v
 		}
 	}
@@ -103,6 +111,7 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 		atts := s.PendingAttachments.Get()
 		if key != u.activeKey {
 			u.activeKey = key
+			u.claimLegacy(key)
 			e := u.drafts[key]
 			s.ComposerDraft.Set(e.Text)
 			s.PendingAttachments.Set(append([]protocol.AgentAttachment(nil), e.Attachments...))
@@ -118,12 +127,43 @@ func (u *ChatUXState) prefs() ComposerPreferences {
 	return core.Untracked(u.app.Scope, u.Preferences.Get)
 }
 
-// draftKey names the composer on screen: the selected agent's, else the selected workspace's new-agent draft. It tracks the selection.
+// draftKey names the composer on screen: the selected agent's, else the selected workspace's new-agent draft, on the active host. It tracks the selection and the host.
 func (u *ChatUXState) draftKey() string {
+	host := u.app.ActiveHostID.Get()
 	if id := u.app.SelectedAgentID.Get(); id != "" {
-		return "agent:" + id
+		return hostDraftKey(host, "agent:"+id)
 	}
-	return "new:" + u.app.SelectedWorkspaceID.Get()
+	return hostDraftKey(host, "new:"+u.app.SelectedWorkspaceID.Get())
+}
+
+// hostDraftKey scopes a composer key to the host its agent or workspace lives on, as Alma keeps drafts per computer: agents and workspaces of two hosts never share a draft.
+func hostDraftKey(hostID, key string) string { return hostID + "/" + key }
+
+// unscopedDraftKey is a composer key without its host.
+func unscopedDraftKey(key string) string {
+	if i := strings.LastIndex(key, "/"); i >= 0 {
+		return key[i+1:]
+	}
+	return key
+}
+
+// isLegacyDraftKey reports a key stored before drafts were kept per host.
+func isLegacyDraftKey(key string) bool {
+	return strings.HasPrefix(key, "agent:") || strings.HasPrefix(key, "new:")
+}
+
+// claimLegacy moves a draft stored before drafts were kept per host to key. Agent and workspace IDs are unique, so the first host that shows the composer is the one it was written on; drafts no host claims stay stored as they were.
+func (u *ChatUXState) claimLegacy(key string) {
+	legacyKey := unscopedDraftKey(key)
+	e, ok := u.legacy[legacyKey]
+	if !ok {
+		return
+	}
+	delete(u.legacy, legacyKey)
+	if _, has := u.drafts[key]; !has {
+		u.drafts[key] = e
+	}
+	u.schedulePersist()
 }
 
 func (u *ChatUXState) put(key string, e ComposerDraftEntry) {
@@ -146,7 +186,10 @@ func (u *ChatUXState) schedulePersist() {
 	time.AfterFunc(draftPersistDelay, func() {
 		u.app.Scope.Post(func() {
 			u.persistPending = false
-			snapshot := make(map[string]ComposerDraftEntry, len(u.drafts))
+			snapshot := make(map[string]ComposerDraftEntry, len(u.drafts)+len(u.legacy))
+			for k, v := range u.legacy {
+				snapshot[k] = v
+			}
 			for k, v := range u.drafts {
 				snapshot[k] = v
 			}
@@ -166,8 +209,15 @@ func (u *ChatUXState) Draft(key string) ComposerDraftEntry {
 // ActiveDraftKey is the key of the composer on screen.
 func (u *ChatUXState) ActiveDraftKey() string { return u.activeKey }
 
-// AgentDraftKey is the key of an agent's composer.
-func AgentDraftKey(agentID string) string { return "agent:" + agentID }
+// AgentDraftKey is the key of an agent's composer on the active host.
+func (u *ChatUXState) AgentDraftKey(agentID string) string {
+	return hostDraftKey(u.app.ActiveHostID.GetUntracked(), "agent:"+agentID)
+}
+
+// NewAgentDraftKey is the key of a workspace's new-agent composer on the active host.
+func (u *ChatUXState) NewAgentDraftKey(workspaceID string) string {
+	return hostDraftKey(u.app.ActiveHostID.GetUntracked(), "new:"+workspaceID)
+}
 
 // RestoreDraft puts a message that did not reach its agent back into the composer it was sent from, ahead of anything typed there since, so a failed send loses nothing.
 func (u *ChatUXState) RestoreDraft(key, text string, atts []protocol.AgentAttachment) {
@@ -397,7 +447,7 @@ func (s *AppState) ArchiveAgent(agentID string) {
 			s.SelectedAgentID.Set("")
 		}
 	}
-	s.Chat.dropDraft(AgentDraftKey(agentID))
+	s.Chat.dropDraft(s.Chat.AgentDraftKey(agentID))
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -465,7 +515,7 @@ func (s *AppState) EditQueuedMessage(agentID string, msg protocol.QueuedMessage)
 				return
 			}
 			s.upsertAgent(ag)
-			s.Chat.RestoreDraft(AgentDraftKey(agentID), msg.Text, msg.Attachments)
+			s.Chat.RestoreDraft(s.Chat.AgentDraftKey(agentID), msg.Text, msg.Attachments)
 		})
 	}()
 }
