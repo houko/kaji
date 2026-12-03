@@ -117,6 +117,9 @@ type Daemon struct {
 	// cleanup runs the workspace cleanup rules daily and remembers measured worktree sizes.
 	cleanup workspaceCleanup
 	moves   agentMoves
+	// mirrors runs this host's mirrors of connected hosts' workspaces; mirrorSrc serves this host's workspaces to their mirrors.
+	mirrors   mirrorRuntime
+	mirrorSrc mirrorSources
 
 	diffSubs checkoutDiffSubs
 	// reviewNotesMu serializes the read-modify-write of diff review notes across clients.
@@ -311,7 +314,10 @@ func Start(opts Options) (*Daemon, error) {
 		d.maybeAutoArchiveMergedPR(cwd, status)
 	}); werr == nil {
 		d.watcher = w
-		d.watcher.SetOnTouch(d.refreshCheckoutDiffs)
+		d.watcher.SetOnTouch(func(root string) {
+			d.touchWorkspaceMirrors(root)
+			d.refreshCheckoutDiffs(root)
+		})
 		d.watcher.StartPoll(prPollInterval, d.autoArchivePollRoots)
 		if existingWS, err := st.ListWorkspaces(false); err == nil {
 			for _, ws := range existingWS {
@@ -446,6 +452,7 @@ func (d *Daemon) Close() {
 	if d.agents != nil {
 		d.agents.CaptureRunningForRestart()
 	}
+	d.stopMirrors()
 	d.stopConnectedHosts()
 	if d.tunnels != nil {
 		d.tunnels.CloseAll()
@@ -906,6 +913,15 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 		var meta protocol.FileBeginMeta
 		if err := json.Unmarshal(frame.Payload, &meta); err != nil {
 			sendErr("invalid file transfer metadata")
+			return
+		}
+		if meta.MirrorPackage != "" {
+			// Mirror packages only travel from this host to the mirror.
+			if meta.Direction != "download" {
+				sendErr("mirror parts can only be downloaded")
+				return
+			}
+			go d.sendMirrorPart(client, frame.StreamID, meta)
 			return
 		}
 		if meta.MoveID != "" {
@@ -1871,7 +1887,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.handleLifecycleSessionRPC(ctx, client, sm) {
 			return
 		}
-		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handleAgentMoveRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handleAgentMoveRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}

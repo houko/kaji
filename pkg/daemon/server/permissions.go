@@ -70,6 +70,13 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgAgentMoveListReq:        reqWorkspaceRead,
 	protocol.MsgAgentImportPreflightReq: reqWorkspaceRead,
 	protocol.MsgAgentImportReq:          reqWorkspaceManage,
+	// Mirroring a connected host's workspace rewrites a local checkout, so starting, pausing (resuming applies again) and stopping (which may restore a branch) need workspace.manage. The source serves its packages and change subscriptions to readers.
+	protocol.MsgMirrorStartReq:                reqWorkspaceManage,
+	protocol.MsgMirrorPauseReq:                reqWorkspaceManage,
+	protocol.MsgMirrorStopReq:                 reqWorkspaceManage,
+	protocol.MsgMirrorListReq:                 reqWorkspaceRead,
+	protocol.MsgWorkspaceMirrorPackageReq:     reqWorkspaceRead,
+	protocol.MsgWorkspaceMirrorUnsubscribeReq: reqWorkspaceRead,
 
 	// Background work and provider subagents
 	protocol.MsgBackgroundWorkListReq:       reqReadOrHub,
@@ -367,6 +374,8 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgBrowserAutomationExecuteEvent: reqWorkspaceWrite,
 	protocol.MsgAgentAttentionEvent:           reqReadOrHub,
 	protocol.MsgAgentMoveProgress:             reqWorkspaceRead,
+	protocol.MsgMirrorChanged:                 reqWorkspaceRead,
+	protocol.MsgWorkspaceMirrorChanged:        reqWorkspaceRead,
 	protocol.MsgTerminalAttentionEvent:        reqWorkspaceRead,
 	protocol.MsgChangeRequestWatchesEvent:     reqWorkspaceRead,
 	protocol.MsgReviewNotesEvent:              reqWorkspaceRead,
