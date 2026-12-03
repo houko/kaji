@@ -270,25 +270,26 @@ func reviewNoteAuthor(cx *core.Scope, app *state.AppState, note func() protocol.
 	return core.Show{
 		When: func() bool { return note().AuthorAgentID != "" },
 		Then: func(cx *core.Scope) core.Node {
+			author := ui.Textf(func() string {
+				n := note()
+				name := locales.ReviewNoteReviewer(cx)
+				for _, a := range app.Agents.Get() {
+					if a.ID == n.AuthorAgentID && a.Title != "" {
+						name = a.Title
+						break
+					}
+				}
+				if n.Check != "" {
+					name += " · " + n.Check
+				}
+				return name
+			}, 11.5, ui.Medium, colors.Muted)
+			author.TestID = "review-note-author-" + core.Untracked(cx, note).ID
 			return core.View{
-				TestID: "review-note-author-" + core.Untracked(cx, note).ID,
-				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 				Children: []core.Node{
 					ui.Icon(lucide.Bot, 12, colors.Muted),
-					ui.Textf(func() string {
-						n := note()
-						name := locales.ReviewNoteReviewer(cx)
-						for _, a := range app.Agents.Get() {
-							if a.ID == n.AuthorAgentID && a.Title != "" {
-								name = a.Title
-								break
-							}
-						}
-						if n.Check != "" {
-							name += " · " + n.Check
-						}
-						return name
-					}, 11.5, ui.Medium, colors.Muted),
+					author,
 					core.Show{
 						When: func() bool { return note().Severity != "" },
 						Then: func(cx *core.Scope) core.Node {
