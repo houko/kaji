@@ -220,7 +220,7 @@ func composerTriggerList(cx *core.Scope, app *state.AppState, focused func() boo
 			return draftTrigger{At: -1}
 		}
 		return tr
-	}, nil)
+	})
 	rows := core.NewMemoFunc(cx, func() []completion {
 		tr := active.Get()
 		if tr.At < 0 || tr.At == dismissed.Get() || !focused() {
