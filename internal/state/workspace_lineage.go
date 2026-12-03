@@ -181,22 +181,22 @@ func (sh *ShellUIState) RequestArchiveWithDescendants(ids []string) {
 	sh.RequestArchiveWorkspaces(all)
 }
 
-// SaveWorkspaceDetails renames a workspace and replaces its status comment, sending only what changed, and closes the details dialog once both are saved.
-func (s *AppState) SaveWorkspaceDetails(workspaceID, title, comment string) {
+// WorkspaceDetailsDraft is what the workspace details dialog showed when it opened (Opened*) and what it holds now; only the fields the user edited are saved, so a title or comment an agent wrote while the dialog was open is not overwritten with the stale copy.
+type WorkspaceDetailsDraft struct {
+	OpenedTitle, OpenedComment string
+	Title, Comment             string
+}
+
+// SaveWorkspaceDetails renames a workspace and replaces its status comment, sending only what the user edited, and closes the details dialog once both are saved.
+func (s *AppState) SaveWorkspaceDetails(workspaceID string, d WorkspaceDetailsDraft) {
 	cl := s.Client()
-	title = strings.TrimSpace(title)
-	comment = strings.TrimSpace(comment)
+	title := strings.TrimSpace(d.Title)
+	comment := strings.TrimSpace(d.Comment)
 	if cl == nil || workspaceID == "" {
 		return
 	}
-	var cur protocol.Workspace
-	for _, w := range s.Workspaces.GetUntracked() {
-		if w.ID == workspaceID {
-			cur = w
-		}
-	}
-	rename := title != "" && title != cur.Title
-	recomment := comment != cur.Comment
+	rename := title != "" && title != strings.TrimSpace(d.OpenedTitle)
+	recomment := comment != strings.TrimSpace(d.OpenedComment)
 	if !rename && !recomment {
 		s.RenameWorkspaceID.Set("")
 		return

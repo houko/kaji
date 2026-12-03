@@ -520,25 +520,3 @@ func (s *AppState) ConnectToHubHost(h protocol.ConnectedHost) {
 	s.ConnectHost(entry)
 	s.NotifyInfo("Switched host: " + h.Name)
 }
-
-// RenameWorkspace updates a workspace title via the daemon RPC.
-func (s *AppState) RenameWorkspace(workspaceID, newTitle string) {
-	cl := s.Client()
-	title := strings.TrimSpace(newTitle)
-	if cl == nil || workspaceID == "" || title == "" {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		ws, err := cl.RenameWorkspace(ctx, workspaceID, title)
-		s.Scope.Post(func() {
-			if err != nil {
-				s.NotifyError(err.Error())
-				return
-			}
-			s.upsertWorkspace(ws)
-			s.RenameWorkspaceID.Set("")
-		})
-	}()
-}

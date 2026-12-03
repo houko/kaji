@@ -147,6 +147,23 @@ func TestKajiWorkspaceStatusLineage(t *testing.T) {
 		return app.Find("id:ws-comment-"+chain.ID).Text == "Staging token granted; running the chain tests"
 	})
 
+	// Renaming in the dialog leaves alone a comment an agent wrote while the dialog was open.
+	app.RightClick("id:ws-row-" + retry.ID)
+	app.Press("id:ws-menu-rename-" + retry.ID)
+	app.WaitFor("id:workspace-comment-input", 3*time.Second)
+	setComment(retry.ID, "Jittered backoff passes; opening a PR", protocol.BoardInReview)
+	app.WaitUntil(3*time.Second, func() bool {
+		return app.Find("id:ws-comment-"+retry.ID).Text == "Jittered backoff passes; opening a PR"
+	})
+	app.Clear("id:workspace-rename-input")
+	app.Type("id:workspace-rename-input", "Retry backoff (jitter)")
+	app.Press("id:workspace-rename-save")
+	app.WaitForGone("id:workspace-comment-input", 3*time.Second)
+	app.WaitUntil(5*time.Second, func() bool { return workspace(retry.ID).Title == "Retry backoff (jitter)" })
+	if got := workspace(retry.ID).Comment; got != "Jittered backoff passes; opening a PR" {
+		t.Fatalf("renaming overwrote the agent's comment with the dialog's stale copy: %q", got)
+	}
+
 	// Fleet shows the comments on its lanes and Kanban cards.
 	app.Press("id:nav-fleet")
 	app.WaitFor("id:fleet-comment-"+retry.ID, 5*time.Second)

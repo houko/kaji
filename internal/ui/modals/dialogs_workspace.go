@@ -445,6 +445,8 @@ func workspaceRenameDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	draft := core.NewSignal(cx, "")
 	comment := core.NewSignal(cx, "")
+	// opened holds the title and comment the dialog showed when it opened, so saving sends only what the user edited.
+	var opened state.WorkspaceDetailsDraft
 	cx.Effect(func() {
 		id := app.RenameWorkspaceID.Get()
 		if id == "" {
@@ -452,6 +454,7 @@ func workspaceRenameDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		for _, w := range app.Workspaces.GetUntracked() {
 			if w.ID == id {
+				opened = state.WorkspaceDetailsDraft{OpenedTitle: w.Title, OpenedComment: w.Comment}
 				draft.Set(w.Title)
 				comment.Set(w.Comment)
 				return
@@ -483,7 +486,9 @@ func workspaceRenameDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return strings.Join(parts, " · ")
 	}
 	save := func() {
-		app.SaveWorkspaceDetails(app.RenameWorkspaceID.GetUntracked(), draft.GetUntracked(), comment.GetUntracked())
+		d := opened
+		d.Title, d.Comment = draft.GetUntracked(), comment.GetUntracked()
+		app.SaveWorkspaceDetails(app.RenameWorkspaceID.GetUntracked(), d)
 	}
 	return ui.Dialog{
 		TestID: "workspace-rename-dialog",
