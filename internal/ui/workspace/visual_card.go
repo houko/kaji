@@ -51,9 +51,14 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 
 	ready := func() bool { return page.Get() != "" }
 	notReady := func() bool { return !ready() }
-	openLink := func(raw string) {
-		if u, err := url.Parse(raw); err == nil && (u.Scheme == "https" || u.Scheme == "http" || u.Scheme == "mailto") {
-			link.Set(raw)
+	// A page's own scripts can post too, so every link waits for the user's confirmation, one at a time.
+	openLink := func(data string) {
+		var msg visualLinkMessage
+		if json.Unmarshal([]byte(data), &msg) != nil || link.GetUntracked() != "" {
+			return
+		}
+		if u, err := url.Parse(msg.URL); err == nil && (u.Scheme == "https" || u.Scheme == "http" || u.Scheme == "mailto") {
+			link.Set(msg.URL)
 		}
 	}
 	title := nonEmpty(item.Title, locales.VisualExpand(cx))
@@ -208,6 +213,7 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 				{
 					TextFunc: func() string { return locales.VisualOpenLink(cx) },
 					Variant:  ui.ButtonPrimary,
+					TestID:   "visual-link-open-" + item.VisualID,
 					OnPress: func() {
 						u := link.GetUntracked()
 						link.Set("")
@@ -219,15 +225,20 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 	}
 }
 
-// visualAccess holds a visual's page to its own document: it may not navigate anywhere at the top level, so links leave only through OnOpenWindow and the user's confirmation. What the page loads is limited by the CSP the daemon put in it, as web views take no per-request allowlist.
+// visualAccess holds a visual's page to its own document: it may not navigate anywhere at the top level or open windows, so links leave only through the link message and the user's confirmation. What the page loads is limited by the CSP the daemon put in it, as web views take no per-request allowlist.
 type visualAccess struct{}
 
 func (visualAccess) Allows(core.AccessRequest) bool { return true }
 func (visualAccess) WebHosts() []string             { return nil }
 func (visualAccess) WebSchemes() []string           { return nil }
 
+// visualLinkMessage is what the link script posts for a pressed link.
+type visualLinkMessage struct {
+	URL string `json:"kajiVisualLink"`
+}
+
 // visualWebView shows a visual's page in an incognito web view held to visualAccess, with the theme and link script running before the page's own.
-func visualWebView(cx *core.Scope, testID string, page func() string, style func() core.Style, onLink func(string)) core.Node {
+func visualWebView(cx *core.Scope, testID string, page func() string, style func() core.Style, onMessage func(string)) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		cx.ProvideAccess(visualAccess{})
 		return core.WebView{
@@ -235,12 +246,8 @@ func visualWebView(cx *core.Scope, testID string, page func() string, style func
 			Incognito:                           true,
 			SourceFunc:                          func() core.WebSource { return core.WebSource{HTML: page()} },
 			InjectedJavaScriptBeforeContentFunc: visualPageScript(cx),
-			OnOpenWindow: func(req core.WebWindowRequest) {
-				if req.UserInitiated {
-					onLink(req.URL)
-				}
-			},
-			StyleFunc: style,
+			OnMessage:                           onMessage,
+			StyleFunc:                           style,
 		}
 	})
 }
@@ -260,11 +267,11 @@ func visualThemeVars(cx *core.Scope) [][2]string {
 	}
 }
 
-// visualScript sets the root's data-theme and a stylesheet of theme variables before the page's own markup, so the page's styles follow them and win over the defaults, and sends link presses through window.open so they reach OnOpenWindow instead of navigating the card.
+// visualScript sets the root's data-theme and a stylesheet of theme variables before the page's own markup, so the page's styles follow them and win over the defaults, and posts link presses to the app as visualLinkMessage, as the page may not navigate or open windows itself.
 const visualScript = `(function(){var theme=%s,css=%s;
 function apply(root){root.setAttribute('data-theme',theme);var s=document.createElement('style');s.textContent=css;root.insertBefore(s,root.firstChild);}
 if(document.documentElement){apply(document.documentElement);}else{new MutationObserver(function(_,o){if(document.documentElement){o.disconnect();apply(document.documentElement);}}).observe(document,{childList:true});}
-document.addEventListener('click',function(e){var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;var h=a.getAttribute('href')||'';if(h.charAt(0)==='#'||/^javascript:/i.test(h))return;e.preventDefault();window.open(a.href,'_blank');},true);})();`
+document.addEventListener('click',function(e){var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;var h=a.getAttribute('href')||'';if(h.charAt(0)==='#'||/^javascript:/i.test(h))return;e.preventDefault();if(window.nsgo)window.nsgo.postMessage(JSON.stringify({kajiVisualLink:a.href}));},true);})();`
 
 // visualPageScript follows the theme: when it changes, the web view loads the page again with the new script.
 func visualPageScript(cx *core.Scope) func() string {

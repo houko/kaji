@@ -4,14 +4,32 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/pkg/client"
 	"github.com/yldm/kaji/pkg/daemon/server"
 	"github.com/yldm/kaji/pkg/protocol"
 )
+
+// startVisualTestApp is startTestApp with a web view host, which headless runs leave out by default, so visual cards render their pages.
+func startVisualTestApp(t *testing.T, w, h core.Points) (*nsgotest.App, *server.Daemon) {
+	t.Helper()
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+	}, nsgotest.Size(w, h), nsgotest.Environment(core.Environment{HasWebView: true}), nsgotest.Idiom(core.IdiomDesktop))
+	return app, d
+}
 
 // seedVisualReplies runs demo turns that publish charts through render_visual and returns the workspace and the visual IDs in order.
 func seedVisualReplies(t *testing.T, d *server.Daemon, prompts ...string) (protocol.CreateWorkspaceResponse, []string) {
@@ -66,7 +84,7 @@ func seedVisualReplies(t *testing.T, d *server.Daemon, prompts ...string) (proto
 }
 
 func TestKajiVisualRepliesVisualAcceptance(t *testing.T) {
-	app, d := startTestApp(t, 1280, 820)
+	app, d := startVisualTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	res, ids := seedVisualReplies(t, d, "Show a chart of test time by package", "Chart it again")
 	shown, gone := ids[0], ids[1]
@@ -86,6 +104,32 @@ func TestKajiVisualRepliesVisualAcceptance(t *testing.T) {
 	time.Sleep(800 * time.Millisecond)
 	app.Settle()
 	app.Screenshot("visual-replies/chat-card")
+
+	// The page runs incognito under the daemon's CSP, with the theme variables set before its own markup, and may not navigate anywhere.
+	web := app.FindMounted("id:visual-webview-" + shown).Web
+	if !web.Incognito || !strings.Contains(web.Source.HTML, "Content-Security-Policy") || !strings.Contains(web.InjectedJavaScriptBeforeContent, "--kaji-accent") {
+		t.Fatalf("visual web view not sandboxed or themed: %+v", web)
+	}
+	if !web.Restricted || web.Navigable("https://example.com/") || web.Navigable("data:text/html,x") {
+		t.Fatalf("visual page may navigate: restricted=%v hosts=%q schemes=%q", web.Restricted, web.Hosts, web.Schemes)
+	}
+
+	// A pressed link opens in the browser only after the user confirms it.
+	app.PostMessage("id:visual-webview-"+shown, `{"kajiVisualLink":"https://example.com/benchmarks"}`)
+	app.WaitFor("id:visual-link-open-"+shown, 3*time.Second)
+	if len(app.OpenedURLs) != 0 {
+		t.Fatalf("link opened before confirmation: %v", app.OpenedURLs)
+	}
+	app.Settle()
+	app.Screenshot("visual-replies/link-confirm")
+	app.Press("id:visual-link-open-" + shown)
+	app.WaitUntil(3*time.Second, func() bool { return slices.Contains(app.OpenedURLs, "https://example.com/benchmarks") })
+	app.WaitForGone("id:visual-link-open-"+shown, 3*time.Second)
+	app.PostMessage("id:visual-webview-"+shown, `{"kajiVisualLink":"javascript:alert(1)"}`)
+	app.Settle()
+	if app.Exists("id:visual-link-open-" + shown) {
+		t.Fatal("a javascript: link asked to open")
+	}
 
 	// Copy HTML hands over the stored page, CSP included.
 	app.Press("id:visual-copy-" + shown)
