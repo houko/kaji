@@ -18,9 +18,9 @@ import (
 func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	return ui.Dialog{
-		TestID: "chat-search-dialog",
-		Open:   app.ChatSearchOpen.Get,
-		Title:  locales.SearchChatsTitle(cx),
+		TestID:    "chat-search-dialog",
+		Open:      app.ChatSearchOpen.Get,
+		TitleFunc: func() string { return locales.SearchChatsTitle(cx) },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			app.ChatSearchOpen.Set(open)
 		},
