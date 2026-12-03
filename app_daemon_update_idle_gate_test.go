@@ -48,6 +48,9 @@ func TestKajiDaemonUpdateIdleGateVisualAcceptance(t *testing.T) {
 		return busy.Load()
 	})
 
+	// The permission toast would cover the notice and the settings rows in the screenshots; the agent keeps waiting at its prompt.
+	ui.Post(func() { app.Toasts.Dismiss(protocol.AgentNotificationID(res.Agent.ID)) })
+
 	// The app found its managed daemon at an older version: the update waits for the running agent.
 	ui.Post(func() {
 		app.Lifecycle.Updates.Current.Set(state.DaemonUpdate{From: "1.2.0", To: "1.3.0", Phase: state.UpdateWaiting})
@@ -80,7 +83,9 @@ func TestKajiDaemonUpdateIdleGateVisualAcceptance(t *testing.T) {
 	if phase.Load() != state.UpdateWaiting {
 		t.Fatalf("update phase after cancel = %v", phase.Load())
 	}
-	if ag, err := cl.GetAgent(ctx, res.Agent.ID); err != nil || ag.Status != protocol.AgentStatusRunning {
+	getCtx, getCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer getCancel()
+	if ag, err := cl.GetAgent(getCtx, res.Agent.ID); err != nil || ag.Status != protocol.AgentStatusRunning {
 		t.Fatalf("agent after cancel: %s, %v", ag.Status, err)
 	}
 
