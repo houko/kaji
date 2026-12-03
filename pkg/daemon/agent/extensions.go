@@ -21,7 +21,7 @@ func (m *Manager) SearchTimeline(req protocol.SearchAgentsRequest) (protocol.Sea
 	}, nil
 }
 
-// ListSubagents returns all non-archived child agents spawned under parentAgentID.
+// ListSubagents returns all non-archived child agents spawned under parentAgentID, leaving out the user's side chats beside it.
 func (m *Manager) ListSubagents(parentAgentID string) []protocol.AgentSnapshot {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -30,7 +30,7 @@ func (m *Manager) ListSubagents(parentAgentID string) []protocol.AgentSnapshot {
 		la.mu.Lock()
 		s := la.snap
 		la.mu.Unlock()
-		if s.ParentAgentID == parentAgentID && !s.Archived {
+		if s.ParentAgentID == parentAgentID && !s.Archived && s.SideChatOf == "" {
 			out = append(out, s)
 		}
 	}

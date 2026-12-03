@@ -211,6 +211,10 @@ func (sh *ShellUIState) WorkspaceStatusBucket(wsID string, agents []protocol.Age
 		if protocol.AgentNeedsInput(a) {
 			return "attention"
 		}
+		// A side chat's question or approval still calls for the user, but its runs are not the workspace's work.
+		if a.SideChatOf != "" {
+			continue
+		}
 		switch a.Status {
 		case protocol.AgentStatusRunning, protocol.AgentStatusInitializing:
 			bucket = "running"

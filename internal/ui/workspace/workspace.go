@@ -43,6 +43,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 			return browserPane(cx, app)
 		case state.PaneScripts:
 			return scriptsPane(cx, app)
+		case state.PaneSideChat:
+			return sideChatPane(cx, app)
 		default:
 			return chatPane(cx, app, v.IsCompact)
 		}
@@ -62,6 +64,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 			return lucide.Globe, func() string { return locales.PaneBrowser(cx) }
 		case state.PaneScripts:
 			return lucide.Play, func() string { return locales.PaneScripts(cx) }
+		case state.PaneSideChat:
+			return lucide.MessagesSquare, func() string { return locales.SideChatTitle(cx) }
 		default:
 			return lucide.MessageSquare, func() string { return locales.PaneChat(cx) }
 		}
@@ -450,6 +454,10 @@ func (v View) Render(cx *core.Scope) core.Node {
 												Selected:  func() bool { return app.SplitPane.Get() != "" },
 												LabelFunc: func() string { return locales.PaneSplitRight(cx) },
 												OnPress: func() {
+													if app.SplitPane.GetUntracked() == state.PaneSideChat {
+														app.CloseSideChat()
+														return
+													}
 													if app.SplitPane.GetUntracked() != "" {
 														app.SplitPane.Set("")
 														return
@@ -679,6 +687,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 						},
 					},
 
+					sideChatSheet(cx, app, v.IsCompact),
+
 					// Compact/Mobile Explorer Bottom Sheet (so tapping Explorer on mobile works smoothly!)
 					core.Show{
 						When: func() bool { return v.IsCompact() && app.ExplorerOpen.Get() },
@@ -743,6 +753,7 @@ func paneSwitch(active func() state.PaneKind, build func(state.PaneKind) core.No
 		state.PaneGit,
 		state.PaneBrowser,
 		state.PaneScripts,
+		state.PaneSideChat,
 	}
 	nodes := make([]core.Node, 0, len(kinds))
 	for _, k := range kinds {

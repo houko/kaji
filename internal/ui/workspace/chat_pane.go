@@ -37,7 +37,8 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 		wsID := app.SelectedWorkspaceID.Get()
 		var out []protocol.AgentSnapshot
 		for _, a := range app.Agents.Get() {
-			if a.WorkspaceID == wsID && !a.Archived {
+			// Side chats open beside their parent and are listed under it, not as tabs.
+			if a.WorkspaceID == wsID && !a.Archived && a.SideChatOf == "" {
 				out = append(out, a)
 			}
 		}
@@ -400,6 +401,12 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 														OnSelect: func() { chatMoreOpen.Set(false); app.ImportSessionOpen.Set(true) },
 													},
 													ui.MenuItem{
+														TestID:   "btn-side-chat",
+														Icon:     lucide.MessageSquarePlus,
+														TextFunc: func() string { return locales.SideChatAsk(cx) },
+														OnSelect: func() { chatMoreOpen.Set(false); app.AskInSideChat() },
+													},
+													ui.MenuItem{
 														TestID:   "btn-fork-agent",
 														Icon:     lucide.GitFork,
 														TextFunc: func() string { return locales.AgentFork(cx) },
@@ -456,6 +463,13 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 												Size:      26,
 												LabelFunc: func() string { return locales.ImportSessionTitle(cx) },
 												OnPress:   func() { app.ImportSessionOpen.Set(true) },
+											},
+											ui.IconButton{
+												TestID:    "btn-side-chat",
+												Icon:      lucide.MessageSquarePlus,
+												Size:      26,
+												LabelFunc: func() string { return locales.SideChatAsk(cx) },
+												OnPress:   app.AskInSideChat,
 											},
 											ui.IconButton{
 												TestID:    "btn-fork-agent",
@@ -1009,7 +1023,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 														},
 													}
 												}
-												if att.Type == protocol.AttachmentResponseQuote {
+												if att.Type == protocol.AttachmentResponseQuote || att.Type == protocol.AttachmentSideChatResult {
 													return sentQuoteChip(cx, att)
 												}
 												if protocol.IsForgeAttachment(att) {

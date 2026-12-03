@@ -76,6 +76,7 @@ var Parameters = map[string][]string{
 	"SubagentsPill":                  {"count"},
 	"SubagentsRunning":               {"count"},
 	"SubagentDetachMessage":          {"title"},
+	"SideChatsPill":                  {"count"},
 	"GitMergeIntoBase":               {"base"},
 	"GitSquashIntoBase":              {"base"},
 	"GitMergeFromBase":               {"base"},
@@ -212,6 +213,7 @@ type Translation struct {
 	SubagentsPill                  func(count int) string
 	SubagentsRunning               func(count string) string
 	SubagentDetachMessage          func(title string) string
+	SideChatsPill                  func(count int) string
 	GitMergeIntoBase               func(base string) string
 	GitSquashIntoBase              func(base string) string
 	GitMergeFromBase               func(base string) string
@@ -945,6 +947,16 @@ const (
 	textSubagentStatusAwaitingApproval
 	textSubagentTranscriptEmpty
 	textToolOpenSubagent
+	textSideChatTitle
+	textSideChatsTitle
+	textSideChatAsk
+	textSideChatAddToChat
+	textSideChatOpenMain
+	textSideChatPlaceholder
+	textSideChatEmpty
+	textSideChatNoAnswer
+	textSideChatNeedsAgent
+	textSideChatAwaitingInput
 	textSetupTitle
 	textSetupStatusRunning
 	textSetupStatusCompleted
@@ -2076,6 +2088,16 @@ var keyOfText = [numTexts]string{
 	"subagentStatusAwaitingApproval",
 	"subagentTranscriptEmpty",
 	"toolOpenSubagent",
+	"sideChatTitle",
+	"sideChatsTitle",
+	"sideChatAsk",
+	"sideChatAddToChat",
+	"sideChatOpenMain",
+	"sideChatPlaceholder",
+	"sideChatEmpty",
+	"sideChatNoAnswer",
+	"sideChatNeedsAgent",
+	"sideChatAwaitingInput",
 	"setupTitle",
 	"setupStatusRunning",
 	"setupStatusCompleted",
@@ -3205,6 +3227,16 @@ var textsEn = i18n.NewTexts(""+
 	"Awaiting approval"+
 	"No activity yet"+
 	"Open subagent transcript"+
+	"Side chat"+
+	"Side chats"+
+	"Ask in side chat"+
+	"Add to chat"+
+	"Open in main view"+
+	"Ask about this conversation"+
+	"Ask a quick question while the agent keeps working."+
+	"The side chat has no answer yet"+
+	"Open an agent to start a side chat"+
+	"The side chat is waiting for your answer"+
 	"Worktree setup"+
 	"Running"+
 	"Completed"+
@@ -4331,6 +4363,16 @@ var textsEn = i18n.NewTexts(""+
 		17,
 		15,
 		24,
+		9,
+		10,
+		16,
+		11,
+		17,
+		27,
+		51,
+		31,
+		34,
+		40,
 		14,
 		7,
 		9,
@@ -5460,6 +5502,16 @@ var textsJa = i18n.NewTexts(""+
 	"承認待ち"+
 	"まだアクティビティはありません"+
 	"サブエージェントの記録を開く"+
+	"サイドチャット"+
+	"サイドチャット"+
+	"サイドチャットで質問"+
+	"チャットに追加"+
+	"メインビューで開く"+
+	"この会話について質問"+
+	"エージェントの作業を止めずに、さっと質問できます。"+
+	"サイドチャットにはまだ回答がありません"+
+	"サイドチャットを始めるにはエージェントを開いてください"+
+	"サイドチャットがあなたの回答を待っています"+
 	"Worktree セットアップ"+
 	"実行中"+
 	"完了"+
@@ -6586,6 +6638,16 @@ var textsJa = i18n.NewTexts(""+
 		12,
 		45,
 		42,
+		21,
+		21,
+		30,
+		21,
+		27,
+		30,
+		75,
+		57,
+		81,
+		63,
 		27,
 		9,
 		6,
@@ -7715,6 +7777,16 @@ var textsZhHans = i18n.NewTexts(""+
 	"等待审批"+
 	"暂无活动"+
 	"打开子智能体记录"+
+	"旁聊"+
+	"旁聊"+
+	"在旁聊中提问"+
+	"添加到对话"+
+	"在主视图中打开"+
+	"就这段对话提问"+
+	"快速提个问题，智能体会继续工作。"+
+	"旁聊还没有回答"+
+	"先打开一个智能体，再开始旁聊"+
+	"旁聊正在等待你的回答"+
 	"Worktree 初始化"+
 	"运行中"+
 	"已完成"+
@@ -8841,6 +8913,16 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		12,
 		24,
+		6,
+		6,
+		18,
+		15,
+		21,
+		21,
+		48,
+		21,
+		42,
+		30,
 		18,
 		9,
 		9,
@@ -9488,6 +9570,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SubagentDetachMessage != nil {
 		s.SubagentDetachMessage = t.SubagentDetachMessage
+	}
+	if t.SideChatsPill != nil {
+		s.SideChatsPill = t.SideChatsPill
 	}
 	if t.GitMergeIntoBase != nil {
 		s.GitMergeIntoBase = t.GitMergeIntoBase
@@ -15247,6 +15332,109 @@ func ToolOpenSubagent(cx *core.Scope) string { return For(cx).ToolOpenSubagent()
 
 // ToolOpenSubagent is the package's ToolOpenSubagent in the language of msgs.
 func (msgs Messages) ToolOpenSubagent() string { return msgs.text(textToolOpenSubagent) }
+
+// SideChatTitle says "Side chat"
+// in the language the app shows under cx.
+func SideChatTitle(cx *core.Scope) string { return For(cx).SideChatTitle() }
+
+// SideChatTitle is the package's SideChatTitle in the language of msgs.
+func (msgs Messages) SideChatTitle() string { return msgs.text(textSideChatTitle) }
+
+// SideChatsTitle says "Side chats"
+// in the language the app shows under cx.
+func SideChatsTitle(cx *core.Scope) string { return For(cx).SideChatsTitle() }
+
+// SideChatsTitle is the package's SideChatsTitle in the language of msgs.
+func (msgs Messages) SideChatsTitle() string { return msgs.text(textSideChatsTitle) }
+
+// SideChatsPill says "{count, plural, one {# side chat} other {# side chats}}"
+// in the language the app shows under cx.
+func SideChatsPill(cx *core.Scope, count int) string { return For(cx).SideChatsPill(count) }
+
+// SideChatsPill is the package's SideChatsPill in the language of msgs.
+func (msgs Messages) SideChatsPill(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SideChatsPill(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SideChatsPill; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" side chat")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" side chats")
+			}
+			return b.String()
+		case "ja":
+			return "サイドチャット " + i18n.FormatNumber("ja", float64(count)) + " 件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个旁聊"
+		}
+	}
+}
+
+// SideChatAsk says "Ask in side chat"
+// in the language the app shows under cx.
+func SideChatAsk(cx *core.Scope) string { return For(cx).SideChatAsk() }
+
+// SideChatAsk is the package's SideChatAsk in the language of msgs.
+func (msgs Messages) SideChatAsk() string { return msgs.text(textSideChatAsk) }
+
+// SideChatAddToChat says "Add to chat"
+// in the language the app shows under cx.
+func SideChatAddToChat(cx *core.Scope) string { return For(cx).SideChatAddToChat() }
+
+// SideChatAddToChat is the package's SideChatAddToChat in the language of msgs.
+func (msgs Messages) SideChatAddToChat() string { return msgs.text(textSideChatAddToChat) }
+
+// SideChatOpenMain says "Open in main view"
+// in the language the app shows under cx.
+func SideChatOpenMain(cx *core.Scope) string { return For(cx).SideChatOpenMain() }
+
+// SideChatOpenMain is the package's SideChatOpenMain in the language of msgs.
+func (msgs Messages) SideChatOpenMain() string { return msgs.text(textSideChatOpenMain) }
+
+// SideChatPlaceholder says "Ask about this conversation"
+// in the language the app shows under cx.
+func SideChatPlaceholder(cx *core.Scope) string { return For(cx).SideChatPlaceholder() }
+
+// SideChatPlaceholder is the package's SideChatPlaceholder in the language of msgs.
+func (msgs Messages) SideChatPlaceholder() string { return msgs.text(textSideChatPlaceholder) }
+
+// SideChatEmpty says "Ask a quick question while the agent keeps working."
+// in the language the app shows under cx.
+func SideChatEmpty(cx *core.Scope) string { return For(cx).SideChatEmpty() }
+
+// SideChatEmpty is the package's SideChatEmpty in the language of msgs.
+func (msgs Messages) SideChatEmpty() string { return msgs.text(textSideChatEmpty) }
+
+// SideChatNoAnswer says "The side chat has no answer yet"
+// in the language the app shows under cx.
+func SideChatNoAnswer(cx *core.Scope) string { return For(cx).SideChatNoAnswer() }
+
+// SideChatNoAnswer is the package's SideChatNoAnswer in the language of msgs.
+func (msgs Messages) SideChatNoAnswer() string { return msgs.text(textSideChatNoAnswer) }
+
+// SideChatNeedsAgent says "Open an agent to start a side chat"
+// in the language the app shows under cx.
+func SideChatNeedsAgent(cx *core.Scope) string { return For(cx).SideChatNeedsAgent() }
+
+// SideChatNeedsAgent is the package's SideChatNeedsAgent in the language of msgs.
+func (msgs Messages) SideChatNeedsAgent() string { return msgs.text(textSideChatNeedsAgent) }
+
+// SideChatAwaitingInput says "The side chat is waiting for your answer"
+// in the language the app shows under cx.
+func SideChatAwaitingInput(cx *core.Scope) string { return For(cx).SideChatAwaitingInput() }
+
+// SideChatAwaitingInput is the package's SideChatAwaitingInput in the language of msgs.
+func (msgs Messages) SideChatAwaitingInput() string { return msgs.text(textSideChatAwaitingInput) }
 
 // SetupTitle says "Worktree setup"
 // in the language the app shows under cx.

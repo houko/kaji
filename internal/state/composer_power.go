@@ -404,9 +404,9 @@ func (s *AppState) attachMentionedAgents(draft string) {
 	}
 }
 
-// ContextAttachmentLabel is the chip text of a quoted response or an agent reference.
+// ContextAttachmentLabel is the chip text of a quoted response, a side chat's answer or an agent reference.
 func ContextAttachmentLabel(a protocol.AgentAttachment) string {
-	if a.Type == protocol.AttachmentResponseQuote {
+	if a.Type == protocol.AttachmentResponseQuote || a.Type == protocol.AttachmentSideChatResult {
 		return ResponseQuoteLabel(a)
 	}
 	return "@" + clipRunes(a.Name, 48)

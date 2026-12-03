@@ -1339,6 +1339,28 @@ subagentTranscriptEmpty:
   message: "No activity yet"
 toolOpenSubagent:
   message: "Open subagent transcript"
+sideChatTitle:
+  message: "Side chat"
+sideChatsTitle:
+  message: "Side chats"
+sideChatsPill:
+  message: "{count, plural, one {# side chat} other {# side chats}}"
+sideChatAsk:
+  message: "Ask in side chat"
+sideChatAddToChat:
+  message: "Add to chat"
+sideChatOpenMain:
+  message: "Open in main view"
+sideChatPlaceholder:
+  message: "Ask about this conversation"
+sideChatEmpty:
+  message: "Ask a quick question while the agent keeps working."
+sideChatNoAnswer:
+  message: "The side chat has no answer yet"
+sideChatNeedsAgent:
+  message: "Open an agent to start a side chat"
+sideChatAwaitingInput:
+  message: "The side chat is waiting for your answer"
 setupTitle:
   message: Worktree setup
 setupStatusRunning:

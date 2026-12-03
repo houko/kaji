@@ -294,6 +294,8 @@ type AgentSnapshot struct {
 	// LastUserText and LastAssistantText preview the latest prompt and the latest finished reply (PreviewText), for inbox rows and cards.
 	LastUserText      string `json:"lastUserText,omitempty"`
 	LastAssistantText string `json:"lastAssistantText,omitempty"`
+	// SideChatOf is set on a side chat: a quick conversation beside agent SideChatOf (also its ParentAgentID), seeded with that agent's context, kept out of agent lists and archived or deleted with it.
+	SideChatOf string `json:"sideChatOf,omitempty"`
 }
 
 // ProviderSessionSummary describes a historical provider session available to import/resume.

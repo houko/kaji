@@ -610,7 +610,7 @@ func (m *Manager) DismissProviderSubagents(req protocol.ProviderSubagentDismissR
 	return snap, nil
 }
 
-// Detach turns a Kaji child agent into a standalone agent by clearing its parent link.
+// Detach turns a Kaji child agent or a side chat into a standalone agent by clearing its parent link.
 func (m *Manager) Detach(agentID string) (protocol.AgentSnapshot, error) {
 	la, ok := m.lookup(agentID)
 	if !ok {
@@ -623,6 +623,7 @@ func (m *Manager) Detach(agentID string) (protocol.AgentSnapshot, error) {
 	}
 	prev := la.snap.ParentAgentID
 	la.snap.ParentAgentID = ""
+	la.snap.SideChatOf = ""
 	saved, err := m.store.SaveAgent(la.snap)
 	if err == nil {
 		la.snap = saved
@@ -649,7 +650,7 @@ func isFinishedChild(a protocol.AgentSnapshot) bool {
 	return len(a.QueuedMessages) == 0 && !backgroundWorkKeepsBusy(a.BackgroundWork)
 }
 
-// ArchiveFinishedSubagents archives every finished Kaji child agent and dismisses every finished provider subagent of a parent.
+// ArchiveFinishedSubagents archives every finished Kaji child agent and dismisses every finished provider subagent of a parent. Side chats are the user's and stay.
 func (m *Manager) ArchiveFinishedSubagents(parentAgentID string) (protocol.ArchiveFinishedSubagentsResponse, error) {
 	parent, ok := m.Get(parentAgentID)
 	if !ok {
@@ -659,7 +660,7 @@ func (m *Manager) ArchiveFinishedSubagents(parentAgentID string) (protocol.Archi
 	children := m.List(parent.WorkspaceID, false)
 	sort.Slice(children, func(i, j int) bool { return children[i].CreatedAt.Before(children[j].CreatedAt) })
 	for _, child := range children {
-		if child.ParentAgentID != parentAgentID || !isFinishedChild(child) {
+		if child.ParentAgentID != parentAgentID || child.SideChatOf != "" || !isFinishedChild(child) {
 			continue
 		}
 		if _, err := m.Archive(child.ID, true); err != nil {

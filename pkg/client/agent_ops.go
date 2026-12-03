@@ -19,3 +19,10 @@ func (c *Client) SetAgentUsageLimit(ctx context.Context, req protocol.AgentUsage
 	err := c.Call(ctx, protocol.MsgAgentUsageLimitSetReq, req, &out)
 	return out.Agent, err
 }
+
+// CreateSideChat starts a side chat beside an agent, sending its first question when one is given.
+func (c *Client) CreateSideChat(ctx context.Context, req protocol.SideChatCreateRequest) (protocol.AgentSnapshot, error) {
+	var out protocol.SideChatCreateResponse
+	err := c.Call(ctx, protocol.MsgAgentSideChatCreateReq, req, &out)
+	return out.Agent, err
+}

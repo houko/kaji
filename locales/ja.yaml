@@ -1324,6 +1324,28 @@ subagentTranscriptEmpty:
   message: "まだアクティビティはありません"
 toolOpenSubagent:
   message: "サブエージェントの記録を開く"
+sideChatTitle:
+  message: "サイドチャット"
+sideChatsTitle:
+  message: "サイドチャット"
+sideChatsPill:
+  message: "サイドチャット {count} 件"
+sideChatAsk:
+  message: "サイドチャットで質問"
+sideChatAddToChat:
+  message: "チャットに追加"
+sideChatOpenMain:
+  message: "メインビューで開く"
+sideChatPlaceholder:
+  message: "この会話について質問"
+sideChatEmpty:
+  message: "エージェントの作業を止めずに、さっと質問できます。"
+sideChatNoAnswer:
+  message: "サイドチャットにはまだ回答がありません"
+sideChatNeedsAgent:
+  message: "サイドチャットを始めるにはエージェントを開いてください"
+sideChatAwaitingInput:
+  message: "サイドチャットがあなたの回答を待っています"
 setupTitle:
   message: Worktree セットアップ
 setupStatusRunning:
