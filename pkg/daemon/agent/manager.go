@@ -779,6 +779,8 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveAgent, sink *ma
 	if req.CreatedAt.IsZero() {
 		req.CreatedAt = time.Now().UTC()
 	}
+	// The provider keeps its own copy of the call; the card, the push, the stored snapshot and the auto reviewer get it with secrets masked.
+	req = sink.redactPermission(req)
 	la.mu.Lock()
 	auto := la.snap.Mode == protocol.AgentModeAuto
 	alwaysAllowed := la.alwaysAllow[req.ToolName]

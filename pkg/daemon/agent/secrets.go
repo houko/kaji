@@ -83,3 +83,16 @@ func (s *managerSink) redactTodos(todos []protocol.TodoItem) []protocol.TodoItem
 	}
 	return out
 }
+
+// redactPermission masks secrets in a permission request's texts and tool input.
+func (s *managerSink) redactPermission(req protocol.AgentPermissionRequest) protocol.AgentPermissionRequest {
+	if s == nil || s.red == nil {
+		return req
+	}
+	req.Title = s.red.Redact(req.Title)
+	req.Description = s.red.Redact(req.Description)
+	req.Command = s.red.Redact(req.Command)
+	req.FilePath = s.red.Redact(req.FilePath)
+	req.Input = s.red.RedactMap(req.Input)
+	return req
+}

@@ -195,3 +195,20 @@ func (d *Daemon) redactTerminalCapture(terminalID string, res protocol.TerminalC
 	res.Lines = lines
 	return res
 }
+
+// redactSetupSnapshot masks a workspace's secrets, which its setup commands run with, in their logs and error before the snapshot is kept or broadcast.
+func (d *Daemon) redactSetupSnapshot(workspaceID string, snap protocol.WorkspaceSetupSnapshot) protocol.WorkspaceSetupSnapshot {
+	r := d.secretRedactor(workspaceID)
+	if r == nil {
+		return snap
+	}
+	snap.Error = r.Redact(snap.Error)
+	snap.Detail.Log = r.Redact(snap.Detail.Log)
+	cmds := make([]protocol.WorktreeSetupCommand, len(snap.Detail.Commands))
+	for i, c := range snap.Detail.Commands {
+		c.Log = r.Redact(c.Log)
+		cmds[i] = c
+	}
+	snap.Detail.Commands = cmds
+	return snap
+}

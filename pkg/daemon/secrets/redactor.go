@@ -89,10 +89,17 @@ func (r *Redactor) RedactDetail(d *protocol.ToolCallDetail) *protocol.ToolCallDe
 	for _, f := range []*string{&out.Command, &out.Cwd, &out.Output, &out.FilePath, &out.OldString, &out.NewString, &out.Content, &out.Query, &out.URL, &out.Description} {
 		*f = r.Redact(*f)
 	}
-	if d.RawInput != nil {
-		out.RawInput, _ = r.redactValue(d.RawInput).(map[string]any)
-	}
+	out.RawInput = r.RedactMap(d.RawInput)
 	return &out
+}
+
+// RedactMap masks secrets in every string of a decoded JSON object and returns a copy; nil stays nil.
+func (r *Redactor) RedactMap(m map[string]any) map[string]any {
+	if r == nil || m == nil {
+		return m
+	}
+	out, _ := r.redactValue(m).(map[string]any)
+	return out
 }
 
 // redactValue masks the strings of a decoded JSON value, copying maps and slices.

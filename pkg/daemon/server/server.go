@@ -281,6 +281,7 @@ func Start(opts Options) (*Daemon, error) {
 		d.broadcastSessionEvent(protocol.MsgScriptUpdateEvent, st)
 		d.onScriptStatusForTunnels(st)
 	})
+	d.scripts.SetOutputRedactor(func(workspaceID, text string) string { return d.secretRedactor(workspaceID).Redact(text) })
 	sched, err := schedule.NewRunner(st, am, func(sc protocol.Schedule) {
 		d.broadcastSessionEvent(protocol.MsgScheduleUpdateEvent, sc)
 	})

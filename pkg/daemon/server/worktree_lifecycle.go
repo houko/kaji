@@ -181,6 +181,7 @@ func (d *Daemon) blockedSetupSnapshot(ws protocol.Workspace) protocol.WorkspaceS
 }
 
 func (d *Daemon) publishSetupSnapshot(workspaceID string, snap protocol.WorkspaceSetupSnapshot) {
+	snap = d.redactSetupSnapshot(workspaceID, snap)
 	d.lifecycle.mu.Lock()
 	d.lifecycle.ensure()
 	d.lifecycle.snapshots[workspaceID] = snap

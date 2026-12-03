@@ -22,8 +22,9 @@ type Service struct {
 
 	mu     sync.Mutex
 	sealer *sealer
-	// redactors caches each workspace's redactor until a secret changes.
+	// redactors caches each workspace's redactor until a secret changes; gen counts the changes, so a redactor built from rows read before one is not cached after it.
 	redactors map[string]*Redactor
+	gen       uint64
 }
 
 // NewService keeps secrets in st under the host key in homeDir; an empty homeDir keeps the key in memory, for in-memory stores.
@@ -234,6 +235,7 @@ func (s *Service) Redactor(workspaceID string) *Redactor {
 	}
 	s.mu.Lock()
 	r, ok := s.redactors[key]
+	gen := s.gen
 	s.mu.Unlock()
 	if ok {
 		return r
@@ -256,7 +258,9 @@ func (s *Service) Redactor(workspaceID string) *Redactor {
 	}
 	r = newRedactor(values)
 	s.mu.Lock()
-	s.redactors[key] = r
+	if s.gen == gen {
+		s.redactors[key] = r
+	}
 	s.mu.Unlock()
 	return r
 }
@@ -264,5 +268,6 @@ func (s *Service) Redactor(workspaceID string) *Redactor {
 func (s *Service) invalidate() {
 	s.mu.Lock()
 	s.redactors = make(map[string]*Redactor)
+	s.gen++
 	s.mu.Unlock()
 }
