@@ -144,7 +144,26 @@ type CheckoutDiffFile struct {
 	OldContent string `json:"oldContent,omitempty"`
 	NewContent string `json:"newContent,omitempty"`
 	Patch      string `json:"patch,omitempty"`
+	// Generated marks a lockfile, generated or vendored file, which the diff pane mutes and lists after the files a reviewer reads; GeneratedReason says which rule matched (GeneratedReason* constants).
+	Generated       bool   `json:"generated,omitempty"`
+	GeneratedReason string `json:"generatedReason,omitempty"`
+	// Deferred reports a generated file whose change was too large to load with the diff: it carries stats only until a CheckoutDiffRequest with LoadGenerated asks for it.
+	Deferred bool `json:"deferred,omitempty"`
 }
+
+// Why a CheckoutDiffFile is Generated.
+const (
+	// GeneratedReasonAttributes is linguist-generated in .gitattributes.
+	GeneratedReasonAttributes = "gitattributes"
+	// GeneratedReasonLockfile is a package manager's lockfile, such as go.sum or package-lock.json.
+	GeneratedReasonLockfile = "lockfile"
+	// GeneratedReasonPattern is a generated file name such as *.pb.go or *_gen.go, or a build output folder such as dist/.
+	GeneratedReasonPattern = "pattern"
+	// GeneratedReasonVendored is linguist-vendored in .gitattributes, or a vendor/ or node_modules/ folder.
+	GeneratedReasonVendored = "vendored"
+	// GeneratedReasonHeader is a "Code generated ... DO NOT EDIT." or "@generated" marker at the top of the file.
+	GeneratedReasonHeader = "header"
+)
 
 // GitCommit describes a single commit in a repository's history.
 type GitCommit struct {

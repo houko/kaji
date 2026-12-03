@@ -21,3 +21,10 @@ func (c *Client) GeneratePullRequestText(ctx context.Context, cwd, baseRef strin
 	err := c.Call(ctx, protocol.MsgMetadataPullRequestReq, protocol.MetadataPullRequestRequest{Cwd: cwd, BaseRef: baseRef}, &out)
 	return out, err
 }
+
+// RankDiffFiles asks the daemon for the order a reviewer should read a diff's files in.
+func (c *Client) RankDiffFiles(ctx context.Context, req protocol.CheckoutDiffRankRequest) (protocol.CheckoutDiffRankResponse, error) {
+	var out protocol.CheckoutDiffRankResponse
+	err := c.Call(ctx, protocol.MsgCheckoutDiffRankReq, req, &out)
+	return out, err
+}

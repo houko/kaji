@@ -1831,6 +1831,20 @@ diffSharedWorktree:
   message: "Shared worktree: other agents ran here during this turn, so their edits are included"
 diffHideTests:
   message: Hide tests
+diffFileOrder:
+  message: File order
+diffOrderTree:
+  message: "Order: tree"
+diffOrderImportance:
+  message: "Order: importance"
+diffApplyFileOrder:
+  message: Apply updated file order
+diffGeneratedFiles:
+  message: "{count, plural, one {# generated file} other {# generated files}}"
+diffGeneratedDeferred:
+  message: Large generated change not loaded
+diffLoadDiff:
+  message: Load diff
 diffOnlyTests:
   message: Only test files changed
 diffChangedFiles:
