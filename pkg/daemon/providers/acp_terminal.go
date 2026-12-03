@@ -59,27 +59,18 @@ func (t *acpTerminal) exitStatus() map[string]any {
 
 // acpTerminals tracks the terminals created during one ACP turn; every terminal is killed when the turn ends.
 type acpTerminals struct {
-	mu   sync.Mutex
-	m    map[string]*acpTerminal
-	cwd  string
-	env  []string
-	send func(any) error
+	mu  sync.Mutex
+	m   map[string]*acpTerminal
+	cwd string
+	env []string
 }
 
-func newACPTerminals(cwd string, env []string, send func(any) error) *acpTerminals {
-	return &acpTerminals{m: make(map[string]*acpTerminal), cwd: cwd, env: env, send: send}
+func newACPTerminals(cwd string, env []string) *acpTerminals {
+	return &acpTerminals{m: make(map[string]*acpTerminal), cwd: cwd, env: env}
 }
 
-func (ts *acpTerminals) reply(id json.RawMessage, result any, err error) {
-	if err != nil {
-		_ = ts.send(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32000, "message": err.Error()}})
-		return
-	}
-	_ = ts.send(map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
-}
-
-// handle serves terminal/create, terminal/output, terminal/wait_for_exit, terminal/kill and terminal/release.
-func (ts *acpTerminals) handle(method string, id, raw json.RawMessage) {
+// handle serves terminal/create, terminal/output, terminal/wait_for_exit, terminal/kill and terminal/release, answering through reply (stdiorpc.Request.Reply).
+func (ts *acpTerminals) handle(method string, raw json.RawMessage, reply func(result any, err error) error) {
 	var params struct {
 		TerminalID string   `json:"terminalId"`
 		Command    string   `json:"command"`
@@ -100,7 +91,7 @@ func (ts *acpTerminals) handle(method string, id, raw json.RawMessage) {
 			}
 			return env
 		})
-		ts.reply(id, map[string]any{"terminalId": tid}, err)
+		_ = reply(map[string]any{"terminalId": tid}, err)
 		return
 	}
 
@@ -108,7 +99,7 @@ func (ts *acpTerminals) handle(method string, id, raw json.RawMessage) {
 	term := ts.m[params.TerminalID]
 	ts.mu.Unlock()
 	if term == nil {
-		ts.reply(id, nil, errors.New("unknown terminal "+params.TerminalID))
+		_ = reply(nil, errors.New("unknown terminal "+params.TerminalID))
 		return
 	}
 	switch method {
@@ -119,24 +110,24 @@ func (ts *acpTerminals) handle(method string, id, raw json.RawMessage) {
 			res["exitStatus"] = st
 		}
 		term.mu.Unlock()
-		ts.reply(id, res, nil)
+		_ = reply(res, nil)
 	case "terminal/wait_for_exit":
 		<-term.done
 		term.mu.Lock()
 		st := term.exitStatus()
 		term.mu.Unlock()
-		ts.reply(id, st, nil)
+		_ = reply(st, nil)
 	case "terminal/kill":
 		term.kill()
-		ts.reply(id, map[string]any{}, nil)
+		_ = reply(map[string]any{}, nil)
 	case "terminal/release":
 		term.kill()
 		ts.mu.Lock()
 		delete(ts.m, params.TerminalID)
 		ts.mu.Unlock()
-		ts.reply(id, map[string]any{}, nil)
+		_ = reply(map[string]any{}, nil)
 	default:
-		ts.reply(id, nil, errors.New("method not supported: "+method))
+		_ = reply(nil, errors.New("method not supported: "+method))
 	}
 }
 
