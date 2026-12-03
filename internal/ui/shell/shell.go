@@ -8,7 +8,6 @@ import (
 	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
-	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/yldm/kaji/internal/state"
@@ -161,8 +160,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		}
 	}
 	if !r.Secondary {
+		// desktop.OnOpenLinks and mobile.OnOpenLinks register into the same handler list, which hands every link to each handler: one registration serves both, where two opened each link twice.
 		desktop.OnOpenLinks(cx, handleLinks)
-		mobile.OnOpenLinks(cx, handleLinks)
 		// Text, links and files shared from other apps wait in the share sheet (modals/share_target.go) until the user sends or discards them.
 		app.Shares.Listen(cx)
 	}

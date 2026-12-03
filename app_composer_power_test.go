@@ -154,11 +154,20 @@ func TestKajiComposerPromptLinks(t *testing.T) {
 	app.Press("id:btn-new-agent")
 	waitComposer("")
 
-	// A new-agent link prefills the draft without sending it; an unknown provider leaves the composer's own.
-	app.OpenLinks("kaji://new?prompt=Review%20the%20README%20for%20typos&provider=nonexistent")
+	// A new-agent link prefills the draft without sending it, stripped of a hidden character; an unknown provider leaves the composer's own. The link opens once: a second handling would offer its draft again after it is cleared below.
+	app.OpenLinks("kaji://new?prompt=Review%20the%20README%E2%80%8D%20for%20typos&provider=nonexistent")
 	waitComposer("Review the README for typos")
 	if app.Exists("id:btn-archive-agent") {
 		t.Fatal("a prompt link opened an agent")
+	}
+	stripped := 0
+	for _, text := range app.Texts() {
+		if text == "Removed 1 hidden character from the linked prompt" {
+			stripped++
+		}
+	}
+	if stripped != 1 {
+		t.Fatalf("the hidden character notice shows %d times, want once", stripped)
 	}
 	app.Clear("id:agent-composer")
 
