@@ -73,11 +73,11 @@ func TestKajiUsageLimitAutoResumeBanner(t *testing.T) {
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	app.WaitFor("id:settings-usage-limit-auto-resume-switch", 3*time.Second)
+	app.Settle()
+	app.Screenshot("usage-limit/05-settings")
 	app.Press("id:settings-usage-limit-auto-resume-switch")
 	app.WaitUntil(5*time.Second, func() bool { return !d.Config().UsageLimitAutoResume })
 	if d.Config().UsageLimitAutoResume {
 		t.Fatal("the auto-resume setting was not turned off in the daemon config")
 	}
-	app.Settle()
-	app.Screenshot("usage-limit/05-settings")
 }
