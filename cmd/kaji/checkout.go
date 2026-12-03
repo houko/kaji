@@ -269,6 +269,10 @@ func printDiffFiles(files []protocol.CheckoutDiffFile, truncated bool) {
 			note = " (binary)"
 		case f.TooLarge:
 			note = " (too large)"
+		case f.Deferred:
+			note = " (generated, not loaded)"
+		case f.Generated:
+			note = " (generated)"
 		}
 		fmt.Printf("%-10s +%-5d -%-5d %s%s\n", f.Status, f.Additions, f.Deletions, f.Path, note)
 	}

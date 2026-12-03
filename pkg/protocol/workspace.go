@@ -96,6 +96,8 @@ type Workspace struct {
 	// CreatedBy is the surface that created the workspace (user, cli, mcp_agent or other_client), empty for workspaces the daemon created itself and those created before it was recorded; CreatorAgentID is the Kaji agent that created it, if any. Read the full provenance through Provenance.
 	CreatedBy      WorkspaceProvenance `json:"createdBy,omitempty"`
 	CreatorAgentID string              `json:"creatorAgentId,omitempty"`
+	// BoardCardID is the board card this workspace was started for; the daemon keeps BoardStatus in step with the card's column.
+	BoardCardID string `json:"boardCardId,omitempty"`
 }
 
 // CheckoutStatus summarizes git state and forge PR status for a directory.
@@ -145,7 +147,26 @@ type CheckoutDiffFile struct {
 	OldContent string `json:"oldContent,omitempty"`
 	NewContent string `json:"newContent,omitempty"`
 	Patch      string `json:"patch,omitempty"`
+	// Generated marks a lockfile, generated or vendored file, which the diff pane mutes and lists after the files a reviewer reads; GeneratedReason says which rule matched (GeneratedReason* constants).
+	Generated       bool   `json:"generated,omitempty"`
+	GeneratedReason string `json:"generatedReason,omitempty"`
+	// Deferred reports a generated file whose change was too large to load with the diff: it carries stats only until a CheckoutDiffRequest with LoadGenerated asks for it.
+	Deferred bool `json:"deferred,omitempty"`
 }
+
+// Why a CheckoutDiffFile is Generated.
+const (
+	// GeneratedReasonAttributes is linguist-generated in .gitattributes.
+	GeneratedReasonAttributes = "gitattributes"
+	// GeneratedReasonLockfile is a package manager's lockfile, such as go.sum or package-lock.json.
+	GeneratedReasonLockfile = "lockfile"
+	// GeneratedReasonPattern is a generated file name such as *.pb.go or *_gen.go, or a build output folder such as dist/.
+	GeneratedReasonPattern = "pattern"
+	// GeneratedReasonVendored is linguist-vendored in .gitattributes, or a vendor/ or node_modules/ folder.
+	GeneratedReasonVendored = "vendored"
+	// GeneratedReasonHeader is a "Code generated ... DO NOT EDIT." or "@generated" marker at the top of the file.
+	GeneratedReasonHeader = "header"
+)
 
 // GitCommit describes a single commit in a repository's history.
 type GitCommit struct {
@@ -425,6 +446,14 @@ type DaemonConfig struct {
 	HandoffTokenBudget int `json:"handoffTokenBudget,omitempty" yaml:"handoff_token_budget,omitempty"`
 	// TurnStallMinutes stops a running turn that has had no progress events for this many minutes (0 disables, at most MaxTurnStallMinutes). Time spent waiting for the user, running background tasks or with the machine asleep does not count.
 	TurnStallMinutes int `json:"turnStallMinutes" yaml:"turn_stall_minutes"`
+	// TurnMaxMinutes stops a running turn after this many minutes (0 disables, at most MaxTurnMaxMinutes); time spent waiting for the user or with the machine asleep does not count. Agents can override it (AgentLimits).
+	TurnMaxMinutes int `json:"turnMaxMinutes,omitempty" yaml:"turn_max_minutes,omitempty"`
+	// TurnMaxCostUSD stops a running turn once its reported cost reaches this many USD (0 disables); providers that report no cost are not limited.
+	TurnMaxCostUSD float64 `json:"turnMaxCostUsd,omitempty" yaml:"turn_max_cost_usd,omitempty"`
+	// AgentMaxCostUSD holds an agent's next turn once its lifetime reported cost reaches this many USD (0 disables), until the user raises its cap.
+	AgentMaxCostUSD float64 `json:"agentMaxCostUsd,omitempty" yaml:"agent_max_cost_usd,omitempty"`
+	// ChildAgentDefaultBudget is the budget of an agent another agent creates without giving one (all zero: none).
+	ChildAgentDefaultBudget ChildBudget `json:"childAgentDefaultBudget" yaml:"child_agent_default_budget,omitempty"`
 	// UsageLimitAutoResume continues an agent automatically when the account usage limit its turn hit resets; on by default, and each agent's banner can cancel or re-arm it.
 	UsageLimitAutoResume bool `json:"usageLimitAutoResume" yaml:"usage_limit_auto_resume"`
 	// KeepAwake keeps the daemon's host from idle-sleeping: off, on, or agent (only while agents, schedule runs and workflow runs work; the default). Read it through KeepAwakeMode.

@@ -169,7 +169,7 @@ func (s *Service) turnDiff(ctx context.Context, cwd string, opts DiffOptions, bu
 		}
 		to = tree
 	}
-	files, err := s.trackedDiff(ctx, cwd, diffSpec{args: []string{"diff", from, to}, oldRef: from, newRef: to}, opts.IgnoreWhitespace, budget)
+	files, err := s.trackedDiff(ctx, cwd, diffSpec{args: []string{"diff", from, to}, oldRef: from, newRef: to, paths: opts.Paths, loadGenerated: opts.LoadGenerated}, opts.IgnoreWhitespace, budget)
 	return files, nil, err
 }
 

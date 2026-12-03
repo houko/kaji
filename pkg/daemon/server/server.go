@@ -20,6 +20,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
 	"github.com/yldm/kaji/pkg/daemon/agent"
+	"github.com/yldm/kaji/pkg/daemon/boards"
 	"github.com/yldm/kaji/pkg/daemon/browsertools"
 	"github.com/yldm/kaji/pkg/daemon/config"
 	"github.com/yldm/kaji/pkg/daemon/files"
@@ -34,6 +35,7 @@ import (
 	"github.com/yldm/kaji/pkg/daemon/resources"
 	"github.com/yldm/kaji/pkg/daemon/schedule"
 	"github.com/yldm/kaji/pkg/daemon/scripts"
+	"github.com/yldm/kaji/pkg/daemon/secrets"
 	"github.com/yldm/kaji/pkg/daemon/skills"
 	"github.com/yldm/kaji/pkg/daemon/speech"
 	"github.com/yldm/kaji/pkg/daemon/store"
@@ -82,6 +84,8 @@ type Daemon struct {
 	terminals *terminal.Manager
 	scripts   *scripts.Manager
 	schedules *schedule.Runner
+	// boards keeps the Kanban boards and moves their cards as card agents work (see handlers_boards.go).
+	boards    *boards.Dispatcher
 	plugins   *plugins.Manager
 	usage     *usage.Service
 	workflows *workflows.Engine
@@ -93,6 +97,9 @@ type Daemon struct {
 	watcher   *workspaceWatcher
 	resources *resources.Monitor
 	conn      *connectedHostsState // connected clients, relay connector, host links/routes, network tunnel
+
+	// secrets keeps the write-only secrets injected into workspace processes and masked in their output (see handlers_secrets.go).
+	secrets *secrets.Service
 
 	// awake holds the host sleep assertion per DaemonConfig.KeepAwake.
 	awake      *power.Holder
@@ -221,6 +228,7 @@ func Start(opts Options) (*Daemon, error) {
 		usage:            usage.NewService(st),
 		tunnels:          tunnels.NewManager(),
 		hub:              hub.NewManager(st),
+		secrets:          secrets.NewService(st, cfgMgr.HomeDir()),
 		speech:           speech.NewService(func() protocol.SpeechConfig { return cfgMgr.Config().Speech }).WithHomeDir(cfgMgr.HomeDir()),
 		browserWaiters:   make(map[string]chan protocol.BrowserCommandResult),
 		browserTools:     browsertools.NewBroker(browsertools.DefaultTimeout),
@@ -254,8 +262,10 @@ func Start(opts Options) (*Daemon, error) {
 		return nil, err
 	}
 	d.agents = am
+	am.SetSecretSource(agentSecrets{d: d})
 	am.SetHandoffTokenBudget(func() int { return d.cfgMgr.Config().EffectiveHandoffTokenBudget() })
 	am.SetTurnStallMinutes(func() int { return cfgMgr.Config().TurnStallMinutes })
+	am.SetLimitConfig(cfgMgr.Config)
 	d.initPluginRuntime()
 	d.wireLiveUsage()
 	d.wireAutoReview()
@@ -279,6 +289,7 @@ func Start(opts Options) (*Daemon, error) {
 		d.broadcastSessionEvent(protocol.MsgScriptUpdateEvent, st)
 		d.onScriptStatusForTunnels(st)
 	})
+	d.scripts.SetOutputRedactor(func(workspaceID, text string) string { return d.secretRedactor(workspaceID).Redact(text) })
 	sched, err := schedule.NewRunner(st, am, func(sc protocol.Schedule) {
 		d.broadcastSessionEvent(protocol.MsgScheduleUpdateEvent, sc)
 	})
@@ -292,8 +303,11 @@ func Start(opts Options) (*Daemon, error) {
 	sched.SetWorkspaceOps(scheduleWorkspaceOps{d: d})
 	sched.SetNotifyAvailable(d.scheduleNotifyAvailable)
 	sched.SetLimits(func() protocol.SchedulesConfig { return cfgMgr.Config().Schedules })
+	d.boards = d.newBoardDispatcher()
 	sched.SetRuntimeListener(func(snap protocol.ScheduleRuntimeSnapshot) {
 		d.broadcastSessionEvent(protocol.MsgScheduleRuntimeSnapshot, snap)
+		// A freed run slot may let a board's auto-run start its next card.
+		d.boards.Kick()
 	})
 	d.wireKeepAwake()
 	d.cr = d.newChangeRequestRuntime(opts.ChangeRequestPollInterval)
@@ -304,6 +318,7 @@ func Start(opts Options) (*Daemon, error) {
 		ChangeRequests: d.cr.watches,
 		Browser:        daemonBrowserTools{d: d},
 		Ops:            daemonOps{d: d},
+		Boards:         d.boards,
 		Config:         cfgMgr.Config,
 		Principal:      d.activePrincipal,
 	})
@@ -335,6 +350,7 @@ func Start(opts Options) (*Daemon, error) {
 		OnStreamEvent: func(ev protocol.AgentStreamEvent) {
 			d.broadcastSessionEvent(protocol.MsgAgentStreamEvent, ev)
 		},
+		OnTurnSettled: d.boards.TurnSettled,
 		OnDeleted: func(agentID string) {
 			d.attn.forgetAgent(agentID)
 			d.retireAgentPush(protocol.AgentSnapshot{ID: agentID})
@@ -346,6 +362,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.wireWorkflowHooks()
 	d.startResources()
 	d.schedules.ResumeQueuedTriggers()
+	d.boards.Start()
 	d.scheduleWorkspaceCleanup()
 	// Resume any agents that were active before a graceful restart.
 	go d.agents.ResumeRecoveredAgents("")
@@ -484,6 +501,9 @@ func (d *Daemon) Close() {
 	}
 	if d.schedules != nil {
 		d.schedules.Close()
+	}
+	if d.boards != nil {
+		d.boards.Close()
 	}
 	d.stopWorkspaceCleanup()
 	d.lifecycle.stopAll()
@@ -1407,7 +1427,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgCheckoutDiffReq:
 		var req protocol.CheckoutDiffRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		resp, err := d.git.DiffWithOptions(ctx, req.Cwd, git.DiffOptions{Mode: req.Mode, BaseRef: req.BaseRef, IgnoreWhitespace: req.IgnoreWhitespace, FromRef: req.FromRef, ToRef: req.ToRef})
+		resp, err := d.git.DiffWithOptions(ctx, req.Cwd, git.DiffOptions{Mode: req.Mode, BaseRef: req.BaseRef, IgnoreWhitespace: req.IgnoreWhitespace, FromRef: req.FromRef, ToRef: req.ToRef, Paths: req.Paths, LoadGenerated: req.LoadGenerated})
 		resp.Mode = req.Mode
 		d.sendSessionReply(client, protocol.MsgCheckoutDiffResp, sm.RequestID, resp, err)
 
@@ -1635,7 +1655,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			for k, v := range profile.Env {
 				merged[k] = v
 			}
-			profile.Env = merged
+			profile.Env = d.withWorkspaceSecrets(req.WorkspaceID, merged)
 		}
 		profile, err := d.applyTerminalCreateHook(ctx, req, profile)
 		if err != nil {
@@ -1680,6 +1700,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req protocol.TerminalCaptureRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		res, err := d.terminals.CaptureLines(req)
+		res = d.redactTerminalCapture(req.TerminalID, res)
 		d.sendSessionReply(client, protocol.MsgTerminalCaptureResp, sm.RequestID, res, err)
 
 	// --- Scripts ---

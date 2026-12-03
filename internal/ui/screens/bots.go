@@ -55,6 +55,7 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 									}
 									return core.Style{Background: theme.DotRunning(cx.Dark())}
 								}},
+								theme.ProviderMark{Provider: item().Provider, Extends: app.ProviderExtends(item().Provider), Size: 18},
 								core.View{Style: core.Style{Gap: 2, FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
 									core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 1, Style: core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 									core.Text{ContentFunc: func() string { return item().Provider + " · " + string(item().Status) }, MaxLines: 1, Style: core.Style{FontSize: 11.5}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},

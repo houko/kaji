@@ -82,11 +82,20 @@ var Parameters = map[string][]string{
 	"AgentWorkedFor":                 {"duration"},
 	"AgentTurnStalled":               {"minutes"},
 	"AgentTurnStalledTools":          {"tools"},
+	"TurnLimitTimeNotice":            {"left", "limit"},
+	"TurnLimitCostNotice":            {"left", "limit"},
+	"TurnLimitTimeStopped":           {"minutes"},
+	"TurnLimitCostStopped":           {"amount"},
+	"TurnLimitCostCap":               {"amount"},
+	"TurnLimitBudgetTurns":           {"count"},
+	"TurnLimitBudgetTokens":          {"tokens"},
+	"TurnLimitBudgetCost":            {"amount"},
 	"ComposerQueuedCount":            {"count"},
 	"PermissionFromChild":            {"name"},
 	"AutoReviewAllowed":              {"tool"},
 	"AutoReviewBlocked":              {"tool"},
 	"DiffNotesClearDescription":      {"count"},
+	"SettingsProviderCustomInvalid":  {"error_"},
 	"ResourcesProcesses":             {"count"},
 	"ResourcesEndTitle":              {"name"},
 	"ContentSearchSummary":           {"results", "files"},
@@ -109,6 +118,9 @@ var Parameters = map[string][]string{
 	"CleanupRunFreed":                {"size"},
 	"CleanupReviewBranches":          {"count"},
 	"CleanupDeleteBranches":          {"count"},
+	"SecretsTooShort":                {"count"},
+	"SecretsSaved":                   {"name"},
+	"SecretsRedacted":                {"name"},
 	"AccessInviteExpires":            {"time_"},
 	"AccessMCPDays":                  {"days"},
 	"AccessMCPExpires":               {"date"},
@@ -134,11 +146,15 @@ var Parameters = map[string][]string{
 	"GitCommitFiles":                 {"count"},
 	"DiffTurnOption":                 {"number", "prompt"},
 	"DiffTurnStat":                   {"additions", "deletions", "files"},
+	"DiffGeneratedFiles":             {"count"},
 	"GitPRQueueForAgent":             {"count"},
 	"GitPRQueued":                    {"count"},
 	"GitPRReviewPosted":              {"count"},
 	"WorkspaceUntrustedBanner":       {"number", "repository"},
 	"GitForgeIssuesTitle":            {"forge"},
+	"SettingsLimitsMinutes":          {"minutes"},
+	"SettingsLimitsTurns":            {"count"},
+	"SettingsLimitsTokens":           {"tokens"},
 	"FileSaveConflict":               {"path"},
 	"ExplorerDuplicated":             {"path"},
 	"TerminalFindCount":              {"selected", "total"},
@@ -276,11 +292,20 @@ type Translation struct {
 	AgentWorkedFor                 func(duration string) string
 	AgentTurnStalled               func(minutes string) string
 	AgentTurnStalledTools          func(tools string) string
+	TurnLimitTimeNotice            func(left string, limit string) string
+	TurnLimitCostNotice            func(left string, limit string) string
+	TurnLimitTimeStopped           func(minutes string) string
+	TurnLimitCostStopped           func(amount string) string
+	TurnLimitCostCap               func(amount string) string
+	TurnLimitBudgetTurns           func(count int) string
+	TurnLimitBudgetTokens          func(tokens string) string
+	TurnLimitBudgetCost            func(amount string) string
 	ComposerQueuedCount            func(count int) string
 	PermissionFromChild            func(name string) string
 	AutoReviewAllowed              func(tool string) string
 	AutoReviewBlocked              func(tool string) string
 	DiffNotesClearDescription      func(count int) string
+	SettingsProviderCustomInvalid  func(error_ string) string
 	ResourcesProcesses             func(count int) string
 	ResourcesEndTitle              func(name string) string
 	ContentSearchSummary           func(results int, files int) string
@@ -303,6 +328,9 @@ type Translation struct {
 	CleanupRunFreed                func(size string) string
 	CleanupReviewBranches          func(count int) string
 	CleanupDeleteBranches          func(count int) string
+	SecretsTooShort                func(count string) string
+	SecretsSaved                   func(name string) string
+	SecretsRedacted                func(name string) string
 	AccessInviteExpires            func(time_ string) string
 	AccessMCPDays                  func(days string) string
 	AccessMCPExpires               func(date string) string
@@ -328,11 +356,15 @@ type Translation struct {
 	GitCommitFiles                 func(count int) string
 	DiffTurnOption                 func(number string, prompt string) string
 	DiffTurnStat                   func(additions string, deletions string, files int) string
+	DiffGeneratedFiles             func(count int) string
 	GitPRQueueForAgent             func(count int) string
 	GitPRQueued                    func(count int) string
 	GitPRReviewPosted              func(count int) string
 	WorkspaceUntrustedBanner       func(number string, repository string) string
 	GitForgeIssuesTitle            func(forge string) string
+	SettingsLimitsMinutes          func(minutes int) string
+	SettingsLimitsTurns            func(count int) string
+	SettingsLimitsTokens           func(tokens string) string
 	FileSaveConflict               func(path string) string
 	ExplorerDuplicated             func(path string) string
 	TerminalFindCount              func(selected string, total string) string
@@ -527,6 +559,13 @@ const (
 	textAgentPRFailureError
 	textAgentDelete
 	textAgentCopyMessage
+	textTurnLimitHeldDetail
+	textTurnLimitRaise
+	textTurnLimitContinueOnce
+	textTurnLimitNewLimit
+	textTurnLimitUnitMinutes
+	textTurnLimitUnitTurns
+	textTurnLimitUnitTokens
 	textAgentReasoning
 	textAgentToolOutput
 	textAgentNoMessages
@@ -950,6 +989,34 @@ const (
 	textBoardInProgress
 	textBoardInReview
 	textBoardDone
+	textBoardAddCard
+	textBoardCardTitle
+	textBoardCardPrompt
+	textBoardCardAttach
+	textBoardCardStart
+	textBoardCardOpenChat
+	textBoardCardSendBack
+	textBoardCardSendBackPlaceholder
+	textBoardCardAccept
+	textBoardCardEdit
+	textBoardCardMore
+	textBoardCardNeedsYou
+	textBoardCardRunning
+	textBoardCardIdle
+	textBoardCardStarting
+	textBoardCardMoveLeft
+	textBoardCardMoveRight
+	textBoardProject
+	textBoardSelect
+	textBoardNew
+	textBoardAutoRun
+	textBoardConcurrency
+	textBoardSettings
+	textBoardName
+	textBoardProvider
+	textBoardModel
+	textBoardBaseBranch
+	textBoardArchiveOnAccept
 	textSidebarActiveFirst
 	textSidebarHideAutomation
 	textSidebarHideCLI
@@ -977,6 +1044,20 @@ const (
 	textWsEnvKeyPlaceholder
 	textWsEnvValPlaceholder
 	textWsEnvSyncDisk
+	textSecretsTitle
+	textSecretsSubtitle
+	textSecretsModelNote
+	textSecretsEmpty
+	textSecretsAdd
+	textSecretsReplace
+	textSecretsNamePlaceholder
+	textSecretsValuePlaceholder
+	textSecretsShowValue
+	textSecretsNameHint
+	textSecretsShortWarning
+	textSecretsScopeDaemon
+	textSecretsScopeProject
+	textSecretsScopeWorkspace
 	textTerminalSplit
 	textTerminalUnsplit
 	textGitIssuesTitle
@@ -1185,6 +1266,14 @@ const (
 	textSideChatNoAnswer
 	textSideChatNeedsAgent
 	textSideChatAwaitingInput
+	textAgentSplitOpen
+	textAgentSplitToggle
+	textAgentSplitSwap
+	textAgentSplitOpenMain
+	textAgentSplitUngroup
+	textAgentSplitEmpty
+	textAgentSplitPlaceholder
+	textAgentSplitNoOther
 	textSetupTitle
 	textSetupStatusRunning
 	textSetupStatusCompleted
@@ -1252,6 +1341,12 @@ const (
 	textDiffCheckpointMissing
 	textDiffSharedWorktree
 	textDiffHideTests
+	textDiffFileOrder
+	textDiffOrderTree
+	textDiffOrderImportance
+	textDiffApplyFileOrder
+	textDiffGeneratedDeferred
+	textDiffLoadDiff
 	textDiffOnlyTests
 	textDiffChangedFiles
 	textDiffCopyPath
@@ -1293,6 +1388,8 @@ const (
 	textGitMergeMR
 	textComposerAttachForge
 	textComposerForgeEmpty
+	textComposerBoards
+	textComposerBoardsEmpty
 	textComposerForgeLoading
 	textMetadataGenerate
 	textMetadataGenerating
@@ -1320,6 +1417,19 @@ const (
 	textAutoReviewModelHint
 	textAutoReviewModelInherit
 	textAutoReviewSaveError
+	textSettingsLimitsTitle
+	textSettingsLimitsFooter
+	textSettingsLimitsTurnTime
+	textSettingsLimitsTurnTimeDetail
+	textSettingsLimitsTurnCost
+	textSettingsLimitsCostDetail
+	textSettingsLimitsAgentCost
+	textSettingsLimitsAgentCostDetail
+	textSettingsLimitsChildTurns
+	textSettingsLimitsChildDetail
+	textSettingsLimitsChildTokens
+	textSettingsLimitsChildCost
+	textSettingsLimitsOff
 	textFileChangedOnDisk
 	textFileDeletedOnDisk
 	textFileConflictDescription
@@ -1840,6 +1950,13 @@ var keyOfText = [numTexts]string{
 	"agentPRFailureError",
 	"agentDelete",
 	"agentCopyMessage",
+	"turnLimitHeldDetail",
+	"turnLimitRaise",
+	"turnLimitContinueOnce",
+	"turnLimitNewLimit",
+	"turnLimitUnitMinutes",
+	"turnLimitUnitTurns",
+	"turnLimitUnitTokens",
 	"agentReasoning",
 	"agentToolOutput",
 	"agentNoMessages",
@@ -2263,6 +2380,34 @@ var keyOfText = [numTexts]string{
 	"boardInProgress",
 	"boardInReview",
 	"boardDone",
+	"boardAddCard",
+	"boardCardTitle",
+	"boardCardPrompt",
+	"boardCardAttach",
+	"boardCardStart",
+	"boardCardOpenChat",
+	"boardCardSendBack",
+	"boardCardSendBackPlaceholder",
+	"boardCardAccept",
+	"boardCardEdit",
+	"boardCardMore",
+	"boardCardNeedsYou",
+	"boardCardRunning",
+	"boardCardIdle",
+	"boardCardStarting",
+	"boardCardMoveLeft",
+	"boardCardMoveRight",
+	"boardProject",
+	"boardSelect",
+	"boardNew",
+	"boardAutoRun",
+	"boardConcurrency",
+	"boardSettings",
+	"boardName",
+	"boardProvider",
+	"boardModel",
+	"boardBaseBranch",
+	"boardArchiveOnAccept",
 	"sidebarActiveFirst",
 	"sidebarHideAutomation",
 	"sidebarHideCLI",
@@ -2290,6 +2435,20 @@ var keyOfText = [numTexts]string{
 	"wsEnvKeyPlaceholder",
 	"wsEnvValPlaceholder",
 	"wsEnvSyncDisk",
+	"secretsTitle",
+	"secretsSubtitle",
+	"secretsModelNote",
+	"secretsEmpty",
+	"secretsAdd",
+	"secretsReplace",
+	"secretsNamePlaceholder",
+	"secretsValuePlaceholder",
+	"secretsShowValue",
+	"secretsNameHint",
+	"secretsShortWarning",
+	"secretsScopeDaemon",
+	"secretsScopeProject",
+	"secretsScopeWorkspace",
 	"terminalSplit",
 	"terminalUnsplit",
 	"gitIssuesTitle",
@@ -2498,6 +2657,14 @@ var keyOfText = [numTexts]string{
 	"sideChatNoAnswer",
 	"sideChatNeedsAgent",
 	"sideChatAwaitingInput",
+	"agentSplitOpen",
+	"agentSplitToggle",
+	"agentSplitSwap",
+	"agentSplitOpenMain",
+	"agentSplitUngroup",
+	"agentSplitEmpty",
+	"agentSplitPlaceholder",
+	"agentSplitNoOther",
 	"setupTitle",
 	"setupStatusRunning",
 	"setupStatusCompleted",
@@ -2565,6 +2732,12 @@ var keyOfText = [numTexts]string{
 	"diffCheckpointMissing",
 	"diffSharedWorktree",
 	"diffHideTests",
+	"diffFileOrder",
+	"diffOrderTree",
+	"diffOrderImportance",
+	"diffApplyFileOrder",
+	"diffGeneratedDeferred",
+	"diffLoadDiff",
 	"diffOnlyTests",
 	"diffChangedFiles",
 	"diffCopyPath",
@@ -2606,6 +2779,8 @@ var keyOfText = [numTexts]string{
 	"gitMergeMR",
 	"composerAttachForge",
 	"composerForgeEmpty",
+	"composerBoards",
+	"composerBoardsEmpty",
 	"composerForgeLoading",
 	"metadataGenerate",
 	"metadataGenerating",
@@ -2633,6 +2808,19 @@ var keyOfText = [numTexts]string{
 	"autoReviewModelHint",
 	"autoReviewModelInherit",
 	"autoReviewSaveError",
+	"settingsLimitsTitle",
+	"settingsLimitsFooter",
+	"settingsLimitsTurnTime",
+	"settingsLimitsTurnTimeDetail",
+	"settingsLimitsTurnCost",
+	"settingsLimitsCostDetail",
+	"settingsLimitsAgentCost",
+	"settingsLimitsAgentCostDetail",
+	"settingsLimitsChildTurns",
+	"settingsLimitsChildDetail",
+	"settingsLimitsChildTokens",
+	"settingsLimitsChildCost",
+	"settingsLimitsOff",
 	"fileChangedOnDisk",
 	"fileDeletedOnDisk",
 	"fileConflictDescription",
@@ -3151,6 +3339,13 @@ var textsEn = i18n.NewTexts(""+
 	"Status could not be read"+
 	"Delete"+
 	"Copy"+
+	"New messages wait in the queue until the limit is raised."+
+	"Raise limit"+
+	"Continue once"+
+	"New limit"+
+	"min"+
+	"turns"+
+	"tokens"+
 	"Thinking"+
 	"Output"+
 	"Start a conversation"+
@@ -3574,6 +3769,34 @@ var textsEn = i18n.NewTexts(""+
 	"In Progress"+
 	"In Review"+
 	"Done"+
+	"Add card"+
+	"Title"+
+	"Prompt"+
+	"Attach files"+
+	"Start"+
+	"Open chat"+
+	"Send back"+
+	"What should change?"+
+	"Accept"+
+	"Edit"+
+	"More actions"+
+	"Needs you"+
+	"Running"+
+	"Idle"+
+	"Starting"+
+	"Move left"+
+	"Move right"+
+	"Project"+
+	"Board"+
+	"New board"+
+	"Auto-run"+
+	"Cards in progress at once"+
+	"Board settings"+
+	"Name"+
+	"Provider"+
+	"Model"+
+	"Base branch"+
+	"Archive the workspace when a card is accepted"+
 	"Active-first sort"+
 	"Hide automation-created"+
 	"Hide CLI-created"+
@@ -3601,6 +3824,20 @@ var textsEn = i18n.NewTexts(""+
 	"KEY_NAME"+
 	"value"+
 	"Sync .env file"+
+	"Secrets"+
+	"Injected into agents, terminals and scripts as environment variables and masked as [REDACTED:NAME] in timelines, notifications and tool results. A saved value can't be read back."+
+	"Masking happens in Kaji. A model still sees a value its agent prints, because the provider receives the output first."+
+	"No secrets"+
+	"Add secret"+
+	"Replace"+
+	"SECRET_NAME"+
+	"Value"+
+	"Show value while typing"+
+	"Upper-case letters, digits and underscores"+
+	"Short values are masked wherever they appear, including normal words."+
+	"All workspaces"+
+	"Project"+
+	"Workspace"+
 	"Split Terminal"+
 	"Single View"+
 	"Issues"+
@@ -3809,6 +4046,14 @@ var textsEn = i18n.NewTexts(""+
 	"The side chat has no answer yet"+
 	"Open an agent to start a side chat"+
 	"The side chat is waiting for your answer"+
+	"Open in split"+
+	"Toggle agent split"+
+	"Swap"+
+	"Open in main view"+
+	"Ungroup"+
+	"No messages yet."+
+	"Message this agent"+
+	"No other agent to open beside this one"+
 	"Worktree setup"+
 	"Running"+
 	"Completed"+
@@ -3876,6 +4121,12 @@ var textsEn = i18n.NewTexts(""+
 	"This turn's checkpoint is no longer in the repository"+
 	"Shared worktree: other agents ran here during this turn, so their edits are included"+
 	"Hide tests"+
+	"File order"+
+	"Order: tree"+
+	"Order: importance"+
+	"Apply updated file order"+
+	"Large generated change not loaded"+
+	"Load diff"+
 	"Only test files changed"+
 	"Changed files"+
 	"Copy path"+
@@ -3917,6 +4168,8 @@ var textsEn = i18n.NewTexts(""+
 	"Merge merge request"+
 	"Attach issue or pull request"+
 	"No open issues or pull requests"+
+	"Run a board card in this chat"+
+	"No cards in To do"+
 	"Loading issues and pull requests…"+
 	"Generate"+
 	"Generating…"+
@@ -3944,6 +4197,19 @@ var textsEn = i18n.NewTexts(""+
 	"A small, fast model keeps reviews within their 10 second limit"+
 	"Automatic"+
 	"Unable to update auto review"+
+	"Limits"+
+	"Time spent waiting for your answer or with the computer asleep does not count. Cost limits apply only to providers that report cost; Claude reports a turn's cost when the turn ends, so its turn cost limit warns rather than stops. Other providers are limited by time, turns and tokens. Override them for one agent with kaji agent limits."+
+	"Turn time limit"+
+	"Stops a turn that runs longer"+
+	"Turn cost limit"+
+	"Stops a turn that costs more"+
+	"Cost cap per agent"+
+	"Holds an agent's next turn until you raise its cap"+
+	"Subagent turn budget"+
+	"For agents another agent creates without a budget; they are warned at 80%"+
+	"Subagent token budget"+
+	"Subagent cost budget"+
+	"Off"+
 	"Changed on disk"+
 	"File deleted on disk"+
 	"The local buffer was preserved. Choose which version to keep."+
@@ -4459,6 +4725,13 @@ var textsEn = i18n.NewTexts(""+
 		24,
 		6,
 		4,
+		57,
+		11,
+		13,
+		9,
+		3,
+		5,
+		6,
 		8,
 		6,
 		20,
@@ -4882,6 +5155,34 @@ var textsEn = i18n.NewTexts(""+
 		11,
 		9,
 		4,
+		8,
+		5,
+		6,
+		12,
+		5,
+		9,
+		9,
+		19,
+		6,
+		4,
+		12,
+		9,
+		7,
+		4,
+		8,
+		9,
+		10,
+		7,
+		5,
+		9,
+		8,
+		25,
+		14,
+		4,
+		8,
+		5,
+		11,
+		45,
 		17,
 		23,
 		16,
@@ -4909,6 +5210,20 @@ var textsEn = i18n.NewTexts(""+
 		8,
 		5,
 		14,
+		7,
+		178,
+		117,
+		10,
+		10,
+		7,
+		11,
+		5,
+		23,
+		42,
+		69,
+		14,
+		7,
+		9,
 		14,
 		11,
 		6,
@@ -5117,6 +5432,14 @@ var textsEn = i18n.NewTexts(""+
 		31,
 		34,
 		40,
+		13,
+		18,
+		4,
+		17,
+		7,
+		16,
+		18,
+		38,
 		14,
 		7,
 		9,
@@ -5184,6 +5507,12 @@ var textsEn = i18n.NewTexts(""+
 		53,
 		84,
 		10,
+		10,
+		11,
+		17,
+		24,
+		33,
+		9,
 		23,
 		13,
 		9,
@@ -5225,6 +5554,8 @@ var textsEn = i18n.NewTexts(""+
 		19,
 		28,
 		31,
+		29,
+		17,
 		35,
 		8,
 		13,
@@ -5252,6 +5583,19 @@ var textsEn = i18n.NewTexts(""+
 		62,
 		9,
 		28,
+		6,
+		336,
+		15,
+		29,
+		15,
+		28,
+		18,
+		50,
+		20,
+		73,
+		21,
+		20,
+		3,
 		15,
 		20,
 		61,
@@ -5770,6 +6114,13 @@ var textsJa = i18n.NewTexts(""+
 	"状態を読み取れませんでした"+
 	"削除"+
 	"コピー"+
+	"上限が引き上げられるまで、新しいメッセージはキューで待機します。"+
+	"上限を引き上げる"+
+	"一度だけ続行"+
+	"新しい上限"+
+	"分"+
+	"ターン"+
+	"トークン"+
 	"思考プロセス"+
 	"出力"+
 	"会話を始める"+
@@ -6193,6 +6544,34 @@ var textsJa = i18n.NewTexts(""+
 	"進行中"+
 	"レビュー中"+
 	"完了"+
+	"カードを追加"+
+	"タイトル"+
+	"プロンプト"+
+	"ファイルを添付"+
+	"開始"+
+	"チャットを開く"+
+	"差し戻す"+
+	"何を直しますか？"+
+	"承認"+
+	"編集"+
+	"その他の操作"+
+	"対応が必要"+
+	"実行中"+
+	"待機中"+
+	"開始中"+
+	"左へ移動"+
+	"右へ移動"+
+	"プロジェクト"+
+	"ボード"+
+	"新しいボード"+
+	"自動実行"+
+	"同時に進めるカード数"+
+	"ボード設定"+
+	"名前"+
+	"プロバイダー"+
+	"モデル"+
+	"ベースブランチ"+
+	"カードの承認時にワークスペースをアーカイブ"+
 	"アクティブ優先"+
 	"自動化で作成されたものを隠す"+
 	"CLI で作成されたものを隠す"+
@@ -6220,6 +6599,20 @@ var textsJa = i18n.NewTexts(""+
 	"KEY_NAME"+
 	"値"+
 	".env ファイルに同期"+
+	"シークレット"+
+	"環境変数としてエージェント、ターミナル、スクリプトに渡され、タイムライン、通知、ツール結果では [REDACTED:NAME] と表示されます。保存した値は読み出せません。"+
+	"マスクは Kaji 内で行われます。エージェントが出力した値はプロバイダーが先に受け取るため、モデルには見えます。"+
+	"シークレットはありません"+
+	"シークレットを追加"+
+	"置き換え"+
+	"SECRET_NAME"+
+	"値"+
+	"入力中に値を表示"+
+	"英大文字、数字、アンダースコアのみ"+
+	"短い値は、通常の単語を含め、現れるすべての場所でマスクされます。"+
+	"すべてのワークスペース"+
+	"プロジェクト"+
+	"ワークスペース"+
 	"ターミナル分割"+
 	"単一表示"+
 	"Issue"+
@@ -6428,6 +6821,14 @@ var textsJa = i18n.NewTexts(""+
 	"サイドチャットにはまだ回答がありません"+
 	"サイドチャットを始めるにはエージェントを開いてください"+
 	"サイドチャットがあなたの回答を待っています"+
+	"分割ビューで開く"+
+	"エージェント分割を切り替え"+
+	"入れ替え"+
+	"メインビューで開く"+
+	"分割を解除"+
+	"まだメッセージはありません。"+
+	"このエージェントにメッセージ"+
+	"横に開ける他のエージェントがありません"+
 	"Worktree セットアップ"+
 	"実行中"+
 	"完了"+
@@ -6495,6 +6896,12 @@ var textsJa = i18n.NewTexts(""+
 	"このターンのチェックポイントはリポジトリにもうありません"+
 	"共有ワークツリー: このターン中に他のエージェントもここで実行されたため、その変更も含まれます"+
 	"テストを隠す"+
+	"ファイルの順序"+
+	"順序: ツリー"+
+	"順序: 重要度"+
+	"更新されたファイル順を適用"+
+	"大きな生成ファイルの変更は読み込まれていません"+
+	"差分を読み込む"+
 	"変更されたのはテストファイルのみです"+
 	"変更されたファイル"+
 	"パスをコピー"+
@@ -6536,6 +6943,8 @@ var textsJa = i18n.NewTexts(""+
 	"マージリクエストをマージ"+
 	"Issue またはプルリクエストを添付"+
 	"オープンな Issue やプルリクエストはありません"+
+	"このチャットでボードのカードを実行"+
+	"未着手のカードはありません"+
 	"Issue とプルリクエストを読み込み中…"+
 	"生成"+
 	"生成中…"+
@@ -6563,6 +6972,19 @@ var textsJa = i18n.NewTexts(""+
 	"小さく高速なモデルなら 10 秒の制限内にレビューが終わります"+
 	"自動"+
 	"自動レビューの設定を更新できません"+
+	"上限"+
+	"返答待ちやスリープ中の時間は数えません。費用の上限は費用を報告するプロバイダーにだけ適用されます。Claude はターンの終了時に費用を報告するため、ターンの費用上限は警告のみで停止しません。その他のプロバイダーは時間、ターン数、トークン数で制限されます。個別のエージェントは kaji agent limits で上書きできます。"+
+	"ターンの時間上限"+
+	"超えたターンを停止します"+
+	"ターンの費用上限"+
+	"超えたターンを停止します"+
+	"エージェントごとの費用上限"+
+	"上限を引き上げるまで次のターンを保留します"+
+	"サブエージェントのターン予算"+
+	"予算なしで他のエージェントが作成したエージェントに適用し、80% で警告します"+
+	"サブエージェントのトークン予算"+
+	"サブエージェントの費用予算"+
+	"オフ"+
 	"ディスク上で変更されました"+
 	"ファイルはディスク上から削除されました"+
 	"ローカルの内容は保持されています。残すバージョンを選択してください。"+
@@ -7078,6 +7500,13 @@ var textsJa = i18n.NewTexts(""+
 		39,
 		6,
 		9,
+		96,
+		24,
+		18,
+		15,
+		3,
+		9,
+		12,
 		18,
 		6,
 		18,
@@ -7501,6 +7930,34 @@ var textsJa = i18n.NewTexts(""+
 		9,
 		15,
 		6,
+		18,
+		12,
+		15,
+		21,
+		6,
+		21,
+		12,
+		24,
+		6,
+		6,
+		18,
+		15,
+		9,
+		9,
+		9,
+		12,
+		12,
+		18,
+		9,
+		18,
+		12,
+		30,
+		15,
+		6,
+		18,
+		9,
+		21,
+		63,
 		21,
 		42,
 		37,
@@ -7528,6 +7985,20 @@ var textsJa = i18n.NewTexts(""+
 		8,
 		3,
 		26,
+		18,
+		224,
+		159,
+		36,
+		27,
+		12,
+		11,
+		3,
+		24,
+		51,
+		96,
+		33,
+		18,
+		21,
 		21,
 		12,
 		5,
@@ -7736,6 +8207,14 @@ var textsJa = i18n.NewTexts(""+
 		57,
 		81,
 		63,
+		24,
+		39,
+		12,
+		27,
+		15,
+		42,
+		42,
+		57,
 		27,
 		9,
 		6,
@@ -7803,6 +8282,12 @@ var textsJa = i18n.NewTexts(""+
 		84,
 		137,
 		18,
+		21,
+		17,
+		17,
+		39,
+		69,
+		21,
 		54,
 		27,
 		18,
@@ -7845,6 +8330,8 @@ var textsJa = i18n.NewTexts(""+
 		45,
 		64,
 		51,
+		39,
+		51,
 		6,
 		12,
 		36,
@@ -7871,6 +8358,19 @@ var textsJa = i18n.NewTexts(""+
 		85,
 		6,
 		51,
+		6,
+		446,
+		24,
+		36,
+		24,
+		36,
+		39,
+		63,
+		42,
+		109,
+		45,
+		39,
+		6,
 		39,
 		57,
 		102,
@@ -8389,6 +8889,13 @@ var textsZhHans = i18n.NewTexts(""+
 	"无法读取状态"+
 	"删除"+
 	"复制"+
+	"新消息会留在队列中，直到上限被调高。"+
+	"调高上限"+
+	"继续一次"+
+	"新上限"+
+	"分钟"+
+	"轮"+
+	"tokens"+
 	"思考过程"+
 	"输出"+
 	"开始对话"+
@@ -8812,6 +9319,34 @@ var textsZhHans = i18n.NewTexts(""+
 	"进行中"+
 	"待评审"+
 	"已完成"+
+	"添加卡片"+
+	"标题"+
+	"提示词"+
+	"附加文件"+
+	"开始"+
+	"打开对话"+
+	"退回"+
+	"需要修改什么？"+
+	"通过"+
+	"编辑"+
+	"更多操作"+
+	"需要你处理"+
+	"运行中"+
+	"空闲"+
+	"启动中"+
+	"左移"+
+	"右移"+
+	"项目"+
+	"看板"+
+	"新建看板"+
+	"自动运行"+
+	"同时进行的卡片数"+
+	"看板设置"+
+	"名称"+
+	"提供方"+
+	"模型"+
+	"基准分支"+
+	"卡片通过时归档其工作区"+
 	"活跃优先排序"+
 	"隐藏自动化创建的工作区"+
 	"隐藏命令行创建的工作区"+
@@ -8839,6 +9374,20 @@ var textsZhHans = i18n.NewTexts(""+
 	"变量名"+
 	"变量值"+
 	"同步写入 .env 文件"+
+	"密钥"+
+	"以环境变量注入智能体、终端和脚本，并在时间线、通知和工具结果中显示为 [REDACTED:NAME]。保存后无法再读取值。"+
+	"遮盖发生在 Kaji 内。智能体打印出的值仍会被模型看到，因为提供方会先收到输出。"+
+	"暂无密钥"+
+	"添加密钥"+
+	"替换"+
+	"SECRET_NAME"+
+	"值"+
+	"输入时显示值"+
+	"仅限大写字母、数字和下划线"+
+	"过短的值会在任何出现之处被遮盖，包括普通单词。"+
+	"所有工作区"+
+	"项目"+
+	"工作区"+
 	"分屏终端"+
 	"单窗视图"+
 	"Issues"+
@@ -9047,6 +9596,14 @@ var textsZhHans = i18n.NewTexts(""+
 	"旁聊还没有回答"+
 	"先打开一个智能体，再开始旁聊"+
 	"旁聊正在等待你的回答"+
+	"在分屏中打开"+
+	"切换智能体分屏"+
+	"交换"+
+	"在主视图中打开"+
+	"取消分屏"+
+	"还没有消息。"+
+	"给这个智能体发消息"+
+	"没有可以并排打开的其他智能体"+
 	"Worktree 初始化"+
 	"运行中"+
 	"已完成"+
@@ -9114,6 +9671,12 @@ var textsZhHans = i18n.NewTexts(""+
 	"该轮次的检查点已不在仓库中"+
 	"共享工作树：本轮期间其他代理也在此运行，其改动也包含在内"+
 	"隐藏测试"+
+	"文件顺序"+
+	"顺序：目录树"+
+	"顺序：重要性"+
+	"应用更新后的文件顺序"+
+	"较大的生成文件改动未加载"+
+	"加载差异"+
 	"只有测试文件有改动"+
 	"已更改的文件"+
 	"复制路径"+
@@ -9155,6 +9718,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"合并 Merge Request"+
 	"附加 Issue 或 Pull Request"+
 	"没有打开的 Issue 或 Pull Request"+
+	"在此对话中运行看板卡片"+
+	"待办中没有卡片"+
 	"正在加载 Issue 和 Pull Request…"+
 	"生成"+
 	"正在生成…"+
@@ -9182,6 +9747,19 @@ var textsZhHans = i18n.NewTexts(""+
 	"小而快的模型能让审查在 10 秒限制内完成"+
 	"自动"+
 	"无法更新自动审查设置"+
+	"上限"+
+	"等待你回复或电脑休眠的时间不计入。费用上限只对会报告费用的提供方生效；Claude 在一轮结束时才报告费用，所以单轮费用上限对它只提醒、不中止。其他提供方受时长、轮数和 token 限制。可用 kaji agent limits 为单个代理单独设置。"+
+	"单轮时长上限"+
+	"超过后停止本轮"+
+	"单轮费用上限"+
+	"超过后停止本轮"+
+	"每个代理的费用上限"+
+	"达到后暂停该代理的下一轮，直到你调高上限"+
+	"子代理轮数预算"+
+	"用于其他代理创建且未指定预算的代理，用到 80% 时会提醒它"+
+	"子代理 token 预算"+
+	"子代理费用预算"+
+	"关闭"+
 	"磁盘上的文件已更改"+
 	"文件已从磁盘删除"+
 	"本地内容已保留。请选择要保留的版本。"+
@@ -9697,6 +10275,13 @@ var textsZhHans = i18n.NewTexts(""+
 		18,
 		6,
 		6,
+		54,
+		12,
+		12,
+		9,
+		6,
+		3,
+		6,
 		12,
 		6,
 		12,
@@ -10120,6 +10705,34 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		9,
 		9,
+		12,
+		6,
+		9,
+		12,
+		6,
+		12,
+		6,
+		21,
+		6,
+		6,
+		12,
+		15,
+		9,
+		6,
+		9,
+		6,
+		6,
+		6,
+		6,
+		12,
+		12,
+		24,
+		12,
+		6,
+		9,
+		6,
+		12,
+		33,
 		18,
 		33,
 		33,
@@ -10147,6 +10760,20 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		9,
 		24,
+		6,
+		151,
+		111,
+		12,
+		12,
+		6,
+		11,
+		3,
+		18,
+		39,
+		69,
+		15,
+		6,
+		9,
 		12,
 		12,
 		6,
@@ -10356,6 +10983,14 @@ var textsZhHans = i18n.NewTexts(""+
 		42,
 		30,
 		18,
+		21,
+		6,
+		21,
+		12,
+		18,
+		27,
+		42,
+		18,
 		9,
 		9,
 		6,
@@ -10422,6 +11057,12 @@ var textsZhHans = i18n.NewTexts(""+
 		39,
 		84,
 		12,
+		12,
+		18,
+		18,
+		30,
+		36,
+		12,
 		27,
 		18,
 		12,
@@ -10463,6 +11104,8 @@ var textsZhHans = i18n.NewTexts(""+
 		20,
 		29,
 		38,
+		33,
+		21,
 		38,
 		6,
 		15,
@@ -10490,6 +11133,19 @@ var textsZhHans = i18n.NewTexts(""+
 		55,
 		6,
 		30,
+		6,
+		309,
+		18,
+		21,
+		18,
+		21,
+		27,
+		60,
+		21,
+		80,
+		22,
+		21,
+		6,
 		27,
 		24,
 		54,
@@ -11079,6 +11735,30 @@ func Supply(lang string, t Translation) {
 	if t.AgentTurnStalledTools != nil {
 		s.AgentTurnStalledTools = t.AgentTurnStalledTools
 	}
+	if t.TurnLimitTimeNotice != nil {
+		s.TurnLimitTimeNotice = t.TurnLimitTimeNotice
+	}
+	if t.TurnLimitCostNotice != nil {
+		s.TurnLimitCostNotice = t.TurnLimitCostNotice
+	}
+	if t.TurnLimitTimeStopped != nil {
+		s.TurnLimitTimeStopped = t.TurnLimitTimeStopped
+	}
+	if t.TurnLimitCostStopped != nil {
+		s.TurnLimitCostStopped = t.TurnLimitCostStopped
+	}
+	if t.TurnLimitCostCap != nil {
+		s.TurnLimitCostCap = t.TurnLimitCostCap
+	}
+	if t.TurnLimitBudgetTurns != nil {
+		s.TurnLimitBudgetTurns = t.TurnLimitBudgetTurns
+	}
+	if t.TurnLimitBudgetTokens != nil {
+		s.TurnLimitBudgetTokens = t.TurnLimitBudgetTokens
+	}
+	if t.TurnLimitBudgetCost != nil {
+		s.TurnLimitBudgetCost = t.TurnLimitBudgetCost
+	}
 	if t.ComposerQueuedCount != nil {
 		s.ComposerQueuedCount = t.ComposerQueuedCount
 	}
@@ -11093,6 +11773,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.DiffNotesClearDescription != nil {
 		s.DiffNotesClearDescription = t.DiffNotesClearDescription
+	}
+	if t.SettingsProviderCustomInvalid != nil {
+		s.SettingsProviderCustomInvalid = t.SettingsProviderCustomInvalid
 	}
 	if t.ResourcesProcesses != nil {
 		s.ResourcesProcesses = t.ResourcesProcesses
@@ -11159,6 +11842,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.CleanupDeleteBranches != nil {
 		s.CleanupDeleteBranches = t.CleanupDeleteBranches
+	}
+	if t.SecretsTooShort != nil {
+		s.SecretsTooShort = t.SecretsTooShort
+	}
+	if t.SecretsSaved != nil {
+		s.SecretsSaved = t.SecretsSaved
+	}
+	if t.SecretsRedacted != nil {
+		s.SecretsRedacted = t.SecretsRedacted
 	}
 	if t.AccessInviteExpires != nil {
 		s.AccessInviteExpires = t.AccessInviteExpires
@@ -11235,6 +11927,9 @@ func Supply(lang string, t Translation) {
 	if t.DiffTurnStat != nil {
 		s.DiffTurnStat = t.DiffTurnStat
 	}
+	if t.DiffGeneratedFiles != nil {
+		s.DiffGeneratedFiles = t.DiffGeneratedFiles
+	}
 	if t.GitPRQueueForAgent != nil {
 		s.GitPRQueueForAgent = t.GitPRQueueForAgent
 	}
@@ -11249,6 +11944,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.GitForgeIssuesTitle != nil {
 		s.GitForgeIssuesTitle = t.GitForgeIssuesTitle
+	}
+	if t.SettingsLimitsMinutes != nil {
+		s.SettingsLimitsMinutes = t.SettingsLimitsMinutes
+	}
+	if t.SettingsLimitsTurns != nil {
+		s.SettingsLimitsTurns = t.SettingsLimitsTurns
+	}
+	if t.SettingsLimitsTokens != nil {
+		s.SettingsLimitsTokens = t.SettingsLimitsTokens
 	}
 	if t.FileSaveConflict != nil {
 		s.FileSaveConflict = t.FileSaveConflict
@@ -13289,6 +13993,290 @@ func (msgs Messages) AgentTurnStalledTools(tools string) string {
 	}
 }
 
+// TurnLimitTimeNotice says "Turn time limit: {left} of {limit} minutes left"
+// in the language the app shows under cx.
+//
+// Timeline warning when a turn used most of its wall-time limit.
+func TurnLimitTimeNotice(cx *core.Scope, left string, limit string) string {
+	return For(cx).TurnLimitTimeNotice(left, limit)
+}
+
+// TurnLimitTimeNotice is the package's TurnLimitTimeNotice in the language of msgs.
+func (msgs Messages) TurnLimitTimeNotice(left string, limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitTimeNotice(left, limit))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].TurnLimitTimeNotice; f != nil {
+			return f(left, limit)
+		}
+		switch lang {
+		case "", "en":
+			return "Turn time limit: " + msgs.arg(left) + " of " + msgs.arg(limit) + " minutes left"
+		case "ja":
+			return "ターンの時間上限：残り " + left + " 分（上限 " + limit + " 分）"
+		case "zh-Hans":
+			return "单轮时长上限：还剩 " + left + " 分钟（共 " + limit + " 分钟）"
+		}
+	}
+}
+
+// TurnLimitCostNotice says "Turn cost limit: {left} of {limit} left"
+// in the language the app shows under cx.
+//
+// Timeline warning when a turn used most of its cost limit; amounts include the currency sign.
+func TurnLimitCostNotice(cx *core.Scope, left string, limit string) string {
+	return For(cx).TurnLimitCostNotice(left, limit)
+}
+
+// TurnLimitCostNotice is the package's TurnLimitCostNotice in the language of msgs.
+func (msgs Messages) TurnLimitCostNotice(left string, limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitCostNotice(left, limit))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].TurnLimitCostNotice; f != nil {
+			return f(left, limit)
+		}
+		switch lang {
+		case "", "en":
+			return "Turn cost limit: " + msgs.arg(left) + " of " + msgs.arg(limit) + " left"
+		case "ja":
+			return "ターンの費用上限：残り " + left + "（上限 " + limit + "）"
+		case "zh-Hans":
+			return "单轮费用上限：还剩 " + left + "（共 " + limit + "）"
+		}
+	}
+}
+
+// TurnLimitTimeStopped says "Turn time limit reached ({minutes} min) — turn stopped"
+// in the language the app shows under cx.
+func TurnLimitTimeStopped(cx *core.Scope, minutes string) string {
+	return For(cx).TurnLimitTimeStopped(minutes)
+}
+
+// TurnLimitTimeStopped is the package's TurnLimitTimeStopped in the language of msgs.
+func (msgs Messages) TurnLimitTimeStopped(minutes string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitTimeStopped(minutes))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].TurnLimitTimeStopped; f != nil {
+			return f(minutes)
+		}
+		switch lang {
+		case "", "en":
+			return "Turn time limit reached (" + msgs.arg(minutes) + " min) — turn stopped"
+		case "ja":
+			return "ターンの時間上限（" + minutes + " 分）に達したため停止しました"
+		case "zh-Hans":
+			return "已达到单轮时长上限（" + minutes + " 分钟），本轮已停止"
+		}
+	}
+}
+
+// TurnLimitCostStopped says "Turn cost limit reached ({amount}) — turn stopped"
+// in the language the app shows under cx.
+func TurnLimitCostStopped(cx *core.Scope, amount string) string {
+	return For(cx).TurnLimitCostStopped(amount)
+}
+
+// TurnLimitCostStopped is the package's TurnLimitCostStopped in the language of msgs.
+func (msgs Messages) TurnLimitCostStopped(amount string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitCostStopped(amount))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].TurnLimitCostStopped; f != nil {
+			return f(amount)
+		}
+		switch lang {
+		case "", "en":
+			return "Turn cost limit reached (" + msgs.arg(amount) + ") — turn stopped"
+		case "ja":
+			return "ターンの費用上限（" + amount + "）に達したため停止しました"
+		case "zh-Hans":
+			return "已达到单轮费用上限（" + amount + "），本轮已停止"
+		}
+	}
+}
+
+// TurnLimitCostCap says "Cost cap reached: {amount}"
+// in the language the app shows under cx.
+func TurnLimitCostCap(cx *core.Scope, amount string) string { return For(cx).TurnLimitCostCap(amount) }
+
+// TurnLimitCostCap is the package's TurnLimitCostCap in the language of msgs.
+func (msgs Messages) TurnLimitCostCap(amount string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitCostCap(amount))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].TurnLimitCostCap; f != nil {
+			return f(amount)
+		}
+		switch lang {
+		case "", "en":
+			return "Cost cap reached: " + msgs.arg(amount)
+		case "ja":
+			return "費用上限に達しました：" + amount
+		case "zh-Hans":
+			return "已达到费用上限：" + amount
+		}
+	}
+}
+
+// TurnLimitBudgetTurns says "{count, plural, one {Budget used up: # turn} other {Budget used up: # turns}}"
+// in the language the app shows under cx.
+func TurnLimitBudgetTurns(cx *core.Scope, count int) string {
+	return For(cx).TurnLimitBudgetTurns(count)
+}
+
+// TurnLimitBudgetTurns is the package's TurnLimitBudgetTurns in the language of msgs.
+func (msgs Messages) TurnLimitBudgetTurns(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitBudgetTurns(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].TurnLimitBudgetTurns; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Budget used up: ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" turn")
+			default:
+				b.WriteString("Budget used up: ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" turns")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("予算を使い切りました：")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" ターン")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("预算已用完：")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 轮")
+			}
+			return b.String()
+		}
+	}
+}
+
+// TurnLimitBudgetTokens says "Budget used up: {tokens} tokens"
+// in the language the app shows under cx.
+func TurnLimitBudgetTokens(cx *core.Scope, tokens string) string {
+	return For(cx).TurnLimitBudgetTokens(tokens)
+}
+
+// TurnLimitBudgetTokens is the package's TurnLimitBudgetTokens in the language of msgs.
+func (msgs Messages) TurnLimitBudgetTokens(tokens string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitBudgetTokens(tokens))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].TurnLimitBudgetTokens; f != nil {
+			return f(tokens)
+		}
+		switch lang {
+		case "", "en":
+			return "Budget used up: " + msgs.arg(tokens) + " tokens"
+		case "ja":
+			return "予算を使い切りました：" + tokens + " トークン"
+		case "zh-Hans":
+			return "预算已用完：" + tokens + " tokens"
+		}
+	}
+}
+
+// TurnLimitBudgetCost says "Budget used up: {amount}"
+// in the language the app shows under cx.
+func TurnLimitBudgetCost(cx *core.Scope, amount string) string {
+	return For(cx).TurnLimitBudgetCost(amount)
+}
+
+// TurnLimitBudgetCost is the package's TurnLimitBudgetCost in the language of msgs.
+func (msgs Messages) TurnLimitBudgetCost(amount string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitBudgetCost(amount))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].TurnLimitBudgetCost; f != nil {
+			return f(amount)
+		}
+		switch lang {
+		case "", "en":
+			return "Budget used up: " + msgs.arg(amount)
+		case "ja":
+			return "予算を使い切りました：" + amount
+		case "zh-Hans":
+			return "预算已用完：" + amount
+		}
+	}
+}
+
+// TurnLimitHeldDetail says "New messages wait in the queue until the limit is raised."
+// in the language the app shows under cx.
+func TurnLimitHeldDetail(cx *core.Scope) string { return For(cx).TurnLimitHeldDetail() }
+
+// TurnLimitHeldDetail is the package's TurnLimitHeldDetail in the language of msgs.
+func (msgs Messages) TurnLimitHeldDetail() string { return msgs.text(textTurnLimitHeldDetail) }
+
+// TurnLimitRaise says "Raise limit"
+// in the language the app shows under cx.
+func TurnLimitRaise(cx *core.Scope) string { return For(cx).TurnLimitRaise() }
+
+// TurnLimitRaise is the package's TurnLimitRaise in the language of msgs.
+func (msgs Messages) TurnLimitRaise() string { return msgs.text(textTurnLimitRaise) }
+
+// TurnLimitContinueOnce says "Continue once"
+// in the language the app shows under cx.
+func TurnLimitContinueOnce(cx *core.Scope) string { return For(cx).TurnLimitContinueOnce() }
+
+// TurnLimitContinueOnce is the package's TurnLimitContinueOnce in the language of msgs.
+func (msgs Messages) TurnLimitContinueOnce() string { return msgs.text(textTurnLimitContinueOnce) }
+
+// TurnLimitNewLimit says "New limit"
+// in the language the app shows under cx.
+func TurnLimitNewLimit(cx *core.Scope) string { return For(cx).TurnLimitNewLimit() }
+
+// TurnLimitNewLimit is the package's TurnLimitNewLimit in the language of msgs.
+func (msgs Messages) TurnLimitNewLimit() string { return msgs.text(textTurnLimitNewLimit) }
+
+// TurnLimitUnitMinutes says "min"
+// in the language the app shows under cx.
+func TurnLimitUnitMinutes(cx *core.Scope) string { return For(cx).TurnLimitUnitMinutes() }
+
+// TurnLimitUnitMinutes is the package's TurnLimitUnitMinutes in the language of msgs.
+func (msgs Messages) TurnLimitUnitMinutes() string { return msgs.text(textTurnLimitUnitMinutes) }
+
+// TurnLimitUnitTurns says "turns"
+// in the language the app shows under cx.
+func TurnLimitUnitTurns(cx *core.Scope) string { return For(cx).TurnLimitUnitTurns() }
+
+// TurnLimitUnitTurns is the package's TurnLimitUnitTurns in the language of msgs.
+func (msgs Messages) TurnLimitUnitTurns() string { return msgs.text(textTurnLimitUnitTurns) }
+
+// TurnLimitUnitTokens says "tokens"
+// in the language the app shows under cx.
+func TurnLimitUnitTokens(cx *core.Scope) string { return For(cx).TurnLimitUnitTokens() }
+
+// TurnLimitUnitTokens is the package's TurnLimitUnitTokens in the language of msgs.
+func (msgs Messages) TurnLimitUnitTokens() string { return msgs.text(textTurnLimitUnitTokens) }
+
 // AgentReasoning says "Thinking"
 // in the language the app shows under cx.
 func AgentReasoning(cx *core.Scope) string { return For(cx).AgentReasoning() }
@@ -14422,6 +15410,32 @@ func SettingsProviderCustom(cx *core.Scope) string { return For(cx).SettingsProv
 
 // SettingsProviderCustom is the package's SettingsProviderCustom in the language of msgs.
 func (msgs Messages) SettingsProviderCustom() string { return msgs.text(textSettingsProviderCustom) }
+
+// SettingsProviderCustomInvalid says "Invalid command: {error}"
+// in the language the app shows under cx.
+func SettingsProviderCustomInvalid(cx *core.Scope, error_ string) string {
+	return For(cx).SettingsProviderCustomInvalid(error_)
+}
+
+// SettingsProviderCustomInvalid is the package's SettingsProviderCustomInvalid in the language of msgs.
+func (msgs Messages) SettingsProviderCustomInvalid(error_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsProviderCustomInvalid(error_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SettingsProviderCustomInvalid; f != nil {
+			return f(error_)
+		}
+		switch lang {
+		case "", "en":
+			return "Invalid command: " + msgs.arg(error_)
+		case "ja":
+			return "コマンドが無効です: " + error_
+		case "zh-Hans":
+			return "命令无效：" + error_
+		}
+	}
+}
 
 // SettingsPluginInstall says "Install plugin"
 // in the language the app shows under cx.
@@ -17247,6 +18261,206 @@ func BoardDone(cx *core.Scope) string { return For(cx).BoardDone() }
 // BoardDone is the package's BoardDone in the language of msgs.
 func (msgs Messages) BoardDone() string { return msgs.text(textBoardDone) }
 
+// BoardAddCard says "Add card"
+// in the language the app shows under cx.
+func BoardAddCard(cx *core.Scope) string { return For(cx).BoardAddCard() }
+
+// BoardAddCard is the package's BoardAddCard in the language of msgs.
+func (msgs Messages) BoardAddCard() string { return msgs.text(textBoardAddCard) }
+
+// BoardCardTitle says "Title"
+// in the language the app shows under cx.
+func BoardCardTitle(cx *core.Scope) string { return For(cx).BoardCardTitle() }
+
+// BoardCardTitle is the package's BoardCardTitle in the language of msgs.
+func (msgs Messages) BoardCardTitle() string { return msgs.text(textBoardCardTitle) }
+
+// BoardCardPrompt says "Prompt"
+// in the language the app shows under cx.
+func BoardCardPrompt(cx *core.Scope) string { return For(cx).BoardCardPrompt() }
+
+// BoardCardPrompt is the package's BoardCardPrompt in the language of msgs.
+func (msgs Messages) BoardCardPrompt() string { return msgs.text(textBoardCardPrompt) }
+
+// BoardCardAttach says "Attach files"
+// in the language the app shows under cx.
+func BoardCardAttach(cx *core.Scope) string { return For(cx).BoardCardAttach() }
+
+// BoardCardAttach is the package's BoardCardAttach in the language of msgs.
+func (msgs Messages) BoardCardAttach() string { return msgs.text(textBoardCardAttach) }
+
+// BoardCardStart says "Start"
+// in the language the app shows under cx.
+func BoardCardStart(cx *core.Scope) string { return For(cx).BoardCardStart() }
+
+// BoardCardStart is the package's BoardCardStart in the language of msgs.
+func (msgs Messages) BoardCardStart() string { return msgs.text(textBoardCardStart) }
+
+// BoardCardOpenChat says "Open chat"
+// in the language the app shows under cx.
+func BoardCardOpenChat(cx *core.Scope) string { return For(cx).BoardCardOpenChat() }
+
+// BoardCardOpenChat is the package's BoardCardOpenChat in the language of msgs.
+func (msgs Messages) BoardCardOpenChat() string { return msgs.text(textBoardCardOpenChat) }
+
+// BoardCardSendBack says "Send back"
+// in the language the app shows under cx.
+func BoardCardSendBack(cx *core.Scope) string { return For(cx).BoardCardSendBack() }
+
+// BoardCardSendBack is the package's BoardCardSendBack in the language of msgs.
+func (msgs Messages) BoardCardSendBack() string { return msgs.text(textBoardCardSendBack) }
+
+// BoardCardSendBackPlaceholder says "What should change?"
+// in the language the app shows under cx.
+func BoardCardSendBackPlaceholder(cx *core.Scope) string {
+	return For(cx).BoardCardSendBackPlaceholder()
+}
+
+// BoardCardSendBackPlaceholder is the package's BoardCardSendBackPlaceholder in the language of msgs.
+func (msgs Messages) BoardCardSendBackPlaceholder() string {
+	return msgs.text(textBoardCardSendBackPlaceholder)
+}
+
+// BoardCardAccept says "Accept"
+// in the language the app shows under cx.
+func BoardCardAccept(cx *core.Scope) string { return For(cx).BoardCardAccept() }
+
+// BoardCardAccept is the package's BoardCardAccept in the language of msgs.
+func (msgs Messages) BoardCardAccept() string { return msgs.text(textBoardCardAccept) }
+
+// BoardCardEdit says "Edit"
+// in the language the app shows under cx.
+func BoardCardEdit(cx *core.Scope) string { return For(cx).BoardCardEdit() }
+
+// BoardCardEdit is the package's BoardCardEdit in the language of msgs.
+func (msgs Messages) BoardCardEdit() string { return msgs.text(textBoardCardEdit) }
+
+// BoardCardMore says "More actions"
+// in the language the app shows under cx.
+func BoardCardMore(cx *core.Scope) string { return For(cx).BoardCardMore() }
+
+// BoardCardMore is the package's BoardCardMore in the language of msgs.
+func (msgs Messages) BoardCardMore() string { return msgs.text(textBoardCardMore) }
+
+// BoardCardNeedsYou says "Needs you"
+// in the language the app shows under cx.
+func BoardCardNeedsYou(cx *core.Scope) string { return For(cx).BoardCardNeedsYou() }
+
+// BoardCardNeedsYou is the package's BoardCardNeedsYou in the language of msgs.
+func (msgs Messages) BoardCardNeedsYou() string { return msgs.text(textBoardCardNeedsYou) }
+
+// BoardCardRunning says "Running"
+// in the language the app shows under cx.
+func BoardCardRunning(cx *core.Scope) string { return For(cx).BoardCardRunning() }
+
+// BoardCardRunning is the package's BoardCardRunning in the language of msgs.
+func (msgs Messages) BoardCardRunning() string { return msgs.text(textBoardCardRunning) }
+
+// BoardCardIdle says "Idle"
+// in the language the app shows under cx.
+func BoardCardIdle(cx *core.Scope) string { return For(cx).BoardCardIdle() }
+
+// BoardCardIdle is the package's BoardCardIdle in the language of msgs.
+func (msgs Messages) BoardCardIdle() string { return msgs.text(textBoardCardIdle) }
+
+// BoardCardStarting says "Starting"
+// in the language the app shows under cx.
+func BoardCardStarting(cx *core.Scope) string { return For(cx).BoardCardStarting() }
+
+// BoardCardStarting is the package's BoardCardStarting in the language of msgs.
+func (msgs Messages) BoardCardStarting() string { return msgs.text(textBoardCardStarting) }
+
+// BoardCardMoveLeft says "Move left"
+// in the language the app shows under cx.
+func BoardCardMoveLeft(cx *core.Scope) string { return For(cx).BoardCardMoveLeft() }
+
+// BoardCardMoveLeft is the package's BoardCardMoveLeft in the language of msgs.
+func (msgs Messages) BoardCardMoveLeft() string { return msgs.text(textBoardCardMoveLeft) }
+
+// BoardCardMoveRight says "Move right"
+// in the language the app shows under cx.
+func BoardCardMoveRight(cx *core.Scope) string { return For(cx).BoardCardMoveRight() }
+
+// BoardCardMoveRight is the package's BoardCardMoveRight in the language of msgs.
+func (msgs Messages) BoardCardMoveRight() string { return msgs.text(textBoardCardMoveRight) }
+
+// BoardProject says "Project"
+// in the language the app shows under cx.
+func BoardProject(cx *core.Scope) string { return For(cx).BoardProject() }
+
+// BoardProject is the package's BoardProject in the language of msgs.
+func (msgs Messages) BoardProject() string { return msgs.text(textBoardProject) }
+
+// BoardSelect says "Board"
+// in the language the app shows under cx.
+func BoardSelect(cx *core.Scope) string { return For(cx).BoardSelect() }
+
+// BoardSelect is the package's BoardSelect in the language of msgs.
+func (msgs Messages) BoardSelect() string { return msgs.text(textBoardSelect) }
+
+// BoardNew says "New board"
+// in the language the app shows under cx.
+func BoardNew(cx *core.Scope) string { return For(cx).BoardNew() }
+
+// BoardNew is the package's BoardNew in the language of msgs.
+func (msgs Messages) BoardNew() string { return msgs.text(textBoardNew) }
+
+// BoardAutoRun says "Auto-run"
+// in the language the app shows under cx.
+func BoardAutoRun(cx *core.Scope) string { return For(cx).BoardAutoRun() }
+
+// BoardAutoRun is the package's BoardAutoRun in the language of msgs.
+func (msgs Messages) BoardAutoRun() string { return msgs.text(textBoardAutoRun) }
+
+// BoardConcurrency says "Cards in progress at once"
+// in the language the app shows under cx.
+func BoardConcurrency(cx *core.Scope) string { return For(cx).BoardConcurrency() }
+
+// BoardConcurrency is the package's BoardConcurrency in the language of msgs.
+func (msgs Messages) BoardConcurrency() string { return msgs.text(textBoardConcurrency) }
+
+// BoardSettings says "Board settings"
+// in the language the app shows under cx.
+func BoardSettings(cx *core.Scope) string { return For(cx).BoardSettings() }
+
+// BoardSettings is the package's BoardSettings in the language of msgs.
+func (msgs Messages) BoardSettings() string { return msgs.text(textBoardSettings) }
+
+// BoardName says "Name"
+// in the language the app shows under cx.
+func BoardName(cx *core.Scope) string { return For(cx).BoardName() }
+
+// BoardName is the package's BoardName in the language of msgs.
+func (msgs Messages) BoardName() string { return msgs.text(textBoardName) }
+
+// BoardProvider says "Provider"
+// in the language the app shows under cx.
+func BoardProvider(cx *core.Scope) string { return For(cx).BoardProvider() }
+
+// BoardProvider is the package's BoardProvider in the language of msgs.
+func (msgs Messages) BoardProvider() string { return msgs.text(textBoardProvider) }
+
+// BoardModel says "Model"
+// in the language the app shows under cx.
+func BoardModel(cx *core.Scope) string { return For(cx).BoardModel() }
+
+// BoardModel is the package's BoardModel in the language of msgs.
+func (msgs Messages) BoardModel() string { return msgs.text(textBoardModel) }
+
+// BoardBaseBranch says "Base branch"
+// in the language the app shows under cx.
+func BoardBaseBranch(cx *core.Scope) string { return For(cx).BoardBaseBranch() }
+
+// BoardBaseBranch is the package's BoardBaseBranch in the language of msgs.
+func (msgs Messages) BoardBaseBranch() string { return msgs.text(textBoardBaseBranch) }
+
+// BoardArchiveOnAccept says "Archive the workspace when a card is accepted"
+// in the language the app shows under cx.
+func BoardArchiveOnAccept(cx *core.Scope) string { return For(cx).BoardArchiveOnAccept() }
+
+// BoardArchiveOnAccept is the package's BoardArchiveOnAccept in the language of msgs.
+func (msgs Messages) BoardArchiveOnAccept() string { return msgs.text(textBoardArchiveOnAccept) }
+
 // SidebarActiveFirst says "Active-first sort"
 // in the language the app shows under cx.
 func SidebarActiveFirst(cx *core.Scope) string { return For(cx).SidebarActiveFirst() }
@@ -17439,6 +18653,176 @@ func WsEnvSyncDisk(cx *core.Scope) string { return For(cx).WsEnvSyncDisk() }
 
 // WsEnvSyncDisk is the package's WsEnvSyncDisk in the language of msgs.
 func (msgs Messages) WsEnvSyncDisk() string { return msgs.text(textWsEnvSyncDisk) }
+
+// SecretsTitle says "Secrets"
+// in the language the app shows under cx.
+func SecretsTitle(cx *core.Scope) string { return For(cx).SecretsTitle() }
+
+// SecretsTitle is the package's SecretsTitle in the language of msgs.
+func (msgs Messages) SecretsTitle() string { return msgs.text(textSecretsTitle) }
+
+// SecretsSubtitle says "Injected into agents, terminals and scripts as environment variables and masked as [REDACTED:NAME] in timelines, notifications and tool results. A saved value can't be read back."
+// in the language the app shows under cx.
+func SecretsSubtitle(cx *core.Scope) string { return For(cx).SecretsSubtitle() }
+
+// SecretsSubtitle is the package's SecretsSubtitle in the language of msgs.
+func (msgs Messages) SecretsSubtitle() string { return msgs.text(textSecretsSubtitle) }
+
+// SecretsModelNote says "Masking happens in Kaji. A model still sees a value its agent prints, because the provider receives the output first."
+// in the language the app shows under cx.
+func SecretsModelNote(cx *core.Scope) string { return For(cx).SecretsModelNote() }
+
+// SecretsModelNote is the package's SecretsModelNote in the language of msgs.
+func (msgs Messages) SecretsModelNote() string { return msgs.text(textSecretsModelNote) }
+
+// SecretsEmpty says "No secrets"
+// in the language the app shows under cx.
+func SecretsEmpty(cx *core.Scope) string { return For(cx).SecretsEmpty() }
+
+// SecretsEmpty is the package's SecretsEmpty in the language of msgs.
+func (msgs Messages) SecretsEmpty() string { return msgs.text(textSecretsEmpty) }
+
+// SecretsAdd says "Add secret"
+// in the language the app shows under cx.
+func SecretsAdd(cx *core.Scope) string { return For(cx).SecretsAdd() }
+
+// SecretsAdd is the package's SecretsAdd in the language of msgs.
+func (msgs Messages) SecretsAdd() string { return msgs.text(textSecretsAdd) }
+
+// SecretsReplace says "Replace"
+// in the language the app shows under cx.
+func SecretsReplace(cx *core.Scope) string { return For(cx).SecretsReplace() }
+
+// SecretsReplace is the package's SecretsReplace in the language of msgs.
+func (msgs Messages) SecretsReplace() string { return msgs.text(textSecretsReplace) }
+
+// SecretsNamePlaceholder says "SECRET_NAME"
+// in the language the app shows under cx.
+func SecretsNamePlaceholder(cx *core.Scope) string { return For(cx).SecretsNamePlaceholder() }
+
+// SecretsNamePlaceholder is the package's SecretsNamePlaceholder in the language of msgs.
+func (msgs Messages) SecretsNamePlaceholder() string { return msgs.text(textSecretsNamePlaceholder) }
+
+// SecretsValuePlaceholder says "Value"
+// in the language the app shows under cx.
+func SecretsValuePlaceholder(cx *core.Scope) string { return For(cx).SecretsValuePlaceholder() }
+
+// SecretsValuePlaceholder is the package's SecretsValuePlaceholder in the language of msgs.
+func (msgs Messages) SecretsValuePlaceholder() string { return msgs.text(textSecretsValuePlaceholder) }
+
+// SecretsShowValue says "Show value while typing"
+// in the language the app shows under cx.
+func SecretsShowValue(cx *core.Scope) string { return For(cx).SecretsShowValue() }
+
+// SecretsShowValue is the package's SecretsShowValue in the language of msgs.
+func (msgs Messages) SecretsShowValue() string { return msgs.text(textSecretsShowValue) }
+
+// SecretsNameHint says "Upper-case letters, digits and underscores"
+// in the language the app shows under cx.
+func SecretsNameHint(cx *core.Scope) string { return For(cx).SecretsNameHint() }
+
+// SecretsNameHint is the package's SecretsNameHint in the language of msgs.
+func (msgs Messages) SecretsNameHint() string { return msgs.text(textSecretsNameHint) }
+
+// SecretsTooShort says "At least {count} characters"
+// in the language the app shows under cx.
+func SecretsTooShort(cx *core.Scope, count string) string { return For(cx).SecretsTooShort(count) }
+
+// SecretsTooShort is the package's SecretsTooShort in the language of msgs.
+func (msgs Messages) SecretsTooShort(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SecretsTooShort(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SecretsTooShort; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			return "At least " + msgs.arg(count) + " characters"
+		case "ja":
+			return count + " 文字以上"
+		case "zh-Hans":
+			return "至少 " + count + " 个字符"
+		}
+	}
+}
+
+// SecretsShortWarning says "Short values are masked wherever they appear, including normal words."
+// in the language the app shows under cx.
+func SecretsShortWarning(cx *core.Scope) string { return For(cx).SecretsShortWarning() }
+
+// SecretsShortWarning is the package's SecretsShortWarning in the language of msgs.
+func (msgs Messages) SecretsShortWarning() string { return msgs.text(textSecretsShortWarning) }
+
+// SecretsSaved says "Saved secret {name}"
+// in the language the app shows under cx.
+func SecretsSaved(cx *core.Scope, name string) string { return For(cx).SecretsSaved(name) }
+
+// SecretsSaved is the package's SecretsSaved in the language of msgs.
+func (msgs Messages) SecretsSaved(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SecretsSaved(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SecretsSaved; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Saved secret " + msgs.arg(name)
+		case "ja":
+			return "シークレット " + name + " を保存しました"
+		case "zh-Hans":
+			return "已保存密钥 " + name
+		}
+	}
+}
+
+// SecretsScopeDaemon says "All workspaces"
+// in the language the app shows under cx.
+func SecretsScopeDaemon(cx *core.Scope) string { return For(cx).SecretsScopeDaemon() }
+
+// SecretsScopeDaemon is the package's SecretsScopeDaemon in the language of msgs.
+func (msgs Messages) SecretsScopeDaemon() string { return msgs.text(textSecretsScopeDaemon) }
+
+// SecretsScopeProject says "Project"
+// in the language the app shows under cx.
+func SecretsScopeProject(cx *core.Scope) string { return For(cx).SecretsScopeProject() }
+
+// SecretsScopeProject is the package's SecretsScopeProject in the language of msgs.
+func (msgs Messages) SecretsScopeProject() string { return msgs.text(textSecretsScopeProject) }
+
+// SecretsScopeWorkspace says "Workspace"
+// in the language the app shows under cx.
+func SecretsScopeWorkspace(cx *core.Scope) string { return For(cx).SecretsScopeWorkspace() }
+
+// SecretsScopeWorkspace is the package's SecretsScopeWorkspace in the language of msgs.
+func (msgs Messages) SecretsScopeWorkspace() string { return msgs.text(textSecretsScopeWorkspace) }
+
+// SecretsRedacted says "Secret {name}, redacted"
+// in the language the app shows under cx.
+func SecretsRedacted(cx *core.Scope, name string) string { return For(cx).SecretsRedacted(name) }
+
+// SecretsRedacted is the package's SecretsRedacted in the language of msgs.
+func (msgs Messages) SecretsRedacted(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SecretsRedacted(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SecretsRedacted; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Secret " + msgs.arg(name) + ", redacted"
+		case "ja":
+			return "シークレット " + name + "（マスク済み）"
+		case "zh-Hans":
+			return "密钥 " + name + "，已遮盖"
+		}
+	}
+}
 
 // TerminalSplit says "Split Terminal"
 // in the language the app shows under cx.
@@ -19317,6 +20701,62 @@ func SideChatAwaitingInput(cx *core.Scope) string { return For(cx).SideChatAwait
 // SideChatAwaitingInput is the package's SideChatAwaitingInput in the language of msgs.
 func (msgs Messages) SideChatAwaitingInput() string { return msgs.text(textSideChatAwaitingInput) }
 
+// AgentSplitOpen says "Open in split"
+// in the language the app shows under cx.
+func AgentSplitOpen(cx *core.Scope) string { return For(cx).AgentSplitOpen() }
+
+// AgentSplitOpen is the package's AgentSplitOpen in the language of msgs.
+func (msgs Messages) AgentSplitOpen() string { return msgs.text(textAgentSplitOpen) }
+
+// AgentSplitToggle says "Toggle agent split"
+// in the language the app shows under cx.
+func AgentSplitToggle(cx *core.Scope) string { return For(cx).AgentSplitToggle() }
+
+// AgentSplitToggle is the package's AgentSplitToggle in the language of msgs.
+func (msgs Messages) AgentSplitToggle() string { return msgs.text(textAgentSplitToggle) }
+
+// AgentSplitSwap says "Swap"
+// in the language the app shows under cx.
+func AgentSplitSwap(cx *core.Scope) string { return For(cx).AgentSplitSwap() }
+
+// AgentSplitSwap is the package's AgentSplitSwap in the language of msgs.
+func (msgs Messages) AgentSplitSwap() string { return msgs.text(textAgentSplitSwap) }
+
+// AgentSplitOpenMain says "Open in main view"
+// in the language the app shows under cx.
+func AgentSplitOpenMain(cx *core.Scope) string { return For(cx).AgentSplitOpenMain() }
+
+// AgentSplitOpenMain is the package's AgentSplitOpenMain in the language of msgs.
+func (msgs Messages) AgentSplitOpenMain() string { return msgs.text(textAgentSplitOpenMain) }
+
+// AgentSplitUngroup says "Ungroup"
+// in the language the app shows under cx.
+func AgentSplitUngroup(cx *core.Scope) string { return For(cx).AgentSplitUngroup() }
+
+// AgentSplitUngroup is the package's AgentSplitUngroup in the language of msgs.
+func (msgs Messages) AgentSplitUngroup() string { return msgs.text(textAgentSplitUngroup) }
+
+// AgentSplitEmpty says "No messages yet."
+// in the language the app shows under cx.
+func AgentSplitEmpty(cx *core.Scope) string { return For(cx).AgentSplitEmpty() }
+
+// AgentSplitEmpty is the package's AgentSplitEmpty in the language of msgs.
+func (msgs Messages) AgentSplitEmpty() string { return msgs.text(textAgentSplitEmpty) }
+
+// AgentSplitPlaceholder says "Message this agent"
+// in the language the app shows under cx.
+func AgentSplitPlaceholder(cx *core.Scope) string { return For(cx).AgentSplitPlaceholder() }
+
+// AgentSplitPlaceholder is the package's AgentSplitPlaceholder in the language of msgs.
+func (msgs Messages) AgentSplitPlaceholder() string { return msgs.text(textAgentSplitPlaceholder) }
+
+// AgentSplitNoOther says "No other agent to open beside this one"
+// in the language the app shows under cx.
+func AgentSplitNoOther(cx *core.Scope) string { return For(cx).AgentSplitNoOther() }
+
+// AgentSplitNoOther is the package's AgentSplitNoOther in the language of msgs.
+func (msgs Messages) AgentSplitNoOther() string { return msgs.text(textAgentSplitNoOther) }
+
 // SetupTitle says "Worktree setup"
 // in the language the app shows under cx.
 func SetupTitle(cx *core.Scope) string { return For(cx).SetupTitle() }
@@ -20178,6 +21618,94 @@ func DiffHideTests(cx *core.Scope) string { return For(cx).DiffHideTests() }
 // DiffHideTests is the package's DiffHideTests in the language of msgs.
 func (msgs Messages) DiffHideTests() string { return msgs.text(textDiffHideTests) }
 
+// DiffFileOrder says "File order"
+// in the language the app shows under cx.
+func DiffFileOrder(cx *core.Scope) string { return For(cx).DiffFileOrder() }
+
+// DiffFileOrder is the package's DiffFileOrder in the language of msgs.
+func (msgs Messages) DiffFileOrder() string { return msgs.text(textDiffFileOrder) }
+
+// DiffOrderTree says "Order: tree"
+// in the language the app shows under cx.
+func DiffOrderTree(cx *core.Scope) string { return For(cx).DiffOrderTree() }
+
+// DiffOrderTree is the package's DiffOrderTree in the language of msgs.
+func (msgs Messages) DiffOrderTree() string { return msgs.text(textDiffOrderTree) }
+
+// DiffOrderImportance says "Order: importance"
+// in the language the app shows under cx.
+func DiffOrderImportance(cx *core.Scope) string { return For(cx).DiffOrderImportance() }
+
+// DiffOrderImportance is the package's DiffOrderImportance in the language of msgs.
+func (msgs Messages) DiffOrderImportance() string { return msgs.text(textDiffOrderImportance) }
+
+// DiffApplyFileOrder says "Apply updated file order"
+// in the language the app shows under cx.
+func DiffApplyFileOrder(cx *core.Scope) string { return For(cx).DiffApplyFileOrder() }
+
+// DiffApplyFileOrder is the package's DiffApplyFileOrder in the language of msgs.
+func (msgs Messages) DiffApplyFileOrder() string { return msgs.text(textDiffApplyFileOrder) }
+
+// DiffGeneratedFiles says "{count, plural, one {# generated file} other {# generated files}}"
+// in the language the app shows under cx.
+func DiffGeneratedFiles(cx *core.Scope, count int) string { return For(cx).DiffGeneratedFiles(count) }
+
+// DiffGeneratedFiles is the package's DiffGeneratedFiles in the language of msgs.
+func (msgs Messages) DiffGeneratedFiles(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DiffGeneratedFiles(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DiffGeneratedFiles; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" generated file")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" generated files")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("生成ファイル ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个生成文件")
+			}
+			return b.String()
+		}
+	}
+}
+
+// DiffGeneratedDeferred says "Large generated change not loaded"
+// in the language the app shows under cx.
+func DiffGeneratedDeferred(cx *core.Scope) string { return For(cx).DiffGeneratedDeferred() }
+
+// DiffGeneratedDeferred is the package's DiffGeneratedDeferred in the language of msgs.
+func (msgs Messages) DiffGeneratedDeferred() string { return msgs.text(textDiffGeneratedDeferred) }
+
+// DiffLoadDiff says "Load diff"
+// in the language the app shows under cx.
+func DiffLoadDiff(cx *core.Scope) string { return For(cx).DiffLoadDiff() }
+
+// DiffLoadDiff is the package's DiffLoadDiff in the language of msgs.
+func (msgs Messages) DiffLoadDiff() string { return msgs.text(textDiffLoadDiff) }
+
 // DiffOnlyTests says "Only test files changed"
 // in the language the app shows under cx.
 func DiffOnlyTests(cx *core.Scope) string { return For(cx).DiffOnlyTests() }
@@ -20671,6 +22199,20 @@ func ComposerForgeEmpty(cx *core.Scope) string { return For(cx).ComposerForgeEmp
 // ComposerForgeEmpty is the package's ComposerForgeEmpty in the language of msgs.
 func (msgs Messages) ComposerForgeEmpty() string { return msgs.text(textComposerForgeEmpty) }
 
+// ComposerBoards says "Run a board card in this chat"
+// in the language the app shows under cx.
+func ComposerBoards(cx *core.Scope) string { return For(cx).ComposerBoards() }
+
+// ComposerBoards is the package's ComposerBoards in the language of msgs.
+func (msgs Messages) ComposerBoards() string { return msgs.text(textComposerBoards) }
+
+// ComposerBoardsEmpty says "No cards in To do"
+// in the language the app shows under cx.
+func ComposerBoardsEmpty(cx *core.Scope) string { return For(cx).ComposerBoardsEmpty() }
+
+// ComposerBoardsEmpty is the package's ComposerBoardsEmpty in the language of msgs.
+func (msgs Messages) ComposerBoardsEmpty() string { return msgs.text(textComposerBoardsEmpty) }
+
 // ComposerForgeLoading says "Loading issues and pull requests…"
 // in the language the app shows under cx.
 func ComposerForgeLoading(cx *core.Scope) string { return For(cx).ComposerForgeLoading() }
@@ -20873,6 +22415,231 @@ func AutoReviewSaveError(cx *core.Scope) string { return For(cx).AutoReviewSaveE
 
 // AutoReviewSaveError is the package's AutoReviewSaveError in the language of msgs.
 func (msgs Messages) AutoReviewSaveError() string { return msgs.text(textAutoReviewSaveError) }
+
+// SettingsLimitsTitle says "Limits"
+// in the language the app shows under cx.
+func SettingsLimitsTitle(cx *core.Scope) string { return For(cx).SettingsLimitsTitle() }
+
+// SettingsLimitsTitle is the package's SettingsLimitsTitle in the language of msgs.
+func (msgs Messages) SettingsLimitsTitle() string { return msgs.text(textSettingsLimitsTitle) }
+
+// SettingsLimitsFooter says "Time spent waiting for your answer or with the computer asleep does not count. Cost limits apply only to providers that report cost; Claude reports a turn's cost when the turn ends, so its turn cost limit warns rather than stops. Other providers are limited by time, turns and tokens. Override them for one agent with kaji agent limits."
+// in the language the app shows under cx.
+func SettingsLimitsFooter(cx *core.Scope) string { return For(cx).SettingsLimitsFooter() }
+
+// SettingsLimitsFooter is the package's SettingsLimitsFooter in the language of msgs.
+func (msgs Messages) SettingsLimitsFooter() string { return msgs.text(textSettingsLimitsFooter) }
+
+// SettingsLimitsTurnTime says "Turn time limit"
+// in the language the app shows under cx.
+func SettingsLimitsTurnTime(cx *core.Scope) string { return For(cx).SettingsLimitsTurnTime() }
+
+// SettingsLimitsTurnTime is the package's SettingsLimitsTurnTime in the language of msgs.
+func (msgs Messages) SettingsLimitsTurnTime() string { return msgs.text(textSettingsLimitsTurnTime) }
+
+// SettingsLimitsTurnTimeDetail says "Stops a turn that runs longer"
+// in the language the app shows under cx.
+func SettingsLimitsTurnTimeDetail(cx *core.Scope) string {
+	return For(cx).SettingsLimitsTurnTimeDetail()
+}
+
+// SettingsLimitsTurnTimeDetail is the package's SettingsLimitsTurnTimeDetail in the language of msgs.
+func (msgs Messages) SettingsLimitsTurnTimeDetail() string {
+	return msgs.text(textSettingsLimitsTurnTimeDetail)
+}
+
+// SettingsLimitsTurnCost says "Turn cost limit"
+// in the language the app shows under cx.
+func SettingsLimitsTurnCost(cx *core.Scope) string { return For(cx).SettingsLimitsTurnCost() }
+
+// SettingsLimitsTurnCost is the package's SettingsLimitsTurnCost in the language of msgs.
+func (msgs Messages) SettingsLimitsTurnCost() string { return msgs.text(textSettingsLimitsTurnCost) }
+
+// SettingsLimitsCostDetail says "Stops a turn that costs more"
+// in the language the app shows under cx.
+func SettingsLimitsCostDetail(cx *core.Scope) string { return For(cx).SettingsLimitsCostDetail() }
+
+// SettingsLimitsCostDetail is the package's SettingsLimitsCostDetail in the language of msgs.
+func (msgs Messages) SettingsLimitsCostDetail() string {
+	return msgs.text(textSettingsLimitsCostDetail)
+}
+
+// SettingsLimitsAgentCost says "Cost cap per agent"
+// in the language the app shows under cx.
+func SettingsLimitsAgentCost(cx *core.Scope) string { return For(cx).SettingsLimitsAgentCost() }
+
+// SettingsLimitsAgentCost is the package's SettingsLimitsAgentCost in the language of msgs.
+func (msgs Messages) SettingsLimitsAgentCost() string { return msgs.text(textSettingsLimitsAgentCost) }
+
+// SettingsLimitsAgentCostDetail says "Holds an agent's next turn until you raise its cap"
+// in the language the app shows under cx.
+func SettingsLimitsAgentCostDetail(cx *core.Scope) string {
+	return For(cx).SettingsLimitsAgentCostDetail()
+}
+
+// SettingsLimitsAgentCostDetail is the package's SettingsLimitsAgentCostDetail in the language of msgs.
+func (msgs Messages) SettingsLimitsAgentCostDetail() string {
+	return msgs.text(textSettingsLimitsAgentCostDetail)
+}
+
+// SettingsLimitsChildTurns says "Subagent turn budget"
+// in the language the app shows under cx.
+func SettingsLimitsChildTurns(cx *core.Scope) string { return For(cx).SettingsLimitsChildTurns() }
+
+// SettingsLimitsChildTurns is the package's SettingsLimitsChildTurns in the language of msgs.
+func (msgs Messages) SettingsLimitsChildTurns() string {
+	return msgs.text(textSettingsLimitsChildTurns)
+}
+
+// SettingsLimitsChildDetail says "For agents another agent creates without a budget; they are warned at 80%"
+// in the language the app shows under cx.
+func SettingsLimitsChildDetail(cx *core.Scope) string { return For(cx).SettingsLimitsChildDetail() }
+
+// SettingsLimitsChildDetail is the package's SettingsLimitsChildDetail in the language of msgs.
+func (msgs Messages) SettingsLimitsChildDetail() string {
+	return msgs.text(textSettingsLimitsChildDetail)
+}
+
+// SettingsLimitsChildTokens says "Subagent token budget"
+// in the language the app shows under cx.
+func SettingsLimitsChildTokens(cx *core.Scope) string { return For(cx).SettingsLimitsChildTokens() }
+
+// SettingsLimitsChildTokens is the package's SettingsLimitsChildTokens in the language of msgs.
+func (msgs Messages) SettingsLimitsChildTokens() string {
+	return msgs.text(textSettingsLimitsChildTokens)
+}
+
+// SettingsLimitsChildCost says "Subagent cost budget"
+// in the language the app shows under cx.
+func SettingsLimitsChildCost(cx *core.Scope) string { return For(cx).SettingsLimitsChildCost() }
+
+// SettingsLimitsChildCost is the package's SettingsLimitsChildCost in the language of msgs.
+func (msgs Messages) SettingsLimitsChildCost() string { return msgs.text(textSettingsLimitsChildCost) }
+
+// SettingsLimitsOff says "Off"
+// in the language the app shows under cx.
+func SettingsLimitsOff(cx *core.Scope) string { return For(cx).SettingsLimitsOff() }
+
+// SettingsLimitsOff is the package's SettingsLimitsOff in the language of msgs.
+func (msgs Messages) SettingsLimitsOff() string { return msgs.text(textSettingsLimitsOff) }
+
+// SettingsLimitsMinutes says "{minutes, plural, one {# minute} other {# minutes}}"
+// in the language the app shows under cx.
+func SettingsLimitsMinutes(cx *core.Scope, minutes int) string {
+	return For(cx).SettingsLimitsMinutes(minutes)
+}
+
+// SettingsLimitsMinutes is the package's SettingsLimitsMinutes in the language of msgs.
+func (msgs Messages) SettingsLimitsMinutes(minutes int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsLimitsMinutes(minutes))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SettingsLimitsMinutes; f != nil {
+			return f(minutes)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(minutes)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(minutes))))
+				b.WriteString(" minute")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(minutes))))
+				b.WriteString(" minutes")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(minutes)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(minutes)))
+				b.WriteString(" 分")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(minutes)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(minutes)))
+				b.WriteString(" 分钟")
+			}
+			return b.String()
+		}
+	}
+}
+
+// SettingsLimitsTurns says "{count, plural, one {# turn} other {# turns}}"
+// in the language the app shows under cx.
+func SettingsLimitsTurns(cx *core.Scope, count int) string { return For(cx).SettingsLimitsTurns(count) }
+
+// SettingsLimitsTurns is the package's SettingsLimitsTurns in the language of msgs.
+func (msgs Messages) SettingsLimitsTurns(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsLimitsTurns(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SettingsLimitsTurns; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" turn")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" turns")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" ターン")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 轮")
+			}
+			return b.String()
+		}
+	}
+}
+
+// SettingsLimitsTokens says "{tokens} tokens"
+// in the language the app shows under cx.
+func SettingsLimitsTokens(cx *core.Scope, tokens string) string {
+	return For(cx).SettingsLimitsTokens(tokens)
+}
+
+// SettingsLimitsTokens is the package's SettingsLimitsTokens in the language of msgs.
+func (msgs Messages) SettingsLimitsTokens(tokens string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsLimitsTokens(tokens))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SettingsLimitsTokens; f != nil {
+			return f(tokens)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(tokens) + " tokens"
+		case "ja":
+			return tokens + " トークン"
+		case "zh-Hans":
+			return tokens + " tokens"
+		}
+	}
+}
 
 // FileChangedOnDisk says "Changed on disk"
 // in the language the app shows under cx.

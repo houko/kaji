@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -263,7 +262,7 @@ func groupPinned(windows []state.PinnedUsageWindow) []pinnedGroup {
 	return groups
 }
 
-// SidebarSummary shows each pinned window with data under the sidebar's Usage item, one line per provider marked by its initial: short label, mini meter and percent. Nothing while no pinned window has data. Pressing it opens Usage.
+// SidebarSummary shows each pinned window with data under the sidebar's Usage item, one line per provider marked by its brand mark: short label, mini meter and percent. Nothing while no pinned window has data. Pressing it opens Usage.
 func SidebarSummary(cx *core.Scope, app *state.AppState, open func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	now := minuteClock(cx)
@@ -292,7 +291,7 @@ func SidebarSummary(cx *core.Scope, app *state.AppState, open func()) core.Node 
 							return core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 								Children: []core.Node{
-									providerBadge(cx, func() string { return g().provider }, func() string { return g().label }),
+									providerBadge(app, func() string { return g().provider }, func() string { return g().label }),
 									core.Each(func() []state.PinnedUsageWindow { return g().windows }, func(w state.PinnedUsageWindow) string { return w.Key },
 										func(cx *core.Scope, w func() state.PinnedUsageWindow, _ func() int) core.Node {
 											return pinnedWindowChip(cx, colors, now, w)
@@ -307,21 +306,10 @@ func SidebarSummary(cx *core.Scope, app *state.AppState, open func()) core.Node 
 }
 
 // providerBadge is a provider's initial on its identity tint, marking its group in the sidebar summary.
-func providerBadge(cx *core.Scope, provider, label func() string) core.Node {
-	initial := func() string {
-		for _, r := range label() {
-			return strings.ToUpper(string(r))
-		}
-		return "?"
-	}
+func providerBadge(app *state.AppState, provider, label func() string) core.Node {
 	return core.View{
-		Style: core.Style{Width: core.Pt(15), Height: core.Pt(15), CornerRadius: 4, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-		StyleFunc: func() core.Style {
-			return core.Style{Background: theme.IdentityTint(provider(), cx.Dark())}
-		},
-		Children: []core.Node{
-			ui.Textf(initial, 9.5, ui.Semibold, func() core.Color { return theme.IdentityForeground(provider(), cx.Dark()) }),
-		},
+		LabelFunc: label,
+		Children:  []core.Node{theme.ProviderMark{Provider: provider(), Extends: app.ProviderExtends(provider()), Size: 14}},
 	}
 }
 

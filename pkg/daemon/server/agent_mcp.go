@@ -141,7 +141,7 @@ func (o daemonOps) CreateTerminal(req protocol.CreateTerminalRequest) (protocol.
 		}
 	}
 	var profile *protocol.TerminalProfile
-	if env := o.d.mergedWorkspaceEnv(req.WorkspaceID, req.Cwd); len(env) > 0 {
+	if env := o.d.withWorkspaceSecrets(req.WorkspaceID, o.d.mergedWorkspaceEnv(req.WorkspaceID, req.Cwd)); len(env) > 0 {
 		profile = &protocol.TerminalProfile{Env: env}
 	}
 	return o.d.terminals.Create(req, profile)
@@ -150,7 +150,8 @@ func (o daemonOps) CreateTerminal(req protocol.CreateTerminalRequest) (protocol.
 func (o daemonOps) KillTerminal(terminalID string) error { return o.d.terminals.Kill(terminalID) }
 
 func (o daemonOps) CaptureTerminal(terminalID string) (string, error) {
-	return o.d.terminals.Capture(terminalID)
+	out, err := o.d.terminals.Capture(terminalID)
+	return o.d.secretRedactor(o.d.terminalWorkspaceID(terminalID)).Redact(out), err
 }
 
 func (o daemonOps) WriteTerminal(terminalID string, data []byte) error {
@@ -162,7 +163,7 @@ func (o daemonOps) ListScripts(workspaceID, cwd string) []protocol.ScriptStatus 
 }
 
 func (o daemonOps) StartScript(workspaceID, cwd, scriptID string) (protocol.ScriptStatus, error) {
-	return o.d.scripts.StartWithEnv(workspaceID, cwd, scriptID, o.d.mergedWorkspaceEnv(workspaceID, cwd))
+	return o.d.scripts.StartWithEnv(workspaceID, cwd, scriptID, o.d.withWorkspaceSecrets(workspaceID, o.d.mergedWorkspaceEnv(workspaceID, cwd)))
 }
 
 func (o daemonOps) StopScript(workspaceID, scriptID string) error {

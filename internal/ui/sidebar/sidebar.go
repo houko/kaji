@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -62,7 +63,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			}
 		},
 		Children: []core.Node{
-			// Top header: Kaji wordmark + Command Center + New Workspace
+			// Top header: Kaji mark and name + Command Center + New Workspace
 			core.View{
 				Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 				Style: core.Style{
@@ -76,22 +77,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 						Children: []core.Node{
-							core.View{
-								Style: core.Style{
-									Width:          core.Pt(22),
-									Height:         core.Pt(22),
-									CornerRadius:   6,
-									AlignItems:     core.AlignCenter,
-									JustifyContent: core.JustifyCenter,
-									Background:     theme.IdentityFill("indigo"),
-								},
-								Children: []core.Node{
-									core.Text{
-										Content: "K",
-										Style:   core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, Color: core.RGB(0xffffff)},
-									},
-								},
-							},
+							theme.KajiMark{Size: 22, TestID: "sidebar-brand-mark"},
 							ui.Textf(func() string { return locales.AppName(cx) }, 14, ui.Semibold, colors.Text),
 						},
 					},
@@ -549,9 +535,37 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 			trigger = treeRow(cx, app, item, nest, row)
 		}
 	}
+	// Dragged onto the chat's right edge, the row opens the workspace's most recent agent in the split; its menu's Open in split does the same.
+	trigger = dragdrop.Source{
+		View: core.View{
+			LabelFunc: func() string { return item().Title },
+			Style:     core.Style{MinWidth: core.Pt(0)},
+			Children:  []core.Node{trigger},
+		},
+		Data: func() any {
+			if app.CompactLayout.GetUntracked() {
+				return nil
+			}
+			return state.AgentSplitDrag{WorkspaceID: item().ID}
+		},
+		Preview: func(any) core.Node { return splitDragPreview(cx, item().Title) },
+	}
 	return ui.ContextMenu{
 		Trigger: trigger,
 		Children: []core.Node{
+			core.Show{
+				When: func() bool {
+					return app.ActiveNav.Get() == state.NavWorkspace && app.CanOpenWorkspaceInSplit(item().ID)
+				},
+				Then: func(cx *core.Scope) core.Node {
+					return ui.MenuItem{
+						TestID:   "ws-menu-split-" + item().ID,
+						TextFunc: func() string { return locales.AgentSplitOpen(cx) },
+						Icon:     lucide.Columns2,
+						OnSelect: func() { app.OpenWorkspaceInSplit(item().ID) },
+					}
+				},
+			},
 			core.Show{
 				When: func() bool {
 					b := bucket()
@@ -1039,6 +1053,19 @@ func selectionBar(cx *core.Scope, app *state.AppState, order func() []string) co
 				LabelFunc: func() string { return locales.ActionCancel(cx) },
 				OnPress:   sh.ClearSelection,
 			},
+		},
+	}
+}
+
+// splitDragPreview follows the pointer while a sidebar row is dragged towards the agent split.
+func splitDragPreview(cx *core.Scope, title string) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(5, 10), CornerRadius: 8, BorderWidth: 1},
+		StyleFunc: func() core.Style { return core.Style{Background: colors.Raised(), BorderColor: colors.Border()} },
+		Children: []core.Node{
+			ui.Icon(lucide.Columns2, 13, colors.Muted),
+			core.Text{Content: title, MaxLines: 1, Style: core.Style{FontSize: 12.5, MaxWidth: core.Pt(220)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 		},
 	}
 }

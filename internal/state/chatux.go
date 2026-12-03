@@ -68,9 +68,11 @@ type ChatUXState struct {
 	// removedAgentRefs are agents the user detached; their @agent mention does not attach them again while it stays in the draft.
 	removedAgentRefs map[string]bool
 
-	store          *core.Persisted[map[string]ComposerDraftEntry]
-	drafts         map[string]ComposerDraftEntry
-	activeKey      string
+	store     *core.Persisted[map[string]ComposerDraftEntry]
+	drafts    map[string]ComposerDraftEntry
+	activeKey string
+	// splitKey is the key of the split pane's composer, "" while the split shows no agent.
+	splitKey       string
 	persistPending bool
 }
 
@@ -110,7 +112,37 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 		}
 		u.put(key, ComposerDraftEntry{Text: text, Attachments: atts})
 	})
+	// The split pane's composer keeps the draft of the agent it shows in the same store, so an agent's draft follows it between the main view and the split.
+	cx.Effect(func() {
+		key := ""
+		if s.SplitPane.Get() == PaneAgentChat && s.SplitAgentID.Get() != "" {
+			key = AgentDraftKey(s.SplitAgentID.Get())
+		}
+		text := s.SplitDraft.Get()
+		atts := s.SplitAttachments.Get()
+		if key != u.splitKey {
+			u.splitKey = key
+			e := u.drafts[key]
+			s.SplitDraft.Set(e.Text)
+			s.SplitAttachments.Set(append([]protocol.AgentAttachment(nil), e.Attachments...))
+			return
+		}
+		if key != "" {
+			u.put(key, ComposerDraftEntry{Text: text, Attachments: atts})
+		}
+	})
 	return u
+}
+
+// live returns the signals a composer on screen edits key's draft in: the main composer's, the split composer's, or nil for a stored draft.
+func (u *ChatUXState) live(key string) (*core.Signal[string], *core.Signal[[]protocol.AgentAttachment]) {
+	switch {
+	case key == u.activeKey:
+		return u.app.ComposerDraft, u.app.PendingAttachments
+	case key != "" && key == u.splitKey:
+		return u.app.SplitDraft, u.app.SplitAttachments
+	}
+	return nil, nil
 }
 
 // prefs reads the create-agent preferences without tracking them. core.Persisted has no GetUntracked (https://github.com/nsgo-dev/nsgo/issues/2979).
@@ -155,10 +187,10 @@ func (u *ChatUXState) schedulePersist() {
 	})
 }
 
-// Draft returns the stored draft of a composer key, the live one for the composer on screen.
+// Draft returns the stored draft of a composer key, the live one for a composer on screen.
 func (u *ChatUXState) Draft(key string) ComposerDraftEntry {
-	if key == u.activeKey {
-		return ComposerDraftEntry{Text: u.app.ComposerDraft.GetUntracked(), Attachments: u.app.PendingAttachments.GetUntracked()}
+	if text, atts := u.live(key); text != nil {
+		return ComposerDraftEntry{Text: text.GetUntracked(), Attachments: atts.GetUntracked()}
 	}
 	return u.drafts[key]
 }
@@ -193,9 +225,9 @@ func (u *ChatUXState) RestoreDraft(key, text string, atts []protocol.AgentAttach
 			next.Attachments = append(next.Attachments, a)
 		}
 	}
-	if key == u.activeKey {
-		u.app.ComposerDraft.Set(next.Text)
-		u.app.PendingAttachments.Set(next.Attachments)
+	if text, atts := u.live(key); text != nil {
+		text.Set(next.Text)
+		atts.Set(next.Attachments)
 		return
 	}
 	u.put(key, next)
@@ -203,8 +235,8 @@ func (u *ChatUXState) RestoreDraft(key, text string, atts []protocol.AgentAttach
 
 // appendAttachment adds an attachment to a composer's draft.
 func (u *ChatUXState) appendAttachment(key string, att protocol.AgentAttachment) {
-	if key == u.activeKey {
-		u.app.PendingAttachments.Set(append(append([]protocol.AgentAttachment(nil), u.app.PendingAttachments.GetUntracked()...), att))
+	if _, atts := u.live(key); atts != nil {
+		atts.Set(append(append([]protocol.AgentAttachment(nil), atts.GetUntracked()...), att))
 		return
 	}
 	e := u.drafts[key]
@@ -350,24 +382,29 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.AgentAttac
 			s.steerPrompt(agentID, text, fail)
 			return
 		}
-		sendReq := protocol.SendAgentMessageRequest{
-			AgentID:         agentID,
-			Text:            text,
-			Attachments:     attachments,
-			ClientMessageID: newClientMessageID(),
-		}
-		var ag protocol.AgentSnapshot
-		err := s.callAcrossReconnect(30*time.Second, func(ctx context.Context, cl *client.Client) error {
-			var err error
-			ag, err = cl.SendMessage(ctx, sendReq)
-			return err
-		})
-		if err != nil {
-			fail(err)
-			return
-		}
-		s.Scope.Post(func() { s.upsertAgent(ag) })
+		s.sendAgentMessage(agentID, text, attachments, fail)
 	}()
+}
+
+// sendAgentMessage sends text with attachments to agentID, which queues it while it runs; fail gets the error of a send that did not arrive. It runs off the UI thread.
+func (s *AppState) sendAgentMessage(agentID, text string, attachments []protocol.AgentAttachment, fail func(error)) {
+	sendReq := protocol.SendAgentMessageRequest{
+		AgentID:         agentID,
+		Text:            text,
+		Attachments:     attachments,
+		ClientMessageID: newClientMessageID(),
+	}
+	var ag protocol.AgentSnapshot
+	err := s.callAcrossReconnect(30*time.Second, func(ctx context.Context, cl *client.Client) error {
+		var err error
+		ag, err = cl.SendMessage(ctx, sendReq)
+		return err
+	})
+	if err != nil {
+		fail(err)
+		return
+	}
+	s.Scope.Post(func() { s.upsertAgent(ag) })
 }
 
 // ArchiveAgent archives an agent (Paseo /exit) and moves the selection to another agent of its workspace, else to a new-agent draft.
@@ -509,9 +546,15 @@ func pastedFileName(f core.PastedFile) string {
 
 // AttachBytes uploads data into the workspace and queues it as a prompt attachment of the composer on screen.
 func (s *AppState) AttachBytes(name, mimeType string, data []byte) {
+	if ws := s.SelectedWorkspace(); ws != nil {
+		s.attachBytesTo(s.Chat.ActiveDraftKey(), ws.Cwd, name, mimeType, data)
+	}
+}
+
+// attachBytesTo uploads data into directory cwd and queues it as a prompt attachment of composer key.
+func (s *AppState) attachBytesTo(key, cwd, name, mimeType string, data []byte) {
 	cl := s.Client()
-	ws := s.SelectedWorkspace()
-	if cl == nil || ws == nil || name == "" {
+	if cl == nil || cwd == "" || name == "" {
 		return
 	}
 	if len(data) > FileUploadMaxBytes {
@@ -524,12 +567,11 @@ func (s *AppState) AttachBytes(name, mimeType string, data []byte) {
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
 	}
-	key := s.Chat.ActiveDraftKey()
 	go func() {
 		relUpload := protocol.AttachmentUploadPath(name)
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if err := cl.UploadFile(ctx, ws.Cwd, relUpload, mimeType, data); err != nil {
+		if err := cl.UploadFile(ctx, cwd, relUpload, mimeType, data); err != nil {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
 			return
 		}

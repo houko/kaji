@@ -60,6 +60,16 @@ func (d *Daemon) handleMetadataSessionRPC(ctx context.Context, client *wsClient,
 		}
 		d.sendSessionReply(client, protocol.MsgMetadataPullRequestResp, sm.RequestID, protocol.MetadataPullRequestResponse{Title: pr.Title, Body: pr.Body}, nil)
 		return true
+
+	case protocol.MsgCheckoutDiffRankReq:
+		var req protocol.CheckoutDiffRankRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgCheckoutDiffRankResp, sm.RequestID, nil, err)
+			return true
+		}
+		paths, source := d.metadataService().RankDiffFiles(ctx, req.Cwd, req.Files)
+		d.sendSessionReply(client, protocol.MsgCheckoutDiffRankResp, sm.RequestID, protocol.CheckoutDiffRankResponse{Scope: req.Scope, Paths: paths, Source: source}, nil)
+		return true
 	}
 	return d.handleTitleRPC(ctx, client, sm)
 }

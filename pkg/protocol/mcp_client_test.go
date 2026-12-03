@@ -76,10 +76,10 @@ func TestPrincipalExpired(t *testing.T) {
 func TestBuildMCPClientCommands(t *testing.T) {
 	const url, token = "https://kaji.example.com/mcp/agents", "kji_mcp_abc-123_x"
 	cmds := BuildMCPClientCommands(url, token)
-	if cmds.Claude != "claude mcp add --transport http kaji 'https://kaji.example.com/mcp/agents' --header 'Authorization: Bearer kji_mcp_abc-123_x'" {
+	if cmds.Claude != "claude mcp add --transport http kaji https://kaji.example.com/mcp/agents --header 'Authorization: Bearer kji_mcp_abc-123_x'" {
 		t.Fatalf("claude: %s", cmds.Claude)
 	}
-	if cmds.Codex != "export KAJI_MCP_TOKEN='kji_mcp_abc-123_x' && codex mcp add kaji --url 'https://kaji.example.com/mcp/agents' --bearer-token-env-var KAJI_MCP_TOKEN" {
+	if cmds.Codex != "export KAJI_MCP_TOKEN=kji_mcp_abc-123_x && codex mcp add kaji --url https://kaji.example.com/mcp/agents --bearer-token-env-var KAJI_MCP_TOKEN" {
 		t.Fatalf("codex: %s", cmds.Codex)
 	}
 	var generic struct {
@@ -96,7 +96,8 @@ func TestBuildMCPClientCommands(t *testing.T) {
 	if entry.Type != "http" || entry.URL != url || entry.Headers["Authorization"] != "Bearer "+token {
 		t.Fatalf("generic: %s", cmds.Generic)
 	}
-	if got := shellQuote("it's"); !strings.Contains(got, `'\''`) {
-		t.Fatalf("single quotes must be escaped: %s", got)
+	quoted := BuildMCPClientCommands("http://127.0.0.1:7000/mcp/agents?name=it's", token)
+	if !strings.Contains(quoted.Claude, `"http://127.0.0.1:7000/mcp/agents?name=it's"`) {
+		t.Fatalf("single quotes must be escaped: %s", quoted.Claude)
 	}
 }

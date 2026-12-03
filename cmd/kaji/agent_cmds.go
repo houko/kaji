@@ -25,7 +25,7 @@ import (
 // cliTimeout bounds short request/response commands.
 const cliTimeout = 15 * time.Second
 
-// parseDurationFlag accepts Go durations (30s, 5m, 1h) or a bare number of seconds.
+// parseDurationFlag accepts durations with day and week units (30s, 5m, 1h, 1d12h; see protocol.ParseDuration) or a bare number of seconds.
 func parseDurationFlag(name, raw string) (time.Duration, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -37,9 +37,9 @@ func parseDurationFlag(name, raw string) (time.Duration, error) {
 		}
 		return time.Duration(n * float64(time.Second)), nil
 	}
-	d, err := time.ParseDuration(raw)
+	d, err := protocol.ParseDuration(raw)
 	if err != nil {
-		return 0, fmt.Errorf("invalid %s %q: %w", name, raw, err)
+		return 0, fmt.Errorf("%s: %w", name, err)
 	}
 	if d <= 0 {
 		return 0, fmt.Errorf("%s must be positive", name)
@@ -1497,7 +1497,7 @@ func newAgentCmd() *cobra.Command {
 	cmd.AddCommand(
 		newListAgentsCmd("ls"), newRunCmd(), newImportCmd(), newAttachCmd(), newLogsCmd(),
 		newStopCmd(), newDeleteAgentCmd(), newSendCmd(), newInspectCmd(), newWaitCmd(),
-		newModeCmd(), newArchiveAgentCmd(), newReloadCmd(), newResumeCmd(), newDetachCmd(), newUpdateAgentCmd(),
+		newModeCmd(), newArchiveAgentCmd(), newReloadCmd(), newResumeCmd(), newLimitsCmd(), newDetachCmd(), newUpdateAgentCmd(),
 	)
 	cmd.AddCommand(newAgentBackgroundCmd(), newAgentSubagentsCmd(), newAgentGoalCmd(), newAgentTitleCmd())
 	cmd.AddCommand(newAgentMoveCmd(protocol.AgentMoveModeMove), newAgentMoveCmd(protocol.AgentMoveModeCopy))

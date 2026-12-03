@@ -9,7 +9,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// DiskUsage reports the free (available to this user) and total bytes of the volume holding path.
+// DiskUsage reports the free (available to this user, so disk quotas count) and total bytes of the volume holding path. gopsutil's disk.Usage reports the volume's total free bytes on Windows, which ignores quotas.
 func DiskUsage(path string) (free, total uint64, err error) {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {

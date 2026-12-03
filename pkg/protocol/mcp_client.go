@@ -4,8 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
+
+	"mvdan.cc/sh/v3/syntax"
 )
 
 // Outside agents (Claude Code, Codex CLI or any MCP client) reach the daemon's /mcp/agents endpoint with a bearer credential bound to an access principal, ported from T3 Code's docs/user/outside-agents.md. The principal's permissions decide which MCP tools it sees and calls, and its agent mode ceiling caps the modes of agents it starts.
@@ -159,14 +160,14 @@ func BuildMCPClientCommands(url, token string) MCPClientCommands {
 			},
 		},
 	}, "", "  ")
-	return MCPClientCommands{
-		Claude:  fmt.Sprintf("claude mcp add --transport http %s %s --header %s", MCPServerName, shellQuote(url), shellQuote("Authorization: Bearer "+token)),
-		Codex:   fmt.Sprintf("export %s=%s && codex mcp add %s --url %s --bearer-token-env-var %s", MCPTokenEnvVar, shellQuote(token), MCPServerName, shellQuote(url), MCPTokenEnvVar),
-		Generic: string(generic),
+	cmds := MCPClientCommands{Generic: string(generic)}
+	qURL, errURL := syntax.Quote(url, syntax.LangPOSIX)
+	qHeader, errHeader := syntax.Quote("Authorization: Bearer "+token, syntax.LangPOSIX)
+	qToken, errToken := syntax.Quote(token, syntax.LangPOSIX)
+	// A value no POSIX shell word can carry (control characters) gets no shell line; the generic JSON entry still works.
+	if errURL == nil && errHeader == nil && errToken == nil {
+		cmds.Claude = fmt.Sprintf("claude mcp add --transport http %s %s --header %s", MCPServerName, qURL, qHeader)
+		cmds.Codex = fmt.Sprintf("export %s=%s && codex mcp add %s --url %s --bearer-token-env-var %s", MCPTokenEnvVar, qToken, MCPServerName, qURL, MCPTokenEnvVar)
 	}
-}
-
-// shellQuote wraps s in single quotes for POSIX shells.
-func shellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	return cmds
 }
