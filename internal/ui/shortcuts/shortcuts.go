@@ -130,6 +130,10 @@ func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 				continue
 			}
 			if combo == "escape" {
+				if id == "agent.interrupt" && backOnlyNavigates(cx, app) {
+					// On phones, tablets and compact windows back is the navigation gesture, Android's back button and the browser's back, which only go back and never stop the agent; the composer's Stop does.
+					continue
+				}
 				// A plain Escape goes through the back chain, so open menus, popovers and dialogs close first; it takes the press only when the action applied, leaving back to the navigation stacks otherwise.
 				cx.OnBackPress(func() bool { return run(id) })
 				continue
@@ -143,6 +147,15 @@ func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 		}
 		return core.Group{}
 	})
+}
+
+// backOnlyNavigates reports whether back only navigates where cx shows: on a phone or tablet, or in a compact window (tracked).
+func backOnlyNavigates(cx *core.Scope, app *state.AppState) bool {
+	switch cx.Env().Idiom() {
+	case core.IdiomPhone, core.IdiomTablet:
+		return true
+	}
+	return app.CompactLayout.Get()
 }
 
 // ComposerBindings binds the composer actions' current keys for as long as cx lives, which the composer keeps while it has the keyboard focus. They fire even though the composer's editor has the focus, ahead of its own keys. run performs an action by id.
