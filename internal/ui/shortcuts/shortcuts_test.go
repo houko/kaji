@@ -53,6 +53,7 @@ func TestBackFollowsTheCompactLayout(t *testing.T) {
 	}
 	// Widening the window binds the interrupt again at once.
 	ui.Post(func() { app.CompactLayout.Set(false) })
+	ui.Settle()
 	ui.Back()
 	if !slices.Equal(*ran, []string{"agent.interrupt"}) {
 		t.Fatalf("widened back ran %v, want the interrupt", *ran)
