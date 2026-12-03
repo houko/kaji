@@ -776,6 +776,10 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveAgent, sink *ma
 		if done {
 			return resp, nil
 		}
+		if err := ctx.Err(); err != nil {
+			// The turn ended while the reviewer ran; nobody is left to answer a card.
+			return protocol.PermissionResponseRequest{AgentID: req.AgentID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, err
+		}
 		req.AutoReview = review
 	} else if alwaysAllowed {
 		return protocol.PermissionResponseRequest{AgentID: req.AgentID, PermissionID: req.ID, Decision: protocol.PermissionAllowAlways}, nil

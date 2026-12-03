@@ -64,7 +64,7 @@ func (m *Manager) autoReviewPermission(ctx context.Context, la *liveAgent, sink 
 		r.Message = "Kaji auto review blocked this action: " + d.Review.Reason + " Try a safer approach, or ask the user if the action is really needed."
 		return r, nil, true
 	}
-	if d.Review.Source == protocol.AutoReviewSourceUnavailable {
+	if d.Review.Source == protocol.AutoReviewSourceUnavailable && ctx.Err() == nil {
 		m.noteAutoReviewUnavailable(la, sink)
 	}
 	return protocol.PermissionResponseRequest{}, &d.Review, false
