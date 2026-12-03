@@ -9,7 +9,6 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
-	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -175,8 +174,13 @@ func snoozeSubmenu(cx *core.Scope, app *state.AppState, item func() protocol.Wor
 	}
 }
 
-// inboxRow lays the inbox's row actions over a workspace row: Snooze and Done appear while the pointer is on the row, the row is open, or the snooze menu is open. Resting on Done freezes the inbox layout, so rows do not move under the pointer (Cindy taskInboxPlacement freezeInboxLayout).
-func inboxRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, section func() string, row core.Node, isSelected func() bool) core.Node {
+// inboxActionable reports whether rows of an inbox section offer Snooze and Done; Done rows are archived and offer neither.
+func inboxActionable(section string) bool {
+	return section == state.InboxNeedsYou || section == state.InboxWorking || section == state.InboxSnoozed
+}
+
+// inboxRow frames a workspace row with the inbox's actions at its end: Snooze and Done (Wake now lives in the Snooze menu of a snoozed row) while the pointer is on the row, the row is open or its snooze menu is open, the status dot otherwise. The frame takes over the row's look, so the actions sit on the row's highlight, and their place stays reserved so the row's text never reflows under the pointer. Resting on Done freezes the inbox layout, so rows do not move under the pointer (Cindy taskInboxPlacement freezeInboxLayout).
+func inboxRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, section func() string, row base.Button, dot core.Node, isSelected func() bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	hovered := core.NewSignal(cx, false)
@@ -190,63 +194,60 @@ func inboxRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	}
 	// A row that moves while the pointer rests on its Done button unmounts without a mouse-leave, so the freeze ends with it.
 	cx.Cleanup(releaseFreeze)
-	actionable := func() bool {
-		s := section()
-		return s == state.InboxNeedsYou || s == state.InboxWorking || s == state.InboxSnoozed
-	}
-	showActions := func() bool { return actionable() && (hovered.Get() || isSelected() || menuOpen.Get()) }
+	look := row.StyleFunc
+	row.StyleFunc = nil
+	row.Style.FlexGrow = 1
+	row.Style.CornerRadius = 0
 	return core.View{
-		Style:        core.Style{Position: core.Relative, MinWidth: core.Pt(0)},
+		Style:        core.Style{Direction: core.Row, AlignItems: core.AlignCenter, CornerRadius: 8, MinWidth: core.Pt(0)},
+		StyleFunc:    look,
 		OnMouseEnter: func(core.MouseEvent) { hovered.Set(true) },
 		OnMouseLeave: func(core.MouseEvent) { hovered.Set(false) },
 		Children: []core.Node{
 			row,
-			core.Show{
-				When: showActions,
-				Then: func(cx *core.Scope) core.Node {
-					return core.View{
-						Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Right: core.Pt(4), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Symmetric(0, 2), CornerRadius: 6},
-						StyleFunc: func() core.Style {
-							if isSelected() {
-								return core.Style{Background: colors.Now().Selection}
+			core.View{
+				Style: core.Style{Width: core.Pt(54), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Gap: 2, Padding: core.Edges{Right: 6}, FlexShrink: core.NoShrink},
+				Children: []core.Node{
+					core.Show{
+						When: func() bool { return hovered.Get() || isSelected() || menuOpen.Get() },
+						Then: func(cx *core.Scope) core.Node {
+							return core.Group{
+								ui.Menu{
+									TestID:       "ws-snooze-" + item().ID,
+									LabelFunc:    func() string { return locales.InboxSnooze(cx) },
+									Open:         menuOpen.Get,
+									OnOpenChange: func(o bool, _ base.Reason) { menuOpen.Set(o) },
+									// The menu owns the trigger's press, so the face is a plain view (https://github.com/nsgo-dev/nsgo/issues/2978).
+									Face: core.View{
+										Style:    core.Style{Width: core.Pt(22), Height: core.Pt(22), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
+										Children: []core.Node{ui.Icon(lucide.AlarmClock, 14, colors.Muted)},
+									},
+									Children: []core.Node{snoozeItems(cx, app, item, func() { menuOpen.Set(false) })},
+								},
+								core.Show{
+									When: func() bool { return section() != state.InboxSnoozed },
+									Then: func(cx *core.Scope) core.Node {
+										return core.View{
+											OnMouseEnter: func(core.MouseEvent) {
+												overDone.Set(true)
+												sh.FreezeInbox(true)
+											},
+											OnMouseLeave: func(core.MouseEvent) { releaseFreeze() },
+											Children: []core.Node{ui.IconButton{
+												TestID:    "ws-done-" + item().ID,
+												Icon:      lucide.Check,
+												Size:      22,
+												IconSize:  14,
+												LabelFunc: func() string { return locales.InboxMarkDone(cx) },
+												OnPress:   func() { sh.DoneWorkspace(item().ID) },
+											}},
+										}
+									},
+								},
 							}
-							return core.Style{Background: theme.SidebarSurface(cx)}
 						},
-						Children: []core.Node{
-							ui.Menu{
-								TestID:       "ws-snooze-" + item().ID,
-								LabelFunc:    func() string { return locales.InboxSnooze(cx) },
-								Open:         menuOpen.Get,
-								OnOpenChange: func(o bool, _ base.Reason) { menuOpen.Set(o) },
-								// The menu owns the trigger's press, so the face is a plain view (https://github.com/nsgo-dev/nsgo/issues/2978).
-								Face: core.View{
-									Style:    core.Style{Width: core.Pt(24), Height: core.Pt(24), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
-									Children: []core.Node{ui.Icon(lucide.AlarmClock, 14, colors.Muted)},
-								},
-								Children: []core.Node{snoozeItems(cx, app, item, func() { menuOpen.Set(false) })},
-							},
-							core.Show{
-								When: func() bool { return section() != state.InboxSnoozed },
-								Then: func(cx *core.Scope) core.Node {
-									return core.View{
-										OnMouseEnter: func(core.MouseEvent) {
-											overDone.Set(true)
-											sh.FreezeInbox(true)
-										},
-										OnMouseLeave: func(core.MouseEvent) { releaseFreeze() },
-										Children: []core.Node{ui.IconButton{
-											TestID:    "ws-done-" + item().ID,
-											Icon:      lucide.Check,
-											Size:      24,
-											IconSize:  14,
-											LabelFunc: func() string { return locales.InboxMarkDone(cx) },
-											OnPress:   func() { sh.DoneWorkspace(item().ID) },
-										}},
-									}
-								},
-							},
-						},
-					}
+						Else: func(*core.Scope) core.Node { return dot },
+					},
 				},
 			},
 		},

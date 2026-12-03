@@ -507,24 +507,27 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 					},
 				},
 			},
-			// Status dot
-			core.View{
-				Style: core.Style{
-					Width:        core.Pt(7),
-					Height:       core.Pt(7),
-					CornerRadius: 4,
-					FlexShrink:   core.NoShrink,
-				},
-				StyleFunc: func() core.Style {
-					return core.Style{Background: dotColor()}
-				},
-			},
+		},
+	}
+	// Status dot; an inbox row with actions shows it in their place while they are hidden.
+	dot := core.View{
+		Style: core.Style{
+			Width:        core.Pt(7),
+			Height:       core.Pt(7),
+			CornerRadius: 4,
+			FlexShrink:   core.NoShrink,
+		},
+		StyleFunc: func() core.Style {
+			return core.Style{Background: dotColor()}
 		},
 	}
 
-	var trigger core.Node = row
-	if inboxSection != nil {
-		trigger = inboxRow(cx, app, item, inboxSection, row, isSelected)
+	var trigger core.Node
+	if inboxSection != nil && inboxActionable(inboxSection()) {
+		trigger = inboxRow(cx, app, item, inboxSection, row, dot, isSelected)
+	} else {
+		row.Children = append(row.Children, dot)
+		trigger = row
 	}
 	return ui.ContextMenu{
 		Trigger: trigger,

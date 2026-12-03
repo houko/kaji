@@ -1174,7 +1174,7 @@ func (m *Manager) lastAssistantText(agentID string) string {
 	return ""
 }
 
-// lastAssistantPreview is the latest assistant reply as an inbox preview (protocol.PreviewText), joining the consecutive chunks a provider may stream it in.
+// lastAssistantPreview is the latest assistant reply as plain inbox preview text (protocol.PreviewText of its markdown stripped), joining the consecutive chunks a provider may stream it in.
 func (m *Manager) lastAssistantPreview(agentID string) string {
 	rows, _, err := m.store.FetchTimelineTail(agentID, 200, false)
 	if err != nil {
@@ -1198,7 +1198,7 @@ func (m *Manager) lastAssistantPreview(agentID string) string {
 	for _, r := range rows[start : end+1] {
 		b.WriteString(r.Item.Text)
 	}
-	return protocol.PreviewText(b.String())
+	return protocol.PreviewText(protocol.PlainMarkdown(b.String()))
 }
 
 func (m *Manager) FetchTimeline(req protocol.FetchTimelineRequest) (protocol.FetchTimelineResponse, error) {
