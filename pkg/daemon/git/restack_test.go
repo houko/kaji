@@ -104,6 +104,16 @@ func TestVerifyRestackEqualAndMismatch(t *testing.T) {
 	if mismatch.Status != protocol.RestackMismatch || mismatch.NewCommits != 2 || len(mismatch.Files) != 1 || mismatch.Files[0].Path != "greet.go" || mismatch.Files[0].Additions != 1 || mismatch.Files[0].Deletions != 1 {
 		t.Fatalf("mismatched restack = %+v", mismatch)
 	}
+	// The reset only discards the rewrite: uncommitted edits and commits made after the restack block it.
+	r.write("greet.go", "package main // edited after the restack\n")
+	if err := r.svc.ResetRestack(r.ctx, mismatch); !errors.Is(err, ErrRestackResetDirty) {
+		t.Fatalf("reset with uncommitted changes: err = %v, want ErrRestackResetDirty", err)
+	}
+	r.commitAll("feat: more work")
+	if err := r.svc.ResetRestack(r.ctx, mismatch); err == nil {
+		t.Fatal("a reset of a branch with commits made after the restack should be refused")
+	}
+	r.git("reset", "-q", "--hard", mismatch.NewHead)
 	if err := r.svc.ResetRestack(r.ctx, mismatch); err != nil {
 		t.Fatal(err)
 	}

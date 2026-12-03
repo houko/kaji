@@ -53,6 +53,23 @@ func (s *shipOps) disabled() bool {
 	return ag != nil && len(ag.PendingPermissions) > 0
 }
 
+// restackDisabled also keeps Restack off while an agent of the workspace runs a turn or has prompts queued, which the daemon refuses: that work would land after the old head is recorded.
+func (s *shipOps) restackDisabled() bool {
+	if s.disabled() {
+		return true
+	}
+	ws := s.app.SelectedWorkspace()
+	if ws == nil {
+		return true
+	}
+	for _, a := range s.app.Agents.Get() {
+		if a.WorkspaceID == ws.ID && !a.Archived && (a.Status == protocol.AgentStatusRunning || len(a.QueuedMessages) > 0) {
+			return true
+		}
+	}
+	return false
+}
+
 // call runs op against the selected workspace off the UI thread, then reports a failure.
 func (s *shipOps) call(op func(ctx context.Context, ws protocol.Workspace) error) {
 	cl := s.app.Client()

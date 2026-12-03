@@ -180,6 +180,28 @@ func TestShipAndRestackDaemonFlows(t *testing.T) {
 	}
 	shipGit(t, repo, "checkout", "--", "greet.go")
 
+	// An agent still working in the checkout could commit after the old head is recorded, so Restack waits for its turn to end.
+	release := make(chan struct{})
+	prov.setScript(func(string) error { <-release; return nil })
+	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "keep working"}); err != nil {
+		t.Fatal(err)
+	}
+	waitShip(t, "the agent to run", func() bool {
+		a, ok := d.agents.Get(ag.ID)
+		return ok && a.Status == protocol.AgentStatusRunning
+	})
+	if _, err := cl.RestackWorkspace(ctx, protocol.WorkspaceRestackRequest{WorkspaceID: wsID}); err == nil || !strings.Contains(err.Error(), "still working") {
+		t.Fatalf("restack during a turn: err = %v", err)
+	}
+	close(release)
+	waitShip(t, "the agent to idle", func() bool {
+		a, ok := d.agents.Get(ag.ID)
+		return ok && a.Status == protocol.AgentStatusIdle
+	})
+	if refs := shipGit(t, repo, "for-each-ref", "refs/kaji/restack"); refs != "" {
+		t.Fatalf("a refused restack left backup refs: %s", refs)
+	}
+
 	restackTo := func(status protocol.RestackStatus) protocol.Restack {
 		t.Helper()
 		resp, err := cl.RestackWorkspace(ctx, protocol.WorkspaceRestackRequest{WorkspaceID: wsID})

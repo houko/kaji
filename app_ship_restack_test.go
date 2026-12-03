@@ -96,6 +96,7 @@ func TestKajiShipRestackVisualAcceptance(t *testing.T) {
 	// 2. Restack folds the three commits into one; the card shows the change and links to the commits.
 	app.Press("id:git-merge-menu")
 	app.WaitFor("id:git-restack", 3*time.Second)
+	app.WaitUntil(10*time.Second, func() bool { return !app.Find("id:git-restack").Props.Disabled })
 	app.Settle()
 	app.Screenshot("ship-restack/02-git-menu")
 	app.Press("id:git-restack")
@@ -117,6 +118,8 @@ func TestKajiShipRestackVisualAcceptance(t *testing.T) {
 	app.Press("id:tab-git")
 	app.WaitFor("id:pane-git", 3*time.Second)
 	app.Press("id:git-merge-menu")
+	app.WaitFor("id:git-restack", 3*time.Second)
+	app.WaitUntil(10*time.Second, func() bool { return !app.Find("id:git-restack").Props.Disabled })
 	app.Press("id:git-restack")
 	app.Press("id:tab-chat")
 	app.WaitFor("text:Restack changed the code", 15*time.Second)

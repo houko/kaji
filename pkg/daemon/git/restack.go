@@ -19,6 +19,9 @@ const maxRestackFiles = 100
 // ErrRestackDirty refuses a restack while the worktree has uncommitted changes to tracked files: the agent's rewrite could sweep them into a commit, and a reset to the old head would discard them.
 var ErrRestackDirty = errors.New("the worktree has uncommitted changes; commit or stash them before restacking")
 
+// ErrRestackResetDirty refuses to reset a restack while tracked files have uncommitted changes, which a hard reset would discard.
+var ErrRestackResetDirty = errors.New("the worktree has uncommitted changes that a reset would discard; commit or stash them first")
+
 // ErrRestackNoCommits refuses a restack of a branch with no commits beyond its base branch.
 var ErrRestackNoCommits = errors.New("the branch has no commits beyond its base branch to restack")
 
@@ -113,7 +116,7 @@ func (s *Service) VerifyRestack(ctx context.Context, r protocol.Restack) (protoc
 	return r, nil
 }
 
-// ResetRestack hard-resets the restacked branch to the old head saved in r.BackupRef. It refuses when the worktree has moved to another branch, so the reset never lands on a branch the restack did not touch.
+// ResetRestack hard-resets the restacked branch to the old head saved in r.BackupRef. It refuses when the worktree has moved to another branch, when the branch gained commits after the restack, and when tracked files have uncommitted changes, so the reset only ever discards the rewrite it was asked to undo.
 func (s *Service) ResetRestack(ctx context.Context, r protocol.Restack) error {
 	out, err := runGit(ctx, r.Cwd, "rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil {
@@ -121,6 +124,16 @@ func (s *Service) ResetRestack(ctx context.Context, r protocol.Restack) error {
 	}
 	if branch := strings.TrimSpace(out); branch != r.Branch {
 		return fmt.Errorf("the worktree is on %s now, not the restacked branch %s", branch, r.Branch)
+	}
+	head, err := revParse(ctx, r.Cwd, "HEAD")
+	if err != nil {
+		return err
+	}
+	if r.NewHead != "" && head != r.NewHead {
+		return fmt.Errorf("%s has new commits since the restack; reset it by hand to %s if you still want the old head", r.Branch, r.BackupRef)
+	}
+	if st := s.LocalStatus(ctx, r.Cwd, r.Base); st.StagedCount > 0 || st.ModifiedCount > 0 || len(st.ConflictFiles) > 0 {
+		return ErrRestackResetDirty
 	}
 	_, err = runGit(ctx, r.Cwd, "reset", "--hard", r.BackupRef)
 	return err

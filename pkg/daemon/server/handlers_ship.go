@@ -201,6 +201,19 @@ func (d *Daemon) workspaceAgent(workspaceID, agentID string) (*protocol.AgentSna
 	return &live[0], nil
 }
 
+// workspaceBusyAgent returns an agent of the workspace that is running a turn or has prompts queued, or nil when all are idle.
+func (d *Daemon) workspaceBusyAgent(workspaceID string) *protocol.AgentSnapshot {
+	for _, a := range d.agents.List(workspaceID, false) {
+		if a.Archived || a.Status == protocol.AgentStatusClosed {
+			continue
+		}
+		if a.Status == protocol.AgentStatusRunning || len(a.QueuedMessages) > 0 {
+			return &a
+		}
+	}
+	return nil
+}
+
 // restackWorkspace records the branch's head, tree and merge base, saves the head under refs/kaji/restack/<unix-ts> and queues the built-in restack prompt on the workspace's agent; the turn it starts is verified when it ends (settleRestacks).
 func (d *Daemon) restackWorkspace(ctx context.Context, req protocol.WorkspaceRestackRequest) (protocol.WorkspaceRestackResponse, error) {
 	ws, err := d.shipWorkspaceByID(req.WorkspaceID)
@@ -210,6 +223,10 @@ func (d *Daemon) restackWorkspace(ctx context.Context, req protocol.WorkspaceRes
 	ag, err := d.workspaceAgent(ws.ID, req.AgentID)
 	if err != nil {
 		return protocol.WorkspaceRestackResponse{}, err
+	}
+	// The old head and tree are recorded now, so an agent still working in the checkout would change them before the restack turn starts: the verification would report its work as a mismatch, and a reset would throw it away.
+	if busy := d.workspaceBusyAgent(ws.ID); busy != nil {
+		return protocol.WorkspaceRestackResponse{}, fmt.Errorf("agent %s is still working in this workspace; restack once its turn ends", busy.Title)
 	}
 	r, err := d.git.PrepareRestack(ctx, ws.Cwd, ws.BaseBranch, time.Now())
 	if err != nil {
