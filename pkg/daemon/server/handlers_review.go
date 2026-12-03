@@ -19,7 +19,7 @@ func (d *Daemon) handleReviewRPC(ctx context.Context, client *wsClient, sm proto
 			d.sendSessionReply(client, protocol.MsgReviewRunResp, sm.RequestID, nil, err)
 			return true
 		}
-		resp, err := d.reviews.Request(ctx, req)
+		resp, err := d.reviews.Request(ctx, req, review.RequestOptions{})
 		d.sendSessionReply(client, protocol.MsgReviewRunResp, sm.RequestID, resp, err)
 	case protocol.MsgReviewListReq:
 		var req protocol.ReviewListRequest

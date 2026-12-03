@@ -518,6 +518,12 @@ reviewSendPending:
   message: エージェントが待機中になったら送信
 reviewNoteReviewer:
   message: レビュアー
+reviewSeverityInfo:
+  message: 情報
+reviewSeverityWarning:
+  message: 警告
+reviewSeverityError:
+  message: エラー
 gitBranch:
   message: ブランチ
 gitPush:

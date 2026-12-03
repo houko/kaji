@@ -296,7 +296,15 @@ func reviewNoteAuthor(cx *core.Scope, app *state.AppState, note func() protocol.
 						When: func() bool { return note().Severity != "" },
 						Then: func(cx *core.Scope) core.Node {
 							return ui.Badge{
-								TextFunc: func() string { return string(note().Severity) },
+								TextFunc: func() string {
+									switch note().Severity {
+									case protocol.ReviewSeverityError:
+										return locales.ReviewSeverityError(cx)
+									case protocol.ReviewSeverityWarning:
+										return locales.ReviewSeverityWarning(cx)
+									}
+									return locales.ReviewSeverityInfo(cx)
+								},
 								VariantFunc: func() ui.BadgeVariant {
 									switch note().Severity {
 									case protocol.ReviewSeverityError:

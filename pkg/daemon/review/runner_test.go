@@ -183,7 +183,7 @@ func TestReviewRunLifecycle(t *testing.T) {
 	ctx := context.Background()
 
 	// The mock reviewer keeps working while its prompt says to hang, so the run stays running until it is stopped.
-	res, err := f.runner.Request(ctx, protocol.ReviewRunRequest{AgentID: f.target.ID, Focus: "hang forever"})
+	res, err := f.runner.Request(ctx, protocol.ReviewRunRequest{AgentID: f.target.ID, Focus: "hang forever"}, RequestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,14 +206,14 @@ func TestReviewRunLifecycle(t *testing.T) {
 	}
 
 	// A second request while the review runs joins it.
-	res2, err := f.runner.Request(ctx, protocol.ReviewRunRequest{AgentID: f.target.ID, Focus: "overflow"})
+	res2, err := f.runner.Request(ctx, protocol.ReviewRunRequest{AgentID: f.target.ID, Focus: "overflow"}, RequestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !res2.Attached || res2.Run.ID != run.ID || res2.Run.Requests != 2 || res2.Run.Focus != "hang forever; overflow" {
 		t.Fatalf("attached = %+v", res2)
 	}
-	if _, err := f.runner.Request(ctx, protocol.ReviewRunRequest{AgentID: reviewer.ID}); err == nil {
+	if _, err := f.runner.Request(ctx, protocol.ReviewRunRequest{AgentID: reviewer.ID}, RequestOptions{}); err == nil {
 		t.Fatal("a reviewer's own work was put under review")
 	}
 
@@ -294,7 +294,7 @@ func TestReviewStoppedThenAutoSend(t *testing.T) {
 	ctx := context.Background()
 
 	// A reviewer that stops without finish_review leaves a stopped run, whose findings are not sent by themselves.
-	res, err := f.runner.Request(ctx, protocol.ReviewRunRequest{AgentID: f.target.ID, Scope: protocol.ReviewScopeWorkingTree, Focus: "hang forever"})
+	res, err := f.runner.Request(ctx, protocol.ReviewRunRequest{AgentID: f.target.ID, Scope: protocol.ReviewScopeWorkingTree, Focus: "hang forever"}, RequestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +313,7 @@ func TestReviewStoppedThenAutoSend(t *testing.T) {
 	}
 
 	// A new review replaces the stopped one's card; once done, its findings go to the idle agent by themselves.
-	res, err = f.runner.Request(ctx, protocol.ReviewRunRequest{AgentID: f.target.ID, Focus: "hang forever"})
+	res, err = f.runner.Request(ctx, protocol.ReviewRunRequest{AgentID: f.target.ID, Focus: "hang forever"}, RequestOptions{})
 	if err != nil || res.Attached {
 		t.Fatalf("second review = %+v, %v", res, err)
 	}
@@ -341,10 +341,38 @@ func TestReviewStoppedThenAutoSend(t *testing.T) {
 
 func TestReviewTurnScope(t *testing.T) {
 	f := newReviewFixture(t, false)
-	if _, err := f.runner.Request(context.Background(), protocol.ReviewRunRequest{AgentID: f.target.ID, Scope: protocol.ReviewTurnScope("turn-missing")}); err == nil || !strings.Contains(err.Error(), "no checkpoint") {
+	if _, err := f.runner.Request(context.Background(), protocol.ReviewRunRequest{AgentID: f.target.ID, Scope: protocol.ReviewTurnScope("turn-missing")}, RequestOptions{}); err == nil || !strings.Contains(err.Error(), "no checkpoint") {
 		t.Fatalf("missing turn: %v", err)
 	}
-	if _, err := f.runner.Request(context.Background(), protocol.ReviewRunRequest{AgentID: f.target.ID, Scope: "everything"}); err == nil {
+	if _, err := f.runner.Request(context.Background(), protocol.ReviewRunRequest{AgentID: f.target.ID, Scope: "everything"}, RequestOptions{}); err == nil {
 		t.Fatal("an unknown scope was accepted")
+	}
+}
+
+func TestReviewLateVerdictAndModeClamp(t *testing.T) {
+	f := newReviewFixture(t, false)
+	ctx := context.Background()
+
+	// A caller's mode ceiling clamps the reviewer's read-only mode, and the reviewer is then told not to edit.
+	clamp := func(string) (string, error) { return "default", nil }
+	res, err := f.runner.Request(ctx, protocol.ReviewRunRequest{AgentID: f.target.ID, Focus: "hang forever"}, RequestOptions{ClampMode: clamp})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewer, _ := f.am.Get(res.Run.ReviewerAgentID)
+	if reviewer.Mode != "default" || !strings.Contains(firstPrompt(t, f.st, reviewer.ID), "Only read:") {
+		t.Fatalf("clamped reviewer = %+v", reviewer)
+	}
+
+	// A reviewer that stopped without a verdict and gives one later (after a restart or a message from the user) completes its run.
+	if err := f.am.Abort(reviewer.ID); err != nil {
+		t.Fatal(err)
+	}
+	if stopped := f.waitRun(t, res.Run.ID, nil); stopped.Status != protocol.ReviewStatusStopped {
+		t.Fatalf("stopped run = %+v", stopped)
+	}
+	run, err := f.runner.Finish("", reviewer.ID, "Looks fine.", protocol.ReviewVerdictPass)
+	if err != nil || run.Status != protocol.ReviewStatusDone || run.Verdict != protocol.ReviewVerdictPass {
+		t.Fatalf("late verdict = %+v, %v", run, err)
 	}
 }

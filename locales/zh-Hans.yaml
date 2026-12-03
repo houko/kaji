@@ -518,6 +518,12 @@ reviewSendPending:
   message: 智能体空闲时发送
 reviewNoteReviewer:
   message: 审查者
+reviewSeverityInfo:
+  message: 提示
+reviewSeverityWarning:
+  message: 警告
+reviewSeverityError:
+  message: 错误
 gitBranch:
   message: 分支
 gitPush:

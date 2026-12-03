@@ -123,8 +123,17 @@ func (r *Runner) List(workspaceID string) ([]protocol.ReviewRun, error) {
 	return runs, err
 }
 
+// RequestOptions qualify a review request for its caller: ClampMode caps the mode of the reviewer agent it starts (nil keeps it), as an outside MCP client's mode ceiling does.
+type RequestOptions struct {
+	ClampMode func(mode string) (string, error)
+}
+
 // Request starts a review of req.AgentID's changes, or attaches the request to the review of that agent still running, which then also covers its scope, checks and focus. The reviewed agent is never interrupted.
-func (r *Runner) Request(ctx context.Context, req protocol.ReviewRunRequest) (protocol.ReviewRunResponse, error) {
+func (r *Runner) Request(ctx context.Context, req protocol.ReviewRunRequest, opts RequestOptions) (protocol.ReviewRunResponse, error) {
+	// The reviewer reports only through add_review_note and finish_review, which are orchestration tools.
+	if !r.config().KajiToolGroupEnabled(protocol.KajiToolGroupOrchestration) {
+		return protocol.ReviewRunResponse{}, errors.New("the review agent needs Kaji's orchestration tools, which are turned off in this daemon's settings")
+	}
 	target, ok := r.agents.Get(strings.TrimSpace(req.AgentID))
 	if !ok {
 		return protocol.ReviewRunResponse{}, fmt.Errorf("agent %q not found", req.AgentID)
@@ -152,11 +161,11 @@ func (r *Runner) Request(ctx context.Context, req protocol.ReviewRunRequest) (pr
 	if cwd == "" {
 		cwd = ws.Cwd
 	}
-	opts, err := r.diffOptions(ws, target.ID, scope)
+	diffOpts, err := r.diffOptions(ws, target.ID, scope)
 	if err != nil {
 		return protocol.ReviewRunResponse{}, err
 	}
-	diff, err := r.git.DiffWithOptions(ctx, cwd, opts)
+	diff, err := r.git.DiffWithOptions(ctx, cwd, diffOpts)
 	if err != nil {
 		return protocol.ReviewRunResponse{}, err
 	}
@@ -206,6 +215,14 @@ func (r *Runner) Request(ctx context.Context, req protocol.ReviewRunRequest) (pr
 	if profile.Mode == "" {
 		profile.Mode, readOnly = r.readOnlyMode(ctx, profile.Provider)
 	}
+	if opts.ClampMode != nil {
+		clamped, err := opts.ClampMode(profile.Mode)
+		if err != nil {
+			return protocol.ReviewRunResponse{}, err
+		}
+		readOnly = readOnly && clamped == profile.Mode
+		profile.Mode = clamped
+	}
 	rendered, err := r.renderReviewPrompt(ctx, ws, cwd, diff.Files, focus)
 	if err != nil {
 		return protocol.ReviewRunResponse{}, err
@@ -213,7 +230,7 @@ func (r *Runner) Request(ctx context.Context, req protocol.ReviewRunRequest) (pr
 	text := reviewerPrompt(reviewerPromptInput{
 		run:      run,
 		target:   target,
-		scope:    r.describeScope(ctx, ws, cwd, opts, scope),
+		scope:    r.describeScope(ctx, ws, cwd, diffOpts, scope),
 		rendered: rendered,
 		checks:   checks,
 		readOnly: readOnly,
@@ -629,7 +646,8 @@ func (r *Runner) Finish(reviewID, caller, summary string, verdict protocol.Revie
 		return run, err
 	}
 	run.Verdict, run.Summary = verdict, strings.TrimSpace(summary)
-	if reviewer, ok := r.agents.Get(run.ReviewerAgentID); !ok || !agentBusy(reviewer) {
+	// A run that already ended without a verdict (its reviewer stopped, or the daemon restarted under it) is done once the reviewer gives one, as no later turn end completes it.
+	if reviewer, ok := r.agents.Get(run.ReviewerAgentID); !ok || !agentBusy(reviewer) || run.Finished() {
 		return r.completeLocked(run), nil
 	}
 	saved, err := r.store.SaveReviewRun(run)
@@ -802,6 +820,10 @@ func (r *Runner) turnSettled(ev agent.TurnSettled) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if protocol.IsReviewAgent(ev.Agent) {
+		// A request that joined the run while this turn was ending already started the reviewer's next turn, so the run goes on.
+		if reviewer, ok := r.agents.Get(ev.Agent.ID); ok && agentBusy(reviewer) {
+			return
+		}
 		if run, ok, err := r.store.ReviewRunByReviewer(ev.Agent.ID); err == nil && ok && run.Status == protocol.ReviewStatusRunning {
 			r.completeLocked(run)
 		}

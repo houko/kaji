@@ -756,6 +756,9 @@ const (
 	textReviewDismiss
 	textReviewSendPending
 	textReviewNoteReviewer
+	textReviewSeverityInfo
+	textReviewSeverityWarning
+	textReviewSeverityError
 	textGitBranch
 	textGitPush
 	textGitPull
@@ -2304,6 +2307,9 @@ var keyOfText = [numTexts]string{
 	"reviewDismiss",
 	"reviewSendPending",
 	"reviewNoteReviewer",
+	"reviewSeverityInfo",
+	"reviewSeverityWarning",
+	"reviewSeverityError",
 	"gitBranch",
 	"gitPush",
 	"gitPull",
@@ -3850,6 +3856,9 @@ var textsEn = i18n.NewTexts(""+
 	"Dismiss"+
 	"Sends when the agent is idle"+
 	"Reviewer"+
+	"Info"+
+	"Warning"+
+	"Error"+
 	"Branch"+
 	"Push"+
 	"Pull"+
@@ -5393,6 +5402,9 @@ var textsEn = i18n.NewTexts(""+
 		7,
 		28,
 		8,
+		4,
+		7,
+		5,
 		6,
 		4,
 		4,
@@ -6939,6 +6951,9 @@ var textsJa = i18n.NewTexts(""+
 	"閉じる"+
 	"エージェントが待機中になったら送信"+
 	"レビュアー"+
+	"情報"+
+	"警告"+
+	"エラー"+
 	"ブランチ"+
 	"プッシュ"+
 	"プル"+
@@ -8482,6 +8497,9 @@ var textsJa = i18n.NewTexts(""+
 		9,
 		51,
 		15,
+		6,
+		6,
+		9,
 		12,
 		12,
 		6,
@@ -10028,6 +10046,9 @@ var textsZhHans = i18n.NewTexts(""+
 	"关闭"+
 	"智能体空闲时发送"+
 	"审查者"+
+	"提示"+
+	"警告"+
+	"错误"+
 	"分支"+
 	"推送"+
 	"拉取"+
@@ -11571,6 +11592,9 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		24,
 		9,
+		6,
+		6,
+		6,
 		6,
 		6,
 		6,
@@ -17031,6 +17055,27 @@ func ReviewNoteReviewer(cx *core.Scope) string { return For(cx).ReviewNoteReview
 
 // ReviewNoteReviewer is the package's ReviewNoteReviewer in the language of msgs.
 func (msgs Messages) ReviewNoteReviewer() string { return msgs.text(textReviewNoteReviewer) }
+
+// ReviewSeverityInfo says "Info"
+// in the language the app shows under cx.
+func ReviewSeverityInfo(cx *core.Scope) string { return For(cx).ReviewSeverityInfo() }
+
+// ReviewSeverityInfo is the package's ReviewSeverityInfo in the language of msgs.
+func (msgs Messages) ReviewSeverityInfo() string { return msgs.text(textReviewSeverityInfo) }
+
+// ReviewSeverityWarning says "Warning"
+// in the language the app shows under cx.
+func ReviewSeverityWarning(cx *core.Scope) string { return For(cx).ReviewSeverityWarning() }
+
+// ReviewSeverityWarning is the package's ReviewSeverityWarning in the language of msgs.
+func (msgs Messages) ReviewSeverityWarning() string { return msgs.text(textReviewSeverityWarning) }
+
+// ReviewSeverityError says "Error"
+// in the language the app shows under cx.
+func ReviewSeverityError(cx *core.Scope) string { return For(cx).ReviewSeverityError() }
+
+// ReviewSeverityError is the package's ReviewSeverityError in the language of msgs.
+func (msgs Messages) ReviewSeverityError() string { return msgs.text(textReviewSeverityError) }
 
 // GitBranch says "Branch"
 // in the language the app shows under cx.

@@ -524,6 +524,12 @@ reviewSendPending:
   message: Sends when the agent is idle
 reviewNoteReviewer:
   message: Reviewer
+reviewSeverityInfo:
+  message: Info
+reviewSeverityWarning:
+  message: Warning
+reviewSeverityError:
+  message: Error
 gitBranch:
   message: Branch
 gitPush:

@@ -55,7 +55,11 @@ func (s *Server) registerReviewTools(c *catalog) {
 			}
 			agentID = c.caller
 		}
-		res, err := runner.Request(ctx, protocol.ReviewRunRequest{AgentID: agentID, Scope: protocol.ReviewScope(strings.TrimSpace(in.Scope)), Checks: in.Checks, Focus: in.Focus})
+		// The findings may later be sent to the reviewed agent, so a client may only request reviews of agents it could drive.
+		if err := c.checkAgentMode(s.agents, agentID); err != nil {
+			return nil, nil, err
+		}
+		res, err := runner.Request(ctx, protocol.ReviewRunRequest{AgentID: agentID, Scope: protocol.ReviewScope(strings.TrimSpace(in.Scope)), Checks: in.Checks, Focus: in.Focus}, review.RequestOptions{ClampMode: c.clampMode})
 		if err != nil {
 			return nil, nil, err
 		}
