@@ -204,6 +204,9 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateOrchestration(); err != nil {
 		return err
 	}
+	if err := s.migrateSavedPrompts(); err != nil {
+		return err
+	}
 	return s.migrateAgentMoves()
 }
 
