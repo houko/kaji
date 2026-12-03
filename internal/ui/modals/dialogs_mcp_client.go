@@ -233,10 +233,11 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 		TestID:       "mcp-client-dialog",
 		Open:         app.MCPClientDialogOpen.Get,
 		TitleFunc:    func() string { return locales.AccessMCPTitle(cx) },
+		StyleFunc:    responsiveDialogStyle(cx, core.Pt(560), core.Pt(620)),
 		OnOpenChange: func(open bool, _ base.Reason) { setOpen(open) },
 		Children: []core.Node{
 			core.View{
-				Style: core.Style{MinWidth: core.Pt(440), MaxWidth: core.Pt(560)},
+				Style: core.Style{Width: core.Pct(100)},
 				Children: []core.Node{
 					core.Show{
 						When: func() bool { return created.Get() != nil },
