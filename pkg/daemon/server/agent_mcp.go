@@ -120,6 +120,7 @@ func (o daemonOps) ArchiveWorkspace(ctx context.Context, workspaceID string, rem
 	now := time.Now().UTC()
 	ws.Archived = true
 	ws.ArchivedAt = &now
+	ws.SnoozedUntil = nil
 	saved, err := o.d.store.SaveWorkspace(ws)
 	if err == nil {
 		o.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)

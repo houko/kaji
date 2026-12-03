@@ -403,6 +403,9 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 	la.snap.Status = protocol.AgentStatusRunning
 	la.snap.ActiveTurnID = turnID
 	la.snap.LastError = ""
+	if preview := protocol.PreviewText(req.Text); src == nil && preview != "" {
+		la.snap.LastUserText = preview
+	}
 	la.snap.AttentionRequired = false
 	la.snap.AttentionReason = ""
 	la.snap.AttentionTimestamp = nil
@@ -849,6 +852,9 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	la.snap.ActiveTurnID = ""
 	la.snap.PendingPermissions = nil
 	la.snap.PendingQuestions = nil
+	if preview := m.lastAssistantPreview(la.snap.ID); preview != "" {
+		la.snap.LastAssistantText = preview
+	}
 	if res != nil {
 		if res.Persistence != nil {
 			la.snap.Persistence = res.Persistence
@@ -1166,6 +1172,33 @@ func (m *Manager) lastAssistantText(agentID string) string {
 		}
 	}
 	return ""
+}
+
+// lastAssistantPreview is the latest assistant reply as an inbox preview (protocol.PreviewText), joining the consecutive chunks a provider may stream it in.
+func (m *Manager) lastAssistantPreview(agentID string) string {
+	rows, _, err := m.store.FetchTimelineTail(agentID, 200, false)
+	if err != nil {
+		return ""
+	}
+	end := -1
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i].Item.Type == protocol.TimelineAssistantMessage {
+			end = i
+			break
+		}
+	}
+	if end < 0 {
+		return ""
+	}
+	start := end
+	for start > 0 && rows[start-1].Item.Type == protocol.TimelineAssistantMessage {
+		start--
+	}
+	var b strings.Builder
+	for _, r := range rows[start : end+1] {
+		b.WriteString(r.Item.Text)
+	}
+	return protocol.PreviewText(b.String())
 }
 
 func (m *Manager) FetchTimeline(req protocol.FetchTimelineRequest) (protocol.FetchTimelineResponse, error) {

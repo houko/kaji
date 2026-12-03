@@ -232,7 +232,7 @@ func (r *attentionRouter) clearTerminalAttention(terminalID string) bool {
 
 // --- Session RPCs ---
 
-// handleAttentionSessionRPC handles client heartbeats and the attention/unread RPCs. It returns false for other message types.
+// handleAttentionSessionRPC handles client heartbeats and the attention/unread/snooze RPCs. It returns false for other message types.
 func (d *Daemon) handleAttentionSessionRPC(client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgClientHeartbeat:
@@ -269,6 +269,16 @@ func (d *Daemon) handleAttentionSessionRPC(client *wsClient, sm protocol.Session
 		}
 		res, err := d.clearWorkspaceAttention(req.WorkspaceID)
 		d.sendSessionReply(client, protocol.MsgWorkspaceClearAttentionResp, sm.RequestID, res, err)
+		return true
+
+	case protocol.MsgWorkspaceSnoozeReq:
+		var req protocol.WorkspaceSnoozeRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgWorkspaceSnoozeResp, sm.RequestID, nil, err)
+			return true
+		}
+		ws, err := d.setWorkspaceSnooze(req)
+		d.sendSessionReply(client, protocol.MsgWorkspaceSnoozeResp, sm.RequestID, ws, err)
 		return true
 
 	case protocol.MsgWorkspaceMarkUnreadReq:
@@ -411,6 +421,12 @@ func (d *Daemon) dispatchAgentAttention(sig agent.AttentionSignal) {
 	kind := protocol.NotificationKind{Kind: "agent", Reason: sig.Reason}
 	plan := computeNotificationPlan(states, &attentionTarget{kind: "agent", id: sig.Agent.ID}, true, time.Now())
 	plan = withInAppFallback(plan, states, func() bool { return d.hub.HasAttentionPushTarget(kind) })
+	if wakesSnooze(sig.Reason) {
+		d.wakeWorkspace(sig.Agent.WorkspaceID)
+	} else if d.workspaceSnoozed(sig.Agent.WorkspaceID) {
+		// A snoozed workspace finishes quietly: no push and no in-app notification; it shows the unread finish when it wakes.
+		plan = notificationPlan{inAppRecipient: -1}
+	}
 	plan = d.attn.oncePerUnreadFinish(sig.Agent.ID, sig.Reason, sig.UnreadSince, plan)
 
 	var assistant string
@@ -476,6 +492,11 @@ func (d *Daemon) dispatchTerminalAttention(info protocol.TerminalInfo, reason st
 	kind := protocol.NotificationKind{Kind: "terminal", Reason: reason}
 	plan := computeNotificationPlan(states, &attentionTarget{kind: "terminal", id: info.ID}, true, time.Now())
 	plan = withInAppFallback(plan, states, func() bool { return d.hub.HasAttentionPushTarget(kind) })
+	if reason == protocol.TerminalAttentionNeedsInput {
+		d.wakeWorkspace(info.WorkspaceID)
+	} else if d.workspaceSnoozed(info.WorkspaceID) {
+		plan = notificationPlan{inAppRecipient: -1}
+	}
 	title := protocol.TerminalAttentionTitle(reason)
 	body := info.Title
 	if plan.shouldPush {

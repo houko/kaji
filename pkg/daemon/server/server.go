@@ -103,6 +103,8 @@ type Daemon struct {
 	creation     *creationService
 
 	attn attentionRouter
+	// snooze wakes snoozed workspaces at their wake time.
+	snooze snoozeWaker
 	// attnDispatch tracks in-flight attention dispatches and pushes, which read the store; Close waits for them before closing it.
 	attnDispatch sync.WaitGroup
 
@@ -303,6 +305,7 @@ func Start(opts Options) (*Daemon, error) {
 		},
 		OnStreamEvent: func(ev protocol.AgentStreamEvent) {
 			d.broadcastSessionEvent(protocol.MsgAgentStreamEvent, ev)
+			d.wakeOnUserInput(ev)
 		},
 		OnDeleted: func(agentID string) {
 			d.attn.forgetAgent(agentID)
@@ -310,6 +313,7 @@ func Start(opts Options) (*Daemon, error) {
 		},
 	})
 	d.cr.start()
+	d.scheduleSnoozeWake()
 	d.wireWorkflowHooks()
 	// Resume any agents that were active before a graceful restart.
 	go d.agents.ResumeRecoveredAgents("")
@@ -464,6 +468,7 @@ func (d *Daemon) Close() {
 		d.cfgMgr.ClearPIDIfOwned(os.Getpid(), d.startedAt)
 		d.cfgMgr.DeleteLocalCredential()
 	}
+	d.stopSnoozeWake()
 	d.attnDispatch.Wait()
 	if d.store != nil {
 		_ = d.store.Close()

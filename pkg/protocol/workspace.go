@@ -83,6 +83,8 @@ type Workspace struct {
 	AutoArchivedPRURL string `json:"autoArchivedPrUrl,omitempty"`
 	// UntrustedSource is set for checkouts of a fork's pull request; setup hooks and scripts are blocked until the user trusts the workspace.
 	UntrustedSource *UntrustedWorkspaceSource `json:"untrustedSource,omitempty"`
+	// SnoozedUntil is when a snoozed workspace returns to the inbox (SnoozeIndefinite for until woken); nil when it is not snoozed.
+	SnoozedUntil *time.Time `json:"snoozedUntil,omitempty"`
 }
 
 // CheckoutStatus summarizes git state and forge PR status for a directory.

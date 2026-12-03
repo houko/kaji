@@ -488,6 +488,7 @@ func (d *Daemon) archiveWorkspace(ws protocol.Workspace, removeWorktree, force b
 	}
 	ws.Archived = true
 	ws.ArchivedAgentIDs = archivedAgents
+	ws.SnoozedUntil = nil
 	saved, err := d.store.SaveWorkspace(ws)
 	if err != nil {
 		return ws, err
@@ -693,6 +694,7 @@ func (d *Daemon) unarchiveWorkspaceRecord(ws protocol.Workspace) (protocol.Works
 	ws.Archived = false
 	ws.ArchivedAt = nil
 	ws.ArchivedAgentIDs = nil
+	ws.SnoozedUntil = nil
 	saved, err := d.store.SaveWorkspace(ws)
 	if err != nil {
 		return ws, err
