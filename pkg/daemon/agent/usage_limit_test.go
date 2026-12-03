@@ -363,3 +363,27 @@ func TestUsageLimitKeysLoopGuardByResetTime(t *testing.T) {
 		t.Fatalf("an ordinary failure is not a usage limit: %+v", lim)
 	}
 }
+
+func TestUsageLimitClearedByReload(t *testing.T) {
+	useResumeGrace(t, 20*time.Millisecond)
+	st, _ := store.Open(":memory:")
+	t.Cleanup(func() { _ = st.Close() })
+	p := &limitProvider{Provider: providers.NewMockProvider(), failures: 1, resetAt: time.Now().Add(200 * time.Millisecond)}
+	mgr := newLimitManager(t, st, p)
+	snap := createLimited(t, mgr, "Prompt")
+
+	reloaded, _, err := mgr.Reload(context.Background(), snap.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.UsageLimit != nil {
+		t.Fatalf("reload settles the failed turn and must drop its usage limit: %+v", reloaded.UsageLimit)
+	}
+	if _, waiting := mgr.PendingResume(snap.ID); waiting {
+		t.Fatal("no continuation may stay armed after a reload")
+	}
+	time.Sleep(500 * time.Millisecond)
+	if got := p.received(); len(got) != 1 {
+		t.Fatalf("prompts = %q, want no continuation after the reload", got)
+	}
+}
