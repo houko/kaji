@@ -150,8 +150,8 @@ func diffFileNotice(cx *core.Scope, file func() *protocol.CheckoutDiffFile) core
 	}
 }
 
-// whitespaceFreeDiffView renders the file's `git diff -w` patch, which leaves whitespace-only lines out.
-func whitespaceFreeDiffView(cx *core.Scope, app *state.AppState, file func() *protocol.CheckoutDiffFile) core.Node {
+// whitespaceFreeDiffView renders the file's `git diff -w` patch, which leaves whitespace-only lines out. onScroll and styleFunc size it inside the stacked diffs (see diffFileBody).
+func whitespaceFreeDiffView(cx *core.Scope, app *state.AppState, file func() *protocol.CheckoutDiffFile, onScroll func(core.ScrollEvent), styleFunc func() core.Style) core.Node {
 	return uidiff.View{
 		TestID: "diff-viewer-ignore-whitespace",
 		Patch: func() string {
@@ -163,6 +163,8 @@ func whitespaceFreeDiffView(cx *core.Scope, app *state.AppState, file func() *pr
 		UnifiedFunc: app.DiffUnified.Get,
 		Selectable:  true,
 		FontSize:    core.Points(app.CodeSize.Get()),
-		Style:       core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		OnScroll:    onScroll,
+		Style:       core.Style{Width: core.Pct(100)},
+		StyleFunc:   styleFunc,
 	}
 }

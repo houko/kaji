@@ -583,18 +583,7 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 				Then: func(cx *core.Scope) core.Node {
 					return core.Show{
 						When: func() bool { return app.DiffIgnoreWhitespace.Get() && file().Patch != "" },
-						Then: func(cx *core.Scope) core.Node {
-							return uidiff.View{
-								TestID:      "diff-viewer-ignore-whitespace",
-								Patch:       func() string { return file().Patch },
-								UnifiedFunc: app.DiffUnified.Get,
-								Selectable:  true,
-								FontSize:    core.Points(app.CodeSize.Get()),
-								OnScroll:    onScroll,
-								Style:       sized,
-								StyleFunc:   styleFunc,
-							}
-						},
+						Then: func(cx *core.Scope) core.Node { return whitespaceFreeDiffView(cx, app, fileFn, onScroll, styleFunc) },
 						Else: func(cx *core.Scope) core.Node {
 							return uidiff.View{
 								TestID:              "diff-viewer",

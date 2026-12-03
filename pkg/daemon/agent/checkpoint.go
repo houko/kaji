@@ -61,7 +61,29 @@ func turnDiffStat(cwd, from, to string) *protocol.TurnDiffStat {
 	return &st
 }
 
-// RestoreGitCheckpoint restores tracked workspace files to the exact tree recorded in ref.
+// pinForkedCheckpoints pins a fork's copy of its parent's turn checkpoints under the fork's own refs, so deleting the parent does not let git gc drop the snapshots the fork's turn diffs and rewinds still read.
+func pinForkedCheckpoints(cwd, agentID string, rows []protocol.TimelineRow) {
+	if strings.TrimSpace(cwd) == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	for _, r := range rows {
+		if r.Item.TurnID == "" {
+			continue
+		}
+		for edge, sha := range map[string]string{"start": r.Item.CheckpointRef, "end": r.Item.EndCheckpointRef} {
+			if sha == "" {
+				continue
+			}
+			if err := git.PinRef(ctx, cwd, checkpointRef(agentID, r.Item.TurnID, edge), sha); err != nil {
+				log.Printf("agent %s: pin forked checkpoint: %v", agentID, err)
+			}
+		}
+	}
+}
+
+// RestoreGitCheckpoint restores the workspace files recorded in ref, untracked ones included, without touching the index or removing files the checkpoint does not hold.
 func RestoreGitCheckpoint(cwd, ref string) error {
 	if strings.TrimSpace(cwd) == "" || strings.TrimSpace(ref) == "" {
 		return errors.New("checkpoint ref unavailable for this turn")
@@ -69,7 +91,8 @@ func RestoreGitCheckpoint(cwd, ref string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, "git", "checkout", ref, "--", ".")
+	// Overlay mode keeps files the checkpoint lacks; restoring only the worktree keeps a checkpoint's untracked files untracked instead of staging them.
+	cmd := exec.CommandContext(ctx, "git", "restore", "--source="+ref, "--worktree", "--overlay", "--", ".")
 	cmd.Dir = cwd
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

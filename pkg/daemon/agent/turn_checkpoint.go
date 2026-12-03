@@ -21,8 +21,12 @@ type turnCheckpoint struct {
 
 // beginTurnCheckpoint pins the working tree as the start checkpoint of a turn agent la is starting in cwd, and marks every turn running in the same checkout, this one included, as sharing it.
 func (m *Manager) beginTurnCheckpoint(la *liveAgent, agentID, cwd, turnID string) string {
+	// The turn is registered before the snapshot, so two agents starting turns in one checkout at once see each other.
+	cp := &turnCheckpoint{turnID: turnID}
+	la.mu.Lock()
+	la.turnCP = cp
+	la.mu.Unlock()
 	ref := CaptureGitCheckpoint(cwd, checkpointRef(agentID, turnID, "start"))
-	cp := &turnCheckpoint{turnID: turnID, startRef: ref}
 	if ref != "" {
 		m.mu.RLock()
 		others := make([]*liveAgent, 0, len(m.agents))
@@ -35,15 +39,20 @@ func (m *Manager) beginTurnCheckpoint(la *liveAgent, agentID, cwd, turnID string
 		root := filepath.Clean(cwd)
 		for _, other := range others {
 			other.mu.Lock()
-			if other.turnCP != nil && other.snap.Status == protocol.AgentStatusRunning && filepath.Clean(other.snap.Cwd) == root {
+			shared := other.turnCP != nil && other.snap.Status == protocol.AgentStatusRunning && filepath.Clean(other.snap.Cwd) == root
+			if shared {
 				other.turnCP.shared = true
-				cp.shared = true
 			}
 			other.mu.Unlock()
+			if shared {
+				la.mu.Lock()
+				cp.shared = true
+				la.mu.Unlock()
+			}
 		}
 	}
 	la.mu.Lock()
-	la.turnCP = cp
+	cp.startRef = ref
 	la.mu.Unlock()
 	return ref
 }

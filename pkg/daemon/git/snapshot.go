@@ -90,10 +90,16 @@ func PinSnapshot(ctx context.Context, cwd, ref string) (string, error) {
 		return "", err
 	}
 	sha := strings.TrimSpace(out)
-	if _, err := runGit(ctx, cwd, "update-ref", ref, sha); err != nil {
+	if err := PinRef(ctx, cwd, ref, sha); err != nil {
 		return "", err
 	}
 	return sha, nil
+}
+
+// PinRef points ref at an existing commit, such as a forked agent's copy of another agent's checkpoint, so git gc keeps the commit while ref exists.
+func PinRef(ctx context.Context, cwd, ref, sha string) error {
+	_, err := runGit(ctx, cwd, "update-ref", ref, sha)
+	return err
 }
 
 // DeleteRefs removes every ref under prefix, such as an agent's pinned checkpoints.
@@ -142,6 +148,10 @@ func (s *Service) turnDiff(ctx context.Context, cwd string, opts DiffOptions, bu
 	from, to := strings.TrimSpace(opts.FromRef), strings.TrimSpace(opts.ToRef)
 	if from == "" {
 		return nil, &protocol.CheckoutError{Code: protocol.CheckoutErrCheckpointMissing, Message: "turn has no start checkpoint"}, nil
+	}
+	// The refs come from the client and end up as git arguments, so one that git would read as an option is rejected.
+	if strings.HasPrefix(from, "-") || strings.HasPrefix(to, "-") {
+		return nil, nil, errors.New("invalid turn checkpoint")
 	}
 	for _, id := range []string{from, to} {
 		if id != "" && !objectExists(ctx, cwd, id) {
