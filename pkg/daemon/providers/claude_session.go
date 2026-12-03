@@ -174,6 +174,7 @@ func claudeInteractiveArgs(prefix []string, req TurnRequest) []string {
 	if req.Resume != nil && req.Resume.SessionID != "" {
 		args = append(args, "--resume", req.Resume.SessionID)
 	}
+	// Auto passes no --permission-mode: Claude's own auto classifier stays off and every gated tool keeps going through the stdio permission prompt, where Kaji's auto review decides it.
 	switch req.Mode {
 	case "plan":
 		args = append(args, "--permission-mode", "plan")

@@ -114,6 +114,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 			args = append(args, "--mcp-config", tmpFile)
 		}
 	}
+	// Auto passes no --permission-mode: Claude's own auto classifier stays off and every gated tool keeps going through the stdio permission prompt, where Kaji's auto review decides it.
 	switch req.Mode {
 	case "plan":
 		args = append(args, "--permission-mode", "plan")

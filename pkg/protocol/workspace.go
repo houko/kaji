@@ -407,6 +407,8 @@ type DaemonConfig struct {
 	AskParentTimeoutMinutes int `json:"askParentTimeoutMinutes,omitempty" yaml:"ask_parent_timeout_minutes,omitempty"`
 	// MetadataGeneration configures LLM-generated titles, branch names, commit messages, and PR text.
 	MetadataGeneration MetadataGenerationConfig `json:"metadataGeneration" yaml:"metadata_generation,omitempty"`
+	// AutoReview selects the reviewer models of the auto permission mode.
+	AutoReview AutoReviewConfig `json:"autoReview" yaml:"auto_review,omitempty"`
 	// EnableTerminalAgentHooks installs Kaji's activity hooks into Claude Code, Codex and OpenCode configs so agents in terminals report working, finished and needs-input.
 	EnableTerminalAgentHooks bool `json:"enableTerminalAgentHooks" yaml:"enable_terminal_agent_hooks"`
 	// PluginsEnabled gates every installed (non-builtin) plugin: processes, hooks and commands.

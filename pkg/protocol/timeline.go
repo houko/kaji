@@ -22,6 +22,8 @@ const (
 	// TimelineGoalTurn records the directive the daemon sent to start a goal turn; TimelineGoalAchieved is the divider recorded when the agent completes its goal.
 	TimelineGoalTurn     TimelineItemType = "goal_turn"
 	TimelineGoalAchieved TimelineItemType = "goal_achieved"
+	// TimelineAutoReview records a decision auto mode made for a tool request without asking the user, or its once-per-session reviewer-unavailable notice.
+	TimelineAutoReview TimelineItemType = "auto_review"
 )
 
 // ToolCallStatus tracks the lifecycle of an individual tool invocation.
@@ -116,6 +118,8 @@ type TimelineItem struct {
 	VisualHeight int    `json:"visualHeight,omitempty"`
 	// Goal details a TimelineGoalTurn or TimelineGoalAchieved row.
 	Goal *TimelineGoal `json:"goal,omitempty"`
+	// AutoReview details a TimelineAutoReview row.
+	AutoReview *AutoReview `json:"autoReview,omitempty"`
 }
 
 // TurnDiffStat summarizes what one agent turn changed in its checkout, between its start and end checkpoints.

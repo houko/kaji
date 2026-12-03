@@ -254,7 +254,7 @@ func (opt *acpConfigOption) hasValue(v string) bool {
 
 // acpModeAlias maps Kaji's generic mode ids onto an agent's own mode ids when the agent does not offer the generic id (e.g. "full-access" -> "bypassPermissions" / "yolo").
 func acpModeAlias(st *acpSessionState, mode string) string {
-	if mode == "" || st.hasMode(mode) {
+	if mode == "" || (mode != protocol.AgentModeAuto && st.hasMode(mode)) {
 		return mode
 	}
 	var candidates []string
@@ -263,8 +263,9 @@ func acpModeAlias(st *acpSessionState, mode string) string {
 		candidates = []string{"bypassPermissions", "yolo", "full-access", "auto", "agent"}
 	case "plan":
 		candidates = []string{"plan", "read-only", "readonly"}
-	case "default":
-		candidates = []string{"default", "code", "agent", "build"}
+	case "default", protocol.AgentModeAuto:
+		// Auto runs on the agent's ask-before-acting mode, never on a native "auto" that may approve tools itself, so every permission request reaches Kaji's review.
+		candidates = defaultLikeModes
 	}
 	for _, c := range candidates {
 		for _, m := range st.Modes {
@@ -336,7 +337,7 @@ func acpSelectionCalls(st *acpSessionState, sessionID string, req TurnRequest) [
 			calls = append(calls, acpCall{method: "session/set_config_option", params: map[string]any{"sessionId": sessionID, "configId": modeOpt.ID, "value": target}})
 		case target != "" && st.hasMode(target):
 			calls = append(calls, acpCall{method: "session/set_mode", params: map[string]any{"sessionId": sessionID, "modeId": target}})
-		case len(st.Modes) == 0 && req.Mode != "default":
+		case len(st.Modes) == 0 && req.Mode != "default" && req.Mode != protocol.AgentModeAuto:
 			calls = append(calls, acpCall{method: "session/set_mode", params: map[string]any{"sessionId": sessionID, "modeId": req.Mode}, bestEffort: true})
 		}
 	}
@@ -498,5 +499,5 @@ func (p *ACPProvider) FetchCatalog(ctx context.Context, launch LaunchOverride) (
 	if len(cmds) > 0 {
 		p.setCommands(cmds)
 	}
-	return ProviderCatalog{Models: st.Models, Modes: st.Modes, Commands: cmds}, nil
+	return ProviderCatalog{Models: st.Models, Modes: withAutoMode(st.Modes), Commands: cmds}, nil
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/yldm/kaji/pkg/daemon/providers"
+	"github.com/yldm/kaji/pkg/protocol"
 )
 
 // patchProviderOptions applies an UpdateAgentRequest.ProviderOptions patch: a nil value removes the key, anything else is deep-merged over the agent's current options.
@@ -34,7 +35,7 @@ func patchProviderOptions(current, patch map[string]any) map[string]any {
 func (s *managerSink) OnSessionInfo(info providers.SessionInfo) {
 	s.la.mu.Lock()
 	changed := false
-	if info.ModeID != "" && info.ModeID != s.la.snap.Mode {
+	if info.ModeID != "" && info.ModeID != s.la.snap.Mode && !(s.la.snap.Mode == protocol.AgentModeAuto && providers.IsDefaultLikeMode(info.ModeID)) {
 		s.la.snap.Mode = info.ModeID
 		changed = true
 	}

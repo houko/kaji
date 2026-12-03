@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm/kaji/pkg/daemon/agent/autoreview"
 	"github.com/yldm/kaji/pkg/daemon/providers"
 	"github.com/yldm/kaji/pkg/daemon/store"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -54,6 +55,8 @@ type liveAgent struct {
 	goal goalRun
 	// turnCP is the running turn's start checkpoint (see turn_checkpoint.go).
 	turnCP *turnCheckpoint
+	// autoReviewNoticed is set once this session showed the auto review unavailable notice; choosing auto mode again clears it (see auto_review.go).
+	autoReviewNoticed bool
 }
 
 // Manager owns the lifecycle state machine, timeline persistence, permission prompts,
@@ -77,6 +80,8 @@ type Manager struct {
 	// usageWindows and autoResumeDefault feed usage-limit recovery (see usage_limit.go).
 	usageWindows      func(provider string) []protocol.UsageMetric
 	autoResumeDefault func() bool
+	// autoReviewer is the model reviewer of the auto permission mode (see auto_review.go). It is atomic because it is read while a turn waits on a permission.
+	autoReviewer atomic.Pointer[autoreview.Generator]
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
@@ -611,11 +616,11 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 		SteerCh:        steerCh,
 		Options:        snap.ProviderOptions,
 		AskPermission: func(pctx context.Context, permReq protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
-			resp, err := m.requestPermission(pctx, la, permReq)
+			resp, err := m.requestPermission(pctx, la, sink, permReq)
 			return resp.Decision, err
 		},
 		AskPermissionResponse: func(pctx context.Context, permReq protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error) {
-			return m.requestPermission(pctx, la, permReq)
+			return m.requestPermission(pctx, la, sink, permReq)
 		},
 		AskQuestion: func(qctx context.Context, qReq protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
 			return m.requestQuestion(qctx, la, qReq)
@@ -751,7 +756,7 @@ func (m *Manager) ResolveQuestion(req protocol.QuestionAnswerRequest) error {
 	return nil
 }
 
-func (m *Manager) requestPermission(ctx context.Context, la *liveAgent, req protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error) {
+func (m *Manager) requestPermission(ctx context.Context, la *liveAgent, sink *managerSink, req protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error) {
 	if req.ID == "" {
 		req.ID = "perm-" + uuid.NewString()[:8]
 	}
@@ -762,10 +767,20 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveAgent, req prot
 		req.CreatedAt = time.Now().UTC()
 	}
 	la.mu.Lock()
-	if la.alwaysAllow[req.ToolName] {
-		la.mu.Unlock()
+	auto := la.snap.Mode == protocol.AgentModeAuto
+	alwaysAllowed := la.alwaysAllow[req.ToolName]
+	la.mu.Unlock()
+	if auto {
+		// Auto mode classifies before "allow always" applies, so one allow-always on a shell tool cannot switch off review of every later command.
+		resp, review, done := m.autoReviewPermission(ctx, la, sink, req, alwaysAllowed)
+		if done {
+			return resp, nil
+		}
+		req.AutoReview = review
+	} else if alwaysAllowed {
 		return protocol.PermissionResponseRequest{AgentID: req.AgentID, PermissionID: req.ID, Decision: protocol.PermissionAllowAlways}, nil
 	}
+	la.mu.Lock()
 	ch := make(chan protocol.PermissionResponseRequest, 1)
 	la.permWaiters[req.ID] = ch
 	hadPending := len(la.snap.PendingPermissions) > 0 || len(la.snap.PendingQuestions) > 0
@@ -1077,6 +1092,9 @@ func (m *Manager) Update(req protocol.UpdateAgentRequest) (protocol.AgentSnapsho
 		la.usage.settle(false)
 	}
 	if req.Mode != "" {
+		if req.Mode != la.snap.Mode {
+			la.autoReviewNoticed = false
+		}
 		la.snap.Mode = req.Mode
 	}
 	if req.ThinkingOption != "" {
