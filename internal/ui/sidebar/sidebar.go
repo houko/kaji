@@ -62,7 +62,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			}
 		},
 		Children: []core.Node{
-			// Top header: Kaji wordmark + Command Center + New Workspace
+			// Top header: Kaji mark and name + Command Center + New Workspace
 			core.View{
 				Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 				Style: core.Style{
@@ -76,22 +76,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 						Children: []core.Node{
-							core.View{
-								Style: core.Style{
-									Width:          core.Pt(22),
-									Height:         core.Pt(22),
-									CornerRadius:   6,
-									AlignItems:     core.AlignCenter,
-									JustifyContent: core.JustifyCenter,
-									Background:     theme.IdentityFill("indigo"),
-								},
-								Children: []core.Node{
-									core.Text{
-										Content: "K",
-										Style:   core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, Color: core.RGB(0xffffff)},
-									},
-								},
-							},
+							theme.KajiMark{Size: 22, TestID: "sidebar-brand-mark"},
 							ui.Textf(func() string { return locales.AppName(cx) }, 14, ui.Semibold, colors.Text),
 						},
 					},
