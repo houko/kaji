@@ -513,16 +513,22 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		case "turn/completed":
 			if tn, ok := params["turn"].(map[string]any); ok {
 				if st := firstString(tn, "status"); st == "failed" {
-					if em := firstString(tn, "error"); em != "" {
-						signalDone(errors.New(em))
+					if err := codexTurnError(tn["error"]); err != nil {
+						signalDone(err)
 						return
 					}
 				}
 			}
 			signalDone(nil)
 		case "error":
-			if em := firstString(params, "message", "error"); em != "" {
+			if willRetry, _ := params["willRetry"].(bool); willRetry {
+				// Codex retries this request itself; the turn has not failed.
+				break
+			}
+			if em := firstString(params, "message"); em != "" {
 				signalDone(errors.New(em))
+			} else if err := codexTurnError(params["error"]); err != nil {
+				signalDone(err)
 			}
 		}
 	}

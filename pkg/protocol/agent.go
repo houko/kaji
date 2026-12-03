@@ -275,6 +275,8 @@ type AgentSnapshot struct {
 	BackgroundWork []BackgroundWorkItem `json:"backgroundWork,omitempty"`
 	// ProviderSubagents are subagents spawned inside the provider harness, oldest first.
 	ProviderSubagents []ProviderSubagent `json:"providerSubagents,omitempty"`
+	// UsageLimit is set while the last turn's failure is an account usage limit; it clears when the next turn starts.
+	UsageLimit *AgentUsageLimit `json:"usageLimit,omitempty"`
 }
 
 // ProviderSessionSummary describes a historical provider session available to import/resume.

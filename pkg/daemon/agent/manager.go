@@ -48,6 +48,8 @@ type liveAgent struct {
 	// stalledTurnID and stallErr mark the turn the stall watchdog stopped, so it settles as stalled however the provider returns.
 	stalledTurnID string
 	stallErr      error
+	// usage tracks the running turn's usage-limit evidence and the armed continuation at reset (see usage_limit.go).
+	usage usageLimitState
 }
 
 // Manager owns the lifecycle state machine, timeline persistence, permission prompts,
@@ -68,6 +70,9 @@ type Manager struct {
 	handoffBudget atomic.Pointer[func() int]
 	// stall aborts running turns that stop making progress (see stall.go).
 	stall turnStallWatch
+	// usageWindows and autoResumeDefault feed usage-limit recovery (see usage_limit.go).
+	usageWindows      func(provider string) []protocol.UsageMetric
+	autoResumeDefault func() bool
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
@@ -107,6 +112,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 	if err := m.loadOrchestration(); err != nil {
 		return nil, err
 	}
+	m.rearmUsageResumes()
 	return m, nil
 }
 
@@ -391,6 +397,7 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 		la.snap.Title = deriveAgentTitle(req.Text)
 	}
 	turnID := "turn-" + uuid.NewString()[:8]
+	la.beginTurnUsageLocked()
 	la.snap.Status = protocol.AgentStatusRunning
 	la.snap.ActiveTurnID = turnID
 	la.snap.LastError = ""
@@ -415,7 +422,10 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 		CheckpointRef: cpRef,
 	}
 	prompt := req.Text
-	if src != nil {
+	switch {
+	case src != nil && src.Kind == protocol.AgentMessageKindUsageResume:
+		item = usageResumedItem(item)
+	case src != nil:
 		item = sourcedMessageItem(item, src)
 		prompt = formatAgentMessage(item.ID, src, req.Text)
 	}
@@ -818,6 +828,7 @@ func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) erro
 
 func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnResult, turnErr error) {
 	var nextQueued *protocol.QueuedMessage
+	limitInputs := m.usageLimitInputs()
 
 	la.mu.Lock()
 	if la.snap.ActiveTurnID != turnID {
@@ -861,6 +872,10 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		la.snap.Status = protocol.AgentStatusError
 		la.snap.LastError = turnErr.Error()
 		la.dispatchAfterCancel = false
+		la.snap.UsageLimit = limitInputs.classifyLocked(la, turnID, turnErr, time.Now())
+		if la.snap.UsageLimit.WaitingForReset() {
+			m.armUsageResumeLocked(la)
+		}
 	default:
 		la.snap.Status = protocol.AgentStatusIdle
 		la.snap.LastError = ""
@@ -962,7 +977,10 @@ func (m *Manager) Abort(agentID string) error {
 	la.mu.Unlock()
 	if cancel != nil {
 		cancel()
+		return nil
 	}
+	// Stopping an agent that waits for its usage limit to reset cancels the continuation.
+	m.cancelUsageResume(la)
 	return nil
 }
 
@@ -988,7 +1006,7 @@ func (m *Manager) Update(req protocol.UpdateAgentRequest) (protocol.AgentSnapsho
 		budget = m.handoffBudgetTokens(req.Provider, model)
 	}
 	la.mu.Lock()
-	oldProvider := la.snap.Provider
+	oldProvider, oldModel := la.snap.Provider, la.snap.Model
 	if req.Title != "" {
 		la.snap.Title = req.Title
 	}
@@ -1004,6 +1022,11 @@ func (m *Manager) Update(req protocol.UpdateAgentRequest) (protocol.AgentSnapsho
 	}
 	if req.Model != "" {
 		la.snap.Model = req.Model
+	}
+	if la.snap.Provider != oldProvider || la.snap.Model != oldModel {
+		// The limit belonged to the previous model's account window.
+		la.snap.UsageLimit = nil
+		la.usage.settle(false)
 	}
 	if req.Mode != "" {
 		la.snap.Mode = req.Mode
@@ -1045,6 +1068,9 @@ func (m *Manager) Archive(agentID string, archived bool) (protocol.AgentSnapshot
 	}
 	la.mu.Lock()
 	la.snap.Archived = archived
+	if archived {
+		la.cancelUsageResumeLocked()
+	}
 	saved, err := m.store.SaveAgent(la.snap)
 	if err == nil {
 		la.snap = saved
@@ -1075,6 +1101,7 @@ func (m *Manager) Delete(agentID string) error {
 	if la, ok := m.lookup(agentID); ok {
 		la.mu.Lock()
 		la.deleted = true
+		la.usage.settle(false)
 		providerID := la.snap.Provider
 		la.mu.Unlock()
 		m.forgetAgentRuntime(agentID, providerID)
@@ -1206,6 +1233,7 @@ func (s *managerSink) OnReasoningDelta(text string) {
 }
 
 func (s *managerSink) OnAssistantDelta(text string) {
+	s.markOutput()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.assistantRow == nil {
@@ -1237,6 +1265,7 @@ func (s *managerSink) OnAssistantDelta(text string) {
 }
 
 func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.ToolCallDetail) {
+	s.markOutput()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Reset assistant row so prose after a tool call begins a fresh message block.

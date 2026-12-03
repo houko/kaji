@@ -65,6 +65,8 @@ func formatTimelineItem(item protocol.TimelineItem) string {
 		return fmt.Sprintf("[%s] %s", strings.ToUpper(sev[:1])+sev[1:], text)
 	case protocol.TimelineProviderSwitch:
 		return "[Provider] " + text
+	case protocol.TimelineUsageResumed:
+		return "[Usage restored] " + text
 	default:
 		if text == "" {
 			return ""

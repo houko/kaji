@@ -7,7 +7,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// wireLiveUsage points the usage sources that start local CLIs (Muse, Antigravity) at the configured executables, and merges account usage that running agents observe into the usage cache and pushes the updated snapshot to every client, so the Usage view and sidebar summary refresh without polling the vendor endpoints.
+// wireLiveUsage points the usage sources that start local CLIs (Muse, Antigravity) at the configured executables, and merges account usage that running agents observe into the usage cache and pushes the updated snapshot to every client, so the Usage view and sidebar summary refresh without polling the vendor endpoints. The agent manager reads the cached windows back to find when a usage limit resets.
 func (d *Daemon) wireLiveUsage() {
 	providerByCommand := map[string]string{"muse": "muse", "agy": "antigravity"}
 	d.usage.SetBinaryLookup(func(name string) string {
@@ -18,4 +18,6 @@ func (d *Daemon) wireLiveUsage() {
 			d.broadcastSessionEvent(protocol.MsgUsageUpdateEvent, snap)
 		}
 	})
+	d.agents.SetUsageWindows(d.usage.Windows)
+	d.agents.SetUsageLimitAutoResume(func() bool { return d.cfgMgr.Config().UsageLimitAutoResume })
 }

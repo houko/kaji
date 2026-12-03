@@ -406,11 +406,12 @@ func TerminalAttentionTitle(reason string) string {
 
 // Agent state buckets, most urgent first in WorkspaceStateBucket's ranking.
 const (
-	BucketNeedsInput = "needs_input" // a permission or question waits for the user
-	BucketFailed     = "failed"      // an unread error
-	BucketRunning    = "running"
-	BucketAttention  = "attention" // an unread finish
-	BucketDone       = "done"      // settled and read
+	BucketNeedsInput   = "needs_input" // a permission or question waits for the user
+	BucketFailed       = "failed"      // an unread error
+	BucketRunning      = "running"
+	BucketWaitingReset = "waiting_reset" // a usage limit stopped the turn, which continues once the limit resets
+	BucketAttention    = "attention"     // an unread finish
+	BucketDone         = "done"          // settled and read
 )
 
 // AgentNeedsInput reports whether a permission or question prompt waits for the user.
@@ -421,11 +422,13 @@ func AgentNeedsInput(a AgentSnapshot) bool {
 	return a.AttentionRequired && AttentionKind(a.AttentionReason) == AttentionPermission
 }
 
-// AgentStateBucket classifies an agent the way Paseo's sidebar does. An error counts as a notification like a finish: once read, the agent shows as done even though its status stays "error" until the next turn.
+// AgentStateBucket classifies an agent the way Paseo's sidebar does. An error counts as a notification like a finish: once read, the agent shows as done even though its status stays "error" until the next turn. A usage-limit error that continues at reset waits rather than fails.
 func AgentStateBucket(a AgentSnapshot) string {
 	switch {
 	case AgentNeedsInput(a):
 		return BucketNeedsInput
+	case a.UsageLimit.WaitingForReset() && a.Status == AgentStatusError:
+		return BucketWaitingReset
 	case a.AttentionRequired && a.AttentionReason == AttentionError:
 		return BucketFailed
 	case a.Status == AgentStatusRunning || a.Status == AgentStatusInitializing:
@@ -437,11 +440,12 @@ func AgentStateBucket(a AgentSnapshot) string {
 }
 
 var workspaceBucketRank = map[string]int{
-	BucketNeedsInput: 0,
-	BucketFailed:     1,
-	BucketRunning:    2,
-	BucketAttention:  3,
-	BucketDone:       4,
+	BucketNeedsInput:   0,
+	BucketFailed:       1,
+	BucketRunning:      2,
+	BucketWaitingReset: 3,
+	BucketAttention:    4,
+	BucketDone:         5,
 }
 
 // WorkspaceStateBucket collapses the buckets of a workspace's non-archived agents into the most urgent one; a working workspace keeps showing as running over an unread finish.

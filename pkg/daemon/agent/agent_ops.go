@@ -38,6 +38,9 @@ func (m *Manager) Reload(ctx context.Context, agentID string) (protocol.AgentSna
 		la.snap.Status = protocol.AgentStatusIdle
 	}
 	la.snap.LastError = ""
+	// Reloading settles the failed turn, so a usage-limit continuation armed for it would later act on an agent that no longer shows the limit.
+	la.snap.UsageLimit = nil
+	la.usage.settle(false)
 	la.alwaysAllow = make(map[string]bool)
 	saved, err := m.store.SaveAgent(la.snap)
 	if err == nil {

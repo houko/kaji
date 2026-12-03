@@ -3,6 +3,7 @@
 package providers
 
 import (
+	"errors"
 	"math"
 	"net/url"
 	"strconv"
@@ -26,6 +27,35 @@ func observeUsage(sink EventSink, obs usage.Observation) {
 	if o, ok := sink.(UsageObserverSink); ok {
 		o.OnUsageObserved(obs)
 	}
+}
+
+// UsageLimitError is a turn failure the provider identified as an account usage limit (a Claude Code rate_limit error, Codex usageLimitExceeded). ResetAt is the reset time the provider reported in structured form, zero when it reported none.
+type UsageLimitError struct {
+	Message string
+	ResetAt time.Time
+}
+
+func (e *UsageLimitError) Error() string { return e.Message }
+
+// readClaudeRateLimitRejection reads which window a Claude Code rate_limit_event describes and whether it rejected the request, with the window's reset time. Each event describes one window, so a window stays rejected until an event for the same window reports another status.
+func readClaudeRateLimitRejection(info any) (window string, resetAt time.Time, rejected, ok bool) {
+	m, isMap := info.(map[string]any)
+	if !isMap {
+		return "", time.Time{}, false, false
+	}
+	status, _ := m["status"].(string)
+	if status == "" {
+		return "", time.Time{}, false, false
+	}
+	window, _ = m["rateLimitType"].(string)
+	if resets, ok := finiteNumber(m["resetsAt"]); ok && resets > 0 {
+		// resetsAt is epoch seconds; tolerate milliseconds.
+		if resets > 1e12 {
+			resets /= 1000
+		}
+		resetAt = time.Unix(int64(resets), 0).UTC()
+	}
+	return window, resetAt, status == "rejected", true
 }
 
 // claudeRateLimitWindows maps rate_limit_event window names to the ids the Claude usage probe gives the same limits.
@@ -195,4 +225,26 @@ func epochSecondsToISO(seconds float64) string {
 		return ""
 	}
 	return time.Unix(int64(seconds), 0).UTC().Format(time.RFC3339)
+}
+
+// codexTurnError converts a Codex app-server turn error, either a message string or a TurnError object {message, codexErrorInfo}, into an error; usageLimitExceeded becomes a UsageLimitError whose reset time the agent manager resolves from the account windows or the message.
+func codexTurnError(v any) error {
+	switch e := v.(type) {
+	case string:
+		if e = strings.TrimSpace(e); e != "" {
+			return errors.New(e)
+		}
+	case map[string]any:
+		msg := strings.TrimSpace(stringField(e, "message"))
+		if info, _ := e["codexErrorInfo"].(string); info == "usageLimitExceeded" {
+			if msg == "" {
+				msg = "Codex usage limit reached"
+			}
+			return &UsageLimitError{Message: msg}
+		}
+		if msg != "" {
+			return errors.New(msg)
+		}
+	}
+	return nil
 }

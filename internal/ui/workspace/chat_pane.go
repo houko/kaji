@@ -573,6 +573,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 			// Interactive pending permission cards & structured question / plan approval cards
 			pendingPermissionsBar(cx, app),
 			pendingQuestionsBar(cx, app),
+			usageLimitBar(cx, app),
 
 			// Interactive Agent Queue drawer (Send Now / Remove per queued message)
 			core.Show{
@@ -1306,6 +1307,9 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 
 	case protocol.TimelinePlugin:
 		return pluginTimelineCard(cx, itemFn)
+
+	case protocol.TimelineUsageResumed:
+		return usageLimitResumedRow(cx)
 
 	default:
 		return core.View{

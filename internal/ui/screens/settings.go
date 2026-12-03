@@ -245,6 +245,34 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				},
+				ui.FormRow{
+					TitleFunc:  func() string { return locales.SettingsUsageLimitAutoResume(cx) },
+					DetailFunc: func() string { return locales.SettingsUsageLimitAutoResumeDetail(cx) },
+					Control: ui.Switch{
+						TestID:  "settings-usage-limit-auto-resume-switch",
+						Checked: func() bool { return app.DaemonConfig.Get().UsageLimitAutoResume },
+						OnChange: func(v bool) {
+							cl := app.Client()
+							if cl == nil {
+								return
+							}
+							cfg := app.DaemonConfig.GetUntracked()
+							cfg.UsageLimitAutoResume = v
+							go func() {
+								ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+								defer cancel()
+								saved, err := cl.SetDaemonConfig(ctx, cfg)
+								app.Scope.Post(func() {
+									if err != nil {
+										app.NotifyError(err.Error())
+										return
+									}
+									app.DaemonConfig.Set(saved)
+								})
+							}()
+						},
+					},
+				},
 			},
 		},
 		ui.FormSection{
