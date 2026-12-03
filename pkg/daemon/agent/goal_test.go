@@ -392,7 +392,9 @@ func TestGoalPauseAndStopWin(t *testing.T) {
 	if _, err := mgr.UpdateGoal(protocol.AgentGoalUpdateRequest{AgentID: ag.ID, Paused: &resume}); err != nil {
 		t.Fatal(err)
 	}
-	waitAgent(t, mgr, ag.ID, func(s protocol.AgentSnapshot) bool { return s.Status == protocol.AgentStatusRunning && s.Goal.Turns == 2 })
+	waitAgent(t, mgr, ag.ID, func(s protocol.AgentSnapshot) bool {
+		return s.Status == protocol.AgentStatusRunning && s.Goal.Turns == 2
+	})
 	if err := mgr.Abort(ag.ID); err != nil {
 		t.Fatal(err)
 	}
