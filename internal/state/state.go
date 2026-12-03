@@ -186,6 +186,9 @@ type AppState struct {
 	Plugins    *core.Signal[[]protocol.PluginManifest]
 	Sessions   *core.Signal[[]protocol.ProviderSessionSummary]
 
+	// workspaceWrites numbers the local workspace writes for RefreshAll (workspace_writes.go).
+	workspaceWrites workspaceWriteLog
+
 	// Active Workspace State
 	SelectedWorkspaceID *core.Signal[string]
 	SelectedAgentID     *core.Signal[string]
@@ -841,6 +844,7 @@ func (s *AppState) RefreshAll() {
 	}
 	cmdProvider := s.ComposerProvider.GetUntracked()
 	cmdCwd := s.selectedWorkspaceCwdUntracked()
+	wsSince := s.workspaceWrites.count.Load()
 	s.LoadAgentPRRefs()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -870,7 +874,7 @@ func (s *AppState) RefreshAll() {
 					s.Projects.Set(projects)
 				}
 				if wsErr == nil {
-					s.Workspaces.Set(workspaces)
+					s.Workspaces.Set(s.mergeWorkspaceSnapshot(workspaces, wsSince))
 				}
 				if lblErr == nil {
 					s.Labels.Set(labels)
@@ -2047,6 +2051,7 @@ func (s *AppState) upsertProject(p protocol.Project) {
 }
 
 func (s *AppState) upsertWorkspace(w protocol.Workspace) {
+	s.workspaceWrites.mark(w.ID)
 	list := append([]protocol.Workspace(nil), s.Workspaces.GetUntracked()...)
 	for i := range list {
 		if list[i].ID == w.ID {
