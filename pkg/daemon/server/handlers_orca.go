@@ -10,13 +10,13 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/joho/godotenv"
 	"github.com/yldm/kaji/pkg/daemon/ports"
 	"github.com/yldm/kaji/pkg/protocol"
+	"mvdan.cc/sh/v3/syntax"
 )
 
 // handleOrcaSessionRPC implements Orca-inspired ADE backend RPCs:
@@ -253,7 +253,7 @@ func parseDotEnvFile(path string) map[string]string {
 	return env
 }
 
-// writeDotEnvFile writes env as a .env file that parseDotEnvFile reads back, keeping it private to the owner.
+// writeDotEnvFile writes env as a .env file that parseDotEnvFile reads back, keeping it private to the owner. A value a POSIX shell reads literally (no spaces, quotes, `$`, `#` or escapes) is written bare, as .env files are often sourced by shells; any other value gets godotenv's escaped double-quoted form.
 func writeDotEnvFile(path string, env map[string]string) error {
 	keys := make([]string, 0, len(env))
 	for k := range env {
@@ -263,9 +263,8 @@ func writeDotEnvFile(path string, env map[string]string) error {
 	var b strings.Builder
 	for _, k := range keys {
 		v := env[k]
-		// godotenv.Marshal writes any value strconv.Atoi accepts as a bare integer, which turns "007" into 7 and "+1" into 1; such values hold only sign and digits, so quote them as they are.
-		if n, err := strconv.Atoi(v); err == nil && strconv.Itoa(n) != v {
-			fmt.Fprintf(&b, "%s=%q\n", k, v)
+		if q, err := syntax.Quote(v, syntax.LangPOSIX); err == nil && q == v {
+			fmt.Fprintf(&b, "%s=%s\n", k, v)
 			continue
 		}
 		line, err := godotenv.Marshal(map[string]string{k: v})
