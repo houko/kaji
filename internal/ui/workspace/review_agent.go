@@ -264,7 +264,7 @@ func reviewAgentMenu(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// reviewNoteAuthor names the reviewer agent that wrote a note, with the check and severity of its finding; a note a person wrote shows nothing.
+// reviewNoteAuthor is the line under a note's header naming the reviewer agent that wrote it, with the check and severity of its finding; a note a person wrote shows nothing.
 func reviewNoteAuthor(cx *core.Scope, app *state.AppState, note func() protocol.ReviewNote) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{
@@ -285,6 +285,8 @@ func reviewNoteAuthor(cx *core.Scope, app *state.AppState, note func() protocol.
 				return name
 			}, 11.5, ui.Medium, colors.Muted)
 			author.TestID = "review-note-author-" + core.Untracked(cx, note).ID
+			author.MaxLines = 1
+			author.Style.FlexShrink = core.Shrink(1)
 			return core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 				Children: []core.Node{
