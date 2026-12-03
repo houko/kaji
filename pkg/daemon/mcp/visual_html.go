@@ -15,8 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	xhtml "golang.org/x/net/html"
 	"github.com/yldm/kaji/pkg/daemon/files"
+	xhtml "golang.org/x/net/html"
 )
 
 // Limits on a published visual. A page stays within the size file.read returns as text, so every client can fetch it.
