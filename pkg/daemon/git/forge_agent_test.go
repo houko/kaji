@@ -157,6 +157,10 @@ func TestTailLogLines(t *testing.T) {
 	if !truncated || strings.Count(tail, "\n") != 1999 {
 		t.Fatalf("2000 lines must fit the scaled byte budget, got %d lines", strings.Count(tail, "\n")+1)
 	}
+	// A client asking the check details RPC for more than the maximum gets the maximum.
+	if tail, _ = tailLogLines(b.String(), 1<<40); strings.Count(tail, "\n") != 1999 {
+		t.Fatalf("an oversized tail must be capped at 2000 lines, got %d", strings.Count(tail, "\n")+1)
+	}
 	if tail, truncated = tailLogLines("only\n", 0); truncated || tail != "only" {
 		t.Fatalf("short log: %q %v", tail, truncated)
 	}

@@ -540,11 +540,12 @@ func tailLog(log string) (string, bool) {
 	return tailLogLines(log, checkLogTailLines)
 }
 
-// tailLogLines keeps the last n lines of a log, within a byte budget that grows with n from checkLogTailBytes at checkLogTailLines.
+// tailLogLines keeps the last n lines of a log (checkLogTailLines when unset, at most protocol.MaxCILogTailLines), within a byte budget that grows with n from checkLogTailBytes at checkLogTailLines.
 func tailLogLines(log string, n int) (string, bool) {
 	if n <= 0 {
 		n = checkLogTailLines
 	}
+	n = min(n, protocol.MaxCILogTailLines)
 	maxBytes := max(checkLogTailBytes, checkLogTailBytes*n/checkLogTailLines)
 	log = strings.TrimRight(log, "\n")
 	truncated := false
