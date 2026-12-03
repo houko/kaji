@@ -280,6 +280,11 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 			return TurnResult{}, err
 		}
 	}
+	if host, ok := demoMoveHost(req.Prompt); ok {
+		if err := m.runDemoMove(ctx, req, sink, host); err != nil {
+			return TurnResult{}, err
+		}
+	}
 
 	// 5. Update todos to completed.
 	sink.OnTodos([]protocol.TodoItem{
