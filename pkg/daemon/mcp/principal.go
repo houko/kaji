@@ -54,6 +54,13 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"set_agent_mode":           protocol.PermWorkspaceWrite,
 	"archive_agent":            protocol.PermWorkspaceWrite,
 	"kill_agent":               protocol.PermWorkspaceManage,
+	"list_agent_queue":         protocol.PermWorkspaceRead,
+	"update_queued_message":    protocol.PermWorkspaceWrite,
+	"remove_queued_message":    protocol.PermWorkspaceWrite,
+	"move_queued_message":      protocol.PermWorkspaceWrite,
+	"merge_queued_messages":    protocol.PermWorkspaceWrite,
+	"send_queued_now":          protocol.PermWorkspaceWrite,
+	"reply":                    protocol.PermWorkspaceWrite,
 	"run_workflow":             protocol.PermAutomationManage,
 
 	// Hosts and providers
@@ -69,6 +76,7 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"capture_terminal":       protocol.PermWorkspaceRead,
 	"start_workspace_script": protocol.PermWorkspaceWrite,
 	"stop_workspace_script":  protocol.PermWorkspaceWrite,
+	"set_workspace_snooze":   protocol.PermWorkspaceWrite,
 	"create_workspace":       protocol.PermWorkspaceManage,
 	"rename_workspace":       protocol.PermWorkspaceManage,
 	"archive_workspace":      protocol.PermWorkspaceManage,
@@ -88,6 +96,7 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"run_schedule_once": protocol.PermAutomationManage,
 	"create_heartbeat":  protocol.PermAutomationManage,
 	"delete_heartbeat":  protocol.PermAutomationManage,
+	"schedule_notify":   protocol.PermAutomationManage,
 
 	// Change request watches
 	"subscribe_change_request":   protocol.PermWorkspaceWrite,
