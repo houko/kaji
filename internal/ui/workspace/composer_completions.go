@@ -90,15 +90,18 @@ func completions(trigger rune, query string, src completionSources) []completion
 			}
 		}
 	case triggerCommand:
-		n := 0
+		// A provider can list a command the daemon lists too; the first one stands.
+		seen := map[string]bool{}
 		for _, cmd := range src.Commands {
-			if n == completionCommands {
+			if len(seen) == completionCommands {
 				break
 			}
-			if q == "" || strings.Contains(strings.ToLower(strings.TrimPrefix(cmd.Name, "/")), q) {
-				out = append(out, completion{Kind: completionCommand, Command: cmd})
-				n++
+			name := strings.TrimPrefix(cmd.Name, "/")
+			if seen[name] || q != "" && !strings.Contains(strings.ToLower(name), q) {
+				continue
 			}
+			seen[name] = true
+			out = append(out, completion{Kind: completionCommand, Command: cmd})
 		}
 		if src.Prompts != nil {
 			for i, sp := range src.Prompts(query) {

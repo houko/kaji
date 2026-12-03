@@ -17,7 +17,7 @@ func TestCompletionsByTrigger(t *testing.T) {
 	for i := range 20 {
 		commands = append(commands, protocol.SlashCommand{Name: fmt.Sprintf("/main-command-%02d", i)})
 	}
-	commands = append(commands, protocol.SlashCommand{Name: "review", Source: "builtin"})
+	commands = append(commands, protocol.SlashCommand{Name: "review", Source: "builtin"}, protocol.SlashCommand{Name: "/review", Source: "provider"})
 	var files []protocol.FileEntry
 	for i := range 15 {
 		name := fmt.Sprintf("main_%02d.go", i)
@@ -57,7 +57,7 @@ func TestCompletionsByTrigger(t *testing.T) {
 		{name: "@ offers files then agents, even with 20 matching commands", trigger: triggerMention, query: "main", src: src, want: map[completionKind]int{completionFile: completionFiles, completionAgent: 1}},
 		{name: "@ matches file paths", trigger: triggerMention, query: "readme", src: completionSources{Files: files}, want: map[completionKind]int{completionFile: 1}},
 		{name: "/ offers commands and saved prompts", trigger: triggerCommand, query: "", src: src, want: map[completionKind]int{completionCommand: completionCommands, completionPrompt: 2}},
-		{name: "/ matches a command without its slash", trigger: triggerCommand, query: "rev", src: src, want: map[completionKind]int{completionCommand: 1, completionPrompt: 2}},
+		{name: "/ matches a command without its slash, listed once", trigger: triggerCommand, query: "rev", src: src, want: map[completionKind]int{completionCommand: 1, completionPrompt: 2}},
 		{name: "$ offers skills only", trigger: triggerSkill, query: "", src: src, want: map[completionKind]int{completionSkill: 2}},
 		{name: "$ filters skills", trigger: triggerSkill, query: "pd", src: src, want: map[completionKind]int{completionSkill: 1}},
 		{name: "# offers issues and pull requests", trigger: triggerForge, query: "", src: src, want: map[completionKind]int{completionForgeItem: 2}},
