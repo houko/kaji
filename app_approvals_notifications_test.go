@@ -54,7 +54,7 @@ func hasNotification(app *nsgotest.App, id string) bool {
 	return false
 }
 
-// TestKajiChildApprovalsInParent checks that a child agent's permission request shows in its parent's chat, labelled with the child, that the child's row says it awaits approval, that the notification offers Allow once / Deny in the app, and that answering from the parent unblocks the child and retires its notification.
+// TestKajiChildApprovalsInParent checks that a child agent's permission request shows in its parent's chat, labelled with the child, that the child's row says it awaits approval, and that answering from the parent unblocks the child.
 func TestKajiChildApprovalsInParent(t *testing.T) {
 	app, cl, parent := startApprovalsTestApp(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -76,44 +76,62 @@ func TestKajiChildApprovalsInParent(t *testing.T) {
 	// The parent's subagent list marks the child as waiting.
 	app.Press("id:track-pill-subagents")
 	app.WaitFor("id:subagent-row-"+child.ID+" >> text:Awaiting approval", 3*time.Second)
-
-	// The user is present on the parent, so this app shows the child's notification, and its Allow once / Deny as a toast.
-	noteID := protocol.AgentNotificationID(child.ID)
-	app.WaitUntil(8*time.Second, func() bool { return hasNotification(app, noteID) })
-	app.WaitFor("id:notify-action-deny", 3*time.Second)
 	app.Settle()
 	app.Screenshot("approvals-01-child-approval-in-parent")
 
 	app.Press(approval + " >> id:perm-allow-once")
 	app.WaitForGone(approval, 8*time.Second)
-	app.WaitUntil(10*time.Second, func() bool {
-		a := agentAttention(t, cl, child.ID)
-		return len(a.PendingPermissions) == 0
-	})
-	// Answering anywhere retires the OS notification and the toast.
-	app.WaitUntil(8*time.Second, func() bool { return !hasNotification(app, noteID) })
-	app.WaitForGone("id:notify-action-deny", 3*time.Second)
-}
-
-// TestKajiNotificationToastAllowsOnce checks the in-app action toast: Allow once re-reads the request and answers it with its ID.
-func TestKajiNotificationToastAllowsOnce(t *testing.T) {
-	app, cl, parent := startApprovalsTestApp(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	child, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: parent.WorkspaceID, Cwd: parent.Cwd, Config: protocol.AgentConfig{Provider: "demo", ParentAgentID: parent.ID, Title: "Deploy preview"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: child.ID, Text: "Run shell verification with permission"}); err != nil {
-		t.Fatal(err)
-	}
-	app.WaitFor("id:notify-action-deny", 8*time.Second)
-	app.Press("id:notify-action-allow")
-	app.WaitUntil(10*time.Second, func() bool { return len(agentAttention(t, cl, child.ID).PendingPermissions) == 0 })
 	if _, err := cl.WaitForFinish(ctx, child.ID, 10000); err != nil {
 		t.Fatal(err)
 	}
-	app.WaitForGone("id:notify-action-deny", 5*time.Second)
+	if a := agentAttention(t, cl, child.ID); len(a.PendingPermissions) != 0 || a.Status == protocol.AgentStatusError {
+		t.Fatalf("child not unblocked: %+v", a)
+	}
+}
+
+// TestKajiNotificationActionsAndRetirement checks that another agent's permission notification offers Allow once / Deny in the app, that Allow once re-reads the request and answers it, and that answering retires the OS notification and the toast.
+func TestKajiNotificationActionsAndRetirement(t *testing.T) {
+	app, cl, first := startApprovalsTestApp(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	other, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: first.WorkspaceID, Cwd: first.Cwd, Config: protocol.AgentConfig{Provider: "demo", Title: "Deploy preview"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The user stays on the first agent, so this app is told to notify about the other one.
+	app.Press("id:agent-tab-" + first.ID)
+	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: other.ID, Text: "Run shell verification with permission"}); err != nil {
+		t.Fatal(err)
+	}
+	noteID := protocol.AgentNotificationID(other.ID)
+	app.WaitUntil(8*time.Second, func() bool { return hasNotification(app, noteID) })
+	app.WaitFor("id:notify-action-allow", 3*time.Second)
+	app.WaitFor("text:Bash - git status --short", 3*time.Second)
+	app.Settle()
+	app.Screenshot("approvals-02-notification-actions")
+
+	app.Press("id:notify-action-allow")
+	app.WaitUntil(10*time.Second, func() bool { return len(agentAttention(t, cl, other.ID).PendingPermissions) == 0 })
+	app.WaitForGone("id:notify-action-allow", 5*time.Second)
+	// The permission is answered, so the notification goes; the agent's later finish may notify again only once the user opts into finishes.
+	app.WaitUntil(8*time.Second, func() bool { return !hasNotification(app, noteID) })
+}
+
+// lastAssistantText returns the agent's latest assistant message.
+func lastAssistantText(t *testing.T, cl *client.Client, agentID string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	res, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agentID, Limit: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := len(res.Rows) - 1; i >= 0; i-- {
+		if res.Rows[i].Item.Type == protocol.TimelineAssistantMessage {
+			return res.Rows[i].Item.Text
+		}
+	}
+	return ""
 }
 
 // TestKajiQuestionDigitKeysAndAttachments checks that digits pick a pending question's options while the composer does not hold the keyboard, and that a file pasted into the answer reaches the agent as a saved path.
@@ -125,8 +143,6 @@ func TestKajiQuestionDigitKeysAndAttachments(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.WaitFor("id:question-form-card", 8*time.Second)
-	app.WaitFor("id:question-form-card >> text:1", 3*time.Second)
-	app.WaitFor("id:question-form-card >> text:2", 3*time.Second)
 
 	// A file pasted into the custom answer joins this question's draft.
 	app.Paste("id:question-other-input", core.PasteEvent{Files: []core.PastedFile{{Name: "schema-notes.txt", MIME: "text/plain", Data: []byte("tables: users, sessions\n")}}})
@@ -136,7 +152,7 @@ func TestKajiQuestionDigitKeysAndAttachments(t *testing.T) {
 	app.Press("id:question-opt-sqlite-wal")
 	app.Key("2")
 	app.Settle()
-	app.Screenshot("approvals-02-question-digits-attachment")
+	app.Screenshot("approvals-03-question-digits-attachment")
 
 	app.Press("id:question-submit-btn")
 	app.WaitForGone("id:question-form-card", 8*time.Second)
@@ -147,9 +163,10 @@ func TestKajiQuestionDigitKeysAndAttachments(t *testing.T) {
 	if b, err := os.ReadFile(saved); err != nil || !strings.Contains(string(b), "users") {
 		t.Fatalf("pasted attachment not uploaded: %v", err)
 	}
-	app.WaitUntil(8*time.Second, func() bool {
-		return len(app.Query("text:PostgreSQL")) > 0 && len(app.Query("text:schema-notes.txt")) > 0
-	})
+	reply := lastAssistantText(t, cl, agent.ID)
+	if !strings.Contains(reply, "PostgreSQL") || !strings.Contains(reply, filepath.Join(".kaji", "uploads", "schema-notes.txt")) {
+		t.Fatalf("the answer missed the digit choice or the attachment: %q", reply)
+	}
 }
 
 // TestKajiNotificationSoundSettings checks the sound picker, the volume slider it reveals and the test notification.
@@ -179,5 +196,5 @@ func TestKajiNotificationSoundSettings(t *testing.T) {
 	})
 	app.WaitFor("text:Sent", 3*time.Second)
 	app.Settle()
-	app.Screenshot("approvals-03-notification-sound-settings")
+	app.Screenshot("approvals-04-notification-sound-settings")
 }

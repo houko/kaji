@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"math"
 	"sort"
@@ -20,27 +21,33 @@ const testNotificationID = "kaji:test-notification"
 
 // --- Retirement (Cindy's notification reconciliation) ---
 
-// retireNotifications compares the attention notifications that may still show (live, by notification ID: true while the agent or terminal needs attention) with the current agents and terminals, and returns the IDs whose attention has gone, read or answered on any client, with the next live map. An agent seen for the first time without attention retires too, so a notification an earlier run left behind goes once the app learns its agent is settled. Terminals are listed per workspace, so one missing from the list keeps its entry until it shows again.
-func retireNotifications(live map[string]bool, agents []protocol.AgentSnapshot, terminals []protocol.TerminalInfo) ([]string, map[string]bool) {
-	next := make(map[string]bool, len(agents)+len(terminals))
+// retireNotifications compares the attention each notification may still show (live, by notification ID: the agent's attention kind or the terminal's attention reason, "" for none) with the current agents and terminals, and returns the IDs whose attention has gone or changed, read or answered on any client, with the next live map. A change of kind counts, as an answered permission whose agent then finishes may never be seen without attention in between; a new notification of the new kind replaces the retired one. With reconcile, the first full list of agents also retires every settled agent's notification, so one an earlier run left behind goes once the app learns its agent is settled; later new agents never do, as one may notify in the same frame it first shows. Terminals are listed per workspace, so one missing from the list keeps its entry until it shows again.
+func retireNotifications(live map[string]string, agents []protocol.AgentSnapshot, terminals []protocol.TerminalInfo, reconcile bool) ([]string, map[string]string) {
+	next := make(map[string]string, len(agents)+len(terminals))
 	var retired []string
 	for _, a := range agents {
 		id := protocol.AgentNotificationID(a.ID)
-		needs := a.AttentionRequired && !a.Archived
-		if was, seen := live[id]; !needs && (was || !seen) {
+		kind := ""
+		if a.AttentionRequired && !a.Archived {
+			kind = cmp.Or(protocol.AttentionKind(a.AttentionReason), a.AttentionReason)
+		}
+		if was, seen := live[id]; was != "" && was != kind || reconcile && !seen && kind == "" {
 			retired = append(retired, id)
 		}
-		next[id] = needs
+		next[id] = kind
 	}
 	listed := make(map[string]bool, len(terminals))
 	for _, t := range terminals {
 		id := protocol.TerminalNotificationID(t.WorkspaceID, t.ID)
 		listed[id] = true
-		needs := t.Activity != nil && t.Activity.AttentionReason != ""
-		if live[id] && !needs {
+		reason := ""
+		if t.Activity != nil {
+			reason = t.Activity.AttentionReason
+		}
+		if was := live[id]; was != "" && was != reason {
 			retired = append(retired, id)
 		}
-		next[id] = needs
+		next[id] = reason
 	}
 	for id, was := range live {
 		if _, ok := next[id]; ok {
@@ -49,7 +56,7 @@ func retireNotifications(live map[string]bool, agents []protocol.AgentSnapshot, 
 		switch {
 		case strings.HasPrefix(id, "agent:"):
 			// The agent was deleted or archived out of the list.
-			if was {
+			if was != "" {
 				retired = append(retired, id)
 			}
 		case !listed[id]:
@@ -62,12 +69,15 @@ func retireNotifications(live map[string]bool, agents []protocol.AgentSnapshot, 
 
 // initNotificationRetirement closes the OS notification and the in-app toast of every agent and terminal whose attention clears, wherever it was answered or read.
 func (s *AppState) initNotificationRetirement(cx *core.Scope) {
-	var live map[string]bool
+	var live map[string]string
+	reconciled := false
 	cx.Effect(func() {
 		agents, terminals := s.Agents.Get(), s.Terminals.Get()
 		cx.Untrack(func() {
+			reconcile := !reconciled && len(agents) > 0
+			reconciled = reconciled || reconcile
 			var retired []string
-			retired, live = retireNotifications(live, agents, terminals)
+			retired, live = retireNotifications(live, agents, terminals, reconcile)
 			for _, id := range retired {
 				cx.CloseNotification(id)
 				s.Toasts.Dismiss(id)

@@ -12,13 +12,14 @@ func TestRetireNotifications(t *testing.T) {
 	settled := protocol.AgentSnapshot{ID: "a2"}
 	termNeeds := protocol.TerminalInfo{ID: "t1", WorkspaceID: "w1", Activity: &protocol.TerminalActivity{AttentionReason: protocol.TerminalAttentionNeedsInput}}
 
-	// First sight: a settled agent's notification from an earlier run retires; a waiting agent's stays.
-	retired, live := retireNotifications(nil, []protocol.AgentSnapshot{waiting, settled}, []protocol.TerminalInfo{termNeeds})
+	// First full list: a settled agent's notification from an earlier run retires; a waiting agent's stays.
+	retired, live := retireNotifications(nil, []protocol.AgentSnapshot{waiting, settled}, []protocol.TerminalInfo{termNeeds}, true)
 	if !reflect.DeepEqual(retired, []string{"agent:a2"}) {
 		t.Fatalf("first sight retired %v", retired)
 	}
-	// Nothing changed: nothing retires again.
-	if retired, _ := retireNotifications(live, []protocol.AgentSnapshot{waiting, settled}, []protocol.TerminalInfo{termNeeds}); len(retired) != 0 {
+	// Nothing changed: nothing retires again; an agent that appears later settled leaves its notification alone, as it may be showing it this frame.
+	fresh := protocol.AgentSnapshot{ID: "a3"}
+	if retired, _ := retireNotifications(live, []protocol.AgentSnapshot{waiting, settled, fresh}, []protocol.TerminalInfo{termNeeds}, false); len(retired) != 0 {
 		t.Fatalf("unchanged state retired %v", retired)
 	}
 
@@ -27,23 +28,29 @@ func TestRetireNotifications(t *testing.T) {
 	answered.AttentionRequired, answered.AttentionReason = false, ""
 	termRead := termNeeds
 	termRead.Activity = &protocol.TerminalActivity{}
-	retired, live = retireNotifications(live, []protocol.AgentSnapshot{answered, settled}, []protocol.TerminalInfo{termRead})
+	retired, live = retireNotifications(live, []protocol.AgentSnapshot{answered, settled}, []protocol.TerminalInfo{termRead}, false)
 	if !reflect.DeepEqual(retired, []string{"agent:a1", "terminal:w1:t1"}) {
 		t.Fatalf("cleared attention retired %v", retired)
 	}
 
 	// A terminal of another workspace drops out of the list without retiring; a deleted waiting agent retires.
-	retired, live = retireNotifications(live, []protocol.AgentSnapshot{waiting}, []protocol.TerminalInfo{termNeeds})
+	retired, live = retireNotifications(live, []protocol.AgentSnapshot{waiting}, []protocol.TerminalInfo{termNeeds}, false)
 	if len(retired) != 0 {
 		t.Fatalf("attention coming back retired %v", retired)
 	}
-	retired, live = retireNotifications(live, nil, nil)
-	if !reflect.DeepEqual(retired, []string{"agent:a1"}) || !live["terminal:w1:t1"] {
+	retired, live = retireNotifications(live, nil, nil, false)
+	if !reflect.DeepEqual(retired, []string{"agent:a1"}) || live["terminal:w1:t1"] != protocol.TerminalAttentionNeedsInput {
 		t.Fatalf("deleted agent / unlisted terminal: retired %v live %v", retired, live)
+	}
+	// An answered permission whose agent finishes before the app sees it settle retires too.
+	finished := waiting
+	finished.AttentionReason = protocol.AttentionFinished
+	if retired, _ := retireNotifications(map[string]string{"agent:a1": protocol.AttentionPermission}, []protocol.AgentSnapshot{finished}, nil, false); !reflect.DeepEqual(retired, []string{"agent:a1"}) {
+		t.Fatalf("permission then finish retired %v", retired)
 	}
 	archived := waiting
 	archived.Archived = true
-	if retired, _ := retireNotifications(map[string]bool{"agent:a1": true}, []protocol.AgentSnapshot{archived}, nil); !reflect.DeepEqual(retired, []string{"agent:a1"}) {
+	if retired, _ := retireNotifications(map[string]string{"agent:a1": protocol.AttentionPermission}, []protocol.AgentSnapshot{archived}, nil, false); !reflect.DeepEqual(retired, []string{"agent:a1"}) {
 		t.Fatalf("archived agent retired %v", retired)
 	}
 }
