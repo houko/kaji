@@ -299,7 +299,9 @@ func composerTracks(cx *core.Scope, app *state.AppState, timeline func() []proto
 			return track
 		})
 	}
-	hasAny := func() bool { return len(todos()) > 0 || len(bgItems()) > 0 || subagentCount() > 0 || len(sideChats()) > 0 }
+	hasAny := func() bool {
+		return len(todos()) > 0 || len(bgItems()) > 0 || subagentCount() > 0 || len(sideChats()) > 0
+	}
 
 	// A pill whose content disappears closes its panel.
 	cx.Effect(func() {
