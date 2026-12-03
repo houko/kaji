@@ -3,20 +3,18 @@
 package providers
 
 import (
-	"bufio"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 
+	"github.com/yldm/kaji/pkg/daemon/stdiorpc"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -144,18 +142,6 @@ func (p *ACPProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSi
 	return p.runStreamingCLITurn(ctx, bin, args, env, req, sink)
 }
 
-type rpcEnvelope struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id,omitempty"`
-	Method  string          `json:"method,omitempty"`
-	Params  json.RawMessage `json:"params,omitempty"`
-	Result  json.RawMessage `json:"result,omitempty"`
-	Error   *struct {
-		Code    int    `json:"code"`
-		Message string `json:"message"`
-	} `json:"error,omitempty"`
-}
-
 func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []string, req TurnRequest, sink EventSink) (TurnResult, error) {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = req.Cwd
@@ -179,10 +165,6 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	defer untrackHarness(cmd)
 
 	var (
-		writeMu   sync.Mutex
-		nextID    atomic.Int64
-		pendingMu sync.Mutex
-		pending   = make(map[string]chan rpcEnvelope)
 		result    TurnResult
 		seenTools = make(map[string]bool)
 		stateMu   sync.Mutex
@@ -190,114 +172,41 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 		usage     protocol.AgentUsage
 		toolCalls = make(map[string]*ACPToolCall)
 		mcpNames  = sortedKeys(req.McpServers)
+		terminals = newACPTerminals(req.Cwd, env)
 	)
-	sendJSON := func(v any) error {
-		b, err := json.Marshal(v)
-		if err != nil {
-			return err
-		}
-		writeMu.Lock()
-		defer writeMu.Unlock()
-		_, err = stdin.Write(append(b, '\n'))
-		return err
-	}
-	call := func(method string, params any) (json.RawMessage, error) {
-		id := nextID.Add(1)
-		idKey := fmt.Sprintf("%d", id)
-		ch := make(chan rpcEnvelope, 1)
-		pendingMu.Lock()
-		pending[idKey] = ch
-		pendingMu.Unlock()
-		defer func() {
-			pendingMu.Lock()
-			delete(pending, idKey)
-			pendingMu.Unlock()
-		}()
-		if err := sendJSON(map[string]any{
-			"jsonrpc": "2.0",
-			"id":      id,
-			"method":  method,
-			"params":  params,
-		}); err != nil {
-			return nil, err
-		}
-		select {
-		case resp, ok := <-ch:
-			if !ok {
-				return nil, io.EOF
-			}
-			if resp.Error != nil {
-				return nil, fmt.Errorf("acp %s: %s", method, resp.Error.Message)
-			}
-			return resp.Result, nil
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
-
-	terminals := newACPTerminals(req.Cwd, env, sendJSON)
 	defer terminals.closeAll()
 
-	readDone := make(chan struct{})
-	go func() {
-		defer close(readDone)
-		defer func() {
-			pendingMu.Lock()
-			for k, ch := range pending {
-				close(ch)
-				delete(pending, k)
+	// Notifications are handled in arrival order on the read goroutine; requests that wait on the user or on disk reply from their own goroutine.
+	conn := stdiorpc.New(stdin, stdout, stdiorpc.Options{Name: "acp", Handle: func(r *stdiorpc.Request) {
+		switch r.Method {
+		case "session/update":
+			p.handleACPUpdate(r.Params, sink, &result, seenTools, toolCalls, mcpNames)
+			p.handleACPSessionUpdate(r.Params, sink, &stateMu, &state, &usage)
+		case "session/request_permission":
+			go p.handleACPPermission(ctx, r, req)
+		case "fs/read_text_file":
+			go p.handleACPReadTextFile(r, req.Cwd)
+		case "fs/write_text_file":
+			go p.handleACPWriteTextFile(r, req.Cwd)
+		case "terminal/create", "terminal/output", "terminal/wait_for_exit", "terminal/kill", "terminal/release":
+			go terminals.handle(r.Method, r.Params, r.Reply)
+		default:
+			if r.Notif && p.spec.Notification != nil && p.spec.Notification(r.Method, r.Params, sink) {
+				return
 			}
-			pendingMu.Unlock()
-		}()
-		scanner := bufio.NewScanner(stdout)
-		scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-		for scanner.Scan() {
-			line := strings.TrimSpace(scanner.Text())
-			if line == "" {
-				continue
-			}
-			var msg rpcEnvelope
-			if err := json.Unmarshal([]byte(line), &msg); err != nil {
-				continue
-			}
-			// Response to one of our RPC requests
-			if msg.Method == "" && len(msg.ID) > 0 {
-				key := strings.Trim(string(msg.ID), `"`)
-				pendingMu.Lock()
-				ch := pending[key]
-				pendingMu.Unlock()
-				if ch != nil {
-					ch <- msg
-				}
-				continue
-			}
-			// Server-initiated notification or RPC request
-			switch msg.Method {
-			case "session/update":
-				p.handleACPUpdate(msg.Params, sink, &result, seenTools, toolCalls, mcpNames)
-				p.handleACPSessionUpdate(msg.Params, sink, &stateMu, &state, &usage)
-			case "session/request_permission":
-				go p.handleACPPermission(ctx, msg.ID, msg.Params, req, sendJSON)
-			case "fs/read_text_file":
-				go p.handleACPReadTextFile(msg.ID, msg.Params, req.Cwd, sendJSON)
-			case "fs/write_text_file":
-				go p.handleACPWriteTextFile(msg.ID, msg.Params, req.Cwd, sendJSON)
-			case "terminal/create", "terminal/output", "terminal/wait_for_exit", "terminal/kill", "terminal/release":
-				go terminals.handle(msg.Method, msg.ID, msg.Params)
-			default:
-				if len(msg.ID) == 0 && p.spec.Notification != nil && p.spec.Notification(msg.Method, msg.Params, sink) {
-					continue
-				}
-				if len(msg.ID) > 0 {
-					_ = sendJSON(map[string]any{
-						"jsonrpc": "2.0",
-						"id":      msg.ID,
-						"error":   map[string]any{"code": -32601, "message": "method not supported: " + msg.Method},
-					})
-				}
-			}
+			_ = r.Reply(nil, stdiorpc.MethodNotFound("method not supported: "+r.Method))
 		}
-	}()
+	}})
+	call := func(method string, params any) (json.RawMessage, error) {
+		return conn.Call(ctx, method, params)
+	}
+	// stop ends the turn's process after a failed handshake: the read loop drains before Wait closes stdout.
+	stop := func() {
+		_ = conn.Close()
+		_ = cmd.Process.Kill()
+		<-conn.Drained()
+		_ = cmd.Wait()
+	}
 
 	// 1. Initialize ACP handshake
 	if _, err := call("initialize", map[string]any{
@@ -305,10 +214,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 		"clientCapabilities": acpClientCapabilities(req.Options),
 		"clientInfo":         map[string]any{"name": "kaji", "version": "0.1.0"},
 	}); err != nil {
-		_ = stdin.Close()
-		_ = cmd.Process.Kill()
-		<-readDone
-		_ = cmd.Wait()
+		stop()
 		return result, err
 	}
 
@@ -337,10 +243,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 			"mcpServers": mcpList,
 		})
 		if err != nil {
-			_ = stdin.Close()
-			_ = cmd.Process.Kill()
-			<-readDone
-			_ = cmd.Wait()
+			stop()
 			return result, err
 		}
 		var newResp struct {
@@ -395,14 +298,10 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 		}
 	}
 	if promptErr != nil && ctx.Err() != nil && sessionID != "" {
-		_ = sendJSON(map[string]any{
-			"jsonrpc": "2.0",
-			"method":  "session/cancel",
-			"params":  map[string]any{"sessionId": sessionID},
-		})
+		_ = conn.Notify("session/cancel", map[string]any{"sessionId": sessionID})
 	}
-	_ = stdin.Close()
-	<-readDone
+	_ = conn.Close()
+	<-conn.Drained()
 	waitErr := cmd.Wait()
 	if promptErr != nil {
 		return result, promptErr
@@ -519,21 +418,21 @@ func resolveACPPath(cwd, requested string) (string, error) {
 	return target, nil
 }
 
-func (p *ACPProvider) handleACPReadTextFile(id json.RawMessage, raw json.RawMessage, cwd string, sendJSON func(any) error) {
+func (p *ACPProvider) handleACPReadTextFile(r *stdiorpc.Request, cwd string) {
 	var params struct {
 		Path  string `json:"path"`
 		Line  int    `json:"line,omitempty"`
 		Limit int    `json:"limit,omitempty"`
 	}
-	_ = json.Unmarshal(raw, &params)
+	_ = json.Unmarshal(r.Params, &params)
 	target, err := resolveACPPath(cwd, params.Path)
 	if err != nil {
-		_ = sendJSON(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32602, "message": err.Error()}})
+		_ = r.Reply(nil, stdiorpc.InvalidParams(err.Error()))
 		return
 	}
 	data, err := os.ReadFile(target)
 	if err != nil {
-		_ = sendJSON(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32000, "message": err.Error()}})
+		_ = r.Reply(nil, err)
 		return
 	}
 	content := string(data)
@@ -552,37 +451,29 @@ func (p *ACPProvider) handleACPReadTextFile(id json.RawMessage, raw json.RawMess
 		}
 		content = strings.Join(lines[start:end], "\n")
 	}
-	_ = sendJSON(map[string]any{
-		"jsonrpc": "2.0",
-		"id":      id,
-		"result":  map[string]any{"content": content},
-	})
+	_ = r.Reply(map[string]any{"content": content}, nil)
 }
 
-func (p *ACPProvider) handleACPWriteTextFile(id json.RawMessage, raw json.RawMessage, cwd string, sendJSON func(any) error) {
+func (p *ACPProvider) handleACPWriteTextFile(r *stdiorpc.Request, cwd string) {
 	var params struct {
 		Path    string `json:"path"`
 		Content string `json:"content"`
 	}
-	_ = json.Unmarshal(raw, &params)
+	_ = json.Unmarshal(r.Params, &params)
 	target, err := resolveACPPath(cwd, params.Path)
 	if err != nil {
-		_ = sendJSON(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32602, "message": err.Error()}})
+		_ = r.Reply(nil, stdiorpc.InvalidParams(err.Error()))
 		return
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-		_ = sendJSON(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32000, "message": err.Error()}})
+		_ = r.Reply(nil, err)
 		return
 	}
 	if err := os.WriteFile(target, []byte(params.Content), 0o644); err != nil {
-		_ = sendJSON(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32000, "message": err.Error()}})
+		_ = r.Reply(nil, err)
 		return
 	}
-	_ = sendJSON(map[string]any{
-		"jsonrpc": "2.0",
-		"id":      id,
-		"result":  map[string]any{},
-	})
+	_ = r.Reply(map[string]any{}, nil)
 }
 
 func buildACPMcpServers(servers map[string]protocol.McpServerConfig) []any {
@@ -675,7 +566,7 @@ func buildACPPromptBlocks(req TurnRequest) []map[string]any {
 	return blocks
 }
 
-func (p *ACPProvider) handleACPPermission(ctx context.Context, id json.RawMessage, raw json.RawMessage, req TurnRequest, sendJSON func(any) error) {
+func (p *ACPProvider) handleACPPermission(ctx context.Context, r *stdiorpc.Request, req TurnRequest) {
 	var params struct {
 		ToolCall struct {
 			ToolCallID string         `json:"toolCallId"`
@@ -687,7 +578,7 @@ func (p *ACPProvider) handleACPPermission(ctx context.Context, id json.RawMessag
 			Kind     string `json:"kind"`
 		} `json:"options"`
 	}
-	_ = json.Unmarshal(raw, &params)
+	_ = json.Unmarshal(r.Params, &params)
 	decision := protocol.PermissionAllowOnce
 	if req.AskPermission != nil {
 		d, err := req.AskPermission(ctx, protocol.AgentPermissionRequest{
@@ -730,11 +621,7 @@ func (p *ACPProvider) handleACPPermission(ctx context.Context, id json.RawMessag
 		}
 		outcome = map[string]any{"outcome": "selected", "optionId": chosen}
 	}
-	_ = sendJSON(map[string]any{
-		"jsonrpc": "2.0",
-		"id":      id,
-		"result":  map[string]any{"outcome": outcome},
-	})
+	_ = r.Reply(map[string]any{"outcome": outcome}, nil)
 }
 
 func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, args, env []string, req TurnRequest, sink EventSink) (TurnResult, error) {
@@ -758,27 +645,30 @@ func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, args,
 	defer untrackHarness(cmd)
 
 	var result TurnResult
-	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for scanner.Scan() {
-		line := scanner.Text()
+	readErr := stdiorpc.ReadLines(stdout, func(raw []byte) {
+		line := string(raw)
 		var ev map[string]any
-		if err := json.Unmarshal([]byte(line), &ev); err == nil {
+		if err := json.Unmarshal(raw, &ev); err == nil {
 			if txt, ok := ev["text"].(string); ok && txt != "" {
 				sink.OnAssistantDelta(txt)
 				result.LastText += txt
-				continue
+				return
 			}
 			if delta, ok := ev["delta"].(string); ok && delta != "" {
 				sink.OnAssistantDelta(delta)
 				result.LastText += delta
-				continue
+				return
 			}
 		}
 		if strings.TrimSpace(line) != "" {
 			sink.OnAssistantDelta(line + "\n")
 			result.LastText += line + "\n"
 		}
+	})
+	if readErr != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return result, fmt.Errorf("reading %s output: %w", p.spec.Label, readErr)
 	}
 	if err := cmd.Wait(); err != nil {
 		msg := strings.TrimSpace(stderrBuf.String())
