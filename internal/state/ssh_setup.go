@@ -46,6 +46,8 @@ type SSHSetupState struct {
 	// AsService runs the remote daemon as a launchd/systemd user service.
 	AsService *core.Signal[bool]
 	cancel    context.CancelFunc
+	// gen identifies the current run; events of a cancelled or replaced run carry an older gen and are dropped.
+	gen int
 }
 
 func newSSHSetupState(cx *core.Scope) *SSHSetupState {
@@ -77,6 +79,7 @@ func (s *AppState) ResetSSHSetup() {
 		s.SSHSetup.cancel()
 		s.SSHSetup.cancel = nil
 	}
+	s.SSHSetup.gen++
 	s.SSHSetup.Run.Set(SSHSetupRun{})
 }
 
@@ -120,12 +123,14 @@ func (s *AppState) SetupSSHHost(target string, sshPort, daemonPort int) {
 	st.Run.Set(SSHSetupRun{Target: t.Host, Running: true})
 	ctx, cancel := context.WithTimeout(context.Background(), sshSetupTimeout)
 	st.cancel = cancel
+	st.gen++
+	gen := st.gen
 	update := func(fn func(r *SSHSetupRun)) {
 		s.Scope.Post(func() {
-			r := st.Run.GetUntracked()
-			if r.Target != t.Host {
+			if st.gen != gen {
 				return
 			}
+			r := st.Run.GetUntracked()
 			r.Lines = append([]SSHSetupLine(nil), r.Lines...)
 			fn(&r)
 			st.Run.Set(r)
@@ -145,6 +150,7 @@ func (s *AppState) SetupSSHHost(target string, sshPort, daemonPort int) {
 			})
 		})
 		update(func(r *SSHSetupRun) {
+			st.cancel = nil
 			r.Running = false
 			if err == nil {
 				return

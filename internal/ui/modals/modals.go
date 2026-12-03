@@ -303,6 +303,10 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 	daemonPassword := core.NewSignal(cx, "")
 
 	submit := func() {
+		// Enter confirms the dialog even while the disabled Add button waits for a host setup to finish.
+		if app.SSHSetup.Run.GetUntracked().Running {
+			return
+		}
 		var err error
 		if method.GetUntracked() == state.HostTransportSSH {
 			err = app.AddSSHHost(strings.TrimSpace(nameVal.GetUntracked()), sshTarget.GetUntracked(), parsePortField(sshPort.GetUntracked()), parsePortField(daemonPort.GetUntracked()), daemonPassword.GetUntracked())
