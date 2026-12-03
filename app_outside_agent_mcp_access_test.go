@@ -9,6 +9,7 @@ import (
 
 	"github.com/yldm/kaji/pkg/client"
 	"github.com/yldm/kaji/pkg/protocol"
+	"mvdan.cc/sh/v3/syntax"
 )
 
 // TestKajiOutsideAgentMCPAccess connects an outside agent from the command center, copies its setup command, then finds and revokes the sign-in in Settings > Access.
@@ -37,17 +38,22 @@ func TestKajiOutsideAgentMCPAccess(t *testing.T) {
 		t.Fatal("a loopback endpoint must not show the plain http warning")
 	}
 	endpoint := "http://" + d.Addr() + "/mcp/agents"
+	// The setup lines quote the endpoint the way the shell needs it, so a plain loopback URL stays a bare word.
+	shellEndpoint, err := syntax.Quote(endpoint, syntax.LangPOSIX)
+	if err != nil {
+		t.Fatal(err)
+	}
 	app.WaitUntil(3*time.Second, func() bool { return slices.Contains(app.Texts(), endpoint) })
 	app.Settle()
 	app.Screenshot("outside-agent-mcp-access/after-connect-commands")
 
 	app.Press("id:mcp-client-copy-claude")
 	app.WaitUntil(3*time.Second, func() bool {
-		return strings.HasPrefix(app.Clipboard, "claude mcp add --transport http kaji '"+endpoint+"' --header 'Authorization: Bearer kji_mcp_")
+		return strings.HasPrefix(app.Clipboard, "claude mcp add --transport http kaji "+shellEndpoint+" --header 'Authorization: Bearer kji_mcp_")
 	})
 	app.Press("id:mcp-client-copy-codex")
 	app.WaitUntil(3*time.Second, func() bool {
-		return strings.Contains(app.Clipboard, "codex mcp add kaji --url '"+endpoint+"' --bearer-token-env-var KAJI_MCP_TOKEN")
+		return strings.Contains(app.Clipboard, "codex mcp add kaji --url "+shellEndpoint+" --bearer-token-env-var KAJI_MCP_TOKEN")
 	})
 
 	// The daemon holds the new principal with the chosen grant and lifetime.
