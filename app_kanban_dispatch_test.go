@@ -59,7 +59,8 @@ func TestKajiKanbanDispatchVisualAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A workspace opened by hand keeps its place on the board beside the cards.
-	if _, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{ProjectID: proj.ID, Cwd: repo, Title: "Main checkout"}); err != nil {
+	mainWS, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{ProjectID: proj.ID, Cwd: repo, Title: "Main checkout"})
+	if err != nil {
 		t.Fatal(err)
 	}
 	cardNamed := func(title string) (protocol.BoardCard, bool) {
@@ -79,7 +80,9 @@ func TestKajiKanbanDispatchVisualAcceptance(t *testing.T) {
 		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
 
-	app.WaitFor("id:nav-fleet", 5*time.Second)
+	// The app opens the workspace it finds first; the board is visited after that.
+	app.WaitFor("id:ws-row-"+mainWS.Workspace.ID, 5*time.Second)
+	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.Press("id:nav-fleet")
 	app.WaitFor("id:screen-fleet", 5*time.Second)
 	app.Press("id:fleet-tab-kanban")
