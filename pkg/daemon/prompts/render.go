@@ -14,7 +14,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// Render fills p's body with the field values (a field without one takes its default) and the built-in variables vars. Templates are data: they get raymond's stock block helpers ({{#if}}, {{#unless}}, {{#each}}, {{#with}}) and nothing that reaches the file system or network. Values are inserted as written, without HTML escaping. A required field left empty fails with a *protocol.MissingPromptFieldsError, and a rendered text over protocol.PromptBodyMaxChars fails too.
+// Render fills p's body with the field values (a field without one takes its default) and the built-in variables vars. Templates are data: they get raymond's stock block helpers ({{#if}}, {{#unless}}, {{#each}}, {{#with}}) and nothing that reaches the file system, the log or the network. Values are inserted as written, without HTML escaping. A required field left empty fails with a *protocol.MissingPromptFieldsError, and a rendered text over protocol.PromptBodyMaxChars fails too.
 func Render(p protocol.SavedPrompt, values map[string]string, vars map[string]string) (string, error) {
 	ctx := make(map[string]any, len(vars)+len(p.Fields))
 	for k, v := range vars {
@@ -62,6 +62,8 @@ func Render(p protocol.SavedPrompt, values map[string]string, vars map[string]st
 	if err != nil {
 		return "", fmt.Errorf("prompt %s: %w", p.Name, err)
 	}
+	// raymond's stock log helper writes its argument to the process log; a template must not reach the daemon's log, so here it renders nothing.
+	tpl.RegisterHelper("log", func(string) string { return "" })
 	out, err := tpl.Exec(ctx)
 	if err != nil {
 		return "", fmt.Errorf("prompt %s: %w", p.Name, err)

@@ -73,6 +73,9 @@ func TestRender(t *testing.T) {
 	if _, err := Render(protocol.SavedPrompt{Name: "bad", Body: "{{#if x}}open"}, nil, nil); err == nil {
 		t.Fatal("an unclosed block was accepted")
 	}
+	if got, err := Render(protocol.SavedPrompt{Name: "quiet", Body: `a{{log "secret"}}b`}, nil, nil); err != nil || got != "ab" {
+		t.Fatalf("log helper: render = %q, %v; want %q", got, err, "ab")
+	}
 }
 
 func TestValidate(t *testing.T) {
@@ -87,6 +90,8 @@ func TestValidate(t *testing.T) {
 		{Name: "ship", Body: "  "},
 		{Name: "ship", Body: strings.Repeat("x", protocol.PromptBodyMaxChars+1)},
 		{Name: "ship", Body: "x", Fields: []protocol.PromptField{{Name: "branch"}}},
+		{Name: "ship", Body: "x", Fields: []protocol.PromptField{{Name: "each"}}},
+		{Name: "ship", Body: "x", Fields: []protocol.PromptField{{Name: "this"}}},
 		{Name: "ship", Body: "x", Fields: []protocol.PromptField{{Name: "a-b"}}},
 		{Name: "ship", Body: "x", Fields: []protocol.PromptField{{Name: "a"}, {Name: "a"}}},
 		{Name: "ship", Body: "x", Fields: []protocol.PromptField{{Name: "a", Type: protocol.PromptFieldSelect}}},

@@ -113,24 +113,24 @@ func (p *PromptsState) Candidates(query string) []protocol.SavedPrompt {
 	return out
 }
 
-// promptMention matches the token a composer suggestion inserts for a saved prompt; it is replaced as soon as it appears.
-var promptMention = regexp.MustCompile(`@prompt:([a-z0-9][a-z0-9-]{0,47}) ?`)
+// promptMention matches the token a composer suggestion inserts for a saved prompt, trailing space included, so a token still being typed is left alone; it is replaced as soon as it appears.
+var promptMention = regexp.MustCompile(`@prompt:([a-z0-9][a-z0-9-]{0,47}) `)
 
 // PromptMention is the draft token a composer suggestion inserts to pick the saved prompt name.
 func PromptMention(name string) string { return "@prompt:" + name }
 
-// takeMention handles a saved prompt picked from the composer's suggestions: chat.Composer suggestions can only insert text (https://github.com/nsgo-dev/nsgo/issues/2972), so the pick arrives as a PromptMention token, which leaves the draft at once and is replaced by the rendered prompt, after the form sheet when the prompt has fields. It returns the draft without the token.
+// takeMention handles a saved prompt picked from the composer's suggestions: chat.Composer suggestions can only insert text (https://github.com/nsgo-dev/nsgo/issues/2972), so the pick arrives as a PromptMention token and a space, which leaves the draft at once and is replaced by the rendered prompt, after the form sheet when the prompt has fields. It returns the draft without the token.
 func (p *PromptsState) takeMention(draft string) string {
 	loc := promptMention.FindStringSubmatchIndex(draft)
 	if loc == nil {
 		return draft
 	}
-	name := draft[loc[2]:loc[3]]
-	rest := draft[:loc[0]] + draft[loc[1]:]
-	sp, ok := p.Find(name)
+	sp, ok := p.Find(draft[loc[2]:loc[3]])
 	if !ok {
-		return rest
+		// Not a prompt this client lists, so it is the user's own text.
+		return draft
 	}
+	rest := draft[:loc[0]] + draft[loc[1]:]
 	form := &PromptForm{Prompt: sp, Action: PromptInsert, Values: fieldDefaults(sp, nil), draftKey: p.app.Chat.ActiveDraftKey(), at: loc[0]}
 	if len(sp.Fields) > 0 {
 		p.Form.Set(form)

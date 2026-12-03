@@ -144,6 +144,9 @@ var promptNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
 // promptFieldNameRe is a Handlebars identifier, so {{name}} resolves the field.
 var promptFieldNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,47}$`)
 
+// promptReservedNames are identifiers Handlebars resolves before a field of the same name: the stock helpers, the context keyword and the literals, so {{if}} or {{true}} could never render the field.
+var promptReservedNames = []string{"if", "unless", "with", "each", "log", "lookup", "equal", "else", "this", "true", "false", "null", "undefined"}
+
 // ValidatePromptName reports whether name is a prompt handle: lowercase letters, digits and dashes, starting with a letter or digit, at most 48 characters.
 func ValidatePromptName(name string) error {
 	if !promptNameRe.MatchString(name) {
@@ -173,6 +176,9 @@ func (p SavedPrompt) Validate() error {
 		}
 		if slices.Contains(PromptVariables, f.Name) {
 			return fmt.Errorf("field %q has the name of a built-in variable", f.Name)
+		}
+		if slices.Contains(promptReservedNames, f.Name) {
+			return fmt.Errorf("field %q has a name the template language reserves", f.Name)
 		}
 		if seen[f.Name] {
 			return fmt.Errorf("field %q is declared twice", f.Name)
