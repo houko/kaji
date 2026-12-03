@@ -18,6 +18,10 @@ const (
 	AgentMessageKindNotification = "agent-notification"
 	// AgentMessageKindUsageResume is the daemon continuing a turn once its account usage limit reset; it is recorded as a TimelineUsageResumed row, not as a user message.
 	AgentMessageKindUsageResume = "usage-resume"
+	// AgentMessageKindQuestion carries a child's ask_parent question to its parent; the parent answers with reply.
+	AgentMessageKindQuestion = "agent-question"
+	// AgentMessageKindReply carries the parent's answer (or the ask timeout) back to the asking child.
+	AgentMessageKindReply = "agent-reply"
 )
 
 // Events carried by an agent-notification source.
@@ -26,6 +30,8 @@ const (
 	AgentNotificationErrored            = "errored"
 	AgentNotificationPermissionRequired = "permission-required"
 	AgentNotificationClosed             = "closed"
+	// AgentNotificationQuestionTimedOut marks the reply a child receives when its parent did not answer within the ask timeout.
+	AgentNotificationQuestionTimedOut = "question-timed-out"
 )
 
 // AgentMessageSource marks a prompt that was sent by another agent or by the daemon on an agent's behalf (for example a child agent's finish notification).
@@ -41,15 +47,32 @@ const (
 	KajiToolGroupOrchestration = "orchestration"
 	KajiToolGroupSchedules     = "schedules"
 	KajiToolGroupBrowser       = "browser"
+	KajiToolGroupWorkspace     = "workspace"
+	KajiToolGroupPullRequests  = "pull_requests"
 )
 
 // KajiToolGroups lists every Kaji MCP tool group in display order.
-var KajiToolGroups = []string{KajiToolGroupOrchestration, KajiToolGroupSchedules, KajiToolGroupBrowser}
+var KajiToolGroups = []string{KajiToolGroupOrchestration, KajiToolGroupWorkspace, KajiToolGroupSchedules, KajiToolGroupPullRequests, KajiToolGroupBrowser}
+
+// Tool exposure modes of a KajiToolsPolicy.
+const (
+	// KajiToolsModeAll lists every enabled tool at session start.
+	KajiToolsModeAll = "all"
+	// KajiToolsModeDeferred lists only the orchestration group plus tool_search and tool_call; the other groups load when tool_search matches them.
+	KajiToolsModeDeferred = "deferred"
+)
 
 // KajiToolsPolicy limits the Kaji MCP tool catalog presented to agents of one provider. Omitting it enables the complete catalog.
 type KajiToolsPolicy struct {
 	Enabled       *bool    `json:"enabled,omitempty" yaml:"enabled,omitempty"`
 	DisabledTools []string `json:"disabledTools,omitempty" yaml:"disabled_tools,omitempty"`
+	// Mode is KajiToolsModeAll (the default) or KajiToolsModeDeferred.
+	Mode string `json:"mode,omitempty" yaml:"mode,omitempty"`
+}
+
+// Deferred reports whether the policy defers every tool group except orchestration until tool_search loads it.
+func (p *KajiToolsPolicy) Deferred() bool {
+	return p != nil && p.Mode == KajiToolsModeDeferred
 }
 
 // ToolsEnabled reports whether the policy keeps the Kaji tool catalog on.

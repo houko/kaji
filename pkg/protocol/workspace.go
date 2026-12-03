@@ -383,8 +383,10 @@ type DaemonConfig struct {
 	Hostnames []string `json:"hostnames,omitempty" yaml:"hostnames,omitempty"`
 	// CORSAllowedOrigins lists browser origins (or "*") allowed to open WebSockets and call HTTP routes besides same-origin loopback pages.
 	CORSAllowedOrigins []string `json:"corsAllowedOrigins,omitempty" yaml:"cors_allowed_origins,omitempty"`
-	// DisabledKajiToolGroups switches off Kaji MCP tool groups (orchestration, schedules, browser) for every agent.
+	// DisabledKajiToolGroups switches off Kaji MCP tool groups (orchestration, workspace, schedules, pull_requests, browser) for every agent.
 	DisabledKajiToolGroups []string `json:"disabledKajiToolGroups,omitempty" yaml:"disabled_kaji_tool_groups,omitempty"`
+	// AskParentTimeoutMinutes bounds how long a child agent waits for its parent to reply to ask_parent before it is told to continue on its own; 0 waits indefinitely.
+	AskParentTimeoutMinutes int `json:"askParentTimeoutMinutes,omitempty" yaml:"ask_parent_timeout_minutes,omitempty"`
 	// MetadataGeneration configures LLM-generated titles, branch names, commit messages, and PR text.
 	MetadataGeneration MetadataGenerationConfig `json:"metadataGeneration" yaml:"metadata_generation,omitempty"`
 	// EnableTerminalAgentHooks installs Kaji's activity hooks into Claude Code, Codex and OpenCode configs so agents in terminals report working, finished and needs-input.

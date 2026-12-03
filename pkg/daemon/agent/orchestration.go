@@ -46,6 +46,8 @@ type RuntimeTools struct {
 	MCPURL string
 	// Enabled decides whether an agent of providerID receives the Kaji tools; agentOptIn is the agent's own InjectKajiTools flag.
 	Enabled func(providerID string, agentOptIn bool) bool
+	// AskTimeout returns how long an ask_parent question waits for a reply; nil or a non-positive duration waits indefinitely.
+	AskTimeout func() time.Duration
 }
 
 // DeliveryReceipt describes what happened to a message delivered to an agent.
@@ -54,6 +56,10 @@ type DeliveryReceipt struct {
 	Behavior string                 `json:"activeTurnBehavior"`
 	Running  bool                   `json:"running"`
 	Guidance string                 `json:"guidance"`
+	// QueuedMessageID is the queue entry an agent sender's message waits in; empty when it started a turn or joined the running one.
+	QueuedMessageID string `json:"queuedMessageId,omitempty"`
+	// PendingFromSender lists the sender's other messages still waiting in the recipient's queue.
+	PendingFromSender []QueueEntry `json:"pendingFromSender,omitempty"`
 }
 
 type orchestration struct {
@@ -64,6 +70,9 @@ type orchestration struct {
 	subs        map[string]store.FinishSubscription
 	timers      map[string]*time.Timer
 	followLimit time.Duration
+	// questions holds open ask_parent questions by ID; questionTimers their deadlines.
+	questions      map[string]store.ParentQuestion
+	questionTimers map[string]*time.Timer
 }
 
 func newOrchestration() *orchestration {
@@ -77,10 +86,13 @@ func newOrchestration() *orchestration {
 		subs:        make(map[string]store.FinishSubscription),
 		timers:      make(map[string]*time.Timer),
 		followLimit: FollowLimit,
+
+		questions:      make(map[string]store.ParentQuestion),
+		questionTimers: make(map[string]*time.Timer),
 	}
 }
 
-// loadOrchestration restores launch configs (system prompts survive a restart) and finish subscriptions.
+// loadOrchestration restores launch configs (system prompts survive a restart), finish subscriptions and open ask_parent questions.
 func (m *Manager) loadOrchestration() error {
 	m.mu.RLock()
 	ids := make([]string, 0, len(m.agents))
@@ -126,7 +138,7 @@ func (m *Manager) loadOrchestration() error {
 			m.armFollowLimit(sub)
 		}
 	}
-	return nil
+	return m.loadParentQuestions()
 }
 
 // SetRuntimeTools configures MCP injection for turns started from now on.
@@ -335,6 +347,19 @@ func (m *Manager) Deliver(req protocol.SendAgentMessageRequest) (DeliveryReceipt
 		m.dropSubscription(subID)
 	}
 	receipt.Agent = snap
+	if err == nil && src != nil {
+		// Each delivery allocates its own src, and a queued entry keeps that pointer, so pointer identity finds this message's entry.
+		for _, q := range snap.QueuedMessages {
+			if q.Source == src {
+				receipt.QueuedMessageID = q.ID
+				break
+			}
+		}
+		receipt.PendingFromSender = pendingFrom(snap, src.AgentID, receipt.QueuedMessageID)
+		if n := len(receipt.PendingFromSender); n > 0 {
+			receipt.Guidance += fmt.Sprintf(" You have %d other message(s) still waiting in this agent's queue (pendingFromSender). If this message corrects or extends them, fix the queue with update_queued_message, merge_queued_messages or remove_queued_message so the agent reads one current order instead of a correction.", n)
+		}
+	}
 	return receipt, err
 }
 
@@ -406,6 +431,12 @@ var notificationToolNames = map[string]string{
 	protocol.AgentNotificationClosed:             "agent_closed",
 }
 
+// Timeline tool names for the other marked message kinds.
+var sourcedKindToolNames = map[string]string{
+	protocol.AgentMessageKindQuestion: "agent_question",
+	protocol.AgentMessageKindReply:    "agent_reply",
+}
+
 // sourcedMessageItem turns a prompt row into the completed tool-call row clients show for a message from another agent or the daemon.
 func sourcedMessageItem(item protocol.TimelineItem, src *protocol.AgentMessageSource) protocol.TimelineItem {
 	name := "agent_message"
@@ -413,6 +444,8 @@ func sourcedMessageItem(item protocol.TimelineItem, src *protocol.AgentMessageSo
 		if n, ok := notificationToolNames[src.Event]; ok {
 			name = n
 		}
+	} else if n, ok := sourcedKindToolNames[src.Kind]; ok {
+		name = n
 	}
 	label := src.Title
 	if label == "" {
@@ -595,11 +628,12 @@ func (m *Manager) notifyFinishPermission(child protocol.AgentSnapshot, req proto
 	}
 }
 
-// releaseOrchestration runs before an agent is deleted: callers following it hear it was closed, and its own subscriptions and launch config go away.
+// releaseOrchestration runs before an agent is deleted: callers following it hear it was closed, children waiting on its answer are released, and its own subscriptions, questions and launch config go away.
 func (m *Manager) releaseOrchestration(agentID string) {
 	if child, ok := m.Get(agentID); ok {
 		m.notifyFinishClosed(child)
 	}
+	m.closeParentQuestions(agentID)
 	for _, sub := range m.FinishSubscriptions(agentID) {
 		m.dropSubscription(sub.ID)
 	}

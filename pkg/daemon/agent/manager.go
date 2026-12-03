@@ -1099,6 +1099,7 @@ func (m *Manager) afterArchiveChange(saved protocol.AgentSnapshot) {
 	m.broadcastUpdate(saved)
 	if saved.Archived {
 		m.notifyFinishClosed(saved)
+		m.closeParentQuestions(saved.ID)
 	}
 	m.releaseIdleRuntime(saved)
 	if h := m.lifecycleHooks(); h != nil && saved.Archived {
