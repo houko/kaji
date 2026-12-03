@@ -265,12 +265,16 @@ func (s *Server) registerScheduleTools(c *catalog) {
 			return nil, nil, errors.New("prompt is required")
 		}
 		provider, model := splitProviderModel(in.Provider, in.Model)
+		mode, err := c.clampMode(in.ModeID)
+		if err != nil {
+			return nil, nil, err
+		}
 		sc := protocol.Schedule{
 			Name:            strings.TrimSpace(in.Name),
 			Prompt:          in.Prompt,
 			Provider:        provider,
 			Model:           model,
-			Mode:            in.ModeID,
+			Mode:            mode,
 			ThinkingOption:  in.Thinking,
 			WorkspaceID:     in.WorkspaceID,
 			Cwd:             in.Cwd,
@@ -341,7 +345,7 @@ func (s *Server) registerScheduleTools(c *catalog) {
 		if c.caller != "" {
 			return c.caller, nil
 		}
-		return "", errors.New("agentId is required")
+		return "", fmt.Errorf("agentId is required: %w", errCallerOnly)
 	}
 
 	addTool(c, g, &sdkmcp.Tool{
@@ -452,6 +456,14 @@ func (s *Server) registerScheduleTools(c *catalog) {
 		}
 		if in.ModeID != nil {
 			sc.Mode = *in.ModeID
+		}
+		if c.principal != nil {
+			// An outside client may not leave or put a schedule above its own agent mode ceiling.
+			mode, err := c.clampMode(sc.Mode)
+			if err != nil {
+				return nil, nil, err
+			}
+			sc.Mode = mode
 		}
 		if in.Cwd != nil {
 			sc.Cwd = *in.Cwd

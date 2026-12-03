@@ -148,7 +148,30 @@ func (s *Store) RedeemInvitation(token string, principal protocol.AccessPrincipa
 	return principal, tx.Commit()
 }
 
-// PrincipalForCredential resolves a device credential to its principal.
+// CreatePrincipal stores a principal issued directly (an outside MCP client) together with its bearer credential.
+func (s *Store) CreatePrincipal(principal protocol.AccessPrincipal, credential string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	principal.Online = false
+	b, err := json.Marshal(principal)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`INSERT INTO access_principals(id, data, created_at) VALUES (?, ?, ?)`, principal.ID, string(b), principal.CreatedAt.UnixNano()); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO access_credentials(token_hash, principal_id, created_at) VALUES (?, ?, ?)`, HashSecret(credential), principal.ID, principal.CreatedAt.UnixNano()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// PrincipalForCredential resolves a device or MCP client credential to its principal.
 func (s *Store) PrincipalForCredential(credential string) (protocol.AccessPrincipal, bool, error) {
 	var raw string
 	err := s.db.QueryRow(`SELECT p.data FROM access_credentials c JOIN access_principals p ON p.id = c.principal_id WHERE c.token_hash = ?`, HashSecret(credential)).Scan(&raw)

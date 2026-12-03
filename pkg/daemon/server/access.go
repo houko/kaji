@@ -77,13 +77,13 @@ func (d *Daemon) admit(token string, clientType protocol.ClientType) (admission,
 		if err != nil {
 			return admission{}, err
 		}
-		if ok {
+		if ok && !p.Expired(time.Now()) {
 			now := time.Now().UTC()
 			p.LastSeenAt = &now
 			_ = d.store.SavePrincipal(p)
 			return admission{principalID: p.ID, principalName: p.Name, permissions: protocol.NormalizePermissions(p.Permissions)}, nil
 		}
-		// A device credential that no longer resolves was revoked: never fall back to the passwordless owner admission, or an auto-reconnecting revoked device would come back with full authority.
+		// A device credential that no longer resolves was revoked or expired: never fall back to the passwordless owner admission, or an auto-reconnecting revoked device would come back with full authority.
 		return admission{}, errUnknownDevice
 	}
 	if !d.cfgMgr.PasswordConfigured() {
@@ -239,6 +239,9 @@ func (d *Daemon) handleAccessSessionRPC(client *wsClient, sm protocol.SessionMes
 		}
 		res, err := d.createInvitation(client, req)
 		d.sendSessionReply(client, protocol.MsgAccessInviteCreateResp, sm.RequestID, res, err)
+
+	case protocol.MsgAccessMCPClientCreateReq:
+		d.handleMCPClientCreate(client, sm)
 
 	case protocol.MsgAccessInviteRevokeReq:
 		var req protocol.AccessIDRequest

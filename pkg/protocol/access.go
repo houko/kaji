@@ -150,7 +150,7 @@ type ConnectedClient struct {
 	ViaHostLink      bool               `json:"viaHostLink,omitempty"`
 }
 
-// AccessPrincipal is a durable identity created by redeeming a pairing invitation.
+// AccessPrincipal is a durable identity created by redeeming a pairing invitation or by connecting an outside MCP client.
 type AccessPrincipal struct {
 	ID          string             `json:"id"`
 	Name        string             `json:"name"`
@@ -160,6 +160,11 @@ type AccessPrincipal struct {
 	InvitedBy   string             `json:"invitedBy,omitempty"`
 	ClientType  ClientType         `json:"clientType,omitempty"`
 	Online      bool               `json:"online,omitempty"`
+	// Kind is PrincipalKindMCPClient for an outside MCP client, empty for a paired device.
+	Kind string `json:"kind,omitempty"`
+	// MaxAgentMode caps the generic mode (plan, default or full-access) of agents the principal starts over MCP; see AgentModeCeiling.
+	MaxAgentMode string     `json:"maxAgentMode,omitempty"`
+	ExpiresAt    *time.Time `json:"expiresAt,omitempty"`
 }
 
 // PairingInvitation is an expiring, single-use exchange that creates a principal and credential with the permissions chosen by its issuer.

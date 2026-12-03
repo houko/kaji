@@ -1,0 +1,172 @@
+package protocol
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Outside agents (Claude Code, Codex CLI or any MCP client) reach the daemon's /mcp/agents endpoint with a bearer credential bound to an access principal, ported from T3 Code's docs/user/outside-agents.md. The principal's permissions decide which MCP tools it sees and calls, and its agent mode ceiling caps the modes of agents it starts.
+
+const (
+	MsgAccessMCPClientCreateReq  = "access.mcp_client.create.request"
+	MsgAccessMCPClientCreateResp = "access.mcp_client.create.response"
+)
+
+// PrincipalKindMCPClient marks a principal created for an outside MCP client rather than by redeeming a pairing invitation.
+const PrincipalKindMCPClient = "mcp_client"
+
+// Generic agent session modes every provider maps onto its own permission modes.
+const (
+	AgentModePlan       = "plan"
+	AgentModeDefault    = "default"
+	AgentModeFullAccess = "full-access"
+)
+
+// MCPClientPreset is the access level offered when connecting an outside agent (T3 Code's read only, supervised and full access).
+type MCPClientPreset string
+
+const (
+	MCPClientRead       MCPClientPreset = "read"
+	MCPClientSupervised MCPClientPreset = "supervised"
+	MCPClientFull       MCPClientPreset = "full"
+)
+
+// MCPClientPresets lists the presets in display order.
+var MCPClientPresets = []MCPClientPreset{MCPClientRead, MCPClientSupervised, MCPClientFull}
+
+const (
+	// DefaultMCPClientDays is how long an outside agent's sign-in lasts unless the issuer picks another lifetime.
+	DefaultMCPClientDays = 30
+	// MaxMCPClientDays caps an outside agent's sign-in lifetime.
+	MaxMCPClientDays = 365
+)
+
+// MCPClientPresetGrant expands a preset into its permissions and agent mode ceiling. Read only can inspect; supervised can also start and message agents that ask before risky tools; full access adds workspace management, automation and approval-skipping modes.
+func MCPClientPresetGrant(p MCPClientPreset) ([]DaemonPermission, string, error) {
+	switch p {
+	case MCPClientRead:
+		return []DaemonPermission{PermWorkspaceRead}, AgentModePlan, nil
+	case MCPClientSupervised:
+		return []DaemonPermission{PermWorkspaceRead, PermWorkspaceWrite}, AgentModeDefault, nil
+	case MCPClientFull:
+		return []DaemonPermission{PermWorkspaceRead, PermWorkspaceWrite, PermWorkspaceManage, PermAutomationManage}, AgentModeFullAccess, nil
+	}
+	return nil, "", fmt.Errorf("unknown MCP client preset %q (want read, supervised or full)", p)
+}
+
+// MCPClientPresetFor returns the preset matching a principal's permissions, or "" for a custom grant.
+func MCPClientPresetFor(perms []DaemonPermission) MCPClientPreset {
+	norm := NormalizePermissions(perms)
+	for _, p := range MCPClientPresets {
+		want, _, _ := MCPClientPresetGrant(p)
+		if slices.Equal(norm, NormalizePermissions(want)) {
+			return p
+		}
+	}
+	return ""
+}
+
+// Expired reports whether the principal's sign-in lifetime has ended; principals without an expiry never expire.
+func (p AccessPrincipal) Expired(now time.Time) bool {
+	return p.ExpiresAt != nil && !now.Before(*p.ExpiresAt)
+}
+
+// AgentModeCeiling is the most permissive generic mode the principal may start or switch agents into. Approval-skipping full access always requires workspace.manage; a principal without an explicit ceiling gets full access only with workspace.manage.
+func (p AccessPrincipal) AgentModeCeiling() string {
+	manage := slices.Contains(p.Permissions, PermWorkspaceManage)
+	switch p.MaxAgentMode {
+	case AgentModePlan:
+		return AgentModePlan
+	case AgentModeDefault:
+		return AgentModeDefault
+	}
+	if manage {
+		return AgentModeFullAccess
+	}
+	return AgentModeDefault
+}
+
+// agentModeRank orders modes by authority: read-only planning, approval-asking default, then anything else (full access and provider modes such as bypassPermissions, yolo or acceptEdits), which is treated as approval-skipping.
+func agentModeRank(mode string) int {
+	switch mode {
+	case AgentModePlan, "read-only", "readonly":
+		return 0
+	case AgentModeDefault:
+		return 1
+	}
+	return 2
+}
+
+// ClampAgentMode limits mode to ceiling. An empty mode (the provider or profile default, which may be full access) is pinned to the ceiling unless the ceiling is full access.
+func ClampAgentMode(mode, ceiling string) string {
+	if agentModeRank(ceiling) >= 2 {
+		return mode
+	}
+	if mode == "" || agentModeRank(mode) > agentModeRank(ceiling) {
+		return ceiling
+	}
+	return mode
+}
+
+// CreateMCPClientRequest creates a principal and bearer credential for an outside MCP client.
+type CreateMCPClientRequest struct {
+	Name          string          `json:"name"`
+	Preset        MCPClientPreset `json:"preset,omitempty"`
+	ExpiresInDays int             `json:"expiresInDays,omitempty"`
+}
+
+// MCP endpoint URL sources: the daemon's own listen address, or a running tunnel that forwards to it.
+const (
+	MCPURLSourceListen = "listen"
+	MCPURLSourceTunnel = "tunnel"
+)
+
+// MCPClientCommands are ready-to-paste setup lines for common MCP clients.
+type MCPClientCommands struct {
+	Claude  string `json:"claude"`
+	Codex   string `json:"codex"`
+	Generic string `json:"generic"`
+}
+
+// CreateMCPClientResponse carries the one-time bearer token and the setup commands that embed it. The token is never shown again.
+type CreateMCPClientResponse struct {
+	PrincipalID string            `json:"principalId"`
+	Principal   AccessPrincipal   `json:"principal"`
+	Token       string            `json:"token"`
+	URL         string            `json:"url"`
+	URLSource   string            `json:"urlSource"`
+	Insecure    bool              `json:"insecure,omitempty"` // plain http on a non-loopback address
+	Commands    MCPClientCommands `json:"commands"`
+}
+
+// MCPServerName is the server name outside clients register Kaji under.
+const MCPServerName = "kaji"
+
+// MCPTokenEnvVar holds the bearer token for clients that read it from the environment (Codex CLI's --bearer-token-env-var).
+const MCPTokenEnvVar = "KAJI_MCP_TOKEN"
+
+// BuildMCPClientCommands renders the Claude Code and Codex CLI setup lines and a generic mcpServers JSON entry for an endpoint and bearer token.
+func BuildMCPClientCommands(url, token string) MCPClientCommands {
+	generic, _ := json.MarshalIndent(map[string]any{
+		"mcpServers": map[string]any{
+			MCPServerName: map[string]any{
+				"type":    "http",
+				"url":     url,
+				"headers": map[string]string{"Authorization": "Bearer " + token},
+			},
+		},
+	}, "", "  ")
+	return MCPClientCommands{
+		Claude:  fmt.Sprintf("claude mcp add --transport http %s %s --header %s", MCPServerName, shellQuote(url), shellQuote("Authorization: Bearer "+token)),
+		Codex:   fmt.Sprintf("export %s=%s && codex mcp add %s --url %s --bearer-token-env-var %s", MCPTokenEnvVar, shellQuote(token), MCPServerName, shellQuote(url), MCPTokenEnvVar),
+		Generic: string(generic),
+	}
+}
+
+// shellQuote wraps s in single quotes for POSIX shells.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}

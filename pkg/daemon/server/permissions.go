@@ -311,6 +311,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgAccessInvitesListReq:            reqAccessManage,
 	protocol.MsgAccessInviteCreateReq:           reqAccessManage,
 	protocol.MsgAccessInviteRevokeReq:           reqAccessManage,
+	protocol.MsgAccessMCPClientCreateReq:        reqAccessManage,
 }
 
 var outboundPermissions = map[string]permissionRequirement{
