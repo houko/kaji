@@ -1460,6 +1460,8 @@ daemonModeManaged:
   message: "由应用管理"
 daemonModeExternal:
   message: "在应用外启动"
+daemonModeService:
+  message: "用户服务"
 daemonModeRemote:
   message: "远程主机"
 daemonRestart:
@@ -1500,6 +1502,10 @@ quitGuardPressAgain:
   message: "再按一次 {key} 退出"
 quitGuardKeepDaemon:
   message: "保留守护进程并退出"
+daemonRunAsService:
+  message: "作为登录服务运行"
+daemonRunAsServiceDetail:
+  message: "由 launchd 或 systemd 在登录时启动守护进程，崩溃后自动重启，无需打开应用"
 daemonLogs:
   message: "日志"
 daemonViewLogs:
@@ -1560,6 +1566,46 @@ hostShowPassword:
   message: "显示密码"
 hostHidePassword:
   message: "隐藏密码"
+hostSSHConfigHost:
+  message: "SSH 配置主机"
+hostSetupInstall:
+  message: "安装 / 启动 Kaji"
+hostSetupRunning:
+  message: "正在设置…"
+hostSetupAsService:
+  message: "作为服务运行"
+hostSetupReady:
+  message: "主机上的 Kaji {version} 已在运行"
+hostSetupTitle:
+  message: "在 {host} 上设置 Kaji"
+hostSetupDone:
+  message: "完成"
+hostSetupNotRunning:
+  message: "{host} 上没有运行 Kaji"
+hostSetupAction:
+  message: "设置"
+hostSetupErrUnsupported:
+  message: "不支持该主机的操作系统或 CPU"
+hostSetupErrNoBinary:
+  message: "没有适用于该主机平台的 Kaji：请在 config.yaml 中设置 remote_install.url_template"
+hostSetupErrDownload:
+  message: "主机无法下载 Kaji"
+hostSetupErrForwarding:
+  message: "主机的 sshd 禁止 TCP 转发（AllowTcpForwarding）"
+hostSetupErrHostKey:
+  message: "主机密钥已变更：如属预期，请从 known_hosts 删除旧密钥"
+hostSetupErrAuth:
+  message: "SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置"
+hostSetupErrUnreachable:
+  message: "无法连接主机"
+hostSetupErrBusy:
+  message: "主机上有正在运行的代理或终端，未更新其守护进程"
+hostSetupErrFailed:
+  message: "设置 Kaji 失败"
+editorRemoteUnsupported:
+  message: "此编辑器无法通过 SSH 打开文件夹"
+editorRemoteNoSSH:
+  message: "此主机上的工作区无法通过 SSH 访问"
 hostOtherHosts:
   message: "其他主机"
 devicesTitle:

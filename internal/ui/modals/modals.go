@@ -26,6 +26,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		commandCenter(cx, r.App),
 		newWorkspaceDialog(cx, r.App),
 		addHostDialog(cx, r.App),
+		sshSetupDialog(cx, r.App),
 		pairDeviceDialog(cx, r.App),
 		archiveConfirmDialog(cx, r.App),
 		chatSearchDialog(cx, r.App),
@@ -315,6 +316,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 		errVal.Set("")
 		nameVal.Set("")
 		urlVal.Set("")
+		app.ResetSSHSetup()
 		sshTarget.Set("")
 		sshPort.Set("")
 		daemonPort.Set("")
@@ -328,6 +330,9 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 		TitleFunc: func() string { return locales.HostAdd(cx) },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			app.AddHostOpen.Set(open)
+			if !open {
+				app.ResetSSHSetup()
+			}
 		},
 		OnConfirm: submit,
 		Children: []core.Node{
@@ -345,6 +350,9 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 								OnChange: func(v string) {
 									method.Set(v)
 									errVal.Set("")
+									if v == state.HostTransportSSH {
+										app.LoadSSHConfigHosts()
+									}
 								},
 								Options: []ui.Option[string]{
 									{Value: "pairing", LabelFunc: func() string { return locales.HostMethodPairing(cx) }, TestID: "add-host-method-pairing"},
@@ -364,7 +372,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return method.Get() == state.HostTransportSSH },
 						Then: func(cx *core.Scope) core.Node {
-							return sshHostFields(cx, errVal, sshTarget, sshPort, daemonPort, daemonPassword)
+							return sshHostFields(cx, app, errVal, sshTarget, sshPort, daemonPort, daemonPassword)
 						},
 						Else: func(cx *core.Scope) core.Node {
 							return modalFieldErr(cx, func() string { return locales.SettingsPairingCode(cx) }, errVal.Get,
@@ -401,12 +409,16 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 			ui.Button{
 				TextFunc: func() string { return locales.ActionCancel(cx) },
 				Variant:  ui.ButtonSecondary,
-				OnPress:  func() { app.AddHostOpen.Set(false) },
+				OnPress: func() {
+					app.AddHostOpen.Set(false)
+					app.ResetSSHSetup()
+				},
 			},
 			ui.Button{
 				TestID:   "add-host-submit",
 				TextFunc: func() string { return locales.HostAdd(cx) },
 				Variant:  ui.ButtonPrimary,
+				Disabled: func() bool { return app.SSHSetup.Run.Get().Running },
 				OnPress:  submit,
 			},
 		},

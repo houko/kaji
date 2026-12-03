@@ -40,6 +40,8 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 			mode = locales.DaemonModeEmbedded(cx)
 		case lc.Mode.Get() == string(localdaemon.ModeManaged):
 			mode = locales.DaemonModeManaged(cx)
+		case st["serviceManaged"] == true:
+			mode = locales.DaemonModeService(cx)
 		case lc.Mode.Get() == string(localdaemon.ModeExternal):
 			mode = locales.DaemonModeExternal(cx)
 		}
@@ -131,7 +133,21 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 		},
 	}
 	if desktop {
+		app.RefreshDaemonService()
 		rows = append(rows,
+			ui.FormRow{
+				TitleFunc:  func() string { return locales.DaemonRunAsService(cx) },
+				DetailFunc: func() string { return locales.DaemonRunAsServiceDetail(cx) },
+				Control: ui.Switch{
+					TestID:    "settings-daemon-service",
+					Checked:   func() bool { return lc.Service.Get().Installed },
+					OnChange:  app.SetDaemonService,
+					LabelFunc: func() string { return locales.DaemonRunAsService(cx) },
+					Disabled: func() bool {
+						return !lc.Service.Get().Supported || busy() || !isLocal()
+					},
+				},
+			},
 			ui.FormRow{
 				TitleFunc:  func() string { return locales.DaemonKeepRunning(cx) },
 				DetailFunc: func() string { return locales.DaemonKeepRunningDetail(cx) },

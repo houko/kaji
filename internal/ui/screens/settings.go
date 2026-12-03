@@ -470,6 +470,18 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 										},
 									},
 									core.Show{
+										When: func() bool { return h.Transport == state.HostTransportSSH },
+										Then: func(cx *core.Scope) core.Node {
+											return ui.IconButton{
+												TestID:    "host-ssh-setup-" + h.ID,
+												Icon:      lucide.Download,
+												Size:      24,
+												LabelFunc: func() string { return locales.HostSetupInstall(cx) },
+												OnPress:   func() { app.OpenSSHSetup(h.ID) },
+											}
+										},
+									},
+									core.Show{
 										When: func() bool { return !h.IsLocal },
 										Then: func(cx *core.Scope) core.Node {
 											return ui.IconButton{

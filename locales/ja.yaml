@@ -1460,6 +1460,8 @@ daemonModeManaged:
   message: "アプリが管理"
 daemonModeExternal:
   message: "アプリ外で起動"
+daemonModeService:
+  message: "ユーザーサービス"
 daemonModeRemote:
   message: "リモートホスト"
 daemonRestart:
@@ -1500,6 +1502,10 @@ quitGuardPressAgain:
   message: "もう一度 {key} を押すと終了します"
 quitGuardKeepDaemon:
   message: "デーモンを残して終了"
+daemonRunAsService:
+  message: "ログインサービスとして実行"
+daemonRunAsServiceDetail:
+  message: "launchd または systemd がログイン時にデーモンを起動し、クラッシュ後に再起動します。アプリは不要です"
 daemonLogs:
   message: "ログ"
 daemonViewLogs:
@@ -1560,6 +1566,46 @@ hostShowPassword:
   message: "パスワードを表示"
 hostHidePassword:
   message: "パスワードを隠す"
+hostSSHConfigHost:
+  message: "SSH 設定のホスト"
+hostSetupInstall:
+  message: "Kaji をインストール / 起動"
+hostSetupRunning:
+  message: "セットアップ中…"
+hostSetupAsService:
+  message: "サービスとして実行"
+hostSetupReady:
+  message: "ホストで Kaji {version} が動作中"
+hostSetupTitle:
+  message: "{host} に Kaji をセットアップ"
+hostSetupDone:
+  message: "完了"
+hostSetupNotRunning:
+  message: "{host} で Kaji が動作していません"
+hostSetupAction:
+  message: "セットアップ"
+hostSetupErrUnsupported:
+  message: "ホストの OS または CPU はサポートされていません"
+hostSetupErrNoBinary:
+  message: "ホストのプラットフォーム向けの Kaji がありません。config.yaml で remote_install.url_template を設定してください"
+hostSetupErrDownload:
+  message: "ホストが Kaji をダウンロードできませんでした"
+hostSetupErrForwarding:
+  message: "ホストの sshd が TCP 転送を禁止しています（AllowTcpForwarding）"
+hostSetupErrHostKey:
+  message: "ホスト鍵が変わりました。想定どおりなら known_hosts から古い鍵を削除してください"
+hostSetupErrAuth:
+  message: "SSH 認証に失敗しました。鍵を ssh-agent または SSH 設定に追加してください"
+hostSetupErrUnreachable:
+  message: "ホストに接続できません"
+hostSetupErrBusy:
+  message: "ホストでエージェントまたはターミナルが動作中のため、デーモンを更新しませんでした"
+hostSetupErrFailed:
+  message: "Kaji のセットアップに失敗しました"
+editorRemoteUnsupported:
+  message: "このエディタは SSH 経由でフォルダを開けません"
+editorRemoteNoSSH:
+  message: "このホストのワークスペースには SSH でアクセスできません"
 hostOtherHosts:
   message: "ほかのホスト"
 devicesTitle:
