@@ -95,6 +95,9 @@ func TestKajiShipRestackVisualAcceptance(t *testing.T) {
 
 	// 2. Restack folds the three commits into one; the card shows the change and links to the commits.
 	app.Press("id:git-merge-menu")
+	app.WaitFor("id:git-restack", 3*time.Second)
+	app.Settle()
+	app.Screenshot("ship-restack/02-git-menu")
 	app.Press("id:git-restack")
 	app.Press("id:tab-chat")
 	app.WaitFor("id:restack-card >> text:Restacked: 3 → 1 commit", 15*time.Second)
@@ -102,7 +105,7 @@ func TestKajiShipRestackVisualAcceptance(t *testing.T) {
 		t.Fatalf("commits after restack = %s, want 1", got)
 	}
 	app.Settle()
-	app.Screenshot("ship-restack/02-restack-card")
+	app.Screenshot("ship-restack/03-restack-card")
 	app.WaitUntil(10*time.Second, idle)
 
 	// 3. A commit hook that rewrites a file during the restack changes the final tree: the card lists the file and resets to the previous HEAD.
@@ -135,7 +138,7 @@ func TestKajiShipRestackVisualAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.Settle()
-	app.Screenshot("ship-restack/03-restack-mismatch")
+	app.Screenshot("ship-restack/04-restack-mismatch")
 	app.Press("id:restack-reset")
 	app.WaitFor("id:restack-reset-dialog", 3*time.Second)
 	app.Press("id:restack-reset-confirm")
@@ -148,7 +151,7 @@ func TestKajiShipRestackVisualAcceptance(t *testing.T) {
 	}
 	app.WaitForGone("id:restack-reset", 3*time.Second)
 	app.Settle()
-	app.Screenshot("ship-restack/04-restack-reset")
+	app.Screenshot("ship-restack/05-restack-reset")
 }
 
 func shipGitOutput(t *testing.T, dir string, args ...string) string {
