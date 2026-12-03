@@ -575,6 +575,13 @@ func checkRunCwd(cwd string) error {
 
 // start takes a run slot, records a running run and launches it; the turn is awaited in the background and finish() settles the schedule. A scheduled run whose heartbeat agent is busy is deferred, and one past the concurrency cap waits for a slot; both return a zero run and no error.
 func (r *Runner) start(sc protocol.Schedule, manual bool) (protocol.ScheduleRun, error) {
+	// A schedule whose own run is in flight skips the overlapping fire: its agent is busy with that run, which is no reason to defer another one.
+	r.mu.Lock()
+	overlapping := r.inflight[sc.ID] != nil
+	r.mu.Unlock()
+	if overlapping {
+		return protocol.ScheduleRun{}, fmt.Errorf("schedule %q already has a running run", sc.ID)
+	}
 	if reason := r.busyReason(sc, manual); reason != "" {
 		if manual {
 			return protocol.ScheduleRun{}, errBusy{agentID: sc.TargetAgentID, reason: reason}
@@ -763,8 +770,10 @@ func (r *Runner) promptTargetAgent(sc protocol.Schedule, runID string) (string, 
 	if err == nil {
 		if queuedID := queuedPrompt(ag, body); queuedID != "" {
 			// The agent started a turn between the busy check and the send. A run never waits in an agent's queue, where it would hold its slot doing nothing, so the prompt is withdrawn and the run deferred.
-			_, _ = r.agents.RemoveQueuedMessage(snap.ID, queuedID)
-			err = errBusy{agentID: snap.ID, reason: protocol.ScheduleDeferAgentRunning}
+			// When the removal fails the agent already took the prompt off its queue, so the run went through.
+			if _, rmErr := r.agents.RemoveQueuedMessage(snap.ID, queuedID); rmErr == nil {
+				err = errBusy{agentID: snap.ID, reason: protocol.ScheduleDeferAgentRunning}
+			}
 		}
 	}
 	if err != nil {
@@ -887,6 +896,8 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 	started := run.StartedAt
 	sc.LastRunAt = &started
 	sc.LastStatus = status
+	// Whatever its outcome, a settled run ends the deferral; a deferral left behind would be retried on every reconcile tick.
+	sc.Deferred = nil
 	if status != protocol.ScheduleRunSkipped {
 		sc.RunCount++
 	}

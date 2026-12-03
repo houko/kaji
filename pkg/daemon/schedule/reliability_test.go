@@ -293,3 +293,54 @@ func TestStallOverrideFollowsSchedulesConfig(t *testing.T) {
 		t.Fatalf("override with stall_minutes 0 = %d, want none", *got)
 	}
 }
+
+// A deferred run that is finally settled ends the deferral whatever its outcome, here a pre-run gate that skips it, so the next reconcile tick does not run it again.
+func TestSettledRunEndsDeferral(t *testing.T) {
+	f := newFixture(t)
+	clk := f.useClock(t)
+	ag := f.busyAgent(t)
+	sc, err := f.runner.Create(protocol.Schedule{
+		Name: "Check in", Cron: "0 0 1 1 *", Prompt: "status?", TargetAgentID: ag.ID,
+		PreRun: &protocol.ScheduleHook{Command: "exit 2"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.runner.fire(sc.ID)
+	if got, _ := f.runner.Get(sc.ID); got.Deferred == nil {
+		t.Fatal("the run into a busy agent was not deferred")
+	}
+	f.abortAndWait(t, ag.ID)
+	f.runner.reconcile(clk.Advance(time.Minute), false)
+	got := f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.LastStatus == protocol.ScheduleRunSkipped })
+	if got.Deferred != nil {
+		t.Fatalf("a settled run kept the deferral: %+v", got.Deferred)
+	}
+	f.waitRuntime(t, func(rt protocol.ScheduleRuntimeSnapshot) bool { return rt.SlotsInUse == 0 })
+	f.runner.reconcile(clk.Advance(30*time.Second), false)
+	f.waitRuntime(t, func(rt protocol.ScheduleRuntimeSnapshot) bool { return rt.SlotsInUse == 0 })
+	if n := len(f.runs(t, sc.ID)); n != 1 {
+		t.Fatalf("the deferral was retried after it was settled: %d runs", n)
+	}
+}
+
+// A fire that overlaps the schedule's own run in flight is skipped, not deferred: the agent is busy with that very run.
+func TestOverlappingFireIsNotDeferred(t *testing.T) {
+	f := newFixture(t)
+	ag := f.idleAgent(t)
+	sc, err := f.runner.Create(protocol.Schedule{Name: "Long round", Cron: "0 0 1 1 *", Prompt: "hang forever", TargetAgentID: ag.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.runner.fire(sc.ID)
+	f.waitRuntime(t, func(rt protocol.ScheduleRuntimeSnapshot) bool { return rt.SlotsInUse == 1 })
+	f.runner.fire(sc.ID)
+	if got, _ := f.runner.Get(sc.ID); got.Deferred != nil {
+		t.Fatalf("an overlapping fire deferred the schedule: %+v", got.Deferred)
+	}
+	if rt := f.runner.Runtime(); len(rt.Deferred) != 0 || rt.SlotsInUse != 1 {
+		t.Fatalf("runtime after an overlapping fire: %+v", rt)
+	}
+	f.abortAndWait(t, ag.ID)
+	f.waitRuntime(t, func(rt protocol.ScheduleRuntimeSnapshot) bool { return rt.SlotsInUse == 0 })
+}
