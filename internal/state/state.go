@@ -73,14 +73,6 @@ type HostEntry struct {
 	DaemonPort int    `json:"daemonPort,omitempty"`
 }
 
-// ReviewDraftComment stores a workspace-scoped inline code review comment on a diff line.
-type ReviewDraftComment struct {
-	ID   string
-	File string
-	Line int
-	Body string
-}
-
 // OpenFileTab tracks one open file inside the multi-tab code editor.
 type OpenFileTab struct {
 	Path     string
@@ -224,7 +216,6 @@ type AppState struct {
 	DiffUnified       *core.Signal[bool]
 	DiffFiles         *core.Signal[[]protocol.CheckoutDiffFile]
 	SelectedDiffPath  *core.Signal[string]
-	ReviewComments    *core.Signal[[]ReviewDraftComment]
 	GitCommits        *core.Signal[[]protocol.GitCommit]
 	GitBranches       *core.Signal[[]string]
 	BrowserURL        *core.Signal[string]
@@ -240,6 +231,8 @@ type AppState struct {
 	DiffIgnoreWhitespace *core.Signal[bool]
 	// DiffReview holds the diff pane's turn scope, collapsed and viewed files, and the Hide tests toggle.
 	DiffReview *DiffReviewState
+	// ReviewNotes holds each workspace's diff review notes as the daemon keeps them.
+	ReviewNotes *ReviewNotesState
 
 	// Extended Phase A-D State
 	Profiles            *core.Signal[[]protocol.AgentProfile]
@@ -433,7 +426,6 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		DiffUnified:          core.NewSignal(cx, false),
 		DiffFiles:            core.NewSignalFunc(cx, []protocol.CheckoutDiffFile(nil), nil),
 		SelectedDiffPath:     core.NewSignal(cx, ""),
-		ReviewComments:       core.NewSignalFunc(cx, []ReviewDraftComment(nil), nil),
 		GitCommits:           core.NewSignalFunc(cx, []protocol.GitCommit(nil), nil),
 		GitBranches:          core.NewSignalFunc(cx, []string(nil), nil),
 		BrowserURL:           core.NewSignal(cx, "https://paseo.sh"),
@@ -516,6 +508,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Browser = newBrowserState(s)
 	s.Chat = newChatUXState(cx, s)
 	s.DiffReview = newDiffReviewState(cx, s)
+	s.ReviewNotes = newReviewNotesState(cx, s)
 	s.GitRecovery = newGitRecoveryState(cx, s)
 
 	// Hydrate persisted remote hosts beside the local host.
@@ -1033,7 +1026,6 @@ func (s *AppState) SelectWorkspace(wsID string) {
 		s.OpenFileContent.Set("")
 		s.OpenFileOriginal.Set("")
 		s.SelectedDiffPath.Set("")
-		s.ReviewComments.Set(nil)
 		s.ActiveTerminalID.Set("")
 		s.SplitTerminalID.Set("")
 		s.WorkspaceEnv.Set(map[string]string{})
@@ -1126,6 +1118,7 @@ func (s *AppState) RefreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 		branches, _ := cl.CheckoutBranches(ctx, cwd)
 		scriptList, _ := cl.ListScripts(ctx, wsID, cwd)
 		terms, _ := cl.ListTerminals(ctx, wsID)
+		notes, notesErr := cl.ListReviewNotes(ctx, wsID)
 
 		s.Scope.Post(func() {
 			if s.SelectedWorkspaceID.GetUntracked() != wsID {
@@ -1139,6 +1132,9 @@ func (s *AppState) RefreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 			s.DiffReview.Error.Set(diffResp.Error)
 			if len(diffResp.Files) > 0 && s.SelectedDiffPath.GetUntracked() == "" {
 				s.SelectedDiffPath.Set(diffResp.Files[0].Path)
+			}
+			if notesErr == nil {
+				s.ReviewNotes.apply(notes)
 			}
 			s.GitCommits.Set(commits)
 			s.GitBranches.Set(branches)

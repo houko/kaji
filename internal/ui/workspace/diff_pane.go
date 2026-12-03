@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	basediff "github.com/nsgo-dev/nsgo/base/diff"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -17,15 +17,17 @@ import (
 
 // diffPane renders Paseo's complete Diff & Code Review workflow powered by NSGo's ui/diff.View:
 // Working Tree / Staged / Branch comparison, Unified vs Split view, Stage/Unstage/Discard,
-// Commit box, and inline review annotations sent straight to the active agent.
+// Commit box, and durable inline review notes sent to an agent of the workspace.
 func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	commitMsg := core.NewSignal(cx, "")
 	generatingCommit := core.NewSignal(cx, false)
 	committing := core.NewSignal(cx, false)
-	draftCommentLine := core.NewSignal(cx, -1)
-	postingPRReview := core.NewSignal(cx, false)
+	draftNote := core.NewSignal[*diffNoteDraft](cx, nil)
 	draftCommentText := core.NewSignal(cx, "")
+	// selectedLines are the lines last selected on a file's numbers, which the 'c' key writes a note on.
+	selectedLines := core.NewSignal[*diffNoteDraft](cx, nil)
+	revealNoteFile := core.NewSignal(cx, "")
 
 	// visibleFiles are the diff's files in file tree order, test files left out while Hide tests is on.
 	visibleFiles := core.NewMemoFunc(cx, func() []protocol.CheckoutDiffFile {
@@ -64,10 +66,48 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	subscribeLiveDiff(cx, app)
 
-	startComment := func(path string, line int) {
+	startNote := func(path string, lines basediff.LineRange) {
 		app.SelectedDiffPath.Set(path)
-		draftCommentLine.Set(line)
+		draftNote.Set(&diffNoteDraft{Path: path, Side: noteSide(lines.Side), Start: min(lines.Start, lines.End), End: max(lines.Start, lines.End)})
 	}
+	noteHooks := diffNoteHooks{
+		start: startNote,
+		selectLines: func(path string, lines *basediff.LineRange) {
+			if lines == nil {
+				if cur := selectedLines.GetUntracked(); cur != nil && cur.Path == path {
+					selectedLines.Set(nil)
+				}
+				return
+			}
+			selectedLines.Set(&diffNoteDraft{Path: path, Side: noteSide(lines.Side), Start: lines.Start, End: lines.End})
+		},
+		reveal: revealNoteFile,
+	}
+	// addNoteHere opens the note composer on the selected lines, else on the first line of the selected file (Orca's 'c' on the focused line).
+	addNoteHere := func() {
+		if sel := selectedLines.GetUntracked(); sel != nil {
+			app.SelectedDiffPath.Set(sel.Path)
+			d := *sel
+			draftNote.Set(&d)
+			return
+		}
+		if sf := selectedFile.GetUntracked(); sf != nil {
+			startNote(sf.Path, basediff.LineRange{Side: basediff.New})
+		}
+	}
+	saveNote := func() {
+		body := strings.TrimSpace(draftCommentText.GetUntracked())
+		if d := draftNote.GetUntracked(); body != "" && d != nil {
+			app.ReviewNotes.Add(newReviewNote(app, *d, body))
+		}
+		draftCommentText.Set("")
+		draftNote.Set(nil)
+	}
+	cx.OnKey("c", func() {
+		if draftNote.GetUntracked() == nil {
+			addNoteHere()
+		}
+	})
 
 	runGitOp := func(op func(ctx context.Context, cwd string) error, okMsg string) {
 		ws := app.SelectedWorkspace()
@@ -88,17 +128,6 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 			})
 			refreshDiff()
 		}()
-	}
-
-	sendReviewToAgent := func() {
-		comments := app.ReviewComments.GetUntracked()
-		if len(comments) == 0 {
-			return
-		}
-		prompt := state.ReviewCommentsPrompt("Please address these inline code review comments:", comments, diffContents(app))
-		app.ReviewComments.Set(nil)
-		app.ActivePane.Set(state.PaneChat)
-		app.SendPrompt(prompt)
 	}
 
 	// openPRNumber is the open change request of the checkout, which branch mode can post the review comments to.
@@ -199,42 +228,9 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 								Variant:  ui.ButtonOutline,
 								Size:     ui.SizeSmall,
 								Disabled: func() bool { return selectedFile.Get() == nil },
-								OnPress:  func() { draftCommentLine.Set(0) },
+								OnPress:  addNoteHere,
 							},
-							core.Show{
-								When: func() bool { return len(app.ReviewComments.Get()) > 0 },
-								Then: func(cx *core.Scope) core.Node {
-									return ui.Button{
-										TestID: "btn-send-review",
-										TextFunc: func() string {
-											return fmt.Sprintf("%s (%d)", locales.DiffSendReview(cx), len(app.ReviewComments.Get()))
-										},
-										Icon:    lucide.Send,
-										Variant: ui.ButtonPrimary,
-										Size:    ui.SizeSmall,
-										OnPress: sendReviewToAgent,
-									}
-								},
-							},
-							core.Show{
-								When: func() bool {
-									return len(app.ReviewComments.Get()) > 0 && app.DiffMode.Get() == protocol.DiffModeBranchBase && openPRNumber() > 0
-								},
-								Then: func(cx *core.Scope) core.Node {
-									return ui.Button{
-										TestID:   "btn-post-pr-review",
-										TextFunc: func() string { return locales.DiffPostPRReview(cx) },
-										Icon:     lucide.GitPullRequest,
-										Variant:  ui.ButtonOutline,
-										Size:     ui.SizeSmall,
-										Busy:     postingPRReview.Get,
-										OnPress: func() {
-											postingPRReview.Set(true)
-											app.PostReviewCommentsAsPRReview(openPRNumber(), func() { postingPRReview.Set(false) })
-										},
-									}
-								},
-							},
+							reviewNotesControls(cx, app, openPRNumber, revealNoteFile.Set),
 							ui.IconButton{
 								Icon:      lucide.RefreshCw,
 								Size:      26,
@@ -356,7 +352,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 						Children: []core.Node{
 							// Inline comment composer bar when user clicked "+" on a diff line
 							core.Show{
-								When: func() bool { return draftCommentLine.Get() >= 0 },
+								When: func() bool { return draftNote.Get() != nil },
 								Then: func(cx *core.Scope) core.Node {
 									return core.View{
 										Style: core.Style{
@@ -372,11 +368,10 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 										},
 										Children: []core.Node{
 											ui.Textf(func() string {
-												path := ""
-												if sf := selectedFile.Get(); sf != nil {
-													path = sf.Path
+												if d := draftNote.Get(); d != nil {
+													return d.Path + " " + noteLines(d.Start, d.End)
 												}
-												return fmt.Sprintf("%s:%d", path, draftCommentLine.Get()+1)
+												return ""
 											}, 12, ui.Medium, colors.Muted),
 											core.View{
 												Style: core.Style{FlexGrow: 1},
@@ -387,6 +382,8 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 														OnChange:    draftCommentText.Set,
 														Placeholder: locales.DiffReviewComment(cx),
 														Label:       locales.DiffReviewComment(cx),
+														AutoFocus:   true,
+														OnSubmit:    func(string) { saveNote() },
 													},
 												},
 											},
@@ -395,35 +392,20 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 												TextFunc: func() string { return locales.ActionSave(cx) },
 												Variant:  ui.ButtonPrimary,
 												Size:     ui.SizeSmall,
-												OnPress: func() {
-													body := strings.TrimSpace(draftCommentText.GetUntracked())
-													sf := selectedFile.GetUntracked()
-													if body != "" && sf != nil {
-														list := append([]state.ReviewDraftComment(nil), app.ReviewComments.GetUntracked()...)
-														list = append(list, state.ReviewDraftComment{
-															ID:   uuid.NewString()[:8],
-															File: sf.Path,
-															Line: draftCommentLine.GetUntracked(),
-															Body: body,
-														})
-														app.ReviewComments.Set(list)
-													}
-													draftCommentText.Set("")
-													draftCommentLine.Set(-1)
-												},
+												OnPress:  saveNote,
 											},
 											ui.Button{
 												TextFunc: func() string { return locales.ActionCancel(cx) },
 												Variant:  ui.ButtonGhost,
 												Size:     ui.SizeSmall,
-												OnPress:  func() { draftCommentLine.Set(-1) },
+												OnPress:  func() { draftNote.Set(nil) },
 											},
 										},
 									}
 								},
 							},
 
-							diffFilesView(cx, app, visibleFiles.Get, runGitOp, startComment),
+							diffFilesView(cx, app, visibleFiles.Get, runGitOp, noteHooks),
 						},
 					}
 				},

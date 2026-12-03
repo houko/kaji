@@ -27,7 +27,6 @@ type workspaceSession struct {
 	openFileContent string
 	openFileOrig    string
 	selectedDiff    string
-	reviewComments  []ReviewDraftComment
 	activeTerminal  string
 	splitTerminal   string
 	attachments     []protocol.AgentAttachment
@@ -139,7 +138,6 @@ func (sh *ShellUIState) saveWorkspaceSession(wsID string) {
 		openFileContent: app.OpenFileContent.GetUntracked(),
 		openFileOrig:    app.OpenFileOriginal.GetUntracked(),
 		selectedDiff:    app.SelectedDiffPath.GetUntracked(),
-		reviewComments:  append([]ReviewDraftComment(nil), app.ReviewComments.GetUntracked()...),
 		activeTerminal:  app.ActiveTerminalID.GetUntracked(),
 		splitTerminal:   app.SplitTerminalID.GetUntracked(),
 		attachments:     append([]protocol.AgentAttachment(nil), app.PendingAttachments.GetUntracked()...),
@@ -163,7 +161,6 @@ func (sh *ShellUIState) restoreWorkspaceSession(wsID string) {
 		app.OpenFileContent.Set(sess.openFileContent)
 		app.OpenFileOriginal.Set(sess.openFileOrig)
 		app.SelectedDiffPath.Set(sess.selectedDiff)
-		app.ReviewComments.Set(sess.reviewComments)
 		app.ActiveTerminalID.Set(sess.activeTerminal)
 		app.SplitTerminalID.Set(sess.splitTerminal)
 		app.PendingAttachments.Set(sess.attachments)

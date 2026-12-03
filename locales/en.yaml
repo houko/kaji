@@ -264,6 +264,30 @@ diffSendReview:
   message: Send review to agent
 diffPostPRReview:
   message: Post as PR review
+diffNotes:
+  message: Notes
+diffNoteResolve:
+  message: Resolve
+diffNoteReopen:
+  message: Reopen
+diffNoteResolved:
+  message: Resolved
+diffNoteOutdated:
+  message: Outdated
+diffNoteSent:
+  message: Sent
+diffSendNotesTo:
+  message: Send notes to
+diffSendNotesNewAgent:
+  message: New agent
+diffSendNotesShortcut:
+  message: Send review notes to agent
+diffNotesClearAll:
+  message: Clear all
+diffNotesClearTitle:
+  message: Clear all notes?
+diffNotesClearDescription:
+  message: "{count, plural, one {Deletes # note from this workspace on every device.} other {Deletes # notes from this workspace on every device.}}"
 gitBranch:
   message: Branch
 gitPush:

@@ -150,6 +150,12 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgCheckoutCheckDetailsReq:    reqWorkspaceRead,
 	protocol.MsgPullRequestTimelineReq:     reqWorkspaceRead,
 	protocol.MsgWorkspaceSetBaseBranchReq:  reqWorkspaceManage,
+	// Diff review notes are part of reviewing the workspace's changes: reading them needs workspace.read, writing, resolving and marking them sent workspace.write.
+	protocol.MsgReviewNoteListReq:     reqWorkspaceRead,
+	protocol.MsgReviewNoteUpsertReq:   reqWorkspaceWrite,
+	protocol.MsgReviewNoteDeleteReq:   reqWorkspaceWrite,
+	protocol.MsgReviewNoteResolveReq:  reqWorkspaceWrite,
+	protocol.MsgReviewNoteMarkSentReq: reqWorkspaceWrite,
 
 	// Plugins
 	protocol.MsgPluginSettingsGetReq:    reqDaemonManage,
@@ -348,6 +354,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgAgentAttentionEvent:           reqReadOrHub,
 	protocol.MsgTerminalAttentionEvent:        reqWorkspaceRead,
 	protocol.MsgChangeRequestWatchesEvent:     reqWorkspaceRead,
+	protocol.MsgReviewNotesEvent:              reqWorkspaceRead,
 	protocol.MsgHubHostsChanged:               reqDaemonRead,
 	protocol.MsgKeepAwakeChanged:              reqDaemonRead,
 	protocol.MsgHostPressureEvent:             reqDaemonRead,

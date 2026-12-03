@@ -260,6 +260,30 @@ diffSendReview:
   message: レビューをエージェントに送信
 diffPostPRReview:
   message: PR レビューとして投稿
+diffNotes:
+  message: メモ
+diffNoteResolve:
+  message: 解決
+diffNoteReopen:
+  message: 再開
+diffNoteResolved:
+  message: 解決済み
+diffNoteOutdated:
+  message: 古い
+diffNoteSent:
+  message: 送信済み
+diffSendNotesTo:
+  message: メモの送信先
+diffSendNotesNewAgent:
+  message: 新しいエージェント
+diffSendNotesShortcut:
+  message: レビューメモをエージェントに送信
+diffNotesClearAll:
+  message: すべてクリア
+diffNotesClearTitle:
+  message: すべてのメモをクリアしますか？
+diffNotesClearDescription:
+  message: "{count, plural, other {このワークスペースの # 件のメモをすべてのデバイスから削除します。}}"
 gitBranch:
   message: ブランチ
 gitPush:

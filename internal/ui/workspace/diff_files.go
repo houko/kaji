@@ -206,7 +206,7 @@ func diffCounts(cx *core.Scope, additions, deletions func() int) core.Node {
 }
 
 // diffFilesView shows the changed files as a folder tree beside their diffs stacked one under another (t3code DiffFileTree and DiffPanel): choosing a file in the tree scrolls to its diff, and each diff collapses on its own.
-func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.CheckoutDiffFile, runGitOp gitOp, startComment func(path string, line int)) core.Node {
+func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.CheckoutDiffFile, runGitOp gitOp, notes diffNoteHooks) core.Node {
 	colors := ui.ColorsOf(cx)
 	paneWidth := core.NewSignal(cx, core.Points(0))
 	refs := map[string]*core.Ref{}
@@ -226,6 +226,20 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 	}, nil)
 	closedDirs := core.NewSignalFunc(cx, map[string]bool{}, nil)
 	selection := ui.NewSelection(cx, false)
+	// A note picked in the notes list opens its file.
+	cx.Effect(func() {
+		p := notes.reveal.Get()
+		if p == "" {
+			return
+		}
+		cx.Untrack(func() {
+			notes.reveal.Set("")
+			app.SelectedDiffPath.Set(p)
+			if r := refs[p]; r != nil {
+				r.Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart, Animated: true})
+			}
+		})
+	})
 	cx.Effect(func() {
 		key, _ := selection.Cursor().(string)
 		p, ok := strings.CutPrefix(key, "f:")
@@ -337,7 +351,7 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 									delete(refs, path)
 								}
 							})
-							return core.View{Ref: ref, Children: []core.Node{diffFileSection(cx, app, item, runGitOp, startComment)}}
+							return core.View{Ref: ref, Children: []core.Node{diffFileSection(cx, app, item, runGitOp, notes)}}
 						}),
 				},
 			},
@@ -366,7 +380,7 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 }
 
 // diffFileSection is one file of the stacked diffs: a header with its path, counts and actions, and its diff unless collapsed.
-func diffFileSection(cx *core.Scope, app *state.AppState, file func() protocol.CheckoutDiffFile, runGitOp gitOp, startComment func(path string, line int)) core.Node {
+func diffFileSection(cx *core.Scope, app *state.AppState, file func() protocol.CheckoutDiffFile, runGitOp gitOp, notes diffNoteHooks) core.Node {
 	colors := ui.ColorsOf(cx)
 	wsID := func() string {
 		if ws := app.SelectedWorkspace(); ws != nil {
@@ -498,15 +512,14 @@ func diffFileSection(cx *core.Scope, app *state.AppState, file func() protocol.C
 			},
 			core.Show{
 				When: func() bool { return !collapsed() },
-				Then: func(cx *core.Scope) core.Node { return diffFileBody(cx, app, file, startComment) },
+				Then: func(cx *core.Scope) core.Node { return diffFileBody(cx, app, file, notes) },
 			},
 		},
 	}
 }
 
 // diffFileBody is one stacked file's diff, with its inline review annotations. A uidiff.View has no height of its own: its rows scroll in an absolutely positioned core.Scroll (nsgo base/diff/view.go:453-455), so the body starts at an estimated height, takes the content height the view reports through OnScroll, and the pane's scroll view scrolls the whole stack (https://github.com/nsgo-dev/nsgo/issues/3021). Each file gets its own view rather than one multi-file Patch view because a diff Annotation names no file, so one view could not hold per-file review comments (https://github.com/nsgo-dev/nsgo/issues/3022).
-func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.CheckoutDiffFile, startComment func(path string, line int)) core.Node {
-	colors := ui.ColorsOf(cx)
+func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.CheckoutDiffFile, notes diffNoteHooks) core.Node {
 	height := core.NewSignal(cx, core.Points(160))
 	sized := core.Style{Width: core.Pct(100)}
 	styleFunc := func() core.Style { return core.Style{Height: core.Pt(height.Get())} }
@@ -516,63 +529,14 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 		}
 	}
 	fileFn := func() *protocol.CheckoutDiffFile { f := file(); return &f }
-	annotations := func() []basediff.Annotation {
-		path := file().Path
-		var out []basediff.Annotation
-		for _, c := range app.ReviewComments.Get() {
-			if c.File == path {
-				out = append(out, basediff.Annotation{ID: c.ID, Side: basediff.New, Line: c.Line})
-			}
-		}
-		return out
-	}
-	renderAnnotation := func(cx *core.Scope, a basediff.Annotation) core.Node {
-		var text string
-		for _, c := range app.ReviewComments.Get() {
-			if c.ID == a.ID {
-				text = c.Body
-				break
-			}
-		}
-		return core.View{
-			Style: core.Style{
-				Direction:      core.Row,
-				AlignItems:     core.AlignCenter,
-				JustifyContent: core.JustifySpaceBetween,
-				Gap:            8,
-				Padding:        core.Symmetric(6, 10),
-				CornerRadius:   6,
-				BorderWidth:    1,
-			},
-			StyleFunc: func() core.Style {
-				return core.Style{Background: colors.Raised(), BorderColor: colors.Border()}
-			},
-			Children: []core.Node{
-				ui.Text(text, 12.5, ui.Regular, colors.Text),
-				ui.IconButton{
-					Icon:  lucide.Trash,
-					Size:  18,
-					Label: locales.ActionDelete(cx),
-					OnPress: func() {
-						cur := app.ReviewComments.GetUntracked()
-						next := make([]state.ReviewDraftComment, 0, len(cur))
-						for _, c := range cur {
-							if c.ID != a.ID {
-								next = append(next, c)
-							}
-						}
-						app.ReviewComments.Set(next)
-					},
-				},
-			},
-		}
-	}
+	path := func() string { return file().Path }
+	renderAnnotation := func(cx *core.Scope, a basediff.Annotation) core.Node { return reviewNoteCard(cx, app, path, a.ID) }
 	renderAdd := func(cx *core.Scope, lines basediff.LineRange) core.Node {
 		return ui.IconButton{
 			Icon:    lucide.MessageSquarePlus,
 			Size:    20,
 			Label:   locales.DiffReviewComment(cx),
-			OnPress: func() { startComment(file().Path, lines.End) },
+			OnPress: func() { notes.start(file().Path, lines) },
 		}
 	}
 	return core.View{
@@ -593,12 +557,15 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 								UnifiedFunc:         app.DiffUnified.Get,
 								Selectable:          true,
 								FontSize:            core.Points(app.CodeSize.Get()),
-								Annotations:         annotations,
+								Annotations:         reviewNoteAnnotations(app, path),
 								RenderAnnotation:    renderAnnotation,
 								RenderAddAnnotation: renderAdd,
-								OnScroll:            onScroll,
-								Style:               sized,
-								StyleFunc:           styleFunc,
+								OnLineSelectionChange: func(lines *basediff.LineRange) {
+									notes.selectLines(file().Path, lines)
+								},
+								OnScroll:  onScroll,
+								Style:     sized,
+								StyleFunc: styleFunc,
 							}
 						},
 					}

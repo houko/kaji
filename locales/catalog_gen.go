@@ -61,6 +61,7 @@ var Parameters = map[string][]string{
 	"PermissionFromChild":            {"name"},
 	"AutoReviewAllowed":              {"tool"},
 	"AutoReviewBlocked":              {"tool"},
+	"DiffNotesClearDescription":      {"count"},
 	"ResourcesProcesses":             {"count"},
 	"ResourcesEndTitle":              {"name"},
 	"ContentSearchSummary":           {"results", "files"},
@@ -214,6 +215,7 @@ type Translation struct {
 	PermissionFromChild            func(name string) string
 	AutoReviewAllowed              func(tool string) string
 	AutoReviewBlocked              func(tool string) string
+	DiffNotesClearDescription      func(count int) string
 	ResourcesProcesses             func(count int) string
 	ResourcesEndTitle              func(name string) string
 	ContentSearchSummary           func(results int, files int) string
@@ -462,6 +464,17 @@ const (
 	textDiffReviewComment
 	textDiffSendReview
 	textDiffPostPRReview
+	textDiffNotes
+	textDiffNoteResolve
+	textDiffNoteReopen
+	textDiffNoteResolved
+	textDiffNoteOutdated
+	textDiffNoteSent
+	textDiffSendNotesTo
+	textDiffSendNotesNewAgent
+	textDiffSendNotesShortcut
+	textDiffNotesClearAll
+	textDiffNotesClearTitle
 	textGitBranch
 	textGitPush
 	textGitPull
@@ -1670,6 +1683,17 @@ var keyOfText = [numTexts]string{
 	"diffReviewComment",
 	"diffSendReview",
 	"diffPostPRReview",
+	"diffNotes",
+	"diffNoteResolve",
+	"diffNoteReopen",
+	"diffNoteResolved",
+	"diffNoteOutdated",
+	"diffNoteSent",
+	"diffSendNotesTo",
+	"diffSendNotesNewAgent",
+	"diffSendNotesShortcut",
+	"diffNotesClearAll",
+	"diffNotesClearTitle",
 	"gitBranch",
 	"gitPush",
 	"gitPull",
@@ -2876,6 +2900,17 @@ var textsEn = i18n.NewTexts(""+
 	"Add review comment"+
 	"Send review to agent"+
 	"Post as PR review"+
+	"Notes"+
+	"Resolve"+
+	"Reopen"+
+	"Resolved"+
+	"Outdated"+
+	"Sent"+
+	"Send notes to"+
+	"New agent"+
+	"Send review notes to agent"+
+	"Clear all"+
+	"Clear all notes?"+
 	"Branch"+
 	"Push"+
 	"Pull"+
@@ -4079,6 +4114,17 @@ var textsEn = i18n.NewTexts(""+
 		18,
 		20,
 		17,
+		5,
+		7,
+		6,
+		8,
+		8,
+		4,
+		13,
+		9,
+		26,
+		9,
+		16,
 		6,
 		4,
 		4,
@@ -5285,6 +5331,17 @@ var textsJa = i18n.NewTexts(""+
 	"レビューコメントを追加"+
 	"レビューをエージェントに送信"+
 	"PR レビューとして投稿"+
+	"メモ"+
+	"解決"+
+	"再開"+
+	"解決済み"+
+	"古い"+
+	"送信済み"+
+	"メモの送信先"+
+	"新しいエージェント"+
+	"レビューメモをエージェントに送信"+
+	"すべてクリア"+
+	"すべてのメモをクリアしますか？"+
 	"ブランチ"+
 	"プッシュ"+
 	"プル"+
@@ -6488,6 +6545,17 @@ var textsJa = i18n.NewTexts(""+
 		33,
 		42,
 		30,
+		6,
+		6,
+		6,
+		12,
+		6,
+		12,
+		18,
+		27,
+		48,
+		18,
+		45,
 		12,
 		12,
 		6,
@@ -7694,6 +7762,17 @@ var textsZhHans = i18n.NewTexts(""+
 	"添加评审意见"+
 	"发送评审给智能体"+
 	"作为 PR 评审发布"+
+	"批注"+
+	"解决"+
+	"重新打开"+
+	"已解决"+
+	"已过时"+
+	"已发送"+
+	"发送批注给"+
+	"新智能体"+
+	"发送评审批注给智能体"+
+	"全部清除"+
+	"清除全部批注？"+
 	"分支"+
 	"推送"+
 	"拉取"+
@@ -8899,6 +8978,17 @@ var textsZhHans = i18n.NewTexts(""+
 		22,
 		6,
 		6,
+		12,
+		9,
+		9,
+		9,
+		15,
+		12,
+		30,
+		12,
+		21,
+		6,
+		6,
 		6,
 		6,
 		12,
@@ -10093,6 +10183,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.AutoReviewBlocked != nil {
 		s.AutoReviewBlocked = t.AutoReviewBlocked
+	}
+	if t.DiffNotesClearDescription != nil {
+		s.DiffNotesClearDescription = t.DiffNotesClearDescription
 	}
 	if t.ResourcesProcesses != nil {
 		s.ResourcesProcesses = t.ResourcesProcesses
@@ -11788,6 +11881,134 @@ func DiffPostPRReview(cx *core.Scope) string { return For(cx).DiffPostPRReview()
 
 // DiffPostPRReview is the package's DiffPostPRReview in the language of msgs.
 func (msgs Messages) DiffPostPRReview() string { return msgs.text(textDiffPostPRReview) }
+
+// DiffNotes says "Notes"
+// in the language the app shows under cx.
+func DiffNotes(cx *core.Scope) string { return For(cx).DiffNotes() }
+
+// DiffNotes is the package's DiffNotes in the language of msgs.
+func (msgs Messages) DiffNotes() string { return msgs.text(textDiffNotes) }
+
+// DiffNoteResolve says "Resolve"
+// in the language the app shows under cx.
+func DiffNoteResolve(cx *core.Scope) string { return For(cx).DiffNoteResolve() }
+
+// DiffNoteResolve is the package's DiffNoteResolve in the language of msgs.
+func (msgs Messages) DiffNoteResolve() string { return msgs.text(textDiffNoteResolve) }
+
+// DiffNoteReopen says "Reopen"
+// in the language the app shows under cx.
+func DiffNoteReopen(cx *core.Scope) string { return For(cx).DiffNoteReopen() }
+
+// DiffNoteReopen is the package's DiffNoteReopen in the language of msgs.
+func (msgs Messages) DiffNoteReopen() string { return msgs.text(textDiffNoteReopen) }
+
+// DiffNoteResolved says "Resolved"
+// in the language the app shows under cx.
+func DiffNoteResolved(cx *core.Scope) string { return For(cx).DiffNoteResolved() }
+
+// DiffNoteResolved is the package's DiffNoteResolved in the language of msgs.
+func (msgs Messages) DiffNoteResolved() string { return msgs.text(textDiffNoteResolved) }
+
+// DiffNoteOutdated says "Outdated"
+// in the language the app shows under cx.
+func DiffNoteOutdated(cx *core.Scope) string { return For(cx).DiffNoteOutdated() }
+
+// DiffNoteOutdated is the package's DiffNoteOutdated in the language of msgs.
+func (msgs Messages) DiffNoteOutdated() string { return msgs.text(textDiffNoteOutdated) }
+
+// DiffNoteSent says "Sent"
+// in the language the app shows under cx.
+func DiffNoteSent(cx *core.Scope) string { return For(cx).DiffNoteSent() }
+
+// DiffNoteSent is the package's DiffNoteSent in the language of msgs.
+func (msgs Messages) DiffNoteSent() string { return msgs.text(textDiffNoteSent) }
+
+// DiffSendNotesTo says "Send notes to"
+// in the language the app shows under cx.
+func DiffSendNotesTo(cx *core.Scope) string { return For(cx).DiffSendNotesTo() }
+
+// DiffSendNotesTo is the package's DiffSendNotesTo in the language of msgs.
+func (msgs Messages) DiffSendNotesTo() string { return msgs.text(textDiffSendNotesTo) }
+
+// DiffSendNotesNewAgent says "New agent"
+// in the language the app shows under cx.
+func DiffSendNotesNewAgent(cx *core.Scope) string { return For(cx).DiffSendNotesNewAgent() }
+
+// DiffSendNotesNewAgent is the package's DiffSendNotesNewAgent in the language of msgs.
+func (msgs Messages) DiffSendNotesNewAgent() string { return msgs.text(textDiffSendNotesNewAgent) }
+
+// DiffSendNotesShortcut says "Send review notes to agent"
+// in the language the app shows under cx.
+func DiffSendNotesShortcut(cx *core.Scope) string { return For(cx).DiffSendNotesShortcut() }
+
+// DiffSendNotesShortcut is the package's DiffSendNotesShortcut in the language of msgs.
+func (msgs Messages) DiffSendNotesShortcut() string { return msgs.text(textDiffSendNotesShortcut) }
+
+// DiffNotesClearAll says "Clear all"
+// in the language the app shows under cx.
+func DiffNotesClearAll(cx *core.Scope) string { return For(cx).DiffNotesClearAll() }
+
+// DiffNotesClearAll is the package's DiffNotesClearAll in the language of msgs.
+func (msgs Messages) DiffNotesClearAll() string { return msgs.text(textDiffNotesClearAll) }
+
+// DiffNotesClearTitle says "Clear all notes?"
+// in the language the app shows under cx.
+func DiffNotesClearTitle(cx *core.Scope) string { return For(cx).DiffNotesClearTitle() }
+
+// DiffNotesClearTitle is the package's DiffNotesClearTitle in the language of msgs.
+func (msgs Messages) DiffNotesClearTitle() string { return msgs.text(textDiffNotesClearTitle) }
+
+// DiffNotesClearDescription says "{count, plural, one {Deletes # note from this workspace on every device.} other {Deletes # notes from this workspace on every device.}}"
+// in the language the app shows under cx.
+func DiffNotesClearDescription(cx *core.Scope, count int) string {
+	return For(cx).DiffNotesClearDescription(count)
+}
+
+// DiffNotesClearDescription is the package's DiffNotesClearDescription in the language of msgs.
+func (msgs Messages) DiffNotesClearDescription(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DiffNotesClearDescription(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DiffNotesClearDescription; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Deletes ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" note from this workspace on every device.")
+			default:
+				b.WriteString("Deletes ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" notes from this workspace on every device.")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("このワークスペースの ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件のメモをすべてのデバイスから削除します。")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("将在所有设备上删除此工作区的 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 条批注。")
+			}
+			return b.String()
+		}
+	}
+}
 
 // GitBranch says "Branch"
 // in the language the app shows under cx.

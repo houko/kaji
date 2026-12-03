@@ -116,6 +116,8 @@ type Daemon struct {
 	lifecycle worktreeLifecycle
 
 	diffSubs checkoutDiffSubs
+	// reviewNotesMu serializes the read-modify-write of diff review notes across clients.
+	reviewNotesMu sync.Mutex
 
 	dirSyncOnce sync.Once
 	dirSync     *directorySync
