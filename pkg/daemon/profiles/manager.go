@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/yldm/kaji/pkg/daemon/frontmatter"
 	"github.com/yldm/kaji/pkg/daemon/store"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -178,40 +179,16 @@ func (m *Manager) DiscoverSkills(workspaceCwd string) []protocol.AgentSkill {
 	return out
 }
 
+// parseSkillFrontmatter returns a SKILL.md's `name` and `description` front matter values, falling back to the directory name and the first body line.
 func parseSkillFrontmatter(fallbackName, content string) (string, string) {
-	name := fallbackName
-	desc := ""
-	lines := strings.Split(content, "\n")
-	if len(lines) > 2 && strings.TrimSpace(lines[0]) == "---" {
-		for _, line := range lines[1:] {
-			t := strings.TrimSpace(line)
-			if t == "---" {
-				break
-			}
-			if strings.HasPrefix(t, "name:") {
-				v := strings.Trim(strings.TrimSpace(strings.TrimPrefix(t, "name:")), `"'`)
-				if v != "" {
-					name = v
-				}
-			} else if strings.HasPrefix(t, "description:") {
-				v := strings.Trim(strings.TrimSpace(strings.TrimPrefix(t, "description:")), `"'`)
-				if v != "" {
-					desc = v
-				}
-			}
-		}
+	fields, body, _ := frontmatter.Fields([]byte(content))
+	name := fields["name"]
+	if name == "" {
+		name = fallbackName
 	}
+	desc := fields["description"]
 	if desc == "" {
-		for _, line := range lines {
-			t := strings.TrimSpace(line)
-			if t != "" && !strings.HasPrefix(t, "---") && !strings.HasPrefix(t, "#") {
-				if len(t) > 120 {
-					t = t[:120] + "…"
-				}
-				desc = t
-				break
-			}
-		}
+		desc = frontmatter.Lead(body)
 	}
 	return name, desc
 }
