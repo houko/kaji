@@ -2393,7 +2393,7 @@ func TestKajiDirtyTabCloseConfirm(t *testing.T) {
 }
 
 func TestKajiArchiveUndoKeepsWorktree(t *testing.T) {
-	// Archiving a worktree workspace keeps its checkout on disk while Undo is offered, so Undo restores a working workspace; the checkout is removed once the undo window passes.
+	// Archiving a worktree workspace keeps its checkout on disk while Undo is offered, so Undo restores a working workspace; the checkout is removed once the undo toast closes.
 	app, d := startTestApp(t, 1280, 820)
 	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -2436,14 +2436,15 @@ func TestKajiArchiveUndoKeepsWorktree(t *testing.T) {
 	}
 	app.Press("text:Undo")
 	app.WaitFor(row, 5*time.Second)
-	time.Sleep(7 * time.Second)
-	app.Settle()
+	// The undo window is the archive toast's lifetime, which runs on the app's clock.
+	app.Advance(7 * time.Second)
 	time.Sleep(time.Second)
 	if _, err := os.Stat(wt); err != nil {
 		t.Fatalf("undone archive still removed the worktree: %v", err)
 	}
 
 	archive()
+	app.Advance(7 * time.Second)
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		if _, err := os.Stat(wt); os.IsNotExist(err) {

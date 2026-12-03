@@ -407,10 +407,10 @@ func (sh *ShellUIState) inspectArchiveRisks(targets []protocol.Workspace, done f
 	}()
 }
 
-// archiveUndoWindow is how long an archive can be undone; worktrees stay on disk until it passes (Paseo WORKSPACE_ARCHIVE_UNDO_WINDOW_MS).
+// archiveUndoWindow is how long the archive toast offers Undo; worktrees stay on disk until that toast closes (Paseo WORKSPACE_ARCHIVE_UNDO_WINDOW_MS).
 var archiveUndoWindow = 6 * time.Second
 
-// ArchiveWorkspacesNow archives the workspaces and offers an undo toast. Worktree directories are removed from disk only once the undo window passes without an undo, so Undo never brings back a workspace whose checkout is already gone.
+// ArchiveWorkspacesNow archives the workspaces and offers an undo toast. Worktree directories are removed from disk only once that toast closes without an undo, so Undo never brings back a workspace whose checkout is already gone.
 func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, force bool) {
 	app := sh.app
 	cl := app.Client()
@@ -461,10 +461,8 @@ func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, force
 			if len(archived) == 1 {
 				title = locales.ShellArchivedOne(app.Scope, archived[0].Title)
 			}
-			app.Toasts.Show(ui.ToastContent{Title: title, Action: locales.ShellUndo(app.Scope), OnAction: sh.UndoLastArchive, Duration: archiveUndoWindow})
-			time.AfterFunc(archiveUndoWindow, func() {
-				app.Scope.Post(func() { sh.finishArchive(batch, worktrees, force) })
-			})
+			// The undo window closes with the toast that offers Undo, not on a separate timer: the toast's timeout pauses while the pointer is over it or the app is in the background, and a fixed timer would remove the worktree while Undo is still on screen.
+			app.Toasts.Show(ui.ToastContent{Title: title, Action: locales.ShellUndo(app.Scope), OnAction: sh.UndoLastArchive, Duration: archiveUndoWindow, OnClose: func() { sh.finishArchive(batch, worktrees, force) }})
 		})
 	}()
 }
