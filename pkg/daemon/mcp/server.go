@@ -60,6 +60,8 @@ type DaemonOps interface {
 	RunScheduleOnce(id string) (protocol.ScheduleRun, error)
 	// NotifyScheduleRun flags the agent's running scheduled run as alerted and raises attention with message.
 	NotifyScheduleRun(agentID, message string) (protocol.ScheduleRun, error)
+	// ScheduleWebhookEndpoint returns the inbound webhook endpoint of a schedule with a webhook trigger.
+	ScheduleWebhookEndpoint(scheduleID string) (protocol.WebhookEndpoint, bool, error)
 
 	ProviderSnapshots(ctx context.Context) []protocol.ProviderSnapshotEntry
 }

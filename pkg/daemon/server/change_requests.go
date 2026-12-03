@@ -22,9 +22,11 @@ import (
 
 // changeRequestRuntime owns background PR polling for workspaces (PR badges and auto-archive on merge), the agent PR watches, and the change requests linked to agents from their output, all sharing one per-host poller.
 type changeRequestRuntime struct {
-	d        *Daemon
-	poller   *git.ChangeRequestPoller
-	watches  *prwatch.Watches
+	d       *Daemon
+	poller  *git.ChangeRequestPoller
+	watches *prwatch.Watches
+	// triggers fires schedules whose PR trigger watches a change request.
+	triggers *prwatch.Triggers
 	interval time.Duration
 
 	watchesMu sync.Mutex
@@ -73,6 +75,22 @@ func (d *Daemon) newChangeRequestRuntime(interval time.Duration) *changeRequestR
 		OnStatus: func(url string, st protocol.ChangeRequestStatus, err error) { rt.applyPRRefStatus(url, st, err) },
 		Logf:     log.Printf,
 		OnChange: rt.broadcastWatches,
+	})
+	rt.triggers = prwatch.NewTriggers(prwatch.TriggerDeps{
+		Poller: poller,
+		Read:   d.git.ReadChangeRequest,
+		Load:   d.store.SchedulePRTriggerState,
+		Save:   d.store.SaveSchedulePRTriggerState,
+		Delete: d.store.DeleteSchedulePRTriggerState,
+		Fire: func(scheduleID string, ev protocol.ScheduleRunTrigger) {
+			// Starting a run can take a while; the poller keeps reading other change requests meanwhile.
+			go func() {
+				if _, err := d.schedules.Trigger(scheduleID, ev); err != nil {
+					log.Printf("schedule %s PR trigger: %v", scheduleID, err)
+				}
+			}()
+		},
+		Logf: log.Printf,
 	})
 	return rt
 }
@@ -133,6 +151,7 @@ func (rt *changeRequestRuntime) close() {
 		rt.unsubAg()
 	}
 	rt.watches.Close()
+	rt.triggers.Close()
 	rt.poller.Stop()
 }
 

@@ -269,6 +269,15 @@ func (s *Store) PopScheduleTrigger(scheduleID string) (protocol.ScheduleRunTrigg
 	return t, true, json.Unmarshal([]byte(raw), &t)
 }
 
+// HasScheduleTriggers reports whether the schedule has queued events.
+func (s *Store) HasScheduleTriggers(scheduleID string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM schedule_trigger_queue WHERE schedule_id = ? LIMIT 1`, scheduleID).Scan(&n)
+	return n > 0, err
+}
+
 // ClearScheduleTriggers drops the schedule's queued events.
 func (s *Store) ClearScheduleTriggers(scheduleID string) error {
 	s.mu.Lock()

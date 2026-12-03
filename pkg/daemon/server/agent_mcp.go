@@ -197,6 +197,10 @@ func (o daemonOps) RunScheduleOnce(id string) (protocol.ScheduleRun, error) {
 	return o.d.schedules.RunOnce(id)
 }
 
+func (o daemonOps) ScheduleWebhookEndpoint(scheduleID string) (protocol.WebhookEndpoint, bool, error) {
+	return o.d.scheduleWebhookEndpoint(scheduleID)
+}
+
 func (o daemonOps) NotifyScheduleRun(agentID, message string) (protocol.ScheduleRun, error) {
 	return o.d.schedules.Notify(agentID, message)
 }

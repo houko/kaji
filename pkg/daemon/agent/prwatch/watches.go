@@ -390,19 +390,38 @@ func (w *Watches) withdrawLocked(agentID string, matches func(string) bool) bool
 
 // describeUpdate lists what changed between the stored status and next: newly failed checks (all failures again on a new head), checks turning green, a merge conflict appearing or clearing, the branch falling behind its base, unseen activity, and closure.
 func describeUpdate(g *group, next protocol.ChangeRequestSnapshot) ([]string, []string) {
-	prev := g.Snapshot
+	changes, seen := diffStatus(g.Snapshot, g.SeenActivity, next)
+	texts := make([]string, 0, len(changes))
+	for _, c := range changes {
+		texts = append(texts, c.text)
+	}
+	if len(texts) == 0 {
+		texts = nil
+	}
+	return texts, seen
+}
+
+// statusChange is one difference between two reads of a change request; kind is the PR trigger change it counts as (protocol.PRChangeCI, PRChangeReview or PRChangeMerged), or "" for changes only "any" waits for.
+type statusChange struct {
+	kind string
+	text string
+}
+
+// diffStatus is the status diff shared by agent watches and schedule PR triggers: it compares the previous status and seen activity with next and returns the changes plus the updated seen activity.
+func diffStatus(prev protocol.ChangeRequestStatus, seenActivity []string, next protocol.ChangeRequestSnapshot) ([]statusChange, []string) {
 	failed := make(map[string]bool)
 	for _, c := range prev.Checks {
 		if c.State == "failed" {
 			failed[c.ID] = true
 		}
 	}
-	seen := make(map[string]bool, len(g.SeenActivity))
-	seenList := append([]string(nil), g.SeenActivity...)
-	for _, id := range g.SeenActivity {
+	seen := make(map[string]bool, len(seenActivity))
+	seenList := append([]string(nil), seenActivity...)
+	for _, id := range seenActivity {
 		seen[id] = true
 	}
-	var changes []string
+	var changes []statusChange
+	add := func(kind, text string) { changes = append(changes, statusChange{kind: kind, text: text}) }
 	for _, c := range next.Checks {
 		if c.State != "failed" || (next.HeadSha == prev.HeadSha && failed[c.ID]) {
 			continue
@@ -411,21 +430,21 @@ func describeUpdate(g *group, next protocol.ChangeRequestSnapshot) ([]string, []
 		if c.URL != "" {
 			line += " (" + c.URL + ")"
 		}
-		changes = append(changes, line)
+		add(protocol.PRChangeCI, line)
 	}
 	if next.ChecksState == "passed" && (prev.ChecksState != "passed" || prev.HeadSha != next.HeadSha) {
-		changes = append(changes, fmt.Sprintf("Checks passed on %s.", next.HeadSha))
+		add(protocol.PRChangeCI, fmt.Sprintf("Checks passed on %s.", next.HeadSha))
 	}
 	if next.State == "open" {
 		switch {
 		case next.HasConflict() && !prev.HasConflict():
-			changes = append(changes, fmt.Sprintf("Merge conflict with the base branch appeared on %s.", next.HeadSha))
+			add("", fmt.Sprintf("Merge conflict with the base branch appeared on %s.", next.HeadSha))
 		case prev.HasConflict() && next.Mergeable != nil && !next.HasConflict():
 			// A conflict only clears once the forge has computed mergeability again; an unknown state keeps it.
-			changes = append(changes, fmt.Sprintf("Merge conflict cleared on %s.", next.HeadSha))
+			add("", fmt.Sprintf("Merge conflict cleared on %s.", next.HeadSha))
 		}
 		if next.BehindBase() && !prev.BehindBase() {
-			changes = append(changes, fmt.Sprintf("Branch is behind the base branch on %s; update it before merging.", next.HeadSha))
+			add("", fmt.Sprintf("Branch is behind the base branch on %s; update it before merging.", next.HeadSha))
 		}
 	}
 	for _, a := range next.Activity {
@@ -436,12 +455,16 @@ func describeUpdate(g *group, next protocol.ChangeRequestSnapshot) ([]string, []
 		if msg == "" {
 			msg = fmt.Sprintf("New %s: %s", a.Kind, a.URL)
 		}
-		changes = append(changes, msg)
+		add(protocol.PRChangeReview, msg)
 		seen[a.ID] = true
 		seenList = append(seenList, a.ID)
 	}
 	if next.State != "open" {
-		changes = append(changes, fmt.Sprintf("Change request %s.", next.State))
+		kind := ""
+		if next.State == "merged" {
+			kind = protocol.PRChangeMerged
+		}
+		add(kind, fmt.Sprintf("Change request %s.", next.State))
 	}
 	return changes, seenList
 }
