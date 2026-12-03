@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -61,8 +62,16 @@ func TestKajiTurnStallWatchdog(t *testing.T) {
 	if wait.TimedOut || wait.Agent.Status != protocol.AgentStatusError {
 		t.Fatalf("turn was not stopped: timedOut=%v status=%s", wait.TimedOut, wait.Agent.Status)
 	}
-	app.WaitUntil(5*time.Second, func() bool { return app.Exists("text:No progress for 1 min — turn stopped") })
-	app.WaitFor("text:Still running: Bash", 5*time.Second)
+	// The row is in the app's language, which follows the test machine's system language.
+	app.WaitUntil(5*time.Second, func() bool {
+		for _, lang := range []string{"en", "zh-Hans", "ja"} {
+			msgs := locales.In(lang)
+			if app.Exists("text:"+msgs.AgentTurnStalled("1")) && app.Exists("text:"+msgs.AgentTurnStalledTools("Bash")) {
+				return true
+			}
+		}
+		return false
+	})
 	app.Settle()
 	app.Screenshot("turn-stall-error-row")
 
