@@ -12,7 +12,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// TestKajiSavedPromptsVisualAcceptance covers saved prompts: the composer suggests them, one with fields opens the form sheet and inserts the rendered text, which sends; one without fields renders straight into the draft; /review runs the built-in review prompt; the send menu lists them; a stashed prompt can be saved as one; and Settings > Prompts edits a built-in prompt into this host's copy and resets it.
+// TestKajiSavedPromptsVisualAcceptance covers saved prompts: the composer suggests them, one with fields opens the form sheet and inserts the rendered text, which sends; one without fields renders straight into the draft; /review starts a review agent from the built-in review prompt; the send menu lists them; a stashed prompt can be saved as one; and Settings > Prompts edits a built-in prompt into this host's copy and resets it.
 func TestKajiSavedPromptsVisualAcceptance(t *testing.T) {
 	app, d := startTestApp(t, 1280, 820)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -96,11 +96,35 @@ func TestKajiSavedPromptsVisualAcceptance(t *testing.T) {
 	}
 	app.Clear("id:agent-composer")
 
-	// 3. /review runs the built-in review prompt with its argument as the focus.
+	// 3. /review starts a review agent whose instructions render the built-in review prompt with the argument as the focus; the demo reviewer ends without a verdict.
 	app.Type("id:agent-composer", "/review the error handling")
 	app.Key("enter")
-	app.WaitFor("text:/Focus: the error handling/ >> nth=0", 5*time.Second)
+	app.WaitFor("id:review-card", 10*time.Second)
 	app.WaitUntil(10*time.Second, idle)
+	reviewerPrompt := ""
+	agents, err := cl.ListAgents(ctx, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range agents {
+		if !protocol.IsReviewAgent(a) {
+			continue
+		}
+		page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: a.ID, Direction: protocol.TimelineDirectionTail, Limit: 50})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range page.Rows {
+			if r.Item.Type == protocol.TimelineUserMessage {
+				reviewerPrompt = r.Item.Text
+			}
+		}
+	}
+	if !strings.Contains(reviewerPrompt, "Focus: the error handling") {
+		t.Fatalf("reviewer prompt = %q", reviewerPrompt)
+	}
+	app.Press("id:review-dismiss")
+	app.WaitForGone("id:review-card", 5*time.Second)
 
 	// 4. The send options menu lists the saved prompts to run.
 	app.Press("id:composer-send-options")

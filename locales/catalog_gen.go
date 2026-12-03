@@ -105,6 +105,9 @@ var Parameters = map[string][]string{
 	"PromptCanceledByPlugin":            {"plugin", "reason"},
 	"PromptCanceledByPluginNoReason":    {"plugin"},
 	"DiffNotesClearDescription":         {"count"},
+	"ReviewProgress":                    {"count"},
+	"ReviewSummary":                     {"count"},
+	"ReviewSummaryErrors":               {"count"},
 	"SettingsProviderCustomInvalid":     {"error_"},
 	"ResourcesProcesses":                {"count"},
 	"ResourcesEndTitle":                 {"name"},
@@ -361,6 +364,9 @@ type Translation struct {
 	PromptCanceledByPlugin            func(plugin string, reason string) string
 	PromptCanceledByPluginNoReason    func(plugin string) string
 	DiffNotesClearDescription         func(count int) string
+	ReviewProgress                    func(count int) string
+	ReviewSummary                     func(count int) string
+	ReviewSummaryErrors               func(count int) string
 	SettingsProviderCustomInvalid     func(error_ string) string
 	ResourcesProcesses                func(count int) string
 	ResourcesEndTitle                 func(name string) string
@@ -733,6 +739,26 @@ const (
 	textDiffSendNotesShortcut
 	textDiffNotesClearAll
 	textDiffNotesClearTitle
+	textDiffReviewAgent
+	textDiffReviewAgentChecks
+	textDiffReviewAgentAllChecks
+	textDiffReviewAgentRun
+	textDiffReviewAgentChecksSkipped
+	textReviewNeedsAgent
+	textReviewAttached
+	textReviewRunning
+	textReviewVerdictPass
+	textReviewVerdictChanges
+	textReviewStopped
+	textReviewSendToAgent
+	textReviewOpenInDiff
+	textReviewOpenReviewer
+	textReviewDismiss
+	textReviewSendPending
+	textReviewNoteReviewer
+	textReviewSeverityInfo
+	textReviewSeverityWarning
+	textReviewSeverityError
 	textGitBranch
 	textGitPush
 	textGitPull
@@ -1830,6 +1856,8 @@ const (
 	textSettingsBrowserToolsDetail
 	textSettingsUsageLimitAutoResume
 	textSettingsUsageLimitAutoResumeDetail
+	textSettingsReviewAutoSend
+	textSettingsReviewAutoSendDetail
 	textSettingsAutoCompact
 	textSettingsAutoCompactDetail
 	textSettingsAutoCompactThreshold
@@ -2265,6 +2293,26 @@ var keyOfText = [numTexts]string{
 	"diffSendNotesShortcut",
 	"diffNotesClearAll",
 	"diffNotesClearTitle",
+	"diffReviewAgent",
+	"diffReviewAgentChecks",
+	"diffReviewAgentAllChecks",
+	"diffReviewAgentRun",
+	"diffReviewAgentChecksSkipped",
+	"reviewNeedsAgent",
+	"reviewAttached",
+	"reviewRunning",
+	"reviewVerdictPass",
+	"reviewVerdictChanges",
+	"reviewStopped",
+	"reviewSendToAgent",
+	"reviewOpenInDiff",
+	"reviewOpenReviewer",
+	"reviewDismiss",
+	"reviewSendPending",
+	"reviewNoteReviewer",
+	"reviewSeverityInfo",
+	"reviewSeverityWarning",
+	"reviewSeverityError",
 	"gitBranch",
 	"gitPush",
 	"gitPull",
@@ -3362,6 +3410,8 @@ var keyOfText = [numTexts]string{
 	"settingsBrowserToolsDetail",
 	"settingsUsageLimitAutoResume",
 	"settingsUsageLimitAutoResumeDetail",
+	"settingsReviewAutoSend",
+	"settingsReviewAutoSendDetail",
 	"settingsAutoCompact",
 	"settingsAutoCompactDetail",
 	"settingsAutoCompactThreshold",
@@ -3795,6 +3845,26 @@ var textsEn = i18n.NewTexts(""+
 	"Send review notes to agent"+
 	"Clear all"+
 	"Clear all notes?"+
+	"Review"+
+	"Checks"+
+	"All applicable checks"+
+	"Run review"+
+	"Some repository checks could not be read"+
+	"Select an agent whose changes to review"+
+	"Added to the review already running"+
+	"Reviewing changes…"+
+	"passed"+
+	"changes requested"+
+	"Reviewer stopped without a verdict"+
+	"Send to agent"+
+	"Open in diff"+
+	"Open reviewer"+
+	"Dismiss"+
+	"Sends when the agent is idle"+
+	"Reviewer"+
+	"Info"+
+	"Warning"+
+	"Error"+
 	"Branch"+
 	"Push"+
 	"Pull"+
@@ -4892,6 +4962,8 @@ var textsEn = i18n.NewTexts(""+
 	"Let agents open, read and control browser tabs through the browser_* MCP tools"+
 	"Continue after usage limits reset"+
 	"When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets"+
+	"Send review findings automatically"+
+	"When a review agent finishes with findings, send them to the reviewed agent once it is idle. A repository's kaji.yaml review.auto_send overrides this"+
 	"Auto-compact context"+
 	"Once a finished turn fills an agent's context window to the threshold, compact it with the provider's native /compact before the agent continues"+
 	"Auto-compact threshold"+
@@ -5322,6 +5394,26 @@ var textsEn = i18n.NewTexts(""+
 		26,
 		9,
 		16,
+		6,
+		6,
+		21,
+		10,
+		40,
+		39,
+		35,
+		20,
+		6,
+		17,
+		34,
+		13,
+		12,
+		13,
+		7,
+		28,
+		8,
+		4,
+		7,
+		5,
 		6,
 		4,
 		4,
@@ -6419,6 +6511,8 @@ var textsEn = i18n.NewTexts(""+
 		78,
 		33,
 		114,
+		34,
+		149,
 		20,
 		144,
 		22,
@@ -6852,6 +6946,26 @@ var textsJa = i18n.NewTexts(""+
 	"レビューメモをエージェントに送信"+
 	"すべてクリア"+
 	"すべてのメモをクリアしますか？"+
+	"レビュー"+
+	"チェック"+
+	"該当するすべてのチェック"+
+	"レビューを実行"+
+	"読み込めないリポジトリのチェックがあります"+
+	"変更をレビューするエージェントを選択してください"+
+	"実行中のレビューに追加しました"+
+	"変更をレビュー中…"+
+	"合格"+
+	"修正が必要"+
+	"レビュアーが結論を出さずに停止しました"+
+	"エージェントに送信"+
+	"差分で開く"+
+	"レビュアーを開く"+
+	"閉じる"+
+	"エージェントが待機中になったら送信"+
+	"レビュアー"+
+	"情報"+
+	"警告"+
+	"エラー"+
 	"ブランチ"+
 	"プッシュ"+
 	"プル"+
@@ -7949,6 +8063,8 @@ var textsJa = i18n.NewTexts(""+
 	"browser_* MCP ツールでエージェントがブラウザーのタブを開き、読み取り、操作できるようにします"+
 	"使用量上限のリセット後に自動で再開"+
 	"Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開します"+
+	"レビューの指摘を自動で送信"+
+	"レビュアーが指摘を残して終了したら、レビュー対象のエージェントが待機中になった時点で送信します。リポジトリの kaji.yaml の review.auto_send が優先されます"+
 	"コンテキストを自動圧縮"+
 	"ターン終了時にエージェントのコンテキストウィンドウがしきい値まで埋まったら、続行する前にプロバイダーのネイティブ /compact で圧縮します"+
 	"自動圧縮のしきい値"+
@@ -8379,6 +8495,26 @@ var textsJa = i18n.NewTexts(""+
 		48,
 		18,
 		45,
+		12,
+		12,
+		36,
+		21,
+		63,
+		72,
+		45,
+		27,
+		6,
+		15,
+		57,
+		27,
+		15,
+		24,
+		9,
+		51,
+		15,
+		6,
+		6,
+		9,
 		12,
 		12,
 		6,
@@ -9476,6 +9612,8 @@ var textsJa = i18n.NewTexts(""+
 		131,
 		51,
 		151,
+		39,
+		215,
 		33,
 		196,
 		27,
@@ -9909,6 +10047,26 @@ var textsZhHans = i18n.NewTexts(""+
 	"发送评审批注给智能体"+
 	"全部清除"+
 	"清除全部批注？"+
+	"审查"+
+	"检查项"+
+	"所有适用的检查项"+
+	"开始审查"+
+	"部分仓库检查项无法读取"+
+	"请选择要审查其改动的智能体"+
+	"已并入正在进行的审查"+
+	"正在审查改动…"+
+	"通过"+
+	"需要修改"+
+	"审查智能体未给出结论就停止了"+
+	"发送给智能体"+
+	"在差异中查看"+
+	"打开审查智能体"+
+	"关闭"+
+	"智能体空闲时发送"+
+	"审查者"+
+	"提示"+
+	"警告"+
+	"错误"+
 	"分支"+
 	"推送"+
 	"拉取"+
@@ -11006,6 +11164,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"允许智能体通过 browser_* MCP 工具打开、读取和操作浏览器标签页"+
 	"用量上限重置后自动继续"+
 	"Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续"+
+	"自动发送审查结果"+
+	"审查智能体发现问题并结束后，在被审查的智能体空闲时自动把结果发给它。仓库 kaji.yaml 中的 review.auto_send 优先"+
 	"自动压缩上下文"+
 	"回合结束后若代理的上下文窗口用量达到阈值，先用提供方原生的 /compact 压缩，再继续工作"+
 	"自动压缩阈值"+
@@ -11436,6 +11596,26 @@ var textsZhHans = i18n.NewTexts(""+
 		30,
 		12,
 		21,
+		6,
+		9,
+		24,
+		12,
+		33,
+		39,
+		30,
+		21,
+		6,
+		12,
+		42,
+		18,
+		18,
+		21,
+		6,
+		24,
+		9,
+		6,
+		6,
+		6,
 		6,
 		6,
 		6,
@@ -12533,6 +12713,8 @@ var textsZhHans = i18n.NewTexts(""+
 		84,
 		33,
 		94,
+		24,
+		149,
 		21,
 		121,
 		18,
@@ -13023,6 +13205,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.DiffNotesClearDescription != nil {
 		s.DiffNotesClearDescription = t.DiffNotesClearDescription
+	}
+	if t.ReviewProgress != nil {
+		s.ReviewProgress = t.ReviewProgress
+	}
+	if t.ReviewSummary != nil {
+		s.ReviewSummary = t.ReviewSummary
+	}
+	if t.ReviewSummaryErrors != nil {
+		s.ReviewSummaryErrors = t.ReviewSummaryErrors
 	}
 	if t.SettingsProviderCustomInvalid != nil {
 		s.SettingsProviderCustomInvalid = t.SettingsProviderCustomInvalid
@@ -16619,6 +16810,296 @@ func (msgs Messages) DiffNotesClearDescription(count int) string {
 		}
 	}
 }
+
+// DiffReviewAgent says "Review"
+// in the language the app shows under cx.
+func DiffReviewAgent(cx *core.Scope) string { return For(cx).DiffReviewAgent() }
+
+// DiffReviewAgent is the package's DiffReviewAgent in the language of msgs.
+func (msgs Messages) DiffReviewAgent() string { return msgs.text(textDiffReviewAgent) }
+
+// DiffReviewAgentChecks says "Checks"
+// in the language the app shows under cx.
+func DiffReviewAgentChecks(cx *core.Scope) string { return For(cx).DiffReviewAgentChecks() }
+
+// DiffReviewAgentChecks is the package's DiffReviewAgentChecks in the language of msgs.
+func (msgs Messages) DiffReviewAgentChecks() string { return msgs.text(textDiffReviewAgentChecks) }
+
+// DiffReviewAgentAllChecks says "All applicable checks"
+// in the language the app shows under cx.
+func DiffReviewAgentAllChecks(cx *core.Scope) string { return For(cx).DiffReviewAgentAllChecks() }
+
+// DiffReviewAgentAllChecks is the package's DiffReviewAgentAllChecks in the language of msgs.
+func (msgs Messages) DiffReviewAgentAllChecks() string {
+	return msgs.text(textDiffReviewAgentAllChecks)
+}
+
+// DiffReviewAgentRun says "Run review"
+// in the language the app shows under cx.
+func DiffReviewAgentRun(cx *core.Scope) string { return For(cx).DiffReviewAgentRun() }
+
+// DiffReviewAgentRun is the package's DiffReviewAgentRun in the language of msgs.
+func (msgs Messages) DiffReviewAgentRun() string { return msgs.text(textDiffReviewAgentRun) }
+
+// DiffReviewAgentChecksSkipped says "Some repository checks could not be read"
+// in the language the app shows under cx.
+func DiffReviewAgentChecksSkipped(cx *core.Scope) string {
+	return For(cx).DiffReviewAgentChecksSkipped()
+}
+
+// DiffReviewAgentChecksSkipped is the package's DiffReviewAgentChecksSkipped in the language of msgs.
+func (msgs Messages) DiffReviewAgentChecksSkipped() string {
+	return msgs.text(textDiffReviewAgentChecksSkipped)
+}
+
+// ReviewNeedsAgent says "Select an agent whose changes to review"
+// in the language the app shows under cx.
+func ReviewNeedsAgent(cx *core.Scope) string { return For(cx).ReviewNeedsAgent() }
+
+// ReviewNeedsAgent is the package's ReviewNeedsAgent in the language of msgs.
+func (msgs Messages) ReviewNeedsAgent() string { return msgs.text(textReviewNeedsAgent) }
+
+// ReviewAttached says "Added to the review already running"
+// in the language the app shows under cx.
+func ReviewAttached(cx *core.Scope) string { return For(cx).ReviewAttached() }
+
+// ReviewAttached is the package's ReviewAttached in the language of msgs.
+func (msgs Messages) ReviewAttached() string { return msgs.text(textReviewAttached) }
+
+// ReviewRunning says "Reviewing changes…"
+// in the language the app shows under cx.
+func ReviewRunning(cx *core.Scope) string { return For(cx).ReviewRunning() }
+
+// ReviewRunning is the package's ReviewRunning in the language of msgs.
+func (msgs Messages) ReviewRunning() string { return msgs.text(textReviewRunning) }
+
+// ReviewProgress says "{count, plural, one {Reviewing changes · # finding so far} other {Reviewing changes · # findings so far}}"
+// in the language the app shows under cx.
+func ReviewProgress(cx *core.Scope, count int) string { return For(cx).ReviewProgress(count) }
+
+// ReviewProgress is the package's ReviewProgress in the language of msgs.
+func (msgs Messages) ReviewProgress(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ReviewProgress(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ReviewProgress; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Reviewing changes · ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" finding so far")
+			default:
+				b.WriteString("Reviewing changes · ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" findings so far")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("変更をレビュー中 · これまでに ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件の指摘")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("正在审查改动 · 已发现 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个问题")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ReviewSummary says "{count, plural, one {Review: # finding} other {Review: # findings}}"
+// in the language the app shows under cx.
+func ReviewSummary(cx *core.Scope, count int) string { return For(cx).ReviewSummary(count) }
+
+// ReviewSummary is the package's ReviewSummary in the language of msgs.
+func (msgs Messages) ReviewSummary(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ReviewSummary(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ReviewSummary; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Review: ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" finding")
+			default:
+				b.WriteString("Review: ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" findings")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("レビュー: ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件の指摘")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("审查：")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个问题")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ReviewSummaryErrors says "{count, plural, one {# error} other {# errors}}"
+// in the language the app shows under cx.
+func ReviewSummaryErrors(cx *core.Scope, count int) string { return For(cx).ReviewSummaryErrors(count) }
+
+// ReviewSummaryErrors is the package's ReviewSummaryErrors in the language of msgs.
+func (msgs Messages) ReviewSummaryErrors(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ReviewSummaryErrors(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ReviewSummaryErrors; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" error")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" errors")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("エラー ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个错误")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ReviewVerdictPass says "passed"
+// in the language the app shows under cx.
+func ReviewVerdictPass(cx *core.Scope) string { return For(cx).ReviewVerdictPass() }
+
+// ReviewVerdictPass is the package's ReviewVerdictPass in the language of msgs.
+func (msgs Messages) ReviewVerdictPass() string { return msgs.text(textReviewVerdictPass) }
+
+// ReviewVerdictChanges says "changes requested"
+// in the language the app shows under cx.
+func ReviewVerdictChanges(cx *core.Scope) string { return For(cx).ReviewVerdictChanges() }
+
+// ReviewVerdictChanges is the package's ReviewVerdictChanges in the language of msgs.
+func (msgs Messages) ReviewVerdictChanges() string { return msgs.text(textReviewVerdictChanges) }
+
+// ReviewStopped says "Reviewer stopped without a verdict"
+// in the language the app shows under cx.
+func ReviewStopped(cx *core.Scope) string { return For(cx).ReviewStopped() }
+
+// ReviewStopped is the package's ReviewStopped in the language of msgs.
+func (msgs Messages) ReviewStopped() string { return msgs.text(textReviewStopped) }
+
+// ReviewSendToAgent says "Send to agent"
+// in the language the app shows under cx.
+func ReviewSendToAgent(cx *core.Scope) string { return For(cx).ReviewSendToAgent() }
+
+// ReviewSendToAgent is the package's ReviewSendToAgent in the language of msgs.
+func (msgs Messages) ReviewSendToAgent() string { return msgs.text(textReviewSendToAgent) }
+
+// ReviewOpenInDiff says "Open in diff"
+// in the language the app shows under cx.
+func ReviewOpenInDiff(cx *core.Scope) string { return For(cx).ReviewOpenInDiff() }
+
+// ReviewOpenInDiff is the package's ReviewOpenInDiff in the language of msgs.
+func (msgs Messages) ReviewOpenInDiff() string { return msgs.text(textReviewOpenInDiff) }
+
+// ReviewOpenReviewer says "Open reviewer"
+// in the language the app shows under cx.
+func ReviewOpenReviewer(cx *core.Scope) string { return For(cx).ReviewOpenReviewer() }
+
+// ReviewOpenReviewer is the package's ReviewOpenReviewer in the language of msgs.
+func (msgs Messages) ReviewOpenReviewer() string { return msgs.text(textReviewOpenReviewer) }
+
+// ReviewDismiss says "Dismiss"
+// in the language the app shows under cx.
+func ReviewDismiss(cx *core.Scope) string { return For(cx).ReviewDismiss() }
+
+// ReviewDismiss is the package's ReviewDismiss in the language of msgs.
+func (msgs Messages) ReviewDismiss() string { return msgs.text(textReviewDismiss) }
+
+// ReviewSendPending says "Sends when the agent is idle"
+// in the language the app shows under cx.
+func ReviewSendPending(cx *core.Scope) string { return For(cx).ReviewSendPending() }
+
+// ReviewSendPending is the package's ReviewSendPending in the language of msgs.
+func (msgs Messages) ReviewSendPending() string { return msgs.text(textReviewSendPending) }
+
+// ReviewNoteReviewer says "Reviewer"
+// in the language the app shows under cx.
+func ReviewNoteReviewer(cx *core.Scope) string { return For(cx).ReviewNoteReviewer() }
+
+// ReviewNoteReviewer is the package's ReviewNoteReviewer in the language of msgs.
+func (msgs Messages) ReviewNoteReviewer() string { return msgs.text(textReviewNoteReviewer) }
+
+// ReviewSeverityInfo says "Info"
+// in the language the app shows under cx.
+func ReviewSeverityInfo(cx *core.Scope) string { return For(cx).ReviewSeverityInfo() }
+
+// ReviewSeverityInfo is the package's ReviewSeverityInfo in the language of msgs.
+func (msgs Messages) ReviewSeverityInfo() string { return msgs.text(textReviewSeverityInfo) }
+
+// ReviewSeverityWarning says "Warning"
+// in the language the app shows under cx.
+func ReviewSeverityWarning(cx *core.Scope) string { return For(cx).ReviewSeverityWarning() }
+
+// ReviewSeverityWarning is the package's ReviewSeverityWarning in the language of msgs.
+func (msgs Messages) ReviewSeverityWarning() string { return msgs.text(textReviewSeverityWarning) }
+
+// ReviewSeverityError says "Error"
+// in the language the app shows under cx.
+func ReviewSeverityError(cx *core.Scope) string { return For(cx).ReviewSeverityError() }
+
+// ReviewSeverityError is the package's ReviewSeverityError in the language of msgs.
+func (msgs Messages) ReviewSeverityError() string { return msgs.text(textReviewSeverityError) }
 
 // GitBranch says "Branch"
 // in the language the app shows under cx.
@@ -27957,6 +28438,24 @@ func SettingsUsageLimitAutoResumeDetail(cx *core.Scope) string {
 // SettingsUsageLimitAutoResumeDetail is the package's SettingsUsageLimitAutoResumeDetail in the language of msgs.
 func (msgs Messages) SettingsUsageLimitAutoResumeDetail() string {
 	return msgs.text(textSettingsUsageLimitAutoResumeDetail)
+}
+
+// SettingsReviewAutoSend says "Send review findings automatically"
+// in the language the app shows under cx.
+func SettingsReviewAutoSend(cx *core.Scope) string { return For(cx).SettingsReviewAutoSend() }
+
+// SettingsReviewAutoSend is the package's SettingsReviewAutoSend in the language of msgs.
+func (msgs Messages) SettingsReviewAutoSend() string { return msgs.text(textSettingsReviewAutoSend) }
+
+// SettingsReviewAutoSendDetail says "When a review agent finishes with findings, send them to the reviewed agent once it is idle. A repository's kaji.yaml review.auto_send overrides this"
+// in the language the app shows under cx.
+func SettingsReviewAutoSendDetail(cx *core.Scope) string {
+	return For(cx).SettingsReviewAutoSendDetail()
+}
+
+// SettingsReviewAutoSendDetail is the package's SettingsReviewAutoSendDetail in the language of msgs.
+func (msgs Messages) SettingsReviewAutoSendDetail() string {
+	return msgs.text(textSettingsReviewAutoSendDetail)
 }
 
 // SettingsAutoCompact says "Auto-compact context"

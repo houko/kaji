@@ -445,6 +445,8 @@ type DaemonConfig struct {
 	MetadataGeneration MetadataGenerationConfig `json:"metadataGeneration" yaml:"metadata_generation,omitempty"`
 	// AutoReview selects the reviewer models of the auto permission mode.
 	AutoReview AutoReviewConfig `json:"autoReview" yaml:"auto_review,omitempty"`
+	// Review configures the review agent: its default provider, model and mode, and whether finished reviews send their findings by themselves. A checkout's kaji.yaml `review` section overrides it.
+	Review ReviewConfig `json:"review" yaml:"review,omitempty"`
 	// EnableTerminalAgentHooks installs Kaji's activity hooks into Claude Code, Codex and OpenCode configs so agents in terminals report working, finished and needs-input.
 	EnableTerminalAgentHooks bool `json:"enableTerminalAgentHooks" yaml:"enable_terminal_agent_hooks"`
 	// PluginsEnabled gates every installed (non-builtin) plugin: processes, hooks and commands.

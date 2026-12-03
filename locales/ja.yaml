@@ -478,6 +478,52 @@ diffNotesClearTitle:
   message: すべてのメモをクリアしますか？
 diffNotesClearDescription:
   message: "{count, plural, other {このワークスペースの # 件のメモをすべてのデバイスから削除します。}}"
+diffReviewAgent:
+  message: レビュー
+diffReviewAgentChecks:
+  message: チェック
+diffReviewAgentAllChecks:
+  message: 該当するすべてのチェック
+diffReviewAgentRun:
+  message: レビューを実行
+diffReviewAgentChecksSkipped:
+  message: 読み込めないリポジトリのチェックがあります
+reviewNeedsAgent:
+  message: 変更をレビューするエージェントを選択してください
+reviewAttached:
+  message: 実行中のレビューに追加しました
+reviewRunning:
+  message: 変更をレビュー中…
+reviewProgress:
+  message: "{count, plural, other {変更をレビュー中 · これまでに # 件の指摘}}"
+reviewSummary:
+  message: "{count, plural, other {レビュー: # 件の指摘}}"
+reviewSummaryErrors:
+  message: "{count, plural, other {エラー # 件}}"
+reviewVerdictPass:
+  message: 合格
+reviewVerdictChanges:
+  message: 修正が必要
+reviewStopped:
+  message: レビュアーが結論を出さずに停止しました
+reviewSendToAgent:
+  message: エージェントに送信
+reviewOpenInDiff:
+  message: 差分で開く
+reviewOpenReviewer:
+  message: レビュアーを開く
+reviewDismiss:
+  message: 閉じる
+reviewSendPending:
+  message: エージェントが待機中になったら送信
+reviewNoteReviewer:
+  message: レビュアー
+reviewSeverityInfo:
+  message: 情報
+reviewSeverityWarning:
+  message: 警告
+reviewSeverityError:
+  message: エラー
 gitBranch:
   message: ブランチ
 gitPush:
@@ -2896,6 +2942,10 @@ settingsUsageLimitAutoResume:
   message: 使用量上限のリセット後に自動で再開
 settingsUsageLimitAutoResumeDetail:
   message: Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開します
+settingsReviewAutoSend:
+  message: レビューの指摘を自動で送信
+settingsReviewAutoSendDetail:
+  message: レビュアーが指摘を残して終了したら、レビュー対象のエージェントが待機中になった時点で送信します。リポジトリの kaji.yaml の review.auto_send が優先されます
 settingsAutoCompact:
   message: コンテキストを自動圧縮
 settingsAutoCompactDetail:

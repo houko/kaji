@@ -362,7 +362,7 @@ func WithPRThreadReply(tl *protocol.PRTimeline, threadID, body string, at time.T
 	return &next
 }
 
-// PRThreadsPrompt batches review threads into one prompt through ReviewCommentsPrompt: each thread becomes a comment at its location carrying the conversation and its URL.
+// PRThreadsPrompt batches review threads into one prompt through protocol.ReviewCommentsPrompt: each thread becomes a comment at its location carrying the conversation and its URL.
 func PRThreadsPrompt(pr protocol.PullRequestInfo, threads []protocol.PRThread, contents map[string]string) string {
 	notes := make([]protocol.ReviewNote, 0, len(threads))
 	for _, th := range threads {
@@ -379,5 +379,5 @@ func PRThreadsPrompt(pr protocol.PullRequestInfo, threads []protocol.PRThread, c
 		notes = append(notes, protocol.ReviewNote{ID: th.ID, File: th.Path, StartLine: th.Line - 1, EndLine: th.Line - 1, Body: text})
 	}
 	heading := fmt.Sprintf("Please address these review threads on %s %s (%s):", protocol.ForgeItemLabel(pr.Forge, protocol.ForgeItemChangeRequest, pr.Number), pr.Title, pr.URL)
-	return ReviewCommentsPrompt(heading, notes, contents)
+	return protocol.ReviewCommentsPrompt(heading, notes, contents)
 }

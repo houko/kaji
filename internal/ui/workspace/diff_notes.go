@@ -163,6 +163,7 @@ func reviewNoteCard(cx *core.Scope, app *state.AppState, path func() string, id 
 							deleteBtn,
 						},
 					},
+					reviewNoteAuthor(cx, app, note.Get),
 					core.Text{
 						ContentFunc: func() string { return note.Get().Body },
 						Style:       core.Style{FontSize: 12.5},

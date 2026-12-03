@@ -260,8 +260,8 @@ type AppState struct {
 	ReviewNotes *ReviewNotesState
 	// Boards holds the Kanban boards that dispatch cards to their own workspaces and agents.
 	Boards *BoardsState
-	// Titles drives title regeneration dialogs and actions.
-	Titles *TitlesState
+	// Reviews holds the review agent runs of the workspaces opened.
+	Reviews *ReviewsState
 	// Prompts holds the saved prompts the selected workspace can use, their field form and the prompt editor.
 	Prompts *PromptsState
 
@@ -368,7 +368,8 @@ type AppState struct {
 
 	// Native context compaction state.
 	Compaction *CompactionState
-
+	// Titles drives title regeneration dialogs and actions.
+	Titles *TitlesState
 	// Workspace mirrors of connected hosts into local checkouts, and the Mirror to local checkout sheet
 	Mirror *MirrorState
 
@@ -564,9 +565,10 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.DiffReview = newDiffReviewState(cx, s)
 	s.ReviewNotes = newReviewNotesState(cx, s)
 	s.Boards = newBoardsState(cx, s)
+	s.Compaction = newCompactionState(cx)
 	s.Titles = newTitlesState(cx, s)
+	s.Reviews = newReviewsState(cx, s)
 	s.Prompts = newPromptsState(cx, s)
-	s.initAgentSplit(cx)
 	s.GitRecovery = newGitRecoveryState(cx, s)
 
 	// Hydrate persisted remote hosts beside the local host.
@@ -593,7 +595,6 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Resources = newResourcesState(cx, s)
 	s.Cleanup = newWorkspaceCleanupState(cx, s)
 	s.AgentMove = newAgentMoveState(cx, s)
-	s.Compaction = newCompactionState(cx)
 	s.Mirror = newMirrorState(cx, s)
 
 	cx.Cleanup(func() {
@@ -1196,6 +1197,7 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 		scriptList, _ := cl.ListScripts(ctx, wsID, cwd)
 		terms, _ := cl.ListTerminals(ctx, wsID)
 		notes, notesErr := cl.ListReviewNotes(ctx, wsID)
+		reviews, reviewsErr := cl.ListReviews(ctx, wsID)
 
 		s.Scope.Post(func() {
 			if s.SelectedWorkspaceID.GetUntracked() != wsID {
@@ -1215,6 +1217,9 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 			}
 			if notesErr == nil {
 				s.ReviewNotes.apply(notes)
+			}
+			if reviewsErr == nil {
+				s.Reviews.apply(reviews...)
 			}
 			s.GitCommits.Set(commits)
 			s.GitBranches.Set(branches)
@@ -1343,9 +1348,17 @@ func (s *AppState) handleSlashCommand(text string) bool {
 			return true
 		}
 	case "/review":
-		// The built-in review saved prompt (or the repository's or this host's copy of it), with the argument as its focus; the daemon fills in the changed files.
+		// A separate review agent reviews the selected agent's branch changes against the repository's checks, rendering its instructions from the review saved prompt with the argument as its focus. Without an agent to review, a new agent runs the review saved prompt itself.
 		if s.SelectedWorkspace() != nil {
-			s.Prompts.Start("review", PromptRun, map[string]string{"focus": rawArgs})
+			a := s.SelectedAgent()
+			switch {
+			case a == nil:
+				s.Prompts.Start("review", PromptRun, map[string]string{"focus": rawArgs})
+			case a.SideChatOf != "" || protocol.IsReviewAgent(*a):
+				s.NotifyError(locales.ReviewNeedsAgent(s.Scope))
+			default:
+				s.Reviews.Start(a.ID, protocol.ReviewScopeBranch, nil, rawArgs)
+			}
 			return true
 		}
 	case "/export":

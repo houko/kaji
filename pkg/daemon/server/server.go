@@ -34,6 +34,7 @@ import (
 	"github.com/yldm/kaji/pkg/daemon/prompts"
 	"github.com/yldm/kaji/pkg/daemon/providers"
 	"github.com/yldm/kaji/pkg/daemon/resources"
+	"github.com/yldm/kaji/pkg/daemon/review"
 	"github.com/yldm/kaji/pkg/daemon/schedule"
 	"github.com/yldm/kaji/pkg/daemon/scripts"
 	"github.com/yldm/kaji/pkg/daemon/secrets"
@@ -96,6 +97,8 @@ type Daemon struct {
 	speech    *speech.Service
 	mcp       *mcp.Server
 	prompts   *prompts.Library
+	// reviews runs the review agent (see handlers_review.go).
+	reviews   *review.Runner
 	watcher   *workspaceWatcher
 	resources *resources.Monitor
 	conn      *connectedHostsState // connected clients, relay connector, host links/routes, network tunnel
@@ -324,9 +327,11 @@ func Start(opts Options) (*Daemon, error) {
 	d.cr = d.newChangeRequestRuntime(opts.ChangeRequestPollInterval)
 	sched.SetPRTriggers(d.cr.triggers)
 	d.prompts = prompts.NewLibrary(st, d.git, am, cfgMgr.Config)
+	d.reviews = review.NewRunner(st, am, d.git, d.prompts, cfgMgr.Config, reviewHost{d: d})
 	d.mcp = mcp.NewServer(st, am, d.git, mcp.ExtendedDeps{
 		Profiles:       d.profiles,
 		Prompts:        d.prompts,
+		Reviews:        d.reviews,
 		Workflows:      d.workflows,
 		ChangeRequests: d.cr.watches,
 		Browser:        daemonBrowserTools{d: d},
@@ -379,6 +384,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.startResources()
 	d.schedules.ResumeQueuedTriggers()
 	d.boards.Start()
+	d.reviews.Start()
 	d.scheduleWorkspaceCleanup()
 	d.startSearchBackfill()
 	// Resume any agents that were active before a graceful restart.
@@ -507,6 +513,9 @@ func (d *Daemon) Close() {
 	}
 	if d.unsubAg != nil {
 		d.unsubAg()
+	}
+	if d.reviews != nil {
+		d.reviews.Close()
 	}
 	if d.unsubHook != nil {
 		d.unsubHook()

@@ -484,6 +484,52 @@ diffNotesClearTitle:
   message: Clear all notes?
 diffNotesClearDescription:
   message: "{count, plural, one {Deletes # note from this workspace on every device.} other {Deletes # notes from this workspace on every device.}}"
+diffReviewAgent:
+  message: Review
+diffReviewAgentChecks:
+  message: Checks
+diffReviewAgentAllChecks:
+  message: All applicable checks
+diffReviewAgentRun:
+  message: Run review
+diffReviewAgentChecksSkipped:
+  message: Some repository checks could not be read
+reviewNeedsAgent:
+  message: Select an agent whose changes to review
+reviewAttached:
+  message: Added to the review already running
+reviewRunning:
+  message: Reviewing changes…
+reviewProgress:
+  message: "{count, plural, one {Reviewing changes · # finding so far} other {Reviewing changes · # findings so far}}"
+reviewSummary:
+  message: "{count, plural, one {Review: # finding} other {Review: # findings}}"
+reviewSummaryErrors:
+  message: "{count, plural, one {# error} other {# errors}}"
+reviewVerdictPass:
+  message: passed
+reviewVerdictChanges:
+  message: changes requested
+reviewStopped:
+  message: Reviewer stopped without a verdict
+reviewSendToAgent:
+  message: Send to agent
+reviewOpenInDiff:
+  message: Open in diff
+reviewOpenReviewer:
+  message: Open reviewer
+reviewDismiss:
+  message: Dismiss
+reviewSendPending:
+  message: Sends when the agent is idle
+reviewNoteReviewer:
+  message: Reviewer
+reviewSeverityInfo:
+  message: Info
+reviewSeverityWarning:
+  message: Warning
+reviewSeverityError:
+  message: Error
 gitBranch:
   message: Branch
 gitPush:
@@ -2916,6 +2962,10 @@ settingsUsageLimitAutoResume:
   message: Continue after usage limits reset
 settingsUsageLimitAutoResumeDetail:
   message: When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets
+settingsReviewAutoSend:
+  message: Send review findings automatically
+settingsReviewAutoSendDetail:
+  message: "When a review agent finishes with findings, send them to the reviewed agent once it is idle. A repository's kaji.yaml review.auto_send overrides this"
 settingsAutoCompact:
   message: Auto-compact context
 settingsAutoCompactDetail:

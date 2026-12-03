@@ -250,6 +250,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 								Disabled: func() bool { return selectedFile.Get() == nil },
 								OnPress:  addNoteHere,
 							},
+							reviewAgentMenu(cx, app),
 							reviewNotesControls(cx, app, openPRNumber, revealNoteFile.Set),
 							ui.IconButton{
 								Icon:      lucide.RefreshCw,

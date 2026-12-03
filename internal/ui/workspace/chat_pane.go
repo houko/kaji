@@ -492,6 +492,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 			pendingQuestionsBar(cx, app, app.SelectedAgentID.Get, composerFocused.Get),
 			usageLimitBar(cx, app),
 			agentMoveBar(cx, app),
+			reviewRunBar(cx, app),
 			compactHandoffDialog(cx, app),
 
 			// Messages waiting for the host to connect (outbox)

@@ -45,7 +45,7 @@ func TestPRTimelineOptimisticUpdates(t *testing.T) {
 
 func TestReviewCommentsPromptAndThreadBatch(t *testing.T) {
 	contents := map[string]string{"ui/welcome.go": strings.Repeat("line\n", 47) + "pad := 18\nnext\n"}
-	got := ReviewCommentsPrompt("Please address these inline code review comments:", []protocol.ReviewNote{{File: "ui/welcome.go", StartLine: 47, EndLine: 47, Body: "token"}}, contents)
+	got := protocol.ReviewCommentsPrompt("Please address these inline code review comments:", []protocol.ReviewNote{{File: "ui/welcome.go", StartLine: 47, EndLine: 47, Body: "token"}}, contents)
 	want := "Please address these inline code review comments:\n\n- `ui/welcome.go:48`: token\n  ```\n  47 | line\n  48 | pad := 18\n  49 | next\n  ```\n"
 	if got != want {
 		t.Fatalf("prompt:\n%q\nwant\n%q", got, want)
