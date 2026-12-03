@@ -286,11 +286,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				{
 					Label: "Agent",
 					Items: []desktop.MenuItem{
-						{Label: locales.AgentNew(cx), OnSelect: func() {
-							app.ActiveNav.Set(state.NavWorkspace)
-							app.ActivePane.Set(state.PaneChat)
-							app.SelectedAgentID.Set("")
-						}},
+						{Label: locales.AgentNew(cx), Shortcut: key("agent.new"), OnSelect: func() { runAction(cx, app, "agent.new") }},
 						{Label: locales.AgentStop(cx), OnSelect: func() { app.StopActiveAgent() }},
 						{Separator: true},
 						{Label: locales.HostPair(cx), OnSelect: func() { app.PairDialogOpen.Set(true) }},

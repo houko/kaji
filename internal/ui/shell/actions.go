@@ -110,7 +110,7 @@ func runAction(cx *core.Scope, app *state.AppState, id string) bool {
 		toPane(state.PaneScripts)
 	case "agent.new":
 		toPane(state.PaneChat)
-		app.SelectedAgentID.Set("")
+		app.StartNewAgentDraft()
 	case "agent.split.toggle":
 		if app.ActiveNav.GetUntracked() != state.NavWorkspace || app.SelectedWorkspaceID.GetUntracked() == "" {
 			return false

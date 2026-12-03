@@ -79,7 +79,26 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 	useWorktree := core.NewSignal(cx, false)
 	branchVal := core.NewSignal(cx, "")
 	promptVal := core.NewSignal(cx, "")
-	providerVal := core.NewSignal(cx, "demo")
+	providerVal := core.NewSignal(cx, app.DefaultNewAgentProvider())
+	// providerChosen and worktreeChosen are set once the user picks a provider or flips the worktree switch; until then the dialog follows the create-agent preferences and the project's last choice.
+	providerChosen, worktreeChosen := false, false
+	cx.Effect(func() {
+		if !app.NewWorkspaceOpen.Get() {
+			providerChosen, worktreeChosen = false, false
+			return
+		}
+		app.Providers.Get()
+		if !providerChosen {
+			providerVal.Set(app.DefaultNewAgentProvider())
+		}
+	})
+	cx.Effect(func() {
+		dir := pathVal.Get()
+		if worktreeChosen {
+			return
+		}
+		useWorktree.Set(app.ProjectWorktreePreference(dir))
+	})
 	// launchVal is the launch target: chat, or a terminal from a profile, "terminal:" being the default shell (Paseo's new-workspace LaunchTarget).
 	launchVal := core.NewSignal(cx, launchChat)
 	launchOptions := func() []ui.Option[string] {
@@ -121,8 +140,10 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		var initAgent *protocol.AgentConfig
 		if p := strings.TrimSpace(promptVal.GetUntracked()); p != "" {
-			initAgent = &protocol.AgentConfig{Provider: providerVal.GetUntracked()}
+			cfg := app.NewAgentConfig(providerVal.GetUntracked())
+			initAgent = &cfg
 		}
+		app.RememberProjectWorktree(cwd, useWorktree.GetUntracked())
 		req := protocol.CreateWorkspaceRequest{
 			Cwd:            cwd,
 			Title:          strings.TrimSpace(titleVal.GetUntracked()),
@@ -142,6 +163,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 		titleVal.Set("")
 		branchVal.Set("")
 		promptVal.Set("")
+		worktreeChosen = false
 		useWorktree.Set(false)
 		launchVal.Set(launchChat)
 	}
@@ -202,9 +224,12 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 								Title:  "Create isolated Git worktree",
 								Detail: "Run this agent on a separate branch without touching your main checkout",
 								Control: ui.Switch{
-									TestID:   "new-ws-worktree-switch",
-									Checked:  useWorktree.Get,
-									OnChange: useWorktree.Set,
+									TestID:  "new-ws-worktree-switch",
+									Checked: useWorktree.Get,
+									OnChange: func(v bool) {
+										worktreeChosen = true
+										useWorktree.Set(v)
+									},
 								},
 							},
 						},
@@ -238,6 +263,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 										TestID: "new-ws-provider",
 										Value:  providerVal.Get,
 										OnChange: func(v string) {
+											providerChosen = true
 											providerVal.Set(v)
 										},
 										OptionsFunc: func() []ui.Option[string] {
