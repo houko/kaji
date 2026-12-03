@@ -26,6 +26,9 @@ var (
 	reqReadOrHub                             = permissionRequirement{protocol.PermWorkspaceRead, protocol.PermHubExecute}
 	reqWriteOrHub                            = permissionRequirement{protocol.PermWorkspaceWrite, protocol.PermHubExecute}
 	reqDaemonReadOrHub                       = permissionRequirement{protocol.PermDaemonRead, protocol.PermHubExecute}
+	// Secret operations admit either scope's permission here; handleSecretsRPC then requires the request's own scope's (daemon.* for daemon secrets, workspace.* for project and workspace secrets).
+	reqSecretRead   = permissionRequirement{protocol.PermWorkspaceRead, protocol.PermDaemonRead}
+	reqSecretManage = permissionRequirement{protocol.PermWorkspaceManage, protocol.PermDaemonManage}
 )
 
 var inboundPermissions = map[string]permissionRequirement{
@@ -45,6 +48,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgUpdateAgentReq:             reqWorkspaceWrite,
 	protocol.MsgAgentReloadReq:             reqWorkspaceWrite,
 	protocol.MsgAgentUsageLimitSetReq:      reqWriteOrHub,
+	protocol.MsgAgentCompactReq:            reqWriteOrHub,
+	protocol.MsgAgentAutoCompactSetReq:     reqWriteOrHub,
 	protocol.MsgAgentSideChatCreateReq:     reqWriteOrHub,
 	protocol.MsgAgentGoalSetReq:            reqWriteOrHub,
 	protocol.MsgAgentGoalUpdateReq:         reqWriteOrHub,
@@ -130,6 +135,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgChangeRequestWatchListReq: reqWorkspaceRead,
 	protocol.MsgCheckoutStatusReq:         reqWorkspaceRead,
 	protocol.MsgCheckoutDiffReq:           reqWorkspaceRead,
+	protocol.MsgCheckoutDiffRankReq:       reqWorkspaceRead, // reads paths and stats; the metadata model it may ask runs read-only
 	protocol.MsgCheckoutCommitsReq:        reqWorkspaceRead,
 	protocol.MsgCheckoutBranchesReq:       reqWorkspaceRead,
 	protocol.MsgCheckoutSwitchReq:         reqWorkspaceWrite,
@@ -145,6 +151,9 @@ var inboundPermissions = map[string]permissionRequirement{
 	// Drafting commit and PR text runs a provider model over the checkout, so it needs the same permission as committing and opening the PR.
 	protocol.MsgMetadataCommitMessageReq: reqWorkspaceWrite,
 	protocol.MsgMetadataPullRequestReq:   reqWorkspaceWrite,
+	// Regenerating a title runs the metadata model over the first prompt and renames the agent (as update_agent does) or the workspace (as workspace rename does, so it needs the same workspace.manage).
+	protocol.MsgAgentTitleRegenerateReq:     reqWorkspaceWrite,
+	protocol.MsgWorkspaceTitleRegenerateReq: reqWorkspaceManage,
 
 	protocol.MsgCheckoutMergeToBaseReq:     reqWorkspaceWrite,
 	protocol.MsgCheckoutMergeFromBaseReq:   reqWorkspaceWrite,
@@ -164,6 +173,18 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgReviewNoteDeleteReq:   reqWorkspaceWrite,
 	protocol.MsgReviewNoteResolveReq:  reqWorkspaceWrite,
 	protocol.MsgReviewNoteMarkSentReq: reqWorkspaceWrite,
+	// Kanban boards plan work on workspaces: reading boards and cards needs workspace.read, editing and moving them, sending a card back and accepting it workspace.write. Starting a card creates a workspace and agent, so it needs workspace.manage like workspace.create; auto-run starts cards unattended, so turning it on needs automation.manage.
+	protocol.MsgBoardListReq:         reqWorkspaceRead,
+	protocol.MsgBoardCardListReq:     reqWorkspaceRead,
+	protocol.MsgBoardUpsertReq:       reqWorkspaceWrite,
+	protocol.MsgBoardDeleteReq:       reqWorkspaceWrite,
+	protocol.MsgBoardCardUpsertReq:   reqWorkspaceWrite,
+	protocol.MsgBoardCardDeleteReq:   reqWorkspaceWrite,
+	protocol.MsgBoardCardMoveReq:     reqWorkspaceWrite,
+	protocol.MsgBoardCardSendBackReq: reqWorkspaceWrite,
+	protocol.MsgBoardCardAcceptReq:   reqWorkspaceWrite,
+	protocol.MsgBoardCardStartReq:    reqWorkspaceManage,
+	protocol.MsgBoardAutoRunSetReq:   reqAutomation,
 
 	// Plugins
 	protocol.MsgPluginSettingsGetReq:    reqDaemonManage,
@@ -274,6 +295,9 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgWorkspaceLabelsEditReq:      reqWorkspaceWrite,
 	protocol.MsgWorkspaceEnvGetReq:          reqWorkspaceRead,
 	protocol.MsgWorkspaceEnvSetReq:          reqWorkspaceWrite,
+	protocol.MsgSecretListReq:               reqSecretRead,
+	protocol.MsgSecretSetReq:                reqSecretManage,
+	protocol.MsgSecretDeleteReq:             reqSecretManage,
 	protocol.MsgWorkspaceSetupRunReq:        reqWorkspaceManage,
 	protocol.MsgWorkspaceSetupStatusReq:     reqWorkspaceRead,
 	protocol.MsgWorkspaceRecoveryInspectReq: reqWorkspaceRead,
@@ -374,6 +398,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgTerminalAttentionEvent:        reqWorkspaceRead,
 	protocol.MsgChangeRequestWatchesEvent:     reqWorkspaceRead,
 	protocol.MsgReviewNotesEvent:              reqWorkspaceRead,
+	protocol.MsgBoardChangedEvent:             reqWorkspaceRead,
 	protocol.MsgHubHostsChanged:               reqDaemonRead,
 	protocol.MsgKeepAwakeChanged:              reqDaemonRead,
 	protocol.MsgHostPressureEvent:             reqDaemonRead,

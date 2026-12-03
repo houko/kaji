@@ -25,7 +25,7 @@ import (
 // cliTimeout bounds short request/response commands.
 const cliTimeout = 15 * time.Second
 
-// parseDurationFlag accepts Go durations (30s, 5m, 1h) or a bare number of seconds.
+// parseDurationFlag accepts durations with day and week units (30s, 5m, 1h, 1d12h; see protocol.ParseDuration) or a bare number of seconds.
 func parseDurationFlag(name, raw string) (time.Duration, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -37,9 +37,9 @@ func parseDurationFlag(name, raw string) (time.Duration, error) {
 		}
 		return time.Duration(n * float64(time.Second)), nil
 	}
-	d, err := time.ParseDuration(raw)
+	d, err := protocol.ParseDuration(raw)
 	if err != nil {
-		return 0, fmt.Errorf("invalid %s %q: %w", name, raw, err)
+		return 0, fmt.Errorf("%s: %w", name, err)
 	}
 	if d <= 0 {
 		return 0, fmt.Errorf("%s must be positive", name)
@@ -1285,12 +1285,16 @@ func newModeCmd() *cobra.Command {
 func newUpdateAgentCmd() *cobra.Command {
 	var name, thinking string
 	var labels []string
+	var resetName bool
 	cmd := &cobra.Command{
 		Use:   "update <agent-id>",
 		Short: "Update an agent's name, thinking option or labels",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			req := protocol.UpdateAgentRequest{}
+			req := protocol.UpdateAgentRequest{ResetTitle: resetName}
+			if resetName && cmd.Flags().Changed("name") {
+				return errors.New("pass either --name or --reset-name")
+			}
 			if cmd.Flags().Changed("name") {
 				if strings.TrimSpace(name) == "" {
 					return errors.New("--name cannot be empty")
@@ -1308,8 +1312,8 @@ func newUpdateAgentCmd() *cobra.Command {
 				return err
 			}
 			req.Labels = lbls
-			if req.Title == "" && req.ThinkingOption == "" && len(req.Labels) == 0 {
-				return errors.New("nothing to update: pass --name, --thinking or --label")
+			if req.Title == "" && !req.ResetTitle && req.ThinkingOption == "" && len(req.Labels) == 0 {
+				return errors.New("nothing to update: pass --name, --reset-name, --thinking or --label")
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), cliTimeout)
 			defer cancel()
@@ -1332,6 +1336,7 @@ func newUpdateAgentCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "New display name")
+	cmd.Flags().BoolVar(&resetName, "reset-name", false, "Go back to the name cut from the first prompt, which Kaji may regenerate")
 	cmd.Flags().StringVar(&thinking, "thinking", "", "Thinking option ID")
 	cmd.Flags().StringArrayVar(&labels, "label", nil, "Add or set label key=value (repeatable or comma-separated; key= removes it)")
 	return cmd
@@ -1492,7 +1497,7 @@ func newAgentCmd() *cobra.Command {
 	cmd.AddCommand(
 		newListAgentsCmd("ls"), newRunCmd(), newImportCmd(), newAttachCmd(), newLogsCmd(),
 		newStopCmd(), newDeleteAgentCmd(), newSendCmd(), newInspectCmd(), newWaitCmd(),
-		newModeCmd(), newArchiveAgentCmd(), newReloadCmd(), newResumeCmd(), newDetachCmd(), newUpdateAgentCmd(),
+		newModeCmd(), newArchiveAgentCmd(), newReloadCmd(), newResumeCmd(), newLimitsCmd(), newDetachCmd(), newUpdateAgentCmd(),
 	)
 	cmd.AddCommand(newAgentBackgroundCmd(), newAgentSubagentsCmd(), newAgentGoalCmd(), newAgentMuteCmd())
 	cmd.AddCommand(newAgentMoveCmd(protocol.AgentMoveModeMove), newAgentMoveCmd(protocol.AgentMoveModeCopy))

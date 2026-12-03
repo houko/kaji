@@ -72,7 +72,7 @@ type hostSummary struct {
 	NeedsUpdate bool `json:"needsUpdate,omitempty"`
 }
 
-// machineStatusTimeout bounds each host's machine.status call; on macOS the CPU sample alone takes a second.
+// machineStatusTimeout bounds each host's machine.status call, which runs pmset and ioreg on macOS.
 const machineStatusTimeout = 4 * time.Second
 
 // fillMachineStatus asks every online host for its machine status in parallel. A host that fails keeps its summary without one.

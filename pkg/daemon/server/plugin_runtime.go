@@ -130,12 +130,55 @@ func (h agentPluginHooks) BeforeOpen(ctx context.Context, snap protocol.AgentSna
 	return agent.OpenLaunch{Env: launch.Env, Wrap: launch.Wrap, AppendSystemPrompt: launch.AppendSystemPrompt, McpServers: launch.McpServers}, nil
 }
 
-func (h agentPluginHooks) TurnStarted(snap protocol.AgentSnapshot, turnID string) {
-	h.d.plugins.Notify(plugins.HookAgentTurnBefore, snap.Cwd, map[string]any{"agent": hookAgent(snap), "turnId": turnID})
+func (h agentPluginHooks) BeforeTurn(ctx context.Context, snap protocol.AgentSnapshot, turnID string, prompt agent.TurnPrompt) agent.TurnPromptResult {
+	attachments := prompt.Attachments
+	if attachments == nil {
+		attachments = []protocol.AgentAttachment{}
+	}
+	res := h.d.plugins.AgentTurnBefore(ctx, plugins.TurnBeforeRequest{
+		Agent:   hookAgent(snap),
+		TurnID:  turnID,
+		Prompt:  plugins.TurnPrompt{Text: prompt.Text, Attachments: attachments},
+		Source:  prompt.Source,
+		AgentID: snap.ID,
+		Cwd:     snap.Cwd,
+	})
+	return agent.TurnPromptResult{Text: res.Text, CanceledBy: res.CanceledBy, Reason: res.Reason}
 }
 
+// TurnFinished runs agent.turn.after off the agent's path and hands the first continue request back to the agent manager, which refuses it when the agent took other work, has a goal or input waiting, or the plugin's loop guard tripped.
 func (h agentPluginHooks) TurnFinished(snap protocol.AgentSnapshot, turnID string, outcome map[string]any) {
-	h.d.plugins.Notify(plugins.HookAgentTurnAfter, snap.Cwd, map[string]any{"agent": hookAgent(snap), "turnId": turnID, "outcome": outcome})
+	go func() {
+		next, ok := h.d.plugins.AgentTurnAfter(context.Background(), plugins.TurnAfterRequest{Agent: hookAgent(snap), TurnID: turnID, Outcome: outcome, AgentID: snap.ID, Cwd: snap.Cwd})
+		if !ok {
+			return
+		}
+		if outcome["kind"] != "completed" {
+			h.d.plugins.LogHookNote(next.PluginID, "agent.turn.after continue ignored: the turn did not complete")
+			return
+		}
+		if err := h.d.agents.ContinueFromPlugin(snap.ID, turnID, next.PluginID, next.Text); err != nil {
+			h.d.plugins.LogHookNote(next.PluginID, err.Error())
+		}
+	}()
+}
+
+func (h agentPluginHooks) BeforePermission(ctx context.Context, snap protocol.AgentSnapshot, req protocol.AgentPermissionRequest, action agent.PermissionAction) (agent.PermissionVerdict, bool) {
+	paths := action.Paths
+	if paths == nil {
+		paths = []string{}
+	}
+	res, ok := h.d.plugins.ToolPermissionBefore(ctx, plugins.PermissionBeforeRequest{
+		Agent:   hookAgent(snap),
+		Request: req,
+		Action:  plugins.PermissionAction{Kind: action.Kind, Tool: action.Tool, Paths: paths, Command: action.Command, Cwd: action.Cwd},
+		AgentID: snap.ID,
+		Cwd:     snap.Cwd,
+	})
+	if !ok {
+		return agent.PermissionVerdict{}, false
+	}
+	return agent.PermissionVerdict{PluginID: res.PluginID, Decision: res.Decision, Reason: res.Reason, UpdatedInput: res.UpdatedInput}, true
 }
 
 func (h agentPluginHooks) Archived(snap protocol.AgentSnapshot) {

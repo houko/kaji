@@ -435,6 +435,7 @@ var notificationToolNames = map[string]string{
 var sourcedKindToolNames = map[string]string{
 	protocol.AgentMessageKindQuestion: "agent_question",
 	protocol.AgentMessageKindReply:    "agent_reply",
+	protocol.AgentMessageKindPlugin:   "plugin_continue",
 }
 
 // sourcedMessageItem turns a prompt row into the completed tool-call row clients show for a message from another agent or the daemon.
@@ -591,6 +592,8 @@ type finishNotice struct {
 	pendingWork bool
 	followLimit bool
 	permission  *protocol.AgentPermissionRequest
+	// held is the cost cap or budget that keeps the child from taking another turn.
+	held *protocol.TurnLimit
 }
 
 // notifyFinishSettled runs when a child's turn ends. Each turn end reports at once; when queued work will start the child's next turn, the notice says so and the subscription follows the child until it settles or FollowLimit passes.
@@ -606,6 +609,15 @@ func (m *Manager) notifyFinishSettled(child protocol.AgentSnapshot, turnID strin
 		case turnErr != nil:
 			m.deliverNotice(sub, child, finishNotice{reason: "errored", event: protocol.AgentNotificationErrored})
 			m.dropSubscription(sub.ID)
+		case heldAt(child, turnID) != nil:
+			// The child stopped for its cost cap or budget; its next turn waits until the limit is raised.
+			held := heldAt(child, turnID)
+			reason := "stopped: it used up its budget"
+			if held.Kind == protocol.LimitCostCap {
+				reason = "stopped: it reached its cost cap"
+			}
+			m.deliverNotice(sub, child, finishNotice{reason: reason, event: protocol.AgentNotificationFinished, held: held})
+			m.dropSubscription(sub.ID)
 		case pendingWork:
 			m.startFollowing(sub)
 			if sub.ReportedTurnID != turnID {
@@ -618,6 +630,14 @@ func (m *Manager) notifyFinishSettled(child protocol.AgentSnapshot, turnID strin
 			m.dropSubscription(sub.ID)
 		}
 	}
+}
+
+// heldAt returns the cost cap or budget that the child's turn turnID ended in, or nil.
+func heldAt(child protocol.AgentSnapshot, turnID string) *protocol.TurnLimit {
+	if child.Limits == nil || !child.Limits.Stop.Holds() || child.Limits.Stop.TurnID != turnID {
+		return nil
+	}
+	return child.Limits.Stop
 }
 
 // notifyFinishPermission reports a permission request; the subscription stays so the caller still hears how the child ends.
@@ -725,6 +745,9 @@ func formatFinishNotificationBody(child protocol.AgentSnapshot, n finishNotice, 
 	}
 	if n.followLimit {
 		sections = append(sections, "Kaji stopped following it while it still had pending work. Check the agent with `get_agent_status`.")
+	}
+	if n.held != nil {
+		sections = append(sections, n.held.Text()+". Messages sent to it wait until its limit is raised with `set_agent_limits`.")
 	}
 	if n.permission != nil {
 		payload := fmt.Sprintf("{\n  \"agentId\": %q,\n  \"requestId\": %q,\n  \"toolName\": %q", child.ID, n.permission.ID, n.permission.ToolName)

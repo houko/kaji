@@ -7,6 +7,15 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
+// procInfo is one process as the platform lists it.
+type procInfo struct {
+	PID     int
+	PPID    int
+	RSS     uint64 // resident bytes
+	CPUTime time.Duration
+	Elapsed time.Duration
+}
+
 // Owner is a process tree root Kaji started on behalf of an agent, terminal or script. An agent may own several roots (a long-lived harness plus a one-off helper); their trees are summed.
 type Owner struct {
 	Kind        string
@@ -22,7 +31,7 @@ type Owner struct {
 // key identifies the owner; script IDs repeat across workspaces, so the workspace is part of it.
 func (o Owner) key() string { return o.Kind + "\x00" + o.WorkspaceID + "\x00" + o.ID }
 
-// startSlack absorbs the one-second resolution of ps etime and the delay between starting a process and recording it.
+// startSlack absorbs the delay between starting a process and recording it, and clock adjustments between the two.
 const startSlack = 3 * time.Second
 
 // attribution is the result of summing owner process trees.

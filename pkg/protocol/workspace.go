@@ -57,6 +57,7 @@ type Workspace struct {
 	ID              string               `json:"id"`
 	ProjectID       string               `json:"projectId,omitempty"`
 	Title           string               `json:"title"`
+	TitleSource     TitleSource          `json:"titleSource,omitempty"`
 	Cwd             string               `json:"cwd"`
 	Kind            WorkspaceKind        `json:"kind"`
 	Branch          string               `json:"branch,omitempty"`
@@ -149,7 +150,26 @@ type CheckoutDiffFile struct {
 	OldContent string `json:"oldContent,omitempty"`
 	NewContent string `json:"newContent,omitempty"`
 	Patch      string `json:"patch,omitempty"`
+	// Generated marks a lockfile, generated or vendored file, which the diff pane mutes and lists after the files a reviewer reads; GeneratedReason says which rule matched (GeneratedReason* constants).
+	Generated       bool   `json:"generated,omitempty"`
+	GeneratedReason string `json:"generatedReason,omitempty"`
+	// Deferred reports a generated file whose change was too large to load with the diff: it carries stats only until a CheckoutDiffRequest with LoadGenerated asks for it.
+	Deferred bool `json:"deferred,omitempty"`
 }
+
+// Why a CheckoutDiffFile is Generated.
+const (
+	// GeneratedReasonAttributes is linguist-generated in .gitattributes.
+	GeneratedReasonAttributes = "gitattributes"
+	// GeneratedReasonLockfile is a package manager's lockfile, such as go.sum or package-lock.json.
+	GeneratedReasonLockfile = "lockfile"
+	// GeneratedReasonPattern is a generated file name such as *.pb.go or *_gen.go, or a build output folder such as dist/.
+	GeneratedReasonPattern = "pattern"
+	// GeneratedReasonVendored is linguist-vendored in .gitattributes, or a vendor/ or node_modules/ folder.
+	GeneratedReasonVendored = "vendored"
+	// GeneratedReasonHeader is a "Code generated ... DO NOT EDIT." or "@generated" marker at the top of the file.
+	GeneratedReasonHeader = "header"
+)
 
 // GitCommit describes a single commit in a repository's history.
 type GitCommit struct {
@@ -361,6 +381,8 @@ type PluginManifest struct {
 	Themes      []PluginTheme     `json:"themes,omitempty" yaml:"themes,omitempty"`
 	Hooks       map[string]string `json:"hooks,omitempty" yaml:"hooks,omitempty"` // hookName -> script path relative to plugin dir
 	Metadata    map[string]string `json:"metadata,omitempty" yaml:"metadata,omitempty"`
+	// HookPriorities orders the plugin among the participants of each named hook, for its hook scripts and its server process alike: lower runs first, a hook without an entry has DefaultPluginHookPriority, and ties run in plugin-ID order.
+	HookPriorities map[string]int `json:"hookPriorities,omitempty" yaml:"hookPriorities,omitempty"`
 	// Server declares the long-running plugin process (newline-delimited JSON over stdio, see pkg/daemon/plugins/process.go).
 	Server *PluginServerSpec `json:"server,omitempty" yaml:"server,omitempty"`
 	// Build lists argv preparation commands run in the plugin directory on git/npm install and update.
@@ -373,6 +395,8 @@ type PluginManifest struct {
 	// Status and StatusError are runtime-only process state filled on list responses.
 	Status      string `json:"status,omitempty" yaml:"-"`
 	StatusError string `json:"statusError,omitempty" yaml:"-"`
+	// ActiveHooks is runtime-only too: the lifecycle hooks an active plugin answers now, through hook scripts or its server process, in documentation order.
+	ActiveHooks []PluginHook `json:"activeHooks,omitempty" yaml:"-"`
 }
 
 // SlashCommand represents a built-in, provider, or plugin slash command.
@@ -429,8 +453,18 @@ type DaemonConfig struct {
 	HandoffTokenBudget int `json:"handoffTokenBudget,omitempty" yaml:"handoff_token_budget,omitempty"`
 	// TurnStallMinutes stops a running turn that has had no progress events for this many minutes (0 disables, at most MaxTurnStallMinutes). Time spent waiting for the user, running background tasks or with the machine asleep does not count.
 	TurnStallMinutes int `json:"turnStallMinutes" yaml:"turn_stall_minutes"`
+	// TurnMaxMinutes stops a running turn after this many minutes (0 disables, at most MaxTurnMaxMinutes); time spent waiting for the user or with the machine asleep does not count. Agents can override it (AgentLimits).
+	TurnMaxMinutes int `json:"turnMaxMinutes,omitempty" yaml:"turn_max_minutes,omitempty"`
+	// TurnMaxCostUSD stops a running turn once its reported cost reaches this many USD (0 disables); providers that report no cost are not limited.
+	TurnMaxCostUSD float64 `json:"turnMaxCostUsd,omitempty" yaml:"turn_max_cost_usd,omitempty"`
+	// AgentMaxCostUSD holds an agent's next turn once its lifetime reported cost reaches this many USD (0 disables), until the user raises its cap.
+	AgentMaxCostUSD float64 `json:"agentMaxCostUsd,omitempty" yaml:"agent_max_cost_usd,omitempty"`
+	// ChildAgentDefaultBudget is the budget of an agent another agent creates without giving one (all zero: none).
+	ChildAgentDefaultBudget ChildBudget `json:"childAgentDefaultBudget" yaml:"child_agent_default_budget,omitempty"`
 	// UsageLimitAutoResume continues an agent automatically when the account usage limit its turn hit resets; on by default, and each agent's banner can cancel or re-arm it.
 	UsageLimitAutoResume bool `json:"usageLimitAutoResume" yaml:"usage_limit_auto_resume"`
+	// AutoCompact compacts an agent's provider context once a finished turn used its threshold share of the context window; off by default, and each agent can override it.
+	AutoCompact AutoCompactConfig `json:"autoCompact" yaml:"auto_compact,omitempty"`
 	// KeepAwake keeps the daemon's host from idle-sleeping: off, on, or agent (only while agents, schedule runs and workflow runs work; the default). Read it through KeepAwakeMode.
 	KeepAwake KeepAwakeMode `json:"keepAwake,omitempty" yaml:"keep_awake,omitempty"`
 	// RemoteInstall says where SSH host setup downloads kaji for a remote platform this machine's own binary cannot serve.

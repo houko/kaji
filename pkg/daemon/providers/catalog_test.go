@@ -186,7 +186,7 @@ func runFakeCodexCatalogServer() {
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	threadConfig := ""
 	for sc.Scan() {
-		var msg codexRPCMessage
+		var msg rpcEnvelope
 		if json.Unmarshal(sc.Bytes(), &msg) != nil || msg.Method == "" {
 			continue
 		}

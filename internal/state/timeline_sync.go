@@ -248,9 +248,9 @@ func (s *AppState) catchUpTimeline(cl *client.Client, agentID string, settled bo
 		cursor.Seq = w.settledSeq()
 	}
 	t.mu.Unlock()
-	view := s.TimelineView(agentID)
+	// TimelineView may create the view's signals, which belongs on the graph goroutine; these run on connection goroutines.
 	if status != TimelineSynced {
-		s.Scope.Post(func() { view.Status.Set(status) })
+		s.Scope.Post(func() { s.TimelineView(agentID).Status.Set(status) })
 	}
 	err := s.runCatchUp(cl, agentID, cursor)
 	t.mu.Lock()
@@ -263,7 +263,7 @@ func (s *AppState) catchUpTimeline(cl *client.Client, agentID string, settled bo
 		return
 	}
 	t.resetRetry(agentID)
-	s.Scope.Post(func() { view.Status.Set(TimelineSynced) })
+	s.Scope.Post(func() { s.TimelineView(agentID).Status.Set(TimelineSynced) })
 	if rerun {
 		s.catchUpTimeline(cl, agentID, false, TimelineSynced)
 	}
@@ -315,8 +315,7 @@ func (s *AppState) scheduleTimelineRetry(cl *client.Client, agentID string) {
 	}
 	t.retryDelay[agentID] = min(delay*2, timelineRetryMax)
 	t.mu.Unlock()
-	view := s.TimelineView(agentID)
-	s.Scope.Post(func() { view.Status.Set(TimelineSyncFailed) })
+	s.Scope.Post(func() { s.TimelineView(agentID).Status.Set(TimelineSyncFailed) })
 	time.AfterFunc(delay, func() {
 		t.mu.Lock()
 		opened := t.opened[agentID]

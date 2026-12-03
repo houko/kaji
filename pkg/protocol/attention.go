@@ -54,8 +54,10 @@ func AttentionKind(reason string) string {
 
 // ClientHeartbeat reports where a client's user is looking, so the daemon can route notifications to the right device and skip the ones the user is already watching.
 type ClientHeartbeat struct {
-	DeviceType             string     `json:"deviceType"` // "web" | "mobile" | "desktop"
-	FocusedAgentID         string     `json:"focusedAgentId,omitempty"`
+	DeviceType     string `json:"deviceType"` // "web" | "mobile" | "desktop"
+	FocusedAgentID string `json:"focusedAgentId,omitempty"`
+	// SplitAgentID is a second agent on screen, in Kaji's split pane beside the focused one; it counts as watched too.
+	SplitAgentID           string     `json:"splitAgentId,omitempty"`
 	FocusedTerminalID      string     `json:"focusedTerminalId,omitempty"`
 	LastActivityAt         time.Time  `json:"lastActivityAt"`
 	AppVisible             bool       `json:"appVisible"`

@@ -16,6 +16,9 @@ type WorkspaceLayout struct {
 	ActiveFile string   `json:"activeFile,omitempty"`
 	// SideChat is the side chat a PaneSideChat split shows.
 	SideChat string `json:"sideChat,omitempty"`
+	// SplitAgent is the agent a PaneAgentChat split shows; SplitRatio is the split pane's share of the pane row, 0 for an even split.
+	SplitAgent string  `json:"splitAgent,omitempty"`
+	SplitRatio float64 `json:"splitRatio,omitempty"`
 }
 
 // workspaceSession is everything a workspace shows while the app runs, kept when the user switches away so its unsaved editor tabs, composer draft and panes come back as they were.
@@ -53,6 +56,8 @@ func (sh *ShellUIState) watchLayout(cx *core.Scope) {
 		tabs := app.OpenFiles.Get()
 		cur := app.OpenFilePath.Get()
 		sideChat := app.SideChatID.Get()
+		splitAgent := app.SplitAgentID.Get()
+		ratio := app.SplitRatio.Get()
 		cx.Untrack(func() {
 			wsID := app.SelectedWorkspaceID.GetUntracked()
 			if wsID == "" || sh.switching || sh.pendingRestore[wsID] {
@@ -62,7 +67,7 @@ func (sh *ShellUIState) watchLayout(cx *core.Scope) {
 			for _, t := range tabs {
 				paths = append(paths, t.Path)
 			}
-			sh.storeLayout(wsID, WorkspaceLayout{ActivePane: active, SplitPane: split, OpenFiles: paths, ActiveFile: cur, SideChat: sideChat})
+			sh.storeLayout(wsID, WorkspaceLayout{ActivePane: active, SplitPane: split, OpenFiles: paths, ActiveFile: cur, SideChat: sideChat, SplitAgent: splitAgent, SplitRatio: ratio})
 		})
 	})
 }
@@ -82,7 +87,7 @@ func (sh *ShellUIState) storeLayout(wsID string, l WorkspaceLayout) {
 }
 
 func sameLayout(a, b WorkspaceLayout) bool {
-	if a.ActivePane != b.ActivePane || a.SplitPane != b.SplitPane || a.ActiveFile != b.ActiveFile || a.SideChat != b.SideChat || len(a.OpenFiles) != len(b.OpenFiles) {
+	if a.ActivePane != b.ActivePane || a.SplitPane != b.SplitPane || a.ActiveFile != b.ActiveFile || a.SideChat != b.SideChat || a.SplitAgent != b.SplitAgent || a.SplitRatio != b.SplitRatio || len(a.OpenFiles) != len(b.OpenFiles) {
 		return false
 	}
 	for i := range a.OpenFiles {
@@ -129,6 +134,8 @@ func (sh *ShellUIState) saveWorkspaceSession(wsID string) {
 		OpenFiles:  paths,
 		ActiveFile: app.OpenFilePath.GetUntracked(),
 		SideChat:   app.SideChatID.GetUntracked(),
+		SplitAgent: app.SplitAgentID.GetUntracked(),
+		SplitRatio: app.SplitRatio.GetUntracked(),
 	}
 	sh.sessions[wsID] = &workspaceSession{
 		layout:          layout,
@@ -177,6 +184,8 @@ func (sh *ShellUIState) restoreWorkspaceSession(wsID string) {
 		app.ActivePane.Set(PaneChat)
 		app.SplitPane.Set("")
 		app.SideChatID.Set("")
+		app.SplitAgentID.Set("")
+		app.SplitRatio.Set(0)
 		return
 	}
 	sh.applyPanes(l)
@@ -195,6 +204,17 @@ func (sh *ShellUIState) applyPanes(l WorkspaceLayout) {
 	// A side chat archived or deleted while the workspace was away leaves nothing to show.
 	if split == PaneSideChat && !sh.liveSideChat(l.SideChat) {
 		split = ""
+	}
+	// So does an agent archived or gone; the split keeps an agent of another workspace.
+	if split == PaneAgentChat && !splitCandidate(sh.app.agentUntracked(l.SplitAgent)) {
+		split = ""
+	}
+	sh.app.SplitRatio.Set(l.SplitRatio)
+	if split == PaneAgentChat {
+		sh.app.SplitAgentID.Set(l.SplitAgent)
+		sh.app.LoadTimeline(l.SplitAgent)
+	} else {
+		sh.app.SplitAgentID.Set("")
 	}
 	sh.app.SplitPane.Set(split)
 	if split == PaneSideChat {
