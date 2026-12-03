@@ -165,6 +165,8 @@ func TestKajiScheduleWebhookTriggersVisual(t *testing.T) {
 	app.Press("id:sched-webhook")
 	app.Press("id:sched-webhook-1")
 	app.WaitFor("text:Appears once the schedule is saved", 3*time.Second)
+	// The longer dialog puts Save under the "Copied" toast.
+	expireToasts(app)
 	app.Press("id:sched-create-submit")
 	// "Show once" labels the secret button before the endpoint loads too, so wait for the new endpoint's address itself.
 	app.WaitUntil(5*time.Second, func() bool {
