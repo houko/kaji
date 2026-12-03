@@ -30,6 +30,8 @@ type Project struct {
 	AllowedSetupHashes []string `json:"allowedSetupHashes,omitempty"`
 	// SharedPaths names gitignored directories (node_modules, .venv) linked from the main checkout into every new worktree, on top of the repository's worktree.sharedDirectories.
 	SharedPaths []string `json:"sharedPaths,omitempty"`
+	// Cleanup overrides the daemon-wide workspace cleanup rules for this project; nil inherits them.
+	Cleanup *ProjectWorkspaceCleanup `json:"cleanup,omitempty"`
 }
 
 // WorkspaceLabel is a host-local colored tag assigned to workspaces.
@@ -394,7 +396,10 @@ type DaemonConfig struct {
 	Speech           SpeechConfig                `json:"speech,omitempty" yaml:"speech,omitempty"`
 	ServeWebUI       bool                        `json:"serveWebUi" yaml:"serve_web_ui"`
 	InjectKajiTools  bool                        `json:"injectKajiTools" yaml:"inject_kaji_tools"`
-	AutoArchiveMerge bool                        `json:"autoArchiveOnMerge" yaml:"auto_archive_on_merge"`
+	// AutoArchiveMerge is the workspace cleanup merged rule, kept under its original key; read the rule set through WorkspaceCleanupRules.
+	AutoArchiveMerge bool `json:"autoArchiveOnMerge" yaml:"auto_archive_on_merge"`
+	// WorkspaceCleanup holds the other daemon-wide workspace cleanup rules, run daily and on demand.
+	WorkspaceCleanup WorkspaceCleanupConfig `json:"workspaceCleanup" yaml:"workspace_cleanup,omitempty"`
 	// Hostnames extends the DNS-rebinding Host allowlist beyond the defaults (localhost, *.localhost, IP literals). A leading dot matches a domain and its subdomains; "*" allows any host.
 	Hostnames []string `json:"hostnames,omitempty" yaml:"hostnames,omitempty"`
 	// CORSAllowedOrigins lists browser origins (or "*") allowed to open WebSockets and call HTTP routes besides same-origin loopback pages.
