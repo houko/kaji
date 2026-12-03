@@ -105,6 +105,42 @@ func TestKajiVisualRepliesVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("visual-replies/chat-card")
 
+	// Expand opens the visual in a large dialog.
+	app.Press("id:visual-expand-" + shown)
+	app.WaitFor("id:visual-expanded-"+shown, 3*time.Second)
+	app.WaitFor("id:visual-expanded-webview-"+shown, 3*time.Second)
+	time.Sleep(800 * time.Millisecond)
+	app.Settle()
+	app.Screenshot("visual-replies/expanded")
+	app.Key("escape")
+	app.WaitForGone("id:visual-expanded-webview-"+shown, 3*time.Second)
+
+	// Copy HTML hands over the stored page, CSP included.
+	app.Press("id:visual-copy-" + shown)
+	app.WaitUntil(3*time.Second, func() bool {
+		return strings.Contains(app.Clipboard, "Content-Security-Policy") && strings.Contains(app.Clipboard, "Test time by package")
+	})
+
+	// The visuals tool group can be switched off for every agent.
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-hosts")
+	app.WaitFor("id:settings-tool-group-visuals", 3*time.Second)
+	app.Press("id:settings-tool-group-visuals")
+	deadline := time.Now().Add(5 * time.Second)
+	for d.Config().KajiToolGroupEnabled(protocol.KajiToolGroupVisuals) {
+		if time.Now().After(deadline) {
+			t.Fatal("visuals tool group was not disabled in the daemon config")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	app.ScrollIntoView("id:settings-tool-group-visuals")
+	app.Settle()
+	app.Screenshot("visual-replies/settings-tool-groups")
+
+	app.Press("id:ws-row-" + res.Workspace.ID)
+	app.WaitFor("id:visual-webview-"+shown, 5*time.Second)
+
 	// The page runs incognito under the daemon's CSP, with the theme variables set before its own markup, and may not navigate anywhere.
 	web := app.FindMounted("id:visual-webview-" + shown).Web
 	if !web.Incognito || !strings.Contains(web.Source.HTML, "Content-Security-Policy") || !strings.Contains(web.InjectedJavaScriptBeforeContent, "--kaji-accent") {
@@ -129,35 +165,5 @@ func TestKajiVisualRepliesVisualAcceptance(t *testing.T) {
 	app.Settle()
 	if app.Exists("id:visual-link-open-" + shown) {
 		t.Fatal("a javascript: link asked to open")
-	}
-
-	// Copy HTML hands over the stored page, CSP included.
-	app.Press("id:visual-copy-" + shown)
-	app.WaitUntil(3*time.Second, func() bool {
-		return strings.Contains(app.Clipboard, "Content-Security-Policy") && strings.Contains(app.Clipboard, "Test time by package")
-	})
-
-	// Expand opens the visual in a large dialog.
-	app.Press("id:visual-expand-" + shown)
-	app.WaitFor("id:visual-expanded-"+shown, 3*time.Second)
-	app.WaitFor("id:visual-expanded-webview-"+shown, 3*time.Second)
-	time.Sleep(800 * time.Millisecond)
-	app.Settle()
-	app.Screenshot("visual-replies/expanded")
-	app.Key("escape")
-	app.WaitForGone("id:visual-expanded-webview-"+shown, 3*time.Second)
-
-	// The visuals tool group can be switched off for every agent.
-	app.Press("id:nav-settings")
-	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-hosts")
-	app.WaitFor("id:settings-tool-group-visuals", 3*time.Second)
-	app.Press("id:settings-tool-group-visuals")
-	deadline := time.Now().Add(5 * time.Second)
-	for d.Config().KajiToolGroupEnabled(protocol.KajiToolGroupVisuals) {
-		if time.Now().After(deadline) {
-			t.Fatal("visuals tool group was not disabled in the daemon config")
-		}
-		time.Sleep(20 * time.Millisecond)
 	}
 }
