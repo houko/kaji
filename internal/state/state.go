@@ -233,6 +233,8 @@ type AppState struct {
 	DiffReview *DiffReviewState
 	// ReviewNotes holds each workspace's diff review notes as the daemon keeps them.
 	ReviewNotes *ReviewNotesState
+	// Prompts holds the saved prompts the selected workspace can use, their field form and the prompt editor.
+	Prompts *PromptsState
 
 	// Extended Phase A-D State
 	Profiles            *core.Signal[[]protocol.AgentProfile]
@@ -515,6 +517,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Chat = newChatUXState(cx, s)
 	s.DiffReview = newDiffReviewState(cx, s)
 	s.ReviewNotes = newReviewNotesState(cx, s)
+	s.Prompts = newPromptsState(cx, s)
 	s.GitRecovery = newGitRecoveryState(cx, s)
 
 	// Hydrate persisted remote hosts beside the local host.
@@ -956,6 +959,7 @@ func (s *AppState) RefreshAll() {
 		}()
 		s.RefreshTunnelsAndHub()
 		s.RefreshWorkflows()
+		s.Scope.Post(s.Prompts.Refresh)
 		if len(s.UsageSnapshots.GetUntracked()) == 0 {
 			s.RefreshUsage(false)
 		}
@@ -1071,6 +1075,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 	s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 	s.RefreshWorkspaceEnv(ws.ID)
 	s.RefreshComposerCommands()
+	s.Prompts.Refresh()
 	s.RefreshWorkspaceLifecycle(ws.ID)
 }
 
@@ -1271,21 +1276,9 @@ func (s *AppState) handleSlashCommand(text string) bool {
 			return true
 		}
 	case "/review":
-		ws := s.SelectedWorkspace()
-		if ws != nil {
-			diffSummary := ""
-			if diffs := s.DiffFiles.GetUntracked(); len(diffs) > 0 {
-				var b strings.Builder
-				for _, f := range diffs {
-					fmt.Fprintf(&b, "- %s (+%d -%d)\n", f.Path, f.Additions, f.Deletions)
-				}
-				diffSummary = "\n\nChanged files:\n" + b.String()
-			}
-			prompt := "Please review the current workspace changes for bugs, edge cases, and test gaps."
-			if rawArgs != "" {
-				prompt += " Focus: " + rawArgs
-			}
-			s.SendRawPrompt(prompt + diffSummary)
+		// The built-in review saved prompt (or the repository's or this host's copy of it), with the argument as its focus; the daemon fills in the changed files.
+		if s.SelectedWorkspace() != nil {
+			s.Prompts.Start("review", PromptRun, map[string]string{"focus": rawArgs})
 			return true
 		}
 	case "/export":
@@ -1357,6 +1350,26 @@ func (s *AppState) handleSlashCommand(text string) bool {
 			}()
 			return true
 		}
+	}
+
+	// A saved prompt runs by its name, unless the agent's provider has its own command of that name; an argument fills its first text field, and a prompt with fields still to fill opens the form sheet.
+	for _, sc := range s.Commands.GetUntracked() {
+		if sc.Source == "provider" && strings.EqualFold(strings.TrimPrefix(sc.Name, "/"), wantName) {
+			return false
+		}
+	}
+	if sp, ok := s.Prompts.Find(wantName); ok && s.SelectedWorkspace() != nil {
+		var values map[string]string
+		if rawArgs != "" {
+			for _, f := range sp.Fields {
+				if t := f.EffectiveType(); t == protocol.PromptFieldText || t == protocol.PromptFieldMultiline {
+					values = map[string]string{f.Name: rawArgs}
+					break
+				}
+			}
+		}
+		s.Prompts.Start(sp.Name, PromptRun, values)
+		return true
 	}
 	return false
 }

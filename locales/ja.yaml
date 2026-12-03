@@ -596,6 +596,8 @@ navUsage:
   message: 使用量
 settingsProfiles:
   message: プロファイルとスキル
+settingsPrompts:
+  message: プロンプト
 settingsTunnelsHub:
   message: トンネルとハブ
 settingsUpdatesTitle:
@@ -2574,6 +2576,92 @@ composerCopyPromptLink:
   message: プロンプトリンクをコピー
 composerPromptLinkCopied:
   message: プロンプトリンクをコピーしました
+savedPromptsSection:
+  message: 保存済みプロンプト
+savedPromptNew:
+  message: 新しいプロンプト
+savedPromptEdit:
+  message: 編集
+savedPromptReset:
+  message: 既定に戻す
+savedPromptScopeBuiltin:
+  message: 組み込み
+savedPromptScopeDaemon:
+  message: このホスト
+savedPromptScopeRepo:
+  message: リポジトリ
+savedPromptEdited:
+  message: 編集済み
+savedPromptRepoSource:
+  message: "リポジトリの {source} で変更します"
+savedPromptRepoError:
+  message: "一部のリポジトリプロンプトをスキップしました: {error}"
+savedPromptEditorEdit:
+  message: "{name} を編集"
+savedPromptName:
+  message: 名前
+savedPromptNameHint:
+  message: 小文字・数字・ハイフン
+savedPromptTitle:
+  message: タイトル
+savedPromptDescription:
+  message: 説明
+savedPromptBody:
+  message: テンプレート
+savedPromptVariables:
+  message: 変数
+savedPromptFields:
+  message: フィールド
+savedPromptAddField:
+  message: フィールドを追加
+savedPromptRemoveField:
+  message: フィールドを削除
+savedPromptFieldLabel:
+  message: ラベル
+savedPromptFieldType:
+  message: 種類
+savedPromptFieldOptions:
+  message: 選択肢（カンマ区切り）
+savedPromptFieldDefault:
+  message: 既定値
+savedPromptFieldRequired:
+  message: 必須
+savedPromptTypeText:
+  message: テキスト
+savedPromptTypeMultiline:
+  message: 複数行テキスト
+savedPromptTypeSelect:
+  message: 選択
+savedPromptTypeBool:
+  message: はい/いいえ
+savedPromptTypeNumber:
+  message: 数値
+savedPromptRunSettings:
+  message: 新しいエージェントの設定
+savedPromptRunSettingsDetail:
+  message: プロンプトがエージェントを開始するときに使います。空欄はコンポーザーの選択に従います
+savedPromptProviderAny:
+  message: コンポーザーの選択
+savedPromptSaved:
+  message: "{name} を保存しました"
+savedPromptInsert:
+  message: 挿入
+savedPromptRun:
+  message: 実行
+savedPromptMissing:
+  message: "{fields} を入力してください"
+savedPromptNeedsWorkspace:
+  message: プロンプトを実行するにはワークスペースを開いてください
+savedPromptSaveAs:
+  message: プロンプトとして保存…
+savedPromptDeleteTitle:
+  message: "{name} を削除しますか？"
+savedPromptDeleteDescription:
+  message: このプロンプトはこのホストから削除され、すべてのクライアントで使えなくなります。
+savedPromptResetTitle:
+  message: "{name} を既定に戻しますか？"
+savedPromptResetDescription:
+  message: この組み込みプロンプトへの編集は破棄されます。
 promptLinkHiddenStripped:
   message: "{count, plural, other {リンクのプロンプトから不可視文字を # 個削除しました}}"
 promptLinkTooLong:

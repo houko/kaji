@@ -176,6 +176,13 @@ var Parameters = map[string][]string{
 	"ComposerBackgroundStarted":      {"title"},
 	"ComposerPasteAttached":          {"name"},
 	"ComposerQuoteClipped":           {"limit"},
+	"SavedPromptRepoSource":          {"source"},
+	"SavedPromptRepoError":           {"error_"},
+	"SavedPromptEditorEdit":          {"name"},
+	"SavedPromptSaved":               {"name"},
+	"SavedPromptMissing":             {"fields"},
+	"SavedPromptDeleteTitle":         {"name"},
+	"SavedPromptResetTitle":          {"name"},
 	"PromptLinkHiddenStripped":       {"count"},
 	"PromptLinkTooLong":              {"limit"},
 	"PromptLinkAddProject":           {"repo"},
@@ -369,6 +376,13 @@ type Translation struct {
 	ComposerBackgroundStarted      func(title string) string
 	ComposerPasteAttached          func(name string) string
 	ComposerQuoteClipped           func(limit string) string
+	SavedPromptRepoSource          func(source string) string
+	SavedPromptRepoError           func(error_ string) string
+	SavedPromptEditorEdit          func(name string) string
+	SavedPromptSaved               func(name string) string
+	SavedPromptMissing             func(fields string) string
+	SavedPromptDeleteTitle         func(name string) string
+	SavedPromptResetTitle          func(name string) string
 	PromptLinkHiddenStripped       func(count int) string
 	PromptLinkTooLong              func(limit string) string
 	PromptLinkAddProject           func(repo string) string
@@ -685,6 +699,7 @@ const (
 	textNavWorkflows
 	textNavUsage
 	textSettingsProfiles
+	textSettingsPrompts
 	textSettingsTunnelsHub
 	textSettingsUpdatesTitle
 	textSettingsCheckUpdates
@@ -1584,6 +1599,42 @@ const (
 	textComposerReferenceAgent
 	textComposerCopyPromptLink
 	textComposerPromptLinkCopied
+	textSavedPromptsSection
+	textSavedPromptNew
+	textSavedPromptEdit
+	textSavedPromptReset
+	textSavedPromptScopeBuiltin
+	textSavedPromptScopeDaemon
+	textSavedPromptScopeRepo
+	textSavedPromptEdited
+	textSavedPromptName
+	textSavedPromptNameHint
+	textSavedPromptTitle
+	textSavedPromptDescription
+	textSavedPromptBody
+	textSavedPromptVariables
+	textSavedPromptFields
+	textSavedPromptAddField
+	textSavedPromptRemoveField
+	textSavedPromptFieldLabel
+	textSavedPromptFieldType
+	textSavedPromptFieldOptions
+	textSavedPromptFieldDefault
+	textSavedPromptFieldRequired
+	textSavedPromptTypeText
+	textSavedPromptTypeMultiline
+	textSavedPromptTypeSelect
+	textSavedPromptTypeBool
+	textSavedPromptTypeNumber
+	textSavedPromptRunSettings
+	textSavedPromptRunSettingsDetail
+	textSavedPromptProviderAny
+	textSavedPromptInsert
+	textSavedPromptRun
+	textSavedPromptNeedsWorkspace
+	textSavedPromptSaveAs
+	textSavedPromptDeleteDescription
+	textSavedPromptResetDescription
 	textPromptLinkOnlyHidden
 	textPromptLinkBadRepo
 	textPromptLinkNoWorkspace
@@ -1995,6 +2046,7 @@ var keyOfText = [numTexts]string{
 	"navWorkflows",
 	"navUsage",
 	"settingsProfiles",
+	"settingsPrompts",
 	"settingsTunnelsHub",
 	"settingsUpdatesTitle",
 	"settingsCheckUpdates",
@@ -2894,6 +2946,42 @@ var keyOfText = [numTexts]string{
 	"composerReferenceAgent",
 	"composerCopyPromptLink",
 	"composerPromptLinkCopied",
+	"savedPromptsSection",
+	"savedPromptNew",
+	"savedPromptEdit",
+	"savedPromptReset",
+	"savedPromptScopeBuiltin",
+	"savedPromptScopeDaemon",
+	"savedPromptScopeRepo",
+	"savedPromptEdited",
+	"savedPromptName",
+	"savedPromptNameHint",
+	"savedPromptTitle",
+	"savedPromptDescription",
+	"savedPromptBody",
+	"savedPromptVariables",
+	"savedPromptFields",
+	"savedPromptAddField",
+	"savedPromptRemoveField",
+	"savedPromptFieldLabel",
+	"savedPromptFieldType",
+	"savedPromptFieldOptions",
+	"savedPromptFieldDefault",
+	"savedPromptFieldRequired",
+	"savedPromptTypeText",
+	"savedPromptTypeMultiline",
+	"savedPromptTypeSelect",
+	"savedPromptTypeBool",
+	"savedPromptTypeNumber",
+	"savedPromptRunSettings",
+	"savedPromptRunSettingsDetail",
+	"savedPromptProviderAny",
+	"savedPromptInsert",
+	"savedPromptRun",
+	"savedPromptNeedsWorkspace",
+	"savedPromptSaveAs",
+	"savedPromptDeleteDescription",
+	"savedPromptResetDescription",
 	"promptLinkOnlyHidden",
 	"promptLinkBadRepo",
 	"promptLinkNoWorkspace",
@@ -3303,6 +3391,7 @@ var textsEn = i18n.NewTexts(""+
 	"Workflows"+
 	"Usage"+
 	"Profiles & Skills"+
+	"Prompts"+
 	"Tunnels & Hub"+
 	"Software Updates"+
 	"Check for updates"+
@@ -4202,6 +4291,42 @@ var textsEn = i18n.NewTexts(""+
 	"Reference in prompt"+
 	"Copy prompt link"+
 	"Prompt link copied"+
+	"Saved prompts"+
+	"New prompt"+
+	"Edit"+
+	"Reset to default"+
+	"Built-in"+
+	"This host"+
+	"Repository"+
+	"Edited"+
+	"Name"+
+	"Lowercase letters, digits and dashes"+
+	"Title"+
+	"Description"+
+	"Template"+
+	"Variables"+
+	"Fields"+
+	"Add field"+
+	"Remove field"+
+	"Label"+
+	"Type"+
+	"Choices, comma-separated"+
+	"Default"+
+	"Required"+
+	"Text"+
+	"Long text"+
+	"Choice"+
+	"Yes or no"+
+	"Number"+
+	"New agent settings"+
+	"Used when the prompt starts an agent; empty ones keep the composer's choice"+
+	"Composer's choice"+
+	"Insert"+
+	"Run"+
+	"Open a workspace to run a prompt"+
+	"Save as prompt…"+
+	"The prompt is removed from this host for every client."+
+	"Your edits to this built-in prompt are discarded."+
 	"This link's prompt holds only hidden characters"+
 	"This link names a repository Kaji cannot read"+
 	"Open a project to use this prompt link"+
@@ -4608,6 +4733,7 @@ var textsEn = i18n.NewTexts(""+
 		9,
 		5,
 		17,
+		7,
 		13,
 		16,
 		17,
@@ -5507,6 +5633,42 @@ var textsEn = i18n.NewTexts(""+
 		19,
 		16,
 		18,
+		13,
+		10,
+		4,
+		16,
+		8,
+		9,
+		10,
+		6,
+		4,
+		36,
+		5,
+		11,
+		8,
+		9,
+		6,
+		9,
+		12,
+		5,
+		4,
+		24,
+		7,
+		8,
+		4,
+		9,
+		6,
+		9,
+		6,
+		18,
+		75,
+		17,
+		6,
+		3,
+		32,
+		17,
+		54,
+		49,
 		47,
 		45,
 		38,
@@ -5916,6 +6078,7 @@ var textsJa = i18n.NewTexts(""+
 	"ワークフロー"+
 	"使用量"+
 	"プロファイルとスキル"+
+	"プロンプト"+
 	"トンネルとハブ"+
 	"ソフトウェアアップデート"+
 	"アップデートを確認"+
@@ -6815,6 +6978,42 @@ var textsJa = i18n.NewTexts(""+
 	"プロンプトで参照"+
 	"プロンプトリンクをコピー"+
 	"プロンプトリンクをコピーしました"+
+	"保存済みプロンプト"+
+	"新しいプロンプト"+
+	"編集"+
+	"既定に戻す"+
+	"組み込み"+
+	"このホスト"+
+	"リポジトリ"+
+	"編集済み"+
+	"名前"+
+	"小文字・数字・ハイフン"+
+	"タイトル"+
+	"説明"+
+	"テンプレート"+
+	"変数"+
+	"フィールド"+
+	"フィールドを追加"+
+	"フィールドを削除"+
+	"ラベル"+
+	"種類"+
+	"選択肢（カンマ区切り）"+
+	"既定値"+
+	"必須"+
+	"テキスト"+
+	"複数行テキスト"+
+	"選択"+
+	"はい/いいえ"+
+	"数値"+
+	"新しいエージェントの設定"+
+	"プロンプトがエージェントを開始するときに使います。空欄はコンポーザーの選択に従います"+
+	"コンポーザーの選択"+
+	"挿入"+
+	"実行"+
+	"プロンプトを実行するにはワークスペースを開いてください"+
+	"プロンプトとして保存…"+
+	"このプロンプトはこのホストから削除され、すべてのクライアントで使えなくなります。"+
+	"この組み込みプロンプトへの編集は破棄されます。"+
 	"このリンクのプロンプトには不可視文字しか含まれていません"+
 	"このリンクのリポジトリを読み取れません"+
 	"このプロンプトリンクを使うにはプロジェクトを開いてください"+
@@ -7221,6 +7420,7 @@ var textsJa = i18n.NewTexts(""+
 		18,
 		9,
 		30,
+		15,
 		21,
 		36,
 		27,
@@ -8120,6 +8320,42 @@ var textsJa = i18n.NewTexts(""+
 		24,
 		36,
 		48,
+		27,
+		24,
+		6,
+		15,
+		12,
+		15,
+		15,
+		12,
+		6,
+		33,
+		12,
+		6,
+		18,
+		6,
+		15,
+		24,
+		24,
+		9,
+		6,
+		33,
+		9,
+		6,
+		12,
+		21,
+		6,
+		16,
+		6,
+		36,
+		126,
+		27,
+		6,
+		6,
+		81,
+		33,
+		120,
+		69,
 		84,
 		57,
 		87,
@@ -8529,6 +8765,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"工作流"+
 	"用量"+
 	"配置与技能"+
+	"提示词"+
 	"隧道与多机互联"+
 	"软件更新"+
 	"检查更新"+
@@ -9428,6 +9665,42 @@ var textsZhHans = i18n.NewTexts(""+
 	"在提示词中引用"+
 	"复制提示词链接"+
 	"已复制提示词链接"+
+	"已保存的提示词"+
+	"新建提示词"+
+	"编辑"+
+	"恢复默认"+
+	"内置"+
+	"本主机"+
+	"仓库"+
+	"已修改"+
+	"名称"+
+	"小写字母、数字和连字符"+
+	"标题"+
+	"描述"+
+	"模板"+
+	"变量"+
+	"字段"+
+	"添加字段"+
+	"移除字段"+
+	"标签"+
+	"类型"+
+	"选项，用逗号分隔"+
+	"默认值"+
+	"必填"+
+	"文本"+
+	"多行文本"+
+	"选项"+
+	"是或否"+
+	"数字"+
+	"新智能体设置"+
+	"提示词启动智能体时使用；留空则沿用输入框的选择"+
+	"沿用输入框的选择"+
+	"插入"+
+	"运行"+
+	"请先打开一个工作区再运行提示词"+
+	"另存为提示词…"+
+	"该提示词将从本主机删除，所有客户端都会失去它。"+
+	"你对这个内置提示词的修改将被丢弃。"+
 	"该链接的提示词只包含隐藏字符"+
 	"该链接指向的仓库无法识别"+
 	"请先打开一个项目再使用该提示词链接"+
@@ -9834,6 +10107,7 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		6,
 		15,
+		9,
 		21,
 		12,
 		12,
@@ -10733,6 +11007,42 @@ var textsZhHans = i18n.NewTexts(""+
 		21,
 		21,
 		24,
+		21,
+		15,
+		6,
+		12,
+		6,
+		9,
+		6,
+		9,
+		6,
+		33,
+		6,
+		6,
+		6,
+		6,
+		6,
+		12,
+		12,
+		6,
+		6,
+		24,
+		9,
+		6,
+		6,
+		12,
+		6,
+		9,
+		6,
+		18,
+		69,
+		24,
+		6,
+		6,
+		45,
+		21,
+		69,
+		51,
 		42,
 		36,
 		51,
@@ -11334,6 +11644,27 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ComposerQuoteClipped != nil {
 		s.ComposerQuoteClipped = t.ComposerQuoteClipped
+	}
+	if t.SavedPromptRepoSource != nil {
+		s.SavedPromptRepoSource = t.SavedPromptRepoSource
+	}
+	if t.SavedPromptRepoError != nil {
+		s.SavedPromptRepoError = t.SavedPromptRepoError
+	}
+	if t.SavedPromptEditorEdit != nil {
+		s.SavedPromptEditorEdit = t.SavedPromptEditorEdit
+	}
+	if t.SavedPromptSaved != nil {
+		s.SavedPromptSaved = t.SavedPromptSaved
+	}
+	if t.SavedPromptMissing != nil {
+		s.SavedPromptMissing = t.SavedPromptMissing
+	}
+	if t.SavedPromptDeleteTitle != nil {
+		s.SavedPromptDeleteTitle = t.SavedPromptDeleteTitle
+	}
+	if t.SavedPromptResetTitle != nil {
+		s.SavedPromptResetTitle = t.SavedPromptResetTitle
 	}
 	if t.PromptLinkHiddenStripped != nil {
 		s.PromptLinkHiddenStripped = t.PromptLinkHiddenStripped
@@ -14531,6 +14862,13 @@ func SettingsProfiles(cx *core.Scope) string { return For(cx).SettingsProfiles()
 
 // SettingsProfiles is the package's SettingsProfiles in the language of msgs.
 func (msgs Messages) SettingsProfiles() string { return msgs.text(textSettingsProfiles) }
+
+// SettingsPrompts says "Prompts"
+// in the language the app shows under cx.
+func SettingsPrompts(cx *core.Scope) string { return For(cx).SettingsPrompts() }
+
+// SettingsPrompts is the package's SettingsPrompts in the language of msgs.
+func (msgs Messages) SettingsPrompts() string { return msgs.text(textSettingsPrompts) }
 
 // SettingsTunnelsHub says "Tunnels & Hub"
 // in the language the app shows under cx.
@@ -23810,6 +24148,454 @@ func ComposerPromptLinkCopied(cx *core.Scope) string { return For(cx).ComposerPr
 // ComposerPromptLinkCopied is the package's ComposerPromptLinkCopied in the language of msgs.
 func (msgs Messages) ComposerPromptLinkCopied() string {
 	return msgs.text(textComposerPromptLinkCopied)
+}
+
+// SavedPromptsSection says "Saved prompts"
+// in the language the app shows under cx.
+func SavedPromptsSection(cx *core.Scope) string { return For(cx).SavedPromptsSection() }
+
+// SavedPromptsSection is the package's SavedPromptsSection in the language of msgs.
+func (msgs Messages) SavedPromptsSection() string { return msgs.text(textSavedPromptsSection) }
+
+// SavedPromptNew says "New prompt"
+// in the language the app shows under cx.
+func SavedPromptNew(cx *core.Scope) string { return For(cx).SavedPromptNew() }
+
+// SavedPromptNew is the package's SavedPromptNew in the language of msgs.
+func (msgs Messages) SavedPromptNew() string { return msgs.text(textSavedPromptNew) }
+
+// SavedPromptEdit says "Edit"
+// in the language the app shows under cx.
+func SavedPromptEdit(cx *core.Scope) string { return For(cx).SavedPromptEdit() }
+
+// SavedPromptEdit is the package's SavedPromptEdit in the language of msgs.
+func (msgs Messages) SavedPromptEdit() string { return msgs.text(textSavedPromptEdit) }
+
+// SavedPromptReset says "Reset to default"
+// in the language the app shows under cx.
+func SavedPromptReset(cx *core.Scope) string { return For(cx).SavedPromptReset() }
+
+// SavedPromptReset is the package's SavedPromptReset in the language of msgs.
+func (msgs Messages) SavedPromptReset() string { return msgs.text(textSavedPromptReset) }
+
+// SavedPromptScopeBuiltin says "Built-in"
+// in the language the app shows under cx.
+func SavedPromptScopeBuiltin(cx *core.Scope) string { return For(cx).SavedPromptScopeBuiltin() }
+
+// SavedPromptScopeBuiltin is the package's SavedPromptScopeBuiltin in the language of msgs.
+func (msgs Messages) SavedPromptScopeBuiltin() string { return msgs.text(textSavedPromptScopeBuiltin) }
+
+// SavedPromptScopeDaemon says "This host"
+// in the language the app shows under cx.
+func SavedPromptScopeDaemon(cx *core.Scope) string { return For(cx).SavedPromptScopeDaemon() }
+
+// SavedPromptScopeDaemon is the package's SavedPromptScopeDaemon in the language of msgs.
+func (msgs Messages) SavedPromptScopeDaemon() string { return msgs.text(textSavedPromptScopeDaemon) }
+
+// SavedPromptScopeRepo says "Repository"
+// in the language the app shows under cx.
+func SavedPromptScopeRepo(cx *core.Scope) string { return For(cx).SavedPromptScopeRepo() }
+
+// SavedPromptScopeRepo is the package's SavedPromptScopeRepo in the language of msgs.
+func (msgs Messages) SavedPromptScopeRepo() string { return msgs.text(textSavedPromptScopeRepo) }
+
+// SavedPromptEdited says "Edited"
+// in the language the app shows under cx.
+func SavedPromptEdited(cx *core.Scope) string { return For(cx).SavedPromptEdited() }
+
+// SavedPromptEdited is the package's SavedPromptEdited in the language of msgs.
+func (msgs Messages) SavedPromptEdited() string { return msgs.text(textSavedPromptEdited) }
+
+// SavedPromptRepoSource says "Change it in {source} in the repository"
+// in the language the app shows under cx.
+func SavedPromptRepoSource(cx *core.Scope, source string) string {
+	return For(cx).SavedPromptRepoSource(source)
+}
+
+// SavedPromptRepoSource is the package's SavedPromptRepoSource in the language of msgs.
+func (msgs Messages) SavedPromptRepoSource(source string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptRepoSource(source))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SavedPromptRepoSource; f != nil {
+			return f(source)
+		}
+		switch lang {
+		case "", "en":
+			return "Change it in " + msgs.arg(source) + " in the repository"
+		case "ja":
+			return "リポジトリの " + source + " で変更します"
+		case "zh-Hans":
+			return "在仓库的 " + source + " 中修改"
+		}
+	}
+}
+
+// SavedPromptRepoError says "Some repository prompts were skipped: {error}"
+// in the language the app shows under cx.
+func SavedPromptRepoError(cx *core.Scope, error_ string) string {
+	return For(cx).SavedPromptRepoError(error_)
+}
+
+// SavedPromptRepoError is the package's SavedPromptRepoError in the language of msgs.
+func (msgs Messages) SavedPromptRepoError(error_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptRepoError(error_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SavedPromptRepoError; f != nil {
+			return f(error_)
+		}
+		switch lang {
+		case "", "en":
+			return "Some repository prompts were skipped: " + msgs.arg(error_)
+		case "ja":
+			return "一部のリポジトリプロンプトをスキップしました: " + error_
+		case "zh-Hans":
+			return "已跳过部分仓库提示词：" + error_
+		}
+	}
+}
+
+// SavedPromptEditorEdit says "Edit {name}"
+// in the language the app shows under cx.
+func SavedPromptEditorEdit(cx *core.Scope, name string) string {
+	return For(cx).SavedPromptEditorEdit(name)
+}
+
+// SavedPromptEditorEdit is the package's SavedPromptEditorEdit in the language of msgs.
+func (msgs Messages) SavedPromptEditorEdit(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptEditorEdit(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SavedPromptEditorEdit; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Edit " + msgs.arg(name)
+		case "ja":
+			return name + " を編集"
+		case "zh-Hans":
+			return "编辑 " + name
+		}
+	}
+}
+
+// SavedPromptName says "Name"
+// in the language the app shows under cx.
+func SavedPromptName(cx *core.Scope) string { return For(cx).SavedPromptName() }
+
+// SavedPromptName is the package's SavedPromptName in the language of msgs.
+func (msgs Messages) SavedPromptName() string { return msgs.text(textSavedPromptName) }
+
+// SavedPromptNameHint says "Lowercase letters, digits and dashes"
+// in the language the app shows under cx.
+func SavedPromptNameHint(cx *core.Scope) string { return For(cx).SavedPromptNameHint() }
+
+// SavedPromptNameHint is the package's SavedPromptNameHint in the language of msgs.
+func (msgs Messages) SavedPromptNameHint() string { return msgs.text(textSavedPromptNameHint) }
+
+// SavedPromptTitle says "Title"
+// in the language the app shows under cx.
+func SavedPromptTitle(cx *core.Scope) string { return For(cx).SavedPromptTitle() }
+
+// SavedPromptTitle is the package's SavedPromptTitle in the language of msgs.
+func (msgs Messages) SavedPromptTitle() string { return msgs.text(textSavedPromptTitle) }
+
+// SavedPromptDescription says "Description"
+// in the language the app shows under cx.
+func SavedPromptDescription(cx *core.Scope) string { return For(cx).SavedPromptDescription() }
+
+// SavedPromptDescription is the package's SavedPromptDescription in the language of msgs.
+func (msgs Messages) SavedPromptDescription() string { return msgs.text(textSavedPromptDescription) }
+
+// SavedPromptBody says "Template"
+// in the language the app shows under cx.
+func SavedPromptBody(cx *core.Scope) string { return For(cx).SavedPromptBody() }
+
+// SavedPromptBody is the package's SavedPromptBody in the language of msgs.
+func (msgs Messages) SavedPromptBody() string { return msgs.text(textSavedPromptBody) }
+
+// SavedPromptVariables says "Variables"
+// in the language the app shows under cx.
+func SavedPromptVariables(cx *core.Scope) string { return For(cx).SavedPromptVariables() }
+
+// SavedPromptVariables is the package's SavedPromptVariables in the language of msgs.
+func (msgs Messages) SavedPromptVariables() string { return msgs.text(textSavedPromptVariables) }
+
+// SavedPromptFields says "Fields"
+// in the language the app shows under cx.
+func SavedPromptFields(cx *core.Scope) string { return For(cx).SavedPromptFields() }
+
+// SavedPromptFields is the package's SavedPromptFields in the language of msgs.
+func (msgs Messages) SavedPromptFields() string { return msgs.text(textSavedPromptFields) }
+
+// SavedPromptAddField says "Add field"
+// in the language the app shows under cx.
+func SavedPromptAddField(cx *core.Scope) string { return For(cx).SavedPromptAddField() }
+
+// SavedPromptAddField is the package's SavedPromptAddField in the language of msgs.
+func (msgs Messages) SavedPromptAddField() string { return msgs.text(textSavedPromptAddField) }
+
+// SavedPromptRemoveField says "Remove field"
+// in the language the app shows under cx.
+func SavedPromptRemoveField(cx *core.Scope) string { return For(cx).SavedPromptRemoveField() }
+
+// SavedPromptRemoveField is the package's SavedPromptRemoveField in the language of msgs.
+func (msgs Messages) SavedPromptRemoveField() string { return msgs.text(textSavedPromptRemoveField) }
+
+// SavedPromptFieldLabel says "Label"
+// in the language the app shows under cx.
+func SavedPromptFieldLabel(cx *core.Scope) string { return For(cx).SavedPromptFieldLabel() }
+
+// SavedPromptFieldLabel is the package's SavedPromptFieldLabel in the language of msgs.
+func (msgs Messages) SavedPromptFieldLabel() string { return msgs.text(textSavedPromptFieldLabel) }
+
+// SavedPromptFieldType says "Type"
+// in the language the app shows under cx.
+func SavedPromptFieldType(cx *core.Scope) string { return For(cx).SavedPromptFieldType() }
+
+// SavedPromptFieldType is the package's SavedPromptFieldType in the language of msgs.
+func (msgs Messages) SavedPromptFieldType() string { return msgs.text(textSavedPromptFieldType) }
+
+// SavedPromptFieldOptions says "Choices, comma-separated"
+// in the language the app shows under cx.
+func SavedPromptFieldOptions(cx *core.Scope) string { return For(cx).SavedPromptFieldOptions() }
+
+// SavedPromptFieldOptions is the package's SavedPromptFieldOptions in the language of msgs.
+func (msgs Messages) SavedPromptFieldOptions() string { return msgs.text(textSavedPromptFieldOptions) }
+
+// SavedPromptFieldDefault says "Default"
+// in the language the app shows under cx.
+func SavedPromptFieldDefault(cx *core.Scope) string { return For(cx).SavedPromptFieldDefault() }
+
+// SavedPromptFieldDefault is the package's SavedPromptFieldDefault in the language of msgs.
+func (msgs Messages) SavedPromptFieldDefault() string { return msgs.text(textSavedPromptFieldDefault) }
+
+// SavedPromptFieldRequired says "Required"
+// in the language the app shows under cx.
+func SavedPromptFieldRequired(cx *core.Scope) string { return For(cx).SavedPromptFieldRequired() }
+
+// SavedPromptFieldRequired is the package's SavedPromptFieldRequired in the language of msgs.
+func (msgs Messages) SavedPromptFieldRequired() string {
+	return msgs.text(textSavedPromptFieldRequired)
+}
+
+// SavedPromptTypeText says "Text"
+// in the language the app shows under cx.
+func SavedPromptTypeText(cx *core.Scope) string { return For(cx).SavedPromptTypeText() }
+
+// SavedPromptTypeText is the package's SavedPromptTypeText in the language of msgs.
+func (msgs Messages) SavedPromptTypeText() string { return msgs.text(textSavedPromptTypeText) }
+
+// SavedPromptTypeMultiline says "Long text"
+// in the language the app shows under cx.
+func SavedPromptTypeMultiline(cx *core.Scope) string { return For(cx).SavedPromptTypeMultiline() }
+
+// SavedPromptTypeMultiline is the package's SavedPromptTypeMultiline in the language of msgs.
+func (msgs Messages) SavedPromptTypeMultiline() string {
+	return msgs.text(textSavedPromptTypeMultiline)
+}
+
+// SavedPromptTypeSelect says "Choice"
+// in the language the app shows under cx.
+func SavedPromptTypeSelect(cx *core.Scope) string { return For(cx).SavedPromptTypeSelect() }
+
+// SavedPromptTypeSelect is the package's SavedPromptTypeSelect in the language of msgs.
+func (msgs Messages) SavedPromptTypeSelect() string { return msgs.text(textSavedPromptTypeSelect) }
+
+// SavedPromptTypeBool says "Yes or no"
+// in the language the app shows under cx.
+func SavedPromptTypeBool(cx *core.Scope) string { return For(cx).SavedPromptTypeBool() }
+
+// SavedPromptTypeBool is the package's SavedPromptTypeBool in the language of msgs.
+func (msgs Messages) SavedPromptTypeBool() string { return msgs.text(textSavedPromptTypeBool) }
+
+// SavedPromptTypeNumber says "Number"
+// in the language the app shows under cx.
+func SavedPromptTypeNumber(cx *core.Scope) string { return For(cx).SavedPromptTypeNumber() }
+
+// SavedPromptTypeNumber is the package's SavedPromptTypeNumber in the language of msgs.
+func (msgs Messages) SavedPromptTypeNumber() string { return msgs.text(textSavedPromptTypeNumber) }
+
+// SavedPromptRunSettings says "New agent settings"
+// in the language the app shows under cx.
+func SavedPromptRunSettings(cx *core.Scope) string { return For(cx).SavedPromptRunSettings() }
+
+// SavedPromptRunSettings is the package's SavedPromptRunSettings in the language of msgs.
+func (msgs Messages) SavedPromptRunSettings() string { return msgs.text(textSavedPromptRunSettings) }
+
+// SavedPromptRunSettingsDetail says "Used when the prompt starts an agent; empty ones keep the composer's choice"
+// in the language the app shows under cx.
+func SavedPromptRunSettingsDetail(cx *core.Scope) string {
+	return For(cx).SavedPromptRunSettingsDetail()
+}
+
+// SavedPromptRunSettingsDetail is the package's SavedPromptRunSettingsDetail in the language of msgs.
+func (msgs Messages) SavedPromptRunSettingsDetail() string {
+	return msgs.text(textSavedPromptRunSettingsDetail)
+}
+
+// SavedPromptProviderAny says "Composer's choice"
+// in the language the app shows under cx.
+func SavedPromptProviderAny(cx *core.Scope) string { return For(cx).SavedPromptProviderAny() }
+
+// SavedPromptProviderAny is the package's SavedPromptProviderAny in the language of msgs.
+func (msgs Messages) SavedPromptProviderAny() string { return msgs.text(textSavedPromptProviderAny) }
+
+// SavedPromptSaved says "Saved {name}"
+// in the language the app shows under cx.
+func SavedPromptSaved(cx *core.Scope, name string) string { return For(cx).SavedPromptSaved(name) }
+
+// SavedPromptSaved is the package's SavedPromptSaved in the language of msgs.
+func (msgs Messages) SavedPromptSaved(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptSaved(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SavedPromptSaved; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Saved " + msgs.arg(name)
+		case "ja":
+			return name + " を保存しました"
+		case "zh-Hans":
+			return "已保存 " + name
+		}
+	}
+}
+
+// SavedPromptInsert says "Insert"
+// in the language the app shows under cx.
+func SavedPromptInsert(cx *core.Scope) string { return For(cx).SavedPromptInsert() }
+
+// SavedPromptInsert is the package's SavedPromptInsert in the language of msgs.
+func (msgs Messages) SavedPromptInsert() string { return msgs.text(textSavedPromptInsert) }
+
+// SavedPromptRun says "Run"
+// in the language the app shows under cx.
+func SavedPromptRun(cx *core.Scope) string { return For(cx).SavedPromptRun() }
+
+// SavedPromptRun is the package's SavedPromptRun in the language of msgs.
+func (msgs Messages) SavedPromptRun() string { return msgs.text(textSavedPromptRun) }
+
+// SavedPromptMissing says "Fill in {fields}"
+// in the language the app shows under cx.
+func SavedPromptMissing(cx *core.Scope, fields string) string {
+	return For(cx).SavedPromptMissing(fields)
+}
+
+// SavedPromptMissing is the package's SavedPromptMissing in the language of msgs.
+func (msgs Messages) SavedPromptMissing(fields string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptMissing(fields))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SavedPromptMissing; f != nil {
+			return f(fields)
+		}
+		switch lang {
+		case "", "en":
+			return "Fill in " + msgs.arg(fields)
+		case "ja":
+			return fields + " を入力してください"
+		case "zh-Hans":
+			return "请填写 " + fields
+		}
+	}
+}
+
+// SavedPromptNeedsWorkspace says "Open a workspace to run a prompt"
+// in the language the app shows under cx.
+func SavedPromptNeedsWorkspace(cx *core.Scope) string { return For(cx).SavedPromptNeedsWorkspace() }
+
+// SavedPromptNeedsWorkspace is the package's SavedPromptNeedsWorkspace in the language of msgs.
+func (msgs Messages) SavedPromptNeedsWorkspace() string {
+	return msgs.text(textSavedPromptNeedsWorkspace)
+}
+
+// SavedPromptSaveAs says "Save as prompt…"
+// in the language the app shows under cx.
+func SavedPromptSaveAs(cx *core.Scope) string { return For(cx).SavedPromptSaveAs() }
+
+// SavedPromptSaveAs is the package's SavedPromptSaveAs in the language of msgs.
+func (msgs Messages) SavedPromptSaveAs() string { return msgs.text(textSavedPromptSaveAs) }
+
+// SavedPromptDeleteTitle says "Delete {name}?"
+// in the language the app shows under cx.
+func SavedPromptDeleteTitle(cx *core.Scope, name string) string {
+	return For(cx).SavedPromptDeleteTitle(name)
+}
+
+// SavedPromptDeleteTitle is the package's SavedPromptDeleteTitle in the language of msgs.
+func (msgs Messages) SavedPromptDeleteTitle(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptDeleteTitle(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SavedPromptDeleteTitle; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Delete " + msgs.arg(name) + "?"
+		case "ja":
+			return name + " を削除しますか？"
+		case "zh-Hans":
+			return "删除 " + name + "？"
+		}
+	}
+}
+
+// SavedPromptDeleteDescription says "The prompt is removed from this host for every client."
+// in the language the app shows under cx.
+func SavedPromptDeleteDescription(cx *core.Scope) string {
+	return For(cx).SavedPromptDeleteDescription()
+}
+
+// SavedPromptDeleteDescription is the package's SavedPromptDeleteDescription in the language of msgs.
+func (msgs Messages) SavedPromptDeleteDescription() string {
+	return msgs.text(textSavedPromptDeleteDescription)
+}
+
+// SavedPromptResetTitle says "Reset {name} to the default?"
+// in the language the app shows under cx.
+func SavedPromptResetTitle(cx *core.Scope, name string) string {
+	return For(cx).SavedPromptResetTitle(name)
+}
+
+// SavedPromptResetTitle is the package's SavedPromptResetTitle in the language of msgs.
+func (msgs Messages) SavedPromptResetTitle(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptResetTitle(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SavedPromptResetTitle; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Reset " + msgs.arg(name) + " to the default?"
+		case "ja":
+			return name + " を既定に戻しますか？"
+		case "zh-Hans":
+			return "将 " + name + " 恢复为默认？"
+		}
+	}
+}
+
+// SavedPromptResetDescription says "Your edits to this built-in prompt are discarded."
+// in the language the app shows under cx.
+func SavedPromptResetDescription(cx *core.Scope) string { return For(cx).SavedPromptResetDescription() }
+
+// SavedPromptResetDescription is the package's SavedPromptResetDescription in the language of msgs.
+func (msgs Messages) SavedPromptResetDescription() string {
+	return msgs.text(textSavedPromptResetDescription)
 }
 
 // PromptLinkHiddenStripped says "{count, plural, one {Removed # hidden character from the linked prompt} other {Removed # hidden characters from the linked prompt}}"
