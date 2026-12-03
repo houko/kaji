@@ -246,7 +246,7 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 				Label:       a.Title,
 				Description: a.Provider + " · " + string(a.Status),
 				Group:       locales.PaneChat(cx),
-				Icon:        theme.ProviderIconSVG(a.Provider, app.ProviderExtends(a.Provider)),
+				Icon:        theme.ProviderIconSVG(a.Provider, app.ProviderExtends(a.Provider), cx.Dark()),
 			})
 		}
 		return out

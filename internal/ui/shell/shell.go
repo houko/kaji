@@ -7,7 +7,6 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
-	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater"
@@ -389,7 +388,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 
 // TrayIcon returns a clean SVG icon for the desktop menu bar / system tray.
 func TrayIcon() *core.SVG {
-	return lucide.Terminal()
+	return theme.KajiMarkMonoSVG()
 }
 
 // openProjectDir returns the directory to open for a delivered path: the path itself when it is a directory, else its parent; empty when it no longer exists.

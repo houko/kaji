@@ -806,19 +806,7 @@ func welcomeHero(cx *core.Scope, app *state.AppState, isCompact func() bool) cor
 					Gap:            14,
 				},
 				Children: []core.Node{
-					core.View{
-						Style: core.Style{
-							Width:          core.Pt(52),
-							Height:         core.Pt(52),
-							CornerRadius:   14,
-							AlignItems:     core.AlignCenter,
-							JustifyContent: core.JustifyCenter,
-							Background:     theme.IdentityFill("indigo"),
-						},
-						Children: []core.Node{
-							core.Text{Content: "K", Style: core.Style{FontSize: 26, FontWeight: core.FontWeightSemibold, Color: core.RGB(0xffffff)}},
-						},
-					},
+					theme.KajiMark{Size: 52, TestID: "welcome-brand-mark"},
 					ui.Textf(func() string { return locales.WelcomeTitle(cx) }, 22, ui.Medium, colors.Text),
 					core.View{
 						Style: core.Style{MaxWidth: core.Pt(460)},

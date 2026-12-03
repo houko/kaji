@@ -232,7 +232,7 @@ func reviewNotesControls(cx *core.Scope, app *state.AppState, openPRNumber func(
 											}
 											return item().Provider
 										},
-										Icon:     theme.ProviderIcon(item().Provider, app.ProviderExtends(item().Provider)),
+										Icon:     theme.ProviderIcon(cx, item().Provider, app.ProviderExtends(item().Provider)),
 										Checked:  func() bool { return app.SelectedAgentID.Get() == id },
 										OnSelect: func() { app.ReviewNotes.SendTo(id) },
 									}

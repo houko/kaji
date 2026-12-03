@@ -2,6 +2,15 @@ name: Kaji
 id: dev.yldm.kaji
 version: 0.1.0
 
+# Sources are assets/kaji-icon-*.svg; dev builds pick up assets/AppIcon-dev.icns and assets/Icon-dev.png (amber helm) on their own.
+icon:
+  apple: assets/AppIcon.icns
+  png: assets/Icon.png
+  android:
+    foreground: assets/IconForeground.png
+    background: "#E9EEF5"
+    monochrome: assets/IconMonochrome.png
+
 dev:
   target: native
 
