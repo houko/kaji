@@ -49,25 +49,27 @@ var providerMarks = map[string]struct {
 // demoProvider is the built-in demo agent, drawn with Kaji's own mark.
 const demoProvider = "demo"
 
-// kajiMarkSVG is Kaji's app mark (the indigo K tile of the welcome screen) as an icon.
-const kajiMarkSVG = `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><rect width="24" height="24" rx="6.5" fill="#6a70b8"/><path d="M8.6 6.6v10.8M15.8 6.6l-7.2 6.2M11.2 10.6l4.8 6.8" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>`
-
-var kajiMark = sync.OnceValue(func() *core.SVG { return core.MustParseSVG([]byte(kajiMarkSVG)) })
-
-// ProviderIconSVG returns the brand mark for a provider: its own AI Logo mark, else the mark of a same-named AI Logo entry, else the mark of the provider it extends, else a neutral bot icon. Unknown ids never leave a gap.
-func ProviderIconSVG(provider, extends string) *core.SVG {
-	if svg := providerMark(provider); svg != nil {
-		return svg
-	}
-	if svg := providerMark(extends); svg != nil {
-		return svg
+// ProviderIconSVG returns the brand mark for a provider: its own AI Logo mark, else the mark of a same-named AI Logo entry, else the mark of the provider it extends, else a neutral bot icon. Unknown ids never leave a gap. Dark picks the colors of Kaji's own mark, which the demo agent wears, for a dark surface.
+func ProviderIconSVG(provider, extends string, dark bool) *core.SVG {
+	for _, id := range []string{provider, extends} {
+		if isDemo(id) {
+			return KajiMarkSVG(dark)
+		}
+		if svg := providerMark(id); svg != nil {
+			return svg
+		}
 	}
 	return lucide.Bot()
 }
 
-// ProviderIcon is ProviderIconSVG as the accessor that icon props such as ui.Option.Icon and ui.MenuItem.Icon take.
-func ProviderIcon(provider, extends string) func() *core.SVG {
-	return func() *core.SVG { return ProviderIconSVG(provider, extends) }
+// ProviderIcon is ProviderIconSVG as the accessor that icon props such as ui.Option.Icon and ui.MenuItem.Icon take, following cx's light or dark appearance.
+func ProviderIcon(cx *core.Scope, provider, extends string) func() *core.SVG {
+	return func() *core.SVG { return ProviderIconSVG(provider, extends, cx.Dark()) }
+}
+
+// isDemo reports whether a provider id is the built-in demo agent.
+func isDemo(provider string) bool {
+	return strings.ToLower(strings.TrimSpace(provider)) == demoProvider
 }
 
 // ProviderMark draws a provider's brand mark at Size points. Mono marks take Tint, the theme's text color when nil; colored marks keep their own colors.
@@ -86,7 +88,7 @@ func (m ProviderMark) Render(cx *core.Scope) core.Node {
 	}
 	return core.Icon{
 		TestID:    m.TestID,
-		SVG:       ProviderIconSVG(m.Provider, m.Extends),
+		SVGFunc:   func() *core.SVG { return ProviderIconSVG(m.Provider, m.Extends, cx.Dark()) },
 		Style:     core.Style{Width: core.Pt(m.Size), Height: core.Pt(m.Size), FlexShrink: core.Shrink(0)},
 		StyleFunc: func() core.Style { return core.Style{Color: tint()} },
 	}
@@ -109,9 +111,6 @@ func providerMark(provider string) *core.SVG {
 }
 
 func resolveMark(id string) *core.SVG {
-	if id == demoProvider {
-		return kajiMark()
-	}
 	if m, ok := providerMarks[id]; ok {
 		if svg, err := ailogo.Parse(m.id, m.variant); err == nil {
 			return svg

@@ -19,6 +19,19 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
+// rpcEnvelope is any JSON-RPC 2.0 frame, as the fake ACP and Codex servers in these tests read them.
+type rpcEnvelope struct {
+	JSONRPC string          `json:"jsonrpc,omitempty"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method,omitempty"`
+	Params  json.RawMessage `json:"params,omitempty"`
+	Result  json.RawMessage `json:"result,omitempty"`
+	Error   *struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+	} `json:"error,omitempty"`
+}
+
 type recordingSink struct {
 	mu        sync.Mutex
 	reasoning string
@@ -100,6 +113,8 @@ func TestHelperProcess(t *testing.T) {
 		runFakeCodexCLI()
 	case "acp-rich":
 		runFakeRichACPServer()
+	case "acp-large":
+		runFakeLargeACPServer()
 	case "codex-catalog":
 		runFakeCodexCatalogServer()
 	case "codex-app-server":
@@ -305,7 +320,19 @@ func runFakePiRPCServer() {
 		case "get_session_stats":
 			_ = enc.Encode(map[string]any{
 				"id": id, "type": "response", "command": "get_session_stats", "success": true,
-				"data": map[string]any{"tokens": map[string]any{"input": 120, "output": 45}, "cost": 0.0021},
+				"data": map[string]any{"tokens": map[string]any{"input": 120, "output": 45}, "cost": 0.0021, "contextUsage": map[string]any{"contextWindow": 200000, "tokens": 31000}},
+			})
+		case "compact":
+			// The context held before echoes whether the instructions arrived, so the test can see them.
+			before := 1
+			if req["customInstructions"] == "keep the API decisions" {
+				before = 182000
+			}
+			_ = enc.Encode(map[string]any{"type": "compaction_start", "reason": "manual"})
+			_ = enc.Encode(map[string]any{"type": "compaction_end", "reason": "manual"})
+			_ = enc.Encode(map[string]any{
+				"id": id, "type": "response", "command": "compact", "success": true,
+				"data": map[string]any{"summary": "summary", "firstKeptEntryId": "e-9", "tokensBefore": before},
 			})
 		}
 	}
@@ -380,7 +407,7 @@ func runFakeCodexAppServer() {
 	var questionAnswer string
 	var steeredText string
 	for sc.Scan() {
-		var msg codexRPCMessage
+		var msg rpcEnvelope
 		if json.Unmarshal(sc.Bytes(), &msg) != nil {
 			continue
 		}

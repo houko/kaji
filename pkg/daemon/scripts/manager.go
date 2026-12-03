@@ -62,6 +62,20 @@ type Manager struct {
 	closeOnce   sync.Once
 	done        chan struct{}
 	probe       func(ctx context.Context, cfg protocol.ScriptConfig, port int) bool
+	// redact masks a workspace's secrets in script output before it leaves the manager; nil passes output through.
+	redact func(workspaceID, text string) string
+}
+
+// SetOutputRedactor installs the masking applied to every script's output tail. Call it before any script starts.
+func (m *Manager) SetOutputRedactor(redact func(workspaceID, text string) string) { m.redact = redact }
+
+// outputTail is the end of a script's output as clients see it, secrets masked. The caller holds rs.mu.
+func (m *Manager) outputTail(rs *runningScript) string {
+	out := rs.output.String()
+	if m.redact != nil {
+		out = m.redact(rs.status.WorkspaceID, out)
+	}
+	return tailString(out, 4000)
 }
 
 func NewManager(onUpdate func(protocol.ScriptStatus)) *Manager {
@@ -192,7 +206,7 @@ func (m *Manager) ListStatuses(workspaceID, cwd string) []protocol.ScriptStatus 
 		if rs, ok := m.running[key]; ok {
 			rs.mu.Lock()
 			st := rs.status
-			st.OutputTail = tailString(rs.output.String(), 4000)
+			st.OutputTail = m.outputTail(rs)
 			rs.mu.Unlock()
 			out = append(out, st)
 			continue
@@ -293,7 +307,7 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 	if IsService(*target) && port > 0 {
 		rs.status.Health = protocol.ScriptHealthPending
 	}
-	writer := &scriptLogWriter{rs: rs, onUpdate: m.onUpdate}
+	writer := &scriptLogWriter{m: m, rs: rs, onUpdate: m.onUpdate}
 	cmd.Stdout = writer
 	cmd.Stderr = writer
 
@@ -329,7 +343,7 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 		rs.status.Healthy = false
 		rs.status.Health = ""
 		rs.status.ExitCode = &code
-		rs.status.OutputTail = tailString(rs.output.String(), 4000)
+		rs.status.OutputTail = m.outputTail(rs)
 		st := rs.status
 		rs.mu.Unlock()
 		if m.onUpdate != nil {
@@ -723,6 +737,7 @@ func probeService(ctx context.Context, cfg protocol.ScriptConfig, port int) bool
 }
 
 type scriptLogWriter struct {
+	m        *Manager
 	rs       *runningScript
 	onUpdate func(protocol.ScriptStatus)
 }
@@ -733,7 +748,7 @@ func (w *scriptLogWriter) Write(p []byte) (int, error) {
 	if w.rs.output.Len() > 32*1024 {
 		w.rs.output.Next(w.rs.output.Len() - 32*1024)
 	}
-	w.rs.status.OutputTail = tailString(w.rs.output.String(), 4000)
+	w.rs.status.OutputTail = w.m.outputTail(w.rs)
 	st := w.rs.status
 	w.rs.mu.Unlock()
 	if w.onUpdate != nil {

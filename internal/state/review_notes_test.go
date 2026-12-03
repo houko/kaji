@@ -28,8 +28,9 @@ func TestAnchorReviewNotesFollowsShownDiff(t *testing.T) {
 		{ID: "old", File: "app.go", StartLine: 0, EndLine: 0, Side: protocol.ReviewNoteSideOld, AnchorText: "func legacy() {"},
 		{ID: "gone", File: "app.go", StartLine: 1, EndLine: 1, AnchorText: "missing"},
 		{ID: "other", File: "other.go", StartLine: 5, EndLine: 5, AnchorText: "x"},
+		{ID: "deferred", File: "api.pb.go", StartLine: 7, EndLine: 7, AnchorText: "y"},
 	}
-	files := []protocol.CheckoutDiffFile{{Path: "app.go", OldContent: "package app\nfunc legacy() {\n", NewContent: "package app\n\nfunc run() {\n"}}
+	files := []protocol.CheckoutDiffFile{{Path: "app.go", OldContent: "package app\nfunc legacy() {\n", NewContent: "package app\n\nfunc run() {\n"}, {Path: "api.pb.go", Generated: true, Deferred: true, Additions: 400}}
 	got := AnchorReviewNotes(notes, files)
 	if got[0].StartLine != 2 || got[0].Outdated {
 		t.Fatalf("new side: %+v", got[0])
@@ -42,6 +43,9 @@ func TestAnchorReviewNotesFollowsShownDiff(t *testing.T) {
 	}
 	if got[3].StartLine != 5 || got[3].Outdated {
 		t.Fatalf("file not in the diff: %+v", got[3])
+	}
+	if got[4].StartLine != 7 || got[4].Outdated {
+		t.Fatalf("generated file without contents: %+v", got[4])
 	}
 	if notes[0].StartLine != 0 || notes[2].Outdated {
 		t.Fatal("input notes changed")

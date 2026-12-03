@@ -1,0 +1,100 @@
+//go:build !js
+
+package server
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yldm/kaji/pkg/client"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+func TestTitleProvenanceAndRegenerate(t *testing.T) {
+	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	d.providers.Register(metadataFakeProvider{})
+	// Manual mode keeps the test from reaching any real CLI installed on the host.
+	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
+		c.MetadataGeneration.Providers = []protocol.MetadataGenerationProvider{{Provider: "fakemeta"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+
+	dir := t.TempDir()
+	resp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+		Cwd:           dir,
+		InitialPrompt: "Please add a greeting helper to the demo app",
+		InitialAgent:  &protocol.AgentConfig{Provider: "fakemeta"},
+	})
+	if err != nil || resp.Agent == nil {
+		t.Fatalf("create workspace: %v", err)
+	}
+	if resp.Workspace.TitleSource != protocol.TitleSourceAuto || resp.Agent.TitleSource != protocol.TitleSourceAuto {
+		t.Fatalf("new titles are not Kaji's: workspace %q, agent %q", resp.Workspace.TitleSource, resp.Agent.TitleSource)
+	}
+	wsID, agentID := resp.Workspace.ID, resp.Agent.ID
+	waitUntil := func(what string, cond func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(20 * time.Second)
+		for !cond() {
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for %s", what)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	// The first turn titles the agent; trailing punctuation is dropped.
+	waitUntil("the generated agent title", func() bool {
+		ag, _ := d.agents.Get(agentID)
+		return ag.Title == "Greeting helper for the demo app" && ag.TitleSource == protocol.TitleSourceAuto
+	})
+	waitUntil("the generated workspace title", func() bool {
+		ws, _, _ := d.store.GetWorkspace(wsID)
+		return ws.Title == "Add greeting helper"
+	})
+
+	// A rename is the user's; regenerate refuses it until forced, and never touches the branch.
+	ws, err := cl.RenameWorkspace(ctx, wsID, "My greeting work")
+	if err != nil || ws.TitleSource != protocol.TitleSourceUser {
+		t.Fatalf("rename = %+v, %v", ws, err)
+	}
+	if _, err := cl.RegenerateWorkspaceTitle(ctx, wsID, false); err == nil || !strings.Contains(err.Error(), "set by the user") {
+		t.Fatalf("regenerate a user title without force = %v", err)
+	}
+	ws, err = cl.RegenerateWorkspaceTitle(ctx, wsID, true)
+	if err != nil || ws.Title != "Add greeting helper" || ws.TitleSource != protocol.TitleSourceAuto || ws.Branch != resp.Workspace.Branch {
+		t.Fatalf("forced regenerate = %+v, %v", ws, err)
+	}
+
+	// Clearing the title goes back to the directory name, which Kaji owns.
+	ws, err = cl.RenameWorkspace(ctx, wsID, "  ")
+	if err != nil || ws.Title != protocol.WorkspacePlaceholderTitle(ws.Branch, dir) || ws.TitleSource != protocol.TitleSourceAuto {
+		t.Fatalf("cleared title = %+v, %v", ws, err)
+	}
+
+	// Agents follow the same rules through update_agent and the regenerate RPC.
+	ag, err := cl.UpdateAgent(ctx, protocol.UpdateAgentRequest{AgentID: agentID, Title: "Greeter"})
+	if err != nil || ag.TitleSource != protocol.TitleSourceUser {
+		t.Fatalf("rename agent = %+v, %v", ag, err)
+	}
+	if _, err := cl.RegenerateAgentTitle(ctx, agentID, false); err == nil || !strings.Contains(err.Error(), "set by the user") {
+		t.Fatalf("regenerate a user agent title without force = %v", err)
+	}
+	ag, err = cl.RegenerateAgentTitle(ctx, agentID, true)
+	if err != nil || ag.Title != "Greeting helper for the demo app" || ag.TitleSource != protocol.TitleSourceAuto {
+		t.Fatalf("forced agent regenerate = %+v, %v", ag, err)
+	}
+}

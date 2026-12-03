@@ -3,7 +3,6 @@
 package providers
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,10 +12,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
+	"github.com/yldm/kaji/pkg/daemon/stdiorpc"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -234,104 +232,21 @@ func codexVersionAtLeast(userAgent string, min [3]int) bool {
 	return true
 }
 
-// codexRPCClient is a minimal JSON-RPC 2.0 client over a Codex app-server's stdio, for one-shot requests outside a turn. Notifications are ignored and server requests are refused, since a rewind starts no turn that could ask for approval.
+// codexRPCClient is a JSON-RPC 2.0 client over a Codex app-server's stdio, for one-shot requests outside a turn. Notifications are ignored and server requests are refused, since a rewind starts no turn that could ask for approval.
 type codexRPCClient struct {
-	writeMu sync.Mutex
-	w       io.Writer
-	nextID  atomic.Int64
-	mu      sync.Mutex
-	pending map[string]chan codexRPCMessage
-	closed  bool
+	conn *stdiorpc.Conn
 }
 
-func newCodexRPCClient(w io.Writer, r io.Reader) *codexRPCClient {
-	c := &codexRPCClient{w: w, pending: make(map[string]chan codexRPCMessage)}
-	go c.readLoop(r)
-	return c
-}
-
-func (c *codexRPCClient) readLoop(r io.Reader) {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	for sc.Scan() {
-		var msg codexRPCMessage
-		if json.Unmarshal(sc.Bytes(), &msg) != nil || len(msg.ID) == 0 {
-			continue
-		}
-		if msg.Method != "" {
-			_ = c.send(map[string]any{
-				"jsonrpc": "2.0",
-				"id":      msg.ID,
-				"error":   map[string]any{"code": -32601, "message": "kaji is not running a turn"},
-			})
-			continue
-		}
-		id := strings.Trim(string(msg.ID), `"`)
-		c.mu.Lock()
-		ch := c.pending[id]
-		delete(c.pending, id)
-		c.mu.Unlock()
-		if ch != nil {
-			ch <- msg
-		}
-	}
-	c.mu.Lock()
-	c.closed = true
-	for id, ch := range c.pending {
-		close(ch)
-		delete(c.pending, id)
-	}
-	c.mu.Unlock()
-}
-
-func (c *codexRPCClient) send(v any) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
-	_, err = c.w.Write(append(b, '\n'))
-	return err
+func newCodexRPCClient(w io.WriteCloser, r io.Reader) *codexRPCClient {
+	return &codexRPCClient{conn: stdiorpc.New(w, r, stdiorpc.Options{Name: "codex app-server", StringIDs: true, Handle: func(req *stdiorpc.Request) {
+		_ = req.Reply(nil, stdiorpc.MethodNotFound("kaji is not running a turn"))
+	}})}
 }
 
 func (c *codexRPCClient) notify(method string) error {
-	return c.send(map[string]any{"jsonrpc": "2.0", "method": method})
+	return c.conn.Notify(method, nil)
 }
 
 func (c *codexRPCClient) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
-	id := strconv.FormatInt(c.nextID.Add(1), 10)
-	ch := make(chan codexRPCMessage, 1)
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
-		return nil, io.EOF
-	}
-	c.pending[id] = ch
-	c.mu.Unlock()
-	payload := map[string]any{"jsonrpc": "2.0", "id": id, "method": method}
-	if params != nil {
-		payload["params"] = params
-	}
-	if err := c.send(payload); err != nil {
-		c.mu.Lock()
-		delete(c.pending, id)
-		c.mu.Unlock()
-		return nil, err
-	}
-	select {
-	case msg, ok := <-ch:
-		if !ok {
-			return nil, io.EOF
-		}
-		if msg.Error != nil {
-			return nil, fmt.Errorf("codex app-server %s: %s", method, msg.Error.Message)
-		}
-		return msg.Result, nil
-	case <-ctx.Done():
-		c.mu.Lock()
-		delete(c.pending, id)
-		c.mu.Unlock()
-		return nil, ctx.Err()
-	}
+	return c.conn.Call(ctx, method, params)
 }

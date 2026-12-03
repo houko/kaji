@@ -106,12 +106,12 @@ func normalizeMachine(wf *protocol.WorkflowSpec) error {
 			return fmt.Errorf("states.%s: sleep state needs duration or until", id)
 		}
 		if st.Duration != "" {
-			if _, err := parseDuration(st.Duration); err != nil {
+			if _, err := protocol.ParseDuration(st.Duration); err != nil {
 				return fmt.Errorf("states.%s.duration: %w", id, err)
 			}
 		}
 		if st.MaxRuntime != "" {
-			if _, err := parseDuration(st.MaxRuntime); err != nil {
+			if _, err := protocol.ParseDuration(st.MaxRuntime); err != nil {
 				return fmt.Errorf("states.%s.max_runtime: %w", id, err)
 			}
 		}
@@ -173,7 +173,7 @@ func normalizeMachine(wf *protocol.WorkflowSpec) error {
 		}
 	}
 	if wf.MaxRuntime != "" {
-		if _, err := parseDuration(wf.MaxRuntime); err != nil {
+		if _, err := protocol.ParseDuration(wf.MaxRuntime); err != nil {
 			return fmt.Errorf("max_runtime: %w", err)
 		}
 	}
@@ -346,23 +346,6 @@ func resolveInputs(wf protocol.WorkflowSpec, vars map[string]string) error {
 		}
 	}
 	return nil
-}
-
-// parseDuration accepts Go durations plus a day suffix ("2d").
-func parseDuration(s string) (time.Duration, error) {
-	s = strings.TrimSpace(s)
-	if d, ok := strings.CutSuffix(s, "d"); ok {
-		n, err := strconv.ParseFloat(d, 64)
-		if err != nil {
-			return 0, fmt.Errorf("invalid duration %q", s)
-		}
-		return time.Duration(n * float64(24*time.Hour)), nil
-	}
-	d, err := time.ParseDuration(s)
-	if err != nil {
-		return 0, fmt.Errorf("invalid duration %q", s)
-	}
-	return d, nil
 }
 
 func (e *Engine) machineContext(run *protocol.WorkflowRun) *evalContext {
@@ -577,7 +560,7 @@ func (e *Engine) driveMachine(ctx context.Context, wf protocol.WorkflowSpec, run
 
 	runCtx := ctx
 	if wf.MaxRuntime != "" {
-		if d, err := parseDuration(wf.MaxRuntime); err == nil && d > 0 {
+		if d, err := protocol.ParseDuration(wf.MaxRuntime); err == nil && d > 0 {
 			var cancel context.CancelFunc
 			runCtx, cancel = context.WithDeadline(ctx, run.StartedAt.Add(d))
 			defer cancel()
@@ -729,7 +712,7 @@ func stepContext(ctx context.Context, step protocol.WorkflowStep) (context.Conte
 		d = time.Duration(step.TimeoutS) * time.Second
 	}
 	if step.MaxRuntime != "" {
-		if md, err := parseDuration(step.MaxRuntime); err == nil && md > 0 {
+		if md, err := protocol.ParseDuration(step.MaxRuntime); err == nil && md > 0 {
 			d = md
 		}
 	}
@@ -796,7 +779,7 @@ func (e *Engine) execState(ctx context.Context, wf protocol.WorkflowSpec, run *p
 				}
 				wake = t
 			case step.Duration != "":
-				d, err := parseDuration(step.Duration)
+				d, err := protocol.ParseDuration(step.Duration)
 				if err != nil {
 					return protocol.WorkflowOutcomeError, err
 				}

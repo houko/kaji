@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/secretsview"
 	"github.com/yldm/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
@@ -340,6 +341,16 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 															},
 														},
 													},
+													secretsview.Section(cx, app, secretsview.Options{
+														TestID: "projects-secrets",
+														Scope:  protocol.SecretScopeProject,
+														ScopeID: func() string {
+															if p := selectedProj.Get(); p != nil {
+																return p.ID
+															}
+															return ""
+														},
+													}),
 												},
 											},
 										},

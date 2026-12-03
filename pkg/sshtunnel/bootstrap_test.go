@@ -139,10 +139,16 @@ func TestPlanInstallUpdatesAndProtectsLiveSessions(t *testing.T) {
 
 func TestInstallCommandQuotesArguments(t *testing.T) {
 	plan := InstallPlan{Source: SourceURL, URL: "https://dl.example.com/it's/kaji", Restart: true, Service: true}
-	got := installCommand(installArgs(plan, BootstrapOptions{Version: "0.1.0"}, 7000))
-	want := `bash -s -- '0.1.0' '7000' 'url' 'https://dl.example.com/it'\''s/kaji' '' '1' '1'`
+	got, err := installCommand(installArgs(plan, BootstrapOptions{Version: "0.1.0"}, 7000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `bash -s -- 0.1.0 7000 url "https://dl.example.com/it's/kaji" '' 1 1`
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	if _, err := installCommand([]string{"bad\x01arg"}); err == nil {
+		t.Fatal("a control character must not reach the remote shell")
 	}
 }
 

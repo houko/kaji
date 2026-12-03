@@ -27,7 +27,9 @@ type presenceTracker struct {
 	visibilityChangedAt time.Time
 	focusedAgentID      string
 	focusedTerminalID   string
-	lastImmediateAt     time.Time
+	// splitAgentID is the agent the split pane shows beside the focused one.
+	splitAgentID    string
+	lastImmediateAt time.Time
 	// kick asks the heartbeat loop for an immediate heartbeat. All heartbeats go out from that one loop so they reach the daemon in order and the latest presence wins.
 	kick chan struct{}
 }
@@ -69,6 +71,18 @@ func (p *presenceTracker) update(agentID, terminalID string, visible bool, now t
 	return changed
 }
 
+// setSplitAgent applies the agent the split pane shows and reports whether it changed, which counts as user activity as a focus change does.
+func (p *presenceTracker) setSplitAgent(agentID string, now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.splitAgentID == agentID {
+		return false
+	}
+	p.splitAgentID = agentID
+	p.lastActivityAt = now
+	return true
+}
+
 func (p *presenceTracker) heartbeat() protocol.ClientHeartbeat {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -76,6 +90,7 @@ func (p *presenceTracker) heartbeat() protocol.ClientHeartbeat {
 	return protocol.ClientHeartbeat{
 		DeviceType:             p.deviceType,
 		FocusedAgentID:         p.focusedAgentID,
+		SplitAgentID:           p.splitAgentID,
 		FocusedTerminalID:      p.focusedTerminalID,
 		LastActivityAt:         p.lastActivityAt.UTC(),
 		AppVisible:             p.appVisible,
@@ -153,10 +168,12 @@ func (s *AppState) initAttention(cx *core.Scope) {
 
 	// Report focus and visibility changes at once.
 	cx.Effect(func() {
-		agentID, terminalID := focusedAgent(), focusedTerminal()
+		agentID, terminalID, splitID := focusedAgent(), focusedTerminal(), s.presenceSplitAgent()
 		visible := cx.Env().Lifecycle() != core.LifecycleBackground
 		cx.Untrack(func() {
-			if s.presence.update(agentID, terminalID, visible, time.Now()) {
+			now := time.Now()
+			changed := s.presence.update(agentID, terminalID, visible, now)
+			if s.presence.setSplitAgent(splitID, now) || changed {
 				s.sendHeartbeat()
 			}
 		})

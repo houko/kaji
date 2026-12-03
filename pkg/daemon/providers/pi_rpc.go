@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yldm/kaji/pkg/daemon/stdiorpc"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -67,6 +68,7 @@ func (p *PiRPCProvider) Capabilities() protocol.AgentCapabilityFlags {
 		SupportsReasoningStream:    true,
 		SupportsToolInvocations:    true,
 		SupportsRewindConversation: true,
+		SupportsCompaction:         true,
 	}
 }
 
@@ -117,6 +119,11 @@ type piRPCResponse struct {
 }
 
 func (p *PiRPCProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
+	return p.run(ctx, req, sink, nil)
+}
+
+// run drives one RPC session: a prompt turn, or with a non-nil compact the session's compaction (see pi_compact.go).
+func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink, compact *CompactRequest) (TurnResult, error) {
 	bin, prefix, ok := req.Launch.resolve(p.conf.BinaryPath, p.spec.Command)
 	if !ok {
 		return TurnResult{}, fmt.Errorf("%s CLI (%s) not found on PATH", p.spec.Label, p.spec.Command)
@@ -203,7 +210,8 @@ func (p *PiRPCProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 			return piRPCResponse{}, err
 		}
 		callCtx := ctx
-		if rpcTimeout > 0 && cmdType != "prompt" {
+		// Pi answers prompt and compact only once the work is done, so the RPC timeout bounds neither.
+		if rpcTimeout > 0 && cmdType != "prompt" && cmdType != "compact" {
 			var cancel context.CancelFunc
 			callCtx, cancel = context.WithTimeout(ctx, rpcTimeout)
 			defer cancel()
@@ -240,10 +248,9 @@ func (p *PiRPCProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 			}
 		}()
 
-		scanner := bufio.NewScanner(stdout)
-		scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-		for scanner.Scan() {
-			line := strings.TrimSpace(scanner.Text())
+		lines := stdiorpc.NewLineReader(stdout)
+		for rawLine := range lines.Lines() {
+			line := strings.TrimSpace(string(rawLine))
 			if line == "" {
 				continue
 			}
@@ -369,9 +376,12 @@ func (p *PiRPCProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 			case "extension_ui_request":
 				go p.handleExtensionUIRequest(ctx, raw, req, sendJSON)
 			case "compaction_start":
-				sink.OnNotice("info", p.spec.Label+": compacting context…")
+				// A requested compaction shows as its own timeline row; only Pi's automatic ones are noted.
+				if compact == nil {
+					sink.OnNotice("info", p.spec.Label+": compacting context…")
+				}
 			case "compaction_end":
-				if errMsg, _ := raw["errorMessage"].(string); errMsg != "" {
+				if errMsg, _ := raw["errorMessage"].(string); errMsg != "" && compact == nil {
 					sink.OnNotice("warning", p.spec.Label+": compaction failed: "+errMsg)
 				}
 			case "agent_end":
@@ -388,6 +398,12 @@ func (p *PiRPCProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 				case turnDone <- errors.New(errStr):
 				default:
 				}
+			}
+		}
+		if err := lines.Err(); err != nil {
+			select {
+			case turnDone <- fmt.Errorf("reading %s output: %w", p.spec.Label, err):
+			default:
 			}
 		}
 	}()
@@ -433,28 +449,43 @@ func (p *PiRPCProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 		})
 	}
 
-	// 3. Build prompt message and optional base64 images.
-	promptText, images := buildPiPromptAndImages(req.Prompt, req.Attachments)
-	promptFields := map[string]any{"message": promptText}
-	if len(images) > 0 {
-		promptFields["images"] = images
-	}
-
-	if _, err := call("prompt", promptFields); err != nil {
-		_ = stdin.Close()
-		_ = cmd.Process.Kill()
-		<-readDone
-		_ = cmd.Wait()
-		return result, err
-	}
-
-	// 4. Wait for agent_end or context cancellation.
 	var runErr error
-	select {
-	case runErr = <-turnDone:
-	case <-ctx.Done():
-		_, _ = call("abort", nil)
-		runErr = ctx.Err()
+	if compact != nil {
+		// 3-4. Compact the session; Pi answers once the compaction is saved.
+		resp, err := call("compact", piCompactFields(compact.Instructions))
+		if err != nil {
+			_ = stdin.Close()
+			_ = cmd.Process.Kill()
+			<-readDone
+			_ = cmd.Wait()
+			return result, piCompactError(err)
+		}
+		resMu.Lock()
+		result.Compaction = readPiCompactResult(resp.Data)
+		resMu.Unlock()
+	} else {
+		// 3. Build prompt message and optional base64 images.
+		promptText, images := buildPiPromptAndImages(req.Prompt, req.Attachments)
+		promptFields := map[string]any{"message": promptText}
+		if len(images) > 0 {
+			promptFields["images"] = images
+		}
+
+		if _, err := call("prompt", promptFields); err != nil {
+			_ = stdin.Close()
+			_ = cmd.Process.Kill()
+			<-readDone
+			_ = cmd.Wait()
+			return result, err
+		}
+
+		// 4. Wait for agent_end or context cancellation.
+		select {
+		case runErr = <-turnDone:
+		case <-ctx.Done():
+			_, _ = call("abort", nil)
+			runErr = ctx.Err()
+		}
 	}
 
 	// 5. Fetch session stats (tokens & cost) if still healthy.
@@ -465,14 +496,16 @@ func (p *PiRPCProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 					Input  int `json:"input"`
 					Output int `json:"output"`
 				} `json:"tokens"`
-				Cost float64 `json:"cost"`
+				Cost         float64         `json:"cost"`
+				ContextUsage *piContextUsage `json:"contextUsage"`
 			}
-			if json.Unmarshal(statsResp.Data, &st) == nil && (st.Tokens.Input > 0 || st.Tokens.Output > 0 || st.Cost > 0) {
+			if json.Unmarshal(statsResp.Data, &st) == nil && (st.Tokens.Input > 0 || st.Tokens.Output > 0 || st.Cost > 0 || st.ContextUsage != nil) {
 				u := protocol.AgentUsage{
 					InputTokens:  st.Tokens.Input,
 					OutputTokens: st.Tokens.Output,
 					TotalCostUSD: st.Cost,
 				}
+				st.ContextUsage.apply(&u)
 				resMu.Lock()
 				result.Usage = &u
 				resMu.Unlock()

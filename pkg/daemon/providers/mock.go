@@ -4,6 +4,7 @@ package providers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -22,6 +23,11 @@ type MockProvider struct {
 
 	bgMu sync.Mutex
 	bg   map[string]*mockBackground
+
+	// compacted marks agents whose demo context was compacted since a prompt last overflowed it, and contextUsed is the context each agent's last turn left (see mock_compact.go).
+	compactMu   sync.Mutex
+	compacted   map[string]bool
+	contextUsed map[string]int
 }
 
 func NewMockProvider() *MockProvider {
@@ -40,6 +46,7 @@ func (m *MockProvider) Capabilities() protocol.AgentCapabilityFlags {
 		SupportsReasoningStream:    true,
 		SupportsToolInvocations:    true,
 		SupportsRewindConversation: true,
+		SupportsCompaction:         true,
 	}
 }
 
@@ -61,7 +68,7 @@ func (m *MockProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEn
 				Label:                  "Kaji Demo Fast",
 				IsDefault:              true,
 				IsSelectable:           true,
-				ContextWindowMaxTokens: 128000,
+				ContextWindowMaxTokens: demoContextWindow,
 				ThinkingOptions: []protocol.AgentSelectOption{
 					{ID: "low", Label: "Low"},
 					{ID: "medium", Label: "Medium", IsDefault: true},
@@ -100,6 +107,9 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	if strings.Contains(strings.ToLower(req.Prompt), "usage limit") {
 		reset := time.Now().Add(2 * time.Hour).Truncate(time.Minute)
 		return TurnResult{}, &UsageLimitError{Message: "You've hit your limit · resets " + reset.Local().Format("3:04pm"), ResetAt: reset}
+	}
+	if m.demoOverflow(req.AgentID, req.Prompt) {
+		return TurnResult{}, errors.New(demoContextOverflowed)
 	}
 
 	// 1. Stream reasoning.
@@ -280,6 +290,9 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 			return TurnResult{}, err
 		}
 	}
+	if err := m.runDemoEcho(ctx, req, sink); err != nil {
+		return TurnResult{}, err
+	}
 	if host, ok := demoMoveHost(req.Prompt); ok {
 		if err := m.runDemoMove(ctx, req, sink, host); err != nil {
 			return TurnResult{}, err
@@ -316,8 +329,8 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	usage := protocol.AgentUsage{
 		InputTokens:            420,
 		OutputTokens:           len(summary) / 4,
-		ContextWindowMaxTokens: 128000,
-		ContextWindowUsed:      420 + len(summary)/4,
+		ContextWindowMaxTokens: demoContextWindow,
+		ContextWindowUsed:      m.demoContextUsage(req.AgentID, req.Prompt, 420+len(summary)/4),
 	}
 	sink.OnUsage(usage)
 	return TurnResult{

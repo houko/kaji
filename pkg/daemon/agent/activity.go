@@ -164,6 +164,10 @@ func activityLine(item protocol.TimelineItem) string {
 		return "[Error] " + clip(item.Text, activityTextLimit)
 	case protocol.TimelineGoalTurn, protocol.TimelineGoalAchieved:
 		return goalRowLine(item, activityTextLimit)
+	case protocol.TimelineCompaction:
+		if c := item.Compaction; c != nil {
+			return "[Compaction] " + clip(c.Summary(item.Streaming), activityTextLimit)
+		}
 	}
 	return ""
 }
