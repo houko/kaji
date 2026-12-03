@@ -219,67 +219,71 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				}
 			},
 		})
-		desktop.SetApplicationMenu(cx, []desktop.MenuItem{
-			{
-				Label: locales.AppName(cx),
-				Items: []desktop.MenuItem{
-					{Label: locales.SettingsCheckUpdates(cx), OnSelect: func() { updater.Check(cx) }},
-					{Label: locales.ShellWhatsNew(cx), OnSelect: func() { app.Shell.ChangelogOpen.Set(true) }},
-					{Label: locales.NavSettings(cx), Shortcut: "mod+,", OnSelect: func() { app.ActiveNav.Set(state.NavSettings) }},
-					{Separator: true},
-					{Label: locales.TrayQuit(cx), Role: core.MenuQuit, Shortcut: "mod+q"},
+		// The menu is rebuilt when a shortcut is rebound, so its key equivalents (which take the key before the window's bindings) follow the user's overrides.
+		key := app.Shell.ShortcutCombo
+		cx.Effect(func() {
+			desktop.SetApplicationMenu(cx, []desktop.MenuItem{
+				{
+					Label: locales.AppName(cx),
+					Items: []desktop.MenuItem{
+						{Label: locales.SettingsCheckUpdates(cx), OnSelect: func() { updater.Check(cx) }},
+						{Label: locales.ShellWhatsNew(cx), OnSelect: func() { app.Shell.ChangelogOpen.Set(true) }},
+						{Label: locales.NavSettings(cx), Shortcut: key("settings.open"), OnSelect: func() { app.ActiveNav.Set(state.NavSettings) }},
+						{Separator: true},
+						{Label: locales.TrayQuit(cx), Role: core.MenuQuit, Shortcut: "mod+q"},
+					},
 				},
-			},
-			{
-				Label: "File",
-				Items: []desktop.MenuItem{
-					{Label: locales.NewWorkspace(cx), Shortcut: "mod+n", OnSelect: func() { app.NewWorkspaceOpen.Set(true) }},
-					{Label: locales.ShellNewWindow(cx), Shortcut: core.Untracked(cx, func() string { return app.Shell.ShortcutCombo("window.new") }), OnSelect: func() { runAction(cx, app, "window.new") }},
-					{Label: locales.ShellAddProject(cx), OnSelect: func() { app.Shell.AddProjectTab.Set(state.AddProjectFolder); app.Shell.AddProjectOpen.Set(true) }},
-					{Label: locales.WelcomeStartDemo(cx), OnSelect: func() { app.CreateDemoWorkspace() }},
-					{Separator: true},
-					{Label: locales.EditorSave(cx), Shortcut: "mod+s", OnSelect: func() { app.SaveOpenFile() }},
-					{Separator: true},
-					{Label: "Close Window", Role: core.MenuClose, Shortcut: "mod+w"},
+				{
+					Label: "File",
+					Items: []desktop.MenuItem{
+						{Label: locales.NewWorkspace(cx), Shortcut: key("workspace.new"), OnSelect: func() { app.NewWorkspaceOpen.Set(true) }},
+						{Label: locales.ShellNewWindow(cx), Shortcut: key("window.new"), OnSelect: func() { runAction(cx, app, "window.new") }},
+						{Label: locales.ShellAddProject(cx), OnSelect: func() { app.Shell.AddProjectTab.Set(state.AddProjectFolder); app.Shell.AddProjectOpen.Set(true) }},
+						{Label: locales.WelcomeStartDemo(cx), OnSelect: func() { app.CreateDemoWorkspace() }},
+						{Separator: true},
+						{Label: locales.EditorSave(cx), Shortcut: key("file.save"), OnSelect: func() { app.SaveOpenFile() }},
+						{Separator: true},
+						{Label: "Close Window", Role: core.MenuClose, Shortcut: "mod+w"},
+					},
 				},
-			},
-			{
-				Label: "Edit",
-				Items: []desktop.MenuItem{
-					{Label: "Undo", Role: core.MenuUndo, Shortcut: "mod+z"},
-					{Label: "Redo", Role: core.MenuRedo, Shortcut: "mod+shift+z"},
-					{Separator: true},
-					{Label: "Cut", Role: core.MenuCut, Shortcut: "mod+x"},
-					{Label: "Copy", Role: core.MenuCopy, Shortcut: "mod+c"},
-					{Label: "Paste", Role: core.MenuPaste, Shortcut: "mod+v"},
-					{Label: "Select All", Role: core.MenuSelectAll, Shortcut: "mod+a"},
+				{
+					Label: "Edit",
+					Items: []desktop.MenuItem{
+						{Label: "Undo", Role: core.MenuUndo, Shortcut: "mod+z"},
+						{Label: "Redo", Role: core.MenuRedo, Shortcut: "mod+shift+z"},
+						{Separator: true},
+						{Label: "Cut", Role: core.MenuCut, Shortcut: "mod+x"},
+						{Label: "Copy", Role: core.MenuCopy, Shortcut: "mod+c"},
+						{Label: "Paste", Role: core.MenuPaste, Shortcut: "mod+v"},
+						{Label: "Select All", Role: core.MenuSelectAll, Shortcut: "mod+a"},
+					},
 				},
-			},
-			{
-				Label: "View",
-				Items: []desktop.MenuItem{
-					{Label: locales.CommandCenter(cx), Shortcut: "mod+k", OnSelect: func() { app.CommandOpen.Set(true) }},
-					{Label: locales.SidebarToggle(cx), Shortcut: "mod+b", OnSelect: func() { app.SidebarOpen.Update(func(v bool) bool { return !v }) }},
-					{Label: locales.ExplorerToggle(cx), Shortcut: "mod+shift+e", OnSelect: func() { app.ExplorerOpen.Update(func(v bool) bool { return !v }) }},
-					{Label: locales.ShellFocusMode(cx), OnSelect: func() { app.Shell.ToggleFocusMode() }},
-					{Label: locales.ShellCycleTheme(cx), OnSelect: func() { app.Shell.CycleTheme() }},
-					{Separator: true},
-					{Label: "Toggle Full Screen", OnSelect: func() { desktop.ToggleFullScreen(cx) }},
+				{
+					Label: "View",
+					Items: []desktop.MenuItem{
+						{Label: locales.CommandCenter(cx), Shortcut: key("command-center.toggle"), OnSelect: func() { app.CommandOpen.Set(true) }},
+						{Label: locales.SidebarToggle(cx), Shortcut: key("sidebar.toggle.left"), OnSelect: func() { app.SidebarOpen.Update(func(v bool) bool { return !v }) }},
+						{Label: locales.ExplorerToggle(cx), Shortcut: key("sidebar.toggle.right"), OnSelect: func() { app.ExplorerOpen.Update(func(v bool) bool { return !v }) }},
+						{Label: locales.ShellFocusMode(cx), OnSelect: func() { app.Shell.ToggleFocusMode() }},
+						{Label: locales.ShellCycleTheme(cx), OnSelect: func() { app.Shell.CycleTheme() }},
+						{Separator: true},
+						{Label: "Toggle Full Screen", OnSelect: func() { desktop.ToggleFullScreen(cx) }},
+					},
 				},
-			},
-			{
-				Label: "Agent",
-				Items: []desktop.MenuItem{
-					{Label: locales.AgentNew(cx), OnSelect: func() {
-						app.ActiveNav.Set(state.NavWorkspace)
-						app.ActivePane.Set(state.PaneChat)
-						app.SelectedAgentID.Set("")
-					}},
-					{Label: locales.AgentStop(cx), OnSelect: func() { app.StopActiveAgent() }},
-					{Separator: true},
-					{Label: locales.HostPair(cx), OnSelect: func() { app.PairDialogOpen.Set(true) }},
+				{
+					Label: "Agent",
+					Items: []desktop.MenuItem{
+						{Label: locales.AgentNew(cx), OnSelect: func() {
+							app.ActiveNav.Set(state.NavWorkspace)
+							app.ActivePane.Set(state.PaneChat)
+							app.SelectedAgentID.Set("")
+						}},
+						{Label: locales.AgentStop(cx), OnSelect: func() { app.StopActiveAgent() }},
+						{Separator: true},
+						{Label: locales.HostPair(cx), OnSelect: func() { app.PairDialogOpen.Set(true) }},
+					},
 				},
-			},
+			})
 		})
 	}
 
