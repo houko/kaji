@@ -48,9 +48,15 @@ func (v View) Render(cx *core.Scope) core.Node {
 		return true
 	}
 	groupMenuOpen := core.NewSignal(cx, false)
+	anchors := newSidebarAnchors()
+	ticks := core.NewMemoFunc(cx, func() []state.SidebarScrubberTick { return state.SidebarScrubber(sections.Get()) }, nil)
+	focused := core.NewSignal(cx, false)
 
 	return core.View{
 		TestID: "left-sidebar",
+		// PageUp and PageDown move between time buckets while the keyboard focus is in the sidebar.
+		OnFocusIn:  func() { focused.Set(true) },
+		OnFocusOut: func() { focused.Set(false) },
 		Style: core.Style{
 			FlexGrow:   1,
 			MinWidth:   core.Pt(0),
@@ -64,6 +70,10 @@ func (v View) Render(cx *core.Scope) core.Node {
 			}
 		},
 		Children: []core.Node{
+			core.Show{
+				When: focused.Get,
+				Then: func(cx *core.Scope) core.Node { return pageKeys(cx, app, sections.Get, anchors) },
+			},
 			// Top header: Kaji mark and name + Command Center + New Workspace
 			core.View{
 				Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
@@ -190,64 +200,82 @@ func (v View) Render(cx *core.Scope) core.Node {
 			// The label the list is filtered by, clearable wherever the filter came from (a chip in the bar above, on a row or in the workspace header).
 			shellkit.LabelFilterChip(cx, app),
 
-			// Workspace list
-			core.Scroll{
-				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+			// Quick filters (the inbox orders by whose move it is, so it has no use for them)
+			core.Show{
+				When: func() bool { return !inboxMode(app) },
+				Then: func(cx *core.Scope) core.Node { return quickFilterChips(cx, app) },
+			},
+
+			// Workspace list, with the time scrubber on its right edge
+			core.View{
+				Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{
-					core.View{
-						Style: core.Style{Padding: core.Edges{Top: 6, Right: 8, Bottom: 12, Left: 8}, Gap: 2},
+					core.Scroll{
+						Ref:      anchors.scroll,
+						OnScroll: func(ev core.ScrollEvent) { anchors.offset = ev.Offset.Y },
+						Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 						Children: []core.Node{
-							core.Show{
-								When: isEmpty,
-								Then: func(cx *core.Scope) core.Node {
-									return core.View{
-										Style: core.Style{
-											Padding:      core.All(12),
-											CornerRadius: 10,
-											BorderWidth:  1,
-											Gap:          6,
-											Margin:       core.Edges{Top: 8},
-										},
-										StyleFunc: func() core.Style {
-											return core.Style{
-												Background:  colors.Surface(),
-												BorderColor: colors.Border(),
-											}
-										},
-										Children: []core.Node{
-											ui.Textf(func() string { return locales.SidebarNoWorkspaces(cx) }, 13, ui.Medium, colors.Text),
-											ui.Textf(func() string { return locales.SidebarNoWorkspacesDesc(cx) }, 12, ui.Regular, colors.Muted),
-											core.View{
-												Style: core.Style{Direction: core.Row, Gap: 6, Margin: core.Edges{Top: 4}},
+							core.View{
+								Ref:   anchors.content,
+								Style: core.Style{Padding: core.Edges{Top: 6, Right: 8, Bottom: 12, Left: 8}, Gap: 2},
+								Children: []core.Node{
+									core.Show{
+										When: isEmpty,
+										Then: func(cx *core.Scope) core.Node {
+											return core.View{
+												Style: core.Style{
+													Padding:      core.All(12),
+													CornerRadius: 10,
+													BorderWidth:  1,
+													Gap:          6,
+													Margin:       core.Edges{Top: 8},
+												},
+												StyleFunc: func() core.Style {
+													return core.Style{
+														Background:  colors.Surface(),
+														BorderColor: colors.Border(),
+													}
+												},
 												Children: []core.Node{
-													ui.Button{
-														TestID:   "sidebar-empty-new",
-														TextFunc: func() string { return locales.NewWorkspace(cx) },
-														Variant:  ui.ButtonSecondary,
-														Size:     ui.SizeSmall,
-														OnPress:  func() { app.NewWorkspaceOpen.Set(true) },
-													},
-													ui.Button{
-														TestID:   "sidebar-empty-demo",
-														TextFunc: func() string { return locales.WelcomeStartDemo(cx) },
-														Variant:  ui.ButtonOutline,
-														Size:     ui.SizeSmall,
-														OnPress:  func() { app.CreateDemoWorkspace() },
+													ui.Textf(func() string { return locales.SidebarNoWorkspaces(cx) }, 13, ui.Medium, colors.Text),
+													ui.Textf(func() string { return locales.SidebarNoWorkspacesDesc(cx) }, 12, ui.Regular, colors.Muted),
+													core.View{
+														Style: core.Style{Direction: core.Row, Gap: 6, Margin: core.Edges{Top: 4}},
+														Children: []core.Node{
+															ui.Button{
+																TestID:   "sidebar-empty-new",
+																TextFunc: func() string { return locales.NewWorkspace(cx) },
+																Variant:  ui.ButtonSecondary,
+																Size:     ui.SizeSmall,
+																OnPress:  func() { app.NewWorkspaceOpen.Set(true) },
+															},
+															ui.Button{
+																TestID:   "sidebar-empty-demo",
+																TextFunc: func() string { return locales.WelcomeStartDemo(cx) },
+																Variant:  ui.ButtonOutline,
+																Size:     ui.SizeSmall,
+																OnPress:  func() { app.CreateDemoWorkspace() },
+															},
+														},
 													},
 												},
-											},
+											}
 										},
-									}
-								},
-								Else: func(cx *core.Scope) core.Node {
-									return core.Each(sections.Get, func(sec state.SidebarSection) string { return sec.Key },
-										func(cx *core.Scope, item func() state.SidebarSection, _ func() int) core.Node {
-											return sidebarSection(cx, app, item, order.Get, v.OnDismiss)
-										})
+										Else: func(cx *core.Scope) core.Node {
+											return core.Each(sections.Get, func(sec state.SidebarSection) string { return sec.Key },
+												func(cx *core.Scope, item func() state.SidebarSection, _ func() int) core.Node {
+													return sidebarSection(cx, app, item, order.Get, v.OnDismiss, anchors)
+												})
+										},
+									},
+									otherHostWorkspaces(cx, app, v.OnDismiss),
 								},
 							},
-							otherHostWorkspaces(cx, app, v.OnDismiss),
 						},
+					},
+					core.Show{
+						When: func() bool { return scrubberShown(app, v.OnDismiss != nil, ticks.Get) },
+						Then: func(cx *core.Scope) core.Node { return scrubberRail(cx, app, ticks.Get, anchors) },
 					},
 				},
 			},
@@ -903,6 +931,8 @@ func sectionTitle(cx *core.Scope, sec state.SidebarSection) string {
 	switch sec.Kind {
 	case "pinned":
 		return locales.ShellPinned(cx)
+	case "time":
+		return bucketTitle(cx, sec.Name)
 	case "project":
 		if sec.Name == "" {
 			return locales.ShellNoProject(cx)
@@ -924,8 +954,11 @@ func sectionTitle(cx *core.Scope, sec state.SidebarSection) string {
 	return ""
 }
 
-// sidebarSection renders one group: a collapsible header that remembers its state across launches, then its rows.
-func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.SidebarSection, order func() []string, onDismiss func()) core.Node {
+// sidebarSection renders one group: a collapsible header that remembers its state across launches, then its rows, under time bucket sub-headers in a project section, which ends with its Show all row when capped.
+func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.SidebarSection, order func() []string, onDismiss func(), anchors *sidebarAnchors) core.Node {
+	if item().Kind == "empty" {
+		return emptyProjectsSection(cx, app, item)
+	}
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	rows := func() []protocol.Workspace { return item().Workspaces }
@@ -934,19 +967,29 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 		inboxSection = func() string { return item().Name }
 	}
 	nested := item().Depth != nil
-	var list core.Node = core.Each(rows, func(w protocol.Workspace) string { return w.ID },
-		func(cx *core.Scope, w func() protocol.Workspace, _ func() int) core.Node {
-			var nest func() treeSlot
-			if nested {
-				nest = func() treeSlot {
-					sec, id := item(), w().ID
-					return treeSlot{Depth: sec.Depth[id], Children: sec.Children[id], Nested: len(sec.Children) > 0}
-				}
+	// Rows of the ungrouped list's time sections are where the scrubber's projects scroll to.
+	anchored := item().Kind == "time"
+	row := func(cx *core.Scope, w func() protocol.Workspace) core.Node {
+		var nest func() treeSlot
+		if nested {
+			nest = func() treeSlot {
+				sec, id := item(), w().ID
+				return treeSlot{Depth: sec.Depth[id], Children: sec.Children[id], Nested: len(sec.Children) > 0}
 			}
-			return workspaceRow(cx, app, w, order, onDismiss, inboxSection, nest)
-		})
-	if item().Kind == "all" {
-		return list
+		}
+		r := workspaceRow(cx, app, w, order, onDismiss, inboxSection, nest)
+		if anchored {
+			return core.View{Ref: anchors.ref(cx, state.SidebarRowAnchor(w().ID)), Children: []core.Node{r}}
+		}
+		return r
+	}
+	var list core.Node = core.Each(rows, func(w protocol.Workspace) string { return w.ID },
+		func(cx *core.Scope, w func() protocol.Workspace, _ func() int) core.Node { return row(cx, w) })
+	if item().Kind == "project" {
+		list = core.View{
+			Style:    core.Style{Gap: 2},
+			Children: []core.Node{bucketedRows(cx, item, anchors, row), moreRow(cx, app, item)},
+		}
 	}
 	if item().Kind == "inbox" && item().Name == state.InboxNeedsYou {
 		rowsList := list
@@ -959,9 +1002,12 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 		}
 	}
 	collapsed := func() bool { return sh.SectionCollapsed(item().Key) }
+	filtered := func() bool { return item().Kind == "project" && sh.ProjectFiltered(item().ProjectID) }
 	header := base.Button{
 		TestID:    "sidebar-section-" + item().Key,
+		Ref:       anchors.ref(cx, item().Key),
 		LabelFunc: func() string { return sectionTitle(cx, item()) },
+		Expanded:  func() bool { return !collapsed() },
 		OnPress:   func(core.PressEvent) { sh.ToggleSection(item().Key) },
 		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Edges{Top: 8, Right: 6, Bottom: 3, Left: 6}},
 		Children: []core.Node{
@@ -978,24 +1024,39 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 				Style:       core.Style{FontSize: 11.5, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 				StyleFunc:   ui.Colored(colors.Muted),
 			},
+			core.Show{
+				When: filtered,
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{TestID: "sidebar-section-filtered-" + item().Key, Children: []core.Node{ui.Icon(lucide.ListFilter, 11, colors.Accent)}}
+				},
+			},
 			core.Text{
-				ContentFunc: func() string { return fmt.Sprintf("%d", len(item().Workspaces)) },
+				ContentFunc: func() string { sec := item(); return fmt.Sprintf("%d", len(sec.Workspaces)+sec.More) },
 				Style:       core.Style{FontSize: 11, FontFamily: ui.Mono},
 				StyleFunc:   ui.Colored(colors.Faint),
 			},
 		},
 	}
 	var headerNode core.Node = header
-	if item().Kind == "project" && item().ProjectID != "" {
-		headerNode = ui.ContextMenu{
-			Trigger: header,
-			Children: []core.Node{
-				ui.MenuItem{
-					TextFunc: func() string { return locales.ShellArchiveProject(cx) },
-					Icon:     lucide.FolderArchive,
-					OnSelect: func() { sh.ArchiveProjectWorkspaces(item().ProjectID) },
+	if item().Kind == "project" {
+		menu := []core.Node{
+			core.Show{
+				When: func() bool { return item().ProjectID != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return core.Group{
+						ui.MenuItem{
+							TextFunc: func() string { return locales.ShellArchiveProject(cx) },
+							Icon:     lucide.FolderArchive,
+							OnSelect: func() { sh.ArchiveProjectWorkspaces(item().ProjectID) },
+						},
+						ui.MenuSeparator{},
+					}
 				},
 			},
+		}
+		headerNode = ui.ContextMenu{
+			Trigger:  header,
+			Children: append(menu, projectFilterItems(cx, app, func() string { return item().ProjectID })...),
 		}
 	}
 	return core.View{

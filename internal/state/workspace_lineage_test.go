@@ -24,7 +24,7 @@ func TestNestWorkspaces(t *testing.T) {
 		{ID: "sub", ParentWorkspaceID: "a-worker"},
 		{ID: "orphan", ParentWorkspaceID: "archived-parent"},
 	}
-	rows, depth, children := NestWorkspaces(list, nil)
+	rows, depth, children := NestWorkspaces(list, nil, nil)
 	if got, want := lineageIDs(rows), []string{"solo", "lead", "b-worker", "a-worker", "sub", "orphan"}; !slices.Equal(got, want) {
 		t.Fatalf("order %v, want %v", got, want)
 	}
@@ -35,7 +35,7 @@ func TestNestWorkspaces(t *testing.T) {
 		t.Fatalf("children %v", children)
 	}
 
-	rows, _, children = NestWorkspaces(list, func(id string) bool { return id == "a-worker" })
+	rows, _, children = NestWorkspaces(list, nil, func(id string) bool { return id == "a-worker" })
 	if got, want := lineageIDs(rows), []string{"solo", "lead", "b-worker", "a-worker", "orphan"}; !slices.Equal(got, want) {
 		t.Fatalf("collapsed order %v, want %v", got, want)
 	}
@@ -45,7 +45,7 @@ func TestNestWorkspaces(t *testing.T) {
 
 	// A parent chain that loops (only possible in corrupt data) still shows every member.
 	loop := []protocol.Workspace{{ID: "x", ParentWorkspaceID: "y"}, {ID: "y", ParentWorkspaceID: "x"}}
-	if rows, _, _ := NestWorkspaces(loop, nil); len(rows) != 2 {
+	if rows, _, _ := NestWorkspaces(loop, nil, nil); len(rows) != 2 {
 		t.Fatalf("loop rows %v", lineageIDs(rows))
 	}
 }

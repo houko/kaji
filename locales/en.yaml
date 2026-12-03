@@ -632,6 +632,10 @@ settingsInterfaceSize:
   message: Interface size
 settingsCodeSize:
   message: Code size
+settingsSidebarProjectRecent:
+  message: Recent workspaces per project
+settingsSidebarProjectRecentAll:
+  message: All
 settingsEnterToSend:
   message: Press Enter to send
 settingsRelayEnabled:
@@ -1398,6 +1402,32 @@ sidebarExpandNested:
   message: "Expand nested workspaces"
 sidebarGroupProject:
   message: Group by project
+sidebarTimeActive:
+  message: Active
+sidebarTimeToday:
+  message: Today
+sidebarTimeYesterday:
+  message: Yesterday
+sidebarTimeWeek:
+  message: Previous 7 Days
+sidebarTimeMonth:
+  message: Previous 30 Days
+sidebarTimeEarlier:
+  message: Earlier
+sidebarShowAllMore:
+  message: "{count, plural, one {Show all · # more} other {Show all · # more}}"
+sidebarShowLess:
+  message: Show less
+sidebarEmptyProjects:
+  message: "{count, plural, one {# empty project} other {# empty projects}}"
+sidebarNewWorkspaceIn:
+  message: "New workspace in {name}"
+sidebarFilterWaiting:
+  message: Waiting for me
+sidebarFilterUnread:
+  message: Unread
+sidebarFilterNotRenamed:
+  message: Not renamed
 arenaTitle:
   message: Parallel Worktree Arena
 arenaSubtitle:

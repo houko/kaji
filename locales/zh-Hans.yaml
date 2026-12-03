@@ -626,6 +626,10 @@ settingsInterfaceSize:
   message: 界面字号
 settingsCodeSize:
   message: 代码字号
+settingsSidebarProjectRecent:
+  message: 每个项目显示的最近工作区
+settingsSidebarProjectRecentAll:
+  message: 全部
 settingsEnterToSend:
   message: 按 Enter 发送
 settingsRelayEnabled:
@@ -1392,6 +1396,32 @@ sidebarExpandNested:
   message: "展开嵌套工作区"
 sidebarGroupProject:
   message: 按项目分组
+sidebarTimeActive:
+  message: 活跃
+sidebarTimeToday:
+  message: 今天
+sidebarTimeYesterday:
+  message: 昨天
+sidebarTimeWeek:
+  message: 过去 7 天
+sidebarTimeMonth:
+  message: 过去 30 天
+sidebarTimeEarlier:
+  message: 更早
+sidebarShowAllMore:
+  message: "{count, plural, other {显示全部 · 还有 # 个}}"
+sidebarShowLess:
+  message: 收起
+sidebarEmptyProjects:
+  message: "{count, plural, other {# 个空项目}}"
+sidebarNewWorkspaceIn:
+  message: "在 {name} 中新建工作区"
+sidebarFilterWaiting:
+  message: 等我处理
+sidebarFilterUnread:
+  message: 未读
+sidebarFilterNotRenamed:
+  message: 未重命名
 arenaTitle:
   message: 并行 Worktree 竞技场
 arenaSubtitle:

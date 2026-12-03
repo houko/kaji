@@ -387,6 +387,25 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			},
+			ui.FormRow{
+				TitleFunc: func() string { return locales.SettingsSidebarProjectRecent(cx) },
+				Control: ui.Select[int]{
+					TestID:   "settings-sidebar-project-recent",
+					Value:    app.Shell.SidebarProjectRecent.Get,
+					OnChange: func(v int) { _ = app.Shell.SidebarProjectRecent.Set(v) },
+					OptionsFunc: func() []ui.Option[int] {
+						opts := make([]ui.Option[int], 0, len(state.SidebarProjectRecentOptions))
+						for _, n := range state.SidebarProjectRecentOptions {
+							label := fmt.Sprint(n)
+							if n == 0 {
+								label = locales.SettingsSidebarProjectRecentAll(cx)
+							}
+							opts = append(opts, ui.Option[int]{Value: n, Label: label})
+						}
+						return opts
+					},
+				},
+			},
 		},
 	}
 }
