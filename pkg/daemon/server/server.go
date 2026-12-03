@@ -116,6 +116,7 @@ type Daemon struct {
 	lifecycle worktreeLifecycle
 	// cleanup runs the workspace cleanup rules daily and remembers measured worktree sizes.
 	cleanup workspaceCleanup
+	moves   agentMoves
 
 	diffSubs checkoutDiffSubs
 	// reviewNotesMu serializes the read-modify-write of diff review notes across clients.
@@ -154,6 +155,8 @@ type Daemon struct {
 type pendingFileUpload struct {
 	meta protocol.FileBeginMeta
 	buf  []byte
+	// move streams a part of an agent move package to the staging area instead of buf (see handlers_move.go).
+	move *moveUpload
 }
 
 type wsClient struct {
@@ -740,6 +743,11 @@ func (c *wsClient) close() {
 		detaches = append(detaches, fn)
 	}
 	c.termDetach = nil
+	for _, up := range c.fileUploads {
+		if up.move != nil {
+			up.move.abort()
+		}
+	}
 	c.fileUploads = nil
 	for _, fn := range c.fileSubs {
 		detaches = append(detaches, fn)
@@ -924,6 +932,20 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 			client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpEnd, frame.StreamID, nil))
 			return
 		}
+		if meta.MoveID != "" {
+			up, err := d.beginMoveUpload(meta)
+			if err != nil {
+				sendErr(err.Error())
+				return
+			}
+			client.mu.Lock()
+			if client.fileUploads == nil {
+				client.fileUploads = make(map[uint32]*pendingFileUpload)
+			}
+			client.fileUploads[frame.StreamID] = &pendingFileUpload{meta: meta, move: up}
+			client.mu.Unlock()
+			return
+		}
 		if meta.Size > 16*1024*1024 {
 			sendErr("upload exceeds 16 MiB limit")
 			return
@@ -941,7 +963,15 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 	case protocol.FileOpChunk:
 		client.mu.Lock()
 		up := client.fileUploads[frame.StreamID]
-		if up != nil {
+		if up != nil && up.move != nil {
+			if err := up.move.write(frame.Payload); err != nil {
+				delete(client.fileUploads, frame.StreamID)
+				client.mu.Unlock()
+				up.move.abort()
+				sendErr(err.Error())
+				return
+			}
+		} else if up != nil {
 			if len(up.buf)+len(frame.Payload) > 16*1024*1024 {
 				delete(client.fileUploads, frame.StreamID)
 				client.mu.Unlock()
@@ -959,6 +989,14 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 		client.mu.Unlock()
 		if up == nil {
 			sendErr("unknown upload stream")
+			return
+		}
+		if up.move != nil {
+			if err := up.move.finish(); err != nil {
+				sendErr(err.Error())
+				return
+			}
+			client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpEnd, frame.StreamID, nil))
 			return
 		}
 		if err := d.files.WriteBytes(up.meta.Cwd, up.meta.Path, up.buf); err != nil {
@@ -1823,7 +1861,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.handleLifecycleSessionRPC(ctx, client, sm) {
 			return
 		}
-		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handleAgentMoveRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}
