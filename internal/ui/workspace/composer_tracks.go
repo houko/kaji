@@ -690,7 +690,7 @@ func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []proto
 									id := item().ID
 									return core.View{
 										TestID: "subagent-row-" + id,
-										Children: []core.Node{row(lucide.Bot,
+										Children: []core.Node{row(theme.ProviderIcon(item().Provider, app.ProviderExtends(item().Provider)),
 											func() string { return item().Title },
 											func() string {
 												if a := item(); a.Model != "" {

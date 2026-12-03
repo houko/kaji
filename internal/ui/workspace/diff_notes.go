@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -231,7 +232,7 @@ func reviewNotesControls(cx *core.Scope, app *state.AppState, openPRNumber func(
 											}
 											return item().Provider
 										},
-										Icon:     lucide.Bot,
+										Icon:     theme.ProviderIcon(item().Provider, app.ProviderExtends(item().Provider)),
 										Checked:  func() bool { return app.SelectedAgentID.Get() == id },
 										OnSelect: func() { app.ReviewNotes.SendTo(id) },
 									}

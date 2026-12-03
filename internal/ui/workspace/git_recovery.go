@@ -134,7 +134,7 @@ func gitRecoveryCard(cx *core.Scope, app *state.AppState) core.Node {
 										if strings.TrimSpace(label) == "" {
 											label = a.Provider
 										}
-										out = append(out, ui.Option[string]{Value: a.ID, Label: label})
+										out = append(out, ui.Option[string]{Value: a.ID, Label: label, Leading: theme.ProviderMark{Provider: a.Provider, Extends: app.ProviderExtends(a.Provider), Size: 14}})
 									}
 									return append(out, ui.Option[string]{Value: state.GitRecoveryNewAgent, Label: locales.AgentNew(cx)})
 								},

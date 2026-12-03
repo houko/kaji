@@ -84,7 +84,10 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 																Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 																Children: []core.Node{
 																	ui.Text(m.AgentTitle, 12.5, ui.Semibold, colors.Text),
-																	ui.Badge{Text: m.Provider},
+																	core.View{
+																		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+																		Children: []core.Node{theme.ProviderMark{Provider: m.Provider, Extends: app.ProviderExtends(m.Provider), Size: 14}, ui.Badge{Text: m.Provider}},
+																	},
 																},
 															},
 															core.Text{
