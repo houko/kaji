@@ -59,7 +59,7 @@ func TestKajiAttentionInboxSnooze(t *testing.T) {
 	// Bots shares the inbox's agent projection: unread finishes need the user.
 	app.Press("id:nav-bots")
 	app.WaitFor("id:screen-bots", 3*time.Second)
-	app.WaitUntil(5*time.Second, func() bool { return len(app.Query("text:Finished, not read yet")) > 0 })
+	app.WaitFor("id:bots-reason-"+docs.Agent.ID, 5*time.Second)
 	app.Screenshot("inbox-00-bots")
 
 	app.Press("id:btn-sidebar-inbox")

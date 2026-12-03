@@ -64,7 +64,9 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 				core.Show{When: func() bool { return urgent }, Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(func() string { return reason(item()) }, 12, ui.Regular, colors.Muted)
+					t := ui.Textf(func() string { return reason(item()) }, 12, ui.Regular, colors.Muted)
+					t.TestID = "bots-reason-" + item().ID
+					return t
 				}},
 			},
 		}
