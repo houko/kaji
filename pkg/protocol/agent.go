@@ -1,6 +1,10 @@
 package protocol
 
-import "time"
+import (
+	"path"
+	"strings"
+	"time"
+)
 
 // AgentStatus represents the lifecycle state machine of a managed agent.
 // initializing -> idle <-> running -> error -> closed
@@ -223,6 +227,16 @@ type QuestionAnswerRequest struct {
 	Approved   bool              `json:"approved,omitempty"`
 	Answers    map[string]string `json:"answers,omitempty"`
 	Feedback   string            `json:"feedback,omitempty"`
+	// Attachments are files the user attached to an answer, keyed as Answers are (the question's header, else its text). Each is a file uploaded into the agent's working directory (Path) or, from a client that cannot upload, its base64 Data, which the daemon saves there; the agent receives the saved paths with the answer.
+	Attachments map[string][]AgentAttachment `json:"attachments,omitempty"`
+}
+
+// MaxQuestionAttachments bounds the files attached to one question answer.
+const MaxQuestionAttachments = 100
+
+// AttachmentUploadPath is where an attachment named name is uploaded, relative to the agent's working directory.
+func AttachmentUploadPath(name string) string {
+	return path.Join(".kaji", "uploads", path.Base(strings.ReplaceAll(name, "\\", "/")))
 }
 
 // QueuedMessage is a follow-up prompt waiting for the current turn to complete.

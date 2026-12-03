@@ -492,7 +492,7 @@ func (s *AppState) AttachBytes(name, mimeType string, data []byte) {
 	}
 	key := s.Chat.ActiveDraftKey()
 	go func() {
-		relUpload := filepath.ToSlash(filepath.Join(".kaji", "uploads", name))
+		relUpload := protocol.AttachmentUploadPath(name)
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		if err := cl.UploadFile(ctx, ws.Cwd, relUpload, mimeType, data); err != nil {

@@ -113,11 +113,12 @@ func withInAppFallback(plan notificationPlan, states []clientPresence, hasPushTa
 	return plan
 }
 
-// attentionRouter holds the daemon's notification bookkeeping: which unread finish was already announced, and each terminal's agent activity.
+// attentionRouter holds the daemon's notification bookkeeping: which unread finish was already announced, each terminal's agent activity, and which notifications went out as pushes (target to notification ID) so they can be retired.
 type attentionRouter struct {
 	mu                   sync.Mutex
 	notifiedUnreadFinish map[string]time.Time
 	terminals            map[string]terminalActivity
+	pushed               map[string]string
 }
 
 // oncePerUnreadFinish lets an agent's unread finish notify once. An agent can finish many times while its first finish is unread (each reaction to background output, for instance); a finish nobody was told about, because the user had the agent on screen, does not count.
@@ -245,8 +246,8 @@ func (d *Daemon) handleAttentionSessionRPC(client *wsClient, sm protocol.Session
 		client.mu.Lock()
 		client.presence = &hb
 		client.mu.Unlock()
-		if hb.AppVisible && hb.FocusedTerminalID != "" {
-			d.attn.clearTerminalAttention(hb.FocusedTerminalID)
+		if hb.AppVisible && hb.FocusedTerminalID != "" && d.attn.clearTerminalAttention(hb.FocusedTerminalID) {
+			d.retireTerminalPush(hb.FocusedTerminalID)
 		}
 		return true
 
@@ -346,7 +347,9 @@ func (d *Daemon) clearWorkspaceAttention(workspaceID string) (protocol.Workspace
 		cleared = []string{}
 	}
 	for _, t := range d.terminals.List(ws.ID) {
-		d.attn.clearTerminalAttention(t.ID)
+		if d.attn.clearTerminalAttention(t.ID) {
+			d.retireTerminalPush(t.ID)
+		}
 	}
 	return protocol.WorkspaceClearAttentionResponse{WorkspaceID: ws.ID, ClearedAgentIDs: cleared}, nil
 }
@@ -437,8 +440,10 @@ func (d *Daemon) dispatchAgentAttention(sig agent.AttentionSignal) {
 	if preview := protocol.NotificationPreview(sig.Message); preview != "" {
 		n.Body = preview
 	}
+	n = withNotificationAction(n, sig.Agent, sig.Reason)
 
 	if plan.shouldPush {
+		d.attn.notePushed("agent:"+sig.Agent.ID, protocol.AgentNotificationID(sig.Agent.ID))
 		d.goAttention(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -500,10 +505,12 @@ func (d *Daemon) dispatchTerminalAttention(info protocol.TerminalInfo, reason st
 	title := protocol.TerminalAttentionTitle(reason)
 	body := info.Title
 	if plan.shouldPush {
-		data := map[string]any{"serverId": d.cfgMgr.ServerID(), "terminalId": info.ID, "cwd": info.Cwd}
+		notificationID := protocol.TerminalNotificationID(info.WorkspaceID, info.ID)
+		data := map[string]any{"serverId": d.cfgMgr.ServerID(), "terminalId": info.ID, "cwd": info.Cwd, "notificationId": notificationID}
 		if info.WorkspaceID != "" {
 			data["workspaceId"] = info.WorkspaceID
 		}
+		d.attn.notePushed("terminal:"+info.ID, notificationID)
 		d.goAttention(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
