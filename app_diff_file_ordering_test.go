@@ -95,6 +95,12 @@ func TestKajiDiffFileOrdering(t *testing.T) {
 	app.Press("id:diff-generated-group")
 	app.WaitForGone("id:diff-file-go.sum", 3*time.Second)
 
+	// Picking a generated file in the tree opens the generated files to show it.
+	app.Press(`id:diff-file-tree >> label:"go.sum"`)
+	app.WaitFor("id:diff-file-go.sum >> id:diff-viewer", 5*time.Second)
+	app.Press("id:diff-generated-group")
+	app.WaitForGone("id:diff-file-go.sum", 3*time.Second)
+
 	// Importance order: the entry point leads and each test follows its source. The stack is back at its first file, so the scope's first ranking applies at once.
 	below(t, app, "id:diff-file-cmd/demo/main.go", "id:diff-file-api/service.go")
 	app.ScrollIntoView("id:diff-file-api/service.go")

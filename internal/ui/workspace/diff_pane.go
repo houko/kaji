@@ -113,7 +113,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	saveNote := func() {
 		body := strings.TrimSpace(draftCommentText.GetUntracked())
 		if d := draftNote.GetUntracked(); body != "" && d != nil {
-			app.ReviewNotes.Add(newReviewNote(app, *d, body))
+			app.ReviewNotes.Add(newReviewNote(visibleFiles.GetUntracked(), *d, body))
 		}
 		draftCommentText.Set("")
 		draftNote.Set(nil)

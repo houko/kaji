@@ -140,3 +140,31 @@ func TestDiffMarksGeneratedFiles(t *testing.T) {
 		t.Errorf("go.sum patch not loaded: %q", p)
 	}
 }
+
+func TestParseCheckAttrZ(t *testing.T) {
+	out := strings.Join([]string{
+		"a.pb.go", "linguist-generated", "set",
+		"a.pb.go", "linguist-vendored", "unset",
+		"keep_gen.go", "linguist-generated", "false",
+		"keep_gen.go", "linguist-vendored", "unspecified",
+		"third_party/x.go", "linguist-generated", "unspecified",
+		"third_party/x.go", "linguist-vendored", "true",
+		"plain.go", "linguist-generated", "unspecified",
+		"plain.go", "linguist-vendored", "unspecified",
+	}, "\x00") + "\x00"
+	got := parseCheckAttrZ(out)
+	g := &generatedIndex{attrs: got}
+	cases := map[string]string{
+		"a.pb.go":          protocol.GeneratedReasonAttributes, // linguist-generated wins over an unset linguist-vendored
+		"keep_gen.go":      "",                                 // explicitly not generated, whatever the name says
+		"third_party/x.go": protocol.GeneratedReasonVendored,
+		"plain.go":         "",
+	}
+	for p, want := range cases {
+		f := protocol.CheckoutDiffFile{Path: p}
+		g.markByPath(&f)
+		if f.GeneratedReason != want || f.Generated != (want != "") {
+			t.Errorf("%s: generated %v reason %q, want %q", p, f.Generated, f.GeneratedReason, want)
+		}
+	}
+}

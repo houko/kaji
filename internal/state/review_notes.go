@@ -181,7 +181,7 @@ func (r *ReviewNotesState) PostAsPRReview(number int, done func()) {
 	})
 }
 
-// AnchorReviewNotes places notes in the diff files shown: each follows its anchor text in its side's content there, as the daemon does against the working tree, so the diff of the index, a branch or a turn shows it at the right line too. Notes on files the diff leaves out keep the daemon's lines.
+// AnchorReviewNotes places notes in the diff files shown: each follows its anchor text in its side's content there, as the daemon does against the working tree, so the diff of the index, a branch or a turn shows it at the right line too. Notes on files the diff leaves out, or carries without contents, keep the daemon's lines.
 func AnchorReviewNotes(notes []protocol.ReviewNote, files []protocol.CheckoutDiffFile) []protocol.ReviewNote {
 	byPath := make(map[string]protocol.CheckoutDiffFile, len(files))
 	for _, f := range files {
@@ -191,7 +191,7 @@ func AnchorReviewNotes(notes []protocol.ReviewNote, files []protocol.CheckoutDif
 	for i, n := range notes {
 		out[i] = n
 		f, ok := byPath[n.File]
-		if !ok || f.Binary || f.TooLarge {
+		if !ok || f.Binary || f.TooLarge || f.Deferred {
 			continue
 		}
 		content := f.NewContent
