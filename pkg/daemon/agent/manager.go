@@ -336,9 +336,10 @@ func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapsho
 
 	if strings.TrimSpace(req.Prompt) != "" {
 		if _, err := m.SendMessage(protocol.SendAgentMessageRequest{
-			AgentID:     saved.ID,
-			Text:        req.Prompt,
-			Attachments: req.Attachments,
+			AgentID:          saved.ID,
+			Text:             req.Prompt,
+			Attachments:      req.Attachments,
+			TurnStallMinutes: req.TurnStallMinutes,
 		}); err != nil {
 			if subID != "" {
 				m.dropSubscription(subID)

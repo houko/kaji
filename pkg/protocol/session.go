@@ -261,6 +261,8 @@ type CreateAgentRequest struct {
 	CallerAgentID string `json:"callerAgentId,omitempty"`
 	// NotifyOnFinish tells the caller agent when the new agent finishes, errors, needs permission or is closed.
 	NotifyOnFinish bool `json:"notifyOnFinish,omitempty"`
+	// TurnStallMinutes overrides the daemon's turn_stall_minutes for the turn Prompt starts; 0 disables the stall watchdog for it.
+	TurnStallMinutes *int `json:"turnStallMinutes,omitempty"`
 }
 
 type SendAgentMessageRequest struct {

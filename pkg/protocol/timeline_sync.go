@@ -108,6 +108,7 @@ var SubscribableSessionEvents = []string{
 	MsgScriptUpdateEvent,
 	MsgCheckoutStatusEvent,
 	MsgScheduleUpdateEvent,
+	MsgScheduleRuntimeSnapshot,
 	MsgWorkflowUpdateEvent,
 	MsgHookActivityEvent,
 }

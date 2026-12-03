@@ -298,6 +298,8 @@ type Schedule struct {
 	PreRun *ScheduleHook `json:"preRun,omitempty"`
 	// Silent keeps successful runs from notifying: the agent calls the schedule_notify tool when the user must look, and errors, permissions and questions still notify. Quiet rounds of new-agent schedules are archived.
 	Silent bool `json:"silent,omitempty"`
+	// Deferred is set while due runs keep being deferred because the target agent is busy; it is daemon-owned and cleared when a run reaches the agent.
+	Deferred *ScheduleDeferral `json:"deferred,omitempty"`
 }
 
 // ScheduleRun records one execution of a scheduled agent.
@@ -305,7 +307,7 @@ type ScheduleRun struct {
 	ID         string     `json:"id"`
 	ScheduleID string     `json:"scheduleId"`
 	AgentID    string     `json:"agentId,omitempty"`
-	Status     string     `json:"status"` // "running" | "completed" | "failed" | "skipped"
+	Status     string     `json:"status"` // "running" | "completed" | "failed" | "skipped" | "interrupted"
 	Summary    string     `json:"summary,omitempty"`
 	Error      string     `json:"error,omitempty"`
 	StartedAt  time.Time  `json:"startedAt"`
@@ -409,6 +411,8 @@ type DaemonConfig struct {
 	RemoteInstall RemoteInstallConfig `json:"remoteInstall" yaml:"remote_install,omitempty"`
 	// HostPressureWarnings samples memory, disk and CPU every 15 seconds and pushes host.pressure when the machine runs short, naming the heaviest agents; on by default.
 	HostPressureWarnings bool `json:"hostPressureWarnings" yaml:"host_pressure_warnings"`
+	// Schedules caps concurrent schedule runs and sets their turn stall limit.
+	Schedules SchedulesConfig `json:"schedules" yaml:"schedules"`
 }
 
 // RemoteInstallConfig locates kaji release binaries for SSH host setup. Both templates expand {version}, {os} and {arch} (Go GOOS/GOARCH names); the checksum file holds the binary's SHA-256 hex digest, optionally followed by a file name.
