@@ -40,8 +40,8 @@ func (g githubForge) CreatePR(ctx context.Context, cwd string, in CreatePRInput)
 	return g.svc.CreatePR(ctx, cwd, in.Title, in.Body, in.Base, in.Draft)
 }
 
-func (g githubForge) MergePR(ctx context.Context, cwd string, number int, method string) error {
-	return g.svc.MergePRWithMethod(ctx, cwd, number, method)
+func (g githubForge) MergePR(ctx context.Context, cwd string, number int, method, headSHA string) error {
+	return g.svc.mergeGitHubPR(ctx, cwd, number, method, headSHA)
 }
 
 // SetAutoMerge mirrors Paseo's github-service: `gh pr merge N --auto --<method>` and `gh pr merge N --disable-auto`.

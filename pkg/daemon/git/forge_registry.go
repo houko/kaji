@@ -8,9 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -29,10 +32,21 @@ type Forge interface {
 	// GetPR returns one change request with its CI checks.
 	GetPR(ctx context.Context, cwd string, number int) (*protocol.PullRequestInfo, error)
 	CreatePR(ctx context.Context, cwd string, in CreatePRInput) (*protocol.PullRequestInfo, error)
-	MergePR(ctx context.Context, cwd string, number int, method string) error
+	// UpdatePR edits a change request's title, body, base branch or open/closed state.
+	UpdatePR(ctx context.Context, cwd string, number int, in protocol.ChangeRequestUpdateRequest) error
+	// MergePR merges with method; a non-empty headSHA makes the merge fail when the change request's head is no longer that commit.
+	MergePR(ctx context.Context, cwd string, number int, method, headSHA string) error
 	SetAutoMerge(ctx context.Context, cwd string, number int, method string, enabled bool) error
 	ListIssues(ctx context.Context, cwd, state string, limit int) ([]protocol.ForgeIssue, error)
 	GetIssue(ctx context.Context, cwd string, number int) (*protocol.ForgeIssue, error)
+	// Comment posts a conversation comment on an issue or change request (kind is protocol.ForgeItemIssue or protocol.ForgeItemChangeRequest).
+	Comment(ctx context.Context, cwd, kind string, number int, body string) error
+	// SetIssueState closes ("closed") or reopens ("open") an issue.
+	SetIssueState(ctx context.Context, cwd string, number int, state string) error
+	// ReviewThreads lists a change request's inline review threads, or returns an error wrapping errors.ErrUnsupported.
+	ReviewThreads(ctx context.Context, cwd string, number int) ([]protocol.PRThread, error)
+	// CheckLog returns the last tailLines lines of a CI check's log and whether it was cut, or an error wrapping errors.ErrUnsupported when the forge cannot read that check's log.
+	CheckLog(ctx context.Context, cwd string, check protocol.CICheck, tailLines int) (string, bool, error)
 	// ReplyToThread answers a review thread (a GitHub review thread node id, a GitLab discussion id); forges without thread replies return an error wrapping errors.ErrUnsupported.
 	ReplyToThread(ctx context.Context, cwd string, number int, threadID, body string) error
 	// SetThreadResolved resolves or reopens a review thread, or returns an error wrapping errors.ErrUnsupported.
@@ -417,7 +431,7 @@ func (s *Service) ChangeRequestChecks(ctx context.Context, cwd string, number in
 	return stampPR(pr, f.ID()), err
 }
 
-// CreateChangeRequest opens a pull/merge request for the current branch.
+// CreateChangeRequest opens a pull/merge request for the current branch. A blank body falls back to the repository's pull request template.
 func (s *Service) CreateChangeRequest(ctx context.Context, cwd, title, body, base string, draft bool) (*protocol.PullRequestInfo, error) {
 	f, err := s.changeRequestForgeFor(ctx, cwd)
 	if err != nil {
@@ -427,21 +441,37 @@ func (s *Service) CreateChangeRequest(ctx context.Context, cwd, title, body, bas
 	if err != nil {
 		return nil, err
 	}
+	if strings.TrimSpace(body) == "" {
+		if root, err := s.RepoRoot(ctx, cwd); err == nil {
+			body = findPRTemplate(root, f.ID())
+		}
+	}
 	pr, err := f.CreatePR(ctx, cwd, CreatePRInput{Title: title, Body: body, Base: base, Head: strings.TrimSpace(head), Draft: draft})
 	return stampPR(pr, f.ID()), err
 }
 
-// MergeChangeRequest merges a change request with method ("merge", "squash", "rebase"; empty means squash).
-func (s *Service) MergeChangeRequest(ctx context.Context, cwd string, number int, method string) error {
-	f, err := s.changeRequestForgeFor(ctx, cwd)
+// MergeChangeRequest merges a change request with method ("merge", "squash", "rebase"; empty means squash). A non-empty expectedHeadSHA refuses the merge when the head moved from that commit: it is checked before merging and passed to the forge, which re-checks it atomically where it can.
+func (s *Service) MergeChangeRequest(ctx context.Context, cwd string, number int, method, expectedHeadSHA string) error {
+	method, err := normalizeMergeMethod(method)
 	if err != nil {
 		return err
 	}
-	method, err = normalizeMergeMethod(method)
+	if strings.TrimSpace(expectedHeadSHA) == "" {
+		f, err := s.changeRequestForgeFor(ctx, cwd)
+		if err != nil {
+			return err
+		}
+		return f.MergePR(ctx, cwd, number, method, "")
+	}
+	f, number, err := s.changeRequestTarget(ctx, cwd, number)
 	if err != nil {
 		return err
 	}
-	return f.MergePR(ctx, cwd, number, method)
+	head, err := s.requireHead(ctx, f, cwd, number, expectedHeadSHA)
+	if err != nil {
+		return err
+	}
+	return f.MergePR(ctx, cwd, number, method, head)
 }
 
 // SetChangeRequestAutoMerge enables or disables the forge's auto-merge for a change request.
@@ -642,4 +672,104 @@ func parseForgeTime(v string) time.Time {
 		}
 	}
 	return time.Time{}
+}
+
+// prTemplateMaxBytes caps a pull request template read; a larger file is skipped rather than cut mid-template.
+const prTemplateMaxBytes = 64 * 1024
+
+// prTemplateCandidates are the conventional pull request template paths in Orca's lookup order (src/main/source-control/pull-request-template.ts).
+var prTemplateCandidates = []string{
+	".github/pull_request_template.md",
+	".github/PULL_REQUEST_TEMPLATE.md",
+	".gitea/pull_request_template.md",
+	".gitea/PULL_REQUEST_TEMPLATE.md",
+	"pull_request_template.md",
+	"PULL_REQUEST_TEMPLATE.md",
+	"docs/pull_request_template.md",
+	"docs/PULL_REQUEST_TEMPLATE.md",
+}
+
+// mrTemplateCandidates are GitLab's merge request templates, which take precedence on GitLab.
+var mrTemplateCandidates = []string{
+	".gitlab/merge_request_templates/Default.md",
+	".gitlab/merge_request_templates/default.md",
+	".gitlab/merge_request_template.md",
+	".gitlab/MERGE_REQUEST_TEMPLATE.md",
+}
+
+// forgejoTemplateCandidates are Forgejo's own template paths, which take precedence on Forgejo and Codeberg.
+var forgejoTemplateCandidates = []string{
+	".forgejo/pull_request_template.md",
+	".forgejo/PULL_REQUEST_TEMPLATE.md",
+}
+
+func prTemplateCandidatesFor(forge string) []string {
+	switch forge {
+	case "gitlab":
+		return append(append([]string(nil), mrTemplateCandidates...), prTemplateCandidates...)
+	case "forgejo", "codeberg":
+		return append(append([]string(nil), forgejoTemplateCandidates...), prTemplateCandidates...)
+	}
+	return prTemplateCandidates
+}
+
+// findPRTemplate returns the first non-blank pull request template of the repository at repoRoot for forge ("" for the generic list), or "". A candidate with a symlink anywhere on its path is skipped, as Orca does: a committed link could point at a file outside the checkout or at an ignored secret inside it, and forges do not follow them either. Files over prTemplateMaxBytes are skipped.
+func findPRTemplate(repoRoot, forge string) string {
+	if repoRoot == "" {
+		return ""
+	}
+	root, err := filepath.EvalSymlinks(repoRoot)
+	if err != nil {
+		return ""
+	}
+	for _, rel := range prTemplateCandidatesFor(forge) {
+		file, ok := regularFileWithoutSymlinks(root, rel)
+		if !ok {
+			continue
+		}
+		f, err := os.Open(file)
+		if err != nil {
+			continue
+		}
+		b, err := io.ReadAll(io.LimitReader(f, prTemplateMaxBytes+1))
+		f.Close()
+		if err != nil || len(b) > prTemplateMaxBytes || strings.TrimSpace(string(b)) == "" {
+			continue
+		}
+		return string(b)
+	}
+	return ""
+}
+
+// regularFileWithoutSymlinks resolves rel (slash-separated, relative) under root and reports whether every component exists, none is a symlink, and the last is a regular file.
+func regularFileWithoutSymlinks(root, rel string) (string, bool) {
+	if rel == "" || path.IsAbs(rel) || strings.HasPrefix(path.Clean(rel), "..") {
+		return "", false
+	}
+	cur := root
+	segs := strings.Split(path.Clean(rel), "/")
+	for i, seg := range segs {
+		cur = filepath.Join(cur, seg)
+		info, err := os.Lstat(cur)
+		if err != nil || info.Mode()&os.ModeSymlink != 0 {
+			return "", false
+		}
+		if i == len(segs)-1 && !info.Mode().IsRegular() {
+			return "", false
+		}
+	}
+	return cur, true
+}
+
+// PullRequestTemplate returns the pull request template of cwd's repository for its forge, or "" when it has none.
+func (s *Service) PullRequestTemplate(ctx context.Context, cwd string) string {
+	root, err := s.RepoRoot(ctx, cwd)
+	if err != nil {
+		return ""
+	}
+	forge := ""
+	if info := s.ForgeInfo(ctx, cwd); info != nil {
+		forge = info.ID
+	}
+	return findPRTemplate(root, forge)
 }

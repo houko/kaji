@@ -186,6 +186,8 @@ type CheckDetailsRequest struct {
 	URL           string `json:"url,omitempty"`
 	WorkflowRunID int64  `json:"workflowRunId,omitempty"`
 	JobID         int64  `json:"jobId,omitempty"`
+	// TailLines is how many trailing log lines to keep per failed job; zero keeps the default 200.
+	TailLines int `json:"tailLines,omitempty"`
 }
 
 type CheckFailedJob struct {

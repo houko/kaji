@@ -307,7 +307,7 @@ func (s *Service) PRChecks(ctx context.Context, cwd string, number int) (*protoc
 	if number > 0 {
 		args = append(args, strconv.Itoa(number))
 	}
-	args = append(args, "--json", "number,title,body,state,url,isDraft,headRefName,baseRefName,mergeable,mergeStateStatus,autoMergeRequest,author,statusCheckRollup")
+	args = append(args, "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,autoMergeRequest,author,statusCheckRollup")
 	cmd := exec.CommandContext(tctx, "gh", args...)
 	cmd.Dir = cwd
 	out, err := cmd.Output()
@@ -322,6 +322,7 @@ func (s *Service) PRChecks(ctx context.Context, cwd string, number int) (*protoc
 		URL              string `json:"url"`
 		IsDraft          bool   `json:"isDraft"`
 		HeadRefName      string `json:"headRefName"`
+		HeadRefOid       string `json:"headRefOid"`
 		BaseRefName      string `json:"baseRefName"`
 		Mergeable        string `json:"mergeable"`
 		MergeStateStatus string `json:"mergeStateStatus"`
@@ -347,6 +348,7 @@ func (s *Service) PRChecks(ctx context.Context, cwd string, number int) (*protoc
 		URL:              raw.URL,
 		Author:           raw.Author.Login,
 		HeadBranch:       raw.HeadRefName,
+		HeadSHA:          raw.HeadRefOid,
 		BaseBranch:       raw.BaseRefName,
 		Draft:            raw.IsDraft,
 		Mergeable:        githubMergeable(raw.Mergeable),

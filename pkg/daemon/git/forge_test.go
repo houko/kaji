@@ -219,7 +219,7 @@ func TestGitLabMergeRefusesUnreadyMR(t *testing.T) {
 	unready := strings.Replace(strings.Replace(gitlabMRJSON, "%s", "abc", 1), `"detailed_merge_status":"mergeable"`, `"detailed_merge_status":"ci_still_running"`, 1)
 	fake := installFakeForgeCLI(t, map[string]string{"glab mr view 7 -F json": unready, "glab mr merge": "", "glab api --method POST": ""}, nil)
 	svc := NewService()
-	if err := svc.MergeChangeRequest(context.Background(), repo, 7, ""); err == nil {
+	if err := svc.MergeChangeRequest(context.Background(), repo, 7, "", ""); err == nil {
 		t.Fatal("expected merge to be refused")
 	}
 	if fake.called("glab mr merge") {

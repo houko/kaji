@@ -18,6 +18,8 @@ type ReviewInput struct {
 	Event    string
 	Body     string
 	Comments []protocol.ForgePRReviewComment
+	// HeadSHA pins the review to the head commit the reviewer read; empty reviews the current head.
+	HeadSHA string
 }
 
 // unsupportedForgeWrite reports a write the forge's CLI or API cannot perform.
@@ -53,7 +55,7 @@ func (s *Service) SetChangeRequestThreadResolved(ctx context.Context, req protoc
 	return f.SetThreadResolved(ctx, req.Cwd, number, req.ThreadID, req.Resolved)
 }
 
-// SubmitChangeRequestReview submits a review on a change request in cwd's repository. A comment review needs a summary or inline comments, and a change request needs a summary, as GitHub requires.
+// SubmitChangeRequestReview submits a review on a change request in cwd's repository. A comment review needs a summary or inline comments, and a change request needs a summary, as GitHub requires. With ExpectedHeadSHA the review is refused when the head moved and is pinned to that commit.
 func (s *Service) SubmitChangeRequestReview(ctx context.Context, req protocol.ForgePRReviewRequest) error {
 	in, err := normalizeReviewInput(req)
 	if err != nil {
@@ -62,6 +64,11 @@ func (s *Service) SubmitChangeRequestReview(ctx context.Context, req protocol.Fo
 	f, number, err := s.changeRequestTarget(ctx, req.Cwd, req.Number)
 	if err != nil {
 		return err
+	}
+	if strings.TrimSpace(req.ExpectedHeadSHA) != "" {
+		if in.HeadSHA, err = s.requireHead(ctx, f, req.Cwd, number, req.ExpectedHeadSHA); err != nil {
+			return err
+		}
 	}
 	return f.SubmitReview(ctx, req.Cwd, number, in)
 }
@@ -130,8 +137,8 @@ const (
 	ghPullRequestIDQuery = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) { id } }
 }`
-	ghAddReviewMutation = `mutation($pullRequestId: ID!, $event: PullRequestReviewEvent!, $body: String, $threads: [DraftPullRequestReviewThread]) {
-  addPullRequestReview(input: {pullRequestId: $pullRequestId, event: $event, body: $body, threads: $threads}) { pullRequestReview { id url } }
+	ghAddReviewMutation = `mutation($pullRequestId: ID!, $event: PullRequestReviewEvent!, $body: String, $threads: [DraftPullRequestReviewThread], $commitOID: GitObjectID) {
+  addPullRequestReview(input: {pullRequestId: $pullRequestId, event: $event, body: $body, threads: $threads, commitOID: $commitOID}) { pullRequestReview { id url } }
 }`
 )
 
@@ -220,7 +227,7 @@ func (g githubForge) SubmitReview(ctx context.Context, cwd string, number int, i
 	return githubGraphQL(ctx, cwd, host, ghAddReviewMutation, githubReviewVariables(pr.Repository.PullRequest.ID, in), nil)
 }
 
-// githubReviewVariables builds the addPullRequestReview variables; a multi-line comment sets startLine and startSide.
+// githubReviewVariables builds the addPullRequestReview variables; a multi-line comment sets startLine and startSide, and a pinned head sets commitOID.
 func githubReviewVariables(prID string, in ReviewInput) map[string]any {
 	threads := make([]map[string]any, 0, len(in.Comments))
 	for _, c := range in.Comments {
@@ -234,6 +241,9 @@ func githubReviewVariables(prID string, in ReviewInput) map[string]any {
 	vars := map[string]any{"pullRequestId": prID, "event": in.Event, "threads": threads}
 	if in.Body != "" {
 		vars["body"] = in.Body
+	}
+	if in.HeadSHA != "" {
+		vars["commitOID"] = in.HeadSHA
 	}
 	return vars
 }
@@ -290,7 +300,7 @@ func (gitlabForge) SetThreadResolved(ctx context.Context, cwd string, number int
 	return glabJSON(ctx, cwd, "PUT", mr+"/discussions/"+id, map[string]any{"resolved": resolved})
 }
 
-// SubmitReview maps a review onto GitLab: inline comments become diff discussions positioned on the MR's diff_refs, the summary a note, and APPROVE an approval. GitLab has no REST "request changes".
+// SubmitReview maps a review onto GitLab: inline comments become diff discussions positioned on the MR's diff_refs, the summary a note, and APPROVE an approval, which GitLab refuses with 409 when a pinned head is no longer the merge request's head. GitLab has no REST "request changes".
 func (g gitlabForge) SubmitReview(ctx context.Context, cwd string, number int, in ReviewInput) error {
 	if in.Event == protocol.PRReviewRequestChanges {
 		return unsupportedForgeWrite("gitlab", "requesting changes")
@@ -334,6 +344,9 @@ func (g gitlabForge) SubmitReview(ctx context.Context, cwd string, number int, i
 		}
 	}
 	if in.Event == protocol.PRReviewApprove {
+		if in.HeadSHA != "" {
+			return glabJSON(ctx, cwd, "POST", mr+"/approve", map[string]any{"sha": in.HeadSHA})
+		}
 		_, err := forgeCLI(ctx, cwd, "glab", "api", "--method", "POST", mr+"/approve")
 		return err
 	}
@@ -359,14 +372,18 @@ var giteaReviewEvents = map[string]string{
 	protocol.PRReviewRequestChanges: "REQUEST_CHANGES",
 }
 
-// SubmitReview posts repos/{owner}/{repo}/pulls/{index}/reviews with the inline comments at their new-side line.
+// SubmitReview posts repos/{owner}/{repo}/pulls/{index}/reviews with the inline comments at their new-side line, pinned to commit_id when the head is pinned.
 func (g giteaForge) SubmitReview(ctx context.Context, cwd string, number int, in ReviewInput) error {
 	repoPath, _ := giteaRepoAPIPath(ctx, cwd)
 	comments := make([]map[string]any, 0, len(in.Comments))
 	for _, c := range in.Comments {
 		comments = append(comments, map[string]any{"path": c.Path, "body": c.Body, "new_position": c.Line})
 	}
-	b, err := json.Marshal(map[string]any{"event": giteaReviewEvents[in.Event], "body": in.Body, "comments": comments})
+	review := map[string]any{"event": giteaReviewEvents[in.Event], "body": in.Body, "comments": comments}
+	if in.HeadSHA != "" {
+		review["commit_id"] = in.HeadSHA
+	}
+	b, err := json.Marshal(review)
 	if err != nil {
 		return err
 	}

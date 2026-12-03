@@ -58,6 +58,8 @@ type ForgePRReviewRequest struct {
 	Event    string                 `json:"event"`
 	Body     string                 `json:"body,omitempty"`
 	Comments []ForgePRReviewComment `json:"comments,omitempty"`
+	// ExpectedHeadSHA is the head commit the reviewer read; when set, the review is refused if the head moved and is pinned to that commit.
+	ExpectedHeadSHA string `json:"expectedHeadSha,omitempty"`
 }
 
 // ChangeRequestRef is a pull or merge request recognized by its web URL: a GitHub pull request (/pull/N), a GitLab merge request (/-/merge_requests/N) or a Gitea-family pull request (/pulls/N).

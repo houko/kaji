@@ -144,7 +144,7 @@ func TestGitHubSubmitReviewBuildsDraftThreads(t *testing.T) {
 	if v := graphQLVars(reqs[1]); !reflect.DeepEqual(v, want) {
 		t.Fatalf("review variables:\n got %v\nwant %v", v, want)
 	}
-	if !strings.Contains(graphQLQuery(reqs[1]), "addPullRequestReview(input: {pullRequestId: $pullRequestId, event: $event, body: $body, threads: $threads})") {
+	if !strings.Contains(graphQLQuery(reqs[1]), "addPullRequestReview(input: {pullRequestId: $pullRequestId, event: $event, body: $body, threads: $threads, commitOID: $commitOID})") {
 		t.Fatalf("review mutation: %s", graphQLQuery(reqs[1]))
 	}
 }

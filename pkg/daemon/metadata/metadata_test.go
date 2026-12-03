@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm/kaji/pkg/daemon/git"
 	"github.com/yldm/kaji/pkg/daemon/providers"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -142,6 +143,19 @@ func TestBuildMetadataPromptOverrides(t *testing.T) {
 	}
 	if !strings.HasPrefix(over, "CONTRACT") || !strings.HasSuffix(over, "AFTER") {
 		t.Fatalf("contract/after order: %s", over)
+	}
+}
+
+func TestPullRequestPromptFollowsTemplate(t *testing.T) {
+	diff := git.MetadataDiff{Files: []git.DiffStat{{Change: "M", Path: "fuel.go", Additions: 2}}, Patch: "+gauge"}
+	if plain := PullRequestPrompt(diff, "", nil, " \n"); strings.Contains(plain, "<pull-request-template>") {
+		t.Fatalf("a blank template adds nothing: %s", plain)
+	}
+	got := PullRequestPrompt(diff, "Write in Japanese.", nil, "## Summary\n\n## Testing\n- [ ] unit\n")
+	tmpl := strings.Index(got, "<pull-request-template>\n## Summary\n\n## Testing\n- [ ] unit\n</pull-request-template>")
+	host, patch := strings.Index(got, "Write in Japanese."), strings.Index(got, "+gauge")
+	if tmpl < 0 || host < 0 || patch < 0 || !(host < tmpl && tmpl < patch) {
+		t.Fatalf("template block missing or out of order: %s", got)
 	}
 }
 

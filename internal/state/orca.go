@@ -275,7 +275,7 @@ func (s *AppState) RefreshJiraIssues() {
 	}()
 }
 
-// StartWorkspaceFromIssue creates an isolated worktree + agent pre-prompted from a GitHub Issue.
+// StartWorkspaceFromIssue creates an isolated worktree and an agent briefed on an issue; the daemon renders the repository's issue prompt and derives the branch and title.
 func (s *AppState) StartWorkspaceFromIssue(issue protocol.ForgeIssue) {
 	ws := s.SelectedWorkspace()
 	if ws == nil {
@@ -285,21 +285,10 @@ func (s *AppState) StartWorkspaceFromIssue(issue protocol.ForgeIssue) {
 	if ws.OriginalWorkDir != "" {
 		baseCwd = ws.OriginalWorkDir
 	}
-	ref := issue.Identifier
-	if ref == "" {
-		ref = fmt.Sprintf("#%d", issue.Number)
-	}
-	prompt := fmt.Sprintf("Resolve %s issue %s: %s\n\n%s", issue.Provider, ref, issue.Title, strings.TrimSpace(issue.Body))
-	branch := "issue-" + strings.TrimPrefix(ref, "#")
-	if issue.Provider == "linear" {
-		branch = "linear-" + strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(ref, "#"), " ", "-"))
-	}
 	s.CreateWorkspace(protocol.CreateWorkspaceRequest{
 		ProjectID:      ws.ProjectID,
 		Cwd:            baseCwd,
-		Title:          fmt.Sprintf("#%d %s", issue.Number, issue.Title),
 		CreateWorktree: true,
-		BranchName:     branch,
 		BaseBranch:     ws.BaseBranch,
 		InitialAgent: &protocol.AgentConfig{
 			Provider:        s.ComposerProvider.GetUntracked(),
@@ -308,7 +297,7 @@ func (s *AppState) StartWorkspaceFromIssue(issue protocol.ForgeIssue) {
 			ThinkingOption:  s.ComposerThinking.GetUntracked(),
 			ProviderOptions: s.ComposerOptions.GetUntracked(),
 		},
-		InitialPrompt: prompt,
+		Issue: &issue,
 	})
 }
 
