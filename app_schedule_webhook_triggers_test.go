@@ -151,4 +151,22 @@ func TestKajiScheduleWebhookTriggersVisual(t *testing.T) {
 	if got := app.Find("id:sched-webhook-events").Text; !strings.Contains(got, "pull_request.opened") {
 		t.Fatalf("events row %q", got)
 	}
+
+	// Turning the webhook off drops its endpoint and closes the dialog; turning it back on for the saved schedule keeps the dialog open on the new endpoint's address and secret.
+	app.Press("id:sched-webhook")
+	app.Press("id:sched-webhook-0")
+	app.WaitForGone("id:sched-webhook-events", 2*time.Second)
+	app.Press("id:sched-create-submit")
+	app.WaitForGone("id:sched-name", 5*time.Second)
+	app.WaitForGone(card+" >> text:/Webhook: GitHub/", 5*time.Second)
+	app.Press(card + " >> id:schedule-edit-" + sc.ID)
+	app.WaitFor("id:sched-webhook", 3*time.Second)
+	app.Press("id:sched-webhook")
+	app.Press("id:sched-webhook-1")
+	app.WaitFor("text:Appears once the schedule is saved", 3*time.Second)
+	app.Press("id:sched-create-submit")
+	app.WaitFor("text:Show once", 5*time.Second)
+	if got := app.Find("id:sched-webhook-url").Text; got == url || !strings.HasPrefix(got, "http://"+d.Addr()+protocol.WebhookPathPrefix) {
+		t.Fatalf("re-enabled webhook URL %q (old %q)", got, url)
+	}
 }
