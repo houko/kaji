@@ -73,9 +73,18 @@ func (u *ChatUXState) stashUntracked() []PromptStashEntry {
 
 // StashComposer moves the composer's text and attachments into the stash and clears the composer. It reports whether anything was stashed.
 func (u *ChatUXState) StashComposer() bool {
+	return u.stash(u.app.ComposerDraft, u.app.PendingAttachments)
+}
+
+// StashSplitComposer sets the split composer's content aside, as StashComposer does the main composer's.
+func (u *ChatUXState) StashSplitComposer() bool {
+	return u.stash(u.app.SplitDraft, u.app.SplitAttachments)
+}
+
+func (u *ChatUXState) stash(draft *core.Signal[string], attachments *core.Signal[[]protocol.AgentAttachment]) bool {
 	s := u.app
-	text := s.ComposerDraft.GetUntracked()
-	atts := s.PendingAttachments.GetUntracked()
+	text := draft.GetUntracked()
+	atts := attachments.GetUntracked()
 	if strings.TrimSpace(text) == "" && len(atts) == 0 {
 		return false
 	}
@@ -90,8 +99,8 @@ func (u *ChatUXState) StashComposer() bool {
 		s.NotifyError(err.Error())
 		return false
 	}
-	s.ComposerDraft.Set("")
-	s.PendingAttachments.Set(nil)
+	draft.Set("")
+	attachments.Set(nil)
 	return true
 }
 
@@ -152,10 +161,10 @@ func (u *ChatUXState) ConfirmReplacement() {
 
 func (u *ChatUXState) applyReplacement(r DraftReplacement) {
 	e := ComposerDraftEntry{Text: r.Entry.Text, Attachments: append([]protocol.AgentAttachment(nil), r.Entry.Attachments...)}
-	if r.Key == u.activeKey {
+	if text, atts := u.live(r.Key); text != nil {
 		u.app.Scope.Batch(func() {
-			u.app.ComposerDraft.Set(e.Text)
-			u.app.PendingAttachments.Set(e.Attachments)
+			text.Set(e.Text)
+			atts.Set(e.Attachments)
 		})
 	} else {
 		u.put(r.Key, e)

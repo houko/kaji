@@ -67,10 +67,11 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		return w > 0 && w < theme.CompactBreakpoint
 	})
 
-	// Close sidebar by default and default Diff to Unified when shrinking into compact phone layout.
+	// Close sidebar by default and default Diff to Unified when shrinking into compact phone layout; the state learns it has no room for an agent split.
 	cx.Effect(func() {
 		compact := isCompact.Get()
 		cx.Untrack(func() {
+			app.CompactLayout.Set(compact)
 			if compact {
 				app.SidebarOpen.Set(false)
 				app.ExplorerOpen.Set(false)
