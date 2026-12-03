@@ -9,7 +9,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// handleAgentOpsRPC implements agent lifecycle RPCs used by `kaji agent reload`; detach is served by the background/subagent handlers.
+// handleAgentOpsRPC implements agent lifecycle RPCs used by `kaji agent reload` and `kaji agent resume`; detach is served by the background/subagent handlers.
 func (d *Daemon) handleAgentOpsRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgAgentReloadReq:
@@ -24,6 +24,19 @@ func (d *Daemon) handleAgentOpsRPC(ctx context.Context, client *wsClient, sm pro
 			return true
 		}
 		d.sendSessionReply(client, protocol.MsgAgentReloadResp, sm.RequestID, protocol.AgentReloadResponse{Agent: snap, TimelineSize: size}, nil)
+		return true
+	case protocol.MsgAgentUsageLimitSetReq:
+		var req protocol.AgentUsageLimitSetRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgAgentUsageLimitSetResp, sm.RequestID, nil, err)
+			return true
+		}
+		snap, err := d.agents.SetUsageLimit(req)
+		if err != nil {
+			d.sendSessionReply(client, protocol.MsgAgentUsageLimitSetResp, sm.RequestID, nil, err)
+			return true
+		}
+		d.sendSessionReply(client, protocol.MsgAgentUsageLimitSetResp, sm.RequestID, protocol.AgentUsageLimitSetResponse{Agent: snap}, nil)
 		return true
 	}
 	return false

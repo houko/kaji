@@ -479,7 +479,10 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		Trigger: row,
 		Children: []core.Node{
 			core.Show{
-				When: func() bool { b := bucket(); return b == protocol.BucketAttention || b == protocol.BucketFailed },
+				When: func() bool {
+					b := bucket()
+					return b == protocol.BucketAttention || b == protocol.BucketFailed || b == protocol.BucketWaitingReset
+				},
 				Then: func(cx *core.Scope) core.Node {
 					return ui.MenuItem{
 						TestID:   "ws-mark-read-" + item().ID,

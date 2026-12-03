@@ -15,6 +15,7 @@ func (m *Manager) SetUsageObserver(fn func(agentID string, obs usage.Observation
 
 // OnUsageObserved implements providers.UsageObserverSink.
 func (s *managerSink) OnUsageObserved(obs usage.Observation) {
+	s.observeUsageWindows(obs.Windows)
 	s.mgr.mu.RLock()
 	fn := s.mgr.usageObserver
 	s.mgr.mu.RUnlock()

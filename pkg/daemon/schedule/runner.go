@@ -688,6 +688,10 @@ func (r *Runner) promptTargetAgent(sc protocol.Schedule, runID string) (string, 
 	if snap.Status == protocol.AgentStatusRunning || snap.Status == protocol.AgentStatusInitializing {
 		return "", fmt.Errorf("agent %s already has an active run", snap.ID)
 	}
+	if lim, waiting := r.agents.PendingResume(snap.ID); waiting {
+		// A new prompt would hit the same limit and cancel the continuation the agent waits for.
+		return "", fmt.Errorf("agent %s is waiting for its usage limit to reset at %s", snap.ID, lim.ResetAt.Format(time.RFC3339))
+	}
 	labels := runLabels(sc, runID)
 	if !sc.Silent {
 		// An empty value removes a silent label an earlier round of this agent may have left.
@@ -749,9 +753,12 @@ func (r *Runner) launchNewAgent(sc protocol.Schedule, run *protocol.ScheduleRun,
 	return ag.ID, nil
 }
 
-// await waits for the run's turn; on daemon shutdown the run is left "running" and failed on the next start.
+// await waits for the run's turn; on daemon shutdown the run is left "running" and failed on the next start. A turn stopped by its account usage limit is waiting, not failed: the run follows the continuation at reset, and fails only if the continuation is canceled.
 func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops WorkspaceOps) {
 	waitRes, err := r.agents.WaitForFinish(r.ctx, run.AgentID)
+	for err == nil && waitRes.Agent.Status == protocol.AgentStatusError && r.agents.WaitForResume(r.ctx, run.AgentID) {
+		waitRes, err = r.agents.WaitForFinish(r.ctx, run.AgentID)
+	}
 	if r.ctx.Err() != nil {
 		return
 	}

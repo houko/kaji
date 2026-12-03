@@ -124,6 +124,7 @@ type agentSummary struct {
 	LastError          string                            `json:"lastError,omitempty"`
 	QueuedMessages     int                               `json:"queuedMessages,omitempty"`
 	PendingPermissions []protocol.AgentPermissionRequest `json:"pendingPermissions,omitempty"`
+	UsageLimit         *protocol.AgentUsageLimit         `json:"usageLimit,omitempty"`
 	UpdatedAt          time.Time                         `json:"updatedAt"`
 }
 
@@ -142,6 +143,7 @@ func summarize(a protocol.AgentSnapshot) agentSummary {
 		LastError:          a.LastError,
 		QueuedMessages:     len(a.QueuedMessages),
 		PendingPermissions: a.PendingPermissions,
+		UsageLimit:         a.UsageLimit,
 		UpdatedAt:          a.UpdatedAt,
 	}
 }

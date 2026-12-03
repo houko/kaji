@@ -40,6 +40,15 @@ func (s *Service) Observe(obs Observation) (protocol.UsageSnapshot, bool) {
 	return protocol.UsageSnapshot{}, false
 }
 
+// Windows returns the usage windows of the provider's last successful snapshot, nil when none is cached.
+func (s *Service) Windows(provider string) []protocol.UsageMetric {
+	snap, ok := s.cachedSnapshot(provider)
+	if !ok || snap.Status != "ok" {
+		return nil
+	}
+	return snap.Metrics
+}
+
 func mergeObservation(snap protocol.UsageSnapshot, obs Observation) (protocol.UsageSnapshot, bool) {
 	matched := false
 	metrics := append([]protocol.UsageMetric(nil), snap.Metrics...)
