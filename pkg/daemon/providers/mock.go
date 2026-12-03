@@ -91,6 +91,12 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	// The demo agent keeps no memory between turns, so chat history handed to a forked, rewound or switched agent only gets in the way of its prompt keywords.
 	req.Prompt = stripChatHistoryHandoff(req.Prompt)
 
+	// The demo account hits its usage limit on request, so the reset banner and automatic continuation can be explored without a subscription.
+	if strings.Contains(strings.ToLower(req.Prompt), "usage limit") {
+		reset := time.Now().Add(2 * time.Hour).Truncate(time.Minute)
+		return TurnResult{}, &UsageLimitError{Message: "You've hit your limit · resets " + reset.Local().Format("3:04pm"), ResetAt: reset}
+	}
+
 	// 1. Stream reasoning.
 	sink.OnReasoningDelta("Inspecting workspace files in " + filepath.Base(req.Cwd) + " and planning minimal changes.")
 	if err := m.sleep(ctx, m.StepDelay); err != nil {

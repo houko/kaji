@@ -389,6 +389,8 @@ type DaemonConfig struct {
 	HandoffTokenBudget int `json:"handoffTokenBudget,omitempty" yaml:"handoff_token_budget,omitempty"`
 	// TurnStallMinutes stops a running turn that has had no progress events for this many minutes (0 disables, at most MaxTurnStallMinutes). Time spent waiting for the user, running background tasks or with the machine asleep does not count.
 	TurnStallMinutes int `json:"turnStallMinutes" yaml:"turn_stall_minutes"`
+	// UsageLimitAutoResume continues an agent automatically when the account usage limit its turn hit resets; on by default, and each agent's banner can cancel or re-arm it.
+	UsageLimitAutoResume bool `json:"usageLimitAutoResume" yaml:"usage_limit_auto_resume"`
 }
 
 // ProviderUserConf stores per-provider overrides. An entry whose key is not a built-in provider id and that sets Extends defines a new provider profile (e.g. a Claude profile with its own ANTHROPIC_BASE_URL).

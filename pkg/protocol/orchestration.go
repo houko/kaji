@@ -16,6 +16,8 @@ const (
 const (
 	AgentMessageKindMessage      = "agent-message"
 	AgentMessageKindNotification = "agent-notification"
+	// AgentMessageKindUsageResume is the daemon continuing a turn once its account usage limit reset; it is recorded as a TimelineUsageResumed row, not as a user message.
+	AgentMessageKindUsageResume = "usage-resume"
 )
 
 // Events carried by an agent-notification source.

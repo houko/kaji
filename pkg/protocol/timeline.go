@@ -16,6 +16,8 @@ const (
 	TimelineCompaction       TimelineItemType = "compaction"
 	TimelinePlugin           TimelineItemType = "plugin"
 	TimelineProviderSwitch   TimelineItemType = "provider_switch"
+	// TimelineUsageResumed records the prompt the daemon sent to continue a turn after its account usage limit reset.
+	TimelineUsageResumed TimelineItemType = "usage_resumed"
 )
 
 // ToolCallStatus tracks the lifecycle of an individual tool invocation.

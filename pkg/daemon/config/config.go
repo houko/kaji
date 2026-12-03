@@ -70,15 +70,16 @@ func ResolveHomeDir(override string) (string, error) {
 // DefaultConfig returns sensible Paseo-compatible defaults.
 func DefaultConfig() protocol.DaemonConfig {
 	return protocol.DaemonConfig{
-		ListenAddr:       "127.0.0.1:6767",
-		RelayEnabled:     false,
-		RelayURL:         "wss://relay.paseo.sh",
-		RelayUseTLS:      true,
-		RequireProtected: true,
-		DefaultProvider:  "claude",
-		ServeWebUI:       true,
-		InjectKajiTools:  true,
-		TurnStallMinutes: protocol.DefaultTurnStallMinutes,
+		ListenAddr:           "127.0.0.1:6767",
+		RelayEnabled:         false,
+		RelayURL:             "wss://relay.paseo.sh",
+		RelayUseTLS:          true,
+		RequireProtected:     true,
+		DefaultProvider:      "claude",
+		ServeWebUI:           true,
+		InjectKajiTools:      true,
+		TurnStallMinutes:     protocol.DefaultTurnStallMinutes,
+		UsageLimitAutoResume: true,
 		TerminalProfiles: []protocol.TerminalProfile{
 			{ID: "default", Name: "Default Shell", Default: true},
 		},

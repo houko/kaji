@@ -55,6 +55,8 @@ type claudeTurn struct {
 	done           chan struct{}
 	err            error
 	autonomousDone func(TurnResult, error)
+	// limitText is the text of a rate_limit API error envelope; the turn's error result then reports a usage limit instead of streaming it as a reply.
+	limitText string
 }
 
 type claudeTaskInfo struct {
@@ -102,6 +104,8 @@ type claudeSession struct {
 	idleTimer      *time.Timer
 	closing        bool
 	controlWaiters map[string]chan map[string]any
+	// rejectedLimits holds the reset time of each rate-limit window a rate_limit_event rejected. It lives on the session rather than the turn: once Claude Code knows a window is rejected it refuses later turns locally without another event.
+	rejectedLimits map[string]time.Time
 
 	// Background inventory (background_tasks_changed) and the tool inputs that describe its items.
 	liveTasks    []claudeTaskInfo
@@ -677,6 +681,7 @@ func (s *claudeSession) handle(ev map[string]any) {
 		if turn := s.currentTurn(); turn != nil {
 			observeUsage(turn.sink, usage.Observation{Provider: "claude", Windows: readClaudeRateLimitUsage(ev["rate_limit_info"])})
 		}
+		s.trackRateLimitRejection(ev["rate_limit_info"])
 	case "control_request":
 		go s.handleControlRequest(ev)
 	case "control_response":
@@ -704,6 +709,11 @@ func (s *claudeSession) handle(ev map[string]any) {
 			return
 		}
 		if turn := s.activeTurn(); turn != nil {
+			if apiErr, _ := ev["error"].(string); typ == "assistant" && apiErr == "rate_limit" {
+				// Claude Code reports a refused request as an assistant message carrying the error; the turn's error result settles it as a usage limit.
+				turn.limitText = assistantText(ev)
+				return
+			}
 			s.dispatch(turn, typ, ev)
 		}
 	case "result":
@@ -729,6 +739,8 @@ func (s *claudeSession) handle(ev map[string]any) {
 		if turn.autonomousDone != nil && turn.ctx.Err() != nil {
 			// An aborted autonomous turn settles as canceled; user turns report their own cancellation from runTurn.
 			err = turn.ctx.Err()
+		} else if limitErr := s.usageLimitResult(turn, ev); limitErr != nil {
+			err = limitErr
 		}
 		s.finishTurn(turn, err)
 	}
@@ -1192,4 +1204,73 @@ func (s *claudeSession) refreshInventoryLocked() ([]BackgroundWorkInput, bool) {
 	}
 	s.published = items
 	return items, true
+}
+
+// trackRateLimitRejection records or clears the rejected window a rate_limit_event describes.
+func (s *claudeSession) trackRateLimitRejection(info any) {
+	window, resetAt, rejected, ok := readClaudeRateLimitRejection(info)
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !rejected {
+		delete(s.rejectedLimits, window)
+		return
+	}
+	if resetAt.IsZero() {
+		return
+	}
+	if s.rejectedLimits == nil {
+		s.rejectedLimits = make(map[string]time.Time)
+	}
+	s.rejectedLimits[window] = resetAt
+}
+
+// usageLimitResult turns an error result into a UsageLimitError when the turn hit a rate_limit error or a window is rejected. Several rejected windows reset at the latest of them, since waking earlier only hits the limit again. Windows already past their reset are reported once and then dropped: Claude Code refuses locally without a new event, so repeating a stale time would schedule immediate retries forever.
+func (s *claudeSession) usageLimitResult(turn *claudeTurn, ev map[string]any) error {
+	if isErr, _ := ev["is_error"].(bool); !isErr || turn.ctx.Err() != nil {
+		return nil
+	}
+	s.mu.Lock()
+	var resetAt time.Time
+	for _, at := range s.rejectedLimits {
+		if at.After(resetAt) {
+			resetAt = at
+		}
+	}
+	now := time.Now()
+	for window, at := range s.rejectedLimits {
+		if !at.After(now) {
+			delete(s.rejectedLimits, window)
+		}
+	}
+	s.mu.Unlock()
+	if turn.limitText == "" && resetAt.IsZero() {
+		return nil
+	}
+	msg, _ := ev["result"].(string)
+	msg = strings.TrimSpace(msg)
+	if msg == "" {
+		msg = turn.limitText
+	}
+	if msg == "" {
+		msg = "Claude usage limit reached"
+	}
+	return &UsageLimitError{Message: msg, ResetAt: resetAt}
+}
+
+// assistantText joins the text blocks of an assistant frame.
+func assistantText(ev map[string]any) string {
+	msg, _ := ev["message"].(map[string]any)
+	content, _ := msg["content"].([]any)
+	var parts []string
+	for _, b := range content {
+		if block, _ := b.(map[string]any); block["type"] == "text" {
+			if t, _ := block["text"].(string); t != "" {
+				parts = append(parts, t)
+			}
+		}
+	}
+	return strings.TrimSpace(strings.Join(parts, "\n"))
 }
