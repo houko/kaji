@@ -536,20 +536,9 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 			trigger = treeRow(cx, app, item, nest, row)
 		}
 	}
-	// Dragged onto the chat's right edge, the row opens the workspace's most recent agent in the split; its menu's Open in split does the same.
-	trigger = dragdrop.Source{
-		View: core.View{
-			LabelFunc: func() string { return item().Title },
-			Style:     core.Style{MinWidth: core.Pt(0)},
-			Children:  []core.Node{trigger},
-		},
-		Data: func() any {
-			if app.CompactLayout.GetUntracked() {
-				return nil
-			}
-			return state.AgentSplitDrag{WorkspaceID: item().ID}
-		},
-		Preview: func(any) core.Node { return splitDragPreview(cx, item().Title) },
+	// The row's agent can be dragged onto the composer to mention it; on compact screens the sidebar is a sheet over the composer, so the row only scrolls.
+	if onDismiss == nil {
+		trigger = agentDragSource(app, item, trigger)
 	}
 	return ui.ContextMenu{
 		Trigger: trigger,
@@ -617,6 +606,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 				When: func() bool { return !item().Archived },
 				Then: func(cx *core.Scope) core.Node { return snoozeSubmenu(cx, app, item) },
 			},
+			agentRefMenuItems(cx, app, item),
 			ui.MenuItem{
 				TestID:   "ws-menu-rename-" + item().ID,
 				TextFunc: func() string { return locales.ShellRename(cx) },

@@ -82,6 +82,7 @@ func (d *Daemon) startConnectedHosts() {
 	d.conn.links = hub.NewLinkManager(d.store, d.cfgMgr.ServerID(), d.broadcastHostsChanged)
 	d.conn.links.Sync()
 	d.mcp.SetRemoteHosts(mcpRemoteHosts{d: d})
+	d.agents.SetRemoteAgents(mcpRemoteHosts{d: d})
 	d.tunnels.OnChange(func(e protocol.TunnelExposure) {
 		d.broadcastSessionEvent(protocol.MsgTunnelExposureChanged, e)
 	})

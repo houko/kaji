@@ -93,8 +93,8 @@ type Manager struct {
 	autoResumeDefault func() bool
 	// autoReviewer is the model reviewer of the auto permission mode (see auto_review.go). It is atomic because it is read while a turn waits on a permission.
 	autoReviewer atomic.Pointer[autoreview.Generator]
-	// turnHold keeps new turns from starting while the daemon settles for a restart (see restart_hold.go).
-	turnHold atomic.Bool
+	// reading serves read_agent and references to agents on connected hosts (see read_agent.go).
+	reading agentReading
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {

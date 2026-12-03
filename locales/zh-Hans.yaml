@@ -2912,6 +2912,12 @@ composerCopyPromptLink:
   message: 复制提示词链接
 composerPromptLinkCopied:
   message: 已复制提示词链接
+composerCopyAgentLink:
+  message: 复制智能体链接
+composerAgentLinkCopied:
+  message: 已复制智能体链接
+composerAgentRefArchived:
+  message: 已归档
 promptLinkHiddenStripped:
   message: "{count, plural, other {已从链接中的提示词移除 # 个隐藏字符}}"
 promptLinkTooLong:
