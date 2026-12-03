@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/internal/state"
 )
 
 // installFakeCodex puts a codex stand-in first on PATH, so the host lists Codex as ready without running the real CLI: it answers --version and fails every turn.
@@ -20,6 +22,13 @@ func installFakeCodex(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// chooseNewWorkspaceProvider picks the provider of the open New Workspace dialog's agent by its label. Tests that script the demo agent pick it, as the dialog otherwise starts with the first ready provider of the machine running the test.
+func chooseNewWorkspaceProvider(app *nsgotest.App, label string) {
+	app.Press("id:new-ws-provider")
+	app.Press("role:option /" + label + "/")
+	app.WaitFor("id:new-ws-provider >> text:/"+label+"/", 3*time.Second)
 }
 
 // assertNewAgentDraft checks the composer is on a new-agent draft set to provider and mode.
@@ -38,7 +47,8 @@ func TestKajiNewAgentUnify(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	installFakeCodex(t)
-	app, _ := startTestApp(t, 1280, 820)
+	// Headless, the app sets its application menu only on a desktop OS, so the Agent menu can be chosen.
+	app := startShellTestApp(t, state.BootOptions{SkipFirstRun: true}, nsgotest.Environment(core.Environment{OS: core.OSMacOS}))
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
