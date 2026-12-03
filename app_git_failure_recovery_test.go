@@ -52,15 +52,15 @@ func TestKajiGitFailureRecovery(t *testing.T) {
 	app.Type("id:diff-commit-msg", "feat: count greetings")
 	app.Press("id:diff-commit-btn")
 	app.WaitFor("id:git-recovery-card", 10*time.Second)
-	app.WaitFor(`id:git-recovery-title >> text:"Commit hook failed"`, 3*time.Second)
-	app.WaitFor("id:git-recovery-details >> text:lint: 1 issue found", 3*time.Second)
+	app.WaitFor(`id:git-recovery-card >> text:"Commit hook failed"`, 3*time.Second)
+	app.WaitFor("id:git-recovery-card >> text:1 issue found", 3*time.Second)
 	app.Type("id:git-recovery-instruction", "Keep the greeting text unchanged")
 	app.Settle()
 	app.Screenshot("git-failure-recovery/commit-hook-card")
 
 	// Pick the workspace's agent in the target picker and send.
 	app.Press("id:git-recovery-target")
-	app.Press("text:" + agent.Title)
+	app.Press("role:option " + agent.Title)
 	app.Press("id:git-recovery-send")
 	app.WaitForGone("id:git-recovery-card", 5*time.Second)
 	app.WaitFor("text:Fix the failed git commit in this worktree", 5*time.Second)
@@ -109,8 +109,8 @@ func TestKajiGitFailureRecovery(t *testing.T) {
 
 	app.Press("id:tab-git")
 	app.WaitFor("id:pane-git", 3*time.Second)
-	app.WaitFor(`id:git-recovery-title >> text:"Rebase stopped on conflicts"`, 15*time.Second)
-	app.WaitFor("id:git-recovery-details >> text:README.md", 3*time.Second)
+	app.WaitFor(`id:git-recovery-card >> text:"Rebase stopped on conflicts"`, 15*time.Second)
+	app.WaitFor("id:git-recovery-card >> text:README.md", 3*time.Second)
 	if app.Exists("id:git-recovery-dismiss") {
 		t.Fatal("a paused rebase cannot be dismissed")
 	}
