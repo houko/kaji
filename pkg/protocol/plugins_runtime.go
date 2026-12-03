@@ -40,6 +40,33 @@ const (
 	PluginStatusDisabled = "disabled"
 )
 
+// DefaultPluginHookPriority is the priority of a plugin hook its manifest gives none (see PluginManifest.HookPriorities).
+const DefaultPluginHookPriority = 100
+
+// Sources of the prompt that starts a turn, as agent.turn.before reports it: the user, the user's queued message, the agent's goal, a schedule run, another agent, an agent.turn.after continue, and the daemon resending a prompt after an account usage limit reset.
+const (
+	PluginTurnSourceUser     = "user"
+	PluginTurnSourceQueue    = "queue"
+	PluginTurnSourceGoal     = "goal"
+	PluginTurnSourceSchedule = "schedule"
+	PluginTurnSourceAgent    = "agent"
+	PluginTurnSourcePlugin   = "plugin"
+	PluginTurnSourceResume   = "resume"
+)
+
+// Decisions a plugin answers tool.permission.before with.
+const (
+	PluginPermissionAllow = "allow"
+	PluginPermissionDeny  = "deny"
+	PluginPermissionAsk   = "ask"
+)
+
+// PromptCancel details a TimelinePromptCanceled row: the plugin's reason, and whether the prompt goes back to the composer it was sent from (a user's own message).
+type PromptCancel struct {
+	Reason           string `json:"reason,omitempty"`
+	ReturnToComposer bool   `json:"returnToComposer,omitempty"`
+}
+
 // PluginServerSpec declares a plugin's long-running server process. Command is an argv array run from the plugin directory without a shell.
 type PluginServerSpec struct {
 	Command []string          `json:"command" yaml:"command"`

@@ -24,6 +24,8 @@ const (
 	TimelineGoalAchieved TimelineItemType = "goal_achieved"
 	// TimelineAutoReview records a decision auto mode made for a tool request without asking the user, or its once-per-session reviewer-unavailable notice.
 	TimelineAutoReview TimelineItemType = "auto_review"
+	// TimelinePromptCanceled records a prompt a plugin's agent.turn.before dropped before it reached the agent: PluginID names the plugin, Text and Attachments are the prompt, and Cancel holds the reason.
+	TimelinePromptCanceled TimelineItemType = "prompt_canceled"
 )
 
 // ToolCallStatus tracks the lifecycle of an individual tool invocation.
@@ -120,6 +122,8 @@ type TimelineItem struct {
 	Goal *TimelineGoal `json:"goal,omitempty"`
 	// AutoReview details a TimelineAutoReview row.
 	AutoReview *AutoReview `json:"autoReview,omitempty"`
+	// Cancel details a TimelinePromptCanceled row.
+	Cancel *PromptCancel `json:"cancel,omitempty"`
 }
 
 // TurnDiffStat summarizes what one agent turn changed in its checkout, between its start and end checkpoints.
