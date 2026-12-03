@@ -82,6 +82,7 @@ func newLimitTestManager(t *testing.T, prov *turnLimitProvider, cfg protocol.Dae
 	mgr.limits.slice = 5 * time.Millisecond
 	mgr.limits.suspendGap = time.Hour
 	mgr.limits.grace = 50 * time.Millisecond
+	mgr.limits.settle = 20 * time.Millisecond
 	mgr.SetLimitConfig(func() protocol.DaemonConfig { return cfg })
 	return mgr
 }
@@ -220,6 +221,34 @@ func TestTurnCostLimitStopsTurn(t *testing.T) {
 	}
 }
 
+// Claude reports a turn's cost only in its final result: a turn whose last report crosses its cost limit has ended already, so it settles as finished with a warning rather than as stopped.
+func TestTurnCostLimitCrossedAtTurnEndWarns(t *testing.T) {
+	mgr := newLimitTestManager(t, &turnLimitProvider{}, protocol.DaemonConfig{TurnMaxCostUSD: 1})
+	mgr.limits.settle = time.Minute
+	ag := createLimitAgent(t, mgr, protocol.CreateAgentRequest{})
+	send(t, mgr, protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "cost:1.5"})
+	waitTurnFinished(t, mgr, ag.ID)
+
+	deadline := time.Now().Add(5 * time.Second)
+	var notices, stops []protocol.TurnLimit
+	for time.Now().Before(deadline) {
+		if notices, stops = limitRows(t, mgr, ag.ID); len(notices) > 0 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	snap, _ := mgr.Get(ag.ID)
+	if snap.Status != protocol.AgentStatusIdle || snap.LastError != "" || (snap.Limits.Stop != nil) {
+		t.Fatalf("status = %s, lastError = %q, stop = %+v", snap.Status, snap.LastError, snap.Limits.Stop)
+	}
+	if len(stops) != 0 || len(notices) != 1 || notices[0].Kind != protocol.LimitTurnCost {
+		t.Fatalf("notices = %+v, stops = %+v", notices, stops)
+	}
+	if math.Abs(snap.Limits.CostUsedUSD-1.5) > 1e-9 {
+		t.Fatalf("lifetime cost = %v, want 1.5", snap.Limits.CostUsedUSD)
+	}
+}
+
 func TestCostLimitsSkipProviderWithoutCost(t *testing.T) {
 	mgr := newLimitTestManager(t, &turnLimitProvider{}, protocol.DaemonConfig{TurnMaxCostUSD: 0.01, AgentMaxCostUSD: 0.01})
 	ag := createLimitAgent(t, mgr, protocol.CreateAgentRequest{})
@@ -258,6 +287,14 @@ func TestCostCapHoldsNextTurnAndKeepsQueue(t *testing.T) {
 	}
 	if _, stops := limitRows(t, mgr, ag.ID); len(stops) != 1 {
 		t.Fatalf("got %d stop cards, want 1", len(stops))
+	}
+
+	// "Send now" on a held queue keeps the message in its place.
+	if _, err := mgr.PromoteQueuedMessageNow(ag.ID, snap.QueuedMessages[1].ID); err == nil {
+		t.Fatal("sent a queued message past the cost cap")
+	}
+	if snap, _ = mgr.Get(ag.ID); len(snap.QueuedMessages) != 2 || snap.QueuedMessages[0].Text != "first after cap" || prov.lastPrompt() != "cost:1.5" {
+		t.Fatalf("after send now: queued = %+v, last prompt %q", snap.QueuedMessages, prov.lastPrompt())
 	}
 
 	// A stale card cannot act.

@@ -4003,7 +4003,7 @@ var textsEn = i18n.NewTexts(""+
 	"Automatic"+
 	"Unable to update auto review"+
 	"Limits"+
-	"Time spent waiting for your answer or with the computer asleep does not count. Cost limits apply only to providers that report cost, such as Claude; others are limited by time and turns. Override them for one agent with kaji agent limits."+
+	"Time spent waiting for your answer or with the computer asleep does not count. Cost limits apply only to providers that report cost; Claude reports a turn's cost when the turn ends, so its turn cost limit warns rather than stops. Other providers are limited by time, turns and tokens. Override them for one agent with kaji agent limits."+
 	"Turn time limit"+
 	"Stops a turn that runs longer"+
 	"Turn cost limit"+
@@ -5328,7 +5328,7 @@ var textsEn = i18n.NewTexts(""+
 		9,
 		28,
 		6,
-		238,
+		336,
 		15,
 		29,
 		15,
@@ -6656,7 +6656,7 @@ var textsJa = i18n.NewTexts(""+
 	"自動"+
 	"自動レビューの設定を更新できません"+
 	"上限"+
-	"返答待ちやスリープ中の時間は数えません。費用の上限は費用を報告するプロバイダー（Claude など）にだけ適用され、その他は時間とターン数で制限されます。個別のエージェントは kaji agent limits で上書きできます。"+
+	"返答待ちやスリープ中の時間は数えません。費用の上限は費用を報告するプロバイダーにだけ適用されます。Claude はターンの終了時に費用を報告するため、ターンの費用上限は警告のみで停止しません。その他のプロバイダーは時間、ターン数、トークン数で制限されます。個別のエージェントは kaji agent limits で上書きできます。"+
 	"ターンの時間上限"+
 	"超えたターンを停止します"+
 	"ターンの費用上限"+
@@ -7981,7 +7981,7 @@ var textsJa = i18n.NewTexts(""+
 		6,
 		51,
 		6,
-		293,
+		446,
 		24,
 		36,
 		24,
@@ -9309,7 +9309,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"自动"+
 	"无法更新自动审查设置"+
 	"上限"+
-	"等待你回复或电脑休眠的时间不计入。费用上限只对会报告费用的提供方（如 Claude）生效，其他提供方只受时长和轮数限制。可用 kaji agent limits 为单个代理单独设置。"+
+	"等待你回复或电脑休眠的时间不计入。费用上限只对会报告费用的提供方生效；Claude 在一轮结束时才报告费用，所以单轮费用上限对它只提醒、不中止。其他提供方受时长、轮数和 token 限制。可用 kaji agent limits 为单个代理单独设置。"+
 	"单轮时长上限"+
 	"超过后停止本轮"+
 	"单轮费用上限"+
@@ -10634,7 +10634,7 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		30,
 		6,
-		221,
+		309,
 		18,
 		21,
 		18,
@@ -21300,7 +21300,7 @@ func SettingsLimitsTitle(cx *core.Scope) string { return For(cx).SettingsLimitsT
 // SettingsLimitsTitle is the package's SettingsLimitsTitle in the language of msgs.
 func (msgs Messages) SettingsLimitsTitle() string { return msgs.text(textSettingsLimitsTitle) }
 
-// SettingsLimitsFooter says "Time spent waiting for your answer or with the computer asleep does not count. Cost limits apply only to providers that report cost, such as Claude; others are limited by time and turns. Override them for one agent with kaji agent limits."
+// SettingsLimitsFooter says "Time spent waiting for your answer or with the computer asleep does not count. Cost limits apply only to providers that report cost; Claude reports a turn's cost when the turn ends, so its turn cost limit warns rather than stops. Other providers are limited by time, turns and tokens. Override them for one agent with kaji agent limits."
 // in the language the app shows under cx.
 func SettingsLimitsFooter(cx *core.Scope) string { return For(cx).SettingsLimitsFooter() }
 

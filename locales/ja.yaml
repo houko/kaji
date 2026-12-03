@@ -1993,7 +1993,7 @@ autoReviewSaveError:
 settingsLimitsTitle:
   message: 上限
 settingsLimitsFooter:
-  message: 返答待ちやスリープ中の時間は数えません。費用の上限は費用を報告するプロバイダー（Claude など）にだけ適用され、その他は時間とターン数で制限されます。個別のエージェントは kaji agent limits で上書きできます。
+  message: 返答待ちやスリープ中の時間は数えません。費用の上限は費用を報告するプロバイダーにだけ適用されます。Claude はターンの終了時に費用を報告するため、ターンの費用上限は警告のみで停止しません。その他のプロバイダーは時間、ターン数、トークン数で制限されます。個別のエージェントは kaji agent limits で上書きできます。
 settingsLimitsTurnTime:
   message: ターンの時間上限
 settingsLimitsTurnTimeDetail:

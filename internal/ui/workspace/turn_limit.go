@@ -217,9 +217,9 @@ func limitUnit(cx *core.Scope, lim protocol.TurnLimit) string {
 	return "USD"
 }
 
-// suggestedLimit is the value the raise editor starts from: twice the limit that was reached.
+// suggestedLimit is the value the raise editor starts from: twice the limit that was reached, or the limit's worth above what is already used when the last turn overshot it further.
 func suggestedLimit(lim protocol.TurnLimit) float64 {
-	v := math.Max(lim.Limit*2, 1)
+	v := math.Max(math.Max(lim.Limit*2, lim.Used+lim.Limit), 1)
 	if lim.Measure == protocol.LimitMeasureMinutes {
 		v = math.Min(v, protocol.MaxTurnMaxMinutes)
 	}

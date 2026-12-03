@@ -1993,7 +1993,7 @@ autoReviewSaveError:
 settingsLimitsTitle:
   message: 上限
 settingsLimitsFooter:
-  message: 等待你回复或电脑休眠的时间不计入。费用上限只对会报告费用的提供方（如 Claude）生效，其他提供方只受时长和轮数限制。可用 kaji agent limits 为单个代理单独设置。
+  message: 等待你回复或电脑休眠的时间不计入。费用上限只对会报告费用的提供方生效；Claude 在一轮结束时才报告费用，所以单轮费用上限对它只提醒、不中止。其他提供方受时长、轮数和 token 限制。可用 kaji agent limits 为单个代理单独设置。
 settingsLimitsTurnTime:
   message: 单轮时长上限
 settingsLimitsTurnTimeDetail:

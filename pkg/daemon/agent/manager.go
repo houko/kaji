@@ -422,10 +422,20 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 	la.snap.MoveProposal = nil
 	held := la.limitHoldLocked(limitCfg)
 	if held != nil && src != nil && src.Kind == protocol.AgentMessageKindGoal {
-		// A goal turn is not queued behind a cost cap or budget; the goal continues once the limit is raised.
-		snap := la.snap
+		// A goal turn is not queued behind a cost cap or budget; the goal continues once the limit is raised. A cap lowered in settings holds the goal without a turn ending in it, so the stop is recorded here then.
+		stop := holdTurnLocked(la, held, "")
+		if stop == nil {
+			snap := la.snap
+			la.mu.Unlock()
+			return snap, nil
+		}
+		markHeldAttention(&la.snap, time.Now().UTC())
+		saved, _ := m.store.SaveAgent(la.snap)
+		la.snap = saved
 		la.mu.Unlock()
-		return snap, nil
+		m.broadcastUpdate(saved)
+		m.recordLimitRow(la, limitStopItem(*stop))
+		return saved, nil
 	}
 	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session; one sent to an agent held at its cost cap or budget waits until the limit is raised.
 	if la.rewinding || held != nil || la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing {
@@ -1537,6 +1547,7 @@ func (s *managerSink) OnNotice(severity, text string) {
 }
 
 func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.AgentUsage) {
+	s.mgr.turnLimitsReturned(s.agentID, s.turnID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.reasoningRow != nil && s.reasoningRow.Item.Streaming {

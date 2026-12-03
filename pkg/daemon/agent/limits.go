@@ -20,6 +20,9 @@ import (
 // limitContinuePrompt continues the work a limit stopped when nothing else waits in the queue.
 const limitContinuePrompt = "Continue where you left off."
 
+// limitCostSettle is how long a turn that reached its cost limit may take to end on its own before it is stopped: Claude reports a turn's cost only in its final result, so the report that crosses the limit usually arrives as the turn ends.
+const limitCostSettle = 2 * time.Second
+
 // maxLineageDepth bounds the parent chain walked to decide whether an agent descends from another.
 const maxLineageDepth = 64
 
@@ -37,16 +40,17 @@ type turnLimitWatch struct {
 	// config reads the daemon's limit settings; nil means no daemon limits.
 	config func() protocol.DaemonConfig
 	runs   map[string]*turnLimitRun
-	// minute, slice, suspendGap and grace default to the real durations; tests shrink them.
-	minute, slice, suspendGap, grace time.Duration
+	// minute, slice, suspendGap, grace and settle default to the real durations; tests shrink them.
+	minute, slice, suspendGap, grace, settle time.Duration
 }
 
 // turnLimitRun watches the time and cost of one running turn; its fields are guarded by turnLimitWatch.mu.
 type turnLimitRun struct {
 	agentID string
 	turnID  string
-	// settled is closed when the turn finishes.
-	settled chan struct{}
+	// settled is closed when the turn finishes; returned is closed when the provider returned from it, which can be a while before it finishes.
+	settled  chan struct{}
+	returned chan struct{}
 	// minutes and maxCost are the turn's effective limits; 0 is none.
 	minutes int
 	maxCost float64
@@ -179,7 +183,7 @@ func (m *Manager) watchTurnLimits(la *liveAgent, snap protocol.AgentSnapshot, tu
 		delete(m.limits.runs, snap.ID)
 		close(old.settled)
 	}
-	r := &turnLimitRun{agentID: snap.ID, turnID: turnID, settled: make(chan struct{}), minutes: minutes, maxCost: maxCost}
+	r := &turnLimitRun{agentID: snap.ID, turnID: turnID, settled: make(chan struct{}), returned: make(chan struct{}), minutes: minutes, maxCost: maxCost}
 	if m.limits.runs == nil {
 		m.limits.runs = make(map[string]*turnLimitRun)
 	}
@@ -204,6 +208,21 @@ func (m *Manager) settleTurnLimitsWatch(agentID, turnID string) float64 {
 	delete(m.limits.runs, agentID)
 	close(r.settled)
 	return r.cost
+}
+
+// turnLimitsReturned notes that the provider returned from turn turnID, so a cost limit its final usage report crossed no longer stops it.
+func (m *Manager) turnLimitsReturned(agentID, turnID string) {
+	m.limits.mu.Lock()
+	defer m.limits.mu.Unlock()
+	r := m.limits.runs[agentID]
+	if r == nil || r.turnID != turnID {
+		return
+	}
+	select {
+	case <-r.returned:
+	default:
+		close(r.returned)
+	}
 }
 
 // limitPaused reports whether the turn waits for the user (a permission, question or plan review), which does not count toward its wall time.
@@ -286,8 +305,8 @@ func (m *Manager) noteTurnUsage(la *liveAgent, turnID string, u protocol.AgentUs
 	m.limits.mu.Unlock()
 	switch {
 	case stop:
-		// The provider reports usage from its own stream goroutine, which must not wait out the abort grace.
-		go m.stopTurnForLimit(la, r, lim, orDefault(m.limits.grace, turnStallAbortGrace))
+		// The provider reports usage from its own stream goroutine, which must not wait out the settle window or the abort grace.
+		go m.stopTurnForCost(la, r, lim)
 	case warn:
 		m.recordLimitRow(la, limitNoticeItem(lim))
 	}
@@ -297,6 +316,22 @@ func (m *Manager) noteTurnUsage(la *liveAgent, turnID string, u protocol.AgentUs
 func (m *Manager) stopTurnForLimit(la *liveAgent, r *turnLimitRun, lim protocol.TurnLimit, grace time.Duration) {
 	lim.StopID = newStopID()
 	m.stopTurn(la, r.agentID, r.turnID, r.settled, func() { m.settleTurnLimitsWatch(r.agentID, r.turnID) }, grace, &turnLimitError{limit: lim})
+}
+
+// stopTurnForCost stops a turn that reached its cost limit unless it ends on its own within the settle window; a turn that ended gets the limit as a warning instead, so a finished reply does not read as a stopped turn.
+func (m *Manager) stopTurnForCost(la *liveAgent, r *turnLimitRun, lim protocol.TurnLimit) {
+	t := time.NewTimer(orDefault(m.limits.settle, limitCostSettle))
+	defer t.Stop()
+	select {
+	case <-r.returned:
+		m.recordLimitRow(la, limitNoticeItem(lim))
+		return
+	case <-r.settled:
+		m.recordLimitRow(la, limitNoticeItem(lim))
+		return
+	case <-t.C:
+	}
+	m.stopTurnForLimit(la, r, lim, orDefault(m.limits.grace, turnStallAbortGrace))
 }
 
 // limitNoticeItem is the timeline warning of a turn nearing its limit.
@@ -422,7 +457,8 @@ func (m *Manager) SetLimits(req protocol.AgentLimitsSetRequest, callerAgentID st
 	}
 	m.broadcastUpdate(saved)
 	if resume {
-		if err := m.resumeAfterLimit(saved.ID, req.ContinueOnce || !stop.Holds()); err != nil {
+		// A held agent's last turn ended on its own, so lifting its hold runs what waits for it (the queue or a goal) and never invents a prompt; with nothing waiting, "Continue once" lets the next message through.
+		if err := m.resumeAfterLimit(saved.ID, !stop.Holds()); err != nil {
 			return protocol.AgentSnapshot{}, err
 		}
 		saved, _ = m.Get(saved.ID)
@@ -475,7 +511,7 @@ func limitRaised(stop protocol.TurnLimit, l *protocol.AgentLimits, cfg protocol.
 	return limit == 0 || limit > stop.Limit
 }
 
-// resumeAfterLimit continues an agent whose stop was lifted: its next queued message runs, else, when continueTurn is set ("Continue once" or a raised turn limit), the stopped work continues with a prompt, else a waiting goal takes its next turn.
+// resumeAfterLimit continues an agent whose stop was lifted: its next queued message runs, else, when continueTurn is set (a turn limit stopped the turn), the stopped work continues with a prompt, else a waiting goal takes its next turn.
 func (m *Manager) resumeAfterLimit(agentID string, continueTurn bool) error {
 	snap, ok := m.Get(agentID)
 	if !ok {

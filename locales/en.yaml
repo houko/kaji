@@ -2010,7 +2010,7 @@ autoReviewSaveError:
 settingsLimitsTitle:
   message: Limits
 settingsLimitsFooter:
-  message: Time spent waiting for your answer or with the computer asleep does not count. Cost limits apply only to providers that report cost, such as Claude; others are limited by time and turns. Override them for one agent with kaji agent limits.
+  message: Time spent waiting for your answer or with the computer asleep does not count. Cost limits apply only to providers that report cost; Claude reports a turn's cost when the turn ends, so its turn cost limit warns rather than stops. Other providers are limited by time, turns and tokens. Override them for one agent with kaji agent limits.
 settingsLimitsTurnTime:
   message: Turn time limit
 settingsLimitsTurnTimeDetail:
