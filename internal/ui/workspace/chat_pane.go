@@ -896,13 +896,19 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 										}
 									},
 								},
-								ui.IconButton{
-									Icon:  lucide.RotateCcw,
-									Size:  24,
-									Label: "Rewind to here",
-									OnPress: func() {
-										rCopy := itemFn()
-										app.RewindTargetRow.Set(&rCopy)
+								// The rewind dialog acts on the agent in the main view, so the split's rows leave it out.
+								core.Show{
+									When: func() bool { return agentID() == app.SelectedAgentID.Get() },
+									Then: func(cx *core.Scope) core.Node {
+										return ui.IconButton{
+											Icon:  lucide.RotateCcw,
+											Size:  24,
+											Label: "Rewind to here",
+											OnPress: func() {
+												rCopy := itemFn()
+												app.RewindTargetRow.Set(&rCopy)
+											},
+										}
 									},
 								},
 							},
