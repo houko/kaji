@@ -224,7 +224,7 @@ func (g *GitRecoveryState) Send() {
 		g.app.SelectAgent(target)
 	}
 	g.app.ActivePane.Set(PaneChat)
-	g.app.dispatchPrompt(prompt, nil, false)
+	g.app.dispatchPrompt(prompt, nil, false, sendForeground)
 	if !f.Paused {
 		g.setFailure(f.WorkspaceID, nil)
 	}
