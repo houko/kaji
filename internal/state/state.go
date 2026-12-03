@@ -1142,10 +1142,13 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 			if stErr == nil {
 				s.setCheckoutStatus(st)
 			}
-			s.DiffFiles.Set(diffResp.Files)
-			s.DiffReview.Error.Set(diffResp.Error)
-			if len(diffResp.Files) > 0 && s.SelectedDiffPath.GetUntracked() == "" {
-				s.SelectedDiffPath.Set(diffResp.Files[0].Path)
+			// A diff fetched for a scope the pane has since left (a turn chip pressed while it ran) must not replace the live subscription's diff of the new scope.
+			if cur, curOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: cwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()}); cur == diffReq && curOK == diffOK {
+				s.DiffFiles.Set(diffResp.Files)
+				s.DiffReview.Error.Set(diffResp.Error)
+				if len(diffResp.Files) > 0 && s.SelectedDiffPath.GetUntracked() == "" {
+					s.SelectedDiffPath.Set(diffResp.Files[0].Path)
+				}
 			}
 			if notesErr == nil {
 				s.ReviewNotes.apply(notes)
