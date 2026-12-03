@@ -21,7 +21,7 @@ const quitGuardToastID = "quit-guard"
 func installQuitGuard(cx *core.Scope, app *state.AppState) {
 	var firstAsk time.Time
 	desktop.OnQuitRequest(cx, func(q *desktop.QuitRequest) {
-		if q.Forced() || !app.Lifecycle.QuitGuard.GetUntracked() {
+		if q.Forced() || !app.Lifecycle.QuitGuard.Get() {
 			return
 		}
 		n := app.AgentsStoppedByQuit()
@@ -46,7 +46,8 @@ func installQuitGuard(cx *core.Scope, app *state.AppState) {
 			toast.Action = locales.QuitGuardKeepDaemon(cx)
 			toast.OnAction = func() {
 				app.SetKeepDaemonRunning(true)
-				desktop.RequestQuit(cx)
+				// The guard runs only on desktop, so this is desktop.RequestQuit without its availability check, which a simulated test environment fails; the request comes back through this handler, which now lets it through.
+				cx.RequestQuit()
 			}
 		}
 		app.Toasts.Show(toast)

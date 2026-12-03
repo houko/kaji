@@ -123,13 +123,13 @@ func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) {
 	}
 	ui.WaitFor("id:quit-guard-action", 3*time.Second)
 	ui.Press("id:quit-guard-action")
-	ui.WaitUntil(3*time.Second, func() bool { return ui.Quits == 2 })
 	var keep atomic.Bool
 	ui.Post(func() { keep.Store(app.Lifecycle.KeepRunning.Get()) })
 	ui.Settle()
 	if !keep.Load() {
 		t.Fatal("Keep daemon running and quit did not set keep-running")
 	}
+	ui.WaitUntil(3*time.Second, func() bool { return ui.Quits == 2 })
 
 	// With the guard switched off, a quit goes through even while agents would stop.
 	ui.Post(func() { app.SetKeepDaemonRunning(false) })
