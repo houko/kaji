@@ -60,7 +60,7 @@ func TestReviewCommentsPromptAndThreadBatch(t *testing.T) {
 	}
 	batch := PRThreadsPrompt(pr, threads, contents)
 	for _, want := range []string{
-		"Please address these review threads on #42 Polish onboarding flow (https://github.com/acme/widgets/pull/42):",
+		"Please address these review threads on GitHub PR #42 Polish onboarding flow (https://github.com/acme/widgets/pull/42):",
 		"- `ui/welcome.go:48`: reviewer-a: Use the spacing token. (https://github.com/acme/widgets/pull/42#discussion_r1)\n  ```\n  47 | line\n  48 | pad := 18",
 		"- `ui/footer.go:3`: reviewer-b: Extract this.\n",
 	} {
