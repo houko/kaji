@@ -339,7 +339,8 @@ func TestParseCLIHTTPResponseAndRetryAfter(t *testing.T) {
 	}
 	if s, _, b := ParseCLIHTTPResponse(`{"data":{}}`); s != 0 || b != `{"data":{}}` {
 		t.Fatalf("no header block: %d %q", s, b)
-	} // Every HTTP date format: IMF-fixdate, RFC 850 and asctime.
+	}
+	// Every HTTP date format: IMF-fixdate, RFC 850 and asctime.
 	for _, date := range []string{"Mon, 12 Jan 1970 13:46:50 GMT", "Monday, 12-Jan-70 13:46:50 GMT", "Mon Jan 12 13:46:50 1970"} {
 		if at, ok := RetryAfter(http.Header{"Retry-After": {date}}, now, false); !ok || !at.Equal(time.Unix(1_000_010, 0)) {
 			t.Fatalf("Retry-After %q: %v %v", date, at, ok)
