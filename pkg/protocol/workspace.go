@@ -385,6 +385,8 @@ type DaemonConfig struct {
 	CORSAllowedOrigins []string `json:"corsAllowedOrigins,omitempty" yaml:"cors_allowed_origins,omitempty"`
 	// DisabledKajiToolGroups switches off Kaji MCP tool groups (orchestration, workspace, schedules, pull_requests, browser) for every agent.
 	DisabledKajiToolGroups []string `json:"disabledKajiToolGroups,omitempty" yaml:"disabled_kaji_tool_groups,omitempty"`
+	// KajiToolGroupsVersion records which tool group layout DisabledKajiToolGroups was written for (see KajiToolGroupsLayoutVersion); the daemon migrates older layouts once on load and owns this field, so it is not exposed to clients.
+	KajiToolGroupsVersion int `json:"-" yaml:"kaji_tool_groups_version,omitempty"`
 	// AskParentTimeoutMinutes bounds how long a child agent waits for its parent to reply to ask_parent before it is told to continue on its own; 0 waits indefinitely.
 	AskParentTimeoutMinutes int `json:"askParentTimeoutMinutes,omitempty" yaml:"ask_parent_timeout_minutes,omitempty"`
 	// MetadataGeneration configures LLM-generated titles, branch names, commit messages, and PR text.
