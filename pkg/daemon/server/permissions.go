@@ -273,6 +273,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgFileEntryCreateReq:    reqWorkspaceWrite,
 	protocol.MsgFileEntryDuplicateReq: reqWorkspaceWrite,
 	protocol.MsgFileSearchReq:         reqWorkspaceRead,
+	protocol.MsgFileContentSearchReq:  reqWorkspaceRead,
 	protocol.MsgDirectoryChangesReq:   reqWorkspaceRead,
 	protocol.MsgDirSuggestReq:         reqWorkspaceRead,
 	protocol.MsgTerminalListReq:       reqWorkspaceRead,

@@ -52,6 +52,8 @@ var Parameters = map[string][]string{
 	"AgentTurnStalled":               {"minutes"},
 	"AgentTurnStalledTools":          {"tools"},
 	"ComposerQueuedCount":            {"count"},
+	"ContentSearchSummary":           {"results", "files"},
+	"ContentSearchSummaryTruncated":  {"results", "files"},
 	"AccessInviteExpires":            {"time_"},
 	"InboxWakeTomorrow":              {"time_"},
 	"InboxWakeDate":                  {"month", "day", "time_"},
@@ -156,6 +158,8 @@ type Translation struct {
 	AgentTurnStalled               func(minutes string) string
 	AgentTurnStalledTools          func(tools string) string
 	ComposerQueuedCount            func(count int) string
+	ContentSearchSummary           func(results int, files int) string
+	ContentSearchSummaryTruncated  func(results int, files int) string
 	AccessInviteExpires            func(time_ string) string
 	InboxWakeTomorrow              func(time_ string) string
 	InboxWakeDate                  func(month string, day string, time_ string) string
@@ -518,6 +522,16 @@ const (
 	textSearchChatsTitle
 	textSearchChatsPlaceholder
 	textSearchChatsEmpty
+	textContentSearchTitle
+	textContentSearchPlaceholder
+	textContentSearchMatchCase
+	textContentSearchWholeWord
+	textContentSearchRegex
+	textContentSearchHint
+	textContentSearchNoResults
+	textContentSearchNoWorkspace
+	textContentSearchSearching
+	textContentSearchInvalidRegex
 	textLabelsTitle
 	textLabelsNewPlaceholder
 	textLabelsAssignCurrent
@@ -1533,6 +1547,16 @@ var keyOfText = [numTexts]string{
 	"searchChatsTitle",
 	"searchChatsPlaceholder",
 	"searchChatsEmpty",
+	"contentSearchTitle",
+	"contentSearchPlaceholder",
+	"contentSearchMatchCase",
+	"contentSearchWholeWord",
+	"contentSearchRegex",
+	"contentSearchHint",
+	"contentSearchNoResults",
+	"contentSearchNoWorkspace",
+	"contentSearchSearching",
+	"contentSearchInvalidRegex",
 	"labelsTitle",
 	"labelsNewPlaceholder",
 	"labelsAssignCurrent",
@@ -2546,6 +2570,16 @@ var textsEn = i18n.NewTexts(""+
 	"Global Chat Search"+
 	"Search across all workspaces and timelines…"+
 	"Type to search conversation timelines."+
+	"Search in Files"+
+	"Search file contents…"+
+	"Match case"+
+	"Match whole word"+
+	"Use regular expression"+
+	"Type to search across the workspace."+
+	"No results found."+
+	"Open a workspace to search its files."+
+	"Searching…"+
+	"Invalid regular expression, searching as text"+
 	"Workspace Labels"+
 	"New label name…"+
 	"Assign to Current Workspace"+
@@ -3556,6 +3590,16 @@ var textsEn = i18n.NewTexts(""+
 		18,
 		45,
 		38,
+		15,
+		23,
+		10,
+		16,
+		22,
+		36,
+		17,
+		37,
+		12,
+		45,
 		16,
 		17,
 		27,
@@ -4569,6 +4613,16 @@ var textsJa = i18n.NewTexts(""+
 	"グローバルチャット検索"+
 	"すべてのワークスペースと履歴を検索…"+
 	"キーワードを入力して検索します。"+
+	"ファイル内を検索"+
+	"ファイルの内容を検索…"+
+	"大文字と小文字を区別"+
+	"単語単位で検索"+
+	"正規表現を使用"+
+	"入力するとワークスペース全体を検索します。"+
+	"結果が見つかりません。"+
+	"ワークスペースを開くとファイルを検索できます。"+
+	"検索中…"+
+	"正規表現が無効なため、テキストとして検索しています"+
 	"ワークスペースラベル"+
 	"新しいラベル名…"+
 	"現在のワークスペースに割り当て"+
@@ -5579,6 +5633,16 @@ var textsJa = i18n.NewTexts(""+
 		33,
 		54,
 		48,
+		24,
+		33,
+		30,
+		21,
+		21,
+		63,
+		33,
+		69,
+		12,
+		75,
 		30,
 		24,
 		45,
@@ -6592,6 +6656,16 @@ var textsZhHans = i18n.NewTexts(""+
 	"全局对话搜索"+
 	"搜索全部工作区与对话历史…"+
 	"输入关键词以搜索历史对话。"+
+	"在文件中搜索"+
+	"搜索文件内容…"+
+	"区分大小写"+
+	"全字匹配"+
+	"使用正则表达式"+
+	"输入关键词以搜索整个工作区。"+
+	"未找到结果。"+
+	"打开一个工作区以搜索其中的文件。"+
+	"正在搜索…"+
+	"正则表达式无效，已按文本搜索"+
 	"工作区标签"+
 	"新标签名称…"+
 	"为当前工作区分配标签"+
@@ -7602,6 +7676,16 @@ var textsZhHans = i18n.NewTexts(""+
 		18,
 		39,
 		39,
+		18,
+		21,
+		15,
+		12,
+		21,
+		42,
+		18,
+		48,
+		15,
+		42,
 		15,
 		18,
 		30,
@@ -8424,6 +8508,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ComposerQueuedCount != nil {
 		s.ComposerQueuedCount = t.ComposerQueuedCount
+	}
+	if t.ContentSearchSummary != nil {
+		s.ContentSearchSummary = t.ContentSearchSummary
+	}
+	if t.ContentSearchSummaryTruncated != nil {
+		s.ContentSearchSummaryTruncated = t.ContentSearchSummaryTruncated
 	}
 	if t.AccessInviteExpires != nil {
 		s.AccessInviteExpires = t.AccessInviteExpires
@@ -10832,6 +10922,170 @@ func SearchChatsEmpty(cx *core.Scope) string { return For(cx).SearchChatsEmpty()
 
 // SearchChatsEmpty is the package's SearchChatsEmpty in the language of msgs.
 func (msgs Messages) SearchChatsEmpty() string { return msgs.text(textSearchChatsEmpty) }
+
+// ContentSearchTitle says "Search in Files"
+// in the language the app shows under cx.
+func ContentSearchTitle(cx *core.Scope) string { return For(cx).ContentSearchTitle() }
+
+// ContentSearchTitle is the package's ContentSearchTitle in the language of msgs.
+func (msgs Messages) ContentSearchTitle() string { return msgs.text(textContentSearchTitle) }
+
+// ContentSearchPlaceholder says "Search file contents…"
+// in the language the app shows under cx.
+func ContentSearchPlaceholder(cx *core.Scope) string { return For(cx).ContentSearchPlaceholder() }
+
+// ContentSearchPlaceholder is the package's ContentSearchPlaceholder in the language of msgs.
+func (msgs Messages) ContentSearchPlaceholder() string {
+	return msgs.text(textContentSearchPlaceholder)
+}
+
+// ContentSearchMatchCase says "Match case"
+// in the language the app shows under cx.
+func ContentSearchMatchCase(cx *core.Scope) string { return For(cx).ContentSearchMatchCase() }
+
+// ContentSearchMatchCase is the package's ContentSearchMatchCase in the language of msgs.
+func (msgs Messages) ContentSearchMatchCase() string { return msgs.text(textContentSearchMatchCase) }
+
+// ContentSearchWholeWord says "Match whole word"
+// in the language the app shows under cx.
+func ContentSearchWholeWord(cx *core.Scope) string { return For(cx).ContentSearchWholeWord() }
+
+// ContentSearchWholeWord is the package's ContentSearchWholeWord in the language of msgs.
+func (msgs Messages) ContentSearchWholeWord() string { return msgs.text(textContentSearchWholeWord) }
+
+// ContentSearchRegex says "Use regular expression"
+// in the language the app shows under cx.
+func ContentSearchRegex(cx *core.Scope) string { return For(cx).ContentSearchRegex() }
+
+// ContentSearchRegex is the package's ContentSearchRegex in the language of msgs.
+func (msgs Messages) ContentSearchRegex() string { return msgs.text(textContentSearchRegex) }
+
+// ContentSearchHint says "Type to search across the workspace."
+// in the language the app shows under cx.
+func ContentSearchHint(cx *core.Scope) string { return For(cx).ContentSearchHint() }
+
+// ContentSearchHint is the package's ContentSearchHint in the language of msgs.
+func (msgs Messages) ContentSearchHint() string { return msgs.text(textContentSearchHint) }
+
+// ContentSearchNoResults says "No results found."
+// in the language the app shows under cx.
+func ContentSearchNoResults(cx *core.Scope) string { return For(cx).ContentSearchNoResults() }
+
+// ContentSearchNoResults is the package's ContentSearchNoResults in the language of msgs.
+func (msgs Messages) ContentSearchNoResults() string { return msgs.text(textContentSearchNoResults) }
+
+// ContentSearchNoWorkspace says "Open a workspace to search its files."
+// in the language the app shows under cx.
+func ContentSearchNoWorkspace(cx *core.Scope) string { return For(cx).ContentSearchNoWorkspace() }
+
+// ContentSearchNoWorkspace is the package's ContentSearchNoWorkspace in the language of msgs.
+func (msgs Messages) ContentSearchNoWorkspace() string {
+	return msgs.text(textContentSearchNoWorkspace)
+}
+
+// ContentSearchSearching says "Searching…"
+// in the language the app shows under cx.
+func ContentSearchSearching(cx *core.Scope) string { return For(cx).ContentSearchSearching() }
+
+// ContentSearchSearching is the package's ContentSearchSearching in the language of msgs.
+func (msgs Messages) ContentSearchSearching() string { return msgs.text(textContentSearchSearching) }
+
+// ContentSearchSummary says "{results, plural, one {# result} other {# results}} in {files, plural, one {# file} other {# files}}"
+// in the language the app shows under cx.
+func ContentSearchSummary(cx *core.Scope, results int, files int) string {
+	return For(cx).ContentSearchSummary(results, files)
+}
+
+// ContentSearchSummary is the package's ContentSearchSummary in the language of msgs.
+func (msgs Messages) ContentSearchSummary(results int, files int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ContentSearchSummary(results, files))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ContentSearchSummary; f != nil {
+			return f(results, files)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(results)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(results))))
+				b.WriteString(" result")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(results))))
+				b.WriteString(" results")
+			}
+			b.WriteString(" in ")
+			switch i18n.Cardinal("en", float64(files)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(files))))
+				b.WriteString(" file")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(files))))
+				b.WriteString(" files")
+			}
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(files)) + " ファイル内に " + i18n.FormatNumber("ja", float64(results)) + " 件の結果"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(files)) + " 个文件中有 " + i18n.FormatNumber("zh-Hans", float64(results)) + " 个结果"
+		}
+	}
+}
+
+// ContentSearchSummaryTruncated says "{results, plural, one {#+ results} other {#+ results}} in {files, plural, one {# file} other {# files}}"
+// in the language the app shows under cx.
+func ContentSearchSummaryTruncated(cx *core.Scope, results int, files int) string {
+	return For(cx).ContentSearchSummaryTruncated(results, files)
+}
+
+// ContentSearchSummaryTruncated is the package's ContentSearchSummaryTruncated in the language of msgs.
+func (msgs Messages) ContentSearchSummaryTruncated(results int, files int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ContentSearchSummaryTruncated(results, files))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ContentSearchSummaryTruncated; f != nil {
+			return f(results, files)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(results)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(results))))
+				b.WriteString("+ results")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(results))))
+				b.WriteString("+ results")
+			}
+			b.WriteString(" in ")
+			switch i18n.Cardinal("en", float64(files)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(files))))
+				b.WriteString(" file")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(files))))
+				b.WriteString(" files")
+			}
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(files)) + " ファイル内に " + i18n.FormatNumber("ja", float64(results)) + "+ 件の結果"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(files)) + " 个文件中有 " + i18n.FormatNumber("zh-Hans", float64(results)) + "+ 个结果"
+		}
+	}
+}
+
+// ContentSearchInvalidRegex says "Invalid regular expression, searching as text"
+// in the language the app shows under cx.
+func ContentSearchInvalidRegex(cx *core.Scope) string { return For(cx).ContentSearchInvalidRegex() }
+
+// ContentSearchInvalidRegex is the package's ContentSearchInvalidRegex in the language of msgs.
+func (msgs Messages) ContentSearchInvalidRegex() string {
+	return msgs.text(textContentSearchInvalidRegex)
+}
 
 // LabelsTitle says "Workspace Labels"
 // in the language the app shows under cx.

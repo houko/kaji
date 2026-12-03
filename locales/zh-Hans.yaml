@@ -550,6 +550,30 @@ searchChatsPlaceholder:
   message: 搜索全部工作区与对话历史…
 searchChatsEmpty:
   message: 输入关键词以搜索历史对话。
+contentSearchTitle:
+  message: 在文件中搜索
+contentSearchPlaceholder:
+  message: 搜索文件内容…
+contentSearchMatchCase:
+  message: 区分大小写
+contentSearchWholeWord:
+  message: 全字匹配
+contentSearchRegex:
+  message: 使用正则表达式
+contentSearchHint:
+  message: 输入关键词以搜索整个工作区。
+contentSearchNoResults:
+  message: 未找到结果。
+contentSearchNoWorkspace:
+  message: 打开一个工作区以搜索其中的文件。
+contentSearchSearching:
+  message: 正在搜索…
+contentSearchSummary:
+  message: "{files} 个文件中有 {results} 个结果"
+contentSearchSummaryTruncated:
+  message: "{files} 个文件中有 {results}+ 个结果"
+contentSearchInvalidRegex:
+  message: 正则表达式无效，已按文本搜索
 labelsTitle:
   message: 工作区标签
 labelsNewPlaceholder:

@@ -395,6 +395,18 @@ func (s *AppState) applyConflict(path string, v protocol.FileVersion) {
 	s.updateOpenTab(path, func(t *OpenFileTab) { t.DiskState, t.DiskRevision = DiskChanged, v.Revision })
 }
 
+// EditorReveal is a place in a file to select once that file shows in the source editor: Line from 1, Column and Length in UTF-16 units.
+type EditorReveal struct {
+	Path                 string
+	Line, Column, Length int
+}
+
+// OpenFileAt opens relPath in the Editor and selects Length units at Line and Column, as a content search match opens.
+func (s *AppState) OpenFileAt(relPath string, line, column, length int) {
+	s.OpenFile(relPath)
+	s.EditorReveal.Set(EditorReveal{Path: relPath, Line: line, Column: column, Length: length})
+}
+
 // RevealInExplorer shows path in the Files tree: the explorer expands its ancestors and scrolls to it.
 func (s *AppState) RevealInExplorer(path string) {
 	if path == "" {

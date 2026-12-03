@@ -41,6 +41,8 @@ func runAction(cx *core.Scope, app *state.AppState, id string) bool {
 		}
 	case "search.chats":
 		app.ChatSearchOpen.Update(func(v bool) bool { return !v })
+	case "search.content":
+		app.ContentSearch.Open.Update(func(v bool) bool { return !v })
 	case "pane.find":
 		app.PaneFindOpen.Update(func(v bool) bool { return !v })
 	case "workspace.new":

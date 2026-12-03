@@ -249,6 +249,7 @@ type AppState struct {
 	ChatSearchResults   *core.Signal[[]protocol.ChatSearchMatch]
 	PaneFindOpen        *core.Signal[bool]
 	PaneFindQuery       *core.Signal[string]
+	EditorReveal        *core.Signal[EditorReveal]
 	OpenWorkspaceTabs   *core.Signal[[]string]
 	LabelManagerOpen    *core.Signal[bool]
 	ActiveBrowserCmd    *core.Signal[*protocol.BrowserCommand]
@@ -313,6 +314,9 @@ type AppState struct {
 
 	// Workspace shell UI (sidebar grouping, tab layouts, shortcuts, onboarding, changelog, window state)
 	Shell *ShellUIState
+
+	// Search in files across the selected workspace's checkout.
+	ContentSearch *ContentSearchState
 
 	// Per-agent timelines & live PTY sessions
 	mu             sync.Mutex
@@ -437,6 +441,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ChatSearchResults:    core.NewSignalFunc(cx, []protocol.ChatSearchMatch(nil), nil),
 		PaneFindOpen:         core.NewSignal(cx, false),
 		PaneFindQuery:        core.NewSignal(cx, ""),
+		EditorReveal:         core.NewSignal(cx, EditorReveal{}),
 		OpenWorkspaceTabs:    core.NewSignalFunc(cx, []string(nil), nil),
 		LabelManagerOpen:     core.NewSignal(cx, false),
 		ActiveBrowserCmd:     core.NewSignal[*protocol.BrowserCommand](cx, nil),
@@ -513,6 +518,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.initAttention(cx)
 
 	s.Shell = newShellUIState(cx, s)
+	s.ContentSearch = newContentSearchState(cx, s)
 
 	cx.Cleanup(func() {
 		s.shutdown()
@@ -1613,6 +1619,7 @@ func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
 
 // OpenFile loads a workspace file into a tab in the multi-tab Editor pane.
 func (s *AppState) OpenFile(relPath string) {
+	s.EditorReveal.Set(EditorReveal{})
 	cl := s.Client()
 	ws := s.SelectedWorkspace()
 	if cl == nil || ws == nil || relPath == "" {

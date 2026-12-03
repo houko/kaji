@@ -17,6 +17,8 @@ const (
 	MsgFileEntryDuplicateResp = "file.entry.duplicate.response"
 	MsgFileSearchReq          = "file.search.request"
 	MsgFileSearchResp         = "file.search.response"
+	MsgFileContentSearchReq   = "file.content_search.request"
+	MsgFileContentSearchResp  = "file.content_search.response"
 )
 
 // File version statuses.
@@ -120,4 +122,31 @@ type FileSearchRequest struct {
 	Cwd   string `json:"cwd"`
 	Query string `json:"query"`
 	Limit int    `json:"limit,omitempty"`
+}
+
+// FileContentSearchRequest searches the text of every workspace file, skipping Git-ignored paths, binary files and files over 2 MB (T3 Code projects.searchContents). Query is a literal unless Regex is set; WholeWord keeps matches between word boundaries. Cwd names the checkout, or WorkspaceID resolves to its workspace's checkout when Cwd is empty. Limit defaults to 500 matches.
+type FileContentSearchRequest struct {
+	WorkspaceID   string `json:"workspaceId,omitempty"`
+	Cwd           string `json:"cwd,omitempty"`
+	Query         string `json:"query"`
+	CaseSensitive bool   `json:"caseSensitive,omitempty"`
+	WholeWord     bool   `json:"wholeWord,omitempty"`
+	Regex         bool   `json:"regex,omitempty"`
+	Limit         int    `json:"limit,omitempty"`
+}
+
+// FileContentMatch is one matching line. Line counts from 1 and Column is the first match's start in the full line in UTF-16 units from 0, as an editor places its caret. Text is the line, cut to a window around the first match when it is long, and Ranges are the matches in Text as [start, end) byte offsets.
+type FileContentMatch struct {
+	Path   string   `json:"path"`
+	Line   int      `json:"line"`
+	Column int      `json:"column"`
+	Text   string   `json:"text"`
+	Ranges [][2]int `json:"ranges"`
+}
+
+// FileContentSearchResponse lists matches in path order. Truncated says the search stopped at the limit (or the walk's file cap) with more to find; RegexError carries why an invalid regular expression was searched as a literal instead.
+type FileContentSearchResponse struct {
+	Matches    []FileContentMatch `json:"matches"`
+	Truncated  bool               `json:"truncated,omitempty"`
+	RegexError string             `json:"regexError,omitempty"`
 }

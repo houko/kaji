@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -14,8 +15,11 @@ import (
 // maxFileSubscriptionsPerClient bounds the watches one connection can hold open.
 const maxFileSubscriptionsPerClient = 256
 
-// handleFileObservationRPC implements file versions, optimistic-concurrency saves, per-file change subscriptions, explorer entry creation and duplication, and workspace-wide file search, plus cursor-based directory sync.
-func (d *Daemon) handleFileObservationRPC(_ context.Context, client *wsClient, sm protocol.SessionMessage) bool {
+// contentSearchTimeout bounds one file content search.
+const contentSearchTimeout = 30 * time.Second
+
+// handleFileObservationRPC implements file versions, optimistic-concurrency saves, per-file change subscriptions, explorer entry creation and duplication, and workspace-wide file name and content search, plus cursor-based directory sync.
+func (d *Daemon) handleFileObservationRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgFileVersionReq:
 		var req protocol.FileVersionRequest
@@ -88,6 +92,16 @@ func (d *Daemon) handleFileObservationRPC(_ context.Context, client *wsClient, s
 		d.sendSessionReply(client, protocol.MsgFileSearchResp, sm.RequestID, list, err)
 		return true
 
+	case protocol.MsgFileContentSearchReq:
+		var req protocol.FileContentSearchRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgFileContentSearchResp, sm.RequestID, nil, err)
+			return true
+		}
+		resp, err := d.contentSearch(ctx, req)
+		d.sendSessionReply(client, protocol.MsgFileContentSearchResp, sm.RequestID, resp, err)
+		return true
+
 	case protocol.MsgDirectoryChangesReq:
 		var req protocol.DirectoryChangesRequest
 		_ = json.Unmarshal(sm.Data, &req)
@@ -96,6 +110,24 @@ func (d *Daemon) handleFileObservationRPC(_ context.Context, client *wsClient, s
 		return true
 	}
 	return false
+}
+
+// contentSearch resolves the request's workspace to its checkout and searches it, bounded so a huge tree answers within contentSearchTimeout and stops when the connection goes.
+func (d *Daemon) contentSearch(ctx context.Context, req protocol.FileContentSearchRequest) (protocol.FileContentSearchResponse, error) {
+	cwd := req.Cwd
+	if cwd == "" && req.WorkspaceID != "" {
+		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
+		if err != nil {
+			return protocol.FileContentSearchResponse{}, err
+		}
+		if !ok {
+			return protocol.FileContentSearchResponse{}, errors.New("workspace not found")
+		}
+		cwd = ws.Cwd
+	}
+	ctx, cancel := context.WithTimeout(ctx, contentSearchTimeout)
+	defer cancel()
+	return d.files.ContentSearch(ctx, cwd, req)
 }
 
 func (d *Daemon) subscribeFile(client *wsClient, req protocol.FileSubscribeRequest) (protocol.FileSubscribeResponse, error) {

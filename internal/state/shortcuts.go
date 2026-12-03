@@ -33,6 +33,7 @@ var ShortcutActions = []ShortcutAction{
 	{"shortcuts.dialog.toggle", "mod+/", ShortcutGroupGeneral},
 	{"window.new", "mod+shift+n", ShortcutGroupGeneral},
 	{"search.chats", "mod+shift+f", ShortcutGroupGeneral},
+	{"search.content", "mod+alt+f", ShortcutGroupGeneral},
 	{"pane.find", "mod+f", ShortcutGroupGeneral},
 
 	{"workspace.new", "mod+n", ShortcutGroupWorkspace},
