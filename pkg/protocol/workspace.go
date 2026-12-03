@@ -370,6 +370,8 @@ type PluginManifest struct {
 	// Status and StatusError are runtime-only process state filled on list responses.
 	Status      string `json:"status,omitempty" yaml:"-"`
 	StatusError string `json:"statusError,omitempty" yaml:"-"`
+	// ActiveHooks is runtime-only too: the lifecycle hooks an active plugin answers now, through hook scripts or its server process, in documentation order.
+	ActiveHooks []PluginHook `json:"activeHooks,omitempty" yaml:"-"`
 }
 
 // SlashCommand represents a built-in, provider, or plugin slash command.

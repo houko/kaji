@@ -61,6 +61,12 @@ const (
 	PluginPermissionAsk   = "ask"
 )
 
+// PluginHook is one lifecycle hook a plugin answers and its priority among the hook's participants.
+type PluginHook struct {
+	Name     string `json:"name"`
+	Priority int    `json:"priority"`
+}
+
 // PromptCancel details a TimelinePromptCanceled row: the plugin's reason, and whether the prompt goes back to the composer it was sent from (a user's own message).
 type PromptCancel struct {
 	Reason           string `json:"reason,omitempty"`

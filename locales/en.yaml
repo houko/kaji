@@ -316,6 +316,14 @@ autoReviewBlocked:
   message: "Auto review blocked {tool}"
 autoReviewUnavailableNotice:
   message: "Auto review is unavailable, so the actions it checks need your confirmation. Choose a reviewer model in Settings, or switch to Full access to avoid interruptions at higher risk."
+pluginPermissionAllowed:
+  message: "Plugin {plugin} approved {tool}"
+pluginPermissionBlocked:
+  message: "Plugin {plugin} blocked {tool}"
+promptCanceledByPlugin:
+  message: "Cancelled by {plugin}: {reason}"
+promptCanceledByPluginNoReason:
+  message: "Cancelled by {plugin}"
 modeDescriptionDefault:
   message: "Ask before risky tools"
 modeDescriptionPlan:
@@ -2446,6 +2454,16 @@ pluginsLogs:
   message: "Recent output"
 pluginsLogsEmpty:
   message: "No output yet"
+pluginsHooks:
+  message: "Hooks"
+pluginsHookPriority:
+  message: "Priority {priority}"
+pluginsHookTurnBefore:
+  message: "Can rewrite or cancel each prompt before the agent receives it."
+pluginsHookPermissionBefore:
+  message: "Can approve or deny tool requests before auto review or you see them. Agents in Full access never ask."
+pluginsHookTurnAfter:
+  message: "Can ask an idle agent to continue, at most 3 turns in a row."
 pluginsCheckUpdates:
   message: "Check for updates"
 pluginsApplyUpdate:

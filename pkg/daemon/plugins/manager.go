@@ -118,6 +118,7 @@ func (m *Manager) List() ([]protocol.PluginManifest, error) {
 	}
 	for i := range list {
 		list[i].Status, list[i].StatusError = m.status(list[i])
+		list[i].ActiveHooks = m.activeHooks(list[i])
 	}
 	return list, nil
 }
@@ -140,6 +141,7 @@ func (m *Manager) Get(id string) (protocol.PluginManifest, bool) {
 	p, ok := m.get(id)
 	if ok {
 		p.Status, p.StatusError = m.status(p)
+		p.ActiveHooks = m.activeHooks(p)
 	}
 	return p, ok
 }

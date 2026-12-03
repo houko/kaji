@@ -20,6 +20,28 @@ func hookPriority(p protocol.PluginManifest, hook string) int {
 	return protocol.DefaultPluginHookPriority
 }
 
+// lifecycleHookNames lists the lifecycle hooks in documentation order.
+var lifecycleHookNames = []string{
+	HookWorkspaceCreateAfter, HookWorkspaceArchiveAfter, HookWorktreeCreateBefore, HookWorktreeCreateAfter,
+	HookAgentCreateBefore, HookAgentCreateAfter, HookAgentOpenBefore, HookAgentTurnBefore, HookToolPermissionBefore, HookAgentTurnAfter, HookAgentArchiveAfter,
+	HookTerminalCreateBefore, HookCommandRunBefore,
+}
+
+// activeHooks lists the hooks p answers now, as participants() would find it, with its priority for each.
+func (m *Manager) activeHooks(p protocol.PluginManifest) []protocol.PluginHook {
+	if !m.active(p) {
+		return nil
+	}
+	proc := m.process(p.ID)
+	var out []protocol.PluginHook
+	for _, name := range lifecycleHookNames {
+		if (proc != nil && proc.contributions().hasHook(name)) || (p.Source != "builtin" && scriptHookPath(p, name) != "") {
+			out = append(out, protocol.PluginHook{Name: name, Priority: hookPriority(p, name)})
+		}
+	}
+	return out
+}
+
 // skipFailedParticipant records a participant of a mutable hook that failed or timed out: the hook goes on without it, and the plugin's log and a plugin notification (opening the agent) say why.
 func (m *Manager) skipFailedParticipant(pluginID, hook, agentID string, err error) {
 	failure := hookFailure(pluginID, hook, err)
@@ -29,6 +51,11 @@ func (m *Manager) skipFailedParticipant(pluginID, hook, agentID string, err erro
 		in.Open = &protocol.PluginNotificationOpen{Type: "agent", AgentID: agentID}
 	}
 	_, _, _ = m.dispatchNotification(pluginID, in)
+}
+
+// LogHookNote records in a plugin's log what became of a hook answer the daemon could not act on, such as a continue request the agent refused.
+func (m *Manager) LogHookNote(pluginID, text string) {
+	m.logRing(pluginID).add("kaji", text)
 }
 
 // --- agent.turn.before ---
@@ -81,6 +108,10 @@ func (m *Manager) AgentTurnBefore(ctx context.Context, req TurnBeforeRequest) Tu
 			}
 		}
 		if err != nil {
+			if ctx.Err() != nil {
+				// The caller gave up (the turn was stopped); the plugin did not fail.
+				return res
+			}
 			m.skipFailedParticipant(h.id(), HookAgentTurnBefore, req.AgentID, err)
 			continue
 		}
@@ -157,6 +188,10 @@ func (m *Manager) ToolPermissionBefore(ctx context.Context, req PermissionBefore
 			}
 		}
 		if err != nil {
+			if ctx.Err() != nil {
+				// The caller gave up (the turn was stopped); the plugin did not fail.
+				return PermissionBeforeResult{}, false
+			}
 			m.skipFailedParticipant(h.id(), HookToolPermissionBefore, req.AgentID, err)
 			continue
 		}
@@ -214,6 +249,10 @@ func (m *Manager) AgentTurnAfter(ctx context.Context, req TurnAfterRequest) (Tur
 			}
 		}
 		if err != nil {
+			if ctx.Err() != nil {
+				// The caller gave up (the turn was stopped); the plugin did not fail.
+				return first, found
+			}
 			m.skipFailedParticipant(h.id(), HookAgentTurnAfter, req.AgentID, err)
 			continue
 		}

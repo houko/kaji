@@ -151,12 +151,12 @@ func (m *Manager) PromoteQueuedMessageNow(agentID, messageID string) (protocol.A
 	la.snap = saved
 	la.mu.Unlock()
 	m.broadcastUpdate(saved)
-	return m.deliverMessage(protocol.SendAgentMessageRequest{
+	return m.deliverPrompt(protocol.SendAgentMessageRequest{
 		AgentID:          agentID,
 		Text:             target.Text,
 		Attachments:      target.Attachments,
 		TurnStallMinutes: target.TurnStallMinutes,
-	}, target.ClientMessageID, target.Source)
+	}, target.ClientMessageID, target.Source, true)
 }
 
 // CaptureRunningForRestart tags active running agents so they can be resumed on next daemon startup.

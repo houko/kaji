@@ -59,6 +59,10 @@ type liveAgent struct {
 	autoReviewNoticed bool
 	// moving holds prompts off while another host imports the agent (see agent_move.go).
 	moving bool
+	// lastTurnID is the turn that settled last, scheduleRun the schedule run whose prompt already started a turn, and continueGuard the agent.turn.after loop guard (see plugin_turn_hooks.go).
+	lastTurnID    string
+	scheduleRun   string
+	continueGuard pluginContinueGuard
 }
 
 // Manager owns the lifecycle state machine, timeline persistence, permission prompts,
@@ -119,6 +123,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			permWaiters:     make(map[string]chan protocol.PermissionResponseRequest),
 			questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
 			alwaysAllow:     make(map[string]bool),
+			scheduleRun:     a.Labels[protocol.LabelScheduleRun],
 		}
 		m.restorePendingHandoff(la)
 		m.restoreStagedSwitch(la)
@@ -380,6 +385,11 @@ func (m *Manager) sendMessage(req protocol.SendAgentMessageRequest, src *protoco
 
 // deliverMessage records and dispatches one prompt, or queues it if the agent is running; userMessageID, when set, is used as the user row ID (and kept on the queued entry until dispatch). A non-nil src marks a prompt sent by another agent or by the daemon.
 func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessageID string, src *protocol.AgentMessageSource) (protocol.AgentSnapshot, error) {
+	return m.deliverPrompt(req, userMessageID, src, false)
+}
+
+// deliverPrompt is deliverMessage; queued marks a prompt taken off the agent's queue, which agent.turn.before reports as such.
+func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessageID string, src *protocol.AgentMessageSource, queued bool) (protocol.AgentSnapshot, error) {
 	req.Attachments = m.resolveContextAttachments(req.AgentID, req.Attachments)
 	m.mu.RLock()
 	la, ok := m.agents[req.AgentID]
@@ -408,6 +418,14 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 		la.mu.Unlock()
 		return snap, nil
 	}
+	if src != nil && src.Kind == protocol.AgentMessageKindPlugin {
+		// The agent may have taken other work since the plugin asked to continue it.
+		if reason := la.pluginContinueBlockedLocked(src.Title); reason != "" {
+			la.mu.Unlock()
+			return protocol.AgentSnapshot{}, fmt.Errorf("plugin %s cannot continue the agent: %s", src.Title, reason)
+		}
+	}
+	la.continueGuard.observe(src)
 	// A message withdraws a move the agent proposed.
 	la.snap.MoveProposal = nil
 	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session.
@@ -432,6 +450,7 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 		la.snap.Title = deriveAgentTitle(req.Text)
 	}
 	turnID := "turn-" + uuid.NewString()[:8]
+	source := la.turnSourceLocked(src, queued)
 	la.beginTurnUsageLocked()
 	goalRow := la.beginGoalTurnLocked(turnID, src)
 	la.snap.Status = protocol.AgentStatusRunning
@@ -460,15 +479,19 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 		Attachments:   req.Attachments,
 		CheckpointRef: cpRef,
 	}
-	prompt := req.Text
+	in := turnInput{text: req.Text, attachments: req.Attachments, source: source}
 	switch {
 	case src != nil && src.Kind == protocol.AgentMessageKindUsageResume:
 		item = usageResumedItem(item)
 	case src != nil && src.Kind == protocol.AgentMessageKindGoal:
 		item = goalTurnItem(item, goalRow)
+		in = goalTurnInput(in, req.Text)
+	case src != nil && src.Kind == protocol.AgentMessageKindPlugin:
+		item = sourcedMessageItem(item, src)
 	case src != nil:
 		item = sourcedMessageItem(item, src)
-		prompt = formatAgentMessage(item.ID, src, req.Text)
+		messageID := item.ID
+		in.frame = func(text string) string { return formatAgentMessage(messageID, src, text) }
 	}
 	userRow, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, item)
 	if err == nil {
@@ -490,7 +513,7 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 	}
 
 	m.watchTurn(la, snap.ID, turnID, req.TurnStallMinutes)
-	go m.executeTurn(ctx, la, turnID, prompt, req.Attachments)
+	go m.executeTurn(ctx, la, turnID, in)
 	return snap, nil
 }
 
@@ -560,7 +583,12 @@ func (m *Manager) steer(agentID, text string, src *protocol.AgentMessageSource) 
 	return snap, nil
 }
 
-func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt string, attachments []protocol.AgentAttachment) {
+func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID string, in turnInput) {
+	hooks := m.lifecycleHooks()
+	prompt, ok := m.hookTurnPrompt(ctx, la, turnID, in, hooks)
+	if !ok {
+		return
+	}
 	la.mu.Lock()
 	snap := la.snap
 	sysPrompt := la.systemPrompt
@@ -614,7 +642,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 		TurnID:         turnID,
 		Cwd:            snap.Cwd,
 		Prompt:         effectivePrompt,
-		Attachments:    attachments,
+		Attachments:    in.attachments,
 		Model:          snap.Model,
 		Mode:           snap.Mode,
 		ThinkingOption: snap.ThinkingOption,
@@ -643,10 +671,6 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 		return
 	}
 	applyOpenLaunch(&turnReq, launch)
-	hooks := m.lifecycleHooks()
-	if hooks != nil {
-		hooks.TurnStarted(snap, turnID)
-	}
 
 	startedAt := time.Now()
 	res, err := prov.RunTurn(ctx, turnReq, sink)
@@ -779,6 +803,13 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveAgent, sink *ma
 	auto := la.snap.Mode == protocol.AgentModeAuto
 	alwaysAllowed := la.alwaysAllow[req.ToolName]
 	la.mu.Unlock()
+	if !auto && alwaysAllowed {
+		return protocol.PermissionResponseRequest{AgentID: req.AgentID, PermissionID: req.ID, Decision: protocol.PermissionAllowAlways}, nil
+	}
+	// Plugins see only the requests that would otherwise reach auto mode's review or the user.
+	if resp, done := m.pluginPermissionDecision(ctx, la, sink, req); done {
+		return resp, nil
+	}
 	if auto {
 		// Auto mode classifies before "allow always" applies, so one allow-always on a shell tool cannot switch off review of every later command.
 		resp, review, done := m.autoReviewPermission(ctx, la, sink, req, alwaysAllowed)
@@ -790,8 +821,6 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveAgent, sink *ma
 			return protocol.PermissionResponseRequest{AgentID: req.AgentID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, err
 		}
 		req.AutoReview = review
-	} else if alwaysAllowed {
-		return protocol.PermissionResponseRequest{AgentID: req.AgentID, PermissionID: req.ID, Decision: protocol.PermissionAllowAlways}, nil
 	}
 	la.mu.Lock()
 	ch := make(chan protocol.PermissionResponseRequest, 1)
@@ -905,6 +934,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		turnErr = la.stallErr
 	}
 	la.cancelTurn = nil
+	la.lastTurnID = turnID
 	la.snap.ActiveTurnID = ""
 	la.snap.PendingPermissions = nil
 	la.snap.PendingQuestions = nil
@@ -1030,12 +1060,12 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	}
 	if nextQueued != nil {
 		// The queued prompt already holds its delivery receipt, so dispatch it directly.
-		_, _ = m.deliverMessage(protocol.SendAgentMessageRequest{
+		_, _ = m.deliverPrompt(protocol.SendAgentMessageRequest{
 			AgentID:          saved.ID,
 			Text:             nextQueued.Text,
 			Attachments:      nextQueued.Attachments,
 			TurnStallMinutes: nextQueued.TurnStallMinutes,
-		}, nextQueued.ClientMessageID, nextQueued.Source)
+		}, nextQueued.ClientMessageID, nextQueued.Source, true)
 	}
 }
 

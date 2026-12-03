@@ -2179,6 +2179,7 @@ func (s *AppState) applyStreamEvent(ev protocol.AgentStreamEvent) {
 		}
 		if !replaced {
 			rows = s.placeLiveTimelineRow(rows, *ev.Row)
+			s.restoreCanceledPrompt(ev.AgentID, *ev.Row)
 		}
 		sig.Set(rows)
 		s.noteLiveTimelineRow(*ev.Row)

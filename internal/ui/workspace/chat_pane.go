@@ -1451,6 +1451,9 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 	case protocol.TimelineAutoReview:
 		return autoReviewRow(cx, itemFn)
 
+	case protocol.TimelinePromptCanceled:
+		return promptCanceledRow(cx, itemFn)
+
 	default:
 		return core.View{
 			Style: core.Style{Padding: core.Symmetric(4, 8), AlignItems: core.AlignCenter},
