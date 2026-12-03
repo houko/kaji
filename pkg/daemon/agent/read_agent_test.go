@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/yldm/kaji/pkg/daemon/metadata"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -227,11 +228,16 @@ type fakeHosts struct {
 	local string
 	calls []string
 	reply func(msgType string, req any, out any) error
+	// readDeadline is when the last forwarded read had to finish.
+	readDeadline time.Time
 }
 
 func (h *fakeHosts) IsLocal(serverID string) bool { return serverID == "" || serverID == h.local }
-func (h *fakeHosts) Call(_ context.Context, serverID, msgType string, req, out any) error {
+func (h *fakeHosts) Call(ctx context.Context, serverID, msgType string, req, out any) error {
 	h.calls = append(h.calls, serverID+" "+msgType)
+	if msgType == protocol.MsgAgentReadReq {
+		h.readDeadline, _ = ctx.Deadline()
+	}
 	return h.reply(msgType, req, out)
 }
 
@@ -262,6 +268,10 @@ func TestReadAgentRemoteForwardingAndScope(t *testing.T) {
 	res, err := mgr.ReadAgent(context.Background(), protocol.AgentReadRequest{AgentID: "kaji-far/ag-far", Question: "What happened?"}, true)
 	if err != nil || res.Answer != "remote answer" || res.AgentID != "kaji-far/ag-far" {
 		t.Fatalf("remote read = %+v, %v", res, err)
+	}
+	// The host link's client would otherwise cut the forwarded read off after its one-minute default.
+	if time.Until(hosts.readDeadline) < protocol.AgentReadTimeout-time.Minute {
+		t.Fatalf("forwarded read deadline = %v, want the read timeout", hosts.readDeadline)
 	}
 	act, err := mgr.ReadActivity(context.Background(), protocol.AgentActivityRequest{AgentID: "kaji-far/ag-far", Query: "x"}, true)
 	if err != nil || act.Content != "#3 remote" || act.AgentID != "kaji-far/ag-far" {
