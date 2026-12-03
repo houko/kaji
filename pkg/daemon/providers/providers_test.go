@@ -305,7 +305,19 @@ func runFakePiRPCServer() {
 		case "get_session_stats":
 			_ = enc.Encode(map[string]any{
 				"id": id, "type": "response", "command": "get_session_stats", "success": true,
-				"data": map[string]any{"tokens": map[string]any{"input": 120, "output": 45}, "cost": 0.0021},
+				"data": map[string]any{"tokens": map[string]any{"input": 120, "output": 45}, "cost": 0.0021, "contextUsage": map[string]any{"contextWindow": 200000, "tokens": 31000}},
+			})
+		case "compact":
+			// The context held before echoes whether the instructions arrived, so the test can see them.
+			before := 1
+			if req["customInstructions"] == "keep the API decisions" {
+				before = 182000
+			}
+			_ = enc.Encode(map[string]any{"type": "compaction_start", "reason": "manual"})
+			_ = enc.Encode(map[string]any{"type": "compaction_end", "reason": "manual"})
+			_ = enc.Encode(map[string]any{
+				"id": id, "type": "response", "command": "compact", "success": true,
+				"data": map[string]any{"summary": "summary", "firstKeptEntryId": "e-9", "tokensBefore": before},
 			})
 		}
 	}
