@@ -342,68 +342,6 @@ func (s *AppState) attachOnce(att protocol.AgentAttachment) {
 	s.Chat.appendAttachment(s.Chat.ActiveDraftKey(), att)
 }
 
-// --- Agent references ---
-
-// agentMention matches the token a composer suggestion inserts for an agent reference.
-var agentMention = regexp.MustCompile(`@agent:([A-Za-z0-9_.-]+)`)
-
-// AgentMention is the draft token that references agentID.
-func AgentMention(agentID string) string { return "@agent:" + agentID }
-
-// AgentRefCandidates lists the agents the composer on screen can reference whose title or workspace matches query: this session's other agents, not archived, most recently updated first.
-func (s *AppState) AgentRefCandidates(query string) []protocol.AgentSnapshot {
-	q := strings.ToLower(strings.TrimSpace(query))
-	selected := s.SelectedAgentID.GetUntracked()
-	titles := map[string]string{}
-	for _, w := range s.Workspaces.GetUntracked() {
-		titles[w.ID] = w.Title
-	}
-	var out []protocol.AgentSnapshot
-	for _, a := range s.Agents.GetUntracked() {
-		if a.Archived || a.ID == selected {
-			continue
-		}
-		if q != "" && !strings.Contains(strings.ToLower(a.Title), q) && !strings.Contains(strings.ToLower(titles[a.WorkspaceID]), q) {
-			continue
-		}
-		out = append(out, a)
-	}
-	slices.SortStableFunc(out, func(a, b protocol.AgentSnapshot) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
-	return out
-}
-
-// AttachAgentRef adds a reference to another of this session's agents to the composer on screen. The agent receives its identity only, with instructions to read it through get_agent_activity.
-func (s *AppState) AttachAgentRef(agentID string) {
-	if agentID == "" || agentID == s.SelectedAgentID.GetUntracked() {
-		return
-	}
-	for _, a := range s.Agents.GetUntracked() {
-		if a.ID == agentID && !a.Archived {
-			delete(s.Chat.removedAgentRefs, agentID)
-			s.attachOnce(protocol.AgentAttachment{Type: protocol.AttachmentAgentRef, Name: a.Title, Path: a.ID, MimeType: "application/kaji-agent-ref"})
-			return
-		}
-	}
-}
-
-// attachMentionedAgents attaches the agents the draft mentions with AgentMention, except those the user detached while their mention stays. chat.Composer suggestions can only insert text, so the reference follows from the inserted token (https://github.com/nsgo-dev/nsgo/issues/2972).
-func (s *AppState) attachMentionedAgents(draft string) {
-	present := map[string]bool{}
-	for _, m := range agentMention.FindAllStringSubmatch(draft, -1) {
-		present[m[1]] = true
-	}
-	for id := range s.Chat.removedAgentRefs {
-		if !present[id] {
-			delete(s.Chat.removedAgentRefs, id)
-		}
-	}
-	for id := range present {
-		if !s.Chat.removedAgentRefs[id] {
-			s.AttachAgentRef(id)
-		}
-	}
-}
-
 // ContextAttachmentLabel is the chip text of a quoted response, a side chat's answer or an agent reference.
 func ContextAttachmentLabel(a protocol.AgentAttachment) string {
 	if a.Type == protocol.AttachmentResponseQuote || a.Type == protocol.AttachmentSideChatResult {

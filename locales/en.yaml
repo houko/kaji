@@ -2590,6 +2590,12 @@ composerCopyPromptLink:
   message: Copy prompt link
 composerPromptLinkCopied:
   message: Prompt link copied
+composerCopyAgentLink:
+  message: Copy agent link
+composerAgentLinkCopied:
+  message: Agent link copied
+composerAgentRefArchived:
+  message: Archived
 promptLinkHiddenStripped:
   message: "{count, plural, one {Removed # hidden character from the linked prompt} other {Removed # hidden characters from the linked prompt}}"
 promptLinkTooLong:

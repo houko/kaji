@@ -2574,6 +2574,12 @@ composerCopyPromptLink:
   message: プロンプトリンクをコピー
 composerPromptLinkCopied:
   message: プロンプトリンクをコピーしました
+composerCopyAgentLink:
+  message: エージェントのリンクをコピー
+composerAgentLinkCopied:
+  message: エージェントのリンクをコピーしました
+composerAgentRefArchived:
+  message: アーカイブ済み
 promptLinkHiddenStripped:
   message: "{count, plural, other {リンクのプロンプトから不可視文字を # 個削除しました}}"
 promptLinkTooLong:

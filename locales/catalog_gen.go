@@ -1584,6 +1584,9 @@ const (
 	textComposerReferenceAgent
 	textComposerCopyPromptLink
 	textComposerPromptLinkCopied
+	textComposerCopyAgentLink
+	textComposerAgentLinkCopied
+	textComposerAgentRefArchived
 	textPromptLinkOnlyHidden
 	textPromptLinkBadRepo
 	textPromptLinkNoWorkspace
@@ -2894,6 +2897,9 @@ var keyOfText = [numTexts]string{
 	"composerReferenceAgent",
 	"composerCopyPromptLink",
 	"composerPromptLinkCopied",
+	"composerCopyAgentLink",
+	"composerAgentLinkCopied",
+	"composerAgentRefArchived",
 	"promptLinkOnlyHidden",
 	"promptLinkBadRepo",
 	"promptLinkNoWorkspace",
@@ -4202,6 +4208,9 @@ var textsEn = i18n.NewTexts(""+
 	"Reference in prompt"+
 	"Copy prompt link"+
 	"Prompt link copied"+
+	"Copy agent link"+
+	"Agent link copied"+
+	"Archived"+
 	"This link's prompt holds only hidden characters"+
 	"This link names a repository Kaji cannot read"+
 	"Open a project to use this prompt link"+
@@ -5507,6 +5516,9 @@ var textsEn = i18n.NewTexts(""+
 		19,
 		16,
 		18,
+		15,
+		17,
+		8,
 		47,
 		45,
 		38,
@@ -6815,6 +6827,9 @@ var textsJa = i18n.NewTexts(""+
 	"プロンプトで参照"+
 	"プロンプトリンクをコピー"+
 	"プロンプトリンクをコピーしました"+
+	"エージェントのリンクをコピー"+
+	"エージェントのリンクをコピーしました"+
+	"アーカイブ済み"+
 	"このリンクのプロンプトには不可視文字しか含まれていません"+
 	"このリンクのリポジトリを読み取れません"+
 	"このプロンプトリンクを使うにはプロジェクトを開いてください"+
@@ -8120,6 +8135,9 @@ var textsJa = i18n.NewTexts(""+
 		24,
 		36,
 		48,
+		42,
+		54,
+		21,
 		84,
 		57,
 		87,
@@ -9428,6 +9446,9 @@ var textsZhHans = i18n.NewTexts(""+
 	"在提示词中引用"+
 	"复制提示词链接"+
 	"已复制提示词链接"+
+	"复制智能体链接"+
+	"已复制智能体链接"+
+	"已归档"+
 	"该链接的提示词只包含隐藏字符"+
 	"该链接指向的仓库无法识别"+
 	"请先打开一个项目再使用该提示词链接"+
@@ -10733,6 +10754,9 @@ var textsZhHans = i18n.NewTexts(""+
 		21,
 		21,
 		24,
+		21,
+		24,
+		9,
 		42,
 		36,
 		51,
@@ -23810,6 +23834,29 @@ func ComposerPromptLinkCopied(cx *core.Scope) string { return For(cx).ComposerPr
 // ComposerPromptLinkCopied is the package's ComposerPromptLinkCopied in the language of msgs.
 func (msgs Messages) ComposerPromptLinkCopied() string {
 	return msgs.text(textComposerPromptLinkCopied)
+}
+
+// ComposerCopyAgentLink says "Copy agent link"
+// in the language the app shows under cx.
+func ComposerCopyAgentLink(cx *core.Scope) string { return For(cx).ComposerCopyAgentLink() }
+
+// ComposerCopyAgentLink is the package's ComposerCopyAgentLink in the language of msgs.
+func (msgs Messages) ComposerCopyAgentLink() string { return msgs.text(textComposerCopyAgentLink) }
+
+// ComposerAgentLinkCopied says "Agent link copied"
+// in the language the app shows under cx.
+func ComposerAgentLinkCopied(cx *core.Scope) string { return For(cx).ComposerAgentLinkCopied() }
+
+// ComposerAgentLinkCopied is the package's ComposerAgentLinkCopied in the language of msgs.
+func (msgs Messages) ComposerAgentLinkCopied() string { return msgs.text(textComposerAgentLinkCopied) }
+
+// ComposerAgentRefArchived says "Archived"
+// in the language the app shows under cx.
+func ComposerAgentRefArchived(cx *core.Scope) string { return For(cx).ComposerAgentRefArchived() }
+
+// ComposerAgentRefArchived is the package's ComposerAgentRefArchived in the language of msgs.
+func (msgs Messages) ComposerAgentRefArchived() string {
+	return msgs.text(textComposerAgentRefArchived)
 }
 
 // PromptLinkHiddenStripped says "{count, plural, one {Removed # hidden character from the linked prompt} other {Removed # hidden characters from the linked prompt}}"
