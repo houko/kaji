@@ -88,7 +88,7 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 
 // --- Delivery and sound ---
 
-// showNotification shows n once the system lets the app notify, asking the first time a notification is due, and answers done (when set) with whether the system showed it. With a sound of the app's own chosen, the notification goes out silent and the app plays the sound itself. NSGo workaround: core.Notification has no custom sound.
+// showNotification shows n once the system lets the app notify, asking the first time a notification is due, and answers done (when set) with whether the system showed it. With a sound of the app's own chosen, the notification goes out silent and the app plays the sound itself. NSGo workaround: core.Notification has no custom sound (https://github.com/nsgo-dev/nsgo/issues/3026).
 func (s *AppState) showNotification(n core.Notification, done func(shown bool)) {
 	cx := s.Scope
 	prefs := s.NotificationPreferences()
@@ -224,7 +224,7 @@ func builtinNotificationSound(id string) []byte {
 
 // --- Actionable attention (Cindy's notification actions, in-app) ---
 
-// showAttentionActions shows the actions an agent's notification carries as an in-app toast until the attention retires: Allow once and Deny for its one permission request. NSGo workaround: core.Notification has no actions, so the OS notification cannot carry the buttons and the toast is where they are pressed.
+// showAttentionActions shows the actions an agent's notification carries as an in-app toast until the attention retires: Allow once and Deny for its one permission request. NSGo workaround: core.Notification has no actions, so the OS notification cannot carry the buttons and the toast is where they are pressed (https://github.com/nsgo-dev/nsgo/issues/3008).
 func (s *AppState) showAttentionActions(ev protocol.AgentAttentionEvent, title string) {
 	act := ev.Notification.Action
 	if act == nil || act.Kind != protocol.NotificationActionPermission || act.RequestID == "" {

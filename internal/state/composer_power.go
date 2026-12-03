@@ -269,7 +269,7 @@ func (s *AppState) attachLargePaste(p core.PasteEvent) bool {
 		return false
 	}
 	name := "pasted-" + uuid.NewString()[:8] + ".txt"
-	// chat.Composer has no PasteBehavior, so the field inserts the text anyway; the draft edit that follows is dropped and the controlled field goes back to the draft (https://github.com/nsgo-dev/nsgo/issues/2972).
+	// chat.Composer has no PasteBehavior, so the field inserts the text anyway; the draft edit that follows is dropped and the controlled field goes back to the draft (https://github.com/nsgo-dev/nsgo/issues/3028).
 	s.Chat.suppressedPaste = p.Text
 	s.AttachBytes(name, "text/plain", []byte(p.Text))
 	s.NotifyInfo(locales.ComposerPasteAttached(s.Scope, name))

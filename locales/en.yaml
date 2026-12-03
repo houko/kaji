@@ -1853,6 +1853,7 @@ quitGuardAgentsRunning:
   message: "{count, plural, one {# agent running} other {# agents running}}"
 quitGuardPressAgain:
   message: "Press {key} again to quit"
+# Kept short: a toast action label keeps its full width and squeezes the title and description (https://github.com/nsgo-dev/nsgo/issues/3023).
 quitGuardKeepDaemon:
   message: "Keep daemon & quit"
 daemonRunAsService:

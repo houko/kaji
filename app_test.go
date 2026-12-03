@@ -879,6 +879,7 @@ func TestKajiProviderCatalogVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("provider-catalog/provider-detail")
 	app.Press("id:provider-enabled-switch")
+	// The Disabled badge is found through the view wrapping it: ui.Badge has no TestID (https://github.com/nsgo-dev/nsgo/issues/3025).
 	app.WaitFor("id:provider-disabled-demo", 5*time.Second)
 	app.Press("id:provider-enabled-switch")
 	app.WaitForGone("id:provider-disabled-demo", 5*time.Second)

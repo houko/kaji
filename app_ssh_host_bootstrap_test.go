@@ -83,6 +83,7 @@ Match host *.corp
 	app.WaitFor("id:add-host-ssh-alias", 5*time.Second)
 	app.WaitFor("id:add-host-ssh-config-diagnostics", 3*time.Second)
 	app.Press("id:add-host-ssh-alias")
+	// The first alias row: ui.Select names its options by index and ignores Option.TestID (https://github.com/nsgo-dev/nsgo/issues/3020).
 	app.WaitFor("id:add-host-ssh-alias-0", 3*time.Second)
 	app.WaitFor("text:dev@10.0.0.5", 3*time.Second)
 	app.WaitFor("text:gpu.example.com:2200", 3*time.Second)
