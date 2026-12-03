@@ -3,7 +3,6 @@
 package providers
 
 import (
-	"encoding/json"
 	"os"
 	"os/exec"
 	"sort"
@@ -106,42 +105,9 @@ func codexMcpConfigArgs(servers map[string]protocol.McpServerConfig) []string {
 	sort.Strings(keys)
 	var args []string
 	for _, k := range keys {
-		args = append(args, "-c", k+"="+tomlValue(cfg[k]))
+		if v, ok := tomlValue(cfg[k]); ok {
+			args = append(args, "-c", k+"="+v)
+		}
 	}
 	return args
-}
-
-// tomlValue renders a JSON-like value as an inline TOML value. JSON string escapes are a subset of TOML basic-string escapes, so strings go through encoding/json.
-func tomlValue(v any) string {
-	switch t := v.(type) {
-	case string:
-		b, _ := json.Marshal(t)
-		return string(b)
-	case []string:
-		parts := make([]string, len(t))
-		for i, s := range t {
-			parts[i] = tomlValue(s)
-		}
-		return "[" + strings.Join(parts, ", ") + "]"
-	case map[string]string:
-		m := make(map[string]any, len(t))
-		for k, s := range t {
-			m[k] = s
-		}
-		return tomlValue(m)
-	case map[string]any:
-		keys := make([]string, 0, len(t))
-		for k := range t {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		parts := make([]string, len(keys))
-		for i, k := range keys {
-			parts[i] = tomlValue(k) + " = " + tomlValue(t[k])
-		}
-		return "{" + strings.Join(parts, ", ") + "}"
-	default:
-		b, _ := json.Marshal(t)
-		return string(b)
-	}
 }

@@ -62,6 +62,18 @@ type liveAgent struct {
 	autoReviewNoticed bool
 	// moving holds prompts off while another host imports the agent (see agent_move.go).
 	moving bool
+	// compact tracks the prompt resent after a context window overflow (see compaction.go).
+	compact compactionState
+	// limits tracks the provider cost counter and one-shot waiver.
+	limits limitState
+	// scheduleRun tracks the current schedule label for plugin source attribution.
+	scheduleRun string
+	// lastTurnID is the most recently settled turn.
+	lastTurnID string
+	// titleTried prevents repeated automatic title generation in one daemon run.
+	titleTried bool
+	// continueGuard limits repeated plugin continuations.
+	continueGuard pluginContinueGuard
 	// turnStartedAt is when the latest turn started (zero until one starts in this daemon), so a finished notification can tell whether the workspace status changed during it (see mute.go).
 	turnStartedAt time.Time
 }
@@ -91,8 +103,16 @@ type Manager struct {
 	autoResumeDefault func() bool
 	// autoReviewer is the model reviewer of the auto permission mode (see auto_review.go). It is atomic because it is read while a turn waits on a permission.
 	autoReviewer atomic.Pointer[autoreview.Generator]
+	// titleGen writes agent titles after the first turn and on regenerate (see titles.go).
+	titleGen atomic.Pointer[TitleGenerator]
+	// secrets supplies workspace secret environments and redactors.
+	secrets atomic.Pointer[SecretSource]
 	// reading serves read_agent and references to agents on connected hosts (see read_agent.go).
 	reading agentReading
+	// turnHold keeps new turns from starting while the daemon settles for a restart.
+	turnHold atomic.Bool
+	// autoCompactDefault reads the daemon's auto-compact setting (see compaction.go).
+	autoCompactDefault func() protocol.AutoCompactConfig
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
@@ -447,7 +467,7 @@ func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessag
 			// Only a prompt the hold kept from starting is recorded; one queued behind a running turn or a rewind is recorded when that ends under the hold (finishTurn, endRewind).
 			m.noteHeld(la.snap.ID)
 		}
-		la.snap.QueuedMessages = append(la.snap.QueuedMessages, protocol.QueuedMessage{
+		queuedMessage := protocol.QueuedMessage{
 			ID:               "q-" + uuid.NewString()[:8],
 			Text:             req.Text,
 			Attachments:      req.Attachments,
@@ -459,18 +479,15 @@ func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessag
 		if isCompactionSource(src) {
 			// A compaction runs right after the running turn, ahead of queued prompts, and once however often it is asked for; one already running answers the request.
 			if !strings.HasPrefix(la.snap.ActiveTurnID, compactTurnPrefix) && (len(la.snap.QueuedMessages) == 0 || !isCompactionSource(la.snap.QueuedMessages[0].Source)) {
-				la.snap.QueuedMessages = append([]protocol.QueuedMessage{queued}, la.snap.QueuedMessages...)
+				la.snap.QueuedMessages = append([]protocol.QueuedMessage{queuedMessage}, la.snap.QueuedMessages...)
 			}
 		} else {
-			la.snap.QueuedMessages = append(la.snap.QueuedMessages, queued)
+			la.snap.QueuedMessages = append(la.snap.QueuedMessages, queuedMessage)
 		}
 		saved, _ := m.store.SaveAgent(la.snap)
 		la.snap = saved
 		la.mu.Unlock()
 		m.broadcastUpdate(saved)
-		if stop != nil {
-			m.recordLimitRow(la, limitStopItem(*stop))
-		}
 		return saved, nil
 	}
 
@@ -479,9 +496,10 @@ func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessag
 	}
 
 	if src == nil && la.snap.Title == "New agent" && strings.TrimSpace(req.Text) != "" {
-		la.snap.Title = deriveAgentTitle(req.Text)
+		la.snap.Title = protocol.DeriveAgentTitle(req.Text)
 	}
 	turnID := "turn-" + uuid.NewString()[:8]
+	budgetNote, waive := la.beginTurnLimitsLocked()
 	source := la.turnSourceLocked(src, queued)
 	la.beginTurnUsageLocked()
 	goalRow := la.beginGoalTurnLocked(turnID, src)
@@ -527,7 +545,7 @@ func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessag
 	}
 	if budgetNote != "" {
 		// The note reaches the model only; the conversation shows the prompt as sent.
-		prompt += "\n\n" + budgetNote
+		in.text += "\n\n" + budgetNote
 	}
 	userRow, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, item)
 	if err == nil {
@@ -549,6 +567,7 @@ func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessag
 	}
 
 	m.watchTurn(la, snap.ID, turnID, req.TurnStallMinutes)
+	m.watchTurnLimits(la, snap, turnID, waive, limitCfg)
 	go m.executeTurn(ctx, la, turnID, in)
 	return snap, nil
 }
@@ -677,7 +696,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID string,
 
 	turnReq := m.turnRequest(la, snap, sysPrompt, agentEnv, turnID, sink)
 	turnReq.Prompt = effectivePrompt
-	turnReq.Attachments = attachments
+	turnReq.Attachments = in.attachments
 	turnReq.SteerCh = steerCh
 
 	launch, lerr := m.openLaunch(ctx, la, snap, prov)
@@ -686,10 +705,6 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID string,
 		return
 	}
 	applyOpenLaunch(&turnReq, launch)
-	hooks := m.lifecycleHooks()
-	if hooks != nil {
-		hooks.TurnStarted(snap, turnID)
-	}
 
 	startedAt := time.Now()
 	res, err := prov.RunTurn(ctx, turnReq, sink)
@@ -711,8 +726,6 @@ func (m *Manager) turnRequest(la *liveAgent, snap protocol.AgentSnapshot, sysPro
 		AgentID:        snap.ID,
 		TurnID:         turnID,
 		Cwd:            snap.Cwd,
-		Prompt:         effectivePrompt,
-		Attachments:    in.attachments,
 		Model:          snap.Model,
 		Mode:           snap.Mode,
 		ThinkingOption: snap.ThinkingOption,
@@ -732,26 +745,6 @@ func (m *Manager) turnRequest(la *liveAgent, snap protocol.AgentSnapshot, sysPro
 			return m.requestQuestion(qctx, la, qReq)
 		},
 		Background: &agentReporter{m: m, agentID: snap.ID, provider: snap.Provider},
-	}
-
-	launch, lerr := m.openLaunch(ctx, la, snap, prov)
-	if lerr != nil {
-		m.finishTurn(la, turnID, nil, lerr)
-		return
-	}
-	applyOpenLaunch(&turnReq, launch)
-
-	startedAt := time.Now()
-	res, err := prov.RunTurn(ctx, turnReq, sink)
-	modelUsed := snap.Model
-	if modelUsed == "" {
-		modelUsed = snap.Provider
-	}
-	sink.finalize(time.Since(startedAt).Milliseconds(), modelUsed, res.Usage)
-	m.finishTurn(la, turnID, &res, err)
-	if hooks != nil {
-		final, _ := m.Get(snap.ID)
-		hooks.TurnFinished(final, turnID, turnOutcome(turnErrAfterStall(la, turnID, err)))
 	}
 }
 
@@ -995,6 +988,7 @@ func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) erro
 func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnResult, turnErr error) {
 	var nextQueued *protocol.QueuedMessage
 	limitInputs := m.usageLimitInputs()
+	limitCfg := m.limitConfig()
 	compactIn := m.compactionInputs()
 	// The end checkpoint is taken before the agent reads as idle, so a queued prompt's next turn cannot start in between.
 	m.settleTurnCheckpoint(la, turnID)
@@ -1073,15 +1067,15 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		}
 	}
 	heldStop := m.settleTurnLimitsLocked(la, turnID, res, turnErr, limitCfg)
-	held := la.snap.Limits != nil && la.snap.Limits.Stop.Holds()
-	if held && nextQueued != nil {
+	limitHeld := la.snap.Limits != nil && la.snap.Limits.Stop.Holds()
+	if limitHeld && nextQueued != nil {
 		// The cost cap or budget holds the next turn, so the queued message keeps its place until the limit is raised.
 		la.snap.QueuedMessages = append([]protocol.QueuedMessage{*nextQueued}, la.snap.QueuedMessages...)
 		nextQueued = nil
 	}
 	failed := turnErr != nil && !errors.Is(turnErr, context.Canceled)
 	goalFires, goalAchieved := m.settleGoalLocked(la, turnID, res, turnErr, nextQueued != nil)
-	if held {
+	if limitHeld {
 		goalFires = false
 	}
 	continues := nextQueued != nil || goalFires

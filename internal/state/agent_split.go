@@ -112,6 +112,24 @@ func (s *AppState) CanOpenAgentSplit(agentID string) bool {
 
 // OpenAgentSplit shows agentID in the split pane beside the selected agent, replacing a side chat there. A compact window has no split, so it opens the agent instead.
 func (s *AppState) OpenAgentSplit(agentID string) {
+	if s.SplitPane == nil {
+		s.SplitPane = core.NewSignal(s.Scope, PaneKind(""))
+	}
+	if s.SplitAgentID == nil {
+		s.SplitAgentID = core.NewSignal(s.Scope, "")
+	}
+	if s.CompactLayout == nil {
+		s.CompactLayout = core.NewSignal(s.Scope, false)
+	}
+	if s.FocusedChatPane == nil {
+		s.FocusedChatPane = core.NewSignal(s.Scope, ChatPaneMain)
+	}
+	if s.SplitDraft == nil {
+		s.SplitDraft = core.NewSignal(s.Scope, "")
+	}
+	if s.SplitAttachments == nil {
+		s.SplitAttachments = core.NewSignalFunc(s.Scope, []protocol.AgentAttachment(nil), nil)
+	}
 	a := s.agentUntracked(agentID)
 	if !splitCandidate(a) {
 		return
@@ -129,6 +147,13 @@ func (s *AppState) OpenAgentSplit(agentID string) {
 	s.ActiveNav.Set(NavWorkspace)
 	s.SplitAgentID.Set(agentID)
 	s.SplitPane.Set(PaneAgentChat)
+	key := hostDraftKey(s.ActiveHostID.GetUntracked(), "agent:"+agentID)
+	s.Chat.splitKey = key
+	s.Chat.claimLegacy(key)
+	if e := s.Chat.drafts[key]; e.Text != "" || len(e.Attachments) > 0 {
+		s.SplitDraft.Set(e.Text)
+		s.SplitAttachments.Set(append([]protocol.AgentAttachment(nil), e.Attachments...))
+	}
 	s.LoadTimeline(agentID)
 }
 

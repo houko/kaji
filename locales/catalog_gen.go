@@ -2105,6 +2105,9 @@ const (
 	textShellUndoArchive
 	textShellLocalFilesUnchecked
 	textShellWhatsNew
+	textComposerAgentLinkCopied
+	textComposerCopyAgentLink
+	textComposerAgentRefArchived
 	numTexts
 )
 
@@ -3656,6 +3659,9 @@ var keyOfText = [numTexts]string{
 	"shellUndoArchive",
 	"shellLocalFilesUnchecked",
 	"shellWhatsNew",
+	"composerAgentLinkCopied",
+	"composerCopyAgentLink",
+	"composerAgentRefArchived",
 }
 
 // textsEn are the messages without arguments in en.
@@ -5204,7 +5210,10 @@ var textsEn = i18n.NewTexts(""+
 	"Uncommitted changes"+
 	"Undo archive"+
 	"Some local files could not be checked"+
-	"What's new",
+	"What's new"+
+	"Agent link copied"+
+	"Copy agent link"+
+	"Archived",
 	[]uint16{
 		4,
 		7,
@@ -6751,6 +6760,9 @@ var textsEn = i18n.NewTexts(""+
 		12,
 		37,
 		10,
+		17,
+		15,
+		8,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -8299,7 +8311,10 @@ var textsJa = i18n.NewTexts(""+
 	"コミットしていない変更があります"+
 	"アーカイブを元に戻す"+
 	"一部のローカルファイルを確認できませんでした"+
-	"新機能",
+	"新機能"+
+	"エージェントのリンクをコピーしました"+
+	"エージェントのリンクをコピー"+
+	"アーカイブ済み",
 	[]uint16{
 		4,
 		9,
@@ -9846,6 +9861,9 @@ var textsJa = i18n.NewTexts(""+
 		30,
 		66,
 		9,
+		54,
+		42,
+		21,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -11394,7 +11412,10 @@ var textsZhHans = i18n.NewTexts(""+
 	"有未提交的更改"+
 	"撤销归档"+
 	"部分本地文件未能检查"+
-	"新功能",
+	"新功能"+
+	"已复制智能体链接"+
+	"复制智能体链接"+
+	"已归档",
 	[]uint16{
 		4,
 		12,
@@ -12940,6 +12961,9 @@ var textsZhHans = i18n.NewTexts(""+
 		21,
 		12,
 		30,
+		9,
+		24,
+		21,
 		9,
 	})
 
@@ -32551,3 +32575,26 @@ func ShellWhatsNew(cx *core.Scope) string { return For(cx).ShellWhatsNew() }
 
 // ShellWhatsNew is the package's ShellWhatsNew in the language of msgs.
 func (msgs Messages) ShellWhatsNew() string { return msgs.text(textShellWhatsNew) }
+
+// ComposerAgentLinkCopied says "Agent link copied"
+// in the language the app shows under cx.
+func ComposerAgentLinkCopied(cx *core.Scope) string { return For(cx).ComposerAgentLinkCopied() }
+
+// ComposerAgentLinkCopied is the package's ComposerAgentLinkCopied in the language of msgs.
+func (msgs Messages) ComposerAgentLinkCopied() string { return msgs.text(textComposerAgentLinkCopied) }
+
+// ComposerCopyAgentLink says "Copy agent link"
+// in the language the app shows under cx.
+func ComposerCopyAgentLink(cx *core.Scope) string { return For(cx).ComposerCopyAgentLink() }
+
+// ComposerCopyAgentLink is the package's ComposerCopyAgentLink in the language of msgs.
+func (msgs Messages) ComposerCopyAgentLink() string { return msgs.text(textComposerCopyAgentLink) }
+
+// ComposerAgentRefArchived says "Archived"
+// in the language the app shows under cx.
+func ComposerAgentRefArchived(cx *core.Scope) string { return For(cx).ComposerAgentRefArchived() }
+
+// ComposerAgentRefArchived is the package's ComposerAgentRefArchived in the language of msgs.
+func (msgs Messages) ComposerAgentRefArchived() string {
+	return msgs.text(textComposerAgentRefArchived)
+}

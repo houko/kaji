@@ -25,6 +25,7 @@ import (
 	"github.com/yldm/kaji/pkg/daemon/agent"
 	"github.com/yldm/kaji/pkg/daemon/git"
 	"github.com/yldm/kaji/pkg/daemon/store"
+	"github.com/yldm/kaji/pkg/gitremote"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -577,7 +578,7 @@ func (d *Daemon) findMoveProject(ctx context.Context, remoteURL string) (*protoc
 		if remote == "" {
 			remote = d.git.RemoteURL(ctx, p.Path)
 		}
-		if git.SameRemote(remote, remoteURL) {
+		if gitremote.Same(remote, remoteURL) {
 			if _, err := os.Stat(p.Path); err == nil {
 				return &p, nil
 			}

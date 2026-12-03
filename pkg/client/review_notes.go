@@ -40,3 +40,10 @@ func (c *Client) MarkReviewNotesSent(ctx context.Context, workspaceID string, id
 	err := c.Call(ctx, protocol.MsgReviewNoteMarkSentReq, protocol.ReviewNoteMarkSentRequest{WorkspaceID: workspaceID, IDs: ids}, &out)
 	return out, err
 }
+
+// RankDiffFiles asks the daemon to order changed files by review importance.
+func (c *Client) RankDiffFiles(ctx context.Context, req protocol.CheckoutDiffRankRequest) (protocol.CheckoutDiffRankResponse, error) {
+	var out protocol.CheckoutDiffRankResponse
+	err := c.Call(ctx, protocol.MsgCheckoutDiffRankReq, req, &out)
+	return out, err
+}

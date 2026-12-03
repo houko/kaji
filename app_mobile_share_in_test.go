@@ -267,3 +267,42 @@ func TestKajiOutboxSendsInOrderOnReconnect(t *testing.T) {
 	}
 	waitApp(t, ui, 5*time.Second, "the outbox to empty", func() bool { return len(app.Outbox.Entries()) == 0 })
 }
+
+// TestKajiShareSheetWaitsForSwitchedHost picks another host in the share sheet: until that host connects the sheet still holds the last host's agents and workspaces, so it offers no target and cannot send; back on a connected host the targets return.
+func TestKajiShareSheetWaitsForSwitchedHost(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	ui, app := startShareInApp(t, d, nil)
+	ui.WaitFor("id:welcome-start-demo", 3*time.Second)
+	ui.Press("id:welcome-start-demo")
+	ui.WaitFor("id:workspace-surface", 5*time.Second)
+	ui.WaitFor("text:Analysis for", 5*time.Second)
+	local := readApp(ui, func() string { return app.ActiveHostID.Get() })
+	ui.Post(func() {
+		app.Hosts.Set(append(append([]state.HostEntry(nil), app.Hosts.Get()...), state.HostEntry{ID: "host-studio", Name: "Studio", URL: "ws://127.0.0.1:1/ws"}))
+	})
+	items := []core.SharedItem{{Text: "The login page crashes after the latest update", MIME: "text/plain"}}
+	if nsgotest.Target() == "" {
+		ui.ReceiveShare(items...)
+	} else {
+		ui.Post(func() { app.Shares.Receive(items) })
+	}
+	ui.WaitFor("id:share-target-dialog", 3*time.Second)
+	ui.WaitFor("id:share-agent-search", 3*time.Second)
+
+	ui.Post(func() { app.Shares.SelectHost("host-studio") })
+	ui.WaitFor("text:Connecting...", 3*time.Second)
+	ui.WaitForGone("id:share-agent-search", 3*time.Second)
+	if ui.Enabled("id:share-send") {
+		t.Fatal("Send is enabled while the sheet lists the last host's agents")
+	}
+	ui.Settle()
+	ui.Screenshot("mobile-share-in/05-switching-host")
+
+	ui.Post(func() { app.Shares.SelectHost(local) })
+	ui.WaitFor("id:share-agent-search", 10*time.Second)
+	ui.WaitForGone("text:Connecting...", 3*time.Second)
+}

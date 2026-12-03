@@ -354,36 +354,37 @@ func (r Root) Render(cx *core.Scope) core.Node {
 						},
 					}
 				},
+			},
 
-				// Main screen content
-				mainContent,
+			// Main screen content
+			mainContent,
 
-				// Compact mobile drawer sidebar overlay
-				core.Show{
-					When: func() bool { return isCompact.Get() && app.SidebarOpen.Get() },
-					Then: func(cx *core.Scope) core.Node {
-						return ui.Sheet{
-							TestID:       "compact-sidebar-sheet",
-							Open:         func() bool { return isCompact.Get() && app.SidebarOpen.Get() },
-							CloseOnSwipe: true,
-							Label:        locales.NavWorkspaces(cx),
-							OnClose:      func() { app.SidebarOpen.Set(false) },
-							Style:        core.Style{Height: core.Pct(82), Padding: core.All(core.Zero)},
-							Children: []core.Node{
-								sidebar.View{
-									App:       app,
-									OnDismiss: func() { app.SidebarOpen.Set(false) },
-								},
+			// Compact mobile drawer sidebar overlay
+			core.Show{
+				When: func() bool { return isCompact.Get() && app.SidebarOpen.Get() },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.Sheet{
+						TestID:       "compact-sidebar-sheet",
+						Open:         func() bool { return isCompact.Get() && app.SidebarOpen.Get() },
+						CloseOnSwipe: true,
+						Label:        locales.NavWorkspaces(cx),
+						OnClose:      func() { app.SidebarOpen.Set(false) },
+						Style:        core.Style{Height: core.Pct(82), Padding: core.All(core.Zero)},
+						Children: []core.Node{
+							sidebar.View{
+								App:       app,
+								OnDismiss: func() { app.SidebarOpen.Set(false) },
 							},
-						}
-					},
+						},
+					}
 				},
+			},
 
-				// Global modals, dialogs & Command Center
-				modals.Root{App: app},
+			// Global modals, dialogs & Command Center
+			modals.Root{App: app},
 
-				// Rebindable keyboard shortcuts
-				shortcuts.Bindings(app, func(id string) bool { return runAction(cx, app, id) }),
+			// Rebindable keyboard shortcuts
+			shortcuts.Bindings(app, func(id string) bool { return runAction(cx, app, id) }),
 
 			// Toast stack (bottom-end so it never obscures the workspace header or agent toolbar)
 			ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Polite: true},

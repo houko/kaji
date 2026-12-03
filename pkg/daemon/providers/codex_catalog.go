@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/yldm/kaji/pkg/protocol"
@@ -59,17 +58,17 @@ func codexExecConfigArgs(req TurnRequest) []string {
 	var flat []string
 	var walk func(prefix string, v any)
 	walk = func(prefix string, v any) {
-		if m, ok := v.(map[string]any); ok {
+		// Codex splits an override key on every "." and does not read TOML key quoting, so a table with a dotted key is sent whole as one inline table, which quotes its keys properly.
+		if m, ok := v.(map[string]any); ok && (prefix == "" || !hasDottedKey(m)) {
 			for k, inner := range m {
-				key := k
-				if strings.ContainsAny(k, ".:") {
-					key = strconv.Quote(k)
-				}
-				walk(prefix+"."+key, inner)
+				walk(prefix+"."+k, inner)
 			}
 			return
 		}
-		flat = append(flat, strings.TrimPrefix(prefix, ".")+"="+tomlValue(v))
+		// A value TOML cannot express (null) has no override to send.
+		if value, ok := tomlValue(v); ok {
+			flat = append(flat, strings.TrimPrefix(prefix, ".")+"="+value)
+		}
 	}
 	walk("", cfg)
 	sort.Strings(flat)
@@ -78,6 +77,15 @@ func codexExecConfigArgs(req TurnRequest) []string {
 		args = append(args, "-c", kv)
 	}
 	return args
+}
+
+func hasDottedKey(m map[string]any) bool {
+	for k := range m {
+		if strings.Contains(k, ".") {
+			return true
+		}
+	}
+	return false
 }
 
 // codexCollaborationMode picks Codex's plan (or code) collaboration mode from collaborationMode/list and overlays the requested model and effort, mirroring Paseo's resolveCollaborationMode.

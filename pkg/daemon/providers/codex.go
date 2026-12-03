@@ -146,39 +146,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	var nextID atomic.Int64
 	var conn *stdiorpc.Conn
 	callRPC := func(callCtx context.Context, method string, params any) (json.RawMessage, error) {
-		id := fmt.Sprintf("%d", nextID.Add(1))
-		ch := make(chan codexRPCMessage, 1)
-		pendingMu.Lock()
-		pending[id] = ch
-		pendingMu.Unlock()
-		defer func() {
-			pendingMu.Lock()
-			delete(pending, id)
-			pendingMu.Unlock()
-		}()
-		payload := map[string]any{
-			"jsonrpc": "2.0",
-			"id":      id,
-			"method":  method,
-		}
-		if params != nil {
-			payload["params"] = params
-		}
-		if err := sendJSON(payload); err != nil {
-			return nil, err
-		}
-		select {
-		case msg, ok := <-ch:
-			if !ok {
-				return nil, io.EOF
-			}
-			if msg.Error != nil {
-				return nil, &codexRPCError{method: method, code: msg.Error.Code, message: msg.Error.Message}
-			}
-			return msg.Result, nil
-		case <-callCtx.Done():
-			return nil, callCtx.Err()
-		}
+		return conn.Call(callCtx, method, params)
 	}
 
 	var result TurnResult

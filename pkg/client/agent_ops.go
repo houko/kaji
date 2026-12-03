@@ -20,6 +20,13 @@ func (c *Client) SetAgentUsageLimit(ctx context.Context, req protocol.AgentUsage
 	return out.Agent, err
 }
 
+// SetAgentLimits changes an agent's own turn limits, cost cap or budget, or continues it once past the limit it stopped at.
+func (c *Client) SetAgentLimits(ctx context.Context, req protocol.AgentLimitsSetRequest) (protocol.AgentSnapshot, error) {
+	var out protocol.AgentLimitsSetResponse
+	err := c.Call(ctx, protocol.MsgAgentLimitsSetReq, req, &out)
+	return out.Agent, err
+}
+
 // CompactAgent compacts an agent's provider context, after its running turn when it is busy; Unsupported reports a provider that cannot compact natively. Handoff starts a fresh session seeded with the chat history instead.
 func (c *Client) CompactAgent(ctx context.Context, req protocol.AgentCompactRequest) (protocol.AgentCompactResponse, error) {
 	var out protocol.AgentCompactResponse

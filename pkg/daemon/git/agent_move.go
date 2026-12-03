@@ -11,13 +11,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
 
+	"github.com/yldm/kaji/pkg/gitremote"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -308,37 +308,6 @@ func writeUntrackedTar(file, top string, entries []untrackedEntry) (protocol.Age
 	return filePart(file)
 }
 
-// SameRemote reports whether two remote URLs name the same repository: scheme, user, a trailing slash or ".git" and the host's case do not matter, and an scp-like address equals its ssh:// form.
-func SameRemote(a, b string) bool {
-	na, nb := normalizeRemote(a), normalizeRemote(b)
-	return na != "" && na == nb
-}
-
-func normalizeRemote(raw string) string {
-	s := strings.TrimSpace(raw)
-	if s == "" {
-		return ""
-	}
-	if strings.HasPrefix(s, "file://") {
-		if u, err := url.Parse(s); err == nil {
-			s = u.Path
-		}
-	}
-	var host, p string
-	if u, err := url.Parse(s); err == nil && u.Scheme != "" && u.Host != "" {
-		host, p = u.Hostname(), u.Path
-	} else if at, rest, ok := strings.Cut(s, ":"); ok && !strings.Contains(at, "/") && !filepath.IsAbs(s) {
-		host, p = at, rest
-		if _, h, ok := strings.Cut(host, "@"); ok {
-			host = h
-		}
-	} else {
-		return filepath.Clean(strings.TrimSuffix(strings.TrimRight(s, "/"), ".git"))
-	}
-	p = strings.TrimSuffix(strings.Trim(p, "/"), ".git")
-	return strings.ToLower(host) + "/" + p
-}
-
 // MoveRemoteName returns the name of repoRoot's remote whose URL is the same repository as remoteURL, or "" when none is.
 func (s *Service) MoveRemoteName(ctx context.Context, repoRoot, remoteURL string) string {
 	out, err := runGit(ctx, repoRoot, "remote")
@@ -347,7 +316,7 @@ func (s *Service) MoveRemoteName(ctx context.Context, repoRoot, remoteURL string
 	}
 	for _, name := range strings.Fields(out) {
 		u, err := runGit(ctx, repoRoot, "remote", "get-url", name)
-		if err == nil && SameRemote(strings.TrimSpace(u), remoteURL) {
+		if err == nil && gitremote.Same(u, remoteURL) {
 			return name
 		}
 	}

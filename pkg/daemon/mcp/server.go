@@ -33,6 +33,8 @@ type ExtendedDeps struct {
 	Config func() protocol.DaemonConfig
 	// ChangeRequests backs the subscribe_change_request / unsubscribe_change_request tools.
 	ChangeRequests *prwatch.Watches
+	// Boards backs the Kanban board tools; nil leaves them out.
+	Boards *boards.Dispatcher
 	// Prompts backs list_prompts and run_prompt; nil leaves them out.
 	Prompts *prompts.Library
 	// Reviews backs run_review and the reviewer's add_review_note and finish_review; nil leaves them out.

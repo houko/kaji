@@ -257,6 +257,8 @@ type AppState struct {
 	DiffReview *DiffReviewState
 	// ReviewNotes holds each workspace's diff review notes as the daemon keeps them.
 	ReviewNotes *ReviewNotesState
+	// Boards holds the Kanban boards that dispatch cards to their own workspaces and agents.
+	Boards *BoardsState
 	// Reviews holds the review agent runs of the workspaces opened.
 	Reviews *ReviewsState
 	// Prompts holds the saved prompts the selected workspace can use, their field form and the prompt editor.
@@ -363,6 +365,10 @@ type AppState struct {
 	// Continue on host sheet: moving or copying an idle agent to a connected host
 	AgentMove *AgentMoveState
 
+	// Native context compaction state.
+	Compaction *CompactionState
+	// Titles drives title regeneration dialogs and actions.
+	Titles *TitlesState
 	// Workspace mirrors of connected hosts into local checkouts, and the Mirror to local checkout sheet
 	Mirror *MirrorState
 
@@ -557,6 +563,9 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.ViewedFiles = newFileCacheState(cx, s, opts.CacheViewedFiles || mobile.IsAvailable(cx))
 	s.DiffReview = newDiffReviewState(cx, s)
 	s.ReviewNotes = newReviewNotesState(cx, s)
+	s.Boards = newBoardsState(cx, s)
+	s.Compaction = newCompactionState(cx)
+	s.Titles = newTitlesState(cx, s)
 	s.Reviews = newReviewsState(cx, s)
 	s.Prompts = newPromptsState(cx, s)
 	s.GitRecovery = newGitRecoveryState(cx, s)

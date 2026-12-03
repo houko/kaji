@@ -308,7 +308,9 @@ type AgentSnapshot struct {
 	// SideChatOf is set on a side chat: a quick conversation beside agent SideChatOf (also its ParentAgentID), seeded with that agent's context, kept out of agent lists and archived or deleted with it.
 	SideChatOf string `json:"sideChatOf,omitempty"`
 	// MoveProposal is a move to another host the agent asked for, waiting on the user's confirmation.
-	MoveProposal *AgentMoveProposal `json:"moveProposal,omitempty"`
+	MoveProposal    *AgentMoveProposal  `json:"moveProposal,omitempty"`
+	AutoCompact     *AutoCompactSetting `json:"autoCompact,omitempty"`
+	CompactionCount int                 `json:"compactionCount,omitempty"`
 	// Muted silences this agent's notifications as Workspace.Muted does a workspace's; MutedUntil ends the mute (nil: until unmuted).
 	Muted      bool       `json:"muted,omitempty"`
 	MutedUntil *time.Time `json:"mutedUntil,omitempty"`

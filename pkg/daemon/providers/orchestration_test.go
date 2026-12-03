@@ -35,8 +35,8 @@ func TestCodexMcpConfig(t *testing.T) {
 
 	args := codexMcpConfigArgs(servers)
 	wantArgs := []string{
-		"-c", `mcp_servers.docs={"args" = ["--stdio"], "command" = "docs-mcp", "env" = {"A" = "1"}}`,
-		"-c", `mcp_servers.kaji={"http_headers" = {"Authorization" = "Bearer tok"}, "url" = "http://127.0.0.1:6767/mcp/agents?callerAgentId=ag-1"}`,
+		"-c", `mcp_servers.docs={args = ['--stdio'], command = 'docs-mcp', env = {A = '1'}}`,
+		"-c", `mcp_servers.kaji={http_headers = {Authorization = 'Bearer tok'}, url = 'http://127.0.0.1:6767/mcp/agents?callerAgentId=ag-1'}`,
 	}
 	if !slices.Equal(args, wantArgs) {
 		t.Fatalf("args mismatch:\n got %q\nwant %q", args, wantArgs)

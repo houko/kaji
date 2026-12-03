@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm/kaji/pkg/gitremote"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -37,16 +38,18 @@ type ParsedSource struct {
 	Spec    string
 }
 
-// ParseSource classifies a plugin source: git:owner/repo[:subdir], github:owner/repo[:subdir], a Git URL, npm:package[@version], or a directory path.
+// ParseSource classifies a plugin source: a Git URL (any git transport, or user@host:owner/repo), git:owner/repo[:subdir], github:owner/repo[:subdir], npm:package[@version], or a directory path.
 func ParseSource(spec string) (ParsedSource, error) {
 	spec = strings.TrimSpace(spec)
 	if spec == "" {
 		return ParsedSource{}, errors.New("plugin source is required")
 	}
 	switch {
+	case gitremote.IsURL(spec):
+		return ParsedSource{Kind: "git", Remote: spec, Spec: spec}, nil
 	case strings.HasPrefix(spec, "git:") || strings.HasPrefix(spec, "github:"):
 		rest := spec[strings.Index(spec, ":")+1:]
-		if strings.Contains(rest, "://") || strings.HasPrefix(rest, "git@") {
+		if gitremote.IsURL(rest) {
 			return ParsedSource{Kind: "git", Remote: rest, Spec: spec}, nil
 		}
 		repo, sub, _ := strings.Cut(rest, ":")
@@ -70,8 +73,6 @@ func ParseSource(spec string) (ParsedSource, error) {
 			return ParsedSource{}, fmt.Errorf("invalid npm source %q", spec)
 		}
 		return ParsedSource{Kind: "npm", Package: name, Version: version, Spec: spec}, nil
-	case strings.HasPrefix(spec, "https://") || strings.HasPrefix(spec, "http://") || strings.HasPrefix(spec, "ssh://") || strings.HasPrefix(spec, "git@") || strings.HasPrefix(spec, "file://"):
-		return ParsedSource{Kind: "git", Remote: spec, Spec: spec}, nil
 	default:
 		return ParsedSource{Kind: "directory", Path: spec, Spec: spec}, nil
 	}

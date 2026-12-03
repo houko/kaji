@@ -3610,3 +3610,12 @@ shellUseProfile:
   message: "Use profile: {name}"
 shellWhatsNew:
   message: "What's new"
+
+composerAgentLinkCopied:
+  message: Agent link copied
+
+composerCopyAgentLink:
+  message: Copy agent link
+
+composerAgentRefArchived:
+  message: Archived

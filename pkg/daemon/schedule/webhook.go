@@ -21,6 +21,7 @@ import (
 	"unicode"
 
 	"github.com/yldm/kaji/pkg/protocol"
+	"golang.org/x/time/rate"
 )
 
 // Inbound webhook verification, field extraction, admission and prompt framing, ported from Cindy's webhook-formats.ts / routine-event-admission.ts and T3 Code's webhookVerification.ts / webhookTemplate.ts. A preset is a declarative description of one sender: the receiving route only runs the description, so supporting another sender only needs another preset.
@@ -353,36 +354,22 @@ func WorkflowTriggerVariables(t protocol.ScheduleRunTrigger) map[string]string {
 	return vars
 }
 
-// tokenBucket refills perMinute tokens a minute up to perMinute.
-type tokenBucket struct {
-	tokens float64
-	last   time.Time
-}
-
-func (b *tokenBucket) take(now time.Time, perMinute float64) bool {
-	if b.last.IsZero() {
-		b.tokens, b.last = perMinute, now
-	}
-	b.tokens = math.Min(perMinute, b.tokens+now.Sub(b.last).Minutes()*perMinute)
-	b.last = now
-	if b.tokens < 1 {
-		return false
-	}
-	b.tokens--
-	return true
-}
-
 // WebhookAdmission rate-limits accepted deliveries with token buckets: WebhookEndpointPerMinute per endpoint and WebhookGlobalPerMinute across the daemon (Cindy's RoutineEventAdmission).
 type WebhookAdmission struct {
 	mu        sync.Mutex
-	global    tokenBucket
-	endpoints map[string]*tokenBucket
+	global    *rate.Limiter
+	endpoints map[string]*rate.Limiter
 	now       func() time.Time
+}
+
+// perMinuteLimiter refills perMinute tokens a minute up to a burst of perMinute.
+func perMinuteLimiter(perMinute int) *rate.Limiter {
+	return rate.NewLimiter(rate.Every(time.Minute/time.Duration(perMinute)), perMinute)
 }
 
 // NewWebhookAdmission returns an admission with full buckets.
 func NewWebhookAdmission() *WebhookAdmission {
-	return &WebhookAdmission{endpoints: make(map[string]*tokenBucket), now: time.Now}
+	return &WebhookAdmission{global: perMinuteLimiter(WebhookGlobalPerMinute), endpoints: make(map[string]*rate.Limiter), now: time.Now}
 }
 
 // Allow takes a token from the endpoint's and the global bucket; false means the delivery is answered with 429.
@@ -390,26 +377,26 @@ func (a *WebhookAdmission) Allow(endpointID string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := a.now()
-	for id, b := range a.endpoints {
-		// A bucket idle for a minute is full again and needs no state.
-		if now.Sub(b.last) >= time.Minute && id != endpointID {
+	for id, l := range a.endpoints {
+		// A full bucket is the state a new one starts in, so an idle endpoint needs no entry.
+		if id != endpointID && l.TokensAt(now) >= float64(l.Burst()) {
 			delete(a.endpoints, id)
 		}
 	}
-	b := a.endpoints[endpointID]
-	if b == nil {
-		b = &tokenBucket{}
-		a.endpoints[endpointID] = b
+	l := a.endpoints[endpointID]
+	if l == nil {
+		l = perMinuteLimiter(WebhookEndpointPerMinute)
+		a.endpoints[endpointID] = l
 	}
-	// Check the endpoint first without spending a global token on a delivery it would refuse.
-	probe := *b
-	if !probe.take(now, WebhookEndpointPerMinute) {
-		*b = probe
+	// Reserve the endpoint's token first, so a delivery it refuses spends no global token, and hand it back when the global bucket refuses.
+	r := l.ReserveN(now, 1)
+	if !r.OK() || r.DelayFrom(now) > 0 {
+		r.CancelAt(now)
 		return false
 	}
-	if !a.global.take(now, WebhookGlobalPerMinute) {
+	if !a.global.AllowN(now, 1) {
+		r.CancelAt(now)
 		return false
 	}
-	*b = probe
 	return true
 }

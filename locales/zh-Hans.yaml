@@ -3590,3 +3590,12 @@ shellUseProfile:
   message: "使用配置：{name}"
 shellWhatsNew:
   message: "新功能"
+
+composerAgentLinkCopied:
+  message: 已复制智能体链接
+
+composerCopyAgentLink:
+  message: 复制智能体链接
+
+composerAgentRefArchived:
+  message: 已归档
