@@ -147,4 +147,10 @@ func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) {
 	if ui.Quits != 3 {
 		t.Fatalf("a quit with the guard off was held (%d quits)", ui.Quits)
 	}
+
+	// A daemon that stops takes its sleep assertion with it, so the indicator does not outlive the connection.
+	if st.Active {
+		d.Close()
+		ui.WaitForGone("id:sidebar-keep-awake", 10*time.Second)
+	}
 }

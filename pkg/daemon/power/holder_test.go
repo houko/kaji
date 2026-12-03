@@ -218,3 +218,25 @@ func TestHolderRetriesAfterFailureAndLoss(t *testing.T) {
 		t.Fatalf("a stale loss changed the status: %+v", st)
 	}
 }
+
+func TestHolderBacksOffWhenHelperKeepsExiting(t *testing.T) {
+	h, sp, tm, _ := newTestHolder(protocol.KeepAwakeOn)
+	// Each respawned helper starts and dies at once, as systemd-inhibit does without a system bus: the retries keep backing off instead of respawning every retryMin.
+	want := []time.Duration{retryMin, 2 * retryMin, 4 * retryMin}
+	for i, d := range want {
+		sp.exit(i, errors.New("systemd-inhibit: Failed to connect to bus"))
+		if ds := tm.fire(); len(ds) != 1 || ds[0] != d {
+			t.Fatalf("retry %d delays = %v, want [%v]", i, ds, d)
+		}
+		if !h.Status().Active {
+			t.Fatalf("retry %d did not take the assertion again", i)
+		}
+	}
+	// Switching off forgets the backoff.
+	h.SetMode(protocol.KeepAwakeOff)
+	h.SetMode(protocol.KeepAwakeOn)
+	sp.exit(len(sp.taken)-1, nil)
+	if ds := tm.fire(); len(ds) != 1 || ds[0] != retryMin {
+		t.Fatalf("delays after switching off and on = %v, want [%v]", ds, retryMin)
+	}
+}

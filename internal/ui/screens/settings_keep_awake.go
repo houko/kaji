@@ -18,6 +18,9 @@ func keepAwakeRow(cx *core.Scope, app *state.AppState) core.Node {
 	return ui.FormRow{
 		TitleFunc: func() string { return locales.DaemonKeepAwake(cx) },
 		DetailFunc: func() string {
+			if app.ConnStatus.Get() != "connected" {
+				return ""
+			}
 			st := lc.KeepAwake.Get()
 			switch {
 			case st.Error != "":

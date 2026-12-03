@@ -36,6 +36,7 @@ type Holder struct {
 	mode     protocol.KeepAwakeMode
 	leases   map[string]struct{}
 	held     Assertion
+	heldAt   time.Time
 	err      string
 	closed   bool
 	onChange func(protocol.KeepAwakeStatus)
@@ -184,8 +185,8 @@ func (h *Holder) takeLocked() {
 		return
 	}
 	h.held = a
+	h.heldAt = time.Now()
 	h.err = ""
-	h.retryDelay = 0
 }
 
 // lostLocked handles an assertion that ended without Release: its helper exited, so the host may sleep again until a retry succeeds.
@@ -194,6 +195,10 @@ func (h *Holder) lostLocked(a Assertion, err error) {
 		return
 	}
 	h.held = nil
+	// A helper that dies soon after starting (no session bus for systemd-inhibit, say) keeps backing off instead of respawning every retryMin; one that held for a while starts over.
+	if time.Since(h.heldAt) >= retryMax {
+		h.retryDelay = 0
+	}
 	msg := "keep-awake helper exited"
 	if err != nil {
 		msg = err.Error()

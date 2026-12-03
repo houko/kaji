@@ -9,10 +9,10 @@ import (
 	"github.com/yldm/kaji/locales"
 )
 
-// keepAwakeIndicator shows a coffee cup in the host footer while the active host's daemon holds its computer awake (Orca's caffeinate status segment); it opens the setting.
+// keepAwakeIndicator shows a coffee cup in the host footer while the active host's daemon holds its computer awake (Orca's caffeinate status segment); it opens the setting. The last status of a host that disconnected (a stopped local daemon, say) no longer holds, so it shows only while connected.
 func keepAwakeIndicator(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{
-		When: func() bool { return app.Lifecycle.KeepAwake.Get().Active },
+		When: func() bool { return app.ConnStatus.Get() == "connected" && app.Lifecycle.KeepAwake.Get().Active },
 		Then: func(cx *core.Scope) core.Node {
 			return ui.IconButton{
 				TestID:    "sidebar-keep-awake",
