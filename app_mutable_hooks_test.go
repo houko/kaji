@@ -91,12 +91,12 @@ func TestKajiMutableHooks(t *testing.T) {
 	// tool.permission.before approves the demo's git status run with an extra flag, and the timeline names the plugin instead of the user.
 	app.Type("id:agent-composer", "Run the permission check")
 	app.Key("enter")
-	app.WaitFor("text:Plugin prompt-guard approved Bash", 10*time.Second)
-	app.WaitFor("text:git status --short --branch", 5*time.Second)
+	// The demo turn finishes quickly and folds its work into one summary line, so the plugin's decision and the command it changed are checked inside the opened summary.
+	app.WaitFor("text:Edited 1 file, ran 1 command, and searched 1 time", 15*time.Second)
 	app.WaitForGone("id:permission-bar", 3*time.Second)
-	// The finished turn folds its work into one summary line; open it to show the plugin's decision next to the command it changed.
-	app.WaitFor("text:Edited 1 file, ran 1 command, and searched 1 time", 5*time.Second)
 	app.Press("text:Edited 1 file, ran 1 command, and searched 1 time")
+	app.WaitFor("text:Plugin prompt-guard approved Bash", 3*time.Second)
+	app.WaitFor("text:git status --short --branch", 3*time.Second)
 	app.WaitFor("id:auto-review-row", 3*time.Second)
 	app.ScrollIntoView("id:auto-review-row")
 	app.Settle()
