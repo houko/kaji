@@ -3,7 +3,7 @@ module github.com/yldm/kaji
 go 1.27.4
 
 require (
-	github.com/bmatcuk/doublestar/v4 v4.10.7
+	github.com/clipperhouse/uax29/v2 v2.7.0
 	github.com/coder/websocket v1.8.15
 	github.com/creack/pty v1.1.24
 	github.com/flynn/noise v1.1.0
@@ -36,7 +36,6 @@ require (
 	github.com/andybalholm/brotli v1.3.0 // indirect
 	github.com/caelyreth/untie v0.5.0 // indirect
 	github.com/clipperhouse/displaywidth v0.11.0 // indirect
-	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/davecgh/go-spew v1.1.1 // indirect
 	github.com/dlclark/regexp2/v2 v2.11.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect

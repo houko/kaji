@@ -138,6 +138,7 @@ var Parameters = map[string][]string{
 	"AccessMCPExpires":               {"date"},
 	"InboxWakeTomorrow":              {"time_"},
 	"InboxWakeDate":                  {"month", "day", "time_"},
+	"MutedUntil":                     {"time_"},
 	"ProviderUpdateAvailable":        {"version"},
 	"TrackTasksProgress":             {"completed", "total"},
 	"BackgroundWorkPill":             {"count"},
@@ -375,6 +376,7 @@ type Translation struct {
 	AccessMCPExpires               func(date string) string
 	InboxWakeTomorrow              func(time_ string) string
 	InboxWakeDate                  func(month string, day string, time_ string) string
+	MutedUntil                     func(time_ string) string
 	ProviderUpdateAvailable        func(version string) string
 	TrackTasksProgress             func(completed string, total string) string
 	BackgroundWorkPill             func(count int) string
@@ -535,6 +537,7 @@ const (
 	textSidebarNoWorkspaces
 	textSidebarNoWorkspacesDesc
 	textSidebarAllLabels
+	textSidebarClearLabelFilter
 	textSidebarPinned
 	textSidebarActive
 	textSidebarArchived
@@ -1226,6 +1229,25 @@ const (
 	textInboxSnoozeCustomTitle
 	textInboxSnoozeTime
 	textInboxSnoozeInvalid
+	textWorkspaceMute
+	textWorkspaceUnmute
+	textMuteHint
+	textMuteOneHour
+	textMuteTomorrow
+	textMuteAlways
+	textMutedLabel
+	textWorkspaceColor
+	textWorkspaceColorNone
+	textColorViolet
+	textColorSky
+	textColorEmerald
+	textColorOrange
+	textColorPink
+	textColorIndigo
+	textColorTeal
+	textColorRed
+	textColorAmber
+	textColorBlue
 	textSettingsNotifications
 	textNotifyEnabled
 	textNotifyEnabledDetail
@@ -1259,6 +1281,8 @@ const (
 	textNotifyTerminalNeedsInputDetail
 	textNotifyTitleTerminalFinished
 	textNotifyTerminalFinishedDetail
+	textNotifyMutedUrgent
+	textNotifyMutedUrgentDetail
 	textNotifyPermission
 	textNotifyPermissionGranted
 	textNotifyPermissionDenied
@@ -1973,6 +1997,7 @@ var keyOfText = [numTexts]string{
 	"sidebarNoWorkspaces",
 	"sidebarNoWorkspacesDesc",
 	"sidebarAllLabels",
+	"sidebarClearLabelFilter",
 	"sidebarPinned",
 	"sidebarActive",
 	"sidebarArchived",
@@ -2664,6 +2689,25 @@ var keyOfText = [numTexts]string{
 	"inboxSnoozeCustomTitle",
 	"inboxSnoozeTime",
 	"inboxSnoozeInvalid",
+	"workspaceMute",
+	"workspaceUnmute",
+	"muteHint",
+	"muteOneHour",
+	"muteTomorrow",
+	"muteAlways",
+	"mutedLabel",
+	"workspaceColor",
+	"workspaceColorNone",
+	"colorViolet",
+	"colorSky",
+	"colorEmerald",
+	"colorOrange",
+	"colorPink",
+	"colorIndigo",
+	"colorTeal",
+	"colorRed",
+	"colorAmber",
+	"colorBlue",
 	"settingsNotifications",
 	"notifyEnabled",
 	"notifyEnabledDetail",
@@ -2697,6 +2741,8 @@ var keyOfText = [numTexts]string{
 	"notifyTerminalNeedsInputDetail",
 	"notifyTitleTerminalFinished",
 	"notifyTerminalFinishedDetail",
+	"notifyMutedUrgent",
+	"notifyMutedUrgentDetail",
 	"notifyPermission",
 	"notifyPermissionGranted",
 	"notifyPermissionDenied",
@@ -3409,6 +3455,7 @@ var textsEn = i18n.NewTexts(""+
 	"No workspaces yet"+
 	"Open a project or create a worktree to start working with coding agents."+
 	"All labels"+
+	"Clear label filter"+
 	"Pinned"+
 	"Active"+
 	"Archived"+
@@ -4100,6 +4147,25 @@ var textsEn = i18n.NewTexts(""+
 	"Snooze until"+
 	"Time"+
 	"Pick a time within the next year."+
+	"Mute notifications"+
+	"Unmute notifications"+
+	"Stays in the list, without notifications"+
+	"For 1 hour"+
+	"Until tomorrow"+
+	"Always"+
+	"Notifications muted"+
+	"Color"+
+	"None"+
+	"Violet"+
+	"Sky"+
+	"Emerald"+
+	"Orange"+
+	"Pink"+
+	"Indigo"+
+	"Teal"+
+	"Red"+
+	"Amber"+
+	"Blue"+
 	"Notifications"+
 	"Enable notifications"+
 	"Receive notifications from agents and terminals on this device"+
@@ -4133,6 +4199,8 @@ var textsEn = i18n.NewTexts(""+
 	"When an agent in a terminal is waiting for input"+
 	"Terminal finished"+
 	"When an agent in a terminal finishes"+
+	"Prompts from muted workspaces"+
+	"Permission requests and questions still notify when a workspace or agent is muted"+
 	"System permission"+
 	"Allowed"+
 	"Denied in system settings"+
@@ -4842,6 +4910,7 @@ var textsEn = i18n.NewTexts(""+
 		17,
 		72,
 		10,
+		18,
 		6,
 		6,
 		8,
@@ -5533,6 +5602,25 @@ var textsEn = i18n.NewTexts(""+
 		12,
 		4,
 		33,
+		18,
+		20,
+		40,
+		10,
+		14,
+		6,
+		19,
+		5,
+		4,
+		6,
+		3,
+		7,
+		6,
+		4,
+		6,
+		4,
+		3,
+		5,
+		4,
 		13,
 		20,
 		62,
@@ -5566,6 +5654,8 @@ var textsEn = i18n.NewTexts(""+
 		48,
 		17,
 		36,
+		29,
+		81,
 		17,
 		7,
 		25,
@@ -6278,6 +6368,7 @@ var textsJa = i18n.NewTexts(""+
 	"ワークスペースがありません"+
 	"プロジェクトを開くか worktree を作成してエージェントと作業を始めましょう。"+
 	"すべてのラベル"+
+	"ラベルの絞り込みを解除"+
 	"ピン留め"+
 	"アクティブ"+
 	"アーカイブ済み"+
@@ -6969,6 +7060,25 @@ var textsJa = i18n.NewTexts(""+
 	"スヌーズの終了時刻"+
 	"時刻"+
 	"1 年以内の未来の時刻を選んでください。"+
+	"通知をミュート"+
+	"ミュートを解除"+
+	"一覧には残し、通知だけを止めます"+
+	"1 時間"+
+	"明日まで"+
+	"常に"+
+	"通知はミュート中"+
+	"カラー"+
+	"なし"+
+	"バイオレット"+
+	"スカイ"+
+	"エメラルド"+
+	"オレンジ"+
+	"ピンク"+
+	"インディゴ"+
+	"ティール"+
+	"レッド"+
+	"アンバー"+
+	"ブルー"+
 	"通知"+
 	"通知を有効にする"+
 	"このデバイスでエージェントとターミナルからの通知を受け取ります"+
@@ -7002,6 +7112,8 @@ var textsJa = i18n.NewTexts(""+
 	"ターミナル内のエージェントが入力を待っているとき"+
 	"ターミナルが完了"+
 	"ターミナル内のエージェントが完了したとき"+
+	"ミュート中のワークスペースからの確認"+
+	"ワークスペースやエージェントをミュートしても、権限の確認と質問は通知します"+
 	"システムの許可"+
 	"許可済み"+
 	"システム設定で拒否されています"+
@@ -7711,6 +7823,7 @@ var textsJa = i18n.NewTexts(""+
 		39,
 		106,
 		21,
+		33,
 		12,
 		15,
 		21,
@@ -8402,6 +8515,25 @@ var textsJa = i18n.NewTexts(""+
 		27,
 		6,
 		56,
+		21,
+		21,
+		48,
+		8,
+		12,
+		6,
+		24,
+		9,
+		6,
+		18,
+		9,
+		15,
+		12,
+		9,
+		15,
+		12,
+		9,
+		12,
+		9,
 		6,
 		24,
 		93,
@@ -8435,6 +8567,8 @@ var textsJa = i18n.NewTexts(""+
 		72,
 		24,
 		60,
+		54,
+		111,
 		21,
 		12,
 		45,
@@ -9147,6 +9281,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"暂无工作区"+
 	"打开项目或创建 worktree 以开始使用编程智能体。"+
 	"全部标签"+
+	"清除标签筛选"+
 	"已固定"+
 	"进行中"+
 	"已归档"+
@@ -9838,6 +9973,25 @@ var textsZhHans = i18n.NewTexts(""+
 	"稍后处理至"+
 	"时间"+
 	"请选择一年内的未来时间。"+
+	"静音通知"+
+	"取消静音"+
+	"保留在列表中，但不发通知"+
+	"1 小时"+
+	"直到明天"+
+	"始终"+
+	"通知已静音"+
+	"颜色"+
+	"无"+
+	"紫罗兰"+
+	"天蓝"+
+	"翠绿"+
+	"橙色"+
+	"粉色"+
+	"靛蓝"+
+	"青色"+
+	"红色"+
+	"琥珀"+
+	"蓝色"+
 	"通知"+
 	"启用通知"+
 	"在此设备上接收来自智能体和终端的通知"+
@@ -9871,6 +10025,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"当终端中的智能体等待输入时"+
 	"终端命令完成"+
 	"当终端中的智能体完成时"+
+	"静音工作区的请求"+
+	"工作区或智能体静音时，权限请求和提问仍会通知"+
 	"系统权限"+
 	"已允许"+
 	"已在系统设置中拒绝"+
@@ -10580,6 +10736,7 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		64,
 		12,
+		18,
 		9,
 		9,
 		9,
@@ -11271,6 +11428,25 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		6,
 		36,
+		12,
+		12,
+		36,
+		8,
+		12,
+		6,
+		15,
+		6,
+		3,
+		9,
+		6,
+		6,
+		6,
+		6,
+		6,
+		6,
+		6,
+		6,
+		6,
 		6,
 		12,
 		54,
@@ -11304,6 +11480,8 @@ var textsZhHans = i18n.NewTexts(""+
 		39,
 		18,
 		33,
+		24,
+		66,
 		12,
 		9,
 		27,
@@ -12333,6 +12511,9 @@ func Supply(lang string, t Translation) {
 	if t.InboxWakeDate != nil {
 		s.InboxWakeDate = t.InboxWakeDate
 	}
+	if t.MutedUntil != nil {
+		s.MutedUntil = t.MutedUntil
+	}
 	if t.ProviderUpdateAvailable != nil {
 		s.ProviderUpdateAvailable = t.ProviderUpdateAvailable
 	}
@@ -12891,6 +13072,13 @@ func SidebarAllLabels(cx *core.Scope) string { return For(cx).SidebarAllLabels()
 
 // SidebarAllLabels is the package's SidebarAllLabels in the language of msgs.
 func (msgs Messages) SidebarAllLabels() string { return msgs.text(textSidebarAllLabels) }
+
+// SidebarClearLabelFilter says "Clear label filter"
+// in the language the app shows under cx.
+func SidebarClearLabelFilter(cx *core.Scope) string { return For(cx).SidebarClearLabelFilter() }
+
+// SidebarClearLabelFilter is the package's SidebarClearLabelFilter in the language of msgs.
+func (msgs Messages) SidebarClearLabelFilter() string { return msgs.text(textSidebarClearLabelFilter) }
 
 // SidebarPinned says "Pinned"
 // in the language the app shows under cx.
@@ -20623,6 +20811,167 @@ func InboxSnoozeInvalid(cx *core.Scope) string { return For(cx).InboxSnoozeInval
 // InboxSnoozeInvalid is the package's InboxSnoozeInvalid in the language of msgs.
 func (msgs Messages) InboxSnoozeInvalid() string { return msgs.text(textInboxSnoozeInvalid) }
 
+// WorkspaceMute says "Mute notifications"
+// in the language the app shows under cx.
+func WorkspaceMute(cx *core.Scope) string { return For(cx).WorkspaceMute() }
+
+// WorkspaceMute is the package's WorkspaceMute in the language of msgs.
+func (msgs Messages) WorkspaceMute() string { return msgs.text(textWorkspaceMute) }
+
+// WorkspaceUnmute says "Unmute notifications"
+// in the language the app shows under cx.
+func WorkspaceUnmute(cx *core.Scope) string { return For(cx).WorkspaceUnmute() }
+
+// WorkspaceUnmute is the package's WorkspaceUnmute in the language of msgs.
+func (msgs Messages) WorkspaceUnmute() string { return msgs.text(textWorkspaceUnmute) }
+
+// MuteHint says "Stays in the list, without notifications"
+// in the language the app shows under cx.
+//
+// Heading of the mute menu, setting it apart from snooze, which hides a workspace from the inbox.
+func MuteHint(cx *core.Scope) string { return For(cx).MuteHint() }
+
+// MuteHint is the package's MuteHint in the language of msgs.
+func (msgs Messages) MuteHint() string { return msgs.text(textMuteHint) }
+
+// MuteOneHour says "For 1 hour"
+// in the language the app shows under cx.
+func MuteOneHour(cx *core.Scope) string { return For(cx).MuteOneHour() }
+
+// MuteOneHour is the package's MuteOneHour in the language of msgs.
+func (msgs Messages) MuteOneHour() string { return msgs.text(textMuteOneHour) }
+
+// MuteTomorrow says "Until tomorrow"
+// in the language the app shows under cx.
+func MuteTomorrow(cx *core.Scope) string { return For(cx).MuteTomorrow() }
+
+// MuteTomorrow is the package's MuteTomorrow in the language of msgs.
+func (msgs Messages) MuteTomorrow() string { return msgs.text(textMuteTomorrow) }
+
+// MuteAlways says "Always"
+// in the language the app shows under cx.
+func MuteAlways(cx *core.Scope) string { return For(cx).MuteAlways() }
+
+// MuteAlways is the package's MuteAlways in the language of msgs.
+func (msgs Messages) MuteAlways() string { return msgs.text(textMuteAlways) }
+
+// MutedLabel says "Notifications muted"
+// in the language the app shows under cx.
+func MutedLabel(cx *core.Scope) string { return For(cx).MutedLabel() }
+
+// MutedLabel is the package's MutedLabel in the language of msgs.
+func (msgs Messages) MutedLabel() string { return msgs.text(textMutedLabel) }
+
+// MutedUntil says "Muted until {time}"
+// in the language the app shows under cx.
+//
+// Tooltip of a muted workspace; time is a clock time such as 09:00, or a date and time.
+func MutedUntil(cx *core.Scope, time_ string) string { return For(cx).MutedUntil(time_) }
+
+// MutedUntil is the package's MutedUntil in the language of msgs.
+func (msgs Messages) MutedUntil(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MutedUntil(time_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MutedUntil; f != nil {
+			return f(time_)
+		}
+		switch lang {
+		case "", "en":
+			return "Muted until " + msgs.arg(time_)
+		case "ja":
+			return time_ + " までミュート"
+		case "zh-Hans":
+			return "静音至 " + time_
+		}
+	}
+}
+
+// WorkspaceColor says "Color"
+// in the language the app shows under cx.
+func WorkspaceColor(cx *core.Scope) string { return For(cx).WorkspaceColor() }
+
+// WorkspaceColor is the package's WorkspaceColor in the language of msgs.
+func (msgs Messages) WorkspaceColor() string { return msgs.text(textWorkspaceColor) }
+
+// WorkspaceColorNone says "None"
+// in the language the app shows under cx.
+func WorkspaceColorNone(cx *core.Scope) string { return For(cx).WorkspaceColorNone() }
+
+// WorkspaceColorNone is the package's WorkspaceColorNone in the language of msgs.
+func (msgs Messages) WorkspaceColorNone() string { return msgs.text(textWorkspaceColorNone) }
+
+// ColorViolet says "Violet"
+// in the language the app shows under cx.
+func ColorViolet(cx *core.Scope) string { return For(cx).ColorViolet() }
+
+// ColorViolet is the package's ColorViolet in the language of msgs.
+func (msgs Messages) ColorViolet() string { return msgs.text(textColorViolet) }
+
+// ColorSky says "Sky"
+// in the language the app shows under cx.
+func ColorSky(cx *core.Scope) string { return For(cx).ColorSky() }
+
+// ColorSky is the package's ColorSky in the language of msgs.
+func (msgs Messages) ColorSky() string { return msgs.text(textColorSky) }
+
+// ColorEmerald says "Emerald"
+// in the language the app shows under cx.
+func ColorEmerald(cx *core.Scope) string { return For(cx).ColorEmerald() }
+
+// ColorEmerald is the package's ColorEmerald in the language of msgs.
+func (msgs Messages) ColorEmerald() string { return msgs.text(textColorEmerald) }
+
+// ColorOrange says "Orange"
+// in the language the app shows under cx.
+func ColorOrange(cx *core.Scope) string { return For(cx).ColorOrange() }
+
+// ColorOrange is the package's ColorOrange in the language of msgs.
+func (msgs Messages) ColorOrange() string { return msgs.text(textColorOrange) }
+
+// ColorPink says "Pink"
+// in the language the app shows under cx.
+func ColorPink(cx *core.Scope) string { return For(cx).ColorPink() }
+
+// ColorPink is the package's ColorPink in the language of msgs.
+func (msgs Messages) ColorPink() string { return msgs.text(textColorPink) }
+
+// ColorIndigo says "Indigo"
+// in the language the app shows under cx.
+func ColorIndigo(cx *core.Scope) string { return For(cx).ColorIndigo() }
+
+// ColorIndigo is the package's ColorIndigo in the language of msgs.
+func (msgs Messages) ColorIndigo() string { return msgs.text(textColorIndigo) }
+
+// ColorTeal says "Teal"
+// in the language the app shows under cx.
+func ColorTeal(cx *core.Scope) string { return For(cx).ColorTeal() }
+
+// ColorTeal is the package's ColorTeal in the language of msgs.
+func (msgs Messages) ColorTeal() string { return msgs.text(textColorTeal) }
+
+// ColorRed says "Red"
+// in the language the app shows under cx.
+func ColorRed(cx *core.Scope) string { return For(cx).ColorRed() }
+
+// ColorRed is the package's ColorRed in the language of msgs.
+func (msgs Messages) ColorRed() string { return msgs.text(textColorRed) }
+
+// ColorAmber says "Amber"
+// in the language the app shows under cx.
+func ColorAmber(cx *core.Scope) string { return For(cx).ColorAmber() }
+
+// ColorAmber is the package's ColorAmber in the language of msgs.
+func (msgs Messages) ColorAmber() string { return msgs.text(textColorAmber) }
+
+// ColorBlue says "Blue"
+// in the language the app shows under cx.
+func ColorBlue(cx *core.Scope) string { return For(cx).ColorBlue() }
+
+// ColorBlue is the package's ColorBlue in the language of msgs.
+func (msgs Messages) ColorBlue() string { return msgs.text(textColorBlue) }
+
 // SettingsNotifications says "Notifications"
 // in the language the app shows under cx.
 func SettingsNotifications(cx *core.Scope) string { return For(cx).SettingsNotifications() }
@@ -20875,6 +21224,20 @@ func NotifyTerminalFinishedDetail(cx *core.Scope) string {
 func (msgs Messages) NotifyTerminalFinishedDetail() string {
 	return msgs.text(textNotifyTerminalFinishedDetail)
 }
+
+// NotifyMutedUrgent says "Prompts from muted workspaces"
+// in the language the app shows under cx.
+func NotifyMutedUrgent(cx *core.Scope) string { return For(cx).NotifyMutedUrgent() }
+
+// NotifyMutedUrgent is the package's NotifyMutedUrgent in the language of msgs.
+func (msgs Messages) NotifyMutedUrgent() string { return msgs.text(textNotifyMutedUrgent) }
+
+// NotifyMutedUrgentDetail says "Permission requests and questions still notify when a workspace or agent is muted"
+// in the language the app shows under cx.
+func NotifyMutedUrgentDetail(cx *core.Scope) string { return For(cx).NotifyMutedUrgentDetail() }
+
+// NotifyMutedUrgentDetail is the package's NotifyMutedUrgentDetail in the language of msgs.
+func (msgs Messages) NotifyMutedUrgentDetail() string { return msgs.text(textNotifyMutedUrgentDetail) }
 
 // NotifyPermission says "System permission"
 // in the language the app shows under cx.

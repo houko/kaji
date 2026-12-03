@@ -424,13 +424,18 @@ func audienceStates(aud []presentClient) []clientPresence {
 func (d *Daemon) dispatchAgentAttention(sig agent.AttentionSignal) {
 	aud := d.attentionAudience(protocol.MsgAgentAttentionEvent)
 	states := audienceStates(aud)
-	kind := protocol.NotificationKind{Kind: "agent", Reason: sig.Reason}
+	muted := d.agentAttentionMuted(sig.Agent)
+	kind := protocol.NotificationKind{Kind: "agent", Reason: sig.Reason, Muted: muted}
 	plan := computeNotificationPlan(states, &attentionTarget{kind: "agent", id: sig.Agent.ID}, true, time.Now())
 	plan = withInAppFallback(plan, states, func() bool { return d.hub.HasAttentionPushTarget(kind) })
 	if wakesSnooze(sig.Reason) {
 		d.wakeWorkspace(sig.Agent.WorkspaceID)
 	} else if d.workspaceSnoozed(sig.Agent.WorkspaceID) {
 		// A snoozed workspace finishes quietly: no push and no in-app notification; it shows the unread finish when it wakes.
+		plan = notificationPlan{inAppRecipient: -1}
+	}
+	if muted && !kind.NotificationUrgent() {
+		// A muted workspace or agent stays listed and keeps its unread badge, but finishes and fails silently. Its prompts still go out marked muted, and each device's MutedAllowUrgent decides (the push devices' preferences here, the app's in handleAgentAttention).
 		plan = notificationPlan{inAppRecipient: -1}
 	}
 	plan = d.attn.oncePerUnreadFinish(sig.Agent.ID, sig.Reason, sig.UnreadSince, plan)
@@ -440,6 +445,9 @@ func (d *Daemon) dispatchAgentAttention(sig agent.AttentionSignal) {
 		assistant, _ = d.agents.LastAssistantMessage(sig.Agent.ID)
 	}
 	n := protocol.BuildAgentAttentionNotification(d.cfgMgr.ServerID(), sig.Agent, sig.Reason, assistant)
+	if sig.Reason == protocol.AttentionFinished {
+		d.finishedNotificationText(&n, sig.Agent, assistant)
+	}
 	if preview := protocol.NotificationPreview(sig.Message); preview != "" {
 		n.Body = preview
 	}
@@ -464,6 +472,7 @@ func (d *Daemon) dispatchAgentAttention(sig agent.AttentionSignal) {
 			Timestamp:    now,
 			ShouldNotify: plan.inAppRecipient == i,
 			Notification: n,
+			Muted:        muted,
 		}, nil)
 	}
 }
@@ -498,7 +507,8 @@ func (d *Daemon) handleTerminalHookActivity(terminalID, provider, event, state s
 func (d *Daemon) dispatchTerminalAttention(info protocol.TerminalInfo, reason string) {
 	aud := d.attentionAudience(protocol.MsgTerminalAttentionEvent)
 	states := audienceStates(aud)
-	kind := protocol.NotificationKind{Kind: "terminal", Reason: reason}
+	muted := d.workspaceMuted(info.WorkspaceID)
+	kind := protocol.NotificationKind{Kind: "terminal", Reason: reason, Muted: muted}
 	plan := computeNotificationPlan(states, &attentionTarget{kind: "terminal", id: info.ID}, true, time.Now())
 	plan = withInAppFallback(plan, states, func() bool { return d.hub.HasAttentionPushTarget(kind) })
 	if reason == protocol.TerminalAttentionNeedsInput {
@@ -506,8 +516,11 @@ func (d *Daemon) dispatchTerminalAttention(info protocol.TerminalInfo, reason st
 	} else if d.workspaceSnoozed(info.WorkspaceID) {
 		plan = notificationPlan{inAppRecipient: -1}
 	}
-	redacted := d.redactNotification(info.WorkspaceID, protocol.AttentionNotification{Title: protocol.TerminalAttentionTitle(reason), Body: info.Title})
-	title, body := redacted.Title, redacted.Body
+	if muted && !kind.NotificationUrgent() {
+		plan = notificationPlan{inAppRecipient: -1}
+	}
+	title := protocol.TerminalAttentionTitle(reason)
+	body := info.Title
 	if plan.shouldPush {
 		notificationID := protocol.TerminalNotificationID(info.WorkspaceID, info.ID)
 		data := map[string]any{"serverId": d.cfgMgr.ServerID(), "terminalId": info.ID, "cwd": info.Cwd, "notificationId": notificationID}
@@ -531,6 +544,7 @@ func (d *Daemon) dispatchTerminalAttention(info protocol.TerminalInfo, reason st
 			Title:        title,
 			Body:         body,
 			ShouldNotify: plan.inAppRecipient == i,
+			Muted:        muted,
 		}, nil)
 	}
 }

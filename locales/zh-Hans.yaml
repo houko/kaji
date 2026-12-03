@@ -36,6 +36,8 @@ sidebarNoWorkspacesDesc:
   message: 打开项目或创建 worktree 以开始使用编程智能体。
 sidebarAllLabels:
   message: 全部标签
+sidebarClearLabelFilter:
+  message: "清除标签筛选"
 sidebarPinned:
   message: 已固定
 sidebarActive:
@@ -1606,6 +1608,46 @@ inboxSnoozeTime:
   message: "时间"
 inboxSnoozeInvalid:
   message: "请选择一年内的未来时间。"
+workspaceMute:
+  message: "静音通知"
+workspaceUnmute:
+  message: "取消静音"
+muteHint:
+  message: "保留在列表中，但不发通知"
+muteOneHour:
+  message: "1 小时"
+muteTomorrow:
+  message: "直到明天"
+muteAlways:
+  message: "始终"
+mutedLabel:
+  message: "通知已静音"
+mutedUntil:
+  message: "静音至 {time}"
+workspaceColor:
+  message: "颜色"
+workspaceColorNone:
+  message: "无"
+colorViolet:
+  message: "紫罗兰"
+colorSky:
+  message: "天蓝"
+colorEmerald:
+  message: "翠绿"
+colorOrange:
+  message: "橙色"
+colorPink:
+  message: "粉色"
+colorIndigo:
+  message: "靛蓝"
+colorTeal:
+  message: "青色"
+colorRed:
+  message: "红色"
+colorAmber:
+  message: "琥珀"
+colorBlue:
+  message: "蓝色"
 settingsNotifications:
   message: 通知
 notifyEnabled:
@@ -1672,6 +1714,10 @@ notifyTitleTerminalFinished:
   message: 终端命令完成
 notifyTerminalFinishedDetail:
   message: 当终端中的智能体完成时
+notifyMutedUrgent:
+  message: "静音工作区的请求"
+notifyMutedUrgentDetail:
+  message: "工作区或智能体静音时，权限请求和提问仍会通知"
 notifyPermission:
   message: 系统权限
 notifyPermissionGranted:

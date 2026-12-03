@@ -187,6 +187,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 														MaxLines:    1,
 														Style:       core.Style{FontSize: 12, MaxWidth: core.Pt(180)},
 													},
+													agentMutedGlyph(cx, item),
 													core.Show{
 														When: func() bool { return len(app.AgentPRRefsFor(item().ID)) > 0 },
 														Then: func(cx *core.Scope) core.Node { return agentPRBadge(cx, app, item().ID) },
@@ -209,7 +210,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 														TextFunc: func() string { return locales.AgentMoveAction(cx) },
 														OnSelect: func() { app.AgentMove.Open(item().ID, "", "") },
 													},
-													openInSplitItem(cx, app, "agent-tab-split-"+item().ID, func() string { return item().ID }),
+													agentMuteMenu(cx, app, item),
 													ui.MenuItem{
 														TestID:   "agent-tab-copy-link-" + item().ID,
 														Icon:     lucide.Link,

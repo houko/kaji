@@ -62,10 +62,8 @@ type liveAgent struct {
 	autoReviewNoticed bool
 	// moving holds prompts off while another host imports the agent (see agent_move.go).
 	moving bool
-	// lastTurnID is the turn that settled last, scheduleRun the schedule run whose prompt already started a turn, and continueGuard the agent.turn.after loop guard (see plugin_turn_hooks.go).
-	lastTurnID    string
-	scheduleRun   string
-	continueGuard pluginContinueGuard
+	// turnStartedAt is when the latest turn started (zero until one starts in this daemon), so a finished notification can tell whether the workspace status changed during it (see mute.go).
+	turnStartedAt time.Time
 }
 
 // Manager owns the lifecycle state machine, timeline persistence, permission prompts,
@@ -628,6 +626,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID string,
 		return
 	}
 	la.mu.Lock()
+	la.turnStartedAt = time.Now().UTC()
 	snap := la.snap
 	sysPrompt := la.systemPrompt
 	agentEnv := la.env

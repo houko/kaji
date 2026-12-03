@@ -96,8 +96,11 @@ type Workspace struct {
 	// CreatedBy is the surface that created the workspace (user, cli, mcp_agent or other_client), empty for workspaces the daemon created itself and those created before it was recorded; CreatorAgentID is the Kaji agent that created it, if any. Read the full provenance through Provenance.
 	CreatedBy      WorkspaceProvenance `json:"createdBy,omitempty"`
 	CreatorAgentID string              `json:"creatorAgentId,omitempty"`
-	// BoardCardID is the board card this workspace was started for; the daemon keeps BoardStatus in step with the card's column.
-	BoardCardID string `json:"boardCardId,omitempty"`
+	// Muted silences the workspace's notifications while it stays listed (unlike a snooze, which leaves the inbox): no desktop notification, toast or push for finishes and errors, and prompts only while NotificationPreferences.MutedAllowUrgent is on. MutedUntil ends the mute (nil: until unmuted); an ended mute clears itself on the daemon's next check (see IsMuted).
+	Muted      bool       `json:"muted,omitempty"`
+	MutedUntil *time.Time `json:"mutedUntil,omitempty"`
+	// Color tints the workspace's sidebar row and header with a palette token (ColorTokens); empty falls back to the project's IconColor.
+	Color string `json:"color,omitempty"`
 }
 
 // CheckoutStatus summarizes git state and forge PR status for a directory.

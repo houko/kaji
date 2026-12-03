@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/explorer"
+	"github.com/yldm/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -131,6 +132,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 												LabelFunc: func() string { return locales.SidebarToggle(cx) },
 												OnPress:   func() { app.SidebarOpen.Update(func(open bool) bool { return !open }) },
 											},
+											shellkit.TintBar(cx, "ws-header-tint", headerTint(app)),
 											core.View{
 												Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 												Children: []core.Node{
@@ -234,6 +236,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 												LabelFunc: func() string { return locales.SidebarToggle(cx) },
 												OnPress:   func() { app.SidebarOpen.Update(func(open bool) bool { return !open }) },
 											},
+											shellkit.TintBar(cx, "ws-header-tint", headerTint(app)),
 											core.Text{
 												ContentFunc: func() string {
 													if ws := app.SelectedWorkspace(); ws != nil {
@@ -363,6 +366,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 													},
 												},
 											},
+											headerLabels(cx, app),
 										},
 									},
 

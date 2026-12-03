@@ -10,6 +10,8 @@ Kaji is a local daemon that runs and supervises coding agents (Claude Code, Code
 - `list_workspaces` `{ include_archived? }` lists workspaces with their `id` and `cwd`.
 - `get_current_workspace` `{ workspaceId? }` reads your workspace: its status `comment`, `boardStatus`, provenance, parent and nested workspaces.
 - `set_workspace_status` `{ comment?, boardStatus?, workspaceId? }` replaces your workspace's status comment and moves its Kanban column (`todo`, `in_progress`, `in_review`, `done`). See Checkpoints.
+- `list_labels` lists the workspace labels; `set_workspace_labels` `{ add?, remove?, workspaceId? }` adds or removes labels on your workspace by name (trimmed and lowercased; a new name creates a label). Reuse an existing name before inventing one.
+- `set_workspace_mute` `{ muted, until?, workspaceId? }` mutes your workspace's notifications (until an RFC 3339 time, or until unmuted) while it stays listed; use it for long automated rounds the user does not need to hear about.
 - `create_workspace` `{ cwd?, projectId?, createWorktree?, branchName?, parentWorkspaceId?, topLevel? }` creates a workspace; in your own project it nests under your workspace unless you pass `topLevel`.
 - `list_agents` `{ workspace_id?, include_archived? }` lists agents with status, provider, and title.
 - `list_profiles` lists saved agent profiles (provider, model, mode, system prompt, description). Read it before choosing who to create.

@@ -1068,6 +1068,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	if d.handleWorkspaceStatusRPC(client, sm) {
 		return
 	}
+	if d.handleMuteLabelsRPC(client, sm) {
+		return
+	}
 	if d.handleScheduleWebhookRPC(client, sm) {
 		return
 	}
