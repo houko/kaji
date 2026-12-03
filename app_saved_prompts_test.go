@@ -12,7 +12,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// TestKajiSavedPromptsVisualAcceptance covers saved prompts: the composer suggests them, one with fields opens the form sheet and inserts the rendered text, which sends; one without fields renders straight into the draft; /review runs the built-in review prompt; the send menu lists them; and Settings > Prompts edits a built-in prompt into this host's copy and resets it.
+// TestKajiSavedPromptsVisualAcceptance covers saved prompts: the composer suggests them, one with fields opens the form sheet and inserts the rendered text, which sends; one without fields renders straight into the draft; /review runs the built-in review prompt; the send menu lists them; a stashed prompt can be saved as one; and Settings > Prompts edits a built-in prompt into this host's copy and resets it.
 func TestKajiSavedPromptsVisualAcceptance(t *testing.T) {
 	app, d := startTestApp(t, 1280, 820)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -112,7 +112,32 @@ func TestKajiSavedPromptsVisualAcceptance(t *testing.T) {
 	app.WaitFor("text:/Report where the work in .+ stands\\./ >> nth=0", 5*time.Second)
 	app.WaitUntil(10*time.Second, idle)
 
-	// 5. Settings > Prompts lists every scope; editing a built-in prompt saves this host's copy, which Reset removes.
+	// 5. A stashed prompt can become a saved prompt.
+	app.Type("id:agent-composer", "Find the flaky tests in CI and fix the cause")
+	app.Focus("id:agent-composer >> id:composer")
+	app.Key("mod+shift+s")
+	app.WaitFor("id:composer-stash", 3*time.Second)
+	app.Press("id:composer-stash")
+	app.WaitFor("id:composer-stash-save-prompt-0", 3*time.Second)
+	app.Press("id:composer-stash-save-prompt-0")
+	app.WaitFor("id:prompt-editor-dialog", 3*time.Second)
+	app.Type("id:prompt-editor-name", "flaky-ci")
+	app.Press("id:prompt-editor-save")
+	app.WaitForGone("id:prompt-editor-dialog", 3*time.Second)
+	app.WaitUntil(5*time.Second, func() bool {
+		list, err := cl.ListPrompts(ctx, "")
+		if err != nil {
+			return false
+		}
+		for _, p := range list.Prompts {
+			if p.Name == "flaky-ci" {
+				return p.Body == "Find the flaky tests in CI and fix the cause" && p.Scope == protocol.PromptScopeDaemon
+			}
+		}
+		return false
+	})
+
+	// 6. Settings > Prompts lists every scope; editing a built-in prompt saves this host's copy, which Reset removes.
 	app.Press("id:nav-settings")
 	app.WaitFor("id:settings-nav-prompts", 3*time.Second)
 	app.Press("id:settings-nav-prompts")

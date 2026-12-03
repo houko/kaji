@@ -49,8 +49,9 @@ func promptFormDialog(cx *core.Scope, app *state.AppState) core.Node {
 		app.Prompts.Submit(values.GetUntracked())
 	}
 	return ui.Dialog{
-		TestID: "prompt-form-dialog",
-		Open:   func() bool { return form.Get() != nil },
+		TestID:    "prompt-form-dialog",
+		Open:      func() bool { return form.Get() != nil },
+		StyleFunc: responsiveDialogStyle(cx, core.Pt(440), core.Pt(520)),
 		TitleFunc: func() string {
 			if f := form.Get(); f != nil {
 				return f.Prompt.DisplayTitle()
@@ -79,7 +80,7 @@ func promptFormDialog(cx *core.Scope, app *state.AppState) core.Node {
 				for _, field := range f.Prompt.Fields {
 					rows = append(rows, promptFieldControl(cx, field, func() string { return values.Get()[field.Name] }, func(v string) { setValue(field.Name, v) }))
 				}
-				return core.View{Style: core.Style{Gap: 12, MinWidth: core.Pt(360)}, Children: rows}
+				return core.View{Style: core.Style{Gap: 12}, Children: rows}
 			}),
 		},
 		Footer: []core.Node{
@@ -274,8 +275,9 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 		variables = append(variables, "{{"+v+"}}")
 	}
 	return ui.Dialog{
-		TestID: "prompt-editor-dialog",
-		Open:   func() bool { return editor.Get() != nil },
+		TestID:    "prompt-editor-dialog",
+		Open:      func() bool { return editor.Get() != nil },
+		StyleFunc: responsiveDialogStyle(cx, core.Pt(640), core.Pt(720)),
 		TitleFunc: func() string {
 			if app.Prompts.EditorNew.Get() {
 				return locales.SavedPromptNew(cx)
@@ -292,7 +294,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 		},
 		Children: []core.Node{
 			core.Scroll{
-				Style: core.Style{MaxHeight: core.Pt(560), MinWidth: core.Pt(520)},
+				Style: core.Style{MaxHeight: core.Pt(560), Width: core.Pct(100)},
 				Children: []core.Node{core.View{
 					Style: core.Style{Gap: 12, Padding: core.Edges{Right: 6}},
 					Children: []core.Node{
