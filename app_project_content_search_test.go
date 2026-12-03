@@ -5,11 +5,17 @@ package main
 import (
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/internal/state"
 )
 
 // TestKajiProjectContentSearch covers search in files: the dialog opens from its shortcut, lists matching lines grouped by file, narrows with the match-case toggle, reports an invalid regular expression it searched as text, and opens the chosen line in the editor.
 func TestKajiProjectContentSearch(t *testing.T) {
-	app, _ := startTestApp(t, 1280, 820)
+	// English whatever the build machine's language, as the assertions read the dialog's words.
+	app := startShellTestApp(t, state.BootOptions{SkipFirstRun: true}, nsgotest.Storage(map[string]string{
+		"kaji.language": `{"version":0,"value":"en"}`,
+	}))
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
@@ -28,9 +34,9 @@ func TestKajiProjectContentSearch(t *testing.T) {
 	app.Settle()
 	app.Screenshot("content-search/after-results")
 
-	// 2. Case-insensitive search finds the module path too; Match case drops it.
+	// 2. Case-insensitive search also finds the lowercase module path; Match case drops it.
 	app.Clear("id:content-search-input")
-	app.Type("id:content-search-input", "kaji")
+	app.Type("id:content-search-input", "Kaji")
 	app.WaitFor("id:content-search-match-go.mod-1", 5*time.Second)
 	app.WaitFor("id:content-search-match-README.md-1", 3*time.Second)
 	app.Press("id:content-search-case")

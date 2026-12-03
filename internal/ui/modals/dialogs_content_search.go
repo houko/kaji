@@ -1,6 +1,7 @@
 package modals
 
 import (
+	"maps"
 	"path"
 	"strconv"
 	"strings"
@@ -51,13 +52,13 @@ func contentSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return out
 	}
-	fileCounts := core.NewMemo(cx, func() map[string]int {
+	fileCounts := core.NewMemoFunc(cx, func() map[string]int {
 		counts := map[string]int{}
 		for _, m := range result().Matches {
 			counts[m.Path]++
 		}
 		return counts
-	})
+	}, maps.Equal)
 
 	toggle := func(id string, icon func() *core.SVG, label string, on func(state.ContentSearchOptions) bool, flip func(*state.ContentSearchOptions)) core.Node {
 		return ui.ToggleButton{
