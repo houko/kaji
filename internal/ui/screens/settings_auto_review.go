@@ -36,25 +36,7 @@ func settingsAutoReview(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	options := func() []ui.Option[string] {
-		out := []ui.Option[string]{{Value: "", Label: locales.AutoReviewModelInherit(cx)}}
-		for _, p := range app.Providers.Get() {
-			// The scripted demo agent cannot follow a JSON schema; the daemon never uses it to review.
-			if p.Provider == "demo" || p.Status != protocol.ProviderStatusReady {
-				continue
-			}
-			label := p.Label
-			if label == "" {
-				label = p.Provider
-			}
-			for _, m := range p.Models {
-				name := m.Label
-				if name == "" {
-					name = m.ID
-				}
-				out = append(out, ui.Option[string]{Value: p.Provider + metadataModelSep + m.ID, Label: label + " · " + name})
-			}
-		}
-		return out
+		return append([]ui.Option[string]{{Value: "", Label: locales.AutoReviewModelInherit(cx)}}, readyModelOptions(app)...)
 	}
 
 	selected := func() string {

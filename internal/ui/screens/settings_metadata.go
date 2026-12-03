@@ -50,28 +50,6 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 		}()
 	}
 
-	modelOptions := func() []ui.Option[string] {
-		var out []ui.Option[string]
-		for _, p := range app.Providers.Get() {
-			// The scripted demo agent cannot follow a JSON schema; the daemon never uses it for metadata.
-			if p.Provider == "demo" || p.Status != protocol.ProviderStatusReady {
-				continue
-			}
-			label := p.Label
-			if label == "" {
-				label = p.Provider
-			}
-			for _, m := range p.Models {
-				name := m.Label
-				if name == "" {
-					name = m.ID
-				}
-				out = append(out, ui.Option[string]{Value: p.Provider + metadataModelSep + m.ID, Label: label + " · " + name})
-			}
-		}
-		return out
-	}
-
 	selectedModel := func() string {
 		list := app.DaemonConfig.Get().MetadataGeneration.Providers
 		if len(list) == 0 {
@@ -123,7 +101,7 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 							LabelFunc:   func() string { return locales.MetadataModel(cx) },
 							Placeholder: locales.MetadataModelPlaceholder(cx),
 							Value:       selectedModel,
-							OptionsFunc: modelOptions,
+							OptionsFunc: func() []ui.Option[string] { return readyModelOptions(app) },
 							OnChange: func(v string) {
 								provider, model, ok := strings.Cut(v, metadataModelSep)
 								if !ok {
@@ -179,4 +157,27 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 	}
+}
+
+// readyModelOptions lists every model of the ready providers as "provider<sep>model" options, for settings that pick a model for one-shot structured generations.
+func readyModelOptions(app *state.AppState) []ui.Option[string] {
+	var out []ui.Option[string]
+	for _, p := range app.Providers.Get() {
+		// The scripted demo agent cannot follow a JSON schema; the daemon never uses it for structured generations.
+		if p.Provider == "demo" || p.Status != protocol.ProviderStatusReady {
+			continue
+		}
+		label := p.Label
+		if label == "" {
+			label = p.Provider
+		}
+		for _, m := range p.Models {
+			name := m.Label
+			if name == "" {
+				name = m.ID
+			}
+			out = append(out, ui.Option[string]{Value: p.Provider + metadataModelSep + m.ID, Label: label + " · " + name})
+		}
+	}
+	return out
 }
