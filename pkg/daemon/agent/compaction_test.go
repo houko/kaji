@@ -309,7 +309,7 @@ func TestGoalTurnOverflowCompactsThenTheNextGoalTurnRuns(t *testing.T) {
 			goalTurns++
 		}
 	}
-	if goalTurns != 2 || compactions != 1 || !strings.HasPrefix(prompts[len(prompts)-1], "[Goal] Turn 2.") {
+	if goalTurns != 2 || compactions != 1 || !strings.HasPrefix(prompts[len(prompts)-1], "[Goal] Turn 2 ") {
 		t.Fatalf("want goal turns 1 and 2 around one compaction and no resent directive, got %q and %d compactions", prompts, compactions)
 	}
 }
