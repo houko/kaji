@@ -11,7 +11,10 @@ Kaji is a local daemon that runs and supervises coding agents (Claude Code, Code
 - `list_agents` `{ workspace_id?, include_archived? }` lists agents with status, provider, and title.
 - `list_profiles` lists saved agent profiles (provider, model, mode, system prompt, description). Read it before choosing who to create.
 - `create_agent` `{ cwd, prompt, provider?, model?, workspace_id? }` starts a new agent with an initial prompt and returns its snapshot (`id`).
-- `send_agent_message` `{ agent_id, text }` sends a follow-up turn.
+- `send_agent_message` `{ agent_id, text }` sends a follow-up turn. The result carries `queuedMessageId` when the message waits in the agent's queue, and `pendingFromSender` lists your other messages still waiting there. `agent_id` also takes a group of your children: `@children`, `@idle`, `@<provider>` (for example `@codex`) or `@workspace:<id>`.
+- `list_agent_queue` `{ agentId }` lists waiting messages with their IDs and positions (0 runs next).
+- `update_queued_message` `{ agentId, messageId, text }`, `remove_queued_message` `{ agentId, messageId }`, `move_queued_message` `{ agentId, messageId, position }`, `merge_queued_messages` `{ agentId, messageIds }` and `send_queued_now` `{ agentId, messageId }` fix a queue you own: your children's whole queue, or the messages you sent elsewhere.
+- `ask_parent` `{ question }` (only for agents created by another agent) asks your parent and ends your turn; `reply` `{ questionId, answer }` answers a child's question and resumes it.
 - `wait_for_agent` `{ agent_id, timeout_ms? }` blocks until the current turn finishes and returns the last message. The default timeout is 30 seconds; pass a larger `timeout_ms` for long reasoning turns and call it again if it times out.
 - `stop_agent` `{ agent_id }` aborts the running turn.
 - `git_status` `{ cwd }` returns branch, dirty state, and diff summary.
@@ -20,6 +23,16 @@ Kaji is a local daemon that runs and supervises coding agents (Claude Code, Code
 - `browser_navigate`, `browser_evaluate`, `browser_click`, `browser_type` drive the Kaji in-app browser pane.
 
 Keep the `id` returned by `create_agent`; every later call needs it.
+
+Some providers start with only the orchestration tools plus `tool_search` and `tool_call`. Search by purpose (`tool_search { query: "terminal" }`) to load the workspace, schedules, pull_requests or browser tools; if they do not show up in your tool list, call them through `tool_call { name, arguments }`.
+
+## Fixing the queue
+
+A message sent to a busy agent waits in its queue until the running turn ends. When you change your mind before it runs, fix the queue so the agent reads one current order: rewrite the message with `update_queued_message`, fold several of your waiting messages into one with `merge_queued_messages` (they must be adjacent and listed in queue order; the earliest keeps its place), withdraw it with `remove_queued_message`, or reorder with `move_queued_message`. Do not send "ignore my previous message". A `QUEUE_CHANGED` error means the message already ran or moved; it includes the current queue, so re-read it before you retry.
+
+## Questions
+
+A child that cannot settle a question on its own calls `ask_parent` and ends its turn instead of guessing or polling. The parent receives an `agent-question` message with a `questionId` and answers with `reply`; the child wakes with an `agent-reply` message. If the daemon sets `ask_parent_timeout_minutes` and nobody answers in time, the child is told to continue on its own judgment.
 
 ## Choosing a provider
 

@@ -1021,9 +1021,15 @@ settingsKajiToolsDesc:
 settingsToolGroupOrchestration:
   message: 编排
 settingsToolGroupOrchestrationDesc:
-  message: 智能体、工作区、脚本、终端和提供商
+  message: 智能体、消息队列和提供商
+settingsToolGroupWorkspace:
+  message: 工作区
+settingsToolGroupWorkspaceDesc:
+  message: 工作区、脚本和终端
 settingsToolGroupSchedules:
   message: 定时任务
+settingsToolGroupPullRequests:
+  message: 拉取请求
 settingsToolGroupBrowser:
   message: 浏览器
 composerModelDefault:
