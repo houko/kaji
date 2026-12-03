@@ -894,6 +894,54 @@ workspaceMarkRead:
   message: 既読にする
 workspaceMarkUnread:
   message: 未読にする
+sidebarModeInbox:
+  message: "受信トレイに切り替え"
+sidebarModeList:
+  message: "ワークスペース一覧に切り替え"
+inboxNeedsYou:
+  message: "対応待ち"
+inboxWorking:
+  message: "作業中"
+inboxSnoozed:
+  message: "スヌーズ中"
+inboxDone:
+  message: "完了済み"
+inboxMarkDone:
+  message: "完了"
+inboxAllClear:
+  message: "すべて片付きました"
+inboxAllClearDetail:
+  message: "今対応が必要なものはありません。"
+inboxSnooze:
+  message: "スヌーズ"
+inboxSnoozeOneHour:
+  message: "1 時間後"
+inboxSnoozeThreeHours:
+  message: "3 時間後"
+inboxSnoozeTonight:
+  message: "今夜"
+inboxSnoozeTomorrow:
+  message: "明日"
+inboxSnoozeNextWeek:
+  message: "来週"
+inboxSnoozeIndefinite:
+  message: "無期限"
+inboxSnoozeCustom:
+  message: "カスタム…"
+inboxWakeNow:
+  message: "今すぐ戻す"
+inboxWakeTomorrow:
+  message: "明日 {time}"
+inboxWakeDate:
+  message: "{month}月{day}日 {time}"
+inboxSnoozeCustomTitle:
+  message: "スヌーズの終了時刻"
+inboxSnoozeDate:
+  message: "日付"
+inboxSnoozeTime:
+  message: "時刻"
+inboxSnoozeInvalid:
+  message: "1 年以内の未来の時刻を選んでください。"
 settingsNotifications:
   message: 通知
 notifyEnabled:
@@ -1972,6 +2020,20 @@ shellLinesDeleted:
   message: "{count, plural, other {# 行削除}}"
 shellNavBots:
   message: "エージェントボット"
+botsHeadline:
+  message: "エージェントのワークスペース"
+botsSubtitle:
+  message: "対応が必要なボットを手元に置き、ほかは並行して作業させましょう。"
+botsEmpty:
+  message: "何もありません"
+botsOpen:
+  message: "開く"
+botsPendingCount:
+  message: "{count, plural, other {# 件の応答待ち}}"
+botsUnreadFinish:
+  message: "完了（未読）"
+botsUnreadError:
+  message: "失敗（未読）"
 shellNewTerminal:
   message: "新しいターミナル"
 shellNewWindow:
@@ -1980,6 +2042,8 @@ shellNext:
   message: "次へ"
 shellNextTab:
   message: "次のタブ"
+shellNextAttention:
+  message: "次の対応待ちワークスペース"
 shellNextWorkspace:
   message: "次のワークスペース"
 shellNoProject:

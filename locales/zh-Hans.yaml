@@ -894,6 +894,54 @@ workspaceMarkRead:
   message: 标记为已读
 workspaceMarkUnread:
   message: 标记为未读
+sidebarModeInbox:
+  message: "切换到收件箱"
+sidebarModeList:
+  message: "切换到工作区列表"
+inboxNeedsYou:
+  message: "待处理"
+inboxWorking:
+  message: "进行中"
+inboxSnoozed:
+  message: "稍后处理"
+inboxDone:
+  message: "已处理"
+inboxMarkDone:
+  message: "完成"
+inboxAllClear:
+  message: "都处理完了"
+inboxAllClearDetail:
+  message: "现在没有需要你处理的事。"
+inboxSnooze:
+  message: "稍后处理"
+inboxSnoozeOneHour:
+  message: "1 小时后"
+inboxSnoozeThreeHours:
+  message: "3 小时后"
+inboxSnoozeTonight:
+  message: "今晚"
+inboxSnoozeTomorrow:
+  message: "明天"
+inboxSnoozeNextWeek:
+  message: "下周"
+inboxSnoozeIndefinite:
+  message: "无限期"
+inboxSnoozeCustom:
+  message: "自定义…"
+inboxWakeNow:
+  message: "立即取回"
+inboxWakeTomorrow:
+  message: "明天 {time}"
+inboxWakeDate:
+  message: "{month}月{day}日 {time}"
+inboxSnoozeCustomTitle:
+  message: "稍后处理至"
+inboxSnoozeDate:
+  message: "日期"
+inboxSnoozeTime:
+  message: "时间"
+inboxSnoozeInvalid:
+  message: "请选择一年内的未来时间。"
 settingsNotifications:
   message: 通知
 notifyEnabled:
@@ -1972,6 +2020,20 @@ shellLinesDeleted:
   message: "{count, plural, other {删除 # 行}}"
 shellNavBots:
   message: "智能体机器人"
+botsHeadline:
+  message: "你的智能体工作台"
+botsSubtitle:
+  message: "把需要你的机器人放在手边，其余的并行工作。"
+botsEmpty:
+  message: "暂无"
+botsOpen:
+  message: "打开"
+botsPendingCount:
+  message: "{count, plural, other {# 个请求等待回应}}"
+botsUnreadFinish:
+  message: "已完成，尚未查看"
+botsUnreadError:
+  message: "失败，尚未查看"
 shellNewTerminal:
   message: "新建终端"
 shellNewWindow:
@@ -1980,6 +2042,8 @@ shellNext:
   message: "下一步"
 shellNextTab:
   message: "下一个标签页"
+shellNextAttention:
+  message: "下一个待处理的工作区"
 shellNextWorkspace:
   message: "下一个工作区"
 shellNoProject:

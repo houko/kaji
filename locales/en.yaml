@@ -905,6 +905,58 @@ workspaceMarkRead:
   message: Mark as read
 workspaceMarkUnread:
   message: Mark as unread
+sidebarModeInbox:
+  message: "Switch to inbox"
+sidebarModeList:
+  message: "Switch to workspace list"
+inboxNeedsYou:
+  message: "Needs you"
+inboxWorking:
+  message: "Working"
+inboxSnoozed:
+  message: "Snoozed"
+inboxDone:
+  message: "Done"
+  description: "Inbox section of archived workspaces."
+inboxMarkDone:
+  message: "Done"
+  description: "Button that archives a workspace from the inbox, or only marks it read while an automation still works on it."
+inboxAllClear:
+  message: "All clear"
+inboxAllClearDetail:
+  message: "Nothing needs you right now."
+inboxSnooze:
+  message: "Snooze"
+inboxSnoozeOneHour:
+  message: "In 1 hour"
+inboxSnoozeThreeHours:
+  message: "In 3 hours"
+inboxSnoozeTonight:
+  message: "Tonight"
+inboxSnoozeTomorrow:
+  message: "Tomorrow"
+inboxSnoozeNextWeek:
+  message: "Next week"
+inboxSnoozeIndefinite:
+  message: "Indefinitely"
+inboxSnoozeCustom:
+  message: "Custom…"
+inboxWakeNow:
+  message: "Wake now"
+inboxWakeTomorrow:
+  message: "Tomorrow {time}"
+  description: "Snooze wake time tomorrow; time is a clock time such as 09:00."
+inboxWakeDate:
+  message: "{month}/{day} {time}"
+  description: "Snooze wake time on a later date; month and day are numbers, time a clock time such as 09:00."
+inboxSnoozeCustomTitle:
+  message: "Snooze until"
+inboxSnoozeDate:
+  message: "Date"
+inboxSnoozeTime:
+  message: "Time"
+inboxSnoozeInvalid:
+  message: "Pick a time within the next year."
 settingsNotifications:
   message: Notifications
 notifyEnabled:
@@ -1983,6 +2035,20 @@ shellLinesDeleted:
   message: "{count, plural, one {# line deleted} other {# lines deleted}}"
 shellNavBots:
   message: "Agent Bots"
+botsHeadline:
+  message: "Your agent workspace"
+botsSubtitle:
+  message: "Keep the bots that need you close, then watch the rest work in parallel."
+botsEmpty:
+  message: "Nothing here"
+botsOpen:
+  message: "Open"
+botsPendingCount:
+  message: "{count, plural, one {# request needs a response} other {# requests need a response}}"
+botsUnreadFinish:
+  message: "Finished, not read yet"
+botsUnreadError:
+  message: "Failed, not read yet"
 shellNewTerminal:
   message: "New terminal"
 shellNewWindow:
@@ -1991,6 +2057,8 @@ shellNext:
   message: "Next"
 shellNextTab:
   message: "Next tab"
+shellNextAttention:
+  message: "Next workspace that needs you"
 shellNextWorkspace:
   message: "Next workspace"
 shellNoProject:

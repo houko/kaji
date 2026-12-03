@@ -53,6 +53,8 @@ var Parameters = map[string][]string{
 	"AgentTurnStalledTools":          {"tools"},
 	"ComposerQueuedCount":            {"count"},
 	"AccessInviteExpires":            {"time_"},
+	"InboxWakeTomorrow":              {"time_"},
+	"InboxWakeDate":                  {"month", "day", "time_"},
 	"ProviderUpdateAvailable":        {"version"},
 	"TrackTasksProgress":             {"completed", "total"},
 	"BackgroundWorkPill":             {"count"},
@@ -124,6 +126,7 @@ var Parameters = map[string][]string{
 	"ShellCopied":                    {"text"},
 	"ShellLinesAdded":                {"count"},
 	"ShellLinesDeleted":              {"count"},
+	"BotsPendingCount":               {"count"},
 	"ShellSelectedCount":             {"count"},
 	"ShellSessionCount":              {"count"},
 	"ShellShortcutTaken":             {"key", "action"},
@@ -152,6 +155,8 @@ type Translation struct {
 	AgentTurnStalledTools          func(tools string) string
 	ComposerQueuedCount            func(count int) string
 	AccessInviteExpires            func(time_ string) string
+	InboxWakeTomorrow              func(time_ string) string
+	InboxWakeDate                  func(month string, day string, time_ string) string
 	ProviderUpdateAvailable        func(version string) string
 	TrackTasksProgress             func(completed string, total string) string
 	BackgroundWorkPill             func(count int) string
@@ -223,6 +228,7 @@ type Translation struct {
 	ShellCopied                    func(text string) string
 	ShellLinesAdded                func(count int) string
 	ShellLinesDeleted              func(count int) string
+	BotsPendingCount               func(count int) string
 	ShellSelectedCount             func(count int) string
 	ShellSessionCount              func(count int) string
 	ShellShortcutTaken             func(key string, action string) string
@@ -679,6 +685,28 @@ const (
 	textTimelineNoPrompts
 	textWorkspaceMarkRead
 	textWorkspaceMarkUnread
+	textSidebarModeInbox
+	textSidebarModeList
+	textInboxNeedsYou
+	textInboxWorking
+	textInboxSnoozed
+	textInboxDone
+	textInboxMarkDone
+	textInboxAllClear
+	textInboxAllClearDetail
+	textInboxSnooze
+	textInboxSnoozeOneHour
+	textInboxSnoozeThreeHours
+	textInboxSnoozeTonight
+	textInboxSnoozeTomorrow
+	textInboxSnoozeNextWeek
+	textInboxSnoozeIndefinite
+	textInboxSnoozeCustom
+	textInboxWakeNow
+	textInboxSnoozeCustomTitle
+	textInboxSnoozeDate
+	textInboxSnoozeTime
+	textInboxSnoozeInvalid
 	textSettingsNotifications
 	textNotifyEnabled
 	textNotifyEnabledDetail
@@ -1147,10 +1175,17 @@ const (
 	textShellGroupTabs
 	textShellInterruptAgent
 	textShellNavBots
+	textBotsHeadline
+	textBotsSubtitle
+	textBotsEmpty
+	textBotsOpen
+	textBotsUnreadFinish
+	textBotsUnreadError
 	textShellNewTerminal
 	textShellNewWindow
 	textShellNext
 	textShellNextTab
+	textShellNextAttention
 	textShellNextWorkspace
 	textShellNoProject
 	textShellNoSuggestions
@@ -1656,6 +1691,28 @@ var keyOfText = [numTexts]string{
 	"timelineNoPrompts",
 	"workspaceMarkRead",
 	"workspaceMarkUnread",
+	"sidebarModeInbox",
+	"sidebarModeList",
+	"inboxNeedsYou",
+	"inboxWorking",
+	"inboxSnoozed",
+	"inboxDone",
+	"inboxMarkDone",
+	"inboxAllClear",
+	"inboxAllClearDetail",
+	"inboxSnooze",
+	"inboxSnoozeOneHour",
+	"inboxSnoozeThreeHours",
+	"inboxSnoozeTonight",
+	"inboxSnoozeTomorrow",
+	"inboxSnoozeNextWeek",
+	"inboxSnoozeIndefinite",
+	"inboxSnoozeCustom",
+	"inboxWakeNow",
+	"inboxSnoozeCustomTitle",
+	"inboxSnoozeDate",
+	"inboxSnoozeTime",
+	"inboxSnoozeInvalid",
 	"settingsNotifications",
 	"notifyEnabled",
 	"notifyEnabledDetail",
@@ -2124,10 +2181,17 @@ var keyOfText = [numTexts]string{
 	"shellGroupTabs",
 	"shellInterruptAgent",
 	"shellNavBots",
+	"botsHeadline",
+	"botsSubtitle",
+	"botsEmpty",
+	"botsOpen",
+	"botsUnreadFinish",
+	"botsUnreadError",
 	"shellNewTerminal",
 	"shellNewWindow",
 	"shellNext",
 	"shellNextTab",
+	"shellNextAttention",
 	"shellNextWorkspace",
 	"shellNoProject",
 	"shellNoSuggestions",
@@ -2631,6 +2695,28 @@ var textsEn = i18n.NewTexts(""+
 	"No prompts yet"+
 	"Mark as read"+
 	"Mark as unread"+
+	"Switch to inbox"+
+	"Switch to workspace list"+
+	"Needs you"+
+	"Working"+
+	"Snoozed"+
+	"Done"+
+	"Done"+
+	"All clear"+
+	"Nothing needs you right now."+
+	"Snooze"+
+	"In 1 hour"+
+	"In 3 hours"+
+	"Tonight"+
+	"Tomorrow"+
+	"Next week"+
+	"Indefinitely"+
+	"Custom…"+
+	"Wake now"+
+	"Snooze until"+
+	"Date"+
+	"Time"+
+	"Pick a time within the next year."+
 	"Notifications"+
 	"Enable notifications"+
 	"Receive notifications from agents and terminals on this device"+
@@ -3099,10 +3185,17 @@ var textsEn = i18n.NewTexts(""+
 	"Tabs"+
 	"Interrupt agent"+
 	"Agent Bots"+
+	"Your agent workspace"+
+	"Keep the bots that need you close, then watch the rest work in parallel."+
+	"Nothing here"+
+	"Open"+
+	"Finished, not read yet"+
+	"Failed, not read yet"+
 	"New terminal"+
 	"New window"+
 	"Next"+
 	"Next tab"+
+	"Next workspace that needs you"+
 	"Next workspace"+
 	"No project"+
 	"No recent agent sessions outside your projects"+
@@ -3603,6 +3696,28 @@ var textsEn = i18n.NewTexts(""+
 		14,
 		12,
 		14,
+		15,
+		24,
+		9,
+		7,
+		7,
+		4,
+		4,
+		9,
+		28,
+		6,
+		9,
+		10,
+		7,
+		8,
+		9,
+		12,
+		9,
+		8,
+		12,
+		4,
+		4,
+		33,
 		13,
 		20,
 		62,
@@ -4071,10 +4186,17 @@ var textsEn = i18n.NewTexts(""+
 		4,
 		15,
 		10,
+		20,
+		72,
+		12,
+		4,
+		22,
+		20,
 		12,
 		10,
 		4,
 		8,
+		29,
 		14,
 		10,
 		46,
@@ -4578,6 +4700,28 @@ var textsJa = i18n.NewTexts(""+
 	"プロンプトはまだありません"+
 	"既読にする"+
 	"未読にする"+
+	"受信トレイに切り替え"+
+	"ワークスペース一覧に切り替え"+
+	"対応待ち"+
+	"作業中"+
+	"スヌーズ中"+
+	"完了済み"+
+	"完了"+
+	"すべて片付きました"+
+	"今対応が必要なものはありません。"+
+	"スヌーズ"+
+	"1 時間後"+
+	"3 時間後"+
+	"今夜"+
+	"明日"+
+	"来週"+
+	"無期限"+
+	"カスタム…"+
+	"今すぐ戻す"+
+	"スヌーズの終了時刻"+
+	"日付"+
+	"時刻"+
+	"1 年以内の未来の時刻を選んでください。"+
 	"通知"+
 	"通知を有効にする"+
 	"このデバイスでエージェントとターミナルからの通知を受け取ります"+
@@ -5046,10 +5190,17 @@ var textsJa = i18n.NewTexts(""+
 	"タブ"+
 	"エージェントを中断"+
 	"エージェントボット"+
+	"エージェントのワークスペース"+
+	"対応が必要なボットを手元に置き、ほかは並行して作業させましょう。"+
+	"何もありません"+
+	"開く"+
+	"完了（未読）"+
+	"失敗（未読）"+
 	"新しいターミナル"+
 	"新しいウインドウ"+
 	"次へ"+
 	"次のタブ"+
+	"次の対応待ちワークスペース"+
 	"次のワークスペース"+
 	"プロジェクトなし"+
 	"プロジェクト外に最近のエージェントセッションはありません"+
@@ -5550,6 +5701,28 @@ var textsJa = i18n.NewTexts(""+
 		39,
 		15,
 		15,
+		30,
+		42,
+		12,
+		9,
+		15,
+		12,
+		6,
+		27,
+		48,
+		12,
+		11,
+		11,
+		6,
+		6,
+		6,
+		9,
+		15,
+		15,
+		27,
+		6,
+		6,
+		56,
 		6,
 		24,
 		93,
@@ -6018,10 +6191,17 @@ var textsJa = i18n.NewTexts(""+
 		6,
 		27,
 		27,
+		42,
+		96,
+		21,
+		6,
+		18,
+		18,
 		24,
 		24,
 		6,
 		12,
+		39,
 		27,
 		24,
 		84,
@@ -6525,6 +6705,28 @@ var textsZhHans = i18n.NewTexts(""+
 	"还没有提示词"+
 	"标记为已读"+
 	"标记为未读"+
+	"切换到收件箱"+
+	"切换到工作区列表"+
+	"待处理"+
+	"进行中"+
+	"稍后处理"+
+	"已处理"+
+	"完成"+
+	"都处理完了"+
+	"现在没有需要你处理的事。"+
+	"稍后处理"+
+	"1 小时后"+
+	"3 小时后"+
+	"今晚"+
+	"明天"+
+	"下周"+
+	"无限期"+
+	"自定义…"+
+	"立即取回"+
+	"稍后处理至"+
+	"日期"+
+	"时间"+
+	"请选择一年内的未来时间。"+
 	"通知"+
 	"启用通知"+
 	"在此设备上接收来自智能体和终端的通知"+
@@ -6993,10 +7195,17 @@ var textsZhHans = i18n.NewTexts(""+
 	"标签页"+
 	"中断智能体"+
 	"智能体机器人"+
+	"你的智能体工作台"+
+	"把需要你的机器人放在手边，其余的并行工作。"+
+	"暂无"+
+	"打开"+
+	"已完成，尚未查看"+
+	"失败，尚未查看"+
 	"新建终端"+
 	"新建窗口"+
 	"下一步"+
 	"下一个标签页"+
+	"下一个待处理的工作区"+
 	"下一个工作区"+
 	"无项目"+
 	"项目之外没有最近的智能体会话"+
@@ -7497,6 +7706,28 @@ var textsZhHans = i18n.NewTexts(""+
 		18,
 		15,
 		15,
+		18,
+		24,
+		9,
+		9,
+		12,
+		9,
+		6,
+		15,
+		36,
+		12,
+		11,
+		11,
+		6,
+		6,
+		6,
+		9,
+		12,
+		12,
+		15,
+		6,
+		6,
+		36,
 		6,
 		12,
 		54,
@@ -7965,10 +8196,17 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		15,
 		18,
+		24,
+		63,
+		6,
+		6,
+		24,
+		21,
 		12,
 		12,
 		9,
 		18,
+		30,
 		18,
 		9,
 		42,
@@ -8113,6 +8351,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.AccessInviteExpires != nil {
 		s.AccessInviteExpires = t.AccessInviteExpires
+	}
+	if t.InboxWakeTomorrow != nil {
+		s.InboxWakeTomorrow = t.InboxWakeTomorrow
+	}
+	if t.InboxWakeDate != nil {
+		s.InboxWakeDate = t.InboxWakeDate
 	}
 	if t.ProviderUpdateAvailable != nil {
 		s.ProviderUpdateAvailable = t.ProviderUpdateAvailable
@@ -8326,6 +8570,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ShellLinesDeleted != nil {
 		s.ShellLinesDeleted = t.ShellLinesDeleted
+	}
+	if t.BotsPendingCount != nil {
+		s.BotsPendingCount = t.BotsPendingCount
 	}
 	if t.ShellSelectedCount != nil {
 		s.ShellSelectedCount = t.ShellSelectedCount
@@ -11754,6 +12001,218 @@ func WorkspaceMarkUnread(cx *core.Scope) string { return For(cx).WorkspaceMarkUn
 
 // WorkspaceMarkUnread is the package's WorkspaceMarkUnread in the language of msgs.
 func (msgs Messages) WorkspaceMarkUnread() string { return msgs.text(textWorkspaceMarkUnread) }
+
+// SidebarModeInbox says "Switch to inbox"
+// in the language the app shows under cx.
+func SidebarModeInbox(cx *core.Scope) string { return For(cx).SidebarModeInbox() }
+
+// SidebarModeInbox is the package's SidebarModeInbox in the language of msgs.
+func (msgs Messages) SidebarModeInbox() string { return msgs.text(textSidebarModeInbox) }
+
+// SidebarModeList says "Switch to workspace list"
+// in the language the app shows under cx.
+func SidebarModeList(cx *core.Scope) string { return For(cx).SidebarModeList() }
+
+// SidebarModeList is the package's SidebarModeList in the language of msgs.
+func (msgs Messages) SidebarModeList() string { return msgs.text(textSidebarModeList) }
+
+// InboxNeedsYou says "Needs you"
+// in the language the app shows under cx.
+func InboxNeedsYou(cx *core.Scope) string { return For(cx).InboxNeedsYou() }
+
+// InboxNeedsYou is the package's InboxNeedsYou in the language of msgs.
+func (msgs Messages) InboxNeedsYou() string { return msgs.text(textInboxNeedsYou) }
+
+// InboxWorking says "Working"
+// in the language the app shows under cx.
+func InboxWorking(cx *core.Scope) string { return For(cx).InboxWorking() }
+
+// InboxWorking is the package's InboxWorking in the language of msgs.
+func (msgs Messages) InboxWorking() string { return msgs.text(textInboxWorking) }
+
+// InboxSnoozed says "Snoozed"
+// in the language the app shows under cx.
+func InboxSnoozed(cx *core.Scope) string { return For(cx).InboxSnoozed() }
+
+// InboxSnoozed is the package's InboxSnoozed in the language of msgs.
+func (msgs Messages) InboxSnoozed() string { return msgs.text(textInboxSnoozed) }
+
+// InboxDone says "Done"
+// in the language the app shows under cx.
+//
+// Inbox section of archived workspaces.
+func InboxDone(cx *core.Scope) string { return For(cx).InboxDone() }
+
+// InboxDone is the package's InboxDone in the language of msgs.
+func (msgs Messages) InboxDone() string { return msgs.text(textInboxDone) }
+
+// InboxMarkDone says "Done"
+// in the language the app shows under cx.
+//
+// Button that archives a workspace from the inbox, or only marks it read while an automation still works on it.
+func InboxMarkDone(cx *core.Scope) string { return For(cx).InboxMarkDone() }
+
+// InboxMarkDone is the package's InboxMarkDone in the language of msgs.
+func (msgs Messages) InboxMarkDone() string { return msgs.text(textInboxMarkDone) }
+
+// InboxAllClear says "All clear"
+// in the language the app shows under cx.
+func InboxAllClear(cx *core.Scope) string { return For(cx).InboxAllClear() }
+
+// InboxAllClear is the package's InboxAllClear in the language of msgs.
+func (msgs Messages) InboxAllClear() string { return msgs.text(textInboxAllClear) }
+
+// InboxAllClearDetail says "Nothing needs you right now."
+// in the language the app shows under cx.
+func InboxAllClearDetail(cx *core.Scope) string { return For(cx).InboxAllClearDetail() }
+
+// InboxAllClearDetail is the package's InboxAllClearDetail in the language of msgs.
+func (msgs Messages) InboxAllClearDetail() string { return msgs.text(textInboxAllClearDetail) }
+
+// InboxSnooze says "Snooze"
+// in the language the app shows under cx.
+func InboxSnooze(cx *core.Scope) string { return For(cx).InboxSnooze() }
+
+// InboxSnooze is the package's InboxSnooze in the language of msgs.
+func (msgs Messages) InboxSnooze() string { return msgs.text(textInboxSnooze) }
+
+// InboxSnoozeOneHour says "In 1 hour"
+// in the language the app shows under cx.
+func InboxSnoozeOneHour(cx *core.Scope) string { return For(cx).InboxSnoozeOneHour() }
+
+// InboxSnoozeOneHour is the package's InboxSnoozeOneHour in the language of msgs.
+func (msgs Messages) InboxSnoozeOneHour() string { return msgs.text(textInboxSnoozeOneHour) }
+
+// InboxSnoozeThreeHours says "In 3 hours"
+// in the language the app shows under cx.
+func InboxSnoozeThreeHours(cx *core.Scope) string { return For(cx).InboxSnoozeThreeHours() }
+
+// InboxSnoozeThreeHours is the package's InboxSnoozeThreeHours in the language of msgs.
+func (msgs Messages) InboxSnoozeThreeHours() string { return msgs.text(textInboxSnoozeThreeHours) }
+
+// InboxSnoozeTonight says "Tonight"
+// in the language the app shows under cx.
+func InboxSnoozeTonight(cx *core.Scope) string { return For(cx).InboxSnoozeTonight() }
+
+// InboxSnoozeTonight is the package's InboxSnoozeTonight in the language of msgs.
+func (msgs Messages) InboxSnoozeTonight() string { return msgs.text(textInboxSnoozeTonight) }
+
+// InboxSnoozeTomorrow says "Tomorrow"
+// in the language the app shows under cx.
+func InboxSnoozeTomorrow(cx *core.Scope) string { return For(cx).InboxSnoozeTomorrow() }
+
+// InboxSnoozeTomorrow is the package's InboxSnoozeTomorrow in the language of msgs.
+func (msgs Messages) InboxSnoozeTomorrow() string { return msgs.text(textInboxSnoozeTomorrow) }
+
+// InboxSnoozeNextWeek says "Next week"
+// in the language the app shows under cx.
+func InboxSnoozeNextWeek(cx *core.Scope) string { return For(cx).InboxSnoozeNextWeek() }
+
+// InboxSnoozeNextWeek is the package's InboxSnoozeNextWeek in the language of msgs.
+func (msgs Messages) InboxSnoozeNextWeek() string { return msgs.text(textInboxSnoozeNextWeek) }
+
+// InboxSnoozeIndefinite says "Indefinitely"
+// in the language the app shows under cx.
+func InboxSnoozeIndefinite(cx *core.Scope) string { return For(cx).InboxSnoozeIndefinite() }
+
+// InboxSnoozeIndefinite is the package's InboxSnoozeIndefinite in the language of msgs.
+func (msgs Messages) InboxSnoozeIndefinite() string { return msgs.text(textInboxSnoozeIndefinite) }
+
+// InboxSnoozeCustom says "Custom…"
+// in the language the app shows under cx.
+func InboxSnoozeCustom(cx *core.Scope) string { return For(cx).InboxSnoozeCustom() }
+
+// InboxSnoozeCustom is the package's InboxSnoozeCustom in the language of msgs.
+func (msgs Messages) InboxSnoozeCustom() string { return msgs.text(textInboxSnoozeCustom) }
+
+// InboxWakeNow says "Wake now"
+// in the language the app shows under cx.
+func InboxWakeNow(cx *core.Scope) string { return For(cx).InboxWakeNow() }
+
+// InboxWakeNow is the package's InboxWakeNow in the language of msgs.
+func (msgs Messages) InboxWakeNow() string { return msgs.text(textInboxWakeNow) }
+
+// InboxWakeTomorrow says "Tomorrow {time}"
+// in the language the app shows under cx.
+//
+// Snooze wake time tomorrow; time is a clock time such as 09:00.
+func InboxWakeTomorrow(cx *core.Scope, time_ string) string { return For(cx).InboxWakeTomorrow(time_) }
+
+// InboxWakeTomorrow is the package's InboxWakeTomorrow in the language of msgs.
+func (msgs Messages) InboxWakeTomorrow(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.InboxWakeTomorrow(time_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].InboxWakeTomorrow; f != nil {
+			return f(time_)
+		}
+		switch lang {
+		case "", "en":
+			return "Tomorrow " + msgs.arg(time_)
+		case "ja":
+			return "明日 " + time_
+		case "zh-Hans":
+			return "明天 " + time_
+		}
+	}
+}
+
+// InboxWakeDate says "{month}/{day} {time}"
+// in the language the app shows under cx.
+//
+// Snooze wake time on a later date; month and day are numbers, time a clock time such as 09:00.
+func InboxWakeDate(cx *core.Scope, month string, day string, time_ string) string {
+	return For(cx).InboxWakeDate(month, day, time_)
+}
+
+// InboxWakeDate is the package's InboxWakeDate in the language of msgs.
+func (msgs Messages) InboxWakeDate(month string, day string, time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.InboxWakeDate(month, day, time_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].InboxWakeDate; f != nil {
+			return f(month, day, time_)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(month) + "/" + msgs.arg(day) + " " + msgs.arg(time_)
+		case "ja":
+			return month + "月" + day + "日 " + time_
+		case "zh-Hans":
+			return month + "月" + day + "日 " + time_
+		}
+	}
+}
+
+// InboxSnoozeCustomTitle says "Snooze until"
+// in the language the app shows under cx.
+func InboxSnoozeCustomTitle(cx *core.Scope) string { return For(cx).InboxSnoozeCustomTitle() }
+
+// InboxSnoozeCustomTitle is the package's InboxSnoozeCustomTitle in the language of msgs.
+func (msgs Messages) InboxSnoozeCustomTitle() string { return msgs.text(textInboxSnoozeCustomTitle) }
+
+// InboxSnoozeDate says "Date"
+// in the language the app shows under cx.
+func InboxSnoozeDate(cx *core.Scope) string { return For(cx).InboxSnoozeDate() }
+
+// InboxSnoozeDate is the package's InboxSnoozeDate in the language of msgs.
+func (msgs Messages) InboxSnoozeDate() string { return msgs.text(textInboxSnoozeDate) }
+
+// InboxSnoozeTime says "Time"
+// in the language the app shows under cx.
+func InboxSnoozeTime(cx *core.Scope) string { return For(cx).InboxSnoozeTime() }
+
+// InboxSnoozeTime is the package's InboxSnoozeTime in the language of msgs.
+func (msgs Messages) InboxSnoozeTime() string { return msgs.text(textInboxSnoozeTime) }
+
+// InboxSnoozeInvalid says "Pick a time within the next year."
+// in the language the app shows under cx.
+func InboxSnoozeInvalid(cx *core.Scope) string { return For(cx).InboxSnoozeInvalid() }
+
+// InboxSnoozeInvalid is the package's InboxSnoozeInvalid in the language of msgs.
+func (msgs Messages) InboxSnoozeInvalid() string { return msgs.text(textInboxSnoozeInvalid) }
 
 // SettingsNotifications says "Notifications"
 // in the language the app shows under cx.
@@ -17300,6 +17759,93 @@ func ShellNavBots(cx *core.Scope) string { return For(cx).ShellNavBots() }
 // ShellNavBots is the package's ShellNavBots in the language of msgs.
 func (msgs Messages) ShellNavBots() string { return msgs.text(textShellNavBots) }
 
+// BotsHeadline says "Your agent workspace"
+// in the language the app shows under cx.
+func BotsHeadline(cx *core.Scope) string { return For(cx).BotsHeadline() }
+
+// BotsHeadline is the package's BotsHeadline in the language of msgs.
+func (msgs Messages) BotsHeadline() string { return msgs.text(textBotsHeadline) }
+
+// BotsSubtitle says "Keep the bots that need you close, then watch the rest work in parallel."
+// in the language the app shows under cx.
+func BotsSubtitle(cx *core.Scope) string { return For(cx).BotsSubtitle() }
+
+// BotsSubtitle is the package's BotsSubtitle in the language of msgs.
+func (msgs Messages) BotsSubtitle() string { return msgs.text(textBotsSubtitle) }
+
+// BotsEmpty says "Nothing here"
+// in the language the app shows under cx.
+func BotsEmpty(cx *core.Scope) string { return For(cx).BotsEmpty() }
+
+// BotsEmpty is the package's BotsEmpty in the language of msgs.
+func (msgs Messages) BotsEmpty() string { return msgs.text(textBotsEmpty) }
+
+// BotsOpen says "Open"
+// in the language the app shows under cx.
+func BotsOpen(cx *core.Scope) string { return For(cx).BotsOpen() }
+
+// BotsOpen is the package's BotsOpen in the language of msgs.
+func (msgs Messages) BotsOpen() string { return msgs.text(textBotsOpen) }
+
+// BotsPendingCount says "{count, plural, one {# request needs a response} other {# requests need a response}}"
+// in the language the app shows under cx.
+func BotsPendingCount(cx *core.Scope, count int) string { return For(cx).BotsPendingCount(count) }
+
+// BotsPendingCount is the package's BotsPendingCount in the language of msgs.
+func (msgs Messages) BotsPendingCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsPendingCount(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].BotsPendingCount; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" request needs a response")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" requests need a response")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件の応答待ち")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个请求等待回应")
+			}
+			return b.String()
+		}
+	}
+}
+
+// BotsUnreadFinish says "Finished, not read yet"
+// in the language the app shows under cx.
+func BotsUnreadFinish(cx *core.Scope) string { return For(cx).BotsUnreadFinish() }
+
+// BotsUnreadFinish is the package's BotsUnreadFinish in the language of msgs.
+func (msgs Messages) BotsUnreadFinish() string { return msgs.text(textBotsUnreadFinish) }
+
+// BotsUnreadError says "Failed, not read yet"
+// in the language the app shows under cx.
+func BotsUnreadError(cx *core.Scope) string { return For(cx).BotsUnreadError() }
+
+// BotsUnreadError is the package's BotsUnreadError in the language of msgs.
+func (msgs Messages) BotsUnreadError() string { return msgs.text(textBotsUnreadError) }
+
 // ShellNewTerminal says "New terminal"
 // in the language the app shows under cx.
 func ShellNewTerminal(cx *core.Scope) string { return For(cx).ShellNewTerminal() }
@@ -17327,6 +17873,13 @@ func ShellNextTab(cx *core.Scope) string { return For(cx).ShellNextTab() }
 
 // ShellNextTab is the package's ShellNextTab in the language of msgs.
 func (msgs Messages) ShellNextTab() string { return msgs.text(textShellNextTab) }
+
+// ShellNextAttention says "Next workspace that needs you"
+// in the language the app shows under cx.
+func ShellNextAttention(cx *core.Scope) string { return For(cx).ShellNextAttention() }
+
+// ShellNextAttention is the package's ShellNextAttention in the language of msgs.
+func (msgs Messages) ShellNextAttention() string { return msgs.text(textShellNextAttention) }
 
 // ShellNextWorkspace says "Next workspace"
 // in the language the app shows under cx.
