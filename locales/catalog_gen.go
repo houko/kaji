@@ -91,6 +91,8 @@ var Parameters = map[string][]string{
 	"ToolGroupOtherTools":        {"count"},
 	"UsageResetsIn":              {"duration"},
 	"UsageRunsOutAt":             {"time_"},
+	"UsageLimitContinuesAt":      {"time_"},
+	"UsageLimitResetsAt":         {"time_"},
 	"UsageDurationDaysHours":     {"days", "hours"},
 	"UsageDurationHoursMinutes":  {"hours", "minutes"},
 	"UsageDurationMinutes":       {"minutes"},
@@ -174,6 +176,8 @@ type Translation struct {
 	ToolGroupOtherTools        func(count int) string
 	UsageResetsIn              func(duration string) string
 	UsageRunsOutAt             func(time_ string) string
+	UsageLimitContinuesAt      func(time_ string) string
+	UsageLimitResetsAt         func(time_ string) string
 	UsageDurationDaysHours     func(days string, hours string) string
 	UsageDurationHoursMinutes  func(hours string, minutes string) string
 	UsageDurationMinutes       func(minutes string) string
@@ -713,6 +717,7 @@ const (
 	textSubagentParent
 	textSubagentStatusRunning
 	textSubagentStatusIdle
+	textSubagentStatusWaitingReset
 	textSubagentStatusCompleted
 	textSubagentStatusFailed
 	textSubagentStatusCanceled
@@ -961,6 +966,8 @@ const (
 	textBrowserCopyHostName
 	textSettingsBrowserTools
 	textSettingsBrowserToolsDetail
+	textSettingsUsageLimitAutoResume
+	textSettingsUsageLimitAutoResumeDetail
 	textVoiceMute
 	textVoiceUnmute
 	textVoiceStateMuted
@@ -1002,6 +1009,12 @@ const (
 	textUsageResettingNow
 	textUsageMayHaveRunOut
 	textUsageLimitReached
+	textUsageLimitBannerTitle
+	textUsageLimitCancelResume
+	textUsageLimitResumeAtReset
+	textUsageLimitResumeNow
+	textUsageLimitDetails
+	textUsageLimitResumed
 	textShellUndo
 	textShellAboutKaji
 	textShellAddProject
@@ -1615,6 +1628,7 @@ var keyOfText = [numTexts]string{
 	"subagentParent",
 	"subagentStatusRunning",
 	"subagentStatusIdle",
+	"subagentStatusWaitingReset",
 	"subagentStatusCompleted",
 	"subagentStatusFailed",
 	"subagentStatusCanceled",
@@ -1863,6 +1877,8 @@ var keyOfText = [numTexts]string{
 	"browserCopyHostName",
 	"settingsBrowserTools",
 	"settingsBrowserToolsDetail",
+	"settingsUsageLimitAutoResume",
+	"settingsUsageLimitAutoResumeDetail",
 	"voiceMute",
 	"voiceUnmute",
 	"voiceStateMuted",
@@ -1904,6 +1920,12 @@ var keyOfText = [numTexts]string{
 	"usageResettingNow",
 	"usageMayHaveRunOut",
 	"usageLimitReached",
+	"usageLimitBannerTitle",
+	"usageLimitCancelResume",
+	"usageLimitResumeAtReset",
+	"usageLimitResumeNow",
+	"usageLimitDetails",
+	"usageLimitResumed",
 	"shellUndo",
 	"shellAboutKaji",
 	"shellAddProject",
@@ -2515,6 +2537,7 @@ var textsEn = i18n.NewTexts(""+
 	"Parent agent"+
 	"Running"+
 	"Idle"+
+	"Waiting for reset"+
 	"Completed"+
 	"Failed"+
 	"Canceled"+
@@ -2763,6 +2786,8 @@ var textsEn = i18n.NewTexts(""+
 	"Copy browser host name"+
 	"Agent browser tools"+
 	"Let agents open, read and control browser tabs through the browser_* MCP tools"+
+	"Continue after usage limits reset"+
+	"When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets"+
 	"Mute"+
 	"Unmute"+
 	"Muted"+
@@ -2804,6 +2829,12 @@ var textsEn = i18n.NewTexts(""+
 	"Resetting now"+
 	"May have run out"+
 	"Limit reached"+
+	"Account usage limit reached"+
+	"Cancel"+
+	"Resume at reset"+
+	"Resume now"+
+	"Details"+
+	"Usage restored, continued automatically"+
 	"Undo"+
 	"About Kaji"+
 	"Add project"+
@@ -3412,6 +3443,7 @@ var textsEn = i18n.NewTexts(""+
 		12,
 		7,
 		4,
+		17,
 		9,
 		6,
 		8,
@@ -3660,6 +3692,8 @@ var textsEn = i18n.NewTexts(""+
 		22,
 		19,
 		78,
+		33,
+		114,
 		4,
 		6,
 		5,
@@ -3701,6 +3735,12 @@ var textsEn = i18n.NewTexts(""+
 		13,
 		16,
 		13,
+		27,
+		6,
+		15,
+		10,
+		7,
+		39,
 		4,
 		10,
 		11,
@@ -4312,6 +4352,7 @@ var textsJa = i18n.NewTexts(""+
 	"親エージェント"+
 	"実行中"+
 	"待機中"+
+	"リセット待ち"+
 	"完了"+
 	"失敗"+
 	"キャンセル"+
@@ -4560,6 +4601,8 @@ var textsJa = i18n.NewTexts(""+
 	"ブラウザーホスト名をコピー"+
 	"エージェント用ブラウザーツール"+
 	"browser_* MCP ツールでエージェントがブラウザーのタブを開き、読み取り、操作できるようにします"+
+	"使用量上限のリセット後に自動で再開"+
+	"Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開します"+
 	"ミュート"+
 	"ミュート解除"+
 	"ミュート中"+
@@ -4601,6 +4644,12 @@ var textsJa = i18n.NewTexts(""+
 	"まもなくリセット"+
 	"上限に達した可能性があります"+
 	"上限に達しました"+
+	"アカウントの使用量上限に達しました"+
+	"キャンセル"+
+	"リセット後に再開"+
+	"今すぐ再開"+
+	"詳細"+
+	"使用量が回復したため自動で再開しました"+
 	"元に戻す"+
 	"Kaji について"+
 	"プロジェクトを追加"+
@@ -5209,6 +5258,7 @@ var textsJa = i18n.NewTexts(""+
 		21,
 		9,
 		9,
+		18,
 		6,
 		6,
 		15,
@@ -5457,6 +5507,8 @@ var textsJa = i18n.NewTexts(""+
 		39,
 		45,
 		131,
+		51,
+		151,
 		12,
 		18,
 		15,
@@ -5498,6 +5550,12 @@ var textsJa = i18n.NewTexts(""+
 		24,
 		42,
 		24,
+		51,
+		15,
+		24,
+		15,
+		6,
+		57,
 		12,
 		17,
 		27,
@@ -6109,6 +6167,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"父智能体"+
 	"运行中"+
 	"空闲"+
+	"等待重置"+
 	"已完成"+
 	"失败"+
 	"已取消"+
@@ -6357,6 +6416,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"复制浏览器主机名"+
 	"智能体浏览器工具"+
 	"允许智能体通过 browser_* MCP 工具打开、读取和操作浏览器标签页"+
+	"用量上限重置后自动继续"+
+	"Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续"+
 	"静音"+
 	"取消静音"+
 	"已静音"+
@@ -6398,6 +6459,12 @@ var textsZhHans = i18n.NewTexts(""+
 	"即将重置"+
 	"可能已用完"+
 	"已达上限"+
+	"模型账号已达到用量上限"+
+	"取消"+
+	"重置后继续"+
+	"立即继续"+
+	"详情"+
+	"用量已恢复，已自动继续"+
 	"撤销"+
 	"关于 Kaji"+
 	"添加项目"+
@@ -7006,6 +7073,7 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		9,
 		6,
+		12,
 		9,
 		6,
 		9,
@@ -7254,6 +7322,8 @@ var textsZhHans = i18n.NewTexts(""+
 		24,
 		24,
 		84,
+		33,
+		94,
 		6,
 		12,
 		9,
@@ -7295,6 +7365,12 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		15,
 		12,
+		33,
+		6,
+		15,
+		12,
+		6,
+		33,
 		6,
 		11,
 		12,
@@ -7595,6 +7671,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.UsageRunsOutAt != nil {
 		s.UsageRunsOutAt = t.UsageRunsOutAt
+	}
+	if t.UsageLimitContinuesAt != nil {
+		s.UsageLimitContinuesAt = t.UsageLimitContinuesAt
+	}
+	if t.UsageLimitResetsAt != nil {
+		s.UsageLimitResetsAt = t.UsageLimitResetsAt
 	}
 	if t.UsageDurationDaysHours != nil {
 		s.UsageDurationDaysHours = t.UsageDurationDaysHours
@@ -11641,6 +11723,15 @@ func SubagentStatusIdle(cx *core.Scope) string { return For(cx).SubagentStatusId
 // SubagentStatusIdle is the package's SubagentStatusIdle in the language of msgs.
 func (msgs Messages) SubagentStatusIdle() string { return msgs.text(textSubagentStatusIdle) }
 
+// SubagentStatusWaitingReset says "Waiting for reset"
+// in the language the app shows under cx.
+func SubagentStatusWaitingReset(cx *core.Scope) string { return For(cx).SubagentStatusWaitingReset() }
+
+// SubagentStatusWaitingReset is the package's SubagentStatusWaitingReset in the language of msgs.
+func (msgs Messages) SubagentStatusWaitingReset() string {
+	return msgs.text(textSubagentStatusWaitingReset)
+}
+
 // SubagentStatusCompleted says "Completed"
 // in the language the app shows under cx.
 func SubagentStatusCompleted(cx *core.Scope) string { return For(cx).SubagentStatusCompleted() }
@@ -13972,6 +14063,28 @@ func (msgs Messages) SettingsBrowserToolsDetail() string {
 	return msgs.text(textSettingsBrowserToolsDetail)
 }
 
+// SettingsUsageLimitAutoResume says "Continue after usage limits reset"
+// in the language the app shows under cx.
+func SettingsUsageLimitAutoResume(cx *core.Scope) string {
+	return For(cx).SettingsUsageLimitAutoResume()
+}
+
+// SettingsUsageLimitAutoResume is the package's SettingsUsageLimitAutoResume in the language of msgs.
+func (msgs Messages) SettingsUsageLimitAutoResume() string {
+	return msgs.text(textSettingsUsageLimitAutoResume)
+}
+
+// SettingsUsageLimitAutoResumeDetail says "When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets"
+// in the language the app shows under cx.
+func SettingsUsageLimitAutoResumeDetail(cx *core.Scope) string {
+	return For(cx).SettingsUsageLimitAutoResumeDetail()
+}
+
+// SettingsUsageLimitAutoResumeDetail is the package's SettingsUsageLimitAutoResumeDetail in the language of msgs.
+func (msgs Messages) SettingsUsageLimitAutoResumeDetail() string {
+	return msgs.text(textSettingsUsageLimitAutoResumeDetail)
+}
+
 // VoiceMute says "Mute"
 // in the language the app shows under cx.
 func VoiceMute(cx *core.Scope) string { return For(cx).VoiceMute() }
@@ -14682,6 +14795,100 @@ func UsageLimitReached(cx *core.Scope) string { return For(cx).UsageLimitReached
 
 // UsageLimitReached is the package's UsageLimitReached in the language of msgs.
 func (msgs Messages) UsageLimitReached() string { return msgs.text(textUsageLimitReached) }
+
+// UsageLimitBannerTitle says "Account usage limit reached"
+// in the language the app shows under cx.
+func UsageLimitBannerTitle(cx *core.Scope) string { return For(cx).UsageLimitBannerTitle() }
+
+// UsageLimitBannerTitle is the package's UsageLimitBannerTitle in the language of msgs.
+func (msgs Messages) UsageLimitBannerTitle() string { return msgs.text(textUsageLimitBannerTitle) }
+
+// UsageLimitContinuesAt says "continues at {time}"
+// in the language the app shows under cx.
+func UsageLimitContinuesAt(cx *core.Scope, time_ string) string {
+	return For(cx).UsageLimitContinuesAt(time_)
+}
+
+// UsageLimitContinuesAt is the package's UsageLimitContinuesAt in the language of msgs.
+func (msgs Messages) UsageLimitContinuesAt(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UsageLimitContinuesAt(time_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].UsageLimitContinuesAt; f != nil {
+			return f(time_)
+		}
+		switch lang {
+		case "", "en":
+			return "continues at " + msgs.arg(time_)
+		case "ja":
+			return time_ + "に自動で再開"
+		case "zh-Hans":
+			return "将于 " + time_ + " 自动继续"
+		}
+	}
+}
+
+// UsageLimitResetsAt says "resets at {time}"
+// in the language the app shows under cx.
+func UsageLimitResetsAt(cx *core.Scope, time_ string) string {
+	return For(cx).UsageLimitResetsAt(time_)
+}
+
+// UsageLimitResetsAt is the package's UsageLimitResetsAt in the language of msgs.
+func (msgs Messages) UsageLimitResetsAt(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UsageLimitResetsAt(time_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].UsageLimitResetsAt; f != nil {
+			return f(time_)
+		}
+		switch lang {
+		case "", "en":
+			return "resets at " + msgs.arg(time_)
+		case "ja":
+			return time_ + "にリセット"
+		case "zh-Hans":
+			return "将于 " + time_ + " 重置"
+		}
+	}
+}
+
+// UsageLimitCancelResume says "Cancel"
+// in the language the app shows under cx.
+func UsageLimitCancelResume(cx *core.Scope) string { return For(cx).UsageLimitCancelResume() }
+
+// UsageLimitCancelResume is the package's UsageLimitCancelResume in the language of msgs.
+func (msgs Messages) UsageLimitCancelResume() string { return msgs.text(textUsageLimitCancelResume) }
+
+// UsageLimitResumeAtReset says "Resume at reset"
+// in the language the app shows under cx.
+func UsageLimitResumeAtReset(cx *core.Scope) string { return For(cx).UsageLimitResumeAtReset() }
+
+// UsageLimitResumeAtReset is the package's UsageLimitResumeAtReset in the language of msgs.
+func (msgs Messages) UsageLimitResumeAtReset() string { return msgs.text(textUsageLimitResumeAtReset) }
+
+// UsageLimitResumeNow says "Resume now"
+// in the language the app shows under cx.
+func UsageLimitResumeNow(cx *core.Scope) string { return For(cx).UsageLimitResumeNow() }
+
+// UsageLimitResumeNow is the package's UsageLimitResumeNow in the language of msgs.
+func (msgs Messages) UsageLimitResumeNow() string { return msgs.text(textUsageLimitResumeNow) }
+
+// UsageLimitDetails says "Details"
+// in the language the app shows under cx.
+func UsageLimitDetails(cx *core.Scope) string { return For(cx).UsageLimitDetails() }
+
+// UsageLimitDetails is the package's UsageLimitDetails in the language of msgs.
+func (msgs Messages) UsageLimitDetails() string { return msgs.text(textUsageLimitDetails) }
+
+// UsageLimitResumed says "Usage restored, continued automatically"
+// in the language the app shows under cx.
+func UsageLimitResumed(cx *core.Scope) string { return For(cx).UsageLimitResumed() }
+
+// UsageLimitResumed is the package's UsageLimitResumed in the language of msgs.
+func (msgs Messages) UsageLimitResumed() string { return msgs.text(textUsageLimitResumed) }
 
 // UsageDurationDaysHours says "{days}d {hours}h"
 // in the language the app shows under cx.

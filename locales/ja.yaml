@@ -1032,6 +1032,8 @@ subagentStatusRunning:
   message: "実行中"
 subagentStatusIdle:
   message: "待機中"
+subagentStatusWaitingReset:
+  message: "リセット待ち"
 subagentStatusCompleted:
   message: "完了"
 subagentStatusFailed:
@@ -1570,6 +1572,10 @@ settingsBrowserTools:
   message: エージェント用ブラウザーツール
 settingsBrowserToolsDetail:
   message: browser_* MCP ツールでエージェントがブラウザーのタブを開き、読み取り、操作できるようにします
+settingsUsageLimitAutoResume:
+  message: 使用量上限のリセット後に自動で再開
+settingsUsageLimitAutoResumeDetail:
+  message: Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開します
 voiceMute:
   message: ミュート
 voiceUnmute:
@@ -1680,6 +1686,22 @@ usageMayHaveRunOut:
   message: 上限に達した可能性があります
 usageLimitReached:
   message: 上限に達しました
+usageLimitBannerTitle:
+  message: アカウントの使用量上限に達しました
+usageLimitContinuesAt:
+  message: "{time}に自動で再開"
+usageLimitResetsAt:
+  message: "{time}にリセット"
+usageLimitCancelResume:
+  message: キャンセル
+usageLimitResumeAtReset:
+  message: リセット後に再開
+usageLimitResumeNow:
+  message: 今すぐ再開
+usageLimitDetails:
+  message: 詳細
+usageLimitResumed:
+  message: 使用量が回復したため自動で再開しました
 usageDurationDaysHours:
   message: "{days}日{hours}時間"
 usageDurationHoursMinutes:

@@ -91,7 +91,7 @@ var deliveredPromptTools = map[string]bool{
 // IsTurnTrigger reports whether the row starts a turn when history has no turn IDs.
 func IsTurnTrigger(r protocol.TimelineRow) bool {
 	switch r.Item.Type {
-	case protocol.TimelineUserMessage, protocol.TimelineProviderSwitch:
+	case protocol.TimelineUserMessage, protocol.TimelineProviderSwitch, protocol.TimelineUsageResumed:
 		return true
 	case protocol.TimelineToolCall:
 		return deliveredPromptTools[r.Item.ToolName]

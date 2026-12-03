@@ -1043,6 +1043,8 @@ subagentStatusRunning:
   message: "Running"
 subagentStatusIdle:
   message: "Idle"
+subagentStatusWaitingReset:
+  message: "Waiting for reset"
 subagentStatusCompleted:
   message: "Completed"
 subagentStatusFailed:
@@ -1581,6 +1583,10 @@ settingsBrowserTools:
   message: Agent browser tools
 settingsBrowserToolsDetail:
   message: Let agents open, read and control browser tabs through the browser_* MCP tools
+settingsUsageLimitAutoResume:
+  message: Continue after usage limits reset
+settingsUsageLimitAutoResumeDetail:
+  message: When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets
 voiceMute:
   message: Mute
 voiceUnmute:
@@ -1691,6 +1697,22 @@ usageMayHaveRunOut:
   message: May have run out
 usageLimitReached:
   message: Limit reached
+usageLimitBannerTitle:
+  message: Account usage limit reached
+usageLimitContinuesAt:
+  message: "continues at {time}"
+usageLimitResetsAt:
+  message: "resets at {time}"
+usageLimitCancelResume:
+  message: Cancel
+usageLimitResumeAtReset:
+  message: Resume at reset
+usageLimitResumeNow:
+  message: Resume now
+usageLimitDetails:
+  message: Details
+usageLimitResumed:
+  message: Usage restored, continued automatically
 usageDurationDaysHours:
   message: "{days}d {hours}h"
 usageDurationHoursMinutes:

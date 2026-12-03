@@ -1032,6 +1032,8 @@ subagentStatusRunning:
   message: "运行中"
 subagentStatusIdle:
   message: "空闲"
+subagentStatusWaitingReset:
+  message: "等待重置"
 subagentStatusCompleted:
   message: "已完成"
 subagentStatusFailed:
@@ -1570,6 +1572,10 @@ settingsBrowserTools:
   message: 智能体浏览器工具
 settingsBrowserToolsDetail:
   message: 允许智能体通过 browser_* MCP 工具打开、读取和操作浏览器标签页
+settingsUsageLimitAutoResume:
+  message: 用量上限重置后自动继续
+settingsUsageLimitAutoResumeDetail:
+  message: Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续
 voiceMute:
   message: 静音
 voiceUnmute:
@@ -1680,6 +1686,22 @@ usageMayHaveRunOut:
   message: 可能已用完
 usageLimitReached:
   message: 已达上限
+usageLimitBannerTitle:
+  message: 模型账号已达到用量上限
+usageLimitContinuesAt:
+  message: "将于 {time} 自动继续"
+usageLimitResetsAt:
+  message: "将于 {time} 重置"
+usageLimitCancelResume:
+  message: 取消
+usageLimitResumeAtReset:
+  message: 重置后继续
+usageLimitResumeNow:
+  message: 立即继续
+usageLimitDetails:
+  message: 详情
+usageLimitResumed:
+  message: 用量已恢复，已自动继续
 usageDurationDaysHours:
   message: "{days}天{hours}小时"
 usageDurationHoursMinutes:
