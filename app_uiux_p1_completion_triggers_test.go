@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -135,15 +136,20 @@ func TestKajiCompletionTriggers(t *testing.T) {
 	app.Clear("id:agent-composer")
 
 	// 4. "$" lists skills; choosing one inserts the skill instruction.
+	// The host's own skills come first and vary by machine, so only the skill rows are counted here.
+	skillRows := func() []*nsgotest.View { return app.Query("id:composer-trigger-suggestions >> role:button") }
 	app.Type("id:agent-composer", "$")
-	app.WaitUntil(5*time.Second, func() bool {
-		return app.Exists("id:composer-trigger-suggestions >> text:$orchestrate-agents")
-	})
+	app.WaitUntil(5*time.Second, func() bool { return len(skillRows()) > 0 })
+	for _, row := range skillRows() {
+		if !strings.HasPrefix(row.Props.Label, "$") {
+			t.Fatalf("$ lists %q, which is not a skill", row.Props.Label)
+		}
+	}
 	if app.Exists("id:composer-trigger-suggestions >> text:/rewind") || app.Exists("id:composer-trigger-suggestions >> text:main.go") {
 		t.Fatal("$ lists commands or files")
 	}
 	app.Type("id:agent-composer", "orch")
-	app.WaitUntil(3*time.Second, func() bool { return len(app.Query("id:composer-trigger-suggestions >> role:button")) == 1 })
+	app.WaitUntil(3*time.Second, func() bool { return app.Exists("id:composer-trigger-suggestions >> text:$orchestrate-agents") })
 	app.Settle()
 	app.Screenshot("completion/after-skills")
 	app.Press("id:composer-trigger-suggestions >> text:$orchestrate-agents")
