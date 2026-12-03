@@ -38,6 +38,8 @@ sidebarNoWorkspacesDesc:
   message: Open a project or create a worktree to start working with coding agents.
 sidebarAllLabels:
   message: All labels
+sidebarClearLabelFilter:
+  message: "Clear label filter"
 sidebarPinned:
   message: Pinned
 sidebarActive:
@@ -1427,6 +1429,48 @@ inboxSnoozeTime:
   message: "Time"
 inboxSnoozeInvalid:
   message: "Pick a time within the next year."
+workspaceMute:
+  message: "Mute notifications"
+workspaceUnmute:
+  message: "Unmute notifications"
+muteHint:
+  message: "Stays in the list, without notifications"
+  description: "Heading of the mute menu, setting it apart from snooze, which hides a workspace from the inbox."
+muteOneHour:
+  message: "For 1 hour"
+muteTomorrow:
+  message: "Until tomorrow"
+muteAlways:
+  message: "Always"
+mutedLabel:
+  message: "Notifications muted"
+mutedUntil:
+  message: "Muted until {time}"
+  description: "Tooltip of a muted workspace; time is a clock time such as 09:00, or a date and time."
+workspaceColor:
+  message: "Color"
+workspaceColorNone:
+  message: "None"
+colorViolet:
+  message: "Violet"
+colorSky:
+  message: "Sky"
+colorEmerald:
+  message: "Emerald"
+colorOrange:
+  message: "Orange"
+colorPink:
+  message: "Pink"
+colorIndigo:
+  message: "Indigo"
+colorTeal:
+  message: "Teal"
+colorRed:
+  message: "Red"
+colorAmber:
+  message: "Amber"
+colorBlue:
+  message: "Blue"
 settingsNotifications:
   message: Notifications
 notifyEnabled:
@@ -1493,6 +1537,10 @@ notifyTitleTerminalFinished:
   message: Terminal finished
 notifyTerminalFinishedDetail:
   message: When an agent in a terminal finishes
+notifyMutedUrgent:
+  message: "Prompts from muted workspaces"
+notifyMutedUrgentDetail:
+  message: "Permission requests and questions still notify when a workspace or agent is muted"
 notifyPermission:
   message: System permission
 notifyPermissionGranted:

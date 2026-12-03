@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/internal/ui/usageview"
 	"github.com/yldm/kaji/locales"
@@ -199,6 +200,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 					}
 				},
 			},
+
+			// The label the list is filtered by, clearable wherever the filter came from (a chip in the bar above, on a row or in the workspace header).
+			shellkit.LabelFilterChip(cx, app),
 
 			// Workspace list
 			core.Scroll{
@@ -390,12 +394,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 					JustifyContent: core.JustifyCenter,
 				},
 				StyleFunc: func() core.Style {
-					w := item()
-					key := w.ProjectID
-					if key == "" {
-						key = w.Title
-					}
-					return core.Style{Background: theme.IdentityFill(theme.DeriveIdentityName(key))}
+					return core.Style{Background: rowIdentityColor(app, item())}
 				},
 				Children: []core.Node{
 					core.Text{
@@ -458,6 +457,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 									}
 								},
 							},
+							rowMutedGlyph(cx, item),
 							provenanceBadge(cx, app, item),
 							core.Text{
 								ContentFunc: func() string {
@@ -549,6 +549,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 			trigger = treeRow(cx, app, item, nest, row)
 		}
 	}
+	trigger = withLabelChips(cx, app, item, nest, trigger)
 	return ui.ContextMenu{
 		Trigger: trigger,
 		Children: []core.Node{
@@ -601,6 +602,14 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 			core.Show{
 				When: func() bool { return !item().Archived },
 				Then: func(cx *core.Scope) core.Node { return snoozeSubmenu(cx, app, item) },
+			},
+			core.Show{
+				When: func() bool { return !item().Archived },
+				Then: func(cx *core.Scope) core.Node { return rowMuteMenu(cx, app, item) },
+			},
+			core.Show{
+				When: func() bool { return !item().Archived },
+				Then: func(cx *core.Scope) core.Node { return shellkit.ColorMenu(cx, app, item) },
 			},
 			ui.MenuItem{
 				TestID:   "ws-menu-rename-" + item().ID,

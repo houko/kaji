@@ -36,6 +36,8 @@ sidebarNoWorkspacesDesc:
   message: プロジェクトを開くか worktree を作成してエージェントと作業を始めましょう。
 sidebarAllLabels:
   message: すべてのラベル
+sidebarClearLabelFilter:
+  message: "ラベルの絞り込みを解除"
 sidebarPinned:
   message: ピン留め
 sidebarActive:
@@ -1412,6 +1414,46 @@ inboxSnoozeTime:
   message: "時刻"
 inboxSnoozeInvalid:
   message: "1 年以内の未来の時刻を選んでください。"
+workspaceMute:
+  message: "通知をミュート"
+workspaceUnmute:
+  message: "ミュートを解除"
+muteHint:
+  message: "一覧には残し、通知だけを止めます"
+muteOneHour:
+  message: "1 時間"
+muteTomorrow:
+  message: "明日まで"
+muteAlways:
+  message: "常に"
+mutedLabel:
+  message: "通知はミュート中"
+mutedUntil:
+  message: "{time} までミュート"
+workspaceColor:
+  message: "カラー"
+workspaceColorNone:
+  message: "なし"
+colorViolet:
+  message: "バイオレット"
+colorSky:
+  message: "スカイ"
+colorEmerald:
+  message: "エメラルド"
+colorOrange:
+  message: "オレンジ"
+colorPink:
+  message: "ピンク"
+colorIndigo:
+  message: "インディゴ"
+colorTeal:
+  message: "ティール"
+colorRed:
+  message: "レッド"
+colorAmber:
+  message: "アンバー"
+colorBlue:
+  message: "ブルー"
 settingsNotifications:
   message: 通知
 notifyEnabled:
@@ -1478,6 +1520,10 @@ notifyTitleTerminalFinished:
   message: ターミナルが完了
 notifyTerminalFinishedDetail:
   message: ターミナル内のエージェントが完了したとき
+notifyMutedUrgent:
+  message: "ミュート中のワークスペースからの確認"
+notifyMutedUrgentDetail:
+  message: "ワークスペースやエージェントをミュートしても、権限の確認と質問は通知します"
 notifyPermission:
   message: システムの許可
 notifyPermissionGranted:
