@@ -98,6 +98,24 @@ func TestSecretsInjectedButNeverReturned(t *testing.T) {
 		t.Fatalf("script and terminal env lacks the secrets or lets .env override them: DEMO_TOKEN set %v, WS_KEY set %v", procEnv["DEMO_TOKEN"] == testDaemonSecret, procEnv["WS_KEY"] == testWorkspaceSecret)
 	}
 
+	// A script that prints the value shows only the marker in its output tail.
+	if err := os.WriteFile(filepath.Join(cwd, "kaji.yaml"), []byte("scripts:\n  - id: show\n    command: 'echo \"key=$WS_KEY\"; sleep 30'\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.StartScript(ctx, ws.ID, cwd, "show"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.scripts.Stop(ws.ID, "show") })
+	var scripts []protocol.ScriptStatus
+	waitFor(t, 10*time.Second, "script output", func() bool {
+		scripts, err = cl.ListScripts(ctx, ws.ID, cwd)
+		return err == nil && len(scripts) == 1 && strings.Contains(scripts[0].OutputTail, "key=")
+	})
+	assertNoValues(t, "script status", scripts)
+	if !strings.Contains(scripts[0].OutputTail, "key="+protocol.RedactedMarker("WS_KEY")) {
+		t.Fatalf("script output tail = %q, want the marker", scripts[0].OutputTail)
+	}
+
 	// The demo agent prints the injected value in a shell call and its streamed reply; the timeline keeps only the marker.
 	ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: ws.ID, Cwd: cwd, Config: protocol.AgentConfig{Provider: "demo"}, Prompt: "echo $WS_KEY"})
 	if err != nil {
