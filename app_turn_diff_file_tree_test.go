@@ -1,0 +1,111 @@
+//go:build !js
+
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+// TestKajiTurnDiffFileTree covers the per-turn diff: the chat's change chip under a finished turn, the Latest turn scope showing only that turn's files beside a file tree, file collapse remembered per scope, and Hide tests.
+func TestKajiTurnDiffFileTree(t *testing.T) {
+	app, _ := startTestApp(t, 1280, 860)
+	// ui.Select names its options by the field's TestID and their index.
+	const scopeWorkingTree, scopeLatestTurn = "diff-mode-select-0", "diff-mode-select-4"
+
+	workDir := t.TempDir()
+	write := func(rel, content string) {
+		t.Helper()
+		p := filepath.Join(workDir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runGitT(t, workDir, "init", "-b", "main")
+	write("app.go", "package app\n")
+	runGitT(t, workDir, "add", "-A")
+	runGitT(t, workDir, "commit", "-m", "initial")
+	// Uncommitted work from before the turn: it is a working tree change, not the turn's.
+	write("notes.md", "# Notes\n")
+
+	app.WaitFor("id:welcome-open-project", 3*time.Second)
+	app.Press("id:welcome-open-project")
+	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
+	app.Type("id:new-ws-path", workDir)
+	app.Type("id:new-ws-title", "TurnDiff")
+	app.Type("id:new-ws-prompt", "Run shell verification with permission")
+	app.Press("id:new-ws-submit")
+
+	// The turn pauses on its permission prompt; the edits made now belong to it.
+	app.WaitFor("id:perm-allow-once", 8*time.Second)
+	write("app.go", "package app\n\nfunc App() {}\n")
+	write("internal/feature/feature.go", "package feature\n\nfunc Feature() int { return 1 }\n")
+	write("internal/feature/feature_test.go", "package feature\n\nimport \"testing\"\n\nfunc TestFeature(t *testing.T) {}\n")
+	app.Press("id:perm-allow-once")
+	app.WaitFor("text:Analysis for", 8*time.Second)
+
+	// The finished turn's reply carries its change chip.
+	const chip = `text:"+10 −0 · 3 files"`
+	app.WaitFor(chip, 8*time.Second)
+	app.Settle()
+	app.Screenshot("turn-diff-file-tree/chat-turn-chip")
+
+	// The chip opens the diff pane on that turn: its three files, not the earlier notes.md.
+	app.Press(chip)
+	app.WaitFor("id:pane-diff", 3*time.Second)
+	app.WaitFor("id:diff-file-tree", 5*time.Second)
+	app.WaitFor("id:diff-file-internal/feature/feature.go", 5*time.Second)
+	app.WaitFor("id:diff-file-internal/feature/feature_test.go", 3*time.Second)
+	app.WaitFor("id:diff-file-app.go", 3*time.Second)
+	app.WaitForGone("id:diff-file-notes.md", 3*time.Second)
+	app.WaitFor(`id:diff-file-tree >> text:"internal/feature"`, 3*time.Second)
+	app.Settle()
+	app.Screenshot("turn-diff-file-tree/diff-turn-tree")
+
+	// The working tree scope includes notes.md again.
+	app.Press("id:diff-mode-select")
+	app.WaitFor("id:"+scopeLatestTurn, 3*time.Second)
+	app.Settle()
+	app.Screenshot("turn-diff-file-tree/diff-scope-picker")
+	app.Key("escape")
+	app.Press("id:diff-mode-select")
+	app.Press("id:" + scopeWorkingTree)
+	app.WaitFor("id:diff-file-notes.md", 5*time.Second)
+
+	// Back on Latest turn, only the turn's files show.
+	app.Press("id:diff-mode-select")
+	app.Press("id:" + scopeLatestTurn)
+	app.WaitForGone("id:diff-file-notes.md", 5*time.Second)
+	app.WaitFor("id:diff-file-app.go", 5*time.Second)
+
+	// Collapsing a file in the turn scope is remembered for that scope.
+	app.WaitFor("id:diff-file-app.go >> id:diff-viewer", 5*time.Second)
+	app.Press("id:diff-file-toggle-app.go")
+	app.WaitForGone("id:diff-file-app.go >> id:diff-viewer", 3*time.Second)
+	app.Press("id:diff-mode-select")
+	app.Press("id:" + scopeWorkingTree)
+	app.WaitFor("id:diff-file-notes.md", 5*time.Second)
+	app.WaitFor("id:diff-file-app.go >> id:diff-viewer", 5*time.Second)
+	app.Press("id:diff-mode-select")
+	app.Press("id:" + scopeLatestTurn)
+	app.WaitForGone("id:diff-file-notes.md", 5*time.Second)
+	app.WaitFor("id:diff-file-app.go", 5*time.Second)
+	app.WaitForGone("id:diff-file-app.go >> id:diff-viewer", 3*time.Second)
+
+	// Hide tests leaves the test file out of the tree and the stack.
+	app.Press("id:diff-hide-tests")
+	app.WaitForGone("id:diff-file-internal/feature/feature_test.go", 3*time.Second)
+	app.WaitForGone(`id:diff-file-tree >> text:"feature_test.go"`, 3*time.Second)
+	app.WaitFor("id:diff-file-internal/feature/feature.go", 3*time.Second)
+
+	// Marking a file viewed collapses it.
+	app.Press("id:diff-file-viewed-internal/feature/feature.go")
+	app.WaitForGone("id:diff-file-internal/feature/feature.go >> id:diff-viewer", 3*time.Second)
+	app.Settle()
+	app.Screenshot("turn-diff-file-tree/diff-hide-tests-collapsed")
+}
