@@ -6,7 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 	"testing"
 	"time"
 
@@ -72,91 +72,50 @@ func startCompletionTriggersApp(t *testing.T) (*nsgotest.App, string, string) {
 	return app, checkout, billing
 }
 
-// TestKajiCompletionTriggers covers the composer's completions by prefix: "@" lists files before agents and no commands or prompts, "/" commands and saved prompts, "$" skills, with the keys of a suggestion list; and the empty conversation's suggestions: the demo provider's example prompts, or the latest saved prompts for any other provider.
+// TestKajiCompletionTriggers covers the composer's "@" completions, which list the workspace's files before agents, slash commands and saved prompts, so files are not crowded out; and the empty conversation's suggestions: the demo provider's example prompts, or the latest saved prompts for any other provider.
 func TestKajiCompletionTriggers(t *testing.T) {
 	app, checkout, billing := startCompletionTriggersApp(t)
 	app.WaitFor("id:ws-row-"+checkout, 10*time.Second)
 	app.Press("id:ws-row-" + checkout)
 	app.WaitFor("id:agent-composer", 5*time.Second)
-	composerText := func() string { return app.Find("id:agent-composer >> id:composer").Text }
-	waitComposer := func(want string) {
-		t.Helper()
-		app.WaitUntil(3*time.Second, func() bool { return composerText() == want })
-		if got := composerText(); got != want {
-			t.Fatalf("composer = %q, want %q", got, want)
-		}
-	}
 
 	// 1. The demo agent's empty conversation offers the example prompts.
 	app.WaitFor("text:Test permission flow", 5*time.Second)
 
-	// 2. "@" lists the workspace's files before agents, and no commands or saved prompts.
+	// 2. "@" lists the workspace's files first, each kind up to its own cap, so the saved prompts and commands that also match never crowd them out.
+	optionLabels := func() []string {
+		var out []string
+		for _, row := range app.Query("id:composer-suggestions >> role:option") {
+			out = append(out, row.Props.Label)
+		}
+		return out
+	}
 	app.Type("id:agent-composer", "@ma")
 	app.WaitUntil(5*time.Second, func() bool { return app.Exists("id:composer-suggestions >> text:main.go") })
-	for _, name := range completionTriggerFiles[:9] {
-		if !app.Exists("id:composer-suggestions >> text:" + name) {
-			t.Fatalf("@ma lacks the file %s", name)
-		}
+	files := completionTriggerFiles[:9]
+	got := optionLabels()
+	if len(got) < len(files) {
+		t.Fatalf("@ma lists %q, want the %d files first", got, len(files))
 	}
-	for _, other := range []string{"text:/make-release", "text:/main-summary", "text:/map-dependencies", "text:mode", "text:/mode"} {
-		if app.Exists("id:composer-suggestions >> " + other) {
-			t.Fatalf("@ma lists %s, which belongs to /", other)
+	for i, label := range got[:len(files)] {
+		if !slices.Contains(files, label) {
+			t.Fatalf("@ma row %d is %q, want the files first", i, label)
 		}
 	}
 	app.Settle()
 	app.Screenshot("completion/after-at-files")
 	app.Clear("id:agent-composer")
 	app.WaitForGone("id:composer-suggestions", 3*time.Second)
-
-	// 3. "/" lists slash commands and saved prompts, and no files.
-	app.Type("id:agent-composer", "/re")
-	app.WaitFor("id:composer-trigger-suggestions", 5*time.Second)
-	app.WaitUntil(3*time.Second, func() bool { return app.Exists("id:composer-trigger-suggestions >> text:/rewind") })
-	for _, row := range []string{"text:/rewind", "text:/make-release", "text:Make a release · This host"} {
-		if !app.Exists("id:composer-trigger-suggestions >> " + row) {
-			t.Fatalf("/re lacks %s", row)
-		}
+	// The saved prompt that matches follows the file that does.
+	app.Type("id:agent-composer", "@make")
+	app.WaitUntil(5*time.Second, func() bool { return app.Exists("id:composer-suggestions >> text:/make-release") })
+	if got := optionLabels(); len(got) < 2 || got[0] != "Makefile" || !slices.Contains(got[1:], "/make-release") {
+		t.Fatalf("@make lists %q, want Makefile and then /make-release", got)
 	}
-	if app.Exists("id:composer-trigger-suggestions >> text:README.md") || app.Exists("id:composer-suggestions") {
-		t.Fatal("/re lists files")
-	}
-	app.Settle()
-	app.Screenshot("completion/after-slash")
-	// Escape closes the list and keeps the draft.
-	app.Key("escape")
-	app.WaitForGone("id:composer-trigger-suggestions", 3*time.Second)
-	waitComposer("/re")
 	app.Clear("id:agent-composer")
-	// Return chooses the highlighted row, inserting the command as the composer sends it.
-	app.Type("id:agent-composer", "/rewi")
-	app.WaitFor("id:composer-trigger-suggestions", 5*time.Second)
-	app.Key("enter")
-	waitComposer("/rewind ")
-	app.WaitForGone("id:composer-trigger-suggestions", 3*time.Second)
-	app.Clear("id:agent-composer")
+	app.WaitForGone("id:composer-suggestions", 3*time.Second)
 
-	// 4. "$" lists skills; choosing one inserts the skill instruction.
-	// The host's own skills come first and vary by machine, so only the skill rows are counted here.
-	skillRows := func() []*nsgotest.View { return app.Query("id:composer-trigger-suggestions >> role:button") }
-	app.Type("id:agent-composer", "$")
-	app.WaitUntil(5*time.Second, func() bool { return len(skillRows()) > 0 })
-	for _, row := range skillRows() {
-		if !strings.HasPrefix(row.Props.Label, "$") {
-			t.Fatalf("$ lists %q, which is not a skill", row.Props.Label)
-		}
-	}
-	if app.Exists("id:composer-trigger-suggestions >> text:/rewind") || app.Exists("id:composer-trigger-suggestions >> text:main.go") {
-		t.Fatal("$ lists commands or files")
-	}
-	app.Type("id:agent-composer", "orch")
-	app.WaitUntil(3*time.Second, func() bool { return app.Exists("id:composer-trigger-suggestions >> text:$orchestrate-agents") })
-	app.Settle()
-	app.Screenshot("completion/after-skills")
-	app.Press("id:composer-trigger-suggestions >> text:$orchestrate-agents")
-	waitComposer("Use skill `orchestrate-agents`: ")
-	app.Clear("id:agent-composer")
-
-	// 5. Another provider's empty conversation offers the latest three saved prompts, not the demo's examples.
+	// 3. Another provider's empty conversation offers the latest three saved prompts, not the demo's examples.
 	app.Press("id:ws-row-" + billing)
 	app.WaitFor("id:empty-chat-prompt-status-check", 5*time.Second)
 	for _, name := range []string{"make-release", "main-summary"} {

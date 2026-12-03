@@ -64,8 +64,6 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 		app.SelectedAgentID.Get()
 		recall.Reset()
 	})
-	composerAnchor := &core.Ref{}
-	triggerList, triggerListShown := composerTriggerList(cx, app, composerFocused.Get, composerAnchor)
 	recallKey := func(up bool) {
 		text, ok := recall.Key(up, app.ComposerDraft.GetUntracked(), func() []string {
 			return chatview.SentMessages(activeTimeline.GetUntracked())
@@ -574,7 +572,6 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 						},
 					},
 					composerDropTarget(cx, app, core.View{
-						Ref:   composerAnchor,
 						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760)},
 						// chat.Composer reports neither its focus nor its arrow keys, so the wrapper follows the focus inside it and binds Up/Down only while it holds the focus over an empty or recalled draft. See https://github.com/nsgo-dev/nsgo/issues/2971.
 						OnFocusIn: func() {
@@ -584,9 +581,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 						OnFocusOut: func() { composerFocused.Set(false) },
 						Children: []core.Node{
 							core.Show{
-								When: func() bool {
-									return composerFocused.Get() && recall.Active(app.ComposerDraft.Get()) && !triggerListShown()
-								},
+								When: func() bool { return composerFocused.Get() && recall.Active(app.ComposerDraft.Get()) },
 								Then: func(cx *core.Scope) core.Node {
 									cx.OnKeyWith("up", core.KeyOptions{When: core.KeyAlways}, func() { recallKey(true) })
 									cx.OnKeyWith("down", core.KeyOptions{When: core.KeyAlways}, func() { recallKey(false) })
@@ -599,7 +594,6 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 									return shortcuts.ComposerBindings(app, func(id string) { runComposerAction(app, id) })
 								},
 							},
-							triggerList,
 							chat.Composer{
 								TestID:          "agent-composer",
 								OnPaste:         app.AttachPasted,
@@ -636,7 +630,14 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 								SuggestLabel: locales.ComposerSuggestMentions(cx),
 								Suggest: func(query string) []chat.Suggestion {
 									var out []chat.Suggestion
-									for _, c := range completions(triggerMention, query, completionSources{Files: app.WorkspaceFiles.GetUntracked(), Agents: app.AgentRefCandidates}) {
+									src := completionSources{
+										Files:    app.WorkspaceFiles.GetUntracked(),
+										Agents:   app.AgentRefCandidates,
+										Commands: app.Commands.GetUntracked(),
+										Prompts:  app.Prompts.Candidates,
+										Skills:   app.Skills.GetUntracked(),
+									}
+									for _, c := range completions(query, src) {
 										out = append(out, c.suggestion(cx))
 									}
 									return out

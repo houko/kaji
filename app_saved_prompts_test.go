@@ -61,7 +61,7 @@ func TestKajiSavedPromptsVisualAcceptance(t *testing.T) {
 	app.WaitUntil(10*time.Second, idle)
 
 	// 1. The composer suggests saved prompts; one with fields opens the form sheet.
-	app.Type("id:agent-composer", "/release")
+	app.Type("id:agent-composer", "@release")
 	app.WaitFor("text:/release-notes", 5*time.Second)
 	app.Settle()
 	app.Screenshot("saved-prompts/01-composer-suggestion")
@@ -87,7 +87,7 @@ func TestKajiSavedPromptsVisualAcceptance(t *testing.T) {
 	app.WaitUntil(10*time.Second, idle)
 
 	// 2. A prompt without fields renders straight into the draft, built-in variables filled in by the daemon.
-	app.Type("id:agent-composer", "/status")
+	app.Type("id:agent-composer", "@status")
 	app.WaitFor("text:/status-check", 5*time.Second)
 	app.Press("text:/status-check")
 	app.WaitUntil(5*time.Second, func() bool { return strings.HasPrefix(composerText(), "Report where the work in ") })
