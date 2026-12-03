@@ -1,0 +1,203 @@
+//go:build !js
+
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"testing"
+	"time"
+
+	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+func deferredConfig() protocol.DaemonConfig {
+	return protocol.DaemonConfig{Providers: map[string]protocol.ProviderUserConf{
+		"demo": {KajiTools: &protocol.KajiToolsPolicy{Mode: protocol.KajiToolsModeDeferred}},
+	}}
+}
+
+func TestDeferredToolSearchLoadsGroups(t *testing.T) {
+	srv, am, ops := newTestServer(t, deferredConfig())
+	lead, err := am.Create(protocol.CreateAgentRequest{WorkspaceID: "ws-1", Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := srv.ToolNames(lead.ID)
+	for _, want := range []string{"create_agent", "send_agent_message", "wait_for_agent", "list_agents", "get_agent_activity", "list_agent_queue", "tool_search", "tool_call"} {
+		if !slices.Contains(names, want) {
+			t.Fatalf("deferred session lacks core tool %s: %v", want, names)
+		}
+	}
+	for _, gone := range []string{"create_terminal", "create_schedule", "browser_navigate", "list_workspaces"} {
+		if slices.Contains(names, gone) {
+			t.Fatalf("%s should be deferred: %v", gone, names)
+		}
+	}
+	if ext := srv.ToolNames(""); slices.Contains(ext, "tool_search") || !slices.Contains(ext, "create_terminal") {
+		t.Fatalf("external clients keep the full catalog: %v", ext)
+	}
+
+	ctx := context.Background()
+	changed := make(chan struct{}, 4)
+	st, ct := sdkmcp.NewInMemoryTransports()
+	if _, err := srv.SessionServer(lead.ID).Connect(ctx, st, nil); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test", Version: "1"}, &sdkmcp.ClientOptions{
+		ToolListChangedHandler: func(context.Context, *sdkmcp.ToolListChangedRequest) { changed <- struct{}{} },
+	}).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cs.Close() })
+
+	// A proxied call reaches a deferred tool before its group is loaded.
+	var sc protocol.Schedule
+	call(t, cs, "tool_call", map[string]any{"name": "create_schedule", "arguments": map[string]any{"cron": "0 9 * * 1", "prompt": "Summarize open PRs"}}, &sc)
+	if sc.ID == "" || len(ops.schedules) != 1 || sc.WorkspaceID != "ws-1" {
+		t.Fatalf("proxied schedule: %+v", sc)
+	}
+	res, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: "tool_call", Arguments: map[string]any{"name": "create_agent"}})
+	if err != nil || !res.IsError {
+		t.Fatalf("tool_call must refuse listed tools: %v %+v", err, res)
+	}
+
+	var found struct {
+		Tools []struct {
+			Name        string `json:"name"`
+			Group       string `json:"group"`
+			InputSchema any    `json:"inputSchema"`
+		} `json:"tools"`
+		LoadedGroups   []string `json:"loadedGroups"`
+		DeferredGroups []string `json:"deferredGroups"`
+	}
+	call(t, cs, "tool_search", map[string]any{"query": "capture terminal output"}, &found)
+	if len(found.Tools) == 0 || found.Tools[0].Name != "capture_terminal" || found.Tools[0].InputSchema == nil {
+		t.Fatalf("search ranking: %+v", found.Tools)
+	}
+	if !slices.Equal(found.LoadedGroups, []string{protocol.KajiToolGroupWorkspace}) || slices.Contains(found.DeferredGroups, protocol.KajiToolGroupWorkspace) {
+		t.Fatalf("groups: loaded %v deferred %v", found.LoadedGroups, found.DeferredGroups)
+	}
+	select {
+	case <-changed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no tools/list_changed after tool_search")
+	}
+	list, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(list.Tools, func(tl *sdkmcp.Tool) bool { return tl.Name == "create_terminal" }) {
+		t.Fatal("loaded group is not listed")
+	}
+	var term protocol.TerminalInfo
+	call(t, cs, "create_terminal", map[string]any{}, &term)
+	if term.WorkspaceID != "ws-1" {
+		t.Fatalf("loaded tool call: %+v", term)
+	}
+}
+
+func TestScoreTool(t *testing.T) {
+	d := deferredTool{group: protocol.KajiToolGroupSchedules, tool: &sdkmcp.Tool{Name: "create_schedule", Description: "Create a cron schedule that prompts an agent"}}
+	cases := map[string]int{
+		"create_schedule": 100,
+		"schedule":        3,
+		"cron":            1,
+		"cron agent":      2,
+		"weather":         0,
+	}
+	for q, want := range cases {
+		if got := scoreTool(d, searchTerms(q)); got != want {
+			t.Errorf("%q: got %d want %d", q, got, want)
+		}
+	}
+	if got := scoreTool(d, searchTerms("schedules")); got != 3 {
+		t.Errorf("a group name matches its tools: %d", got)
+	}
+}
+
+func TestLeadToolsOverMCP(t *testing.T) {
+	srv, am, _ := newTestServer(t, protocol.DaemonConfig{})
+	lead, err := am.Create(protocol.CreateAgentRequest{WorkspaceID: "ws-1", Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo", Title: "Lead"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := connect(t, srv, lead.ID)
+	if slices.Contains(srv.ToolNames(lead.ID), "ask_parent") {
+		t.Fatal("ask_parent is only for agents with a parent")
+	}
+
+	var kids []agentSummary
+	for _, title := range []string{"One", "Two"} {
+		var created agentSummary
+		call(t, cs, "create_agent", map[string]any{"provider": "demo", "title": title, "notifyOnFinish": false}, &created)
+		kids = append(kids, created)
+	}
+	if !slices.Contains(srv.ToolNames(kids[0].AgentID), "ask_parent") {
+		t.Fatal("a child session should offer ask_parent")
+	}
+
+	var group struct {
+		Address    string           `json:"address"`
+		Recipients []map[string]any `json:"recipients"`
+	}
+	call(t, cs, "send_agent_prompt", map[string]any{"agentId": "@children", "prompt": "report status", "notifyOnFinish": false}, &group)
+	if len(group.Recipients) != 2 || group.Recipients[0]["agentId"] != kids[0].AgentID || group.Recipients[1]["agentId"] != kids[1].AgentID {
+		t.Fatalf("group send: %+v", group)
+	}
+	res, err := cs.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: "send_agent_message", Arguments: map[string]any{"agent_id": "@codex", "text": "x"}})
+	if err != nil || !res.IsError {
+		t.Fatalf("an empty group must fail: %v %+v", err, res)
+	}
+	for _, k := range kids {
+		waitSettled(t, am, k.AgentID)
+	}
+
+	var view struct {
+		AgentID  string `json:"agentId"`
+		Length   int    `json:"length"`
+		Messages []any  `json:"messages"`
+	}
+	call(t, cs, "list_agent_queue", map[string]any{"agentId": kids[0].AgentID}, &view)
+	if view.AgentID != kids[0].AgentID || view.Length != 0 || view.Messages == nil {
+		t.Fatalf("queue view: %+v", view)
+	}
+	res, err = cs.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: "update_queued_message", Arguments: map[string]any{"agentId": kids[0].AgentID, "messageId": "q-gone", "text": "x"}})
+	if err != nil || !res.IsError {
+		t.Fatalf("stale edit should fail: %v %+v", err, res)
+	}
+	var stale struct {
+		Error string `json:"error"`
+		Queue struct {
+			AgentID string `json:"agentId"`
+		} `json:"queue"`
+	}
+	if err := json.Unmarshal([]byte(res.Content[0].(*sdkmcp.TextContent).Text), &stale); err != nil || stale.Error != "QUEUE_CHANGED" || stale.Queue.AgentID != kids[0].AgentID {
+		t.Fatalf("QUEUE_CHANGED payload: %v %+v", err, stale)
+	}
+
+	// The child asks, the lead replies through its own session.
+	child := connect(t, srv, kids[0].AgentID)
+	var asked struct {
+		QuestionID string `json:"questionId"`
+	}
+	call(t, child, "ask_parent", map[string]any{"question": "Which branch?"}, &asked)
+	var status struct {
+		Agent agentSummary `json:"agent"`
+	}
+	call(t, cs, "get_agent_status", map[string]any{"agentId": kids[0].AgentID}, &status)
+	if asked.QuestionID == "" || status.Agent.AwaitingQuestionID != asked.QuestionID {
+		t.Fatalf("awaiting state: %q %+v", asked.QuestionID, status.Agent)
+	}
+	waitSettled(t, am, lead.ID)
+	call(t, cs, "reply", map[string]any{"questionId": asked.QuestionID, "answer": "main"}, nil)
+	call(t, cs, "get_agent_status", map[string]any{"agentId": kids[0].AgentID}, &status)
+	if status.Agent.AwaitingQuestionID != "" {
+		t.Fatalf("answered question still awaited: %+v", status.Agent)
+	}
+	waitSettled(t, am, kids[0].AgentID)
+	waitSettled(t, am, lead.ID)
+}
