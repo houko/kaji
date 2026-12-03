@@ -243,7 +243,7 @@ func (d *Daemon) startAgentMove(req protocol.AgentMoveRequest) (protocol.AgentMo
 	d.moves.jobs[job.snap.ID] = job
 	snap := job.snap
 	d.moves.mu.Unlock()
-	// The move is saved so the agent's dismissed proposal does not come back and the history survives restarts.
+	// Starting a move answers the move the agent proposed.
 	if ag.MoveProposal != nil {
 		if _, err := d.agents.DismissMoveProposal(ag.ID); err != nil {
 			d.logger().Warn("agent move: dismiss proposal", "agent", ag.ID, "err", err)
@@ -284,6 +284,12 @@ func (d *Daemon) publishAgentMove(snap protocol.AgentMoveSnapshot, persist bool)
 
 func (d *Daemon) runAgentMove(ctx context.Context, job *moveJob, ag protocol.AgentSnapshot, addProject bool) {
 	defer job.cancel()
+	// A finished move lives on in the store, which agent.move.list reads.
+	defer func() {
+		d.moves.mu.Lock()
+		delete(d.moves.jobs, job.snap.ID)
+		d.moves.mu.Unlock()
+	}()
 	fail := func(err error) {
 		d.updateAgentMove(job, true, func(s *protocol.AgentMoveSnapshot) {
 			if errors.Is(ctx.Err(), context.Canceled) && s.Cancelable() {
@@ -427,7 +433,7 @@ func (d *Daemon) cancelAgentMove(moveID string) error {
 	d.moves.mu.Unlock()
 	switch {
 	case job == nil:
-		return fmt.Errorf("move %q not found", moveID)
+		return fmt.Errorf("move %q is not running", moveID)
 	case !cancelable:
 		return errors.New("the destination is already importing; the move can no longer be canceled")
 	}
