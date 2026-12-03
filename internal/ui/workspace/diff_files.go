@@ -32,7 +32,7 @@ type gitOp func(op func(ctx context.Context, cwd string) error, okMsg string)
 func diffScopeSelect(cx *core.Scope, app *state.AppState, refresh func()) core.Node {
 	return ui.Select[string]{
 		TestID: "diff-mode-select",
-		Style:  core.Style{Width: core.Pt(168), Height: core.Pt(28), FontSize: 12},
+		Style:  core.Style{Width: core.Pt(220), Height: core.Pt(28), FontSize: 12},
 		Value: func() string {
 			if mode := app.DiffMode.Get(); mode != protocol.DiffModeTurn {
 				return string(mode)
