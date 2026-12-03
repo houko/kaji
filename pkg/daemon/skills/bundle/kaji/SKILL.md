@@ -21,7 +21,8 @@ Kaji is a local daemon that runs and supervises coding agents (Claude Code, Code
 - `wait_for_agent` `{ agent_id, timeout_ms? }` blocks until the current turn finishes and returns the last message. The default timeout is 30 seconds; pass a larger `timeout_ms` for long reasoning turns and call it again if it times out.
 - `stop_agent` `{ agent_id }` aborts the running turn.
 - `git_status` `{ cwd }` returns branch, dirty state, and diff summary.
-- `search_chats` `{ query, workspace_id?, limit? }` searches agent timelines.
+- `search_chats` `{ query, workspace_id?, limit?, offset? }` searches agent titles, messages, tool calls and touched files. Terms and `"phrases"` must all appear, `-term` excludes; fields narrow: `in:title|messages|tools`, `provider:`, `model:`, `status:running|idle|error|attention`, `workspace:`, `project:`, `label:`, `archived:true|false|any`, `pinned:true`, `parent:<agentId>`, `file:<path or glob>`, `pr:true|false|<number>`, `after:` / `before:` (ISO date, `today`, `yesterday`, `24h`, `3d`, `2w`).
+- `find_agents` `{ path, since?, until?, provider?, includeArchived?, limit? }` answers which agents changed a file (exact path, directory or glob), newest first, with the turn to open.
 - `run_workflow` `{ workflow_id, cwd?, variables? }` starts a saved workflow run.
 - `browser_navigate`, `browser_evaluate`, `browser_click`, `browser_type` drive the Kaji in-app browser pane.
 - `render_visual` `{ title, html, height? }` shows a self-contained HTML visual in your chat above your reply.

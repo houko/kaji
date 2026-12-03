@@ -98,10 +98,27 @@ type gitStatusInput struct {
 }
 
 type searchChatsInput struct {
-	Query       string `json:"query" jsonschema:"Search query across agent timelines"`
-	WorkspaceID string `json:"workspace_id,omitempty" jsonschema:"Optional workspace ID filter"`
-	Limit       int    `json:"limit,omitempty" jsonschema:"Max results (default 30)"`
+	Query       string `json:"query" jsonschema:"Search query: terms, \"phrases\", -term and field:value filters (see the tool description)"`
+	WorkspaceID string `json:"workspace_id,omitempty" jsonschema:"Optional workspace ID scope"`
+	Limit       int    `json:"limit,omitempty" jsonschema:"Max results (default 50, at most 200)"`
+	Offset      int    `json:"offset,omitempty" jsonschema:"Matches to skip, for the next page when hasMore is true"`
 }
+
+type findAgentsInput struct {
+	Path            string `json:"path" jsonschema:"File path relative to the repository root, a directory, or a glob such as src/**/*.ts; a bare name like manager.go matches it in any directory"`
+	Since           string `json:"since,omitempty" jsonschema:"Only changes at or after this time: ISO date, today, yesterday, 24h, 3d or 2w"`
+	Until           string `json:"until,omitempty" jsonschema:"Only changes before this time, in the same forms as since"`
+	Provider        string `json:"provider,omitempty" jsonschema:"Only agents of this provider ID (claude, codex, ...)"`
+	IncludeArchived bool   `json:"includeArchived,omitempty" jsonschema:"Include archived agents"`
+	Limit           int    `json:"limit,omitempty" jsonschema:"Max rows (default 50, at most 200)"`
+}
+
+// searchChatsDescription documents the query language of protocol.ParseSearchQuery for agents calling search_chats.
+const searchChatsDescription = `Search agent conversations by title, message, tool call and touched file. Matches list the agent, the timeline sequence to open, the match kind (title, message, tool, file) and a snippet; agents whose title matches come first, then newest first. Page with offset while hasMore is true; warnings name query parts that were not used as written.
+
+Query language: every term must appear in one entry (case and accent insensitive, CJK substrings work), "quoted phrases" match exactly, -term excludes entries with term. Fields narrow the agents searched, a repeated field matches any of its values:
+in:title|messages|tools, provider:<id>, model:<substring>, status:running|idle|error|attention, workspace:<id or title prefix>, project:<name or id>, label:<label name>, archived:true|false|any (default false), pinned:true|false, parent:<agentId>, file:<path, directory or glob>, pr:true|false|<number>, after:/before: with an ISO date or today, yesterday, 24h, 3d, 2w.
+Example: provider:claude file:src/**/*.ts after:3d "rate limit"`
 
 type listProfilesInput struct{}
 
@@ -542,12 +559,34 @@ func (s *Server) registerAgentTools(c *catalog) {
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "search_chats",
-		Description: "Full-text search across agent conversation timelines",
+		Description: searchChatsDescription,
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in searchChatsInput) (*sdkmcp.CallToolResult, any, error) {
 		res, err := am.SearchTimeline(protocol.SearchAgentsRequest{
 			Query:       in.Query,
 			WorkspaceID: in.WorkspaceID,
 			Limit:       in.Limit,
+			Offset:      in.Offset,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(res), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "find_agents",
+		Description: "Find which agents changed a file, like git blame for agents: each agent's latest change to every matching file, newest first, from its edit and write tool calls and from the diffs of its finished turns. Rows carry agentId, agentTitle, workspaceId, path, turnSeq (the timeline row of the change), timestamp and source (tool or diff).",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in findAgentsInput) (*sdkmcp.CallToolResult, any, error) {
+		if strings.TrimSpace(in.Path) == "" {
+			return nil, nil, errors.New("path is required")
+		}
+		res, err := am.FindAgents(protocol.FindAgentsRequest{
+			Path:            in.Path,
+			Since:           in.Since,
+			Until:           in.Until,
+			Provider:        in.Provider,
+			IncludeArchived: in.IncludeArchived,
+			Limit:           in.Limit,
 		})
 		if err != nil {
 			return nil, nil, err

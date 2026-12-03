@@ -37,6 +37,9 @@ type Item struct {
 		ID string `json:"id"`
 	} `json:"patchRef,omitempty"`
 	TokensBefore *float64 `json:"tokensBefore,omitempty"`
+	// TokensAfter and Outcome settle a compaction item: compacted, noop, failed or cancelled.
+	TokensAfter *float64 `json:"tokensAfter,omitempty"`
+	Outcome     string   `json:"outcome,omitempty"`
 }
 
 // Delta appends streamed text to an in-progress item field: "text", "output" or "summary.<n>".

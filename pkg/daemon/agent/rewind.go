@@ -366,6 +366,13 @@ func (m *Manager) endRewind(la *liveAgent) {
 	}
 	snapID := la.snap.ID
 	la.mu.Unlock()
+	if isCompactionSource(next.Source) {
+		// A compaction asked for during the rewind compacts the rewound session rather than reaching the provider as a prompt.
+		if _, err := m.sendMessage(protocol.SendAgentMessageRequest{AgentID: snapID, Text: next.Text}, next.Source); err != nil {
+			log.Printf("agent %s: compaction queued during rewind: %v", snapID, err)
+		}
+		return
+	}
 	if _, err := m.SendMessage(protocol.SendAgentMessageRequest{AgentID: snapID, Text: next.Text, Attachments: next.Attachments}); err != nil {
 		log.Printf("agent %s: send prompt queued during rewind: %v", snapID, err)
 	}
@@ -443,6 +450,7 @@ const (
 	chatHistorySwitched
 	chatHistoryResumed
 	chatHistoryContinued
+	chatHistoryCompacted
 )
 
 func chatHistoryHeader(kind chatHistoryKind, sourceTitle, sourceCwd string) string {
@@ -458,6 +466,8 @@ func chatHistoryHeader(kind chatHistoryKind, sourceTitle, sourceCwd string) stri
 		lines = append(lines, "What happened in this conversation since you last worked on it, while another coding agent continued it.")
 	case chatHistoryContinued:
 		lines = append(lines, "Chat history of this conversation so far. It moved here from another Kaji host together with its uncommitted code; continue where it left off.")
+	case chatHistoryCompacted:
+		lines = append(lines, "Chat history of this conversation so far. Its previous session grew too long for the context window, so this new session starts from this history; continue where it left off.")
 	default:
 		lines = append(lines, "Chat history of this conversation so far.")
 	}

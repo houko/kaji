@@ -356,6 +356,14 @@ autoReviewBlocked:
   message: "Auto review blocked {tool}"
 autoReviewUnavailableNotice:
   message: "Auto review is unavailable, so the actions it checks need your confirmation. Choose a reviewer model in Settings, or switch to Full access to avoid interruptions at higher risk."
+pluginPermissionAllowed:
+  message: "Plugin {plugin} approved {tool}"
+pluginPermissionBlocked:
+  message: "Plugin {plugin} blocked {tool}"
+promptCanceledByPlugin:
+  message: "Cancelled by {plugin}: {reason}"
+promptCanceledByPluginNoReason:
+  message: "Cancelled by {plugin}"
 modeDescriptionDefault:
   message: "Ask before risky tools"
 modeDescriptionPlan:
@@ -805,9 +813,25 @@ pluginsBinaryPath:
 searchChatsTitle:
   message: Global Chat Search
 searchChatsPlaceholder:
-  message: Search across all workspaces and timelines…
+  message: Search chats, or narrow with provider:, file:, in:title, after:3d…
 searchChatsEmpty:
   message: Type to search conversation timelines.
+searchChatsNoMatches:
+  message: No matching chats.
+searchChatsKindTitle:
+  message: Title
+searchChatsKindMessage:
+  message: Message
+searchChatsKindTool:
+  message: Tool
+searchChatsKindFile:
+  message: File
+searchChatsWarnUnknownField:
+  message: "Unknown field in {token}, searched as text"
+searchChatsWarnInvalid:
+  message: "{token} is not a valid filter and is ignored"
+searchChatsWarnCommit:
+  message: "commit: needs commit trailers, so it filters nothing yet"
 contentSearchTitle:
   message: Search in Files
 contentSearchPlaceholder:
@@ -1022,6 +1046,46 @@ contextEstCost:
   message: Estimated cost
 contextCompactNow:
   message: Compact context
+compactionRunning:
+  message: Compacting context…
+compactionDone:
+  message: Compacted
+compactionAuto:
+  message: Auto-compacted
+compactionOverflow:
+  message: Context window full, compacted
+compactionTokens:
+  message: "{before} → {after} tokens"
+compactionTokensLeft:
+  message: "{after} tokens left"
+compactionFailed:
+  message: Compaction failed
+compactionCanceled:
+  message: Compaction canceled
+compactionHandoff:
+  message: Started a fresh session with the chat history
+compactUnsupportedTitle:
+  message: This provider cannot compact natively
+compactUnsupportedMessage:
+  message: Start a fresh session seeded with this conversation's chat history instead? The conversation stays as it is.
+compactStartFresh:
+  message: Start fresh with a handoff
+contextAutoCompactAt:
+  message: "Auto-compact at {percent}%"
+contextAutoCompactOff:
+  message: Auto-compact off
+contextCompactions:
+  message: "{count, plural, one {Compacted # time} other {Compacted # times}}"
+autoCompactMenu:
+  message: Auto-compact
+autoCompactDefaultAt:
+  message: "Default ({percent}%)"
+autoCompactDefaultOff:
+  message: Default (off)
+autoCompactOff:
+  message: Off
+autoCompactAt:
+  message: "At {percent}%"
 diagnosticsTitle:
   message: System Diagnostics
 diagnosticsCopy:
@@ -2648,6 +2712,16 @@ pluginsLogs:
   message: "Recent output"
 pluginsLogsEmpty:
   message: "No output yet"
+pluginsHooks:
+  message: "Hooks"
+pluginsHookPriority:
+  message: "Priority {priority}"
+pluginsHookTurnBefore:
+  message: "Can rewrite or cancel each prompt before the agent receives it."
+pluginsHookPermissionBefore:
+  message: "Can approve or deny tool requests before auto review or you see them. Agents in Full access never ask."
+pluginsHookTurnAfter:
+  message: "Can ask an idle agent to continue, at most 3 turns in a row."
 pluginsCheckUpdates:
   message: "Check for updates"
 pluginsApplyUpdate:
@@ -2680,6 +2754,16 @@ settingsUsageLimitAutoResume:
   message: Continue after usage limits reset
 settingsUsageLimitAutoResumeDetail:
   message: When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets
+settingsAutoCompact:
+  message: Auto-compact context
+settingsAutoCompactDetail:
+  message: Once a finished turn fills an agent's context window to the threshold, compact it with the provider's native /compact before the agent continues
+settingsAutoCompactThreshold:
+  message: Auto-compact threshold
+settingsAutoCompactInstructions:
+  message: Auto-compact instructions
+settingsAutoCompactInstructionsPlaceholder:
+  message: What the summary must keep
 voiceMute:
   message: Mute
 voiceUnmute:

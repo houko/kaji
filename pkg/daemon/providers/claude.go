@@ -40,6 +40,7 @@ func (c *ClaudeProvider) Capabilities() protocol.AgentCapabilityFlags {
 		SupportsReasoningStream:    true,
 		SupportsToolInvocations:    true,
 		SupportsRewindConversation: true,
+		SupportsCompaction:         true,
 	}
 }
 

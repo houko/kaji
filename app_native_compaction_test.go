@@ -1,0 +1,122 @@
+//go:build !js
+
+package main
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/pkg/daemon/server"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// TestKajiNativeCompaction drives native context compaction on the demo agent: /compact records a "Compacted" divider with the instructions, the chat header's auto-compact menu sets the agent's own threshold, the composer's context meter names it and washes amber near it, a turn that fills the context past it compacts by itself, and the daemon default lives in settings.
+func TestKajiNativeCompaction(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+
+	cl := dialTestDaemon(t, d)
+	agent := func() protocol.AgentSnapshot {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		agents, err := cl.ListAgents(ctx, "", false)
+		if err != nil || len(agents) == 0 {
+			return protocol.AgentSnapshot{}
+		}
+		return agents[0]
+	}
+	settled := func(compactions int) func() bool {
+		return func() bool {
+			a := agent()
+			return a.Status == protocol.AgentStatusIdle && a.CompactionCount == compactions && len(a.QueuedMessages) == 0
+		}
+	}
+	app.WaitUntil(5*time.Second, settled(0))
+	send := func(text string) {
+		app.Type("id:agent-composer", text)
+		app.Key("enter")
+	}
+
+	// /compact asks the provider to compact natively and leaves a divider with the instructions, instead of a summary prompt in the conversation.
+	send("/compact keep the API decisions")
+	app.WaitFor("id:compaction-card", 5*time.Second)
+	app.WaitUntil(5*time.Second, settled(1))
+	app.WaitUntil(3*time.Second, func() bool { return strings.HasPrefix(app.Find("id:compaction-summary").Text, "Compacted · ") })
+	app.WaitFor("text:keep the API decisions", 3*time.Second)
+	if app.Exists("text:Please summarize our conversation") {
+		t.Fatal("/compact must not send a summary prompt")
+	}
+	app.Settle()
+	app.Screenshot("native-compaction/01-compacted-divider")
+
+	// The chat header's menu gives this agent its own threshold.
+	app.Press("id:btn-auto-compact")
+	app.WaitFor("id:auto-compact-95", 3*time.Second)
+	app.Settle()
+	app.Screenshot("native-compaction/02-auto-compact-menu")
+	app.Press("id:auto-compact-95")
+	app.WaitUntil(5*time.Second, func() bool {
+		ac := agent().AutoCompact
+		return ac != nil && ac.Enabled && ac.ThresholdPercent == 95
+	})
+
+	// A turn that fills 92% of the window stays under 95%: the meter washes amber and names the threshold, and nothing compacts.
+	send("fill context with the build logs")
+	app.WaitUntil(5*time.Second, func() bool {
+		a := agent()
+		return settled(1)() && a.Usage != nil && a.Usage.ContextWindowUsed >= 100000
+	})
+	app.Settle()
+	app.Hover("id:composer-context-meter")
+	if nsgotest.Target() == "" {
+		// A platform target shows the tooltip outside the window's view tree, so only the headless run reads it.
+		app.WaitFor("text:Auto-compact at 95% · Compacted 1 time", 3*time.Second)
+	}
+	app.Settle()
+	app.Screenshot("native-compaction/03-meter-near-threshold")
+
+	// At 85% the next full turn compacts by itself before the agent goes on.
+	app.Press("id:btn-auto-compact")
+	app.WaitFor("id:auto-compact-85", 3*time.Second)
+	app.Press("id:auto-compact-85")
+	app.WaitUntil(5*time.Second, func() bool {
+		ac := agent().AutoCompact
+		return ac != nil && ac.ThresholdPercent == 85
+	})
+	send("fill context with the test output")
+	app.WaitUntil(10*time.Second, settled(2))
+	app.WaitFor("text:Auto-compacted", 5*time.Second)
+	if a := agent(); a.Usage == nil || a.Usage.ContextWindowUsed >= 100000 {
+		t.Fatalf("auto-compact must shrink the context, usage = %+v", a.Usage)
+	}
+	app.Settle()
+	app.Screenshot("native-compaction/04-auto-compacted")
+
+	// The daemon-wide default is a setting.
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.WaitFor("id:settings-auto-compact-switch", 3*time.Second)
+	app.ScrollIntoView("id:settings-auto-compact-switch")
+	app.Settle()
+	app.Screenshot("native-compaction/05-settings")
+	app.Press("id:settings-auto-compact-switch")
+	app.WaitUntil(5*time.Second, func() bool { return d.Config().AutoCompact.Enabled })
+	if got := d.Config().AutoCompact.Threshold(); got != protocol.DefaultAutoCompactThreshold {
+		t.Fatalf("default threshold = %d", got)
+	}
+}

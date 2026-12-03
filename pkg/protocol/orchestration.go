@@ -30,6 +30,8 @@ const (
 	AgentMessageKindReply = "agent-reply"
 	// AgentMessageKindGoal is the daemon starting the next turn of the agent's goal; it is recorded as a TimelineGoalTurn row, not as a user message.
 	AgentMessageKindGoal = "goal"
+	// AgentMessageKindPlugin is a plugin's agent.turn.after asking the agent to continue; Title is the plugin ID and the prompt is recorded as a plugin_continue row.
+	AgentMessageKindPlugin = "plugin"
 )
 
 // Events carried by an agent-notification source.

@@ -350,6 +350,14 @@ autoReviewBlocked:
   message: "自動レビューが {tool} をブロックしました"
 autoReviewUnavailableNotice:
   message: "自動レビューを利用できないため、レビュー対象の操作には確認が必要です。設定でレビュー用モデルを選ぶか、中断を避けたい場合はフルアクセスに切り替えてください（リスクが高くなります）。"
+pluginPermissionAllowed:
+  message: "プラグイン {plugin} が {tool} を承認しました"
+pluginPermissionBlocked:
+  message: "プラグイン {plugin} が {tool} をブロックしました"
+promptCanceledByPlugin:
+  message: "{plugin} によりキャンセルされました：{reason}"
+promptCanceledByPluginNoReason:
+  message: "{plugin} によりキャンセルされました"
 modeDescriptionDefault:
   message: "リスクのあるツールの前に確認"
 modeDescriptionPlan:
@@ -799,9 +807,25 @@ pluginsBinaryPath:
 searchChatsTitle:
   message: グローバルチャット検索
 searchChatsPlaceholder:
-  message: すべてのワークスペースと履歴を検索…
+  message: チャットを検索、provider:・file:・in:title・after:3d で絞り込み…
 searchChatsEmpty:
   message: キーワードを入力して検索します。
+searchChatsNoMatches:
+  message: 一致するチャットはありません。
+searchChatsKindTitle:
+  message: タイトル
+searchChatsKindMessage:
+  message: メッセージ
+searchChatsKindTool:
+  message: ツール
+searchChatsKindFile:
+  message: ファイル
+searchChatsWarnUnknownField:
+  message: "{token} のフィールドは不明なため、テキストとして検索します"
+searchChatsWarnInvalid:
+  message: "{token} は有効な絞り込み条件ではないため無視します"
+searchChatsWarnCommit:
+  message: "commit: にはコミットトレーラーが必要なため、まだ何も絞り込みません"
 contentSearchTitle:
   message: ファイル内を検索
 contentSearchPlaceholder:
@@ -1016,6 +1040,46 @@ contextEstCost:
   message: 推定コスト
 contextCompactNow:
   message: コンテキストを圧縮
+compactionRunning:
+  message: コンテキストを圧縮中…
+compactionDone:
+  message: 圧縮しました
+compactionAuto:
+  message: 自動で圧縮しました
+compactionOverflow:
+  message: コンテキストウィンドウが満杯のため圧縮しました
+compactionTokens:
+  message: "{before} → {after} トークン"
+compactionTokensLeft:
+  message: "残り {after} トークン"
+compactionFailed:
+  message: 圧縮に失敗しました
+compactionCanceled:
+  message: 圧縮をキャンセルしました
+compactionHandoff:
+  message: 会話履歴で新しいセッションを開始しました
+compactUnsupportedTitle:
+  message: このプロバイダーはネイティブの圧縮に対応していません
+compactUnsupportedMessage:
+  message: 代わりに、この会話の履歴を引き継いだ新しいセッションを開始しますか？会話はそのまま残ります。
+compactStartFresh:
+  message: 引き継いで新しく開始
+contextAutoCompactAt:
+  message: "{percent}% で自動圧縮"
+contextAutoCompactOff:
+  message: 自動圧縮はオフ
+contextCompactions:
+  message: "{count, plural, other {# 回圧縮済み}}"
+autoCompactMenu:
+  message: 自動圧縮
+autoCompactDefaultAt:
+  message: "デフォルト（{percent}%）"
+autoCompactDefaultOff:
+  message: デフォルト（オフ）
+autoCompactOff:
+  message: オフ
+autoCompactAt:
+  message: "{percent}% で圧縮"
 diagnosticsTitle:
   message: システム診断
 diagnosticsCopy:
@@ -2630,6 +2694,16 @@ pluginsLogs:
   message: "最近の出力"
 pluginsLogsEmpty:
   message: "まだ出力はありません"
+pluginsHooks:
+  message: "フック"
+pluginsHookPriority:
+  message: "優先度 {priority}"
+pluginsHookTurnBefore:
+  message: "エージェントに届く前に各プロンプトを書き換えたりキャンセルしたりできます。"
+pluginsHookPermissionBefore:
+  message: "自動レビューやあなたに届く前にツールの要求を承認または拒否できます。フルアクセスのエージェントは確認を求めません。"
+pluginsHookTurnAfter:
+  message: "待機中のエージェントに続行を依頼できます（連続 3 ターンまで）。"
 pluginsCheckUpdates:
   message: "アップデートを確認"
 pluginsApplyUpdate:
@@ -2662,6 +2736,16 @@ settingsUsageLimitAutoResume:
   message: 使用量上限のリセット後に自動で再開
 settingsUsageLimitAutoResumeDetail:
   message: Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開します
+settingsAutoCompact:
+  message: コンテキストを自動圧縮
+settingsAutoCompactDetail:
+  message: ターン終了時にエージェントのコンテキストウィンドウがしきい値まで埋まったら、続行する前にプロバイダーのネイティブ /compact で圧縮します
+settingsAutoCompactThreshold:
+  message: 自動圧縮のしきい値
+settingsAutoCompactInstructions:
+  message: 自動圧縮の指示
+settingsAutoCompactInstructionsPlaceholder:
+  message: 要約に必ず残す内容
 voiceMute:
   message: ミュート
 voiceUnmute:

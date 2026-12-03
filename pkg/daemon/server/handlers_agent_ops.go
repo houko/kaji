@@ -9,7 +9,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// handleAgentOpsRPC implements agent lifecycle RPCs used by `kaji agent reload`, `kaji agent resume`, `kaji agent goal` and `kaji agent limits`, usage-limit continuations, turn limits and side chats; detach is served by the background/subagent handlers.
+// handleAgentOpsRPC implements agent lifecycle RPCs used by `kaji agent reload`, `kaji agent resume`, `kaji agent goal` and `kaji agent compact`, usage-limit continuations, compaction settings and side chats; detach is served by the background/subagent handlers.
 func (d *Daemon) handleAgentOpsRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgAgentReloadReq:
@@ -38,19 +38,31 @@ func (d *Daemon) handleAgentOpsRPC(ctx context.Context, client *wsClient, sm pro
 		}
 		d.sendSessionReply(client, protocol.MsgAgentUsageLimitSetResp, sm.RequestID, protocol.AgentUsageLimitSetResponse{Agent: snap}, nil)
 		return true
-	case protocol.MsgAgentLimitsSetReq:
-		var req protocol.AgentLimitsSetRequest
+	case protocol.MsgAgentCompactReq:
+		var req protocol.AgentCompactRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
-			d.sendSessionReply(client, protocol.MsgAgentLimitsSetResp, sm.RequestID, nil, err)
+			d.sendSessionReply(client, protocol.MsgAgentCompactResp, sm.RequestID, nil, err)
 			return true
 		}
-		// Clients act for the user, who may change any agent's limits; agents change their descendants' through set_agent_limits.
-		snap, err := d.agents.SetLimits(req, "")
+		resp, err := d.agents.Compact(req)
 		if err != nil {
-			d.sendSessionReply(client, protocol.MsgAgentLimitsSetResp, sm.RequestID, nil, err)
+			d.sendSessionReply(client, protocol.MsgAgentCompactResp, sm.RequestID, nil, err)
 			return true
 		}
-		d.sendSessionReply(client, protocol.MsgAgentLimitsSetResp, sm.RequestID, protocol.AgentLimitsSetResponse{Agent: snap}, nil)
+		d.sendSessionReply(client, protocol.MsgAgentCompactResp, sm.RequestID, resp, nil)
+		return true
+	case protocol.MsgAgentAutoCompactSetReq:
+		var req protocol.AgentAutoCompactSetRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgAgentAutoCompactSetResp, sm.RequestID, nil, err)
+			return true
+		}
+		snap, err := d.agents.SetAgentAutoCompact(req)
+		if err != nil {
+			d.sendSessionReply(client, protocol.MsgAgentAutoCompactSetResp, sm.RequestID, nil, err)
+			return true
+		}
+		d.sendSessionReply(client, protocol.MsgAgentAutoCompactSetResp, sm.RequestID, protocol.AgentAutoCompactSetResponse{Agent: snap}, nil)
 		return true
 	case protocol.MsgAgentSideChatCreateReq:
 		var req protocol.SideChatCreateRequest

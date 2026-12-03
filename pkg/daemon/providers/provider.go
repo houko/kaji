@@ -60,6 +60,8 @@ type TurnResult struct {
 	Persistence *protocol.AgentPersistenceHandle
 	Usage       *protocol.AgentUsage
 	LastText    string
+	// Compaction carries the context window tokens before and after that a provider reported for a compaction; only Compact sets it.
+	Compaction *protocol.CompactionDetail
 }
 
 // Provider adapts an external or built-in coding agent harness.

@@ -94,16 +94,28 @@ var Parameters = map[string][]string{
 	"PermissionFromChild":            {"name"},
 	"AutoReviewAllowed":              {"tool"},
 	"AutoReviewBlocked":              {"tool"},
+	"PluginPermissionAllowed":        {"plugin", "tool"},
+	"PluginPermissionBlocked":        {"plugin", "tool"},
+	"PromptCanceledByPlugin":         {"plugin", "reason"},
+	"PromptCanceledByPluginNoReason": {"plugin"},
 	"DiffNotesClearDescription":      {"count"},
 	"SettingsProviderCustomInvalid":  {"error_"},
 	"ResourcesProcesses":             {"count"},
 	"ResourcesEndTitle":              {"name"},
+	"SearchChatsWarnUnknownField":    {"token"},
+	"SearchChatsWarnInvalid":         {"token"},
 	"ContentSearchSummary":           {"results", "files"},
 	"ContentSearchSummaryTruncated":  {"results", "files"},
 	"QuestionRemoveAttachment":       {"name"},
 	"QuestionAttachmentLimit":        {"count"},
 	"WorkspaceNestedUnder":           {"title"},
 	"WorkspaceCreatedByNamedAgent":   {"agent"},
+	"CompactionTokens":               {"before", "after"},
+	"CompactionTokensLeft":           {"after"},
+	"ContextAutoCompactAt":           {"percent"},
+	"ContextCompactions":             {"count"},
+	"AutoCompactDefaultAt":           {"percent"},
+	"AutoCompactAt":                  {"percent"},
 	"CleanupScanning":                {"done", "total"},
 	"CleanupSelected":                {"count"},
 	"CleanupSelectRow":               {"title"},
@@ -183,6 +195,7 @@ var Parameters = map[string][]string{
 	"HostSetupTitle":                 {"host"},
 	"HostSetupNotRunning":            {"host"},
 	"DevicesConnectedFor":            {"transport", "duration"},
+	"PluginsHookPriority":            {"priority"},
 	"VoiceModelSize":                 {"size"},
 	"VoiceModelDownloading":          {"percent"},
 	"WorkflowsStatesCount":           {"count"},
@@ -309,16 +322,28 @@ type Translation struct {
 	PermissionFromChild            func(name string) string
 	AutoReviewAllowed              func(tool string) string
 	AutoReviewBlocked              func(tool string) string
+	PluginPermissionAllowed        func(plugin string, tool string) string
+	PluginPermissionBlocked        func(plugin string, tool string) string
+	PromptCanceledByPlugin         func(plugin string, reason string) string
+	PromptCanceledByPluginNoReason func(plugin string) string
 	DiffNotesClearDescription      func(count int) string
 	SettingsProviderCustomInvalid  func(error_ string) string
 	ResourcesProcesses             func(count int) string
 	ResourcesEndTitle              func(name string) string
+	SearchChatsWarnUnknownField    func(token string) string
+	SearchChatsWarnInvalid         func(token string) string
 	ContentSearchSummary           func(results int, files int) string
 	ContentSearchSummaryTruncated  func(results int, files int) string
 	QuestionRemoveAttachment       func(name string) string
 	QuestionAttachmentLimit        func(count string) string
 	WorkspaceNestedUnder           func(title string) string
 	WorkspaceCreatedByNamedAgent   func(agent string) string
+	CompactionTokens               func(before string, after string) string
+	CompactionTokensLeft           func(after string) string
+	ContextAutoCompactAt           func(percent string) string
+	ContextCompactions             func(count int) string
+	AutoCompactDefaultAt           func(percent string) string
+	AutoCompactAt                  func(percent string) string
 	CleanupScanning                func(done string, total string) string
 	CleanupSelected                func(count int) string
 	CleanupSelectRow               func(title string) string
@@ -398,6 +423,7 @@ type Translation struct {
 	HostSetupTitle                 func(host string) string
 	HostSetupNotRunning            func(host string) string
 	DevicesConnectedFor            func(transport string, duration string) string
+	PluginsHookPriority            func(priority string) string
 	VoiceModelSize                 func(size string) string
 	VoiceModelDownloading          func(percent string) string
 	WorkflowsStatesCount           func(count int) string
@@ -820,6 +846,12 @@ const (
 	textSearchChatsTitle
 	textSearchChatsPlaceholder
 	textSearchChatsEmpty
+	textSearchChatsNoMatches
+	textSearchChatsKindTitle
+	textSearchChatsKindMessage
+	textSearchChatsKindTool
+	textSearchChatsKindFile
+	textSearchChatsWarnCommit
 	textContentSearchTitle
 	textContentSearchPlaceholder
 	textContentSearchMatchCase
@@ -921,6 +953,20 @@ const (
 	textContextOutputTokens
 	textContextEstCost
 	textContextCompactNow
+	textCompactionRunning
+	textCompactionDone
+	textCompactionAuto
+	textCompactionOverflow
+	textCompactionFailed
+	textCompactionCanceled
+	textCompactionHandoff
+	textCompactUnsupportedTitle
+	textCompactUnsupportedMessage
+	textCompactStartFresh
+	textContextAutoCompactOff
+	textAutoCompactMenu
+	textAutoCompactDefaultOff
+	textAutoCompactOff
 	textDiagnosticsTitle
 	textDiagnosticsCopy
 	textDiagnosticsCopied
@@ -1649,6 +1695,10 @@ const (
 	textPluginsInstalledToast
 	textPluginsLogs
 	textPluginsLogsEmpty
+	textPluginsHooks
+	textPluginsHookTurnBefore
+	textPluginsHookPermissionBefore
+	textPluginsHookTurnAfter
 	textPluginsCheckUpdates
 	textPluginsApplyUpdate
 	textPluginsUpToDate
@@ -1665,6 +1715,11 @@ const (
 	textSettingsBrowserToolsDetail
 	textSettingsUsageLimitAutoResume
 	textSettingsUsageLimitAutoResumeDetail
+	textSettingsAutoCompact
+	textSettingsAutoCompactDetail
+	textSettingsAutoCompactThreshold
+	textSettingsAutoCompactInstructions
+	textSettingsAutoCompactInstructionsPlaceholder
 	textVoiceMute
 	textVoiceUnmute
 	textVoiceStateMuted
@@ -2225,6 +2280,12 @@ var keyOfText = [numTexts]string{
 	"searchChatsTitle",
 	"searchChatsPlaceholder",
 	"searchChatsEmpty",
+	"searchChatsNoMatches",
+	"searchChatsKindTitle",
+	"searchChatsKindMessage",
+	"searchChatsKindTool",
+	"searchChatsKindFile",
+	"searchChatsWarnCommit",
 	"contentSearchTitle",
 	"contentSearchPlaceholder",
 	"contentSearchMatchCase",
@@ -2326,6 +2387,20 @@ var keyOfText = [numTexts]string{
 	"contextOutputTokens",
 	"contextEstCost",
 	"contextCompactNow",
+	"compactionRunning",
+	"compactionDone",
+	"compactionAuto",
+	"compactionOverflow",
+	"compactionFailed",
+	"compactionCanceled",
+	"compactionHandoff",
+	"compactUnsupportedTitle",
+	"compactUnsupportedMessage",
+	"compactStartFresh",
+	"contextAutoCompactOff",
+	"autoCompactMenu",
+	"autoCompactDefaultOff",
+	"autoCompactOff",
 	"diagnosticsTitle",
 	"diagnosticsCopy",
 	"diagnosticsCopied",
@@ -3054,6 +3129,10 @@ var keyOfText = [numTexts]string{
 	"pluginsInstalledToast",
 	"pluginsLogs",
 	"pluginsLogsEmpty",
+	"pluginsHooks",
+	"pluginsHookTurnBefore",
+	"pluginsHookPermissionBefore",
+	"pluginsHookTurnAfter",
 	"pluginsCheckUpdates",
 	"pluginsApplyUpdate",
 	"pluginsUpToDate",
@@ -3070,6 +3149,11 @@ var keyOfText = [numTexts]string{
 	"settingsBrowserToolsDetail",
 	"settingsUsageLimitAutoResume",
 	"settingsUsageLimitAutoResumeDetail",
+	"settingsAutoCompact",
+	"settingsAutoCompactDetail",
+	"settingsAutoCompactThreshold",
+	"settingsAutoCompactInstructions",
+	"settingsAutoCompactInstructionsPlaceholder",
 	"voiceMute",
 	"voiceUnmute",
 	"voiceStateMuted",
@@ -3626,8 +3710,14 @@ var textsEn = i18n.NewTexts(""+
 	"Plugin Settings"+
 	"Custom binary path (optional)"+
 	"Global Chat Search"+
-	"Search across all workspaces and timelines…"+
+	"Search chats, or narrow with provider:, file:, in:title, after:3d…"+
 	"Type to search conversation timelines."+
+	"No matching chats."+
+	"Title"+
+	"Message"+
+	"Tool"+
+	"File"+
+	"commit: needs commit trailers, so it filters nothing yet"+
 	"Search in Files"+
 	"Search file contents…"+
 	"Match case"+
@@ -3729,6 +3819,20 @@ var textsEn = i18n.NewTexts(""+
 	"Output tokens"+
 	"Estimated cost"+
 	"Compact context"+
+	"Compacting context…"+
+	"Compacted"+
+	"Auto-compacted"+
+	"Context window full, compacted"+
+	"Compaction failed"+
+	"Compaction canceled"+
+	"Started a fresh session with the chat history"+
+	"This provider cannot compact natively"+
+	"Start a fresh session seeded with this conversation's chat history instead? The conversation stays as it is."+
+	"Start fresh with a handoff"+
+	"Auto-compact off"+
+	"Auto-compact"+
+	"Default (off)"+
+	"Off"+
 	"System Diagnostics"+
 	"Copy diagnostics JSON"+
 	"Diagnostics report copied to clipboard"+
@@ -4457,6 +4561,10 @@ var textsEn = i18n.NewTexts(""+
 	"Plugin installed"+
 	"Recent output"+
 	"No output yet"+
+	"Hooks"+
+	"Can rewrite or cancel each prompt before the agent receives it."+
+	"Can approve or deny tool requests before auto review or you see them. Agents in Full access never ask."+
+	"Can ask an idle agent to continue, at most 3 turns in a row."+
 	"Check for updates"+
 	"Update"+
 	"Up to date"+
@@ -4473,6 +4581,11 @@ var textsEn = i18n.NewTexts(""+
 	"Let agents open, read and control browser tabs through the browser_* MCP tools"+
 	"Continue after usage limits reset"+
 	"When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets"+
+	"Auto-compact context"+
+	"Once a finished turn fills an agent's context window to the threshold, compact it with the provider's native /compact before the agent continues"+
+	"Auto-compact threshold"+
+	"Auto-compact instructions"+
+	"What the summary must keep"+
 	"Mute"+
 	"Unmute"+
 	"Muted"+
@@ -5026,8 +5139,14 @@ var textsEn = i18n.NewTexts(""+
 		15,
 		29,
 		18,
-		45,
+		68,
 		38,
+		18,
+		5,
+		7,
+		4,
+		4,
+		56,
 		15,
 		23,
 		10,
@@ -5129,6 +5248,20 @@ var textsEn = i18n.NewTexts(""+
 		13,
 		14,
 		15,
+		21,
+		9,
+		14,
+		30,
+		17,
+		19,
+		45,
+		37,
+		108,
+		26,
+		16,
+		12,
+		13,
+		3,
 		18,
 		21,
 		38,
@@ -5857,6 +5990,10 @@ var textsEn = i18n.NewTexts(""+
 		16,
 		13,
 		13,
+		5,
+		63,
+		102,
+		60,
 		17,
 		6,
 		10,
@@ -5873,6 +6010,11 @@ var textsEn = i18n.NewTexts(""+
 		78,
 		33,
 		114,
+		20,
+		144,
+		22,
+		25,
+		26,
 		4,
 		6,
 		5,
@@ -6429,8 +6571,14 @@ var textsJa = i18n.NewTexts(""+
 	"プラグイン設定"+
 	"カスタム実行ファイルパス（任意）"+
 	"グローバルチャット検索"+
-	"すべてのワークスペースと履歴を検索…"+
+	"チャットを検索、provider:・file:・in:title・after:3d で絞り込み…"+
 	"キーワードを入力して検索します。"+
+	"一致するチャットはありません。"+
+	"タイトル"+
+	"メッセージ"+
+	"ツール"+
+	"ファイル"+
+	"commit: にはコミットトレーラーが必要なため、まだ何も絞り込みません"+
 	"ファイル内を検索"+
 	"ファイルの内容を検索…"+
 	"大文字と小文字を区別"+
@@ -6532,6 +6680,20 @@ var textsJa = i18n.NewTexts(""+
 	"出力トークン"+
 	"推定コスト"+
 	"コンテキストを圧縮"+
+	"コンテキストを圧縮中…"+
+	"圧縮しました"+
+	"自動で圧縮しました"+
+	"コンテキストウィンドウが満杯のため圧縮しました"+
+	"圧縮に失敗しました"+
+	"圧縮をキャンセルしました"+
+	"会話履歴で新しいセッションを開始しました"+
+	"このプロバイダーはネイティブの圧縮に対応していません"+
+	"代わりに、この会話の履歴を引き継いだ新しいセッションを開始しますか？会話はそのまま残ります。"+
+	"引き継いで新しく開始"+
+	"自動圧縮はオフ"+
+	"自動圧縮"+
+	"デフォルト（オフ）"+
+	"オフ"+
 	"システム診断"+
 	"診断 JSON をコピー"+
 	"診断レポートをクリップボードにコピーしました"+
@@ -7260,6 +7422,10 @@ var textsJa = i18n.NewTexts(""+
 	"プラグインをインストールしました"+
 	"最近の出力"+
 	"まだ出力はありません"+
+	"フック"+
+	"エージェントに届く前に各プロンプトを書き換えたりキャンセルしたりできます。"+
+	"自動レビューやあなたに届く前にツールの要求を承認または拒否できます。フルアクセスのエージェントは確認を求めません。"+
+	"待機中のエージェントに続行を依頼できます（連続 3 ターンまで）。"+
 	"アップデートを確認"+
 	"アップデート"+
 	"最新です"+
@@ -7276,6 +7442,11 @@ var textsJa = i18n.NewTexts(""+
 	"browser_* MCP ツールでエージェントがブラウザーのタブを開き、読み取り、操作できるようにします"+
 	"使用量上限のリセット後に自動で再開"+
 	"Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開します"+
+	"コンテキストを自動圧縮"+
+	"ターン終了時にエージェントのコンテキストウィンドウがしきい値まで埋まったら、続行する前にプロバイダーのネイティブ /compact で圧縮します"+
+	"自動圧縮のしきい値"+
+	"自動圧縮の指示"+
+	"要約に必ず残す内容"+
 	"ミュート"+
 	"ミュート解除"+
 	"ミュート中"+
@@ -7829,8 +8000,14 @@ var textsJa = i18n.NewTexts(""+
 		21,
 		48,
 		33,
-		54,
+		82,
 		48,
+		45,
+		12,
+		15,
+		9,
+		12,
+		95,
 		24,
 		33,
 		30,
@@ -7932,6 +8109,20 @@ var textsJa = i18n.NewTexts(""+
 		18,
 		15,
 		27,
+		33,
+		18,
+		27,
+		69,
+		27,
+		36,
+		60,
+		78,
+		138,
+		30,
+		21,
+		12,
+		27,
+		6,
 		18,
 		24,
 		66,
@@ -8660,6 +8851,10 @@ var textsJa = i18n.NewTexts(""+
 		48,
 		15,
 		30,
+		9,
+		111,
+		171,
+		93,
 		27,
 		18,
 		12,
@@ -8676,6 +8871,11 @@ var textsJa = i18n.NewTexts(""+
 		131,
 		51,
 		151,
+		33,
+		196,
+		27,
+		21,
+		27,
 		12,
 		18,
 		15,
@@ -9232,8 +9432,14 @@ var textsZhHans = i18n.NewTexts(""+
 	"插件设置"+
 	"自定义可执行文件路径（可选）"+
 	"全局对话搜索"+
-	"搜索全部工作区与对话历史…"+
+	"搜索对话，或用 provider:、file:、in:title、after:3d 筛选…"+
 	"输入关键词以搜索历史对话。"+
+	"没有匹配的对话。"+
+	"标题"+
+	"消息"+
+	"工具"+
+	"文件"+
+	"commit: 需要提交尾注（commit trailers），目前不会筛选任何内容"+
 	"在文件中搜索"+
 	"搜索文件内容…"+
 	"区分大小写"+
@@ -9335,6 +9541,20 @@ var textsZhHans = i18n.NewTexts(""+
 	"输出 Token"+
 	"预估费用"+
 	"立即压缩上下文"+
+	"正在压缩上下文…"+
+	"已压缩"+
+	"已自动压缩"+
+	"上下文窗口已满，已压缩"+
+	"压缩失败"+
+	"已取消压缩"+
+	"已用对话记录开始新会话"+
+	"此提供方不支持原生压缩"+
+	"改为开始一个新会话，并用这段对话的记录作为开头？当前对话保持不变。"+
+	"用交接开始新会话"+
+	"自动压缩已关闭"+
+	"自动压缩"+
+	"默认（关闭）"+
+	"关闭"+
 	"系统诊断信息"+
 	"复制诊断 JSON"+
 	"已复制诊断报告到剪贴板"+
@@ -10063,6 +10283,10 @@ var textsZhHans = i18n.NewTexts(""+
 	"插件已安装"+
 	"最近输出"+
 	"暂无输出"+
+	"钩子"+
+	"可在智能体收到前改写或取消每条提示。"+
+	"可在自动审查或你看到之前批准或拒绝工具请求。完全访问模式下的智能体不会请求权限。"+
+	"可让空闲的智能体继续工作，最多连续 3 轮。"+
 	"检查更新"+
 	"更新"+
 	"已是最新"+
@@ -10079,6 +10303,11 @@ var textsZhHans = i18n.NewTexts(""+
 	"允许智能体通过 browser_* MCP 工具打开、读取和操作浏览器标签页"+
 	"用量上限重置后自动继续"+
 	"Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续"+
+	"自动压缩上下文"+
+	"回合结束后若代理的上下文窗口用量达到阈值，先用提供方原生的 /compact 压缩，再继续工作"+
+	"自动压缩阈值"+
+	"自动压缩说明"+
+	"摘要必须保留的内容"+
 	"静音"+
 	"取消静音"+
 	"已静音"+
@@ -10632,8 +10861,14 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		42,
 		18,
+		71,
 		39,
-		39,
+		24,
+		6,
+		6,
+		6,
+		6,
+		80,
 		18,
 		21,
 		15,
@@ -10735,6 +10970,20 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		12,
 		21,
+		24,
+		9,
+		15,
+		33,
+		12,
+		15,
+		33,
+		33,
+		99,
+		24,
+		21,
+		12,
+		18,
+		6,
 		18,
 		17,
 		33,
@@ -11463,6 +11712,10 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		12,
 		12,
+		6,
+		54,
+		120,
+		60,
 		12,
 		6,
 		12,
@@ -11479,6 +11732,11 @@ var textsZhHans = i18n.NewTexts(""+
 		84,
 		33,
 		94,
+		21,
+		121,
+		18,
+		18,
+		27,
 		6,
 		12,
 		9,
@@ -11893,6 +12151,18 @@ func Supply(lang string, t Translation) {
 	if t.AutoReviewBlocked != nil {
 		s.AutoReviewBlocked = t.AutoReviewBlocked
 	}
+	if t.PluginPermissionAllowed != nil {
+		s.PluginPermissionAllowed = t.PluginPermissionAllowed
+	}
+	if t.PluginPermissionBlocked != nil {
+		s.PluginPermissionBlocked = t.PluginPermissionBlocked
+	}
+	if t.PromptCanceledByPlugin != nil {
+		s.PromptCanceledByPlugin = t.PromptCanceledByPlugin
+	}
+	if t.PromptCanceledByPluginNoReason != nil {
+		s.PromptCanceledByPluginNoReason = t.PromptCanceledByPluginNoReason
+	}
 	if t.DiffNotesClearDescription != nil {
 		s.DiffNotesClearDescription = t.DiffNotesClearDescription
 	}
@@ -11904,6 +12174,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ResourcesEndTitle != nil {
 		s.ResourcesEndTitle = t.ResourcesEndTitle
+	}
+	if t.SearchChatsWarnUnknownField != nil {
+		s.SearchChatsWarnUnknownField = t.SearchChatsWarnUnknownField
+	}
+	if t.SearchChatsWarnInvalid != nil {
+		s.SearchChatsWarnInvalid = t.SearchChatsWarnInvalid
 	}
 	if t.ContentSearchSummary != nil {
 		s.ContentSearchSummary = t.ContentSearchSummary
@@ -11922,6 +12198,24 @@ func Supply(lang string, t Translation) {
 	}
 	if t.WorkspaceCreatedByNamedAgent != nil {
 		s.WorkspaceCreatedByNamedAgent = t.WorkspaceCreatedByNamedAgent
+	}
+	if t.CompactionTokens != nil {
+		s.CompactionTokens = t.CompactionTokens
+	}
+	if t.CompactionTokensLeft != nil {
+		s.CompactionTokensLeft = t.CompactionTokensLeft
+	}
+	if t.ContextAutoCompactAt != nil {
+		s.ContextAutoCompactAt = t.ContextAutoCompactAt
+	}
+	if t.ContextCompactions != nil {
+		s.ContextCompactions = t.ContextCompactions
+	}
+	if t.AutoCompactDefaultAt != nil {
+		s.AutoCompactDefaultAt = t.AutoCompactDefaultAt
+	}
+	if t.AutoCompactAt != nil {
+		s.AutoCompactAt = t.AutoCompactAt
 	}
 	if t.CleanupScanning != nil {
 		s.CleanupScanning = t.CleanupScanning
@@ -12159,6 +12453,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.DevicesConnectedFor != nil {
 		s.DevicesConnectedFor = t.DevicesConnectedFor
+	}
+	if t.PluginsHookPriority != nil {
+		s.PluginsHookPriority = t.PluginsHookPriority
 	}
 	if t.VoiceModelSize != nil {
 		s.VoiceModelSize = t.VoiceModelSize
@@ -14693,6 +14990,110 @@ func (msgs Messages) AutoReviewUnavailableNotice() string {
 	return msgs.text(textAutoReviewUnavailableNotice)
 }
 
+// PluginPermissionAllowed says "Plugin {plugin} approved {tool}"
+// in the language the app shows under cx.
+func PluginPermissionAllowed(cx *core.Scope, plugin string, tool string) string {
+	return For(cx).PluginPermissionAllowed(plugin, tool)
+}
+
+// PluginPermissionAllowed is the package's PluginPermissionAllowed in the language of msgs.
+func (msgs Messages) PluginPermissionAllowed(plugin string, tool string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PluginPermissionAllowed(plugin, tool))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].PluginPermissionAllowed; f != nil {
+			return f(plugin, tool)
+		}
+		switch lang {
+		case "", "en":
+			return "Plugin " + msgs.arg(plugin) + " approved " + msgs.arg(tool)
+		case "ja":
+			return "プラグイン " + plugin + " が " + tool + " を承認しました"
+		case "zh-Hans":
+			return "插件 " + plugin + " 已批准 " + tool
+		}
+	}
+}
+
+// PluginPermissionBlocked says "Plugin {plugin} blocked {tool}"
+// in the language the app shows under cx.
+func PluginPermissionBlocked(cx *core.Scope, plugin string, tool string) string {
+	return For(cx).PluginPermissionBlocked(plugin, tool)
+}
+
+// PluginPermissionBlocked is the package's PluginPermissionBlocked in the language of msgs.
+func (msgs Messages) PluginPermissionBlocked(plugin string, tool string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PluginPermissionBlocked(plugin, tool))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].PluginPermissionBlocked; f != nil {
+			return f(plugin, tool)
+		}
+		switch lang {
+		case "", "en":
+			return "Plugin " + msgs.arg(plugin) + " blocked " + msgs.arg(tool)
+		case "ja":
+			return "プラグイン " + plugin + " が " + tool + " をブロックしました"
+		case "zh-Hans":
+			return "插件 " + plugin + " 已拦截 " + tool
+		}
+	}
+}
+
+// PromptCanceledByPlugin says "Cancelled by {plugin}: {reason}"
+// in the language the app shows under cx.
+func PromptCanceledByPlugin(cx *core.Scope, plugin string, reason string) string {
+	return For(cx).PromptCanceledByPlugin(plugin, reason)
+}
+
+// PromptCanceledByPlugin is the package's PromptCanceledByPlugin in the language of msgs.
+func (msgs Messages) PromptCanceledByPlugin(plugin string, reason string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PromptCanceledByPlugin(plugin, reason))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].PromptCanceledByPlugin; f != nil {
+			return f(plugin, reason)
+		}
+		switch lang {
+		case "", "en":
+			return "Cancelled by " + msgs.arg(plugin) + ": " + msgs.arg(reason)
+		case "ja":
+			return plugin + " によりキャンセルされました：" + reason
+		case "zh-Hans":
+			return "已被 " + plugin + " 取消：" + reason
+		}
+	}
+}
+
+// PromptCanceledByPluginNoReason says "Cancelled by {plugin}"
+// in the language the app shows under cx.
+func PromptCanceledByPluginNoReason(cx *core.Scope, plugin string) string {
+	return For(cx).PromptCanceledByPluginNoReason(plugin)
+}
+
+// PromptCanceledByPluginNoReason is the package's PromptCanceledByPluginNoReason in the language of msgs.
+func (msgs Messages) PromptCanceledByPluginNoReason(plugin string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PromptCanceledByPluginNoReason(plugin))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].PromptCanceledByPluginNoReason; f != nil {
+			return f(plugin)
+		}
+		switch lang {
+		case "", "en":
+			return "Cancelled by " + msgs.arg(plugin)
+		case "ja":
+			return plugin + " によりキャンセルされました"
+		case "zh-Hans":
+			return "已被 " + plugin + " 取消"
+		}
+	}
+}
+
 // ModeDescriptionDefault says "Ask before risky tools"
 // in the language the app shows under cx.
 func ModeDescriptionDefault(cx *core.Scope) string { return For(cx).ModeDescriptionDefault() }
@@ -16375,7 +16776,7 @@ func SearchChatsTitle(cx *core.Scope) string { return For(cx).SearchChatsTitle()
 // SearchChatsTitle is the package's SearchChatsTitle in the language of msgs.
 func (msgs Messages) SearchChatsTitle() string { return msgs.text(textSearchChatsTitle) }
 
-// SearchChatsPlaceholder says "Search across all workspaces and timelines…"
+// SearchChatsPlaceholder says "Search chats, or narrow with provider:, file:, in:title, after:3d…"
 // in the language the app shows under cx.
 func SearchChatsPlaceholder(cx *core.Scope) string { return For(cx).SearchChatsPlaceholder() }
 
@@ -16388,6 +16789,100 @@ func SearchChatsEmpty(cx *core.Scope) string { return For(cx).SearchChatsEmpty()
 
 // SearchChatsEmpty is the package's SearchChatsEmpty in the language of msgs.
 func (msgs Messages) SearchChatsEmpty() string { return msgs.text(textSearchChatsEmpty) }
+
+// SearchChatsNoMatches says "No matching chats."
+// in the language the app shows under cx.
+func SearchChatsNoMatches(cx *core.Scope) string { return For(cx).SearchChatsNoMatches() }
+
+// SearchChatsNoMatches is the package's SearchChatsNoMatches in the language of msgs.
+func (msgs Messages) SearchChatsNoMatches() string { return msgs.text(textSearchChatsNoMatches) }
+
+// SearchChatsKindTitle says "Title"
+// in the language the app shows under cx.
+func SearchChatsKindTitle(cx *core.Scope) string { return For(cx).SearchChatsKindTitle() }
+
+// SearchChatsKindTitle is the package's SearchChatsKindTitle in the language of msgs.
+func (msgs Messages) SearchChatsKindTitle() string { return msgs.text(textSearchChatsKindTitle) }
+
+// SearchChatsKindMessage says "Message"
+// in the language the app shows under cx.
+func SearchChatsKindMessage(cx *core.Scope) string { return For(cx).SearchChatsKindMessage() }
+
+// SearchChatsKindMessage is the package's SearchChatsKindMessage in the language of msgs.
+func (msgs Messages) SearchChatsKindMessage() string { return msgs.text(textSearchChatsKindMessage) }
+
+// SearchChatsKindTool says "Tool"
+// in the language the app shows under cx.
+func SearchChatsKindTool(cx *core.Scope) string { return For(cx).SearchChatsKindTool() }
+
+// SearchChatsKindTool is the package's SearchChatsKindTool in the language of msgs.
+func (msgs Messages) SearchChatsKindTool() string { return msgs.text(textSearchChatsKindTool) }
+
+// SearchChatsKindFile says "File"
+// in the language the app shows under cx.
+func SearchChatsKindFile(cx *core.Scope) string { return For(cx).SearchChatsKindFile() }
+
+// SearchChatsKindFile is the package's SearchChatsKindFile in the language of msgs.
+func (msgs Messages) SearchChatsKindFile() string { return msgs.text(textSearchChatsKindFile) }
+
+// SearchChatsWarnUnknownField says "Unknown field in {token}, searched as text"
+// in the language the app shows under cx.
+func SearchChatsWarnUnknownField(cx *core.Scope, token string) string {
+	return For(cx).SearchChatsWarnUnknownField(token)
+}
+
+// SearchChatsWarnUnknownField is the package's SearchChatsWarnUnknownField in the language of msgs.
+func (msgs Messages) SearchChatsWarnUnknownField(token string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SearchChatsWarnUnknownField(token))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SearchChatsWarnUnknownField; f != nil {
+			return f(token)
+		}
+		switch lang {
+		case "", "en":
+			return "Unknown field in " + msgs.arg(token) + ", searched as text"
+		case "ja":
+			return token + " のフィールドは不明なため、テキストとして検索します"
+		case "zh-Hans":
+			return token + " 中的字段未知，已按文本搜索"
+		}
+	}
+}
+
+// SearchChatsWarnInvalid says "{token} is not a valid filter and is ignored"
+// in the language the app shows under cx.
+func SearchChatsWarnInvalid(cx *core.Scope, token string) string {
+	return For(cx).SearchChatsWarnInvalid(token)
+}
+
+// SearchChatsWarnInvalid is the package's SearchChatsWarnInvalid in the language of msgs.
+func (msgs Messages) SearchChatsWarnInvalid(token string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SearchChatsWarnInvalid(token))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SearchChatsWarnInvalid; f != nil {
+			return f(token)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(token) + " is not a valid filter and is ignored"
+		case "ja":
+			return token + " は有効な絞り込み条件ではないため無視します"
+		case "zh-Hans":
+			return token + " 不是有效的筛选条件，已忽略"
+		}
+	}
+}
+
+// SearchChatsWarnCommit says "commit: needs commit trailers, so it filters nothing yet"
+// in the language the app shows under cx.
+func SearchChatsWarnCommit(cx *core.Scope) string { return For(cx).SearchChatsWarnCommit() }
+
+// SearchChatsWarnCommit is the package's SearchChatsWarnCommit in the language of msgs.
+func (msgs Messages) SearchChatsWarnCommit() string { return msgs.text(textSearchChatsWarnCommit) }
 
 // ContentSearchTitle says "Search in Files"
 // in the language the app shows under cx.
@@ -17311,6 +17806,282 @@ func ContextCompactNow(cx *core.Scope) string { return For(cx).ContextCompactNow
 
 // ContextCompactNow is the package's ContextCompactNow in the language of msgs.
 func (msgs Messages) ContextCompactNow() string { return msgs.text(textContextCompactNow) }
+
+// CompactionRunning says "Compacting context…"
+// in the language the app shows under cx.
+func CompactionRunning(cx *core.Scope) string { return For(cx).CompactionRunning() }
+
+// CompactionRunning is the package's CompactionRunning in the language of msgs.
+func (msgs Messages) CompactionRunning() string { return msgs.text(textCompactionRunning) }
+
+// CompactionDone says "Compacted"
+// in the language the app shows under cx.
+func CompactionDone(cx *core.Scope) string { return For(cx).CompactionDone() }
+
+// CompactionDone is the package's CompactionDone in the language of msgs.
+func (msgs Messages) CompactionDone() string { return msgs.text(textCompactionDone) }
+
+// CompactionAuto says "Auto-compacted"
+// in the language the app shows under cx.
+func CompactionAuto(cx *core.Scope) string { return For(cx).CompactionAuto() }
+
+// CompactionAuto is the package's CompactionAuto in the language of msgs.
+func (msgs Messages) CompactionAuto() string { return msgs.text(textCompactionAuto) }
+
+// CompactionOverflow says "Context window full, compacted"
+// in the language the app shows under cx.
+func CompactionOverflow(cx *core.Scope) string { return For(cx).CompactionOverflow() }
+
+// CompactionOverflow is the package's CompactionOverflow in the language of msgs.
+func (msgs Messages) CompactionOverflow() string { return msgs.text(textCompactionOverflow) }
+
+// CompactionTokens says "{before} → {after} tokens"
+// in the language the app shows under cx.
+func CompactionTokens(cx *core.Scope, before string, after string) string {
+	return For(cx).CompactionTokens(before, after)
+}
+
+// CompactionTokens is the package's CompactionTokens in the language of msgs.
+func (msgs Messages) CompactionTokens(before string, after string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CompactionTokens(before, after))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].CompactionTokens; f != nil {
+			return f(before, after)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(before) + " → " + msgs.arg(after) + " tokens"
+		case "ja":
+			return before + " → " + after + " トークン"
+		case "zh-Hans":
+			return before + " → " + after + " tokens"
+		}
+	}
+}
+
+// CompactionTokensLeft says "{after} tokens left"
+// in the language the app shows under cx.
+func CompactionTokensLeft(cx *core.Scope, after string) string {
+	return For(cx).CompactionTokensLeft(after)
+}
+
+// CompactionTokensLeft is the package's CompactionTokensLeft in the language of msgs.
+func (msgs Messages) CompactionTokensLeft(after string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CompactionTokensLeft(after))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].CompactionTokensLeft; f != nil {
+			return f(after)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(after) + " tokens left"
+		case "ja":
+			return "残り " + after + " トークン"
+		case "zh-Hans":
+			return "剩余 " + after + " tokens"
+		}
+	}
+}
+
+// CompactionFailed says "Compaction failed"
+// in the language the app shows under cx.
+func CompactionFailed(cx *core.Scope) string { return For(cx).CompactionFailed() }
+
+// CompactionFailed is the package's CompactionFailed in the language of msgs.
+func (msgs Messages) CompactionFailed() string { return msgs.text(textCompactionFailed) }
+
+// CompactionCanceled says "Compaction canceled"
+// in the language the app shows under cx.
+func CompactionCanceled(cx *core.Scope) string { return For(cx).CompactionCanceled() }
+
+// CompactionCanceled is the package's CompactionCanceled in the language of msgs.
+func (msgs Messages) CompactionCanceled() string { return msgs.text(textCompactionCanceled) }
+
+// CompactionHandoff says "Started a fresh session with the chat history"
+// in the language the app shows under cx.
+func CompactionHandoff(cx *core.Scope) string { return For(cx).CompactionHandoff() }
+
+// CompactionHandoff is the package's CompactionHandoff in the language of msgs.
+func (msgs Messages) CompactionHandoff() string { return msgs.text(textCompactionHandoff) }
+
+// CompactUnsupportedTitle says "This provider cannot compact natively"
+// in the language the app shows under cx.
+func CompactUnsupportedTitle(cx *core.Scope) string { return For(cx).CompactUnsupportedTitle() }
+
+// CompactUnsupportedTitle is the package's CompactUnsupportedTitle in the language of msgs.
+func (msgs Messages) CompactUnsupportedTitle() string { return msgs.text(textCompactUnsupportedTitle) }
+
+// CompactUnsupportedMessage says "Start a fresh session seeded with this conversation's chat history instead? The conversation stays as it is."
+// in the language the app shows under cx.
+func CompactUnsupportedMessage(cx *core.Scope) string { return For(cx).CompactUnsupportedMessage() }
+
+// CompactUnsupportedMessage is the package's CompactUnsupportedMessage in the language of msgs.
+func (msgs Messages) CompactUnsupportedMessage() string {
+	return msgs.text(textCompactUnsupportedMessage)
+}
+
+// CompactStartFresh says "Start fresh with a handoff"
+// in the language the app shows under cx.
+func CompactStartFresh(cx *core.Scope) string { return For(cx).CompactStartFresh() }
+
+// CompactStartFresh is the package's CompactStartFresh in the language of msgs.
+func (msgs Messages) CompactStartFresh() string { return msgs.text(textCompactStartFresh) }
+
+// ContextAutoCompactAt says "Auto-compact at {percent}%"
+// in the language the app shows under cx.
+func ContextAutoCompactAt(cx *core.Scope, percent string) string {
+	return For(cx).ContextAutoCompactAt(percent)
+}
+
+// ContextAutoCompactAt is the package's ContextAutoCompactAt in the language of msgs.
+func (msgs Messages) ContextAutoCompactAt(percent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ContextAutoCompactAt(percent))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ContextAutoCompactAt; f != nil {
+			return f(percent)
+		}
+		switch lang {
+		case "", "en":
+			return "Auto-compact at " + msgs.arg(percent) + "%"
+		case "ja":
+			return percent + "% で自動圧縮"
+		case "zh-Hans":
+			return "达到 " + percent + "% 时自动压缩"
+		}
+	}
+}
+
+// ContextAutoCompactOff says "Auto-compact off"
+// in the language the app shows under cx.
+func ContextAutoCompactOff(cx *core.Scope) string { return For(cx).ContextAutoCompactOff() }
+
+// ContextAutoCompactOff is the package's ContextAutoCompactOff in the language of msgs.
+func (msgs Messages) ContextAutoCompactOff() string { return msgs.text(textContextAutoCompactOff) }
+
+// ContextCompactions says "{count, plural, one {Compacted # time} other {Compacted # times}}"
+// in the language the app shows under cx.
+func ContextCompactions(cx *core.Scope, count int) string { return For(cx).ContextCompactions(count) }
+
+// ContextCompactions is the package's ContextCompactions in the language of msgs.
+func (msgs Messages) ContextCompactions(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ContextCompactions(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ContextCompactions; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Compacted ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" time")
+			default:
+				b.WriteString("Compacted ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" times")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 回圧縮済み")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("已压缩 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 次")
+			}
+			return b.String()
+		}
+	}
+}
+
+// AutoCompactMenu says "Auto-compact"
+// in the language the app shows under cx.
+func AutoCompactMenu(cx *core.Scope) string { return For(cx).AutoCompactMenu() }
+
+// AutoCompactMenu is the package's AutoCompactMenu in the language of msgs.
+func (msgs Messages) AutoCompactMenu() string { return msgs.text(textAutoCompactMenu) }
+
+// AutoCompactDefaultAt says "Default ({percent}%)"
+// in the language the app shows under cx.
+func AutoCompactDefaultAt(cx *core.Scope, percent string) string {
+	return For(cx).AutoCompactDefaultAt(percent)
+}
+
+// AutoCompactDefaultAt is the package's AutoCompactDefaultAt in the language of msgs.
+func (msgs Messages) AutoCompactDefaultAt(percent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AutoCompactDefaultAt(percent))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AutoCompactDefaultAt; f != nil {
+			return f(percent)
+		}
+		switch lang {
+		case "", "en":
+			return "Default (" + msgs.arg(percent) + "%)"
+		case "ja":
+			return "デフォルト（" + percent + "%）"
+		case "zh-Hans":
+			return "默认（" + percent + "%）"
+		}
+	}
+}
+
+// AutoCompactDefaultOff says "Default (off)"
+// in the language the app shows under cx.
+func AutoCompactDefaultOff(cx *core.Scope) string { return For(cx).AutoCompactDefaultOff() }
+
+// AutoCompactDefaultOff is the package's AutoCompactDefaultOff in the language of msgs.
+func (msgs Messages) AutoCompactDefaultOff() string { return msgs.text(textAutoCompactDefaultOff) }
+
+// AutoCompactOff says "Off"
+// in the language the app shows under cx.
+func AutoCompactOff(cx *core.Scope) string { return For(cx).AutoCompactOff() }
+
+// AutoCompactOff is the package's AutoCompactOff in the language of msgs.
+func (msgs Messages) AutoCompactOff() string { return msgs.text(textAutoCompactOff) }
+
+// AutoCompactAt says "At {percent}%"
+// in the language the app shows under cx.
+func AutoCompactAt(cx *core.Scope, percent string) string { return For(cx).AutoCompactAt(percent) }
+
+// AutoCompactAt is the package's AutoCompactAt in the language of msgs.
+func (msgs Messages) AutoCompactAt(percent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AutoCompactAt(percent))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AutoCompactAt; f != nil {
+			return f(percent)
+		}
+		switch lang {
+		case "", "en":
+			return "At " + msgs.arg(percent) + "%"
+		case "ja":
+			return percent + "% で圧縮"
+		case "zh-Hans":
+			return "达到 " + percent + "% 时"
+		}
+	}
+}
 
 // DiagnosticsTitle says "System Diagnostics"
 // in the language the app shows under cx.
@@ -25061,6 +25832,62 @@ func PluginsLogsEmpty(cx *core.Scope) string { return For(cx).PluginsLogsEmpty()
 // PluginsLogsEmpty is the package's PluginsLogsEmpty in the language of msgs.
 func (msgs Messages) PluginsLogsEmpty() string { return msgs.text(textPluginsLogsEmpty) }
 
+// PluginsHooks says "Hooks"
+// in the language the app shows under cx.
+func PluginsHooks(cx *core.Scope) string { return For(cx).PluginsHooks() }
+
+// PluginsHooks is the package's PluginsHooks in the language of msgs.
+func (msgs Messages) PluginsHooks() string { return msgs.text(textPluginsHooks) }
+
+// PluginsHookPriority says "Priority {priority}"
+// in the language the app shows under cx.
+func PluginsHookPriority(cx *core.Scope, priority string) string {
+	return For(cx).PluginsHookPriority(priority)
+}
+
+// PluginsHookPriority is the package's PluginsHookPriority in the language of msgs.
+func (msgs Messages) PluginsHookPriority(priority string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PluginsHookPriority(priority))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].PluginsHookPriority; f != nil {
+			return f(priority)
+		}
+		switch lang {
+		case "", "en":
+			return "Priority " + msgs.arg(priority)
+		case "ja":
+			return "優先度 " + priority
+		case "zh-Hans":
+			return "优先级 " + priority
+		}
+	}
+}
+
+// PluginsHookTurnBefore says "Can rewrite or cancel each prompt before the agent receives it."
+// in the language the app shows under cx.
+func PluginsHookTurnBefore(cx *core.Scope) string { return For(cx).PluginsHookTurnBefore() }
+
+// PluginsHookTurnBefore is the package's PluginsHookTurnBefore in the language of msgs.
+func (msgs Messages) PluginsHookTurnBefore() string { return msgs.text(textPluginsHookTurnBefore) }
+
+// PluginsHookPermissionBefore says "Can approve or deny tool requests before auto review or you see them. Agents in Full access never ask."
+// in the language the app shows under cx.
+func PluginsHookPermissionBefore(cx *core.Scope) string { return For(cx).PluginsHookPermissionBefore() }
+
+// PluginsHookPermissionBefore is the package's PluginsHookPermissionBefore in the language of msgs.
+func (msgs Messages) PluginsHookPermissionBefore() string {
+	return msgs.text(textPluginsHookPermissionBefore)
+}
+
+// PluginsHookTurnAfter says "Can ask an idle agent to continue, at most 3 turns in a row."
+// in the language the app shows under cx.
+func PluginsHookTurnAfter(cx *core.Scope) string { return For(cx).PluginsHookTurnAfter() }
+
+// PluginsHookTurnAfter is the package's PluginsHookTurnAfter in the language of msgs.
+func (msgs Messages) PluginsHookTurnAfter() string { return msgs.text(textPluginsHookTurnAfter) }
+
 // PluginsCheckUpdates says "Check for updates"
 // in the language the app shows under cx.
 func PluginsCheckUpdates(cx *core.Scope) string { return For(cx).PluginsCheckUpdates() }
@@ -25185,6 +26012,55 @@ func SettingsUsageLimitAutoResumeDetail(cx *core.Scope) string {
 // SettingsUsageLimitAutoResumeDetail is the package's SettingsUsageLimitAutoResumeDetail in the language of msgs.
 func (msgs Messages) SettingsUsageLimitAutoResumeDetail() string {
 	return msgs.text(textSettingsUsageLimitAutoResumeDetail)
+}
+
+// SettingsAutoCompact says "Auto-compact context"
+// in the language the app shows under cx.
+func SettingsAutoCompact(cx *core.Scope) string { return For(cx).SettingsAutoCompact() }
+
+// SettingsAutoCompact is the package's SettingsAutoCompact in the language of msgs.
+func (msgs Messages) SettingsAutoCompact() string { return msgs.text(textSettingsAutoCompact) }
+
+// SettingsAutoCompactDetail says "Once a finished turn fills an agent's context window to the threshold, compact it with the provider's native /compact before the agent continues"
+// in the language the app shows under cx.
+func SettingsAutoCompactDetail(cx *core.Scope) string { return For(cx).SettingsAutoCompactDetail() }
+
+// SettingsAutoCompactDetail is the package's SettingsAutoCompactDetail in the language of msgs.
+func (msgs Messages) SettingsAutoCompactDetail() string {
+	return msgs.text(textSettingsAutoCompactDetail)
+}
+
+// SettingsAutoCompactThreshold says "Auto-compact threshold"
+// in the language the app shows under cx.
+func SettingsAutoCompactThreshold(cx *core.Scope) string {
+	return For(cx).SettingsAutoCompactThreshold()
+}
+
+// SettingsAutoCompactThreshold is the package's SettingsAutoCompactThreshold in the language of msgs.
+func (msgs Messages) SettingsAutoCompactThreshold() string {
+	return msgs.text(textSettingsAutoCompactThreshold)
+}
+
+// SettingsAutoCompactInstructions says "Auto-compact instructions"
+// in the language the app shows under cx.
+func SettingsAutoCompactInstructions(cx *core.Scope) string {
+	return For(cx).SettingsAutoCompactInstructions()
+}
+
+// SettingsAutoCompactInstructions is the package's SettingsAutoCompactInstructions in the language of msgs.
+func (msgs Messages) SettingsAutoCompactInstructions() string {
+	return msgs.text(textSettingsAutoCompactInstructions)
+}
+
+// SettingsAutoCompactInstructionsPlaceholder says "What the summary must keep"
+// in the language the app shows under cx.
+func SettingsAutoCompactInstructionsPlaceholder(cx *core.Scope) string {
+	return For(cx).SettingsAutoCompactInstructionsPlaceholder()
+}
+
+// SettingsAutoCompactInstructionsPlaceholder is the package's SettingsAutoCompactInstructionsPlaceholder in the language of msgs.
+func (msgs Messages) SettingsAutoCompactInstructionsPlaceholder() string {
+	return msgs.text(textSettingsAutoCompactInstructionsPlaceholder)
 }
 
 // VoiceMute says "Mute"

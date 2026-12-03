@@ -350,6 +350,14 @@ autoReviewBlocked:
   message: "自动审查已拦截 {tool}"
 autoReviewUnavailableNotice:
   message: "自动审查不可用，需要审查的操作将请你确认。可在设置中选择审查模型，或切换到完全访问以免被打断（风险更高）。"
+pluginPermissionAllowed:
+  message: "插件 {plugin} 已批准 {tool}"
+pluginPermissionBlocked:
+  message: "插件 {plugin} 已拦截 {tool}"
+promptCanceledByPlugin:
+  message: "已被 {plugin} 取消：{reason}"
+promptCanceledByPluginNoReason:
+  message: "已被 {plugin} 取消"
 modeDescriptionDefault:
   message: "运行有风险的工具前询问"
 modeDescriptionPlan:
@@ -799,9 +807,25 @@ pluginsBinaryPath:
 searchChatsTitle:
   message: 全局对话搜索
 searchChatsPlaceholder:
-  message: 搜索全部工作区与对话历史…
+  message: 搜索对话，或用 provider:、file:、in:title、after:3d 筛选…
 searchChatsEmpty:
   message: 输入关键词以搜索历史对话。
+searchChatsNoMatches:
+  message: 没有匹配的对话。
+searchChatsKindTitle:
+  message: 标题
+searchChatsKindMessage:
+  message: 消息
+searchChatsKindTool:
+  message: 工具
+searchChatsKindFile:
+  message: 文件
+searchChatsWarnUnknownField:
+  message: "{token} 中的字段未知，已按文本搜索"
+searchChatsWarnInvalid:
+  message: "{token} 不是有效的筛选条件，已忽略"
+searchChatsWarnCommit:
+  message: "commit: 需要提交尾注（commit trailers），目前不会筛选任何内容"
 contentSearchTitle:
   message: 在文件中搜索
 contentSearchPlaceholder:
@@ -1016,6 +1040,46 @@ contextEstCost:
   message: 预估费用
 contextCompactNow:
   message: 立即压缩上下文
+compactionRunning:
+  message: 正在压缩上下文…
+compactionDone:
+  message: 已压缩
+compactionAuto:
+  message: 已自动压缩
+compactionOverflow:
+  message: 上下文窗口已满，已压缩
+compactionTokens:
+  message: "{before} → {after} tokens"
+compactionTokensLeft:
+  message: "剩余 {after} tokens"
+compactionFailed:
+  message: 压缩失败
+compactionCanceled:
+  message: 已取消压缩
+compactionHandoff:
+  message: 已用对话记录开始新会话
+compactUnsupportedTitle:
+  message: 此提供方不支持原生压缩
+compactUnsupportedMessage:
+  message: 改为开始一个新会话，并用这段对话的记录作为开头？当前对话保持不变。
+compactStartFresh:
+  message: 用交接开始新会话
+contextAutoCompactAt:
+  message: "达到 {percent}% 时自动压缩"
+contextAutoCompactOff:
+  message: 自动压缩已关闭
+contextCompactions:
+  message: "{count, plural, other {已压缩 # 次}}"
+autoCompactMenu:
+  message: 自动压缩
+autoCompactDefaultAt:
+  message: "默认（{percent}%）"
+autoCompactDefaultOff:
+  message: 默认（关闭）
+autoCompactOff:
+  message: 关闭
+autoCompactAt:
+  message: "达到 {percent}% 时"
 diagnosticsTitle:
   message: 系统诊断信息
 diagnosticsCopy:
@@ -2630,6 +2694,16 @@ pluginsLogs:
   message: "最近输出"
 pluginsLogsEmpty:
   message: "暂无输出"
+pluginsHooks:
+  message: "钩子"
+pluginsHookPriority:
+  message: "优先级 {priority}"
+pluginsHookTurnBefore:
+  message: "可在智能体收到前改写或取消每条提示。"
+pluginsHookPermissionBefore:
+  message: "可在自动审查或你看到之前批准或拒绝工具请求。完全访问模式下的智能体不会请求权限。"
+pluginsHookTurnAfter:
+  message: "可让空闲的智能体继续工作，最多连续 3 轮。"
 pluginsCheckUpdates:
   message: "检查更新"
 pluginsApplyUpdate:
@@ -2662,6 +2736,16 @@ settingsUsageLimitAutoResume:
   message: 用量上限重置后自动继续
 settingsUsageLimitAutoResumeDetail:
   message: Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续
+settingsAutoCompact:
+  message: 自动压缩上下文
+settingsAutoCompactDetail:
+  message: 回合结束后若代理的上下文窗口用量达到阈值，先用提供方原生的 /compact 压缩，再继续工作
+settingsAutoCompactThreshold:
+  message: 自动压缩阈值
+settingsAutoCompactInstructions:
+  message: 自动压缩说明
+settingsAutoCompactInstructionsPlaceholder:
+  message: 摘要必须保留的内容
 voiceMute:
   message: 静音
 voiceUnmute:

@@ -435,6 +435,7 @@ var notificationToolNames = map[string]string{
 var sourcedKindToolNames = map[string]string{
 	protocol.AgentMessageKindQuestion: "agent_question",
 	protocol.AgentMessageKindReply:    "agent_reply",
+	protocol.AgentMessageKindPlugin:   "plugin_continue",
 }
 
 // sourcedMessageItem turns a prompt row into the completed tool-call row clients show for a message from another agent or the daemon.
