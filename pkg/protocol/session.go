@@ -376,6 +376,9 @@ type CheckoutDiffRequest struct {
 	// FromRef and ToRef select the checkpoints of a DiffModeTurn diff; ToRef empty compares with the working tree.
 	FromRef string `json:"fromRef,omitempty"`
 	ToRef   string `json:"toRef,omitempty"`
+	// Paths narrows the diff to these files, and LoadGenerated loads the contents of large generated files a full diff leaves Deferred (the diff pane's "Load diff").
+	Paths         []string `json:"paths,omitempty"`
+	LoadGenerated bool     `json:"loadGenerated,omitempty"`
 }
 
 type CheckoutDiffResponse struct {
