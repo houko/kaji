@@ -66,3 +66,39 @@ func compactNotDone(ev map[string]any) error {
 	}
 	return errors.New("Claude Code did not compact the conversation")
 }
+
+// claudeContextTokens is what an assistant message's API request held in the context window: its input tokens, cached or not, plus the reply, all of which the next request carries.
+func claudeContextTokens(ev map[string]any) int {
+	msg, _ := ev["message"].(map[string]any)
+	u, _ := msg["usage"].(map[string]any)
+	total := 0
+	for _, k := range []string{"input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"} {
+		if v, ok := finiteNumber(u[k]); ok && v > 0 {
+			total += int(v)
+		}
+	}
+	return total
+}
+
+// claudeContextWindow is the context window a result's modelUsage reports for the model that carried the conversation, the one that read the most input; 0 when Claude Code does not report it.
+func claudeContextWindow(ev map[string]any) int {
+	models, _ := ev["modelUsage"].(map[string]any)
+	window, most := 0, -1.0
+	for _, m := range models {
+		mu, _ := m.(map[string]any)
+		w, ok := finiteNumber(mu["contextWindow"])
+		if !ok || w <= 0 {
+			continue
+		}
+		read := 0.0
+		for _, k := range []string{"inputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"} {
+			if v, ok := finiteNumber(mu[k]); ok {
+				read += v
+			}
+		}
+		if read > most {
+			window, most = int(w), read
+		}
+	}
+	return window
+}

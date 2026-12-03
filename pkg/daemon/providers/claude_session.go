@@ -60,6 +60,8 @@ type claudeTurn struct {
 	// compacting marks a /compact turn (see claude_compact.go); compacted records that Claude Code reported the compact boundary.
 	compacting bool
 	compacted  bool
+	// contextTokens is what the turn's latest main-thread API request held in the context window (see claudeContextTokens).
+	contextTokens int
 }
 
 type claudeTaskInfo struct {
@@ -725,6 +727,11 @@ func (s *claudeSession) handle(ev map[string]any) {
 				turn.limitText = assistantText(ev)
 				return
 			}
+			if typ == "assistant" {
+				if n := claudeContextTokens(ev); n > 0 {
+					turn.contextTokens = n
+				}
+			}
 			s.dispatch(turn, typ, ev)
 		}
 	case "result":
@@ -741,6 +748,11 @@ func (s *claudeSession) handle(ev map[string]any) {
 				if v, ok := usageMap["output_tokens"].(float64); ok {
 					u.OutputTokens = int(v)
 				}
+			}
+			// A /compact turn's own request says nothing about the compacted context, which the compaction row reports instead.
+			if window := claudeContextWindow(ev); window > 0 && turn.contextTokens > 0 && !turn.compacting {
+				u.ContextWindowMaxTokens = window
+				u.ContextWindowUsed = turn.contextTokens
 			}
 			turn.result.Usage = &u
 			turn.sink.OnUsage(u)
