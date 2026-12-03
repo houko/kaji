@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/yldm/kaji/pkg/daemon/agent/autoreview"
 	"github.com/yldm/kaji/pkg/daemon/providers"
+	"github.com/yldm/kaji/pkg/daemon/secrets"
 	"github.com/yldm/kaji/pkg/daemon/store"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -84,6 +85,8 @@ type Manager struct {
 	autoResumeDefault func() bool
 	// autoReviewer is the model reviewer of the auto permission mode (see auto_review.go). It is atomic because it is read while a turn waits on a permission.
 	autoReviewer atomic.Pointer[autoreview.Generator]
+	// secrets supplies workspace secrets for provider env and output redaction (see secrets.go).
+	secrets atomic.Pointer[SecretSource]
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
@@ -595,6 +598,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 		epoch:   snap.Epoch,
 		turnID:  turnID,
 		tools:   make(map[string]*protocol.TimelineRow),
+		red:     m.redactorFor(snap.WorkspaceID),
 	}
 
 	steerCh := make(chan string, 8)
@@ -620,7 +624,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 		ThinkingOption: snap.ThinkingOption,
 		SystemPrompt:   sysPrompt,
 		McpServers:     m.turnMcpServers(snap),
-		Env:            mergeTurnEnv(agentEnv, turnEnv(snap)),
+		Env:            mergeTurnEnv(m.withSecretEnv(snap.WorkspaceID, agentEnv), turnEnv(snap)),
 		Resume:         snap.Persistence,
 		SteerCh:        steerCh,
 		Options:        snap.ProviderOptions,
@@ -937,7 +941,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		la.dispatchAfterCancel = false
 	case turnErr != nil:
 		la.snap.Status = protocol.AgentStatusError
-		la.snap.LastError = turnErr.Error()
+		la.snap.LastError = m.redactorFor(la.snap.WorkspaceID).Redact(turnErr.Error())
 		la.dispatchAfterCancel = false
 		la.snap.UsageLimit = limitInputs.classifyLocked(la, turnID, turnErr, time.Now())
 		if la.snap.UsageLimit.WaitingForReset() {
@@ -972,7 +976,10 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	}
 
 	if turnErr != nil && !errors.Is(turnErr, context.Canceled) {
-		errRow, err := m.store.AppendTimelineRow(saved.ID, saved.Epoch, turnErrorItem(turnID, turnErr))
+		red := m.redactorFor(saved.WorkspaceID)
+		errItem := turnErrorItem(turnID, turnErr)
+		errItem.Text = red.Redact(errItem.Text)
+		errRow, err := m.store.AppendTimelineRow(saved.ID, saved.Epoch, errItem)
 		if err == nil {
 			m.broadcastStream(protocol.AgentStreamEvent{
 				Type:      protocol.StreamTimeline,
@@ -986,7 +993,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 			Type:      protocol.StreamTurnFailed,
 			AgentID:   saved.ID,
 			TurnID:    turnID,
-			Error:     turnErr.Error(),
+			Error:     red.Redact(turnErr.Error()),
 			Timestamp: time.Now().UTC(),
 		})
 	} else if errors.Is(turnErr, context.Canceled) {
@@ -1307,6 +1314,10 @@ type managerSink struct {
 	reasoningRow *protocol.TimelineRow
 	assistantRow *protocol.TimelineRow
 	tools        map[string]*protocol.TimelineRow
+	// red masks the workspace's secrets before anything is stored or broadcast; the streams hold back streamed text that could be the start of a value (see secrets.go).
+	red             *secrets.Redactor
+	reasoningStream *secrets.Stream
+	assistantStream *secrets.Stream
 }
 
 func (s *managerSink) updateLastSeq(seq int64) {
@@ -1320,6 +1331,14 @@ func (s *managerSink) updateLastSeq(seq int64) {
 func (s *managerSink) OnReasoningDelta(text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.appendReasoningLocked(s.reasoning().Write(text))
+}
+
+// appendReasoningLocked adds redacted reasoning text to the turn's reasoning row.
+func (s *managerSink) appendReasoningLocked(text string) {
+	if text == "" {
+		return
+	}
 	if s.reasoningRow == nil {
 		row, err := s.mgr.store.AppendTimelineRow(s.agentID, s.epoch, protocol.TimelineItem{
 			Type:      protocol.TimelineReasoning,
@@ -1352,6 +1371,14 @@ func (s *managerSink) OnAssistantDelta(text string) {
 	s.markOutput()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.appendAssistantLocked(s.assistant().Write(text))
+}
+
+// appendAssistantLocked adds redacted reply text to the current assistant row, opening one when there is none.
+func (s *managerSink) appendAssistantLocked(text string) {
+	if text == "" {
+		return
+	}
 	if s.assistantRow == nil {
 		row, err := s.mgr.store.AppendTimelineRow(s.agentID, s.epoch, protocol.TimelineItem{
 			Type:      protocol.TimelineAssistantMessage,
@@ -1385,6 +1412,8 @@ func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.Tool
 	s.markToolUse()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.flushStreamsLocked()
+	detail = s.red.RedactDetail(detail)
 	// Reset assistant row so prose after a tool call begins a fresh message block.
 	if s.assistantRow != nil {
 		s.assistantRow.Item.Streaming = false
@@ -1423,6 +1452,7 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 		return
 	}
 	row.Item.ToolStatus = status
+	detail = s.red.RedactDetail(detail)
 	if detail != nil {
 		if row.Item.Detail != nil && detail.Type == protocol.ToolDetailPlainText {
 			row.Item.Detail.Output = detail.Output
@@ -1447,7 +1477,7 @@ func (s *managerSink) OnTodos(todos []protocol.TodoItem) {
 	row, err := s.mgr.store.AppendTimelineRow(s.agentID, s.epoch, protocol.TimelineItem{
 		Type:   protocol.TimelineTodo,
 		TurnID: s.turnID,
-		Todos:  todos,
+		Todos:  s.redactTodos(todos),
 	})
 	if err != nil {
 		return
@@ -1469,7 +1499,7 @@ func (s *managerSink) OnNotice(severity, text string) {
 		Type:     protocol.TimelineNotification,
 		TurnID:   s.turnID,
 		Severity: severity,
-		Text:     text,
+		Text:     s.red.Redact(text),
 	})
 	if err != nil {
 		return
@@ -1493,6 +1523,7 @@ func (s *managerSink) OnUsage(usage protocol.AgentUsage) {
 func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.AgentUsage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.flushStreamsLocked()
 	if s.reasoningRow != nil && s.reasoningRow.Item.Streaming {
 		s.reasoningRow.Item.Streaming = false
 		_ = s.mgr.store.UpdateTimelineRow(*s.reasoningRow)

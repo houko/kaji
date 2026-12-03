@@ -526,6 +526,9 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	if d.handleSkillsSessionRPC(client, sm) {
 		return true
 	}
+	if d.handleSecretsRPC(client, sm) {
+		return true
+	}
 	return d.handleOrcaSessionRPC(ctx, client, sm)
 }
 

@@ -72,6 +72,7 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 			WorkspaceID: ws.ID,
 			Env:         merged,
 			DotEnvPath:  dotEnvPath,
+			Secrets:     d.effectiveSecretNames(client, ws.ID),
 		}, nil)
 		return true
 
@@ -114,6 +115,7 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 			WorkspaceID: saved.ID,
 			Env:         clean,
 			DotEnvPath:  dotEnvPath,
+			Secrets:     d.effectiveSecretNames(client, saved.ID),
 		}, nil)
 		return true
 

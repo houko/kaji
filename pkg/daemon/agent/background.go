@@ -406,6 +406,7 @@ func (m *Manager) startAutonomousTurn(agentID string) (context.Context, provider
 		epoch:   snap.Epoch,
 		turnID:  turnID,
 		tools:   make(map[string]*protocol.TimelineRow),
+		red:     m.redactorFor(snap.WorkspaceID),
 	}
 	m.watchTurn(la, snap.ID, turnID, nil)
 	startedAt := time.Now()

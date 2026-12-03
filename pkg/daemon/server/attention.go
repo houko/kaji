@@ -441,6 +441,7 @@ func (d *Daemon) dispatchAgentAttention(sig agent.AttentionSignal) {
 		n.Body = preview
 	}
 	n = withNotificationAction(n, sig.Agent, sig.Reason)
+	n = d.redactNotification(sig.Agent.WorkspaceID, n)
 
 	if plan.shouldPush {
 		d.attn.notePushed("agent:"+sig.Agent.ID, protocol.AgentNotificationID(sig.Agent.ID))
@@ -502,8 +503,8 @@ func (d *Daemon) dispatchTerminalAttention(info protocol.TerminalInfo, reason st
 	} else if d.workspaceSnoozed(info.WorkspaceID) {
 		plan = notificationPlan{inAppRecipient: -1}
 	}
-	title := protocol.TerminalAttentionTitle(reason)
-	body := info.Title
+	redacted := d.redactNotification(info.WorkspaceID, protocol.AttentionNotification{Title: protocol.TerminalAttentionTitle(reason), Body: info.Title})
+	title, body := redacted.Title, redacted.Body
 	if plan.shouldPush {
 		notificationID := protocol.TerminalNotificationID(info.WorkspaceID, info.ID)
 		data := map[string]any{"serverId": d.cfgMgr.ServerID(), "terminalId": info.ID, "cwd": info.Cwd, "notificationId": notificationID}
