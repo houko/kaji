@@ -821,7 +821,7 @@ func (r *Runner) turnSettled(ev agent.TurnSettled) {
 	defer r.mu.Unlock()
 	if protocol.IsReviewAgent(ev.Agent) {
 		// A request that joined the run while this turn was ending already started the reviewer's next turn, so the run goes on.
-		if reviewer, ok := r.agents.Get(ev.Agent.ID); ok && agentBusy(reviewer) {
+		if reviewer, ok := r.agents.Get(ev.Agent.ID); ok && (reviewer.Status == protocol.AgentStatusRunning || reviewer.Status == protocol.AgentStatusInitializing) {
 			return
 		}
 		if run, ok, err := r.store.ReviewRunByReviewer(ev.Agent.ID); err == nil && ok && run.Status == protocol.ReviewStatusRunning {
