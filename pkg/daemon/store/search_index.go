@@ -345,8 +345,9 @@ func (s *Store) SearchText(q SearchTextQuery) ([]SearchHit, bool, error) {
 		)
 		SELECT h.agent_id, h.seq, h.kind, h.ts, COALESCE(t.item_json, '')
 		FROM hits h
+		LEFT JOIN (SELECT DISTINCT agent_id FROM hits WHERE kind = 'title') titled ON titled.agent_id = h.agent_id
 		LEFT JOIN timeline_rows t ON h.kind != 'title' AND t.agent_id = h.agent_id AND t.seq = h.seq
-		ORDER BY EXISTS(SELECT 1 FROM hits x WHERE x.agent_id = h.agent_id AND x.kind = 'title') DESC, h.kind = 'title' DESC, h.ts DESC, h.seq DESC
+		ORDER BY titled.agent_id IS NOT NULL DESC, h.kind = 'title' DESC, h.ts DESC, h.seq DESC
 		LIMIT ? OFFSET ?
 	`, args...)
 	if err != nil {
