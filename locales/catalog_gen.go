@@ -2807,7 +2807,7 @@ var textsEn = i18n.NewTexts(""+
 	"On"+
 	"While agents run"+
 	"Keeping the computer awake"+
-	"Keep daemon running and quit"+
+	"Keep daemon & quit"+
 	"Logs"+
 	"View logs"+
 	"Daemon logs"+
@@ -3738,7 +3738,7 @@ var textsEn = i18n.NewTexts(""+
 		2,
 		16,
 		26,
-		28,
+		18,
 		4,
 		9,
 		11,
@@ -4672,7 +4672,7 @@ var textsJa = i18n.NewTexts(""+
 	"オン"+
 	"エージェント実行中のみ"+
 	"スリープを防止しています"+
-	"デーモンを動かしたまま終了"+
+	"デーモンを残して終了"+
 	"ログ"+
 	"ログを表示"+
 	"デーモンログ"+
@@ -5603,7 +5603,7 @@ var textsJa = i18n.NewTexts(""+
 		6,
 		33,
 		36,
-		39,
+		30,
 		6,
 		15,
 		18,
@@ -6537,7 +6537,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"开启"+
 	"智能体运行时"+
 	"正在保持电脑唤醒"+
-	"保持守护进程运行并退出"+
+	"保留守护进程并退出"+
 	"日志"+
 	"查看日志"+
 	"守护进程日志"+
@@ -7468,7 +7468,7 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		18,
 		24,
-		33,
+		27,
 		6,
 		12,
 		18,
@@ -14106,7 +14106,7 @@ func (msgs Messages) QuitGuardPressAgain(key string) string {
 	}
 }
 
-// QuitGuardKeepDaemon says "Keep daemon running and quit"
+// QuitGuardKeepDaemon says "Keep daemon & quit"
 // in the language the app shows under cx.
 func QuitGuardKeepDaemon(cx *core.Scope) string { return For(cx).QuitGuardKeepDaemon() }
 

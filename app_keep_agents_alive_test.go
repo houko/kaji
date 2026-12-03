@@ -18,7 +18,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// startKeepAwakeApp is startTestApp that also hands back the app state, so the test can stand in for an app-managed local daemon.
+// startKeepAwakeApp is startTestApp in English that also hands back the app state, so the test can stand in for an app-managed local daemon.
 func startKeepAwakeApp(t *testing.T, w, h core.Points) (*nsgotest.App, *server.Daemon, *state.AppState) {
 	t.Helper()
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
@@ -30,7 +30,9 @@ func startKeepAwakeApp(t *testing.T, w, h core.Points) (*nsgotest.App, *server.D
 	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 		return shell.Root{App: app}
-	}, nsgotest.Size(w, h), nsgotest.Idiom(core.IdiomDesktop))
+	}, nsgotest.Size(w, h), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
+		"kaji.language": `{"version":0,"value":"en"}`,
+	}))
 	return ui, d, app
 }
 
@@ -46,6 +48,13 @@ func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) {
 	ui.WaitFor("id:settings-daemon-keep-awake", 3*time.Second)
 	ui.WaitFor("id:settings-daemon-quit-guard", 3*time.Second)
 	ui.WaitFor("text:While agents run", 5*time.Second)
+	// A demo host name keeps the build machine's name out of the screenshots.
+	ui.Post(func() {
+		info := app.ServerInfo.GetUntracked()
+		info.Hostname = "studio"
+		app.ServerInfo.Set(info)
+	})
+	ui.WaitFor("text:studio", 3*time.Second)
 
 	waitKeepAwakeMode := func(want protocol.KeepAwakeMode) {
 		t.Helper()

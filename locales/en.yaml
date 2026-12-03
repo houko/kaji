@@ -1510,7 +1510,7 @@ quitGuardAgentsRunning:
 quitGuardPressAgain:
   message: "Press {key} again to quit"
 quitGuardKeepDaemon:
-  message: "Keep daemon running and quit"
+  message: "Keep daemon & quit"
 daemonLogs:
   message: "Logs"
 daemonViewLogs:

@@ -1499,7 +1499,7 @@ quitGuardAgentsRunning:
 quitGuardPressAgain:
   message: "再按一次 {key} 退出"
 quitGuardKeepDaemon:
-  message: "保持守护进程运行并退出"
+  message: "保留守护进程并退出"
 daemonLogs:
   message: "日志"
 daemonViewLogs:
