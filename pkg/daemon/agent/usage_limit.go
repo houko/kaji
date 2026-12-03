@@ -33,7 +33,7 @@ type usageLimitState struct {
 	timer *time.Timer
 	// waiters hear whether the armed continuation started a turn (true) or was dropped (false).
 	waiters []chan bool
-	// lastFired is the reset time of the last continuation that fired; a failure reporting the same window does not arm again, which would loop.
+	// lastFired is the reset time of the last continuation that fired at reset; a failure reporting the same window does not arm again, which would loop.
 	lastFired time.Time
 }
 
@@ -275,7 +275,8 @@ func (m *Manager) resumeAfterUsageLimit(agentID, runID string, now bool) error {
 		la.mu.Unlock()
 		return fmt.Errorf("agent %q is not waiting for its usage limit", agentID)
 	}
-	if lim.ResetAt != nil {
+	if lim.ResetAt != nil && !now {
+		// Only a continuation that waited for the reset proves the window should have recovered; "Resume now" before it may hit the same window again, which still resets in the future.
 		la.usage.lastFired = *lim.ResetAt
 	}
 	la.snap.UsageLimit = nil

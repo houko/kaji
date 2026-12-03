@@ -62,10 +62,22 @@ func TestKajiUsageLimitAutoResumeBanner(t *testing.T) {
 	app.Press("id:usage-limit-resume-at-reset")
 	app.WaitFor("id:usage-limit-cancel", 5*time.Second)
 
-	// The demo account is still limited, so the continuation fails again, but it shows as an activity row.
+	// The demo account is still limited, so the continuation fails again and waits for the same reset, but it shows as an activity row and not as a user message.
 	app.Press("id:usage-limit-resume-now")
 	app.WaitFor("id:usage-limit-resumed-row", 5*time.Second)
-	app.WaitFor("id:usage-limit-bar", 5*time.Second)
+	app.WaitFor("id:usage-limit-cancel", 5*time.Second)
 	app.Settle()
 	app.Screenshot("usage-limit/04-resumed-row")
+
+	// The default for new limits is a daemon setting.
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.WaitFor("id:settings-usage-limit-auto-resume-switch", 3*time.Second)
+	app.Press("id:settings-usage-limit-auto-resume-switch")
+	app.WaitUntil(5*time.Second, func() bool { return !d.Config().UsageLimitAutoResume })
+	if d.Config().UsageLimitAutoResume {
+		t.Fatal("the auto-resume setting was not turned off in the daemon config")
+	}
+	app.Settle()
+	app.Screenshot("usage-limit/05-settings")
 }
