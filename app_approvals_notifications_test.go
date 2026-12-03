@@ -45,6 +45,9 @@ func startApprovalsTestApp(t *testing.T) (*nsgotest.App, *client.Client, protoco
 	return app, cl, agents[0]
 }
 
+// headless reports whether the test runs headless, where it sees the OS notifications the app shows and toasts leave at once; a platform target over SSH has no notification center to read and animates toasts out on its own clock.
+func headless() bool { return nsgotest.Target() == "" }
+
 func hasNotification(app *nsgotest.App, id string) bool {
 	for _, n := range app.Notifications {
 		if n.ID == id {
@@ -104,17 +107,21 @@ func TestKajiNotificationActionsAndRetirement(t *testing.T) {
 		t.Fatal(err)
 	}
 	noteID := protocol.AgentNotificationID(other.ID)
-	app.WaitUntil(8*time.Second, func() bool { return hasNotification(app, noteID) })
-	app.WaitFor("id:notify-action-allow", 3*time.Second)
+	if headless() {
+		app.WaitUntil(8*time.Second, func() bool { return hasNotification(app, noteID) })
+	}
+	app.WaitFor("id:notify-action-allow", 8*time.Second)
 	app.WaitFor("text:Bash - git status --short", 3*time.Second)
 	app.Settle()
 	app.Screenshot("approvals-02-notification-actions")
 
 	app.Press("id:notify-action-allow")
 	app.WaitUntil(10*time.Second, func() bool { return len(agentAttention(t, cl, other.ID).PendingPermissions) == 0 })
-	app.WaitForGone("id:notify-action-allow", 5*time.Second)
 	// The permission is answered, so the notification goes; the agent's later finish may notify again only once the user opts into finishes.
-	app.WaitUntil(8*time.Second, func() bool { return !hasNotification(app, noteID) })
+	if headless() {
+		app.WaitForGone("id:notify-action-allow", 5*time.Second)
+		app.WaitUntil(8*time.Second, func() bool { return !hasNotification(app, noteID) })
+	}
 }
 
 // lastAssistantText returns the agent's latest assistant message.
@@ -146,12 +153,14 @@ func TestKajiQuestionDigitKeysAndAttachments(t *testing.T) {
 
 	// With no text field holding the keyboard, 2 picks the second option.
 	app.Key("2")
+	app.Settle()
+	app.Screenshot("approvals-03-question-digits")
 
 	// A file pasted into the custom answer joins this question's draft; there a digit is text again.
 	app.Paste("id:question-other-input", core.PasteEvent{Files: []core.PastedFile{{Name: "schema-notes.txt", MIME: "text/plain", Data: []byte("tables: users, sessions\n")}}})
 	app.WaitFor("id:question-attachments-0 >> text:schema-notes.txt", 5*time.Second)
 	app.Settle()
-	app.Screenshot("approvals-03-question-digits-attachment")
+	app.Screenshot("approvals-03-question-attachment")
 
 	app.Press("id:question-submit-btn")
 	app.WaitForGone("id:question-form-card", 8*time.Second)
@@ -184,6 +193,11 @@ func TestKajiNotificationSoundSettings(t *testing.T) {
 	app.WaitFor("id:settings-notify-sound-preview", 3*time.Second)
 
 	app.Press("id:settings-notify-test")
+	if !headless() {
+		app.Settle()
+		app.Screenshot("approvals-04-notification-sound-settings")
+		return
+	}
 	app.WaitUntil(5*time.Second, func() bool {
 		for _, n := range app.Notifications {
 			// The app plays its own sound, so the notification itself is silent.
