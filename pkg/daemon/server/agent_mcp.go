@@ -138,6 +138,14 @@ func (o daemonOps) SetWorkspaceStatus(req protocol.WorkspaceStatusRequest) (prot
 	return o.d.setWorkspaceStatus(req)
 }
 
+func (o daemonOps) SetWorkspaceMute(req protocol.WorkspaceMuteRequest) (protocol.Workspace, error) {
+	return o.d.setWorkspaceMute(req)
+}
+
+func (o daemonOps) EditWorkspaceLabels(req protocol.WorkspaceLabelsEditRequest) (protocol.WorkspaceLabelsEditResponse, error) {
+	return o.d.editWorkspaceLabels(req)
+}
+
 func (o daemonOps) ListTerminals(workspaceID string) []protocol.TerminalInfo {
 	return o.d.terminals.List(workspaceID)
 }

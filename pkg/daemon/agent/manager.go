@@ -59,6 +59,8 @@ type liveAgent struct {
 	autoReviewNoticed bool
 	// moving holds prompts off while another host imports the agent (see agent_move.go).
 	moving bool
+	// turnStartedAt is when the latest turn started (zero until one starts in this daemon), so a finished notification can tell whether the workspace status changed during it (see mute.go).
+	turnStartedAt time.Time
 }
 
 // Manager owns the lifecycle state machine, timeline persistence, permission prompts,
@@ -562,6 +564,7 @@ func (m *Manager) steer(agentID, text string, src *protocol.AgentMessageSource) 
 
 func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt string, attachments []protocol.AgentAttachment) {
 	la.mu.Lock()
+	la.turnStartedAt = time.Now().UTC()
 	snap := la.snap
 	sysPrompt := la.systemPrompt
 	agentEnv := la.env

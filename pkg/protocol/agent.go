@@ -302,6 +302,9 @@ type AgentSnapshot struct {
 	SideChatOf string `json:"sideChatOf,omitempty"`
 	// MoveProposal is a move to another host the agent asked for, waiting on the user's confirmation.
 	MoveProposal *AgentMoveProposal `json:"moveProposal,omitempty"`
+	// Muted silences this agent's notifications as Workspace.Muted does a workspace's; MutedUntil ends the mute (nil: until unmuted).
+	Muted      bool       `json:"muted,omitempty"`
+	MutedUntil *time.Time `json:"mutedUntil,omitempty"`
 }
 
 // ProviderSessionSummary describes a historical provider session available to import/resume.

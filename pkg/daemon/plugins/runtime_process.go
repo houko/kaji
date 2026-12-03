@@ -23,6 +23,8 @@ type Host interface {
 	PluginRPCEvent(owner string, ev protocol.PluginRPCEventPayload)
 	PluginRPCClosed(owner string, ev protocol.PluginRPCClosedPayload)
 	PluginTimelineAppend(req protocol.AgentTimelineAppendRequest) error
+	// PluginSetWorkspaceLabels adds and removes a workspace's labels by name for a plugin, as the set_workspace_labels MCP tool does for an agent.
+	PluginSetWorkspaceLabels(req protocol.WorkspaceLabelsEditRequest) (protocol.WorkspaceLabelsEditResponse, error)
 	// PluginContributionsChanged fires after a plugin starts, stops, reloads, or re-sends ready, so providers, usage sources and tunnel providers re-sync.
 	PluginContributionsChanged()
 }
@@ -416,6 +418,14 @@ func (m *Manager) timelineAppend(req protocol.AgentTimelineAppendRequest) error 
 		return errors.New("timeline append is unavailable")
 	}
 	return h.PluginTimelineAppend(req)
+}
+
+func (m *Manager) setWorkspaceLabels(req protocol.WorkspaceLabelsEditRequest) (protocol.WorkspaceLabelsEditResponse, error) {
+	h := m.getHost()
+	if h == nil {
+		return protocol.WorkspaceLabelsEditResponse{}, errors.New("workspace labels are unavailable")
+	}
+	return h.PluginSetWorkspaceLabels(req)
 }
 
 // UsageSnapshots fetches every plugin-contributed usage source. Failures become error snapshots so one plugin cannot hide the others.

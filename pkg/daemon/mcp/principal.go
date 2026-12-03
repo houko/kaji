@@ -75,6 +75,7 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	// Workspaces, scripts and terminals. Terminal input runs arbitrary shell commands outside any agent's approvals, so it needs workspace.manage.
 	"list_workspaces":        protocol.PermWorkspaceRead,
 	"get_current_workspace":  protocol.PermWorkspaceRead,
+	"list_labels":            protocol.PermWorkspaceRead,
 	"list_workspace_scripts": protocol.PermWorkspaceRead,
 	"list_terminals":         protocol.PermWorkspaceRead,
 	"capture_terminal":       protocol.PermWorkspaceRead,
@@ -82,6 +83,8 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"stop_workspace_script":  protocol.PermWorkspaceWrite,
 	"set_workspace_snooze":   protocol.PermWorkspaceWrite,
 	"set_workspace_status":   protocol.PermWorkspaceWrite,
+	"set_workspace_mute":     protocol.PermWorkspaceWrite,
+	"set_workspace_labels":   protocol.PermWorkspaceWrite,
 	"create_workspace":       protocol.PermWorkspaceManage,
 	"rename_workspace":       protocol.PermWorkspaceManage,
 	"archive_workspace":      protocol.PermWorkspaceManage,

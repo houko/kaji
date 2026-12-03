@@ -288,7 +288,7 @@ func newWorkspaceCmd() *cobra.Command {
 	cmd.AddCommand(lsCmd, createCmd, renameCmd)
 	// archive, setup, recovery and restore come from the workspace lifecycle commands.
 	addWorkspaceLifecycleCommands(cmd)
-	cmd.AddCommand(newWorkspaceSnoozeCmd())
+	cmd.AddCommand(newWorkspaceSnoozeCmd(), newWorkspaceMuteCmd(), newWorkspaceLabelCmd())
 	cmd.AddCommand(newWorkspaceSetCmd(), newWorkspaceCurrentCmd())
 	return cmd
 }

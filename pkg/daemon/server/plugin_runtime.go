@@ -57,6 +57,10 @@ func (h pluginHost) PluginTimelineAppend(req protocol.AgentTimelineAppendRequest
 	return err
 }
 
+func (h pluginHost) PluginSetWorkspaceLabels(req protocol.WorkspaceLabelsEditRequest) (protocol.WorkspaceLabelsEditResponse, error) {
+	return h.d.editWorkspaceLabels(req)
+}
+
 func (h pluginHost) PluginContributionsChanged() {
 	if h.d.providers != nil && h.d.agents != nil {
 		h.d.plugins.SyncProviders(h.d.providers, h.d.cfgMgr.Config())

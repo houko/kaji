@@ -41,6 +41,9 @@ type DaemonOps interface {
 	ArchiveWorkspace(ctx context.Context, workspaceID string, removeWorktree bool) (protocol.Workspace, error)
 	SetWorkspaceSnooze(req protocol.WorkspaceSnoozeRequest) (protocol.Workspace, error)
 	SetWorkspaceStatus(req protocol.WorkspaceStatusRequest) (protocol.Workspace, error)
+	SetWorkspaceMute(req protocol.WorkspaceMuteRequest) (protocol.Workspace, error)
+	// EditWorkspaceLabels adds and removes a workspace's labels by name, creating the labels a new name needs.
+	EditWorkspaceLabels(req protocol.WorkspaceLabelsEditRequest) (protocol.WorkspaceLabelsEditResponse, error)
 
 	ListTerminals(workspaceID string) []protocol.TerminalInfo
 	CreateTerminal(req protocol.CreateTerminalRequest) (protocol.TerminalInfo, error)
@@ -206,6 +209,7 @@ func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincip
 	registerRemoteHostTools(c, s.remote)
 	registerMoveTools(c, s)
 	s.registerWorkspaceTools(c)
+	s.registerLabelTools(c)
 	s.registerTerminalTools(c)
 	s.registerProviderTools(c)
 	s.registerScheduleTools(c)
