@@ -132,7 +132,7 @@ func editorOfflineBanner(cx *core.Scope, app *state.AppState) core.Node {
 				},
 				Children: []core.Node{
 					ui.Icon(lucide.CloudOff, 14, colors.Muted),
-					ui.Textf(func() string { return locales.EditorOfflineCopy(cx, offlineCopyTime(cx, offlineAt(), time.Now())) }, 12, ui.Medium, colors.Muted),
+					ui.Textf(func() string { return locales.EditorOfflineCopy(cx, offlineCopyTime(cx, offlineAt(), cx.WallTime())) }, 12, ui.Medium, colors.Muted),
 				},
 			}
 		},

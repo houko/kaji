@@ -175,9 +175,7 @@ func TestKajiShareInVisualAcceptance(t *testing.T) {
 	waitApp(t, ui, 10*time.Second, "the host to go away", func() bool { return app.Client() == nil })
 	ui.Post(func() { app.OpenFile("main.go") })
 	ui.WaitFor("id:editor-offline-banner", 5*time.Second)
-	if got := ui.Find("id:editor-offline-banner").Text; !strings.Contains(got, "Offline copy from") {
-		t.Fatalf("banner = %q", got)
-	}
+	ui.WaitFor(`text:/^Offline copy from \d\d:\d\d$/`, 3*time.Second)
 	ui.Settle()
 	ui.Screenshot("mobile-share-in/03-offline-file")
 
@@ -185,7 +183,8 @@ func TestKajiShareInVisualAcceptance(t *testing.T) {
 	ui.Post(func() { app.ActivePane.Set(state.PaneChat) })
 	ui.WaitFor("id:agent-composer", 3*time.Second)
 	ui.Type("id:agent-composer", "Run the login tests again after the fix")
-	ui.Key("enter")
+	// Return adds a line on phones; the Send button sends.
+	ui.Press("id:agent-composer >> label:Send")
 	ui.WaitFor("id:outbox-drawer", 3*time.Second)
 	ui.WaitFor("text:Waiting to send", 3*time.Second)
 	ui.WaitFor("text:Run the login tests again after the fix", 3*time.Second)
