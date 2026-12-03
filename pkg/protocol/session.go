@@ -275,6 +275,8 @@ type SendAgentMessageRequest struct {
 	ActiveTurnBehavior string `json:"activeTurnBehavior,omitempty"`
 	// NotifyOnFinish tells the source agent when the recipient finishes this work.
 	NotifyOnFinish bool `json:"notifyOnFinish,omitempty"`
+	// TurnStallMinutes overrides the daemon's turn_stall_minutes for the turn this message starts; 0 disables the stall watchdog for it.
+	TurnStallMinutes *int `json:"turnStallMinutes,omitempty"`
 }
 
 type UpdateAgentRequest struct {

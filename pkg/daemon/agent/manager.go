@@ -45,6 +45,9 @@ type liveAgent struct {
 	deleted   bool
 	createEnv map[string]string // agent.create.before env, used by the first launch only
 	opened    bool
+	// stalledTurnID and stallErr mark the turn the stall watchdog stopped, so it settles as stalled however the provider returns.
+	stalledTurnID string
+	stallErr      error
 }
 
 // Manager owns the lifecycle state machine, timeline persistence, permission prompts,
@@ -63,6 +66,8 @@ type Manager struct {
 	usageObserver usageObserverFunc
 	// handoffBudget reads the configured chat-history handoff budget (see provider_switch.go). It is atomic because it is read while agent locks are held.
 	handoffBudget atomic.Pointer[func() int]
+	// stall aborts running turns that stop making progress (see stall.go).
+	stall turnStallWatch
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
@@ -131,6 +136,7 @@ func (m *Manager) broadcastUpdate(snap protocol.AgentSnapshot) {
 }
 
 func (m *Manager) broadcastStream(ev protocol.AgentStreamEvent) {
+	m.noteTurnProgress(ev.AgentID)
 	if ev.Row != nil {
 		// The sink keeps the full streaming text in memory; subscribers get the same bounded row the store holds.
 		bounded := protocol.BoundTimelineRow(*ev.Row)
@@ -352,6 +358,11 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 	if !ok {
 		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", req.AgentID)
 	}
+	if req.TurnStallMinutes != nil {
+		if err := protocol.ValidateTurnStallMinutes(*req.TurnStallMinutes); err != nil {
+			return protocol.AgentSnapshot{}, err
+		}
+	}
 
 	la.mu.Lock()
 	if la.snap.Status == protocol.AgentStatusClosed {
@@ -361,12 +372,13 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session.
 	if la.rewinding || la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing {
 		la.snap.QueuedMessages = append(la.snap.QueuedMessages, protocol.QueuedMessage{
-			ID:              "q-" + uuid.NewString()[:8],
-			Text:            req.Text,
-			Attachments:     req.Attachments,
-			CreatedAt:       time.Now().UTC(),
-			ClientMessageID: userMessageID,
-			Source:          src,
+			ID:               "q-" + uuid.NewString()[:8],
+			Text:             req.Text,
+			Attachments:      req.Attachments,
+			CreatedAt:        time.Now().UTC(),
+			ClientMessageID:  userMessageID,
+			Source:           src,
+			TurnStallMinutes: req.TurnStallMinutes,
 		})
 		saved, _ := m.store.SaveAgent(la.snap)
 		la.snap = saved
@@ -425,6 +437,7 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 		})
 	}
 
+	m.watchTurn(la, snap.ID, turnID, req.TurnStallMinutes)
 	go m.executeTurn(ctx, la, turnID, prompt, req.Attachments)
 	return snap, nil
 }
@@ -592,7 +605,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID, prompt
 	m.finishTurn(la, turnID, &res, err)
 	if hooks != nil {
 		final, _ := m.Get(snap.ID)
-		hooks.TurnFinished(final, turnID, turnOutcome(err))
+		hooks.TurnFinished(final, turnID, turnOutcome(turnErrAfterStall(la, turnID, err)))
 	}
 }
 
@@ -807,6 +820,15 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	var nextQueued *protocol.QueuedMessage
 
 	la.mu.Lock()
+	if la.snap.ActiveTurnID != turnID {
+		// The stall watchdog already settled this turn; the provider returned after its session was closed.
+		la.mu.Unlock()
+		return
+	}
+	stalled := la.stalledTurnID == turnID
+	if stalled {
+		turnErr = la.stallErr
+	}
 	la.cancelTurn = nil
 	la.snap.ActiveTurnID = ""
 	la.snap.PendingPermissions = nil
@@ -856,13 +878,13 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	waiters := la.finishChans
 	la.finishChans = nil
 	la.mu.Unlock()
+	m.settleTurnWatch(saved.ID, turnID)
+	if stalled {
+		m.cancelStalledTools(saved.ID, turnID)
+	}
 
 	if turnErr != nil && !errors.Is(turnErr, context.Canceled) {
-		errRow, err := m.store.AppendTimelineRow(saved.ID, saved.Epoch, protocol.TimelineItem{
-			Type:   protocol.TimelineError,
-			TurnID: turnID,
-			Text:   turnErr.Error(),
-		})
+		errRow, err := m.store.AppendTimelineRow(saved.ID, saved.Epoch, turnErrorItem(turnID, turnErr))
 		if err == nil {
 			m.broadcastStream(protocol.AgentStreamEvent{
 				Type:      protocol.StreamTimeline,
@@ -915,9 +937,10 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	if nextQueued != nil {
 		// The queued prompt already holds its delivery receipt, so dispatch it directly.
 		_, _ = m.deliverMessage(protocol.SendAgentMessageRequest{
-			AgentID:     saved.ID,
-			Text:        nextQueued.Text,
-			Attachments: nextQueued.Attachments,
+			AgentID:          saved.ID,
+			Text:             nextQueued.Text,
+			Attachments:      nextQueued.Attachments,
+			TurnStallMinutes: nextQueued.TurnStallMinutes,
 		}, nextQueued.ClientMessageID, nextQueued.Source)
 	}
 }

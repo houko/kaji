@@ -134,6 +134,15 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 
 	// 4. Optional structured question or plan approval or tool permission prompt.
 	lowPrompt := strings.ToLower(req.Prompt)
+	if strings.Contains(lowPrompt, "hang forever") {
+		// A command that never returns nor reports demonstrates the turn stall watchdog.
+		sink.OnToolCallStart("call-"+uuid.NewString()[:8], "Bash", &protocol.ToolCallDetail{
+			Type:    protocol.ToolDetailShell,
+			Command: "tail -f build.log",
+		})
+		<-ctx.Done()
+		return TurnResult{}, ctx.Err()
+	}
 	if strings.Contains(lowPrompt, "background") {
 		if err := m.runDemoBackgroundWork(ctx, req, sink, names); err != nil {
 			return TurnResult{}, err

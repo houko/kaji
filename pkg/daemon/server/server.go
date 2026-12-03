@@ -225,6 +225,7 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.agents = am
 	am.SetHandoffTokenBudget(func() int { return d.cfgMgr.Config().EffectiveHandoffTokenBudget() })
+	am.SetTurnStallMinutes(func() int { return cfgMgr.Config().TurnStallMinutes })
 	d.initPluginRuntime()
 	d.wireLiveUsage()
 	d.workflows = workflows.NewEngine(st, am, func(run protocol.WorkflowRun) {

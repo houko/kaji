@@ -405,6 +405,7 @@ func (m *Manager) startAutonomousTurn(agentID string) (context.Context, provider
 		turnID:  turnID,
 		tools:   make(map[string]*protocol.TimelineRow),
 	}
+	m.watchTurn(la, snap.ID, turnID, nil)
 	startedAt := time.Now()
 	var once sync.Once
 	done := func(res providers.TurnResult, turnErr error) {

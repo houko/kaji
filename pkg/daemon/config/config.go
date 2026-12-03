@@ -78,6 +78,7 @@ func DefaultConfig() protocol.DaemonConfig {
 		DefaultProvider:  "claude",
 		ServeWebUI:       true,
 		InjectKajiTools:  true,
+		TurnStallMinutes: protocol.DefaultTurnStallMinutes,
 		TerminalProfiles: []protocol.TerminalProfile{
 			{ID: "default", Name: "Default Shell", Default: true},
 		},
@@ -137,6 +138,9 @@ func (m *Manager) UpdateConfig(fn func(*protocol.DaemonConfig)) (protocol.Daemon
 	fn(&next)
 	if next.ListenAddr == "" {
 		next.ListenAddr = "127.0.0.1:6767"
+	}
+	if err := validateConfig(next); err != nil {
+		return m.config, err
 	}
 	if err := m.saveConfigLocked(next); err != nil {
 		return m.config, err
@@ -277,8 +281,16 @@ func (m *Manager) loadOrInitConfig() error {
 	if err := yaml.Unmarshal(b, &cfg); err != nil {
 		return fmt.Errorf("parse %s: %w", path, err)
 	}
+	if err := validateConfig(cfg); err != nil {
+		return fmt.Errorf("parse %s: %w", path, err)
+	}
 	m.config = cfg
 	return nil
+}
+
+// validateConfig rejects setting values the daemon cannot run with.
+func validateConfig(cfg protocol.DaemonConfig) error {
+	return protocol.ValidateTurnStallMinutes(cfg.TurnStallMinutes)
 }
 
 func (m *Manager) saveConfigLocked(cfg protocol.DaemonConfig) error {

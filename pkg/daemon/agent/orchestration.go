@@ -343,6 +343,8 @@ func (m *Manager) interruptWith(req protocol.SendAgentMessageRequest, src *proto
 		Attachments: req.Attachments,
 		CreatedAt:   time.Now().UTC(),
 		Source:      src,
+		// A message that interrupts the turn keeps its own stall limit.
+		TurnStallMinutes: req.TurnStallMinutes,
 	}
 	la.snap.QueuedMessages = append([]protocol.QueuedMessage{msg}, la.snap.QueuedMessages...)
 	la.dispatchAfterCancel = true

@@ -1,0 +1,26 @@
+package workspace
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/locales"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// timelineErrorText is a timeline error row's message in the app's language: a turn the stall watchdog stopped is described from its details, any other error keeps the daemon's text.
+func timelineErrorText(cx *core.Scope, item protocol.TimelineItem) string {
+	if item.ErrorCode != protocol.ErrorCodeTurnStalled || item.Stall == nil {
+		return item.Text
+	}
+	return locales.AgentTurnStalled(cx, strconv.Itoa(item.Stall.Minutes))
+}
+
+// timelineErrorDetail is the secondary line of a timeline error row: the tools a stalled turn left running, or "" when there is none.
+func timelineErrorDetail(cx *core.Scope, item protocol.TimelineItem) string {
+	if item.ErrorCode != protocol.ErrorCodeTurnStalled || item.Stall == nil || len(item.Stall.InFlightTools) == 0 {
+		return ""
+	}
+	return locales.AgentTurnStalledTools(cx, strings.Join(item.Stall.InFlightTools, ", "))
+}
