@@ -243,6 +243,60 @@ func TestSilentHeartbeatLeavesTargetRead(t *testing.T) {
 	}
 }
 
+func TestSilentScheduleRunsNormallyWithoutNotifyTool(t *testing.T) {
+	f := newFixture(t)
+	var mu sync.Mutex
+	var asked [][2]string
+	f.runner.SetNotifyAvailable(func(providerID, agentID string) bool {
+		mu.Lock()
+		asked = append(asked, [2]string{providerID, agentID})
+		mu.Unlock()
+		return false
+	})
+	sc, err := f.runner.Create(protocol.Schedule{
+		Name: "no tools", Cron: "0 0 1 1 *", Prompt: "look for new issues", Provider: "demo", Cwd: t.TempDir(), Silent: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := f.runAndSettle(t, sc.ID)
+	if run.Status != protocol.ScheduleRunCompleted || run.Silent || run.Quiet() {
+		t.Fatalf("a run whose agent cannot call schedule_notify must not be silent: %+v", run)
+	}
+	snap, _ := f.agents.Get(run.AgentID)
+	if !snap.AttentionRequired || snap.Archived {
+		t.Fatalf("non-silent round agent should notify and stay: attention=%v archived=%v", snap.AttentionRequired, snap.Archived)
+	}
+	if _, ok := snap.Labels[protocol.LabelScheduleSilent]; ok {
+		t.Fatalf("silent label set on a non-silent round: %+v", snap.Labels)
+	}
+	rows, _, _, err := f.st.FetchTimeline(run.AgentID, 0, 100, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) == 0 || strings.Contains(rows[0].Item.Text, "schedule_notify") || strings.Contains(rows[0].Item.Text, "[Silent scheduled run]") {
+		t.Fatal("the silent run instruction must be omitted when schedule_notify is unavailable")
+	}
+	if got, _ := f.runner.Get(sc.ID); !got.Silent {
+		t.Fatal("the schedule's own silent setting must be kept")
+	}
+
+	// A heartbeat is checked against its target agent's provider and launch config.
+	ag := f.settledReadAgent(t)
+	beat, err := f.runner.Create(protocol.Schedule{Name: "beat", Cron: "0 0 1 1 *", Prompt: "status?", TargetAgentID: ag.ID, Silent: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run := f.runAndSettle(t, beat.ID); run.Silent || run.Quiet() {
+		t.Fatalf("heartbeat without schedule_notify must not be silent: %+v", run)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(asked) != 2 || asked[0] != [2]string{"demo", ""} || asked[1] != [2]string{ag.Provider, ag.ID} {
+		t.Fatalf("notify availability checks: %v", asked)
+	}
+}
+
 func TestScheduleNotifyAlertsSilentRound(t *testing.T) {
 	mock := providers.NewMockProvider()
 	mock.StepDelay = 300 * time.Millisecond

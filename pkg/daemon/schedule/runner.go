@@ -44,6 +44,8 @@ type Runner struct {
 	inflight map[string]bool
 	onUpdate func(protocol.Schedule)
 	ws       WorkspaceOps
+	// notifiable reports whether an agent of providerID (agentID "" for one about to be created) can call schedule_notify; nil assumes it can.
+	notifiable func(providerID, agentID string) bool
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -87,6 +89,33 @@ func (r *Runner) SetWorkspaceOps(ops WorkspaceOps) {
 	r.mu.Lock()
 	r.ws = ops
 	r.mu.Unlock()
+}
+
+// SetNotifyAvailable wires the check that a run's agent receives the schedule_notify tool. A silent schedule whose agent cannot call it runs as a normal, notifying round, because a silent run with no way to alert would hide every result from the user.
+func (r *Runner) SetNotifyAvailable(fn func(providerID, agentID string) bool) {
+	r.mu.Lock()
+	r.notifiable = fn
+	r.mu.Unlock()
+}
+
+// silentIfNotifiable clears sc.Silent for this run when its agent cannot call schedule_notify, so the run neither carries the silent instruction nor suppresses its finish notification.
+func silentIfNotifiable(sc protocol.Schedule, notifiable func(providerID, agentID string) bool, agents *agent.Manager) protocol.Schedule {
+	if !sc.Silent || notifiable == nil {
+		return sc
+	}
+	providerID, agentID := sc.Provider, ""
+	if sc.TargetsAgent() {
+		snap, ok := agents.Get(sc.TargetAgentID)
+		if !ok {
+			// Dispatch fails the run as target-gone; nothing is suppressed.
+			return sc
+		}
+		providerID, agentID = snap.Provider, snap.ID
+	}
+	if !notifiable(providerID, agentID) {
+		sc.Silent = false
+	}
+	return sc
 }
 
 func (r *Runner) Close() {
@@ -502,7 +531,9 @@ func (r *Runner) start(sc protocol.Schedule, manual bool) (protocol.ScheduleRun,
 	}
 	r.inflight[sc.ID] = true
 	ops := r.ws
+	notifiable := r.notifiable
 	r.mu.Unlock()
+	sc = silentIfNotifiable(sc, notifiable, r.agents)
 
 	run := protocol.ScheduleRun{
 		ID:         "run-" + uuid.NewString()[:8],

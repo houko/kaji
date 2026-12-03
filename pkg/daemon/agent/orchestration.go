@@ -199,6 +199,21 @@ func (m *Manager) turnMcpServers(snap protocol.AgentSnapshot) map[string]protoco
 	return out
 }
 
+// KajiToolsOffered reports whether turns of an agent of providerID receive the daemon's own MCP server, applying the same checks as turnMcpServers. agentID names an existing agent whose InjectKajiTools opt-in counts; "" stands for an agent about to be created without one. An empty providerID is the default provider Create picks.
+func (m *Manager) KajiToolsOffered(providerID, agentID string) bool {
+	if providerID == "" {
+		providerID = "demo"
+	}
+	m.orch.mu.Lock()
+	launch := m.orch.launch[agentID]
+	tools := m.orch.tools
+	m.orch.mu.Unlock()
+	if _, taken := launch.McpServers[KajiMCPServerName]; taken || tools.MCPURL == "" || !m.providerTakesMcp(providerID) {
+		return false
+	}
+	return tools.Enabled == nil || tools.Enabled(providerID, launch.InjectKajiTools)
+}
+
 func (m *Manager) providerTakesMcp(providerID string) bool {
 	prov, ok := m.getRegistry().Get(providerID)
 	return ok && prov.Capabilities().SupportsMcpServers
