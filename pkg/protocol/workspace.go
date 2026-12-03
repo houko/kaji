@@ -373,6 +373,8 @@ type DaemonConfig struct {
 	PluginsEnabled bool `json:"pluginsEnabled" yaml:"plugins_enabled"`
 	// BrowserTools lets agents drive browser tabs through the browser_* MCP tools; off by default, as Paseo's daemon.tools.groups.browser.
 	BrowserTools bool `json:"browserTools" yaml:"browser_tools"`
+	// HandoffTokenBudget caps the chat history, in estimated tokens, that a provider switch, fork or rewind hands to a new provider session (see EffectiveHandoffTokenBudget).
+	HandoffTokenBudget int `json:"handoffTokenBudget,omitempty" yaml:"handoff_token_budget,omitempty"`
 }
 
 // ProviderUserConf stores per-provider overrides. An entry whose key is not a built-in provider id and that sets Extends defines a new provider profile (e.g. a Claude profile with its own ANTHROPIC_BASE_URL).

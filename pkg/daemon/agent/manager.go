@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -60,6 +61,8 @@ type Manager struct {
 	lifecycle LifecycleHooks
 	// usageObserver receives account usage providers observe mid-turn (see usage_observer.go).
 	usageObserver usageObserverFunc
+	// handoffBudget reads the configured chat-history handoff budget (see provider_switch.go). It is atomic because it is read while agent locks are held.
+	handoffBudget atomic.Pointer[func() int]
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
@@ -93,6 +96,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			alwaysAllow:     make(map[string]bool),
 		}
 		m.restorePendingHandoff(la)
+		m.restoreStagedSwitch(la)
 		m.agents[a.ID] = la
 	}
 	if err := m.loadOrchestration(); err != nil {
@@ -816,6 +820,12 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		}
 	}
 	m.settleHandoffLocked(la, res, turnErr)
+	// A provider switch requested during the turn takes effect now that the turn is over.
+	switchFrom := takeStagedSwitchLocked(la)
+	switchResumed := false
+	if switchFrom != "" {
+		switchResumed = m.applyProviderSwitchLocked(la, switchFrom, m.handoffBudgetTokens(la.snap.Provider, la.snap.Model))
+	}
 	switch {
 	case errors.Is(turnErr, context.Canceled):
 		la.snap.Status = protocol.AgentStatusIdle
@@ -889,6 +899,9 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 			Timestamp: time.Now().UTC(),
 		})
 	}
+	if switchFrom != "" {
+		m.finishProviderSwitch(saved, switchFrom, switchResumed)
+	}
 
 	m.broadcastUpdate(saved)
 	if attention != "" {
@@ -934,18 +947,33 @@ func (m *Manager) Update(req protocol.UpdateAgentRequest) (protocol.AgentSnapsho
 	if !ok {
 		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", req.AgentID)
 	}
+	// The handoff budget reads the provider catalog, so it is looked up before the agent is locked.
+	current, _ := m.Get(req.AgentID)
+	budget := 0
+	if req.Provider != "" && req.Provider != current.Provider {
+		if _, exists := m.getRegistry().Get(req.Provider); !exists {
+			return protocol.AgentSnapshot{}, fmt.Errorf("unknown provider %q", req.Provider)
+		}
+		model := req.Model
+		if model == "" {
+			model = current.Model
+		}
+		budget = m.handoffBudgetTokens(req.Provider, model)
+	}
 	la.mu.Lock()
 	oldProvider := la.snap.Provider
 	if req.Title != "" {
 		la.snap.Title = req.Title
 	}
+	// A switch made while a turn runs waits for the turn to end (see finishTurn); an idle agent switches now.
+	switchNow := false
 	if req.Provider != "" && req.Provider != oldProvider {
-		if _, exists := m.getRegistry().Get(req.Provider); !exists {
-			la.mu.Unlock()
-			return protocol.AgentSnapshot{}, fmt.Errorf("unknown provider %q", req.Provider)
-		}
 		la.snap.Provider = req.Provider
-		la.snap.Persistence = nil
+		if la.cancelTurn != nil {
+			stageProviderSwitchLocked(la, oldProvider)
+		} else {
+			switchNow = true
+		}
 	}
 	if req.Model != "" {
 		la.snap.Model = req.Model
@@ -962,6 +990,10 @@ func (m *Manager) Update(req protocol.UpdateAgentRequest) (protocol.AgentSnapsho
 	if len(req.Labels) > 0 {
 		la.snap.Labels = mergeLabels(la.snap.Labels, req.Labels)
 	}
+	resumed := false
+	if switchNow {
+		resumed = m.applyProviderSwitchLocked(la, oldProvider, budget)
+	}
 	saved, err := m.store.SaveAgent(la.snap)
 	if err == nil {
 		la.snap = saved
@@ -970,28 +1002,8 @@ func (m *Manager) Update(req protocol.UpdateAgentRequest) (protocol.AgentSnapsho
 	if err != nil {
 		return protocol.AgentSnapshot{}, err
 	}
-	if req.Provider != "" && req.Provider != oldProvider {
-		m.releaseProviderSession(saved.ID, oldProvider)
-		handoff := m.buildProviderSwitchHandoff(saved.ID)
-		if handoff != "" {
-			la.mu.Lock()
-			la.pendingHandoff = handoff
-			la.mu.Unlock()
-		}
-		row, rerr := m.store.AppendTimelineRow(saved.ID, saved.Epoch, protocol.TimelineItem{
-			Type:         protocol.TimelineProviderSwitch,
-			FromProvider: oldProvider,
-			ToProvider:   req.Provider,
-			Text:         fmt.Sprintf("Switched provider from %s to %s (chat history handed off)", oldProvider, req.Provider),
-		})
-		if rerr == nil {
-			m.broadcastStream(protocol.AgentStreamEvent{
-				Type:      protocol.StreamTimeline,
-				AgentID:   saved.ID,
-				Row:       &row,
-				Timestamp: row.Timestamp,
-			})
-		}
+	if switchNow {
+		m.finishProviderSwitch(saved, oldProvider, resumed)
 	}
 	m.broadcastUpdate(saved)
 	return saved, nil

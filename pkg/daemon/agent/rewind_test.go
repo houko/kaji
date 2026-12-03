@@ -358,25 +358,6 @@ func TestForkSeedsSourceMetadata(t *testing.T) {
 	}
 }
 
-func TestFitChatHistoryKeepsNewestWithinBudget(t *testing.T) {
-	entries := []string{"[User] " + strings.Repeat("a", 50), "[Assistant] " + strings.Repeat("b", 50), "[User] latest"}
-	if got := fitChatHistory(entries, 1000); got != strings.Join(entries, "\n") {
-		t.Fatalf("entries within budget must be kept whole, got %q", got)
-	}
-	got := fitChatHistory(entries, len(chatHistoryOmitted)+len(entries[1])+1+len(entries[2]))
-	if !strings.HasPrefix(got, chatHistoryOmitted) || strings.Contains(got, "aaaa") || !strings.HasSuffix(got, "[User] latest") {
-		t.Fatalf("expected the oldest entry omitted, got %q", got)
-	}
-	huge := []string{"[User] " + strings.Repeat("界", 200)}
-	got = fitChatHistory(huge, 120)
-	if len(got) > 120 || !strings.Contains(got, strings.TrimSpace(chatHistoryTruncated)) || !strings.HasPrefix(got, chatHistoryOmitted+"[User] ") {
-		t.Fatalf("expected a head-and-tail truncation within budget, got %d bytes: %q", len(got), got)
-	}
-	if !strings.HasSuffix(got, "界") {
-		t.Fatalf("truncation must keep whole runes, got %q", got)
-	}
-}
-
 // blockingRewinder holds its native rewind until release is closed.
 type blockingRewinder struct {
 	recordingProvider

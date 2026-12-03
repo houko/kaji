@@ -59,6 +59,10 @@ func Open(homeDir string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	if err := s.migrateParkedSessions(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	s.loadSequences()
 	return s, nil
 }
@@ -513,6 +517,9 @@ func (s *Store) DeleteAgent(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, err := s.db.Exec(`DELETE FROM timeline_rows WHERE agent_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(`DELETE FROM agent_parked_sessions WHERE agent_id = ?`, id); err != nil {
 		return err
 	}
 	_, err := s.db.Exec(`DELETE FROM agents WHERE id = ?`, id)

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,14 +17,11 @@ import (
 )
 
 const (
-	// maxChatHistoryContextChars caps the chat history a forked or rewound agent is seeded with, as Paseo's MAX_FORK_CONTEXT_CHARS does.
-	maxChatHistoryContextChars  = 100_000
 	maxChatHistoryMetadataChars = 1_000
-	chatHistoryOmitted          = "[Earlier chat history omitted]\n"
 	chatHistoryTruncated        = "\n[Message truncated]\n"
 	maxToolSummaryChars         = 200
 
-	// handoffPendingLabel marks an agent whose next turn must start a new provider session seeded with its chat history, so the handoff survives a daemon restart.
+	// handoffPendingLabel marks an agent whose next turn is seeded with its chat history, so the handoff survives a daemon restart. "true" means a new provider session gets the whole conversation; a resumedHandoffPrefix value means a resumed parked session gets what it missed.
 	handoffPendingLabel = "handoff_pending"
 
 	rewindStopTimeout     = 10 * time.Second
@@ -126,10 +124,16 @@ func (m *Manager) Rewind(req protocol.RewindAgentRequest) (protocol.AgentSnapsho
 		}
 	}
 
+	budget := 0
 	if rewindConversation {
 		if err := m.store.RetireTimelineAfter(req.AgentID, plan.cutSeq); err != nil {
 			return protocol.AgentSnapshot{}, err
 		}
+		// Parked sessions of other providers that saw the removed rows can no longer be resumed.
+		if err := m.store.DiscardParkedSessionsAfter(req.AgentID, plan.cutSeq); err != nil {
+			return protocol.AgentSnapshot{}, err
+		}
+		budget = m.handoffBudgetTokens(snap.Provider, snap.Model)
 	}
 
 	la.mu.Lock()
@@ -140,7 +144,7 @@ func (m *Manager) Rewind(req protocol.RewindAgentRequest) (protocol.AgentSnapsho
 		case plan.dropTurns > 0 || plan.partialTurn || plan.crossesSwitch:
 			// The provider session still holds the removed turns: start over with what the timeline keeps.
 			la.snap.Persistence = nil
-			m.setPendingHandoffLocked(la, buildChatHistoryContext(plan.kept, chatHistoryRewound, "", ""))
+			m.setPendingHandoffLocked(la, chatHistoryHandoff(la.snap.ID, budget, plan.kept, chatHistoryRewound, 0, "", ""))
 		}
 	}
 	la.snap.Epoch++
@@ -209,6 +213,7 @@ func (m *Manager) Fork(req protocol.ForkAgentRequest) (protocol.AgentSnapshot, e
 		copied = append(copied, row)
 	}
 
+	budget := m.handoffBudgetTokens(forked.Provider, forked.Model)
 	m.mu.RLock()
 	la := m.agents[forked.ID]
 	m.mu.RUnlock()
@@ -216,7 +221,7 @@ func (m *Manager) Fork(req protocol.ForkAgentRequest) (protocol.AgentSnapshot, e
 	if len(copied) > 0 {
 		la.snap.LastSequence = copied[len(copied)-1].Sequence
 	}
-	m.setPendingHandoffLocked(la, buildChatHistoryContext(copied, chatHistoryForked, orig.Title, orig.Cwd))
+	m.setPendingHandoffLocked(la, chatHistoryHandoff(forked.ID, budget, copied, chatHistoryForked, 0, orig.Title, orig.Cwd))
 	saved, err := m.store.SaveAgent(la.snap)
 	if err == nil {
 		la.snap = saved
@@ -365,6 +370,15 @@ func (m *Manager) endRewind(la *liveAgent) {
 
 // setPendingHandoffLocked seeds the agent's next turn with text and records that it must start a new provider session. The caller holds la.mu.
 func (m *Manager) setPendingHandoffLocked(la *liveAgent, text string) {
+	m.setHandoffLocked(la, text, "true")
+}
+
+// setResumedHandoffLocked seeds the next turn of a resumed parked session, which saw the timeline up to sinceSeq, with text. The caller holds la.mu.
+func (m *Manager) setResumedHandoffLocked(la *liveAgent, text string, sinceSeq int64) {
+	m.setHandoffLocked(la, text, resumedHandoffPrefix+strconv.FormatInt(sinceSeq, 10))
+}
+
+func (m *Manager) setHandoffLocked(la *liveAgent, text, labelValue string) {
 	la.pendingHandoff = text
 	// Snapshots handed out earlier share the Labels map and may be encoded concurrently, so change a copy.
 	labels := maps.Clone(la.snap.Labels)
@@ -377,21 +391,27 @@ func (m *Manager) setPendingHandoffLocked(la *liveAgent, text string) {
 		if labels == nil {
 			labels = make(map[string]string)
 		}
-		labels[handoffPendingLabel] = "true"
+		labels[handoffPendingLabel] = labelValue
 	}
 	la.snap.Labels = labels
 }
 
 // restorePendingHandoff rebuilds the chat-history handoff of an agent whose daemon restarted before its next turn ran.
 func (m *Manager) restorePendingHandoff(la *liveAgent) {
-	if la.snap.Labels[handoffPendingLabel] != "true" {
+	value := la.snap.Labels[handoffPendingLabel]
+	if value == "" {
 		return
 	}
 	rows, err := m.activeTimeline(la.snap.ID)
 	if err != nil {
 		return
 	}
-	la.pendingHandoff = buildChatHistoryContext(rows, chatHistoryRestored, "", "")
+	budget := m.handoffBudgetTokens(la.snap.Provider, la.snap.Model)
+	if seq, ok := resumedHandoffSeq(la.snap.Labels); ok {
+		m.setResumedHandoffLocked(la, chatHistoryHandoff(la.snap.ID, budget, rows, chatHistoryResumed, seq, "", ""), seq)
+		return
+	}
+	m.setPendingHandoffLocked(la, chatHistoryHandoff(la.snap.ID, budget, rows, chatHistoryRestored, 0, "", ""))
 }
 
 // settleHandoffLocked clears a handoff once a turn has delivered it, unless the turn failed before the provider kept a session. The caller holds la.mu.
@@ -413,32 +433,9 @@ const (
 	chatHistoryForked chatHistoryKind = iota
 	chatHistoryRewound
 	chatHistoryRestored
+	chatHistorySwitched
+	chatHistoryResumed
 )
-
-// buildChatHistoryContext formats timeline rows as the curated chat history Paseo's buildAgentForkContextAttachment gives a forked agent: user prompts, assistant replies and one-line tool summaries, newest kept when over the budget.
-func buildChatHistoryContext(rows []protocol.TimelineRow, kind chatHistoryKind, sourceTitle, sourceCwd string) string {
-	var entries []string
-	for _, r := range rows {
-		switch r.Item.Type {
-		case protocol.TimelineUserMessage:
-			if t := strings.TrimSpace(r.Item.Text); t != "" {
-				entries = append(entries, "[User] "+t)
-			}
-		case protocol.TimelineAssistantMessage:
-			if t := strings.TrimSpace(r.Item.Text); t != "" {
-				entries = append(entries, "[Assistant] "+t)
-			}
-		case protocol.TimelineToolCall:
-			entries = append(entries, formatToolEntry(r.Item))
-		}
-	}
-	if len(entries) == 0 {
-		return ""
-	}
-	header := chatHistoryHeader(kind, sourceTitle, sourceCwd)
-	budget := maxChatHistoryContextChars - len(wrapChatHistory(header, ""))
-	return wrapChatHistory(header, fitChatHistory(entries, budget)) + "\n\n"
-}
 
 func chatHistoryHeader(kind chatHistoryKind, sourceTitle, sourceCwd string) string {
 	var lines []string
@@ -447,6 +444,10 @@ func chatHistoryHeader(kind chatHistoryKind, sourceTitle, sourceCwd string) stri
 		lines = append(lines, "Chat history from a previous Kaji agent.")
 	case chatHistoryRewound:
 		lines = append(lines, "Chat history of this conversation. It was rewound to this point; later turns were removed.")
+	case chatHistorySwitched:
+		lines = append(lines, "Chat history of this conversation so far. Another coding agent worked on it until now; continue where it left off.")
+	case chatHistoryResumed:
+		lines = append(lines, "What happened in this conversation since you last worked on it, while another coding agent continued it.")
 	default:
 		lines = append(lines, "Chat history of this conversation so far.")
 	}
@@ -493,40 +494,6 @@ func formatToolEntry(item protocol.TimelineItem) string {
 		return "[" + name + "]"
 	}
 	return "[" + name + "] " + summary
-}
-
-// fitChatHistory keeps the newest entries that fit the budget, marking what was omitted; a single newest entry larger than the budget keeps its head and tail.
-func fitChatHistory(entries []string, budget int) string {
-	total := -1
-	for _, e := range entries {
-		total += len(e) + 1
-	}
-	if total <= budget {
-		return strings.Join(entries, "\n")
-	}
-	remaining := budget - len(chatHistoryOmitted)
-	var selected []string
-	for i := len(entries) - 1; i >= 0; i-- {
-		size := len(entries[i])
-		if len(selected) > 0 {
-			size++
-		}
-		if size > remaining {
-			if len(selected) == 0 {
-				available := remaining - len(chatHistoryTruncated)
-				head := (available + 1) / 2
-				text := entries[i]
-				selected = append(selected, truncateRunes(text, head)+chatHistoryTruncated+tailRunes(text, available-head))
-			}
-			break
-		}
-		selected = append(selected, entries[i])
-		remaining -= size
-	}
-	for i, j := 0, len(selected)-1; i < j; i, j = i+1, j-1 {
-		selected[i], selected[j] = selected[j], selected[i]
-	}
-	return chatHistoryOmitted + strings.Join(selected, "\n")
 }
 
 // truncateRunes returns at most n bytes of s, cut on a rune boundary.

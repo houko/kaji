@@ -9,11 +9,6 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-const (
-	handoffTailLimit = 80
-	handoffMaxChars  = 16000
-)
-
 // SearchTimeline searches active timeline rows across all agents (or within a workspace).
 func (m *Manager) SearchTimeline(req protocol.SearchAgentsRequest) (protocol.SearchAgentsResponse, error) {
 	matches, err := m.store.SearchTimeline(req.Query, req.WorkspaceID, req.Limit)
@@ -161,53 +156,6 @@ func (m *Manager) PromoteQueuedMessageNow(agentID, messageID string) (protocol.A
 		Text:        target.Text,
 		Attachments: target.Attachments,
 	}, target.ClientMessageID, target.Source)
-}
-
-// buildProviderSwitchHandoff formats recent conversation turns as a compact context block
-// so a newly switched provider can seamlessly continue the session.
-func (m *Manager) buildProviderSwitchHandoff(agentID string) string {
-	rows, _, _, err := m.store.FetchTimeline(agentID, 0, 500, false)
-	if err != nil || len(rows) == 0 {
-		return ""
-	}
-	if len(rows) > handoffTailLimit {
-		rows = rows[len(rows)-handoffTailLimit:]
-	}
-	var parts []string
-	total := 0
-	for _, r := range rows {
-		var line string
-		switch r.Item.Type {
-		case protocol.TimelineUserMessage:
-			line = "User: " + strings.TrimSpace(r.Item.Text)
-		case protocol.TimelineAssistantMessage:
-			line = "Assistant: " + strings.TrimSpace(r.Item.Text)
-		case protocol.TimelineToolCall:
-			summary := r.Item.ToolName
-			if r.Item.Detail != nil {
-				if r.Item.Detail.Command != "" {
-					summary += " (" + r.Item.Detail.Command + ")"
-				} else if r.Item.Detail.FilePath != "" {
-					summary += " (" + r.Item.Detail.FilePath + ")"
-				}
-			}
-			line = "Tool [" + string(r.Item.ToolStatus) + "]: " + summary
-		default:
-			continue
-		}
-		if len(line) > 1200 {
-			line = line[:1200] + "…"
-		}
-		if total+len(line) > handoffMaxChars {
-			break
-		}
-		parts = append(parts, line)
-		total += len(line)
-	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return "<chat-history-summary>\n" + strings.Join(parts, "\n\n") + "\n</chat-history-summary>\n\n"
 }
 
 // CaptureRunningForRestart tags active running agents so they can be resumed on next daemon startup.
