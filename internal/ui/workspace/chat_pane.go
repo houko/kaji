@@ -1621,6 +1621,15 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 						Then: func(cx *core.Scope) core.Node { return composerForgeMenu(cx, app) },
 					},
 
+					// Board cards to run in the open agent's chat.
+					core.Show{
+						When: func() bool {
+							ws := app.SelectedWorkspace()
+							return app.SelectedAgentID.Get() != "" && ws != nil && ws.ProjectID != ""
+						},
+						Then: func(cx *core.Scope) core.Node { return composerBoardsMenu(cx, app) },
+					},
+
 					// Provider, model, mode, thinking and provider option controls
 					core.Group(composerProviderControls(cx, app, compactChip)),
 
