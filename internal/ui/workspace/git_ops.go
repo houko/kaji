@@ -116,7 +116,7 @@ func (g *gitOps) run(cx *core.Scope, timeout time.Duration, op func(ctx context.
 	}
 	w := *ws
 	base := g.baseBranch()
-	done := g.app.GitRecovery.BeginCheckoutOp()
+	done := g.app.GitRecovery.BeginCheckoutOp(w.ID)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()

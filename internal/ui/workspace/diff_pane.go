@@ -319,7 +319,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 							msg := strings.TrimSpace(commitMsg.GetUntracked())
 							w := *ws
 							committing.Set(true)
-							done := app.GitRecovery.BeginCheckoutOp()
+							done := app.GitRecovery.BeginCheckoutOp(w.ID)
 							go func() {
 								ctx, cancel := context.WithTimeout(context.Background(), metadataRequestTimeout)
 								defer cancel()

@@ -43,11 +43,12 @@ type GitFailure struct {
 	Paused bool
 }
 
-// GitRecoveryState holds the failure the recovery card offers to an agent, the user's extra instruction and target, and the checkout operations in flight.
+// GitRecoveryState holds, per workspace, the failure the recovery card offers to an agent and the checkout operations in flight, plus the user's extra instruction and target.
 type GitRecoveryState struct {
-	app      *AppState
-	failure  *core.Signal[*GitFailure]
-	inFlight *core.Signal[int]
+	app *AppState
+	// failures and inFlight are keyed by workspace ID, so an operation in one workspace neither clears nor blocks another workspace's card.
+	failures *core.Signal[map[string]*GitFailure]
+	inFlight *core.Signal[map[string]int]
 	// Instruction is the optional extra instruction appended to the recovery prompt.
 	Instruction *core.Signal[string]
 	// Target is the agent ID that receives the prompt, GitRecoveryNewAgent, or "" for the selected agent of the workspace.
@@ -57,22 +58,55 @@ type GitRecoveryState struct {
 func newGitRecoveryState(cx *core.Scope, s *AppState) *GitRecoveryState {
 	return &GitRecoveryState{
 		app:         s,
-		failure:     core.NewSignal[*GitFailure](cx, nil),
-		inFlight:    core.NewSignal(cx, 0),
+		failures:    core.NewSignalFunc(cx, map[string]*GitFailure{}, nil),
+		inFlight:    core.NewSignalFunc(cx, map[string]int{}, nil),
 		Instruction: core.NewSignal(cx, ""),
 		Target:      core.NewSignal(cx, ""),
 	}
 }
 
-// BeginCheckoutOp marks a commit, push or merge as running until the returned func is called; both run on the UI thread. A new attempt replaces the failure of the previous one.
-func (g *GitRecoveryState) BeginCheckoutOp() (done func()) {
-	g.inFlight.Update(func(n int) int { return n + 1 })
-	g.failure.Set(nil)
-	return func() { g.inFlight.Update(func(n int) int { return max(n-1, 0) }) }
+// BeginCheckoutOp marks a commit, push or merge of workspace wsID as running until the returned func is called; both run on the UI thread. A new attempt replaces the failure of the previous one in that workspace.
+func (g *GitRecoveryState) BeginCheckoutOp(wsID string) (done func()) {
+	g.inFlight.Update(func(m map[string]int) map[string]int { return withCount(m, wsID, 1) })
+	g.setFailure(wsID, nil)
+	return func() { g.inFlight.Update(func(m map[string]int) map[string]int { return withCount(m, wsID, -1) }) }
 }
 
-// Busy reports whether a checkout operation is still running; recovery waits for it (Orca's admitSourceControlRecovery).
-func (g *GitRecoveryState) Busy() bool { return g.inFlight.Get() > 0 }
+// withCount returns a copy of m with the count of id moved by delta, dropping it at zero.
+func withCount(m map[string]int, id string, delta int) map[string]int {
+	out := make(map[string]int, len(m)+1)
+	for k, v := range m {
+		out[k] = v
+	}
+	if n := out[id] + delta; n > 0 {
+		out[id] = n
+	} else {
+		delete(out, id)
+	}
+	return out
+}
+
+// setFailure records f as the failure of workspace wsID, or clears it when f is nil.
+func (g *GitRecoveryState) setFailure(wsID string, f *GitFailure) {
+	g.failures.Update(func(m map[string]*GitFailure) map[string]*GitFailure {
+		out := make(map[string]*GitFailure, len(m)+1)
+		for k, v := range m {
+			out[k] = v
+		}
+		if f == nil {
+			delete(out, wsID)
+		} else {
+			out[wsID] = f
+		}
+		return out
+	})
+}
+
+// Busy reports whether a checkout operation of the selected workspace is still running; recovery waits for it (Orca's admitSourceControlRecovery).
+func (g *GitRecoveryState) Busy() bool {
+	ws := g.app.SelectedWorkspace()
+	return ws != nil && g.inFlight.Get()[ws.ID] > 0
+}
 
 // RecordFailure keeps a failed commit, push or merge of ws for the recovery card when an agent can fix it, and reports whether it did. commitMessage is the attempted commit's message; baseBranch is the branch a merge was merging with, set only by the merge operations.
 func (g *GitRecoveryState) RecordFailure(ws protocol.Workspace, err error, commitMessage, baseBranch string) bool {
@@ -85,7 +119,7 @@ func (g *GitRecoveryState) RecordFailure(ws protocol.Workspace, err error, commi
 	if st := g.app.CheckoutStatus.GetUntracked(); st != nil && st.Cwd == ws.Cwd {
 		f.Branch = st.Branch
 	}
-	g.failure.Set(f)
+	g.setFailure(ws.ID, f)
 	g.Instruction.Set("")
 	return true
 }
@@ -121,10 +155,7 @@ func (g *GitRecoveryState) Active() *GitFailure {
 	if st := g.app.CheckoutStatus.Get(); st != nil && st.Cwd == ws.Cwd && len(st.ConflictFiles) > 0 {
 		return &GitFailure{Kind: GitRecoveryConflict, WorkspaceID: ws.ID, Cwd: ws.Cwd, Branch: st.Branch, Operation: st.Operation, ConflictFiles: st.ConflictFiles, Paused: true}
 	}
-	if f := g.failure.Get(); f != nil && f.WorkspaceID == ws.ID {
-		return f
-	}
-	return nil
+	return g.failures.Get()[ws.ID]
 }
 
 // CanSend reports whether the active failure can go to an agent now: no checkout operation is running and, for conflicts, unresolved files remain.
@@ -136,9 +167,11 @@ func (g *GitRecoveryState) CanSend() bool {
 	return f.Kind != GitRecoveryConflict || len(f.ConflictFiles) > 0
 }
 
-// Dismiss drops the recorded failure; conflicts git is stopped on stay until they are resolved.
+// Dismiss drops the selected workspace's recorded failure; conflicts git is stopped on stay until they are resolved.
 func (g *GitRecoveryState) Dismiss() {
-	g.failure.Set(nil)
+	if ws := g.app.SelectedWorkspace(); ws != nil {
+		g.setFailure(ws.ID, nil)
+	}
 	g.Instruction.Set("")
 }
 
@@ -193,7 +226,7 @@ func (g *GitRecoveryState) Send() {
 	g.app.ActivePane.Set(PaneChat)
 	g.app.dispatchPrompt(prompt, nil, false)
 	if !f.Paused {
-		g.failure.Set(nil)
+		g.setFailure(f.WorkspaceID, nil)
 	}
 	g.Instruction.Set("")
 }

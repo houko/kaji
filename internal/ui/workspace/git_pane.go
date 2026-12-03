@@ -256,7 +256,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 										return
 									}
 									w := *ws
-									done := app.GitRecovery.BeginCheckoutOp()
+									done := app.GitRecovery.BeginCheckoutOp(w.ID)
 									go func() {
 										// Pre-push hooks may run a test suite, so the push gets as long as a merge.
 										ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
