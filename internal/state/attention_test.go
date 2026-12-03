@@ -131,7 +131,9 @@ func TestAttentionAgent(t *testing.T) {
 	childOf := func(parent string, then func(*protocol.AgentSnapshot)) func(*protocol.AgentSnapshot) {
 		return func(a *protocol.AgentSnapshot) {
 			a.ParentAgentID = parent
-			then(a)
+			if then != nil {
+				then(a)
+			}
 		}
 	}
 
