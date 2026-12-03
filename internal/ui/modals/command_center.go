@@ -376,6 +376,8 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 		case id == "tab:reveal":
 			app.ExplorerTab.Set("files")
 			app.ExplorerOpen.Set(true)
+		case id == "agent-move":
+			app.AgentMove.Open(app.SelectedAgentID.GetUntracked(), "", "")
 		case strings.HasPrefix(id, "agent-model:"):
 			app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: app.SelectedAgentID.GetUntracked(), Model: strings.TrimPrefix(id, "agent-model:")})
 		case strings.HasPrefix(id, "agent-mode:"):
@@ -458,6 +460,9 @@ func agentControlItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 	}
 	group := locales.ShellGroupAgent(cx)
 	var out []base.CommandItem
+	if !app.SelectedAgentMoved() {
+		out = append(out, base.CommandItem{ID: "agent-move", Label: locales.AgentMoveAction(cx), Keywords: []string{"move", "copy", "host", "another machine"}, Group: group, Icon: lucide.ArrowRightLeft()})
+	}
 	for _, p := range app.Profiles.Get() {
 		out = append(out, base.CommandItem{ID: "agent-profile:" + p.ID, Label: locales.ShellUseProfile(cx, p.Name), Description: p.Description, Group: group, Icon: lucide.UserCheck(), Checked: app.SelectedProfileID.Get() == p.ID})
 	}

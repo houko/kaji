@@ -65,10 +65,12 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"run_workflow":             protocol.PermAutomationManage,
 
 	// Hosts and providers
-	"list_hosts":       protocol.PermWorkspaceRead,
-	"list_providers":   protocol.PermWorkspaceRead,
-	"list_models":      protocol.PermWorkspaceRead,
-	"inspect_provider": protocol.PermWorkspaceRead,
+	"list_hosts": protocol.PermWorkspaceRead,
+	// Asking to move an agent only raises a confirmation card for the user.
+	"request_agent_move": protocol.PermWorkspaceWrite,
+	"list_providers":     protocol.PermWorkspaceRead,
+	"list_models":        protocol.PermWorkspaceRead,
+	"inspect_provider":   protocol.PermWorkspaceRead,
 
 	// Workspaces, scripts and terminals. Terminal input runs arbitrary shell commands outside any agent's approvals, so it needs workspace.manage.
 	"list_workspaces":        protocol.PermWorkspaceRead,

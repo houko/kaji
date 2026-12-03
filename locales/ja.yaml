@@ -136,6 +136,98 @@ agentFork:
   message: フォーク
 agentArchive:
   message: アーカイブ
+agentMoveAction:
+  message: "別のホストで続ける…"
+agentMoveTitle:
+  message: "別のホストで続ける"
+agentMoveHost:
+  message: "ホスト"
+agentMoveNoHosts:
+  message: "接続済みのホストがありません。「設定 → ホスト」で追加してください。"
+agentMoveHostOffline:
+  message: "{name}（オフライン）"
+agentMoveModeMove:
+  message: "移動"
+agentMoveModeCopy:
+  message: "コピー"
+agentMoveModeMoveHint:
+  message: "このエージェントはここで読み取り専用になり、新しいエージェントへのリンクが付きます。"
+agentMoveModeCopyHint:
+  message: "このエージェントはここにそのまま残ります。"
+agentMoveEstimating:
+  message: "変更を計測中…"
+agentMoveFiles:
+  message: "{count, plural, other {# ファイル}}"
+agentMoveCommits:
+  message: "{count, plural, other {未プッシュのコミット # 件}}"
+agentMoveProject:
+  message: "{name} に追加"
+agentMoveSkipped:
+  message: "{count, plural, other {未追跡の # 件はここに残ります}}"
+agentMoveAddProject:
+  message: "{host} にリポジトリをクローン"
+agentMoveStartMove:
+  message: "{host} に移動"
+agentMoveStartCopy:
+  message: "{host} にコピー"
+agentMovePreparing:
+  message: "変更をまとめています"
+agentMoveSending:
+  message: "{host} に送信中"
+agentMoveImporting:
+  message: "{host} で準備中"
+agentMoveProgress:
+  message: "{sent} / {total} · 平均 {rate}/秒"
+agentMoveDone:
+  message: "{host} で続行しました"
+agentMoveDoneBranch:
+  message: "ブランチ {branch}"
+agentMoveFailed:
+  message: "移動に失敗しました"
+agentMoveCanceled:
+  message: "移動をキャンセルしました"
+agentMoveCancel:
+  message: "移動をキャンセル"
+agentMoveOpen:
+  message: "{host} で開く"
+agentMoveRetry:
+  message: "再試行"
+agentMoveBlockBusy:
+  message: "エージェントがアイドル状態で、キューや回答待ちがない必要があります。"
+agentMoveBlockMoved:
+  message: "このエージェントはすでに {host} に移動しています。"
+agentMoveBlockNotRepo:
+  message: "エージェントのフォルダはコミットのある git リポジトリではありません。"
+agentMoveBlockNoRemote:
+  message: "リポジトリに origin リモートがありません。"
+agentMoveBlockLFS:
+  message: "Git LFS ファイルを含むリポジトリはこのホストに残ります。"
+agentMoveBlockSubmodules:
+  message: "git サブモジュールを含むリポジトリは移動できません。"
+agentMoveBlockConflicts:
+  message: "先にマージの競合を解消してください。"
+agentMoveBlockTooLarge:
+  message: "変更が {size} あり、上限の {limit} を超えています。先にブランチをプッシュしてください。"
+agentMoveBlockTooManyFiles:
+  message: "{files} は上限の {limit} を超えています。"
+agentMoveBlockHostOffline:
+  message: "{host} はオフラインです。"
+agentMoveBlockProviderMissing:
+  message: "{host} では {provider} を利用できません。"
+agentMoveBlockProjectMissing:
+  message: "{host} にはこのリポジトリのプロジェクトがありません。"
+agentMoveBlockBranchDiverged:
+  message: "{host} の {branch} には、このエージェントにないコミットがあります。"
+agentMovedBanner:
+  message: "{host} に移動しました。ここでの会話は読み取り専用です。"
+agentMoveProposalMove:
+  message: "エージェントが {host} で続けることを求めています。"
+agentMoveProposalCopy:
+  message: "エージェントが {host} へのコピーを求めています。"
+agentMoveProposalReview:
+  message: "確認"
+agentMoveProposalDismiss:
+  message: "断る"
 agentPRChecksFailed:
   message: チェック失敗
 agentPRUnresolvedThreads:

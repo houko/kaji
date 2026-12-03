@@ -57,6 +57,8 @@ type liveAgent struct {
 	turnCP *turnCheckpoint
 	// autoReviewNoticed is set once this session showed the auto review unavailable notice; choosing auto mode again clears it (see auto_review.go).
 	autoReviewNoticed bool
+	// moving holds prompts off while another host imports the agent (see agent_move.go).
+	moving bool
 }
 
 // Manager owns the lifecycle state machine, timeline persistence, permission prompts,
@@ -396,12 +398,18 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 		la.mu.Unlock()
 		return protocol.AgentSnapshot{}, errors.New("agent is closed")
 	}
+	if err := movePromptErrLocked(la); err != nil {
+		la.mu.Unlock()
+		return protocol.AgentSnapshot{}, err
+	}
 	if src != nil && src.Kind == protocol.AgentMessageKindGoal && !la.goalTurnReadyLocked() {
 		// The goal was paused or cleared, or other work started, after continueGoal checked; that work's end sends the goal turn instead.
 		snap := la.snap
 		la.mu.Unlock()
 		return snap, nil
 	}
+	// A message withdraws a move the agent proposed.
+	la.snap.MoveProposal = nil
 	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session.
 	if la.rewinding || la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing {
 		la.snap.QueuedMessages = append(la.snap.QueuedMessages, protocol.QueuedMessage{
@@ -531,6 +539,7 @@ func (m *Manager) steer(agentID, text string, src *protocol.AgentMessageSource) 
 	if row, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, item); err == nil {
 		la.mu.Lock()
 		la.snap.LastSequence = row.Sequence
+		la.snap.MoveProposal = nil
 		saved, _ := m.store.SaveAgent(la.snap)
 		la.snap = saved
 		snap = saved

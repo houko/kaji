@@ -331,6 +331,9 @@ type AppState struct {
 	// Workspace cleanup (Fleet > Cleanup)
 	Cleanup *WorkspaceCleanupState
 
+	// Continue on host sheet: moving or copying an idle agent to a connected host
+	AgentMove *AgentMoveState
+
 	// Per-agent timelines & live PTY sessions
 	mu             sync.Mutex
 	timelines      map[string]*core.Signal[[]protocol.TimelineRow]
@@ -537,6 +540,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.ContentSearch = newContentSearchState(cx, s)
 	s.Resources = newResourcesState(cx, s)
 	s.Cleanup = newWorkspaceCleanupState(cx, s)
+	s.AgentMove = newAgentMoveState(cx, s)
 
 	cx.Cleanup(func() {
 		s.shutdown()

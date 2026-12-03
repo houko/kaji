@@ -63,6 +63,13 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgArenaLaunchReq:             reqWorkspaceManage,
 	protocol.MsgArenaAdoptReq:              reqWorkspaceManage,
 	protocol.MsgClearAgentAttentionReq:     reqWorkspaceWrite,
+	// Moving an agent creates a workspace and agent on the destination and leaves the source read-only, so starting or canceling one needs workspace.manage, like creating a workspace. The destination's preflight reads its projects; its import creates a worktree, maybe a cloned project, and an agent.
+	protocol.MsgAgentMoveEstimateReq:    reqWorkspaceRead,
+	protocol.MsgAgentMoveStartReq:       reqWorkspaceManage,
+	protocol.MsgAgentMoveCancelReq:      reqWorkspaceManage,
+	protocol.MsgAgentMoveListReq:        reqWorkspaceRead,
+	protocol.MsgAgentImportPreflightReq: reqWorkspaceRead,
+	protocol.MsgAgentImportReq:          reqWorkspaceManage,
 
 	// Background work and provider subagents
 	protocol.MsgBackgroundWorkListReq:       reqReadOrHub,
@@ -359,6 +366,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgBrowserCommandEvent:           reqWorkspaceWrite,
 	protocol.MsgBrowserAutomationExecuteEvent: reqWorkspaceWrite,
 	protocol.MsgAgentAttentionEvent:           reqReadOrHub,
+	protocol.MsgAgentMoveProgress:             reqWorkspaceRead,
 	protocol.MsgTerminalAttentionEvent:        reqWorkspaceRead,
 	protocol.MsgChangeRequestWatchesEvent:     reqWorkspaceRead,
 	protocol.MsgReviewNotesEvent:              reqWorkspaceRead,

@@ -300,6 +300,8 @@ type AgentSnapshot struct {
 	LastAssistantText string `json:"lastAssistantText,omitempty"`
 	// SideChatOf is set on a side chat: a quick conversation beside agent SideChatOf (also its ParentAgentID), seeded with that agent's context, kept out of agent lists and archived or deleted with it.
 	SideChatOf string `json:"sideChatOf,omitempty"`
+	// MoveProposal is a move to another host the agent asked for, waiting on the user's confirmation.
+	MoveProposal *AgentMoveProposal `json:"moveProposal,omitempty"`
 }
 
 // ProviderSessionSummary describes a historical provider session available to import/resume.

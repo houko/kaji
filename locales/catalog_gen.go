@@ -50,6 +50,30 @@ var Parameters = map[string][]string{
 	"MachineDisk":                    {"free"},
 	"MachineIdle":                    {"duration"},
 	"MachineAgentsRunning":           {"count"},
+	"AgentMoveHostOffline":           {"name"},
+	"AgentMoveFiles":                 {"count"},
+	"AgentMoveCommits":               {"count"},
+	"AgentMoveProject":               {"name"},
+	"AgentMoveSkipped":               {"count"},
+	"AgentMoveAddProject":            {"host"},
+	"AgentMoveStartMove":             {"host"},
+	"AgentMoveStartCopy":             {"host"},
+	"AgentMoveSending":               {"host"},
+	"AgentMoveImporting":             {"host"},
+	"AgentMoveProgress":              {"sent", "total", "rate"},
+	"AgentMoveDone":                  {"host"},
+	"AgentMoveDoneBranch":            {"branch"},
+	"AgentMoveOpen":                  {"host"},
+	"AgentMoveBlockMoved":            {"host"},
+	"AgentMoveBlockTooLarge":         {"size", "limit"},
+	"AgentMoveBlockTooManyFiles":     {"files", "limit"},
+	"AgentMoveBlockHostOffline":      {"host"},
+	"AgentMoveBlockProviderMissing":  {"provider", "host"},
+	"AgentMoveBlockProjectMissing":   {"host"},
+	"AgentMoveBlockBranchDiverged":   {"branch", "host"},
+	"AgentMovedBanner":               {"host"},
+	"AgentMoveProposalMove":          {"host"},
+	"AgentMoveProposalCopy":          {"host"},
 	"AgentPRUnresolvedThreads":       {"count"},
 	"AgentPRFailureCLIMissing":       {"cli"},
 	"AgentPRFailureNotAuthenticated": {"command"},
@@ -219,6 +243,30 @@ type Translation struct {
 	MachineDisk                    func(free string) string
 	MachineIdle                    func(duration string) string
 	MachineAgentsRunning           func(count int) string
+	AgentMoveHostOffline           func(name string) string
+	AgentMoveFiles                 func(count int) string
+	AgentMoveCommits               func(count int) string
+	AgentMoveProject               func(name string) string
+	AgentMoveSkipped               func(count int) string
+	AgentMoveAddProject            func(host string) string
+	AgentMoveStartMove             func(host string) string
+	AgentMoveStartCopy             func(host string) string
+	AgentMoveSending               func(host string) string
+	AgentMoveImporting             func(host string) string
+	AgentMoveProgress              func(sent string, total string, rate string) string
+	AgentMoveDone                  func(host string) string
+	AgentMoveDoneBranch            func(branch string) string
+	AgentMoveOpen                  func(host string) string
+	AgentMoveBlockMoved            func(host string) string
+	AgentMoveBlockTooLarge         func(size string, limit string) string
+	AgentMoveBlockTooManyFiles     func(files string, limit string) string
+	AgentMoveBlockHostOffline      func(host string) string
+	AgentMoveBlockProviderMissing  func(provider string, host string) string
+	AgentMoveBlockProjectMissing   func(host string) string
+	AgentMoveBlockBranchDiverged   func(branch string, host string) string
+	AgentMovedBanner               func(host string) string
+	AgentMoveProposalMove          func(host string) string
+	AgentMoveProposalCopy          func(host string) string
 	AgentPRUnresolvedThreads       func(count int) string
 	AgentPRFailureCLIMissing       func(cli string) string
 	AgentPRFailureNotAuthenticated func(command string) string
@@ -443,6 +491,28 @@ const (
 	textAgentRewind
 	textAgentFork
 	textAgentArchive
+	textAgentMoveAction
+	textAgentMoveTitle
+	textAgentMoveHost
+	textAgentMoveNoHosts
+	textAgentMoveModeMove
+	textAgentMoveModeCopy
+	textAgentMoveModeMoveHint
+	textAgentMoveModeCopyHint
+	textAgentMoveEstimating
+	textAgentMovePreparing
+	textAgentMoveFailed
+	textAgentMoveCanceled
+	textAgentMoveCancel
+	textAgentMoveRetry
+	textAgentMoveBlockBusy
+	textAgentMoveBlockNotRepo
+	textAgentMoveBlockNoRemote
+	textAgentMoveBlockLFS
+	textAgentMoveBlockSubmodules
+	textAgentMoveBlockConflicts
+	textAgentMoveProposalReview
+	textAgentMoveProposalDismiss
 	textAgentPRChecksFailed
 	textAgentPRConflict
 	textAgentPRBehind
@@ -1731,6 +1801,28 @@ var keyOfText = [numTexts]string{
 	"agentRewind",
 	"agentFork",
 	"agentArchive",
+	"agentMoveAction",
+	"agentMoveTitle",
+	"agentMoveHost",
+	"agentMoveNoHosts",
+	"agentMoveModeMove",
+	"agentMoveModeCopy",
+	"agentMoveModeMoveHint",
+	"agentMoveModeCopyHint",
+	"agentMoveEstimating",
+	"agentMovePreparing",
+	"agentMoveFailed",
+	"agentMoveCanceled",
+	"agentMoveCancel",
+	"agentMoveRetry",
+	"agentMoveBlockBusy",
+	"agentMoveBlockNotRepo",
+	"agentMoveBlockNoRemote",
+	"agentMoveBlockLFS",
+	"agentMoveBlockSubmodules",
+	"agentMoveBlockConflicts",
+	"agentMoveProposalReview",
+	"agentMoveProposalDismiss",
 	"agentPRChecksFailed",
 	"agentPRConflict",
 	"agentPRBehind",
@@ -3017,6 +3109,28 @@ var textsEn = i18n.NewTexts(""+
 	"Rewind"+
 	"Fork"+
 	"Archive"+
+	"Continue on host…"+
+	"Continue on another host"+
+	"Host"+
+	"No connected hosts. Add one under Settings → Hosts."+
+	"Move"+
+	"Copy"+
+	"This agent becomes read-only here and links to the new one."+
+	"This agent stays here unchanged."+
+	"Measuring changes…"+
+	"Packing changes"+
+	"Move failed"+
+	"Move canceled"+
+	"Cancel move"+
+	"Try again"+
+	"The agent must be idle with nothing queued or waiting for an answer."+
+	"The agent's folder is not a git repository with commits."+
+	"The repository has no origin remote."+
+	"Repositories with Git LFS files stay on this host."+
+	"Repositories with git submodules cannot move."+
+	"Resolve the merge conflicts first."+
+	"Review"+
+	"Decline"+
 	"Checks failed"+
 	"Merge conflict"+
 	"Behind the base branch"+
@@ -4299,6 +4413,28 @@ var textsEn = i18n.NewTexts(""+
 		5,
 		6,
 		4,
+		7,
+		19,
+		24,
+		4,
+		53,
+		4,
+		4,
+		59,
+		32,
+		20,
+		15,
+		11,
+		13,
+		11,
+		9,
+		68,
+		56,
+		36,
+		50,
+		45,
+		34,
+		6,
 		7,
 		13,
 		14,
@@ -5586,6 +5722,28 @@ var textsJa = i18n.NewTexts(""+
 	"巻き戻し"+
 	"フォーク"+
 	"アーカイブ"+
+	"別のホストで続ける…"+
+	"別のホストで続ける"+
+	"ホスト"+
+	"接続済みのホストがありません。「設定 → ホスト」で追加してください。"+
+	"移動"+
+	"コピー"+
+	"このエージェントはここで読み取り専用になり、新しいエージェントへのリンクが付きます。"+
+	"このエージェントはここにそのまま残ります。"+
+	"変更を計測中…"+
+	"変更をまとめています"+
+	"移動に失敗しました"+
+	"移動をキャンセルしました"+
+	"移動をキャンセル"+
+	"再試行"+
+	"エージェントがアイドル状態で、キューや回答待ちがない必要があります。"+
+	"エージェントのフォルダはコミットのある git リポジトリではありません。"+
+	"リポジトリに origin リモートがありません。"+
+	"Git LFS ファイルを含むリポジトリはこのホストに残ります。"+
+	"git サブモジュールを含むリポジトリは移動できません。"+
+	"先にマージの競合を解消してください。"+
+	"確認"+
+	"断る"+
 	"チェック失敗"+
 	"マージコンフリクトあり"+
 	"ベースブランチより遅れています"+
@@ -6869,6 +7027,28 @@ var textsJa = i18n.NewTexts(""+
 		12,
 		12,
 		15,
+		30,
+		27,
+		9,
+		101,
+		6,
+		9,
+		126,
+		63,
+		21,
+		30,
+		27,
+		36,
+		24,
+		9,
+		102,
+		101,
+		59,
+		80,
+		76,
+		54,
+		6,
+		6,
 		18,
 		33,
 		45,
@@ -8155,6 +8335,28 @@ var textsZhHans = i18n.NewTexts(""+
 	"回退"+
 	"分叉"+
 	"归档"+
+	"在其他主机上继续…"+
+	"在其他主机上继续"+
+	"主机"+
+	"没有已连接的主机。请在“设置 → 主机”中添加。"+
+	"移动"+
+	"复制"+
+	"此处的代理将变为只读，并链接到新的代理。"+
+	"此处的代理保持不变。"+
+	"正在统计改动…"+
+	"正在打包改动"+
+	"移动失败"+
+	"移动已取消"+
+	"取消移动"+
+	"重试"+
+	"代理必须空闲，且没有排队或等待回复的内容。"+
+	"代理所在的文件夹不是包含提交的 git 仓库。"+
+	"该仓库没有 origin 远程。"+
+	"包含 Git LFS 文件的仓库只能留在本机。"+
+	"包含 git 子模块的仓库无法移动。"+
+	"请先解决合并冲突。"+
+	"查看"+
+	"拒绝"+
 	"检查未通过"+
 	"存在合并冲突"+
 	"落后于基础分支"+
@@ -9436,6 +9638,28 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		6,
 		6,
+		6,
+		6,
+		27,
+		24,
+		6,
+		68,
+		6,
+		6,
+		60,
+		30,
+		21,
+		18,
+		12,
+		15,
+		12,
+		6,
+		63,
+		59,
+		32,
+		51,
+		44,
+		27,
 		6,
 		6,
 		15,
@@ -10733,6 +10957,78 @@ func Supply(lang string, t Translation) {
 	if t.MachineAgentsRunning != nil {
 		s.MachineAgentsRunning = t.MachineAgentsRunning
 	}
+	if t.AgentMoveHostOffline != nil {
+		s.AgentMoveHostOffline = t.AgentMoveHostOffline
+	}
+	if t.AgentMoveFiles != nil {
+		s.AgentMoveFiles = t.AgentMoveFiles
+	}
+	if t.AgentMoveCommits != nil {
+		s.AgentMoveCommits = t.AgentMoveCommits
+	}
+	if t.AgentMoveProject != nil {
+		s.AgentMoveProject = t.AgentMoveProject
+	}
+	if t.AgentMoveSkipped != nil {
+		s.AgentMoveSkipped = t.AgentMoveSkipped
+	}
+	if t.AgentMoveAddProject != nil {
+		s.AgentMoveAddProject = t.AgentMoveAddProject
+	}
+	if t.AgentMoveStartMove != nil {
+		s.AgentMoveStartMove = t.AgentMoveStartMove
+	}
+	if t.AgentMoveStartCopy != nil {
+		s.AgentMoveStartCopy = t.AgentMoveStartCopy
+	}
+	if t.AgentMoveSending != nil {
+		s.AgentMoveSending = t.AgentMoveSending
+	}
+	if t.AgentMoveImporting != nil {
+		s.AgentMoveImporting = t.AgentMoveImporting
+	}
+	if t.AgentMoveProgress != nil {
+		s.AgentMoveProgress = t.AgentMoveProgress
+	}
+	if t.AgentMoveDone != nil {
+		s.AgentMoveDone = t.AgentMoveDone
+	}
+	if t.AgentMoveDoneBranch != nil {
+		s.AgentMoveDoneBranch = t.AgentMoveDoneBranch
+	}
+	if t.AgentMoveOpen != nil {
+		s.AgentMoveOpen = t.AgentMoveOpen
+	}
+	if t.AgentMoveBlockMoved != nil {
+		s.AgentMoveBlockMoved = t.AgentMoveBlockMoved
+	}
+	if t.AgentMoveBlockTooLarge != nil {
+		s.AgentMoveBlockTooLarge = t.AgentMoveBlockTooLarge
+	}
+	if t.AgentMoveBlockTooManyFiles != nil {
+		s.AgentMoveBlockTooManyFiles = t.AgentMoveBlockTooManyFiles
+	}
+	if t.AgentMoveBlockHostOffline != nil {
+		s.AgentMoveBlockHostOffline = t.AgentMoveBlockHostOffline
+	}
+	if t.AgentMoveBlockProviderMissing != nil {
+		s.AgentMoveBlockProviderMissing = t.AgentMoveBlockProviderMissing
+	}
+	if t.AgentMoveBlockProjectMissing != nil {
+		s.AgentMoveBlockProjectMissing = t.AgentMoveBlockProjectMissing
+	}
+	if t.AgentMoveBlockBranchDiverged != nil {
+		s.AgentMoveBlockBranchDiverged = t.AgentMoveBlockBranchDiverged
+	}
+	if t.AgentMovedBanner != nil {
+		s.AgentMovedBanner = t.AgentMovedBanner
+	}
+	if t.AgentMoveProposalMove != nil {
+		s.AgentMoveProposalMove = t.AgentMoveProposalMove
+	}
+	if t.AgentMoveProposalCopy != nil {
+		s.AgentMoveProposalCopy = t.AgentMoveProposalCopy
+	}
 	if t.AgentPRUnresolvedThreads != nil {
 		s.AgentPRUnresolvedThreads = t.AgentPRUnresolvedThreads
 	}
@@ -11816,6 +12112,831 @@ func AgentArchive(cx *core.Scope) string { return For(cx).AgentArchive() }
 
 // AgentArchive is the package's AgentArchive in the language of msgs.
 func (msgs Messages) AgentArchive() string { return msgs.text(textAgentArchive) }
+
+// AgentMoveAction says "Continue on host…"
+// in the language the app shows under cx.
+func AgentMoveAction(cx *core.Scope) string { return For(cx).AgentMoveAction() }
+
+// AgentMoveAction is the package's AgentMoveAction in the language of msgs.
+func (msgs Messages) AgentMoveAction() string { return msgs.text(textAgentMoveAction) }
+
+// AgentMoveTitle says "Continue on another host"
+// in the language the app shows under cx.
+func AgentMoveTitle(cx *core.Scope) string { return For(cx).AgentMoveTitle() }
+
+// AgentMoveTitle is the package's AgentMoveTitle in the language of msgs.
+func (msgs Messages) AgentMoveTitle() string { return msgs.text(textAgentMoveTitle) }
+
+// AgentMoveHost says "Host"
+// in the language the app shows under cx.
+func AgentMoveHost(cx *core.Scope) string { return For(cx).AgentMoveHost() }
+
+// AgentMoveHost is the package's AgentMoveHost in the language of msgs.
+func (msgs Messages) AgentMoveHost() string { return msgs.text(textAgentMoveHost) }
+
+// AgentMoveNoHosts says "No connected hosts. Add one under Settings → Hosts."
+// in the language the app shows under cx.
+func AgentMoveNoHosts(cx *core.Scope) string { return For(cx).AgentMoveNoHosts() }
+
+// AgentMoveNoHosts is the package's AgentMoveNoHosts in the language of msgs.
+func (msgs Messages) AgentMoveNoHosts() string { return msgs.text(textAgentMoveNoHosts) }
+
+// AgentMoveHostOffline says "{name} (offline)"
+// in the language the app shows under cx.
+func AgentMoveHostOffline(cx *core.Scope, name string) string {
+	return For(cx).AgentMoveHostOffline(name)
+}
+
+// AgentMoveHostOffline is the package's AgentMoveHostOffline in the language of msgs.
+func (msgs Messages) AgentMoveHostOffline(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveHostOffline(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveHostOffline; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " (offline)"
+		case "ja":
+			return name + "（オフライン）"
+		case "zh-Hans":
+			return name + "（离线）"
+		}
+	}
+}
+
+// AgentMoveModeMove says "Move"
+// in the language the app shows under cx.
+func AgentMoveModeMove(cx *core.Scope) string { return For(cx).AgentMoveModeMove() }
+
+// AgentMoveModeMove is the package's AgentMoveModeMove in the language of msgs.
+func (msgs Messages) AgentMoveModeMove() string { return msgs.text(textAgentMoveModeMove) }
+
+// AgentMoveModeCopy says "Copy"
+// in the language the app shows under cx.
+func AgentMoveModeCopy(cx *core.Scope) string { return For(cx).AgentMoveModeCopy() }
+
+// AgentMoveModeCopy is the package's AgentMoveModeCopy in the language of msgs.
+func (msgs Messages) AgentMoveModeCopy() string { return msgs.text(textAgentMoveModeCopy) }
+
+// AgentMoveModeMoveHint says "This agent becomes read-only here and links to the new one."
+// in the language the app shows under cx.
+func AgentMoveModeMoveHint(cx *core.Scope) string { return For(cx).AgentMoveModeMoveHint() }
+
+// AgentMoveModeMoveHint is the package's AgentMoveModeMoveHint in the language of msgs.
+func (msgs Messages) AgentMoveModeMoveHint() string { return msgs.text(textAgentMoveModeMoveHint) }
+
+// AgentMoveModeCopyHint says "This agent stays here unchanged."
+// in the language the app shows under cx.
+func AgentMoveModeCopyHint(cx *core.Scope) string { return For(cx).AgentMoveModeCopyHint() }
+
+// AgentMoveModeCopyHint is the package's AgentMoveModeCopyHint in the language of msgs.
+func (msgs Messages) AgentMoveModeCopyHint() string { return msgs.text(textAgentMoveModeCopyHint) }
+
+// AgentMoveEstimating says "Measuring changes…"
+// in the language the app shows under cx.
+func AgentMoveEstimating(cx *core.Scope) string { return For(cx).AgentMoveEstimating() }
+
+// AgentMoveEstimating is the package's AgentMoveEstimating in the language of msgs.
+func (msgs Messages) AgentMoveEstimating() string { return msgs.text(textAgentMoveEstimating) }
+
+// AgentMoveFiles says "{count, plural, one {# file} other {# files}}"
+// in the language the app shows under cx.
+func AgentMoveFiles(cx *core.Scope, count int) string { return For(cx).AgentMoveFiles(count) }
+
+// AgentMoveFiles is the package's AgentMoveFiles in the language of msgs.
+func (msgs Messages) AgentMoveFiles(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveFiles(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveFiles; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" file")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" files")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" ファイル")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个文件")
+			}
+			return b.String()
+		}
+	}
+}
+
+// AgentMoveCommits says "{count, plural, one {# unpushed commit} other {# unpushed commits}}"
+// in the language the app shows under cx.
+func AgentMoveCommits(cx *core.Scope, count int) string { return For(cx).AgentMoveCommits(count) }
+
+// AgentMoveCommits is the package's AgentMoveCommits in the language of msgs.
+func (msgs Messages) AgentMoveCommits(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveCommits(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveCommits; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" unpushed commit")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" unpushed commits")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("未プッシュのコミット ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个未推送的提交")
+			}
+			return b.String()
+		}
+	}
+}
+
+// AgentMoveProject says "Into {name}"
+// in the language the app shows under cx.
+func AgentMoveProject(cx *core.Scope, name string) string { return For(cx).AgentMoveProject(name) }
+
+// AgentMoveProject is the package's AgentMoveProject in the language of msgs.
+func (msgs Messages) AgentMoveProject(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveProject(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveProject; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Into " + msgs.arg(name)
+		case "ja":
+			return name + " に追加"
+		case "zh-Hans":
+			return "进入 " + name
+		}
+	}
+}
+
+// AgentMoveSkipped says "{count, plural, one {# untracked entry stays behind} other {# untracked entries stay behind}}"
+// in the language the app shows under cx.
+func AgentMoveSkipped(cx *core.Scope, count int) string { return For(cx).AgentMoveSkipped(count) }
+
+// AgentMoveSkipped is the package's AgentMoveSkipped in the language of msgs.
+func (msgs Messages) AgentMoveSkipped(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveSkipped(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveSkipped; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" untracked entry stays behind")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" untracked entries stay behind")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("未追跡の ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件はここに残ります")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个未跟踪条目会留在此处")
+			}
+			return b.String()
+		}
+	}
+}
+
+// AgentMoveAddProject says "Clone the repository on {host}"
+// in the language the app shows under cx.
+func AgentMoveAddProject(cx *core.Scope, host string) string {
+	return For(cx).AgentMoveAddProject(host)
+}
+
+// AgentMoveAddProject is the package's AgentMoveAddProject in the language of msgs.
+func (msgs Messages) AgentMoveAddProject(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveAddProject(host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveAddProject; f != nil {
+			return f(host)
+		}
+		switch lang {
+		case "", "en":
+			return "Clone the repository on " + msgs.arg(host)
+		case "ja":
+			return host + " にリポジトリをクローン"
+		case "zh-Hans":
+			return "在 " + host + " 上克隆该仓库"
+		}
+	}
+}
+
+// AgentMoveStartMove says "Move to {host}"
+// in the language the app shows under cx.
+func AgentMoveStartMove(cx *core.Scope, host string) string { return For(cx).AgentMoveStartMove(host) }
+
+// AgentMoveStartMove is the package's AgentMoveStartMove in the language of msgs.
+func (msgs Messages) AgentMoveStartMove(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveStartMove(host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveStartMove; f != nil {
+			return f(host)
+		}
+		switch lang {
+		case "", "en":
+			return "Move to " + msgs.arg(host)
+		case "ja":
+			return host + " に移動"
+		case "zh-Hans":
+			return "移动到 " + host
+		}
+	}
+}
+
+// AgentMoveStartCopy says "Copy to {host}"
+// in the language the app shows under cx.
+func AgentMoveStartCopy(cx *core.Scope, host string) string { return For(cx).AgentMoveStartCopy(host) }
+
+// AgentMoveStartCopy is the package's AgentMoveStartCopy in the language of msgs.
+func (msgs Messages) AgentMoveStartCopy(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveStartCopy(host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveStartCopy; f != nil {
+			return f(host)
+		}
+		switch lang {
+		case "", "en":
+			return "Copy to " + msgs.arg(host)
+		case "ja":
+			return host + " にコピー"
+		case "zh-Hans":
+			return "复制到 " + host
+		}
+	}
+}
+
+// AgentMovePreparing says "Packing changes"
+// in the language the app shows under cx.
+func AgentMovePreparing(cx *core.Scope) string { return For(cx).AgentMovePreparing() }
+
+// AgentMovePreparing is the package's AgentMovePreparing in the language of msgs.
+func (msgs Messages) AgentMovePreparing() string { return msgs.text(textAgentMovePreparing) }
+
+// AgentMoveSending says "Sending to {host}"
+// in the language the app shows under cx.
+func AgentMoveSending(cx *core.Scope, host string) string { return For(cx).AgentMoveSending(host) }
+
+// AgentMoveSending is the package's AgentMoveSending in the language of msgs.
+func (msgs Messages) AgentMoveSending(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveSending(host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveSending; f != nil {
+			return f(host)
+		}
+		switch lang {
+		case "", "en":
+			return "Sending to " + msgs.arg(host)
+		case "ja":
+			return host + " に送信中"
+		case "zh-Hans":
+			return "正在发送到 " + host
+		}
+	}
+}
+
+// AgentMoveImporting says "Setting up on {host}"
+// in the language the app shows under cx.
+func AgentMoveImporting(cx *core.Scope, host string) string { return For(cx).AgentMoveImporting(host) }
+
+// AgentMoveImporting is the package's AgentMoveImporting in the language of msgs.
+func (msgs Messages) AgentMoveImporting(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveImporting(host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveImporting; f != nil {
+			return f(host)
+		}
+		switch lang {
+		case "", "en":
+			return "Setting up on " + msgs.arg(host)
+		case "ja":
+			return host + " で準備中"
+		case "zh-Hans":
+			return "正在 " + host + " 上准备"
+		}
+	}
+}
+
+// AgentMoveProgress says "{sent} / {total} · avg {rate}/s"
+// in the language the app shows under cx.
+func AgentMoveProgress(cx *core.Scope, sent string, total string, rate string) string {
+	return For(cx).AgentMoveProgress(sent, total, rate)
+}
+
+// AgentMoveProgress is the package's AgentMoveProgress in the language of msgs.
+func (msgs Messages) AgentMoveProgress(sent string, total string, rate string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveProgress(sent, total, rate))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveProgress; f != nil {
+			return f(sent, total, rate)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(sent) + " / " + msgs.arg(total) + " · avg " + msgs.arg(rate) + "/s"
+		case "ja":
+			return sent + " / " + total + " · 平均 " + rate + "/秒"
+		case "zh-Hans":
+			return sent + " / " + total + " · 平均 " + rate + "/秒"
+		}
+	}
+}
+
+// AgentMoveDone says "Continued on {host}"
+// in the language the app shows under cx.
+func AgentMoveDone(cx *core.Scope, host string) string { return For(cx).AgentMoveDone(host) }
+
+// AgentMoveDone is the package's AgentMoveDone in the language of msgs.
+func (msgs Messages) AgentMoveDone(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveDone(host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveDone; f != nil {
+			return f(host)
+		}
+		switch lang {
+		case "", "en":
+			return "Continued on " + msgs.arg(host)
+		case "ja":
+			return host + " で続行しました"
+		case "zh-Hans":
+			return "已在 " + host + " 上继续"
+		}
+	}
+}
+
+// AgentMoveDoneBranch says "Branch {branch}"
+// in the language the app shows under cx.
+func AgentMoveDoneBranch(cx *core.Scope, branch string) string {
+	return For(cx).AgentMoveDoneBranch(branch)
+}
+
+// AgentMoveDoneBranch is the package's AgentMoveDoneBranch in the language of msgs.
+func (msgs Messages) AgentMoveDoneBranch(branch string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveDoneBranch(branch))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveDoneBranch; f != nil {
+			return f(branch)
+		}
+		switch lang {
+		case "", "en":
+			return "Branch " + msgs.arg(branch)
+		case "ja":
+			return "ブランチ " + branch
+		case "zh-Hans":
+			return "分支 " + branch
+		}
+	}
+}
+
+// AgentMoveFailed says "Move failed"
+// in the language the app shows under cx.
+func AgentMoveFailed(cx *core.Scope) string { return For(cx).AgentMoveFailed() }
+
+// AgentMoveFailed is the package's AgentMoveFailed in the language of msgs.
+func (msgs Messages) AgentMoveFailed() string { return msgs.text(textAgentMoveFailed) }
+
+// AgentMoveCanceled says "Move canceled"
+// in the language the app shows under cx.
+func AgentMoveCanceled(cx *core.Scope) string { return For(cx).AgentMoveCanceled() }
+
+// AgentMoveCanceled is the package's AgentMoveCanceled in the language of msgs.
+func (msgs Messages) AgentMoveCanceled() string { return msgs.text(textAgentMoveCanceled) }
+
+// AgentMoveCancel says "Cancel move"
+// in the language the app shows under cx.
+func AgentMoveCancel(cx *core.Scope) string { return For(cx).AgentMoveCancel() }
+
+// AgentMoveCancel is the package's AgentMoveCancel in the language of msgs.
+func (msgs Messages) AgentMoveCancel() string { return msgs.text(textAgentMoveCancel) }
+
+// AgentMoveOpen says "Open on {host}"
+// in the language the app shows under cx.
+func AgentMoveOpen(cx *core.Scope, host string) string { return For(cx).AgentMoveOpen(host) }
+
+// AgentMoveOpen is the package's AgentMoveOpen in the language of msgs.
+func (msgs Messages) AgentMoveOpen(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveOpen(host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveOpen; f != nil {
+			return f(host)
+		}
+		switch lang {
+		case "", "en":
+			return "Open on " + msgs.arg(host)
+		case "ja":
+			return host + " で開く"
+		case "zh-Hans":
+			return "在 " + host + " 上打开"
+		}
+	}
+}
+
+// AgentMoveRetry says "Try again"
+// in the language the app shows under cx.
+func AgentMoveRetry(cx *core.Scope) string { return For(cx).AgentMoveRetry() }
+
+// AgentMoveRetry is the package's AgentMoveRetry in the language of msgs.
+func (msgs Messages) AgentMoveRetry() string { return msgs.text(textAgentMoveRetry) }
+
+// AgentMoveBlockBusy says "The agent must be idle with nothing queued or waiting for an answer."
+// in the language the app shows under cx.
+func AgentMoveBlockBusy(cx *core.Scope) string { return For(cx).AgentMoveBlockBusy() }
+
+// AgentMoveBlockBusy is the package's AgentMoveBlockBusy in the language of msgs.
+func (msgs Messages) AgentMoveBlockBusy() string { return msgs.text(textAgentMoveBlockBusy) }
+
+// AgentMoveBlockMoved says "This agent already moved to {host}."
+// in the language the app shows under cx.
+func AgentMoveBlockMoved(cx *core.Scope, host string) string {
+	return For(cx).AgentMoveBlockMoved(host)
+}
+
+// AgentMoveBlockMoved is the package's AgentMoveBlockMoved in the language of msgs.
+func (msgs Messages) AgentMoveBlockMoved(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveBlockMoved(host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveBlockMoved; f != nil {
+			return f(host)
+		}
+		switch lang {
+		case "", "en":
+			return "This agent already moved to " + msgs.arg(host) + "."
+		case "ja":
+			return "このエージェントはすでに " + host + " に移動しています。"
+		case "zh-Hans":
+			return "此代理已移动到 " + host + "。"
+		}
+	}
+}
+
+// AgentMoveBlockNotRepo says "The agent's folder is not a git repository with commits."
+// in the language the app shows under cx.
+func AgentMoveBlockNotRepo(cx *core.Scope) string { return For(cx).AgentMoveBlockNotRepo() }
+
+// AgentMoveBlockNotRepo is the package's AgentMoveBlockNotRepo in the language of msgs.
+func (msgs Messages) AgentMoveBlockNotRepo() string { return msgs.text(textAgentMoveBlockNotRepo) }
+
+// AgentMoveBlockNoRemote says "The repository has no origin remote."
+// in the language the app shows under cx.
+func AgentMoveBlockNoRemote(cx *core.Scope) string { return For(cx).AgentMoveBlockNoRemote() }
+
+// AgentMoveBlockNoRemote is the package's AgentMoveBlockNoRemote in the language of msgs.
+func (msgs Messages) AgentMoveBlockNoRemote() string { return msgs.text(textAgentMoveBlockNoRemote) }
+
+// AgentMoveBlockLFS says "Repositories with Git LFS files stay on this host."
+// in the language the app shows under cx.
+func AgentMoveBlockLFS(cx *core.Scope) string { return For(cx).AgentMoveBlockLFS() }
+
+// AgentMoveBlockLFS is the package's AgentMoveBlockLFS in the language of msgs.
+func (msgs Messages) AgentMoveBlockLFS() string { return msgs.text(textAgentMoveBlockLFS) }
+
+// AgentMoveBlockSubmodules says "Repositories with git submodules cannot move."
+// in the language the app shows under cx.
+func AgentMoveBlockSubmodules(cx *core.Scope) string { return For(cx).AgentMoveBlockSubmodules() }
+
+// AgentMoveBlockSubmodules is the package's AgentMoveBlockSubmodules in the language of msgs.
+func (msgs Messages) AgentMoveBlockSubmodules() string {
+	return msgs.text(textAgentMoveBlockSubmodules)
+}
+
+// AgentMoveBlockConflicts says "Resolve the merge conflicts first."
+// in the language the app shows under cx.
+func AgentMoveBlockConflicts(cx *core.Scope) string { return For(cx).AgentMoveBlockConflicts() }
+
+// AgentMoveBlockConflicts is the package's AgentMoveBlockConflicts in the language of msgs.
+func (msgs Messages) AgentMoveBlockConflicts() string { return msgs.text(textAgentMoveBlockConflicts) }
+
+// AgentMoveBlockTooLarge says "{size} of changes is over the {limit} limit. Push the branch first."
+// in the language the app shows under cx.
+func AgentMoveBlockTooLarge(cx *core.Scope, size string, limit string) string {
+	return For(cx).AgentMoveBlockTooLarge(size, limit)
+}
+
+// AgentMoveBlockTooLarge is the package's AgentMoveBlockTooLarge in the language of msgs.
+func (msgs Messages) AgentMoveBlockTooLarge(size string, limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveBlockTooLarge(size, limit))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveBlockTooLarge; f != nil {
+			return f(size, limit)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(size) + " of changes is over the " + msgs.arg(limit) + " limit. Push the branch first."
+		case "ja":
+			return "変更が " + size + " あり、上限の " + limit + " を超えています。先にブランチをプッシュしてください。"
+		case "zh-Hans":
+			return "改动共 " + size + "，超过 " + limit + " 的上限。请先推送分支。"
+		}
+	}
+}
+
+// AgentMoveBlockTooManyFiles says "{files} is over the limit of {limit}."
+// in the language the app shows under cx.
+func AgentMoveBlockTooManyFiles(cx *core.Scope, files string, limit string) string {
+	return For(cx).AgentMoveBlockTooManyFiles(files, limit)
+}
+
+// AgentMoveBlockTooManyFiles is the package's AgentMoveBlockTooManyFiles in the language of msgs.
+func (msgs Messages) AgentMoveBlockTooManyFiles(files string, limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveBlockTooManyFiles(files, limit))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveBlockTooManyFiles; f != nil {
+			return f(files, limit)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(files) + " is over the limit of " + msgs.arg(limit) + "."
+		case "ja":
+			return files + " は上限の " + limit + " を超えています。"
+		case "zh-Hans":
+			return files + "，超过 " + limit + " 的上限。"
+		}
+	}
+}
+
+// AgentMoveBlockHostOffline says "{host} is offline."
+// in the language the app shows under cx.
+func AgentMoveBlockHostOffline(cx *core.Scope, host string) string {
+	return For(cx).AgentMoveBlockHostOffline(host)
+}
+
+// AgentMoveBlockHostOffline is the package's AgentMoveBlockHostOffline in the language of msgs.
+func (msgs Messages) AgentMoveBlockHostOffline(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveBlockHostOffline(host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveBlockHostOffline; f != nil {
+			return f(host)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(host) + " is offline."
+		case "ja":
+			return host + " はオフラインです。"
+		case "zh-Hans":
+			return host + " 处于离线状态。"
+		}
+	}
+}
+
+// AgentMoveBlockProviderMissing says "{provider} is not available on {host}."
+// in the language the app shows under cx.
+func AgentMoveBlockProviderMissing(cx *core.Scope, provider string, host string) string {
+	return For(cx).AgentMoveBlockProviderMissing(provider, host)
+}
+
+// AgentMoveBlockProviderMissing is the package's AgentMoveBlockProviderMissing in the language of msgs.
+func (msgs Messages) AgentMoveBlockProviderMissing(provider string, host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveBlockProviderMissing(provider, host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveBlockProviderMissing; f != nil {
+			return f(provider, host)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(provider) + " is not available on " + msgs.arg(host) + "."
+		case "ja":
+			return host + " では " + provider + " を利用できません。"
+		case "zh-Hans":
+			return host + " 上没有 " + provider + "。"
+		}
+	}
+}
+
+// AgentMoveBlockProjectMissing says "{host} has no project with this repository."
+// in the language the app shows under cx.
+func AgentMoveBlockProjectMissing(cx *core.Scope, host string) string {
+	return For(cx).AgentMoveBlockProjectMissing(host)
+}
+
+// AgentMoveBlockProjectMissing is the package's AgentMoveBlockProjectMissing in the language of msgs.
+func (msgs Messages) AgentMoveBlockProjectMissing(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveBlockProjectMissing(host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveBlockProjectMissing; f != nil {
+			return f(host)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(host) + " has no project with this repository."
+		case "ja":
+			return host + " にはこのリポジトリのプロジェクトがありません。"
+		case "zh-Hans":
+			return host + " 上没有包含此仓库的项目。"
+		}
+	}
+}
+
+// AgentMoveBlockBranchDiverged says "{branch} on {host} has commits this agent lacks."
+// in the language the app shows under cx.
+func AgentMoveBlockBranchDiverged(cx *core.Scope, branch string, host string) string {
+	return For(cx).AgentMoveBlockBranchDiverged(branch, host)
+}
+
+// AgentMoveBlockBranchDiverged is the package's AgentMoveBlockBranchDiverged in the language of msgs.
+func (msgs Messages) AgentMoveBlockBranchDiverged(branch string, host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveBlockBranchDiverged(branch, host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveBlockBranchDiverged; f != nil {
+			return f(branch, host)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(branch) + " on " + msgs.arg(host) + " has commits this agent lacks."
+		case "ja":
+			return host + " の " + branch + " には、このエージェントにないコミットがあります。"
+		case "zh-Hans":
+			return host + " 上的 " + branch + " 含有此代理没有的提交。"
+		}
+	}
+}
+
+// AgentMovedBanner says "Moved to {host}. This conversation is read-only here."
+// in the language the app shows under cx.
+func AgentMovedBanner(cx *core.Scope, host string) string { return For(cx).AgentMovedBanner(host) }
+
+// AgentMovedBanner is the package's AgentMovedBanner in the language of msgs.
+func (msgs Messages) AgentMovedBanner(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMovedBanner(host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMovedBanner; f != nil {
+			return f(host)
+		}
+		switch lang {
+		case "", "en":
+			return "Moved to " + msgs.arg(host) + ". This conversation is read-only here."
+		case "ja":
+			return host + " に移動しました。ここでの会話は読み取り専用です。"
+		case "zh-Hans":
+			return "已移动到 " + host + "。此处的对话为只读。"
+		}
+	}
+}
+
+// AgentMoveProposalMove says "The agent asks to continue on {host}."
+// in the language the app shows under cx.
+func AgentMoveProposalMove(cx *core.Scope, host string) string {
+	return For(cx).AgentMoveProposalMove(host)
+}
+
+// AgentMoveProposalMove is the package's AgentMoveProposalMove in the language of msgs.
+func (msgs Messages) AgentMoveProposalMove(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveProposalMove(host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveProposalMove; f != nil {
+			return f(host)
+		}
+		switch lang {
+		case "", "en":
+			return "The agent asks to continue on " + msgs.arg(host) + "."
+		case "ja":
+			return "エージェントが " + host + " で続けることを求めています。"
+		case "zh-Hans":
+			return "代理请求在 " + host + " 上继续。"
+		}
+	}
+}
+
+// AgentMoveProposalCopy says "The agent asks to copy itself to {host}."
+// in the language the app shows under cx.
+func AgentMoveProposalCopy(cx *core.Scope, host string) string {
+	return For(cx).AgentMoveProposalCopy(host)
+}
+
+// AgentMoveProposalCopy is the package's AgentMoveProposalCopy in the language of msgs.
+func (msgs Messages) AgentMoveProposalCopy(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveProposalCopy(host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentMoveProposalCopy; f != nil {
+			return f(host)
+		}
+		switch lang {
+		case "", "en":
+			return "The agent asks to copy itself to " + msgs.arg(host) + "."
+		case "ja":
+			return "エージェントが " + host + " へのコピーを求めています。"
+		case "zh-Hans":
+			return "代理请求将自身复制到 " + host + "。"
+		}
+	}
+}
+
+// AgentMoveProposalReview says "Review"
+// in the language the app shows under cx.
+func AgentMoveProposalReview(cx *core.Scope) string { return For(cx).AgentMoveProposalReview() }
+
+// AgentMoveProposalReview is the package's AgentMoveProposalReview in the language of msgs.
+func (msgs Messages) AgentMoveProposalReview() string { return msgs.text(textAgentMoveProposalReview) }
+
+// AgentMoveProposalDismiss says "Decline"
+// in the language the app shows under cx.
+func AgentMoveProposalDismiss(cx *core.Scope) string { return For(cx).AgentMoveProposalDismiss() }
+
+// AgentMoveProposalDismiss is the package's AgentMoveProposalDismiss in the language of msgs.
+func (msgs Messages) AgentMoveProposalDismiss() string {
+	return msgs.text(textAgentMoveProposalDismiss)
+}
 
 // AgentPRChecksFailed says "Checks failed"
 // in the language the app shows under cx.
