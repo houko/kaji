@@ -19,6 +19,10 @@ type liveDiffKey struct {
 	wsID, cwd, base  string
 	mode             protocol.CheckoutDiffMode
 	ignoreWhitespace bool
+	// fromRef and toRef are a turn diff's checkpoints; a running turn's end checkpoint arriving resubscribes.
+	fromRef, toRef string
+	// noTurn is a turn scope while the agent has no turn with a checkpoint: there is nothing to subscribe to.
+	noTurn bool
 	// connected re-keys the subscription on reconnect: daemon subscriptions die with the old connection.
 	connected bool
 }
@@ -30,12 +34,25 @@ func subscribeLiveDiff(cx *core.Scope, app *state.AppState) {
 		if ws == nil {
 			return liveDiffKey{}
 		}
-		return liveDiffKey{wsID: ws.ID, cwd: ws.Cwd, base: ws.BaseBranch, mode: app.DiffMode.Get(), ignoreWhitespace: app.DiffIgnoreWhitespace.Get(), connected: app.ConnStatus.Get() == "connected"}
+		k := liveDiffKey{wsID: ws.ID, cwd: ws.Cwd, base: ws.BaseBranch, mode: app.DiffMode.Get(), ignoreWhitespace: app.DiffIgnoreWhitespace.Get(), connected: app.ConnStatus.Get() == "connected"}
+		if k.mode == protocol.DiffModeTurn {
+			if t := app.DiffReview.SelectedTurn(); t != nil {
+				k.fromRef, k.toRef = t.FromRef, t.ToRef
+			} else {
+				k.noTurn = true
+			}
+		}
+		return k
 	})
 	cx.Effect(func() {
 		k := key.Get()
 		cl := app.Client()
 		if k.cwd == "" || !k.connected || cl == nil {
+			return
+		}
+		if k.noTurn {
+			app.DiffFiles.Set(nil)
+			app.DiffReview.Error.Set(nil)
 			return
 		}
 		var mu sync.Mutex
@@ -44,10 +61,11 @@ func subscribeLiveDiff(cx *core.Scope, app *state.AppState) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			resp, err := cl.SubscribeCheckoutDiff(ctx, protocol.CheckoutDiffSubscribeRequest{Cwd: k.cwd, Mode: k.mode, BaseRef: k.base, IgnoreWhitespace: k.ignoreWhitespace}, func(d protocol.CheckoutDiffResponse) {
+			resp, err := cl.SubscribeCheckoutDiff(ctx, protocol.CheckoutDiffSubscribeRequest{Cwd: k.cwd, Mode: k.mode, BaseRef: k.base, IgnoreWhitespace: k.ignoreWhitespace, FromRef: k.fromRef, ToRef: k.toRef}, func(d protocol.CheckoutDiffResponse) {
 				app.Scope.Post(func() {
-					if app.SelectedWorkspaceID.GetUntracked() == k.wsID && app.DiffMode.GetUntracked() == k.mode {
+					if liveDiffCurrent(app, k) {
 						app.DiffFiles.Set(d.Files)
+						app.DiffReview.Error.Set(d.Error)
 					}
 				})
 			})
@@ -79,6 +97,18 @@ func subscribeLiveDiff(cx *core.Scope, app *state.AppState) {
 			}()
 		})
 	})
+}
+
+// liveDiffCurrent reports whether an update of subscription k still matches what the pane shows, without tracking.
+func liveDiffCurrent(app *state.AppState, k liveDiffKey) bool {
+	if app.SelectedWorkspaceID.GetUntracked() != k.wsID || app.DiffMode.GetUntracked() != k.mode {
+		return false
+	}
+	if k.mode != protocol.DiffModeTurn {
+		return true
+	}
+	t := core.Untracked(app.Scope, app.DiffReview.SelectedTurn)
+	return t != nil && t.FromRef == k.fromRef && t.ToRef == k.toRef
 }
 
 // diffFileNotice explains why a binary or oversized file has no diff body.

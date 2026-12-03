@@ -1164,6 +1164,42 @@ diffTooLargeFile:
   message: 文件过大，无法显示
 diffTruncated:
   message: 差异超出大小上限，部分文件仅显示统计
+diffLatestTurn:
+  message: 最近一轮
+diffTurnsGroup:
+  message: 轮次
+diffTurnOption:
+  message: "第 {number} 轮：{prompt}"
+diffTurnInProgress:
+  message: 进行中
+diffTurnStat:
+  message: "+{additions} −{deletions} · {files, plural, other {# 个文件}}"
+diffNoTurns:
+  message: 还没有带检查点的代理轮次
+diffCheckpointMissing:
+  message: 该轮次的检查点已不在仓库中
+diffSharedWorktree:
+  message: 共享工作树：本轮期间其他代理也在此运行，其改动也包含在内
+diffHideTests:
+  message: 隐藏测试
+diffOnlyTests:
+  message: 只有测试文件有改动
+diffChangedFiles:
+  message: 已更改的文件
+diffCopyPath:
+  message: 复制路径
+diffOpenInEditor:
+  message: 在编辑器中打开
+diffViewed:
+  message: 已查看
+diffFileChanged:
+  message: 已变更
+diffCollapseFile:
+  message: 折叠文件
+diffExpandFile:
+  message: 展开文件
+diffViewTurnChanges:
+  message: 查看本轮改动
 gitPRActivity:
   message: 动态
 gitPRActivityEmpty:

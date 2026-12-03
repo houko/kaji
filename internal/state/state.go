@@ -222,6 +222,8 @@ type AppState struct {
 
 	// DiffIgnoreWhitespace hides whitespace-only changes in the diff pane (git diff -w).
 	DiffIgnoreWhitespace *core.Signal[bool]
+	// DiffReview holds the diff pane's turn scope, collapsed and viewed files, and the Hide tests toggle.
+	DiffReview *DiffReviewState
 
 	// Extended Phase A-D State
 	Profiles            *core.Signal[[]protocol.AgentProfile]
@@ -479,6 +481,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 
 	s.Browser = newBrowserState(s)
 	s.Chat = newChatUXState(cx, s)
+	s.DiffReview = newDiffReviewState(cx, s)
 
 	// Hydrate persisted remote hosts beside the local host.
 	if opts.InitialAppearance != "" {
@@ -1069,14 +1072,16 @@ func (s *AppState) RefreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 	if cl == nil || cwd == "" {
 		return
 	}
-	mode := s.DiffMode.GetUntracked()
-	ignoreWhitespace := s.DiffIgnoreWhitespace.GetUntracked()
+	diffReq, diffOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: cwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()})
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		files, _ := cl.ListFiles(ctx, cwd, "")
 		st, stErr := cl.CheckoutStatus(ctx, cwd, baseBranch)
-		diffResp, _ := cl.CheckoutDiff(ctx, protocol.CheckoutDiffRequest{Cwd: cwd, Mode: mode, BaseRef: baseBranch, IgnoreWhitespace: ignoreWhitespace})
+		var diffResp protocol.CheckoutDiffResponse
+		if diffOK {
+			diffResp, _ = cl.CheckoutDiff(ctx, diffReq)
+		}
 		commits, _ := cl.CheckoutCommits(ctx, cwd, 50)
 		branches, _ := cl.CheckoutBranches(ctx, cwd)
 		scriptList, _ := cl.ListScripts(ctx, wsID, cwd)
@@ -1091,6 +1096,7 @@ func (s *AppState) RefreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 				s.setCheckoutStatus(st)
 			}
 			s.DiffFiles.Set(diffResp.Files)
+			s.DiffReview.Error.Set(diffResp.Error)
 			if len(diffResp.Files) > 0 && s.SelectedDiffPath.GetUntracked() == "" {
 				s.SelectedDiffPath.Set(diffResp.Files[0].Path)
 			}
