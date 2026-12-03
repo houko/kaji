@@ -22,6 +22,7 @@ type mirrorFixture struct {
 	wsID          string
 	source        string
 	checkout      string
+	laptopHome    string
 }
 
 func newMirrorFixture(t *testing.T, ctx context.Context) mirrorFixture {
@@ -55,7 +56,8 @@ func newMirrorFixture(t *testing.T, ctx context.Context) mirrorFixture {
 	writeT(t, f.source, ".env", "STRIPE_KEY=secret\n")
 
 	f.build = startTestDaemon(t, t.TempDir())
-	f.laptop = startTestDaemon(t, t.TempDir())
+	f.laptopHome = t.TempDir()
+	f.laptop = startTestDaemon(t, f.laptopHome)
 	buildCli := dialTestClient(t, ctx, client.Options{URL: f.build.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
 	proj, err := buildCli.CreateProject(ctx, protocol.CreateProjectRequest{Path: f.source})
 	if err != nil {
@@ -281,5 +283,34 @@ func TestWorkspaceMirrorPausesWhileSourceOffline(t *testing.T) {
 	waitFor(t, 15*time.Second, "paused while offline", func() bool {
 		m := f.mirror(t, ctx, snap.ID)
 		return m.State == protocol.MirrorPaused && m.PauseReason == protocol.MirrorPauseSourceOffline
+	})
+}
+
+func TestWorkspaceMirrorResumesAfterDaemonRestart(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	f := newMirrorFixture(t, ctx)
+	snap, err := f.cli.StartMirror(ctx, protocol.MirrorStartRequest{WorkspaceID: f.wsID, TargetDir: f.checkout})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 30*time.Second, "first apply", func() bool {
+		m := f.mirror(t, ctx, snap.ID)
+		return m.State == protocol.MirrorLive && m.AppliedAt != nil
+	})
+
+	// The agent keeps working while the laptop daemon is down; the restarted daemon loads the mirror, relinks the host and catches up.
+	f.laptop.Close()
+	writeT(t, f.source, "retry.go", "package billing\n\nfunc Retry() { jitter() }\n")
+	f.laptop = startTestDaemon(t, f.laptopHome)
+	f.cli = dialTestClient(t, ctx, client.Options{URL: f.laptop.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	waitFor(t, 30*time.Second, "restarted mirror caught up", func() bool {
+		return readT(t, f.checkout, "retry.go") == "package billing\n\nfunc Retry() { jitter() }\n" && f.mirror(t, ctx, snap.ID).State == protocol.MirrorLive
+	})
+
+	// It follows live again, so the source subscription came back with the link.
+	writeT(t, f.source, "NOTES.md", "retry with jitter\n")
+	waitFor(t, 30*time.Second, "edit after restart mirrored", func() bool {
+		return readT(t, f.checkout, "NOTES.md") == "retry with jitter\n"
 	})
 }

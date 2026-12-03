@@ -118,6 +118,10 @@ func mirrorStatusText(cx *core.Scope, app *state.AppState, m protocol.MirrorSnap
 			reason = locales.WorkspaceMirrorPauseTooLarge(cx)
 		case protocol.MirrorPauseFailed:
 			reason = locales.WorkspaceMirrorPauseFailed(cx)
+			if m.Error != "" {
+				// The daemon's error says what failed (a missing base commit, a patch that did not apply), which the user needs to act on.
+				reason += ": " + m.Error
+			}
 		}
 		if reason == "" {
 			return locales.WorkspaceMirrorPaused(cx)

@@ -426,6 +426,8 @@ type mirrorJob struct {
 	rec     store.MirrorRecord
 	running bool
 	again   bool
+	// cancelFetch cancels the running sync while it asks the source and downloads, so stopping the mirror does not wait for a large download; it is nil once the apply started, which a stop waits for instead.
+	cancelFetch context.CancelFunc
 	// applyMu serializes writing the checkout: a sync's apply, and a stop's restore.
 	applyMu sync.Mutex
 }
@@ -464,7 +466,10 @@ func (d *Daemon) stopMirrors() {
 	if rt.cancel == nil {
 		return
 	}
+	// Cancelling under the lock orders it with scheduleMirrorSync, which checks the context and adds to the wait group under the same lock.
+	rt.mu.Lock()
 	rt.cancel()
+	rt.mu.Unlock()
 	rt.wg.Wait()
 }
 
@@ -645,18 +650,22 @@ func (d *Daemon) syncMirror(j *mirrorJob) {
 	}
 	ctx, cancel := context.WithTimeout(d.mirrors.ctx, mirrorSyncTimeout)
 	defer cancel()
+	fetchCtx, cancelFetch := context.WithCancel(ctx)
+	defer cancelFetch()
+	d.setMirrorFetchCancel(j, cancelFetch)
+	defer d.setMirrorFetchCancel(j, nil)
 	if same, err := d.checkoutUnchanged(ctx, rec); err != nil || !same {
 		d.pauseMirrorFor(m.ID, protocol.MirrorPauseLocalChanges, err)
 		return
 	}
-	pkg, err := cli.WorkspaceMirrorPackage(ctx, protocol.WorkspaceMirrorPackageRequest{
+	pkg, err := cli.WorkspaceMirrorPackage(fetchCtx, protocol.WorkspaceMirrorPackageRequest{
 		WorkspaceID:      m.WorkspaceID,
 		SinceFingerprint: m.Fingerprint,
 		Have:             m.HeadSHA,
 		Subscribe:        m.Mode == protocol.MirrorModeLive,
 	})
 	if err != nil {
-		if ctx.Err() == nil {
+		if fetchCtx.Err() == nil {
 			d.pauseMirrorFor(m.ID, protocol.MirrorPauseFailed, err)
 		}
 		return
@@ -698,13 +707,18 @@ func (d *Daemon) syncMirror(j *mirrorJob) {
 	files := map[string]string{}
 	for _, p := range pkg.Parts {
 		file := filepath.Join(dir, p.Name)
-		if err := downloadMirrorPart(ctx, cli, pkg.PackageID, p, file); err != nil {
-			if ctx.Err() == nil {
+		if err := downloadMirrorPart(fetchCtx, cli, pkg.PackageID, p, file); err != nil {
+			if fetchCtx.Err() == nil {
 				d.pauseMirrorFor(m.ID, protocol.MirrorPauseFailed, err)
 			}
 			return
 		}
 		files[p.Name] = file
+	}
+	// From here on the apply runs to its end and a stop waits for it; a stop that came first ends the sync here.
+	d.setMirrorFetchCancel(j, nil)
+	if fetchCtx.Err() != nil {
+		return
 	}
 	// The user may have edited the checkout during the download.
 	if same, err := d.checkoutUnchanged(ctx, rec); err != nil || !same {
@@ -752,6 +766,13 @@ func mirrorBlockerError(b protocol.AgentMoveBlocker) error {
 		msg += "; push the branch, then resume"
 	}
 	return errors.New(msg)
+}
+
+// setMirrorFetchCancel records the cancel function of a sync's fetch phase, nil when it ended.
+func (d *Daemon) setMirrorFetchCancel(j *mirrorJob, cancel context.CancelFunc) {
+	d.mirrors.mu.Lock()
+	j.cancelFetch = cancel
+	d.mirrors.mu.Unlock()
 }
 
 // mirrorStateIs reports whether the mirror still has state, so a sync does not override a pause that landed while it asked the source.
@@ -972,6 +993,11 @@ func (d *Daemon) stopMirror(ctx context.Context, req protocol.MirrorStopRequest)
 	rt := &d.mirrors
 	rt.mu.Lock()
 	j := rt.jobs[req.MirrorID]
+	interrupted := j != nil && j.cancelFetch != nil
+	if interrupted {
+		// A sync still asking the source or downloading has written nothing yet, so it ends now instead of holding the stop.
+		j.cancelFetch()
+	}
 	rt.mu.Unlock()
 	if j == nil {
 		return fmt.Errorf("mirror %q not found", req.MirrorID)
@@ -985,23 +1011,11 @@ func (d *Daemon) stopMirror(ctx context.Context, req protocol.MirrorStopRequest)
 	}
 	m := rec.Mirror
 	if req.Restore {
-		gctx, cancel := context.WithTimeout(ctx, agentMoveGitTimeout)
-		defer cancel()
-		same, err := d.checkoutUnchanged(gctx, rec)
-		if err != nil {
-			return err
-		}
-		if !same {
-			// A clean checkout loses nothing when it switches back.
-			_, _, clean, err := d.git.MirrorTargetState(gctx, m.TargetDir)
-			if err != nil {
-				return err
+		if err := d.restoreMirrorCheckout(ctx, rec); err != nil {
+			if interrupted {
+				// The mirror stays, so the sync this stop cut short runs again (once applyMu is free) instead of leaving it syncing.
+				d.scheduleMirrorSync(m.ID)
 			}
-			if !clean {
-				return errMirrorLocalChanges
-			}
-		}
-		if err := d.git.RestoreMirrorTarget(gctx, m.TargetDir, m.OriginalBranch, m.OriginalHead); err != nil {
 			return err
 		}
 	}
@@ -1032,6 +1046,28 @@ func (d *Daemon) stopMirror(ctx context.Context, req protocol.MirrorStopRequest)
 	m.State, m.PauseReason, m.UpdatedAt = protocol.MirrorStopped, "", time.Now().UTC()
 	d.broadcastSessionEvent(protocol.MsgMirrorChanged, m)
 	return nil
+}
+
+// restoreMirrorCheckout switches a mirror's checkout back to where it was before the mirror started, refusing while it has local changes.
+func (d *Daemon) restoreMirrorCheckout(ctx context.Context, rec store.MirrorRecord) error {
+	m := rec.Mirror
+	gctx, cancel := context.WithTimeout(ctx, agentMoveGitTimeout)
+	defer cancel()
+	same, err := d.checkoutUnchanged(gctx, rec)
+	if err != nil {
+		return err
+	}
+	if !same {
+		// A clean checkout loses nothing when it switches back.
+		_, _, clean, err := d.git.MirrorTargetState(gctx, m.TargetDir)
+		if err != nil {
+			return err
+		}
+		if !clean {
+			return errMirrorLocalChanges
+		}
+	}
+	return d.git.RestoreMirrorTarget(gctx, m.TargetDir, m.OriginalBranch, m.OriginalHead)
 }
 
 // listMirrors returns the mirrors oldest first.
