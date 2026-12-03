@@ -142,7 +142,7 @@ func TestMoveSnapshotRoundTrip(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(wt, ".env")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("ignored .env moved: %v", err)
 	}
-		// The staged binary file arrives as a new file; staging is not carried.
+	// The staged binary file arrives as a new file; staging is not carried.
 	if got, want := mustGit(t, wt, "status", "--porcelain"), "M app.go\n?? TODO\n?? logo.bin\n?? notes/todo.md"; got != want {
 		t.Fatalf("destination status\n%s\nwant\n%s", got, want)
 	}
