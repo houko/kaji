@@ -28,7 +28,7 @@ type SSHSetupRun struct {
 	Lines   []SSHSetupLine
 	// Version is set once the host runs kaji.
 	Version string
-	// ErrCode is the typed failure (sshtunnel.BootstrapErrorCode) and Err its full message.
+	// ErrCode is the typed failure (sshtunnel.BootstrapErrorCode) and Err its detail, or the whole message of an untyped failure.
 	ErrCode string
 	Err     string
 }
@@ -152,7 +152,11 @@ func (s *AppState) SetupSSHHost(target string, sshPort, daemonPort int) {
 			r.Err = err.Error()
 			var be *sshtunnel.BootstrapError
 			if errors.As(err, &be) {
+				// The UI explains the code itself; Err keeps only what the host or ssh said.
 				r.ErrCode = string(be.Code)
+				if be.Detail != "" {
+					r.Err = be.Detail
+				}
 			}
 		})
 		if err == nil {
