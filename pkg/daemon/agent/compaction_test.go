@@ -236,7 +236,10 @@ func TestOverflowCompactsAndSendsThePromptAgain(t *testing.T) {
 	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "overflow context with the logs"}); err != nil {
 		t.Fatal(err)
 	}
-	snap := waitAgent(t, mgr, ag.ID, idleAfter(1))
+	// The agent is idle for a moment between the compaction and the resent prompt, so wait for the resent prompt's reply.
+	snap := waitAgent(t, mgr, ag.ID, func(s protocol.AgentSnapshot) bool {
+		return idleAfter(1)(s) && strings.Contains(s.LastAssistantText, "overflow context with the logs")
+	})
 	if snap.LastError != "" {
 		t.Fatalf("the retried prompt succeeded, but the agent reports %q", snap.LastError)
 	}
@@ -256,9 +259,6 @@ func TestOverflowCompactsAndSendsThePromptAgain(t *testing.T) {
 	compactions := compactionRows(rows)
 	if len(compactions) != 1 || compactions[0].Compaction.Trigger != protocol.CompactionOverflow {
 		t.Fatalf("compactions = %+v", compactions)
-	}
-	if !strings.Contains(snap.LastAssistantText, "overflow context with the logs") {
-		t.Fatalf("the resent prompt must be answered, last reply %q", snap.LastAssistantText)
 	}
 }
 
