@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -245,7 +246,7 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 				Label:       a.Title,
 				Description: a.Provider + " · " + string(a.Status),
 				Group:       locales.PaneChat(cx),
-				Icon:        lucide.Bot(),
+				Icon:        theme.ProviderIconSVG(a.Provider, app.ProviderExtends(a.Provider)),
 			})
 		}
 		return out

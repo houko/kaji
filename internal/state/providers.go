@@ -18,6 +18,14 @@ func (s *AppState) ProviderByID(id string) *protocol.ProviderSnapshotEntry {
 	return nil
 }
 
+// ProviderExtends returns the built-in provider a custom provider profile extends, empty for built-in and unknown providers.
+func (s *AppState) ProviderExtends(id string) string {
+	if p := s.ProviderByID(id); p != nil {
+		return p.Extends
+	}
+	return ""
+}
+
 // ComposerProviderEntry returns the composer's provider snapshot.
 func (s *AppState) ComposerProviderEntry() *protocol.ProviderSnapshotEntry {
 	return s.ProviderByID(s.ComposerProvider.Get())
