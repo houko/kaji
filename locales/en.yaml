@@ -192,6 +192,8 @@ permissionAllowAlways:
   message: Allow always
 permissionDeny:
   message: Deny
+permissionFromChild:
+  message: "Approval from {name}"
 diffUnified:
   message: Unified
 diffSplit:
@@ -610,6 +612,12 @@ questionSubmit:
   message: Submit Answer
 questionOtherPlaceholder:
   message: Custom answer (optional)…
+questionAttach:
+  message: "Attach files"
+questionRemoveAttachment:
+  message: "Remove {name}"
+questionAttachmentLimit:
+  message: "An answer takes at most {count} files"
 planApproveBtn:
   message: Approve Plan & Execute
 planReviseBtn:
@@ -1045,6 +1053,36 @@ notifyPlaySound:
   message: Play sound
 notifyPlaySoundDetail:
   message: Play a sound when a notification arrives
+notifySound:
+  message: "Sound"
+notifySoundSystem:
+  message: "System default"
+notifySoundChime:
+  message: "Chime"
+notifySoundBell:
+  message: "Bell"
+notifySoundPop:
+  message: "Pop"
+notifySoundFile:
+  message: "Choose file…"
+notifySoundPreview:
+  message: "Preview sound"
+notifySoundFailed:
+  message: "Could not play the sound"
+notifyVolume:
+  message: "Volume"
+notifyTest:
+  message: "Test notification"
+notifyTestSend:
+  message: "Send"
+notifyTestSent:
+  message: "Sent"
+notifyTestNotShown:
+  message: "Not shown"
+notifyTestTitle:
+  message: "Kaji notifications work"
+notifyTestBody:
+  message: "Agents and terminals will notify you like this."
 notifyEvents:
   message: Events
 notifyTitleAgentPermission:
@@ -1075,10 +1113,16 @@ notifyPermissionGranted:
   message: Allowed
 notifyPermissionDenied:
   message: Denied in system settings
+notifyPermissionDeniedHint:
+  message: "Turn on notifications for Kaji in System Settings › Notifications."
 notifyPermissionUnavailable:
   message: Unavailable on this platform
 notifyPermissionAllow:
   message: Allow
+notifyActionNotDelivered:
+  message: "Could not reach the daemon. Open the agent to answer."
+notifyActionStale:
+  message: "This request was already handled or has changed."
 settingsAgentTools:
   message: Agent tools
 settingsKajiTools:
@@ -1207,6 +1251,8 @@ subagentStatusFailed:
   message: "Failed"
 subagentStatusCanceled:
   message: "Canceled"
+subagentStatusAwaitingApproval:
+  message: "Awaiting approval"
 subagentTranscriptEmpty:
   message: "No activity yet"
 toolOpenSubagent:

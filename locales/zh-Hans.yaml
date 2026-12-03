@@ -188,6 +188,8 @@ permissionAllowAlways:
   message: 始终允许
 permissionDeny:
   message: 拒绝
+permissionFromChild:
+  message: "来自 {name} 的审批请求"
 diffUnified:
   message: 统一视图
 diffSplit:
@@ -606,6 +608,12 @@ questionSubmit:
   message: 提交回答
 questionOtherPlaceholder:
   message: 自定义补充说明（可选）…
+questionAttach:
+  message: "添加附件"
+questionRemoveAttachment:
+  message: "移除 {name}"
+questionAttachmentLimit:
+  message: "每个回答最多附加 {count} 个文件"
 planApproveBtn:
   message: 批准计划并执行
 planReviseBtn:
@@ -1030,6 +1038,36 @@ notifyPlaySound:
   message: 播放声音
 notifyPlaySoundDetail:
   message: 收到通知时播放声音
+notifySound:
+  message: "提示音"
+notifySoundSystem:
+  message: "系统默认"
+notifySoundChime:
+  message: "风铃"
+notifySoundBell:
+  message: "铃声"
+notifySoundPop:
+  message: "轻响"
+notifySoundFile:
+  message: "选择文件…"
+notifySoundPreview:
+  message: "试听"
+notifySoundFailed:
+  message: "无法播放该提示音"
+notifyVolume:
+  message: "音量"
+notifyTest:
+  message: "测试通知"
+notifyTestSend:
+  message: "发送"
+notifyTestSent:
+  message: "已发送"
+notifyTestNotShown:
+  message: "未显示"
+notifyTestTitle:
+  message: "Kaji 通知已开启"
+notifyTestBody:
+  message: "智能体和终端会像这样通知你。"
 notifyEvents:
   message: 事件
 notifyTitleAgentPermission:
@@ -1060,10 +1098,16 @@ notifyPermissionGranted:
   message: 已允许
 notifyPermissionDenied:
   message: 已在系统设置中拒绝
+notifyPermissionDeniedHint:
+  message: "请在“系统设置 › 通知”中为 Kaji 打开通知。"
 notifyPermissionUnavailable:
   message: 此平台不支持
 notifyPermissionAllow:
   message: 允许
+notifyActionNotDelivered:
+  message: "无法连接守护进程，请打开智能体处理。"
+notifyActionStale:
+  message: "该请求已被处理或已变更。"
 settingsAgentTools:
   message: 智能体工具
 settingsKajiTools:
@@ -1192,6 +1236,8 @@ subagentStatusFailed:
   message: "失败"
 subagentStatusCanceled:
   message: "已取消"
+subagentStatusAwaitingApproval:
+  message: "等待审批"
 subagentTranscriptEmpty:
   message: "暂无活动"
 toolOpenSubagent:

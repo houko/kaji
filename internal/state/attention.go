@@ -128,6 +128,9 @@ func (s *AppState) initAttention(cx *core.Scope) {
 	}
 	s.presence = newPresenceTracker(deviceType, cx.Env().Lifecycle() != core.LifecycleBackground, time.Now())
 	s.attnClear = &attentionClearer{}
+	s.notifySound = &notificationSound{}
+	s.QuestionDrafts = core.NewSignal(cx, questionDraftMap{})
+	s.initNotificationRetirement(cx)
 
 	focusedAgent := func() string {
 		if s.ActiveNav.Get() != NavWorkspace {
@@ -335,11 +338,11 @@ func (s *AppState) handleAgentAttention(ev protocol.AgentAttentionEvent) {
 		}
 	}
 	s.showNotification(core.Notification{
-		ID:     "agent:" + ev.AgentID,
-		Title:  title,
-		Body:   ev.Notification.Body,
-		Silent: !s.NotificationSound.Get(),
-	})
+		ID:    protocol.AgentNotificationID(ev.AgentID),
+		Title: title,
+		Body:  ev.Notification.Body,
+	}, nil)
+	s.showAttentionActions(ev, title)
 }
 
 // handleTerminalAttention shows a terminal's needs-input or finished notification when the daemon picked this client.
@@ -356,28 +359,10 @@ func (s *AppState) handleTerminalAttention(ev protocol.TerminalAttentionEvent) {
 		title = locales.NotifyTitleTerminalNeedsInput(cx)
 	}
 	s.showNotification(core.Notification{
-		ID:     "terminal:" + ev.WorkspaceID + ":" + ev.TerminalID,
-		Title:  title,
-		Body:   ev.Body,
-		Silent: !s.NotificationSound.Get(),
-	})
-}
-
-// showNotification shows n once the system lets the app notify, asking the first time a notification is due.
-func (s *AppState) showNotification(n core.Notification) {
-	cx := s.Scope
-	cx.NotificationPermission(func(p core.NotificationPermission) {
-		switch p {
-		case core.NotificationsGranted:
-			_ = cx.ShowNotification(n, nil)
-		case core.NotificationsNotAsked:
-			cx.RequestNotificationPermission(func(p core.NotificationPermission) {
-				if p == core.NotificationsGranted {
-					_ = cx.ShowNotification(n, nil)
-				}
-			})
-		}
-	})
+		ID:    protocol.TerminalNotificationID(ev.WorkspaceID, ev.TerminalID),
+		Title: title,
+		Body:  ev.Body,
+	}, nil)
 }
 
 // OpenNotificationTarget navigates to what a pressed notification or a kaji:// link names: "agent:<id>" or "terminal:<workspace>:<id>". It reports whether the target exists.
