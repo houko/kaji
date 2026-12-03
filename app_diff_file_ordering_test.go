@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,8 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/pkg/daemon/server"
+	"github.com/yldm/kaji/pkg/protocol"
 )
 
 // TestKajiDiffFileOrdering covers generated files and the importance order in the diff pane: a turn's lockfile and generated code fold under one "N generated files" row at the end, greyed in the tree, a large generated change loads only on request, the importance order applies at once to a scope nobody has read yet, and after a new turn the updated order waits behind "Apply updated file order" instead of moving files under the reader.
@@ -105,11 +108,7 @@ func TestKajiDiffFileOrdering(t *testing.T) {
 	app.WaitForGone("id:diff-apply-order", 3*time.Second)
 
 	// A new turn adds a larger change. Its ranking would put it second, but the stack keeps its order until the reader applies it.
-	app.Type("id:agent-composer", "Run shell verification with permission again")
-	app.Key("enter")
-	app.WaitFor("id:perm-allow-once", 8*time.Second)
-	write("internal/engine/engine.go", "package engine\n\n"+lines("// engine ", 80))
-	app.Press("id:perm-allow-once")
+	newTurn(t, d, func() { write("internal/engine/engine.go", "package engine\n\n"+lines("// engine ", 80)) })
 	app.WaitFor("id:diff-apply-order", 15*time.Second)
 	app.WaitFor("id:diff-file-internal/engine/engine.go", 3*time.Second)
 	below(t, app, "id:diff-file-internal/engine/engine.go", "id:diff-file-docs/guide.md")
@@ -125,6 +124,36 @@ func TestKajiDiffFileOrdering(t *testing.T) {
 	below(t, app, "id:diff-file-internal/engine/engine.go", "id:diff-file-cmd/demo/main.go")
 	app.Settle()
 	app.Screenshot("diff-file-ordering/04-applied-order")
+}
+
+// newTurn runs one more turn of the only agent, making edits while it waits on its permission prompt, and waits for it to finish. The diff pane covers the chat, so the turn is driven through the daemon.
+func newTurn(t *testing.T, d *server.Daemon, edit func()) {
+	t.Helper()
+	cl := dialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	agents, err := cl.ListAgents(ctx, "", false)
+	if err != nil || len(agents) != 1 {
+		t.Fatalf("agents = %v, %v", agents, err)
+	}
+	id := agents[0].ID
+	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: id, Text: "Run shell verification with permission again"}); err != nil {
+		t.Fatal(err)
+	}
+	var pending []protocol.AgentPermissionRequest
+	for deadline := time.Now().Add(10 * time.Second); len(pending) == 0; time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the turn never asked for permission")
+		}
+		pending = agentAttention(t, cl, id).PendingPermissions
+	}
+	edit()
+	if err := cl.ResolvePermission(ctx, protocol.PermissionResponseRequest{AgentID: id, PermissionID: pending[0].ID, Decision: protocol.PermissionAllowOnce}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.WaitForFinish(ctx, id, 10000); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // isBelow reports whether the view lower starts below the view upper.
