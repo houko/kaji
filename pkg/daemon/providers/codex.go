@@ -146,7 +146,13 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	var nextID atomic.Int64
 	var conn *stdiorpc.Conn
 	callRPC := func(callCtx context.Context, method string, params any) (json.RawMessage, error) {
-		return conn.Call(callCtx, method, params)
+		res, err := conn.Call(callCtx, method, params)
+		// An error answer keeps its code, so a compaction can tell an app-server that lacks thread/compact/start (codexCompactThread).
+		var rpcErr *stdiorpc.Error
+		if errors.As(err, &rpcErr) {
+			return nil, &codexRPCError{method: method, code: int(rpcErr.Code), message: rpcErr.Message}
+		}
+		return res, err
 	}
 
 	var result TurnResult

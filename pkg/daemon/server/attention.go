@@ -519,8 +519,8 @@ func (d *Daemon) dispatchTerminalAttention(info protocol.TerminalInfo, reason st
 	if muted && !kind.NotificationUrgent() {
 		plan = notificationPlan{inAppRecipient: -1}
 	}
-	title := protocol.TerminalAttentionTitle(reason)
-	body := info.Title
+	redacted := d.redactNotification(info.WorkspaceID, protocol.AttentionNotification{Title: protocol.TerminalAttentionTitle(reason), Body: info.Title})
+	title, body := redacted.Title, redacted.Body
 	if plan.shouldPush {
 		notificationID := protocol.TerminalNotificationID(info.WorkspaceID, info.ID)
 		data := map[string]any{"serverId": d.cfgMgr.ServerID(), "terminalId": info.ID, "cwd": info.Cwd, "notificationId": notificationID}

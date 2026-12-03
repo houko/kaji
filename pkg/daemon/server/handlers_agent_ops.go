@@ -9,7 +9,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// handleAgentOpsRPC implements agent lifecycle RPCs used by `kaji agent reload`, `kaji agent resume`, `kaji agent goal` and `kaji agent compact`, usage-limit continuations, compaction settings and side chats; detach is served by the background/subagent handlers.
+// handleAgentOpsRPC implements agent lifecycle RPCs used by `kaji agent reload`, `kaji agent resume`, `kaji agent goal`, `kaji agent limits` and `kaji agent compact`, usage-limit continuations, turn limits, compaction settings and side chats; detach is served by the background/subagent handlers.
 func (d *Daemon) handleAgentOpsRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgAgentReloadReq:
@@ -37,6 +37,20 @@ func (d *Daemon) handleAgentOpsRPC(ctx context.Context, client *wsClient, sm pro
 			return true
 		}
 		d.sendSessionReply(client, protocol.MsgAgentUsageLimitSetResp, sm.RequestID, protocol.AgentUsageLimitSetResponse{Agent: snap}, nil)
+		return true
+	case protocol.MsgAgentLimitsSetReq:
+		var req protocol.AgentLimitsSetRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgAgentLimitsSetResp, sm.RequestID, nil, err)
+			return true
+		}
+		// Clients act for the user, who may change any agent's limits; agents change their descendants' through set_agent_limits.
+		snap, err := d.agents.SetLimits(req, "")
+		if err != nil {
+			d.sendSessionReply(client, protocol.MsgAgentLimitsSetResp, sm.RequestID, nil, err)
+			return true
+		}
+		d.sendSessionReply(client, protocol.MsgAgentLimitsSetResp, sm.RequestID, protocol.AgentLimitsSetResponse{Agent: snap}, nil)
 		return true
 	case protocol.MsgAgentCompactReq:
 		var req protocol.AgentCompactRequest

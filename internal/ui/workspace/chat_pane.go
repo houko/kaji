@@ -210,6 +210,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 														TextFunc: func() string { return locales.AgentMoveAction(cx) },
 														OnSelect: func() { app.AgentMove.Open(item().ID, "", "") },
 													},
+													openInSplitItem(cx, app, "agent-tab-split-"+item().ID, func() string { return item().ID }),
 													agentMuteMenu(cx, app, item),
 													ui.MenuItem{
 														TestID:   "agent-tab-copy-link-" + item().ID,

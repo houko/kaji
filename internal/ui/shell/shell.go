@@ -341,7 +341,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				},
 			}
 		},
-		// One drag area for the window, so a sidebar row can be dropped on the composer to mention its agent.
+		// One drag area for the window, so a sidebar row can be dropped on the composer to mention its agent, or on the chat's right edge to open in the agent split.
 		Children: []core.Node{dragdrop.Area{Children: []core.Node{
 			// Wide pinned Left Sidebar
 			core.Show{

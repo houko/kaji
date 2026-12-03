@@ -217,6 +217,17 @@ func openInSplitItem(cx *core.Scope, app *state.AppState, testID string, agentID
 	}
 }
 
+// splitDragOf reads what a drag carries towards the split: a sidebar row's drag (state.AgentRefDrag, which also mentions its agent on the composer) opens its workspace there.
+func splitDragOf(data any) (state.AgentSplitDrag, bool) {
+	switch d := data.(type) {
+	case state.AgentSplitDrag:
+		return d, true
+	case state.AgentRefDrag:
+		return state.AgentSplitDrag{WorkspaceID: d.WorkspaceID}, d.WorkspaceID != ""
+	}
+	return state.AgentSplitDrag{}, false
+}
+
 // splitDropTarget wraps the main pane so a sidebar row dropped on its right edge opens in the split (Alma's drag a thread to an edge). The edge strip lights up while a row is over it; elsewhere the pane ignores the drag. The strip itself takes no presses, so the pane's own controls under it keep working.
 func splitDropTarget(cx *core.Scope, app *state.AppState, content core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -243,15 +254,15 @@ func splitDropTarget(cx *core.Scope, app *state.AppState, content core.Node) cor
 			},
 		},
 		Accept: func(data any) bool {
-			_, ok := data.(state.AgentSplitDrag)
+			_, ok := splitDragOf(data)
 			return ok
 		},
 		OnMove:  func(e dragdrop.Event) { over.Set(onEdge(e)) },
 		OnLeave: func(dragdrop.Event) { over.Set(false) },
 		OnDrop: func(e dragdrop.Event) {
 			over.Set(false)
-			if onEdge(e) {
-				app.DropInSplit(e.Data.(state.AgentSplitDrag))
+			if d, ok := splitDragOf(e.Data); ok && onEdge(e) {
+				app.DropInSplit(d)
 			}
 		},
 	}

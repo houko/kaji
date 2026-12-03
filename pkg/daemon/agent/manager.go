@@ -64,16 +64,14 @@ type liveAgent struct {
 	moving bool
 	// compact tracks the prompt resent after a context window overflow (see compaction.go).
 	compact compactionState
-	// limits tracks the provider cost counter and one-shot waiver.
+	// limits tracks the provider's cost counter and a "Continue once" waiver (see limits.go).
 	limits limitState
-	// scheduleRun tracks the current schedule label for plugin source attribution.
-	scheduleRun string
-	// lastTurnID is the most recently settled turn.
-	lastTurnID string
-	// titleTried prevents repeated automatic title generation in one daemon run.
-	titleTried bool
-	// continueGuard limits repeated plugin continuations.
+	// lastTurnID is the turn that settled last, scheduleRun the schedule run whose prompt already started a turn, and continueGuard the agent.turn.after loop guard (see plugin_turn_hooks.go).
+	lastTurnID    string
+	scheduleRun   string
 	continueGuard pluginContinueGuard
+	// titleTried is set once this daemon run tried to generate the agent's title after a turn (see titles.go).
+	titleTried bool
 	// turnStartedAt is when the latest turn started (zero until one starts in this daemon), so a finished notification can tell whether the workspace status changed during it (see mute.go).
 	turnStartedAt time.Time
 }
@@ -105,11 +103,11 @@ type Manager struct {
 	autoReviewer atomic.Pointer[autoreview.Generator]
 	// titleGen writes agent titles after the first turn and on regenerate (see titles.go).
 	titleGen atomic.Pointer[TitleGenerator]
-	// secrets supplies workspace secret environments and redactors.
+	// secrets supplies workspace secrets for provider env and output redaction (see secrets.go).
 	secrets atomic.Pointer[SecretSource]
 	// reading serves read_agent and references to agents on connected hosts (see read_agent.go).
 	reading agentReading
-	// turnHold keeps new turns from starting while the daemon settles for a restart.
+	// turnHold keeps new turns from starting while the daemon settles for a restart (see restart_hold.go).
 	turnHold atomic.Bool
 	// autoCompactDefault reads the daemon's auto-compact setting (see compaction.go).
 	autoCompactDefault func() protocol.AutoCompactConfig
@@ -450,6 +448,14 @@ func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessag
 		la.mu.Unlock()
 		return snap, nil
 	}
+	if src != nil && src.Kind == protocol.AgentMessageKindPlugin {
+		// The agent may have taken other work since the plugin asked to continue it.
+		if reason := la.pluginContinueBlockedLocked(src.Title); reason != "" {
+			la.mu.Unlock()
+			return protocol.AgentSnapshot{}, fmt.Errorf("plugin %s cannot continue the agent: %s", src.Title, reason)
+		}
+	}
+	la.continueGuard.observe(src)
 	held := m.turnHold.Load()
 	if held && src != nil && src.Kind == protocol.AgentMessageKindGoal {
 		// The goal turn is not queued as a prompt: the end of the hold continues the goal, and a restart pauses it.
@@ -458,11 +464,28 @@ func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessag
 		la.mu.Unlock()
 		return snap, nil
 	}
+	limitHold := la.limitHoldLocked(limitCfg)
+	if limitHold != nil && src != nil && src.Kind == protocol.AgentMessageKindGoal {
+		// A goal turn is not queued behind a cost cap or budget; the goal continues once the limit is raised. A cap lowered in settings holds the goal without a turn ending in it, so the stop is recorded here then.
+		stop := holdTurnLocked(la, limitHold, "")
+		if stop == nil {
+			snap := la.snap
+			la.mu.Unlock()
+			return snap, nil
+		}
+		markHeldAttention(&la.snap, time.Now().UTC())
+		saved, _ := m.store.SaveAgent(la.snap)
+		la.snap = saved
+		la.mu.Unlock()
+		m.broadcastUpdate(saved)
+		m.recordLimitRow(la, limitStopItem(*stop))
+		return saved, nil
+	}
 	// A message withdraws a move the agent proposed.
 	la.snap.MoveProposal = nil
-	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session; so does one sent while a restart hold is in effect.
+	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session; so does one sent while a restart hold is in effect, or to an agent held at its cost cap or budget until the limit is raised.
 	busy := la.rewinding || la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing
-	if held || busy {
+	if held || busy || limitHold != nil {
 		if held && !busy {
 			// Only a prompt the hold kept from starting is recorded; one queued behind a running turn or a rewind is recorded when that ends under the hold (finishTurn, endRewind).
 			m.noteHeld(la.snap.ID)
@@ -484,10 +507,19 @@ func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessag
 		} else {
 			la.snap.QueuedMessages = append(la.snap.QueuedMessages, queuedMessage)
 		}
+		var stop *protocol.TurnLimit
+		if limitHold != nil && !busy {
+			if stop = holdTurnLocked(la, limitHold, ""); stop != nil {
+				markHeldAttention(&la.snap, time.Now().UTC())
+			}
+		}
 		saved, _ := m.store.SaveAgent(la.snap)
 		la.snap = saved
 		la.mu.Unlock()
 		m.broadcastUpdate(saved)
+		if stop != nil {
+			m.recordLimitRow(la, limitStopItem(*stop))
+		}
 		return saved, nil
 	}
 
@@ -495,10 +527,14 @@ func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessag
 		return m.startCompactionLocked(la, req.Text, src.Event)
 	}
 
-	if src == nil && la.snap.Title == "New agent" && strings.TrimSpace(req.Text) != "" {
+	if src == nil && la.snap.Title == protocol.DefaultAgentTitle && !la.snap.UserTitled() && strings.TrimSpace(req.Text) != "" {
 		la.snap.Title = protocol.DeriveAgentTitle(req.Text)
 	}
 	turnID := "turn-" + uuid.NewString()[:8]
+	if la.compact.resendPending {
+		la.compact.retryTurnID = turnID
+		la.compact.resendPending = false
+	}
 	budgetNote, waive := la.beginTurnLimitsLocked()
 	source := la.turnSourceLocked(src, queued)
 	la.beginTurnUsageLocked()
@@ -538,6 +574,8 @@ func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessag
 		in = goalTurnInput(in, req.Text)
 	case src != nil && src.Kind == protocol.AgentMessageKindPlugin:
 		item = sourcedMessageItem(item, src)
+	case src != nil && src.Kind == protocol.AgentMessageKindCompactRetry:
+		// The prompt whose turn overflowed the context window is sent again as it was.
 	case src != nil:
 		item = sourcedMessageItem(item, src)
 		messageID := item.ID
@@ -1028,6 +1066,10 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	}
 	// A restart hold leaves the queue waiting for the end of the hold; the agent is recorded only where the queue would have run now, so a failed turn keeps its queue as it does without a hold.
 	held := m.turnHold.Load()
+	if !stalled && turnErr != nil && m.queueOverflowCompactionLocked(la, compactIn, turnID, turnErr) {
+		// The context window overflowed: the queued compaction runs next and the prompt is sent again after it, so the turn settles as handed over rather than failed.
+		turnErr = nil
+	}
 	switch {
 	case errors.Is(turnErr, context.Canceled):
 		la.snap.Status = protocol.AgentStatusIdle

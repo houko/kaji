@@ -55,6 +55,7 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"update_agent":             protocol.PermWorkspaceWrite,
 	"set_agent_mode":           protocol.PermWorkspaceWrite,
 	"set_agent_goal":           protocol.PermWorkspaceWrite,
+	"set_agent_limits":         protocol.PermWorkspaceWrite,
 	"compact_agent":            protocol.PermWorkspaceWrite,
 	"archive_agent":            protocol.PermWorkspaceWrite,
 	"kill_agent":               protocol.PermWorkspaceManage,
@@ -95,6 +96,7 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"set_workspace_status":   protocol.PermWorkspaceWrite,
 	"set_workspace_mute":     protocol.PermWorkspaceWrite,
 	"set_workspace_labels":   protocol.PermWorkspaceWrite,
+	"regenerate_title":       protocol.PermWorkspaceWrite,
 	"create_workspace":       protocol.PermWorkspaceManage,
 	// Board cards plan work: reading them needs workspace.read, writing and moving them workspace.write, and starting one creates a workspace and agent, so it needs workspace.manage like create_workspace.
 	"list_board_cards":   protocol.PermWorkspaceRead,
