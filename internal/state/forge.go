@@ -2,10 +2,13 @@ package state
 
 import (
 	"context"
+	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -219,4 +222,197 @@ func (s *AppState) runForgeAutoAttach() {
 			})
 		}(r, key)
 	}
+}
+
+// LoadAgentPRRefs fetches the change requests linked to every agent; later changes arrive as agent.pr_refs.update events.
+func (s *AppState) LoadAgentPRRefs() {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		refs, err := cl.ListAgentPRRefs(ctx, "")
+		if err != nil {
+			return
+		}
+		byAgent := map[string][]protocol.AgentPRRef{}
+		for _, r := range refs {
+			byAgent[r.AgentID] = append(byAgent[r.AgentID], r)
+		}
+		s.Scope.Post(func() { s.AgentPRRefs.Set(byAgent) })
+	}()
+}
+
+func (s *AppState) applyAgentPRRefs(update protocol.AgentPRRefsUpdate) {
+	next := make(map[string][]protocol.AgentPRRef, len(s.AgentPRRefs.GetUntracked())+1)
+	for id, refs := range s.AgentPRRefs.GetUntracked() {
+		next[id] = refs
+	}
+	if len(update.Refs) == 0 {
+		delete(next, update.AgentID)
+	} else {
+		next[update.AgentID] = update.Refs
+	}
+	s.AgentPRRefs.Set(next)
+}
+
+// AgentPRRefsFor returns the change requests linked to one agent (tracked).
+func (s *AppState) AgentPRRefsFor(agentID string) []protocol.AgentPRRef {
+	return s.AgentPRRefs.Get()[agentID]
+}
+
+// forgeWrite runs a change request write against the selected workspace's checkout and reports the outcome to done on the UI thread.
+func (s *AppState) forgeWrite(op func(ctx context.Context, cwd string) error, done func(error)) {
+	cl := s.Client()
+	ws := s.SelectedWorkspace()
+	if cl == nil || ws == nil {
+		done(fmt.Errorf("not connected to a daemon"))
+		return
+	}
+	cwd := ws.Cwd
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		err := op(ctx, cwd)
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+			}
+			done(err)
+		})
+	}()
+}
+
+// ReplyToPRThread posts a reply to a review thread of change request number.
+func (s *AppState) ReplyToPRThread(number int, threadID, body string, done func(error)) {
+	cl := s.Client()
+	s.forgeWrite(func(ctx context.Context, cwd string) error {
+		return cl.ReplyToPRThread(ctx, protocol.ForgePRThreadReplyRequest{Cwd: cwd, Number: number, ThreadID: threadID, Body: body})
+	}, done)
+}
+
+// SetPRThreadResolved resolves or reopens a review thread of change request number.
+func (s *AppState) SetPRThreadResolved(number int, threadID string, resolved bool, done func(error)) {
+	cl := s.Client()
+	s.forgeWrite(func(ctx context.Context, cwd string) error {
+		return cl.SetPRThreadResolved(ctx, protocol.ForgePRThreadResolveRequest{Cwd: cwd, Number: number, ThreadID: threadID, Resolved: resolved})
+	}, done)
+}
+
+// SubmitPRReview submits a review on change request number of the selected workspace.
+func (s *AppState) SubmitPRReview(req protocol.ForgePRReviewRequest, done func(error)) {
+	cl := s.Client()
+	s.forgeWrite(func(ctx context.Context, cwd string) error {
+		req.Cwd = cwd
+		return cl.SubmitPRReview(ctx, req)
+	}, done)
+}
+
+// PostReviewCommentsAsPRReview submits the pending diff review comments as one comment review with inline comments on change request number, and clears them once the forge accepted the review.
+func (s *AppState) PostReviewCommentsAsPRReview(number int) {
+	comments := s.ReviewComments.GetUntracked()
+	if len(comments) == 0 {
+		return
+	}
+	req := protocol.ForgePRReviewRequest{Number: number, Event: protocol.PRReviewComment}
+	for _, c := range comments {
+		req.Comments = append(req.Comments, protocol.ForgePRReviewComment{Path: c.File, Line: c.Line + 1, Body: c.Body})
+	}
+	s.SubmitPRReview(req, func(err error) {
+		if err != nil {
+			return
+		}
+		s.ReviewComments.Set(nil)
+		s.NotifyInfo(locales.GitPRReviewPosted(s.Scope, len(req.Comments)))
+	})
+}
+
+// WithPRThreadResolved returns a copy of tl with every comment of thread threadID marked resolved or unresolved, for an optimistic update before the forge answers.
+func WithPRThreadResolved(tl *protocol.PRTimeline, threadID string, resolved bool) *protocol.PRTimeline {
+	if tl == nil {
+		return nil
+	}
+	next := *tl
+	next.Items = append([]protocol.PRTimelineItem(nil), tl.Items...)
+	for i := range next.Items {
+		if next.Items[i].ThreadID == threadID {
+			next.Items[i].IsResolved = resolved
+		}
+	}
+	return &next
+}
+
+// WithPRThreadReply returns a copy of tl with a pending reply appended to thread threadID, shown until the reloaded timeline carries the posted comment.
+func WithPRThreadReply(tl *protocol.PRTimeline, threadID, body string, at time.Time) *protocol.PRTimeline {
+	if tl == nil {
+		return nil
+	}
+	next := *tl
+	next.Items = append([]protocol.PRTimelineItem(nil), tl.Items...)
+	var root *protocol.PRTimelineItem
+	for i := range tl.Items {
+		if tl.Items[i].ThreadID == threadID {
+			root = &tl.Items[i]
+			break
+		}
+	}
+	if root == nil {
+		return &next
+	}
+	next.Items = append(next.Items, protocol.PRTimelineItem{
+		ID: "pending:" + threadID + ":" + strconv.FormatInt(at.UnixNano(), 10), Kind: "review_comment", Body: body, CreatedAt: at,
+		ThreadID: threadID, Path: root.Path, Line: root.Line, StartLine: root.StartLine, IsResolved: root.IsResolved, IsOutdated: root.IsOutdated,
+	})
+	return &next
+}
+
+// ReviewCommentsPrompt is the review prompt builder shared by the diff pane's "Send to agent" and the PR panel's "Queue for agent": heading, then one bullet per comment at path:line with a few lines of the file around it when its content is known.
+func ReviewCommentsPrompt(heading string, comments []ReviewDraftComment, contents map[string]string) string {
+	var b strings.Builder
+	b.WriteString(heading)
+	b.WriteString("\n\n")
+	for _, c := range comments {
+		loc := c.File
+		if c.Line >= 0 {
+			loc = fmt.Sprintf("%s:%d", c.File, c.Line+1)
+		}
+		fmt.Fprintf(&b, "- `%s`: %s\n", loc, c.Body)
+		content := contents[c.File]
+		if content == "" || c.Line < 0 {
+			continue
+		}
+		lines := strings.Split(content, "\n")
+		start := max(c.Line-1, 0)
+		end := min(c.Line+2, len(lines))
+		if start < end {
+			b.WriteString("  ```\n")
+			for i := start; i < end; i++ {
+				fmt.Fprintf(&b, "  %d | %s\n", i+1, lines[i])
+			}
+			b.WriteString("  ```\n")
+		}
+	}
+	return b.String()
+}
+
+// PRThreadsPrompt batches review threads into one prompt through ReviewCommentsPrompt: each thread becomes a comment at its location carrying the conversation and its URL.
+func PRThreadsPrompt(pr protocol.PullRequestInfo, threads []protocol.PRThread, contents map[string]string) string {
+	comments := make([]ReviewDraftComment, 0, len(threads))
+	for _, th := range threads {
+		var convo []string
+		for _, c := range th.Comments {
+			if body := strings.TrimSpace(c.Body); body != "" {
+				convo = append(convo, c.Author+": "+strings.Join(strings.Fields(body), " "))
+			}
+		}
+		text := strings.Join(convo, " / ")
+		if len(th.Comments) > 0 && th.Comments[0].URL != "" {
+			text += " (" + th.Comments[0].URL + ")"
+		}
+		comments = append(comments, ReviewDraftComment{ID: th.ID, File: th.Path, Line: th.Line - 1, Body: text})
+	}
+	heading := fmt.Sprintf("Please address these review threads on %s %s (%s):", protocol.ForgeItemLabel(pr.Forge, protocol.ForgeItemChangeRequest, pr.Number), pr.Title, pr.URL)
+	return ReviewCommentsPrompt(heading, comments, contents)
 }

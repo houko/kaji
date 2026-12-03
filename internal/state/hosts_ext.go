@@ -197,6 +197,11 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		s.RefreshTunnelsAndHub()
 	case protocol.MsgKeepAwakeChanged:
 		s.handleKeepAwakeChanged(sm.Data)
+	case protocol.MsgAgentPRRefsEvent:
+		var update protocol.AgentPRRefsUpdate
+		if json.Unmarshal(sm.Data, &update) == nil {
+			s.Scope.Post(func() { s.applyAgentPRRefs(update) })
+		}
 	}
 }
 

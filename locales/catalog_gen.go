@@ -44,91 +44,97 @@ func For(cx *core.Scope) Messages {
 // its method, for the TSX declarations of the messages
 // (tsx.RegisterMessages).
 var Parameters = map[string][]string{
-	"AgentWorkingFor":            {"duration"},
-	"AgentWorkedFor":             {"duration"},
-	"AgentTurnStalled":           {"minutes"},
-	"AgentTurnStalledTools":      {"tools"},
-	"ComposerQueuedCount":        {"count"},
-	"AccessInviteExpires":        {"time_"},
-	"ProviderUpdateAvailable":    {"version"},
-	"TrackTasksProgress":         {"completed", "total"},
-	"BackgroundWorkPill":         {"count"},
-	"SubagentsPill":              {"count"},
-	"SubagentsRunning":           {"count"},
-	"SubagentDetachMessage":      {"title"},
-	"GitMergeIntoBase":           {"base"},
-	"GitSquashIntoBase":          {"base"},
-	"GitMergeFromBase":           {"base"},
-	"GitMergedIntoBase":          {"base"},
-	"GitMergedFromBase":          {"base"},
-	"GitMergeConflict":           {"files"},
-	"GitBranchRenamed":           {"branch"},
-	"GitBaseBranchChanged":       {"branch"},
-	"GitCommitFiles":             {"count"},
-	"DiffTurnOption":             {"number", "prompt"},
-	"DiffTurnStat":               {"additions", "deletions", "files"},
-	"WorkspaceUntrustedBanner":   {"number", "repository"},
-	"GitForgeIssuesTitle":        {"forge"},
-	"FileSaveConflict":           {"path"},
-	"ExplorerDuplicated":         {"path"},
-	"TerminalFindCount":          {"selected", "total"},
-	"SchedulesRunsProgress":      {"progress"},
-	"SchedulesNextRunAt":         {"time_"},
-	"SchedulesEveryInterval":     {"interval"},
-	"DaemonRunning":              {"pid"},
-	"DaemonKeepAwakeFailed":      {"reason"},
-	"QuitGuardAgentsRunning":     {"count"},
-	"QuitGuardPressAgain":        {"key"},
-	"CliInstalledAt":             {"path"},
-	"CliShellUpdated":            {"file"},
-	"HostSetupReady":             {"version"},
-	"HostSetupTitle":             {"host"},
-	"HostSetupNotRunning":        {"host"},
-	"DevicesConnectedFor":        {"transport", "duration"},
-	"VoiceModelSize":             {"size"},
-	"VoiceModelDownloading":      {"percent"},
-	"WorkflowsStatesCount":       {"count"},
-	"SkillsBundleConfirmRemove":  {"skills"},
-	"SkillsBundleFolders":        {"folders"},
-	"AgentArchivedToast":         {"title"},
-	"ComposerAttachmentTooLarge": {"name", "limit"},
-	"ToolGroupEditedFiles":       {"count"},
-	"ToolGroupCommands":          {"count"},
-	"ToolGroupReadFiles":         {"count"},
-	"ToolGroupSearches":          {"count"},
-	"ToolGroupOtherTools":        {"count"},
-	"UsageResetsIn":              {"duration"},
-	"UsageRunsOutAt":             {"time_"},
-	"UsageLimitContinuesAt":      {"time_"},
-	"UsageLimitResetsAt":         {"time_"},
-	"UsageDurationDaysHours":     {"days", "hours"},
-	"UsageDurationHoursMinutes":  {"hours", "minutes"},
-	"UsageDurationMinutes":       {"minutes"},
-	"UsagePinWindow":             {"window"},
-	"UsageUnpinWindow":           {"window"},
-	"ShellArchivedCount":         {"count"},
-	"ShellArchivedOne":           {"title"},
-	"ShellProjectsAdded":         {"count"},
-	"ShellFolderCreated":         {"path"},
-	"ShellClonedInto":            {"path"},
-	"ShellAddSelected":           {"count"},
-	"ShellArchiveCountTitle":     {"count"},
-	"ShellArchiveSelected":       {"count"},
-	"ShellCloning":               {"repo"},
-	"ShellCopied":                {"text"},
-	"ShellLinesAdded":            {"count"},
-	"ShellLinesDeleted":          {"count"},
-	"ShellSelectedCount":         {"count"},
-	"ShellSessionCount":          {"count"},
-	"ShellShortcutTaken":         {"key", "action"},
-	"ShellStepOf":                {"step", "total"},
-	"ShellSwitchMode":            {"name"},
-	"ShellSwitchModel":           {"name"},
-	"ShellSwitchThinking":        {"name"},
-	"ShellUncommittedWithDiff":   {"diffStat"},
-	"ShellUnpushedCommits":       {"count"},
-	"ShellLocalFilesAtRisk":      {"count", "paths"},
-	"ShellUseProfile":            {"name"},
+	"AgentPRUnresolvedThreads":       {"count"},
+	"AgentPRFailureCLIMissing":       {"cli"},
+	"AgentPRFailureNotAuthenticated": {"command"},
+	"AgentWorkingFor":                {"duration"},
+	"AgentWorkedFor":                 {"duration"},
+	"AgentTurnStalled":               {"minutes"},
+	"AgentTurnStalledTools":          {"tools"},
+	"ComposerQueuedCount":            {"count"},
+	"AccessInviteExpires":            {"time_"},
+	"ProviderUpdateAvailable":        {"version"},
+	"TrackTasksProgress":             {"completed", "total"},
+	"BackgroundWorkPill":             {"count"},
+	"SubagentsPill":                  {"count"},
+	"SubagentsRunning":               {"count"},
+	"SubagentDetachMessage":          {"title"},
+	"GitMergeIntoBase":               {"base"},
+	"GitSquashIntoBase":              {"base"},
+	"GitMergeFromBase":               {"base"},
+	"GitMergedIntoBase":              {"base"},
+	"GitMergedFromBase":              {"base"},
+	"GitMergeConflict":               {"files"},
+	"GitBranchRenamed":               {"branch"},
+	"GitBaseBranchChanged":           {"branch"},
+	"GitCommitFiles":                 {"count"},
+	"DiffTurnOption":                 {"number", "prompt"},
+	"DiffTurnStat":                   {"additions", "deletions", "files"},
+	"GitPRQueueForAgent":             {"count"},
+	"GitPRQueued":                    {"count"},
+	"GitPRReviewPosted":              {"count"},
+	"WorkspaceUntrustedBanner":       {"number", "repository"},
+	"GitForgeIssuesTitle":            {"forge"},
+	"FileSaveConflict":               {"path"},
+	"ExplorerDuplicated":             {"path"},
+	"TerminalFindCount":              {"selected", "total"},
+	"SchedulesRunsProgress":          {"progress"},
+	"SchedulesNextRunAt":             {"time_"},
+	"SchedulesEveryInterval":         {"interval"},
+	"DaemonRunning":                  {"pid"},
+	"DaemonKeepAwakeFailed":          {"reason"},
+	"QuitGuardAgentsRunning":         {"count"},
+	"QuitGuardPressAgain":            {"key"},
+	"CliInstalledAt":                 {"path"},
+	"CliShellUpdated":                {"file"},
+	"HostSetupReady":                 {"version"},
+	"HostSetupTitle":                 {"host"},
+	"HostSetupNotRunning":            {"host"},
+	"DevicesConnectedFor":            {"transport", "duration"},
+	"VoiceModelSize":                 {"size"},
+	"VoiceModelDownloading":          {"percent"},
+	"WorkflowsStatesCount":           {"count"},
+	"SkillsBundleConfirmRemove":      {"skills"},
+	"SkillsBundleFolders":            {"folders"},
+	"AgentArchivedToast":             {"title"},
+	"ComposerAttachmentTooLarge":     {"name", "limit"},
+	"ToolGroupEditedFiles":           {"count"},
+	"ToolGroupCommands":              {"count"},
+	"ToolGroupReadFiles":             {"count"},
+	"ToolGroupSearches":              {"count"},
+	"ToolGroupOtherTools":            {"count"},
+	"UsageResetsIn":                  {"duration"},
+	"UsageRunsOutAt":                 {"time_"},
+	"UsageLimitContinuesAt":          {"time_"},
+	"UsageLimitResetsAt":             {"time_"},
+	"UsageDurationDaysHours":         {"days", "hours"},
+	"UsageDurationHoursMinutes":      {"hours", "minutes"},
+	"UsageDurationMinutes":           {"minutes"},
+	"UsagePinWindow":                 {"window"},
+	"UsageUnpinWindow":               {"window"},
+	"ShellArchivedCount":             {"count"},
+	"ShellArchivedOne":               {"title"},
+	"ShellProjectsAdded":             {"count"},
+	"ShellFolderCreated":             {"path"},
+	"ShellClonedInto":                {"path"},
+	"ShellAddSelected":               {"count"},
+	"ShellArchiveCountTitle":         {"count"},
+	"ShellArchiveSelected":           {"count"},
+	"ShellCloning":                   {"repo"},
+	"ShellCopied":                    {"text"},
+	"ShellLinesAdded":                {"count"},
+	"ShellLinesDeleted":              {"count"},
+	"ShellSelectedCount":             {"count"},
+	"ShellSessionCount":              {"count"},
+	"ShellShortcutTaken":             {"key", "action"},
+	"ShellStepOf":                    {"step", "total"},
+	"ShellSwitchMode":                {"name"},
+	"ShellSwitchModel":               {"name"},
+	"ShellSwitchThinking":            {"name"},
+	"ShellUncommittedWithDiff":       {"diffStat"},
+	"ShellUnpushedCommits":           {"count"},
+	"ShellLocalFilesAtRisk":          {"count", "paths"},
+	"ShellUseProfile":                {"name"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -136,92 +142,98 @@ var Parameters = map[string][]string{
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts                      map[string]string
-	AgentWorkingFor            func(duration string) string
-	AgentWorkedFor             func(duration string) string
-	AgentTurnStalled           func(minutes string) string
-	AgentTurnStalledTools      func(tools string) string
-	ComposerQueuedCount        func(count int) string
-	AccessInviteExpires        func(time_ string) string
-	ProviderUpdateAvailable    func(version string) string
-	TrackTasksProgress         func(completed string, total string) string
-	BackgroundWorkPill         func(count int) string
-	SubagentsPill              func(count int) string
-	SubagentsRunning           func(count string) string
-	SubagentDetachMessage      func(title string) string
-	GitMergeIntoBase           func(base string) string
-	GitSquashIntoBase          func(base string) string
-	GitMergeFromBase           func(base string) string
-	GitMergedIntoBase          func(base string) string
-	GitMergedFromBase          func(base string) string
-	GitMergeConflict           func(files string) string
-	GitBranchRenamed           func(branch string) string
-	GitBaseBranchChanged       func(branch string) string
-	GitCommitFiles             func(count int) string
-	DiffTurnOption             func(number string, prompt string) string
-	DiffTurnStat               func(additions string, deletions string, files int) string
-	WorkspaceUntrustedBanner   func(number string, repository string) string
-	GitForgeIssuesTitle        func(forge string) string
-	FileSaveConflict           func(path string) string
-	ExplorerDuplicated         func(path string) string
-	TerminalFindCount          func(selected string, total string) string
-	SchedulesRunsProgress      func(progress string) string
-	SchedulesNextRunAt         func(time_ string) string
-	SchedulesEveryInterval     func(interval string) string
-	DaemonRunning              func(pid string) string
-	DaemonKeepAwakeFailed      func(reason string) string
-	QuitGuardAgentsRunning     func(count int) string
-	QuitGuardPressAgain        func(key string) string
-	CliInstalledAt             func(path string) string
-	CliShellUpdated            func(file string) string
-	HostSetupReady             func(version string) string
-	HostSetupTitle             func(host string) string
-	HostSetupNotRunning        func(host string) string
-	DevicesConnectedFor        func(transport string, duration string) string
-	VoiceModelSize             func(size string) string
-	VoiceModelDownloading      func(percent string) string
-	WorkflowsStatesCount       func(count int) string
-	SkillsBundleConfirmRemove  func(skills string) string
-	SkillsBundleFolders        func(folders string) string
-	AgentArchivedToast         func(title string) string
-	ComposerAttachmentTooLarge func(name string, limit string) string
-	ToolGroupEditedFiles       func(count int) string
-	ToolGroupCommands          func(count int) string
-	ToolGroupReadFiles         func(count int) string
-	ToolGroupSearches          func(count int) string
-	ToolGroupOtherTools        func(count int) string
-	UsageResetsIn              func(duration string) string
-	UsageRunsOutAt             func(time_ string) string
-	UsageLimitContinuesAt      func(time_ string) string
-	UsageLimitResetsAt         func(time_ string) string
-	UsageDurationDaysHours     func(days string, hours string) string
-	UsageDurationHoursMinutes  func(hours string, minutes string) string
-	UsageDurationMinutes       func(minutes string) string
-	UsagePinWindow             func(window string) string
-	UsageUnpinWindow           func(window string) string
-	ShellArchivedCount         func(count int) string
-	ShellArchivedOne           func(title string) string
-	ShellProjectsAdded         func(count int) string
-	ShellFolderCreated         func(path string) string
-	ShellClonedInto            func(path string) string
-	ShellAddSelected           func(count int) string
-	ShellArchiveCountTitle     func(count int) string
-	ShellArchiveSelected       func(count int) string
-	ShellCloning               func(repo string) string
-	ShellCopied                func(text string) string
-	ShellLinesAdded            func(count int) string
-	ShellLinesDeleted          func(count int) string
-	ShellSelectedCount         func(count int) string
-	ShellSessionCount          func(count int) string
-	ShellShortcutTaken         func(key string, action string) string
-	ShellStepOf                func(step string, total string) string
-	ShellSwitchMode            func(name string) string
-	ShellSwitchModel           func(name string) string
-	ShellSwitchThinking        func(name string) string
-	ShellUncommittedWithDiff   func(diffStat string) string
-	ShellUnpushedCommits       func(count int) string
-	ShellLocalFilesAtRisk      func(count int, paths string) string
-	ShellUseProfile            func(name string) string
+	Texts                          map[string]string
+	AgentPRUnresolvedThreads       func(count int) string
+	AgentPRFailureCLIMissing       func(cli string) string
+	AgentPRFailureNotAuthenticated func(command string) string
+	AgentWorkingFor                func(duration string) string
+	AgentWorkedFor                 func(duration string) string
+	AgentTurnStalled               func(minutes string) string
+	AgentTurnStalledTools          func(tools string) string
+	ComposerQueuedCount            func(count int) string
+	AccessInviteExpires            func(time_ string) string
+	ProviderUpdateAvailable        func(version string) string
+	TrackTasksProgress             func(completed string, total string) string
+	BackgroundWorkPill             func(count int) string
+	SubagentsPill                  func(count int) string
+	SubagentsRunning               func(count string) string
+	SubagentDetachMessage          func(title string) string
+	GitMergeIntoBase               func(base string) string
+	GitSquashIntoBase              func(base string) string
+	GitMergeFromBase               func(base string) string
+	GitMergedIntoBase              func(base string) string
+	GitMergedFromBase              func(base string) string
+	GitMergeConflict               func(files string) string
+	GitBranchRenamed               func(branch string) string
+	GitBaseBranchChanged           func(branch string) string
+	GitCommitFiles                 func(count int) string
+	DiffTurnOption                 func(number string, prompt string) string
+	DiffTurnStat                   func(additions string, deletions string, files int) string
+	GitPRQueueForAgent             func(count int) string
+	GitPRQueued                    func(count int) string
+	GitPRReviewPosted              func(count int) string
+	WorkspaceUntrustedBanner       func(number string, repository string) string
+	GitForgeIssuesTitle            func(forge string) string
+	FileSaveConflict               func(path string) string
+	ExplorerDuplicated             func(path string) string
+	TerminalFindCount              func(selected string, total string) string
+	SchedulesRunsProgress          func(progress string) string
+	SchedulesNextRunAt             func(time_ string) string
+	SchedulesEveryInterval         func(interval string) string
+	DaemonRunning                  func(pid string) string
+	DaemonKeepAwakeFailed          func(reason string) string
+	QuitGuardAgentsRunning         func(count int) string
+	QuitGuardPressAgain            func(key string) string
+	CliInstalledAt                 func(path string) string
+	CliShellUpdated                func(file string) string
+	HostSetupReady                 func(version string) string
+	HostSetupTitle                 func(host string) string
+	HostSetupNotRunning            func(host string) string
+	DevicesConnectedFor            func(transport string, duration string) string
+	VoiceModelSize                 func(size string) string
+	VoiceModelDownloading          func(percent string) string
+	WorkflowsStatesCount           func(count int) string
+	SkillsBundleConfirmRemove      func(skills string) string
+	SkillsBundleFolders            func(folders string) string
+	AgentArchivedToast             func(title string) string
+	ComposerAttachmentTooLarge     func(name string, limit string) string
+	ToolGroupEditedFiles           func(count int) string
+	ToolGroupCommands              func(count int) string
+	ToolGroupReadFiles             func(count int) string
+	ToolGroupSearches              func(count int) string
+	ToolGroupOtherTools            func(count int) string
+	UsageResetsIn                  func(duration string) string
+	UsageRunsOutAt                 func(time_ string) string
+	UsageLimitContinuesAt          func(time_ string) string
+	UsageLimitResetsAt             func(time_ string) string
+	UsageDurationDaysHours         func(days string, hours string) string
+	UsageDurationHoursMinutes      func(hours string, minutes string) string
+	UsageDurationMinutes           func(minutes string) string
+	UsagePinWindow                 func(window string) string
+	UsageUnpinWindow               func(window string) string
+	ShellArchivedCount             func(count int) string
+	ShellArchivedOne               func(title string) string
+	ShellProjectsAdded             func(count int) string
+	ShellFolderCreated             func(path string) string
+	ShellClonedInto                func(path string) string
+	ShellAddSelected               func(count int) string
+	ShellArchiveCountTitle         func(count int) string
+	ShellArchiveSelected           func(count int) string
+	ShellCloning                   func(repo string) string
+	ShellCopied                    func(text string) string
+	ShellLinesAdded                func(count int) string
+	ShellLinesDeleted              func(count int) string
+	ShellSelectedCount             func(count int) string
+	ShellSessionCount              func(count int) string
+	ShellShortcutTaken             func(key string, action string) string
+	ShellStepOf                    func(step string, total string) string
+	ShellSwitchMode                func(name string) string
+	ShellSwitchModel               func(name string) string
+	ShellSwitchThinking            func(name string) string
+	ShellUncommittedWithDiff       func(diffStat string) string
+	ShellUnpushedCommits           func(count int) string
+	ShellLocalFilesAtRisk          func(count int, paths string) string
+	ShellUseProfile                func(name string) string
 }
 
 var supplied = map[string]Translation{}
@@ -289,6 +301,13 @@ const (
 	textAgentRewind
 	textAgentFork
 	textAgentArchive
+	textAgentPRChecksFailed
+	textAgentPRConflict
+	textAgentPRBehind
+	textAgentPRCreated
+	textAgentPRFailureNotFound
+	textAgentPRFailureRateLimited
+	textAgentPRFailureError
 	textAgentDelete
 	textAgentCopyMessage
 	textAgentReasoning
@@ -323,6 +342,7 @@ const (
 	textDiffNoChanges
 	textDiffReviewComment
 	textDiffSendReview
+	textDiffPostPRReview
 	textGitBranch
 	textGitPush
 	textGitPull
@@ -818,6 +838,19 @@ const (
 	textGitPRReviewApproved
 	textGitPRReviewChangesRequested
 	textGitPRReviewCommented
+	textGitPRThreadReply
+	textGitPRThreadReplyPlaceholder
+	textGitPRThreadSend
+	textGitPRThreadResolve
+	textGitPRThreadUnresolve
+	textGitPRThreadSelect
+	textGitPRReview
+	textGitPRReviewBodyPlaceholder
+	textGitPRReviewEventComment
+	textGitPRReviewEventApprove
+	textGitPRReviewEventRequestChanges
+	textGitPRReviewSubmit
+	textGitPRReviewSubmitted
 	textWorkspaceTrustAction
 	textGitOpenMRs
 	textGitNoOpenMRs
@@ -1245,6 +1278,13 @@ var keyOfText = [numTexts]string{
 	"agentRewind",
 	"agentFork",
 	"agentArchive",
+	"agentPRChecksFailed",
+	"agentPRConflict",
+	"agentPRBehind",
+	"agentPRCreated",
+	"agentPRFailureNotFound",
+	"agentPRFailureRateLimited",
+	"agentPRFailureError",
 	"agentDelete",
 	"agentCopyMessage",
 	"agentReasoning",
@@ -1279,6 +1319,7 @@ var keyOfText = [numTexts]string{
 	"diffNoChanges",
 	"diffReviewComment",
 	"diffSendReview",
+	"diffPostPRReview",
 	"gitBranch",
 	"gitPush",
 	"gitPull",
@@ -1774,6 +1815,19 @@ var keyOfText = [numTexts]string{
 	"gitPRReviewApproved",
 	"gitPRReviewChangesRequested",
 	"gitPRReviewCommented",
+	"gitPRThreadReply",
+	"gitPRThreadReplyPlaceholder",
+	"gitPRThreadSend",
+	"gitPRThreadResolve",
+	"gitPRThreadUnresolve",
+	"gitPRThreadSelect",
+	"gitPRReview",
+	"gitPRReviewBodyPlaceholder",
+	"gitPRReviewEventComment",
+	"gitPRReviewEventApprove",
+	"gitPRReviewEventRequestChanges",
+	"gitPRReviewSubmit",
+	"gitPRReviewSubmitted",
 	"workspaceTrustAction",
 	"gitOpenMRs",
 	"gitNoOpenMRs",
@@ -2199,6 +2253,13 @@ var textsEn = i18n.NewTexts(""+
 	"Rewind"+
 	"Fork"+
 	"Archive"+
+	"Checks failed"+
+	"Merge conflict"+
+	"Behind the base branch"+
+	"Opened by this agent"+
+	"Not found, or no access with the signed-in account"+
+	"Rate limited; retrying later"+
+	"Status could not be read"+
 	"Delete"+
 	"Copy"+
 	"Thinking"+
@@ -2233,6 +2294,7 @@ var textsEn = i18n.NewTexts(""+
 	"Working tree clean"+
 	"Add review comment"+
 	"Send review to agent"+
+	"Post as PR review"+
 	"Branch"+
 	"Push"+
 	"Pull"+
@@ -2728,6 +2790,19 @@ var textsEn = i18n.NewTexts(""+
 	"Approved"+
 	"Changes requested"+
 	"Commented"+
+	"Reply"+
+	"Write a reply (Markdown)"+
+	"Send reply"+
+	"Resolve"+
+	"Unresolve"+
+	"Select thread"+
+	"Review"+
+	"Review summary (Markdown)"+
+	"Comment"+
+	"Approve"+
+	"Request changes"+
+	"Submit review"+
+	"Review submitted"+
 	"Allow scripts"+
 	"Open Merge Requests"+
 	"No open merge requests found."+
@@ -3150,6 +3225,13 @@ var textsEn = i18n.NewTexts(""+
 		6,
 		4,
 		7,
+		13,
+		14,
+		22,
+		20,
+		50,
+		28,
+		24,
 		6,
 		4,
 		8,
@@ -3184,6 +3266,7 @@ var textsEn = i18n.NewTexts(""+
 		18,
 		18,
 		20,
+		17,
 		6,
 		4,
 		4,
@@ -3679,6 +3762,19 @@ var textsEn = i18n.NewTexts(""+
 		8,
 		17,
 		9,
+		5,
+		24,
+		10,
+		7,
+		9,
+		13,
+		6,
+		25,
+		7,
+		7,
+		15,
+		13,
+		16,
 		13,
 		19,
 		29,
@@ -4104,6 +4200,13 @@ var textsJa = i18n.NewTexts(""+
 	"巻き戻し"+
 	"フォーク"+
 	"アーカイブ"+
+	"チェック失敗"+
+	"マージコンフリクトあり"+
+	"ベースブランチより遅れています"+
+	"このエージェントが作成"+
+	"見つからないか、サインイン中のアカウントにアクセス権がありません"+
+	"レート制限中です。後で再試行します"+
+	"状態を読み取れませんでした"+
 	"削除"+
 	"コピー"+
 	"思考プロセス"+
@@ -4138,6 +4241,7 @@ var textsJa = i18n.NewTexts(""+
 	"作業ツリーはクリーンです"+
 	"レビューコメントを追加"+
 	"レビューをエージェントに送信"+
+	"PR レビューとして投稿"+
 	"ブランチ"+
 	"プッシュ"+
 	"プル"+
@@ -4633,6 +4737,19 @@ var textsJa = i18n.NewTexts(""+
 	"承認"+
 	"変更を要求"+
 	"コメント"+
+	"返信"+
+	"返信を入力（Markdown）"+
+	"返信を送信"+
+	"解決済みにする"+
+	"未解決に戻す"+
+	"スレッドを選択"+
+	"レビュー"+
+	"レビューの概要（Markdown）"+
+	"コメント"+
+	"承認"+
+	"変更を依頼"+
+	"レビューを送信"+
+	"レビューを送信しました"+
 	"スクリプトを許可"+
 	"オープンなマージリクエスト"+
 	"オープンなマージリクエストはありません。"+
@@ -5055,6 +5172,13 @@ var textsJa = i18n.NewTexts(""+
 		12,
 		12,
 		15,
+		18,
+		33,
+		45,
+		33,
+		96,
+		51,
+		39,
 		6,
 		9,
 		18,
@@ -5089,6 +5213,7 @@ var textsJa = i18n.NewTexts(""+
 		36,
 		33,
 		42,
+		30,
 		12,
 		12,
 		6,
@@ -5584,6 +5709,19 @@ var textsJa = i18n.NewTexts(""+
 		6,
 		15,
 		12,
+		6,
+		29,
+		15,
+		21,
+		18,
+		21,
+		12,
+		35,
+		12,
+		6,
+		15,
+		21,
+		33,
 		24,
 		39,
 		60,
@@ -6009,6 +6147,13 @@ var textsZhHans = i18n.NewTexts(""+
 	"回退"+
 	"分叉"+
 	"归档"+
+	"检查未通过"+
+	"存在合并冲突"+
+	"落后于基础分支"+
+	"由此智能体创建"+
+	"未找到，或当前登录账号无权访问"+
+	"已被限流，稍后重试"+
+	"无法读取状态"+
 	"删除"+
 	"复制"+
 	"思考过程"+
@@ -6043,6 +6188,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"工作区干净"+
 	"添加评审意见"+
 	"发送评审给智能体"+
+	"作为 PR 评审发布"+
 	"分支"+
 	"推送"+
 	"拉取"+
@@ -6538,6 +6684,19 @@ var textsZhHans = i18n.NewTexts(""+
 	"已批准"+
 	"要求修改"+
 	"已评论"+
+	"回复"+
+	"输入回复（Markdown）"+
+	"发送回复"+
+	"标记为已解决"+
+	"重新打开"+
+	"选择讨论"+
+	"评审"+
+	"评审总结（Markdown）"+
+	"评论"+
+	"批准"+
+	"请求修改"+
+	"提交评审"+
+	"评审已提交"+
 	"允许运行脚本"+
 	"打开的 Merge Requests"+
 	"暂无打开的 Merge Request。"+
@@ -6960,6 +7119,13 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		6,
 		6,
+		15,
+		18,
+		21,
+		21,
+		45,
+		27,
+		18,
 		6,
 		6,
 		12,
@@ -6994,6 +7160,7 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		18,
 		24,
+		22,
 		6,
 		6,
 		6,
@@ -7489,6 +7656,19 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		12,
 		9,
+		6,
+		26,
+		12,
+		18,
+		12,
+		12,
+		6,
+		26,
+		6,
+		6,
+		12,
+		12,
+		15,
 		18,
 		24,
 		32,
@@ -7907,6 +8087,15 @@ func Supply(lang string, t Translation) {
 		}
 	}
 	s := supplied[lang]
+	if t.AgentPRUnresolvedThreads != nil {
+		s.AgentPRUnresolvedThreads = t.AgentPRUnresolvedThreads
+	}
+	if t.AgentPRFailureCLIMissing != nil {
+		s.AgentPRFailureCLIMissing = t.AgentPRFailureCLIMissing
+	}
+	if t.AgentPRFailureNotAuthenticated != nil {
+		s.AgentPRFailureNotAuthenticated = t.AgentPRFailureNotAuthenticated
+	}
 	if t.AgentWorkingFor != nil {
 		s.AgentWorkingFor = t.AgentWorkingFor
 	}
@@ -7975,6 +8164,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.DiffTurnStat != nil {
 		s.DiffTurnStat = t.DiffTurnStat
+	}
+	if t.GitPRQueueForAgent != nil {
+		s.GitPRQueueForAgent = t.GitPRQueueForAgent
+	}
+	if t.GitPRQueued != nil {
+		s.GitPRQueued = t.GitPRQueued
+	}
+	if t.GitPRReviewPosted != nil {
+		s.GitPRReviewPosted = t.GitPRReviewPosted
 	}
 	if t.WorkspaceUntrustedBanner != nil {
 		s.WorkspaceUntrustedBanner = t.WorkspaceUntrustedBanner
@@ -8610,6 +8808,157 @@ func AgentArchive(cx *core.Scope) string { return For(cx).AgentArchive() }
 // AgentArchive is the package's AgentArchive in the language of msgs.
 func (msgs Messages) AgentArchive() string { return msgs.text(textAgentArchive) }
 
+// AgentPRChecksFailed says "Checks failed"
+// in the language the app shows under cx.
+func AgentPRChecksFailed(cx *core.Scope) string { return For(cx).AgentPRChecksFailed() }
+
+// AgentPRChecksFailed is the package's AgentPRChecksFailed in the language of msgs.
+func (msgs Messages) AgentPRChecksFailed() string { return msgs.text(textAgentPRChecksFailed) }
+
+// AgentPRUnresolvedThreads says "{count, plural, one {# unresolved thread} other {# unresolved threads}}"
+// in the language the app shows under cx.
+func AgentPRUnresolvedThreads(cx *core.Scope, count int) string {
+	return For(cx).AgentPRUnresolvedThreads(count)
+}
+
+// AgentPRUnresolvedThreads is the package's AgentPRUnresolvedThreads in the language of msgs.
+func (msgs Messages) AgentPRUnresolvedThreads(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentPRUnresolvedThreads(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentPRUnresolvedThreads; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" unresolved thread")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" unresolved threads")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("未解決のスレッド ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个未解决的讨论")
+			}
+			return b.String()
+		}
+	}
+}
+
+// AgentPRConflict says "Merge conflict"
+// in the language the app shows under cx.
+func AgentPRConflict(cx *core.Scope) string { return For(cx).AgentPRConflict() }
+
+// AgentPRConflict is the package's AgentPRConflict in the language of msgs.
+func (msgs Messages) AgentPRConflict() string { return msgs.text(textAgentPRConflict) }
+
+// AgentPRBehind says "Behind the base branch"
+// in the language the app shows under cx.
+func AgentPRBehind(cx *core.Scope) string { return For(cx).AgentPRBehind() }
+
+// AgentPRBehind is the package's AgentPRBehind in the language of msgs.
+func (msgs Messages) AgentPRBehind() string { return msgs.text(textAgentPRBehind) }
+
+// AgentPRCreated says "Opened by this agent"
+// in the language the app shows under cx.
+func AgentPRCreated(cx *core.Scope) string { return For(cx).AgentPRCreated() }
+
+// AgentPRCreated is the package's AgentPRCreated in the language of msgs.
+func (msgs Messages) AgentPRCreated() string { return msgs.text(textAgentPRCreated) }
+
+// AgentPRFailureCLIMissing says "Install {cli} to follow this change request"
+// in the language the app shows under cx.
+func AgentPRFailureCLIMissing(cx *core.Scope, cli string) string {
+	return For(cx).AgentPRFailureCLIMissing(cli)
+}
+
+// AgentPRFailureCLIMissing is the package's AgentPRFailureCLIMissing in the language of msgs.
+func (msgs Messages) AgentPRFailureCLIMissing(cli string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentPRFailureCLIMissing(cli))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentPRFailureCLIMissing; f != nil {
+			return f(cli)
+		}
+		switch lang {
+		case "", "en":
+			return "Install " + msgs.arg(cli) + " to follow this change request"
+		case "ja":
+			return "この変更リクエストを追跡するには " + cli + " をインストールしてください"
+		case "zh-Hans":
+			return "安装 " + cli + " 以跟进此变更请求"
+		}
+	}
+}
+
+// AgentPRFailureNotAuthenticated says "Sign in with {command} to follow this change request"
+// in the language the app shows under cx.
+func AgentPRFailureNotAuthenticated(cx *core.Scope, command string) string {
+	return For(cx).AgentPRFailureNotAuthenticated(command)
+}
+
+// AgentPRFailureNotAuthenticated is the package's AgentPRFailureNotAuthenticated in the language of msgs.
+func (msgs Messages) AgentPRFailureNotAuthenticated(command string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentPRFailureNotAuthenticated(command))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentPRFailureNotAuthenticated; f != nil {
+			return f(command)
+		}
+		switch lang {
+		case "", "en":
+			return "Sign in with " + msgs.arg(command) + " to follow this change request"
+		case "ja":
+			return "この変更リクエストを追跡するには " + command + " でサインインしてください"
+		case "zh-Hans":
+			return "运行 " + command + " 登录以跟进此变更请求"
+		}
+	}
+}
+
+// AgentPRFailureNotFound says "Not found, or no access with the signed-in account"
+// in the language the app shows under cx.
+func AgentPRFailureNotFound(cx *core.Scope) string { return For(cx).AgentPRFailureNotFound() }
+
+// AgentPRFailureNotFound is the package's AgentPRFailureNotFound in the language of msgs.
+func (msgs Messages) AgentPRFailureNotFound() string { return msgs.text(textAgentPRFailureNotFound) }
+
+// AgentPRFailureRateLimited says "Rate limited; retrying later"
+// in the language the app shows under cx.
+func AgentPRFailureRateLimited(cx *core.Scope) string { return For(cx).AgentPRFailureRateLimited() }
+
+// AgentPRFailureRateLimited is the package's AgentPRFailureRateLimited in the language of msgs.
+func (msgs Messages) AgentPRFailureRateLimited() string {
+	return msgs.text(textAgentPRFailureRateLimited)
+}
+
+// AgentPRFailureError says "Status could not be read"
+// in the language the app shows under cx.
+func AgentPRFailureError(cx *core.Scope) string { return For(cx).AgentPRFailureError() }
+
+// AgentPRFailureError is the package's AgentPRFailureError in the language of msgs.
+func (msgs Messages) AgentPRFailureError() string { return msgs.text(textAgentPRFailureError) }
+
 // AgentDelete says "Delete"
 // in the language the app shows under cx.
 func AgentDelete(cx *core.Scope) string { return For(cx).AgentDelete() }
@@ -8986,6 +9335,13 @@ func DiffSendReview(cx *core.Scope) string { return For(cx).DiffSendReview() }
 
 // DiffSendReview is the package's DiffSendReview in the language of msgs.
 func (msgs Messages) DiffSendReview() string { return msgs.text(textDiffSendReview) }
+
+// DiffPostPRReview says "Post as PR review"
+// in the language the app shows under cx.
+func DiffPostPRReview(cx *core.Scope) string { return For(cx).DiffPostPRReview() }
+
+// DiffPostPRReview is the package's DiffPostPRReview in the language of msgs.
+func (msgs Messages) DiffPostPRReview() string { return msgs.text(textDiffPostPRReview) }
 
 // GitBranch says "Branch"
 // in the language the app shows under cx.
@@ -13046,6 +13402,249 @@ func GitPRReviewCommented(cx *core.Scope) string { return For(cx).GitPRReviewCom
 
 // GitPRReviewCommented is the package's GitPRReviewCommented in the language of msgs.
 func (msgs Messages) GitPRReviewCommented() string { return msgs.text(textGitPRReviewCommented) }
+
+// GitPRThreadReply says "Reply"
+// in the language the app shows under cx.
+func GitPRThreadReply(cx *core.Scope) string { return For(cx).GitPRThreadReply() }
+
+// GitPRThreadReply is the package's GitPRThreadReply in the language of msgs.
+func (msgs Messages) GitPRThreadReply() string { return msgs.text(textGitPRThreadReply) }
+
+// GitPRThreadReplyPlaceholder says "Write a reply (Markdown)"
+// in the language the app shows under cx.
+func GitPRThreadReplyPlaceholder(cx *core.Scope) string { return For(cx).GitPRThreadReplyPlaceholder() }
+
+// GitPRThreadReplyPlaceholder is the package's GitPRThreadReplyPlaceholder in the language of msgs.
+func (msgs Messages) GitPRThreadReplyPlaceholder() string {
+	return msgs.text(textGitPRThreadReplyPlaceholder)
+}
+
+// GitPRThreadSend says "Send reply"
+// in the language the app shows under cx.
+func GitPRThreadSend(cx *core.Scope) string { return For(cx).GitPRThreadSend() }
+
+// GitPRThreadSend is the package's GitPRThreadSend in the language of msgs.
+func (msgs Messages) GitPRThreadSend() string { return msgs.text(textGitPRThreadSend) }
+
+// GitPRThreadResolve says "Resolve"
+// in the language the app shows under cx.
+func GitPRThreadResolve(cx *core.Scope) string { return For(cx).GitPRThreadResolve() }
+
+// GitPRThreadResolve is the package's GitPRThreadResolve in the language of msgs.
+func (msgs Messages) GitPRThreadResolve() string { return msgs.text(textGitPRThreadResolve) }
+
+// GitPRThreadUnresolve says "Unresolve"
+// in the language the app shows under cx.
+func GitPRThreadUnresolve(cx *core.Scope) string { return For(cx).GitPRThreadUnresolve() }
+
+// GitPRThreadUnresolve is the package's GitPRThreadUnresolve in the language of msgs.
+func (msgs Messages) GitPRThreadUnresolve() string { return msgs.text(textGitPRThreadUnresolve) }
+
+// GitPRThreadSelect says "Select thread"
+// in the language the app shows under cx.
+func GitPRThreadSelect(cx *core.Scope) string { return For(cx).GitPRThreadSelect() }
+
+// GitPRThreadSelect is the package's GitPRThreadSelect in the language of msgs.
+func (msgs Messages) GitPRThreadSelect() string { return msgs.text(textGitPRThreadSelect) }
+
+// GitPRQueueForAgent says "{count, plural, one {Queue # thread for agent} other {Queue # threads for agent}}"
+// in the language the app shows under cx.
+func GitPRQueueForAgent(cx *core.Scope, count int) string { return For(cx).GitPRQueueForAgent(count) }
+
+// GitPRQueueForAgent is the package's GitPRQueueForAgent in the language of msgs.
+func (msgs Messages) GitPRQueueForAgent(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitPRQueueForAgent(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitPRQueueForAgent; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Queue ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" thread for agent")
+			default:
+				b.WriteString("Queue ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" threads for agent")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件のスレッドをエージェントに渡す")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("将 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个讨论交给智能体")
+			}
+			return b.String()
+		}
+	}
+}
+
+// GitPRQueued says "{count, plural, one {Queued # thread for the agent} other {Queued # threads for the agent}}"
+// in the language the app shows under cx.
+func GitPRQueued(cx *core.Scope, count int) string { return For(cx).GitPRQueued(count) }
+
+// GitPRQueued is the package's GitPRQueued in the language of msgs.
+func (msgs Messages) GitPRQueued(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitPRQueued(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitPRQueued; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Queued ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" thread for the agent")
+			default:
+				b.WriteString("Queued ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" threads for the agent")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件のスレッドをエージェントに渡しました")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("已将 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个讨论交给智能体")
+			}
+			return b.String()
+		}
+	}
+}
+
+// GitPRReview says "Review"
+// in the language the app shows under cx.
+func GitPRReview(cx *core.Scope) string { return For(cx).GitPRReview() }
+
+// GitPRReview is the package's GitPRReview in the language of msgs.
+func (msgs Messages) GitPRReview() string { return msgs.text(textGitPRReview) }
+
+// GitPRReviewBodyPlaceholder says "Review summary (Markdown)"
+// in the language the app shows under cx.
+func GitPRReviewBodyPlaceholder(cx *core.Scope) string { return For(cx).GitPRReviewBodyPlaceholder() }
+
+// GitPRReviewBodyPlaceholder is the package's GitPRReviewBodyPlaceholder in the language of msgs.
+func (msgs Messages) GitPRReviewBodyPlaceholder() string {
+	return msgs.text(textGitPRReviewBodyPlaceholder)
+}
+
+// GitPRReviewEventComment says "Comment"
+// in the language the app shows under cx.
+func GitPRReviewEventComment(cx *core.Scope) string { return For(cx).GitPRReviewEventComment() }
+
+// GitPRReviewEventComment is the package's GitPRReviewEventComment in the language of msgs.
+func (msgs Messages) GitPRReviewEventComment() string { return msgs.text(textGitPRReviewEventComment) }
+
+// GitPRReviewEventApprove says "Approve"
+// in the language the app shows under cx.
+func GitPRReviewEventApprove(cx *core.Scope) string { return For(cx).GitPRReviewEventApprove() }
+
+// GitPRReviewEventApprove is the package's GitPRReviewEventApprove in the language of msgs.
+func (msgs Messages) GitPRReviewEventApprove() string { return msgs.text(textGitPRReviewEventApprove) }
+
+// GitPRReviewEventRequestChanges says "Request changes"
+// in the language the app shows under cx.
+func GitPRReviewEventRequestChanges(cx *core.Scope) string {
+	return For(cx).GitPRReviewEventRequestChanges()
+}
+
+// GitPRReviewEventRequestChanges is the package's GitPRReviewEventRequestChanges in the language of msgs.
+func (msgs Messages) GitPRReviewEventRequestChanges() string {
+	return msgs.text(textGitPRReviewEventRequestChanges)
+}
+
+// GitPRReviewSubmit says "Submit review"
+// in the language the app shows under cx.
+func GitPRReviewSubmit(cx *core.Scope) string { return For(cx).GitPRReviewSubmit() }
+
+// GitPRReviewSubmit is the package's GitPRReviewSubmit in the language of msgs.
+func (msgs Messages) GitPRReviewSubmit() string { return msgs.text(textGitPRReviewSubmit) }
+
+// GitPRReviewSubmitted says "Review submitted"
+// in the language the app shows under cx.
+func GitPRReviewSubmitted(cx *core.Scope) string { return For(cx).GitPRReviewSubmitted() }
+
+// GitPRReviewSubmitted is the package's GitPRReviewSubmitted in the language of msgs.
+func (msgs Messages) GitPRReviewSubmitted() string { return msgs.text(textGitPRReviewSubmitted) }
+
+// GitPRReviewPosted says "{count, plural, one {Posted # review comment} other {Posted # review comments}}"
+// in the language the app shows under cx.
+func GitPRReviewPosted(cx *core.Scope, count int) string { return For(cx).GitPRReviewPosted(count) }
+
+// GitPRReviewPosted is the package's GitPRReviewPosted in the language of msgs.
+func (msgs Messages) GitPRReviewPosted(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitPRReviewPosted(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitPRReviewPosted; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Posted ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" review comment")
+			default:
+				b.WriteString("Posted ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" review comments")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件のレビューコメントを投稿しました")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("已发布 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 条评审意见")
+			}
+			return b.String()
+		}
+	}
+}
 
 // WorkspaceUntrustedBanner says "Scripts are blocked for PR #{number} from {repository}."
 // in the language the app shows under cx.

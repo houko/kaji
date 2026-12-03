@@ -122,6 +122,26 @@ agentFork:
   message: Fork
 agentArchive:
   message: Archive
+agentPRChecksFailed:
+  message: Checks failed
+agentPRUnresolvedThreads:
+  message: "{count, plural, one {# unresolved thread} other {# unresolved threads}}"
+agentPRConflict:
+  message: Merge conflict
+agentPRBehind:
+  message: Behind the base branch
+agentPRCreated:
+  message: Opened by this agent
+agentPRFailureCLIMissing:
+  message: "Install {cli} to follow this change request"
+agentPRFailureNotAuthenticated:
+  message: "Sign in with {command} to follow this change request"
+agentPRFailureNotFound:
+  message: Not found, or no access with the signed-in account
+agentPRFailureRateLimited:
+  message: Rate limited; retrying later
+agentPRFailureError:
+  message: Status could not be read
 agentDelete:
   message: Delete
 agentCopyMessage:
@@ -202,6 +222,8 @@ diffReviewComment:
   message: Add review comment
 diffSendReview:
   message: Send review to agent
+diffPostPRReview:
+  message: Post as PR review
 gitBranch:
   message: Branch
 gitPush:
@@ -1235,6 +1257,38 @@ gitPRReviewChangesRequested:
   message: Changes requested
 gitPRReviewCommented:
   message: Commented
+gitPRThreadReply:
+  message: Reply
+gitPRThreadReplyPlaceholder:
+  message: Write a reply (Markdown)
+gitPRThreadSend:
+  message: Send reply
+gitPRThreadResolve:
+  message: Resolve
+gitPRThreadUnresolve:
+  message: Unresolve
+gitPRThreadSelect:
+  message: Select thread
+gitPRQueueForAgent:
+  message: "{count, plural, one {Queue # thread for agent} other {Queue # threads for agent}}"
+gitPRQueued:
+  message: "{count, plural, one {Queued # thread for the agent} other {Queued # threads for the agent}}"
+gitPRReview:
+  message: Review
+gitPRReviewBodyPlaceholder:
+  message: Review summary (Markdown)
+gitPRReviewEventComment:
+  message: Comment
+gitPRReviewEventApprove:
+  message: Approve
+gitPRReviewEventRequestChanges:
+  message: Request changes
+gitPRReviewSubmit:
+  message: Submit review
+gitPRReviewSubmitted:
+  message: Review submitted
+gitPRReviewPosted:
+  message: "{count, plural, one {Posted # review comment} other {Posted # review comments}}"
 workspaceUntrustedBanner:
   message: "Scripts are blocked for PR #{number} from {repository}."
 workspaceTrustAction:

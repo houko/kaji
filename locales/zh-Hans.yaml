@@ -120,6 +120,26 @@ agentFork:
   message: 分叉
 agentArchive:
   message: 归档
+agentPRChecksFailed:
+  message: 检查未通过
+agentPRUnresolvedThreads:
+  message: "{count, plural, other {# 个未解决的讨论}}"
+agentPRConflict:
+  message: 存在合并冲突
+agentPRBehind:
+  message: 落后于基础分支
+agentPRCreated:
+  message: 由此智能体创建
+agentPRFailureCLIMissing:
+  message: "安装 {cli} 以跟进此变更请求"
+agentPRFailureNotAuthenticated:
+  message: "运行 {command} 登录以跟进此变更请求"
+agentPRFailureNotFound:
+  message: 未找到，或当前登录账号无权访问
+agentPRFailureRateLimited:
+  message: 已被限流，稍后重试
+agentPRFailureError:
+  message: 无法读取状态
 agentDelete:
   message: 删除
 agentCopyMessage:
@@ -198,6 +218,8 @@ diffReviewComment:
   message: 添加评审意见
 diffSendReview:
   message: 发送评审给智能体
+diffPostPRReview:
+  message: 作为 PR 评审发布
 gitBranch:
   message: 分支
 gitPush:
@@ -1224,6 +1246,38 @@ gitPRReviewChangesRequested:
   message: 要求修改
 gitPRReviewCommented:
   message: 已评论
+gitPRThreadReply:
+  message: 回复
+gitPRThreadReplyPlaceholder:
+  message: 输入回复（Markdown）
+gitPRThreadSend:
+  message: 发送回复
+gitPRThreadResolve:
+  message: 标记为已解决
+gitPRThreadUnresolve:
+  message: 重新打开
+gitPRThreadSelect:
+  message: 选择讨论
+gitPRQueueForAgent:
+  message: "{count, plural, other {将 # 个讨论交给智能体}}"
+gitPRQueued:
+  message: "{count, plural, other {已将 # 个讨论交给智能体}}"
+gitPRReview:
+  message: 评审
+gitPRReviewBodyPlaceholder:
+  message: 评审总结（Markdown）
+gitPRReviewEventComment:
+  message: 评论
+gitPRReviewEventApprove:
+  message: 批准
+gitPRReviewEventRequestChanges:
+  message: 请求修改
+gitPRReviewSubmit:
+  message: 提交评审
+gitPRReviewSubmitted:
+  message: 评审已提交
+gitPRReviewPosted:
+  message: "{count, plural, other {已发布 # 条评审意见}}"
 workspaceUntrustedBanner:
   message: "来自 {repository} 的 PR #{number}，脚本已被阻止。"
 workspaceTrustAction:
