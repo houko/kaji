@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm/kaji/pkg/gitremote"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -1328,19 +1329,10 @@ func (s *Service) PullRequestForCheckout(ctx context.Context, cwd string) (*prot
 	return pr, nil
 }
 
-// RemoteHost extracts the host of a git remote URL (https://host/..., ssh://git@host/..., or git@host:owner/repo).
+// RemoteHost returns the lowercased host of a git remote URL (https://host/..., ssh://git@host/..., git@host:owner/repo or host:owner/repo), or "github.com" when the remote has no host.
 func RemoteHost(remote string) string {
-	remote = strings.TrimSpace(remote)
-	if strings.Contains(remote, "://") {
-		if u, err := url.Parse(remote); err == nil && u.Hostname() != "" {
-			return strings.ToLower(u.Hostname())
-		}
-	}
-	if at := strings.Index(remote, "@"); at >= 0 {
-		rest := remote[at+1:]
-		if colon := strings.Index(rest, ":"); colon > 0 {
-			return strings.ToLower(rest[:colon])
-		}
+	if r, ok := gitremote.Parse(remote); ok && r.Host != "" {
+		return r.Host
 	}
 	return "github.com"
 }

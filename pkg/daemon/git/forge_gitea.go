@@ -345,12 +345,11 @@ func combineGiteaChecks(statuses []giteaCommitStatus, tasks []giteaActionTask) [
 
 // repoAPIPath returns repos/{owner}/{repo} for cwd's origin, or tea's own placeholders when origin cannot be parsed.
 func giteaRepoAPIPath(ctx context.Context, cwd string) (string, string) {
-	remote, ok := ParseForgeRemote((&Service{}).RemoteURL(ctx, cwd))
+	remote, ok := forgeRemote((&Service{}).RemoteURL(ctx, cwd))
 	if !ok {
 		return "repos/{owner}/{repo}", ""
 	}
-	seg := strings.Split(remote.Path, "/")
-	owner, name := seg[0], seg[len(seg)-1]
+	owner, name := remote.Owner(), remote.Repo()
 	return "repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name), owner
 }
 
