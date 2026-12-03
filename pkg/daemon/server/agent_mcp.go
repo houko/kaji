@@ -175,6 +175,10 @@ func (o daemonOps) RunScheduleOnce(id string) (protocol.ScheduleRun, error) {
 	return o.d.schedules.RunOnce(id)
 }
 
+func (o daemonOps) NotifyScheduleRun(agentID, message string) (protocol.ScheduleRun, error) {
+	return o.d.schedules.Notify(agentID, message)
+}
+
 func (o daemonOps) ProviderSnapshots(ctx context.Context) []protocol.ProviderSnapshotEntry {
 	return o.d.providers.Snapshots(ctx)
 }

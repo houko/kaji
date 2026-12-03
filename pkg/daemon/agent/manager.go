@@ -872,6 +872,10 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		}
 	}
 	failed := turnErr != nil && !errors.Is(turnErr, context.Canceled)
+	if nextQueued != nil && la.snap.Labels[protocol.LabelScheduleSilent] != "" {
+		// A message that arrived during a silent scheduled run means someone is engaging with the agent, so the round is no longer quiet.
+		la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{protocol.LabelScheduleSilent: ""})
+	}
 	attention := settleAttention(&la.snap, failed, nextQueued != nil, time.Now().UTC())
 	saved, _ := m.store.SaveAgent(la.snap)
 	la.snap = saved
@@ -1049,15 +1053,20 @@ func (m *Manager) Archive(agentID string, archived bool) (protocol.AgentSnapshot
 	if err != nil {
 		return protocol.AgentSnapshot{}, err
 	}
+	m.afterArchiveChange(saved)
+	return saved, nil
+}
+
+// afterArchiveChange broadcasts an agent whose archived flag was just saved and, when it was archived, settles its orchestration and runs the archive hooks.
+func (m *Manager) afterArchiveChange(saved protocol.AgentSnapshot) {
 	m.broadcastUpdate(saved)
-	if archived {
+	if saved.Archived {
 		m.notifyFinishClosed(saved)
 	}
 	m.releaseIdleRuntime(saved)
-	if h := m.lifecycleHooks(); h != nil && archived {
+	if h := m.lifecycleHooks(); h != nil && saved.Archived {
 		h.Archived(saved)
 	}
-	return saved, nil
 }
 
 func (m *Manager) Delete(agentID string) error {

@@ -22,6 +22,7 @@ import (
 type fakeOps struct {
 	schedules []protocol.Schedule
 	written   []string
+	notified  []string
 }
 
 func (f *fakeOps) CreateWorkspace(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
@@ -72,6 +73,10 @@ func (f *fakeOps) ScheduleLogs(string, int) ([]protocol.ScheduleRun, error) {
 }
 func (f *fakeOps) RunScheduleOnce(id string) (protocol.ScheduleRun, error) {
 	return protocol.ScheduleRun{ScheduleID: id}, nil
+}
+func (f *fakeOps) NotifyScheduleRun(agentID, message string) (protocol.ScheduleRun, error) {
+	f.notified = append(f.notified, agentID+": "+message)
+	return protocol.ScheduleRun{ID: "run-1", ScheduleID: "sched-1", Notified: true}, nil
 }
 func (f *fakeOps) ProviderSnapshots(context.Context) []protocol.ProviderSnapshotEntry {
 	return []protocol.ProviderSnapshotEntry{{Provider: "demo", Label: "Demo", Status: protocol.ProviderStatusReady, Enabled: true, Models: []protocol.AgentModelDefinition{{ID: "kaji-fast"}}}}

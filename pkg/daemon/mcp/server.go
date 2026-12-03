@@ -53,6 +53,8 @@ type DaemonOps interface {
 	DeleteSchedule(id string) error
 	ScheduleLogs(id string, limit int) ([]protocol.ScheduleRun, error)
 	RunScheduleOnce(id string) (protocol.ScheduleRun, error)
+	// NotifyScheduleRun flags the agent's running scheduled run as alerted and raises attention with message.
+	NotifyScheduleRun(agentID, message string) (protocol.ScheduleRun, error)
 
 	ProviderSnapshots(ctx context.Context) []protocol.ProviderSnapshotEntry
 }

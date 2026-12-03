@@ -19,6 +19,8 @@ type AttentionSignal struct {
 	Reason string // protocol.AttentionFinished | AttentionError | AttentionPermission
 	// UnreadSince is the timestamp of the unread attention this signal belongs to, so repeated finishes of an unread agent notify once. Nil for permission prompts.
 	UnreadSince *time.Time
+	// Message replaces the notification body when set: what a silent scheduled run reports through schedule_notify, or why a schedule's pre-run gate failed.
+	Message string
 }
 
 // raisesAttention reports whether the agent's attention is announced; sub-agents report to their parent instead of the user, as Paseo's delegated agents do.
@@ -43,7 +45,7 @@ func (m *Manager) broadcastAttention(sig AttentionSignal) {
 	}
 }
 
-// settleAttention updates the attention of an agent whose turn just ended and returns the signal to broadcast ("" for none). The caller holds la.mu and has already set the final status. A pending permission or question ends with the turn; an error raises error attention unless one is already unread; a finish raises finished attention, keeping the timestamp of a finish that is still unread. A turn that hands off to a queued message raises nothing, as the next turn starts at once.
+// settleAttention updates the attention of an agent whose turn just ended and returns the signal to broadcast ("" for none). The caller holds la.mu and has already set the final status. A pending permission or question ends with the turn; an error raises error attention unless one is already unread; a finish raises finished attention, keeping the timestamp of a finish that is still unread. A turn that hands off to a queued message raises nothing, as the next turn starts at once. The finish of a silent scheduled run (LabelScheduleSilent) stays read unless the run already asked for the user through schedule_notify.
 func settleAttention(snap *protocol.AgentSnapshot, failed, continues bool, now time.Time) string {
 	if protocol.AttentionKind(snap.AttentionReason) == protocol.AttentionPermission {
 		snap.AttentionRequired = false
@@ -67,6 +69,9 @@ func settleAttention(snap *protocol.AgentSnapshot, failed, continues bool, now t
 		if snap.AttentionReason == protocol.AttentionFinished {
 			return protocol.AttentionFinished
 		}
+		return ""
+	}
+	if snap.Labels[protocol.LabelScheduleSilent] != "" {
 		return ""
 	}
 	snap.AttentionRequired = true
@@ -110,6 +115,69 @@ func (m *Manager) ClearAttention(agentID string) (protocol.AgentSnapshot, error)
 	la.mu.Unlock()
 	m.broadcastUpdate(saved)
 	return saved, nil
+}
+
+// RaiseAttention marks the agent unread for reason and announces it, with message as the notification body (the agent's last reply when empty). A silent scheduled run uses it to ask for the user, and a failed schedule gate to reach a heartbeat's agent. A pending permission or question keeps its own attention reason.
+func (m *Manager) RaiseAttention(agentID, reason, message string) (protocol.AgentSnapshot, error) {
+	la, err := m.liveAgent(agentID)
+	if err != nil {
+		return protocol.AgentSnapshot{}, err
+	}
+	la.mu.Lock()
+	if la.snap.Archived {
+		la.mu.Unlock()
+		return protocol.AgentSnapshot{}, fmt.Errorf("agent is archived: %s", agentID)
+	}
+	if protocol.AttentionKind(la.snap.AttentionReason) != protocol.AttentionPermission {
+		now := time.Now().UTC()
+		la.snap.AttentionRequired = true
+		la.snap.AttentionReason = reason
+		la.snap.AttentionTimestamp = &now
+	}
+	saved, err := m.store.SaveAgent(la.snap)
+	if err != nil {
+		la.mu.Unlock()
+		return protocol.AgentSnapshot{}, err
+	}
+	la.snap = saved
+	la.mu.Unlock()
+	m.broadcastUpdate(saved)
+	m.broadcastAttention(AttentionSignal{Agent: saved, Reason: reason, UnreadSince: saved.AttentionTimestamp, Message: message})
+	return saved, nil
+}
+
+// EndSilentRun closes silent scheduled run runID on the agent: it drops the run's silent label and, when archive is set and the round stayed quiet and untouched, archives the agent. Quiet and untouched is checked under the agent's lock: the label still names runID (a message that arrived mid-run clears it), nothing raised attention, and the agent is settled with nothing pending or queued. It reports whether the agent was archived.
+func (m *Manager) EndSilentRun(agentID, runID string, archive bool) (bool, error) {
+	la, err := m.liveAgent(agentID)
+	if err != nil {
+		return false, err
+	}
+	la.mu.Lock()
+	s := la.snap
+	if s.Labels[protocol.LabelScheduleSilent] != runID {
+		la.mu.Unlock()
+		return false, nil
+	}
+	settled := s.Status == protocol.AgentStatusIdle || s.Status == protocol.AgentStatusClosed
+	quiet := !s.Archived && !s.AttentionRequired && settled && len(s.PendingPermissions) == 0 && len(s.PendingQuestions) == 0 && len(s.QueuedMessages) == 0
+	la.snap.Labels = mergeLabels(s.Labels, map[string]string{protocol.LabelScheduleSilent: ""})
+	archived := archive && quiet
+	if archived {
+		la.snap.Archived = true
+	}
+	saved, err := m.store.SaveAgent(la.snap)
+	if err != nil {
+		la.mu.Unlock()
+		return false, err
+	}
+	la.snap = saved
+	la.mu.Unlock()
+	if archived {
+		m.afterArchiveChange(saved)
+	} else {
+		m.broadcastUpdate(saved)
+	}
+	return archived, nil
 }
 
 // unreadAttentionReason is the attention a read agent gets back when marked unread; "" while it is still working.

@@ -18,10 +18,11 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// WorkspaceOps lets the runner create and archive the per-run workspaces used by isolated schedules.
+// WorkspaceOps lets the runner create and archive the per-run workspaces used by isolated schedules, and gives pre-run gates their workspace environment.
 type WorkspaceOps interface {
 	CreateRunWorkspace(ctx context.Context, sc protocol.Schedule) (protocol.Workspace, error)
 	ArchiveWorkspace(ctx context.Context, workspaceID string) error
+	ProcessEnv(workspaceID, cwd string) map[string]string
 }
 
 // ErrScheduleCompleted is returned when pausing, resuming or running a schedule that reached its end.
@@ -112,6 +113,9 @@ func (r *Runner) recoverLocked(sc protocol.Schedule) protocol.Schedule {
 			run.Error = "Daemon restarted before the scheduled run completed"
 			run.FinishedAt = &fin
 			_ = r.store.SaveScheduleRun(run)
+			if run.Silent && run.AgentID != "" {
+				_, _ = r.agents.EndSilentRun(run.AgentID, run.ID, false)
+			}
 		}
 	}
 	if sc.Completed {
@@ -199,6 +203,15 @@ func (r *Runner) validate(sc *protocol.Schedule, keptTarget string) error {
 	}
 	if sc.MaxRuns < 0 {
 		return errors.New("maxRuns must be a positive integer")
+	}
+	if sc.PreRun != nil {
+		sc.PreRun.Command = strings.TrimSpace(sc.PreRun.Command)
+		if sc.PreRun.TimeoutMs < 0 {
+			return errors.New("pre-run timeout must not be negative")
+		}
+		if sc.PreRun.Command == "" {
+			sc.PreRun = nil
+		}
 	}
 	switch sc.Isolation {
 	case protocol.ScheduleIsolationNone, protocol.ScheduleIsolationLocal, protocol.ScheduleIsolationWorktree:
@@ -456,7 +469,28 @@ func buildFireBody(sc protocol.Schedule, runID string) string {
 	if sc.Name != "" {
 		heading = fmt.Sprintf("Schedule %q fired (id=%s, run=%s).", sc.Name, sc.ID, runID)
 	}
-	return heading + "\n" + sc.Prompt
+	return heading + "\n" + withSilentInstruction(sc, sc.Prompt)
+}
+
+// silentRunInstruction is the per-run suffix of a silent schedule's prompt (Cindy's buildSilentRunInstruction): the agent learns that a successful run stays quiet and how to ask for the user.
+const silentRunInstruction = "\n\n---\n[Silent scheduled run]\nSuccessful runs do not notify the user. Your progress and results stay visible in this chat. If this run needs the user's attention, call the Kaji `schedule_notify` tool with a short message saying what they should look at."
+
+func withSilentInstruction(sc protocol.Schedule, prompt string) string {
+	if !sc.Silent {
+		return prompt
+	}
+	return prompt + silentRunInstruction
+}
+
+// checkRunCwd fails a run whose working directory was removed; such a schedule can never succeed again.
+func checkRunCwd(cwd string) error {
+	if cwd == "" {
+		return nil
+	}
+	if st, err := os.Stat(cwd); err != nil || !st.IsDir() {
+		return errTargetGone{fmt.Sprintf("working directory %s no longer exists", cwd)}
+	}
+	return nil
 }
 
 // start records a running run and launches it; the turn is awaited in the background and finish() settles the schedule.
@@ -476,9 +510,20 @@ func (r *Runner) start(sc protocol.Schedule, manual bool) (protocol.ScheduleRun,
 		Status:     protocol.ScheduleRunRunning,
 		StartedAt:  r.now(),
 		Manual:     manual,
+		Silent:     sc.Silent,
 	}
 	_ = r.store.SaveScheduleRun(run)
 
+	if sc.PreRun != nil {
+		// The gate may take a while, so a gated run continues in the background and RunOnce returns it still running.
+		go r.gate(sc, run, ops)
+		return run, nil
+	}
+	return r.dispatch(sc, run, ops), nil
+}
+
+// dispatch starts the run's agent (or prompts the heartbeat target) and awaits its turn in the background.
+func (r *Runner) dispatch(sc protocol.Schedule, run protocol.ScheduleRun, ops WorkspaceOps) protocol.ScheduleRun {
 	var agentID string
 	var err error
 	if sc.TargetsAgent() {
@@ -489,13 +534,116 @@ func (r *Runner) start(sc protocol.Schedule, manual bool) (protocol.ScheduleRun,
 	if err != nil {
 		_, gone := err.(errTargetGone)
 		r.finish(sc.ID, run, protocol.ScheduleRunFailed, "", err.Error(), gone)
-		return run, nil
+		return run
 	}
 	run.AgentID = agentID
 	_ = r.store.SaveScheduleRun(run)
 
 	go r.await(sc, run, ops)
+	return run
+}
+
+// gate runs the schedule's pre-run command before any agent starts, then dispatches, skips or fails the run on its decision. A skipped run starts nothing and notifies nobody. A failed gate alerts the user unless it looks transient, in which case it stays quiet until the outage has lasted a day, then alerts at most once a day.
+func (r *Runner) gate(sc protocol.Schedule, run protocol.ScheduleRun, ops WorkspaceOps) {
+	if !sc.TargetsAgent() {
+		if err := checkRunCwd(sc.Cwd); err != nil {
+			r.finish(sc.ID, run, protocol.ScheduleRunFailed, "", err.Error(), true)
+			return
+		}
+	}
+	var env map[string]string
+	if ops != nil {
+		env = ops.ProcessEnv(sc.WorkspaceID, sc.Cwd)
+	}
+	res, reason := runPreRun(r.ctx, *sc.PreRun, protocol.ScheduleHookInput{
+		ScheduleID: sc.ID,
+		Name:       sc.Name,
+		RunID:      run.ID,
+		FiredAt:    run.StartedAt.Format(time.RFC3339Nano),
+		WorkingDir: sc.Cwd,
+	}, sc.Cwd, env)
+	if r.ctx.Err() != nil {
+		// Daemon shutdown: the run stays "running" and is failed on the next start.
+		return
+	}
+	run.Hook = &res
+	switch res.Decision {
+	case protocol.ScheduleHookRun:
+		_ = r.store.ClearScheduleHookOutage(sc.ID)
+		_ = r.store.SaveScheduleRun(run)
+		r.dispatch(sc, run, ops)
+	case protocol.ScheduleHookSkip:
+		_ = r.store.ClearScheduleHookOutage(sc.ID)
+		r.finish(sc.ID, run, protocol.ScheduleRunSkipped, firstLine(res.StdoutTail), "", false)
+	default:
+		run.Notified = r.gateFailureAlerts(sc.ID, res.Transient)
+		r.finish(sc.ID, run, protocol.ScheduleRunFailed, "", reason, false)
+		if run.Notified && sc.TargetsAgent() {
+			// A run without an agent has nothing to raise attention on; a heartbeat's agent carries the alert.
+			_, _ = r.agents.RaiseAttention(sc.TargetAgentID, protocol.AttentionError, reason)
+		}
+	}
+}
+
+// gateFailureAlerts tracks the schedule's transient gate outage and reports whether this failure alerts the user. A non-transient failure always alerts and ends the outage.
+func (r *Runner) gateFailureAlerts(scheduleID string, transient bool) bool {
+	if !transient {
+		_ = r.store.ClearScheduleHookOutage(scheduleID)
+		return true
+	}
+	now := r.now()
+	outage, ok, err := r.store.ScheduleHookOutage(scheduleID)
+	if err != nil {
+		return true
+	}
+	if !ok {
+		_ = r.store.SaveScheduleHookOutage(scheduleID, store.ScheduleHookOutage{FirstFailedAt: now})
+		return false
+	}
+	if !shouldEscalateTransient(outage, now) {
+		return false
+	}
+	outage.LastEscalatedAt = now
+	_ = r.store.SaveScheduleHookOutage(scheduleID, outage)
+	return true
+}
+
+// Notify is the schedule_notify tool: it flags the agent's running scheduled run as alerted and raises attention on the agent with message, so a silent round reaches the user.
+func (r *Runner) Notify(agentID, message string) (protocol.ScheduleRun, error) {
+	snap, ok := r.agents.Get(agentID)
+	if !ok {
+		return protocol.ScheduleRun{}, fmt.Errorf("agent %q not found", agentID)
+	}
+	runID := snap.Labels[protocol.LabelScheduleRun]
+	if runID == "" {
+		return protocol.ScheduleRun{}, errors.New("this agent was not started by a schedule")
+	}
+	r.mu.Lock()
+	run, ok, err := r.store.GetScheduleRun(runID)
+	if err == nil && (!ok || run.Status != protocol.ScheduleRunRunning) {
+		err = fmt.Errorf("scheduled run %s is no longer running", runID)
+	}
+	if err == nil {
+		run.Notified = true
+		err = r.store.SaveScheduleRun(run)
+	}
+	r.mu.Unlock()
+	if err != nil {
+		return protocol.ScheduleRun{}, err
+	}
+	if _, err := r.agents.RaiseAttention(agentID, protocol.AttentionFinished, strings.TrimSpace(message)); err != nil {
+		return run, err
+	}
 	return run, nil
+}
+
+// runLabels link an agent to the run it serves; the silent label is set only while a silent round is in flight.
+func runLabels(sc protocol.Schedule, runID string) map[string]string {
+	labels := map[string]string{protocol.LabelScheduleID: sc.ID, protocol.LabelScheduleRun: runID, protocol.LabelScheduleSilent: ""}
+	if sc.Silent {
+		labels[protocol.LabelScheduleSilent] = runID
+	}
+	return labels
 }
 
 func (r *Runner) promptTargetAgent(sc protocol.Schedule, runID string) (string, error) {
@@ -509,7 +657,13 @@ func (r *Runner) promptTargetAgent(sc protocol.Schedule, runID string) (string, 
 	if snap.Status == protocol.AgentStatusRunning || snap.Status == protocol.AgentStatusInitializing {
 		return "", fmt.Errorf("agent %s already has an active run", snap.ID)
 	}
+	if _, err := r.agents.Update(protocol.UpdateAgentRequest{AgentID: snap.ID, Labels: runLabels(sc, runID)}); err != nil {
+		return "", err
+	}
 	if _, err := r.agents.SendMessage(protocol.SendAgentMessageRequest{AgentID: snap.ID, Text: buildFireBody(sc, runID)}); err != nil {
+		if sc.Silent {
+			_, _ = r.agents.EndSilentRun(snap.ID, runID, false)
+		}
 		return "", err
 	}
 	return snap.ID, nil
@@ -517,10 +671,8 @@ func (r *Runner) promptTargetAgent(sc protocol.Schedule, runID string) (string, 
 
 func (r *Runner) launchNewAgent(sc protocol.Schedule, run *protocol.ScheduleRun, ops WorkspaceOps) (string, error) {
 	cwd, wsID := sc.Cwd, sc.WorkspaceID
-	if cwd != "" {
-		if st, err := os.Stat(cwd); err != nil || !st.IsDir() {
-			return "", errTargetGone{fmt.Sprintf("working directory %s no longer exists", cwd)}
-		}
+	if err := checkRunCwd(cwd); err != nil {
+		return "", err
 	}
 	if sc.Isolation != protocol.ScheduleIsolationNone {
 		if ops == nil {
@@ -547,9 +699,9 @@ func (r *Runner) launchNewAgent(sc protocol.Schedule, run *protocol.ScheduleRun,
 			Mode:           sc.Mode,
 			ThinkingOption: sc.ThinkingOption,
 			Title:          title,
-			Labels:         map[string]string{"kaji.schedule-id": sc.ID, "kaji.schedule-run": run.ID},
+			Labels:         runLabels(sc, run.ID),
 		},
-		Prompt: sc.Prompt,
+		Prompt: withSilentInstruction(sc, sc.Prompt),
 	})
 	if err != nil {
 		// Without an agent the per-run workspace is empty, so it is always archived.
@@ -574,7 +726,15 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 	case waitRes.Agent.Status == protocol.AgentStatusError:
 		status, summary, errText = protocol.ScheduleRunFailed, "", waitRes.Agent.LastError
 	}
-	if sc.ArchiveOnFinish && !sc.TargetsAgent() {
+	switch {
+	case sc.Silent:
+		// A quiet round of a new-agent schedule is archived with its workspace unless someone engaged with it meanwhile; an alerted or failed round stays visible whatever ArchiveOnFinish says.
+		quiet := status == protocol.ScheduleRunCompleted && !r.runNotified(run.ID)
+		archived, _ := r.agents.EndSilentRun(run.AgentID, run.ID, quiet && !sc.TargetsAgent())
+		if archived && run.WorkspaceID != "" && ops != nil {
+			_ = ops.ArchiveWorkspace(r.ctx, run.WorkspaceID)
+		}
+	case sc.ArchiveOnFinish && !sc.TargetsAgent():
 		_, _ = r.agents.Archive(run.AgentID, true)
 		if run.WorkspaceID != "" && ops != nil {
 			_ = ops.ArchiveWorkspace(r.ctx, run.WorkspaceID)
@@ -583,16 +743,26 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 	r.finish(sc.ID, run, status, summary, errText, false)
 }
 
-// finish persists the run outcome and advances schedule bookkeeping; scheduled runs may complete the schedule.
+// runNotified reports whether schedule_notify flagged the run while it was in flight.
+func (r *Runner) runNotified(runID string) bool {
+	run, ok, err := r.store.GetScheduleRun(runID)
+	return err == nil && ok && run.Notified
+}
+
+// finish persists the run outcome and advances schedule bookkeeping; scheduled runs may complete the schedule. A skipped run does not count toward MaxRuns.
 func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, summary, errText string, targetGone bool) {
 	fin := r.now()
 	run.Status = status
 	run.Summary = summary
 	run.Error = errText
 	run.FinishedAt = &fin
-	_ = r.store.SaveScheduleRun(run)
 
 	r.mu.Lock()
+	// Notify may have flagged the run while it was in flight; the lock keeps that flag from being overwritten.
+	if cur, ok, err := r.store.GetScheduleRun(run.ID); err == nil && ok && cur.Notified {
+		run.Notified = true
+	}
+	_ = r.store.SaveScheduleRun(run)
 	delete(r.inflight, scheduleID)
 	sc, ok, err := r.load(scheduleID)
 	if err != nil || !ok {
@@ -603,7 +773,9 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 	started := run.StartedAt
 	sc.LastRunAt = &started
 	sc.LastStatus = status
-	sc.RunCount++
+	if status != protocol.ScheduleRunSkipped {
+		sc.RunCount++
+	}
 	if !sc.Completed && (targetGone || (!run.Manual && r.shouldComplete(sc))) {
 		sc.Completed = true
 		r.unregisterLocked(sc.ID)
