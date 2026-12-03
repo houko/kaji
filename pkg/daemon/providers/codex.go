@@ -592,7 +592,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}
 	_ = sendJSON(map[string]any{"jsonrpc": "2.0", "method": "initialized"})
 
-	// 2. Start or resume thread.
+	// 2. Start or resume thread. Auto keeps default's on-request approvals in the workspace-write sandbox, so approval requests reach Kaji's auto review.
 	approvalPolicy := "on-request"
 	sandbox := "workspace-write"
 	switch req.Mode {

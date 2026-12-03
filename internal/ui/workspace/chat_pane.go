@@ -1429,6 +1429,9 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 	case protocol.TimelineVisual:
 		return visualTimelineCard(cx, app, itemFn)
 
+	case protocol.TimelineAutoReview:
+		return autoReviewRow(cx, itemFn)
+
 	default:
 		return core.View{
 			Style: core.Style{Padding: core.Symmetric(4, 8), AlignItems: core.AlignCenter},
@@ -1499,6 +1502,7 @@ func pendingPermissionsBar(cx *core.Scope, app *state.AppState) core.Node {
 										Style:     core.Style{FontFamily: ui.Mono, FontSize: 12},
 										StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 									},
+									autoReviewNoteRow(cx, p.AutoReview),
 									core.View{
 										Style: core.Style{Direction: core.Row, Gap: 8},
 										Children: []core.Node{

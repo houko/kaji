@@ -80,6 +80,7 @@ func (o *OpenCodeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsh
 		Modes: []protocol.AgentMode{
 			{ID: "build", Label: "Build", Description: "Full coding and editing access"},
 			{ID: "plan", Label: "Plan", Description: "Read-only exploration and planning"},
+			autoMode,
 		},
 		Models: []protocol.AgentModelDefinition{
 			{Provider: "opencode", ID: "default", Label: "Configured Default", IsDefault: true, IsSelectable: true},
@@ -287,7 +288,8 @@ func (o *OpenCodeProvider) runServeTurn(ctx context.Context, baseURL string, req
 	if req.SystemPrompt != "" {
 		promptBody["system"] = req.SystemPrompt
 	}
-	if req.Mode != "" && req.Mode != "default" {
+	// Auto runs on OpenCode's default agent; its permission prompts are what auto review decides.
+	if req.Mode != "" && req.Mode != "default" && req.Mode != protocol.AgentModeAuto {
 		promptBody["agent"] = req.Mode
 	}
 	if req.Model != "" && req.Model != "default" {

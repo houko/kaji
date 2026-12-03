@@ -192,6 +192,8 @@ type AgentPermissionRequest struct {
 	CreatedAt   time.Time      `json:"createdAt"`
 	Resolved    bool           `json:"resolved,omitempty"`
 	Decision    string         `json:"decision,omitempty"`
+	// AutoReview is set when auto mode handed the request to the user, with the reviewer's reason or its unavailability.
+	AutoReview *AutoReview `json:"autoReview,omitempty"`
 }
 
 // AgentQuestionOption represents a selectable choice in a structured agent question.

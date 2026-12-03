@@ -222,7 +222,7 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	})
 
 	if (req.AskPermission != nil || req.AskPermissionResponse != nil) && req.Mode != "full-access" &&
-		(strings.Contains(lowPrompt, "permission") || strings.Contains(lowPrompt, "deploy") || strings.Contains(lowPrompt, "run shell")) {
+		(strings.Contains(lowPrompt, "permission") || strings.Contains(lowPrompt, "deploy") || strings.Contains(lowPrompt, "run shell") || strings.Contains(lowPrompt, "publish")) {
 		permReq := protocol.AgentPermissionRequest{
 			ID:          "perm-" + uuid.NewString()[:8],
 			AgentID:     req.AgentID,
@@ -231,6 +231,10 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 			Description: "Execute verification script inside workspace",
 			Command:     "git status --short",
 			CreatedAt:   time.Now().UTC(),
+		}
+		if strings.Contains(lowPrompt, "publish") {
+			// A release step no static policy approves, for exercising auto review.
+			permReq.Title, permReq.Description, permReq.Command = "Publish package", "Publish the package to the registry", "npm publish --access public"
 		}
 		resp, err := req.AskPermissionDetailed(ctx, permReq)
 		if err != nil {

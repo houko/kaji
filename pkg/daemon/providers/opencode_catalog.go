@@ -123,7 +123,7 @@ func (o *OpenCodeProvider) FetchCatalog(ctx context.Context, launch LaunchOverri
 			modes = append(modes, protocol.AgentMode{ID: a.Name, Label: label, Description: a.Description})
 		}
 	}
-	return ProviderCatalog{Models: models, Modes: modes}, nil
+	return ProviderCatalog{Models: models, Modes: withAutoMode(modes)}, nil
 }
 
 // ListCommands lists OpenCode commands and skills for the directory (GET /command).

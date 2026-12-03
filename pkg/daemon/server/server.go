@@ -248,6 +248,7 @@ func Start(opts Options) (*Daemon, error) {
 	am.SetTurnStallMinutes(func() int { return cfgMgr.Config().TurnStallMinutes })
 	d.initPluginRuntime()
 	d.wireLiveUsage()
+	d.wireAutoReview()
 	d.workflows = workflows.NewEngine(st, am, func(run protocol.WorkflowRun) {
 		d.keepAwakeWorkflowRun(run)
 		d.broadcastSessionEvent(protocol.MsgWorkflowUpdateEvent, run)

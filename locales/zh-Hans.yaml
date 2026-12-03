@@ -206,6 +206,28 @@ permissionDeny:
   message: 拒绝
 permissionFromChild:
   message: "来自 {name} 的审批请求"
+permissionAutoReviewUnavailable:
+  message: "自动审查未能运行，此操作需要你确认。"
+permissionAutoReviewCredential:
+  message: "自动审查从不批准访问凭据或密钥文件。"
+permissionAutoReviewSystemPath:
+  message: "自动审查从不批准写入系统目录。"
+permissionAutoReviewPrivilege:
+  message: "自动审查从不批准以提升权限运行的命令。"
+autoReviewAllowed:
+  message: "自动审查已批准 {tool}"
+autoReviewBlocked:
+  message: "自动审查已拦截 {tool}"
+autoReviewUnavailableNotice:
+  message: "自动审查不可用，需要审查的操作将请你确认。可在设置中选择审查模型，或切换到完全访问以免被打断（风险更高）。"
+modeDescriptionDefault:
+  message: "运行有风险的工具前询问"
+modeDescriptionPlan:
+  message: "只读探索与规划"
+modeDescriptionAuto:
+  message: "自动批准安全操作，审查其余操作，仅在有风险时询问"
+modeDescriptionFullAccess:
+  message: "批准所有编辑和命令"
 diffUnified:
   message: 统一视图
 diffSplit:
@@ -1672,6 +1694,18 @@ metadataInstructionsPlaceholder:
   message: "示例：使用简体中文。标题和提交说明的措辞保持一致。"
 metadataSaveError:
   message: "无法更新元数据生成设置"
+autoReviewTitle:
+  message: "自动审查"
+autoReviewDescription:
+  message: "当 Kaji 的安全规则无法自行批准时，用于审查自动模式下智能体工具请求的模型。自动时使用元数据生成的模型"
+autoReviewModel:
+  message: "审查模型"
+autoReviewModelHint:
+  message: "小而快的模型能让审查在 10 秒限制内完成"
+autoReviewModelInherit:
+  message: "自动"
+autoReviewSaveError:
+  message: "无法更新自动审查设置"
 fileChangedOnDisk:
   message: 磁盘上的文件已更改
 fileDeletedOnDisk:
