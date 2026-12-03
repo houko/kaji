@@ -264,7 +264,7 @@ func form(cx *core.Scope, testID string, editing *core.Signal[*draft], name, val
 				Children: []core.Node{
 					ui.Checkbox{
 						TestID:    testID + "-reveal",
-						LabelFunc: func() string { return locales.SecretsShowValue(cx) },
+						TextFunc:  func() string { return locales.SecretsShowValue(cx) },
 						Checked:   reveal.Get,
 						OnChange:  reveal.Set,
 					},

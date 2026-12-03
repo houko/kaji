@@ -19,7 +19,7 @@ func redactedChip(cx *core.Scope, node textview.Custom) core.Node {
 	return core.View{
 		TestID:    "redacted-chip-" + name,
 		LabelFunc: func() string { return locales.SecretsRedacted(cx, name) },
-		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 3, Padding: core.Symmetric(1, 6), CornerRadius: 5, BorderWidth: 1, Transform: core.Transform{TranslateY: 3}},
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 3, Padding: core.Symmetric(1, 6), CornerRadius: 5, BorderWidth: 1, Transform: core.Transform{TranslateY: 2}},
 		StyleFunc: func() core.Style {
 			return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 		},
