@@ -1,0 +1,15 @@
+package state
+
+import "github.com/yldm/kaji/pkg/protocol"
+
+// restoreCanceledPrompt puts a user's message a plugin's agent.turn.before dropped back into that agent's composer, as a failed send would, when its timeline row arrives live.
+func (s *AppState) restoreCanceledPrompt(agentID string, row protocol.TimelineRow) {
+	it := row.Item
+	if it.Type != protocol.TimelinePromptCanceled || it.Cancel == nil || !it.Cancel.ReturnToComposer {
+		return
+	}
+	if it.Text == "" && len(it.Attachments) == 0 {
+		return
+	}
+	s.Chat.RestoreDraft(AgentDraftKey(agentID), it.Text, it.Attachments)
+}

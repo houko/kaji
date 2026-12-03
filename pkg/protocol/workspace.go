@@ -378,6 +378,8 @@ type PluginManifest struct {
 	Themes      []PluginTheme     `json:"themes,omitempty" yaml:"themes,omitempty"`
 	Hooks       map[string]string `json:"hooks,omitempty" yaml:"hooks,omitempty"` // hookName -> script path relative to plugin dir
 	Metadata    map[string]string `json:"metadata,omitempty" yaml:"metadata,omitempty"`
+	// HookPriorities orders the plugin among the participants of each named hook, for its hook scripts and its server process alike: lower runs first, a hook without an entry has DefaultPluginHookPriority, and ties run in plugin-ID order.
+	HookPriorities map[string]int `json:"hookPriorities,omitempty" yaml:"hookPriorities,omitempty"`
 	// Server declares the long-running plugin process (newline-delimited JSON over stdio, see pkg/daemon/plugins/process.go).
 	Server *PluginServerSpec `json:"server,omitempty" yaml:"server,omitempty"`
 	// Build lists argv preparation commands run in the plugin directory on git/npm install and update.
@@ -390,6 +392,8 @@ type PluginManifest struct {
 	// Status and StatusError are runtime-only process state filled on list responses.
 	Status      string `json:"status,omitempty" yaml:"-"`
 	StatusError string `json:"statusError,omitempty" yaml:"-"`
+	// ActiveHooks is runtime-only too: the lifecycle hooks an active plugin answers now, through hook scripts or its server process, in documentation order.
+	ActiveHooks []PluginHook `json:"activeHooks,omitempty" yaml:"-"`
 }
 
 // SlashCommand represents a built-in, provider, or plugin slash command.

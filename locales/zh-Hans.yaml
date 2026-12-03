@@ -350,6 +350,14 @@ autoReviewBlocked:
   message: "自动审查已拦截 {tool}"
 autoReviewUnavailableNotice:
   message: "自动审查不可用，需要审查的操作将请你确认。可在设置中选择审查模型，或切换到完全访问以免被打断（风险更高）。"
+pluginPermissionAllowed:
+  message: "插件 {plugin} 已批准 {tool}"
+pluginPermissionBlocked:
+  message: "插件 {plugin} 已拦截 {tool}"
+promptCanceledByPlugin:
+  message: "已被 {plugin} 取消：{reason}"
+promptCanceledByPluginNoReason:
+  message: "已被 {plugin} 取消"
 modeDescriptionDefault:
   message: "运行有风险的工具前询问"
 modeDescriptionPlan:
@@ -2666,6 +2674,16 @@ pluginsLogs:
   message: "最近输出"
 pluginsLogsEmpty:
   message: "暂无输出"
+pluginsHooks:
+  message: "钩子"
+pluginsHookPriority:
+  message: "优先级 {priority}"
+pluginsHookTurnBefore:
+  message: "可在智能体收到前改写或取消每条提示。"
+pluginsHookPermissionBefore:
+  message: "可在自动审查或你看到之前批准或拒绝工具请求。完全访问模式下的智能体不会请求权限。"
+pluginsHookTurnAfter:
+  message: "可让空闲的智能体继续工作，最多连续 3 轮。"
 pluginsCheckUpdates:
   message: "检查更新"
 pluginsApplyUpdate:

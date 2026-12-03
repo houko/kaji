@@ -350,6 +350,14 @@ autoReviewBlocked:
   message: "自動レビューが {tool} をブロックしました"
 autoReviewUnavailableNotice:
   message: "自動レビューを利用できないため、レビュー対象の操作には確認が必要です。設定でレビュー用モデルを選ぶか、中断を避けたい場合はフルアクセスに切り替えてください（リスクが高くなります）。"
+pluginPermissionAllowed:
+  message: "プラグイン {plugin} が {tool} を承認しました"
+pluginPermissionBlocked:
+  message: "プラグイン {plugin} が {tool} をブロックしました"
+promptCanceledByPlugin:
+  message: "{plugin} によりキャンセルされました：{reason}"
+promptCanceledByPluginNoReason:
+  message: "{plugin} によりキャンセルされました"
 modeDescriptionDefault:
   message: "リスクのあるツールの前に確認"
 modeDescriptionPlan:
@@ -2666,6 +2674,16 @@ pluginsLogs:
   message: "最近の出力"
 pluginsLogsEmpty:
   message: "まだ出力はありません"
+pluginsHooks:
+  message: "フック"
+pluginsHookPriority:
+  message: "優先度 {priority}"
+pluginsHookTurnBefore:
+  message: "エージェントに届く前に各プロンプトを書き換えたりキャンセルしたりできます。"
+pluginsHookPermissionBefore:
+  message: "自動レビューやあなたに届く前にツールの要求を承認または拒否できます。フルアクセスのエージェントは確認を求めません。"
+pluginsHookTurnAfter:
+  message: "待機中のエージェントに続行を依頼できます（連続 3 ターンまで）。"
 pluginsCheckUpdates:
   message: "アップデートを確認"
 pluginsApplyUpdate:

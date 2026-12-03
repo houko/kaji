@@ -10,7 +10,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// autoReviewRow is the collapsed timeline row of a decision auto mode made without the user: one line naming the approved or blocked tool, which expands to the reviewed command and the reviewer's reason. The once-per-session reviewer-unavailable notice is a warning line instead.
+// autoReviewRow is the collapsed timeline row of a decision auto mode or a plugin's tool.permission.before made without the user: one line naming the approved or blocked tool (and the plugin), which expands to the reviewed command and the reason. The once-per-session reviewer-unavailable notice is a warning line instead.
 func autoReviewRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node {
 	colors := ui.ColorsOf(cx)
 	review := func() protocol.AutoReview {
@@ -100,6 +100,12 @@ func autoReviewRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node
 }
 
 func autoReviewSummary(cx *core.Scope, r protocol.AutoReview) string {
+	if r.Source == protocol.AutoReviewSourcePlugin {
+		if r.Decision == protocol.AutoReviewBlock {
+			return locales.PluginPermissionBlocked(cx, r.PluginID, r.ToolName)
+		}
+		return locales.PluginPermissionAllowed(cx, r.PluginID, r.ToolName)
+	}
 	if r.Decision == protocol.AutoReviewBlock {
 		return locales.AutoReviewBlocked(cx, r.ToolName)
 	}

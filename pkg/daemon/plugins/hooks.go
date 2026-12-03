@@ -30,17 +30,23 @@ const (
 	HookAgentCreateAfter      = "agent.create.after"
 	HookAgentOpenBefore       = "agent.open.before"
 	HookAgentArchiveAfter     = "agent.archive.after"
-	HookAgentTurnBefore       = "agent.turn.before"
-	HookAgentTurnAfter        = "agent.turn.after"
-	HookTerminalCreateBefore  = "terminal.create.before"
-	HookCommandRunBefore      = "command.run.before"
+	// HookAgentTurnBefore waits for every participant, in priority order, before a turn's prompt reaches the agent. Input: {"agent": {...}, "turnId": "...", "prompt": {"text": "...", "attachments": [...]}, "source": "user"|"queue"|"goal"|"schedule"|"agent"|"plugin"|"resume"}. Output, every field optional: {"text": "..."} replaces the prompt text, {"appendText": "..."} appends to it (after any replacement, separated by a blank line), {"cancel": true, "reason": "..."} drops the turn. Each participant sees the text the previous one returned; attachments are read-only, and daemon directives (a goal turn's verdict contract, another agent's message markup) are added after the hooks ran, so a plugin cannot strip them. A cancel stops the chain, records "Cancelled by <plugin>: <reason>" on the timeline and puts a user's own message back into the composer. Example, a prompt enhancer with "hookPriorities": {"agent.turn.before": 50} in its manifest whose hook script prints {"appendText": "Run the tests before you answer."}.
+	HookAgentTurnBefore = "agent.turn.before"
+	// HookAgentTurnAfter reaches every participant once a turn ended, without delaying the agent. Input: {"agent": {...}, "turnId": "...", "outcome": {"kind": "completed"|"failed"|"canceled", ...}}. Output, optional: {"continue": {"text": "..."}} asks the agent to go on with text as a new turn from source "plugin". The first continue in priority order wins, and only after a completed turn of an idle agent with no queued message, goal, pending permission or question; a plugin that continued the previous 3 turns in a row is refused until the user sends a message.
+	HookAgentTurnAfter = "agent.turn.after"
+	// HookToolPermissionBefore waits for participants, in priority order, before a tool request that would reach auto mode's review or the user's permission card. Input: {"agent": {...}, "request": AgentPermissionRequest, "action": {"kind": "read"|"edit"|"shell"|"network"|"other", "tool": "...", "paths": [...], "command": "...", "cwd": "..."}}. Output: {"decision": "allow"|"deny"|"ask", "reason": "...", "updatedInput": {...}}; updatedInput replaces the tool input and applies to allow only. The first allow or deny wins and is recorded on the timeline as the plugin's decision; ask or no answer leaves the request to auto mode or the user. It runs only for harnesses that route tool approvals through Kaji (Claude Code's can_use_tool, ACP session/request_permission, OpenCode permissions); agents in a bypass mode such as Full access never ask, so the hook never runs for them. Example, a guard whose hook script prints {"decision": "deny", "reason": "rm -rf outside the worktree"} when action.kind is "shell", action.command contains "rm -rf" and a path it names lies outside agent.cwd.
+	HookToolPermissionBefore = "tool.permission.before"
+	HookTerminalCreateBefore = "terminal.create.before"
+	HookCommandRunBefore     = "command.run.before"
 
 	// legacyWorktreeCreateHook is Kaji's original script hook name, still run after worktree creation.
 	legacyWorktreeCreateHook = "onWorktreeCreate"
 
-	hookTimeout            = 30 * time.Second
 	worktreeManagerTimeout = 120 * time.Second
 )
+
+// hookTimeout bounds one participant's answer to one hook.
+var hookTimeout = 30 * time.Second
 
 // hookParticipant is one plugin answering a hook, through its server process or a hook script.
 type hookParticipant struct {
@@ -51,7 +57,7 @@ type hookParticipant struct {
 
 func (h hookParticipant) id() string { return h.plugin.ID }
 
-// participants returns every active plugin answering hook, in plugin-ID order.
+// participants returns every active plugin answering hook, by its manifest priority for the hook (lower first, see PluginManifest.HookPriorities) and then plugin ID.
 func (m *Manager) participants(hook string) []hookParticipant {
 	list, err := m.store.ListPlugins()
 	if err != nil {
@@ -72,7 +78,13 @@ func (m *Manager) participants(hook string) []hookParticipant {
 			}
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].id() < out[j].id() })
+	sort.SliceStable(out, func(i, j int) bool {
+		pi, pj := hookPriority(out[i].plugin, hook), hookPriority(out[j].plugin, hook)
+		if pi != pj {
+			return pi < pj
+		}
+		return out[i].id() < out[j].id()
+	})
 	return out
 }
 
@@ -223,7 +235,7 @@ type AgentLaunch struct {
 	McpServers         map[string]protocol.McpServerConfig
 }
 
-// AgentOpenBefore chains agent.open.before. Env, system prompt additions and the wrap accumulate across plugins; tools and MCP servers are per plugin and merged in plugin-ID order, failing on a name collision. Attached tools are served through the plugin tools MCP endpoint.
+// AgentOpenBefore chains agent.open.before. Env, system prompt additions and the wrap accumulate across plugins; tools and MCP servers are per plugin and merged in participant order, failing on a name collision. Attached tools are served through the plugin tools MCP endpoint.
 func (m *Manager) AgentOpenBefore(ctx context.Context, req AgentOpenRequest) (AgentLaunch, error) {
 	launch := AgentLaunch{Env: copyEnv(req.Env), McpServers: map[string]protocol.McpServerConfig{}}
 	if req.Labels == nil {
@@ -566,7 +578,7 @@ func (m *Manager) WorktreeCreateAfter(ctx context.Context, wt WorktreeInfo) erro
 
 // --- notification hooks ---
 
-// Notify fires a non-waiting hook (agent.create.after, agent.turn.before/after, workspace.create.after, ...). Errors are logged against the plugin and the operation continues.
+// Notify fires a non-waiting hook (agent.create.after, agent.archive.after, workspace.create.after, ...). Errors are logged against the plugin and the operation continues.
 func (m *Manager) Notify(hook, cwd string, event any) {
 	parts := m.participants(hook)
 	if len(parts) == 0 {

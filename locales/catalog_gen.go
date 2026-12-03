@@ -94,6 +94,10 @@ var Parameters = map[string][]string{
 	"PermissionFromChild":            {"name"},
 	"AutoReviewAllowed":              {"tool"},
 	"AutoReviewBlocked":              {"tool"},
+	"PluginPermissionAllowed":        {"plugin", "tool"},
+	"PluginPermissionBlocked":        {"plugin", "tool"},
+	"PromptCanceledByPlugin":         {"plugin", "reason"},
+	"PromptCanceledByPluginNoReason": {"plugin"},
 	"DiffNotesClearDescription":      {"count"},
 	"SettingsProviderCustomInvalid":  {"error_"},
 	"ResourcesProcesses":             {"count"},
@@ -187,6 +191,7 @@ var Parameters = map[string][]string{
 	"HostSetupTitle":                 {"host"},
 	"HostSetupNotRunning":            {"host"},
 	"DevicesConnectedFor":            {"transport", "duration"},
+	"PluginsHookPriority":            {"priority"},
 	"VoiceModelSize":                 {"size"},
 	"VoiceModelDownloading":          {"percent"},
 	"WorkflowsStatesCount":           {"count"},
@@ -310,6 +315,10 @@ type Translation struct {
 	PermissionFromChild            func(name string) string
 	AutoReviewAllowed              func(tool string) string
 	AutoReviewBlocked              func(tool string) string
+	PluginPermissionAllowed        func(plugin string, tool string) string
+	PluginPermissionBlocked        func(plugin string, tool string) string
+	PromptCanceledByPlugin         func(plugin string, reason string) string
+	PromptCanceledByPluginNoReason func(plugin string) string
 	DiffNotesClearDescription      func(count int) string
 	SettingsProviderCustomInvalid  func(error_ string) string
 	ResourcesProcesses             func(count int) string
@@ -403,6 +412,7 @@ type Translation struct {
 	HostSetupTitle                 func(host string) string
 	HostSetupNotRunning            func(host string) string
 	DevicesConnectedFor            func(transport string, duration string) string
+	PluginsHookPriority            func(priority string) string
 	VoiceModelSize                 func(size string) string
 	VoiceModelDownloading          func(percent string) string
 	WorkflowsStatesCount           func(count int) string
@@ -1665,6 +1675,10 @@ const (
 	textPluginsInstalledToast
 	textPluginsLogs
 	textPluginsLogsEmpty
+	textPluginsHooks
+	textPluginsHookTurnBefore
+	textPluginsHookPermissionBefore
+	textPluginsHookTurnAfter
 	textPluginsCheckUpdates
 	textPluginsApplyUpdate
 	textPluginsUpToDate
@@ -3075,6 +3089,10 @@ var keyOfText = [numTexts]string{
 	"pluginsInstalledToast",
 	"pluginsLogs",
 	"pluginsLogsEmpty",
+	"pluginsHooks",
+	"pluginsHookTurnBefore",
+	"pluginsHookPermissionBefore",
+	"pluginsHookTurnAfter",
 	"pluginsCheckUpdates",
 	"pluginsApplyUpdate",
 	"pluginsUpToDate",
@@ -4483,6 +4501,10 @@ var textsEn = i18n.NewTexts(""+
 	"Plugin installed"+
 	"Recent output"+
 	"No output yet"+
+	"Hooks"+
+	"Can rewrite or cancel each prompt before the agent receives it."+
+	"Can approve or deny tool requests before auto review or you see them. Agents in Full access never ask."+
+	"Can ask an idle agent to continue, at most 3 turns in a row."+
 	"Check for updates"+
 	"Update"+
 	"Up to date"+
@@ -5888,6 +5910,10 @@ var textsEn = i18n.NewTexts(""+
 		16,
 		13,
 		13,
+		5,
+		63,
+		102,
+		60,
 		17,
 		6,
 		10,
@@ -7296,6 +7322,10 @@ var textsJa = i18n.NewTexts(""+
 	"プラグインをインストールしました"+
 	"最近の出力"+
 	"まだ出力はありません"+
+	"フック"+
+	"エージェントに届く前に各プロンプトを書き換えたりキャンセルしたりできます。"+
+	"自動レビューやあなたに届く前にツールの要求を承認または拒否できます。フルアクセスのエージェントは確認を求めません。"+
+	"待機中のエージェントに続行を依頼できます（連続 3 ターンまで）。"+
 	"アップデートを確認"+
 	"アップデート"+
 	"最新です"+
@@ -8701,6 +8731,10 @@ var textsJa = i18n.NewTexts(""+
 		48,
 		15,
 		30,
+		9,
+		111,
+		171,
+		93,
 		27,
 		18,
 		12,
@@ -10109,6 +10143,10 @@ var textsZhHans = i18n.NewTexts(""+
 	"插件已安装"+
 	"最近输出"+
 	"暂无输出"+
+	"钩子"+
+	"可在智能体收到前改写或取消每条提示。"+
+	"可在自动审查或你看到之前批准或拒绝工具请求。完全访问模式下的智能体不会请求权限。"+
+	"可让空闲的智能体继续工作，最多连续 3 轮。"+
 	"检查更新"+
 	"更新"+
 	"已是最新"+
@@ -11514,6 +11552,10 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		12,
 		12,
+		6,
+		54,
+		120,
+		60,
 		12,
 		6,
 		12,
@@ -11935,6 +11977,18 @@ func Supply(lang string, t Translation) {
 	if t.AutoReviewBlocked != nil {
 		s.AutoReviewBlocked = t.AutoReviewBlocked
 	}
+	if t.PluginPermissionAllowed != nil {
+		s.PluginPermissionAllowed = t.PluginPermissionAllowed
+	}
+	if t.PluginPermissionBlocked != nil {
+		s.PluginPermissionBlocked = t.PluginPermissionBlocked
+	}
+	if t.PromptCanceledByPlugin != nil {
+		s.PromptCanceledByPlugin = t.PromptCanceledByPlugin
+	}
+	if t.PromptCanceledByPluginNoReason != nil {
+		s.PromptCanceledByPluginNoReason = t.PromptCanceledByPluginNoReason
+	}
 	if t.DiffNotesClearDescription != nil {
 		s.DiffNotesClearDescription = t.DiffNotesClearDescription
 	}
@@ -12213,6 +12267,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.DevicesConnectedFor != nil {
 		s.DevicesConnectedFor = t.DevicesConnectedFor
+	}
+	if t.PluginsHookPriority != nil {
+		s.PluginsHookPriority = t.PluginsHookPriority
 	}
 	if t.VoiceModelSize != nil {
 		s.VoiceModelSize = t.VoiceModelSize
@@ -14736,6 +14793,110 @@ func AutoReviewUnavailableNotice(cx *core.Scope) string { return For(cx).AutoRev
 // AutoReviewUnavailableNotice is the package's AutoReviewUnavailableNotice in the language of msgs.
 func (msgs Messages) AutoReviewUnavailableNotice() string {
 	return msgs.text(textAutoReviewUnavailableNotice)
+}
+
+// PluginPermissionAllowed says "Plugin {plugin} approved {tool}"
+// in the language the app shows under cx.
+func PluginPermissionAllowed(cx *core.Scope, plugin string, tool string) string {
+	return For(cx).PluginPermissionAllowed(plugin, tool)
+}
+
+// PluginPermissionAllowed is the package's PluginPermissionAllowed in the language of msgs.
+func (msgs Messages) PluginPermissionAllowed(plugin string, tool string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PluginPermissionAllowed(plugin, tool))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].PluginPermissionAllowed; f != nil {
+			return f(plugin, tool)
+		}
+		switch lang {
+		case "", "en":
+			return "Plugin " + msgs.arg(plugin) + " approved " + msgs.arg(tool)
+		case "ja":
+			return "プラグイン " + plugin + " が " + tool + " を承認しました"
+		case "zh-Hans":
+			return "插件 " + plugin + " 已批准 " + tool
+		}
+	}
+}
+
+// PluginPermissionBlocked says "Plugin {plugin} blocked {tool}"
+// in the language the app shows under cx.
+func PluginPermissionBlocked(cx *core.Scope, plugin string, tool string) string {
+	return For(cx).PluginPermissionBlocked(plugin, tool)
+}
+
+// PluginPermissionBlocked is the package's PluginPermissionBlocked in the language of msgs.
+func (msgs Messages) PluginPermissionBlocked(plugin string, tool string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PluginPermissionBlocked(plugin, tool))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].PluginPermissionBlocked; f != nil {
+			return f(plugin, tool)
+		}
+		switch lang {
+		case "", "en":
+			return "Plugin " + msgs.arg(plugin) + " blocked " + msgs.arg(tool)
+		case "ja":
+			return "プラグイン " + plugin + " が " + tool + " をブロックしました"
+		case "zh-Hans":
+			return "插件 " + plugin + " 已拦截 " + tool
+		}
+	}
+}
+
+// PromptCanceledByPlugin says "Cancelled by {plugin}: {reason}"
+// in the language the app shows under cx.
+func PromptCanceledByPlugin(cx *core.Scope, plugin string, reason string) string {
+	return For(cx).PromptCanceledByPlugin(plugin, reason)
+}
+
+// PromptCanceledByPlugin is the package's PromptCanceledByPlugin in the language of msgs.
+func (msgs Messages) PromptCanceledByPlugin(plugin string, reason string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PromptCanceledByPlugin(plugin, reason))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].PromptCanceledByPlugin; f != nil {
+			return f(plugin, reason)
+		}
+		switch lang {
+		case "", "en":
+			return "Cancelled by " + msgs.arg(plugin) + ": " + msgs.arg(reason)
+		case "ja":
+			return plugin + " によりキャンセルされました：" + reason
+		case "zh-Hans":
+			return "已被 " + plugin + " 取消：" + reason
+		}
+	}
+}
+
+// PromptCanceledByPluginNoReason says "Cancelled by {plugin}"
+// in the language the app shows under cx.
+func PromptCanceledByPluginNoReason(cx *core.Scope, plugin string) string {
+	return For(cx).PromptCanceledByPluginNoReason(plugin)
+}
+
+// PromptCanceledByPluginNoReason is the package's PromptCanceledByPluginNoReason in the language of msgs.
+func (msgs Messages) PromptCanceledByPluginNoReason(plugin string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PromptCanceledByPluginNoReason(plugin))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].PromptCanceledByPluginNoReason; f != nil {
+			return f(plugin)
+		}
+		switch lang {
+		case "", "en":
+			return "Cancelled by " + msgs.arg(plugin)
+		case "ja":
+			return plugin + " によりキャンセルされました"
+		case "zh-Hans":
+			return "已被 " + plugin + " 取消"
+		}
+	}
 }
 
 // ModeDescriptionDefault says "Ask before risky tools"
@@ -25331,6 +25492,62 @@ func PluginsLogsEmpty(cx *core.Scope) string { return For(cx).PluginsLogsEmpty()
 
 // PluginsLogsEmpty is the package's PluginsLogsEmpty in the language of msgs.
 func (msgs Messages) PluginsLogsEmpty() string { return msgs.text(textPluginsLogsEmpty) }
+
+// PluginsHooks says "Hooks"
+// in the language the app shows under cx.
+func PluginsHooks(cx *core.Scope) string { return For(cx).PluginsHooks() }
+
+// PluginsHooks is the package's PluginsHooks in the language of msgs.
+func (msgs Messages) PluginsHooks() string { return msgs.text(textPluginsHooks) }
+
+// PluginsHookPriority says "Priority {priority}"
+// in the language the app shows under cx.
+func PluginsHookPriority(cx *core.Scope, priority string) string {
+	return For(cx).PluginsHookPriority(priority)
+}
+
+// PluginsHookPriority is the package's PluginsHookPriority in the language of msgs.
+func (msgs Messages) PluginsHookPriority(priority string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PluginsHookPriority(priority))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].PluginsHookPriority; f != nil {
+			return f(priority)
+		}
+		switch lang {
+		case "", "en":
+			return "Priority " + msgs.arg(priority)
+		case "ja":
+			return "優先度 " + priority
+		case "zh-Hans":
+			return "优先级 " + priority
+		}
+	}
+}
+
+// PluginsHookTurnBefore says "Can rewrite or cancel each prompt before the agent receives it."
+// in the language the app shows under cx.
+func PluginsHookTurnBefore(cx *core.Scope) string { return For(cx).PluginsHookTurnBefore() }
+
+// PluginsHookTurnBefore is the package's PluginsHookTurnBefore in the language of msgs.
+func (msgs Messages) PluginsHookTurnBefore() string { return msgs.text(textPluginsHookTurnBefore) }
+
+// PluginsHookPermissionBefore says "Can approve or deny tool requests before auto review or you see them. Agents in Full access never ask."
+// in the language the app shows under cx.
+func PluginsHookPermissionBefore(cx *core.Scope) string { return For(cx).PluginsHookPermissionBefore() }
+
+// PluginsHookPermissionBefore is the package's PluginsHookPermissionBefore in the language of msgs.
+func (msgs Messages) PluginsHookPermissionBefore() string {
+	return msgs.text(textPluginsHookPermissionBefore)
+}
+
+// PluginsHookTurnAfter says "Can ask an idle agent to continue, at most 3 turns in a row."
+// in the language the app shows under cx.
+func PluginsHookTurnAfter(cx *core.Scope) string { return For(cx).PluginsHookTurnAfter() }
+
+// PluginsHookTurnAfter is the package's PluginsHookTurnAfter in the language of msgs.
+func (msgs Messages) PluginsHookTurnAfter() string { return msgs.text(textPluginsHookTurnAfter) }
 
 // PluginsCheckUpdates says "Check for updates"
 // in the language the app shows under cx.
