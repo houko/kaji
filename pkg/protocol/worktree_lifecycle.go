@@ -1,5 +1,11 @@
 package protocol
 
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+)
+
 // Worktree lifecycle messages: setup progress and re-run, and recovery of archived or missing worktrees (Paseo workspace.setup.* and workspace.recovery.*).
 const (
 	MsgWorkspaceSetupRunReq         = "workspace.setup.run.request"
@@ -11,6 +17,8 @@ const (
 	MsgWorkspaceRecoveryInspectResp = "workspace.recovery.inspect.response"
 	MsgWorkspaceRecoveryRestoreReq  = "workspace.recovery.restore.request"
 	MsgWorkspaceRecoveryRestoreResp = "workspace.recovery.restore.response"
+	MsgWorkspaceArchiveInspectReq   = "workspace.archive.inspect.request"
+	MsgWorkspaceArchiveInspectResp  = "workspace.archive.inspect.response"
 )
 
 // WorkspaceSetupStatus is the overall state of a workspace's worktree setup run.
@@ -52,7 +60,27 @@ type WorktreeSetupDetail struct {
 	Log          string                 `json:"log"`
 	Commands     []WorktreeSetupCommand `json:"commands"`
 	Truncated    bool                   `json:"truncated,omitempty"`
+	// SharedDirectories reports each configured shared directory: linked from the main checkout, or skipped with a reason.
+	SharedDirectories []WorktreeSharedDirectory `json:"sharedDirectories,omitempty"`
 }
+
+// WorktreeSharedDirectory is the outcome of sharing one gitignored directory of the main checkout with a worktree through a symlink (Orca worktree.sharedDirectories).
+type WorktreeSharedDirectory struct {
+	Path   string `json:"path"`
+	Linked bool   `json:"linked"`
+	// Reason says why an entry was skipped: one of the SharedDirSkip* values.
+	Reason string `json:"reason,omitempty"`
+}
+
+// Reasons a shared directory entry is not linked into a worktree.
+const (
+	SharedDirSkipUnsafe       = "unsafe_path"
+	SharedDirSkipMissing      = "missing"
+	SharedDirSkipNotDirectory = "not_directory"
+	SharedDirSkipNotIgnored   = "not_ignored"
+	SharedDirSkipExists       = "exists"
+	SharedDirSkipFailed       = "failed"
+)
 
 // WorkspaceSetupSnapshot is the latest known setup state of a workspace.
 type WorkspaceSetupSnapshot struct {
@@ -86,6 +114,54 @@ type WorkspaceSetupRunResponse struct {
 type WorkspaceSetupStatusResponse struct {
 	WorkspaceID string                  `json:"workspaceId"`
 	Snapshot    *WorkspaceSetupSnapshot `json:"snapshot"`
+}
+
+// ArchiveErrAtRiskLocalFiles is the error code of an archive refused because the worktree holds gitignored files that exist nowhere else (an edited .env, a local database).
+const ArchiveErrAtRiskLocalFiles = "at_risk_local_files"
+
+// AtRiskLocalFiles lists the gitignored files `git worktree remove` would delete that the main checkout has no identical copy of (Orca WorktreeAtRiskLocalFiles). Regenerable output such as node_modules and shared directory links never counts.
+type AtRiskLocalFiles struct {
+	// Unsaved holds worktree-relative paths, .env files first; a directory ends in "/". It is capped, so Total can be larger.
+	Unsaved []string `json:"unsaved,omitempty"`
+	// Unknown is true when a time, size or path budget cut the check short, so more files may be at risk.
+	Unknown bool `json:"unknown,omitempty"`
+	Total   int  `json:"total"`
+}
+
+// Risky reports whether removing the worktree may lose local files.
+func (a AtRiskLocalFiles) Risky() bool { return a.Total > 0 || a.Unknown }
+
+// Sample returns up to n of the unsaved paths for a confirmation prompt.
+func (a AtRiskLocalFiles) Sample(n int) []string {
+	if len(a.Unsaved) <= n {
+		return a.Unsaved
+	}
+	return a.Unsaved[:n]
+}
+
+// AtRiskLocalFilesError refuses an archive that would delete AtRiskLocalFiles; archiving with force deletes them.
+type AtRiskLocalFilesError struct {
+	Path  string           `json:"path"`
+	Files AtRiskLocalFiles `json:"files"`
+}
+
+func (e *AtRiskLocalFilesError) Error() string {
+	name := filepath.Base(e.Path)
+	if e.Files.Total == 0 {
+		return fmt.Sprintf("worktree %s may hold local files that are not in the main checkout (the check did not finish); archive with force to delete it anyway", name)
+	}
+	return fmt.Sprintf("worktree %s has %d local file(s) that are not in the main checkout (%s); archive with force to delete them", name, e.Files.Total, strings.Join(e.Files.Sample(3), ", "))
+}
+
+// WorkspaceArchiveInspectRequest addresses the workspace a client is about to archive.
+type WorkspaceArchiveInspectRequest struct {
+	WorkspaceID string `json:"workspaceId"`
+}
+
+// WorkspaceArchiveInspection answers workspace.archive.inspect: what archiving a worktree workspace with removal would delete beyond git's own changes.
+type WorkspaceArchiveInspection struct {
+	WorkspaceID string           `json:"workspaceId"`
+	LocalFiles  AtRiskLocalFiles `json:"localFiles"`
 }
 
 // WorkspaceRecoveryAction is what restoring a workspace will do.

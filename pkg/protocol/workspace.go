@@ -28,6 +28,8 @@ type Project struct {
 	UpdatedAt     time.Time      `json:"updatedAt"`
 	// AllowedSetupHashes lists approved fingerprints of repository worktree lifecycle commands (paseo.json / kaji.yaml).
 	AllowedSetupHashes []string `json:"allowedSetupHashes,omitempty"`
+	// SharedPaths names gitignored directories (node_modules, .venv) linked from the main checkout into every new worktree, on top of the repository's worktree.sharedDirectories.
+	SharedPaths []string `json:"sharedPaths,omitempty"`
 }
 
 // WorkspaceLabel is a host-local colored tag assigned to workspaces.

@@ -74,6 +74,9 @@ type WorktreeArchiveResult struct {
 	Branch             string   `json:"branch,omitempty"`
 	RemovedDirectory   bool     `json:"removedDirectory"`
 	ArchivedWorkspaces []string `json:"archivedWorkspaces,omitempty"`
+	// ErrorCode is ArchiveErrAtRiskLocalFiles when the archive was refused because the worktree holds local files that exist nowhere else; LocalFiles lists them.
+	ErrorCode  string            `json:"errorCode,omitempty"`
+	LocalFiles *AtRiskLocalFiles `json:"localFiles,omitempty"`
 }
 
 // PRTimelineItem is one review, issue comment, or inline review comment on a pull request.

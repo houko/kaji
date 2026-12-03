@@ -631,7 +631,7 @@ func (s *Service) branchOffPullRequestWorktree(ctx context.Context, req protocol
 	return protocol.WorktreeCreateResult{Path: dir, Branch: branch, BaseBranch: base, UntrustedSource: untrusted}, nil
 }
 
-// ArchiveWorktree removes a worktree's directory and keeps its branch. A worktree with uncommitted or untracked changes is refused unless force is set, so archiving never loses work by default.
+// ArchiveWorktree removes a worktree's directory and keeps its branch. A worktree with uncommitted or untracked changes, or with gitignored files the main checkout has no copy of, is refused unless force is set, so archiving never loses work by default. The latter refusal is a *protocol.AtRiskLocalFilesError.
 func (s *Service) ArchiveWorktree(ctx context.Context, repoRoot, name string, force bool) (protocol.WorktreeArchiveResult, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -656,18 +656,59 @@ func (s *Service) ArchiveWorktree(ctx context.Context, repoRoot, name string, fo
 		return protocol.WorktreeArchiveResult{}, errors.New("the main working tree cannot be archived")
 	}
 	if !force {
-		out, err := runGit(ctx, match.Path, "--no-optional-locks", "status", "--porcelain")
+		var mainCheckout string
+		for _, e := range entries {
+			if e.Main {
+				mainCheckout = e.Path
+			}
+		}
+		dirty, err := s.dirtyIgnoringSharedLinks(ctx, match.Path, mainCheckout)
 		if err != nil {
 			return protocol.WorktreeArchiveResult{}, err
 		}
-		if strings.TrimSpace(out) != "" {
+		if dirty {
 			return protocol.WorktreeArchiveResult{}, fmt.Errorf("worktree %s has uncommitted changes; commit them or archive with force", filepath.Base(match.Path))
+		}
+		if files := s.AtRiskLocalFiles(ctx, match.Path, mainCheckout); files.Risky() {
+			return protocol.WorktreeArchiveResult{Path: match.Path, Branch: match.Branch}, &protocol.AtRiskLocalFilesError{Path: match.Path, Files: files}
 		}
 	}
 	if err := s.RemoveWorktree(ctx, repoRoot, match.Path, force); err != nil {
 		return protocol.WorktreeArchiveResult{}, err
 	}
 	return protocol.WorktreeArchiveResult{Path: match.Path, Branch: match.Branch, RemovedDirectory: true}, nil
+}
+
+// dirtyIgnoringSharedLinks reports uncommitted or untracked changes in a worktree, not counting shared directory links, which removal unlinks without touching their targets.
+func (s *Service) dirtyIgnoringSharedLinks(ctx context.Context, worktreeDir, mainCheckout string) (bool, error) {
+	out, err := runGit(ctx, worktreeDir, "--no-optional-locks", "status", "--porcelain", "-z")
+	if err != nil {
+		return false, err
+	}
+	var links map[string]bool
+	for _, entry := range strings.Split(out, "\x00") {
+		if entry == "" {
+			continue
+		}
+		rel, untracked := strings.CutPrefix(entry, "?? ")
+		if !untracked {
+			return true, nil
+		}
+		if links == nil {
+			links = map[string]bool{}
+			found, err := s.sharedLinks(ctx, worktreeDir, mainCheckout)
+			if err != nil {
+				return false, err
+			}
+			for _, l := range found {
+				links[l.Rel] = true
+			}
+		}
+		if !links[rel] {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func samePath(a, b string) bool {

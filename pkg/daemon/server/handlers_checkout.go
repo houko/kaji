@@ -243,7 +243,10 @@ func (d *Daemon) autoArchiveIfSafe(cwd string, prURL string) {
 			continue
 		}
 		ws.AutoArchivedPRURL = pr.URL
-		_, _ = d.archiveWorkspace(ws, true, false)
+		if _, err := d.archiveWorkspace(ws, true, false); err != nil {
+			// Typically local files at risk (an edited .env): the workspace stays active for the user to decide.
+			d.logger().Info("auto-archive on merge skipped", "workspace", ws.ID, "pr", pr.URL, "reason", err.Error())
+		}
 	}
 }
 

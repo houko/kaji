@@ -27,6 +27,13 @@ func (c *Client) InspectWorkspaceRecovery(ctx context.Context, workspaceID strin
 	return out, err
 }
 
+// InspectWorkspaceArchive reports the gitignored files that archiving a worktree workspace with removal would lose, so a confirmation can name them.
+func (c *Client) InspectWorkspaceArchive(ctx context.Context, workspaceID string) (protocol.WorkspaceArchiveInspection, error) {
+	var out protocol.WorkspaceArchiveInspection
+	err := c.Call(ctx, protocol.MsgWorkspaceArchiveInspectReq, protocol.WorkspaceArchiveInspectRequest{WorkspaceID: workspaceID}, &out)
+	return out, err
+}
+
 // RestoreWorkspace recreates a missing worktree when needed and unarchives the workspace with its agents.
 func (c *Client) RestoreWorkspace(ctx context.Context, workspaceID string) (protocol.WorkspaceRecoveryRestoreResponse, error) {
 	var out protocol.WorkspaceRecoveryRestoreResponse

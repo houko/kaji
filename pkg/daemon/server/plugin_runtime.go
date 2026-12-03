@@ -230,6 +230,7 @@ func (d *Daemon) createWorktreeWithPlugins(ctx context.Context, repoRoot, branch
 	if d.plugins.IsEnabled("worktree-include") {
 		_, _ = d.git.ApplyWorktreeInclude(ctx, repoRoot, wtDir)
 	}
+	d.shareWorktreeDirectories(ctx, repoRoot, wtDir)
 	if err := d.plugins.WorktreeCreateAfter(ctx, plugins.WorktreeInfo{Path: wtDir, Branch: req.Branch, BaseRef: req.BaseRef, SourceCheckout: repoRoot}); err != nil {
 		_ = d.removeWorktreeWithPlugins(ctx, repoRoot, wtDir, true)
 		return "", "", err

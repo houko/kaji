@@ -62,6 +62,13 @@ func addWorkspaceLifecycleCommands(cmd *cobra.Command) {
 						}
 						fmt.Printf("%d. %-10s exit=%-3s %6dms  %s\n", c.Index, c.Status, code, c.DurationMs, c.Command)
 					}
+					for _, dir := range snap.Detail.SharedDirectories {
+						if dir.Linked {
+							fmt.Printf("shared: %s\n", dir.Path)
+						} else {
+							fmt.Printf("shared: %s skipped (%s)\n", dir.Path, dir.Reason)
+						}
+					}
 					for _, pending := range snap.PendingCommands {
 						fmt.Printf("pending: %s\n", pending)
 					}
@@ -76,7 +83,7 @@ func addWorkspaceLifecycleCommands(cmd *cobra.Command) {
 		Args:  cobra.ExactArgs(1),
 	}
 	removeWorktree := archive.Flags().Bool("remove-worktree", false, "run worktree teardown and remove the worktree directory")
-	force := archive.Flags().Bool("force", false, "remove the worktree even with uncommitted changes")
+	force := archive.Flags().Bool("force", false, "remove the worktree even with uncommitted changes or local files at risk")
 	archive.RunE = func(cmd *cobra.Command, args []string) error {
 		return withLifecycleClient(func(ctx context.Context, cl *client.Client) error {
 			ws, err := cl.ArchiveWorkspace(ctx, args[0], *removeWorktree, *force)

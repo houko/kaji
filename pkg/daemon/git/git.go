@@ -382,15 +382,22 @@ func (s *Service) CreateWorktree(ctx context.Context, repoRoot, branch, baseBran
 	return targetDir, nil
 }
 
-// RemoveWorktree removes a git worktree cleanly.
+// RemoveWorktree removes a git worktree cleanly. Shared directory links are unlinked first so even a forced removal never deletes what they point at in the main checkout, and are put back when git refuses the removal.
 func (s *Service) RemoveWorktree(ctx context.Context, repoRoot, worktreeDir string, force bool) error {
+	links, err := s.unlinkSharedDirectories(ctx, worktreeDir)
+	if err != nil {
+		return err
+	}
 	args := []string{"worktree", "remove"}
 	if force {
 		args = append(args, "--force")
 	}
 	args = append(args, worktreeDir)
-	_, err := runGit(ctx, repoRoot, args...)
-	return err
+	if _, err := runGit(ctx, repoRoot, args...); err != nil {
+		restoreSharedLinks(links)
+		return err
+	}
+	return nil
 }
 
 var nonSlugRe = regexp.MustCompile(`[^a-z0-9]+`)

@@ -64,7 +64,7 @@ func (l *worktreeLifecycle) stopAll() {
 	}
 }
 
-// handleWorktreeLifecycleRPC serves workspace.setup.* and workspace.recovery.* requests.
+// handleWorktreeLifecycleRPC serves workspace.setup.*, workspace.recovery.* and workspace.archive.inspect requests.
 func (d *Daemon) handleWorktreeLifecycleRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgWorkspaceSetupRunReq:
@@ -86,6 +86,13 @@ func (d *Daemon) handleWorktreeLifecycleRPC(ctx context.Context, client *wsClien
 		_ = json.Unmarshal(sm.Data, &req)
 		state, _ := d.inspectWorkspaceRecovery(req.WorkspaceID)
 		d.sendSessionReply(client, protocol.MsgWorkspaceRecoveryInspectResp, sm.RequestID, state, nil)
+		return true
+
+	case protocol.MsgWorkspaceArchiveInspectReq:
+		var req protocol.WorkspaceArchiveInspectRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		resp, err := d.inspectWorkspaceArchive(ctx, req.WorkspaceID)
+		d.sendSessionReply(client, protocol.MsgWorkspaceArchiveInspectResp, sm.RequestID, resp, err)
 		return true
 
 	case protocol.MsgWorkspaceRecoveryRestoreReq:
@@ -289,6 +296,10 @@ func (d *Daemon) runWorkspaceSetup(ctx context.Context, ws protocol.Workspace, p
 			commands = []string{proj.WorktreeSetup}
 		}
 	}
+	if ws.Kind == protocol.WorkspaceKindWorktree {
+		// Re-linking is idempotent; it reports every shared directory in the setup progress and restores a link deleted since creation.
+		progress.SetSharedDirectories(d.shareWorktreeDirectories(ctx, d.worktreeSourceCheckout(ws), ws.Cwd))
+	}
 	env := d.workspaceProcessEnv(ws.ID, ws.Cwd)
 	throttle := &setupThrottle{publish: func() {
 		d.publishSetupSnapshot(ws.ID, protocol.WorkspaceSetupSnapshot{Status: protocol.SetupRunning, Detail: progress.Detail()})
@@ -451,8 +462,13 @@ func (d *Daemon) workspaceSetupStatus(workspaceID string) (protocol.WorkspaceSet
 	return resp, nil
 }
 
-// archiveWorkspace archives a workspace together with what it owns: it aborts setup, archives its agents, kills its terminals and stops its scripts, like Paseo's archiveWorkspaceContents. When removeWorktree is set, the teardown commands and the worktree removal continue in the background so a slow teardown never blocks the caller; undo cancels them.
+// archiveWorkspace archives a workspace together with what it owns: it aborts setup, archives its agents, kills its terminals and stops its scripts, like Paseo's archiveWorkspaceContents. When removeWorktree is set, the teardown commands and the worktree removal continue in the background so a slow teardown never blocks the caller; undo cancels them. Without force, removing a worktree that holds gitignored files the main checkout lacks is refused up front with a *protocol.AtRiskLocalFilesError and changes nothing.
 func (d *Daemon) archiveWorkspace(ws protocol.Workspace, removeWorktree, force bool) (protocol.Workspace, error) {
+	if removeWorktree && !force {
+		if files := d.workspaceLocalFilesAtRisk(context.Background(), ws); files.Risky() {
+			return ws, &protocol.AtRiskLocalFilesError{Path: ws.Cwd, Files: files}
+		}
+	}
 	d.stopWorkspaceSetup(ws.ID)
 	archivedAgents := append([]string(nil), ws.ArchivedAgentIDs...)
 	for _, ag := range d.agents.List(ws.ID, false) {

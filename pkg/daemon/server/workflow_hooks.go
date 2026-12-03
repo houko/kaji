@@ -28,6 +28,7 @@ func (d *Daemon) wireWorkflowHooks() {
 		if d.plugins.IsEnabled("worktree-include") {
 			_, _ = d.git.ApplyWorktreeInclude(ctx, repoRoot, wtDir)
 		}
+		d.shareWorktreeDirectories(ctx, repoRoot, wtDir)
 		_ = d.plugins.RunHook(ctx, "onWorktreeCreate", wtDir, map[string]any{
 			"repoRoot":    repoRoot,
 			"worktreeDir": wtDir,

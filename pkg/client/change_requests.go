@@ -13,11 +13,16 @@ func (c *Client) CreateWorktreeWithOptions(ctx context.Context, req protocol.Wor
 	return out, err
 }
 
-// ArchiveWorktree removes a worktree's directory, keeping its branch; dirty worktrees are refused unless force is set.
+// ArchiveWorktree removes a worktree's directory, keeping its branch; dirty worktrees are refused unless force is set. A worktree holding gitignored files the main checkout lacks is refused with a *protocol.AtRiskLocalFilesError.
 func (c *Client) ArchiveWorktree(ctx context.Context, req protocol.WorktreeArchiveRequest) (protocol.WorktreeArchiveResult, error) {
 	var out protocol.WorktreeArchiveResult
-	err := c.Call(ctx, protocol.MsgWorktreeArchiveReq, req, &out)
-	return out, err
+	if err := c.Call(ctx, protocol.MsgWorktreeArchiveReq, req, &out); err != nil {
+		return out, err
+	}
+	if out.ErrorCode == protocol.ArchiveErrAtRiskLocalFiles && out.LocalFiles != nil {
+		return out, &protocol.AtRiskLocalFilesError{Path: out.Path, Files: *out.LocalFiles}
+	}
+	return out, nil
 }
 
 // TrustWorkspace allows setup hooks and scripts for a workspace checked out from a fork's pull request.
