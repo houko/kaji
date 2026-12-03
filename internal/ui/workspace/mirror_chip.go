@@ -40,11 +40,12 @@ func mirrorChip(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				}
 			}
+			// ui.Menu names its trigger with its own TestID; the trigger button's is not used.
 			return ui.Menu{
+				TestID:       "workspace-mirror-chip",
 				Open:         open.Get,
 				OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 				Trigger: ui.Button{
-					TestID: "workspace-mirror-chip",
 					Icon: func() *core.SVG {
 						if paused() {
 							return lucide.CirclePause()
