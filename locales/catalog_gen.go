@@ -869,8 +869,18 @@ const (
 	textSchedulesIsolationLocal
 	textSchedulesIsolationWorktree
 	textSchedulesArchiveOnFinish
+	textSchedulesPreRun
+	textSchedulesPreRunDetail
+	textSchedulesPreRunTimeout
+	textSchedulesSilent
+	textSchedulesSilentDetail
 	textSchedulesStatusCompleted
 	textSchedulesStatusPaused
+	textSchedulesRunRunning
+	textSchedulesRunFailed
+	textSchedulesRunSkipped
+	textSchedulesRunQuiet
+	textSchedulesRunAlerted
 	textScriptsHealthPending
 	textScriptsHealthHealthy
 	textScriptsHealthUnhealthy
@@ -1761,8 +1771,18 @@ var keyOfText = [numTexts]string{
 	"schedulesIsolationLocal",
 	"schedulesIsolationWorktree",
 	"schedulesArchiveOnFinish",
+	"schedulesPreRun",
+	"schedulesPreRunDetail",
+	"schedulesPreRunTimeout",
+	"schedulesSilent",
+	"schedulesSilentDetail",
 	"schedulesStatusCompleted",
 	"schedulesStatusPaused",
+	"schedulesRunRunning",
+	"schedulesRunFailed",
+	"schedulesRunSkipped",
+	"schedulesRunQuiet",
+	"schedulesRunAlerted",
 	"scriptsHealthPending",
 	"scriptsHealthHealthy",
 	"scriptsHealthUnhealthy",
@@ -2651,8 +2671,18 @@ var textsEn = i18n.NewTexts(""+
 	"New workspace per run"+
 	"New worktree per run"+
 	"Archive when finished"+
+	"Pre-run check"+
+	"Exit 0 runs the agent, exit 2 skips the run"+
+	"Check timeout"+
+	"Silent runs"+
+	"Notify only when the agent asks for you"+
 	"Completed"+
 	"Paused"+
+	"Running"+
+	"Failed"+
+	"Skipped"+
+	"Quiet"+
+	"Alerted"+
 	"Starting"+
 	"Healthy"+
 	"Unreachable"+
@@ -3538,8 +3568,18 @@ var textsEn = i18n.NewTexts(""+
 		21,
 		20,
 		21,
+		13,
+		43,
+		13,
+		11,
+		39,
 		9,
 		6,
+		7,
+		6,
+		7,
+		5,
+		7,
 		8,
 		7,
 		11,
@@ -4428,8 +4468,18 @@ var textsJa = i18n.NewTexts(""+
 	"実行ごとに新しいワークスペース"+
 	"実行ごとに新しいワークツリー"+
 	"完了後にアーカイブ"+
+	"実行前チェック"+
+	"終了コード 0 でエージェントを実行、2 で今回をスキップ"+
+	"チェックのタイムアウト"+
+	"サイレント実行"+
+	"エージェントが求めたときだけ通知"+
 	"完了"+
 	"一時停止中"+
+	"実行中"+
+	"失敗"+
+	"スキップ"+
+	"サイレント"+
+	"通知済み"+
 	"起動中"+
 	"正常"+
 	"応答なし"+
@@ -5315,8 +5365,18 @@ var textsJa = i18n.NewTexts(""+
 		45,
 		42,
 		27,
+		21,
+		77,
+		33,
+		21,
+		48,
 		6,
 		15,
+		9,
+		6,
+		12,
+		15,
+		12,
 		9,
 		6,
 		12,
@@ -6205,8 +6265,18 @@ var textsZhHans = i18n.NewTexts(""+
 	"每次新建工作区"+
 	"每次新建 worktree"+
 	"完成后归档"+
+	"运行前检查"+
+	"退出码 0 运行智能体，2 跳过本次运行"+
+	"检查超时"+
+	"静默运行"+
+	"仅在智能体请求时通知你"+
 	"已结束"+
 	"已暂停"+
+	"运行中"+
+	"失败"+
+	"已跳过"+
+	"静默"+
+	"已提醒"+
 	"启动中"+
 	"正常"+
 	"无响应"+
@@ -7092,7 +7162,17 @@ var textsZhHans = i18n.NewTexts(""+
 		21,
 		21,
 		15,
+		15,
+		50,
+		12,
+		12,
+		33,
 		9,
+		9,
+		9,
+		6,
+		9,
+		6,
 		9,
 		9,
 		6,
@@ -13060,6 +13140,41 @@ func (msgs Messages) SchedulesArchiveOnFinish() string {
 	return msgs.text(textSchedulesArchiveOnFinish)
 }
 
+// SchedulesPreRun says "Pre-run check"
+// in the language the app shows under cx.
+func SchedulesPreRun(cx *core.Scope) string { return For(cx).SchedulesPreRun() }
+
+// SchedulesPreRun is the package's SchedulesPreRun in the language of msgs.
+func (msgs Messages) SchedulesPreRun() string { return msgs.text(textSchedulesPreRun) }
+
+// SchedulesPreRunDetail says "Exit 0 runs the agent, exit 2 skips the run"
+// in the language the app shows under cx.
+func SchedulesPreRunDetail(cx *core.Scope) string { return For(cx).SchedulesPreRunDetail() }
+
+// SchedulesPreRunDetail is the package's SchedulesPreRunDetail in the language of msgs.
+func (msgs Messages) SchedulesPreRunDetail() string { return msgs.text(textSchedulesPreRunDetail) }
+
+// SchedulesPreRunTimeout says "Check timeout"
+// in the language the app shows under cx.
+func SchedulesPreRunTimeout(cx *core.Scope) string { return For(cx).SchedulesPreRunTimeout() }
+
+// SchedulesPreRunTimeout is the package's SchedulesPreRunTimeout in the language of msgs.
+func (msgs Messages) SchedulesPreRunTimeout() string { return msgs.text(textSchedulesPreRunTimeout) }
+
+// SchedulesSilent says "Silent runs"
+// in the language the app shows under cx.
+func SchedulesSilent(cx *core.Scope) string { return For(cx).SchedulesSilent() }
+
+// SchedulesSilent is the package's SchedulesSilent in the language of msgs.
+func (msgs Messages) SchedulesSilent() string { return msgs.text(textSchedulesSilent) }
+
+// SchedulesSilentDetail says "Notify only when the agent asks for you"
+// in the language the app shows under cx.
+func SchedulesSilentDetail(cx *core.Scope) string { return For(cx).SchedulesSilentDetail() }
+
+// SchedulesSilentDetail is the package's SchedulesSilentDetail in the language of msgs.
+func (msgs Messages) SchedulesSilentDetail() string { return msgs.text(textSchedulesSilentDetail) }
+
 // SchedulesStatusCompleted says "Completed"
 // in the language the app shows under cx.
 func SchedulesStatusCompleted(cx *core.Scope) string { return For(cx).SchedulesStatusCompleted() }
@@ -13075,6 +13190,41 @@ func SchedulesStatusPaused(cx *core.Scope) string { return For(cx).SchedulesStat
 
 // SchedulesStatusPaused is the package's SchedulesStatusPaused in the language of msgs.
 func (msgs Messages) SchedulesStatusPaused() string { return msgs.text(textSchedulesStatusPaused) }
+
+// SchedulesRunRunning says "Running"
+// in the language the app shows under cx.
+func SchedulesRunRunning(cx *core.Scope) string { return For(cx).SchedulesRunRunning() }
+
+// SchedulesRunRunning is the package's SchedulesRunRunning in the language of msgs.
+func (msgs Messages) SchedulesRunRunning() string { return msgs.text(textSchedulesRunRunning) }
+
+// SchedulesRunFailed says "Failed"
+// in the language the app shows under cx.
+func SchedulesRunFailed(cx *core.Scope) string { return For(cx).SchedulesRunFailed() }
+
+// SchedulesRunFailed is the package's SchedulesRunFailed in the language of msgs.
+func (msgs Messages) SchedulesRunFailed() string { return msgs.text(textSchedulesRunFailed) }
+
+// SchedulesRunSkipped says "Skipped"
+// in the language the app shows under cx.
+func SchedulesRunSkipped(cx *core.Scope) string { return For(cx).SchedulesRunSkipped() }
+
+// SchedulesRunSkipped is the package's SchedulesRunSkipped in the language of msgs.
+func (msgs Messages) SchedulesRunSkipped() string { return msgs.text(textSchedulesRunSkipped) }
+
+// SchedulesRunQuiet says "Quiet"
+// in the language the app shows under cx.
+func SchedulesRunQuiet(cx *core.Scope) string { return For(cx).SchedulesRunQuiet() }
+
+// SchedulesRunQuiet is the package's SchedulesRunQuiet in the language of msgs.
+func (msgs Messages) SchedulesRunQuiet() string { return msgs.text(textSchedulesRunQuiet) }
+
+// SchedulesRunAlerted says "Alerted"
+// in the language the app shows under cx.
+func SchedulesRunAlerted(cx *core.Scope) string { return For(cx).SchedulesRunAlerted() }
+
+// SchedulesRunAlerted is the package's SchedulesRunAlerted in the language of msgs.
+func (msgs Messages) SchedulesRunAlerted() string { return msgs.text(textSchedulesRunAlerted) }
 
 // SchedulesRunsProgress says "{progress} runs"
 // in the language the app shows under cx.
