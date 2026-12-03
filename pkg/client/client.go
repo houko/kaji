@@ -622,7 +622,7 @@ func (c *Client) Call(ctx context.Context, msgType string, req any, out any) err
 			return ErrConnectionLost
 		}
 		if resp.Type == protocol.MsgRPCError {
-			return errors.New(resp.Error)
+			return rpcError(resp)
 		}
 		if out != nil && len(resp.Data) > 0 {
 			return json.Unmarshal(resp.Data, out)

@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
 
 	"github.com/google/uuid"
@@ -38,6 +39,15 @@ func checkoutOpError(resp protocol.CheckoutOpResponse) error {
 		return resp.Error
 	}
 	return &protocol.CheckoutError{Code: protocol.CheckoutErrUnknown, Message: "checkout operation failed"}
+}
+
+// rpcError rebuilds the typed checkout failure a daemon attaches to an RPC error (commit hook output, push rejection, conflict files), or returns the error text.
+func rpcError(resp protocol.SessionMessage) error {
+	var ce protocol.CheckoutError
+	if len(resp.Data) > 0 && json.Unmarshal(resp.Data, &ce) == nil && ce.Code != "" {
+		return &ce
+	}
+	return errors.New(resp.Error)
 }
 
 // MergeToBase merges the checkout's branch into its base branch locally. Failures are *protocol.CheckoutError (MERGE_CONFLICT lists the conflicting files).

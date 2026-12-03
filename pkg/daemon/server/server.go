@@ -774,6 +774,11 @@ func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data
 	if err != nil {
 		sm.Type = protocol.MsgRPCError
 		sm.Error = err.Error()
+		// A typed checkout failure also travels as data, so clients keep its code, hook output and conflict files; older clients read the error text only.
+		var ce *protocol.CheckoutError
+		if errors.As(err, &ce) {
+			sm.Data, _ = protocol.MarshalSessionPayload(ce)
+		}
 		d.logger().Warn("rpc failed", "response", respType, "err", err)
 	} else if data != nil {
 		raw, merr := protocol.MarshalSessionPayload(data)
