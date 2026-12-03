@@ -2266,6 +2266,52 @@ usageLimitDetails:
   message: Details
 usageLimitResumed:
   message: Usage restored, continued automatically
+goalStatusActive:
+  message: Goal
+goalStatusPaused:
+  message: Goal paused
+goalStatusBlocked:
+  message: Goal blocked
+goalStatusBudgetLimited:
+  message: Goal limit reached
+goalStatusUsageLimited:
+  message: Goal waiting for usage reset
+goalTurns:
+  message: "Turn {turn}"
+goalTurnsOf:
+  message: "Turn {turn}/{max}"
+goalTokens:
+  message: "{used} tokens"
+goalTokensOf:
+  message: "{used}/{budget} tokens"
+goalTurnLimitReached:
+  message: Turn limit reached. Raise it to resume.
+goalTokenBudgetReached:
+  message: Token budget reached. Raise it to resume.
+goalNoProgress:
+  message: "{count, plural, one {No progress in # turn} other {No progress in # turns}}"
+goalResumesAt:
+  message: "Resumes at {time}"
+goalPause:
+  message: Pause
+goalResume:
+  message: Resume
+goalClear:
+  message: Clear goal
+goalStarted:
+  message: "Goal: {objective}"
+goalTurnRow:
+  message: "Goal turn {turn}"
+goalTurnRowOf:
+  message: "Goal turn {turn}/{max}"
+goalAchieved:
+  message: "Goal achieved · {count, plural, one {# turn} other {# turns}} · {duration}"
+goalNeedsAgent:
+  message: Select an agent to give it a goal
+goalNoAttachments:
+  message: /goal does not take attachments
+goalCommandUsage:
+  message: "/goal <objective> sets a goal; /goal pause, resume or clear controls it"
 usageDurationDaysHours:
   message: "{days}d {hours}h"
 usageDurationHoursMinutes:

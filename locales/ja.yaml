@@ -2250,6 +2250,52 @@ usageLimitDetails:
   message: 詳細
 usageLimitResumed:
   message: 使用量が回復したため自動で再開しました
+goalStatusActive:
+  message: ゴール
+goalStatusPaused:
+  message: ゴール一時停止中
+goalStatusBlocked:
+  message: ゴールが停止しています
+goalStatusBudgetLimited:
+  message: ゴールの上限に到達
+goalStatusUsageLimited:
+  message: ゴールは使用量の回復待ち
+goalTurns:
+  message: "ターン {turn}"
+goalTurnsOf:
+  message: "ターン {turn}/{max}"
+goalTokens:
+  message: "{used} トークン"
+goalTokensOf:
+  message: "{used}/{budget} トークン"
+goalTurnLimitReached:
+  message: ターン数の上限に達しました。上限を上げると再開できます。
+goalTokenBudgetReached:
+  message: トークン予算に達しました。予算を上げると再開できます。
+goalNoProgress:
+  message: "{count, plural, other {# ターン連続で進展なし}}"
+goalResumesAt:
+  message: "{time} に再開"
+goalPause:
+  message: 一時停止
+goalResume:
+  message: 再開
+goalClear:
+  message: ゴールを解除
+goalStarted:
+  message: "ゴール：{objective}"
+goalTurnRow:
+  message: "ゴールのターン {turn}"
+goalTurnRowOf:
+  message: "ゴールのターン {turn}/{max}"
+goalAchieved:
+  message: "ゴール達成 · {count, plural, other {# ターン}} · {duration}"
+goalNeedsAgent:
+  message: ゴールを設定するエージェントを選択してください
+goalNoAttachments:
+  message: /goal には添付ファイルを付けられません
+goalCommandUsage:
+  message: "/goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します"
 usageDurationDaysHours:
   message: "{days}日{hours}時間"
 usageDurationHoursMinutes:
