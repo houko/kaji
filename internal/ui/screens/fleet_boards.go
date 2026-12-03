@@ -647,53 +647,45 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 func boardCardActions(cx *core.Scope, app *state.AppState, item func() protocol.BoardCard, sendingBack *core.Signal[bool], prev, next protocol.WorkspaceBoardStatus) core.Node {
 	id := item().ID
 	status := func() protocol.WorkspaceBoardStatus { return item().Status }
+	// One wrapping row, so a narrow column moves the buttons under the arrows instead of past the card's edge.
 	return core.View{
-		Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 4},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 4},
 		Children: []core.Node{
-			core.View{
-				Style: core.Style{Direction: core.Row, Gap: 2},
-				Children: []core.Node{
-					core.Show{
-						When: func() bool { return prev != "" },
-						Then: func(cx *core.Scope) core.Node {
-							return ui.IconButton{Icon: lucide.ChevronLeft, Size: 22, LabelFunc: func() string { return locales.BoardCardMoveLeft(cx) }, OnPress: func() { app.Boards.Move(item(), prev) }}
-						},
-					},
-					core.Show{
-						When: func() bool { return next != "" },
-						Then: func(cx *core.Scope) core.Node {
-							return ui.IconButton{TestID: "board-card-advance-" + id, Icon: lucide.ChevronRight, Size: 22, LabelFunc: func() string { return locales.BoardCardMoveRight(cx) }, OnPress: func() { app.Boards.Move(item(), next) }}
-						},
-					},
+			core.Show{
+				When: func() bool { return prev != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.IconButton{Icon: lucide.ChevronLeft, Size: 22, LabelFunc: func() string { return locales.BoardCardMoveLeft(cx) }, OnPress: func() { app.Boards.Move(item(), prev) }}
 				},
 			},
-			core.View{
-				Style: core.Style{Direction: core.Row, Gap: 4, Wrap: core.Wrap, JustifyContent: core.JustifyEnd},
-				Children: []core.Node{
-					core.Show{
-						When: func() bool { return status() == protocol.BoardTodo && !item().Started() },
-						Then: func(cx *core.Scope) core.Node {
-							return ui.Button{TestID: "board-card-start-" + id, TextFunc: func() string { return locales.BoardCardStart(cx) }, Icon: lucide.Play, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { app.Boards.Start(id) }}
-						},
-					},
-					core.Show{
-						When: func() bool { return item().AgentID != "" || item().WorkspaceID != "" },
-						Then: func(cx *core.Scope) core.Node {
-							return ui.Button{TestID: "board-card-open-" + id, TextFunc: func() string { return locales.BoardCardOpenChat(cx) }, Icon: lucide.MessageSquare, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { app.Boards.OpenChat(item()) }}
-						},
-					},
-					core.Show{
-						When: func() bool { return status() == protocol.BoardInReview && !sendingBack.Get() },
-						Then: func(cx *core.Scope) core.Node {
-							return ui.Button{TestID: "board-card-send-back-" + id, TextFunc: func() string { return locales.BoardCardSendBack(cx) }, Icon: lucide.Undo2, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() { sendingBack.Set(true) }}
-						},
-					},
-					core.Show{
-						When: func() bool { return status() == protocol.BoardInReview },
-						Then: func(cx *core.Scope) core.Node {
-							return ui.Button{TestID: "board-card-accept-" + id, TextFunc: func() string { return locales.BoardCardAccept(cx) }, Icon: lucide.Check, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { app.Boards.Accept(id) }}
-						},
-					},
+			core.Show{
+				When: func() bool { return next != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.IconButton{TestID: "board-card-advance-" + id, Icon: lucide.ChevronRight, Size: 22, LabelFunc: func() string { return locales.BoardCardMoveRight(cx) }, OnPress: func() { app.Boards.Move(item(), next) }}
+				},
+			},
+			core.View{Style: core.Style{FlexGrow: 1}},
+			core.Show{
+				When: func() bool { return status() == protocol.BoardTodo && !item().Started() },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.Button{TestID: "board-card-start-" + id, TextFunc: func() string { return locales.BoardCardStart(cx) }, Icon: lucide.Play, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { app.Boards.Start(id) }}
+				},
+			},
+			core.Show{
+				When: func() bool { return item().AgentID != "" || item().WorkspaceID != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.Button{TestID: "board-card-open-" + id, TextFunc: func() string { return locales.BoardCardOpenChat(cx) }, Icon: lucide.MessageSquare, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { app.Boards.OpenChat(item()) }}
+				},
+			},
+			core.Show{
+				When: func() bool { return status() == protocol.BoardInReview && !sendingBack.Get() },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.Button{TestID: "board-card-send-back-" + id, TextFunc: func() string { return locales.BoardCardSendBack(cx) }, Icon: lucide.Undo2, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() { sendingBack.Set(true) }}
+				},
+			},
+			core.Show{
+				When: func() bool { return status() == protocol.BoardInReview },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.Button{TestID: "board-card-accept-" + id, TextFunc: func() string { return locales.BoardCardAccept(cx) }, Icon: lucide.Check, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { app.Boards.Accept(id) }}
 				},
 			},
 		},
