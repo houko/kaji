@@ -175,7 +175,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 				},
 				Children: []core.Node{
 					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap},
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						Children: []core.Node{
 							diffScopeSelect(cx, app, refreshDiff),
 							ui.Checkbox{
