@@ -52,7 +52,8 @@ func queueEntry(q protocol.QueuedMessage, pos int) QueueEntry {
 	return e
 }
 
-func queueView(snap protocol.AgentSnapshot, callerID string) QueueView {
+// ViewQueue returns snap's queue as callerID may see it.
+func ViewQueue(snap protocol.AgentSnapshot, callerID string) QueueView {
 	v := QueueView{AgentID: snap.ID, Status: snap.Status, Length: len(snap.QueuedMessages), Messages: []QueueEntry{}}
 	for i, q := range snap.QueuedMessages {
 		if canEditQueued(snap, q, callerID) {
@@ -72,7 +73,7 @@ func queueIndex(queue []protocol.QueuedMessage, id string) int {
 }
 
 func queueChanged(snap protocol.AgentSnapshot, callerID, reason string) error {
-	return &QueueChangedError{Reason: reason, Queue: queueView(snap, callerID)}
+	return &QueueChangedError{Reason: reason, Queue: ViewQueue(snap, callerID)}
 }
 
 // checkQueued finds messageID in snap's queue and checks that callerID may edit it.
@@ -93,7 +94,7 @@ func (m *Manager) QueueFor(agentID, callerID string) (QueueView, error) {
 	if !ok {
 		return QueueView{}, fmt.Errorf("agent %q not found", agentID)
 	}
-	return queueView(snap, callerID), nil
+	return ViewQueue(snap, callerID), nil
 }
 
 // editQueue replaces agentID's queue with what fn returns, under the agent lock, then saves and broadcasts the agent. fn must build a new slice rather than modify the one it reads.

@@ -112,7 +112,7 @@ func (s *Server) workspaceOrCaller(c *catalog, id string) (protocol.Workspace, e
 }
 
 func (s *Server) registerWorkspaceTools(c *catalog) {
-	const g = protocol.KajiToolGroupOrchestration
+	const g = protocol.KajiToolGroupWorkspace
 	ops := s.deps.Ops
 
 	addTool(c, g, &sdkmcp.Tool{
@@ -277,7 +277,7 @@ func (s *Server) registerWorkspaceTools(c *catalog) {
 }
 
 func (s *Server) registerTerminalTools(c *catalog) {
-	const g = protocol.KajiToolGroupOrchestration
+	const g = protocol.KajiToolGroupWorkspace
 	ops := s.deps.Ops
 	if ops == nil {
 		return

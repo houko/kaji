@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"sync"
 	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -113,6 +114,10 @@ type catalog struct {
 	cfg    protocol.DaemonConfig
 	policy *protocol.KajiToolsPolicy
 	names  []string
+	// deferred holds the tools a deferred-mode policy withholds until tool_search loads their group (see tool_search.go).
+	deferred []deferredTool
+	mu       sync.Mutex
+	loaded   map[string]bool
 }
 
 func (c *catalog) allows(group, name string) bool {
@@ -121,6 +126,10 @@ func (c *catalog) allows(group, name string) bool {
 
 func addTool[In any](c *catalog, group string, t *sdkmcp.Tool, h sdkmcp.ToolHandlerFor[In, any]) {
 	if !c.allows(group, t.Name) {
+		return
+	}
+	if c.defers(group) {
+		c.deferred = append(c.deferred, deferTool(group, t, h))
 		return
 	}
 	sdkmcp.AddTool(c.srv, t, h)
@@ -133,7 +142,7 @@ func (s *Server) SessionServer(callerID string) *sdkmcp.Server {
 	return srv
 }
 
-// ToolNames lists the tools a session of callerID receives.
+// ToolNames lists the tools a session of callerID lists at start; deferred groups are left out.
 func (s *Server) ToolNames(callerID string) []string {
 	_, names := s.buildSession(callerID)
 	return names
@@ -147,6 +156,7 @@ func (s *Server) buildSession(callerID string) (*sdkmcp.Server, []string) {
 		}, nil),
 		caller: callerID,
 		cfg:    s.config(),
+		loaded: make(map[string]bool),
 	}
 	if callerID != "" {
 		if snap, ok := s.agents.Get(callerID); ok {
@@ -154,6 +164,7 @@ func (s *Server) buildSession(callerID string) (*sdkmcp.Server, []string) {
 		}
 	}
 	s.registerAgentTools(c)
+	s.registerLeadTools(c)
 	registerRemoteHostTools(c, s.remote)
 	s.registerWorkspaceTools(c)
 	s.registerTerminalTools(c)
@@ -163,6 +174,7 @@ func (s *Server) buildSession(callerID string) (*sdkmcp.Server, []string) {
 	if s.deps.ChangeRequests != nil {
 		registerChangeRequestTools(c, s.deps.ChangeRequests)
 	}
+	registerToolSearch(c)
 	return c.srv, c.names
 }
 
