@@ -56,6 +56,12 @@ func (c *Client) SearchFiles(ctx context.Context, cwd, query string, limit int) 
 	return out, c.Call(ctx, protocol.MsgFileSearchReq, protocol.FileSearchRequest{Cwd: cwd, Query: query, Limit: limit}, &out)
 }
 
+// SearchFileContents searches the text of every file in a workspace checkout; see protocol.FileContentSearchRequest.
+func (c *Client) SearchFileContents(ctx context.Context, req protocol.FileContentSearchRequest) (protocol.FileContentSearchResponse, error) {
+	var out protocol.FileContentSearchResponse
+	return out, c.Call(ctx, protocol.MsgFileContentSearchReq, req, &out)
+}
+
 // DirectoryChanges fetches directory changes after cursor, or a snapshot when cursor is nil or no longer valid.
 func (c *Client) DirectoryChanges(ctx context.Context, cursor *protocol.DirectoryCursor) (protocol.DirectoryChangesResponse, error) {
 	var out protocol.DirectoryChangesResponse

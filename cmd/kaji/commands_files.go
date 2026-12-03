@@ -16,10 +16,10 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// newFileCmd exposes workspace file search, entry creation/duplication, versions and live change watching.
+// newFileCmd exposes workspace file name and content search, entry creation/duplication, versions and live change watching.
 func newFileCmd() *cobra.Command {
 	var cwd string
-	cmd := &cobra.Command{Use: "file", Short: "Workspace file commands"}
+	cmd := &cobra.Command{Use: "file", Aliases: []string{"files"}, Short: "Workspace file commands"}
 	cmd.PersistentFlags().StringVar(&cwd, "cwd", "", "Workspace root (default: current directory)")
 	root := func() string {
 		if cwd != "" {
@@ -64,6 +64,39 @@ func newFileCmd() *cobra.Command {
 		},
 	}
 	findCmd.Flags().IntVar(&limit, "limit", 50, "Maximum results (up to 200)")
+
+	var grepOpts protocol.FileContentSearchRequest
+	grepCmd := &cobra.Command{
+		Use:   "grep <query>",
+		Short: "Search the contents of every workspace file, skipping Git-ignored and binary files",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withClient(40*time.Second, func(ctx context.Context, cl *client.Client) error {
+				req := grepOpts
+				req.Cwd, req.Query = root(), args[0]
+				res, err := cl.SearchFileContents(ctx, req)
+				if err != nil {
+					return err
+				}
+				printOutput(res, func() {
+					if res.RegexError != "" {
+						fmt.Fprintf(os.Stderr, "invalid regular expression, searched as text: %s\n", res.RegexError)
+					}
+					for _, m := range res.Matches {
+						fmt.Printf("%s:%d:%d: %s\n", m.Path, m.Line, m.Column+1, m.Text)
+					}
+					if res.Truncated {
+						fmt.Fprintf(os.Stderr, "stopped after %d matches; raise --limit to see more\n", len(res.Matches))
+					}
+				})
+				return nil
+			})
+		},
+	}
+	grepCmd.Flags().BoolVar(&grepOpts.Regex, "regex", false, "Treat the query as a regular expression (RE2 syntax)")
+	grepCmd.Flags().BoolVar(&grepOpts.CaseSensitive, "case", false, "Match case")
+	grepCmd.Flags().BoolVar(&grepOpts.WholeWord, "word", false, "Match whole words only")
+	grepCmd.Flags().IntVar(&grepOpts.Limit, "limit", 500, "Maximum matching lines (up to 2000)")
 
 	newEntryCmd := func(use, short, kind string) *cobra.Command {
 		return &cobra.Command{
@@ -162,6 +195,7 @@ func newFileCmd() *cobra.Command {
 
 	cmd.AddCommand(
 		findCmd,
+		grepCmd,
 		newEntryCmd("mkdir <path>", "Create a folder", "directory"),
 		newEntryCmd("touch <path>", "Create an empty file (fails if it exists)", "file"),
 		duplicateCmd,

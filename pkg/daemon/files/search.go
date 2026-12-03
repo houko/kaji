@@ -53,33 +53,8 @@ func (s *Service) Search(root, query string, limit int) ([]protocol.FileEntry, e
 	if q == "" {
 		return []protocol.FileEntry{}, nil
 	}
-	ignored := GitIgnoredPaths(absRoot)
 	var ranked []rankedEntry
-	visited := 0
-	walkErr := filepath.WalkDir(absRoot, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			if path == absRoot {
-				return err
-			}
-			return nil
-		}
-		if path == absRoot {
-			return nil
-		}
-		visited++
-		if visited > searchMaxVisited {
-			return filepath.SkipAll
-		}
-		rel := filepath.ToSlash(strings.TrimPrefix(path, absRoot+string(filepath.Separator)))
-		if d.IsDir() && IsSkippedDir(d.Name()) {
-			return filepath.SkipDir
-		}
-		if ignored[rel] {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
+	if _, err := walkWorkspace(context.Background(), absRoot, func(rel string, d os.DirEntry) error {
 		r, ok := rankPath(q, rel)
 		if !ok {
 			return nil
@@ -92,9 +67,8 @@ func (s *Service) Search(root, query string, limit int) ([]protocol.FileEntry, e
 		r.entry = e
 		ranked = append(ranked, r)
 		return nil
-	})
-	if walkErr != nil {
-		return nil, walkErr
+	}); err != nil {
+		return nil, err
 	}
 	sort.Slice(ranked, func(i, j int) bool { return lessRank(ranked[i], ranked[j]) })
 	if len(ranked) > limit {
@@ -105,6 +79,43 @@ func (s *Service) Search(root, query string, limit int) ([]protocol.FileEntry, e
 		out[i] = r.entry
 	}
 	return out, nil
+}
+
+// walkWorkspace calls fn with the slash-separated relative path of every entry under absRoot, skipping Git-ignored paths and the directories IsSkippedDir names, the shared walk of filename and content search. It stops after searchMaxVisited entries, reporting capped, and when ctx ends; fn may return filepath.SkipDir or filepath.SkipAll as a WalkDir callback does.
+func walkWorkspace(ctx context.Context, absRoot string, fn func(rel string, d os.DirEntry) error) (capped bool, err error) {
+	ignored := GitIgnoredPaths(absRoot)
+	visited := 0
+	err = filepath.WalkDir(absRoot, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			if path == absRoot {
+				return err
+			}
+			return nil
+		}
+		if path == absRoot {
+			return nil
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		visited++
+		if visited > searchMaxVisited {
+			capped = true
+			return filepath.SkipAll
+		}
+		rel := filepath.ToSlash(strings.TrimPrefix(path, absRoot+string(filepath.Separator)))
+		if d.IsDir() && IsSkippedDir(d.Name()) {
+			return filepath.SkipDir
+		}
+		if ignored[rel] {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		return fn(rel, d)
+	})
+	return capped, err
 }
 
 const noMatch = 1 << 30
