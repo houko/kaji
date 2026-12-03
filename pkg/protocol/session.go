@@ -300,6 +300,8 @@ type UpdateAgentRequest struct {
 	ProviderOptions map[string]any `json:"providerOptions,omitempty"`
 	// Labels are merged into the agent's existing labels; an empty value removes that key.
 	Labels map[string]string `json:"labels,omitempty"`
+	// ResetTitle clears a title the user set: the agent goes back to the title derived from its first prompt, which generation may replace. It wins over Title.
+	ResetTitle bool `json:"resetTitle,omitempty"`
 }
 
 type PermissionResponseRequest struct {
