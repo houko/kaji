@@ -194,7 +194,7 @@ func TestKajiPRLoopVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:pane-diff", 3*time.Second)
 	app.Press("id:diff-mode-select")
 	app.Press("id:diff-mode-select-2")
-	app.WaitFor("id:diff-viewer", 5*time.Second)
+	app.WaitFor("id:diff-file-main.go >> id:diff-viewer", 5*time.Second)
 	app.Press("id:btn-diff-add-comment")
 	app.WaitFor("id:diff-comment-input", 3*time.Second)
 	app.Type("id:diff-comment-input", "Keep this constant next to the theme tokens.")
