@@ -51,7 +51,6 @@ func TestKajiAgentReferences(t *testing.T) {
 	payments := workspace("Payments", "Payments audit")
 	docs := workspace("Docs", "Docs update")
 	app.WaitFor("id:ws-row-"+docs.Workspace.ID, 5*time.Second)
-	app.Press("text:Inspect the demo")
 	app.WaitFor("id:btn-archive-agent", 3*time.Second)
 
 	composerText := func() string { return app.Find("id:agent-composer >> id:composer").Text }
