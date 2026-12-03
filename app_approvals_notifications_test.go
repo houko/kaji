@@ -144,13 +144,12 @@ func TestKajiQuestionDigitKeysAndAttachments(t *testing.T) {
 	}
 	app.WaitFor("id:question-form-card", 8*time.Second)
 
-	// A file pasted into the custom answer joins this question's draft.
+	// With no text field holding the keyboard, 2 picks the second option.
+	app.Key("2")
+
+	// A file pasted into the custom answer joins this question's draft; there a digit is text again.
 	app.Paste("id:question-other-input", core.PasteEvent{Files: []core.PastedFile{{Name: "schema-notes.txt", MIME: "text/plain", Data: []byte("tables: users, sessions\n")}}})
 	app.WaitFor("id:question-attachments-0 >> text:schema-notes.txt", 5*time.Second)
-
-	// Pressing an option takes the keyboard from the composer; then 2 picks the second option.
-	app.Press("id:question-opt-sqlite-wal")
-	app.Key("2")
 	app.Settle()
 	app.Screenshot("approvals-03-question-digits-attachment")
 
@@ -164,7 +163,7 @@ func TestKajiQuestionDigitKeysAndAttachments(t *testing.T) {
 		t.Fatalf("pasted attachment not uploaded: %v", err)
 	}
 	reply := lastAssistantText(t, cl, agent.ID)
-	if !strings.Contains(reply, "PostgreSQL") || !strings.Contains(reply, filepath.Join(".kaji", "uploads", "schema-notes.txt")) {
+	if !strings.Contains(reply, "PostgreSQL") || strings.Contains(reply, "**Notes**") || !strings.Contains(reply, filepath.Join(".kaji", "uploads", "schema-notes.txt")) {
 		t.Fatalf("the answer missed the digit choice or the attachment: %q", reply)
 	}
 }
