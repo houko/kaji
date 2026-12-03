@@ -296,7 +296,7 @@ func TestKajiShareSheetWaitsForSwitchedHost(t *testing.T) {
 	ui.Post(func() { app.Shares.SelectHost("host-studio") })
 	ui.WaitFor("text:Connecting...", 3*time.Second)
 	ui.WaitForGone("id:share-agent-search", 3*time.Second)
-	if !ui.Find("id:share-send").Disabled {
+	if ui.Enabled("id:share-send") {
 		t.Fatal("Send is enabled while the sheet lists the last host's agents")
 	}
 	ui.Settle()
