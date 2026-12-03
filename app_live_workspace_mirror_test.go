@@ -148,6 +148,7 @@ func TestKajiLiveWorkspaceMirrorVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:workspace-mirror-chip", 10*time.Second)
 	app.WaitFor("text:Mirroring from Build Server · live", 30*time.Second)
 	waitForFile(t, filepath.Join(seed.checkout, "retry.go"), "package billing\n\nfunc Retry() {}\n")
+	app.WaitFor("text:kaji-mirror/feature/retry-invoices", 15*time.Second)
 	app.Settle()
 	app.Screenshot("live-workspace-mirror/chip-live")
 
@@ -161,10 +162,6 @@ func TestKajiLiveWorkspaceMirrorVisualAcceptance(t *testing.T) {
 	app.WaitFor("text:Mirror paused · Local changes detected", 30*time.Second)
 	app.Settle()
 	app.Screenshot("live-workspace-mirror/chip-paused")
-	if nsgotest.Target() == "macos" {
-		// Under -target macos a press on a workspace header menu (this chip's, and the existing board status menu's alike) does not open it, so the menu is exercised headless only.
-		return
-	}
 	app.Press("id:workspace-mirror-chip")
 	app.WaitFor("id:workspace-mirror-resume", 3*time.Second)
 	app.WaitFor("text:Stop and switch back to main", 3*time.Second)

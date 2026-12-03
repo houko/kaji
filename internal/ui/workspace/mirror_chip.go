@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -40,21 +41,46 @@ func mirrorChip(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				}
 			}
-			// ui.Menu names its trigger with its own TestID; the trigger button's is not used.
+			colors := ui.ColorsOf(cx)
+			tone := func() core.Color {
+				if paused() {
+					return theme.StatusWarning(cx.Dark())
+				}
+				return colors.Muted()
+			}
+			// ui.Menu names its trigger with its own TestID. The face truncates the label, so a long checkout path gives way to the pane tabs instead of running under them.
 			return ui.Menu{
 				TestID:       "workspace-mirror-chip",
 				Open:         open.Get,
 				OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 				Trigger: ui.Button{
-					Icon: func() *core.SVG {
+					Variant: ui.ButtonOutline,
+					Size:    ui.SizeSmall,
+					Style:   core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pt(340)},
+				},
+				Face: core.View{
+					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(24), Padding: core.Symmetric(0, 9), CornerRadius: ui.RadiusControl, BorderWidth: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+					StyleFunc: func() core.Style {
+						border := colors.Border()
 						if paused() {
-							return lucide.CirclePause()
+							border = tone()
 						}
-						return lucide.FolderSync()
+						return core.Style{BorderColor: border}
 					},
-					TextFunc: func() string { return mirrorChipText(cx, app, cur()) },
-					Variant:  ui.ButtonOutline,
-					Size:     ui.SizeSmall,
+					Children: []core.Node{
+						ui.Icon(func() *core.SVG {
+							if paused() {
+								return lucide.CirclePause()
+							}
+							return lucide.FolderSync()
+						}, 12, tone),
+						core.Text{
+							ContentFunc: func() string { return mirrorChipText(cx, app, cur()) },
+							MaxLines:    1,
+							Style:       core.Style{FontSize: 12, FlexShrink: core.Shrink(1)},
+							StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+						},
+					},
 				},
 				Children: []core.Node{
 					core.Show{
