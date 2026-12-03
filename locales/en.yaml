@@ -1213,6 +1213,28 @@ gitMergedFromBase:
   message: "Merged {base} into this branch"
 gitMergeConflict:
   message: "Merge conflict: {files}"
+gitRecoveryCommitHook:
+  message: Commit hook failed
+gitRecoveryPushRejected:
+  message: Push rejected
+gitRecoveryMergeStopped:
+  message: Merge stopped on conflicts
+gitRecoveryRebaseStopped:
+  message: Rebase stopped on conflicts
+gitRecoveryCherryPickStopped:
+  message: Cherry-pick stopped on conflicts
+gitRecoveryConflicts:
+  message: Unresolved conflicts
+gitRecoveryMergeAborted:
+  message: "Merging with {base} hit conflicts"
+gitRecoveryConflictCount:
+  message: "{count, plural, one {# conflicted file} other {# conflicted files}}"
+gitRecoveryInstruction:
+  message: Extra instruction (optional)
+gitRecoveryTarget:
+  message: Send to
+gitRecoveryFix:
+  message: Fix with agent
 gitRenameBranch:
   message: Rename branch
 gitBranchRenamed:

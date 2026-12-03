@@ -198,6 +198,8 @@ type AppState struct {
 	VoiceRecording      *core.Signal[bool]
 	// Chat holds per-agent composer drafts, create-agent preferences and chat display settings.
 	Chat *ChatUXState
+	// GitRecovery hands failed commits, rejected pushes and conflicts to an agent (see git_recovery.go).
+	GitRecovery *GitRecoveryState
 
 	// Workspace Explorer / Editor / Diff / Git / Browser / Scripts / Terminals
 	WorkspaceFiles    *core.Signal[[]protocol.FileEntry]
@@ -489,6 +491,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Browser = newBrowserState(s)
 	s.Chat = newChatUXState(cx, s)
 	s.DiffReview = newDiffReviewState(cx, s)
+	s.GitRecovery = newGitRecoveryState(cx, s)
 
 	// Hydrate persisted remote hosts beside the local host.
 	if opts.InitialAppearance != "" {
