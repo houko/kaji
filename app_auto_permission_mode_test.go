@@ -102,12 +102,22 @@ func TestKajiAutoPermissionMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.WaitFor("id:perm-auto-review-note", 8*time.Second)
-	if n := len(app.Query("id:auto-review-unavailable")); n != 1 {
-		t.Fatalf("unavailable notices = %d, want 1", n)
-	}
 	app.Press("id:perm-deny")
 	if _, err := cl.WaitForFinish(ctx, agentID, 20000); err != nil {
 		t.Fatal(err)
+	}
+	tl, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agentID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	notices := 0
+	for _, r := range tl.Rows {
+		if r.Item.Type == protocol.TimelineAutoReview && r.Item.AutoReview != nil && r.Item.AutoReview.Notice {
+			notices++
+		}
+	}
+	if notices != 1 {
+		t.Fatalf("unavailable notices = %d, want 1", notices)
 	}
 
 	// Settings choose the reviewer model; the unusable test model is not a ready provider, so the picker lists the inherited default and ready models.
