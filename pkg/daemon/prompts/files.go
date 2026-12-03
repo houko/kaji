@@ -235,3 +235,37 @@ func readPromptFiles(dir string) ([]promptFile, error) {
 	}
 	return out, errors.Join(errs...)
 }
+
+// fileFrontMatter is the front matter FormatFile writes: the prompt's metadata without its name, which is the file name, or its body, which follows.
+type fileFrontMatter struct {
+	Title            string                 `yaml:"title,omitempty"`
+	Description      string                 `yaml:"description,omitempty"`
+	Fields           []protocol.PromptField `yaml:"fields,omitempty"`
+	Provider         string                 `yaml:"provider,omitempty"`
+	Model            string                 `yaml:"model,omitempty"`
+	ThinkingOptionID string                 `yaml:"thinkingOptionId,omitempty"`
+	ModeID           string                 `yaml:"modeId,omitempty"`
+}
+
+// FormatFile writes p as a prompt Markdown file: its metadata as YAML front matter, then its body. ParseFile reads it back.
+func FormatFile(p protocol.SavedPrompt) ([]byte, error) {
+	fm := fileFrontMatter{Title: p.Title, Description: p.Description, Fields: p.Fields, Provider: p.Provider, Model: p.Model, ThinkingOptionID: p.ThinkingOptionID, ModeID: p.ModeID}
+	var b bytes.Buffer
+	if fm.Title != "" || fm.Description != "" || len(fm.Fields) > 0 || !p.PromptRunSettings.IsZero() {
+		front, err := yaml.Marshal(fm)
+		if err != nil {
+			return nil, err
+		}
+		b.WriteString("---\n")
+		b.Write(front)
+		b.WriteString("---\n")
+	}
+	b.WriteString(strings.TrimSpace(p.Body))
+	b.WriteString("\n")
+	return b.Bytes(), nil
+}
+
+// ParseFile reads a prompt Markdown file written by FormatFile, or by hand in the same format, as the daemon-scope prompt name.
+func ParseFile(name string, content []byte) (protocol.SavedPrompt, error) {
+	return parsePromptFile(name, content, protocol.PromptScopeDaemon, "")
+}

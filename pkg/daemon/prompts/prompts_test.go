@@ -393,3 +393,22 @@ func TestNewAgentSettings(t *testing.T) {
 		t.Fatalf("daemon defaults = %+v", got)
 	}
 }
+
+func TestFormatFileRoundTrip(t *testing.T) {
+	p := protocol.SavedPrompt{Name: "deploy", Title: "Deploy", Description: "Ship it", Body: "Deploy to {{env}}.", Fields: []protocol.PromptField{{Name: "env", Type: protocol.PromptFieldSelect, Options: []string{"staging", "prod"}, Required: true}}, PromptRunSettings: protocol.PromptRunSettings{Provider: "codex", ModeID: "plan"}}
+	b, err := FormatFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseFile("deploy", b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Title != p.Title || got.Description != p.Description || got.Body != p.Body || got.Provider != "codex" || got.ModeID != "plan" || len(got.Fields) != 1 || !got.Fields[0].Required || got.Fields[0].Options[1] != "prod" {
+		t.Fatalf("round trip = %+v\n%s", got, b)
+	}
+	plain, _ := FormatFile(protocol.SavedPrompt{Name: "plain", Body: "Just text"})
+	if string(plain) != "Just text\n" {
+		t.Fatalf("plain = %q", plain)
+	}
+}
