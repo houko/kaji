@@ -1198,6 +1198,8 @@ diffCollapseFile:
   message: 折叠文件
 diffExpandFile:
   message: 展开文件
+diffToggleFolder:
+  message: 展开或折叠文件夹
 diffViewTurnChanges:
   message: 查看本轮改动
 gitPRActivity:

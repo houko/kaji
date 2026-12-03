@@ -1084,26 +1084,37 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 								},
 							},
 						},
-						// Turn Metrics Footer (model · duration · tokens · cost)
-						ui.Textf(func() string {
-							it := itemFn().Item
-							var parts []string
-							if it.TurnModel != "" {
-								parts = append(parts, it.TurnModel)
-							}
-							if it.TurnDurationMs > 0 {
-								parts = append(parts, fmt.Sprintf("%.1fs", float64(it.TurnDurationMs)/1000.0))
-							}
-							if it.TurnUsage != nil {
-								if it.TurnUsage.InputTokens > 0 || it.TurnUsage.OutputTokens > 0 {
-									parts = append(parts, fmt.Sprintf("%d in / %d out", it.TurnUsage.InputTokens, it.TurnUsage.OutputTokens))
-								}
-								if it.TurnUsage.TotalCostUSD > 0 {
-									parts = append(parts, fmt.Sprintf("$%.4f", it.TurnUsage.TotalCostUSD))
-								}
-							}
-							return strings.Join(parts, " · ")
-						}, 11, ui.Regular, colors.Muted),
+						// Turn footer: the turn's change chip (shown once the turn's final reply carries its metrics) and its metrics (model · duration · tokens · cost)
+						core.View{
+							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap},
+							Children: []core.Node{
+								core.Show{
+									When: func() bool { return itemFn().Item.TurnDurationMs > 0 },
+									Then: func(cx *core.Scope) core.Node {
+										return turnDiffChip(cx, app, func() string { return itemFn().Item.TurnID })
+									},
+								},
+								ui.Textf(func() string {
+									it := itemFn().Item
+									var parts []string
+									if it.TurnModel != "" {
+										parts = append(parts, it.TurnModel)
+									}
+									if it.TurnDurationMs > 0 {
+										parts = append(parts, fmt.Sprintf("%.1fs", float64(it.TurnDurationMs)/1000.0))
+									}
+									if it.TurnUsage != nil {
+										if it.TurnUsage.InputTokens > 0 || it.TurnUsage.OutputTokens > 0 {
+											parts = append(parts, fmt.Sprintf("%d in / %d out", it.TurnUsage.InputTokens, it.TurnUsage.OutputTokens))
+										}
+										if it.TurnUsage.TotalCostUSD > 0 {
+											parts = append(parts, fmt.Sprintf("$%.4f", it.TurnUsage.TotalCostUSD))
+										}
+									}
+									return strings.Join(parts, " · ")
+								}, 11, ui.Regular, colors.Muted),
+							},
+						},
 					},
 				},
 			},

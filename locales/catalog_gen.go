@@ -793,6 +793,7 @@ const (
 	textDiffFileChanged
 	textDiffCollapseFile
 	textDiffExpandFile
+	textDiffToggleFolder
 	textDiffViewTurnChanges
 	textGitPRActivity
 	textGitPRActivityEmpty
@@ -1720,6 +1721,7 @@ var keyOfText = [numTexts]string{
 	"diffFileChanged",
 	"diffCollapseFile",
 	"diffExpandFile",
+	"diffToggleFolder",
 	"diffViewTurnChanges",
 	"gitPRActivity",
 	"gitPRActivityEmpty",
@@ -2645,6 +2647,7 @@ var textsEn = i18n.NewTexts(""+
 	"Changed"+
 	"Collapse file"+
 	"Expand file"+
+	"Expand or collapse folder"+
 	"View this turn's changes"+
 	"Activity"+
 	"No reviews or comments yet"+
@@ -3567,6 +3570,7 @@ var textsEn = i18n.NewTexts(""+
 		7,
 		13,
 		11,
+		25,
 		24,
 		8,
 		26,
@@ -4492,6 +4496,7 @@ var textsJa = i18n.NewTexts(""+
 	"変更あり"+
 	"ファイルを折りたたむ"+
 	"ファイルを展開"+
+	"フォルダを展開または折りたたむ"+
 	"このターンの変更を表示"+
 	"アクティビティ"+
 	"レビューやコメントはまだありません"+
@@ -5414,6 +5419,7 @@ var textsJa = i18n.NewTexts(""+
 		12,
 		30,
 		21,
+		45,
 		33,
 		21,
 		51,
@@ -6339,6 +6345,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"已变更"+
 	"折叠文件"+
 	"展开文件"+
+	"展开或折叠文件夹"+
 	"查看本轮改动"+
 	"动态"+
 	"还没有评审或评论"+
@@ -7261,6 +7268,7 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		12,
 		12,
+		24,
 		18,
 		6,
 		24,
@@ -12691,6 +12699,13 @@ func DiffExpandFile(cx *core.Scope) string { return For(cx).DiffExpandFile() }
 
 // DiffExpandFile is the package's DiffExpandFile in the language of msgs.
 func (msgs Messages) DiffExpandFile() string { return msgs.text(textDiffExpandFile) }
+
+// DiffToggleFolder says "Expand or collapse folder"
+// in the language the app shows under cx.
+func DiffToggleFolder(cx *core.Scope) string { return For(cx).DiffToggleFolder() }
+
+// DiffToggleFolder is the package's DiffToggleFolder in the language of msgs.
+func (msgs Messages) DiffToggleFolder() string { return msgs.text(textDiffToggleFolder) }
 
 // DiffViewTurnChanges says "View this turn's changes"
 // in the language the app shows under cx.

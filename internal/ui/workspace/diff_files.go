@@ -1,0 +1,662 @@
+package workspace
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/base"
+	basediff "github.com/nsgo-dev/nsgo/base/diff"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	uidiff "github.com/nsgo-dev/nsgo/ui/diff"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/theme"
+	"github.com/yldm/kaji/locales"
+	"github.com/yldm/kaji/pkg/client"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// diffScopeTurnPrefix starts a scope picker value that selects a turn; the prefix alone is the latest turn.
+const diffScopeTurnPrefix = "turn:"
+
+// diffTreeMinPaneWidth is the narrowest diff pane that shows the file tree beside the stacked diffs.
+const diffTreeMinPaneWidth = 600
+
+// gitOp runs one git mutation on the selected workspace's checkout and refreshes the diff.
+type gitOp func(op func(ctx context.Context, cwd string) error, okMsg string)
+
+// diffScopeSelect picks what the diff pane compares: the working tree, the index, the branch, everything, the latest agent turn or one earlier turn (t3code's DiffPanel scope picker).
+func diffScopeSelect(cx *core.Scope, app *state.AppState, refresh func()) core.Node {
+	return ui.Select[string]{
+		TestID: "diff-mode-select",
+		Style:  core.Style{Width: core.Pt(168), Height: core.Pt(28), FontSize: 12},
+		Value: func() string {
+			if mode := app.DiffMode.Get(); mode != protocol.DiffModeTurn {
+				return string(mode)
+			}
+			return diffScopeTurnPrefix + app.DiffReview.TurnID.Get()
+		},
+		OnChange: func(v string) {
+			if id, ok := strings.CutPrefix(v, diffScopeTurnPrefix); ok {
+				app.DiffReview.TurnID.Set(id)
+				app.DiffMode.Set(protocol.DiffModeTurn)
+			} else {
+				app.DiffMode.Set(protocol.CheckoutDiffMode(v))
+			}
+			refresh()
+		},
+		OptionsFunc: func() []ui.Option[string] {
+			opts := []ui.Option[string]{
+				{Value: string(protocol.DiffModeWorkingTree), Label: locales.DiffWorkingTree(cx)},
+				{Value: string(protocol.DiffModeStaged), Label: locales.DiffStaged(cx)},
+				{Value: string(protocol.DiffModeBranchBase), Label: locales.DiffBranchBase(cx)},
+				{Value: string(protocol.DiffModeAll), Label: locales.DiffAllChanges(cx)},
+				{Value: diffScopeTurnPrefix, Label: locales.DiffLatestTurn(cx), TestID: "diff-scope-latest-turn"},
+			}
+			colors := ui.ColorsOf(cx)
+			for _, t := range app.DiffReview.Turns.Get() {
+				prompt := t.Prompt
+				if r := []rune(prompt); len(r) > 40 {
+					prompt = string(r[:40]) + "…"
+				}
+				opts = append(opts, ui.Option[string]{
+					Value:    diffScopeTurnPrefix + t.TurnID,
+					Label:    locales.DiffTurnOption(cx, strconv.Itoa(t.Number), prompt),
+					Group:    locales.DiffTurnsGroup(cx),
+					TestID:   "diff-scope-turn-" + strconv.Itoa(t.Number),
+					Trailing: ui.Text(turnStatLabel(cx, t), 11, ui.Regular, colors.Muted),
+				})
+			}
+			return opts
+		},
+	}
+}
+
+// turnStatLabel is a turn's "+N −M · K files" summary (t3code DiffStatLabel), or that it is still running.
+func turnStatLabel(cx *core.Scope, t state.TurnDiff) string {
+	if t.Running() {
+		return locales.DiffTurnInProgress(cx)
+	}
+	if t.Stat == nil {
+		return ""
+	}
+	return locales.DiffTurnStat(cx, strconv.Itoa(t.Stat.Additions), strconv.Itoa(t.Stat.Deletions), t.Stat.Files)
+}
+
+// diffSharedWorktreeHint warns that a turn diff includes other agents' edits, when another agent ran in the same checkout during the turn.
+func diffSharedWorktreeHint(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.Show{
+		When: func() bool {
+			if app.DiffMode.Get() != protocol.DiffModeTurn {
+				return false
+			}
+			t := app.DiffReview.SelectedTurn()
+			return t != nil && t.Stat != nil && t.Stat.SharedWorktree
+		},
+		Then: func(cx *core.Scope) core.Node {
+			return core.View{
+				TestID: "diff-shared-worktree",
+				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(5, 12), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
+				StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+				},
+				Children: []core.Node{
+					ui.Icon(lucide.Users, 13, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
+					ui.Textf(func() string { return locales.DiffSharedWorktree(cx) }, 12, ui.Regular, colors.Muted),
+				},
+			}
+		},
+	}
+}
+
+// diffEmptyState explains why the pane shows no file: a turn checkpoint the repository no longer holds, no turn to show, only test files changed while they are hidden, or no changes at all.
+func diffEmptyState(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	problem := func() bool {
+		if app.DiffReview.Error.Get() != nil {
+			return true
+		}
+		return app.DiffMode.Get() == protocol.DiffModeTurn && app.DiffReview.SelectedTurn() == nil
+	}
+	return core.View{
+		TestID: "diff-empty",
+		Style:  core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, Padding: core.All(16)},
+		Children: []core.Node{
+			ui.IconOf(func() *core.SVG {
+				if problem() {
+					return lucide.TriangleAlert()
+				}
+				return lucide.CircleCheck()
+			}, 24, func() core.Color {
+				if problem() {
+					return theme.StatusWarning(cx.Dark())
+				}
+				return theme.StatusSuccess(cx.Dark())
+			}),
+			ui.Textf(func() string {
+				switch {
+				case app.DiffReview.Error.Get() != nil:
+					if app.DiffReview.Error.Get().Code == protocol.CheckoutErrCheckpointMissing {
+						return locales.DiffCheckpointMissing(cx)
+					}
+					return app.DiffReview.Error.Get().Message
+				case app.DiffMode.Get() == protocol.DiffModeTurn && app.DiffReview.SelectedTurn() == nil:
+					return locales.DiffNoTurns(cx)
+				case len(app.DiffFiles.Get()) > 0:
+					return locales.DiffOnlyTests(cx)
+				}
+				return locales.DiffNoChanges(cx)
+			}, 14, ui.Medium, colors.Text),
+		},
+	}
+}
+
+// orderDiffFiles lists files in the order the file tree shows them, keeping a path's staged and unstaged entries together.
+func orderDiffFiles(files []protocol.CheckoutDiffFile) []protocol.CheckoutDiffFile {
+	byPath := make(map[string][]protocol.CheckoutDiffFile, len(files))
+	for _, f := range files {
+		p := strings.Trim(f.Path, "/")
+		byPath[p] = append(byPath[p], f)
+	}
+	out := make([]protocol.CheckoutDiffFile, 0, len(files))
+	for _, p := range state.DiffTreeFiles(state.BuildDiffTree(files)) {
+		out = append(out, byPath[p]...)
+	}
+	return out
+}
+
+func diffStatusLetter(status string) string {
+	switch status {
+	case "added":
+		return "A"
+	case "deleted":
+		return "D"
+	case "renamed":
+		return "R"
+	case "untracked":
+		return "U"
+	}
+	return "M"
+}
+
+func diffStatusColor(cx *core.Scope, status string) core.Color {
+	switch status {
+	case "added", "untracked":
+		return theme.StatusSuccess(cx.Dark())
+	case "deleted":
+		return theme.StatusDanger(cx.Dark())
+	}
+	return theme.StatusWarning(cx.Dark())
+}
+
+// diffCounts shows a file's or folder's added and deleted line counts.
+func diffCounts(cx *core.Scope, additions, deletions func() int) core.Node {
+	return core.View{
+		Style: core.Style{Direction: core.Row, Gap: 4, FlexShrink: core.NoShrink},
+		Children: []core.Node{
+			core.Text{ContentFunc: func() string { return "+" + strconv.Itoa(additions()) }, Style: core.Style{FontFamily: ui.Mono, FontSize: 10.5},
+				StyleFunc: func() core.Style { return core.Style{Color: theme.StatusSuccess(cx.Dark())} }},
+			core.Text{ContentFunc: func() string { return "−" + strconv.Itoa(deletions()) }, Style: core.Style{FontFamily: ui.Mono, FontSize: 10.5},
+				StyleFunc: func() core.Style { return core.Style{Color: theme.StatusDanger(cx.Dark())} }},
+		},
+	}
+}
+
+// diffFilesView shows the changed files as a folder tree beside their diffs stacked one under another (t3code DiffFileTree and DiffPanel): choosing a file in the tree scrolls to its diff, and each diff collapses on its own.
+func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.CheckoutDiffFile, runGitOp gitOp, startComment func(path string, line int)) core.Node {
+	colors := ui.ColorsOf(cx)
+	paneWidth := core.NewSignal(cx, core.Points(0))
+	refs := map[string]*core.Ref{}
+
+	nodes := core.NewMemoFunc(cx, func() []*state.DiffTreeNode { return state.BuildDiffTree(files()) }, nil)
+	byKey := core.NewMemoFunc(cx, func() map[string]*state.DiffTreeNode {
+		m := map[string]*state.DiffTreeNode{}
+		var walk func(ns []*state.DiffTreeNode)
+		walk = func(ns []*state.DiffTreeNode) {
+			for _, n := range ns {
+				m[n.Key] = n
+				walk(n.Children)
+			}
+		}
+		walk(nodes.Get())
+		return m
+	}, nil)
+	closedDirs := core.NewSignalFunc(cx, map[string]bool{}, nil)
+	selection := ui.NewSelection(cx, false)
+	cx.Effect(func() {
+		key, _ := selection.Cursor().(string)
+		p, ok := strings.CutPrefix(key, "f:")
+		if !ok {
+			return
+		}
+		cx.Untrack(func() {
+			app.SelectedDiffPath.Set(p)
+			if r := refs[p]; r != nil {
+				r.Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart, Animated: true})
+			}
+		})
+	})
+	keysOf := func(ns []*state.DiffTreeNode) []any {
+		out := make([]any, len(ns))
+		for i, n := range ns {
+			out[i] = n.Key
+		}
+		return out
+	}
+	node := func(key any) *state.DiffTreeNode {
+		k, _ := key.(string)
+		return byKey.Get()[k]
+	}
+
+	tree := ui.Tree{
+		TestID:      "diff-file-tree",
+		Label:       locales.DiffChangedFiles(cx),
+		ToggleLabel: locales.DiffToggleFolder(cx),
+		Selection:   selection,
+		Roots:       func() []any { return keysOf(nodes.Get()) },
+		Children: func(key any) []any {
+			if n := node(key); n != nil {
+				return keysOf(n.Children)
+			}
+			return nil
+		},
+		Expanded: func(key any) bool { k, _ := key.(string); return !closedDirs.Get()[k] },
+		OnExpand: func(key any, expanded bool) {
+			k, _ := key.(string)
+			closedDirs.Update(func(m map[string]bool) map[string]bool {
+				next := make(map[string]bool, len(m)+1)
+				for kk, v := range m {
+					next[kk] = v
+				}
+				if expanded {
+					delete(next, k)
+				} else {
+					next[k] = true
+				}
+				return next
+			})
+		},
+		RowLabel: func(key any) string {
+			if n := node(key); n != nil {
+				return n.Path
+			}
+			return ""
+		},
+		Row: func(cx *core.Scope, item ui.TreeItem) core.Node {
+			cur := func() *state.DiffTreeNode {
+				if n := node(item.Key()); n != nil {
+					return n
+				}
+				return &state.DiffTreeNode{}
+			}
+			return core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, MinWidth: core.Pt(0)},
+				Children: []core.Node{
+					ui.IconOf(func() *core.SVG {
+						if cur().Dir {
+							return lucide.Folder()
+						}
+						return lucide.File()
+					}, 13, colors.Muted),
+					core.Text{ContentFunc: func() string { return cur().Name }, MaxLines: 1,
+						Style:     core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+						StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
+					diffCounts(cx, func() int { return cur().Additions }, func() int { return cur().Deletions }),
+					core.Show{
+						When: func() bool { return !cur().Dir },
+						Then: func(cx *core.Scope) core.Node {
+							return core.Text{ContentFunc: func() string { return diffStatusLetter(cur().Status) },
+								Style:     core.Style{FontFamily: ui.Mono, FontSize: 10.5, FontWeight: core.FontWeightSemibold, Width: core.Pt(10)},
+								StyleFunc: func() core.Style { return core.Style{Color: diffStatusColor(cx, cur().Status)} }}
+						},
+					},
+				},
+			}
+		},
+		Style: core.Style{FlexGrow: 1},
+	}
+
+	stack := core.Scroll{
+		TestID: "diff-file-stack",
+		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		Children: []core.Node{
+			core.View{
+				Children: []core.Node{
+					core.Each(files, func(f protocol.CheckoutDiffFile) string { return fmt.Sprintf("%v:%s", f.Staged, f.Path) },
+						func(cx *core.Scope, item func() protocol.CheckoutDiffFile, _ func() int) core.Node {
+							ref := &core.Ref{}
+							path := item().Path
+							if refs[path] == nil {
+								refs[path] = ref
+							}
+							cx.Cleanup(func() {
+								if refs[path] == ref {
+									delete(refs, path)
+								}
+							})
+							return core.View{Ref: ref, Children: []core.Node{diffFileSection(cx, app, item, runGitOp, startComment)}}
+						}),
+				},
+			},
+		},
+	}
+
+	return core.View{
+		Style:    core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		OnLayout: func(b core.Bounds) { paneWidth.Set(b.Size.Width) },
+		Children: []core.Node{
+			core.Show{
+				When: func() bool { return paneWidth.Get() >= diffTreeMinPaneWidth },
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{Width: core.Pt(236), FlexShrink: core.NoShrink, MinHeight: core.Pt(0), Borders: core.Edges{Right: 1}},
+						StyleFunc: func() core.Style {
+							return core.Style{BorderColors: core.EdgeColors{Right: colors.Line()}}
+						},
+						Children: []core.Node{tree},
+					}
+				},
+			},
+			stack,
+		},
+	}
+}
+
+// diffFileSection is one file of the stacked diffs: a header with its path, counts and actions, and its diff unless collapsed.
+func diffFileSection(cx *core.Scope, app *state.AppState, file func() protocol.CheckoutDiffFile, runGitOp gitOp, startComment func(path string, line int)) core.Node {
+	colors := ui.ColorsOf(cx)
+	wsID := func() string {
+		if ws := app.SelectedWorkspace(); ws != nil {
+			return ws.ID
+		}
+		return ""
+	}
+	collapsed := func() bool { return app.DiffReview.Collapsed(wsID(), file()) }
+	toggle := func() { app.DiffReview.SetCollapsed(wsID(), file().Path, !collapsed()) }
+	// The stack keys sections by path, so a section's test IDs stay put.
+	path := core.Untracked(cx, file).Path
+	id := func(part string) string { return "diff-file-" + part + "-" + path }
+	gitButton := func(part string, icon func() *core.SVG, label func() string, op func(cl *client.Client, ctx context.Context, cwd string, paths []string) error) core.Node {
+		return ui.IconButton{
+			TestID:    id(part),
+			Icon:      icon,
+			Size:      24,
+			LabelFunc: label,
+			OnPress: func() {
+				cl := app.Client()
+				if cl == nil {
+					return
+				}
+				p := file().Path
+				runGitOp(func(ctx context.Context, cwd string) error { return op(cl, ctx, cwd, []string{p}) }, "")
+			},
+		}
+	}
+
+	return core.View{
+		TestID:    "diff-file-" + path,
+		Style:     core.Style{Borders: core.Edges{Bottom: 1}},
+		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(4, 10), MinHeight: core.Pt(34)},
+				StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Inset()}
+				},
+				Children: []core.Node{
+					base.Button{
+						TestID: id("toggle"),
+						LabelFunc: func() string {
+							if collapsed() {
+								return locales.DiffExpandFile(cx)
+							}
+							return locales.DiffCollapseFile(cx)
+						},
+						Expanded: func() bool { return !collapsed() },
+						OnPress:  func(core.PressEvent) { toggle() },
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0),
+							Padding: core.Symmetric(2, 4), CornerRadius: 6},
+						StyleFunc: func() core.Style {
+							return core.Style{Hover: &core.Style{Background: colors.Hover()}}
+						},
+						Children: []core.Node{
+							ui.IconOf(func() *core.SVG {
+								if collapsed() {
+									return lucide.ChevronRight()
+								}
+								return lucide.ChevronDown()
+							}, 14, colors.Muted),
+							core.Text{ContentFunc: func() string { return diffStatusLetter(file().Status) },
+								Style:     core.Style{FontFamily: ui.Mono, FontSize: 11, FontWeight: core.FontWeightSemibold},
+								StyleFunc: func() core.Style { return core.Style{Color: diffStatusColor(cx, file().Status)} }},
+							core.Text{
+								ContentFunc: func() string {
+									f := file()
+									if f.OldPath != "" {
+										return f.OldPath + " → " + f.Path
+									}
+									return f.Path
+								},
+								MaxLines:  1,
+								Style:     core.Style{FontFamily: ui.Mono, FontSize: 12, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+								StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
+							},
+							diffCounts(cx, func() int { return file().Additions }, func() int { return file().Deletions }),
+							core.Show{
+								When: func() bool { return app.DiffReview.ViewedChanged(wsID(), file()) },
+								Then: func(cx *core.Scope) core.Node {
+									return ui.Badge{TextFunc: func() string { return locales.DiffFileChanged(cx) }, Variant: ui.BadgeWarn}
+								},
+							},
+						},
+					},
+					core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink},
+						Children: []core.Node{
+							ui.IconButton{
+								TestID:    id("copy"),
+								Icon:      lucide.Copy,
+								Size:      24,
+								LabelFunc: func() string { return locales.DiffCopyPath(cx) },
+								OnPress:   func() { cx.SetClipboard(file().Path) },
+							},
+							ui.IconButton{
+								TestID:    id("open"),
+								Icon:      lucide.SquarePen,
+								Size:      24,
+								LabelFunc: func() string { return locales.DiffOpenInEditor(cx) },
+								Disabled:  func() bool { return file().Status == "deleted" },
+								OnPress:   func() { app.OpenFile(file().Path) },
+							},
+							core.Show{
+								When: func() bool { return file().Staged },
+								Then: func(cx *core.Scope) core.Node {
+									return gitButton("unstage", lucide.Minus, func() string { return locales.DiffUnstageFile(cx) }, (*client.Client).UnstageFiles)
+								},
+								Else: func(cx *core.Scope) core.Node {
+									return gitButton("stage", lucide.Plus, func() string { return locales.DiffStageFile(cx) }, (*client.Client).StageFiles)
+								},
+							},
+							core.Show{
+								When: func() bool { return app.DiffMode.Get() == protocol.DiffModeWorkingTree && !file().Staged },
+								Then: func(cx *core.Scope) core.Node {
+									return gitButton("discard", lucide.Undo2, func() string { return locales.DiffDiscard(cx) }, (*client.Client).DiscardFiles)
+								},
+							},
+							ui.Checkbox{
+								TestID:   id("viewed"),
+								Checked:  func() bool { return app.DiffReview.Viewed(wsID(), file()) },
+								OnChange: func(v bool) { app.DiffReview.SetViewed(wsID(), file(), v) },
+								TextFunc: func() string { return locales.DiffViewed(cx) },
+							},
+						},
+					},
+				},
+			},
+			core.Show{
+				When: func() bool { return !collapsed() },
+				Then: func(cx *core.Scope) core.Node { return diffFileBody(cx, app, file, startComment) },
+			},
+		},
+	}
+}
+
+// diffFileBody is one stacked file's diff, with its inline review annotations. A uidiff.View has no height of its own: its rows scroll in an absolutely positioned core.Scroll (nsgo base/diff/view.go:453-455), so the body takes the content height the view reports through OnScroll, and the pane's scroll view scrolls the whole stack.
+func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.CheckoutDiffFile, startComment func(path string, line int)) core.Node {
+	colors := ui.ColorsOf(cx)
+	height := core.NewSignal(cx, core.Points(160))
+	sized := core.Style{Width: core.Pct(100)}
+	styleFunc := func() core.Style { return core.Style{Height: core.Pt(height.Get())} }
+	onScroll := func(e core.ScrollEvent) {
+		if h := e.ContentSize.Height; h > 0 {
+			height.Set(h)
+		}
+	}
+	fileFn := func() *protocol.CheckoutDiffFile { f := file(); return &f }
+	annotations := func() []basediff.Annotation {
+		path := file().Path
+		var out []basediff.Annotation
+		for _, c := range app.ReviewComments.Get() {
+			if c.File == path {
+				out = append(out, basediff.Annotation{ID: c.ID, Side: basediff.New, Line: c.Line})
+			}
+		}
+		return out
+	}
+	renderAnnotation := func(cx *core.Scope, a basediff.Annotation) core.Node {
+		var text string
+		for _, c := range app.ReviewComments.Get() {
+			if c.ID == a.ID {
+				text = c.Body
+				break
+			}
+		}
+		return core.View{
+			Style: core.Style{
+				Direction:      core.Row,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifySpaceBetween,
+				Gap:            8,
+				Padding:        core.Symmetric(6, 10),
+				CornerRadius:   6,
+				BorderWidth:    1,
+			},
+			StyleFunc: func() core.Style {
+				return core.Style{Background: colors.Raised(), BorderColor: colors.Border()}
+			},
+			Children: []core.Node{
+				ui.Text(text, 12.5, ui.Regular, colors.Text),
+				ui.IconButton{
+					Icon:  lucide.Trash,
+					Size:  18,
+					Label: locales.ActionDelete(cx),
+					OnPress: func() {
+						cur := app.ReviewComments.GetUntracked()
+						next := make([]state.ReviewDraftComment, 0, len(cur))
+						for _, c := range cur {
+							if c.ID != a.ID {
+								next = append(next, c)
+							}
+						}
+						app.ReviewComments.Set(next)
+					},
+				},
+			},
+		}
+	}
+	renderAdd := func(cx *core.Scope, lines basediff.LineRange) core.Node {
+		return ui.IconButton{
+			Icon:    lucide.MessageSquarePlus,
+			Size:    20,
+			Label:   locales.DiffReviewComment(cx),
+			OnPress: func() { startComment(file().Path, lines.End) },
+		}
+	}
+	return core.View{
+		Children: []core.Node{
+			diffFileNotice(cx, fileFn),
+			core.Show{
+				When: func() bool { f := file(); return !f.Binary && !f.TooLarge },
+				Then: func(cx *core.Scope) core.Node {
+					return core.Show{
+						When: func() bool { return app.DiffIgnoreWhitespace.Get() && file().Patch != "" },
+						Then: func(cx *core.Scope) core.Node {
+							return uidiff.View{
+								TestID:      "diff-viewer-ignore-whitespace",
+								Patch:       func() string { return file().Patch },
+								UnifiedFunc: app.DiffUnified.Get,
+								Selectable:  true,
+								FontSize:    core.Points(app.CodeSize.Get()),
+								OnScroll:    onScroll,
+								Style:       sized,
+								StyleFunc:   styleFunc,
+							}
+						},
+						Else: func(cx *core.Scope) core.Node {
+							return uidiff.View{
+								TestID:              "diff-viewer",
+								OldValue:            func() string { return file().OldContent },
+								NewValue:            func() string { return file().NewContent },
+								LanguageFunc:        func() string { return file().Path },
+								UnifiedFunc:         app.DiffUnified.Get,
+								Selectable:          true,
+								FontSize:            core.Points(app.CodeSize.Get()),
+								Annotations:         annotations,
+								RenderAnnotation:    renderAnnotation,
+								RenderAddAnnotation: renderAdd,
+								OnScroll:            onScroll,
+								Style:               sized,
+								StyleFunc:           styleFunc,
+							}
+						},
+					}
+				},
+			},
+		},
+	}
+}
+
+// turnDiffChip is the compact "+N −M · K files" summary under a finished turn's reply; pressing it opens the diff pane scoped to that turn (t3code DiffStatLabel in the chat timeline).
+func turnDiffChip(cx *core.Scope, app *state.AppState, turnID func() string) core.Node {
+	colors := ui.ColorsOf(cx)
+	turn := func() *state.TurnDiff {
+		id := turnID()
+		if id == "" {
+			return nil
+		}
+		return app.DiffReview.TurnByID(id)
+	}
+	return core.Show{
+		When: func() bool { t := turn(); return t != nil && !t.Running() && t.Stat != nil && t.Stat.Files > 0 },
+		Then: func(cx *core.Scope) core.Node {
+			return base.Button{
+				TestID:    "turn-diff-chip-" + core.Untracked(cx, turnID),
+				LabelFunc: func() string { return locales.DiffViewTurnChanges(cx) },
+				OnPress:   func(core.PressEvent) { app.DiffReview.OpenTurn(turnID()) },
+				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(2, 8), CornerRadius: 999, BorderWidth: 1},
+				StyleFunc: func() core.Style {
+					return core.Style{BorderColor: colors.Line(), Hover: &core.Style{Background: colors.Hover()}}
+				},
+				Children: []core.Node{
+					ui.Icon(lucide.FileDiff, 12, colors.Muted),
+					ui.Textf(func() string {
+						if t := turn(); t != nil {
+							return turnStatLabel(cx, *t)
+						}
+						return ""
+					}, 11, ui.Regular, colors.Muted),
+					core.Show{
+						When: func() bool { t := turn(); return t != nil && t.Stat != nil && t.Stat.SharedWorktree },
+						Then: func(cx *core.Scope) core.Node {
+							return ui.Icon(lucide.Users, 12, func() core.Color { return theme.StatusWarning(cx.Dark()) })
+						},
+					},
+				},
+			}
+		},
+	}
+}

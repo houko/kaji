@@ -1209,6 +1209,8 @@ diffCollapseFile:
   message: Collapse file
 diffExpandFile:
   message: Expand file
+diffToggleFolder:
+  message: Expand or collapse folder
 diffViewTurnChanges:
   message: View this turn's changes
 gitPRActivity:
