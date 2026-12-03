@@ -268,6 +268,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 				Then: func(cx *core.Scope) core.Node { return selectionBar(cx, app, order.Get) },
 			},
 
+			hostPressureNotice(cx, app),
+
 			// Bottom navigation items
 			core.View{
 				Style: core.Style{

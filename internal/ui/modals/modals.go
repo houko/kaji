@@ -30,6 +30,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		pairDeviceDialog(cx, r.App),
 		mcpClientDialog(cx, r.App),
 		archiveConfirmDialog(cx, r.App),
+		resourceEndDialog(cx, r.App),
 		chatSearchDialog(cx, r.App),
 		contentSearchDialog(cx, r.App),
 		labelManagerDialog(cx, r.App),

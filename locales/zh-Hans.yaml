@@ -62,6 +62,22 @@ hostPair:
   message: 配对设备
 hostRemove:
   message: 移除主机
+machineLoad:
+  message: "负载 {value}"
+machineCPU:
+  message: "CPU {value}"
+machineMemory:
+  message: "可用 {available} / {total}"
+machineDisk:
+  message: "磁盘剩余 {free}"
+machineOnBattery:
+  message: "使用电池"
+machineIdle:
+  message: "空闲 {duration}"
+machineAgentsRunning:
+  message: "{count} 个智能体运行中"
+machineNeedsUpdate:
+  message: "需要更新"
 hostRestartDaemon:
   message: 重启守护进程
 hostStopDaemon:
@@ -456,6 +472,54 @@ usageRecordedSpend:
   message: 已记录费用
 usageNoSources:
   message: 尚未启用用量源，请在“插件”中开启用量源插件。
+usageTabQuotas:
+  message: "配额"
+usageTabResources:
+  message: "资源"
+resourcesEmpty:
+  message: "没有正在运行的智能体、终端或脚本。"
+resourcesSortMemory:
+  message: "内存"
+resourcesSortCPU:
+  message: "CPU"
+resourcesSortName:
+  message: "名称"
+resourcesOther:
+  message: "其他"
+resourcesKindAgent:
+  message: "智能体"
+resourcesKindTerminal:
+  message: "终端"
+resourcesKindScript:
+  message: "脚本"
+resourcesProcesses:
+  message: "{count} 个进程"
+resourcesEnd:
+  message: "结束"
+resourcesEndTitle:
+  message: "结束 {name}？"
+resourcesEndAgent:
+  message: "停止该智能体当前的回合及其启动的所有进程。对话会保留。"
+resourcesEndTerminal:
+  message: "关闭该终端及其中运行的所有进程。"
+resourcesEndScript:
+  message: "停止该脚本及其进程组。"
+pressureMemoryTitle:
+  message: "内存不足，智能体变慢"
+pressureDiskTitle:
+  message: "磁盘空间即将耗尽"
+pressureCPUTitle:
+  message: "机器负载过高"
+pressureStop:
+  message: "停止"
+pressureHide:
+  message: "隐藏"
+pressureHideUntilClear:
+  message: "直到恢复"
+pressureHideHour:
+  message: "1 小时"
+pressureHideTomorrow:
+  message: "直到明天"
 workflowsTitle:
   message: 工作流工作室
 workflowsSubtitle:
@@ -1746,6 +1810,10 @@ daemonKeepRunning:
   message: "退出后保持运行"
 daemonKeepRunningDetail:
   message: "关闭 Kaji 后智能体继续工作"
+settingsHostPressure:
+  message: "资源警告"
+settingsHostPressureDetail:
+  message: "内存、磁盘或 CPU 不足时在侧边栏提醒。"
 daemonManageBuiltIn:
   message: "管理内置守护进程"
 daemonManageBuiltInDetail:

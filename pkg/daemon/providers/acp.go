@@ -175,6 +175,8 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, err
 	}
+	trackHarness(cmd, req.AgentID)
+	defer untrackHarness(cmd)
 
 	var (
 		writeMu   sync.Mutex
@@ -748,6 +750,8 @@ func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, args,
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, err
 	}
+	trackHarness(cmd, req.AgentID)
+	defer untrackHarness(cmd)
 
 	var result TurnResult
 	scanner := bufio.NewScanner(stdout)

@@ -49,6 +49,8 @@ type sshProxy interface {
 type backgroundHost struct {
 	host   HostEntry
 	cancel context.CancelFunc
+	// cli is the live session while connected; hostExtState.mu guards it.
+	cli *client.Client
 }
 
 // hostExtState holds connection resources that live outside the active-host client: SSH proxies and background sessions of the other saved hosts.
@@ -179,6 +181,7 @@ func (s *AppState) afterHostConnected(cl *client.Client) {
 		s.Shell.refreshChangeRequestWatches(ctx)
 	}()
 	s.Scope.Post(s.SyncBackgroundHosts)
+	s.Resources.loadPressure(cl)
 }
 
 // handleHostExtEvent receives push events without a dedicated client handler.
@@ -207,6 +210,11 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		var watches []protocol.ChangeRequestWatch
 		if json.Unmarshal(sm.Data, &watches) == nil {
 			s.Scope.Post(func() { s.Shell.ChangeRequestWatches.Set(watches) })
+		}
+	case protocol.MsgHostPressureEvent:
+		var ev protocol.HostPressureEvent
+		if json.Unmarshal(sm.Data, &ev) == nil {
+			s.Scope.Post(func() { s.Resources.applyPressureEvent(ev) })
 		}
 	}
 }
@@ -307,10 +315,12 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry) {
 			if lerr == nil {
 				attempt = 0
 				s.Scope.Post(func() { s.setHostWorkspaces(host.ID, host, list) })
+				s.setBackgroundClient(host.ID, cl, true)
 				select {
 				case <-ctx.Done():
 				case <-disconnected:
 				}
+				s.setBackgroundClient(host.ID, cl, false)
 			}
 			_ = cl.Close()
 		}
@@ -327,6 +337,20 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry) {
 		case <-time.After(delay):
 		}
 	}
+}
+
+// setBackgroundClient records the live session of a background host, or forgets it once it drops; a replaced host entry keeps its own session.
+func (s *AppState) setBackgroundClient(hostID string, cl *client.Client, live bool) {
+	s.hostExt.mu.Lock()
+	if b := s.hostExt.bg[hostID]; b != nil {
+		switch {
+		case live:
+			b.cli = cl
+		case b.cli == cl:
+			b.cli = nil
+		}
+	}
+	s.hostExt.mu.Unlock()
 }
 
 func sortHostWorkspaces(list []HostWorkspace) {

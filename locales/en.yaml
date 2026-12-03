@@ -64,6 +64,22 @@ hostPair:
   message: Pair device
 hostRemove:
   message: Remove host
+machineLoad:
+  message: "Load {value}"
+machineCPU:
+  message: "CPU {value}"
+machineMemory:
+  message: "{available} of {total} free"
+machineDisk:
+  message: "{free} disk free"
+machineOnBattery:
+  message: "On battery"
+machineIdle:
+  message: "Idle {duration}"
+machineAgentsRunning:
+  message: "{count, plural, one {# agent running} other {# agents running}}"
+machineNeedsUpdate:
+  message: "Needs update"
 hostRestartDaemon:
   message: Restart daemon
 hostStopDaemon:
@@ -460,6 +476,54 @@ usageRecordedSpend:
   message: Recorded Spend
 usageNoSources:
   message: No usage sources enabled. Enable usage plugins in Plugins.
+usageTabQuotas:
+  message: "Quotas"
+usageTabResources:
+  message: "Resources"
+resourcesEmpty:
+  message: "No agents, terminals or scripts are running."
+resourcesSortMemory:
+  message: "Memory"
+resourcesSortCPU:
+  message: "CPU"
+resourcesSortName:
+  message: "Name"
+resourcesOther:
+  message: "Other"
+resourcesKindAgent:
+  message: "Agent"
+resourcesKindTerminal:
+  message: "Terminal"
+resourcesKindScript:
+  message: "Script"
+resourcesProcesses:
+  message: "{count, plural, one {# process} other {# processes}}"
+resourcesEnd:
+  message: "End"
+resourcesEndTitle:
+  message: "End {name}?"
+resourcesEndAgent:
+  message: "Stops the agent's running turn and every process it started. The conversation stays."
+resourcesEndTerminal:
+  message: "Closes the terminal and every process running in it."
+resourcesEndScript:
+  message: "Stops the script and its process group."
+pressureMemoryTitle:
+  message: "Memory is slowing agents down"
+pressureDiskTitle:
+  message: "Almost out of disk space"
+pressureCPUTitle:
+  message: "Machine overloaded"
+pressureStop:
+  message: "Stop"
+pressureHide:
+  message: "Hide"
+pressureHideUntilClear:
+  message: "Until it clears"
+pressureHideHour:
+  message: "For 1 hour"
+pressureHideTomorrow:
+  message: "Until tomorrow"
 workflowsTitle:
   message: Workflows Studio
 workflowsSubtitle:
@@ -1761,6 +1825,10 @@ daemonKeepRunning:
   message: "Keep running after quit"
 daemonKeepRunningDetail:
   message: "Agents keep working when Kaji is closed"
+settingsHostPressure:
+  message: "Resource warnings"
+settingsHostPressureDetail:
+  message: "Warn in the sidebar when memory, disk or CPU runs short."
 daemonManageBuiltIn:
   message: "Manage built-in daemon"
 daemonManageBuiltInDetail:

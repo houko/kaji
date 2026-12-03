@@ -13,9 +13,16 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// UsageScreen displays multi-provider quota utilization windows, token totals, and USD spend.
+// UsageScreen displays multi-provider quota utilization windows, token totals, and USD spend, and on its Resources tab the memory and CPU of every agent, terminal and script.
 func UsageScreen(cx *core.Scope, app *state.AppState) core.Node {
-	colors := ui.ColorsOf(cx)
+	tab := app.Resources.UsageTab
+	refresh := func() {
+		if tab.GetUntracked() == state.UsageTabResources {
+			app.Resources.RefreshSnapshot()
+			return
+		}
+		app.RefreshUsage(true)
+	}
 
 	return core.View{
 		TestID: "screen-usage",
@@ -28,7 +35,7 @@ func UsageScreen(cx *core.Scope, app *state.AppState) core.Node {
 					Icon:     lucide.RefreshCw,
 					Variant:  ui.ButtonOutline,
 					Size:     ui.SizeSmall,
-					OnPress:  func() { app.RefreshUsage(true) },
+					OnPress:  refresh,
 				}),
 			core.Scroll{
 				Style: core.Style{FlexGrow: 1},
@@ -39,61 +46,87 @@ func UsageScreen(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(780), Gap: 16},
 								Children: []core.Node{
-									ui.Textf(func() string { return locales.UsageSubtitle(cx) }, 12.5, ui.Regular, colors.Muted),
-									// Summary strip
-									core.View{
-										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 12},
-										Children: []core.Node{
-											usageStatCard(cx, colors, func() string { return locales.UsageTotalSessions(cx) }, func() string {
-												tot := 0
-												for _, s := range app.UsageSnapshots.Get() {
-													tot += s.Sessions
-												}
-												return fmt.Sprintf("%d", tot)
-											}),
-											usageStatCard(cx, colors, func() string { return locales.UsageTotalTokens(cx) }, func() string {
-												var tot int64
-												for _, s := range app.UsageSnapshots.Get() {
-													tot += s.InputTokens + s.OutputToken
-												}
-												return fmt.Sprintf("%d", tot)
-											}),
-											usageStatCard(cx, colors, func() string { return locales.UsageRecordedSpend(cx) }, func() string {
-												var tot float64
-												for _, s := range app.UsageSnapshots.Get() {
-													tot += s.CostUSD
-												}
-												return fmt.Sprintf("$%.4f", tot)
-											}),
-										},
-									},
-									core.Show{
-										When: func() bool { return len(app.UsageSnapshots.Get()) == 0 },
-										Then: func(cx *core.Scope) core.Node {
-											return centeredEmpty(cx, lucide.Gauge, func() string { return locales.UsageNoSources(cx) },
-												ui.Button{
-													TextFunc: func() string { return locales.UsageRefresh(cx) },
-													Variant:  ui.ButtonPrimary,
-													Size:     ui.SizeSmall,
-													OnPress:  func() { app.RefreshUsage(true) },
-												})
-										},
-										Else: func(cx *core.Scope) core.Node {
-											return core.View{
-												Style: core.Style{Gap: 12},
-												Children: []core.Node{
-													core.Each(app.UsageSnapshots.Get, func(u protocol.UsageSnapshot) string { return u.Provider },
-														func(cx *core.Scope, item func() protocol.UsageSnapshot, _ func() int) core.Node {
-															return usageCard(cx, app, colors, item)
-														}),
-												},
+									ui.Tabs[string]{
+										TestID: "usage-tabs",
+										OptionsFunc: func() []ui.Option[string] {
+											return []ui.Option[string]{
+												{Value: state.UsageTabQuotas, Label: locales.UsageTabQuotas(cx), TestID: "usage-tab-quotas"},
+												{Value: state.UsageTabResources, Label: locales.UsageTabResources(cx), TestID: "usage-tab-resources"},
 											}
 										},
+										Value:    tab.Get,
+										OnChange: tab.Set,
+									},
+									core.Show{
+										When: func() bool { return tab.Get() == state.UsageTabResources },
+										Then: func(cx *core.Scope) core.Node { return usageview.Resources(cx, app) },
+										Else: func(cx *core.Scope) core.Node { return usageQuotas(cx, app) },
 									},
 								},
 							},
 						},
 					},
+				},
+			},
+		},
+	}
+}
+
+// usageQuotas is the Quotas tab: provider quota windows, token totals and recorded spend.
+func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{
+		Style: core.Style{Gap: 16},
+		Children: []core.Node{
+			ui.Textf(func() string { return locales.UsageSubtitle(cx) }, 12.5, ui.Regular, colors.Muted),
+			// Summary strip
+			core.View{
+				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 12},
+				Children: []core.Node{
+					usageStatCard(cx, colors, func() string { return locales.UsageTotalSessions(cx) }, func() string {
+						tot := 0
+						for _, s := range app.UsageSnapshots.Get() {
+							tot += s.Sessions
+						}
+						return fmt.Sprintf("%d", tot)
+					}),
+					usageStatCard(cx, colors, func() string { return locales.UsageTotalTokens(cx) }, func() string {
+						var tot int64
+						for _, s := range app.UsageSnapshots.Get() {
+							tot += s.InputTokens + s.OutputToken
+						}
+						return fmt.Sprintf("%d", tot)
+					}),
+					usageStatCard(cx, colors, func() string { return locales.UsageRecordedSpend(cx) }, func() string {
+						var tot float64
+						for _, s := range app.UsageSnapshots.Get() {
+							tot += s.CostUSD
+						}
+						return fmt.Sprintf("$%.4f", tot)
+					}),
+				},
+			},
+			core.Show{
+				When: func() bool { return len(app.UsageSnapshots.Get()) == 0 },
+				Then: func(cx *core.Scope) core.Node {
+					return centeredEmpty(cx, lucide.Gauge, func() string { return locales.UsageNoSources(cx) },
+						ui.Button{
+							TextFunc: func() string { return locales.UsageRefresh(cx) },
+							Variant:  ui.ButtonPrimary,
+							Size:     ui.SizeSmall,
+							OnPress:  func() { app.RefreshUsage(true) },
+						})
+				},
+				Else: func(cx *core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{Gap: 12},
+						Children: []core.Node{
+							core.Each(app.UsageSnapshots.Get, func(u protocol.UsageSnapshot) string { return u.Provider },
+								func(cx *core.Scope, item func() protocol.UsageSnapshot, _ func() int) core.Node {
+									return usageCard(cx, app, colors, item)
+								}),
+						},
+					}
 				},
 			},
 		},

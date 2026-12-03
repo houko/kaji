@@ -324,6 +324,9 @@ type AppState struct {
 	// Search in files across the selected workspace's checkout.
 	ContentSearch *ContentSearchState
 
+	// Host status and resource pressure (sidebar notice, Usage > Resources, hosts' machine status)
+	Resources *ResourcesState
+
 	// Per-agent timelines & live PTY sessions
 	mu             sync.Mutex
 	timelines      map[string]*core.Signal[[]protocol.TimelineRow]
@@ -526,6 +529,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 
 	s.Shell = newShellUIState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)
+	s.Resources = newResourcesState(cx, s)
 
 	cx.Cleanup(func() {
 		s.shutdown()

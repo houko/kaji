@@ -265,6 +265,7 @@ func (c *ClaudeProvider) startSession(bin string, prefix []string, key string, r
 		}
 		return nil, fmt.Errorf("start claude interactive: %w", err)
 	}
+	trackHarness(cmd, req.AgentID)
 	s := &claudeSession{
 		provider:       c,
 		agentID:        req.AgentID,
@@ -490,6 +491,7 @@ func (s *claudeSession) readLoop(stdout io.Reader) {
 		s.handle(ev)
 	}
 	waitErr := s.cmd.Wait()
+	untrackHarness(s.cmd)
 	s.terminate(waitErr)
 }
 

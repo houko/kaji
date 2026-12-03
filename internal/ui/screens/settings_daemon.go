@@ -173,6 +173,16 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	rows = append(rows,
 		ui.FormRow{
+			TitleFunc:  func() string { return locales.SettingsHostPressure(cx) },
+			DetailFunc: func() string { return locales.SettingsHostPressureDetail(cx) },
+			Control: ui.Switch{
+				TestID:   "settings-host-pressure",
+				Checked:  func() bool { return app.DaemonConfig.Get().HostPressureWarnings },
+				OnChange: app.SetHostPressureWarnings,
+				Disabled: func() bool { return app.ConnStatus.Get() != "connected" },
+			},
+		},
+		ui.FormRow{
 			TitleFunc: func() string { return locales.DaemonLogs(cx) },
 			Control: ui.Button{
 				TestID:   "settings-daemon-logs",

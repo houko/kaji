@@ -612,6 +612,8 @@ func (o *OpenCodeProvider) runCLITurn(ctx context.Context, bin string, prefix []
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, fmt.Errorf("start opencode: %w", err)
 	}
+	trackHarness(cmd, req.AgentID)
+	defer untrackHarness(cmd)
 
 	var result TurnResult
 	seenTools := make(map[string]bool)

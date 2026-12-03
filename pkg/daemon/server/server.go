@@ -31,6 +31,7 @@ import (
 	"github.com/yldm/kaji/pkg/daemon/power"
 	"github.com/yldm/kaji/pkg/daemon/profiles"
 	"github.com/yldm/kaji/pkg/daemon/providers"
+	"github.com/yldm/kaji/pkg/daemon/resources"
 	"github.com/yldm/kaji/pkg/daemon/schedule"
 	"github.com/yldm/kaji/pkg/daemon/scripts"
 	"github.com/yldm/kaji/pkg/daemon/skills"
@@ -56,6 +57,9 @@ type Options struct {
 	WebUIHandler   http.Handler // optional embedded web client handler
 	// ChangeRequestPollInterval overrides the 20s PR polling interval (tests).
 	ChangeRequestPollInterval time.Duration
+	// ResourceSampleInterval and ResourceThresholds override the host pressure sampler's 15s interval and default thresholds (tests).
+	ResourceSampleInterval time.Duration
+	ResourceThresholds     *resources.Thresholds
 	// OnLifecycle receives restart/shutdown requests after the daemon has closed itself; nil means restart RPCs are refused and shutdown only closes the daemon.
 	OnLifecycle func(LifecycleIntent)
 	// Embedded marks a daemon hosted inside another process (the desktop app) rather than its own `kaji daemon run` process.
@@ -85,6 +89,7 @@ type Daemon struct {
 	speech    *speech.Service
 	mcp       *mcp.Server
 	watcher   *workspaceWatcher
+	resources *resources.Monitor
 	conn      *connectedHostsState // connected clients, relay connector, host links/routes, network tunnel
 
 	// awake holds the host sleep assertion per DaemonConfig.KeepAwake.
@@ -319,6 +324,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.cr.start()
 	d.scheduleSnoozeWake()
 	d.wireWorkflowHooks()
+	d.startResources()
 	// Resume any agents that were active before a graceful restart.
 	go d.agents.ResumeRecoveredAgents("")
 
@@ -434,6 +440,9 @@ func (d *Daemon) Close() {
 	}
 	if d.cr != nil {
 		d.cr.close()
+	}
+	if d.resources != nil {
+		d.resources.Close()
 	}
 	if d.unsubAg != nil {
 		d.unsubAg()
@@ -1749,6 +1758,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.restartRelayConnector()
 			d.plugins.SetGlobalEnabled(saved.PluginsEnabled)
 			d.awake.SetMode(saved.KeepAwakeMode())
+			d.resources.SetEnabled(saved.HostPressureWarnings)
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, saved, err)
 
@@ -1763,6 +1773,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.restartRelayConnector()
 			d.plugins.SetGlobalEnabled(cfg.PluginsEnabled)
 			d.awake.SetMode(cfg.KeepAwakeMode())
+			d.resources.SetEnabled(cfg.HostPressureWarnings)
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, cfg, err)
 
@@ -1776,7 +1787,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.handleLifecycleSessionRPC(ctx, client, sm) {
 			return
 		}
-		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}
