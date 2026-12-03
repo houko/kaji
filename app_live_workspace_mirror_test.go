@@ -159,11 +159,13 @@ func TestKajiLiveWorkspaceMirrorVisualAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.WaitFor("text:Mirror paused · Local changes detected", 30*time.Second)
+	app.Settle()
+	app.Screenshot("live-workspace-mirror/chip-paused")
 	app.Press("id:workspace-mirror-chip")
 	app.WaitFor("id:workspace-mirror-resume", 3*time.Second)
 	app.WaitFor("text:Stop and switch back to main", 3*time.Second)
 	app.Settle()
-	app.Screenshot("live-workspace-mirror/chip-paused")
+	app.Screenshot("live-workspace-mirror/chip-menu")
 
 	// Stopping leaves the checkout where it is and removes the chip.
 	app.Press("id:workspace-mirror-stop")
