@@ -894,6 +894,8 @@ workspaceMarkRead:
   message: 既読にする
 workspaceMarkUnread:
   message: 未読にする
+sidebarInbox:
+  message: "受信トレイ"
 sidebarModeInbox:
   message: "受信トレイに切り替え"
 sidebarModeList:
@@ -936,8 +938,6 @@ inboxWakeDate:
   message: "{month}月{day}日 {time}"
 inboxSnoozeCustomTitle:
   message: "スヌーズの終了時刻"
-inboxSnoozeDate:
-  message: "日付"
 inboxSnoozeTime:
   message: "時刻"
 inboxSnoozeInvalid:

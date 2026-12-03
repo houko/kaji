@@ -894,6 +894,8 @@ workspaceMarkRead:
   message: 标记为已读
 workspaceMarkUnread:
   message: 标记为未读
+sidebarInbox:
+  message: "收件箱"
 sidebarModeInbox:
   message: "切换到收件箱"
 sidebarModeList:
@@ -936,8 +938,6 @@ inboxWakeDate:
   message: "{month}月{day}日 {time}"
 inboxSnoozeCustomTitle:
   message: "稍后处理至"
-inboxSnoozeDate:
-  message: "日期"
 inboxSnoozeTime:
   message: "时间"
 inboxSnoozeInvalid:

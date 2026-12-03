@@ -104,7 +104,11 @@ func (v View) Render(cx *core.Scope) core.Node {
 								LabelFunc: func() string { return locales.CommandCenter(cx) },
 								OnPress:   func() { app.CommandOpen.Set(true) },
 							},
-							groupMenu(cx, app, groupMenuOpen),
+							modeToggle(cx, app),
+							core.Show{
+								When: func() bool { return !inboxMode(app) },
+								Then: func(cx *core.Scope) core.Node { return groupMenu(cx, app, groupMenuOpen) },
+							},
 							ui.IconButton{
 								TestID:    "btn-sidebar-arena",
 								Icon:      lucide.GitFork,
@@ -134,13 +138,19 @@ func (v View) Render(cx *core.Scope) core.Node {
 						LabelFunc:       func() string { return locales.SidebarFilterPlaceholder(cx) },
 						Style:           core.Style{FlexGrow: 1, Height: core.Pt(30)},
 					},
-					ui.IconButton{
-						TestID:    "btn-sidebar-active-first",
-						Icon:      lucide.Zap,
-						Size:      28,
-						Selected:  app.SidebarActiveFirst.Get,
-						LabelFunc: func() string { return locales.SidebarActiveFirst(cx) },
-						OnPress:   func() { app.SidebarActiveFirst.Update(func(v bool) bool { return !v }) },
+					// The inbox orders rows by whose move it is and lists archived workspaces under Done, so it has no use for this toggle or the archived one.
+					core.Show{
+						When: func() bool { return !inboxMode(app) },
+						Then: func(cx *core.Scope) core.Node {
+							return ui.IconButton{
+								TestID:    "btn-sidebar-active-first",
+								Icon:      lucide.Zap,
+								Size:      28,
+								Selected:  app.SidebarActiveFirst.Get,
+								LabelFunc: func() string { return locales.SidebarActiveFirst(cx) },
+								OnPress:   func() { app.SidebarActiveFirst.Update(func(v bool) bool { return !v }) },
+							}
+						},
 					},
 					ui.IconButton{
 						TestID:    "btn-manage-labels",
@@ -149,13 +159,18 @@ func (v View) Render(cx *core.Scope) core.Node {
 						LabelFunc: func() string { return locales.LabelsTitle(cx) },
 						OnPress:   func() { app.LabelManagerOpen.Set(true) },
 					},
-					ui.IconButton{
-						TestID:    "btn-toggle-archived",
-						Icon:      lucide.Archive,
-						Size:      28,
-						Selected:  app.ShowArchived.Get,
-						LabelFunc: func() string { return locales.SidebarArchived(cx) },
-						OnPress:   func() { app.ShowArchived.Update(func(v bool) bool { return !v }) },
+					core.Show{
+						When: func() bool { return !inboxMode(app) },
+						Then: func(cx *core.Scope) core.Node {
+							return ui.IconButton{
+								TestID:    "btn-toggle-archived",
+								Icon:      lucide.Archive,
+								Size:      28,
+								Selected:  app.ShowArchived.Get,
+								LabelFunc: func() string { return locales.SidebarArchived(cx) },
+								OnPress:   func() { app.ShowArchived.Update(func(v bool) bool { return !v }) },
+							}
+						},
 					},
 				},
 			},
@@ -313,7 +328,8 @@ func labelChip(cx *core.Scope, app *state.AppState, id, label, colorName string)
 	}
 }
 
-func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, order func() []string, onDismiss func()) core.Node {
+// workspaceRow renders one workspace. inboxSection is the row's inbox section in inbox mode, nil in the workspace list.
+func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, order func() []string, onDismiss func(), inboxSection func() string) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	isSelected := func() bool {
@@ -323,6 +339,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 
 	// Status dot from the workspace's most urgent agent state: an unread finish shows green until read, a read workspace fades.
 	bucket := func() string { return app.WorkspaceStateBucket(item().ID) }
+	preview := func() string { return state.WorkspacePreview(app.Agents.Get(), item().ID) }
 	dotColor := func() core.Color {
 		return theme.StateBucketDot(bucket(), cx.Dark(), colors.Faint())
 	}
@@ -409,6 +426,24 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)},
 						Children: []core.Node{
+							core.Show{
+								When: func() bool { return inboxSection != nil && inboxSection() == state.InboxSnoozed },
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 3, FlexShrink: core.NoShrink},
+										Children: []core.Node{
+											ui.Icon(lucide.AlarmClock, 11, colors.Faint),
+											core.Text{
+												TestID:      "ws-wake-label-" + item().ID,
+												ContentFunc: func() string { return snoozedLabel(cx, item()) },
+												MaxLines:    1,
+												Style:       core.Style{FontSize: 11},
+												StyleFunc:   ui.Colored(colors.Muted),
+											},
+										},
+									}
+								},
+							},
 							core.Text{
 								ContentFunc: func() string {
 									w := item()
@@ -458,6 +493,18 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 							},
 						},
 					},
+					core.Show{
+						When: func() bool { return inboxSection != nil && preview() != "" },
+						Then: func(cx *core.Scope) core.Node {
+							return core.Text{
+								TestID:      "ws-preview-" + item().ID,
+								ContentFunc: preview,
+								MaxLines:    2,
+								Style:       core.Style{FontSize: 11.5, Margin: core.Edges{Top: 1}},
+								StyleFunc:   ui.Colored(colors.Faint),
+							}
+						},
+					},
 				},
 			},
 			// Status dot
@@ -475,8 +522,12 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		},
 	}
 
+	var trigger core.Node = row
+	if inboxSection != nil {
+		trigger = inboxRow(cx, app, item, inboxSection, row, isSelected)
+	}
 	return ui.ContextMenu{
-		Trigger: row,
+		Trigger: trigger,
 		Children: []core.Node{
 			core.Show{
 				When: func() bool {
@@ -523,6 +574,10 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 						_, _ = cl.PinWorkspace(ctx, w.ID, !w.Pinned)
 					}()
 				},
+			},
+			core.Show{
+				When: func() bool { return !item().Archived },
+				Then: func(cx *core.Scope) core.Node { return snoozeSubmenu(cx, app, item) },
 			},
 			ui.MenuItem{
 				TestID:   "ws-menu-rename-" + item().ID,
@@ -785,6 +840,8 @@ func sectionTitle(cx *core.Scope, sec state.SidebarSection) string {
 			return locales.ShellStatusIdle(cx)
 		}
 		return locales.ShellStatusInactive(cx)
+	case "inbox":
+		return inboxSectionTitle(cx, sec.Name)
 	}
 	return ""
 }
@@ -794,12 +851,26 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	rows := func() []protocol.Workspace { return item().Workspaces }
-	list := core.Each(rows, func(w protocol.Workspace) string { return w.ID },
+	var inboxSection func() string
+	if item().Kind == "inbox" {
+		inboxSection = func() string { return item().Name }
+	}
+	var list core.Node = core.Each(rows, func(w protocol.Workspace) string { return w.ID },
 		func(cx *core.Scope, w func() protocol.Workspace, _ func() int) core.Node {
-			return workspaceRow(cx, app, w, order, onDismiss)
+			return workspaceRow(cx, app, w, order, onDismiss, inboxSection)
 		})
 	if item().Kind == "all" {
 		return list
+	}
+	if item().Kind == "inbox" && item().Name == state.InboxNeedsYou {
+		rowsList := list
+		list = core.Show{
+			When: func() bool {
+				return len(rows()) == 0 && app.SidebarFilter.Get() == "" && app.SelectedLabelID.Get() == ""
+			},
+			Then: func(cx *core.Scope) core.Node { return allClear(cx) },
+			Else: func(*core.Scope) core.Node { return rowsList },
+		}
 	}
 	collapsed := func() bool { return sh.SectionCollapsed(item().Key) }
 	header := base.Button{

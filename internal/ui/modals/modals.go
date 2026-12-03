@@ -38,6 +38,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		importSessionDialog(cx, r.App),
 		realtimeVoiceOverlay(cx, r.App),
 		workspaceRenameDialog(cx, r.App),
+		snoozeCustomDialog(cx, r.App),
 		projectEditDialog(cx, r.App),
 		shortcutsDialog(cx, r.App),
 		contextWindowDetailsDialog(cx, r.App),

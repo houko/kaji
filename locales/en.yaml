@@ -905,6 +905,8 @@ workspaceMarkRead:
   message: Mark as read
 workspaceMarkUnread:
   message: Mark as unread
+sidebarInbox:
+  message: "Inbox"
 sidebarModeInbox:
   message: "Switch to inbox"
 sidebarModeList:
@@ -951,8 +953,6 @@ inboxWakeDate:
   description: "Snooze wake time on a later date; month and day are numbers, time a clock time such as 09:00."
 inboxSnoozeCustomTitle:
   message: "Snooze until"
-inboxSnoozeDate:
-  message: "Date"
 inboxSnoozeTime:
   message: "Time"
 inboxSnoozeInvalid:

@@ -685,6 +685,7 @@ const (
 	textTimelineNoPrompts
 	textWorkspaceMarkRead
 	textWorkspaceMarkUnread
+	textSidebarInbox
 	textSidebarModeInbox
 	textSidebarModeList
 	textInboxNeedsYou
@@ -704,7 +705,6 @@ const (
 	textInboxSnoozeCustom
 	textInboxWakeNow
 	textInboxSnoozeCustomTitle
-	textInboxSnoozeDate
 	textInboxSnoozeTime
 	textInboxSnoozeInvalid
 	textSettingsNotifications
@@ -1691,6 +1691,7 @@ var keyOfText = [numTexts]string{
 	"timelineNoPrompts",
 	"workspaceMarkRead",
 	"workspaceMarkUnread",
+	"sidebarInbox",
 	"sidebarModeInbox",
 	"sidebarModeList",
 	"inboxNeedsYou",
@@ -1710,7 +1711,6 @@ var keyOfText = [numTexts]string{
 	"inboxSnoozeCustom",
 	"inboxWakeNow",
 	"inboxSnoozeCustomTitle",
-	"inboxSnoozeDate",
 	"inboxSnoozeTime",
 	"inboxSnoozeInvalid",
 	"settingsNotifications",
@@ -2695,6 +2695,7 @@ var textsEn = i18n.NewTexts(""+
 	"No prompts yet"+
 	"Mark as read"+
 	"Mark as unread"+
+	"Inbox"+
 	"Switch to inbox"+
 	"Switch to workspace list"+
 	"Needs you"+
@@ -2714,7 +2715,6 @@ var textsEn = i18n.NewTexts(""+
 	"Custom…"+
 	"Wake now"+
 	"Snooze until"+
-	"Date"+
 	"Time"+
 	"Pick a time within the next year."+
 	"Notifications"+
@@ -3696,6 +3696,7 @@ var textsEn = i18n.NewTexts(""+
 		14,
 		12,
 		14,
+		5,
 		15,
 		24,
 		9,
@@ -3715,7 +3716,6 @@ var textsEn = i18n.NewTexts(""+
 		9,
 		8,
 		12,
-		4,
 		4,
 		33,
 		13,
@@ -4700,6 +4700,7 @@ var textsJa = i18n.NewTexts(""+
 	"プロンプトはまだありません"+
 	"既読にする"+
 	"未読にする"+
+	"受信トレイ"+
 	"受信トレイに切り替え"+
 	"ワークスペース一覧に切り替え"+
 	"対応待ち"+
@@ -4719,7 +4720,6 @@ var textsJa = i18n.NewTexts(""+
 	"カスタム…"+
 	"今すぐ戻す"+
 	"スヌーズの終了時刻"+
-	"日付"+
 	"時刻"+
 	"1 年以内の未来の時刻を選んでください。"+
 	"通知"+
@@ -5701,6 +5701,7 @@ var textsJa = i18n.NewTexts(""+
 		39,
 		15,
 		15,
+		15,
 		30,
 		42,
 		12,
@@ -5720,7 +5721,6 @@ var textsJa = i18n.NewTexts(""+
 		15,
 		15,
 		27,
-		6,
 		6,
 		56,
 		6,
@@ -6705,6 +6705,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"还没有提示词"+
 	"标记为已读"+
 	"标记为未读"+
+	"收件箱"+
 	"切换到收件箱"+
 	"切换到工作区列表"+
 	"待处理"+
@@ -6724,7 +6725,6 @@ var textsZhHans = i18n.NewTexts(""+
 	"自定义…"+
 	"立即取回"+
 	"稍后处理至"+
-	"日期"+
 	"时间"+
 	"请选择一年内的未来时间。"+
 	"通知"+
@@ -7706,6 +7706,7 @@ var textsZhHans = i18n.NewTexts(""+
 		18,
 		15,
 		15,
+		9,
 		18,
 		24,
 		9,
@@ -7725,7 +7726,6 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		12,
 		15,
-		6,
 		6,
 		36,
 		6,
@@ -12002,6 +12002,13 @@ func WorkspaceMarkUnread(cx *core.Scope) string { return For(cx).WorkspaceMarkUn
 // WorkspaceMarkUnread is the package's WorkspaceMarkUnread in the language of msgs.
 func (msgs Messages) WorkspaceMarkUnread() string { return msgs.text(textWorkspaceMarkUnread) }
 
+// SidebarInbox says "Inbox"
+// in the language the app shows under cx.
+func SidebarInbox(cx *core.Scope) string { return For(cx).SidebarInbox() }
+
+// SidebarInbox is the package's SidebarInbox in the language of msgs.
+func (msgs Messages) SidebarInbox() string { return msgs.text(textSidebarInbox) }
+
 // SidebarModeInbox says "Switch to inbox"
 // in the language the app shows under cx.
 func SidebarModeInbox(cx *core.Scope) string { return For(cx).SidebarModeInbox() }
@@ -12192,13 +12199,6 @@ func InboxSnoozeCustomTitle(cx *core.Scope) string { return For(cx).InboxSnoozeC
 
 // InboxSnoozeCustomTitle is the package's InboxSnoozeCustomTitle in the language of msgs.
 func (msgs Messages) InboxSnoozeCustomTitle() string { return msgs.text(textInboxSnoozeCustomTitle) }
-
-// InboxSnoozeDate says "Date"
-// in the language the app shows under cx.
-func InboxSnoozeDate(cx *core.Scope) string { return For(cx).InboxSnoozeDate() }
-
-// InboxSnoozeDate is the package's InboxSnoozeDate in the language of msgs.
-func (msgs Messages) InboxSnoozeDate() string { return msgs.text(textInboxSnoozeDate) }
 
 // InboxSnoozeTime says "Time"
 // in the language the app shows under cx.

@@ -2,38 +2,33 @@ package screens
 
 import (
 	"fmt"
-	"sort"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/theme"
+	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// BotsScreen presents Orca's bot-first home surface over Kaji agents. It keeps
-// attention items above the working fleet and gives the next action a single tap.
+// BotsScreen presents Orca's bot-first home surface over Kaji agents. It keeps attention items above the working fleet and gives the next action a single tap. Its sections come from the inbox's agent projection (state.InboxAgents), so Bots and the sidebar inbox agree on who needs the user.
 func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	needsYou := func() []protocol.AgentSnapshot {
-		out := make([]protocol.AgentSnapshot, 0)
-		for _, agent := range app.Agents.Get() {
-			if !agent.Archived && (protocol.AgentNeedsInput(agent)) {
-				out = append(out, agent)
-			}
+	split := core.NewMemoFunc(cx, func() [2][]protocol.AgentSnapshot {
+		needs, working := state.InboxAgents(app.Agents.Get())
+		return [2][]protocol.AgentSnapshot{needs, working}
+	}, nil)
+	needsYou := func() []protocol.AgentSnapshot { return split.Get()[0] }
+	working := func() []protocol.AgentSnapshot { return split.Get()[1] }
+	reason := func(a protocol.AgentSnapshot) string {
+		if protocol.AgentNeedsInput(a) {
+			return locales.BotsPendingCount(cx, max(1, len(a.PendingPermissions)+len(a.PendingQuestions)))
 		}
-		return out
-	}
-	working := func() []protocol.AgentSnapshot {
-		out := make([]protocol.AgentSnapshot, 0)
-		for _, agent := range app.Agents.Get() {
-			if !agent.Archived && (agent.Status == protocol.AgentStatusRunning || agent.Status == protocol.AgentStatusInitializing) {
-				out = append(out, agent)
-			}
+		if a.AttentionReason == protocol.AttentionError {
+			return locales.BotsUnreadError(cx)
 		}
-		sort.SliceStable(out, func(i, j int) bool { return out[i].UpdatedAt.After(out[j].UpdatedAt) })
-		return out
+		return locales.BotsUnreadFinish(cx)
 	}
 
 	agentCard := func(item func() protocol.AgentSnapshot, urgent bool) core.Node {
@@ -65,26 +60,25 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 								}},
 							},
 						},
-						ui.Button{Text: "Open", Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() { app.SelectAgent(item().ID); app.SelectWorkspace(item().WorkspaceID) }},
+						ui.Button{TextFunc: func() string { return locales.BotsOpen(cx) }, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() { app.SelectAgent(item().ID); app.SelectWorkspace(item().WorkspaceID) }},
 					},
 				},
 				core.Show{When: func() bool { return urgent }, Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(func() string {
-						a := item()
-						return fmt.Sprintf("%d permission or question item(s) need a response", len(a.PendingPermissions)+len(a.PendingQuestions))
-					}, 12, ui.Regular, colors.Muted)
+					return ui.Textf(func() string { return reason(item()) }, 12, ui.Regular, colors.Muted)
 				}},
 			},
 		}
 	}
 
-	section := func(id, title string, list func() []protocol.AgentSnapshot, urgent bool) core.Node {
+	section := func(id string, title func() string, list func() []protocol.AgentSnapshot, urgent bool) core.Node {
 		return core.View{TestID: id, Style: core.Style{Gap: 8}, Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween}, Children: []core.Node{
-				ui.Text(title, 14, ui.Semibold, colors.Text),
+				ui.Textf(title, 14, ui.Semibold, colors.Text),
 				ui.Badge{TextFunc: func() string { return fmt.Sprintf("%d", len(list())) }},
 			}},
-			core.Show{When: func() bool { return len(list()) == 0 }, Then: func(cx *core.Scope) core.Node { return ui.Text("Nothing here", 12, ui.Regular, colors.Muted) }},
+			core.Show{When: func() bool { return len(list()) == 0 }, Then: func(cx *core.Scope) core.Node {
+				return ui.Textf(func() string { return locales.BotsEmpty(cx) }, 12, ui.Regular, colors.Muted)
+			}},
 			core.Each(list, func(a protocol.AgentSnapshot) string { return a.ID }, func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
 				return agentCard(item, urgent)
 			}),
@@ -95,8 +89,8 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 		TestID: "screen-bots",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			screenHeader(cx, app, lucide.Bot, func() string { return "Agent Bots" }, ui.Button{
-				TestID: "bots-new-chat", Text: "New agent chat", Icon: lucide.Plus, Variant: ui.ButtonPrimary, Size: ui.SizeSmall,
+			screenHeader(cx, app, lucide.Bot, func() string { return locales.ShellNavBots(cx) }, ui.Button{
+				TestID: "bots-new-chat", TextFunc: func() string { return locales.AgentNew(cx) }, Icon: lucide.Plus, Variant: ui.ButtonPrimary, Size: ui.SizeSmall,
 				OnPress: func() {
 					app.ActiveNav.Set(state.NavWorkspace)
 					app.ActivePane.Set(state.PaneChat)
@@ -110,14 +104,14 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 						Style: core.Style{Padding: core.All(20), Gap: 18, MaxWidth: core.Pt(900), Width: core.Pct(100), AlignSelf: core.AlignCenter},
 						Children: []core.Node{
 							core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-								ui.Textf(func() string { return "Your agent workspace" }, 22, ui.Semibold, colors.Text),
-								ui.Textf(func() string { return "Keep the bots that need you close, then watch the rest work in parallel." }, 13, ui.Regular, colors.Muted),
+								ui.Textf(func() string { return locales.BotsHeadline(cx) }, 22, ui.Semibold, colors.Text),
+								ui.Textf(func() string { return locales.BotsSubtitle(cx) }, 13, ui.Regular, colors.Muted),
 							}},
-							section("bots-needs-you", "Needs you", needsYou, true),
-							section("bots-working", "Working now", working, false),
+							section("bots-needs-you", func() string { return locales.InboxNeedsYou(cx) }, needsYou, true),
+							section("bots-working", func() string { return locales.InboxWorking(cx) }, working, false),
 							core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
-								ui.Button{Text: "Open Fleet", Icon: lucide.LayoutGrid, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { app.ActiveNav.Set(state.NavFleet) }},
-								ui.Button{Text: "Create parallel worktrees", Icon: lucide.GitFork, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { app.ArenaLauncherOpen.Set(true) }},
+								ui.Button{TextFunc: func() string { return locales.NavFleet(cx) }, Icon: lucide.LayoutGrid, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { app.ActiveNav.Set(state.NavFleet) }},
+								ui.Button{TextFunc: func() string { return locales.FleetLaunchArena(cx) }, Icon: lucide.GitFork, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { app.ArenaLauncherOpen.Set(true) }},
 							}},
 						},
 					},

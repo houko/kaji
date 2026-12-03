@@ -38,6 +38,8 @@ func Label(cx *core.Scope, id string) string {
 		return locales.ShellPrevWorkspace(cx)
 	case "workspace.navigate.next":
 		return locales.ShellNextWorkspace(cx)
+	case "workspace.navigate.next_attention":
+		return locales.ShellNextAttention(cx)
 	case "workspace.tab.previous":
 		return locales.ShellPrevTab(cx)
 	case "workspace.tab.next":
