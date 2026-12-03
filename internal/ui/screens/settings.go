@@ -119,7 +119,6 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 										Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(720), Gap: 20},
 										Children: []core.Node{
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "general" }, Then: func(cx *core.Scope) core.Node { return settingsGeneral(cx, app) }},
-											core.Show{When: func() bool { return app.SettingsSection.Get() == "general" }, Then: func(cx *core.Scope) core.Node { return settingsWorkspaceCleanup(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "appearance" }, Then: func(cx *core.Scope) core.Node { return settingsAppearance(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "appearance" }, Then: func(cx *core.Scope) core.Node { return settingsChatDisplay(cx, app) }},
 											core.Show{When: func() bool { return app.SettingsSection.Get() == "notifications" }, Then: func(cx *core.Scope) core.Node { return settingsNotifications(cx, app) }},
@@ -255,6 +254,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 		},
+		settingsWorkspaceCleanup(cx, app),
 		ui.FormSection{
 			TitleFunc: func() string { return locales.SettingsUpdatesTitle(cx) },
 			Children: []core.Node{

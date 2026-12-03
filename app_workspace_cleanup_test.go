@@ -205,6 +205,7 @@ func TestKajiWorkspaceCleanupVisual(t *testing.T) {
 	}
 
 	// 5. The rules live in Settings, and a project can opt out or set its own.
+	app.WaitForGone("text:Freed 8.0 MB", 20*time.Second)
 	app.Press("id:nav-settings")
 	app.WaitFor("id:settings-cleanup-merged", 5*time.Second)
 	app.WaitFor("text:After 14 days", 3*time.Second)
@@ -212,6 +213,10 @@ func TestKajiWorkspaceCleanupVisual(t *testing.T) {
 	app.Screenshot("after-04-cleanup-rules")
 	app.Press("id:nav-projects")
 	app.WaitFor("id:projects-cleanup-mode", 5*time.Second)
+	app.Press("id:projects-cleanup-mode")
+	app.Press("text:Custom rules")
+	app.WaitFor("id:projects-cleanup-merged", 3*time.Second)
+	app.WaitFor("id:projects-cleanup-keep-when", 3*time.Second)
 	app.Settle()
 	app.Screenshot("after-05-project-cleanup-override")
 }
