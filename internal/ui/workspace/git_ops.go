@@ -235,7 +235,7 @@ func shipMergeOp(pr protocol.PullRequestInfo, method string) state.ShipOp {
 		if err := shipMergePR(ctx, cl, ws, pr.Number, method); err != nil {
 			return res, err
 		}
-		res.Merged = pr.Number
+		res.Merged = &pr
 		return res, nil
 	}
 }
@@ -256,17 +256,6 @@ func failedChecksPrompt(pr protocol.PullRequestInfo) string {
 		}
 	}
 	return strings.Join(lines, "\n")
-}
-
-func (g *gitOps) mergePR(cx *core.Scope, method string) {
-	pr := g.openPR()
-	if pr == nil {
-		return
-	}
-	n := pr.Number
-	g.run(cx, 2*time.Minute, func(ctx context.Context, cl *client.Client, ws protocol.Workspace) error {
-		return shipMergePR(ctx, cl, ws, n, method)
-	}, func() string { return locales.GitPRMerged(cx) })
 }
 
 func (g *gitOps) setAutoMerge(cx *core.Scope, enabled bool, method string) {
@@ -443,10 +432,6 @@ func (g *gitOps) mergeMenu(cx *core.Scope) core.Node {
 		Children: []core.Node{
 			ui.MenuItem{TestID: "git-ship", Icon: lucide.Rocket, TextFunc: func() string { return locales.GitShip(cx) }, Disabled: g.ship.disabled, OnSelect: func() { g.ship.start(cx) }},
 			ui.MenuItem{TestID: "git-restack", Icon: lucide.Layers, TextFunc: func() string { return locales.GitRestack(cx) }, Disabled: func() bool { return g.ship.restackDisabled() || g.onBaseBranch() }, OnSelect: func() { g.ship.restack(cx) }},
-			ui.MenuSeparator{},
-			ui.MenuItem{TestID: "git-merge-pr-squash", TextFunc: func() string { return locales.GitMergeSquash(cx) }, Disabled: noOpenPR, OnSelect: func() { g.mergePR(cx, protocol.MergeMethodSquash) }},
-			ui.MenuItem{TestID: "git-merge-pr-merge", TextFunc: func() string { return locales.GitMergeCommit(cx) }, Disabled: noOpenPR, OnSelect: func() { g.mergePR(cx, protocol.MergeMethodMerge) }},
-			ui.MenuItem{TestID: "git-merge-pr-rebase", TextFunc: func() string { return locales.GitMergeRebase(cx) }, Disabled: noOpenPR, OnSelect: func() { g.mergePR(cx, protocol.MergeMethodRebase) }},
 			ui.MenuSeparator{},
 			ui.MenuItem{TestID: "git-auto-merge-squash", TextFunc: func() string { return locales.GitAutoMergeSquash(cx) }, Disabled: func() bool { return noOpenPR() || autoMergeOn() }, OnSelect: func() { g.setAutoMerge(cx, true, protocol.MergeMethodSquash) }},
 			ui.MenuItem{TestID: "git-auto-merge-merge", TextFunc: func() string { return locales.GitAutoMergeCommit(cx) }, Disabled: func() bool { return noOpenPR() || autoMergeOn() }, OnSelect: func() { g.setAutoMerge(cx, true, protocol.MergeMethodMerge) }},

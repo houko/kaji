@@ -540,8 +540,6 @@ gitNoPR:
   message: このブランチに開いているプルリクエストはありません
 gitCreatePR:
   message: プルリクエストを作成
-gitMergePR:
-  message: プルリクエストをマージ
 gitChecks:
   message: チェック
 explorerFiles:
@@ -2076,8 +2074,6 @@ gitMergeMenu:
   message: マージ
 gitMergeSquash:
   message: スカッシュしてマージ
-gitMergeCommit:
-  message: マージコミットを作成
 gitMergeRebase:
   message: リベースしてマージ
 gitAutoMergeSquash:
@@ -2092,8 +2088,6 @@ gitAutoMergeEnabled:
   message: 自動マージを有効にしました
 gitAutoMergeDisabled:
   message: 自動マージを無効にしました
-gitPRMerged:
-  message: プルリクエストをマージしました
 gitMergeIntoBase:
   message: "{base} にマージ"
 gitSquashIntoBase:
@@ -2438,8 +2432,6 @@ gitNoOpenMRs:
   message: オープンなマージリクエストはありません。
 gitCreateMR:
   message: マージリクエストを作成
-gitMergeMR:
-  message: マージリクエストをマージ
 composerAttachForge:
   message: Issue またはプルリクエストを添付
 composerForgeEmpty:

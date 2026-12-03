@@ -294,12 +294,8 @@ func shipResultText(cx *core.Scope, r state.ShipRun) string {
 	switch {
 	case res.PR != nil:
 		return changeRequestRef(res.PR.Forge, res.PR.Number) + " ↗"
-	case res.Merged > 0:
-		forge := ""
-		if res.PR != nil {
-			forge = res.PR.Forge
-		}
-		return locales.ShipResultMerged(cx, changeRequestRef(forge, res.Merged))
+	case res.Merged != nil:
+		return locales.ShipResultMerged(cx, changeRequestRef(res.Merged.Forge, res.Merged.Number))
 	}
 	switch res.Stage {
 	case state.ShipStagePush:

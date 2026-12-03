@@ -540,8 +540,6 @@ gitNoPR:
   message: 当前分支没有打开的 Pull Request
 gitCreatePR:
   message: 创建 Pull Request
-gitMergePR:
-  message: 合并 Pull Request
 gitChecks:
   message: 检查项
 explorerFiles:
@@ -2076,8 +2074,6 @@ gitMergeMenu:
   message: 合并
 gitMergeSquash:
   message: 压缩合并
-gitMergeCommit:
-  message: 创建合并提交
 gitMergeRebase:
   message: 变基合并
 gitAutoMergeSquash:
@@ -2092,8 +2088,6 @@ gitAutoMergeEnabled:
   message: 已开启自动合并
 gitAutoMergeDisabled:
   message: 已关闭自动合并
-gitPRMerged:
-  message: 已合并 Pull Request
 gitMergeIntoBase:
   message: "合并到 {base}"
 gitSquashIntoBase:
@@ -2438,8 +2432,6 @@ gitNoOpenMRs:
   message: 暂无打开的 Merge Request。
 gitCreateMR:
   message: 创建 Merge Request
-gitMergeMR:
-  message: 合并 Merge Request
 composerAttachForge:
   message: 附加 Issue 或 Pull Request
 composerForgeEmpty:

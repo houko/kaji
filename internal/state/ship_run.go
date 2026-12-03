@@ -35,12 +35,12 @@ const (
 	ShipStageArchive ShipStage = "archive"
 )
 
-// ShipResult is what a run did: the last stage it reached, the commits it pushed (0 when the branch had no upstream to count against), the change request it opened or merged, and the commit message it used, which the recovery card quotes when a hook stops the commit.
+// ShipResult is what a run did: the last stage it reached, the commits it pushed (0 when the branch had no upstream to count against), the change request it opened (PR) or merged (Merged), and the commit message it used, which the recovery card quotes when a hook stops the commit.
 type ShipResult struct {
 	Stage         ShipStage
 	Pushed        int
 	PR            *protocol.PullRequestInfo
-	Merged        int
+	Merged        *protocol.PullRequestInfo
 	CommitMessage string
 }
 

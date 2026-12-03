@@ -546,8 +546,6 @@ gitNoPR:
   message: No open pull request for this branch
 gitCreatePR:
   message: Create pull request
-gitMergePR:
-  message: Merge pull request
 gitChecks:
   message: Checks
 explorerFiles:
@@ -2095,8 +2093,6 @@ gitMergeMenu:
   message: Merge
 gitMergeSquash:
   message: Squash and merge
-gitMergeCommit:
-  message: Create a merge commit
 gitMergeRebase:
   message: Rebase and merge
 gitAutoMergeSquash:
@@ -2111,8 +2107,6 @@ gitAutoMergeEnabled:
   message: Auto-merge enabled
 gitAutoMergeDisabled:
   message: Auto-merge disabled
-gitPRMerged:
-  message: Merged pull request
 gitMergeIntoBase:
   message: "Merge into {base}"
 gitSquashIntoBase:
@@ -2457,8 +2451,6 @@ gitNoOpenMRs:
   message: No open merge requests found.
 gitCreateMR:
   message: Create merge request
-gitMergeMR:
-  message: Merge merge request
 composerAttachForge:
   message: Attach issue or pull request
 composerForgeEmpty:

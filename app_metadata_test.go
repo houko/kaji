@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -34,11 +35,19 @@ func TestKajiAIMetadataVisual(t *testing.T) {
 	app.Key("escape")
 	app.WaitForGone("id:ship-commit-dialog", 3*time.Second)
 
-	// 2. Ship's Create PR… opens the git pane's pull request form with the Generate button; the demo branch moves off the default branch first.
+	// 2. Ship's Create PR… opens the git pane's pull request form with the Generate button; the demo branch moves off the default branch and is pushed to an origin first, since a change request needs a remote.
 	app.Press("id:git-new-branch-btn")
 	app.Type("id:git-new-branch-input", "feat/metadata")
 	app.Key("enter")
 	app.WaitFor(`id:git-branch-select >> text:"feat/metadata"`, 5*time.Second)
+	cwd := demoWorkspaceCwd(t, d)
+	origin := filepath.Join(t.TempDir(), "origin.git")
+	runGitT(t, cwd, "init", "--bare", "-b", "main", origin)
+	runGitT(t, cwd, "remote", "add", "origin", origin)
+	runGitT(t, cwd, "push", "-q", "-u", "origin", "feat/metadata")
+	app.Press("id:tab-diff")
+	app.Press("id:tab-git")
+	app.WaitFor("id:pane-git", 3*time.Second)
 	app.Press("id:ship-menu")
 	app.WaitFor("id:ship-menu-create-pr", 3*time.Second)
 	app.WaitUntil(5*time.Second, func() bool { return !app.Find("id:ship-menu-create-pr").Props.Disabled })

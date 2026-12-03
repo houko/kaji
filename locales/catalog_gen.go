@@ -813,7 +813,6 @@ const (
 	textGitPullRequest
 	textGitNoPR
 	textGitCreatePR
-	textGitMergePR
 	textGitChecks
 	textExplorerFiles
 	textExplorerChanges
@@ -1534,7 +1533,6 @@ const (
 	textRecoverySourceMissing
 	textGitMergeMenu
 	textGitMergeSquash
-	textGitMergeCommit
 	textGitMergeRebase
 	textGitAutoMergeSquash
 	textGitAutoMergeCommit
@@ -1542,7 +1540,6 @@ const (
 	textGitAutoMergeDisable
 	textGitAutoMergeEnabled
 	textGitAutoMergeDisabled
-	textGitPRMerged
 	textGitRecoveryCommitHook
 	textGitRecoveryPushRejected
 	textGitRecoveryMergeStopped
@@ -1673,7 +1670,6 @@ const (
 	textGitOpenMRs
 	textGitNoOpenMRs
 	textGitCreateMR
-	textGitMergeMR
 	textComposerAttachForge
 	textComposerForgeEmpty
 	textComposerBoards
@@ -2427,7 +2423,6 @@ var keyOfText = [numTexts]string{
 	"gitPullRequest",
 	"gitNoPR",
 	"gitCreatePR",
-	"gitMergePR",
 	"gitChecks",
 	"explorerFiles",
 	"explorerChanges",
@@ -3148,7 +3143,6 @@ var keyOfText = [numTexts]string{
 	"recoverySourceMissing",
 	"gitMergeMenu",
 	"gitMergeSquash",
-	"gitMergeCommit",
 	"gitMergeRebase",
 	"gitAutoMergeSquash",
 	"gitAutoMergeCommit",
@@ -3156,7 +3150,6 @@ var keyOfText = [numTexts]string{
 	"gitAutoMergeDisable",
 	"gitAutoMergeEnabled",
 	"gitAutoMergeDisabled",
-	"gitPRMerged",
 	"gitRecoveryCommitHook",
 	"gitRecoveryPushRejected",
 	"gitRecoveryMergeStopped",
@@ -3287,7 +3280,6 @@ var keyOfText = [numTexts]string{
 	"gitOpenMRs",
 	"gitNoOpenMRs",
 	"gitCreateMR",
-	"gitMergeMR",
 	"composerAttachForge",
 	"composerForgeEmpty",
 	"composerBoards",
@@ -4039,7 +4031,6 @@ var textsEn = i18n.NewTexts(""+
 	"Pull request"+
 	"No open pull request for this branch"+
 	"Create pull request"+
-	"Merge pull request"+
 	"Checks"+
 	"Files"+
 	"Changes"+
@@ -4760,7 +4751,6 @@ var textsEn = i18n.NewTexts(""+
 	"The source repository is missing, so the worktree cannot be restored."+
 	"Merge"+
 	"Squash and merge"+
-	"Create a merge commit"+
 	"Rebase and merge"+
 	"Auto-merge with squash"+
 	"Auto-merge with merge commit"+
@@ -4768,7 +4758,6 @@ var textsEn = i18n.NewTexts(""+
 	"Disable auto-merge"+
 	"Auto-merge enabled"+
 	"Auto-merge disabled"+
-	"Merged pull request"+
 	"Commit hook failed"+
 	"Push rejected"+
 	"Merge stopped on conflicts"+
@@ -4899,7 +4888,6 @@ var textsEn = i18n.NewTexts(""+
 	"Open Merge Requests"+
 	"No open merge requests found."+
 	"Create merge request"+
-	"Merge merge request"+
 	"Attach issue or pull request"+
 	"No open issues or pull requests"+
 	"Run a board card in this chat"+
@@ -5648,7 +5636,6 @@ var textsEn = i18n.NewTexts(""+
 		12,
 		36,
 		19,
-		18,
 		6,
 		5,
 		7,
@@ -6369,14 +6356,12 @@ var textsEn = i18n.NewTexts(""+
 		69,
 		5,
 		16,
-		21,
 		16,
 		22,
 		28,
 		22,
 		18,
 		18,
-		19,
 		19,
 		18,
 		13,
@@ -6508,7 +6493,6 @@ var textsEn = i18n.NewTexts(""+
 		19,
 		29,
 		20,
-		19,
 		28,
 		31,
 		29,
@@ -7260,7 +7244,6 @@ var textsJa = i18n.NewTexts(""+
 	"プルリクエスト"+
 	"このブランチに開いているプルリクエストはありません"+
 	"プルリクエストを作成"+
-	"プルリクエストをマージ"+
 	"チェック"+
 	"ファイル"+
 	"変更"+
@@ -7981,7 +7964,6 @@ var textsJa = i18n.NewTexts(""+
 	"元のリポジトリが見つからないため、Worktree を復元できません。"+
 	"マージ"+
 	"スカッシュしてマージ"+
-	"マージコミットを作成"+
 	"リベースしてマージ"+
 	"自動マージ（スカッシュ）"+
 	"自動マージ（マージコミット）"+
@@ -7989,7 +7971,6 @@ var textsJa = i18n.NewTexts(""+
 	"自動マージを無効化"+
 	"自動マージを有効にしました"+
 	"自動マージを無効にしました"+
-	"プルリクエストをマージしました"+
 	"コミットフックが失敗しました"+
 	"プッシュが拒否されました"+
 	"マージがコンフリクトで停止しました"+
@@ -8120,7 +8101,6 @@ var textsJa = i18n.NewTexts(""+
 	"オープンなマージリクエスト"+
 	"オープンなマージリクエストはありません。"+
 	"マージリクエストを作成"+
-	"マージリクエストをマージ"+
 	"Issue またはプルリクエストを添付"+
 	"オープンな Issue やプルリクエストはありません"+
 	"このチャットでボードのカードを実行"+
@@ -8869,7 +8849,6 @@ var textsJa = i18n.NewTexts(""+
 		21,
 		75,
 		30,
-		33,
 		12,
 		12,
 		6,
@@ -9590,7 +9569,6 @@ var textsJa = i18n.NewTexts(""+
 		87,
 		9,
 		30,
-		30,
 		27,
 		36,
 		42,
@@ -9598,7 +9576,6 @@ var textsJa = i18n.NewTexts(""+
 		27,
 		39,
 		39,
-		45,
 		42,
 		36,
 		51,
@@ -9729,7 +9706,6 @@ var textsJa = i18n.NewTexts(""+
 		39,
 		60,
 		33,
-		36,
 		45,
 		64,
 		51,
@@ -10481,7 +10457,6 @@ var textsZhHans = i18n.NewTexts(""+
 	"Pull Request"+
 	"当前分支没有打开的 Pull Request"+
 	"创建 Pull Request"+
-	"合并 Pull Request"+
 	"检查项"+
 	"文件"+
 	"更改"+
@@ -11202,7 +11177,6 @@ var textsZhHans = i18n.NewTexts(""+
 	"源仓库已不存在，无法恢复 worktree。"+
 	"合并"+
 	"压缩合并"+
-	"创建合并提交"+
 	"变基合并"+
 	"自动压缩合并"+
 	"自动合并（合并提交）"+
@@ -11210,7 +11184,6 @@ var textsZhHans = i18n.NewTexts(""+
 	"关闭自动合并"+
 	"已开启自动合并"+
 	"已关闭自动合并"+
-	"已合并 Pull Request"+
 	"提交钩子失败"+
 	"推送被拒绝"+
 	"合并因冲突而暂停"+
@@ -11341,7 +11314,6 @@ var textsZhHans = i18n.NewTexts(""+
 	"打开的 Merge Requests"+
 	"暂无打开的 Merge Request。"+
 	"创建 Merge Request"+
-	"合并 Merge Request"+
 	"附加 Issue 或 Pull Request"+
 	"没有打开的 Issue 或 Pull Request"+
 	"在此对话中运行看板卡片"+
@@ -12090,7 +12062,6 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		40,
 		19,
-		19,
 		9,
 		6,
 		6,
@@ -12811,7 +12782,6 @@ var textsZhHans = i18n.NewTexts(""+
 		48,
 		6,
 		12,
-		18,
 		12,
 		18,
 		30,
@@ -12819,7 +12789,6 @@ var textsZhHans = i18n.NewTexts(""+
 		18,
 		21,
 		21,
-		22,
 		18,
 		15,
 		24,
@@ -12949,7 +12918,6 @@ var textsZhHans = i18n.NewTexts(""+
 		18,
 		24,
 		32,
-		20,
 		20,
 		29,
 		38,
@@ -17751,13 +17719,6 @@ func GitCreatePR(cx *core.Scope) string { return For(cx).GitCreatePR() }
 
 // GitCreatePR is the package's GitCreatePR in the language of msgs.
 func (msgs Messages) GitCreatePR() string { return msgs.text(textGitCreatePR) }
-
-// GitMergePR says "Merge pull request"
-// in the language the app shows under cx.
-func GitMergePR(cx *core.Scope) string { return For(cx).GitMergePR() }
-
-// GitMergePR is the package's GitMergePR in the language of msgs.
-func (msgs Messages) GitMergePR() string { return msgs.text(textGitMergePR) }
 
 // GitChecks says "Checks"
 // in the language the app shows under cx.
@@ -24413,13 +24374,6 @@ func GitMergeSquash(cx *core.Scope) string { return For(cx).GitMergeSquash() }
 // GitMergeSquash is the package's GitMergeSquash in the language of msgs.
 func (msgs Messages) GitMergeSquash() string { return msgs.text(textGitMergeSquash) }
 
-// GitMergeCommit says "Create a merge commit"
-// in the language the app shows under cx.
-func GitMergeCommit(cx *core.Scope) string { return For(cx).GitMergeCommit() }
-
-// GitMergeCommit is the package's GitMergeCommit in the language of msgs.
-func (msgs Messages) GitMergeCommit() string { return msgs.text(textGitMergeCommit) }
-
 // GitMergeRebase says "Rebase and merge"
 // in the language the app shows under cx.
 func GitMergeRebase(cx *core.Scope) string { return For(cx).GitMergeRebase() }
@@ -24468,13 +24422,6 @@ func GitAutoMergeDisabled(cx *core.Scope) string { return For(cx).GitAutoMergeDi
 
 // GitAutoMergeDisabled is the package's GitAutoMergeDisabled in the language of msgs.
 func (msgs Messages) GitAutoMergeDisabled() string { return msgs.text(textGitAutoMergeDisabled) }
-
-// GitPRMerged says "Merged pull request"
-// in the language the app shows under cx.
-func GitPRMerged(cx *core.Scope) string { return For(cx).GitPRMerged() }
-
-// GitPRMerged is the package's GitPRMerged in the language of msgs.
-func (msgs Messages) GitPRMerged() string { return msgs.text(textGitPRMerged) }
 
 // GitMergeIntoBase says "Merge into {base}"
 // in the language the app shows under cx.
@@ -26653,13 +26600,6 @@ func GitCreateMR(cx *core.Scope) string { return For(cx).GitCreateMR() }
 
 // GitCreateMR is the package's GitCreateMR in the language of msgs.
 func (msgs Messages) GitCreateMR() string { return msgs.text(textGitCreateMR) }
-
-// GitMergeMR says "Merge merge request"
-// in the language the app shows under cx.
-func GitMergeMR(cx *core.Scope) string { return For(cx).GitMergeMR() }
-
-// GitMergeMR is the package's GitMergeMR in the language of msgs.
-func (msgs Messages) GitMergeMR() string { return msgs.text(textGitMergeMR) }
 
 // ComposerAttachForge says "Attach issue or pull request"
 // in the language the app shows under cx.
