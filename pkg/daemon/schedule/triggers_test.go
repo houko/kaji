@@ -182,11 +182,60 @@ func TestQueuedEventSurvivesRestartButStartedRunIsNotReplayed(t *testing.T) {
 	for _, r := range runs {
 		byDelivery[r.Trigger.DeliveryID] = r
 	}
-	if r := byDelivery["started"]; r.ID != "run-started" || r.Status != protocol.ScheduleRunFailed {
+	if r := byDelivery["started"]; r.ID != "run-started" || r.Status != protocol.ScheduleRunInterrupted {
 		t.Fatalf("interrupted run: %+v", r)
 	}
 	if r := byDelivery["waiting"]; r.Status != protocol.ScheduleRunSkipped {
 		t.Fatalf("queued run: %+v", r)
+	}
+}
+
+func TestQueuedEventWaitsForRunSlot(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	f := newFixture(t)
+	f.runner.SetLimits(func() protocol.SchedulesConfig { return protocol.SchedulesConfig{MaxConcurrentRuns: 1} })
+	dir := t.TempDir()
+	hold, err := f.runner.Create(protocol.Schedule{
+		Name: "hold", Prompt: "p", Provider: "demo", Cwd: dir, Cron: "0 0 1 1 *",
+		PreRun: &protocol.ScheduleHook{Command: "while [ ! -f release ]; do sleep 0.05; done; exit 2", TimeoutMs: 15000},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc, err := f.runner.Create(protocol.Schedule{
+		Name: "events", Prompt: "p", Provider: "demo", Cwd: t.TempDir(),
+		Webhook: &protocol.ScheduleWebhookTrigger{},
+		PreRun:  &protocol.ScheduleHook{Command: "exit 2"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.runner.RunOnce(hold.ID); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := f.runner.TriggerWebhook(sc.ID, webhookEvent("d1", "push", "")); err != nil || res != protocol.WebhookResultQueued {
+		t.Fatalf("event: %q %v", res, err)
+	}
+	// The event's run waits for the only slot, and the event stays queued until the run holds it.
+	deadline := time.Now().Add(5 * time.Second)
+	for !slices.Contains(f.runner.Runtime().Waiting, sc.ID) {
+		if time.Now().After(deadline) {
+			t.Fatalf("event run not waiting for a slot: %+v", f.runner.Runtime())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if has, err := f.st.HasScheduleTriggers(sc.ID); err != nil || !has {
+		t.Fatalf("event left the queue before its run took a slot: %v %v", has, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "release"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runs := f.waitRuns(t, sc.ID, 1)
+	if len(runs) != 1 || runs[0].Trigger == nil || runs[0].Trigger.DeliveryID != "d1" || runs[0].Status != protocol.ScheduleRunSkipped {
+		t.Fatalf("runs: %+v", runs)
+	}
+	if has, _ := f.st.HasScheduleTriggers(sc.ID); has {
+		t.Fatal("queue not drained")
 	}
 }
 

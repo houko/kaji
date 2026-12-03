@@ -46,7 +46,7 @@ func TestKajiScheduleWebhookTriggersVisual(t *testing.T) {
 	app.Type("id:sched-name", "Review new PRs")
 	// "Only on events" is the last cadence choice; it drops the cron and time zone rows.
 	app.Press("id:sched-cadence")
-	app.Press("id:sched-cadence-7")
+	app.Press("id:sched-cadence-9")
 	app.WaitForGone("id:sched-timezone", 2*time.Second)
 	app.WaitForGone("id:sched-webhook-events", 2*time.Second)
 	app.Press("id:sched-webhook")
