@@ -46,7 +46,7 @@ func TestRestartHoldKeepsQueueAfterTurnEndsAndSurvivesRestart(t *testing.T) {
 	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "next step"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := mgr.ResolvePermission(protocol.PermissionResponseRequest{AgentID: ag.ID, PermissionID: perm.ID, Decision: protocol.PermissionAllow}); err != nil {
+	if err := mgr.ResolvePermission(protocol.PermissionResponseRequest{AgentID: ag.ID, PermissionID: perm.ID, Decision: protocol.PermissionAllowOnce}); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

@@ -184,7 +184,7 @@ func (s *AppState) runDaemonUpdate(force bool) {
 			up.Phase = UpdateReplacing
 			u.Current.Set(up)
 			now := time.Now()
-			_ = u.restarts.Set(append(localdaemon.PruneRestartHistory(u.restarts.GetUntracked(), now), now))
+			_ = u.restarts.Update(func(h []time.Time) []time.Time { return append(localdaemon.PruneRestartHistory(h, now), now) })
 		})
 		res, err := ld.Replace()
 		if err == nil {
