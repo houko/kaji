@@ -186,6 +186,28 @@ func TestMetadataGenerationDaemonFlows(t *testing.T) {
 	if ws.Title != "My title" || ws.Branch != "feat/my-branch" {
 		t.Fatalf("explicit names changed: title=%q branch=%q", ws.Title, ws.Branch)
 	}
+
+	// Both agents' first turns pin git checkpoints in the repository; the daemon does not wait for a turn on Close, so the test does before its directories are removed.
+	for _, ag := range []*protocol.AgentSnapshot{resp.Agent, kept.Agent} {
+		if ag == nil {
+			t.Fatal("a workspace created with an initial agent returned none")
+		}
+		deadline := time.Now().Add(20 * time.Second)
+		for {
+			prompts, err := d.store.ListTimelinePrompts(ag.ID)
+			settled := err == nil && len(prompts) > 0
+			for _, row := range prompts {
+				settled = settled && row.Item.EndCheckpointRef != ""
+			}
+			if snap, ok := d.agents.Get(ag.ID); settled && ok && snap.Status == protocol.AgentStatusIdle {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("agent %s did not finish its turn", ag.ID)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
 }
 
 func TestRenamePlaceholderBranchPicksFreeSuffix(t *testing.T) {
