@@ -23,11 +23,16 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
+	return newFixtureWith(t, providers.NewRegistry(protocol.DaemonConfig{}))
+}
+
+func newFixtureWith(t *testing.T, reg *providers.Registry) *fixture {
+	t.Helper()
 	st, err := store.Open(":memory:")
 	if err != nil {
 		t.Fatal(err)
 	}
-	am, err := agent.NewManager(st, providers.NewRegistry(protocol.DaemonConfig{}))
+	am, err := agent.NewManager(st, reg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,6 +197,10 @@ func (w *fakeWorkspaces) ArchiveWorkspace(_ context.Context, id string) error {
 	defer w.mu.Unlock()
 	w.archived = append(w.archived, id)
 	return nil
+}
+
+func (w *fakeWorkspaces) ProcessEnv(string, string) map[string]string {
+	return map[string]string{"KAJI_RUN_WORKSPACE_ENV": "1"}
 }
 
 func TestIsolatedRunUsesAndArchivesRunWorkspace(t *testing.T) {

@@ -414,10 +414,13 @@ func (d *Daemon) dispatchAgentAttention(sig agent.AttentionSignal) {
 	plan = d.attn.oncePerUnreadFinish(sig.Agent.ID, sig.Reason, sig.UnreadSince, plan)
 
 	var assistant string
-	if sig.Reason == protocol.AttentionFinished {
+	if sig.Reason == protocol.AttentionFinished && sig.Message == "" {
 		assistant, _ = d.agents.LastAssistantMessage(sig.Agent.ID)
 	}
 	n := protocol.BuildAgentAttentionNotification(d.cfgMgr.ServerID(), sig.Agent, sig.Reason, assistant)
+	if preview := protocol.NotificationPreview(sig.Message); preview != "" {
+		n.Body = preview
+	}
 
 	if plan.shouldPush {
 		d.goAttention(func() {

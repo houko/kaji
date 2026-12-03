@@ -257,6 +257,7 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.schedules = sched
 	sched.SetWorkspaceOps(scheduleWorkspaceOps{d: d})
+	sched.SetNotifyAvailable(d.scheduleNotifyAvailable)
 	d.cr = d.newChangeRequestRuntime(opts.ChangeRequestPollInterval)
 	d.mcp = mcp.NewServer(st, am, d.git, mcp.ExtendedDeps{
 		Profiles:       d.profiles,

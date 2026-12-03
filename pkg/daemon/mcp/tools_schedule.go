@@ -44,17 +44,23 @@ type createScheduleInput struct {
 	ExpiresIn       string `json:"expiresIn,omitempty" jsonschema:"Complete the schedule after this duration (e.g. 7d)"`
 	Paused          bool   `json:"paused,omitempty" jsonschema:"Create the schedule paused"`
 	RunNow          bool   `json:"runNow,omitempty" jsonschema:"Fire one run immediately"`
+	PreRun          string `json:"preRun,omitempty" jsonschema:"Shell command run in the working directory before each run, with the run context as JSON on stdin: exit 0 starts the agent, exit 2 skips the run, anything else fails it"`
+	PreRunTimeout   string `json:"preRunTimeout,omitempty" jsonschema:"Kill the pre-run command and fail the run after this long (e.g. 2m); no timeout by default"`
+	Silent          *bool  `json:"silent,omitempty" jsonschema:"Successful runs do not notify; the run's agent calls schedule_notify when the user must look. Defaults to true when preRun is set"`
 }
 
 type createHeartbeatInput struct {
-	Cron      string `json:"cron,omitempty" jsonschema:"Five-field cron expression (e.g. '0 9 * * 1-5'); set exactly one of cron or every"`
-	Every     string `json:"every,omitempty" jsonschema:"Fixed interval such as 30m, 2h or 1d; set exactly one of cron or every"`
-	Timezone  string `json:"timezone,omitempty" jsonschema:"IANA time zone for the cron expression (default: daemon local time)"`
-	AgentID   string `json:"agentId,omitempty" jsonschema:"Agent that receives the recurring prompt; defaults to your own agent"`
-	Prompt    string `json:"prompt" jsonschema:"Prompt sent to the agent on each heartbeat"`
-	Name      string `json:"name,omitempty" jsonschema:"Optional heartbeat name"`
-	MaxRuns   int    `json:"maxRuns,omitempty" jsonschema:"Complete the heartbeat after this many runs"`
-	ExpiresIn string `json:"expiresIn,omitempty" jsonschema:"Complete the heartbeat after this duration (e.g. 2h)"`
+	Cron          string `json:"cron,omitempty" jsonschema:"Five-field cron expression (e.g. '0 9 * * 1-5'); set exactly one of cron or every"`
+	Every         string `json:"every,omitempty" jsonschema:"Fixed interval such as 30m, 2h or 1d; set exactly one of cron or every"`
+	Timezone      string `json:"timezone,omitempty" jsonschema:"IANA time zone for the cron expression (default: daemon local time)"`
+	AgentID       string `json:"agentId,omitempty" jsonschema:"Agent that receives the recurring prompt; defaults to your own agent"`
+	Prompt        string `json:"prompt" jsonschema:"Prompt sent to the agent on each heartbeat"`
+	Name          string `json:"name,omitempty" jsonschema:"Optional heartbeat name"`
+	MaxRuns       int    `json:"maxRuns,omitempty" jsonschema:"Complete the heartbeat after this many runs"`
+	ExpiresIn     string `json:"expiresIn,omitempty" jsonschema:"Complete the heartbeat after this duration (e.g. 2h)"`
+	PreRun        string `json:"preRun,omitempty" jsonschema:"Shell command run in the agent's working directory before each heartbeat, with the run context as JSON on stdin: exit 0 sends the prompt, exit 2 skips the run, anything else fails it"`
+	PreRunTimeout string `json:"preRunTimeout,omitempty" jsonschema:"Kill the pre-run command and fail the run after this long (e.g. 2m); no timeout by default"`
+	Silent        *bool  `json:"silent,omitempty" jsonschema:"Successful heartbeats do not notify; the agent calls schedule_notify when the user must look. Defaults to true when preRun is set"`
 }
 
 type deleteHeartbeatInput struct {
@@ -73,18 +79,25 @@ type scheduleIDInput struct {
 }
 
 type updateScheduleInput struct {
-	ID        string  `json:"id" jsonschema:"Schedule ID"`
-	Name      *string `json:"name,omitempty" jsonschema:"New name"`
-	Cron      *string `json:"cron,omitempty" jsonschema:"New five-field cron expression; replaces an interval cadence"`
-	Every     *string `json:"every,omitempty" jsonschema:"New fixed interval such as 30m, 2h or 1d; replaces a cron cadence"`
-	Timezone  *string `json:"timezone,omitempty" jsonschema:"IANA time zone for a new cron expression"`
-	Prompt    *string `json:"prompt,omitempty" jsonschema:"New prompt"`
-	Provider  *string `json:"provider,omitempty" jsonschema:"New provider ID or provider/model"`
-	Model     *string `json:"model,omitempty" jsonschema:"New model ID"`
-	ModeID    *string `json:"modeId,omitempty" jsonschema:"New session mode"`
-	Cwd       *string `json:"cwd,omitempty" jsonschema:"New working directory"`
-	MaxRuns   *int    `json:"maxRuns,omitempty" jsonschema:"New run limit (0 clears it)"`
-	ExpiresIn *string `json:"expiresIn,omitempty" jsonschema:"New time to live from now; 'none' clears it"`
+	ID            string  `json:"id" jsonschema:"Schedule ID"`
+	Name          *string `json:"name,omitempty" jsonschema:"New name"`
+	Cron          *string `json:"cron,omitempty" jsonschema:"New five-field cron expression; replaces an interval cadence"`
+	Every         *string `json:"every,omitempty" jsonschema:"New fixed interval such as 30m, 2h or 1d; replaces a cron cadence"`
+	Timezone      *string `json:"timezone,omitempty" jsonschema:"IANA time zone for a new cron expression"`
+	Prompt        *string `json:"prompt,omitempty" jsonschema:"New prompt"`
+	Provider      *string `json:"provider,omitempty" jsonschema:"New provider ID or provider/model"`
+	Model         *string `json:"model,omitempty" jsonschema:"New model ID"`
+	ModeID        *string `json:"modeId,omitempty" jsonschema:"New session mode"`
+	Cwd           *string `json:"cwd,omitempty" jsonschema:"New working directory"`
+	MaxRuns       *int    `json:"maxRuns,omitempty" jsonschema:"New run limit (0 clears it)"`
+	ExpiresIn     *string `json:"expiresIn,omitempty" jsonschema:"New time to live from now; 'none' clears it"`
+	PreRun        *string `json:"preRun,omitempty" jsonschema:"New pre-run gate command; empty removes the gate"`
+	PreRunTimeout *string `json:"preRunTimeout,omitempty" jsonschema:"New pre-run timeout (e.g. 2m); 'none' clears it"`
+	Silent        *bool   `json:"silent,omitempty" jsonschema:"Whether successful runs stay silent"`
+}
+
+type scheduleNotifyInput struct {
+	Message string `json:"message" jsonschema:"What the user should look at and why"`
 }
 
 // applyCadence sets EveryMs/Cron/Timezone from tool input; exactly one of cron or every is required unless allowEmpty.
@@ -119,6 +132,37 @@ func expiresFromNow(raw string) (*time.Time, error) {
 	}
 	t := time.Now().UTC().Add(d)
 	return &t, nil
+}
+
+// applyPreRun sets the schedule's pre-run gate: a command (empty removes the gate) and a timeout such as 2m ("none" clears it). A nil argument leaves that part unchanged.
+func applyPreRun(sc *protocol.Schedule, command, timeout *string) error {
+	if command != nil {
+		if strings.TrimSpace(*command) == "" {
+			sc.PreRun = nil
+		} else {
+			hook := protocol.ScheduleHook{Command: strings.TrimSpace(*command)}
+			if sc.PreRun != nil {
+				hook.TimeoutMs = sc.PreRun.TimeoutMs
+			}
+			sc.PreRun = &hook
+		}
+	}
+	if timeout == nil || strings.TrimSpace(*timeout) == "" {
+		return nil
+	}
+	if sc.PreRun == nil {
+		return errors.New("preRunTimeout needs a preRun command")
+	}
+	if strings.TrimSpace(*timeout) == "none" {
+		sc.PreRun.TimeoutMs = 0
+		return nil
+	}
+	d, err := protocol.ParseEveryDuration(*timeout)
+	if err != nil {
+		return fmt.Errorf("preRunTimeout: %w", err)
+	}
+	sc.PreRun.TimeoutMs = int(d.Milliseconds())
+	return nil
 }
 
 func derefString(p *string) string {
@@ -215,7 +259,7 @@ func (s *Server) registerScheduleTools(c *catalog) {
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "create_schedule",
-		Description: "Create a recurring schedule that starts a new agent with a prompt on a cron or interval cadence",
+		Description: "Create a recurring schedule that starts a new agent with a prompt on a cron or interval cadence; an optional pre-run command decides whether each run starts",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in createScheduleInput) (*sdkmcp.CallToolResult, any, error) {
 		if strings.TrimSpace(in.Prompt) == "" {
 			return nil, nil, errors.New("prompt is required")
@@ -237,6 +281,14 @@ func (s *Server) registerScheduleTools(c *catalog) {
 		}
 		if err := applyCadence(&sc, scheduleCadenceInput{Cron: in.Cron, Every: in.Every, Timezone: in.Timezone}, false); err != nil {
 			return nil, nil, err
+		}
+		if err := applyPreRun(&sc, &in.PreRun, &in.PreRunTimeout); err != nil {
+			return nil, nil, err
+		}
+		// A gated schedule is a check: it stays silent unless asked otherwise.
+		sc.Silent = sc.PreRun != nil
+		if in.Silent != nil {
+			sc.Silent = *in.Silent
 		}
 		if in.ExpiresIn != "" {
 			exp, err := expiresFromNow(in.ExpiresIn)
@@ -307,6 +359,13 @@ func (s *Server) registerScheduleTools(c *catalog) {
 		if err := applyCadence(&sc, scheduleCadenceInput{Cron: in.Cron, Every: in.Every, Timezone: in.Timezone}, false); err != nil {
 			return nil, nil, err
 		}
+		if err := applyPreRun(&sc, &in.PreRun, &in.PreRunTimeout); err != nil {
+			return nil, nil, err
+		}
+		sc.Silent = sc.PreRun != nil
+		if in.Silent != nil {
+			sc.Silent = *in.Silent
+		}
 		if in.ExpiresIn != "" {
 			exp, err := expiresFromNow(in.ExpiresIn)
 			if err != nil {
@@ -370,7 +429,7 @@ func (s *Server) registerScheduleTools(c *catalog) {
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "update_schedule",
-		Description: "Update a schedule's name, cadence, prompt or agent settings; omitted fields stay unchanged",
+		Description: "Update a schedule's name, cadence, prompt, pre-run gate, silence or agent settings; omitted fields stay unchanged",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in updateScheduleInput) (*sdkmcp.CallToolResult, any, error) {
 		sc, err := get(in.ID)
 		if err != nil {
@@ -413,6 +472,12 @@ func (s *Server) registerScheduleTools(c *catalog) {
 				return nil, nil, err
 			}
 			sc.ExpiresAt = exp
+		}
+		if err := applyPreRun(&sc, in.PreRun, in.PreRunTimeout); err != nil {
+			return nil, nil, err
+		}
+		if in.Silent != nil {
+			sc.Silent = *in.Silent
 		}
 		saved, err := ops.UpdateSchedule(sc)
 		if err != nil {
@@ -457,6 +522,20 @@ func (s *Server) registerScheduleTools(c *catalog) {
 			return nil, nil, err
 		}
 		return jsonTextResult(run), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "schedule_notify",
+		Description: "From inside a scheduled run, ask for the user's attention with a short message. Silent schedules notify the user only through this tool",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in scheduleNotifyInput) (*sdkmcp.CallToolResult, any, error) {
+		if c.caller == "" {
+			return nil, nil, errors.New("schedule_notify must be called by the agent of a scheduled run")
+		}
+		run, err := ops.NotifyScheduleRun(c.caller, in.Message)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(map[string]any{"notified": true, "scheduleId": run.ScheduleID, "runId": run.ID}), nil, nil
 	})
 
 	addTool(c, g, &sdkmcp.Tool{

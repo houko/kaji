@@ -186,6 +186,9 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateReceipts(); err != nil {
 		return err
 	}
+	if err := s.migrateScheduleHooks(); err != nil {
+		return err
+	}
 	return s.migrateOrchestration()
 }
 
@@ -668,6 +671,7 @@ func (s *Store) DeleteSchedule(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, _ = s.db.Exec(`DELETE FROM schedule_runs WHERE schedule_id = ?`, id)
+	_, _ = s.db.Exec(`DELETE FROM schedule_hook_outages WHERE schedule_id = ?`, id)
 	_, err := s.db.Exec(`DELETE FROM schedules WHERE id = ?`, id)
 	return err
 }

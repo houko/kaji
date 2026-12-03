@@ -56,3 +56,8 @@ func (o scheduleWorkspaceOps) ArchiveWorkspace(_ context.Context, workspaceID st
 	o.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	return nil
 }
+
+// ProcessEnv is the workspace environment a schedule's pre-run gate runs with, the same one terminals and scripts get.
+func (o scheduleWorkspaceOps) ProcessEnv(workspaceID, cwd string) map[string]string {
+	return o.d.workspaceProcessEnv(workspaceID, cwd)
+}

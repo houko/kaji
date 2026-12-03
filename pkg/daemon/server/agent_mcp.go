@@ -50,6 +50,17 @@ func (d *Daemon) configureAgentTools() {
 	})
 }
 
+// scheduleNotifyAvailable reports whether an agent of providerID (agentID "" for one a schedule is about to create) is offered the schedule_notify tool: the Kaji MCP server reaches it, the schedules tool group is on and the provider's tool policy keeps the tool.
+func (d *Daemon) scheduleNotifyAvailable(providerID, agentID string) bool {
+	cfg := d.cfgMgr.Config()
+	if providerID == "" {
+		providerID = "demo"
+	}
+	return cfg.KajiToolGroupEnabled(protocol.KajiToolGroupSchedules) &&
+		cfg.KajiToolsPolicyFor(providerID).ToolEnabled("schedule_notify") &&
+		d.agents.KajiToolsOffered(providerID, agentID)
+}
+
 // loopbackAddr rewrites a wildcard listen address to the loopback address of the same family, which agents on this machine can always reach.
 func loopbackAddr(addr string) string {
 	host, port, err := net.SplitHostPort(addr)
@@ -173,6 +184,10 @@ func (o daemonOps) ScheduleLogs(id string, limit int) ([]protocol.ScheduleRun, e
 
 func (o daemonOps) RunScheduleOnce(id string) (protocol.ScheduleRun, error) {
 	return o.d.schedules.RunOnce(id)
+}
+
+func (o daemonOps) NotifyScheduleRun(agentID, message string) (protocol.ScheduleRun, error) {
+	return o.d.schedules.Notify(agentID, message)
 }
 
 func (o daemonOps) ProviderSnapshots(ctx context.Context) []protocol.ProviderSnapshotEntry {

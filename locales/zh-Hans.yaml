@@ -1372,10 +1372,30 @@ schedulesIsolationWorktree:
   message: "每次新建 worktree"
 schedulesArchiveOnFinish:
   message: "完成后归档"
+schedulesPreRun:
+  message: "运行前检查"
+schedulesPreRunDetail:
+  message: "退出码 0 运行智能体，2 跳过本次运行"
+schedulesPreRunTimeout:
+  message: "检查超时"
+schedulesSilent:
+  message: "静默运行"
+schedulesSilentDetail:
+  message: "仅在智能体请求时通知你"
 schedulesStatusCompleted:
   message: "已结束"
 schedulesStatusPaused:
   message: "已暂停"
+schedulesRunRunning:
+  message: "运行中"
+schedulesRunFailed:
+  message: "失败"
+schedulesRunSkipped:
+  message: "已跳过"
+schedulesRunQuiet:
+  message: "静默"
+schedulesRunAlerted:
+  message: "已提醒"
 schedulesRunsProgress:
   message: "已运行 {progress} 次"
 schedulesNextRunAt:

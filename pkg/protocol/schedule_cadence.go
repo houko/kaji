@@ -26,6 +26,8 @@ const (
 	ScheduleRunRunning   = "running"
 	ScheduleRunCompleted = "completed"
 	ScheduleRunFailed    = "failed"
+	// ScheduleRunSkipped is a run whose pre-run gate exited 2: no agent started and nothing notifies.
+	ScheduleRunSkipped = "skipped"
 )
 
 // TargetsAgent reports whether each run prompts an existing agent (heartbeat) instead of creating one.

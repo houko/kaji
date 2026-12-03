@@ -286,6 +286,10 @@ type Schedule struct {
 	RunCount        int        `json:"runCount,omitempty"`
 	// Completed is terminal: set when MaxRuns or ExpiresAt is reached or the target agent is gone.
 	Completed bool `json:"completed,omitempty"`
+	// PreRun is a gate command run before each run's agent starts: exit 0 runs the round, exit 2 skips it, and any other outcome fails it closed.
+	PreRun *ScheduleHook `json:"preRun,omitempty"`
+	// Silent keeps successful runs from notifying: the agent calls the schedule_notify tool when the user must look, and errors, permissions and questions still notify. Quiet rounds of new-agent schedules are archived.
+	Silent bool `json:"silent,omitempty"`
 }
 
 // ScheduleRun records one execution of a scheduled agent.
@@ -293,7 +297,7 @@ type ScheduleRun struct {
 	ID         string     `json:"id"`
 	ScheduleID string     `json:"scheduleId"`
 	AgentID    string     `json:"agentId,omitempty"`
-	Status     string     `json:"status"` // "running" | "completed" | "failed"
+	Status     string     `json:"status"` // "running" | "completed" | "failed" | "skipped"
 	Summary    string     `json:"summary,omitempty"`
 	Error      string     `json:"error,omitempty"`
 	StartedAt  time.Time  `json:"startedAt"`
@@ -302,6 +306,12 @@ type ScheduleRun struct {
 	// Per-run workspace for isolated schedules, and whether the run was triggered manually.
 	WorkspaceID string `json:"workspaceId,omitempty"`
 	Manual      bool   `json:"manual,omitempty"`
+
+	// Hook is the pre-run gate outcome when the schedule has one.
+	Hook *ScheduleHookResult `json:"hook,omitempty"`
+	// Silent marks a run dispatched as a silent round; Notified marks a run that alerted the user (schedule_notify, or a failed gate that escalated).
+	Silent   bool `json:"silent,omitempty"`
+	Notified bool `json:"notified,omitempty"`
 }
 
 // PluginManifest describes an installed Kaji/Paseo plugin.

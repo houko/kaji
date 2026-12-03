@@ -59,6 +59,45 @@ func parseExpiresIn(raw string) (*time.Time, error) {
 	return &t, nil
 }
 
+// applyPreRunFlags sets the schedule's pre-run gate from --pre-run (empty removes it) and --pre-run-timeout (0 clears it); flags that were not given leave that part unchanged.
+func applyPreRunFlags(sc *protocol.Schedule, changed func(string) bool, command string, timeout time.Duration) error {
+	if changed("pre-run") {
+		if strings.TrimSpace(command) == "" {
+			sc.PreRun = nil
+		} else {
+			hook := protocol.ScheduleHook{Command: strings.TrimSpace(command)}
+			if sc.PreRun != nil {
+				hook.TimeoutMs = sc.PreRun.TimeoutMs
+			}
+			sc.PreRun = &hook
+		}
+	}
+	if !changed("pre-run-timeout") {
+		return nil
+	}
+	if timeout < 0 {
+		return errors.New("--pre-run-timeout must not be negative")
+	}
+	if sc.PreRun == nil {
+		return errors.New("--pre-run-timeout needs a --pre-run command")
+	}
+	sc.PreRun.TimeoutMs = int(timeout.Milliseconds())
+	return nil
+}
+
+// runStatusLabel adds how a finished silent or gated run ended to its status: quiet, alerted or transient.
+func runStatusLabel(r protocol.ScheduleRun) string {
+	switch {
+	case r.Quiet():
+		return r.Status + " (quiet)"
+	case r.Notified:
+		return r.Status + " (alerted)"
+	case r.Status == protocol.ScheduleRunFailed && r.Hook != nil && r.Hook.Transient:
+		return r.Status + " (transient)"
+	}
+	return r.Status
+}
+
 func scheduleStatus(sc protocol.Schedule) string {
 	switch {
 	case sc.Completed:
@@ -142,7 +181,9 @@ func newScheduleCreateCmd() *cobra.Command {
 	var cadence scheduleCadenceFlags
 	var name, provider, mode, thinking, cwd, isolation, expiresIn string
 	var maxRuns int
-	var runNow, archiveOnFinish bool
+	var runNow, archiveOnFinish, silent bool
+	var preRun string
+	var preRunTimeout time.Duration
 	c := &cobra.Command{
 		Use:   "create <prompt>",
 		Short: "Create a schedule that starts a new agent on each run",
@@ -159,6 +200,14 @@ func newScheduleCreateCmd() *cobra.Command {
 			}
 			if err := cadence.apply(&sc, true); err != nil {
 				return err
+			}
+			if err := applyPreRunFlags(&sc, cmd.Flags().Changed, preRun, preRunTimeout); err != nil {
+				return err
+			}
+			// A gated schedule is a check: it stays silent unless --silent=false says otherwise.
+			sc.Silent = sc.PreRun != nil
+			if cmd.Flags().Changed("silent") {
+				sc.Silent = silent
 			}
 			// provider/model shorthand, e.g. codex/gpt-5.4
 			sc.Provider, sc.Model, _ = strings.Cut(provider, "/")
@@ -205,7 +254,14 @@ func newScheduleCreateCmd() *cobra.Command {
 	c.Flags().BoolVar(&archiveOnFinish, "archive-on-finish", false, "Archive each run's agent and per-run workspace when the run ends")
 	c.Flags().IntVar(&maxRuns, "max-runs", 0, "Complete the schedule after this many runs")
 	c.Flags().StringVar(&expiresIn, "expires-in", "", "Complete the schedule after this duration (e.g. 7d)")
+	registerPreRunFlags(c, &preRun, &preRunTimeout, &silent)
 	return c
+}
+
+func registerPreRunFlags(c *cobra.Command, preRun *string, preRunTimeout *time.Duration, silent *bool) {
+	c.Flags().StringVar(preRun, "pre-run", "", "Shell command run before each run with the run context as JSON on stdin: exit 0 starts the agent, exit 2 skips the run, anything else fails it")
+	c.Flags().DurationVar(preRunTimeout, "pre-run-timeout", 0, "Kill the pre-run command and fail the run after this long (0: no timeout)")
+	c.Flags().BoolVar(silent, "silent", false, "Successful runs do not notify; the agent calls schedule_notify when you must look (default: on with --pre-run)")
 }
 
 func newScheduleLsCmd() *cobra.Command {
@@ -260,6 +316,7 @@ func newScheduleInspectCmd() *cobra.Command {
 						{"Cadence", sc.CadenceLabel()}, {"Target", scheduleTarget(sc)}, {"Cwd", sc.Cwd},
 						{"Mode", sc.Mode}, {"Thinking", sc.ThinkingOption}, {"Isolation", sc.Isolation},
 						{"Archive on finish", fmt.Sprint(sc.ArchiveOnFinish)},
+						{"Pre-run", preRunLabel(sc)}, {"Silent", fmt.Sprint(sc.Silent)},
 						{"Runs", runsLabel(sc)}, {"Expires", formatOptTime(sc.ExpiresAt)},
 						{"Next run", formatOptTime(sc.NextRunAt)}, {"Last run", formatOptTime(sc.LastRunAt) + " " + sc.LastStatus},
 						{"Prompt", sc.Prompt},
@@ -275,6 +332,16 @@ func newScheduleInspectCmd() *cobra.Command {
 			})
 		},
 	}
+}
+
+func preRunLabel(sc protocol.Schedule) string {
+	if sc.PreRun == nil {
+		return ""
+	}
+	if sc.PreRun.TimeoutMs > 0 {
+		return fmt.Sprintf("%s (timeout %s)", sc.PreRun.Command, time.Duration(sc.PreRun.TimeoutMs)*time.Millisecond)
+	}
+	return sc.PreRun.Command
 }
 
 func runsLabel(sc protocol.Schedule) string {
@@ -306,7 +373,7 @@ func newScheduleLogsCmd() *cobra.Command {
 						if detail == "" {
 							detail = firstLine(r.Summary)
 						}
-						fmt.Printf("%-14s %-10s %-17s %-14s %s\n", r.ID, r.Status, r.StartedAt.Local().Format("2006-01-02 15:04"), shortID(r.AgentID), detail)
+						fmt.Printf("%-14s %-22s %-17s %-14s %s\n", r.ID, runStatusLabel(r), r.StartedAt.Local().Format("2006-01-02 15:04"), shortID(r.AgentID), detail)
 					}
 				})
 				return nil
@@ -395,7 +462,9 @@ func newScheduleUpdateCmd() *cobra.Command {
 	var cadence scheduleCadenceFlags
 	var name, prompt, provider, model, mode, cwd, isolation, expiresIn string
 	var maxRuns int
-	var archiveOnFinish, clearMaxRuns, clearExpires bool
+	var archiveOnFinish, clearMaxRuns, clearExpires, silent bool
+	var preRun string
+	var preRunTimeout time.Duration
 	c := &cobra.Command{
 		Use:   "update <id>",
 		Short: "Update an existing schedule in place",
@@ -403,7 +472,7 @@ func newScheduleUpdateCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			changed := func(flag string) bool { return cmd.Flags().Changed(flag) }
 			anyChanged := false
-			for _, f := range []string{"every", "cron", "timezone", "name", "prompt", "provider", "model", "mode", "cwd", "isolation", "archive-on-finish", "max-runs", "no-max-runs", "expires-in", "no-expires-in"} {
+			for _, f := range []string{"every", "cron", "timezone", "name", "prompt", "provider", "model", "mode", "cwd", "isolation", "archive-on-finish", "max-runs", "no-max-runs", "expires-in", "no-expires-in", "pre-run", "pre-run-timeout", "silent"} {
 				anyChanged = anyChanged || changed(f)
 			}
 			if !anyChanged {
@@ -451,6 +520,12 @@ func newScheduleUpdateCmd() *cobra.Command {
 				if changed("archive-on-finish") {
 					sc.ArchiveOnFinish = archiveOnFinish
 				}
+				if err := applyPreRunFlags(&sc, changed, preRun, preRunTimeout); err != nil {
+					return err
+				}
+				if changed("silent") {
+					sc.Silent = silent
+				}
 				switch {
 				case clearMaxRuns:
 					sc.MaxRuns = 0
@@ -492,5 +567,6 @@ func newScheduleUpdateCmd() *cobra.Command {
 	c.Flags().BoolVar(&clearMaxRuns, "no-max-runs", false, "Clear the run limit")
 	c.Flags().StringVar(&expiresIn, "expires-in", "", "Set the time to live from now")
 	c.Flags().BoolVar(&clearExpires, "no-expires-in", false, "Clear the expiration")
+	registerPreRunFlags(c, &preRun, &preRunTimeout, &silent)
 	return c
 }

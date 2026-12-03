@@ -53,6 +53,12 @@ type scheduleForm struct {
 	maxRuns   *core.Signal[string]
 	isolation *core.Signal[string]
 	archive   *core.Signal[bool]
+	preRun    *core.Signal[string]
+	// preRunTimeout is a duration such as 2m; empty means no timeout.
+	preRunTimeout *core.Signal[string]
+	silent        *core.Signal[bool]
+	// silentTouched stops a new schedule's Silent switch from following its pre-run command once the user set it.
+	silentTouched *core.Signal[bool]
 }
 
 func newScheduleForm(cx *core.Scope) *scheduleForm {
@@ -73,6 +79,11 @@ func newScheduleForm(cx *core.Scope) *scheduleForm {
 		maxRuns:   core.NewSignal(cx, ""),
 		isolation: core.NewSignal(cx, protocol.ScheduleIsolationNone),
 		archive:   core.NewSignal(cx, false),
+
+		preRun:        core.NewSignal(cx, ""),
+		preRunTimeout: core.NewSignal(cx, ""),
+		silent:        core.NewSignal(cx, false),
+		silentTouched: core.NewSignal(cx, false),
 	}
 }
 
@@ -93,6 +104,23 @@ func (f *scheduleForm) reset(defaultProvider string) {
 	f.maxRuns.Set("")
 	f.isolation.Set(protocol.ScheduleIsolationNone)
 	f.archive.Set(false)
+	f.preRun.Set("")
+	f.preRunTimeout.Set("")
+	f.silent.Set(false)
+	f.silentTouched.Set(false)
+}
+
+// setPreRun edits the pre-run command; a new schedule with a command is a check, so it turns silent until the user sets the switch.
+func (f *scheduleForm) setPreRun(v string) {
+	f.preRun.Set(v)
+	if f.editingID.GetUntracked() == "" && !f.silentTouched.GetUntracked() {
+		f.silent.Set(strings.TrimSpace(v) != "")
+	}
+}
+
+func (f *scheduleForm) setSilent(v bool) {
+	f.silent.Set(v)
+	f.silentTouched.Set(true)
 }
 
 func (f *scheduleForm) load(sc protocol.Schedule) {
@@ -131,10 +159,20 @@ func (f *scheduleForm) load(sc protocol.Schedule) {
 	}
 	f.isolation.Set(sc.Isolation)
 	f.archive.Set(sc.ArchiveOnFinish)
+	f.preRun.Set("")
+	f.preRunTimeout.Set("")
+	if sc.PreRun != nil {
+		f.preRun.Set(sc.PreRun.Command)
+		if sc.PreRun.TimeoutMs > 0 {
+			f.preRunTimeout.Set(protocol.FormatEveryDuration(time.Duration(sc.PreRun.TimeoutMs) * time.Millisecond))
+		}
+	}
+	f.silent.Set(sc.Silent)
+	f.silentTouched.Set(true)
 }
 
 // apply writes the form onto base (the edited schedule, or a new one) and validates what the daemon would otherwise reject late.
-func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, agentRequired string) (protocol.Schedule, error) {
+func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, preRunTimeoutLabel, agentRequired string) (protocol.Schedule, error) {
 	sc := base
 	sc.Name = strings.TrimSpace(f.name.GetUntracked())
 	sc.Prompt = strings.TrimSpace(f.prompt.GetUntracked())
@@ -183,6 +221,18 @@ func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, agentRequired
 		}
 		sc.MaxRuns = n
 	}
+	sc.PreRun = nil
+	if cmd := strings.TrimSpace(f.preRun.GetUntracked()); cmd != "" {
+		sc.PreRun = &protocol.ScheduleHook{Command: cmd}
+		if raw := strings.TrimSpace(f.preRunTimeout.GetUntracked()); raw != "" {
+			d, err := protocol.ParseEveryDuration(raw)
+			if err != nil {
+				return sc, fmt.Errorf("%s: %q", preRunTimeoutLabel, raw)
+			}
+			sc.PreRun.TimeoutMs = int(d.Milliseconds())
+		}
+	}
+	sc.Silent = f.silent.GetUntracked()
 	return sc, nil
 }
 
@@ -240,7 +290,7 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 			base.Cwd = ws.Cwd
 			base.WorkspaceID = ws.ID
 		}
-		sc, err := form.apply(base, locales.SchedulesMaxRuns(cx), locales.SchedulesAgentRequired(cx))
+		sc, err := form.apply(base, locales.SchedulesMaxRuns(cx), locales.SchedulesPreRunTimeout(cx), locales.SchedulesAgentRequired(cx))
 		if err != nil {
 			app.NotifyError(err.Error())
 			return
@@ -495,6 +545,31 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 					Control:   formControl(ui.Input{TestID: "sched-max-runs", Value: form.maxRuns.Get, OnChange: form.maxRuns.Set, Placeholder: "∞", LabelFunc: func() string { return locales.SchedulesMaxRuns(cx) }}),
 				}
 			},
+			"preRun": func(cx *core.Scope) core.Node {
+				return ui.FormRow{
+					TitleFunc:  func() string { return locales.SchedulesPreRun(cx) },
+					DetailFunc: func() string { return locales.SchedulesPreRunDetail(cx) },
+					Control:    formControl(ui.Input{TestID: "sched-pre-run", Value: form.preRun.Get, OnChange: form.setPreRun, Placeholder: "./scripts/has-new-work.sh", LabelFunc: func() string { return locales.SchedulesPreRun(cx) }}),
+				}
+			},
+			"preRunTimeout": func(cx *core.Scope) core.Node {
+				return ui.FormRow{
+					TitleFunc: func() string { return locales.SchedulesPreRunTimeout(cx) },
+					Control:   formControl(ui.Input{TestID: "sched-pre-run-timeout", Value: form.preRunTimeout.Get, OnChange: form.preRunTimeout.Set, Placeholder: "2m", LabelFunc: func() string { return locales.SchedulesPreRunTimeout(cx) }}),
+				}
+			},
+			"silent": func(cx *core.Scope) core.Node {
+				return ui.FormRow{
+					TitleFunc:  func() string { return locales.SchedulesSilent(cx) },
+					DetailFunc: func() string { return locales.SchedulesSilentDetail(cx) },
+					Control: ui.Switch{
+						TestID:    "sched-silent",
+						Checked:   form.silent.Get,
+						OnChange:  form.setSilent,
+						LabelFunc: func() string { return locales.SchedulesSilent(cx) },
+					},
+				}
+			},
 			"prompt": func(cx *core.Scope) core.Node {
 				return ui.FormRow{
 					TitleFunc: func() string { return locales.SchedulesPrompt(cx) },
@@ -530,7 +605,11 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 				}
 				keys = append(keys, "isolation", "archive")
 			}
-			return append(keys, "maxRuns", "prompt")
+			keys = append(keys, "maxRuns", "preRun")
+			if strings.TrimSpace(form.preRun.Get()) != "" {
+				keys = append(keys, "preRunTimeout")
+			}
+			return append(keys, "silent", "prompt")
 		}
 		return ui.FormSection{
 			TitleFunc: func() string {
@@ -620,12 +699,25 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 																Children: []core.Node{
 																	core.Each(app.ScheduleRuns.Get, func(r protocol.ScheduleRun) string { return r.ID },
 																		func(cx *core.Scope, rItem func() protocol.ScheduleRun, _ func() int) core.Node {
-																			r := rItem()
+																			// A run keeps its key while it moves from running to its outcome, so the row reads it reactively.
 																			return ui.FormRow{
-																				Title:  r.StartedAt.Local().Format("2006-01-02 15:04:05"),
-																				Detail: r.Error,
+																				Title: rItem().StartedAt.Local().Format("2006-01-02 15:04:05"),
+																				DetailFunc: func() string {
+																					// A skip's summary is the first line its pre-run check printed.
+																					if r := rItem(); r.Status == protocol.ScheduleRunSkipped {
+																						return r.Summary
+																					}
+																					return rItem().Error
+																				},
 																				Control: ui.Badge{
-																					Text: r.Status,
+																					TextFunc: func() string {
+																						text, _ := scheduleRunBadge(cx, rItem())
+																						return text
+																					},
+																					VariantFunc: func() ui.BadgeVariant {
+																						_, variant := scheduleRunBadge(cx, rItem())
+																						return variant
+																					},
 																				},
 																			}
 																		}),
@@ -839,6 +931,23 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 			},
 		},
 	}
+}
+
+// scheduleRunBadge labels a run's outcome: a silent run that finished without asking for the user is quiet, and one that alerted (through schedule_notify or a failed pre-run check) says so.
+func scheduleRunBadge(cx *core.Scope, r protocol.ScheduleRun) (string, ui.BadgeVariant) {
+	switch {
+	case r.Status == protocol.ScheduleRunRunning:
+		return locales.SchedulesRunRunning(cx), ui.BadgeAccent
+	case r.Status == protocol.ScheduleRunSkipped:
+		return locales.SchedulesRunSkipped(cx), ui.BadgeNeutral
+	case r.Status == protocol.ScheduleRunFailed:
+		return locales.SchedulesRunFailed(cx), ui.BadgeDanger
+	case r.Quiet():
+		return locales.SchedulesRunQuiet(cx), ui.BadgeNeutral
+	case r.Notified:
+		return locales.SchedulesRunAlerted(cx), ui.BadgeWarn
+	}
+	return locales.SchedulesStatusCompleted(cx), ui.BadgeSuccess
 }
 
 // scheduleCadenceLabel localizes interval cadences; cron cadences show the expression and its time zone.
