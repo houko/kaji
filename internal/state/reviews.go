@@ -27,7 +27,7 @@ func newReviewsState(cx *core.Scope, s *AppState) *ReviewsState {
 	return &ReviewsState{
 		app:         s,
 		byID:        core.NewSignalFunc(cx, map[string]protocol.ReviewRun(nil), nil),
-		Checks:      core.NewSignal[[]protocol.ReviewCheck](cx, nil),
+		Checks:      core.NewSignalFunc(cx, []protocol.ReviewCheck(nil), nil),
 		ChecksError: core.NewSignal(cx, ""),
 		Picked:      core.NewSignalFunc(cx, []string(nil), slices.Equal[[]string]),
 	}
@@ -57,7 +57,6 @@ func (r *ReviewsState) ForAgent(agentID string) *protocol.ReviewRun {
 			continue
 		}
 		if best == nil || run.CreatedAt.After(best.CreatedAt) {
-			run := run
 			best = &run
 		}
 	}
