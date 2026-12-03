@@ -1494,7 +1494,7 @@ func newAgentCmd() *cobra.Command {
 		newStopCmd(), newDeleteAgentCmd(), newSendCmd(), newInspectCmd(), newWaitCmd(),
 		newModeCmd(), newArchiveAgentCmd(), newReloadCmd(), newResumeCmd(), newDetachCmd(), newUpdateAgentCmd(),
 	)
-	cmd.AddCommand(newAgentBackgroundCmd(), newAgentSubagentsCmd(), newAgentGoalCmd())
+	cmd.AddCommand(newAgentBackgroundCmd(), newAgentSubagentsCmd(), newAgentGoalCmd(), newAgentCompactCmd())
 	cmd.AddCommand(newAgentMoveCmd(protocol.AgentMoveModeMove), newAgentMoveCmd(protocol.AgentMoveModeCopy))
 	return cmd
 }

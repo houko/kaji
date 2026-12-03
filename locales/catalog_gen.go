@@ -94,6 +94,12 @@ var Parameters = map[string][]string{
 	"QuestionAttachmentLimit":        {"count"},
 	"WorkspaceNestedUnder":           {"title"},
 	"WorkspaceCreatedByNamedAgent":   {"agent"},
+	"CompactionTokens":               {"before", "after"},
+	"CompactionTokensLeft":           {"after"},
+	"ContextAutoCompactAt":           {"percent"},
+	"ContextCompactions":             {"count"},
+	"AutoCompactDefaultAt":           {"percent"},
+	"AutoCompactAt":                  {"percent"},
 	"CleanupScanning":                {"done", "total"},
 	"CleanupSelected":                {"count"},
 	"CleanupSelectRow":               {"title"},
@@ -287,6 +293,12 @@ type Translation struct {
 	QuestionAttachmentLimit        func(count string) string
 	WorkspaceNestedUnder           func(title string) string
 	WorkspaceCreatedByNamedAgent   func(agent string) string
+	CompactionTokens               func(before string, after string) string
+	CompactionTokensLeft           func(after string) string
+	ContextAutoCompactAt           func(percent string) string
+	ContextCompactions             func(count int) string
+	AutoCompactDefaultAt           func(percent string) string
+	AutoCompactAt                  func(percent string) string
 	CleanupScanning                func(done string, total string) string
 	CleanupSelected                func(count int) string
 	CleanupSelectRow               func(title string) string
@@ -867,6 +879,20 @@ const (
 	textContextOutputTokens
 	textContextEstCost
 	textContextCompactNow
+	textCompactionRunning
+	textCompactionDone
+	textCompactionAuto
+	textCompactionOverflow
+	textCompactionFailed
+	textCompactionCanceled
+	textCompactionHandoff
+	textCompactUnsupportedTitle
+	textCompactUnsupportedMessage
+	textCompactStartFresh
+	textContextAutoCompactOff
+	textAutoCompactMenu
+	textAutoCompactDefaultOff
+	textAutoCompactOff
 	textDiagnosticsTitle
 	textDiagnosticsCopy
 	textDiagnosticsCopied
@@ -1540,6 +1566,11 @@ const (
 	textSettingsBrowserToolsDetail
 	textSettingsUsageLimitAutoResume
 	textSettingsUsageLimitAutoResumeDetail
+	textSettingsAutoCompact
+	textSettingsAutoCompactDetail
+	textSettingsAutoCompactThreshold
+	textSettingsAutoCompactInstructions
+	textSettingsAutoCompactInstructionsPlaceholder
 	textVoiceMute
 	textVoiceUnmute
 	textVoiceStateMuted
@@ -2177,6 +2208,20 @@ var keyOfText = [numTexts]string{
 	"contextOutputTokens",
 	"contextEstCost",
 	"contextCompactNow",
+	"compactionRunning",
+	"compactionDone",
+	"compactionAuto",
+	"compactionOverflow",
+	"compactionFailed",
+	"compactionCanceled",
+	"compactionHandoff",
+	"compactUnsupportedTitle",
+	"compactUnsupportedMessage",
+	"compactStartFresh",
+	"contextAutoCompactOff",
+	"autoCompactMenu",
+	"autoCompactDefaultOff",
+	"autoCompactOff",
 	"diagnosticsTitle",
 	"diagnosticsCopy",
 	"diagnosticsCopied",
@@ -2850,6 +2895,11 @@ var keyOfText = [numTexts]string{
 	"settingsBrowserToolsDetail",
 	"settingsUsageLimitAutoResume",
 	"settingsUsageLimitAutoResumeDetail",
+	"settingsAutoCompact",
+	"settingsAutoCompactDetail",
+	"settingsAutoCompactThreshold",
+	"settingsAutoCompactInstructions",
+	"settingsAutoCompactInstructionsPlaceholder",
 	"voiceMute",
 	"voiceUnmute",
 	"voiceStateMuted",
@@ -3485,6 +3535,20 @@ var textsEn = i18n.NewTexts(""+
 	"Output tokens"+
 	"Estimated cost"+
 	"Compact context"+
+	"Compacting context…"+
+	"Compacted"+
+	"Auto-compacted"+
+	"Context window full, compacted"+
+	"Compaction failed"+
+	"Compaction canceled"+
+	"Started a fresh session with the chat history"+
+	"This provider cannot compact natively"+
+	"Start a fresh session seeded with this conversation's chat history instead? The conversation stays as it is."+
+	"Start fresh with a handoff"+
+	"Auto-compact off"+
+	"Auto-compact"+
+	"Default (off)"+
+	"Off"+
 	"System Diagnostics"+
 	"Copy diagnostics JSON"+
 	"Diagnostics report copied to clipboard"+
@@ -4158,6 +4222,11 @@ var textsEn = i18n.NewTexts(""+
 	"Let agents open, read and control browser tabs through the browser_* MCP tools"+
 	"Continue after usage limits reset"+
 	"When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets"+
+	"Auto-compact context"+
+	"Once a finished turn fills an agent's context window to the threshold, compact it with the provider's native /compact before the agent continues"+
+	"Auto-compact threshold"+
+	"Auto-compact instructions"+
+	"What the summary must keep"+
 	"Mute"+
 	"Unmute"+
 	"Muted"+
@@ -4790,6 +4859,20 @@ var textsEn = i18n.NewTexts(""+
 		13,
 		14,
 		15,
+		21,
+		9,
+		14,
+		30,
+		17,
+		19,
+		45,
+		37,
+		108,
+		26,
+		16,
+		12,
+		13,
+		3,
 		18,
 		21,
 		38,
@@ -5463,6 +5546,11 @@ var textsEn = i18n.NewTexts(""+
 		78,
 		33,
 		114,
+		20,
+		144,
+		22,
+		25,
+		26,
 		4,
 		6,
 		5,
@@ -6098,6 +6186,20 @@ var textsJa = i18n.NewTexts(""+
 	"出力トークン"+
 	"推定コスト"+
 	"コンテキストを圧縮"+
+	"コンテキストを圧縮中…"+
+	"圧縮しました"+
+	"自動で圧縮しました"+
+	"コンテキストウィンドウが満杯のため圧縮しました"+
+	"圧縮に失敗しました"+
+	"圧縮をキャンセルしました"+
+	"会話履歴で新しいセッションを開始しました"+
+	"このプロバイダーはネイティブの圧縮に対応していません"+
+	"代わりに、この会話の履歴を引き継いだ新しいセッションを開始しますか？会話はそのまま残ります。"+
+	"引き継いで新しく開始"+
+	"自動圧縮はオフ"+
+	"自動圧縮"+
+	"デフォルト（オフ）"+
+	"オフ"+
 	"システム診断"+
 	"診断 JSON をコピー"+
 	"診断レポートをクリップボードにコピーしました"+
@@ -6771,6 +6873,11 @@ var textsJa = i18n.NewTexts(""+
 	"browser_* MCP ツールでエージェントがブラウザーのタブを開き、読み取り、操作できるようにします"+
 	"使用量上限のリセット後に自動で再開"+
 	"Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開します"+
+	"コンテキストを自動圧縮"+
+	"ターン終了時にエージェントのコンテキストウィンドウがしきい値まで埋まったら、続行する前にプロバイダーのネイティブ /compact で圧縮します"+
+	"自動圧縮のしきい値"+
+	"自動圧縮の指示"+
+	"要約に必ず残す内容"+
 	"ミュート"+
 	"ミュート解除"+
 	"ミュート中"+
@@ -7403,6 +7510,20 @@ var textsJa = i18n.NewTexts(""+
 		18,
 		15,
 		27,
+		33,
+		18,
+		27,
+		69,
+		27,
+		36,
+		60,
+		78,
+		138,
+		30,
+		21,
+		12,
+		27,
+		6,
 		18,
 		24,
 		66,
@@ -8076,6 +8197,11 @@ var textsJa = i18n.NewTexts(""+
 		131,
 		51,
 		151,
+		33,
+		196,
+		27,
+		21,
+		27,
 		12,
 		18,
 		15,
@@ -8711,6 +8837,20 @@ var textsZhHans = i18n.NewTexts(""+
 	"输出 Token"+
 	"预估费用"+
 	"立即压缩上下文"+
+	"正在压缩上下文…"+
+	"已压缩"+
+	"已自动压缩"+
+	"上下文窗口已满，已压缩"+
+	"压缩失败"+
+	"已取消压缩"+
+	"已用对话记录开始新会话"+
+	"此提供方不支持原生压缩"+
+	"改为开始一个新会话，并用这段对话的记录作为开头？当前对话保持不变。"+
+	"用交接开始新会话"+
+	"自动压缩已关闭"+
+	"自动压缩"+
+	"默认（关闭）"+
+	"关闭"+
 	"系统诊断信息"+
 	"复制诊断 JSON"+
 	"已复制诊断报告到剪贴板"+
@@ -9384,6 +9524,11 @@ var textsZhHans = i18n.NewTexts(""+
 	"允许智能体通过 browser_* MCP 工具打开、读取和操作浏览器标签页"+
 	"用量上限重置后自动继续"+
 	"Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续"+
+	"自动压缩上下文"+
+	"回合结束后若代理的上下文窗口用量达到阈值，先用提供方原生的 /compact 压缩，再继续工作"+
+	"自动压缩阈值"+
+	"自动压缩说明"+
+	"摘要必须保留的内容"+
 	"静音"+
 	"取消静音"+
 	"已静音"+
@@ -10016,6 +10161,20 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		12,
 		21,
+		24,
+		9,
+		15,
+		33,
+		12,
+		15,
+		33,
+		33,
+		99,
+		24,
+		21,
+		12,
+		18,
+		6,
 		18,
 		17,
 		33,
@@ -10689,6 +10848,11 @@ var textsZhHans = i18n.NewTexts(""+
 		84,
 		33,
 		94,
+		21,
+		121,
+		18,
+		18,
+		27,
 		6,
 		12,
 		9,
@@ -11088,6 +11252,24 @@ func Supply(lang string, t Translation) {
 	}
 	if t.WorkspaceCreatedByNamedAgent != nil {
 		s.WorkspaceCreatedByNamedAgent = t.WorkspaceCreatedByNamedAgent
+	}
+	if t.CompactionTokens != nil {
+		s.CompactionTokens = t.CompactionTokens
+	}
+	if t.CompactionTokensLeft != nil {
+		s.CompactionTokensLeft = t.CompactionTokensLeft
+	}
+	if t.ContextAutoCompactAt != nil {
+		s.ContextAutoCompactAt = t.ContextAutoCompactAt
+	}
+	if t.ContextCompactions != nil {
+		s.ContextCompactions = t.ContextCompactions
+	}
+	if t.AutoCompactDefaultAt != nil {
+		s.AutoCompactDefaultAt = t.AutoCompactDefaultAt
+	}
+	if t.AutoCompactAt != nil {
+		s.AutoCompactAt = t.AutoCompactAt
 	}
 	if t.CleanupScanning != nil {
 		s.CleanupScanning = t.CleanupScanning
@@ -16080,6 +16262,282 @@ func ContextCompactNow(cx *core.Scope) string { return For(cx).ContextCompactNow
 
 // ContextCompactNow is the package's ContextCompactNow in the language of msgs.
 func (msgs Messages) ContextCompactNow() string { return msgs.text(textContextCompactNow) }
+
+// CompactionRunning says "Compacting context…"
+// in the language the app shows under cx.
+func CompactionRunning(cx *core.Scope) string { return For(cx).CompactionRunning() }
+
+// CompactionRunning is the package's CompactionRunning in the language of msgs.
+func (msgs Messages) CompactionRunning() string { return msgs.text(textCompactionRunning) }
+
+// CompactionDone says "Compacted"
+// in the language the app shows under cx.
+func CompactionDone(cx *core.Scope) string { return For(cx).CompactionDone() }
+
+// CompactionDone is the package's CompactionDone in the language of msgs.
+func (msgs Messages) CompactionDone() string { return msgs.text(textCompactionDone) }
+
+// CompactionAuto says "Auto-compacted"
+// in the language the app shows under cx.
+func CompactionAuto(cx *core.Scope) string { return For(cx).CompactionAuto() }
+
+// CompactionAuto is the package's CompactionAuto in the language of msgs.
+func (msgs Messages) CompactionAuto() string { return msgs.text(textCompactionAuto) }
+
+// CompactionOverflow says "Context window full, compacted"
+// in the language the app shows under cx.
+func CompactionOverflow(cx *core.Scope) string { return For(cx).CompactionOverflow() }
+
+// CompactionOverflow is the package's CompactionOverflow in the language of msgs.
+func (msgs Messages) CompactionOverflow() string { return msgs.text(textCompactionOverflow) }
+
+// CompactionTokens says "{before} → {after} tokens"
+// in the language the app shows under cx.
+func CompactionTokens(cx *core.Scope, before string, after string) string {
+	return For(cx).CompactionTokens(before, after)
+}
+
+// CompactionTokens is the package's CompactionTokens in the language of msgs.
+func (msgs Messages) CompactionTokens(before string, after string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CompactionTokens(before, after))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].CompactionTokens; f != nil {
+			return f(before, after)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(before) + " → " + msgs.arg(after) + " tokens"
+		case "ja":
+			return before + " → " + after + " トークン"
+		case "zh-Hans":
+			return before + " → " + after + " tokens"
+		}
+	}
+}
+
+// CompactionTokensLeft says "{after} tokens left"
+// in the language the app shows under cx.
+func CompactionTokensLeft(cx *core.Scope, after string) string {
+	return For(cx).CompactionTokensLeft(after)
+}
+
+// CompactionTokensLeft is the package's CompactionTokensLeft in the language of msgs.
+func (msgs Messages) CompactionTokensLeft(after string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CompactionTokensLeft(after))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].CompactionTokensLeft; f != nil {
+			return f(after)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(after) + " tokens left"
+		case "ja":
+			return "残り " + after + " トークン"
+		case "zh-Hans":
+			return "剩余 " + after + " tokens"
+		}
+	}
+}
+
+// CompactionFailed says "Compaction failed"
+// in the language the app shows under cx.
+func CompactionFailed(cx *core.Scope) string { return For(cx).CompactionFailed() }
+
+// CompactionFailed is the package's CompactionFailed in the language of msgs.
+func (msgs Messages) CompactionFailed() string { return msgs.text(textCompactionFailed) }
+
+// CompactionCanceled says "Compaction canceled"
+// in the language the app shows under cx.
+func CompactionCanceled(cx *core.Scope) string { return For(cx).CompactionCanceled() }
+
+// CompactionCanceled is the package's CompactionCanceled in the language of msgs.
+func (msgs Messages) CompactionCanceled() string { return msgs.text(textCompactionCanceled) }
+
+// CompactionHandoff says "Started a fresh session with the chat history"
+// in the language the app shows under cx.
+func CompactionHandoff(cx *core.Scope) string { return For(cx).CompactionHandoff() }
+
+// CompactionHandoff is the package's CompactionHandoff in the language of msgs.
+func (msgs Messages) CompactionHandoff() string { return msgs.text(textCompactionHandoff) }
+
+// CompactUnsupportedTitle says "This provider cannot compact natively"
+// in the language the app shows under cx.
+func CompactUnsupportedTitle(cx *core.Scope) string { return For(cx).CompactUnsupportedTitle() }
+
+// CompactUnsupportedTitle is the package's CompactUnsupportedTitle in the language of msgs.
+func (msgs Messages) CompactUnsupportedTitle() string { return msgs.text(textCompactUnsupportedTitle) }
+
+// CompactUnsupportedMessage says "Start a fresh session seeded with this conversation's chat history instead? The conversation stays as it is."
+// in the language the app shows under cx.
+func CompactUnsupportedMessage(cx *core.Scope) string { return For(cx).CompactUnsupportedMessage() }
+
+// CompactUnsupportedMessage is the package's CompactUnsupportedMessage in the language of msgs.
+func (msgs Messages) CompactUnsupportedMessage() string {
+	return msgs.text(textCompactUnsupportedMessage)
+}
+
+// CompactStartFresh says "Start fresh with a handoff"
+// in the language the app shows under cx.
+func CompactStartFresh(cx *core.Scope) string { return For(cx).CompactStartFresh() }
+
+// CompactStartFresh is the package's CompactStartFresh in the language of msgs.
+func (msgs Messages) CompactStartFresh() string { return msgs.text(textCompactStartFresh) }
+
+// ContextAutoCompactAt says "Auto-compact at {percent}%"
+// in the language the app shows under cx.
+func ContextAutoCompactAt(cx *core.Scope, percent string) string {
+	return For(cx).ContextAutoCompactAt(percent)
+}
+
+// ContextAutoCompactAt is the package's ContextAutoCompactAt in the language of msgs.
+func (msgs Messages) ContextAutoCompactAt(percent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ContextAutoCompactAt(percent))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ContextAutoCompactAt; f != nil {
+			return f(percent)
+		}
+		switch lang {
+		case "", "en":
+			return "Auto-compact at " + msgs.arg(percent) + "%"
+		case "ja":
+			return percent + "% で自動圧縮"
+		case "zh-Hans":
+			return "达到 " + percent + "% 时自动压缩"
+		}
+	}
+}
+
+// ContextAutoCompactOff says "Auto-compact off"
+// in the language the app shows under cx.
+func ContextAutoCompactOff(cx *core.Scope) string { return For(cx).ContextAutoCompactOff() }
+
+// ContextAutoCompactOff is the package's ContextAutoCompactOff in the language of msgs.
+func (msgs Messages) ContextAutoCompactOff() string { return msgs.text(textContextAutoCompactOff) }
+
+// ContextCompactions says "{count, plural, one {Compacted # time} other {Compacted # times}}"
+// in the language the app shows under cx.
+func ContextCompactions(cx *core.Scope, count int) string { return For(cx).ContextCompactions(count) }
+
+// ContextCompactions is the package's ContextCompactions in the language of msgs.
+func (msgs Messages) ContextCompactions(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ContextCompactions(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ContextCompactions; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Compacted ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" time")
+			default:
+				b.WriteString("Compacted ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" times")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 回圧縮済み")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("已压缩 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 次")
+			}
+			return b.String()
+		}
+	}
+}
+
+// AutoCompactMenu says "Auto-compact"
+// in the language the app shows under cx.
+func AutoCompactMenu(cx *core.Scope) string { return For(cx).AutoCompactMenu() }
+
+// AutoCompactMenu is the package's AutoCompactMenu in the language of msgs.
+func (msgs Messages) AutoCompactMenu() string { return msgs.text(textAutoCompactMenu) }
+
+// AutoCompactDefaultAt says "Default ({percent}%)"
+// in the language the app shows under cx.
+func AutoCompactDefaultAt(cx *core.Scope, percent string) string {
+	return For(cx).AutoCompactDefaultAt(percent)
+}
+
+// AutoCompactDefaultAt is the package's AutoCompactDefaultAt in the language of msgs.
+func (msgs Messages) AutoCompactDefaultAt(percent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AutoCompactDefaultAt(percent))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AutoCompactDefaultAt; f != nil {
+			return f(percent)
+		}
+		switch lang {
+		case "", "en":
+			return "Default (" + msgs.arg(percent) + "%)"
+		case "ja":
+			return "デフォルト（" + percent + "%）"
+		case "zh-Hans":
+			return "默认（" + percent + "%）"
+		}
+	}
+}
+
+// AutoCompactDefaultOff says "Default (off)"
+// in the language the app shows under cx.
+func AutoCompactDefaultOff(cx *core.Scope) string { return For(cx).AutoCompactDefaultOff() }
+
+// AutoCompactDefaultOff is the package's AutoCompactDefaultOff in the language of msgs.
+func (msgs Messages) AutoCompactDefaultOff() string { return msgs.text(textAutoCompactDefaultOff) }
+
+// AutoCompactOff says "Off"
+// in the language the app shows under cx.
+func AutoCompactOff(cx *core.Scope) string { return For(cx).AutoCompactOff() }
+
+// AutoCompactOff is the package's AutoCompactOff in the language of msgs.
+func (msgs Messages) AutoCompactOff() string { return msgs.text(textAutoCompactOff) }
+
+// AutoCompactAt says "At {percent}%"
+// in the language the app shows under cx.
+func AutoCompactAt(cx *core.Scope, percent string) string { return For(cx).AutoCompactAt(percent) }
+
+// AutoCompactAt is the package's AutoCompactAt in the language of msgs.
+func (msgs Messages) AutoCompactAt(percent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AutoCompactAt(percent))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AutoCompactAt; f != nil {
+			return f(percent)
+		}
+		switch lang {
+		case "", "en":
+			return "At " + msgs.arg(percent) + "%"
+		case "ja":
+			return percent + "% で圧縮"
+		case "zh-Hans":
+			return "达到 " + percent + "% 时"
+		}
+	}
+}
 
 // DiagnosticsTitle says "System Diagnostics"
 // in the language the app shows under cx.
@@ -23151,6 +23609,55 @@ func SettingsUsageLimitAutoResumeDetail(cx *core.Scope) string {
 // SettingsUsageLimitAutoResumeDetail is the package's SettingsUsageLimitAutoResumeDetail in the language of msgs.
 func (msgs Messages) SettingsUsageLimitAutoResumeDetail() string {
 	return msgs.text(textSettingsUsageLimitAutoResumeDetail)
+}
+
+// SettingsAutoCompact says "Auto-compact context"
+// in the language the app shows under cx.
+func SettingsAutoCompact(cx *core.Scope) string { return For(cx).SettingsAutoCompact() }
+
+// SettingsAutoCompact is the package's SettingsAutoCompact in the language of msgs.
+func (msgs Messages) SettingsAutoCompact() string { return msgs.text(textSettingsAutoCompact) }
+
+// SettingsAutoCompactDetail says "Once a finished turn fills an agent's context window to the threshold, compact it with the provider's native /compact before the agent continues"
+// in the language the app shows under cx.
+func SettingsAutoCompactDetail(cx *core.Scope) string { return For(cx).SettingsAutoCompactDetail() }
+
+// SettingsAutoCompactDetail is the package's SettingsAutoCompactDetail in the language of msgs.
+func (msgs Messages) SettingsAutoCompactDetail() string {
+	return msgs.text(textSettingsAutoCompactDetail)
+}
+
+// SettingsAutoCompactThreshold says "Auto-compact threshold"
+// in the language the app shows under cx.
+func SettingsAutoCompactThreshold(cx *core.Scope) string {
+	return For(cx).SettingsAutoCompactThreshold()
+}
+
+// SettingsAutoCompactThreshold is the package's SettingsAutoCompactThreshold in the language of msgs.
+func (msgs Messages) SettingsAutoCompactThreshold() string {
+	return msgs.text(textSettingsAutoCompactThreshold)
+}
+
+// SettingsAutoCompactInstructions says "Auto-compact instructions"
+// in the language the app shows under cx.
+func SettingsAutoCompactInstructions(cx *core.Scope) string {
+	return For(cx).SettingsAutoCompactInstructions()
+}
+
+// SettingsAutoCompactInstructions is the package's SettingsAutoCompactInstructions in the language of msgs.
+func (msgs Messages) SettingsAutoCompactInstructions() string {
+	return msgs.text(textSettingsAutoCompactInstructions)
+}
+
+// SettingsAutoCompactInstructionsPlaceholder says "What the summary must keep"
+// in the language the app shows under cx.
+func SettingsAutoCompactInstructionsPlaceholder(cx *core.Scope) string {
+	return For(cx).SettingsAutoCompactInstructionsPlaceholder()
+}
+
+// SettingsAutoCompactInstructionsPlaceholder is the package's SettingsAutoCompactInstructionsPlaceholder in the language of msgs.
+func (msgs Messages) SettingsAutoCompactInstructionsPlaceholder() string {
+	return msgs.text(textSettingsAutoCompactInstructionsPlaceholder)
 }
 
 // VoiceMute says "Mute"

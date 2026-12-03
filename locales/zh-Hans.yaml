@@ -976,6 +976,46 @@ contextEstCost:
   message: 预估费用
 contextCompactNow:
   message: 立即压缩上下文
+compactionRunning:
+  message: 正在压缩上下文…
+compactionDone:
+  message: 已压缩
+compactionAuto:
+  message: 已自动压缩
+compactionOverflow:
+  message: 上下文窗口已满，已压缩
+compactionTokens:
+  message: "{before} → {after} tokens"
+compactionTokensLeft:
+  message: "剩余 {after} tokens"
+compactionFailed:
+  message: 压缩失败
+compactionCanceled:
+  message: 已取消压缩
+compactionHandoff:
+  message: 已用对话记录开始新会话
+compactUnsupportedTitle:
+  message: 此提供方不支持原生压缩
+compactUnsupportedMessage:
+  message: 改为开始一个新会话，并用这段对话的记录作为开头？当前对话保持不变。
+compactStartFresh:
+  message: 用交接开始新会话
+contextAutoCompactAt:
+  message: "达到 {percent}% 时自动压缩"
+contextAutoCompactOff:
+  message: 自动压缩已关闭
+contextCompactions:
+  message: "{count, plural, other {已压缩 # 次}}"
+autoCompactMenu:
+  message: 自动压缩
+autoCompactDefaultAt:
+  message: "默认（{percent}%）"
+autoCompactDefaultOff:
+  message: 默认（关闭）
+autoCompactOff:
+  message: 关闭
+autoCompactAt:
+  message: "达到 {percent}% 时"
 diagnosticsTitle:
   message: 系统诊断信息
 diagnosticsCopy:
@@ -2462,6 +2502,16 @@ settingsUsageLimitAutoResume:
   message: 用量上限重置后自动继续
 settingsUsageLimitAutoResumeDetail:
   message: Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续
+settingsAutoCompact:
+  message: 自动压缩上下文
+settingsAutoCompactDetail:
+  message: 回合结束后若代理的上下文窗口用量达到阈值，先用提供方原生的 /compact 压缩，再继续工作
+settingsAutoCompactThreshold:
+  message: 自动压缩阈值
+settingsAutoCompactInstructions:
+  message: 自动压缩说明
+settingsAutoCompactInstructionsPlaceholder:
+  message: 摘要必须保留的内容
 voiceMute:
   message: 静音
 voiceUnmute:
