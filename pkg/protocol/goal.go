@@ -69,11 +69,6 @@ type AgentGoal struct {
 	RunID string `json:"runId,omitempty"`
 }
 
-// Stopped reports whether the goal waits for the user rather than continuing by itself.
-func (g *AgentGoal) Stopped() bool {
-	return g != nil && (g.Status == GoalPaused || g.Status == GoalBlocked || g.Status == GoalBudgetLimited)
-}
-
 // TimelineGoal details a goal timeline row: the goal turn a TimelineGoalTurn row starts, or the summary a TimelineGoalAchieved divider records.
 type TimelineGoal struct {
 	Objective string `json:"objective,omitempty"`
