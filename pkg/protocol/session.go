@@ -236,6 +236,12 @@ type CreateWorkspaceRequest struct {
 	PRNumber int `json:"prNumber,omitempty"`
 	// WorktreeSlug overrides the managed worktree directory slug (requires CreateWorktree).
 	WorktreeSlug string `json:"worktreeSlug,omitempty"`
+	// ParentWorkspaceID nests the new workspace under an active workspace of the same project.
+	ParentWorkspaceID string `json:"parentWorkspaceId,omitempty"`
+	// CallerAgentID names the Kaji agent creating this workspace through the CLI; the daemon records it as CreatorAgentID when the agent exists.
+	CallerAgentID string `json:"callerAgentId,omitempty"`
+	// CreatedBy is set by the daemon from the requesting connection or tool, never by the client.
+	CreatedBy WorkspaceProvenance `json:"-"`
 }
 
 type CreateWorkspaceResponse struct {

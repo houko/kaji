@@ -732,8 +732,30 @@ voiceMuteToggle:
   message: Mute / Unmute
 hostSwitcherTitle:
   message: Switch Host
-workspaceRenameTitle:
-  message: Rename Workspace
+workspaceDetailsTitle:
+  message: Workspace Details
+workspaceNameLabel:
+  message: "Name"
+workspaceStatusComment:
+  message: "Status"
+workspaceStatusCommentPlaceholder:
+  message: "What is happening in this workspace"
+workspaceNestedUnder:
+  message: "Nested under {title}"
+workspaceCreatedByUser:
+  message: "Created in the app"
+workspaceCreatedByCLI:
+  message: "Created from the CLI"
+workspaceCreatedByAgent:
+  message: "Created by an agent"
+workspaceCreatedByNamedAgent:
+  message: "Created by {agent}"
+workspaceCreatedByOtherClient:
+  message: "Created from another device"
+workspaceCreatedBySchedule:
+  message: "Created by a schedule"
+workspaceCreatedByArena:
+  message: "Created by an arena run"
 projectEditTitle:
   message: Edit Project
 shortcutsModalTitle:
@@ -868,6 +890,16 @@ boardDone:
   message: Done
 sidebarActiveFirst:
   message: Active-first sort
+sidebarHideAutomation:
+  message: "Hide automation-created"
+sidebarHideCLI:
+  message: "Hide CLI-created"
+sidebarHideOtherClient:
+  message: "Hide other-device workspaces"
+sidebarCollapseNested:
+  message: "Collapse nested workspaces"
+sidebarExpandNested:
+  message: "Expand nested workspaces"
 sidebarGroupProject:
   message: Group by project
 arenaTitle:
@@ -2348,6 +2380,8 @@ shellArchiveProject:
   message: "Archive project workspaces"
 shellArchiveSelected:
   message: "{count, plural, other {Archive # selected}}"
+shellArchiveWithDescendants:
+  message: "Archive with nested workspaces"
 shellArchiveWorkspace:
   message: "Archive workspace"
 shellBack:
@@ -2412,6 +2446,8 @@ shellGroupPanes:
   message: "Workspace panes"
 shellGroupSidebar:
   message: "Sidebar grouping"
+shellSidebarView:
+  message: "Group and filter"
 shellGroupTabs:
   message: "Tabs"
 shellInterruptAgent:

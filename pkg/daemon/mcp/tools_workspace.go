@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -28,6 +29,36 @@ type createWorkspaceInput struct {
 	CreateWorktree bool   `json:"createWorktree,omitempty" jsonschema:"Isolate the workspace in a new git worktree"`
 	BranchName     string `json:"branchName,omitempty" jsonschema:"Branch for the worktree (new or existing)"`
 	BaseBranch     string `json:"baseBranch,omitempty" jsonschema:"Base branch for a new worktree branch"`
+	// ParentWorkspaceID and TopLevel place the workspace in the sidebar tree; by default a workspace an agent creates in its own project nests under the agent's workspace.
+	ParentWorkspaceID string `json:"parentWorkspaceId,omitempty" jsonschema:"Workspace to nest the new one under (same project); defaults to your own workspace when it is in the same project"`
+	TopLevel          bool   `json:"topLevel,omitempty" jsonschema:"Create the workspace at the top level instead of under your own workspace"`
+}
+
+type currentWorkspaceInput struct {
+	WorkspaceID string `json:"workspaceId,omitempty" jsonschema:"Workspace ID; defaults to your own workspace"`
+}
+
+type workspaceStatusInput struct {
+	WorkspaceID string  `json:"workspaceId,omitempty" jsonschema:"Workspace ID; defaults to your own workspace"`
+	Comment     *string `json:"comment,omitempty" jsonschema:"Short live status of the work, replacing the previous one (an empty string clears it), e.g. 'reproduced the auth failure; testing the credential-chain fix'"`
+	BoardStatus string  `json:"boardStatus,omitempty" jsonschema:"Kanban column: todo, in_progress, in_review or done"`
+}
+
+// workspaceChild summarizes a nested workspace for get_current_workspace.
+type workspaceChild struct {
+	ID          string                        `json:"id"`
+	Title       string                        `json:"title"`
+	Branch      string                        `json:"branch,omitempty"`
+	Comment     string                        `json:"comment,omitempty"`
+	BoardStatus protocol.WorkspaceBoardStatus `json:"boardStatus,omitempty"`
+}
+
+// currentWorkspaceResult is the workspace an agent works in with its parent and nested workspaces, so it can read the status comment before replacing it.
+type currentWorkspaceResult struct {
+	Workspace  protocol.Workspace           `json:"workspace"`
+	Provenance protocol.WorkspaceProvenance `json:"provenance"`
+	Parent     *workspaceChild              `json:"parent,omitempty"`
+	Children   []workspaceChild             `json:"children,omitempty"`
 }
 
 type workspaceTitleInput struct {
@@ -111,6 +142,31 @@ func (s *Server) workspaceOrCaller(c *catalog, id string) (protocol.Workspace, e
 	return ws, nil
 }
 
+// callerWorkspace is the calling Kaji agent's workspace, if any.
+func (s *Server) callerWorkspace(c *catalog) (protocol.Workspace, bool) {
+	snap, ok := s.callerSnapshot(c)
+	if !ok || snap.WorkspaceID == "" {
+		return protocol.Workspace{}, false
+	}
+	ws, ok, err := s.st.GetWorkspace(snap.WorkspaceID)
+	return ws, ok && err == nil
+}
+
+// targetProjectID is the registered project a new workspace for projectID or cwd lands in, "" when cwd is not a registered project root.
+func (s *Server) targetProjectID(projectID, cwd string) string {
+	if projectID != "" {
+		return projectID
+	}
+	abs, err := filepath.Abs(cwd)
+	if err != nil {
+		return ""
+	}
+	if p, ok, _ := s.st.FindProjectByPath(abs); ok {
+		return p.ID
+	}
+	return ""
+}
+
 func (s *Server) registerWorkspaceTools(c *catalog) {
 	const g = protocol.KajiToolGroupWorkspace
 	ops := s.deps.Ops
@@ -129,30 +185,87 @@ func (s *Server) registerWorkspaceTools(c *catalog) {
 		return jsonTextResult(list), nil, nil
 	})
 
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "get_current_workspace",
+		Description: "Read your own (or the specified) workspace: its status comment, board status, provenance, parent and nested workspaces. Read it before set_workspace_status so you do not overwrite a status the user wrote",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in currentWorkspaceInput) (*sdkmcp.CallToolResult, any, error) {
+		ws, err := s.workspaceOrCaller(c, in.WorkspaceID)
+		if err != nil {
+			return nil, nil, err
+		}
+		all, err := s.st.ListWorkspaces(false)
+		if err != nil {
+			return nil, nil, err
+		}
+		res := currentWorkspaceResult{Workspace: ws, Provenance: ws.Provenance(s.agents.List(ws.ID, true))}
+		for _, w := range all {
+			summary := workspaceChild{ID: w.ID, Title: w.Title, Branch: w.Branch, Comment: w.Comment, BoardStatus: w.BoardStatus}
+			switch {
+			case w.ID == ws.ParentWorkspaceID:
+				res.Parent = &summary
+			case w.ParentWorkspaceID == ws.ID:
+				res.Children = append(res.Children, summary)
+			}
+		}
+		return jsonTextResult(res), nil, nil
+	})
+
 	if ops == nil {
 		return
 	}
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "set_workspace_status",
+		Description: "Checkpoint your workspace's status for the user: a short comment shown under the workspace in the sidebar and Fleet, and optionally its Kanban column. Update it when you finish a slice, confirm a hypothesis, hit a blocker or change phase",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in workspaceStatusInput) (*sdkmcp.CallToolResult, any, error) {
+		ws, err := s.workspaceOrCaller(c, in.WorkspaceID)
+		if err != nil {
+			return nil, nil, err
+		}
+		sr := protocol.WorkspaceStatusRequest{WorkspaceID: ws.ID, Comment: in.Comment}
+		if st := strings.TrimSpace(in.BoardStatus); st != "" {
+			board := protocol.WorkspaceBoardStatus(st)
+			sr.BoardStatus = &board
+		}
+		saved, err := ops.SetWorkspaceStatus(sr)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(saved), nil, nil
+	})
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "create_workspace",
 		Description: "Create a local or worktree-isolated workspace. Create one when you need worktree isolation or a specific branch",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in createWorkspaceInput) (*sdkmcp.CallToolResult, any, error) {
 		cwd := strings.TrimSpace(in.Cwd)
-		if cwd == "" {
-			if snap, ok := s.callerSnapshot(c); ok {
+		projectID := in.ProjectID
+		callerWS, hasCallerWS := s.callerWorkspace(c)
+		if cwd == "" && projectID == "" {
+			// From inside a worktree the caller's own directory is not the project root, so its project is the default.
+			if hasCallerWS && callerWS.ProjectID != "" {
+				projectID = callerWS.ProjectID
+			} else if snap, ok := s.callerSnapshot(c); ok {
 				cwd = snap.Cwd
 			}
 		}
-		if cwd == "" && in.ProjectID == "" {
+		if cwd == "" && projectID == "" {
 			return nil, nil, errors.New("cwd or projectId is required")
 		}
+		parentID := strings.TrimSpace(in.ParentWorkspaceID)
+		if parentID == "" && !in.TopLevel && hasCallerWS && !callerWS.Archived && callerWS.ProjectID != "" && s.targetProjectID(projectID, cwd) == callerWS.ProjectID {
+			parentID = callerWS.ID
+		}
 		resp, err := ops.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
-			ProjectID:      in.ProjectID,
-			Cwd:            cwd,
-			Title:          in.Title,
-			CreateWorktree: in.CreateWorktree || in.BranchName != "",
-			BranchName:     in.BranchName,
-			BaseBranch:     in.BaseBranch,
+			ProjectID:         projectID,
+			Cwd:               cwd,
+			Title:             in.Title,
+			CreateWorktree:    in.CreateWorktree || in.BranchName != "",
+			BranchName:        in.BranchName,
+			BaseBranch:        in.BaseBranch,
+			ParentWorkspaceID: parentID,
+			CallerAgentID:     c.caller,
+			CreatedBy:         protocol.ProvenanceMCPAgent,
 		})
 		if err != nil {
 			return nil, nil, err
