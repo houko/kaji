@@ -37,7 +37,7 @@ func TestKajiOutsideAgentMCPAccess(t *testing.T) {
 		t.Fatal("a loopback endpoint must not show the plain http warning")
 	}
 	endpoint := "http://" + d.Addr() + "/mcp/agents"
-	app.WaitFor("text:"+endpoint, 3*time.Second)
+	app.WaitUntil(3*time.Second, func() bool { return slices.Contains(app.Texts(), endpoint) })
 	app.Settle()
 	app.Screenshot("outside-agent-mcp-access/after-connect-commands")
 
