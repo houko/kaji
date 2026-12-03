@@ -15,13 +15,12 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// agentMCPHandler serves /mcp/agents. A request carrying ?callerAgentId= and that agent's capability token is the agent itself calling, and is accepted even when the daemon has a password; anything else must pass the regular daemon authentication and has no caller.
+// agentMCPHandler serves /mcp/agents. A request carrying ?callerAgentId= and that agent's capability token is the agent itself calling, and is accepted even when the daemon has a password; anything else is an outside client authenticated by serveExternalMCP and has no caller.
 func (d *Daemon) agentMCPHandler() http.Handler {
-	authed := d.authMiddleware(d.mcp)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		callerID := strings.TrimSpace(r.URL.Query().Get("callerAgentId"))
 		if callerID == "" {
-			authed.ServeHTTP(w, r)
+			d.serveExternalMCP(w, r)
 			return
 		}
 		token := ""

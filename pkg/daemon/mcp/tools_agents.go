@@ -246,13 +246,17 @@ func (s *Server) registerAgentTools(c *catalog) {
 		if workspaceID == "" {
 			workspaceID = in.LegacyWorkspace
 		}
+		mode, err := c.clampMode(in.ModeID)
+		if err != nil {
+			return nil, nil, err
+		}
 		createReq := protocol.CreateAgentRequest{
 			WorkspaceID: workspaceID,
 			Cwd:         in.Cwd,
 			Config: protocol.AgentConfig{
 				Provider:       provider,
 				Model:          model,
-				Mode:           in.ModeID,
+				Mode:           mode,
 				ThinkingOption: in.ThinkingOptionID,
 				Title:          in.Title,
 				SystemPrompt:   in.SystemPrompt,
@@ -291,6 +295,9 @@ func (s *Server) registerAgentTools(c *catalog) {
 		if strings.TrimSpace(in.Prompt) == "" {
 			return nil, nil, errors.New("prompt is required")
 		}
+		if err := c.checkAgentMode(am, in.AgentID); err != nil {
+			return nil, nil, err
+		}
 		behavior := in.ActiveTurnBehavior
 		if behavior == "" && c.caller == "" {
 			behavior = protocol.ActiveTurnInterrupt
@@ -324,6 +331,9 @@ func (s *Server) registerAgentTools(c *catalog) {
 		}
 		if res, ok, err := s.remote.forward(ctx, in.ServerID, protocol.MsgSendAgentMsgReq, protocol.SendAgentMessageRequest{AgentID: in.AgentID, Text: in.Text}); ok {
 			return res, nil, err
+		}
+		if err := c.checkAgentMode(am, in.AgentID); err != nil {
+			return nil, nil, err
 		}
 		receipt, err := am.Deliver(protocol.SendAgentMessageRequest{
 			AgentID:       in.AgentID,
@@ -451,11 +461,18 @@ func (s *Server) registerAgentTools(c *catalog) {
 		Name:        "update_agent",
 		Description: "Update an agent's title or runtime settings (model, mode, thinking option)",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in updateAgentInput) (*sdkmcp.CallToolResult, any, error) {
+		mode := in.ModeID
+		if mode != "" {
+			var err error
+			if mode, err = c.clampMode(mode); err != nil {
+				return nil, nil, err
+			}
+		}
 		ag, err := am.Update(protocol.UpdateAgentRequest{
 			AgentID:        in.AgentID,
 			Title:          strings.TrimSpace(in.Title),
 			Model:          in.Model,
-			Mode:           in.ModeID,
+			Mode:           mode,
 			ThinkingOption: in.ThinkingOptionID,
 		})
 		if err != nil {
@@ -471,7 +488,11 @@ func (s *Server) registerAgentTools(c *catalog) {
 		if strings.TrimSpace(in.ModeID) == "" {
 			return nil, nil, errors.New("modeId is required")
 		}
-		ag, err := am.Update(protocol.UpdateAgentRequest{AgentID: in.AgentID, Mode: in.ModeID})
+		mode, err := c.clampMode(in.ModeID)
+		if err != nil {
+			return nil, nil, err
+		}
+		ag, err := am.Update(protocol.UpdateAgentRequest{AgentID: in.AgentID, Mode: mode})
 		if err != nil {
 			return nil, nil, err
 		}

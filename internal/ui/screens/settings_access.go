@@ -94,6 +94,47 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	reload()
+	// The outside agent dialog creates principals; refresh the lists once it closes.
+	mcpDialogWasOpen := false
+	cx.Effect(func() {
+		open := app.MCPClientDialogOpen.Get()
+		if mcpDialogWasOpen && !open {
+			reload()
+		}
+		mcpDialogWasOpen = open
+	})
+	pairedDevices := func() []protocol.AccessPrincipal {
+		return slices.DeleteFunc(slices.Clone(devices.Get()), func(p protocol.AccessPrincipal) bool { return p.Kind == protocol.PrincipalKindMCPClient })
+	}
+	mcpClients := func() []protocol.AccessPrincipal {
+		return slices.DeleteFunc(slices.Clone(devices.Get()), func(p protocol.AccessPrincipal) bool { return p.Kind != protocol.PrincipalKindMCPClient })
+	}
+	mcpPresetLabel := func(perms []protocol.DaemonPermission) string {
+		switch protocol.MCPClientPresetFor(perms) {
+		case protocol.MCPClientRead:
+			return locales.AccessMCPPresetRead(cx)
+		case protocol.MCPClientSupervised:
+			return locales.AccessMCPPresetSupervised(cx)
+		case protocol.MCPClientFull:
+			return locales.AccessMCPPresetFull(cx)
+		}
+		return locales.AccessPresetCustom(cx)
+	}
+	revokeButton := func(id string) core.Node {
+		return ui.IconButton{
+			TestID:    "access-revoke-" + id,
+			Icon:      lucide.UserX,
+			Size:      24,
+			LabelFunc: func() string { return locales.AccessRevoke(cx) },
+			OnPress: func() {
+				cl := app.Client()
+				if cl == nil {
+					return
+				}
+				run(func(ctx context.Context) error { return cl.RevokePrincipal(ctx, id) })
+			},
+		}
+	}
 
 	presetLabel := func(perms []protocol.DaemonPermission) string {
 		switch protocol.PresetFor(perms) {
@@ -194,7 +235,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 					TitleFunc: func() string { return locales.AccessDevicesTitle(cx) },
 					Children: []core.Node{
 						core.Show{
-							When: func() bool { return len(devices.Get()) == 0 },
+							When: func() bool { return len(pairedDevices()) == 0 },
 							Then: func(cx *core.Scope) core.Node {
 								return ui.FormRow{
 									TitleFunc:  func() string { return locales.AccessNoDevices(cx) },
@@ -202,7 +243,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 								}
 							},
 						},
-						core.Each(devices.Get, func(p protocol.AccessPrincipal) string { return p.ID },
+						core.Each(pairedDevices, func(p protocol.AccessPrincipal) string { return p.ID },
 							func(cx *core.Scope, item func() protocol.AccessPrincipal, _ func() int) core.Node {
 								p := item()
 								name := p.Name
@@ -214,24 +255,56 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 									status = locales.AccessOnline(cx)
 								}
 								return ui.FormRow{
-									TestID: "access-device-" + p.ID,
-									Icon:   clientIcon(p.ClientType),
-									Title:  name,
-									Detail: presetLabel(p.Permissions) + " · " + status,
-									Control: ui.IconButton{
-										Icon:      lucide.UserX,
-										Size:      24,
-										LabelFunc: func() string { return locales.AccessRevoke(cx) },
-										OnPress: func() {
-											cl := app.Client()
-											if cl == nil {
-												return
-											}
-											run(func(ctx context.Context) error { return cl.RevokePrincipal(ctx, p.ID) })
-										},
-									},
+									TestID:  "access-device-" + p.ID,
+									Icon:    clientIcon(p.ClientType),
+									Title:   name,
+									Detail:  presetLabel(p.Permissions) + " · " + status,
+									Control: revokeButton(p.ID),
 								}
 							}),
+					},
+				},
+				ui.FormSection{
+					TestID:    "access-mcp-clients",
+					TitleFunc: func() string { return locales.AccessMCPTitle(cx) },
+					Children: []core.Node{
+						core.Show{
+							When: func() bool { return len(mcpClients()) == 0 },
+							Then: func(cx *core.Scope) core.Node {
+								return ui.FormRow{
+									TitleFunc:  func() string { return locales.AccessMCPNone(cx) },
+									TitleStyle: core.Style{Color: colors.Muted()},
+								}
+							},
+						},
+						core.Each(mcpClients, func(p protocol.AccessPrincipal) string { return p.ID },
+							func(cx *core.Scope, item func() protocol.AccessPrincipal, _ func() int) core.Node {
+								p := item()
+								detail := mcpPresetLabel(p.Permissions)
+								switch {
+								case p.Expired(time.Now()):
+									detail += " · " + locales.AccessMCPExpired(cx)
+								case p.ExpiresAt != nil:
+									detail += " · " + locales.AccessMCPExpires(cx, p.ExpiresAt.Local().Format("2006-01-02"))
+								}
+								return ui.FormRow{
+									TestID:  "access-mcp-client-" + p.ID,
+									Icon:    lucide.Plug,
+									Title:   p.Name,
+									Detail:  detail,
+									Control: revokeButton(p.ID),
+								}
+							}),
+						ui.FormRow{
+							Control: ui.Button{
+								TestID:   "access-mcp-connect",
+								TextFunc: func() string { return locales.AccessMCPConnect(cx) },
+								Icon:     lucide.Plug,
+								Variant:  ui.ButtonOutline,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { app.MCPClientDialogOpen.Set(true) },
+							},
+						},
 					},
 				},
 				ui.FormSection{

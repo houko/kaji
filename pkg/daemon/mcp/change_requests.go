@@ -4,7 +4,7 @@ package mcp
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"strings"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -33,7 +33,7 @@ func callerAgentID(sessionCaller string, req *sdkmcp.CallToolRequest, explicit s
 	if id := strings.TrimSpace(explicit); id != "" {
 		return id, nil
 	}
-	return "", errors.New("change request watches require an agent-scoped session: pass agent_id")
+	return "", fmt.Errorf("change request watches report to an agent: pass agent_id (%w)", errCallerOnly)
 }
 
 func registerChangeRequestTools(c *catalog, watches *prwatch.Watches) {

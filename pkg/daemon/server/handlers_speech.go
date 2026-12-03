@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yldm/kaji/pkg/daemon/agent"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -142,7 +143,7 @@ func (d *Daemon) ensureVoiceAgent(req protocol.VoiceAgentEnsureRequest) (protoco
 		provider, model = strings.TrimSpace(vm.LLM.Provider), strings.TrimSpace(vm.LLM.Model)
 	}
 	mcpServers := map[string]protocol.McpServerConfig{
-		"kaji": {Type: "http", URL: "http://" + d.listenAddr + "/mcp/agents"},
+		"kaji": {Type: "http", URL: "http://" + loopbackAddr(d.listenAddr) + agent.KajiMCPPath},
 	}
 	return d.agents.Create(protocol.CreateAgentRequest{
 		WorkspaceID: req.WorkspaceID,

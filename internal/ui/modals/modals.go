@@ -28,6 +28,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		addHostDialog(cx, r.App),
 		sshSetupDialog(cx, r.App),
 		pairDeviceDialog(cx, r.App),
+		mcpClientDialog(cx, r.App),
 		archiveConfirmDialog(cx, r.App),
 		chatSearchDialog(cx, r.App),
 		contentSearchDialog(cx, r.App),

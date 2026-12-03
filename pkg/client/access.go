@@ -39,3 +39,9 @@ func (c *Client) CreateInvitation(ctx context.Context, req protocol.CreateInvita
 func (c *Client) RevokeInvitation(ctx context.Context, id string) error {
 	return c.Call(ctx, protocol.MsgAccessInviteRevokeReq, protocol.AccessIDRequest{ID: id}, nil)
 }
+
+// CreateMCPClient creates a scoped, expiring sign-in for an outside MCP client and returns its one-time token and setup commands.
+func (c *Client) CreateMCPClient(ctx context.Context, req protocol.CreateMCPClientRequest) (protocol.CreateMCPClientResponse, error) {
+	var out protocol.CreateMCPClientResponse
+	return out, c.Call(ctx, protocol.MsgAccessMCPClientCreateReq, req, &out)
+}

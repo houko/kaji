@@ -894,6 +894,58 @@ accessClientCLI:
   message: コマンドライン
 accessClientMCP:
   message: MCP クライアント
+accessMCPTitle:
+  message: 外部エージェント（MCP）
+accessMCPNone:
+  message: 接続中の外部エージェントはありません
+accessMCPConnect:
+  message: 外部エージェントを接続（MCP）…
+accessMCPName:
+  message: 名前
+accessMCPNamePlaceholder:
+  message: ノート PC の Claude Code
+accessMCPPresetRead:
+  message: 読み取り専用
+accessMCPPresetReadDesc:
+  message: ワークスペース、エージェント、スケジュール、チャットの閲覧
+accessMCPPresetSupervised:
+  message: 監督付き
+accessMCPPresetSupervisedDesc:
+  message: 危険なツールの前に承認を求めるエージェントの起動・メッセージ送信・停止も可能
+accessMCPPresetFull:
+  message: フルアクセス
+accessMCPPresetFullDesc:
+  message: ワークスペース、ターミナル、スケジュール、承認を省略するエージェントの管理も可能
+accessMCPExpiry:
+  message: サインインの有効期間
+accessMCPDays:
+  message: "{days} 日"
+accessMCPCreate:
+  message: サインインを作成
+accessMCPEndpointListen:
+  message: 待ち受けアドレス
+accessMCPEndpointTunnel:
+  message: トンネル
+accessMCPInsecure:
+  message: ネットワークアドレス上の平文 http ではトークンが暗号化されずに送信されます。トンネルかループバックアドレスを使ってください。
+accessMCPTokenOnce:
+  message: 今すぐコマンドをコピーしてください。トークンは一度しか表示されません。
+accessMCPClaude:
+  message: Claude Code
+accessMCPCodex:
+  message: Codex CLI
+accessMCPCodexHint:
+  message: Codex を実行するシェルで KAJI_MCP_TOKEN をエクスポートしたままにしてください
+accessMCPGeneric:
+  message: その他の MCP クライアント
+accessMCPCopy:
+  message: コピー
+accessMCPCopied:
+  message: コマンドをコピーしました
+accessMCPExpires:
+  message: "{date} に期限切れ"
+accessMCPExpired:
+  message: 期限切れ
 creatingWorkspace:
   message: ワークスペースを作成中…
 startingAgent:

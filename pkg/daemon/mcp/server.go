@@ -30,6 +30,8 @@ type ExtendedDeps struct {
 	Config func() protocol.DaemonConfig
 	// ChangeRequests backs the subscribe_change_request / unsubscribe_change_request tools.
 	ChangeRequests *prwatch.Watches
+	// Principal re-reads an outside client's access principal at call time; ok is false once it is revoked or expired. Nil trusts the principal fixed at session start.
+	Principal func(id string) (protocol.AccessPrincipal, bool)
 }
 
 // DaemonOps is the daemon-level surface the agent tools need beyond the agent manager.
@@ -61,7 +63,7 @@ type DaemonOps interface {
 	ProviderSnapshots(ctx context.Context) []protocol.ProviderSnapshotEntry
 }
 
-// Server exposes Kaji's agent-to-agent orchestration, workspace, terminal, schedule and browser tools over MCP Streamable HTTP. Each MCP session gets its own tool catalog bound to the calling agent (if any), so tool policies and caller identity are fixed at session start.
+// Server exposes Kaji's agent-to-agent orchestration, workspace, terminal, schedule and browser tools over MCP Streamable HTTP. Each MCP session gets its own tool catalog bound to the calling agent or outside client principal (if any), so tool policies and identity are fixed at session start; a principal's grants are also re-checked on every call.
 type Server struct {
 	st      *store.Store
 	agents  *agent.Manager
@@ -91,6 +93,9 @@ func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service, ext ...E
 		s.deps = ext[0]
 	}
 	s.handler = sdkmcp.NewStreamableHTTPHandler(func(r *http.Request) *sdkmcp.Server {
+		if p := PrincipalFrom(r.Context()); p != nil {
+			return s.PrincipalSessionServer(*p)
+		}
 		return s.SessionServer(CallerFrom(r.Context()))
 	}, nil)
 	return s
@@ -118,15 +123,30 @@ type catalog struct {
 	deferred []deferredTool
 	mu       sync.Mutex
 	loaded   map[string]bool
+	// principal is the outside client's access principal; nil for in-daemon agents and the owner.
+	principal        *protocol.AccessPrincipal
+	resolvePrincipal func(id string) (protocol.AccessPrincipal, bool)
 }
 
 func (c *catalog) allows(group, name string) bool {
+	if c.principal != nil && !principalAllows(c.principal, name) {
+		return false
+	}
 	return c.cfg.KajiToolGroupEnabled(group) && c.policy.ToolEnabled(name)
 }
 
 func addTool[In any](c *catalog, group string, t *sdkmcp.Tool, h sdkmcp.ToolHandlerFor[In, any]) {
 	if !c.allows(group, t.Name) {
 		return
+	}
+	if c.principal != nil {
+		name, inner := t.Name, h
+		h = func(ctx context.Context, req *sdkmcp.CallToolRequest, in In) (*sdkmcp.CallToolResult, any, error) {
+			if err := c.authorize(name); err != nil {
+				return nil, nil, err
+			}
+			return inner(ctx, req, in)
+		}
 	}
 	if c.defers(group) {
 		c.deferred = append(c.deferred, deferTool(group, t, h))
@@ -136,27 +156,41 @@ func addTool[In any](c *catalog, group string, t *sdkmcp.Tool, h sdkmcp.ToolHand
 	c.names = append(c.names, t.Name)
 }
 
-// SessionServer builds the MCP server for one session of callerID ("" for an external client).
+// SessionServer builds the MCP server for one session of callerID ("" for an external client with owner authority).
 func (s *Server) SessionServer(callerID string) *sdkmcp.Server {
-	srv, _ := s.buildSession(callerID)
+	srv, _ := s.buildSession(callerID, nil)
+	return srv
+}
+
+// PrincipalSessionServer builds the MCP server for an outside client that authenticated as p: it lists only the tools p's permissions allow.
+func (s *Server) PrincipalSessionServer(p protocol.AccessPrincipal) *sdkmcp.Server {
+	srv, _ := s.buildSession("", &p)
 	return srv
 }
 
 // ToolNames lists the tools a session of callerID lists at start; deferred groups are left out.
 func (s *Server) ToolNames(callerID string) []string {
-	_, names := s.buildSession(callerID)
+	_, names := s.buildSession(callerID, nil)
 	return names
 }
 
-func (s *Server) buildSession(callerID string) (*sdkmcp.Server, []string) {
+// PrincipalToolNames lists the tools an outside client authenticated as p receives.
+func (s *Server) PrincipalToolNames(p protocol.AccessPrincipal) []string {
+	_, names := s.buildSession("", &p)
+	return names
+}
+
+func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincipal) (*sdkmcp.Server, []string) {
 	c := &catalog{
 		srv: sdkmcp.NewServer(&sdkmcp.Implementation{
 			Name:    "kaji-orchestration",
 			Version: "0.2.0",
 		}, nil),
-		caller: callerID,
-		cfg:    s.config(),
-		loaded: make(map[string]bool),
+		caller:           callerID,
+		cfg:              s.config(),
+		loaded:           make(map[string]bool),
+		principal:        principal,
+		resolvePrincipal: s.deps.Principal,
 	}
 	if callerID != "" {
 		if snap, ok := s.agents.Get(callerID); ok {

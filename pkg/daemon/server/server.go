@@ -124,6 +124,8 @@ type Daemon struct {
 	localCredential string
 	// accessMu serializes principal-bound admission with grant updates and revocation.
 	accessMu sync.Mutex
+	// mcpAuthFailures throttles failed bearer attempts on /mcp/agents per remote address.
+	mcpAuthFailures authFailureLimiter
 
 	mu        sync.RWMutex
 	clients   map[string]*wsClient
@@ -278,6 +280,7 @@ func Start(opts Options) (*Daemon, error) {
 		Browser:        daemonBrowserTools{d: d},
 		Ops:            daemonOps{d: d},
 		Config:         cfgMgr.Config,
+		Principal:      d.activePrincipal,
 	})
 	if w, werr := newWorkspaceWatcher(d.git, func(cwd string, status protocol.CheckoutStatus) {
 		d.broadcastSessionEvent(protocol.MsgCheckoutStatusEvent, map[string]any{
