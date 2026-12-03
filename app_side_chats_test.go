@@ -81,7 +81,8 @@ func TestKajiSideChats(t *testing.T) {
 	app.Settle()
 	app.Screenshot("side-chats/01-side-pane")
 
-	// 2. Add to chat puts the answer into the parent's composer as a quoted chip.
+	// 2. Add to chat, enabled once the answer has finished streaming, puts it into the parent's composer as a quoted chip.
+	app.WaitUntil(10*time.Second, func() bool { return app.Enabled("id:side-chat-add-to-chat") })
 	app.Press("id:side-chat-add-to-chat")
 	app.WaitFor("id:agent-composer >> id:composer-context-attachment-side_chat_result", 3*time.Second)
 	app.Settle()
