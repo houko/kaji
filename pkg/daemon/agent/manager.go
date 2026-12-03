@@ -1165,6 +1165,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		close(ch)
 	}
 	m.notifyFinishSettled(saved, turnID, turnErr, continues)
+	m.broadcastTurnSettled(TurnSettled{Agent: saved, TurnID: turnID, Failed: failed, Canceled: errors.Is(turnErr, context.Canceled), Continues: continues})
 	if turnErr == nil {
 		m.scheduleAutoTitle(saved)
 	}
