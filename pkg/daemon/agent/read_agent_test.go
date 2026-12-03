@@ -196,6 +196,32 @@ func TestReadAgentRespectsMaxChars(t *testing.T) {
 	}
 }
 
+// TestReadAgentCitesOnlyTheAnsweringRound checks that an entry only an earlier round showed cannot be cited: the range the model asks for pushes it out of the last round's budget.
+func TestReadAgentCitesOnlyTheAnsweringRound(t *testing.T) {
+	mgr, _, _ := newOrchestrationManager(t)
+	at := map[int]protocol.TimelineItem{}
+	for i := range 60 {
+		at[i] = protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: fmt.Sprintf("entry %d %s", i, strings.Repeat("x", 500))}
+	}
+	ag, seqs := seedConversation(t, mgr, 60, at)
+	cite := readReply("Entry 2 holds it.", []int64{seqs[2], seqs[57]}, nil, nil)
+	f := &fakeReader{replies: []string{readReply("Need the start.", nil, nil, [][]int64{{seqs[0], seqs[5]}}), cite, cite}}
+	mgr.SetAgentReader(f.generator())
+	res, err := mgr.ReadAgent(context.Background(), protocol.AgentReadRequest{AgentID: ag.ID, Question: "anything", MaxChars: 4000}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.prompts[0], fmt.Sprintf("#%d entry 57 ", seqs[57])) || strings.Contains(f.prompts[1], fmt.Sprintf("#%d entry 57 ", seqs[57])) {
+		t.Fatal("entry 57 should be in the first round only")
+	}
+	if len(f.prompts) != 3 || !strings.Contains(f.prompts[2], fmt.Sprintf("#%d", seqs[57])) {
+		t.Fatalf("model calls = %d, want two rounds and a retry naming the stale citation", len(f.prompts))
+	}
+	if len(res.Citations) != 1 || res.Citations[0].Seq != seqs[2] || len(res.Warnings) != 1 {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
 // fakeHosts is a connected host serving agent calls with canned replies.
 type fakeHosts struct {
 	local string

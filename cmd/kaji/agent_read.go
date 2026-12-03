@@ -7,15 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/yldm/kaji/pkg/client"
 	"github.com/yldm/kaji/pkg/protocol"
 )
-
-// agentReadTimeout bounds one read: up to protocol.AgentReadMaxRounds model rounds plus a citation retry.
-const agentReadTimeout = 20 * time.Minute
 
 // newAgentReadCmd is `kaji agent read`, the CLI side of the read_agent tool.
 func newAgentReadCmd() *cobra.Command {
@@ -30,7 +26,7 @@ func newAgentReadCmd() *cobra.Command {
 			if strings.TrimSpace(question) == "" {
 				return errors.New("--question is required")
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), agentReadTimeout)
+			ctx, cancel := context.WithTimeout(context.Background(), protocol.AgentReadTimeout)
 			defer cancel()
 			cl, err := dialClient(ctx, client.EventHandlers{})
 			if err != nil {

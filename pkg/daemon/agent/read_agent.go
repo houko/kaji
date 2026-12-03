@@ -392,6 +392,12 @@ func (m *Manager) ReadAgent(ctx context.Context, req protocol.AgentReadRequest, 
 		}
 		fwd := req
 		fwd.AgentID = agentID
+		// A host link call without a deadline gets the client's one-minute default, shorter than the model rounds of one read.
+		if _, ok := ctx.Deadline(); !ok {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, protocol.AgentReadTimeout)
+			defer cancel()
+		}
 		var out protocol.AgentReadResult
 		if err := m.remoteAgents().Call(ctx, serverID, protocol.MsgAgentReadReq, fwd, &out); err != nil {
 			return protocol.AgentReadResult{}, err
@@ -457,7 +463,7 @@ func (m *Manager) readLocalAgent(ctx context.Context, agentID string, req protoc
 	}
 
 	pinned := map[int]bool{}
-	shown := map[int64]string{}
+	var shown map[int64]string
 	modelReq := AgentReadModelRequest{Cwd: readCwd(snap), Provider: req.Provider, Model: req.Model}
 	var reply AgentReadReply
 	for round := 1; round <= protocol.AgentReadMaxRounds; round++ {
@@ -475,6 +481,8 @@ func (m *Manager) readLocalAgent(ctx context.Context, agentID string, req protoc
 		}
 		chosen, truncated := budgetWindows(entries, pinned, base, lines, maxChars)
 		res.Truncated = res.Truncated || truncated
+		// Each round is a prompt of its own, so only this round's excerpts were in front of the model that answers: citations are checked against them, not against what an earlier round showed.
+		shown = make(map[int64]string, len(chosen))
 		for _, i := range chosen {
 			shown[entries[i].seq] = lines[entries[i].seq]
 		}

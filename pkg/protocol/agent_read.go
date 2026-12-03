@@ -3,6 +3,7 @@ package protocol
 import (
 	"regexp"
 	"strings"
+	"time"
 )
 
 // Reading another agent's conversation as context (Amp read_thread, https://ampcode.com/news/read-threads and https://ampcode.com/news/read-bigger-threads): a sub-run searches the referenced agent's timeline for the windows relevant to a question, asks a model to answer from them with cited sequences, and reports which findings a later message revised. The referenced agent may be archived or live on a connected host.
@@ -18,6 +19,9 @@ const AgentReadDefaultMaxChars = 60000
 
 // AgentReadMaxRounds caps the rounds of one read: the first, plus the ranges the model asks to see.
 const AgentReadMaxRounds = 3
+
+// AgentReadTimeout bounds one read as its callers wait for it: up to AgentReadMaxRounds model rounds plus a citation retry, each within the metadata generation timeout.
+const AgentReadTimeout = 20 * time.Minute
 
 // agentRefPattern is an agent reference: an agent ID of this host, or <serverId>/<agentId> for an agent on a connected host. The local form keeps the charset of the original @agent: token, so drafts written before remote references still parse.
 var agentRefPattern = regexp.MustCompile(`^([A-Za-z0-9_.-]+)(?:/([A-Za-z0-9_.-]+))?$`)
