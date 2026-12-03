@@ -62,7 +62,7 @@ main() {
 	*) fail install_failed "$bin reports $reported, want $version" ;;
 	esac
 	ln -sfn "$bin" "$link" || fail install_failed "cannot link $link"
-	emit PROGRESS "Installed $link -> $bin"
+	emit PROGRESS "Installed ~/.kaji/bin/kaji -> ~/.kaji/server/$version/kaji"
 
 	if [ "$restart" = "1" ]; then
 		emit PROGRESS "Stopping the previous daemon"

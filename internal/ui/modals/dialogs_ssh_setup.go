@@ -201,7 +201,11 @@ func sshSetupPanel(cx *core.Scope, app *state.AppState, start func()) core.Node 
 										TestID: "ssh-setup-error",
 										Style:  core.Style{Gap: 2},
 										Children: []core.Node{
-											ui.Textf(func() string { return sshSetupErrorText(cx, st.Run.Get()) }, 12.5, ui.Medium, colors.Danger),
+											func() core.Node {
+												t := ui.Textf(func() string { return sshSetupErrorText(cx, st.Run.Get()) }, 12.5, ui.Medium, colors.Danger)
+												t.TestID = "ssh-setup-error-summary"
+												return t
+											}(),
 											core.Text{
 												ContentFunc: func() string { return st.Run.Get().Err },
 												MaxLines:    3,

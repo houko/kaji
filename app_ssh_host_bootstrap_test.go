@@ -66,6 +66,16 @@ Match host *.corp
 
 	app, _ := startTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-screen", 3*time.Second)
+	// Screenshots read in English whatever the machine's language.
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-language-select")
+	app.WaitFor("id:settings-language-select-1", 3*time.Second)
+	app.Press("id:settings-language-select-1")
+	app.Settle()
+	// Settings lists the builder's hostname under the daemon; keep it out of the dialog screenshots.
+	app.Press("id:nav-projects")
+	app.Settle()
 
 	app.Press("id:btn-add-host")
 	app.WaitFor("id:add-host-dialog", 3*time.Second)
@@ -97,15 +107,18 @@ Match host *.corp
 	app.Press("id:add-host-ssh-alias-2")
 	app.Press("id:ssh-setup-install")
 	app.WaitFor("id:ssh-setup-error", 30*time.Second)
-	app.WaitFor("text:SSH authentication failed", 3*time.Second)
+	if got, want := app.Find("id:ssh-setup-error-summary").Text, "SSH authentication failed: add your key to ssh-agent or the SSH config"; got != want {
+		t.Fatalf("setup error = %q, want %q", got, want)
+	}
 	app.Screenshot("ssh-host-bootstrap/setup-auth-failed")
 	app.Key("escape")
 	app.WaitForGone("id:add-host-dialog", 3*time.Second)
 
-	// The user service toggle sits with the other local daemon controls.
+	// The user service toggle sits with the other local daemon controls, scrolled so the host machine row above it stays out of view.
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	app.ScrollIntoView("id:settings-daemon-service")
+	app.Scroll("id:settings-daemon-service", 600)
 	app.WaitFor("text:Run as a login service", 3*time.Second)
 	app.Screenshot("ssh-host-bootstrap/settings-daemon-service")
 }
