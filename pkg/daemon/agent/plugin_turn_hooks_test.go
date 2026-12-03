@@ -72,24 +72,24 @@ func (h *mutableHooks) BeforePermission(ctx context.Context, snap protocol.Agent
 }
 func (h *mutableHooks) Archived(snap protocol.AgentSnapshot) {}
 
-// gatedProvider records each turn's prompt and holds a turn whose prompt says "wait" until release is closed.
-type gatedProvider struct {
+// hookGateProvider records each turn's prompt and holds a turn whose prompt says "wait" until release is closed.
+type hookGateProvider struct {
 	mu      sync.Mutex
 	prompts []string
 	release chan struct{}
 }
 
-func (p *gatedProvider) ID() string { return "gated" }
-func (p *gatedProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntry {
+func (p *hookGateProvider) ID() string { return "gated" }
+func (p *hookGateProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntry {
 	return protocol.ProviderSnapshotEntry{Provider: "gated", Status: protocol.ProviderStatusReady, Enabled: true}
 }
-func (p *gatedProvider) Capabilities() protocol.AgentCapabilityFlags {
+func (p *hookGateProvider) Capabilities() protocol.AgentCapabilityFlags {
 	return protocol.AgentCapabilityFlags{}
 }
-func (p *gatedProvider) ListSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
+func (p *hookGateProvider) ListSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
 	return nil, nil
 }
-func (p *gatedProvider) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+func (p *hookGateProvider) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
 	p.mu.Lock()
 	p.prompts = append(p.prompts, req.Prompt)
 	p.mu.Unlock()
@@ -104,15 +104,15 @@ func (p *gatedProvider) RunTurn(ctx context.Context, req providers.TurnRequest, 
 	return providers.TurnResult{LastText: "done"}, nil
 }
 
-func (p *gatedProvider) seen() []string {
+func (p *hookGateProvider) seen() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return append([]string(nil), p.prompts...)
 }
 
-func newMutableHookManager(t *testing.T) (*Manager, *gatedProvider, *mutableHooks) {
+func newMutableHookManager(t *testing.T) (*Manager, *hookGateProvider, *mutableHooks) {
 	t.Helper()
-	prov := &gatedProvider{release: make(chan struct{})}
+	prov := &hookGateProvider{release: make(chan struct{})}
 	mgr, _ := newRewindTestManager(t, prov)
 	hooks := &mutableHooks{mgr: mgr}
 	mgr.SetLifecycleHooks(hooks)
