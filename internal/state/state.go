@@ -684,8 +684,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			s.Scope.Post(func() {
 				ws := s.SelectedWorkspace()
 				if ws != nil && filepath.Clean(ws.Cwd) == filepath.Clean(cwd) {
-					cp := status
-					s.CheckoutStatus.Set(&cp)
+					s.setCheckoutStatus(status)
 					s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 				}
 			})
@@ -1089,8 +1088,7 @@ func (s *AppState) RefreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 			}
 			s.WorkspaceFiles.Set(files)
 			if stErr == nil {
-				cp := st
-				s.CheckoutStatus.Set(&cp)
+				s.setCheckoutStatus(st)
 			}
 			s.DiffFiles.Set(diffResp.Files)
 			if len(diffResp.Files) > 0 && s.SelectedDiffPath.GetUntracked() == "" {
@@ -1105,6 +1103,14 @@ func (s *AppState) RefreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 			}
 		})
 	}()
+}
+
+// setCheckoutStatus shows st unless the status shown for the same checkout was read later: a surface refresh runs several requests in turn, so its status can arrive after a pushed update read after it, and would otherwise show the branch from before a switch.
+func (s *AppState) setCheckoutStatus(st protocol.CheckoutStatus) {
+	if cur := s.CheckoutStatus.GetUntracked(); cur != nil && filepath.Clean(cur.Cwd) == filepath.Clean(st.Cwd) && !st.UpdatedAt.IsZero() && st.UpdatedAt.Before(cur.UpdatedAt) {
+		return
+	}
+	s.CheckoutStatus.Set(&st)
 }
 
 // SendPrompt sends the current composer draft (or creates a new agent if none is selected). A send that fails puts the message and its attachments back into the composer.
