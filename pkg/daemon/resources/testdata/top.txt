@@ -1,9 +1,0 @@
-Processes: 612 total, 3 running, 609 sleeping, 3101 threads
-2026/12/03 10:00:00
-Load Avg: 2.10, 2.00, 1.90
-CPU usage: 3.10% user, 2.20% sys, 94.70% idle
-SharedLibs: 600M resident, 100M data, 50M linkedit.
-Processes: 612 total, 3 running, 609 sleeping, 3101 threads
-2026/12/03 10:00:01
-Load Avg: 2.10, 2.00, 1.90
-CPU usage: 20.50% user, 9.50% sys, 70.00% idle
