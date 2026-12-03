@@ -56,7 +56,7 @@ func (d *Daemon) newChangeRequestRuntime(interval time.Duration) *changeRequestR
 	rt.watches = prwatch.New(prwatch.Deps{
 		HomeDir: d.cfgMgr.HomeDir(),
 		Poller:  poller,
-		Read:    d.git.ReadGitHubChangeRequest,
+		Read:    d.git.ReadChangeRequest,
 		IsActive: func(agentID string) bool {
 			snap, ok := d.agents.Get(agentID)
 			return ok && !snap.Archived && snap.Status != protocol.AgentStatusClosed
@@ -121,7 +121,8 @@ func prFingerprint(pr *protocol.PullRequestInfo) string {
 	}
 	cp := *pr
 	cp.UpdatedAt = time.Time{}
-	cp.Mergeable = false
+	cp.Mergeable = nil
+	cp.MergeStateStatus = ""
 	cp.AutoMerge = false
 	b, _ := json.Marshal(cp)
 	return string(b)

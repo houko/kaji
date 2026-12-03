@@ -191,7 +191,7 @@ func TestGitLabCurrentPRStatusAndChecks(t *testing.T) {
 	if pr == nil {
 		t.Fatal("expected the open merge request")
 	}
-	if pr.Number != 7 || pr.State != "open" || !pr.Mergeable || pr.Forge != "gitlab" || pr.ProjectPath != "acme/rocket" || pr.Author != "ada" {
+	if pr.Number != 7 || pr.State != "open" || pr.Mergeable == nil || !*pr.Mergeable || pr.Forge != "gitlab" || pr.ProjectPath != "acme/rocket" || pr.Author != "ada" {
 		t.Fatalf("unexpected MR mapping: %+v", pr)
 	}
 	if len(pr.Checks) != 4 {
@@ -286,7 +286,7 @@ func TestGiteaListAndCurrentPRWithChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(prs) != 2 || prs[0].HeadBranch != "fix/fuel" || !prs[0].Draft || prs[0].Forge != "codeberg" || prs[1].Mergeable != true {
+	if len(prs) != 2 || prs[0].HeadBranch != "fix/fuel" || !prs[0].Draft || prs[0].Forge != "codeberg" || prs[1].Mergeable == nil || !*prs[1].Mergeable {
 		t.Fatalf("prs = %+v", prs)
 	}
 	st := svc.Status(context.Background(), repo, "main")

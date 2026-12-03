@@ -307,7 +307,7 @@ func (s *Service) PRChecks(ctx context.Context, cwd string, number int) (*protoc
 	if number > 0 {
 		args = append(args, strconv.Itoa(number))
 	}
-	args = append(args, "--json", "number,title,body,state,url,isDraft,headRefName,baseRefName,mergeable,autoMergeRequest,author,statusCheckRollup")
+	args = append(args, "--json", "number,title,body,state,url,isDraft,headRefName,baseRefName,mergeable,mergeStateStatus,autoMergeRequest,author,statusCheckRollup")
 	cmd := exec.CommandContext(tctx, "gh", args...)
 	cmd.Dir = cwd
 	out, err := cmd.Output()
@@ -324,6 +324,7 @@ func (s *Service) PRChecks(ctx context.Context, cwd string, number int) (*protoc
 		HeadRefName      string `json:"headRefName"`
 		BaseRefName      string `json:"baseRefName"`
 		Mergeable        string `json:"mergeable"`
+		MergeStateStatus string `json:"mergeStateStatus"`
 		AutoMergeRequest any    `json:"autoMergeRequest"`
 		Author           struct {
 			Login string `json:"login"`
@@ -339,18 +340,19 @@ func (s *Service) PRChecks(ctx context.Context, cwd string, number int) (*protoc
 		return nil, err
 	}
 	pr := &protocol.PullRequestInfo{
-		Number:     raw.Number,
-		Title:      raw.Title,
-		Body:       raw.Body,
-		State:      strings.ToLower(raw.State),
-		URL:        raw.URL,
-		Author:     raw.Author.Login,
-		HeadBranch: raw.HeadRefName,
-		BaseBranch: raw.BaseRefName,
-		Draft:      raw.IsDraft,
-		Mergeable:  strings.EqualFold(raw.Mergeable, "MERGEABLE"),
-		AutoMerge:  raw.AutoMergeRequest != nil,
-		UpdatedAt:  time.Now().UTC(),
+		Number:           raw.Number,
+		Title:            raw.Title,
+		Body:             raw.Body,
+		State:            strings.ToLower(raw.State),
+		URL:              raw.URL,
+		Author:           raw.Author.Login,
+		HeadBranch:       raw.HeadRefName,
+		BaseBranch:       raw.BaseRefName,
+		Draft:            raw.IsDraft,
+		Mergeable:        githubMergeable(raw.Mergeable),
+		MergeStateStatus: raw.MergeStateStatus,
+		AutoMerge:        raw.AutoMergeRequest != nil,
+		UpdatedAt:        time.Now().UTC(),
 	}
 	for _, c := range raw.StatusCheckRollup {
 		pr.Checks = append(pr.Checks, protocol.CICheck{

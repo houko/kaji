@@ -1,6 +1,6 @@
 //go:build !js
 
-// Package prwatch lets agents watch pull requests for check failures, passing checks, new comments, reviews, approvals and closure, ported from Paseo's agent/change-request-watches. Watches are grouped per PR URL with a persisted status snapshot and seen-activity set; changes observed within a 30 second digest window are batched into one message per watching agent, which the agent receives after its current turn.
+// Package prwatch lets agents watch pull and merge requests (GitHub, GitLab and the Gitea family) for check failures, passing checks, new comments, reviews, approvals, merge conflicts, a branch falling behind its base, and closure, ported from Paseo's agent/change-request-watches. Watches are grouped per PR URL with a persisted status snapshot and seen-activity set; changes observed within a 30 second digest window are batched into one message per watching agent, which the agent receives after its current turn.
 package prwatch
 
 import (
@@ -23,14 +23,14 @@ import (
 // DefaultDigestWindow is how long changes to one PR are collected before they are delivered.
 const DefaultDigestWindow = 30 * time.Second
 
-const forgeGitHub = "github"
-
 // Deps wires the watches to the forge, the poller and the agents.
 type Deps struct {
 	HomeDir string
 	Poller  *git.ChangeRequestPoller
-	// Read fetches one snapshot. It may return a snapshot together with a *git.RateLimitError when the read used up the host's quota.
-	Read func(ctx context.Context, url string) (protocol.ChangeRequestSnapshot, error)
+	// Read fetches one snapshot through the adapter of forge. It may return a snapshot together with a *git.RateLimitError when the read used up the host's quota.
+	Read func(ctx context.Context, forge, url string) (protocol.ChangeRequestSnapshot, error)
+	// OnStatus, when set, hears every status read of a watched change request (and every failed read, with err set), e.g. to refresh the PR badges of agents that link it.
+	OnStatus func(url string, status protocol.ChangeRequestStatus, err error)
 	// IsActive reports whether an agent can still receive updates.
 	IsActive func(agentID string) bool
 	// Deliver sends a digest to an agent; it is queued behind the agent's current turn.
@@ -106,7 +106,12 @@ func (w *Watches) Start() error {
 	for i := range stored {
 		g := stored[i]
 		if g.Forge == "" {
-			g.Forge = forgeGitHub
+			ref, ok := protocol.ParseChangeRequestURL(g.URL)
+			if !ok {
+				pruned = true
+				continue
+			}
+			g.Forge = ref.Forge
 		}
 		if g.Snapshot.State != "open" {
 			pruned = true
@@ -153,8 +158,12 @@ func (w *Watches) observeLocked(url string) {
 	if w.deps.Poller.Observed(pollKey(url)) {
 		return
 	}
+	forge := w.groups[url].Forge
 	w.deps.Poller.Observe(pollKey(url), git.ChangeRequestHost(url), 0, func(ctx context.Context) error {
-		snap, err := w.deps.Read(ctx, url)
+		snap, err := w.deps.Read(ctx, forge, url)
+		if w.deps.OnStatus != nil {
+			w.deps.OnStatus(url, snap.ChangeRequestStatus, err)
+		}
 		if snap.State == "" {
 			w.mu.Lock()
 			if _, ok := w.groups[url]; ok {
@@ -176,10 +185,11 @@ func (w *Watches) Subscribe(ctx context.Context, agentID, input string) (protoco
 	if strings.TrimSpace(agentID) == "" {
 		return protocol.ChangeRequestSubscription{}, errors.New("subscribing to a change request requires an agent")
 	}
-	url, err := w.resolve(input)
+	ref, err := resolve(input)
 	if err != nil {
 		return protocol.ChangeRequestSubscription{}, err
 	}
+	url := ref.URL
 	if !w.deps.IsActive(agentID) {
 		return protocol.ChangeRequestSubscription{}, errors.New("agent is no longer active")
 	}
@@ -194,7 +204,7 @@ func (w *Watches) Subscribe(ctx context.Context, agentID, input string) (protoco
 	}
 	w.mu.Unlock()
 
-	snap, readErr := w.deps.Read(ctx, url)
+	snap, readErr := w.deps.Read(ctx, ref.Forge, url)
 	if snap.State == "" {
 		if readErr == nil {
 			readErr = errors.New("empty change request snapshot")
@@ -214,7 +224,7 @@ func (w *Watches) Subscribe(ctx context.Context, agentID, input string) (protoco
 		for _, a := range snap.Activity {
 			seen = append(seen, a.ID)
 		}
-		g = &group{Forge: forgeGitHub, URL: url, Snapshot: snap.ChangeRequestStatus, SeenActivity: seen}
+		g = &group{Forge: ref.Forge, URL: url, Snapshot: snap.ChangeRequestStatus, SeenActivity: seen}
 	}
 	return w.addWatcherLocked(g, agentID, false)
 }
@@ -245,7 +255,8 @@ func (w *Watches) addWatcherLocked(g *group, agentID string, stale bool) (protoc
 
 // Unsubscribe removes agentID's watch of the PR at input and discards its unsent updates.
 func (w *Watches) Unsubscribe(agentID, input string) (protocol.ChangeRequestUnsubscription, error) {
-	url, err := w.resolve(input)
+	ref, err := resolve(input)
+	url := ref.URL
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if err != nil {
@@ -322,8 +333,21 @@ func (w *Watches) List(agentID string) []protocol.ChangeRequestWatch {
 	return out
 }
 
-func (w *Watches) resolve(input string) (string, error) {
-	return git.ResolveGitHubChangeRequest(input)
+// Watched reports whether any agent watches the change request at canonical, so its status already arrives through OnStatus.
+func (w *Watches) Watched(canonical string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_, ok := w.groups[canonical]
+	return ok
+}
+
+// resolve canonicalizes a GitHub pull request, GitLab merge request or Gitea-family pull request URL; its route decides the forge.
+func resolve(input string) (protocol.ChangeRequestRef, error) {
+	ref, ok := protocol.ParseChangeRequestURL(input)
+	if !ok {
+		return protocol.ChangeRequestRef{}, errors.New("enter a pull request or merge request URL")
+	}
+	return ref, nil
 }
 
 func removeWatcher(list []watcher, agentID string) []watcher {
@@ -362,7 +386,7 @@ func (w *Watches) withdrawLocked(agentID string, matches func(string) bool) bool
 	return removed
 }
 
-// describeUpdate lists what changed between the stored status and next: newly failed checks (all failures again on a new head), checks turning green, unseen activity, and closure.
+// describeUpdate lists what changed between the stored status and next: newly failed checks (all failures again on a new head), checks turning green, a merge conflict appearing or clearing, the branch falling behind its base, unseen activity, and closure.
 func describeUpdate(g *group, next protocol.ChangeRequestSnapshot) ([]string, []string) {
 	prev := g.Snapshot
 	failed := make(map[string]bool)
@@ -390,6 +414,18 @@ func describeUpdate(g *group, next protocol.ChangeRequestSnapshot) ([]string, []
 	if next.ChecksState == "passed" && (prev.ChecksState != "passed" || prev.HeadSha != next.HeadSha) {
 		changes = append(changes, fmt.Sprintf("Checks passed on %s.", next.HeadSha))
 	}
+	if next.State == "open" {
+		switch {
+		case next.HasConflict() && !prev.HasConflict():
+			changes = append(changes, fmt.Sprintf("Merge conflict with the base branch appeared on %s.", next.HeadSha))
+		case prev.HasConflict() && next.Mergeable != nil && !next.HasConflict():
+			// A conflict only clears once the forge has computed mergeability again; an unknown state keeps it.
+			changes = append(changes, fmt.Sprintf("Merge conflict cleared on %s.", next.HeadSha))
+		}
+		if next.BehindBase() && !prev.BehindBase() {
+			changes = append(changes, fmt.Sprintf("Branch is behind the base branch on %s; update it before merging.", next.HeadSha))
+		}
+	}
 	for _, a := range next.Activity {
 		if seen[a.ID] {
 			continue
@@ -408,6 +444,15 @@ func describeUpdate(g *group, next protocol.ChangeRequestSnapshot) ([]string, []
 	return changes, seenList
 }
 
+// carryMergeState keeps the last known mergeability while the forge recomputes it (GitHub UNKNOWN, GitLab checking), so a conflict that clears after a recompute is still reported as cleared.
+func carryMergeState(prev, next protocol.ChangeRequestStatus) protocol.ChangeRequestStatus {
+	if next.Mergeable == nil && prev.Mergeable != nil {
+		next.Mergeable = prev.Mergeable
+		next.MergeStateStatus = prev.MergeStateStatus
+	}
+	return next
+}
+
 func (w *Watches) apply(url string, snap protocol.ChangeRequestSnapshot) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -416,6 +461,7 @@ func (w *Watches) apply(url string, snap protocol.ChangeRequestSnapshot) {
 		return
 	}
 	w.stale[url] = false
+	snap.ChangeRequestStatus = carryMergeState(g.Snapshot, snap.ChangeRequestStatus)
 	changes, seen := describeUpdate(g, snap)
 	if len(changes) == 0 {
 		if !reflect.DeepEqual(g.Snapshot, snap.ChangeRequestStatus) {

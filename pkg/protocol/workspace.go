@@ -159,20 +159,23 @@ type CICheck struct {
 
 // PullRequestInfo describes the change request (GitHub/Gitea pull request, GitLab merge request) associated with a checkout.
 type PullRequestInfo struct {
-	Number     int       `json:"number"`
-	Title      string    `json:"title"`
-	Body       string    `json:"body,omitempty"`
-	State      string    `json:"state"` // "open" | "closed" | "merged" | "draft"
-	URL        string    `json:"url"`
-	Author     string    `json:"author,omitempty"`
-	HeadBranch string    `json:"headBranch,omitempty"`
-	BaseBranch string    `json:"baseBranch,omitempty"`
-	Draft      bool      `json:"draft,omitempty"`
-	Mergeable  bool      `json:"mergeable,omitempty"`
-	AutoMerge  bool      `json:"autoMerge,omitempty"`
-	Checks     []CICheck `json:"checks,omitempty"`
-	UpdatedAt  time.Time `json:"updatedAt,omitempty"`
-	HeadSHA    string    `json:"headSha,omitempty"`
+	Number     int    `json:"number"`
+	Title      string `json:"title"`
+	Body       string `json:"body,omitempty"`
+	State      string `json:"state"` // "open" | "closed" | "merged" | "draft"
+	URL        string `json:"url"`
+	Author     string `json:"author,omitempty"`
+	HeadBranch string `json:"headBranch,omitempty"`
+	BaseBranch string `json:"baseBranch,omitempty"`
+	Draft      bool   `json:"draft,omitempty"`
+	// Mergeable is false when the change request conflicts with its base and nil while the forge has not computed it yet, so an UNKNOWN state is never shown as a conflict.
+	Mergeable *bool `json:"mergeable,omitempty"`
+	// MergeStateStatus is GitHub's mergeStateStatus (CLEAN, BEHIND, BLOCKED, DIRTY, ...) or GitLab's detailed_merge_status.
+	MergeStateStatus string    `json:"mergeStateStatus,omitempty"`
+	AutoMerge        bool      `json:"autoMerge,omitempty"`
+	Checks           []CICheck `json:"checks,omitempty"`
+	UpdatedAt        time.Time `json:"updatedAt,omitempty"`
+	HeadSHA          string    `json:"headSha,omitempty"`
 	// Forge is the brand id of the forge that owns the change request ("github", "gitlab", "gitea", "forgejo", "codeberg").
 	Forge string `json:"forge,omitempty"`
 	// ProjectPath is the owner/name (or GitLab group/subgroup/name) path that owns the change request number.

@@ -925,14 +925,20 @@ func changeRequestIdentity(canonical string) (host, owner, repo string, number i
 	return u.Hostname(), parts[0], parts[1], number
 }
 
-// ChangeRequestHost returns the forge host of a canonical change request URL.
+// ChangeRequestHost returns the forge host of a canonical change request URL of any forge.
 func ChangeRequestHost(canonical string) string {
+	if ref, ok := protocol.ParseChangeRequestURL(canonical); ok {
+		return ref.Host
+	}
 	host, _, _, _ := changeRequestIdentity(canonical)
 	return host
 }
 
-// DescribeChangeRequest renders "owner/repo #N" (prefixed by the host off github.com).
+// DescribeChangeRequest renders "owner/repo #N" ("group/project !N" for a GitLab merge request), prefixed by the host off the forge's cloud host.
 func DescribeChangeRequest(canonical string) string {
+	if ref, ok := protocol.ParseChangeRequestURL(canonical); ok {
+		return ref.Label()
+	}
 	host, owner, repo, number := changeRequestIdentity(canonical)
 	project := owner + "/" + repo
 	if host != "github.com" {
@@ -1062,7 +1068,7 @@ func http1Date(v string) (time.Time, error) {
 const changeRequestSnapshotQuery = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      state headRefOid reviewDecision
+      state headRefOid reviewDecision mergeable mergeStateStatus
       statusCheckRollup {
         state
         contexts(first: 100) {
@@ -1075,7 +1081,7 @@ const changeRequestSnapshotQuery = `query($owner: String!, $name: String!, $numb
       }
       comments(last: 100) { nodes { id url } }
       reviews(first: 100) { nodes { id url state submittedAt } }
-      reviewThreads(first: 20) { nodes { id comments(first: 10) { nodes { id url publishedAt } } } }
+      reviewThreads(first: 50) { nodes { id isResolved comments(first: 10) { nodes { id url publishedAt } } } }
     }
   }
 }`
@@ -1140,6 +1146,8 @@ func ParseGitHubChangeRequestSnapshot(body []byte) (protocol.ChangeRequestSnapsh
 					State             string `json:"state"`
 					HeadRefOid        string `json:"headRefOid"`
 					ReviewDecision    string `json:"reviewDecision"`
+					Mergeable         string `json:"mergeable"`
+					MergeStateStatus  string `json:"mergeStateStatus"`
 					StatusCheckRollup *struct {
 						State    string `json:"state"`
 						Contexts struct {
@@ -1172,7 +1180,8 @@ func ParseGitHubChangeRequestSnapshot(body []byte) (protocol.ChangeRequestSnapsh
 					} `json:"reviews"`
 					ReviewThreads struct {
 						Nodes []struct {
-							Comments struct {
+							IsResolved bool `json:"isResolved"`
+							Comments   struct {
 								Nodes []struct {
 									ID          string  `json:"id"`
 									URL         string  `json:"url"`
@@ -1200,11 +1209,13 @@ func ParseGitHubChangeRequestSnapshot(body []byte) (protocol.ChangeRequestSnapsh
 	}
 	snap := protocol.ChangeRequestSnapshot{
 		ChangeRequestStatus: protocol.ChangeRequestStatus{
-			State:          strings.ToLower(pr.State),
-			HeadSha:        pr.HeadRefOid,
-			ChecksState:    "neutral",
-			Checks:         []protocol.ChangeRequestCheck{},
-			ReviewDecision: pr.ReviewDecision,
+			State:            strings.ToLower(pr.State),
+			HeadSha:          pr.HeadRefOid,
+			ChecksState:      "neutral",
+			Checks:           []protocol.ChangeRequestCheck{},
+			ReviewDecision:   pr.ReviewDecision,
+			Mergeable:        githubMergeable(pr.Mergeable),
+			MergeStateStatus: pr.MergeStateStatus,
 		},
 		Activity: []protocol.ChangeRequestActivity{},
 	}
@@ -1236,6 +1247,9 @@ func ParseGitHubChangeRequestSnapshot(body []byte) (protocol.ChangeRequestSnapsh
 		snap.Activity = append(snap.Activity, protocol.ChangeRequestActivity{ID: r.ID, Kind: kind, URL: r.URL})
 	}
 	for _, th := range pr.ReviewThreads.Nodes {
+		if !th.IsResolved {
+			snap.UnresolvedThreads++
+		}
 		for _, c := range th.Comments.Nodes {
 			if c.PublishedAt == nil {
 				continue

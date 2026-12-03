@@ -188,7 +188,7 @@ func (g giteaForge) listItemToPR(it giteaPRListItem) protocol.PullRequestInfo {
 		BaseBranch: it.Base,
 		// tea does not expose draft status; Gitea marks drafts with a WIP title prefix and reports them unmergeable.
 		Draft:     state == "open" && !mergeable && giteaWIPTitle.MatchString(it.Title),
-		Mergeable: mergeable,
+		Mergeable: giteaListMergeable(it.Mergeable),
 		UpdatedAt: parseForgeTime(it.Updated),
 		Forge:     g.id,
 	}
@@ -231,7 +231,7 @@ func (g giteaForge) apiToPR(p giteaPRAPI) *protocol.PullRequestInfo {
 		HeadBranch: p.Head.Ref,
 		BaseBranch: p.Base.Ref,
 		Draft:      draft,
-		Mergeable:  mergeable,
+		Mergeable:  p.Mergeable,
 		UpdatedAt:  parseForgeTime(p.UpdatedAt),
 		Forge:      g.id,
 	}

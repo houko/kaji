@@ -28,7 +28,7 @@ func (f *fakeForge) set(fn func(*protocol.ChangeRequestSnapshot)) {
 	fn(&f.snap)
 }
 
-func (f *fakeForge) read(context.Context, string) (protocol.ChangeRequestSnapshot, error) {
+func (f *fakeForge) read(context.Context, string, string) (protocol.ChangeRequestSnapshot, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	cp := f.snap
