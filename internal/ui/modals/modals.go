@@ -12,6 +12,7 @@ import (
 	qrcode "github.com/skip2/go-qrcode"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/shellkit"
+	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -235,7 +236,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 										OptionsFunc: func() []ui.Option[string] {
 											provs := app.Providers.Get()
 											if len(provs) == 0 {
-												return []ui.Option[string]{{Value: "demo", Label: "Kaji Demo Agent"}}
+												return []ui.Option[string]{{Value: "demo", Label: "Kaji Demo Agent", Leading: theme.ProviderMark{Provider: "demo", Size: 14}}}
 											}
 											out := make([]ui.Option[string], 0, len(provs))
 											for _, p := range provs {
@@ -246,7 +247,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 												if p.Status == protocol.ProviderStatusReady {
 													lbl += " (Ready)"
 												}
-												out = append(out, ui.Option[string]{Value: p.Provider, Label: lbl})
+												out = append(out, ui.Option[string]{Value: p.Provider, Label: lbl, Leading: theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 14}})
 											}
 											return out
 										},

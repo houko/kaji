@@ -704,6 +704,10 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 							TestID: "provider-row-" + p.Provider,
 							Children: []core.Node{
 								ui.FormRow{
+									Leading: core.View{
+										Style:    core.Style{Width: core.Pt(24), Height: core.Pt(24), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+										Children: []core.Node{theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 18, TestID: "provider-icon-" + p.Provider}},
+									},
 									Title:  p.Label,
 									Detail: detail,
 									Control: core.View{

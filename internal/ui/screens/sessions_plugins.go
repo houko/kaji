@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -47,8 +48,9 @@ func SessionsScreen(cx *core.Scope, app *state.AppState) core.Node {
 														func(cx *core.Scope, item func() protocol.ProviderSessionSummary, _ func() int) core.Node {
 															s := item()
 															return ui.FormRow{
-																Title:  s.Title,
-																Detail: s.Provider + " · " + s.UpdatedAt.Format("2006-01-02 15:04"),
+																Leading: theme.ProviderMark{Provider: s.Provider, Extends: app.ProviderExtends(s.Provider), Size: 18},
+																Title:   s.Title,
+																Detail:  s.Provider + " · " + s.UpdatedAt.Format("2006-01-02 15:04"),
 																Control: ui.Button{
 																	TextFunc: func() string { return locales.SessionsResume(cx) },
 																	Variant:  ui.ButtonOutline,

@@ -22,10 +22,11 @@ import (
 )
 
 type modelBrowserEntry struct {
-	Key          string
-	ProviderID   string
-	ProviderName string
-	Model        protocol.AgentModelDefinition
+	Key             string
+	ProviderID      string
+	ProviderName    string
+	ProviderExtends string
+	Model           protocol.AgentModelDefinition
 }
 
 // modelBrowserDialog provides Paseo-style cross-provider searchable model selection.
@@ -49,10 +50,11 @@ func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 					continue
 				}
 				out = append(out, modelBrowserEntry{
-					Key:          p.Provider + ":" + m.ID,
-					ProviderID:   p.Provider,
-					ProviderName: pName,
-					Model:        m,
+					Key:             p.Provider + ":" + m.ID,
+					ProviderID:      p.Provider,
+					ProviderName:    pName,
+					ProviderExtends: p.Extends,
+					Model:           m,
 				})
 			}
 		}
@@ -121,6 +123,7 @@ func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 													return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 												},
 												Children: []core.Node{
+													theme.ProviderMark{Provider: e.ProviderID, Extends: e.ProviderExtends, Size: 18},
 													core.View{
 														Style: core.Style{Gap: 2, FlexGrow: 1},
 														Children: []core.Node{
@@ -240,6 +243,7 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 															return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 														},
 														Children: []core.Node{
+															theme.ProviderMark{Provider: s.Provider, Extends: app.ProviderExtends(s.Provider), Size: 18},
 															core.View{
 																Style: core.Style{Gap: 2, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 																Children: []core.Node{
