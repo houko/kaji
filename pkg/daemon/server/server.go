@@ -126,6 +126,8 @@ type Daemon struct {
 	// cleanup runs the workspace cleanup rules daily and remembers measured worktree sizes.
 	cleanup workspaceCleanup
 	moves   agentMoves
+	// searchBackfill indexes timelines older than the agent search index.
+	searchBackfill searchBackfill
 
 	diffSubs checkoutDiffSubs
 	// reviewNotesMu serializes the read-modify-write of diff review notes across clients.
@@ -364,6 +366,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.schedules.ResumeQueuedTriggers()
 	d.boards.Start()
 	d.scheduleWorkspaceCleanup()
+	d.startSearchBackfill()
 	// Resume any agents that were active before a graceful restart.
 	go d.agents.ResumeRecoveredAgents("")
 
@@ -506,6 +509,7 @@ func (d *Daemon) Close() {
 		d.boards.Close()
 	}
 	d.stopWorkspaceCleanup()
+	d.stopSearchBackfill()
 	d.lifecycle.stopAll()
 	if d.awake != nil {
 		d.awake.Close()

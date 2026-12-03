@@ -807,9 +807,25 @@ pluginsBinaryPath:
 searchChatsTitle:
   message: 全局对话搜索
 searchChatsPlaceholder:
-  message: 搜索全部工作区与对话历史…
+  message: 搜索对话，或用 provider:、file:、in:title、after:3d 筛选…
 searchChatsEmpty:
   message: 输入关键词以搜索历史对话。
+searchChatsNoMatches:
+  message: 没有匹配的对话。
+searchChatsKindTitle:
+  message: 标题
+searchChatsKindMessage:
+  message: 消息
+searchChatsKindTool:
+  message: 工具
+searchChatsKindFile:
+  message: 文件
+searchChatsWarnUnknownField:
+  message: "{token} 中的字段未知，已按文本搜索"
+searchChatsWarnInvalid:
+  message: "{token} 不是有效的筛选条件，已忽略"
+searchChatsWarnCommit:
+  message: "commit: 需要提交尾注（commit trailers），目前不会筛选任何内容"
 contentSearchTitle:
   message: 在文件中搜索
 contentSearchPlaceholder:

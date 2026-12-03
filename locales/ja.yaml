@@ -807,9 +807,25 @@ pluginsBinaryPath:
 searchChatsTitle:
   message: グローバルチャット検索
 searchChatsPlaceholder:
-  message: すべてのワークスペースと履歴を検索…
+  message: チャットを検索、provider:・file:・in:title・after:3d で絞り込み…
 searchChatsEmpty:
   message: キーワードを入力して検索します。
+searchChatsNoMatches:
+  message: 一致するチャットはありません。
+searchChatsKindTitle:
+  message: タイトル
+searchChatsKindMessage:
+  message: メッセージ
+searchChatsKindTool:
+  message: ツール
+searchChatsKindFile:
+  message: ファイル
+searchChatsWarnUnknownField:
+  message: "{token} のフィールドは不明なため、テキストとして検索します"
+searchChatsWarnInvalid:
+  message: "{token} は有効な絞り込み条件ではないため無視します"
+searchChatsWarnCommit:
+  message: "commit: にはコミットトレーラーが必要なため、まだ何も絞り込みません"
 contentSearchTitle:
   message: ファイル内を検索
 contentSearchPlaceholder:

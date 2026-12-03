@@ -34,6 +34,7 @@ var (
 var inboundPermissions = map[string]permissionRequirement{
 	// Agents
 	protocol.MsgAgentSearchReq:             reqWorkspaceRead,
+	protocol.MsgAgentFindByFileReq:         reqWorkspaceRead,
 	protocol.MsgAgentQueueRemoveReq:        reqWriteOrHub,
 	protocol.MsgAgentQueueReorderReq:       reqWorkspaceWrite,
 	protocol.MsgAgentQueueSendNowReq:       reqWriteOrHub,
