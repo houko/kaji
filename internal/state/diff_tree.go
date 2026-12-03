@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/yldm/kaji/pkg/diffrank"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -21,10 +22,12 @@ type DiffTreeNode struct {
 	Status string
 	// Additions and Deletions are a file's line counts, summed over a folder's files.
 	Additions, Deletions int
-	Children             []*DiffTreeNode
+	// Generated marks a generated file, or a folder holding only generated files, which the tree greys and sorts after its siblings.
+	Generated bool
+	Children  []*DiffTreeNode
 }
 
-// BuildDiffTree arranges changed files into a folder tree: folders before files, each sorted by name, and a chain of folders that each hold only one folder compacted into one row ("internal/ui/workspace"), as t3code's diff file tree shows them.
+// BuildDiffTree arranges changed files into a folder tree: generated entries after the others, then folders before files, each sorted by name, and a chain of folders that each hold only one folder compacted into one row ("internal/ui/workspace"), as t3code's diff file tree shows them.
 func BuildDiffTree(files []protocol.CheckoutDiffFile) []*DiffTreeNode {
 	root := &DiffTreeNode{Dir: true}
 	dirs := map[string]*DiffTreeNode{"": root}
@@ -49,10 +52,11 @@ func BuildDiffTree(files []protocol.CheckoutDiffFile) []*DiffTreeNode {
 		seen[p] = true
 		parent, name := path.Split(p)
 		dir := dirOf(strings.TrimSuffix(parent, "/"))
-		dir.Children = append(dir.Children, &DiffTreeNode{Key: "f:" + p, Name: name, Path: p, Status: f.Status, Additions: f.Additions, Deletions: f.Deletions})
+		dir.Children = append(dir.Children, &DiffTreeNode{Key: "f:" + p, Name: name, Path: p, Status: f.Status, Additions: f.Additions, Deletions: f.Deletions, Generated: f.Generated})
 	}
 	var finish func(n *DiffTreeNode)
 	finish = func(n *DiffTreeNode) {
+		n.Generated = n.Dir && len(n.Children) > 0
 		for _, c := range n.Children {
 			if c.Dir {
 				finish(c)
@@ -68,9 +72,13 @@ func BuildDiffTree(files []protocol.CheckoutDiffFile) []*DiffTreeNode {
 				n.Additions += c.Additions
 				n.Deletions += c.Deletions
 			}
+			n.Generated = n.Generated && c.Generated
 		}
 		sort.SliceStable(n.Children, func(i, j int) bool {
 			a, b := n.Children[i], n.Children[j]
+			if a.Generated != b.Generated {
+				return b.Generated
+			}
 			if a.Dir != b.Dir {
 				return a.Dir
 			}
@@ -101,18 +109,5 @@ func DiffTreeFiles(nodes []*DiffTreeNode) []string {
 	return out
 }
 
-// IsTestPath reports whether a changed file is a test the diff pane's Hide tests toggle leaves out: *_test.go, *.test.* and *.spec.*, and anything under a test, tests or __tests__ folder (t3code useHideTestFiles).
-func IsTestPath(p string) bool {
-	p = strings.ToLower(strings.ReplaceAll(p, "\\", "/"))
-	base := path.Base(p)
-	if strings.HasSuffix(base, "_test.go") || strings.Contains(base, ".test.") || strings.Contains(base, ".spec.") {
-		return true
-	}
-	for _, seg := range strings.Split(path.Dir(p), "/") {
-		switch seg {
-		case "test", "tests", "__tests__":
-			return true
-		}
-	}
-	return false
-}
+// IsTestPath reports whether a changed file is a test the diff pane's Hide tests toggle leaves out (diffrank.IsTestPath, which the daemon's file ordering pairs tests with their sources by).
+func IsTestPath(p string) bool { return diffrank.IsTestPath(p) }

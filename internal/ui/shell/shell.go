@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/mobile"
@@ -67,10 +68,11 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		return w > 0 && w < theme.CompactBreakpoint
 	})
 
-	// Close sidebar by default and default Diff to Unified when shrinking into compact phone layout.
+	// Close sidebar by default and default Diff to Unified when shrinking into compact phone layout; the state learns it has no room for an agent split.
 	cx.Effect(func() {
 		compact := isCompact.Get()
 		cx.Untrack(func() {
+			app.CompactLayout.Set(compact)
 			if compact {
 				app.SidebarOpen.Set(false)
 				app.ExplorerOpen.Set(false)
@@ -129,6 +131,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 
 	// Handle incoming kaji://pair?..., kaji://agent/<id> and kaji://terminal/<workspace>/<id> deep links (paseo:// too) on desktop and mobile, agent links (kaji://h/<serverId>/agent/<agentId>) that wait until their agent loads, and prompt links that wait until their project has a workspace.
 	app.WatchPendingAgentLinks(cx)
+	app.WatchDaemonUpdate(cx)
 	app.WatchPendingPromptLinks(cx)
 	handleLinks := func(links []string) {
 		for _, u := range links {
@@ -336,7 +339,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				},
 			}
 		},
-		Children: []core.Node{
+		// One drag area for the window, so a sidebar row can be dropped on the composer to mention its agent.
+		Children: []core.Node{dragdrop.Area{Children: []core.Node{
 			// Wide pinned Left Sidebar
 			core.Show{
 				When: func() bool { return !isCompact.Get() && app.SidebarOpen.Get() },
@@ -348,41 +352,40 @@ func (r Root) Render(cx *core.Scope) core.Node {
 						},
 					}
 				},
-			},
 
-			// Main screen content
-			mainContent,
+				// Main screen content
+				mainContent,
 
-			// Compact mobile drawer sidebar overlay
-			core.Show{
-				When: func() bool { return isCompact.Get() && app.SidebarOpen.Get() },
-				Then: func(cx *core.Scope) core.Node {
-					return ui.Sheet{
-						TestID:       "compact-sidebar-sheet",
-						Open:         func() bool { return isCompact.Get() && app.SidebarOpen.Get() },
-						CloseOnSwipe: true,
-						Label:        locales.NavWorkspaces(cx),
-						OnClose:      func() { app.SidebarOpen.Set(false) },
-						Style:        core.Style{Height: core.Pct(82), Padding: core.All(core.Zero)},
-						Children: []core.Node{
-							sidebar.View{
-								App:       app,
-								OnDismiss: func() { app.SidebarOpen.Set(false) },
+				// Compact mobile drawer sidebar overlay
+				core.Show{
+					When: func() bool { return isCompact.Get() && app.SidebarOpen.Get() },
+					Then: func(cx *core.Scope) core.Node {
+						return ui.Sheet{
+							TestID:       "compact-sidebar-sheet",
+							Open:         func() bool { return isCompact.Get() && app.SidebarOpen.Get() },
+							CloseOnSwipe: true,
+							Label:        locales.NavWorkspaces(cx),
+							OnClose:      func() { app.SidebarOpen.Set(false) },
+							Style:        core.Style{Height: core.Pct(82), Padding: core.All(core.Zero)},
+							Children: []core.Node{
+								sidebar.View{
+									App:       app,
+									OnDismiss: func() { app.SidebarOpen.Set(false) },
+								},
 							},
-						},
-					}
+						}
+					},
 				},
-			},
 
-			// Global modals, dialogs & Command Center
-			modals.Root{App: app},
+				// Global modals, dialogs & Command Center
+				modals.Root{App: app},
 
-			// Rebindable keyboard shortcuts
-			shortcuts.Bindings(app, func(id string) bool { return runAction(cx, app, id) }),
+				// Rebindable keyboard shortcuts
+				shortcuts.Bindings(app, func(id string) bool { return runAction(cx, app, id) }),
 
 			// Toast stack (bottom-end so it never obscures the workspace header or agent toolbar)
 			ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Polite: true},
-		},
+		}}},
 	}
 }
 

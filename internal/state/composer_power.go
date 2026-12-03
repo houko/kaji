@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -73,9 +72,18 @@ func (u *ChatUXState) stashUntracked() []PromptStashEntry {
 
 // StashComposer moves the composer's text and attachments into the stash and clears the composer. It reports whether anything was stashed.
 func (u *ChatUXState) StashComposer() bool {
+	return u.stash(u.app.ComposerDraft, u.app.PendingAttachments)
+}
+
+// StashSplitComposer sets the split composer's content aside, as StashComposer does the main composer's.
+func (u *ChatUXState) StashSplitComposer() bool {
+	return u.stash(u.app.SplitDraft, u.app.SplitAttachments)
+}
+
+func (u *ChatUXState) stash(draft *core.Signal[string], attachments *core.Signal[[]protocol.AgentAttachment]) bool {
 	s := u.app
-	text := s.ComposerDraft.GetUntracked()
-	atts := s.PendingAttachments.GetUntracked()
+	text := draft.GetUntracked()
+	atts := attachments.GetUntracked()
 	if strings.TrimSpace(text) == "" && len(atts) == 0 {
 		return false
 	}
@@ -90,8 +98,8 @@ func (u *ChatUXState) StashComposer() bool {
 		s.NotifyError(err.Error())
 		return false
 	}
-	s.ComposerDraft.Set("")
-	s.PendingAttachments.Set(nil)
+	draft.Set("")
+	attachments.Set(nil)
 	return true
 }
 
@@ -152,10 +160,10 @@ func (u *ChatUXState) ConfirmReplacement() {
 
 func (u *ChatUXState) applyReplacement(r DraftReplacement) {
 	e := ComposerDraftEntry{Text: r.Entry.Text, Attachments: append([]protocol.AgentAttachment(nil), r.Entry.Attachments...)}
-	if r.Key == u.activeKey {
+	if text, atts := u.live(r.Key); text != nil {
 		u.app.Scope.Batch(func() {
-			u.app.ComposerDraft.Set(e.Text)
-			u.app.PendingAttachments.Set(e.Attachments)
+			text.Set(e.Text)
+			atts.Set(e.Attachments)
 		})
 	} else {
 		u.put(r.Key, e)
@@ -315,7 +323,12 @@ func (s *AppState) AttachResponseQuote(agentID, itemID, text string) {
 			break
 		}
 	}
-	s.attachOnce(protocol.AgentAttachment{Type: protocol.AttachmentResponseQuote, Name: title, Path: itemID, MimeType: "application/kaji-response-quote", Data: text})
+	// A quote from the split's transcript goes into the split's composer.
+	key := s.Chat.ActiveDraftKey()
+	if s.SplitPane.GetUntracked() == PaneAgentChat && agentID != "" && s.SplitAgentID.GetUntracked() == agentID {
+		key = AgentDraftKey(agentID)
+	}
+	s.attachOnceTo(key, protocol.AgentAttachment{Type: protocol.AttachmentResponseQuote, Name: title, Path: itemID, MimeType: "application/kaji-response-quote", Data: text})
 	if clipped {
 		s.NotifyInfo(locales.ComposerQuoteClipped(s.Scope, strconv.Itoa(protocol.ResponseQuoteMaxChars)))
 	}
@@ -333,75 +346,18 @@ func quoteKey(a protocol.AgentAttachment) string {
 
 // attachOnce adds att to the composer on screen unless it is already there.
 func (s *AppState) attachOnce(att protocol.AgentAttachment) {
+	s.attachOnceTo(s.Chat.ActiveDraftKey(), att)
+}
+
+// attachOnceTo adds att to composer draftKey unless it is already there.
+func (s *AppState) attachOnceTo(draftKey string, att protocol.AgentAttachment) {
 	key := AttachmentKey(att)
-	for _, a := range s.PendingAttachments.GetUntracked() {
+	for _, a := range s.Chat.Draft(draftKey).Attachments {
 		if AttachmentKey(a) == key {
 			return
 		}
 	}
-	s.Chat.appendAttachment(s.Chat.ActiveDraftKey(), att)
-}
-
-// --- Agent references ---
-
-// agentMention matches the token a composer suggestion inserts for an agent reference.
-var agentMention = regexp.MustCompile(`@agent:([A-Za-z0-9_.-]+)`)
-
-// AgentMention is the draft token that references agentID.
-func AgentMention(agentID string) string { return "@agent:" + agentID }
-
-// AgentRefCandidates lists the agents the composer on screen can reference whose title or workspace matches query: this session's other agents, not archived, most recently updated first.
-func (s *AppState) AgentRefCandidates(query string) []protocol.AgentSnapshot {
-	q := strings.ToLower(strings.TrimSpace(query))
-	selected := s.SelectedAgentID.GetUntracked()
-	titles := map[string]string{}
-	for _, w := range s.Workspaces.GetUntracked() {
-		titles[w.ID] = w.Title
-	}
-	var out []protocol.AgentSnapshot
-	for _, a := range s.Agents.GetUntracked() {
-		if a.Archived || a.ID == selected {
-			continue
-		}
-		if q != "" && !strings.Contains(strings.ToLower(a.Title), q) && !strings.Contains(strings.ToLower(titles[a.WorkspaceID]), q) {
-			continue
-		}
-		out = append(out, a)
-	}
-	slices.SortStableFunc(out, func(a, b protocol.AgentSnapshot) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
-	return out
-}
-
-// AttachAgentRef adds a reference to another of this session's agents to the composer on screen. The agent receives its identity only, with instructions to read it through get_agent_activity.
-func (s *AppState) AttachAgentRef(agentID string) {
-	if agentID == "" || agentID == s.SelectedAgentID.GetUntracked() {
-		return
-	}
-	for _, a := range s.Agents.GetUntracked() {
-		if a.ID == agentID && !a.Archived {
-			delete(s.Chat.removedAgentRefs, agentID)
-			s.attachOnce(protocol.AgentAttachment{Type: protocol.AttachmentAgentRef, Name: a.Title, Path: a.ID, MimeType: "application/kaji-agent-ref"})
-			return
-		}
-	}
-}
-
-// attachMentionedAgents attaches the agents the draft mentions with AgentMention, except those the user detached while their mention stays. chat.Composer suggestions can only insert text, so the reference follows from the inserted token (https://github.com/nsgo-dev/nsgo/issues/2972).
-func (s *AppState) attachMentionedAgents(draft string) {
-	present := map[string]bool{}
-	for _, m := range agentMention.FindAllStringSubmatch(draft, -1) {
-		present[m[1]] = true
-	}
-	for id := range s.Chat.removedAgentRefs {
-		if !present[id] {
-			delete(s.Chat.removedAgentRefs, id)
-		}
-	}
-	for id := range present {
-		if !s.Chat.removedAgentRefs[id] {
-			s.AttachAgentRef(id)
-		}
-	}
+	s.Chat.appendAttachment(draftKey, att)
 }
 
 // ContextAttachmentLabel is the chip text of a quoted response, a side chat's answer or an agent reference.

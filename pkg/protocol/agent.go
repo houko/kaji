@@ -110,6 +110,8 @@ type AgentCapabilityFlags struct {
 	SupportsRewindConversation bool `json:"supportsRewindConversation,omitempty"`
 	SupportsRewindFiles        bool `json:"supportsRewindFiles,omitempty"`
 	SupportsRewindBoth         bool `json:"supportsRewindBoth,omitempty"`
+	// SupportsCompaction reports that the provider can compact its own session context (/compact).
+	SupportsCompaction bool `json:"supportsCompaction,omitempty"`
 }
 
 // AgentPersistenceHandle identifies a provider-native session for resume.
@@ -139,11 +141,13 @@ type AgentMetric struct {
 
 // AgentConfig configures how an agent is created or updated.
 type AgentConfig struct {
-	Provider        string                     `json:"provider"`
-	Model           string                     `json:"model,omitempty"`
-	Mode            string                     `json:"mode,omitempty"`
-	ThinkingOption  string                     `json:"thinkingOption,omitempty"`
-	Title           string                     `json:"title,omitempty"`
+	Provider       string `json:"provider"`
+	Model          string `json:"model,omitempty"`
+	Mode           string `json:"mode,omitempty"`
+	ThinkingOption string `json:"thinkingOption,omitempty"`
+	Title          string `json:"title,omitempty"`
+	// TitleSource overrides who Title counts as set by; empty means TitleSourceUser when Title is set and TitleSourceAuto otherwise.
+	TitleSource     TitleSource                `json:"titleSource,omitempty"`
 	SystemPrompt    string                     `json:"systemPrompt,omitempty"`
 	McpServers      map[string]McpServerConfig `json:"mcpServers,omitempty"`
 	InjectKajiTools bool                       `json:"injectKajiTools,omitempty"`
@@ -262,6 +266,7 @@ type AgentSnapshot struct {
 	ProjectID          string                   `json:"projectId,omitempty"`
 	Cwd                string                   `json:"cwd"`
 	Title              string                   `json:"title"`
+	TitleSource        TitleSource              `json:"titleSource,omitempty"`
 	Provider           string                   `json:"provider"`
 	Model              string                   `json:"model,omitempty"`
 	Mode               string                   `json:"mode,omitempty"`
@@ -295,6 +300,8 @@ type AgentSnapshot struct {
 	UsageLimit *AgentUsageLimit `json:"usageLimit,omitempty"`
 	// Goal is the objective the daemon keeps the agent working toward (goal mode); nil when the agent has no goal.
 	Goal *AgentGoal `json:"goal,omitempty"`
+	// Limits holds the agent's own turn limits, cost cap and budget, the cost Kaji counted for it and the limit it is stopped by; nil when none was ever set or counted.
+	Limits *AgentLimits `json:"limits,omitempty"`
 	// LastUserText and LastAssistantText preview the latest prompt and the latest finished reply (PreviewText), for inbox rows and cards.
 	LastUserText      string `json:"lastUserText,omitempty"`
 	LastAssistantText string `json:"lastAssistantText,omitempty"`
@@ -302,6 +309,9 @@ type AgentSnapshot struct {
 	SideChatOf string `json:"sideChatOf,omitempty"`
 	// MoveProposal is a move to another host the agent asked for, waiting on the user's confirmation.
 	MoveProposal *AgentMoveProposal `json:"moveProposal,omitempty"`
+	// Muted silences this agent's notifications as Workspace.Muted does a workspace's; MutedUntil ends the mute (nil: until unmuted).
+	Muted      bool       `json:"muted,omitempty"`
+	MutedUntil *time.Time `json:"mutedUntil,omitempty"`
 }
 
 // ProviderSessionSummary describes a historical provider session available to import/resume.

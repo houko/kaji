@@ -198,7 +198,7 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 // quoteSelectionButton floats a Quote button over the text selected in an assistant response; it cites the selection in the composer (T3 Code AssistantSelectionToolbar).
-func quoteSelectionButton(cx *core.Scope, app *state.AppState, itemFn func() protocol.TimelineRow, selection *core.Signal[core.TextSelection]) core.Node {
+func quoteSelectionButton(cx *core.Scope, app *state.AppState, agentID func() string, itemFn func() protocol.TimelineRow, selection *core.Signal[core.TextSelection]) core.Node {
 	selected := func() string {
 		sel := selection.Get()
 		if strings.TrimSpace(sel.Markdown) != "" {
@@ -230,11 +230,49 @@ func quoteSelectionButton(cx *core.Scope, app *state.AppState, itemFn func() pro
 						OnPress: func() {
 							text := core.Untracked(cx, selected)
 							selection.Set(core.TextSelection{})
-							app.AttachResponseQuote(app.SelectedAgentID.GetUntracked(), itemFn().Item.ID, text)
+							app.AttachResponseQuote(core.Untracked(cx, agentID), itemFn().Item.ID, text)
 						},
 					},
 				},
 			}
+		},
+	}
+}
+
+// composerBoardsMenu lists the To do cards of the workspace's project boards; choosing one puts its prompt and attachments in this composer and links the card to the open agent, whose next finished turn moves it to review (Alma's ▶ run a card in the open chat).
+func composerBoardsMenu(cx *core.Scope, app *state.AppState) core.Node {
+	open := core.NewSignal(cx, false)
+	return ui.Menu{
+		TestID:    "btn-composer-boards",
+		LabelFunc: func() string { return locales.ComposerBoards(cx) },
+		Open:      open.Get,
+		OnOpenChange: func(o bool, _ base.Reason) {
+			open.Set(o)
+			if ws := app.SelectedWorkspace(); o && ws != nil {
+				app.Boards.Load(ws.ProjectID)
+			}
+		},
+		Face: composerIconFace(cx, lucide.SquareKanban),
+		Children: []core.Node{
+			core.Show{
+				When: func() bool { return len(app.Boards.TodoCardsForComposer()) == 0 },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.MenuItem{TextFunc: func() string { return locales.ComposerBoardsEmpty(cx) }, Disabled: func() bool { return true }}
+				},
+			},
+			core.Each(app.Boards.TodoCardsForComposer, func(c protocol.BoardCard) string { return c.ID },
+				func(cx *core.Scope, item func() protocol.BoardCard, _ func() int) core.Node {
+					c := item()
+					return ui.MenuItem{
+						TestID: "composer-board-card-" + c.ID,
+						Text:   c.Title,
+						Icon:   lucide.Play,
+						OnSelect: func() {
+							open.Set(false)
+							app.Boards.RunInChat(c)
+						},
+					}
+				}),
 		},
 	}
 }

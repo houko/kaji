@@ -113,7 +113,7 @@ func (d *Daemon) worktreeRuntimeEnv(ws protocol.Workspace) map[string]string {
 	return worktree.RuntimeEnv(d.worktreeSourceCheckout(ws), ws.Cwd, ws.Branch, ws.WorktreePort)
 }
 
-// workspaceProcessEnv is the environment for processes the daemon starts in a workspace (terminals, scripts, lifecycle commands): the worktree runtime env, overridden by the user's .env and workspace variables. The runtime env stays out of the workspace env editor.
+// workspaceProcessEnv is the environment for processes the daemon starts in a workspace (terminals, scripts, lifecycle commands): the worktree runtime env, overridden by the user's .env and workspace variables, and the workspace's secrets over all of them. The runtime env and secret values stay out of the workspace env editor.
 func (d *Daemon) workspaceProcessEnv(workspaceID, cwd string) map[string]string {
 	env := make(map[string]string)
 	if workspaceID != "" {
@@ -126,7 +126,7 @@ func (d *Daemon) workspaceProcessEnv(workspaceID, cwd string) map[string]string 
 	for k, v := range d.mergedWorkspaceEnv(workspaceID, cwd) {
 		env[k] = v
 	}
-	return env
+	return d.withWorkspaceSecrets(workspaceID, env)
 }
 
 // worktreeSourceCheckout is the repository root a worktree workspace was created from.
@@ -181,6 +181,7 @@ func (d *Daemon) blockedSetupSnapshot(ws protocol.Workspace) protocol.WorkspaceS
 }
 
 func (d *Daemon) publishSetupSnapshot(workspaceID string, snap protocol.WorkspaceSetupSnapshot) {
+	snap = d.redactSetupSnapshot(workspaceID, snap)
 	d.lifecycle.mu.Lock()
 	d.lifecycle.ensure()
 	d.lifecycle.snapshots[workspaceID] = snap

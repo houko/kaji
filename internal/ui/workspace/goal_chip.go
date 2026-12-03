@@ -14,9 +14,9 @@ import (
 )
 
 // goalChip is the strip above the composer for an agent with a goal: its status and objective, the turns, tokens and running time against the goal's limits, why it stopped, and the pause, resume and clear actions (Cindy's GoalIndicator).
-func goalChip(cx *core.Scope, app *state.AppState) core.Node {
+func goalChip(cx *core.Scope, app *state.AppState, agentID func() string) core.Node {
 	goal := func() *protocol.AgentGoal {
-		if ag := app.SelectedAgent(); ag != nil {
+		if ag := app.Agent(agentID()); ag != nil {
 			return ag.Goal
 		}
 		return nil
@@ -57,7 +57,6 @@ func goalChip(cx *core.Scope, app *state.AppState) core.Node {
 				}
 				return colors.Accent()
 			}
-			agentID := func() string { return app.SelectedAgentID.Get() }
 			note := func() string { return goalNote(cx, current()) }
 			return core.View{
 				TestID: "goal-chip",

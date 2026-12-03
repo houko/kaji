@@ -10,6 +10,8 @@ Kaji is a local daemon that runs and supervises coding agents (Claude Code, Code
 - `list_workspaces` `{ include_archived? }` lists workspaces with their `id` and `cwd`.
 - `get_current_workspace` `{ workspaceId? }` reads your workspace: its status `comment`, `boardStatus`, provenance, parent and nested workspaces.
 - `set_workspace_status` `{ comment?, boardStatus?, workspaceId? }` replaces your workspace's status comment and moves its Kanban column (`todo`, `in_progress`, `in_review`, `done`). See Checkpoints.
+- `list_labels` lists the workspace labels; `set_workspace_labels` `{ add?, remove?, workspaceId? }` adds or removes labels on your workspace by name (trimmed and lowercased; a new name creates a label). Reuse an existing name before inventing one.
+- `set_workspace_mute` `{ muted, until?, workspaceId? }` mutes your workspace's notifications (until an RFC 3339 time, or until unmuted) while it stays listed; use it for long automated rounds the user does not need to hear about.
 - `create_workspace` `{ cwd?, projectId?, createWorktree?, branchName?, parentWorkspaceId?, topLevel? }` creates a workspace; in your own project it nests under your workspace unless you pass `topLevel`.
 - `list_agents` `{ workspace_id?, include_archived? }` lists agents with status, provider, and title.
 - `list_profiles` lists saved agent profiles (provider, model, mode, system prompt, description). Read it before choosing who to create.
@@ -22,6 +24,7 @@ Kaji is a local daemon that runs and supervises coding agents (Claude Code, Code
 - `stop_agent` `{ agent_id }` aborts the running turn.
 - `git_status` `{ cwd }` returns branch, dirty state, and diff summary.
 - `search_chats` `{ query, workspace_id?, limit? }` searches agent timelines.
+- `read_agent` `{ agentId, question, maxChars? }` answers a question from another agent's conversation (archived, very long, or `serverId/agentId` on a connected host) with cited timeline sequences and the findings a later message revised. `get_agent_activity` `{ agentId, query? }` returns raw entries, or the ones matching `query` with context.
 - `run_workflow` `{ workflow_id, cwd?, variables? }` starts a saved workflow run.
 - `browser_navigate`, `browser_evaluate`, `browser_click`, `browser_type` drive the Kaji in-app browser pane.
 - `render_visual` `{ title, html, height? }` shows a self-contained HTML visual in your chat above your reply.

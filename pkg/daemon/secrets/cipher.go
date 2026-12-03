@@ -1,0 +1,100 @@
+//go:build !js
+
+// Package secrets keeps the daemon's write-only secrets: values sealed with XChaCha20-Poly1305 in the SQLite store under a host key that never leaves <kaji home>/secrets.key, layered per workspace for injection as environment variables, and masked as [REDACTED:NAME] by a Redactor.
+package secrets
+
+import (
+	"crypto/cipher"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"golang.org/x/crypto/chacha20poly1305"
+)
+
+// KeyFileName is the host key's file in the Kaji home. It is never sent to a client, and diagnostics and agent moves leave it out.
+const KeyFileName = "secrets.key"
+
+// ErrUnreadable is returned when a sealed value does not open under the host key: the key changed or the row was tampered with. Nothing is returned in its place.
+var ErrUnreadable = errors.New("secret cannot be decrypted with this host's key")
+
+// loadOrCreateKey reads the 32-byte host key at path, creating it with mode 0600 on first use.
+func loadOrCreateKey(path string) ([]byte, error) {
+	key, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return createKey(path)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read secrets key: %w", err)
+	}
+	if len(key) != chacha20poly1305.KeySize {
+		return nil, fmt.Errorf("secrets key %s has %d bytes, want %d", path, len(key), chacha20poly1305.KeySize)
+	}
+	return key, nil
+}
+
+func createKey(path string) ([]byte, error) {
+	key := make([]byte, chacha20poly1305.KeySize)
+	if _, err := rand.Read(key); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, fs.ErrExist) {
+		// Another process created it first; use that key.
+		return loadOrCreateKey(path)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("create secrets key: %w", err)
+	}
+	if _, err := f.Write(key); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return nil, fmt.Errorf("write secrets key: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(path)
+		return nil, fmt.Errorf("write secrets key: %w", err)
+	}
+	return key, nil
+}
+
+// sealer seals and opens values with XChaCha20-Poly1305. The additional data binds each ciphertext to its scope and name, so a sealed value copied onto another row does not open.
+type sealer struct{ aead cipher.AEAD }
+
+func newSealer(key []byte) (sealer, error) {
+	aead, err := chacha20poly1305.NewX(key)
+	if err != nil {
+		return sealer{}, err
+	}
+	return sealer{aead: aead}, nil
+}
+
+func (s sealer) seal(value string, ad []byte) (nonce, ciphertext []byte, err error) {
+	nonce = make([]byte, s.aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, nil, err
+	}
+	return nonce, s.aead.Seal(nil, nonce, []byte(value), ad), nil
+}
+
+func (s sealer) open(nonce, ciphertext, ad []byte) (string, error) {
+	if len(nonce) != s.aead.NonceSize() {
+		return "", ErrUnreadable
+	}
+	plain, err := s.aead.Open(nil, nonce, ciphertext, ad)
+	if err != nil {
+		return "", ErrUnreadable
+	}
+	return string(plain), nil
+}
+
+// additionalData is the scope and name a sealed value belongs to.
+func additionalData(scope, scopeID, name string) []byte {
+	return []byte(scope + "\x00" + scopeID + "\x00" + name)
+}

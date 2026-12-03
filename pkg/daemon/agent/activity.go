@@ -28,6 +28,8 @@ type AgentActivity struct {
 	NextSinceSeq int64 `json:"nextSinceSeq,omitempty"`
 	// HasMore says older entries remain; read them with a larger offset.
 	HasMore bool `json:"hasMore,omitempty"`
+	// Matches lists the sequences of the entries an ActivitySearch query matched; Content shows them with the entries around them.
+	Matches []int64 `json:"matches,omitempty"`
 }
 
 // Activity summarizes an agent's timeline entries, oldest first: the limit most recent ones after skipping the offset newest, so a reader pages back through a long conversation. HasMore says older entries remain.
@@ -164,6 +166,10 @@ func activityLine(item protocol.TimelineItem) string {
 		return "[Error] " + clip(item.Text, activityTextLimit)
 	case protocol.TimelineGoalTurn, protocol.TimelineGoalAchieved:
 		return goalRowLine(item, activityTextLimit)
+	case protocol.TimelineCompaction:
+		if c := item.Compaction; c != nil {
+			return "[Compaction] " + clip(c.Summary(item.Streaming), activityTextLimit)
+		}
 	}
 	return ""
 }

@@ -68,6 +68,11 @@ func formatTimelineItem(item protocol.TimelineItem) string {
 		return "[Provider] " + text
 	case protocol.TimelineUsageResumed:
 		return "[Usage restored] " + text
+	case protocol.TimelineCompaction:
+		if c := item.Compaction; c != nil {
+			return "[Compaction] " + c.Summary(item.Streaming)
+		}
+		return "[Compaction] " + text
 	case protocol.TimelineGoalTurn:
 		if g := item.Goal; g != nil {
 			return fmt.Sprintf("[Goal turn %d] %s", g.Turn, g.Objective)

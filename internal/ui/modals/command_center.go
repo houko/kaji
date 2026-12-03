@@ -118,6 +118,9 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 			base.CommandItem{ID: "action:whats-new", Label: locales.ShellWhatsNew(cx), Keywords: []string{"changelog", "release notes"}, Group: actions, Icon: lucide.Gift()},
 			base.CommandItem{ID: "action:onboarding", Label: locales.ShellOnboardWelcome(cx), Keywords: []string{"onboarding", "setup"}, Group: actions, Icon: lucide.Compass()},
 		)
+		if app.SelectedWorkspaceID.Get() != "" {
+			out = append(out, base.CommandItem{ID: "action:agent-split", Label: locales.AgentSplitToggle(cx), Keywords: []string{"split", "side by side"}, Group: actions, Icon: lucide.Columns2(), Shortcut: key("agent.split.toggle"), Checked: app.SplitPane.Get() == state.PaneAgentChat})
+		}
 		if len(sh.SelectedWorkspaceIDs.Get()) > 0 {
 			out = append(out, base.CommandItem{ID: "action:archive-selected", Label: locales.ShellArchiveSelected(cx, len(sh.SelectedWorkspaceIDs.Get())), Group: actions, Icon: lucide.Archive()})
 		}
@@ -285,6 +288,9 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 			app.LabelManagerOpen.Set(true)
 		case id == "action:context-window":
 			app.ContextWindowOpen.Set(true)
+		case id == "action:agent-split":
+			app.ActiveNav.Set(state.NavWorkspace)
+			app.ToggleAgentSplit()
 		case id == "action:diagnostics":
 			app.DiagnosticsOpen.Set(true)
 		case id == "action:shortcuts":

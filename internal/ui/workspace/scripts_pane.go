@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/secretsview"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -405,6 +406,18 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
+					// Secrets in effect: inherited names locked, the workspace's own replaceable; values are never shown
+					secretsview.Section(cx, app, secretsview.Options{
+						TestID: "ws-secrets",
+						Scope:  protocol.SecretScopeWorkspace,
+						ScopeID: func() string {
+							if ws := app.SelectedWorkspace(); ws != nil {
+								return ws.ID
+							}
+							return ""
+						},
+						Effective: app.WorkspaceSecrets.Get,
+					}),
 				},
 			},
 		},

@@ -91,7 +91,7 @@ func summaryBadge(cx *core.Scope, testID string, icon func() *core.SVG, label fu
 }
 
 // toolGroupNode shows a run of consecutive tool calls as one summary row that opens to the calls (Paseo tool-calls/detail-level/overview/view.tsx).
-func toolGroupNode(cx *core.Scope, app *state.AppState, item func() chatview.Entry, conv *chat.ConversationState, refs map[int64]*core.Ref) core.Node {
+func toolGroupNode(cx *core.Scope, app *state.AppState, agentID func() string, item func() chatview.Entry, conv *chat.ConversationState, refs map[int64]*core.Ref) core.Node {
 	open := core.NewSignal(cx, false)
 	return core.View{
 		Style: core.Style{Gap: 8},
@@ -109,7 +109,7 @@ func toolGroupNode(cx *core.Scope, app *state.AppState, item func() chatview.Ent
 						Children: []core.Node{
 							core.Each(func() []protocol.TimelineRow { return item().Calls }, func(r protocol.TimelineRow) int64 { return r.Sequence },
 								func(cx *core.Scope, row func() protocol.TimelineRow, _ func() int) core.Node {
-									return timelineRowNode(cx, app, row, conv, refs)
+									return timelineRowNode(cx, app, agentID, row, conv, refs)
 								}),
 						},
 					})

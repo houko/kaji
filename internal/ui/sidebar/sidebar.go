@@ -7,10 +7,12 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/internal/ui/usageview"
 	"github.com/yldm/kaji/locales"
@@ -185,6 +187,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 				},
 			},
 
+			// The label the list is filtered by, clearable wherever the filter came from (a chip in the bar above, on a row or in the workspace header).
+			shellkit.LabelFilterChip(cx, app),
+
 			// Workspace list
 			core.Scroll{
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
@@ -254,6 +259,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			},
 
 			hostPressureNotice(cx, app),
+			daemonUpdateNotice(cx, app),
 
 			// Bottom navigation items
 			core.View{
@@ -375,12 +381,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 					JustifyContent: core.JustifyCenter,
 				},
 				StyleFunc: func() core.Style {
-					w := item()
-					key := w.ProjectID
-					if key == "" {
-						key = w.Title
-					}
-					return core.Style{Background: theme.IdentityFill(theme.DeriveIdentityName(key))}
+					return core.Style{Background: rowIdentityColor(app, item())}
 				},
 				Children: []core.Node{
 					core.Text{
@@ -443,6 +444,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 									}
 								},
 							},
+							rowMutedGlyph(cx, item),
 							provenanceBadge(cx, app, item),
 							core.Text{
 								ContentFunc: func() string {
@@ -534,9 +536,23 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 			trigger = treeRow(cx, app, item, nest, row)
 		}
 	}
+	trigger = withLabelChips(cx, app, item, nest, trigger)
 	return ui.ContextMenu{
 		Trigger: trigger,
 		Children: []core.Node{
+			core.Show{
+				When: func() bool {
+					return app.ActiveNav.Get() == state.NavWorkspace && app.CanOpenWorkspaceInSplit(item().ID)
+				},
+				Then: func(cx *core.Scope) core.Node {
+					return ui.MenuItem{
+						TestID:   "ws-menu-split-" + item().ID,
+						TextFunc: func() string { return locales.AgentSplitOpen(cx) },
+						Icon:     lucide.Columns2,
+						OnSelect: func() { app.OpenWorkspaceInSplit(item().ID) },
+					}
+				},
+			},
 			core.Show{
 				When: func() bool {
 					b := bucket()
@@ -587,11 +603,26 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 				When: func() bool { return !item().Archived },
 				Then: func(cx *core.Scope) core.Node { return snoozeSubmenu(cx, app, item) },
 			},
+			core.Show{
+				When: func() bool { return !item().Archived },
+				Then: func(cx *core.Scope) core.Node { return rowMuteMenu(cx, app, item) },
+			},
+			core.Show{
+				When: func() bool { return !item().Archived },
+				Then: func(cx *core.Scope) core.Node { return shellkit.ColorMenu(cx, app, item) },
+			},
 			ui.MenuItem{
 				TestID:   "ws-menu-rename-" + item().ID,
 				TextFunc: func() string { return locales.ShellRename(cx) },
 				Icon:     lucide.Pencil,
 				OnSelect: func() { app.RenameWorkspaceID.Set(item().ID) },
+			},
+			ui.MenuItem{
+				TestID:   "ws-menu-regenerate-title-" + item().ID,
+				TextFunc: func() string { return locales.TitleRegenerate(cx) },
+				Icon:     lucide.Sparkles,
+				Disabled: func() bool { return app.Titles.WorkspaceRunning(item().ID) },
+				OnSelect: func() { app.Titles.RegenerateWorkspace(item().ID) },
 			},
 			ui.MenuItem{
 				TextFunc: func() string { return locales.ShellOpenInNewWindow(cx) },
@@ -1017,6 +1048,19 @@ func selectionBar(cx *core.Scope, app *state.AppState, order func() []string) co
 				LabelFunc: func() string { return locales.ActionCancel(cx) },
 				OnPress:   sh.ClearSelection,
 			},
+		},
+	}
+}
+
+// splitDragPreview follows the pointer while a sidebar row is dragged towards the agent split.
+func splitDragPreview(cx *core.Scope, title string) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(5, 10), CornerRadius: 8, BorderWidth: 1},
+		StyleFunc: func() core.Style { return core.Style{Background: colors.Raised(), BorderColor: colors.Border()} },
+		Children: []core.Node{
+			ui.Icon(lucide.Columns2, 13, colors.Muted),
+			core.Text{Content: title, MaxLines: 1, Style: core.Style{FontSize: 12.5, MaxWidth: core.Pt(220)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 		},
 	}
 }

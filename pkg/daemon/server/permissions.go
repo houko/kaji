@@ -26,11 +26,15 @@ var (
 	reqReadOrHub                             = permissionRequirement{protocol.PermWorkspaceRead, protocol.PermHubExecute}
 	reqWriteOrHub                            = permissionRequirement{protocol.PermWorkspaceWrite, protocol.PermHubExecute}
 	reqDaemonReadOrHub                       = permissionRequirement{protocol.PermDaemonRead, protocol.PermHubExecute}
+	// Secret operations admit either scope's permission here; handleSecretsRPC then requires the request's own scope's (daemon.* for daemon secrets, workspace.* for project and workspace secrets).
+	reqSecretRead   = permissionRequirement{protocol.PermWorkspaceRead, protocol.PermDaemonRead}
+	reqSecretManage = permissionRequirement{protocol.PermWorkspaceManage, protocol.PermDaemonManage}
 )
 
 var inboundPermissions = map[string]permissionRequirement{
 	// Agents
 	protocol.MsgAgentSearchReq:             reqWorkspaceRead,
+	protocol.MsgAgentFindByFileReq:         reqWorkspaceRead,
 	protocol.MsgAgentQueueRemoveReq:        reqWriteOrHub,
 	protocol.MsgAgentQueueReorderReq:       reqWorkspaceWrite,
 	protocol.MsgAgentQueueSendNowReq:       reqWriteOrHub,
@@ -45,10 +49,13 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgUpdateAgentReq:             reqWorkspaceWrite,
 	protocol.MsgAgentReloadReq:             reqWorkspaceWrite,
 	protocol.MsgAgentUsageLimitSetReq:      reqWriteOrHub,
+	protocol.MsgAgentCompactReq:            reqWriteOrHub,
+	protocol.MsgAgentAutoCompactSetReq:     reqWriteOrHub,
 	protocol.MsgAgentSideChatCreateReq:     reqWriteOrHub,
 	protocol.MsgAgentGoalSetReq:            reqWriteOrHub,
 	protocol.MsgAgentGoalUpdateReq:         reqWriteOrHub,
 	protocol.MsgAgentGoalClearReq:          reqWriteOrHub,
+	protocol.MsgAgentMuteSetReq:            reqWriteOrHub,
 	protocol.MsgArchiveAgentReq:            reqWriteOrHub,
 	protocol.MsgDeleteAgentReq:             reqWorkspaceWrite,
 	protocol.MsgRewindAgentReq:             reqWorkspaceWrite,
@@ -70,6 +77,9 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgAgentMoveListReq:        reqWorkspaceRead,
 	protocol.MsgAgentImportPreflightReq: reqWorkspaceRead,
 	protocol.MsgAgentImportReq:          reqWorkspaceManage,
+	// Reading another agent's conversation runs a model over it but changes nothing; a reference to another host also needs an owner session (handleAgentReadRPC).
+	protocol.MsgAgentReadReq:     reqWorkspaceRead,
+	protocol.MsgAgentActivityReq: reqWorkspaceRead,
 
 	// Background work and provider subagents
 	protocol.MsgBackgroundWorkListReq:       reqReadOrHub,
@@ -129,6 +139,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgChangeRequestWatchListReq: reqWorkspaceRead,
 	protocol.MsgCheckoutStatusReq:         reqWorkspaceRead,
 	protocol.MsgCheckoutDiffReq:           reqWorkspaceRead,
+	protocol.MsgCheckoutDiffRankReq:       reqWorkspaceRead, // reads paths and stats; the metadata model it may ask runs read-only
 	protocol.MsgCheckoutCommitsReq:        reqWorkspaceRead,
 	protocol.MsgCheckoutBranchesReq:       reqWorkspaceRead,
 	protocol.MsgCheckoutSwitchReq:         reqWorkspaceWrite,
@@ -144,6 +155,9 @@ var inboundPermissions = map[string]permissionRequirement{
 	// Drafting commit and PR text runs a provider model over the checkout, so it needs the same permission as committing and opening the PR.
 	protocol.MsgMetadataCommitMessageReq: reqWorkspaceWrite,
 	protocol.MsgMetadataPullRequestReq:   reqWorkspaceWrite,
+	// Regenerating a title runs the metadata model over the first prompt and renames the agent (as update_agent does) or the workspace (as workspace rename does, so it needs the same workspace.manage).
+	protocol.MsgAgentTitleRegenerateReq:     reqWorkspaceWrite,
+	protocol.MsgWorkspaceTitleRegenerateReq: reqWorkspaceManage,
 
 	protocol.MsgCheckoutMergeToBaseReq:     reqWorkspaceWrite,
 	protocol.MsgCheckoutMergeFromBaseReq:   reqWorkspaceWrite,
@@ -274,8 +288,14 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgWorkspaceMarkUnreadReq:      reqWorkspaceWrite,
 	protocol.MsgWorkspaceSnoozeReq:          reqWorkspaceWrite,
 	protocol.MsgWorkspaceStatusSetReq:       reqWorkspaceWrite,
+	protocol.MsgWorkspaceMuteSetReq:         reqWorkspaceWrite,
+	protocol.MsgWorkspaceColorSetReq:        reqWorkspaceWrite,
+	protocol.MsgWorkspaceLabelsEditReq:      reqWorkspaceWrite,
 	protocol.MsgWorkspaceEnvGetReq:          reqWorkspaceRead,
 	protocol.MsgWorkspaceEnvSetReq:          reqWorkspaceWrite,
+	protocol.MsgSecretListReq:               reqSecretRead,
+	protocol.MsgSecretSetReq:                reqSecretManage,
+	protocol.MsgSecretDeleteReq:             reqSecretManage,
 	protocol.MsgWorkspaceSetupRunReq:        reqWorkspaceManage,
 	protocol.MsgWorkspaceSetupStatusReq:     reqWorkspaceRead,
 	protocol.MsgWorkspaceRecoveryInspectReq: reqWorkspaceRead,
@@ -337,6 +357,9 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgDaemonLogsReq:                   reqDaemonRead,
 	protocol.MsgKeepAwakeGetReq:                 reqDaemonRead,
 	protocol.MsgKeepAwakeSetReq:                 reqDaemonManage,
+	protocol.MsgDaemonBusyReq:                   reqDaemonRead,
+	protocol.MsgDaemonPrepareRestartReq:         reqDaemonManage,
+	protocol.MsgDaemonPrepareRestartCancelReq:   reqDaemonManage,
 	protocol.MsgUnsubscribeReq:                  reqNone,
 	protocol.MsgSessionEventsSetSubscriptionReq: reqNone,
 	protocol.MsgClientHeartbeat:                 reqWorkspaceRead,
@@ -379,6 +402,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgPromptsChangedEvent:           reqWorkspaceRead,
 	protocol.MsgHubHostsChanged:               reqDaemonRead,
 	protocol.MsgKeepAwakeChanged:              reqDaemonRead,
+	protocol.MsgDaemonBusyChanged:             reqDaemonRead,
 	protocol.MsgHostPressureEvent:             reqDaemonRead,
 	protocol.MsgTunnelExposureChanged:         reqTunnelRead,
 	protocol.MsgWorkspaceSpaceProgressEvent:   reqWorkspaceRead,

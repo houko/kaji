@@ -40,6 +40,8 @@ const (
 	ScheduleDeferUserActive = "user-active"
 	// ScheduleDeferUsageLimit: the target agent waits for its account usage limit to reset.
 	ScheduleDeferUsageLimit = "usage-limit"
+	// ScheduleDeferDaemonRestart: the daemon was settling for an update restart.
+	ScheduleDeferDaemonRestart = "daemon-restart"
 )
 
 // ScheduleDeferral tracks consecutive deferred runs of a schedule (Cindy's consecutiveDeferrals), so a schedule that keeps finding its agent busy is visible. It is cleared when a run reaches its agent.
@@ -206,28 +208,17 @@ func (m MonthlyCron) Next(t time.Time) time.Time {
 	return time.Time{}
 }
 
-// ParseEveryDuration parses an interval such as "90s", "30m", "1h30m" or "2d" (days are 24h).
+// ParseEveryDuration parses a positive interval such as "90s", "30m", "1h30m", "2d" or "1d12h" (see ParseDuration).
 func ParseEveryDuration(raw string) (time.Duration, error) {
-	raw = strings.TrimSpace(strings.ToLower(raw))
-	if raw == "" {
+	if strings.TrimSpace(raw) == "" {
 		return 0, fmt.Errorf("duration is empty")
 	}
-	var d time.Duration
-	if strings.HasSuffix(raw, "d") {
-		n, err := strconv.Atoi(strings.TrimSuffix(raw, "d"))
-		if err != nil {
-			return 0, fmt.Errorf("invalid duration %q", raw)
-		}
-		d = time.Duration(n) * 24 * time.Hour
-	} else {
-		parsed, err := time.ParseDuration(raw)
-		if err != nil {
-			return 0, fmt.Errorf("invalid duration %q", raw)
-		}
-		d = parsed
+	d, err := ParseDuration(raw)
+	if err != nil {
+		return 0, err
 	}
 	if d <= 0 {
-		return 0, fmt.Errorf("duration %q must be positive", raw)
+		return 0, fmt.Errorf("duration %q must be positive", strings.TrimSpace(raw))
 	}
 	return d, nil
 }

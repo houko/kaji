@@ -22,8 +22,10 @@ const (
 	// TimelineGoalTurn records the directive the daemon sent to start a goal turn; TimelineGoalAchieved is the divider recorded when the agent completes its goal.
 	TimelineGoalTurn     TimelineItemType = "goal_turn"
 	TimelineGoalAchieved TimelineItemType = "goal_achieved"
-	// TimelineAutoReview records a decision auto mode made for a tool request without asking the user, or its once-per-session reviewer-unavailable notice.
+	// TimelineAutoReview records a decision auto mode or a plugin's tool.permission.before made for a tool request without asking the user, or auto mode's once-per-session reviewer-unavailable notice.
 	TimelineAutoReview TimelineItemType = "auto_review"
+	// TimelinePromptCanceled records a prompt a plugin's agent.turn.before dropped before it reached the agent: PluginID names the plugin, Text and Attachments are the prompt, and Cancel holds the reason.
+	TimelinePromptCanceled TimelineItemType = "prompt_canceled"
 )
 
 // ToolCallStatus tracks the lifecycle of an individual tool invocation.
@@ -96,7 +98,9 @@ type TimelineItem struct {
 	// Error / notification / switch fields
 	ErrorCode string `json:"errorCode,omitempty"`
 	// Stall details an ErrorCodeTurnStalled row.
-	Stall        *TurnStall `json:"stall,omitempty"`
+	Stall *TurnStall `json:"stall,omitempty"`
+	// Limit details an ErrorCodeTurnLimit row, or a warning notification row of a turn nearing its limit.
+	Limit        *TurnLimit `json:"limit,omitempty"`
 	Severity     string     `json:"severity,omitempty"` // "info" | "warning" | "error"
 	FromProvider string     `json:"fromProvider,omitempty"`
 	ToProvider   string     `json:"toProvider,omitempty"`
@@ -120,6 +124,8 @@ type TimelineItem struct {
 	Goal *TimelineGoal `json:"goal,omitempty"`
 	// AutoReview details a TimelineAutoReview row.
 	AutoReview *AutoReview `json:"autoReview,omitempty"`
+	// Cancel details a TimelinePromptCanceled row.
+	Cancel *PromptCancel `json:"cancel,omitempty"`
 }
 
 // TurnDiffStat summarizes what one agent turn changed in its checkout, between its start and end checkpoints.

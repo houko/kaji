@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/explorer"
+	"github.com/yldm/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -28,6 +29,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 	editorMenuOpen := core.NewSignal(cx, false)
 	branchMenuOpen := core.NewSignal(cx, false)
 	boardMenuOpen := core.NewSignal(cx, false)
+	// rowWidth is the pane row's width, which the split's remembered ratio applies to.
+	rowWidth := core.NewSignal(cx, core.Points(0))
 
 	renderPane := func(kind state.PaneKind) core.Node {
 		switch kind {
@@ -45,6 +48,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 			return scriptsPane(cx, app)
 		case state.PaneSideChat:
 			return sideChatPane(cx, app)
+		case state.PaneAgentChat:
+			return agentSplitPane(cx, app)
 		default:
 			return chatPane(cx, app, v.IsCompact)
 		}
@@ -66,6 +71,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 			return lucide.Play, func() string { return locales.PaneScripts(cx) }
 		case state.PaneSideChat:
 			return lucide.MessagesSquare, func() string { return locales.SideChatTitle(cx) }
+		case state.PaneAgentChat:
+			return lucide.Columns2, func() string { return locales.AgentSplitOpen(cx) }
 		default:
 			return lucide.MessageSquare, func() string { return locales.PaneChat(cx) }
 		}
@@ -125,6 +132,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 												LabelFunc: func() string { return locales.SidebarToggle(cx) },
 												OnPress:   func() { app.SidebarOpen.Update(func(open bool) bool { return !open }) },
 											},
+											shellkit.TintBar(cx, "ws-header-tint", headerTint(app)),
 											core.View{
 												Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 												Children: []core.Node{
@@ -228,6 +236,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 												LabelFunc: func() string { return locales.SidebarToggle(cx) },
 												OnPress:   func() { app.SidebarOpen.Update(func(open bool) bool { return !open }) },
 											},
+											shellkit.TintBar(cx, "ws-header-tint", headerTint(app)),
 											core.Text{
 												ContentFunc: func() string {
 													if ws := app.SelectedWorkspace(); ws != nil {
@@ -357,6 +366,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 													},
 												},
 											},
+											headerLabels(cx, app),
 										},
 									},
 
@@ -456,6 +466,10 @@ func (v View) Render(cx *core.Scope) core.Node {
 												OnPress: func() {
 													if app.SplitPane.GetUntracked() == state.PaneSideChat {
 														app.CloseSideChat()
+														return
+													}
+													if app.SplitPane.GetUntracked() == state.PaneAgentChat {
+														app.CloseAgentSplit()
 														return
 													}
 													if app.SplitPane.GetUntracked() != "" {
@@ -654,17 +668,27 @@ func (v View) Render(cx *core.Scope) core.Node {
 								Axis:        base.Horizontal,
 								HandleLabel: "Resize workspace panes",
 								Style:       core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+								OnLayout:    func(b core.Bounds) { rowWidth.Set(b.Size.Width) },
 								Panels: []base.ResizablePanel{
 									{
 										MinSize: 220,
 										Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 										Children: []core.Node{
-											paneSwitch(app.ActivePane.Get, renderPane),
+											splitDropTarget(cx, app, paneSwitch(app.ActivePane.Get, renderPane)),
 										},
 									},
 									{
 										TestID:  "split-pane-host",
 										MinSize: 220,
+										// The workspace remembers the split's share of the row, so it keeps its proportion as the window resizes.
+										Size: func() core.Points {
+											return core.Points(app.SplitRatio.Get()) * rowWidth.Get()
+										},
+										OnResize: func(size core.Points) {
+											if w := rowWidth.GetUntracked(); w > 0 {
+												app.SplitRatio.Set(float64(size / w))
+											}
+										},
 										Visible: func() bool { return !v.IsCompact() && app.SplitPane.Get() != "" },
 										Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 										Children: []core.Node{
@@ -754,6 +778,7 @@ func paneSwitch(active func() state.PaneKind, build func(state.PaneKind) core.No
 		state.PaneBrowser,
 		state.PaneScripts,
 		state.PaneSideChat,
+		state.PaneAgentChat,
 	}
 	nodes := make([]core.Node, 0, len(kinds))
 	for _, k := range kinds {
