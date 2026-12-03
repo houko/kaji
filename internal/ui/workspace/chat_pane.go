@@ -64,6 +64,8 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 		app.SelectedAgentID.Get()
 		recall.Reset()
 	})
+	composerAnchor := &core.Ref{}
+	triggerList, triggerListShown := composerTriggerList(cx, app, composerFocused.Get, composerAnchor)
 	recallKey := func(up bool) {
 		text, ok := recall.Key(up, app.ComposerDraft.GetUntracked(), func() []string {
 			return chatview.SentMessages(activeTimeline.GetUntracked())
@@ -572,6 +574,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 						},
 					},
 					composerDropTarget(cx, app, core.View{
+						Ref:   composerAnchor,
 						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760)},
 						// chat.Composer reports neither its focus nor its arrow keys, so the wrapper follows the focus inside it and binds Up/Down only while it holds the focus over an empty or recalled draft. See https://github.com/nsgo-dev/nsgo/issues/2971.
 						OnFocusIn: func() {
@@ -581,7 +584,9 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 						OnFocusOut: func() { composerFocused.Set(false) },
 						Children: []core.Node{
 							core.Show{
-								When: func() bool { return composerFocused.Get() && recall.Active(app.ComposerDraft.Get()) },
+								When: func() bool {
+									return composerFocused.Get() && recall.Active(app.ComposerDraft.Get()) && !triggerListShown()
+								},
 								Then: func(cx *core.Scope) core.Node {
 									cx.OnKeyWith("up", core.KeyOptions{When: core.KeyAlways}, func() { recallKey(true) })
 									cx.OnKeyWith("down", core.KeyOptions{When: core.KeyAlways}, func() { recallKey(false) })
@@ -594,6 +599,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 									return shortcuts.ComposerBindings(app, func(id string) { runComposerAction(app, id) })
 								},
 							},
+							triggerList,
 							chat.Composer{
 								TestID:          "agent-composer",
 								OnPaste:         app.AttachPasted,
@@ -627,79 +633,11 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 										}
 									}
 								},
-								SuggestLabel: "Workspace files",
+								SuggestLabel: locales.ComposerSuggestMentions(cx),
 								Suggest: func(query string) []chat.Suggestion {
-									q := strings.ToLower(query)
 									var out []chat.Suggestion
-									for _, cmd := range app.Commands.GetUntracked() {
-										if q == "" || strings.Contains(strings.ToLower(cmd.Name), q) {
-											out = append(out, chat.Suggestion{
-												SuggestItem: base.SuggestItem{
-													ID:     "cmd:" + cmd.Name,
-													Label:  cmd.Name,
-													Detail: cmd.Description,
-													Insert: cmd.Name + " ",
-												},
-												Icon: lucide.Terminal,
-											})
-											if len(out) >= 8 {
-												break
-											}
-										}
-									}
-									// Saved prompts, picked by a token the composer swaps for the rendered prompt or its field form (see state.PromptsState).
-									for i, sp := range app.Prompts.Candidates(query) {
-										if i >= 6 {
-											break
-										}
-										out = append(out, chat.Suggestion{
-											SuggestItem: base.SuggestItem{
-												ID:     "prompt:" + sp.Name,
-												Label:  "/" + sp.Name,
-												Detail: savedPromptDetail(cx, sp),
-												Insert: state.PromptMention(sp.Name) + " ",
-											},
-											Icon: lucide.ScrollText,
-										})
-									}
-									for _, sk := range app.Skills.GetUntracked() {
-										if q == "" || strings.Contains(strings.ToLower(sk.Name), q) {
-											out = append(out, chat.Suggestion{
-												SuggestItem: base.SuggestItem{
-													ID:     "skill:" + sk.Name,
-													Label:  "@" + sk.Name,
-													Detail: sk.Description,
-													Insert: "Use skill `" + sk.Name + "`: ",
-												},
-												Icon: lucide.Sparkles,
-											})
-											if len(out) >= 11 {
-												break
-											}
-										}
-									}
-									// Other agents, active, archived or on connected hosts, referenced by identity (T3 Code ThreadLinkPicker).
-									for i, a := range app.AgentRefCandidates(query) {
-										if i >= agentRefSuggestions {
-											break
-										}
-										out = append(out, agentRefSuggestion(cx, a))
-									}
-									for _, f := range app.WorkspaceFiles.GetUntracked() {
-										if q == "" || strings.Contains(strings.ToLower(f.Path), q) {
-											out = append(out, chat.Suggestion{
-												SuggestItem: base.SuggestItem{
-													ID:     f.Path,
-													Label:  f.Name,
-													Detail: f.Path,
-													Insert: "@" + f.Path + " ",
-												},
-												Icon: lucide.FileText,
-											})
-											if len(out) >= 10 {
-												break
-											}
-										}
+									for _, c := range completions(triggerMention, query, completionSources{Files: app.WorkspaceFiles.GetUntracked(), Agents: app.AgentRefCandidates}) {
+										out = append(out, c.suggestion(cx))
 									}
 									return out
 								},
@@ -720,7 +658,14 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 
 func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	suggestions := []struct {
+	// The example prompts drive the demo provider's scripted turns, so only a demo agent offers them; any other agent offers the latest saved prompts.
+	demo := func() bool {
+		if a := app.SelectedAgent(); a != nil {
+			return a.Provider == "demo"
+		}
+		return app.ComposerProvider.Get() == "demo"
+	}
+	examples := []struct {
 		label  string
 		prompt string
 	}{
@@ -728,16 +673,17 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 		{"Review git diff", "Review the current git changes and call out any risks or missing tests."},
 		{"Test permission flow", "Run shell verification check with permission."},
 	}
-	chips := make([]core.Node, 0, len(suggestions))
-	for _, sg := range suggestions {
-		s := sg
-		chips = append(chips, ui.Button{
-			Text:    s.label,
+	exampleChips := make([]core.Node, 0, len(examples))
+	for _, ex := range examples {
+		e := ex
+		exampleChips = append(exampleChips, ui.Button{
+			Text:    e.label,
 			Variant: ui.ButtonOutline,
 			Size:    ui.SizeSmall,
-			OnPress: func() { app.SendPrompt(s.prompt) },
+			OnPress: func() { app.SendPrompt(e.prompt) },
 		})
 	}
+	chipRow := core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 8, Margin: core.Edges{Top: 8}}
 	return core.View{
 		Style: core.Style{
 			Padding:        core.Symmetric(48, 24),
@@ -749,9 +695,24 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 			ui.Icon(lucide.Sparkles, 24, colors.Muted),
 			ui.Textf(func() string { return locales.AgentNoMessages(cx) }, 16, ui.Medium, colors.Text),
 			ui.Textf(func() string { return locales.AgentNoMessagesHint(cx) }, 13, ui.Regular, colors.Muted),
-			core.View{
-				Style:    core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 8, Margin: core.Edges{Top: 8}},
-				Children: chips,
+			core.Show{
+				When: demo,
+				Then: func(cx *core.Scope) core.Node { return core.View{Style: chipRow, Children: exampleChips} },
+				Else: func(cx *core.Scope) core.Node {
+					return core.View{Style: chipRow, Children: []core.Node{
+						core.Each(func() []protocol.SavedPrompt { return app.Prompts.Recent(3) }, func(sp protocol.SavedPrompt) string { return sp.Name },
+							func(cx *core.Scope, item func() protocol.SavedPrompt, _ func() int) core.Node {
+								return ui.Button{
+									TestID:   "empty-chat-prompt-" + item().Name,
+									TextFunc: func() string { return item().DisplayTitle() },
+									Icon:     lucide.ScrollText,
+									Variant:  ui.ButtonOutline,
+									Size:     ui.SizeSmall,
+									OnPress:  func() { app.Prompts.Start(item().Name, state.PromptRun, nil) },
+								}
+							}),
+					}}
+				},
 			},
 		},
 	}

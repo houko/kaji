@@ -3755,3 +3755,15 @@ composerCopyAgentLink:
 
 composerAgentRefArchived:
   message: 已归档
+
+composerSuggestMentions:
+  message: 文件和智能体
+
+composerSuggestCommands:
+  message: 命令和提示词
+
+composerSuggestSkills:
+  message: 技能
+
+composerSuggestForge:
+  message: Issue 和 PR

@@ -3755,3 +3755,15 @@ composerCopyAgentLink:
 
 composerAgentRefArchived:
   message: アーカイブ済み
+
+composerSuggestMentions:
+  message: ファイルとエージェント
+
+composerSuggestCommands:
+  message: コマンドとプロンプト
+
+composerSuggestSkills:
+  message: スキル
+
+composerSuggestForge:
+  message: Issue と PR
