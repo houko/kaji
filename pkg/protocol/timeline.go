@@ -86,10 +86,12 @@ type TimelineItem struct {
 	// Todo fields
 	Todos []TodoItem `json:"todos,omitempty"`
 	// Error / notification / switch fields
-	ErrorCode    string `json:"errorCode,omitempty"`
-	Severity     string `json:"severity,omitempty"` // "info" | "warning" | "error"
-	FromProvider string `json:"fromProvider,omitempty"`
-	ToProvider   string `json:"toProvider,omitempty"`
+	ErrorCode string `json:"errorCode,omitempty"`
+	// Stall details an ErrorCodeTurnStalled row.
+	Stall        *TurnStall `json:"stall,omitempty"`
+	Severity     string     `json:"severity,omitempty"` // "info" | "warning" | "error"
+	FromProvider string     `json:"fromProvider,omitempty"`
+	ToProvider   string     `json:"toProvider,omitempty"`
 	// Checkpoint & per-turn metrics
 	CheckpointRef  string      `json:"checkpointRef,omitempty"`
 	TurnDurationMs int64       `json:"turnDurationMs,omitempty"`

@@ -235,6 +235,8 @@ type QueuedMessage struct {
 	ClientMessageID string `json:"clientMessageId,omitempty"`
 	// Source marks a queued message sent by another agent or by the daemon.
 	Source *AgentMessageSource `json:"source,omitempty"`
+	// TurnStallMinutes carries the sender's stall limit override to the turn the queued prompt starts.
+	TurnStallMinutes *int `json:"turnStallMinutes,omitempty"`
 }
 
 // AgentSnapshot is the daemon's authoritative view of a managed agent.

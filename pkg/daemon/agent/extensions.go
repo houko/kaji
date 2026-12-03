@@ -152,9 +152,10 @@ func (m *Manager) PromoteQueuedMessageNow(agentID, messageID string) (protocol.A
 	la.mu.Unlock()
 	m.broadcastUpdate(saved)
 	return m.deliverMessage(protocol.SendAgentMessageRequest{
-		AgentID:     agentID,
-		Text:        target.Text,
-		Attachments: target.Attachments,
+		AgentID:          agentID,
+		Text:             target.Text,
+		Attachments:      target.Attachments,
+		TurnStallMinutes: target.TurnStallMinutes,
 	}, target.ClientMessageID, target.Source)
 }
 

@@ -1,0 +1,285 @@
+//go:build !js
+
+package agent
+
+import (
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// Stall watchdog timing, as Cindy's maker-core session (TURN_STALL_SLICE_MS, TURN_STALL_SUSPEND_GAP_MS, STALL_ABORT_RECOVERY_GRACE_MS, MAX_STALL_DIAGNOSTIC_TOOLS).
+const (
+	turnStallSlice          = 60 * time.Second
+	turnStallSuspendGap     = 30 * time.Second
+	turnStallAbortGrace     = 10 * time.Second
+	maxStallDiagnosticTools = 5
+	// turnStallToolScan bounds the timeline tail searched for tools still running when a turn stalls.
+	turnStallToolScan = 200
+)
+
+// stallCounter measures how long a turn has gone without progress. Time is counted in wall-clock slices; a slice that overruns by more than the suspend gap spanned a system sleep and is not counted, so closing a laptop lid never stops a turn.
+type stallCounter struct {
+	limit      time.Duration
+	slice      time.Duration
+	suspendGap time.Duration
+	sliceStart time.Time
+	progressAt time.Time
+	idle       time.Duration
+}
+
+func newStallCounter(limit, slice, suspendGap time.Duration, now time.Time) stallCounter {
+	return stallCounter{limit: limit, slice: slice, suspendGap: suspendGap, sliceStart: now, progressAt: now}
+}
+
+// progress re-arms the counter.
+func (c *stallCounter) progress(now time.Time) {
+	c.idle = 0
+	c.progressAt = now
+}
+
+// tick closes the slice that ends at now and reports whether the turn has gone without progress for the whole limit. A paused slice (the agent waits for the user or for background work) is not counted.
+func (c *stallCounter) tick(now time.Time, paused bool) bool {
+	start := c.sliceStart
+	c.sliceStart = now
+	if paused || now.Sub(start) > c.slice+c.suspendGap {
+		return false
+	}
+	from := start
+	if c.progressAt.After(from) {
+		from = c.progressAt
+	}
+	if d := now.Sub(from); d > 0 {
+		c.idle += d
+	}
+	return c.idle >= c.limit
+}
+
+// turnStallWatch holds the stall watchdog of every running turn. The zero value is ready to use.
+type turnStallWatch struct {
+	mu sync.Mutex
+	// minutes reads the daemon's turn_stall_minutes; nil uses protocol.DefaultTurnStallMinutes.
+	minutes func() int
+	turns   map[string]*turnWatchdog
+	// minute, slice, suspendGap and grace default to the real durations; tests shrink them.
+	minute, slice, suspendGap, grace time.Duration
+}
+
+// turnWatchdog watches one running turn of one agent.
+type turnWatchdog struct {
+	agentID string
+	turnID  string
+	minutes int
+	// settled is closed when the turn finishes.
+	settled chan struct{}
+	// counter and lastProgress are guarded by turnStallWatch.mu.
+	counter      stallCounter
+	lastProgress time.Time
+}
+
+// turnStalledError ends a turn the stall watchdog stopped. It does not wrap context.Canceled, so the turn settles as failed rather than canceled.
+type turnStalledError struct {
+	minutes int
+	tools   []string
+}
+
+func (e *turnStalledError) Error() string {
+	msg := fmt.Sprintf("No progress for %d min — turn stopped", e.minutes)
+	if len(e.tools) > 0 {
+		msg += " (in-flight tools: " + strings.Join(e.tools, ", ") + ")"
+	}
+	return msg
+}
+
+// SetTurnStallMinutes registers the source of the daemon's turn_stall_minutes; it is read when each turn starts.
+func (m *Manager) SetTurnStallMinutes(fn func() int) {
+	m.stall.mu.Lock()
+	m.stall.minutes = fn
+	m.stall.mu.Unlock()
+}
+
+// LastProgressAt reports when the agent's running turn last made progress; ok is false when no watched turn is running.
+func (m *Manager) LastProgressAt(agentID string) (at time.Time, ok bool) {
+	m.stall.mu.Lock()
+	defer m.stall.mu.Unlock()
+	w := m.stall.turns[agentID]
+	if w == nil {
+		return time.Time{}, false
+	}
+	return w.lastProgress.UTC(), true
+}
+
+// wallNow strips the monotonic reading, so elapsed time includes any system sleep.
+func wallNow() time.Time { return time.Now().Round(0) }
+
+func orDefault(d, def time.Duration) time.Duration {
+	if d > 0 {
+		return d
+	}
+	return def
+}
+
+// watchTurn starts the stall watchdog of a turn that just started; override is the sender's per-turn limit in minutes.
+func (m *Manager) watchTurn(la *liveAgent, agentID, turnID string, override *int) {
+	m.stall.mu.Lock()
+	defer m.stall.mu.Unlock()
+	minutes := protocol.DefaultTurnStallMinutes
+	switch {
+	case override != nil:
+		minutes = *override
+	case m.stall.minutes != nil:
+		minutes = m.stall.minutes()
+	}
+	if old := m.stall.turns[agentID]; old != nil {
+		delete(m.stall.turns, agentID)
+		close(old.settled)
+	}
+	if minutes <= 0 {
+		return
+	}
+	now := wallNow()
+	limit := time.Duration(minutes) * orDefault(m.stall.minute, time.Minute)
+	slice := orDefault(m.stall.slice, turnStallSlice)
+	w := &turnWatchdog{
+		agentID:      agentID,
+		turnID:       turnID,
+		minutes:      minutes,
+		settled:      make(chan struct{}),
+		counter:      newStallCounter(limit, slice, orDefault(m.stall.suspendGap, turnStallSuspendGap), now),
+		lastProgress: now,
+	}
+	if m.stall.turns == nil {
+		m.stall.turns = make(map[string]*turnWatchdog)
+	}
+	m.stall.turns[agentID] = w
+	go m.runStallWatchdog(la, w, slice, orDefault(m.stall.grace, turnStallAbortGrace))
+}
+
+// noteTurnProgress re-arms the agent's stall watchdog. Every stream event counts as progress; usage and snapshot updates do not travel as stream events, so those heartbeats never keep a hung turn alive.
+func (m *Manager) noteTurnProgress(agentID string) {
+	m.stall.mu.Lock()
+	defer m.stall.mu.Unlock()
+	if w := m.stall.turns[agentID]; w != nil {
+		now := wallNow()
+		w.counter.progress(now)
+		w.lastProgress = now
+	}
+}
+
+// settleTurnWatch stops the watchdog of a finished turn.
+func (m *Manager) settleTurnWatch(agentID, turnID string) {
+	m.stall.mu.Lock()
+	defer m.stall.mu.Unlock()
+	if w := m.stall.turns[agentID]; w != nil && w.turnID == turnID {
+		delete(m.stall.turns, agentID)
+		close(w.settled)
+	}
+}
+
+func (m *Manager) runStallWatchdog(la *liveAgent, w *turnWatchdog, slice, grace time.Duration) {
+	t := time.NewTimer(slice)
+	defer t.Stop()
+	for {
+		select {
+		case <-w.settled:
+			return
+		case <-t.C:
+		}
+		paused := m.stallPaused(la, w.agentID)
+		m.stall.mu.Lock()
+		expired := w.counter.tick(wallNow(), paused)
+		m.stall.mu.Unlock()
+		if expired {
+			m.abortStalledTurn(la, w, grace)
+			return
+		}
+		t.Reset(slice)
+	}
+}
+
+// stallPaused reports whether the agent is waiting on something that legitimately produces no events: the user (a permission, question or plan review) or background work.
+func (m *Manager) stallPaused(la *liveAgent, agentID string) bool {
+	la.mu.Lock()
+	waiting := len(la.snap.PendingPermissions) > 0 || len(la.snap.PendingQuestions) > 0
+	la.mu.Unlock()
+	return waiting || backgroundWorkKeepsBusy(m.bg.list(agentID))
+}
+
+// abortStalledTurn stops a stalled turn: it aborts it like the user would, and if the provider has not returned after the grace period it closes the provider session so the next send starts fresh, then settles the turn itself.
+func (m *Manager) abortStalledTurn(la *liveAgent, w *turnWatchdog, grace time.Duration) {
+	stallErr := &turnStalledError{minutes: w.minutes, tools: m.inFlightToolNames(w.agentID, w.turnID)}
+	la.mu.Lock()
+	if la.deleted || la.snap.ActiveTurnID != w.turnID {
+		la.mu.Unlock()
+		return
+	}
+	la.stalledTurnID = w.turnID
+	la.stallErr = stallErr
+	providerID := la.snap.Provider
+	la.mu.Unlock()
+
+	_ = m.Abort(w.agentID)
+	timer := time.NewTimer(grace)
+	defer timer.Stop()
+	select {
+	case <-w.settled:
+		return
+	case <-timer.C:
+	}
+	la.mu.Lock()
+	gone := la.deleted || la.snap.ActiveTurnID != w.turnID
+	la.mu.Unlock()
+	if gone {
+		return
+	}
+	m.releaseProviderSession(w.agentID, providerID)
+	m.finishTurn(la, w.turnID, nil, stallErr)
+}
+
+// inFlightToolNames lists up to maxStallDiagnosticTools distinct tools of the turn that never finished.
+func (m *Manager) inFlightToolNames(agentID, turnID string) []string {
+	rows, _, err := m.store.FetchTimelineTail(agentID, turnStallToolScan, false)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	seen := map[string]bool{}
+	for _, r := range rows {
+		it := r.Item
+		if it.Type != protocol.TimelineToolCall || it.TurnID != turnID || it.ToolName == "" || seen[it.ToolName] {
+			continue
+		}
+		if it.ToolStatus != protocol.ToolCallRunning && it.ToolStatus != protocol.ToolCallWaiting {
+			continue
+		}
+		seen[it.ToolName] = true
+		names = append(names, it.ToolName)
+		if len(names) == maxStallDiagnosticTools {
+			break
+		}
+	}
+	return names
+}
+
+// turnErrAfterStall returns the stall error of a turn the watchdog stopped, else err.
+func turnErrAfterStall(la *liveAgent, turnID string, err error) error {
+	la.mu.Lock()
+	defer la.mu.Unlock()
+	if la.stalledTurnID == turnID {
+		return la.stallErr
+	}
+	return err
+}
+
+// turnErrorItem is the timeline row of a failed turn; a stalled turn carries its code and details for localized rendering.
+func turnErrorItem(turnID string, turnErr error) protocol.TimelineItem {
+	item := protocol.TimelineItem{Type: protocol.TimelineError, TurnID: turnID, Text: turnErr.Error()}
+	if stalled, ok := turnErr.(*turnStalledError); ok {
+		item.ErrorCode = protocol.ErrorCodeTurnStalled
+		item.Stall = &protocol.TurnStall{Minutes: stalled.minutes, InFlightTools: stalled.tools}
+	}
+	return item
+}

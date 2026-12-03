@@ -139,6 +139,9 @@ func (m *Manager) editConfigTree(path string, apply func(parent map[string]any, 
 	if err := dec.Decode(&cfg); err != nil {
 		return m.config, fmt.Errorf("invalid value for %s: %w", path, err)
 	}
+	if err := validateConfig(cfg); err != nil {
+		return m.config, fmt.Errorf("invalid value for %s: %w", path, err)
+	}
 	if err := WriteFileAtomic(m.configPath(), out, 0o600); err != nil {
 		return m.config, err
 	}
