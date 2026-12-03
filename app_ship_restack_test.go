@@ -118,7 +118,19 @@ func TestKajiShipRestackVisualAcceptance(t *testing.T) {
 	app.Press("id:tab-chat")
 	app.WaitFor("text:Restack changed the code", 15*time.Second)
 	app.WaitFor("id:restack-reset", 3*time.Second)
-	app.WaitFor("text:greet.go", 3*time.Second)
+	resp, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agent.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mismatch *protocol.Restack
+	for _, row := range resp.Rows {
+		if r := row.Item.Restack; r != nil && r.Status == protocol.RestackMismatch {
+			mismatch = r
+		}
+	}
+	if mismatch == nil || len(mismatch.Files) != 1 || mismatch.Files[0].Path != "greet.go" {
+		t.Fatalf("mismatch card = %+v", mismatch)
+	}
 	if err := os.Remove(hook); err != nil {
 		t.Fatal(err)
 	}
