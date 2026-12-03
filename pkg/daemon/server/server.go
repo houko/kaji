@@ -30,6 +30,7 @@ import (
 	"github.com/yldm/kaji/pkg/daemon/plugins"
 	"github.com/yldm/kaji/pkg/daemon/power"
 	"github.com/yldm/kaji/pkg/daemon/profiles"
+	"github.com/yldm/kaji/pkg/daemon/prompts"
 	"github.com/yldm/kaji/pkg/daemon/providers"
 	"github.com/yldm/kaji/pkg/daemon/resources"
 	"github.com/yldm/kaji/pkg/daemon/schedule"
@@ -88,6 +89,7 @@ type Daemon struct {
 	hub       *hub.Manager
 	speech    *speech.Service
 	mcp       *mcp.Server
+	prompts   *prompts.Library
 	watcher   *workspaceWatcher
 	resources *resources.Monitor
 	conn      *connectedHostsState // connected clients, relay connector, host links/routes, network tunnel
@@ -294,8 +296,10 @@ func Start(opts Options) (*Daemon, error) {
 	d.wireKeepAwake()
 	d.cr = d.newChangeRequestRuntime(opts.ChangeRequestPollInterval)
 	sched.SetPRTriggers(d.cr.triggers)
+	d.prompts = prompts.NewLibrary(st, d.git, am, cfgMgr.Config)
 	d.mcp = mcp.NewServer(st, am, d.git, mcp.ExtendedDeps{
 		Profiles:       d.profiles,
+		Prompts:        d.prompts,
 		Workflows:      d.workflows,
 		ChangeRequests: d.cr.watches,
 		Browser:        daemonBrowserTools{d: d},

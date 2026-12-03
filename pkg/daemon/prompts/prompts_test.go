@@ -374,13 +374,15 @@ func TestLibraryRunNewAgentAndExisting(t *testing.T) {
 	if _, err := lib.Run(ctx, protocol.PromptRunRequest{Name: "greet"}, RunOptions{}); err == nil {
 		t.Fatal("a run without a target succeeded")
 	}
-	if _, err := am.Get(res.Agent.ID); !err {
+	if _, ok := am.Get(res.Agent.ID); !ok {
 		t.Fatal("agent missing")
 	}
 }
 
 func TestNewAgentSettings(t *testing.T) {
-	lib := &Library{config: func() protocol.DaemonConfig { return protocol.DaemonConfig{DefaultProvider: "claude", DefaultModel: "opus"} }}
+	lib := &Library{config: func() protocol.DaemonConfig {
+		return protocol.DaemonConfig{DefaultProvider: "claude", DefaultModel: "opus"}
+	}}
 	if got := lib.newAgentSettings(protocol.PromptRunSettings{Provider: "codex"}, protocol.PromptRunSettings{Provider: "claude", Model: "x", ModeID: "plan"}); got != (protocol.PromptRunSettings{Provider: "codex"}) {
 		t.Fatalf("prompt provider = %+v", got)
 	}

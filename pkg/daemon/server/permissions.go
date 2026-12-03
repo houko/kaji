@@ -163,6 +163,12 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgReviewNoteDeleteReq:   reqWorkspaceWrite,
 	protocol.MsgReviewNoteResolveReq:  reqWorkspaceWrite,
 	protocol.MsgReviewNoteMarkSentReq: reqWorkspaceWrite,
+	// Saved prompts: listing and rendering need workspace.read and running one workspace.write, as sending a message does. The daemon library is host-wide and its copies shadow the built-in prompts the owner's Ship and Review actions run, so editing it needs daemon.manage.
+	protocol.MsgPromptListReq:   reqWorkspaceRead,
+	protocol.MsgPromptRenderReq: reqWorkspaceRead,
+	protocol.MsgPromptRunReq:    reqWriteOrHub,
+	protocol.MsgPromptUpsertReq: reqDaemonManage,
+	protocol.MsgPromptDeleteReq: reqDaemonManage,
 
 	// Plugins
 	protocol.MsgPluginSettingsGetReq:    reqDaemonManage,
@@ -370,6 +376,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgTerminalAttentionEvent:        reqWorkspaceRead,
 	protocol.MsgChangeRequestWatchesEvent:     reqWorkspaceRead,
 	protocol.MsgReviewNotesEvent:              reqWorkspaceRead,
+	protocol.MsgPromptsChangedEvent:           reqWorkspaceRead,
 	protocol.MsgHubHostsChanged:               reqDaemonRead,
 	protocol.MsgKeepAwakeChanged:              reqDaemonRead,
 	protocol.MsgHostPressureEvent:             reqDaemonRead,
