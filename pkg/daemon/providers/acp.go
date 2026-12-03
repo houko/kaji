@@ -645,27 +645,28 @@ func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, args,
 	defer untrackHarness(cmd)
 
 	var result TurnResult
-	readErr := stdiorpc.ReadLines(stdout, func(raw []byte) {
+	lines := stdiorpc.NewLineReader(stdout)
+	for raw := range lines.Lines() {
 		line := string(raw)
 		var ev map[string]any
 		if err := json.Unmarshal(raw, &ev); err == nil {
 			if txt, ok := ev["text"].(string); ok && txt != "" {
 				sink.OnAssistantDelta(txt)
 				result.LastText += txt
-				return
+				continue
 			}
 			if delta, ok := ev["delta"].(string); ok && delta != "" {
 				sink.OnAssistantDelta(delta)
 				result.LastText += delta
-				return
+				continue
 			}
 		}
 		if strings.TrimSpace(line) != "" {
 			sink.OnAssistantDelta(line + "\n")
 			result.LastText += line + "\n"
 		}
-	})
-	if readErr != nil {
+	}
+	if readErr := lines.Err(); readErr != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 		return result, fmt.Errorf("reading %s output: %w", p.spec.Label, readErr)

@@ -216,19 +216,25 @@ func TestUnmatchedResponseIsReported(t *testing.T) {
 	}
 }
 
-func TestReadLinesHasNoLengthCap(t *testing.T) {
+func TestLineReaderHasNoLengthCap(t *testing.T) {
 	big := strings.Repeat("y", 5*1024*1024)
+	lr := NewLineReader(strings.NewReader("a\r\n\n" + big + "\nlast"))
 	var lines []string
-	err := ReadLines(strings.NewReader("a\r\n\n"+big+"\nlast"), func(line []byte) { lines = append(lines, string(line)) })
-	if err != nil {
-		t.Fatalf("ReadLines: %v", err)
+	for line := range lr.Lines() {
+		lines = append(lines, string(line))
+	}
+	if lr.Err() != nil {
+		t.Fatalf("Err: %v", lr.Err())
 	}
 	if len(lines) != 4 || lines[0] != "a" || lines[1] != "" || len(lines[2]) != len(big) || lines[3] != "last" {
 		t.Fatalf("lines = %d %q", len(lines), lines[0])
 	}
 	readErr := errors.New("boom")
-	if err := ReadLines(failingReader{readErr}, func([]byte) {}); !errors.Is(err, readErr) {
-		t.Fatalf("ReadLines error = %v, want %v", err, readErr)
+	lr = NewLineReader(failingReader{readErr})
+	for range lr.Lines() {
+	}
+	if !errors.Is(lr.Err(), readErr) {
+		t.Fatalf("Err = %v, want %v", lr.Err(), readErr)
 	}
 }
 

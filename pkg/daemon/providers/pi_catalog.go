@@ -3,7 +3,6 @@
 package providers
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -13,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/yldm/kaji/pkg/daemon/stdiorpc"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -107,6 +107,8 @@ type piProbe struct {
 	nextID  atomic.Int64
 	mu      sync.Mutex
 	pending map[string]chan piRPCResponse
+	// readErr is why reading Pi's output failed; set before pending calls are released.
+	readErr error
 	done    chan struct{}
 }
 
@@ -141,11 +143,10 @@ func startPiProbe(ctx context.Context, bin string, args []string, dir string, en
 			}
 			p.mu.Unlock()
 		}()
-		sc := bufio.NewScanner(stdout)
-		sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
-		for sc.Scan() {
+		lines := stdiorpc.NewLineReader(stdout)
+		for line := range lines.Lines() {
 			var resp piRPCResponse
-			if json.Unmarshal(sc.Bytes(), &resp) != nil || resp.Type != "response" || resp.ID == "" {
+			if json.Unmarshal(line, &resp) != nil || resp.Type != "response" || resp.ID == "" {
 				continue
 			}
 			p.mu.Lock()
@@ -155,6 +156,7 @@ func startPiProbe(ctx context.Context, bin string, args []string, dir string, en
 				ch <- resp
 			}
 		}
+		p.readErr = lines.Err()
 	}()
 	return p, nil
 }
@@ -180,6 +182,9 @@ func (p *piProbe) call(ctx context.Context, typ string) (json.RawMessage, error)
 	select {
 	case resp, ok := <-ch:
 		if !ok {
+			if p.readErr != nil {
+				return nil, fmt.Errorf("%s: reading pi output: %w", typ, p.readErr)
+			}
 			return nil, fmt.Errorf("%s: process exited", typ)
 		}
 		if !resp.Success {

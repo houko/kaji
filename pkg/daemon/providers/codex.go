@@ -756,16 +756,17 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 
 	var result TurnResult
 	seenTools := make(map[string]bool)
-	readErr := stdiorpc.ReadLines(stdout, func(raw []byte) {
+	lines := stdiorpc.NewLineReader(stdout)
+	for raw := range lines.Lines() {
 		line := strings.TrimSpace(string(raw))
 		if line == "" {
-			return
+			continue
 		}
 		var ev map[string]any
 		if err := json.Unmarshal([]byte(line), &ev); err != nil {
 			sink.OnAssistantDelta(line + "\n")
 			result.LastText += line + "\n"
-			return
+			continue
 		}
 		if tid, _ := ev["thread_id"].(string); tid != "" {
 			result.Persistence = &protocol.AgentPersistenceHandle{Provider: "codex", SessionID: tid}
@@ -879,8 +880,8 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 				sink.OnUsage(usage)
 			}
 		}
-	})
-	if readErr != nil {
+	}
+	if readErr := lines.Err(); readErr != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 		return result, fmt.Errorf("reading codex output: %w", readErr)
