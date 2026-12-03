@@ -36,6 +36,8 @@ sidebarNoWorkspacesDesc:
   message: プロジェクトを開くか worktree を作成してエージェントと作業を始めましょう。
 sidebarAllLabels:
   message: すべてのラベル
+sidebarClearLabelFilter:
+  message: "ラベルの絞り込みを解除"
 sidebarPinned:
   message: ピン留め
 sidebarActive:
@@ -234,6 +236,60 @@ agentMoveProposalCopy:
   message: "エージェントが {host} へのコピーを求めています。"
 agentMoveProposalReview:
   message: "確認"
+workspaceMirrorAction:
+  message: "ローカルのチェックアウトにミラー…"
+workspaceMirrorTitle:
+  message: "ローカルのチェックアウトにミラー"
+workspaceMirrorSource:
+  message: "{host} の {workspace}"
+workspaceMirrorCheckout:
+  message: "ローカルのチェックアウト"
+workspaceMirrorCheckoutPlaceholder:
+  message: "このリポジトリのクリーンなチェックアウトのフォルダ"
+workspaceMirrorBrowse:
+  message: "選択…"
+workspaceMirrorChecking:
+  message: "チェックアウトを確認しています…"
+workspaceMirrorBranch:
+  message: "{branch} をチェックアウト"
+workspaceMirrorModeLive:
+  message: "ライブ"
+workspaceMirrorModeOnce:
+  message: "1 回"
+workspaceMirrorModeLiveHint:
+  message: "停止するまでエージェントのコミットと編集に追従します。チェックアウトを編集すると一時停止します。"
+workspaceMirrorModeOnceHint:
+  message: "現在のワークスペースをコピーします。"
+workspaceMirrorStart:
+  message: "ミラーを開始"
+workspaceMirrorTo:
+  message: "{dir} にミラー中"
+workspaceMirrorFrom:
+  message: "{host} からミラー中"
+workspaceMirrorStateLive:
+  message: "ライブ"
+workspaceMirrorStateSyncing:
+  message: "同期中"
+workspaceMirrorStateApplied:
+  message: "1 回適用済み"
+workspaceMirrorPaused:
+  message: "ミラー一時停止中"
+workspaceMirrorPauseLocalChanges:
+  message: "ローカルの変更を検出"
+workspaceMirrorPauseSourceOffline:
+  message: "{host} はオフラインです"
+workspaceMirrorPauseTooLarge:
+  message: "大きすぎるためミラーできません。ブランチをプッシュしてください"
+workspaceMirrorPauseFailed:
+  message: "同期に失敗しました"
+workspaceMirrorPause:
+  message: "一時停止"
+workspaceMirrorResume:
+  message: "再開"
+workspaceMirrorStop:
+  message: "ミラーを停止"
+workspaceMirrorStopRestore:
+  message: "停止して {branch} に戻す"
 agentMoveProposalDismiss:
   message: "断る"
 agentPRChecksFailed:
@@ -644,6 +700,8 @@ navUsage:
   message: 使用量
 settingsProfiles:
   message: プロファイルとスキル
+settingsPrompts:
+  message: プロンプト
 settingsTunnelsHub:
   message: トンネルとハブ
 settingsUpdatesTitle:
@@ -1606,6 +1664,46 @@ inboxSnoozeTime:
   message: "時刻"
 inboxSnoozeInvalid:
   message: "1 年以内の未来の時刻を選んでください。"
+workspaceMute:
+  message: "通知をミュート"
+workspaceUnmute:
+  message: "ミュートを解除"
+muteHint:
+  message: "一覧には残し、通知だけを止めます"
+muteOneHour:
+  message: "1 時間"
+muteTomorrow:
+  message: "明日まで"
+muteAlways:
+  message: "常に"
+mutedLabel:
+  message: "通知はミュート中"
+mutedUntil:
+  message: "{time} までミュート"
+workspaceColor:
+  message: "カラー"
+workspaceColorNone:
+  message: "なし"
+colorViolet:
+  message: "バイオレット"
+colorSky:
+  message: "スカイ"
+colorEmerald:
+  message: "エメラルド"
+colorOrange:
+  message: "オレンジ"
+colorPink:
+  message: "ピンク"
+colorIndigo:
+  message: "インディゴ"
+colorTeal:
+  message: "ティール"
+colorRed:
+  message: "レッド"
+colorAmber:
+  message: "アンバー"
+colorBlue:
+  message: "ブルー"
 settingsNotifications:
   message: 通知
 notifyEnabled:
@@ -1672,6 +1770,10 @@ notifyTitleTerminalFinished:
   message: ターミナルが完了
 notifyTerminalFinishedDetail:
   message: ターミナル内のエージェントが完了したとき
+notifyMutedUrgent:
+  message: "ミュート中のワークスペースからの確認"
+notifyMutedUrgentDetail:
+  message: "ワークスペースやエージェントをミュートしても、権限の確認と質問は通知します"
 notifyPermission:
   message: システムの許可
 notifyPermissionGranted:
@@ -2480,6 +2582,8 @@ schedulesDeferredUserActive:
   message: "エージェントが会話中、{time} に再試行"
 schedulesDeferredUsageLimit:
   message: "使用量の上限、{time} に再試行"
+schedulesDeferredDaemonRestart:
+  message: "デーモンが更新のため再起動中、{time} に再試行"
 scriptsHealthPending:
   message: "起動中"
 scriptsHealthHealthy:
@@ -2540,6 +2644,62 @@ daemonKeepAwakeActive:
   message: "スリープを防止しています"
 daemonKeepAwakeFailed:
   message: "スリープを防止できません: {reason}"
+daemonRunningWork:
+  message: "実行中の作業"
+daemonRunningWorkDetail:
+  message: "更新によるデーモンの再起動は、この作業が終わるまで待ちます。ターミナルは再起動後も開いたままです。"
+daemonBusyIdle:
+  message: "アイドル"
+daemonBusyTurns:
+  message: "実行中のエージェント {count} 個"
+daemonBusySchedules:
+  message: "スケジュール実行 {count} 件"
+daemonBusyWorkflows:
+  message: "ワークフロー実行 {count} 件"
+daemonBusyMoves:
+  message: "エージェントの移動 {count} 件"
+daemonBusySeparator:
+  message: "、"
+daemonBusyScheduleItem:
+  message: "{title}（スケジュール）"
+daemonBusyWorkflowItem:
+  message: "{title}（ワークフロー）"
+daemonBusyMoveItem:
+  message: "{title}（移動）"
+daemonUpdateRestartsPerDay:
+  message: "1 日の更新再起動回数"
+daemonUpdateRestartsPerDayDetail:
+  message: "1 日にこの回数を超えるデーモンの再起動は翌日まで待ちます。"
+daemonUpdateReady:
+  message: "デーモンの更新の準備ができました（v{from} → v{to}）"
+daemonUpdateWaiting:
+  message: "{work} の完了を待っています"
+daemonUpdateIdle:
+  message: "デーモンがアイドルになり次第再起動します"
+daemonUpdateCapped:
+  message: "1 日の再起動上限に達しました · {time} 以降に再起動します"
+daemonUpdateIncompatible:
+  message: "このアプリを完全に使うにはデーモンの再起動が必要です"
+daemonUpdatePreparing:
+  message: "実行中の作業の完了を待っています…"
+daemonUpdateReplacing:
+  message: "デーモンを再起動しています…"
+daemonUpdateFailed:
+  message: "デーモンの v{to} への更新に失敗しました"
+daemonUpdateFailedEarlier:
+  message: "前回は起動しませんでした。「今すぐ再起動」で再試行します"
+daemonUpdateRolledBack:
+  message: "更新に失敗したため v{version} に戻しました"
+daemonUpdateLog:
+  message: "ログ: {path}"
+daemonUpdateRestartNow:
+  message: "今すぐ再起動"
+daemonUpdateDismiss:
+  message: "閉じる"
+daemonUpdateConfirmTitle:
+  message: "今すぐデーモンを再起動しますか？"
+daemonUpdateConfirmStops:
+  message: "今すぐ再起動すると次の作業が止まります:"
 quitGuardAgentsRunning:
   message: "{count} 個のエージェントが実行中"
 quitGuardPressAgain:
@@ -2892,6 +3052,92 @@ composerCopyPromptLink:
   message: プロンプトリンクをコピー
 composerPromptLinkCopied:
   message: プロンプトリンクをコピーしました
+savedPromptsSection:
+  message: 保存済みプロンプト
+savedPromptNew:
+  message: 新しいプロンプト
+savedPromptEdit:
+  message: 編集
+savedPromptReset:
+  message: 既定に戻す
+savedPromptScopeBuiltin:
+  message: 組み込み
+savedPromptScopeDaemon:
+  message: このホスト
+savedPromptScopeRepo:
+  message: リポジトリ
+savedPromptEdited:
+  message: 編集済み
+savedPromptRepoSource:
+  message: "リポジトリの {source} で変更します"
+savedPromptRepoError:
+  message: "一部のリポジトリプロンプトをスキップしました: {error}"
+savedPromptEditorEdit:
+  message: "{name} を編集"
+savedPromptName:
+  message: 名前
+savedPromptNameHint:
+  message: 小文字・数字・ハイフン
+savedPromptTitle:
+  message: タイトル
+savedPromptDescription:
+  message: 説明
+savedPromptBody:
+  message: テンプレート
+savedPromptVariables:
+  message: 変数
+savedPromptFields:
+  message: フィールド
+savedPromptAddField:
+  message: フィールドを追加
+savedPromptRemoveField:
+  message: フィールドを削除
+savedPromptFieldLabel:
+  message: ラベル
+savedPromptFieldType:
+  message: 種類
+savedPromptFieldOptions:
+  message: 選択肢（カンマ区切り）
+savedPromptFieldDefault:
+  message: 既定値
+savedPromptFieldRequired:
+  message: 必須
+savedPromptTypeText:
+  message: テキスト
+savedPromptTypeMultiline:
+  message: 複数行テキスト
+savedPromptTypeSelect:
+  message: 選択
+savedPromptTypeBool:
+  message: はい/いいえ
+savedPromptTypeNumber:
+  message: 数値
+savedPromptRunSettings:
+  message: 新しいエージェントの設定
+savedPromptRunSettingsDetail:
+  message: プロンプトがエージェントを開始するときに使います。空欄はコンポーザーの選択に従います
+savedPromptProviderAny:
+  message: コンポーザーの選択
+savedPromptSaved:
+  message: "{name} を保存しました"
+savedPromptInsert:
+  message: 挿入
+savedPromptRun:
+  message: 実行
+savedPromptMissing:
+  message: "{fields} を入力してください"
+savedPromptNeedsWorkspace:
+  message: プロンプトを実行するにはワークスペースを開いてください
+savedPromptSaveAs:
+  message: プロンプトとして保存…
+savedPromptDeleteTitle:
+  message: "{name} を削除しますか？"
+savedPromptDeleteDescription:
+  message: このプロンプトはこのホストから削除され、すべてのクライアントで使えなくなります。
+savedPromptResetTitle:
+  message: "{name} を既定に戻しますか？"
+savedPromptResetDescription:
+  message: この組み込みプロンプトへの編集は破棄されます。
 promptLinkHiddenStripped:
   message: "{count, plural, other {リンクのプロンプトから不可視文字を # 個削除しました}}"
 promptLinkTooLong:

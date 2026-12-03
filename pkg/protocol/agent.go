@@ -309,10 +309,9 @@ type AgentSnapshot struct {
 	SideChatOf string `json:"sideChatOf,omitempty"`
 	// MoveProposal is a move to another host the agent asked for, waiting on the user's confirmation.
 	MoveProposal *AgentMoveProposal `json:"moveProposal,omitempty"`
-	// AutoCompact overrides the daemon's auto-compact default for this agent; nil follows it.
-	AutoCompact *AutoCompactSetting `json:"autoCompact,omitempty"`
-	// CompactionCount is how many times the agent's provider context was compacted.
-	CompactionCount int `json:"compactionCount,omitempty"`
+	// Muted silences this agent's notifications as Workspace.Muted does a workspace's; MutedUntil ends the mute (nil: until unmuted).
+	Muted      bool       `json:"muted,omitempty"`
+	MutedUntil *time.Time `json:"mutedUntil,omitempty"`
 }
 
 // ProviderSessionSummary describes a historical provider session available to import/resume.

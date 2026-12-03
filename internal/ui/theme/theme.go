@@ -3,21 +3,11 @@ package theme
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// IdentityColorNames matches Paseo's fixed 10-color contrast-balanced identity palette.
-var IdentityColorNames = []string{
-	"violet",
-	"sky",
-	"emerald",
-	"orange",
-	"pink",
-	"indigo",
-	"teal",
-	"red",
-	"amber",
-	"blue",
-}
+// IdentityColorNames matches Paseo's fixed 10-color contrast-balanced identity palette; it is the protocol's palette, so workspace tints and label colours the daemon validates map to these shades.
+var IdentityColorNames = protocol.ColorTokens
 
 var identityFillMap = map[string]core.Color{
 	"violet":  core.RGB(0x7a6aa8),

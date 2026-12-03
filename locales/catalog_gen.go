@@ -517,6 +517,7 @@ const (
 	textSidebarNoWorkspaces
 	textSidebarNoWorkspacesDesc
 	textSidebarAllLabels
+	textSidebarClearLabelFilter
 	textSidebarPinned
 	textSidebarActive
 	textSidebarArchived
@@ -585,6 +586,27 @@ const (
 	textAgentMoveBlockSubmodules
 	textAgentMoveBlockConflicts
 	textAgentMoveProposalReview
+	textWorkspaceMirrorAction
+	textWorkspaceMirrorTitle
+	textWorkspaceMirrorCheckout
+	textWorkspaceMirrorCheckoutPlaceholder
+	textWorkspaceMirrorBrowse
+	textWorkspaceMirrorChecking
+	textWorkspaceMirrorModeLive
+	textWorkspaceMirrorModeOnce
+	textWorkspaceMirrorModeLiveHint
+	textWorkspaceMirrorModeOnceHint
+	textWorkspaceMirrorStart
+	textWorkspaceMirrorStateLive
+	textWorkspaceMirrorStateSyncing
+	textWorkspaceMirrorStateApplied
+	textWorkspaceMirrorPaused
+	textWorkspaceMirrorPauseLocalChanges
+	textWorkspaceMirrorPauseTooLarge
+	textWorkspaceMirrorPauseFailed
+	textWorkspaceMirrorPause
+	textWorkspaceMirrorResume
+	textWorkspaceMirrorStop
 	textAgentMoveProposalDismiss
 	textAgentPRChecksFailed
 	textAgentPRConflict
@@ -765,6 +787,7 @@ const (
 	textNavWorkflows
 	textNavUsage
 	textSettingsProfiles
+	textSettingsPrompts
 	textSettingsTunnelsHub
 	textSettingsUpdatesTitle
 	textSettingsCheckUpdates
@@ -1208,6 +1231,25 @@ const (
 	textInboxSnoozeCustomTitle
 	textInboxSnoozeTime
 	textInboxSnoozeInvalid
+	textWorkspaceMute
+	textWorkspaceUnmute
+	textMuteHint
+	textMuteOneHour
+	textMuteTomorrow
+	textMuteAlways
+	textMutedLabel
+	textWorkspaceColor
+	textWorkspaceColorNone
+	textColorViolet
+	textColorSky
+	textColorEmerald
+	textColorOrange
+	textColorPink
+	textColorIndigo
+	textColorTeal
+	textColorRed
+	textColorAmber
+	textColorBlue
 	textSettingsNotifications
 	textNotifyEnabled
 	textNotifyEnabledDetail
@@ -1241,6 +1283,8 @@ const (
 	textNotifyTerminalNeedsInputDetail
 	textNotifyTitleTerminalFinished
 	textNotifyTerminalFinishedDetail
+	textNotifyMutedUrgent
+	textNotifyMutedUrgentDetail
 	textNotifyPermission
 	textNotifyPermissionGranted
 	textNotifyPermissionDenied
@@ -1626,6 +1670,21 @@ const (
 	textDaemonKeepAwakeOn
 	textDaemonKeepAwakeAgent
 	textDaemonKeepAwakeActive
+	textDaemonRunningWork
+	textDaemonRunningWorkDetail
+	textDaemonBusyIdle
+	textDaemonBusySeparator
+	textDaemonUpdateRestartsPerDay
+	textDaemonUpdateRestartsPerDayDetail
+	textDaemonUpdateIdle
+	textDaemonUpdateIncompatible
+	textDaemonUpdatePreparing
+	textDaemonUpdateReplacing
+	textDaemonUpdateFailedEarlier
+	textDaemonUpdateRestartNow
+	textDaemonUpdateDismiss
+	textDaemonUpdateConfirmTitle
+	textDaemonUpdateConfirmStops
 	textQuitGuardKeepDaemon
 	textDaemonRunAsService
 	textDaemonRunAsServiceDetail
@@ -1778,6 +1837,42 @@ const (
 	textComposerReferenceAgent
 	textComposerCopyPromptLink
 	textComposerPromptLinkCopied
+	textSavedPromptsSection
+	textSavedPromptNew
+	textSavedPromptEdit
+	textSavedPromptReset
+	textSavedPromptScopeBuiltin
+	textSavedPromptScopeDaemon
+	textSavedPromptScopeRepo
+	textSavedPromptEdited
+	textSavedPromptName
+	textSavedPromptNameHint
+	textSavedPromptTitle
+	textSavedPromptDescription
+	textSavedPromptBody
+	textSavedPromptVariables
+	textSavedPromptFields
+	textSavedPromptAddField
+	textSavedPromptRemoveField
+	textSavedPromptFieldLabel
+	textSavedPromptFieldType
+	textSavedPromptFieldOptions
+	textSavedPromptFieldDefault
+	textSavedPromptFieldRequired
+	textSavedPromptTypeText
+	textSavedPromptTypeMultiline
+	textSavedPromptTypeSelect
+	textSavedPromptTypeBool
+	textSavedPromptTypeNumber
+	textSavedPromptRunSettings
+	textSavedPromptRunSettingsDetail
+	textSavedPromptProviderAny
+	textSavedPromptInsert
+	textSavedPromptRun
+	textSavedPromptNeedsWorkspace
+	textSavedPromptSaveAs
+	textSavedPromptDeleteDescription
+	textSavedPromptResetDescription
 	textPromptLinkOnlyHidden
 	textPromptLinkBadRepo
 	textPromptLinkNoWorkspace
@@ -1951,6 +2046,7 @@ var keyOfText = [numTexts]string{
 	"sidebarNoWorkspaces",
 	"sidebarNoWorkspacesDesc",
 	"sidebarAllLabels",
+	"sidebarClearLabelFilter",
 	"sidebarPinned",
 	"sidebarActive",
 	"sidebarArchived",
@@ -2019,6 +2115,27 @@ var keyOfText = [numTexts]string{
 	"agentMoveBlockSubmodules",
 	"agentMoveBlockConflicts",
 	"agentMoveProposalReview",
+	"workspaceMirrorAction",
+	"workspaceMirrorTitle",
+	"workspaceMirrorCheckout",
+	"workspaceMirrorCheckoutPlaceholder",
+	"workspaceMirrorBrowse",
+	"workspaceMirrorChecking",
+	"workspaceMirrorModeLive",
+	"workspaceMirrorModeOnce",
+	"workspaceMirrorModeLiveHint",
+	"workspaceMirrorModeOnceHint",
+	"workspaceMirrorStart",
+	"workspaceMirrorStateLive",
+	"workspaceMirrorStateSyncing",
+	"workspaceMirrorStateApplied",
+	"workspaceMirrorPaused",
+	"workspaceMirrorPauseLocalChanges",
+	"workspaceMirrorPauseTooLarge",
+	"workspaceMirrorPauseFailed",
+	"workspaceMirrorPause",
+	"workspaceMirrorResume",
+	"workspaceMirrorStop",
 	"agentMoveProposalDismiss",
 	"agentPRChecksFailed",
 	"agentPRConflict",
@@ -2199,6 +2316,7 @@ var keyOfText = [numTexts]string{
 	"navWorkflows",
 	"navUsage",
 	"settingsProfiles",
+	"settingsPrompts",
 	"settingsTunnelsHub",
 	"settingsUpdatesTitle",
 	"settingsCheckUpdates",
@@ -2642,6 +2760,25 @@ var keyOfText = [numTexts]string{
 	"inboxSnoozeCustomTitle",
 	"inboxSnoozeTime",
 	"inboxSnoozeInvalid",
+	"workspaceMute",
+	"workspaceUnmute",
+	"muteHint",
+	"muteOneHour",
+	"muteTomorrow",
+	"muteAlways",
+	"mutedLabel",
+	"workspaceColor",
+	"workspaceColorNone",
+	"colorViolet",
+	"colorSky",
+	"colorEmerald",
+	"colorOrange",
+	"colorPink",
+	"colorIndigo",
+	"colorTeal",
+	"colorRed",
+	"colorAmber",
+	"colorBlue",
 	"settingsNotifications",
 	"notifyEnabled",
 	"notifyEnabledDetail",
@@ -2675,6 +2812,8 @@ var keyOfText = [numTexts]string{
 	"notifyTerminalNeedsInputDetail",
 	"notifyTitleTerminalFinished",
 	"notifyTerminalFinishedDetail",
+	"notifyMutedUrgent",
+	"notifyMutedUrgentDetail",
 	"notifyPermission",
 	"notifyPermissionGranted",
 	"notifyPermissionDenied",
@@ -3060,6 +3199,21 @@ var keyOfText = [numTexts]string{
 	"daemonKeepAwakeOn",
 	"daemonKeepAwakeAgent",
 	"daemonKeepAwakeActive",
+	"daemonRunningWork",
+	"daemonRunningWorkDetail",
+	"daemonBusyIdle",
+	"daemonBusySeparator",
+	"daemonUpdateRestartsPerDay",
+	"daemonUpdateRestartsPerDayDetail",
+	"daemonUpdateIdle",
+	"daemonUpdateIncompatible",
+	"daemonUpdatePreparing",
+	"daemonUpdateReplacing",
+	"daemonUpdateFailedEarlier",
+	"daemonUpdateRestartNow",
+	"daemonUpdateDismiss",
+	"daemonUpdateConfirmTitle",
+	"daemonUpdateConfirmStops",
 	"quitGuardKeepDaemon",
 	"daemonRunAsService",
 	"daemonRunAsServiceDetail",
@@ -3212,6 +3366,42 @@ var keyOfText = [numTexts]string{
 	"composerReferenceAgent",
 	"composerCopyPromptLink",
 	"composerPromptLinkCopied",
+	"savedPromptsSection",
+	"savedPromptNew",
+	"savedPromptEdit",
+	"savedPromptReset",
+	"savedPromptScopeBuiltin",
+	"savedPromptScopeDaemon",
+	"savedPromptScopeRepo",
+	"savedPromptEdited",
+	"savedPromptName",
+	"savedPromptNameHint",
+	"savedPromptTitle",
+	"savedPromptDescription",
+	"savedPromptBody",
+	"savedPromptVariables",
+	"savedPromptFields",
+	"savedPromptAddField",
+	"savedPromptRemoveField",
+	"savedPromptFieldLabel",
+	"savedPromptFieldType",
+	"savedPromptFieldOptions",
+	"savedPromptFieldDefault",
+	"savedPromptFieldRequired",
+	"savedPromptTypeText",
+	"savedPromptTypeMultiline",
+	"savedPromptTypeSelect",
+	"savedPromptTypeBool",
+	"savedPromptTypeNumber",
+	"savedPromptRunSettings",
+	"savedPromptRunSettingsDetail",
+	"savedPromptProviderAny",
+	"savedPromptInsert",
+	"savedPromptRun",
+	"savedPromptNeedsWorkspace",
+	"savedPromptSaveAs",
+	"savedPromptDeleteDescription",
+	"savedPromptResetDescription",
 	"promptLinkOnlyHidden",
 	"promptLinkBadRepo",
 	"promptLinkNoWorkspace",
@@ -3383,6 +3573,7 @@ var textsEn = i18n.NewTexts(""+
 	"No workspaces yet"+
 	"Open a project or create a worktree to start working with coding agents."+
 	"All labels"+
+	"Clear label filter"+
 	"Pinned"+
 	"Active"+
 	"Archived"+
@@ -3451,6 +3642,27 @@ var textsEn = i18n.NewTexts(""+
 	"Repositories with git submodules cannot move."+
 	"Resolve the merge conflicts first."+
 	"Review"+
+	"Mirror to local checkout…"+
+	"Mirror to local checkout"+
+	"Local checkout"+
+	"Folder of a clean checkout of this repository"+
+	"Choose…"+
+	"Checking the checkout…"+
+	"Live"+
+	"Once"+
+	"Follows the agent's commits and edits until you stop it. Editing the checkout pauses it."+
+	"Copies the workspace as it is now."+
+	"Start mirror"+
+	"live"+
+	"syncing"+
+	"applied once"+
+	"Mirror paused"+
+	"Local changes detected"+
+	"Too large to mirror; push the branch"+
+	"Sync failed"+
+	"Pause"+
+	"Resume"+
+	"Stop mirror"+
 	"Decline"+
 	"Checks failed"+
 	"Merge conflict"+
@@ -3631,6 +3843,7 @@ var textsEn = i18n.NewTexts(""+
 	"Workflows"+
 	"Usage"+
 	"Profiles & Skills"+
+	"Prompts"+
 	"Tunnels & Hub"+
 	"Software Updates"+
 	"Check for updates"+
@@ -4074,6 +4287,25 @@ var textsEn = i18n.NewTexts(""+
 	"Snooze until"+
 	"Time"+
 	"Pick a time within the next year."+
+	"Mute notifications"+
+	"Unmute notifications"+
+	"Stays in the list, without notifications"+
+	"For 1 hour"+
+	"Until tomorrow"+
+	"Always"+
+	"Notifications muted"+
+	"Color"+
+	"None"+
+	"Violet"+
+	"Sky"+
+	"Emerald"+
+	"Orange"+
+	"Pink"+
+	"Indigo"+
+	"Teal"+
+	"Red"+
+	"Amber"+
+	"Blue"+
 	"Notifications"+
 	"Enable notifications"+
 	"Receive notifications from agents and terminals on this device"+
@@ -4107,6 +4339,8 @@ var textsEn = i18n.NewTexts(""+
 	"When an agent in a terminal is waiting for input"+
 	"Terminal finished"+
 	"When an agent in a terminal finishes"+
+	"Prompts from muted workspaces"+
+	"Permission requests and questions still notify when a workspace or agent is muted"+
 	"System permission"+
 	"Allowed"+
 	"Denied in system settings"+
@@ -4492,6 +4726,21 @@ var textsEn = i18n.NewTexts(""+
 	"On"+
 	"While agents run"+
 	"Keeping the computer awake"+
+	"Running work"+
+	"An update restarts the daemon only after this work ends. Terminals stay open across the restart."+
+	"Idle"+
+	", "+
+	"Update restarts per day"+
+	"Updates past this many daemon restarts in a day wait until the next day."+
+	"Restarts as soon as the daemon is idle"+
+	"This app needs the daemon restart to work fully"+
+	"Letting running work finish…"+
+	"Restarting the daemon…"+
+	"It did not start last time; Restart now tries again"+
+	"Restart now"+
+	"Dismiss"+
+	"Restart the daemon now?"+
+	"Restarting now stops this work:"+
 	"Keep daemon & quit"+
 	"Run as a login service"+
 	"Starts the daemon at login with launchd or systemd and restarts it after a crash, without the app"+
@@ -4644,6 +4893,42 @@ var textsEn = i18n.NewTexts(""+
 	"Reference in prompt"+
 	"Copy prompt link"+
 	"Prompt link copied"+
+	"Saved prompts"+
+	"New prompt"+
+	"Edit"+
+	"Reset to default"+
+	"Built-in"+
+	"This host"+
+	"Repository"+
+	"Edited"+
+	"Name"+
+	"Lowercase letters, digits and dashes"+
+	"Title"+
+	"Description"+
+	"Template"+
+	"Variables"+
+	"Fields"+
+	"Add field"+
+	"Remove field"+
+	"Label"+
+	"Type"+
+	"Choices, comma-separated"+
+	"Default"+
+	"Required"+
+	"Text"+
+	"Long text"+
+	"Choice"+
+	"Yes or no"+
+	"Number"+
+	"New agent settings"+
+	"Used when the prompt starts an agent; empty ones keep the composer's choice"+
+	"Composer's choice"+
+	"Insert"+
+	"Run"+
+	"Open a workspace to run a prompt"+
+	"Save as prompt…"+
+	"The prompt is removed from this host for every client."+
+	"Your edits to this built-in prompt are discarded."+
 	"This link's prompt holds only hidden characters"+
 	"This link names a repository Kaji cannot read"+
 	"Open a project to use this prompt link"+
@@ -4812,6 +5097,7 @@ var textsEn = i18n.NewTexts(""+
 		17,
 		72,
 		10,
+		18,
 		6,
 		6,
 		8,
@@ -4880,6 +5166,27 @@ var textsEn = i18n.NewTexts(""+
 		45,
 		34,
 		6,
+		27,
+		24,
+		14,
+		45,
+		9,
+		24,
+		4,
+		4,
+		88,
+		34,
+		12,
+		4,
+		7,
+		12,
+		13,
+		22,
+		36,
+		11,
+		5,
+		6,
+		11,
 		7,
 		13,
 		14,
@@ -5060,6 +5367,7 @@ var textsEn = i18n.NewTexts(""+
 		9,
 		5,
 		17,
+		7,
 		13,
 		16,
 		17,
@@ -5503,6 +5811,25 @@ var textsEn = i18n.NewTexts(""+
 		12,
 		4,
 		33,
+		18,
+		20,
+		40,
+		10,
+		14,
+		6,
+		19,
+		5,
+		4,
+		6,
+		3,
+		7,
+		6,
+		4,
+		6,
+		4,
+		3,
+		5,
+		4,
 		13,
 		20,
 		62,
@@ -5536,6 +5863,8 @@ var textsEn = i18n.NewTexts(""+
 		48,
 		17,
 		36,
+		29,
+		81,
 		17,
 		7,
 		25,
@@ -5921,6 +6250,21 @@ var textsEn = i18n.NewTexts(""+
 		2,
 		16,
 		26,
+		12,
+		96,
+		4,
+		2,
+		23,
+		72,
+		38,
+		47,
+		30,
+		24,
+		51,
+		11,
+		7,
+		23,
+		31,
 		18,
 		22,
 		97,
@@ -6073,6 +6417,42 @@ var textsEn = i18n.NewTexts(""+
 		19,
 		16,
 		18,
+		13,
+		10,
+		4,
+		16,
+		8,
+		9,
+		10,
+		6,
+		4,
+		36,
+		5,
+		11,
+		8,
+		9,
+		6,
+		9,
+		12,
+		5,
+		4,
+		24,
+		7,
+		8,
+		4,
+		9,
+		6,
+		9,
+		6,
+		18,
+		75,
+		17,
+		6,
+		3,
+		32,
+		17,
+		54,
+		49,
 		47,
 		45,
 		38,
@@ -6244,6 +6624,7 @@ var textsJa = i18n.NewTexts(""+
 	"ワークスペースがありません"+
 	"プロジェクトを開くか worktree を作成してエージェントと作業を始めましょう。"+
 	"すべてのラベル"+
+	"ラベルの絞り込みを解除"+
 	"ピン留め"+
 	"アクティブ"+
 	"アーカイブ済み"+
@@ -6312,6 +6693,27 @@ var textsJa = i18n.NewTexts(""+
 	"git サブモジュールを含むリポジトリは移動できません。"+
 	"先にマージの競合を解消してください。"+
 	"確認"+
+	"ローカルのチェックアウトにミラー…"+
+	"ローカルのチェックアウトにミラー"+
+	"ローカルのチェックアウト"+
+	"このリポジトリのクリーンなチェックアウトのフォルダ"+
+	"選択…"+
+	"チェックアウトを確認しています…"+
+	"ライブ"+
+	"1 回"+
+	"停止するまでエージェントのコミットと編集に追従します。チェックアウトを編集すると一時停止します。"+
+	"現在のワークスペースをコピーします。"+
+	"ミラーを開始"+
+	"ライブ"+
+	"同期中"+
+	"1 回適用済み"+
+	"ミラー一時停止中"+
+	"ローカルの変更を検出"+
+	"大きすぎるためミラーできません。ブランチをプッシュしてください"+
+	"同期に失敗しました"+
+	"一時停止"+
+	"再開"+
+	"ミラーを停止"+
 	"断る"+
 	"チェック失敗"+
 	"マージコンフリクトあり"+
@@ -6492,6 +6894,7 @@ var textsJa = i18n.NewTexts(""+
 	"ワークフロー"+
 	"使用量"+
 	"プロファイルとスキル"+
+	"プロンプト"+
 	"トンネルとハブ"+
 	"ソフトウェアアップデート"+
 	"アップデートを確認"+
@@ -6935,6 +7338,25 @@ var textsJa = i18n.NewTexts(""+
 	"スヌーズの終了時刻"+
 	"時刻"+
 	"1 年以内の未来の時刻を選んでください。"+
+	"通知をミュート"+
+	"ミュートを解除"+
+	"一覧には残し、通知だけを止めます"+
+	"1 時間"+
+	"明日まで"+
+	"常に"+
+	"通知はミュート中"+
+	"カラー"+
+	"なし"+
+	"バイオレット"+
+	"スカイ"+
+	"エメラルド"+
+	"オレンジ"+
+	"ピンク"+
+	"インディゴ"+
+	"ティール"+
+	"レッド"+
+	"アンバー"+
+	"ブルー"+
 	"通知"+
 	"通知を有効にする"+
 	"このデバイスでエージェントとターミナルからの通知を受け取ります"+
@@ -6968,6 +7390,8 @@ var textsJa = i18n.NewTexts(""+
 	"ターミナル内のエージェントが入力を待っているとき"+
 	"ターミナルが完了"+
 	"ターミナル内のエージェントが完了したとき"+
+	"ミュート中のワークスペースからの確認"+
+	"ワークスペースやエージェントをミュートしても、権限の確認と質問は通知します"+
 	"システムの許可"+
 	"許可済み"+
 	"システム設定で拒否されています"+
@@ -7353,6 +7777,21 @@ var textsJa = i18n.NewTexts(""+
 	"オン"+
 	"エージェント実行中のみ"+
 	"スリープを防止しています"+
+	"実行中の作業"+
+	"更新によるデーモンの再起動は、この作業が終わるまで待ちます。ターミナルは再起動後も開いたままです。"+
+	"アイドル"+
+	"、"+
+	"1 日の更新再起動回数"+
+	"1 日にこの回数を超えるデーモンの再起動は翌日まで待ちます。"+
+	"デーモンがアイドルになり次第再起動します"+
+	"このアプリを完全に使うにはデーモンの再起動が必要です"+
+	"実行中の作業の完了を待っています…"+
+	"デーモンを再起動しています…"+
+	"前回は起動しませんでした。「今すぐ再起動」で再試行します"+
+	"今すぐ再起動"+
+	"閉じる"+
+	"今すぐデーモンを再起動しますか？"+
+	"今すぐ再起動すると次の作業が止まります:"+
 	"デーモンを残して終了"+
 	"ログインサービスとして実行"+
 	"launchd または systemd がログイン時にデーモンを起動し、クラッシュ後に再起動します。アプリは不要です"+
@@ -7505,6 +7944,42 @@ var textsJa = i18n.NewTexts(""+
 	"プロンプトで参照"+
 	"プロンプトリンクをコピー"+
 	"プロンプトリンクをコピーしました"+
+	"保存済みプロンプト"+
+	"新しいプロンプト"+
+	"編集"+
+	"既定に戻す"+
+	"組み込み"+
+	"このホスト"+
+	"リポジトリ"+
+	"編集済み"+
+	"名前"+
+	"小文字・数字・ハイフン"+
+	"タイトル"+
+	"説明"+
+	"テンプレート"+
+	"変数"+
+	"フィールド"+
+	"フィールドを追加"+
+	"フィールドを削除"+
+	"ラベル"+
+	"種類"+
+	"選択肢（カンマ区切り）"+
+	"既定値"+
+	"必須"+
+	"テキスト"+
+	"複数行テキスト"+
+	"選択"+
+	"はい/いいえ"+
+	"数値"+
+	"新しいエージェントの設定"+
+	"プロンプトがエージェントを開始するときに使います。空欄はコンポーザーの選択に従います"+
+	"コンポーザーの選択"+
+	"挿入"+
+	"実行"+
+	"プロンプトを実行するにはワークスペースを開いてください"+
+	"プロンプトとして保存…"+
+	"このプロンプトはこのホストから削除され、すべてのクライアントで使えなくなります。"+
+	"この組み込みプロンプトへの編集は破棄されます。"+
 	"このリンクのプロンプトには不可視文字しか含まれていません"+
 	"このリンクのリポジトリを読み取れません"+
 	"このプロンプトリンクを使うにはプロジェクトを開いてください"+
@@ -7673,6 +8148,7 @@ var textsJa = i18n.NewTexts(""+
 		39,
 		106,
 		21,
+		33,
 		12,
 		15,
 		21,
@@ -7741,6 +8217,27 @@ var textsJa = i18n.NewTexts(""+
 		76,
 		54,
 		6,
+		51,
+		48,
+		36,
+		75,
+		9,
+		48,
+		9,
+		5,
+		144,
+		54,
+		18,
+		9,
+		9,
+		17,
+		24,
+		30,
+		93,
+		27,
+		12,
+		6,
+		18,
 		6,
 		18,
 		33,
@@ -7921,6 +8418,7 @@ var textsJa = i18n.NewTexts(""+
 		18,
 		9,
 		30,
+		15,
 		21,
 		36,
 		27,
@@ -8364,6 +8862,25 @@ var textsJa = i18n.NewTexts(""+
 		27,
 		6,
 		56,
+		21,
+		21,
+		48,
+		8,
+		12,
+		6,
+		24,
+		9,
+		6,
+		18,
+		9,
+		15,
+		12,
+		9,
+		15,
+		12,
+		9,
+		12,
+		9,
 		6,
 		24,
 		93,
@@ -8397,6 +8914,8 @@ var textsJa = i18n.NewTexts(""+
 		72,
 		24,
 		60,
+		54,
+		111,
 		21,
 		12,
 		45,
@@ -8782,6 +9301,21 @@ var textsJa = i18n.NewTexts(""+
 		6,
 		33,
 		36,
+		18,
+		147,
+		12,
+		3,
+		29,
+		86,
+		60,
+		78,
+		51,
+		42,
+		84,
+		18,
+		9,
+		48,
+		58,
 		30,
 		39,
 		140,
@@ -8934,6 +9468,42 @@ var textsJa = i18n.NewTexts(""+
 		24,
 		36,
 		48,
+		27,
+		24,
+		6,
+		15,
+		12,
+		15,
+		15,
+		12,
+		6,
+		33,
+		12,
+		6,
+		18,
+		6,
+		15,
+		24,
+		24,
+		9,
+		6,
+		33,
+		9,
+		6,
+		12,
+		21,
+		6,
+		16,
+		6,
+		36,
+		126,
+		27,
+		6,
+		6,
+		81,
+		33,
+		120,
+		69,
 		84,
 		57,
 		87,
@@ -9105,6 +9675,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"暂无工作区"+
 	"打开项目或创建 worktree 以开始使用编程智能体。"+
 	"全部标签"+
+	"清除标签筛选"+
 	"已固定"+
 	"进行中"+
 	"已归档"+
@@ -9173,6 +9744,27 @@ var textsZhHans = i18n.NewTexts(""+
 	"包含 git 子模块的仓库无法移动。"+
 	"请先解决合并冲突。"+
 	"查看"+
+	"镜像到本地检出…"+
+	"镜像到本地检出"+
+	"本地检出"+
+	"此仓库的一个干净检出所在的文件夹"+
+	"选择…"+
+	"正在检查本地检出…"+
+	"实时"+
+	"一次"+
+	"持续跟随智能体的提交和改动，直到你停止。修改本地检出会暂停镜像。"+
+	"复制工作区当前的状态。"+
+	"开始镜像"+
+	"实时"+
+	"同步中"+
+	"已应用一次"+
+	"镜像已暂停"+
+	"检测到本地修改"+
+	"改动过大，请先推送分支"+
+	"同步失败"+
+	"暂停"+
+	"继续"+
+	"停止镜像"+
 	"拒绝"+
 	"检查未通过"+
 	"存在合并冲突"+
@@ -9353,6 +9945,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"工作流"+
 	"用量"+
 	"配置与技能"+
+	"提示词"+
 	"隧道与多机互联"+
 	"软件更新"+
 	"检查更新"+
@@ -9796,6 +10389,25 @@ var textsZhHans = i18n.NewTexts(""+
 	"稍后处理至"+
 	"时间"+
 	"请选择一年内的未来时间。"+
+	"静音通知"+
+	"取消静音"+
+	"保留在列表中，但不发通知"+
+	"1 小时"+
+	"直到明天"+
+	"始终"+
+	"通知已静音"+
+	"颜色"+
+	"无"+
+	"紫罗兰"+
+	"天蓝"+
+	"翠绿"+
+	"橙色"+
+	"粉色"+
+	"靛蓝"+
+	"青色"+
+	"红色"+
+	"琥珀"+
+	"蓝色"+
 	"通知"+
 	"启用通知"+
 	"在此设备上接收来自智能体和终端的通知"+
@@ -9829,6 +10441,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"当终端中的智能体等待输入时"+
 	"终端命令完成"+
 	"当终端中的智能体完成时"+
+	"静音工作区的请求"+
+	"工作区或智能体静音时，权限请求和提问仍会通知"+
 	"系统权限"+
 	"已允许"+
 	"已在系统设置中拒绝"+
@@ -10214,6 +10828,21 @@ var textsZhHans = i18n.NewTexts(""+
 	"开启"+
 	"智能体运行时"+
 	"正在保持电脑唤醒"+
+	"运行中的工作"+
+	"更新只会在这些工作结束后重启守护进程。终端在重启后保持打开。"+
+	"空闲"+
+	"、"+
+	"每日更新重启次数"+
+	"当天超过此次数的守护进程重启会推迟到第二天。"+
+	"守护进程空闲后立即重启"+
+	"此应用需要重启守护进程才能完整工作"+
+	"正在等待运行中的工作结束…"+
+	"正在重启守护进程…"+
+	"上次未能启动；点击“立即重启”再试一次"+
+	"立即重启"+
+	"关闭"+
+	"立即重启守护进程？"+
+	"立即重启会停止以下工作："+
 	"保留守护进程并退出"+
 	"作为登录服务运行"+
 	"由 launchd 或 systemd 在登录时启动守护进程，崩溃后自动重启，无需打开应用"+
@@ -10366,6 +10995,42 @@ var textsZhHans = i18n.NewTexts(""+
 	"在提示词中引用"+
 	"复制提示词链接"+
 	"已复制提示词链接"+
+	"已保存的提示词"+
+	"新建提示词"+
+	"编辑"+
+	"恢复默认"+
+	"内置"+
+	"本主机"+
+	"仓库"+
+	"已修改"+
+	"名称"+
+	"小写字母、数字和连字符"+
+	"标题"+
+	"描述"+
+	"模板"+
+	"变量"+
+	"字段"+
+	"添加字段"+
+	"移除字段"+
+	"标签"+
+	"类型"+
+	"选项，用逗号分隔"+
+	"默认值"+
+	"必填"+
+	"文本"+
+	"多行文本"+
+	"选项"+
+	"是或否"+
+	"数字"+
+	"新智能体设置"+
+	"提示词启动智能体时使用；留空则沿用输入框的选择"+
+	"沿用输入框的选择"+
+	"插入"+
+	"运行"+
+	"请先打开一个工作区再运行提示词"+
+	"另存为提示词…"+
+	"该提示词将从本主机删除，所有客户端都会失去它。"+
+	"你对这个内置提示词的修改将被丢弃。"+
 	"该链接的提示词只包含隐藏字符"+
 	"该链接指向的仓库无法识别"+
 	"请先打开一个项目再使用该提示词链接"+
@@ -10534,6 +11199,7 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		64,
 		12,
+		18,
 		9,
 		9,
 		9,
@@ -10602,6 +11268,27 @@ var textsZhHans = i18n.NewTexts(""+
 		44,
 		27,
 		6,
+		24,
+		21,
+		12,
+		48,
+		9,
+		27,
+		6,
+		6,
+		96,
+		33,
+		12,
+		6,
+		9,
+		15,
+		15,
+		21,
+		33,
+		12,
+		6,
+		6,
+		12,
 		6,
 		15,
 		18,
@@ -10782,6 +11469,7 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		6,
 		15,
+		9,
 		21,
 		12,
 		12,
@@ -11225,6 +11913,25 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		6,
 		36,
+		12,
+		12,
+		36,
+		8,
+		12,
+		6,
+		15,
+		6,
+		3,
+		9,
+		6,
+		6,
+		6,
+		6,
+		6,
+		6,
+		6,
+		6,
+		6,
 		6,
 		12,
 		54,
@@ -11258,6 +11965,8 @@ var textsZhHans = i18n.NewTexts(""+
 		39,
 		18,
 		33,
+		24,
+		66,
 		12,
 		9,
 		27,
@@ -11643,6 +12352,21 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		18,
 		24,
+		18,
+		90,
+		6,
+		3,
+		24,
+		66,
+		33,
+		51,
+		39,
+		27,
+		57,
+		12,
+		6,
+		27,
+		36,
 		27,
 		24,
 		99,
@@ -11795,6 +12519,42 @@ var textsZhHans = i18n.NewTexts(""+
 		21,
 		21,
 		24,
+		21,
+		15,
+		6,
+		12,
+		6,
+		9,
+		6,
+		9,
+		6,
+		33,
+		6,
+		6,
+		6,
+		6,
+		6,
+		12,
+		12,
+		6,
+		6,
+		24,
+		9,
+		6,
+		6,
+		12,
+		6,
+		9,
+		6,
+		18,
+		69,
+		24,
+		6,
+		6,
+		45,
+		21,
+		69,
+		51,
 		42,
 		36,
 		51,
@@ -12094,6 +12854,24 @@ func Supply(lang string, t Translation) {
 	if t.AgentMoveProposalCopy != nil {
 		s.AgentMoveProposalCopy = t.AgentMoveProposalCopy
 	}
+	if t.WorkspaceMirrorSource != nil {
+		s.WorkspaceMirrorSource = t.WorkspaceMirrorSource
+	}
+	if t.WorkspaceMirrorBranch != nil {
+		s.WorkspaceMirrorBranch = t.WorkspaceMirrorBranch
+	}
+	if t.WorkspaceMirrorTo != nil {
+		s.WorkspaceMirrorTo = t.WorkspaceMirrorTo
+	}
+	if t.WorkspaceMirrorFrom != nil {
+		s.WorkspaceMirrorFrom = t.WorkspaceMirrorFrom
+	}
+	if t.WorkspaceMirrorPauseSourceOffline != nil {
+		s.WorkspaceMirrorPauseSourceOffline = t.WorkspaceMirrorPauseSourceOffline
+	}
+	if t.WorkspaceMirrorStopRestore != nil {
+		s.WorkspaceMirrorStopRestore = t.WorkspaceMirrorStopRestore
+	}
 	if t.AgentPRUnresolvedThreads != nil {
 		s.AgentPRUnresolvedThreads = t.AgentPRUnresolvedThreads
 	}
@@ -12283,6 +13061,9 @@ func Supply(lang string, t Translation) {
 	if t.InboxWakeDate != nil {
 		s.InboxWakeDate = t.InboxWakeDate
 	}
+	if t.MutedUntil != nil {
+		s.MutedUntil = t.MutedUntil
+	}
 	if t.ProviderUpdateAvailable != nil {
 		s.ProviderUpdateAvailable = t.ProviderUpdateAvailable
 	}
@@ -12421,6 +13202,9 @@ func Supply(lang string, t Translation) {
 	if t.SchedulesDeferredUsageLimit != nil {
 		s.SchedulesDeferredUsageLimit = t.SchedulesDeferredUsageLimit
 	}
+	if t.SchedulesDeferredDaemonRestart != nil {
+		s.SchedulesDeferredDaemonRestart = t.SchedulesDeferredDaemonRestart
+	}
 	if t.SchedulesEveryInterval != nil {
 		s.SchedulesEveryInterval = t.SchedulesEveryInterval
 	}
@@ -12429,6 +13213,45 @@ func Supply(lang string, t Translation) {
 	}
 	if t.DaemonKeepAwakeFailed != nil {
 		s.DaemonKeepAwakeFailed = t.DaemonKeepAwakeFailed
+	}
+	if t.DaemonBusyTurns != nil {
+		s.DaemonBusyTurns = t.DaemonBusyTurns
+	}
+	if t.DaemonBusySchedules != nil {
+		s.DaemonBusySchedules = t.DaemonBusySchedules
+	}
+	if t.DaemonBusyWorkflows != nil {
+		s.DaemonBusyWorkflows = t.DaemonBusyWorkflows
+	}
+	if t.DaemonBusyMoves != nil {
+		s.DaemonBusyMoves = t.DaemonBusyMoves
+	}
+	if t.DaemonBusyScheduleItem != nil {
+		s.DaemonBusyScheduleItem = t.DaemonBusyScheduleItem
+	}
+	if t.DaemonBusyWorkflowItem != nil {
+		s.DaemonBusyWorkflowItem = t.DaemonBusyWorkflowItem
+	}
+	if t.DaemonBusyMoveItem != nil {
+		s.DaemonBusyMoveItem = t.DaemonBusyMoveItem
+	}
+	if t.DaemonUpdateReady != nil {
+		s.DaemonUpdateReady = t.DaemonUpdateReady
+	}
+	if t.DaemonUpdateWaiting != nil {
+		s.DaemonUpdateWaiting = t.DaemonUpdateWaiting
+	}
+	if t.DaemonUpdateCapped != nil {
+		s.DaemonUpdateCapped = t.DaemonUpdateCapped
+	}
+	if t.DaemonUpdateFailed != nil {
+		s.DaemonUpdateFailed = t.DaemonUpdateFailed
+	}
+	if t.DaemonUpdateRolledBack != nil {
+		s.DaemonUpdateRolledBack = t.DaemonUpdateRolledBack
+	}
+	if t.DaemonUpdateLog != nil {
+		s.DaemonUpdateLog = t.DaemonUpdateLog
 	}
 	if t.QuitGuardAgentsRunning != nil {
 		s.QuitGuardAgentsRunning = t.QuitGuardAgentsRunning
@@ -12501,6 +13324,27 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ComposerQuoteClipped != nil {
 		s.ComposerQuoteClipped = t.ComposerQuoteClipped
+	}
+	if t.SavedPromptRepoSource != nil {
+		s.SavedPromptRepoSource = t.SavedPromptRepoSource
+	}
+	if t.SavedPromptRepoError != nil {
+		s.SavedPromptRepoError = t.SavedPromptRepoError
+	}
+	if t.SavedPromptEditorEdit != nil {
+		s.SavedPromptEditorEdit = t.SavedPromptEditorEdit
+	}
+	if t.SavedPromptSaved != nil {
+		s.SavedPromptSaved = t.SavedPromptSaved
+	}
+	if t.SavedPromptMissing != nil {
+		s.SavedPromptMissing = t.SavedPromptMissing
+	}
+	if t.SavedPromptDeleteTitle != nil {
+		s.SavedPromptDeleteTitle = t.SavedPromptDeleteTitle
+	}
+	if t.SavedPromptResetTitle != nil {
+		s.SavedPromptResetTitle = t.SavedPromptResetTitle
 	}
 	if t.PromptLinkHiddenStripped != nil {
 		s.PromptLinkHiddenStripped = t.PromptLinkHiddenStripped
@@ -12814,6 +13658,13 @@ func SidebarAllLabels(cx *core.Scope) string { return For(cx).SidebarAllLabels()
 
 // SidebarAllLabels is the package's SidebarAllLabels in the language of msgs.
 func (msgs Messages) SidebarAllLabels() string { return msgs.text(textSidebarAllLabels) }
+
+// SidebarClearLabelFilter says "Clear label filter"
+// in the language the app shows under cx.
+func SidebarClearLabelFilter(cx *core.Scope) string { return For(cx).SidebarClearLabelFilter() }
+
+// SidebarClearLabelFilter is the package's SidebarClearLabelFilter in the language of msgs.
+func (msgs Messages) SidebarClearLabelFilter() string { return msgs.text(textSidebarClearLabelFilter) }
 
 // SidebarPinned says "Pinned"
 // in the language the app shows under cx.
@@ -14146,6 +14997,331 @@ func AgentMoveProposalReview(cx *core.Scope) string { return For(cx).AgentMovePr
 
 // AgentMoveProposalReview is the package's AgentMoveProposalReview in the language of msgs.
 func (msgs Messages) AgentMoveProposalReview() string { return msgs.text(textAgentMoveProposalReview) }
+
+// WorkspaceMirrorAction says "Mirror to local checkout…"
+// in the language the app shows under cx.
+func WorkspaceMirrorAction(cx *core.Scope) string { return For(cx).WorkspaceMirrorAction() }
+
+// WorkspaceMirrorAction is the package's WorkspaceMirrorAction in the language of msgs.
+func (msgs Messages) WorkspaceMirrorAction() string { return msgs.text(textWorkspaceMirrorAction) }
+
+// WorkspaceMirrorTitle says "Mirror to local checkout"
+// in the language the app shows under cx.
+func WorkspaceMirrorTitle(cx *core.Scope) string { return For(cx).WorkspaceMirrorTitle() }
+
+// WorkspaceMirrorTitle is the package's WorkspaceMirrorTitle in the language of msgs.
+func (msgs Messages) WorkspaceMirrorTitle() string { return msgs.text(textWorkspaceMirrorTitle) }
+
+// WorkspaceMirrorSource says "{workspace} on {host}"
+// in the language the app shows under cx.
+func WorkspaceMirrorSource(cx *core.Scope, workspace string, host string) string {
+	return For(cx).WorkspaceMirrorSource(workspace, host)
+}
+
+// WorkspaceMirrorSource is the package's WorkspaceMirrorSource in the language of msgs.
+func (msgs Messages) WorkspaceMirrorSource(workspace string, host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceMirrorSource(workspace, host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].WorkspaceMirrorSource; f != nil {
+			return f(workspace, host)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(workspace) + " on " + msgs.arg(host)
+		case "ja":
+			return host + " の " + workspace
+		case "zh-Hans":
+			return host + " 上的 " + workspace
+		}
+	}
+}
+
+// WorkspaceMirrorCheckout says "Local checkout"
+// in the language the app shows under cx.
+func WorkspaceMirrorCheckout(cx *core.Scope) string { return For(cx).WorkspaceMirrorCheckout() }
+
+// WorkspaceMirrorCheckout is the package's WorkspaceMirrorCheckout in the language of msgs.
+func (msgs Messages) WorkspaceMirrorCheckout() string { return msgs.text(textWorkspaceMirrorCheckout) }
+
+// WorkspaceMirrorCheckoutPlaceholder says "Folder of a clean checkout of this repository"
+// in the language the app shows under cx.
+func WorkspaceMirrorCheckoutPlaceholder(cx *core.Scope) string {
+	return For(cx).WorkspaceMirrorCheckoutPlaceholder()
+}
+
+// WorkspaceMirrorCheckoutPlaceholder is the package's WorkspaceMirrorCheckoutPlaceholder in the language of msgs.
+func (msgs Messages) WorkspaceMirrorCheckoutPlaceholder() string {
+	return msgs.text(textWorkspaceMirrorCheckoutPlaceholder)
+}
+
+// WorkspaceMirrorBrowse says "Choose…"
+// in the language the app shows under cx.
+func WorkspaceMirrorBrowse(cx *core.Scope) string { return For(cx).WorkspaceMirrorBrowse() }
+
+// WorkspaceMirrorBrowse is the package's WorkspaceMirrorBrowse in the language of msgs.
+func (msgs Messages) WorkspaceMirrorBrowse() string { return msgs.text(textWorkspaceMirrorBrowse) }
+
+// WorkspaceMirrorChecking says "Checking the checkout…"
+// in the language the app shows under cx.
+func WorkspaceMirrorChecking(cx *core.Scope) string { return For(cx).WorkspaceMirrorChecking() }
+
+// WorkspaceMirrorChecking is the package's WorkspaceMirrorChecking in the language of msgs.
+func (msgs Messages) WorkspaceMirrorChecking() string { return msgs.text(textWorkspaceMirrorChecking) }
+
+// WorkspaceMirrorBranch says "Checks out {branch}"
+// in the language the app shows under cx.
+func WorkspaceMirrorBranch(cx *core.Scope, branch string) string {
+	return For(cx).WorkspaceMirrorBranch(branch)
+}
+
+// WorkspaceMirrorBranch is the package's WorkspaceMirrorBranch in the language of msgs.
+func (msgs Messages) WorkspaceMirrorBranch(branch string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceMirrorBranch(branch))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].WorkspaceMirrorBranch; f != nil {
+			return f(branch)
+		}
+		switch lang {
+		case "", "en":
+			return "Checks out " + msgs.arg(branch)
+		case "ja":
+			return branch + " をチェックアウト"
+		case "zh-Hans":
+			return "检出 " + branch
+		}
+	}
+}
+
+// WorkspaceMirrorModeLive says "Live"
+// in the language the app shows under cx.
+func WorkspaceMirrorModeLive(cx *core.Scope) string { return For(cx).WorkspaceMirrorModeLive() }
+
+// WorkspaceMirrorModeLive is the package's WorkspaceMirrorModeLive in the language of msgs.
+func (msgs Messages) WorkspaceMirrorModeLive() string { return msgs.text(textWorkspaceMirrorModeLive) }
+
+// WorkspaceMirrorModeOnce says "Once"
+// in the language the app shows under cx.
+func WorkspaceMirrorModeOnce(cx *core.Scope) string { return For(cx).WorkspaceMirrorModeOnce() }
+
+// WorkspaceMirrorModeOnce is the package's WorkspaceMirrorModeOnce in the language of msgs.
+func (msgs Messages) WorkspaceMirrorModeOnce() string { return msgs.text(textWorkspaceMirrorModeOnce) }
+
+// WorkspaceMirrorModeLiveHint says "Follows the agent's commits and edits until you stop it. Editing the checkout pauses it."
+// in the language the app shows under cx.
+func WorkspaceMirrorModeLiveHint(cx *core.Scope) string { return For(cx).WorkspaceMirrorModeLiveHint() }
+
+// WorkspaceMirrorModeLiveHint is the package's WorkspaceMirrorModeLiveHint in the language of msgs.
+func (msgs Messages) WorkspaceMirrorModeLiveHint() string {
+	return msgs.text(textWorkspaceMirrorModeLiveHint)
+}
+
+// WorkspaceMirrorModeOnceHint says "Copies the workspace as it is now."
+// in the language the app shows under cx.
+func WorkspaceMirrorModeOnceHint(cx *core.Scope) string { return For(cx).WorkspaceMirrorModeOnceHint() }
+
+// WorkspaceMirrorModeOnceHint is the package's WorkspaceMirrorModeOnceHint in the language of msgs.
+func (msgs Messages) WorkspaceMirrorModeOnceHint() string {
+	return msgs.text(textWorkspaceMirrorModeOnceHint)
+}
+
+// WorkspaceMirrorStart says "Start mirror"
+// in the language the app shows under cx.
+func WorkspaceMirrorStart(cx *core.Scope) string { return For(cx).WorkspaceMirrorStart() }
+
+// WorkspaceMirrorStart is the package's WorkspaceMirrorStart in the language of msgs.
+func (msgs Messages) WorkspaceMirrorStart() string { return msgs.text(textWorkspaceMirrorStart) }
+
+// WorkspaceMirrorTo says "Mirroring to {dir}"
+// in the language the app shows under cx.
+func WorkspaceMirrorTo(cx *core.Scope, dir string) string { return For(cx).WorkspaceMirrorTo(dir) }
+
+// WorkspaceMirrorTo is the package's WorkspaceMirrorTo in the language of msgs.
+func (msgs Messages) WorkspaceMirrorTo(dir string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceMirrorTo(dir))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].WorkspaceMirrorTo; f != nil {
+			return f(dir)
+		}
+		switch lang {
+		case "", "en":
+			return "Mirroring to " + msgs.arg(dir)
+		case "ja":
+			return dir + " にミラー中"
+		case "zh-Hans":
+			return "正在镜像到 " + dir
+		}
+	}
+}
+
+// WorkspaceMirrorFrom says "Mirroring from {host}"
+// in the language the app shows under cx.
+func WorkspaceMirrorFrom(cx *core.Scope, host string) string {
+	return For(cx).WorkspaceMirrorFrom(host)
+}
+
+// WorkspaceMirrorFrom is the package's WorkspaceMirrorFrom in the language of msgs.
+func (msgs Messages) WorkspaceMirrorFrom(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceMirrorFrom(host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].WorkspaceMirrorFrom; f != nil {
+			return f(host)
+		}
+		switch lang {
+		case "", "en":
+			return "Mirroring from " + msgs.arg(host)
+		case "ja":
+			return host + " からミラー中"
+		case "zh-Hans":
+			return "正在从 " + host + " 镜像"
+		}
+	}
+}
+
+// WorkspaceMirrorStateLive says "live"
+// in the language the app shows under cx.
+func WorkspaceMirrorStateLive(cx *core.Scope) string { return For(cx).WorkspaceMirrorStateLive() }
+
+// WorkspaceMirrorStateLive is the package's WorkspaceMirrorStateLive in the language of msgs.
+func (msgs Messages) WorkspaceMirrorStateLive() string {
+	return msgs.text(textWorkspaceMirrorStateLive)
+}
+
+// WorkspaceMirrorStateSyncing says "syncing"
+// in the language the app shows under cx.
+func WorkspaceMirrorStateSyncing(cx *core.Scope) string { return For(cx).WorkspaceMirrorStateSyncing() }
+
+// WorkspaceMirrorStateSyncing is the package's WorkspaceMirrorStateSyncing in the language of msgs.
+func (msgs Messages) WorkspaceMirrorStateSyncing() string {
+	return msgs.text(textWorkspaceMirrorStateSyncing)
+}
+
+// WorkspaceMirrorStateApplied says "applied once"
+// in the language the app shows under cx.
+func WorkspaceMirrorStateApplied(cx *core.Scope) string { return For(cx).WorkspaceMirrorStateApplied() }
+
+// WorkspaceMirrorStateApplied is the package's WorkspaceMirrorStateApplied in the language of msgs.
+func (msgs Messages) WorkspaceMirrorStateApplied() string {
+	return msgs.text(textWorkspaceMirrorStateApplied)
+}
+
+// WorkspaceMirrorPaused says "Mirror paused"
+// in the language the app shows under cx.
+func WorkspaceMirrorPaused(cx *core.Scope) string { return For(cx).WorkspaceMirrorPaused() }
+
+// WorkspaceMirrorPaused is the package's WorkspaceMirrorPaused in the language of msgs.
+func (msgs Messages) WorkspaceMirrorPaused() string { return msgs.text(textWorkspaceMirrorPaused) }
+
+// WorkspaceMirrorPauseLocalChanges says "Local changes detected"
+// in the language the app shows under cx.
+func WorkspaceMirrorPauseLocalChanges(cx *core.Scope) string {
+	return For(cx).WorkspaceMirrorPauseLocalChanges()
+}
+
+// WorkspaceMirrorPauseLocalChanges is the package's WorkspaceMirrorPauseLocalChanges in the language of msgs.
+func (msgs Messages) WorkspaceMirrorPauseLocalChanges() string {
+	return msgs.text(textWorkspaceMirrorPauseLocalChanges)
+}
+
+// WorkspaceMirrorPauseSourceOffline says "{host} is offline"
+// in the language the app shows under cx.
+func WorkspaceMirrorPauseSourceOffline(cx *core.Scope, host string) string {
+	return For(cx).WorkspaceMirrorPauseSourceOffline(host)
+}
+
+// WorkspaceMirrorPauseSourceOffline is the package's WorkspaceMirrorPauseSourceOffline in the language of msgs.
+func (msgs Messages) WorkspaceMirrorPauseSourceOffline(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceMirrorPauseSourceOffline(host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].WorkspaceMirrorPauseSourceOffline; f != nil {
+			return f(host)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(host) + " is offline"
+		case "ja":
+			return host + " はオフラインです"
+		case "zh-Hans":
+			return host + " 已离线"
+		}
+	}
+}
+
+// WorkspaceMirrorPauseTooLarge says "Too large to mirror; push the branch"
+// in the language the app shows under cx.
+func WorkspaceMirrorPauseTooLarge(cx *core.Scope) string {
+	return For(cx).WorkspaceMirrorPauseTooLarge()
+}
+
+// WorkspaceMirrorPauseTooLarge is the package's WorkspaceMirrorPauseTooLarge in the language of msgs.
+func (msgs Messages) WorkspaceMirrorPauseTooLarge() string {
+	return msgs.text(textWorkspaceMirrorPauseTooLarge)
+}
+
+// WorkspaceMirrorPauseFailed says "Sync failed"
+// in the language the app shows under cx.
+func WorkspaceMirrorPauseFailed(cx *core.Scope) string { return For(cx).WorkspaceMirrorPauseFailed() }
+
+// WorkspaceMirrorPauseFailed is the package's WorkspaceMirrorPauseFailed in the language of msgs.
+func (msgs Messages) WorkspaceMirrorPauseFailed() string {
+	return msgs.text(textWorkspaceMirrorPauseFailed)
+}
+
+// WorkspaceMirrorPause says "Pause"
+// in the language the app shows under cx.
+func WorkspaceMirrorPause(cx *core.Scope) string { return For(cx).WorkspaceMirrorPause() }
+
+// WorkspaceMirrorPause is the package's WorkspaceMirrorPause in the language of msgs.
+func (msgs Messages) WorkspaceMirrorPause() string { return msgs.text(textWorkspaceMirrorPause) }
+
+// WorkspaceMirrorResume says "Resume"
+// in the language the app shows under cx.
+func WorkspaceMirrorResume(cx *core.Scope) string { return For(cx).WorkspaceMirrorResume() }
+
+// WorkspaceMirrorResume is the package's WorkspaceMirrorResume in the language of msgs.
+func (msgs Messages) WorkspaceMirrorResume() string { return msgs.text(textWorkspaceMirrorResume) }
+
+// WorkspaceMirrorStop says "Stop mirror"
+// in the language the app shows under cx.
+func WorkspaceMirrorStop(cx *core.Scope) string { return For(cx).WorkspaceMirrorStop() }
+
+// WorkspaceMirrorStop is the package's WorkspaceMirrorStop in the language of msgs.
+func (msgs Messages) WorkspaceMirrorStop() string { return msgs.text(textWorkspaceMirrorStop) }
+
+// WorkspaceMirrorStopRestore says "Stop and switch back to {branch}"
+// in the language the app shows under cx.
+func WorkspaceMirrorStopRestore(cx *core.Scope, branch string) string {
+	return For(cx).WorkspaceMirrorStopRestore(branch)
+}
+
+// WorkspaceMirrorStopRestore is the package's WorkspaceMirrorStopRestore in the language of msgs.
+func (msgs Messages) WorkspaceMirrorStopRestore(branch string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceMirrorStopRestore(branch))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].WorkspaceMirrorStopRestore; f != nil {
+			return f(branch)
+		}
+		switch lang {
+		case "", "en":
+			return "Stop and switch back to " + msgs.arg(branch)
+		case "ja":
+			return "停止して " + branch + " に戻す"
+		case "zh-Hans":
+			return "停止并切回 " + branch
+		}
+	}
+}
 
 // AgentMoveProposalDismiss says "Decline"
 // in the language the app shows under cx.
@@ -16163,6 +17339,13 @@ func SettingsProfiles(cx *core.Scope) string { return For(cx).SettingsProfiles()
 
 // SettingsProfiles is the package's SettingsProfiles in the language of msgs.
 func (msgs Messages) SettingsProfiles() string { return msgs.text(textSettingsProfiles) }
+
+// SettingsPrompts says "Prompts"
+// in the language the app shows under cx.
+func SettingsPrompts(cx *core.Scope) string { return For(cx).SettingsPrompts() }
+
+// SettingsPrompts is the package's SettingsPrompts in the language of msgs.
+func (msgs Messages) SettingsPrompts() string { return msgs.text(textSettingsPrompts) }
 
 // SettingsTunnelsHub says "Tunnels & Hub"
 // in the language the app shows under cx.
@@ -20546,6 +21729,167 @@ func InboxSnoozeInvalid(cx *core.Scope) string { return For(cx).InboxSnoozeInval
 // InboxSnoozeInvalid is the package's InboxSnoozeInvalid in the language of msgs.
 func (msgs Messages) InboxSnoozeInvalid() string { return msgs.text(textInboxSnoozeInvalid) }
 
+// WorkspaceMute says "Mute notifications"
+// in the language the app shows under cx.
+func WorkspaceMute(cx *core.Scope) string { return For(cx).WorkspaceMute() }
+
+// WorkspaceMute is the package's WorkspaceMute in the language of msgs.
+func (msgs Messages) WorkspaceMute() string { return msgs.text(textWorkspaceMute) }
+
+// WorkspaceUnmute says "Unmute notifications"
+// in the language the app shows under cx.
+func WorkspaceUnmute(cx *core.Scope) string { return For(cx).WorkspaceUnmute() }
+
+// WorkspaceUnmute is the package's WorkspaceUnmute in the language of msgs.
+func (msgs Messages) WorkspaceUnmute() string { return msgs.text(textWorkspaceUnmute) }
+
+// MuteHint says "Stays in the list, without notifications"
+// in the language the app shows under cx.
+//
+// Heading of the mute menu, setting it apart from snooze, which hides a workspace from the inbox.
+func MuteHint(cx *core.Scope) string { return For(cx).MuteHint() }
+
+// MuteHint is the package's MuteHint in the language of msgs.
+func (msgs Messages) MuteHint() string { return msgs.text(textMuteHint) }
+
+// MuteOneHour says "For 1 hour"
+// in the language the app shows under cx.
+func MuteOneHour(cx *core.Scope) string { return For(cx).MuteOneHour() }
+
+// MuteOneHour is the package's MuteOneHour in the language of msgs.
+func (msgs Messages) MuteOneHour() string { return msgs.text(textMuteOneHour) }
+
+// MuteTomorrow says "Until tomorrow"
+// in the language the app shows under cx.
+func MuteTomorrow(cx *core.Scope) string { return For(cx).MuteTomorrow() }
+
+// MuteTomorrow is the package's MuteTomorrow in the language of msgs.
+func (msgs Messages) MuteTomorrow() string { return msgs.text(textMuteTomorrow) }
+
+// MuteAlways says "Always"
+// in the language the app shows under cx.
+func MuteAlways(cx *core.Scope) string { return For(cx).MuteAlways() }
+
+// MuteAlways is the package's MuteAlways in the language of msgs.
+func (msgs Messages) MuteAlways() string { return msgs.text(textMuteAlways) }
+
+// MutedLabel says "Notifications muted"
+// in the language the app shows under cx.
+func MutedLabel(cx *core.Scope) string { return For(cx).MutedLabel() }
+
+// MutedLabel is the package's MutedLabel in the language of msgs.
+func (msgs Messages) MutedLabel() string { return msgs.text(textMutedLabel) }
+
+// MutedUntil says "Muted until {time}"
+// in the language the app shows under cx.
+//
+// Tooltip of a muted workspace; time is a clock time such as 09:00, or a date and time.
+func MutedUntil(cx *core.Scope, time_ string) string { return For(cx).MutedUntil(time_) }
+
+// MutedUntil is the package's MutedUntil in the language of msgs.
+func (msgs Messages) MutedUntil(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MutedUntil(time_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].MutedUntil; f != nil {
+			return f(time_)
+		}
+		switch lang {
+		case "", "en":
+			return "Muted until " + msgs.arg(time_)
+		case "ja":
+			return time_ + " までミュート"
+		case "zh-Hans":
+			return "静音至 " + time_
+		}
+	}
+}
+
+// WorkspaceColor says "Color"
+// in the language the app shows under cx.
+func WorkspaceColor(cx *core.Scope) string { return For(cx).WorkspaceColor() }
+
+// WorkspaceColor is the package's WorkspaceColor in the language of msgs.
+func (msgs Messages) WorkspaceColor() string { return msgs.text(textWorkspaceColor) }
+
+// WorkspaceColorNone says "None"
+// in the language the app shows under cx.
+func WorkspaceColorNone(cx *core.Scope) string { return For(cx).WorkspaceColorNone() }
+
+// WorkspaceColorNone is the package's WorkspaceColorNone in the language of msgs.
+func (msgs Messages) WorkspaceColorNone() string { return msgs.text(textWorkspaceColorNone) }
+
+// ColorViolet says "Violet"
+// in the language the app shows under cx.
+func ColorViolet(cx *core.Scope) string { return For(cx).ColorViolet() }
+
+// ColorViolet is the package's ColorViolet in the language of msgs.
+func (msgs Messages) ColorViolet() string { return msgs.text(textColorViolet) }
+
+// ColorSky says "Sky"
+// in the language the app shows under cx.
+func ColorSky(cx *core.Scope) string { return For(cx).ColorSky() }
+
+// ColorSky is the package's ColorSky in the language of msgs.
+func (msgs Messages) ColorSky() string { return msgs.text(textColorSky) }
+
+// ColorEmerald says "Emerald"
+// in the language the app shows under cx.
+func ColorEmerald(cx *core.Scope) string { return For(cx).ColorEmerald() }
+
+// ColorEmerald is the package's ColorEmerald in the language of msgs.
+func (msgs Messages) ColorEmerald() string { return msgs.text(textColorEmerald) }
+
+// ColorOrange says "Orange"
+// in the language the app shows under cx.
+func ColorOrange(cx *core.Scope) string { return For(cx).ColorOrange() }
+
+// ColorOrange is the package's ColorOrange in the language of msgs.
+func (msgs Messages) ColorOrange() string { return msgs.text(textColorOrange) }
+
+// ColorPink says "Pink"
+// in the language the app shows under cx.
+func ColorPink(cx *core.Scope) string { return For(cx).ColorPink() }
+
+// ColorPink is the package's ColorPink in the language of msgs.
+func (msgs Messages) ColorPink() string { return msgs.text(textColorPink) }
+
+// ColorIndigo says "Indigo"
+// in the language the app shows under cx.
+func ColorIndigo(cx *core.Scope) string { return For(cx).ColorIndigo() }
+
+// ColorIndigo is the package's ColorIndigo in the language of msgs.
+func (msgs Messages) ColorIndigo() string { return msgs.text(textColorIndigo) }
+
+// ColorTeal says "Teal"
+// in the language the app shows under cx.
+func ColorTeal(cx *core.Scope) string { return For(cx).ColorTeal() }
+
+// ColorTeal is the package's ColorTeal in the language of msgs.
+func (msgs Messages) ColorTeal() string { return msgs.text(textColorTeal) }
+
+// ColorRed says "Red"
+// in the language the app shows under cx.
+func ColorRed(cx *core.Scope) string { return For(cx).ColorRed() }
+
+// ColorRed is the package's ColorRed in the language of msgs.
+func (msgs Messages) ColorRed() string { return msgs.text(textColorRed) }
+
+// ColorAmber says "Amber"
+// in the language the app shows under cx.
+func ColorAmber(cx *core.Scope) string { return For(cx).ColorAmber() }
+
+// ColorAmber is the package's ColorAmber in the language of msgs.
+func (msgs Messages) ColorAmber() string { return msgs.text(textColorAmber) }
+
+// ColorBlue says "Blue"
+// in the language the app shows under cx.
+func ColorBlue(cx *core.Scope) string { return For(cx).ColorBlue() }
+
+// ColorBlue is the package's ColorBlue in the language of msgs.
+func (msgs Messages) ColorBlue() string { return msgs.text(textColorBlue) }
+
 // SettingsNotifications says "Notifications"
 // in the language the app shows under cx.
 func SettingsNotifications(cx *core.Scope) string { return For(cx).SettingsNotifications() }
@@ -20798,6 +22142,20 @@ func NotifyTerminalFinishedDetail(cx *core.Scope) string {
 func (msgs Messages) NotifyTerminalFinishedDetail() string {
 	return msgs.text(textNotifyTerminalFinishedDetail)
 }
+
+// NotifyMutedUrgent says "Prompts from muted workspaces"
+// in the language the app shows under cx.
+func NotifyMutedUrgent(cx *core.Scope) string { return For(cx).NotifyMutedUrgent() }
+
+// NotifyMutedUrgent is the package's NotifyMutedUrgent in the language of msgs.
+func (msgs Messages) NotifyMutedUrgent() string { return msgs.text(textNotifyMutedUrgent) }
+
+// NotifyMutedUrgentDetail says "Permission requests and questions still notify when a workspace or agent is muted"
+// in the language the app shows under cx.
+func NotifyMutedUrgentDetail(cx *core.Scope) string { return For(cx).NotifyMutedUrgentDetail() }
+
+// NotifyMutedUrgentDetail is the package's NotifyMutedUrgentDetail in the language of msgs.
+func (msgs Messages) NotifyMutedUrgentDetail() string { return msgs.text(textNotifyMutedUrgentDetail) }
 
 // NotifyPermission says "System permission"
 // in the language the app shows under cx.
@@ -24869,6 +26227,32 @@ func (msgs Messages) SchedulesDeferredUsageLimit(time_ string) string {
 	}
 }
 
+// SchedulesDeferredDaemonRestart says "Daemon restarting for an update, retry {time}"
+// in the language the app shows under cx.
+func SchedulesDeferredDaemonRestart(cx *core.Scope, time_ string) string {
+	return For(cx).SchedulesDeferredDaemonRestart(time_)
+}
+
+// SchedulesDeferredDaemonRestart is the package's SchedulesDeferredDaemonRestart in the language of msgs.
+func (msgs Messages) SchedulesDeferredDaemonRestart(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesDeferredDaemonRestart(time_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SchedulesDeferredDaemonRestart; f != nil {
+			return f(time_)
+		}
+		switch lang {
+		case "", "en":
+			return "Daemon restarting for an update, retry " + msgs.arg(time_)
+		case "ja":
+			return "デーモンが更新のため再起動中、" + time_ + " に再試行"
+		case "zh-Hans":
+			return "守护进程正在为更新重启，" + time_ + " 重试"
+		}
+	}
+}
+
 // ScriptsHealthPending says "Starting"
 // in the language the app shows under cx.
 func ScriptsHealthPending(cx *core.Scope) string { return For(cx).ScriptsHealthPending() }
@@ -25136,6 +26520,487 @@ func (msgs Messages) DaemonKeepAwakeFailed(reason string) string {
 			return "无法保持唤醒：" + reason
 		}
 	}
+}
+
+// DaemonRunningWork says "Running work"
+// in the language the app shows under cx.
+func DaemonRunningWork(cx *core.Scope) string { return For(cx).DaemonRunningWork() }
+
+// DaemonRunningWork is the package's DaemonRunningWork in the language of msgs.
+func (msgs Messages) DaemonRunningWork() string { return msgs.text(textDaemonRunningWork) }
+
+// DaemonRunningWorkDetail says "An update restarts the daemon only after this work ends. Terminals stay open across the restart."
+// in the language the app shows under cx.
+func DaemonRunningWorkDetail(cx *core.Scope) string { return For(cx).DaemonRunningWorkDetail() }
+
+// DaemonRunningWorkDetail is the package's DaemonRunningWorkDetail in the language of msgs.
+func (msgs Messages) DaemonRunningWorkDetail() string { return msgs.text(textDaemonRunningWorkDetail) }
+
+// DaemonBusyIdle says "Idle"
+// in the language the app shows under cx.
+func DaemonBusyIdle(cx *core.Scope) string { return For(cx).DaemonBusyIdle() }
+
+// DaemonBusyIdle is the package's DaemonBusyIdle in the language of msgs.
+func (msgs Messages) DaemonBusyIdle() string { return msgs.text(textDaemonBusyIdle) }
+
+// DaemonBusyTurns says "{count, plural, one {# running agent} other {# running agents}}"
+// in the language the app shows under cx.
+func DaemonBusyTurns(cx *core.Scope, count int) string { return For(cx).DaemonBusyTurns(count) }
+
+// DaemonBusyTurns is the package's DaemonBusyTurns in the language of msgs.
+func (msgs Messages) DaemonBusyTurns(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusyTurns(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonBusyTurns; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" running agent")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" running agents")
+			}
+			return b.String()
+		case "ja":
+			return "実行中のエージェント " + i18n.FormatNumber("ja", float64(count)) + " 個"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个运行中的智能体"
+		}
+	}
+}
+
+// DaemonBusySchedules says "{count, plural, one {# schedule run} other {# schedule runs}}"
+// in the language the app shows under cx.
+func DaemonBusySchedules(cx *core.Scope, count int) string { return For(cx).DaemonBusySchedules(count) }
+
+// DaemonBusySchedules is the package's DaemonBusySchedules in the language of msgs.
+func (msgs Messages) DaemonBusySchedules(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusySchedules(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonBusySchedules; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" schedule run")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" schedule runs")
+			}
+			return b.String()
+		case "ja":
+			return "スケジュール実行 " + i18n.FormatNumber("ja", float64(count)) + " 件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个定时任务运行"
+		}
+	}
+}
+
+// DaemonBusyWorkflows says "{count, plural, one {# workflow run} other {# workflow runs}}"
+// in the language the app shows under cx.
+func DaemonBusyWorkflows(cx *core.Scope, count int) string { return For(cx).DaemonBusyWorkflows(count) }
+
+// DaemonBusyWorkflows is the package's DaemonBusyWorkflows in the language of msgs.
+func (msgs Messages) DaemonBusyWorkflows(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusyWorkflows(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonBusyWorkflows; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" workflow run")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" workflow runs")
+			}
+			return b.String()
+		case "ja":
+			return "ワークフロー実行 " + i18n.FormatNumber("ja", float64(count)) + " 件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个工作流运行"
+		}
+	}
+}
+
+// DaemonBusyMoves says "{count, plural, one {# agent move} other {# agent moves}}"
+// in the language the app shows under cx.
+func DaemonBusyMoves(cx *core.Scope, count int) string { return For(cx).DaemonBusyMoves(count) }
+
+// DaemonBusyMoves is the package's DaemonBusyMoves in the language of msgs.
+func (msgs Messages) DaemonBusyMoves(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusyMoves(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonBusyMoves; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" agent move")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" agent moves")
+			}
+			return b.String()
+		case "ja":
+			return "エージェントの移動 " + i18n.FormatNumber("ja", float64(count)) + " 件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个智能体迁移"
+		}
+	}
+}
+
+// DaemonBusySeparator says ", "
+// in the language the app shows under cx.
+func DaemonBusySeparator(cx *core.Scope) string { return For(cx).DaemonBusySeparator() }
+
+// DaemonBusySeparator is the package's DaemonBusySeparator in the language of msgs.
+func (msgs Messages) DaemonBusySeparator() string { return msgs.text(textDaemonBusySeparator) }
+
+// DaemonBusyScheduleItem says "{title} (schedule)"
+// in the language the app shows under cx.
+func DaemonBusyScheduleItem(cx *core.Scope, title string) string {
+	return For(cx).DaemonBusyScheduleItem(title)
+}
+
+// DaemonBusyScheduleItem is the package's DaemonBusyScheduleItem in the language of msgs.
+func (msgs Messages) DaemonBusyScheduleItem(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusyScheduleItem(title))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonBusyScheduleItem; f != nil {
+			return f(title)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(title) + " (schedule)"
+		case "ja":
+			return title + "（スケジュール）"
+		case "zh-Hans":
+			return title + "（定时任务）"
+		}
+	}
+}
+
+// DaemonBusyWorkflowItem says "{title} (workflow)"
+// in the language the app shows under cx.
+func DaemonBusyWorkflowItem(cx *core.Scope, title string) string {
+	return For(cx).DaemonBusyWorkflowItem(title)
+}
+
+// DaemonBusyWorkflowItem is the package's DaemonBusyWorkflowItem in the language of msgs.
+func (msgs Messages) DaemonBusyWorkflowItem(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusyWorkflowItem(title))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonBusyWorkflowItem; f != nil {
+			return f(title)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(title) + " (workflow)"
+		case "ja":
+			return title + "（ワークフロー）"
+		case "zh-Hans":
+			return title + "（工作流）"
+		}
+	}
+}
+
+// DaemonBusyMoveItem says "{title} (move)"
+// in the language the app shows under cx.
+func DaemonBusyMoveItem(cx *core.Scope, title string) string {
+	return For(cx).DaemonBusyMoveItem(title)
+}
+
+// DaemonBusyMoveItem is the package's DaemonBusyMoveItem in the language of msgs.
+func (msgs Messages) DaemonBusyMoveItem(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusyMoveItem(title))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonBusyMoveItem; f != nil {
+			return f(title)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(title) + " (move)"
+		case "ja":
+			return title + "（移動）"
+		case "zh-Hans":
+			return title + "（迁移）"
+		}
+	}
+}
+
+// DaemonUpdateRestartsPerDay says "Update restarts per day"
+// in the language the app shows under cx.
+func DaemonUpdateRestartsPerDay(cx *core.Scope) string { return For(cx).DaemonUpdateRestartsPerDay() }
+
+// DaemonUpdateRestartsPerDay is the package's DaemonUpdateRestartsPerDay in the language of msgs.
+func (msgs Messages) DaemonUpdateRestartsPerDay() string {
+	return msgs.text(textDaemonUpdateRestartsPerDay)
+}
+
+// DaemonUpdateRestartsPerDayDetail says "Updates past this many daemon restarts in a day wait until the next day."
+// in the language the app shows under cx.
+func DaemonUpdateRestartsPerDayDetail(cx *core.Scope) string {
+	return For(cx).DaemonUpdateRestartsPerDayDetail()
+}
+
+// DaemonUpdateRestartsPerDayDetail is the package's DaemonUpdateRestartsPerDayDetail in the language of msgs.
+func (msgs Messages) DaemonUpdateRestartsPerDayDetail() string {
+	return msgs.text(textDaemonUpdateRestartsPerDayDetail)
+}
+
+// DaemonUpdateReady says "Daemon update ready (v{from} → v{to})"
+// in the language the app shows under cx.
+func DaemonUpdateReady(cx *core.Scope, from string, to string) string {
+	return For(cx).DaemonUpdateReady(from, to)
+}
+
+// DaemonUpdateReady is the package's DaemonUpdateReady in the language of msgs.
+func (msgs Messages) DaemonUpdateReady(from string, to string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonUpdateReady(from, to))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonUpdateReady; f != nil {
+			return f(from, to)
+		}
+		switch lang {
+		case "", "en":
+			return "Daemon update ready (v" + msgs.arg(from) + " → v" + msgs.arg(to) + ")"
+		case "ja":
+			return "デーモンの更新の準備ができました（v" + from + " → v" + to + "）"
+		case "zh-Hans":
+			return "守护进程更新已就绪（v" + from + " → v" + to + "）"
+		}
+	}
+}
+
+// DaemonUpdateWaiting says "Waiting for {work}"
+// in the language the app shows under cx.
+func DaemonUpdateWaiting(cx *core.Scope, work string) string {
+	return For(cx).DaemonUpdateWaiting(work)
+}
+
+// DaemonUpdateWaiting is the package's DaemonUpdateWaiting in the language of msgs.
+func (msgs Messages) DaemonUpdateWaiting(work string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonUpdateWaiting(work))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonUpdateWaiting; f != nil {
+			return f(work)
+		}
+		switch lang {
+		case "", "en":
+			return "Waiting for " + msgs.arg(work)
+		case "ja":
+			return work + " の完了を待っています"
+		case "zh-Hans":
+			return "正在等待 " + work
+		}
+	}
+}
+
+// DaemonUpdateIdle says "Restarts as soon as the daemon is idle"
+// in the language the app shows under cx.
+func DaemonUpdateIdle(cx *core.Scope) string { return For(cx).DaemonUpdateIdle() }
+
+// DaemonUpdateIdle is the package's DaemonUpdateIdle in the language of msgs.
+func (msgs Messages) DaemonUpdateIdle() string { return msgs.text(textDaemonUpdateIdle) }
+
+// DaemonUpdateCapped says "Daily restart limit reached · restarts after {time}"
+// in the language the app shows under cx.
+func DaemonUpdateCapped(cx *core.Scope, time_ string) string {
+	return For(cx).DaemonUpdateCapped(time_)
+}
+
+// DaemonUpdateCapped is the package's DaemonUpdateCapped in the language of msgs.
+func (msgs Messages) DaemonUpdateCapped(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonUpdateCapped(time_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonUpdateCapped; f != nil {
+			return f(time_)
+		}
+		switch lang {
+		case "", "en":
+			return "Daily restart limit reached · restarts after " + msgs.arg(time_)
+		case "ja":
+			return "1 日の再起動上限に達しました · " + time_ + " 以降に再起動します"
+		case "zh-Hans":
+			return "已达每日重启上限 · " + time_ + " 后重启"
+		}
+	}
+}
+
+// DaemonUpdateIncompatible says "This app needs the daemon restart to work fully"
+// in the language the app shows under cx.
+func DaemonUpdateIncompatible(cx *core.Scope) string { return For(cx).DaemonUpdateIncompatible() }
+
+// DaemonUpdateIncompatible is the package's DaemonUpdateIncompatible in the language of msgs.
+func (msgs Messages) DaemonUpdateIncompatible() string {
+	return msgs.text(textDaemonUpdateIncompatible)
+}
+
+// DaemonUpdatePreparing says "Letting running work finish…"
+// in the language the app shows under cx.
+func DaemonUpdatePreparing(cx *core.Scope) string { return For(cx).DaemonUpdatePreparing() }
+
+// DaemonUpdatePreparing is the package's DaemonUpdatePreparing in the language of msgs.
+func (msgs Messages) DaemonUpdatePreparing() string { return msgs.text(textDaemonUpdatePreparing) }
+
+// DaemonUpdateReplacing says "Restarting the daemon…"
+// in the language the app shows under cx.
+func DaemonUpdateReplacing(cx *core.Scope) string { return For(cx).DaemonUpdateReplacing() }
+
+// DaemonUpdateReplacing is the package's DaemonUpdateReplacing in the language of msgs.
+func (msgs Messages) DaemonUpdateReplacing() string { return msgs.text(textDaemonUpdateReplacing) }
+
+// DaemonUpdateFailed says "Daemon update to v{to} failed"
+// in the language the app shows under cx.
+func DaemonUpdateFailed(cx *core.Scope, to string) string { return For(cx).DaemonUpdateFailed(to) }
+
+// DaemonUpdateFailed is the package's DaemonUpdateFailed in the language of msgs.
+func (msgs Messages) DaemonUpdateFailed(to string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonUpdateFailed(to))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonUpdateFailed; f != nil {
+			return f(to)
+		}
+		switch lang {
+		case "", "en":
+			return "Daemon update to v" + msgs.arg(to) + " failed"
+		case "ja":
+			return "デーモンの v" + to + " への更新に失敗しました"
+		case "zh-Hans":
+			return "守护进程更新到 v" + to + " 失败"
+		}
+	}
+}
+
+// DaemonUpdateFailedEarlier says "It did not start last time; Restart now tries again"
+// in the language the app shows under cx.
+func DaemonUpdateFailedEarlier(cx *core.Scope) string { return For(cx).DaemonUpdateFailedEarlier() }
+
+// DaemonUpdateFailedEarlier is the package's DaemonUpdateFailedEarlier in the language of msgs.
+func (msgs Messages) DaemonUpdateFailedEarlier() string {
+	return msgs.text(textDaemonUpdateFailedEarlier)
+}
+
+// DaemonUpdateRolledBack says "Update failed, rolled back to v{version}"
+// in the language the app shows under cx.
+func DaemonUpdateRolledBack(cx *core.Scope, version string) string {
+	return For(cx).DaemonUpdateRolledBack(version)
+}
+
+// DaemonUpdateRolledBack is the package's DaemonUpdateRolledBack in the language of msgs.
+func (msgs Messages) DaemonUpdateRolledBack(version string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonUpdateRolledBack(version))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonUpdateRolledBack; f != nil {
+			return f(version)
+		}
+		switch lang {
+		case "", "en":
+			return "Update failed, rolled back to v" + msgs.arg(version)
+		case "ja":
+			return "更新に失敗したため v" + version + " に戻しました"
+		case "zh-Hans":
+			return "更新失败，已回滚到 v" + version
+		}
+	}
+}
+
+// DaemonUpdateLog says "Log: {path}"
+// in the language the app shows under cx.
+func DaemonUpdateLog(cx *core.Scope, path string) string { return For(cx).DaemonUpdateLog(path) }
+
+// DaemonUpdateLog is the package's DaemonUpdateLog in the language of msgs.
+func (msgs Messages) DaemonUpdateLog(path string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonUpdateLog(path))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DaemonUpdateLog; f != nil {
+			return f(path)
+		}
+		switch lang {
+		case "", "en":
+			return "Log: " + msgs.arg(path)
+		case "ja":
+			return "ログ: " + path
+		case "zh-Hans":
+			return "日志：" + path
+		}
+	}
+}
+
+// DaemonUpdateRestartNow says "Restart now"
+// in the language the app shows under cx.
+func DaemonUpdateRestartNow(cx *core.Scope) string { return For(cx).DaemonUpdateRestartNow() }
+
+// DaemonUpdateRestartNow is the package's DaemonUpdateRestartNow in the language of msgs.
+func (msgs Messages) DaemonUpdateRestartNow() string { return msgs.text(textDaemonUpdateRestartNow) }
+
+// DaemonUpdateDismiss says "Dismiss"
+// in the language the app shows under cx.
+func DaemonUpdateDismiss(cx *core.Scope) string { return For(cx).DaemonUpdateDismiss() }
+
+// DaemonUpdateDismiss is the package's DaemonUpdateDismiss in the language of msgs.
+func (msgs Messages) DaemonUpdateDismiss() string { return msgs.text(textDaemonUpdateDismiss) }
+
+// DaemonUpdateConfirmTitle says "Restart the daemon now?"
+// in the language the app shows under cx.
+func DaemonUpdateConfirmTitle(cx *core.Scope) string { return For(cx).DaemonUpdateConfirmTitle() }
+
+// DaemonUpdateConfirmTitle is the package's DaemonUpdateConfirmTitle in the language of msgs.
+func (msgs Messages) DaemonUpdateConfirmTitle() string {
+	return msgs.text(textDaemonUpdateConfirmTitle)
+}
+
+// DaemonUpdateConfirmStops says "Restarting now stops this work:"
+// in the language the app shows under cx.
+func DaemonUpdateConfirmStops(cx *core.Scope) string { return For(cx).DaemonUpdateConfirmStops() }
+
+// DaemonUpdateConfirmStops is the package's DaemonUpdateConfirmStops in the language of msgs.
+func (msgs Messages) DaemonUpdateConfirmStops() string {
+	return msgs.text(textDaemonUpdateConfirmStops)
 }
 
 // QuitGuardAgentsRunning says "{count, plural, one {# agent running} other {# agents running}}"
@@ -26912,6 +28777,454 @@ func ComposerPromptLinkCopied(cx *core.Scope) string { return For(cx).ComposerPr
 // ComposerPromptLinkCopied is the package's ComposerPromptLinkCopied in the language of msgs.
 func (msgs Messages) ComposerPromptLinkCopied() string {
 	return msgs.text(textComposerPromptLinkCopied)
+}
+
+// SavedPromptsSection says "Saved prompts"
+// in the language the app shows under cx.
+func SavedPromptsSection(cx *core.Scope) string { return For(cx).SavedPromptsSection() }
+
+// SavedPromptsSection is the package's SavedPromptsSection in the language of msgs.
+func (msgs Messages) SavedPromptsSection() string { return msgs.text(textSavedPromptsSection) }
+
+// SavedPromptNew says "New prompt"
+// in the language the app shows under cx.
+func SavedPromptNew(cx *core.Scope) string { return For(cx).SavedPromptNew() }
+
+// SavedPromptNew is the package's SavedPromptNew in the language of msgs.
+func (msgs Messages) SavedPromptNew() string { return msgs.text(textSavedPromptNew) }
+
+// SavedPromptEdit says "Edit"
+// in the language the app shows under cx.
+func SavedPromptEdit(cx *core.Scope) string { return For(cx).SavedPromptEdit() }
+
+// SavedPromptEdit is the package's SavedPromptEdit in the language of msgs.
+func (msgs Messages) SavedPromptEdit() string { return msgs.text(textSavedPromptEdit) }
+
+// SavedPromptReset says "Reset to default"
+// in the language the app shows under cx.
+func SavedPromptReset(cx *core.Scope) string { return For(cx).SavedPromptReset() }
+
+// SavedPromptReset is the package's SavedPromptReset in the language of msgs.
+func (msgs Messages) SavedPromptReset() string { return msgs.text(textSavedPromptReset) }
+
+// SavedPromptScopeBuiltin says "Built-in"
+// in the language the app shows under cx.
+func SavedPromptScopeBuiltin(cx *core.Scope) string { return For(cx).SavedPromptScopeBuiltin() }
+
+// SavedPromptScopeBuiltin is the package's SavedPromptScopeBuiltin in the language of msgs.
+func (msgs Messages) SavedPromptScopeBuiltin() string { return msgs.text(textSavedPromptScopeBuiltin) }
+
+// SavedPromptScopeDaemon says "This host"
+// in the language the app shows under cx.
+func SavedPromptScopeDaemon(cx *core.Scope) string { return For(cx).SavedPromptScopeDaemon() }
+
+// SavedPromptScopeDaemon is the package's SavedPromptScopeDaemon in the language of msgs.
+func (msgs Messages) SavedPromptScopeDaemon() string { return msgs.text(textSavedPromptScopeDaemon) }
+
+// SavedPromptScopeRepo says "Repository"
+// in the language the app shows under cx.
+func SavedPromptScopeRepo(cx *core.Scope) string { return For(cx).SavedPromptScopeRepo() }
+
+// SavedPromptScopeRepo is the package's SavedPromptScopeRepo in the language of msgs.
+func (msgs Messages) SavedPromptScopeRepo() string { return msgs.text(textSavedPromptScopeRepo) }
+
+// SavedPromptEdited says "Edited"
+// in the language the app shows under cx.
+func SavedPromptEdited(cx *core.Scope) string { return For(cx).SavedPromptEdited() }
+
+// SavedPromptEdited is the package's SavedPromptEdited in the language of msgs.
+func (msgs Messages) SavedPromptEdited() string { return msgs.text(textSavedPromptEdited) }
+
+// SavedPromptRepoSource says "Change it in {source} in the repository"
+// in the language the app shows under cx.
+func SavedPromptRepoSource(cx *core.Scope, source string) string {
+	return For(cx).SavedPromptRepoSource(source)
+}
+
+// SavedPromptRepoSource is the package's SavedPromptRepoSource in the language of msgs.
+func (msgs Messages) SavedPromptRepoSource(source string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptRepoSource(source))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SavedPromptRepoSource; f != nil {
+			return f(source)
+		}
+		switch lang {
+		case "", "en":
+			return "Change it in " + msgs.arg(source) + " in the repository"
+		case "ja":
+			return "リポジトリの " + source + " で変更します"
+		case "zh-Hans":
+			return "在仓库的 " + source + " 中修改"
+		}
+	}
+}
+
+// SavedPromptRepoError says "Some repository prompts were skipped: {error}"
+// in the language the app shows under cx.
+func SavedPromptRepoError(cx *core.Scope, error_ string) string {
+	return For(cx).SavedPromptRepoError(error_)
+}
+
+// SavedPromptRepoError is the package's SavedPromptRepoError in the language of msgs.
+func (msgs Messages) SavedPromptRepoError(error_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptRepoError(error_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SavedPromptRepoError; f != nil {
+			return f(error_)
+		}
+		switch lang {
+		case "", "en":
+			return "Some repository prompts were skipped: " + msgs.arg(error_)
+		case "ja":
+			return "一部のリポジトリプロンプトをスキップしました: " + error_
+		case "zh-Hans":
+			return "已跳过部分仓库提示词：" + error_
+		}
+	}
+}
+
+// SavedPromptEditorEdit says "Edit {name}"
+// in the language the app shows under cx.
+func SavedPromptEditorEdit(cx *core.Scope, name string) string {
+	return For(cx).SavedPromptEditorEdit(name)
+}
+
+// SavedPromptEditorEdit is the package's SavedPromptEditorEdit in the language of msgs.
+func (msgs Messages) SavedPromptEditorEdit(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptEditorEdit(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SavedPromptEditorEdit; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Edit " + msgs.arg(name)
+		case "ja":
+			return name + " を編集"
+		case "zh-Hans":
+			return "编辑 " + name
+		}
+	}
+}
+
+// SavedPromptName says "Name"
+// in the language the app shows under cx.
+func SavedPromptName(cx *core.Scope) string { return For(cx).SavedPromptName() }
+
+// SavedPromptName is the package's SavedPromptName in the language of msgs.
+func (msgs Messages) SavedPromptName() string { return msgs.text(textSavedPromptName) }
+
+// SavedPromptNameHint says "Lowercase letters, digits and dashes"
+// in the language the app shows under cx.
+func SavedPromptNameHint(cx *core.Scope) string { return For(cx).SavedPromptNameHint() }
+
+// SavedPromptNameHint is the package's SavedPromptNameHint in the language of msgs.
+func (msgs Messages) SavedPromptNameHint() string { return msgs.text(textSavedPromptNameHint) }
+
+// SavedPromptTitle says "Title"
+// in the language the app shows under cx.
+func SavedPromptTitle(cx *core.Scope) string { return For(cx).SavedPromptTitle() }
+
+// SavedPromptTitle is the package's SavedPromptTitle in the language of msgs.
+func (msgs Messages) SavedPromptTitle() string { return msgs.text(textSavedPromptTitle) }
+
+// SavedPromptDescription says "Description"
+// in the language the app shows under cx.
+func SavedPromptDescription(cx *core.Scope) string { return For(cx).SavedPromptDescription() }
+
+// SavedPromptDescription is the package's SavedPromptDescription in the language of msgs.
+func (msgs Messages) SavedPromptDescription() string { return msgs.text(textSavedPromptDescription) }
+
+// SavedPromptBody says "Template"
+// in the language the app shows under cx.
+func SavedPromptBody(cx *core.Scope) string { return For(cx).SavedPromptBody() }
+
+// SavedPromptBody is the package's SavedPromptBody in the language of msgs.
+func (msgs Messages) SavedPromptBody() string { return msgs.text(textSavedPromptBody) }
+
+// SavedPromptVariables says "Variables"
+// in the language the app shows under cx.
+func SavedPromptVariables(cx *core.Scope) string { return For(cx).SavedPromptVariables() }
+
+// SavedPromptVariables is the package's SavedPromptVariables in the language of msgs.
+func (msgs Messages) SavedPromptVariables() string { return msgs.text(textSavedPromptVariables) }
+
+// SavedPromptFields says "Fields"
+// in the language the app shows under cx.
+func SavedPromptFields(cx *core.Scope) string { return For(cx).SavedPromptFields() }
+
+// SavedPromptFields is the package's SavedPromptFields in the language of msgs.
+func (msgs Messages) SavedPromptFields() string { return msgs.text(textSavedPromptFields) }
+
+// SavedPromptAddField says "Add field"
+// in the language the app shows under cx.
+func SavedPromptAddField(cx *core.Scope) string { return For(cx).SavedPromptAddField() }
+
+// SavedPromptAddField is the package's SavedPromptAddField in the language of msgs.
+func (msgs Messages) SavedPromptAddField() string { return msgs.text(textSavedPromptAddField) }
+
+// SavedPromptRemoveField says "Remove field"
+// in the language the app shows under cx.
+func SavedPromptRemoveField(cx *core.Scope) string { return For(cx).SavedPromptRemoveField() }
+
+// SavedPromptRemoveField is the package's SavedPromptRemoveField in the language of msgs.
+func (msgs Messages) SavedPromptRemoveField() string { return msgs.text(textSavedPromptRemoveField) }
+
+// SavedPromptFieldLabel says "Label"
+// in the language the app shows under cx.
+func SavedPromptFieldLabel(cx *core.Scope) string { return For(cx).SavedPromptFieldLabel() }
+
+// SavedPromptFieldLabel is the package's SavedPromptFieldLabel in the language of msgs.
+func (msgs Messages) SavedPromptFieldLabel() string { return msgs.text(textSavedPromptFieldLabel) }
+
+// SavedPromptFieldType says "Type"
+// in the language the app shows under cx.
+func SavedPromptFieldType(cx *core.Scope) string { return For(cx).SavedPromptFieldType() }
+
+// SavedPromptFieldType is the package's SavedPromptFieldType in the language of msgs.
+func (msgs Messages) SavedPromptFieldType() string { return msgs.text(textSavedPromptFieldType) }
+
+// SavedPromptFieldOptions says "Choices, comma-separated"
+// in the language the app shows under cx.
+func SavedPromptFieldOptions(cx *core.Scope) string { return For(cx).SavedPromptFieldOptions() }
+
+// SavedPromptFieldOptions is the package's SavedPromptFieldOptions in the language of msgs.
+func (msgs Messages) SavedPromptFieldOptions() string { return msgs.text(textSavedPromptFieldOptions) }
+
+// SavedPromptFieldDefault says "Default"
+// in the language the app shows under cx.
+func SavedPromptFieldDefault(cx *core.Scope) string { return For(cx).SavedPromptFieldDefault() }
+
+// SavedPromptFieldDefault is the package's SavedPromptFieldDefault in the language of msgs.
+func (msgs Messages) SavedPromptFieldDefault() string { return msgs.text(textSavedPromptFieldDefault) }
+
+// SavedPromptFieldRequired says "Required"
+// in the language the app shows under cx.
+func SavedPromptFieldRequired(cx *core.Scope) string { return For(cx).SavedPromptFieldRequired() }
+
+// SavedPromptFieldRequired is the package's SavedPromptFieldRequired in the language of msgs.
+func (msgs Messages) SavedPromptFieldRequired() string {
+	return msgs.text(textSavedPromptFieldRequired)
+}
+
+// SavedPromptTypeText says "Text"
+// in the language the app shows under cx.
+func SavedPromptTypeText(cx *core.Scope) string { return For(cx).SavedPromptTypeText() }
+
+// SavedPromptTypeText is the package's SavedPromptTypeText in the language of msgs.
+func (msgs Messages) SavedPromptTypeText() string { return msgs.text(textSavedPromptTypeText) }
+
+// SavedPromptTypeMultiline says "Long text"
+// in the language the app shows under cx.
+func SavedPromptTypeMultiline(cx *core.Scope) string { return For(cx).SavedPromptTypeMultiline() }
+
+// SavedPromptTypeMultiline is the package's SavedPromptTypeMultiline in the language of msgs.
+func (msgs Messages) SavedPromptTypeMultiline() string {
+	return msgs.text(textSavedPromptTypeMultiline)
+}
+
+// SavedPromptTypeSelect says "Choice"
+// in the language the app shows under cx.
+func SavedPromptTypeSelect(cx *core.Scope) string { return For(cx).SavedPromptTypeSelect() }
+
+// SavedPromptTypeSelect is the package's SavedPromptTypeSelect in the language of msgs.
+func (msgs Messages) SavedPromptTypeSelect() string { return msgs.text(textSavedPromptTypeSelect) }
+
+// SavedPromptTypeBool says "Yes or no"
+// in the language the app shows under cx.
+func SavedPromptTypeBool(cx *core.Scope) string { return For(cx).SavedPromptTypeBool() }
+
+// SavedPromptTypeBool is the package's SavedPromptTypeBool in the language of msgs.
+func (msgs Messages) SavedPromptTypeBool() string { return msgs.text(textSavedPromptTypeBool) }
+
+// SavedPromptTypeNumber says "Number"
+// in the language the app shows under cx.
+func SavedPromptTypeNumber(cx *core.Scope) string { return For(cx).SavedPromptTypeNumber() }
+
+// SavedPromptTypeNumber is the package's SavedPromptTypeNumber in the language of msgs.
+func (msgs Messages) SavedPromptTypeNumber() string { return msgs.text(textSavedPromptTypeNumber) }
+
+// SavedPromptRunSettings says "New agent settings"
+// in the language the app shows under cx.
+func SavedPromptRunSettings(cx *core.Scope) string { return For(cx).SavedPromptRunSettings() }
+
+// SavedPromptRunSettings is the package's SavedPromptRunSettings in the language of msgs.
+func (msgs Messages) SavedPromptRunSettings() string { return msgs.text(textSavedPromptRunSettings) }
+
+// SavedPromptRunSettingsDetail says "Used when the prompt starts an agent; empty ones keep the composer's choice"
+// in the language the app shows under cx.
+func SavedPromptRunSettingsDetail(cx *core.Scope) string {
+	return For(cx).SavedPromptRunSettingsDetail()
+}
+
+// SavedPromptRunSettingsDetail is the package's SavedPromptRunSettingsDetail in the language of msgs.
+func (msgs Messages) SavedPromptRunSettingsDetail() string {
+	return msgs.text(textSavedPromptRunSettingsDetail)
+}
+
+// SavedPromptProviderAny says "Composer's choice"
+// in the language the app shows under cx.
+func SavedPromptProviderAny(cx *core.Scope) string { return For(cx).SavedPromptProviderAny() }
+
+// SavedPromptProviderAny is the package's SavedPromptProviderAny in the language of msgs.
+func (msgs Messages) SavedPromptProviderAny() string { return msgs.text(textSavedPromptProviderAny) }
+
+// SavedPromptSaved says "Saved {name}"
+// in the language the app shows under cx.
+func SavedPromptSaved(cx *core.Scope, name string) string { return For(cx).SavedPromptSaved(name) }
+
+// SavedPromptSaved is the package's SavedPromptSaved in the language of msgs.
+func (msgs Messages) SavedPromptSaved(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptSaved(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SavedPromptSaved; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Saved " + msgs.arg(name)
+		case "ja":
+			return name + " を保存しました"
+		case "zh-Hans":
+			return "已保存 " + name
+		}
+	}
+}
+
+// SavedPromptInsert says "Insert"
+// in the language the app shows under cx.
+func SavedPromptInsert(cx *core.Scope) string { return For(cx).SavedPromptInsert() }
+
+// SavedPromptInsert is the package's SavedPromptInsert in the language of msgs.
+func (msgs Messages) SavedPromptInsert() string { return msgs.text(textSavedPromptInsert) }
+
+// SavedPromptRun says "Run"
+// in the language the app shows under cx.
+func SavedPromptRun(cx *core.Scope) string { return For(cx).SavedPromptRun() }
+
+// SavedPromptRun is the package's SavedPromptRun in the language of msgs.
+func (msgs Messages) SavedPromptRun() string { return msgs.text(textSavedPromptRun) }
+
+// SavedPromptMissing says "Fill in {fields}"
+// in the language the app shows under cx.
+func SavedPromptMissing(cx *core.Scope, fields string) string {
+	return For(cx).SavedPromptMissing(fields)
+}
+
+// SavedPromptMissing is the package's SavedPromptMissing in the language of msgs.
+func (msgs Messages) SavedPromptMissing(fields string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptMissing(fields))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SavedPromptMissing; f != nil {
+			return f(fields)
+		}
+		switch lang {
+		case "", "en":
+			return "Fill in " + msgs.arg(fields)
+		case "ja":
+			return fields + " を入力してください"
+		case "zh-Hans":
+			return "请填写 " + fields
+		}
+	}
+}
+
+// SavedPromptNeedsWorkspace says "Open a workspace to run a prompt"
+// in the language the app shows under cx.
+func SavedPromptNeedsWorkspace(cx *core.Scope) string { return For(cx).SavedPromptNeedsWorkspace() }
+
+// SavedPromptNeedsWorkspace is the package's SavedPromptNeedsWorkspace in the language of msgs.
+func (msgs Messages) SavedPromptNeedsWorkspace() string {
+	return msgs.text(textSavedPromptNeedsWorkspace)
+}
+
+// SavedPromptSaveAs says "Save as prompt…"
+// in the language the app shows under cx.
+func SavedPromptSaveAs(cx *core.Scope) string { return For(cx).SavedPromptSaveAs() }
+
+// SavedPromptSaveAs is the package's SavedPromptSaveAs in the language of msgs.
+func (msgs Messages) SavedPromptSaveAs() string { return msgs.text(textSavedPromptSaveAs) }
+
+// SavedPromptDeleteTitle says "Delete {name}?"
+// in the language the app shows under cx.
+func SavedPromptDeleteTitle(cx *core.Scope, name string) string {
+	return For(cx).SavedPromptDeleteTitle(name)
+}
+
+// SavedPromptDeleteTitle is the package's SavedPromptDeleteTitle in the language of msgs.
+func (msgs Messages) SavedPromptDeleteTitle(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptDeleteTitle(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SavedPromptDeleteTitle; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Delete " + msgs.arg(name) + "?"
+		case "ja":
+			return name + " を削除しますか？"
+		case "zh-Hans":
+			return "删除 " + name + "？"
+		}
+	}
+}
+
+// SavedPromptDeleteDescription says "The prompt is removed from this host for every client."
+// in the language the app shows under cx.
+func SavedPromptDeleteDescription(cx *core.Scope) string {
+	return For(cx).SavedPromptDeleteDescription()
+}
+
+// SavedPromptDeleteDescription is the package's SavedPromptDeleteDescription in the language of msgs.
+func (msgs Messages) SavedPromptDeleteDescription() string {
+	return msgs.text(textSavedPromptDeleteDescription)
+}
+
+// SavedPromptResetTitle says "Reset {name} to the default?"
+// in the language the app shows under cx.
+func SavedPromptResetTitle(cx *core.Scope, name string) string {
+	return For(cx).SavedPromptResetTitle(name)
+}
+
+// SavedPromptResetTitle is the package's SavedPromptResetTitle in the language of msgs.
+func (msgs Messages) SavedPromptResetTitle(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptResetTitle(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SavedPromptResetTitle; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Reset " + msgs.arg(name) + " to the default?"
+		case "ja":
+			return name + " を既定に戻しますか？"
+		case "zh-Hans":
+			return "将 " + name + " 恢复为默认？"
+		}
+	}
+}
+
+// SavedPromptResetDescription says "Your edits to this built-in prompt are discarded."
+// in the language the app shows under cx.
+func SavedPromptResetDescription(cx *core.Scope) string { return For(cx).SavedPromptResetDescription() }
+
+// SavedPromptResetDescription is the package's SavedPromptResetDescription in the language of msgs.
+func (msgs Messages) SavedPromptResetDescription() string {
+	return msgs.text(textSavedPromptResetDescription)
 }
 
 // PromptLinkHiddenStripped says "{count, plural, one {Removed # hidden character from the linked prompt} other {Removed # hidden characters from the linked prompt}}"

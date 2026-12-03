@@ -71,6 +71,8 @@ type Runner struct {
 	onRunActivity func(runID string, active bool)
 	// prTriggers polls the change requests of schedules with a PR trigger; nil until SetPRTriggers.
 	prTriggers PRTriggers
+	// restartHold defers due runs and refuses manual ones while the daemon settles for a restart.
+	restartHold bool
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -125,6 +127,13 @@ func (r *Runner) reportRunActivity(runID string, active bool) {
 	if fn != nil {
 		fn(runID, active)
 	}
+}
+
+// SetRestartHold switches the restart hold: while it holds, due runs are deferred (and retried with the deferral backoff, by this daemon or the next) and manual runs are refused. Runs in flight are not touched.
+func (r *Runner) SetRestartHold(hold bool) {
+	r.mu.Lock()
+	r.restartHold = hold
+	r.mu.Unlock()
 }
 
 // SetWorkspaceOps wires workspace creation/archival for schedules with Isolation set.
@@ -777,6 +786,16 @@ func (r *Runner) start(sc protocol.Schedule, manual, takeEvent bool) (protocol.S
 			r.clearDeferral(sc.ID)
 			return protocol.ScheduleRun{}, err
 		}
+	}
+	r.mu.Lock()
+	held := r.restartHold
+	r.mu.Unlock()
+	if held {
+		if manual {
+			return protocol.ScheduleRun{}, errors.New("the daemon is preparing to restart; run the schedule again once it is back")
+		}
+		r.deferRun(sc.ID, protocol.ScheduleDeferDaemonRestart)
+		return protocol.ScheduleRun{}, nil
 	}
 	if reason := r.busyReason(sc, manual); reason != "" {
 		if manual {

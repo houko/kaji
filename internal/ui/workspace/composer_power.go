@@ -92,12 +92,27 @@ func composerStashMenu(cx *core.Scope, app *state.AppState) core.Node {
 									}
 									return locales.ComposerStashAttachments(cx, len(e.Attachments))
 								},
-								Trailing: ui.IconButton{
-									TestID:    "composer-stash-delete-" + strconv.Itoa(index()),
-									Icon:      lucide.X,
-									Size:      20,
-									LabelFunc: func() string { return locales.ComposerStashDelete(cx) },
-									OnPress:   func() { app.Chat.DeleteStash(item().ID) },
+								Trailing: core.View{
+									Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
+									Children: []core.Node{
+										ui.IconButton{
+											TestID:    "composer-stash-save-prompt-" + strconv.Itoa(index()),
+											Icon:      lucide.BookmarkPlus,
+											Size:      20,
+											LabelFunc: func() string { return locales.SavedPromptSaveAs(cx) },
+											OnPress: func() {
+												open.Set(false)
+												app.Prompts.SaveStashAsPrompt(item().ID)
+											},
+										},
+										ui.IconButton{
+											TestID:    "composer-stash-delete-" + strconv.Itoa(index()),
+											Icon:      lucide.X,
+											Size:      20,
+											LabelFunc: func() string { return locales.ComposerStashDelete(cx) },
+											OnPress:   func() { app.Chat.DeleteStash(item().ID) },
+										},
+									},
 								},
 								OnSelect: func() {
 									open.Set(false)
@@ -111,7 +126,7 @@ func composerStashMenu(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// composerSendMenu offers the alternate sends beside Send: start in the background from a new-agent draft, send and start a new agent from an agent, and steer a running turn (T3 Code composer.sendBackground, composer.sendAndNewThread and composer.sendAlternate).
+// composerSendMenu offers the alternate sends beside Send: start in the background from a new-agent draft, send and start a new agent from an agent, and steer a running turn (T3 Code composer.sendBackground, composer.sendAndNewThread and composer.sendAlternate), then the saved prompts to run.
 func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 	open := core.NewSignal(cx, false)
 	empty := func() bool { return strings.TrimSpace(app.ComposerDraft.Get()) == "" }
@@ -177,6 +192,7 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 					app.Chat.StashComposer()
 				},
 			},
+			composerPromptItems(cx, app, func() { open.Set(false) }),
 		},
 	}
 }

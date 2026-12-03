@@ -31,6 +31,7 @@ import (
 	"github.com/yldm/kaji/pkg/daemon/plugins"
 	"github.com/yldm/kaji/pkg/daemon/power"
 	"github.com/yldm/kaji/pkg/daemon/profiles"
+	"github.com/yldm/kaji/pkg/daemon/prompts"
 	"github.com/yldm/kaji/pkg/daemon/providers"
 	"github.com/yldm/kaji/pkg/daemon/resources"
 	"github.com/yldm/kaji/pkg/daemon/schedule"
@@ -94,6 +95,7 @@ type Daemon struct {
 	hub       *hub.Manager
 	speech    *speech.Service
 	mcp       *mcp.Server
+	prompts   *prompts.Library
 	watcher   *workspaceWatcher
 	resources *resources.Monitor
 	conn      *connectedHostsState // connected clients, relay connector, host links/routes, network tunnel
@@ -104,6 +106,8 @@ type Daemon struct {
 	// awake holds the host sleep assertion per DaemonConfig.KeepAwake.
 	awake      *power.Holder
 	unsubAwake func()
+	// gate tracks the work that blocks a restart and the prepare_restart hold (see update_gate.go).
+	gate updateGate
 
 	browserMu      sync.Mutex
 	browserWaiters map[string]chan protocol.BrowserCommandResult
@@ -126,8 +130,9 @@ type Daemon struct {
 	// cleanup runs the workspace cleanup rules daily and remembers measured worktree sizes.
 	cleanup workspaceCleanup
 	moves   agentMoves
-	// searchBackfill indexes timelines older than the agent search index.
-	searchBackfill searchBackfill
+	// mirrors runs this host's mirrors of connected hosts' workspaces; mirrorSrc serves this host's workspaces to their mirrors.
+	mirrors   mirrorRuntime
+	mirrorSrc mirrorSources
 
 	diffSubs checkoutDiffSubs
 	// reviewNotesMu serializes the read-modify-write of diff review notes across clients.
@@ -271,9 +276,10 @@ func Start(opts Options) (*Daemon, error) {
 	d.initPluginRuntime()
 	d.wireLiveUsage()
 	d.wireAutoReview()
-	d.wireTitleGenerator()
+	d.wireAgentReader()
 	d.workflows = workflows.NewEngine(st, am, func(run protocol.WorkflowRun) {
 		d.keepAwakeWorkflowRun(run)
+		d.trackWorkflowRun(run)
 		d.broadcastSessionEvent(protocol.MsgWorkflowUpdateEvent, run)
 	})
 	d.terminals = terminal.NewManager(func(info protocol.TerminalInfo) {
@@ -312,10 +318,13 @@ func Start(opts Options) (*Daemon, error) {
 		d.boards.Kick()
 	})
 	d.wireKeepAwake()
+	d.wireUpdateGate()
 	d.cr = d.newChangeRequestRuntime(opts.ChangeRequestPollInterval)
 	sched.SetPRTriggers(d.cr.triggers)
+	d.prompts = prompts.NewLibrary(st, d.git, am, cfgMgr.Config)
 	d.mcp = mcp.NewServer(st, am, d.git, mcp.ExtendedDeps{
 		Profiles:       d.profiles,
+		Prompts:        d.prompts,
 		Workflows:      d.workflows,
 		ChangeRequests: d.cr.watches,
 		Browser:        daemonBrowserTools{d: d},
@@ -332,7 +341,10 @@ func Start(opts Options) (*Daemon, error) {
 		d.maybeAutoArchiveMergedPR(cwd, status)
 	}); werr == nil {
 		d.watcher = w
-		d.watcher.SetOnTouch(d.refreshCheckoutDiffs)
+		d.watcher.SetOnTouch(func(root string) {
+			d.touchWorkspaceMirrors(root)
+			d.refreshCheckoutDiffs(root)
+		})
 		d.watcher.StartPoll(prPollInterval, d.autoArchivePollRoots)
 		if existingWS, err := st.ListWorkspaces(false); err == nil {
 			for _, ws := range existingWS {
@@ -424,12 +436,15 @@ func Start(opts Options) (*Daemon, error) {
 		ServiceManaged: opts.ServiceManaged,
 		StartedAt:      d.startedAt,
 		Embedded:       opts.Embedded,
+		Executable:     daemonExecutable(opts.Embedded),
 	})
 
 	go func() {
 		_ = d.httpServer.Serve(ln)
 	}()
 	d.startPluginRuntime()
+	// Prompts the previous daemon held for its restart start now.
+	go d.agents.ResumeHeldTurns()
 	d.logger().Info("daemon listening", "addr", d.listenAddr, "serverId", cfgMgr.ServerID())
 	return d, nil
 }
@@ -470,6 +485,7 @@ func (d *Daemon) Close() {
 	if d.agents != nil {
 		d.agents.CaptureRunningForRestart()
 	}
+	d.stopMirrors()
 	d.stopConnectedHosts()
 	if d.tunnels != nil {
 		d.tunnels.CloseAll()
@@ -496,6 +512,7 @@ func (d *Daemon) Close() {
 	if d.unsubAwake != nil {
 		d.unsubAwake()
 	}
+	d.closeUpdateGate()
 	for _, c := range clients {
 		c.close()
 	}
@@ -796,15 +813,16 @@ func (d *Daemon) sendServerInfo(client *wsClient) {
 	perms := client.perms.list()
 	client.mu.Unlock()
 	payload, _ := json.Marshal(protocol.ServerInfoPayload{
-		Status:       "server_info",
-		ServerID:     d.cfgMgr.ServerID(),
-		Hostname:     host,
-		Version:      Version,
-		OS:           runtime.GOOS,
-		Arch:         runtime.GOARCH,
-		HomeDir:      d.cfgMgr.HomeDir(),
-		Generation:   d.store.Generation(),
-		RelayEnabled: cfg.RelayEnabled,
+		Status:          "server_info",
+		ServerID:        d.cfgMgr.ServerID(),
+		Hostname:        host,
+		Version:         Version,
+		ProtocolVersion: protocol.ProtocolVersion,
+		OS:              runtime.GOOS,
+		Arch:            runtime.GOARCH,
+		HomeDir:         d.cfgMgr.HomeDir(),
+		Generation:      d.store.Generation(),
+		RelayEnabled:    cfg.RelayEnabled,
 		Features: protocol.ServerFeatures{
 			OwnedSubscriptions:      true,
 			DirectorySync:           true,
@@ -822,6 +840,7 @@ func (d *Daemon) sendServerInfo(client *wsClient) {
 			WholeTurnTimeline:       true,
 			DaemonLifecycle:         true,
 			TerminalsSurviveRestart: d.terminals.SurvivesRestart(),
+			UpdateGate:              true,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),
@@ -934,6 +953,15 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 		var meta protocol.FileBeginMeta
 		if err := json.Unmarshal(frame.Payload, &meta); err != nil {
 			sendErr("invalid file transfer metadata")
+			return
+		}
+		if meta.MirrorPackage != "" {
+			// Mirror packages only travel from this host to the mirror.
+			if meta.Direction != "download" {
+				sendErr("mirror parts can only be downloaded")
+				return
+			}
+			go d.sendMirrorPart(client, frame.StreamID, meta)
 			return
 		}
 		if meta.MoveID != "" {
@@ -1056,6 +1084,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		return
 	}
 	if d.handleWorkspaceStatusRPC(client, sm) {
+		return
+	}
+	if d.handleMuteLabelsRPC(client, sm) {
 		return
 	}
 	if d.handleScheduleWebhookRPC(client, sm) {
@@ -1891,7 +1922,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.handleLifecycleSessionRPC(ctx, client, sm) {
 			return
 		}
-		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handleAgentMoveRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handleAgentMoveRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}

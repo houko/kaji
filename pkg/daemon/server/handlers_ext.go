@@ -295,6 +295,11 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			Variables  map[string]string `json:"variables"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
+		if d.restartHeld() {
+			// A run started now would be cut short by the restart the hold prepares.
+			d.sendSessionReply(client, protocol.MsgWorkflowRunResp, sm.RequestID, protocol.WorkflowRun{}, errRestartHold)
+			return true
+		}
 		run, err := d.workflows.Run(req.WorkflowID, req.Cwd, req.Variables)
 		d.sendSessionReply(client, protocol.MsgWorkflowRunResp, sm.RequestID, run, err)
 		return true
@@ -527,7 +532,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	if d.handleReviewNotesRPC(client, sm) {
 		return true
 	}
-	if d.handleBoardsRPC(ctx, client, sm) {
+	if d.handlePromptsRPC(ctx, client, sm) {
 		return true
 	}
 	if d.handleFileObservationRPC(ctx, client, sm) {

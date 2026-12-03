@@ -116,6 +116,8 @@ type FileBeginMeta struct {
 	// MoveID uploads Path as a part of an agent move package into the daemon's staging area instead of Cwd; SHA256 is the part's digest, checked when the upload ends.
 	MoveID string `json:"moveId,omitempty"`
 	SHA256 string `json:"sha256,omitempty"`
+	// MirrorPackage downloads Path as a part of the workspace mirror package with this ID (WorkspaceMirrorPackage.PackageID) instead of a file under Cwd.
+	MirrorPackage string `json:"mirrorPackage,omitempty"`
 }
 
 // FileTransferChunkSize is 256 KiB per Paseo's architecture spec.

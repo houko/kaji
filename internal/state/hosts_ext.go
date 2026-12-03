@@ -36,6 +36,8 @@ type HostWorkspace struct {
 	HostID    string
 	HostName  string
 	HostColor string
+	// ServerID is the host daemon's serverId, which names it among the local daemon's connected hosts.
+	ServerID  string
 	Workspace protocol.Workspace
 }
 
@@ -169,9 +171,10 @@ func (s *AppState) AddSSHHost(name, target string, sshPort, daemonPort int, pass
 	return nil
 }
 
-// afterHostConnected runs once the active host is connected: it observes connected clients, loads the host's keep-awake status and refreshes the background sessions of the other saved hosts.
+// afterHostConnected runs once the active host is connected: it observes connected clients, loads the host's keep-awake status and busy report and refreshes the background sessions of the other saved hosts.
 func (s *AppState) afterHostConnected(cl *client.Client) {
 	s.refreshKeepAwake(cl)
+	s.refreshDaemonBusy(cl)
 	s.refreshScheduleRuntime(cl)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -182,6 +185,7 @@ func (s *AppState) afterHostConnected(cl *client.Client) {
 		s.Shell.refreshChangeRequestWatches(ctx)
 	}()
 	s.Scope.Post(s.SyncBackgroundHosts)
+	s.Scope.Post(s.Mirror.Refresh)
 	s.Resources.loadPressure(cl)
 }
 
@@ -196,12 +200,25 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 	case protocol.MsgHubHostsChanged:
 		var hosts []protocol.ConnectedHost
 		if json.Unmarshal(sm.Data, &hosts) == nil {
-			s.Scope.Post(func() { s.HubHosts.Set(hosts) })
+			s.Scope.Post(func() {
+				s.HubHosts.Set(hosts)
+				if s.ActiveHostID.GetUntracked() == localHostID {
+					s.Mirror.Hosts.Set(hosts)
+				}
+			})
 		}
+	case protocol.MsgMirrorChanged:
+		s.Scope.Post(func() {
+			if s.ActiveHostID.GetUntracked() == localHostID {
+				s.Mirror.handleLocalEvent(sm)
+			}
+		})
 	case protocol.MsgTunnelExposureChanged:
 		s.RefreshTunnelsAndHub()
 	case protocol.MsgKeepAwakeChanged:
 		s.handleKeepAwakeChanged(sm.Data)
+	case protocol.MsgDaemonBusyChanged:
+		s.handleDaemonBusyChanged(sm.Data)
 	case protocol.MsgScheduleRuntimeSnapshot:
 		s.handleScheduleRuntime(sm.Data)
 	case protocol.MsgAgentPRRefsEvent:
@@ -224,6 +241,8 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		if json.Unmarshal(sm.Data, &update) == nil {
 			s.Scope.Post(func() { s.ReviewNotes.apply(update) })
 		}
+	case protocol.MsgPromptsChangedEvent:
+		s.Scope.Post(s.Prompts.Refresh)
 	case protocol.MsgHostPressureEvent:
 		var ev protocol.HostPressureEvent
 		if json.Unmarshal(sm.Data, &ev) == nil {
@@ -320,6 +339,12 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry) {
 				OnWorkspaceUpdate: func(w protocol.Workspace) {
 					s.Scope.Post(func() { s.upsertHostWorkspace(host, w) })
 				},
+				OnEvent: func(sm protocol.SessionMessage) {
+					// Mirrors live on the local daemon, which is a background host while another one is active.
+					if host.ID == localHostID {
+						s.Scope.Post(func() { s.Mirror.handleLocalEvent(sm) })
+					}
+				},
 				OnDisconnect: func(error) { once.Do(func() { close(disconnected) }) },
 			})
 			cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -332,8 +357,11 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry) {
 			cancel()
 			if lerr == nil {
 				attempt = 0
-				s.Scope.Post(func() { s.setHostWorkspaces(host.ID, host, list) })
 				s.setBackgroundClient(host.ID, cl, true)
+				s.Scope.Post(func() { s.setHostWorkspaces(host.ID, host, list) })
+				if host.ID == localHostID {
+					s.Scope.Post(func() { s.Mirror.load(cl) })
+				}
 				select {
 				case <-ctx.Done():
 				case <-disconnected:
@@ -371,6 +399,16 @@ func (s *AppState) setBackgroundClient(hostID string, cl *client.Client, live bo
 	s.hostExt.mu.Unlock()
 }
 
+// backgroundServerID returns the serverId of a background host's live session, "" while it is not connected.
+func (s *AppState) backgroundServerID(hostID string) string {
+	s.hostExt.mu.Lock()
+	defer s.hostExt.mu.Unlock()
+	if b := s.hostExt.bg[hostID]; b != nil && b.cli != nil {
+		return b.cli.ServerInfo().ServerID
+	}
+	return ""
+}
+
 func sortHostWorkspaces(list []HostWorkspace) {
 	sort.SliceStable(list, func(i, j int) bool {
 		if list[i].HostName != list[j].HostName {
@@ -382,6 +420,7 @@ func sortHostWorkspaces(list []HostWorkspace) {
 
 // setHostWorkspaces replaces one host's entries in RemoteWorkspaces; a nil list removes them.
 func (s *AppState) setHostWorkspaces(hostID string, host HostEntry, list []protocol.Workspace) {
+	serverID := s.backgroundServerID(hostID)
 	cur := s.RemoteWorkspaces.GetUntracked()
 	next := make([]HostWorkspace, 0, len(cur)+len(list))
 	for _, hw := range cur {
@@ -393,7 +432,7 @@ func (s *AppState) setHostWorkspaces(hostID string, host HostEntry, list []proto
 		if w.Archived {
 			continue
 		}
-		next = append(next, HostWorkspace{HostID: hostID, HostName: host.Name, HostColor: host.Color, Workspace: w})
+		next = append(next, HostWorkspace{HostID: hostID, HostName: host.Name, HostColor: host.Color, ServerID: serverID, Workspace: w})
 	}
 	sortHostWorkspaces(next)
 	s.RemoteWorkspaces.Set(next)
@@ -409,7 +448,7 @@ func (s *AppState) upsertHostWorkspace(host HostEntry, w protocol.Workspace) {
 		next = append(next, hw)
 	}
 	if !w.Archived {
-		next = append(next, HostWorkspace{HostID: host.ID, HostName: host.Name, HostColor: host.Color, Workspace: w})
+		next = append(next, HostWorkspace{HostID: host.ID, HostName: host.Name, HostColor: host.Color, ServerID: s.backgroundServerID(host.ID), Workspace: w})
 	}
 	sortHostWorkspaces(next)
 	s.RemoteWorkspaces.Set(next)

@@ -215,7 +215,7 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateAgentMoves(); err != nil {
 		return err
 	}
-	return s.migrateTitleSources()
+	return s.migrateMirrors()
 }
 
 func (s *Store) loadSequences() {

@@ -79,9 +79,14 @@ func (d *Daemon) startConnectedHosts() {
 		net:    nettunnel.NewService(nettunnel.Options{}),
 		routes: make(map[string]*hostRoute),
 	}
-	d.conn.links = hub.NewLinkManager(d.store, d.cfgMgr.ServerID(), d.broadcastHostsChanged)
+	d.conn.links = hub.NewLinkManager(d.store, d.cfgMgr.ServerID(), func() {
+		d.broadcastHostsChanged()
+		d.mirrorHostsChanged()
+	})
+	d.startMirrors()
 	d.conn.links.Sync()
 	d.mcp.SetRemoteHosts(mcpRemoteHosts{d: d})
+	d.agents.SetRemoteAgents(mcpRemoteHosts{d: d})
 	d.tunnels.OnChange(func(e protocol.TunnelExposure) {
 		d.broadcastSessionEvent(protocol.MsgTunnelExposureChanged, e)
 	})

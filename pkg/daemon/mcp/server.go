@@ -15,6 +15,7 @@ import (
 	"github.com/yldm/kaji/pkg/daemon/boards"
 	"github.com/yldm/kaji/pkg/daemon/git"
 	"github.com/yldm/kaji/pkg/daemon/profiles"
+	"github.com/yldm/kaji/pkg/daemon/prompts"
 	"github.com/yldm/kaji/pkg/daemon/store"
 	"github.com/yldm/kaji/pkg/daemon/workflows"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -31,8 +32,8 @@ type ExtendedDeps struct {
 	Config func() protocol.DaemonConfig
 	// ChangeRequests backs the subscribe_change_request / unsubscribe_change_request tools.
 	ChangeRequests *prwatch.Watches
-	// Boards backs the Kanban board tools; nil leaves them out.
-	Boards *boards.Dispatcher
+	// Prompts backs list_prompts and run_prompt; nil leaves them out.
+	Prompts *prompts.Library
 	// Principal re-reads an outside client's access principal at call time; ok is false once it is revoked or expired. Nil trusts the principal fixed at session start.
 	Principal func(id string) (protocol.AccessPrincipal, bool)
 }
@@ -46,6 +47,9 @@ type DaemonOps interface {
 	ArchiveWorkspace(ctx context.Context, workspaceID string, removeWorktree bool) (protocol.Workspace, error)
 	SetWorkspaceSnooze(req protocol.WorkspaceSnoozeRequest) (protocol.Workspace, error)
 	SetWorkspaceStatus(req protocol.WorkspaceStatusRequest) (protocol.Workspace, error)
+	SetWorkspaceMute(req protocol.WorkspaceMuteRequest) (protocol.Workspace, error)
+	// EditWorkspaceLabels adds and removes a workspace's labels by name, creating the labels a new name needs.
+	EditWorkspaceLabels(req protocol.WorkspaceLabelsEditRequest) (protocol.WorkspaceLabelsEditResponse, error)
 
 	ListTerminals(workspaceID string) []protocol.TerminalInfo
 	CreateTerminal(req protocol.CreateTerminalRequest) (protocol.TerminalInfo, error)
@@ -206,13 +210,14 @@ func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincip
 		}
 	}
 	s.registerAgentTools(c)
+	s.registerAgentReadTools(c)
 	s.registerGoalTools(c)
-	s.registerCompactionTools(c)
+	s.registerPromptTools(c)
 	s.registerLeadTools(c)
 	registerRemoteHostTools(c, s.remote)
 	registerMoveTools(c, s)
 	s.registerWorkspaceTools(c)
-	s.registerTitleTools(c)
+	s.registerLabelTools(c)
 	s.registerTerminalTools(c)
 	s.registerProviderTools(c)
 	s.registerScheduleTools(c)

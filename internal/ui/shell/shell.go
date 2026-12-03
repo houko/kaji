@@ -131,6 +131,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 
 	// Handle incoming kaji://pair?..., kaji://agent/<id> and kaji://terminal/<workspace>/<id> deep links (paseo:// too) on desktop and mobile, agent links (kaji://h/<serverId>/agent/<agentId>) that wait until their agent loads, and prompt links that wait until their project has a workspace.
 	app.WatchPendingAgentLinks(cx)
+	app.WatchDaemonUpdate(cx)
 	app.WatchPendingPromptLinks(cx)
 	handleLinks := func(links []string) {
 		for _, u := range links {
@@ -340,20 +341,18 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				},
 			}
 		},
-		Children: []core.Node{
-			// A sidebar row dragged onto the chat's right edge opens in the agent split.
-			dragdrop.Area{Children: []core.Node{
-				// Wide pinned Left Sidebar
-				core.Show{
-					When: func() bool { return !isCompact.Get() && app.SidebarOpen.Get() },
-					Then: func(cx *core.Scope) core.Node {
-						return core.View{
-							Style: core.Style{Width: core.Pt(264), FlexShrink: core.NoShrink},
-							Children: []core.Node{
-								sidebar.View{App: app},
-							},
-						}
-					},
+		// One drag area for the window, so a sidebar row can be dropped on the composer to mention its agent.
+		Children: []core.Node{dragdrop.Area{Children: []core.Node{
+			// Wide pinned Left Sidebar
+			core.Show{
+				When: func() bool { return !isCompact.Get() && app.SidebarOpen.Get() },
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{Width: core.Pt(264), FlexShrink: core.NoShrink},
+						Children: []core.Node{
+							sidebar.View{App: app},
+						},
+					}
 				},
 
 				// Main screen content
@@ -386,10 +385,9 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				// Rebindable keyboard shortcuts
 				shortcuts.Bindings(app, func(id string) bool { return runAction(cx, app, id) }),
 
-				// Toast stack (bottom-end so it never obscures the workspace header or agent toolbar)
-				ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Polite: true},
-			}},
-		},
+			// Toast stack (bottom-end so it never obscures the workspace header or agent toolbar)
+			ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Polite: true},
+		}}},
 	}
 }
 

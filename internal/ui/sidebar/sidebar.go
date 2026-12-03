@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/internal/ui/usageview"
 	"github.com/yldm/kaji/locales"
@@ -186,6 +187,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 				},
 			},
 
+			// The label the list is filtered by, clearable wherever the filter came from (a chip in the bar above, on a row or in the workspace header).
+			shellkit.LabelFilterChip(cx, app),
+
 			// Workspace list
 			core.Scroll{
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
@@ -255,6 +259,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			},
 
 			hostPressureNotice(cx, app),
+			daemonUpdateNotice(cx, app),
 
 			// Bottom navigation items
 			core.View{
@@ -376,12 +381,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 					JustifyContent: core.JustifyCenter,
 				},
 				StyleFunc: func() core.Style {
-					w := item()
-					key := w.ProjectID
-					if key == "" {
-						key = w.Title
-					}
-					return core.Style{Background: theme.IdentityFill(theme.DeriveIdentityName(key))}
+					return core.Style{Background: rowIdentityColor(app, item())}
 				},
 				Children: []core.Node{
 					core.Text{
@@ -444,6 +444,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 									}
 								},
 							},
+							rowMutedGlyph(cx, item),
 							provenanceBadge(cx, app, item),
 							core.Text{
 								ContentFunc: func() string {
@@ -535,21 +536,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 			trigger = treeRow(cx, app, item, nest, row)
 		}
 	}
-	// Dragged onto the chat's right edge, the row opens the workspace's most recent agent in the split; its menu's Open in split does the same.
-	trigger = dragdrop.Source{
-		View: core.View{
-			LabelFunc: func() string { return item().Title },
-			Style:     core.Style{MinWidth: core.Pt(0)},
-			Children:  []core.Node{trigger},
-		},
-		Data: func() any {
-			if app.CompactLayout.GetUntracked() {
-				return nil
-			}
-			return state.AgentSplitDrag{WorkspaceID: item().ID}
-		},
-		Preview: func(any) core.Node { return splitDragPreview(cx, item().Title) },
-	}
+	trigger = withLabelChips(cx, app, item, nest, trigger)
 	return ui.ContextMenu{
 		Trigger: trigger,
 		Children: []core.Node{
@@ -616,6 +603,14 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 				When: func() bool { return !item().Archived },
 				Then: func(cx *core.Scope) core.Node { return snoozeSubmenu(cx, app, item) },
 			},
+			core.Show{
+				When: func() bool { return !item().Archived },
+				Then: func(cx *core.Scope) core.Node { return rowMuteMenu(cx, app, item) },
+			},
+			core.Show{
+				When: func() bool { return !item().Archived },
+				Then: func(cx *core.Scope) core.Node { return shellkit.ColorMenu(cx, app, item) },
+			},
 			ui.MenuItem{
 				TestID:   "ws-menu-rename-" + item().ID,
 				TextFunc: func() string { return locales.ShellRename(cx) },
@@ -643,6 +638,22 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 				TextFunc: func() string { return locales.ShellSelect(cx) },
 				Icon:     lucide.SquareCheck,
 				OnSelect: func() { sh.PressWorkspaceRow(item().ID, core.Modifiers{Shift: true}, false, nil) },
+			},
+			core.Show{
+				// While another host is active, its workspaces can be mirrored into a checkout on this machine when the local daemon is linked to it.
+				When: func() bool {
+					return app.ActiveHostID.Get() != "local" && !item().Archived && app.Mirror.CanMirror(app.ServerInfo.Get().ServerID)
+				},
+				Then: func(cx *core.Scope) core.Node {
+					return ui.MenuItem{
+						TestID:   "ws-menu-mirror-" + item().ID,
+						TextFunc: func() string { return locales.WorkspaceMirrorAction(cx) },
+						Icon:     lucide.FolderSync,
+						OnSelect: func() {
+							app.Mirror.OpenActive(item())
+						},
+					}
+				},
 			},
 			ui.MenuItem{
 				TextFunc: func() string { return locales.ShellArchiveProject(cx) },

@@ -187,6 +187,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 														MaxLines:    1,
 														Style:       core.Style{FontSize: 12, MaxWidth: core.Pt(180)},
 													},
+													agentMutedGlyph(cx, item),
 													core.Show{
 														When: func() bool { return len(app.AgentPRRefsFor(item().ID)) > 0 },
 														Then: func(cx *core.Scope) core.Node { return agentPRBadge(cx, app, item().ID) },
@@ -209,7 +210,13 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 														TextFunc: func() string { return locales.AgentMoveAction(cx) },
 														OnSelect: func() { app.AgentMove.Open(item().ID, "", "") },
 													},
-													openInSplitItem(cx, app, "agent-tab-split-"+item().ID, func() string { return item().ID }),
+													agentMuteMenu(cx, app, item),
+													ui.MenuItem{
+														TestID:   "agent-tab-copy-link-" + item().ID,
+														Icon:     lucide.Link,
+														TextFunc: func() string { return locales.ComposerCopyAgentLink(cx) },
+														OnSelect: func() { app.CopyAgentLink(item().ID) },
+													},
 													ui.MenuItem{
 														TestID:   "agent-tab-archive-" + item().ID,
 														Icon:     lucide.Archive,
@@ -257,6 +264,11 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 							archiveAgent := func() {
 								if ag := app.SelectedAgent(); ag != nil {
 									app.ArchiveAgent(ag.ID)
+								}
+							}
+							copyAgentLink := func() {
+								if ag := app.SelectedAgent(); ag != nil {
+									app.CopyAgentLink(ag.ID)
 								}
 							}
 							forkAgent := func() {
@@ -367,6 +379,12 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 														},
 													},
 													ui.MenuItem{
+														TestID:   "btn-copy-agent-link",
+														Icon:     lucide.Link,
+														TextFunc: func() string { return locales.ComposerCopyAgentLink(cx) },
+														OnSelect: func() { chatMoreOpen.Set(false); copyAgentLink() },
+													},
+													ui.MenuItem{
 														TestID:   "btn-archive-agent",
 														Icon:     lucide.Archive,
 														TextFunc: func() string { return locales.AgentArchive(cx) },
@@ -439,6 +457,13 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 												Size:      26,
 												LabelFunc: func() string { return locales.AgentRewind(cx) },
 												OnPress:   rewindAgent,
+											},
+											ui.IconButton{
+												TestID:    "btn-copy-agent-link",
+												Icon:      lucide.Link,
+												Size:      26,
+												LabelFunc: func() string { return locales.ComposerCopyAgentLink(cx) },
+												OnPress:   copyAgentLink,
 											},
 											ui.IconButton{
 												TestID:    "btn-archive-agent",
@@ -542,7 +567,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 							}
 						},
 					},
-					core.View{
+					composerDropTarget(cx, app, core.View{
 						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760)},
 						// chat.Composer reports neither its focus nor its arrow keys, so the wrapper follows the focus inside it and binds Up/Down only while it holds the focus over an empty or recalled draft. See https://github.com/nsgo-dev/nsgo/issues/2971.
 						OnFocusIn: func() {
@@ -618,6 +643,21 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 											}
 										}
 									}
+									// Saved prompts, picked by a token the composer swaps for the rendered prompt or its field form (see state.PromptsState).
+									for i, sp := range app.Prompts.Candidates(query) {
+										if i >= 6 {
+											break
+										}
+										out = append(out, chat.Suggestion{
+											SuggestItem: base.SuggestItem{
+												ID:     "prompt:" + sp.Name,
+												Label:  "/" + sp.Name,
+												Detail: savedPromptDetail(cx, sp),
+												Insert: state.PromptMention(sp.Name) + " ",
+											},
+											Icon: lucide.ScrollText,
+										})
+									}
 									for _, sk := range app.Skills.GetUntracked() {
 										if q == "" || strings.Contains(strings.ToLower(sk.Name), q) {
 											out = append(out, chat.Suggestion{
@@ -634,24 +674,12 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 											}
 										}
 									}
-									// Other agents of this session, referenced by identity (T3 Code ThreadLinkPicker).
-									wsTitles := map[string]string{}
-									for _, w := range app.Workspaces.GetUntracked() {
-										wsTitles[w.ID] = w.Title
-									}
+									// Other agents, active, archived or on connected hosts, referenced by identity (T3 Code ThreadLinkPicker).
 									for i, a := range app.AgentRefCandidates(query) {
-										if i >= 5 {
+										if i >= agentRefSuggestions {
 											break
 										}
-										out = append(out, chat.Suggestion{
-											SuggestItem: base.SuggestItem{
-												ID:     "agent:" + a.ID,
-												Label:  "@" + a.Title,
-												Detail: wsTitles[a.WorkspaceID],
-												Insert: state.AgentMention(a.ID) + " ",
-											},
-											Icon: lucide.Bot,
-										})
+										out = append(out, agentRefSuggestion(cx, a))
 									}
 									for _, f := range app.WorkspaceFiles.GetUntracked() {
 										if q == "" || strings.Contains(strings.ToLower(f.Path), q) {
@@ -679,7 +707,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 								},
 							},
 						},
-					},
+					}),
 				},
 			},
 		},
@@ -769,7 +797,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 														Variant: ui.ButtonOutline,
 														Size:    ui.SizeSmall,
 														OnPress: func() {
-															app.OpenAgentDeepLink(state.AgentDeepLink{ServerID: app.ServerInfo.GetUntracked().ServerID, AgentID: att.Path})
+															app.OpenAgentDeepLink(app.AgentRefChipLink(att.Path))
 														},
 													}
 												}

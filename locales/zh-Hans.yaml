@@ -36,6 +36,8 @@ sidebarNoWorkspacesDesc:
   message: 打开项目或创建 worktree 以开始使用编程智能体。
 sidebarAllLabels:
   message: 全部标签
+sidebarClearLabelFilter:
+  message: "清除标签筛选"
 sidebarPinned:
   message: 已固定
 sidebarActive:
@@ -234,6 +236,60 @@ agentMoveProposalCopy:
   message: "代理请求将自身复制到 {host}。"
 agentMoveProposalReview:
   message: "查看"
+workspaceMirrorAction:
+  message: "镜像到本地检出…"
+workspaceMirrorTitle:
+  message: "镜像到本地检出"
+workspaceMirrorSource:
+  message: "{host} 上的 {workspace}"
+workspaceMirrorCheckout:
+  message: "本地检出"
+workspaceMirrorCheckoutPlaceholder:
+  message: "此仓库的一个干净检出所在的文件夹"
+workspaceMirrorBrowse:
+  message: "选择…"
+workspaceMirrorChecking:
+  message: "正在检查本地检出…"
+workspaceMirrorBranch:
+  message: "检出 {branch}"
+workspaceMirrorModeLive:
+  message: "实时"
+workspaceMirrorModeOnce:
+  message: "一次"
+workspaceMirrorModeLiveHint:
+  message: "持续跟随智能体的提交和改动，直到你停止。修改本地检出会暂停镜像。"
+workspaceMirrorModeOnceHint:
+  message: "复制工作区当前的状态。"
+workspaceMirrorStart:
+  message: "开始镜像"
+workspaceMirrorTo:
+  message: "正在镜像到 {dir}"
+workspaceMirrorFrom:
+  message: "正在从 {host} 镜像"
+workspaceMirrorStateLive:
+  message: "实时"
+workspaceMirrorStateSyncing:
+  message: "同步中"
+workspaceMirrorStateApplied:
+  message: "已应用一次"
+workspaceMirrorPaused:
+  message: "镜像已暂停"
+workspaceMirrorPauseLocalChanges:
+  message: "检测到本地修改"
+workspaceMirrorPauseSourceOffline:
+  message: "{host} 已离线"
+workspaceMirrorPauseTooLarge:
+  message: "改动过大，请先推送分支"
+workspaceMirrorPauseFailed:
+  message: "同步失败"
+workspaceMirrorPause:
+  message: "暂停"
+workspaceMirrorResume:
+  message: "继续"
+workspaceMirrorStop:
+  message: "停止镜像"
+workspaceMirrorStopRestore:
+  message: "停止并切回 {branch}"
 agentMoveProposalDismiss:
   message: "拒绝"
 agentPRChecksFailed:
@@ -644,6 +700,8 @@ navUsage:
   message: 用量
 settingsProfiles:
   message: 配置与技能
+settingsPrompts:
+  message: 提示词
 settingsTunnelsHub:
   message: 隧道与多机互联
 settingsUpdatesTitle:
@@ -1606,6 +1664,46 @@ inboxSnoozeTime:
   message: "时间"
 inboxSnoozeInvalid:
   message: "请选择一年内的未来时间。"
+workspaceMute:
+  message: "静音通知"
+workspaceUnmute:
+  message: "取消静音"
+muteHint:
+  message: "保留在列表中，但不发通知"
+muteOneHour:
+  message: "1 小时"
+muteTomorrow:
+  message: "直到明天"
+muteAlways:
+  message: "始终"
+mutedLabel:
+  message: "通知已静音"
+mutedUntil:
+  message: "静音至 {time}"
+workspaceColor:
+  message: "颜色"
+workspaceColorNone:
+  message: "无"
+colorViolet:
+  message: "紫罗兰"
+colorSky:
+  message: "天蓝"
+colorEmerald:
+  message: "翠绿"
+colorOrange:
+  message: "橙色"
+colorPink:
+  message: "粉色"
+colorIndigo:
+  message: "靛蓝"
+colorTeal:
+  message: "青色"
+colorRed:
+  message: "红色"
+colorAmber:
+  message: "琥珀"
+colorBlue:
+  message: "蓝色"
 settingsNotifications:
   message: 通知
 notifyEnabled:
@@ -1672,6 +1770,10 @@ notifyTitleTerminalFinished:
   message: 终端命令完成
 notifyTerminalFinishedDetail:
   message: 当终端中的智能体完成时
+notifyMutedUrgent:
+  message: "静音工作区的请求"
+notifyMutedUrgentDetail:
+  message: "工作区或智能体静音时，权限请求和提问仍会通知"
 notifyPermission:
   message: 系统权限
 notifyPermissionGranted:
@@ -2480,6 +2582,8 @@ schedulesDeferredUserActive:
   message: "智能体正在对话，{time} 重试"
 schedulesDeferredUsageLimit:
   message: "已达用量上限，{time} 重试"
+schedulesDeferredDaemonRestart:
+  message: "守护进程正在为更新重启，{time} 重试"
 scriptsHealthPending:
   message: "启动中"
 scriptsHealthHealthy:
@@ -2540,6 +2644,62 @@ daemonKeepAwakeActive:
   message: "正在保持电脑唤醒"
 daemonKeepAwakeFailed:
   message: "无法保持唤醒：{reason}"
+daemonRunningWork:
+  message: "运行中的工作"
+daemonRunningWorkDetail:
+  message: "更新只会在这些工作结束后重启守护进程。终端在重启后保持打开。"
+daemonBusyIdle:
+  message: "空闲"
+daemonBusyTurns:
+  message: "{count} 个运行中的智能体"
+daemonBusySchedules:
+  message: "{count} 个定时任务运行"
+daemonBusyWorkflows:
+  message: "{count} 个工作流运行"
+daemonBusyMoves:
+  message: "{count} 个智能体迁移"
+daemonBusySeparator:
+  message: "、"
+daemonBusyScheduleItem:
+  message: "{title}（定时任务）"
+daemonBusyWorkflowItem:
+  message: "{title}（工作流）"
+daemonBusyMoveItem:
+  message: "{title}（迁移）"
+daemonUpdateRestartsPerDay:
+  message: "每日更新重启次数"
+daemonUpdateRestartsPerDayDetail:
+  message: "当天超过此次数的守护进程重启会推迟到第二天。"
+daemonUpdateReady:
+  message: "守护进程更新已就绪（v{from} → v{to}）"
+daemonUpdateWaiting:
+  message: "正在等待 {work}"
+daemonUpdateIdle:
+  message: "守护进程空闲后立即重启"
+daemonUpdateCapped:
+  message: "已达每日重启上限 · {time} 后重启"
+daemonUpdateIncompatible:
+  message: "此应用需要重启守护进程才能完整工作"
+daemonUpdatePreparing:
+  message: "正在等待运行中的工作结束…"
+daemonUpdateReplacing:
+  message: "正在重启守护进程…"
+daemonUpdateFailed:
+  message: "守护进程更新到 v{to} 失败"
+daemonUpdateFailedEarlier:
+  message: "上次未能启动；点击“立即重启”再试一次"
+daemonUpdateRolledBack:
+  message: "更新失败，已回滚到 v{version}"
+daemonUpdateLog:
+  message: "日志：{path}"
+daemonUpdateRestartNow:
+  message: "立即重启"
+daemonUpdateDismiss:
+  message: "关闭"
+daemonUpdateConfirmTitle:
+  message: "立即重启守护进程？"
+daemonUpdateConfirmStops:
+  message: "立即重启会停止以下工作："
 quitGuardAgentsRunning:
   message: "{count} 个智能体正在运行"
 quitGuardPressAgain:
@@ -2892,6 +3052,92 @@ composerCopyPromptLink:
   message: 复制提示词链接
 composerPromptLinkCopied:
   message: 已复制提示词链接
+savedPromptsSection:
+  message: 已保存的提示词
+savedPromptNew:
+  message: 新建提示词
+savedPromptEdit:
+  message: 编辑
+savedPromptReset:
+  message: 恢复默认
+savedPromptScopeBuiltin:
+  message: 内置
+savedPromptScopeDaemon:
+  message: 本主机
+savedPromptScopeRepo:
+  message: 仓库
+savedPromptEdited:
+  message: 已修改
+savedPromptRepoSource:
+  message: "在仓库的 {source} 中修改"
+savedPromptRepoError:
+  message: "已跳过部分仓库提示词：{error}"
+savedPromptEditorEdit:
+  message: "编辑 {name}"
+savedPromptName:
+  message: 名称
+savedPromptNameHint:
+  message: 小写字母、数字和连字符
+savedPromptTitle:
+  message: 标题
+savedPromptDescription:
+  message: 描述
+savedPromptBody:
+  message: 模板
+savedPromptVariables:
+  message: 变量
+savedPromptFields:
+  message: 字段
+savedPromptAddField:
+  message: 添加字段
+savedPromptRemoveField:
+  message: 移除字段
+savedPromptFieldLabel:
+  message: 标签
+savedPromptFieldType:
+  message: 类型
+savedPromptFieldOptions:
+  message: 选项，用逗号分隔
+savedPromptFieldDefault:
+  message: 默认值
+savedPromptFieldRequired:
+  message: 必填
+savedPromptTypeText:
+  message: 文本
+savedPromptTypeMultiline:
+  message: 多行文本
+savedPromptTypeSelect:
+  message: 选项
+savedPromptTypeBool:
+  message: 是或否
+savedPromptTypeNumber:
+  message: 数字
+savedPromptRunSettings:
+  message: 新智能体设置
+savedPromptRunSettingsDetail:
+  message: 提示词启动智能体时使用；留空则沿用输入框的选择
+savedPromptProviderAny:
+  message: 沿用输入框的选择
+savedPromptSaved:
+  message: "已保存 {name}"
+savedPromptInsert:
+  message: 插入
+savedPromptRun:
+  message: 运行
+savedPromptMissing:
+  message: "请填写 {fields}"
+savedPromptNeedsWorkspace:
+  message: 请先打开一个工作区再运行提示词
+savedPromptSaveAs:
+  message: 另存为提示词…
+savedPromptDeleteTitle:
+  message: "删除 {name}？"
+savedPromptDeleteDescription:
+  message: 该提示词将从本主机删除，所有客户端都会失去它。
+savedPromptResetTitle:
+  message: "将 {name} 恢复为默认？"
+savedPromptResetDescription:
+  message: 你对这个内置提示词的修改将被丢弃。
 promptLinkHiddenStripped:
   message: "{count, plural, other {已从链接中的提示词移除 # 个隐藏字符}}"
 promptLinkTooLong:

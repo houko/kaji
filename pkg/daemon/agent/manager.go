@@ -62,10 +62,8 @@ type liveAgent struct {
 	autoReviewNoticed bool
 	// moving holds prompts off while another host imports the agent (see agent_move.go).
 	moving bool
-	// lastTurnID is the turn that settled last, scheduleRun the schedule run whose prompt already started a turn, and continueGuard the agent.turn.after loop guard (see plugin_turn_hooks.go).
-	lastTurnID    string
-	scheduleRun   string
-	continueGuard pluginContinueGuard
+	// turnStartedAt is when the latest turn started (zero until one starts in this daemon), so a finished notification can tell whether the workspace status changed during it (see mute.go).
+	turnStartedAt time.Time
 }
 
 // Manager owns the lifecycle state machine, timeline persistence, permission prompts,
@@ -93,8 +91,8 @@ type Manager struct {
 	autoResumeDefault func() bool
 	// autoReviewer is the model reviewer of the auto permission mode (see auto_review.go). It is atomic because it is read while a turn waits on a permission.
 	autoReviewer atomic.Pointer[autoreview.Generator]
-	// autoCompactDefault reads the daemon's auto-compact setting (see compaction.go).
-	autoCompactDefault func() protocol.AutoCompactConfig
+	// reading serves read_agent and references to agents on connected hosts (see read_agent.go).
+	reading agentReading
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
@@ -432,19 +430,24 @@ func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessag
 		la.mu.Unlock()
 		return snap, nil
 	}
-	if src != nil && src.Kind == protocol.AgentMessageKindPlugin {
-		// The agent may have taken other work since the plugin asked to continue it.
-		if reason := la.pluginContinueBlockedLocked(src.Title); reason != "" {
-			la.mu.Unlock()
-			return protocol.AgentSnapshot{}, fmt.Errorf("plugin %s cannot continue the agent: %s", src.Title, reason)
-		}
+	held := m.turnHold.Load()
+	if held && src != nil && src.Kind == protocol.AgentMessageKindGoal {
+		// The goal turn is not queued as a prompt: the end of the hold continues the goal, and a restart pauses it.
+		m.noteHeld(la.snap.ID)
+		snap := la.snap
+		la.mu.Unlock()
+		return snap, nil
 	}
-	la.continueGuard.observe(src)
 	// A message withdraws a move the agent proposed.
 	la.snap.MoveProposal = nil
-	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session.
-	if la.rewinding || la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing {
-		queued := protocol.QueuedMessage{
+	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session; so does one sent while a restart hold is in effect.
+	busy := la.rewinding || la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing
+	if held || busy {
+		if held && !busy {
+			// Only a prompt the hold kept from starting is recorded; one queued behind a running turn or a rewind is recorded when that ends under the hold (finishTurn, endRewind).
+			m.noteHeld(la.snap.ID)
+		}
+		la.snap.QueuedMessages = append(la.snap.QueuedMessages, protocol.QueuedMessage{
 			ID:               "q-" + uuid.NewString()[:8],
 			Text:             req.Text,
 			Attachments:      req.Attachments,
@@ -623,6 +626,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID string,
 		return
 	}
 	la.mu.Lock()
+	la.turnStartedAt = time.Now().UTC()
 	snap := la.snap
 	sysPrompt := la.systemPrompt
 	agentEnv := la.env
@@ -1028,17 +1032,19 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	if switchFrom != "" {
 		switchResumed = m.applyProviderSwitchLocked(la, switchFrom, m.handoffBudgetTokens(la.snap.Provider, la.snap.Model))
 	}
-	if !stalled && turnErr != nil && m.queueOverflowCompactionLocked(la, compactIn, turnID, turnErr) {
-		// The context window overflowed: the queued compaction runs next and the prompt is sent again after it, so the turn settles as handed over rather than failed.
-		turnErr = nil
-	}
+	// A restart hold leaves the queue waiting for the end of the hold; the agent is recorded only where the queue would have run now, so a failed turn keeps its queue as it does without a hold.
+	held := m.turnHold.Load()
 	switch {
 	case errors.Is(turnErr, context.Canceled):
 		la.snap.Status = protocol.AgentStatusIdle
 		if la.dispatchAfterCancel && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
-			q := la.snap.QueuedMessages[0]
-			la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
-			nextQueued = &q
+			if held {
+				m.noteHeld(la.snap.ID)
+			} else {
+				q := la.snap.QueuedMessages[0]
+				la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
+				nextQueued = &q
+			}
 		}
 		la.dispatchAfterCancel = false
 	case turnErr != nil:
@@ -1057,9 +1063,13 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 			la.snap.QueuedMessages = append([]protocol.QueuedMessage{compactionQueued(la.snap.ID, protocol.CompactionAuto, compactIn.def.Instructions)}, la.snap.QueuedMessages...)
 		}
 		if !la.rewinding && len(la.snap.QueuedMessages) > 0 {
-			q := la.snap.QueuedMessages[0]
-			la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
-			nextQueued = &q
+			if held {
+				m.noteHeld(la.snap.ID)
+			} else {
+				q := la.snap.QueuedMessages[0]
+				la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
+				nextQueued = &q
+			}
 		}
 	}
 	heldStop := m.settleTurnLimitsLocked(la, turnID, res, turnErr, limitCfg)

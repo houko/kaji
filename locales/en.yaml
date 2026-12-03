@@ -38,6 +38,8 @@ sidebarNoWorkspacesDesc:
   message: Open a project or create a worktree to start working with coding agents.
 sidebarAllLabels:
   message: All labels
+sidebarClearLabelFilter:
+  message: "Clear label filter"
 sidebarPinned:
   message: Pinned
 sidebarActive:
@@ -236,6 +238,60 @@ agentMoveProposalCopy:
   message: "The agent asks to copy itself to {host}."
 agentMoveProposalReview:
   message: "Review"
+workspaceMirrorAction:
+  message: "Mirror to local checkout…"
+workspaceMirrorTitle:
+  message: "Mirror to local checkout"
+workspaceMirrorSource:
+  message: "{workspace} on {host}"
+workspaceMirrorCheckout:
+  message: "Local checkout"
+workspaceMirrorCheckoutPlaceholder:
+  message: "Folder of a clean checkout of this repository"
+workspaceMirrorBrowse:
+  message: "Choose…"
+workspaceMirrorChecking:
+  message: "Checking the checkout…"
+workspaceMirrorBranch:
+  message: "Checks out {branch}"
+workspaceMirrorModeLive:
+  message: "Live"
+workspaceMirrorModeOnce:
+  message: "Once"
+workspaceMirrorModeLiveHint:
+  message: "Follows the agent's commits and edits until you stop it. Editing the checkout pauses it."
+workspaceMirrorModeOnceHint:
+  message: "Copies the workspace as it is now."
+workspaceMirrorStart:
+  message: "Start mirror"
+workspaceMirrorTo:
+  message: "Mirroring to {dir}"
+workspaceMirrorFrom:
+  message: "Mirroring from {host}"
+workspaceMirrorStateLive:
+  message: "live"
+workspaceMirrorStateSyncing:
+  message: "syncing"
+workspaceMirrorStateApplied:
+  message: "applied once"
+workspaceMirrorPaused:
+  message: "Mirror paused"
+workspaceMirrorPauseLocalChanges:
+  message: "Local changes detected"
+workspaceMirrorPauseSourceOffline:
+  message: "{host} is offline"
+workspaceMirrorPauseTooLarge:
+  message: "Too large to mirror; push the branch"
+workspaceMirrorPauseFailed:
+  message: "Sync failed"
+workspaceMirrorPause:
+  message: "Pause"
+workspaceMirrorResume:
+  message: "Resume"
+workspaceMirrorStop:
+  message: "Stop mirror"
+workspaceMirrorStopRestore:
+  message: "Stop and switch back to {branch}"
 agentMoveProposalDismiss:
   message: "Decline"
 agentPRChecksFailed:
@@ -650,6 +706,8 @@ navUsage:
   message: Usage
 settingsProfiles:
   message: Profiles & Skills
+settingsPrompts:
+  message: Prompts
 settingsTunnelsHub:
   message: Tunnels & Hub
 settingsUpdatesTitle:
@@ -1623,6 +1681,48 @@ inboxSnoozeTime:
   message: "Time"
 inboxSnoozeInvalid:
   message: "Pick a time within the next year."
+workspaceMute:
+  message: "Mute notifications"
+workspaceUnmute:
+  message: "Unmute notifications"
+muteHint:
+  message: "Stays in the list, without notifications"
+  description: "Heading of the mute menu, setting it apart from snooze, which hides a workspace from the inbox."
+muteOneHour:
+  message: "For 1 hour"
+muteTomorrow:
+  message: "Until tomorrow"
+muteAlways:
+  message: "Always"
+mutedLabel:
+  message: "Notifications muted"
+mutedUntil:
+  message: "Muted until {time}"
+  description: "Tooltip of a muted workspace; time is a clock time such as 09:00, or a date and time."
+workspaceColor:
+  message: "Color"
+workspaceColorNone:
+  message: "None"
+colorViolet:
+  message: "Violet"
+colorSky:
+  message: "Sky"
+colorEmerald:
+  message: "Emerald"
+colorOrange:
+  message: "Orange"
+colorPink:
+  message: "Pink"
+colorIndigo:
+  message: "Indigo"
+colorTeal:
+  message: "Teal"
+colorRed:
+  message: "Red"
+colorAmber:
+  message: "Amber"
+colorBlue:
+  message: "Blue"
 settingsNotifications:
   message: Notifications
 notifyEnabled:
@@ -1689,6 +1789,10 @@ notifyTitleTerminalFinished:
   message: Terminal finished
 notifyTerminalFinishedDetail:
   message: When an agent in a terminal finishes
+notifyMutedUrgent:
+  message: "Prompts from muted workspaces"
+notifyMutedUrgentDetail:
+  message: "Permission requests and questions still notify when a workspace or agent is muted"
 notifyPermission:
   message: System permission
 notifyPermissionGranted:
@@ -2497,6 +2601,8 @@ schedulesDeferredUserActive:
   message: "Agent in a conversation, retry {time}"
 schedulesDeferredUsageLimit:
   message: "Usage limit reached, retry {time}"
+schedulesDeferredDaemonRestart:
+  message: "Daemon restarting for an update, retry {time}"
 scriptsHealthPending:
   message: "Starting"
 scriptsHealthHealthy:
@@ -2557,6 +2663,62 @@ daemonKeepAwakeActive:
   message: "Keeping the computer awake"
 daemonKeepAwakeFailed:
   message: "Could not keep awake: {reason}"
+daemonRunningWork:
+  message: "Running work"
+daemonRunningWorkDetail:
+  message: "An update restarts the daemon only after this work ends. Terminals stay open across the restart."
+daemonBusyIdle:
+  message: "Idle"
+daemonBusyTurns:
+  message: "{count, plural, one {# running agent} other {# running agents}}"
+daemonBusySchedules:
+  message: "{count, plural, one {# schedule run} other {# schedule runs}}"
+daemonBusyWorkflows:
+  message: "{count, plural, one {# workflow run} other {# workflow runs}}"
+daemonBusyMoves:
+  message: "{count, plural, one {# agent move} other {# agent moves}}"
+daemonBusySeparator:
+  message: ", "
+daemonBusyScheduleItem:
+  message: "{title} (schedule)"
+daemonBusyWorkflowItem:
+  message: "{title} (workflow)"
+daemonBusyMoveItem:
+  message: "{title} (move)"
+daemonUpdateRestartsPerDay:
+  message: "Update restarts per day"
+daemonUpdateRestartsPerDayDetail:
+  message: "Updates past this many daemon restarts in a day wait until the next day."
+daemonUpdateReady:
+  message: "Daemon update ready (v{from} → v{to})"
+daemonUpdateWaiting:
+  message: "Waiting for {work}"
+daemonUpdateIdle:
+  message: "Restarts as soon as the daemon is idle"
+daemonUpdateCapped:
+  message: "Daily restart limit reached · restarts after {time}"
+daemonUpdateIncompatible:
+  message: "This app needs the daemon restart to work fully"
+daemonUpdatePreparing:
+  message: "Letting running work finish…"
+daemonUpdateReplacing:
+  message: "Restarting the daemon…"
+daemonUpdateFailed:
+  message: "Daemon update to v{to} failed"
+daemonUpdateFailedEarlier:
+  message: "It did not start last time; Restart now tries again"
+daemonUpdateRolledBack:
+  message: "Update failed, rolled back to v{version}"
+daemonUpdateLog:
+  message: "Log: {path}"
+daemonUpdateRestartNow:
+  message: "Restart now"
+daemonUpdateDismiss:
+  message: "Dismiss"
+daemonUpdateConfirmTitle:
+  message: "Restart the daemon now?"
+daemonUpdateConfirmStops:
+  message: "Restarting now stops this work:"
 quitGuardAgentsRunning:
   message: "{count, plural, one {# agent running} other {# agents running}}"
 quitGuardPressAgain:
@@ -2910,6 +3072,92 @@ composerCopyPromptLink:
   message: Copy prompt link
 composerPromptLinkCopied:
   message: Prompt link copied
+savedPromptsSection:
+  message: Saved prompts
+savedPromptNew:
+  message: New prompt
+savedPromptEdit:
+  message: Edit
+savedPromptReset:
+  message: Reset to default
+savedPromptScopeBuiltin:
+  message: Built-in
+savedPromptScopeDaemon:
+  message: This host
+savedPromptScopeRepo:
+  message: Repository
+savedPromptEdited:
+  message: Edited
+savedPromptRepoSource:
+  message: "Change it in {source} in the repository"
+savedPromptRepoError:
+  message: "Some repository prompts were skipped: {error}"
+savedPromptEditorEdit:
+  message: "Edit {name}"
+savedPromptName:
+  message: Name
+savedPromptNameHint:
+  message: Lowercase letters, digits and dashes
+savedPromptTitle:
+  message: Title
+savedPromptDescription:
+  message: Description
+savedPromptBody:
+  message: Template
+savedPromptVariables:
+  message: Variables
+savedPromptFields:
+  message: Fields
+savedPromptAddField:
+  message: Add field
+savedPromptRemoveField:
+  message: Remove field
+savedPromptFieldLabel:
+  message: Label
+savedPromptFieldType:
+  message: Type
+savedPromptFieldOptions:
+  message: Choices, comma-separated
+savedPromptFieldDefault:
+  message: Default
+savedPromptFieldRequired:
+  message: Required
+savedPromptTypeText:
+  message: Text
+savedPromptTypeMultiline:
+  message: Long text
+savedPromptTypeSelect:
+  message: Choice
+savedPromptTypeBool:
+  message: Yes or no
+savedPromptTypeNumber:
+  message: Number
+savedPromptRunSettings:
+  message: New agent settings
+savedPromptRunSettingsDetail:
+  message: Used when the prompt starts an agent; empty ones keep the composer's choice
+savedPromptProviderAny:
+  message: Composer's choice
+savedPromptSaved:
+  message: "Saved {name}"
+savedPromptInsert:
+  message: Insert
+savedPromptRun:
+  message: Run
+savedPromptMissing:
+  message: "Fill in {fields}"
+savedPromptNeedsWorkspace:
+  message: Open a workspace to run a prompt
+savedPromptSaveAs:
+  message: Save as prompt…
+savedPromptDeleteTitle:
+  message: "Delete {name}?"
+savedPromptDeleteDescription:
+  message: The prompt is removed from this host for every client.
+savedPromptResetTitle:
+  message: "Reset {name} to the default?"
+savedPromptResetDescription:
+  message: Your edits to this built-in prompt are discarded.
 promptLinkHiddenStripped:
   message: "{count, plural, one {Removed # hidden character from the linked prompt} other {Removed # hidden characters from the linked prompt}}"
 promptLinkTooLong:

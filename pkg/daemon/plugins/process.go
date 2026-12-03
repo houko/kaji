@@ -112,6 +112,8 @@ type processMessage struct {
 	Message        string          `json:"message,omitempty"`
 	Notification   json.RawMessage `json:"notification,omitempty"`
 	Item           json.RawMessage `json:"item,omitempty"`
+	// Labels carries a workspace.labels.set request: {workspaceId, add, remove}.
+	Labels json.RawMessage `json:"labels,omitempty"`
 	Contributions
 }
 
@@ -431,6 +433,19 @@ func (p *pluginProcess) handle(msg processMessage) {
 			return
 		}
 		_ = p.send(map[string]any{"type": "timeline.append.result", "requestId": msg.RequestID})
+	case "workspace.labels.set":
+		// Amp plugins label threads; a Kaji plugin labels workspaces through the same daemon path as agents and the CLI.
+		var req protocol.WorkspaceLabelsEditRequest
+		err := json.Unmarshal(msg.Labels, &req)
+		var res protocol.WorkspaceLabelsEditResponse
+		if err == nil {
+			res, err = p.mgr.setWorkspaceLabels(req)
+		}
+		if err != nil {
+			_ = p.send(map[string]any{"type": "workspace.labels.set.error", "requestId": msg.RequestID, "error": err.Error()})
+			return
+		}
+		_ = p.send(map[string]any{"type": "workspace.labels.set.result", "requestId": msg.RequestID, "result": res})
 	case "tunnel.event":
 		var ev struct {
 			Type string `json:"type"`

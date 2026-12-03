@@ -76,6 +76,9 @@ func runFakePlugin() {
 				}
 				send(map[string]any{"type": "timeline.append", "requestId": "t1", "item": map[string]any{"agentId": "ag-1", "title": "Deploy", "text": "Deployed preview"}})
 				send(map[string]any{"type": "result", "requestId": reqID, "output": true})
+			case "label":
+				send(map[string]any{"type": "workspace.labels.set", "requestId": "l1", "labels": map[string]any{"workspaceId": "ws-1", "add": []string{"Deploy"}, "remove": []string{"wip"}}})
+				send(map[string]any{"type": "result", "requestId": reqID, "output": true})
 			default:
 				send(map[string]any{"type": "error", "requestId": reqID, "error": "unknown method"})
 			}
@@ -126,6 +129,7 @@ type recordingHost struct {
 	events        []protocol.PluginRPCEventPayload
 	closed        []protocol.PluginRPCClosedPayload
 	timeline      []protocol.AgentTimelineAppendRequest
+	labels        []protocol.WorkspaceLabelsEditRequest
 	changes       int
 }
 
@@ -151,6 +155,12 @@ func (h *recordingHost) PluginTimelineAppend(req protocol.AgentTimelineAppendReq
 	defer h.mu.Unlock()
 	h.timeline = append(h.timeline, req)
 	return nil
+}
+func (h *recordingHost) PluginSetWorkspaceLabels(req protocol.WorkspaceLabelsEditRequest) (protocol.WorkspaceLabelsEditResponse, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.labels = append(h.labels, req)
+	return protocol.WorkspaceLabelsEditResponse{Workspace: protocol.Workspace{ID: req.WorkspaceID}, Labels: req.Add}, nil
 }
 func (h *recordingHost) PluginContributionsChanged() {
 	h.mu.Lock()
@@ -247,7 +257,19 @@ func TestPluginProcessRuntime(t *testing.T) {
 		defer host.mu.Unlock()
 		return len(host.notifications) == 1 && len(host.timeline) == 1
 	})
+	// A plugin labels workspaces through the host, the daemon path agents and the CLI use.
+	if _, err := mgr.InvokeContext(ctx, p.ID, "label", nil); err != nil {
+		t.Fatalf("label: %v", err)
+	}
+	waitFor(t, "workspace labels", func() bool {
+		host.mu.Lock()
+		defer host.mu.Unlock()
+		return len(host.labels) == 1
+	})
 	host.mu.Lock()
+	if l := host.labels[0]; l.WorkspaceID != "ws-1" || len(l.Add) != 1 || l.Add[0] != "Deploy" || len(l.Remove) != 1 || l.Remove[0] != "wip" {
+		t.Fatalf("plugin label request: %+v", l)
+	}
 	if host.notifications[0].PluginID != p.ID || host.notifications[0].Title != "Build finished" || host.timeline[0].PluginID != p.ID {
 		t.Fatalf("unexpected notification/timeline: %+v %+v", host.notifications, host.timeline)
 	}
