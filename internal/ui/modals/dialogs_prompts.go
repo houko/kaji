@@ -362,7 +362,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 									core.View{
 										Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignEnd},
 										Children: []core.Node{
-											core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0)}, Children: []core.Node{
+											core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
 												modalField(cx, func() string { return locales.SavedPromptName(cx) }, "", ui.Input{
 													TestID:   "prompt-editor-field-name-" + strconv.Itoa(index()),
 													Value:    func() string { return field().Name },
@@ -370,28 +370,21 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 													Style:    core.Style{FontFamily: ui.Mono},
 												}),
 											}},
-											core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0)}, Children: []core.Node{
+											core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
 												modalField(cx, func() string { return locales.SavedPromptFieldLabel(cx) }, "", ui.Input{
 													Value:    func() string { return field().Label },
 													OnChange: func(v string) { updateRow(key, func(f *protocol.PromptField) { f.Label = v }) },
 												}),
 											}},
-											core.View{Style: core.Style{Width: core.Pt(140)}, Children: []core.Node{
+											core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
 												modalField(cx, func() string { return locales.SavedPromptFieldType(cx) }, "", ui.Select[protocol.PromptFieldType]{
 													TestID:      "prompt-editor-field-type-" + strconv.Itoa(index()),
 													Value:       func() protocol.PromptFieldType { return field().EffectiveType() },
 													OnChange:    func(v protocol.PromptFieldType) { updateRow(key, func(f *protocol.PromptField) { f.Type = v }) },
 													OptionsFunc: fieldTypeOptions,
+													Style:       core.Style{Width: core.Pct(100), MinWidth: core.Pt(0)},
 												}),
 											}},
-											ui.IconButton{
-												Icon:      lucide.Trash,
-												Size:      28,
-												LabelFunc: func() string { return locales.SavedPromptRemoveField(cx) },
-												OnPress: func() {
-													rows.Set(slices.DeleteFunc(slices.Clone(rows.GetUntracked()), func(r promptEditorRow) bool { return r.key == key }))
-												},
-											},
 										},
 									},
 									core.Show{
@@ -424,6 +417,14 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 												Checked:  func() bool { return field().Required },
 												OnChange: func(v bool) { updateRow(key, func(f *protocol.PromptField) { f.Required = v }) },
 												TextFunc: func() string { return locales.SavedPromptFieldRequired(cx) },
+											},
+											ui.IconButton{
+												Icon:      lucide.Trash,
+												Size:      28,
+												LabelFunc: func() string { return locales.SavedPromptRemoveField(cx) },
+												OnPress: func() {
+													rows.Set(slices.DeleteFunc(slices.Clone(rows.GetUntracked()), func(r promptEditorRow) bool { return r.key == key }))
+												},
 											},
 										},
 									},
