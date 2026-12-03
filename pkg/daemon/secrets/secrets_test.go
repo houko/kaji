@@ -128,8 +128,8 @@ func TestLayeringByScope(t *testing.T) {
 func TestRedactorEncodingsAndOverlaps(t *testing.T) {
 	r := NewRedactor(map[string]string{"KEY": "s3cr3t/value+1", "LONG_KEY": "s3cr3t/value+1-extended", "OTHER": "abcd"})
 	for in, want := range map[string]string{
-		"token s3cr3t/value+1 end":   "token [REDACTED:KEY] end",
-		"s3cr3t/value+1-extended":    "[REDACTED:LONG_KEY]",
+		"token s3cr3t/value+1 end":                                  "token [REDACTED:KEY] end",
+		"s3cr3t/value+1-extended":                                   "[REDACTED:LONG_KEY]",
 		base64.StdEncoding.EncodeToString([]byte("s3cr3t/value+1")): "[REDACTED:KEY]",
 		"Authorization: Basic " + base64.URLEncoding.EncodeToString([]byte("s3cr3t/value+1")): "Authorization: Basic [REDACTED:KEY]",
 		"?k=" + url.QueryEscape("s3cr3t/value+1"):                                             "?k=[REDACTED:KEY]",
