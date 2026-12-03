@@ -260,7 +260,6 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		}
 		cx.Untrack(func() {
 			notes.reveal.Set("")
-			hooks.started.Set(true)
 			reveal(p)
 		})
 	})
@@ -270,10 +269,7 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		if !ok {
 			return
 		}
-		cx.Untrack(func() {
-			hooks.started.Set(true)
-			reveal(p)
-		})
+		cx.Untrack(func() { reveal(p) })
 	})
 	keysOf := func(ns []*state.DiffTreeNode) []any {
 		out := make([]any, len(ns))
@@ -377,10 +373,10 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 	stack := core.Scroll{
 		TestID: "diff-file-stack",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-		// Scrolling the stack starts reading it, after which a first ranking no longer reorders it on its own.
+		// A stack scrolled away from its first file is being read, so a first ranking no longer reorders it on its own.
 		OnScroll: func(e core.ScrollEvent) {
-			if e.Offset.Y > 0 && !hooks.started.GetUntracked() {
-				hooks.started.Set(true)
+			if scrolled := e.Offset.Y > 1; scrolled != hooks.scrolled.GetUntracked() {
+				hooks.scrolled.Set(scrolled)
 			}
 		},
 		Children: []core.Node{

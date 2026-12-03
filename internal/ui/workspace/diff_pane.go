@@ -37,12 +37,12 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 
 	generatedLoads := newGeneratedLoads(cx)
 	stackHooks := diffStackHooks{
-		started: core.NewSignal(cx, false),
-		top:     &core.Ref{},
-		load:    func(f protocol.CheckoutDiffFile) { generatedLoads.load(app, f) },
-		loading: func(f protocol.CheckoutDiffFile) bool { return generatedLoads.isLoading(app, f) },
+		scrolled: core.NewSignal(cx, false),
+		top:      &core.Ref{},
+		load:     func(f protocol.CheckoutDiffFile) { generatedLoads.load(app, f) },
+		loading:  func(f protocol.CheckoutDiffFile) bool { return generatedLoads.isLoading(app, f) },
 	}
-	requestDiffRanking(cx, app, stackHooks.started)
+	requestDiffRanking(cx, app, stackHooks.scrolled)
 
 	// visibleFiles are the diff's files in the stack's order, loaded generated diffs swapped in and test files left out while Hide tests is on.
 	visibleFiles := core.NewMemoFunc(cx, func() []protocol.CheckoutDiffFile {

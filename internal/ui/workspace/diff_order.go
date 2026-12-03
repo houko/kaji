@@ -19,8 +19,8 @@ const diffRankTimeout = 2 * time.Minute
 
 // diffStackHooks connect the stacked diffs to the pane's file order and generated-file loading.
 type diffStackHooks struct {
-	// started is set once the reader scrolls the stack or picks a file, after which a first ranking waits behind the apply button rather than reordering the stack.
-	started *core.Signal[bool]
+	// scrolled is whether the stack is scrolled away from its first file: the reader is in it, so a first ranking waits behind the apply button rather than reordering it.
+	scrolled *core.Signal[bool]
 	// top is the stack's content, revealed to scroll back to the first file.
 	top *core.Ref
 	// load fetches a deferred generated file's diff, and loading reports one in flight.
@@ -87,8 +87,8 @@ func diffApplyOrderButton(cx *core.Scope, app *state.AppState, files func() []pr
 	}
 }
 
-// requestDiffRanking asks the daemon to rank the shown diff's files while Importance order is on, once the diff has settled (its turn ended) and has protocol.DiffRankMinFiles to DiffRankMaxFiles files, and stores the answer for its scope. A scope's first ranking shows at once while the reader has not started on the stack; any other waits behind diffApplyOrderButton.
-func requestDiffRanking(cx *core.Scope, app *state.AppState, started *core.Signal[bool]) {
+// requestDiffRanking asks the daemon to rank the shown diff's files while Importance order is on, once the diff has settled (its turn ended) and has protocol.DiffRankMinFiles to DiffRankMaxFiles files, and stores the answer for its scope. A scope's first ranking shows at once while the stack is still at its first file; any other waits behind diffApplyOrderButton.
+func requestDiffRanking(cx *core.Scope, app *state.AppState, scrolled *core.Signal[bool]) {
 	inFlight := map[string]bool{}
 	cx.Effect(func() {
 		if app.DiffReview.Order.Get() != state.DiffOrderImportance || !app.DiffReview.RankSettled() {
@@ -123,15 +123,15 @@ func requestDiffRanking(cx *core.Scope, app *state.AppState, started *core.Signa
 				}
 				// The pane may have moved on, or the diff changed, while the ranking ran: it is kept for its scope but only shown on the diff it was made from.
 				current := core.Untracked(cx, app.DiffReview.RankScope) == scope && state.DiffOrderHash(app.DiffFiles.GetUntracked()) == hash
-				fresh := current && !started.GetUntracked() && len(core.Untracked(cx, app.DiffReview.AppliedOrder)) == 0
+				fresh := current && !scrolled.GetUntracked() && len(core.Untracked(cx, app.DiffReview.AppliedOrder)) == 0
 				app.DiffReview.StoreRanking(scope, hash, resp.Paths, fresh)
 			})
 		}()
 	})
-	// A new scope starts unread.
+	// A new scope's stack starts at its first file.
 	cx.Effect(func() {
 		app.DiffReview.RankScope()
-		cx.Untrack(func() { started.Set(false) })
+		cx.Untrack(func() { scrolled.Set(false) })
 	})
 }
 
