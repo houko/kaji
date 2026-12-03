@@ -96,7 +96,8 @@ func TestKajiPRLoopVisualAcceptance(t *testing.T) {
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
 	cl := dialTestDaemon(t, d)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	// The context spans the whole flow below, which takes well over 20 seconds on a slower -target machine.
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	wss, err := cl.ListWorkspaces(ctx, false)
 	if err != nil || len(wss) == 0 {
@@ -114,7 +115,8 @@ func TestKajiPRLoopVisualAcceptance(t *testing.T) {
 	runGitT(t, demoDir, "push", "origin", "main")
 
 	// A feature branch with one commit, so its pull request has activity and branch mode has a diff to review.
-	app.Press("id:tab-git")
+	// The pane's shortcut rather than its tab: the push makes the header re-read the checkout and re-lay out its branch chip, which can move the tab strip while a -target click is on its way, so the click lands on the Diff tab beside Git.
+	app.Key("mod+5")
 	app.WaitFor("id:pane-git", 3*time.Second)
 	app.Press("id:git-new-branch-btn")
 	app.Type("id:git-new-branch-input", "feat/pr-demo")
