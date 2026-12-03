@@ -1139,11 +1139,19 @@ func newTunnelCmd() *cobra.Command {
 }
 
 func newSearchCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "search <query>",
-		Short: "Full-text search across all agent conversation timelines",
-		Args:  cobra.MinimumNArgs(1),
+	var file, workspaceID string
+	var offset, limit int
+	cmd := &cobra.Command{
+		Use:   "search [query]",
+		Short: "Search agent conversations by text, fields and touched files",
+		Long:  "Search agent titles, messages, tool calls and touched files. Terms must all appear, \"quoted phrases\" match exactly and -term excludes. Fields narrow the search: in:title|messages|tools, provider:, model:, status:running|idle|error|attention, workspace:, project:, label:, archived:true|false|any, pinned:true, parent:<agentId>, file:<path or glob>, pr:true|false|<number>, after: and before: (ISO date, today, yesterday, 24h, 3d, 2w). --file lists the agents that changed a file instead, newest first.",
+		Example: `  kaji search provider:claude "rate limit" after:3d
+  kaji search --file src/server/auth.ts`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			query := strings.Join(args, " ")
+			if file == "" && strings.TrimSpace(query) == "" {
+				return errors.New("give a query or --file")
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			cl, err := dialClient(ctx, client.EventHandlers{})
@@ -1151,22 +1159,49 @@ func newSearchCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			res, err := cl.SearchChats(ctx, protocol.SearchAgentsRequest{Query: strings.Join(args, " "), Limit: 30})
+			if file != "" {
+				res, err := cl.FindAgents(ctx, protocol.FindAgentsRequest{Path: file, WorkspaceID: workspaceID, Limit: limit})
+				if err != nil {
+					return err
+				}
+				printOutput(res, func() {
+					if len(res.Rows) == 0 {
+						fmt.Println("No agent changed a matching file.")
+						return
+					}
+					for _, r := range res.Rows {
+						fmt.Printf("%s  [%s #%d] %s  %s (%s)\n", r.Timestamp.Local().Format("2006-01-02 15:04"), r.AgentID, r.TurnSeq, r.AgentTitle, r.Path, r.Source)
+					}
+				})
+				return nil
+			}
+			res, err := cl.SearchChats(ctx, protocol.SearchAgentsRequest{Query: query, WorkspaceID: workspaceID, Limit: limit, Offset: offset})
 			if err != nil {
 				return err
 			}
 			printOutput(res, func() {
+				for _, w := range res.Warnings {
+					fmt.Fprintln(os.Stderr, "warning:", w)
+				}
 				if len(res.Matches) == 0 {
-					fmt.Println("No matching messages.")
+					fmt.Println("No matches.")
 					return
 				}
 				for _, m := range res.Matches {
-					fmt.Printf("[%s #%d] %s: %s\n", m.AgentID, m.Sequence, m.AgentTitle, m.Snippet)
+					fmt.Printf("[%s #%d] %s (%s): %s\n", m.AgentID, m.Sequence, m.AgentTitle, m.MatchKind, m.Snippet)
+				}
+				if res.HasMore {
+					fmt.Printf("More matches: --offset %d\n", offset+len(res.Matches))
 				}
 			})
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&file, "file", "", "List the agents that changed this file, directory or glob")
+	cmd.Flags().StringVar(&workspaceID, "workspace", "", "Search only this workspace ID")
+	cmd.Flags().IntVar(&offset, "offset", 0, "Skip this many matches")
+	cmd.Flags().IntVar(&limit, "limit", 30, "Maximum matches")
+	return cmd
 }
 
 func newProfileCmd() *cobra.Command {

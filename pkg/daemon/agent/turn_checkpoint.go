@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"log"
 	"path/filepath"
 	"time"
 
@@ -95,6 +96,12 @@ func (m *Manager) settleTurnCheckpoint(la *liveAgent, turnID string) {
 	}
 	if err := m.store.UpdateTimelineRow(row); err != nil {
 		return
+	}
+	// The files the turn changed join the files index under the row that opened it, so search can find this agent by file.
+	if names, err := turnDiffNames(cwd, state.startRef, end); err == nil {
+		if err := m.store.RecordAgentFiles(agentID, row.Sequence, time.Now().UTC(), names, protocol.AgentFileSourceDiff); err != nil {
+			log.Printf("agent %s: record turn files: %v", agentID, err)
+		}
 	}
 	m.broadcastStream(protocol.AgentStreamEvent{
 		Type:      protocol.StreamTimeline,

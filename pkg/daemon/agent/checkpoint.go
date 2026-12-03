@@ -61,6 +61,13 @@ func turnDiffStat(cwd, from, to string) *protocol.TurnDiffStat {
 	return &st
 }
 
+// turnDiffNames lists the files a turn changed between its start and end checkpoints, relative to the repository root.
+func turnDiffNames(cwd, from, to string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return git.TurnDiffNames(ctx, cwd, from, to)
+}
+
 // pinForkedCheckpoints pins a fork's copy of its parent's turn checkpoints under the fork's own refs, so deleting the parent does not let git gc drop the snapshots the fork's turn diffs and rewinds still read.
 func pinForkedCheckpoints(cwd, agentID string, rows []protocol.TimelineRow) {
 	if strings.TrimSpace(cwd) == "" {

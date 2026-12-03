@@ -9,6 +9,8 @@ const (
 	// Agent Search & Queue
 	MsgAgentSearchReq          = "agent.search.request"
 	MsgAgentSearchResp         = "agent.search.response"
+	MsgAgentFindByFileReq      = "agent.find_by_file.request"
+	MsgAgentFindByFileResp     = "agent.find_by_file.response"
 	MsgAgentQueueRemoveReq     = "agent.queue.remove.request"
 	MsgAgentQueueRemoveResp    = "agent.queue.remove.response"
 	MsgAgentQueueReorderReq    = "agent.queue.reorder.request"
@@ -159,26 +161,69 @@ const (
 
 // --- Agent Search & Queue ---
 
+// SearchAgentsRequest searches agent titles, messages, tool calls and touched files with the query language in search_query.go. WorkspaceID scopes the search; query fields only narrow inside it.
 type SearchAgentsRequest struct {
 	Query       string `json:"query"`
 	WorkspaceID string `json:"workspaceId,omitempty"`
 	Limit       int    `json:"limit,omitempty"`
+	Offset      int    `json:"offset,omitempty"`
 }
 
 type ChatSearchMatch struct {
-	AgentID     string    `json:"agentId"`
-	AgentTitle  string    `json:"agentTitle"`
-	WorkspaceID string    `json:"workspaceId"`
-	Provider    string    `json:"provider"`
-	Sequence    int64     `json:"sequence"`
-	ItemType    string    `json:"itemType"`
-	Snippet     string    `json:"snippet"`
-	Timestamp   time.Time `json:"timestamp"`
+	AgentID     string `json:"agentId"`
+	AgentTitle  string `json:"agentTitle"`
+	WorkspaceID string `json:"workspaceId"`
+	Provider    string `json:"provider"`
+	Sequence    int64  `json:"sequence"`
+	ItemType    string `json:"itemType"`
+	// MatchKind is what matched: SearchKindTitle, SearchKindMessage, SearchKindTool or SearchKindFile; Path is the touched file of a file match.
+	MatchKind string    `json:"matchKind"`
+	Path      string    `json:"path,omitempty"`
+	Snippet   string    `json:"snippet"`
+	Timestamp time.Time `json:"timestamp"`
 }
 
 type SearchAgentsResponse struct {
 	Query   string            `json:"query"`
 	Matches []ChatSearchMatch `json:"matches"`
+	// Warnings word the query tokens that were not used as written (SearchWarning.String).
+	Warnings []string `json:"warnings,omitempty"`
+	// HasMore reports more matches past Offset+len(Matches).
+	HasMore bool `json:"hasMore,omitempty"`
+}
+
+// FindAgentsRequest asks which agents touched files matching Path (an exact path, a directory or a glob), as git blame does for lines. Since and Until take the after:/before: forms (ISO dates, today, 3d).
+type FindAgentsRequest struct {
+	Path            string `json:"path"`
+	Since           string `json:"since,omitempty"`
+	Until           string `json:"until,omitempty"`
+	Provider        string `json:"provider,omitempty"`
+	IncludeArchived bool   `json:"includeArchived,omitempty"`
+	WorkspaceID     string `json:"workspaceId,omitempty"`
+	Limit           int    `json:"limit,omitempty"`
+}
+
+// Sources of an AgentFileTouch.
+const (
+	AgentFileSourceTool = "tool"
+	AgentFileSourceDiff = "diff"
+)
+
+// AgentFileTouch is one agent's latest recorded change to a file: from an edit or write tool call (AgentFileSourceTool) or from the diff of a finished turn (AgentFileSourceDiff). TurnSeq is the timeline row the change is recorded on.
+type AgentFileTouch struct {
+	AgentID     string    `json:"agentId"`
+	AgentTitle  string    `json:"agentTitle"`
+	WorkspaceID string    `json:"workspaceId"`
+	Path        string    `json:"path"`
+	TurnSeq     int64     `json:"turnSeq"`
+	Timestamp   time.Time `json:"timestamp"`
+	Source      string    `json:"source"`
+}
+
+// FindAgentsResponse lists the agents that touched matching files, newest first.
+type FindAgentsResponse struct {
+	Path string           `json:"path"`
+	Rows []AgentFileTouch `json:"rows"`
 }
 
 type QueueRemoveRequest struct {

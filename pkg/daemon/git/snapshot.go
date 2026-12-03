@@ -147,6 +147,21 @@ func TurnDiffStat(ctx context.Context, cwd, from, to string) (protocol.TurnDiffS
 	return st, nil
 }
 
+// TurnDiffNames lists the paths that changed between two commits or trees, relative to the repository root; a renamed file is listed under its new path.
+func TurnDiffNames(ctx context.Context, cwd, from, to string) ([]string, error) {
+	out, err := runGit(ctx, cwd, "--no-optional-locks", "diff", "--name-only", "-z", "-M", from, to)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for name := range strings.SplitSeq(out, "\x00") {
+		if name != "" {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
 // turnDiff compares a turn's start checkpoint with its end checkpoint, or with the working tree right now while the turn runs (toRef empty). A checkpoint git no longer holds fails with CHECKPOINT_MISSING in resp.Error.
 func (s *Service) turnDiff(ctx context.Context, cwd string, opts DiffOptions, budget *diffBudget) ([]protocol.CheckoutDiffFile, *protocol.CheckoutError, error) {
 	from, to := strings.TrimSpace(opts.FromRef), strings.TrimSpace(opts.ToRef)

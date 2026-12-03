@@ -9,18 +9,6 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// SearchTimeline searches active timeline rows across all agents (or within a workspace).
-func (m *Manager) SearchTimeline(req protocol.SearchAgentsRequest) (protocol.SearchAgentsResponse, error) {
-	matches, err := m.store.SearchTimeline(req.Query, req.WorkspaceID, req.Limit)
-	if err != nil {
-		return protocol.SearchAgentsResponse{}, err
-	}
-	return protocol.SearchAgentsResponse{
-		Query:   req.Query,
-		Matches: matches,
-	}, nil
-}
-
 // ListSubagents returns all non-archived child agents spawned under parentAgentID, leaving out the user's side chats beside it.
 func (m *Manager) ListSubagents(parentAgentID string) []protocol.AgentSnapshot {
 	m.mu.RLock()
