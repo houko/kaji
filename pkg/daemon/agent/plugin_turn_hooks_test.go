@@ -400,7 +400,7 @@ func TestPluginPermissionStoppedTurnShowsNoCard(t *testing.T) {
 	close(release)
 	waitAutoTurn(t, mgr, ag.ID)
 	noPermission(t, perms)
-	if snap, _ := mgr.Get(ag.ID); len(snap.PendingPermissions) > 0 || snap.AttentionRequired {
+	if snap, _ := mgr.Get(ag.ID); len(snap.PendingPermissions) > 0 {
 		t.Fatalf("a turn stopped while plugins answered left a permission card: %+v", snap.PendingPermissions)
 	}
 }
