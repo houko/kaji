@@ -10,7 +10,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// TestKajiMultiAgentSplit covers the agent split: Open in split from a sidebar row's menu shows a second agent's chat beside the main one, its own composer sends to that agent, its permission card is answered there, Swap and Ungroup work, a row dragged onto the chat's right edge opens the split, and a compact window shows no split and turns Open in split into navigation.
+// TestKajiMultiAgentSplit covers the agent split: Open in split from a sidebar row's menu shows a second agent's chat beside the main one, its own composer sends to that agent, its permission card is answered there, Swap and Ungroup work, a row dragged onto the chat's right edge opens the split, the keyboard toggles it, and a compact window shows no split and turns Open in split into navigation.
 func TestKajiMultiAgentSplit(t *testing.T) {
 	app, cl, impl := startApprovalsTestApp(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -28,7 +28,7 @@ func TestKajiMultiAgentSplit(t *testing.T) {
 	app.RightClick("id:ws-row-" + wsID)
 	app.Press("id:ws-menu-split-" + wsID)
 	app.WaitFor("id:split-pane-host >> id:pane-agent-split", 3*time.Second)
-	app.WaitFor("id:agent-split-title >> text:Review the analysis", 3*time.Second)
+	app.WaitFor("id:pane-agent-split >> text:Review the analysis", 3*time.Second)
 	app.WaitFor("id:agent-conversation >> text:/Analysis for/ >> nth=0", 3*time.Second)
 	app.WaitFor("id:agent-split-conversation >> text:No messages yet.", 3*time.Second)
 
@@ -59,7 +59,7 @@ func TestKajiMultiAgentSplit(t *testing.T) {
 	// 3. Swap puts the reviewer in the main view and the implementer beside it; Ungroup closes the split.
 	app.Press("id:agent-split-swap")
 	app.WaitFor("id:agent-conversation >> text:Run shell verification with permission >> nth=0", 3*time.Second)
-	app.WaitUntil(3*time.Second, func() bool { return !app.Exists("id:agent-split-title >> text:Review the analysis") })
+	app.WaitUntil(3*time.Second, func() bool { return !app.Exists("id:pane-agent-split >> text:Review the analysis") })
 	app.Press("id:agent-split-ungroup")
 	app.WaitForGone("id:pane-agent-split", 3*time.Second)
 
@@ -69,6 +69,12 @@ func TestKajiMultiAgentSplit(t *testing.T) {
 	app.WaitFor("id:agent-split-conversation >> text:/Analysis for/ >> nth=0", 3*time.Second)
 	app.Settle()
 	app.Screenshot("multi-agent-split/03-drag-to-edge")
+
+	// The keyboard toggle closes the split and opens the most recent other agent again.
+	app.Key("mod+shift+\\")
+	app.WaitForGone("id:pane-agent-split", 3*time.Second)
+	app.Key("mod+shift+\\")
+	app.WaitFor("id:split-pane-host >> id:pane-agent-split", 3*time.Second)
 
 	// 5. A compact window keeps the split for later but does not show it; Open in split there opens the agent.
 	app.Resize(520, 820)
