@@ -409,6 +409,8 @@ func (m *Manager) startAutonomousTurn(agentID string) (context.Context, provider
 		red:     m.redactorFor(snap.WorkspaceID),
 	}
 	m.watchTurn(la, snap.ID, turnID, nil)
+	// The provider's own turns run under the turn limits too, and their cost counts toward the agent's cap and budget.
+	m.watchTurnLimits(la, snap, turnID, "", m.limitConfig())
 	startedAt := time.Now()
 	var once sync.Once
 	done := func(res providers.TurnResult, turnErr error) {

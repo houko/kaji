@@ -271,6 +271,8 @@ type CreateAgentRequest struct {
 	NotifyOnFinish bool `json:"notifyOnFinish,omitempty"`
 	// TurnStallMinutes overrides the daemon's turn_stall_minutes for the turn Prompt starts; 0 disables the stall watchdog for it.
 	TurnStallMinutes *int `json:"turnStallMinutes,omitempty"`
+	// Budget limits what the new agent may spend; nil gives an agent created by another agent the daemon's child_agent_default_budget.
+	Budget *ChildBudget `json:"budget,omitempty"`
 }
 
 type SendAgentMessageRequest struct {

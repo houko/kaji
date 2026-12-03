@@ -295,6 +295,8 @@ type AgentSnapshot struct {
 	UsageLimit *AgentUsageLimit `json:"usageLimit,omitempty"`
 	// Goal is the objective the daemon keeps the agent working toward (goal mode); nil when the agent has no goal.
 	Goal *AgentGoal `json:"goal,omitempty"`
+	// Limits holds the agent's own turn limits, cost cap and budget, the cost Kaji counted for it and the limit it is stopped by; nil when none was ever set or counted.
+	Limits *AgentLimits `json:"limits,omitempty"`
 	// LastUserText and LastAssistantText preview the latest prompt and the latest finished reply (PreviewText), for inbox rows and cards.
 	LastUserText      string `json:"lastUserText,omitempty"`
 	LastAssistantText string `json:"lastAssistantText,omitempty"`

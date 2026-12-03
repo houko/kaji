@@ -47,7 +47,7 @@ type liveAgent struct {
 	deleted   bool
 	createEnv map[string]string // agent.create.before env, used by the first launch only
 	opened    bool
-	// stalledTurnID and stallErr mark the turn the stall watchdog stopped, so it settles as stalled however the provider returns.
+	// stalledTurnID and stallErr mark the turn the stall watchdog or a turn limit stopped, so it settles with that error however the provider returns.
 	stalledTurnID string
 	stallErr      error
 	// usage tracks the running turn's usage-limit evidence and the armed continuation at reset (see usage_limit.go).
@@ -60,6 +60,8 @@ type liveAgent struct {
 	autoReviewNoticed bool
 	// moving holds prompts off while another host imports the agent (see agent_move.go).
 	moving bool
+	// limits tracks the provider's cost counter and a "Continue once" waiver (see limits.go).
+	limits limitState
 }
 
 // Manager owns the lifecycle state machine, timeline persistence, permission prompts,
@@ -80,6 +82,8 @@ type Manager struct {
 	handoffBudget atomic.Pointer[func() int]
 	// stall aborts running turns that stop making progress (see stall.go).
 	stall turnStallWatch
+	// limits stops turns at their time and cost limits and holds agents at their cost cap or budget (see limits.go).
+	limits turnLimitWatch
 	// usageWindows and autoResumeDefault feed usage-limit recovery (see usage_limit.go).
 	usageWindows      func(provider string) []protocol.UsageMetric
 	autoResumeDefault func() bool
@@ -261,6 +265,10 @@ func (m *Manager) create(req protocol.CreateAgentRequest, sideChatOf string) (pr
 	if providerID == "" {
 		providerID = "demo"
 	}
+	limits, err := createLimits(req, m.limitConfig())
+	if err != nil {
+		return protocol.AgentSnapshot{}, err
+	}
 	if _, ok := m.getRegistry().Get(providerID); !ok {
 		return protocol.AgentSnapshot{}, fmt.Errorf("unknown provider %q", providerID)
 	}
@@ -300,6 +308,7 @@ func (m *Manager) create(req protocol.CreateAgentRequest, sideChatOf string) (pr
 		CreatedAt:      time.Now().UTC(),
 		UpdatedAt:      time.Now().UTC(),
 		SideChatOf:     sideChatOf,
+		Limits:         limits,
 	}
 	snap.ProviderOptions = req.Config.ProviderOptions
 	saved, err := m.store.SaveAgent(snap)
@@ -395,6 +404,7 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 			return protocol.AgentSnapshot{}, err
 		}
 	}
+	limitCfg := m.limitConfig()
 
 	la.mu.Lock()
 	if la.snap.Status == protocol.AgentStatusClosed {
@@ -413,8 +423,25 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 	}
 	// A message withdraws a move the agent proposed.
 	la.snap.MoveProposal = nil
-	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session.
-	if la.rewinding || la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing {
+	held := la.limitHoldLocked(limitCfg)
+	if held != nil && src != nil && src.Kind == protocol.AgentMessageKindGoal {
+		// A goal turn is not queued behind a cost cap or budget; the goal continues once the limit is raised. A cap lowered in settings holds the goal without a turn ending in it, so the stop is recorded here then.
+		stop := holdTurnLocked(la, held, "")
+		if stop == nil {
+			snap := la.snap
+			la.mu.Unlock()
+			return snap, nil
+		}
+		markHeldAttention(&la.snap, time.Now().UTC())
+		saved, _ := m.store.SaveAgent(la.snap)
+		la.snap = saved
+		la.mu.Unlock()
+		m.broadcastUpdate(saved)
+		m.recordLimitRow(la, limitStopItem(*stop))
+		return saved, nil
+	}
+	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session; one sent to an agent held at its cost cap or budget waits until the limit is raised.
+	if la.rewinding || held != nil || la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing {
 		la.snap.QueuedMessages = append(la.snap.QueuedMessages, protocol.QueuedMessage{
 			ID:               "q-" + uuid.NewString()[:8],
 			Text:             req.Text,
@@ -424,10 +451,19 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 			Source:           src,
 			TurnStallMinutes: req.TurnStallMinutes,
 		})
+		var stop *protocol.TurnLimit
+		if held != nil && !la.rewinding && la.snap.Status != protocol.AgentStatusRunning && la.snap.Status != protocol.AgentStatusInitializing {
+			if stop = holdTurnLocked(la, held, ""); stop != nil {
+				markHeldAttention(&la.snap, time.Now().UTC())
+			}
+		}
 		saved, _ := m.store.SaveAgent(la.snap)
 		la.snap = saved
 		la.mu.Unlock()
 		m.broadcastUpdate(saved)
+		if stop != nil {
+			m.recordLimitRow(la, limitStopItem(*stop))
+		}
 		return saved, nil
 	}
 
@@ -435,6 +471,7 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 		la.snap.Title = deriveAgentTitle(req.Text)
 	}
 	turnID := "turn-" + uuid.NewString()[:8]
+	budgetNote, waive := la.beginTurnLimitsLocked()
 	la.beginTurnUsageLocked()
 	goalRow := la.beginGoalTurnLocked(turnID, src)
 	la.snap.Status = protocol.AgentStatusRunning
@@ -473,6 +510,10 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 		item = sourcedMessageItem(item, src)
 		prompt = formatAgentMessage(item.ID, src, req.Text)
 	}
+	if budgetNote != "" {
+		// The note reaches the model only; the conversation shows the prompt as sent.
+		prompt += "\n\n" + budgetNote
+	}
 	userRow, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, item)
 	if err == nil {
 		m.notePromptRow(la, userRow)
@@ -493,6 +534,7 @@ func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessa
 	}
 
 	m.watchTurn(la, snap.ID, turnID, req.TurnStallMinutes)
+	m.watchTurnLimits(la, snap, turnID, waive, limitCfg)
 	go m.executeTurn(ctx, la, turnID, prompt, req.Attachments)
 	return snap, nil
 }
@@ -897,6 +939,7 @@ func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) erro
 func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnResult, turnErr error) {
 	var nextQueued *protocol.QueuedMessage
 	limitInputs := m.usageLimitInputs()
+	limitCfg := m.limitConfig()
 	// The end checkpoint is taken before the agent reads as idle, so a queued prompt's next turn cannot start in between.
 	m.settleTurnCheckpoint(la, turnID)
 
@@ -959,14 +1002,30 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 			nextQueued = &q
 		}
 	}
+	heldStop := m.settleTurnLimitsLocked(la, turnID, res, turnErr, limitCfg)
+	held := la.snap.Limits != nil && la.snap.Limits.Stop.Holds()
+	if held && nextQueued != nil {
+		// The cost cap or budget holds the next turn, so the queued message keeps its place until the limit is raised.
+		la.snap.QueuedMessages = append([]protocol.QueuedMessage{*nextQueued}, la.snap.QueuedMessages...)
+		nextQueued = nil
+	}
 	failed := turnErr != nil && !errors.Is(turnErr, context.Canceled)
 	goalFires, goalAchieved := m.settleGoalLocked(la, turnID, res, turnErr, nextQueued != nil)
+	if held {
+		goalFires = false
+	}
 	continues := nextQueued != nil || goalFires
 	if nextQueued != nil && la.snap.Labels[protocol.LabelScheduleSilent] != "" {
 		// A message that arrived during a silent scheduled run means someone is engaging with the agent, so the round is no longer quiet.
 		la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{protocol.LabelScheduleSilent: ""})
 	}
 	attention := settleAttention(&la.snap, failed, continues, time.Now().UTC())
+	if heldStop != nil {
+		markHeldAttention(&la.snap, time.Now().UTC())
+		if attention == "" {
+			attention = protocol.AttentionFinished
+		}
+	}
 	saved, _ := m.store.SaveAgent(la.snap)
 	la.snap = saved
 	waiters := la.finishChans
@@ -1017,6 +1076,9 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 			Usage:     u,
 			Timestamp: time.Now().UTC(),
 		})
+	}
+	if heldStop != nil {
+		m.recordLimitRow(la, limitStopItem(*heldStop))
 	}
 	if switchFrom != "" {
 		m.finishProviderSwitch(saved, switchFrom, switchResumed)
@@ -1516,13 +1578,8 @@ func (s *managerSink) OnNotice(severity, text string) {
 	})
 }
 
-func (s *managerSink) OnUsage(usage protocol.AgentUsage) {
-	s.la.mu.Lock()
-	s.la.snap.Usage = &usage
-	s.la.mu.Unlock()
-}
-
 func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.AgentUsage) {
+	s.mgr.turnLimitsReturned(s.agentID, s.turnID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.flushStreamsLocked()

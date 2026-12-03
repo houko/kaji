@@ -260,6 +260,36 @@ agentTurnStalled:
   message: "{minutes} 分钟没有进展，已停止本轮"
 agentTurnStalledTools:
   message: "仍在运行：{tools}"
+turnLimitTimeNotice:
+  message: "单轮时长上限：还剩 {left} 分钟（共 {limit} 分钟）"
+turnLimitCostNotice:
+  message: "单轮费用上限：还剩 {left}（共 {limit}）"
+turnLimitTimeStopped:
+  message: "已达到单轮时长上限（{minutes} 分钟），本轮已停止"
+turnLimitCostStopped:
+  message: "已达到单轮费用上限（{amount}），本轮已停止"
+turnLimitCostCap:
+  message: "已达到费用上限：{amount}"
+turnLimitBudgetTurns:
+  message: "{count, plural, other {预算已用完：# 轮}}"
+turnLimitBudgetTokens:
+  message: "预算已用完：{tokens} tokens"
+turnLimitBudgetCost:
+  message: "预算已用完：{amount}"
+turnLimitHeldDetail:
+  message: 新消息会留在队列中，直到上限被调高。
+turnLimitRaise:
+  message: 调高上限
+turnLimitContinueOnce:
+  message: 继续一次
+turnLimitNewLimit:
+  message: 新上限
+turnLimitUnitMinutes:
+  message: 分钟
+turnLimitUnitTurns:
+  message: 轮
+turnLimitUnitTokens:
+  message: tokens
 agentReasoning:
   message: 思考过程
 agentToolOutput:
@@ -2010,6 +2040,38 @@ autoReviewModelInherit:
   message: "自动"
 autoReviewSaveError:
   message: "无法更新自动审查设置"
+settingsLimitsTitle:
+  message: 上限
+settingsLimitsFooter:
+  message: 等待你回复或电脑休眠的时间不计入。费用上限只对会报告费用的提供方生效；Claude 在一轮结束时才报告费用，所以单轮费用上限对它只提醒、不中止。其他提供方受时长、轮数和 token 限制。可用 kaji agent limits 为单个代理单独设置。
+settingsLimitsTurnTime:
+  message: 单轮时长上限
+settingsLimitsTurnTimeDetail:
+  message: 超过后停止本轮
+settingsLimitsTurnCost:
+  message: 单轮费用上限
+settingsLimitsCostDetail:
+  message: 超过后停止本轮
+settingsLimitsAgentCost:
+  message: 每个代理的费用上限
+settingsLimitsAgentCostDetail:
+  message: 达到后暂停该代理的下一轮，直到你调高上限
+settingsLimitsChildTurns:
+  message: 子代理轮数预算
+settingsLimitsChildDetail:
+  message: 用于其他代理创建且未指定预算的代理，用到 80% 时会提醒它
+settingsLimitsChildTokens:
+  message: 子代理 token 预算
+settingsLimitsChildCost:
+  message: 子代理费用预算
+settingsLimitsOff:
+  message: 关闭
+settingsLimitsMinutes:
+  message: "{minutes, plural, other {# 分钟}}"
+settingsLimitsTurns:
+  message: "{count, plural, other {# 轮}}"
+settingsLimitsTokens:
+  message: "{tokens} tokens"
 fileChangedOnDisk:
   message: 磁盘上的文件已更改
 fileDeletedOnDisk:
