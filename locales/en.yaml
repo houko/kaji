@@ -2365,6 +2365,10 @@ editorBinaryFile:
   message: This file is binary and cannot be shown.
 editorWebPreviewUnavailable:
   message: Web preview is not available on this device.
+editorOfflineCopy:
+  message: "Offline copy from {time}"
+fileOfflineUnavailable:
+  message: "{path} has no offline copy yet. Open it once while the host is connected."
 explorerNewFolder:
   message: New folder
 explorerDuplicate:
@@ -2988,6 +2992,40 @@ queueEdit:
   message: Edit
 queueAlreadySending:
   message: The message is already being sent
+outboxWaiting:
+  message: Waiting to send
+outboxAttachmentCount:
+  message: "{count, plural, one {# file} other {# files}}"
+outboxSendFailed:
+  message: "A waiting message was not sent: {error}"
+shareTitle:
+  message: Share to Kaji
+shareHost:
+  message: Host
+shareExistingAgent:
+  message: Existing agent
+shareNewAgent:
+  message: New agent
+shareWorkspace:
+  message: Workspace
+shareMessage:
+  message: Message
+shareSearchAgents:
+  message: Search agents
+shareNoAgents:
+  message: No agents match
+shareHostOffline:
+  message: The host is offline. The message waits and sends when it connects.
+shareDiscard:
+  message: Discard
+shareSend:
+  message: Send
+shareRemoveFile:
+  message: Remove file
+shareTooManyItems:
+  message: "{count, plural, one {A share brings in # item; the rest were left out} other {A share brings in up to # items; the rest were left out}}"
+shareFilesUnsupported:
+  message: files cannot be shared into this version of Kaji
 composerAttachmentTooLarge:
   message: "{name} is larger than {limit}"
 composerStash:

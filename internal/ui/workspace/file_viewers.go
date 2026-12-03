@@ -1,8 +1,10 @@
 package workspace
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -100,6 +102,52 @@ func editorViewerToggle(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		},
 	}
+}
+
+// editorOfflineBanner says the active tab shows the copy kept from the last time the file was viewed, while its host is unreachable (Alma's viewed files cached offline).
+func editorOfflineBanner(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	offlineAt := func() time.Time {
+		if t, ok := app.ActiveOpenFileTab(); ok {
+			return t.OfflineAt
+		}
+		return time.Time{}
+	}
+	return core.Show{
+		When: func() bool { return !offlineAt().IsZero() },
+		Then: func(cx *core.Scope) core.Node {
+			return core.View{
+				TestID: "editor-offline-banner",
+				Role:   core.RoleStatus,
+				Style: core.Style{
+					Direction:  core.Row,
+					AlignItems: core.AlignCenter,
+					Gap:        8,
+					Padding:    core.Symmetric(6, 12),
+					Borders:    core.Edges{Bottom: 1},
+					FlexShrink: core.NoShrink,
+				},
+				StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+				},
+				Children: []core.Node{
+					ui.Icon(lucide.CloudOff, 14, colors.Muted),
+					ui.Textf(func() string { return locales.EditorOfflineCopy(cx, offlineCopyTime(cx, offlineAt(), cx.WallTime())) }, 12, ui.Medium, colors.Muted),
+				},
+			}
+		},
+	}
+}
+
+// offlineCopyTime names when an offline copy was fetched: a clock time today, else its date and time.
+func offlineCopyTime(cx *core.Scope, at, now time.Time) string {
+	at = at.In(now.Location())
+	clock := at.Format("15:04")
+	y, m, d := at.Date()
+	if ny, nm, nd := now.Date(); y == ny && m == nm && d == nd {
+		return clock
+	}
+	return locales.InboxWakeDate(cx, fmt.Sprint(int(m)), fmt.Sprint(d), clock)
 }
 
 // editorConflictBanner warns that the open file changed or was deleted on disk (Paseo FileConflictAlert). A changed file offers Overwrite and Reload; a deleted file keeps the open copy, which Save writes back.

@@ -70,8 +70,10 @@ type ChatUXState struct {
 	// remoteRefs are the agents of connected hosts the @ suggestions offer (see agent_refs.go).
 	remoteRefs remoteAgentRefs
 
-	store     *core.Persisted[map[string]ComposerDraftEntry]
-	drafts    map[string]ComposerDraftEntry
+	store  *core.Persisted[map[string]ComposerDraftEntry]
+	drafts map[string]ComposerDraftEntry
+	// legacy holds drafts stored before drafts were kept per host, by their unscoped key; the first host that shows that composer claims one (see claimLegacy).
+	legacy    map[string]ComposerDraftEntry
 	activeKey string
 	// splitKey is the key of the split pane's composer, "" while the split shows no agent.
 	splitKey       string
@@ -90,9 +92,15 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 		pendingLink:        core.NewSignal[*PromptLink](cx, nil),
 	}
 	u.drafts = make(map[string]ComposerDraftEntry)
+	u.legacy = make(map[string]ComposerDraftEntry)
 	u.removedAgentRefs = make(map[string]bool)
 	for k, v := range core.Untracked(cx, u.store.Get) {
-		if !v.empty() {
+		if v.empty() {
+			continue
+		}
+		if isLegacyDraftKey(k) {
+			u.legacy[k] = v
+		} else {
 			u.drafts[k] = v
 		}
 	}
@@ -107,6 +115,7 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 		atts := s.PendingAttachments.Get()
 		if key != u.activeKey {
 			u.activeKey = key
+			u.claimLegacy(key)
 			e := u.drafts[key]
 			s.ComposerDraft.Set(e.Text)
 			s.PendingAttachments.Set(append([]protocol.AgentAttachment(nil), e.Attachments...))
@@ -118,12 +127,15 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 	cx.Effect(func() {
 		key := ""
 		if s.SplitPane.Get() == PaneAgentChat && s.SplitAgentID.Get() != "" {
-			key = AgentDraftKey(s.SplitAgentID.Get())
+			key = hostDraftKey(s.ActiveHostID.Get(), "agent:"+s.SplitAgentID.Get())
 		}
 		text := s.SplitDraft.Get()
 		atts := s.SplitAttachments.Get()
 		if key != u.splitKey {
 			u.splitKey = key
+			if key != "" {
+				u.claimLegacy(key)
+			}
 			e := u.drafts[key]
 			s.SplitDraft.Set(e.Text)
 			s.SplitAttachments.Set(append([]protocol.AgentAttachment(nil), e.Attachments...))
@@ -152,12 +164,43 @@ func (u *ChatUXState) prefs() ComposerPreferences {
 	return core.Untracked(u.app.Scope, u.Preferences.Get)
 }
 
-// draftKey names the composer on screen: the selected agent's, else the selected workspace's new-agent draft. It tracks the selection.
+// draftKey names the composer on screen: the selected agent's, else the selected workspace's new-agent draft, on the active host. It tracks the selection and the host.
 func (u *ChatUXState) draftKey() string {
+	host := u.app.ActiveHostID.Get()
 	if id := u.app.SelectedAgentID.Get(); id != "" {
-		return "agent:" + id
+		return hostDraftKey(host, "agent:"+id)
 	}
-	return "new:" + u.app.SelectedWorkspaceID.Get()
+	return hostDraftKey(host, "new:"+u.app.SelectedWorkspaceID.Get())
+}
+
+// hostDraftKey scopes a composer key to the host its agent or workspace lives on, as Alma keeps drafts per computer: agents and workspaces of two hosts never share a draft.
+func hostDraftKey(hostID, key string) string { return hostID + "/" + key }
+
+// unscopedDraftKey is a composer key without its host.
+func unscopedDraftKey(key string) string {
+	if i := strings.LastIndex(key, "/"); i >= 0 {
+		return key[i+1:]
+	}
+	return key
+}
+
+// isLegacyDraftKey reports a key stored before drafts were kept per host.
+func isLegacyDraftKey(key string) bool {
+	return strings.HasPrefix(key, "agent:") || strings.HasPrefix(key, "new:")
+}
+
+// claimLegacy moves a draft stored before drafts were kept per host to key. Agent and workspace IDs are unique, so the first host that shows the composer is the one it was written on; drafts no host claims stay stored as they were.
+func (u *ChatUXState) claimLegacy(key string) {
+	legacyKey := unscopedDraftKey(key)
+	e, ok := u.legacy[legacyKey]
+	if !ok {
+		return
+	}
+	delete(u.legacy, legacyKey)
+	if _, has := u.drafts[key]; !has {
+		u.drafts[key] = e
+	}
+	u.schedulePersist()
 }
 
 func (u *ChatUXState) put(key string, e ComposerDraftEntry) {
@@ -180,7 +223,10 @@ func (u *ChatUXState) schedulePersist() {
 	time.AfterFunc(draftPersistDelay, func() {
 		u.app.Scope.Post(func() {
 			u.persistPending = false
-			snapshot := make(map[string]ComposerDraftEntry, len(u.drafts))
+			snapshot := make(map[string]ComposerDraftEntry, len(u.drafts)+len(u.legacy))
+			for k, v := range u.legacy {
+				snapshot[k] = v
+			}
 			for k, v := range u.drafts {
 				snapshot[k] = v
 			}
@@ -200,8 +246,15 @@ func (u *ChatUXState) Draft(key string) ComposerDraftEntry {
 // ActiveDraftKey is the key of the composer on screen.
 func (u *ChatUXState) ActiveDraftKey() string { return u.activeKey }
 
-// AgentDraftKey is the key of an agent's composer.
-func AgentDraftKey(agentID string) string { return "agent:" + agentID }
+// AgentDraftKey is the key of an agent's composer on the active host.
+func (u *ChatUXState) AgentDraftKey(agentID string) string {
+	return hostDraftKey(u.app.ActiveHostID.GetUntracked(), "agent:"+agentID)
+}
+
+// NewAgentDraftKey is the key of a workspace's new-agent composer on the active host.
+func (u *ChatUXState) NewAgentDraftKey(workspaceID string) string {
+	return hostDraftKey(u.app.ActiveHostID.GetUntracked(), "new:"+workspaceID)
+}
 
 // RestoreDraft puts a message that did not reach its agent back into the composer it was sent from, ahead of anything typed there since, so a failed send loses nothing.
 func (u *ChatUXState) RestoreDraft(key, text string, atts []protocol.AgentAttachment) {
@@ -313,13 +366,10 @@ func (s *AppState) RememberComposerSelection() {
 	s.Chat.remember(s.ComposerProvider.GetUntracked(), s.ComposerModel.GetUntracked(), s.ComposerMode.GetUntracked(), s.ComposerThinking.GetUntracked())
 }
 
-// dispatchPrompt sends text with attachments to the selected agent, or creates one with them; how says whether a new agent opens or starts in the background, and whether a running agent is steered (see composer_power.go). A send that fails puts the message back into the composer it came from, or offers to for a background start; restoreText false restores the attachments only, for prompts the app wrote itself.
+// dispatchPrompt sends text with attachments to the selected agent, or creates one with them; how says whether a new agent opens or starts in the background, and whether a running agent is steered (see composer_power.go). A send that fails puts the message back into the composer it came from, or offers to for a background start; restoreText false restores the attachments only, for prompts the app wrote itself. A message written while the host is disconnected, or whose send was cut off by a dropped connection, waits in the host's outbox under the same ID until the host connects again.
 func (s *AppState) dispatchPrompt(text string, attachments []protocol.AgentAttachment, restoreText bool, how sendMode) {
-	if s.Client() == nil {
-		s.NotifyError("Not connected to a daemon")
-		return
-	}
 	key := s.Chat.ActiveDraftKey()
+	host := s.ActiveHostID.GetUntracked()
 	wsID := s.SelectedWorkspaceID.GetUntracked()
 	agentID := s.SelectedAgentID.GetUntracked()
 	provider := s.ComposerProvider.GetUntracked()
@@ -327,8 +377,40 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.AgentAttac
 	mode := s.ComposerMode.GetUntracked()
 	thinking := s.ComposerThinking.GetUntracked()
 	options := s.ComposerOptions.GetUntracked()
+	config := protocol.AgentConfig{
+		Provider:        provider,
+		Model:           model,
+		Mode:            mode,
+		ThinkingOption:  thinking,
+		ProviderOptions: options,
+	}
+	// One ID per message, made before the first attempt, so the outbox resends it as the same message.
+	messageID := newClientMessageID()
+	if agentID == "" {
+		messageID = newIdempotencyKey(protocol.CreationKindAgent)
+	}
+	outboxEntry := func() OutboxEntry {
+		e := OutboxEntry{ID: messageID, AgentID: agentID, Text: text, Attachments: attachments}
+		if agentID == "" {
+			cfg := config
+			e.WorkspaceID, e.Config = wsID, &cfg
+		}
+		return e
+	}
+	if s.Client() == nil {
+		if agentID == "" && wsID == "" {
+			s.NotifyError("Not connected to a daemon")
+			return
+		}
+		s.Outbox.Enqueue(host, outboxEntry())
+		return
+	}
 	fail := func(err error) {
 		s.Scope.Post(func() {
+			if outboxRetryable(err) && how != sendSteer {
+				s.Outbox.Enqueue(host, outboxEntry())
+				return
+			}
 			restored := ""
 			if restoreText {
 				restored = text
@@ -347,17 +429,11 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.AgentAttac
 	go func() {
 		if agentID == "" {
 			createReq := protocol.CreateAgentRequest{
-				WorkspaceID: wsID,
-				Config: protocol.AgentConfig{
-					Provider:        provider,
-					Model:           model,
-					Mode:            mode,
-					ThinkingOption:  thinking,
-					ProviderOptions: options,
-				},
+				WorkspaceID:    wsID,
+				Config:         config,
 				Prompt:         text,
 				Attachments:    attachments,
-				IdempotencyKey: newIdempotencyKey(protocol.CreationKindAgent),
+				IdempotencyKey: messageID,
 			}
 			var ag protocol.AgentSnapshot
 			err := s.callAcrossReconnect(30*time.Second, func(ctx context.Context, cl *client.Client) error {
@@ -384,17 +460,17 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.AgentAttac
 			s.steerPrompt(agentID, text, fail)
 			return
 		}
-		s.sendAgentMessage(agentID, text, attachments, fail)
+		s.sendAgentMessage(agentID, text, attachments, messageID, fail)
 	}()
 }
 
 // sendAgentMessage sends text with attachments to agentID, which queues it while it runs; fail gets the error of a send that did not arrive. It runs off the UI thread.
-func (s *AppState) sendAgentMessage(agentID, text string, attachments []protocol.AgentAttachment, fail func(error)) {
+func (s *AppState) sendAgentMessage(agentID, text string, attachments []protocol.AgentAttachment, messageID string, fail func(error)) {
 	sendReq := protocol.SendAgentMessageRequest{
 		AgentID:         agentID,
 		Text:            text,
 		Attachments:     attachments,
-		ClientMessageID: newClientMessageID(),
+		ClientMessageID: messageID,
 	}
 	var ag protocol.AgentSnapshot
 	err := s.callAcrossReconnect(30*time.Second, func(ctx context.Context, cl *client.Client) error {
@@ -436,7 +512,7 @@ func (s *AppState) ArchiveAgent(agentID string) {
 			s.SelectedAgentID.Set("")
 		}
 	}
-	s.Chat.dropDraft(AgentDraftKey(agentID))
+	s.Chat.dropDraft(s.Chat.AgentDraftKey(agentID))
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -504,7 +580,7 @@ func (s *AppState) EditQueuedMessage(agentID string, msg protocol.QueuedMessage)
 				return
 			}
 			s.upsertAgent(ag)
-			s.Chat.RestoreDraft(AgentDraftKey(agentID), msg.Text, msg.Attachments)
+			s.Chat.RestoreDraft(s.Chat.AgentDraftKey(agentID), msg.Text, msg.Attachments)
 		})
 	}()
 }
@@ -577,19 +653,25 @@ func (s *AppState) attachBytesTo(key, cwd, name, mimeType string, data []byte) {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
 			return
 		}
-		attType := "uploaded_file"
-		if strings.HasPrefix(mimeType, "image/") {
-			attType = "image"
-		}
-		att := protocol.AgentAttachment{Type: attType, Name: name, MimeType: mimeType, Path: relUpload}
-		if strings.HasPrefix(mimeType, "image/") && len(data) <= 512*1024 {
-			att.Data = base64.StdEncoding.EncodeToString(data)
-		}
+		att := attachmentFor(name, mimeType, relUpload, data)
 		s.Scope.Post(func() {
 			// The upload belongs to the composer it was attached in, even if the user switched agents meanwhile.
 			s.Chat.appendAttachment(key, att)
 		})
 	}()
+}
+
+// attachmentFor describes a file uploaded to relUpload as a prompt attachment; a small image also carries its bytes for the chat's preview.
+func attachmentFor(name, mimeType, relUpload string, data []byte) protocol.AgentAttachment {
+	attType := "uploaded_file"
+	if strings.HasPrefix(mimeType, "image/") {
+		attType = "image"
+	}
+	att := protocol.AgentAttachment{Type: attType, Name: name, MimeType: mimeType, Path: relUpload}
+	if strings.HasPrefix(mimeType, "image/") && len(data) <= 512*1024 {
+		att.Data = base64.StdEncoding.EncodeToString(data)
+	}
+	return att
 }
 
 // checkUploadSize reports a file too large to attach.

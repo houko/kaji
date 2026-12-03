@@ -38,12 +38,15 @@ apple:
     NSMicrophoneUsageDescription: Dictate prompts and talk to coding agents by voice.
     NSSpeechRecognitionUsageDescription: Transcribe spoken prompts for coding agents.
     NSLocalNetworkUsageDescription: Connect to Kaji and Paseo daemons on your local network.
+  # Links, text, screenshots and files shared from other apps open the share sheet (internal/ui/modals/share_target.go).
+  share_types: [public.plain-text, public.url, public.image, public.movie, public.data]
 
 android:
   permissions:
     - CAMERA
     - RECORD_AUDIO
     - POST_NOTIFICATIONS
+  share_types: [text/*, image/*, application/pdf, "*/*"]
 
 licenses:
   allow:

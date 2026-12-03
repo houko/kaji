@@ -268,7 +268,7 @@ func (s *AppState) sendSplitPrompt(text string, how sendMode) {
 		s.SplitDraft.Set("")
 		return
 	}
-	key := AgentDraftKey(agentID)
+	key := s.Chat.AgentDraftKey(agentID)
 	attachments := append([]protocol.AgentAttachment(nil), s.SplitAttachments.GetUntracked()...)
 	s.SplitDraft.Set("")
 	s.SplitAttachments.Set(nil)
@@ -288,7 +288,7 @@ func (s *AppState) sendSplitPrompt(text string, how sendMode) {
 			s.steerPrompt(agentID, text, fail)
 			return
 		}
-		s.sendAgentMessage(agentID, text, attachments, fail)
+		s.sendAgentMessage(agentID, text, attachments, newClientMessageID(), fail)
 	}()
 }
 
@@ -318,7 +318,7 @@ func (s *AppState) StopSplitAgent() {
 // AttachSplitFile uploads a local file into the split agent's directory as an attachment of the split composer.
 func (s *AppState) AttachSplitFile(absPath string) {
 	if a := s.agentUntracked(s.SplitAgentID.GetUntracked()); a != nil {
-		s.attachLocalFileTo(AgentDraftKey(a.ID), a.Cwd, absPath)
+		s.attachLocalFileTo(s.Chat.AgentDraftKey(a.ID), a.Cwd, absPath)
 	}
 }
 
@@ -328,7 +328,7 @@ func (s *AppState) AttachSplitPasted(p core.PasteEvent) {
 	if a == nil {
 		return
 	}
-	key := AgentDraftKey(a.ID)
+	key := s.Chat.AgentDraftKey(a.ID)
 	for _, f := range p.Files {
 		if len(f.Data) > 0 {
 			s.attachBytesTo(key, a.Cwd, pastedFileName(f), f.MIME, f.Data)

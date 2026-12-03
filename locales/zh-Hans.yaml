@@ -2346,6 +2346,10 @@ editorBinaryFile:
   message: 这是二进制文件，无法显示。
 editorWebPreviewUnavailable:
   message: 此设备不支持网页预览。
+editorOfflineCopy:
+  message: "离线副本，获取于 {time}"
+fileOfflineUnavailable:
+  message: "{path} 还没有离线副本。请在主机连接时打开一次。"
 explorerNewFolder:
   message: 新建文件夹
 explorerDuplicate:
@@ -2968,6 +2972,40 @@ queueEdit:
   message: 编辑
 queueAlreadySending:
   message: 该消息已在发送中
+outboxWaiting:
+  message: 等待发送
+outboxAttachmentCount:
+  message: "{count} 个文件"
+outboxSendFailed:
+  message: "一条等待中的消息未能发送：{error}"
+shareTitle:
+  message: 分享到 Kaji
+shareHost:
+  message: 主机
+shareExistingAgent:
+  message: 现有智能体
+shareNewAgent:
+  message: 新智能体
+shareWorkspace:
+  message: 工作区
+shareMessage:
+  message: 消息
+shareSearchAgents:
+  message: 搜索智能体
+shareNoAgents:
+  message: 没有匹配的智能体
+shareHostOffline:
+  message: 主机离线。消息会先等待，连接后自动发送。
+shareDiscard:
+  message: 丢弃
+shareSend:
+  message: 发送
+shareRemoveFile:
+  message: 移除文件
+shareTooManyItems:
+  message: "一次分享最多带入 {count} 项，其余已略去"
+shareFilesUnsupported:
+  message: 此版本的 Kaji 无法接收分享的文件
 composerAttachmentTooLarge:
   message: "{name} 超过 {limit}"
 composerStash:

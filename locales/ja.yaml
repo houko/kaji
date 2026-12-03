@@ -2346,6 +2346,10 @@ editorBinaryFile:
   message: バイナリファイルのため表示できません。
 editorWebPreviewUnavailable:
   message: このデバイスでは Web プレビューを利用できません。
+editorOfflineCopy:
+  message: "オフラインコピー（{time} に取得）"
+fileOfflineUnavailable:
+  message: "{path} のオフラインコピーはまだありません。ホストに接続中に一度開いてください。"
 explorerNewFolder:
   message: 新規フォルダ
 explorerDuplicate:
@@ -2968,6 +2972,40 @@ queueEdit:
   message: 編集
 queueAlreadySending:
   message: このメッセージはすでに送信中です
+outboxWaiting:
+  message: 送信待ち
+outboxAttachmentCount:
+  message: "{count} ファイル"
+outboxSendFailed:
+  message: "送信待ちのメッセージを送信できませんでした: {error}"
+shareTitle:
+  message: Kaji に共有
+shareHost:
+  message: ホスト
+shareExistingAgent:
+  message: 既存のエージェント
+shareNewAgent:
+  message: 新しいエージェント
+shareWorkspace:
+  message: ワークスペース
+shareMessage:
+  message: メッセージ
+shareSearchAgents:
+  message: エージェントを検索
+shareNoAgents:
+  message: 一致するエージェントはありません
+shareHostOffline:
+  message: ホストはオフラインです。メッセージは接続時に送信されます。
+shareDiscard:
+  message: 破棄
+shareSend:
+  message: 送信
+shareRemoveFile:
+  message: ファイルを削除
+shareTooManyItems:
+  message: "1 回の共有で取り込めるのは {count} 件までです。残りは除外しました"
+shareFilesUnsupported:
+  message: このバージョンの Kaji ではファイルを共有できません
 composerAttachmentTooLarge:
   message: "{name} は {limit} を超えています"
 composerStash:

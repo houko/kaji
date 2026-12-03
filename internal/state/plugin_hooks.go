@@ -11,5 +11,5 @@ func (s *AppState) restoreCanceledPrompt(agentID string, row protocol.TimelineRo
 	if it.Text == "" && len(it.Attachments) == 0 {
 		return
 	}
-	s.Chat.RestoreDraft(AgentDraftKey(agentID), it.Text, it.Attachments)
+	s.Chat.RestoreDraft(s.Chat.AgentDraftKey(agentID), it.Text, it.Attachments)
 }

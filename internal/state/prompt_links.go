@@ -245,7 +245,15 @@ func (s *AppState) OpenPromptLink(l PromptLink) {
 	}
 	if l.AgentID != "" {
 		s.OpenAgentDeepLink(AgentDeepLink{ServerID: l.ServerID, AgentID: l.AgentID})
-		s.Chat.OfferDraft(AgentDraftKey(l.AgentID), ComposerDraftEntry{Text: l.Prompt}, "")
+		// The draft belongs to the link's host, which OpenAgentDeepLink may still be connecting to.
+		key := s.Chat.AgentDraftKey(l.AgentID)
+		for _, h := range s.Hosts.GetUntracked() {
+			if h.ID == l.ServerID {
+				key = hostDraftKey(h.ID, "agent:"+l.AgentID)
+				break
+			}
+		}
+		s.Chat.OfferDraft(key, ComposerDraftEntry{Text: l.Prompt}, "")
 		return
 	}
 	go func() {
@@ -328,7 +336,7 @@ func (s *AppState) applyPromptLink(l PromptLink, ws protocol.Workspace) {
 		}
 	}
 	if l.Prompt != "" {
-		s.Chat.OfferDraft("new:"+ws.ID, ComposerDraftEntry{Text: l.Prompt}, "")
+		s.Chat.OfferDraft(s.Chat.NewAgentDraftKey(ws.ID), ComposerDraftEntry{Text: l.Prompt}, "")
 	}
 }
 

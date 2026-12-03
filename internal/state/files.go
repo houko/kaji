@@ -157,6 +157,7 @@ func (s *AppState) loadImageData(cl *client.Client, cwd, path string) {
 			if !s.workspaceSelected(cwd) {
 				return
 			}
+			s.ViewedFiles.PutImage(s.ActiveHostID.GetUntracked(), cwd, path, data)
 			s.updateOpenTab(path, func(t *OpenFileTab) { t.ImageData = data })
 		})
 	}()
@@ -204,7 +205,35 @@ func (s *AppState) resubscribeOpenFiles() {
 	for _, t := range s.OpenFiles.GetUntracked() {
 		s.updateOpenTab(t.Path, func(t *OpenFileTab) { t.SubscriptionID = "" })
 		s.subscribeOpenFile(cl, ws.Cwd, t.Path)
+		// A tab opened from the offline cache reads the file again now that the host is back.
+		if !t.OfflineAt.IsZero() {
+			s.reloadOpenFile(t.Path, true)
+		}
 	}
+}
+
+// openOfflineCopy opens the viewed-file cache's copy of path in a tab marked with when it was fetched; without one, it reports why the file could not be read.
+func (s *AppState) openOfflineCopy(host, cwd, path string, cause error) {
+	if !s.ViewedFiles.Enabled() {
+		s.NotifyError(cause.Error())
+		return
+	}
+	go func() {
+		res, img, at, ok := s.ViewedFiles.Offline(host, cwd, path)
+		s.Scope.Post(func() {
+			if !ok {
+				s.NotifyError(locales.FileOfflineUnavailable(s.Scope, path))
+				return
+			}
+			if !s.workspaceSelected(cwd) {
+				return
+			}
+			tab := openFileTabFrom(res)
+			tab.ImageData = img
+			tab.OfflineAt = at
+			s.showOpenFileTab(tab)
+		})
+	}()
 }
 
 // applyFileUpdate routes a pushed file.update to the tab that subscribed.
@@ -279,11 +308,13 @@ func (s *AppState) reloadOpenFile(path string, onlyIfClean bool) {
 			if !s.workspaceSelected(cwd) {
 				return
 			}
+			s.ViewedFiles.PutRead(s.ActiveHostID.GetUntracked(), cwd, res)
 			s.updateOpenTab(path, func(t *OpenFileTab) {
 				if onlyIfClean && t.Dirty() {
 					if res.Revision != t.Revision {
 						t.DiskState, t.DiskRevision = DiskChanged, res.Revision
 					}
+					t.OfflineAt = time.Time{}
 					return
 				}
 				sub := t.SubscriptionID

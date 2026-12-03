@@ -44,16 +44,16 @@ func TestAgentSplitComposerDraftsAreIndependent(t *testing.T) {
 	s.SplitDraft.Set("check the error paths")
 	file := protocol.AgentAttachment{Type: "file", Name: "parser.go", Path: "parser.go"}
 	s.SplitAttachments.Set([]protocol.AgentAttachment{file})
-	if got := s.Chat.Draft(AgentDraftKey("ag-impl")); got.Text != "finish the lexer" || len(got.Attachments) != 0 {
+	if got := s.Chat.Draft(s.Chat.AgentDraftKey("ag-impl")); got.Text != "finish the lexer" || len(got.Attachments) != 0 {
 		t.Fatalf("main draft = %+v", got)
 	}
-	if got := s.Chat.Draft(AgentDraftKey("ag-review")); got.Text != "check the error paths" || len(got.Attachments) != 1 {
+	if got := s.Chat.Draft(s.Chat.AgentDraftKey("ag-review")); got.Text != "check the error paths" || len(got.Attachments) != 1 {
 		t.Fatalf("split draft = %+v", got)
 	}
 
 	// A send that fails comes back into the split composer, ahead of what was typed there since.
 	s.SplitDraft.Set("also the docs")
-	s.Chat.RestoreDraft(AgentDraftKey("ag-review"), "check the error paths", nil)
+	s.Chat.RestoreDraft(s.Chat.AgentDraftKey("ag-review"), "check the error paths", nil)
 	if got := s.SplitDraft.GetUntracked(); got != "check the error paths\n\nalso the docs" {
 		t.Fatalf("restored split draft = %q", got)
 	}

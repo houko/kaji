@@ -326,7 +326,7 @@ func (s *AppState) AttachResponseQuote(agentID, itemID, text string) {
 	// A quote from the split's transcript goes into the split's composer.
 	key := s.Chat.ActiveDraftKey()
 	if s.SplitPane.GetUntracked() == PaneAgentChat && agentID != "" && s.SplitAgentID.GetUntracked() == agentID {
-		key = AgentDraftKey(agentID)
+		key = s.Chat.AgentDraftKey(agentID)
 	}
 	s.attachOnceTo(key, protocol.AgentAttachment{Type: protocol.AttachmentResponseQuote, Name: title, Path: itemID, MimeType: "application/kaji-response-quote", Data: text})
 	if clipped {

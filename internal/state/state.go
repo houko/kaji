@@ -17,6 +17,7 @@ import (
 	"github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/microphone"
+	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/localdaemon"
 	"github.com/yldm/kaji/locales"
@@ -89,6 +90,8 @@ type OpenFileTab struct {
 	SubscriptionID string
 	DiskState      string // "" | DiskChanged | DiskDeleted
 	DiskRevision   string // revision found on disk while DiskState is DiskChanged
+	// OfflineAt is when the copy the tab shows was fetched, set while the host is unreachable and the tab shows the viewed-file cache's copy.
+	OfflineAt time.Time
 }
 
 func (t OpenFileTab) Dirty() bool { return t.Content != t.Original }
@@ -112,6 +115,7 @@ type BootOptions struct {
 	SeedDemo          bool
 	InitialAppearance string // optional override: "light" | "dark"
 	SkipFirstRun      bool   // never open onboarding or the what's-new sheet (tests and secondary windows)
+	CacheViewedFiles  bool   // keep viewed files for offline reading on a desktop build too; phones always do
 }
 
 // AppState is the central reactive state graph for the entire Kaji NSGo app.
@@ -213,6 +217,12 @@ type AppState struct {
 	VoiceRecording     *core.Signal[bool]
 	// Chat holds per-agent composer drafts, create-agent preferences and chat display settings.
 	Chat *ChatUXState
+	// Outbox holds messages written while their host is disconnected (outbox.go).
+	Outbox *OutboxState
+	// Shares holds what other apps shared into Kaji until the share sheet sends or discards it (share_in.go).
+	Shares *ShareInState
+	// ViewedFiles keeps files opened on a phone for reading while the host is unreachable (file_cache.go).
+	ViewedFiles *FileCacheState
 	// GitRecovery hands failed commits, rejected pushes and conflicts to an agent (see git_recovery.go).
 	GitRecovery *GitRecoveryState
 
@@ -540,6 +550,9 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 
 	s.Browser = newBrowserState(s)
 	s.Chat = newChatUXState(cx, s)
+	s.Outbox = newOutboxState(cx, s)
+	s.Shares = newShareInState(cx, s)
+	s.ViewedFiles = newFileCacheState(cx, s, opts.CacheViewedFiles || mobile.IsAvailable(cx))
 	s.DiffReview = newDiffReviewState(cx, s)
 	s.ReviewNotes = newReviewNotesState(cx, s)
 	s.Prompts = newPromptsState(cx, s)
@@ -977,6 +990,10 @@ func (s *AppState) refreshAll() {
 					}
 				}
 			})
+			// Messages written while the host was away go out now that the agents and workspaces their files upload into are known.
+			if agErr == nil && wsErr == nil {
+				s.Outbox.Flush()
+			}
 		})
 
 		// Load historical sessions, tunnels/hub/profiles, workflows, and usage asynchronously
@@ -1215,13 +1232,13 @@ func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 	if text == "" {
 		return
 	}
-	if s.Client() == nil {
-		s.NotifyError("Not connected to a daemon")
-		return
-	}
 
 	// Built-in client slash commands
 	if strings.HasPrefix(text, "/") {
+		if s.Client() == nil {
+			s.NotifyError("Not connected to a daemon")
+			return
+		}
 		// Clear first: a client command may switch the composer to another agent's draft.
 		draft := s.ComposerDraft.GetUntracked()
 		s.ComposerDraft.Set("")
@@ -1415,7 +1432,7 @@ func (s *AppState) handleSlashCommand(text string) bool {
 // SendRawPrompt sends text directly to the active agent without slash-command interception.
 func (s *AppState) SendRawPrompt(text string) {
 	text = strings.TrimSpace(text)
-	if text == "" || s.Client() == nil {
+	if text == "" {
 		return
 	}
 	attachments := append([]protocol.AgentAttachment(nil), s.PendingAttachments.GetUntracked()...)
@@ -1715,12 +1732,12 @@ func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
 	}()
 }
 
-// OpenFile loads a workspace file into a tab in the multi-tab Editor pane.
+// OpenFile loads a workspace file into a tab in the multi-tab Editor pane. While the host is unreachable it opens the copy kept from the last time the file was viewed (file_cache.go).
 func (s *AppState) OpenFile(relPath string) {
 	s.EditorReveal.Set(EditorReveal{})
 	cl := s.Client()
 	ws := s.SelectedWorkspace()
-	if cl == nil || ws == nil || relPath == "" {
+	if ws == nil || relPath == "" {
 		return
 	}
 	// If already open in a tab, just activate it.
@@ -1733,40 +1750,59 @@ func (s *AppState) OpenFile(relPath string) {
 			return
 		}
 	}
+	host := s.ActiveHostID.GetUntracked()
+	cwd := ws.Cwd
+	if cl == nil {
+		s.openOfflineCopy(host, cwd, relPath, errNotConnected)
+		return
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		res, err := cl.ReadFile(ctx, ws.Cwd, relPath)
+		res, err := cl.ReadFile(ctx, cwd, relPath)
 		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			s.Scope.Post(func() {
+				if outboxRetryable(err) {
+					s.openOfflineCopy(host, cwd, relPath, err)
+					return
+				}
+				s.NotifyError(err.Error())
+			})
 			return
 		}
 		s.Scope.Post(func() {
-			tabs := append([]OpenFileTab(nil), s.OpenFiles.GetUntracked()...)
-			found := false
-			for i := range tabs {
-				if tabs[i].Path == res.Path {
-					tab := openFileTabFrom(res)
-					tab.SubscriptionID = tabs[i].SubscriptionID
-					tabs[i] = tab
-					found = true
-					break
-				}
-			}
-			if !found {
-				tabs = append(tabs, openFileTabFrom(res))
-				s.subscribeOpenFile(cl, ws.Cwd, res.Path)
-			}
-			s.OpenFiles.Set(tabs)
-			s.OpenFilePath.Set(res.Path)
-			s.OpenFileLang.Set(res.Language)
-			s.OpenFileContent.Set(res.Content)
-			s.OpenFileOriginal.Set(res.Content)
-			if s.ActivePane.GetUntracked() != PaneEditor && s.SplitPane.GetUntracked() != PaneEditor {
-				s.ActivePane.Set(PaneEditor)
+			s.ViewedFiles.PutRead(host, cwd, res)
+			if s.showOpenFileTab(openFileTabFrom(res)) {
+				s.subscribeOpenFile(cl, cwd, res.Path)
 			}
 		})
 	}()
+}
+
+// showOpenFileTab puts tab into the editor, replacing an open tab of the same file, and makes it the active one; it reports whether the tab is new.
+func (s *AppState) showOpenFileTab(tab OpenFileTab) bool {
+	tabs := append([]OpenFileTab(nil), s.OpenFiles.GetUntracked()...)
+	found := false
+	for i := range tabs {
+		if tabs[i].Path == tab.Path {
+			tab.SubscriptionID = tabs[i].SubscriptionID
+			tabs[i] = tab
+			found = true
+			break
+		}
+	}
+	if !found {
+		tabs = append(tabs, tab)
+	}
+	s.OpenFiles.Set(tabs)
+	s.OpenFilePath.Set(tab.Path)
+	s.OpenFileLang.Set(tab.Language)
+	s.OpenFileContent.Set(tab.Content)
+	s.OpenFileOriginal.Set(tab.Original)
+	if s.ActivePane.GetUntracked() != PaneEditor && s.SplitPane.GetUntracked() != PaneEditor {
+		s.ActivePane.Set(PaneEditor)
+	}
+	return !found
 }
 
 // SwitchOpenFile activates an already-open editor tab.

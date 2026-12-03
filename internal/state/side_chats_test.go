@@ -39,7 +39,7 @@ func TestSideChatSlashCommands(t *testing.T) {
 		if !s.handleSlashCommand(cmd) {
 			t.Fatalf("%q was not handled", cmd)
 		}
-		got := s.Chat.Draft(AgentDraftKey("ag-main"))
+		got := s.Chat.Draft(s.Chat.AgentDraftKey("ag-main"))
 		if got.Text != "/side which test is flaky?" || len(got.Attachments) != 1 || got.Attachments[0].Path != "lexer.go" {
 			t.Fatalf("%q restored %+v", cmd, got)
 		}
@@ -78,7 +78,7 @@ func TestAddSideChatToChatQuotesLatestAnswer(t *testing.T) {
 
 	s.AddSideChatToChat("ag-side")
 	s.AddSideChatToChat("ag-side")
-	atts := s.Chat.Draft(AgentDraftKey("ag-main")).Attachments
+	atts := s.Chat.Draft(s.Chat.AgentDraftKey("ag-main")).Attachments
 	if len(atts) != 1 {
 		t.Fatalf("attachments = %+v, want one side chat answer", atts)
 	}
