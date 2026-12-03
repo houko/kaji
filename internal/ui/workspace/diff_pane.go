@@ -213,7 +213,8 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap},
+						// Shrinkable like the row above, so the actions wrap inside a narrow pane instead of running past its edge.
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						Children: []core.Node{
 							ui.Button{
 								TestID:   "diff-stage-all",

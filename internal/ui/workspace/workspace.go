@@ -225,9 +225,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 									return core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 								},
 								Children: []core.Node{
-									// Left: Sidebar toggle + Workspace Title + Branch pill
+									// Left: Sidebar toggle + Workspace Title + Branch pill. It takes the free width, so the pane tabs keep their place beside the right-hand buttons while the branch pill's diff stats and the board status change length.
 									core.View{
-										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 										Children: []core.Node{
 											ui.IconButton{
 												TestID:    "btn-toggle-sidebar",

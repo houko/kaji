@@ -186,7 +186,8 @@ return 'design-mode-disabled';
 				cx.Post(func() { app.BrowserPickedElement.Set(&pick) })
 			})
 		}
-		time.AfterFunc(700*time.Millisecond, fallbackPick)
+		// The timer fires on its own goroutine, and fallbackPick reads the active tab's signals.
+		time.AfterFunc(700*time.Millisecond, func() { cx.Post(fallbackPick) })
 		evalActive(`(function(){ if(window.__kajiDesignCapture){return window.__kajiDesignCapture();} return ''; })()`, func(out string, err error) {
 			if err == nil && strings.Contains(out, "kaji-design-pick") {
 				if done.CompareAndSwap(false, true) {

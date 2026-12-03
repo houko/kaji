@@ -124,8 +124,8 @@ func TestKajiPluginRuntimeVisualAcceptance(t *testing.T) {
 	t.Cleanup(func() { d.Close() })
 	installDemoPlugin(t, d.WSURL(), true)
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false})
-	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
+		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
 
 	// A plugin card appended to the demo agent's timeline.
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)

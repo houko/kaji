@@ -96,7 +96,8 @@ func TestKajiPRLoopVisualAcceptance(t *testing.T) {
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
 	cl := dialTestDaemon(t, d)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	// The context spans the whole flow below, which takes well over 20 seconds on a slower -target machine.
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	wss, err := cl.ListWorkspaces(ctx, false)
 	if err != nil || len(wss) == 0 {

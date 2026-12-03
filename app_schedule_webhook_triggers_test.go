@@ -67,7 +67,8 @@ func TestKajiScheduleWebhookTriggersVisual(t *testing.T) {
 
 	// Saving keeps the dialog open on the saved schedule to show the address and the one-time secret.
 	app.Press("id:sched-create-submit")
-	app.WaitFor("id:sched-webhook-url", 5*time.Second)
+	// The address row shows before the saved endpoint loads; its text arrives with the endpoint.
+	app.WaitUntil(5*time.Second, func() bool { return app.Exists("id:sched-webhook-url") && app.Find("id:sched-webhook-url").Text != "" })
 	app.WaitFor("text:Show once", 5*time.Second)
 	cl := dialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -164,7 +165,14 @@ func TestKajiScheduleWebhookTriggersVisual(t *testing.T) {
 	app.Press("id:sched-webhook")
 	app.Press("id:sched-webhook-1")
 	app.WaitFor("text:Appears once the schedule is saved", 3*time.Second)
+	// The longer dialog puts Save under the "Copied" toast.
+	expireToasts(app)
 	app.Press("id:sched-create-submit")
+	// "Show once" labels the secret button before the endpoint loads too, so wait for the new endpoint's address itself.
+	app.WaitUntil(5*time.Second, func() bool {
+		got := app.Find("id:sched-webhook-url").Text
+		return got != "" && got != url
+	})
 	app.WaitFor("text:Show once", 5*time.Second)
 	if got := app.Find("id:sched-webhook-url").Text; got == url || !strings.HasPrefix(got, "http://"+d.Addr()+protocol.WebhookPathPrefix) {
 		t.Fatalf("re-enabled webhook URL %q (old %q)", got, url)

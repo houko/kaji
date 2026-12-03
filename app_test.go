@@ -49,6 +49,11 @@ func startTestApp(t *testing.T, w, h core.Points) (*nsgotest.App, *server.Daemon
 	return app, d
 }
 
+// expireToasts moves the app clock past a toast's lifetime, so toasts stop covering the bottom-right corner where buttons such as a dialog's Save sit. Under -target the clock moves only as the test moves it, so a toast never times out by itself there and a press under it lands on the toast.
+func expireToasts(app *nsgotest.App) {
+	app.Advance(6 * time.Second)
+}
+
 // englishStorage starts the app with entries in its storage and English as its language, so tests read the same words headless and under -target. Kaji forces its locale from kaji.language and follows the system's only while that is unset, which under -target macos is the build machine's. Storage replaces the whole store, so a test that seeds other entries passes them here.
 func englishStorage(entries map[string]string) nsgotest.Option {
 	seed := map[string]string{"kaji.language": `{"version":0,"value":"en"}`}
@@ -929,7 +934,7 @@ func TestKajiBackgroundWorkAndSubagentTracks(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false})
+		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
@@ -1985,6 +1990,7 @@ func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
 		return RootWithOptions(cx, state.BootOptions{
 			DaemonURL:      d.WSURL(),
 			AutoStartLocal: false,
+			SkipFirstRun:   true,
 		})
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
 	app.WaitFor("id:welcome-screen", 3*time.Second)
@@ -2020,6 +2026,8 @@ func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:skills-bundle-toggle-kaji-handoff", 3*time.Second)
 	app.Screenshot("after-settings-skills")
 
+	// The workflows' saved toasts sit over Install.
+	expireToasts(app)
 	app.Press("id:skills-bundle-install")
 	app.WaitFor("text:Up to date", 5*time.Second)
 	if _, err := os.Stat(filepath.Join(os.Getenv("HOME"), ".claude", "skills", "kaji-handoff", "SKILL.md")); err != nil {
