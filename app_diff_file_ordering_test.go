@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm/kaji/pkg/daemon/server"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -95,7 +94,7 @@ func TestKajiDiffFileOrdering(t *testing.T) {
 
 	// Importance order: the entry point leads and each test follows its source. The stack is back at its first file, so the scope's first ranking applies at once.
 	below(t, app, "id:diff-file-cmd/demo/main.go", "id:diff-file-api/service.go")
-	app.ScrollTo("id:diff-file-stack", core.Point{})
+	app.ScrollIntoView("id:diff-file-api/service.go")
 	app.Press("id:diff-order-select")
 	app.Press("id:" + orderImportance)
 	app.WaitUntil(5*time.Second, func() bool { return isBelow(app, "id:diff-file-api/service.go", "id:diff-file-cmd/demo/main.go") })
@@ -107,7 +106,7 @@ func TestKajiDiffFileOrdering(t *testing.T) {
 	app.Screenshot("diff-file-ordering/02-importance-order")
 
 	// The working tree scope gets its own first ranking, shown at once.
-	app.ScrollTo("id:diff-file-stack", core.Point{})
+	app.ScrollIntoView("id:diff-file-cmd/demo/main.go")
 	app.Press("id:diff-mode-select")
 	app.Press("id:" + scopeWorkingTree)
 	app.WaitUntil(5*time.Second, func() bool { return isBelow(app, "id:diff-file-api/service.go", "id:diff-file-cmd/demo/main.go") })
