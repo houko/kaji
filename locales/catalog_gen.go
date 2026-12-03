@@ -67,6 +67,8 @@ var Parameters = map[string][]string{
 	"GitMergedIntoBase":              {"base"},
 	"GitMergedFromBase":              {"base"},
 	"GitMergeConflict":               {"files"},
+	"GitRecoveryMergeAborted":        {"base"},
+	"GitRecoveryConflictCount":       {"count"},
 	"GitBranchRenamed":               {"branch"},
 	"GitBaseBranchChanged":           {"branch"},
 	"GitCommitFiles":                 {"count"},
@@ -169,6 +171,8 @@ type Translation struct {
 	GitMergedIntoBase              func(base string) string
 	GitMergedFromBase              func(base string) string
 	GitMergeConflict               func(files string) string
+	GitRecoveryMergeAborted        func(base string) string
+	GitRecoveryConflictCount       func(count int) string
 	GitBranchRenamed               func(branch string) string
 	GitBaseBranchChanged           func(branch string) string
 	GitCommitFiles                 func(count int) string
@@ -823,6 +827,15 @@ const (
 	textGitAutoMergeEnabled
 	textGitAutoMergeDisabled
 	textGitPRMerged
+	textGitRecoveryCommitHook
+	textGitRecoveryPushRejected
+	textGitRecoveryMergeStopped
+	textGitRecoveryRebaseStopped
+	textGitRecoveryCherryPickStopped
+	textGitRecoveryConflicts
+	textGitRecoveryInstruction
+	textGitRecoveryTarget
+	textGitRecoveryFix
 	textGitRenameBranch
 	textGitArchiveWorkspace
 	textGitBaseBranch
@@ -1829,6 +1842,15 @@ var keyOfText = [numTexts]string{
 	"gitAutoMergeEnabled",
 	"gitAutoMergeDisabled",
 	"gitPRMerged",
+	"gitRecoveryCommitHook",
+	"gitRecoveryPushRejected",
+	"gitRecoveryMergeStopped",
+	"gitRecoveryRebaseStopped",
+	"gitRecoveryCherryPickStopped",
+	"gitRecoveryConflicts",
+	"gitRecoveryInstruction",
+	"gitRecoveryTarget",
+	"gitRecoveryFix",
 	"gitRenameBranch",
 	"gitArchiveWorkspace",
 	"gitBaseBranch",
@@ -2833,6 +2855,15 @@ var textsEn = i18n.NewTexts(""+
 	"Auto-merge enabled"+
 	"Auto-merge disabled"+
 	"Merged pull request"+
+	"Commit hook failed"+
+	"Push rejected"+
+	"Merge stopped on conflicts"+
+	"Rebase stopped on conflicts"+
+	"Cherry-pick stopped on conflicts"+
+	"Unresolved conflicts"+
+	"Extra instruction (optional)"+
+	"Send to"+
+	"Fix with agent"+
 	"Rename branch"+
 	"Archive workspace"+
 	"Base branch"+
@@ -3834,6 +3865,15 @@ var textsEn = i18n.NewTexts(""+
 		18,
 		19,
 		19,
+		18,
+		13,
+		26,
+		27,
+		32,
+		20,
+		28,
+		7,
+		14,
 		13,
 		17,
 		11,
@@ -4838,6 +4878,15 @@ var textsJa = i18n.NewTexts(""+
 	"自動マージを有効にしました"+
 	"自動マージを無効にしました"+
 	"プルリクエストをマージしました"+
+	"コミットフックが失敗しました"+
+	"プッシュが拒否されました"+
+	"マージがコンフリクトで停止しました"+
+	"リベースがコンフリクトで停止しました"+
+	"チェリーピックがコンフリクトで停止しました"+
+	"未解決のコンフリクトがあります"+
+	"追加の指示（任意）"+
+	"送信先"+
+	"エージェントで修正"+
 	"ブランチ名を変更"+
 	"ワークスペースをアーカイブ"+
 	"ベースブランチ"+
@@ -5839,6 +5888,15 @@ var textsJa = i18n.NewTexts(""+
 		39,
 		39,
 		45,
+		42,
+		36,
+		51,
+		54,
+		63,
+		45,
+		27,
+		9,
+		27,
 		24,
 		39,
 		21,
@@ -6843,6 +6901,15 @@ var textsZhHans = i18n.NewTexts(""+
 	"已开启自动合并"+
 	"已关闭自动合并"+
 	"已合并 Pull Request"+
+	"提交钩子失败"+
+	"推送被拒绝"+
+	"合并因冲突而暂停"+
+	"变基因冲突而暂停"+
+	"拣选因冲突而暂停"+
+	"存在未解决的冲突"+
+	"补充说明（可选）"+
+	"发送给"+
+	"交给智能体修复"+
 	"重命名分支"+
 	"归档工作区"+
 	"基准分支"+
@@ -7844,6 +7911,15 @@ var textsZhHans = i18n.NewTexts(""+
 		21,
 		21,
 		22,
+		18,
+		15,
+		24,
+		24,
+		24,
+		24,
+		24,
+		9,
+		21,
 		15,
 		15,
 		12,
@@ -8393,6 +8469,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.GitMergeConflict != nil {
 		s.GitMergeConflict = t.GitMergeConflict
+	}
+	if t.GitRecoveryMergeAborted != nil {
+		s.GitRecoveryMergeAborted = t.GitRecoveryMergeAborted
+	}
+	if t.GitRecoveryConflictCount != nil {
+		s.GitRecoveryConflictCount = t.GitRecoveryConflictCount
 	}
 	if t.GitBranchRenamed != nil {
 		s.GitBranchRenamed = t.GitBranchRenamed
@@ -13387,6 +13469,136 @@ func (msgs Messages) GitMergeConflict(files string) string {
 		}
 	}
 }
+
+// GitRecoveryCommitHook says "Commit hook failed"
+// in the language the app shows under cx.
+func GitRecoveryCommitHook(cx *core.Scope) string { return For(cx).GitRecoveryCommitHook() }
+
+// GitRecoveryCommitHook is the package's GitRecoveryCommitHook in the language of msgs.
+func (msgs Messages) GitRecoveryCommitHook() string { return msgs.text(textGitRecoveryCommitHook) }
+
+// GitRecoveryPushRejected says "Push rejected"
+// in the language the app shows under cx.
+func GitRecoveryPushRejected(cx *core.Scope) string { return For(cx).GitRecoveryPushRejected() }
+
+// GitRecoveryPushRejected is the package's GitRecoveryPushRejected in the language of msgs.
+func (msgs Messages) GitRecoveryPushRejected() string { return msgs.text(textGitRecoveryPushRejected) }
+
+// GitRecoveryMergeStopped says "Merge stopped on conflicts"
+// in the language the app shows under cx.
+func GitRecoveryMergeStopped(cx *core.Scope) string { return For(cx).GitRecoveryMergeStopped() }
+
+// GitRecoveryMergeStopped is the package's GitRecoveryMergeStopped in the language of msgs.
+func (msgs Messages) GitRecoveryMergeStopped() string { return msgs.text(textGitRecoveryMergeStopped) }
+
+// GitRecoveryRebaseStopped says "Rebase stopped on conflicts"
+// in the language the app shows under cx.
+func GitRecoveryRebaseStopped(cx *core.Scope) string { return For(cx).GitRecoveryRebaseStopped() }
+
+// GitRecoveryRebaseStopped is the package's GitRecoveryRebaseStopped in the language of msgs.
+func (msgs Messages) GitRecoveryRebaseStopped() string {
+	return msgs.text(textGitRecoveryRebaseStopped)
+}
+
+// GitRecoveryCherryPickStopped says "Cherry-pick stopped on conflicts"
+// in the language the app shows under cx.
+func GitRecoveryCherryPickStopped(cx *core.Scope) string {
+	return For(cx).GitRecoveryCherryPickStopped()
+}
+
+// GitRecoveryCherryPickStopped is the package's GitRecoveryCherryPickStopped in the language of msgs.
+func (msgs Messages) GitRecoveryCherryPickStopped() string {
+	return msgs.text(textGitRecoveryCherryPickStopped)
+}
+
+// GitRecoveryConflicts says "Unresolved conflicts"
+// in the language the app shows under cx.
+func GitRecoveryConflicts(cx *core.Scope) string { return For(cx).GitRecoveryConflicts() }
+
+// GitRecoveryConflicts is the package's GitRecoveryConflicts in the language of msgs.
+func (msgs Messages) GitRecoveryConflicts() string { return msgs.text(textGitRecoveryConflicts) }
+
+// GitRecoveryMergeAborted says "Merging with {base} hit conflicts"
+// in the language the app shows under cx.
+func GitRecoveryMergeAborted(cx *core.Scope, base string) string {
+	return For(cx).GitRecoveryMergeAborted(base)
+}
+
+// GitRecoveryMergeAborted is the package's GitRecoveryMergeAborted in the language of msgs.
+func (msgs Messages) GitRecoveryMergeAborted(base string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitRecoveryMergeAborted(base))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitRecoveryMergeAborted; f != nil {
+			return f(base)
+		}
+		switch lang {
+		case "", "en":
+			return "Merging with " + msgs.arg(base) + " hit conflicts"
+		case "ja":
+			return base + " とのマージでコンフリクトが発生しました"
+		case "zh-Hans":
+			return "与 " + base + " 合并时出现冲突"
+		}
+	}
+}
+
+// GitRecoveryConflictCount says "{count, plural, one {# conflicted file} other {# conflicted files}}"
+// in the language the app shows under cx.
+func GitRecoveryConflictCount(cx *core.Scope, count int) string {
+	return For(cx).GitRecoveryConflictCount(count)
+}
+
+// GitRecoveryConflictCount is the package's GitRecoveryConflictCount in the language of msgs.
+func (msgs Messages) GitRecoveryConflictCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitRecoveryConflictCount(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitRecoveryConflictCount; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" conflicted file")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" conflicted files")
+			}
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(count)) + " 件のコンフリクト"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个冲突文件"
+		}
+	}
+}
+
+// GitRecoveryInstruction says "Extra instruction (optional)"
+// in the language the app shows under cx.
+func GitRecoveryInstruction(cx *core.Scope) string { return For(cx).GitRecoveryInstruction() }
+
+// GitRecoveryInstruction is the package's GitRecoveryInstruction in the language of msgs.
+func (msgs Messages) GitRecoveryInstruction() string { return msgs.text(textGitRecoveryInstruction) }
+
+// GitRecoveryTarget says "Send to"
+// in the language the app shows under cx.
+func GitRecoveryTarget(cx *core.Scope) string { return For(cx).GitRecoveryTarget() }
+
+// GitRecoveryTarget is the package's GitRecoveryTarget in the language of msgs.
+func (msgs Messages) GitRecoveryTarget() string { return msgs.text(textGitRecoveryTarget) }
+
+// GitRecoveryFix says "Fix with agent"
+// in the language the app shows under cx.
+func GitRecoveryFix(cx *core.Scope) string { return For(cx).GitRecoveryFix() }
+
+// GitRecoveryFix is the package's GitRecoveryFix in the language of msgs.
+func (msgs Messages) GitRecoveryFix() string { return msgs.text(textGitRecoveryFix) }
 
 // GitRenameBranch says "Rename branch"
 // in the language the app shows under cx.

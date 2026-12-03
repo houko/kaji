@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -38,13 +39,31 @@ func runGit(ctx context.Context, cwd string, args ...string) (string, error) {
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = err.Error()
-		}
-		return stdout.String(), fmt.Errorf("git %s: %s", strings.Join(args, " "), msg)
+		return stdout.String(), &gitCmdError{args: args, stdout: stdout.String(), stderr: stderr.String(), err: err}
 	}
 	return stdout.String(), nil
+}
+
+// gitCmdError is a failed git command. It keeps both output streams so failures such as hook output or push rejections can be classified and handed on.
+type gitCmdError struct {
+	args           []string
+	stdout, stderr string
+	err            error
+}
+
+func (e *gitCmdError) Error() string {
+	msg := strings.TrimSpace(e.stderr)
+	if msg == "" {
+		msg = e.err.Error()
+	}
+	return fmt.Sprintf("git %s: %s", strings.Join(e.args, " "), msg)
+}
+
+func (e *gitCmdError) Unwrap() error { return e.err }
+
+// output is everything the command printed: git prints some failures (nothing to commit) on stdout and redirects hook output to stderr.
+func (e *gitCmdError) output() string {
+	return strings.TrimSpace(strings.TrimSpace(e.stdout) + "\n" + strings.TrimSpace(e.stderr))
 }
 
 // IsGitRepo reports whether cwd sits inside a git work tree.
@@ -137,10 +156,19 @@ func (s *Service) Status(ctx context.Context, cwd string, baseBranch string) pro
 				}
 			case strings.HasPrefix(line, "? "):
 				st.Untracked++
+			case strings.HasPrefix(line, "u "):
+				// u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>
+				if fields := strings.SplitN(line, " ", 11); len(fields) == 11 {
+					st.ConflictFiles = append(st.ConflictFiles, fields[10])
+				}
 			}
 		}
 	}
 	st.Dirty = st.StagedCount > 0 || st.ModifiedCount > 0 || st.Untracked > 0
+	if len(st.ConflictFiles) > 0 {
+		sort.Strings(st.ConflictFiles)
+		st.Operation = s.pausedOperation(ctx, cwd)
+	}
 
 	// Shortstat against HEAD for quick +add/-del indicator in sidebar.
 	if statOut, err := runGit(ctx, cwd, "--no-optional-locks", "diff", "HEAD", "--numstat"); err == nil {
@@ -312,21 +340,29 @@ func (s *Service) Discard(ctx context.Context, cwd string, paths []string) error
 	return firstErr
 }
 
+// Commit commits the staged changes. Hooks may run long, so it gets the mutation timeout; a failure is classified into COMMIT_HOOK_FAILED or MERGE_CONFLICT where it can be.
 func (s *Service) Commit(ctx context.Context, cwd, message string) error {
 	if strings.TrimSpace(message) == "" {
 		return errors.New("commit message cannot be empty")
 	}
-	_, err := runGit(ctx, cwd, "commit", "-m", message)
-	return err
+	mctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
+	if _, err := runGit(mctx, cwd, "commit", "-m", message); err != nil {
+		return s.commitFailure(mctx, cwd, err)
+	}
+	return nil
 }
 
+// Push pushes the current branch, setting origin as upstream when it has none. A rejection or pre-push hook failure becomes PUSH_REJECTED.
 func (s *Service) Push(ctx context.Context, cwd string) error {
-	if _, err := runGit(ctx, cwd, "push"); err != nil {
+	mctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
+	if _, err := runGit(mctx, cwd, "push"); err != nil {
 		if strings.Contains(err.Error(), "no upstream") || strings.Contains(err.Error(), "set-upstream") {
-			_, err2 := runGit(ctx, cwd, "push", "-u", "origin", "HEAD")
-			return err2
+			_, err2 := runGit(mctx, cwd, "push", "-u", "origin", "HEAD")
+			return pushFailure(err2)
 		}
-		return err
+		return pushFailure(err)
 	}
 	return nil
 }

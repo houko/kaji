@@ -56,7 +56,20 @@ const (
 	CheckoutErrMergeConflict CheckoutErrorCode = "MERGE_CONFLICT"
 	// CheckoutErrCheckpointMissing reports a turn checkpoint the repository no longer holds, such as one recorded before checkpoints were pinned and since garbage-collected.
 	CheckoutErrCheckpointMissing CheckoutErrorCode = "CHECKPOINT_MISSING"
-	CheckoutErrUnknown           CheckoutErrorCode = "UNKNOWN"
+	// CheckoutErrCommitHookFailed is a commit stopped by a pre-commit, commit-msg or prepare-commit-msg hook (Orca's commit failure recovery).
+	CheckoutErrCommitHookFailed CheckoutErrorCode = "COMMIT_HOOK_FAILED"
+	// CheckoutErrPushRejected is a push the remote rejected (non-fast-forward, pre-receive) or a pre-push hook stopped (Orca's push failure recovery).
+	CheckoutErrPushRejected CheckoutErrorCode = "PUSH_REJECTED"
+	CheckoutErrUnknown      CheckoutErrorCode = "UNKNOWN"
+)
+
+// GitOperation names a history operation git pauses on conflicts, detected from MERGE_HEAD, the rebase state directories and CHERRY_PICK_HEAD.
+type GitOperation string
+
+const (
+	GitOperationMerge      GitOperation = "merge"
+	GitOperationRebase     GitOperation = "rebase"
+	GitOperationCherryPick GitOperation = "cherry-pick"
 )
 
 // CheckoutError is a typed checkout failure. It implements error so the daemon and client can pass it through errors.As.
@@ -64,6 +77,11 @@ type CheckoutError struct {
 	Code          CheckoutErrorCode `json:"code"`
 	Message       string            `json:"message"`
 	ConflictFiles []string          `json:"conflictFiles,omitempty"`
+	// Operation is the merge, rebase or cherry-pick a MERGE_CONFLICT came from.
+	Operation GitOperation `json:"operation,omitempty"`
+	// Output is the tail of git's output (hook output included) for COMMIT_HOOK_FAILED and PUSH_REJECTED, cut like a CI log tail.
+	Output          string `json:"output,omitempty"`
+	OutputTruncated bool   `json:"outputTruncated,omitempty"`
 }
 
 func (e *CheckoutError) Error() string { return e.Message }

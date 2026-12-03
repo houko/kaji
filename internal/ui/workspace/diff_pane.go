@@ -317,15 +317,19 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 							}
 							// A blank message asks the daemon to generate one, which can take as long as a model turn.
 							msg := strings.TrimSpace(commitMsg.GetUntracked())
+							w := *ws
 							committing.Set(true)
+							done := app.GitRecovery.BeginCheckoutOp(w.ID)
 							go func() {
 								ctx, cancel := context.WithTimeout(context.Background(), metadataRequestTimeout)
 								defer cancel()
-								err := cl.Commit(ctx, ws.Cwd, msg)
+								err := cl.Commit(ctx, w.Cwd, msg)
 								app.Scope.Post(func() {
 									committing.Set(false)
+									done()
 									if err != nil {
-										app.NotifyError(err.Error())
+										app.GitRecovery.RecordFailure(w, err, msg, "")
+										app.NotifyError(describeErr(cx, err))
 										return
 									}
 									commitMsg.Set("")
@@ -339,6 +343,8 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 			},
 
 			diffSharedWorktreeHint(cx, app),
+
+			gitRecoveryCard(cx, app),
 
 			// Changed file tree + stacked diffs
 			core.Show{

@@ -1198,6 +1198,28 @@ gitMergedFromBase:
   message: "{base} をこのブランチにマージしました"
 gitMergeConflict:
   message: "マージの競合: {files}"
+gitRecoveryCommitHook:
+  message: コミットフックが失敗しました
+gitRecoveryPushRejected:
+  message: プッシュが拒否されました
+gitRecoveryMergeStopped:
+  message: マージがコンフリクトで停止しました
+gitRecoveryRebaseStopped:
+  message: リベースがコンフリクトで停止しました
+gitRecoveryCherryPickStopped:
+  message: チェリーピックがコンフリクトで停止しました
+gitRecoveryConflicts:
+  message: 未解決のコンフリクトがあります
+gitRecoveryMergeAborted:
+  message: "{base} とのマージでコンフリクトが発生しました"
+gitRecoveryConflictCount:
+  message: "{count} 件のコンフリクト"
+gitRecoveryInstruction:
+  message: 追加の指示（任意）
+gitRecoveryTarget:
+  message: 送信先
+gitRecoveryFix:
+  message: エージェントで修正
 gitRenameBranch:
   message: ブランチ名を変更
 gitBranchRenamed:

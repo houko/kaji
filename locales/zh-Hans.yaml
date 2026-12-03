@@ -1198,6 +1198,28 @@ gitMergedFromBase:
   message: "已将 {base} 合并到当前分支"
 gitMergeConflict:
   message: "合并冲突：{files}"
+gitRecoveryCommitHook:
+  message: 提交钩子失败
+gitRecoveryPushRejected:
+  message: 推送被拒绝
+gitRecoveryMergeStopped:
+  message: 合并因冲突而暂停
+gitRecoveryRebaseStopped:
+  message: 变基因冲突而暂停
+gitRecoveryCherryPickStopped:
+  message: 拣选因冲突而暂停
+gitRecoveryConflicts:
+  message: 存在未解决的冲突
+gitRecoveryMergeAborted:
+  message: "与 {base} 合并时出现冲突"
+gitRecoveryConflictCount:
+  message: "{count} 个冲突文件"
+gitRecoveryInstruction:
+  message: 补充说明（可选）
+gitRecoveryTarget:
+  message: 发送给
+gitRecoveryFix:
+  message: 交给智能体修复
 gitRenameBranch:
   message: 重命名分支
 gitBranchRenamed:

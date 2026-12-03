@@ -306,7 +306,7 @@ func (s *Service) detectMergeConflict(ctx context.Context, cwd string, mergeErr 
 		_, _ = runGit(ctx, cwd, "reset", "--merge")
 	}
 	sort.Strings(files)
-	return &protocol.CheckoutError{Code: protocol.CheckoutErrMergeConflict, Message: message, ConflictFiles: files}
+	return &protocol.CheckoutError{Code: protocol.CheckoutErrMergeConflict, Message: message, ConflictFiles: files, Operation: protocol.GitOperationMerge}
 }
 
 // ValidateBranchSlug ports Paseo's validateBranchSlug (protocol/src/branch-slug.ts).

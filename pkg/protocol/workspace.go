@@ -107,6 +107,9 @@ type CheckoutStatus struct {
 	HeadSHA       string           `json:"headSha,omitempty"`
 	// Forge describes the forge hosting the origin remote, when one is recognized.
 	Forge *ForgeInfo `json:"forge,omitempty"`
+	// ConflictFiles are the unmerged paths of a merge, rebase or cherry-pick paused in this checkout, and Operation is that operation ("" when git left no marker, e.g. a conflicted stash pop).
+	ConflictFiles []string     `json:"conflictFiles,omitempty"`
+	Operation     GitOperation `json:"operation,omitempty"`
 }
 
 // CheckoutDiffMode selects what a diff compares against.
