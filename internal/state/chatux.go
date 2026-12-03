@@ -405,6 +405,11 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.AgentAttac
 		s.Outbox.Enqueue(host, outboxEntry())
 		return
 	}
+	// A message to an agent that still has messages waiting goes out behind them, so the agent gets them in the order they were written.
+	if agentID != "" && how != sendSteer && s.Outbox.waitingFor(host, agentID) {
+		s.Outbox.Enqueue(host, outboxEntry())
+		return
+	}
 	fail := func(err error) {
 		s.Scope.Post(func() {
 			if outboxRetryable(err) && how != sendSteer {

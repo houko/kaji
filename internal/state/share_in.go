@@ -101,6 +101,10 @@ func (sh *ShareInState) Receive(items []core.SharedItem) {
 		draft.Files = append(draft.Files, f)
 	}
 	draft.Text = strings.Join(texts, "\n\n")
+	if len(draft.Files) == 0 && sh.dir != "" {
+		// Every file was refused: drop the folder made for their copies.
+		_ = os.Remove(filepath.Join(sh.dir, draft.ID))
+	}
 	if draft.Text == "" && len(draft.Files) == 0 {
 		return
 	}

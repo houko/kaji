@@ -61,8 +61,9 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		})
 	})
-	// Picking another host lists its agents and workspaces once it connects; a choice made on the last host does not carry over.
+	// Picking another host lists its agents and workspaces once it connects; a choice made on the last host does not carry over. Until then the lists still hold the last host's agents and workspaces, so the sheet offers no target.
 	lastHost := app.ActiveHostID.GetUntracked()
+	switching := core.NewSignal(cx, false)
 	cx.Effect(func() {
 		host := app.ActiveHostID.Get()
 		if host == lastHost {
@@ -70,9 +71,15 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		lastHost = host
 		cx.Untrack(func() {
+			switching.Set(true)
 			agentID.Set("")
 			workspaceID.Set(app.SelectedWorkspaceID.GetUntracked())
 		})
+	})
+	cx.Effect(func() {
+		if app.ConnStatus.Get() == "connected" {
+			cx.Untrack(func() { switching.Set(false) })
+		}
 	})
 	effectiveWorkspace := func() string {
 		id := workspaceID.Get()
@@ -89,7 +96,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return ""
 	}
 	canSend := func() bool {
-		if strings.TrimSpace(text.Get()) == "" && len(files.Get()) == 0 {
+		if switching.Get() || strings.TrimSpace(text.Get()) == "" && len(files.Get()) == 0 {
 			return false
 		}
 		if target.Get() == shareTargetNew {
@@ -158,11 +165,19 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					core.Show{
-						When: func() bool { return target.Get() == shareTargetNew },
+						When: switching.Get,
 						Then: func(cx *core.Scope) core.Node {
-							return shareNewAgentFields(cx, app, workspaceID, effectiveWorkspace, provider)
+							return ui.Textf(func() string { return locales.HostConnecting(cx) }, 12.5, ui.Regular, colors.Muted)
 						},
-						Else: func(cx *core.Scope) core.Node { return shareAgentPicker(cx, app, query, agentID) },
+						Else: func(cx *core.Scope) core.Node {
+							return core.Show{
+								When: func() bool { return target.Get() == shareTargetNew },
+								Then: func(cx *core.Scope) core.Node {
+									return shareNewAgentFields(cx, app, workspaceID, effectiveWorkspace, provider)
+								},
+								Else: func(cx *core.Scope) core.Node { return shareAgentPicker(cx, app, query, agentID) },
+							}
+						},
 					},
 					modalField(cx, func() string { return locales.ShareMessage(cx) }, "",
 						ui.Input{
@@ -200,7 +215,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					core.Show{
-						When: func() bool { return app.ConnStatus.Get() != "connected" },
+						When: func() bool { return !switching.Get() && app.ConnStatus.Get() != "connected" },
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},

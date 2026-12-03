@@ -84,6 +84,16 @@ func (o *OutboxState) hostEntries(hostID string) []OutboxEntry {
 	return core.Untracked(o.app.Scope, o.store.Get)[hostID]
 }
 
+// waitingFor reports whether hostID's outbox holds a message to agentID.
+func (o *OutboxState) waitingFor(hostID, agentID string) bool {
+	for _, e := range o.hostEntries(hostID) {
+		if e.AgentID == agentID {
+			return true
+		}
+	}
+	return false
+}
+
 // update replaces one host's waiting messages.
 func (o *OutboxState) update(hostID string, fn func([]OutboxEntry) []OutboxEntry) {
 	_ = o.store.Update(func(prev map[string][]OutboxEntry) map[string][]OutboxEntry {
