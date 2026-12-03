@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,6 +28,14 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	// selectedLines are the lines last selected on a file's numbers, which the 'c' key writes a note on.
 	selectedLines := core.NewSignal[*diffNoteDraft](cx, nil)
 	revealNoteFile := core.NewSignal(cx, "")
+	// The pane stays mounted across workspaces, so a draft or line selection made in one must not write a note into the next.
+	cx.Effect(func() {
+		app.SelectedWorkspaceID.Get()
+		cx.Untrack(func() {
+			draftNote.Set(nil)
+			selectedLines.Set(nil)
+		})
+	})
 
 	// visibleFiles are the diff's files in file tree order, test files left out while Hide tests is on.
 	visibleFiles := core.NewMemoFunc(cx, func() []protocol.CheckoutDiffFile {
@@ -84,7 +93,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	// addNoteHere opens the note composer on the selected lines, else on the first line of the selected file (Orca's 'c' on the focused line).
 	addNoteHere := func() {
-		if sel := selectedLines.GetUntracked(); sel != nil {
+		if sel := selectedLines.GetUntracked(); sel != nil && slices.ContainsFunc(visibleFiles.GetUntracked(), func(f protocol.CheckoutDiffFile) bool { return f.Path == sel.Path }) {
 			app.SelectedDiffPath.Set(sel.Path)
 			d := *sel
 			draftNote.Set(&d)
