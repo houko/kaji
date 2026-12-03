@@ -1,0 +1,141 @@
+package screens
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/locales"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// Preset choices of the limits editor; 0 turns a limit off. A value set elsewhere (config.yaml, the CLI) joins the list.
+var (
+	limitMinuteChoices      = []int{0, 15, 30, 60, 120, 240}
+	limitTurnCostChoices    = []float64{0, 1, 2, 5, 10, 20}
+	limitAgentCostChoices   = []float64{0, 5, 10, 20, 50, 100}
+	limitBudgetTurnChoices  = []int{0, 5, 10, 20, 50, 100}
+	limitBudgetTokenChoices = []int{0, 100_000, 500_000, 1_000_000, 5_000_000}
+	limitBudgetCostChoices  = []float64{0, 1, 2, 5, 10, 20}
+)
+
+// settingsLimits edits the daemon's guard rails for unattended agents (Alma's run limits): the wall-time and cost limit of every turn, the lifetime cost cap of every agent, and the budget agents give the agents they create. Agents can override them with `kaji agent limits`.
+func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
+	cfg := func() protocol.DaemonConfig { return app.DaemonConfig.Get() }
+	set := app.SetLimitSettings
+	off := func() string { return locales.SettingsLimitsOff(cx) }
+	usd := func(v float64) string {
+		if v == 0 {
+			return off()
+		}
+		return fmt.Sprintf("$%g", v)
+	}
+	return ui.FormSection{
+		TestID:     "settings-limits",
+		TitleFunc:  func() string { return locales.SettingsLimitsTitle(cx) },
+		FooterFunc: func() string { return locales.SettingsLimitsFooter(cx) },
+		Children: []core.Node{
+			ui.FormRow{
+				TitleFunc:  func() string { return locales.SettingsLimitsTurnTime(cx) },
+				DetailFunc: func() string { return locales.SettingsLimitsTurnTimeDetail(cx) },
+				Control: ui.Select[int]{
+					TestID:    "settings-limits-turn-minutes",
+					LabelFunc: func() string { return locales.SettingsLimitsTurnTime(cx) },
+					Value:     func() int { return cfg().TurnMaxMinutes },
+					OptionsFunc: func() []ui.Option[int] {
+						return limitOptions(limitMinuteChoices, cfg().TurnMaxMinutes, func(v int) string {
+							if v == 0 {
+								return off()
+							}
+							return locales.SettingsLimitsMinutes(cx, v)
+						})
+					},
+					OnChange: func(v int) { set(func(c *protocol.DaemonConfig) { c.TurnMaxMinutes = v }) },
+				},
+			},
+			ui.FormRow{
+				TitleFunc:  func() string { return locales.SettingsLimitsTurnCost(cx) },
+				DetailFunc: func() string { return locales.SettingsLimitsCostDetail(cx) },
+				Control: ui.Select[float64]{
+					TestID:      "settings-limits-turn-cost",
+					LabelFunc:   func() string { return locales.SettingsLimitsTurnCost(cx) },
+					Value:       func() float64 { return cfg().TurnMaxCostUSD },
+					OptionsFunc: func() []ui.Option[float64] { return limitOptions(limitTurnCostChoices, cfg().TurnMaxCostUSD, usd) },
+					OnChange:    func(v float64) { set(func(c *protocol.DaemonConfig) { c.TurnMaxCostUSD = v }) },
+				},
+			},
+			ui.FormRow{
+				TitleFunc:  func() string { return locales.SettingsLimitsAgentCost(cx) },
+				DetailFunc: func() string { return locales.SettingsLimitsAgentCostDetail(cx) },
+				Control: ui.Select[float64]{
+					TestID:      "settings-limits-agent-cost",
+					LabelFunc:   func() string { return locales.SettingsLimitsAgentCost(cx) },
+					Value:       func() float64 { return cfg().AgentMaxCostUSD },
+					OptionsFunc: func() []ui.Option[float64] { return limitOptions(limitAgentCostChoices, cfg().AgentMaxCostUSD, usd) },
+					OnChange:    func(v float64) { set(func(c *protocol.DaemonConfig) { c.AgentMaxCostUSD = v }) },
+				},
+			},
+			ui.FormRow{
+				TitleFunc:  func() string { return locales.SettingsLimitsChildTurns(cx) },
+				DetailFunc: func() string { return locales.SettingsLimitsChildDetail(cx) },
+				Control: ui.Select[int]{
+					TestID:    "settings-limits-child-turns",
+					LabelFunc: func() string { return locales.SettingsLimitsChildTurns(cx) },
+					Value:     func() int { return cfg().ChildAgentDefaultBudget.Turns },
+					OptionsFunc: func() []ui.Option[int] {
+						return limitOptions(limitBudgetTurnChoices, cfg().ChildAgentDefaultBudget.Turns, func(v int) string {
+							if v == 0 {
+								return off()
+							}
+							return locales.SettingsLimitsTurns(cx, v)
+						})
+					},
+					OnChange: func(v int) { set(func(c *protocol.DaemonConfig) { c.ChildAgentDefaultBudget.Turns = v }) },
+				},
+			},
+			ui.FormRow{
+				TitleFunc: func() string { return locales.SettingsLimitsChildTokens(cx) },
+				Control: ui.Select[int]{
+					TestID:    "settings-limits-child-tokens",
+					LabelFunc: func() string { return locales.SettingsLimitsChildTokens(cx) },
+					Value:     func() int { return cfg().ChildAgentDefaultBudget.Tokens },
+					OptionsFunc: func() []ui.Option[int] {
+						return limitOptions(limitBudgetTokenChoices, cfg().ChildAgentDefaultBudget.Tokens, func(v int) string {
+							if v == 0 {
+								return off()
+							}
+							return locales.SettingsLimitsTokens(cx, strconv.Itoa(v))
+						})
+					},
+					OnChange: func(v int) { set(func(c *protocol.DaemonConfig) { c.ChildAgentDefaultBudget.Tokens = v }) },
+				},
+			},
+			ui.FormRow{
+				TitleFunc: func() string { return locales.SettingsLimitsChildCost(cx) },
+				Control: ui.Select[float64]{
+					TestID:      "settings-limits-child-cost",
+					LabelFunc:   func() string { return locales.SettingsLimitsChildCost(cx) },
+					Value:       func() float64 { return cfg().ChildAgentDefaultBudget.CostUSD },
+					OptionsFunc: func() []ui.Option[float64] { return limitOptions(limitBudgetCostChoices, cfg().ChildAgentDefaultBudget.CostUSD, usd) },
+					OnChange:    func(v float64) { set(func(c *protocol.DaemonConfig) { c.ChildAgentDefaultBudget.CostUSD = v }) },
+				},
+			},
+		},
+	}
+}
+
+// limitOptions lists the preset choices, with the current value added in order when it is not one of them.
+func limitOptions[T int | float64](choices []T, current T, label func(T) string) []ui.Option[T] {
+	if !slices.Contains(choices, current) {
+		choices = append(slices.Clone(choices), current)
+		slices.Sort(choices)
+	}
+	out := make([]ui.Option[T], 0, len(choices))
+	for _, v := range choices {
+		out = append(out, ui.Option[T]{Value: v, Label: label(v)})
+	}
+	return out
+}

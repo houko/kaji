@@ -856,6 +856,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 		},
 		settingsMetadataGeneration(cx, app),
 		settingsAutoReview(cx, app),
+		settingsLimits(cx, app),
 		providerDetailDialog(cx, app, detailProv),
 		acpCatalogDialog(cx, app, acpCatalogOpen),
 	}

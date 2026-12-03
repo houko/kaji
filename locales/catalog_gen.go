@@ -81,6 +81,14 @@ var Parameters = map[string][]string{
 	"AgentWorkedFor":                 {"duration"},
 	"AgentTurnStalled":               {"minutes"},
 	"AgentTurnStalledTools":          {"tools"},
+	"TurnLimitTimeNotice":            {"left", "limit"},
+	"TurnLimitCostNotice":            {"left", "limit"},
+	"TurnLimitTimeStopped":           {"minutes"},
+	"TurnLimitCostStopped":           {"amount"},
+	"TurnLimitCostCap":               {"amount"},
+	"TurnLimitBudgetTurns":           {"count"},
+	"TurnLimitBudgetTokens":          {"tokens"},
+	"TurnLimitBudgetCost":            {"amount"},
 	"ComposerQueuedCount":            {"count"},
 	"PermissionFromChild":            {"name"},
 	"AutoReviewAllowed":              {"tool"},
@@ -138,6 +146,9 @@ var Parameters = map[string][]string{
 	"GitPRReviewPosted":              {"count"},
 	"WorkspaceUntrustedBanner":       {"number", "repository"},
 	"GitForgeIssuesTitle":            {"forge"},
+	"SettingsLimitsMinutes":          {"minutes"},
+	"SettingsLimitsTurns":            {"count"},
+	"SettingsLimitsTokens":           {"tokens"},
 	"FileSaveConflict":               {"path"},
 	"ExplorerDuplicated":             {"path"},
 	"TerminalFindCount":              {"selected", "total"},
@@ -274,6 +285,14 @@ type Translation struct {
 	AgentWorkedFor                 func(duration string) string
 	AgentTurnStalled               func(minutes string) string
 	AgentTurnStalledTools          func(tools string) string
+	TurnLimitTimeNotice            func(left string, limit string) string
+	TurnLimitCostNotice            func(left string, limit string) string
+	TurnLimitTimeStopped           func(minutes string) string
+	TurnLimitCostStopped           func(amount string) string
+	TurnLimitCostCap               func(amount string) string
+	TurnLimitBudgetTurns           func(count int) string
+	TurnLimitBudgetTokens          func(tokens string) string
+	TurnLimitBudgetCost            func(amount string) string
 	ComposerQueuedCount            func(count int) string
 	PermissionFromChild            func(name string) string
 	AutoReviewAllowed              func(tool string) string
@@ -331,6 +350,9 @@ type Translation struct {
 	GitPRReviewPosted              func(count int) string
 	WorkspaceUntrustedBanner       func(number string, repository string) string
 	GitForgeIssuesTitle            func(forge string) string
+	SettingsLimitsMinutes          func(minutes int) string
+	SettingsLimitsTurns            func(count int) string
+	SettingsLimitsTokens           func(tokens string) string
 	FileSaveConflict               func(path string) string
 	ExplorerDuplicated             func(path string) string
 	TerminalFindCount              func(selected string, total string) string
@@ -522,6 +544,13 @@ const (
 	textAgentPRFailureError
 	textAgentDelete
 	textAgentCopyMessage
+	textTurnLimitHeldDetail
+	textTurnLimitRaise
+	textTurnLimitContinueOnce
+	textTurnLimitNewLimit
+	textTurnLimitUnitMinutes
+	textTurnLimitUnitTurns
+	textTurnLimitUnitTokens
 	textAgentReasoning
 	textAgentToolOutput
 	textAgentNoMessages
@@ -1315,6 +1344,19 @@ const (
 	textAutoReviewModelHint
 	textAutoReviewModelInherit
 	textAutoReviewSaveError
+	textSettingsLimitsTitle
+	textSettingsLimitsFooter
+	textSettingsLimitsTurnTime
+	textSettingsLimitsTurnTimeDetail
+	textSettingsLimitsTurnCost
+	textSettingsLimitsCostDetail
+	textSettingsLimitsAgentCost
+	textSettingsLimitsAgentCostDetail
+	textSettingsLimitsChildTurns
+	textSettingsLimitsChildDetail
+	textSettingsLimitsChildTokens
+	textSettingsLimitsChildCost
+	textSettingsLimitsOff
 	textFileChangedOnDisk
 	textFileDeletedOnDisk
 	textFileConflictDescription
@@ -1832,6 +1874,13 @@ var keyOfText = [numTexts]string{
 	"agentPRFailureError",
 	"agentDelete",
 	"agentCopyMessage",
+	"turnLimitHeldDetail",
+	"turnLimitRaise",
+	"turnLimitContinueOnce",
+	"turnLimitNewLimit",
+	"turnLimitUnitMinutes",
+	"turnLimitUnitTurns",
+	"turnLimitUnitTokens",
 	"agentReasoning",
 	"agentToolOutput",
 	"agentNoMessages",
@@ -2625,6 +2674,19 @@ var keyOfText = [numTexts]string{
 	"autoReviewModelHint",
 	"autoReviewModelInherit",
 	"autoReviewSaveError",
+	"settingsLimitsTitle",
+	"settingsLimitsFooter",
+	"settingsLimitsTurnTime",
+	"settingsLimitsTurnTimeDetail",
+	"settingsLimitsTurnCost",
+	"settingsLimitsCostDetail",
+	"settingsLimitsAgentCost",
+	"settingsLimitsAgentCostDetail",
+	"settingsLimitsChildTurns",
+	"settingsLimitsChildDetail",
+	"settingsLimitsChildTokens",
+	"settingsLimitsChildCost",
+	"settingsLimitsOff",
 	"fileChangedOnDisk",
 	"fileDeletedOnDisk",
 	"fileConflictDescription",
@@ -3140,6 +3202,13 @@ var textsEn = i18n.NewTexts(""+
 	"Status could not be read"+
 	"Delete"+
 	"Copy"+
+	"New messages wait in the queue until the limit is raised."+
+	"Raise limit"+
+	"Continue once"+
+	"New limit"+
+	"min"+
+	"turns"+
+	"tokens"+
 	"Thinking"+
 	"Output"+
 	"Start a conversation"+
@@ -3933,6 +4002,19 @@ var textsEn = i18n.NewTexts(""+
 	"A small, fast model keeps reviews within their 10 second limit"+
 	"Automatic"+
 	"Unable to update auto review"+
+	"Limits"+
+	"Time spent waiting for your answer or with the computer asleep does not count. Cost limits apply only to providers that report cost, such as Claude; others are limited by time and turns. Override them for one agent with kaji agent limits."+
+	"Turn time limit"+
+	"Stops a turn that runs longer"+
+	"Turn cost limit"+
+	"Stops a turn that costs more"+
+	"Cost cap per agent"+
+	"Holds an agent's next turn until you raise its cap"+
+	"Subagent turn budget"+
+	"For agents another agent creates without a budget; they are warned at 80%"+
+	"Subagent token budget"+
+	"Subagent cost budget"+
+	"Off"+
 	"Changed on disk"+
 	"File deleted on disk"+
 	"The local buffer was preserved. Choose which version to keep."+
@@ -4445,6 +4527,13 @@ var textsEn = i18n.NewTexts(""+
 		24,
 		6,
 		4,
+		57,
+		11,
+		13,
+		9,
+		3,
+		5,
+		6,
 		8,
 		6,
 		20,
@@ -5238,6 +5327,19 @@ var textsEn = i18n.NewTexts(""+
 		62,
 		9,
 		28,
+		6,
+		238,
+		15,
+		29,
+		15,
+		28,
+		18,
+		50,
+		20,
+		73,
+		21,
+		20,
+		3,
 		15,
 		20,
 		61,
@@ -5753,6 +5855,13 @@ var textsJa = i18n.NewTexts(""+
 	"状態を読み取れませんでした"+
 	"削除"+
 	"コピー"+
+	"上限が引き上げられるまで、新しいメッセージはキューで待機します。"+
+	"上限を引き上げる"+
+	"一度だけ続行"+
+	"新しい上限"+
+	"分"+
+	"ターン"+
+	"トークン"+
 	"思考プロセス"+
 	"出力"+
 	"会話を始める"+
@@ -6546,6 +6655,19 @@ var textsJa = i18n.NewTexts(""+
 	"小さく高速なモデルなら 10 秒の制限内にレビューが終わります"+
 	"自動"+
 	"自動レビューの設定を更新できません"+
+	"上限"+
+	"返答待ちやスリープ中の時間は数えません。費用の上限は費用を報告するプロバイダー（Claude など）にだけ適用され、その他は時間とターン数で制限されます。個別のエージェントは kaji agent limits で上書きできます。"+
+	"ターンの時間上限"+
+	"超えたターンを停止します"+
+	"ターンの費用上限"+
+	"超えたターンを停止します"+
+	"エージェントごとの費用上限"+
+	"上限を引き上げるまで次のターンを保留します"+
+	"サブエージェントのターン予算"+
+	"予算なしで他のエージェントが作成したエージェントに適用し、80% で警告します"+
+	"サブエージェントのトークン予算"+
+	"サブエージェントの費用予算"+
+	"オフ"+
 	"ディスク上で変更されました"+
 	"ファイルはディスク上から削除されました"+
 	"ローカルの内容は保持されています。残すバージョンを選択してください。"+
@@ -7058,6 +7180,13 @@ var textsJa = i18n.NewTexts(""+
 		39,
 		6,
 		9,
+		96,
+		24,
+		18,
+		15,
+		3,
+		9,
+		12,
 		18,
 		6,
 		18,
@@ -7851,6 +7980,19 @@ var textsJa = i18n.NewTexts(""+
 		85,
 		6,
 		51,
+		6,
+		293,
+		24,
+		36,
+		24,
+		36,
+		39,
+		63,
+		42,
+		109,
+		45,
+		39,
+		6,
 		39,
 		57,
 		102,
@@ -8366,6 +8508,13 @@ var textsZhHans = i18n.NewTexts(""+
 	"无法读取状态"+
 	"删除"+
 	"复制"+
+	"新消息会留在队列中，直到上限被调高。"+
+	"调高上限"+
+	"继续一次"+
+	"新上限"+
+	"分钟"+
+	"轮"+
+	"tokens"+
 	"思考过程"+
 	"输出"+
 	"开始对话"+
@@ -9159,6 +9308,19 @@ var textsZhHans = i18n.NewTexts(""+
 	"小而快的模型能让审查在 10 秒限制内完成"+
 	"自动"+
 	"无法更新自动审查设置"+
+	"上限"+
+	"等待你回复或电脑休眠的时间不计入。费用上限只对会报告费用的提供方（如 Claude）生效，其他提供方只受时长和轮数限制。可用 kaji agent limits 为单个代理单独设置。"+
+	"单轮时长上限"+
+	"超过后停止本轮"+
+	"单轮费用上限"+
+	"超过后停止本轮"+
+	"每个代理的费用上限"+
+	"达到后暂停该代理的下一轮，直到你调高上限"+
+	"子代理轮数预算"+
+	"用于其他代理创建且未指定预算的代理，用到 80% 时会提醒它"+
+	"子代理 token 预算"+
+	"子代理费用预算"+
+	"关闭"+
 	"磁盘上的文件已更改"+
 	"文件已从磁盘删除"+
 	"本地内容已保留。请选择要保留的版本。"+
@@ -9670,6 +9832,13 @@ var textsZhHans = i18n.NewTexts(""+
 		27,
 		18,
 		6,
+		6,
+		54,
+		12,
+		12,
+		9,
+		6,
+		3,
 		6,
 		12,
 		6,
@@ -10464,6 +10633,19 @@ var textsZhHans = i18n.NewTexts(""+
 		55,
 		6,
 		30,
+		6,
+		221,
+		18,
+		21,
+		18,
+		21,
+		27,
+		60,
+		21,
+		80,
+		22,
+		21,
+		6,
 		27,
 		24,
 		54,
@@ -11050,6 +11232,30 @@ func Supply(lang string, t Translation) {
 	if t.AgentTurnStalledTools != nil {
 		s.AgentTurnStalledTools = t.AgentTurnStalledTools
 	}
+	if t.TurnLimitTimeNotice != nil {
+		s.TurnLimitTimeNotice = t.TurnLimitTimeNotice
+	}
+	if t.TurnLimitCostNotice != nil {
+		s.TurnLimitCostNotice = t.TurnLimitCostNotice
+	}
+	if t.TurnLimitTimeStopped != nil {
+		s.TurnLimitTimeStopped = t.TurnLimitTimeStopped
+	}
+	if t.TurnLimitCostStopped != nil {
+		s.TurnLimitCostStopped = t.TurnLimitCostStopped
+	}
+	if t.TurnLimitCostCap != nil {
+		s.TurnLimitCostCap = t.TurnLimitCostCap
+	}
+	if t.TurnLimitBudgetTurns != nil {
+		s.TurnLimitBudgetTurns = t.TurnLimitBudgetTurns
+	}
+	if t.TurnLimitBudgetTokens != nil {
+		s.TurnLimitBudgetTokens = t.TurnLimitBudgetTokens
+	}
+	if t.TurnLimitBudgetCost != nil {
+		s.TurnLimitBudgetCost = t.TurnLimitBudgetCost
+	}
 	if t.ComposerQueuedCount != nil {
 		s.ComposerQueuedCount = t.ComposerQueuedCount
 	}
@@ -11220,6 +11426,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.GitForgeIssuesTitle != nil {
 		s.GitForgeIssuesTitle = t.GitForgeIssuesTitle
+	}
+	if t.SettingsLimitsMinutes != nil {
+		s.SettingsLimitsMinutes = t.SettingsLimitsMinutes
+	}
+	if t.SettingsLimitsTurns != nil {
+		s.SettingsLimitsTurns = t.SettingsLimitsTurns
+	}
+	if t.SettingsLimitsTokens != nil {
+		s.SettingsLimitsTokens = t.SettingsLimitsTokens
 	}
 	if t.FileSaveConflict != nil {
 		s.FileSaveConflict = t.FileSaveConflict
@@ -13208,6 +13423,290 @@ func (msgs Messages) AgentTurnStalledTools(tools string) string {
 		}
 	}
 }
+
+// TurnLimitTimeNotice says "Turn time limit: {left} of {limit} minutes left"
+// in the language the app shows under cx.
+//
+// Timeline warning when a turn used most of its wall-time limit.
+func TurnLimitTimeNotice(cx *core.Scope, left string, limit string) string {
+	return For(cx).TurnLimitTimeNotice(left, limit)
+}
+
+// TurnLimitTimeNotice is the package's TurnLimitTimeNotice in the language of msgs.
+func (msgs Messages) TurnLimitTimeNotice(left string, limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitTimeNotice(left, limit))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].TurnLimitTimeNotice; f != nil {
+			return f(left, limit)
+		}
+		switch lang {
+		case "", "en":
+			return "Turn time limit: " + msgs.arg(left) + " of " + msgs.arg(limit) + " minutes left"
+		case "ja":
+			return "ターンの時間上限：残り " + left + " 分（上限 " + limit + " 分）"
+		case "zh-Hans":
+			return "单轮时长上限：还剩 " + left + " 分钟（共 " + limit + " 分钟）"
+		}
+	}
+}
+
+// TurnLimitCostNotice says "Turn cost limit: {left} of {limit} left"
+// in the language the app shows under cx.
+//
+// Timeline warning when a turn used most of its cost limit; amounts include the currency sign.
+func TurnLimitCostNotice(cx *core.Scope, left string, limit string) string {
+	return For(cx).TurnLimitCostNotice(left, limit)
+}
+
+// TurnLimitCostNotice is the package's TurnLimitCostNotice in the language of msgs.
+func (msgs Messages) TurnLimitCostNotice(left string, limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitCostNotice(left, limit))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].TurnLimitCostNotice; f != nil {
+			return f(left, limit)
+		}
+		switch lang {
+		case "", "en":
+			return "Turn cost limit: " + msgs.arg(left) + " of " + msgs.arg(limit) + " left"
+		case "ja":
+			return "ターンの費用上限：残り " + left + "（上限 " + limit + "）"
+		case "zh-Hans":
+			return "单轮费用上限：还剩 " + left + "（共 " + limit + "）"
+		}
+	}
+}
+
+// TurnLimitTimeStopped says "Turn time limit reached ({minutes} min) — turn stopped"
+// in the language the app shows under cx.
+func TurnLimitTimeStopped(cx *core.Scope, minutes string) string {
+	return For(cx).TurnLimitTimeStopped(minutes)
+}
+
+// TurnLimitTimeStopped is the package's TurnLimitTimeStopped in the language of msgs.
+func (msgs Messages) TurnLimitTimeStopped(minutes string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitTimeStopped(minutes))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].TurnLimitTimeStopped; f != nil {
+			return f(minutes)
+		}
+		switch lang {
+		case "", "en":
+			return "Turn time limit reached (" + msgs.arg(minutes) + " min) — turn stopped"
+		case "ja":
+			return "ターンの時間上限（" + minutes + " 分）に達したため停止しました"
+		case "zh-Hans":
+			return "已达到单轮时长上限（" + minutes + " 分钟），本轮已停止"
+		}
+	}
+}
+
+// TurnLimitCostStopped says "Turn cost limit reached ({amount}) — turn stopped"
+// in the language the app shows under cx.
+func TurnLimitCostStopped(cx *core.Scope, amount string) string {
+	return For(cx).TurnLimitCostStopped(amount)
+}
+
+// TurnLimitCostStopped is the package's TurnLimitCostStopped in the language of msgs.
+func (msgs Messages) TurnLimitCostStopped(amount string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitCostStopped(amount))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].TurnLimitCostStopped; f != nil {
+			return f(amount)
+		}
+		switch lang {
+		case "", "en":
+			return "Turn cost limit reached (" + msgs.arg(amount) + ") — turn stopped"
+		case "ja":
+			return "ターンの費用上限（" + amount + "）に達したため停止しました"
+		case "zh-Hans":
+			return "已达到单轮费用上限（" + amount + "），本轮已停止"
+		}
+	}
+}
+
+// TurnLimitCostCap says "Cost cap reached: {amount}"
+// in the language the app shows under cx.
+func TurnLimitCostCap(cx *core.Scope, amount string) string { return For(cx).TurnLimitCostCap(amount) }
+
+// TurnLimitCostCap is the package's TurnLimitCostCap in the language of msgs.
+func (msgs Messages) TurnLimitCostCap(amount string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitCostCap(amount))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].TurnLimitCostCap; f != nil {
+			return f(amount)
+		}
+		switch lang {
+		case "", "en":
+			return "Cost cap reached: " + msgs.arg(amount)
+		case "ja":
+			return "費用上限に達しました：" + amount
+		case "zh-Hans":
+			return "已达到费用上限：" + amount
+		}
+	}
+}
+
+// TurnLimitBudgetTurns says "{count, plural, one {Budget used up: # turn} other {Budget used up: # turns}}"
+// in the language the app shows under cx.
+func TurnLimitBudgetTurns(cx *core.Scope, count int) string {
+	return For(cx).TurnLimitBudgetTurns(count)
+}
+
+// TurnLimitBudgetTurns is the package's TurnLimitBudgetTurns in the language of msgs.
+func (msgs Messages) TurnLimitBudgetTurns(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitBudgetTurns(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].TurnLimitBudgetTurns; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Budget used up: ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" turn")
+			default:
+				b.WriteString("Budget used up: ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" turns")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("予算を使い切りました：")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" ターン")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("预算已用完：")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 轮")
+			}
+			return b.String()
+		}
+	}
+}
+
+// TurnLimitBudgetTokens says "Budget used up: {tokens} tokens"
+// in the language the app shows under cx.
+func TurnLimitBudgetTokens(cx *core.Scope, tokens string) string {
+	return For(cx).TurnLimitBudgetTokens(tokens)
+}
+
+// TurnLimitBudgetTokens is the package's TurnLimitBudgetTokens in the language of msgs.
+func (msgs Messages) TurnLimitBudgetTokens(tokens string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitBudgetTokens(tokens))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].TurnLimitBudgetTokens; f != nil {
+			return f(tokens)
+		}
+		switch lang {
+		case "", "en":
+			return "Budget used up: " + msgs.arg(tokens) + " tokens"
+		case "ja":
+			return "予算を使い切りました：" + tokens + " トークン"
+		case "zh-Hans":
+			return "预算已用完：" + tokens + " tokens"
+		}
+	}
+}
+
+// TurnLimitBudgetCost says "Budget used up: {amount}"
+// in the language the app shows under cx.
+func TurnLimitBudgetCost(cx *core.Scope, amount string) string {
+	return For(cx).TurnLimitBudgetCost(amount)
+}
+
+// TurnLimitBudgetCost is the package's TurnLimitBudgetCost in the language of msgs.
+func (msgs Messages) TurnLimitBudgetCost(amount string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitBudgetCost(amount))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].TurnLimitBudgetCost; f != nil {
+			return f(amount)
+		}
+		switch lang {
+		case "", "en":
+			return "Budget used up: " + msgs.arg(amount)
+		case "ja":
+			return "予算を使い切りました：" + amount
+		case "zh-Hans":
+			return "预算已用完：" + amount
+		}
+	}
+}
+
+// TurnLimitHeldDetail says "New messages wait in the queue until the limit is raised."
+// in the language the app shows under cx.
+func TurnLimitHeldDetail(cx *core.Scope) string { return For(cx).TurnLimitHeldDetail() }
+
+// TurnLimitHeldDetail is the package's TurnLimitHeldDetail in the language of msgs.
+func (msgs Messages) TurnLimitHeldDetail() string { return msgs.text(textTurnLimitHeldDetail) }
+
+// TurnLimitRaise says "Raise limit"
+// in the language the app shows under cx.
+func TurnLimitRaise(cx *core.Scope) string { return For(cx).TurnLimitRaise() }
+
+// TurnLimitRaise is the package's TurnLimitRaise in the language of msgs.
+func (msgs Messages) TurnLimitRaise() string { return msgs.text(textTurnLimitRaise) }
+
+// TurnLimitContinueOnce says "Continue once"
+// in the language the app shows under cx.
+func TurnLimitContinueOnce(cx *core.Scope) string { return For(cx).TurnLimitContinueOnce() }
+
+// TurnLimitContinueOnce is the package's TurnLimitContinueOnce in the language of msgs.
+func (msgs Messages) TurnLimitContinueOnce() string { return msgs.text(textTurnLimitContinueOnce) }
+
+// TurnLimitNewLimit says "New limit"
+// in the language the app shows under cx.
+func TurnLimitNewLimit(cx *core.Scope) string { return For(cx).TurnLimitNewLimit() }
+
+// TurnLimitNewLimit is the package's TurnLimitNewLimit in the language of msgs.
+func (msgs Messages) TurnLimitNewLimit() string { return msgs.text(textTurnLimitNewLimit) }
+
+// TurnLimitUnitMinutes says "min"
+// in the language the app shows under cx.
+func TurnLimitUnitMinutes(cx *core.Scope) string { return For(cx).TurnLimitUnitMinutes() }
+
+// TurnLimitUnitMinutes is the package's TurnLimitUnitMinutes in the language of msgs.
+func (msgs Messages) TurnLimitUnitMinutes() string { return msgs.text(textTurnLimitUnitMinutes) }
+
+// TurnLimitUnitTurns says "turns"
+// in the language the app shows under cx.
+func TurnLimitUnitTurns(cx *core.Scope) string { return For(cx).TurnLimitUnitTurns() }
+
+// TurnLimitUnitTurns is the package's TurnLimitUnitTurns in the language of msgs.
+func (msgs Messages) TurnLimitUnitTurns() string { return msgs.text(textTurnLimitUnitTurns) }
+
+// TurnLimitUnitTokens says "tokens"
+// in the language the app shows under cx.
+func TurnLimitUnitTokens(cx *core.Scope) string { return For(cx).TurnLimitUnitTokens() }
+
+// TurnLimitUnitTokens is the package's TurnLimitUnitTokens in the language of msgs.
+func (msgs Messages) TurnLimitUnitTokens() string { return msgs.text(textTurnLimitUnitTokens) }
 
 // AgentReasoning says "Thinking"
 // in the language the app shows under cx.
@@ -20793,6 +21292,231 @@ func AutoReviewSaveError(cx *core.Scope) string { return For(cx).AutoReviewSaveE
 
 // AutoReviewSaveError is the package's AutoReviewSaveError in the language of msgs.
 func (msgs Messages) AutoReviewSaveError() string { return msgs.text(textAutoReviewSaveError) }
+
+// SettingsLimitsTitle says "Limits"
+// in the language the app shows under cx.
+func SettingsLimitsTitle(cx *core.Scope) string { return For(cx).SettingsLimitsTitle() }
+
+// SettingsLimitsTitle is the package's SettingsLimitsTitle in the language of msgs.
+func (msgs Messages) SettingsLimitsTitle() string { return msgs.text(textSettingsLimitsTitle) }
+
+// SettingsLimitsFooter says "Time spent waiting for your answer or with the computer asleep does not count. Cost limits apply only to providers that report cost, such as Claude; others are limited by time and turns. Override them for one agent with kaji agent limits."
+// in the language the app shows under cx.
+func SettingsLimitsFooter(cx *core.Scope) string { return For(cx).SettingsLimitsFooter() }
+
+// SettingsLimitsFooter is the package's SettingsLimitsFooter in the language of msgs.
+func (msgs Messages) SettingsLimitsFooter() string { return msgs.text(textSettingsLimitsFooter) }
+
+// SettingsLimitsTurnTime says "Turn time limit"
+// in the language the app shows under cx.
+func SettingsLimitsTurnTime(cx *core.Scope) string { return For(cx).SettingsLimitsTurnTime() }
+
+// SettingsLimitsTurnTime is the package's SettingsLimitsTurnTime in the language of msgs.
+func (msgs Messages) SettingsLimitsTurnTime() string { return msgs.text(textSettingsLimitsTurnTime) }
+
+// SettingsLimitsTurnTimeDetail says "Stops a turn that runs longer"
+// in the language the app shows under cx.
+func SettingsLimitsTurnTimeDetail(cx *core.Scope) string {
+	return For(cx).SettingsLimitsTurnTimeDetail()
+}
+
+// SettingsLimitsTurnTimeDetail is the package's SettingsLimitsTurnTimeDetail in the language of msgs.
+func (msgs Messages) SettingsLimitsTurnTimeDetail() string {
+	return msgs.text(textSettingsLimitsTurnTimeDetail)
+}
+
+// SettingsLimitsTurnCost says "Turn cost limit"
+// in the language the app shows under cx.
+func SettingsLimitsTurnCost(cx *core.Scope) string { return For(cx).SettingsLimitsTurnCost() }
+
+// SettingsLimitsTurnCost is the package's SettingsLimitsTurnCost in the language of msgs.
+func (msgs Messages) SettingsLimitsTurnCost() string { return msgs.text(textSettingsLimitsTurnCost) }
+
+// SettingsLimitsCostDetail says "Stops a turn that costs more"
+// in the language the app shows under cx.
+func SettingsLimitsCostDetail(cx *core.Scope) string { return For(cx).SettingsLimitsCostDetail() }
+
+// SettingsLimitsCostDetail is the package's SettingsLimitsCostDetail in the language of msgs.
+func (msgs Messages) SettingsLimitsCostDetail() string {
+	return msgs.text(textSettingsLimitsCostDetail)
+}
+
+// SettingsLimitsAgentCost says "Cost cap per agent"
+// in the language the app shows under cx.
+func SettingsLimitsAgentCost(cx *core.Scope) string { return For(cx).SettingsLimitsAgentCost() }
+
+// SettingsLimitsAgentCost is the package's SettingsLimitsAgentCost in the language of msgs.
+func (msgs Messages) SettingsLimitsAgentCost() string { return msgs.text(textSettingsLimitsAgentCost) }
+
+// SettingsLimitsAgentCostDetail says "Holds an agent's next turn until you raise its cap"
+// in the language the app shows under cx.
+func SettingsLimitsAgentCostDetail(cx *core.Scope) string {
+	return For(cx).SettingsLimitsAgentCostDetail()
+}
+
+// SettingsLimitsAgentCostDetail is the package's SettingsLimitsAgentCostDetail in the language of msgs.
+func (msgs Messages) SettingsLimitsAgentCostDetail() string {
+	return msgs.text(textSettingsLimitsAgentCostDetail)
+}
+
+// SettingsLimitsChildTurns says "Subagent turn budget"
+// in the language the app shows under cx.
+func SettingsLimitsChildTurns(cx *core.Scope) string { return For(cx).SettingsLimitsChildTurns() }
+
+// SettingsLimitsChildTurns is the package's SettingsLimitsChildTurns in the language of msgs.
+func (msgs Messages) SettingsLimitsChildTurns() string {
+	return msgs.text(textSettingsLimitsChildTurns)
+}
+
+// SettingsLimitsChildDetail says "For agents another agent creates without a budget; they are warned at 80%"
+// in the language the app shows under cx.
+func SettingsLimitsChildDetail(cx *core.Scope) string { return For(cx).SettingsLimitsChildDetail() }
+
+// SettingsLimitsChildDetail is the package's SettingsLimitsChildDetail in the language of msgs.
+func (msgs Messages) SettingsLimitsChildDetail() string {
+	return msgs.text(textSettingsLimitsChildDetail)
+}
+
+// SettingsLimitsChildTokens says "Subagent token budget"
+// in the language the app shows under cx.
+func SettingsLimitsChildTokens(cx *core.Scope) string { return For(cx).SettingsLimitsChildTokens() }
+
+// SettingsLimitsChildTokens is the package's SettingsLimitsChildTokens in the language of msgs.
+func (msgs Messages) SettingsLimitsChildTokens() string {
+	return msgs.text(textSettingsLimitsChildTokens)
+}
+
+// SettingsLimitsChildCost says "Subagent cost budget"
+// in the language the app shows under cx.
+func SettingsLimitsChildCost(cx *core.Scope) string { return For(cx).SettingsLimitsChildCost() }
+
+// SettingsLimitsChildCost is the package's SettingsLimitsChildCost in the language of msgs.
+func (msgs Messages) SettingsLimitsChildCost() string { return msgs.text(textSettingsLimitsChildCost) }
+
+// SettingsLimitsOff says "Off"
+// in the language the app shows under cx.
+func SettingsLimitsOff(cx *core.Scope) string { return For(cx).SettingsLimitsOff() }
+
+// SettingsLimitsOff is the package's SettingsLimitsOff in the language of msgs.
+func (msgs Messages) SettingsLimitsOff() string { return msgs.text(textSettingsLimitsOff) }
+
+// SettingsLimitsMinutes says "{minutes, plural, one {# minute} other {# minutes}}"
+// in the language the app shows under cx.
+func SettingsLimitsMinutes(cx *core.Scope, minutes int) string {
+	return For(cx).SettingsLimitsMinutes(minutes)
+}
+
+// SettingsLimitsMinutes is the package's SettingsLimitsMinutes in the language of msgs.
+func (msgs Messages) SettingsLimitsMinutes(minutes int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsLimitsMinutes(minutes))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SettingsLimitsMinutes; f != nil {
+			return f(minutes)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(minutes)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(minutes))))
+				b.WriteString(" minute")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(minutes))))
+				b.WriteString(" minutes")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(minutes)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(minutes)))
+				b.WriteString(" 分")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(minutes)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(minutes)))
+				b.WriteString(" 分钟")
+			}
+			return b.String()
+		}
+	}
+}
+
+// SettingsLimitsTurns says "{count, plural, one {# turn} other {# turns}}"
+// in the language the app shows under cx.
+func SettingsLimitsTurns(cx *core.Scope, count int) string { return For(cx).SettingsLimitsTurns(count) }
+
+// SettingsLimitsTurns is the package's SettingsLimitsTurns in the language of msgs.
+func (msgs Messages) SettingsLimitsTurns(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsLimitsTurns(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SettingsLimitsTurns; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" turn")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" turns")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" ターン")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 轮")
+			}
+			return b.String()
+		}
+	}
+}
+
+// SettingsLimitsTokens says "{tokens} tokens"
+// in the language the app shows under cx.
+func SettingsLimitsTokens(cx *core.Scope, tokens string) string {
+	return For(cx).SettingsLimitsTokens(tokens)
+}
+
+// SettingsLimitsTokens is the package's SettingsLimitsTokens in the language of msgs.
+func (msgs Messages) SettingsLimitsTokens(tokens string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsLimitsTokens(tokens))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SettingsLimitsTokens; f != nil {
+			return f(tokens)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(tokens) + " tokens"
+		case "ja":
+			return tokens + " トークン"
+		case "zh-Hans":
+			return tokens + " tokens"
+		}
+	}
+}
 
 // FileChangedOnDisk says "Changed on disk"
 // in the language the app shows under cx.

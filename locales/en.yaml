@@ -264,6 +264,38 @@ agentTurnStalled:
 agentTurnStalledTools:
   message: "Still running: {tools}"
   description: Lists the tools that were in flight when a stalled turn was stopped.
+turnLimitTimeNotice:
+  message: "Turn time limit: {left} of {limit} minutes left"
+  description: Timeline warning when a turn used most of its wall-time limit.
+turnLimitCostNotice:
+  message: "Turn cost limit: {left} of {limit} left"
+  description: Timeline warning when a turn used most of its cost limit; amounts include the currency sign.
+turnLimitTimeStopped:
+  message: "Turn time limit reached ({minutes} min) — turn stopped"
+turnLimitCostStopped:
+  message: "Turn cost limit reached ({amount}) — turn stopped"
+turnLimitCostCap:
+  message: "Cost cap reached: {amount}"
+turnLimitBudgetTurns:
+  message: "{count, plural, one {Budget used up: # turn} other {Budget used up: # turns}}"
+turnLimitBudgetTokens:
+  message: "Budget used up: {tokens} tokens"
+turnLimitBudgetCost:
+  message: "Budget used up: {amount}"
+turnLimitHeldDetail:
+  message: New messages wait in the queue until the limit is raised.
+turnLimitRaise:
+  message: Raise limit
+turnLimitContinueOnce:
+  message: Continue once
+turnLimitNewLimit:
+  message: New limit
+turnLimitUnitMinutes:
+  message: min
+turnLimitUnitTurns:
+  message: turns
+turnLimitUnitTokens:
+  message: tokens
 agentReasoning:
   message: Thinking
 agentToolOutput:
@@ -1975,6 +2007,38 @@ autoReviewModelInherit:
   message: "Automatic"
 autoReviewSaveError:
   message: "Unable to update auto review"
+settingsLimitsTitle:
+  message: Limits
+settingsLimitsFooter:
+  message: Time spent waiting for your answer or with the computer asleep does not count. Cost limits apply only to providers that report cost, such as Claude; others are limited by time and turns. Override them for one agent with kaji agent limits.
+settingsLimitsTurnTime:
+  message: Turn time limit
+settingsLimitsTurnTimeDetail:
+  message: Stops a turn that runs longer
+settingsLimitsTurnCost:
+  message: Turn cost limit
+settingsLimitsCostDetail:
+  message: Stops a turn that costs more
+settingsLimitsAgentCost:
+  message: Cost cap per agent
+settingsLimitsAgentCostDetail:
+  message: Holds an agent's next turn until you raise its cap
+settingsLimitsChildTurns:
+  message: Subagent turn budget
+settingsLimitsChildDetail:
+  message: For agents another agent creates without a budget; they are warned at 80%
+settingsLimitsChildTokens:
+  message: Subagent token budget
+settingsLimitsChildCost:
+  message: Subagent cost budget
+settingsLimitsOff:
+  message: Off
+settingsLimitsMinutes:
+  message: "{minutes, plural, one {# minute} other {# minutes}}"
+settingsLimitsTurns:
+  message: "{count, plural, one {# turn} other {# turns}}"
+settingsLimitsTokens:
+  message: "{tokens} tokens"
 fileChangedOnDisk:
   message: Changed on disk
 fileDeletedOnDisk:

@@ -260,6 +260,36 @@ agentTurnStalled:
   message: "{minutes} 分間進捗がないため、このターンを停止しました"
 agentTurnStalledTools:
   message: "実行中だったツール：{tools}"
+turnLimitTimeNotice:
+  message: "ターンの時間上限：残り {left} 分（上限 {limit} 分）"
+turnLimitCostNotice:
+  message: "ターンの費用上限：残り {left}（上限 {limit}）"
+turnLimitTimeStopped:
+  message: "ターンの時間上限（{minutes} 分）に達したため停止しました"
+turnLimitCostStopped:
+  message: "ターンの費用上限（{amount}）に達したため停止しました"
+turnLimitCostCap:
+  message: "費用上限に達しました：{amount}"
+turnLimitBudgetTurns:
+  message: "{count, plural, other {予算を使い切りました：# ターン}}"
+turnLimitBudgetTokens:
+  message: "予算を使い切りました：{tokens} トークン"
+turnLimitBudgetCost:
+  message: "予算を使い切りました：{amount}"
+turnLimitHeldDetail:
+  message: 上限が引き上げられるまで、新しいメッセージはキューで待機します。
+turnLimitRaise:
+  message: 上限を引き上げる
+turnLimitContinueOnce:
+  message: 一度だけ続行
+turnLimitNewLimit:
+  message: 新しい上限
+turnLimitUnitMinutes:
+  message: 分
+turnLimitUnitTurns:
+  message: ターン
+turnLimitUnitTokens:
+  message: トークン
 agentReasoning:
   message: 思考プロセス
 agentToolOutput:
@@ -1960,6 +1990,38 @@ autoReviewModelInherit:
   message: "自動"
 autoReviewSaveError:
   message: "自動レビューの設定を更新できません"
+settingsLimitsTitle:
+  message: 上限
+settingsLimitsFooter:
+  message: 返答待ちやスリープ中の時間は数えません。費用の上限は費用を報告するプロバイダー（Claude など）にだけ適用され、その他は時間とターン数で制限されます。個別のエージェントは kaji agent limits で上書きできます。
+settingsLimitsTurnTime:
+  message: ターンの時間上限
+settingsLimitsTurnTimeDetail:
+  message: 超えたターンを停止します
+settingsLimitsTurnCost:
+  message: ターンの費用上限
+settingsLimitsCostDetail:
+  message: 超えたターンを停止します
+settingsLimitsAgentCost:
+  message: エージェントごとの費用上限
+settingsLimitsAgentCostDetail:
+  message: 上限を引き上げるまで次のターンを保留します
+settingsLimitsChildTurns:
+  message: サブエージェントのターン予算
+settingsLimitsChildDetail:
+  message: 予算なしで他のエージェントが作成したエージェントに適用し、80% で警告します
+settingsLimitsChildTokens:
+  message: サブエージェントのトークン予算
+settingsLimitsChildCost:
+  message: サブエージェントの費用予算
+settingsLimitsOff:
+  message: オフ
+settingsLimitsMinutes:
+  message: "{minutes, plural, other {# 分}}"
+settingsLimitsTurns:
+  message: "{count, plural, other {# ターン}}"
+settingsLimitsTokens:
+  message: "{tokens} トークン"
 fileChangedOnDisk:
   message: ディスク上で変更されました
 fileDeletedOnDisk:

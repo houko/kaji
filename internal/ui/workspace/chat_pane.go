@@ -1002,6 +1002,9 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol.TimelineRow, conv *chat.ConversationState, promptRefs map[int64]*core.Ref) core.Node {
 	colors := ui.ColorsOf(cx)
 	row := itemFn()
+	if row.Item.Limit != nil {
+		return turnLimitRow(cx, app, itemFn)
+	}
 	switch row.Item.Type {
 	case protocol.TimelineUserMessage:
 		ref := &core.Ref{}
