@@ -554,6 +554,30 @@ searchChatsPlaceholder:
   message: Search across all workspaces and timelines…
 searchChatsEmpty:
   message: Type to search conversation timelines.
+contentSearchTitle:
+  message: Search in Files
+contentSearchPlaceholder:
+  message: Search file contents…
+contentSearchMatchCase:
+  message: Match case
+contentSearchWholeWord:
+  message: Match whole word
+contentSearchRegex:
+  message: Use regular expression
+contentSearchHint:
+  message: Type to search across the workspace.
+contentSearchNoResults:
+  message: No results found.
+contentSearchNoWorkspace:
+  message: Open a workspace to search its files.
+contentSearchSearching:
+  message: Searching…
+contentSearchSummary:
+  message: "{results, plural, one {# result} other {# results}} in {files, plural, one {# file} other {# files}}"
+contentSearchSummaryTruncated:
+  message: "{results, plural, one {#+ results} other {#+ results}} in {files, plural, one {# file} other {# files}}"
+contentSearchInvalidRegex:
+  message: Invalid regular expression, searching as text
 labelsTitle:
   message: Workspace Labels
 labelsNewPlaceholder:

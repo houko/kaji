@@ -30,6 +30,8 @@ func Label(cx *core.Scope, id string) string {
 		return locales.ShellNewWindow(cx)
 	case "search.chats":
 		return locales.SearchChatsTitle(cx)
+	case "search.content":
+		return locales.ContentSearchTitle(cx)
 	case "pane.find":
 		return locales.ShellFindInPane(cx)
 	case "workspace.new":

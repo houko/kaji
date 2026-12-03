@@ -550,6 +550,30 @@ searchChatsPlaceholder:
   message: すべてのワークスペースと履歴を検索…
 searchChatsEmpty:
   message: キーワードを入力して検索します。
+contentSearchTitle:
+  message: ファイル内を検索
+contentSearchPlaceholder:
+  message: ファイルの内容を検索…
+contentSearchMatchCase:
+  message: 大文字と小文字を区別
+contentSearchWholeWord:
+  message: 単語単位で検索
+contentSearchRegex:
+  message: 正規表現を使用
+contentSearchHint:
+  message: 入力するとワークスペース全体を検索します。
+contentSearchNoResults:
+  message: 結果が見つかりません。
+contentSearchNoWorkspace:
+  message: ワークスペースを開くとファイルを検索できます。
+contentSearchSearching:
+  message: 検索中…
+contentSearchSummary:
+  message: "{files} ファイル内に {results} 件の結果"
+contentSearchSummaryTruncated:
+  message: "{files} ファイル内に {results}+ 件の結果"
+contentSearchInvalidRegex:
+  message: 正規表現が無効なため、テキストとして検索しています
 labelsTitle:
   message: ワークスペースラベル
 labelsNewPlaceholder:

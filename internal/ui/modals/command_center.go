@@ -100,6 +100,7 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 			base.CommandItem{ID: "action:open-fleet", Label: locales.NavFleet(cx), Group: actions, Icon: lucide.LayoutGrid()},
 			base.CommandItem{ID: "action:demo-workspace", Label: locales.WelcomeStartDemo(cx), Group: actions, Icon: lucide.Sparkles()},
 			base.CommandItem{ID: "action:search-chats", Label: locales.SearchChatsTitle(cx), Group: actions, Icon: lucide.Search(), Shortcut: key("search.chats")},
+			base.CommandItem{ID: "action:search-content", Label: locales.ContentSearchTitle(cx), Keywords: []string{"grep", "find in files"}, Group: actions, Icon: lucide.TextSearch(), Shortcut: key("search.content")},
 			base.CommandItem{ID: "action:model-browser", Label: locales.ModelBrowserTitle(cx), Group: actions, Icon: lucide.Cpu()},
 			base.CommandItem{ID: "action:import-session", Label: locales.ImportSessionTitle(cx), Group: actions, Icon: lucide.ClockFading()},
 			base.CommandItem{ID: "action:voice-overlay", Label: locales.VoiceOverlayTitle(cx), Group: actions, Icon: lucide.AudioLines()},
@@ -267,6 +268,8 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 			app.CreateDemoWorkspace()
 		case id == "action:search-chats":
 			app.ChatSearchOpen.Set(true)
+		case id == "action:search-content":
+			app.ContentSearch.Open.Set(true)
 		case id == "action:model-browser":
 			app.ModelBrowserOpen.Set(true)
 		case id == "action:import-session":
