@@ -42,7 +42,11 @@ func TestRankDiffFilesSkipsOutsideBounds(t *testing.T) {
 }
 
 func TestRankDiffFilesWithoutModelUsesHeuristic(t *testing.T) {
-	s := rankService(fakeSource{}, protocol.MetadataGenerationConfig{})
+	// Automatic mode does not spend a model on every finished turn, even with a ready small model.
+	ready := &scriptedProvider{id: "haiku", status: protocol.ProviderStatusReady, reply: func(providers.TurnRequest) (string, error) {
+		return "", errors.New("automatic mode must not ask a model")
+	}}
+	s := rankService(fakeSource{"haiku": ready}, protocol.MetadataGenerationConfig{})
 	paths, source := s.RankDiffFiles(t.Context(), "/repo", rankFiles())
 	if source != protocol.DiffRankSourceHeuristic || !slices.Equal(paths, diffrank.Heuristic(rankFiles())) {
 		t.Fatalf("got %v %q, want the heuristic order", paths, source)

@@ -59,7 +59,7 @@ func FileOrderPrompt(files []protocol.CheckoutDiffRankFile, heuristic []string) 
 	})
 }
 
-// RankDiffFiles orders a diff's files for reading. A diff outside protocol.DiffRankMinFiles..DiffRankMaxFiles files is skipped. Otherwise the metadata model orders the hand-written files when a candidate is available, its answer accepted only as a permutation of them, and the heuristic order stands in whenever it is not; generated files always come last, in heuristic order.
+// RankDiffFiles orders a diff's files for reading. A diff outside protocol.DiffRankMinFiles..DiffRankMaxFiles files is skipped. Otherwise the metadata model orders the hand-written files when metadata generation is configured with models, its answer accepted only as a permutation of them, and the heuristic order stands in whenever it is not; generated files always come last, in heuristic order.
 func (s *Service) RankDiffFiles(ctx context.Context, cwd string, files []protocol.CheckoutDiffRankFile) (paths []string, source string) {
 	if len(files) < protocol.DiffRankMinFiles || len(files) > protocol.DiffRankMaxFiles {
 		return nil, protocol.DiffRankSourceSkipped
@@ -77,8 +77,12 @@ func (s *Service) RankDiffFiles(ctx context.Context, cwd string, files []protoco
 	if len(authored) < protocol.DiffRankMinFiles {
 		return heuristic, protocol.DiffRankSourceHeuristic
 	}
-	// Ranking runs on every finished turn, so only the configured or built-in small models are tried, never the agent's own model.
-	candidates := ResolveCandidates(s.providers().Snapshots(ctx), s.config(), nil)
+	// Ranking runs after every finished turn, so a model is asked only when metadata generation names its models (Manual mode); Automatic mode keeps the free heuristic.
+	cfg := s.config()
+	if len(cfg.Providers) == 0 {
+		return heuristic, protocol.DiffRankSourceHeuristic
+	}
+	candidates := ResolveCandidates(s.providers().Snapshots(ctx), cfg, nil)
 	if len(candidates) == 0 {
 		return heuristic, protocol.DiffRankSourceHeuristic
 	}
