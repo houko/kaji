@@ -2,6 +2,7 @@ package agent
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/yldm/kaji/pkg/protocol"
@@ -123,4 +124,62 @@ func boundTimelineRows(rows []protocol.TimelineRow) {
 	for i := range rows {
 		rows[i].Item = protocol.BoundTimelineItem(rows[i].Item)
 	}
+}
+
+// changeRequestCreateCommand matches the forge CLI commands that open a change request and print its URL.
+var changeRequestCreateCommand = regexp.MustCompile(`\b(?:gh\s+pr\s+create|glab\s+mr\s+create|tea\s+(?:pr|pulls)\s+create)\b`)
+
+// lastTurnScanRows bounds how far back the latest turn is read when scanning it for change request URLs.
+const lastTurnScanRows = 400
+
+// ChangeRequestMention is a pull/merge request URL found in an agent's output; Created marks one printed by the agent's own create command.
+type ChangeRequestMention struct {
+	Ref     protocol.ChangeRequestRef
+	Created bool
+}
+
+// ChangeRequestMentions scans assistant prose and tool output in rows for change request URLs, as Cindy's session PR association does, in order of first appearance. A URL printed by a create command counts as created even when the prose mentions it first.
+func ChangeRequestMentions(rows []protocol.TimelineRow) []ChangeRequestMention {
+	var out []ChangeRequestMention
+	index := map[string]int{}
+	add := func(text string, created bool) {
+		for _, ref := range protocol.ExtractChangeRequestRefs(text) {
+			if i, ok := index[ref.URL]; ok {
+				out[i].Created = out[i].Created || created
+				continue
+			}
+			index[ref.URL] = len(out)
+			out = append(out, ChangeRequestMention{Ref: ref, Created: created})
+		}
+	}
+	for _, r := range rows {
+		switch r.Item.Type {
+		case protocol.TimelineAssistantMessage:
+			add(r.Item.Text, false)
+		case protocol.TimelineToolCall:
+			if d := r.Item.Detail; d != nil && r.Item.ToolStatus != protocol.ToolCallRunning {
+				add(d.Output, changeRequestCreateCommand.MatchString(d.Command))
+				add(d.Content, false)
+			}
+		}
+	}
+	return out
+}
+
+// LastTurnChangeRequestMentions scans the agent's latest turn for change request URLs.
+func (m *Manager) LastTurnChangeRequestMentions(agentID string) ([]ChangeRequestMention, error) {
+	rows, _, err := m.store.FetchTimelineTail(agentID, lastTurnScanRows, true)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	if turn := rows[len(rows)-1].Item.TurnID; turn != "" {
+		kept := rows[:0]
+		for _, r := range rows {
+			if r.Item.TurnID == turn {
+				kept = append(kept, r)
+			}
+		}
+		rows = kept
+	}
+	return ChangeRequestMentions(rows), nil
 }

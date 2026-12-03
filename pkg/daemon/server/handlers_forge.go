@@ -5,11 +5,12 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// handleForgeSessionRPC serves forge-neutral RPCs: forge detection, issue/change-request search and lookup for composer attachments, and auto-merge.
+// handleForgeSessionRPC serves forge-neutral RPCs: forge detection, issue/change-request search and lookup for composer attachments, auto-merge, review thread replies and resolution, review submission, and the change requests linked to agents.
 func (d *Daemon) handleForgeSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgForgeInfoReq:
@@ -49,6 +50,49 @@ func (d *Daemon) handleForgeSessionRPC(ctx context.Context, client *wsClient, sm
 		}
 		err := d.git.SetChangeRequestAutoMerge(ctx, req.Cwd, req.Number, req.Method, req.Enabled)
 		d.sendSessionReply(client, protocol.MsgForgeAutoMergeResp, sm.RequestID, map[string]bool{"enabled": err == nil && req.Enabled}, err)
+		return true
+
+	case protocol.MsgForgePRThreadReplyReq:
+		var req protocol.ForgePRThreadReplyRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgForgePRThreadReplyResp, sm.RequestID, nil, err)
+			return true
+		}
+		err := d.git.ReplyToChangeRequestThread(ctx, req)
+		d.sendSessionReply(client, protocol.MsgForgePRThreadReplyResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+		return true
+
+	case protocol.MsgForgePRThreadResolveReq:
+		var req protocol.ForgePRThreadResolveRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgForgePRThreadResolveResp, sm.RequestID, nil, err)
+			return true
+		}
+		err := d.git.SetChangeRequestThreadResolved(ctx, req)
+		d.sendSessionReply(client, protocol.MsgForgePRThreadResolveResp, sm.RequestID, map[string]bool{"resolved": err == nil && req.Resolved}, err)
+		return true
+
+	case protocol.MsgForgePRReviewSubmitReq:
+		var req protocol.ForgePRReviewRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgForgePRReviewSubmitResp, sm.RequestID, nil, err)
+			return true
+		}
+		err := d.git.SubmitChangeRequestReview(ctx, req)
+		d.sendSessionReply(client, protocol.MsgForgePRReviewSubmitResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+		return true
+
+	case protocol.MsgAgentPRRefListReq:
+		var req struct {
+			AgentID string `json:"agentId"`
+		}
+		_ = json.Unmarshal(sm.Data, &req)
+		if d.cr == nil {
+			d.sendSessionReply(client, protocol.MsgAgentPRRefListResp, sm.RequestID, nil, errors.New("change request tracking is unavailable"))
+			return true
+		}
+		refs, err := d.cr.listAgentPRRefs(req.AgentID)
+		d.sendSessionReply(client, protocol.MsgAgentPRRefListResp, sm.RequestID, refs, err)
 		return true
 	}
 	return false

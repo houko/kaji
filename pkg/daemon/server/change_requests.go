@@ -20,7 +20,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// changeRequestRuntime owns background PR polling for workspaces (PR badges and auto-archive on merge) and the agent PR watches, both sharing one per-host poller.
+// changeRequestRuntime owns background PR polling for workspaces (PR badges and auto-archive on merge), the agent PR watches, and the change requests linked to agents from their output, all sharing one per-host poller.
 type changeRequestRuntime struct {
 	d        *Daemon
 	poller   *git.ChangeRequestPoller
@@ -65,7 +65,8 @@ func (d *Daemon) newChangeRequestRuntime(interval time.Duration) *changeRequestR
 			_, err := d.agents.SendMessage(protocol.SendAgentMessageRequest{AgentID: agentID, Text: text})
 			return err
 		},
-		Logf: log.Printf,
+		OnStatus: func(url string, st protocol.ChangeRequestStatus, err error) { rt.applyPRRefStatus(url, st, err) },
+		Logf:     log.Printf,
 	})
 	return rt
 }
@@ -80,7 +81,11 @@ func (rt *changeRequestRuntime) start() {
 				rt.watches.Archive(snap.ID)
 			}
 		},
-		OnDeleted: rt.watches.Archive,
+		OnDeleted: func(agentID string) {
+			rt.watches.Archive(agentID)
+			rt.forgetAgentPRRefs(agentID)
+		},
+		OnAttention: rt.onAgentAttention,
 	})
 	rt.poller.Start()
 	rt.stop = make(chan struct{})
@@ -91,6 +96,7 @@ func (rt *changeRequestRuntime) start() {
 		defer t.Stop()
 		for {
 			rt.syncWorkspaces()
+			rt.syncPRRefs()
 			select {
 			case <-rt.stop:
 				return
