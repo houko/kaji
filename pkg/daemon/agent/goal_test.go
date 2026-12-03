@@ -250,10 +250,12 @@ func TestGoalRunsUntilVerifiedComplete(t *testing.T) {
 	if len(got) != 3 || !strings.HasPrefix(got[0], "[Goal] Turn 1.") || !strings.HasPrefix(got[2], "[Goal] Turn 3.") || !strings.Contains(got[1], "Last status note: continue reason") {
 		t.Fatalf("prompts = %q", got)
 	}
-	rows, _, err := st.FetchTimelineTail(done.ID, 100, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The divider is appended right after the final turn settles.
+	var rows []protocol.TimelineRow
+	waitAgent(t, mgr, done.ID, func(protocol.AgentSnapshot) bool {
+		rows, _, _ = st.FetchTimelineTail(done.ID, 100, false)
+		return len(rows) > 0 && rows[len(rows)-1].Item.Type == protocol.TimelineGoalAchieved
+	})
 	var goalTurns, users int
 	var achieved *protocol.TimelineGoal
 	for _, r := range rows {

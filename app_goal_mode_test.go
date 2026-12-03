@@ -1,0 +1,101 @@
+//go:build !js
+
+package main
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/pkg/daemon/server"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// TestKajiGoalModeChip drives the demo agent with /goal: the chip above the composer shows the goal's status, objective and progress, pause and resume control it, a goal the agent reports blocked shows why, clear removes it, and a goal the agent verifies complete leaves a "Goal achieved" divider in the conversation.
+func TestKajiGoalModeChip(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Storage(map[string]string{
+		"kaji.language": `{"version":0,"value":"en"}`,
+	}))
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+	cl := dialTestDaemon(t, d)
+	// idle reports that no agent runs a turn, so the chip shows where the goal settled.
+	idle := func() bool {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		agents, err := cl.ListAgents(ctx, "", false)
+		if err != nil {
+			return false
+		}
+		for _, a := range agents {
+			if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
+				return false
+			}
+		}
+		return true
+	}
+	app.WaitUntil(5*time.Second, idle)
+
+	status := func() string { return app.Find("id:goal-chip-status").Text }
+	sendGoal := func(args string) {
+		app.Type("id:agent-composer", "/goal "+args)
+		app.Key("enter")
+	}
+
+	// A goal the demo agent cannot finish without a credential stops as blocked, with the agent's reason.
+	sendGoal("Rotate the signing credential")
+	app.WaitFor("id:goal-chip", 5*time.Second)
+	app.WaitUntil(5*time.Second, func() bool { return status() == "Goal blocked" })
+	app.WaitFor("id:goal-resume", 3*time.Second)
+	if got := app.Find("id:goal-chip-note").Text; got != "I need the signing credential, which I am not permitted to read." {
+		t.Fatalf("blocked note = %q", got)
+	}
+	if got := app.Find("id:goal-chip-objective").Text; got != "Rotate the signing credential" {
+		t.Fatalf("objective = %q", got)
+	}
+	app.WaitFor("id:goal-turn-row", 3*time.Second)
+	app.Settle()
+	app.Screenshot("goal-mode/01-chip-blocked")
+
+	app.Press("id:goal-clear")
+	app.WaitForGone("id:goal-chip", 5*time.Second)
+
+	// A goal the agent works on for three turns: pause stops it after the running turn, resume continues it to a verified completion.
+	sendGoal("Make the parser tests pass")
+	app.WaitFor("id:goal-pause", 5*time.Second)
+	if got := status(); got != "Goal" {
+		t.Fatalf("active status = %q", got)
+	}
+	app.Screenshot("goal-mode/02-chip-active")
+	app.Press("id:goal-pause")
+	app.WaitUntil(5*time.Second, func() bool { return status() == "Goal paused" })
+	app.WaitUntil(5*time.Second, idle)
+	if got := app.Find("id:goal-chip-progress").Text; !strings.HasPrefix(got, "Turn 1 · ") && !strings.HasPrefix(got, "Turn 2 · ") {
+		t.Fatalf("paused progress = %q", got)
+	}
+	app.Settle()
+	app.Screenshot("goal-mode/03-chip-paused")
+
+	app.Press("id:goal-resume")
+	app.WaitFor("id:goal-achieved", 10*time.Second)
+	app.WaitForGone("id:goal-chip", 5*time.Second)
+	if got := app.Find("id:goal-achieved-summary").Text; !strings.HasPrefix(got, "Goal achieved · 3 turns · ") {
+		t.Fatalf("divider = %q", got)
+	}
+	app.WaitUntil(5*time.Second, idle)
+	app.Settle()
+	app.Screenshot("goal-mode/04-goal-achieved")
+}
