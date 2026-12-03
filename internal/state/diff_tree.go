@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/yldm/kaji/pkg/diffrank"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -101,18 +102,5 @@ func DiffTreeFiles(nodes []*DiffTreeNode) []string {
 	return out
 }
 
-// IsTestPath reports whether a changed file is a test the diff pane's Hide tests toggle leaves out: *_test.go, *.test.* and *.spec.*, and anything under a test, tests or __tests__ folder (t3code useHideTestFiles).
-func IsTestPath(p string) bool {
-	p = strings.ToLower(strings.ReplaceAll(p, "\\", "/"))
-	base := path.Base(p)
-	if strings.HasSuffix(base, "_test.go") || strings.Contains(base, ".test.") || strings.Contains(base, ".spec.") {
-		return true
-	}
-	for _, seg := range strings.Split(path.Dir(p), "/") {
-		switch seg {
-		case "test", "tests", "__tests__":
-			return true
-		}
-	}
-	return false
-}
+// IsTestPath reports whether a changed file is a test the diff pane's Hide tests toggle leaves out (diffrank.IsTestPath, which the daemon's file ordering pairs tests with their sources by).
+func IsTestPath(p string) bool { return diffrank.IsTestPath(p) }
