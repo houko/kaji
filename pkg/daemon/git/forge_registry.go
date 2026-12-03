@@ -9,17 +9,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/yldm/kaji/pkg/gitremote"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -148,40 +147,11 @@ func forgeCLIJSON(ctx context.Context, cwd, bin string, out any, args ...string)
 	return nil
 }
 
-// ForgeRemote is a parsed git remote location.
-type ForgeRemote struct {
-	Host string
-	Port string
-	Path string // owner/name, without leading slash or .git suffix
-	SSH  bool
-}
-
-var scpRemote = regexp.MustCompile(`^(?:[^@/\s]+@)?([^:/\s]+):(.+)$`)
-
-// ParseForgeRemote parses https, ssh://, git://, and scp-like (git@host:owner/repo.git) remote URLs.
-func ParseForgeRemote(raw string) (ForgeRemote, bool) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return ForgeRemote{}, false
-	}
-	var r ForgeRemote
-	if strings.Contains(raw, "://") {
-		u, err := url.Parse(raw)
-		if err != nil || u.Hostname() == "" {
-			return ForgeRemote{}, false
-		}
-		r = ForgeRemote{Host: u.Hostname(), Port: u.Port(), Path: u.Path, SSH: u.Scheme == "ssh" || strings.HasPrefix(u.Scheme, "git+ssh")}
-	} else {
-		m := scpRemote.FindStringSubmatch(raw)
-		if m == nil {
-			return ForgeRemote{}, false
-		}
-		r = ForgeRemote{Host: m[1], Path: m[2], SSH: true}
-	}
-	r.Host = protocol.NormalizeForgeHost(r.Host)
-	r.Path = strings.Trim(strings.TrimSuffix(strings.Trim(r.Path, "/"), ".git"), "/")
-	if r.Host == "" || !strings.Contains(r.Path, "/") {
-		return ForgeRemote{}, false
+// forgeRemote parses raw as a remote hosted on a forge: a network remote whose path has an owner (namespace) and a name.
+func forgeRemote(raw string) (gitremote.Remote, bool) {
+	r, ok := gitremote.Parse(raw)
+	if !ok || r.Local() || r.Owner() == "" {
+		return gitremote.Remote{}, false
 	}
 	return r, true
 }
@@ -313,12 +283,12 @@ var forgeFactories = map[string]func(*Service) Forge{
 
 // ForgeInfo resolves the forge hosting cwd's origin remote, or nil when origin is missing or on an unrecognized host.
 func (s *Service) ForgeInfo(ctx context.Context, cwd string) *protocol.ForgeInfo {
-	remote, ok := ParseForgeRemote(s.RemoteURL(ctx, cwd))
+	remote, ok := forgeRemote(s.RemoteURL(ctx, cwd))
 	if !ok {
 		return nil
 	}
 	host := remote.Host
-	if remote.SSH && protocol.ForgeForCloudHost(host) == "" {
+	if remote.SSH() && protocol.ForgeForCloudHost(host) == "" {
 		host = defaultForgeResolver.sshHostname(ctx, host)
 	}
 	id := defaultForgeResolver.resolveHost(ctx, host)

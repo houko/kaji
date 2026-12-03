@@ -99,22 +99,23 @@ func newForgeRepo(t *testing.T, origin, branch string) (string, string) {
 	return repo, strings.TrimSpace(head)
 }
 
-func TestParseForgeRemote(t *testing.T) {
+func TestForgeRemote(t *testing.T) {
 	cases := []struct {
 		in, host, path string
-		ok             bool
+		ssh, ok        bool
 	}{
-		{"https://github.com/acme/rocket.git", "github.com", "acme/rocket", true},
-		{"git@gitlab.com:group/sub/proj.git", "gitlab.com", "group/sub/proj", true},
-		{"ssh://git@codeberg.org:2222/acme/rocket", "codeberg.org", "acme/rocket", true},
-		{"https://Git.Example.COM./team/app/", "git.example.com", "team/app", true},
-		{"/srv/repos/app.git", "", "", false},
-		{"https://github.com/onlyowner", "", "", false},
+		{"https://github.com/acme/rocket.git", "github.com", "acme/rocket", false, true},
+		{"git@gitlab.com:group/sub/proj.git", "gitlab.com", "group/sub/proj", true, true},
+		{"gitea.corp:team/app", "gitea.corp", "team/app", true, true},
+		{"ssh://git@codeberg.org:2222/acme/rocket", "codeberg.org", "acme/rocket", true, true},
+		{"https://Git.Example.COM./team/app/", "git.example.com", "team/app", false, true},
+		{"/srv/repos/app.git", "", "", false, false},
+		{"https://github.com/onlyowner", "", "", false, false},
 	}
 	for _, c := range cases {
-		r, ok := ParseForgeRemote(c.in)
-		if ok != c.ok || r.Host != c.host || r.Path != c.path {
-			t.Errorf("ParseForgeRemote(%q) = %+v, %v; want host=%q path=%q ok=%v", c.in, r, ok, c.host, c.path, c.ok)
+		r, ok := forgeRemote(c.in)
+		if ok != c.ok || r.Host != c.host || r.Path != c.path || (ok && r.SSH() != c.ssh) {
+			t.Errorf("forgeRemote(%q) = %+v, %v; want host=%q path=%q ssh=%v ok=%v", c.in, r, ok, c.host, c.path, c.ssh, c.ok)
 		}
 	}
 }

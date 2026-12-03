@@ -267,7 +267,7 @@ func TestCodexCatalogAndProviderOptions(t *testing.T) {
 func TestCodexExecConfigArgs(t *testing.T) {
 	args := codexExecConfigArgs(TurnRequest{Options: map[string]any{"approval_policy": "never", "service_tier": "flex", "features": map[string]any{"web_search": true}}})
 	got := strings.Join(args, " ")
-	if got != `-c approval_policy="never" -c features.web_search=true` {
+	if got != `-c approval_policy='never' -c features.web_search=true` {
 		t.Fatalf("args = %q", got)
 	}
 }

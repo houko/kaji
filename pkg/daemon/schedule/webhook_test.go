@@ -3,6 +3,7 @@
 package schedule
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -194,5 +195,48 @@ func TestWebhookAdmissionTokenBuckets(t *testing.T) {
 	now = now.Add(time.Minute)
 	if !a.Allow("wh-a") {
 		t.Fatal("bucket did not refill")
+	}
+}
+
+func TestWebhookAdmissionReturnsTokensAndForgetsIdleEndpoints(t *testing.T) {
+	now := time.Unix(1_000, 0)
+	a := NewWebhookAdmission()
+	a.now = func() time.Time { return now }
+	allow := func(id string, n int) int {
+		admitted := 0
+		for i := 0; i < n; i++ {
+			if a.Allow(id) {
+				admitted++
+			}
+		}
+		return admitted
+	}
+	// wh-a keeps one endpoint token while the other endpoints drain the global bucket.
+	if got := allow("wh-a", WebhookEndpointPerMinute-1); got != WebhookEndpointPerMinute-1 {
+		t.Fatalf("wh-a admitted %d", got)
+	}
+	drained := 0
+	for i := 0; drained < WebhookGlobalPerMinute-(WebhookEndpointPerMinute-1); i++ {
+		drained += allow(fmt.Sprintf("wh-%d", i), WebhookEndpointPerMinute)
+	}
+	// Refused by the global bucket, wh-a's last token goes back to it each time.
+	if got := allow("wh-a", 10); got != 0 {
+		t.Fatalf("admitted %d past the global bucket", got)
+	}
+	// A quarter second refills one global token and a quarter of an endpoint token.
+	now = now.Add(250 * time.Millisecond)
+	if !a.Allow("wh-a") {
+		t.Fatal("wh-a lost its endpoint token to deliveries the global bucket refused")
+	}
+	if a.Allow("wh-b") {
+		t.Fatal("the global bucket should be empty again")
+	}
+	now = now.Add(time.Minute)
+	a.Allow("wh-a")
+	a.mu.Lock()
+	n := len(a.endpoints)
+	a.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("idle endpoints kept: %d entries, want only wh-a", n)
 	}
 }

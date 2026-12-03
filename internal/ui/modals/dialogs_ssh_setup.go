@@ -13,7 +13,7 @@ import (
 	"github.com/yldm/kaji/pkg/sshtunnel"
 )
 
-// sshAliasPicker offers the Host aliases of ~/.ssh/config and fills the SSH target with the chosen one (Cindy sshConfig.ts host discovery); Match blocks and conditional Includes it could not evaluate are listed below it.
+// sshAliasPicker offers the Host aliases of ~/.ssh/config and fills the SSH target with the chosen one (Cindy sshConfig.ts host discovery); conditional Includes whose aliases it could not list are named below it.
 func sshAliasPicker(cx *core.Scope, app *state.AppState, target, sshPort *core.Signal[string]) core.Node {
 	colors := ui.ColorsOf(cx)
 	hosts := func() []sshtunnel.ConfigHost { return app.SSHSetup.ConfigHosts.Get().Hosts }
@@ -81,11 +81,14 @@ func sshAliasPicker(cx *core.Scope, app *state.AppState, target, sshPort *core.S
 	}
 }
 
-// configHostDetail is the user@hostname:port an alias resolves to, as far as its own Host blocks say.
+// configHostDetail is the user@hostname:port ssh resolves an alias to, or "" when the config changes none of ssh's defaults.
 func configHostDetail(h sshtunnel.ConfigHost) string {
+	if h.HostName == "" && h.User == "" && h.Port == 0 {
+		return ""
+	}
 	host := h.HostName
 	if host == "" {
-		return ""
+		host = h.Alias
 	}
 	if h.User != "" {
 		host = h.User + "@" + host
