@@ -24,6 +24,8 @@ type fakeOps struct {
 	written   []string
 	notified  []string
 	snoozes   []protocol.WorkspaceSnoozeRequest
+	mutes     []protocol.WorkspaceMuteRequest
+	labels    []protocol.WorkspaceLabelsEditRequest
 	statuses  []protocol.WorkspaceStatusRequest
 	created   []protocol.CreateWorkspaceRequest
 }
@@ -52,6 +54,14 @@ func (f *fakeOps) SetWorkspaceStatus(req protocol.WorkspaceStatusRequest) (proto
 		ws.BoardStatus = *req.BoardStatus
 	}
 	return ws, nil
+}
+func (f *fakeOps) SetWorkspaceMute(req protocol.WorkspaceMuteRequest) (protocol.Workspace, error) {
+	f.mutes = append(f.mutes, req)
+	return protocol.Workspace{ID: req.WorkspaceID, Muted: req.Muted, MutedUntil: req.Until}, nil
+}
+func (f *fakeOps) EditWorkspaceLabels(req protocol.WorkspaceLabelsEditRequest) (protocol.WorkspaceLabelsEditResponse, error) {
+	f.labels = append(f.labels, req)
+	return protocol.WorkspaceLabelsEditResponse{Workspace: protocol.Workspace{ID: req.WorkspaceID}, Labels: req.Add}, nil
 }
 func (f *fakeOps) ListTerminals(string) []protocol.TerminalInfo { return nil }
 func (f *fakeOps) CreateTerminal(req protocol.CreateTerminalRequest) (protocol.TerminalInfo, error) {
