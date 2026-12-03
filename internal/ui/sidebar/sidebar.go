@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
-	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"

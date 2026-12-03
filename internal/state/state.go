@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -257,6 +258,10 @@ type AppState struct {
 	DiffReview *DiffReviewState
 	// ReviewNotes holds each workspace's diff review notes as the daemon keeps them.
 	ReviewNotes *ReviewNotesState
+	// Boards holds the Kanban boards that dispatch cards to their own workspaces and agents.
+	Boards *BoardsState
+	// Titles drives title regeneration dialogs and actions.
+	Titles *TitlesState
 	// Prompts holds the saved prompts the selected workspace can use, their field form and the prompt editor.
 	Prompts *PromptsState
 
@@ -360,6 +365,9 @@ type AppState struct {
 
 	// Continue on host sheet: moving or copying an idle agent to a connected host
 	AgentMove *AgentMoveState
+
+	// Native context compaction state.
+	Compaction *CompactionState
 
 	// Workspace mirrors of connected hosts into local checkouts, and the Mirror to local checkout sheet
 	Mirror *MirrorState
@@ -555,7 +563,10 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.ViewedFiles = newFileCacheState(cx, s, opts.CacheViewedFiles || mobile.IsAvailable(cx))
 	s.DiffReview = newDiffReviewState(cx, s)
 	s.ReviewNotes = newReviewNotesState(cx, s)
+	s.Boards = newBoardsState(cx, s)
+	s.Titles = newTitlesState(cx, s)
 	s.Prompts = newPromptsState(cx, s)
+	s.initAgentSplit(cx)
 	s.GitRecovery = newGitRecoveryState(cx, s)
 
 	// Hydrate persisted remote hosts beside the local host.
@@ -582,6 +593,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Resources = newResourcesState(cx, s)
 	s.Cleanup = newWorkspaceCleanupState(cx, s)
 	s.AgentMove = newAgentMoveState(cx, s)
+	s.Compaction = newCompactionState(cx)
 	s.Mirror = newMirrorState(cx, s)
 
 	cx.Cleanup(func() {
@@ -1194,7 +1206,7 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 				s.setCheckoutStatus(st)
 			}
 			// A diff fetched for a scope the pane has since left (a turn chip pressed while it ran) must not replace the live subscription's diff of the new scope.
-			if cur, curOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: cwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()}); cur == diffReq && curOK == diffOK {
+			if cur, curOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: cwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()}); reflect.DeepEqual(cur, diffReq) && curOK == diffOK {
 				s.DiffFiles.Set(diffResp.Files)
 				s.DiffReview.Error.Set(diffResp.Error)
 				if len(diffResp.Files) > 0 && s.SelectedDiffPath.GetUntracked() == "" {

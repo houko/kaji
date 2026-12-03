@@ -3540,3 +3540,12 @@ shellUseProfile:
   message: "プロファイルを使用: {name}"
 shellWhatsNew:
   message: "新機能"
+
+composerAgentLinkCopied:
+  message: エージェントのリンクをコピーしました
+
+composerCopyAgentLink:
+  message: エージェントのリンクをコピー
+
+composerAgentRefArchived:
+  message: アーカイブ済み

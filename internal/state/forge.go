@@ -154,6 +154,7 @@ func (s *AppState) UpdateComposerDraft(v string) {
 		return
 	}
 	v = s.Prompts.takeMention(v)
+	v = s.rewriteAgentLinks(s.ComposerDraft.GetUntracked(), v)
 	s.ComposerDraft.Set(v)
 	s.ScheduleForgeAutoAttach()
 	s.attachMentionedAgents(v)

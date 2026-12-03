@@ -130,6 +130,8 @@ type Daemon struct {
 	// cleanup runs the workspace cleanup rules daily and remembers measured worktree sizes.
 	cleanup workspaceCleanup
 	moves   agentMoves
+	// searchBackfill indexes timelines older than the agent search index.
+	searchBackfill searchBackfill
 	// mirrors runs this host's mirrors of connected hosts' workspaces; mirrorSrc serves this host's workspaces to their mirrors.
 	mirrors   mirrorRuntime
 	mirrorSrc mirrorSources

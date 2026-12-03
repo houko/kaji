@@ -44,226 +44,254 @@ func For(cx *core.Scope) Messages {
 // its method, for the TSX declarations of the messages
 // (tsx.RegisterMessages).
 var Parameters = map[string][]string{
-	"MachineLoad":                    {"value"},
-	"MachineCPU":                     {"value"},
-	"MachineMemory":                  {"available", "total"},
-	"MachineDisk":                    {"free"},
-	"MachineIdle":                    {"duration"},
-	"MachineAgentsRunning":           {"count"},
-	"TitleRegenerateConfirmTitle":    {"title"},
-	"AgentMoveHostOffline":           {"name"},
-	"AgentMoveFiles":                 {"count"},
-	"AgentMoveCommits":               {"count"},
-	"AgentMoveProject":               {"name"},
-	"AgentMoveSkipped":               {"count"},
-	"AgentMoveAddProject":            {"host"},
-	"AgentMoveStartMove":             {"host"},
-	"AgentMoveStartCopy":             {"host"},
-	"AgentMoveSending":               {"host"},
-	"AgentMoveImporting":             {"host"},
-	"AgentMoveProgress":              {"sent", "total", "rate"},
-	"AgentMoveDone":                  {"host"},
-	"AgentMoveDoneBranch":            {"branch"},
-	"AgentMoveOpen":                  {"host"},
-	"AgentMoveBlockMoved":            {"host"},
-	"AgentMoveBlockTooLarge":         {"size", "limit"},
-	"AgentMoveBlockTooManyFiles":     {"files", "limit"},
-	"AgentMoveBlockHostOffline":      {"host"},
-	"AgentMoveBlockProviderMissing":  {"provider", "host"},
-	"AgentMoveBlockProjectMissing":   {"host"},
-	"AgentMoveBlockBranchDiverged":   {"branch", "host"},
-	"AgentMovedBanner":               {"host"},
-	"AgentMoveProposalMove":          {"host"},
-	"AgentMoveProposalCopy":          {"host"},
-	"AgentPRUnresolvedThreads":       {"count"},
-	"AgentPRFailureCLIMissing":       {"cli"},
-	"AgentPRFailureNotAuthenticated": {"command"},
-	"AgentWorkingFor":                {"duration"},
-	"AgentWorkedFor":                 {"duration"},
-	"AgentTurnStalled":               {"minutes"},
-	"AgentTurnStalledTools":          {"tools"},
-	"TurnLimitTimeNotice":            {"left", "limit"},
-	"TurnLimitCostNotice":            {"left", "limit"},
-	"TurnLimitTimeStopped":           {"minutes"},
-	"TurnLimitCostStopped":           {"amount"},
-	"TurnLimitCostCap":               {"amount"},
-	"TurnLimitBudgetTurns":           {"count"},
-	"TurnLimitBudgetTokens":          {"tokens"},
-	"TurnLimitBudgetCost":            {"amount"},
-	"ComposerQueuedCount":            {"count"},
-	"PermissionFromChild":            {"name"},
-	"AutoReviewAllowed":              {"tool"},
-	"AutoReviewBlocked":              {"tool"},
-	"PluginPermissionAllowed":        {"plugin", "tool"},
-	"PluginPermissionBlocked":        {"plugin", "tool"},
-	"PromptCanceledByPlugin":         {"plugin", "reason"},
-	"PromptCanceledByPluginNoReason": {"plugin"},
-	"DiffNotesClearDescription":      {"count"},
-	"SettingsProviderCustomInvalid":  {"error_"},
-	"ResourcesProcesses":             {"count"},
-	"ResourcesEndTitle":              {"name"},
-	"SearchChatsWarnUnknownField":    {"token"},
-	"SearchChatsWarnInvalid":         {"token"},
-	"ContentSearchSummary":           {"results", "files"},
-	"ContentSearchSummaryTruncated":  {"results", "files"},
-	"QuestionRemoveAttachment":       {"name"},
-	"QuestionAttachmentLimit":        {"count"},
-	"WorkspaceNestedUnder":           {"title"},
-	"WorkspaceCreatedByNamedAgent":   {"agent"},
-	"CompactionTokens":               {"before", "after"},
-	"CompactionTokensLeft":           {"after"},
-	"ContextAutoCompactAt":           {"percent"},
-	"ContextCompactions":             {"count"},
-	"AutoCompactDefaultAt":           {"percent"},
-	"AutoCompactAt":                  {"percent"},
-	"CleanupScanning":                {"done", "total"},
-	"CleanupSelected":                {"count"},
-	"CleanupSelectRow":               {"title"},
-	"CleanupActiveDaysAgo":           {"days"},
-	"CleanupPRMerged":                {"number"},
-	"CleanupPROpen":                  {"number"},
-	"CleanupPRClosed":                {"number"},
-	"CleanupKeepWaiting":             {"days"},
-	"CleanupFailed":                  {"error_"},
-	"CleanupKeptOnRun":               {"reason"},
-	"CleanupRunSummary":              {"removed", "archived", "kept", "failed"},
-	"CleanupRunFreed":                {"size"},
-	"CleanupReviewBranches":          {"count"},
-	"CleanupDeleteBranches":          {"count"},
-	"SecretsTooShort":                {"count"},
-	"SecretsSaved":                   {"name"},
-	"SecretsRedacted":                {"name"},
-	"AccessInviteExpires":            {"time_"},
-	"AccessMCPDays":                  {"days"},
-	"AccessMCPExpires":               {"date"},
-	"InboxWakeTomorrow":              {"time_"},
-	"InboxWakeDate":                  {"month", "day", "time_"},
-	"ProviderUpdateAvailable":        {"version"},
-	"TrackTasksProgress":             {"completed", "total"},
-	"BackgroundWorkPill":             {"count"},
-	"SubagentsPill":                  {"count"},
-	"SubagentsRunning":               {"count"},
-	"SubagentDetachMessage":          {"title"},
-	"SideChatsPill":                  {"count"},
-	"GitMergeIntoBase":               {"base"},
-	"GitSquashIntoBase":              {"base"},
-	"GitMergeFromBase":               {"base"},
-	"GitMergedIntoBase":              {"base"},
-	"GitMergedFromBase":              {"base"},
-	"GitMergeConflict":               {"files"},
-	"GitRecoveryMergeAborted":        {"base"},
-	"GitRecoveryConflictCount":       {"count"},
-	"GitBranchRenamed":               {"branch"},
-	"GitBaseBranchChanged":           {"branch"},
-	"GitCommitFiles":                 {"count"},
-	"DiffTurnOption":                 {"number", "prompt"},
-	"DiffTurnStat":                   {"additions", "deletions", "files"},
-	"DiffGeneratedFiles":             {"count"},
-	"GitPRQueueForAgent":             {"count"},
-	"GitPRQueued":                    {"count"},
-	"GitPRReviewPosted":              {"count"},
-	"WorkspaceUntrustedBanner":       {"number", "repository"},
-	"GitForgeIssuesTitle":            {"forge"},
-	"SettingsLimitsMinutes":          {"minutes"},
-	"SettingsLimitsTurns":            {"count"},
-	"SettingsLimitsTokens":           {"tokens"},
-	"FileSaveConflict":               {"path"},
-	"EditorOfflineCopy":              {"time_"},
-	"FileOfflineUnavailable":         {"path"},
-	"ExplorerDuplicated":             {"path"},
-	"TerminalFindCount":              {"selected", "total"},
-	"SettingsCleanupInactiveDays":    {"days"},
-	"SchedulesTriggerWebhook":        {"sender"},
-	"SchedulesTriggerPR":             {"pr"},
-	"SchedulesRunsProgress":          {"progress"},
-	"SchedulesNextRunAt":             {"time_"},
-	"SchedulesRuntimeRunning":        {"running", "limit"},
-	"SchedulesRuntimeWaiting":        {"count"},
-	"SchedulesRuntimeDeferred":       {"count"},
-	"SchedulesDeferredBadge":         {"count"},
-	"SchedulesDeferredAgentRunning":  {"time_"},
-	"SchedulesDeferredUserActive":    {"time_"},
-	"SchedulesDeferredUsageLimit":    {"time_"},
-	"SchedulesEveryInterval":         {"interval"},
-	"DaemonRunning":                  {"pid"},
-	"DaemonKeepAwakeFailed":          {"reason"},
-	"QuitGuardAgentsRunning":         {"count"},
-	"QuitGuardPressAgain":            {"key"},
-	"CliInstalledAt":                 {"path"},
-	"CliShellUpdated":                {"file"},
-	"HostSetupReady":                 {"version"},
-	"HostSetupTitle":                 {"host"},
-	"HostSetupNotRunning":            {"host"},
-	"DevicesConnectedFor":            {"transport", "duration"},
-	"PluginsHookPriority":            {"priority"},
-	"VoiceModelSize":                 {"size"},
-	"VoiceModelDownloading":          {"percent"},
-	"WorkflowsStatesCount":           {"count"},
-	"SkillsBundleConfirmRemove":      {"skills"},
-	"SkillsBundleFolders":            {"folders"},
-	"AgentArchivedToast":             {"title"},
-	"OutboxAttachmentCount":          {"count"},
-	"OutboxSendFailed":               {"error_"},
-	"ShareTooManyItems":              {"count"},
-	"ComposerAttachmentTooLarge":     {"name", "limit"},
-	"ComposerStashFull":              {"limit"},
-	"ComposerStashAttachments":       {"count"},
-	"ComposerBackgroundStarted":      {"title"},
-	"ComposerPasteAttached":          {"name"},
-	"ComposerQuoteClipped":           {"limit"},
-	"PromptLinkHiddenStripped":       {"count"},
-	"PromptLinkTooLong":              {"limit"},
-	"PromptLinkAddProject":           {"repo"},
-	"PromptLinkProviderFallback":     {"provider", "fallback"},
-	"PromptLinkModelFallback":        {"model"},
-	"ToolGroupEditedFiles":           {"count"},
-	"ToolGroupCommands":              {"count"},
-	"ToolGroupReadFiles":             {"count"},
-	"ToolGroupSearches":              {"count"},
-	"ToolGroupOtherTools":            {"count"},
-	"UsageResetsIn":                  {"duration"},
-	"UsageRunsOutAt":                 {"time_"},
-	"UsageLimitContinuesAt":          {"time_"},
-	"UsageLimitResetsAt":             {"time_"},
-	"GoalTurns":                      {"turn"},
-	"GoalTurnsOf":                    {"turn", "max_"},
-	"GoalTokens":                     {"used"},
-	"GoalTokensOf":                   {"used", "budget"},
-	"GoalNoProgress":                 {"count"},
-	"GoalResumesAt":                  {"time_"},
-	"GoalStarted":                    {"objective"},
-	"GoalTurnRow":                    {"turn"},
-	"GoalTurnRowOf":                  {"turn", "max_"},
-	"GoalAchieved":                   {"count", "duration"},
-	"UsageDurationDaysHours":         {"days", "hours"},
-	"UsageDurationHoursMinutes":      {"hours", "minutes"},
-	"UsageDurationMinutes":           {"minutes"},
-	"UsagePinWindow":                 {"window"},
-	"UsageUnpinWindow":               {"window"},
-	"ShellArchivedCount":             {"count"},
-	"ShellArchivedOne":               {"title"},
-	"ShellProjectsAdded":             {"count"},
-	"ShellFolderCreated":             {"path"},
-	"ShellClonedInto":                {"path"},
-	"ShellAddSelected":               {"count"},
-	"ShellArchiveCountTitle":         {"count"},
-	"ShellArchiveSelected":           {"count"},
-	"ShellCloning":                   {"repo"},
-	"ShellCopied":                    {"text"},
-	"ShellLinesAdded":                {"count"},
-	"ShellLinesDeleted":              {"count"},
-	"BotsPendingCount":               {"count"},
-	"ShellSelectedCount":             {"count"},
-	"ShellSessionCount":              {"count"},
-	"ShellShortcutTaken":             {"key", "action"},
-	"ShellStepOf":                    {"step", "total"},
-	"ShellSwitchMode":                {"name"},
-	"ShellSwitchModel":               {"name"},
-	"ShellSwitchThinking":            {"name"},
-	"ShellUncommittedWithDiff":       {"diffStat"},
-	"ShellUnpushedCommits":           {"count"},
-	"ShellLocalFilesAtRisk":          {"count", "paths"},
-	"ShellUseProfile":                {"name"},
+	"MachineLoad":                       {"value"},
+	"MachineCPU":                        {"value"},
+	"MachineMemory":                     {"available", "total"},
+	"MachineDisk":                       {"free"},
+	"MachineIdle":                       {"duration"},
+	"MachineAgentsRunning":              {"count"},
+	"TitleRegenerateConfirmTitle":       {"title"},
+	"AgentMoveHostOffline":              {"name"},
+	"AgentMoveFiles":                    {"count"},
+	"AgentMoveCommits":                  {"count"},
+	"AgentMoveProject":                  {"name"},
+	"AgentMoveSkipped":                  {"count"},
+	"AgentMoveAddProject":               {"host"},
+	"AgentMoveStartMove":                {"host"},
+	"AgentMoveStartCopy":                {"host"},
+	"AgentMoveSending":                  {"host"},
+	"AgentMoveImporting":                {"host"},
+	"AgentMoveProgress":                 {"sent", "total", "rate"},
+	"AgentMoveDone":                     {"host"},
+	"AgentMoveDoneBranch":               {"branch"},
+	"AgentMoveOpen":                     {"host"},
+	"AgentMoveBlockMoved":               {"host"},
+	"AgentMoveBlockTooLarge":            {"size", "limit"},
+	"AgentMoveBlockTooManyFiles":        {"files", "limit"},
+	"AgentMoveBlockHostOffline":         {"host"},
+	"AgentMoveBlockProviderMissing":     {"provider", "host"},
+	"AgentMoveBlockProjectMissing":      {"host"},
+	"AgentMoveBlockBranchDiverged":      {"branch", "host"},
+	"AgentMovedBanner":                  {"host"},
+	"AgentMoveProposalMove":             {"host"},
+	"AgentMoveProposalCopy":             {"host"},
+	"WorkspaceMirrorSource":             {"workspace", "host"},
+	"WorkspaceMirrorBranch":             {"branch"},
+	"WorkspaceMirrorTo":                 {"dir"},
+	"WorkspaceMirrorFrom":               {"host"},
+	"WorkspaceMirrorPauseSourceOffline": {"host"},
+	"WorkspaceMirrorStopRestore":        {"branch"},
+	"AgentPRUnresolvedThreads":          {"count"},
+	"AgentPRFailureCLIMissing":          {"cli"},
+	"AgentPRFailureNotAuthenticated":    {"command"},
+	"AgentWorkingFor":                   {"duration"},
+	"AgentWorkedFor":                    {"duration"},
+	"AgentTurnStalled":                  {"minutes"},
+	"AgentTurnStalledTools":             {"tools"},
+	"TurnLimitTimeNotice":               {"left", "limit"},
+	"TurnLimitCostNotice":               {"left", "limit"},
+	"TurnLimitTimeStopped":              {"minutes"},
+	"TurnLimitCostStopped":              {"amount"},
+	"TurnLimitCostCap":                  {"amount"},
+	"TurnLimitBudgetTurns":              {"count"},
+	"TurnLimitBudgetTokens":             {"tokens"},
+	"TurnLimitBudgetCost":               {"amount"},
+	"ComposerQueuedCount":               {"count"},
+	"PermissionFromChild":               {"name"},
+	"AutoReviewAllowed":                 {"tool"},
+	"AutoReviewBlocked":                 {"tool"},
+	"PluginPermissionAllowed":           {"plugin", "tool"},
+	"PluginPermissionBlocked":           {"plugin", "tool"},
+	"PromptCanceledByPlugin":            {"plugin", "reason"},
+	"PromptCanceledByPluginNoReason":    {"plugin"},
+	"DiffNotesClearDescription":         {"count"},
+	"SettingsProviderCustomInvalid":     {"error_"},
+	"ResourcesProcesses":                {"count"},
+	"ResourcesEndTitle":                 {"name"},
+	"SearchChatsWarnUnknownField":       {"token"},
+	"SearchChatsWarnInvalid":            {"token"},
+	"ContentSearchSummary":              {"results", "files"},
+	"ContentSearchSummaryTruncated":     {"results", "files"},
+	"QuestionRemoveAttachment":          {"name"},
+	"QuestionAttachmentLimit":           {"count"},
+	"WorkspaceNestedUnder":              {"title"},
+	"WorkspaceCreatedByNamedAgent":      {"agent"},
+	"CompactionTokens":                  {"before", "after"},
+	"CompactionTokensLeft":              {"after"},
+	"ContextAutoCompactAt":              {"percent"},
+	"ContextCompactions":                {"count"},
+	"AutoCompactDefaultAt":              {"percent"},
+	"AutoCompactAt":                     {"percent"},
+	"CleanupScanning":                   {"done", "total"},
+	"CleanupSelected":                   {"count"},
+	"CleanupSelectRow":                  {"title"},
+	"CleanupActiveDaysAgo":              {"days"},
+	"CleanupPRMerged":                   {"number"},
+	"CleanupPROpen":                     {"number"},
+	"CleanupPRClosed":                   {"number"},
+	"CleanupKeepWaiting":                {"days"},
+	"CleanupFailed":                     {"error_"},
+	"CleanupKeptOnRun":                  {"reason"},
+	"CleanupRunSummary":                 {"removed", "archived", "kept", "failed"},
+	"CleanupRunFreed":                   {"size"},
+	"CleanupReviewBranches":             {"count"},
+	"CleanupDeleteBranches":             {"count"},
+	"SecretsTooShort":                   {"count"},
+	"SecretsSaved":                      {"name"},
+	"SecretsRedacted":                   {"name"},
+	"AccessInviteExpires":               {"time_"},
+	"AccessMCPDays":                     {"days"},
+	"AccessMCPExpires":                  {"date"},
+	"InboxWakeTomorrow":                 {"time_"},
+	"InboxWakeDate":                     {"month", "day", "time_"},
+	"MutedUntil":                        {"time_"},
+	"ProviderUpdateAvailable":           {"version"},
+	"TrackTasksProgress":                {"completed", "total"},
+	"BackgroundWorkPill":                {"count"},
+	"SubagentsPill":                     {"count"},
+	"SubagentsRunning":                  {"count"},
+	"SubagentDetachMessage":             {"title"},
+	"SideChatsPill":                     {"count"},
+	"GitMergeIntoBase":                  {"base"},
+	"GitSquashIntoBase":                 {"base"},
+	"GitMergeFromBase":                  {"base"},
+	"GitMergedIntoBase":                 {"base"},
+	"GitMergedFromBase":                 {"base"},
+	"GitMergeConflict":                  {"files"},
+	"GitRecoveryMergeAborted":           {"base"},
+	"GitRecoveryConflictCount":          {"count"},
+	"GitBranchRenamed":                  {"branch"},
+	"GitBaseBranchChanged":              {"branch"},
+	"GitCommitFiles":                    {"count"},
+	"DiffTurnOption":                    {"number", "prompt"},
+	"DiffTurnStat":                      {"additions", "deletions", "files"},
+	"DiffGeneratedFiles":                {"count"},
+	"GitPRQueueForAgent":                {"count"},
+	"GitPRQueued":                       {"count"},
+	"GitPRReviewPosted":                 {"count"},
+	"WorkspaceUntrustedBanner":          {"number", "repository"},
+	"GitForgeIssuesTitle":               {"forge"},
+	"SettingsLimitsMinutes":             {"minutes"},
+	"SettingsLimitsTurns":               {"count"},
+	"SettingsLimitsTokens":              {"tokens"},
+	"FileSaveConflict":                  {"path"},
+	"EditorOfflineCopy":                 {"time_"},
+	"FileOfflineUnavailable":            {"path"},
+	"ExplorerDuplicated":                {"path"},
+	"TerminalFindCount":                 {"selected", "total"},
+	"SettingsCleanupInactiveDays":       {"days"},
+	"SchedulesTriggerWebhook":           {"sender"},
+	"SchedulesTriggerPR":                {"pr"},
+	"SchedulesRunsProgress":             {"progress"},
+	"SchedulesNextRunAt":                {"time_"},
+	"SchedulesRuntimeRunning":           {"running", "limit"},
+	"SchedulesRuntimeWaiting":           {"count"},
+	"SchedulesRuntimeDeferred":          {"count"},
+	"SchedulesDeferredBadge":            {"count"},
+	"SchedulesDeferredAgentRunning":     {"time_"},
+	"SchedulesDeferredUserActive":       {"time_"},
+	"SchedulesDeferredUsageLimit":       {"time_"},
+	"SchedulesDeferredDaemonRestart":    {"time_"},
+	"SchedulesEveryInterval":            {"interval"},
+	"DaemonRunning":                     {"pid"},
+	"DaemonKeepAwakeFailed":             {"reason"},
+	"DaemonBusyTurns":                   {"count"},
+	"DaemonBusySchedules":               {"count"},
+	"DaemonBusyWorkflows":               {"count"},
+	"DaemonBusyMoves":                   {"count"},
+	"DaemonBusyScheduleItem":            {"title"},
+	"DaemonBusyWorkflowItem":            {"title"},
+	"DaemonBusyMoveItem":                {"title"},
+	"DaemonUpdateReady":                 {"from", "to"},
+	"DaemonUpdateWaiting":               {"work"},
+	"DaemonUpdateCapped":                {"time_"},
+	"DaemonUpdateFailed":                {"to"},
+	"DaemonUpdateRolledBack":            {"version"},
+	"DaemonUpdateLog":                   {"path"},
+	"QuitGuardAgentsRunning":            {"count"},
+	"QuitGuardPressAgain":               {"key"},
+	"CliInstalledAt":                    {"path"},
+	"CliShellUpdated":                   {"file"},
+	"HostSetupReady":                    {"version"},
+	"HostSetupTitle":                    {"host"},
+	"HostSetupNotRunning":               {"host"},
+	"DevicesConnectedFor":               {"transport", "duration"},
+	"PluginsHookPriority":               {"priority"},
+	"VoiceModelSize":                    {"size"},
+	"VoiceModelDownloading":             {"percent"},
+	"WorkflowsStatesCount":              {"count"},
+	"SkillsBundleConfirmRemove":         {"skills"},
+	"SkillsBundleFolders":               {"folders"},
+	"AgentArchivedToast":                {"title"},
+	"OutboxAttachmentCount":             {"count"},
+	"OutboxSendFailed":                  {"error_"},
+	"ShareTooManyItems":                 {"count"},
+	"ComposerAttachmentTooLarge":        {"name", "limit"},
+	"ComposerStashFull":                 {"limit"},
+	"ComposerStashAttachments":          {"count"},
+	"ComposerBackgroundStarted":         {"title"},
+	"ComposerPasteAttached":             {"name"},
+	"ComposerQuoteClipped":              {"limit"},
+	"SavedPromptRepoSource":             {"source"},
+	"SavedPromptRepoError":              {"error_"},
+	"SavedPromptEditorEdit":             {"name"},
+	"SavedPromptSaved":                  {"name"},
+	"SavedPromptMissing":                {"fields"},
+	"SavedPromptDeleteTitle":            {"name"},
+	"SavedPromptResetTitle":             {"name"},
+	"PromptLinkHiddenStripped":          {"count"},
+	"PromptLinkTooLong":                 {"limit"},
+	"PromptLinkAddProject":              {"repo"},
+	"PromptLinkProviderFallback":        {"provider", "fallback"},
+	"PromptLinkModelFallback":           {"model"},
+	"ToolGroupEditedFiles":              {"count"},
+	"ToolGroupCommands":                 {"count"},
+	"ToolGroupReadFiles":                {"count"},
+	"ToolGroupSearches":                 {"count"},
+	"ToolGroupOtherTools":               {"count"},
+	"UsageResetsIn":                     {"duration"},
+	"UsageRunsOutAt":                    {"time_"},
+	"UsageLimitContinuesAt":             {"time_"},
+	"UsageLimitResetsAt":                {"time_"},
+	"GoalTurns":                         {"turn"},
+	"GoalTurnsOf":                       {"turn", "max_"},
+	"GoalTokens":                        {"used"},
+	"GoalTokensOf":                      {"used", "budget"},
+	"GoalNoProgress":                    {"count"},
+	"GoalResumesAt":                     {"time_"},
+	"GoalStarted":                       {"objective"},
+	"GoalTurnRow":                       {"turn"},
+	"GoalTurnRowOf":                     {"turn", "max_"},
+	"GoalAchieved":                      {"count", "duration"},
+	"UsageDurationDaysHours":            {"days", "hours"},
+	"UsageDurationHoursMinutes":         {"hours", "minutes"},
+	"UsageDurationMinutes":              {"minutes"},
+	"UsagePinWindow":                    {"window"},
+	"UsageUnpinWindow":                  {"window"},
+	"ShellArchivedCount":                {"count"},
+	"ShellArchivedOne":                  {"title"},
+	"ShellProjectsAdded":                {"count"},
+	"ShellFolderCreated":                {"path"},
+	"ShellClonedInto":                   {"path"},
+	"ShellAddSelected":                  {"count"},
+	"ShellArchiveCountTitle":            {"count"},
+	"ShellArchiveSelected":              {"count"},
+	"ShellCloning":                      {"repo"},
+	"ShellCopied":                       {"text"},
+	"ShellLinesAdded":                   {"count"},
+	"ShellLinesDeleted":                 {"count"},
+	"BotsPendingCount":                  {"count"},
+	"ShellSelectedCount":                {"count"},
+	"ShellSessionCount":                 {"count"},
+	"ShellShortcutTaken":                {"key", "action"},
+	"ShellStepOf":                       {"step", "total"},
+	"ShellSwitchMode":                   {"name"},
+	"ShellSwitchModel":                  {"name"},
+	"ShellSwitchThinking":               {"name"},
+	"ShellUncommittedWithDiff":          {"diffStat"},
+	"ShellUnpushedCommits":              {"count"},
+	"ShellLocalFilesAtRisk":             {"count", "paths"},
+	"ShellUseProfile":                   {"name"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -271,227 +299,255 @@ var Parameters = map[string][]string{
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts                          map[string]string
-	MachineLoad                    func(value string) string
-	MachineCPU                     func(value string) string
-	MachineMemory                  func(available string, total string) string
-	MachineDisk                    func(free string) string
-	MachineIdle                    func(duration string) string
-	MachineAgentsRunning           func(count int) string
-	TitleRegenerateConfirmTitle    func(title string) string
-	AgentMoveHostOffline           func(name string) string
-	AgentMoveFiles                 func(count int) string
-	AgentMoveCommits               func(count int) string
-	AgentMoveProject               func(name string) string
-	AgentMoveSkipped               func(count int) string
-	AgentMoveAddProject            func(host string) string
-	AgentMoveStartMove             func(host string) string
-	AgentMoveStartCopy             func(host string) string
-	AgentMoveSending               func(host string) string
-	AgentMoveImporting             func(host string) string
-	AgentMoveProgress              func(sent string, total string, rate string) string
-	AgentMoveDone                  func(host string) string
-	AgentMoveDoneBranch            func(branch string) string
-	AgentMoveOpen                  func(host string) string
-	AgentMoveBlockMoved            func(host string) string
-	AgentMoveBlockTooLarge         func(size string, limit string) string
-	AgentMoveBlockTooManyFiles     func(files string, limit string) string
-	AgentMoveBlockHostOffline      func(host string) string
-	AgentMoveBlockProviderMissing  func(provider string, host string) string
-	AgentMoveBlockProjectMissing   func(host string) string
-	AgentMoveBlockBranchDiverged   func(branch string, host string) string
-	AgentMovedBanner               func(host string) string
-	AgentMoveProposalMove          func(host string) string
-	AgentMoveProposalCopy          func(host string) string
-	AgentPRUnresolvedThreads       func(count int) string
-	AgentPRFailureCLIMissing       func(cli string) string
-	AgentPRFailureNotAuthenticated func(command string) string
-	AgentWorkingFor                func(duration string) string
-	AgentWorkedFor                 func(duration string) string
-	AgentTurnStalled               func(minutes string) string
-	AgentTurnStalledTools          func(tools string) string
-	TurnLimitTimeNotice            func(left string, limit string) string
-	TurnLimitCostNotice            func(left string, limit string) string
-	TurnLimitTimeStopped           func(minutes string) string
-	TurnLimitCostStopped           func(amount string) string
-	TurnLimitCostCap               func(amount string) string
-	TurnLimitBudgetTurns           func(count int) string
-	TurnLimitBudgetTokens          func(tokens string) string
-	TurnLimitBudgetCost            func(amount string) string
-	ComposerQueuedCount            func(count int) string
-	PermissionFromChild            func(name string) string
-	AutoReviewAllowed              func(tool string) string
-	AutoReviewBlocked              func(tool string) string
-	PluginPermissionAllowed        func(plugin string, tool string) string
-	PluginPermissionBlocked        func(plugin string, tool string) string
-	PromptCanceledByPlugin         func(plugin string, reason string) string
-	PromptCanceledByPluginNoReason func(plugin string) string
-	DiffNotesClearDescription      func(count int) string
-	SettingsProviderCustomInvalid  func(error_ string) string
-	ResourcesProcesses             func(count int) string
-	ResourcesEndTitle              func(name string) string
-	SearchChatsWarnUnknownField    func(token string) string
-	SearchChatsWarnInvalid         func(token string) string
-	ContentSearchSummary           func(results int, files int) string
-	ContentSearchSummaryTruncated  func(results int, files int) string
-	QuestionRemoveAttachment       func(name string) string
-	QuestionAttachmentLimit        func(count string) string
-	WorkspaceNestedUnder           func(title string) string
-	WorkspaceCreatedByNamedAgent   func(agent string) string
-	CompactionTokens               func(before string, after string) string
-	CompactionTokensLeft           func(after string) string
-	ContextAutoCompactAt           func(percent string) string
-	ContextCompactions             func(count int) string
-	AutoCompactDefaultAt           func(percent string) string
-	AutoCompactAt                  func(percent string) string
-	CleanupScanning                func(done string, total string) string
-	CleanupSelected                func(count int) string
-	CleanupSelectRow               func(title string) string
-	CleanupActiveDaysAgo           func(days int) string
-	CleanupPRMerged                func(number string) string
-	CleanupPROpen                  func(number string) string
-	CleanupPRClosed                func(number string) string
-	CleanupKeepWaiting             func(days int) string
-	CleanupFailed                  func(error_ string) string
-	CleanupKeptOnRun               func(reason string) string
-	CleanupRunSummary              func(removed int, archived int, kept int, failed int) string
-	CleanupRunFreed                func(size string) string
-	CleanupReviewBranches          func(count int) string
-	CleanupDeleteBranches          func(count int) string
-	SecretsTooShort                func(count string) string
-	SecretsSaved                   func(name string) string
-	SecretsRedacted                func(name string) string
-	AccessInviteExpires            func(time_ string) string
-	AccessMCPDays                  func(days string) string
-	AccessMCPExpires               func(date string) string
-	InboxWakeTomorrow              func(time_ string) string
-	InboxWakeDate                  func(month string, day string, time_ string) string
-	ProviderUpdateAvailable        func(version string) string
-	TrackTasksProgress             func(completed string, total string) string
-	BackgroundWorkPill             func(count int) string
-	SubagentsPill                  func(count int) string
-	SubagentsRunning               func(count string) string
-	SubagentDetachMessage          func(title string) string
-	SideChatsPill                  func(count int) string
-	GitMergeIntoBase               func(base string) string
-	GitSquashIntoBase              func(base string) string
-	GitMergeFromBase               func(base string) string
-	GitMergedIntoBase              func(base string) string
-	GitMergedFromBase              func(base string) string
-	GitMergeConflict               func(files string) string
-	GitRecoveryMergeAborted        func(base string) string
-	GitRecoveryConflictCount       func(count int) string
-	GitBranchRenamed               func(branch string) string
-	GitBaseBranchChanged           func(branch string) string
-	GitCommitFiles                 func(count int) string
-	DiffTurnOption                 func(number string, prompt string) string
-	DiffTurnStat                   func(additions string, deletions string, files int) string
-	DiffGeneratedFiles             func(count int) string
-	GitPRQueueForAgent             func(count int) string
-	GitPRQueued                    func(count int) string
-	GitPRReviewPosted              func(count int) string
-	WorkspaceUntrustedBanner       func(number string, repository string) string
-	GitForgeIssuesTitle            func(forge string) string
-	SettingsLimitsMinutes          func(minutes int) string
-	SettingsLimitsTurns            func(count int) string
-	SettingsLimitsTokens           func(tokens string) string
-	FileSaveConflict               func(path string) string
-	EditorOfflineCopy              func(time_ string) string
-	FileOfflineUnavailable         func(path string) string
-	ExplorerDuplicated             func(path string) string
-	TerminalFindCount              func(selected string, total string) string
-	SettingsCleanupInactiveDays    func(days int) string
-	SchedulesTriggerWebhook        func(sender string) string
-	SchedulesTriggerPR             func(pr string) string
-	SchedulesRunsProgress          func(progress string) string
-	SchedulesNextRunAt             func(time_ string) string
-	SchedulesRuntimeRunning        func(running string, limit string) string
-	SchedulesRuntimeWaiting        func(count string) string
-	SchedulesRuntimeDeferred       func(count string) string
-	SchedulesDeferredBadge         func(count string) string
-	SchedulesDeferredAgentRunning  func(time_ string) string
-	SchedulesDeferredUserActive    func(time_ string) string
-	SchedulesDeferredUsageLimit    func(time_ string) string
-	SchedulesEveryInterval         func(interval string) string
-	DaemonRunning                  func(pid string) string
-	DaemonKeepAwakeFailed          func(reason string) string
-	QuitGuardAgentsRunning         func(count int) string
-	QuitGuardPressAgain            func(key string) string
-	CliInstalledAt                 func(path string) string
-	CliShellUpdated                func(file string) string
-	HostSetupReady                 func(version string) string
-	HostSetupTitle                 func(host string) string
-	HostSetupNotRunning            func(host string) string
-	DevicesConnectedFor            func(transport string, duration string) string
-	PluginsHookPriority            func(priority string) string
-	VoiceModelSize                 func(size string) string
-	VoiceModelDownloading          func(percent string) string
-	WorkflowsStatesCount           func(count int) string
-	SkillsBundleConfirmRemove      func(skills string) string
-	SkillsBundleFolders            func(folders string) string
-	AgentArchivedToast             func(title string) string
-	OutboxAttachmentCount          func(count int) string
-	OutboxSendFailed               func(error_ string) string
-	ShareTooManyItems              func(count int) string
-	ComposerAttachmentTooLarge     func(name string, limit string) string
-	ComposerStashFull              func(limit string) string
-	ComposerStashAttachments       func(count int) string
-	ComposerBackgroundStarted      func(title string) string
-	ComposerPasteAttached          func(name string) string
-	ComposerQuoteClipped           func(limit string) string
-	PromptLinkHiddenStripped       func(count int) string
-	PromptLinkTooLong              func(limit string) string
-	PromptLinkAddProject           func(repo string) string
-	PromptLinkProviderFallback     func(provider string, fallback string) string
-	PromptLinkModelFallback        func(model string) string
-	ToolGroupEditedFiles           func(count int) string
-	ToolGroupCommands              func(count int) string
-	ToolGroupReadFiles             func(count int) string
-	ToolGroupSearches              func(count int) string
-	ToolGroupOtherTools            func(count int) string
-	UsageResetsIn                  func(duration string) string
-	UsageRunsOutAt                 func(time_ string) string
-	UsageLimitContinuesAt          func(time_ string) string
-	UsageLimitResetsAt             func(time_ string) string
-	GoalTurns                      func(turn string) string
-	GoalTurnsOf                    func(turn string, max_ string) string
-	GoalTokens                     func(used string) string
-	GoalTokensOf                   func(used string, budget string) string
-	GoalNoProgress                 func(count int) string
-	GoalResumesAt                  func(time_ string) string
-	GoalStarted                    func(objective string) string
-	GoalTurnRow                    func(turn string) string
-	GoalTurnRowOf                  func(turn string, max_ string) string
-	GoalAchieved                   func(count int, duration string) string
-	UsageDurationDaysHours         func(days string, hours string) string
-	UsageDurationHoursMinutes      func(hours string, minutes string) string
-	UsageDurationMinutes           func(minutes string) string
-	UsagePinWindow                 func(window string) string
-	UsageUnpinWindow               func(window string) string
-	ShellArchivedCount             func(count int) string
-	ShellArchivedOne               func(title string) string
-	ShellProjectsAdded             func(count int) string
-	ShellFolderCreated             func(path string) string
-	ShellClonedInto                func(path string) string
-	ShellAddSelected               func(count int) string
-	ShellArchiveCountTitle         func(count int) string
-	ShellArchiveSelected           func(count int) string
-	ShellCloning                   func(repo string) string
-	ShellCopied                    func(text string) string
-	ShellLinesAdded                func(count int) string
-	ShellLinesDeleted              func(count int) string
-	BotsPendingCount               func(count int) string
-	ShellSelectedCount             func(count int) string
-	ShellSessionCount              func(count int) string
-	ShellShortcutTaken             func(key string, action string) string
-	ShellStepOf                    func(step string, total string) string
-	ShellSwitchMode                func(name string) string
-	ShellSwitchModel               func(name string) string
-	ShellSwitchThinking            func(name string) string
-	ShellUncommittedWithDiff       func(diffStat string) string
-	ShellUnpushedCommits           func(count int) string
-	ShellLocalFilesAtRisk          func(count int, paths string) string
-	ShellUseProfile                func(name string) string
+	Texts                             map[string]string
+	MachineLoad                       func(value string) string
+	MachineCPU                        func(value string) string
+	MachineMemory                     func(available string, total string) string
+	MachineDisk                       func(free string) string
+	MachineIdle                       func(duration string) string
+	MachineAgentsRunning              func(count int) string
+	TitleRegenerateConfirmTitle       func(title string) string
+	AgentMoveHostOffline              func(name string) string
+	AgentMoveFiles                    func(count int) string
+	AgentMoveCommits                  func(count int) string
+	AgentMoveProject                  func(name string) string
+	AgentMoveSkipped                  func(count int) string
+	AgentMoveAddProject               func(host string) string
+	AgentMoveStartMove                func(host string) string
+	AgentMoveStartCopy                func(host string) string
+	AgentMoveSending                  func(host string) string
+	AgentMoveImporting                func(host string) string
+	AgentMoveProgress                 func(sent string, total string, rate string) string
+	AgentMoveDone                     func(host string) string
+	AgentMoveDoneBranch               func(branch string) string
+	AgentMoveOpen                     func(host string) string
+	AgentMoveBlockMoved               func(host string) string
+	AgentMoveBlockTooLarge            func(size string, limit string) string
+	AgentMoveBlockTooManyFiles        func(files string, limit string) string
+	AgentMoveBlockHostOffline         func(host string) string
+	AgentMoveBlockProviderMissing     func(provider string, host string) string
+	AgentMoveBlockProjectMissing      func(host string) string
+	AgentMoveBlockBranchDiverged      func(branch string, host string) string
+	AgentMovedBanner                  func(host string) string
+	AgentMoveProposalMove             func(host string) string
+	AgentMoveProposalCopy             func(host string) string
+	WorkspaceMirrorSource             func(workspace string, host string) string
+	WorkspaceMirrorBranch             func(branch string) string
+	WorkspaceMirrorTo                 func(dir string) string
+	WorkspaceMirrorFrom               func(host string) string
+	WorkspaceMirrorPauseSourceOffline func(host string) string
+	WorkspaceMirrorStopRestore        func(branch string) string
+	AgentPRUnresolvedThreads          func(count int) string
+	AgentPRFailureCLIMissing          func(cli string) string
+	AgentPRFailureNotAuthenticated    func(command string) string
+	AgentWorkingFor                   func(duration string) string
+	AgentWorkedFor                    func(duration string) string
+	AgentTurnStalled                  func(minutes string) string
+	AgentTurnStalledTools             func(tools string) string
+	TurnLimitTimeNotice               func(left string, limit string) string
+	TurnLimitCostNotice               func(left string, limit string) string
+	TurnLimitTimeStopped              func(minutes string) string
+	TurnLimitCostStopped              func(amount string) string
+	TurnLimitCostCap                  func(amount string) string
+	TurnLimitBudgetTurns              func(count int) string
+	TurnLimitBudgetTokens             func(tokens string) string
+	TurnLimitBudgetCost               func(amount string) string
+	ComposerQueuedCount               func(count int) string
+	PermissionFromChild               func(name string) string
+	AutoReviewAllowed                 func(tool string) string
+	AutoReviewBlocked                 func(tool string) string
+	PluginPermissionAllowed           func(plugin string, tool string) string
+	PluginPermissionBlocked           func(plugin string, tool string) string
+	PromptCanceledByPlugin            func(plugin string, reason string) string
+	PromptCanceledByPluginNoReason    func(plugin string) string
+	DiffNotesClearDescription         func(count int) string
+	SettingsProviderCustomInvalid     func(error_ string) string
+	ResourcesProcesses                func(count int) string
+	ResourcesEndTitle                 func(name string) string
+	SearchChatsWarnUnknownField       func(token string) string
+	SearchChatsWarnInvalid            func(token string) string
+	ContentSearchSummary              func(results int, files int) string
+	ContentSearchSummaryTruncated     func(results int, files int) string
+	QuestionRemoveAttachment          func(name string) string
+	QuestionAttachmentLimit           func(count string) string
+	WorkspaceNestedUnder              func(title string) string
+	WorkspaceCreatedByNamedAgent      func(agent string) string
+	CompactionTokens                  func(before string, after string) string
+	CompactionTokensLeft              func(after string) string
+	ContextAutoCompactAt              func(percent string) string
+	ContextCompactions                func(count int) string
+	AutoCompactDefaultAt              func(percent string) string
+	AutoCompactAt                     func(percent string) string
+	CleanupScanning                   func(done string, total string) string
+	CleanupSelected                   func(count int) string
+	CleanupSelectRow                  func(title string) string
+	CleanupActiveDaysAgo              func(days int) string
+	CleanupPRMerged                   func(number string) string
+	CleanupPROpen                     func(number string) string
+	CleanupPRClosed                   func(number string) string
+	CleanupKeepWaiting                func(days int) string
+	CleanupFailed                     func(error_ string) string
+	CleanupKeptOnRun                  func(reason string) string
+	CleanupRunSummary                 func(removed int, archived int, kept int, failed int) string
+	CleanupRunFreed                   func(size string) string
+	CleanupReviewBranches             func(count int) string
+	CleanupDeleteBranches             func(count int) string
+	SecretsTooShort                   func(count string) string
+	SecretsSaved                      func(name string) string
+	SecretsRedacted                   func(name string) string
+	AccessInviteExpires               func(time_ string) string
+	AccessMCPDays                     func(days string) string
+	AccessMCPExpires                  func(date string) string
+	InboxWakeTomorrow                 func(time_ string) string
+	InboxWakeDate                     func(month string, day string, time_ string) string
+	MutedUntil                        func(time_ string) string
+	ProviderUpdateAvailable           func(version string) string
+	TrackTasksProgress                func(completed string, total string) string
+	BackgroundWorkPill                func(count int) string
+	SubagentsPill                     func(count int) string
+	SubagentsRunning                  func(count string) string
+	SubagentDetachMessage             func(title string) string
+	SideChatsPill                     func(count int) string
+	GitMergeIntoBase                  func(base string) string
+	GitSquashIntoBase                 func(base string) string
+	GitMergeFromBase                  func(base string) string
+	GitMergedIntoBase                 func(base string) string
+	GitMergedFromBase                 func(base string) string
+	GitMergeConflict                  func(files string) string
+	GitRecoveryMergeAborted           func(base string) string
+	GitRecoveryConflictCount          func(count int) string
+	GitBranchRenamed                  func(branch string) string
+	GitBaseBranchChanged              func(branch string) string
+	GitCommitFiles                    func(count int) string
+	DiffTurnOption                    func(number string, prompt string) string
+	DiffTurnStat                      func(additions string, deletions string, files int) string
+	DiffGeneratedFiles                func(count int) string
+	GitPRQueueForAgent                func(count int) string
+	GitPRQueued                       func(count int) string
+	GitPRReviewPosted                 func(count int) string
+	WorkspaceUntrustedBanner          func(number string, repository string) string
+	GitForgeIssuesTitle               func(forge string) string
+	SettingsLimitsMinutes             func(minutes int) string
+	SettingsLimitsTurns               func(count int) string
+	SettingsLimitsTokens              func(tokens string) string
+	FileSaveConflict                  func(path string) string
+	EditorOfflineCopy                 func(time_ string) string
+	FileOfflineUnavailable            func(path string) string
+	ExplorerDuplicated                func(path string) string
+	TerminalFindCount                 func(selected string, total string) string
+	SettingsCleanupInactiveDays       func(days int) string
+	SchedulesTriggerWebhook           func(sender string) string
+	SchedulesTriggerPR                func(pr string) string
+	SchedulesRunsProgress             func(progress string) string
+	SchedulesNextRunAt                func(time_ string) string
+	SchedulesRuntimeRunning           func(running string, limit string) string
+	SchedulesRuntimeWaiting           func(count string) string
+	SchedulesRuntimeDeferred          func(count string) string
+	SchedulesDeferredBadge            func(count string) string
+	SchedulesDeferredAgentRunning     func(time_ string) string
+	SchedulesDeferredUserActive       func(time_ string) string
+	SchedulesDeferredUsageLimit       func(time_ string) string
+	SchedulesDeferredDaemonRestart    func(time_ string) string
+	SchedulesEveryInterval            func(interval string) string
+	DaemonRunning                     func(pid string) string
+	DaemonKeepAwakeFailed             func(reason string) string
+	DaemonBusyTurns                   func(count int) string
+	DaemonBusySchedules               func(count int) string
+	DaemonBusyWorkflows               func(count int) string
+	DaemonBusyMoves                   func(count int) string
+	DaemonBusyScheduleItem            func(title string) string
+	DaemonBusyWorkflowItem            func(title string) string
+	DaemonBusyMoveItem                func(title string) string
+	DaemonUpdateReady                 func(from string, to string) string
+	DaemonUpdateWaiting               func(work string) string
+	DaemonUpdateCapped                func(time_ string) string
+	DaemonUpdateFailed                func(to string) string
+	DaemonUpdateRolledBack            func(version string) string
+	DaemonUpdateLog                   func(path string) string
+	QuitGuardAgentsRunning            func(count int) string
+	QuitGuardPressAgain               func(key string) string
+	CliInstalledAt                    func(path string) string
+	CliShellUpdated                   func(file string) string
+	HostSetupReady                    func(version string) string
+	HostSetupTitle                    func(host string) string
+	HostSetupNotRunning               func(host string) string
+	DevicesConnectedFor               func(transport string, duration string) string
+	PluginsHookPriority               func(priority string) string
+	VoiceModelSize                    func(size string) string
+	VoiceModelDownloading             func(percent string) string
+	WorkflowsStatesCount              func(count int) string
+	SkillsBundleConfirmRemove         func(skills string) string
+	SkillsBundleFolders               func(folders string) string
+	AgentArchivedToast                func(title string) string
+	OutboxAttachmentCount             func(count int) string
+	OutboxSendFailed                  func(error_ string) string
+	ShareTooManyItems                 func(count int) string
+	ComposerAttachmentTooLarge        func(name string, limit string) string
+	ComposerStashFull                 func(limit string) string
+	ComposerStashAttachments          func(count int) string
+	ComposerBackgroundStarted         func(title string) string
+	ComposerPasteAttached             func(name string) string
+	ComposerQuoteClipped              func(limit string) string
+	SavedPromptRepoSource             func(source string) string
+	SavedPromptRepoError              func(error_ string) string
+	SavedPromptEditorEdit             func(name string) string
+	SavedPromptSaved                  func(name string) string
+	SavedPromptMissing                func(fields string) string
+	SavedPromptDeleteTitle            func(name string) string
+	SavedPromptResetTitle             func(name string) string
+	PromptLinkHiddenStripped          func(count int) string
+	PromptLinkTooLong                 func(limit string) string
+	PromptLinkAddProject              func(repo string) string
+	PromptLinkProviderFallback        func(provider string, fallback string) string
+	PromptLinkModelFallback           func(model string) string
+	ToolGroupEditedFiles              func(count int) string
+	ToolGroupCommands                 func(count int) string
+	ToolGroupReadFiles                func(count int) string
+	ToolGroupSearches                 func(count int) string
+	ToolGroupOtherTools               func(count int) string
+	UsageResetsIn                     func(duration string) string
+	UsageRunsOutAt                    func(time_ string) string
+	UsageLimitContinuesAt             func(time_ string) string
+	UsageLimitResetsAt                func(time_ string) string
+	GoalTurns                         func(turn string) string
+	GoalTurnsOf                       func(turn string, max_ string) string
+	GoalTokens                        func(used string) string
+	GoalTokensOf                      func(used string, budget string) string
+	GoalNoProgress                    func(count int) string
+	GoalResumesAt                     func(time_ string) string
+	GoalStarted                       func(objective string) string
+	GoalTurnRow                       func(turn string) string
+	GoalTurnRowOf                     func(turn string, max_ string) string
+	GoalAchieved                      func(count int, duration string) string
+	UsageDurationDaysHours            func(days string, hours string) string
+	UsageDurationHoursMinutes         func(hours string, minutes string) string
+	UsageDurationMinutes              func(minutes string) string
+	UsagePinWindow                    func(window string) string
+	UsageUnpinWindow                  func(window string) string
+	ShellArchivedCount                func(count int) string
+	ShellArchivedOne                  func(title string) string
+	ShellProjectsAdded                func(count int) string
+	ShellFolderCreated                func(path string) string
+	ShellClonedInto                   func(path string) string
+	ShellAddSelected                  func(count int) string
+	ShellArchiveCountTitle            func(count int) string
+	ShellArchiveSelected              func(count int) string
+	ShellCloning                      func(repo string) string
+	ShellCopied                       func(text string) string
+	ShellLinesAdded                   func(count int) string
+	ShellLinesDeleted                 func(count int) string
+	BotsPendingCount                  func(count int) string
+	ShellSelectedCount                func(count int) string
+	ShellSessionCount                 func(count int) string
+	ShellShortcutTaken                func(key string, action string) string
+	ShellStepOf                       func(step string, total string) string
+	ShellSwitchMode                   func(name string) string
+	ShellSwitchModel                  func(name string) string
+	ShellSwitchThinking               func(name string) string
+	ShellUncommittedWithDiff          func(diffStat string) string
+	ShellUnpushedCommits              func(count int) string
+	ShellLocalFilesAtRisk             func(count int, paths string) string
+	ShellUseProfile                   func(name string) string
 }
 
 var supplied = map[string]Translation{}
@@ -2021,6 +2077,9 @@ const (
 	textShellUndoArchive
 	textShellLocalFilesUnchecked
 	textShellWhatsNew
+	textComposerAgentLinkCopied
+	textComposerCopyAgentLink
+	textComposerAgentRefArchived
 	numTexts
 )
 
@@ -3550,6 +3609,9 @@ var keyOfText = [numTexts]string{
 	"shellUndoArchive",
 	"shellLocalFilesUnchecked",
 	"shellWhatsNew",
+	"composerAgentLinkCopied",
+	"composerCopyAgentLink",
+	"composerAgentRefArchived",
 }
 
 // textsEn are the messages without arguments in en.
@@ -5076,7 +5138,10 @@ var textsEn = i18n.NewTexts(""+
 	"Uncommitted changes"+
 	"Undo archive"+
 	"Some local files could not be checked"+
-	"What's new",
+	"What's new"+
+	"Agent link copied"+
+	"Copy agent link"+
+	"Archived",
 	[]uint16{
 		4,
 		7,
@@ -6601,6 +6666,9 @@ var textsEn = i18n.NewTexts(""+
 		12,
 		37,
 		10,
+		17,
+		15,
+		8,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -8127,7 +8195,10 @@ var textsJa = i18n.NewTexts(""+
 	"コミットしていない変更があります"+
 	"アーカイブを元に戻す"+
 	"一部のローカルファイルを確認できませんでした"+
-	"新機能",
+	"新機能"+
+	"エージェントのリンクをコピーしました"+
+	"エージェントのリンクをコピー"+
+	"アーカイブ済み",
 	[]uint16{
 		4,
 		9,
@@ -9652,6 +9723,9 @@ var textsJa = i18n.NewTexts(""+
 		30,
 		66,
 		9,
+		54,
+		42,
+		21,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -11178,7 +11252,10 @@ var textsZhHans = i18n.NewTexts(""+
 	"有未提交的更改"+
 	"撤销归档"+
 	"部分本地文件未能检查"+
-	"新功能",
+	"新功能"+
+	"已复制智能体链接"+
+	"复制智能体链接"+
+	"已归档",
 	[]uint16{
 		4,
 		12,
@@ -12702,6 +12779,9 @@ var textsZhHans = i18n.NewTexts(""+
 		21,
 		12,
 		30,
+		9,
+		24,
+		21,
 		9,
 	})
 
@@ -31996,3 +32076,26 @@ func ShellWhatsNew(cx *core.Scope) string { return For(cx).ShellWhatsNew() }
 
 // ShellWhatsNew is the package's ShellWhatsNew in the language of msgs.
 func (msgs Messages) ShellWhatsNew() string { return msgs.text(textShellWhatsNew) }
+
+// ComposerAgentLinkCopied says "Agent link copied"
+// in the language the app shows under cx.
+func ComposerAgentLinkCopied(cx *core.Scope) string { return For(cx).ComposerAgentLinkCopied() }
+
+// ComposerAgentLinkCopied is the package's ComposerAgentLinkCopied in the language of msgs.
+func (msgs Messages) ComposerAgentLinkCopied() string { return msgs.text(textComposerAgentLinkCopied) }
+
+// ComposerCopyAgentLink says "Copy agent link"
+// in the language the app shows under cx.
+func ComposerCopyAgentLink(cx *core.Scope) string { return For(cx).ComposerCopyAgentLink() }
+
+// ComposerCopyAgentLink is the package's ComposerCopyAgentLink in the language of msgs.
+func (msgs Messages) ComposerCopyAgentLink() string { return msgs.text(textComposerCopyAgentLink) }
+
+// ComposerAgentRefArchived says "Archived"
+// in the language the app shows under cx.
+func ComposerAgentRefArchived(cx *core.Scope) string { return For(cx).ComposerAgentRefArchived() }
+
+// ComposerAgentRefArchived is the package's ComposerAgentRefArchived in the language of msgs.
+func (msgs Messages) ComposerAgentRefArchived() string {
+	return msgs.text(textComposerAgentRefArchived)
+}
