@@ -22,6 +22,7 @@ Kaji is a local daemon that runs and supervises coding agents (Claude Code, Code
 - `stop_agent` `{ agent_id }` aborts the running turn.
 - `git_status` `{ cwd }` returns branch, dirty state, and diff summary.
 - `search_chats` `{ query, workspace_id?, limit? }` searches agent timelines.
+- `read_agent` `{ agentId, question, maxChars? }` answers a question from another agent's conversation (archived, very long, or `serverId/agentId` on a connected host) with cited timeline sequences and the findings a later message revised. `get_agent_activity` `{ agentId, query? }` returns raw entries, or the ones matching `query` with context.
 - `run_workflow` `{ workflow_id, cwd?, variables? }` starts a saved workflow run.
 - `browser_navigate`, `browser_evaluate`, `browser_click`, `browser_type` drive the Kaji in-app browser pane.
 - `render_visual` `{ title, html, height? }` shows a self-contained HTML visual in your chat above your reply.

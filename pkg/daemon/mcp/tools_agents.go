@@ -66,11 +66,13 @@ type agentIDInput struct {
 }
 
 type agentActivityInput struct {
-	AgentID  string `json:"agentId" jsonschema:"Agent ID"`
-	Limit    int    `json:"limit,omitempty" jsonschema:"Number of entries to include (default 20): the most recent ones, or the first ones of the sinceSeq/untilSeq range"`
+	AgentID  string `json:"agentId" jsonschema:"Agent ID, or serverId/agentId for an agent on a connected host"`
+	Limit    int    `json:"limit,omitempty" jsonschema:"Number of entries to include (default 20): the most recent ones, the first ones of the sinceSeq/untilSeq range, or the best query matches"`
 	Offset   int    `json:"offset,omitempty" jsonschema:"Number of newest entries to skip, to page back through older activity (default 0); ignored when sinceSeq/untilSeq is set"`
 	SinceSeq int64  `json:"sinceSeq,omitempty" jsonschema:"Read entries from this timeline sequence on, oldest first, each prefixed with #sequence; nextSinceSeq in the result continues the range"`
 	UntilSeq int64  `json:"untilSeq,omitempty" jsonschema:"Last timeline sequence to read when sinceSeq is set (default: the newest)"`
+	Query    string `json:"query,omitempty" jsonschema:"Words to search for in this agent's timeline; returns the matching entries (matches) with context entries around each, prefixed with #sequence"`
+	Context  int    `json:"context,omitempty" jsonschema:"Entries to show on each side of a query match (default 2, at most 10)"`
 }
 
 type updateAgentInput struct {
@@ -389,15 +391,17 @@ func (s *Server) registerAgentTools(c *catalog) {
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "get_agent_activity",
-		Description: "Return recent agent timeline entries as a curated summary (page back through older entries with offset while hasMore is true), or the entries of a timeline sequence range (sinceSeq/untilSeq), such as history a context handoff omitted",
+		Description: "Return recent agent timeline entries as a curated summary (page back through older entries with offset while hasMore is true), the entries of a timeline sequence range (sinceSeq/untilSeq), such as history a context handoff omitted, or the entries matching a query with context around each. Archived agents and agents on connected hosts (serverId/agentId) are readable. To answer a question about a long conversation, prefer read_agent",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in agentActivityInput) (*sdkmcp.CallToolResult, any, error) {
-		var act agent.AgentActivity
-		var err error
-		if in.SinceSeq > 0 || in.UntilSeq > 0 {
-			act, err = am.ActivityRange(in.AgentID, in.SinceSeq, in.UntilSeq, in.Limit)
-		} else {
-			act, err = am.Activity(in.AgentID, in.Limit, in.Offset)
-		}
+		act, err := am.ReadActivity(ctx, protocol.AgentActivityRequest{
+			AgentID:  in.AgentID,
+			Limit:    in.Limit,
+			Offset:   in.Offset,
+			SinceSeq: in.SinceSeq,
+			UntilSeq: in.UntilSeq,
+			Query:    in.Query,
+			Context:  in.Context,
+		}, c.principal == nil)
 		if err != nil {
 			return nil, nil, err
 		}

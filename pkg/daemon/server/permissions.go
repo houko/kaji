@@ -70,6 +70,9 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgAgentMoveListReq:        reqWorkspaceRead,
 	protocol.MsgAgentImportPreflightReq: reqWorkspaceRead,
 	protocol.MsgAgentImportReq:          reqWorkspaceManage,
+	// Reading another agent's conversation runs a model over it but changes nothing; a reference to another host also needs an owner session (handleAgentReadRPC).
+	protocol.MsgAgentReadReq:     reqWorkspaceRead,
+	protocol.MsgAgentActivityReq: reqWorkspaceRead,
 
 	// Background work and provider subagents
 	protocol.MsgBackgroundWorkListReq:       reqReadOrHub,

@@ -39,6 +39,7 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"list_agents":              protocol.PermWorkspaceRead,
 	"get_agent_status":         protocol.PermWorkspaceRead,
 	"get_agent_activity":       protocol.PermWorkspaceRead,
+	"read_agent":               protocol.PermWorkspaceRead,
 	"list_pending_permissions": protocol.PermWorkspaceRead,
 	"git_status":               protocol.PermWorkspaceRead,
 	"search_chats":             protocol.PermWorkspaceRead,

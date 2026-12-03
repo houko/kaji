@@ -201,6 +201,7 @@ func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincip
 		}
 	}
 	s.registerAgentTools(c)
+	s.registerAgentReadTools(c)
 	s.registerGoalTools(c)
 	s.registerLeadTools(c)
 	registerRemoteHostTools(c, s.remote)
