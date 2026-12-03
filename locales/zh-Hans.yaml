@@ -1478,6 +1478,28 @@ daemonManageBuiltIn:
   message: "管理内置守护进程"
 daemonManageBuiltInDetail:
   message: "下次启动时生效"
+daemonQuitGuard:
+  message: "智能体运行时确认退出"
+daemonQuitGuardDetail:
+  message: "退出会停止运行中的智能体时需再按一次"
+daemonKeepAwake:
+  message: "保持电脑唤醒"
+daemonKeepAwakeOff:
+  message: "关闭"
+daemonKeepAwakeOn:
+  message: "开启"
+daemonKeepAwakeAgent:
+  message: "智能体运行时"
+daemonKeepAwakeActive:
+  message: "正在保持电脑唤醒"
+daemonKeepAwakeFailed:
+  message: "无法保持唤醒：{reason}"
+quitGuardAgentsRunning:
+  message: "{count} 个智能体正在运行"
+quitGuardPressAgain:
+  message: "再按一次 {key} 退出"
+quitGuardKeepDaemon:
+  message: "保留守护进程并退出"
 daemonLogs:
   message: "日志"
 daemonViewLogs:

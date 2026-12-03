@@ -1,0 +1,156 @@
+//go:build !js
+
+package main
+
+import (
+	"context"
+	"os"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/internal/localdaemon"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shell"
+	"github.com/yldm/kaji/pkg/daemon/server"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// startKeepAwakeApp is startTestApp in English that also hands back the app state, so the test can stand in for an app-managed local daemon.
+func startKeepAwakeApp(t *testing.T, w, h core.Points) (*nsgotest.App, *server.Daemon, *state.AppState) {
+	t.Helper()
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	var app *state.AppState
+	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		return shell.Root{App: app}
+	}, nsgotest.Size(w, h), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
+		"kaji.language": `{"version":0,"value":"en"}`,
+	}))
+	return ui, d, app
+}
+
+func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) {
+	ui, d, app := startKeepAwakeApp(t, 1280, 1240)
+	ui.WaitFor("id:welcome-screen", 3*time.Second)
+	cl := dialTestDaemon(t, d)
+
+	// Settings > General: the keep-awake selector defaults to While agents run, next to the quit guard switch.
+	ui.Press("id:nav-settings")
+	ui.WaitFor("id:screen-settings", 3*time.Second)
+	ui.Press("id:settings-nav-general")
+	ui.WaitFor("id:settings-daemon-keep-awake", 3*time.Second)
+	ui.WaitFor("id:settings-daemon-quit-guard", 3*time.Second)
+	ui.WaitFor("text:While agents run", 5*time.Second)
+	// A demo host name keeps the build machine's name out of the screenshots.
+	ui.Post(func() {
+		info := app.ServerInfo.GetUntracked()
+		info.Hostname = "studio"
+		app.ServerInfo.Set(info)
+	})
+	ui.WaitFor("text:studio", 3*time.Second)
+
+	waitKeepAwakeMode := func(want protocol.KeepAwakeMode) {
+		t.Helper()
+		ui.WaitUntil(5*time.Second, func() bool { return d.Config().KeepAwake == want })
+	}
+	ui.Press("id:settings-daemon-keep-awake")
+	ui.Press("id:settings-daemon-keep-awake-0")
+	waitKeepAwakeMode(protocol.KeepAwakeOff)
+	ui.Press("id:settings-daemon-keep-awake")
+	ui.Press("id:settings-daemon-keep-awake-2")
+	waitKeepAwakeMode(protocol.KeepAwakeAgent)
+
+	// A running agent (the demo provider waits at its permission prompt) makes the daemon hold the computer awake.
+	dir, err := os.MkdirTemp("/tmp", "keep-awake-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+		Cwd:           dir,
+		Title:         "Overnight refactor",
+		InitialAgent:  &protocol.AgentConfig{Provider: "demo", Title: "Migrate storage layer"},
+		InitialPrompt: "Run shell verification with permission",
+	})
+	if err != nil || res.Agent == nil {
+		t.Fatalf("create workspace: %v", err)
+	}
+	var st protocol.KeepAwakeStatus
+	ui.WaitUntil(10*time.Second, func() bool {
+		st, err = cl.KeepAwake(ctx)
+		return err == nil && (st.Active || st.Error != "" || !st.Supported)
+	})
+	if st.Mode != protocol.KeepAwakeAgent {
+		t.Fatalf("keep awake status = %+v", st)
+	}
+	if st.Active {
+		// The hold shows in the sidebar footer and in the setting's detail.
+		ui.WaitFor("id:sidebar-keep-awake", 5*time.Second)
+		ui.WaitFor("text:Keeping the computer awake", 5*time.Second)
+	} else {
+		t.Logf("this host cannot hold a sleep assertion: %+v", st)
+	}
+	ui.Settle()
+	ui.Screenshot("keep-awake-settings")
+
+	// Quitting would stop the agent when the app manages the daemon without keep-running.
+	ui.Post(func() { app.Lifecycle.Mode.Set(string(localdaemon.ModeManaged)) })
+	var stopped atomic.Int32
+	ui.WaitUntil(10*time.Second, func() bool {
+		ui.Post(func() { stopped.Store(int32(app.AgentsStoppedByQuit())) })
+		return stopped.Load() == 1
+	})
+	ui.RequestQuit(false)
+	ui.WaitFor("id:quit-guard", 3*time.Second)
+	ui.WaitFor("text:1 agent running", 3*time.Second)
+	ui.WaitFor("id:quit-guard-action", 3*time.Second)
+	if ui.Quits != 0 {
+		t.Fatalf("the first quit request went through (%d quits)", ui.Quits)
+	}
+	ui.Settle()
+	ui.Screenshot("keep-awake-quit-guard")
+
+	// A second request within the window quits.
+	ui.RequestQuit(false)
+	if ui.Quits != 1 {
+		t.Fatalf("a second quit request within the window did not quit (%d quits)", ui.Quits)
+	}
+	// Once the window has passed, a request asks again; the toast's action keeps the daemon running and quits.
+	ui.Advance(3 * time.Second)
+	ui.RequestQuit(false)
+	if ui.Quits != 1 {
+		t.Fatalf("a quit request after the window went through (%d quits)", ui.Quits)
+	}
+	ui.WaitFor("id:quit-guard-action", 3*time.Second)
+	ui.Press("id:quit-guard-action")
+	var keep atomic.Bool
+	ui.Post(func() { keep.Store(app.Lifecycle.KeepRunning.Get()) })
+	ui.Settle()
+	if !keep.Load() {
+		t.Fatal("Keep daemon running and quit did not set keep-running")
+	}
+	ui.WaitUntil(3*time.Second, func() bool { return ui.Quits == 2 })
+
+	// With the guard switched off, a quit goes through even while agents would stop.
+	ui.Post(func() { app.SetKeepDaemonRunning(false) })
+	ui.Press("id:settings-daemon-quit-guard")
+	ui.RequestQuit(false)
+	if ui.Quits != 3 {
+		t.Fatalf("a quit with the guard off was held (%d quits)", ui.Quits)
+	}
+
+	// A daemon that stops takes its sleep assertion with it, so the indicator does not outlive the connection.
+	if st.Active {
+		d.Close()
+		ui.WaitForGone("id:sidebar-keep-awake", 10*time.Second)
+	}
+}

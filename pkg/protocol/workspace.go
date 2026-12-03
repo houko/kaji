@@ -391,6 +391,8 @@ type DaemonConfig struct {
 	TurnStallMinutes int `json:"turnStallMinutes" yaml:"turn_stall_minutes"`
 	// UsageLimitAutoResume continues an agent automatically when the account usage limit its turn hit resets; on by default, and each agent's banner can cancel or re-arm it.
 	UsageLimitAutoResume bool `json:"usageLimitAutoResume" yaml:"usage_limit_auto_resume"`
+	// KeepAwake keeps the daemon's host from idle-sleeping: off, on, or agent (only while agents, schedule runs and workflow runs work; the default). Read it through KeepAwakeMode.
+	KeepAwake KeepAwakeMode `json:"keepAwake,omitempty" yaml:"keep_awake,omitempty"`
 }
 
 // ProviderUserConf stores per-provider overrides. An entry whose key is not a built-in provider id and that sets Extends defines a new provider profile (e.g. a Claude profile with its own ANTHROPIC_BASE_URL).

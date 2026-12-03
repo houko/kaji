@@ -21,6 +21,8 @@ type ChangeRequestPoller struct {
 	Tick time.Duration
 	// InitialDelay delays the first read of a newly observed key.
 	InitialDelay time.Duration
+	// Stretch, when set, maps a key's interval to the wait actually used, so polls slow down while the host is on battery (power.StretchInterval).
+	Stretch func(time.Duration) time.Duration
 
 	mu       sync.Mutex
 	entries  map[string]*pollEntry
@@ -144,6 +146,13 @@ func (p *ChangeRequestPoller) Keys() []string {
 	return append([]string(nil), p.order...)
 }
 
+func (p *ChangeRequestPoller) stretch(d time.Duration) time.Duration {
+	if p.Stretch == nil {
+		return d
+	}
+	return p.Stretch(d)
+}
+
 func (p *ChangeRequestPoller) limit(host string) int {
 	// After a rate limit, admit one read until it has gone through, so it uses the reset quota without competing.
 	if _, paused := p.pauses[host]; paused {
@@ -181,6 +190,8 @@ func (p *ChangeRequestPoller) run(ctx context.Context, e *pollEntry) {
 	rctx, cancel := context.WithTimeout(ctx, time.Minute)
 	err := e.read(rctx)
 	cancel()
+	// Stretch may read the power source, so it runs before the lock.
+	interval := p.stretch(e.interval)
 	now := time.Now()
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -203,7 +214,7 @@ func (p *ChangeRequestPoller) run(ctx context.Context, e *pollEntry) {
 		}
 	case err != nil:
 		e.errs++
-		backoff := e.interval << (e.errs - 1)
+		backoff := interval << (e.errs - 1)
 		if backoff > p.MaxBackoff || backoff <= 0 {
 			backoff = p.MaxBackoff
 		}
@@ -213,7 +224,7 @@ func (p *ChangeRequestPoller) run(ctx context.Context, e *pollEntry) {
 		if until, ok := p.pauses[e.host]; ok && !until.After(now) {
 			delete(p.pauses, e.host)
 		}
-		e.nextDue = now.Add(e.interval)
+		e.nextDue = now.Add(interval)
 	}
 	// Rotate to the back so a key that keeps failing cannot take every turn after a quota reset.
 	for i, k := range p.order {

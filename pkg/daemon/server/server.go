@@ -28,6 +28,7 @@ import (
 	"github.com/yldm/kaji/pkg/daemon/mcp"
 	"github.com/yldm/kaji/pkg/daemon/metadata"
 	"github.com/yldm/kaji/pkg/daemon/plugins"
+	"github.com/yldm/kaji/pkg/daemon/power"
 	"github.com/yldm/kaji/pkg/daemon/profiles"
 	"github.com/yldm/kaji/pkg/daemon/providers"
 	"github.com/yldm/kaji/pkg/daemon/schedule"
@@ -83,6 +84,10 @@ type Daemon struct {
 	mcp       *mcp.Server
 	watcher   *workspaceWatcher
 	conn      *connectedHostsState // connected clients, relay connector, host links/routes, network tunnel
+
+	// awake holds the host sleep assertion per DaemonConfig.KeepAwake.
+	awake      *power.Holder
+	unsubAwake func()
 
 	browserMu      sync.Mutex
 	browserWaiters map[string]chan protocol.BrowserCommandResult
@@ -205,6 +210,7 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.openLog()
 	d.logger().Info("daemon starting", "version", Version, "pid", os.Getpid(), "home", cfgMgr.HomeDir(), "desktopManaged", opts.DesktopManaged)
+	d.awake = d.newKeepAwake()
 	d.skills = skills.NewManager(cfgMgr.HomeDir())
 	// Refresh installed orchestration skills to this daemon's bundle; never installs fresh or deletes.
 	go func() { _, _ = d.skills.AutoUpdate() }()
@@ -229,6 +235,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.initPluginRuntime()
 	d.wireLiveUsage()
 	d.workflows = workflows.NewEngine(st, am, func(run protocol.WorkflowRun) {
+		d.keepAwakeWorkflowRun(run)
 		d.broadcastSessionEvent(protocol.MsgWorkflowUpdateEvent, run)
 	})
 	d.terminals = terminal.NewManager(func(info protocol.TerminalInfo) {
@@ -258,6 +265,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.schedules = sched
 	sched.SetWorkspaceOps(scheduleWorkspaceOps{d: d})
 	sched.SetNotifyAvailable(d.scheduleNotifyAvailable)
+	d.wireKeepAwake()
 	d.cr = d.newChangeRequestRuntime(opts.ChangeRequestPollInterval)
 	d.mcp = mcp.NewServer(st, am, d.git, mcp.ExtendedDeps{
 		Profiles:       d.profiles,
@@ -422,6 +430,9 @@ func (d *Daemon) Close() {
 	if d.unsubHook != nil {
 		d.unsubHook()
 	}
+	if d.unsubAwake != nil {
+		d.unsubAwake()
+	}
 	for _, c := range clients {
 		c.close()
 	}
@@ -432,6 +443,9 @@ func (d *Daemon) Close() {
 		d.schedules.Close()
 	}
 	d.lifecycle.stopAll()
+	if d.awake != nil {
+		d.awake.Close()
+	}
 	if d.scripts != nil {
 		d.scripts.Close()
 	}
@@ -1687,6 +1701,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			"startedAt":      d.startedAt,
 			"desktopManaged": d.opts.DesktopManaged,
 			"logPath":        d.cfgMgr.LogPath(),
+			"keepAwake":      d.awake.Status(),
 		}, nil)
 
 	case protocol.MsgDaemonConfigGetReq:
@@ -1711,6 +1726,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.replaceProviders(saved)
 			d.restartRelayConnector()
 			d.plugins.SetGlobalEnabled(saved.PluginsEnabled)
+			d.awake.SetMode(saved.KeepAwakeMode())
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, saved, err)
 
@@ -1724,6 +1740,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.replaceProviders(cfg)
 			d.restartRelayConnector()
 			d.plugins.SetGlobalEnabled(cfg.PluginsEnabled)
+			d.awake.SetMode(cfg.KeepAwakeMode())
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, cfg, err)
 

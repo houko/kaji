@@ -16,6 +16,7 @@ import (
 	"github.com/yldm/kaji/pkg/daemon/agent"
 	"github.com/yldm/kaji/pkg/daemon/agent/prwatch"
 	"github.com/yldm/kaji/pkg/daemon/git"
+	"github.com/yldm/kaji/pkg/daemon/power"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -41,6 +42,9 @@ func (d *Daemon) newChangeRequestRuntime(interval time.Duration) *changeRequestR
 		if interval < poller.Tick {
 			poller.Tick = interval
 		}
+	} else {
+		// Forge reads back off on battery; a test's interval override stays exact.
+		poller.Stretch = power.StretchInterval
 	}
 	rt := &changeRequestRuntime{
 		d:        d,

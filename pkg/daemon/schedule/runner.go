@@ -46,6 +46,8 @@ type Runner struct {
 	ws       WorkspaceOps
 	// notifiable reports whether an agent of providerID (agentID "" for one about to be created) can call schedule_notify; nil assumes it can.
 	notifiable func(providerID, agentID string) bool
+	// onRunActivity hears a run start (true) and settle (false), so the daemon can keep its host awake meanwhile.
+	onRunActivity func(runID string, active bool)
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -82,6 +84,22 @@ func NewRunner(st *store.Store, am *agent.Manager, onUpdate func(protocol.Schedu
 	r.mu.Unlock()
 	r.cron.Start()
 	return r, nil
+}
+
+// SetRunActivity sets the callback that hears each run start and settle.
+func (r *Runner) SetRunActivity(fn func(runID string, active bool)) {
+	r.mu.Lock()
+	r.onRunActivity = fn
+	r.mu.Unlock()
+}
+
+func (r *Runner) reportRunActivity(runID string, active bool) {
+	r.mu.Lock()
+	fn := r.onRunActivity
+	r.mu.Unlock()
+	if fn != nil {
+		fn(runID, active)
+	}
 }
 
 // SetWorkspaceOps wires workspace creation/archival for schedules with Isolation set.
@@ -544,6 +562,7 @@ func (r *Runner) start(sc protocol.Schedule, manual bool) (protocol.ScheduleRun,
 		Silent:     sc.Silent,
 	}
 	_ = r.store.SaveScheduleRun(run)
+	r.reportRunActivity(run.ID, true)
 
 	if sc.PreRun != nil {
 		// The gate may take a while, so a gated run continues in the background and RunOnce returns it still running.
@@ -799,6 +818,8 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 	run.Summary = summary
 	run.Error = errText
 	run.FinishedAt = &fin
+
+	r.reportRunActivity(run.ID, false)
 
 	r.mu.Lock()
 	// Notify may have flagged the run while it was in flight; the lock keeps that flag from being overwritten.

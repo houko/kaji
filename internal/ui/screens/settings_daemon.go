@@ -14,7 +14,7 @@ import (
 	"github.com/yldm/kaji/locales"
 )
 
-// settingsDaemonSection shows the connected daemon and Paseo's desktop daemon controls: status, restart, stop/start, keep-running-after-quit, built-in daemon management, logs and diagnostics.
+// settingsDaemonSection shows the connected daemon and Paseo's desktop daemon controls: status, restart, stop/start, keep-running-after-quit, built-in daemon management, the quit guard, keep-awake, logs and diagnostics.
 func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 	lc := app.Lifecycle
 	cx.Effect(func() {
@@ -151,6 +151,8 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 					OnChange: app.SetManageBuiltInDaemon,
 				},
 			},
+			quitGuardRow(cx, app),
+			keepAwakeRow(cx, app),
 		)
 	}
 	rows = append(rows,
