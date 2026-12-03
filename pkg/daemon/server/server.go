@@ -908,6 +908,25 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 			sendErr("invalid file transfer metadata")
 			return
 		}
+		if meta.MoveID != "" {
+			// Move parts only travel to the destination; a download-direction begin passed the read-only permission check.
+			if meta.Direction == "download" {
+				sendErr("move parts cannot be downloaded")
+				return
+			}
+			up, err := d.beginMoveUpload(meta)
+			if err != nil {
+				sendErr(err.Error())
+				return
+			}
+			client.mu.Lock()
+			if client.fileUploads == nil {
+				client.fileUploads = make(map[uint32]*pendingFileUpload)
+			}
+			client.fileUploads[frame.StreamID] = &pendingFileUpload{meta: meta, move: up}
+			client.mu.Unlock()
+			return
+		}
 		if meta.Cwd == "" || meta.Path == "" {
 			sendErr("cwd and path are required")
 			return
@@ -930,20 +949,6 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 				client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpChunk, frame.StreamID, data[off:end]))
 			}
 			client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpEnd, frame.StreamID, nil))
-			return
-		}
-		if meta.MoveID != "" {
-			up, err := d.beginMoveUpload(meta)
-			if err != nil {
-				sendErr(err.Error())
-				return
-			}
-			client.mu.Lock()
-			if client.fileUploads == nil {
-				client.fileUploads = make(map[uint32]*pendingFileUpload)
-			}
-			client.fileUploads[frame.StreamID] = &pendingFileUpload{meta: meta, move: up}
-			client.mu.Unlock()
 			return
 		}
 		if meta.Size > 16*1024*1024 {

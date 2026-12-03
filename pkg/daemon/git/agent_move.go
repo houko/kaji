@@ -458,6 +458,15 @@ func (s *Service) hasCommit(ctx context.Context, repo, sha string) bool {
 	return err == nil
 }
 
+// CloneMoveRemote clones remoteURL exactly as the source's origin names it into targetDir; unlike CloneRepo it never reads the URL as a GitHub owner/name shorthand.
+func (s *Service) CloneMoveRemote(ctx context.Context, remoteURL, targetDir string) error {
+	if err := os.MkdirAll(filepath.Dir(targetDir), 0o755); err != nil {
+		return err
+	}
+	_, err := runGit(ctx, filepath.Dir(targetDir), "clone", "--quiet", "--", remoteURL, targetDir)
+	return err
+}
+
 // RefExists reports whether ref resolves in repo.
 func (s *Service) RefExists(ctx context.Context, repo, ref string) bool {
 	_, err := runGit(ctx, repo, "rev-parse", "--verify", "--quiet", ref)

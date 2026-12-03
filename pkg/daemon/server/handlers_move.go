@@ -763,7 +763,7 @@ func (d *Daemon) cloneMoveProject(ctx context.Context, g protocol.AgentMoveGit) 
 		}
 		target = filepath.Join(home, filepath.FromSlash(rel)+" "+strconv.Itoa(n))
 	}
-	if _, err := d.git.CloneRepo(ctx, g.RemoteURL, target, ""); err != nil {
+	if err := d.git.CloneMoveRemote(ctx, g.RemoteURL, target); err != nil {
 		return nil, err
 	}
 	proj, err := d.createProject(ctx, protocol.CreateProjectRequest{Path: target})
