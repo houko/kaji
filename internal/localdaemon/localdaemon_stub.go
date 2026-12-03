@@ -45,8 +45,12 @@ func (h *Handle) Addr() string        { return "" }
 func (h *Handle) SetKeepRunning(bool) {}
 func (h *Handle) Close()              {}
 func (h *Handle) Stop() error         { return nil }
-func Supported() bool                 { return false }
-func ManagedSupported() bool          { return false }
+func (h *Handle) PendingUpdate() *PendingUpdate {
+	return nil
+}
+func (h *Handle) Replace() (ReplaceResult, error) { return ReplaceResult{}, errUnsupported }
+func Supported() bool                             { return false }
+func ManagedSupported() bool                      { return false }
 
 func Running(homeDir string) string                 { return "" }
 func LocalCredential(homeDir, target string) string { return "" }
