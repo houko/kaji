@@ -346,3 +346,14 @@ func (s *AppState) RemoveSplitAttachment(att protocol.AgentAttachment) {
 	key := AttachmentKey(att)
 	s.SplitAttachments.Set(slices.DeleteFunc(slices.Clone(s.SplitAttachments.GetUntracked()), func(a protocol.AgentAttachment) bool { return AttachmentKey(a) == key }))
 }
+
+// CanOpenWorkspaceInSplit reports whether workspace wsID has an agent that can open in the split beside the one on screen (tracked).
+func (s *AppState) CanOpenWorkspaceInSplit(wsID string) bool {
+	sel := s.SelectedAgentID.Get()
+	for _, a := range s.Agents.Get() {
+		if a.WorkspaceID == wsID && a.ID != sel && splitCandidate(&a) {
+			return true
+		}
+	}
+	return false
+}

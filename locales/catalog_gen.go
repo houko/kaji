@@ -1180,6 +1180,14 @@ const (
 	textSideChatNoAnswer
 	textSideChatNeedsAgent
 	textSideChatAwaitingInput
+	textAgentSplitOpen
+	textAgentSplitToggle
+	textAgentSplitSwap
+	textAgentSplitOpenMain
+	textAgentSplitUngroup
+	textAgentSplitEmpty
+	textAgentSplitPlaceholder
+	textAgentSplitNoOther
 	textSetupTitle
 	textSetupStatusRunning
 	textSetupStatusCompleted
@@ -2490,6 +2498,14 @@ var keyOfText = [numTexts]string{
 	"sideChatNoAnswer",
 	"sideChatNeedsAgent",
 	"sideChatAwaitingInput",
+	"agentSplitOpen",
+	"agentSplitToggle",
+	"agentSplitSwap",
+	"agentSplitOpenMain",
+	"agentSplitUngroup",
+	"agentSplitEmpty",
+	"agentSplitPlaceholder",
+	"agentSplitNoOther",
 	"setupTitle",
 	"setupStatusRunning",
 	"setupStatusCompleted",
@@ -3798,6 +3814,14 @@ var textsEn = i18n.NewTexts(""+
 	"The side chat has no answer yet"+
 	"Open an agent to start a side chat"+
 	"The side chat is waiting for your answer"+
+	"Open in split"+
+	"Toggle agent split"+
+	"Swap"+
+	"Open in main view"+
+	"Ungroup"+
+	"No messages yet."+
+	"Message this agent"+
+	"No other agent to open beside this one"+
 	"Worktree setup"+
 	"Running"+
 	"Completed"+
@@ -5103,6 +5127,14 @@ var textsEn = i18n.NewTexts(""+
 		31,
 		34,
 		40,
+		13,
+		18,
+		4,
+		17,
+		7,
+		16,
+		18,
+		38,
 		14,
 		7,
 		9,
@@ -6411,6 +6443,14 @@ var textsJa = i18n.NewTexts(""+
 	"サイドチャットにはまだ回答がありません"+
 	"サイドチャットを始めるにはエージェントを開いてください"+
 	"サイドチャットがあなたの回答を待っています"+
+	"分割ビューで開く"+
+	"エージェント分割を切り替え"+
+	"入れ替え"+
+	"メインビューで開く"+
+	"分割を解除"+
+	"まだメッセージはありません。"+
+	"このエージェントにメッセージ"+
+	"横に開ける他のエージェントがありません"+
 	"Worktree セットアップ"+
 	"実行中"+
 	"完了"+
@@ -7716,6 +7756,14 @@ var textsJa = i18n.NewTexts(""+
 		57,
 		81,
 		63,
+		24,
+		39,
+		12,
+		27,
+		15,
+		42,
+		42,
+		57,
 		27,
 		9,
 		6,
@@ -9024,6 +9072,14 @@ var textsZhHans = i18n.NewTexts(""+
 	"旁聊还没有回答"+
 	"先打开一个智能体，再开始旁聊"+
 	"旁聊正在等待你的回答"+
+	"在分屏中打开"+
+	"切换智能体分屏"+
+	"交换"+
+	"在主视图中打开"+
+	"取消分屏"+
+	"还没有消息。"+
+	"给这个智能体发消息"+
+	"没有可以并排打开的其他智能体"+
 	"Worktree 初始化"+
 	"运行中"+
 	"已完成"+
@@ -10329,6 +10385,14 @@ var textsZhHans = i18n.NewTexts(""+
 		21,
 		42,
 		30,
+		18,
+		21,
+		6,
+		21,
+		12,
+		18,
+		27,
+		42,
 		18,
 		9,
 		9,
@@ -19236,6 +19300,62 @@ func SideChatAwaitingInput(cx *core.Scope) string { return For(cx).SideChatAwait
 
 // SideChatAwaitingInput is the package's SideChatAwaitingInput in the language of msgs.
 func (msgs Messages) SideChatAwaitingInput() string { return msgs.text(textSideChatAwaitingInput) }
+
+// AgentSplitOpen says "Open in split"
+// in the language the app shows under cx.
+func AgentSplitOpen(cx *core.Scope) string { return For(cx).AgentSplitOpen() }
+
+// AgentSplitOpen is the package's AgentSplitOpen in the language of msgs.
+func (msgs Messages) AgentSplitOpen() string { return msgs.text(textAgentSplitOpen) }
+
+// AgentSplitToggle says "Toggle agent split"
+// in the language the app shows under cx.
+func AgentSplitToggle(cx *core.Scope) string { return For(cx).AgentSplitToggle() }
+
+// AgentSplitToggle is the package's AgentSplitToggle in the language of msgs.
+func (msgs Messages) AgentSplitToggle() string { return msgs.text(textAgentSplitToggle) }
+
+// AgentSplitSwap says "Swap"
+// in the language the app shows under cx.
+func AgentSplitSwap(cx *core.Scope) string { return For(cx).AgentSplitSwap() }
+
+// AgentSplitSwap is the package's AgentSplitSwap in the language of msgs.
+func (msgs Messages) AgentSplitSwap() string { return msgs.text(textAgentSplitSwap) }
+
+// AgentSplitOpenMain says "Open in main view"
+// in the language the app shows under cx.
+func AgentSplitOpenMain(cx *core.Scope) string { return For(cx).AgentSplitOpenMain() }
+
+// AgentSplitOpenMain is the package's AgentSplitOpenMain in the language of msgs.
+func (msgs Messages) AgentSplitOpenMain() string { return msgs.text(textAgentSplitOpenMain) }
+
+// AgentSplitUngroup says "Ungroup"
+// in the language the app shows under cx.
+func AgentSplitUngroup(cx *core.Scope) string { return For(cx).AgentSplitUngroup() }
+
+// AgentSplitUngroup is the package's AgentSplitUngroup in the language of msgs.
+func (msgs Messages) AgentSplitUngroup() string { return msgs.text(textAgentSplitUngroup) }
+
+// AgentSplitEmpty says "No messages yet."
+// in the language the app shows under cx.
+func AgentSplitEmpty(cx *core.Scope) string { return For(cx).AgentSplitEmpty() }
+
+// AgentSplitEmpty is the package's AgentSplitEmpty in the language of msgs.
+func (msgs Messages) AgentSplitEmpty() string { return msgs.text(textAgentSplitEmpty) }
+
+// AgentSplitPlaceholder says "Message this agent"
+// in the language the app shows under cx.
+func AgentSplitPlaceholder(cx *core.Scope) string { return For(cx).AgentSplitPlaceholder() }
+
+// AgentSplitPlaceholder is the package's AgentSplitPlaceholder in the language of msgs.
+func (msgs Messages) AgentSplitPlaceholder() string { return msgs.text(textAgentSplitPlaceholder) }
+
+// AgentSplitNoOther says "No other agent to open beside this one"
+// in the language the app shows under cx.
+func AgentSplitNoOther(cx *core.Scope) string { return For(cx).AgentSplitNoOther() }
+
+// AgentSplitNoOther is the package's AgentSplitNoOther in the language of msgs.
+func (msgs Messages) AgentSplitNoOther() string { return msgs.text(textAgentSplitNoOther) }
 
 // SetupTitle says "Worktree setup"
 // in the language the app shows under cx.

@@ -1,0 +1,356 @@
+package workspace
+
+import (
+	"strconv"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/nsgo-dev/nsgo/ui/chat"
+	"github.com/yldm/kaji/internal/chatview"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/locales"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// agentConversation is one agent's transcript as a chat view lays it out, shared by the main chat and the agent split: the timeline of the agent agentID names, its history window, the turns the reader opened, and the rows and prompts that loading older history and the outline rail scroll to.
+type agentConversation struct {
+	app     *state.AppState
+	agentID func() string
+	conv    *chat.ConversationState
+	// Timeline is the agent's rows and View its history window, nil without an agent.
+	Timeline *core.Memo[[]protocol.TimelineRow]
+	View     *core.Memo[*state.TimelineView]
+	// Prompts are the user messages, for the outline rail.
+	Prompts   *core.Memo[[]protocol.TimelineRow]
+	projected *core.Memo[[]chatview.Entry]
+	// Turns the reader opened, by agent and prompt sequence.
+	expandedTurns *core.Signal[map[string]bool]
+	// rowRefs locate rendered rows so loading older history or jumping to a prompt can reveal one; promptRefs are the user messages on screen, by sequence, for the outline rail to scroll to.
+	rowRefs    map[int64]*core.Ref
+	promptRefs map[int64]*core.Ref
+}
+
+func newAgentConversation(cx *core.Scope, app *state.AppState, agentID func() string, conv *chat.ConversationState) *agentConversation {
+	c := &agentConversation{
+		app:           app,
+		agentID:       agentID,
+		conv:          conv,
+		expandedTurns: core.NewSignalFunc(cx, map[string]bool{}, nil),
+		rowRefs:       make(map[int64]*core.Ref),
+		promptRefs:    map[int64]*core.Ref{},
+	}
+	c.Timeline = core.NewMemoFunc(cx, func() []protocol.TimelineRow {
+		if id := agentID(); id != "" {
+			return app.TimelineSignal(id).Get()
+		}
+		return nil
+	}, nil)
+	c.View = core.NewMemoFunc(cx, func() *state.TimelineView {
+		if id := agentID(); id != "" {
+			return app.TimelineView(id)
+		}
+		return nil
+	}, nil)
+	// chat.Conversation has no start-of-transcript callback or prepend anchor (https://github.com/nsgo-dev/nsgo/issues/2973), so a reveal goes through rowRefs.
+	cx.Effect(func() {
+		v := c.View.Get()
+		if v == nil {
+			return
+		}
+		seq := v.RevealSeq.Get()
+		if seq == 0 {
+			return
+		}
+		// Reveal after the commit that mounts the rows the reveal targets.
+		cx.Post(func() {
+			if ref := c.rowRefs[seq]; ref != nil {
+				ref.Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart})
+			}
+			v.RevealSeq.Set(0)
+		})
+	})
+	c.projected = core.NewMemoFunc(cx, func() []chatview.Entry {
+		id := agentID()
+		open := c.expandedTurns.Get()
+		// Find reaches folded turns: while it has a query every turn shows its rows.
+		searching := conv.SearchOpen() && conv.Search().Query() != ""
+		return chatview.Project(c.Timeline.Get(), chatview.ParseDisplay(app.Chat.Display.Get()), c.Running(), func(seq int64) bool {
+			return searching || open[turnKey(id, seq)]
+		})
+	}, nil)
+	c.Prompts = core.NewMemoFunc(cx, func() []protocol.TimelineRow { return chatview.Prompts(c.Timeline.Get()) }, nil)
+	return c
+}
+
+func turnKey(agentID string, seq int64) string { return agentID + ":" + strconv.FormatInt(seq, 10) }
+
+// Agent is the agent the conversation shows, or nil (tracked).
+func (c *agentConversation) Agent() *protocol.AgentSnapshot { return c.app.Agent(c.agentID()) }
+
+// Running reports whether the agent is running a turn (tracked).
+func (c *agentConversation) Running() bool {
+	ag := c.Agent()
+	return ag != nil && (ag.Status == protocol.AgentStatusRunning || ag.Status == protocol.AgentStatusInitializing)
+}
+
+// working reports whether the agent runs without waiting on a permission or a question, when the transcript shows that it works (tracked).
+func (c *agentConversation) working() bool {
+	ag := c.Agent()
+	return c.Running() && len(ag.PendingPermissions) == 0 && len(ag.PendingQuestions) == 0
+}
+
+func (c *agentConversation) toggleTurn(seq int64) {
+	k := turnKey(core.Untracked(c.app.Scope, c.agentID), seq)
+	c.expandedTurns.Update(func(m map[string]bool) map[string]bool {
+		next := make(map[string]bool, len(m)+1)
+		for key, v := range m {
+			next[key] = v
+		}
+		next[k] = !m[k]
+		return next
+	})
+}
+
+// JumpToPrompt scrolls the user message with sequence seq into view.
+func (c *agentConversation) JumpToPrompt(seq int64) {
+	if ref := c.promptRefs[seq]; ref != nil {
+		ref.Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart, Animated: true, Margin: core.Edges{Top: 12}})
+	}
+}
+
+// Viewport renders the transcript in a chat.Conversation with its sync status floating over it and, while outline holds, the prompt outline rail; empty is what a chat without rows shows.
+func (c *agentConversation) Viewport(cx *core.Scope, testID string, contentWidth core.Points, empty func(cx *core.Scope) core.Node, outline func() bool) core.Node {
+	colors := ui.ColorsOf(cx)
+	app := c.app
+	return core.View{
+		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		Children: []core.Node{
+			chat.Conversation{
+				TestID:       testID,
+				State:        c.conv,
+				ContentWidth: contentWidth,
+				JumpLabel:    "Jump to latest",
+				Children: []core.Node{
+					core.Show{
+						When: func() bool { return len(c.Timeline.Get()) == 0 },
+						Then: empty,
+						Else: func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{Gap: 14, Padding: core.Symmetric(16, 16)},
+								Children: []core.Node{
+									timelineHistoryStart(cx, app, c.agentID, c.View.Get),
+									core.Each(c.projected.Get, func(e chatview.Entry) string { return e.Key },
+										func(cx *core.Scope, item func() chatview.Entry, _ func() int) core.Node {
+											return c.entryNode(cx, item)
+										}),
+									// Working indicator when agent is actively running (hidden while paused on permission/question prompts)
+									core.Show{
+										When: c.working,
+										Then: func(cx *core.Scope) core.Node {
+											return core.View{
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(4, 2)},
+												Children: []core.Node{
+													ui.Spinner{Size: 14},
+													ui.Textf(func() string { return locales.AgentStatusRunning(cx) }, 12.5, ui.Regular, colors.Muted),
+												},
+											}
+										},
+									},
+								},
+							}
+						},
+					},
+				},
+			},
+			timelineSyncStatus(cx, app, c.agentID, c.View.Get),
+			// Prompt outline rail (wide layouts only, as Paseo's web rail)
+			core.Show{
+				When: func() bool { return app.Chat.OutlineEnabled.Get() && outline() && len(c.Prompts.Get()) >= 2 },
+				Then: func(cx *core.Scope) core.Node { return chatOutlineRail(cx, c.Prompts.Get, c.JumpToPrompt) },
+			},
+		},
+	}
+}
+
+// entryNode renders one projected entry. Every row an entry shows maps to the entry's ref, so loading older history or the prompts menu can reveal it.
+func (c *agentConversation) entryNode(cx *core.Scope, item func() chatview.Entry) core.Node {
+	ref := &core.Ref{}
+	var owned []int64
+	release := func() {
+		for _, seq := range owned {
+			if c.rowRefs[seq] == ref {
+				delete(c.rowRefs, seq)
+			}
+		}
+		owned = nil
+	}
+	cx.Effect(func() {
+		e := item()
+		release()
+		switch e.Kind {
+		case chatview.EntryToolGroup:
+			for _, r := range e.Calls {
+				owned = append(owned, r.Sequence)
+			}
+		case chatview.EntryTurnSummary:
+		default:
+			owned = append(owned, e.Row.Sequence)
+		}
+		for _, seq := range owned {
+			c.rowRefs[seq] = ref
+		}
+	})
+	cx.Cleanup(release)
+	var node core.Node
+	switch item().Kind {
+	case chatview.EntryToolGroup:
+		node = toolGroupNode(cx, c.app, c.agentID, item, c.conv, c.promptRefs)
+	case chatview.EntryTurnSummary:
+		node = turnSummaryNode(cx, item, c.toggleTurn)
+	default:
+		row := timelineRowNode(cx, c.app, c.agentID, func() protocol.TimelineRow { return item().Row }, c.conv, c.promptRefs)
+		node = core.Show{
+			When: func() bool { return item().Nested },
+			Then: func(cx *core.Scope) core.Node { return nestedRows(cx, row) },
+			Else: func(cx *core.Scope) core.Node { return row },
+		}
+	}
+	return core.View{Ref: ref, Children: []core.Node{node}}
+}
+
+// agentQueueDrawer lists the messages waiting for the agent agentID names, each with Edit, Send now and Remove.
+func agentQueueDrawer(cx *core.Scope, app *state.AppState, agentID func() string) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.Show{
+		When: func() bool {
+			ag := app.Agent(agentID())
+			return ag != nil && len(ag.QueuedMessages) > 0
+		},
+		Then: func(cx *core.Scope) core.Node {
+			queued := func() []protocol.QueuedMessage {
+				if ag := app.Agent(agentID()); ag != nil {
+					return ag.QueuedMessages
+				}
+				return nil
+			}
+			return core.View{
+				TestID: "agent-queue-drawer",
+				Style: core.Style{
+					Gap:        4,
+					Padding:    core.Symmetric(6, 16),
+					Borders:    core.Edges{Top: 1},
+					FlexShrink: core.NoShrink,
+				},
+				StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
+				},
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+						Children: []core.Node{
+							ui.Icon(lucide.ListOrdered, 13, colors.Muted),
+							ui.Textf(func() string {
+								if ag := app.Agent(agentID()); ag != nil {
+									return locales.ComposerQueuedCount(cx, len(ag.QueuedMessages))
+								}
+								return ""
+							}, 12, ui.Medium, colors.Muted),
+						},
+					},
+					core.Each(queued, func(q protocol.QueuedMessage) string { return q.ID },
+						func(cx *core.Scope, item func() protocol.QueuedMessage, _ func() int) core.Node {
+							q := item()
+							return core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
+								Children: []core.Node{
+									core.Text{
+										Content:   q.Text,
+										MaxLines:  1,
+										Style:     core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1)},
+										StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
+									},
+									core.View{
+										Style: core.Style{Direction: core.Row, Gap: 4, FlexShrink: core.NoShrink},
+										Children: []core.Node{
+											ui.Button{
+												TestID:   "queue-edit",
+												TextFunc: func() string { return locales.QueueEdit(cx) },
+												Icon:     lucide.Pencil,
+												Variant:  ui.ButtonGhost,
+												Size:     ui.SizeSmall,
+												OnPress: func() {
+													if ag := app.Agent(agentID()); ag != nil {
+														app.EditQueuedMessage(ag.ID, q)
+													}
+												},
+											},
+											ui.Button{
+												Text:    "Send now",
+												Variant: ui.ButtonOutline,
+												Size:    ui.SizeSmall,
+												OnPress: func() {
+													if ag := app.Agent(agentID()); ag != nil {
+														app.SendQueuedMessageNow(ag.ID, q.ID)
+													}
+												},
+											},
+											ui.IconButton{
+												Icon:  lucide.X,
+												Size:  22,
+												Label: "Remove queued message",
+												OnPress: func() {
+													if ag := app.Agent(agentID()); ag != nil {
+														app.RemoveQueuedMessage(ag.ID, q.ID)
+													}
+												},
+											},
+										},
+									},
+								},
+							}
+						}),
+				},
+			}
+		},
+	}
+}
+
+// composerAttachmentChip is one attachment waiting in a composer, with the button that removes it.
+func composerAttachmentChip(cx *core.Scope, att protocol.AgentAttachment, onRemove func()) core.Node {
+	colors := ui.ColorsOf(cx)
+	icon, label, testID := lucide.Paperclip, att.Name, ""
+	if protocol.IsForgeAttachment(att) {
+		icon, label = lucide.CircleDot, state.ForgeAttachmentLabel(att)
+		if att.Type == protocol.AttachmentForgeChangeRequest {
+			icon = lucide.GitPullRequest
+		}
+		testID = "composer-forge-attachment-" + strings.ReplaceAll(state.AttachmentKey(att), ":", "-")
+	}
+	if protocol.IsContextAttachment(att) {
+		icon, label, testID = contextAttachmentIcon(att), state.ContextAttachmentLabel(att), "composer-context-attachment-"+att.Type
+	}
+	return core.View{
+		TestID: testID,
+		Style: core.Style{
+			Direction:    core.Row,
+			AlignItems:   core.AlignCenter,
+			Gap:          4,
+			Padding:      core.Symmetric(3, 8),
+			CornerRadius: 999,
+			BorderWidth:  1,
+		},
+		StyleFunc: func() core.Style {
+			return core.Style{Background: colors.Inset(), BorderColor: colors.Border()}
+		},
+		Children: []core.Node{
+			ui.Icon(icon, 11, colors.Muted),
+			core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
+			ui.IconButton{
+				Icon:    lucide.X,
+				Size:    16,
+				Label:   "Remove attachment",
+				OnPress: onRemove,
+			},
+		},
+	}
+}

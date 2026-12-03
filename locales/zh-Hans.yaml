@@ -1654,6 +1654,22 @@ sideChatNeedsAgent:
   message: "先打开一个智能体，再开始旁聊"
 sideChatAwaitingInput:
   message: "旁聊正在等待你的回答"
+agentSplitOpen:
+  message: "在分屏中打开"
+agentSplitToggle:
+  message: "切换智能体分屏"
+agentSplitSwap:
+  message: "交换"
+agentSplitOpenMain:
+  message: "在主视图中打开"
+agentSplitUngroup:
+  message: "取消分屏"
+agentSplitEmpty:
+  message: "还没有消息。"
+agentSplitPlaceholder:
+  message: "给这个智能体发消息"
+agentSplitNoOther:
+  message: "没有可以并排打开的其他智能体"
 setupTitle:
   message: Worktree 初始化
 setupStatusRunning:
