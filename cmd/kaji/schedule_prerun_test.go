@@ -40,12 +40,12 @@ func TestApplyPreRunFlags(t *testing.T) {
 
 func TestRunStatusLabel(t *testing.T) {
 	cases := map[string]protocol.ScheduleRun{
-		"completed (quiet)":    {Status: protocol.ScheduleRunCompleted, Silent: true},
-		"completed (alerted)":  {Status: protocol.ScheduleRunCompleted, Silent: true, Notified: true},
-		"failed (transient)":   {Status: protocol.ScheduleRunFailed, Hook: &protocol.ScheduleHookResult{Decision: protocol.ScheduleHookBlock, Transient: true}},
-		"skipped":              {Status: protocol.ScheduleRunSkipped},
-		"completed":            {Status: protocol.ScheduleRunCompleted},
-		"failed (alerted)":     {Status: protocol.ScheduleRunFailed, Notified: true, Hook: &protocol.ScheduleHookResult{Decision: protocol.ScheduleHookBlock}},
+		"completed (quiet)":   {Status: protocol.ScheduleRunCompleted, Silent: true},
+		"completed (alerted)": {Status: protocol.ScheduleRunCompleted, Silent: true, Notified: true},
+		"failed (transient)":  {Status: protocol.ScheduleRunFailed, Hook: &protocol.ScheduleHookResult{Decision: protocol.ScheduleHookBlock, Transient: true}},
+		"skipped":             {Status: protocol.ScheduleRunSkipped},
+		"completed":           {Status: protocol.ScheduleRunCompleted},
+		"failed (alerted)":    {Status: protocol.ScheduleRunFailed, Notified: true, Hook: &protocol.ScheduleHookResult{Decision: protocol.ScheduleHookBlock}},
 	}
 	for want, run := range cases {
 		if got := runStatusLabel(run); got != want {
