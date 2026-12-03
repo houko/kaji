@@ -639,7 +639,7 @@ func (r *Runner) Notify(agentID, message string) (protocol.ScheduleRun, error) {
 
 // runLabels link an agent to the run it serves; the silent label is set only while a silent round is in flight.
 func runLabels(sc protocol.Schedule, runID string) map[string]string {
-	labels := map[string]string{protocol.LabelScheduleID: sc.ID, protocol.LabelScheduleRun: runID, protocol.LabelScheduleSilent: ""}
+	labels := map[string]string{protocol.LabelScheduleID: sc.ID, protocol.LabelScheduleRun: runID}
 	if sc.Silent {
 		labels[protocol.LabelScheduleSilent] = runID
 	}
@@ -657,7 +657,12 @@ func (r *Runner) promptTargetAgent(sc protocol.Schedule, runID string) (string, 
 	if snap.Status == protocol.AgentStatusRunning || snap.Status == protocol.AgentStatusInitializing {
 		return "", fmt.Errorf("agent %s already has an active run", snap.ID)
 	}
-	if _, err := r.agents.Update(protocol.UpdateAgentRequest{AgentID: snap.ID, Labels: runLabels(sc, runID)}); err != nil {
+	labels := runLabels(sc, runID)
+	if !sc.Silent {
+		// An empty value removes a silent label an earlier round of this agent may have left.
+		labels[protocol.LabelScheduleSilent] = ""
+	}
+	if _, err := r.agents.Update(protocol.UpdateAgentRequest{AgentID: snap.ID, Labels: labels}); err != nil {
 		return "", err
 	}
 	if _, err := r.agents.SendMessage(protocol.SendAgentMessageRequest{AgentID: snap.ID, Text: buildFireBody(sc, runID)}); err != nil {

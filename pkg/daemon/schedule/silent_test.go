@@ -109,6 +109,10 @@ func TestGatePassDispatchesWithWorkspaceEnv(t *testing.T) {
 	if run.Status != protocol.ScheduleRunCompleted || run.AgentID == "" || run.Hook == nil || run.Hook.Decision != protocol.ScheduleHookRun {
 		t.Fatalf("gated run did not dispatch: %+v hook %+v", run, run.Hook)
 	}
+	snap, _ := f.agents.Get(run.AgentID)
+	if _, ok := snap.Labels[protocol.LabelScheduleSilent]; ok || snap.Labels[protocol.LabelScheduleRun] != run.ID {
+		t.Fatalf("a non-silent run's agent labels: %+v", snap.Labels)
+	}
 }
 
 func TestGateTransientFailureStaysQuietThenEscalatesDaily(t *testing.T) {
