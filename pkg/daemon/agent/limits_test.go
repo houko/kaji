@@ -5,6 +5,7 @@ package agent
 import (
 	"context"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,29 +16,30 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// limitProvider answers prompts by keywords: "cost:a,b" reports those cumulative costs, "tokens" reports usage without cost, "ask" waits for a permission, and "hang" then waits until the turn is stopped. It records every prompt it receives.
-type limitProvider struct {
+// turnLimitProvider answers prompts by their words: "cost:a,b" reports those cumulative costs, "tokens" reports usage without cost, "ask" waits for a permission, and "hang" then waits until the turn is stopped. It records every prompt it receives.
+type turnLimitProvider struct {
 	mu      sync.Mutex
 	prompts []string
 }
 
-func (p *limitProvider) ID() string { return "limit-test" }
-func (p *limitProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntry {
+func (p *turnLimitProvider) ID() string { return "limit-test" }
+func (p *turnLimitProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntry {
 	return protocol.ProviderSnapshotEntry{Provider: "limit-test", Status: protocol.ProviderStatusReady, Enabled: true}
 }
-func (p *limitProvider) Capabilities() protocol.AgentCapabilityFlags {
+func (p *turnLimitProvider) Capabilities() protocol.AgentCapabilityFlags {
 	return protocol.AgentCapabilityFlags{}
 }
-func (p *limitProvider) ListSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
+func (p *turnLimitProvider) ListSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
 	return nil, nil
 }
 
-func (p *limitProvider) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+func (p *turnLimitProvider) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
 	p.mu.Lock()
 	p.prompts = append(p.prompts, req.Prompt)
 	p.mu.Unlock()
 	usage := protocol.AgentUsage{InputTokens: 100, OutputTokens: 50}
-	for _, field := range strings.Fields(req.Prompt) {
+	words := strings.Fields(req.Prompt)
+	for _, field := range words {
 		if costs, ok := strings.CutPrefix(field, "cost:"); ok {
 			for _, c := range strings.Split(costs, ",") {
 				v, _ := strconv.ParseFloat(c, 64)
@@ -47,15 +49,15 @@ func (p *limitProvider) RunTurn(ctx context.Context, req providers.TurnRequest, 
 			}
 		}
 	}
-	if strings.Contains(req.Prompt, "tokens") {
+	if slices.Contains(words, "tokens") {
 		sink.OnUsage(usage)
 	}
-	if strings.Contains(req.Prompt, "ask") {
+	if slices.Contains(words, "ask") {
 		if _, err := req.AskPermission(ctx, protocol.AgentPermissionRequest{ToolName: "Bash", Title: "Run tests"}); err != nil {
 			return providers.TurnResult{}, err
 		}
 	}
-	if strings.Contains(req.Prompt, "hang") {
+	if slices.Contains(words, "hang") {
 		<-ctx.Done()
 		return providers.TurnResult{}, ctx.Err()
 	}
@@ -63,7 +65,7 @@ func (p *limitProvider) RunTurn(ctx context.Context, req providers.TurnRequest, 
 	return providers.TurnResult{LastText: "done", Usage: &usage}, nil
 }
 
-func (p *limitProvider) lastPrompt() string {
+func (p *turnLimitProvider) lastPrompt() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if len(p.prompts) == 0 {
@@ -73,7 +75,7 @@ func (p *limitProvider) lastPrompt() string {
 }
 
 // newLimitTestManager counts turn time in 40ms "minutes" checked every 5ms, under the daemon limits cfg.
-func newLimitTestManager(t *testing.T, prov *limitProvider, cfg protocol.DaemonConfig) *Manager {
+func newLimitTestManager(t *testing.T, prov *turnLimitProvider, cfg protocol.DaemonConfig) *Manager {
 	t.Helper()
 	mgr, _ := newRewindTestManager(t, prov)
 	mgr.limits.minute = 40 * time.Millisecond
@@ -144,7 +146,7 @@ func TestTurnTimeCounterSkipsPauseAndSleep(t *testing.T) {
 }
 
 func TestTurnTimeLimitWarnsOnceAndStops(t *testing.T) {
-	mgr := newLimitTestManager(t, &limitProvider{}, protocol.DaemonConfig{TurnMaxMinutes: 2})
+	mgr := newLimitTestManager(t, &turnLimitProvider{}, protocol.DaemonConfig{TurnMaxMinutes: 2})
 	ag := createLimitAgent(t, mgr, protocol.CreateAgentRequest{})
 	send(t, mgr, protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "hang"})
 	waitTurnFinished(t, mgr, ag.ID)
@@ -173,7 +175,7 @@ func TestTurnTimeLimitWarnsOnceAndStops(t *testing.T) {
 }
 
 func TestTurnTimeLimitExcludesPermissionWait(t *testing.T) {
-	mgr := newLimitTestManager(t, &limitProvider{}, protocol.DaemonConfig{TurnMaxMinutes: 1})
+	mgr := newLimitTestManager(t, &turnLimitProvider{}, protocol.DaemonConfig{TurnMaxMinutes: 1})
 	ag := createLimitAgent(t, mgr, protocol.CreateAgentRequest{})
 	send(t, mgr, protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "ask"})
 	perm := waitPendingPermission(t, mgr, ag.ID)
@@ -189,7 +191,7 @@ func TestTurnTimeLimitExcludesPermissionWait(t *testing.T) {
 }
 
 func TestTurnCostLimitStopsTurn(t *testing.T) {
-	mgr := newLimitTestManager(t, &limitProvider{}, protocol.DaemonConfig{TurnMaxCostUSD: 1})
+	mgr := newLimitTestManager(t, &turnLimitProvider{}, protocol.DaemonConfig{TurnMaxCostUSD: 1})
 	ag := createLimitAgent(t, mgr, protocol.CreateAgentRequest{})
 	// The provider's counter is cumulative: 0.5, 0.85 and 1.2 USD into the turn.
 	send(t, mgr, protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "cost:0.5,0.85,1.2 hang"})
@@ -219,7 +221,7 @@ func TestTurnCostLimitStopsTurn(t *testing.T) {
 }
 
 func TestCostLimitsSkipProviderWithoutCost(t *testing.T) {
-	mgr := newLimitTestManager(t, &limitProvider{}, protocol.DaemonConfig{TurnMaxCostUSD: 0.01, AgentMaxCostUSD: 0.01})
+	mgr := newLimitTestManager(t, &turnLimitProvider{}, protocol.DaemonConfig{TurnMaxCostUSD: 0.01, AgentMaxCostUSD: 0.01})
 	ag := createLimitAgent(t, mgr, protocol.CreateAgentRequest{})
 	for range 3 {
 		send(t, mgr, protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "tokens"})
@@ -232,7 +234,7 @@ func TestCostLimitsSkipProviderWithoutCost(t *testing.T) {
 }
 
 func TestCostCapHoldsNextTurnAndKeepsQueue(t *testing.T) {
-	prov := &limitProvider{}
+	prov := &turnLimitProvider{}
 	mgr := newLimitTestManager(t, prov, protocol.DaemonConfig{AgentMaxCostUSD: 1})
 	ag := createLimitAgent(t, mgr, protocol.CreateAgentRequest{})
 	send(t, mgr, protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "cost:1.5"})
@@ -287,7 +289,7 @@ func TestCostCapHoldsNextTurnAndKeepsQueue(t *testing.T) {
 }
 
 func TestRaisingTurnLimitContinuesStoppedTurn(t *testing.T) {
-	prov := &limitProvider{}
+	prov := &turnLimitProvider{}
 	mgr := newLimitTestManager(t, prov, protocol.DaemonConfig{TurnMaxMinutes: 1})
 	ag := createLimitAgent(t, mgr, protocol.CreateAgentRequest{})
 	send(t, mgr, protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "hang"})
@@ -312,7 +314,7 @@ func TestRaisingTurnLimitContinuesStoppedTurn(t *testing.T) {
 }
 
 func TestChildBudgetWarnsHoldsAndNotifiesParent(t *testing.T) {
-	prov := &limitProvider{}
+	prov := &turnLimitProvider{}
 	mgr := newLimitTestManager(t, prov, protocol.DaemonConfig{ChildAgentDefaultBudget: protocol.ChildBudget{Turns: 3}})
 	lead := createLimitAgent(t, mgr, protocol.CreateAgentRequest{})
 	if lead.Limits != nil {
