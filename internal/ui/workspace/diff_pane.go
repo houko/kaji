@@ -15,9 +15,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// diffPane renders Paseo's complete Diff & Code Review workflow powered by NSGo's ui/diff.View:
-// Working Tree / Staged / Branch comparison, Unified vs Split view, Stage/Unstage/Discard,
-// Commit box, and durable inline review notes sent to an agent of the workspace.
+// diffPane renders Paseo's complete Diff & Code Review workflow powered by NSGo's ui/diff.View: Working Tree / Staged / Branch comparison, Unified vs Split view, Stage/Unstage/Discard, Commit box, and durable inline review notes sent to an agent of the workspace.
 func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	commitMsg := core.NewSignal(cx, "")
