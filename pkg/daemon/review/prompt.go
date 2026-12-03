@@ -44,7 +44,7 @@ func reviewerPrompt(in reviewerPromptInput) string {
 
 // reportingRules tell the reviewer how findings and the verdict reach Kaji.
 func reportingRules(reviewID string) string {
-	return fmt.Sprintf("Record every finding with the add_review_note tool (reviewId %q): the file path relative to the repository root, the 1-based startLine and endLine of the lines it is about on the new side of the diff (side \"old\" for removed lines), the check it belongs to, a severity of info, warning or error (the check's when you leave it out), and a body that says what is wrong, why it matters and how to fix it. Write one note per problem, only about the changes in scope, and no style preferences. When you are done, call finish_review with a short summary and the verdict \"pass\" or \"changes_requested\". Do not present a plan or ask for approval: finish_review ends the review.", reviewID)
+	return fmt.Sprintf("Record every finding with the add_review_note tool (reviewId %q): the file path relative to the repository root, the 1-based startLine and endLine of the lines it is about on the new side of the diff (side \"old\" for removed lines), the check it belongs to, a severity of info, warning or error (the check's when you leave it out), and a body that says what is wrong, why it matters and how to fix it. Write one note per problem, only about the changes in scope, and no style preferences. When you are done, call finish_review with a short summary and the verdict \"pass\" or \"changes_requested\". Do not ask for approval or hand the work back: finish_review ends the review.", reviewID)
 }
 
 // checksSection lists the checks with their severity, the files they cover and their criteria.
