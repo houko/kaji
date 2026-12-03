@@ -40,7 +40,7 @@ func workspaceMirrorDialog(cx *core.Scope, app *state.AppState) core.Node {
 							ui.Icon(lucide.Server, 14, colors.Muted),
 							core.Text{
 								TestID:      "workspace-mirror-source",
-								ContentFunc: func() string { return locales.WorkspaceMirrorSource(cx, source().HostName, source().Workspace.Title) },
+								ContentFunc: func() string { return locales.WorkspaceMirrorSource(cx, source().Workspace.Title, source().HostName) },
 								MaxLines:    1,
 								Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)},
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
