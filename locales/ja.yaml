@@ -128,6 +128,10 @@ agentWorkingFor:
   message: "{duration} 実行中"
 agentWorkedFor:
   message: "{duration} 完了"
+agentTurnStalled:
+  message: "{minutes} 分間進捗がないため、このターンを停止しました"
+agentTurnStalledTools:
+  message: "実行中だったツール：{tools}"
 agentReasoning:
   message: 思考プロセス
 agentToolOutput:

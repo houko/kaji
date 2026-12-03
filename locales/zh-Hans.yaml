@@ -128,6 +128,10 @@ agentWorkingFor:
   message: "已工作 {duration}"
 agentWorkedFor:
   message: "共耗时 {duration}"
+agentTurnStalled:
+  message: "{minutes} 分钟没有进展，已停止本轮"
+agentTurnStalledTools:
+  message: "仍在运行：{tools}"
 agentReasoning:
   message: 思考过程
 agentToolOutput:

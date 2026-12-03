@@ -130,6 +130,12 @@ agentWorkingFor:
   message: "Working for {duration}"
 agentWorkedFor:
   message: "Worked for {duration}"
+agentTurnStalled:
+  message: "No progress for {minutes} min — turn stopped"
+  description: Error shown when the stall watchdog stops a running turn that produced no events.
+agentTurnStalledTools:
+  message: "Still running: {tools}"
+  description: Lists the tools that were in flight when a stalled turn was stopped.
 agentReasoning:
   message: Thinking
 agentToolOutput:

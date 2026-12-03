@@ -1275,6 +1275,21 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 		}
 
 	case protocol.TimelineError:
+		message := []core.Node{
+			core.Text{
+				ContentFunc: func() string { return timelineErrorText(cx, itemFn().Item) },
+				Style:       core.Style{FontSize: 12.5},
+				StyleFunc:   func() core.Style { return core.Style{Color: theme.StatusDanger(cx.Dark())} },
+			},
+		}
+		// Error rows never change once appended, so the optional detail line is decided when the row is built.
+		if timelineErrorDetail(cx, itemFn().Item) != "" {
+			message = append(message, core.Text{
+				ContentFunc: func() string { return timelineErrorDetail(cx, itemFn().Item) },
+				Style:       core.Style{FontSize: 11.5},
+				StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+			})
+		}
 		return core.View{
 			Style: core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 			StyleFunc: func() core.Style {
@@ -1282,10 +1297,9 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, itemFn func() protocol
 			},
 			Children: []core.Node{
 				ui.Icon(lucide.CircleAlert, 15, func() core.Color { return theme.StatusDanger(cx.Dark()) }),
-				core.Text{
-					ContentFunc: func() string { return itemFn().Item.Text },
-					Style:       core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)},
-					StyleFunc:   func() core.Style { return core.Style{Color: theme.StatusDanger(cx.Dark())} },
+				core.View{
+					Style:    core.Style{Direction: core.Column, Gap: 2, FlexShrink: core.Shrink(1)},
+					Children: message,
 				},
 			},
 		}
