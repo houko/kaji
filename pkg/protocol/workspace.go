@@ -85,6 +85,14 @@ type Workspace struct {
 	UntrustedSource *UntrustedWorkspaceSource `json:"untrustedSource,omitempty"`
 	// SnoozedUntil is when a snoozed workspace returns to the inbox (SnoozeIndefinite for until woken); nil when it is not snoozed.
 	SnoozedUntil *time.Time `json:"snoozedUntil,omitempty"`
+	// Comment is the workspace's live status note, typically an agent's checkpoint ("reproduced the auth failure; testing the credential-chain fix"); CommentUpdatedAt is when it last changed.
+	Comment          string     `json:"comment,omitempty"`
+	CommentUpdatedAt *time.Time `json:"commentUpdatedAt,omitempty"`
+	// ParentWorkspaceID nests this workspace under another workspace of the same project in the sidebar, as worker worktrees under their orchestrator.
+	ParentWorkspaceID string `json:"parentWorkspaceId,omitempty"`
+	// CreatedBy is the surface that created the workspace (user, cli, mcp_agent or other_client), empty for workspaces the daemon created itself and those created before it was recorded; CreatorAgentID is the Kaji agent that created it, if any. Read the full provenance through Provenance.
+	CreatedBy      WorkspaceProvenance `json:"createdBy,omitempty"`
+	CreatorAgentID string              `json:"creatorAgentId,omitempty"`
 }
 
 // CheckoutStatus summarizes git state and forge PR status for a directory.

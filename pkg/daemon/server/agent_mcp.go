@@ -134,6 +134,10 @@ func (o daemonOps) SetWorkspaceSnooze(req protocol.WorkspaceSnoozeRequest) (prot
 	return o.d.setWorkspaceSnooze(req)
 }
 
+func (o daemonOps) SetWorkspaceStatus(req protocol.WorkspaceStatusRequest) (protocol.Workspace, error) {
+	return o.d.setWorkspaceStatus(req)
+}
+
 func (o daemonOps) ListTerminals(workspaceID string) []protocol.TerminalInfo {
 	return o.d.terminals.List(workspaceID)
 }

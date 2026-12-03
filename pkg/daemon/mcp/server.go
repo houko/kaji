@@ -40,6 +40,7 @@ type DaemonOps interface {
 	RenameWorkspace(workspaceID, title string) (protocol.Workspace, error)
 	ArchiveWorkspace(ctx context.Context, workspaceID string, removeWorktree bool) (protocol.Workspace, error)
 	SetWorkspaceSnooze(req protocol.WorkspaceSnoozeRequest) (protocol.Workspace, error)
+	SetWorkspaceStatus(req protocol.WorkspaceStatusRequest) (protocol.Workspace, error)
 
 	ListTerminals(workspaceID string) []protocol.TerminalInfo
 	CreateTerminal(req protocol.CreateTerminalRequest) (protocol.TerminalInfo, error)

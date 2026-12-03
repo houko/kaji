@@ -24,9 +24,12 @@ type fakeOps struct {
 	written   []string
 	notified  []string
 	snoozes   []protocol.WorkspaceSnoozeRequest
+	statuses  []protocol.WorkspaceStatusRequest
+	created   []protocol.CreateWorkspaceRequest
 }
 
 func (f *fakeOps) CreateWorkspace(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
+	f.created = append(f.created, req)
 	return protocol.CreateWorkspaceResponse{Workspace: protocol.Workspace{ID: "ws-new", Cwd: req.Cwd, Title: req.Title}}, nil
 }
 func (f *fakeOps) RenameWorkspace(id, title string) (protocol.Workspace, error) {
@@ -38,6 +41,17 @@ func (f *fakeOps) ArchiveWorkspace(ctx context.Context, id string, removeWorktre
 func (f *fakeOps) SetWorkspaceSnooze(req protocol.WorkspaceSnoozeRequest) (protocol.Workspace, error) {
 	f.snoozes = append(f.snoozes, req)
 	return protocol.Workspace{ID: req.WorkspaceID, SnoozedUntil: req.Until}, nil
+}
+func (f *fakeOps) SetWorkspaceStatus(req protocol.WorkspaceStatusRequest) (protocol.Workspace, error) {
+	f.statuses = append(f.statuses, req)
+	ws := protocol.Workspace{ID: req.WorkspaceID}
+	if req.Comment != nil {
+		ws.Comment = *req.Comment
+	}
+	if req.BoardStatus != nil {
+		ws.BoardStatus = *req.BoardStatus
+	}
+	return ws, nil
 }
 func (f *fakeOps) ListTerminals(string) []protocol.TerminalInfo { return nil }
 func (f *fakeOps) CreateTerminal(req protocol.CreateTerminalRequest) (protocol.TerminalInfo, error) {

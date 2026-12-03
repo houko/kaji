@@ -966,6 +966,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	if d.handleAttentionSessionRPC(client, sm) {
 		return
 	}
+	if d.handleWorkspaceStatusRPC(client, sm) {
+		return
+	}
 	switch sm.Type {
 	// --- Projects ---
 	case protocol.MsgProjectListReq:
@@ -1053,6 +1056,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.sendSessionReply(client, protocol.MsgCreateWorkspaceResp, sm.RequestID, nil, err)
 			return
 		}
+		req.CreatedBy = workspaceCreator(client)
 		if strings.TrimSpace(req.IdempotencyKey) != "" {
 			resp, err := d.createWorkspaceKeyed(ctx, client, req)
 			d.sendSessionReply(client, protocol.MsgCreateWorkspaceResp, sm.RequestID, resp, err)
@@ -1886,6 +1890,15 @@ func (d *Daemon) provisionWorkspace(ctx context.Context, req protocol.CreateWork
 			proj = &p
 		}
 	}
+	if req.ParentWorkspaceID != "" {
+		projectID := ""
+		if proj != nil {
+			projectID = proj.ID
+		}
+		if err := validateWorkspaceParent(d.store.GetWorkspace, wsID, req.ParentWorkspaceID, projectID); err != nil {
+			return protocol.Workspace{}, creationRejectedError{err}
+		}
+	}
 
 	kind := protocol.WorkspaceKindDirectory
 	branch := ""
@@ -1936,6 +1949,13 @@ func (d *Daemon) provisionWorkspace(ctx context.Context, req protocol.CreateWork
 		CheckoutStatus: &st,
 	}
 	ws.UntrustedSource = untrusted
+	ws.ParentWorkspaceID = req.ParentWorkspaceID
+	ws.CreatedBy = req.CreatedBy
+	if req.CallerAgentID != "" {
+		if _, ok := d.agents.Get(req.CallerAgentID); ok {
+			ws.CreatorAgentID = req.CallerAgentID
+		}
+	}
 	if proj != nil {
 		ws.ProjectID = proj.ID
 		if kind == protocol.WorkspaceKindWorktree {
