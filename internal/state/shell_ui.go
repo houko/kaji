@@ -84,6 +84,8 @@ type ShellUIState struct {
 	LastSeenRelease     *core.Persisted[string]
 	WorkspaceLayouts    *core.Persisted[map[string]WorkspaceLayout]
 	WindowState         *core.Persisted[WindowState]
+	// HiddenProvenance lists the sidebar provenance filters that are on (SidebarHide*).
+	HiddenProvenance *core.Persisted[[]string]
 
 	// Sidebar multi-select (Paseo sidebar-selection): Shift-click enters select mode, Cmd/Ctrl-click toggles, Shift-click selects a range from the anchor.
 	SelectedWorkspaceIDs *core.Signal[[]string]
@@ -134,6 +136,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		SidebarGroupMode:          core.NewPersisted(cx, "kaji.sidebarGroupMode", SidebarGroupNone, core.PersistOptions{}),
 		SidebarMode:               core.NewPersisted(cx, "kaji.sidebarMode", SidebarModeList, core.PersistOptions{}),
 		CollapsedSections:         core.NewPersisted(cx, "kaji.sidebarCollapsed", []string(nil), core.PersistOptions{}),
+		HiddenProvenance:          core.NewPersisted(cx, "kaji.sidebarHiddenProvenance", []string(nil), core.PersistOptions{}),
 		ThemeVariant:              core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}),
 		ShortcutOverrides:         core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{}),
 		OnboardingCompleted:       core.NewPersisted(cx, "kaji.onboardingCompleted", false, core.PersistOptions{}),

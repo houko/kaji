@@ -65,6 +65,8 @@ var Parameters = map[string][]string{
 	"ContentSearchSummaryTruncated":  {"results", "files"},
 	"QuestionRemoveAttachment":       {"name"},
 	"QuestionAttachmentLimit":        {"count"},
+	"WorkspaceNestedUnder":           {"title"},
+	"WorkspaceCreatedByNamedAgent":   {"agent"},
 	"AccessInviteExpires":            {"time_"},
 	"AccessMCPDays":                  {"days"},
 	"AccessMCPExpires":               {"date"},
@@ -212,6 +214,8 @@ type Translation struct {
 	ContentSearchSummaryTruncated  func(results int, files int) string
 	QuestionRemoveAttachment       func(name string) string
 	QuestionAttachmentLimit        func(count string) string
+	WorkspaceNestedUnder           func(title string) string
+	WorkspaceCreatedByNamedAgent   func(agent string) string
 	AccessInviteExpires            func(time_ string) string
 	AccessMCPDays                  func(days string) string
 	AccessMCPExpires               func(date string) string
@@ -680,7 +684,16 @@ const (
 	textVoiceEndSession
 	textVoiceMuteToggle
 	textHostSwitcherTitle
-	textWorkspaceRenameTitle
+	textWorkspaceDetailsTitle
+	textWorkspaceNameLabel
+	textWorkspaceStatusComment
+	textWorkspaceStatusCommentPlaceholder
+	textWorkspaceCreatedByUser
+	textWorkspaceCreatedByCLI
+	textWorkspaceCreatedByAgent
+	textWorkspaceCreatedByOtherClient
+	textWorkspaceCreatedBySchedule
+	textWorkspaceCreatedByArena
 	textProjectEditTitle
 	textShortcutsModalTitle
 	textArchiveKeepWorktree
@@ -748,6 +761,11 @@ const (
 	textBoardInReview
 	textBoardDone
 	textSidebarActiveFirst
+	textSidebarHideAutomation
+	textSidebarHideCLI
+	textSidebarHideOtherClient
+	textSidebarCollapseNested
+	textSidebarExpandNested
 	textSidebarGroupProject
 	textArenaTitle
 	textArenaSubtitle
@@ -1380,6 +1398,7 @@ const (
 	textShellAddProject
 	textShellAgent
 	textShellArchiveProject
+	textShellArchiveWithDescendants
 	textShellArchiveWorkspace
 	textShellBack
 	textShellClone
@@ -1410,6 +1429,7 @@ const (
 	textShellGroupNavigate
 	textShellGroupPanes
 	textShellGroupSidebar
+	textShellSidebarView
 	textShellGroupTabs
 	textShellInterruptAgent
 	textShellNavBots
@@ -1834,7 +1854,16 @@ var keyOfText = [numTexts]string{
 	"voiceEndSession",
 	"voiceMuteToggle",
 	"hostSwitcherTitle",
-	"workspaceRenameTitle",
+	"workspaceDetailsTitle",
+	"workspaceNameLabel",
+	"workspaceStatusComment",
+	"workspaceStatusCommentPlaceholder",
+	"workspaceCreatedByUser",
+	"workspaceCreatedByCLI",
+	"workspaceCreatedByAgent",
+	"workspaceCreatedByOtherClient",
+	"workspaceCreatedBySchedule",
+	"workspaceCreatedByArena",
 	"projectEditTitle",
 	"shortcutsModalTitle",
 	"archiveKeepWorktree",
@@ -1902,6 +1931,11 @@ var keyOfText = [numTexts]string{
 	"boardInReview",
 	"boardDone",
 	"sidebarActiveFirst",
+	"sidebarHideAutomation",
+	"sidebarHideCLI",
+	"sidebarHideOtherClient",
+	"sidebarCollapseNested",
+	"sidebarExpandNested",
 	"sidebarGroupProject",
 	"arenaTitle",
 	"arenaSubtitle",
@@ -2534,6 +2568,7 @@ var keyOfText = [numTexts]string{
 	"shellAddProject",
 	"shellAgent",
 	"shellArchiveProject",
+	"shellArchiveWithDescendants",
 	"shellArchiveWorkspace",
 	"shellBack",
 	"shellClone",
@@ -2564,6 +2599,7 @@ var keyOfText = [numTexts]string{
 	"shellGroupNavigate",
 	"shellGroupPanes",
 	"shellGroupSidebar",
+	"shellSidebarView",
 	"shellGroupTabs",
 	"shellInterruptAgent",
 	"shellNavBots",
@@ -2986,7 +3022,16 @@ var textsEn = i18n.NewTexts(""+
 	"End Voice"+
 	"Mute / Unmute"+
 	"Switch Host"+
-	"Rename Workspace"+
+	"Workspace Details"+
+	"Name"+
+	"Status"+
+	"What is happening in this workspace"+
+	"Created in the app"+
+	"Created from the CLI"+
+	"Created by an agent"+
+	"Created from another device"+
+	"Created by a schedule"+
+	"Created by an arena run"+
 	"Edit Project"+
 	"Keyboard Shortcuts"+
 	"Archive (keep files)"+
@@ -3054,6 +3099,11 @@ var textsEn = i18n.NewTexts(""+
 	"In Review"+
 	"Done"+
 	"Active-first sort"+
+	"Hide automation-created"+
+	"Hide CLI-created"+
+	"Hide other-device workspaces"+
+	"Collapse nested workspaces"+
+	"Expand nested workspaces"+
 	"Group by project"+
 	"Parallel Worktree Arena"+
 	"Broadcast one prompt to multiple isolated Git worktrees simultaneously, then compare diffs and adopt the best result."+
@@ -3686,6 +3736,7 @@ var textsEn = i18n.NewTexts(""+
 	"Add project"+
 	"Agent"+
 	"Archive project workspaces"+
+	"Archive with nested workspaces"+
 	"Archive workspace"+
 	"Back"+
 	"Clone"+
@@ -3716,6 +3767,7 @@ var textsEn = i18n.NewTexts(""+
 	"Navigate"+
 	"Workspace panes"+
 	"Sidebar grouping"+
+	"Group and filter"+
 	"Tabs"+
 	"Interrupt agent"+
 	"Agent Bots"+
@@ -4135,7 +4187,16 @@ var textsEn = i18n.NewTexts(""+
 		9,
 		13,
 		11,
-		16,
+		17,
+		4,
+		6,
+		35,
+		18,
+		20,
+		19,
+		27,
+		21,
+		23,
 		12,
 		18,
 		20,
@@ -4203,6 +4264,11 @@ var textsEn = i18n.NewTexts(""+
 		9,
 		4,
 		17,
+		23,
+		16,
+		28,
+		26,
+		24,
 		16,
 		23,
 		117,
@@ -4835,6 +4901,7 @@ var textsEn = i18n.NewTexts(""+
 		11,
 		5,
 		26,
+		30,
 		17,
 		4,
 		5,
@@ -4864,6 +4931,7 @@ var textsEn = i18n.NewTexts(""+
 		5,
 		8,
 		15,
+		16,
 		16,
 		4,
 		15,
@@ -5287,7 +5355,16 @@ var textsJa = i18n.NewTexts(""+
 	"音声を終了"+
 	"ミュート切替"+
 	"ホストを切り替え"+
-	"ワークスペース名を変更"+
+	"ワークスペースの詳細"+
+	"名前"+
+	"ステータス"+
+	"このワークスペースで進めていること"+
+	"アプリで作成"+
+	"CLI で作成"+
+	"エージェントが作成"+
+	"別のデバイスで作成"+
+	"スケジュールが作成"+
+	"アリーナ実行で作成"+
 	"プロジェクトを編集"+
 	"キーボードショートカット"+
 	"アーカイブ（ファイル保持）"+
@@ -5355,6 +5432,11 @@ var textsJa = i18n.NewTexts(""+
 	"レビュー中"+
 	"完了"+
 	"アクティブ優先"+
+	"自動化で作成されたものを隠す"+
+	"CLI で作成されたものを隠す"+
+	"他のデバイスで作成されたものを隠す"+
+	"ネストしたワークスペースを折りたたむ"+
+	"ネストしたワークスペースを展開"+
 	"プロジェクト別表示"+
 	"並列 Worktree アリーナ"+
 	"1つのプロンプトを複数の独立した Git Worktree に同時配信し、差分を比較して最良の結果をマージします。"+
@@ -5987,6 +6069,7 @@ var textsJa = i18n.NewTexts(""+
 	"プロジェクトを追加"+
 	"エージェント"+
 	"プロジェクトのワークスペースをアーカイブ"+
+	"ネストしたワークスペースごとアーカイブ"+
 	"ワークスペースをアーカイブ"+
 	"戻る"+
 	"クローン"+
@@ -6017,6 +6100,7 @@ var textsJa = i18n.NewTexts(""+
 	"移動"+
 	"ワークスペースのペイン"+
 	"サイドバーのグループ化"+
+	"グループと絞り込み"+
 	"タブ"+
 	"エージェントを中断"+
 	"エージェントボット"+
@@ -6436,7 +6520,16 @@ var textsJa = i18n.NewTexts(""+
 		15,
 		18,
 		24,
-		33,
+		30,
+		6,
+		15,
+		51,
+		18,
+		13,
+		27,
+		27,
+		27,
+		27,
 		27,
 		36,
 		39,
@@ -6504,6 +6597,11 @@ var textsJa = i18n.NewTexts(""+
 		15,
 		6,
 		21,
+		42,
+		37,
+		51,
+		54,
+		45,
 		27,
 		28,
 		141,
@@ -7136,6 +7234,7 @@ var textsJa = i18n.NewTexts(""+
 		27,
 		18,
 		60,
+		57,
 		39,
 		6,
 		12,
@@ -7166,6 +7265,7 @@ var textsJa = i18n.NewTexts(""+
 		6,
 		33,
 		33,
+		27,
 		6,
 		27,
 		27,
@@ -7588,7 +7688,16 @@ var textsZhHans = i18n.NewTexts(""+
 	"结束语音"+
 	"静音 / 取消静音"+
 	"切换守护进程主机"+
-	"重命名工作区"+
+	"工作区详情"+
+	"名称"+
+	"状态"+
+	"这个工作区正在进行什么"+
+	"在应用中创建"+
+	"通过命令行创建"+
+	"由智能体创建"+
+	"在其他设备上创建"+
+	"由定时任务创建"+
+	"由竞技场运行创建"+
 	"编辑项目"+
 	"快捷键一览"+
 	"仅归档（保留文件）"+
@@ -7656,6 +7765,11 @@ var textsZhHans = i18n.NewTexts(""+
 	"待评审"+
 	"已完成"+
 	"活跃优先排序"+
+	"隐藏自动化创建的工作区"+
+	"隐藏命令行创建的工作区"+
+	"隐藏其他设备创建的工作区"+
+	"折叠嵌套工作区"+
+	"展开嵌套工作区"+
 	"按项目分组"+
 	"并行 Worktree 竞技场"+
 	"将同一条指令并发派发到多个独立 Git Worktree，对比结果后一键合并胜出分支。"+
@@ -8288,6 +8402,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"添加项目"+
 	"智能体"+
 	"归档该项目的工作区"+
+	"连同嵌套工作区一起归档"+
 	"归档工作区"+
 	"上一步"+
 	"克隆"+
@@ -8318,6 +8433,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"导航"+
 	"工作区面板"+
 	"侧边栏分组"+
+	"分组与筛选"+
 	"标签页"+
 	"中断智能体"+
 	"智能体机器人"+
@@ -8737,7 +8853,16 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		21,
 		24,
+		15,
+		6,
+		6,
+		33,
 		18,
+		21,
+		18,
+		24,
+		21,
+		24,
 		12,
 		15,
 		27,
@@ -8805,6 +8930,11 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		9,
 		18,
+		33,
+		33,
+		36,
+		21,
+		21,
 		15,
 		25,
 		103,
@@ -9437,6 +9567,7 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		9,
 		27,
+		33,
 		15,
 		9,
 		6,
@@ -9465,6 +9596,7 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		6,
 		6,
+		15,
 		15,
 		15,
 		9,
@@ -9661,6 +9793,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.QuestionAttachmentLimit != nil {
 		s.QuestionAttachmentLimit = t.QuestionAttachmentLimit
+	}
+	if t.WorkspaceNestedUnder != nil {
+		s.WorkspaceNestedUnder = t.WorkspaceNestedUnder
+	}
+	if t.WorkspaceCreatedByNamedAgent != nil {
+		s.WorkspaceCreatedByNamedAgent = t.WorkspaceCreatedByNamedAgent
 	}
 	if t.AccessInviteExpires != nil {
 		s.AccessInviteExpires = t.AccessInviteExpires
@@ -13084,12 +13222,137 @@ func HostSwitcherTitle(cx *core.Scope) string { return For(cx).HostSwitcherTitle
 // HostSwitcherTitle is the package's HostSwitcherTitle in the language of msgs.
 func (msgs Messages) HostSwitcherTitle() string { return msgs.text(textHostSwitcherTitle) }
 
-// WorkspaceRenameTitle says "Rename Workspace"
+// WorkspaceDetailsTitle says "Workspace Details"
 // in the language the app shows under cx.
-func WorkspaceRenameTitle(cx *core.Scope) string { return For(cx).WorkspaceRenameTitle() }
+func WorkspaceDetailsTitle(cx *core.Scope) string { return For(cx).WorkspaceDetailsTitle() }
 
-// WorkspaceRenameTitle is the package's WorkspaceRenameTitle in the language of msgs.
-func (msgs Messages) WorkspaceRenameTitle() string { return msgs.text(textWorkspaceRenameTitle) }
+// WorkspaceDetailsTitle is the package's WorkspaceDetailsTitle in the language of msgs.
+func (msgs Messages) WorkspaceDetailsTitle() string { return msgs.text(textWorkspaceDetailsTitle) }
+
+// WorkspaceNameLabel says "Name"
+// in the language the app shows under cx.
+func WorkspaceNameLabel(cx *core.Scope) string { return For(cx).WorkspaceNameLabel() }
+
+// WorkspaceNameLabel is the package's WorkspaceNameLabel in the language of msgs.
+func (msgs Messages) WorkspaceNameLabel() string { return msgs.text(textWorkspaceNameLabel) }
+
+// WorkspaceStatusComment says "Status"
+// in the language the app shows under cx.
+func WorkspaceStatusComment(cx *core.Scope) string { return For(cx).WorkspaceStatusComment() }
+
+// WorkspaceStatusComment is the package's WorkspaceStatusComment in the language of msgs.
+func (msgs Messages) WorkspaceStatusComment() string { return msgs.text(textWorkspaceStatusComment) }
+
+// WorkspaceStatusCommentPlaceholder says "What is happening in this workspace"
+// in the language the app shows under cx.
+func WorkspaceStatusCommentPlaceholder(cx *core.Scope) string {
+	return For(cx).WorkspaceStatusCommentPlaceholder()
+}
+
+// WorkspaceStatusCommentPlaceholder is the package's WorkspaceStatusCommentPlaceholder in the language of msgs.
+func (msgs Messages) WorkspaceStatusCommentPlaceholder() string {
+	return msgs.text(textWorkspaceStatusCommentPlaceholder)
+}
+
+// WorkspaceNestedUnder says "Nested under {title}"
+// in the language the app shows under cx.
+func WorkspaceNestedUnder(cx *core.Scope, title string) string {
+	return For(cx).WorkspaceNestedUnder(title)
+}
+
+// WorkspaceNestedUnder is the package's WorkspaceNestedUnder in the language of msgs.
+func (msgs Messages) WorkspaceNestedUnder(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceNestedUnder(title))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].WorkspaceNestedUnder; f != nil {
+			return f(title)
+		}
+		switch lang {
+		case "", "en":
+			return "Nested under " + msgs.arg(title)
+		case "ja":
+			return title + " の下"
+		case "zh-Hans":
+			return "嵌套在 " + title + " 下"
+		}
+	}
+}
+
+// WorkspaceCreatedByUser says "Created in the app"
+// in the language the app shows under cx.
+func WorkspaceCreatedByUser(cx *core.Scope) string { return For(cx).WorkspaceCreatedByUser() }
+
+// WorkspaceCreatedByUser is the package's WorkspaceCreatedByUser in the language of msgs.
+func (msgs Messages) WorkspaceCreatedByUser() string { return msgs.text(textWorkspaceCreatedByUser) }
+
+// WorkspaceCreatedByCLI says "Created from the CLI"
+// in the language the app shows under cx.
+func WorkspaceCreatedByCLI(cx *core.Scope) string { return For(cx).WorkspaceCreatedByCLI() }
+
+// WorkspaceCreatedByCLI is the package's WorkspaceCreatedByCLI in the language of msgs.
+func (msgs Messages) WorkspaceCreatedByCLI() string { return msgs.text(textWorkspaceCreatedByCLI) }
+
+// WorkspaceCreatedByAgent says "Created by an agent"
+// in the language the app shows under cx.
+func WorkspaceCreatedByAgent(cx *core.Scope) string { return For(cx).WorkspaceCreatedByAgent() }
+
+// WorkspaceCreatedByAgent is the package's WorkspaceCreatedByAgent in the language of msgs.
+func (msgs Messages) WorkspaceCreatedByAgent() string { return msgs.text(textWorkspaceCreatedByAgent) }
+
+// WorkspaceCreatedByNamedAgent says "Created by {agent}"
+// in the language the app shows under cx.
+func WorkspaceCreatedByNamedAgent(cx *core.Scope, agent string) string {
+	return For(cx).WorkspaceCreatedByNamedAgent(agent)
+}
+
+// WorkspaceCreatedByNamedAgent is the package's WorkspaceCreatedByNamedAgent in the language of msgs.
+func (msgs Messages) WorkspaceCreatedByNamedAgent(agent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceCreatedByNamedAgent(agent))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].WorkspaceCreatedByNamedAgent; f != nil {
+			return f(agent)
+		}
+		switch lang {
+		case "", "en":
+			return "Created by " + msgs.arg(agent)
+		case "ja":
+			return agent + " が作成"
+		case "zh-Hans":
+			return "由 " + agent + " 创建"
+		}
+	}
+}
+
+// WorkspaceCreatedByOtherClient says "Created from another device"
+// in the language the app shows under cx.
+func WorkspaceCreatedByOtherClient(cx *core.Scope) string {
+	return For(cx).WorkspaceCreatedByOtherClient()
+}
+
+// WorkspaceCreatedByOtherClient is the package's WorkspaceCreatedByOtherClient in the language of msgs.
+func (msgs Messages) WorkspaceCreatedByOtherClient() string {
+	return msgs.text(textWorkspaceCreatedByOtherClient)
+}
+
+// WorkspaceCreatedBySchedule says "Created by a schedule"
+// in the language the app shows under cx.
+func WorkspaceCreatedBySchedule(cx *core.Scope) string { return For(cx).WorkspaceCreatedBySchedule() }
+
+// WorkspaceCreatedBySchedule is the package's WorkspaceCreatedBySchedule in the language of msgs.
+func (msgs Messages) WorkspaceCreatedBySchedule() string {
+	return msgs.text(textWorkspaceCreatedBySchedule)
+}
+
+// WorkspaceCreatedByArena says "Created by an arena run"
+// in the language the app shows under cx.
+func WorkspaceCreatedByArena(cx *core.Scope) string { return For(cx).WorkspaceCreatedByArena() }
+
+// WorkspaceCreatedByArena is the package's WorkspaceCreatedByArena in the language of msgs.
+func (msgs Messages) WorkspaceCreatedByArena() string { return msgs.text(textWorkspaceCreatedByArena) }
 
 // ProjectEditTitle says "Edit Project"
 // in the language the app shows under cx.
@@ -13561,6 +13824,41 @@ func SidebarActiveFirst(cx *core.Scope) string { return For(cx).SidebarActiveFir
 
 // SidebarActiveFirst is the package's SidebarActiveFirst in the language of msgs.
 func (msgs Messages) SidebarActiveFirst() string { return msgs.text(textSidebarActiveFirst) }
+
+// SidebarHideAutomation says "Hide automation-created"
+// in the language the app shows under cx.
+func SidebarHideAutomation(cx *core.Scope) string { return For(cx).SidebarHideAutomation() }
+
+// SidebarHideAutomation is the package's SidebarHideAutomation in the language of msgs.
+func (msgs Messages) SidebarHideAutomation() string { return msgs.text(textSidebarHideAutomation) }
+
+// SidebarHideCLI says "Hide CLI-created"
+// in the language the app shows under cx.
+func SidebarHideCLI(cx *core.Scope) string { return For(cx).SidebarHideCLI() }
+
+// SidebarHideCLI is the package's SidebarHideCLI in the language of msgs.
+func (msgs Messages) SidebarHideCLI() string { return msgs.text(textSidebarHideCLI) }
+
+// SidebarHideOtherClient says "Hide other-device workspaces"
+// in the language the app shows under cx.
+func SidebarHideOtherClient(cx *core.Scope) string { return For(cx).SidebarHideOtherClient() }
+
+// SidebarHideOtherClient is the package's SidebarHideOtherClient in the language of msgs.
+func (msgs Messages) SidebarHideOtherClient() string { return msgs.text(textSidebarHideOtherClient) }
+
+// SidebarCollapseNested says "Collapse nested workspaces"
+// in the language the app shows under cx.
+func SidebarCollapseNested(cx *core.Scope) string { return For(cx).SidebarCollapseNested() }
+
+// SidebarCollapseNested is the package's SidebarCollapseNested in the language of msgs.
+func (msgs Messages) SidebarCollapseNested() string { return msgs.text(textSidebarCollapseNested) }
+
+// SidebarExpandNested says "Expand nested workspaces"
+// in the language the app shows under cx.
+func SidebarExpandNested(cx *core.Scope) string { return For(cx).SidebarExpandNested() }
+
+// SidebarExpandNested is the package's SidebarExpandNested in the language of msgs.
+func (msgs Messages) SidebarExpandNested() string { return msgs.text(textSidebarExpandNested) }
 
 // SidebarGroupProject says "Group by project"
 // in the language the app shows under cx.
@@ -21194,6 +21492,15 @@ func (msgs Messages) ShellArchiveSelected(count int) string {
 	}
 }
 
+// ShellArchiveWithDescendants says "Archive with nested workspaces"
+// in the language the app shows under cx.
+func ShellArchiveWithDescendants(cx *core.Scope) string { return For(cx).ShellArchiveWithDescendants() }
+
+// ShellArchiveWithDescendants is the package's ShellArchiveWithDescendants in the language of msgs.
+func (msgs Messages) ShellArchiveWithDescendants() string {
+	return msgs.text(textShellArchiveWithDescendants)
+}
+
 // ShellArchiveWorkspace says "Archive workspace"
 // in the language the app shows under cx.
 func ShellArchiveWorkspace(cx *core.Scope) string { return For(cx).ShellArchiveWorkspace() }
@@ -21453,6 +21760,13 @@ func ShellGroupSidebar(cx *core.Scope) string { return For(cx).ShellGroupSidebar
 
 // ShellGroupSidebar is the package's ShellGroupSidebar in the language of msgs.
 func (msgs Messages) ShellGroupSidebar() string { return msgs.text(textShellGroupSidebar) }
+
+// ShellSidebarView says "Group and filter"
+// in the language the app shows under cx.
+func ShellSidebarView(cx *core.Scope) string { return For(cx).ShellSidebarView() }
+
+// ShellSidebarView is the package's ShellSidebarView in the language of msgs.
+func (msgs Messages) ShellSidebarView() string { return msgs.text(textShellSidebarView) }
 
 // ShellGroupTabs says "Tabs"
 // in the language the app shows under cx.

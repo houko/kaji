@@ -563,6 +563,18 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 									},
 								},
 							},
+							core.Show{
+								When: func() bool { return item().Comment != "" },
+								Then: func(cx *core.Scope) core.Node {
+									return core.Text{
+										TestID:      "fleet-comment-" + w.ID,
+										ContentFunc: func() string { return item().Comment },
+										MaxLines:    2,
+										Style:       core.Style{FontSize: 12},
+										StyleFunc:   ui.Colored(colors.Muted),
+									}
+								},
+							},
 							core.Text{
 								ContentFunc: func() string {
 									cur := item()
@@ -694,6 +706,18 @@ func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []proto
 											Style:     core.Style{FontSize: 13, FontWeight: core.FontWeightMedium},
 											StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
 										},
+									},
+								},
+								core.Show{
+									When: func() bool { return item().Comment != "" },
+									Then: func(cx *core.Scope) core.Node {
+										return core.Text{
+											TestID:      "kanban-comment-" + w.ID,
+											ContentFunc: func() string { return item().Comment },
+											MaxLines:    3,
+											Style:       core.Style{FontSize: 11.5},
+											StyleFunc:   ui.Colored(colors.Muted),
+										}
 									},
 								},
 								core.Text{

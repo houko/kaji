@@ -14,6 +14,9 @@ type SidebarSection struct {
 	Name       string
 	ProjectID  string
 	Workspaces []protocol.Workspace
+	// Depth and Children nest the rows of the ungrouped list and of project sections under their parent workspaces: each row's level and each parent's number of nested workspaces (see NestWorkspaces). Both are nil in other sections, whose rows are flat.
+	Depth    map[string]int
+	Children map[string]int
 }
 
 // Status buckets in the order the status grouping shows them.
@@ -32,6 +35,7 @@ func (sh *ShellUIState) SidebarSections() []SidebarSection {
 	showArch := app.ShowArchived.Get()
 	activeFirst := app.SidebarActiveFirst.Get()
 	mode := sh.SidebarGroupMode.Get()
+	hidden := sh.HiddenProvenance.Get()
 
 	urgency := func(wsID string) int {
 		switch sh.WorkspaceStatusBucket(wsID, agents) {
@@ -51,7 +55,10 @@ func (sh *ShellUIState) SidebarSections() []SidebarSection {
 		if labelID != "" && !containsID(w.LabelIDs, labelID) {
 			continue
 		}
-		if query != "" && !strings.Contains(strings.ToLower(w.Title+" "+w.Branch+" "+w.Cwd), query) {
+		if query != "" && !strings.Contains(strings.ToLower(w.Title+" "+w.Branch+" "+w.Cwd+" "+w.Comment), query) {
+			continue
+		}
+		if workspaceHiddenByProvenance(w, agents, hidden) {
 			continue
 		}
 		if w.Pinned {
@@ -97,6 +104,11 @@ func (sh *ShellUIState) SidebarSections() []SidebarSection {
 			}
 			out[i].Workspaces = append(out[i].Workspaces, w)
 		}
+		for i := range out {
+			if out[i].Kind == "project" {
+				sh.nestSection(&out[i])
+			}
+		}
 		return out
 	case SidebarGroupStatus:
 		buckets := map[string][]protocol.Workspace{}
@@ -112,7 +124,16 @@ func (sh *ShellUIState) SidebarSections() []SidebarSection {
 		}
 		return out
 	}
-	return []SidebarSection{{Kind: "all", Key: "all", Workspaces: append(pinned, regular...)}}
+	all := SidebarSection{Kind: "all", Key: "all", Workspaces: append(pinned, regular...)}
+	sh.nestSection(&all)
+	return []SidebarSection{all}
+}
+
+// nestSection orders the section's rows as a tree under their parent workspaces, leaving out the rows of collapsed parents.
+func (sh *ShellUIState) nestSection(sec *SidebarSection) {
+	sec.Workspaces, sec.Depth, sec.Children = NestWorkspaces(sec.Workspaces, func(id string) bool {
+		return sh.SectionCollapsed(WorkspaceTreeKey(id))
+	})
 }
 
 // VisibleWorkspaceOrder is the sidebar rows top to bottom, collapsed sections left out (tracked), for keyboard navigation and Shift-click ranges.

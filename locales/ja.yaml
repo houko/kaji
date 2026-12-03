@@ -728,8 +728,30 @@ voiceMuteToggle:
   message: ミュート切替
 hostSwitcherTitle:
   message: ホストを切り替え
-workspaceRenameTitle:
-  message: ワークスペース名を変更
+workspaceDetailsTitle:
+  message: ワークスペースの詳細
+workspaceNameLabel:
+  message: "名前"
+workspaceStatusComment:
+  message: "ステータス"
+workspaceStatusCommentPlaceholder:
+  message: "このワークスペースで進めていること"
+workspaceNestedUnder:
+  message: "{title} の下"
+workspaceCreatedByUser:
+  message: "アプリで作成"
+workspaceCreatedByCLI:
+  message: "CLI で作成"
+workspaceCreatedByAgent:
+  message: "エージェントが作成"
+workspaceCreatedByNamedAgent:
+  message: "{agent} が作成"
+workspaceCreatedByOtherClient:
+  message: "別のデバイスで作成"
+workspaceCreatedBySchedule:
+  message: "スケジュールが作成"
+workspaceCreatedByArena:
+  message: "アリーナ実行で作成"
 projectEditTitle:
   message: プロジェクトを編集
 shortcutsModalTitle:
@@ -864,6 +886,16 @@ boardDone:
   message: 完了
 sidebarActiveFirst:
   message: アクティブ優先
+sidebarHideAutomation:
+  message: "自動化で作成されたものを隠す"
+sidebarHideCLI:
+  message: "CLI で作成されたものを隠す"
+sidebarHideOtherClient:
+  message: "他のデバイスで作成されたものを隠す"
+sidebarCollapseNested:
+  message: "ネストしたワークスペースを折りたたむ"
+sidebarExpandNested:
+  message: "ネストしたワークスペースを展開"
 sidebarGroupProject:
   message: プロジェクト別表示
 arenaTitle:
@@ -2332,6 +2364,8 @@ shellArchiveProject:
   message: "プロジェクトのワークスペースをアーカイブ"
 shellArchiveSelected:
   message: "{count, plural, other {選択した # 件をアーカイブ}}"
+shellArchiveWithDescendants:
+  message: "ネストしたワークスペースごとアーカイブ"
 shellArchiveWorkspace:
   message: "ワークスペースをアーカイブ"
 shellBack:
@@ -2396,6 +2430,8 @@ shellGroupPanes:
   message: "ワークスペースのペイン"
 shellGroupSidebar:
   message: "サイドバーのグループ化"
+shellSidebarView:
+  message: "グループと絞り込み"
 shellGroupTabs:
   message: "タブ"
 shellInterruptAgent:

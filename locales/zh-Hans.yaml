@@ -728,8 +728,30 @@ voiceMuteToggle:
   message: 静音 / 取消静音
 hostSwitcherTitle:
   message: 切换守护进程主机
-workspaceRenameTitle:
-  message: 重命名工作区
+workspaceDetailsTitle:
+  message: 工作区详情
+workspaceNameLabel:
+  message: "名称"
+workspaceStatusComment:
+  message: "状态"
+workspaceStatusCommentPlaceholder:
+  message: "这个工作区正在进行什么"
+workspaceNestedUnder:
+  message: "嵌套在 {title} 下"
+workspaceCreatedByUser:
+  message: "在应用中创建"
+workspaceCreatedByCLI:
+  message: "通过命令行创建"
+workspaceCreatedByAgent:
+  message: "由智能体创建"
+workspaceCreatedByNamedAgent:
+  message: "由 {agent} 创建"
+workspaceCreatedByOtherClient:
+  message: "在其他设备上创建"
+workspaceCreatedBySchedule:
+  message: "由定时任务创建"
+workspaceCreatedByArena:
+  message: "由竞技场运行创建"
 projectEditTitle:
   message: 编辑项目
 shortcutsModalTitle:
@@ -864,6 +886,16 @@ boardDone:
   message: 已完成
 sidebarActiveFirst:
   message: 活跃优先排序
+sidebarHideAutomation:
+  message: "隐藏自动化创建的工作区"
+sidebarHideCLI:
+  message: "隐藏命令行创建的工作区"
+sidebarHideOtherClient:
+  message: "隐藏其他设备创建的工作区"
+sidebarCollapseNested:
+  message: "折叠嵌套工作区"
+sidebarExpandNested:
+  message: "展开嵌套工作区"
 sidebarGroupProject:
   message: 按项目分组
 arenaTitle:
@@ -2332,6 +2364,8 @@ shellArchiveProject:
   message: "归档该项目的工作区"
 shellArchiveSelected:
   message: "{count, plural, other {归档所选 # 项}}"
+shellArchiveWithDescendants:
+  message: "连同嵌套工作区一起归档"
 shellArchiveWorkspace:
   message: "归档工作区"
 shellBack:
@@ -2396,6 +2430,8 @@ shellGroupPanes:
   message: "工作区面板"
 shellGroupSidebar:
   message: "侧边栏分组"
+shellSidebarView:
+  message: "分组与筛选"
 shellGroupTabs:
   message: "标签页"
 shellInterruptAgent:

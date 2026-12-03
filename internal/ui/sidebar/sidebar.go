@@ -330,8 +330,8 @@ func labelChip(cx *core.Scope, app *state.AppState, id, label, colorName string)
 	}
 }
 
-// workspaceRow renders one workspace. inboxSection is the row's inbox section in inbox mode, nil in the workspace list.
-func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, order func() []string, onDismiss func(), inboxSection func() string) core.Node {
+// workspaceRow renders one workspace. inboxSection is the row's inbox section in inbox mode, nil in the workspace list; nest reports the row's depth and number of nested workspaces in a section that shows the workspace tree, nil in flat sections.
+func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, order func() []string, onDismiss func(), inboxSection func() string, nest func() (int, int)) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	isSelected := func() bool {
@@ -425,6 +425,18 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 							return core.Style{Color: colors.Muted()}
 						},
 					},
+					core.Show{
+						When: func() bool { return item().Comment != "" },
+						Then: func(cx *core.Scope) core.Node {
+							return core.Text{
+								TestID:      "ws-comment-" + item().ID,
+								ContentFunc: func() string { return item().Comment },
+								MaxLines:    1,
+								Style:       core.Style{FontSize: 11.5},
+								StyleFunc:   ui.Colored(colors.Muted),
+							}
+						},
+					},
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)},
 						Children: []core.Node{
@@ -446,6 +458,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 									}
 								},
 							},
+							provenanceBadge(cx, app, item),
 							core.Text{
 								ContentFunc: func() string {
 									w := item()
@@ -530,6 +543,11 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 	} else {
 		row.Children = append(row.Children, dot)
 		trigger = row
+		if nest != nil {
+			row.Style.FlexGrow = 1
+			row.Style.FlexShrink = core.Shrink(1)
+			trigger = treeRow(cx, app, item, nest, row)
+		}
 	}
 	return ui.ContextMenu{
 		Trigger: trigger,
@@ -616,6 +634,17 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 				TextFunc: func() string { return locales.AgentArchive(cx) },
 				Icon:     lucide.Archive,
 				OnSelect: func() { sh.ConfirmArchiveWorkspace(item(), false) },
+			},
+			core.Show{
+				When: func() bool { return !item().Archived && len(sh.ActiveDescendants([]string{item().ID})) > 0 },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.MenuItem{
+						TestID:   "ws-menu-archive-tree-" + item().ID,
+						TextFunc: func() string { return locales.ShellArchiveWithDescendants(cx) },
+						Icon:     lucide.FolderTree,
+						OnSelect: func() { sh.RequestArchiveWithDescendants([]string{item().ID}) },
+					}
+				},
 			},
 		},
 	}
@@ -789,7 +818,7 @@ func containsStr(list []string, target string) bool {
 	return false
 }
 
-// groupMenu picks how the workspace list is grouped: not at all, by project or by status (Paseo sidebar-workspace-list and sidebar-status-list).
+// groupMenu picks how the workspace list is grouped: not at all, by project or by status (Paseo sidebar-workspace-list and sidebar-status-list), and which workspaces it hides by origin (Orca sidebar layout filters).
 func groupMenu(cx *core.Scope, app *state.AppState, open *core.Signal[bool]) core.Node {
 	sh := app.Shell
 	item := func(mode, testID string, label func() string) core.Node {
@@ -800,17 +829,25 @@ func groupMenu(cx *core.Scope, app *state.AppState, open *core.Signal[bool]) cor
 			OnSelect: func() { _ = sh.SidebarGroupMode.Set(mode) },
 		}
 	}
+	filter := func(name, testID string, label func() string) core.Node {
+		return ui.MenuItem{
+			TestID:   testID,
+			TextFunc: label,
+			Checked:  func() bool { return sh.ProvenanceHidden(name) },
+			OnSelect: func() { sh.ToggleProvenanceFilter(name) },
+		}
+	}
 	colors := ui.ColorsOf(cx)
 	return ui.Menu{
 		TestID:       "btn-sidebar-group",
-		LabelFunc:    func() string { return locales.ShellGroupSidebar(cx) },
+		LabelFunc:    func() string { return locales.ShellSidebarView(cx) },
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		// The menu owns the trigger's press, so the face is a plain view: an IconButton here would take the press with no handler (https://github.com/nsgo-dev/nsgo/issues/2978).
 		Face: core.View{
 			Style: core.Style{Width: core.Pt(28), Height: core.Pt(28), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 8},
 			StyleFunc: func() core.Style {
-				if sh.SidebarGroupMode.Get() != state.SidebarGroupNone {
+				if sh.SidebarGroupMode.Get() != state.SidebarGroupNone || len(sh.HiddenProvenance.Get()) > 0 {
 					return core.Style{Background: colors.Now().Selection}
 				}
 				return core.Style{}
@@ -821,6 +858,10 @@ func groupMenu(cx *core.Scope, app *state.AppState, open *core.Signal[bool]) cor
 			item(state.SidebarGroupNone, "sidebar-group-none", func() string { return locales.ShellGroupByNone(cx) }),
 			item(state.SidebarGroupProject, "sidebar-group-project", func() string { return locales.ShellGroupByProject(cx) }),
 			item(state.SidebarGroupStatus, "sidebar-group-status", func() string { return locales.ShellGroupByStatus(cx) }),
+			ui.MenuSeparator{},
+			filter(state.SidebarHideAutomation, "sidebar-hide-automation", func() string { return locales.SidebarHideAutomation(cx) }),
+			filter(state.SidebarHideCLI, "sidebar-hide-cli", func() string { return locales.SidebarHideCLI(cx) }),
+			filter(state.SidebarHideOtherClient, "sidebar-hide-other-client", func() string { return locales.SidebarHideOtherClient(cx) }),
 		},
 	}
 }
@@ -860,9 +901,17 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 	if item().Kind == "inbox" {
 		inboxSection = func() string { return item().Name }
 	}
+	nested := item().Depth != nil
 	var list core.Node = core.Each(rows, func(w protocol.Workspace) string { return w.ID },
 		func(cx *core.Scope, w func() protocol.Workspace, _ func() int) core.Node {
-			return workspaceRow(cx, app, w, order, onDismiss, inboxSection)
+			var nest func() (int, int)
+			if nested {
+				nest = func() (int, int) {
+					sec, id := item(), w().ID
+					return sec.Depth[id], sec.Children[id]
+				}
+			}
+			return workspaceRow(cx, app, w, order, onDismiss, inboxSection, nest)
 		})
 	if item().Kind == "all" {
 		return list
@@ -963,6 +1012,18 @@ func selectionBar(cx *core.Scope, app *state.AppState, order func() []string) co
 				Size:      26,
 				LabelFunc: func() string { return locales.ShellArchiveSelected(cx, len(sh.SelectedWorkspaceIDs.Get())) },
 				OnPress:   func() { sh.RequestArchiveWorkspaces(sh.SelectedWorkspaceIDs.GetUntracked()) },
+			},
+			core.Show{
+				When: func() bool { return len(sh.ActiveDescendants(sh.SelectedWorkspaceIDs.Get())) > 0 },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.IconButton{
+						TestID:    "btn-selection-archive-tree",
+						Icon:      lucide.FolderTree,
+						Size:      26,
+						LabelFunc: func() string { return locales.ShellArchiveWithDescendants(cx) },
+						OnPress:   func() { sh.RequestArchiveWithDescendants(sh.SelectedWorkspaceIDs.GetUntracked()) },
+					}
+				},
 			},
 			ui.IconButton{
 				TestID:    "btn-selection-clear",

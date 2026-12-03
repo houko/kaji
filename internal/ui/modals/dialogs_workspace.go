@@ -440,9 +440,11 @@ func realtimeVoiceOverlay(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// workspaceRenameDialog lets users rename any workspace cleanly.
+// workspaceRenameDialog is the workspace details dialog: it renames the workspace, edits its status comment (Orca worktree checkpoints), and says where the workspace came from and what it is nested under.
 func workspaceRenameDialog(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
 	draft := core.NewSignal(cx, "")
+	comment := core.NewSignal(cx, "")
 	cx.Effect(func() {
 		id := app.RenameWorkspaceID.Get()
 		if id == "" {
@@ -451,14 +453,42 @@ func workspaceRenameDialog(cx *core.Scope, app *state.AppState) core.Node {
 		for _, w := range app.Workspaces.GetUntracked() {
 			if w.ID == id {
 				draft.Set(w.Title)
+				comment.Set(w.Comment)
 				return
 			}
 		}
 	})
+	current := func() protocol.Workspace {
+		id := app.RenameWorkspaceID.Get()
+		for _, w := range app.Workspaces.Get() {
+			if w.ID == id {
+				return w
+			}
+		}
+		return protocol.Workspace{}
+	}
+	origin := func() string {
+		w := current()
+		if w.ID == "" {
+			return ""
+		}
+		parts := []string{state.WorkspaceProvenanceText(cx, w, app.Agents.Get())}
+		if w.ParentWorkspaceID != "" {
+			for _, p := range app.Workspaces.Get() {
+				if p.ID == w.ParentWorkspaceID {
+					parts = append(parts, locales.WorkspaceNestedUnder(cx, p.Title))
+				}
+			}
+		}
+		return strings.Join(parts, " · ")
+	}
+	save := func() {
+		app.SaveWorkspaceDetails(app.RenameWorkspaceID.GetUntracked(), draft.GetUntracked(), comment.GetUntracked())
+	}
 	return ui.Dialog{
 		TestID: "workspace-rename-dialog",
 		Open:   func() bool { return app.RenameWorkspaceID.Get() != "" },
-		Title:  locales.WorkspaceRenameTitle(cx),
+		Title:  locales.WorkspaceDetailsTitle(cx),
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				app.RenameWorkspaceID.Set("")
@@ -472,8 +502,23 @@ func workspaceRenameDialog(cx *core.Scope, app *state.AppState) core.Node {
 						TestID:   "workspace-rename-input",
 						Value:    draft.Get,
 						OnChange: draft.Set,
-						OnSubmit: func(v string) { app.RenameWorkspace(app.RenameWorkspaceID.GetUntracked(), v) },
-						Label:    locales.WorkspaceRenameTitle(cx),
+						OnSubmit: func(string) { save() },
+						Label:    locales.WorkspaceNameLabel(cx),
+					},
+					ui.Input{
+						TestID:          "workspace-comment-input",
+						Value:           comment.Get,
+						OnChange:        comment.Set,
+						Multiline:       true,
+						Label:           locales.WorkspaceStatusComment(cx),
+						PlaceholderFunc: func() string { return locales.WorkspaceStatusCommentPlaceholder(cx) },
+					},
+					core.Text{
+						TestID:      "workspace-details-origin",
+						ContentFunc: origin,
+						MaxLines:    2,
+						Style:       core.Style{FontSize: 12},
+						StyleFunc:   ui.Colored(colors.Muted),
 					},
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
@@ -489,7 +534,7 @@ func workspaceRenameDialog(cx *core.Scope, app *state.AppState) core.Node {
 								TextFunc: func() string { return locales.ActionSave(cx) },
 								Variant:  ui.ButtonPrimary,
 								Size:     ui.SizeSmall,
-								OnPress:  func() { app.RenameWorkspace(app.RenameWorkspaceID.GetUntracked(), draft.GetUntracked()) },
+								OnPress:  save,
 							},
 						},
 					},
