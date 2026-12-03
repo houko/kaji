@@ -116,11 +116,13 @@ func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 			ui.FormRow{
 				TitleFunc: func() string { return locales.SettingsLimitsChildCost(cx) },
 				Control: ui.Select[float64]{
-					TestID:      "settings-limits-child-cost",
-					LabelFunc:   func() string { return locales.SettingsLimitsChildCost(cx) },
-					Value:       func() float64 { return cfg().ChildAgentDefaultBudget.CostUSD },
-					OptionsFunc: func() []ui.Option[float64] { return limitOptions(limitBudgetCostChoices, cfg().ChildAgentDefaultBudget.CostUSD, usd) },
-					OnChange:    func(v float64) { set(func(c *protocol.DaemonConfig) { c.ChildAgentDefaultBudget.CostUSD = v }) },
+					TestID:    "settings-limits-child-cost",
+					LabelFunc: func() string { return locales.SettingsLimitsChildCost(cx) },
+					Value:     func() float64 { return cfg().ChildAgentDefaultBudget.CostUSD },
+					OptionsFunc: func() []ui.Option[float64] {
+						return limitOptions(limitBudgetCostChoices, cfg().ChildAgentDefaultBudget.CostUSD, usd)
+					},
+					OnChange: func(v float64) { set(func(c *protocol.DaemonConfig) { c.ChildAgentDefaultBudget.CostUSD = v }) },
 				},
 			},
 		},
