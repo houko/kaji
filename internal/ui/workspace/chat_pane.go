@@ -276,6 +276,12 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 												Trigger: pill,
 												Children: []core.Node{
 													ui.MenuItem{
+														TestID:   "agent-tab-move-" + item().ID,
+														Icon:     lucide.ArrowRightLeft,
+														TextFunc: func() string { return locales.AgentMoveAction(cx) },
+														OnSelect: func() { app.AgentMove.Open(item().ID, "", "") },
+													},
+													ui.MenuItem{
 														TestID:   "agent-tab-archive-" + item().ID,
 														Icon:     lucide.Archive,
 														TextFunc: func() string { return locales.AgentArchive(cx) },
@@ -411,6 +417,17 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 														Icon:     lucide.GitFork,
 														TextFunc: func() string { return locales.AgentFork(cx) },
 														OnSelect: func() { chatMoreOpen.Set(false); forkAgent() },
+													},
+													ui.MenuItem{
+														TestID:   "btn-move-agent",
+														Icon:     lucide.ArrowRightLeft,
+														TextFunc: func() string { return locales.AgentMoveAction(cx) },
+														OnSelect: func() {
+															chatMoreOpen.Set(false)
+															if ag := app.SelectedAgent(); ag != nil {
+																app.AgentMove.Open(ag.ID, "", "")
+															}
+														},
 													},
 													ui.MenuItem{
 														TestID:   "btn-archive-agent",
@@ -604,6 +621,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 			pendingPermissionsBar(cx, app),
 			pendingQuestionsBar(cx, app, composerFocused.Get),
 			usageLimitBar(cx, app),
+			agentMoveBar(cx, app),
 
 			// Interactive Agent Queue drawer (Send Now / Remove per queued message)
 			core.Show{
@@ -797,6 +815,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 								SendLabel:       locales.AgentSend(cx),
 								StopLabel:       locales.AgentStop(cx),
 								Running:         isRunning,
+								SendDisabled:    app.SelectedAgentMoved,
 								OnSend:          func() { app.SendPrompt(app.ComposerDraft.GetUntracked()) },
 								OnStop:          app.StopActiveAgent,
 								HasAttachments:  func() bool { return len(app.PendingAttachments.Get()) > 0 },

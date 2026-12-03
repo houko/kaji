@@ -138,6 +138,98 @@ agentFork:
   message: Fork
 agentArchive:
   message: Archive
+agentMoveAction:
+  message: "Continue on host…"
+agentMoveTitle:
+  message: "Continue on another host"
+agentMoveHost:
+  message: "Host"
+agentMoveNoHosts:
+  message: "No connected hosts. Add one under Settings → Hosts."
+agentMoveHostOffline:
+  message: "{name} (offline)"
+agentMoveModeMove:
+  message: "Move"
+agentMoveModeCopy:
+  message: "Copy"
+agentMoveModeMoveHint:
+  message: "This agent becomes read-only here and links to the new one."
+agentMoveModeCopyHint:
+  message: "This agent stays here unchanged."
+agentMoveEstimating:
+  message: "Measuring changes…"
+agentMoveFiles:
+  message: "{count, plural, one {# file} other {# files}}"
+agentMoveCommits:
+  message: "{count, plural, one {# unpushed commit} other {# unpushed commits}}"
+agentMoveProject:
+  message: "Into {name}"
+agentMoveSkipped:
+  message: "{count, plural, one {# untracked entry stays behind} other {# untracked entries stay behind}}"
+agentMoveAddProject:
+  message: "Clone the repository on {host}"
+agentMoveStartMove:
+  message: "Move to {host}"
+agentMoveStartCopy:
+  message: "Copy to {host}"
+agentMovePreparing:
+  message: "Packing changes"
+agentMoveSending:
+  message: "Sending to {host}"
+agentMoveImporting:
+  message: "Setting up on {host}"
+agentMoveProgress:
+  message: "{sent} / {total} · avg {rate}/s"
+agentMoveDone:
+  message: "Continued on {host}"
+agentMoveDoneBranch:
+  message: "Branch {branch}"
+agentMoveFailed:
+  message: "Move failed"
+agentMoveCanceled:
+  message: "Move canceled"
+agentMoveCancel:
+  message: "Cancel move"
+agentMoveOpen:
+  message: "Open on {host}"
+agentMoveRetry:
+  message: "Try again"
+agentMoveBlockBusy:
+  message: "The agent must be idle with nothing queued or waiting for an answer."
+agentMoveBlockMoved:
+  message: "This agent already moved to {host}."
+agentMoveBlockNotRepo:
+  message: "The agent's folder is not a git repository with commits."
+agentMoveBlockNoRemote:
+  message: "The repository has no origin remote."
+agentMoveBlockLFS:
+  message: "Repositories with Git LFS files stay on this host."
+agentMoveBlockSubmodules:
+  message: "Repositories with git submodules cannot move."
+agentMoveBlockConflicts:
+  message: "Resolve the merge conflicts first."
+agentMoveBlockTooLarge:
+  message: "{size} of changes is over the {limit} limit. Push the branch first."
+agentMoveBlockTooManyFiles:
+  message: "{files} is over the limit of {limit}."
+agentMoveBlockHostOffline:
+  message: "{host} is offline."
+agentMoveBlockProviderMissing:
+  message: "{provider} is not available on {host}."
+agentMoveBlockProjectMissing:
+  message: "{host} has no project with this repository."
+agentMoveBlockBranchDiverged:
+  message: "{branch} on {host} has commits this agent lacks."
+agentMovedBanner:
+  message: "Moved to {host}. This conversation is read-only here."
+agentMoveProposalMove:
+  message: "The agent asks to continue on {host}."
+agentMoveProposalCopy:
+  message: "The agent asks to copy itself to {host}."
+agentMoveProposalReview:
+  message: "Review"
+agentMoveProposalDismiss:
+  message: "Decline"
 agentPRChecksFailed:
   message: Checks failed
 agentPRUnresolvedThreads:

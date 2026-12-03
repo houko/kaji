@@ -136,6 +136,98 @@ agentFork:
   message: 分叉
 agentArchive:
   message: 归档
+agentMoveAction:
+  message: "在其他主机上继续…"
+agentMoveTitle:
+  message: "在其他主机上继续"
+agentMoveHost:
+  message: "主机"
+agentMoveNoHosts:
+  message: "没有已连接的主机。请在“设置 → 主机”中添加。"
+agentMoveHostOffline:
+  message: "{name}（离线）"
+agentMoveModeMove:
+  message: "移动"
+agentMoveModeCopy:
+  message: "复制"
+agentMoveModeMoveHint:
+  message: "此处的代理将变为只读，并链接到新的代理。"
+agentMoveModeCopyHint:
+  message: "此处的代理保持不变。"
+agentMoveEstimating:
+  message: "正在统计改动…"
+agentMoveFiles:
+  message: "{count, plural, other {# 个文件}}"
+agentMoveCommits:
+  message: "{count, plural, other {# 个未推送的提交}}"
+agentMoveProject:
+  message: "进入 {name}"
+agentMoveSkipped:
+  message: "{count, plural, other {# 个未跟踪条目会留在此处}}"
+agentMoveAddProject:
+  message: "在 {host} 上克隆该仓库"
+agentMoveStartMove:
+  message: "移动到 {host}"
+agentMoveStartCopy:
+  message: "复制到 {host}"
+agentMovePreparing:
+  message: "正在打包改动"
+agentMoveSending:
+  message: "正在发送到 {host}"
+agentMoveImporting:
+  message: "正在 {host} 上准备"
+agentMoveProgress:
+  message: "{sent} / {total} · 平均 {rate}/秒"
+agentMoveDone:
+  message: "已在 {host} 上继续"
+agentMoveDoneBranch:
+  message: "分支 {branch}"
+agentMoveFailed:
+  message: "移动失败"
+agentMoveCanceled:
+  message: "移动已取消"
+agentMoveCancel:
+  message: "取消移动"
+agentMoveOpen:
+  message: "在 {host} 上打开"
+agentMoveRetry:
+  message: "重试"
+agentMoveBlockBusy:
+  message: "代理必须空闲，且没有排队或等待回复的内容。"
+agentMoveBlockMoved:
+  message: "此代理已移动到 {host}。"
+agentMoveBlockNotRepo:
+  message: "代理所在的文件夹不是包含提交的 git 仓库。"
+agentMoveBlockNoRemote:
+  message: "该仓库没有 origin 远程。"
+agentMoveBlockLFS:
+  message: "包含 Git LFS 文件的仓库只能留在本机。"
+agentMoveBlockSubmodules:
+  message: "包含 git 子模块的仓库无法移动。"
+agentMoveBlockConflicts:
+  message: "请先解决合并冲突。"
+agentMoveBlockTooLarge:
+  message: "改动共 {size}，超过 {limit} 的上限。请先推送分支。"
+agentMoveBlockTooManyFiles:
+  message: "{files}，超过 {limit} 的上限。"
+agentMoveBlockHostOffline:
+  message: "{host} 处于离线状态。"
+agentMoveBlockProviderMissing:
+  message: "{host} 上没有 {provider}。"
+agentMoveBlockProjectMissing:
+  message: "{host} 上没有包含此仓库的项目。"
+agentMoveBlockBranchDiverged:
+  message: "{host} 上的 {branch} 含有此代理没有的提交。"
+agentMovedBanner:
+  message: "已移动到 {host}。此处的对话为只读。"
+agentMoveProposalMove:
+  message: "代理请求在 {host} 上继续。"
+agentMoveProposalCopy:
+  message: "代理请求将自身复制到 {host}。"
+agentMoveProposalReview:
+  message: "查看"
+agentMoveProposalDismiss:
+  message: "拒绝"
 agentPRChecksFailed:
   message: 检查未通过
 agentPRUnresolvedThreads:

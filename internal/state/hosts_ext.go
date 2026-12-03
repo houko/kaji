@@ -224,6 +224,11 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		if json.Unmarshal(sm.Data, &ev) == nil {
 			s.Scope.Post(func() { s.Resources.applyPressureEvent(ev) })
 		}
+	case protocol.MsgAgentMoveProgress:
+		var snap protocol.AgentMoveSnapshot
+		if json.Unmarshal(sm.Data, &snap) == nil {
+			s.Scope.Post(func() { s.AgentMove.applyProgress(snap) })
+		}
 	}
 }
 
