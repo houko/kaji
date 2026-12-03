@@ -48,14 +48,14 @@ func forgeAttachmentRefKey(a protocol.AgentAttachment) string {
 	return forgeRefKey(kind, a.Number)
 }
 
-// AttachmentKey identifies a pending attachment: forge items by kind and number, agent references by agent, quoted responses by message and text, files by path.
+// AttachmentKey identifies a pending attachment: forge items by kind and number, agent references by agent, quoted responses and side chat answers by source and text, files by path.
 func AttachmentKey(a protocol.AgentAttachment) string {
 	switch {
 	case protocol.IsForgeAttachment(a):
 		return "forge:" + forgeAttachmentRefKey(a)
 	case a.Type == protocol.AttachmentAgentRef:
 		return "agent:" + a.Path
-	case a.Type == protocol.AttachmentResponseQuote:
+	case a.Type == protocol.AttachmentResponseQuote, a.Type == protocol.AttachmentSideChatResult:
 		return quoteKey(a)
 	}
 	return a.Path

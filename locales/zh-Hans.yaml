@@ -1324,6 +1324,28 @@ subagentTranscriptEmpty:
   message: "暂无活动"
 toolOpenSubagent:
   message: "打开子智能体记录"
+sideChatTitle:
+  message: "旁聊"
+sideChatsTitle:
+  message: "旁聊"
+sideChatsPill:
+  message: "{count} 个旁聊"
+sideChatAsk:
+  message: "在旁聊中提问"
+sideChatAddToChat:
+  message: "添加到对话"
+sideChatOpenMain:
+  message: "在主视图中打开"
+sideChatPlaceholder:
+  message: "就这段对话提问"
+sideChatEmpty:
+  message: "快速提个问题，智能体会继续工作。"
+sideChatNoAnswer:
+  message: "旁聊还没有回答"
+sideChatNeedsAgent:
+  message: "先打开一个智能体，再开始旁聊"
+sideChatAwaitingInput:
+  message: "旁聊正在等待你的回答"
 setupTitle:
   message: Worktree 初始化
 setupStatusRunning:

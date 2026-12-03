@@ -52,6 +52,8 @@ const (
 	PaneGit      PaneKind = "git"
 	PaneBrowser  PaneKind = "browser"
 	PaneScripts  PaneKind = "scripts"
+	// PaneSideChat shows the side chat SideChatID names, only ever as the split pane (a sheet on compact windows).
+	PaneSideChat PaneKind = "side_chat"
 )
 
 // HostEntry describes a configured local or remote Kaji/Paseo daemon host.
@@ -191,6 +193,7 @@ type AppState struct {
 	SelectedAgentID     *core.Signal[string]
 	ActivePane          *core.Signal[PaneKind]
 	SplitPane           *core.Signal[PaneKind] // "" when single pane, else right split pane
+	SideChatID          *core.Signal[string]   // the side chat PaneSideChat shows
 	ComposerDraft       *core.Signal[string]
 	ComposerProvider    *core.Signal[string]
 	ComposerModel       *core.Signal[string]
@@ -407,6 +410,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		SelectedAgentID:      core.NewSignal(cx, ""),
 		ActivePane:           core.NewSignal(cx, PaneChat),
 		SplitPane:            core.NewSignal(cx, PaneKind("")),
+		SideChatID:           core.NewSignal(cx, ""),
 		ComposerDraft:        core.NewSignal(cx, ""),
 		ComposerProvider:     core.NewSignal(cx, "demo"),
 		ComposerModel:        core.NewSignal(cx, ""),
@@ -1215,6 +1219,21 @@ func (s *AppState) handleSlashCommand(text string) bool {
 			s.ForkAgent(agID, 0)
 			return true
 		}
+	case "/side", "/btw":
+		parent := s.sideChatParent()
+		if parent == "" {
+			s.ComposerDraft.Set(text)
+			s.NotifyError(locales.SideChatNeedsAgent(s.Scope))
+			return true
+		}
+		attachments := s.PendingAttachments.GetUntracked()
+		if rawArgs == "" {
+			attachments = nil
+		} else {
+			s.PendingAttachments.Set(nil)
+		}
+		s.StartSideChat(parent, rawArgs, attachments)
+		return true
 	case "/exit", "/quit", "/q":
 		// Paseo client commands run only bare and without attachments; otherwise the text goes to the agent.
 		if rawArgs != "" || len(s.PendingAttachments.GetUntracked()) > 0 {
@@ -2099,6 +2118,9 @@ func (s *AppState) upsertAgent(a protocol.AgentSnapshot) {
 		return
 	}
 	a = s.stripResolvedPermissions(a)
+	if a.Archived {
+		s.releaseSideChatPane(a.ID)
+	}
 	list := append([]protocol.AgentSnapshot(nil), s.Agents.GetUntracked()...)
 	for i := range list {
 		if list[i].ID == a.ID {
@@ -2123,6 +2145,7 @@ func (s *AppState) removeAgent(id string) {
 	if s.SelectedAgentID.GetUntracked() == id {
 		s.SelectedAgentID.Set("")
 	}
+	s.releaseSideChatPane(id)
 	s.forgetTimeline(id)
 }
 

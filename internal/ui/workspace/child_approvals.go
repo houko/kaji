@@ -5,7 +5,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// pendingApproval is a permission request waiting on the selected agent or on one of its child agents, at any depth; FromTitle names the asking child ("" for the selected agent itself), so the parent can unblock a delegated tree without opening each child (t3code's ChildThreadApprovals).
+// pendingApproval is a permission request waiting on the selected agent or on one of its child agents or side chats, at any depth; FromTitle names the asking child ("" for the selected agent itself), so the parent can unblock a delegated tree without opening each child (t3code's ChildThreadApprovals).
 type pendingApproval struct {
 	protocol.AgentPermissionRequest
 	AgentID   string
@@ -25,7 +25,7 @@ func pendingApprovals(app *state.AppState) []pendingApproval {
 	seen := map[string]bool{ag.ID: true}
 	var visit func(parentID string)
 	visit = func(parentID string) {
-		for _, child := range childAgents(app, parentID) {
+		for _, child := range append(childAgents(app, parentID), app.SideChatsOf(parentID)...) {
 			if seen[child.ID] {
 				continue
 			}

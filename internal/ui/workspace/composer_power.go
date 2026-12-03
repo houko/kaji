@@ -31,20 +31,23 @@ func runComposerAction(app *state.AppState, id string) {
 }
 
 func contextAttachmentIcon(a protocol.AgentAttachment) func() *core.SVG {
-	if a.Type == protocol.AttachmentAgentRef {
+	switch a.Type {
+	case protocol.AttachmentAgentRef:
 		return lucide.Bot
+	case protocol.AttachmentSideChatResult:
+		return lucide.MessageSquareQuote
 	}
 	return lucide.TextQuote
 }
 
-// sentQuoteChip shows a quoted excerpt a sent prompt carried; it is not pressable, since the quote is the message's own context.
+// sentQuoteChip shows a quoted excerpt or side chat answer a sent prompt carried; it is not pressable, since the quote is the message's own context.
 func sentQuoteChip(cx *core.Scope, att protocol.AgentAttachment) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{
 		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(4, 9), CornerRadius: 6, BorderWidth: 1},
 		StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Border()} },
 		Children: []core.Node{
-			ui.Icon(lucide.TextQuote, 12, colors.Muted),
+			ui.Icon(contextAttachmentIcon(att), 12, colors.Muted),
 			core.Text{Content: state.ResponseQuoteLabel(att), MaxLines: 1, Style: core.Style{FontSize: 12, MaxWidth: core.Pt(320)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 		},
 	}

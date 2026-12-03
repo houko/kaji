@@ -26,6 +26,7 @@ const (
 	trackTasks      = "tasks"
 	trackBackground = "background"
 	trackSubagents  = "subagents"
+	trackSideChats  = "side_chats"
 )
 
 // latestTodos returns the most recent todo list the agent reported.
@@ -38,10 +39,11 @@ func latestTodos(rows []protocol.TimelineRow) []protocol.TodoItem {
 	return nil
 }
 
+// childAgents lists the agents parentID delegated to; its side chats have their own track.
 func childAgents(app *state.AppState, parentID string) []protocol.AgentSnapshot {
 	var out []protocol.AgentSnapshot
 	for _, a := range app.Agents.Get() {
-		if a.ParentAgentID == parentID && !a.Archived {
+		if a.ParentAgentID == parentID && !a.Archived && a.SideChatOf == "" {
 			out = append(out, a)
 		}
 	}
@@ -234,7 +236,7 @@ func trackPill(cx *core.Scope, testID string, icon func() *core.SVG, text func()
 	}
 }
 
-// composerTracks renders the pills above the composer — the latest task list, the agent's background work, and its subagents — with one expandable panel at a time, plus the subagent transcript and detach dialogs.
+// composerTracks renders the pills above the composer — the latest task list, the agent's background work, its subagents and its side chats — with one expandable panel at a time, plus the subagent transcript and detach dialogs.
 func composerTracks(cx *core.Scope, app *state.AppState, timeline func() []protocol.TimelineRow) core.Node {
 	colors := ui.ColorsOf(cx)
 	open := core.NewSignal(cx, "")
@@ -250,6 +252,12 @@ func composerTracks(cx *core.Scope, app *state.AppState, timeline func() []proto
 	children := func() []protocol.AgentSnapshot {
 		if ag := app.SelectedAgent(); ag != nil {
 			return childAgents(app, ag.ID)
+		}
+		return nil
+	}
+	sideChats := func() []protocol.AgentSnapshot {
+		if ag := app.SelectedAgent(); ag != nil {
+			return app.SideChatsOf(ag.ID)
 		}
 		return nil
 	}
@@ -291,7 +299,7 @@ func composerTracks(cx *core.Scope, app *state.AppState, timeline func() []proto
 			return track
 		})
 	}
-	hasAny := func() bool { return len(todos()) > 0 || len(bgItems()) > 0 || subagentCount() > 0 }
+	hasAny := func() bool { return len(todos()) > 0 || len(bgItems()) > 0 || subagentCount() > 0 || len(sideChats()) > 0 }
 
 	// A pill whose content disappears closes its panel.
 	cx.Effect(func() {
@@ -306,6 +314,10 @@ func composerTracks(cx *core.Scope, app *state.AppState, timeline func() []proto
 			}
 		case trackSubagents:
 			if subagentCount() == 0 {
+				open.Set("")
+			}
+		case trackSideChats:
+			if len(sideChats()) == 0 {
 				open.Set("")
 			}
 		}
@@ -338,6 +350,7 @@ func composerTracks(cx *core.Scope, app *state.AppState, timeline func() []proto
 										core.Show{When: func() bool { return open.Get() == trackSubagents }, Then: func(cx *core.Scope) core.Node {
 											return subagentsPanel(cx, app, children, providerSubs, finishedSubagents, detachTarget)
 										}},
+										core.Show{When: func() bool { return open.Get() == trackSideChats }, Then: func(cx *core.Scope) core.Node { return sideChatsPanel(cx, app, sideChats) }},
 									},
 								}
 							},
@@ -385,6 +398,21 @@ func composerTracks(cx *core.Scope, app *state.AppState, timeline func() []proto
 											}
 											return text
 										}, func() bool { return open.Get() == trackSubagents }, func() bool { return runningSubagents() > 0 }, func() { toggle(trackSubagents) })
+									},
+								},
+								core.Show{
+									When: func() bool { return len(sideChats()) > 0 },
+									Then: func(cx *core.Scope) core.Node {
+										return trackPill(cx, "track-pill-side-chats", lucide.MessagesSquare, func() string {
+											return locales.SideChatsPill(cx, len(sideChats()))
+										}, func() bool { return open.Get() == trackSideChats }, func() bool {
+											for _, c := range sideChats() {
+												if childIsRunning(c) {
+													return true
+												}
+											}
+											return false
+										}, func() { toggle(trackSideChats) })
 									},
 								},
 							},

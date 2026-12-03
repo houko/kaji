@@ -14,6 +14,8 @@ type WorkspaceLayout struct {
 	SplitPane  PaneKind `json:"splitPane,omitempty"`
 	OpenFiles  []string `json:"openFiles,omitempty"`
 	ActiveFile string   `json:"activeFile,omitempty"`
+	// SideChat is the side chat a PaneSideChat split shows.
+	SideChat string `json:"sideChat,omitempty"`
 }
 
 // workspaceSession is everything a workspace shows while the app runs, kept when the user switches away so its unsaved editor tabs, composer draft and panes come back as they were.
@@ -51,6 +53,7 @@ func (sh *ShellUIState) watchLayout(cx *core.Scope) {
 		split := app.SplitPane.Get()
 		tabs := app.OpenFiles.Get()
 		cur := app.OpenFilePath.Get()
+		sideChat := app.SideChatID.Get()
 		cx.Untrack(func() {
 			wsID := app.SelectedWorkspaceID.GetUntracked()
 			if wsID == "" || sh.switching || sh.pendingRestore[wsID] {
@@ -60,7 +63,7 @@ func (sh *ShellUIState) watchLayout(cx *core.Scope) {
 			for _, t := range tabs {
 				paths = append(paths, t.Path)
 			}
-			sh.storeLayout(wsID, WorkspaceLayout{ActivePane: active, SplitPane: split, OpenFiles: paths, ActiveFile: cur})
+			sh.storeLayout(wsID, WorkspaceLayout{ActivePane: active, SplitPane: split, OpenFiles: paths, ActiveFile: cur, SideChat: sideChat})
 		})
 	})
 }
@@ -80,7 +83,7 @@ func (sh *ShellUIState) storeLayout(wsID string, l WorkspaceLayout) {
 }
 
 func sameLayout(a, b WorkspaceLayout) bool {
-	if a.ActivePane != b.ActivePane || a.SplitPane != b.SplitPane || a.ActiveFile != b.ActiveFile || len(a.OpenFiles) != len(b.OpenFiles) {
+	if a.ActivePane != b.ActivePane || a.SplitPane != b.SplitPane || a.ActiveFile != b.ActiveFile || a.SideChat != b.SideChat || len(a.OpenFiles) != len(b.OpenFiles) {
 		return false
 	}
 	for i := range a.OpenFiles {
@@ -126,6 +129,7 @@ func (sh *ShellUIState) saveWorkspaceSession(wsID string) {
 		SplitPane:  app.SplitPane.GetUntracked(),
 		OpenFiles:  paths,
 		ActiveFile: app.OpenFilePath.GetUntracked(),
+		SideChat:   app.SideChatID.GetUntracked(),
 	}
 	sh.sessions[wsID] = &workspaceSession{
 		layout:          layout,
@@ -175,6 +179,7 @@ func (sh *ShellUIState) restoreWorkspaceSession(wsID string) {
 	if !ok {
 		app.ActivePane.Set(PaneChat)
 		app.SplitPane.Set("")
+		app.SideChatID.Set("")
 		return
 	}
 	sh.applyPanes(l)
@@ -189,7 +194,23 @@ func (sh *ShellUIState) applyPanes(l WorkspaceLayout) {
 		active = PaneChat
 	}
 	sh.app.ActivePane.Set(active)
-	sh.app.SplitPane.Set(l.SplitPane)
+	split := l.SplitPane
+	// A side chat archived or deleted while the workspace was away leaves nothing to show.
+	if split == PaneSideChat && !sh.liveSideChat(l.SideChat) {
+		split = ""
+	}
+	sh.app.SplitPane.Set(split)
+	if split == PaneSideChat {
+		sh.app.SideChatID.Set(l.SideChat)
+		sh.app.LoadTimeline(l.SideChat)
+	} else {
+		sh.app.SideChatID.Set("")
+	}
+}
+
+func (sh *ShellUIState) liveSideChat(id string) bool {
+	a := sh.app.agentUntracked(id)
+	return a != nil && a.SideChatOf != "" && !a.Archived
 }
 
 // reopenFiles loads a persisted layout's editor tabs from the host without moving the user to the editor.
