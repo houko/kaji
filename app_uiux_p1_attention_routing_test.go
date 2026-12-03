@@ -77,16 +77,8 @@ func TestKajiOpenAttention(t *testing.T) {
 	// 3. With nothing pending, the row opens the workspace as it was left.
 	app.Press("id:pane-chat >> id:perm-allow-once")
 	app.WaitForGone("id:pane-chat >> id:permission-bar", 8*time.Second)
-	if _, err := cl.WaitForFinish(ctx, review.ID, 10000); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := cl.ClearWorkspaceAttention(ctx, wsID); err != nil {
-		t.Fatal(err)
-	}
+	readWorkspaceFinish(t, app, cl, wsID)
 	onImplDiff()
-	app.Press("id:nav-bots")
-	app.WaitForGone("id:bots-reason-"+review.ID, 5*time.Second)
-	app.WaitForGone("id:bots-reason-"+impl.ID, 5*time.Second)
 	app.Press("id:ws-row-" + wsID)
 	app.WaitFor("id:pane-diff", 3*time.Second)
 	if app.Exists("id:pane-chat") {

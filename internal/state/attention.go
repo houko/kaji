@@ -459,23 +459,19 @@ const (
 	openRankNone
 )
 
-// agentOpenRank is what the agent waits on: a permission prompt, a question or plan, an unread failure, a usage limit, an unread finish, or nothing.
+// agentOpenRank is what the agent waits on, read from the sidebar's state bucket so a row lands on what it shows: a permission prompt, a question or plan, an unread failure, a usage limit waiting for its reset, an unread finish, or nothing.
 func agentOpenRank(a protocol.AgentSnapshot) int {
-	reason := ""
-	if a.AttentionRequired {
-		reason = a.AttentionReason
-	}
-	usageLimited := a.UsageLimit != nil && a.Status == protocol.AgentStatusError
-	switch {
-	case len(a.PendingPermissions) > 0 || reason == protocol.AttentionPermission || strings.HasPrefix(reason, "permission:"):
+	switch protocol.AgentStateBucket(a) {
+	case protocol.BucketNeedsInput:
+		if len(a.PendingPermissions) == 0 && (len(a.PendingQuestions) > 0 || strings.HasPrefix(a.AttentionReason, "question:")) {
+			return openRankQuestion
+		}
 		return openRankPermission
-	case len(a.PendingQuestions) > 0 || strings.HasPrefix(reason, "question:"):
-		return openRankQuestion
-	case reason == protocol.AttentionError && !usageLimited:
+	case protocol.BucketFailed:
 		return openRankFailed
-	case usageLimited:
+	case protocol.BucketWaitingReset:
 		return openRankUsageLimited
-	case a.AttentionRequired:
+	case protocol.BucketAttention:
 		return openRankUnread
 	}
 	return openRankNone
