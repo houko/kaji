@@ -83,7 +83,10 @@ func TestKajiNativeCompaction(t *testing.T) {
 	})
 	app.Settle()
 	app.Hover("id:composer-context-meter")
-	app.WaitFor("text:Auto-compact at 95% · Compacted 1 time", 3*time.Second)
+	if nsgotest.Target() == "" {
+		// A platform target shows the tooltip outside the window's view tree, so only the headless run reads it.
+		app.WaitFor("text:Auto-compact at 95% · Compacted 1 time", 3*time.Second)
+	}
 	app.Settle()
 	app.Screenshot("native-compaction/03-meter-near-threshold")
 
