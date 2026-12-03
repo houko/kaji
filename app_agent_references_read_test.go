@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/pkg/client"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -73,10 +74,15 @@ func TestKajiAgentReferences(t *testing.T) {
 	waitComposer(state.AgentMention(research.Agent.ID) + " ")
 	app.WaitUntil(3*time.Second, func() bool { return chips() == 1 })
 
-	// 2. A pasted agent link becomes a mention and a chip.
+	// 2. A pasted agent link becomes a mention and a chip. A target delivers no synthetic paste, so there the link is typed, and becomes a mention at the space after it.
 	link := state.BuildAgentDeepLink(cl.ServerInfo().ServerID, payments.Agent.ID)
-	app.Paste("id:agent-composer >> id:composer", core.PasteEvent{Text: link})
-	waitComposer(state.AgentMention(research.Agent.ID) + " " + state.AgentMention(payments.Agent.ID))
+	if nsgotest.Target() == "" {
+		app.Paste("id:agent-composer >> id:composer", core.PasteEvent{Text: link})
+		waitComposer(state.AgentMention(research.Agent.ID) + " " + state.AgentMention(payments.Agent.ID))
+	} else {
+		app.Type("id:agent-composer", link+" ")
+		waitComposer(state.AgentMention(research.Agent.ID) + " " + state.AgentMention(payments.Agent.ID) + " ")
+	}
 	app.WaitUntil(3*time.Second, func() bool { return chips() == 2 })
 	app.WaitFor("text:@Payments audit", 3*time.Second)
 	app.Settle()
