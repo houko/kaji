@@ -58,10 +58,15 @@ func subscribeLiveDiff(cx *core.Scope, app *state.AppState) {
 		var mu sync.Mutex
 		subID := ""
 		cancelled := false
+		// updated is set once a pushed update arrived, which is newer than the subscription's initial diff.
+		updated := false
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
 			resp, err := cl.SubscribeCheckoutDiff(ctx, protocol.CheckoutDiffSubscribeRequest{Cwd: k.cwd, Mode: k.mode, BaseRef: k.base, IgnoreWhitespace: k.ignoreWhitespace, FromRef: k.fromRef, ToRef: k.toRef}, func(d protocol.CheckoutDiffResponse) {
+				mu.Lock()
+				updated = true
+				mu.Unlock()
 				app.Scope.Post(func() {
 					if liveDiffCurrent(app, k) {
 						app.DiffFiles.Set(d.Files)
@@ -77,9 +82,20 @@ func subscribeLiveDiff(cx *core.Scope, app *state.AppState) {
 			if !stale {
 				subID = resp.SubscriptionID
 			}
+			superseded := updated
 			mu.Unlock()
 			if stale {
 				_ = cl.UnsubscribeCheckoutDiff(ctx, resp.SubscriptionID)
+				return
+			}
+			// The daemon pushes only changes, so the initial diff fills the pane: a scope chosen without a refresh, such as a chat turn chip, shows at once.
+			if !superseded {
+				app.Scope.Post(func() {
+					if liveDiffCurrent(app, k) {
+						app.DiffFiles.Set(resp.Diff.Files)
+						app.DiffReview.Error.Set(resp.Diff.Error)
+					}
+				})
 			}
 		}()
 		cx.Cleanup(func() {

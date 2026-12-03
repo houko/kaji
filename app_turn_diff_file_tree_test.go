@@ -68,7 +68,7 @@ func TestKajiTurnDiffFileTree(t *testing.T) {
 	app.WaitFor("id:diff-file-internal/feature/feature_test.go", 3*time.Second)
 	app.WaitFor("id:diff-file-app.go", 3*time.Second)
 	app.WaitForGone("id:diff-file-notes.md", 3*time.Second)
-	app.WaitFor(`id:diff-file-tree >> text:"internal/feature"`, 3*time.Second)
+	app.WaitFor(`id:diff-file-tree >> label:"internal/feature"`, 3*time.Second)
 	app.Settle()
 	app.Screenshot("turn-diff-file-tree/diff-turn-tree")
 
@@ -105,7 +105,7 @@ func TestKajiTurnDiffFileTree(t *testing.T) {
 	// Hide tests leaves the test file out of the tree and the stack.
 	app.Press("id:diff-hide-tests")
 	app.WaitForGone("id:diff-file-internal/feature/feature_test.go", 3*time.Second)
-	app.WaitForGone(`id:diff-file-tree >> text:"feature_test.go"`, 3*time.Second)
+	app.WaitForGone(`id:diff-file-tree >> label:"internal/feature/feature_test.go"`, 3*time.Second)
 	app.WaitFor("id:diff-file-internal/feature/feature.go", 3*time.Second)
 
 	// Marking a file viewed collapses it.
