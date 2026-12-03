@@ -61,7 +61,7 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 			link.Set(msg.URL)
 		}
 	}
-	title := nonEmpty(item.Title, locales.VisualExpand(cx))
+	title := item.Title
 
 	card := core.View{
 		TestID:    "timeline-visual-" + item.VisualID,
