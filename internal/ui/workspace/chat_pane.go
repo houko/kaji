@@ -31,7 +31,6 @@ import (
 func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, convState *chat.ConversationState) core.Node {
 	colors := ui.ColorsOf(cx)
 	dropActive := core.NewSignal(cx, false)
-	chatMoreOpen := core.NewSignal(cx, false)
 
 	workspaceAgents := core.NewMemoFunc(cx, func() []protocol.AgentSnapshot {
 		wsID := app.SelectedWorkspaceID.Get()
@@ -47,13 +46,6 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, convSt
 
 	conversation := newAgentConversation(cx, app, app.SelectedAgentID.Get, convState)
 	activeTimeline, timelineView := conversation.Timeline, conversation.View
-	toggleFind := func() {
-		if convState.SearchOpen() {
-			convState.CloseSearch()
-		} else {
-			convState.OpenSearch()
-		}
-	}
 
 	return core.View{
 		TestID: "pane-chat",
@@ -113,7 +105,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, convSt
 					}
 				},
 			},
-			// Sub-header: agent selector pills + New Agent / Fork / Rewind
+			// Sub-header: the agent pills and New Agent, then find, the context ring and ⋯
 			core.View{
 				Style: core.Style{
 					Direction:      core.Row,
@@ -179,33 +171,10 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, convSt
 											return ui.ContextMenu{
 												Trigger: pill,
 												Children: []core.Node{
-													ui.MenuItem{
-														TestID:   "agent-tab-regenerate-title-" + item().ID,
-														Icon:     lucide.Sparkles,
-														TextFunc: func() string { return locales.TitleRegenerate(cx) },
-														Disabled: func() bool { return app.Titles.AgentRunning(item().ID) },
-														OnSelect: func() { app.Titles.RegenerateAgent(item().ID) },
-													},
-													ui.MenuItem{
-														TestID:   "agent-tab-move-" + item().ID,
-														Icon:     lucide.ArrowRightLeft,
-														TextFunc: func() string { return locales.AgentMoveAction(cx) },
-														OnSelect: func() { app.AgentMove.Open(item().ID, "", "") },
-													},
+													agentMenuItems(cx, app, func() string { return item().ID }, func(action string) string { return "agent-tab-" + action + "-" + item().ID }),
+													ui.MenuSeparator{},
 													openInSplitItem(cx, app, "agent-tab-split-"+item().ID, func() string { return item().ID }),
 													agentMuteMenu(cx, app, item),
-													ui.MenuItem{
-														TestID:   "agent-tab-copy-link-" + item().ID,
-														Icon:     lucide.Link,
-														TextFunc: func() string { return locales.ComposerCopyAgentLink(cx) },
-														OnSelect: func() { app.CopyAgentLink(item().ID) },
-													},
-													ui.MenuItem{
-														TestID:   "agent-tab-archive-" + item().ID,
-														Icon:     lucide.Archive,
-														TextFunc: func() string { return locales.AgentArchive(cx) },
-														OnSelect: func() { app.ArchiveAgent(item().ID) },
-													},
 													core.Show{
 														When: func() bool { return !selected() },
 														Then: func(cx *core.Scope) core.Node {
@@ -234,223 +203,12 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, convSt
 					core.Show{
 						When: func() bool { return app.SelectedAgent() != nil },
 						Then: func(cx *core.Scope) core.Node {
-							exportChat := app.CopyActiveConversation
-							archiveAgent := func() {
-								if ag := app.SelectedAgent(); ag != nil {
-									app.ArchiveAgent(ag.ID)
+							rewind := func() {
+								if row, ok := lastPromptRow(activeTimeline.GetUntracked()); ok {
+									app.RewindTargetRow.Set(&row)
 								}
 							}
-							copyAgentLink := func() {
-								if ag := app.SelectedAgent(); ag != nil {
-									app.CopyAgentLink(ag.ID)
-								}
-							}
-							forkAgent := func() {
-								if ag := app.SelectedAgent(); ag != nil {
-									app.ForkAgent(ag.ID, 0)
-								}
-							}
-							rewindAgent := func() {
-								rows := activeTimeline.GetUntracked()
-								for i := len(rows) - 1; i >= 0; i-- {
-									if rows[i].Item.Type == protocol.TimelineUserMessage {
-										rCopy := rows[i]
-										app.RewindTargetRow.Set(&rCopy)
-										return
-									}
-								}
-								if len(rows) > 0 {
-									rCopy := rows[len(rows)-1]
-									app.RewindTargetRow.Set(&rCopy)
-								}
-							}
-							return core.Show{
-								When: func() bool { return isCompact != nil && isCompact() },
-								Then: func(cx *core.Scope) core.Node {
-									return core.View{
-										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink},
-										Children: []core.Node{
-											ui.IconButton{
-												TestID:    "btn-chat-find",
-												Icon:      lucide.FileSearch,
-												Size:      28,
-												Selected:  convState.SearchOpen,
-												LabelFunc: func() string { return locales.ChatFindPlaceholder(cx) },
-												OnPress:   toggleFind,
-											},
-											ui.IconButton{
-												TestID:    "btn-rewind-agent",
-												Icon:      lucide.RotateCcw,
-												Size:      28,
-												LabelFunc: func() string { return locales.AgentRewind(cx) },
-												OnPress:   rewindAgent,
-											},
-											autoCompactMenu(cx, app),
-											ui.Menu{
-												TestID:       "btn-chat-more-actions",
-												Open:         chatMoreOpen.Get,
-												OnOpenChange: func(open bool, _ base.Reason) { chatMoreOpen.Set(open) },
-												Presentation: base.PresentSheet,
-												Trigger: ui.Button{
-													TestID:  "btn-chat-more-trigger",
-													Icon:    lucide.Ellipsis,
-													Variant: ui.ButtonGhost,
-													Size:    ui.SizeSmall,
-												},
-												Children: []core.Node{
-													ui.MenuItem{
-														TestID:   "btn-context-window-details",
-														Icon:     lucide.Gauge,
-														TextFunc: func() string { return locales.ContextWindowTitle(cx) },
-														OnSelect: func() { chatMoreOpen.Set(false); app.ContextWindowOpen.Set(true) },
-													},
-													ui.MenuItem{
-														TestID:   "btn-search-chats",
-														Icon:     lucide.Search,
-														TextFunc: func() string { return locales.SearchChatsTitle(cx) },
-														OnSelect: func() { chatMoreOpen.Set(false); app.ChatSearchOpen.Set(true) },
-													},
-													ui.MenuItem{
-														TestID:   "btn-export-chat",
-														Icon:     lucide.Download,
-														TextFunc: func() string { return locales.ChatExportMarkdown(cx) },
-														OnSelect: func() { chatMoreOpen.Set(false); exportChat() },
-													},
-													ui.MenuItem{
-														TestID:   "btn-import-session",
-														Icon:     lucide.ClockFading,
-														TextFunc: func() string { return locales.ImportSessionTitle(cx) },
-														OnSelect: func() { chatMoreOpen.Set(false); app.ImportSessionOpen.Set(true) },
-													},
-													ui.MenuItem{
-														TestID:   "btn-side-chat",
-														Icon:     lucide.MessageSquarePlus,
-														TextFunc: func() string { return locales.SideChatAsk(cx) },
-														OnSelect: func() { chatMoreOpen.Set(false); app.AskInSideChat() },
-													},
-													ui.MenuItem{
-														TestID:   "btn-fork-agent",
-														Icon:     lucide.GitFork,
-														TextFunc: func() string { return locales.AgentFork(cx) },
-														OnSelect: func() { chatMoreOpen.Set(false); forkAgent() },
-													},
-													ui.MenuItem{
-														TestID:   "btn-regenerate-agent-title",
-														Icon:     lucide.Sparkles,
-														TextFunc: func() string { return locales.TitleRegenerate(cx) },
-														Disabled: func() bool { return app.Titles.AgentRunning(app.SelectedAgentID.Get()) },
-														OnSelect: func() { chatMoreOpen.Set(false); app.Titles.RegenerateAgent(app.SelectedAgentID.GetUntracked()) },
-													},
-													ui.MenuItem{
-														TestID:   "btn-move-agent",
-														Icon:     lucide.ArrowRightLeft,
-														TextFunc: func() string { return locales.AgentMoveAction(cx) },
-														OnSelect: func() {
-															chatMoreOpen.Set(false)
-															if ag := app.SelectedAgent(); ag != nil {
-																app.AgentMove.Open(ag.ID, "", "")
-															}
-														},
-													},
-													ui.MenuItem{
-														TestID:   "btn-copy-agent-link",
-														Icon:     lucide.Link,
-														TextFunc: func() string { return locales.ComposerCopyAgentLink(cx) },
-														OnSelect: func() { chatMoreOpen.Set(false); copyAgentLink() },
-													},
-													ui.MenuItem{
-														TestID:   "btn-archive-agent",
-														Icon:     lucide.Archive,
-														TextFunc: func() string { return locales.AgentArchive(cx) },
-														OnSelect: func() { chatMoreOpen.Set(false); archiveAgent() },
-													},
-												},
-											},
-										},
-									}
-								},
-								Else: func(cx *core.Scope) core.Node {
-									return core.View{
-										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
-										Children: []core.Node{
-											ui.IconButton{
-												TestID:    "btn-context-window-details",
-												Icon:      lucide.Gauge,
-												Size:      26,
-												LabelFunc: func() string { return locales.ContextWindowTitle(cx) },
-												OnPress:   func() { app.ContextWindowOpen.Set(true) },
-											},
-											autoCompactMenu(cx, app),
-											ui.IconButton{
-												TestID:    "btn-chat-find",
-												Icon:      lucide.FileSearch,
-												Size:      26,
-												Selected:  convState.SearchOpen,
-												LabelFunc: func() string { return locales.ChatFindPlaceholder(cx) },
-												OnPress:   toggleFind,
-											},
-											timelinePromptsMenu(cx, app, app.SelectedAgentID.Get, timelineView.Get),
-											ui.IconButton{
-												TestID:    "btn-export-chat",
-												Icon:      lucide.Download,
-												Size:      26,
-												LabelFunc: func() string { return locales.ChatExportMarkdown(cx) },
-												OnPress:   exportChat,
-											},
-											ui.IconButton{
-												TestID:    "btn-search-chats",
-												Icon:      lucide.Search,
-												Size:      26,
-												LabelFunc: func() string { return shortcuts.Label(cx, "search.chats") },
-												Tooltip:   shortcuts.Tooltip(cx, app, "search.chats"),
-												OnPress:   func() { app.ChatSearchOpen.Set(true) },
-											},
-											ui.IconButton{
-												TestID:    "btn-import-session",
-												Icon:      lucide.ClockFading,
-												Size:      26,
-												LabelFunc: func() string { return locales.ImportSessionTitle(cx) },
-												OnPress:   func() { app.ImportSessionOpen.Set(true) },
-											},
-											ui.IconButton{
-												TestID:    "btn-side-chat",
-												Icon:      lucide.MessageSquarePlus,
-												Size:      26,
-												LabelFunc: func() string { return locales.SideChatAsk(cx) },
-												OnPress:   app.AskInSideChat,
-											},
-											ui.IconButton{
-												TestID:    "btn-fork-agent",
-												Icon:      lucide.GitFork,
-												Size:      26,
-												LabelFunc: func() string { return locales.AgentFork(cx) },
-												OnPress:   forkAgent,
-											},
-											ui.IconButton{
-												TestID:    "btn-rewind-agent",
-												Icon:      lucide.RotateCcw,
-												Size:      26,
-												LabelFunc: func() string { return locales.AgentRewind(cx) },
-												OnPress:   rewindAgent,
-											},
-											ui.IconButton{
-												TestID:    "btn-copy-agent-link",
-												Icon:      lucide.Link,
-												Size:      26,
-												LabelFunc: func() string { return locales.ComposerCopyAgentLink(cx) },
-												OnPress:   copyAgentLink,
-											},
-											ui.IconButton{
-												TestID:    "btn-archive-agent",
-												Icon:      lucide.Archive,
-												Size:      26,
-												LabelFunc: func() string { return locales.AgentArchive(cx) },
-												OnPress:   archiveAgent,
-											},
-										},
-									}
-								},
-							}
+							return chatHeader(cx, app, isCompact, convState, rewind, timelineView.Get)
 						},
 					},
 				},
@@ -505,10 +263,21 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 	})
 	mentions, triggers := composerTriggers(cx, app)
 	// "#" lists the forge's items, which a list asks for once per query, so they load while the composer holds the focus over a checkout with a forge, once per workspace rather than on each keystroke.
+	// "/" also lists the board cards to run while an agent is on screen, loaded as the composer takes the focus.
 	cx.Effect(func() {
 		if composerFocused.Get() && app.CurrentForge() != nil {
 			app.EnsureForgeItems()
 		}
+	})
+	cx.Effect(func() {
+		if !composerFocused.Get() || app.SelectedAgentID.Get() == "" || app.SelectedWorkspaceID.Get() == "" {
+			return
+		}
+		cx.Untrack(func() {
+			if ws := app.SelectedWorkspace(); ws != nil && ws.ProjectID != "" {
+				app.Boards.Load(ws.ProjectID)
+			}
+		})
 	})
 	cx.Effect(func() {
 		app.SelectedAgentID.Get()
@@ -723,7 +492,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 														},
 													}
 												}
-												if att.Type == protocol.AttachmentResponseQuote || att.Type == protocol.AttachmentSideChatResult {
+												if protocol.IsContextAttachment(att) {
 													return sentQuoteChip(cx, att)
 												}
 												if protocol.IsForgeAttachment(att) {
@@ -1160,157 +929,80 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 	}
 }
 
+// composerAccessories are the composer's left controls: attach files, and the agent configuration chip.
 func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
-	colors := ui.ColorsOf(cx)
-
-	compactChip := func(testID string, icon func() *core.SVG, text func() string) core.Node {
-		return core.View{
-			TestID: testID,
-			Style: core.Style{
-				Direction:    core.Row,
-				AlignItems:   core.AlignCenter,
-				Gap:          4,
-				Padding:      core.Symmetric(4, 7),
-				CornerRadius: 6,
-			},
-			Children: []core.Node{
-				// SVGFunc keeps the provider chip's brand mark in step with the selected provider.
-				core.Icon{
-					SVGFunc:   icon,
-					Style:     core.Style{Width: core.Pt(13), Height: core.Pt(13), FlexShrink: core.Shrink(0)},
-					StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
-				},
-				core.Text{
-					ContentFunc: text,
-					MaxLines:    1,
-					Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
-					StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
-				},
-				ui.Icon(lucide.ChevronDown, 11, colors.Muted),
-			},
-		}
-	}
-
-	return core.Scroll{
-		Horizontal: true,
-		Style:      core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+	return core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
-				Children: []core.Node{
-					// + Attach file/image button (uploads via binary file transfer!)
-					ui.IconButton{
-						TestID:    "btn-attach-file",
-						Icon:      lucide.Plus,
-						Size:      26,
-						LabelFunc: func() string { return locales.ComposerAttach(cx) },
-						OnPress: func() {
-							cx.PickFiles(core.PickFilesOptions{Multiple: true, Title: locales.ComposerAttach(cx)}, func(files []core.File, err error) {
-								if err != nil {
-									return
-								}
-								for _, f := range files {
-									if f.Path != "" {
-										app.AttachLocalFile(f.Path)
-									}
-								}
-							})
-						},
-					},
-
-					// Forge issue / change request picker, shown when origin is on a recognized forge.
-					core.Show{
-						When: func() bool { return app.CurrentForge() != nil },
-						Then: func(cx *core.Scope) core.Node { return composerForgeMenu(cx, app) },
-					},
-
-					// Board cards to run in the open agent's chat.
-					core.Show{
-						When: func() bool {
-							ws := app.SelectedWorkspace()
-							return app.SelectedAgentID.Get() != "" && ws != nil && ws.ProjectID != ""
-						},
-						Then: func(cx *core.Scope) core.Node { return composerBoardsMenu(cx, app) },
-					},
-
-					// Provider, model, mode, thinking and provider option controls
-					core.Group(composerProviderControls(cx, app, compactChip)),
-
-					// Profile quick-picker chip
-					core.Show{
-						When: func() bool { return len(app.ApplicableProfiles()) > 0 },
-						Then: func(cx *core.Scope) core.Node {
-							profileOpen := core.NewSignal(cx, false)
-							profileLabel := func() string {
-								pid := app.SelectedProfileID.Get()
-								for _, p := range app.Profiles.Get() {
-									if p.ID == pid {
-										return p.Name
-									}
-								}
-								return locales.ProfilePickerLabel(cx)
+			// Attach files and images (uploaded as binary file transfers).
+			ui.IconButton{
+				TestID:    "btn-attach-file",
+				Icon:      lucide.Paperclip,
+				Size:      26,
+				LabelFunc: func() string { return locales.ComposerAttach(cx) },
+				OnPress: func() {
+					cx.PickFiles(core.PickFilesOptions{Multiple: true, Title: locales.ComposerAttach(cx)}, func(files []core.File, err error) {
+						if err != nil {
+							return
+						}
+						for _, f := range files {
+							if f.Path != "" {
+								app.AttachLocalFile(f.Path)
 							}
-							return ui.Menu{
-								Open:         profileOpen.Get,
-								OnOpenChange: func(open bool, _ base.Reason) { profileOpen.Set(open) },
-								Face:         compactChip("composer-profile", lucide.UserCheck, profileLabel),
-								Children: []core.Node{
-									core.Each(app.ApplicableProfiles, func(p protocol.AgentProfile) string { return p.ID },
-										func(cx *core.Scope, item func() protocol.AgentProfile, _ func() int) core.Node {
-											p := item()
-											return ui.MenuItem{
-												Text: p.Name,
-												OnSelect: func() {
-													profileOpen.Set(false)
-													app.ApplyProfile(p)
-												},
-											}
-										}),
-								},
-							}
-						},
-					},
+						}
+					})
 				},
 			},
+			composerConfigMenu(cx, app),
 		},
 	}
 }
 
+// composerTrailing is the microphone, which dictates on a press and opens the voice conversation on a long press, and Send's ▾, both just before Send or Stop.
 func composerTrailing(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	recording := app.VoiceRecording.Get
 	return core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
 		Children: []core.Node{
-			contextMeter(cx, app),
-			composerStashMenu(cx, app),
-			composerSendMenu(cx, app),
-			ui.IconButton{
-				TestID: "btn-voice-overlay",
-				Icon:   lucide.AudioLines,
+			ui.Press{
+				TestID: "composer-mic",
 				LabelFunc: func() string {
-					return locales.VoiceOverlayTitle(cx)
-				},
-				OnPress: func() {
-					app.VoiceOverlayOpen.Set(true)
-				},
-			},
-			ui.IconButton{
-				TestID: "btn-voice-dictate",
-				Icon: func() *core.SVG {
-					if app.VoiceRecording.Get() {
-						return lucide.MicOff()
-					}
-					return lucide.Mic()
-				},
-				LabelFunc: func() string {
-					if app.VoiceRecording.Get() {
+					if recording() {
 						return locales.ComposerVoiceStop(cx)
 					}
 					return locales.ComposerVoice(cx)
 				},
-				OnPress: func() {
-					app.ToggleVoiceDictation(cx)
+				Selected:    recording,
+				Tooltip:     ui.Text(locales.ComposerMicHint(cx), 12, ui.Regular, colors.Text),
+				OnPress:     func() { app.ToggleVoiceDictation(cx) },
+				OnLongPress: func() { app.VoiceOverlayOpen.Set(true) },
+				Style:       core.Style{Width: core.Pt(26), Height: core.Pt(26), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
+				StyleFunc: func() core.Style {
+					if recording() {
+						return core.Style{Background: colors.Hover()}
+					}
+					return core.Style{Hover: &core.Style{Background: colors.Hover()}}
+				},
+				Children: []core.Node{
+					core.Icon{
+						SVGFunc: func() *core.SVG {
+							if recording() {
+								return lucide.MicOff()
+							}
+							return lucide.Mic()
+						},
+						Style: core.Style{Width: core.Pt(15), Height: core.Pt(15)},
+						StyleFunc: func() core.Style {
+							if recording() {
+								return core.Style{Color: colors.Accent()}
+							}
+							return core.Style{Color: colors.Text()}
+						},
+					},
 				},
 			},
+			composerSendMenu(cx, app),
 		},
 	}
 }
@@ -1385,59 +1077,4 @@ func nonEmpty(vals ...string) string {
 		}
 	}
 	return ""
-}
-
-// composerForgeMenu lists the workspace forge's open issues and change requests and attaches the chosen one to the prompt (Paseo's composer "Issues and PRs" context picker), for the pointer; "#" in the draft lists the same items (see composerTriggers).
-func composerForgeMenu(cx *core.Scope, app *state.AppState) core.Node {
-	colors := ui.ColorsOf(cx)
-	open := core.NewSignal(cx, false)
-	fc := app.ForgeComposer
-	return ui.Menu{
-		TestID:    "btn-attach-forge",
-		LabelFunc: func() string { return locales.ComposerAttachForge(cx) },
-		Open:      open.Get,
-		OnOpenChange: func(o bool, _ base.Reason) {
-			open.Set(o)
-			if o {
-				app.RefreshForgeItems()
-			}
-		},
-		Face: core.View{
-			Style: core.Style{Width: core.Pt(26), Height: core.Pt(26), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
-			Children: []core.Node{
-				ui.Icon(lucide.GitPullRequest, 14, colors.Muted),
-			},
-		},
-		Children: []core.Node{
-			core.Show{
-				When: func() bool { return fc.Loading.Get() && len(fc.Items.Get()) == 0 },
-				Then: func(cx *core.Scope) core.Node {
-					return ui.MenuItem{TextFunc: func() string { return locales.ComposerForgeLoading(cx) }, Disabled: func() bool { return true }}
-				},
-			},
-			core.Show{
-				When: func() bool { return !fc.Loading.Get() && len(fc.Items.Get()) == 0 },
-				Then: func(cx *core.Scope) core.Node {
-					return ui.MenuItem{TextFunc: func() string { return locales.ComposerForgeEmpty(cx) }, Disabled: func() bool { return true }}
-				},
-			},
-			core.Each(fc.Items.Get, func(it protocol.ForgeItem) string { return it.Kind + ":" + strconv.Itoa(it.Number) },
-				func(cx *core.Scope, item func() protocol.ForgeItem, _ func() int) core.Node {
-					it := item()
-					icon := lucide.CircleDot
-					if it.Kind == protocol.ForgeItemChangeRequest {
-						icon = lucide.GitPullRequest
-					}
-					return ui.MenuItem{
-						TestID: "forge-item-" + it.Kind + "-" + strconv.Itoa(it.Number),
-						Text:   state.ForgeItemLabel(it),
-						Icon:   icon,
-						OnSelect: func() {
-							open.Set(false)
-							app.AttachForgeItem(it)
-						},
-					}
-				}),
-		},
-	}
 }

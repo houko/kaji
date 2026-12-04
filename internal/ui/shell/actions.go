@@ -22,8 +22,10 @@ func runAction(cx *core.Scope, app *state.AppState, id string) bool {
 	switch id {
 	case "command-center.toggle":
 		sh.CommandFilesOnly.Set(false)
+		sh.CommandComposerOnly.Set(false)
 		app.CommandOpen.Update(func(v bool) bool { return !v })
 	case "command-center.files":
+		sh.CommandComposerOnly.Set(false)
 		sh.CommandFilesOnly.Set(true)
 		app.CommandOpen.Set(true)
 	case "sidebar.toggle.left":

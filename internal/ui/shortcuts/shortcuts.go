@@ -158,6 +158,8 @@ func Label(cx *core.Scope, id string) string {
 		return locales.ComposerSendSteer(cx)
 	case "composer.paste.text":
 		return locales.ComposerPasteAsText(cx)
+	case "agent.config":
+		return locales.ComposerAgentConfig(cx)
 	}
 	if n, ok := strings.CutPrefix(id, "attention.option."); ok {
 		return locales.AttentionOption(cx, n)

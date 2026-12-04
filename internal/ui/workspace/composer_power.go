@@ -13,7 +13,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// Composer power tools (T3 Code): the stash menu, the send options menu, the floating Quote button over a selected response, and the chips of quoted responses and agent references.
+// Composer power tools (T3 Code): Send's ▾ with the stash, the floating Quote button over a selected response, and the chips of quoted responses, review comments and agent references.
 
 // runComposerAction performs a composer keyboard action (state.ScopeComposer) in the main composer.
 func runComposerAction(app *state.AppState, id string) {
@@ -28,11 +28,13 @@ func contextAttachmentIcon(a protocol.AgentAttachment) func() *core.SVG {
 		return lucide.Bot
 	case protocol.AttachmentSideChatResult:
 		return lucide.MessageSquareQuote
+	case protocol.AttachmentReviewComment:
+		return lucide.MessageSquareText
 	}
 	return lucide.TextQuote
 }
 
-// sentQuoteChip shows a quoted excerpt or side chat answer a sent prompt carried; it is not pressable, since the quote is the message's own context.
+// sentQuoteChip shows a quoted excerpt, side chat answer or review comment a sent prompt carried; it is not pressable, since the quote is the message's own context.
 func sentQuoteChip(cx *core.Scope, att protocol.AgentAttachment) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{
@@ -40,86 +42,14 @@ func sentQuoteChip(cx *core.Scope, att protocol.AgentAttachment) core.Node {
 		StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Border()} },
 		Children: []core.Node{
 			ui.Icon(contextAttachmentIcon(att), 12, colors.Muted),
-			core.Text{Content: state.ResponseQuoteLabel(att), MaxLines: 1, Style: core.Style{FontSize: 12, MaxWidth: core.Pt(320)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
+			core.Text{Content: state.ContextAttachmentLabel(att), MaxLines: 1, Style: core.Style{FontSize: 12, MaxWidth: core.Pt(320)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 		},
 	}
 }
 
-// composerIconFace is a menu trigger drawn as a compact icon, as the forge picker's.
-func composerIconFace(cx *core.Scope, icon func() *core.SVG, children ...core.Node) core.Node {
-	colors := ui.ColorsOf(cx)
-	return core.View{
-		Style:    core.Style{Direction: core.Row, Height: core.Pt(26), MinWidth: core.Pt(26), Padding: core.Symmetric(0, 6), Gap: 4, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
-		Children: append([]core.Node{ui.Icon(icon, 14, colors.Muted)}, children...),
-	}
-}
-
-// composerStashMenu is the stash badge: the number of stashed prompts, opening the list to restore or delete one (T3 Code ComposerStashBadge and ComposerStashMenu). It shows only while the stash holds prompts.
-func composerStashMenu(cx *core.Scope, app *state.AppState) core.Node {
-	colors := ui.ColorsOf(cx)
-	open := core.NewSignal(cx, false)
-	return core.Show{
-		When: func() bool { return len(app.Chat.StashEntries()) > 0 },
-		Then: func(cx *core.Scope) core.Node {
-			return ui.Menu{
-				TestID:       "composer-stash",
-				LabelFunc:    func() string { return locales.ComposerStashList(cx) },
-				Open:         open.Get,
-				OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
-				Face: composerIconFace(cx, lucide.Layers, core.Text{
-					ContentFunc: func() string { return strconv.Itoa(len(app.Chat.StashEntries())) },
-					Style:       core.Style{FontSize: 11.5, FontWeight: core.FontWeightMedium, FontFamily: ui.Mono},
-					StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
-				}),
-				Children: []core.Node{
-					core.Each(app.Chat.StashEntries, func(e state.PromptStashEntry) string { return e.ID },
-						func(cx *core.Scope, item func() state.PromptStashEntry, index func() int) core.Node {
-							return ui.MenuItem{
-								TestID: "composer-stash-entry-" + strconv.Itoa(index()),
-								Icon:   lucide.ArchiveRestore,
-								TextFunc: func() string {
-									e := item()
-									if s := state.PromptStashSnippet(e); s != "" {
-										return s
-									}
-									return locales.ComposerStashAttachments(cx, len(e.Attachments))
-								},
-								Trailing: core.View{
-									Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
-									Children: []core.Node{
-										ui.IconButton{
-											TestID:    "composer-stash-save-prompt-" + strconv.Itoa(index()),
-											Icon:      lucide.BookmarkPlus,
-											Size:      20,
-											LabelFunc: func() string { return locales.SavedPromptSaveAs(cx) },
-											OnPress: func() {
-												open.Set(false)
-												app.Prompts.SaveStashAsPrompt(item().ID)
-											},
-										},
-										ui.IconButton{
-											TestID:    "composer-stash-delete-" + strconv.Itoa(index()),
-											Icon:      lucide.X,
-											Size:      20,
-											LabelFunc: func() string { return locales.ComposerStashDelete(cx) },
-											OnPress:   func() { app.Chat.DeleteStash(item().ID) },
-										},
-									},
-								},
-								OnSelect: func() {
-									open.Set(false)
-									app.Chat.RestoreStash(item().ID)
-								},
-							}
-						}),
-				},
-			}
-		},
-	}
-}
-
-// composerSendMenu offers the alternate sends beside Send: start in the background from a new-agent draft, send and start a new agent from an agent, and steer a running turn (T3 Code composer.sendBackground, composer.sendAndNewThread and composer.sendAlternate), then the saved prompts to run.
+// composerSendMenu is Send's ▾: the alternate sends, start in the background from a new-agent draft, send and start a new agent from an agent, and steer a running turn (T3 Code composer.sendBackground, composer.sendAndNewThread and composer.sendAlternate), stashing the draft and the stashed prompts to restore or delete (T3 Code ComposerStashMenu), the saved prompts to run, and More… for the rest of the composer's commands in the command center.
 func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
 	open := core.NewSignal(cx, false)
 	empty := func() bool { return strings.TrimSpace(app.ComposerDraft.Get()) == "" }
 	key := func(id string) string { return app.Shell.ShortcutCombo(id) }
@@ -129,7 +59,12 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		Placement:    core.PlaceTop,
-		Face:         composerIconFace(cx, lucide.ChevronUp),
+		Align:        core.AlignEnd,
+		Face: core.View{
+			Style:    core.Style{Direction: core.Row, Height: core.Pt(26), MinWidth: core.Pt(22), Padding: core.Symmetric(0, 4), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
+			Children: []core.Node{ui.Icon(lucide.ChevronDown, 14, colors.Muted)},
+		},
+		MaxHeight: 420,
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				if app.SelectedAgentID.Get() == "" {
@@ -184,7 +119,71 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 					app.Chat.StashComposer()
 				},
 			},
+			composerStashItems(cx, app, func() { open.Set(false) }),
 			composerPromptItems(cx, app, func() { open.Set(false) }),
+			ui.MenuSeparator{},
+			ui.MenuItem{
+				TestID:   "composer-send-more",
+				Icon:     lucide.Ellipsis,
+				TextFunc: func() string { return locales.ComposerSendMore(cx) },
+				OnSelect: func() {
+					open.Set(false)
+					app.Shell.OpenComposerCommands()
+				},
+			},
+		},
+	}
+}
+
+// composerStashItems lists the stashed prompts in Send's ▾, newest first, to restore one, save it as a prompt or delete it; they show only while the stash holds prompts.
+func composerStashItems(cx *core.Scope, app *state.AppState, closeMenu func()) core.Node {
+	return core.Show{
+		When: func() bool { return len(app.Chat.StashEntries()) > 0 },
+		Then: func(cx *core.Scope) core.Node {
+			return core.Group{
+				ui.MenuSeparator{},
+				ui.MenuLabel{Text: locales.ComposerStashList(cx)},
+				core.Each(app.Chat.StashEntries, func(e state.PromptStashEntry) string { return e.ID },
+					func(cx *core.Scope, item func() state.PromptStashEntry, index func() int) core.Node {
+						return ui.MenuItem{
+							TestID: "composer-stash-entry-" + strconv.Itoa(index()),
+							Icon:   lucide.ArchiveRestore,
+							TextFunc: func() string {
+								e := item()
+								if s := state.PromptStashSnippet(e); s != "" {
+									return s
+								}
+								return locales.ComposerStashAttachments(cx, len(e.Attachments))
+							},
+							Trailing: core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
+								Children: []core.Node{
+									ui.IconButton{
+										TestID:    "composer-stash-save-prompt-" + strconv.Itoa(index()),
+										Icon:      lucide.BookmarkPlus,
+										Size:      20,
+										LabelFunc: func() string { return locales.SavedPromptSaveAs(cx) },
+										OnPress: func() {
+											closeMenu()
+											app.Prompts.SaveStashAsPrompt(item().ID)
+										},
+									},
+									ui.IconButton{
+										TestID:    "composer-stash-delete-" + strconv.Itoa(index()),
+										Icon:      lucide.X,
+										Size:      20,
+										LabelFunc: func() string { return locales.ComposerStashDelete(cx) },
+										OnPress:   func() { app.Chat.DeleteStash(item().ID) },
+									},
+								},
+							},
+							OnSelect: func() {
+								closeMenu()
+								app.Chat.RestoreStash(item().ID)
+							},
+						}
+					}),
+			}
 		},
 	}
 }
@@ -227,44 +226,6 @@ func quoteSelectionButton(cx *core.Scope, app *state.AppState, agentID func() st
 					},
 				},
 			}
-		},
-	}
-}
-
-// composerBoardsMenu lists the To do cards of the workspace's project boards; choosing one puts its prompt and attachments in this composer and links the card to the open agent, whose next finished turn moves it to review (Alma's ▶ run a card in the open chat).
-func composerBoardsMenu(cx *core.Scope, app *state.AppState) core.Node {
-	open := core.NewSignal(cx, false)
-	return ui.Menu{
-		TestID:    "btn-composer-boards",
-		LabelFunc: func() string { return locales.ComposerBoards(cx) },
-		Open:      open.Get,
-		OnOpenChange: func(o bool, _ base.Reason) {
-			open.Set(o)
-			if ws := app.SelectedWorkspace(); o && ws != nil {
-				app.Boards.Load(ws.ProjectID)
-			}
-		},
-		Face: composerIconFace(cx, lucide.SquareKanban),
-		Children: []core.Node{
-			core.Show{
-				When: func() bool { return len(app.Boards.TodoCardsForComposer()) == 0 },
-				Then: func(cx *core.Scope) core.Node {
-					return ui.MenuItem{TextFunc: func() string { return locales.ComposerBoardsEmpty(cx) }, Disabled: func() bool { return true }}
-				},
-			},
-			core.Each(app.Boards.TodoCardsForComposer, func(c protocol.BoardCard) string { return c.ID },
-				func(cx *core.Scope, item func() protocol.BoardCard, _ func() int) core.Node {
-					c := item()
-					return ui.MenuItem{
-						TestID: "composer-board-card-" + c.ID,
-						Text:   c.Title,
-						Icon:   lucide.Play,
-						OnSelect: func() {
-							open.Set(false)
-							app.Boards.RunInChat(c)
-						},
-					}
-				}),
 		},
 	}
 }

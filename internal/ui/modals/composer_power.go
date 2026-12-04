@@ -66,3 +66,15 @@ func composerItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 	}
 	return out
 }
+
+// composerCommandItems are the palette's rows that Send's More… opens on: the composer's commands and keys, and the saved prompts.
+func composerCommandItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
+	composer, prompts := locales.ShortcutGroupComposer(cx), locales.SavedPromptsSection(cx)
+	var out []base.CommandItem
+	for _, it := range commandItems(cx, app, nil) {
+		if it.Group == composer || it.Group == prompts {
+			out = append(out, it)
+		}
+	}
+	return out
+}

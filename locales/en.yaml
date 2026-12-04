@@ -406,6 +406,12 @@ composerVoice:
   message: Dictate
 composerVoiceStop:
   message: Stop dictation
+composerMicHint:
+  message: "Dictate · hold for a voice conversation"
+  description: "Tooltip of the composer microphone: a press dictates, a long press opens the voice conversation."
+composerAgentConfig:
+  message: "Agent configuration"
+  description: "The composer chip and its menu that pick the provider, model, mode, thinking effort, options and profile."
 composerCommands:
   message: Slash commands
 composerQueuedCount:
@@ -1216,6 +1222,9 @@ visualOpenLink:
   message: "Open"
 contextWindowTitle:
   message: Context Window Breakdown
+contextWindowUsage:
+  message: "Context window {percent}"
+  description: "Accessibility name of the chat header context ring, such as Context window 41%."
 contextInputTokens:
   message: Input tokens
 contextCachedTokens:
@@ -2542,16 +2551,8 @@ gitNoOpenMRs:
   message: No open merge requests found.
 gitCreateMR:
   message: Create merge request
-composerAttachForge:
-  message: Attach issue or pull request
-composerForgeEmpty:
-  message: No open issues or pull requests
 composerBoards:
   message: Run a board card in this chat
-composerBoardsEmpty:
-  message: No cards in To do
-composerForgeLoading:
-  message: Loading issues and pull requests…
 metadataGenerate:
   message: "Generate"
 metadataGenerating:
@@ -3352,6 +3353,11 @@ composerReplaceDraft:
   message: Replace
 composerSendOptions:
   message: Send options
+composerSendMore:
+  message: "More…"
+  description: "Last item of the Send menu; opens the command center on the composer commands."
+chatMoreActions:
+  message: "More chat actions"
 composerSendBackground:
   message: Start in background
 composerSendAndNew:

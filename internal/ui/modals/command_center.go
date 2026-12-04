@@ -34,6 +34,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			query.Set("")
 			fileHits.Set(nil)
 			sh.CommandFilesOnly.Set(false)
+			sh.CommandComposerOnly.Set(false)
 		})
 	})
 	onQuery := func(q string) {
@@ -88,6 +89,9 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 	items := func() []base.CommandItem {
 		if sh.CommandFilesOnly.Get() {
 			return fileItems()
+		}
+		if sh.CommandComposerOnly.Get() {
+			return composerCommandItems(cx, app)
 		}
 		return commandItems(cx, app, fileItems())
 	}

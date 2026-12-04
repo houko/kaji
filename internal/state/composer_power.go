@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -360,10 +361,13 @@ func (s *AppState) attachOnceTo(draftKey string, att protocol.AgentAttachment) {
 	s.Chat.appendAttachment(draftKey, att)
 }
 
-// ContextAttachmentLabel is the chip text of a quoted response, a side chat's answer or an agent reference.
+// ContextAttachmentLabel is the chip text of a quoted response, a side chat's answer, an agent reference or a review comment, which names the comment's file and line.
 func ContextAttachmentLabel(a protocol.AgentAttachment) string {
-	if a.Type == protocol.AttachmentResponseQuote || a.Type == protocol.AttachmentSideChatResult {
+	switch a.Type {
+	case protocol.AttachmentResponseQuote, protocol.AttachmentSideChatResult:
 		return ResponseQuoteLabel(a)
+	case protocol.AttachmentReviewComment:
+		return path.Base(a.Name)
 	}
 	return "@" + clipRunes(a.Name, 48)
 }
