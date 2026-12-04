@@ -3738,8 +3738,6 @@ homeReplyPlaceholder:
   message: "エージェントに返信"
 homeDenyPlaceholder:
   message: "理由を添えて拒否"
-homeNoSelection:
-  message: "行を選択するとここに表示されます。"
 homeWakes:
   message: "次は {time}"
 shellNewTerminal:

@@ -3773,8 +3773,6 @@ homeReplyPlaceholder:
   message: "Reply to the agent"
 homeDenyPlaceholder:
   message: "Deny with a reason"
-homeNoSelection:
-  message: "Select a row to see it here."
 homeWakes:
   message: "next {time}"
   description: "Snoozed section header: when the first snoozed workspace wakes; time is a wake label such as Tomorrow 09:00."

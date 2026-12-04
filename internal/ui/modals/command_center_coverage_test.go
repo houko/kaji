@@ -198,6 +198,11 @@ func TestHomeListPaletteRows(t *testing.T) {
 		app.Home.Show(false)
 	})
 	ui.Settle()
+	if got := shown(); got["reply"] {
+		t.Errorf("list.reply shows without the detail pane its reply box is in: %v", got)
+	}
+	ui.Post(func() { app.Home.DetailShown.Set(true) })
+	ui.Settle()
 	got := shown()
 	for _, id := range []string{"down", "up", "open", "approve", "approve_always", "deny", "reply", "done", "snooze", "unread", "select", "dispatch"} {
 		if !got[id] {

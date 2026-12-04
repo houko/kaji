@@ -242,6 +242,8 @@ type HomeState struct {
 	FocusDispatch *core.Signal[bool]
 	FocusList     *core.Signal[bool]
 	FocusReply    *core.Signal[bool]
+	// DetailShown is whether the window is wide enough for the detail pane, whose reply box list.reply focuses; the view sets it.
+	DetailShown *core.Signal[bool]
 
 	// frozen is the layout held while a FreezeReason is on (Freeze), nil otherwise.
 	frozen *core.Signal[[]SidebarSection]
@@ -264,6 +266,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		FocusDispatch:  core.NewSignal(cx, false),
 		FocusList:      core.NewSignal(cx, false),
 		FocusReply:     core.NewSignal(cx, false),
+		DetailShown:    core.NewSignal(cx, false),
 		frozen:         core.NewSignalFunc(cx, []SidebarSection(nil), nil),
 	}
 	h.Sections = core.NewMemoFunc(cx, func() []HomeSectionView {
@@ -586,6 +589,8 @@ func (h *HomeState) Offers(id string) bool {
 		return r.HasCard && h.app.CardOffers(r.Card, strings.TrimPrefix(id, "list."))
 	case "list.dispatch":
 		return true
+	case "list.reply":
+		return h.DetailShown.Get()
 	}
 	if n, isOption := strings.CutPrefix(id, "list.option."); isOption {
 		return r.HasCard && h.app.CardOffers(r.Card, "option."+n)

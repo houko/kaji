@@ -2228,7 +2228,6 @@ const (
 	textHomeReply
 	textHomeReplyPlaceholder
 	textHomeDenyPlaceholder
-	textHomeNoSelection
 	textShellNewTerminal
 	textShellToggleReview
 	textShellToggleTerminal
@@ -3906,7 +3905,6 @@ var keyOfText = [numTexts]string{
 	"homeReply",
 	"homeReplyPlaceholder",
 	"homeDenyPlaceholder",
-	"homeNoSelection",
 	"shellNewTerminal",
 	"shellToggleReview",
 	"shellToggleTerminal",
@@ -5582,7 +5580,6 @@ var textsEn = i18n.NewTexts(""+
 	"Reply"+
 	"Reply to the agent"+
 	"Deny with a reason"+
-	"Select a row to see it here."+
 	"New terminal"+
 	"Toggle Review"+
 	"Toggle Terminal"+
@@ -7255,7 +7252,6 @@ var textsEn = i18n.NewTexts(""+
 		5,
 		18,
 		18,
-		28,
 		12,
 		13,
 		15,
@@ -8931,7 +8927,6 @@ var textsJa = i18n.NewTexts(""+
 	"返信"+
 	"エージェントに返信"+
 	"理由を添えて拒否"+
-	"行を選択するとここに表示されます。"+
 	"新しいターミナル"+
 	"レビューを切り替え"+
 	"ターミナルを切り替え"+
@@ -10604,7 +10599,6 @@ var textsJa = i18n.NewTexts(""+
 		6,
 		27,
 		24,
-		51,
 		24,
 		27,
 		30,
@@ -12280,7 +12274,6 @@ var textsZhHans = i18n.NewTexts(""+
 	"回复"+
 	"回复智能体"+
 	"填写理由并拒绝"+
-	"选择一行即可在此查看。"+
 	"新建终端"+
 	"切换审阅"+
 	"切换终端"+
@@ -13953,7 +13946,6 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		15,
 		21,
-		33,
 		12,
 		12,
 		12,
@@ -34781,13 +34773,6 @@ func HomeDenyPlaceholder(cx *core.Scope) string { return For(cx).HomeDenyPlaceho
 
 // HomeDenyPlaceholder is the package's HomeDenyPlaceholder in the language of msgs.
 func (msgs Messages) HomeDenyPlaceholder() string { return msgs.text(textHomeDenyPlaceholder) }
-
-// HomeNoSelection says "Select a row to see it here."
-// in the language the app shows under cx.
-func HomeNoSelection(cx *core.Scope) string { return For(cx).HomeNoSelection() }
-
-// HomeNoSelection is the package's HomeNoSelection in the language of msgs.
-func (msgs Messages) HomeNoSelection() string { return msgs.text(textHomeNoSelection) }
 
 // HomeWakes says "next {time}"
 // in the language the app shows under cx.

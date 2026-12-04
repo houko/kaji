@@ -11,7 +11,7 @@ var listShortcuts = append([]ShortcutAction{
 	{ID: "list.approve_always", Default: "shift+a", Group: ShortcutGroupWorkspace, Scope: ScopeList, Run: func(app *AppState) bool { return app.Home.Approve(true) }},
 	{ID: "list.deny", Default: "d", Group: ShortcutGroupWorkspace, Scope: ScopeList, Run: func(app *AppState) bool { return app.Home.Deny() }},
 	{ID: "list.reply", Default: "r", Group: ShortcutGroupWorkspace, Scope: ScopeList, Run: func(app *AppState) bool {
-		if _, ok := app.Home.selectedUntracked(); !ok {
+		if _, ok := app.Home.selectedUntracked(); !ok || !app.Home.DetailShown.GetUntracked() {
 			return false
 		}
 		app.Home.FocusReply.Set(true)

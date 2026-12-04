@@ -88,6 +88,11 @@ func homeEmpty(cx *core.Scope, app *state.AppState) core.Node {
 func homeBody(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	wide := core.NewMemo(cx, func() bool { return cx.Env().Window().Width >= homeDetailMinWidth })
+	cx.Effect(func() {
+		on := wide.Get()
+		cx.Untrack(func() { app.Home.DetailShown.Set(on) })
+	})
+	cx.Cleanup(func() { app.Home.DetailShown.Set(false) })
 	return core.View{
 		Style: core.Style{FlexGrow: 1, Direction: core.Row, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
@@ -786,20 +791,23 @@ func homeRowActions(cx *core.Scope, app *state.AppState, row func() state.HomeRo
 					}
 				},
 			},
+			// The options are those of the form's active question, which moves on as the user picks (PickQuestionDigit).
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				r := row()
 				if !r.HasCard || r.Card.Kind != state.SlotQuestion || r.Card.Question.Kind == state.QuestionKindPlan {
 					return core.Group{}
 				}
+				qs := r.Card.Question.Questions
+				active := app.QuestionAnswerOf(r.Card.Question).Active
+				if active >= len(qs) {
+					return core.Group{}
+				}
 				var out core.Group
 				for n := 1; n <= 9; n++ {
-					if !core.Untracked(cx, func() bool { return app.CardOffers(r.Card, "option."+strconv.Itoa(n)) }) {
+					if !app.CardOffers(r.Card, "option."+strconv.Itoa(n)) {
 						break
 					}
-					label := ""
-					if qs := r.Card.Question.Questions; len(qs) > 0 && n <= len(qs[0].Options) {
-						label = qs[0].Options[n-1].Label
-					}
+					label := qs[active].Options[n-1].Label
 					out = append(out, small("home-option-"+key+"-"+strconv.Itoa(n), func() string { return strconv.Itoa(n) + " " + label }, ui.ButtonOutline, func() { app.PickCardOption(row().Card, n) }))
 				}
 				return out
@@ -926,12 +934,6 @@ func homeDetail(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 						homeReply(cx, app, row),
-					}
-				},
-				Else: func(cx *core.Scope) core.Node {
-					return core.View{
-						Style:    core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(24)},
-						Children: []core.Node{ui.Textf(func() string { return locales.HomeNoSelection(cx) }, 13, ui.Regular, colors.Faint)},
 					}
 				},
 			},

@@ -187,6 +187,11 @@ func TestKajiHomeTriage(t *testing.T) {
 	release()
 	app.WaitFor("id:home-row-"+perm.Workspace.ID, 5*time.Second)
 
+	// r on the list moves to the detail pane's reply box.
+	app.Press("id:home-select-" + ask.Workspace.ID)
+	app.Key("r")
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:home-reply").Focused })
+
 	// 6. A row's Open lands on its agent.
 	app.Press("id:home-open-" + ask.Workspace.ID)
 	app.WaitFor("id:workspace-surface", 5*time.Second)

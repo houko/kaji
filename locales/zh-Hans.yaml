@@ -3738,8 +3738,6 @@ homeReplyPlaceholder:
   message: "回复智能体"
 homeDenyPlaceholder:
   message: "填写理由并拒绝"
-homeNoSelection:
-  message: "选择一行即可在此查看。"
 homeWakes:
   message: "下次 {time}"
 shellNewTerminal:
