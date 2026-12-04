@@ -1288,6 +1288,8 @@ navFleet:
   message: 智能体调度
 navHome:
   message: "主页"
+navMore:
+  message: "更多"
 fleetTitle:
   message: 智能体调度大盘与看板
 fleetSubtitle:
@@ -1522,6 +1524,30 @@ sidebarExpandNested:
   message: "展开嵌套工作区"
 sidebarGroupProject:
   message: 按项目分组
+sidebarSearch:
+  message: "搜索"
+sidebarDisplay:
+  message: "显示"
+sidebarShowBranch:
+  message: "分支"
+sidebarShowSource:
+  message: "来源"
+sidebarShowFilter:
+  message: "按标题筛选"
+sidebarManageLabels:
+  message: "管理标签…"
+sidebarNested:
+  message: "嵌套子工作区"
+sidebarProjectHint:
+  message: "按项目分组？"
+sidebarStatusApproval:
+  message: "待批准"
+sidebarStatusQuestion:
+  message: "有提问"
+sidebarStatusLimit:
+  message: "额度"
+sidebarNotices:
+  message: "通知"
 arenaTitle:
   message: 并行 Worktree 竞技场
 arenaSubtitle:
@@ -1746,14 +1772,10 @@ workspaceMarkRead:
   message: 标记为已读
 workspaceMarkUnread:
   message: 标记为未读
-sidebarInbox:
-  message: "收件箱"
-sidebarModeInbox:
-  message: "切换到收件箱"
-sidebarModeList:
-  message: "切换到工作区列表"
 inboxNeedsYou:
   message: "待处理"
+inboxDrafts:
+  message: "草稿"
 inboxWorking:
   message: "进行中"
 inboxSnoozed:
@@ -3480,6 +3502,10 @@ shortcutListOpen:
   message: "打开该行"
 shortcutListSelect:
   message: "选择该行"
+shortcutListMute:
+  message: "静音或取消静音"
+shortcutJumpWorkspace:
+  message: "前往工作区 {n}"
 shortcutListDispatch:
   message: "转到派发栏"
 shortcutDoneNext:
@@ -3678,8 +3704,6 @@ shellGroupAgent:
   message: "智能体"
 shellGroupArchived:
   message: "已归档的工作区"
-shellGroupByNone:
-  message: "不分组"
 shellGroupByProject:
   message: "按项目分组"
 shellGroupByStatus:
@@ -3850,14 +3874,6 @@ shellShowMore:
   message: "显示更多"
 shellSkip:
   message: "跳过"
-shellStatusAttention:
-  message: "需要处理"
-shellStatusIdle:
-  message: "空闲"
-shellStatusInactive:
-  message: "无智能体"
-shellStatusRunning:
-  message: "运行中"
 shellStepOf:
   message: "第 {step} 步，共 {total} 步"
 shellSuggested:

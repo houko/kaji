@@ -281,6 +281,7 @@ var Parameters = map[string][]string{
 	"PromptLinkAddProject":              {"repo"},
 	"PromptLinkProviderFallback":        {"provider", "fallback"},
 	"PromptLinkModelFallback":           {"model"},
+	"ShortcutJumpWorkspace":             {"n"},
 	"ShortcutTooltip":                   {"action", "key"},
 	"ToolGroupEditedFiles":              {"count"},
 	"ToolGroupCommands":                 {"count"},
@@ -578,6 +579,7 @@ type Translation struct {
 	PromptLinkAddProject              func(repo string) string
 	PromptLinkProviderFallback        func(provider string, fallback string) string
 	PromptLinkModelFallback           func(model string) string
+	ShortcutJumpWorkspace             func(n string) string
 	ShortcutTooltip                   func(action string, key string) string
 	ToolGroupEditedFiles              func(count int) string
 	ToolGroupCommands                 func(count int) string
@@ -1192,6 +1194,7 @@ const (
 	textChatDropFilesHint
 	textNavFleet
 	textNavHome
+	textNavMore
 	textFleetTitle
 	textFleetSubtitle
 	textFleetViewLanes
@@ -1295,6 +1298,18 @@ const (
 	textSidebarCollapseNested
 	textSidebarExpandNested
 	textSidebarGroupProject
+	textSidebarSearch
+	textSidebarDisplay
+	textSidebarShowBranch
+	textSidebarShowSource
+	textSidebarShowFilter
+	textSidebarManageLabels
+	textSidebarNested
+	textSidebarProjectHint
+	textSidebarStatusApproval
+	textSidebarStatusQuestion
+	textSidebarStatusLimit
+	textSidebarNotices
 	textArenaTitle
 	textArenaSubtitle
 	textArenaBaseRepo
@@ -1401,10 +1416,8 @@ const (
 	textTimelineNoPrompts
 	textWorkspaceMarkRead
 	textWorkspaceMarkUnread
-	textSidebarInbox
-	textSidebarModeInbox
-	textSidebarModeList
 	textInboxNeedsYou
+	textInboxDrafts
 	textInboxWorking
 	textInboxSnoozed
 	textInboxDone
@@ -2140,6 +2153,7 @@ const (
 	textShortcutListUp
 	textShortcutListOpen
 	textShortcutListSelect
+	textShortcutListMute
 	textShortcutListDispatch
 	textShortcutDoneNext
 	textChatDetailLevelTitle
@@ -2204,7 +2218,6 @@ const (
 	textShellGroupActions
 	textShellGroupAgent
 	textShellGroupArchived
-	textShellGroupByNone
 	textShellGroupByProject
 	textShellGroupByStatus
 	textShellGroupFiles
@@ -2281,10 +2294,6 @@ const (
 	textShellSelectAll
 	textShellShowMore
 	textShellSkip
-	textShellStatusAttention
-	textShellStatusIdle
-	textShellStatusInactive
-	textShellStatusRunning
 	textShellSuggested
 	textShellTabClone
 	textShellTabFolder
@@ -2870,6 +2879,7 @@ var keyOfText = [numTexts]string{
 	"chatDropFilesHint",
 	"navFleet",
 	"navHome",
+	"navMore",
 	"fleetTitle",
 	"fleetSubtitle",
 	"fleetViewLanes",
@@ -2973,6 +2983,18 @@ var keyOfText = [numTexts]string{
 	"sidebarCollapseNested",
 	"sidebarExpandNested",
 	"sidebarGroupProject",
+	"sidebarSearch",
+	"sidebarDisplay",
+	"sidebarShowBranch",
+	"sidebarShowSource",
+	"sidebarShowFilter",
+	"sidebarManageLabels",
+	"sidebarNested",
+	"sidebarProjectHint",
+	"sidebarStatusApproval",
+	"sidebarStatusQuestion",
+	"sidebarStatusLimit",
+	"sidebarNotices",
 	"arenaTitle",
 	"arenaSubtitle",
 	"arenaBaseRepo",
@@ -3079,10 +3101,8 @@ var keyOfText = [numTexts]string{
 	"timelineNoPrompts",
 	"workspaceMarkRead",
 	"workspaceMarkUnread",
-	"sidebarInbox",
-	"sidebarModeInbox",
-	"sidebarModeList",
 	"inboxNeedsYou",
+	"inboxDrafts",
 	"inboxWorking",
 	"inboxSnoozed",
 	"inboxDone",
@@ -3818,6 +3838,7 @@ var keyOfText = [numTexts]string{
 	"shortcutListUp",
 	"shortcutListOpen",
 	"shortcutListSelect",
+	"shortcutListMute",
 	"shortcutListDispatch",
 	"shortcutDoneNext",
 	"chatDetailLevelTitle",
@@ -3882,7 +3903,6 @@ var keyOfText = [numTexts]string{
 	"shellGroupActions",
 	"shellGroupAgent",
 	"shellGroupArchived",
-	"shellGroupByNone",
 	"shellGroupByProject",
 	"shellGroupByStatus",
 	"shellGroupFiles",
@@ -3959,10 +3979,6 @@ var keyOfText = [numTexts]string{
 	"shellSelectAll",
 	"shellShowMore",
 	"shellSkip",
-	"shellStatusAttention",
-	"shellStatusIdle",
-	"shellStatusInactive",
-	"shellStatusRunning",
 	"shellSuggested",
 	"shellTabClone",
 	"shellTabFolder",
@@ -4546,6 +4562,7 @@ var textsEn = i18n.NewTexts(""+
 	"Images and source files will be uploaded to the active agent"+
 	"Agent Fleet"+
 	"Home"+
+	"More"+
 	"Agent Fleet & Kanban"+
 	"Supervise parallel worktree lanes, review blocked approvals, and adopt winning implementations."+
 	"Active Lanes"+
@@ -4649,6 +4666,18 @@ var textsEn = i18n.NewTexts(""+
 	"Collapse nested workspaces"+
 	"Expand nested workspaces"+
 	"Group by project"+
+	"Search"+
+	"Display"+
+	"Branch"+
+	"Source"+
+	"Filter by title"+
+	"Manage labels…"+
+	"Nest child workspaces"+
+	"Group by project?"+
+	"Approval"+
+	"Question"+
+	"Limit"+
+	"Notices"+
 	"Parallel Worktree Arena"+
 	"Broadcast one prompt to multiple isolated Git worktrees simultaneously, then compare diffs and adopt the best result."+
 	"Base workspace / repository"+
@@ -4755,10 +4784,8 @@ var textsEn = i18n.NewTexts(""+
 	"No prompts yet"+
 	"Mark as read"+
 	"Mark as unread"+
-	"Inbox"+
-	"Switch to inbox"+
-	"Switch to workspace list"+
 	"Needs you"+
+	"Drafts"+
 	"Working"+
 	"Snoozed"+
 	"Done"+
@@ -5494,6 +5521,7 @@ var textsEn = i18n.NewTexts(""+
 	"Previous row"+
 	"Open row"+
 	"Select row"+
+	"Mute or unmute row"+
 	"Go to the dispatch bar"+
 	"Done and next"+
 	"Detail level"+
@@ -5558,7 +5586,6 @@ var textsEn = i18n.NewTexts(""+
 	"Actions"+
 	"Agent"+
 	"Archived workspaces"+
-	"No grouping"+
 	"Group by project"+
 	"Group by status"+
 	"Files"+
@@ -5635,10 +5662,6 @@ var textsEn = i18n.NewTexts(""+
 	"Select all"+
 	"Show more"+
 	"Skip"+
-	"Needs attention"+
-	"Idle"+
-	"No agents"+
-	"Running"+
 	"Suggested from agent history"+
 	"Clone"+
 	"Folder"+
@@ -6219,6 +6242,7 @@ var textsEn = i18n.NewTexts(""+
 		60,
 		11,
 		4,
+		4,
 		20,
 		95,
 		12,
@@ -6322,6 +6346,18 @@ var textsEn = i18n.NewTexts(""+
 		26,
 		24,
 		16,
+		6,
+		7,
+		6,
+		6,
+		15,
+		16,
+		21,
+		17,
+		8,
+		8,
+		5,
+		7,
 		23,
 		117,
 		27,
@@ -6428,10 +6464,8 @@ var textsEn = i18n.NewTexts(""+
 		14,
 		12,
 		14,
-		5,
-		15,
-		24,
 		9,
+		6,
 		7,
 		7,
 		4,
@@ -7167,6 +7201,7 @@ var textsEn = i18n.NewTexts(""+
 		12,
 		8,
 		10,
+		18,
 		22,
 		13,
 		12,
@@ -7231,7 +7266,6 @@ var textsEn = i18n.NewTexts(""+
 		7,
 		5,
 		19,
-		11,
 		16,
 		15,
 		5,
@@ -7308,10 +7342,6 @@ var textsEn = i18n.NewTexts(""+
 		10,
 		9,
 		4,
-		15,
-		4,
-		9,
-		7,
 		28,
 		5,
 		6,
@@ -7895,6 +7925,7 @@ var textsJa = i18n.NewTexts(""+
 	"画像やソースファイルがアクティブなエージェントに添付されます"+
 	"フリート"+
 	"ホーム"+
+	"その他"+
 	"エージェントフリート・カンバン"+
 	"並列 Worktree レーンを監督し、承認待ちを解消して最良の実装を採用します。"+
 	"アクティブ一覧"+
@@ -7998,6 +8029,18 @@ var textsJa = i18n.NewTexts(""+
 	"ネストしたワークスペースを折りたたむ"+
 	"ネストしたワークスペースを展開"+
 	"プロジェクト別表示"+
+	"検索"+
+	"表示"+
+	"ブランチ"+
+	"作成元"+
+	"タイトルで絞り込む"+
+	"ラベルを管理…"+
+	"子ワークスペースを入れ子にする"+
+	"プロジェクト別に表示しますか？"+
+	"承認待ち"+
+	"質問"+
+	"上限"+
+	"お知らせ"+
 	"並列 Worktree アリーナ"+
 	"1つのプロンプトを複数の独立した Git Worktree に同時配信し、差分を比較して最良の結果をマージします。"+
 	"ベースワークスペース / リポジトリ"+
@@ -8104,10 +8147,8 @@ var textsJa = i18n.NewTexts(""+
 	"プロンプトはまだありません"+
 	"既読にする"+
 	"未読にする"+
-	"受信トレイ"+
-	"受信トレイに切り替え"+
-	"ワークスペース一覧に切り替え"+
 	"対応待ち"+
+	"下書き"+
 	"作業中"+
 	"スヌーズ中"+
 	"完了済み"+
@@ -8843,6 +8884,7 @@ var textsJa = i18n.NewTexts(""+
 	"前の行"+
 	"行を開く"+
 	"行を選択"+
+	"ミュートを切り替え"+
 	"ディスパッチバーへ移動"+
 	"完了して次へ"+
 	"詳細レベル"+
@@ -8907,7 +8949,6 @@ var textsJa = i18n.NewTexts(""+
 	"操作"+
 	"エージェント"+
 	"アーカイブ済みのワークスペース"+
-	"グループ化しない"+
 	"プロジェクトでグループ化"+
 	"状態でグループ化"+
 	"ファイル"+
@@ -8984,10 +9025,6 @@ var textsJa = i18n.NewTexts(""+
 	"すべて選択"+
 	"さらに表示"+
 	"スキップ"+
-	"対応が必要"+
-	"待機中"+
-	"エージェントなし"+
-	"実行中"+
 	"エージェント履歴からの候補"+
 	"クローン"+
 	"フォルダ"+
@@ -9568,6 +9605,7 @@ var textsJa = i18n.NewTexts(""+
 		90,
 		12,
 		9,
+		9,
 		45,
 		103,
 		21,
@@ -9671,6 +9709,18 @@ var textsJa = i18n.NewTexts(""+
 		54,
 		45,
 		27,
+		6,
+		6,
+		12,
+		9,
+		27,
+		21,
+		45,
+		45,
+		12,
+		6,
+		6,
+		12,
 		28,
 		141,
 		48,
@@ -9777,10 +9827,8 @@ var textsJa = i18n.NewTexts(""+
 		39,
 		15,
 		15,
-		15,
-		30,
-		42,
 		12,
+		9,
 		9,
 		15,
 		12,
@@ -10516,6 +10564,7 @@ var textsJa = i18n.NewTexts(""+
 		9,
 		12,
 		12,
+		27,
 		33,
 		18,
 		15,
@@ -10580,7 +10629,6 @@ var textsJa = i18n.NewTexts(""+
 		6,
 		18,
 		45,
-		24,
 		36,
 		24,
 		12,
@@ -10657,10 +10705,6 @@ var textsJa = i18n.NewTexts(""+
 		15,
 		15,
 		12,
-		15,
-		9,
-		24,
-		9,
 		39,
 		12,
 		12,
@@ -11244,6 +11288,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"图片与源码文件将自动上传并附加到当前智能体对话"+
 	"智能体调度"+
 	"主页"+
+	"更多"+
 	"智能体调度大盘与看板"+
 	"统一监督并行 Worktree 任务、处理待审批阻塞并一键采纳胜出方案。"+
 	"活跃任务流"+
@@ -11347,6 +11392,18 @@ var textsZhHans = i18n.NewTexts(""+
 	"折叠嵌套工作区"+
 	"展开嵌套工作区"+
 	"按项目分组"+
+	"搜索"+
+	"显示"+
+	"分支"+
+	"来源"+
+	"按标题筛选"+
+	"管理标签…"+
+	"嵌套子工作区"+
+	"按项目分组？"+
+	"待批准"+
+	"有提问"+
+	"额度"+
+	"通知"+
 	"并行 Worktree 竞技场"+
 	"将同一条指令并发派发到多个独立 Git Worktree，对比结果后一键合并胜出分支。"+
 	"基准工作区 / 仓库"+
@@ -11453,10 +11510,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"还没有提示词"+
 	"标记为已读"+
 	"标记为未读"+
-	"收件箱"+
-	"切换到收件箱"+
-	"切换到工作区列表"+
 	"待处理"+
+	"草稿"+
 	"进行中"+
 	"稍后处理"+
 	"已处理"+
@@ -12192,6 +12247,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"上一行"+
 	"打开该行"+
 	"选择该行"+
+	"静音或取消静音"+
 	"转到派发栏"+
 	"完成并转到下一个"+
 	"详细程度"+
@@ -12256,7 +12312,6 @@ var textsZhHans = i18n.NewTexts(""+
 	"操作"+
 	"智能体"+
 	"已归档的工作区"+
-	"不分组"+
 	"按项目分组"+
 	"按状态分组"+
 	"文件"+
@@ -12333,10 +12388,6 @@ var textsZhHans = i18n.NewTexts(""+
 	"全选"+
 	"显示更多"+
 	"跳过"+
-	"需要处理"+
-	"空闲"+
-	"无智能体"+
-	"运行中"+
 	"根据智能体历史推荐"+
 	"克隆"+
 	"文件夹"+
@@ -12917,6 +12968,7 @@ var textsZhHans = i18n.NewTexts(""+
 		69,
 		15,
 		6,
+		6,
 		30,
 		88,
 		15,
@@ -13020,6 +13072,18 @@ var textsZhHans = i18n.NewTexts(""+
 		21,
 		21,
 		15,
+		6,
+		6,
+		6,
+		6,
+		15,
+		15,
+		18,
+		18,
+		9,
+		9,
+		6,
+		6,
 		25,
 		103,
 		24,
@@ -13127,9 +13191,7 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		15,
 		9,
-		18,
-		24,
-		9,
+		6,
 		9,
 		12,
 		9,
@@ -13865,6 +13927,7 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		12,
 		12,
+		21,
 		15,
 		24,
 		12,
@@ -13929,7 +13992,6 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		9,
 		21,
-		9,
 		15,
 		15,
 		6,
@@ -14006,10 +14068,6 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		12,
 		6,
-		12,
-		6,
-		12,
-		9,
 		27,
 		6,
 		9,
@@ -14801,6 +14859,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PromptLinkModelFallback != nil {
 		s.PromptLinkModelFallback = t.PromptLinkModelFallback
+	}
+	if t.ShortcutJumpWorkspace != nil {
+		s.ShortcutJumpWorkspace = t.ShortcutJumpWorkspace
 	}
 	if t.ShortcutTooltip != nil {
 		s.ShortcutTooltip = t.ShortcutTooltip
@@ -21619,6 +21680,13 @@ func NavHome(cx *core.Scope) string { return For(cx).NavHome() }
 // NavHome is the package's NavHome in the language of msgs.
 func (msgs Messages) NavHome() string { return msgs.text(textNavHome) }
 
+// NavMore says "More"
+// in the language the app shows under cx.
+func NavMore(cx *core.Scope) string { return For(cx).NavMore() }
+
+// NavMore is the package's NavMore in the language of msgs.
+func (msgs Messages) NavMore() string { return msgs.text(textNavMore) }
+
 // FleetTitle says "Agent Fleet & Kanban"
 // in the language the app shows under cx.
 func FleetTitle(cx *core.Scope) string { return For(cx).FleetTitle() }
@@ -22884,6 +22952,98 @@ func SidebarGroupProject(cx *core.Scope) string { return For(cx).SidebarGroupPro
 // SidebarGroupProject is the package's SidebarGroupProject in the language of msgs.
 func (msgs Messages) SidebarGroupProject() string { return msgs.text(textSidebarGroupProject) }
 
+// SidebarSearch says "Search"
+// in the language the app shows under cx.
+//
+// Sidebar search box that opens the command center on the workspaces.
+func SidebarSearch(cx *core.Scope) string { return For(cx).SidebarSearch() }
+
+// SidebarSearch is the package's SidebarSearch in the language of msgs.
+func (msgs Messages) SidebarSearch() string { return msgs.text(textSidebarSearch) }
+
+// SidebarDisplay says "Display"
+// in the language the app shows under cx.
+func SidebarDisplay(cx *core.Scope) string { return For(cx).SidebarDisplay() }
+
+// SidebarDisplay is the package's SidebarDisplay in the language of msgs.
+func (msgs Messages) SidebarDisplay() string { return msgs.text(textSidebarDisplay) }
+
+// SidebarShowBranch says "Branch"
+// in the language the app shows under cx.
+func SidebarShowBranch(cx *core.Scope) string { return For(cx).SidebarShowBranch() }
+
+// SidebarShowBranch is the package's SidebarShowBranch in the language of msgs.
+func (msgs Messages) SidebarShowBranch() string { return msgs.text(textSidebarShowBranch) }
+
+// SidebarShowSource says "Source"
+// in the language the app shows under cx.
+func SidebarShowSource(cx *core.Scope) string { return For(cx).SidebarShowSource() }
+
+// SidebarShowSource is the package's SidebarShowSource in the language of msgs.
+func (msgs Messages) SidebarShowSource() string { return msgs.text(textSidebarShowSource) }
+
+// SidebarShowFilter says "Filter by title"
+// in the language the app shows under cx.
+func SidebarShowFilter(cx *core.Scope) string { return For(cx).SidebarShowFilter() }
+
+// SidebarShowFilter is the package's SidebarShowFilter in the language of msgs.
+func (msgs Messages) SidebarShowFilter() string { return msgs.text(textSidebarShowFilter) }
+
+// SidebarManageLabels says "Manage labels…"
+// in the language the app shows under cx.
+func SidebarManageLabels(cx *core.Scope) string { return For(cx).SidebarManageLabels() }
+
+// SidebarManageLabels is the package's SidebarManageLabels in the language of msgs.
+func (msgs Messages) SidebarManageLabels() string { return msgs.text(textSidebarManageLabels) }
+
+// SidebarNested says "Nest child workspaces"
+// in the language the app shows under cx.
+func SidebarNested(cx *core.Scope) string { return For(cx).SidebarNested() }
+
+// SidebarNested is the package's SidebarNested in the language of msgs.
+func (msgs Messages) SidebarNested() string { return msgs.text(textSidebarNested) }
+
+// SidebarProjectHint says "Group by project?"
+// in the language the app shows under cx.
+func SidebarProjectHint(cx *core.Scope) string { return For(cx).SidebarProjectHint() }
+
+// SidebarProjectHint is the package's SidebarProjectHint in the language of msgs.
+func (msgs Messages) SidebarProjectHint() string { return msgs.text(textSidebarProjectHint) }
+
+// SidebarStatusApproval says "Approval"
+// in the language the app shows under cx.
+//
+// Status of a sidebar row whose agent waits on a permission prompt.
+func SidebarStatusApproval(cx *core.Scope) string { return For(cx).SidebarStatusApproval() }
+
+// SidebarStatusApproval is the package's SidebarStatusApproval in the language of msgs.
+func (msgs Messages) SidebarStatusApproval() string { return msgs.text(textSidebarStatusApproval) }
+
+// SidebarStatusQuestion says "Question"
+// in the language the app shows under cx.
+func SidebarStatusQuestion(cx *core.Scope) string { return For(cx).SidebarStatusQuestion() }
+
+// SidebarStatusQuestion is the package's SidebarStatusQuestion in the language of msgs.
+func (msgs Messages) SidebarStatusQuestion() string { return msgs.text(textSidebarStatusQuestion) }
+
+// SidebarStatusLimit says "Limit"
+// in the language the app shows under cx.
+//
+// Status of a sidebar row whose turn a usage limit stopped.
+func SidebarStatusLimit(cx *core.Scope) string { return For(cx).SidebarStatusLimit() }
+
+// SidebarStatusLimit is the package's SidebarStatusLimit in the language of msgs.
+func (msgs Messages) SidebarStatusLimit() string { return msgs.text(textSidebarStatusLimit) }
+
+// SidebarNotices says "Notices"
+// in the language the app shows under cx.
+//
+// Button beside the host switcher listing the host's notices.
+func SidebarNotices(cx *core.Scope) string { return For(cx).SidebarNotices() }
+
+// SidebarNotices is the package's SidebarNotices in the language of msgs.
+func (msgs Messages) SidebarNotices() string { return msgs.text(textSidebarNotices) }
+
 // ArenaTitle says "Parallel Worktree Arena"
 // in the language the app shows under cx.
 func ArenaTitle(cx *core.Scope) string { return For(cx).ArenaTitle() }
@@ -23800,33 +23960,21 @@ func WorkspaceMarkUnread(cx *core.Scope) string { return For(cx).WorkspaceMarkUn
 // WorkspaceMarkUnread is the package's WorkspaceMarkUnread in the language of msgs.
 func (msgs Messages) WorkspaceMarkUnread() string { return msgs.text(textWorkspaceMarkUnread) }
 
-// SidebarInbox says "Inbox"
-// in the language the app shows under cx.
-func SidebarInbox(cx *core.Scope) string { return For(cx).SidebarInbox() }
-
-// SidebarInbox is the package's SidebarInbox in the language of msgs.
-func (msgs Messages) SidebarInbox() string { return msgs.text(textSidebarInbox) }
-
-// SidebarModeInbox says "Switch to inbox"
-// in the language the app shows under cx.
-func SidebarModeInbox(cx *core.Scope) string { return For(cx).SidebarModeInbox() }
-
-// SidebarModeInbox is the package's SidebarModeInbox in the language of msgs.
-func (msgs Messages) SidebarModeInbox() string { return msgs.text(textSidebarModeInbox) }
-
-// SidebarModeList says "Switch to workspace list"
-// in the language the app shows under cx.
-func SidebarModeList(cx *core.Scope) string { return For(cx).SidebarModeList() }
-
-// SidebarModeList is the package's SidebarModeList in the language of msgs.
-func (msgs Messages) SidebarModeList() string { return msgs.text(textSidebarModeList) }
-
 // InboxNeedsYou says "Needs you"
 // in the language the app shows under cx.
 func InboxNeedsYou(cx *core.Scope) string { return For(cx).InboxNeedsYou() }
 
 // InboxNeedsYou is the package's InboxNeedsYou in the language of msgs.
 func (msgs Messages) InboxNeedsYou() string { return msgs.text(textInboxNeedsYou) }
+
+// InboxDrafts says "Drafts"
+// in the language the app shows under cx.
+//
+// Sidebar group of workspaces no agent has worked on yet.
+func InboxDrafts(cx *core.Scope) string { return For(cx).InboxDrafts() }
+
+// InboxDrafts is the package's InboxDrafts in the language of msgs.
+func (msgs Messages) InboxDrafts() string { return msgs.text(textInboxDrafts) }
 
 // InboxWorking says "Working"
 // in the language the app shows under cx.
@@ -32924,6 +33072,39 @@ func ShortcutListSelect(cx *core.Scope) string { return For(cx).ShortcutListSele
 // ShortcutListSelect is the package's ShortcutListSelect in the language of msgs.
 func (msgs Messages) ShortcutListSelect() string { return msgs.text(textShortcutListSelect) }
 
+// ShortcutListMute says "Mute or unmute row"
+// in the language the app shows under cx.
+func ShortcutListMute(cx *core.Scope) string { return For(cx).ShortcutListMute() }
+
+// ShortcutListMute is the package's ShortcutListMute in the language of msgs.
+func (msgs Messages) ShortcutListMute() string { return msgs.text(textShortcutListMute) }
+
+// ShortcutJumpWorkspace says "Go to workspace {n}"
+// in the language the app shows under cx.
+//
+// Shortcut that opens the sidebar row at place n; n is a number from 1 to 9.
+func ShortcutJumpWorkspace(cx *core.Scope, n string) string { return For(cx).ShortcutJumpWorkspace(n) }
+
+// ShortcutJumpWorkspace is the package's ShortcutJumpWorkspace in the language of msgs.
+func (msgs Messages) ShortcutJumpWorkspace(n string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShortcutJumpWorkspace(n))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShortcutJumpWorkspace; f != nil {
+			return f(n)
+		}
+		switch lang {
+		case "", "en":
+			return "Go to workspace " + msgs.arg(n)
+		case "ja":
+			return "ワークスペース " + n + " へ移動"
+		case "zh-Hans":
+			return "前往工作区 " + n
+		}
+	}
+}
+
 // ShortcutListDispatch says "Go to the dispatch bar"
 // in the language the app shows under cx.
 func ShortcutListDispatch(cx *core.Scope) string { return For(cx).ShortcutListDispatch() }
@@ -34478,13 +34659,6 @@ func ShellGroupArchived(cx *core.Scope) string { return For(cx).ShellGroupArchiv
 // ShellGroupArchived is the package's ShellGroupArchived in the language of msgs.
 func (msgs Messages) ShellGroupArchived() string { return msgs.text(textShellGroupArchived) }
 
-// ShellGroupByNone says "No grouping"
-// in the language the app shows under cx.
-func ShellGroupByNone(cx *core.Scope) string { return For(cx).ShellGroupByNone() }
-
-// ShellGroupByNone is the package's ShellGroupByNone in the language of msgs.
-func (msgs Messages) ShellGroupByNone() string { return msgs.text(textShellGroupByNone) }
-
 // ShellGroupByProject says "Group by project"
 // in the language the app shows under cx.
 func ShellGroupByProject(cx *core.Scope) string { return For(cx).ShellGroupByProject() }
@@ -35386,34 +35560,6 @@ func ShellSkip(cx *core.Scope) string { return For(cx).ShellSkip() }
 
 // ShellSkip is the package's ShellSkip in the language of msgs.
 func (msgs Messages) ShellSkip() string { return msgs.text(textShellSkip) }
-
-// ShellStatusAttention says "Needs attention"
-// in the language the app shows under cx.
-func ShellStatusAttention(cx *core.Scope) string { return For(cx).ShellStatusAttention() }
-
-// ShellStatusAttention is the package's ShellStatusAttention in the language of msgs.
-func (msgs Messages) ShellStatusAttention() string { return msgs.text(textShellStatusAttention) }
-
-// ShellStatusIdle says "Idle"
-// in the language the app shows under cx.
-func ShellStatusIdle(cx *core.Scope) string { return For(cx).ShellStatusIdle() }
-
-// ShellStatusIdle is the package's ShellStatusIdle in the language of msgs.
-func (msgs Messages) ShellStatusIdle() string { return msgs.text(textShellStatusIdle) }
-
-// ShellStatusInactive says "No agents"
-// in the language the app shows under cx.
-func ShellStatusInactive(cx *core.Scope) string { return For(cx).ShellStatusInactive() }
-
-// ShellStatusInactive is the package's ShellStatusInactive in the language of msgs.
-func (msgs Messages) ShellStatusInactive() string { return msgs.text(textShellStatusInactive) }
-
-// ShellStatusRunning says "Running"
-// in the language the app shows under cx.
-func ShellStatusRunning(cx *core.Scope) string { return For(cx).ShellStatusRunning() }
-
-// ShellStatusRunning is the package's ShellStatusRunning in the language of msgs.
-func (msgs Messages) ShellStatusRunning() string { return msgs.text(textShellStatusRunning) }
 
 // ShellStepOf says "Step {step} of {total}"
 // in the language the app shows under cx.

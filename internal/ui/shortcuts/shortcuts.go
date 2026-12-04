@@ -102,6 +102,14 @@ func Label(cx *core.Scope, id string) string {
 		return locales.ShortcutListSelect(cx)
 	case "list.dispatch":
 		return locales.ShortcutListDispatch(cx)
+	case "list.pin":
+		return locales.ActionPin(cx)
+	case "list.mute":
+		return locales.ShortcutListMute(cx)
+	case "list.rename":
+		return locales.ShellRename(cx)
+	case "list.archive":
+		return locales.AgentArchive(cx)
 	case "dispatch.send.stay":
 		return locales.HomeDispatchStay(cx)
 	case "pane.chat":
@@ -166,6 +174,9 @@ func Label(cx *core.Scope, id string) string {
 	}
 	if n, ok := strings.CutPrefix(id, "list.option."); ok {
 		return locales.AttentionOption(cx, n)
+	}
+	if n, ok := strings.CutPrefix(id, "workspace.jump."); ok {
+		return locales.ShortcutJumpWorkspace(cx, n)
 	}
 	return id
 }
@@ -273,13 +284,23 @@ func ComposerBindings(app *state.AppState, run func(id string)) core.Node {
 
 // ScopedBindings binds the current keys of scope's actions for as long as the returned node lives, and again whenever an override changes. The view a scope belongs to renders it in its own subtree while it has the keyboard focus: the composer and the dispatch bar take their keys even from their own editor, while a list, an attention slot or the Review pane leaves them to a text input inside it. run performs an action by id.
 func ScopedBindings(app *state.AppState, scope state.ShortcutScope, run func(id string)) core.Node {
+	return bindScope(app, scope, func(state.ShortcutAction) bool { return true }, run)
+}
+
+// ListBindings is ScopedBindings for the list actions list binds (ShortcutAction.Lists): Home's list and the sidebar's share some keys and use others for different actions.
+func ListBindings(app *state.AppState, list state.ListKind, run func(id string)) core.Node {
+	return bindScope(app, state.ScopeList, func(a state.ShortcutAction) bool { return a.Lists&list != 0 }, run)
+}
+
+// bindScope binds the current keys of scope's actions that keep accepts.
+func bindScope(app *state.AppState, scope state.ShortcutScope, keep func(state.ShortcutAction) bool, run func(id string)) core.Node {
 	opts := core.KeyOptions{When: core.KeyNotEditing}
 	if scope == state.ScopeComposer || scope == state.ScopeDispatch {
 		opts.When = core.KeyAlways
 	}
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		for _, a := range state.ShortcutActions {
-			if a.Scope != scope {
+			if a.Scope != scope || !keep(a) {
 				continue
 			}
 			id := a.ID

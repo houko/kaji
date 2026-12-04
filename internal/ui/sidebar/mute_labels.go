@@ -10,8 +10,8 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// rowTextInset is how far a row's text starts from its edge: the row's padding, the identity square and the gap after it.
-const rowTextInset = 8 + 22 + 8
+// rowTextInset is how far a row's text starts from its edge: the row's padding, the status glyph's place and the gap after it.
+const rowTextInset = 8 + 14 + 8
 
 // withLabelChips puts the workspace's labels under its row, lined up with the row's text, as chips that filter the sidebar when pressed. They sit beside the row button rather than in it, so a chip press never also opens the workspace.
 func withLabelChips(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, nest func() treeSlot, trigger core.Node) core.Node {
@@ -44,16 +44,19 @@ func withLabelChips(cx *core.Scope, app *state.AppState, item func() protocol.Wo
 	}
 }
 
-// rowIdentityColor is the fill of a row's identity square: the workspace's tint (its own or its project's), else the colour derived from its project or title.
-func rowIdentityColor(app *state.AppState, w protocol.Workspace) core.Color {
-	if tint := app.WorkspaceTint(w); tint != "" {
-		return theme.IdentityFill(tint)
+// rowTint marks a workspace given a color (its own or its project's) with a thin bar of it along the row's leading edge, outside the row's three places.
+func rowTint(cx *core.Scope, app *state.AppState, item func() protocol.Workspace) core.Node {
+	tint := func() string { return app.WorkspaceTint(item()) }
+	return core.Show{
+		When: func() bool { return tint() != "" },
+		Then: func(cx *core.Scope) core.Node {
+			return core.View{
+				TestID:    "ws-tint-" + item().ID,
+				Style:     core.Style{Position: core.Absolute, Left: core.Pt(1), Top: core.Pt(7), Bottom: core.Pt(7), Width: core.Pt(3), CornerRadius: 2},
+				StyleFunc: func() core.Style { return core.Style{Background: theme.IdentityFill(tint())} },
+			}
+		},
 	}
-	key := w.ProjectID
-	if key == "" {
-		key = w.Title
-	}
-	return theme.IdentityFill(theme.DeriveIdentityName(key))
 }
 
 // rowMutedGlyph marks a muted row with a bell-off icon, so a muted workspace reads as listed but silent.

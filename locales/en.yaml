@@ -1297,6 +1297,8 @@ navFleet:
   message: Agent Fleet
 navHome:
   message: "Home"
+navMore:
+  message: "More"
 fleetTitle:
   message: Agent Fleet & Kanban
 fleetSubtitle:
@@ -1531,6 +1533,34 @@ sidebarExpandNested:
   message: "Expand nested workspaces"
 sidebarGroupProject:
   message: Group by project
+sidebarSearch:
+  message: "Search"
+  description: "Sidebar search box that opens the command center on the workspaces."
+sidebarDisplay:
+  message: "Display"
+sidebarShowBranch:
+  message: "Branch"
+sidebarShowSource:
+  message: "Source"
+sidebarShowFilter:
+  message: "Filter by title"
+sidebarManageLabels:
+  message: "Manage labels…"
+sidebarNested:
+  message: "Nest child workspaces"
+sidebarProjectHint:
+  message: "Group by project?"
+sidebarStatusApproval:
+  message: "Approval"
+  description: "Status of a sidebar row whose agent waits on a permission prompt."
+sidebarStatusQuestion:
+  message: "Question"
+sidebarStatusLimit:
+  message: "Limit"
+  description: "Status of a sidebar row whose turn a usage limit stopped."
+sidebarNotices:
+  message: "Notices"
+  description: "Button beside the host switcher listing the host's notices."
 arenaTitle:
   message: Parallel Worktree Arena
 arenaSubtitle:
@@ -1762,14 +1792,11 @@ workspaceMarkRead:
   message: Mark as read
 workspaceMarkUnread:
   message: Mark as unread
-sidebarInbox:
-  message: "Inbox"
-sidebarModeInbox:
-  message: "Switch to inbox"
-sidebarModeList:
-  message: "Switch to workspace list"
 inboxNeedsYou:
   message: "Needs you"
+inboxDrafts:
+  message: "Drafts"
+  description: "Sidebar group of workspaces no agent has worked on yet."
 inboxWorking:
   message: "Working"
 inboxSnoozed:
@@ -3509,6 +3536,11 @@ shortcutListOpen:
 shortcutListSelect:
   message: "Select row"
   description: "Marks a row of Home's list so Done and Snooze act on all marked rows."
+shortcutListMute:
+  message: "Mute or unmute row"
+shortcutJumpWorkspace:
+  message: "Go to workspace {n}"
+  description: "Shortcut that opens the sidebar row at place n; n is a number from 1 to 9."
 shortcutListDispatch:
   message: "Go to the dispatch bar"
 shortcutDoneNext:
@@ -3709,8 +3741,6 @@ shellGroupAgent:
   message: "Agent"
 shellGroupArchived:
   message: "Archived workspaces"
-shellGroupByNone:
-  message: "No grouping"
 shellGroupByProject:
   message: "Group by project"
 shellGroupByStatus:
@@ -3891,14 +3921,6 @@ shellShowMore:
   message: "Show more"
 shellSkip:
   message: "Skip"
-shellStatusAttention:
-  message: "Needs attention"
-shellStatusIdle:
-  message: "Idle"
-shellStatusInactive:
-  message: "No agents"
-shellStatusRunning:
-  message: "Running"
 shellStepOf:
   message: "Step {step} of {total}"
 shellSuggested:

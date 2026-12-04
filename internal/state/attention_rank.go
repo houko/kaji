@@ -74,6 +74,11 @@ func WorkspaceAttention(ws protocol.Workspace, agents []protocol.AgentSnapshot, 
 	return r.Kind, r.Top, r.Others
 }
 
+// RankWorkspace ranks one workspace at now: its kind, the agent that carries it, and since when it waits or was last active.
+func RankWorkspace(ws protocol.Workspace, agents []protocol.AgentSnapshot, now time.Time) RankedWorkspace {
+	return rankWorkspace(ws, agents, now)
+}
+
 // RankWorkspaces orders workspaces by kind, most urgent first. Within a kind that needs the user the longest waiting comes first; within the others the most recently active.
 func RankWorkspaces(workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, now time.Time) []RankedWorkspace {
 	byWS := map[string][]protocol.AgentSnapshot{}
