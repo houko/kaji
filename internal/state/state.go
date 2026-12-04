@@ -1438,17 +1438,9 @@ func (s *AppState) handleSlashCommand(text string) bool {
 		})
 		return true
 	case "/rewind":
-		if agID := s.SelectedAgentID.GetUntracked(); agID != "" {
-			rows := s.TimelineSignal(agID).GetUntracked()
-			for i := len(rows) - 1; i >= 0; i-- {
-				if rows[i].Item.Type == protocol.TimelineUserMessage {
-					r := rows[i]
-					s.RewindTargetRow.Set(&r)
-					return true
-				}
-			}
+		if !s.RewindLastPrompt() {
+			s.NotifyError("No user turns available to rewind")
 		}
-		s.NotifyError("No user turns available to rewind")
 		return true
 	case "/diagnostics":
 		s.DiagnosticsOpen.Set(true)
@@ -1707,6 +1699,23 @@ func (s *AppState) resolvePermission(agentID, permID string, dec protocol.Permis
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
 		}
 	}()
+}
+
+// RewindLastPrompt opens the rewind dialog on the selected agent's latest prompt, as /rewind and the command center's Rewind do, and reports whether it has one.
+func (s *AppState) RewindLastPrompt() bool {
+	agID := s.SelectedAgentID.GetUntracked()
+	if agID == "" {
+		return false
+	}
+	rows := s.TimelineSignal(agID).GetUntracked()
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i].Item.Type == protocol.TimelineUserMessage {
+			r := rows[i]
+			s.RewindTargetRow.Set(&r)
+			return true
+		}
+	}
+	return false
 }
 
 func (s *AppState) RewindAgent(agentID string, toSeq int64) {

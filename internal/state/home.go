@@ -166,6 +166,44 @@ func decisionCards(wsID string, agents []protocol.AgentSnapshot) []SlotCard {
 	return out
 }
 
+// Summary is one line on what card c asks.
+func (c SlotCard) Summary() string {
+	switch c.Kind {
+	case SlotPermission:
+		p := c.Permission
+		return nonEmptyString(p.Title, p.Command, p.FilePath, p.ToolName)
+	case SlotQuestion:
+		q := c.Question
+		first := ""
+		if len(q.Questions) > 0 {
+			first = q.Questions[0].Question
+		}
+		plan, _, _ := strings.Cut(strings.TrimSpace(q.PlanText), "\n")
+		return nonEmptyString(q.Title, first, plan)
+	}
+	return ""
+}
+
+// Summary is what row r says under its title: the question or permission it waits on, else its agent's last error, reply or prompt.
+func (r HomeRow) Summary() string {
+	if r.HasCard {
+		return r.Card.Summary()
+	}
+	if r.Kind == AttentionFailed && r.Agent.LastError != "" {
+		return r.Agent.LastError
+	}
+	return nonEmptyString(r.Agent.LastAssistantText, r.Agent.LastUserText)
+}
+
+// WaitSummary is what ranked workspace r waits on the user for, in the one line its row in Home's Needs you says (HomeRow.Summary): its most urgent decision's ask, else its agent's last error, reply or prompt.
+func WaitSummary(r RankedWorkspace, agents []protocol.AgentSnapshot) string {
+	row := HomeRow{Workspace: r.Workspace, Kind: r.Kind, Agent: r.Top}
+	if cards := decisionCards(r.Workspace.ID, agents); len(cards) > 0 {
+		row.Card, row.HasCard, row.Agent = cards[0], true, cards[0].Agent
+	}
+	return row.Summary()
+}
+
 // HomeView lays out Home's sections at now: sections are collapsed when key is a collapsed-by-default section (Working, Snoozed) not in expanded, or any other section in expanded; a row in expanded shows its sub-rows.
 func HomeView(sections []SidebarSection, agents []protocol.AgentSnapshot, expanded []string, now time.Time) []HomeSectionView {
 	ranked := map[string]RankedWorkspace{}

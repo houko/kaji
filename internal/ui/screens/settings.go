@@ -64,6 +64,15 @@ func settingsGroupLabel(cx *core.Scope, g state.SettingsGroup) string {
 	return locales.SettingsGeneral(cx)
 }
 
+// SettingsSectionInfo is how the command center shows a section of state.SettingsSections: its name, its group's name ("" for Plugins and About, which have none) and its icon.
+func SettingsSectionInfo(cx *core.Scope, sec state.SettingsSectionDef) (label, group string, icon func() *core.SVG) {
+	v := settingsSectionViews[sec.ID]
+	if sec.Group != "" {
+		group = settingsGroupLabel(cx, sec.Group)
+	}
+	return v.label(cx), group, v.icon
+}
+
 // SettingsScreen implements Paseo's canonical list+detail Settings shell, its sections under the groups of state.SettingsSections, then Plugins and About.
 func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)

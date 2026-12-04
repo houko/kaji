@@ -655,6 +655,7 @@ const (
 	textOpenProject
 	textCommandCenter
 	textCommandSearchPlaceholder
+	textCommandSearchPrefixes
 	textCommandNoResults
 	textSidebarFilterPlaceholder
 	textSidebarNoWorkspaces
@@ -1125,6 +1126,12 @@ const (
 	textModelBrowserPlaceholder
 	textImportSessionTitle
 	textPaletteResumeSession
+	textPaletteRecent
+	textPaletteForgeGroup
+	textPaletteArena
+	textPaletteStartDemo
+	textPaletteSnooze
+	textPaletteNothingToRewind
 	textImportSessionPlaceholder
 	textVoiceOverlayTitle
 	textVoiceStateListening
@@ -2351,6 +2358,7 @@ var keyOfText = [numTexts]string{
 	"openProject",
 	"commandCenter",
 	"commandSearchPlaceholder",
+	"commandSearchPrefixes",
 	"commandNoResults",
 	"sidebarFilterPlaceholder",
 	"sidebarNoWorkspaces",
@@ -2821,6 +2829,12 @@ var keyOfText = [numTexts]string{
 	"modelBrowserPlaceholder",
 	"importSessionTitle",
 	"paletteResumeSession",
+	"paletteRecent",
+	"paletteForgeGroup",
+	"paletteArena",
+	"paletteStartDemo",
+	"paletteSnooze",
+	"paletteNothingToRewind",
 	"importSessionPlaceholder",
 	"voiceOverlayTitle",
 	"voiceStateListening",
@@ -4045,6 +4059,7 @@ var textsEn = i18n.NewTexts(""+
 	"Open project"+
 	"Command Center"+
 	"Search workspaces, agents, projects, or actions..."+
+	"Search…   > actions   @ agents   # PRs & issues   , settings   label:  host:  is:archived"+
 	"No matching commands"+
 	"Filter workspaces..."+
 	"No workspaces yet"+
@@ -4515,6 +4530,12 @@ var textsEn = i18n.NewTexts(""+
 	"Search models across all providers…"+
 	"Import Historical Session"+
 	"Resume session"+
+	"Recent"+
+	"PRs & issues"+
+	"Arena…"+
+	"Start demo"+
+	"Snooze…"+
+	"No prompt to rewind to"+
 	"Filter sessions by title, provider, or path…"+
 	"Realtime Voice Session"+
 	"Listening…"+
@@ -5736,6 +5757,7 @@ var textsEn = i18n.NewTexts(""+
 		12,
 		14,
 		50,
+		91,
 		20,
 		20,
 		17,
@@ -6206,6 +6228,12 @@ var textsEn = i18n.NewTexts(""+
 		37,
 		25,
 		14,
+		6,
+		12,
+		8,
+		10,
+		9,
+		22,
 		46,
 		22,
 		12,
@@ -7430,6 +7458,7 @@ var textsJa = i18n.NewTexts(""+
 	"プロジェクトを開く"+
 	"コマンドセンター"+
 	"ワークスペース、エージェント、プロジェクト、操作を検索..."+
+	"検索…   > 操作   @ エージェント   # PR と issue   , 設定   label:  host:  is:archived"+
 	"一致するコマンドがありません"+
 	"ワークスペースを絞り込み..."+
 	"ワークスペースがありません"+
@@ -7900,6 +7929,12 @@ var textsJa = i18n.NewTexts(""+
 	"全プロバイダーからモデルを検索…"+
 	"過去のセッションをインポート"+
 	"セッションを再開"+
+	"最近"+
+	"PR と issue"+
+	"Arena…"+
+	"デモを開始"+
+	"スヌーズ…"+
+	"巻き戻せるプロンプトがありません"+
 	"タイトル・プロバイダー・パスで絞り込み…"+
 	"リアルタイム音声セッション"+
 	"聞き取り中…"+
@@ -9121,6 +9156,7 @@ var textsJa = i18n.NewTexts(""+
 		27,
 		24,
 		84,
+		100,
 		42,
 		39,
 		39,
@@ -9591,6 +9627,12 @@ var textsJa = i18n.NewTexts(""+
 		48,
 		42,
 		24,
+		6,
+		12,
+		8,
+		15,
+		15,
+		48,
 		60,
 		39,
 		18,
@@ -10815,6 +10857,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"打开项目"+
 	"命令中心"+
 	"搜索工作区、智能体、项目或操作..."+
+	"搜索…   > 动作   @ 智能体   # PR 和 issue   , 设置   label:  host:  is:archived"+
 	"没有匹配的命令"+
 	"筛选工作区..."+
 	"暂无工作区"+
@@ -11285,6 +11328,12 @@ var textsZhHans = i18n.NewTexts(""+
 	"跨提供商搜索模型名称或 ID…"+
 	"导入历史会话"+
 	"恢复会话"+
+	"最近"+
+	"PR 和 issue"+
+	"Arena…"+
+	"开始演示"+
+	"稍后…"+
+	"没有可回退到的提示"+
 	"按标题、提供商或路径筛选历史会话…"+
 	"实时语音对话"+
 	"正在聆听…"+
@@ -12506,6 +12555,7 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		12,
 		48,
+		91,
 		21,
 		18,
 		15,
@@ -12976,6 +13026,12 @@ var textsZhHans = i18n.NewTexts(""+
 		39,
 		18,
 		12,
+		6,
+		12,
+		8,
+		12,
+		9,
+		27,
 		51,
 		18,
 		15,
@@ -15235,6 +15291,15 @@ func CommandSearchPlaceholder(cx *core.Scope) string { return For(cx).CommandSea
 func (msgs Messages) CommandSearchPlaceholder() string {
 	return msgs.text(textCommandSearchPlaceholder)
 }
+
+// CommandSearchPrefixes says "Search…   > actions   @ agents   # PRs & issues   , settings   label:  host:  is:archived"
+// in the language the app shows under cx.
+//
+// The command center's placeholder, which names the prefixes that narrow a search.
+func CommandSearchPrefixes(cx *core.Scope) string { return For(cx).CommandSearchPrefixes() }
+
+// CommandSearchPrefixes is the package's CommandSearchPrefixes in the language of msgs.
+func (msgs Messages) CommandSearchPrefixes() string { return msgs.text(textCommandSearchPrefixes) }
 
 // CommandNoResults says "No matching commands"
 // in the language the app shows under cx.
@@ -21031,6 +21096,48 @@ func PaletteResumeSession(cx *core.Scope) string { return For(cx).PaletteResumeS
 
 // PaletteResumeSession is the package's PaletteResumeSession in the language of msgs.
 func (msgs Messages) PaletteResumeSession() string { return msgs.text(textPaletteResumeSession) }
+
+// PaletteRecent says "Recent"
+// in the language the app shows under cx.
+func PaletteRecent(cx *core.Scope) string { return For(cx).PaletteRecent() }
+
+// PaletteRecent is the package's PaletteRecent in the language of msgs.
+func (msgs Messages) PaletteRecent() string { return msgs.text(textPaletteRecent) }
+
+// PaletteForgeGroup says "PRs & issues"
+// in the language the app shows under cx.
+func PaletteForgeGroup(cx *core.Scope) string { return For(cx).PaletteForgeGroup() }
+
+// PaletteForgeGroup is the package's PaletteForgeGroup in the language of msgs.
+func (msgs Messages) PaletteForgeGroup() string { return msgs.text(textPaletteForgeGroup) }
+
+// PaletteArena says "Arena…"
+// in the language the app shows under cx.
+func PaletteArena(cx *core.Scope) string { return For(cx).PaletteArena() }
+
+// PaletteArena is the package's PaletteArena in the language of msgs.
+func (msgs Messages) PaletteArena() string { return msgs.text(textPaletteArena) }
+
+// PaletteStartDemo says "Start demo"
+// in the language the app shows under cx.
+func PaletteStartDemo(cx *core.Scope) string { return For(cx).PaletteStartDemo() }
+
+// PaletteStartDemo is the package's PaletteStartDemo in the language of msgs.
+func (msgs Messages) PaletteStartDemo() string { return msgs.text(textPaletteStartDemo) }
+
+// PaletteSnooze says "Snooze…"
+// in the language the app shows under cx.
+func PaletteSnooze(cx *core.Scope) string { return For(cx).PaletteSnooze() }
+
+// PaletteSnooze is the package's PaletteSnooze in the language of msgs.
+func (msgs Messages) PaletteSnooze() string { return msgs.text(textPaletteSnooze) }
+
+// PaletteNothingToRewind says "No prompt to rewind to"
+// in the language the app shows under cx.
+func PaletteNothingToRewind(cx *core.Scope) string { return For(cx).PaletteNothingToRewind() }
+
+// PaletteNothingToRewind is the package's PaletteNothingToRewind in the language of msgs.
+func (msgs Messages) PaletteNothingToRewind() string { return msgs.text(textPaletteNothingToRewind) }
 
 // ImportSessionPlaceholder says "Filter sessions by title, provider, or path…"
 // in the language the app shows under cx.

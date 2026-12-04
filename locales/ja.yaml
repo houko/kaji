@@ -28,6 +28,8 @@ commandCenter:
   message: コマンドセンター
 commandSearchPlaceholder:
   message: ワークスペース、エージェント、プロジェクト、操作を検索...
+commandSearchPrefixes:
+  message: "検索…   > 操作   @ エージェント   # PR と issue   , 設定   label:  host:  is:archived"
 commandNoResults:
   message: 一致するコマンドがありません
 sidebarFilterPlaceholder:
@@ -1130,6 +1132,18 @@ importSessionTitle:
   message: 過去のセッションをインポート
 paletteResumeSession:
   message: セッションを再開
+paletteRecent:
+  message: 最近
+paletteForgeGroup:
+  message: "PR と issue"
+paletteArena:
+  message: "Arena…"
+paletteStartDemo:
+  message: デモを開始
+paletteSnooze:
+  message: "スヌーズ…"
+paletteNothingToRewind:
+  message: "巻き戻せるプロンプトがありません"
 importSessionPlaceholder:
   message: タイトル・プロバイダー・パスで絞り込み…
 voiceOverlayTitle:

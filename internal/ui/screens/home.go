@@ -616,35 +616,6 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 	}
 }
 
-// homeRowSummary is what a row says under its title: the question or permission it waits on, else its agent's last error, reply or prompt.
-func homeRowSummary(r state.HomeRow) string {
-	if r.HasCard {
-		return slotCardSummary(r.Card)
-	}
-	if r.Kind == state.AttentionFailed && r.Agent.LastError != "" {
-		return r.Agent.LastError
-	}
-	return nonEmptyStr(r.Agent.LastAssistantText, r.Agent.LastUserText)
-}
-
-// slotCardSummary is one line on what card c asks.
-func slotCardSummary(c state.SlotCard) string {
-	switch c.Kind {
-	case state.SlotPermission:
-		p := c.Permission
-		return nonEmptyStr(p.Title, p.Command, p.FilePath, p.ToolName)
-	case state.SlotQuestion:
-		q := c.Question
-		first := ""
-		if len(q.Questions) > 0 {
-			first = q.Questions[0].Question
-		}
-		plan, _, _ := strings.Cut(strings.TrimSpace(q.PlanText), "\n")
-		return nonEmptyStr(q.Title, first, plan)
-	}
-	return ""
-}
-
 // homeRow is one row: the status glyph, the workspace and what it waits on, the toggle of its other agents' sub-rows, and the actions that answer, finish or snooze it in place. Pressing it selects it for the keys and the detail pane.
 func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core.Node {
 	h := app.Home
@@ -725,11 +696,11 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core
 								},
 							},
 							core.Show{
-								When: func() bool { return homeRowSummary(row()) != "" },
+								When: func() bool { return row().Summary() != "" },
 								Then: func(cx *core.Scope) core.Node {
 									return core.Text{
 										TestID:      "home-summary-" + key,
-										ContentFunc: func() string { return homeRowSummary(row()) },
+										ContentFunc: func() string { return row().Summary() },
 										MaxLines:    1,
 										Style:       core.Style{FontSize: 12.5},
 										StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
