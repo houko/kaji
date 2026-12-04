@@ -78,12 +78,12 @@ func statusBar(cx *core.Scope, app *state.AppState) core.Node {
 		return workspaceNotices(ws, app.SelectedWorkspaceRecovery(), app.SelectedWorkspaceSetup(), mirror)
 	}, slices.Equal)
 	// top is the notice the bar shows, so the bar keeps its notice's view while the others come and go; rest are those under "+n".
-	top := core.NewMemoFunc(cx, func() workspaceNotice {
+	top := core.NewMemo(cx, func() workspaceNotice {
 		if n := notices.Get(); len(n) > 0 {
 			return n[0]
 		}
 		return noticeArchived
-	}, nil)
+	})
 	rest := func() []workspaceNotice {
 		if n := notices.Get(); len(n) > 1 {
 			return n[1:]

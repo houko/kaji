@@ -87,6 +87,16 @@ func TestKajiWorkspaceHeader(t *testing.T) {
 	app.Key("mod+alt+1")
 	app.WaitFor("id:pane-chat", 3*time.Second)
 
+	// The ⋯ menu's board status names the column chosen in it.
+	app.Press("id:ws-header-more")
+	app.Press("id:btn-ws-board-status")
+	app.Press("id:ws-board-done")
+	app.WaitForGone("id:ws-more-rename", 3*time.Second)
+	app.Press("id:ws-header-more")
+	app.WaitFor("id:btn-ws-board-status >> text:Board: Done", 5*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:ws-more-rename", 3*time.Second)
+
 	// 6. mod+\ puts Review beside the chat; mod+w closes the split and leaves the window open.
 	app.Key("mod+\\")
 	app.WaitFor("id:split-pane-host >> id:pane-diff", 3*time.Second)

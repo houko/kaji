@@ -381,18 +381,22 @@ func boardStatusSubmenu(cx *core.Scope, app *state.AppState, closeThen func(func
 			}),
 		}
 	}
-	return ui.Submenu{
-		TestID: "btn-ws-board-status",
-		Text:   locales.WorkspaceBoardStatus(cx, boardStatusLabel(cx, core.Untracked(cx, status))),
-		Icon:   lucide.SquareKanban,
-		Back:   locales.WorkspaceHeaderMore(cx),
-		Children: []core.Node{
-			item(protocol.BoardTodo, lucide.Circle),
-			item(protocol.BoardInProgress, lucide.Play),
-			item(protocol.BoardInReview, lucide.GitPullRequest),
-			item(protocol.BoardDone, lucide.Check),
-		},
-	}
+	// The submenu's text names the column, so it is made again as the selected workspace moves or another one opens; the menu itself stays mounted with the header.
+	current := core.NewMemo(cx, status)
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		return ui.Submenu{
+			TestID: "btn-ws-board-status",
+			Text:   locales.WorkspaceBoardStatus(cx, boardStatusLabel(cx, current.Get())),
+			Icon:   lucide.SquareKanban,
+			Back:   locales.WorkspaceHeaderMore(cx),
+			Children: []core.Node{
+				item(protocol.BoardTodo, lucide.Circle),
+				item(protocol.BoardInProgress, lucide.Play),
+				item(protocol.BoardInReview, lucide.GitPullRequest),
+				item(protocol.BoardDone, lucide.Check),
+			},
+		}
+	})
 }
 
 // boardStatusLabel names a board column.
