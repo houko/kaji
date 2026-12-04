@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -10,21 +11,36 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// ReviewNotesState holds the diff review notes the daemon keeps per workspace (Orca's durable diff comments): every client shows the same notes, they survive restarts, and sending them to an agent keeps them pinned until they are resolved.
+// ReviewNotesState holds the Review pane's comments: the diff review notes the daemon keeps per workspace (Orca's durable diff comments), which every client shows, survive restarts and stay pinned after going to an agent until they are resolved, and the review threads of the checkout's pull request (review_comments.go).
 type ReviewNotesState struct {
 	app *AppState
 	// byWorkspace maps workspace ID to its notes as the daemon last listed or pushed them.
 	byWorkspace *core.Signal[map[string][]protocol.ReviewNote]
-	// SendMenuOpen opens the diff pane's "Send notes to" menu, for the review.sendNotes shortcut too.
+	// SendMenuOpen opens the comment column's "Send to…" menu, for the review.sendNotesTo shortcut too.
 	SendMenuOpen *core.Signal[bool]
+	// Filter is what the comment column lists: everything, the notes or the pull request threads.
+	Filter *core.Signal[ReviewCommentFilter]
+	// PRLoading is set while the open pull request's activity loads for the first time, and PRError holds why the last load failed.
+	PRLoading *core.Signal[bool]
+	PRError   *core.Signal[string]
+
+	pr      *core.Signal[prTimelineLoad]
+	pending *core.Signal[map[string]bool]
 }
 
 func newReviewNotesState(cx *core.Scope, s *AppState) *ReviewNotesState {
-	return &ReviewNotesState{
+	r := &ReviewNotesState{
 		app:          s,
 		byWorkspace:  core.NewSignalFunc(cx, map[string][]protocol.ReviewNote(nil), nil),
 		SendMenuOpen: core.NewSignal(cx, false),
+		Filter:       core.NewSignal(cx, ReviewCommentsAll),
+		PRLoading:    core.NewSignal(cx, false),
+		PRError:      core.NewSignal(cx, ""),
+		pr:           core.NewSignalFunc(cx, prTimelineLoad{}, nil),
+		pending:      core.NewSignalFunc(cx, map[string]bool(nil), nil),
 	}
+	r.watchPR(cx)
+	return r
 }
 
 // Selected returns the selected workspace's notes in the order they were written (tracked).
@@ -117,18 +133,44 @@ func (r *ReviewNotesState) TargetAgents() []protocol.AgentSnapshot {
 	return out
 }
 
-// SendTo sends the unresolved notes as one prompt to agentID, or to a new agent in the workspace when agentID is empty, opens the chat on it and marks the notes sent. They stay pinned, so the user can check the revision and resolve them; the next send includes the ones still open (Orca's "Send notes to" menu).
-func (r *ReviewNotesState) SendTo(agentID string) {
+// SendTo sends the open comments the column lists, notes and pull request threads, as one prompt to agentID, or to a new agent in the workspace when agentID is empty, and reports whether there was any. The notes are marked sent and stay pinned, so the user can check the revision and resolve them; the next send includes the ones still open (Orca's "Send notes to" menu).
+func (r *ReviewNotesState) SendTo(agentID string) bool {
+	if r.app.SelectedWorkspaceID.GetUntracked() == "" {
+		return false
+	}
+	return r.send(agentID, core.Untracked(r.app.Scope, r.Sendable))
+}
+
+// send sends comments as one prompt to agentID, a new agent when "", and opens the chat on it.
+func (r *ReviewNotesState) send(agentID string, comments []ReviewComment) bool {
 	app := r.app
-	notes := AnchorReviewNotes(r.Unresolved(), app.DiffFiles.GetUntracked())
-	if len(notes) == 0 {
-		return
+	var notes []protocol.ReviewNote
+	var threads []protocol.PRThread
+	for _, c := range comments {
+		if c.Thread != nil {
+			threads = append(threads, *c.Thread)
+		} else {
+			notes = append(notes, *c.Note)
+		}
+	}
+	pr := core.Untracked(app.Scope, r.PR)
+	if pr == nil {
+		threads = nil
+	}
+	if len(notes) == 0 && len(threads) == 0 {
+		return false
 	}
 	contents := make(map[string]string)
 	for _, f := range app.DiffFiles.GetUntracked() {
 		contents[f.Path] = f.NewContent
 	}
-	prompt := protocol.ReviewCommentsPrompt("Please address these inline code review comments:", notes, contents)
+	var parts []string
+	if len(notes) > 0 {
+		parts = append(parts, protocol.ReviewCommentsPrompt("Please address these inline code review comments:", notes, contents))
+	}
+	if len(threads) > 0 {
+		parts = append(parts, PRThreadsPrompt(*pr, threads, contents))
+	}
 	r.SendMenuOpen.Set(false)
 	app.ActivePane.Set(PaneChat)
 	if agentID == "" {
@@ -137,7 +179,10 @@ func (r *ReviewNotesState) SendTo(agentID string) {
 		app.SelectAgent(agentID)
 	}
 	// The review goes on its own, leaving the composer's draft and attachments for the user's next message.
-	app.dispatchPrompt(prompt, nil, false, sendForeground)
+	app.dispatchPrompt(strings.Join(parts, "\n\n"), nil, false, sendForeground)
+	if len(notes) == 0 {
+		return true
+	}
 	ids := make([]string, len(notes))
 	for i, n := range notes {
 		ids[i] = n.ID
@@ -145,6 +190,7 @@ func (r *ReviewNotesState) SendTo(agentID string) {
 	r.change(func(ctx context.Context, cl *client.Client, wsID string) (protocol.ReviewNotesUpdate, error) {
 		return cl.MarkReviewNotesSent(ctx, wsID, ids)
 	})
+	return true
 }
 
 // PostAsPRReview submits the unresolved new-side notes as one comment review with inline comments on change request number and deletes them once the forge accepted it, since they then live on as the PR's review threads; done runs on the UI thread either way.

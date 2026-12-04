@@ -116,7 +116,7 @@ func (s ShortcutScope) Allows(combo string) bool {
 }
 
 // ShortcutActions lists every action the app binds, in the order settings shows them. Each area registers its actions in a file of its own (shortcuts_<area>.go), joined here and ordered by group.
-var ShortcutActions = joinShortcutActions(coreShortcuts, paneShortcuts, attentionShortcuts)
+var ShortcutActions = joinShortcutActions(coreShortcuts, paneShortcuts, attentionShortcuts, reviewShortcuts)
 
 // joinShortcutActions concatenates the areas' actions, keeping each group together in shortcutGroupOrder and the areas' order within a group.
 func joinShortcutActions(areas ...[]ShortcutAction) []ShortcutAction {
@@ -155,8 +155,6 @@ var coreShortcuts = []ShortcutAction{
 	{ID: "workspace.pin", Default: "mod+shift+p", Group: ShortcutGroupWorkspace},
 	{ID: "workspace.terminal.new", Default: "mod+shift+t", Group: ShortcutGroupWorkspace},
 	{ID: "file.save", Default: "mod+s", Group: ShortcutGroupWorkspace},
-	// Unbound by default, as in Orca, so it takes no chord another action may want.
-	{ID: "review.sendNotes", Group: ShortcutGroupWorkspace},
 	{ID: "nav.fleet", Default: "mod+0", Group: ShortcutGroupWorkspace},
 	{ID: "nav.bots", Default: "mod+8", Group: ShortcutGroupWorkspace},
 

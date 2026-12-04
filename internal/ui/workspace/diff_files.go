@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -26,10 +27,85 @@ const diffScopeTurnPrefix = "turn:"
 // diffTreeMinPaneWidth is the narrowest diff pane that shows the file tree beside the stacked diffs.
 const diffTreeMinPaneWidth = 600
 
+// diffNav moves through the stacked diffs for the Review keys (shortcuts_review.go): from file to file, and from change to change across files.
+type diffNav struct {
+	// stack is the stack's scroll view.
+	stack *core.Ref
+	// file steps to the next or previous file and reports whether there was one; diffFilesView sets it while it shows files.
+	file func(step int) bool
+	// hunks are the changes of each file diff on screen.
+	hunks map[*diffFileHunks]bool
+}
+
+// diffFileHunks are one file diff's changes: its path, its body and diff view, and the changes' boxes in the view, which the view reports as they move.
+type diffFileHunks struct {
+	path   string
+	body   *core.Ref
+	view   *basediff.Ref
+	bounds []basediff.HunkBounds
+}
+
+// diffHunkMark is a change in the stack: its file, its first line and side, and its top's distance below the top of the stack's viewport.
+type diffHunkMark struct {
+	path string
+	side protocol.ReviewNoteSide
+	line int
+	top  core.Points
+}
+
+// hunk scrolls the next (step 1) or previous (step -1) change below or above the top of the stack's viewport to its top, and reports it; ok is false when there is none that way.
+func (n *diffNav) hunk(step int) (diffHunkMark, bool) {
+	view, ok := n.stack.Bounds()
+	if !ok {
+		return diffHunkMark{}, false
+	}
+	type entry struct {
+		mark  diffHunkMark
+		owner *diffFileHunks
+		box   core.Bounds
+	}
+	var marks []entry
+	for h := range n.hunks {
+		body, ok := h.body.Bounds()
+		if !ok {
+			continue
+		}
+		hunks := h.view.Hunks()
+		for _, b := range h.bounds {
+			if b.Index < 0 || b.Index >= len(hunks) {
+				continue
+			}
+			hk := hunks[b.Index]
+			m := diffHunkMark{path: h.path, side: protocol.ReviewNoteSideNew, line: max(hk.NewStart-1, 0), top: body.Origin.Y + b.Bounds.Origin.Y - view.Origin.Y}
+			if hk.NewLines == 0 {
+				m.side, m.line = protocol.ReviewNoteSideOld, max(hk.OldStart-1, 0)
+			}
+			marks = append(marks, entry{mark: m, owner: h, box: b.Bounds})
+		}
+	}
+	slices.SortFunc(marks, func(a, b entry) int { return cmp.Compare(a.mark.top, b.mark.top) })
+	pick := -1
+	for i, e := range marks {
+		if step > 0 && e.mark.top > 1 {
+			pick = i
+			break
+		}
+		if step < 0 && e.mark.top < -1 {
+			pick = i
+		}
+	}
+	if pick < 0 {
+		return diffHunkMark{}, false
+	}
+	e := marks[pick]
+	e.owner.body.RevealBox(e.box, core.RevealOptions{Vertical: core.ScrollAlignStart})
+	return e.mark, true
+}
+
 // gitOp runs one git mutation on the selected workspace's checkout and refreshes the diff.
 type gitOp func(op func(ctx context.Context, cwd string) error, okMsg string)
 
-// diffScopeSelect picks what the diff pane compares: the working tree, the index, the branch, everything, the latest agent turn or one earlier turn (t3code's DiffPanel scope picker).
+// diffScopeSelect picks what the Review pane compares, remembered per workspace: the branch against its base with uncommitted edits (the default), the latest agent turn or one earlier turn, the uncommitted changes, the index, or the branch's commits (t3code's DiffPanel scope picker).
 func diffScopeSelect(cx *core.Scope, app *state.AppState, refresh func()) core.Node {
 	return ui.Select[string]{
 		TestID: "diff-mode-select",
@@ -42,20 +118,19 @@ func diffScopeSelect(cx *core.Scope, app *state.AppState, refresh func()) core.N
 		},
 		OnChange: func(v string) {
 			if id, ok := strings.CutPrefix(v, diffScopeTurnPrefix); ok {
-				app.DiffReview.TurnID.Set(id)
-				app.DiffMode.Set(protocol.DiffModeTurn)
+				app.DiffReview.ChooseMode(protocol.DiffModeTurn, id)
 			} else {
-				app.DiffMode.Set(protocol.CheckoutDiffMode(v))
+				app.DiffReview.ChooseMode(protocol.CheckoutDiffMode(v), "")
 			}
 			refresh()
 		},
 		OptionsFunc: func() []ui.Option[string] {
 			opts := []ui.Option[string]{
+				{Value: string(protocol.DiffModeAll), Label: locales.DiffAllChanges(cx), TestID: "diff-scope-" + string(protocol.DiffModeAll)},
+				{Value: diffScopeTurnPrefix, Label: locales.DiffLatestTurn(cx), TestID: "diff-scope-latest-turn"},
 				{Value: string(protocol.DiffModeWorkingTree), Label: locales.DiffWorkingTree(cx), TestID: "diff-scope-" + string(protocol.DiffModeWorkingTree)},
 				{Value: string(protocol.DiffModeStaged), Label: locales.DiffStaged(cx), TestID: "diff-scope-" + string(protocol.DiffModeStaged)},
 				{Value: string(protocol.DiffModeBranchBase), Label: locales.DiffBranchBase(cx), TestID: "diff-scope-" + string(protocol.DiffModeBranchBase)},
-				{Value: string(protocol.DiffModeAll), Label: locales.DiffAllChanges(cx), TestID: "diff-scope-" + string(protocol.DiffModeAll)},
-				{Value: diffScopeTurnPrefix, Label: locales.DiffLatestTurn(cx), TestID: "diff-scope-latest-turn"},
 			}
 			colors := ui.ColorsOf(cx)
 			for _, t := range app.DiffReview.Turns.Get() {
@@ -371,7 +446,25 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		return core.View{Ref: ref, Children: []core.Node{diffFileSection(cx, app, item, runGitOp, notes, hooks)}}
 	}
 	sectionKey := func(f protocol.CheckoutDiffFile) string { return fmt.Sprintf("%v:%s", f.Staged, f.Path) }
+	// j and k step through the files in the stack's order, selecting each in the tree.
+	hooks.nav.file = func(step int) bool {
+		fs := files()
+		if len(fs) == 0 {
+			return false
+		}
+		at := max(slices.IndexFunc(fs, func(f protocol.CheckoutDiffFile) bool { return f.Path == app.SelectedDiffPath.GetUntracked() }), 0)
+		next := at + step
+		if next < 0 || next >= len(fs) {
+			return false
+		}
+		p := fs[next].Path
+		selection.Set("f:" + p)
+		reveal(p)
+		return true
+	}
+	cx.Cleanup(func() { hooks.nav.file = nil })
 	stack := core.Scroll{
+		Ref:    hooks.nav.stack,
 		TestID: "diff-file-stack",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		// A stack scrolled away from its first file is being read, so a first ranking no longer reorders it on its own.
@@ -581,6 +674,11 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 	}
 	fileFn := func() *protocol.CheckoutDiffFile { f := file(); return &f }
 	path := func() string { return file().Path }
+	// The view reports its changes' boxes, which n and p step through across the stack.
+	hunks := &diffFileHunks{path: core.Untracked(cx, file).Path, body: &core.Ref{}, view: &basediff.Ref{}}
+	hooks.nav.hunks[hunks] = true
+	cx.Cleanup(func() { delete(hooks.nav.hunks, hunks) })
+	onHunks := func(b []basediff.HunkBounds) { hunks.bounds = b }
 	renderAnnotation := func(cx *core.Scope, a basediff.Annotation) core.Node { return reviewNoteCard(cx, app, path, a.ID) }
 	renderAdd := func(cx *core.Scope, lines basediff.LineRange) core.Node {
 		return ui.IconButton{
@@ -593,12 +691,15 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 	return core.View{
 		Children: []core.Node{
 			diffFileNotice(cx, fileFn, hooks),
-			core.Show{
+			// The diff's own box, which its changes' boxes are in.
+			core.View{Ref: hunks.body, Children: []core.Node{core.Show{
 				When: func() bool { f := file(); return !f.Binary && !f.TooLarge && !f.Deferred },
 				Then: func(cx *core.Scope) core.Node {
 					return core.Show{
 						When: func() bool { return app.DiffIgnoreWhitespace.Get() && file().Patch != "" },
-						Then: func(cx *core.Scope) core.Node { return whitespaceFreeDiffView(cx, app, fileFn, onScroll, styleFunc) },
+						Then: func(cx *core.Scope) core.Node {
+							return whitespaceFreeDiffView(cx, app, fileFn, onScroll, styleFunc, hunks.view, onHunks)
+						},
 						Else: func(cx *core.Scope) core.Node {
 							return uidiff.View{
 								TestID:              "diff-viewer",
@@ -614,14 +715,16 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 								OnLineSelectionChange: func(lines *basediff.LineRange) {
 									notes.selectLines(file().Path, lines)
 								},
-								OnScroll:  onScroll,
-								Style:     sized,
-								StyleFunc: styleFunc,
+								OnScroll:           onScroll,
+								OnHunkBoundsChange: onHunks,
+								Ref:                hunks.view,
+								Style:              sized,
+								StyleFunc:          styleFunc,
 							}
 						},
 					}
 				},
-			},
+			}}},
 		},
 	}
 }

@@ -487,7 +487,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		OpenFileContent:      core.NewSignal(cx, ""),
 		OpenFileOriginal:     core.NewSignal(cx, ""),
 		CheckoutStatus:       core.NewSignal[*protocol.CheckoutStatus](cx, nil),
-		DiffMode:             core.NewSignal(cx, protocol.DiffModeWorkingTree),
+		DiffMode:             core.NewSignal(cx, protocol.DiffModeAll),
 		DiffUnified:          core.NewSignal(cx, false),
 		DiffFiles:            core.NewSignalFunc(cx, []protocol.CheckoutDiffFile(nil), nil),
 		SelectedDiffPath:     core.NewSignal(cx, ""),

@@ -115,6 +115,13 @@ type DiffReviewState struct {
 	Turns *core.Memo[[]TurnDiff]
 	// Order is how the pane stacks the files: DiffOrderTree or DiffOrderImportance.
 	Order *core.Persisted[string]
+	// keys runs a Review key (shortcuts_review.go) in the Review pane on screen, nil while none shows; pendingKey is a key run from the command center that waits for the pane it opened.
+	keys       func(id string) bool
+	keysGen    int
+	pendingKey string
+
+	// modes is the compare mode the user last picked per workspace (ChooseMode), which the pane shows again when the workspace is selected.
+	modes *core.Persisted[map[string]protocol.CheckoutDiffMode]
 
 	collapsed *core.Persisted[map[string]DiffCollapsedScope]
 	viewed    *core.Persisted[map[string]DiffViewedMark]
@@ -134,7 +141,19 @@ func newDiffReviewState(cx *core.Scope, s *AppState) *DiffReviewState {
 		Order:     core.NewPersisted(cx, "kaji.diffFileOrder", DiffOrderTree, core.PersistOptions{}),
 		ranked:    core.NewPersisted(cx, "kaji.diffRankedOrder", map[string]DiffRankedOrder{}, core.PersistOptions{}),
 		applied:   core.NewPersisted(cx, "kaji.diffAppliedOrder", map[string]DiffRankedOrder{}, core.PersistOptions{}),
+		modes:     core.NewPersisted(cx, "kaji.diffModeByWorkspace", map[string]protocol.CheckoutDiffMode{}, core.PersistOptions{}),
 	}
+	// Selecting a workspace shows the compare mode last picked there, Branch vs base where none was.
+	cx.Effect(func() {
+		wsID := s.SelectedWorkspaceID.Get()
+		cx.Untrack(func() {
+			mode := RememberedDiffMode(d.modes.Get(), wsID)
+			if mode == protocol.DiffModeTurn {
+				d.TurnID.Set("")
+			}
+			s.DiffMode.Set(mode)
+		})
+	})
 	d.Turns = core.NewMemoFunc(cx, func() []TurnDiff {
 		agentID := s.SelectedAgentID.Get()
 		if agentID == "" {
@@ -214,6 +233,35 @@ func (d *DiffReviewState) OpenTurn(turnID string) {
 	if d.app.SplitPane.GetUntracked() != PaneDiff {
 		d.app.ActivePane.Set(PaneDiff)
 	}
+}
+
+// ChooseMode shows mode, the latest turn for DiffModeTurn or turnID's, and remembers it as the selected workspace's choice.
+func (d *DiffReviewState) ChooseMode(mode protocol.CheckoutDiffMode, turnID string) {
+	if mode == protocol.DiffModeTurn {
+		d.TurnID.Set(turnID)
+	}
+	d.app.DiffMode.Set(mode)
+	wsID := d.app.SelectedWorkspaceID.GetUntracked()
+	if wsID == "" {
+		return
+	}
+	_ = d.modes.Update(func(cur map[string]protocol.CheckoutDiffMode) map[string]protocol.CheckoutDiffMode {
+		next := make(map[string]protocol.CheckoutDiffMode, len(cur)+1)
+		for k, v := range cur {
+			next[k] = v
+		}
+		next[wsID] = mode
+		return next
+	})
+}
+
+// RememberedDiffMode is the compare mode the Review pane opens a workspace on: the one last picked there, else Branch vs base (DiffModeAll), the branch's whole change, uncommitted edits included. Workspaces from before modes were remembered, and modes this version no longer knows, get the default.
+func RememberedDiffMode(modes map[string]protocol.CheckoutDiffMode, wsID string) protocol.CheckoutDiffMode {
+	switch mode := modes[wsID]; mode {
+	case protocol.DiffModeAll, protocol.DiffModeWorkingTree, protocol.DiffModeStaged, protocol.DiffModeBranchBase, protocol.DiffModeTurn:
+		return mode
+	}
+	return protocol.DiffModeAll
 }
 
 func collapsedKey(wsID, scope string) string { return wsID + "\x00" + scope }

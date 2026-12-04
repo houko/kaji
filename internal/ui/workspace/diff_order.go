@@ -26,6 +26,8 @@ type diffStackHooks struct {
 	// load fetches a deferred generated file's diff, and loading reports one in flight.
 	load    func(f protocol.CheckoutDiffFile)
 	loading func(f protocol.CheckoutDiffFile) bool
+	// nav moves through the stack for the Review keys.
+	nav *diffNav
 }
 
 // scrollTop scrolls the stack back to its first file.

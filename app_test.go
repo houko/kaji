@@ -1241,17 +1241,22 @@ func TestKajiChangeRequestsVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("44-desktop-git-pr-card")
 
-	// Pull request activity: per-check rows, a review with its nested thread, and a comment.
+	// Pull request activity: per-check rows, a review and a comment. The review's thread is in the Review pane's comment column, which the card's thread line opens.
 	app.Press("id:btn-git-pr-activity")
 	app.WaitFor("id:git-pr-checks", 3*time.Second)
-	app.WaitFor("id:pr-thread-PRRT_1", 5*time.Second)
-	app.WaitFor("text:Use the theme spacing token instead of 18.", 3*time.Second)
+	app.WaitFor("id:pr-entry-PRR_1", 5*time.Second)
+	app.WaitFor("id:git-pr-threads-review", 5*time.Second)
 	app.Settle()
 	app.Screenshot("46-desktop-git-pr-activity")
-	app.Press("id:btn-pr-thread-attach-PRRT_1")
 	app.Press("id:btn-pr-check-attach-unit-tests")
 	app.Press("id:btn-git-pr-activity")
 	app.WaitForGone("id:git-pr-activity", 3*time.Second)
+	app.Press("id:git-pr-threads-review")
+	app.WaitFor("id:pane-diff", 3*time.Second)
+	app.WaitFor("id:review-comment-PRRT_1", 5*time.Second)
+	app.WaitFor("text:Use the theme spacing token instead of 18.", 3*time.Second)
+	app.Press("id:tab-git")
+	app.WaitFor("id:pane-git", 3*time.Second)
 
 	app.Press("id:git-open-prs-btn")
 	app.WaitFor("id:git-open-prs-drawer", 3*time.Second)
@@ -1268,10 +1273,9 @@ func TestKajiChangeRequestsVisualAcceptance(t *testing.T) {
 	app.Press("id:btn-trust-workspace")
 	app.WaitForGone("id:untrusted-workspace-banner", 5*time.Second)
 
-	// The attached thread and check reach the chat composer as context chips.
+	// The attached check reaches the chat composer as a context chip.
 	app.Press("id:tab-chat")
 	app.WaitFor("id:pane-chat", 3*time.Second)
-	app.WaitFor("text:internal/ui/welcome.go:48", 3*time.Second)
 	app.WaitFor("text:unit-tests", 3*time.Second)
 }
 
