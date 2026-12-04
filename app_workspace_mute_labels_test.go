@@ -139,7 +139,6 @@ func TestKajiWorkspaceMuteLabels(t *testing.T) {
 	app.WaitUntil(5*time.Second, func() bool { return workspace(pay.ID).Color == "emerald" })
 	app.Press("id:ws-row-" + pay.ID)
 	app.WaitFor("id:ws-header-tint", 5*time.Second)
-	app.WaitFor("id:ws-header-label-"+urgentID, 3*time.Second)
 	// Show the diff rather than the chat, whose demo reply names the host's temp directory.
 	app.Press("id:tab-diff")
 	app.WaitFor("id:pane-diff", 3*time.Second)
@@ -154,7 +153,9 @@ func TestKajiWorkspaceMuteLabels(t *testing.T) {
 	app.WaitFor("id:ws-row-"+docs.ID, 3*time.Second)
 	app.WaitForGone("id:sidebar-label-filter", 3*time.Second)
 
-	// So does a label chip in the workspace header.
+	// So does a label in the workspace header's ⋯ menu.
+	app.Press("id:ws-header-more")
+	app.Press("id:ws-more-labels")
 	app.Press("id:ws-header-label-" + urgentID)
 	app.WaitFor("id:sidebar-label-filter", 3*time.Second)
 	app.WaitForGone("id:ws-row-"+docs.ID, 3*time.Second)

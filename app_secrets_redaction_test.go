@@ -64,7 +64,7 @@ func TestKajiSecretsRedactionVisual(t *testing.T) {
 	app.WaitFor("id:ws-row-"+ws.ID, 5*time.Second)
 	app.Press("id:ws-row-" + ws.ID)
 	app.WaitFor("id:workspace-surface", 5*time.Second)
-	app.Press("id:tab-scripts")
+	showToolPane(app, "scripts")
 	app.WaitFor("id:pane-scripts", 3*time.Second)
 	app.WaitFor("id:ws-secrets-row-STRIPE_KEY", 5*time.Second)
 	if app.Exists("id:ws-secrets-replace-STRIPE_KEY") {
@@ -100,7 +100,7 @@ func TestKajiSecretsRedactionVisual(t *testing.T) {
 	app.Screenshot("secrets-04-timeline-chip")
 
 	// 4. Reopening the editor shows the names only; Replace starts from an empty value.
-	app.Press("id:tab-scripts")
+	showToolPane(app, "scripts")
 	app.WaitFor("id:ws-secrets-row-DEMO_TOKEN", 5*time.Second)
 	app.ScrollIntoView("id:ws-secrets-replace-DEMO_TOKEN")
 	app.Press("id:ws-secrets-replace-DEMO_TOKEN")

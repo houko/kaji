@@ -89,7 +89,7 @@ func TestKajiWorktreeSharedDirsAtRiskVisual(t *testing.T) {
 	app.WaitFor(riskyRow, 5*time.Second)
 	app.Press(riskyRow)
 	app.WaitFor("id:workspace-surface", 5*time.Second)
-	app.Press("id:tab-scripts")
+	showToolPane(app, "scripts")
 	app.WaitFor("id:pane-scripts", 3*time.Second)
 	app.WaitFor("id:setup-shared-node_modules", 10*time.Second)
 	app.WaitFor("id:setup-shared-docs", 3*time.Second)

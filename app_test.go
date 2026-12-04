@@ -102,16 +102,16 @@ func TestKajiDesktopFullWorkflow(t *testing.T) {
 	app.WaitFor("id:git-commit-graph", 5*time.Second)
 	app.Screenshot("06-desktop-git")
 
-	app.Press("id:tab-browser")
+	showToolPane(app, "browser")
 	app.WaitFor("id:pane-browser", 3*time.Second)
 	app.Press("id:browser-devtools-toggle")
 	app.WaitFor("id:browser-devtools-drawer", 3*time.Second)
 	app.Screenshot("32-desktop-browser-devtools")
 
-	app.Press("id:tab-scripts")
+	showToolPane(app, "scripts")
 	app.WaitFor("id:pane-scripts", 3*time.Second)
 
-	app.Press("id:tab-terminal")
+	showToolPane(app, "terminal")
 	app.WaitFor("id:pane-terminal", 3*time.Second)
 	app.WaitFor("id:btn-kill-terminal", 5*time.Second)
 	app.Screenshot("07-desktop-terminal")
@@ -119,10 +119,10 @@ func TestKajiDesktopFullWorkflow(t *testing.T) {
 	// 6. Toggle split pane side-by-side (Chat + real Diff!).
 	app.Press("id:tab-chat")
 	app.WaitFor("id:pane-chat", 3*time.Second)
-	app.Press("id:btn-split-pane")
+	toggleReviewSplit(app)
 	app.WaitFor("id:split-pane-host", 3*time.Second)
 	app.Screenshot("08-desktop-split-pane")
-	app.Press("id:btn-split-pane")
+	toggleReviewSplit(app)
 	app.WaitForGone("id:split-pane-host", 2*time.Second)
 
 	// 7. Open Command Center via shortcut and navigate to Settings.
@@ -243,14 +243,14 @@ func TestKajiDarkModeVisualAcceptance(t *testing.T) {
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
-	app.Press("id:btn-split-pane")
+	toggleReviewSplit(app)
 	app.WaitFor("id:split-pane-host", 3*time.Second)
 	app.WaitFor("id:diff-file-main.go >> id:diff-viewer", 5*time.Second)
 	app.Screenshot("16-desktop-dark-chat-diff-split")
 
 	// Also verify live interactive Ghostty terminal in dark mode with real shell command output.
-	app.Press("id:btn-split-pane")
-	app.Press("id:tab-terminal")
+	toggleReviewSplit(app)
+	showToolPane(app, "terminal")
 	app.WaitFor("id:btn-kill-terminal", 5*time.Second)
 	app.WaitFor("label:Interactive Terminal", 5*time.Second)
 	app.Type("label:Interactive Terminal", "git status -s && echo KAJI_TERM_OK")
@@ -312,7 +312,7 @@ func TestKajiPhaseADVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:editor-replace-input", 3*time.Second)
 	app.Screenshot("20-desktop-editor-find")
 
-	app.Press("id:tab-browser")
+	showToolPane(app, "browser")
 	app.WaitFor("id:browser-new-tab-btn", 3*time.Second)
 	app.Press("id:browser-new-tab-btn")
 	app.WaitFor("id:browser-tab-2", 3*time.Second)
@@ -477,7 +477,7 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	// Return to active workspace for Browser Design Mode, Ports, Workspace .env, and Split Terminal
 	app.Press("id:fleet-tab-lanes")
 	app.WaitFor("id:fleet-lanes-list", 3*time.Second)
-	app.Key("mod+6") // Workspace -> Browser pane
+	app.Key("mod+alt+6") // Workspace -> Browser pane
 	app.WaitFor("id:pane-browser", 5*time.Second)
 
 	// 4. Browser Design Mode element capture inspector card
@@ -496,7 +496,7 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.Screenshot("41-desktop-explorer-ports")
 
 	// 6. Per-Workspace .env Environment Editor in Scripts pane
-	app.Press("id:tab-scripts")
+	showToolPane(app, "scripts")
 	app.WaitFor("id:ws-env-section", 5*time.Second)
 	app.Type("id:ws-env-key-input", "KAJI_STAGE")
 	app.Type("id:ws-env-val-input", "production")
@@ -505,7 +505,7 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.Screenshot("42-desktop-workspace-env")
 
 	// 7. Side-by-Side Split Terminal Grid (two live Ghostty PTYs)
-	app.Press("id:tab-terminal")
+	showToolPane(app, "terminal")
 	app.WaitFor("id:btn-terminal-split", 5*time.Second)
 	app.Press("id:btn-terminal-split")
 	app.WaitFor("id:terminal-split-pane", 8*time.Second)
@@ -1336,9 +1336,10 @@ func TestKajiMultiForgeVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("multi-forge-composer-attached")
 
-	app.Press("id:tab-git")
+	app.Press("id:ws-header-more")
+	app.Press("id:ws-more-tasks")
+	app.Press("id:ws-more-tasks-github")
 	app.WaitFor("id:pane-git", 3*time.Second)
-	app.Press("id:git-issues-btn")
 	app.WaitFor("id:git-issues-section", 3*time.Second)
 	app.WaitFor("text:Engine overheats on ascent", 5*time.Second)
 	app.Settle()
@@ -1477,7 +1478,7 @@ func TestKajiTerminalDepthVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 
 	// Terminal pane: tabs toolbar with the live shell.
-	app.Press("id:tab-terminal")
+	showToolPane(app, "terminal")
 	app.WaitFor("id:btn-kill-terminal", 5*time.Second)
 	app.WaitFor("label:Interactive Terminal", 5*time.Second)
 
@@ -1598,7 +1599,7 @@ func TestKajiSchedulesAndScriptsVisual(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	app.Press("id:tab-scripts")
+	showToolPane(app, "scripts")
 	app.WaitFor("id:pane-scripts", 3*time.Second)
 	app.WaitFor("text:worker", 5*time.Second)
 	app.Screenshot("scripts-pane")
@@ -1835,7 +1836,7 @@ func TestKajiBrowserToolsVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("browser-tools-settings")
 
-	app.Key("mod+6")
+	app.Key("mod+alt+6")
 	app.WaitFor("id:pane-browser", 5*time.Second)
 	app.WaitFor("id:browser-tab-1", 3*time.Second)
 	app.Press("id:browser-new-tab-btn")
@@ -1891,7 +1892,7 @@ func TestKajiBrowserAutomationLivePage(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
-	app.Key("mod+6")
+	app.Key("mod+alt+6")
 	app.WaitFor("id:browser-tab-1", 5*time.Second)
 
 	// Tool calls block until the browser host answers, so they run beside the UI.
@@ -2284,7 +2285,11 @@ func TestKajiWorkspaceShellVisual(t *testing.T) {
 	readWorkspaceFinish(t, app, cl, demo.ID)
 	app.Press("id:ws-row-" + demo.ID)
 	app.WaitFor("id:editor-tab-main.go", 3*time.Second)
-	app.WaitFor("id:ws-tab-"+created.Workspace.ID, 3*time.Second)
+	// The other workspace stays open as a tab, closable from its row's menu while the tab row is hidden.
+	app.RightClick("id:ws-row-" + created.Workspace.ID)
+	app.WaitFor("id:ws-menu-tab-"+created.Workspace.ID, 3*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:ws-menu-tab-"+created.Workspace.ID, 3*time.Second)
 	app.Press("id:tab-chat")
 	app.Settle()
 	app.Screenshot("workspace-shell/after-sidebar")
@@ -2410,9 +2415,9 @@ func startShellTestApp(t *testing.T, opts state.BootOptions, extra ...nsgotest.O
 }
 
 func TestKajiShortcutOverridesRebind(t *testing.T) {
-	// A stored override moves the command center from mod+k to mod+j (Paseo shortcut-override-store).
+	// A stored override moves the command center from mod+k to mod+alt+j (Paseo shortcut-override-store).
 	app := startShellTestApp(t, state.BootOptions{SkipFirstRun: true}, englishStorage(map[string]string{
-		"kaji.shortcutOverrides": `{"version":0,"value":{"command-center.toggle":"mod+j","theme.cycle":""}}`,
+		"kaji.shortcutOverrides": `{"version":0,"value":{"command-center.toggle":"mod+alt+j","theme.cycle":""}}`,
 	}))
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Key("mod+k")
@@ -2420,7 +2425,7 @@ func TestKajiShortcutOverridesRebind(t *testing.T) {
 	if app.Exists("id:command-center-palette") {
 		t.Fatal("the default key still opens the command center after a rebind")
 	}
-	app.Key("mod+j")
+	app.Key("mod+alt+j")
 	app.WaitFor("id:command-center-palette", 3*time.Second)
 	app.Key("escape")
 	app.WaitForGone("id:command-center-palette", 2*time.Second)
