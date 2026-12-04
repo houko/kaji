@@ -1,0 +1,103 @@
+package state
+
+import (
+	"testing"
+
+	"github.com/nsgo-dev/nsgo/core"
+)
+
+// newMobileTestState is the state the compact layout's tab bar and back read: the destination, the selected workspace, the sidebar, Home and the shell's mobile signals.
+func newMobileTestState(t *testing.T) *AppState {
+	t.Helper()
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	s := &AppState{Scope: cx}
+	s.ActiveNav = core.NewSignal(cx, NavHome)
+	s.SelectedWorkspaceID = core.NewSignal(cx, "")
+	s.SidebarOpen = core.NewSignal(cx, false)
+	s.Home = &HomeState{app: s, FocusDispatch: core.NewSignal(cx, false)}
+	s.Shell = &ShellUIState{app: s, MoreOpen: core.NewSignal(cx, false), DispatchSheetOpen: core.NewSignal(cx, false), mobileFrom: mobileOrigin{tab: MobileTabHome, nav: NavHome}}
+	s.Shell.watchMobileOrigin(cx)
+	return s
+}
+
+func wantMobile(t *testing.T, s *AppState, step string, tab MobileTab, nav NavSection, inWorkspace bool) {
+	t.Helper()
+	sh := s.Shell
+	if got := core.Untracked(s.Scope, sh.MobileTab); got != tab {
+		t.Fatalf("%s: tab = %q, want %q", step, got, tab)
+	}
+	if got := s.ActiveNav.GetUntracked(); got != nav {
+		t.Fatalf("%s: nav = %q, want %q", step, got, nav)
+	}
+	if got := core.Untracked(s.Scope, sh.MobileWorkspaceShown); got != inWorkspace {
+		t.Fatalf("%s: workspace shown = %v, want %v", step, got, inWorkspace)
+	}
+}
+
+// openWorkspace is what choosing a row does: the workspace is selected and the list, as the sidebar's rows dismiss it, makes way.
+func openWorkspace(s *AppState, id string) {
+	s.SelectedWorkspaceID.Set(id)
+	s.ActiveNav.Set(NavWorkspace)
+	s.SidebarOpen.Set(false)
+}
+
+func TestMobileBackReturnsToThePageTheWorkspaceOpenedFrom(t *testing.T) {
+	s := newMobileTestState(t)
+	sh := s.Shell
+	wantMobile(t, s, "launch", MobileTabHome, NavHome, false)
+	if sh.MobileBackTakes() || sh.MobileBack() {
+		t.Fatal("back on Home should be left to the system")
+	}
+
+	// From Home: back returns to Home.
+	openWorkspace(s, "ws-1")
+	wantMobile(t, s, "open from Home", MobileTabHome, NavWorkspace, true)
+	if !sh.MobileBackTakes() || !sh.MobileBack() {
+		t.Fatal("back in a workspace should go up")
+	}
+	wantMobile(t, s, "back from a workspace opened on Home", MobileTabHome, NavHome, false)
+
+	// From Spaces: back returns to the list, then to Home.
+	sh.SelectMobileTab(MobileTabSpaces)
+	wantMobile(t, s, "Spaces", MobileTabSpaces, NavHome, false)
+	openWorkspace(s, "ws-2")
+	wantMobile(t, s, "open from Spaces", MobileTabHome, NavWorkspace, true)
+	sh.MobileBack()
+	wantMobile(t, s, "back from a workspace opened on Spaces", MobileTabSpaces, NavWorkspace, false)
+	sh.MobileBack()
+	wantMobile(t, s, "back from Spaces", MobileTabHome, NavHome, false)
+
+	// From one of More's screens: back returns to that screen, then to More's list, then Home.
+	sh.SelectMobileTab(MobileTabMore)
+	wantMobile(t, s, "More", MobileTabMore, NavHome, false)
+	sh.OpenMoreDestination(NavFleet)
+	if sh.MoreOpen.GetUntracked() {
+		t.Fatal("opening a destination should close More's list")
+	}
+	wantMobile(t, s, "Fleet", MobileTabMore, NavFleet, false)
+	openWorkspace(s, "ws-3")
+	sh.MobileBack()
+	wantMobile(t, s, "back from a workspace opened on Fleet", MobileTabMore, NavFleet, false)
+	sh.MobileBack()
+	if !sh.MoreOpen.GetUntracked() {
+		t.Fatal("back from Fleet should show More's list")
+	}
+	sh.MobileBack()
+	wantMobile(t, s, "back from More", MobileTabHome, NavHome, false)
+	if sh.MoreOpen.GetUntracked() || s.SidebarOpen.GetUntracked() {
+		t.Fatal("Home should close More's list and the workspace list")
+	}
+}
+
+func TestSelectMobileTabClosesTheDispatchSheet(t *testing.T) {
+	s := newMobileTestState(t)
+	sh := s.Shell
+	sh.DispatchSheetOpen.Set(true)
+	sh.SelectMobileTab(MobileTabSpaces)
+	if sh.DispatchSheetOpen.GetUntracked() {
+		t.Fatal("a tab should close the dispatch sheet")
+	}
+	if !s.SidebarOpen.GetUntracked() {
+		t.Fatal("Spaces should show the workspace list")
+	}
+}
