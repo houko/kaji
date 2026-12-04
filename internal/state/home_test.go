@@ -24,6 +24,7 @@ func TestLandingNav(t *testing.T) {
 		"schedules":   NavAutomations,
 		"sessions":    NavHome,
 		"usage":       NavHome,
+		"plugins":     NavSettings,
 	} {
 		if got, _ := LandingNav(saved); got != want {
 			t.Errorf("LandingNav(%q) = %q, want %q", saved, got, want)
@@ -36,6 +37,7 @@ func TestMigrateActiveNav(t *testing.T) {
 		tab           string
 		importSession bool
 		usage         bool
+		settings      string
 	}
 	for _, tc := range []struct {
 		raw  string
@@ -47,11 +49,11 @@ func TestMigrateActiveNav(t *testing.T) {
 		{"fleet", NavFleet, nil},
 		{"bots", NavHome, nil},
 		{"projects", NavProjects, nil},
-		{"sessions", NavWorkspace, &opened{tab: AutomationsSchedules, importSession: true}},
-		{"schedules", NavAutomations, &opened{tab: AutomationsSchedules}},
-		{"workflows", NavAutomations, &opened{tab: AutomationsWorkflows}},
-		{"usage", "", &opened{tab: AutomationsSchedules, usage: true}},
-		{"plugins", NavPlugins, nil},
+		{"sessions", NavWorkspace, &opened{tab: AutomationsSchedules, importSession: true, settings: SettingsGeneral}},
+		{"schedules", NavAutomations, &opened{tab: AutomationsSchedules, settings: SettingsGeneral}},
+		{"workflows", NavAutomations, &opened{tab: AutomationsWorkflows, settings: SettingsGeneral}},
+		{"usage", "", &opened{tab: AutomationsSchedules, usage: true, settings: SettingsGeneral}},
+		{"plugins", NavSettings, &opened{tab: AutomationsSchedules, settings: SettingsPlugins}},
 		{"settings", NavSettings, nil},
 		{"automations", NavAutomations, nil},
 		{"", NavHome, nil},
@@ -69,9 +71,9 @@ func TestMigrateActiveNav(t *testing.T) {
 			continue
 		}
 		cx := core.NewRoot(core.RootOptions{})
-		s := &AppState{AutomationsTab: core.NewSignal(cx, AutomationsSchedules), ImportSessionOpen: core.NewSignal(cx, false), UsageOpen: core.NewSignal(cx, false)}
+		s := &AppState{AutomationsTab: core.NewSignal(cx, AutomationsSchedules), ImportSessionOpen: core.NewSignal(cx, false), UsageOpen: core.NewSignal(cx, false), SettingsSection: core.NewSignal(cx, SettingsGeneral)}
 		open(s)
-		got := opened{tab: s.AutomationsTab.GetUntracked(), importSession: s.ImportSessionOpen.GetUntracked(), usage: s.UsageOpen.GetUntracked()}
+		got := opened{tab: s.AutomationsTab.GetUntracked(), importSession: s.ImportSessionOpen.GetUntracked(), usage: s.UsageOpen.GetUntracked(), settings: s.SettingsSection.GetUntracked()}
 		if got != *tc.open {
 			t.Errorf("MigrateActiveNav(%q) opens %+v, want %+v", tc.raw, got, *tc.open)
 		}

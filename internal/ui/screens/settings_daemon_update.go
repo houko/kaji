@@ -21,7 +21,7 @@ func daemonUpdateRows(cx *core.Scope, app *state.AppState) []core.Node {
 		options = append(options, ui.Option[int]{Value: n, Label: strconv.Itoa(n)})
 	}
 	return []core.Node{
-		ui.FormRow{
+		settingItem(cx, app, "daemon.running-work", ui.FormRow{
 			TitleFunc:  func() string { return locales.DaemonRunningWork(cx) },
 			DetailFunc: func() string { return locales.DaemonRunningWorkDetail(cx) },
 			TestID:     "settings-daemon-running-work",
@@ -34,8 +34,8 @@ func daemonUpdateRows(cx *core.Scope, app *state.AppState) []core.Node {
 				}
 				return locales.DaemonBusyIdle(cx)
 			},
-		},
-		ui.FormRow{
+		}),
+		settingItem(cx, app, "daemon.update-restarts", ui.FormRow{
 			TitleFunc:  func() string { return locales.DaemonUpdateRestartsPerDay(cx) },
 			DetailFunc: func() string { return locales.DaemonUpdateRestartsPerDayDetail(cx) },
 			TestID:     "settings-daemon-update-restarts-row",
@@ -46,6 +46,6 @@ func daemonUpdateRows(cx *core.Scope, app *state.AppState) []core.Node {
 				OnChange: app.SetUpdateRestartsPerDay,
 				Options:  options,
 			},
-		},
+		}),
 	}
 }

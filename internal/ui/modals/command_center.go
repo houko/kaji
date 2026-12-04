@@ -182,7 +182,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		case id == "nav:usage":
 			app.UsageOpen.Set(true)
 		case id == "nav:plugins":
-			app.ActiveNav.Set(state.NavPlugins)
+			app.OpenSetting(state.SettingsPlugins)
 		case id == "nav:settings":
 			app.ActiveNav.Set(state.NavSettings)
 		case id == "action:copy-browser-host":

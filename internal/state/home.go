@@ -21,13 +21,15 @@ func (n NavSection) Canonical() NavSection {
 	return n
 }
 
-// MigrateActiveNav maps a destination saved by any version to the one it reads as, with what to open there (nil for nothing): Bots is Home; Schedules and Workflows are tabs of Automations; Sessions is the Import Session dialog over the workspace view; Usage is the Usage dialog over whatever shows, which the empty section means; an unknown value is Home.
+// MigrateActiveNav maps a destination saved by any version to the one it reads as, with what to open there (nil for nothing): Bots is Home; Schedules and Workflows are tabs of Automations; Sessions is the Import Session dialog over the workspace view; Usage is the Usage dialog over whatever shows, which the empty section means; Plugins is a section of Settings; an unknown value is Home.
 func MigrateActiveNav(raw string) (NavSection, func(*AppState)) {
 	switch nav := NavSection(raw); nav {
 	case NavHome, NavBots:
 		return NavHome, nil
-	case NavWorkspace, NavFleet, NavProjects, NavAutomations, NavPlugins, NavSettings:
+	case NavWorkspace, NavFleet, NavProjects, NavAutomations, NavSettings:
 		return nav, nil
+	case NavPlugins:
+		return NavSettings, func(s *AppState) { s.SettingsSection.Set(SettingsPlugins) }
 	case NavSchedules:
 		return NavAutomations, func(s *AppState) { s.AutomationsTab.Set(AutomationsSchedules) }
 	case NavWorkflows:

@@ -567,7 +567,7 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 		ui.FormSection{
 			TitleFunc: func() string { return locales.VoiceTitle(cx) },
 			Children: []core.Node{
-				ui.FormRow{
+				settingItem(cx, app, "voice.mode", ui.FormRow{
 					TitleFunc:  func() string { return locales.VoiceModeToggle(cx) },
 					DetailFunc: func() string { return locales.VoiceSubtitle(cx) },
 					Control: ui.Switch{
@@ -575,23 +575,23 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 						Checked:  app.VoiceModeEnabled.Get,
 						OnChange: app.VoiceModeEnabled.Set,
 					},
-				},
-				ui.FormRow{
+				}),
+				settingItem(cx, app, "voice.server-stt", ui.FormRow{
 					TitleFunc: func() string { return locales.VoiceServerSTTToggle(cx) },
 					Control: ui.Switch{
 						TestID:   "settings-server-stt-switch",
 						Checked:  app.UseServerSTT.Get,
 						OnChange: app.UseServerSTT.Set,
 					},
-				},
-				ui.FormRow{
+				}),
+				settingItem(cx, app, "voice.assistant", ui.FormRow{
 					TitleFunc: func() string { return locales.VoiceAssistantToggle(cx) },
 					Control: ui.Switch{
 						TestID:   "settings-voice-agent-switch",
 						Checked:  app.Speech.UseAgent.Get,
 						OnChange: app.Speech.UseAgent.Set,
 					},
-				},
+				}),
 				ui.FormRow{
 					Title: "STT",
 					Value: func() string { return speechSiteSummary(app.SpeechStatus.Get()) },
@@ -626,41 +626,41 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 		ui.FormSection{
 			Title: "OpenAI / Whisper",
 			Children: []core.Node{
-				ui.FormRow{
+				settingItem(cx, app, "voice.stt-endpoint", ui.FormRow{
 					Title: "STT Endpoint",
 					Control: core.View{
 						Style:    core.Style{Width: core.Pt(240)},
 						Children: []core.Node{ui.Input{Value: sttEndpoint.Get, OnChange: sttEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/transcriptions", Label: "STT Endpoint"}},
 					},
-				},
-				ui.FormRow{
+				}),
+				settingItem(cx, app, "voice.tts-endpoint", ui.FormRow{
 					Title: "TTS Endpoint",
 					Control: core.View{
 						Style:    core.Style{Width: core.Pt(240)},
 						Children: []core.Node{ui.Input{Value: ttsEndpoint.Get, OnChange: ttsEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/speech", Label: "TTS Endpoint"}},
 					},
-				},
-				ui.FormRow{
+				}),
+				settingItem(cx, app, "voice.name", ui.FormRow{
 					TitleFunc: func() string { return locales.SettingsVoice(cx) },
 					Control: core.View{
 						Style:    core.Style{Width: core.Pt(240)},
 						Children: []core.Node{ui.Input{Value: voiceName.Get, OnChange: voiceName.Set, Placeholder: "alloy / nova / shimmer", Label: locales.SettingsVoice(cx)}},
 					},
-				},
-				ui.FormRow{
+				}),
+				settingItem(cx, app, "voice.language", ui.FormRow{
 					TitleFunc: func() string { return locales.VoiceLanguage(cx) },
 					Control: core.View{
 						Style:    core.Style{Width: core.Pt(240)},
 						Children: []core.Node{ui.Input{TestID: "settings-voice-language", Value: language.Get, OnChange: language.Set, Placeholder: "en / ja / zh", Label: locales.VoiceLanguage(cx)}},
 					},
-				},
-				ui.FormRow{
+				}),
+				settingItem(cx, app, "voice.assistant-provider", ui.FormRow{
 					TitleFunc: func() string { return locales.VoiceAssistantProvider(cx) },
 					Control: core.View{
 						Style:    core.Style{Width: core.Pt(240)},
 						Children: []core.Node{ui.Input{TestID: "settings-voice-agent-provider", Value: assistantProvider.Get, OnChange: assistantProvider.Set, Placeholder: app.DaemonConfig.GetUntracked().DefaultProvider, Label: locales.VoiceAssistantProvider(cx)}},
 					},
-				},
+				}),
 				core.View{
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Padding: core.All(12)},
 					Children: []core.Node{

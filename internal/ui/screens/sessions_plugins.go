@@ -13,8 +13,8 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// PluginsScreen manages daemon-hosted plugins: source install (directory, Git, npm), the global switch, per-plugin status, settings forms, panels, actions, updates and logs.
-func PluginsScreen(cx *core.Scope, app *state.AppState) core.Node {
+// settingsPlugins is Settings → Plugins, which manages daemon-hosted plugins: source install (directory, Git, npm), the global switch, per-plugin status, hooks, settings forms, panels, actions, updates and logs.
+func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	sourceInput := core.NewSignal(cx, "")
 	installing := core.NewSignal(cx, false)
@@ -230,124 +230,108 @@ func PluginsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	return core.View{
-		TestID: "screen-plugins",
-		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		TestID: "settings-plugins",
+		Style:  core.Style{Gap: 20},
 		Children: []core.Node{
-			screenHeader(cx, app, lucide.Puzzle, func() string { return locales.NavPlugins(cx) }, nil),
-			core.Scroll{
-				Style: core.Style{FlexGrow: 1},
+			ui.FormSection{
+				TitleFunc: func() string { return locales.SettingsPluginInstall(cx) },
 				Children: []core.Node{
-					core.View{
-						Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
+					settingItem(cx, app, "plugins.install", core.View{
+						Style: core.Style{Direction: core.Row, Gap: 8, Padding: core.All(12)},
 						Children: []core.Node{
 							core.View{
-								Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760), Gap: 20},
+								Style: core.Style{FlexGrow: 1},
 								Children: []core.Node{
-									ui.FormSection{
-										TitleFunc: func() string { return locales.SettingsPluginInstall(cx) },
+									ui.Input{
+										TestID:          "plugin-dir-input",
+										Value:           sourceInput.Get,
+										OnChange:        sourceInput.Set,
+										PlaceholderFunc: func() string { return locales.PluginsSourcePlaceholder(cx) },
+										LabelFunc:       func() string { return locales.PluginsSourceLabel(cx) },
+										OnSubmit:        func(string) { installSource() },
+									},
+								},
+							},
+							ui.Button{
+								TestID:   "plugin-install-btn",
+								TextFunc: func() string { return locales.SettingsPluginInstall(cx) },
+								Variant:  ui.ButtonPrimary,
+								Busy:     installing.Get,
+								OnPress:  installSource,
+							},
+						},
+					}),
+					settingItem(cx, app, "plugins.enabled", ui.FormRow{
+						TitleFunc:  func() string { return locales.PluginsGlobalTitle(cx) },
+						DetailFunc: func() string { return locales.PluginsGlobalDetail(cx) },
+						Control: ui.Switch{
+							TestID:    "plugin-global-switch",
+							LabelFunc: func() string { return locales.PluginsGlobalTitle(cx) },
+							Checked:   func() bool { return app.DaemonConfig.Get().PluginsEnabled },
+							OnChange:  setGlobal,
+						},
+					}),
+				},
+			},
+			core.Show{
+				When: func() bool { return len(app.Plugins.Get()) == 0 },
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
+						Children: []core.Node{
+							ui.Textf(func() string { return locales.SettingsPluginEmpty(cx) }, 13, ui.Regular, colors.Muted),
+						},
+					}
+				},
+			},
+			pluginList(installed, func() string { return locales.PluginsInstalledSection(cx) }, "plugins-installed", true),
+			core.Each(func() []string { return singleKey(editingPluginID.Get()) }, func(k string) string { return k },
+				func(cx *core.Scope, key func() string, _ func() int) core.Node {
+					id := key()
+					if p, ok := findPlugin(app, id); ok && len(p.Settings) > 0 {
+						return pluginSettingsForm(cx, app, id, func() { editingPluginID.Set("") })
+					}
+					return ui.FormSection{
+						TitleFunc: func() string { return locales.PluginsSettingsTitle(cx) + " · " + id },
+						Children: []core.Node{
+							core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.All(12)},
+								Children: []core.Node{
+									core.View{
+										Style: core.Style{FlexGrow: 1},
 										Children: []core.Node{
-											core.View{
-												Style: core.Style{Direction: core.Row, Gap: 8, Padding: core.All(12)},
-												Children: []core.Node{
-													core.View{
-														Style: core.Style{FlexGrow: 1},
-														Children: []core.Node{
-															ui.Input{
-																TestID:          "plugin-dir-input",
-																Value:           sourceInput.Get,
-																OnChange:        sourceInput.Set,
-																PlaceholderFunc: func() string { return locales.PluginsSourcePlaceholder(cx) },
-																LabelFunc:       func() string { return locales.PluginsSourceLabel(cx) },
-																OnSubmit:        func(string) { installSource() },
-															},
-														},
-													},
-													ui.Button{
-														TestID:   "plugin-install-btn",
-														TextFunc: func() string { return locales.SettingsPluginInstall(cx) },
-														Variant:  ui.ButtonPrimary,
-														Busy:     installing.Get,
-														OnPress:  installSource,
-													},
-												},
-											},
-											ui.FormRow{
-												TitleFunc:  func() string { return locales.PluginsGlobalTitle(cx) },
-												DetailFunc: func() string { return locales.PluginsGlobalDetail(cx) },
-												Control: ui.Switch{
-													TestID:    "plugin-global-switch",
-													LabelFunc: func() string { return locales.PluginsGlobalTitle(cx) },
-													Checked:   func() bool { return app.DaemonConfig.Get().PluginsEnabled },
-													OnChange:  setGlobal,
-												},
+											ui.Input{
+												TestID:          "plugin-settings-binary-input",
+												Value:           binaryPathInput.Get,
+												OnChange:        binaryPathInput.Set,
+												PlaceholderFunc: func() string { return locales.PluginsBinaryPath(cx) },
+												LabelFunc:       func() string { return locales.PluginsBinaryPath(cx) },
 											},
 										},
 									},
-									core.Show{
-										When: func() bool { return len(app.Plugins.Get()) == 0 },
-										Then: func(cx *core.Scope) core.Node {
-											return core.View{
-												Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
-												Children: []core.Node{
-													ui.Textf(func() string { return locales.SettingsPluginEmpty(cx) }, 13, ui.Regular, colors.Muted),
-												},
-											}
-										},
+									ui.Button{
+										TestID:   "plugin-settings-save-btn",
+										TextFunc: func() string { return locales.ActionSave(cx) },
+										Variant:  ui.ButtonPrimary,
+										Size:     ui.SizeSmall,
+										OnPress:  savePluginSettings,
 									},
-									pluginList(installed, func() string { return locales.PluginsInstalledSection(cx) }, "plugins-installed", true),
-									core.Each(func() []string { return singleKey(editingPluginID.Get()) }, func(k string) string { return k },
-										func(cx *core.Scope, key func() string, _ func() int) core.Node {
-											id := key()
-											if p, ok := findPlugin(app, id); ok && len(p.Settings) > 0 {
-												return pluginSettingsForm(cx, app, id, func() { editingPluginID.Set("") })
-											}
-											return ui.FormSection{
-												TitleFunc: func() string { return locales.PluginsSettingsTitle(cx) + " · " + id },
-												Children: []core.Node{
-													core.View{
-														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.All(12)},
-														Children: []core.Node{
-															core.View{
-																Style: core.Style{FlexGrow: 1},
-																Children: []core.Node{
-																	ui.Input{
-																		TestID:          "plugin-settings-binary-input",
-																		Value:           binaryPathInput.Get,
-																		OnChange:        binaryPathInput.Set,
-																		PlaceholderFunc: func() string { return locales.PluginsBinaryPath(cx) },
-																		LabelFunc:       func() string { return locales.PluginsBinaryPath(cx) },
-																	},
-																},
-															},
-															ui.Button{
-																TestID:   "plugin-settings-save-btn",
-																TextFunc: func() string { return locales.ActionSave(cx) },
-																Variant:  ui.ButtonPrimary,
-																Size:     ui.SizeSmall,
-																OnPress:  savePluginSettings,
-															},
-															ui.Button{
-																TextFunc: func() string { return locales.ActionCancel(cx) },
-																Variant:  ui.ButtonGhost,
-																Size:     ui.SizeSmall,
-																OnPress:  func() { editingPluginID.Set("") },
-															},
-														},
-													},
-												},
-											}
-										}),
-									core.Each(func() []string { return singleKey(detailPluginID.Get()) }, func(k string) string { return k },
-										func(cx *core.Scope, key func() string, _ func() int) core.Node {
-											return pluginDetail(cx, app, key())
-										}),
-									pluginList(builtins, func() string { return locales.PluginsBuiltinSection(cx) }, "plugins-builtin", false),
+									ui.Button{
+										TextFunc: func() string { return locales.ActionCancel(cx) },
+										Variant:  ui.ButtonGhost,
+										Size:     ui.SizeSmall,
+										OnPress:  func() { editingPluginID.Set("") },
+									},
 								},
 							},
 						},
-					},
-				},
-			},
+					}
+				}),
+			core.Each(func() []string { return singleKey(detailPluginID.Get()) }, func(k string) string { return k },
+				func(cx *core.Scope, key func() string, _ func() int) core.Node {
+					return pluginDetail(cx, app, key())
+				}),
+			pluginList(builtins, func() string { return locales.PluginsBuiltinSection(cx) }, "plugins-builtin", false),
 		},
 	}
 }

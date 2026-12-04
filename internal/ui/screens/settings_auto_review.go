@@ -52,7 +52,7 @@ func settingsAutoReview(cx *core.Scope, app *state.AppState) core.Node {
 		TitleFunc:  func() string { return locales.AutoReviewTitle(cx) },
 		FooterFunc: func() string { return locales.AutoReviewDescription(cx) },
 		Children: []core.Node{
-			ui.FormRow{
+			settingItem(cx, app, "auto-review.model", ui.FormRow{
 				TitleFunc:  func() string { return locales.AutoReviewModel(cx) },
 				DetailFunc: func() string { return locales.AutoReviewModelHint(cx) },
 				Control: ui.Select[string]{
@@ -72,7 +72,7 @@ func settingsAutoReview(cx *core.Scope, app *state.AppState) core.Node {
 						save([]protocol.MetadataGenerationProvider{{Provider: provider, Model: model}})
 					},
 				},
-			},
+			}),
 		},
 	}
 }

@@ -116,6 +116,7 @@ var Parameters = map[string][]string{
 	"ReviewSummary":                     {"count"},
 	"ReviewSummaryErrors":               {"count"},
 	"SettingsProviderCustomInvalid":     {"error_"},
+	"SettingsVersionDevelopment":        {"version"},
 	"ResourcesProcesses":                {"count"},
 	"ResourcesEndTitle":                 {"name"},
 	"SearchChatsWarnUnknownField":       {"token"},
@@ -414,6 +415,7 @@ type Translation struct {
 	ReviewSummary                     func(count int) string
 	ReviewSummaryErrors               func(count int) string
 	SettingsProviderCustomInvalid     func(error_ string) string
+	SettingsVersionDevelopment        func(version string) string
 	ResourcesProcesses                func(count int) string
 	ResourcesEndTitle                 func(name string) string
 	SearchChatsWarnUnknownField       func(token string) string
@@ -982,6 +984,17 @@ const (
 	textSettingsProfiles
 	textSettingsPrompts
 	textSettingsTunnelsHub
+	textSettingsGroupAgents
+	textSettingsGroupCode
+	textSettingsGroupConnections
+	textSettingsModels
+	textSettingsWorktrees
+	textSettingsIntegrations
+	textSettingsDevices
+	textSettingsDaemon
+	textSettingsAbout
+	textSettingsVersion
+	textSettingsLicenses
 	textSettingsUpdatesTitle
 	textSettingsCheckUpdates
 	textSettingsUpToDate
@@ -2667,6 +2680,17 @@ var keyOfText = [numTexts]string{
 	"settingsProfiles",
 	"settingsPrompts",
 	"settingsTunnelsHub",
+	"settingsGroupAgents",
+	"settingsGroupCode",
+	"settingsGroupConnections",
+	"settingsModels",
+	"settingsWorktrees",
+	"settingsIntegrations",
+	"settingsDevices",
+	"settingsDaemon",
+	"settingsAbout",
+	"settingsVersion",
+	"settingsLicenses",
 	"settingsUpdatesTitle",
 	"settingsCheckUpdates",
 	"settingsUpToDate",
@@ -4350,6 +4374,17 @@ var textsEn = i18n.NewTexts(""+
 	"Profiles & Skills"+
 	"Prompts"+
 	"Tunnels & Hub"+
+	"Agents"+
+	"Code"+
+	"Connections"+
+	"Models & permissions"+
+	"Worktrees & cleanup"+
+	"Integrations"+
+	"Devices"+
+	"Daemon"+
+	"About"+
+	"Version"+
+	"Open-source licenses"+
 	"Software Updates"+
 	"Check for updates"+
 	"Running Kaji v0.1.0"+
@@ -6030,6 +6065,17 @@ var textsEn = i18n.NewTexts(""+
 		17,
 		7,
 		13,
+		6,
+		4,
+		11,
+		20,
+		19,
+		12,
+		7,
+		6,
+		5,
+		7,
+		20,
 		16,
 		17,
 		19,
@@ -7713,6 +7759,17 @@ var textsJa = i18n.NewTexts(""+
 	"プロファイルとスキル"+
 	"プロンプト"+
 	"トンネルとハブ"+
+	"エージェント"+
+	"コード"+
+	"接続"+
+	"モデルと権限"+
+	"ワークツリーと整理"+
+	"連携"+
+	"デバイス"+
+	"デーモン"+
+	"情報"+
+	"バージョン"+
+	"オープンソースライセンス"+
 	"ソフトウェアアップデート"+
 	"アップデートを確認"+
 	"Kaji v0.1.0 を実行中"+
@@ -9393,6 +9450,17 @@ var textsJa = i18n.NewTexts(""+
 		30,
 		15,
 		21,
+		18,
+		9,
+		6,
+		18,
+		27,
+		6,
+		12,
+		12,
+		6,
+		15,
+		36,
 		36,
 		27,
 		24,
@@ -11076,6 +11144,17 @@ var textsZhHans = i18n.NewTexts(""+
 	"配置与技能"+
 	"提示词"+
 	"隧道与多机互联"+
+	"智能体"+
+	"代码"+
+	"连接"+
+	"模型与权限"+
+	"工作树与清理"+
+	"集成"+
+	"设备"+
+	"守护进程"+
+	"关于"+
+	"版本"+
+	"开源许可"+
 	"软件更新"+
 	"检查更新"+
 	"当前版本 Kaji v0.1.0"+
@@ -12756,6 +12835,17 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		9,
 		21,
+		9,
+		6,
+		6,
+		15,
+		18,
+		6,
+		6,
+		12,
+		6,
+		6,
+		12,
 		12,
 		12,
 		24,
@@ -14364,6 +14454,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SettingsProviderCustomInvalid != nil {
 		s.SettingsProviderCustomInvalid = t.SettingsProviderCustomInvalid
+	}
+	if t.SettingsVersionDevelopment != nil {
+		s.SettingsVersionDevelopment = t.SettingsVersionDevelopment
 	}
 	if t.ResourcesProcesses != nil {
 		s.ResourcesProcesses = t.ResourcesProcesses
@@ -19662,6 +19755,111 @@ func SettingsTunnelsHub(cx *core.Scope) string { return For(cx).SettingsTunnelsH
 
 // SettingsTunnelsHub is the package's SettingsTunnelsHub in the language of msgs.
 func (msgs Messages) SettingsTunnelsHub() string { return msgs.text(textSettingsTunnelsHub) }
+
+// SettingsGroupAgents says "Agents"
+// in the language the app shows under cx.
+func SettingsGroupAgents(cx *core.Scope) string { return For(cx).SettingsGroupAgents() }
+
+// SettingsGroupAgents is the package's SettingsGroupAgents in the language of msgs.
+func (msgs Messages) SettingsGroupAgents() string { return msgs.text(textSettingsGroupAgents) }
+
+// SettingsGroupCode says "Code"
+// in the language the app shows under cx.
+func SettingsGroupCode(cx *core.Scope) string { return For(cx).SettingsGroupCode() }
+
+// SettingsGroupCode is the package's SettingsGroupCode in the language of msgs.
+func (msgs Messages) SettingsGroupCode() string { return msgs.text(textSettingsGroupCode) }
+
+// SettingsGroupConnections says "Connections"
+// in the language the app shows under cx.
+func SettingsGroupConnections(cx *core.Scope) string { return For(cx).SettingsGroupConnections() }
+
+// SettingsGroupConnections is the package's SettingsGroupConnections in the language of msgs.
+func (msgs Messages) SettingsGroupConnections() string {
+	return msgs.text(textSettingsGroupConnections)
+}
+
+// SettingsModels says "Models & permissions"
+// in the language the app shows under cx.
+func SettingsModels(cx *core.Scope) string { return For(cx).SettingsModels() }
+
+// SettingsModels is the package's SettingsModels in the language of msgs.
+func (msgs Messages) SettingsModels() string { return msgs.text(textSettingsModels) }
+
+// SettingsWorktrees says "Worktrees & cleanup"
+// in the language the app shows under cx.
+func SettingsWorktrees(cx *core.Scope) string { return For(cx).SettingsWorktrees() }
+
+// SettingsWorktrees is the package's SettingsWorktrees in the language of msgs.
+func (msgs Messages) SettingsWorktrees() string { return msgs.text(textSettingsWorktrees) }
+
+// SettingsIntegrations says "Integrations"
+// in the language the app shows under cx.
+func SettingsIntegrations(cx *core.Scope) string { return For(cx).SettingsIntegrations() }
+
+// SettingsIntegrations is the package's SettingsIntegrations in the language of msgs.
+func (msgs Messages) SettingsIntegrations() string { return msgs.text(textSettingsIntegrations) }
+
+// SettingsDevices says "Devices"
+// in the language the app shows under cx.
+func SettingsDevices(cx *core.Scope) string { return For(cx).SettingsDevices() }
+
+// SettingsDevices is the package's SettingsDevices in the language of msgs.
+func (msgs Messages) SettingsDevices() string { return msgs.text(textSettingsDevices) }
+
+// SettingsDaemon says "Daemon"
+// in the language the app shows under cx.
+func SettingsDaemon(cx *core.Scope) string { return For(cx).SettingsDaemon() }
+
+// SettingsDaemon is the package's SettingsDaemon in the language of msgs.
+func (msgs Messages) SettingsDaemon() string { return msgs.text(textSettingsDaemon) }
+
+// SettingsAbout says "About"
+// in the language the app shows under cx.
+func SettingsAbout(cx *core.Scope) string { return For(cx).SettingsAbout() }
+
+// SettingsAbout is the package's SettingsAbout in the language of msgs.
+func (msgs Messages) SettingsAbout() string { return msgs.text(textSettingsAbout) }
+
+// SettingsVersion says "Version"
+// in the language the app shows under cx.
+func SettingsVersion(cx *core.Scope) string { return For(cx).SettingsVersion() }
+
+// SettingsVersion is the package's SettingsVersion in the language of msgs.
+func (msgs Messages) SettingsVersion() string { return msgs.text(textSettingsVersion) }
+
+// SettingsVersionDevelopment says "{version} (development build)"
+// in the language the app shows under cx.
+func SettingsVersionDevelopment(cx *core.Scope, version string) string {
+	return For(cx).SettingsVersionDevelopment(version)
+}
+
+// SettingsVersionDevelopment is the package's SettingsVersionDevelopment in the language of msgs.
+func (msgs Messages) SettingsVersionDevelopment(version string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsVersionDevelopment(version))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SettingsVersionDevelopment; f != nil {
+			return f(version)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(version) + " (development build)"
+		case "ja":
+			return version + "（開発ビルド）"
+		case "zh-Hans":
+			return version + "（开发版）"
+		}
+	}
+}
+
+// SettingsLicenses says "Open-source licenses"
+// in the language the app shows under cx.
+func SettingsLicenses(cx *core.Scope) string { return For(cx).SettingsLicenses() }
+
+// SettingsLicenses is the package's SettingsLicenses in the language of msgs.
+func (msgs Messages) SettingsLicenses() string { return msgs.text(textSettingsLicenses) }
 
 // SettingsUpdatesTitle says "Software Updates"
 // in the language the app shows under cx.

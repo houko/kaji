@@ -24,8 +24,7 @@ func keepAwakeIndicator(cx *core.Scope, app *state.AppState, done func()) core.N
 				Style:    core.Style{Width: core.Pct(100), JustifyContent: core.JustifyStart},
 				OnPress: func() {
 					done()
-					app.SettingsSection.Set("general")
-					app.ActiveNav.Set(state.NavSettings)
+					app.OpenSetting("daemon.keep-awake")
 				},
 			}
 		},

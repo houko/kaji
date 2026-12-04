@@ -64,7 +64,7 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 		TitleFunc:  func() string { return locales.MetadataTitle(cx) },
 		FooterFunc: func() string { return locales.MetadataDescription(cx) },
 		Children: []core.Node{
-			ui.FormRow{
+			settingItem(cx, app, "metadata.selection", ui.FormRow{
 				TitleFunc: func() string { return locales.MetadataSelection(cx) },
 				DetailFunc: func() string {
 					if mode.Get() == metadataModeManual {
@@ -89,11 +89,11 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 						}
 					},
 				},
-			},
+			}),
 			core.Show{
 				When: func() bool { return mode.Get() == metadataModeManual },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.FormRow{
+					return settingItem(cx, app, "metadata.model", ui.FormRow{
 						TitleFunc:  func() string { return locales.MetadataModel(cx) },
 						DetailFunc: func() string { return locales.MetadataModelHint(cx) },
 						Control: ui.Select[string]{
@@ -119,10 +119,10 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 								})
 							},
 						},
-					}
+					})
 				},
 			},
-			core.View{
+			settingItem(cx, app, "metadata.instructions", core.View{
 				Style: core.Style{Gap: 8, Padding: core.Symmetric(10, 12)},
 				Children: []core.Node{
 					ui.Textf(func() string { return locales.MetadataInstructions(cx) }, 13, ui.Medium, ui.ColorsOf(cx).Text),
@@ -154,7 +154,7 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				},
-			},
+			}),
 		},
 	}
 }

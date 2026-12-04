@@ -15,7 +15,7 @@ func keepAwakeRow(cx *core.Scope, app *state.AppState) core.Node {
 		st := lc.KeepAwake.Get()
 		return app.ConnStatus.Get() != "connected" || st.Mode == "" || !st.Supported
 	}
-	return ui.FormRow{
+	return settingItem(cx, app, "daemon.keep-awake", ui.FormRow{
 		TitleFunc: func() string { return locales.DaemonKeepAwake(cx) },
 		DetailFunc: func() string {
 			if app.ConnStatus.Get() != "connected" {
@@ -47,13 +47,13 @@ func keepAwakeRow(cx *core.Scope, app *state.AppState) core.Node {
 				{Value: protocol.KeepAwakeAgent, Label: locales.DaemonKeepAwakeAgent(cx)},
 			},
 		},
-	}
+	})
 }
 
 // quitGuardRow toggles the second quit request asked for while quitting would stop running agents.
 func quitGuardRow(cx *core.Scope, app *state.AppState) core.Node {
 	lc := app.Lifecycle
-	return ui.FormRow{
+	return settingItem(cx, app, "daemon.quit-guard", ui.FormRow{
 		TitleFunc:  func() string { return locales.DaemonQuitGuard(cx) },
 		DetailFunc: func() string { return locales.DaemonQuitGuardDetail(cx) },
 		Control: ui.Switch{
@@ -61,5 +61,5 @@ func quitGuardRow(cx *core.Scope, app *state.AppState) core.Node {
 			Checked:  lc.QuitGuard.Get,
 			OnChange: func(on bool) { _ = lc.QuitGuard.Set(on) },
 		},
-	}
+	})
 }

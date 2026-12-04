@@ -44,7 +44,7 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	eventRow := func(id string, title, detail func() string, get func(protocol.NotificationEventPreferences) bool, set func(*protocol.NotificationEventPreferences, bool)) core.Node {
-		return ui.FormRow{
+		return settingItem(cx, app, "notifications.event-"+id, ui.FormRow{
 			TitleFunc:  title,
 			DetailFunc: detail,
 			Control: ui.Switch{
@@ -59,7 +59,7 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 					}
 				},
 			},
-		}
+		})
 	}
 
 	return core.Group{
@@ -67,7 +67,7 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 			TestID:    "settings-notifications",
 			TitleFunc: func() string { return locales.SettingsNotifications(cx) },
 			Children: []core.Node{
-				ui.FormRow{
+				settingItem(cx, app, "notifications.enabled", ui.FormRow{
 					TitleFunc: func() string { return locales.NotifyEnabled(cx) },
 					DetailFunc: func() string {
 						if prefs().Enabled {
@@ -86,8 +86,8 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 							}
 						},
 					},
-				},
-				ui.FormRow{
+				}),
+				settingItem(cx, app, "notifications.permission", ui.FormRow{
 					TitleFunc: func() string { return locales.NotifyPermission(cx) },
 					DetailFunc: func() string {
 						if permission.Get() == core.NotificationsDenied {
@@ -118,8 +118,8 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 							}
 						},
 					},
-				},
-				ui.FormRow{
+				}),
+				settingItem(cx, app, "notifications.play-sound", ui.FormRow{
 					TitleFunc:  func() string { return locales.NotifyPlaySound(cx) },
 					DetailFunc: func() string { return locales.NotifyPlaySoundDetail(cx) },
 					Control: ui.Switch{
@@ -129,8 +129,8 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 						Checked:   app.NotificationSound.Get,
 						OnChange:  func(v bool) { _ = app.NotificationSound.Set(v) },
 					},
-				},
-				ui.FormRow{
+				}),
+				settingItem(cx, app, "notifications.sound", ui.FormRow{
 					TitleFunc: func() string { return locales.NotifySound(cx) },
 					Control: core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
@@ -179,11 +179,11 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
-				},
+				}),
 				core.Show{
 					When: func() bool { return app.AppPlaysNotificationSound(prefs().Sound) },
 					Then: func(cx *core.Scope) core.Node {
-						return ui.FormRow{
+						return settingItem(cx, app, "notifications.volume", ui.FormRow{
 							TitleFunc: func() string { return locales.NotifyVolume(cx) },
 							Value:     func() string { return fmt.Sprintf("%d%%", int(math.Round(prefs().Volume*100))) },
 							Control: ui.Slider{
@@ -197,10 +197,10 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 								OnChange:  func(v float64) { update(func(p *protocol.NotificationPreferences) { p.Volume = v / 100 }) },
 								Style:     core.Style{Width: core.Pt(160)},
 							},
-						}
+						})
 					},
 				},
-				ui.FormRow{
+				settingItem(cx, app, "notifications.test", ui.FormRow{
 					TitleFunc: func() string { return locales.NotifyTest(cx) },
 					Value: func() string {
 						switch testResult.Get() {
@@ -230,7 +230,7 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 							})
 						},
 					},
-				},
+				}),
 			},
 		},
 		ui.FormSection{
@@ -261,7 +261,7 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 					func() string { return locales.NotifyTerminalFinishedDetail(cx) },
 					func(e protocol.NotificationEventPreferences) bool { return e.TerminalFinished },
 					func(e *protocol.NotificationEventPreferences, v bool) { e.TerminalFinished = v }),
-				ui.FormRow{
+				settingItem(cx, app, "notifications.muted-urgent", ui.FormRow{
 					TitleFunc:  func() string { return locales.NotifyMutedUrgent(cx) },
 					DetailFunc: func() string { return locales.NotifyMutedUrgentDetail(cx) },
 					Control: ui.Switch{
@@ -271,7 +271,7 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 						Checked:   func() bool { return prefs().MutedAllowUrgent },
 						OnChange:  func(v bool) { update(func(p *protocol.NotificationPreferences) { p.MutedAllowUrgent = v }) },
 					},
-				},
+				}),
 			},
 		},
 	}

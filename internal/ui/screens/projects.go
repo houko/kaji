@@ -289,7 +289,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																			core.Show{
 																				When: func() bool { return cleanupModeDraft.Get() == protocol.ProjectCleanupCustom },
 																				Then: func(cx *core.Scope) core.Node {
-																					return core.Group(workspaceCleanupRuleRows(cx, "projects-cleanup", cleanupRulesDraft.Get, cleanupRulesDraft.Set))
+																					return core.Group(workspaceCleanupRuleRows(cx, "projects-cleanup", cleanupRulesDraft.Get, cleanupRulesDraft.Set, func(_ string, row core.Node) core.Node { return row }))
 																				},
 																			},
 																			ui.FormRow{

@@ -32,7 +32,7 @@ func settingsAgentTools(cx *core.Scope, app *state.AppState) core.Node {
 
 	toolsOff := func() bool { return !app.DaemonConfig.Get().InjectKajiTools }
 	groupRow := func(group string, title, detail func() string) core.Node {
-		return ui.FormRow{
+		return settingItem(cx, app, "agent-tools.group-"+group, ui.FormRow{
 			TitleFunc:  title,
 			DetailFunc: detail,
 			Disabled:   toolsOff,
@@ -50,13 +50,13 @@ func settingsAgentTools(cx *core.Scope, app *state.AppState) core.Node {
 					})
 				},
 			},
-		}
+		})
 	}
 
 	return ui.FormSection{
 		TitleFunc: func() string { return locales.SettingsAgentTools(cx) },
 		Children: []core.Node{
-			ui.FormRow{
+			settingItem(cx, app, "agent-tools.enabled", ui.FormRow{
 				TitleFunc:  func() string { return locales.SettingsKajiTools(cx) },
 				DetailFunc: func() string { return locales.SettingsKajiToolsDesc(cx) },
 				Control: ui.Switch{
@@ -67,7 +67,7 @@ func settingsAgentTools(cx *core.Scope, app *state.AppState) core.Node {
 						update(func(cfg *protocol.DaemonConfig) { cfg.InjectKajiTools = on })
 					},
 				},
-			},
+			}),
 			groupRow(protocol.KajiToolGroupOrchestration,
 				func() string { return locales.SettingsToolGroupOrchestration(cx) },
 				func() string { return locales.SettingsToolGroupOrchestrationDesc(cx) }),
