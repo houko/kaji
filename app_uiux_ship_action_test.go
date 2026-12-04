@@ -93,8 +93,14 @@ func TestKajiShipPrimaryAction(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. With changes on a feature branch without a PR, the button is Commit, push & PR.
+	// 1. The Diff pane has no commit row of its own; with changes on a feature branch without a PR, the button is Commit, push & PR.
 	app.Press("id:tab-diff")
+	app.WaitFor("id:diff-file-greet.go", 10*time.Second)
+	if app.Exists("id:diff-commit-msg") {
+		t.Fatal("the Diff pane should not keep a commit row")
+	}
+	app.Settle()
+	app.Screenshot("ship/after-diff-pane")
 	app.Press("id:tab-git")
 	app.WaitFor("id:pane-git", 3*time.Second)
 	app.WaitFor("id:ship-primary >> text:Commit, push & PR", 10*time.Second)
