@@ -67,7 +67,7 @@ func startAttentionRankApp(t *testing.T) attentionRankFixture {
 	f.app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		f.st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true, InitialAppearance: "light"})
 		return shell.Root{App: f.st}
-	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
+	}, nsgotest.Size(1280, 820), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), englishStorage(nil))
 	for _, id := range []string{f.idle, f.ready, f.asking} {
 		f.app.WaitFor("id:ws-row-"+id, 5*time.Second)
 	}
