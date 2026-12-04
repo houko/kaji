@@ -603,12 +603,20 @@ func changelogDialog(cx *core.Scope, app *state.AppState) core.Node {
 func keymapComparison(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
-	keyCell := func(keys string) core.Node {
-		cell := core.View{Style: core.Style{Width: core.Pt(104), AlignItems: core.AlignEnd}}
+	// The old keys lean on the arrow and the new ones start from it, so each pair reads as one move.
+	keyCell := func(keys string, width core.Points, justify core.Justify) core.Node {
+		cell := core.View{Style: core.Style{Width: core.Pt(width), Direction: core.Row, JustifyContent: justify}}
 		if keys != "" {
 			cell.Children = []core.Node{ui.Badge{Text: keys}}
 		}
 		return cell
+	}
+	label := func(text func() string) core.Node {
+		return core.Text{ContentFunc: text, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)}
+	}
+	rowStyle := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(5, 0), Borders: core.Edges{Bottom: 1}}
+	rowColors := func() core.Style {
+		return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 	}
 	children := []core.Node{ui.Textf(func() string { return locales.ShellWhatsNewKeys(cx) }, 15, ui.Semibold, colors.Text)}
 	for _, row := range keymapRows() {
@@ -617,32 +625,34 @@ func keymapComparison(cx *core.Scope, app *state.AppState) core.Node {
 		if old != "" {
 			arrow = ui.Icon(lucide.ArrowRight, 12, colors.Faint)
 		}
+		first := row[0]
 		children = append(children, core.View{
-			TestID: "whats-new-keys-" + row[0].Family,
-			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(5, 0), Borders: core.Edges{Bottom: 1}},
-			StyleFunc: func() core.Style {
-				return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-			},
+			TestID:    "whats-new-keys-" + first.Family,
+			Style:     rowStyle,
+			StyleFunc: rowColors,
 			Children: []core.Node{
-				core.Text{Content: keymapRowLabel(cx, row[0]), MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)},
-				keyCell(old),
+				label(func() string { return keymapRowLabel(cx, first) }),
+				keyCell(old, 72, core.JustifyEnd),
 				arrow,
-				keyCell(next),
+				keyCell(next, 88, core.JustifyStart),
 			},
 		})
 	}
-	children = append(children, ui.FormRow{
-		TitleFunc: func() string { return locales.ShellKeepLegacyKeys(cx) },
-		Control: ui.Switch{
-			TestID:    "whats-new-keep-legacy",
-			LabelFunc: func() string { return locales.ShellKeepLegacyKeys(cx) },
-			Checked:   sh.LegacyKeysKept,
-			OnChange: func(on bool) {
-				if on {
-					sh.KeepLegacyKeys()
-				} else {
-					sh.UseNewKeys()
-				}
+	children = append(children, core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 0)},
+		Children: []core.Node{
+			label(func() string { return locales.ShellKeepLegacyKeys(cx) }),
+			ui.Switch{
+				TestID:    "whats-new-keep-legacy",
+				LabelFunc: func() string { return locales.ShellKeepLegacyKeys(cx) },
+				Checked:   sh.LegacyKeysKept,
+				OnChange: func(on bool) {
+					if on {
+						sh.KeepLegacyKeys()
+					} else {
+						sh.UseNewKeys()
+					}
+				},
 			},
 		},
 	})
