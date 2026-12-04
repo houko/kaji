@@ -71,7 +71,11 @@ func TestKajiWorkspaceHeader(t *testing.T) {
 	// 3. mod+j opens the terminal as a temporary tab; closing the tab removes it and goes back to the chat.
 	app.Key("mod+j")
 	app.WaitFor("id:pane-terminal", 5*time.Second)
-	app.WaitFor("id:ws-pane-segments >> id:tab-terminal", 3*time.Second)
+	// Its tab sits after the segments, not among them.
+	app.WaitFor("id:tab-terminal", 3*time.Second)
+	if app.Exists("id:ws-pane-segments >> id:tab-terminal") {
+		t.Fatal("the terminal became a segment")
+	}
 	app.Press("id:tab-close-terminal")
 	app.WaitForGone("id:tab-terminal", 3*time.Second)
 	app.WaitForGone("id:pane-terminal", 3*time.Second)
