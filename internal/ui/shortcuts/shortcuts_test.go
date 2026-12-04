@@ -1,0 +1,76 @@
+package shortcuts
+
+import (
+	"slices"
+	"testing"
+
+	// Links NSGo's test host, so these tests also run on a platform with `go tool nsgo test -target android` or `-target web`, where back is the platform's own.
+	_ "github.com/nsgo-dev/nsgo"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/internal/state"
+)
+
+func TestMain(m *testing.M) {
+	nsgotest.Main(m)
+}
+
+// startBindings renders Bindings for an app state with the default keys under idiom, recording the actions back runs; every action applies. On a platform (`go tool nsgo test -target`) the platform's idiom stays, so a test for another idiom skips there.
+func startBindings(t *testing.T, idiom core.Idiom, compact bool) (*nsgotest.App, *state.AppState, *[]string) {
+	t.Helper()
+	var app *state.AppState
+	var ran []string
+	var got core.Idiom
+	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		got = core.Untracked(cx, func() core.Idiom { return cx.Env().Idiom() })
+		app = &state.AppState{
+			Shell:         &state.ShellUIState{ShortcutOverrides: core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{})},
+			CompactLayout: core.NewSignal(cx, compact),
+		}
+		return Bindings(app, func(id string) bool {
+			ran = append(ran, id)
+			return true
+		})
+	}, nsgotest.Idiom(idiom))
+	if got != idiom {
+		t.Skipf("the platform's idiom is %v, not %v", got, idiom)
+	}
+	return ui, app, &ran
+}
+
+func TestEscapeInterruptsOnlyOnWideDesktop(t *testing.T) {
+	ui, _, ran := startBindings(t, core.IdiomDesktop, false)
+	ui.Back()
+	if !slices.Equal(*ran, []string{"agent.interrupt"}) {
+		t.Fatalf("desktop back ran %v, want the interrupt", *ran)
+	}
+}
+
+// backRunsNothing fails the test unless back under idiom runs no action.
+func backRunsNothing(t *testing.T, idiom core.Idiom) {
+	t.Helper()
+	ui, _, ran := startBindings(t, idiom, false)
+	ui.Back()
+	if len(*ran) != 0 {
+		t.Fatalf("idiom %v: back ran %v, want none", idiom, *ran)
+	}
+}
+
+func TestBackNeverInterruptsOnPhones(t *testing.T) { backRunsNothing(t, core.IdiomPhone) }
+
+func TestBackNeverInterruptsOnTablets(t *testing.T) { backRunsNothing(t, core.IdiomTablet) }
+
+func TestBackFollowsTheCompactLayout(t *testing.T) {
+	ui, app, ran := startBindings(t, core.IdiomDesktop, true)
+	ui.Back()
+	if len(*ran) != 0 {
+		t.Fatalf("compact back ran %v, want none", *ran)
+	}
+	// Widening the window binds the interrupt again at once.
+	ui.Post(func() { app.CompactLayout.Set(false) })
+	ui.Settle()
+	ui.Back()
+	if !slices.Equal(*ran, []string{"agent.interrupt"}) {
+		t.Fatalf("widened back ran %v, want the interrupt", *ran)
+	}
+}

@@ -93,6 +93,20 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		})
 	})
 
+	// In a compact window back goes up from a workspace to the workspace list, whether it is the back gesture, Android's back button, the browser's back or Escape; it never stops the agent (see shortcuts.Bindings).
+	backToList := func() bool {
+		return core.Untracked(cx, func() bool {
+			return isCompact.Get() && app.ActiveNav.Get() == state.NavWorkspace && app.SelectedWorkspaceID.Get() != "" && !app.SidebarOpen.Get()
+		})
+	}
+	cx.OnBackPressWith(func() bool {
+		if !backToList() {
+			return false
+		}
+		app.SidebarOpen.Set(true)
+		return true
+	}, core.BackOptions{Takes: backToList})
+
 	// Keyboard shortcuts come from state.ShortcutActions and the user's overrides (see shortcuts.Bindings below).
 	selectInitialWorkspace(cx, app, r.InitialWorkspaceID)
 	if !r.Secondary {
