@@ -47,6 +47,16 @@ var legacyVisibleActions = []struct {
 	{"btn-split-pane", locales.PaneSplitRight},
 	{"btn-search-chats", locales.SearchChatsTitle},
 	{"btn-import-session", locales.ImportSessionTitle},
+	{"btn-context-window-details", locales.ContextWindowTitle},
+	{"btn-export-chat", locales.ChatExportMarkdown},
+	{"btn-side-chat", locales.SideChatAsk},
+	{"btn-fork-agent", locales.AgentFork},
+	{"btn-regenerate-agent-title", locales.TitleRegenerate},
+	{"btn-move-agent", locales.AgentMoveAction},
+	{"btn-copy-agent-link", locales.ComposerCopyAgentLink},
+	{"btn-archive-agent", locales.AgentArchive},
+	{"btn-new-agent", locales.AgentNew},
+	{"btn-voice-overlay", locales.VoiceOverlayTitle},
 	{"editor-find-toggle", locales.ShellFindInPane},
 	{"composer-stash", locales.ComposerStash},
 	{"welcome-start-demo", locales.WelcomeStartDemo},
@@ -59,7 +69,7 @@ var legacyVisibleActions = []struct {
 	{"tab-scripts", locales.PaneScripts},
 }
 
-// paletteRows renders the command center's rows for a workspace with a composer draft, where every context-dependent row shows, and returns them with the scope they were built in. The app connects to a port nothing listens on, so no host replaces the workspace.
+// paletteRows renders the command center's rows for a workspace with an agent on screen and a composer draft, where every context-dependent row shows, and returns them with the scope they were built in. The app connects to a port nothing listens on, so no host replaces the workspace.
 func paletteRows(t *testing.T) (*nsgotest.App, *state.AppState, func() ([]base.CommandItem, *core.Scope)) {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -81,6 +91,8 @@ func paletteRows(t *testing.T) (*nsgotest.App, *state.AppState, func() ([]base.C
 	ui.Post(func() {
 		app.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Title: "Demo"}})
 		app.SelectedWorkspaceID.Set("ws-1")
+		app.Agents.Set([]protocol.AgentSnapshot{{ID: "agent-1", WorkspaceID: "ws-1", Title: "Fix login"}})
+		app.SelectedAgentID.Set("agent-1")
 		app.ComposerDraft.Set("draft")
 	})
 	ui.Settle()

@@ -231,6 +231,18 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			app.ExplorerOpen.Set(true)
 		case id == "agent-move":
 			app.AgentMove.Open(app.SelectedAgentID.GetUntracked(), "", "")
+		case id == "agent-side-chat":
+			app.AskInSideChat()
+		case id == "agent-fork":
+			app.ForkAgent(app.SelectedAgentID.GetUntracked(), 0)
+		case id == "agent-regenerate-title":
+			app.Titles.RegenerateAgent(app.SelectedAgentID.GetUntracked())
+		case id == "agent-export":
+			app.CopyActiveConversation()
+		case id == "agent-copy-link":
+			app.CopyAgentLink(app.SelectedAgentID.GetUntracked())
+		case id == "agent-archive":
+			app.ArchiveAgent(app.SelectedAgentID.GetUntracked())
 		case strings.HasPrefix(id, "agent-model:"):
 			app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: app.SelectedAgentID.GetUntracked(), Model: strings.TrimPrefix(id, "agent-model:")})
 		case strings.HasPrefix(id, "agent-mode:"):
@@ -545,6 +557,15 @@ func agentControlItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 	if !app.SelectedAgentMoved() {
 		out = append(out, base.CommandItem{ID: "agent-move", Label: locales.AgentMoveAction(cx), Keywords: []string{"move", "copy", "host", "another machine"}, Group: group, Icon: lucide.ArrowRightLeft()})
 	}
+	// The chat header's agent buttons (chat_pane.go)
+	out = append(out,
+		base.CommandItem{ID: "agent-side-chat", Label: locales.SideChatAsk(cx), Group: group, Icon: lucide.MessageSquarePlus()},
+		base.CommandItem{ID: "agent-fork", Label: locales.AgentFork(cx), Keywords: []string{"fork agent"}, Group: group, Icon: lucide.GitFork()},
+		base.CommandItem{ID: "agent-regenerate-title", Label: locales.TitleRegenerate(cx), Group: group, Icon: lucide.Sparkles()},
+		base.CommandItem{ID: "agent-export", Label: locales.ChatExportMarkdown(cx), Group: group, Icon: lucide.Download()},
+		base.CommandItem{ID: "agent-copy-link", Label: locales.ComposerCopyAgentLink(cx), Group: group, Icon: lucide.Link()},
+		base.CommandItem{ID: "agent-archive", Label: locales.AgentArchive(cx), Keywords: []string{"archive agent"}, Group: group, Icon: lucide.Archive()},
+	)
 	for _, p := range app.Profiles.Get() {
 		out = append(out, base.CommandItem{ID: "agent-profile:" + p.ID, Label: locales.ShellUseProfile(cx, p.Name), Description: p.Description, Group: group, Icon: lucide.UserCheck(), Checked: app.SelectedProfileID.Get() == p.ID})
 	}

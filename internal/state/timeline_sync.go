@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/client"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -516,6 +517,18 @@ func (s *AppState) loadOlderTimeline(agentID string, target int64) {
 			view.RevealSeq.Set(reveal)
 		})
 	}()
+}
+
+// CopyActiveConversation copies the selected agent's whole conversation to the clipboard as Markdown, for the chat header's export button and the command center.
+func (s *AppState) CopyActiveConversation() {
+	s.ExportActiveConversation(func(md string) {
+		if md == "" {
+			s.NotifyError("No conversation to export")
+			return
+		}
+		s.Scope.SetClipboard(md)
+		s.NotifyInfo(locales.ChatExportedToast(s.Scope))
+	})
 }
 
 // ExportActiveConversation formats the selected agent's whole conversation into Markdown and passes it to then on the UI thread. A chat holding only its latest turns reads the older history first, without mounting it in the chat.
