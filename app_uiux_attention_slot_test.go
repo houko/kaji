@@ -12,7 +12,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// TestKajiAttentionSlot covers the one attention slot above the composer: a parent's permission and its child's question show as one card at a time with a 1/N stepper naming the agent that asks; the tray counts the parent's queue and opens its drawer; with the composer focused a letter is text; the sidebar row focuses the slot so a, digits and Enter decide the cards and then open the next workspace that needs the user; and there text sent while a permission waits denies it with that reason.
+// TestKajiAttentionSlot covers the one attention slot above the composer: a parent's permission and its child's question show as one card at a time with a 1/N stepper naming the agent that asks; the tray counts the parent's queue and opens its drawer; with the composer focused a letter is text; the sidebar row focuses the slot so a, digits and Enter decide the cards and then open the next workspace that needs the user; and there Tab hands the keyboard to the composer, where text sent while a permission waits denies it with that reason.
 func TestKajiAttentionSlot(t *testing.T) {
 	app, cl, parent := startApprovalsTestApp(t, focusingViews())
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -112,10 +112,13 @@ func TestKajiAttentionSlot(t *testing.T) {
 	app.Settle()
 	app.Screenshot("attention-slot/after-next")
 
-	// 7. Enter, within the few seconds the offer lasts, opens it on its permission; text sent from the composer denies it with that reason.
+	// 7. Enter, within the few seconds the offer lasts, opens it on its permission; Tab hands the keyboard to the composer, where text sent denies the permission with that reason.
 	app.Key("enter")
 	app.WaitFor("id:attention-header >> text:Publish the release", 5*time.Second)
 	app.WaitFor("id:attention-slot >> id:permission-card", 3*time.Second)
+	app.WaitFor("id:attention-key-attention.approve", 3*time.Second)
+	app.Key("tab")
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:composer").Focused })
 	app.Type("id:agent-composer", "Not before the changelog is merged")
 	app.Key("enter")
 	app.WaitUntil(8*time.Second, func() bool { return len(agentAttention(t, cl, other.Agent.ID).PendingPermissions) == 0 })
