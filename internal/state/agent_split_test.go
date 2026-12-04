@@ -19,6 +19,7 @@ func newAgentSplitTestState(t *testing.T) *AppState {
 	s.ActivePane = core.NewSignal(cx, PaneChat)
 	s.SideChatID = core.NewSignal(cx, "")
 	s.SplitRatio = core.NewSignal(cx, 0.0)
+	s.OpenToolPanes = core.NewSignalFunc(cx, []PaneKind(nil), nil)
 	s.FocusedChatPane = core.NewSignal(cx, ChatPaneMain)
 	s.CompactLayout = core.NewSignal(cx, false)
 	s.ComposerOptions = core.NewSignalFunc(cx, map[string]any(nil), nil)

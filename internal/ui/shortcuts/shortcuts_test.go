@@ -24,8 +24,11 @@ func startBindings(t *testing.T, idiom core.Idiom, compact bool) (*nsgotest.App,
 	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		got = core.Untracked(cx, func() core.Idiom { return cx.Env().Idiom() })
 		app = &state.AppState{
-			Shell:         &state.ShellUIState{ShortcutOverrides: core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{})},
-			CompactLayout: core.NewSignal(cx, compact),
+			Shell:               &state.ShellUIState{ShortcutOverrides: core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{})},
+			CompactLayout:       core.NewSignal(cx, compact),
+			ActiveNav:           core.NewSignal(cx, state.NavWorkspace),
+			SelectedWorkspaceID: core.NewSignal(cx, "ws-1"),
+			SplitPane:           core.NewSignal(cx, state.PaneKind("")),
 		}
 		return Bindings(app, func(id string) bool {
 			ran = append(ran, id)
@@ -81,6 +84,29 @@ func TestBindingsLeaveScopedActionsToTheirViews(t *testing.T) {
 	ui.Key("mod+k")
 	if !slices.Equal(*ran, []string{"command-center.toggle"}) {
 		t.Fatalf("window bindings ran %v, want only the command center", *ran)
+	}
+}
+
+func TestSplitCloseKeyBindsOnlyWhileASplitShows(t *testing.T) {
+	ui, app, ran := startBindings(t, core.IdiomDesktop, false)
+	// With no split, mod+w is left to the File menu's Close Window.
+	ui.Key("mod+w")
+	if len(*ran) != 0 {
+		t.Fatalf("mod+w without a split ran %v, want none", *ran)
+	}
+	ui.Post(func() { app.SplitPane.Set(state.PaneDiff) })
+	ui.Settle()
+	ui.Key("mod+w")
+	if !slices.Equal(*ran, []string{"split.close"}) {
+		t.Fatalf("mod+w with a split ran %v, want split.close", *ran)
+	}
+	// A compact window keeps the split but does not show it, so the key goes back to the menu.
+	*ran = nil
+	ui.Post(func() { app.CompactLayout.Set(true) })
+	ui.Settle()
+	ui.Key("mod+w")
+	if len(*ran) != 0 {
+		t.Fatalf("mod+w in a compact window ran %v, want none", *ran)
 	}
 }
 

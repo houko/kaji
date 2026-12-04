@@ -362,13 +362,13 @@ func headerMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.Pan
 
 // boardStatusSubmenu moves the workspace across its board's columns.
 func boardStatusSubmenu(cx *core.Scope, app *state.AppState, closeThen func(func()) func()) core.Node {
-	status := func() protocol.BoardStatus {
+	status := func() protocol.WorkspaceBoardStatus {
 		if ws := app.SelectedWorkspace(); ws != nil {
 			return app.EffectiveBoardStatus(*ws)
 		}
 		return protocol.BoardTodo
 	}
-	item := func(s protocol.BoardStatus, icon func() *core.SVG) core.Node {
+	item := func(s protocol.WorkspaceBoardStatus, icon func() *core.SVG) core.Node {
 		return ui.MenuItem{
 			TestID:   "ws-board-" + string(s),
 			TextFunc: func() string { return boardStatusLabel(cx, s) },
@@ -396,7 +396,7 @@ func boardStatusSubmenu(cx *core.Scope, app *state.AppState, closeThen func(func
 }
 
 // boardStatusLabel names a board column.
-func boardStatusLabel(cx *core.Scope, s protocol.BoardStatus) string {
+func boardStatusLabel(cx *core.Scope, s protocol.WorkspaceBoardStatus) string {
 	switch s {
 	case protocol.BoardInProgress:
 		return locales.BoardInProgress(cx)
