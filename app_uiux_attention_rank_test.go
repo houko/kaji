@@ -90,7 +90,7 @@ func (f attentionRankFixture) sidebarOrder() []string {
 	return order
 }
 
-// TestKajiAttentionRank covers the shared attention ranking where it shows: a workspace whose agent asks for a permission shows the shield glyph named "Needs permission" in the sidebar, the other rows their own shapes, and the Dock badge counts the one workspace that waits on the user to act; and the sidebar holds its rows still while the pointer rests on it, letting a workspace that finishes meanwhile in once the pointer leaves, with a screen reader announcement, while a workspace the user opens or pins shows in its place at once.
+// TestKajiAttentionRank covers the shared attention ranking where it shows: a workspace whose agent asks for a permission shows the shield glyph named "Needs permission" in the sidebar, the other rows their own shapes, and the Dock badge counts the one workspace that waits on the user to act; and the sidebar holds its rows still while the pointer rests on it, the keyboard focus is in it or mod is held, letting a workspace that finishes meanwhile in once the hold ends, with a screen reader announcement, while a workspace the user opens or pins shows in its place at once.
 func TestKajiAttentionRank(t *testing.T) {
 	f := startAttentionRankApp(t)
 	app := f.app
@@ -168,6 +168,25 @@ func TestKajiAttentionRank(t *testing.T) {
 		return len(order) > 0 && order[0] == f.idle
 	})
 	app.HoverOut()
+
+	// 6. The keyboard focus in the list holds it the same way, and a held mod too; each lets the waiting row in as it ends.
+	holdsBack := func(title string, release func()) {
+		t.Helper()
+		w, err := f.cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: f.dir, Title: title})
+		if err != nil {
+			t.Fatalf("create %s: %v", title, err)
+		}
+		app.WaitUntil(5*time.Second, func() bool { return f.pendingWhileFrozen() == 1 })
+		if app.Exists("id:ws-row-" + w.Workspace.ID) {
+			t.Fatalf("%s joined the frozen list", title)
+		}
+		release()
+		app.WaitFor("id:ws-row-"+w.Workspace.ID, 3*time.Second)
+	}
+	app.Focus("id:ws-row-" + f.ready)
+	holdsBack("Focus held", func() { app.Focus("id:btn-toggle-archived") })
+	app.KeyDown("mod")
+	holdsBack("Mod held", func() { app.KeyUp("mod") })
 }
 
 // pendingWhileFrozen is how many rows the frozen sidebar holds back.
