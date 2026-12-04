@@ -398,6 +398,28 @@ func TestDiffWithOptionsModes(t *testing.T) {
 	}
 }
 
+// TestDiffMissingBaseComparesHEAD covers a base branch that no longer exists, as after renaming the checked-out base: the branch comparisons fall back to HEAD instead of failing, so "all" still lists the uncommitted changes.
+func TestDiffMissingBaseComparesHEAD(t *testing.T) {
+	r := newTestRepo(t)
+	r.git("branch", "-m", "main", "feat/renamed")
+	r.write("app.txt", "one\ntwo\nfour\n")
+
+	all, err := r.svc.DiffWithOptions(r.ctx, r.dir, DiffOptions{Mode: protocol.DiffModeAll, BaseRef: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all.Files) != 1 || all.Files[0].Path != "app.txt" || all.Files[0].NewContent != "one\ntwo\nfour\n" {
+		t.Fatalf("all mode without its base = %+v", all.Files)
+	}
+	base, err := r.svc.DiffWithOptions(r.ctx, r.dir, DiffOptions{Mode: protocol.DiffModeBranchBase, BaseRef: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(base.Files) != 0 {
+		t.Fatalf("branch base without its base = %+v", base.Files)
+	}
+}
+
 func TestDiffTotalCapTruncates(t *testing.T) {
 	r := newTestRepo(t)
 	big := strings.Repeat("0123456789abcdef\n", 40*1024) // ~680KB each

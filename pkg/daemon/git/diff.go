@@ -149,10 +149,13 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 	return resp, nil
 }
 
-// comparisonBase resolves the merge base of baseRef (default branch when empty) and HEAD, falling back to baseRef itself.
+// comparisonBase resolves the merge base of baseRef (default branch when empty) and HEAD, falling back to baseRef itself. A base that no longer resolves, as a renamed or deleted base branch, compares against HEAD, so the branch comparisons still show the uncommitted changes instead of failing.
 func (s *Service) comparisonBase(ctx context.Context, cwd, baseRef string) string {
 	if strings.TrimSpace(baseRef) == "" {
 		baseRef = s.DefaultBranch(ctx, cwd)
+	}
+	if _, err := runGit(ctx, cwd, "rev-parse", "--verify", "--quiet", baseRef+"^{commit}"); err != nil {
+		return s.headOrEmptyTree(ctx, cwd)
 	}
 	if out, err := runGit(ctx, cwd, "merge-base", baseRef, "HEAD"); err == nil {
 		if mb := strings.TrimSpace(out); mb != "" {
