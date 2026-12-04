@@ -81,7 +81,6 @@ func projectsCleanup(cx *core.Scope, app *state.AppState) core.Node {
 
 // projectsArchived is Projects' Archived tab: the archived workspaces the sidebar shows under Show archived, each opened or restored in place.
 func projectsArchived(cx *core.Scope, app *state.AppState) core.Node {
-	colors := ui.ColorsOf(cx)
 	archived := core.NewMemoFunc(cx, func() []protocol.Workspace { return state.ArchivedWorkspaces(app.Workspaces.Get()) }, nil)
 	projectName := func(id string) string {
 		for _, p := range app.Projects.Get() {

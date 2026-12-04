@@ -681,7 +681,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		}
 	}
 
-	actions := ui.Button{
+	actions = ui.Button{
 		TestID:   "schedules-new-btn",
 		TextFunc: func() string { return locales.SchedulesCreate(cx) },
 		Icon:     lucide.Plus,

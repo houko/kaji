@@ -75,7 +75,7 @@ func TestKajiUsagePaceAndPinsVisualAcceptance(t *testing.T) {
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
 	// The first usage refresh lands with the probes' empty results; demo snapshots replace them.
-	app.Press("id:nav-usage")
+	openUsage(app)
 	app.WaitFor("id:usage-card-claude", 5*time.Second)
 	app.Post(func() { st.UsageSnapshots.Set(demoUsageSnapshots(st.Scope.Now())) })
 	app.WaitFor("id:usage-window-claude-five_hour", 3*time.Second)
@@ -122,6 +122,7 @@ func TestKajiUsagePaceAndPinsVisualAcceptance(t *testing.T) {
 
 	// The context window details show the account usage of the agent's provider.
 	app.Post(func() {
+		st.UsageOpen.Set(false)
 		st.ActiveNav.Set(state.NavWorkspace)
 		st.ContextWindowOpen.Set(true)
 	})

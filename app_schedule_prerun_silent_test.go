@@ -41,8 +41,7 @@ func TestKajiSchedulePreRunSilentVisual(t *testing.T) {
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
-	app.Press("id:nav-schedules")
-	app.WaitFor("id:screen-schedules", 3*time.Second)
+	openAutomationsTab(app, "schedules")
 	app.Press("id:schedules-new-btn")
 	app.Type("id:sched-name", "CI watch")
 	app.WaitForGone("id:sched-pre-run-timeout", 2*time.Second)

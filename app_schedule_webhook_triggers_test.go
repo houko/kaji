@@ -40,8 +40,7 @@ func TestKajiScheduleWebhookTriggersVisual(t *testing.T) {
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
-	app.Press("id:nav-schedules")
-	app.WaitFor("id:screen-schedules", 3*time.Second)
+	openAutomationsTab(app, "schedules")
 	app.Press("id:schedules-new-btn")
 	app.Type("id:sched-name", "Review new PRs")
 	// "Only on events" is the last cadence choice; it drops the cron and time zone rows.

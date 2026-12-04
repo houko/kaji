@@ -142,11 +142,11 @@ func TestKajiWorkspaceCleanupVisual(t *testing.T) {
 	app.WaitFor("id:home-surface >> id:home-list", 30*time.Second)
 	row := func(title string) string { return "id:cleanup-row-" + byTitle[title].ID }
 
-	// 1. The cleanup tab previews every worktree with its verdict and evidence, and fills in sizes as the scan measures them.
+	// 1. Projects' Cleanup tab, which Fleet links to, previews every worktree with its verdict and evidence, and fills in sizes as the scan measures them.
 	app.Press("id:nav-fleet")
 	app.WaitFor("id:screen-fleet", 3*time.Second)
-	app.Press("id:fleet-tab-cleanup")
-	app.WaitFor("id:fleet-cleanup", 3*time.Second)
+	app.Press("id:fleet-open-cleanup")
+	app.WaitFor("id:screen-projects >> id:fleet-cleanup", 3*time.Second)
 	for title := range byTitle {
 		app.WaitFor(row(title), 15*time.Second)
 	}
@@ -211,6 +211,7 @@ func TestKajiWorkspaceCleanupVisual(t *testing.T) {
 	app.Settle()
 	app.Screenshot("after-04-cleanup-rules")
 	app.Press("id:nav-projects")
+	app.Press("id:projects-tab-projects")
 	app.WaitFor("id:projects-cleanup-mode", 5*time.Second)
 	app.Press("id:projects-cleanup-mode")
 	app.Press("text:Custom rules")

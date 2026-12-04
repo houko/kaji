@@ -112,8 +112,7 @@ func TestKajiHostResourcesVisualAcceptance(t *testing.T) {
 	}
 
 	// Usage > Resources lists the remaining terminal under its workspace with memory, CPU and End.
-	app.Press("id:nav-usage")
-	app.WaitFor("id:screen-usage", 3*time.Second)
+	openUsage(app)
 	app.Press("id:usage-tab-resources")
 	app.WaitFor("id:usage-resources", 3*time.Second)
 	app.WaitFor("id:usage-resource-row-"+testWatch.ID, 10*time.Second)
@@ -125,6 +124,8 @@ func TestKajiHostResourcesVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:resource-end-dialog", 3*time.Second)
 	app.Press("id:resource-end-confirm")
 	app.WaitForGone("id:usage-resource-row-"+testWatch.ID, 10*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:usage-modal", 3*time.Second)
 
 	// Settings > Hosts shows each host's machine status under its address.
 	app.Press("id:nav-settings")
