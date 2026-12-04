@@ -159,14 +159,11 @@ func TestKajiAttentionRank(t *testing.T) {
 	app.Post(func() { f.st.SelectWorkspace(opened.Workspace.ID) })
 	app.WaitFor("id:ws-row-"+opened.Workspace.ID, 3*time.Second)
 
-	// 5. A row the user pins from its menu moves to the top at once, the pointer still on the list.
+	// 5. A row the user pins from its menu moves to Pinned at once, the pointer still on the list.
 	if _, err := f.cl.PinWorkspace(ctx, f.idle, true); err != nil {
 		t.Fatal(err)
 	}
-	app.WaitUntil(5*time.Second, func() bool {
-		order := f.sidebarOrder()
-		return len(order) > 0 && order[0] == f.idle
-	})
+	app.WaitFor("id:sidebar-group-inbox:pinned >> id:ws-row-"+f.idle, 5*time.Second)
 	app.HoverOut()
 
 	// 6. The keyboard focus in the list holds it the same way, and a held mod too; each lets the waiting row in as it ends.
@@ -184,7 +181,7 @@ func TestKajiAttentionRank(t *testing.T) {
 		app.WaitFor("id:ws-row-"+w.Workspace.ID, 3*time.Second)
 	}
 	app.Focus("id:ws-row-" + f.ready)
-	holdsBack("Focus held", func() { app.Focus("id:btn-toggle-archived") })
+	holdsBack("Focus held", func() { app.Focus("id:sidebar-search") })
 	app.KeyDown("mod")
 	holdsBack("Mod held", func() { app.KeyUp("mod") })
 }

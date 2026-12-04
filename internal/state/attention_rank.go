@@ -74,6 +74,11 @@ func WorkspaceAttention(ws protocol.Workspace, agents []protocol.AgentSnapshot, 
 	return r.Kind, r.Top, r.Others
 }
 
+// RankWorkspace ranks one workspace at now: its kind, the agent that carries it, and since when it waits or was last active.
+func RankWorkspace(ws protocol.Workspace, agents []protocol.AgentSnapshot, now time.Time) RankedWorkspace {
+	return rankWorkspace(ws, agents, now)
+}
+
 // RankWorkspaces orders workspaces by kind, most urgent first. Within a kind that needs the user the longest waiting comes first; within the others the most recently active.
 func RankWorkspaces(workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, now time.Time) []RankedWorkspace {
 	byWS := map[string][]protocol.AgentSnapshot{}
@@ -165,11 +170,15 @@ func agentsAttention(agents []protocol.AgentSnapshot, wsID string) (kind Attenti
 	return kind, top, waiting, others
 }
 
-// attentionInboxSection places a workspace kind in the inbox: whatever needs the user is Needs you, running agents Working, a snoozed workspace Snoozed, and an idle one Needs you until the user marks it Done, unless an active automation keeps it Working.
+// attentionInboxSection places a workspace kind in the sidebar's status list: a permission or a question is Needs you, an error or a usage limit Failed, an unread finish Ready, running agents Working, a snoozed workspace Snoozed, and an idle one Ready until the user marks it Done, unless an active automation keeps it Working.
 func attentionInboxSection(k AttentionKind, automated bool) string {
 	switch k {
-	case AttentionPermission, AttentionQuestion, AttentionFailed, AttentionUsageLimited, AttentionReady:
+	case AttentionPermission, AttentionQuestion:
 		return InboxNeedsYou
+	case AttentionFailed, AttentionUsageLimited:
+		return InboxFailed
+	case AttentionReady:
+		return InboxReady
 	case AttentionWorking:
 		return InboxWorking
 	case AttentionSnoozed:
@@ -178,7 +187,7 @@ func attentionInboxSection(k AttentionKind, automated bool) string {
 		if automated {
 			return InboxWorking
 		}
-		return InboxNeedsYou
+		return InboxReady
 	}
 	return ""
 }

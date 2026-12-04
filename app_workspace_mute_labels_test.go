@@ -86,6 +86,7 @@ func TestKajiWorkspaceMuteLabels(t *testing.T) {
 
 	// Mute the payments workspace from its row menu: the menu says it stays listed, and the row shows the bell-off glyph.
 	app.RightClick("id:ws-row-" + pay.ID)
+	app.Press("id:ws-menu-more-" + pay.ID)
 	app.Press("id:ws-menu-mute-" + pay.ID)
 	app.WaitFor("id:ws-menu-mute-"+pay.ID+"-always", 3*time.Second)
 	app.WaitFor("text:Stays in the list, without notifications", 3*time.Second)
@@ -117,6 +118,7 @@ func TestKajiWorkspaceMuteLabels(t *testing.T) {
 
 	// Unmuting brings the notifications back, titled with the workspace and the agent.
 	app.RightClick("id:ws-row-" + pay.ID)
+	app.Press("id:ws-menu-more-" + pay.ID)
 	app.Press("id:ws-menu-mute-" + pay.ID + "-off")
 	app.WaitUntil(5*time.Second, func() bool { return !workspace(pay.ID).Muted })
 	app.WaitForGone("id:ws-muted-"+pay.ID, 3*time.Second)
@@ -132,6 +134,7 @@ func TestKajiWorkspaceMuteLabels(t *testing.T) {
 
 	// The Color menu tints the row and the open workspace's header.
 	app.RightClick("id:ws-row-" + pay.ID)
+	app.Press("id:ws-menu-more-" + pay.ID)
 	app.Press("id:ws-menu-color-" + pay.ID)
 	app.WaitFor("id:ws-color-emerald-"+pay.ID, 3*time.Second)
 	app.Screenshot("mute-04-color-menu")

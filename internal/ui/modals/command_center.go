@@ -35,6 +35,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			fileHits.Set(nil)
 			sh.CommandFilesOnly.Set(false)
 			sh.CommandComposerOnly.Set(false)
+			sh.CommandWorkspacesOnly.Set(false)
 		})
 	})
 	onQuery := func(q string) {
@@ -44,7 +45,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		if timer != nil {
 			timer.Stop()
 		}
-		if strings.TrimSpace(q) == "" || app.SelectedWorkspaceID.GetUntracked() == "" {
+		if strings.TrimSpace(q) == "" || app.SelectedWorkspaceID.GetUntracked() == "" || sh.CommandWorkspacesOnly.GetUntracked() {
 			fileHits.Set(nil)
 			searching.Set(false)
 			return
@@ -92,6 +93,9 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		}
 		if sh.CommandComposerOnly.Get() {
 			return composerCommandItems(cx, app)
+		}
+		if sh.CommandWorkspacesOnly.Get() {
+			return workspaceItems(cx, app)
 		}
 		return commandItems(cx, app, fileItems())
 	}
@@ -162,14 +166,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		case id == "action:archive-selected":
 			sh.RequestArchiveWorkspaces(sh.SelectedWorkspaceIDs.GetUntracked())
 		case strings.HasPrefix(id, "group:"):
-			mode := strings.TrimPrefix(id, "group:")
-			if mode == "none" {
-				mode = state.SidebarGroupNone
-			}
-			_ = sh.SidebarGroupMode.Set(mode)
-			_ = sh.SidebarMode.Set(state.SidebarModeList)
-		case id == "sidebar:inbox":
-			_ = sh.SidebarMode.Set(state.SidebarModeInbox)
+			_ = sh.SidebarGrouping.Set(strings.TrimPrefix(id, "group:"))
 		case id == "sidebar:active-first":
 			app.SidebarActiveFirst.Update(func(v bool) bool { return !v })
 		case id == "sidebar:archived":
@@ -318,6 +315,44 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 	}
 }
 
+// workspaceItems are the palette's workspace rows: the active workspaces, then the archived ones, found by title, branch or agent title (Paseo use-archived-workspace-search), which their row brings back.
+func workspaceItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
+	var out []base.CommandItem
+	for _, w := range app.Workspaces.Get() {
+		if w.Archived {
+			continue
+		}
+		out = append(out, base.CommandItem{
+			ID:          "ws:" + w.ID,
+			Label:       w.Title,
+			Description: w.Branch,
+			Group:       locales.NavWorkspaces(cx),
+			Icon:        lucide.Folder(),
+		})
+	}
+	agents := app.Agents.Get()
+	for _, w := range app.Workspaces.Get() {
+		if !w.Archived {
+			continue
+		}
+		keywords := []string{w.Branch}
+		for _, a := range agents {
+			if a.WorkspaceID == w.ID {
+				keywords = append(keywords, a.Title)
+			}
+		}
+		out = append(out, base.CommandItem{
+			ID:          "archived:" + w.ID,
+			Label:       w.Title,
+			Description: w.Branch,
+			Keywords:    keywords,
+			Group:       locales.ShellGroupArchived(cx),
+			Icon:        lucide.ArchiveRestore(),
+		})
+	}
+	return out
+}
+
 // commandItems lists the palette's rows, with files among them. A row that performs a keyboard action shows the key bound to it now, and every action that works outside a focused list, slot or Review pane has a row.
 func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem) []base.CommandItem {
 	sh := app.Shell
@@ -359,15 +394,12 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 		out = append(out, base.CommandItem{ID: "action:archive-selected", Label: locales.ShellArchiveSelected(cx, len(sh.SelectedWorkspaceIDs.Get())), Group: actions, Icon: lucide.Archive()})
 	}
 
-	// Sidebar grouping (Paseo root-contributions) and the inbox mode (Cindy task inbox), which the groupings leave
-	mode := sh.SidebarGroupMode.Get()
-	inbox := sh.SidebarMode.Get() == state.SidebarModeInbox
+	// Sidebar grouping (Paseo root-contributions)
+	mode := sh.SidebarGrouping.Get()
 	sidebarGroup := locales.ShellGroupSidebar(cx)
 	out = append(out,
-		base.CommandItem{ID: "group:none", Label: locales.ShellGroupByNone(cx), Group: sidebarGroup, Icon: lucide.List(), Checked: !inbox && mode == state.SidebarGroupNone},
-		base.CommandItem{ID: "group:project", Label: locales.ShellGroupByProject(cx), Group: sidebarGroup, Icon: lucide.FolderGit2(), Checked: !inbox && mode == state.SidebarGroupProject},
-		base.CommandItem{ID: "group:status", Label: locales.ShellGroupByStatus(cx), Group: sidebarGroup, Icon: lucide.Activity(), Checked: !inbox && mode == state.SidebarGroupStatus},
-		base.CommandItem{ID: "sidebar:inbox", Label: locales.SidebarInbox(cx), Group: sidebarGroup, Icon: lucide.Inbox(), Checked: inbox},
+		base.CommandItem{ID: "group:status", Label: locales.ShellGroupByStatus(cx), Group: sidebarGroup, Icon: lucide.Activity(), Checked: mode != state.SidebarGroupProject},
+		base.CommandItem{ID: "group:project", Label: locales.ShellGroupByProject(cx), Group: sidebarGroup, Icon: lucide.FolderGit2(), Checked: mode == state.SidebarGroupProject},
 		base.CommandItem{ID: "sidebar:active-first", Label: locales.SidebarActiveFirst(cx), Group: sidebarGroup, Icon: lucide.Zap(), Checked: app.SidebarActiveFirst.Get()},
 		base.CommandItem{ID: "sidebar:archived", Label: locales.SidebarArchived(cx), Group: sidebarGroup, Icon: lucide.Archive(), Checked: app.ShowArchived.Get()},
 	)
@@ -448,44 +480,10 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 	// Workspace files
 	out = append(out, files...)
 
-	// Workspaces
-	for _, w := range app.Workspaces.Get() {
-		if w.Archived {
-			continue
-		}
-		out = append(out, base.CommandItem{
-			ID:          "ws:" + w.ID,
-			Label:       w.Title,
-			Description: w.Branch,
-			Group:       locales.NavWorkspaces(cx),
-			Icon:        lucide.Folder(),
-		})
-	}
-
-	// Archived workspaces, found by title, branch or agent title (Paseo use-archived-workspace-search)
-	agents := app.Agents.Get()
-	for _, w := range app.Workspaces.Get() {
-		if !w.Archived {
-			continue
-		}
-		keywords := []string{w.Branch}
-		for _, a := range agents {
-			if a.WorkspaceID == w.ID {
-				keywords = append(keywords, a.Title)
-			}
-		}
-		out = append(out, base.CommandItem{
-			ID:          "archived:" + w.ID,
-			Label:       w.Title,
-			Description: w.Branch,
-			Keywords:    keywords,
-			Group:       locales.ShellGroupArchived(cx),
-			Icon:        lucide.ArchiveRestore(),
-		})
-	}
+	out = append(out, workspaceItems(cx, app)...)
 
 	// Agents
-	for _, a := range agents {
+	for _, a := range app.Agents.Get() {
 		if a.Archived {
 			continue
 		}

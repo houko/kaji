@@ -210,7 +210,7 @@ func TestKajiWorkspaceCleanupVisual(t *testing.T) {
 	app.WaitFor("text:After 14 days", 3*time.Second)
 	app.Settle()
 	app.Screenshot("after-04-cleanup-rules")
-	app.Press("id:nav-projects")
+	openFromMore(app, "nav-projects")
 	app.Press("id:projects-tab-projects")
 	app.WaitFor("id:projects-cleanup-mode", 5*time.Second)
 	app.Press("id:projects-cleanup-mode")

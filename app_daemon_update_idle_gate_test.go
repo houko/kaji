@@ -57,7 +57,7 @@ func TestKajiDaemonUpdateIdleGateVisualAcceptance(t *testing.T) {
 	ui.Post(func() {
 		app.Lifecycle.Updates.Current.Set(state.DaemonUpdate{From: "1.2.0", To: "1.3.0", Phase: state.UpdateWaiting})
 	})
-	ui.WaitFor("id:daemon-update-notice", 3*time.Second)
+	openNotices(ui, "daemon-update-notice")
 	ui.WaitFor("text:Daemon update ready (v1.2.0 → v1.3.0)", 3*time.Second)
 	ui.WaitFor("text:Waiting for 1 running agent", 5*time.Second)
 	ui.Settle()
@@ -105,6 +105,7 @@ func TestKajiDaemonUpdateIdleGateVisualAcceptance(t *testing.T) {
 	ui.Post(func() {
 		app.Lifecycle.Updates.Current.Set(state.DaemonUpdate{From: "1.2.0", To: "1.3.0", Phase: state.UpdateRolledBack, LogPath: "/var/kaji/daemon.log"})
 	})
+	openNotices(ui, "daemon-update-notice")
 	ui.WaitFor("text:Update failed, rolled back to v1.2.0", 3*time.Second)
 	ui.WaitFor("text:Log: /var/kaji/daemon.log", 3*time.Second)
 	ui.Settle()

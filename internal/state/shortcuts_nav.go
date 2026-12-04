@@ -1,7 +1,9 @@
 package state
 
-// navShortcuts go to Home, start a task from its dispatch bar, finish the open workspace and move on, and take the last Done, Snooze or Archive back.
-var navShortcuts = []ShortcutAction{
+import "strconv"
+
+// navShortcuts go to Home, start a task from its dispatch bar, open the sidebar's rows by their place, finish the open workspace and move on, and take the last Done, Snooze or Archive back.
+var navShortcuts = append([]ShortcutAction{
 	{ID: "workspace.new", Default: "mod+n", Group: ShortcutGroupWorkspace, Run: func(app *AppState) bool {
 		app.Home.Show(true)
 		return true
@@ -16,7 +18,23 @@ var navShortcuts = []ShortcutAction{
 	{ID: "workspace.archive.undo", Default: "mod+z", Group: ShortcutGroupWorkspace, Scope: ScopeNotEditing, Run: func(app *AppState) bool {
 		return app.Shell.UndoLast()
 	}},
+}, jumpShortcuts()...)
+
+// jumpShortcuts open the sidebar's rows 1 to JumpSlots by their place (ShellUIState.JumpToWorkspace) with mod and the row's number, except row 8, as nav.home has mod+8.
+func jumpShortcuts() []ShortcutAction {
+	out := make([]ShortcutAction, 0, JumpSlots)
+	for n := 1; n <= JumpSlots; n++ {
+		key := "mod+" + strconv.Itoa(n)
+		if n == 8 {
+			key = ""
+		}
+		out = append(out, ShortcutAction{ID: WorkspaceJumpAction(n), Default: key, Group: ShortcutGroupWorkspace, Run: func(app *AppState) bool { return app.Shell.JumpToWorkspace(n) }})
+	}
+	return out
 }
+
+// WorkspaceJumpAction is the ID of the action that opens the sidebar's row n.
+func WorkspaceJumpAction(n int) string { return "workspace.jump." + strconv.Itoa(n) }
 
 // renamedShortcuts maps the IDs of actions that were renamed to their current IDs, so a key the user bound under the old ID stays bound.
 var renamedShortcuts = map[string]string{

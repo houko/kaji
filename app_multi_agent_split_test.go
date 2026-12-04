@@ -25,7 +25,11 @@ func TestKajiMultiAgentSplit(t *testing.T) {
 	app.Press("id:agent-tab-" + impl.ID)
 
 	// 1. The workspace row's menu opens its other agent beside the one on screen; both transcripts show.
+	// The pointer on the row holds the list still, as a mouse does, so the row does not move to another group under its menu as the demo agent finishes.
+	revealRow(app, wsID)
+	app.Hover("id:ws-row-" + wsID)
 	app.RightClick("id:ws-row-" + wsID)
+	app.WaitFor("id:ws-menu-split-"+wsID, 3*time.Second)
 	app.Press("id:ws-menu-split-" + wsID)
 	app.WaitFor("id:split-pane-host >> id:pane-agent-split", 3*time.Second)
 	app.WaitFor("id:pane-agent-split >> text:Review the analysis", 3*time.Second)

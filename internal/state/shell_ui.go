@@ -14,11 +14,10 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// Sidebar grouping modes (Paseo sidebar-workspace-list / sidebar-status-list).
+// Sidebar groupings: the status list (BuildInbox), or the workspaces by project (Paseo sidebar-workspace-list).
 const (
-	SidebarGroupNone    = ""
-	SidebarGroupProject = "project"
 	SidebarGroupStatus  = "status"
+	SidebarGroupProject = "project"
 )
 
 // Add-project dialog tabs (Paseo add-project-flow).
@@ -86,8 +85,16 @@ func WorkspaceArchiveRisk(w protocol.Workspace) ArchiveRisk {
 type ShellUIState struct {
 	app *AppState
 
-	SidebarGroupMode    *core.Persisted[string]
-	SidebarMode         *core.Persisted[string]
+	// SidebarGrouping is how the sidebar groups its one list (SidebarGroupStatus or SidebarGroupProject).
+	SidebarGrouping *core.Persisted[string]
+	// SidebarNested nests a project's workspaces under their parents while the sidebar groups by project.
+	SidebarNested *core.Persisted[bool]
+	// SidebarShowBranch and SidebarShowSource add a row's branch and where it came from under its title.
+	SidebarShowBranch *core.Persisted[bool]
+	SidebarShowSource *core.Persisted[bool]
+	// SidebarMigrated records that the list and inbox modes were folded into SidebarGrouping (migrateSidebarModes); SidebarProjectHint offers a list-mode user grouping by project until the user answers it.
+	SidebarMigrated     *core.Persisted[bool]
+	SidebarProjectHint  *core.Persisted[bool]
 	CollapsedSections   *core.Persisted[[]string]
 	ThemeVariant        *core.Persisted[string]
 	ShortcutOverrides   *core.Persisted[map[string]string]
@@ -106,6 +113,11 @@ type ShellUIState struct {
 	bulkArchiveAction func(targets []protocol.Workspace, force bool)
 	// ArchiveConfirmRisk is the inspected risk behind the single-workspace archive confirmation (AppState.ArchiveConfirmWS).
 	ArchiveConfirmRisk *core.Signal[ArchiveRisk]
+
+	// SidebarCursor is the row the sidebar's keys act on (SidebarCursorRow), cursorIndex where it was, so a row that leaves passes the cursor to the one after it; SidebarSnoozeMenu is the workspace whose row's Snooze menu s opened, "" for none.
+	SidebarCursor     *core.Signal[string]
+	cursorIndex       int
+	SidebarSnoozeMenu *core.Signal[string]
 
 	// Inbox (Cindy task inbox): the PR watches that keep workspaces Working and the workspace whose custom snooze dialog is open.
 	ChangeRequestWatches *core.Signal[[]protocol.ChangeRequestWatch]
@@ -135,8 +147,10 @@ type ShellUIState struct {
 	CommandFilesOnly *core.Signal[bool]
 	// CommandComposerOnly opens the command center on the composer's commands and the saved prompts alone, as Send's More… does.
 	CommandComposerOnly *core.Signal[bool]
-	FocusMode           *core.Signal[bool]
-	focusRestore        [2]bool
+	// CommandWorkspacesOnly opens the command center on the workspaces alone, as the sidebar's search does.
+	CommandWorkspacesOnly *core.Signal[bool]
+	FocusMode             *core.Signal[bool]
+	focusRestore          [2]bool
 
 	DirtyClose       *core.Signal[*DirtyCloseRequest]
 	ShortcutCapture  *core.Signal[string]
@@ -160,8 +174,12 @@ type ShellUIState struct {
 func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 	sh := &ShellUIState{
 		app:                       app,
-		SidebarGroupMode:          core.NewPersisted(cx, "kaji.sidebarGroupMode", SidebarGroupNone, core.PersistOptions{}),
-		SidebarMode:               core.NewPersisted(cx, "kaji.sidebarMode", SidebarModeList, core.PersistOptions{}),
+		SidebarGrouping:           core.NewPersisted(cx, "kaji.sidebarGrouping", SidebarGroupStatus, core.PersistOptions{}),
+		SidebarNested:             core.NewPersisted(cx, "kaji.sidebarNested", true, core.PersistOptions{}),
+		SidebarShowBranch:         core.NewPersisted(cx, "kaji.sidebarShowBranch", false, core.PersistOptions{}),
+		SidebarShowSource:         core.NewPersisted(cx, "kaji.sidebarShowSource", false, core.PersistOptions{}),
+		SidebarMigrated:           core.NewPersisted(cx, "kaji.sidebarMigrated", false, core.PersistOptions{}),
+		SidebarProjectHint:        core.NewPersisted(cx, "kaji.sidebarProjectHint", false, core.PersistOptions{}),
 		CollapsedSections:         core.NewPersisted(cx, "kaji.sidebarCollapsed", []string(nil), core.PersistOptions{}),
 		HiddenProvenance:          core.NewPersisted(cx, "kaji.sidebarHiddenProvenance", []string(nil), core.PersistOptions{}),
 		ThemeVariant:              core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}),
@@ -175,6 +193,8 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		ArchiveConfirmRisk:        core.NewSignalFunc(cx, ArchiveRisk{}, nil),
 		ChangeRequestWatches:      core.NewSignalFunc(cx, []protocol.ChangeRequestWatch(nil), nil),
 		SidebarFrozen:             core.NewSignalFunc(cx, []SidebarSection(nil), nil),
+		SidebarCursor:             core.NewSignal(cx, ""),
+		SidebarSnoozeMenu:         core.NewSignal(cx, ""),
 		SnoozeCustomWS:            core.NewSignal(cx, ""),
 		FocusAttentionSlot:        core.NewSignal(cx, false),
 		FocusComposer:             core.NewSignal(cx, false),
@@ -189,6 +209,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		ProjectSuggestionsLoaded:  core.NewSignal(cx, false),
 		CommandFilesOnly:          core.NewSignal(cx, false),
 		CommandComposerOnly:       core.NewSignal(cx, false),
+		CommandWorkspacesOnly:     core.NewSignal(cx, false),
 		FocusMode:                 core.NewSignal(cx, false),
 		DirtyClose:                core.NewSignal[*DirtyCloseRequest](cx, nil),
 		ShortcutCapture:           core.NewSignal(cx, ""),
@@ -200,6 +221,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 	if next, ok := migrateShortcutOverrides(sh.ShortcutOverrides.GetUntracked()); ok {
 		_ = sh.ShortcutOverrides.Set(next)
 	}
+	sh.migrateSidebarModes(cx)
 	sh.watchLayout(cx)
 	sh.watchToolPanes(cx)
 	sh.watchSidebarFreeze(cx)
@@ -209,13 +231,22 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 // OpenComposerCommands opens the command center on the composer's commands and the saved prompts.
 func (sh *ShellUIState) OpenComposerCommands() {
 	sh.CommandFilesOnly.Set(false)
+	sh.CommandWorkspacesOnly.Set(false)
 	sh.CommandComposerOnly.Set(true)
+	sh.app.CommandOpen.Set(true)
+}
+
+// OpenWorkspaceSearch opens the command center on the workspaces alone, archived ones included.
+func (sh *ShellUIState) OpenWorkspaceSearch() {
+	sh.CommandFilesOnly.Set(false)
+	sh.CommandComposerOnly.Set(false)
+	sh.CommandWorkspacesOnly.Set(true)
 	sh.app.CommandOpen.Set(true)
 }
 
 // --- Sidebar sections ---
 
-// SectionCollapsed reports whether the sidebar section key is collapsed (tracked). The inbox's Working and Done sections start collapsed, so for them a remembered key means expanded.
+// SectionCollapsed reports whether the sidebar section key is collapsed (tracked). The status list's Working, Snoozed and Done sections start collapsed, so for them a remembered key means expanded.
 func (sh *ShellUIState) SectionCollapsed(key string) bool {
 	listed := false
 	for _, k := range sh.CollapsedSections.Get() {

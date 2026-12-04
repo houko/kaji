@@ -1288,6 +1288,8 @@ navFleet:
   message: フリート
 navHome:
   message: "ホーム"
+navMore:
+  message: "その他"
 fleetTitle:
   message: エージェントフリート・カンバン
 fleetSubtitle:
@@ -1522,6 +1524,30 @@ sidebarExpandNested:
   message: "ネストしたワークスペースを展開"
 sidebarGroupProject:
   message: プロジェクト別表示
+sidebarSearch:
+  message: "検索"
+sidebarDisplay:
+  message: "表示"
+sidebarShowBranch:
+  message: "ブランチ"
+sidebarShowSource:
+  message: "作成元"
+sidebarShowFilter:
+  message: "タイトルで絞り込む"
+sidebarManageLabels:
+  message: "ラベルを管理…"
+sidebarNested:
+  message: "子ワークスペースを入れ子にする"
+sidebarProjectHint:
+  message: "プロジェクト別に表示しますか？"
+sidebarStatusApproval:
+  message: "承認待ち"
+sidebarStatusQuestion:
+  message: "質問"
+sidebarStatusLimit:
+  message: "上限"
+sidebarNotices:
+  message: "お知らせ"
 arenaTitle:
   message: 並列 Worktree アリーナ
 arenaSubtitle:
@@ -1746,14 +1772,10 @@ workspaceMarkRead:
   message: 既読にする
 workspaceMarkUnread:
   message: 未読にする
-sidebarInbox:
-  message: "受信トレイ"
-sidebarModeInbox:
-  message: "受信トレイに切り替え"
-sidebarModeList:
-  message: "ワークスペース一覧に切り替え"
 inboxNeedsYou:
   message: "対応待ち"
+inboxDrafts:
+  message: "下書き"
 inboxWorking:
   message: "作業中"
 inboxSnoozed:
@@ -3480,6 +3502,10 @@ shortcutListOpen:
   message: "行を開く"
 shortcutListSelect:
   message: "行を選択"
+shortcutListMute:
+  message: "ミュートを切り替え"
+shortcutJumpWorkspace:
+  message: "ワークスペース {n} へ移動"
 shortcutListDispatch:
   message: "ディスパッチバーへ移動"
 shortcutDoneNext:
@@ -3678,8 +3704,6 @@ shellGroupAgent:
   message: "エージェント"
 shellGroupArchived:
   message: "アーカイブ済みのワークスペース"
-shellGroupByNone:
-  message: "グループ化しない"
 shellGroupByProject:
   message: "プロジェクトでグループ化"
 shellGroupByStatus:
@@ -3850,14 +3874,6 @@ shellShowMore:
   message: "さらに表示"
 shellSkip:
   message: "スキップ"
-shellStatusAttention:
-  message: "対応が必要"
-shellStatusIdle:
-  message: "待機中"
-shellStatusInactive:
-  message: "エージェントなし"
-shellStatusRunning:
-  message: "実行中"
 shellStepOf:
   message: "ステップ {step}/{total}"
 shellSuggested:

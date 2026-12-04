@@ -110,12 +110,16 @@ func TestBuildInbox(t *testing.T) {
 		{ID: "a-finished", WorkspaceID: "finished", Status: protocol.AgentStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, UpdatedAt: at(-2), LastAssistantText: "Shipped the release notes"},
 		{ID: "a-asking", WorkspaceID: "asking", Status: protocol.AgentStatusRunning, PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p"}}, UpdatedAt: at(-1)},
 		{ID: "a-running", WorkspaceID: "running", Status: protocol.AgentStatusRunning, UpdatedAt: at(-10)},
+		{ID: "a-read", WorkspaceID: "read", Status: protocol.AgentStatusIdle, UpdatedAt: at(-40)},
 		{ID: "a-snoozed", WorkspaceID: "snooze-soon", Status: protocol.AgentStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished},
 	}
 	secs := BuildInbox(InboxInput{Workspaces: workspaces, Agents: agents, Automated: map[string]bool{"automated": true}, Now: now})
 	got := sectionIDs(secs)
+	// A workspace no agent worked on is a draft, a read one Ready until marked Done.
 	want := map[string][]string{
-		InboxNeedsYou: {"asking", "finished", "read", "snooze-expired"},
+		InboxDrafts:   {"snooze-expired"},
+		InboxNeedsYou: {"asking"},
+		InboxReady:    {"finished", "read"},
 		InboxWorking:  {"automated", "running"},
 		InboxSnoozed:  {"snooze-soon", "snooze-late", "snooze-forever"},
 		InboxDone:     {"done-new", "done-old"},
@@ -123,13 +127,17 @@ func TestBuildInbox(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("sections:\n got %v\nwant %v", got, want)
 	}
-	if secs[0].Key != "inbox:"+InboxNeedsYou || secs[3].Key != "inbox:"+InboxDone {
-		t.Fatalf("section order: %+v", secs)
+	var keys []string
+	for _, sec := range secs {
+		keys = append(keys, sec.Name)
+	}
+	if want := []string{InboxDrafts, InboxNeedsYou, InboxReady, InboxWorking, InboxSnoozed, InboxDone}; !reflect.DeepEqual(keys, want) {
+		t.Fatalf("section order %v, want %v", keys, want)
 	}
 
 	// The filter searches previews too, and an empty Needs you stays so its all-clear state can show.
 	secs = BuildInbox(InboxInput{Workspaces: workspaces, Agents: agents, Now: now, Query: "release notes"})
-	if got := sectionIDs(secs); !reflect.DeepEqual(got, map[string][]string{InboxNeedsYou: {"finished"}}) {
+	if got := sectionIDs(secs); !reflect.DeepEqual(got, map[string][]string{InboxNeedsYou: {}, InboxReady: {"finished"}}) {
 		t.Fatalf("filtered: %v", got)
 	}
 	secs = BuildInbox(InboxInput{Workspaces: workspaces[2:4], Agents: agents, Automated: map[string]bool{"automated": true}, Now: now})

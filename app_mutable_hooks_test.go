@@ -115,7 +115,7 @@ func TestKajiMutableHooks(t *testing.T) {
 	app.Screenshot("mutable-hooks/02-prompt-cancelled")
 
 	// The plugin's detail lists its hooks in the order they run, with priorities and what each may change.
-	app.Press("id:nav-plugins")
+	runPaletteCommand(app, "Plugins")
 	app.WaitFor("id:screen-plugins", 5*time.Second)
 	app.WaitFor("id:plugin-detail-btn-prompt-guard", 5*time.Second)
 	app.Press("id:plugin-detail-btn-prompt-guard")

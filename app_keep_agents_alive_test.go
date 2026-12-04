@@ -91,8 +91,12 @@ func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) {
 		t.Fatalf("keep awake status = %+v", st)
 	}
 	if st.Active {
-		// The hold shows in the sidebar footer and in the setting's detail.
+		// The hold shows among the sidebar's notices and in the setting's detail.
+		ui.WaitFor("id:sidebar-notices", 5*time.Second)
+		ui.Press("id:sidebar-notices")
 		ui.WaitFor("id:sidebar-keep-awake", 5*time.Second)
+		ui.Key("escape")
+		ui.WaitForGone("id:sidebar-keep-awake", 3*time.Second)
 		ui.WaitFor("text:Keeping the computer awake", 5*time.Second)
 	} else {
 		t.Logf("this host cannot hold a sleep assertion: %+v", st)
@@ -149,6 +153,6 @@ func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) {
 	// A daemon that stops takes its sleep assertion with it, so the indicator does not outlive the connection.
 	if st.Active {
 		d.Close()
-		ui.WaitForGone("id:sidebar-keep-awake", 10*time.Second)
+		ui.WaitForGone("id:sidebar-notices", 10*time.Second)
 	}
 }

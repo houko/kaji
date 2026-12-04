@@ -543,24 +543,10 @@ func (h *HomeState) Done() bool {
 	return true
 }
 
-// DoneWorkspaces is Done on the workspaces: one goes through DoneWorkspace, several archive in one step that one Undo takes back, those an automation still works on only marked read.
+// DoneWorkspaces is Done on the workspaces (ShellUIState.DoneWorkspaces), which leaves none marked.
 func (h *HomeState) DoneWorkspaces(ids []string) {
-	sh := h.app.Shell
 	h.Marked.Set(nil)
-	if len(ids) == 1 {
-		sh.DoneWorkspace(ids[0])
-		return
-	}
-	automated := sh.automatedUntracked()
-	var archive []string
-	for _, id := range ids {
-		if automated[id] {
-			h.app.MarkWorkspaceRead(id)
-		} else {
-			archive = append(archive, id)
-		}
-	}
-	sh.RequestArchiveWorkspaces(archive)
+	h.app.Shell.DoneWorkspaces(ids)
 }
 
 // Snooze opens the selected row's Snooze menu.
@@ -628,9 +614,9 @@ func (h *HomeState) Reply(text string) bool {
 	return true
 }
 
-// Offers reports whether list action id (shortcuts_list.go) applies now (tracked): while Home shows a row, and for the answering verbs while the row's card takes them.
+// Offers reports whether list action id (shortcuts_list.go) applies to Home's list now (tracked): an action Home's list binds, while Home shows a row, and for the answering verbs while the row's card takes them.
 func (h *HomeState) Offers(id string) bool {
-	if !h.app.HomeShown() {
+	if a, ok := ShortcutActionByID(id); !ok || a.Lists&ListHome == 0 || !h.app.HomeShown() {
 		return false
 	}
 	r, ok := h.Selected()

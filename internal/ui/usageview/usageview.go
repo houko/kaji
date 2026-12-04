@@ -18,8 +18,8 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// minuteClock returns a signal holding the graph clock's time, advanced every minute while cx lives, so countdowns and forecasts expire without a refresh.
-func minuteClock(cx *core.Scope) *core.Signal[time.Time] {
+// MinuteClock returns a signal holding the graph clock's time, advanced every minute while cx lives, so countdowns and forecasts expire without a refresh.
+func MinuteClock(cx *core.Scope) *core.Signal[time.Time] {
 	now := core.NewSignal(cx, cx.Now())
 	var arm func()
 	arm = func() {
@@ -120,7 +120,7 @@ func paceLabel(cx *core.Scope, pace state.UsagePace, now time.Time) string {
 // WindowRow renders one quota window: label and percent, a tone-colored meter, then the reset countdown and pace forecast. A pinnable row toggles the window in the sidebar summary.
 func WindowRow(cx *core.Scope, app *state.AppState, provider func() string, providerLabel func() string, metric func() protocol.UsageMetric, fetchedAt func() time.Time, pinnable bool) core.Node {
 	colors := ui.ColorsOf(cx)
-	now := minuteClock(cx)
+	now := MinuteClock(cx)
 	pace := func() state.UsagePace { return state.ComputeUsagePace(metric(), fetchedAt(), now.Get()) }
 	tone := func() state.UsageTone { return state.UsageWindowTone(metric(), pace()) }
 	datapoints := func() string {
@@ -262,45 +262,53 @@ func groupPinned(windows []state.PinnedUsageWindow) []pinnedGroup {
 	return groups
 }
 
-// SidebarSummary shows each pinned window with data under the sidebar's Usage item, one line per provider marked by its brand mark: short label, mini meter and percent. Nothing while no pinned window has data. Pressing it opens Usage.
+// SidebarSummary is the sidebar's usage bar: Usage, then each pinned window with data, one line per provider marked by its brand mark: short label, mini meter and percent. Pressing it opens Usage.
 func SidebarSummary(cx *core.Scope, app *state.AppState, open func()) core.Node {
 	colors := ui.ColorsOf(cx)
-	now := minuteClock(cx)
+	now := MinuteClock(cx)
 	groups := func() []pinnedGroup { return groupPinned(app.PinnedUsage()) }
-	return core.Show{
-		When: func() bool { return len(app.PinnedUsage()) > 0 },
-		Then: func(cx *core.Scope) core.Node {
-			return base.Button{
-				TestID: "sidebar-usage-summary",
-				LabelFunc: func() string {
-					text := locales.NavUsage(cx)
-					for _, w := range app.PinnedUsage() {
-						text += ", " + w.Label + " " + FormatPercent(w.Metric.UsedPercent)
-					}
-					return text
-				},
-				OnPress: func(core.PressEvent) { open() },
-				Style: core.Style{
-					Gap:          3,
-					Padding:      core.Edges{Top: 0, Bottom: 4, Left: 10, Right: 8},
-					CornerRadius: 7,
-				},
-				Children: []core.Node{
-					core.Each(groups, func(g pinnedGroup) string { return g.provider },
-						func(cx *core.Scope, g func() pinnedGroup, _ func() int) core.Node {
-							return core.View{
-								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
-								Children: []core.Node{
-									providerBadge(app, func() string { return g().provider }, func() string { return g().label }),
-									core.Each(func() []state.PinnedUsageWindow { return g().windows }, func(w state.PinnedUsageWindow) string { return w.Key },
-										func(cx *core.Scope, w func() state.PinnedUsageWindow, _ func() int) core.Node {
-											return pinnedWindowChip(cx, colors, now, w)
-										}),
-								},
-							}
-						}),
-				},
+	return base.Button{
+		TestID: "sidebar-usage-summary",
+		LabelFunc: func() string {
+			text := locales.NavUsage(cx)
+			for _, w := range app.PinnedUsage() {
+				text += ", " + w.Label + " " + FormatPercent(w.Metric.UsedPercent)
 			}
+			return text
+		},
+		OnPress: func(core.PressEvent) { open() },
+		Style: core.Style{
+			Gap:          3,
+			Padding:      core.Symmetric(5, 8),
+			CornerRadius: 7,
+		},
+		StyleFunc: func() core.Style {
+			if app.UsageOpen.Get() {
+				return core.Style{Background: colors.Now().Selection}
+			}
+			return core.Style{}
+		},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+				Children: []core.Node{
+					ui.Icon(lucide.Gauge, 14, colors.Muted),
+					ui.Textf(func() string { return locales.NavUsage(cx) }, 12.5, ui.Regular, colors.Muted),
+				},
+			},
+			core.Each(groups, func(g pinnedGroup) string { return g.provider },
+				func(cx *core.Scope, g func() pinnedGroup, _ func() int) core.Node {
+					return core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap},
+						Children: []core.Node{
+							providerBadge(app, func() string { return g().provider }, func() string { return g().label }),
+							core.Each(func() []state.PinnedUsageWindow { return g().windows }, func(w state.PinnedUsageWindow) string { return w.Key },
+								func(cx *core.Scope, w func() state.PinnedUsageWindow, _ func() int) core.Node {
+									return pinnedWindowChip(cx, colors, now, w)
+								}),
+						},
+					}
+				}),
 		},
 	}
 }

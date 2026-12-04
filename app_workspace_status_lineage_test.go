@@ -88,7 +88,9 @@ func TestKajiWorkspaceStatusLineage(t *testing.T) {
 		return protocol.Workspace{}
 	}
 
-	// The sidebar nests the workers under the lead, shows each comment under its title and marks the CLI and phone workspaces.
+	// Grouped by project, the sidebar nests the workers under the lead, shows each comment under its title and, with Display > Source, marks the CLI and phone workspaces.
+	sidebarOption(app, "sidebar-group-project")
+	sidebarOption(app, "sidebar-display", "sidebar-show-source")
 	app.WaitFor("id:ws-comment-"+chain.ID, 10*time.Second)
 	if got := app.Find("id:ws-comment-" + retry.ID).Text; got != "Reproduced the 401 loop; testing jittered backoff" {
 		t.Fatalf("sidebar comment %q", got)
@@ -117,14 +119,14 @@ func TestKajiWorkspaceStatusLineage(t *testing.T) {
 	app.Press("id:ws-tree-toggle-" + lead.ID)
 	app.WaitFor("id:ws-row-"+retry.ID, 3*time.Second)
 
-	// The group menu hides CLI-created workspaces until the filter is turned off again.
-	app.Press("id:btn-sidebar-group")
+	// The list's options hide CLI-created workspaces until the filter is turned off again.
+	app.Press("id:sidebar-options")
 	app.WaitFor("id:sidebar-hide-cli", 3*time.Second)
 	app.Screenshot("lineage-03-filter-menu")
 	app.Press("id:sidebar-hide-cli")
 	app.WaitForGone("id:ws-row-"+chain.ID, 3*time.Second)
 	app.Find("id:ws-row-" + triage.ID)
-	app.Press("id:btn-sidebar-group")
+	app.Press("id:sidebar-options")
 	app.WaitFor("id:sidebar-hide-cli", 3*time.Second)
 	app.Press("id:sidebar-hide-cli")
 	app.WaitFor("id:ws-row-"+chain.ID, 3*time.Second)
@@ -176,6 +178,7 @@ func TestKajiWorkspaceStatusLineage(t *testing.T) {
 
 	// Archiving the lead with its nested workspaces archives all three and leaves the phone workspace.
 	app.RightClick("id:ws-row-" + lead.ID)
+	app.Press("id:ws-menu-more-" + lead.ID)
 	app.WaitFor("id:ws-menu-archive-tree-"+lead.ID, 3*time.Second)
 	app.Press("id:ws-menu-archive-tree-" + lead.ID)
 	app.WaitUntil(10*time.Second, func() bool {

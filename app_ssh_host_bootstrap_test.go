@@ -78,10 +78,10 @@ Host *
 
 	app, _ := startTestApp(t, 1280, 820)
 	app.WaitFor("id:home-surface", 3*time.Second)
-	app.Press("id:nav-projects")
+	openFromMore(app, "nav-projects")
 	app.Settle()
 
-	app.Press("id:btn-add-host")
+	openFromMore(app, "nav-more-add-host")
 	app.WaitFor("id:add-host-dialog", 3*time.Second)
 	app.Press("id:add-host-method-ssh")
 	app.WaitFor("id:add-host-ssh-alias", 5*time.Second)

@@ -2,20 +2,20 @@ package main
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// TestKajiAttentionInboxSnooze drives the sidebar inbox: the mode toggle, Needs you rows with reply previews, snoozing from the row menu and the custom dialog, Done opening the next row that needs the user, and the quiet all-clear state.
+// TestKajiAttentionInboxSnooze drives the sidebar grouped by status: unread finishes under Ready, snoozing from the row menu and the custom dialog into the collapsed Snoozed group, Done opening the next row that waits on the user, and the quiet all-clear state of Needs you.
 func TestKajiAttentionInboxSnooze(t *testing.T) {
 	app, d := startTestApp(t, 1280, 820)
 	cl := dialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	// Long prompts keep the demo agent's reply, whose tail names the workspace directory, past the two preview lines.
 	type demo struct{ title, prompt string }
 	demos := []demo{
 		{"Release notes", "Draft the release notes for the inbox and snooze work"},
@@ -56,16 +56,16 @@ func TestKajiAttentionInboxSnooze(t *testing.T) {
 		return protocol.Workspace{}
 	}
 
-	// Home shares the inbox's ranking: an unread finish is ready for review.
+	// Home shares the sidebar's ranking: an unread finish is ready for review.
 	app.Press("id:nav-home")
 	app.WaitFor("id:home-surface", 3*time.Second)
 	app.WaitFor("id:home-section-ready >> id:home-row-"+docs.Workspace.ID, 5*time.Second)
 	app.Screenshot("inbox-00-home")
 
-	app.Press("id:btn-sidebar-inbox")
+	app.WaitFor("id:sidebar-group-inbox:ready >> id:ws-row-"+docs.Workspace.ID, 3*time.Second)
 	app.WaitFor("id:sidebar-section-inbox:needs", 3*time.Second)
-	app.WaitFor("id:ws-preview-"+docs.Workspace.ID, 5*time.Second)
-	app.Screenshot("inbox-01-needs-you")
+	app.WaitFor("id:inbox-all-clear", 3*time.Second)
+	app.Screenshot("inbox-01-ready")
 
 	// Snooze from the row's context menu: the menu shows each choice's wake time, and the row moves to Snoozed with it.
 	app.RightClick("id:ws-row-" + flaky.Workspace.ID)
@@ -75,7 +75,13 @@ func TestKajiAttentionInboxSnooze(t *testing.T) {
 	app.Press("id:ws-snooze-tomorrow-" + flaky.Workspace.ID)
 	app.WaitUntil(5*time.Second, func() bool { return workspace(flaky.Workspace.ID).IsSnoozed(time.Now()) })
 	app.WaitFor("id:sidebar-section-inbox:snoozed", 3*time.Second)
-	app.WaitFor("id:ws-wake-label-"+flaky.Workspace.ID, 3*time.Second)
+	// Snoozed is collapsed until opened; its row says when it wakes.
+	app.WaitForGone("id:ws-row-"+flaky.Workspace.ID, 3*time.Second)
+	app.Press("id:sidebar-section-inbox:snoozed")
+	app.WaitUntil(3*time.Second, func() bool {
+		st := "id:ws-state-" + flaky.Workspace.ID
+		return app.Exists(st) && strings.Contains(app.Find(st).Text, "Tomorrow")
+	})
 	if got := workspace(flaky.Workspace.ID).SnoozedUntil.Local(); got.Hour() != 9 || got.Minute() != 0 || !got.After(time.Now()) {
 		t.Fatalf("snoozed until %v, want tomorrow at 09:00", got)
 	}
@@ -86,7 +92,10 @@ func TestKajiAttentionInboxSnooze(t *testing.T) {
 	app.WaitUntil(5*time.Second, func() bool { return !agentAttention(t, cl, release.Agent.ID).AttentionRequired })
 	// The workspace opened as a tab, which its row's menu offers to close (the tab row itself is hidden by default).
 	app.RightClick("id:ws-row-" + release.Workspace.ID)
+	app.Press("id:ws-menu-more-" + release.Workspace.ID)
 	app.WaitFor("id:ws-menu-tab-"+release.Workspace.ID, 3*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:ws-menu-tab-"+release.Workspace.ID, 3*time.Second)
 	app.Key("escape")
 	app.WaitForGone("id:ws-menu-rename-"+release.Workspace.ID, 3*time.Second)
 	if !agentAttention(t, cl, docs.Agent.ID).AttentionRequired {
@@ -107,13 +116,17 @@ func TestKajiAttentionInboxSnooze(t *testing.T) {
 	// Done closed its tab.
 	app.RightClick("id:ws-row-" + release.Workspace.ID)
 	app.WaitFor("id:ws-menu-rename-"+release.Workspace.ID, 3*time.Second)
+	app.Press("id:ws-menu-more-" + release.Workspace.ID)
+	app.WaitFor("id:ws-menu-regenerate-title-"+release.Workspace.ID, 3*time.Second)
 	if app.Exists("id:ws-menu-tab-" + release.Workspace.ID) {
 		t.Fatal("Done left the archived workspace open as a tab")
 	}
 	app.Key("escape")
+	app.WaitForGone("id:ws-menu-regenerate-title-"+release.Workspace.ID, 3*time.Second)
+	app.Key("escape")
 	app.WaitForGone("id:ws-menu-rename-"+release.Workspace.ID, 3*time.Second)
 
-	// A custom wake time within a year empties Needs you, which turns quiet.
+	// A custom wake time within a year empties Ready, while Needs you stays quiet.
 	app.RightClick("id:ws-row-" + docs.Workspace.ID)
 	app.Press("id:ws-menu-snooze-" + docs.Workspace.ID)
 	app.WaitFor("id:ws-snooze-custom-"+docs.Workspace.ID, 3*time.Second)
@@ -122,6 +135,7 @@ func TestKajiAttentionInboxSnooze(t *testing.T) {
 	app.Screenshot("inbox-05-custom-snooze")
 	app.Press("id:snooze-custom-save")
 	app.WaitUntil(5*time.Second, func() bool { return workspace(docs.Workspace.ID).IsSnoozed(time.Now()) })
+	app.WaitForGone("id:sidebar-section-inbox:ready", 3*time.Second)
 	app.WaitFor("id:inbox-all-clear", 3*time.Second)
 	app.Screenshot("inbox-06-all-clear")
 
@@ -131,9 +145,5 @@ func TestKajiAttentionInboxSnooze(t *testing.T) {
 	app.WaitFor("id:ws-wake-"+docs.Workspace.ID, 3*time.Second)
 	app.Press("id:ws-wake-" + docs.Workspace.ID)
 	app.WaitUntil(5*time.Second, func() bool { return workspace(docs.Workspace.ID).SnoozedUntil == nil })
-	app.WaitForGone("id:inbox-all-clear", 3*time.Second)
-
-	// Back to the workspace list.
-	app.Press("id:btn-sidebar-inbox")
-	app.WaitForGone("id:sidebar-section-inbox:needs", 3*time.Second)
+	app.WaitFor("id:sidebar-group-inbox:ready >> id:ws-row-"+docs.Workspace.ID, 3*time.Second)
 }

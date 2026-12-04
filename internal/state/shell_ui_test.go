@@ -30,7 +30,7 @@ func TestComboFromKeyEvent(t *testing.T) {
 }
 
 func TestShortcutActionsAreUnique(t *testing.T) {
-	// The areas' slices are joined into ShortcutActions; an ID may be registered once, and two defaults may match only where their scopes never take the same press.
+	// The areas' slices are joined into ShortcutActions; an ID may be registered once, and two defaults may match only where they never take the same press: scopes that do not overlap, or the list actions of different lists.
 	ids := map[string]bool{}
 	for i, a := range ShortcutActions {
 		if ids[a.ID] {
@@ -41,7 +41,7 @@ func TestShortcutActionsAreUnique(t *testing.T) {
 			t.Errorf("%s defaults to %q, which needs a modifier in its scope", a.ID, a.Default)
 		}
 		for _, b := range ShortcutActions[i+1:] {
-			if a.Default != "" && a.Default == b.Default && a.Scope.Overlaps(b.Scope) {
+			if a.Default != "" && a.Default == b.Default && a.SharesKeysWith(b) {
 				t.Errorf("%s and %s share default %s", a.ID, b.ID, a.Default)
 			}
 		}
@@ -141,5 +141,31 @@ func TestResumeCommand(t *testing.T) {
 func TestFileMatchRank(t *testing.T) {
 	if fileMatchRank("pkg/main.go", "main") != 0 || fileMatchRank("pkg/domain.go", "main") != 1 || fileMatchRank("main/x.go", "main") != 2 {
 		t.Fatal("rank order wrong")
+	}
+}
+
+func TestSharesKeysWith(t *testing.T) {
+	home := ShortcutAction{ID: "home", Scope: ScopeList, Lists: ListHome}
+	side := ShortcutAction{ID: "side", Scope: ScopeList, Lists: ListSidebar}
+	both := ShortcutAction{ID: "both", Scope: ScopeList, Lists: ListHome | ListSidebar}
+	global := ShortcutAction{ID: "global", Scope: ScopeGlobal}
+	review := ShortcutAction{ID: "review", Scope: ScopeReview}
+	cases := []struct {
+		a, b ShortcutAction
+		want bool
+	}{
+		{home, side, false},
+		{home, both, true},
+		{side, both, true},
+		{home, global, true},
+		{home, review, false},
+	}
+	for _, c := range cases {
+		if got := c.a.SharesKeysWith(c.b); got != c.want {
+			t.Errorf("%s shares keys with %s = %v, want %v", c.a.ID, c.b.ID, got, c.want)
+		}
+		if got := c.b.SharesKeysWith(c.a); got != c.want {
+			t.Errorf("%s shares keys with %s = %v, want %v", c.b.ID, c.a.ID, got, c.want)
+		}
 	}
 }

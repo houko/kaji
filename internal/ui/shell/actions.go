@@ -1,9 +1,6 @@
 package shell
 
 import (
-	"context"
-	"time"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -23,9 +20,11 @@ func runAction(cx *core.Scope, app *state.AppState, id string) bool {
 	case "command-center.toggle":
 		sh.CommandFilesOnly.Set(false)
 		sh.CommandComposerOnly.Set(false)
+		sh.CommandWorkspacesOnly.Set(false)
 		app.CommandOpen.Update(func(v bool) bool { return !v })
 	case "command-center.files":
 		sh.CommandComposerOnly.Set(false)
+		sh.CommandWorkspacesOnly.Set(false)
 		sh.CommandFilesOnly.Set(true)
 		app.CommandOpen.Set(true)
 	case "sidebar.toggle.left":
@@ -73,7 +72,7 @@ func runAction(cx *core.Scope, app *state.AppState, id string) bool {
 			sh.RequestArchiveWorkspaces([]string{wsID})
 		}
 	case "workspace.pin":
-		togglePin(app, app.SelectedWorkspaceID.GetUntracked())
+		sh.TogglePin(app.SelectedWorkspaceID.GetUntracked())
 	case "workspace.terminal.new":
 		if app.SelectedWorkspaceID.GetUntracked() != "" {
 			toPane(state.PaneTerminal)
@@ -114,23 +113,4 @@ func runAction(cx *core.Scope, app *state.AppState, id string) bool {
 		return false
 	}
 	return true
-}
-
-// togglePin pins or unpins a workspace (Paseo workspace.pin).
-func togglePin(app *state.AppState, wsID string) {
-	cl := app.Client()
-	if cl == nil || wsID == "" {
-		return
-	}
-	pinned := false
-	for _, w := range app.Workspaces.GetUntracked() {
-		if w.ID == wsID {
-			pinned = w.Pinned
-		}
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_, _ = cl.PinWorkspace(ctx, wsID, !pinned)
-	}()
 }

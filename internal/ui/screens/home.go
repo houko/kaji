@@ -473,7 +473,7 @@ func homeList(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: focused.Get,
 						Then: func(cx *core.Scope) core.Node {
-							return shortcuts.ScopedBindings(app, state.ScopeList, func(id string) {
+							return shortcuts.ListBindings(app, state.ListHome, func(id string) {
 								if a, ok := state.ShortcutActionByID(id); ok && a.Run != nil {
 									a.Run(app)
 								}

@@ -1,29 +1,15 @@
 package screens
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
-
-// shortDuration renders an elapsed time as 45s, 12m, 3h or 2d.
-func shortDuration(d time.Duration) string {
-	switch {
-	case d < time.Minute:
-		return fmt.Sprintf("%ds", int(d.Seconds()))
-	case d < time.Hour:
-		return fmt.Sprintf("%dm", int(d.Minutes()))
-	case d < 48*time.Hour:
-		return fmt.Sprintf("%dh", int(d.Hours()))
-	default:
-		return fmt.Sprintf("%dd", int(d.Hours()/24))
-	}
-}
 
 func deviceTitle(c protocol.ConnectedClient) string {
 	if c.Name != "" {
@@ -45,7 +31,7 @@ func connectedDevicesSection(cx *core.Scope, app *state.AppState) core.Node {
 					c := item()
 					detail := func() string {
 						c := item()
-						d := locales.DevicesConnectedFor(cx, c.Transport, shortDuration(time.Since(c.ConnectedAt)))
+						d := locales.DevicesConnectedFor(cx, c.Transport, shellkit.ShortDuration(time.Since(c.ConnectedAt)))
 						if c.Platform != "" {
 							d += " · " + c.Platform
 						}

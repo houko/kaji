@@ -134,6 +134,7 @@ func TestKajiAgentTitlesVisualAcceptance(t *testing.T) {
 	row := "id:ws-row-" + wsID
 	app.WaitFor(row+" >> text:Billing chores", 5*time.Second)
 	app.RightClick(row)
+	app.Press("id:ws-menu-more-" + wsID)
 	app.WaitFor("id:ws-menu-regenerate-title-"+wsID, 3*time.Second)
 	app.Settle()
 	app.Screenshot("agent-titles/workspace-menu")
