@@ -1,0 +1,1034 @@
+package screens
+
+import (
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/nsgo-dev/nsgo/ui/chat"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shellkit"
+	"github.com/yldm/kaji/internal/ui/shortcuts"
+	"github.com/yldm/kaji/internal/ui/theme"
+	"github.com/yldm/kaji/internal/ui/workspace"
+	"github.com/yldm/kaji/locales"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// homeDetailMinWidth is the window width from which Home shows the selected row's detail pane beside the list.
+const homeDetailMinWidth = 1100
+
+// homeMaxAgents is the largest ×N the dispatch bar offers: more than one agent runs the task in an arena of that many lanes.
+const homeMaxAgents = 4
+
+// HomeScreen is Home (state.HomeState): the dispatch bar that starts a task in a project, the triage list of the active host's workspaces that need the user, and from homeDetailMinWidth the selected row's detail. Before the first project or workspace it offers to add a project or try the demo.
+func HomeScreen(cx *core.Scope, app *state.AppState) core.Node {
+	return core.View{
+		TestID: "home-surface",
+		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		Children: []core.Node{
+			screenHeader(cx, app, lucide.House, func() string { return locales.NavHome(cx) }, nil),
+			core.Show{
+				// A host with workspaces but no projects still triages them.
+				When: func() bool { return len(app.Projects.Get()) > 0 || len(app.Workspaces.Get()) > 0 },
+				Then: func(cx *core.Scope) core.Node { return homeBody(cx, app) },
+				Else: func(cx *core.Scope) core.Node { return homeEmpty(cx, app) },
+			},
+		},
+	}
+}
+
+// homeEmpty is Home before the first project: the Kaji mark, what Kaji is, and the two ways to start.
+func homeEmpty(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{
+		TestID: "home-empty",
+		Style:  core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(32), Gap: 14},
+		Children: []core.Node{
+			theme.KajiMark{Size: 52, TestID: "home-brand-mark"},
+			ui.Textf(func() string { return locales.WelcomeTitle(cx) }, 22, ui.Medium, colors.Text),
+			core.View{
+				Style: core.Style{MaxWidth: core.Pt(460)},
+				Children: []core.Node{
+					core.Text{
+						ContentFunc: func() string { return locales.WelcomeSubtitle(cx) },
+						Style:       core.Style{FontSize: 14, TextAlign: core.TextAlignCenter},
+						StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+					},
+				},
+			},
+			core.View{
+				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 10, Margin: core.Edges{Top: 8}},
+				Children: []core.Node{
+					ui.Button{
+						TestID:   "welcome-open-project",
+						TextFunc: func() string { return locales.ShellAddProject(cx) },
+						Icon:     lucide.FolderPlus,
+						Variant:  ui.ButtonPrimary,
+						OnPress:  func() { app.NewWorkspaceOpen.Set(true) },
+					},
+					ui.Button{
+						TestID:   "welcome-start-demo",
+						TextFunc: func() string { return locales.HomeTryDemo(cx) },
+						Icon:     lucide.Sparkles,
+						Variant:  ui.ButtonSecondary,
+						OnPress:  func() { app.CreateDemoWorkspace() },
+					},
+				},
+			},
+		},
+	}
+}
+
+// homeBody is the dispatch bar over the list and, in a wide window, the detail pane beside them.
+func homeBody(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	wide := core.NewMemo(cx, func() bool { return cx.Env().Window().Width >= homeDetailMinWidth })
+	return core.View{
+		Style: core.Style{FlexGrow: 1, Direction: core.Row, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
+				Children: []core.Node{
+					homeDispatchBar(cx, app),
+					homeList(cx, app),
+				},
+			},
+			core.Show{
+				When: wide.Get,
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						Style:     core.Style{Width: core.Pt(400), FlexShrink: core.NoShrink, Borders: core.Edges{Left: 1}, MinHeight: core.Pt(0)},
+						StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Left: colors.Line()}} },
+						Children:  []core.Node{homeDetail(cx, app)},
+					}
+				},
+			},
+		},
+	}
+}
+
+// --- Dispatch bar ---
+
+// homeDispatchBar reads "In [project] · [host], what should the agent do?" over a composer whose bottom row picks the agent, the worktree and how many agents run the task. Return dispatches and opens the workspace, dispatch.send.stay dispatches and stays for the next task.
+func homeDispatchBar(cx *core.Scope, app *state.AppState) core.Node {
+	h := app.Home
+	colors := ui.ColorsOf(cx)
+	ref := &core.Ref{}
+	focused := core.NewSignal(cx, false)
+	cx.Effect(func() {
+		if !h.FocusDispatch.Get() {
+			return
+		}
+		cx.Untrack(func() {
+			h.FocusDispatch.Set(false)
+			cx.Post(ref.Focus)
+		})
+	})
+	suggest, triggers := workspace.DispatchCompletions(cx, app)
+	words := func(text func() string) core.Node {
+		return core.Show{
+			When: func() bool { return text() != "" },
+			Then: func(cx *core.Scope) core.Node { return ui.Textf(text, 14, ui.Medium, colors.Text) },
+		}
+	}
+	return core.View{
+		TestID: "home-dispatch-bar",
+		Style:  core.Style{Padding: core.Edges{Top: 18, Right: 20, Bottom: 10, Left: 20}, Gap: 8, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760), Gap: 8},
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6},
+						Children: []core.Node{
+							words(func() string { return locales.HomeDispatchLead(cx) }),
+							homeProjectMenu(cx, app),
+							ui.Text("·", 14, ui.Regular, colors.Faint),
+							homeHostMenu(cx, app),
+							words(func() string { return locales.HomeDispatchTrail(cx) }),
+						},
+					},
+					core.Show{
+						When: focused.Get,
+						Then: func(cx *core.Scope) core.Node {
+							return shortcuts.ScopedBindings(app, state.ScopeDispatch, func(id string) {
+								if a, ok := state.ShortcutActionByID(id); ok && a.Run != nil {
+									a.Run(app)
+								}
+							})
+						},
+					},
+					chat.Composer{
+						TestID:          "home-dispatch",
+						Ref:             ref,
+						AutoFocus:       true,
+						Draft:           h.Draft.Get,
+						OnDraftChange:   h.Draft.Set,
+						Label:           locales.HomeDispatchPlaceholder(cx),
+						PlaceholderFunc: func() string { return locales.HomeDispatchPlaceholder(cx) },
+						SendLabel:       locales.HomeDispatch(cx),
+						OnSend:          func() { h.Dispatch(false) },
+						SendDisabled:    func() bool { return strings.TrimSpace(h.Draft.Get()) == "" },
+						Suggest:         suggest,
+						Triggers:        triggers,
+						OnFocus:         func() { focused.Set(true) },
+						OnBlur:          func() { focused.Set(false) },
+						Accessory: func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)},
+								Children: []core.Node{
+									homeConfigMenu(cx, app),
+									homeWorktreeSwitch(cx, app),
+									homeCountMenu(cx, app),
+								},
+							}
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+// homeChip is the face of a dispatch bar picker: an icon, the current choice and a chevron.
+func homeChip(cx *core.Scope, testID string, icon func() *core.SVG, text func() string) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{
+		TestID: testID,
+		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(4, 7), CornerRadius: 6, MinWidth: core.Pt(0)},
+		StyleFunc: func() core.Style {
+			return core.Style{Hover: &core.Style{Background: colors.Now().Selection}}
+		},
+		Children: []core.Node{
+			core.Icon{
+				SVGFunc:   icon,
+				Style:     core.Style{Width: core.Pt(13), Height: core.Pt(13), FlexShrink: core.NoShrink},
+				StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+			},
+			core.Text{
+				ContentFunc: text,
+				MaxLines:    1,
+				Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)},
+				StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+			},
+			ui.Icon(lucide.ChevronDown, 11, colors.Muted),
+		},
+	}
+}
+
+// homeProjectMenu picks the project the task starts in; its last two entries pick a folder that is no project yet (the New Workspace dialog) and open Projects.
+func homeProjectMenu(cx *core.Scope, app *state.AppState) core.Node {
+	h := app.Home
+	open := core.NewSignal(cx, false)
+	return ui.Menu{
+		TestID:       "home-project",
+		LabelFunc:    func() string { return locales.HomeProject(cx) },
+		Open:         open.Get,
+		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
+		Face: homeChip(cx, "home-project-face", lucide.FolderOpen, func() string {
+			if p := h.Project(); p != nil {
+				return nonEmptyStr(p.Name, p.Path)
+			}
+			return ""
+		}),
+		Children: []core.Node{
+			core.Each(app.Projects.Get, func(p protocol.Project) string { return p.ID }, func(cx *core.Scope, item func() protocol.Project, _ func() int) core.Node {
+				return ui.MenuItem{
+					TestID:   "home-project-" + item().ID,
+					TextFunc: func() string { return nonEmptyStr(item().Name, item().Path) },
+					Checked: func() bool {
+						p := h.Project()
+						return p != nil && p.ID == item().ID
+					},
+					OnSelect: func() { h.SetProject(item().ID) },
+				}
+			}),
+			ui.MenuSeparator{},
+			ui.MenuItem{TestID: "home-project-other", TextFunc: func() string { return locales.HomeOtherLocation(cx) }, Icon: lucide.FolderPlus, OnSelect: func() { app.NewWorkspaceOpen.Set(true) }},
+			ui.MenuItem{TestID: "home-project-manage", TextFunc: func() string { return locales.HomeManageProjects(cx) }, Icon: lucide.Settings2, OnSelect: func() { app.ActiveNav.Set(state.NavProjects) }},
+		},
+	}
+}
+
+// homeHostMenu switches the host whose projects and workspaces Home shows.
+func homeHostMenu(cx *core.Scope, app *state.AppState) core.Node {
+	open := core.NewSignal(cx, false)
+	return ui.Menu{
+		TestID:       "home-host",
+		LabelFunc:    func() string { return locales.HomeHost(cx) },
+		Open:         open.Get,
+		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
+		Face: homeChip(cx, "home-host-face", lucide.Server, func() string {
+			id := app.ActiveHostID.Get()
+			for _, host := range app.Hosts.Get() {
+				if host.ID == id {
+					return nonEmptyStr(host.Name, host.ID)
+				}
+			}
+			return id
+		}),
+		Children: []core.Node{
+			core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID }, func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
+				return ui.MenuItem{
+					TestID:   "home-host-" + item().ID,
+					TextFunc: func() string { return nonEmptyStr(item().Name, item().ID) },
+					Checked:  func() bool { return app.ActiveHostID.Get() == item().ID },
+					OnSelect: func() {
+						if host := item(); host.ID != app.ActiveHostID.GetUntracked() {
+							go app.ConnectHost(host)
+						}
+					},
+				}
+			}),
+		},
+	}
+}
+
+// homeConfigMenu picks the new agent's provider, and in submenus its model and mode.
+func homeConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
+	h := app.Home
+	open := core.NewSignal(cx, false)
+	provider := func() *protocol.ProviderSnapshotEntry {
+		cur := h.Config.Get().Provider
+		for _, p := range app.Providers.Get() {
+			if p.Provider == cur {
+				return &p
+			}
+		}
+		return nil
+	}
+	modelLabel := func() string {
+		cur := h.Config.Get().Model
+		if p := provider(); p != nil {
+			for _, m := range p.Models {
+				if m.ID == cur {
+					return nonEmptyStr(m.Label, m.ID)
+				}
+			}
+		}
+		if cur == "" {
+			return locales.ComposerModelDefault(cx)
+		}
+		return cur
+	}
+	return ui.Menu{
+		TestID:       "home-config",
+		LabelFunc:    func() string { return locales.HomeAgentConfig(cx) },
+		Open:         open.Get,
+		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
+		Face: homeChip(cx, "home-config-face", func() *core.SVG {
+			if p := provider(); p != nil {
+				return theme.ProviderIconSVG(p.Provider, p.Extends, cx.Dark())
+			}
+			return theme.ProviderIconSVG(h.Config.Get().Provider, "", cx.Dark())
+		}, func() string {
+			name := h.Config.Get().Provider
+			if p := provider(); p != nil {
+				name = nonEmptyStr(p.Label, p.Provider)
+			}
+			return name + " · " + modelLabel()
+		}),
+		Children: []core.Node{
+			core.Each(func() []protocol.ProviderSnapshotEntry {
+				var out []protocol.ProviderSnapshotEntry
+				for _, p := range app.Providers.Get() {
+					if p.Enabled {
+						out = append(out, p)
+					}
+				}
+				return out
+			}, func(p protocol.ProviderSnapshotEntry) string { return p.Provider }, func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
+				return ui.MenuItem{
+					TestID:   "home-provider-" + item().Provider,
+					Icon:     theme.ProviderIcon(cx, item().Provider, item().Extends),
+					TextFunc: func() string { return nonEmptyStr(item().Label, item().Provider) },
+					Checked:  func() bool { return h.Config.Get().Provider == item().Provider },
+					Disabled: func() bool { return item().Status == protocol.ProviderStatusUnavailable },
+					OnSelect: func() { h.SetProvider(item().Provider) },
+				}
+			}),
+			ui.MenuSeparator{},
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				p := provider()
+				if p == nil {
+					return core.Group{}
+				}
+				var models, modes []core.Node
+				for _, m := range p.Models {
+					id := m.ID
+					models = append(models, ui.MenuItem{
+						TestID:   "home-model-" + id,
+						Text:     nonEmptyStr(m.Label, id),
+						Checked:  func() bool { return h.Config.Get().Model == id },
+						OnSelect: func() { h.SetModel(id) },
+					})
+				}
+				for _, m := range p.Modes {
+					id := m.ID
+					modes = append(modes, ui.MenuItem{
+						TestID:   "home-mode-" + id,
+						Text:     nonEmptyStr(m.Label, id),
+						Checked:  func() bool { return h.Config.Get().Mode == id },
+						OnSelect: func() { h.SetMode(id) },
+					})
+				}
+				var out core.Group
+				if len(models) > 0 {
+					out = append(out, ui.Submenu{TestID: "home-model", Text: locales.BoardModel(cx), Icon: lucide.Sparkles, Back: locales.ShellBack(cx), Children: models})
+				}
+				if len(modes) > 0 {
+					out = append(out, ui.Submenu{TestID: "home-mode", Text: locales.ComposerMode(cx), Back: locales.ShellBack(cx), Children: modes})
+				}
+				return out
+			}),
+		},
+	}
+}
+
+// homeWorktreeSwitch gives the task its own worktree.
+func homeWorktreeSwitch(cx *core.Scope, app *state.AppState) core.Node {
+	h := app.Home
+	colors := ui.ColorsOf(cx)
+	return core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(0, 6), FlexShrink: core.NoShrink},
+		Children: []core.Node{
+			ui.Icon(lucide.GitBranch, 13, colors.Muted),
+			ui.Switch{
+				TestID:    "home-worktree",
+				Size:      ui.SizeSmall,
+				Checked:   h.Worktree.Get,
+				OnChange:  h.SetWorktree,
+				LabelFunc: func() string { return locales.HomeWorktree(cx) },
+			},
+		},
+	}
+}
+
+// homeCountMenu picks how many agents run the task; more than one starts an arena of that many lanes.
+func homeCountMenu(cx *core.Scope, app *state.AppState) core.Node {
+	h := app.Home
+	open := core.NewSignal(cx, false)
+	items := make([]core.Node, 0, homeMaxAgents)
+	for n := 1; n <= homeMaxAgents; n++ {
+		items = append(items, ui.MenuItem{
+			TestID:   "home-count-" + strconv.Itoa(n),
+			TextFunc: func() string { return locales.HomeAgentCount(cx, n) },
+			Checked:  func() bool { return h.Count.Get() == n },
+			OnSelect: func() { h.Count.Set(n) },
+		})
+	}
+	return ui.Menu{
+		TestID:       "home-count",
+		LabelFunc:    func() string { return locales.HomeAgentCount(cx, h.Count.Get()) },
+		Open:         open.Get,
+		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
+		Face:         homeChip(cx, "home-count-face", lucide.Users, func() string { return "×" + strconv.Itoa(h.Count.Get()) }),
+		Children:     items,
+	}
+}
+
+// --- Triage list ---
+
+// homeList is the triage list. While it has the keyboard focus its keys walk and decide the rows (state.ScopeList); the pointer on it or the focus in it holds its layout, so rows do not move under either.
+func homeList(cx *core.Scope, app *state.AppState) core.Node {
+	h := app.Home
+	ref := &core.Ref{}
+	focused := core.NewSignal(cx, false)
+	cx.Cleanup(func() { h.Freeze(state.FreezePointer|state.FreezeFocus, false) })
+	cx.Effect(func() {
+		if !h.FocusList.Get() {
+			return
+		}
+		cx.Untrack(func() {
+			h.FocusList.Set(false)
+			cx.Post(ref.Focus)
+		})
+	})
+	return core.Scroll{
+		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+		Children: []core.Node{
+			core.View{
+				TestID:       "home-list",
+				Ref:          ref,
+				Focusable:    func() bool { return true },
+				LabelFunc:    func() string { return locales.NavHome(cx) },
+				OnFocusIn:    func() { focused.Set(true); h.Freeze(state.FreezeFocus, true) },
+				OnFocusOut:   func() { focused.Set(false); h.Freeze(state.FreezeFocus, false) },
+				OnMouseEnter: func(core.MouseEvent) { h.Freeze(state.FreezePointer, true) },
+				OnMouseLeave: func(core.MouseEvent) { h.Freeze(state.FreezePointer, false) },
+				Style:        core.Style{Padding: core.Edges{Right: 20, Bottom: 20, Left: 20}, AlignItems: core.AlignCenter, CornerRadius: 8},
+				StyleFunc:    func() core.Style { return core.Style{FocusVisible: ui.FocusRing(cx, 2)} },
+				Children: []core.Node{
+					core.Show{
+						When: focused.Get,
+						Then: func(cx *core.Scope) core.Node {
+							return shortcuts.ScopedBindings(app, state.ScopeList, func(id string) {
+								if a, ok := state.ShortcutActionByID(id); ok && a.Run != nil {
+									a.Run(app)
+								}
+							})
+						},
+					},
+					core.View{
+						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760), Gap: 2},
+						Children: []core.Node{
+							core.Each(h.Sections.Get, func(s state.HomeSectionView) string { return s.Key }, func(cx *core.Scope, sec func() state.HomeSectionView, _ func() int) core.Node {
+								return homeSection(cx, app, sec)
+							}),
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+// homeSectionSuffix is the part of a section key after its prefix, for test IDs.
+func homeSectionSuffix(key string) string {
+	if _, s, ok := strings.Cut(key, ":"); ok {
+		return s
+	}
+	return key
+}
+
+// homeSectionTitle names a section of Home's list.
+func homeSectionTitle(cx *core.Scope, key string) string {
+	switch key {
+	case state.HomeNeedsYou:
+		return locales.InboxNeedsYou(cx)
+	case state.HomeFailed:
+		return locales.AttentionFailed(cx)
+	case state.HomeReady:
+		return locales.HomeReady(cx)
+	case state.HomeWorking:
+		return locales.InboxWorking(cx)
+	}
+	return locales.InboxSnoozed(cx)
+}
+
+// homeSection is a section's header, which opens and collapses it, and its rows; an empty Needs you says all is clear.
+func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSectionView) core.Node {
+	h := app.Home
+	colors := ui.ColorsOf(cx)
+	key := sec().Key
+	suffix := homeSectionSuffix(key)
+	return core.View{
+		TestID: "home-section-" + suffix,
+		Style:  core.Style{Gap: 2, Margin: core.Edges{Top: 8}},
+		Children: []core.Node{
+			base.Button{
+				TestID:    "home-section-toggle-" + suffix,
+				LabelFunc: func() string { return homeSectionTitle(cx, key) },
+				Expanded:  func() bool { return !sec().Collapsed },
+				OnPress:   func(core.PressEvent) { h.Toggle(key) },
+				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(4, 6), CornerRadius: 6},
+				StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Now().Selection}} },
+				Children: []core.Node{
+					core.Icon{
+						SVGFunc: func() *core.SVG {
+							if sec().Collapsed {
+								return lucide.ChevronRight()
+							}
+							return lucide.ChevronDown()
+						},
+						Style:     core.Style{Width: core.Pt(12), Height: core.Pt(12)},
+						StyleFunc: func() core.Style { return core.Style{Color: colors.Faint()} },
+					},
+					ui.Textf(func() string { return homeSectionTitle(cx, key) }, 12, ui.Semibold, colors.Muted),
+					core.Text{
+						TestID:      "home-section-count-" + suffix,
+						ContentFunc: func() string { return strconv.Itoa(sec().Count) },
+						Style:       core.Style{FontSize: 12},
+						StyleFunc:   func() core.Style { return core.Style{Color: colors.Faint()} },
+					},
+					core.Show{
+						When: func() bool { return sec().NextWake != nil },
+						Then: func(cx *core.Scope) core.Node {
+							return ui.Textf(func() string {
+								if t := sec().NextWake; t != nil {
+									if protocol.IsSnoozeIndefinite(t) {
+										return ""
+									}
+									return locales.HomeWakes(cx, shellkit.WakeLabel(cx, *t, time.Now()))
+								}
+								return ""
+							}, 12, ui.Regular, colors.Faint)
+						},
+					},
+				},
+			},
+			core.Show{
+				When: func() bool { return key == state.HomeNeedsYou && sec().Count == 0 },
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						TestID: "home-all-clear",
+						Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 8)},
+						Children: []core.Node{
+							ui.Icon(lucide.Coffee, 15, colors.Faint),
+							ui.Textf(func() string { return locales.InboxAllClearDetail(cx) }, 13, ui.Regular, colors.Faint),
+						},
+					}
+				},
+			},
+			core.Each(func() []state.HomeRow { return sec().Rows }, func(r state.HomeRow) string { return r.Key }, func(cx *core.Scope, row func() state.HomeRow, _ func() int) core.Node {
+				return homeRow(cx, app, row)
+			}),
+		},
+	}
+}
+
+// homeRowSummary is what a row says under its title: the question or permission it waits on, else its agent's last error, reply or prompt.
+func homeRowSummary(r state.HomeRow) string {
+	if r.HasCard {
+		return slotCardSummary(r.Card)
+	}
+	if r.Kind == state.AttentionFailed && r.Agent.LastError != "" {
+		return r.Agent.LastError
+	}
+	return nonEmptyStr(r.Agent.LastAssistantText, r.Agent.LastUserText)
+}
+
+// slotCardSummary is one line on what card c asks.
+func slotCardSummary(c state.SlotCard) string {
+	switch c.Kind {
+	case state.SlotPermission:
+		p := c.Permission
+		return nonEmptyStr(p.Title, p.Command, p.FilePath, p.ToolName)
+	case state.SlotQuestion:
+		q := c.Question
+		first := ""
+		if len(q.Questions) > 0 {
+			first = q.Questions[0].Question
+		}
+		plan, _, _ := strings.Cut(strings.TrimSpace(q.PlanText), "\n")
+		return nonEmptyStr(q.Title, first, plan)
+	}
+	return ""
+}
+
+// homeRow is one row: the status glyph, the workspace and what it waits on, the toggle of its other agents' sub-rows, and the actions that answer, finish or snooze it in place. Pressing it selects it for the keys and the detail pane.
+func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core.Node {
+	h := app.Home
+	colors := ui.ColorsOf(cx)
+	key := row().Key
+	wsID := row().Workspace.ID
+	selected := func() bool { return h.IsSelected(key) }
+	projectName := func() string {
+		id := row().Workspace.ProjectID
+		for _, p := range app.Projects.Get() {
+			if p.ID == id {
+				return p.Name
+			}
+		}
+		return ""
+	}
+	title := func() string {
+		r := row()
+		if r.Sub {
+			return nonEmptyStr(r.Agent.Title, r.Agent.Provider, r.Agent.ID)
+		}
+		return nonEmptyStr(r.Workspace.Title, r.Workspace.ID)
+	}
+	return core.View{
+		TestID: "home-row-" + key,
+		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 8), CornerRadius: 8, MinWidth: core.Pt(0)},
+		StyleFunc: func() core.Style {
+			s := core.Style{Hover: &core.Style{Background: colors.Now().Selection}}
+			if row().Sub {
+				s.Padding = core.Edges{Top: 4, Right: 8, Bottom: 4, Left: 32}
+			}
+			if selected() {
+				s.Background = colors.Now().Selection
+			}
+			if h.IsMarked(wsID) && !row().Sub {
+				s.BorderWidth, s.BorderColor = 1, colors.Accent()
+			}
+			return s
+		},
+		Children: []core.Node{
+			base.Button{
+				TestID:    "home-select-" + key,
+				LabelFunc: title,
+				OnPress: func(core.PressEvent) {
+					h.Select(key)
+					h.FocusList.Set(true)
+				},
+				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinWidth: core.Pt(0)},
+				Children: []core.Node{
+					core.Icon{
+						SVGFunc:   func() *core.SVG { return theme.AttentionGlyph(row().Kind)() },
+						LabelFunc: func() string { return theme.AttentionLabel(cx, row().Kind) },
+						Style:     core.Style{Width: core.Pt(15), Height: core.Pt(15), FlexShrink: core.NoShrink},
+						StyleFunc: func() core.Style {
+							return core.Style{Color: theme.AttentionColor(row().Kind, cx.Dark(), colors.Faint())}
+						},
+					},
+					core.View{
+						Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2},
+						Children: []core.Node{
+							core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)},
+								Children: []core.Node{
+									core.Text{ContentFunc: title, MaxLines: 1, Style: core.Style{FontSize: 13.5, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
+									core.Show{
+										When: func() bool { return !row().Sub && projectName() != "" },
+										Then: func(cx *core.Scope) core.Node {
+											return core.Text{ContentFunc: projectName, MaxLines: 1, Style: core.Style{FontSize: 12, FlexShrink: core.Shrink(2)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Faint()} }}
+										},
+									},
+									core.Show{
+										When: func() bool { return row().Workspace.SnoozedUntil != nil && !row().Sub },
+										Then: func(cx *core.Scope) core.Node {
+											return ui.Textf(func() string { return shellkit.SnoozedLabel(cx, row().Workspace) }, 12, ui.Regular, colors.Faint)
+										},
+									},
+								},
+							},
+							core.Show{
+								When: func() bool { return homeRowSummary(row()) != "" },
+								Then: func(cx *core.Scope) core.Node {
+									return core.Text{
+										TestID:      "home-summary-" + key,
+										ContentFunc: func() string { return homeRowSummary(row()) },
+										MaxLines:    1,
+										Style:       core.Style{FontSize: 12.5},
+										StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+									}
+								},
+							},
+						},
+					},
+				},
+			},
+			core.Show{
+				When: func() bool { return len(row().Subs) > 0 && !row().Sub },
+				Then: func(cx *core.Scope) core.Node {
+					return base.Button{
+						TestID:    "home-expand-" + key,
+						LabelFunc: func() string { return locales.HomeMoreAgents(cx, len(row().Subs)) },
+						Expanded:  func() bool { return h.Expanded(key) },
+						OnPress:   func(core.PressEvent) { h.Toggle(key) },
+						Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Symmetric(2, 6), CornerRadius: 6, FlexShrink: core.NoShrink},
+						StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Raised()}} },
+						Children: []core.Node{
+							ui.Textf(func() string { return locales.HomeMoreAgents(cx, len(row().Subs)) }, 12, ui.Medium, colors.Muted),
+							core.Icon{
+								SVGFunc: func() *core.SVG {
+									if h.Expanded(key) {
+										return lucide.ChevronDown()
+									}
+									return lucide.ChevronRight()
+								},
+								Style:     core.Style{Width: core.Pt(12), Height: core.Pt(12)},
+								StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+							},
+						},
+					}
+				},
+			},
+			homeRowActions(cx, app, row),
+		},
+	}
+}
+
+// homeRowActions answer a row in place: Deny, Approve and, in a menu, Allow always for a permission, the options of a question, Approve and Deny for a plan; then Done and Snooze for a workspace row, and Open.
+func homeRowActions(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core.Node {
+	h := app.Home
+	colors := ui.ColorsOf(cx)
+	key := row().Key
+	wsID := row().Workspace.ID
+	snoozeOpen := func() bool { return h.SnoozeMenu.Get() == wsID && !row().Sub }
+	offers := func(verb string) bool {
+		r := row()
+		return r.HasCard && app.CardOffers(r.Card, verb)
+	}
+	small := func(testID string, text func() string, variant ui.ButtonVariant, press func()) core.Node {
+		return ui.Button{TestID: testID, TextFunc: text, Variant: variant, Size: ui.SizeSmall, OnPress: press}
+	}
+	return core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
+		Children: []core.Node{
+			core.Show{
+				When: func() bool { return offers("deny") },
+				Then: func(cx *core.Scope) core.Node {
+					return small("home-deny-"+key, func() string { return locales.PermissionDeny(cx) }, ui.ButtonOutline, func() { app.DenyCard(row().Card) })
+				},
+			},
+			core.Show{
+				When: func() bool {
+					return offers("approve") && (row().Card.Kind == state.SlotPermission || row().Card.Question.Kind == state.QuestionKindPlan)
+				},
+				Then: func(cx *core.Scope) core.Node {
+					return small("home-approve-"+key, func() string { return locales.AttentionApprove(cx) }, ui.ButtonPrimary, func() { app.ApproveCard(row().Card, false) })
+				},
+			},
+			core.Show{
+				When: func() bool { return offers("approve_always") },
+				Then: func(cx *core.Scope) core.Node {
+					open := core.NewSignal(cx, false)
+					return ui.Menu{
+						TestID:       "home-more-" + key,
+						LabelFunc:    func() string { return locales.HomeMoreActions(cx) },
+						Open:         open.Get,
+						OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
+						Face: core.View{
+							Style:    core.Style{Width: core.Pt(26), Height: core.Pt(26), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
+							Children: []core.Node{ui.Icon(lucide.Ellipsis, 14, colors.Muted)},
+						},
+						Children: []core.Node{
+							ui.MenuItem{TestID: "home-allow-always-" + key, TextFunc: func() string { return locales.PermissionAllowAlways(cx) }, OnSelect: func() { app.ApproveCard(row().Card, true) }},
+						},
+					}
+				},
+			},
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				r := row()
+				if !r.HasCard || r.Card.Kind != state.SlotQuestion || r.Card.Question.Kind == state.QuestionKindPlan {
+					return core.Group{}
+				}
+				var out core.Group
+				for n := 1; n <= 9; n++ {
+					if !core.Untracked(cx, func() bool { return app.CardOffers(r.Card, "option."+strconv.Itoa(n)) }) {
+						break
+					}
+					label := ""
+					if qs := r.Card.Question.Questions; len(qs) > 0 && n <= len(qs[0].Options) {
+						label = qs[0].Options[n-1].Label
+					}
+					out = append(out, small("home-option-"+key+"-"+strconv.Itoa(n), func() string { return strconv.Itoa(n) + " " + label }, ui.ButtonOutline, func() { app.PickCardOption(row().Card, n) }))
+				}
+				return out
+			}),
+			core.Show{
+				When: func() bool { return !row().Sub },
+				Then: func(cx *core.Scope) core.Node {
+					return core.Group{
+						ui.IconButton{
+							TestID:    "home-done-" + key,
+							Icon:      lucide.Check,
+							Size:      26,
+							IconSize:  14,
+							LabelFunc: func() string { return locales.InboxMarkDone(cx) },
+							Tooltip:   func() string { return locales.InboxMarkDone(cx) },
+							OnPress:   func() { h.DoneWorkspaces(h.SnoozeTargets(wsID)) },
+						},
+						ui.Menu{
+							TestID:    "home-snooze-" + key,
+							LabelFunc: func() string { return locales.InboxSnooze(cx) },
+							Open:      snoozeOpen,
+							OnOpenChange: func(o bool, _ base.Reason) {
+								if o {
+									h.SnoozeMenu.Set(wsID)
+								} else if h.SnoozeMenu.GetUntracked() == wsID {
+									h.SnoozeMenu.Set("")
+								}
+							},
+							Face: core.View{
+								Style:    core.Style{Width: core.Pt(26), Height: core.Pt(26), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
+								Children: []core.Node{ui.Icon(lucide.AlarmClock, 14, colors.Muted)},
+							},
+							Children: []core.Node{shellkit.SnoozeItems(cx, app, func() protocol.Workspace { return row().Workspace }, func() []string { return h.SnoozeTargets(wsID) }, func() { h.SnoozeMenu.Set("") })},
+						},
+					}
+				},
+			},
+			ui.IconButton{
+				TestID:    "home-open-" + key,
+				Icon:      lucide.ArrowRight,
+				Size:      26,
+				IconSize:  14,
+				LabelFunc: func() string { return locales.ShellOpen(cx) },
+				Tooltip:   func() string { return locales.ShellOpen(cx) },
+				OnPress:   func() { h.OpenRow(core.Untracked(cx, row)) },
+			},
+		},
+	}
+}
+
+// --- Detail pane ---
+
+// homeDetail shows the selected row: the full card it waits on, the agent's last turn, and a reply box that denies a permission with the reply as the reason or sends the agent the reply.
+func homeDetail(cx *core.Scope, app *state.AppState) core.Node {
+	h := app.Home
+	colors := ui.ColorsOf(cx)
+	selected := core.NewMemo(cx, func() string {
+		if r, ok := h.Selected(); ok {
+			return r.Key
+		}
+		return ""
+	})
+	return core.View{
+		TestID: "home-detail",
+		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+		Children: []core.Node{
+			core.Show{
+				When: func() bool { return selected.Get() != "" },
+				Then: func(cx *core.Scope) core.Node {
+					row := func() state.HomeRow {
+						r, _ := h.Selected()
+						return r
+					}
+					return core.Group{
+						core.Scroll{
+							Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+							Children: []core.Node{
+								core.View{
+									Style: core.Style{Padding: core.All(16), Gap: 12},
+									Children: []core.Node{
+										core.View{
+											Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+											Children: []core.Node{
+												core.Icon{
+													SVGFunc: func() *core.SVG { return theme.AttentionGlyph(row().Kind)() },
+													Style:   core.Style{Width: core.Pt(16), Height: core.Pt(16), FlexShrink: core.NoShrink},
+													StyleFunc: func() core.Style {
+														return core.Style{Color: theme.AttentionColor(row().Kind, cx.Dark(), colors.Faint())}
+													},
+												},
+												core.Text{
+													TestID:      "home-detail-title",
+													ContentFunc: func() string { return nonEmptyStr(row().Workspace.Title, row().Workspace.ID) },
+													MaxLines:    2,
+													Style:       core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1)},
+													StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+												},
+												ui.Button{
+													TestID:   "home-detail-open",
+													TextFunc: func() string { return locales.ShellOpen(cx) },
+													Icon:     lucide.ArrowRight,
+													Variant:  ui.ButtonOutline,
+													Size:     ui.SizeSmall,
+													OnPress:  func() { h.OpenRow(core.Untracked(cx, row)) },
+												},
+											},
+										},
+										core.Each(func() []state.SlotCard {
+											if r := row(); r.HasCard {
+												return []state.SlotCard{r.Card}
+											}
+											return nil
+										}, func(c state.SlotCard) string { return c.Key }, func(cx *core.Scope, card func() state.SlotCard, _ func() int) core.Node {
+											return core.View{
+												TestID:    "home-detail-card",
+												Style:     core.Style{Padding: core.All(12), CornerRadius: 10, BorderWidth: 1, Gap: 8},
+												StyleFunc: func() core.Style { return core.Style{Background: colors.Raised(), BorderColor: colors.Border()} },
+												Children:  []core.Node{workspace.AttentionCard(cx, app, core.Untracked(cx, card))},
+											}
+										}),
+										homeLastTurn(cx, row),
+									},
+								},
+							},
+						},
+						homeReply(cx, app, row),
+					}
+				},
+				Else: func(cx *core.Scope) core.Node {
+					return core.View{
+						Style:    core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(24)},
+						Children: []core.Node{ui.Textf(func() string { return locales.HomeNoSelection(cx) }, 13, ui.Regular, colors.Faint)},
+					}
+				},
+			},
+		},
+	}
+}
+
+// homeLastTurn is the agent's last turn: the prompt and the reply it finished with, or the error it stopped on.
+func homeLastTurn(cx *core.Scope, row func() state.HomeRow) core.Node {
+	colors := ui.ColorsOf(cx)
+	prompt := func() string { return row().Agent.LastUserText }
+	reply := func() string {
+		a := row().Agent
+		if row().Kind == state.AttentionFailed && a.LastError != "" {
+			return a.LastError
+		}
+		return a.LastAssistantText
+	}
+	return core.Show{
+		When: func() bool { return prompt() != "" || reply() != "" },
+		Then: func(cx *core.Scope) core.Node {
+			return core.View{
+				TestID: "home-last-turn",
+				Style:  core.Style{Gap: 6},
+				Children: []core.Node{
+					ui.Textf(func() string { return locales.HomeLastTurn(cx) }, 12, ui.Semibold, colors.Muted),
+					core.Show{
+						When: func() bool { return prompt() != "" },
+						Then: func(cx *core.Scope) core.Node {
+							return core.Text{ContentFunc: prompt, MaxLines: 3, Style: core.Style{FontSize: 12.5}, StyleFunc: func() core.Style { return core.Style{Color: colors.Faint()} }}
+						},
+					},
+					core.Show{
+						When: func() bool { return reply() != "" },
+						Then: func(cx *core.Scope) core.Node {
+							return core.Text{ContentFunc: reply, MaxLines: 12, Style: core.Style{FontSize: 13}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }}
+						},
+					},
+				},
+			}
+		},
+	}
+}
+
+// homeReply is the detail pane's reply box: it takes the focus on list.reply, and Return sends what it holds (state.HomeState.Reply).
+func homeReply(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core.Node {
+	h := app.Home
+	colors := ui.ColorsOf(cx)
+	ref := &core.Ref{}
+	text := core.NewSignal(cx, "")
+	cx.Effect(func() {
+		if !h.FocusReply.Get() {
+			return
+		}
+		cx.Untrack(func() {
+			h.FocusReply.Set(false)
+			cx.Post(ref.Focus)
+		})
+	})
+	denies := func() bool {
+		r := row()
+		return r.HasCard && r.Card.Kind == state.SlotPermission
+	}
+	send := func() {
+		if h.Reply(text.GetUntracked()) {
+			text.Set("")
+			h.FocusList.Set(true)
+		}
+	}
+	return core.View{
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.All(12), Borders: core.Edges{Top: 1}, FlexShrink: core.NoShrink},
+		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}} },
+		Children: []core.Node{
+			ui.Input{
+				TestID: "home-reply",
+				Ref:    ref,
+				Value:  text.Get,
+				PlaceholderFunc: func() string {
+					if denies() {
+						return locales.HomeDenyPlaceholder(cx)
+					}
+					return locales.HomeReplyPlaceholder(cx)
+				},
+				LabelFunc: func() string { return locales.HomeReply(cx) },
+				OnChange:  text.Set,
+				OnSubmit:  func(string) { send() },
+				Style:     core.Style{FlexGrow: 1},
+			},
+			ui.IconButton{
+				TestID:    "home-reply-send",
+				Icon:      lucide.Send,
+				Size:      30,
+				IconSize:  14,
+				LabelFunc: func() string { return locales.HomeReply(cx) },
+				Disabled:  func() bool { return strings.TrimSpace(text.Get()) == "" },
+				OnPress:   send,
+			},
+		},
+	}
+}

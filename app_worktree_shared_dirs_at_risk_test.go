@@ -58,7 +58,7 @@ func TestKajiWorktreeSharedDirsAtRiskVisual(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
-	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.WaitFor("id:home-surface", 3*time.Second)
 
 	repo := seedSharedDirsRepo(t)
 	cl := dialTestClient(t, d)

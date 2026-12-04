@@ -151,9 +151,12 @@ var Parameters = map[string][]string{
 	"AccessInviteExpires":               {"time_"},
 	"AccessMCPDays":                     {"days"},
 	"AccessMCPExpires":                  {"date"},
+	"InboxSnoozedOne":                   {"title"},
+	"InboxSnoozedCount":                 {"count"},
 	"InboxWakeTomorrow":                 {"time_"},
 	"InboxWakeDate":                     {"month", "day", "time_"},
 	"SidebarNewWhileFrozen":             {"count"},
+	"HomeNewWhileFrozen":                {"count"},
 	"MutedUntil":                        {"time_"},
 	"ProviderUpdateAvailable":           {"version"},
 	"TrackTasksProgress":                {"completed", "total"},
@@ -313,7 +316,9 @@ var Parameters = map[string][]string{
 	"ShellCopied":                       {"text"},
 	"ShellLinesAdded":                   {"count"},
 	"ShellLinesDeleted":                 {"count"},
-	"BotsPendingCount":                  {"count"},
+	"HomeAgentCount":                    {"count"},
+	"HomeMoreAgents":                    {"count"},
+	"HomeWakes":                         {"time_"},
 	"ShellSelectedCount":                {"count"},
 	"ShellSessionCount":                 {"count"},
 	"ShellShortcutTaken":                {"key", "action"},
@@ -441,9 +446,12 @@ type Translation struct {
 	AccessInviteExpires               func(time_ string) string
 	AccessMCPDays                     func(days string) string
 	AccessMCPExpires                  func(date string) string
+	InboxSnoozedOne                   func(title string) string
+	InboxSnoozedCount                 func(count int) string
 	InboxWakeTomorrow                 func(time_ string) string
 	InboxWakeDate                     func(month string, day string, time_ string) string
 	SidebarNewWhileFrozen             func(count string) string
+	HomeNewWhileFrozen                func(count int) string
 	MutedUntil                        func(time_ string) string
 	ProviderUpdateAvailable           func(version string) string
 	TrackTasksProgress                func(completed string, total string) string
@@ -603,7 +611,9 @@ type Translation struct {
 	ShellCopied                       func(text string) string
 	ShellLinesAdded                   func(count int) string
 	ShellLinesDeleted                 func(count int) string
-	BotsPendingCount                  func(count int) string
+	HomeAgentCount                    func(count int) string
+	HomeMoreAgents                    func(count int) string
+	HomeWakes                         func(time_ string) string
 	ShellSelectedCount                func(count int) string
 	ShellSessionCount                 func(count int) string
 	ShellShortcutTaken                func(key string, action string) string
@@ -1175,6 +1185,7 @@ const (
 	textChatDropFilesTitle
 	textChatDropFilesHint
 	textNavFleet
+	textNavHome
 	textFleetTitle
 	textFleetSubtitle
 	textFleetViewLanes
@@ -2121,6 +2132,12 @@ const (
 	textShortcutScopeSlot
 	textShortcutScopeReview
 	textShortcutScopeDispatch
+	textShortcutListDown
+	textShortcutListUp
+	textShortcutListOpen
+	textShortcutListSelect
+	textShortcutListDispatch
+	textShortcutDoneNext
 	textChatDetailLevelTitle
 	textChatDisplayLabel
 	textChatDisplayDescription
@@ -2193,13 +2210,25 @@ const (
 	textShellSidebarView
 	textShellGroupTabs
 	textShellInterruptAgent
-	textShellNavBots
-	textBotsHeadline
-	textBotsSubtitle
-	textBotsEmpty
-	textBotsOpen
-	textBotsUnreadFinish
-	textBotsUnreadError
+	textHomeDispatchLead
+	textHomeDispatchTrail
+	textHomeDispatchPlaceholder
+	textHomeDispatch
+	textHomeDispatchStay
+	textHomeProject
+	textHomeHost
+	textHomeAgentConfig
+	textHomeWorktree
+	textHomeOtherLocation
+	textHomeManageProjects
+	textHomeReady
+	textHomeMoreActions
+	textHomeTryDemo
+	textHomeLastTurn
+	textHomeReply
+	textHomeReplyPlaceholder
+	textHomeDenyPlaceholder
+	textHomeNoSelection
 	textShellNewTerminal
 	textShellToggleReview
 	textShellToggleTerminal
@@ -2834,6 +2863,7 @@ var keyOfText = [numTexts]string{
 	"chatDropFilesTitle",
 	"chatDropFilesHint",
 	"navFleet",
+	"navHome",
 	"fleetTitle",
 	"fleetSubtitle",
 	"fleetViewLanes",
@@ -3780,6 +3810,12 @@ var keyOfText = [numTexts]string{
 	"shortcutScopeSlot",
 	"shortcutScopeReview",
 	"shortcutScopeDispatch",
+	"shortcutListDown",
+	"shortcutListUp",
+	"shortcutListOpen",
+	"shortcutListSelect",
+	"shortcutListDispatch",
+	"shortcutDoneNext",
 	"chatDetailLevelTitle",
 	"chatDisplayLabel",
 	"chatDisplayDescription",
@@ -3852,13 +3888,25 @@ var keyOfText = [numTexts]string{
 	"shellSidebarView",
 	"shellGroupTabs",
 	"shellInterruptAgent",
-	"shellNavBots",
-	"botsHeadline",
-	"botsSubtitle",
-	"botsEmpty",
-	"botsOpen",
-	"botsUnreadFinish",
-	"botsUnreadError",
+	"homeDispatchLead",
+	"homeDispatchTrail",
+	"homeDispatchPlaceholder",
+	"homeDispatch",
+	"homeDispatchStay",
+	"homeProject",
+	"homeHost",
+	"homeAgentConfig",
+	"homeWorktree",
+	"homeOtherLocation",
+	"homeManageProjects",
+	"homeReady",
+	"homeMoreActions",
+	"homeTryDemo",
+	"homeLastTurn",
+	"homeReply",
+	"homeReplyPlaceholder",
+	"homeDenyPlaceholder",
+	"homeNoSelection",
 	"shellNewTerminal",
 	"shellToggleReview",
 	"shellToggleTerminal",
@@ -4491,6 +4539,7 @@ var textsEn = i18n.NewTexts(""+
 	"Drop files to attach"+
 	"Images and source files will be uploaded to the active agent"+
 	"Agent Fleet"+
+	"Home"+
 	"Agent Fleet & Kanban"+
 	"Supervise parallel worktree lanes, review blocked approvals, and adopt winning implementations."+
 	"Active Lanes"+
@@ -5437,6 +5486,12 @@ var textsEn = i18n.NewTexts(""+
 	"Attention slots"+
 	"Review"+
 	"Dispatch bar"+
+	"Next row"+
+	"Previous row"+
+	"Open row"+
+	"Select row"+
+	"Go to the dispatch bar"+
+	"Done and next"+
 	"Detail level"+
 	"Chat display"+
 	"How much of an agent's work the chat shows"+
@@ -5509,13 +5564,25 @@ var textsEn = i18n.NewTexts(""+
 	"Group and filter"+
 	"Tabs"+
 	"Interrupt agent"+
-	"Agent Bots"+
-	"Your agent workspace"+
-	"Keep the bots that need you close, then watch the rest work in parallel."+
-	"Nothing here"+
-	"Open"+
-	"Finished, not read yet"+
-	"Failed, not read yet"+
+	"In"+
+	"what should the agent do?"+
+	"Describe a task"+
+	"Dispatch"+
+	"Dispatch and stay"+
+	"Project"+
+	"Host"+
+	"Agent"+
+	"Worktree"+
+	"Other location…"+
+	"Manage projects…"+
+	"Ready"+
+	"More actions"+
+	"Try demo"+
+	"Last turn"+
+	"Reply"+
+	"Reply to the agent"+
+	"Deny with a reason"+
+	"Select a row to see it here."+
 	"New terminal"+
 	"Toggle Review"+
 	"Toggle Terminal"+
@@ -5581,7 +5648,7 @@ var textsEn = i18n.NewTexts(""+
 	"Unassign"+
 	"Unassigned"+
 	"Uncommitted changes"+
-	"Undo archive"+
+	"Undo Done, Snooze or Archive"+
 	"Some local files could not be checked"+
 	"What's new"+
 	"Agent link copied"+
@@ -6145,6 +6212,7 @@ var textsEn = i18n.NewTexts(""+
 		20,
 		60,
 		11,
+		4,
 		20,
 		95,
 		12,
@@ -7091,6 +7159,12 @@ var textsEn = i18n.NewTexts(""+
 		15,
 		6,
 		12,
+		8,
+		12,
+		8,
+		10,
+		22,
+		13,
 		12,
 		12,
 		42,
@@ -7163,13 +7237,25 @@ var textsEn = i18n.NewTexts(""+
 		16,
 		4,
 		15,
-		10,
-		20,
-		72,
-		12,
+		2,
+		25,
+		15,
+		8,
+		17,
+		7,
 		4,
-		22,
-		20,
+		5,
+		8,
+		17,
+		18,
+		5,
+		12,
+		8,
+		9,
+		5,
+		18,
+		18,
+		28,
 		12,
 		13,
 		15,
@@ -7235,7 +7321,7 @@ var textsEn = i18n.NewTexts(""+
 		8,
 		10,
 		19,
-		12,
+		28,
 		37,
 		10,
 		17,
@@ -7802,6 +7888,7 @@ var textsJa = i18n.NewTexts(""+
 	"ファイルをドロップして添付"+
 	"画像やソースファイルがアクティブなエージェントに添付されます"+
 	"フリート"+
+	"ホーム"+
 	"エージェントフリート・カンバン"+
 	"並列 Worktree レーンを監督し、承認待ちを解消して最良の実装を採用します。"+
 	"アクティブ一覧"+
@@ -8748,6 +8835,12 @@ var textsJa = i18n.NewTexts(""+
 	"アテンションスロット"+
 	"レビュー"+
 	"ディスパッチバー"+
+	"次の行"+
+	"前の行"+
+	"行を開く"+
+	"行を選択"+
+	"ディスパッチバーへ移動"+
+	"完了して次へ"+
 	"詳細レベル"+
 	"チャットの表示"+
 	"チャットに表示するエージェントの作業量"+
@@ -8820,13 +8913,25 @@ var textsJa = i18n.NewTexts(""+
 	"グループと絞り込み"+
 	"タブ"+
 	"エージェントを中断"+
-	"エージェントボット"+
-	"エージェントのワークスペース"+
-	"対応が必要なボットを手元に置き、ほかは並行して作業させましょう。"+
-	"何もありません"+
-	"開く"+
-	"完了（未読）"+
-	"失敗（未読）"+
+	""+
+	"で何をしますか？"+
+	"タスクを入力"+
+	"ディスパッチ"+
+	"ディスパッチしてホームに留まる"+
+	"プロジェクト"+
+	"ホスト"+
+	"エージェント"+
+	"ワークツリー"+
+	"他の場所…"+
+	"プロジェクトを管理…"+
+	"確認待ち"+
+	"その他の操作"+
+	"デモを試す"+
+	"前回のターン"+
+	"返信"+
+	"エージェントに返信"+
+	"理由を添えて拒否"+
+	"行を選択するとここに表示されます。"+
 	"新しいターミナル"+
 	"レビューを切り替え"+
 	"ターミナルを切り替え"+
@@ -8892,7 +8997,7 @@ var textsJa = i18n.NewTexts(""+
 	"割り当て解除"+
 	"未割り当て"+
 	"コミットしていない変更があります"+
-	"アーカイブを元に戻す"+
+	"完了・スヌーズ・アーカイブを元に戻す"+
 	"一部のローカルファイルを確認できませんでした"+
 	"新機能"+
 	"エージェントのリンクをコピーしました"+
@@ -9456,6 +9561,7 @@ var textsJa = i18n.NewTexts(""+
 		39,
 		90,
 		12,
+		9,
 		45,
 		103,
 		21,
@@ -10402,6 +10508,12 @@ var textsJa = i18n.NewTexts(""+
 		30,
 		12,
 		24,
+		9,
+		9,
+		12,
+		12,
+		33,
+		18,
 		15,
 		21,
 		57,
@@ -10474,13 +10586,25 @@ var textsJa = i18n.NewTexts(""+
 		27,
 		6,
 		27,
-		27,
-		42,
-		96,
-		21,
+		0,
+		24,
+		18,
+		18,
+		45,
+		18,
+		9,
+		18,
+		18,
+		15,
+		30,
+		12,
+		18,
+		15,
+		18,
 		6,
-		18,
-		18,
+		27,
+		24,
+		51,
 		24,
 		27,
 		30,
@@ -10546,7 +10670,7 @@ var textsJa = i18n.NewTexts(""+
 		18,
 		15,
 		48,
-		30,
+		54,
 		66,
 		9,
 		54,
@@ -11113,6 +11237,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"松开即可附加文件"+
 	"图片与源码文件将自动上传并附加到当前智能体对话"+
 	"智能体调度"+
+	"主页"+
 	"智能体调度大盘与看板"+
 	"统一监督并行 Worktree 任务、处理待审批阻塞并一键采纳胜出方案。"+
 	"活跃任务流"+
@@ -12059,6 +12184,12 @@ var textsZhHans = i18n.NewTexts(""+
 	"注意力槽"+
 	"审阅"+
 	"派发栏"+
+	"下一行"+
+	"上一行"+
+	"打开该行"+
+	"选择该行"+
+	"转到派发栏"+
+	"完成并转到下一个"+
 	"详细程度"+
 	"聊天显示"+
 	"聊天中显示多少智能体的工作"+
@@ -12131,13 +12262,25 @@ var textsZhHans = i18n.NewTexts(""+
 	"分组与筛选"+
 	"标签页"+
 	"中断智能体"+
-	"智能体机器人"+
-	"你的智能体工作台"+
-	"把需要你的机器人放在手边，其余的并行工作。"+
-	"暂无"+
-	"打开"+
-	"已完成，尚未查看"+
-	"失败，尚未查看"+
+	"在"+
+	"做什么？"+
+	"描述一个任务"+
+	"派发"+
+	"派发并留在主页"+
+	"项目"+
+	"主机"+
+	"智能体"+
+	"工作树"+
+	"其他位置…"+
+	"管理项目…"+
+	"待查看"+
+	"更多操作"+
+	"试用演示"+
+	"上一轮"+
+	"回复"+
+	"回复智能体"+
+	"填写理由并拒绝"+
+	"选择一行即可在此查看。"+
 	"新建终端"+
 	"切换审阅"+
 	"切换终端"+
@@ -12203,7 +12346,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"取消分配"+
 	"未分配"+
 	"有未提交的更改"+
-	"撤销归档"+
+	"撤销完成、稍后处理或归档"+
 	"部分本地文件未能检查"+
 	"新功能"+
 	"已复制智能体链接"+
@@ -12767,6 +12910,7 @@ var textsZhHans = i18n.NewTexts(""+
 		24,
 		69,
 		15,
+		6,
 		30,
 		88,
 		15,
@@ -13713,6 +13857,12 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		6,
 		9,
+		9,
+		9,
+		12,
+		12,
+		15,
+		24,
 		12,
 		12,
 		39,
@@ -13785,13 +13935,25 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		9,
 		15,
+		3,
+		12,
 		18,
-		24,
-		63,
 		6,
-		6,
-		24,
 		21,
+		6,
+		6,
+		9,
+		9,
+		15,
+		15,
+		9,
+		12,
+		12,
+		9,
+		6,
+		15,
+		21,
+		33,
 		12,
 		12,
 		12,
@@ -13857,7 +14019,7 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		9,
 		21,
-		12,
+		36,
 		30,
 		9,
 		24,
@@ -14246,6 +14408,12 @@ func Supply(lang string, t Translation) {
 	if t.AccessMCPExpires != nil {
 		s.AccessMCPExpires = t.AccessMCPExpires
 	}
+	if t.InboxSnoozedOne != nil {
+		s.InboxSnoozedOne = t.InboxSnoozedOne
+	}
+	if t.InboxSnoozedCount != nil {
+		s.InboxSnoozedCount = t.InboxSnoozedCount
+	}
 	if t.InboxWakeTomorrow != nil {
 		s.InboxWakeTomorrow = t.InboxWakeTomorrow
 	}
@@ -14254,6 +14422,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SidebarNewWhileFrozen != nil {
 		s.SidebarNewWhileFrozen = t.SidebarNewWhileFrozen
+	}
+	if t.HomeNewWhileFrozen != nil {
+		s.HomeNewWhileFrozen = t.HomeNewWhileFrozen
 	}
 	if t.MutedUntil != nil {
 		s.MutedUntil = t.MutedUntil
@@ -14732,8 +14903,14 @@ func Supply(lang string, t Translation) {
 	if t.ShellLinesDeleted != nil {
 		s.ShellLinesDeleted = t.ShellLinesDeleted
 	}
-	if t.BotsPendingCount != nil {
-		s.BotsPendingCount = t.BotsPendingCount
+	if t.HomeAgentCount != nil {
+		s.HomeAgentCount = t.HomeAgentCount
+	}
+	if t.HomeMoreAgents != nil {
+		s.HomeMoreAgents = t.HomeMoreAgents
+	}
+	if t.HomeWakes != nil {
+		s.HomeWakes = t.HomeWakes
 	}
 	if t.ShellSelectedCount != nil {
 		s.ShellSelectedCount = t.ShellSelectedCount
@@ -21329,6 +21506,13 @@ func NavFleet(cx *core.Scope) string { return For(cx).NavFleet() }
 // NavFleet is the package's NavFleet in the language of msgs.
 func (msgs Messages) NavFleet() string { return msgs.text(textNavFleet) }
 
+// NavHome says "Home"
+// in the language the app shows under cx.
+func NavHome(cx *core.Scope) string { return For(cx).NavHome() }
+
+// NavHome is the package's NavHome in the language of msgs.
+func (msgs Messages) NavHome() string { return msgs.text(textNavHome) }
+
 // FleetTitle says "Agent Fleet & Kanban"
 // in the language the app shows under cx.
 func FleetTitle(cx *core.Scope) string { return For(cx).FleetTitle() }
@@ -23552,6 +23736,80 @@ func InboxSnoozed(cx *core.Scope) string { return For(cx).InboxSnoozed() }
 // InboxSnoozed is the package's InboxSnoozed in the language of msgs.
 func (msgs Messages) InboxSnoozed() string { return msgs.text(textInboxSnoozed) }
 
+// InboxSnoozedOne says "Snoozed {title}"
+// in the language the app shows under cx.
+//
+// Toast after snoozing one workspace; title is the workspace's title.
+func InboxSnoozedOne(cx *core.Scope, title string) string { return For(cx).InboxSnoozedOne(title) }
+
+// InboxSnoozedOne is the package's InboxSnoozedOne in the language of msgs.
+func (msgs Messages) InboxSnoozedOne(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.InboxSnoozedOne(title))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].InboxSnoozedOne; f != nil {
+			return f(title)
+		}
+		switch lang {
+		case "", "en":
+			return "Snoozed " + msgs.arg(title)
+		case "ja":
+			return title + " をスヌーズしました"
+		case "zh-Hans":
+			return "已稍后处理 " + title
+		}
+	}
+}
+
+// InboxSnoozedCount says "{count, plural, one {Snoozed # workspace} other {Snoozed # workspaces}}"
+// in the language the app shows under cx.
+func InboxSnoozedCount(cx *core.Scope, count int) string { return For(cx).InboxSnoozedCount(count) }
+
+// InboxSnoozedCount is the package's InboxSnoozedCount in the language of msgs.
+func (msgs Messages) InboxSnoozedCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.InboxSnoozedCount(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].InboxSnoozedCount; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Snoozed ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" workspace")
+			default:
+				b.WriteString("Snoozed ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" workspaces")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件のワークスペースをスヌーズしました")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("已稍后处理 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个工作区")
+			}
+			return b.String()
+		}
+	}
+}
+
 // InboxDone says "Done"
 // in the language the app shows under cx.
 //
@@ -23808,6 +24066,55 @@ func (msgs Messages) SidebarNewWhileFrozen(count string) string {
 			return "サイドバーに " + count + " 件追加"
 		case "zh-Hans":
 			return "侧栏新增 " + count + " 项"
+		}
+	}
+}
+
+// HomeNewWhileFrozen says "{count, plural, one {# new row on Home} other {# new rows on Home}}"
+// in the language the app shows under cx.
+//
+// Screen reader announcement as Home's list, held still under the pointer or the keyboard focus, shows the rows that arrived meanwhile.
+func HomeNewWhileFrozen(cx *core.Scope, count int) string { return For(cx).HomeNewWhileFrozen(count) }
+
+// HomeNewWhileFrozen is the package's HomeNewWhileFrozen in the language of msgs.
+func (msgs Messages) HomeNewWhileFrozen(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HomeNewWhileFrozen(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].HomeNewWhileFrozen; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" new row on Home")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" new rows on Home")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("ホームに ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 行追加")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("主页新增 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 行")
+			}
+			return b.String()
 		}
 	}
 }
@@ -32493,6 +32800,52 @@ func ShortcutScopeDispatch(cx *core.Scope) string { return For(cx).ShortcutScope
 // ShortcutScopeDispatch is the package's ShortcutScopeDispatch in the language of msgs.
 func (msgs Messages) ShortcutScopeDispatch() string { return msgs.text(textShortcutScopeDispatch) }
 
+// ShortcutListDown says "Next row"
+// in the language the app shows under cx.
+func ShortcutListDown(cx *core.Scope) string { return For(cx).ShortcutListDown() }
+
+// ShortcutListDown is the package's ShortcutListDown in the language of msgs.
+func (msgs Messages) ShortcutListDown() string { return msgs.text(textShortcutListDown) }
+
+// ShortcutListUp says "Previous row"
+// in the language the app shows under cx.
+func ShortcutListUp(cx *core.Scope) string { return For(cx).ShortcutListUp() }
+
+// ShortcutListUp is the package's ShortcutListUp in the language of msgs.
+func (msgs Messages) ShortcutListUp() string { return msgs.text(textShortcutListUp) }
+
+// ShortcutListOpen says "Open row"
+// in the language the app shows under cx.
+func ShortcutListOpen(cx *core.Scope) string { return For(cx).ShortcutListOpen() }
+
+// ShortcutListOpen is the package's ShortcutListOpen in the language of msgs.
+func (msgs Messages) ShortcutListOpen() string { return msgs.text(textShortcutListOpen) }
+
+// ShortcutListSelect says "Select row"
+// in the language the app shows under cx.
+//
+// Marks a row of Home's list so Done and Snooze act on all marked rows.
+func ShortcutListSelect(cx *core.Scope) string { return For(cx).ShortcutListSelect() }
+
+// ShortcutListSelect is the package's ShortcutListSelect in the language of msgs.
+func (msgs Messages) ShortcutListSelect() string { return msgs.text(textShortcutListSelect) }
+
+// ShortcutListDispatch says "Go to the dispatch bar"
+// in the language the app shows under cx.
+func ShortcutListDispatch(cx *core.Scope) string { return For(cx).ShortcutListDispatch() }
+
+// ShortcutListDispatch is the package's ShortcutListDispatch in the language of msgs.
+func (msgs Messages) ShortcutListDispatch() string { return msgs.text(textShortcutListDispatch) }
+
+// ShortcutDoneNext says "Done and next"
+// in the language the app shows under cx.
+//
+// Finishes the open workspace and opens the next one that needs the user.
+func ShortcutDoneNext(cx *core.Scope) string { return For(cx).ShortcutDoneNext() }
+
+// ShortcutDoneNext is the package's ShortcutDoneNext in the language of msgs.
+func (msgs Messages) ShortcutDoneNext() string { return msgs.text(textShortcutDoneNext) }
+
 // ShortcutTooltip says "{action} ({key})"
 // in the language the app shows under cx.
 //
@@ -34193,52 +34546,90 @@ func (msgs Messages) ShellLinesDeleted(count int) string {
 	}
 }
 
-// ShellNavBots says "Agent Bots"
+// HomeDispatchLead says "In"
 // in the language the app shows under cx.
-func ShellNavBots(cx *core.Scope) string { return For(cx).ShellNavBots() }
+//
+// Words before the project and host pickers of Home's dispatch bar, which read: In [project] · [host], what should the agent do?
+func HomeDispatchLead(cx *core.Scope) string { return For(cx).HomeDispatchLead() }
 
-// ShellNavBots is the package's ShellNavBots in the language of msgs.
-func (msgs Messages) ShellNavBots() string { return msgs.text(textShellNavBots) }
+// HomeDispatchLead is the package's HomeDispatchLead in the language of msgs.
+func (msgs Messages) HomeDispatchLead() string { return msgs.text(textHomeDispatchLead) }
 
-// BotsHeadline says "Your agent workspace"
+// HomeDispatchTrail says "what should the agent do?"
 // in the language the app shows under cx.
-func BotsHeadline(cx *core.Scope) string { return For(cx).BotsHeadline() }
+//
+// Words after the project and host pickers of Home's dispatch bar.
+func HomeDispatchTrail(cx *core.Scope) string { return For(cx).HomeDispatchTrail() }
 
-// BotsHeadline is the package's BotsHeadline in the language of msgs.
-func (msgs Messages) BotsHeadline() string { return msgs.text(textBotsHeadline) }
+// HomeDispatchTrail is the package's HomeDispatchTrail in the language of msgs.
+func (msgs Messages) HomeDispatchTrail() string { return msgs.text(textHomeDispatchTrail) }
 
-// BotsSubtitle says "Keep the bots that need you close, then watch the rest work in parallel."
+// HomeDispatchPlaceholder says "Describe a task"
 // in the language the app shows under cx.
-func BotsSubtitle(cx *core.Scope) string { return For(cx).BotsSubtitle() }
+func HomeDispatchPlaceholder(cx *core.Scope) string { return For(cx).HomeDispatchPlaceholder() }
 
-// BotsSubtitle is the package's BotsSubtitle in the language of msgs.
-func (msgs Messages) BotsSubtitle() string { return msgs.text(textBotsSubtitle) }
+// HomeDispatchPlaceholder is the package's HomeDispatchPlaceholder in the language of msgs.
+func (msgs Messages) HomeDispatchPlaceholder() string { return msgs.text(textHomeDispatchPlaceholder) }
 
-// BotsEmpty says "Nothing here"
+// HomeDispatch says "Dispatch"
 // in the language the app shows under cx.
-func BotsEmpty(cx *core.Scope) string { return For(cx).BotsEmpty() }
+//
+// Button that starts the typed task in a new workspace and opens it.
+func HomeDispatch(cx *core.Scope) string { return For(cx).HomeDispatch() }
 
-// BotsEmpty is the package's BotsEmpty in the language of msgs.
-func (msgs Messages) BotsEmpty() string { return msgs.text(textBotsEmpty) }
+// HomeDispatch is the package's HomeDispatch in the language of msgs.
+func (msgs Messages) HomeDispatch() string { return msgs.text(textHomeDispatch) }
 
-// BotsOpen says "Open"
+// HomeDispatchStay says "Dispatch and stay"
 // in the language the app shows under cx.
-func BotsOpen(cx *core.Scope) string { return For(cx).BotsOpen() }
+func HomeDispatchStay(cx *core.Scope) string { return For(cx).HomeDispatchStay() }
 
-// BotsOpen is the package's BotsOpen in the language of msgs.
-func (msgs Messages) BotsOpen() string { return msgs.text(textBotsOpen) }
+// HomeDispatchStay is the package's HomeDispatchStay in the language of msgs.
+func (msgs Messages) HomeDispatchStay() string { return msgs.text(textHomeDispatchStay) }
 
-// BotsPendingCount says "{count, plural, one {# request needs a response} other {# requests need a response}}"
+// HomeProject says "Project"
 // in the language the app shows under cx.
-func BotsPendingCount(cx *core.Scope, count int) string { return For(cx).BotsPendingCount(count) }
+func HomeProject(cx *core.Scope) string { return For(cx).HomeProject() }
 
-// BotsPendingCount is the package's BotsPendingCount in the language of msgs.
-func (msgs Messages) BotsPendingCount(count int) string {
+// HomeProject is the package's HomeProject in the language of msgs.
+func (msgs Messages) HomeProject() string { return msgs.text(textHomeProject) }
+
+// HomeHost says "Host"
+// in the language the app shows under cx.
+func HomeHost(cx *core.Scope) string { return For(cx).HomeHost() }
+
+// HomeHost is the package's HomeHost in the language of msgs.
+func (msgs Messages) HomeHost() string { return msgs.text(textHomeHost) }
+
+// HomeAgentConfig says "Agent"
+// in the language the app shows under cx.
+func HomeAgentConfig(cx *core.Scope) string { return For(cx).HomeAgentConfig() }
+
+// HomeAgentConfig is the package's HomeAgentConfig in the language of msgs.
+func (msgs Messages) HomeAgentConfig() string { return msgs.text(textHomeAgentConfig) }
+
+// HomeWorktree says "Worktree"
+// in the language the app shows under cx.
+//
+// Switch that gives a dispatched task its own git worktree.
+func HomeWorktree(cx *core.Scope) string { return For(cx).HomeWorktree() }
+
+// HomeWorktree is the package's HomeWorktree in the language of msgs.
+func (msgs Messages) HomeWorktree() string { return msgs.text(textHomeWorktree) }
+
+// HomeAgentCount says "{count, plural, one {# agent} other {# agents}}"
+// in the language the app shows under cx.
+//
+// How many agents a dispatched task starts; more than one runs them side by side in an arena.
+func HomeAgentCount(cx *core.Scope, count int) string { return For(cx).HomeAgentCount(count) }
+
+// HomeAgentCount is the package's HomeAgentCount in the language of msgs.
+func (msgs Messages) HomeAgentCount(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsPendingCount(count))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HomeAgentCount(count))
 	}
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].BotsPendingCount; f != nil {
+		if f := supplied[lang].HomeAgentCount; f != nil {
 			return f(count)
 		}
 		switch lang {
@@ -34247,10 +34638,10 @@ func (msgs Messages) BotsPendingCount(count int) string {
 			switch i18n.Cardinal("en", float64(count)) {
 			case i18n.One:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" request needs a response")
+				b.WriteString(" agent")
 			default:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" requests need a response")
+				b.WriteString(" agents")
 			}
 			return b.String()
 		case "ja":
@@ -34258,7 +34649,7 @@ func (msgs Messages) BotsPendingCount(count int) string {
 			switch i18n.Cardinal("ja", float64(count)) {
 			default:
 				b.WriteString(i18n.FormatNumber("ja", float64(count)))
-				b.WriteString(" 件の応答待ち")
+				b.WriteString(" エージェント")
 			}
 			return b.String()
 		case "zh-Hans":
@@ -34266,26 +34657,163 @@ func (msgs Messages) BotsPendingCount(count int) string {
 			switch i18n.Cardinal("zh-Hans", float64(count)) {
 			default:
 				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
-				b.WriteString(" 个请求等待回应")
+				b.WriteString(" 个智能体")
 			}
 			return b.String()
 		}
 	}
 }
 
-// BotsUnreadFinish says "Finished, not read yet"
+// HomeOtherLocation says "Other location…"
 // in the language the app shows under cx.
-func BotsUnreadFinish(cx *core.Scope) string { return For(cx).BotsUnreadFinish() }
+func HomeOtherLocation(cx *core.Scope) string { return For(cx).HomeOtherLocation() }
 
-// BotsUnreadFinish is the package's BotsUnreadFinish in the language of msgs.
-func (msgs Messages) BotsUnreadFinish() string { return msgs.text(textBotsUnreadFinish) }
+// HomeOtherLocation is the package's HomeOtherLocation in the language of msgs.
+func (msgs Messages) HomeOtherLocation() string { return msgs.text(textHomeOtherLocation) }
 
-// BotsUnreadError says "Failed, not read yet"
+// HomeManageProjects says "Manage projects…"
 // in the language the app shows under cx.
-func BotsUnreadError(cx *core.Scope) string { return For(cx).BotsUnreadError() }
+func HomeManageProjects(cx *core.Scope) string { return For(cx).HomeManageProjects() }
 
-// BotsUnreadError is the package's BotsUnreadError in the language of msgs.
-func (msgs Messages) BotsUnreadError() string { return msgs.text(textBotsUnreadError) }
+// HomeManageProjects is the package's HomeManageProjects in the language of msgs.
+func (msgs Messages) HomeManageProjects() string { return msgs.text(textHomeManageProjects) }
+
+// HomeReady says "Ready"
+// in the language the app shows under cx.
+//
+// Home section of workspaces whose agent finished and the user has not looked yet.
+func HomeReady(cx *core.Scope) string { return For(cx).HomeReady() }
+
+// HomeReady is the package's HomeReady in the language of msgs.
+func (msgs Messages) HomeReady() string { return msgs.text(textHomeReady) }
+
+// HomeMoreAgents says "{count, plural, one {+# agent} other {+# agents}}"
+// in the language the app shows under cx.
+//
+// Toggle that shows the other agents of a workspace that also wait on the user.
+func HomeMoreAgents(cx *core.Scope, count int) string { return For(cx).HomeMoreAgents(count) }
+
+// HomeMoreAgents is the package's HomeMoreAgents in the language of msgs.
+func (msgs Messages) HomeMoreAgents(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HomeMoreAgents(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].HomeMoreAgents; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("+")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" agent")
+			default:
+				b.WriteString("+")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" agents")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("+")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" エージェント")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("+")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个智能体")
+			}
+			return b.String()
+		}
+	}
+}
+
+// HomeMoreActions says "More actions"
+// in the language the app shows under cx.
+func HomeMoreActions(cx *core.Scope) string { return For(cx).HomeMoreActions() }
+
+// HomeMoreActions is the package's HomeMoreActions in the language of msgs.
+func (msgs Messages) HomeMoreActions() string { return msgs.text(textHomeMoreActions) }
+
+// HomeTryDemo says "Try demo"
+// in the language the app shows under cx.
+func HomeTryDemo(cx *core.Scope) string { return For(cx).HomeTryDemo() }
+
+// HomeTryDemo is the package's HomeTryDemo in the language of msgs.
+func (msgs Messages) HomeTryDemo() string { return msgs.text(textHomeTryDemo) }
+
+// HomeLastTurn says "Last turn"
+// in the language the app shows under cx.
+//
+// Heading of the detail pane's summary of the agent's last turn.
+func HomeLastTurn(cx *core.Scope) string { return For(cx).HomeLastTurn() }
+
+// HomeLastTurn is the package's HomeLastTurn in the language of msgs.
+func (msgs Messages) HomeLastTurn() string { return msgs.text(textHomeLastTurn) }
+
+// HomeReply says "Reply"
+// in the language the app shows under cx.
+func HomeReply(cx *core.Scope) string { return For(cx).HomeReply() }
+
+// HomeReply is the package's HomeReply in the language of msgs.
+func (msgs Messages) HomeReply() string { return msgs.text(textHomeReply) }
+
+// HomeReplyPlaceholder says "Reply to the agent"
+// in the language the app shows under cx.
+func HomeReplyPlaceholder(cx *core.Scope) string { return For(cx).HomeReplyPlaceholder() }
+
+// HomeReplyPlaceholder is the package's HomeReplyPlaceholder in the language of msgs.
+func (msgs Messages) HomeReplyPlaceholder() string { return msgs.text(textHomeReplyPlaceholder) }
+
+// HomeDenyPlaceholder says "Deny with a reason"
+// in the language the app shows under cx.
+func HomeDenyPlaceholder(cx *core.Scope) string { return For(cx).HomeDenyPlaceholder() }
+
+// HomeDenyPlaceholder is the package's HomeDenyPlaceholder in the language of msgs.
+func (msgs Messages) HomeDenyPlaceholder() string { return msgs.text(textHomeDenyPlaceholder) }
+
+// HomeNoSelection says "Select a row to see it here."
+// in the language the app shows under cx.
+func HomeNoSelection(cx *core.Scope) string { return For(cx).HomeNoSelection() }
+
+// HomeNoSelection is the package's HomeNoSelection in the language of msgs.
+func (msgs Messages) HomeNoSelection() string { return msgs.text(textHomeNoSelection) }
+
+// HomeWakes says "next {time}"
+// in the language the app shows under cx.
+//
+// Snoozed section header: when the first snoozed workspace wakes; time is a wake label such as Tomorrow 09:00.
+func HomeWakes(cx *core.Scope, time_ string) string { return For(cx).HomeWakes(time_) }
+
+// HomeWakes is the package's HomeWakes in the language of msgs.
+func (msgs Messages) HomeWakes(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HomeWakes(time_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].HomeWakes; f != nil {
+			return f(time_)
+		}
+		switch lang {
+		case "", "en":
+			return "next " + msgs.arg(time_)
+		case "ja":
+			return "次は " + time_
+		case "zh-Hans":
+			return "下次 " + time_
+		}
+	}
+}
 
 // ShellNewTerminal says "New terminal"
 // in the language the app shows under cx.
@@ -35010,7 +35538,7 @@ func (msgs Messages) ShellUncommittedWithDiff(diffStat string) string {
 	}
 }
 
-// ShellUndoArchive says "Undo archive"
+// ShellUndoArchive says "Undo Done, Snooze or Archive"
 // in the language the app shows under cx.
 func ShellUndoArchive(cx *core.Scope) string { return For(cx).ShellUndoArchive() }
 

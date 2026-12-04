@@ -89,7 +89,7 @@ func TestKajiShortcutScopes(t *testing.T) {
 	// An action with no row of its own runs from its generic row.
 	app.Key("mod+k")
 	app.WaitFor("id:command-center-palette", 3*time.Second)
-	app.Type("id:command-center-palette >> role:textbox", "Agent Bots")
+	app.Type("id:command-center-palette >> role:textbox", "Home")
 	app.Key("enter")
-	app.WaitFor("id:screen-bots", 3*time.Second)
+	app.WaitFor("id:home-surface", 3*time.Second)
 }

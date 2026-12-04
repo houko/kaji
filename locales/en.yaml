@@ -1284,6 +1284,8 @@ chatDropFilesHint:
   message: Images and source files will be uploaded to the active agent
 navFleet:
   message: Agent Fleet
+navHome:
+  message: "Home"
 fleetTitle:
   message: Agent Fleet & Kanban
 fleetSubtitle:
@@ -1761,6 +1763,11 @@ inboxWorking:
   message: "Working"
 inboxSnoozed:
   message: "Snoozed"
+inboxSnoozedOne:
+  message: "Snoozed {title}"
+  description: "Toast after snoozing one workspace; title is the workspace's title."
+inboxSnoozedCount:
+  message: "{count, plural, one {Snoozed # workspace} other {Snoozed # workspaces}}"
 inboxDone:
   message: "Done"
   description: "Inbox section of archived workspaces."
@@ -1822,6 +1829,9 @@ attentionIdle:
 sidebarNewWhileFrozen:
   message: "{count} new in the sidebar"
   description: "Screen reader announcement as the sidebar, held still under the pointer or the keyboard focus, shows the rows that arrived meanwhile; count is a number."
+homeNewWhileFrozen:
+  message: "{count, plural, one {# new row on Home} other {# new rows on Home}}"
+  description: "Screen reader announcement as Home's list, held still under the pointer or the keyboard focus, shows the rows that arrived meanwhile."
 workspaceMute:
   message: "Mute notifications"
 workspaceUnmute:
@@ -3482,6 +3492,20 @@ shortcutScopeReview:
   message: Review
 shortcutScopeDispatch:
   message: Dispatch bar
+shortcutListDown:
+  message: "Next row"
+shortcutListUp:
+  message: "Previous row"
+shortcutListOpen:
+  message: "Open row"
+shortcutListSelect:
+  message: "Select row"
+  description: "Marks a row of Home's list so Done and Snooze act on all marked rows."
+shortcutListDispatch:
+  message: "Go to the dispatch bar"
+shortcutDoneNext:
+  message: "Done and next"
+  description: "Finishes the open workspace and opens the next one that needs the user."
 shortcutTooltip:
   message: "{action} ({key})"
   description: An icon button's tooltip, the action's name with the key bound to it.
@@ -3701,22 +3725,59 @@ shellLinesAdded:
   message: "{count, plural, one {# line added} other {# lines added}}"
 shellLinesDeleted:
   message: "{count, plural, one {# line deleted} other {# lines deleted}}"
-shellNavBots:
-  message: "Agent Bots"
-botsHeadline:
-  message: "Your agent workspace"
-botsSubtitle:
-  message: "Keep the bots that need you close, then watch the rest work in parallel."
-botsEmpty:
-  message: "Nothing here"
-botsOpen:
-  message: "Open"
-botsPendingCount:
-  message: "{count, plural, one {# request needs a response} other {# requests need a response}}"
-botsUnreadFinish:
-  message: "Finished, not read yet"
-botsUnreadError:
-  message: "Failed, not read yet"
+homeDispatchLead:
+  message: "In"
+  description: "Words before the project and host pickers of Home's dispatch bar, which read: In [project] · [host], what should the agent do?"
+homeDispatchTrail:
+  message: "what should the agent do?"
+  description: "Words after the project and host pickers of Home's dispatch bar."
+homeDispatchPlaceholder:
+  message: "Describe a task"
+homeDispatch:
+  message: "Dispatch"
+  description: "Button that starts the typed task in a new workspace and opens it."
+homeDispatchStay:
+  message: "Dispatch and stay"
+homeProject:
+  message: "Project"
+homeHost:
+  message: "Host"
+homeAgentConfig:
+  message: "Agent"
+homeWorktree:
+  message: "Worktree"
+  description: "Switch that gives a dispatched task its own git worktree."
+homeAgentCount:
+  message: "{count, plural, one {# agent} other {# agents}}"
+  description: "How many agents a dispatched task starts; more than one runs them side by side in an arena."
+homeOtherLocation:
+  message: "Other location…"
+homeManageProjects:
+  message: "Manage projects…"
+homeReady:
+  message: "Ready"
+  description: "Home section of workspaces whose agent finished and the user has not looked yet."
+homeMoreAgents:
+  message: "{count, plural, one {+# agent} other {+# agents}}"
+  description: "Toggle that shows the other agents of a workspace that also wait on the user."
+homeMoreActions:
+  message: "More actions"
+homeTryDemo:
+  message: "Try demo"
+homeLastTurn:
+  message: "Last turn"
+  description: "Heading of the detail pane's summary of the agent's last turn."
+homeReply:
+  message: "Reply"
+homeReplyPlaceholder:
+  message: "Reply to the agent"
+homeDenyPlaceholder:
+  message: "Deny with a reason"
+homeNoSelection:
+  message: "Select a row to see it here."
+homeWakes:
+  message: "next {time}"
+  description: "Snoozed section header: when the first snoozed workspace wakes; time is a wake label such as Tomorrow 09:00."
 shellNewTerminal:
   message: "New terminal"
 shellToggleReview:
@@ -3867,7 +3928,7 @@ shellUncommitted:
 shellUncommittedWithDiff:
   message: "Uncommitted changes ({diffStat})"
 shellUndoArchive:
-  message: "Undo archive"
+  message: "Undo Done, Snooze or Archive"
 shellUnpushedCommits:
   message: "{count, plural, one {# unpushed commit} other {# unpushed commits}}"
 shellLocalFilesAtRisk:

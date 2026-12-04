@@ -65,7 +65,7 @@ func dialTestClient(t *testing.T, d *server.Daemon) *client.Client {
 
 func TestKajiWorktreeLifecycleVisualAcceptance(t *testing.T) {
 	app, d := startTestApp(t, 1280, 820)
-	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.WaitFor("id:home-surface", 3*time.Second)
 
 	repo := seedLifecycleRepo(t)
 	cl := dialTestClient(t, d)

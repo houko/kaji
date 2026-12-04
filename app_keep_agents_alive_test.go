@@ -36,7 +36,7 @@ func startKeepAwakeApp(t *testing.T, w, h core.Points) (*nsgotest.App, *server.D
 
 func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) {
 	ui, d, app := startKeepAwakeApp(t, 1280, 1240)
-	ui.WaitFor("id:welcome-screen", 3*time.Second)
+	ui.WaitFor("id:home-surface", 3*time.Second)
 	cl := dialTestDaemon(t, d)
 
 	// Settings > General: the keep-awake selector defaults to While agents run, next to the quit guard switch.

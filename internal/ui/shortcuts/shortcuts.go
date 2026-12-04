@@ -74,8 +74,36 @@ func Label(cx *core.Scope, id string) string {
 		return locales.DiffSendToChoose(cx)
 	case "nav.fleet":
 		return locales.NavFleet(cx)
-	case "nav.bots":
-		return locales.ShellNavBots(cx)
+	case "nav.home":
+		return locales.NavHome(cx)
+	case "workspace.done_next":
+		return locales.ShortcutDoneNext(cx)
+	case "list.down":
+		return locales.ShortcutListDown(cx)
+	case "list.up":
+		return locales.ShortcutListUp(cx)
+	case "list.open":
+		return locales.ShortcutListOpen(cx)
+	case "list.approve":
+		return locales.AttentionApprove(cx)
+	case "list.approve_always":
+		return locales.PermissionAllowAlways(cx)
+	case "list.deny":
+		return locales.PermissionDeny(cx)
+	case "list.reply":
+		return locales.HomeReply(cx)
+	case "list.done":
+		return locales.InboxMarkDone(cx)
+	case "list.snooze":
+		return locales.InboxSnooze(cx)
+	case "list.unread":
+		return locales.WorkspaceMarkUnread(cx)
+	case "list.select":
+		return locales.ShortcutListSelect(cx)
+	case "list.dispatch":
+		return locales.ShortcutListDispatch(cx)
+	case "dispatch.send.stay":
+		return locales.HomeDispatchStay(cx)
 	case "pane.chat":
 		return locales.PaneChat(cx)
 	case "pane.terminal":
@@ -132,6 +160,9 @@ func Label(cx *core.Scope, id string) string {
 		return locales.ComposerPasteAsText(cx)
 	}
 	if n, ok := strings.CutPrefix(id, "attention.option."); ok {
+		return locales.AttentionOption(cx, n)
+	}
+	if n, ok := strings.CutPrefix(id, "list.option."); ok {
 		return locales.AttentionOption(cx, n)
 	}
 	return id

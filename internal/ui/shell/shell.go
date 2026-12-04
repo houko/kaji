@@ -210,7 +210,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 							w.Show()
 						}
 					}},
-					{Label: locales.NewWorkspace(cx), OnSelect: func() { app.NewWorkspaceOpen.Set(true) }},
+					{Label: locales.NewWorkspace(cx), OnSelect: func() { runAction(cx, app, "workspace.new") }},
 					{Label: locales.NavUsage(cx), OnSelect: func() { app.ActiveNav.Set(state.NavUsage); app.RefreshUsage(false) }},
 					{Label: locales.NavSettings(cx), OnSelect: func() { app.ActiveNav.Set(state.NavSettings) }},
 					{Label: locales.SettingsCheckUpdates(cx), OnSelect: func() { updater.Check(cx) }},
@@ -236,7 +236,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				{
 					Label: "File",
 					Items: []desktop.MenuItem{
-						{Label: locales.NewWorkspace(cx), Shortcut: key("workspace.new"), OnSelect: func() { app.NewWorkspaceOpen.Set(true) }},
+						{Label: locales.NewWorkspace(cx), Shortcut: key("workspace.new"), OnSelect: func() { runAction(cx, app, "workspace.new") }},
 						{Label: locales.ShellNewWindow(cx), Shortcut: key("window.new"), OnSelect: func() { runAction(cx, app, "window.new") }},
 						{Label: locales.ShellAddProject(cx), OnSelect: func() { app.Shell.AddProjectTab.Set(state.AddProjectFolder); app.Shell.AddProjectOpen.Set(true) }},
 						{Label: locales.WelcomeStartDemo(cx), OnSelect: func() { app.CreateDemoWorkspace() }},
@@ -249,7 +249,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				{
 					Label: "Edit",
 					Items: []desktop.MenuItem{
-						{Label: "Undo", Role: core.MenuUndo, Shortcut: "mod+z"},
+						// A focused field takes Undo first; elsewhere it takes back the last Done, Snooze or Archive.
+						{Label: "Undo", Role: core.MenuUndo, Shortcut: "mod+z", OnSelect: func() { runAction(cx, app, "workspace.archive.undo") }},
 						{Label: "Redo", Role: core.MenuRedo, Shortcut: "mod+shift+z"},
 						{Separator: true},
 						{Label: "Cut", Role: core.MenuCut, Shortcut: "mod+x"},
@@ -286,14 +287,15 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	mainContent := core.View{
 		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavWorkspace }, Then: func(cx *core.Scope) core.Node {
+			// Home stands in for the workspace view while no workspace is selected (state.AppState.HomeShown).
+			core.Show{When: app.HomeShown, Then: func(cx *core.Scope) core.Node {
+				return screens.HomeScreen(cx, app)
+			}},
+			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavWorkspace && app.SelectedWorkspaceID.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 				return workspace.View{App: app, IsCompact: isCompact.Get}
 			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavFleet }, Then: func(cx *core.Scope) core.Node {
 				return screens.FleetScreen(cx, app)
-			}},
-			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavBots }, Then: func(cx *core.Scope) core.Node {
-				return screens.BotsScreen(cx, app)
 			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavProjects }, Then: func(cx *core.Scope) core.Node {
 				return screens.ProjectsScreen(cx, app)

@@ -32,7 +32,7 @@ var legacyVisibleActions = []struct {
 	{"btn-sidebar-active-first", locales.SidebarActiveFirst},
 	{"btn-manage-labels", locales.LabelsTitle},
 	{"btn-toggle-archived", locales.SidebarArchived},
-	{"nav-bots", locales.ShellNavBots},
+	{"nav-home", locales.NavHome},
 	{"nav-fleet", locales.NavFleet},
 	{"nav-projects", locales.NavProjects},
 	{"nav-sessions", locales.NavSessions},

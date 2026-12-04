@@ -65,7 +65,7 @@ func TestKajiDesktopFullWorkflow(t *testing.T) {
 	app, _ := startTestApp(t, 1280, 820)
 
 	// 1. Welcome screen renders before any workspace is created.
-	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.WaitFor("id:home-surface", 3*time.Second)
 	app.Screenshot("01-desktop-welcome")
 
 	// 2. Click "Try interactive demo workspace" -> creates real workspace, files, and runs demo agent.
@@ -207,7 +207,7 @@ func TestKajiCompactMobileLayout(t *testing.T) {
 		})
 	}, nsgotest.Size(390, 844))
 
-	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.WaitFor("id:home-surface", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
@@ -516,7 +516,7 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 
 func TestKajiDaemonSecurityVisual(t *testing.T) {
 	app, _ := startTestApp(t, 1280, 820)
-	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.WaitFor("id:home-surface", 3*time.Second)
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	app.Press("id:settings-nav-hosts")
@@ -718,7 +718,7 @@ func readWorkspaceFinish(t *testing.T, app *nsgotest.App, cl *client.Client, wsI
 
 func TestKajiAttentionVisualAcceptance(t *testing.T) {
 	app, d := startTestApp(t, 1280, 820)
-	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.WaitFor("id:home-surface", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
@@ -778,7 +778,7 @@ func TestKajiAttentionNotificationRouting(t *testing.T) {
 	app, d := startTestApp(t, 1280, 820)
 	// The test grants notifications itself, so under -target the model answers the request and shows the notification instead of the system prompt, which nobody answers on an unattended machine.
 	app.NotificationAnswer = core.NotificationsGranted
-	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.WaitFor("id:home-surface", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("text:Analysis for", 5*time.Second)
 	app.WaitFor("id:explorer-file-README.md", 3*time.Second)
@@ -830,7 +830,7 @@ func TestKajiAttentionNotificationRouting(t *testing.T) {
 
 func TestKajiAgentToolsSettingsVisual(t *testing.T) {
 	app, d := startTestApp(t, 1280, 820)
-	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.WaitFor("id:home-surface", 3*time.Second)
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	app.Press("id:settings-nav-hosts")
@@ -1673,7 +1673,7 @@ func TestKajiSchedulesAndScriptsVisual(t *testing.T) {
 
 func TestKajiDaemonLifecycleVisualAcceptance(t *testing.T) {
 	app, _ := startTestApp(t, 1280, 1240)
-	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.WaitFor("id:home-surface", 3*time.Second)
 
 	// Settings > General: command-line tool, update mode, and the daemon status/restart/logs/diagnostics rows.
 	app.Press("id:nav-settings")
@@ -1740,7 +1740,7 @@ func TestKajiConnectedHostsVisualAcceptance(t *testing.T) {
 	t.Setenv("KAJI_DEVICE_NAME", "Studio Desktop")
 	app, local := startTestApp(t, 1280, 820)
 	remote := startRemoteHost(t, "billing-api")
-	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.WaitFor("id:home-surface", 3*time.Second)
 
 	// The add-host dialog offers pairing links and SSH.
 	app.Press("id:btn-add-host")
@@ -2041,7 +2041,7 @@ func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
 			SkipFirstRun:   true,
 		})
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
-	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.WaitFor("id:home-surface", 3*time.Second)
 
 	app.Press("id:nav-workflows")
 	app.WaitFor("id:screen-workflows", 5*time.Second)

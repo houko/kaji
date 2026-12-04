@@ -225,6 +225,8 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 					finish(errorString(msg))
 					return
 				}
+				// Home's dispatch bar starts in the project just added, as onboarding ends there.
+				app.Home.PickProject(p)
 				finish(nil)
 			})
 		}
@@ -494,6 +496,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 				OnPress: func() {
 					if step.GetUntracked() >= state.OnboardingStepCount-1 {
 						complete()
+						app.Home.Show(false)
 						return
 					}
 					step.Update(func(v int) int { return v + 1 })
