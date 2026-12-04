@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -21,6 +22,10 @@ func startPressuredApp(t *testing.T, w, h core.Points) (*nsgotest.App, *server.D
 	t.Helper()
 	th := resources.DefaultThresholds()
 	th.MemoryEnter, th.MemoryExit = 1.01, 2
+	// A busy or nearly full test host would otherwise raise load, CPU or disk pressure, which outranks memory once severe and changes the notice, so those kinds are made unreachable.
+	th.LoadEnter, th.LoadSevere = math.Inf(1), math.Inf(1)
+	th.CPUEnter, th.CPUSevere = math.Inf(1), math.Inf(1)
+	th.DiskEnter, th.DiskSevere = 0, 0
 	d, err := server.Start(server.Options{
 		HomeDir:                t.TempDir(),
 		ListenAddr:             "127.0.0.1:0",

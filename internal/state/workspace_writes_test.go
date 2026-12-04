@@ -34,3 +34,23 @@ func TestMergeWorkspaceSnapshotKeepsLaterWrites(t *testing.T) {
 		t.Fatalf("fresh snapshot merged into %+v", got)
 	}
 }
+
+func TestMergeAgentSnapshotKeepsAgentsCreatedAfterTheRead(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	s := &AppState{Scope: cx, Agents: core.NewSignalFunc(cx, []protocol.AgentSnapshot(nil), nil)}
+	s.upsertAgent(protocol.AgentSnapshot{ID: "impl"})
+	since := s.agentWrites.count.Load()
+
+	// After the list was read, another agent is created in the workspace.
+	s.upsertAgent(protocol.AgentSnapshot{ID: "review"})
+
+	got := s.mergeAgentSnapshot([]protocol.AgentSnapshot{{ID: "impl"}, {ID: "other"}}, since)
+	if len(got) != 3 || got[0].ID != "review" || got[1].ID != "impl" || got[2].ID != "other" {
+		t.Fatalf("merged %+v, want review, impl, other", got)
+	}
+
+	// A list read after every write replaces the list as it is: an agent it lacks was deleted.
+	if got := s.mergeAgentSnapshot([]protocol.AgentSnapshot{{ID: "impl"}}, s.agentWrites.count.Load()); len(got) != 1 || got[0].ID != "impl" {
+		t.Fatalf("fresh list merged into %+v", got)
+	}
+}

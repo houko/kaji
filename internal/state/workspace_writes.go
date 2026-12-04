@@ -6,14 +6,14 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// workspaceWriteLog numbers the local workspace writes (upsertWorkspace), so a workspace list read from the daemon can tell which workspaces changed after it was read. count is read from any goroutine; last is used on the scope's goroutine only.
-type workspaceWriteLog struct {
+// writeLog numbers the local writes of one kind of entity (upsertWorkspace, upsertAgent), so a list read from the daemon can tell which entries changed after it was read. count is read from any goroutine; last is used on the scope's goroutine only.
+type writeLog struct {
 	count atomic.Uint64
-	last  map[string]uint64 // workspace ID -> count at its latest write
+	last  map[string]uint64 // entity ID -> count at its latest write
 }
 
-// mark records a write of the workspace id.
-func (l *workspaceWriteLog) mark(id string) {
+// mark records a write of the entity id.
+func (l *writeLog) mark(id string) {
 	n := l.count.Add(1)
 	if l.last == nil {
 		l.last = map[string]uint64{}
@@ -49,4 +49,22 @@ func (s *AppState) mergeWorkspaceSnapshot(fetched []protocol.Workspace, since ui
 		}
 	}
 	return append(created, out...)
+}
+
+// mergeAgentSnapshot returns fetched, an agent list read after agent write number since and already merged entry by entry, with the agents written locally since then and missing from it put first, where upsertAgent puts a new one. RefreshAll reads the agents before its other requests, so an agent created or pushed while those run is not in the list it applies, and replacing the list would drop it until the next refresh.
+func (s *AppState) mergeAgentSnapshot(fetched []protocol.AgentSnapshot, since uint64) []protocol.AgentSnapshot {
+	listed := make(map[string]bool, len(fetched))
+	for _, a := range fetched {
+		listed[a.ID] = true
+	}
+	var created []protocol.AgentSnapshot
+	for _, a := range s.Agents.GetUntracked() {
+		if !listed[a.ID] && s.agentWrites.last[a.ID] > since {
+			created = append(created, a)
+		}
+	}
+	if len(created) == 0 {
+		return fetched
+	}
+	return append(created, fetched...)
 }

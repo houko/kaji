@@ -187,8 +187,9 @@ type AppState struct {
 	Plugins    *core.Signal[[]protocol.PluginManifest]
 	Sessions   *core.Signal[[]protocol.ProviderSessionSummary]
 
-	// workspaceWrites numbers the local workspace writes for RefreshAll (workspace_writes.go).
-	workspaceWrites workspaceWriteLog
+	// workspaceWrites and agentWrites number the local workspace and agent writes for RefreshAll (workspace_writes.go).
+	workspaceWrites writeLog
+	agentWrites     writeLog
 
 	// Active Workspace State
 	SelectedWorkspaceID *core.Signal[string]
@@ -921,6 +922,7 @@ func (s *AppState) refreshAll() {
 	cmdProvider := s.ComposerProvider.GetUntracked()
 	cmdCwd := s.selectedWorkspaceCwdUntracked()
 	wsSince := s.workspaceWrites.count.Load()
+	agSince := s.agentWrites.count.Load()
 	s.LoadAgentPRRefs()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -980,7 +982,7 @@ func (s *AppState) refreshAll() {
 						}
 						merged = append(merged, fetched)
 					}
-					s.Agents.Set(merged)
+					s.Agents.Set(s.mergeAgentSnapshot(merged, agSince))
 				}
 				if provErr == nil && len(provs) > 0 {
 					s.Providers.Set(provs)
@@ -2258,6 +2260,7 @@ func (s *AppState) upsertAgent(a protocol.AgentSnapshot) {
 		return
 	}
 	a = s.stripResolvedPermissions(a)
+	s.agentWrites.mark(a.ID)
 	if a.Archived {
 		s.releaseSideChatPane(a.ID)
 	}
