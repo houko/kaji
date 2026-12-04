@@ -420,6 +420,24 @@ func TestDiffMissingBaseComparesHEAD(t *testing.T) {
 	}
 }
 
+// TestDiffBaseOnlyOnOriginComparesOrigin covers a base branch that exists only as origin's, as in a clone of a feature branch: the branch comparisons use origin's base and still list the branch's commits.
+func TestDiffBaseOnlyOnOriginComparesOrigin(t *testing.T) {
+	r := newTestRepo(t)
+	r.git("update-ref", "refs/remotes/origin/main", "main")
+	r.git("checkout", "-q", "-b", "feat/x")
+	r.git("branch", "-D", "main")
+	r.write("committed.txt", "c\n")
+	r.commitAll("feature commit")
+
+	base, err := r.svc.DiffWithOptions(r.ctx, r.dir, DiffOptions{Mode: protocol.DiffModeBranchBase, BaseRef: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(base.Files) != 1 || base.Files[0].Path != "committed.txt" {
+		t.Fatalf("branch base against origin/main = %+v", base.Files)
+	}
+}
+
 func TestDiffTotalCapTruncates(t *testing.T) {
 	r := newTestRepo(t)
 	big := strings.Repeat("0123456789abcdef\n", 40*1024) // ~680KB each

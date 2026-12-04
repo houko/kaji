@@ -138,32 +138,6 @@ func PRActivityContext(pr protocol.PullRequestInfo, it protocol.PRTimelineItem) 
 	return strings.Join(lines, "\n")
 }
 
-// PRThreadContext formats a whole review thread (root comment and replies) so the agent sees the conversation around a code location.
-func PRThreadContext(pr protocol.PullRequestInfo, th protocol.PRThread) string {
-	lines := append([]string{"GitHub pull request review thread"}, prHeader(pr)...)
-	if len(th.Comments) > 0 {
-		lines = append(lines, "URL: "+th.Comments[0].URL)
-	}
-	if th.Path != "" {
-		lines = append(lines, "Location: "+PRLocation(th.Path, th.StartLine, th.Line))
-	}
-	if th.IsResolved {
-		lines = append(lines, "Thread state: resolved")
-	} else {
-		lines = append(lines, "Thread state: unresolved")
-	}
-	if th.IsOutdated {
-		lines = append(lines, "Note: this thread is outdated (the code it refers to has changed)")
-	}
-	var convo []string
-	for _, c := range th.Comments {
-		if body := strings.TrimSpace(c.Body); body != "" {
-			convo = append(convo, fmt.Sprintf("%s (%s):\n%s", c.Author, c.CreatedAt.UTC().Format(time.RFC3339), body))
-		}
-	}
-	return strings.Join(append(append(lines, ""), strings.Join(convo, "\n\n---\n\n")), "\n")
-}
-
 // PRCheckContext formats one CI check for an agent.
 func PRCheckContext(pr protocol.PullRequestInfo, c protocol.CICheck) string {
 	lines := append([]string{"GitHub pull request check"}, prHeader(pr)...)

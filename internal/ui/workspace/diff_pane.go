@@ -129,7 +129,14 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 			if id == "review.file.prev" {
 				step = -1
 			}
-			return nav.file != nil && nav.file(step)
+			if nav.file == nil || !nav.file(step) {
+				return false
+			}
+			// Lines picked on the file left behind are no longer where c writes.
+			if sel := selectedLines.GetUntracked(); sel != nil && sel.Path != app.SelectedDiffPath.GetUntracked() {
+				selectedLines.Set(nil)
+			}
+			return true
 		case "review.hunk.next", "review.hunk.prev":
 			step := 1
 			if id == "review.hunk.prev" {

@@ -13,7 +13,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// TestKajiReviewCommentColumn covers the Review pane's comment column and keys: the pane opens on the branch against its base, j steps to the next file, c and mod+enter write a note there, mod+enter sends the comments to the agent on screen, the pull request's threads show beside the notes with their own mark and leave under the Local filter, and → composer quotes a comment into the agent's draft.
+// TestKajiReviewCommentColumn covers the Review pane's comment column and keys: the pane opens on the branch against its base, j and k step through the files, c and mod+enter write a note there, mod+enter sends the comments to the agent on screen, the pull request's threads show beside the notes with their own mark and leave under the Local filter, and → composer quotes a comment into the agent's draft.
 func TestKajiReviewCommentColumn(t *testing.T) {
 	fakePRLoopGitHubCLI(t, t.TempDir())
 	app, d := startTestApp(t, 1440, 900)
@@ -65,16 +65,24 @@ func TestKajiReviewCommentColumn(t *testing.T) {
 	app.WaitFor("id:diff-file-beta.go >> id:diff-viewer", 5*time.Second)
 	app.WaitFor("id:review-comments", 3*time.Second)
 
-	// 2. j steps to the second file, which the tree selects.
-	app.Key("j")
-	app.WaitUntil(3*time.Second, func() bool {
-		for _, v := range app.QueryMounted("id:diff-file-tree >> state:selected") {
-			if v.Props.Label == "beta.go" {
-				return true
+	// 2. j steps to the second file, which the tree selects; k steps back and j forward again.
+	treeSelects := func(name string) {
+		t.Helper()
+		app.WaitUntil(3*time.Second, func() bool {
+			for _, v := range app.QueryMounted("id:diff-file-tree >> state:selected") {
+				if v.Props.Label == name {
+					return true
+				}
 			}
-		}
-		return false
-	})
+			return false
+		})
+	}
+	app.Key("j")
+	treeSelects("beta.go")
+	app.Key("k")
+	treeSelects("alpha.go")
+	app.Key("j")
+	treeSelects("beta.go")
 
 	// 3. c writes a note on that file; mod+enter saves it from the field.
 	app.Key("c")

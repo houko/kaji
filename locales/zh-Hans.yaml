@@ -505,7 +505,7 @@ diffCommentsPR:
 diffCommentsEmpty:
   message: 暂无意见
 diffCommentToComposer:
-  message: composer
+  message: 输入框
 diffCommentToComposerLabel:
   message: 引用到输入框
 diffCommentQuoted:

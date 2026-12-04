@@ -255,6 +255,10 @@ func (r *ReviewNotesState) ReloadPR() {
 	}
 	wsID, number := ws.ID, pr.Number
 	r.app.LoadPRTimeline(ws.Cwd, number, func(tl *protocol.PRTimeline, err error) {
+		// An answer for a workspace or request no longer shown is dropped, so its error does not show on another; the load for the one shown settles the state.
+		if pr := core.Untracked(r.app.Scope, r.PR); r.app.SelectedWorkspaceID.GetUntracked() != wsID || pr == nil || pr.Number != number {
+			return
+		}
 		r.PRLoading.Set(false)
 		if err != nil {
 			r.PRError.Set(err.Error())

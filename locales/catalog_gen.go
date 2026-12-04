@@ -10668,7 +10668,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"本地"+
 	"PR"+
 	"暂无意见"+
-	"composer"+
+	"输入框"+
 	"引用到输入框"+
 	"已引用到输入框"+
 	"交给智能体"+
@@ -12309,7 +12309,7 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		2,
 		12,
-		8,
+		9,
 		18,
 		21,
 		15,

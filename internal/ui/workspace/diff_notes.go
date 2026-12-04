@@ -259,7 +259,8 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 				},
 			},
 			core.Show{
-				When: func() bool { return len(notes.Selected()) > 0 },
+				// Clear all deletes the Kaji notes, so it shows only where they are listed.
+				When: func() bool { return len(notes.Selected()) > 0 && notes.Filter.Get() != state.ReviewCommentsPR },
 				Then: func(cx *core.Scope) core.Node {
 					return ui.IconButton{
 						TestID:    "review-notes-clear",
