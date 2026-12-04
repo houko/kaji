@@ -3403,6 +3403,21 @@ promptLinkModelFallback:
   message: "Model {model} is not available; using the default"
 shortcutGroupComposer:
   message: Composer
+shortcutScopeGlobal:
+  message: Everywhere
+shortcutScopeNotEditing:
+  message: Outside text fields
+shortcutScopeList:
+  message: Lists
+shortcutScopeSlot:
+  message: Attention slots
+shortcutScopeReview:
+  message: Review
+shortcutScopeDispatch:
+  message: Dispatch bar
+shortcutTooltip:
+  message: "{action} ({key})"
+  description: An icon button's tooltip, the action's name with the key bound to it.
 chatDetailLevelTitle:
   message: Detail level
 chatDisplayLabel:
@@ -3727,6 +3742,9 @@ shellSessionCount:
   message: "{count, plural, one {# session} other {# sessions}}"
 shellShortcutTaken:
   message: "{key} is already used by {action}"
+shellShortcutNeedsModifier:
+  message: "{key} needs a modifier here, such as {example}"
+  description: Error when a key without Command, Control, Alt or Meta is recorded for an action that works outside a focused list.
 shellShowMore:
   message: "Show more"
 shellSkip:

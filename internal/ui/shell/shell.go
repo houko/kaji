@@ -394,7 +394,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			},
 
 			// Global modals, dialogs & Command Center
-			modals.Root{App: app},
+			modals.Root{App: app, RunAction: func(id string) bool { return runAction(cx, app, id) }},
 
 			// Rebindable keyboard shortcuts
 			shortcuts.Bindings(app, func(id string) bool { return runAction(cx, app, id) }),

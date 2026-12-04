@@ -10,6 +10,7 @@ import (
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/explorer"
 	"github.com/yldm/kaji/internal/ui/shellkit"
+	"github.com/yldm/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -130,6 +131,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 												Icon:      lucide.Menu,
 												Size:      30,
 												LabelFunc: func() string { return locales.SidebarToggle(cx) },
+												Tooltip:   shortcuts.Tooltip(cx, app, "sidebar.toggle.left"),
 												OnPress:   func() { app.SidebarOpen.Update(func(open bool) bool { return !open }) },
 											},
 											shellkit.TintBar(cx, "ws-header-tint", headerTint(app)),
@@ -202,6 +204,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 												Size:      30,
 												Selected:  app.ExplorerOpen.Get,
 												LabelFunc: func() string { return locales.ExplorerToggle(cx) },
+												Tooltip:   shortcuts.Tooltip(cx, app, "sidebar.toggle.right"),
 												OnPress:   func() { app.ExplorerOpen.Update(func(open bool) bool { return !open }) },
 											},
 										},
@@ -234,6 +237,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 												Icon:      lucide.PanelLeft,
 												Size:      28,
 												LabelFunc: func() string { return locales.SidebarToggle(cx) },
+												Tooltip:   shortcuts.Tooltip(cx, app, "sidebar.toggle.left"),
 												OnPress:   func() { app.SidebarOpen.Update(func(open bool) bool { return !open }) },
 											},
 											shellkit.TintBar(cx, "ws-header-tint", headerTint(app)),
@@ -463,26 +467,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 												Size:      28,
 												Selected:  func() bool { return app.SplitPane.Get() != "" },
 												LabelFunc: func() string { return locales.PaneSplitRight(cx) },
-												OnPress: func() {
-													if app.SplitPane.GetUntracked() == state.PaneSideChat {
-														app.CloseSideChat()
-														return
-													}
-													if app.SplitPane.GetUntracked() == state.PaneAgentChat {
-														app.CloseAgentSplit()
-														return
-													}
-													if app.SplitPane.GetUntracked() != "" {
-														app.SplitPane.Set("")
-														return
-													}
-													if app.ActivePane.GetUntracked() == state.PaneChat {
-														app.DiffUnified.Set(true)
-														app.SplitPane.Set(state.PaneDiff)
-													} else {
-														app.SplitPane.Set(state.PaneChat)
-													}
-												},
+												OnPress:   app.ToggleSplitPane,
 											},
 											ui.IconButton{
 												TestID:    "btn-toggle-explorer",
@@ -490,6 +475,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 												Size:      28,
 												Selected:  app.ExplorerOpen.Get,
 												LabelFunc: func() string { return locales.ExplorerToggle(cx) },
+												Tooltip:   shortcuts.Tooltip(cx, app, "sidebar.toggle.right"),
 												OnPress:   func() { app.ExplorerOpen.Update(func(open bool) bool { return !open }) },
 											},
 										},
@@ -809,6 +795,7 @@ func welcomeHero(cx *core.Scope, app *state.AppState, isCompact func() bool) cor
 								Icon:      lucide.Menu,
 								Size:      30,
 								LabelFunc: func() string { return locales.SidebarToggle(cx) },
+								Tooltip:   shortcuts.Tooltip(cx, app, "sidebar.toggle.left"),
 								OnPress:   func() { app.SidebarOpen.Set(true) },
 							},
 							ui.Button{

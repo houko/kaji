@@ -9,8 +9,11 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// runAction performs a keyboard action from state.ShortcutActions (Paseo keyboard-action-dispatcher.ts). It reports false when the action did not apply, as agent.interrupt with no running agent on screen.
+// runAction performs a keyboard action from state.ShortcutActions (Paseo keyboard-action-dispatcher.ts): by its Run when it has one, else here. It reports false when the action did not apply, as agent.interrupt with no running agent on screen.
 func runAction(cx *core.Scope, app *state.AppState, id string) bool {
+	if a, ok := state.ShortcutActionByID(id); ok && a.Run != nil {
+		return a.Run(app)
+	}
 	sh := app.Shell
 	toPane := func(k state.PaneKind) {
 		app.ActiveNav.Set(state.NavWorkspace)
@@ -43,8 +46,6 @@ func runAction(cx *core.Scope, app *state.AppState, id string) bool {
 		app.ChatSearchOpen.Update(func(v bool) bool { return !v })
 	case "search.content":
 		app.ContentSearch.Open.Update(func(v bool) bool { return !v })
-	case "pane.find":
-		app.PaneFindOpen.Update(func(v bool) bool { return !v })
 	case "workspace.new":
 		app.NewWorkspaceOpen.Set(true)
 	case "workspace.navigate.previous":
@@ -94,20 +95,6 @@ func runAction(cx *core.Scope, app *state.AppState, id string) bool {
 		app.ActiveNav.Set(state.NavFleet)
 	case "nav.bots":
 		app.ActiveNav.Set(state.NavBots)
-	case "pane.chat":
-		toPane(state.PaneChat)
-	case "pane.terminal":
-		toPane(state.PaneTerminal)
-	case "pane.editor":
-		toPane(state.PaneEditor)
-	case "pane.diff":
-		toPane(state.PaneDiff)
-	case "pane.git":
-		toPane(state.PaneGit)
-	case "pane.browser":
-		toPane(state.PaneBrowser)
-	case "pane.scripts":
-		toPane(state.PaneScripts)
 	case "agent.new":
 		toPane(state.PaneChat)
 		app.StartNewAgentDraft()

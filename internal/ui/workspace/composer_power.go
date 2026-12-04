@@ -15,18 +15,10 @@ import (
 
 // Composer power tools (T3 Code): the stash menu, the send options menu, the floating Quote button over a selected response, and the chips of quoted responses and agent references.
 
-// runComposerAction performs a composer keyboard action (state.ShortcutGroupComposer).
+// runComposerAction performs a composer keyboard action (state.ScopeComposer) in the main composer.
 func runComposerAction(app *state.AppState, id string) {
-	draft := app.ComposerDraft.GetUntracked()
-	switch id {
-	case "composer.stash":
-		app.Chat.StashComposer()
-	case "composer.send.background":
-		app.SendPromptInBackground(draft)
-	case "composer.send.alternate":
-		app.SendPromptAlternate(draft)
-	case "composer.paste.text":
-		app.PasteComposerText()
+	if a, ok := state.ShortcutActionByID(id); ok && a.Run != nil {
+		a.Run(app)
 	}
 }
 

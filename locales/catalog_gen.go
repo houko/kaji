@@ -271,6 +271,7 @@ var Parameters = map[string][]string{
 	"PromptLinkAddProject":              {"repo"},
 	"PromptLinkProviderFallback":        {"provider", "fallback"},
 	"PromptLinkModelFallback":           {"model"},
+	"ShortcutTooltip":                   {"action", "key"},
 	"ToolGroupEditedFiles":              {"count"},
 	"ToolGroupCommands":                 {"count"},
 	"ToolGroupReadFiles":                {"count"},
@@ -311,6 +312,7 @@ var Parameters = map[string][]string{
 	"ShellSelectedCount":                {"count"},
 	"ShellSessionCount":                 {"count"},
 	"ShellShortcutTaken":                {"key", "action"},
+	"ShellShortcutNeedsModifier":        {"key", "example"},
 	"ShellStepOf":                       {"step", "total"},
 	"ShellSwitchMode":                   {"name"},
 	"ShellSwitchModel":                  {"name"},
@@ -554,6 +556,7 @@ type Translation struct {
 	PromptLinkAddProject              func(repo string) string
 	PromptLinkProviderFallback        func(provider string, fallback string) string
 	PromptLinkModelFallback           func(model string) string
+	ShortcutTooltip                   func(action string, key string) string
 	ToolGroupEditedFiles              func(count int) string
 	ToolGroupCommands                 func(count int) string
 	ToolGroupReadFiles                func(count int) string
@@ -594,6 +597,7 @@ type Translation struct {
 	ShellSelectedCount                func(count int) string
 	ShellSessionCount                 func(count int) string
 	ShellShortcutTaken                func(key string, action string) string
+	ShellShortcutNeedsModifier        func(key string, example string) string
 	ShellStepOf                       func(step string, total string) string
 	ShellSwitchMode                   func(name string) string
 	ShellSwitchModel                  func(name string) string
@@ -2072,6 +2076,12 @@ const (
 	textPromptLinkBadRepo
 	textPromptLinkNoWorkspace
 	textShortcutGroupComposer
+	textShortcutScopeGlobal
+	textShortcutScopeNotEditing
+	textShortcutScopeList
+	textShortcutScopeSlot
+	textShortcutScopeReview
+	textShortcutScopeDispatch
 	textChatDetailLevelTitle
 	textChatDisplayLabel
 	textChatDisplayDescription
@@ -3693,6 +3703,12 @@ var keyOfText = [numTexts]string{
 	"promptLinkBadRepo",
 	"promptLinkNoWorkspace",
 	"shortcutGroupComposer",
+	"shortcutScopeGlobal",
+	"shortcutScopeNotEditing",
+	"shortcutScopeList",
+	"shortcutScopeSlot",
+	"shortcutScopeReview",
+	"shortcutScopeDispatch",
 	"chatDetailLevelTitle",
 	"chatDisplayLabel",
 	"chatDisplayDescription",
@@ -5312,6 +5328,12 @@ var textsEn = i18n.NewTexts(""+
 	"This link names a repository Kaji cannot read"+
 	"Open a project to use this prompt link"+
 	"Composer"+
+	"Everywhere"+
+	"Outside text fields"+
+	"Lists"+
+	"Attention slots"+
+	"Review"+
+	"Dispatch bar"+
 	"Detail level"+
 	"Chat display"+
 	"How much of an agent's work the chat shows"+
@@ -6928,6 +6950,12 @@ var textsEn = i18n.NewTexts(""+
 		45,
 		38,
 		8,
+		10,
+		19,
+		5,
+		15,
+		6,
+		12,
 		12,
 		12,
 		42,
@@ -8547,6 +8575,12 @@ var textsJa = i18n.NewTexts(""+
 	"このリンクのリポジトリを読み取れません"+
 	"このプロンプトリンクを使うにはプロジェクトを開いてください"+
 	"入力欄"+
+	"どこでも"+
+	"テキスト入力以外"+
+	"リスト"+
+	"アテンションスロット"+
+	"レビュー"+
+	"ディスパッチバー"+
 	"詳細レベル"+
 	"チャットの表示"+
 	"チャットに表示するエージェントの作業量"+
@@ -10163,6 +10197,12 @@ var textsJa = i18n.NewTexts(""+
 		57,
 		87,
 		9,
+		12,
+		24,
+		9,
+		30,
+		12,
+		24,
 		15,
 		21,
 		57,
@@ -11782,6 +11822,12 @@ var textsZhHans = i18n.NewTexts(""+
 	"该链接指向的仓库无法识别"+
 	"请先打开一个项目再使用该提示词链接"+
 	"输入框"+
+	"全局"+
+	"不在输入时"+
+	"列表"+
+	"注意力槽"+
+	"审阅"+
+	"派发栏"+
 	"详细程度"+
 	"聊天显示"+
 	"聊天中显示多少智能体的工作"+
@@ -13398,6 +13444,12 @@ var textsZhHans = i18n.NewTexts(""+
 		36,
 		51,
 		9,
+		6,
+		15,
+		6,
+		12,
+		6,
+		9,
 		12,
 		12,
 		39,
@@ -14288,6 +14340,9 @@ func Supply(lang string, t Translation) {
 	if t.PromptLinkModelFallback != nil {
 		s.PromptLinkModelFallback = t.PromptLinkModelFallback
 	}
+	if t.ShortcutTooltip != nil {
+		s.ShortcutTooltip = t.ShortcutTooltip
+	}
 	if t.ToolGroupEditedFiles != nil {
 		s.ToolGroupEditedFiles = t.ToolGroupEditedFiles
 	}
@@ -14407,6 +14462,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ShellShortcutTaken != nil {
 		s.ShellShortcutTaken = t.ShellShortcutTaken
+	}
+	if t.ShellShortcutNeedsModifier != nil {
+		s.ShellShortcutNeedsModifier = t.ShellShortcutNeedsModifier
 	}
 	if t.ShellStepOf != nil {
 		s.ShellStepOf = t.ShellStepOf
@@ -31752,6 +31810,76 @@ func ShortcutGroupComposer(cx *core.Scope) string { return For(cx).ShortcutGroup
 // ShortcutGroupComposer is the package's ShortcutGroupComposer in the language of msgs.
 func (msgs Messages) ShortcutGroupComposer() string { return msgs.text(textShortcutGroupComposer) }
 
+// ShortcutScopeGlobal says "Everywhere"
+// in the language the app shows under cx.
+func ShortcutScopeGlobal(cx *core.Scope) string { return For(cx).ShortcutScopeGlobal() }
+
+// ShortcutScopeGlobal is the package's ShortcutScopeGlobal in the language of msgs.
+func (msgs Messages) ShortcutScopeGlobal() string { return msgs.text(textShortcutScopeGlobal) }
+
+// ShortcutScopeNotEditing says "Outside text fields"
+// in the language the app shows under cx.
+func ShortcutScopeNotEditing(cx *core.Scope) string { return For(cx).ShortcutScopeNotEditing() }
+
+// ShortcutScopeNotEditing is the package's ShortcutScopeNotEditing in the language of msgs.
+func (msgs Messages) ShortcutScopeNotEditing() string { return msgs.text(textShortcutScopeNotEditing) }
+
+// ShortcutScopeList says "Lists"
+// in the language the app shows under cx.
+func ShortcutScopeList(cx *core.Scope) string { return For(cx).ShortcutScopeList() }
+
+// ShortcutScopeList is the package's ShortcutScopeList in the language of msgs.
+func (msgs Messages) ShortcutScopeList() string { return msgs.text(textShortcutScopeList) }
+
+// ShortcutScopeSlot says "Attention slots"
+// in the language the app shows under cx.
+func ShortcutScopeSlot(cx *core.Scope) string { return For(cx).ShortcutScopeSlot() }
+
+// ShortcutScopeSlot is the package's ShortcutScopeSlot in the language of msgs.
+func (msgs Messages) ShortcutScopeSlot() string { return msgs.text(textShortcutScopeSlot) }
+
+// ShortcutScopeReview says "Review"
+// in the language the app shows under cx.
+func ShortcutScopeReview(cx *core.Scope) string { return For(cx).ShortcutScopeReview() }
+
+// ShortcutScopeReview is the package's ShortcutScopeReview in the language of msgs.
+func (msgs Messages) ShortcutScopeReview() string { return msgs.text(textShortcutScopeReview) }
+
+// ShortcutScopeDispatch says "Dispatch bar"
+// in the language the app shows under cx.
+func ShortcutScopeDispatch(cx *core.Scope) string { return For(cx).ShortcutScopeDispatch() }
+
+// ShortcutScopeDispatch is the package's ShortcutScopeDispatch in the language of msgs.
+func (msgs Messages) ShortcutScopeDispatch() string { return msgs.text(textShortcutScopeDispatch) }
+
+// ShortcutTooltip says "{action} ({key})"
+// in the language the app shows under cx.
+//
+// An icon button's tooltip, the action's name with the key bound to it.
+func ShortcutTooltip(cx *core.Scope, action string, key string) string {
+	return For(cx).ShortcutTooltip(action, key)
+}
+
+// ShortcutTooltip is the package's ShortcutTooltip in the language of msgs.
+func (msgs Messages) ShortcutTooltip(action string, key string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShortcutTooltip(action, key))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShortcutTooltip; f != nil {
+			return f(action, key)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(action) + " (" + msgs.arg(key) + ")"
+		case "ja":
+			return action + "（" + key + "）"
+		case "zh-Hans":
+			return action + "（" + key + "）"
+		}
+	}
+}
+
 // ChatDetailLevelTitle says "Detail level"
 // in the language the app shows under cx.
 func ChatDetailLevelTitle(cx *core.Scope) string { return For(cx).ChatDetailLevelTitle() }
@@ -33929,6 +34057,34 @@ func (msgs Messages) ShellShortcutTaken(key string, action string) string {
 			return key + " は「" + action + "」で使用中です"
 		case "zh-Hans":
 			return key + " 已被“" + action + "”使用"
+		}
+	}
+}
+
+// ShellShortcutNeedsModifier says "{key} needs a modifier here, such as {example}"
+// in the language the app shows under cx.
+//
+// Error when a key without Command, Control, Alt or Meta is recorded for an action that works outside a focused list.
+func ShellShortcutNeedsModifier(cx *core.Scope, key string, example string) string {
+	return For(cx).ShellShortcutNeedsModifier(key, example)
+}
+
+// ShellShortcutNeedsModifier is the package's ShellShortcutNeedsModifier in the language of msgs.
+func (msgs Messages) ShellShortcutNeedsModifier(key string, example string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellShortcutNeedsModifier(key, example))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ShellShortcutNeedsModifier; f != nil {
+			return f(key, example)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(key) + " needs a modifier here, such as " + msgs.arg(example)
+		case "ja":
+			return key + " にはここで修飾キーが必要です（例: " + example + "）"
+		case "zh-Hans":
+			return key + " 在这里需要搭配修饰键，例如 " + example
 		}
 	}
 }

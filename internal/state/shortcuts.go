@@ -1,6 +1,8 @@
 package state
 
 import (
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -10,66 +12,176 @@ import (
 type ShortcutAction struct {
 	ID      string
 	Default string
-	Group   string
+	// Group is the heading the shortcuts dialog and the command center show the action under.
+	Group string
+	// Scope is where the action's key works; ScopeGlobal unless set.
+	Scope ShortcutScope
+	// Run performs the action and reports whether it applied. An action without one is performed by the shell's dispatcher (internal/ui/shell/actions.go), so an area registers its new actions with their handlers in its own shortcuts_<area>.go.
+	Run func(app *AppState) bool
 }
 
-// Shortcut groups, as the settings list shows them.
+// Shortcut groups, as the shortcuts dialog and the command center show them.
 const (
 	ShortcutGroupGeneral   = "general"
 	ShortcutGroupWorkspace = "workspace"
 	ShortcutGroupPanes     = "panes"
 	ShortcutGroupAgent     = "agent"
-	// ShortcutGroupComposer actions are bound by the composer itself, while it has the keyboard focus.
-	ShortcutGroupComposer = "composer"
+	ShortcutGroupComposer  = "composer"
 )
 
-// ShortcutActions lists every action the app binds, in the order settings shows them.
-var ShortcutActions = []ShortcutAction{
-	{"command-center.toggle", "mod+k", ShortcutGroupGeneral},
-	{"command-center.files", "mod+p", ShortcutGroupGeneral},
-	{"sidebar.toggle.left", "mod+b", ShortcutGroupGeneral},
-	{"sidebar.toggle.right", "mod+shift+e", ShortcutGroupGeneral},
-	{"view.toggle.focus", "mod+.", ShortcutGroupGeneral},
-	{"theme.cycle", "mod+alt+t", ShortcutGroupGeneral},
-	{"settings.open", "mod+,", ShortcutGroupGeneral},
-	{"shortcuts.dialog.toggle", "mod+/", ShortcutGroupGeneral},
-	{"window.new", "mod+shift+n", ShortcutGroupGeneral},
-	{"search.chats", "mod+shift+f", ShortcutGroupGeneral},
-	{"search.content", "mod+alt+f", ShortcutGroupGeneral},
-	{"pane.find", "mod+f", ShortcutGroupGeneral},
+// shortcutGroupOrder is the order ShortcutActions lists the groups in.
+var shortcutGroupOrder = []string{ShortcutGroupGeneral, ShortcutGroupWorkspace, ShortcutGroupPanes, ShortcutGroupAgent, ShortcutGroupComposer}
 
-	{"workspace.new", "mod+n", ShortcutGroupWorkspace},
-	{"workspace.navigate.previous", "mod+[", ShortcutGroupWorkspace},
-	{"workspace.navigate.next", "mod+]", ShortcutGroupWorkspace},
-	{"workspace.navigate.next_attention", "mod+shift+u", ShortcutGroupWorkspace},
-	{"workspace.tab.previous", "mod+shift+[", ShortcutGroupWorkspace},
-	{"workspace.tab.next", "mod+shift+]", ShortcutGroupWorkspace},
-	{"workspace.archive", "mod+shift+backspace", ShortcutGroupWorkspace},
-	{"workspace.archive.undo", "", ShortcutGroupWorkspace},
-	{"workspace.pin", "mod+shift+p", ShortcutGroupWorkspace},
-	{"workspace.terminal.new", "mod+shift+t", ShortcutGroupWorkspace},
-	{"file.save", "mod+s", ShortcutGroupWorkspace},
+// ShortcutScope says where an action's key works. Two actions may share a key only when their scopes never take the same press (Overlaps).
+type ShortcutScope uint8
+
+const (
+	// ScopeGlobal binds the key in the whole window.
+	ScopeGlobal ShortcutScope = iota
+	// ScopeNotEditing binds it while no text input has the keyboard focus (core.KeyNotEditing).
+	ScopeNotEditing
+	// ScopeList binds it while Home's or the sidebar's list has the keyboard focus.
+	ScopeList
+	// ScopeSlot binds it while an attention slot has the keyboard focus.
+	ScopeSlot
+	// ScopeReview binds it while the Review pane has the keyboard focus.
+	ScopeReview
+	// ScopeComposer binds it while the composer has the keyboard focus, ahead of the composer's own keys.
+	ScopeComposer
+	// ScopeDispatch binds it while Home's dispatch bar has the keyboard focus.
+	ScopeDispatch
+)
+
+// ShortcutScopes lists the scopes in the order settings shows them.
+var ShortcutScopes = []ShortcutScope{ScopeGlobal, ScopeNotEditing, ScopeList, ScopeSlot, ScopeReview, ScopeComposer, ScopeDispatch}
+
+// String names the scope as test IDs spell it.
+func (s ShortcutScope) String() string {
+	switch s {
+	case ScopeNotEditing:
+		return "not-editing"
+	case ScopeList:
+		return "list"
+	case ScopeSlot:
+		return "slot"
+	case ScopeReview:
+		return "review"
+	case ScopeComposer:
+		return "composer"
+	case ScopeDispatch:
+		return "dispatch"
+	}
+	return "global"
+}
+
+// Focused reports whether a focused view binds the scope's keys in its own subtree (shortcuts.ScopedBindings): a list, an attention slot or the Review pane, the only scopes where a key without a modifier may work.
+func (s ShortcutScope) Focused() bool {
+	return s == ScopeList || s == ScopeSlot || s == ScopeReview
+}
+
+// Overlaps reports whether a key bound in s and the same key bound in o can be live for one press, which makes them conflict. A global key is live everywhere; a key that works outside text inputs is live while a list, a slot or the Review pane has the focus; the focused scopes, the composer and the dispatch bar each have the focus alone.
+func (s ShortcutScope) Overlaps(o ShortcutScope) bool {
+	switch {
+	case s == o, s == ScopeGlobal, o == ScopeGlobal:
+		return true
+	case s == ScopeNotEditing:
+		return o.Focused()
+	case o == ScopeNotEditing:
+		return s.Focused()
+	}
+	return false
+}
+
+// Allows reports whether combo may be bound in s. A key without Command, Control, Alt or Meta types text or moves the focus, so only a focused list, slot or Review pane takes one; Escape and the function keys type nothing and are allowed everywhere.
+func (s ShortcutScope) Allows(combo string) bool {
+	if combo == "" || s.Focused() {
+		return true
+	}
+	parts := strings.Split(strings.ToLower(combo), "+")
+	key, mods := parts[len(parts)-1], parts[:len(parts)-1]
+	for _, m := range mods {
+		switch m {
+		case "mod", "ctrl", "alt", "meta":
+			return true
+		}
+	}
+	if key == "escape" {
+		return true
+	}
+	if len(key) > 1 && key[0] == 'f' {
+		n, err := strconv.Atoi(key[1:])
+		return err == nil && n >= 1 && n <= 24
+	}
+	return false
+}
+
+// ShortcutActions lists every action the app binds, in the order settings shows them. Each area registers its actions in a file of its own (shortcuts_<area>.go), joined here and ordered by group.
+var ShortcutActions = joinShortcutActions(coreShortcuts, paneShortcuts)
+
+// joinShortcutActions concatenates the areas' actions, keeping each group together in shortcutGroupOrder and the areas' order within a group.
+func joinShortcutActions(areas ...[]ShortcutAction) []ShortcutAction {
+	var out []ShortcutAction
+	for _, area := range areas {
+		out = append(out, area...)
+	}
+	slices.SortStableFunc(out, func(a, b ShortcutAction) int {
+		return slices.Index(shortcutGroupOrder, a.Group) - slices.Index(shortcutGroupOrder, b.Group)
+	})
+	return out
+}
+
+// coreShortcuts are the actions the shell's dispatcher performs, and the composer's.
+var coreShortcuts = []ShortcutAction{
+	{ID: "command-center.toggle", Default: "mod+k", Group: ShortcutGroupGeneral},
+	{ID: "command-center.files", Default: "mod+p", Group: ShortcutGroupGeneral},
+	{ID: "sidebar.toggle.left", Default: "mod+b", Group: ShortcutGroupGeneral},
+	{ID: "sidebar.toggle.right", Default: "mod+shift+e", Group: ShortcutGroupGeneral},
+	{ID: "view.toggle.focus", Default: "mod+.", Group: ShortcutGroupGeneral},
+	{ID: "theme.cycle", Default: "mod+alt+t", Group: ShortcutGroupGeneral},
+	{ID: "settings.open", Default: "mod+,", Group: ShortcutGroupGeneral},
+	{ID: "shortcuts.dialog.toggle", Default: "mod+/", Group: ShortcutGroupGeneral},
+	{ID: "window.new", Default: "mod+shift+n", Group: ShortcutGroupGeneral},
+	{ID: "search.chats", Default: "mod+shift+f", Group: ShortcutGroupGeneral},
+	{ID: "search.content", Default: "mod+alt+f", Group: ShortcutGroupGeneral},
+
+	{ID: "workspace.new", Default: "mod+n", Group: ShortcutGroupWorkspace},
+	{ID: "workspace.navigate.previous", Default: "mod+[", Group: ShortcutGroupWorkspace},
+	{ID: "workspace.navigate.next", Default: "mod+]", Group: ShortcutGroupWorkspace},
+	{ID: "workspace.navigate.next_attention", Default: "mod+shift+u", Group: ShortcutGroupWorkspace},
+	{ID: "workspace.tab.previous", Default: "mod+shift+[", Group: ShortcutGroupWorkspace},
+	{ID: "workspace.tab.next", Default: "mod+shift+]", Group: ShortcutGroupWorkspace},
+	{ID: "workspace.archive", Default: "mod+shift+backspace", Group: ShortcutGroupWorkspace},
+	{ID: "workspace.archive.undo", Group: ShortcutGroupWorkspace},
+	{ID: "workspace.pin", Default: "mod+shift+p", Group: ShortcutGroupWorkspace},
+	{ID: "workspace.terminal.new", Default: "mod+shift+t", Group: ShortcutGroupWorkspace},
+	{ID: "file.save", Default: "mod+s", Group: ShortcutGroupWorkspace},
 	// Unbound by default, as in Orca, so it takes no chord another action may want.
-	{"review.sendNotes", "", ShortcutGroupWorkspace},
-	{"nav.fleet", "mod+0", ShortcutGroupWorkspace},
-	{"nav.bots", "mod+8", ShortcutGroupWorkspace},
+	{ID: "review.sendNotes", Group: ShortcutGroupWorkspace},
+	{ID: "nav.fleet", Default: "mod+0", Group: ShortcutGroupWorkspace},
+	{ID: "nav.bots", Default: "mod+8", Group: ShortcutGroupWorkspace},
 
-	{"pane.chat", "mod+1", ShortcutGroupPanes},
-	{"pane.terminal", "mod+2", ShortcutGroupPanes},
-	{"pane.editor", "mod+3", ShortcutGroupPanes},
-	{"pane.diff", "mod+4", ShortcutGroupPanes},
-	{"pane.git", "mod+5", ShortcutGroupPanes},
-	{"pane.browser", "mod+6", ShortcutGroupPanes},
-	{"pane.scripts", "mod+7", ShortcutGroupPanes},
+	{ID: "agent.new", Default: "mod+o", Group: ShortcutGroupAgent},
+	// Escape belongs to fields, menus and dialogs first; it interrupts the agent only from the rest of the workspace.
+	{ID: "agent.interrupt", Default: "escape", Group: ShortcutGroupAgent, Scope: ScopeNotEditing},
+	{ID: "agent.split.toggle", Default: "mod+shift+\\", Group: ShortcutGroupAgent},
 
-	{"agent.new", "mod+o", ShortcutGroupAgent},
-	{"agent.interrupt", "escape", ShortcutGroupAgent},
-	{"agent.split.toggle", "mod+shift+\\", ShortcutGroupAgent},
-
-	{"composer.stash", "mod+shift+s", ShortcutGroupComposer},
-	{"composer.send.background", "mod+shift+enter", ShortcutGroupComposer},
-	{"composer.send.alternate", "mod+enter", ShortcutGroupComposer},
-	{"composer.paste.text", "mod+shift+v", ShortcutGroupComposer},
+	// The composer binds these itself (shortcuts.ComposerBindings); Run is the main composer's, which the command center also runs.
+	{ID: "composer.stash", Default: "mod+shift+s", Group: ShortcutGroupComposer, Scope: ScopeComposer, Run: func(app *AppState) bool {
+		app.Chat.StashComposer()
+		return true
+	}},
+	{ID: "composer.send.background", Default: "mod+shift+enter", Group: ShortcutGroupComposer, Scope: ScopeComposer, Run: func(app *AppState) bool {
+		app.SendPromptInBackground(app.ComposerDraft.GetUntracked())
+		return true
+	}},
+	{ID: "composer.send.alternate", Default: "mod+enter", Group: ShortcutGroupComposer, Scope: ScopeComposer, Run: func(app *AppState) bool {
+		app.SendPromptAlternate(app.ComposerDraft.GetUntracked())
+		return true
+	}},
+	{ID: "composer.paste.text", Default: "mod+shift+v", Group: ShortcutGroupComposer, Scope: ScopeComposer, Run: func(app *AppState) bool {
+		app.PasteComposerText()
+		return true
+	}},
 }
 
 // ShortcutActionByID returns the action with id.
@@ -97,13 +209,14 @@ func (sh *ShellUIState) IsShortcutOverridden(id string) bool {
 	return ok
 }
 
-// ShortcutConflict returns the other action already bound to combo, or "".
+// ShortcutConflict returns the other action already bound to combo where id's key works too (ShortcutScope.Overlaps), or "".
 func (sh *ShellUIState) ShortcutConflict(id, combo string) string {
 	if combo == "" {
 		return ""
 	}
+	self, _ := ShortcutActionByID(id)
 	for _, a := range ShortcutActions {
-		if a.ID != id && strings.EqualFold(core.Untracked(sh.app.Scope, func() string { return sh.ShortcutCombo(a.ID) }), combo) {
+		if a.ID != id && self.Scope.Overlaps(a.Scope) && strings.EqualFold(core.Untracked(sh.app.Scope, func() string { return sh.ShortcutCombo(a.ID) }), combo) {
 			return a.ID
 		}
 	}

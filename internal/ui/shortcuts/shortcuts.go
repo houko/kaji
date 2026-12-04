@@ -109,6 +109,35 @@ func GroupLabel(cx *core.Scope, group string) string {
 	return locales.SettingsGeneral(cx)
 }
 
+// ScopeLabel names where a scope's keys work.
+func ScopeLabel(cx *core.Scope, scope state.ShortcutScope) string {
+	switch scope {
+	case state.ScopeNotEditing:
+		return locales.ShortcutScopeNotEditing(cx)
+	case state.ScopeList:
+		return locales.ShortcutScopeList(cx)
+	case state.ScopeSlot:
+		return locales.ShortcutScopeSlot(cx)
+	case state.ScopeReview:
+		return locales.ShortcutScopeReview(cx)
+	case state.ScopeComposer:
+		return locales.ShortcutGroupComposer(cx)
+	case state.ScopeDispatch:
+		return locales.ShortcutScopeDispatch(cx)
+	}
+	return locales.ShortcutScopeGlobal(cx)
+}
+
+// Tooltip is an icon button's tooltip for action id: its name with the key bound to it now, or the name alone while it is unassigned (tracked).
+func Tooltip(cx *core.Scope, app *state.AppState, id string) func() string {
+	return func() string {
+		if key := Display(cx, app.Shell.ShortcutCombo(id)); key != "" {
+			return locales.ShortcutTooltip(cx, Label(cx, id), key)
+		}
+		return Label(cx, id)
+	}
+}
+
 // Display shows combo as the platform does, or "" when unassigned.
 func Display(cx *core.Scope, combo string) string {
 	if combo == "" {
@@ -117,11 +146,16 @@ func Display(cx *core.Scope, combo string) string {
 	return cx.KeyLabel(combo)
 }
 
-// Bindings registers every action's current key and binds them again whenever an override changes, so a rebind takes effect at once. run performs an action by id and reports whether it applied. Composer actions are left to the composer (see ComposerBindings).
+// Bindings registers the current key of every global action, and of every action that works outside text inputs, and binds them again whenever an override changes, so a rebind takes effect at once. run performs an action by id and reports whether it applied. The other scopes are bound by the views they belong to (ComposerBindings, ScopedBindings).
 func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		for _, a := range state.ShortcutActions {
-			if a.Group == state.ShortcutGroupComposer {
+			var opts core.KeyOptions
+			switch a.Scope {
+			case state.ScopeGlobal:
+			case state.ScopeNotEditing:
+				opts.When = core.KeyNotEditing
+			default:
 				continue
 			}
 			id := a.ID
@@ -137,11 +171,6 @@ func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 				// A plain Escape goes through the back chain, so open menus, popovers and dialogs close first; it takes the press only when the action applied, leaving back to the navigation stacks otherwise.
 				cx.OnBackPress(func() bool { return run(id) })
 				continue
-			}
-			opts := core.KeyOptions{}
-			if id == "agent.interrupt" {
-				// Escape belongs to fields, menus and dialogs first; it interrupts the agent only from the rest of the workspace.
-				opts.When = core.KeyNotEditing
 			}
 			cx.OnKeyWith(combo, opts, func() { run(id) })
 		}
@@ -160,14 +189,23 @@ func backOnlyNavigates(cx *core.Scope, app *state.AppState) bool {
 
 // ComposerBindings binds the composer actions' current keys for as long as cx lives, which the composer keeps while it has the keyboard focus. They fire even though the composer's editor has the focus, ahead of its own keys. run performs an action by id.
 func ComposerBindings(app *state.AppState, run func(id string)) core.Node {
+	return ScopedBindings(app, state.ScopeComposer, run)
+}
+
+// ScopedBindings binds the current keys of scope's actions for as long as the returned node lives, and again whenever an override changes. The view a scope belongs to renders it in its own subtree while it has the keyboard focus: the composer and the dispatch bar take their keys even from their own editor, while a list, an attention slot or the Review pane leaves them to a text input inside it. run performs an action by id.
+func ScopedBindings(app *state.AppState, scope state.ShortcutScope, run func(id string)) core.Node {
+	opts := core.KeyOptions{When: core.KeyNotEditing}
+	if scope == state.ScopeComposer || scope == state.ScopeDispatch {
+		opts.When = core.KeyAlways
+	}
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		for _, a := range state.ShortcutActions {
-			if a.Group != state.ShortcutGroupComposer {
+			if a.Scope != scope {
 				continue
 			}
 			id := a.ID
 			if combo := app.Shell.ShortcutCombo(id); combo != "" {
-				cx.OnKeyWith(combo, core.KeyOptions{When: core.KeyAlways}, func() { run(id) })
+				cx.OnKeyWith(combo, opts, func() { run(id) })
 			}
 		}
 		return core.Group{}

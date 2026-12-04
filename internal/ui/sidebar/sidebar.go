@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/shellkit"
+	"github.com/yldm/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/internal/ui/usageview"
 	"github.com/yldm/kaji/locales"
@@ -94,6 +95,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 								TestID:    "btn-command-center",
 								Icon:      lucide.Search,
 								LabelFunc: func() string { return locales.CommandCenter(cx) },
+								Tooltip:   shortcuts.Tooltip(cx, app, "command-center.toggle"),
 								OnPress:   func() { app.CommandOpen.Set(true) },
 							},
 							modeToggle(cx, app),
@@ -111,6 +113,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 								TestID:    "btn-new-workspace",
 								Icon:      lucide.Plus,
 								LabelFunc: func() string { return locales.NewWorkspace(cx) },
+								Tooltip:   shortcuts.Tooltip(cx, app, "workspace.new"),
 								OnPress:   func() { app.NewWorkspaceOpen.Set(true) },
 							},
 						},

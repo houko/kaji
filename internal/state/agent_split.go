@@ -174,6 +174,25 @@ func (s *AppState) ToggleAgentSplit() {
 	s.OpenAgentSplit(id)
 }
 
+// ToggleSplitPane closes whatever the split pane shows, or splits the workspace view: the diff beside the chat, or the chat beside any other pane.
+func (s *AppState) ToggleSplitPane() {
+	switch s.SplitPane.GetUntracked() {
+	case PaneSideChat:
+		s.CloseSideChat()
+	case PaneAgentChat:
+		s.CloseAgentSplit()
+	case "":
+		if s.ActivePane.GetUntracked() == PaneChat {
+			s.DiffUnified.Set(true)
+			s.SplitPane.Set(PaneDiff)
+		} else {
+			s.SplitPane.Set(PaneChat)
+		}
+	default:
+		s.SplitPane.Set("")
+	}
+}
+
 // SwapAgentSplit exchanges the agents of the main view and the split. A split agent of another workspace takes the main view with its workspace, and the agent it replaced opens beside it there.
 func (s *AppState) SwapAgentSplit() {
 	splitID := s.SplitAgentID.GetUntracked()
