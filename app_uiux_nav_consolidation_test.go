@@ -30,7 +30,8 @@ func resumeSessionFromPalette(app *nsgotest.App) {
 	app.Key("mod+k")
 	app.WaitFor("id:command-center-palette", 3*time.Second)
 	app.Type("id:command-center-palette >> role:textbox", "Resume session")
-	app.Press("id:command-center-palette >> text:Resume session")
+	app.WaitFor("id:command-center-palette >> role:option >> text:Resume session", 3*time.Second)
+	app.Key("enter")
 	app.WaitFor("id:import-session-dialog", 3*time.Second)
 }
 
@@ -137,11 +138,11 @@ func TestKajiNavConsolidation(t *testing.T) {
 	app.WaitFor("id:ws-header >> id:ws-automations >> text:1", 5*time.Second)
 	app.Press("id:ws-automations")
 	app.WaitFor("id:ws-automation-"+sc.ID+" >> text:nightly-deps", 3*time.Second)
-	app.WaitFor("id:ws-automation-next-"+sc.ID+" >> text:/Next/", 3*time.Second)
+	app.WaitFor("id:ws-automation-"+sc.ID+" >> text:/^Next /", 3*time.Second)
 	app.Settle()
 	app.Screenshot("ws-header/after-automations")
 	app.Press("id:ws-automation-pause-" + sc.ID)
-	app.WaitFor("id:ws-automation-next-"+sc.ID+" >> text:Paused", 5*time.Second)
+	app.WaitFor("id:ws-automation-"+sc.ID+" >> text:Paused", 5*time.Second)
 	app.WaitUntil(5*time.Second, func() bool {
 		list, err := cl.ListSchedules(ctx)
 		return err == nil && len(list) == 1 && list[0].Paused
