@@ -18,8 +18,7 @@ import (
 // TestKajiDiffFileOrdering covers generated files and the importance order in the diff pane: a turn's lockfile and generated code fold under one "N generated files" row at the end, greyed in the tree, a large generated change loads only on request, the importance order applies at once to a scope nobody has read yet, and after a new turn the updated order waits behind "Apply updated file order" instead of moving files under the reader.
 func TestKajiDiffFileOrdering(t *testing.T) {
 	app, d := startTestApp(t, 1280, 860)
-	// ui.Select names its options by the field's TestID and their index; it ignores Option.TestID (https://github.com/nsgo-dev/nsgo/issues/3020).
-	const scopeWorkingTree, orderImportance = "diff-mode-select-0", "diff-order-select-1"
+	const scopeWorkingTree, orderImportance = "diff-scope-working_tree", "diff-order-importance"
 
 	workDir := t.TempDir()
 	write := func(rel, content string) {

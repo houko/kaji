@@ -16,8 +16,7 @@ import (
 // TestKajiTurnDiffFileTree covers the per-turn diff: the chat's change chip under a finished turn, the Latest turn scope showing only that turn's files beside a file tree, file collapse remembered per scope, and Hide tests.
 func TestKajiTurnDiffFileTree(t *testing.T) {
 	app, d := startTestApp(t, 1280, 860)
-	// ui.Select names its options by the field's TestID and their index; it ignores Option.TestID (https://github.com/nsgo-dev/nsgo/issues/3020).
-	const scopeWorkingTree, scopeLatestTurn = "diff-mode-select-0", "diff-mode-select-4"
+	const scopeWorkingTree, scopeLatestTurn = "diff-scope-working_tree", "diff-scope-latest-turn"
 
 	workDir := t.TempDir()
 	write := func(rel, content string) {
