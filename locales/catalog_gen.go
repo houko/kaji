@@ -97,7 +97,8 @@ var Parameters = map[string][]string{
 	"TurnLimitBudgetTokens":             {"tokens"},
 	"TurnLimitBudgetCost":               {"amount"},
 	"ComposerQueuedCount":               {"count"},
-	"PermissionFromChild":               {"name"},
+	"AttentionOption":                   {"n"},
+	"AttentionNextWorkspace":            {"title"},
 	"AutoReviewAllowed":                 {"tool"},
 	"AutoReviewBlocked":                 {"tool"},
 	"PluginPermissionAllowed":           {"plugin", "tool"},
@@ -250,6 +251,7 @@ var Parameters = map[string][]string{
 	"SkillsBundleConfirmRemove":         {"skills"},
 	"SkillsBundleFolders":               {"folders"},
 	"AgentArchivedToast":                {"title"},
+	"TrayOutboxCount":                   {"count"},
 	"OutboxAttachmentCount":             {"count"},
 	"OutboxSendFailed":                  {"error_"},
 	"ShareTooManyItems":                 {"count"},
@@ -382,7 +384,8 @@ type Translation struct {
 	TurnLimitBudgetTokens             func(tokens string) string
 	TurnLimitBudgetCost               func(amount string) string
 	ComposerQueuedCount               func(count int) string
-	PermissionFromChild               func(name string) string
+	AttentionOption                   func(n string) string
+	AttentionNextWorkspace            func(title string) string
 	AutoReviewAllowed                 func(tool string) string
 	AutoReviewBlocked                 func(tool string) string
 	PluginPermissionAllowed           func(plugin string, tool string) string
@@ -535,6 +538,7 @@ type Translation struct {
 	SkillsBundleConfirmRemove         func(skills string) string
 	SkillsBundleFolders               func(folders string) string
 	AgentArchivedToast                func(title string) string
+	TrayOutboxCount                   func(count int) string
 	OutboxAttachmentCount             func(count int) string
 	OutboxSendFailed                  func(error_ string) string
 	ShareTooManyItems                 func(count int) string
@@ -755,6 +759,14 @@ const (
 	textPermissionAllowOnce
 	textPermissionAllowAlways
 	textPermissionDeny
+	textAttentionFocus
+	textAttentionPrimary
+	textAttentionApprove
+	textAttentionNextCard
+	textAttentionPrevCard
+	textAttentionComposer
+	textAttentionOpenNext
+	textAttentionDenyPlaceholder
 	textPermissionAutoReviewUnavailable
 	textPermissionAutoReviewCredential
 	textPermissionAutoReviewSystemPath
@@ -2382,6 +2394,14 @@ var keyOfText = [numTexts]string{
 	"permissionAllowOnce",
 	"permissionAllowAlways",
 	"permissionDeny",
+	"attentionFocus",
+	"attentionPrimary",
+	"attentionApprove",
+	"attentionNextCard",
+	"attentionPrevCard",
+	"attentionComposer",
+	"attentionOpenNext",
+	"attentionDenyPlaceholder",
 	"permissionAutoReviewUnavailable",
 	"permissionAutoReviewCredential",
 	"permissionAutoReviewSystemPath",
@@ -4007,6 +4027,14 @@ var textsEn = i18n.NewTexts(""+
 	"Allow once"+
 	"Allow always"+
 	"Deny"+
+	"Focus the attention slot"+
+	"Approve, or open the next workspace"+
+	"Approve"+
+	"Next card"+
+	"Previous card"+
+	"Back to the composer"+
+	"Open"+
+	"Type a reason and send to deny"+
 	"Auto review could not run, so this action needs your confirmation."+
 	"Auto review never approves access to credential or key files."+
 	"Auto review never approves writes to system directories."+
@@ -5629,6 +5657,14 @@ var textsEn = i18n.NewTexts(""+
 		10,
 		12,
 		4,
+		24,
+		35,
+		7,
+		9,
+		13,
+		20,
+		4,
+		30,
 		66,
 		61,
 		56,
@@ -7254,6 +7290,14 @@ var textsJa = i18n.NewTexts(""+
 	"今回のみ許可"+
 	"常に許可"+
 	"拒否"+
+	"対応スロットにフォーカス"+
+	"承認、または次のワークスペースを開く"+
+	"承認"+
+	"次のカード"+
+	"前のカード"+
+	"入力欄に戻る"+
+	"開く"+
+	"理由を入力して送信すると拒否します"+
 	"自動レビューを実行できなかったため、この操作には確認が必要です。"+
 	"自動レビューは認証情報や鍵ファイルへのアクセスを承認しません。"+
 	"自動レビューはシステムディレクトリへの書き込みを承認しません。"+
@@ -8876,6 +8920,14 @@ var textsJa = i18n.NewTexts(""+
 		18,
 		12,
 		6,
+		36,
+		54,
+		6,
+		15,
+		15,
+		18,
+		6,
+		51,
 		96,
 		93,
 		93,
@@ -10501,6 +10553,14 @@ var textsZhHans = i18n.NewTexts(""+
 	"仅允许一次"+
 	"始终允许"+
 	"拒绝"+
+	"聚焦注意力槽"+
+	"批准，或打开下一个工作区"+
+	"批准"+
+	"下一张"+
+	"上一张"+
+	"回到输入框"+
+	"打开"+
+	"输入理由并发送 = 拒绝并附上理由"+
 	"自动审查未能运行，此操作需要你确认。"+
 	"自动审查从不批准访问凭据或密钥文件。"+
 	"自动审查从不批准写入系统目录。"+
@@ -12123,6 +12183,14 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		12,
 		6,
+		18,
+		36,
+		6,
+		9,
+		9,
+		15,
+		6,
+		45,
 		54,
 		54,
 		45,
@@ -13818,8 +13886,11 @@ func Supply(lang string, t Translation) {
 	if t.ComposerQueuedCount != nil {
 		s.ComposerQueuedCount = t.ComposerQueuedCount
 	}
-	if t.PermissionFromChild != nil {
-		s.PermissionFromChild = t.PermissionFromChild
+	if t.AttentionOption != nil {
+		s.AttentionOption = t.AttentionOption
+	}
+	if t.AttentionNextWorkspace != nil {
+		s.AttentionNextWorkspace = t.AttentionNextWorkspace
 	}
 	if t.AutoReviewAllowed != nil {
 		s.AutoReviewAllowed = t.AutoReviewAllowed
@@ -14276,6 +14347,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.AgentArchivedToast != nil {
 		s.AgentArchivedToast = t.AgentArchivedToast
+	}
+	if t.TrayOutboxCount != nil {
+		s.TrayOutboxCount = t.TrayOutboxCount
 	}
 	if t.OutboxAttachmentCount != nil {
 		s.OutboxAttachmentCount = t.OutboxAttachmentCount
@@ -17024,30 +17098,112 @@ func PermissionDeny(cx *core.Scope) string { return For(cx).PermissionDeny() }
 // PermissionDeny is the package's PermissionDeny in the language of msgs.
 func (msgs Messages) PermissionDeny() string { return msgs.text(textPermissionDeny) }
 
-// PermissionFromChild says "Approval from {name}"
+// AttentionFocus says "Focus the attention slot"
 // in the language the app shows under cx.
-func PermissionFromChild(cx *core.Scope, name string) string {
-	return For(cx).PermissionFromChild(name)
-}
+func AttentionFocus(cx *core.Scope) string { return For(cx).AttentionFocus() }
 
-// PermissionFromChild is the package's PermissionFromChild in the language of msgs.
-func (msgs Messages) PermissionFromChild(name string) string {
+// AttentionFocus is the package's AttentionFocus in the language of msgs.
+func (msgs Messages) AttentionFocus() string { return msgs.text(textAttentionFocus) }
+
+// AttentionPrimary says "Approve, or open the next workspace"
+// in the language the app shows under cx.
+func AttentionPrimary(cx *core.Scope) string { return For(cx).AttentionPrimary() }
+
+// AttentionPrimary is the package's AttentionPrimary in the language of msgs.
+func (msgs Messages) AttentionPrimary() string { return msgs.text(textAttentionPrimary) }
+
+// AttentionApprove says "Approve"
+// in the language the app shows under cx.
+func AttentionApprove(cx *core.Scope) string { return For(cx).AttentionApprove() }
+
+// AttentionApprove is the package's AttentionApprove in the language of msgs.
+func (msgs Messages) AttentionApprove() string { return msgs.text(textAttentionApprove) }
+
+// AttentionOption says "Pick option {n}"
+// in the language the app shows under cx.
+func AttentionOption(cx *core.Scope, n string) string { return For(cx).AttentionOption(n) }
+
+// AttentionOption is the package's AttentionOption in the language of msgs.
+func (msgs Messages) AttentionOption(n string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PermissionFromChild(name))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AttentionOption(n))
 	}
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].PermissionFromChild; f != nil {
-			return f(name)
+		if f := supplied[lang].AttentionOption; f != nil {
+			return f(n)
 		}
 		switch lang {
 		case "", "en":
-			return "Approval from " + msgs.arg(name)
+			return "Pick option " + msgs.arg(n)
 		case "ja":
-			return name + " からの承認依頼"
+			return "選択肢 " + n + " を選ぶ"
 		case "zh-Hans":
-			return "来自 " + name + " 的审批请求"
+			return "选择第 " + n + " 项"
 		}
 	}
+}
+
+// AttentionNextCard says "Next card"
+// in the language the app shows under cx.
+func AttentionNextCard(cx *core.Scope) string { return For(cx).AttentionNextCard() }
+
+// AttentionNextCard is the package's AttentionNextCard in the language of msgs.
+func (msgs Messages) AttentionNextCard() string { return msgs.text(textAttentionNextCard) }
+
+// AttentionPrevCard says "Previous card"
+// in the language the app shows under cx.
+func AttentionPrevCard(cx *core.Scope) string { return For(cx).AttentionPrevCard() }
+
+// AttentionPrevCard is the package's AttentionPrevCard in the language of msgs.
+func (msgs Messages) AttentionPrevCard() string { return msgs.text(textAttentionPrevCard) }
+
+// AttentionComposer says "Back to the composer"
+// in the language the app shows under cx.
+func AttentionComposer(cx *core.Scope) string { return For(cx).AttentionComposer() }
+
+// AttentionComposer is the package's AttentionComposer in the language of msgs.
+func (msgs Messages) AttentionComposer() string { return msgs.text(textAttentionComposer) }
+
+// AttentionNextWorkspace says "Next: {title}"
+// in the language the app shows under cx.
+func AttentionNextWorkspace(cx *core.Scope, title string) string {
+	return For(cx).AttentionNextWorkspace(title)
+}
+
+// AttentionNextWorkspace is the package's AttentionNextWorkspace in the language of msgs.
+func (msgs Messages) AttentionNextWorkspace(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AttentionNextWorkspace(title))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AttentionNextWorkspace; f != nil {
+			return f(title)
+		}
+		switch lang {
+		case "", "en":
+			return "Next: " + msgs.arg(title)
+		case "ja":
+			return "次: " + title
+		case "zh-Hans":
+			return "下一个：" + title
+		}
+	}
+}
+
+// AttentionOpenNext says "Open"
+// in the language the app shows under cx.
+func AttentionOpenNext(cx *core.Scope) string { return For(cx).AttentionOpenNext() }
+
+// AttentionOpenNext is the package's AttentionOpenNext in the language of msgs.
+func (msgs Messages) AttentionOpenNext() string { return msgs.text(textAttentionOpenNext) }
+
+// AttentionDenyPlaceholder says "Type a reason and send to deny"
+// in the language the app shows under cx.
+func AttentionDenyPlaceholder(cx *core.Scope) string { return For(cx).AttentionDenyPlaceholder() }
+
+// AttentionDenyPlaceholder is the package's AttentionDenyPlaceholder in the language of msgs.
+func (msgs Messages) AttentionDenyPlaceholder() string {
+	return msgs.text(textAttentionDenyPlaceholder)
 }
 
 // PermissionAutoReviewUnavailable says "Auto review could not run, so this action needs your confirmation."
@@ -30692,6 +30848,39 @@ func OutboxWaiting(cx *core.Scope) string { return For(cx).OutboxWaiting() }
 
 // OutboxWaiting is the package's OutboxWaiting in the language of msgs.
 func (msgs Messages) OutboxWaiting() string { return msgs.text(textOutboxWaiting) }
+
+// TrayOutboxCount says "{count, plural, one {# waiting to send} other {# waiting to send}}"
+// in the language the app shows under cx.
+func TrayOutboxCount(cx *core.Scope, count int) string { return For(cx).TrayOutboxCount(count) }
+
+// TrayOutboxCount is the package's TrayOutboxCount in the language of msgs.
+func (msgs Messages) TrayOutboxCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TrayOutboxCount(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].TrayOutboxCount; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" waiting to send")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" waiting to send")
+			}
+			return b.String()
+		case "ja":
+			return "送信待ち " + i18n.FormatNumber("ja", float64(count)) + " 件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 条等待发送"
+		}
+	}
+}
 
 // OutboxAttachmentCount says "{count, plural, one {# file} other {# files}}"
 // in the language the app shows under cx.

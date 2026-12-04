@@ -53,11 +53,12 @@ func TestKajiTurnLimitCard(t *testing.T) {
 	if got := app.Find("id:turn-limit-title").Text; got != "Budget used up: 1 turn" {
 		t.Fatalf("card title = %q", got)
 	}
-	app.WaitFor("text:New messages wait in the queue until the limit is raised.", 3*time.Second)
+	app.WaitFor("id:turn-limit-card >> text:New messages wait in the queue until the limit is raised.", 3*time.Second)
 
 	// A message sent while the budget is used up waits in the queue.
 	app.Type("id:agent-composer", "Summarize the failures")
 	app.Key("enter")
+	app.Press("id:tray-queue")
 	app.WaitFor("id:agent-queue-drawer", 5*time.Second)
 	if got := len(demo().QueuedMessages); got != 1 {
 		t.Fatalf("queued = %d, want 1", got)

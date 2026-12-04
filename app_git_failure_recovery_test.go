@@ -16,7 +16,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// TestKajiGitFailureRecovery covers Orca's "Fix with agent": a failing pre-commit hook shows the recovery card with the hook output, and the prompt goes to the agent picked in the card; a rebase stopped on conflicts shows the card in the git pane.
+// TestKajiGitFailureRecovery covers Orca's "Fix with agent": a failing pre-commit hook shows the recovery card with the hook output in the chat's attention slot, and the prompt goes to the agent picked in the card; a rebase stopped on conflicts shows the card in the chat's attention slot too.
 func TestKajiGitFailureRecovery(t *testing.T) {
 	app, d := startTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
@@ -62,8 +62,11 @@ func TestKajiGitFailureRecovery(t *testing.T) {
 	app.Press("id:ship-commit-file-notes.md")
 	app.Type("id:ship-commit-msg", "feat: count greetings")
 	app.Press("id:ship-commit-submit")
-	app.WaitFor("id:git-recovery-card", 10*time.Second)
-	app.WaitFor("id:ship-primary >> text:Commit failed", 5*time.Second)
+	app.WaitFor("id:ship-primary >> text:Commit failed", 10*time.Second)
+	// The recovery card waits in the chat's attention slot.
+	app.Press("id:tab-chat")
+	app.WaitFor("id:attention-slot >> id:git-recovery-card", 10*time.Second)
+	app.WaitFor("id:attention-header >> text:Git", 3*time.Second)
 	app.WaitFor("id:git-recovery-card >> "+"text:"+locales.In("en").GitRecoveryCommitHook(), 3*time.Second)
 	app.WaitFor("id:git-recovery-card >> text:1 issue found", 3*time.Second)
 	app.Type("id:git-recovery-instruction", "Keep the greeting text unchanged")
@@ -96,7 +99,7 @@ func TestKajiGitFailureRecovery(t *testing.T) {
 		t.Fatalf("the prompt should reach the chosen agent, not a new one: %v (%d agents)", err, len(after))
 	}
 
-	// A rebase that stops on conflicts shows in the git pane until it is resolved.
+	// A rebase that stops on conflicts shows in the attention slot until it is resolved.
 	if err := os.Remove(hook); err != nil {
 		t.Fatal(err)
 	}
@@ -121,6 +124,7 @@ func TestKajiGitFailureRecovery(t *testing.T) {
 
 	app.Press("id:tab-git")
 	app.WaitFor("id:pane-git", 3*time.Second)
+	app.Press("id:tab-chat")
 	app.WaitFor("id:git-recovery-card >> "+"text:"+locales.In("en").GitRecoveryRebaseStopped(), 15*time.Second)
 	app.WaitFor("id:git-recovery-card >> text:README.md", 3*time.Second)
 	if app.Exists("id:git-recovery-dismiss") {
@@ -132,5 +136,6 @@ func TestKajiGitFailureRecovery(t *testing.T) {
 	runGitT(t, cwd, "rebase", "--abort")
 	app.Press("id:tab-diff")
 	app.Press("id:tab-git")
+	app.Press("id:tab-chat")
 	app.WaitForGone("id:git-recovery-card", 15*time.Second)
 }

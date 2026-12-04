@@ -263,8 +263,6 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 
 			diffSharedWorktreeHint(cx, app),
 
-			gitRecoveryCard(cx, app),
-
 			// Changed file tree + stacked diffs
 			core.Show{
 				When: func() bool { return len(visibleFiles.Get()) == 0 },

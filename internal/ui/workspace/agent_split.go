@@ -128,8 +128,6 @@ func agentSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 					Children: []core.Node{ui.Textf(func() string { return locales.AgentSplitEmpty(cx) }, 12.5, ui.Regular, colors.Muted)},
 				}
 			}, func() bool { return false }),
-			pendingPermissionsBar(cx, app, agentID),
-			pendingQuestionsBar(cx, app, agentID, composerFocused.Get),
 			agentQueueDrawer(cx, app, agentID),
 			core.View{
 				Style: core.Style{Padding: core.Edges{Top: 6, Right: 12, Bottom: 12, Left: 12}, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Gap: 6},

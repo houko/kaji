@@ -84,8 +84,8 @@ func TestKajiAutoPermissionMode(t *testing.T) {
 	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: agentID, Text: "Publish the package"}); err != nil {
 		t.Fatal(err)
 	}
-	app.WaitFor("id:permission-bar", 8*time.Second)
-	app.WaitFor("id:permission-bar >> text:npm publish --access public", 3*time.Second)
+	app.WaitFor("id:permission-card", 8*time.Second)
+	app.WaitFor("id:permission-card >> text:npm publish --access public", 3*time.Second)
 	app.WaitFor("id:perm-auto-review-note >> text:Auto review could not run, so this action needs your confirmation.", 3*time.Second)
 	app.WaitFor("id:auto-review-unavailable", 3*time.Second)
 	app.Settle()
@@ -95,7 +95,7 @@ func TestKajiAutoPermissionMode(t *testing.T) {
 	if wait, err := cl.WaitForFinish(ctx, agentID, 20000); err != nil || wait.Agent.Status != protocol.AgentStatusIdle {
 		t.Fatalf("denied turn: %v", err)
 	}
-	app.WaitForGone("id:permission-bar", 3*time.Second)
+	app.WaitForGone("id:permission-card", 3*time.Second)
 
 	// A second request in the same session asks again but adds no second notice.
 	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: agentID, Text: "Publish it now"}); err != nil {

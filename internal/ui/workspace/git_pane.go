@@ -366,7 +366,6 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 			},
 
 			ops.renameForm(cx),
-			gitRecoveryCard(cx, app),
 
 			// PR Status / Create PR card
 			core.Show{

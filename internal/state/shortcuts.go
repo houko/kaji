@@ -116,7 +116,7 @@ func (s ShortcutScope) Allows(combo string) bool {
 }
 
 // ShortcutActions lists every action the app binds, in the order settings shows them. Each area registers its actions in a file of its own (shortcuts_<area>.go), joined here and ordered by group.
-var ShortcutActions = joinShortcutActions(coreShortcuts, paneShortcuts)
+var ShortcutActions = joinShortcutActions(coreShortcuts, paneShortcuts, attentionShortcuts)
 
 // joinShortcutActions concatenates the areas' actions, keeping each group together in shortcutGroupOrder and the areas' order within a group.
 func joinShortcutActions(areas ...[]ShortcutAction) []ShortcutAction {

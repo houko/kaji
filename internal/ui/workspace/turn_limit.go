@@ -14,14 +14,22 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// turnLimitRow renders a row carrying a turn limit: the warning of a turn nearing its time or cost limit, or the card of a limit that stopped the turn or holds the agent.
-func turnLimitRow(cx *core.Scope, app *state.AppState, itemFn func() protocol.TimelineRow) core.Node {
+// turnLimitRow renders a row carrying a turn limit: the warning of a turn nearing its time or cost limit, or the record of a limit that stopped the turn or holds the agent, whose actions the attention slot offers while it is the agent's current stop (turnLimitCard).
+func turnLimitRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node {
 	// Limit rows never change once appended, so the row is decided when it is built.
 	lim := *itemFn().Item.Limit
 	if lim.StopID == "" {
 		return turnLimitNotice(cx, lim)
 	}
-	return turnLimitCard(cx, app, lim)
+	colors := ui.ColorsOf(cx)
+	return core.View{
+		TestID: "turn-limit-stop-row",
+		Style:  core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Gap: 6},
+		StyleFunc: func() core.Style {
+			return core.Style{Background: colors.Raised(), BorderColor: theme.StatusWarning(cx.Dark())}
+		},
+		Children: turnLimitSummary(cx, lim, "turn-limit-stop-title"),
+	}
 }
 
 // turnLimitText is a limit row's message in the app's language.
@@ -77,31 +85,16 @@ func turnLimitNotice(cx *core.Scope, lim protocol.TurnLimit) core.Node {
 	}
 }
 
-// turnLimitCard is the timeline card of a limit that stopped a turn or holds the agent's next one. While it is the agent's current stop it offers to raise the limit, which lets the stopped work continue, or to continue once past it.
-func turnLimitCard(cx *core.Scope, app *state.AppState, lim protocol.TurnLimit) core.Node {
+// turnLimitSummary is what a stop says: the limit reached and, for a limit that holds the agent's next turn, what that means.
+func turnLimitSummary(cx *core.Scope, lim protocol.TurnLimit, titleID string) []core.Node {
 	colors := ui.ColorsOf(cx)
-	current := func() *protocol.AgentSnapshot {
-		ag := app.SelectedAgent()
-		if ag == nil || ag.Limits == nil || ag.Limits.Stop == nil || ag.Limits.Stop.StopID != lim.StopID {
-			return nil
-		}
-		return ag
-	}
-	raising := core.NewSignal(cx, false)
-	value := core.NewSignal(cx, suggestedLimit(lim))
-	submit := func() {
-		if ag := current(); ag != nil {
-			app.SetAgentLimits(raiseLimitRequest(*ag, lim, value.Get()))
-		}
-		raising.Set(false)
-	}
-	body := []core.Node{
+	out := []core.Node{
 		core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 			Children: []core.Node{
 				ui.Icon(turnLimitIcon(lim), 15, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
 				core.Text{
-					TestID:      "turn-limit-title",
+					TestID:      titleID,
 					ContentFunc: func() string { return turnLimitText(cx, lim) },
 					Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)},
 					StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
@@ -110,73 +103,87 @@ func turnLimitCard(cx *core.Scope, app *state.AppState, lim protocol.TurnLimit) 
 		},
 	}
 	if lim.Holds() {
-		body = append(body, ui.Textf(func() string { return locales.TurnLimitHeldDetail(cx) }, 11.5, ui.Regular, colors.Muted))
+		out = append(out, ui.Textf(func() string { return locales.TurnLimitHeldDetail(cx) }, 11.5, ui.Regular, colors.Muted))
 	}
-	body = append(body, core.Show{
-		When: func() bool { return current() != nil },
+	return out
+}
+
+// turnLimitCard is the attention slot's card of the limit agent agentID is stopped by: the stop and the offers to raise the limit, which lets the stopped work continue, or to continue once past it.
+func turnLimitCard(cx *core.Scope, app *state.AppState, agentID string) core.Node {
+	// A stop does not change while the slot shows its card, which the stop's ID keys.
+	var lim protocol.TurnLimit
+	if ag := core.Untracked(cx, func() *protocol.AgentSnapshot { return app.Agent(agentID) }); ag != nil && ag.Limits != nil && ag.Limits.Stop != nil {
+		lim = *ag.Limits.Stop
+	}
+	current := func() *protocol.AgentSnapshot {
+		ag := app.Agent(agentID)
+		if ag == nil || ag.Limits == nil || ag.Limits.Stop == nil || ag.Limits.Stop.StopID != lim.StopID {
+			return nil
+		}
+		return ag
+	}
+	colors := ui.ColorsOf(cx)
+	raising := core.NewSignal(cx, false)
+	value := core.NewSignal(cx, suggestedLimit(lim))
+	submit := func() {
+		if ag := current(); ag != nil {
+			app.SetAgentLimits(raiseLimitRequest(*ag, lim, value.Get()))
+		}
+		raising.Set(false)
+	}
+	body := append(turnLimitSummary(cx, lim, "turn-limit-title"), core.Show{
+		When: raising.Get,
 		Then: func(cx *core.Scope) core.Node {
-			return core.Show{
-				When: raising.Get,
-				Then: func(cx *core.Scope) core.Node {
-					return core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap, Margin: core.Edges{Top: 2}},
-						Children: []core.Node{
-							raiseLimitInput(cx, lim, value),
-							ui.Textf(func() string { return limitUnit(cx, lim) }, 12, ui.Regular, colors.Muted),
-							ui.Button{
-								TestID:   "turn-limit-raise-save",
-								TextFunc: func() string { return locales.ActionSave(cx) },
-								Variant:  ui.ButtonSecondary,
-								Size:     ui.SizeSmall,
-								Disabled: func() bool { return value.Get() <= lim.Limit },
-								OnPress:  submit,
-							},
-							ui.Button{
-								TestID:   "turn-limit-raise-cancel",
-								TextFunc: func() string { return locales.ActionCancel(cx) },
-								Variant:  ui.ButtonGhost,
-								Size:     ui.SizeSmall,
-								OnPress:  func() { raising.Set(false) },
-							},
-						},
-					}
+			return core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap, Margin: core.Edges{Top: 2}},
+				Children: []core.Node{
+					raiseLimitInput(cx, lim, value),
+					ui.Textf(func() string { return limitUnit(cx, lim) }, 12, ui.Regular, colors.Muted),
+					ui.Button{
+						TestID:   "turn-limit-raise-save",
+						TextFunc: func() string { return locales.ActionSave(cx) },
+						Variant:  ui.ButtonSecondary,
+						Size:     ui.SizeSmall,
+						Disabled: func() bool { return value.Get() <= lim.Limit },
+						OnPress:  submit,
+					},
+					ui.Button{
+						TestID:   "turn-limit-raise-cancel",
+						TextFunc: func() string { return locales.ActionCancel(cx) },
+						Variant:  ui.ButtonGhost,
+						Size:     ui.SizeSmall,
+						OnPress:  func() { raising.Set(false) },
+					},
 				},
-				Else: func(cx *core.Scope) core.Node {
-					return core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap, Margin: core.Edges{Top: 2}},
-						Children: []core.Node{
-							ui.Button{
-								TestID:   "turn-limit-raise",
-								TextFunc: func() string { return locales.TurnLimitRaise(cx) },
-								Variant:  ui.ButtonSecondary,
-								Size:     ui.SizeSmall,
-								OnPress:  func() { value.Set(suggestedLimit(lim)); raising.Set(true) },
-							},
-							ui.Button{
-								TestID:   "turn-limit-continue",
-								TextFunc: func() string { return locales.TurnLimitContinueOnce(cx) },
-								Variant:  ui.ButtonOutline,
-								Size:     ui.SizeSmall,
-								OnPress: func() {
-									if ag := current(); ag != nil {
-										app.SetAgentLimits(protocol.AgentLimitsSetRequest{AgentID: ag.ID, StopID: lim.StopID, ContinueOnce: true})
-									}
-								},
-							},
+			}
+		},
+		Else: func(cx *core.Scope) core.Node {
+			return core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap, Margin: core.Edges{Top: 2}},
+				Children: []core.Node{
+					ui.Button{
+						TestID:   "turn-limit-raise",
+						TextFunc: func() string { return locales.TurnLimitRaise(cx) },
+						Variant:  ui.ButtonSecondary,
+						Size:     ui.SizeSmall,
+						OnPress:  func() { value.Set(suggestedLimit(lim)); raising.Set(true) },
+					},
+					ui.Button{
+						TestID:   "turn-limit-continue",
+						TextFunc: func() string { return locales.TurnLimitContinueOnce(cx) },
+						Variant:  ui.ButtonOutline,
+						Size:     ui.SizeSmall,
+						OnPress: func() {
+							if ag := current(); ag != nil {
+								app.SetAgentLimits(protocol.AgentLimitsSetRequest{AgentID: ag.ID, StopID: lim.StopID, ContinueOnce: true})
+							}
 						},
-					}
+					},
 				},
 			}
 		},
 	})
-	return core.View{
-		TestID: "turn-limit-card",
-		Style:  core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Gap: 6},
-		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Raised(), BorderColor: theme.StatusWarning(cx.Dark())}
-		},
-		Children: body,
-	}
+	return core.View{TestID: "turn-limit-card", Style: core.Style{Gap: 6}, Children: body}
 }
 
 // raiseLimitInput edits the new limit, stepping in units that suit the limit's measure.

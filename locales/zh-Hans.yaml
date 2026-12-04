@@ -390,8 +390,26 @@ permissionAllowAlways:
   message: 始终允许
 permissionDeny:
   message: 拒绝
-permissionFromChild:
-  message: "来自 {name} 的审批请求"
+attentionFocus:
+  message: 聚焦注意力槽
+attentionPrimary:
+  message: 批准，或打开下一个工作区
+attentionApprove:
+  message: 批准
+attentionOption:
+  message: "选择第 {n} 项"
+attentionNextCard:
+  message: 下一张
+attentionPrevCard:
+  message: 上一张
+attentionComposer:
+  message: 回到输入框
+attentionNextWorkspace:
+  message: "下一个：{title}"
+attentionOpenNext:
+  message: 打开
+attentionDenyPlaceholder:
+  message: 输入理由并发送 = 拒绝并附上理由
 permissionAutoReviewUnavailable:
   message: "自动审查未能运行，此操作需要你确认。"
 permissionAutoReviewCredential:
@@ -3198,6 +3216,8 @@ queueAlreadySending:
   message: 该消息已在发送中
 outboxWaiting:
   message: 等待发送
+trayOutboxCount:
+  message: "{count} 条等待发送"
 outboxAttachmentCount:
   message: "{count} 个文件"
 outboxSendFailed:

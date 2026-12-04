@@ -127,22 +127,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	// Allow once and Deny on a permission notification answer the request without bringing the app to the front; every window hears the choice and the one that showed the notification answers it.
 	cx.OnNotificationAction(app.AnswerNotificationAction)
 
-	// Keep the app badge on the number of agents with unread attention. OS notifications come from the daemon's agent_attention_required events, which pick one device (see state.handleAgentAttention).
-	cx.Effect(func() {
-		agents := app.Agents.Get()
-		if !notificationsOwner {
-			return
-		}
-		cx.Untrack(func() {
-			attention := 0
-			for _, a := range agents {
-				if !a.Archived && a.AttentionRequired {
-					attention++
-				}
-			}
-			cx.SetBadge(attention)
-		})
-	})
+	// The app badge is state's (AppState.initBadge). OS notifications come from the daemon's agent_attention_required events, which pick one device (see state.handleAgentAttention).
 
 	// Handle incoming kaji://pair?..., kaji://agent/<id> and kaji://terminal/<workspace>/<id> deep links (paseo:// too) on desktop and mobile, agent links (kaji://h/<serverId>/agent/<agentId>) that wait until their agent loads, and prompt links that wait until their project has a workspace.
 	app.WatchPendingAgentLinks(cx)

@@ -93,7 +93,7 @@ func TestKajiMutableHooks(t *testing.T) {
 	app.Key("enter")
 	// The demo turn finishes quickly and folds its work into one summary line, so the plugin's decision and the command it changed are checked inside the opened summary.
 	app.WaitFor("text:Edited 1 file, ran 1 command, and searched 1 time", 15*time.Second)
-	app.WaitForGone("id:permission-bar", 3*time.Second)
+	app.WaitForGone("id:permission-card", 3*time.Second)
 	app.Press("text:Edited 1 file, ran 1 command, and searched 1 time")
 	app.WaitFor("text:Plugin prompt-guard approved Bash", 3*time.Second)
 	app.WaitFor("text:git status --short --branch", 3*time.Second)
