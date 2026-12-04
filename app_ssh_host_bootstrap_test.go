@@ -118,7 +118,7 @@ Host *
 	app.Key("escape")
 	app.WaitForGone("id:add-host-dialog", 3*time.Second)
 
-	// The user service toggle sits with the other local daemon controls in Settings → Daemon, whose page fits the window.
+	// The user service toggle sits with the other local daemon controls in Settings → Daemon.
 	openSettingsSection(app, "daemon")
 	app.ScrollIntoView("id:settings-daemon-service")
 	app.WaitFor("text:Run as a login service", 3*time.Second)
