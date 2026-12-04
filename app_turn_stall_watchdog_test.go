@@ -50,7 +50,7 @@ func TestKajiTurnStallWatchdog(t *testing.T) {
 		t.Fatalf("create workspace: %v", err)
 	}
 
-	app.WaitFor("id:ws-row-"+res.Workspace.ID, 5*time.Second)
+	revealRow(app, res.Workspace.ID)
 	app.Press("id:ws-row-" + res.Workspace.ID)
 	app.WaitFor("id:agent-conversation", 5*time.Second)
 

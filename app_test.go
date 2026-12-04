@@ -814,6 +814,7 @@ func TestKajiAttentionNotificationRouting(t *testing.T) {
 	}
 	// Back to the first workspace's editor: the user is present but not looking at the new agent. With its finish read, the row restores the editor instead of landing on the agent.
 	readWorkspaceFinish(t, app, cl, wss[0].ID)
+	revealRow(app, wss[0].ID)
 	app.Press("id:ws-row-" + wss[0].ID)
 	app.WaitFor("id:pane-editor", 3*time.Second)
 
@@ -1584,8 +1585,7 @@ func TestKajiTerminalDepthVisualAcceptance(t *testing.T) {
 	app.Screenshot("terminal-depth-02-settings-general")
 
 	// New workspace dialog with its launch target.
-	runPaletteCommand(app, "New workspace")
-	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
+	openNewWorkspaceDialog(app)
 	app.WaitFor("id:new-ws-launch", 3*time.Second)
 	app.Screenshot("terminal-depth-03-new-workspace")
 }
@@ -2299,6 +2299,7 @@ func TestKajiWorkspaceShellVisual(t *testing.T) {
 	app.WaitFor("id:explorer-file-main.go", 3*time.Second)
 	app.Press("id:explorer-file-main.go")
 	app.WaitFor("id:editor-tab-main.go", 3*time.Second)
+	revealRow(app, created.Workspace.ID)
 	app.Press("id:ws-row-" + created.Workspace.ID)
 	app.WaitForGone("id:editor-tab-main.go", 3*time.Second)
 	// With the demo agent's finish read, the row restores the workspace's layout instead of landing on the agent.
@@ -2359,8 +2360,7 @@ func TestKajiWorkspaceShellVisual(t *testing.T) {
 	app.Key("enter")
 	app.WaitFor("id:editor-tab-notes.md", 5*time.Second)
 
-	runPaletteCommand(app, "New workspace")
-	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
+	openNewWorkspaceDialog(app)
 	app.Screenshot("workspace-shell/after-new-workspace")
 	app.Key("escape")
 	app.WaitForGone("id:new-workspace-dialog", 2*time.Second)

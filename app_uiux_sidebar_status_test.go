@@ -286,3 +286,36 @@ func TestKajiSidebarModeMigration(t *testing.T) {
 		}
 	})
 }
+
+// revealRow expands the sidebar's collapsed status groups (Working, Snoozed and Done start collapsed) until workspace wsID's row shows.
+func revealRow(app *nsgotest.App, wsID string) {
+	row := "id:ws-row-" + wsID
+	deadline := time.Now().Add(5 * time.Second)
+	for !app.Exists(row) {
+		if time.Now().After(deadline) {
+			app.WaitFor(row, time.Millisecond)
+			return
+		}
+		for _, g := range []string{state.InboxWorking, state.InboxSnoozed, state.InboxDone} {
+			if h := "id:sidebar-section-inbox:" + g; app.Exists(h) && !app.Find(h).Props.Expanded {
+				app.Press(h)
+			}
+		}
+		app.Settle()
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// openNewWorkspaceDialog opens the New Workspace dialog from Home's project menu, where the sidebar's + goes, or from Home's welcome before there is a project.
+func openNewWorkspaceDialog(app *nsgotest.App) {
+	app.Press("id:sidebar-new")
+	app.WaitFor("id:home-surface", 3*time.Second)
+	if app.Exists("id:welcome-open-project") {
+		app.Press("id:welcome-open-project")
+	} else {
+		app.Press("id:home-project")
+		app.WaitFor("id:home-project-other", 3*time.Second)
+		app.Press("id:home-project-other")
+	}
+	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
+}

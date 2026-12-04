@@ -84,6 +84,7 @@ func TestKajiBackGestureKeepsAgentRunningOnPhone(t *testing.T) {
 	// The workspace list is the compact sidebar sheet; choosing a row opens the running agent's chat.
 	app.Press("id:btn-toggle-sidebar")
 	app.WaitFor("id:compact-sidebar-sheet", 3*time.Second)
+	revealRow(app, wsID)
 	app.Press("id:ws-row-" + wsID)
 	app.WaitForGone("id:compact-sidebar-sheet", 3*time.Second)
 	app.WaitFor("id:agent-conversation", 5*time.Second)
@@ -106,7 +107,7 @@ func TestKajiBackGestureKeepsAgentRunningOnPhone(t *testing.T) {
 func TestKajiEscapeInterruptsAgentOnDesktop(t *testing.T) {
 	app, cl, res := startEscapeBackApp(t, core.IdiomDesktop, 1280, 820)
 	wsID, agentID := res.Workspace.ID, res.Agent.ID
-	app.WaitFor("id:ws-row-"+wsID, 5*time.Second)
+	revealRow(app, wsID)
 	app.Press("id:ws-row-" + wsID)
 	app.WaitFor("id:agent-conversation", 5*time.Second)
 	app.WaitFor("id:agent-composer >> text:Stop", 5*time.Second)

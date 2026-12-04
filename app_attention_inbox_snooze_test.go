@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -77,7 +78,10 @@ func TestKajiAttentionInboxSnooze(t *testing.T) {
 	// Snoozed is collapsed until opened; its row says when it wakes.
 	app.WaitForGone("id:ws-row-"+flaky.Workspace.ID, 3*time.Second)
 	app.Press("id:sidebar-section-inbox:snoozed")
-	app.WaitFor("id:ws-state-"+flaky.Workspace.ID+" >> text:/Tomorrow/", 3*time.Second)
+	app.WaitUntil(3*time.Second, func() bool {
+		st := "id:ws-state-" + flaky.Workspace.ID
+		return app.Exists(st) && strings.Contains(app.Find(st).Text, "Tomorrow")
+	})
 	if got := workspace(flaky.Workspace.ID).SnoozedUntil.Local(); got.Hour() != 9 || got.Minute() != 0 || !got.After(time.Now()) {
 		t.Fatalf("snoozed until %v, want tomorrow at 09:00", got)
 	}

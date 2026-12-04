@@ -793,6 +793,7 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 	header := base.Button{
 		TestID:    "sidebar-section-" + item().Key,
 		LabelFunc: func() string { return sectionTitle(cx, item()) },
+		Expanded:  func() bool { return !collapsed() },
 		OnPress:   func(core.PressEvent) { sh.ToggleSection(item().Key) },
 		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Edges{Top: 8, Right: 6, Bottom: 3, Left: 6}},
 		Children: []core.Node{

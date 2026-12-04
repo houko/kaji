@@ -95,9 +95,9 @@ func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) {
 		ui.WaitFor("id:sidebar-notices", 5*time.Second)
 		ui.Press("id:sidebar-notices")
 		ui.WaitFor("id:sidebar-keep-awake", 5*time.Second)
-		ui.WaitFor("text:Keeping the computer awake", 5*time.Second)
 		ui.Key("escape")
 		ui.WaitForGone("id:sidebar-keep-awake", 3*time.Second)
+		ui.WaitFor("text:Keeping the computer awake", 5*time.Second)
 	} else {
 		t.Logf("this host cannot hold a sleep assertion: %+v", st)
 	}

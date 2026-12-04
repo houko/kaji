@@ -193,12 +193,19 @@ func ShortcutActionByID(id string) (ShortcutAction, bool) {
 	return ShortcutAction{}, false
 }
 
-// ShortcutCombo returns the key bound to action id (tracked): its override when set, "" when unassigned, else its default.
+// ShortcutCombo returns the key bound to action id (tracked): its override when set, "" when unassigned or when the user gave its default to another action where both work, else its default.
 func (sh *ShellUIState) ShortcutCombo(id string) string {
-	if combo, ok := sh.ShortcutOverrides.Get()[id]; ok {
+	overrides := sh.ShortcutOverrides.Get()
+	if combo, ok := overrides[id]; ok {
 		return combo
 	}
 	a, _ := ShortcutActionByID(id)
+	// A default yields to a key the user gave another action where both work, so a key bound before a later default arrived (mod+9 before workspace.jump.9) keeps doing what the user chose.
+	for other, combo := range overrides {
+		if b, ok := ShortcutActionByID(other); ok && other != id && a.Default != "" && strings.EqualFold(combo, a.Default) && a.SharesKeysWith(b) {
+			return ""
+		}
+	}
 	return a.Default
 }
 

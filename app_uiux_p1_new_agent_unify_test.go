@@ -71,9 +71,8 @@ func TestKajiNewAgentUnify(t *testing.T) {
 	app.Key("enter")
 	app.WaitFor("id:chat-more", 8*time.Second)
 
-	// 2. The New Workspace dialog starts with the provider the last agent was created with. The command center's New workspace opens it over the workspace, which the next step goes on in.
-	runPaletteCommand(app, "New workspace")
-	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
+	// 2. The New Workspace dialog starts with the provider the last agent was created with. Home's project menu opens it, and mod+1 goes back to the workspace, which the next step goes on in.
+	openNewWorkspaceDialog(app)
 	expireToasts(app)
 	app.Settle()
 	app.Screenshot("new-workspace/after-pref-default")
@@ -83,6 +82,8 @@ func TestKajiNewAgentUnify(t *testing.T) {
 	}
 	app.Key("escape")
 	app.WaitForGone("id:new-workspace-dialog", 3*time.Second)
+	app.Key("mod+1")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
 
 	// 3. The shortcut and the Agent menu open the same new-agent draft, with the create-agent preferences rather than the agent on screen's settings.
 	app.Press("text:Inspect the demo")
