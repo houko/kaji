@@ -451,10 +451,10 @@ func (sh *ShellUIState) DoneWorkspace(wsID string) {
 	sh.ArchiveWorkspacesNow([]protocol.Workspace{*target}, false)
 }
 
-// NavigateNextAttention opens the next workspace that needs the user, in the inbox's order (workspace.navigate.next_attention).
+// NavigateNextAttention opens the next workspace that needs the user, in the inbox's order, on the agent that waits there (workspace.navigate.next_attention).
 func (sh *ShellUIState) NavigateNextAttention() {
 	if next := NextAttention(sh.untrackedNeedsOrder(), sh.app.SelectedWorkspaceID.GetUntracked()); next != "" {
-		sh.app.SelectWorkspace(next)
+		sh.app.OpenAttention(next)
 	}
 }
 

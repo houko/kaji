@@ -144,6 +144,8 @@ func TestKajiWorktreeSharedDirsAtRiskVisual(t *testing.T) {
 	app.Press("id:bulk-archive-confirm")
 	app.WaitForGone(riskyRow, 5*time.Second)
 	app.WaitForGone(cleanRow, 5*time.Second)
+	// The worktrees go once the undo window, the archive toast's lifetime on the app's clock, has passed.
+	app.Advance(7 * time.Second)
 	deadline := time.Now().Add(20 * time.Second)
 	for {
 		_, errA := os.Stat(risky.Workspace.Cwd)

@@ -102,3 +102,70 @@ func TestNotificationLinkTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestAttentionAgent(t *testing.T) {
+	base := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	agent := func(id string, minute int, mut func(*protocol.AgentSnapshot)) protocol.AgentSnapshot {
+		a := protocol.AgentSnapshot{ID: id, WorkspaceID: "ws", Status: protocol.AgentStatusIdle, UpdatedAt: base.Add(time.Duration(minute) * time.Minute)}
+		if mut != nil {
+			mut(&a)
+		}
+		return a
+	}
+	permission := func(a *protocol.AgentSnapshot) {
+		a.PendingPermissions = []protocol.AgentPermissionRequest{{ID: "p1", AgentID: a.ID, ToolName: "Bash"}}
+	}
+	question := func(a *protocol.AgentSnapshot) {
+		a.PendingQuestions = []protocol.AgentQuestionRequest{{ID: "q1", AgentID: a.ID, Kind: "question"}}
+	}
+	failed := func(a *protocol.AgentSnapshot) {
+		a.Status, a.AttentionRequired, a.AttentionReason = protocol.AgentStatusError, true, protocol.AttentionError
+	}
+	usageLimited := func(a *protocol.AgentSnapshot) {
+		a.Status, a.AttentionRequired, a.AttentionReason = protocol.AgentStatusError, true, protocol.AttentionError
+		reset := base.Add(time.Hour)
+		a.UsageLimit = &protocol.AgentUsageLimit{RunID: "r1", ResetAt: &reset, AutoResume: true}
+	}
+	unread := func(a *protocol.AgentSnapshot) {
+		a.AttentionRequired, a.AttentionReason = true, protocol.AttentionFinished
+	}
+	childOf := func(parent string, then func(*protocol.AgentSnapshot)) func(*protocol.AgentSnapshot) {
+		return func(a *protocol.AgentSnapshot) {
+			a.ParentAgentID = parent
+			if then != nil {
+				then(a)
+			}
+		}
+	}
+
+	for _, tc := range []struct {
+		name   string
+		agents []protocol.AgentSnapshot
+		want   string
+	}{
+		{"sibling waiting on approval wins over a newer unread finish", []protocol.AgentSnapshot{agent("a", 9, unread), agent("b", 1, permission)}, "b"},
+		{"permission reason without the request loaded yet", []protocol.AgentSnapshot{agent("a", 9, nil), agent("b", 1, func(a *protocol.AgentSnapshot) { a.AttentionRequired, a.AttentionReason = true, "permission:Bash" })}, "b"},
+		{"child question opens its top-level agent", []protocol.AgentSnapshot{agent("root", 1, nil), agent("mid", 2, childOf("root", nil)), agent("leaf", 3, childOf("mid", question)), agent("other", 9, failed)}, "root"},
+		{"question by reason before its request loads outranks failure", []protocol.AgentSnapshot{agent("a", 9, failed), agent("b", 1, func(a *protocol.AgentSnapshot) { a.AttentionRequired, a.AttentionReason = true, "question:plan" })}, "b"},
+		{"question outranks failure", []protocol.AgentSnapshot{agent("a", 9, failed), agent("b", 1, question)}, "b"},
+		{"only a failure", []protocol.AgentSnapshot{agent("a", 1, nil), agent("b", 2, failed)}, "b"},
+		{"failure outranks usage limit", []protocol.AgentSnapshot{agent("a", 9, usageLimited), agent("b", 1, failed)}, "b"},
+		{"usage limit with no reset to wait for ranks as a failure", []protocol.AgentSnapshot{agent("a", 1, failed), agent("b", 9, func(a *protocol.AgentSnapshot) { failed(a); a.UsageLimit = &protocol.AgentUsageLimit{RunID: "r1"} })}, "b"},
+		{"usage limit outranks unread finish", []protocol.AgentSnapshot{agent("a", 9, unread), agent("b", 1, usageLimited)}, "b"},
+		{"most recent of equal rank", []protocol.AgentSnapshot{agent("a", 1, unread), agent("b", 5, unread), agent("c", 3, unread)}, "b"},
+		{"nothing pending", []protocol.AgentSnapshot{agent("a", 1, nil), agent("b", 2, func(a *protocol.AgentSnapshot) { a.Status = protocol.AgentStatusRunning })}, ""},
+		{"read failure is not pending", []protocol.AgentSnapshot{agent("a", 1, func(a *protocol.AgentSnapshot) { a.Status = protocol.AgentStatusError })}, ""},
+		{"other workspaces and archived agents are ignored", []protocol.AgentSnapshot{
+			agent("a", 1, func(a *protocol.AgentSnapshot) { a.WorkspaceID = "elsewhere"; permission(a) }),
+			agent("b", 2, func(a *protocol.AgentSnapshot) { a.Archived = true; permission(a) }),
+		}, ""},
+		{"child of an archived agent opens itself", []protocol.AgentSnapshot{agent("root", 1, func(a *protocol.AgentSnapshot) { a.Archived = true }), agent("child", 2, childOf("root", permission))}, "child"},
+		{"parent cycle stops", []protocol.AgentSnapshot{agent("a", 1, childOf("b", permission)), agent("b", 2, childOf("a", nil))}, "b"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := attentionAgent(tc.agents, "ws"); got != tc.want {
+				t.Fatalf("attentionAgent = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

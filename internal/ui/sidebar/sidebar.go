@@ -346,7 +346,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 			if sh.PressWorkspaceRow(item().ID, ev.Modifiers, cx.Env().AppleKeys(), core.Untracked(cx, order)) {
 				return
 			}
-			app.SelectWorkspace(item().ID)
+			app.OpenAttention(item().ID)
 			if onDismiss != nil {
 				onDismiss()
 			}
