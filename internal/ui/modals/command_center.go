@@ -1,7 +1,10 @@
 package modals
 
 import (
+	"cmp"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -10,17 +13,42 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/screens"
 	"github.com/yldm/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/internal/ui/theme"
+	"github.com/yldm/kaji/internal/ui/workspace"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
 // commandCenter is the ⌘K palette: actions, navigation, panes, workspaces and agents, plus Paseo's workspace file search (command-center/workspace-file-search.ts), agent controls (agent-control-contributions.ts), archived workspace search (archived-workspaces), tab commands (workspace-contributions.ts) and sidebar grouping (root-contributions.ts).
+// The empty query triages instead: the workspaces that need the user, which the digits 1 to 6 open, the recently opened agents and the actions that apply now. A prefix narrows a search (parsePaletteQuery): ">" to the actions, "@" to the agents, "#" to the change requests and issues, "," to the settings, and label:, host: and is:archived to the workspaces they keep.
 // run performs a keyboard action by id, for the rows of actions the palette has no row of its own for.
 func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool) core.Node {
 	sh := app.Shell
 	query := core.NewSignal(cx, "")
+	// scope is the query read without its words, so the rows are built again only as the prefix or the filters change.
+	scope := core.NewMemoFunc(cx, func() paletteQuery {
+		q := parsePaletteQuery(query.Get())
+		if !q.Empty() {
+			q.Text = "*"
+		}
+		return q
+	}, func(a, b paletteQuery) bool { return sameScope(a, b) && a.Empty() == b.Empty() })
+	// needs are the workspaces of the Needs you rows, while the palette shows.
+	needs := core.NewMemoFunc(cx, func() []state.RankedWorkspace {
+		if !app.CommandOpen.Get() {
+			return nil
+		}
+		return paletteNeeds(app)
+	}, nil)
+	digits := core.NewMemo(cx, func() int { return min(len(needs.Get()), paletteDigitKeys) })
+	// slotFocus is set when a Needs you row landed on an agent that waits: its attention slot takes the keyboard once the palette is gone, since no view below a modal can.
+	slotFocus := false
+	openAttention := func(wsID string) {
+		app.CommandOpen.Set(false)
+		slotFocus = app.OpenAttention(wsID)
+	}
 	fileHits := core.NewSignalFunc(cx, []protocol.DirectorySuggestion(nil), nil)
 	searching := core.NewSignal(cx, false)
 	var timer *time.Timer
@@ -38,12 +66,25 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			sh.CommandWorkspacesOnly.Set(false)
 		})
 	})
+	// The issues and change requests "#" lists load as it is typed, unless they are current.
+	cx.Effect(func() {
+		if scope.Get().Scope == scopeForge && !sh.CommandFilesOnly.Get() && !sh.CommandComposerOnly.Get() && !sh.CommandWorkspacesOnly.Get() {
+			cx.Untrack(app.EnsureForgeItems)
+		}
+	})
 	onQuery := func(q string) {
 		query.Set(q)
 		seq++
 		mine := seq
 		if timer != nil {
 			timer.Stop()
+		}
+		// Files are searched by a query's words, unless a prefix or a filter narrows it to other rows.
+		if !sh.CommandFilesOnly.GetUntracked() {
+			pq := parsePaletteQuery(q)
+			if pq.Scope != scopeAll {
+				q = ""
+			}
 		}
 		if strings.TrimSpace(q) == "" || app.SelectedWorkspaceID.GetUntracked() == "" || sh.CommandWorkspacesOnly.GetUntracked() {
 			fileHits.Set(nil)
@@ -94,10 +135,50 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		if sh.CommandComposerOnly.Get() {
 			return composerCommandItems(cx, app)
 		}
+		q := scope.Get()
 		if sh.CommandWorkspacesOnly.Get() {
+			if q.Scope == scopeWorkspaces {
+				return filteredWorkspaceItems(cx, app, q)
+			}
 			return workspaceItems(cx, app)
 		}
-		return commandItems(cx, app, fileItems())
+		if q.Empty() {
+			return triageItems(cx, app, needs.Get())
+		}
+		return paletteItems(cx, app, q, fileItems)
+	}
+	// filter matches the rows by the query's words, without the prefix and the filters that chose the rows.
+	filter := func(items []base.CommandItem, q string) []base.CommandItem {
+		if sh.CommandFilesOnly.Get() || sh.CommandComposerOnly.Get() {
+			return base.FilterCommands(items, q)
+		}
+		pq := parsePaletteQuery(q)
+		if sh.CommandWorkspacesOnly.Get() && pq.Scope != scopeWorkspaces {
+			return base.FilterCommands(items, q)
+		}
+		return base.FilterCommands(items, pq.Text)
+	}
+	// The digits open the Needs you rows while the query is empty; otherwise they are typed.
+	digitKeys := core.Show{
+		When: func() bool {
+			return query.Get() == "" && digits.Get() > 0 && !sh.CommandFilesOnly.Get() && !sh.CommandComposerOnly.Get() && !sh.CommandWorkspacesOnly.Get()
+		},
+		Then: func(cx *core.Scope) core.Node {
+			return core.Dynamic(func(cx *core.Scope) core.Node {
+				for n := 1; n <= digits.Get(); n++ {
+					cx.OnKeyWith(strconv.Itoa(n), core.KeyOptions{When: core.KeyAlways}, func() {
+						ids := make([]string, 0, paletteDigitKeys)
+						for _, r := range needs.GetUntracked() {
+							ids = append(ids, r.Workspace.ID)
+						}
+						if id := digitTarget(query.GetUntracked(), ids, n); id != "" {
+							openAttention(id)
+						}
+					})
+				}
+				return nil
+			})
+		},
 	}
 
 	onSelect := func(id string) {
@@ -112,6 +193,42 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		case id == "action:new-window":
 			if sh.OpenWindowWithWS != nil {
 				sh.OpenWindowWithWS("")
+			}
+		case strings.HasPrefix(id, "needs:"):
+			openAttention(strings.TrimPrefix(id, "needs:"))
+		case strings.HasPrefix(id, "recent:"):
+			app.OpenAgent(strings.TrimPrefix(id, "recent:"))
+		case id == "verb:snooze":
+			sh.SnoozeCustomWS.Set(wsID)
+		case strings.HasPrefix(id, "verb:"):
+			run(strings.TrimPrefix(id, "verb:"))
+		case strings.HasPrefix(id, "setting:"):
+			app.OpenSetting(strings.TrimPrefix(id, "setting:"))
+		case strings.HasPrefix(id, "tasks:"):
+			app.ActiveNav.Set(state.NavWorkspace)
+			app.OpenTaskDrawer(strings.TrimPrefix(id, "tasks:"))
+		case strings.HasPrefix(id, "forge:"):
+			for _, it := range app.ForgeComposer.Items.GetUntracked() {
+				if forgeItemID(it) == id {
+					app.AttachForgeItem(it)
+					app.ActiveNav.Set(state.NavWorkspace)
+					app.ActivePane.Set(state.PaneChat)
+					sh.FocusComposer.Set(true)
+					break
+				}
+			}
+		case strings.HasPrefix(id, "hostws:"):
+			for _, hw := range app.RemoteWorkspaces.GetUntracked() {
+				if hostWorkspaceID(hw) == id {
+					app.OpenHostWorkspace(hw)
+					break
+				}
+			}
+		case id == "action:voice-dictate":
+			app.ToggleVoiceDictation(cx)
+		case id == "action:post-pr-review":
+			if pr := core.Untracked(cx, app.ReviewNotes.PR); pr != nil {
+				app.ReviewNotes.PostAsPRReview(pr.Number, func() {})
 			}
 		case id == "action:launch-arena":
 			app.ArenaLauncherOpen.Set(true)
@@ -236,6 +353,10 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			app.AskInSideChat()
 		case id == "agent-fork":
 			app.ForkAgent(app.SelectedAgentID.GetUntracked(), 0)
+		case id == "agent-rewind":
+			if !app.RewindLastPrompt() {
+				app.NotifyError(locales.PaletteNothingToRewind(cx))
+			}
 		case id == "agent-regenerate-title":
 			app.Titles.RegenerateAgent(app.SelectedAgentID.GetUntracked())
 		case id == "agent-export":
@@ -294,23 +415,74 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		}
 	}
 
-	return ui.CommandDialog{
-		TestID: "command-center-dialog",
-		Open:   app.CommandOpen.Get,
-		OnOpenChange: func(open bool, _ base.Reason) {
-			app.CommandOpen.Set(open)
-		},
-		Command: ui.Command{
-			TestID:        "command-center-palette",
-			Items:         items,
-			OnQueryChange: onQuery,
-			Placeholder:   locales.CommandSearchPlaceholder(cx),
-			EmptyText:     locales.CommandNoResults(cx),
-			LoadingText:   locales.ShellSearchingFiles(cx),
-			Loading:       func() bool { return sh.CommandFilesOnly.Get() && searching.Get() },
-			AutoFocus:     true,
-			OnSelect:      onSelect,
-			OnCancel:      func() { app.CommandOpen.Set(false) },
+	// narrowed is whether the palette opened on the files, the composer's commands or the workspaces. The modes are read only while it is open, so resetting them as it closes builds no new dialog in the middle of its closing motion.
+	wasNarrowed := false
+	narrowed := core.NewMemo(cx, func() bool {
+		if app.CommandOpen.Get() {
+			wasNarrowed = sh.CommandFilesOnly.Get() || sh.CommandComposerOnly.Get() || sh.CommandWorkspacesOnly.Get()
+		}
+		return wasNarrowed
+	})
+	// The placeholder names the prefixes where they work, so it follows the palette's mode, which is set as it opens.
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		placeholder := locales.CommandSearchPrefixes(cx)
+		if narrowed.Get() {
+			placeholder = locales.CommandSearchPlaceholder(cx)
+		}
+		return ui.CommandDialog{
+			TestID: "command-center-dialog",
+			Open:   app.CommandOpen.Get,
+			OnOpenChange: func(open bool, _ base.Reason) {
+				app.CommandOpen.Set(open)
+			},
+			OnClose: func() {
+				if slotFocus {
+					slotFocus = false
+					sh.FocusAttentionSlot.Set(true)
+				}
+			},
+			Command: ui.Command{
+				TestID:        "command-center-palette",
+				Items:         items,
+				Query:         func() *string { q := query.Get(); return &q },
+				OnQueryChange: onQuery,
+				Filter:        filter,
+				Header:        digitKeys,
+				RenderItem:    func(e base.CommandEntry) core.Node { return commandRow(cx, e) },
+				Placeholder:   placeholder,
+				EmptyText:     locales.CommandNoResults(cx),
+				LoadingText:   locales.ShellSearchingFiles(cx),
+				Loading:       func() bool { return sh.CommandFilesOnly.Get() && searching.Get() },
+				AutoFocus:     true,
+				OnSelect:      onSelect,
+				OnCancel:      func() { app.CommandOpen.Set(false) },
+			},
+		}
+	})
+}
+
+// commandRow draws a palette row as ui.CommandRow does; a Needs you row leads with the digit that opens it.
+func commandRow(cx *core.Scope, e base.CommandEntry) core.Node {
+	if !strings.HasPrefix(e.ID, "needs:") {
+		return ui.CommandRow(cx, e)
+	}
+	colors := ui.ColorsOf(cx)
+	digit := e.ShortcutLabel
+	e.ShortcutLabel = ""
+	return core.View{
+		TestID: "cc-needs-" + e.Shortcut,
+		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 4, BorderWidth: 1},
+				StyleFunc: func() core.Style {
+					return core.Style{BorderColor: colors.Line()}
+				},
+				Children: []core.Node{
+					core.Text{Content: digit, Style: ui.TypeCaption.Merge(core.Style{FontWeight: core.FontWeightMedium}), StyleFunc: ui.Colored(colors.Muted)},
+				},
+			},
+			ui.CommandRow(cx, e),
 		},
 	}
 }
@@ -364,9 +536,9 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 		base.CommandItem{ID: "action:new-workspace", Label: locales.NewWorkspace(cx), Group: actions, Icon: lucide.Plus()},
 		base.CommandItem{ID: "action:add-project", Label: locales.ShellAddProject(cx), Group: actions, Icon: lucide.FolderPlus()},
 		base.CommandItem{ID: "action:new-window", Label: locales.ShellNewWindow(cx), Group: actions, Icon: lucide.AppWindow()},
-		base.CommandItem{ID: "action:launch-arena", Label: locales.ArenaTitle(cx), Keywords: []string{locales.FleetLaunchArena(cx)}, Group: actions, Icon: lucide.GitFork()},
+		base.CommandItem{ID: "action:launch-arena", Label: locales.PaletteArena(cx), Keywords: []string{locales.ArenaTitle(cx), locales.FleetLaunchArena(cx)}, Group: actions, Icon: lucide.GitFork()},
 		base.CommandItem{ID: "action:open-fleet", Label: locales.NavFleet(cx), Group: actions, Icon: lucide.LayoutGrid()},
-		base.CommandItem{ID: "action:demo-workspace", Label: locales.WelcomeStartDemo(cx), Group: actions, Icon: lucide.Sparkles()},
+		base.CommandItem{ID: "action:demo-workspace", Label: locales.PaletteStartDemo(cx), Keywords: []string{locales.WelcomeStartDemo(cx)}, Group: actions, Icon: lucide.Sparkles()},
 		base.CommandItem{ID: "action:search-chats", Label: locales.SearchChatsTitle(cx), Group: actions, Icon: lucide.Search()},
 		base.CommandItem{ID: "action:search-content", Label: locales.ContentSearchTitle(cx), Keywords: []string{"grep", "find in files"}, Group: actions, Icon: lucide.TextSearch()},
 		base.CommandItem{ID: "action:model-browser", Label: locales.ModelBrowserTitle(cx), Group: actions, Icon: lucide.Cpu()},
@@ -389,6 +561,12 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 	if app.SelectedWorkspaceID.Get() != "" {
 		out = append(out, base.CommandItem{ID: "action:split-pane", Label: locales.PaneSplitReview(cx), Keywords: []string{"split", "side by side"}, Group: actions, Icon: lucide.Columns2(), Checked: app.SplitPane.Get() == state.PaneDiff})
 		out = append(out, base.CommandItem{ID: "action:agent-split", Label: locales.AgentSplitToggle(cx), Keywords: []string{"split", "side by side"}, Group: actions, Icon: lucide.Columns2(), Checked: app.SplitPane.Get() == state.PaneAgentChat})
+		dictate, dictateIcon := locales.ComposerVoice(cx), lucide.Mic()
+		if app.VoiceRecording.Get() {
+			dictate, dictateIcon = locales.ComposerVoiceStop(cx), lucide.MicOff()
+		}
+		out = append(out, base.CommandItem{ID: "action:voice-dictate", Label: dictate, Keywords: []string{"voice", "dictation", "microphone"}, Group: actions, Icon: dictateIcon})
+		out = append(out, taskItems(cx)...)
 	}
 	if len(sh.SelectedWorkspaceIDs.Get()) > 0 {
 		out = append(out, base.CommandItem{ID: "action:archive-selected", Label: locales.ShellArchiveSelected(cx, len(sh.SelectedWorkspaceIDs.Get())), Group: actions, Icon: lucide.Archive()})
@@ -440,6 +618,10 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 				out = append(out, base.CommandItem{ID: "review:" + a.ID, Label: shortcuts.Label(cx, a.ID), Group: review, Icon: lucide.GitCompare(), Shortcut: app.Shell.ShortcutCombo(a.ID)})
 			}
 		}
+		// The comment column's Send to menu posts the notes as a review of the open change request when their lines are its lines.
+		if pr := app.ReviewNotes.PR(); pr != nil && pr.State == "open" {
+			out = append(out, base.CommandItem{ID: "action:post-pr-review", Label: locales.DiffPostPRReview(cx), Group: review, Icon: lucide.GitPullRequest(), Disabled: !app.ReviewNotes.CanPostPRReview()})
+		}
 	}
 	out = append(out, base.CommandItem{ID: "action:copy-browser-host", Label: locales.BrowserCopyHostName(cx), Description: app.Browser.HostLabel, Group: panes, Icon: lucide.Copy()})
 
@@ -481,8 +663,31 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 	out = append(out, files...)
 
 	out = append(out, workspaceItems(cx, app)...)
+	out = append(out, agentItems(cx, app)...)
 
-	// Agents
+	return withShortcuts(cx, app, out)
+}
+
+// paletteItems are the rows a query that is not empty searches in q's scope, the workspace files among them for a search of every row.
+func paletteItems(cx *core.Scope, app *state.AppState, q paletteQuery, files func() []base.CommandItem) []base.CommandItem {
+	switch q.Scope {
+	case scopeActions:
+		return actionItems(cx, app)
+	case scopeAgents:
+		return agentItems(cx, app)
+	case scopeForge:
+		return forgeItems(cx, app)
+	case scopeSettings:
+		return settingItems(cx)
+	case scopeWorkspaces:
+		return filteredWorkspaceItems(cx, app, q)
+	}
+	return commandItems(cx, app, files())
+}
+
+// agentItems are the palette's agent rows, the live agents of the active host, which "@" searches alone.
+func agentItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
+	var out []base.CommandItem
 	for _, a := range app.Agents.Get() {
 		if a.Archived {
 			continue
@@ -495,8 +700,314 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 			Icon:        theme.ProviderIconSVG(a.Provider, app.ProviderExtends(a.Provider), cx.Dark()),
 		})
 	}
+	return out
+}
 
-	return withShortcuts(cx, app, out)
+// isEntityRow reports whether a palette row stands for a workspace, an agent or a file rather than an action.
+func isEntityRow(id string) bool {
+	for _, prefix := range []string{"ws:", "archived:", "agent:", "file:"} {
+		if strings.HasPrefix(id, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// actionItems are the rows ">" searches: every row of commandItems that acts rather than opens a workspace, an agent or a file.
+func actionItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
+	return slices.DeleteFunc(commandItems(cx, app, nil), func(it base.CommandItem) bool { return isEntityRow(it.ID) })
+}
+
+// paletteNeeds are the workspaces of the empty query's Needs you rows: the first paletteDigitKeys of the attention ranking that wait on the user to act, those up to a usage limit, as the Dock badge counts them (state.BadgeCount).
+func paletteNeeds(app *state.AppState) []state.RankedWorkspace {
+	var out []state.RankedWorkspace
+	for _, r := range state.RankWorkspaces(app.Workspaces.Get(), app.Agents.Get(), time.Now()) {
+		if r.Kind > state.AttentionUsageLimited || len(out) == paletteDigitKeys {
+			break
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// paletteRecentMax bounds the empty query's Recent rows.
+const paletteRecentMax = 5
+
+// triageItems are the rows of the empty query: Needs you, numbered for the digits that open them, Recent and the actions that apply now.
+func triageItems(cx *core.Scope, app *state.AppState, needs []state.RankedWorkspace) []base.CommandItem {
+	agents := app.Agents.Get()
+	host := app.ActiveHostName()
+	group := locales.InboxNeedsYou(cx)
+	var out []base.CommandItem
+	waiting := make(map[string]bool, len(needs))
+	for i, r := range needs {
+		waiting[r.Workspace.ID] = true
+		where := projectName(app, r.Workspace)
+		if where != "" {
+			where += " · "
+		}
+		out = append(out, base.CommandItem{
+			ID:          "needs:" + r.Workspace.ID,
+			Label:       cmp.Or(r.Workspace.Title, r.Workspace.ID),
+			Description: state.WaitSummary(r, agents),
+			Group:       group,
+			Leading:     attentionGlyph(cx, r.Kind),
+			Trailing:    core.Text{Content: where + host, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1)}), StyleFunc: ui.Colored(ui.ColorsOf(cx).Faint)},
+			Shortcut:    strconv.Itoa(i + 1),
+		})
+	}
+	out = append(out, recentItems(cx, app, waiting)...)
+	return append(out, verbItems(cx, app, len(needs) > 0)...)
+}
+
+// recentItems are the empty query's Recent rows: the agents last shown in the main view, one per workspace, without the agent on screen and the workspaces Needs you lists. A row shows the key that opens its workspace by its place in the sidebar.
+func recentItems(cx *core.Scope, app *state.AppState, waiting map[string]bool) []base.CommandItem {
+	sh := app.Shell
+	agents, workspaces := app.Agents.Get(), app.Workspaces.Get()
+	onScreen := ""
+	if app.ActiveNav.Get() == state.NavWorkspace {
+		onScreen = app.SelectedAgentID.Get()
+	}
+	order := sh.VisibleWorkspaceOrder()
+	now := time.Now()
+	group := locales.PaletteRecent(cx)
+	seen := map[string]bool{}
+	var out []base.CommandItem
+	for _, id := range app.RecentAgentIDs() {
+		if len(out) == paletteRecentMax {
+			break
+		}
+		i := slices.IndexFunc(agents, func(a protocol.AgentSnapshot) bool { return a.ID == id })
+		if i < 0 || agents[i].Archived || id == onScreen {
+			continue
+		}
+		a := agents[i]
+		w := slices.IndexFunc(workspaces, func(w protocol.Workspace) bool { return w.ID == a.WorkspaceID })
+		if w < 0 || workspaces[w].Archived || waiting[a.WorkspaceID] || seen[a.WorkspaceID] {
+			continue
+		}
+		ws := workspaces[w]
+		seen[ws.ID] = true
+		key := ""
+		if n := sh.JumpHint(order, ws.ID); n > 0 {
+			key = sh.ShortcutCombo(state.WorkspaceJumpAction(n))
+		}
+		agentTitle := ""
+		if a.Title != ws.Title {
+			agentTitle = a.Title
+		}
+		out = append(out, base.CommandItem{
+			ID:          "recent:" + a.ID,
+			Label:       cmp.Or(ws.Title, ws.ID),
+			Description: agentTitle,
+			Group:       group,
+			Leading:     attentionGlyph(cx, state.RankWorkspace(ws, agents, now).Kind),
+			Shortcut:    key,
+		})
+	}
+	return out
+}
+
+// verbItems are the empty query's actions: the verbs that apply now, approve and deny on the attention slot's card, the next workspace that needs the user, Ship with the step its button shows, sending review comments, stopping the agent, Done, Snooze, opening Review and a new task.
+func verbItems(cx *core.Scope, app *state.AppState, needsUser bool) []base.CommandItem {
+	sh := app.Shell
+	inWorkspace := app.ActiveNav.Get() == state.NavWorkspace && app.SelectedWorkspace() != nil
+	running := false
+	if a := app.SelectedAgent(); inWorkspace && a != nil {
+		running = a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing
+	}
+	ship := false
+	if inWorkspace && !app.CompactLayout.Get() {
+		primary, _ := app.Ship.Action()
+		ship = primary.Kind != state.ShipNone && !primary.Disabled()
+	}
+	verbs := []struct {
+		id    string
+		label func() string
+		icon  func() *core.SVG
+		shown bool
+	}{
+		{"attention.approve", nil, lucide.ShieldCheck, app.Slot.Offers("attention.approve")},
+		{"attention.deny", nil, lucide.ShieldX, app.Slot.Offers("attention.deny")},
+		{"workspace.navigate.next_attention", nil, lucide.ArrowRight, needsUser},
+		{"ship.primary", func() string { return workspace.ShipPrimaryLabel(cx, app) }, lucide.GitPullRequest, ship},
+		{"review.sendNotes", nil, lucide.MessageSquareText, inWorkspace && len(app.ReviewNotes.Sendable()) > 0},
+		{"agent.interrupt", nil, lucide.Square, running},
+		{"workspace.done_next", nil, lucide.CircleCheck, inWorkspace},
+		{"snooze", func() string { return locales.PaletteSnooze(cx) }, lucide.Moon, inWorkspace},
+		{"pane.review.toggle", nil, lucide.FileDiff, inWorkspace && app.ActivePane.Get() != state.PaneDiff},
+		{"workspace.new", nil, lucide.Plus, true},
+	}
+	group := locales.ShellGroupActions(cx)
+	var out []base.CommandItem
+	for _, v := range verbs {
+		if !v.shown {
+			continue
+		}
+		label, key := "", ""
+		if v.label != nil {
+			label = v.label()
+		} else {
+			label = shortcuts.Label(cx, v.id)
+		}
+		// A key that works only where the palette took the focus from shows on no row.
+		if a, ok := state.ShortcutActionByID(v.id); ok && !a.Scope.Focused() {
+			key = sh.ShortcutCombo(v.id)
+		}
+		out = append(out, base.CommandItem{ID: "verb:" + v.id, Label: label, Group: group, Icon: v.icon(), Shortcut: key})
+	}
+	return out
+}
+
+// attentionGlyph is a row's status glyph for attention kind k, in its color.
+func attentionGlyph(cx *core.Scope, k state.AttentionKind) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.Icon{
+		SVG:       theme.AttentionGlyph(k)(),
+		Label:     theme.AttentionLabel(cx, k),
+		Style:     core.Style{Width: core.Pt(16), Height: core.Pt(16)},
+		StyleFunc: func() core.Style { return core.Style{Color: theme.AttentionColor(k, cx.Dark(), colors.Faint())} },
+	}
+}
+
+// projectName is the name of workspace w's project, "" when it has none the host lists.
+func projectName(app *state.AppState, w protocol.Workspace) string {
+	for _, p := range app.Projects.Get() {
+		if p.ID == w.ProjectID {
+			return p.Name
+		}
+	}
+	return ""
+}
+
+// taskItems open the open workspace's task drawer on each issue tracker, as the workspace header's ⋯ Tasks does.
+func taskItems(cx *core.Scope) []base.CommandItem {
+	group := locales.PaletteForgeGroup(cx)
+	return []base.CommandItem{
+		{ID: "tasks:" + state.TaskSourceForge, Label: locales.GitIssuesTitle(cx), Keywords: []string{locales.WorkspaceTasks(cx)}, Group: group, Icon: lucide.CircleDot()},
+		{ID: "tasks:" + state.TaskSourceLinear, Label: "Linear", Keywords: []string{locales.WorkspaceTasks(cx)}, Group: group, Icon: lucide.ListTodo()},
+		{ID: "tasks:" + state.TaskSourceJira, Label: "Jira", Keywords: []string{locales.WorkspaceTasks(cx)}, Group: group, Icon: lucide.ListTodo()},
+	}
+}
+
+// forgeItemID is the palette row of a forge issue or change request.
+func forgeItemID(it protocol.ForgeItem) string {
+	return "forge:" + it.Kind + ":" + strconv.Itoa(it.Number)
+}
+
+// forgeItems are the rows "#" searches: the active host's workspaces with a change request, which open the workspace; the open issues and change requests of the open workspace's repository, which attach to its prompt as the composer's "#" does; and the task drawer's trackers.
+func forgeItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
+	group := locales.PaletteForgeGroup(cx)
+	var out []base.CommandItem
+	for _, w := range app.Workspaces.Get() {
+		if w.Archived || w.CheckoutStatus == nil || w.CheckoutStatus.PullRequest == nil {
+			continue
+		}
+		pr := w.CheckoutStatus.PullRequest
+		def := protocol.LookupForgeDefinition(cmp.Or(pr.Forge, "github"))
+		number := def.ChangeRequestPrefix + strconv.Itoa(pr.Number)
+		out = append(out, base.CommandItem{
+			ID:          "ws:" + w.ID,
+			Label:       number + " " + pr.Title,
+			Description: w.Title,
+			Keywords:    []string{w.Title, w.Branch},
+			Group:       group,
+			Icon:        lucide.GitPullRequest(),
+		})
+	}
+	if app.SelectedWorkspace() == nil {
+		return out
+	}
+	for _, it := range app.ForgeComposer.Items.Get() {
+		icon := lucide.CircleDot()
+		if it.Kind == protocol.ForgeItemChangeRequest {
+			icon = lucide.GitPullRequest()
+		}
+		out = append(out, base.CommandItem{
+			ID:          forgeItemID(it),
+			Label:       state.ForgeItemLabel(it),
+			Description: strings.Join(it.Labels, ", "),
+			Keywords:    it.Labels,
+			Group:       group,
+			Icon:        icon,
+		})
+	}
+	return append(out, taskItems(cx)...)
+}
+
+// settingItems are the rows "," searches: Settings' sections, then every setting of state.SettingsIndex under the group and section that show it, each of which opens Settings on it.
+func settingItems(cx *core.Scope) []base.CommandItem {
+	group := locales.NavSettings(cx)
+	type where struct {
+		path string
+		icon func() *core.SVG
+	}
+	sections := make(map[string]where, len(state.SettingsSections))
+	var out []base.CommandItem
+	for _, sec := range state.SettingsSections {
+		label, sectionGroup, icon := screens.SettingsSectionInfo(cx, sec)
+		path := label
+		if sectionGroup != "" && sectionGroup != label {
+			path = sectionGroup + " › " + label
+		}
+		sections[sec.ID] = where{path, icon}
+		description := sectionGroup
+		if sectionGroup == label {
+			description = ""
+		}
+		out = append(out, base.CommandItem{ID: "setting:" + sec.ID, Label: label, Description: description, Group: group, Icon: icon()})
+	}
+	msgs := locales.For(cx)
+	for _, e := range state.SettingsIndex {
+		sec := sections[e.Section]
+		out = append(out, base.CommandItem{ID: "setting:" + e.ID, Label: e.Title(msgs), Description: sec.path, Keywords: e.Keywords, Group: group, Icon: sec.icon()})
+	}
+	return out
+}
+
+// hostWorkspaceID is the palette row of another host's workspace.
+func hostWorkspaceID(hw state.HostWorkspace) string {
+	return "hostws:" + hw.HostID + "/" + hw.Workspace.ID
+}
+
+// filteredWorkspaceItems are the workspaces q's filters keep: with is:archived the archived ones, which their row brings back, else the active ones; with label: those with a label of that name; with host: those of a host of that name, other saved hosts' among them, which their row switches to.
+func filteredWorkspaceItems(cx *core.Scope, app *state.AppState, q paletteQuery) []base.CommandItem {
+	labels := map[string]string{}
+	for _, l := range app.Labels.Get() {
+		labels[l.ID] = l.Name
+	}
+	host := app.ActiveHostName()
+	var out []base.CommandItem
+	for _, w := range app.Workspaces.Get() {
+		if w.Archived != q.Archived {
+			continue
+		}
+		names := make([]string, 0, len(w.LabelIDs))
+		for _, id := range w.LabelIDs {
+			if n, ok := labels[id]; ok {
+				names = append(names, n)
+			}
+		}
+		if !matchesAll(q.Labels, names) || !matchesAll(q.Hosts, []string{host}) {
+			continue
+		}
+		item := base.CommandItem{ID: "ws:" + w.ID, Label: w.Title, Description: w.Branch, Keywords: names, Group: locales.NavWorkspaces(cx), Icon: lucide.Folder()}
+		if w.Archived {
+			item.ID, item.Group, item.Icon = "archived:"+w.ID, locales.ShellGroupArchived(cx), lucide.ArchiveRestore()
+		}
+		out = append(out, item)
+	}
+	// Other hosts list their active workspaces without the labels, which are each host's own.
+	if q.Archived || len(q.Labels) > 0 {
+		return out
+	}
+	for _, hw := range app.RemoteWorkspaces.Get() {
+		if !matchesAll(q.Hosts, []string{hw.HostName}) {
+			continue
+		}
+		out = append(out, base.CommandItem{ID: hostWorkspaceID(hw), Label: hw.Workspace.Title, Description: hw.HostName, Keywords: []string{hw.Workspace.Branch}, Group: locales.HostOtherHosts(cx), Icon: lucide.Server()})
+	}
+	return out
 }
 
 // commandShortcuts maps the palette's rows to the keyboard actions they perform.
@@ -590,6 +1101,7 @@ func agentControlItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 	out = append(out,
 		base.CommandItem{ID: "agent-side-chat", Label: locales.SideChatAsk(cx), Group: group, Icon: lucide.MessageSquarePlus()},
 		base.CommandItem{ID: "agent-fork", Label: locales.AgentFork(cx), Keywords: []string{"fork agent"}, Group: group, Icon: lucide.GitFork()},
+		base.CommandItem{ID: "agent-rewind", Label: locales.AgentRewind(cx), Keywords: []string{"rewind", "undo turn"}, Group: group, Icon: lucide.RotateCcw()},
 		base.CommandItem{ID: "agent-regenerate-title", Label: locales.TitleRegenerate(cx), Group: group, Icon: lucide.Sparkles()},
 		base.CommandItem{ID: "agent-export", Label: locales.ChatExportMarkdown(cx), Group: group, Icon: lucide.Download()},
 		base.CommandItem{ID: "agent-copy-link", Label: locales.ComposerCopyAgentLink(cx), Group: group, Icon: lucide.Link()},

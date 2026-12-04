@@ -68,6 +68,25 @@ var legacyVisibleActions = []struct {
 	{"tab-git", locales.PaneGit},
 	{"tab-browser", locales.PaneBrowser},
 	{"tab-scripts", locales.PaneScripts},
+	{"git-issues-btn", locales.GitIssuesTitle},
+	{"git-linear-btn", func(*core.Scope) string { return "Linear" }},
+	{"git-jira-btn", func(*core.Scope) string { return "Jira" }},
+	{"btn-pr-queue-agent", func(cx *core.Scope) string { return shortcuts.Label(cx, "review.sendNotes") }},
+	{"btn-review-notes", locales.PaneDiff},
+	{"btn-post-pr-review", locales.DiffPostPRReview},
+	{"btn-voice-dictate", locales.ComposerVoice},
+	{"btn-rewind-agent", locales.AgentRewind},
+	{"bots-new-chat", locales.AgentNew},
+}
+
+// legacyScopedActions are the buttons the app showed before the redesign whose action a prefixed search of the command center reaches: prefix and the row's label are what the user types.
+var legacyScopedActions = []struct {
+	button, prefix string
+	label          func(*core.Scope) string
+}{
+	{"btn-auto-compact", ",", locales.SettingsAutoCompact},
+	{"btn-attach-forge", "#", func(*core.Scope) string { return "#12 Login redirect loops" }},
+	{"git-issues-btn", "#", locales.GitIssuesTitle},
 }
 
 // paletteRows renders the command center's rows for a workspace with an agent on screen and a composer draft, where every context-dependent row shows, and returns them with the scope they were built in. The app connects to a port nothing listens on, so no host replaces the workspace.
@@ -96,6 +115,8 @@ func paletteRows(t *testing.T) (*nsgotest.App, *state.AppState, func() ([]base.C
 		app.Agents.Set([]protocol.AgentSnapshot{{ID: "agent-1", WorkspaceID: "ws-1", Title: "Fix login"}})
 		app.SelectedAgentID.Set("agent-1")
 		app.ComposerDraft.Set("draft")
+		app.CheckoutStatus.Set(&protocol.CheckoutStatus{IsGitRepo: true, PullRequest: &protocol.PullRequestInfo{Number: 7, Title: "Fix login", State: "open"}})
+		app.ForgeComposer.Items.Set([]protocol.ForgeItem{{Kind: protocol.ForgeItemIssue, Forge: "github", Number: 12, Title: "Login redirect loops"}})
 	})
 	ui.Settle()
 	return ui, app, func() ([]base.CommandItem, *core.Scope) { return items, scope }
@@ -240,6 +261,20 @@ func TestLegacyVisibleActionsStayInThePalette(t *testing.T) {
 		})
 		if !found {
 			t.Errorf("button %s's action (%q) cannot be found in the command center", b.button, label)
+		}
+	}
+}
+
+func TestLegacyScopedActionsStayInThePalette(t *testing.T) {
+	_, app, rows := paletteRows(t)
+	_, cx := rows()
+	for _, b := range legacyScopedActions {
+		label := b.label(cx)
+		q := parsePaletteQuery(b.prefix + label)
+		items := core.Untracked(cx, func() []base.CommandItem { return paletteItems(cx, app, q, func() []base.CommandItem { return nil }) })
+		found := slices.ContainsFunc(base.FilterCommands(items, q.Text), func(it base.CommandItem) bool { return it.Label == label })
+		if !found {
+			t.Errorf("button %s's action (%q) cannot be found by %q in the command center", b.button, label, b.prefix+label)
 		}
 	}
 }

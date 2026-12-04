@@ -28,6 +28,8 @@ commandCenter:
   message: 命令中心
 commandSearchPlaceholder:
   message: 搜索工作区、智能体、项目或操作...
+commandSearchPrefixes:
+  message: "搜索…  >动作  @智能体  #PR  ,设置  label: host: is:archived"
 commandNoResults:
   message: 没有匹配的命令
 sidebarFilterPlaceholder:
@@ -1130,6 +1132,18 @@ importSessionTitle:
   message: 导入历史会话
 paletteResumeSession:
   message: 恢复会话
+paletteRecent:
+  message: 最近
+paletteForgeGroup:
+  message: "PR 和 issue"
+paletteArena:
+  message: "Arena…"
+paletteStartDemo:
+  message: 开始演示
+paletteSnooze:
+  message: "稍后…"
+paletteNothingToRewind:
+  message: "没有可回退到的提示"
 importSessionPlaceholder:
   message: 按标题、提供商或路径筛选历史会话…
 voiceOverlayTitle:

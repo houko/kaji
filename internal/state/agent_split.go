@@ -246,6 +246,9 @@ func (s *AppState) OpenAgentSplitInMain() {
 	}
 }
 
+// RecentAgentIDs are the agents shown in the main view, most recent first (untracked), which the command center lists as recent.
+func (s *AppState) RecentAgentIDs() []string { return slices.Clone(s.recentAgents) }
+
 // recentOtherAgent is the agent the split opens by default: of workspace wsID ("" for any), not the one on screen, the most recently shown in the main view, else the most recently updated.
 func (s *AppState) recentOtherAgent(wsID string) string {
 	sel := s.SelectedAgentID.GetUntracked()

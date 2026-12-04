@@ -177,6 +177,12 @@ func shipMethodLabel(cx *core.Scope, method string) string {
 	return locales.ShipMethodSquash(cx)
 }
 
+// ShipPrimaryLabel is the text of the Ship button of the selected workspace (tracked): its next delivery step, which the command center's Ship row shows.
+func ShipPrimaryLabel(cx *core.Scope, app *state.AppState) string {
+	primary, _ := app.Ship.Action()
+	return shipStepLabel(cx, app, primary, changeRequestAbbrev(app))
+}
+
 // shipStepLabel is a step's text: the next thing to do.
 func shipStepLabel(cx *core.Scope, app *state.AppState, step state.ShipStep, cr string) string {
 	switch step.Kind {

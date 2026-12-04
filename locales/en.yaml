@@ -30,6 +30,9 @@ commandCenter:
   message: Command Center
 commandSearchPlaceholder:
   message: Search workspaces, agents, projects, or actions...
+commandSearchPrefixes:
+  message: "Search…  >actions  @agents  #PRs  ,settings  label: host: is:archived"
+  description: The command center's placeholder, which names the prefixes that narrow a search.
 commandNoResults:
   message: No matching commands
 sidebarFilterPlaceholder:
@@ -1138,6 +1141,18 @@ importSessionTitle:
   message: Import Historical Session
 paletteResumeSession:
   message: Resume session
+paletteRecent:
+  message: Recent
+paletteForgeGroup:
+  message: "PRs & issues"
+paletteArena:
+  message: "Arena…"
+paletteStartDemo:
+  message: Start demo
+paletteSnooze:
+  message: "Snooze…"
+paletteNothingToRewind:
+  message: "No prompt to rewind to"
 importSessionPlaceholder:
   message: Filter sessions by title, provider, or path…
 voiceOverlayTitle:

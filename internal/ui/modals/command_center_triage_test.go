@@ -1,0 +1,201 @@
+package modals
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/locales"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+func TestEmptyQuerySections(t *testing.T) {
+	ui, app, rows := paletteRows(t)
+	_, cx := rows()
+	now := time.Now()
+	question := protocol.AgentQuestionRequest{ID: "q-1", AgentID: "agent-3", Kind: "question", Questions: []protocol.AgentQuestionItem{{Question: "Which cursor?"}}}
+	ui.Post(func() {
+		app.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Title: "Demo"}, {ID: "ws-2", Title: "Auth"}, {ID: "ws-3", Title: "Pagination"}, {ID: "ws-4", Title: "Docs"}})
+		app.Agents.Set([]protocol.AgentSnapshot{
+			{ID: "agent-1", WorkspaceID: "ws-1", Title: "Fix login"},
+			{ID: "agent-2", WorkspaceID: "ws-2", Title: "Auth", UpdatedAt: now, PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p-1", AgentID: "agent-2", ToolName: "Bash", Command: "go test ./..."}}},
+			{ID: "agent-3", WorkspaceID: "ws-3", Title: "Pagination", UpdatedAt: now.Add(-time.Hour), PendingQuestions: []protocol.AgentQuestionRequest{question}},
+			{ID: "agent-4", WorkspaceID: "ws-4", Title: "Write the docs"},
+		})
+		app.SelectedAgentID.Set("agent-4")
+	})
+	ui.Settle()
+	// agent-1 shows now, which leaves agent-4 the recent one.
+	ui.Post(func() { app.SelectedAgentID.Set("agent-1") })
+	ui.Settle()
+
+	items := core.Untracked(cx, func() []base.CommandItem { return triageItems(cx, app, paletteNeeds(app)) })
+	var groups []string
+	for _, it := range items {
+		if len(groups) == 0 || groups[len(groups)-1] != it.Group {
+			groups = append(groups, it.Group)
+		}
+	}
+	if want := []string{locales.InboxNeedsYou(cx), locales.PaletteRecent(cx), locales.ShellGroupActions(cx)}; !slices.Equal(groups, want) {
+		t.Fatalf("empty query sections %q, want %q", groups, want)
+	}
+
+	// Needs you ranks the permission before the question, numbered for the digits, each with what it waits on.
+	var needs []base.CommandItem
+	for _, it := range items {
+		if strings.HasPrefix(it.ID, "needs:") {
+			needs = append(needs, it)
+		}
+	}
+	if len(needs) != 2 || needs[0].ID != "needs:ws-2" || needs[1].ID != "needs:ws-3" {
+		t.Fatalf("Needs you rows %+v, want ws-2 then ws-3", needs)
+	}
+	for i, want := range []struct{ key, summary string }{{"1", "go test ./..."}, {"2", "Which cursor?"}} {
+		if needs[i].Shortcut != want.key || needs[i].Description != want.summary {
+			t.Errorf("Needs you row %d shows key %q and %q, want %q and %q", i, needs[i].Shortcut, needs[i].Description, want.key, want.summary)
+		}
+	}
+
+	// Recent lists the agent shown before, not the one on screen nor a workspace Needs you lists.
+	var recent []string
+	for _, it := range items {
+		if strings.HasPrefix(it.ID, "recent:") {
+			recent = append(recent, it.ID)
+			if it.Label != "Docs" || it.Description != "Write the docs" {
+				t.Errorf("recent row %+v, want the workspace over its agent", it)
+			}
+		}
+	}
+	if !slices.Equal(recent, []string{"recent:agent-4"}) {
+		t.Errorf("Recent rows %v, want agent-4's", recent)
+	}
+
+	// The actions are the verbs that apply, in their order, each with its key unless the key works only where the palette took the focus from.
+	var verbs []string
+	for _, it := range items {
+		if id, ok := strings.CutPrefix(it.ID, "verb:"); ok {
+			verbs = append(verbs, id)
+			a, isAction := state.ShortcutActionByID(id)
+			if !isAction {
+				continue
+			}
+			want := ""
+			if !a.Scope.Focused() {
+				want = core.Untracked(cx, func() string { return app.Shell.ShortcutCombo(id) })
+			}
+			if it.Shortcut != want {
+				t.Errorf("action %s shows key %q, want %q", id, it.Shortcut, want)
+			}
+		}
+	}
+	for _, id := range []string{"workspace.navigate.next_attention", "workspace.done_next", "snooze", "pane.review.toggle", "workspace.new"} {
+		if !slices.Contains(verbs, id) {
+			t.Errorf("the actions %v lack %s", verbs, id)
+		}
+	}
+	if slices.Contains(verbs, "attention.approve") || slices.Contains(verbs, "agent.interrupt") {
+		t.Errorf("the actions %v offer approving or stopping an agent that neither waits nor runs", verbs)
+	}
+	if i, j := slices.Index(verbs, "workspace.navigate.next_attention"), slices.Index(verbs, "workspace.new"); i > j {
+		t.Errorf("the actions %v are out of order", verbs)
+	}
+
+	// Approve and Deny join while the slot's card is a permission of the agent on screen.
+	ui.Post(func() {
+		agents := slices.Clone(app.Agents.GetUntracked())
+		agents[0].PendingPermissions = []protocol.AgentPermissionRequest{{ID: "p-2", AgentID: "agent-1", ToolName: "Edit"}}
+		app.Agents.Set(agents)
+	})
+	ui.Settle()
+	items = core.Untracked(cx, func() []base.CommandItem { return triageItems(cx, app, paletteNeeds(app)) })
+	var ids []string
+	for _, it := range items {
+		ids = append(ids, it.ID)
+	}
+	if !slices.Contains(ids, "verb:attention.approve") || !slices.Contains(ids, "verb:attention.deny") {
+		t.Errorf("rows %v lack Approve and Deny for the permission on show", ids)
+	}
+	if !slices.Contains(ids, "needs:ws-1") {
+		t.Errorf("rows %v lack the open workspace that now waits", ids)
+	}
+}
+
+func TestSettingRows(t *testing.T) {
+	_, _, rows := paletteRows(t)
+	_, cx := rows()
+	items := core.Untracked(cx, func() []base.CommandItem { return settingItems(cx) })
+	ids := map[string]base.CommandItem{}
+	for _, it := range items {
+		ids[it.ID] = it
+	}
+	for _, sec := range state.SettingsSections {
+		if _, ok := ids["setting:"+sec.ID]; !ok {
+			t.Errorf("section %s has no row", sec.ID)
+		}
+	}
+	for _, e := range state.SettingsIndex {
+		if _, ok := ids["setting:"+e.ID]; !ok {
+			t.Errorf("setting %s has no row", e.ID)
+		}
+	}
+	review := ids["setting:auto-review.model"]
+	if review.Description != locales.SettingsGroupAgents(cx)+" › "+locales.SettingsModels(cx) {
+		t.Errorf("the reviewer model's row says %q, want its group and section", review.Description)
+	}
+	if got := base.FilterCommands(items, "auto review model"); len(got) == 0 || got[0].ID != "setting:auto-review.model" {
+		t.Errorf(`",auto review model" finds %+v first, want the reviewer model`, got)
+	}
+}
+
+func TestPrefixedSearches(t *testing.T) {
+	ui, app, rows := paletteRows(t)
+	_, cx := rows()
+	ui.Post(func() {
+		app.Labels.Set([]protocol.WorkspaceLabel{{ID: "l-bug", Name: "Bug"}})
+		app.Workspaces.Set([]protocol.Workspace{
+			{ID: "ws-1", Title: "Demo", LabelIDs: []string{"l-bug"}},
+			{ID: "ws-2", Title: "Ship docs"},
+			{ID: "ws-old", Title: "Old ship", Archived: true},
+		})
+		app.RemoteWorkspaces.Set([]state.HostWorkspace{{HostID: "h-studio", HostName: "Studio", Workspace: protocol.Workspace{ID: "ws-r", Title: "Remote"}}})
+	})
+	ui.Settle()
+	search := func(query string) []string {
+		q := parsePaletteQuery(query)
+		items := core.Untracked(cx, func() []base.CommandItem { return paletteItems(cx, app, q, func() []base.CommandItem { return nil }) })
+		var out []string
+		for _, it := range base.FilterCommands(items, q.Text) {
+			out = append(out, it.ID)
+		}
+		return out
+	}
+	// ">" leaves out the workspaces and agents a plain search finds.
+	if got := search(">ship"); slices.Contains(got, "ws:ws-2") || !slices.Contains(got, "shortcut:ship.primary") {
+		t.Errorf(">ship finds %v, want the Ship action without the workspace", got)
+	}
+	if got := search("ship"); !slices.Contains(got, "ws:ws-2") {
+		t.Errorf("ship finds %v, want the workspace too", got)
+	}
+	if got := search("@fix"); !slices.Equal(got, []string{"agent:agent-1"}) {
+		t.Errorf("@fix finds %v, want the agent alone", got)
+	}
+	if got := search("is:archived"); !slices.Equal(got, []string{"archived:ws-old"}) {
+		t.Errorf("is:archived finds %v, want the archived workspace alone", got)
+	}
+	if got := search("label:bug"); !slices.Equal(got, []string{"ws:ws-1"}) {
+		t.Errorf("label:bug finds %v, want the labeled workspace", got)
+	}
+	if got := search("host:stud"); !slices.Equal(got, []string{"hostws:h-studio/ws-r"}) {
+		t.Errorf("host:stud finds %v, want the other host's workspace", got)
+	}
+	if got := search("host:" + strings.ToLower(core.Untracked(cx, app.ActiveHostName))); !slices.Contains(got, "ws:ws-2") || slices.Contains(got, "hostws:h-studio/ws-r") {
+		t.Errorf("host: of the active host finds %v, want its workspaces alone", got)
+	}
+	if got := search("#login"); !slices.Contains(got, "forge:issue:12") {
+		t.Errorf("#login finds %v, want the issue", got)
+	}
+}
