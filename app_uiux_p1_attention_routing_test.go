@@ -10,7 +10,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// TestKajiOpenAttention covers the "go handle it" entries: with the user on the Diff pane of one agent while its sibling waits on a permission, the sidebar row, workspace.navigate.next_attention and the Bots Open button each land on the sibling's chat with its permission card; a workspace with nothing pending opens as it was left; and the row's menu and drag still reference the agent and open the split.
+// TestKajiOpenAttention covers the "go handle it" entries: with the user on the Diff pane of one agent while its sibling waits on a permission, the sidebar row, workspace.navigate.next_attention and the Bots Open button each land on the sibling's chat with its permission card; a workspace with nothing pending opens as it was left; Bots' New starts a new-agent draft; and the row's menu and drag still reference the agent and open the split.
 func TestKajiOpenAttention(t *testing.T) {
 	app, cl, impl := startApprovalsTestApp(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -84,6 +84,15 @@ func TestKajiOpenAttention(t *testing.T) {
 	if app.Exists("id:pane-chat") {
 		t.Fatal("a workspace with nothing pending opened on its chat, not the Diff pane it was left on")
 	}
+
+	// The Bots screen's New starts the same new-agent draft as the chat's New: the chat, with no agent selected.
+	app.Press("id:nav-bots")
+	app.WaitFor("id:bots-new-chat", 3*time.Second)
+	app.Press("id:bots-new-chat")
+	app.WaitFor("id:pane-chat >> id:agent-composer", 3*time.Second)
+	app.WaitForGone("id:btn-archive-agent", 3*time.Second)
+	app.Press("id:agent-tab-" + impl.ID)
+	app.WaitFor("id:btn-archive-agent", 3*time.Second)
 
 	// 4. The row's menu references the agent and opens the split; the row dragged onto the chat's edge opens the split as well.
 	app.Press("id:tab-chat")

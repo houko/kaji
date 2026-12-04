@@ -146,10 +146,12 @@ func TestKajiPRLoopVisualAcceptance(t *testing.T) {
 	}
 	app.WaitForGone("id:pr-thread-reply-input-PRRT_1", 3*time.Second)
 
-	// Resolve flips to Unresolve and the thread is badged resolved; Unresolve reopens it.
+	// Resolve flips to Unresolve and the thread is badged resolved; Unresolve reopens it. The thread's actions stay disabled until the app hears back from gh, which comes after gh has logged the request.
+	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:btn-pr-thread-resolve-PRRT_1") })
 	app.Press("id:btn-pr-thread-resolve-PRRT_1")
 	app.WaitFor("id:btn-pr-thread-unresolve-PRRT_1", 5*time.Second)
 	waitForPRLoopRequest(t, stateDir, "resolveReviewThread(input")
+	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:btn-pr-thread-unresolve-PRRT_1") })
 	app.ScrollIntoView("id:btn-pr-thread-unresolve-PRRT_1")
 	app.Settle()
 	app.Screenshot("pr-loop/thread-resolved")
