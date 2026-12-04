@@ -90,7 +90,7 @@ func (f attentionRankFixture) sidebarOrder() []string {
 	return order
 }
 
-// TestKajiAttentionRank covers the shared attention ranking where it shows: a workspace whose agent asks for a permission shows the shield glyph named "Needs permission" in the sidebar, the other rows their own shapes, and the Dock badge counts the one workspace that waits on the user to act; and the sidebar holds its rows still while the pointer rests on it, letting a workspace that finishes meanwhile in once the pointer leaves, with a screen reader announcement.
+// TestKajiAttentionRank covers the shared attention ranking where it shows: a workspace whose agent asks for a permission shows the shield glyph named "Needs permission" in the sidebar, the other rows their own shapes, and the Dock badge counts the one workspace that waits on the user to act; and the sidebar holds its rows still while the pointer rests on it, letting a workspace that finishes meanwhile in once the pointer leaves, with a screen reader announcement, while a workspace the user opens shows at once.
 func TestKajiAttentionRank(t *testing.T) {
 	f := startAttentionRankApp(t)
 	app := f.app
@@ -145,4 +145,34 @@ func TestKajiAttentionRank(t *testing.T) {
 	if got := app.Find("id:ws-status-" + res.Workspace.ID).Props.Label; got != "Ready for review" {
 		t.Fatalf("new row's glyph is named %q, want Ready for review", got)
 	}
+
+	// 4. A workspace the user opens shows at once with the pointer still on the list: the frozen list holds back what arrives on its own, not what the user brought in.
+	app.Hover("id:ws-row-" + f.idle)
+	opened, err := f.cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: f.dir, Title: "Payment retries"})
+	if err != nil {
+		t.Fatalf("create the opened workspace: %v", err)
+	}
+	app.WaitUntil(5*time.Second, func() bool { return f.pendingWhileFrozen() == 1 })
+	if app.Exists("id:ws-row-" + opened.Workspace.ID) {
+		t.Fatal("a workspace that arrived under the pointer joined the frozen list")
+	}
+	app.Post(func() { f.st.SelectWorkspace(opened.Workspace.ID) })
+	app.WaitFor("id:ws-row-"+opened.Workspace.ID, 3*time.Second)
+	app.HoverOut()
+}
+
+// pendingWhileFrozen is how many rows the frozen sidebar holds back.
+func (f attentionRankFixture) pendingWhileFrozen() int {
+	var mu sync.Mutex
+	n := 0
+	f.app.Post(func() {
+		v := core.Untracked(f.st.Scope, f.st.Shell.SidebarPendingWhileFrozen)
+		mu.Lock()
+		n = v
+		mu.Unlock()
+	})
+	f.app.Settle()
+	mu.Lock()
+	defer mu.Unlock()
+	return n
 }

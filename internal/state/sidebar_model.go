@@ -81,16 +81,33 @@ func (sh *ShellUIState) snapshotSidebar() {
 	sh.SidebarFrozen.Set(core.Untracked(cx, sh.sidebarSectionsNow))
 }
 
-// watchSidebarFreeze holds the new layout when the user changes what the sidebar shows while it is frozen (a mode, grouping, filter or collapsed tree), so rows the change brings in show at once instead of waiting as new rows.
+// watchSidebarFreeze holds the new layout when the user changes what the sidebar shows while it is frozen (a mode, grouping, filter or collapsed tree), or opens a workspace the frozen layout does not have (one just made from the empty list's demo button, the New Workspace dialog or the command palette), so rows the user brought in show at once instead of waiting as new rows.
 func (sh *ShellUIState) watchSidebarFreeze(cx *core.Scope) {
 	cx.Effect(func() {
 		view := sh.sidebarView()
+		opened := sh.app.SelectedWorkspaceID.Get()
+		sh.app.Workspaces.Get()
 		cx.Untrack(func() {
-			if sh.freezeHeld != 0 && view != sh.frozenView {
+			if sh.freezeHeld == 0 {
+				return
+			}
+			if view != sh.frozenView || (opened != "" && !sectionsHave(sh.SidebarFrozen.Get(), opened) && sectionsHave(sh.sidebarSectionsNow(), opened)) {
 				sh.snapshotSidebar()
 			}
 		})
 	})
+}
+
+// sectionsHave reports whether a row of secs is workspace wsID.
+func sectionsHave(secs []SidebarSection, wsID string) bool {
+	for _, sec := range secs {
+		for _, w := range sec.Workspaces {
+			if w.ID == wsID {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // sidebarView names what the sidebar is asked to show (tracked), apart from the workspaces themselves.
