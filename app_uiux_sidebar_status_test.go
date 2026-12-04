@@ -200,6 +200,8 @@ func TestKajiSidebarStatus(t *testing.T) {
 
 // TestKajiSidebarFooterNarrow renders the sidebar narrower than its desktop width: the footer's destinations show their icons alone, still named for assistive technology, with a tooltip that names them with their key.
 func TestKajiSidebarFooterNarrow(t *testing.T) {
+	// Keep the host's own provider usage out of the usage bar.
+	t.Setenv("HOME", t.TempDir())
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
