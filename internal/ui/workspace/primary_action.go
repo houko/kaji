@@ -69,8 +69,17 @@ func PrimaryAction(cx *core.Scope, app *state.AppState) core.Node {
 		if failed() {
 			app.Ship.Dismiss()
 		}
-		press(view.Get().primary)
+		press(view.GetUntracked().primary)
 	}
+	// ship.primary presses the button, as a click does.
+	cx.Effect(func() {
+		if app.Ship.PressPrimary.Get() {
+			cx.Untrack(func() {
+				app.Ship.PressPrimary.Set(false)
+				pressPrimary()
+			})
+		}
+	})
 
 	return core.View{
 		TestID: "ship-action",

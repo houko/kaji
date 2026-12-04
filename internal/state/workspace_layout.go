@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -19,6 +20,8 @@ type WorkspaceLayout struct {
 	// SplitAgent is the agent a PaneAgentChat split shows; SplitRatio is the split pane's share of the pane row, 0 for an even split.
 	SplitAgent string  `json:"splitAgent,omitempty"`
 	SplitRatio float64 `json:"splitRatio,omitempty"`
+	// ToolPanes are the tool panes opened in the workspace (AppState.OpenToolPanes).
+	ToolPanes []PaneKind `json:"toolPanes,omitempty"`
 }
 
 // workspaceSession is everything a workspace shows while the app runs, kept when the user switches away so its unsaved editor tabs, composer draft and panes come back as they were.
@@ -58,6 +61,7 @@ func (sh *ShellUIState) watchLayout(cx *core.Scope) {
 		sideChat := app.SideChatID.Get()
 		splitAgent := app.SplitAgentID.Get()
 		ratio := app.SplitRatio.Get()
+		tools := app.OpenToolPanes.Get()
 		cx.Untrack(func() {
 			wsID := app.SelectedWorkspaceID.GetUntracked()
 			if wsID == "" || sh.switching || sh.pendingRestore[wsID] {
@@ -67,7 +71,7 @@ func (sh *ShellUIState) watchLayout(cx *core.Scope) {
 			for _, t := range tabs {
 				paths = append(paths, t.Path)
 			}
-			sh.storeLayout(wsID, WorkspaceLayout{ActivePane: active, SplitPane: split, OpenFiles: paths, ActiveFile: cur, SideChat: sideChat, SplitAgent: splitAgent, SplitRatio: ratio})
+			sh.storeLayout(wsID, WorkspaceLayout{ActivePane: active, SplitPane: split, OpenFiles: paths, ActiveFile: cur, SideChat: sideChat, SplitAgent: splitAgent, SplitRatio: ratio, ToolPanes: tools})
 		})
 	})
 }
@@ -87,15 +91,8 @@ func (sh *ShellUIState) storeLayout(wsID string, l WorkspaceLayout) {
 }
 
 func sameLayout(a, b WorkspaceLayout) bool {
-	if a.ActivePane != b.ActivePane || a.SplitPane != b.SplitPane || a.ActiveFile != b.ActiveFile || a.SideChat != b.SideChat || a.SplitAgent != b.SplitAgent || a.SplitRatio != b.SplitRatio || len(a.OpenFiles) != len(b.OpenFiles) {
-		return false
-	}
-	for i := range a.OpenFiles {
-		if a.OpenFiles[i] != b.OpenFiles[i] {
-			return false
-		}
-	}
-	return true
+	return a.ActivePane == b.ActivePane && a.SplitPane == b.SplitPane && a.ActiveFile == b.ActiveFile && a.SideChat == b.SideChat && a.SplitAgent == b.SplitAgent && a.SplitRatio == b.SplitRatio &&
+		slices.Equal(a.OpenFiles, b.OpenFiles) && slices.Equal(a.ToolPanes, b.ToolPanes)
 }
 
 // PurgeWorkspaceLayout forgets an archived workspace's tabs, as Paseo's purgeWorkspace does.
@@ -136,6 +133,7 @@ func (sh *ShellUIState) saveWorkspaceSession(wsID string) {
 		SideChat:   app.SideChatID.GetUntracked(),
 		SplitAgent: app.SplitAgentID.GetUntracked(),
 		SplitRatio: app.SplitRatio.GetUntracked(),
+		ToolPanes:  app.OpenToolPanes.GetUntracked(),
 	}
 	sh.sessions[wsID] = &workspaceSession{
 		layout:          layout,
@@ -161,6 +159,7 @@ func (sh *ShellUIState) restoreWorkspaceSession(wsID string) {
 	defer func() { sh.switching = false }()
 	app := sh.app
 	app.ComposerDraft.Set("")
+	app.TaskDrawer.Set("")
 	if sess, ok := sh.sessions[wsID]; ok {
 		app.OpenFiles.Set(sess.openFiles)
 		app.OpenFilePath.Set(sess.openFilePath)
@@ -181,6 +180,7 @@ func (sh *ShellUIState) restoreWorkspaceSession(wsID string) {
 	layouts := core.Untracked(app.Scope, sh.WorkspaceLayouts.Get)
 	l, ok := layouts[sh.layoutKey(wsID)]
 	if !ok {
+		app.OpenToolPanes.Set(nil)
 		app.ActivePane.Set(PaneChat)
 		app.SplitPane.Set("")
 		app.SideChatID.Set("")
@@ -195,6 +195,8 @@ func (sh *ShellUIState) restoreWorkspaceSession(wsID string) {
 }
 
 func (sh *ShellUIState) applyPanes(l WorkspaceLayout) {
+	// A layout saved before tool panes were tracked has them only as the shown panes.
+	sh.app.OpenToolPanes.Set(withShownToolPanes(l.ToolPanes, l.ActivePane, l.SplitPane))
 	active := l.ActivePane
 	if active == "" {
 		active = PaneChat
@@ -291,6 +293,75 @@ func (sh *ShellUIState) preferredAgent(wsID string) string {
 		}
 	}
 	return ""
+}
+
+// --- Panes: Chat, Review and PR always in the header, the tool panes there once opened ---
+
+// ToolPane reports whether k is a tool pane, which the header shows as a closable tab only once it opened, rather than among Chat, Review and PR.
+func ToolPane(k PaneKind) bool {
+	switch k {
+	case PaneTerminal, PaneEditor, PaneBrowser, PaneScripts:
+		return true
+	}
+	return false
+}
+
+// withShownToolPanes returns open with the tool panes among shown added at its end, in their order; open itself when none is new.
+func withShownToolPanes(open []PaneKind, shown ...PaneKind) []PaneKind {
+	next := open
+	for _, k := range shown {
+		if ToolPane(k) && !slices.Contains(next, k) {
+			next = append(slices.Clip(next), k)
+		}
+	}
+	return next
+}
+
+// watchToolPanes opens a tool pane's tab as it shows, in the main view or the split, whichever way it was opened: the header's ⋯, a key, the command center or a link.
+func (sh *ShellUIState) watchToolPanes(cx *core.Scope) {
+	app := sh.app
+	cx.Effect(func() {
+		active, split := app.ActivePane.Get(), app.SplitPane.Get()
+		cx.Untrack(func() {
+			open := app.OpenToolPanes.Get()
+			if next := withShownToolPanes(open, active, split); len(next) != len(open) {
+				app.OpenToolPanes.Set(next)
+			}
+		})
+	})
+}
+
+// CloseToolPane closes tool pane k's tab; the main view goes back to the chat if it showed k, and the split closes if it did.
+func (sh *ShellUIState) CloseToolPane(k PaneKind) {
+	app := sh.app
+	app.OpenToolPanes.Set(slices.DeleteFunc(slices.Clone(app.OpenToolPanes.GetUntracked()), func(p PaneKind) bool { return p == k }))
+	if app.SplitPane.GetUntracked() == k {
+		app.SplitPane.Set("")
+	}
+	if app.ActivePane.GetUntracked() == k {
+		app.ActivePane.Set(PaneChat)
+	}
+}
+
+// TogglePane shows pane k in the workspace view, or, when it already shows there, goes back to the pane shown before it (pane.review.toggle, pane.terminal.toggle): the chat when that pane is gone or its tab was closed.
+func (sh *ShellUIState) TogglePane(k PaneKind) bool {
+	app := sh.app
+	if app.SelectedWorkspaceID.GetUntracked() == "" {
+		return false
+	}
+	cur := app.ActivePane.GetUntracked()
+	if app.ActiveNav.GetUntracked() != NavWorkspace || cur != k {
+		app.ActiveNav.Set(NavWorkspace)
+		sh.paneBefore = cur
+		app.ActivePane.Set(k)
+		return true
+	}
+	back := sh.paneBefore
+	if back == "" || back == k || (ToolPane(back) && !slices.Contains(app.OpenToolPanes.GetUntracked(), back)) {
+		back = PaneChat
+	}
+	app.ActivePane.Set(back)
+	return true
 }
 
 // --- Editor tab commands (Paseo workspace-tabs/close/internal/bulk.ts) ---

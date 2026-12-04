@@ -89,15 +89,15 @@ hostStartDaemon:
 hostSwitch:
   message: 切换主机
 paneChat:
-  message: 智能体
+  message: "对话"
 paneTerminal:
   message: 终端
 paneEditor:
   message: 编辑器
 paneDiff:
-  message: 差异
+  message: "审阅"
 paneGit:
-  message: Git
+  message: "PR"
 paneBrowser:
   message: 浏览器
 paneScripts:
@@ -108,10 +108,12 @@ paneNewTab:
   message: 新建标签页
 paneCloseTab:
   message: 关闭标签页
-paneSplitRight:
-  message: 向右分屏
 paneSplitDown:
   message: 向下分屏
+paneSplitReview:
+  message: "并排审阅"
+paneSplitClose:
+  message: "关闭分屏"
 agentStatusInitializing:
   message: 启动中
 agentStatusIdle:
@@ -290,6 +292,20 @@ workspaceMirrorStop:
   message: "停止镜像"
 workspaceMirrorStopRestore:
   message: "停止并切回 {branch}"
+workspaceHeaderMore:
+  message: "更多工作区操作"
+workspaceSplitMenu:
+  message: "分屏"
+workspaceBoardStatus:
+  message: "看板：{status}"
+workspaceOpenExternal:
+  message: "在外部编辑器中打开"
+workspaceLabelsMenu:
+  message: "标签"
+workspaceTasks:
+  message: "任务"
+workspaceStatusMore:
+  message: "{count, plural, other {另外 # 条提示}}"
 agentMoveProposalDismiss:
   message: "拒绝"
 agentPRChecksFailed:
@@ -596,8 +612,6 @@ explorerFiles:
   message: 文件
 explorerChanges:
   message: 更改
-explorerScripts:
-  message: 脚本
 explorerNewFile:
   message: 新建文件
 explorerRefresh:
@@ -730,6 +744,8 @@ settingsInterfaceSize:
   message: 界面字号
 settingsCodeSize:
   message: 代码字号
+settingsShowWorkspaceTabs:
+  message: "工作区标签行"
 settingsEnterToSend:
   message: 按 Enter 发送
 settingsRelayEnabled:
@@ -2316,6 +2332,8 @@ shipResultStashed:
   message: 已 stash
 shipFailed:
   message: "{step}失败"
+shipPrimaryShortcut:
+  message: "执行 Ship 主操作"
 shipShowOutput:
   message: 查看完整输出
 shipOutputTitle:
@@ -3678,6 +3696,12 @@ botsUnreadError:
   message: "失败，尚未查看"
 shellNewTerminal:
   message: "新建终端"
+shellToggleReview:
+  message: "切换审阅"
+shellToggleTerminal:
+  message: "切换终端"
+shellWorkspaceTab:
+  message: "工作区标签"
 shellNewWindow:
   message: "新建窗口"
 shellNext:

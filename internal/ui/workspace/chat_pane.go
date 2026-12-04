@@ -27,9 +27,9 @@ import (
 // chatPane renders the Paseo agent conversation surface with multi-agent tabs,
 // streaming Markdown/Mermaid/Math timeline, collapsible reasoning, tool cards,
 // interactive permission prompts, and the full-featured composer.
-func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.Node {
+// chatPane is the selected agent's conversation over convState, the transcript state the workspace keeps for the composer dock under every pane.
+func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, convState *chat.ConversationState) core.Node {
 	colors := ui.ColorsOf(cx)
-	convState := chat.NewConversationState(cx)
 	dropActive := core.NewSignal(cx, false)
 	chatMoreOpen := core.NewSignal(cx, false)
 
@@ -464,8 +464,6 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 
 			// Review findings of an agent under review
 			reviewRunBar(cx, app),
-
-			ComposerDock(cx, app, convState),
 		},
 	}
 }

@@ -29,8 +29,6 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 	showPRForm := app.Ship.PRFormOpen
 	showOpenPRs := core.NewSignal(cx, false)
 	showPRActivity := core.NewSignal(cx, false)
-	showIssues := core.NewSignal(cx, false)
-	issueSource := core.NewSignal(cx, "github")
 	openPRs := core.NewSignalFunc(cx, []protocol.PullRequestInfo(nil), nil)
 	showNewBranch := core.NewSignal(cx, false)
 	newBranchName := core.NewSignal(cx, "")
@@ -53,10 +51,10 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 		return locales.GitCreatePR(cx)
 	}
 	activeIssues := func() []protocol.ForgeIssue {
-		if issueSource.Get() == "jira" {
+		switch app.TaskDrawer.Get() {
+		case state.TaskSourceJira:
 			return app.JiraIssues.Get()
-		}
-		if issueSource.Get() == "linear" {
+		case state.TaskSourceLinear:
 			return app.LinearIssues.Get()
 		}
 		return app.ForgeIssues.Get()
@@ -127,13 +125,18 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 		TestID: "pane-git",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			// Ship primary action: the next delivery step, its menu and its result.
-			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 12), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
-				StyleFunc: func() core.Style {
-					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+			// Ship primary action: the next delivery step, its menu and its result. The desktop header carries it; a compact window's header has no room, so it stays here.
+			core.Show{
+				When: app.CompactLayout.Get,
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 12), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
+						StyleFunc: func() core.Style {
+							return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+						},
+						Children: []core.Node{PrimaryAction(cx, app)},
+					}
 				},
-				Children: []core.Node{PrimaryAction(cx, app)},
 			},
 			// Branch + Pull toolbar
 			core.View{
@@ -249,40 +252,6 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 										app.Scope.Post(func() { app.NotifyInfo("Pulled latest commits") })
 										refresh()
 									}()
-								},
-							},
-							ui.Button{
-								TestID:   "git-issues-btn",
-								TextFunc: func() string { return locales.GitIssuesTitle(cx) },
-								Icon:     lucide.CircleDot,
-								Variant:  ui.ButtonOutline,
-								Size:     ui.SizeSmall,
-								OnPress: func() {
-									showIssues.Set(true)
-									issueSource.Set("github")
-									if ws := app.SelectedWorkspace(); ws != nil {
-										app.RefreshForgeIssues(ws.Cwd)
-									}
-								},
-							},
-							ui.Button{
-								TestID:  "git-linear-btn",
-								Text:    "Linear",
-								Icon:    lucide.ListTodo,
-								Variant: ui.ButtonOutline,
-								Size:    ui.SizeSmall,
-								OnPress: func() {
-									showIssues.Set(true)
-									issueSource.Set("linear")
-									app.RefreshLinearIssues()
-								},
-							},
-							ui.Button{
-								TestID: "git-jira-btn", Text: "Jira", Icon: lucide.ListTodo, Variant: ui.ButtonOutline, Size: ui.SizeSmall,
-								OnPress: func() {
-									showIssues.Set(true)
-									issueSource.Set("jira")
-									app.RefreshJiraIssues()
 								},
 							},
 							ui.Button{
@@ -755,9 +724,9 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 
-			// Unified GitHub and Linear task drawer.
+			// Unified forge, Linear and Jira task drawer, which the header's ⋯ → Tasks opens.
 			core.Show{
-				When: showIssues.Get,
+				When: func() bool { return app.TaskDrawer.Get() != "" },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						TestID: "git-issues-section",
@@ -779,10 +748,10 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 										if f := app.CurrentForge(); f != nil {
 											label = locales.GitForgeIssuesTitle(cx, protocol.LookupForgeDefinition(f.ID).DisplayName)
 										}
-										if issueSource.Get() == "linear" {
+										switch app.TaskDrawer.Get() {
+										case state.TaskSourceLinear:
 											label = "Linear"
-										}
-										if issueSource.Get() == "jira" {
+										case state.TaskSourceJira:
 											label = "Jira"
 										}
 										return fmt.Sprintf("%s (%d)", label, len(activeIssues()))
@@ -791,7 +760,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 										Icon:    lucide.X,
 										Size:    20,
 										Label:   "Close",
-										OnPress: func() { showIssues.Set(false) },
+										OnPress: func() { app.TaskDrawer.Set("") },
 									},
 								},
 							},
