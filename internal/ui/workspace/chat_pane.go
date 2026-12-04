@@ -47,35 +47,11 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 
 	conversation := newAgentConversation(cx, app, app.SelectedAgentID.Get, convState)
 	activeTimeline, timelineView := conversation.Timeline, conversation.View
-	isRunning := conversation.Running
 	toggleFind := func() {
 		if convState.SearchOpen() {
 			convState.CloseSearch()
 		} else {
 			convState.OpenSearch()
-		}
-	}
-
-	// Composer prompt recall (Up/Down from an empty composer through the prompts already sent).
-	var recall chatview.Recall
-	composerFocused := core.NewSignal(cx, false)
-	mentions, triggers := composerTriggers(cx, app)
-	// "#" lists the forge's items, which a list asks for once per query, so they load while the composer holds the focus over a checkout with a forge, once per workspace rather than on each keystroke.
-	cx.Effect(func() {
-		if composerFocused.Get() && app.CurrentForge() != nil {
-			app.EnsureForgeItems()
-		}
-	})
-	cx.Effect(func() {
-		app.SelectedAgentID.Get()
-		recall.Reset()
-	})
-	recallKey := func(up bool) {
-		text, ok := recall.Key(up, app.ComposerDraft.GetUntracked(), func() []string {
-			return chatview.SentMessages(activeTimeline.GetUntracked())
-		})
-		if ok {
-			app.ComposerDraft.Set(text)
 		}
 	}
 
@@ -486,157 +462,145 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 			// Conversation viewport
 			conversation.Viewport(cx, "agent-conversation", 760, func(cx *core.Scope) core.Node { return emptyChatState(cx, app) }, func() bool { return isCompact == nil || !isCompact() }),
 
-			// Interactive pending permission cards & structured question / plan approval cards
-			pendingPermissionsBar(cx, app, app.SelectedAgentID.Get),
-			pendingQuestionsBar(cx, app, app.SelectedAgentID.Get, composerFocused.Get),
-			usageLimitBar(cx, app),
-			agentMoveBar(cx, app),
+			// Review findings of an agent under review
 			reviewRunBar(cx, app),
-			compactHandoffDialog(cx, app),
 
-			// Messages waiting for the host to connect (outbox)
-			outboxDrawer(cx, app),
+			ComposerDock(cx, app, convState),
+		},
+	}
+}
 
-			// Interactive Agent Queue drawer (Send Now / Remove per queued message)
-			agentQueueDrawer(cx, app, app.SelectedAgentID.Get),
-
-			// Composer dock
-			core.View{
-				Style: core.Style{
-					Padding:    core.Edges{Top: 6, Right: 12, Bottom: 12, Left: 12},
-					FlexShrink: core.NoShrink,
-					AlignItems: core.AlignCenter,
-					Gap:        6,
-				},
+// ComposerDock is the dock at the bottom of the workspace: the attention slot, the tray of what goes on without the user, and the selected agent's composer, over conv's transcript when it stands over one (nil for none). A sent draft denies the permission on show in the slot with the draft as the reason, as its placeholder says.
+func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationState) core.Node {
+	timeline := core.NewMemoFunc(cx, func() []protocol.TimelineRow {
+		if id := app.SelectedAgentID.Get(); id != "" {
+			return app.TimelineSignal(id).Get()
+		}
+		return nil
+	}, nil)
+	isRunning := func() bool {
+		ag := app.SelectedAgent()
+		return ag != nil && (ag.Status == protocol.AgentStatusRunning || ag.Status == protocol.AgentStatusInitializing)
+	}
+	// Composer prompt recall (Up/Down from an empty composer through the prompts already sent).
+	var recall chatview.Recall
+	composerFocused := core.NewSignal(cx, false)
+	editor := &core.Ref{}
+	// The composer takes the keyboard back when the attention slot hands it over.
+	cx.Effect(func() {
+		if app.Shell.FocusComposer.Get() {
+			cx.Untrack(func() {
+				app.Shell.FocusComposer.Set(false)
+				editor.Focus()
+			})
+		}
+	})
+	mentions, triggers := composerTriggers(cx, app)
+	// "#" lists the forge's items, which a list asks for once per query, so they load while the composer holds the focus over a checkout with a forge, once per workspace rather than on each keystroke.
+	cx.Effect(func() {
+		if composerFocused.Get() && app.CurrentForge() != nil {
+			app.EnsureForgeItems()
+		}
+	})
+	cx.Effect(func() {
+		app.SelectedAgentID.Get()
+		recall.Reset()
+	})
+	recallKey := func(up bool) {
+		text, ok := recall.Key(up, app.ComposerDraft.GetUntracked(), func() []string {
+			return chatview.SentMessages(timeline.GetUntracked())
+		})
+		if ok {
+			app.ComposerDraft.Set(text)
+		}
+	}
+	placeholder := func() string {
+		if app.Slot.DeniesOnSend() {
+			return locales.AttentionDenyPlaceholder(cx)
+		}
+		return locales.ComposerPlaceholder(cx)
+	}
+	return core.View{
+		Style: core.Style{
+			Padding:    core.Edges{Top: 6, Right: 12, Bottom: 12, Left: 12},
+			FlexShrink: core.NoShrink,
+			AlignItems: core.AlignCenter,
+			Gap:        6,
+		},
+		Children: []core.Node{
+			AttentionSlot(cx, app),
+			composerTray(cx, app, timeline.Get),
+			composerDropTarget(cx, app, core.View{
+				Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760)},
+				// Focus anywhere in the composer, its accessories included, makes this the focused chat pane; the composer's own keys, Up and Down recall over an empty or recalled draft among them, follow its editor's focus.
+				OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
 				Children: []core.Node{
-					// Goal chip: the objective the daemon keeps the agent working toward
-					goalChip(cx, app, app.SelectedAgentID.Get),
-					// Ship chip: the agent is delivering the work through Ship
-					shipChip(cx, app, app.SelectedAgentID.Get),
-					// Composer tracks: latest task list, background work, and subagents
-					composerTracks(cx, app, activeTimeline.Get),
-					// Paseo-style floating diff stats pill (+N -M) right above composer when repo has changes
 					core.Show{
-						When: func() bool {
-							st := app.CheckoutStatus.Get()
-							return st != nil && (st.Additions > 0 || st.Deletions > 0 || st.Dirty)
-						},
+						When: func() bool { return composerFocused.Get() && recall.Active(app.ComposerDraft.Get()) },
 						Then: func(cx *core.Scope) core.Node {
+							cx.OnKeyWith("up", core.KeyOptions{When: core.KeyAlways}, func() { recallKey(true) })
+							cx.OnKeyWith("down", core.KeyOptions{When: core.KeyAlways}, func() { recallKey(false) })
+							return core.View{}
+						},
+					},
+					core.Show{
+						When: composerFocused.Get,
+						Then: func(cx *core.Scope) core.Node {
+							return shortcuts.ComposerBindings(app, func(id string) { runComposerAction(app, id) })
+						},
+					},
+					chat.Composer{
+						TestID:          "agent-composer",
+						Ref:             editor,
+						OnFocus:         func() { composerFocused.Set(true) },
+						OnBlur:          func() { composerFocused.Set(false) },
+						OnPaste:         app.AttachPasted,
+						State:           conv,
+						Draft:           app.ComposerDraft.Get,
+						OnDraftChange:   app.UpdateComposerDraft,
+						Label:           locales.ComposerPlaceholder(cx),
+						PlaceholderFunc: placeholder,
+						SendLabel:       locales.AgentSend(cx),
+						StopLabel:       locales.AgentStop(cx),
+						Running:         isRunning,
+						SendDisabled:    app.SelectedAgentMoved,
+						OnSend: func() {
+							if draft := app.ComposerDraft.GetUntracked(); !app.Slot.DenyWithReason(draft) {
+								app.SendPrompt(draft)
+							}
+						},
+						OnStop:         app.StopActiveAgent,
+						HasAttachments: func() bool { return len(app.PendingAttachments.Get()) > 0 },
+						Attachments: func(cx *core.Scope) core.Node {
 							return core.View{
-								Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Padding: core.Symmetric(4, 8)},
 								Children: []core.Node{
-									base.Button{
-										TestID: "composer-diff-pill",
-										Label:  "View diff",
-										OnPress: func(core.PressEvent) {
-											app.ActivePane.Set(state.PaneDiff)
-										},
-										Style: core.Style{
-											Direction:    core.Row,
-											AlignItems:   core.AlignCenter,
-											Gap:          6,
-											Padding:      core.Symmetric(4, 10),
-											CornerRadius: 999,
-											BorderWidth:  1,
-										},
-										StyleFunc: func() core.Style {
-											return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
-										},
-										Children: []core.Node{
-											core.Text{
-												ContentFunc: func() string {
-													if st := app.CheckoutStatus.Get(); st != nil {
-														return fmt.Sprintf("+%d", st.Additions)
-													}
-													return ""
-												},
-												Style:     core.Style{FontSize: 11.5, FontFamily: ui.Mono, FontWeight: core.FontWeightMedium},
-												StyleFunc: func() core.Style { return core.Style{Color: theme.StatusSuccess(cx.Dark())} },
-											},
-											core.Text{
-												ContentFunc: func() string {
-													if st := app.CheckoutStatus.Get(); st != nil {
-														return fmt.Sprintf("-%d", st.Deletions)
-													}
-													return ""
-												},
-												Style:     core.Style{FontSize: 11.5, FontFamily: ui.Mono, FontWeight: core.FontWeightMedium},
-												StyleFunc: func() core.Style { return core.Style{Color: theme.StatusDanger(cx.Dark())} },
-											},
-										},
-									},
+									core.Each(app.PendingAttachments.Get, state.AttachmentKey,
+										func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
+											return composerAttachmentChip(cx, item(), func() { app.RemovePendingAttachment(item()) })
+										}),
 								},
 							}
 						},
-					},
-					composerDropTarget(cx, app, core.View{
-						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760)},
-						// Focus anywhere in the composer, its accessories included, makes this the focused chat pane; the composer's own keys, Up and Down recall over an empty or recalled draft among them, follow its editor's focus.
-						OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
-						Children: []core.Node{
-							core.Show{
-								When: func() bool { return composerFocused.Get() && recall.Active(app.ComposerDraft.Get()) },
-								Then: func(cx *core.Scope) core.Node {
-									cx.OnKeyWith("up", core.KeyOptions{When: core.KeyAlways}, func() { recallKey(true) })
-									cx.OnKeyWith("down", core.KeyOptions{When: core.KeyAlways}, func() { recallKey(false) })
-									return core.View{}
-								},
-							},
-							core.Show{
-								When: composerFocused.Get,
-								Then: func(cx *core.Scope) core.Node {
-									return shortcuts.ComposerBindings(app, func(id string) { runComposerAction(app, id) })
-								},
-							},
-							chat.Composer{
-								TestID:          "agent-composer",
-								OnFocus:         func() { composerFocused.Set(true) },
-								OnBlur:          func() { composerFocused.Set(false) },
-								OnPaste:         app.AttachPasted,
-								State:           convState,
-								Draft:           app.ComposerDraft.Get,
-								OnDraftChange:   app.UpdateComposerDraft,
-								Label:           locales.ComposerPlaceholder(cx),
-								PlaceholderFunc: func() string { return locales.ComposerPlaceholder(cx) },
-								SendLabel:       locales.AgentSend(cx),
-								StopLabel:       locales.AgentStop(cx),
-								Running:         isRunning,
-								SendDisabled:    app.SelectedAgentMoved,
-								OnSend:          func() { app.SendPrompt(app.ComposerDraft.GetUntracked()) },
-								OnStop:          app.StopActiveAgent,
-								HasAttachments:  func() bool { return len(app.PendingAttachments.Get()) > 0 },
-								Attachments: func(cx *core.Scope) core.Node {
-									return core.View{
-										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Padding: core.Symmetric(4, 8)},
-										Children: []core.Node{
-											core.Each(app.PendingAttachments.Get, state.AttachmentKey,
-												func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
-													return composerAttachmentChip(cx, item(), func() { app.RemovePendingAttachment(item()) })
-												}),
-										},
-									}
-								},
-								OnDropFiles: func(uris []string) {
-									for _, uri := range uris {
-										if f, err := core.FileFromURL(uri); err == nil && f.Path != "" {
-											app.AttachLocalFile(f.Path)
-										}
-									}
-								},
-								SuggestLabel: locales.ComposerSuggestMentions(cx),
-								Suggest:      mentions,
-								Triggers:     triggers,
-								Accessory: func(cx *core.Scope) core.Node {
-									return composerAccessories(cx, app)
-								},
-								Trailing: func(cx *core.Scope) core.Node {
-									return composerTrailing(cx, app)
-								},
-							},
+						OnDropFiles: func(uris []string) {
+							for _, uri := range uris {
+								if f, err := core.FileFromURL(uri); err == nil && f.Path != "" {
+									app.AttachLocalFile(f.Path)
+								}
+							}
 						},
-					}),
+						SuggestLabel: locales.ComposerSuggestMentions(cx),
+						Suggest:      mentions,
+						Triggers:     triggers,
+						Accessory: func(cx *core.Scope) core.Node {
+							return composerAccessories(cx, app)
+						},
+						Trailing: func(cx *core.Scope) core.Node {
+							return composerTrailing(cx, app)
+						},
+					},
 				},
-			},
+			}),
 		},
 	}
 }
@@ -707,7 +671,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 	colors := ui.ColorsOf(cx)
 	row := itemFn()
 	if row.Item.Limit != nil {
-		return turnLimitRow(cx, app, itemFn)
+		return turnLimitRow(cx, itemFn)
 	}
 	switch row.Item.Type {
 	case protocol.TimelineUserMessage:
@@ -1185,98 +1149,6 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 				},
 			},
 		}
-	}
-}
-
-// pendingPermissionsBar shows the permission requests of the selected agent and of its child agents, each child's labelled with its title, with the decision buttons answering the agent that asks.
-func pendingPermissionsBar(cx *core.Scope, app *state.AppState, agentID func() string) core.Node {
-	colors := ui.ColorsOf(cx)
-	perms := func() []pendingApproval { return pendingApprovals(app, agentID) }
-	return core.Show{
-		When: func() bool { return len(perms()) > 0 },
-		Then: func(cx *core.Scope) core.Node {
-			return core.View{
-				TestID: "permission-bar",
-				Style:  core.Style{Padding: core.Symmetric(8, 16), Gap: 8, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter},
-				Children: []core.Node{
-					core.Each(perms, func(p pendingApproval) string { return p.ID },
-						func(cx *core.Scope, item func() pendingApproval, _ func() int) core.Node {
-							p := item()
-							testID := ""
-							if p.FromTitle != "" {
-								testID = "child-approval-" + p.AgentID
-							}
-							decide := func(dec protocol.PermissionDecision) func() {
-								return func() {
-									cur := item()
-									app.ResolvePermission(cur.AgentID, cur.ID, dec)
-								}
-							}
-							return core.View{
-								TestID: testID,
-								Style: core.Style{
-									Width:        core.Pct(100),
-									MaxWidth:     core.Pt(760),
-									Padding:      core.All(12),
-									CornerRadius: 10,
-									BorderWidth:  1,
-									Gap:          8,
-								},
-								StyleFunc: func() core.Style {
-									return core.Style{Background: colors.Raised(), BorderColor: theme.StatusWarning(cx.Dark())}
-								},
-								Children: []core.Node{
-									core.View{
-										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
-										Children: []core.Node{
-											ui.Icon(lucide.ShieldAlert, 16, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
-											ui.Textf(func() string {
-												title := locales.PermissionTitle(cx)
-												if from := item().FromTitle; from != "" {
-													title = locales.PermissionFromChild(cx, from)
-												}
-												return title + " · " + item().ToolName
-											}, 13, ui.Medium, colors.Text),
-										},
-									},
-									core.Text{
-										Content:   nonEmpty(p.Command, p.Description),
-										Style:     core.Style{FontFamily: ui.Mono, FontSize: 12},
-										StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
-									},
-									autoReviewNoteRow(cx, p.AutoReview),
-									core.View{
-										Style: core.Style{Direction: core.Row, Gap: 8},
-										Children: []core.Node{
-											ui.Button{
-												TestID:   "perm-allow-once",
-												TextFunc: func() string { return locales.PermissionAllowOnce(cx) },
-												Variant:  ui.ButtonPrimary,
-												Size:     ui.SizeSmall,
-												OnPress:  decide(protocol.PermissionAllowOnce),
-											},
-											ui.Button{
-												TestID:   "perm-allow-always",
-												TextFunc: func() string { return locales.PermissionAllowAlways(cx) },
-												Variant:  ui.ButtonSecondary,
-												Size:     ui.SizeSmall,
-												OnPress:  decide(protocol.PermissionAllowAlways),
-											},
-											ui.Button{
-												TestID:   "perm-deny",
-												TextFunc: func() string { return locales.PermissionDeny(cx) },
-												Variant:  ui.ButtonOutline,
-												Size:     ui.SizeSmall,
-												OnPress:  decide(protocol.PermissionDeny),
-											},
-										},
-									},
-								},
-							}
-						}),
-				},
-			}
-		},
 	}
 }
 

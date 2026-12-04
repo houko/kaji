@@ -185,7 +185,7 @@ func TestKajiAgentPermissionPromptFlow(t *testing.T) {
 	app.Settle()
 	app.Screenshot("12-desktop-permission-prompt")
 	app.Press("id:perm-allow-once")
-	app.WaitForGone("id:permission-bar", 8*time.Second)
+	app.WaitForGone("id:permission-card", 8*time.Second)
 	app.WaitFor("text:Analysis for", 8*time.Second)
 }
 
@@ -991,7 +991,7 @@ func TestKajiBackgroundWorkAndSubagentTracks(t *testing.T) {
 	parentID := agents[0].ID
 
 	// 1. Pills above the composer: task progress, background work and subagents.
-	app.WaitFor("id:composer-tracks", 5*time.Second)
+	app.WaitFor("id:composer-tray", 5*time.Second)
 	app.WaitFor("id:track-pill-tasks", 3*time.Second)
 	app.WaitFor("id:track-pill-background", 3*time.Second)
 	app.WaitFor("id:track-pill-subagents", 3*time.Second)
@@ -2088,7 +2088,7 @@ func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
 }
 
 func TestKajiChatUXVisualAcceptance(t *testing.T) {
-	app, _ := startTestApp(t, 1280, 820)
+	app, d := startTestApp(t, 1280, 820)
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
@@ -2139,8 +2139,19 @@ func TestKajiChatUXVisualAcceptance(t *testing.T) {
 	app.Type("id:agent-composer", "Run shell verification with permission")
 	app.Key("enter")
 	app.WaitFor("id:perm-allow-once", 5*time.Second)
-	app.Type("id:agent-composer", "Queued follow-up")
-	app.Key("enter")
+	// While a permission waits, sending from the composer denies it with a reason, so the follow-up is queued from another client; the tray counts it and opens the queue.
+	cl := dialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	agents, err := cl.ListAgents(ctx, "", false)
+	if err != nil || len(agents) != 1 {
+		t.Fatalf("demo agent: %v %+v", err, agents)
+	}
+	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: agents[0].ID, Text: "Queued follow-up"}); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:tray-queue", 5*time.Second)
+	app.Press("id:tray-queue")
 	app.WaitFor("id:agent-queue-drawer", 5*time.Second)
 	app.Screenshot("chat-ux/04-queue")
 	app.Press("id:queue-edit >> nth=0")
@@ -2149,7 +2160,7 @@ func TestKajiChatUXVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("chat-ux/05-queue-edited")
 	app.Press("id:perm-allow-once")
-	app.WaitForGone("id:permission-bar", 8*time.Second)
+	app.WaitForGone("id:permission-card", 8*time.Second)
 	app.Key("enter")
 	time.Sleep(2 * time.Second)
 	app.Settle()

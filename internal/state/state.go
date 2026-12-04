@@ -337,6 +337,8 @@ type AppState struct {
 	permissionActions map[string]permissionAction
 	// QuestionDrafts holds each pending question's attachment draft (see question_drafts.go).
 	QuestionDrafts *core.Signal[questionDraftMap]
+	// QuestionAnswers holds each pending question's answer as the user builds it (see question_drafts.go).
+	QuestionAnswers *core.Signal[map[string]QuestionAnswer]
 
 	// Worktree lifecycle: latest setup snapshot and recovery state per workspace ID.
 	WorkspaceSetups   *core.Signal[map[string]protocol.WorkspaceSetupSnapshot]
@@ -375,6 +377,9 @@ type AppState struct {
 
 	// Native context compaction: the fresh-start offer for providers that cannot compact
 	Compaction *CompactionState
+
+	// Attention slot above the composer: the selected workspace's waits on the user, one card at a time
+	Slot *AttentionSlotState
 
 	// Regenerate title on agents and workspaces
 	Titles *TitlesState
@@ -581,6 +586,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Prompts = newPromptsState(cx, s)
 	s.GitRecovery = newGitRecoveryState(cx, s)
 	s.Ship = newShipState(cx, s)
+	s.Slot = newAttentionSlotState(cx, s)
 
 	// Hydrate persisted remote hosts beside the local host.
 	if opts.InitialAppearance != "" {
@@ -1601,7 +1607,17 @@ func (s *AppState) UpdateActiveAgent(req protocol.UpdateAgentRequest) {
 	}()
 }
 
+// ResolvePermission answers an agent's permission request with dec.
 func (s *AppState) ResolvePermission(agentID, permID string, dec protocol.PermissionDecision) {
+	s.resolvePermission(agentID, permID, dec, "")
+}
+
+// DenyPermission denies an agent's permission request, relaying reason to the provider.
+func (s *AppState) DenyPermission(agentID, permID, reason string) {
+	s.resolvePermission(agentID, permID, protocol.PermissionDeny, reason)
+}
+
+func (s *AppState) resolvePermission(agentID, permID string, dec protocol.PermissionDecision, message string) {
 	cl := s.Client()
 	if cl == nil {
 		return
@@ -1639,6 +1655,7 @@ func (s *AppState) ResolvePermission(agentID, permID string, dec protocol.Permis
 			AgentID:      agentID,
 			PermissionID: permID,
 			Decision:     dec,
+			Message:      message,
 		}); err != nil {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
 		}

@@ -116,6 +116,8 @@ type ShellUIState struct {
 	frozenView    string
 	// FocusAttentionSlot is raised when AppState.OpenAttention lands on an agent that waits on the user; the attention slot takes focus and lowers it.
 	FocusAttentionSlot *core.Signal[bool]
+	// FocusComposer is raised when the attention slot hands the keyboard back to the composer (attention.composer); the composer takes focus and lowers it.
+	FocusComposer *core.Signal[bool]
 
 	OnboardingOpen *core.Signal[bool]
 	OnboardingStep *core.Signal[int]
@@ -168,6 +170,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		SidebarFrozen:             core.NewSignalFunc(cx, []SidebarSection(nil), nil),
 		SnoozeCustomWS:            core.NewSignal(cx, ""),
 		FocusAttentionSlot:        core.NewSignal(cx, false),
+		FocusComposer:             core.NewSignal(cx, false),
 		OnboardingOpen:            core.NewSignal(cx, false),
 		OnboardingStep:            core.NewSignal(cx, OnboardingAppearance),
 		ChangelogOpen:             core.NewSignal(cx, false),

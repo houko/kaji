@@ -396,8 +396,26 @@ permissionAllowAlways:
   message: Allow always
 permissionDeny:
   message: Deny
-permissionFromChild:
-  message: "Approval from {name}"
+attentionFocus:
+  message: Focus the attention slot
+attentionPrimary:
+  message: Approve, or open the next workspace
+attentionApprove:
+  message: Approve
+attentionOption:
+  message: "Pick option {n}"
+attentionNextCard:
+  message: Next card
+attentionPrevCard:
+  message: Previous card
+attentionComposer:
+  message: Back to the composer
+attentionNextWorkspace:
+  message: "Next: {title}"
+attentionOpenNext:
+  message: Open
+attentionDenyPlaceholder:
+  message: Type a reason and send to deny
 permissionAutoReviewUnavailable:
   message: "Auto review could not run, so this action needs your confirmation."
 permissionAutoReviewCredential:
@@ -3221,6 +3239,8 @@ queueAlreadySending:
   message: The message is already being sent
 outboxWaiting:
   message: Waiting to send
+trayOutboxCount:
+  message: "{count, plural, one {# waiting to send} other {# waiting to send}}"
 outboxAttachmentCount:
   message: "{count, plural, one {# file} other {# files}}"
 outboxSendFailed:

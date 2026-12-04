@@ -3,6 +3,7 @@ package modals
 import (
 	"net"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -103,6 +104,10 @@ func TestEveryShortcutActionHasAPaletteRow(t *testing.T) {
 	_, app, rows := paletteRows(t)
 	items, cx := rows()
 	for _, a := range state.ShortcutActions {
+		if a.Scope == state.ScopeSlot {
+			// The attention slot's rows show while their card does (TestAttentionSlotPaletteRows).
+			continue
+		}
 		label := shortcuts.Label(cx, a.ID)
 		i := slices.IndexFunc(items, func(it base.CommandItem) bool { return it.Label == label })
 		if i < 0 {
@@ -117,6 +122,53 @@ func TestEveryShortcutActionHasAPaletteRow(t *testing.T) {
 			t.Errorf("%s's row shows key %q, want the bound %q", a.ID, items[i].Shortcut, want)
 		}
 	}
+}
+
+func TestAttentionSlotPaletteRows(t *testing.T) {
+	ui, app, rows := paletteRows(t)
+	question := protocol.AgentQuestionRequest{ID: "q-1", AgentID: "agent-1", Kind: "question", Questions: []protocol.AgentQuestionItem{
+		{Header: "Database", Options: []protocol.AgentQuestionOption{{Label: "SQLite"}, {Label: "PostgreSQL"}}},
+	}}
+	ui.Post(func() {
+		app.Agents.Set([]protocol.AgentSnapshot{{
+			ID: "agent-1", WorkspaceID: "ws-1", Title: "Fix login",
+			PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p-1", AgentID: "agent-1", ToolName: "Bash"}},
+			PendingQuestions:   []protocol.AgentQuestionRequest{question},
+		}})
+	})
+	ui.Settle()
+	shown := func() map[string]bool {
+		items, _ := rows()
+		out := map[string]bool{}
+		for _, it := range items {
+			// attention.focus is a global key with a row of its own.
+			if id, ok := strings.CutPrefix(it.ID, "shortcut:attention."); ok && id != "focus" {
+				out[id] = true
+				if it.Shortcut != "" {
+					t.Errorf("slot row %s shows key %q, which works only in the slot", it.ID, it.Shortcut)
+				}
+			}
+		}
+		return out
+	}
+	want := func(ids ...string) {
+		t.Helper()
+		got := shown()
+		if len(got) != len(ids) {
+			t.Fatalf("slot rows %v, want %v", got, ids)
+		}
+		for _, id := range ids {
+			if !got[id] {
+				t.Fatalf("slot rows %v, want %v", got, ids)
+			}
+		}
+	}
+	// The permission on show: its verbs and the stepper.
+	want("approve", "approve_always", "deny", "next", "prev")
+	// The question on show: answer and its two options.
+	ui.Post(func() { app.Slot.Step(1) })
+	ui.Settle()
+	want("approve", "option.1", "option.2", "next", "prev")
 }
 
 func TestPaletteRowsFollowRebinds(t *testing.T) {

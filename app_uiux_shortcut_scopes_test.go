@@ -44,13 +44,14 @@ func TestKajiShortcutScopes(t *testing.T) {
 	app.Press("id:nav-settings")
 	app.Press("id:settings-nav-shortcuts")
 	app.WaitFor("id:settings-shortcuts", 3*time.Second)
-	for _, scope := range []string{"global", "not-editing", "composer"} {
+	for _, scope := range []string{"global", "not-editing", "slot", "composer"} {
 		app.WaitFor("id:shortcut-scope-"+scope, 3*time.Second)
 	}
 	app.WaitFor("id:shortcut-scope-global >> id:shortcut-key-search.chats", 3*time.Second)
 	app.WaitFor("id:shortcut-scope-not-editing >> id:shortcut-key-agent.interrupt", 3*time.Second)
+	app.WaitFor("id:shortcut-scope-slot >> id:shortcut-key-attention.approve", 3*time.Second)
 	app.WaitFor("id:shortcut-scope-composer >> id:shortcut-key-composer.stash", 3*time.Second)
-	if app.Exists("id:shortcut-scope-list") || app.Exists("id:shortcut-scope-slot") || app.Exists("id:shortcut-scope-review") {
+	if app.Exists("id:shortcut-scope-list") || app.Exists("id:shortcut-scope-review") {
 		t.Fatal("a scope with no actions shows an empty section")
 	}
 	app.Screenshot("shortcuts/after-grouped")

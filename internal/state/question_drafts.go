@@ -1,8 +1,10 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
+	"maps"
 	"mime"
 	"os"
 	"path/filepath"
@@ -93,8 +95,15 @@ func (s *AppState) RemoveQuestionAttachment(questionID, key, path string) {
 	})
 }
 
-// clearQuestionDraft forgets a question's draft once it is answered.
+// clearQuestionDraft forgets a question's draft and answer once it is answered.
 func (s *AppState) clearQuestionDraft(questionID string) {
+	if _, ok := s.QuestionAnswers.GetUntracked()[questionID]; ok {
+		s.QuestionAnswers.Update(func(m map[string]QuestionAnswer) map[string]QuestionAnswer {
+			next := maps.Clone(m)
+			delete(next, questionID)
+			return next
+		})
+	}
 	if _, ok := s.QuestionDrafts.GetUntracked()[questionID]; !ok {
 		return
 	}
@@ -103,6 +112,127 @@ func (s *AppState) clearQuestionDraft(questionID string) {
 		delete(next, questionID)
 		return next
 	})
+}
+
+// QuestionAnswer is a pending question's answer as the user builds it: the option picked for each of its questions by answer key (QuestionAnswerKey), comma-joined for a multiple choice, the question the digit keys answer, and the notes, a form's free-text answer or a plan's feedback.
+type QuestionAnswer struct {
+	Picked map[string]string
+	Active int
+	Notes  string
+}
+
+// QuestionAnswerKey is the key a question's answer goes under: its header, else its text.
+func QuestionAnswerKey(item protocol.AgentQuestionItem) string {
+	return cmp.Or(item.Header, item.Question)
+}
+
+// QuestionAnswerOf returns q's answer so far (tracked). Until the user picks, each single-choice question has its first option picked.
+func (s *AppState) QuestionAnswerOf(q protocol.AgentQuestionRequest) QuestionAnswer {
+	if a, ok := s.QuestionAnswers.Get()[q.ID]; ok {
+		return a
+	}
+	a := QuestionAnswer{Picked: map[string]string{}}
+	for _, item := range q.Questions {
+		if len(item.Options) > 0 && !item.MultiSelect {
+			a.Picked[QuestionAnswerKey(item)] = item.Options[0].Label
+		}
+	}
+	return a
+}
+
+// updateQuestionAnswer replaces q's answer with what edit makes of a copy of it.
+func (s *AppState) updateQuestionAnswer(q protocol.AgentQuestionRequest, edit func(a *QuestionAnswer)) {
+	a := core.Untracked(s.Scope, func() QuestionAnswer { return s.QuestionAnswerOf(q) })
+	a.Picked = maps.Clone(a.Picked)
+	edit(&a)
+	s.QuestionAnswers.Update(func(m map[string]QuestionAnswer) map[string]QuestionAnswer {
+		next := maps.Clone(m)
+		if next == nil {
+			next = map[string]QuestionAnswer{}
+		}
+		next[q.ID] = a
+		return next
+	})
+}
+
+// PickQuestionOption picks option label of q's question index: a single choice replaces the pick and moves the digit keys on to the next question, a multiple choice toggles it.
+func (s *AppState) PickQuestionOption(q protocol.AgentQuestionRequest, index int, label string) {
+	if index < 0 || index >= len(q.Questions) {
+		return
+	}
+	item := q.Questions[index]
+	key := QuestionAnswerKey(item)
+	s.updateQuestionAnswer(q, func(a *QuestionAnswer) {
+		a.Active = index
+		if !item.MultiSelect {
+			a.Picked[key] = label
+			if index+1 < len(q.Questions) {
+				a.Active = index + 1
+			}
+			return
+		}
+		var parts []string
+		found := false
+		for _, p := range strings.Split(a.Picked[key], ", ") {
+			switch p = strings.TrimSpace(p); {
+			case p == "":
+			case p == label:
+				found = true
+			default:
+				parts = append(parts, p)
+			}
+		}
+		if !found {
+			parts = append(parts, label)
+		}
+		a.Picked[key] = strings.Join(parts, ", ")
+	})
+}
+
+// PickQuestionDigit picks option n (from 1) of the question q's digit keys answer, and sends the answer when that was a single choice on its last question. It reports whether n named an option.
+func (s *AppState) PickQuestionDigit(q protocol.AgentQuestionRequest, n int) bool {
+	i := core.Untracked(s.Scope, func() QuestionAnswer { return s.QuestionAnswerOf(q) }).Active
+	if q.Kind == QuestionKindPlan || i >= len(q.Questions) || n < 1 || n > len(q.Questions[i].Options) {
+		return false
+	}
+	item := q.Questions[i]
+	s.PickQuestionOption(q, i, item.Options[n-1].Label)
+	if !item.MultiSelect && i == len(q.Questions)-1 {
+		s.SubmitQuestion(q)
+	}
+	return true
+}
+
+// SetQuestionNotes sets q's notes: a form's free-text answer or a plan's feedback.
+func (s *AppState) SetQuestionNotes(q protocol.AgentQuestionRequest, notes string) {
+	s.updateQuestionAnswer(q, func(a *QuestionAnswer) { a.Notes = notes })
+}
+
+// QuestionKindPlan is the kind of a pending question that asks to approve a plan.
+const QuestionKindPlan = "plan"
+
+// SubmitQuestion sends q's answer: a form's picks with its notes and attachments, or a plan's approval with its feedback.
+func (s *AppState) SubmitQuestion(q protocol.AgentQuestionRequest) {
+	a := core.Untracked(s.Scope, func() QuestionAnswer { return s.QuestionAnswerOf(q) })
+	notes := strings.TrimSpace(a.Notes)
+	req := protocol.QuestionAnswerRequest{AgentID: q.AgentID, QuestionID: q.ID, Approved: true}
+	if q.Kind == QuestionKindPlan {
+		req.Feedback = notes
+		s.AnswerQuestion(req)
+		return
+	}
+	req.Answers = maps.Clone(a.Picked)
+	if notes != "" {
+		req.Answers["Notes"] = notes
+	}
+	req.Attachments = s.QuestionDraftAttachments(q.ID)
+	s.AnswerQuestion(req)
+}
+
+// DeclineQuestion answers q with a refusal: a plan goes back for revision with its feedback.
+func (s *AppState) DeclineQuestion(q protocol.AgentQuestionRequest) {
+	a := core.Untracked(s.Scope, func() QuestionAnswer { return s.QuestionAnswerOf(q) })
+	s.AnswerQuestion(protocol.QuestionAnswerRequest{AgentID: q.AgentID, QuestionID: q.ID, Feedback: strings.TrimSpace(a.Notes)})
 }
 
 func (s *AppState) attachQuestionBytes(agentID, questionID, key, name, mimeType string, data []byte) {

@@ -50,9 +50,12 @@ func TestKajiGoalModeChip(t *testing.T) {
 	app.WaitUntil(5*time.Second, idle)
 
 	status := func() string { return app.Find("id:goal-chip-status").Text }
+	// The goal's chip in the composer tray opens its card.
 	sendGoal := func(args string) {
 		app.Type("id:agent-composer", "/goal "+args)
 		app.Key("enter")
+		app.WaitFor("id:tray-goal", 5*time.Second)
+		app.Press("id:tray-goal")
 	}
 
 	// A goal the demo agent cannot finish without a credential stops as blocked, with the agent's reason.

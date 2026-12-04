@@ -513,7 +513,7 @@ var commandShortcuts = map[string]string{
 	"composer:stash":         "composer.stash",
 }
 
-// withShortcuts sets the key of each row that performs a keyboard action, and adds a row for every other action that works outside a focused list, slot or Review pane; those scopes' actions have rows of their own verbs.
+// withShortcuts sets the key of each row that performs a keyboard action, and adds a row for every other action that works outside a focused list, slot or Review pane, and for the attention slot's actions that apply to its card on show; the other focused scopes' actions have rows of their own verbs.
 func withShortcuts(cx *core.Scope, app *state.AppState, items []base.CommandItem) []base.CommandItem {
 	for i, item := range items {
 		if id, ok := commandShortcuts[item.ID]; ok {
@@ -525,15 +525,20 @@ func withShortcuts(cx *core.Scope, app *state.AppState, items []base.CommandItem
 		covered[id] = true
 	}
 	for _, a := range state.ShortcutActions {
-		if covered[a.ID] || a.Scope.Focused() {
+		if covered[a.ID] || (a.Scope.Focused() && (a.Scope != state.ScopeSlot || !app.Slot.Offers(a.ID))) {
 			continue
+		}
+		// A slot key works only while the slot has the focus, which the palette takes, so the slot's rows show no key.
+		key := ""
+		if !a.Scope.Focused() {
+			key = app.Shell.ShortcutCombo(a.ID)
 		}
 		items = append(items, base.CommandItem{
 			ID:       "shortcut:" + a.ID,
 			Label:    shortcuts.Label(cx, a.ID),
 			Group:    shortcuts.GroupLabel(cx, a.Group),
 			Icon:     lucide.Keyboard(),
-			Shortcut: app.Shell.ShortcutCombo(a.ID),
+			Shortcut: key,
 		})
 	}
 	return items

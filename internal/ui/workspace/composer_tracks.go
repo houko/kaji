@@ -236,193 +236,171 @@ func trackPill(cx *core.Scope, testID string, icon func() *core.SVG, text func()
 	}
 }
 
-// composerTracks renders the pills above the composer — the latest task list, the agent's background work, its subagents and its side chats — with one expandable panel at a time, plus the subagent transcript and detach dialogs.
-func composerTracks(cx *core.Scope, app *state.AppState, timeline func() []protocol.TimelineRow) core.Node {
-	colors := ui.ColorsOf(cx)
-	open := core.NewSignal(cx, "")
-	detachTarget := core.NewSignal(cx, detachRef{})
+// composerTrackSet is the selected agent's tracks the composer tray shows as pills — the latest task list, the agent's background work, its subagents and its side chats — each opening its panel, plus the subagent transcript and detach dialogs.
+type composerTrackSet struct {
+	app          *state.AppState
+	todos        func() []protocol.TodoItem
+	bgItems      func() []protocol.BackgroundWorkItem
+	children     func() []protocol.AgentSnapshot
+	sideChats    func() []protocol.AgentSnapshot
+	providerSubs func() []protocol.ProviderSubagent
+	detachTarget *core.Signal[detachRef]
+}
 
-	todos := func() []protocol.TodoItem { return latestTodos(timeline()) }
-	bgItems := func() []protocol.BackgroundWorkItem {
-		if ag := app.SelectedAgent(); ag != nil {
-			return ag.BackgroundWork
-		}
-		return nil
-	}
-	children := func() []protocol.AgentSnapshot {
-		if ag := app.SelectedAgent(); ag != nil {
-			return childAgents(app, ag.ID)
-		}
-		return nil
-	}
-	sideChats := func() []protocol.AgentSnapshot {
-		if ag := app.SelectedAgent(); ag != nil {
-			return app.SideChatsOf(ag.ID)
-		}
-		return nil
-	}
-	providerSubs := func() []protocol.ProviderSubagent { return visibleProviderSubagents(app.SelectedAgent()) }
-	subagentCount := func() int { return len(children()) + len(providerSubs()) }
-	runningSubagents := func() int {
-		n := 0
-		for _, c := range children() {
-			if childIsRunning(c) {
-				n++
+func newComposerTracks(cx *core.Scope, app *state.AppState, timeline func() []protocol.TimelineRow) *composerTrackSet {
+	return &composerTrackSet{
+		app:   app,
+		todos: func() []protocol.TodoItem { return latestTodos(timeline()) },
+		bgItems: func() []protocol.BackgroundWorkItem {
+			if ag := app.SelectedAgent(); ag != nil {
+				return ag.BackgroundWork
 			}
-		}
-		for _, s := range providerSubs() {
-			if s.Status == protocol.ProviderSubagentRunning {
-				n++
-			}
-		}
-		return n
-	}
-	finishedSubagents := func() int {
-		n := 0
-		for _, c := range children() {
-			if childIsFinished(c) {
-				n++
-			}
-		}
-		for _, s := range providerSubs() {
-			if s.Status.Finished() {
-				n++
-			}
-		}
-		return n
-	}
-	toggle := func(track string) {
-		open.Update(func(cur string) string {
-			if cur == track {
-				return ""
-			}
-			return track
-		})
-	}
-	hasAny := func() bool {
-		return len(todos()) > 0 || len(bgItems()) > 0 || subagentCount() > 0 || len(sideChats()) > 0
-	}
-
-	// A pill whose content disappears closes its panel.
-	cx.Effect(func() {
-		switch open.Get() {
-		case trackTasks:
-			if len(todos()) == 0 {
-				open.Set("")
-			}
-		case trackBackground:
-			if len(bgItems()) == 0 {
-				open.Set("")
-			}
-		case trackSubagents:
-			if subagentCount() == 0 {
-				open.Set("")
-			}
-		case trackSideChats:
-			if len(sideChats()) == 0 {
-				open.Set("")
-			}
-		}
-	})
-	cx.Effect(func() {
-		app.SelectedAgentID.Get()
-		open.Set("")
-	})
-
-	return core.Group{
-		core.Show{
-			When: hasAny,
-			Then: func(cx *core.Scope) core.Node {
-				return core.View{
-					TestID: "composer-tracks",
-					Style:  core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760), Gap: 6},
-					Children: []core.Node{
-						core.Show{
-							When: func() bool { return open.Get() != "" },
-							Then: func(cx *core.Scope) core.Node {
-								return core.View{
-									TestID: "composer-track-panel",
-									Style:  core.Style{CornerRadius: 10, BorderWidth: 1, Padding: core.Symmetric(8, 10), Gap: 6},
-									StyleFunc: func() core.Style {
-										return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
-									},
-									Children: []core.Node{
-										core.Show{When: func() bool { return open.Get() == trackTasks }, Then: func(cx *core.Scope) core.Node { return taskListPanel(cx, todos) }},
-										core.Show{When: func() bool { return open.Get() == trackBackground }, Then: func(cx *core.Scope) core.Node { return backgroundWorkPanel(cx, app, bgItems) }},
-										core.Show{When: func() bool { return open.Get() == trackSubagents }, Then: func(cx *core.Scope) core.Node {
-											return subagentsPanel(cx, app, children, providerSubs, finishedSubagents, detachTarget)
-										}},
-										core.Show{When: func() bool { return open.Get() == trackSideChats }, Then: func(cx *core.Scope) core.Node { return sideChatsPanel(cx, app, sideChats) }},
-									},
-								}
-							},
-						},
-						core.View{
-							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap},
-							Children: []core.Node{
-								core.Show{
-									When: func() bool { return len(todos()) > 0 },
-									Then: func(cx *core.Scope) core.Node {
-										return trackPill(cx, "track-pill-tasks", lucide.ListTodo, func() string {
-											items := todos()
-											done := 0
-											for _, t := range items {
-												if t.Status == "completed" {
-													done++
-												}
-											}
-											return locales.TrackTasksProgress(cx, strconv.Itoa(done), strconv.Itoa(len(items)))
-										}, func() bool { return open.Get() == trackTasks }, func() bool { return false }, func() { toggle(trackTasks) })
-									},
-								},
-								core.Show{
-									When: func() bool { return len(bgItems()) > 0 },
-									Then: func(cx *core.Scope) core.Node {
-										return trackPill(cx, "track-pill-background", lucide.SquareTerminal, func() string {
-											return locales.BackgroundWorkPill(cx, len(bgItems()))
-										}, func() bool { return open.Get() == trackBackground }, func() bool {
-											for _, it := range bgItems() {
-												if !it.Idle {
-													return true
-												}
-											}
-											return false
-										}, func() { toggle(trackBackground) })
-									},
-								},
-								core.Show{
-									When: func() bool { return subagentCount() > 0 },
-									Then: func(cx *core.Scope) core.Node {
-										return trackPill(cx, "track-pill-subagents", lucide.Workflow, func() string {
-											text := locales.SubagentsPill(cx, subagentCount())
-											if n := runningSubagents(); n > 0 {
-												text += " · " + locales.SubagentsRunning(cx, strconv.Itoa(n))
-											}
-											return text
-										}, func() bool { return open.Get() == trackSubagents }, func() bool { return runningSubagents() > 0 }, func() { toggle(trackSubagents) })
-									},
-								},
-								core.Show{
-									When: func() bool { return len(sideChats()) > 0 },
-									Then: func(cx *core.Scope) core.Node {
-										return trackPill(cx, "track-pill-side-chats", lucide.MessagesSquare, func() string {
-											return locales.SideChatsPill(cx, len(sideChats()))
-										}, func() bool { return open.Get() == trackSideChats }, func() bool {
-											for _, c := range sideChats() {
-												if childIsRunning(c) {
-													return true
-												}
-											}
-											return false
-										}, func() { toggle(trackSideChats) })
-									},
-								},
-							},
-						},
-					},
-				}
-			},
+			return nil
 		},
+		children: func() []protocol.AgentSnapshot {
+			if ag := app.SelectedAgent(); ag != nil {
+				return childAgents(app, ag.ID)
+			}
+			return nil
+		},
+		sideChats: func() []protocol.AgentSnapshot {
+			if ag := app.SelectedAgent(); ag != nil {
+				return app.SideChatsOf(ag.ID)
+			}
+			return nil
+		},
+		providerSubs: func() []protocol.ProviderSubagent { return visibleProviderSubagents(app.SelectedAgent()) },
+		detachTarget: core.NewSignal(cx, detachRef{}),
+	}
+}
+
+func (t *composerTrackSet) subagentCount() int { return len(t.children()) + len(t.providerSubs()) }
+
+func (t *composerTrackSet) runningSubagents() int {
+	n := 0
+	for _, c := range t.children() {
+		if childIsRunning(c) {
+			n++
+		}
+	}
+	for _, s := range t.providerSubs() {
+		if s.Status == protocol.ProviderSubagentRunning {
+			n++
+		}
+	}
+	return n
+}
+
+func (t *composerTrackSet) finishedSubagents() int {
+	n := 0
+	for _, c := range t.children() {
+		if childIsFinished(c) {
+			n++
+		}
+	}
+	for _, s := range t.providerSubs() {
+		if s.Status.Finished() {
+			n++
+		}
+	}
+	return n
+}
+
+// has reports whether track has anything to show (tracked).
+func (t *composerTrackSet) has(track string) bool {
+	switch track {
+	case trackTasks:
+		return len(t.todos()) > 0
+	case trackBackground:
+		return len(t.bgItems()) > 0
+	case trackSubagents:
+		return t.subagentCount() > 0
+	case trackSideChats:
+		return len(t.sideChats()) > 0
+	}
+	return false
+}
+
+// pills are the tracks' pills, each toggling its panel; active says whether a track's panel is open.
+func (t *composerTrackSet) pills(cx *core.Scope, active func(track string) bool, toggle func(track string)) []core.Node {
+	pill := func(track, testID string, icon func() *core.SVG, text func() string, running func() bool) core.Node {
+		return core.Show{
+			When: func() bool { return t.has(track) },
+			Then: func(cx *core.Scope) core.Node {
+				return trackPill(cx, testID, icon, text, func() bool { return active(track) }, running, func() { toggle(track) })
+			},
+		}
+	}
+	return []core.Node{
+		pill(trackTasks, "track-pill-tasks", lucide.ListTodo, func() string {
+			items := t.todos()
+			done := 0
+			for _, it := range items {
+				if it.Status == "completed" {
+					done++
+				}
+			}
+			return locales.TrackTasksProgress(cx, strconv.Itoa(done), strconv.Itoa(len(items)))
+		}, func() bool { return false }),
+		pill(trackBackground, "track-pill-background", lucide.SquareTerminal, func() string {
+			return locales.BackgroundWorkPill(cx, len(t.bgItems()))
+		}, func() bool {
+			for _, it := range t.bgItems() {
+				if !it.Idle {
+					return true
+				}
+			}
+			return false
+		}),
+		pill(trackSubagents, "track-pill-subagents", lucide.Workflow, func() string {
+			text := locales.SubagentsPill(cx, t.subagentCount())
+			if n := t.runningSubagents(); n > 0 {
+				text += " · " + locales.SubagentsRunning(cx, strconv.Itoa(n))
+			}
+			return text
+		}, func() bool { return t.runningSubagents() > 0 }),
+		pill(trackSideChats, "track-pill-side-chats", lucide.MessagesSquare, func() string {
+			return locales.SideChatsPill(cx, len(t.sideChats()))
+		}, func() bool {
+			for _, c := range t.sideChats() {
+				if childIsRunning(c) {
+					return true
+				}
+			}
+			return false
+		}),
+	}
+}
+
+// panel is the open track's panel, nil for anything else.
+func (t *composerTrackSet) panel(cx *core.Scope, open func() string) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.Show{
+		When: func() bool { return t.has(open()) },
+		Then: func(cx *core.Scope) core.Node {
+			return core.View{
+				TestID: "composer-track-panel",
+				Style:  core.Style{CornerRadius: 10, BorderWidth: 1, Padding: core.Symmetric(8, 10), Gap: 6},
+				StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
+				},
+				Children: []core.Node{
+					core.Show{When: func() bool { return open() == trackTasks }, Then: func(cx *core.Scope) core.Node { return taskListPanel(cx, t.todos) }},
+					core.Show{When: func() bool { return open() == trackBackground }, Then: func(cx *core.Scope) core.Node { return backgroundWorkPanel(cx, t.app, t.bgItems) }},
+					core.Show{When: func() bool { return open() == trackSubagents }, Then: func(cx *core.Scope) core.Node {
+						return subagentsPanel(cx, t.app, t.children, t.providerSubs, t.finishedSubagents, t.detachTarget)
+					}},
+					core.Show{When: func() bool { return open() == trackSideChats }, Then: func(cx *core.Scope) core.Node { return sideChatsPanel(cx, t.app, t.sideChats) }},
+				},
+			}
+		},
+	}
+}
+
+// dialogs are the subagent transcript and the detach confirmation the subagents panel opens.
+func (t *composerTrackSet) dialogs(cx *core.Scope) core.Node {
+	detachTarget, app := t.detachTarget, t.app
+	return core.Group{
 		subagentTranscriptDialog(cx, app),
 		ui.AlertDialog{
 			TestID:    "subagent-detach-dialog",

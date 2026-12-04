@@ -31,7 +31,7 @@ func TestKajiUsageLimitAutoResumeBanner(t *testing.T) {
 
 	app.Type("id:agent-composer", "Simulate the usage limit")
 	app.Key("enter")
-	app.WaitFor("id:usage-limit-bar", 5*time.Second)
+	app.WaitFor("id:usage-limit-card", 5*time.Second)
 	app.WaitFor("id:usage-limit-cancel", 3*time.Second)
 	summary := func() string { return app.Find("id:usage-limit-summary").Text }
 	if got := summary(); !strings.HasPrefix(got, "Account usage limit reached · continues at ") {

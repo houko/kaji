@@ -155,6 +155,7 @@ func (s *AppState) initAttention(cx *core.Scope) {
 	s.attnClear = &attentionClearer{}
 	s.notifySound = &notificationSound{}
 	s.QuestionDrafts = core.NewSignalFunc(cx, questionDraftMap{}, nil)
+	s.QuestionAnswers = core.NewSignalFunc(cx, map[string]QuestionAnswer{}, nil)
 	s.initNotificationRetirement(cx)
 	s.initBadge(cx)
 

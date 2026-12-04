@@ -2,6 +2,8 @@
 package shortcuts
 
 import (
+	"strings"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/locales"
@@ -82,6 +84,22 @@ func Label(cx *core.Scope, id string) string {
 		return locales.ShellInterruptAgent(cx)
 	case "agent.split.toggle":
 		return locales.AgentSplitToggle(cx)
+	case "attention.focus":
+		return locales.AttentionFocus(cx)
+	case "attention.primary":
+		return locales.AttentionPrimary(cx)
+	case "attention.approve":
+		return locales.AttentionApprove(cx)
+	case "attention.approve_always":
+		return locales.PermissionAllowAlways(cx)
+	case "attention.deny":
+		return locales.PermissionDeny(cx)
+	case "attention.next":
+		return locales.AttentionNextCard(cx)
+	case "attention.prev":
+		return locales.AttentionPrevCard(cx)
+	case "attention.composer":
+		return locales.AttentionComposer(cx)
 	case "composer.stash":
 		return locales.ComposerStash(cx)
 	case "composer.send.background":
@@ -90,6 +108,9 @@ func Label(cx *core.Scope, id string) string {
 		return locales.ComposerSendSteer(cx)
 	case "composer.paste.text":
 		return locales.ComposerPasteAsText(cx)
+	}
+	if n, ok := strings.CutPrefix(id, "attention.option."); ok {
+		return locales.AttentionOption(cx, n)
 	}
 	return id
 }

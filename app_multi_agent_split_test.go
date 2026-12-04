@@ -10,7 +10,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// TestKajiMultiAgentSplit covers the agent split: Open in split from a sidebar row's menu shows a second agent's chat beside the main one, its own composer sends to that agent, its permission card is answered there, Swap and Ungroup work, a row dragged onto the chat's right edge opens the split, the keyboard toggles it, and a compact window shows no split and turns Open in split into navigation.
+// TestKajiMultiAgentSplit covers the agent split: Open in split from a sidebar row's menu shows a second agent's chat beside the main one, its own composer sends to that agent, its permission card is answered in the attention slot, Swap and Ungroup work, a row dragged onto the chat's right edge opens the split, the keyboard toggles it, and a compact window shows no split and turns Open in split into navigation.
 func TestKajiMultiAgentSplit(t *testing.T) {
 	app, cl, impl := startApprovalsTestApp(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -32,13 +32,11 @@ func TestKajiMultiAgentSplit(t *testing.T) {
 	app.WaitFor("id:agent-conversation >> text:/Analysis for/ >> nth=0", 3*time.Second)
 	app.WaitFor("id:agent-split-conversation >> text:No messages yet.", 3*time.Second)
 
-	// 2. The split composer sends to the split agent, whose permission card shows and is answered in the split.
+	// 2. The split composer sends to the split agent, whose permission card shows in the workspace's attention slot, named after it, and is answered there.
 	app.Type("id:agent-split-composer", "Run shell verification with permission")
 	app.Key("enter")
-	app.WaitFor("id:pane-agent-split >> id:perm-allow-once", 8*time.Second)
-	if app.Exists("id:pane-chat >> id:permission-bar") {
-		t.Fatal("the split agent's permission request shows in the main chat")
-	}
+	app.WaitFor("id:attention-slot >> id:perm-allow-once", 8*time.Second)
+	app.WaitFor("id:attention-header >> text:Review the analysis", 3*time.Second)
 	if a := agentAttention(t, cl, review.ID); len(a.PendingPermissions) != 1 {
 		t.Fatalf("the reviewer has %d pending permissions, want the one its prompt asked for", len(a.PendingPermissions))
 	}
@@ -47,8 +45,8 @@ func TestKajiMultiAgentSplit(t *testing.T) {
 	}
 	app.Settle()
 	app.Screenshot("multi-agent-split/01-split-permission")
-	app.Press("id:pane-agent-split >> id:perm-allow-once")
-	app.WaitForGone("id:pane-agent-split >> id:permission-bar", 8*time.Second)
+	app.Press("id:attention-slot >> id:perm-allow-once")
+	app.WaitForGone("id:attention-slot >> id:permission-card", 8*time.Second)
 	if _, err := cl.WaitForFinish(ctx, review.ID, 10000); err != nil {
 		t.Fatal(err)
 	}

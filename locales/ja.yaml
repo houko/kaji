@@ -390,8 +390,26 @@ permissionAllowAlways:
   message: 常に許可
 permissionDeny:
   message: 拒否
-permissionFromChild:
-  message: "{name} からの承認依頼"
+attentionFocus:
+  message: 対応スロットにフォーカス
+attentionPrimary:
+  message: 承認、または次のワークスペースを開く
+attentionApprove:
+  message: 承認
+attentionOption:
+  message: "選択肢 {n} を選ぶ"
+attentionNextCard:
+  message: 次のカード
+attentionPrevCard:
+  message: 前のカード
+attentionComposer:
+  message: 入力欄に戻る
+attentionNextWorkspace:
+  message: "次: {title}"
+attentionOpenNext:
+  message: 開く
+attentionDenyPlaceholder:
+  message: 理由を入力して送信すると拒否します
 permissionAutoReviewUnavailable:
   message: "自動レビューを実行できなかったため、この操作には確認が必要です。"
 permissionAutoReviewCredential:
@@ -3198,6 +3216,8 @@ queueAlreadySending:
   message: このメッセージはすでに送信中です
 outboxWaiting:
   message: 送信待ち
+trayOutboxCount:
+  message: "送信待ち {count} 件"
 outboxAttachmentCount:
   message: "{count} ファイル"
 outboxSendFailed:

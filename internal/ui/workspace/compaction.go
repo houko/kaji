@@ -240,33 +240,42 @@ func autoCompactMenu(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// compactHandoffDialog offers a fresh session seeded with the chat history when /compact found the agent's provider unable to compact natively.
-func compactHandoffDialog(cx *core.Scope, app *state.AppState) core.Node {
+// compactHandoffCard is the attention slot's card that offers a fresh session seeded with the chat history when /compact found agent agentID's provider unable to compact natively.
+func compactHandoffCard(cx *core.Scope, app *state.AppState, agentID string) core.Node {
+	colors := ui.ColorsOf(cx)
 	offer := app.Compaction.HandoffOffer
-	return ui.AlertDialog{
-		TestID:          "compact-handoff-dialog",
-		Open:            func() bool { return offer.Get() != "" },
-		TitleFunc:       func() string { return locales.CompactUnsupportedTitle(cx) },
-		DescriptionFunc: func() string { return locales.CompactUnsupportedMessage(cx) },
-		OnOpenChange: func(isOpen bool, _ base.Reason) {
-			if !isOpen {
-				offer.Set("")
-			}
-		},
-		Actions: []ui.AlertAction{
-			{
-				TextFunc: func() string { return locales.ActionCancel(cx) },
-				Role:     core.AlertCancel,
-				OnPress:  func() { offer.Set("") },
+	return core.View{
+		TestID: "compact-handoff-card",
+		Style:  core.Style{Gap: 8},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+				Children: []core.Node{
+					ui.Icon(lucide.FoldVertical, 15, colors.Accent),
+					ui.Textf(func() string { return locales.CompactUnsupportedTitle(cx) }, 13, ui.Medium, colors.Text),
+				},
 			},
-			{
-				TestID:   "compact-handoff-confirm",
-				TextFunc: func() string { return locales.CompactStartFresh(cx) },
-				Default:  true,
-				OnPress: func() {
-					id := offer.GetUntracked()
-					offer.Set("")
-					app.StartFreshWithHandoff(id)
+			ui.Textf(func() string { return locales.CompactUnsupportedMessage(cx) }, 12.5, ui.Regular, colors.Muted),
+			core.View{
+				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
+				Children: []core.Node{
+					ui.Button{
+						TestID:   "compact-handoff-cancel",
+						TextFunc: func() string { return locales.ActionCancel(cx) },
+						Variant:  ui.ButtonGhost,
+						Size:     ui.SizeSmall,
+						OnPress:  func() { offer.Set("") },
+					},
+					ui.Button{
+						TestID:   "compact-handoff-confirm",
+						TextFunc: func() string { return locales.CompactStartFresh(cx) },
+						Variant:  ui.ButtonPrimary,
+						Size:     ui.SizeSmall,
+						OnPress: func() {
+							offer.Set("")
+							app.StartFreshWithHandoff(agentID)
+						},
+					},
 				},
 			},
 		},

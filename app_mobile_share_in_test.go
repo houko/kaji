@@ -185,6 +185,8 @@ func TestKajiShareInVisualAcceptance(t *testing.T) {
 	ui.Type("id:agent-composer", "Run the login tests again after the fix")
 	// Return adds a line on phones; the Send button sends.
 	ui.Press("id:agent-composer >> label:Send")
+	ui.WaitFor("id:tray-outbox", 3*time.Second)
+	ui.Press("id:tray-outbox")
 	ui.WaitFor("id:outbox-drawer", 3*time.Second)
 	ui.WaitFor("text:Waiting to send", 3*time.Second)
 	ui.WaitFor("text:Run the login tests again after the fix", 3*time.Second)

@@ -45,6 +45,11 @@ func startApprovalsTestApp(t *testing.T, opts ...nsgotest.Option) (*nsgotest.App
 	return app, cl, agents[0]
 }
 
+// focusingViews starts a headless app on macOS, whose views other than text fields take the keyboard focus, as the attention slot does; under -target the platform's focus holds.
+func focusingViews() nsgotest.Option {
+	return nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop})
+}
+
 // headless reports whether the test runs headless, where it sees the OS notifications the app shows and toasts leave at once; a platform target over SSH has no notification center to read and animates toasts out on its own clock.
 func headless() bool { return nsgotest.Target() == "" }
 
@@ -57,7 +62,7 @@ func hasNotification(app *nsgotest.App, id string) bool {
 	return false
 }
 
-// TestKajiChildApprovalsInParent checks that a child agent's permission request shows in its parent's chat, labelled with the child, that the child's row says it awaits approval, and that answering from the parent unblocks the child.
+// TestKajiChildApprovalsInParent checks that a child agent's permission request shows in the attention slot of its parent's chat, labelled with the child, that the child's row says it awaits approval, and that answering from the parent unblocks the child.
 func TestKajiChildApprovalsInParent(t *testing.T) {
 	app, cl, parent := startApprovalsTestApp(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -71,9 +76,9 @@ func TestKajiChildApprovalsInParent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	approval := "id:child-approval-" + child.ID
-	app.WaitFor(approval, 8*time.Second)
-	app.WaitFor(approval+" >> text:Approval from Write release notes · Bash", 3*time.Second)
+	approval := "id:attention-slot"
+	app.WaitFor(approval+" >> id:permission-card", 8*time.Second)
+	app.WaitFor("id:attention-header >> text:Write release notes", 3*time.Second)
 	app.WaitFor(approval+" >> text:git status --short", 3*time.Second)
 
 	// The parent's subagent list marks the child as waiting.
@@ -83,7 +88,7 @@ func TestKajiChildApprovalsInParent(t *testing.T) {
 	app.Screenshot("approvals-01-child-approval-in-parent")
 
 	app.Press(approval + " >> id:perm-allow-once")
-	app.WaitForGone(approval, 8*time.Second)
+	app.WaitForGone(approval+" >> id:permission-card", 8*time.Second)
 	if _, err := cl.WaitForFinish(ctx, child.ID, 10000); err != nil {
 		t.Fatal(err)
 	}
@@ -177,9 +182,9 @@ func lastAssistantText(t *testing.T, cl *client.Client, agentID string) string {
 	return ""
 }
 
-// TestKajiQuestionDigitKeysAndAttachments checks that digits pick a pending question's options while the composer does not hold the keyboard, and that a file pasted into the answer reaches the agent as a saved path.
+// TestKajiQuestionDigitKeysAndAttachments checks that digits pick a pending question's options while the attention slot holds the keyboard, and that a file pasted into the answer reaches the agent as a saved path.
 func TestKajiQuestionDigitKeysAndAttachments(t *testing.T) {
-	app, cl, agent := startApprovalsTestApp(t)
+	app, cl, agent := startApprovalsTestApp(t, focusingViews())
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: agent.ID, Text: "Ask me a question about storage"}); err != nil {
@@ -187,18 +192,18 @@ func TestKajiQuestionDigitKeysAndAttachments(t *testing.T) {
 	}
 	app.WaitFor("id:question-form-card", 8*time.Second)
 
-	// With no text field holding the keyboard, 2 picks the second option.
-	app.Key("2")
-	app.Settle()
-	app.Screenshot("approvals-03-question-digits")
-
-	// A file pasted into the custom answer joins this question's draft; there a digit is text again.
+	// A file pasted into the custom answer joins this question's draft; there a digit is text.
 	app.Paste("id:question-other-input", core.PasteEvent{Files: []core.PastedFile{{Name: "schema-notes.txt", MIME: "text/plain", Data: []byte("tables: users, sessions\n")}}})
 	app.WaitFor("id:question-attachments-0 >> text:schema-notes.txt", 5*time.Second)
 	app.Settle()
 	app.Screenshot("approvals-03-question-attachment")
 
-	app.Press("id:question-submit-btn")
+	// From the agent's tab, mod+shift+a gives the attention slot the keyboard; there 2 picks the second option, and on the last single-choice question that answers it.
+	app.Focus("id:agent-tab-" + agent.ID)
+	app.Key("mod+shift+a")
+	app.Settle()
+	app.Screenshot("approvals-03-question-digits")
+	app.Key("2")
 	app.WaitForGone("id:question-form-card", 8*time.Second)
 	if _, err := cl.WaitForFinish(ctx, agent.ID, 10000); err != nil {
 		t.Fatal(err)
