@@ -18,7 +18,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// gitPane renders branch switching, push/pull, pull request status & CI checks, open PR list, and NSGo's commitgraph.View.
+// gitPane renders the Ship primary action, branch switching, pull, pull request status & CI checks, open PR list, and NSGo's commitgraph.View.
 func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	prTitle := core.NewSignal(cx, "")
@@ -26,7 +26,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 	prDraft := core.NewSignal(cx, false)
 	generatingPR := core.NewSignal(cx, false)
 	creatingPR := core.NewSignal(cx, false)
-	showPRForm := core.NewSignal(cx, false)
+	showPRForm := app.Ship.PRFormOpen
 	showOpenPRs := core.NewSignal(cx, false)
 	showPRActivity := core.NewSignal(cx, false)
 	showIssues := core.NewSignal(cx, false)
@@ -51,12 +51,6 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 			return locales.GitCreateMR(cx)
 		}
 		return locales.GitCreatePR(cx)
-	}
-	mergeCRLabel := func() string {
-		if isGitLab() {
-			return locales.GitMergeMR(cx)
-		}
-		return locales.GitMergePR(cx)
 	}
 	activeIssues := func() []protocol.ForgeIssue {
 		if issueSource.Get() == "jira" {
@@ -133,7 +127,15 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 		TestID: "pane-git",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			// Branch + Push/Pull toolbar
+			// Ship primary action: the next delivery step, its menu and its result.
+			core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 12), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
+				StyleFunc: func() core.Style {
+					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+				},
+				Children: []core.Node{PrimaryAction(cx, app)},
+			},
+			// Branch + Pull toolbar
 			core.View{
 				Style: core.Style{
 					Direction:      core.Row,
@@ -250,37 +252,6 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 							ui.Button{
-								TextFunc: func() string { return locales.GitPush(cx) },
-								Icon:     lucide.ArrowUp,
-								Variant:  ui.ButtonOutline,
-								Size:     ui.SizeSmall,
-								OnPress: func() {
-									cl := app.Client()
-									ws := app.SelectedWorkspace()
-									if cl == nil || ws == nil {
-										return
-									}
-									w := *ws
-									done := app.GitRecovery.BeginCheckoutOp(w.ID)
-									go func() {
-										// Pre-push hooks may run a test suite, so the push gets as long as a merge.
-										ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-										defer cancel()
-										err := cl.Push(ctx, w.Cwd)
-										app.Scope.Post(func() {
-											done()
-											if err != nil {
-												app.GitRecovery.RecordFailure(w, err, "", "")
-												app.NotifyError(describeErr(cx, err))
-												return
-											}
-											app.NotifyInfo("Pushed to remote")
-										})
-										refresh()
-									}()
-								},
-							},
-							ui.Button{
 								TestID:   "git-issues-btn",
 								TextFunc: func() string { return locales.GitIssuesTitle(cx) },
 								Icon:     lucide.CircleDot,
@@ -327,14 +298,6 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 										loadOpenPRs()
 									}
 								},
-							},
-							ui.Button{
-								TestID:   "git-create-pr-toggle",
-								TextFunc: createCRLabel,
-								Icon:     lucide.GitPullRequest,
-								Variant:  ui.ButtonSecondary,
-								Size:     ui.SizeSmall,
-								OnPress:  func() { showPRForm.Update(func(v bool) bool { return !v }) },
 							},
 						},
 					},
@@ -490,15 +453,8 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																		Variant:  ui.ButtonSecondary,
 																		Size:     ui.SizeSmall,
 																		OnPress: func() {
-																			var lines []string
-																			lines = append(lines, fmt.Sprintf("Please investigate and fix the failing CI checks on %s (%s):", protocol.ForgeItemLabel(pr.Forge, protocol.ForgeItemChangeRequest, pr.Number), pr.Title))
-																			for _, c := range pr.Checks {
-																				if c.Conclusion == "failure" || c.Conclusion == "cancelled" || c.Conclusion == "timed_out" {
-																					lines = append(lines, fmt.Sprintf("- %s (%s) %s", c.Name, c.Conclusion, c.URL))
-																				}
-																			}
 																			app.ActivePane.Set(state.PaneChat)
-																			app.SendRawPrompt(strings.Join(lines, "\n"))
+																			app.SendRawPrompt(failedChecksPrompt(*pr))
 																		},
 																	}
 																},
@@ -527,28 +483,6 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																	if pr.URL != "" {
 																		cx.OpenURL(pr.URL, nil)
 																	}
-																},
-															},
-															ui.Button{
-																TextFunc: mergeCRLabel,
-																Variant:  ui.ButtonPrimary,
-																Size:     ui.SizeSmall,
-																OnPress: func() {
-																	cl := app.Client()
-																	ws := app.SelectedWorkspace()
-																	if cl == nil || ws == nil {
-																		return
-																	}
-																	go func() {
-																		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-																		defer cancel()
-																		if err := cl.MergePR(ctx, ws.Cwd, pr.Number); err != nil {
-																			app.Scope.Post(func() { app.NotifyError(err.Error()) })
-																			return
-																		}
-																		app.Scope.Post(func() { app.NotifyInfo("Merged " + protocol.LookupForgeDefinition(pr.Forge).ChangeRequestNoun) })
-																		refresh()
-																	}()
 																},
 															},
 														},

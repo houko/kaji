@@ -4,13 +4,14 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/yldm/kaji/pkg/client"
 )
 
-// TestKajiAIMetadataVisual covers the metadata generation surfaces: the generate button beside the diff commit box, the pull request drafting button, and the Metadata generation settings section.
+// TestKajiAIMetadataVisual covers the metadata generation surfaces: the generate button of Ship's Commit… dialog, the pull request drafting button, and the Metadata generation settings section.
 func TestKajiAIMetadataVisual(t *testing.T) {
 	app, d := startTestApp(t, 1280, 820)
 
@@ -19,19 +20,38 @@ func TestKajiAIMetadataVisual(t *testing.T) {
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
-	// 1. Diff commit row: a blank message is allowed (the daemon drafts it) and a sparkle button drafts one on demand.
-	app.Press("id:tab-diff")
-	app.WaitFor("id:pane-diff", 3*time.Second)
-	app.WaitFor("id:diff-commit-msg", 5*time.Second)
-	app.WaitFor("id:diff-commit-generate", 3*time.Second)
-	app.WaitFor("id:diff-file-main.go >> id:diff-viewer", 5*time.Second)
-	app.Settle()
-	app.Screenshot("ai-metadata/after-diff-commit")
-
-	// 2. Git pane pull request form with the Generate button.
+	// 1. Ship's Commit… dialog: a blank message is allowed (the daemon drafts it) and a sparkle button drafts one on demand.
 	app.Press("id:tab-git")
 	app.WaitFor("id:pane-git", 3*time.Second)
-	app.Press("id:git-create-pr-toggle")
+	app.Press("id:ship-menu")
+	app.WaitFor("id:ship-menu-commit", 3*time.Second)
+	app.WaitUntil(5*time.Second, func() bool { return !app.Find("id:ship-menu-commit").Props.Disabled })
+	app.Press("id:ship-menu-commit")
+	app.WaitFor("id:ship-commit-msg", 5*time.Second)
+	app.WaitFor("id:ship-commit-generate", 3*time.Second)
+	app.WaitFor("id:ship-commit-file-main.go", 5*time.Second)
+	app.Settle()
+	app.Screenshot("ai-metadata/after-diff-commit")
+	app.Key("escape")
+	app.WaitForGone("id:ship-commit-dialog", 3*time.Second)
+
+	// 2. Ship's Create PR… opens the git pane's pull request form with the Generate button; the demo branch moves off the default branch and is pushed to an origin first, since a change request needs a remote.
+	app.Press("id:git-new-branch-btn")
+	app.Type("id:git-new-branch-input", "feat/metadata")
+	app.Key("enter")
+	app.WaitFor(`id:git-branch-select >> text:"feat/metadata"`, 5*time.Second)
+	cwd := demoWorkspaceCwd(t, d)
+	origin := filepath.Join(t.TempDir(), "origin.git")
+	runGitT(t, cwd, "init", "--bare", "-b", "main", origin)
+	runGitT(t, cwd, "remote", "add", "origin", origin)
+	runGitT(t, cwd, "push", "-q", "-u", "origin", "feat/metadata")
+	app.Press("id:tab-diff")
+	app.Press("id:tab-git")
+	app.WaitFor("id:pane-git", 3*time.Second)
+	app.Press("id:ship-menu")
+	app.WaitFor("id:ship-menu-create-pr", 3*time.Second)
+	app.WaitUntil(5*time.Second, func() bool { return !app.Find("id:ship-menu-create-pr").Props.Disabled })
+	app.Press("id:ship-menu-create-pr")
 	app.WaitFor("id:git-pr-title", 3*time.Second)
 	app.WaitFor("id:git-pr-generate", 3*time.Second)
 	app.WaitFor("id:git-pr-submit", 3*time.Second)

@@ -540,8 +540,6 @@ gitNoPR:
   message: 当前分支没有打开的 Pull Request
 gitCreatePR:
   message: 创建 Pull Request
-gitMergePR:
-  message: 合并 Pull Request
 gitChecks:
   message: 检查项
 explorerFiles:
@@ -2076,8 +2074,6 @@ gitMergeMenu:
   message: 合并
 gitMergeSquash:
   message: 压缩合并
-gitMergeCommit:
-  message: 创建合并提交
 gitMergeRebase:
   message: 变基合并
 gitAutoMergeSquash:
@@ -2092,8 +2088,6 @@ gitAutoMergeEnabled:
   message: 已开启自动合并
 gitAutoMergeDisabled:
   message: 已关闭自动合并
-gitPRMerged:
-  message: 已合并 Pull Request
 gitMergeIntoBase:
   message: "合并到 {base}"
 gitSquashIntoBase:
@@ -2154,6 +2148,114 @@ gitShipSent:
   message: "正在由 {agent} 交付"
 gitShipping:
   message: 交付中
+shipApprove:
+  message: 批准
+shipAnswer:
+  message: 作答
+shipStop:
+  message: 停止
+shipResolve:
+  message: 让 agent 解决
+shipRebase:
+  message: "rebase 到 {upstream}"
+shipReview:
+  message: 审阅改动
+shipCommitPushPR:
+  message: "提交、推送并开 {cr}"
+shipCommitPush:
+  message: 提交并推送
+shipCommitDialog:
+  message: 提交…
+shipPushPR:
+  message: "推送并开 {cr}"
+shipPublish:
+  message: 发布
+shipCreatePR:
+  message: "创建 {cr}"
+shipCreatePRForm:
+  message: "创建 {cr}…"
+shipFixChecks:
+  message: 把失败的 check 交给 agent
+shipMerge:
+  message: 合并
+shipArchive:
+  message: 归档
+shipMergeMethod:
+  message: 合并方式
+shipMethodSquash:
+  message: 压缩合并
+shipMethodMerge:
+  message: 合并提交
+shipMethodRebase:
+  message: 变基合并
+shipStash:
+  message: Stash
+shipForcePush:
+  message: 强制推送
+shipMore:
+  message: 更多交付操作
+shipBlockNotRepo:
+  message: 不是 git 仓库
+shipBlockDetached:
+  message: HEAD 处于分离状态
+shipBlockDiverged:
+  message: 需要先 rebase
+shipBlockChecksPending:
+  message: "checks {done}/{total}"
+shipBlockDraft:
+  message: 草稿
+shipBlockNotMergeable:
+  message: 无法合并
+shipBlockUpToDate:
+  message: 已是最新
+shipBlockNoChanges:
+  message: 没有改动
+shipBlockNoRemote:
+  message: 没有 remote
+shipBlockNotPushed:
+  message: 尚未推送
+shipBlockOnDefault:
+  message: 在默认分支上
+shipBlockPROpen:
+  message: 已经打开
+shipStageCommit:
+  message: 正在提交…
+shipStagePush:
+  message: 正在推送…
+shipStagePR:
+  message: "正在创建 {cr}…"
+shipStageMerge:
+  message: 正在合并…
+shipStagePull:
+  message: 正在拉取…
+shipStageRebase:
+  message: 正在 rebase…
+shipStageStash:
+  message: 正在 stash…
+shipResultPushed:
+  message: "已推送 ↑{count}"
+shipResultPushedBranch:
+  message: 已推送
+shipResultMerged:
+  message: "已合并 {ref}"
+shipResultCommitted:
+  message: 已提交
+shipResultPulled:
+  message: 已拉取
+shipResultRebased:
+  message: 已 rebase
+shipResultStashed:
+  message: 已 stash
+shipFailed:
+  message: "{step}失败"
+shipShowOutput:
+  message: 查看完整输出
+shipOutputTitle:
+  message: 输出
+shipCommitTitle:
+  message: 提交改动
+shipCommitFileToggle:
+  message: "包含 {path}"
 gitRestack:
   message: 重整提交
 gitRestackSent:
@@ -2328,8 +2430,6 @@ gitNoOpenMRs:
   message: 暂无打开的 Merge Request。
 gitCreateMR:
   message: 创建 Merge Request
-gitMergeMR:
-  message: 合并 Merge Request
 composerAttachForge:
   message: 附加 Issue 或 Pull Request
 composerForgeEmpty:

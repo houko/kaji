@@ -546,8 +546,6 @@ gitNoPR:
   message: No open pull request for this branch
 gitCreatePR:
   message: Create pull request
-gitMergePR:
-  message: Merge pull request
 gitChecks:
   message: Checks
 explorerFiles:
@@ -2095,8 +2093,6 @@ gitMergeMenu:
   message: Merge
 gitMergeSquash:
   message: Squash and merge
-gitMergeCommit:
-  message: Create a merge commit
 gitMergeRebase:
   message: Rebase and merge
 gitAutoMergeSquash:
@@ -2111,8 +2107,6 @@ gitAutoMergeEnabled:
   message: Auto-merge enabled
 gitAutoMergeDisabled:
   message: Auto-merge disabled
-gitPRMerged:
-  message: Merged pull request
 gitMergeIntoBase:
   message: "Merge into {base}"
 gitSquashIntoBase:
@@ -2173,6 +2167,114 @@ gitShipSent:
   message: "Shipping with {agent}"
 gitShipping:
   message: Shipping
+shipApprove:
+  message: Approve
+shipAnswer:
+  message: Answer
+shipStop:
+  message: Stop
+shipResolve:
+  message: Resolve with agent
+shipRebase:
+  message: "Rebase onto {upstream}"
+shipReview:
+  message: Review changes
+shipCommitPushPR:
+  message: "Commit, push & {cr}"
+shipCommitPush:
+  message: "Commit & push"
+shipCommitDialog:
+  message: Commit…
+shipPushPR:
+  message: "Push & {cr}"
+shipPublish:
+  message: Publish
+shipCreatePR:
+  message: "Create {cr}"
+shipCreatePRForm:
+  message: "Create {cr}…"
+shipFixChecks:
+  message: Send failed checks to agent
+shipMerge:
+  message: Merge
+shipArchive:
+  message: Archive
+shipMergeMethod:
+  message: Merge method
+shipMethodSquash:
+  message: Squash
+shipMethodMerge:
+  message: Merge commit
+shipMethodRebase:
+  message: Rebase
+shipStash:
+  message: Stash
+shipForcePush:
+  message: Force push
+shipMore:
+  message: More delivery actions
+shipBlockNotRepo:
+  message: Not a git repository
+shipBlockDetached:
+  message: Detached HEAD
+shipBlockDiverged:
+  message: Rebase first
+shipBlockChecksPending:
+  message: "checks {done}/{total}"
+shipBlockDraft:
+  message: Draft
+shipBlockNotMergeable:
+  message: Not mergeable
+shipBlockUpToDate:
+  message: Up to date
+shipBlockNoChanges:
+  message: No changes
+shipBlockNoRemote:
+  message: No remote
+shipBlockNotPushed:
+  message: Not pushed yet
+shipBlockOnDefault:
+  message: On the default branch
+shipBlockPROpen:
+  message: Already open
+shipStageCommit:
+  message: Committing…
+shipStagePush:
+  message: Pushing…
+shipStagePR:
+  message: "Opening {cr}…"
+shipStageMerge:
+  message: Merging…
+shipStagePull:
+  message: Pulling…
+shipStageRebase:
+  message: Rebasing…
+shipStageStash:
+  message: Stashing…
+shipResultPushed:
+  message: "Pushed ↑{count}"
+shipResultPushedBranch:
+  message: Pushed
+shipResultMerged:
+  message: "Merged {ref}"
+shipResultCommitted:
+  message: Committed
+shipResultPulled:
+  message: Pulled
+shipResultRebased:
+  message: Rebased
+shipResultStashed:
+  message: Stashed
+shipFailed:
+  message: "{step} failed"
+shipShowOutput:
+  message: Show output
+shipOutputTitle:
+  message: Output
+shipCommitTitle:
+  message: Commit changes
+shipCommitFileToggle:
+  message: "Include {path}"
 gitRestack:
   message: Restack commits
 gitRestackSent:
@@ -2347,8 +2449,6 @@ gitNoOpenMRs:
   message: No open merge requests found.
 gitCreateMR:
   message: Create merge request
-gitMergeMR:
-  message: Merge merge request
 composerAttachForge:
   message: Attach issue or pull request
 composerForgeEmpty:

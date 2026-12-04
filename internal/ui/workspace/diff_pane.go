@@ -15,12 +15,9 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// diffPane renders Paseo's complete Diff & Code Review workflow powered by NSGo's ui/diff.View: Working Tree / Staged / Branch comparison, Unified vs Split view, Stage/Unstage/Discard, Commit box, and durable inline review notes sent to an agent of the workspace.
+// diffPane renders Paseo's complete Diff & Code Review workflow powered by NSGo's ui/diff.View: Working Tree / Staged / Branch comparison, Unified vs Split view, Stage/Unstage/Discard, and durable inline review notes sent to an agent of the workspace. Commits go through Ship's Commit… dialog.
 func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	commitMsg := core.NewSignal(cx, "")
-	generatingCommit := core.NewSignal(cx, false)
-	committing := core.NewSignal(cx, false)
 	draftNote := core.NewSignal[*diffNoteDraft](cx, nil)
 	draftCommentText := core.NewSignal(cx, "")
 	// selectedLines are the lines last selected on a file's numbers, which the 'c' key writes a note on.
@@ -259,102 +256,6 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 								LabelFunc: func() string { return locales.ExplorerRefresh(cx) },
 								OnPress:   refreshDiff,
 							},
-						},
-					},
-				},
-			},
-
-			// Quick commit row
-			core.View{
-				Style: core.Style{
-					Direction:  core.Row,
-					AlignItems: core.AlignCenter,
-					Gap:        6,
-					Padding:    core.Symmetric(6, 12),
-					Borders:    core.Edges{Bottom: 1},
-					FlexShrink: core.NoShrink,
-				},
-				StyleFunc: func() core.Style {
-					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-				},
-				Children: []core.Node{
-					core.View{
-						Style: core.Style{FlexGrow: 1},
-						Children: []core.Node{
-							ui.Input{
-								TestID:          "diff-commit-msg",
-								Value:           commitMsg.Get,
-								OnChange:        commitMsg.Set,
-								PlaceholderFunc: func() string { return locales.MetadataCommitPlaceholder(cx) },
-								LabelFunc:       func() string { return locales.DiffCommit(cx) },
-							},
-						},
-					},
-					ui.Button{
-						TestID:    "diff-commit-generate",
-						Icon:      lucide.Sparkles,
-						Variant:   ui.ButtonGhost,
-						Size:      ui.SizeSmall,
-						LabelFunc: func() string { return locales.MetadataGenerateCommit(cx) },
-						Busy:      generatingCommit.Get,
-						Disabled:  func() bool { return committing.Get() || len(app.DiffFiles.Get()) == 0 },
-						OnPress: func() {
-							cl := app.Client()
-							ws := app.SelectedWorkspace()
-							if cl == nil || ws == nil {
-								return
-							}
-							generatingCommit.Set(true)
-							go func() {
-								ctx, cancel := context.WithTimeout(context.Background(), metadataRequestTimeout)
-								defer cancel()
-								msg, err := cl.GenerateCommitMessage(ctx, ws.Cwd)
-								app.Scope.Post(func() {
-									generatingCommit.Set(false)
-									if err != nil {
-										app.NotifyError(err.Error())
-										return
-									}
-									commitMsg.Set(msg)
-								})
-							}()
-						},
-					},
-					ui.Button{
-						TestID:   "diff-commit-btn",
-						TextFunc: func() string { return locales.DiffCommit(cx) },
-						Variant:  ui.ButtonSecondary,
-						Size:     ui.SizeSmall,
-						Busy:     committing.Get,
-						Disabled: generatingCommit.Get,
-						OnPress: func() {
-							cl := app.Client()
-							ws := app.SelectedWorkspace()
-							if cl == nil || ws == nil {
-								return
-							}
-							// A blank message asks the daemon to generate one, which can take as long as a model turn.
-							msg := strings.TrimSpace(commitMsg.GetUntracked())
-							w := *ws
-							committing.Set(true)
-							done := app.GitRecovery.BeginCheckoutOp(w.ID)
-							go func() {
-								ctx, cancel := context.WithTimeout(context.Background(), metadataRequestTimeout)
-								defer cancel()
-								err := cl.Commit(ctx, w.Cwd, msg)
-								app.Scope.Post(func() {
-									committing.Set(false)
-									done()
-									if err != nil {
-										app.GitRecovery.RecordFailure(w, err, msg, "")
-										app.NotifyError(describeErr(cx, err))
-										return
-									}
-									commitMsg.Set("")
-									app.NotifyInfo("Committed changes")
-								})
-								refreshDiff()
-							}()
 						},
 					},
 				},

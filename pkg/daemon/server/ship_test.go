@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -38,6 +39,10 @@ func (*shipScriptProvider) ListSessions(context.Context, string) ([]protocol.Pro
 	return nil, nil
 }
 func (p *shipScriptProvider) RunTurn(_ context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	// The daemon also asks the agent's provider for titles and other metadata in the background; those turns must not run the script, which can outlive the test and touch its repository.
+	if strings.HasPrefix(req.AgentID, "metadata-") {
+		return providers.TurnResult{}, errors.New("shipscript: metadata turns are not scripted")
+	}
 	p.mu.Lock()
 	p.prompts = append(p.prompts, req.Prompt)
 	script := p.script

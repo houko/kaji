@@ -540,8 +540,6 @@ gitNoPR:
   message: このブランチに開いているプルリクエストはありません
 gitCreatePR:
   message: プルリクエストを作成
-gitMergePR:
-  message: プルリクエストをマージ
 gitChecks:
   message: チェック
 explorerFiles:
@@ -2076,8 +2074,6 @@ gitMergeMenu:
   message: マージ
 gitMergeSquash:
   message: スカッシュしてマージ
-gitMergeCommit:
-  message: マージコミットを作成
 gitMergeRebase:
   message: リベースしてマージ
 gitAutoMergeSquash:
@@ -2092,8 +2088,6 @@ gitAutoMergeEnabled:
   message: 自動マージを有効にしました
 gitAutoMergeDisabled:
   message: 自動マージを無効にしました
-gitPRMerged:
-  message: プルリクエストをマージしました
 gitMergeIntoBase:
   message: "{base} にマージ"
 gitSquashIntoBase:
@@ -2154,6 +2148,114 @@ gitShipSent:
   message: "{agent} がシップ中"
 gitShipping:
   message: シップ中
+shipApprove:
+  message: 承認
+shipAnswer:
+  message: 回答
+shipStop:
+  message: 停止
+shipResolve:
+  message: エージェントに解決させる
+shipRebase:
+  message: "{upstream} にリベース"
+shipReview:
+  message: 変更をレビュー
+shipCommitPushPR:
+  message: "コミット・プッシュ・{cr}"
+shipCommitPush:
+  message: コミットしてプッシュ
+shipCommitDialog:
+  message: コミット…
+shipPushPR:
+  message: "プッシュして {cr}"
+shipPublish:
+  message: 公開
+shipCreatePR:
+  message: "{cr} を作成"
+shipCreatePRForm:
+  message: "{cr} を作成…"
+shipFixChecks:
+  message: 失敗したチェックをエージェントに渡す
+shipMerge:
+  message: マージ
+shipArchive:
+  message: アーカイブ
+shipMergeMethod:
+  message: マージ方法
+shipMethodSquash:
+  message: スカッシュ
+shipMethodMerge:
+  message: マージコミット
+shipMethodRebase:
+  message: リベース
+shipStash:
+  message: スタッシュ
+shipForcePush:
+  message: 強制プッシュ
+shipMore:
+  message: その他の配信操作
+shipBlockNotRepo:
+  message: Git リポジトリではありません
+shipBlockDetached:
+  message: HEAD がデタッチされています
+shipBlockDiverged:
+  message: 先にリベースが必要です
+shipBlockChecksPending:
+  message: "チェック {done}/{total}"
+shipBlockDraft:
+  message: 下書き
+shipBlockNotMergeable:
+  message: マージできません
+shipBlockUpToDate:
+  message: 最新です
+shipBlockNoChanges:
+  message: 変更なし
+shipBlockNoRemote:
+  message: リモートなし
+shipBlockNotPushed:
+  message: 未プッシュ
+shipBlockOnDefault:
+  message: デフォルトブランチ上です
+shipBlockPROpen:
+  message: 作成済み
+shipStageCommit:
+  message: コミット中…
+shipStagePush:
+  message: プッシュ中…
+shipStagePR:
+  message: "{cr} を作成中…"
+shipStageMerge:
+  message: マージ中…
+shipStagePull:
+  message: プル中…
+shipStageRebase:
+  message: リベース中…
+shipStageStash:
+  message: スタッシュ中…
+shipResultPushed:
+  message: "プッシュ済み ↑{count}"
+shipResultPushedBranch:
+  message: プッシュ済み
+shipResultMerged:
+  message: "{ref} をマージ済み"
+shipResultCommitted:
+  message: コミット済み
+shipResultPulled:
+  message: プル済み
+shipResultRebased:
+  message: リベース済み
+shipResultStashed:
+  message: スタッシュ済み
+shipFailed:
+  message: "{step}に失敗"
+shipShowOutput:
+  message: 出力を表示
+shipOutputTitle:
+  message: 出力
+shipCommitTitle:
+  message: 変更をコミット
+shipCommitFileToggle:
+  message: "{path} を含める"
 gitRestack:
   message: コミットを整理
 gitRestackSent:
@@ -2328,8 +2430,6 @@ gitNoOpenMRs:
   message: オープンなマージリクエストはありません。
 gitCreateMR:
   message: マージリクエストを作成
-gitMergeMR:
-  message: マージリクエストをマージ
 composerAttachForge:
   message: Issue またはプルリクエストを添付
 composerForgeEmpty:

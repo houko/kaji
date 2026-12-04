@@ -1579,7 +1579,7 @@ func demoWorkspaceDirs(t *testing.T, since time.Time) []string {
 }
 
 func TestKajiSchedulesAndScriptsVisual(t *testing.T) {
-	app, _ := startTestApp(t, 1280, 820)
+	app, d := startTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	started := time.Now().Add(-time.Second)
 	app.Press("id:welcome-start-demo")
@@ -1641,8 +1641,23 @@ func TestKajiSchedulesAndScriptsVisual(t *testing.T) {
 	app.Settle()
 	app.Screenshot("schedules-list")
 
-	// Edit the heartbeat's interval in place.
-	app.Press("label:/Edit schedule/ >> nth=0")
+	// Edit the heartbeat's interval in place. Its row is found by ID: the list's order follows the daemon's last write to each schedule, and the nightly one can be written after the heartbeat.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	scheds, err := dialTestDaemon(t, d).ListSchedules(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	heartbeat := ""
+	for _, sc := range scheds {
+		if sc.Name == "Agent check-in" {
+			heartbeat = sc.ID
+		}
+	}
+	if heartbeat == "" {
+		t.Fatalf("no Agent check-in schedule in %+v", scheds)
+	}
+	app.Press("id:schedule-edit-" + heartbeat)
 	app.WaitFor("id:sched-interval", 3*time.Second)
 	app.Type("id:sched-name", " v2")
 	app.Press("id:sched-create-submit")

@@ -77,7 +77,12 @@ func DiffFileFingerprint(f protocol.CheckoutDiffFile) string {
 		h.Write([]byte("blob " + strconv.Itoa(len(f.NewContent)) + "\x00"))
 		h.Write([]byte(f.NewContent))
 	} else {
-		h.Write([]byte(f.Status + "\x00" + strconv.Itoa(f.Additions) + "\x00" + strconv.Itoa(f.Deletions) + "\x00" + f.Patch))
+		// A new file is untracked in the working tree and added once a turn's snapshot or the index has it; the content is the same, so is the fingerprint.
+		status := f.Status
+		if status == "untracked" {
+			status = "added"
+		}
+		h.Write([]byte(status + "\x00" + strconv.Itoa(f.Additions) + "\x00" + strconv.Itoa(f.Deletions) + "\x00" + f.Patch))
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }

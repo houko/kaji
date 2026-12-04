@@ -187,8 +187,9 @@ type AppState struct {
 	Plugins    *core.Signal[[]protocol.PluginManifest]
 	Sessions   *core.Signal[[]protocol.ProviderSessionSummary]
 
-	// workspaceWrites numbers the local workspace writes for RefreshAll (workspace_writes.go).
-	workspaceWrites workspaceWriteLog
+	// workspaceWrites and agentWrites number the local workspace and agent writes for RefreshAll (workspace_writes.go).
+	workspaceWrites writeLog
+	agentWrites     writeLog
 
 	// Active Workspace State
 	SelectedWorkspaceID *core.Signal[string]
@@ -226,16 +227,20 @@ type AppState struct {
 	ViewedFiles *FileCacheState
 	// GitRecovery hands failed commits, rejected pushes and conflicts to an agent (see git_recovery.go).
 	GitRecovery *GitRecoveryState
+	// Ship holds the Ship primary action's runs and the dialogs it opens (see ship.go and ship_run.go).
+	Ship *ShipState
 
 	// Workspace Explorer / Editor / Diff / Git / Browser / Scripts / Terminals
-	WorkspaceFiles    *core.Signal[[]protocol.FileEntry]
-	OpenFiles         *core.Signal[[]OpenFileTab]
-	OpenFilePath      *core.Signal[string]
-	OpenFileLang      *core.Signal[string]
-	OpenFileContent   *core.Signal[string]
-	OpenFileOriginal  *core.Signal[string]
-	FileViewerPrefs   *core.Persisted[map[string]string] // file extension -> FileViewerPreview | FileViewerSource
-	RevealFilePath    *core.Signal[string]               // explorer reveal request, cleared once handled
+	WorkspaceFiles   *core.Signal[[]protocol.FileEntry]
+	OpenFiles        *core.Signal[[]OpenFileTab]
+	OpenFilePath     *core.Signal[string]
+	OpenFileLang     *core.Signal[string]
+	OpenFileContent  *core.Signal[string]
+	OpenFileOriginal *core.Signal[string]
+	FileViewerPrefs  *core.Persisted[map[string]string] // file extension -> FileViewerPreview | FileViewerSource
+	// MergeMethod is the change request merge method Ship's Merge last used: protocol.MergeMethodSquash, MergeMethodMerge or MergeMethodRebase.
+	MergeMethod       *core.Persisted[string]
+	RevealFilePath    *core.Signal[string] // explorer reveal request, cleared once handled
 	CheckoutStatus    *core.Signal[*protocol.CheckoutStatus]
 	DiffMode          *core.Signal[protocol.CheckoutDiffMode]
 	DiffUnified       *core.Signal[bool]
@@ -557,6 +562,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.ForgeComposer = newForgeComposerState(cx)
 	s.AgentPRRefs = core.NewSignalFunc(cx, map[string][]protocol.AgentPRRef(nil), nil)
 	s.FileViewerPrefs = core.NewPersisted(cx, "kaji.fileViewers", map[string]string{}, core.PersistOptions{})
+	s.MergeMethod = core.NewPersisted(cx, "kaji.mergeMethod", protocol.MergeMethodSquash, core.PersistOptions{})
 	s.RevealFilePath = core.NewSignal(cx, "")
 
 	s.Browser = newBrowserState(s)
@@ -572,6 +578,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Reviews = newReviewsState(cx, s)
 	s.Prompts = newPromptsState(cx, s)
 	s.GitRecovery = newGitRecoveryState(cx, s)
+	s.Ship = newShipState(cx, s)
 
 	// Hydrate persisted remote hosts beside the local host.
 	if opts.InitialAppearance != "" {
@@ -915,6 +922,7 @@ func (s *AppState) refreshAll() {
 	cmdProvider := s.ComposerProvider.GetUntracked()
 	cmdCwd := s.selectedWorkspaceCwdUntracked()
 	wsSince := s.workspaceWrites.count.Load()
+	agSince := s.agentWrites.count.Load()
 	s.LoadAgentPRRefs()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -974,7 +982,7 @@ func (s *AppState) refreshAll() {
 						}
 						merged = append(merged, fetched)
 					}
-					s.Agents.Set(merged)
+					s.Agents.Set(s.mergeAgentSnapshot(merged, agSince))
 				}
 				if provErr == nil && len(provs) > 0 {
 					s.Providers.Set(provs)
@@ -2252,6 +2260,7 @@ func (s *AppState) upsertAgent(a protocol.AgentSnapshot) {
 		return
 	}
 	a = s.stripResolvedPermissions(a)
+	s.agentWrites.mark(a.ID)
 	if a.Archived {
 		s.releaseSideChatPane(a.ID)
 	}

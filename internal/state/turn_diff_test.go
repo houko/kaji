@@ -68,6 +68,13 @@ func TestDiffFileFingerprintFollowsContent(t *testing.T) {
 	if DiffFileFingerprint(deleted) == DiffFileFingerprint(protocol.CheckoutDiffFile{Path: "a.go", Status: "deleted", Deletions: 2, Patch: "-package a\n-x\n"}) {
 		t.Fatal("deleted files with different patches share a fingerprint")
 	}
+	// A deferred new file keeps its fingerprint when the turn ends and it turns from untracked to added, so its loaded diff stays shown.
+	untracked := protocol.CheckoutDiffFile{Path: "gen.pb.go", Status: "untracked", Additions: 304, Deferred: true}
+	added := untracked
+	added.Status = "added"
+	if DiffFileFingerprint(untracked) != DiffFileFingerprint(added) {
+		t.Fatal("an untracked file and the same file added have different fingerprints")
+	}
 }
 
 func TestPruneOldestKeepsNewest(t *testing.T) {
