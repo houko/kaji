@@ -123,15 +123,6 @@ func TestKajiSettingsRegroup(t *testing.T) {
 	if app.Find("id:settings-item-auto-review.model").Style.Background != 0 {
 		t.Fatal("the highlight did not fade")
 	}
-	// The last row of the page sits below the window until the link scrolls to it.
-	if app.Exists("id:settings-item-metadata.instructions") {
-		t.Fatal("the metadata instructions row shows before the page scrolls")
-	}
-	app.Post(func() { st.OpenSetting("metadata.instructions") })
-	app.WaitFor("id:settings-item-metadata.instructions", 3*time.Second)
-	if app.Find("id:settings-item-metadata.instructions").Style.Background == 0 {
-		t.Fatal("the scrolled-to setting is not highlighted")
-	}
 	// A moved setting opens where it lives now: keep-awake left General for Daemon.
 	app.Post(func() { st.OpenSetting("daemon.keep-awake") })
 	app.WaitFor("id:settings-page-daemon >> id:settings-item-daemon.keep-awake", 3*time.Second)
@@ -143,6 +134,32 @@ func TestKajiSettingsRegroup(t *testing.T) {
 	app.WaitFor("id:plugins-builtin", 5*time.Second)
 	app.Settle()
 	app.Screenshot("settings/after-plugins")
+}
+
+// settingsScrollOffset is how far the Settings page that holds the setting row with the id is scrolled.
+func settingsScrollOffset(app *nsgotest.App, id string) float64 {
+	for v := app.FindMounted("id:settings-item-" + id); v != nil; v = v.Parent {
+		if v.Kind == nsgotest.KindScroll {
+			return float64(v.Offset.Y)
+		}
+	}
+	return 0
+}
+
+// TestKajiSettingsRegroupOpenSettingScrolls: in a window too short for the page, a setting id scrolls the page down to its row.
+func TestKajiSettingsRegroupOpenSettingScrolls(t *testing.T) {
+	app, st := startSettingsApp(t, 1280, 560, nil)
+	app.WaitFor("id:home-surface", 5*time.Second)
+	openSettingsSection(app, "models")
+	app.WaitFor("id:settings-item-auto-review.model", 3*time.Second)
+	if got := settingsScrollOffset(app, "metadata.instructions"); got != 0 {
+		t.Fatalf("Models & permissions opened scrolled by %v", got)
+	}
+	app.Post(func() { st.OpenSetting("metadata.instructions") })
+	app.WaitUntil(3*time.Second, func() bool { return settingsScrollOffset(app, "metadata.instructions") > 300 })
+	if app.Find("id:settings-item-metadata.instructions").Style.Background == 0 {
+		t.Fatal("the scrolled-to setting is not highlighted")
+	}
 }
 
 // TestKajiSettingsRegroupSavedPlugins: a destination saved as the former Plugins screen lands on Settings → Plugins.
