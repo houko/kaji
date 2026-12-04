@@ -36,7 +36,7 @@ func openDiffNotesWorkspace(app *nsgotest.App, wsID string) {
 	app.WaitFor("id:diff-file-app.go >> id:diff-viewer", 5*time.Second)
 }
 
-// TestKajiDurableDiffNotesVisualAcceptance covers the daemon-kept review notes: 'c' writes one, a note from another client shows up live, both come back in an app started again, Resolve collapses one and keeps it out of the next send, the "Send notes to" menu sends the rest to the chosen agent and marks them sent, and Clear all asks first.
+// TestKajiDurableDiffNotesVisualAcceptance covers the daemon-kept review notes: 'c' writes one, a note from another client shows up live in the diff and the comment column, both come back in an app started again, Resolve collapses one and keeps it out of the next send, the "Send to…" menu sends the rest to the chosen agent and marks them sent, and Clear all asks first.
 func TestKajiDurableDiffNotesVisualAcceptance(t *testing.T) {
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -118,12 +118,10 @@ func TestKajiDurableDiffNotesVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("durable-diff-notes/note-cards")
 
-	app.Press("id:btn-review-notes")
-	app.WaitFor("id:review-notes-item-"+second.ID, 3*time.Second)
+	// The comment column lists both, by line.
+	app.WaitFor("id:review-comments >> id:review-comment-"+second.ID, 3*time.Second)
 	app.Settle()
 	app.Screenshot("durable-diff-notes/notes-list")
-	app.Key("escape")
-	app.WaitForGone("id:review-notes-item-"+second.ID, 3*time.Second)
 
 	// An app started again shows both notes, from the daemon.
 	again := startDiffNotesApp(t, d)
@@ -137,7 +135,7 @@ func TestKajiDurableDiffNotesVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:review-note-resolved-"+first.ID, 5*time.Second)
 
 	// The send menu lists the workspace's agent and a new one; the open note goes to the agent.
-	again.Press("id:btn-send-review")
+	again.Press("id:btn-send-review-to")
 	again.WaitFor("id:review-send-agent-"+agentID, 3*time.Second)
 	again.WaitFor("id:review-send-new-agent", 3*time.Second)
 	again.Settle()
@@ -172,15 +170,13 @@ func TestKajiDurableDiffNotesVisualAcceptance(t *testing.T) {
 	again.Screenshot("durable-diff-notes/sent-and-resolved")
 
 	// Clear all asks before deleting every note.
-	again.Press("id:btn-review-notes")
-	again.WaitFor("id:review-notes-clear", 3*time.Second)
 	again.Press("id:review-notes-clear")
 	again.WaitFor("id:review-notes-clear-dialog", 3*time.Second)
 	again.Settle()
 	again.Screenshot("durable-diff-notes/clear-confirm")
 	again.Press("id:review-notes-clear-confirm")
-	again.WaitForGone("id:btn-review-notes", 5*time.Second)
-	app.WaitForGone("id:btn-review-notes", 5*time.Second)
+	again.WaitForGone("id:review-comment-"+second.ID, 5*time.Second)
+	app.WaitForGone("id:review-comment-"+second.ID, 5*time.Second)
 	if ns := notes(); len(ns) != 0 {
 		t.Fatalf("notes after clear: %+v", ns)
 	}

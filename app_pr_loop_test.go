@@ -124,8 +124,11 @@ func TestKajiPRLoopVisualAcceptance(t *testing.T) {
 	runGitT(t, demoDir, "add", "-A")
 	runGitT(t, demoDir, "commit", "-m", "Tune welcome spacing")
 
-	app.Press("id:btn-git-pr-activity")
-	app.WaitFor("id:pr-thread-PRRT_1", 5*time.Second)
+	// The PR card's thread line opens the Review pane's comment column on the review threads.
+	app.WaitFor("id:git-pr-threads-review", 5*time.Second)
+	app.Press("id:git-pr-threads-review")
+	app.WaitFor("id:pane-diff", 3*time.Second)
+	app.WaitFor("id:review-comment-PRRT_1", 5*time.Second)
 	app.WaitFor("id:btn-pr-thread-resolve-PRRT_1", 3*time.Second)
 	app.ScrollIntoView("id:btn-pr-thread-resolve-PRRT_1")
 	app.Settle()
@@ -159,7 +162,11 @@ func TestKajiPRLoopVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:btn-pr-thread-resolve-PRRT_1", 5*time.Second)
 	waitForPRLoopRequest(t, stateDir, "unresolveReviewThread")
 
-	// Review form: a change request with a summary.
+	// Review form, in the PR pane's activity: a change request with a summary.
+	app.Press("id:tab-git")
+	app.WaitFor("id:pane-git", 3*time.Second)
+	app.Press("id:btn-git-pr-activity")
+	app.WaitFor("id:git-pr-activity", 3*time.Second)
 	app.Press("id:btn-pr-review")
 	app.WaitFor("id:pr-review-form", 3*time.Second)
 	app.Type("id:pr-review-body", "Please split the footer change into its own PR.")
@@ -175,14 +182,14 @@ func TestKajiPRLoopVisualAcceptance(t *testing.T) {
 		t.Fatalf("review request:\n%s", log)
 	}
 
-	// Queue two selected threads for the agent as one prompt; the agent's answer links the PR to its tab.
-	app.Press("id:pr-thread-select-PRRT_1")
-	app.Press("id:pr-thread-select-PRRT_2")
-	app.WaitFor("id:btn-pr-queue-agent", 3*time.Second)
-	app.ScrollIntoView("id:pr-thread-select-PRRT_1")
+	// Hand a thread to the agent from the comment column; the agent's answer links the PR to its tab.
+	app.Press("id:tab-diff")
+	app.WaitFor("id:review-comment-PRRT_2", 5*time.Second)
+	app.ScrollIntoView("id:btn-pr-thread-agent-PRRT_2")
 	app.Settle()
 	app.Screenshot("pr-loop/queue-for-agent")
-	app.Press("id:btn-pr-queue-agent")
+	app.Press("id:btn-pr-thread-agent-PRRT_2")
+	app.WaitFor("id:pane-chat", 3*time.Second)
 	app.WaitFor("id:agent-pr-badge-"+agentID, 20*time.Second)
 	app.WaitFor("id:agent-pr-attention-"+agentID, 10*time.Second)
 	refs, err := cl.ListAgentPRRefs(ctx, agentID)
@@ -198,15 +205,18 @@ func TestKajiPRLoopVisualAcceptance(t *testing.T) {
 	app.Press("id:diff-mode-select")
 	app.Press("id:diff-scope-branch_base")
 	app.WaitFor("id:diff-file-main.go >> id:diff-viewer", 5*time.Second)
+	app.Press("id:review-comments-filter-all")
 	app.Press("id:btn-diff-add-comment")
 	app.WaitFor("id:diff-comment-input", 3*time.Second)
 	app.Type("id:diff-comment-input", "Keep this constant next to the theme tokens.")
 	app.Press("id:diff-comment-save")
-	app.WaitFor("id:btn-post-pr-review", 3*time.Second)
+	app.WaitFor("id:review-comments >> text:Keep this constant next to the theme tokens.", 3*time.Second)
+	app.Press("id:btn-send-review-to")
+	app.WaitFor("id:review-send-pr-review", 3*time.Second)
 	app.Settle()
 	app.Screenshot("pr-loop/diff-post-pr-review")
-	app.Press("id:btn-post-pr-review")
-	app.WaitForGone("id:btn-post-pr-review", 5*time.Second)
+	app.Press("id:review-send-pr-review")
+	app.WaitForGone("text:Keep this constant next to the theme tokens.", 5*time.Second)
 	waitForPRLoopRequest(t, stateDir, `"body":"Keep this constant next to the theme tokens."`)
 	if log := prLoopRequests(t, stateDir); !strings.Contains(log, `"side":"RIGHT"`) || !strings.Contains(log, `"event":"COMMENT"`) {
 		t.Fatalf("diff review request:\n%s", log)
