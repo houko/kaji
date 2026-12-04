@@ -108,8 +108,10 @@ func TestKajiAttentionRank(t *testing.T) {
 		t.Fatalf("idle row's glyph is named %q, want Idle", got)
 	}
 
-	// 2. The Dock badge counts the workspace waiting on the permission, not the unread finish or the idle one.
-	app.WaitUntil(5*time.Second, func() bool { return app.Badge == 1 })
+	// 2. The Dock badge counts the workspace waiting on the permission, not the unread finish or the idle one. Under -target the badge goes to the platform's Dock, which nsgotest does not read back.
+	if headless() {
+		app.WaitUntil(5*time.Second, func() bool { return app.Badge == 1 })
+	}
 
 	app.Settle()
 	app.Screenshot("attention-rank/after-glyphs-light")
