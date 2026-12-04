@@ -80,7 +80,6 @@ func TestKajiOpenAttention(t *testing.T) {
 	app.WaitForGone("id:attention-slot >> id:permission-card", 8*time.Second)
 	readWorkspaceFinish(t, app, cl, wsID)
 	onImplDiff()
-	revealRow(app, wsID)
 	app.Press("id:ws-row-" + wsID)
 	app.WaitFor("id:pane-diff", 3*time.Second)
 	if app.Exists("id:pane-chat") {

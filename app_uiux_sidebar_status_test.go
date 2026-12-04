@@ -287,22 +287,28 @@ func TestKajiSidebarModeMigration(t *testing.T) {
 	})
 }
 
-// revealRow expands the sidebar's collapsed status groups (Working, Snoozed and Done start collapsed) until workspace wsID's row shows.
+// revealRow expands the sidebar's collapsed status groups (Working, Snoozed and Done start collapsed) until workspace wsID's row shows and stays: a row can still move to another group as the daemon's last update arrives.
 func revealRow(app *nsgotest.App, wsID string) {
 	row := "id:ws-row-" + wsID
 	deadline := time.Now().Add(5 * time.Second)
-	for !app.Exists(row) {
+	for seen := 0; seen < 3; {
 		if time.Now().After(deadline) {
 			app.WaitFor(row, time.Millisecond)
 			return
 		}
 		for _, g := range []string{state.InboxWorking, state.InboxSnoozed, state.InboxDone} {
-			if h := "id:sidebar-section-inbox:" + g; app.Exists(h) && !app.Find(h).Props.Expanded {
-				app.Press(h)
+			// A collapsed group holds its header alone.
+			if grp := "id:sidebar-group-inbox:" + g; app.Exists(grp) && len(app.Find(grp).Children) == 1 {
+				app.Press("id:sidebar-section-inbox:" + g)
 			}
 		}
 		app.Settle()
-		time.Sleep(50 * time.Millisecond)
+		if app.Exists(row) {
+			seen++
+		} else {
+			seen = 0
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
 
