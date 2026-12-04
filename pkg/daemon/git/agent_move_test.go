@@ -143,7 +143,7 @@ func TestMoveSnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("ignored .env moved: %v", err)
 	}
 	// The staged binary file arrives as a new file; staging is not carried.
-	if got, want := mustGit(t, wt, "status", "--porcelain"), "M app.go\n?? TODO\n?? logo.bin\n?? notes/todo.md"; got != want {
+	if got, want := mustGit(t, wt, "status", "--porcelain", "--untracked-files=all"), "M app.go\n?? TODO\n?? logo.bin\n?? notes/todo.md"; got != want {
 		t.Fatalf("destination status\n%s\nwant\n%s", got, want)
 	}
 }
