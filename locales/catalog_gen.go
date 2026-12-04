@@ -1590,7 +1590,6 @@ const (
 	textShipStagePull
 	textShipStageRebase
 	textShipStageStash
-	textShipStageRename
 	textShipResultPushedBranch
 	textShipResultCommitted
 	textShipResultPulled
@@ -3200,7 +3199,6 @@ var keyOfText = [numTexts]string{
 	"shipStagePull",
 	"shipStageRebase",
 	"shipStageStash",
-	"shipStageRename",
 	"shipResultPushedBranch",
 	"shipResultCommitted",
 	"shipResultPulled",
@@ -4808,7 +4806,6 @@ var textsEn = i18n.NewTexts(""+
 	"Pulling…"+
 	"Rebasing…"+
 	"Stashing…"+
-	"Renaming…"+
 	"Pushed"+
 	"Committed"+
 	"Pulled"+
@@ -6411,7 +6408,6 @@ var textsEn = i18n.NewTexts(""+
 		10,
 		10,
 		10,
-		11,
 		11,
 		11,
 		6,
@@ -8021,7 +8017,6 @@ var textsJa = i18n.NewTexts(""+
 	"プル中…"+
 	"リベース中…"+
 	"スタッシュ中…"+
-	"名前を変更中…"+
 	"プッシュ済み"+
 	"コミット済み"+
 	"プル済み"+
@@ -9625,7 +9620,6 @@ var textsJa = i18n.NewTexts(""+
 		15,
 		12,
 		18,
-		21,
 		21,
 		18,
 		18,
@@ -11234,7 +11228,6 @@ var textsZhHans = i18n.NewTexts(""+
 	"正在拉取…"+
 	"正在 rebase…"+
 	"正在 stash…"+
-	"正在重命名…"+
 	"已推送"+
 	"已提交"+
 	"已拉取"+
@@ -12839,7 +12832,6 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		16,
 		15,
-		18,
 		9,
 		9,
 		9,
@@ -25329,13 +25321,6 @@ func ShipStageStash(cx *core.Scope) string { return For(cx).ShipStageStash() }
 
 // ShipStageStash is the package's ShipStageStash in the language of msgs.
 func (msgs Messages) ShipStageStash() string { return msgs.text(textShipStageStash) }
-
-// ShipStageRename says "Renaming…"
-// in the language the app shows under cx.
-func ShipStageRename(cx *core.Scope) string { return For(cx).ShipStageRename() }
-
-// ShipStageRename is the package's ShipStageRename in the language of msgs.
-func (msgs Messages) ShipStageRename() string { return msgs.text(textShipStageRename) }
 
 // ShipResultPushed says "Pushed ↑{count}"
 // in the language the app shows under cx.
