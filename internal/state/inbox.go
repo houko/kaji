@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -29,14 +30,12 @@ var inboxSectionOrder = []string{InboxNeedsYou, InboxWorking, InboxSnoozed, Inbo
 // inboxCollapsedByDefault lists the inbox sections that start collapsed: Working needs nothing from the user, and Done grows with every archive.
 var inboxCollapsedByDefault = map[string]bool{"inbox:" + InboxWorking: true, "inbox:" + InboxDone: true}
 
-// InboxAgentSection is one agent's inbox section: InboxNeedsYou while it waits on the user or has an unread finish or error, InboxWorking while it runs, "" once settled and read. Bots and the sidebar inbox share it, so the two cannot disagree on who needs the user.
+// InboxAgentSection is one agent's inbox section: InboxNeedsYou while it waits on the user or has an unread finish or error, InboxWorking while it runs, "" once settled and read. Bots and the sidebar inbox share it through AgentAttention, so the two cannot disagree on who needs the user.
 func InboxAgentSection(a protocol.AgentSnapshot) string {
-	switch {
-	case a.Archived:
-		return ""
-	case protocol.AgentNeedsInput(a) || a.AttentionRequired:
+	switch k := AgentAttention(a); {
+	case k.NeedsUser():
 		return InboxNeedsYou
-	case a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing:
+	case k == AttentionWorking:
 		return InboxWorking
 	}
 	return ""
@@ -104,30 +103,13 @@ func AutomatedWorkspaces(schedules []protocol.Schedule, watches []protocol.Chang
 	return out
 }
 
-// InboxWorkspaceSection places a workspace in the inbox. Anything the user has to look at (a question, a permission prompt, an unread finish or error) is Needs you; otherwise running agents or an active automation make it Working; an idle, read workspace stays in Needs you until the user marks it Done, as Cindy's inbox keeps it.
+// InboxWorkspaceSection places a workspace in the inbox from its attention kind (attentionInboxSection): anything the user has to look at is Needs you; otherwise running agents or an active automation make it Working; an idle, read workspace stays in Needs you until the user marks it Done, as Cindy's inbox keeps it.
 func InboxWorkspaceSection(w protocol.Workspace, agents []protocol.AgentSnapshot, automated bool, now time.Time) string {
 	if w.Archived {
 		return InboxDone
 	}
-	if w.IsSnoozed(now) {
-		return InboxSnoozed
-	}
-	running := false
-	for _, a := range agents {
-		if a.WorkspaceID != w.ID {
-			continue
-		}
-		switch InboxAgentSection(a) {
-		case InboxNeedsYou:
-			return InboxNeedsYou
-		case InboxWorking:
-			running = true
-		}
-	}
-	if running || automated {
-		return InboxWorking
-	}
-	return InboxNeedsYou
+	kind, _, _ := WorkspaceAttention(w, agents, now)
+	return attentionInboxSection(kind, automated)
 }
 
 // InboxInput is what the inbox projection reads.
@@ -140,16 +122,10 @@ type InboxInput struct {
 	Now        time.Time
 }
 
-// BuildInbox projects workspaces into the inbox sections. Needs you is always present, so its empty state can show; the other sections only when they have rows. Needs you and Working list the most recently active first, Snoozed the next to wake first, Done the most recently archived first.
+// BuildInbox projects workspaces into the inbox sections through the attention ranking (RankWorkspaces). Needs you is always present, so its empty state can show; the other sections only when they have rows. Needs you lists by rank: what waits on the user first, the longest waiting first within a kind, then idle workspaces most recently active first. Working lists the most recently active first, Snoozed the next to wake first, Done the most recently archived first.
 func BuildInbox(in InboxInput) []SidebarSection {
 	query := strings.ToLower(strings.TrimSpace(in.Query))
-	activity := map[string]time.Time{}
-	for _, a := range in.Agents {
-		if a.UpdatedAt.After(activity[a.WorkspaceID]) {
-			activity[a.WorkspaceID] = a.UpdatedAt
-		}
-	}
-	buckets := map[string][]protocol.Workspace{}
+	var listed []protocol.Workspace
 	for _, w := range in.Workspaces {
 		if in.LabelID != "" && !containsID(w.LabelIDs, in.LabelID) {
 			continue
@@ -157,17 +133,20 @@ func BuildInbox(in InboxInput) []SidebarSection {
 		if query != "" && !strings.Contains(strings.ToLower(w.Title+" "+w.Branch+" "+w.Cwd+" "+WorkspacePreview(in.Agents, w.ID)), query) {
 			continue
 		}
-		sec := InboxWorkspaceSection(w, in.Agents, in.Automated[w.ID], in.Now)
-		buckets[sec] = append(buckets[sec], w)
-		if w.UpdatedAt.After(activity[w.ID]) {
-			activity[w.ID] = w.UpdatedAt
+		listed = append(listed, w)
+	}
+	buckets := map[string][]protocol.Workspace{}
+	since := map[string]time.Time{}
+	for _, r := range RankWorkspaces(listed, in.Agents, in.Now) {
+		sec := InboxDone
+		if !r.Workspace.Archived {
+			sec = attentionInboxSection(r.Kind, in.Automated[r.Workspace.ID])
 		}
+		buckets[sec] = append(buckets[sec], r.Workspace)
+		since[r.Workspace.ID] = r.Since
 	}
-	byActivity := func(list []protocol.Workspace) {
-		sort.SliceStable(list, func(i, j int) bool { return activity[list[i].ID].After(activity[list[j].ID]) })
-	}
-	byActivity(buckets[InboxNeedsYou])
-	byActivity(buckets[InboxWorking])
+	working := buckets[InboxWorking]
+	sort.SliceStable(working, func(i, j int) bool { return since[working[i].ID].After(since[working[j].ID]) })
 	snoozed := buckets[InboxSnoozed]
 	sort.SliceStable(snoozed, func(i, j int) bool { return snoozed[i].SnoozedUntil.Before(*snoozed[j].SnoozedUntil) })
 	done := buckets[InboxDone]
@@ -175,7 +154,7 @@ func BuildInbox(in InboxInput) []SidebarSection {
 		if w.ArchivedAt != nil {
 			return *w.ArchivedAt
 		}
-		return activity[w.ID]
+		return since[w.ID]
 	}
 	sort.SliceStable(done, func(i, j int) bool { return archivedAt(done[i]).After(archivedAt(done[j])) })
 
@@ -204,20 +183,32 @@ func WorkspacePreview(agents []protocol.AgentSnapshot, wsID string) string {
 	return text
 }
 
-// FreezeInboxLayout keeps rows where frozen had them while the pointer rests on a Done button, so rows do not jump under it (Cindy taskInboxPlacement freezeInboxLayout). Rows still show their fresh data; a row the user moved into Snoozed or Done takes effect at once (Done at the top, Snoozed at the end); rows that are gone leave, and new rows wait until the freeze ends.
-func FreezeInboxLayout(fresh, frozen []SidebarSection) []SidebarSection {
+// FreezeLayout keeps rows where frozen had them while the sidebar holds its layout (FreezeReason), so rows do not jump under the pointer, the keyboard focus or a held mod (Cindy taskInboxPlacement freezeInboxLayout). Rows still show their fresh data; a row the user moved into the inbox's Snoozed or Done takes effect at once (Done at the top, Snoozed at the end); rows that are gone leave, and new rows wait until the freeze ends (PendingWhileFrozen counts them). Sections keep frozen's order, one only fresh has joins after the fresh section before it, and a section left without rows goes, except the inbox's Needs you, which always shows.
+func FreezeLayout(fresh, frozen []SidebarSection) []SidebarSection {
 	freshSec := map[string]string{}
 	freshWS := map[string]protocol.Workspace{}
+	depth, children := map[string]int{}, map[string]int{}
+	meta := map[string]SidebarSection{}
+	for _, sec := range frozen {
+		meta[sec.Key] = sec
+	}
 	for _, sec := range fresh {
+		meta[sec.Key] = sec
 		for _, w := range sec.Workspaces {
 			freshSec[w.ID] = sec.Key
 			freshWS[w.ID] = w
+			depth[w.ID] = sec.Depth[w.ID]
+			if n := sec.Children[w.ID]; n > 0 {
+				children[w.ID] = n
+			}
 		}
 	}
 	explicit := func(key string) bool { return key == "inbox:"+InboxSnoozed || key == "inbox:"+InboxDone }
 	placed := map[string]bool{}
 	rows := map[string][]protocol.Workspace{}
+	keys := make([]string, 0, len(frozen)+len(fresh))
 	for _, sec := range frozen {
+		keys = append(keys, sec.Key)
 		for _, w := range sec.Workspaces {
 			key, ok := freshSec[w.ID]
 			if !ok || (key != sec.Key && explicit(key)) {
@@ -227,17 +218,14 @@ func FreezeInboxLayout(fresh, frozen []SidebarSection) []SidebarSection {
 			placed[w.ID] = true
 		}
 	}
-	keys := make([]string, 0, len(frozen)+2)
-	seen := map[string]bool{}
-	for _, sec := range frozen {
-		keys = append(keys, sec.Key)
-		seen[sec.Key] = true
-	}
+	after := -1
 	for _, sec := range fresh {
-		if !seen[sec.Key] {
-			keys = append(keys, sec.Key)
-			seen[sec.Key] = true
+		if i := slices.Index(keys, sec.Key); i >= 0 {
+			after = i
+			continue
 		}
+		after++
+		keys = slices.Insert(keys, after, sec.Key)
 	}
 	for _, sec := range fresh {
 		if !explicit(sec.Key) {
@@ -256,18 +244,48 @@ func FreezeInboxLayout(fresh, frozen []SidebarSection) []SidebarSection {
 		}
 	}
 	out := make([]SidebarSection, 0, len(keys))
-	order := map[string]int{}
-	for i, sec := range inboxSectionOrder {
-		order["inbox:"+sec] = i
-	}
-	sort.SliceStable(keys, func(i, j int) bool { return order[keys[i]] < order[keys[j]] })
 	for _, key := range keys {
 		if key != "inbox:"+InboxNeedsYou && len(rows[key]) == 0 {
 			continue
 		}
-		out = append(out, SidebarSection{Kind: "inbox", Key: key, Name: strings.TrimPrefix(key, "inbox:"), Workspaces: rows[key]})
+		sec := meta[key]
+		sec.Workspaces = rows[key]
+		if sec.Depth != nil {
+			sec.Depth, sec.Children = map[string]int{}, map[string]int{}
+			for _, w := range sec.Workspaces {
+				sec.Depth[w.ID] = depth[w.ID]
+				if n := children[w.ID]; n > 0 {
+					sec.Children[w.ID] = n
+				}
+			}
+		}
+		out = append(out, sec)
 	}
 	return out
+}
+
+// FreezeInboxLayout is FreezeLayout under its first name.
+func FreezeInboxLayout(fresh, frozen []SidebarSection) []SidebarSection {
+	return FreezeLayout(fresh, frozen)
+}
+
+// PendingWhileFrozen counts the rows of fresh that shown, the frozen layout on screen, holds back until the freeze ends.
+func PendingWhileFrozen(fresh, shown []SidebarSection) int {
+	on := map[string]bool{}
+	for _, sec := range shown {
+		for _, w := range sec.Workspaces {
+			on[w.ID] = true
+		}
+	}
+	n := 0
+	for _, sec := range fresh {
+		for _, w := range sec.Workspaces {
+			if !on[w.ID] {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // NextAfterDone picks the workspace to open after Done on wsID: the Needs you row after it in visible order, the one before it when it was last, "" when it was the only one (or not in the list).
@@ -399,10 +417,14 @@ func (s *AppState) setWorkspaceSnooze(req protocol.WorkspaceSnoozeRequest) {
 	}()
 }
 
-// inboxNeedsOrder is the Needs you rows as the inbox shows them right now.
+// inboxNeedsOrder is the Needs you rows as the inbox shows them right now, held in place while the sidebar shows the inbox frozen.
 func (sh *ShellUIState) inboxNeedsOrder() []string {
+	secs := sh.InboxSections()
+	if sh.SidebarMode.Get() == SidebarModeInbox {
+		secs = sh.SidebarSections()
+	}
 	var ids []string
-	for _, sec := range sh.InboxSections() {
+	for _, sec := range secs {
 		if sec.Key != "inbox:"+InboxNeedsYou {
 			continue
 		}
@@ -467,10 +489,10 @@ func (sh *ShellUIState) automatedUntracked() map[string]bool {
 	return AutomatedWorkspaces(app.Schedules.GetUntracked(), sh.ChangeRequestWatches.GetUntracked(), app.Agents.GetUntracked())
 }
 
-// InboxSections is the sidebar's inbox projection (tracked), frozen in place while the pointer rests on a Done button.
+// InboxSections is the inbox projection of the sidebar's workspaces (tracked); SidebarSections holds it in place while the sidebar is frozen.
 func (sh *ShellUIState) InboxSections() []SidebarSection {
 	app := sh.app
-	fresh := BuildInbox(InboxInput{
+	return BuildInbox(InboxInput{
 		Workspaces: app.Workspaces.Get(),
 		Agents:     app.Agents.Get(),
 		Automated:  AutomatedWorkspaces(app.Schedules.Get(), sh.ChangeRequestWatches.Get(), app.Agents.Get()),
@@ -478,22 +500,6 @@ func (sh *ShellUIState) InboxSections() []SidebarSection {
 		LabelID:    app.SelectedLabelID.Get(),
 		Now:        time.Now(),
 	})
-	if frozen := sh.InboxFrozen.Get(); frozen != nil {
-		return FreezeInboxLayout(fresh, frozen)
-	}
-	return fresh
-}
-
-// FreezeInbox holds the inbox layout while the pointer rests on a Done button, and releases it (frozen false) when the pointer leaves.
-func (sh *ShellUIState) FreezeInbox(frozen bool) {
-	if !frozen {
-		sh.InboxFrozen.Set(nil)
-		return
-	}
-	if sh.InboxFrozen.GetUntracked() != nil {
-		return
-	}
-	sh.InboxFrozen.Set(core.Untracked(sh.app.Scope, sh.InboxSections))
 }
 
 // refreshChangeRequestWatches loads the PR watches the inbox counts as active automation; the daemon pushes changes afterwards.

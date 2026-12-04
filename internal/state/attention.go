@@ -132,7 +132,7 @@ func (c *attentionClearer) observe(focusedAgentID string, ready bool, agent *pro
 	return agent.ID
 }
 
-// initAttention binds notification preferences and starts presence reporting and attention clearing.
+// initAttention binds notification preferences and starts presence reporting, attention clearing and the icon badge.
 func (s *AppState) initAttention(cx *core.Scope) {
 	s.NotificationPrefsPref = core.NewPersisted(cx, "kaji.notificationPreferences", "", core.PersistOptions{})
 	s.NotificationSound = core.NewPersisted(cx, "kaji.notificationSound", true, core.PersistOptions{})
@@ -146,6 +146,7 @@ func (s *AppState) initAttention(cx *core.Scope) {
 	s.notifySound = &notificationSound{}
 	s.QuestionDrafts = core.NewSignalFunc(cx, questionDraftMap{}, nil)
 	s.initNotificationRetirement(cx)
+	s.initBadge(cx)
 
 	focusedAgent := func() string {
 		if s.ActiveNav.Get() != NavWorkspace {
@@ -286,6 +287,12 @@ func (s *AppState) clearAgentAttentionAsync(agentID string) {
 // WorkspaceStateBucket returns the workspace's most urgent agent state (protocol.Bucket*), tracked.
 func (s *AppState) WorkspaceStateBucket(workspaceID string) string {
 	return protocol.WorkspaceStateBucket(s.Agents.Get(), workspaceID)
+}
+
+// WorkspaceAttentionKind is the workspace's attention kind (WorkspaceAttention), tracked.
+func (s *AppState) WorkspaceAttentionKind(w protocol.Workspace) AttentionKind {
+	kind, _, _ := WorkspaceAttention(w, s.Agents.Get(), time.Now())
+	return kind
 }
 
 // MarkWorkspaceRead clears the unread finishes and errors of every agent in the workspace.
@@ -449,65 +456,13 @@ func (s *AppState) OpenAttention(wsID string) bool {
 	return false
 }
 
-// Ranks of what an agent waits on, most urgent first, for OpenAttention. attention-rank replaces them with the shared ranking table.
-const (
-	openRankPermission = iota
-	openRankQuestion
-	openRankFailed
-	openRankUsageLimited
-	openRankUnread
-	openRankNone
-)
-
-// agentOpenRank is what the agent waits on, read from the sidebar's state bucket so a row lands on what it shows: a permission prompt, a question or plan, an unread failure, a usage limit waiting for its reset, an unread finish, or nothing.
-func agentOpenRank(a protocol.AgentSnapshot) int {
-	switch protocol.AgentStateBucket(a) {
-	case protocol.BucketNeedsInput:
-		if len(a.PendingPermissions) == 0 && (len(a.PendingQuestions) > 0 || strings.HasPrefix(a.AttentionReason, "question:")) {
-			return openRankQuestion
-		}
-		return openRankPermission
-	case protocol.BucketFailed:
-		return openRankFailed
-	case protocol.BucketWaitingReset:
-		return openRankUsageLimited
-	case protocol.BucketAttention:
-		return openRankUnread
-	}
-	return openRankNone
-}
-
-// attentionAgent picks the agent OpenAttention opens in workspace wsID, "" when none waits on the user. The most urgent wait wins, the most recently active on a tie; a child agent or side chat waits through its top-level agent, whose chat carries its approvals.
+// attentionAgent picks the agent OpenAttention opens in workspace wsID, "" when none waits on the user: the top-level agent through which the workspace's most urgent wait goes (WorkspaceAttention's ranking, the most recently active on a tie), whatever the workspace's snooze.
 func attentionAgent(agents []protocol.AgentSnapshot, wsID string) string {
-	live := map[string]protocol.AgentSnapshot{}
-	for _, a := range agents {
-		if a.WorkspaceID == wsID && !a.Archived {
-			live[a.ID] = a
-		}
+	kind, top, _, _ := agentsAttention(agents, wsID)
+	if !kind.NeedsUser() {
+		return ""
 	}
-	top := func(a protocol.AgentSnapshot) string {
-		seen := map[string]bool{a.ID: true}
-		for {
-			parent, ok := live[a.ParentAgentID]
-			if !ok || seen[parent.ID] {
-				return a.ID
-			}
-			seen[parent.ID] = true
-			a = parent
-		}
-	}
-	best, bestRank := "", openRankNone
-	var bestAt time.Time
-	for _, a := range agents {
-		if _, ok := live[a.ID]; !ok {
-			continue
-		}
-		rank := agentOpenRank(a)
-		if rank < bestRank || (rank == bestRank && rank != openRankNone && a.UpdatedAt.After(bestAt)) {
-			best, bestRank, bestAt = top(a), rank, a.UpdatedAt
-		}
-	}
-	return best
+	return top.ID
 }
 
 // NotificationLinkTarget turns a kaji://agent/<id> or kaji://terminal/<workspace>/<id> link (paseo:// too) into an OpenNotificationTarget ID, or "".

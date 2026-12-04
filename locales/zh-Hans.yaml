@@ -1718,6 +1718,24 @@ inboxSnoozeTime:
   message: "时间"
 inboxSnoozeInvalid:
   message: "请选择一年内的未来时间。"
+attentionNeedsPermission:
+  message: "需要权限"
+attentionHasQuestion:
+  message: "有问题待回答"
+attentionFailed:
+  message: "失败"
+attentionUsageLimited:
+  message: "等待用量限制重置"
+attentionReady:
+  message: "待审阅"
+attentionWorking:
+  message: "运行中"
+attentionSnoozed:
+  message: "已推迟"
+attentionIdle:
+  message: "空闲"
+sidebarNewWhileFrozen:
+  message: "侧栏新增 {count} 项"
 workspaceMute:
   message: "静音通知"
 workspaceUnmute:

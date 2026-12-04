@@ -1735,6 +1735,27 @@ inboxSnoozeTime:
   message: "Time"
 inboxSnoozeInvalid:
   message: "Pick a time within the next year."
+attentionNeedsPermission:
+  message: "Needs permission"
+  description: "Accessibility name of the sidebar status glyph of a workspace whose agent waits on a permission prompt."
+attentionHasQuestion:
+  message: "Has a question"
+attentionFailed:
+  message: "Failed"
+attentionUsageLimited:
+  message: "Waiting for usage limit reset"
+attentionReady:
+  message: "Ready for review"
+  description: "Accessibility name of the status glyph of a workspace with an unread finish."
+attentionWorking:
+  message: "Working"
+attentionSnoozed:
+  message: "Snoozed"
+attentionIdle:
+  message: "Idle"
+sidebarNewWhileFrozen:
+  message: "{count} new in the sidebar"
+  description: "Screen reader announcement as the sidebar, held still under the pointer or the keyboard focus, shows the rows that arrived meanwhile; count is a number."
 workspaceMute:
   message: "Mute notifications"
 workspaceUnmute:
