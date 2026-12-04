@@ -39,7 +39,7 @@ func snoozeCustomDialog(cx *core.Scope, app *state.AppState) core.Node {
 		if !valid() {
 			return
 		}
-		app.SnoozeWorkspace(sh.SnoozeCustomWS.GetUntracked(), wake(), false)
+		sh.SnoozeWorkspaces([]string{sh.SnoozeCustomWS.GetUntracked()}, wake(), false)
 		closeDialog()
 	}
 	return ui.Dialog{

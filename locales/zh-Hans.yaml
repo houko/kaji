@@ -1278,6 +1278,8 @@ chatDropFilesHint:
   message: 图片与源码文件将自动上传并附加到当前智能体对话
 navFleet:
   message: 智能体调度
+navHome:
+  message: "主页"
 fleetTitle:
   message: 智能体调度大盘与看板
 fleetSubtitle:
@@ -1748,6 +1750,10 @@ inboxWorking:
   message: "进行中"
 inboxSnoozed:
   message: "稍后处理"
+inboxSnoozedOne:
+  message: "已稍后处理 {title}"
+inboxSnoozedCount:
+  message: "{count, plural, other {已稍后处理 # 个工作区}}"
 inboxDone:
   message: "已处理"
 inboxMarkDone:
@@ -1802,6 +1808,8 @@ attentionIdle:
   message: "空闲"
 sidebarNewWhileFrozen:
   message: "侧栏新增 {count} 项"
+homeNewWhileFrozen:
+  message: "{count, plural, other {主页新增 # 行}}"
 workspaceMute:
   message: "静音通知"
 workspaceUnmute:
@@ -3460,6 +3468,18 @@ shortcutScopeReview:
   message: 审阅
 shortcutScopeDispatch:
   message: 派发栏
+shortcutListDown:
+  message: "下一行"
+shortcutListUp:
+  message: "上一行"
+shortcutListOpen:
+  message: "打开该行"
+shortcutListSelect:
+  message: "选择该行"
+shortcutListDispatch:
+  message: "转到派发栏"
+shortcutDoneNext:
+  message: "完成并转到下一个"
 shortcutTooltip:
   message: "{action}（{key}）"
 chatDetailLevelTitle:
@@ -3678,22 +3698,48 @@ shellLinesAdded:
   message: "{count, plural, other {新增 # 行}}"
 shellLinesDeleted:
   message: "{count, plural, other {删除 # 行}}"
-shellNavBots:
-  message: "智能体机器人"
-botsHeadline:
-  message: "你的智能体工作台"
-botsSubtitle:
-  message: "把需要你的机器人放在手边，其余的并行工作。"
-botsEmpty:
-  message: "暂无"
-botsOpen:
-  message: "打开"
-botsPendingCount:
-  message: "{count, plural, other {# 个请求等待回应}}"
-botsUnreadFinish:
-  message: "已完成，尚未查看"
-botsUnreadError:
-  message: "失败，尚未查看"
+homeDispatchLead:
+  message: "在"
+homeDispatchTrail:
+  message: "做什么？"
+homeDispatchPlaceholder:
+  message: "描述一个任务"
+homeDispatch:
+  message: "派发"
+homeDispatchStay:
+  message: "派发并留在主页"
+homeProject:
+  message: "项目"
+homeHost:
+  message: "主机"
+homeAgentConfig:
+  message: "智能体"
+homeWorktree:
+  message: "工作树"
+homeAgentCount:
+  message: "{count, plural, other {# 个智能体}}"
+homeOtherLocation:
+  message: "其他位置…"
+homeManageProjects:
+  message: "管理项目…"
+homeReady:
+  message: "待查看"
+homeMoreAgents:
+  message: "{count, plural, other {+# 个智能体}}"
+homeMoreActions:
+  message: "更多操作"
+homeTryDemo:
+  message: "试用演示"
+homeLastTurn:
+  message: "上一轮"
+homeReply:
+  message: "回复"
+homeReplyPlaceholder:
+  message: "回复智能体"
+homeDenyPlaceholder:
+  message: "填写理由并拒绝"
+homeWakes:
+  message: "下次 {time}"
 shellNewTerminal:
   message: "新建终端"
 shellToggleReview:
@@ -3843,7 +3889,7 @@ shellUncommitted:
 shellUncommittedWithDiff:
   message: "有未提交的更改（{diffStat}）"
 shellUndoArchive:
-  message: "撤销归档"
+  message: "撤销完成、稍后处理或归档"
 shellUnpushedCommits:
   message: "{count, plural, other {# 个未推送的提交}}"
 shellLocalFilesAtRisk:

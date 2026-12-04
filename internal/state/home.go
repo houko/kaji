@@ -1,0 +1,727 @@
+package state
+
+import (
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/locales"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// --- Navigation ---
+
+// Canonical is the section nav shows: the Bots alias reads as Home.
+func (n NavSection) Canonical() NavSection {
+	if n == NavBots {
+		return NavHome
+	}
+	return n
+}
+
+// landingSections are the destinations a launch may return to.
+var landingSections = []NavSection{NavHome, NavFleet, NavProjects, NavSessions, NavSchedules, NavWorkflows, NavUsage, NavPlugins, NavSettings}
+
+// LandingNav is where a launch lands given the destination saved at the last one: Home when it was Home, Bots or a workspace (none is selected at launch) or nothing valid, else that destination.
+func LandingNav(saved string) NavSection {
+	if nav := NavSection(saved).Canonical(); slices.Contains(landingSections, nav) {
+		return nav
+	}
+	return NavHome
+}
+
+// rememberNav saves each destination the user goes to for the next launch (LandingNav).
+func (s *AppState) rememberNav(cx *core.Scope) {
+	cx.Effect(func() {
+		nav := s.ActiveNav.Get().Canonical()
+		cx.Untrack(func() {
+			if string(nav) != s.NavPref.Get() {
+				_ = s.NavPref.Set(string(nav))
+			}
+		})
+	})
+}
+
+// HomeShown reports whether the window shows Home (tracked): Home itself, or the workspace view while no workspace is selected, which Home stands in for.
+func (s *AppState) HomeShown() bool {
+	switch s.ActiveNav.Get().Canonical() {
+	case NavHome:
+		return true
+	case NavWorkspace:
+		return s.SelectedWorkspaceID.Get() == ""
+	}
+	return false
+}
+
+// --- Triage list ---
+
+// Home's sections, keyed as the inbox's where they behave alike under FreezeLayout: Needs you always shows and a row the user snoozes moves at once.
+const (
+	HomeNeedsYou = "inbox:" + InboxNeedsYou
+	HomeFailed   = "home:failed"
+	HomeReady    = "home:ready"
+	HomeWorking  = "inbox:" + InboxWorking
+	HomeSnoozed  = "inbox:" + InboxSnoozed
+)
+
+// HomeSectionOrder lists Home's sections in the order they show.
+var HomeSectionOrder = []string{HomeNeedsYou, HomeFailed, HomeReady, HomeWorking, HomeSnoozed}
+
+// homeSection places an attention kind in Home: permissions and questions need the user, failures and usage limits failed, unread finishes are ready; read idle workspaces do not show.
+func homeSection(k AttentionKind) string {
+	switch k {
+	case AttentionPermission, AttentionQuestion:
+		return HomeNeedsYou
+	case AttentionFailed, AttentionUsageLimited:
+		return HomeFailed
+	case AttentionReady:
+		return HomeReady
+	case AttentionWorking:
+		return HomeWorking
+	case AttentionSnoozed:
+		return HomeSnoozed
+	}
+	return ""
+}
+
+// HomeSections ranks the active host's workspaces into Home's sections at now (RankWorkspaces), each in ranking order; archived and read idle workspaces leave Home. A section without rows is left out, except Needs you.
+func HomeSections(workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, now time.Time) []SidebarSection {
+	rows := map[string][]protocol.Workspace{}
+	for _, r := range RankWorkspaces(workspaces, agents, now) {
+		if r.Workspace.Archived {
+			continue
+		}
+		if key := homeSection(r.Kind); key != "" {
+			rows[key] = append(rows[key], r.Workspace)
+		}
+	}
+	out := make([]SidebarSection, 0, len(HomeSectionOrder))
+	for _, key := range HomeSectionOrder {
+		if key != HomeNeedsYou && len(rows[key]) == 0 {
+			continue
+		}
+		out = append(out, SidebarSection{Kind: "home", Key: key, Workspaces: rows[key]})
+	}
+	return out
+}
+
+// HomeRow is one row of Home's list: a workspace, with the most urgent card it waits on, or, as a sub-row under it, another of its agents that waits on the user.
+type HomeRow struct {
+	// Key identifies the row: the workspace's ID, or the workspace's and the agent's for a sub-row.
+	Key       string
+	Section   string
+	Workspace protocol.Workspace
+	Kind      AttentionKind
+	// Agent is the agent the row speaks for: its card's, else the ranking's top-level agent.
+	Agent   protocol.AgentSnapshot
+	Card    SlotCard
+	HasCard bool
+	// Subs are the other agents' cards, one per agent, which expand into sub-rows; Sub marks a sub-row.
+	Subs  []SlotCard
+	Sub   bool
+	Since time.Time
+}
+
+// HomeSectionView is one section of Home's list as it shows: its rows (none while collapsed), how many workspaces it holds and, for Snoozed, the earliest wake time.
+type HomeSectionView struct {
+	Key       string
+	Rows      []HomeRow
+	Count     int
+	Collapsed bool
+	NextWake  *time.Time
+}
+
+// homeSubKey is the key of agent agentID's sub-row in workspace wsID.
+func homeSubKey(wsID, agentID string) string { return wsID + "/" + agentID }
+
+// decisionCards are the permission and question cards of workspace wsID and its agents' trees, most urgent first (slotCards).
+func decisionCards(wsID string, agents []protocol.AgentSnapshot) []SlotCard {
+	var out []SlotCard
+	for _, c := range slotCards(wsID, "", agents, nil, "") {
+		if c.Kind == SlotPermission || c.Kind == SlotQuestion {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// HomeView lays out Home's sections at now: sections are collapsed when key is a collapsed-by-default section (Working, Snoozed) not in expanded, or any other section in expanded; a row in expanded shows its sub-rows.
+func HomeView(sections []SidebarSection, agents []protocol.AgentSnapshot, expanded []string, now time.Time) []HomeSectionView {
+	ranked := map[string]RankedWorkspace{}
+	var all []protocol.Workspace
+	for _, sec := range sections {
+		all = append(all, sec.Workspaces...)
+	}
+	for _, r := range RankWorkspaces(all, agents, now) {
+		ranked[r.Workspace.ID] = r
+	}
+	out := make([]HomeSectionView, 0, len(sections))
+	for _, sec := range sections {
+		v := HomeSectionView{Key: sec.Key, Count: len(sec.Workspaces), Collapsed: HomeSectionCollapsed(sec.Key, expanded)}
+		for _, w := range sec.Workspaces {
+			if sec.Key == HomeSnoozed && w.SnoozedUntil != nil && (v.NextWake == nil || w.SnoozedUntil.Before(*v.NextWake)) {
+				t := *w.SnoozedUntil
+				v.NextWake = &t
+			}
+			if v.Collapsed {
+				continue
+			}
+			r := ranked[w.ID]
+			row := HomeRow{Key: w.ID, Section: sec.Key, Workspace: w, Kind: r.Kind, Agent: r.Top, Since: r.Since}
+			cards := decisionCards(w.ID, agents)
+			if len(cards) > 0 && sec.Key == HomeNeedsYou {
+				row.Card, row.HasCard, row.Agent = cards[0], true, cards[0].Agent
+				seen := map[string]bool{cards[0].Agent.ID: true}
+				for _, c := range cards[1:] {
+					if !seen[c.Agent.ID] {
+						seen[c.Agent.ID] = true
+						row.Subs = append(row.Subs, c)
+					}
+				}
+			}
+			v.Rows = append(v.Rows, row)
+			if !slices.Contains(expanded, row.Key) {
+				continue
+			}
+			for _, c := range row.Subs {
+				kind := AttentionPermission
+				if c.Kind == SlotQuestion {
+					kind = AttentionQuestion
+				}
+				v.Rows = append(v.Rows, HomeRow{Key: homeSubKey(w.ID, c.Agent.ID), Section: sec.Key, Workspace: w, Kind: kind, Agent: c.Agent, Card: c, HasCard: true, Sub: true, Since: c.Since})
+			}
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+// HomeSectionCollapsed reports whether section key is collapsed given the keys the user toggled: Working and Snoozed start collapsed, the others open.
+func HomeSectionCollapsed(key string, toggled []string) bool {
+	byDefault := key == HomeWorking || key == HomeSnoozed
+	return byDefault != slices.Contains(toggled, key)
+}
+
+// --- State ---
+
+// HomeState is Home: the dispatch bar that starts tasks in a project, and the triage list of the active host's workspaces that need the user, whose rows answer, finish and snooze in place.
+type HomeState struct {
+	app *AppState
+
+	// Draft is the dispatch bar's text.
+	Draft *core.Signal[string]
+	// project is the project picked in the dispatch bar ("" follows the most recently active one); pendingProject the folder of a project to pick once the host lists it.
+	project        *core.Signal[string]
+	pendingProject *core.Signal[string]
+	// Worktree is whether a dispatched task gets its own worktree; it follows the project's last choice until the user flips it.
+	Worktree       *core.Signal[bool]
+	worktreeChosen bool
+	// Count is how many agents a dispatched task starts: more than one launches an arena of that many lanes.
+	Count *core.Signal[int]
+	// Config is the new agent's provider, model and mode; it follows the create-agent preferences until the user picks.
+	Config       *core.Signal[protocol.AgentConfig]
+	configChosen bool
+
+	// Sections are the list's rows by section (tracked), held in place while the list is frozen.
+	Sections *core.Memo[[]HomeSectionView]
+	// Rows are the rows j and k walk, in order.
+	Rows *core.Memo[[]HomeRow]
+	// selected is the key of the selected row; selIndex where it was, so a row that leaves passes the selection to the one after it.
+	selected *core.Signal[string]
+	selIndex int
+	// expanded holds the sections and rows the user toggled from their default (HomeSectionCollapsed, HomeView).
+	expanded *core.Signal[[]string]
+	// Marked holds the workspaces marked with x, which Done and Snooze act on together.
+	Marked *core.Signal[[]string]
+	// SnoozeMenu is the workspace whose Snooze menu is open, "" for none.
+	SnoozeMenu *core.Signal[string]
+
+	// FocusDispatch, FocusList and FocusReply ask the dispatch bar, the list and the detail pane's reply box to take the keyboard focus; the view lowers them.
+	FocusDispatch *core.Signal[bool]
+	FocusList     *core.Signal[bool]
+	FocusReply    *core.Signal[bool]
+	// DetailShown is whether the window is wide enough for the detail pane, whose reply box list.reply focuses; the view sets it.
+	DetailShown *core.Signal[bool]
+
+	// frozen is the layout held while a FreezeReason is on (Freeze), nil otherwise.
+	frozen *core.Signal[[]SidebarSection]
+	held   FreezeReason
+}
+
+func newHomeState(cx *core.Scope, s *AppState) *HomeState {
+	h := &HomeState{
+		app:            s,
+		Draft:          core.NewSignal(cx, ""),
+		project:        core.NewSignal(cx, ""),
+		pendingProject: core.NewSignal(cx, ""),
+		Worktree:       core.NewSignal(cx, false),
+		Count:          core.NewSignal(cx, 1),
+		Config:         core.NewSignalFunc(cx, protocol.AgentConfig{}, nil),
+		selected:       core.NewSignal(cx, ""),
+		expanded:       core.NewSignalFunc(cx, []string(nil), nil),
+		Marked:         core.NewSignalFunc(cx, []string(nil), nil),
+		SnoozeMenu:     core.NewSignal(cx, ""),
+		FocusDispatch:  core.NewSignal(cx, false),
+		FocusList:      core.NewSignal(cx, false),
+		FocusReply:     core.NewSignal(cx, false),
+		DetailShown:    core.NewSignal(cx, false),
+		frozen:         core.NewSignalFunc(cx, []SidebarSection(nil), nil),
+	}
+	h.Sections = core.NewMemoFunc(cx, func() []HomeSectionView {
+		return HomeView(h.sections(), s.Agents.Get(), h.expanded.Get(), time.Now())
+	}, nil)
+	h.Rows = core.NewMemoFunc(cx, func() []HomeRow {
+		var out []HomeRow
+		for _, sec := range h.Sections.Get() {
+			out = append(out, sec.Rows...)
+		}
+		return out
+	}, nil)
+	// The new agent follows the create-agent preferences, and the worktree switch the project's last choice, until the user picks otherwise.
+	cx.Effect(func() {
+		s.Providers.Get()
+		s.Chat.Preferences.Get()
+		cx.Untrack(func() {
+			if !h.configChosen {
+				h.Config.Set(s.NewAgentConfig(s.DefaultNewAgentProvider()))
+			}
+		})
+	})
+	cx.Effect(func() {
+		path := h.pendingProject.Get()
+		if path == "" {
+			return
+		}
+		for _, p := range s.Projects.Get() {
+			if filepath.Clean(p.Path) == path {
+				cx.Untrack(func() {
+					h.pendingProject.Set("")
+					h.SetProject(p.ID)
+				})
+				return
+			}
+		}
+	})
+	cx.Effect(func() {
+		p := h.Project()
+		cx.Untrack(func() {
+			if !h.worktreeChosen && p != nil {
+				h.Worktree.Set(s.ProjectWorktreePreference(p.Path))
+			}
+		})
+	})
+	return h
+}
+
+// Show opens Home; with dispatch its dispatch bar takes the keyboard focus (workspace.new).
+func (h *HomeState) Show(dispatch bool) {
+	h.app.ActiveNav.Set(NavHome)
+	if dispatch {
+		h.FocusDispatch.Set(true)
+	}
+}
+
+// sections is the list's sections (tracked): fresh, or held in place while the list is frozen.
+func (h *HomeState) sections() []SidebarSection {
+	fresh := h.freshSections()
+	if frozen := h.frozen.Get(); frozen != nil {
+		return FreezeLayout(fresh, frozen)
+	}
+	return fresh
+}
+
+func (h *HomeState) freshSections() []SidebarSection {
+	return HomeSections(h.app.Workspaces.Get(), h.app.Agents.Get(), time.Now())
+}
+
+// Freeze turns reason on or off, as the sidebar's freeze does: the first reason on holds the list's layout, so rows do not move under the pointer or the keyboard; the last one off lets it go and has the screen reader say how many rows came in meanwhile.
+func (h *HomeState) Freeze(reason FreezeReason, on bool) {
+	was := h.held
+	h.held &^= reason
+	if on {
+		h.held |= reason
+	}
+	cx := h.app.Scope
+	switch {
+	case was == 0 && h.held != 0:
+		h.frozen.Set(core.Untracked(cx, h.freshSections))
+	case was != 0 && h.held == 0:
+		if n := core.Untracked(cx, h.PendingWhileFrozen); n > 0 {
+			cx.Announce(locales.HomeNewWhileFrozen(cx, n))
+		}
+		h.frozen.Set(nil)
+	}
+}
+
+// PendingWhileFrozen is how many rows the frozen list holds back (tracked).
+func (h *HomeState) PendingWhileFrozen() int {
+	frozen := h.frozen.Get()
+	if frozen == nil {
+		return 0
+	}
+	fresh := h.freshSections()
+	return PendingWhileFrozen(fresh, FreezeLayout(fresh, frozen))
+}
+
+// Toggle opens or collapses section or row key.
+func (h *HomeState) Toggle(key string) {
+	h.expanded.Update(func(cur []string) []string {
+		if i := slices.Index(cur, key); i >= 0 {
+			return slices.Delete(slices.Clone(cur), i, i+1)
+		}
+		return append(slices.Clone(cur), key)
+	})
+}
+
+// Expanded reports whether row key shows its sub-rows (tracked).
+func (h *HomeState) Expanded(key string) bool { return slices.Contains(h.expanded.Get(), key) }
+
+// Selected returns the selected row (tracked): the row with the selected key, or once that row left the list the row now where it was, or false for an empty list.
+func (h *HomeState) Selected() (HomeRow, bool) {
+	rows := h.Rows.Get()
+	if len(rows) == 0 {
+		return HomeRow{}, false
+	}
+	key := h.selected.Get()
+	for _, r := range rows {
+		if r.Key == key {
+			return r, true
+		}
+	}
+	return rows[min(h.selIndex, len(rows)-1)], true
+}
+
+func (h *HomeState) selectedUntracked() (r HomeRow, ok bool) {
+	h.app.Scope.Untrack(func() { r, ok = h.Selected() })
+	return r, ok
+}
+
+// IsSelected reports whether row key is the selected row (tracked).
+func (h *HomeState) IsSelected(key string) bool {
+	r, ok := h.Selected()
+	return ok && r.Key == key
+}
+
+// Select selects row key.
+func (h *HomeState) Select(key string) {
+	for i, r := range h.Rows.GetUntracked() {
+		if r.Key == key {
+			h.selIndex = i
+		}
+	}
+	h.selected.Set(key)
+}
+
+// Move selects the row delta places away, and reports whether there was one.
+func (h *HomeState) Move(delta int) bool {
+	rows := h.Rows.GetUntracked()
+	cur, ok := h.selectedUntracked()
+	if !ok {
+		return false
+	}
+	i := slices.IndexFunc(rows, func(r HomeRow) bool { return r.Key == cur.Key }) + delta
+	if i < 0 || i >= len(rows) {
+		return false
+	}
+	h.Select(rows[i].Key)
+	return true
+}
+
+// Open opens the selected row where it waits (OpenAttention), a sub-row on its agent.
+func (h *HomeState) Open() bool {
+	r, ok := h.selectedUntracked()
+	if !ok {
+		return false
+	}
+	h.OpenRow(r)
+	return true
+}
+
+// OpenRow opens row r: a sub-row on its agent, a workspace row where it waits.
+func (h *HomeState) OpenRow(r HomeRow) {
+	if r.Sub {
+		if h.app.OpenAgent(r.Agent.ID) {
+			h.app.Shell.FocusAttentionSlot.Set(true)
+		}
+		return
+	}
+	h.app.OpenAttention(r.Workspace.ID)
+}
+
+// Approve allows the selected row's permission, for the rest of the session when always, or sends its question's answer or approves its plan, without opening the workspace.
+func (h *HomeState) Approve(always bool) bool {
+	r, ok := h.selectedUntracked()
+	return ok && r.HasCard && h.app.ApproveCard(r.Card, always)
+}
+
+// Deny denies the selected row's permission or sends its plan back.
+func (h *HomeState) Deny() bool {
+	r, ok := h.selectedUntracked()
+	return ok && r.HasCard && h.app.DenyCard(r.Card)
+}
+
+// Option picks option n of the selected row's question.
+func (h *HomeState) Option(n int) bool {
+	r, ok := h.selectedUntracked()
+	return ok && r.HasCard && h.app.PickCardOption(r.Card, n)
+}
+
+// targets are the workspaces Done and Snooze act on: the marked ones when the selected row is among them, else the selected row's.
+func (h *HomeState) targets() []string {
+	r, ok := h.selectedUntracked()
+	if !ok {
+		return nil
+	}
+	if marked := h.Marked.GetUntracked(); slices.Contains(marked, r.Workspace.ID) {
+		return marked
+	}
+	return []string{r.Workspace.ID}
+}
+
+// Done finishes the selected workspace, or the marked ones (ShellUIState.DoneWorkspace): mod+z takes it back while its toast shows.
+func (h *HomeState) Done() bool {
+	ids := h.targets()
+	if len(ids) == 0 {
+		return false
+	}
+	h.DoneWorkspaces(ids)
+	return true
+}
+
+// DoneWorkspaces is Done on the workspaces: one goes through DoneWorkspace, several archive in one step that one Undo takes back, those an automation still works on only marked read.
+func (h *HomeState) DoneWorkspaces(ids []string) {
+	sh := h.app.Shell
+	h.Marked.Set(nil)
+	if len(ids) == 1 {
+		sh.DoneWorkspace(ids[0])
+		return
+	}
+	automated := sh.automatedUntracked()
+	var archive []string
+	for _, id := range ids {
+		if automated[id] {
+			h.app.MarkWorkspaceRead(id)
+		} else {
+			archive = append(archive, id)
+		}
+	}
+	sh.RequestArchiveWorkspaces(archive)
+}
+
+// Snooze opens the selected row's Snooze menu.
+func (h *HomeState) Snooze() bool {
+	r, ok := h.selectedUntracked()
+	if !ok {
+		return false
+	}
+	h.SnoozeMenu.Set(r.Workspace.ID)
+	return true
+}
+
+// SnoozeTargets are the workspaces a snooze chosen in workspace wsID's menu applies to: the marked ones when wsID is among them.
+func (h *HomeState) SnoozeTargets(wsID string) []string {
+	if marked := h.Marked.GetUntracked(); slices.Contains(marked, wsID) {
+		return marked
+	}
+	return []string{wsID}
+}
+
+// Unread marks the selected workspace unread.
+func (h *HomeState) Unread() bool {
+	r, ok := h.selectedUntracked()
+	if !ok {
+		return false
+	}
+	h.app.MarkWorkspaceUnread(r.Workspace.ID)
+	return true
+}
+
+// ToggleMark marks or unmarks the selected workspace for Done and Snooze.
+func (h *HomeState) ToggleMark() bool {
+	r, ok := h.selectedUntracked()
+	if !ok {
+		return false
+	}
+	h.Marked.Update(func(cur []string) []string {
+		if i := slices.Index(cur, r.Workspace.ID); i >= 0 {
+			return slices.Delete(slices.Clone(cur), i, i+1)
+		}
+		return append(slices.Clone(cur), r.Workspace.ID)
+	})
+	return true
+}
+
+// IsMarked reports whether workspace wsID is marked (tracked).
+func (h *HomeState) IsMarked(wsID string) bool { return slices.Contains(h.Marked.Get(), wsID) }
+
+// Reply answers the selected row: text sent while it waits on a permission denies it with text as the reason, else text goes to the row's agent as a message.
+func (h *HomeState) Reply(text string) bool {
+	app := h.app
+	text = strings.TrimSpace(text)
+	r, ok := h.selectedUntracked()
+	if !ok || text == "" || r.Agent.ID == "" {
+		return false
+	}
+	if r.HasCard && r.Card.Kind == SlotPermission {
+		app.DenyPermission(r.Agent.ID, r.Card.Permission.ID, text)
+		return true
+	}
+	agentID := r.Agent.ID
+	go app.sendAgentMessage(agentID, text, nil, newClientMessageID(), func(err error) {
+		app.Scope.Post(func() { app.NotifyError(err.Error()) })
+	})
+	return true
+}
+
+// Offers reports whether list action id (shortcuts_list.go) applies now (tracked): while Home shows a row, and for the answering verbs while the row's card takes them.
+func (h *HomeState) Offers(id string) bool {
+	if !h.app.HomeShown() {
+		return false
+	}
+	r, ok := h.Selected()
+	if !ok {
+		return false
+	}
+	switch id {
+	case "list.approve", "list.approve_always", "list.deny":
+		return r.HasCard && h.app.CardOffers(r.Card, strings.TrimPrefix(id, "list."))
+	case "list.dispatch":
+		return true
+	case "list.reply":
+		return h.DetailShown.Get()
+	}
+	if n, isOption := strings.CutPrefix(id, "list.option."); isOption {
+		return r.HasCard && h.app.CardOffers(r.Card, "option."+n)
+	}
+	return true
+}
+
+// --- Dispatch bar ---
+
+// Project is the project the dispatch bar starts tasks in (tracked): the one picked, else the project of the most recently active workspace, else the first; nil without projects.
+func (h *HomeState) Project() *protocol.Project {
+	projects := h.app.Projects.Get()
+	if len(projects) == 0 {
+		return nil
+	}
+	if id := h.project.Get(); id != "" {
+		for i := range projects {
+			if projects[i].ID == id {
+				return &projects[i]
+			}
+		}
+	}
+	var latest *protocol.Workspace
+	for _, w := range h.app.Workspaces.Get() {
+		if !w.Archived && w.ProjectID != "" && (latest == nil || w.UpdatedAt.After(latest.UpdatedAt)) {
+			cp := w
+			latest = &cp
+		}
+	}
+	if latest != nil {
+		for i := range projects {
+			if projects[i].ID == latest.ProjectID {
+				return &projects[i]
+			}
+		}
+	}
+	return &projects[0]
+}
+
+// SetProject picks the project the dispatch bar starts tasks in.
+func (h *HomeState) SetProject(id string) {
+	h.project.Set(id)
+	h.worktreeChosen = false
+	if p := core.Untracked(h.app.Scope, h.Project); p != nil {
+		h.Worktree.Set(h.app.ProjectWorktreePreference(p.Path))
+	}
+}
+
+// PickProject picks the project at path once the host lists it, as onboarding does for the project it just added.
+func (h *HomeState) PickProject(path string) {
+	h.pendingProject.Set(filepath.Clean(path))
+}
+
+// SetWorktree turns the dispatched task's worktree on or off.
+func (h *HomeState) SetWorktree(on bool) {
+	h.worktreeChosen = true
+	h.Worktree.Set(on)
+}
+
+// SetProvider picks the new agent's provider with the model and mode last used with it.
+func (h *HomeState) SetProvider(id string) {
+	h.configChosen = true
+	h.Config.Set(h.app.NewAgentConfig(id))
+}
+
+// SetModel picks the new agent's model.
+func (h *HomeState) SetModel(id string) {
+	h.configChosen = true
+	h.Config.Update(func(c protocol.AgentConfig) protocol.AgentConfig {
+		c.Model = id
+		return c
+	})
+}
+
+// SetMode picks the new agent's mode.
+func (h *HomeState) SetMode(id string) {
+	h.configChosen = true
+	h.Config.Update(func(c protocol.AgentConfig) protocol.AgentConfig {
+		c.Mode = id
+		return c
+	})
+}
+
+// Dispatch starts the dispatch bar's task in a new workspace of the picked project, with its own worktree when the switch is on, or in Count arena lanes. Unless stay, it opens the workspace (Fleet's lanes for an arena); with stay the user stays on Home with an empty bar, ready for the next task. It reports whether it started one.
+func (h *HomeState) Dispatch(stay bool) bool {
+	app := h.app
+	text := strings.TrimSpace(h.Draft.GetUntracked())
+	p := core.Untracked(app.Scope, h.Project)
+	if text == "" || p == nil {
+		return false
+	}
+	cfg := h.Config.GetUntracked()
+	worktree := h.Worktree.GetUntracked()
+	app.RememberProjectWorktree(p.Path, worktree)
+	app.Chat.remember(cfg.Provider, cfg.Model, cfg.Mode, cfg.ThinkingOption)
+	h.Draft.Set("")
+	if stay {
+		h.FocusDispatch.Set(true)
+	}
+	if n := h.Count.GetUntracked(); n > 1 {
+		slots := make([]protocol.ArenaSlot, n)
+		for i := range slots {
+			slots[i] = protocol.ArenaSlot{Provider: cfg.Provider, Model: cfg.Model, Mode: cfg.Mode, ThinkingOption: cfg.ThinkingOption, Label: "Lane " + string(rune('A'+i)) + " · " + cfg.Provider}
+		}
+		req := protocol.ArenaLaunchRequest{Cwd: p.Path, Prompt: text, Slots: slots}
+		if base := projectBaseWorkspace(app.Workspaces.GetUntracked(), p.Path); base != "" {
+			req.BaseWorkspaceID = base
+		}
+		app.launchArena(req, !stay)
+		return true
+	}
+	req := protocol.CreateWorkspaceRequest{Cwd: p.Path, CreateWorktree: worktree, InitialAgent: &cfg, InitialPrompt: text}
+	if stay {
+		app.CreateWorkspaceInBackground(req, func(prompt string) {
+			if h.Draft.GetUntracked() == "" {
+				h.Draft.Set(prompt)
+			}
+			h.FocusDispatch.Set(true)
+		})
+		return true
+	}
+	app.CreateWorkspace(req)
+	return true
+}
+
+// projectBaseWorkspace is the workspace on the project's own checkout at path that an arena branches from, "" when none is open.
+func projectBaseWorkspace(workspaces []protocol.Workspace, path string) string {
+	for _, w := range workspaces {
+		if !w.Archived && w.ArenaGroupID == "" && w.Kind != protocol.WorkspaceKindWorktree && filepath.Clean(w.Cwd) == filepath.Clean(path) {
+			return w.ID
+		}
+	}
+	return ""
+}

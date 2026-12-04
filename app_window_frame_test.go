@@ -22,7 +22,7 @@ func TestKajiMainWindowOpensAtSavedFrame(t *testing.T) {
 	}), nsgotest.Size(1280, 820), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}), englishStorage(map[string]string{
 		"kaji.windowState": `{"version":0,"value":{"X":140,"Y":90,"Width":1100,"Height":720,"Maximized":false,"Saved":true}}`,
 	}))
-	app.WaitFor("id:welcome-screen", 5*time.Second)
+	app.WaitFor("id:home-surface", 5*time.Second)
 	want := core.WindowFrame{X: 140, Y: 90, Move: true, Width: 1100, Height: 720}
 	for _, s := range app.Opened {
 		if s.Main {

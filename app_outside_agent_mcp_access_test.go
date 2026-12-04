@@ -15,7 +15,7 @@ import (
 // TestKajiOutsideAgentMCPAccess connects an outside agent from the command center, copies its setup command, then finds and revokes the sign-in in Settings > Access.
 func TestKajiOutsideAgentMCPAccess(t *testing.T) {
 	app, d := startTestApp(t, 1280, 860)
-	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.WaitFor("id:home-surface", 3*time.Second)
 
 	app.Key("mod+k")
 	app.WaitFor("id:command-center-palette", 3*time.Second)

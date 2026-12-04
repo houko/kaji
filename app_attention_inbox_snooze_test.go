@@ -56,11 +56,11 @@ func TestKajiAttentionInboxSnooze(t *testing.T) {
 		return protocol.Workspace{}
 	}
 
-	// Bots shares the inbox's agent projection: unread finishes need the user.
-	app.Press("id:nav-bots")
-	app.WaitFor("id:screen-bots", 3*time.Second)
-	app.WaitFor("id:bots-reason-"+docs.Agent.ID, 5*time.Second)
-	app.Screenshot("inbox-00-bots")
+	// Home shares the inbox's ranking: an unread finish is ready for review.
+	app.Press("id:nav-home")
+	app.WaitFor("id:home-surface", 3*time.Second)
+	app.WaitFor("id:home-section-ready >> id:home-row-"+docs.Workspace.ID, 5*time.Second)
+	app.Screenshot("inbox-00-home")
 
 	app.Press("id:btn-sidebar-inbox")
 	app.WaitFor("id:sidebar-section-inbox:needs", 3*time.Second)

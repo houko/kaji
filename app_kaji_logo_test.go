@@ -7,7 +7,7 @@ import (
 	"github.com/yldm/kaji/internal/state"
 )
 
-// TestKajiBrandMark checks Kaji's helm mark replaces the old K tile in the sidebar header, on the welcome screen and as the demo agent's provider mark, in both appearances.
+// TestKajiBrandMark checks Kaji's helm mark replaces the old K tile in the sidebar header, on Home's empty state and as the demo agent's provider mark, in both appearances.
 func TestKajiBrandMark(t *testing.T) {
 	for _, appearance := range []string{"light", "dark"} {
 		t.Run(appearance, func(t *testing.T) {
@@ -17,7 +17,7 @@ func TestKajiBrandMark(t *testing.T) {
 
 			app.WaitFor("id:welcome-start-demo", 3*time.Second)
 			app.WaitFor("id:sidebar-brand-mark", 3*time.Second)
-			app.WaitFor("id:welcome-brand-mark", 3*time.Second)
+			app.WaitFor("id:home-brand-mark", 3*time.Second)
 			if app.Exists(`text:"K"`) {
 				t.Error("the old K letter tile is still shown")
 			}

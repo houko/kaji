@@ -97,7 +97,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		wsID := app.SelectedWorkspaceID.GetUntracked()
 		switch {
 		case id == "action:new-workspace":
-			app.NewWorkspaceOpen.Set(true)
+			app.Home.Show(true)
 		case id == "action:add-project":
 			sh.AddProjectTab.Set(state.AddProjectFolder)
 			sh.AddProjectOpen.Set(true)
@@ -524,7 +524,18 @@ var commandShortcuts = map[string]string{
 	"composer:stash":         "composer.stash",
 }
 
-// withShortcuts sets the key of each row that performs a keyboard action, and adds a row for every other action that works outside a focused list, slot or Review pane, and for the attention slot's actions that apply to its card on show; the other focused scopes' actions have rows of their own verbs.
+// focusedOffers reports whether action a of a focused scope gets a palette row (tracked): the attention slot's actions that apply to its card on show, and Home's list actions that apply to its selected row; the Review pane's actions have rows of their own verbs.
+func focusedOffers(app *state.AppState, a state.ShortcutAction) bool {
+	switch a.Scope {
+	case state.ScopeSlot:
+		return app.Slot.Offers(a.ID)
+	case state.ScopeList:
+		return app.Home.Offers(a.ID)
+	}
+	return false
+}
+
+// withShortcuts sets the key of each row that performs a keyboard action, and adds a row for every other action that works outside a focused list, slot or Review pane, and for the actions of the attention slot and Home's list that apply now (focusedOffers).
 func withShortcuts(cx *core.Scope, app *state.AppState, items []base.CommandItem) []base.CommandItem {
 	for i, item := range items {
 		if id, ok := commandShortcuts[item.ID]; ok {
@@ -536,7 +547,7 @@ func withShortcuts(cx *core.Scope, app *state.AppState, items []base.CommandItem
 		covered[id] = true
 	}
 	for _, a := range state.ShortcutActions {
-		if covered[a.ID] || (a.Scope.Focused() && (a.Scope != state.ScopeSlot || !app.Slot.Offers(a.ID))) {
+		if covered[a.ID] || (a.Scope.Focused() && !focusedOffers(app, a)) {
 			continue
 		}
 		// A slot key works only while the slot has the focus, which the palette takes, so the slot's rows show no key.

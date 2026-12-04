@@ -67,13 +67,13 @@ func TestKajiOpenAttention(t *testing.T) {
 	app.Key("mod+shift+u")
 	landsOnCard("mod+shift+u")
 
-	// So does the Bots screen's Open.
+	// So does the row's Open on Home.
 	onImplDiff()
-	app.Press("id:nav-bots")
-	app.WaitFor("id:bots-open-"+review.ID, 3*time.Second)
-	app.Press("id:bots-open-" + review.ID)
+	app.Press("id:nav-home")
+	app.WaitFor("id:home-open-"+wsID, 3*time.Second)
+	app.Press("id:home-open-" + wsID)
 	app.WaitFor("id:workspace-surface", 3*time.Second)
-	landsOnCard("Bots Open")
+	landsOnCard("Home Open")
 
 	// 3. With nothing pending, the row opens the workspace as it was left.
 	app.Press("id:attention-slot >> id:perm-allow-once")
@@ -86,10 +86,8 @@ func TestKajiOpenAttention(t *testing.T) {
 		t.Fatal("a workspace with nothing pending opened on its chat, not the Diff pane it was left on")
 	}
 
-	// The Bots screen's New starts the same new-agent draft as the chat's New: the chat, with no agent selected.
-	app.Press("id:nav-bots")
-	app.WaitFor("id:bots-new-chat", 3*time.Second)
-	app.Press("id:bots-new-chat")
+	// agent.new starts the new-agent draft: the chat, with no agent selected.
+	app.Key("mod+o")
 	app.WaitFor("id:pane-chat", 3*time.Second)
 	app.WaitFor("id:agent-composer", 3*time.Second)
 	app.WaitForGone("id:btn-archive-agent", 3*time.Second)

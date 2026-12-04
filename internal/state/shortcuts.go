@@ -118,7 +118,7 @@ func (s ShortcutScope) Allows(combo string) bool {
 }
 
 // ShortcutActions lists every action the app binds, in the order settings shows them. Each area registers its actions in a file of its own (shortcuts_<area>.go), joined here and ordered by group.
-var ShortcutActions = joinShortcutActions(coreShortcuts, paneShortcuts, shipShortcuts, attentionShortcuts, reviewShortcuts)
+var ShortcutActions = joinShortcutActions(coreShortcuts, navShortcuts, paneShortcuts, shipShortcuts, attentionShortcuts, reviewShortcuts, listShortcuts, dispatchShortcuts)
 
 // joinShortcutActions concatenates the areas' actions, keeping each group together in shortcutGroupOrder and the areas' order within a group.
 func joinShortcutActions(areas ...[]ShortcutAction) []ShortcutAction {
@@ -146,19 +146,16 @@ var coreShortcuts = []ShortcutAction{
 	{ID: "search.chats", Default: "mod+shift+f", Group: ShortcutGroupGeneral},
 	{ID: "search.content", Default: "mod+alt+f", Group: ShortcutGroupGeneral},
 
-	{ID: "workspace.new", Default: "mod+n", Group: ShortcutGroupWorkspace},
 	{ID: "workspace.navigate.previous", Default: "mod+[", Group: ShortcutGroupWorkspace},
 	{ID: "workspace.navigate.next", Default: "mod+]", Group: ShortcutGroupWorkspace},
 	{ID: "workspace.navigate.next_attention", Default: "mod+shift+u", Group: ShortcutGroupWorkspace},
 	{ID: "workspace.tab.previous", Default: "mod+shift+[", Group: ShortcutGroupWorkspace},
 	{ID: "workspace.tab.next", Default: "mod+shift+]", Group: ShortcutGroupWorkspace},
 	{ID: "workspace.archive", Default: "mod+shift+backspace", Group: ShortcutGroupWorkspace},
-	{ID: "workspace.archive.undo", Group: ShortcutGroupWorkspace},
 	{ID: "workspace.pin", Default: "mod+shift+p", Group: ShortcutGroupWorkspace},
 	{ID: "workspace.terminal.new", Default: "mod+shift+t", Group: ShortcutGroupWorkspace},
 	{ID: "file.save", Default: "mod+s", Group: ShortcutGroupWorkspace},
 	{ID: "nav.fleet", Default: "mod+0", Group: ShortcutGroupWorkspace},
-	{ID: "nav.bots", Default: "mod+8", Group: ShortcutGroupWorkspace},
 
 	{ID: "agent.new", Default: "mod+o", Group: ShortcutGroupAgent},
 	// Escape belongs to fields, menus and dialogs first; it interrupts the agent only from the rest of the workspace.

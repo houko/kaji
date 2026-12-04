@@ -287,7 +287,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 					return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}}
 				},
 				Children: []core.Node{
-					navItem(cx, app, state.NavBots, lucide.Bot, func() string { return locales.ShellNavBots(cx) }, "nav-bots", selectNav),
+					navItem(cx, app, state.NavHome, lucide.House, func() string { return locales.NavHome(cx) }, "nav-home", selectNav),
 					navItem(cx, app, state.NavFleet, lucide.LayoutGrid, func() string { return locales.NavFleet(cx) }, "nav-fleet", selectNav),
 					navItem(cx, app, state.NavProjects, lucide.FolderGit2, func() string { return locales.NavProjects(cx) }, "nav-projects", selectNav),
 					navItem(cx, app, state.NavSessions, lucide.ClockFading, func() string { return locales.NavSessions(cx) }, "nav-sessions", selectNav),
@@ -447,7 +447,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 											ui.Icon(lucide.AlarmClock, 11, colors.Faint),
 											core.Text{
 												TestID:      "ws-wake-label-" + item().ID,
-												ContentFunc: func() string { return snoozedLabel(cx, item()) },
+												ContentFunc: func() string { return shellkit.SnoozedLabel(cx, item()) },
 												MaxLines:    1,
 												Style:       core.Style{FontSize: 11},
 												StyleFunc:   ui.Colored(colors.Muted),
@@ -732,7 +732,12 @@ func hasSettledAgent(app *state.AppState, wsID string) bool {
 
 func navItem(cx *core.Scope, app *state.AppState, sec state.NavSection, icon func() *core.SVG, labelFn func() string, testID string, onSelect func(state.NavSection)) core.Node {
 	colors := ui.ColorsOf(cx)
-	selected := func() bool { return app.ActiveNav.Get() == sec }
+	selected := func() bool {
+		if sec == state.NavHome {
+			return app.HomeShown()
+		}
+		return app.ActiveNav.Get() == sec
+	}
 	return base.Button{
 		TestID:    testID,
 		LabelFunc: labelFn,

@@ -70,8 +70,8 @@ func TestKajiNewAgentUnify(t *testing.T) {
 	app.Key("enter")
 	app.WaitFor("id:btn-archive-agent", 8*time.Second)
 
-	// 2. The New Workspace dialog starts with the provider the last agent was created with.
-	app.Key("mod+n")
+	// 2. The New Workspace dialog starts with the provider the last agent was created with. The sidebar's New opens it over the workspace, which the next step goes on in.
+	app.Press("id:btn-new-workspace")
 	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
 	expireToasts(app)
 	app.Settle()
@@ -121,8 +121,7 @@ func TestKajiNewWorkspaceRemembersWorktreePerProject(t *testing.T) {
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 
 	// The same project opens with its worktree switch on again; another folder starts without one.
-	app.Key("mod+n")
-	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
+	openOtherLocation(app)
 	app.Type("id:new-ws-path", repo)
 	app.WaitFor("id:new-ws-branch", 3*time.Second)
 	app.Clear("id:new-ws-path")

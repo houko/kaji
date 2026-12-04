@@ -18,7 +18,7 @@ import (
 
 func TestKajiDaemonUpdateIdleGateVisualAcceptance(t *testing.T) {
 	ui, d, app := startKeepAwakeApp(t, 1280, 900)
-	ui.WaitFor("id:welcome-screen", 3*time.Second)
+	ui.WaitFor("id:home-surface", 3*time.Second)
 	cl := dialTestDaemon(t, d)
 	// A demo host name keeps the build machine's name out of the screenshots.
 	ui.Post(func() {

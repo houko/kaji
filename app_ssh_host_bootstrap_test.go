@@ -77,7 +77,7 @@ Host *
 	t.Setenv("KAJI_CLI_PATH", cli)
 
 	app, _ := startTestApp(t, 1280, 820)
-	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.WaitFor("id:home-surface", 3*time.Second)
 	app.Press("id:nav-projects")
 	app.Settle()
 

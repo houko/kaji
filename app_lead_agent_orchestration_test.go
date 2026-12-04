@@ -12,7 +12,7 @@ import (
 // TestKajiLeadAgentToolGroupsVisual covers the workspace and pull request tool groups in the agent tools settings: both are listed between the existing groups and switch off in the daemon config.
 func TestKajiLeadAgentToolGroupsVisual(t *testing.T) {
 	app, d := startTestApp(t, 1280, 820)
-	app.WaitFor("id:welcome-screen", 3*time.Second)
+	app.WaitFor("id:home-surface", 3*time.Second)
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	app.Press("id:settings-nav-hosts")

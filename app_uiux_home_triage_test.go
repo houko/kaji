@@ -1,0 +1,258 @@
+//go:build !js
+
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/pkg/client"
+	"github.com/yldm/kaji/pkg/daemon/server"
+	"github.com/yldm/kaji/pkg/protocol"
+)
+
+// openOtherLocation opens the New Workspace dialog the way workspace.new leads to it: mod+n goes to Home, whose project menu ends with Other location.
+func openOtherLocation(app *nsgotest.App) {
+	app.Key("mod+n")
+	app.WaitFor("id:home-surface", 3*time.Second)
+	app.Press("id:home-project")
+	app.Press("id:home-project-other")
+	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
+}
+
+// startHomeTestApp starts a daemon that already lists a git project, then the app at width×height (1440×900 is wide enough for Home's detail pane) with the given storage entries, and returns the app, a client of the daemon and the project's folder.
+func startHomeTestApp(t *testing.T, width, height core.Points, storage map[string]string) (*nsgotest.App, *client.Client, string) {
+	t.Helper()
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	repo := filepath.Join(t.TempDir(), "kaji-triage")
+	if err := os.Mkdir(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGitT(t, repo, "init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("# triage\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitT(t, repo, "add", "-A")
+	runGitT(t, repo, "commit", "-m", "initial")
+	cl := dialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: repo}); err != nil {
+		t.Fatal(err)
+	}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+	}, nsgotest.Size(width, height), nsgotest.Idiom(core.IdiomDesktop), focusingViews(), englishStorage(storage))
+	return app, cl, repo
+}
+
+// TestKajiHomeTriage covers Home: it is where the app lands, with the dispatch bar focused; mod+shift+enter dispatches a task and stays with an empty bar while the task works; the list approves a permission with a and answers a question with a digit without opening the workspace; e finishes a ready workspace and mod+z takes it back; a row's Open lands on its agent and mod+8 comes back; a saved Bots destination and a key bound to nav.bots land on Home; and without projects Home offers to add one or try the demo.
+func TestKajiHomeTriage(t *testing.T) {
+	app, cl, repo := startHomeTestApp(t, 1440, 900, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	demo := &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}
+	workspaceByTitle := func(title string) protocol.Workspace {
+		t.Helper()
+		var found protocol.Workspace
+		app.WaitUntil(8*time.Second, func() bool {
+			list, err := cl.ListWorkspaces(ctx, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, w := range list {
+				if w.Title == title {
+					found = w
+					return true
+				}
+			}
+			return false
+		})
+		return found
+	}
+	agentOf := func(wsID string) protocol.AgentSnapshot {
+		t.Helper()
+		agents, err := cl.ListAgents(ctx, wsID, false)
+		if err != nil || len(agents) != 1 {
+			t.Fatalf("agents of %s: %v %+v", wsID, err, agents)
+		}
+		return agents[0]
+	}
+	// release lets the list go of the pointer and the keyboard, so the rows that arrived while it held still take their places.
+	release := func() {
+		app.HoverOut()
+		app.Focus("id:home-dispatch-input")
+		app.Settle()
+	}
+
+	// 1. The app lands on Home, its dispatch bar focused.
+	app.WaitFor("id:home-surface", 5*time.Second)
+	app.WaitFor("id:home-dispatch-input", 5*time.Second)
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:home-dispatch-input").Focused })
+	if app.Exists("id:workspace-surface") {
+		t.Fatal("the app opened a workspace instead of Home")
+	}
+
+	// 2. mod+shift+enter dispatches the task in the project, stays on Home with an empty bar, and the task works.
+	app.Press("id:home-config")
+	app.Press("id:home-provider-demo")
+	app.WaitFor("id:home-config-face >> text:/Kaji Demo Agent/", 3*time.Second)
+	app.Type("id:home-dispatch", "hello, hang forever")
+	app.Focus("id:home-dispatch-input")
+	app.Key("mod+shift+enter")
+	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:home-dispatch-input").Text == "" })
+	app.WaitUntil(8*time.Second, func() bool {
+		return app.Exists("id:home-section-count-working") && app.Find("id:home-section-count-working").Text == "1"
+	})
+	if app.Exists("id:workspace-surface") {
+		t.Fatal("mod+shift+enter opened the workspace instead of staying on Home")
+	}
+	list, err := cl.ListWorkspaces(ctx, false)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("dispatched workspaces: %v %+v", err, list)
+	}
+	hello := list[0]
+	if agent := agentOf(hello.ID); agent.Provider != "demo" {
+		t.Fatalf("the task started with %q, not the agent picked in the bar", agent.Provider)
+	}
+	app.Press("id:home-section-toggle-working")
+	app.WaitFor("id:home-section-working >> id:home-row-"+hello.ID, 3*time.Second)
+
+	// 3. A permission and a question show under Needs you, the question's options on its row and in the detail pane.
+	perm, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Deploy", InitialAgent: demo, InitialPrompt: "Run shell verification with permission"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Storage", InitialAgent: demo, InitialPrompt: "Ask a question about storage"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	permAgent, askAgent := agentOf(perm.Workspace.ID), agentOf(ask.Workspace.ID)
+	app.WaitUntil(8*time.Second, func() bool { return len(agentAttention(t, cl, permAgent.ID).PendingPermissions) == 1 })
+	app.WaitUntil(8*time.Second, func() bool { return len(agentAttention(t, cl, askAgent.ID).PendingQuestions) == 1 })
+	release()
+	app.WaitFor("id:home-section-needs >> id:home-row-"+perm.Workspace.ID, 5*time.Second)
+	app.WaitFor("id:home-section-needs >> id:home-row-"+ask.Workspace.ID, 5*time.Second)
+	app.WaitFor("id:home-approve-"+perm.Workspace.ID, 3*time.Second)
+	app.WaitFor("id:home-option-"+ask.Workspace.ID+"-1 >> text:/SQLite WAL/", 3*time.Second)
+	expireToasts(app)
+	app.Settle()
+	app.Screenshot("home/after-triage")
+	app.Press("id:home-select-" + ask.Workspace.ID)
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:home-detail >> id:home-detail-title").Text == "Storage" })
+	app.WaitFor("id:home-detail >> id:home-detail-card", 3*time.Second)
+	app.Settle()
+	app.Screenshot("home/after-detail")
+
+	// a on the list allows the permission without opening the workspace.
+	app.Press("id:home-select-" + perm.Workspace.ID)
+	app.Focus("id:home-list")
+	app.Key("a")
+	app.WaitUntil(8*time.Second, func() bool { return len(agentAttention(t, cl, permAgent.ID).PendingPermissions) == 0 })
+	if app.Exists("id:workspace-surface") || !app.Exists("id:home-surface") {
+		t.Fatal("approving from the list left Home")
+	}
+
+	// 4. 1 answers the question.
+	app.Press("id:home-select-" + ask.Workspace.ID)
+	app.Focus("id:home-list")
+	app.Key("1")
+	app.WaitUntil(8*time.Second, func() bool { return len(agentAttention(t, cl, askAgent.ID).PendingQuestions) == 0 })
+	if app.Exists("id:workspace-surface") {
+		t.Fatal("answering from the list left Home")
+	}
+
+	// 5. e finishes a ready workspace; mod+z takes it back.
+	if _, err := cl.WaitForFinish(ctx, permAgent.ID, 10000); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	app.WaitFor("id:home-section-ready >> id:home-row-"+perm.Workspace.ID, 5*time.Second)
+	app.Press("id:home-select-" + perm.Workspace.ID)
+	app.Key("e")
+	app.WaitForGone("id:home-row-"+perm.Workspace.ID, 5*time.Second)
+	app.WaitUntil(5*time.Second, func() bool { return workspaceByTitle("Deploy").Archived })
+	app.Key("mod+z")
+	app.WaitUntil(5*time.Second, func() bool { return !workspaceByTitle("Deploy").Archived })
+	release()
+	app.WaitFor("id:home-row-"+perm.Workspace.ID, 5*time.Second)
+
+	// r on the list moves to the detail pane's reply box.
+	app.Press("id:home-select-" + ask.Workspace.ID)
+	app.Key("r")
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:home-reply").Focused })
+
+	// 6. A row's Open lands on its agent.
+	app.Press("id:home-open-" + ask.Workspace.ID)
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:agent-conversation >> text:Ask a question about storage >> nth=0", 5*time.Second)
+
+	// 7. mod+8 comes back to Home.
+	app.Key("mod+8")
+	app.WaitFor("id:home-surface", 3*time.Second)
+	app.WaitForGone("id:workspace-surface", 3*time.Second)
+}
+
+// TestKajiHomeLanding checks a launch whose saved destination is the Bots screen lands on Home, where a key bound to nav.bots now goes; and that without projects Home offers to add one or try the demo.
+func TestKajiHomeLanding(t *testing.T) {
+	// 8. A saved Bots destination and a key bound to nav.bots carry over to Home.
+	app, _, _ := startHomeTestApp(t, 1440, 900, map[string]string{
+		"kaji.activeNav":         `{"version":0,"value":"bots"}`,
+		"kaji.shortcutOverrides": `{"version":0,"value":{"nav.bots":"mod+9"}}`,
+	})
+	app.WaitFor("id:home-surface", 5*time.Second)
+	app.Press("id:nav-settings")
+	app.WaitForGone("id:home-surface", 3*time.Second)
+	app.Key("mod+9")
+	app.WaitFor("id:home-surface", 3*time.Second)
+
+	// 9. Without projects, Home offers to add one or try the demo.
+	empty, _ := startTestApp(t, 1440, 900)
+	empty.WaitFor("id:home-surface", 3*time.Second)
+	empty.WaitFor("id:home-brand-mark", 3*time.Second)
+	empty.WaitFor("id:welcome-open-project", 3*time.Second)
+	empty.WaitFor("id:welcome-start-demo", 3*time.Second)
+	empty.Settle()
+	empty.Screenshot("home/after-empty")
+	empty.Press("id:welcome-start-demo")
+	empty.WaitFor("id:workspace-surface", 5*time.Second)
+}
+
+// TestKajiHomeCompact checks Home in a phone-wide window: a row's actions wrap below its title instead of squeezing it away, and the dispatch bar's chips wrap clear of Dispatch.
+func TestKajiHomeCompact(t *testing.T) {
+	app, cl, repo := startHomeTestApp(t, 390, 844, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	demo := &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}
+	perm, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Deploy", InitialAgent: demo, InitialPrompt: "Run shell verification with permission"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:home-surface", 5*time.Second)
+	app.WaitFor("id:home-approve-"+perm.Workspace.ID, 8*time.Second)
+	app.Settle()
+	title, approve := app.Find("id:home-select-"+perm.Workspace.ID).WindowFrame(), app.Find("id:home-approve-"+perm.Workspace.ID).WindowFrame()
+	if title.Size.Width < 150 {
+		t.Fatalf("the row's title is squeezed to %vpt beside its actions", title.Size.Width)
+	}
+	if approve.Origin.Y < title.Origin.Y+title.Size.Height {
+		t.Fatalf("the row's actions (y %v) share the line of its title (y %v, height %v) in a narrow window", approve.Origin.Y, title.Origin.Y, title.Size.Height)
+	}
+	count, send := app.Find("id:home-count-face").WindowFrame(), app.Find("id:home-dispatch >> text:Dispatch").WindowFrame()
+	if count.Origin.X+count.Size.Width > send.Origin.X && count.Origin.Y+count.Size.Height > send.Origin.Y && count.Origin.Y < send.Origin.Y+send.Size.Height {
+		t.Fatalf("the ×N chip %+v runs under Dispatch %+v", count, send)
+	}
+	expireToasts(app)
+	app.Settle()
+	app.Screenshot("home/after-compact")
+}

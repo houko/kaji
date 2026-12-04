@@ -1278,6 +1278,8 @@ chatDropFilesHint:
   message: 画像やソースファイルがアクティブなエージェントに添付されます
 navFleet:
   message: フリート
+navHome:
+  message: "ホーム"
 fleetTitle:
   message: エージェントフリート・カンバン
 fleetSubtitle:
@@ -1748,6 +1750,10 @@ inboxWorking:
   message: "作業中"
 inboxSnoozed:
   message: "スヌーズ中"
+inboxSnoozedOne:
+  message: "{title} をスヌーズしました"
+inboxSnoozedCount:
+  message: "{count, plural, other {# 件のワークスペースをスヌーズしました}}"
 inboxDone:
   message: "完了済み"
 inboxMarkDone:
@@ -1802,6 +1808,8 @@ attentionIdle:
   message: "待機中"
 sidebarNewWhileFrozen:
   message: "サイドバーに {count} 件追加"
+homeNewWhileFrozen:
+  message: "{count, plural, other {ホームに # 行追加}}"
 workspaceMute:
   message: "通知をミュート"
 workspaceUnmute:
@@ -3460,6 +3468,18 @@ shortcutScopeReview:
   message: レビュー
 shortcutScopeDispatch:
   message: ディスパッチバー
+shortcutListDown:
+  message: "次の行"
+shortcutListUp:
+  message: "前の行"
+shortcutListOpen:
+  message: "行を開く"
+shortcutListSelect:
+  message: "行を選択"
+shortcutListDispatch:
+  message: "ディスパッチバーへ移動"
+shortcutDoneNext:
+  message: "完了して次へ"
 shortcutTooltip:
   message: "{action}（{key}）"
 chatDetailLevelTitle:
@@ -3678,22 +3698,48 @@ shellLinesAdded:
   message: "{count, plural, other {# 行追加}}"
 shellLinesDeleted:
   message: "{count, plural, other {# 行削除}}"
-shellNavBots:
-  message: "エージェントボット"
-botsHeadline:
-  message: "エージェントのワークスペース"
-botsSubtitle:
-  message: "対応が必要なボットを手元に置き、ほかは並行して作業させましょう。"
-botsEmpty:
-  message: "何もありません"
-botsOpen:
-  message: "開く"
-botsPendingCount:
-  message: "{count, plural, other {# 件の応答待ち}}"
-botsUnreadFinish:
-  message: "完了（未読）"
-botsUnreadError:
-  message: "失敗（未読）"
+homeDispatchLead:
+  message: ""
+homeDispatchTrail:
+  message: "で何をしますか？"
+homeDispatchPlaceholder:
+  message: "タスクを入力"
+homeDispatch:
+  message: "ディスパッチ"
+homeDispatchStay:
+  message: "ディスパッチしてホームに留まる"
+homeProject:
+  message: "プロジェクト"
+homeHost:
+  message: "ホスト"
+homeAgentConfig:
+  message: "エージェント"
+homeWorktree:
+  message: "ワークツリー"
+homeAgentCount:
+  message: "{count, plural, other {# エージェント}}"
+homeOtherLocation:
+  message: "他の場所…"
+homeManageProjects:
+  message: "プロジェクトを管理…"
+homeReady:
+  message: "確認待ち"
+homeMoreAgents:
+  message: "{count, plural, other {+# エージェント}}"
+homeMoreActions:
+  message: "その他の操作"
+homeTryDemo:
+  message: "デモを試す"
+homeLastTurn:
+  message: "前回のターン"
+homeReply:
+  message: "返信"
+homeReplyPlaceholder:
+  message: "エージェントに返信"
+homeDenyPlaceholder:
+  message: "理由を添えて拒否"
+homeWakes:
+  message: "次は {time}"
 shellNewTerminal:
   message: "新しいターミナル"
 shellToggleReview:
@@ -3843,7 +3889,7 @@ shellUncommitted:
 shellUncommittedWithDiff:
   message: "コミットしていない変更があります（{diffStat}）"
 shellUndoArchive:
-  message: "アーカイブを元に戻す"
+  message: "完了・スヌーズ・アーカイブを元に戻す"
 shellUnpushedCommits:
   message: "{count, plural, other {未プッシュのコミット # 件}}"
 shellLocalFilesAtRisk:

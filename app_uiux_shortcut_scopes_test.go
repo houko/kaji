@@ -44,7 +44,7 @@ func TestKajiShortcutScopes(t *testing.T) {
 	app.Press("id:nav-settings")
 	app.Press("id:settings-nav-shortcuts")
 	app.WaitFor("id:settings-shortcuts", 3*time.Second)
-	for _, scope := range []string{"global", "not-editing", "slot", "composer", "review"} {
+	for _, scope := range []string{"global", "not-editing", "list", "slot", "composer", "dispatch", "review"} {
 		app.WaitFor("id:shortcut-scope-"+scope, 3*time.Second)
 	}
 	app.WaitFor("id:shortcut-scope-global >> id:shortcut-key-search.chats", 3*time.Second)
@@ -52,9 +52,8 @@ func TestKajiShortcutScopes(t *testing.T) {
 	app.WaitFor("id:shortcut-scope-slot >> id:shortcut-key-attention.approve", 3*time.Second)
 	app.WaitFor("id:shortcut-scope-composer >> id:shortcut-key-composer.stash", 3*time.Second)
 	app.WaitFor("id:shortcut-scope-review >> id:shortcut-key-review.file.next", 3*time.Second)
-	if app.Exists("id:shortcut-scope-list") {
-		t.Fatal("a scope with no actions shows an empty section")
-	}
+	app.WaitFor("id:shortcut-scope-list >> id:shortcut-key-list.down", 3*time.Second)
+	app.WaitFor("id:shortcut-scope-dispatch >> id:shortcut-key-dispatch.send.stay", 3*time.Second)
 	app.Screenshot("shortcuts/after-grouped")
 
 	// 2. Rebinding the action in Settings shows in the palette at once.
@@ -89,7 +88,7 @@ func TestKajiShortcutScopes(t *testing.T) {
 	// An action with no row of its own runs from its generic row.
 	app.Key("mod+k")
 	app.WaitFor("id:command-center-palette", 3*time.Second)
-	app.Type("id:command-center-palette >> role:textbox", "Agent Bots")
+	app.Type("id:command-center-palette >> role:textbox", "Home")
 	app.Key("enter")
-	app.WaitFor("id:screen-bots", 3*time.Second)
+	app.WaitFor("id:home-surface", 3*time.Second)
 }
