@@ -26,8 +26,8 @@ func openOtherLocation(app *nsgotest.App) {
 	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
 }
 
-// startHomeTestApp starts a daemon that already lists a git project, then the app at 1440×900 (wide enough for Home's detail pane) with the given storage entries, and returns the app, a client of the daemon and the project's folder.
-func startHomeTestApp(t *testing.T, storage map[string]string) (*nsgotest.App, *client.Client, string) {
+// startHomeTestApp starts a daemon that already lists a git project, then the app at width×height (1440×900 is wide enough for Home's detail pane) with the given storage entries, and returns the app, a client of the daemon and the project's folder.
+func startHomeTestApp(t *testing.T, width, height core.Points, storage map[string]string) (*nsgotest.App, *client.Client, string) {
 	t.Helper()
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -52,13 +52,13 @@ func startHomeTestApp(t *testing.T, storage map[string]string) (*nsgotest.App, *
 	}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-	}, nsgotest.Size(1440, 900), nsgotest.Idiom(core.IdiomDesktop), focusingViews(), englishStorage(storage))
+	}, nsgotest.Size(width, height), nsgotest.Idiom(core.IdiomDesktop), focusingViews(), englishStorage(storage))
 	return app, cl, repo
 }
 
 // TestKajiHomeTriage covers Home: it is where the app lands, with the dispatch bar focused; mod+shift+enter dispatches a task and stays with an empty bar while the task works; the list approves a permission with a and answers a question with a digit without opening the workspace; e finishes a ready workspace and mod+z takes it back; a row's Open lands on its agent and mod+8 comes back; a saved Bots destination and a key bound to nav.bots land on Home; and without projects Home offers to add one or try the demo.
 func TestKajiHomeTriage(t *testing.T) {
-	app, cl, repo := startHomeTestApp(t, nil)
+	app, cl, repo := startHomeTestApp(t, 1440, 900, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	demo := &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}
@@ -206,7 +206,7 @@ func TestKajiHomeTriage(t *testing.T) {
 // TestKajiHomeLanding checks a launch whose saved destination is the Bots screen lands on Home, where a key bound to nav.bots now goes; and that without projects Home offers to add one or try the demo.
 func TestKajiHomeLanding(t *testing.T) {
 	// 8. A saved Bots destination and a key bound to nav.bots carry over to Home.
-	app, _, _ := startHomeTestApp(t, map[string]string{
+	app, _, _ := startHomeTestApp(t, 1440, 900, map[string]string{
 		"kaji.activeNav":         `{"version":0,"value":"bots"}`,
 		"kaji.shortcutOverrides": `{"version":0,"value":{"nav.bots":"mod+9"}}`,
 	})
@@ -226,4 +226,33 @@ func TestKajiHomeLanding(t *testing.T) {
 	empty.Screenshot("home/after-empty")
 	empty.Press("id:welcome-start-demo")
 	empty.WaitFor("id:workspace-surface", 5*time.Second)
+}
+
+// TestKajiHomeCompact checks Home in a phone-wide window: a row's actions wrap below its title instead of squeezing it away, and the dispatch bar's chips wrap clear of Dispatch.
+func TestKajiHomeCompact(t *testing.T) {
+	app, cl, repo := startHomeTestApp(t, 390, 844, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	demo := &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}
+	perm, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Deploy", InitialAgent: demo, InitialPrompt: "Run shell verification with permission"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:home-surface", 5*time.Second)
+	app.WaitFor("id:home-approve-"+perm.Workspace.ID, 8*time.Second)
+	app.Settle()
+	title, approve := app.Find("id:home-select-"+perm.Workspace.ID).WindowFrame(), app.Find("id:home-approve-"+perm.Workspace.ID).WindowFrame()
+	if title.Size.Width < 150 {
+		t.Fatalf("the row's title is squeezed to %vpt beside its actions", title.Size.Width)
+	}
+	if approve.Origin.Y < title.Origin.Y+title.Size.Height {
+		t.Fatalf("the row's actions (y %v) share the line of its title (y %v, height %v) in a narrow window", approve.Origin.Y, title.Origin.Y, title.Size.Height)
+	}
+	count, send := app.Find("id:home-count-face").WindowFrame(), app.Find("id:home-dispatch >> text:Dispatch").WindowFrame()
+	if count.Origin.X+count.Size.Width > send.Origin.X && count.Origin.Y+count.Size.Height > send.Origin.Y && count.Origin.Y < send.Origin.Y+send.Size.Height {
+		t.Fatalf("the ×N chip %+v runs under Dispatch %+v", count, send)
+	}
+	expireToasts(app)
+	app.Settle()
+	app.Screenshot("home/after-compact")
 }

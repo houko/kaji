@@ -185,7 +185,8 @@ func homeDispatchBar(cx *core.Scope, app *state.AppState) core.Node {
 						OnBlur:          func() { focused.Set(false) },
 						Accessory: func(cx *core.Scope) core.Node {
 							return core.View{
-								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)},
+								// The chips wrap rather than run under Send in a narrow window.
+								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 4, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 								Children: []core.Node{
 									homeConfigMenu(cx, app),
 									homeWorktreeSwitch(cx, app),
@@ -639,9 +640,10 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core
 		}
 		return nonEmptyStr(r.Workspace.Title, r.Workspace.ID)
 	}
+	// The actions wrap below the title once the row is too narrow for both, as on a phone.
 	return core.View{
 		TestID: "home-row-" + key,
-		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 8), CornerRadius: 8, MinWidth: core.Pt(0)},
+		Style:  core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 8), CornerRadius: 8, MinWidth: core.Pt(0)},
 		StyleFunc: func() core.Style {
 			s := core.Style{Hover: &core.Style{Background: colors.Now().Selection}}
 			if row().Sub {
@@ -663,7 +665,7 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core
 					h.Select(key)
 					h.FocusList.Set(true)
 				},
-				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinWidth: core.Pt(0)},
+				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(180), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinWidth: core.Pt(0)},
 				Children: []core.Node{
 					core.Icon{
 						SVGFunc:   func() *core.SVG { return theme.AttentionGlyph(row().Kind)() },
