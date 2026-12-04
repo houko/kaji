@@ -67,6 +67,15 @@ func TestKajiShipPrimaryAction(t *testing.T) {
 		a, err := cl.GetAgent(ctx, agents[0].ID)
 		return err == nil && a.Status == protocol.AgentStatusIdle
 	})
+	// A metadata model that is not installed makes the generated commit message and PR text the daemon's fallbacks on any machine, instead of a turn of whatever provider the machine has.
+	cfg, err := cl.GetDaemonConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.MetadataGeneration.Providers = []protocol.MetadataGenerationProvider{{Provider: "metadata-not-installed"}}
+	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
 
 	// The demo repository gets an origin, and a feature branch already pushed to it. A pre-push hook that takes a moment keeps the progress on the button long enough to see.
 	runGitT(t, cwd, "config", "user.name", "Kaji")
