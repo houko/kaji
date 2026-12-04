@@ -84,6 +84,21 @@ func (sh *ShellUIState) RunSidebarKey(id string) bool {
 	if sel := sh.SelectedWorkspaceIDs.GetUntracked(); slices.Contains(sel, wsID) {
 		targets = slices.Clone(sel)
 	}
+	w := app.workspaceByID(wsID)
+	if w == nil {
+		return false
+	}
+	// An archived row, under Done, takes neither Snooze, Mute, Done nor Archive, as its menu offers none of them: a Snooze menu asked for there would have no row to open on, and would open once the workspace came back. Done and Archive still take a selection the row is part of.
+	if w.Archived {
+		switch id {
+		case "list.snooze", "list.mute":
+			return false
+		case "list.done", "list.archive":
+			if len(targets) == 1 {
+				return false
+			}
+		}
+	}
 	switch id {
 	case "list.down":
 		return sh.moveSidebarCursor(wsID, 1)
@@ -98,10 +113,6 @@ func (sh *ShellUIState) RunSidebarKey(id string) bool {
 	case "list.pin":
 		sh.TogglePin(wsID)
 	case "list.mute":
-		w := app.workspaceByID(wsID)
-		if w == nil {
-			return false
-		}
 		app.SetWorkspaceMute(wsID, !w.IsMuted(time.Now()), nil)
 	case "list.rename":
 		app.RenameWorkspaceID.Set(wsID)
@@ -109,10 +120,6 @@ func (sh *ShellUIState) RunSidebarKey(id string) bool {
 		if len(targets) > 1 {
 			sh.RequestArchiveWorkspaces(targets)
 			return true
-		}
-		w := app.workspaceByID(wsID)
-		if w == nil || w.Archived {
-			return false
 		}
 		sh.ConfirmArchiveWorkspace(*w, false)
 	case "list.select":
