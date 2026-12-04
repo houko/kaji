@@ -17,9 +17,13 @@ var keymapPlatforms = []struct {
 	{"linux", core.OSLinux, false},
 }
 
-// newKeymapShell is a shell state with the stores the keymap migration reads, over storage.
+// newKeymapShell is a shell state with the stores the keymap migration reads, over a copy of storage.
 func newKeymapShell(storage map[string]string) *ShellUIState {
-	cx := core.NewRoot(core.RootOptions{Storage: core.NewStore(mapBackend(storage)), Post: func(func()) {}})
+	backend := mapBackend{}
+	for k, v := range storage {
+		backend[k] = v
+	}
+	cx := core.NewRoot(core.RootOptions{Storage: core.NewStore(backend), Post: func(func()) {}})
 	return &ShellUIState{
 		app:                 &AppState{Scope: cx},
 		ShortcutOverrides:   core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{}),
