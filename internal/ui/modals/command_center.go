@@ -43,6 +43,12 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		return paletteNeeds(app)
 	}, nil)
 	digits := core.NewMemo(cx, func() int { return min(len(needs.Get()), paletteDigitKeys) })
+	// slotFocus is set when a Needs you row landed on an agent that waits: its attention slot takes the keyboard once the palette is gone, since no view below a modal can.
+	slotFocus := false
+	openAttention := func(wsID string) {
+		app.CommandOpen.Set(false)
+		slotFocus = app.OpenAttention(wsID)
+	}
 	fileHits := core.NewSignalFunc(cx, []protocol.DirectorySuggestion(nil), nil)
 	searching := core.NewSignal(cx, false)
 	var timer *time.Timer
@@ -166,8 +172,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 							ids = append(ids, r.Workspace.ID)
 						}
 						if id := digitTarget(query.GetUntracked(), ids, n); id != "" {
-							app.CommandOpen.Set(false)
-							app.OpenAttention(id)
+							openAttention(id)
 						}
 					})
 				}
@@ -190,7 +195,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 				sh.OpenWindowWithWS("")
 			}
 		case strings.HasPrefix(id, "needs:"):
-			app.OpenAttention(strings.TrimPrefix(id, "needs:"))
+			openAttention(strings.TrimPrefix(id, "needs:"))
 		case strings.HasPrefix(id, "recent:"):
 			app.OpenAgent(strings.TrimPrefix(id, "recent:"))
 		case id == "verb:snooze":
@@ -421,6 +426,12 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			Open:   app.CommandOpen.Get,
 			OnOpenChange: func(open bool, _ base.Reason) {
 				app.CommandOpen.Set(open)
+			},
+			OnClose: func() {
+				if slotFocus {
+					slotFocus = false
+					sh.FocusAttentionSlot.Set(true)
+				}
 			},
 			Command: ui.Command{
 				TestID:        "command-center-palette",

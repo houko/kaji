@@ -119,7 +119,7 @@ func TestKajiPaletteRedesign(t *testing.T) {
 	// 3. ",auto" lists the settings, auto review's reviewer model among them under its group and section; Enter on it opens Settings with the row highlighted.
 	openPalette(app, ",auto")
 	app.WaitFor("id:command-center-palette >> role:option >> text:Reviewer model", 3*time.Second)
-	app.WaitFor("id:command-center-palette >> text:Agents › Models & permissions", 3*time.Second)
+	app.WaitFor("id:command-center-palette >> text:Agents › Models & permissions >> nth=0", 3*time.Second)
 	app.Settle()
 	app.Screenshot("palette/after-settings-search")
 	app.Type("id:command-center-palette >> role:textbox", " review model")
