@@ -1930,6 +1930,9 @@ const (
 	textUpdateModeAutomatic
 	textUpdateModeNotify
 	textUpdateModeOff
+	textUpdateChannel
+	textUpdateChannelStable
+	textUpdateChannelBeta
 	textHostMethodPairing
 	textHostMethodSSH
 	textHostSSHTarget
@@ -3576,6 +3579,9 @@ var keyOfText = [numTexts]string{
 	"updateModeAutomatic",
 	"updateModeNotify",
 	"updateModeOff",
+	"updateChannel",
+	"updateChannelStable",
+	"updateChannelBeta",
 	"hostMethodPairing",
 	"hostMethodSSH",
 	"hostSSHTarget",
@@ -5220,6 +5226,9 @@ var textsEn = i18n.NewTexts(""+
 	"Automatic"+
 	"Notify only"+
 	"Off"+
+	"Release channel"+
+	"Stable"+
+	"Beta"+
 	"Pairing link"+
 	"SSH"+
 	"SSH host"+
@@ -6861,6 +6870,9 @@ var textsEn = i18n.NewTexts(""+
 		9,
 		11,
 		3,
+		15,
+		6,
+		4,
 		12,
 		3,
 		8,
@@ -8505,6 +8517,9 @@ var textsJa = i18n.NewTexts(""+
 	"自動"+
 	"通知のみ"+
 	"オフ"+
+	"リリースチャネル"+
+	"安定版"+
+	"ベータ版"+
 	"ペアリングリンク"+
 	"SSH"+
 	"SSH ホスト"+
@@ -10146,6 +10161,9 @@ var textsJa = i18n.NewTexts(""+
 		6,
 		12,
 		6,
+		24,
+		9,
+		12,
 		24,
 		3,
 		13,
@@ -11790,6 +11808,9 @@ var textsZhHans = i18n.NewTexts(""+
 	"自动"+
 	"仅提醒"+
 	"关闭"+
+	"发布渠道"+
+	"稳定版"+
+	"测试版"+
 	"配对链接"+
 	"SSH"+
 	"SSH 主机"+
@@ -13431,6 +13452,9 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		9,
 		6,
+		12,
+		9,
+		9,
 		12,
 		3,
 		10,
@@ -30005,6 +30029,27 @@ func UpdateModeOff(cx *core.Scope) string { return For(cx).UpdateModeOff() }
 
 // UpdateModeOff is the package's UpdateModeOff in the language of msgs.
 func (msgs Messages) UpdateModeOff() string { return msgs.text(textUpdateModeOff) }
+
+// UpdateChannel says "Release channel"
+// in the language the app shows under cx.
+func UpdateChannel(cx *core.Scope) string { return For(cx).UpdateChannel() }
+
+// UpdateChannel is the package's UpdateChannel in the language of msgs.
+func (msgs Messages) UpdateChannel() string { return msgs.text(textUpdateChannel) }
+
+// UpdateChannelStable says "Stable"
+// in the language the app shows under cx.
+func UpdateChannelStable(cx *core.Scope) string { return For(cx).UpdateChannelStable() }
+
+// UpdateChannelStable is the package's UpdateChannelStable in the language of msgs.
+func (msgs Messages) UpdateChannelStable() string { return msgs.text(textUpdateChannelStable) }
+
+// UpdateChannelBeta says "Beta"
+// in the language the app shows under cx.
+func UpdateChannelBeta(cx *core.Scope) string { return For(cx).UpdateChannelBeta() }
+
+// UpdateChannelBeta is the package's UpdateChannelBeta in the language of msgs.
+func (msgs Messages) UpdateChannelBeta() string { return msgs.text(textUpdateChannelBeta) }
 
 // HostMethodPairing says "Pairing link"
 // in the language the app shows under cx.

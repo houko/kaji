@@ -16,7 +16,7 @@ import (
 // settingsNotificationSoundFile is the sound picker's entry that opens a file picker for a custom sound.
 const settingsNotificationSoundFile = "file"
 
-// settingsNotifications is Paseo's Settings > Notifications: a master switch, the system permission, sound (Orca's built-in or custom sound with a volume, and a test notification), and which agent and terminal events notify this device.
+// settingsNotifications is Paseo's Settings > Notifications: a master switch, the system permission, sound (Orca's built-in or custom sound, with a volume where the app plays it itself, and a test notification), and which agent and terminal events notify this device.
 func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 	prefs := app.NotificationPreferences
 	update := func(change func(*protocol.NotificationPreferences)) {
@@ -163,7 +163,12 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 										LabelFunc: func() string { return locales.NotifySoundPreview(cx) },
 										Disabled:  soundOff,
 										OnPress: func() {
-											app.PlayNotificationSound(prefs(), func(err error) {
+											// A sound the notification plays has no volume of the app's: preview it at full volume.
+											p := prefs()
+											if !app.AppPlaysNotificationSound(p.Sound) {
+												p.Volume = 1
+											}
+											app.PlayNotificationSound(p, func(err error) {
 												if err != nil {
 													app.NotifyError(locales.NotifySoundFailed(cx))
 												}
@@ -176,7 +181,7 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 				core.Show{
-					When: func() bool { return prefs().Sound != protocol.NotificationSoundSystem },
+					When: func() bool { return app.AppPlaysNotificationSound(prefs().Sound) },
 					Then: func(cx *core.Scope) core.Node {
 						return ui.FormRow{
 							TitleFunc: func() string { return locales.NotifyVolume(cx) },

@@ -112,6 +112,11 @@ func TestKajiReviewCommentColumn(t *testing.T) {
 	if mark := app.Find("id:review-comment-mark-PRRT_1").Text; mark != "◆" {
 		t.Fatalf("thread mark %q, want ◆", mark)
 	}
+	// The send button shows its key after its label, as the button's shortcut, which the label ellipsizes before.
+	app.WaitFor("id:btn-send-review-shortcut", 3*time.Second)
+	if app.Find("id:btn-send-review-shortcut").Text == "" {
+		t.Fatal("the send button shows no key")
+	}
 	app.Settle()
 	app.Screenshot("review/after-comment-column")
 	app.Press("id:review-comments-filter-pr")

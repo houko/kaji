@@ -304,6 +304,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 				updateModeRow(cx),
+				updateChannelRow(cx),
 			},
 		},
 		settingsDaemonSection(cx, app),

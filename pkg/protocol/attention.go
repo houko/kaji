@@ -219,7 +219,7 @@ type NotificationPluginPreferences struct {
 	Muted   []string `json:"muted"`
 }
 
-// Built-in notification sounds. NotificationSoundSystem leaves the sound to the system notification; the others the app plays itself. Any other NotificationPreferences.Sound is the path of a sound file (WAV, AAC/M4A or MP3).
+// Built-in notification sounds. NotificationSoundSystem leaves the sound to the system notification; the others the app bundles, for the notification to play where the platform plays an app's own sounds, else the app plays them itself. Any other NotificationPreferences.Sound is the path of a sound file (WAV, AAC/M4A or MP3), which the app plays itself.
 const (
 	NotificationSoundSystem = "system"
 	NotificationSoundChime  = "chime"
@@ -227,10 +227,10 @@ const (
 	NotificationSoundPop    = "pop"
 )
 
-// DefaultNotificationVolume is the volume the app plays its own notification sounds at.
+// DefaultNotificationVolume is the volume the app plays notification sounds at when it plays them itself.
 const DefaultNotificationVolume = 0.8
 
-// NotificationPreferences says which events notify a device (per push device on the daemon, per app install locally). Sound and Volume apply to the app's own notifications only. MutedAllowUrgent lets permission and question prompts (and terminals asking for input) of a muted workspace or agent still notify.
+// NotificationPreferences says which events notify a device (per push device on the daemon, per app install locally). Sound and Volume apply to the app's own notifications only, Volume where the app plays the sound itself. MutedAllowUrgent lets permission and question prompts (and terminals asking for input) of a muted workspace or agent still notify.
 type NotificationPreferences struct {
 	Enabled          bool                          `json:"enabled"`
 	Events           NotificationEventPreferences  `json:"events"`
@@ -240,7 +240,7 @@ type NotificationPreferences struct {
 	MutedAllowUrgent bool                          `json:"mutedAllowUrgent"`
 }
 
-// NotificationSoundIsBuiltin reports whether sound names one of the sounds the app plays itself rather than a file.
+// NotificationSoundIsBuiltin reports whether sound names one of the app's built-in sounds rather than a file.
 func NotificationSoundIsBuiltin(sound string) bool {
 	switch sound {
 	case NotificationSoundChime, NotificationSoundBell, NotificationSoundPop:

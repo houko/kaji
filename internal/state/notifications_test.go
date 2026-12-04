@@ -1,6 +1,8 @@
 package state
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -90,6 +92,26 @@ func TestBuiltinNotificationSounds(t *testing.T) {
 		}
 		if peak < 0.1 || peak > 1 {
 			t.Fatalf("%s peaks at %v", id, peak)
+		}
+	}
+}
+
+// TestBuiltinNotificationSoundFiles checks that the WAVs under resources/ the notification plays are the sounds the app plays itself, to within a step of rounding, as the platforms' math may round a sample apart.
+func TestBuiltinNotificationSoundFiles(t *testing.T) {
+	for _, id := range []string{protocol.NotificationSoundChime, protocol.NotificationSoundBell, protocol.NotificationSoundPop} {
+		data, err := os.ReadFile(filepath.Join("..", "..", "resources", filepath.FromSlash(notificationSoundFile(id))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := builtinNotificationSound(id)
+		if len(data) != len(want) || string(data[:44]) != string(want[:44]) {
+			t.Fatalf("%s: the bundled file has another format or length (%d bytes, want %d)", id, len(data), len(want))
+		}
+		for i := 44; i+1 < len(data); i += 2 {
+			got, w := int16(uint16(data[i])|uint16(data[i+1])<<8), int16(uint16(want[i])|uint16(want[i+1])<<8)
+			if d := int(got) - int(w); d < -1 || d > 1 {
+				t.Fatalf("%s: sample %d is %d, want %d", id, (i-44)/2, got, w)
+			}
 		}
 	}
 }

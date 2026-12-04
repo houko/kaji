@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -109,4 +111,22 @@ func TestKajiDaemonUpdateIdleGateVisualAcceptance(t *testing.T) {
 	ui.Screenshot("daemon-update-rolled-back")
 	ui.Press("id:daemon-update-dismiss")
 	ui.WaitForGone("id:daemon-update-notice", 3*time.Second)
+}
+
+// TestKajiUpdateChannel checks that Settings > General opts a self-updating copy into beta releases through the updater's release channel and back to stable ones.
+func TestKajiUpdateChannel(t *testing.T) {
+	if !headless() {
+		t.Skip("pins the updater's state")
+	}
+	app, _, _ := startApprovalsTestApp(t, nsgotest.UpdaterState(core.UpdaterState{Managed: core.UpdaterSelf, AutomaticChecks: true}))
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-general")
+	app.WaitFor("id:settings-update-channel >> text:Stable", 3*time.Second)
+	app.Press("id:settings-update-channel")
+	app.Press("id:settings-update-channel-1")
+	app.WaitFor("id:settings-update-channel >> text:Beta", 3*time.Second)
+	app.Press("id:settings-update-channel")
+	app.Press("id:settings-update-channel-0")
+	app.WaitFor("id:settings-update-channel >> text:Stable", 3*time.Second)
 }

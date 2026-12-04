@@ -103,13 +103,16 @@ func (s *AppState) initBadge(cx *core.Scope) {
 
 // --- Delivery and sound ---
 
-// showNotification shows n once the system lets the app notify, asking the first time a notification is due, and answers done (when set) with whether the system showed it. With a sound of the app's own chosen, the notification goes out silent and the app plays the sound itself. NSGo workaround: core.Notification has no custom sound (https://github.com/nsgo-dev/nsgo/issues/3026).
+// showNotification shows n once the system lets the app notify, asking the first time a notification is due, and answers done (when set) with whether the system showed it. A built-in sound plays with the notification, from the app's resources, where the platform plays the app's own sounds; a sound file the user picked, or a built-in one elsewhere, the app plays itself (AppPlaysNotificationSound) as the notification goes out silent.
 func (s *AppState) showNotification(n core.Notification, done func(shown bool)) {
 	cx := s.Scope
 	prefs := s.NotificationPreferences()
 	sound := core.Untracked(cx, s.NotificationSound.Get)
-	ownSound := sound && prefs.Sound != protocol.NotificationSoundSystem
+	ownSound := sound && core.Untracked(cx, func() bool { return s.AppPlaysNotificationSound(prefs.Sound) })
 	n.Silent = !sound || ownSound
+	if sound && !ownSound && protocol.NotificationSoundIsBuiltin(prefs.Sound) {
+		n.Sound = core.NotificationSound{File: notificationSoundFile(prefs.Sound)}
+	}
 	answer := func(shown bool) {
 		if shown && ownSound {
 			s.PlayNotificationSound(prefs, nil)
@@ -151,6 +154,20 @@ func (s *AppState) SendTestNotification(done func(shown bool)) {
 		Title: locales.NotifyTestTitle(cx),
 		Body:  locales.NotifyTestBody(cx),
 	}, done)
+}
+
+// notificationSoundFile is where a built-in sound lies under resources/, for the notification to play it: the WAV builtinNotificationSound makes.
+func notificationSoundFile(id string) string { return "sounds/" + id + ".wav" }
+
+// AppPlaysNotificationSound reports whether the app plays sound itself, at the preferences' volume, rather than the notification: for a sound file the user picked, which is not among the app's resources, and for a built-in sound where the platform plays none of the app's own (Env.CanNotificationSound). The system sound is the notification's (tracked).
+func (s *AppState) AppPlaysNotificationSound(sound string) bool {
+	switch {
+	case sound == protocol.NotificationSoundSystem:
+		return false
+	case protocol.NotificationSoundIsBuiltin(sound):
+		return !s.Scope.Env().CanNotificationSound()
+	}
+	return true
 }
 
 // notificationSound is the app's own notification sound, decoded once and kept while the preference names it.
@@ -197,7 +214,7 @@ func (s *AppState) PlayNotificationSound(p protocol.NotificationPreferences, don
 	})
 }
 
-// builtinNotificationSound synthesizes a built-in sound as 16-bit mono WAV: a two-note chime, a bell with its overtones, or a short falling pop.
+// builtinNotificationSound synthesizes a built-in sound as 16-bit mono WAV: a two-note chime, a bell with its overtones, or a short falling pop. resources/sounds holds the same WAVs for the notification to play (notificationSoundFile).
 func builtinNotificationSound(id string) []byte {
 	type tone struct{ start, dur, freq, gain, sweep float64 }
 	var tones []tone

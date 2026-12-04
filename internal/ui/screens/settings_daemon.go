@@ -258,12 +258,14 @@ func cliToolRow(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// selfUpdating reports whether this copy updates itself or offers its release page, so the updater's preferences apply (tracked).
+func selfUpdating(cx *core.Scope) bool {
+	m := updater.CapabilityOf(cx).Managed
+	return m == updater.ManagedSelf || m == updater.ManagedPage
+}
+
 // updateModeRow maps Paseo's automatic / notify / off update modes onto the NSGo updater's automatic checks and downloads.
 func updateModeRow(cx *core.Scope) core.Node {
-	selfUpdating := func() bool {
-		m := updater.CapabilityOf(cx).Managed
-		return m == updater.ManagedSelf || m == updater.ManagedPage
-	}
 	current := func() string {
 		st := updater.Status(cx)
 		switch {
@@ -277,13 +279,12 @@ func updateModeRow(cx *core.Scope) core.Node {
 	}
 	return ui.FormRow{
 		TitleFunc: func() string { return locales.UpdateMode(cx) },
-		Disabled:  func() bool { return !selfUpdating() },
+		Disabled:  func() bool { return !selfUpdating(cx) },
 		Control: ui.Select[string]{
 			TestID:   "settings-update-mode",
 			Value:    current,
-			Disabled: func() bool { return !selfUpdating() },
+			Disabled: func() bool { return !selfUpdating(cx) },
 			OnChange: func(v string) {
-				// The NSGo updater has no release channel or check pacing, so Paseo's beta channel and rollout pacing are not offered (https://github.com/nsgo-dev/nsgo/issues/2983).
 				updater.SetAutomaticChecks(cx, v != "off")
 				updater.SetAutomaticDownloads(cx, v == "automatic")
 			},
@@ -291,6 +292,27 @@ func updateModeRow(cx *core.Scope) core.Node {
 				{Value: "automatic", Label: locales.UpdateModeAutomatic(cx)},
 				{Value: "notify", Label: locales.UpdateModeNotify(cx)},
 				{Value: "off", Label: locales.UpdateModeOff(cx)},
+			},
+		},
+	}
+}
+
+// updateChannelBeta is the release channel of beta releases, as nsgo build's -release-channel marks them.
+const updateChannelBeta = "beta"
+
+// updateChannelRow is Paseo's release channel: the stable releases, or beta ones too (updater.SetChannel). A phased rollout is the release's own (nsgo build's -phased-rollout), which automatic checks wait their turn for.
+func updateChannelRow(cx *core.Scope) core.Node {
+	return ui.FormRow{
+		TitleFunc: func() string { return locales.UpdateChannel(cx) },
+		Disabled:  func() bool { return !selfUpdating(cx) },
+		Control: ui.Select[string]{
+			TestID:   "settings-update-channel",
+			Value:    func() string { return updater.Status(cx).Channel },
+			Disabled: func() bool { return !selfUpdating(cx) },
+			OnChange: func(v string) { updater.SetChannel(cx, v) },
+			Options: []ui.Option[string]{
+				{Value: "", Label: locales.UpdateChannelStable(cx)},
+				{Value: updateChannelBeta, Label: locales.UpdateChannelBeta(cx)},
 			},
 		},
 	}

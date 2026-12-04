@@ -218,7 +218,7 @@ func TestKajiQuestionDigitKeysAndAttachments(t *testing.T) {
 	}
 }
 
-// TestKajiNotificationSoundSettings checks the sound picker, the volume slider it reveals and the test notification.
+// TestKajiNotificationSoundSettings checks the sound picker, the volume slider it reveals where the app plays a built-in sound itself and the test notification.
 func TestKajiNotificationSoundSettings(t *testing.T) {
 	app, _, _ := startApprovalsTestApp(t)
 	app.Press("id:nav-settings")
@@ -230,8 +230,11 @@ func TestKajiNotificationSoundSettings(t *testing.T) {
 	}
 	app.Press("id:settings-notify-sound-picker")
 	app.Press("id:settings-notify-sound-picker-1")
-	app.WaitFor("id:settings-notify-volume", 3*time.Second)
 	app.WaitFor("id:settings-notify-sound-preview", 3*time.Second)
+	if headless() {
+		// The headless platform plays none of the app's sounds with a notification, so the app plays the chime at its own volume.
+		app.WaitFor("id:settings-notify-volume", 3*time.Second)
+	}
 
 	app.Press("id:settings-notify-test")
 	if !headless() {
@@ -251,4 +254,35 @@ func TestKajiNotificationSoundSettings(t *testing.T) {
 	app.WaitFor("text:Sent", 3*time.Second)
 	app.Settle()
 	app.Screenshot("approvals-04-notification-sound-settings")
+}
+
+// TestKajiNotificationSoundBundled checks that where the platform plays an app's own notification sounds, a built-in sound goes with the notification as the bundled file and the app shows no volume of its own for it.
+func TestKajiNotificationSoundBundled(t *testing.T) {
+	if !headless() {
+		t.Skip("pins the platform's notification sound support")
+	}
+	app, _, _ := startApprovalsTestApp(t, nsgotest.Environment(core.Environment{Locale: "en", NotificationSound: true}))
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-notifications")
+	app.WaitFor("id:settings-notify-sound-picker", 3*time.Second)
+	app.Press("id:settings-notify-sound-picker")
+	app.Press("id:settings-notify-sound-picker-1")
+	app.WaitFor("id:settings-notify-sound-preview", 3*time.Second)
+	app.Settle()
+	if len(app.Query("id:settings-notify-volume")) != 0 {
+		t.Fatal("a sound the notification plays shows the app's volume")
+	}
+	app.Press("id:settings-notify-test")
+	app.WaitUntil(5*time.Second, func() bool {
+		for _, n := range app.Notifications {
+			if n.ID == "kaji:test-notification" {
+				if n.Silent || n.Sound.File != "sounds/chime.wav" {
+					t.Fatalf("the test notification is silent %v with sound %+v, want the bundled chime", n.Silent, n.Sound)
+				}
+				return true
+			}
+		}
+		return false
+	})
 }
