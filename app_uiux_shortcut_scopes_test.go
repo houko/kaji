@@ -20,20 +20,23 @@ func TestKajiShortcutScopes(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	// The platform's key labels and the refusal, as this build shows them: ⇧⌘F on Apple platforms, Ctrl+Shift+F elsewhere.
-	var searchKey, reboundKey, themeKey, refusal string
+	// The platform's key labels and the refusal in English (englishStorage), as this build shows them: ⇧⌘F on Apple platforms, Ctrl+Shift+F elsewhere. Headless runs as macOS, whose views take the keyboard focus the shortcut recorder needs; a target keeps its own OS.
+	var search, searchKey, reboundKey, themeKey, refusal string
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		searchKey, reboundKey, themeKey = cx.KeyLabel("mod+shift+f"), cx.KeyLabel("mod+alt+j"), cx.KeyLabel("mod+alt+t")
-		refusal = locales.ShellShortcutNeedsModifier(cx, cx.KeyLabel("a"), cx.KeyLabel("mod+a"))
+		search = locales.In("en").SearchChatsTitle()
+		refusal = locales.In("en").ShellShortcutNeedsModifier(cx.KeyLabel("a"), cx.KeyLabel("mod+a"))
 		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{OS: core.OSMacOS}), englishStorage(nil))
 	app.WaitFor("id:welcome-start-demo", 5*time.Second)
 
 	// 1. The palette's row shows the current key, labelled for this platform.
 	app.Key("mod+k")
 	app.WaitFor("id:command-center-palette", 3*time.Second)
-	app.Type("id:command-center-palette >> role:textbox", "Search chats")
+	app.Type("id:command-center-palette >> role:textbox", search)
 	app.WaitFor("id:command-center-palette >> text:"+searchKey, 3*time.Second)
+	// The first Escape clears the query, the second closes the palette.
+	app.Key("escape")
 	app.Key("escape")
 	app.WaitForGone("id:command-center-palette", 3*time.Second)
 
@@ -58,12 +61,14 @@ func TestKajiShortcutScopes(t *testing.T) {
 	app.WaitFor("id:shortcut-key-search.chats >> text:"+reboundKey, 3*time.Second)
 	app.Key("mod+k")
 	app.WaitFor("id:command-center-palette", 3*time.Second)
-	app.Type("id:command-center-palette >> role:textbox", "Search chats")
+	app.Type("id:command-center-palette >> role:textbox", search)
 	app.WaitFor("id:command-center-palette >> text:"+reboundKey, 3*time.Second)
 	if app.Exists("id:command-center-palette >> text:" + searchKey) {
 		t.Fatal("the palette still shows the old key after a rebind")
 	}
 	app.Screenshot("palette/after-live-keys")
+	// The first Escape clears the query, the second closes the palette.
+	app.Key("escape")
 	app.Key("escape")
 	app.WaitForGone("id:command-center-palette", 3*time.Second)
 	app.Key("mod+alt+j")
