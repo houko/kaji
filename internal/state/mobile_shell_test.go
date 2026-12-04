@@ -14,6 +14,7 @@ func newMobileTestState(t *testing.T) *AppState {
 	s.ActiveNav = core.NewSignal(cx, NavHome)
 	s.SelectedWorkspaceID = core.NewSignal(cx, "")
 	s.SidebarOpen = core.NewSignal(cx, false)
+	s.CompactLayout = core.NewSignal(cx, true)
 	s.Home = &HomeState{app: s, FocusDispatch: core.NewSignal(cx, false)}
 	s.Shell = &ShellUIState{app: s, MoreOpen: core.NewSignal(cx, false), DispatchSheetOpen: core.NewSignal(cx, false), mobileFrom: mobileOrigin{tab: MobileTabHome, nav: NavHome}}
 	s.Shell.watchMobileOrigin(cx)
@@ -97,6 +98,35 @@ func TestMobileBackReturnsToThePageTheWorkspaceOpenedFrom(t *testing.T) {
 	wantMobile(t, s, "open from More", MobileTabHome, NavWorkspace, true)
 	sh.MobileBack()
 	wantMobile(t, s, "back from a workspace opened on More", MobileTabMore, NavWorkspace, false)
+
+	// A workspace or destination that opens over the Spaces list without a row, as a task dispatched from ＋ or a notification does, closes the list; back from the workspace opens it again.
+	sh.SelectMobileTab(MobileTabHome)
+	sh.SelectMobileTab(MobileTabSpaces)
+	s.SelectedWorkspaceID.Set("ws-5")
+	s.ActiveNav.Set(NavWorkspace)
+	if s.SidebarOpen.GetUntracked() {
+		t.Fatal("a workspace should close the Spaces list")
+	}
+	wantMobile(t, s, "open over Spaces", MobileTabHome, NavWorkspace, true)
+	sh.MobileBack()
+	wantMobile(t, s, "back from a workspace opened over Spaces", MobileTabSpaces, NavWorkspace, false)
+	s.ActiveNav.Set(NavFleet)
+	if s.SidebarOpen.GetUntracked() {
+		t.Fatal("a destination should close the Spaces list")
+	}
+	wantMobile(t, s, "Fleet over Spaces", MobileTabMore, NavFleet, false)
+}
+
+func TestMobileOriginLeavesTheWideSidebar(t *testing.T) {
+	s := newMobileTestState(t)
+	s.CompactLayout.Set(false)
+	s.SidebarOpen.Set(true)
+	openWorkspace(s, "ws-1")
+	s.SidebarOpen.Set(true)
+	s.ActiveNav.Set(NavFleet)
+	if !s.SidebarOpen.GetUntracked() {
+		t.Fatal("a wide window's sidebar should stay beside a destination")
+	}
 }
 
 func TestSelectMobileTabClosesTheDispatchSheet(t *testing.T) {

@@ -76,6 +76,10 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				app.SidebarOpen.Set(false)
 				app.ExplorerOpen.Set(false)
 				app.DiffUnified.Set(true)
+			} else {
+				// The phone's More list and dispatch sheet have no place in a wide window, where Home shows its own dispatch bar.
+				app.Shell.MoreOpen.Set(false)
+				app.Shell.DispatchSheetOpen.Set(false)
 			}
 		})
 	})

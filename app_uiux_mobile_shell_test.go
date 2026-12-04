@@ -183,7 +183,7 @@ func TestKajiMobileShell(t *testing.T) {
 	tabSelected(t, app, "tab-spaces")
 }
 
-// TestKajiMobileDispatchSheet covers the tab bar's ＋: it opens Home's dispatch bar in a sheet over the page that shows, and dispatching a task closes it on the new workspace.
+// TestKajiMobileDispatchSheet covers the tab bar's ＋: it opens Home's dispatch bar in a sheet over the page that shows, More or Spaces, and dispatching a task closes it and the page on the new workspace, which back leaves for the page again.
 func TestKajiMobileDispatchSheet(t *testing.T) {
 	app, cl, _ := startMobileShellApp(t)
 	app.WaitFor("id:tabbar", 5*time.Second)
@@ -198,10 +198,31 @@ func TestKajiMobileDispatchSheet(t *testing.T) {
 	app.Press("id:dispatch-sheet >> id:home-dispatch >> label:Dispatch")
 	app.WaitForGone("id:dispatch-sheet", 5*time.Second)
 	app.WaitFor("id:mobile-workspace-header", 8*time.Second)
+	app.WaitForGone("id:more-surface", 3*time.Second)
+	app.WaitForGone("id:tabbar", 3*time.Second)
+
+	// Back returns to More, where ＋ was pressed. A task dispatched over Spaces likewise opens its workspace in place of the list.
+	expireToasts(app)
+	app.Back()
+	app.WaitFor("id:more-surface", 3*time.Second)
+	app.Press("id:tab-spaces")
+	app.WaitFor("id:spaces-surface", 3*time.Second)
+	app.Press("id:tab-new")
+	app.WaitFor("id:dispatch-sheet >> id:home-dispatch", 3*time.Second)
+	app.Type("id:dispatch-sheet >> id:home-dispatch", "List the flaky tests")
+	app.Press("id:dispatch-sheet >> id:home-dispatch >> label:Dispatch")
+	app.WaitForGone("id:dispatch-sheet", 5*time.Second)
+	app.WaitForGone("id:spaces-surface", 8*time.Second)
+	app.WaitFor("id:mobile-workspace-header", 3*time.Second)
+	expireToasts(app)
+	app.Back()
+	app.WaitFor("id:spaces-surface", 3*time.Second)
+	tabSelected(t, app, "tab-spaces")
+
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	list, err := cl.ListWorkspaces(ctx, false)
-	if err != nil || len(list) != 1 {
+	if err != nil || len(list) != 2 {
 		t.Fatalf("dispatched workspaces: %v %+v", err, list)
 	}
 }

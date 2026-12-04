@@ -98,13 +98,21 @@ func (sh *ShellUIState) MobileBack() bool {
 	})
 }
 
-// watchMobileOrigin keeps the root page the compact layout shows, so back from a workspace returns there. A workspace that opens over More's list, as a task dispatched from there does, closes the list; back opens it again.
+// watchMobileOrigin keeps the root page the compact layout shows, so back from a workspace returns there. A workspace or destination that opens over the Spaces or More list, as a task dispatched from ＋, a notification or a link does, closes the list; back from a workspace opens it again.
 func (sh *ShellUIState) watchMobileOrigin(cx *core.Scope) {
 	app := sh.app
 	cx.Effect(func() {
-		if app.ActiveNav.Get() == NavWorkspace && app.SelectedWorkspaceID.Get() != "" {
-			cx.Untrack(func() { sh.MoreOpen.Set(false) })
+		nav := app.ActiveNav.Get()
+		if nav == NavHome || nav == NavWorkspace && app.SelectedWorkspaceID.Get() == "" {
+			return
 		}
+		cx.Untrack(func() {
+			sh.MoreOpen.Set(false)
+			// On a wide window SidebarOpen is the sidebar beside the page, which stays.
+			if app.CompactLayout.Get() {
+				app.SidebarOpen.Set(false)
+			}
+		})
 	})
 	cx.Effect(func() {
 		if sh.MobileWorkspaceShown() {
