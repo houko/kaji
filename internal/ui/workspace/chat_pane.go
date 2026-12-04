@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
+	diagram "github.com/nsgo-dev/nsgo-diagram"
+	formula "github.com/nsgo-dev/nsgo-formula"
 	"github.com/nsgo-dev/nsgo/base"
-	"github.com/nsgo-dev/nsgo/base/diagram"
-	"github.com/nsgo-dev/nsgo/base/formula"
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -888,8 +888,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 							FadeIn:          140 * time.Millisecond,
 							Selectable:      true,
 							OnTextSelection: selection.Set,
-							RenderDiagram:   diagram.RenderDiagram,
-							RenderMath:      formula.RenderMath,
+							Plugins:         []textview.Plugin{formula.Plugin(), diagram.Plugin()},
 							OnLinkPress:     func(e textview.LinkPressEvent) { openReplyLink(cx, app, e.URL) },
 							RenderImage:     func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
 							Extensions:      []textview.Extension{redactedExtension},
