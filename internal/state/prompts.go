@@ -114,7 +114,7 @@ func (p *PromptsState) Candidates(query string) []protocol.SavedPrompt {
 	return out
 }
 
-// Recent lists up to n prompts saved on this host or in the repository, the latest saved first, for an empty conversation's suggestions (tracked). Built-in prompts ship with Kaji and are left out; a built-in one edited into this host's copy counts.
+// Recent lists up to n prompts saved on this host or in the repository, the latest saved first, for an empty conversation's suggestions (tracked). Repository prompts carry no save time, so they follow this host's in the list's order. Built-in prompts ship with Kaji and are left out; a built-in one edited into this host's copy counts.
 func (p *PromptsState) Recent(n int) []protocol.SavedPrompt {
 	var out []protocol.SavedPrompt
 	for _, sp := range p.List.Get() {
