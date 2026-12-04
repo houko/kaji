@@ -217,7 +217,7 @@ func inboxRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 									LabelFunc:    func() string { return locales.InboxSnooze(cx) },
 									Open:         menuOpen.Get,
 									OnOpenChange: func(o bool, _ base.Reason) { menuOpen.Set(o) },
-									// The menu owns the trigger's press, so the face is a plain view (https://github.com/nsgo-dev/nsgo/issues/2978).
+									// The menu owns the trigger's press, so the face is a plain view.
 									Face: core.View{
 										Style:    core.Style{Width: core.Pt(22), Height: core.Pt(22), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
 										Children: []core.Node{ui.Icon(lucide.AlarmClock, 14, colors.Muted)},

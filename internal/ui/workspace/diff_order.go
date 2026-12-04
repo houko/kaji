@@ -58,8 +58,8 @@ func diffOrderSelect(cx *core.Scope, app *state.AppState) core.Node {
 		},
 		OptionsFunc: func() []ui.Option[string] {
 			return []ui.Option[string]{
-				{Value: state.DiffOrderTree, Label: locales.DiffOrderTree(cx)},
-				{Value: state.DiffOrderImportance, Label: locales.DiffOrderImportance(cx)},
+				{Value: state.DiffOrderTree, Label: locales.DiffOrderTree(cx), TestID: "diff-order-" + state.DiffOrderTree},
+				{Value: state.DiffOrderImportance, Label: locales.DiffOrderImportance(cx), TestID: "diff-order-" + state.DiffOrderImportance},
 			}
 		},
 	}

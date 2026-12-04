@@ -51,11 +51,11 @@ func diffScopeSelect(cx *core.Scope, app *state.AppState, refresh func()) core.N
 		},
 		OptionsFunc: func() []ui.Option[string] {
 			opts := []ui.Option[string]{
-				{Value: string(protocol.DiffModeWorkingTree), Label: locales.DiffWorkingTree(cx)},
-				{Value: string(protocol.DiffModeStaged), Label: locales.DiffStaged(cx)},
-				{Value: string(protocol.DiffModeBranchBase), Label: locales.DiffBranchBase(cx)},
-				{Value: string(protocol.DiffModeAll), Label: locales.DiffAllChanges(cx)},
-				{Value: diffScopeTurnPrefix, Label: locales.DiffLatestTurn(cx)},
+				{Value: string(protocol.DiffModeWorkingTree), Label: locales.DiffWorkingTree(cx), TestID: "diff-scope-" + string(protocol.DiffModeWorkingTree)},
+				{Value: string(protocol.DiffModeStaged), Label: locales.DiffStaged(cx), TestID: "diff-scope-" + string(protocol.DiffModeStaged)},
+				{Value: string(protocol.DiffModeBranchBase), Label: locales.DiffBranchBase(cx), TestID: "diff-scope-" + string(protocol.DiffModeBranchBase)},
+				{Value: string(protocol.DiffModeAll), Label: locales.DiffAllChanges(cx), TestID: "diff-scope-" + string(protocol.DiffModeAll)},
+				{Value: diffScopeTurnPrefix, Label: locales.DiffLatestTurn(cx), TestID: "diff-scope-latest-turn"},
 			}
 			colors := ui.ColorsOf(cx)
 			for _, t := range app.DiffReview.Turns.Get() {
@@ -67,6 +67,7 @@ func diffScopeSelect(cx *core.Scope, app *state.AppState, refresh func()) core.N
 					Value:    diffScopeTurnPrefix + t.TurnID,
 					Label:    locales.DiffTurnOption(cx, strconv.Itoa(t.Number), prompt),
 					Group:    locales.DiffTurnsGroup(cx),
+					TestID:   "diff-scope-turn-" + t.TurnID,
 					Trailing: ui.Text(turnStatLabel(cx, t), 11, ui.Regular, colors.Muted),
 				})
 			}

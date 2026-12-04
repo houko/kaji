@@ -81,7 +81,7 @@ func hostPressureNotice(cx *core.Scope, app *state.AppState) core.Node {
 								LabelFunc:    func() string { return locales.PressureHide(cx) },
 								Open:         hideOpen.Get,
 								OnOpenChange: func(o bool, _ base.Reason) { hideOpen.Set(o) },
-								// The menu owns the trigger's press, so the face is a plain view (https://github.com/nsgo-dev/nsgo/issues/2978).
+								// The menu owns the trigger's press, so the face is a plain view.
 								Face: core.View{
 									Style:    core.Style{Width: core.Pt(24), Height: core.Pt(24), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6, FlexShrink: core.NoShrink},
 									Children: []core.Node{ui.Icon(lucide.X, 13, colors.Muted)},

@@ -86,13 +86,12 @@ Host *
 	app.Press("id:add-host-method-ssh")
 	app.WaitFor("id:add-host-ssh-alias", 5*time.Second)
 	app.Press("id:add-host-ssh-alias")
-	// The first alias row: ui.Select names its options by index and ignores Option.TestID (https://github.com/nsgo-dev/nsgo/issues/3020).
-	app.WaitFor("id:add-host-ssh-alias-0", 3*time.Second)
+	app.WaitFor("id:add-host-ssh-alias-build-box", 3*time.Second)
 	app.WaitFor("text:dev@10.0.0.5", 3*time.Second)
 	// gpu-box's user comes from the wildcard Host block, which only ssh -G resolves.
 	app.WaitFor("text:admin@gpu.example.com:2200", 3*time.Second)
 	app.Screenshot("ssh-host-bootstrap/alias-picker")
-	app.Press("id:add-host-ssh-alias-0")
+	app.Press("id:add-host-ssh-alias-build-box")
 	app.Settle()
 	if got := app.Find("id:add-host-ssh-target").Text; got != "build-box" {
 		t.Fatalf("SSH target = %q, want the picked alias", got)
@@ -108,8 +107,8 @@ Host *
 	app.Screenshot("ssh-host-bootstrap/setup-ready")
 
 	app.Press("id:add-host-ssh-alias")
-	app.WaitFor("id:add-host-ssh-alias-2", 3*time.Second)
-	app.Press("id:add-host-ssh-alias-2")
+	app.WaitFor("id:add-host-ssh-alias-locked-box", 3*time.Second)
+	app.Press("id:add-host-ssh-alias-locked-box")
 	app.Press("id:ssh-setup-install")
 	app.WaitFor("id:ssh-setup-error", 30*time.Second)
 	if got, want := app.Find("id:ssh-setup-error-summary").Text, "SSH authentication failed: add your key to ssh-agent or the SSH config"; got != want {

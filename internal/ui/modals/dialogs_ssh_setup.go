@@ -46,6 +46,7 @@ func sshAliasPicker(cx *core.Scope, app *state.AppState, target, sshPort *core.S
 									opts = append(opts, ui.Option[string]{
 										Value:    h.Alias,
 										Label:    h.Alias,
+										TestID:   "add-host-ssh-alias-" + h.Alias,
 										Trailing: ui.Text(configHostDetail(h), 11.5, ui.Regular, colors.Muted),
 									})
 								}

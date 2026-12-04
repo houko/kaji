@@ -196,8 +196,7 @@ func TestKajiPRLoopVisualAcceptance(t *testing.T) {
 	app.Press("id:tab-diff")
 	app.WaitFor("id:pane-diff", 3*time.Second)
 	app.Press("id:diff-mode-select")
-	// Option 2 is the branch scope: ui.Select names its options by index and ignores Option.TestID (https://github.com/nsgo-dev/nsgo/issues/3020).
-	app.Press("id:diff-mode-select-2")
+	app.Press("id:diff-scope-branch_base")
 	app.WaitFor("id:diff-file-main.go >> id:diff-viewer", 5*time.Second)
 	app.Press("id:btn-diff-add-comment")
 	app.WaitFor("id:diff-comment-input", 3*time.Second)
