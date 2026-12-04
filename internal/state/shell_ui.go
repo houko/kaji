@@ -44,6 +44,17 @@ type WindowState struct {
 	Saved               bool
 }
 
+const windowStateKey = "kaji.windowState"
+
+// SavedWindowFrame is the main window's frame at the last quit, for desktop.SetMainWindowFrame before the main window opens; a zero frame when none was saved.
+func SavedWindowFrame(cx *core.Scope) core.WindowFrame {
+	s := core.NewPersisted(cx, windowStateKey, WindowState{}, core.PersistOptions{}).GetUntracked()
+	if !s.Saved || s.Width <= 0 || s.Height <= 0 {
+		return core.WindowFrame{}
+	}
+	return core.WindowFrame{X: core.Points(s.X), Y: core.Points(s.Y), Move: true, Width: core.Points(s.Width), Height: core.Points(s.Height)}
+}
+
 // ArchiveRisk says why archiving a workspace may lose work (Paseo git/worktree-archive-warning.ts).
 type ArchiveRisk struct {
 	Workspace   protocol.Workspace
@@ -149,7 +160,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		OnboardingCompleted:       core.NewPersisted(cx, "kaji.onboardingCompleted", false, core.PersistOptions{}),
 		LastSeenRelease:           core.NewPersisted(cx, "kaji.lastSeenRelease", "", core.PersistOptions{}),
 		WorkspaceLayouts:          core.NewPersisted(cx, "kaji.workspaceLayouts", map[string]WorkspaceLayout(nil), core.PersistOptions{}),
-		WindowState:               core.NewPersisted(cx, "kaji.windowState", WindowState{}, core.PersistOptions{}),
+		WindowState:               core.NewPersisted(cx, windowStateKey, WindowState{}, core.PersistOptions{}),
 		SelectedWorkspaceIDs:      core.NewSignalFunc(cx, []string(nil), nil),
 		BulkArchiveRisks:          core.NewSignalFunc(cx, []ArchiveRisk(nil), nil),
 		ArchiveConfirmRisk:        core.NewSignalFunc(cx, ArchiveRisk{}, nil),

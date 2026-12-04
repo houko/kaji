@@ -305,12 +305,12 @@ func (sh *ShareInState) ShareAgents(query string) []protocol.AgentSnapshot {
 // newAgentConfig is a new agent's configuration for provider with the model, mode and thinking level last used with it.
 func (u *ChatUXState) newAgentConfig(provider string) protocol.AgentConfig {
 	if provider == "" {
-		provider = u.prefs().Provider
+		provider = u.Preferences.GetUntracked().Provider
 	}
 	if provider == "" {
 		provider = u.app.ComposerProvider.GetUntracked()
 	}
-	pref := u.prefs().ProviderPreferences[provider]
+	pref := u.Preferences.GetUntracked().ProviderPreferences[provider]
 	cfg := protocol.AgentConfig{Provider: provider, Model: pref.Model, Mode: pref.Mode}
 	if pref.Model != "" {
 		cfg.ThinkingOption = pref.ThinkingByModel[pref.Model]

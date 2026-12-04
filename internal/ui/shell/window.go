@@ -89,18 +89,12 @@ func selectInitialWorkspace(cx *core.Scope, app *state.AppState, wsID string) {
 	})
 }
 
-// restoreWindowState puts the main window back where it was at the last quit, clamped to the displays connected now, and keeps the frame up to date (Paseo desktop settings/window-state.ts). nsgo.Run cannot read the app's storage before it opens the window, so the window opens at its default frame and moves once the scope can read the saved one. See https://github.com/nsgo-dev/nsgo/issues/2981.
+// restoreWindowState maximizes the main window as it was at the last quit, before it first shows, and keeps its frame up to date (Paseo desktop settings/window-state.ts); main opens it at the saved frame with desktop.SetMainWindowFrame.
 func restoreWindowState(cx *core.Scope, app *state.AppState) {
 	if !desktop.IsAvailable(cx) {
 		return
 	}
-	saved := core.Untracked(cx, app.Shell.WindowState.Get)
-	if saved.Saved && saved.Width > 0 && saved.Height > 0 {
-		f := desktop.WindowFrame{Width: core.Points(saved.Width), Height: core.Points(saved.Height)}
-		if onSomeDisplay(desktop.Monitors(cx), saved) {
-			f.X, f.Y, f.Move = core.Points(saved.X), core.Points(saved.Y), true
-		}
-		desktop.SetWindowFrame(cx, f)
+	if saved := core.Untracked(cx, app.Shell.WindowState.Get); saved.Saved && saved.Width > 0 && saved.Height > 0 {
 		desktop.SetMaximized(cx, saved.Maximized)
 	}
 
@@ -125,23 +119,6 @@ func restoreWindowState(cx *core.Scope, app *state.AppState) {
 			timer.Stop()
 		}
 	})
-}
-
-// onSomeDisplay reports whether at least a 64-point corner of the saved frame lands on a connected display.
-func onSomeDisplay(displays []core.DisplayInfo, s state.WindowState) bool {
-	const grip = 64
-	for _, d := range displays {
-		b := d.VisibleFrame
-		if b.Size.Width <= 0 {
-			b = d.Frame
-		}
-		left, top := float64(b.Origin.X), float64(b.Origin.Y)
-		right, bottom := left+float64(b.Size.Width), top+float64(b.Size.Height)
-		if s.X+grip <= right && s.X+s.Width-grip >= left && s.Y >= top-grip && s.Y+grip <= bottom {
-			return true
-		}
-	}
-	return false
 }
 
 // showFirstRunSheets opens onboarding on a fresh client and the what's-new sheet after an update, once the host connected (Paseo onboarding and changelog hosts).

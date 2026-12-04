@@ -45,7 +45,7 @@ func TestKajiSavedPromptsVisualAcceptance(t *testing.T) {
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
-	composerText := func() string { return app.Find("id:agent-composer >> id:composer").Text }
+	composerText := func() string { return app.Find("id:agent-composer-input").Text }
 	idle := func() bool {
 		agents, err := cl.ListAgents(ctx, "", false)
 		if err != nil {
@@ -81,7 +81,7 @@ func TestKajiSavedPromptsVisualAcceptance(t *testing.T) {
 	if got := composerText(); got != rendered {
 		t.Fatalf("composer = %q, want %q", got, rendered)
 	}
-	app.Focus("id:agent-composer >> id:composer")
+	app.Focus("id:agent-composer-input")
 	app.Key("enter")
 	app.WaitFor("text:"+rendered+" >> nth=0", 5*time.Second)
 	app.WaitUntil(10*time.Second, idle)
@@ -138,7 +138,7 @@ func TestKajiSavedPromptsVisualAcceptance(t *testing.T) {
 
 	// 5. A stashed prompt can become a saved prompt.
 	app.Type("id:agent-composer", "Find the flaky tests in CI and fix the cause")
-	app.Focus("id:agent-composer >> id:composer")
+	app.Focus("id:agent-composer-input")
 	app.Key("mod+shift+s")
 	app.WaitFor("id:composer-stash", 3*time.Second)
 	app.Press("id:composer-stash")

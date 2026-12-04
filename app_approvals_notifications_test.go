@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +20,7 @@ import (
 )
 
 // startApprovalsTestApp starts the demo workspace in English, so selectors and screenshots stay stable, and returns a client of its daemon and the demo agent.
-func startApprovalsTestApp(t *testing.T) (*nsgotest.App, *client.Client, protocol.AgentSnapshot) {
+func startApprovalsTestApp(t *testing.T, opts ...nsgotest.Option) (*nsgotest.App, *client.Client, protocol.AgentSnapshot) {
 	t.Helper()
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -28,7 +29,7 @@ func startApprovalsTestApp(t *testing.T) (*nsgotest.App, *client.Client, protoco
 	t.Cleanup(func() { d.Close() })
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
+	}, append([]nsgotest.Option{nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil)}, opts...)...)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
@@ -91,8 +92,48 @@ func TestKajiChildApprovalsInParent(t *testing.T) {
 	}
 }
 
-// TestKajiNotificationActionsAndRetirement checks that another agent's permission notification offers Allow once / Deny in the app, that Allow once re-reads the request and answers it, and that answering retires the OS notification and the toast.
+// TestKajiNotificationActionsAndRetirement checks that another agent's permission notification carries Allow once and Deny where the platform shows a notification's buttons, that choosing Allow once re-reads the request and answers it without an in-app toast, and that answering retires the OS notification.
 func TestKajiNotificationActionsAndRetirement(t *testing.T) {
+	if !headless() {
+		t.Skip("a platform target shows no notification the test can act on")
+	}
+	app, cl, first := startApprovalsTestApp(t, nsgotest.Environment(core.Environment{Locale: "en", NotificationActions: true}))
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	other, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: first.WorkspaceID, Cwd: first.Cwd, Config: protocol.AgentConfig{Provider: "demo", Title: "Deploy preview"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The user stays on the first agent, so this app is told to notify about the other one.
+	app.Press("id:agent-tab-" + first.ID)
+	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: other.ID, Text: "Run shell verification with permission"}); err != nil {
+		t.Fatal(err)
+	}
+	noteID := protocol.AgentNotificationID(other.ID)
+	app.WaitUntil(8*time.Second, func() bool { return hasNotification(app, noteID) })
+	for _, n := range app.Notifications {
+		if n.ID != noteID {
+			continue
+		}
+		want := []core.NotificationAction{{ID: string(protocol.PermissionAllowOnce), Title: "Allow once"}, {ID: string(protocol.PermissionDeny), Title: "Deny", Destructive: true}}
+		if !slices.Equal(n.Actions, want) {
+			t.Fatalf("notification actions %+v, want %+v", n.Actions, want)
+		}
+	}
+	if app.Exists("id:notify-action-allow") {
+		t.Fatal("the in-app toast showed beside a notification that carries the buttons")
+	}
+
+	app.ChooseNotificationAction(noteID, string(protocol.PermissionAllowOnce), "")
+	app.WaitUntil(10*time.Second, func() bool { return len(agentAttention(t, cl, other.ID).PendingPermissions) == 0 })
+	app.WaitUntil(8*time.Second, func() bool { return !hasNotification(app, noteID) })
+}
+
+// TestKajiNotificationActionsToastFallback checks that where a notification shows no buttons, another agent's permission notification offers Allow once / Deny on an in-app toast, that Allow once re-reads the request and answers it, and that answering retires the OS notification and the toast.
+func TestKajiNotificationActionsToastFallback(t *testing.T) {
+	if !headless() {
+		t.Skip("a platform target shows a notification's buttons, so the app shows no toast")
+	}
 	app, cl, first := startApprovalsTestApp(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -106,9 +147,7 @@ func TestKajiNotificationActionsAndRetirement(t *testing.T) {
 		t.Fatal(err)
 	}
 	noteID := protocol.AgentNotificationID(other.ID)
-	if headless() {
-		app.WaitUntil(8*time.Second, func() bool { return hasNotification(app, noteID) })
-	}
+	app.WaitUntil(8*time.Second, func() bool { return hasNotification(app, noteID) })
 	app.WaitFor("id:notify-action-allow", 8*time.Second)
 	app.WaitFor("text:Bash - git status --short", 3*time.Second)
 	app.Settle()
@@ -117,10 +156,8 @@ func TestKajiNotificationActionsAndRetirement(t *testing.T) {
 	app.Press("id:notify-action-allow")
 	app.WaitUntil(10*time.Second, func() bool { return len(agentAttention(t, cl, other.ID).PendingPermissions) == 0 })
 	// The permission is answered, so the notification goes; the agent's later finish may notify again only once the user opts into finishes.
-	if headless() {
-		app.WaitForGone("id:notify-action-allow", 5*time.Second)
-		app.WaitUntil(8*time.Second, func() bool { return !hasNotification(app, noteID) })
-	}
+	app.WaitForGone("id:notify-action-allow", 5*time.Second)
+	app.WaitUntil(8*time.Second, func() bool { return !hasNotification(app, noteID) })
 }
 
 // lastAssistantText returns the agent's latest assistant message.

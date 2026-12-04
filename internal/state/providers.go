@@ -159,7 +159,7 @@ func (s *AppState) SelectComposerProvider(id string) {
 	if p == nil {
 		return
 	}
-	pref := s.Chat.prefs().ProviderPreferences[id]
+	pref := s.Chat.Preferences.GetUntracked().ProviderPreferences[id]
 	s.Scope.Batch(func() {
 		s.ComposerProvider.Set(id)
 		model := findModelDef(*p, pref.Model)

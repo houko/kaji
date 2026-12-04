@@ -48,12 +48,11 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 	conversation := newAgentConversation(cx, app, app.SelectedAgentID.Get, convState)
 	activeTimeline, timelineView := conversation.Timeline, conversation.View
 	isRunning := conversation.Running
-	// Search().Open/Close skip the focus return that Mod+F gets; ConversationState does not export it (https://github.com/nsgo-dev/nsgo/issues/2974).
 	toggleFind := func() {
 		if convState.SearchOpen() {
-			convState.Search().Close()
+			convState.CloseSearch()
 		} else {
-			convState.Search().Open()
+			convState.OpenSearch()
 		}
 	}
 
@@ -572,12 +571,8 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 					},
 					composerDropTarget(cx, app, core.View{
 						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760)},
-						// chat.Composer reports neither its focus nor its arrow keys, so the wrapper follows the focus inside it and binds Up/Down only while it holds the focus over an empty or recalled draft. See https://github.com/nsgo-dev/nsgo/issues/2971.
-						OnFocusIn: func() {
-							composerFocused.Set(true)
-							app.FocusedChatPane.Set(state.ChatPaneMain)
-						},
-						OnFocusOut: func() { composerFocused.Set(false) },
+						// Focus anywhere in the composer, its accessories included, makes this the focused chat pane; the composer's own keys, Up and Down recall over an empty or recalled draft among them, follow its editor's focus.
+						OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
 						Children: []core.Node{
 							core.Show{
 								When: func() bool { return composerFocused.Get() && recall.Active(app.ComposerDraft.Get()) },
@@ -595,6 +590,8 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 							},
 							chat.Composer{
 								TestID:          "agent-composer",
+								OnFocus:         func() { composerFocused.Set(true) },
+								OnBlur:          func() { composerFocused.Set(false) },
 								OnPaste:         app.AttachPasted,
 								State:           convState,
 								Draft:           app.ComposerDraft.Get,

@@ -86,7 +86,7 @@ func TestKajiMutableHooks(t *testing.T) {
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
-	composerText := func() string { return app.Find("id:agent-composer >> id:composer").Text }
+	composerText := func() string { return app.Find("id:agent-composer-input").Text }
 
 	// tool.permission.before approves the demo's git status run with an extra flag, and the timeline names the plugin instead of the user.
 	app.Type("id:agent-composer", "Run the permission check")

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -48,6 +49,15 @@ func (p *presenceTracker) recordActivity(now time.Time) bool {
 	}
 	p.lastImmediateAt = now
 	return true
+}
+
+// recordInputAt notes the user's last input in any app, which the system's idle time gives; it only moves the last activity forward.
+func (p *presenceTracker) recordInputAt(at time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if at.After(p.lastActivityAt) {
+		p.lastActivityAt = at
+	}
 }
 
 // update applies the focused agent/terminal and app visibility and reports whether anything changed. A focus change or the app coming back counts as user activity.
@@ -216,6 +226,16 @@ func (s *AppState) initAttention(cx *core.Scope) {
 		})
 	})
 
+	// The system's idle time counts input in other apps too, so a desktop user working in another app stays present (Paseo desktop's idle-time presence); each periodic heartbeat samples it for the next one.
+	sampleIdleTime := func() {
+		desktop.IdleTime(cx, func(idle time.Duration, available bool) {
+			if available {
+				s.presence.recordInputAt(time.Now().Add(-idle))
+			}
+		})
+	}
+	sampleIdleTime()
+
 	stop := make(chan struct{})
 	cx.Cleanup(func() { close(stop) })
 	go func() {
@@ -226,6 +246,7 @@ func (s *AppState) initAttention(cx *core.Scope) {
 			case <-stop:
 				return
 			case <-t.C:
+				cx.Post(sampleIdleTime)
 			case <-s.presence.kick:
 			}
 			s.writeHeartbeat()
@@ -233,7 +254,7 @@ func (s *AppState) initAttention(cx *core.Scope) {
 	}()
 }
 
-// RecordUserActivity notes that the user just interacted with the app, so notifications go to this device rather than to a phone. NSGo has no system idle-time API, so only input inside the app counts (https://github.com/nsgo-dev/nsgo/issues/2977).
+// RecordUserActivity notes that the user just interacted with the app, so notifications go to this device rather than to a phone, at once rather than at the next sample of the system's idle time.
 func (s *AppState) RecordUserActivity() {
 	if s.presence != nil && s.presence.recordActivity(time.Now()) {
 		s.sendHeartbeat()
@@ -374,12 +395,13 @@ func (s *AppState) handleAgentAttention(ev protocol.AgentAttentionEvent) {
 			}
 		}
 	}
-	s.showNotification(core.Notification{
+	n := core.Notification{
 		ID:    protocol.AgentNotificationID(ev.AgentID),
 		Title: title,
 		Body:  ev.Notification.Body,
-	}, nil)
-	s.showAttentionActions(ev, title)
+	}
+	s.offerPermissionActions(ev, &n)
+	s.showNotification(n, nil)
 }
 
 // handleTerminalAttention shows a terminal's needs-input or finished notification when the daemon picked this client.

@@ -45,6 +45,19 @@ func TestPresenceTracker(t *testing.T) {
 	}
 }
 
+func TestPresenceTrackerTakesInputInOtherApps(t *testing.T) {
+	t0 := time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)
+	p := newPresenceTracker("desktop", false, t0)
+	p.recordInputAt(t0.Add(-time.Minute))
+	if hb := p.heartbeat(); !hb.LastActivityAt.Equal(t0) {
+		t.Fatalf("input older than the last activity moved it: %+v", hb)
+	}
+	p.recordInputAt(t0.Add(5 * time.Minute))
+	if hb := p.heartbeat(); !hb.LastActivityAt.Equal(t0.Add(5*time.Minute)) || hb.AppVisible {
+		t.Fatalf("input in another app is activity without showing the app: %+v", hb)
+	}
+}
+
 func TestAttentionClearerClearsOnEnteringFocus(t *testing.T) {
 	unread := &protocol.AgentSnapshot{ID: "a1", AttentionRequired: true, AttentionReason: protocol.AttentionFinished}
 	read := &protocol.AgentSnapshot{ID: "a1"}

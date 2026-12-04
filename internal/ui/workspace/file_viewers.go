@@ -66,16 +66,6 @@ func editorViewerToggle(cx *core.Scope, app *state.AppState) core.Node {
 					app.SetFileViewer(p, v)
 				}
 			}
-			colors := ui.ColorsOf(cx)
-			// ui.IconButton documents a fill while Selected but draws none (nsgo ui/iconbutton.go:13 vs :65), so the active viewer is tinted with the accent instead. See https://github.com/nsgo-dev/nsgo/issues/2976.
-			tint := func(v string) func() core.Color {
-				return func() core.Color {
-					if viewer() == v {
-						return cx.Palette().Accent
-					}
-					return colors.Muted()
-				}
-			}
 			return core.View{
 				TestID: "editor-viewer-toggle",
 				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
@@ -85,7 +75,6 @@ func editorViewerToggle(cx *core.Scope, app *state.AppState) core.Node {
 						Icon:      lucide.Eye,
 						Size:      26,
 						Selected:  func() bool { return viewer() == state.FileViewerPreview },
-						Tint:      tint(state.FileViewerPreview),
 						LabelFunc: func() string { return locales.EditorViewPreview(cx) },
 						OnPress:   func() { set(state.FileViewerPreview) },
 					},
@@ -94,7 +83,6 @@ func editorViewerToggle(cx *core.Scope, app *state.AppState) core.Node {
 						Icon:      lucide.CodeXml,
 						Size:      26,
 						Selected:  func() bool { return viewer() == state.FileViewerSource },
-						Tint:      tint(state.FileViewerSource),
 						LabelFunc: func() string { return locales.EditorViewSource(cx) },
 						OnPress:   func() { set(state.FileViewerSource) },
 					},

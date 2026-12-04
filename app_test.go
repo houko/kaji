@@ -410,7 +410,7 @@ func TestKajiDeepParityVisualAcceptance(t *testing.T) {
 	app.WaitForGone("id:rewind-modal-dialog", 3*time.Second)
 	// The rewound prompt comes back to the composer; clear it for the slash command below.
 	app.WaitUntil(5*time.Second, func() bool {
-		return app.Find("id:agent-composer >> id:composer").Text == "Create an implementation plan"
+		return app.Find("id:agent-composer-input").Text == "Create an implementation plan"
 	})
 	app.Clear("id:agent-composer")
 
@@ -651,11 +651,11 @@ func TestKajiTimelineHistoryWindow(t *testing.T) {
 		t.Fatal("exporting should not mount older history in the chat")
 	}
 
+	// Scrolling to the start of the transcript loads the older turns by itself.
 	app.ScrollIntoView("id:timeline-load-older")
+	app.WaitUntil(5*time.Second, func() bool { return app.Exists("text:Follow-up 33") })
 	app.Settle()
 	app.Screenshot("timeline-history-start")
-	app.Press("id:timeline-load-older")
-	app.WaitUntil(5*time.Second, func() bool { return app.Exists("text:Follow-up 33") })
 
 	// The prompt outline jumps straight back to the first prompt.
 	app.Press("id:btn-timeline-prompts")
@@ -878,7 +878,7 @@ func TestKajiRewindRestoresPrompt(t *testing.T) {
 	app.WaitForGone("id:rewind-modal-dialog", 3*time.Second)
 	app.WaitForGone("text:Analysis for", 5*time.Second)
 	const prompt = "Inspect the demo workspace and summarize the files."
-	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:agent-composer >> id:composer").Text == prompt })
+	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:agent-composer-input").Text == prompt })
 	app.Screenshot("38-desktop-rewind-restores-prompt")
 }
 
@@ -2103,7 +2103,7 @@ func TestKajiChatUXVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:turn-summary >> nth=0", 3*time.Second)
 	app.WaitFor("id:chat-outline-rail", 3*time.Second)
 	app.Screenshot("chat-ux/01-chat-timeline")
-	composerText := func() string { return app.Find("id:composer").Text }
+	composerText := func() string { return app.Find("id:agent-composer-input").Text }
 	waitComposer := func(want string) {
 		t.Helper()
 		app.WaitUntil(3*time.Second, func() bool { return composerText() == want })
@@ -2118,12 +2118,20 @@ func TestKajiChatUXVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("chat-ux/02-turn-expanded")
 
-	// 3. Find highlights matches in the transcript, prompts included.
+	// 3. Find highlights matches in the transcript, prompts included; the Find button gives the focus back to the composer as the bar closes, as Mod+F does.
+	app.Focus("id:agent-composer-input")
 	app.Press("id:btn-chat-find")
 	app.WaitFor("id:chat-find", 3*time.Second)
 	app.Type("id:chat-find-input", "README")
 	app.Settle()
 	app.Screenshot("chat-ux/03-chat-find")
+	app.Press("id:btn-chat-find")
+	app.WaitForGone("id:chat-find", 2*time.Second)
+	if !app.Find("id:agent-composer-input").Focused {
+		t.Fatal("closing Find from its button should give the focus back to the composer")
+	}
+	app.Press("id:btn-chat-find")
+	app.WaitFor("id:chat-find", 3*time.Second)
 	app.Press("id:chat-find-close")
 	app.WaitForGone("id:chat-find", 2*time.Second)
 
@@ -2148,7 +2156,7 @@ func TestKajiChatUXVisualAcceptance(t *testing.T) {
 
 	// 5. Up from an empty composer recalls the last prompt sent.
 	waitComposer("")
-	app.Focus("id:composer")
+	app.Focus("id:agent-composer-input")
 	app.Key("up")
 	waitComposer("Queued follow-up")
 	app.Settle()

@@ -192,7 +192,7 @@ func TestKajiShareInVisualAcceptance(t *testing.T) {
 	ui.Screenshot("mobile-share-in/04-outbox-waiting")
 	ui.Press("id:outbox-cancel")
 	ui.WaitForGone("id:outbox-drawer", 3*time.Second)
-	if got := ui.Find("id:agent-composer >> id:composer").Text; got != "Run the login tests again after the fix" {
+	if got := ui.Find("id:agent-composer-input").Text; got != "Run the login tests again after the fix" {
 		t.Fatalf("composer after cancel = %q", got)
 	}
 }

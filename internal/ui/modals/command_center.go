@@ -304,7 +304,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			Items:         items,
 			OnQueryChange: onQuery,
 			Placeholder:   locales.CommandSearchPlaceholder(cx),
-			Empty:         locales.CommandNoResults(cx),
+			EmptyText:     locales.CommandNoResults(cx),
 			LoadingText:   locales.ShellSearchingFiles(cx),
 			Loading:       func() bool { return sh.CommandFilesOnly.Get() && searching.Get() },
 			AutoFocus:     true,

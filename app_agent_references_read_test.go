@@ -54,7 +54,7 @@ func TestKajiAgentReferences(t *testing.T) {
 	app.WaitFor("id:ws-row-"+docs.Workspace.ID, 5*time.Second)
 	app.WaitFor("id:btn-archive-agent", 3*time.Second)
 
-	composerText := func() string { return app.Find("id:agent-composer >> id:composer").Text }
+	composerText := func() string { return app.Find("id:agent-composer-input").Text }
 	waitComposer := func(want string) {
 		t.Helper()
 		app.WaitUntil(3*time.Second, func() bool { return composerText() == want })
@@ -77,7 +77,7 @@ func TestKajiAgentReferences(t *testing.T) {
 	// 2. A pasted agent link becomes a mention and a chip. A target delivers no synthetic paste, so there the link is typed, and becomes a mention at the space after it.
 	link := state.BuildAgentDeepLink(cl.ServerInfo().ServerID, payments.Agent.ID)
 	if nsgotest.Target() == "" {
-		app.Paste("id:agent-composer >> id:composer", core.PasteEvent{Text: link})
+		app.Paste("id:agent-composer-input", core.PasteEvent{Text: link})
 		waitComposer(state.AgentMention(research.Agent.ID) + " " + state.AgentMention(payments.Agent.ID))
 	} else {
 		app.Type("id:agent-composer", link+" ")
