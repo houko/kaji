@@ -185,11 +185,11 @@ func hostSwitcher(cx *core.Scope, app *state.AppState) core.Node {
 	return ui.Menu{
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
-		TestID:    "btn-host-status",
-		LabelFunc: app.ActiveHostName,
+		TestID:       "btn-host-status",
+		LabelFunc:    app.ActiveHostName,
 		// The menu owns the trigger's press, so the face is a plain view.
 		Face: core.View{
-			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Symmetric(5, 8)},
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Symmetric(5, 8)},
 			Children: []core.Node{
 				core.View{
 					Style:     core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, FlexShrink: core.NoShrink},
