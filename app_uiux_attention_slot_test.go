@@ -88,14 +88,14 @@ func TestKajiAttentionSlot(t *testing.T) {
 	app.Screenshot("attention-slot/after-slot-1of3")
 
 	// 4. With the composer focused, a is text and leaves the permission waiting.
-	app.Focus("id:composer")
+	app.Focus("id:agent-composer-input")
 	app.Key("a")
-	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:composer").Text == "a" })
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:agent-composer-input").Text == "a" })
 	if n := len(agentAttention(t, cl, parent.ID).PendingPermissions); n != 1 {
 		t.Fatalf("a typed into the composer answered the permission (%d pending)", n)
 	}
 	app.Key("backspace")
-	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:composer").Text == "" })
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:agent-composer-input").Text == "" })
 
 	// 5. The workspace's sidebar row focuses the slot, so a approves the permission at once and the question shows next.
 	app.Press("id:ws-row-" + wsID)
@@ -118,7 +118,7 @@ func TestKajiAttentionSlot(t *testing.T) {
 	app.WaitFor("id:attention-slot >> id:permission-card", 3*time.Second)
 	app.WaitFor("id:attention-key-attention.approve", 3*time.Second)
 	app.Key("tab")
-	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:composer").Focused })
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:agent-composer-input").Focused })
 	app.Type("id:agent-composer", "Not before the changelog is merged")
 	app.Key("enter")
 	app.WaitUntil(8*time.Second, func() bool { return len(agentAttention(t, cl, other.Agent.ID).PendingPermissions) == 0 })
