@@ -92,7 +92,7 @@ func TestKajiSidebarStatus(t *testing.T) {
 	app.WaitForGone("id:command-center-palette", 3*time.Second)
 	app.Press("id:sidebar-new")
 	app.WaitUntil(3*time.Second, func() bool {
-		return app.Exists("id:home-dispatch-input") && app.Find("id:home-dispatch-input").Props.Focused
+		return app.Exists("id:home-dispatch-input") && app.Find("id:home-dispatch-input").Focused
 	})
 
 	// 2. A permission request, an unread finish and a running agent land under Needs you, Ready and Working, in that order; Working starts collapsed.
@@ -137,7 +137,11 @@ func TestKajiSidebarStatus(t *testing.T) {
 	if _, err := f.cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: idleAgents[0].ID, Text: "hello, hang forever"}); err != nil {
 		t.Fatal(err)
 	}
-	app.WaitUntil(8*time.Second, func() bool { return f.pendingWhileFrozen() > 0 })
+	app.WaitUntil(8*time.Second, func() bool {
+		ag, err := f.cl.GetAgent(ctx, idleAgents[0].ID)
+		return err == nil && ag.Status == protocol.AgentStatusRunning
+	})
+	app.Settle()
 	if got := f.sidebarOrder(); !slices.Equal(got, order) {
 		t.Fatalf("rows moved while mod was held: %v, was %v", got, order)
 	}
@@ -219,8 +223,9 @@ func TestKajiSidebarFooterNarrow(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st := state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true, InitialAppearance: "light"})
 		return core.View{
-			Style:    core.Style{Width: core.Pt(200), Height: core.Pct(100)},
-			Children: []core.Node{sidebar.View{App: st}},
+			Style: core.Style{Width: core.Pt(200), Height: core.Pct(100)},
+			// A sidebar with OnDismiss is the compact screens' sheet, whose rows are not dragged to a split.
+			Children: []core.Node{sidebar.View{App: st, OnDismiss: func() {}}},
 		}
 	}, nsgotest.Size(200, 640), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), englishStorage(nil))
 	app.WaitFor("id:ws-row-"+res.Workspace.ID, 5*time.Second)
@@ -244,28 +249,38 @@ func TestKajiSidebarFooterNarrow(t *testing.T) {
 
 // TestKajiSidebarModeMigration covers the move from the two sidebar modes to the one list: a user of the inbox lands on the status grouping with nothing to answer, while a user of the workspace list is offered grouping by project once, which takes effect when accepted and does not come back.
 func TestKajiSidebarModeMigration(t *testing.T) {
+	start := func(t *testing.T, storage map[string]string) (*nsgotest.App, protocol.Workspace) {
+		t.Helper()
+		app, cl, repo := startHomeTestApp(t, 1280, 820, storage)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Release notes"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		app.WaitFor("id:sidebar-group-inbox:drafts >> id:ws-row-"+res.Workspace.ID, 5*time.Second)
+		return app, res.Workspace
+	}
 	t.Run("inbox", func(t *testing.T) {
-		app, _, _ := startHomeTestApp(t, 1280, 820, map[string]string{"kaji.sidebarMode": `{"version":0,"value":"inbox"}`})
-		app.WaitFor("id:sidebar-group-inbox:needs", 3*time.Second)
+		app, _ := start(t, map[string]string{"kaji.sidebarMode": `{"version":0,"value":"inbox"}`})
 		app.Settle()
 		if app.Exists("id:sidebar-project-hint") {
 			t.Fatal("an inbox user was offered grouping by project")
 		}
 	})
 	t.Run("list", func(t *testing.T) {
-		app, _, _ := startHomeTestApp(t, 1280, 820, map[string]string{
+		app, ws := start(t, map[string]string{
 			"kaji.sidebarMode":      `{"version":0,"value":"list"}`,
 			"kaji.sidebarGroupMode": `{"version":0,"value":"project"}`,
 		})
 		app.WaitFor("id:sidebar-project-hint", 3*time.Second)
-		app.WaitFor("id:sidebar-group-inbox:needs", 3*time.Second)
 		app.Settle()
 		app.Screenshot("sidebar/after-project-hint")
 		app.Press("id:sidebar-project-hint-apply")
 		app.WaitForGone("id:sidebar-project-hint", 3*time.Second)
-		app.WaitForGone("id:sidebar-group-inbox:needs", 3*time.Second)
+		app.WaitFor("id:sidebar-group-project:"+ws.ProjectID+" >> id:ws-row-"+ws.ID, 3*time.Second)
 		sidebarOption(app, "sidebar-group-status")
-		app.WaitFor("id:sidebar-group-inbox:needs", 3*time.Second)
+		app.WaitFor("id:sidebar-group-inbox:drafts", 3*time.Second)
 		if app.Exists("id:sidebar-project-hint") {
 			t.Fatal("the offer came back after it was answered")
 		}
