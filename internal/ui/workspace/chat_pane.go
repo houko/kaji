@@ -259,16 +259,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 					core.Show{
 						When: func() bool { return app.SelectedAgent() != nil },
 						Then: func(cx *core.Scope) core.Node {
-							exportChat := func() {
-								app.ExportActiveConversation(func(md string) {
-									if md == "" {
-										app.NotifyError("No conversation to export")
-										return
-									}
-									cx.SetClipboard(md)
-									app.NotifyInfo(locales.ChatExportedToast(cx))
-								})
-							}
+							exportChat := app.CopyActiveConversation
 							archiveAgent := func() {
 								if ag := app.SelectedAgent(); ag != nil {
 									app.ArchiveAgent(ag.ID)
@@ -432,11 +423,12 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 												OnPress:   exportChat,
 											},
 											ui.IconButton{
-												TestID:  "btn-search-chats",
-												Icon:    lucide.Search,
-												Size:    26,
-												Label:   "Search conversations (Cmd+Shift+F)",
-												OnPress: func() { app.ChatSearchOpen.Set(true) },
+												TestID:    "btn-search-chats",
+												Icon:      lucide.Search,
+												Size:      26,
+												LabelFunc: func() string { return shortcuts.Label(cx, "search.chats") },
+												Tooltip:   shortcuts.Tooltip(cx, app, "search.chats"),
+												OnPress:   func() { app.ChatSearchOpen.Set(true) },
 											},
 											ui.IconButton{
 												TestID:    "btn-import-session",

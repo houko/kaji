@@ -3380,6 +3380,20 @@ promptLinkModelFallback:
   message: "モデル {model} は利用できないため既定のモデルを使用します"
 shortcutGroupComposer:
   message: 入力欄
+shortcutScopeGlobal:
+  message: どこでも
+shortcutScopeNotEditing:
+  message: テキスト入力以外
+shortcutScopeList:
+  message: リスト
+shortcutScopeSlot:
+  message: アテンションスロット
+shortcutScopeReview:
+  message: レビュー
+shortcutScopeDispatch:
+  message: ディスパッチバー
+shortcutTooltip:
+  message: "{action}（{key}）"
 chatDetailLevelTitle:
   message: 詳細レベル
 chatDisplayLabel:
@@ -3704,6 +3718,8 @@ shellSessionCount:
   message: "{count, plural, other {# セッション}}"
 shellShortcutTaken:
   message: "{key} は「{action}」で使用中です"
+shellShortcutNeedsModifier:
+  message: "{key} にはここで修飾キーが必要です（例: {example}）"
 shellShowMore:
   message: "さらに表示"
 shellSkip:

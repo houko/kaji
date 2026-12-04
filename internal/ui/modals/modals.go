@@ -20,11 +20,13 @@ import (
 // Root mounts all global modals, dialogs, and the Command Center palette.
 type Root struct {
 	App *state.AppState
+	// RunAction performs a keyboard action from state.ShortcutActions by id and reports whether it applied, for the command center's rows of actions.
+	RunAction func(id string) bool
 }
 
 func (r Root) Render(cx *core.Scope) core.Node {
 	return core.Group{
-		commandCenter(cx, r.App),
+		commandCenter(cx, r.App, r.RunAction),
 		newWorkspaceDialog(cx, r.App),
 		addHostDialog(cx, r.App),
 		sshSetupDialog(cx, r.App),

@@ -10,13 +10,15 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
 // commandCenter is the ⌘K palette: actions, navigation, panes, workspaces and agents, plus Paseo's workspace file search (command-center/workspace-file-search.ts), agent controls (agent-control-contributions.ts), archived workspace search (archived-workspaces), tab commands (workspace-contributions.ts) and sidebar grouping (root-contributions.ts).
-func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
+// run performs a keyboard action by id, for the rows of actions the palette has no row of its own for.
+func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool) core.Node {
 	sh := app.Shell
 	query := core.NewSignal(cx, "")
 	fileHits := core.NewSignalFunc(cx, []protocol.DirectorySuggestion(nil), nil)
@@ -68,8 +70,6 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	})
 
-	key := func(id string) string { return sh.ShortcutCombo(id) }
-
 	fileItems := func() []base.CommandItem {
 		var out []base.CommandItem
 		for _, f := range fileHits.Get() {
@@ -89,170 +89,7 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 		if sh.CommandFilesOnly.Get() {
 			return fileItems()
 		}
-		var out []base.CommandItem
-		actions := locales.ShellGroupActions(cx)
-
-		// Quick Actions
-		out = append(out,
-			base.CommandItem{ID: "action:new-workspace", Label: locales.NewWorkspace(cx), Group: actions, Icon: lucide.Plus(), Shortcut: key("workspace.new")},
-			base.CommandItem{ID: "action:add-project", Label: locales.ShellAddProject(cx), Group: actions, Icon: lucide.FolderPlus()},
-			base.CommandItem{ID: "action:new-window", Label: locales.ShellNewWindow(cx), Group: actions, Icon: lucide.AppWindow(), Shortcut: key("window.new")},
-			base.CommandItem{ID: "action:launch-arena", Label: locales.ArenaTitle(cx), Group: actions, Icon: lucide.GitFork()},
-			base.CommandItem{ID: "action:open-fleet", Label: locales.NavFleet(cx), Group: actions, Icon: lucide.LayoutGrid()},
-			base.CommandItem{ID: "action:demo-workspace", Label: locales.WelcomeStartDemo(cx), Group: actions, Icon: lucide.Sparkles()},
-			base.CommandItem{ID: "action:search-chats", Label: locales.SearchChatsTitle(cx), Group: actions, Icon: lucide.Search(), Shortcut: key("search.chats")},
-			base.CommandItem{ID: "action:search-content", Label: locales.ContentSearchTitle(cx), Keywords: []string{"grep", "find in files"}, Group: actions, Icon: lucide.TextSearch(), Shortcut: key("search.content")},
-			base.CommandItem{ID: "action:model-browser", Label: locales.ModelBrowserTitle(cx), Group: actions, Icon: lucide.Cpu()},
-			base.CommandItem{ID: "action:import-session", Label: locales.ImportSessionTitle(cx), Group: actions, Icon: lucide.ClockFading()},
-			base.CommandItem{ID: "action:voice-overlay", Label: locales.VoiceOverlayTitle(cx), Group: actions, Icon: lucide.AudioLines()},
-			base.CommandItem{ID: "action:manage-labels", Label: locales.LabelsTitle(cx), Group: actions, Icon: lucide.Tag()},
-			base.CommandItem{ID: "action:context-window", Label: locales.ContextWindowTitle(cx), Group: actions, Icon: lucide.Gauge()},
-			base.CommandItem{ID: "action:diagnostics", Label: locales.DiagnosticsTitle(cx), Group: actions, Icon: lucide.Activity()},
-			base.CommandItem{ID: "action:shortcuts", Label: locales.ShortcutsModalTitle(cx), Group: actions, Icon: lucide.Keyboard(), Shortcut: key("shortcuts.dialog.toggle")},
-			base.CommandItem{ID: "action:pair-device", Label: locales.HostPair(cx), Group: actions, Icon: lucide.QrCode()},
-			base.CommandItem{ID: "action:connect-mcp-client", Label: locales.AccessMCPConnect(cx), Keywords: []string{"mcp", "claude code", "codex", "outside agent"}, Group: actions, Icon: lucide.Plug()},
-			base.CommandItem{ID: "action:add-host", Label: locales.HostAdd(cx), Group: actions, Icon: lucide.Server()},
-			base.CommandItem{ID: "action:toggle-explorer", Label: locales.ExplorerToggle(cx), Group: actions, Icon: lucide.PanelRight(), Shortcut: key("sidebar.toggle.right")},
-			base.CommandItem{ID: "action:focus-mode", Label: locales.ShellFocusMode(cx), Group: actions, Icon: lucide.Maximize(), Shortcut: key("view.toggle.focus"), Checked: sh.FocusMode.Get()},
-			base.CommandItem{ID: "action:cycle-theme", Label: locales.ShellCycleTheme(cx), Group: actions, Icon: lucide.Palette(), Shortcut: key("theme.cycle")},
-			base.CommandItem{ID: "action:whats-new", Label: locales.ShellWhatsNew(cx), Keywords: []string{"changelog", "release notes"}, Group: actions, Icon: lucide.Gift()},
-			base.CommandItem{ID: "action:onboarding", Label: locales.ShellOnboardWelcome(cx), Keywords: []string{"onboarding", "setup"}, Group: actions, Icon: lucide.Compass()},
-		)
-		if app.SelectedWorkspaceID.Get() != "" {
-			out = append(out, base.CommandItem{ID: "action:agent-split", Label: locales.AgentSplitToggle(cx), Keywords: []string{"split", "side by side"}, Group: actions, Icon: lucide.Columns2(), Shortcut: key("agent.split.toggle"), Checked: app.SplitPane.Get() == state.PaneAgentChat})
-		}
-		if len(sh.SelectedWorkspaceIDs.Get()) > 0 {
-			out = append(out, base.CommandItem{ID: "action:archive-selected", Label: locales.ShellArchiveSelected(cx, len(sh.SelectedWorkspaceIDs.Get())), Group: actions, Icon: lucide.Archive()})
-		}
-
-		// Sidebar grouping (Paseo root-contributions) and the inbox mode (Cindy task inbox), which the groupings leave
-		mode := sh.SidebarGroupMode.Get()
-		inbox := sh.SidebarMode.Get() == state.SidebarModeInbox
-		sidebarGroup := locales.ShellGroupSidebar(cx)
-		out = append(out,
-			base.CommandItem{ID: "group:none", Label: locales.ShellGroupByNone(cx), Group: sidebarGroup, Icon: lucide.List(), Checked: !inbox && mode == state.SidebarGroupNone},
-			base.CommandItem{ID: "group:project", Label: locales.ShellGroupByProject(cx), Group: sidebarGroup, Icon: lucide.FolderGit2(), Checked: !inbox && mode == state.SidebarGroupProject},
-			base.CommandItem{ID: "group:status", Label: locales.ShellGroupByStatus(cx), Group: sidebarGroup, Icon: lucide.Activity(), Checked: !inbox && mode == state.SidebarGroupStatus},
-			base.CommandItem{ID: "sidebar:inbox", Label: locales.SidebarInbox(cx), Group: sidebarGroup, Icon: lucide.Inbox(), Checked: inbox},
-		)
-
-		// Navigation
-		out = append(out,
-			base.CommandItem{ID: "nav:projects", Label: locales.NavProjects(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.FolderGit2()},
-			base.CommandItem{ID: "nav:sessions", Label: locales.NavSessions(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.ClockFading()},
-			base.CommandItem{ID: "nav:schedules", Label: locales.NavSchedules(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Clock()},
-			base.CommandItem{ID: "nav:workflows", Label: locales.NavWorkflows(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Workflow()},
-			base.CommandItem{ID: "nav:usage", Label: locales.NavUsage(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Gauge()},
-			base.CommandItem{ID: "nav:plugins", Label: locales.NavPlugins(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Puzzle()},
-			base.CommandItem{ID: "nav:settings", Label: locales.NavSettings(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Settings(), Shortcut: key("settings.open")},
-		)
-
-		// Panes
-		panes := locales.ShellGroupPanes(cx)
-		for _, p := range []struct {
-			kind  state.PaneKind
-			label string
-			icon  func() *core.SVG
-		}{
-			{state.PaneChat, locales.PaneChat(cx), lucide.MessageSquare},
-			{state.PaneTerminal, locales.PaneTerminal(cx), lucide.Terminal},
-			{state.PaneEditor, locales.PaneEditor(cx), lucide.FileCode},
-			{state.PaneDiff, locales.PaneDiff(cx), lucide.GitCompare},
-			{state.PaneGit, locales.PaneGit(cx), lucide.GitBranch},
-			{state.PaneBrowser, locales.PaneBrowser(cx), lucide.Globe},
-			{state.PaneScripts, locales.PaneScripts(cx), lucide.Play},
-		} {
-			out = append(out, base.CommandItem{ID: "pane:" + string(p.kind), Label: p.label, Group: panes, Icon: p.icon(), Shortcut: key("pane." + string(p.kind))})
-		}
-		out = append(out, base.CommandItem{ID: "action:copy-browser-host", Label: locales.BrowserCopyHostName(cx), Description: app.Browser.HostLabel, Group: panes, Icon: lucide.Copy()})
-
-		// Tab commands for the open workspace (Paseo workspace-contributions)
-		if ws := app.SelectedWorkspace(); ws != nil && app.ActiveNav.Get() == state.NavWorkspace {
-			tabs := locales.ShellGroupTabs(cx)
-			out = append(out,
-				base.CommandItem{ID: "tab:prev", Label: locales.ShellPrevTab(cx), Group: tabs, Icon: lucide.ChevronLeft(), Shortcut: key("workspace.tab.previous")},
-				base.CommandItem{ID: "tab:next", Label: locales.ShellNextTab(cx), Group: tabs, Icon: lucide.ChevronRight(), Shortcut: key("workspace.tab.next")},
-				base.CommandItem{ID: "tab:close", Label: locales.ShellCloseTab(cx), Group: tabs, Icon: lucide.X()},
-				base.CommandItem{ID: "tab:close-others", Label: locales.ShellCloseOthers(cx), Group: tabs, Icon: lucide.X()},
-				base.CommandItem{ID: "tab:close-left", Label: locales.ShellCloseLeft(cx), Group: tabs, Icon: lucide.ArrowLeftToLine()},
-				base.CommandItem{ID: "tab:close-right", Label: locales.ShellCloseRight(cx), Group: tabs, Icon: lucide.ArrowRightToLine()},
-				base.CommandItem{ID: "tab:rename", Label: locales.ShellRename(cx), Group: tabs, Icon: lucide.Pencil()},
-				base.CommandItem{ID: "tab:new-window", Label: locales.ShellOpenInNewWindow(cx), Group: tabs, Icon: lucide.AppWindow()},
-				base.CommandItem{ID: "tab:archive", Label: locales.ShellArchiveWorkspace(cx), Group: tabs, Icon: lucide.Archive(), Shortcut: key("workspace.archive")},
-			)
-			if app.SelectedAgentID.Get() != "" {
-				out = append(out,
-					base.CommandItem{ID: "tab:reload-agent", Label: locales.ShellReloadAgent(cx), Group: tabs, Icon: lucide.RefreshCw()},
-					base.CommandItem{ID: "tab:copy-resume", Label: locales.ShellCopyResume(cx), Group: tabs, Icon: lucide.Copy()},
-				)
-			}
-			if app.OpenFilePath.Get() != "" {
-				out = append(out,
-					base.CommandItem{ID: "tab:copy-path", Label: locales.ShellCopyFilePath(cx), Group: tabs, Icon: lucide.Copy()},
-					base.CommandItem{ID: "tab:reveal", Label: locales.ShellRevealInFiles(cx), Group: tabs, Icon: lucide.FolderOpen()},
-				)
-			}
-		}
-
-		// Agent controls for the focused agent (Paseo agent-control-contributions)
-		out = append(out, agentControlItems(cx, app)...)
-
-		// Composer stash and prompt links (T3 Code composer.stash, "Copy prompt link")
-		out = append(out, composerItems(cx, app)...)
-
-		// Workspace files
-		out = append(out, fileItems()...)
-
-		// Workspaces
-		for _, w := range app.Workspaces.Get() {
-			if w.Archived {
-				continue
-			}
-			out = append(out, base.CommandItem{
-				ID:          "ws:" + w.ID,
-				Label:       w.Title,
-				Description: w.Branch,
-				Group:       locales.NavWorkspaces(cx),
-				Icon:        lucide.Folder(),
-			})
-		}
-
-		// Archived workspaces, found by title, branch or agent title (Paseo use-archived-workspace-search)
-		agents := app.Agents.Get()
-		for _, w := range app.Workspaces.Get() {
-			if !w.Archived {
-				continue
-			}
-			keywords := []string{w.Branch}
-			for _, a := range agents {
-				if a.WorkspaceID == w.ID {
-					keywords = append(keywords, a.Title)
-				}
-			}
-			out = append(out, base.CommandItem{
-				ID:          "archived:" + w.ID,
-				Label:       w.Title,
-				Description: w.Branch,
-				Keywords:    keywords,
-				Group:       locales.ShellGroupArchived(cx),
-				Icon:        lucide.ArchiveRestore(),
-			})
-		}
-
-		// Agents
-		for _, a := range agents {
-			if a.Archived {
-				continue
-			}
-			out = append(out, base.CommandItem{
-				ID:          "agent:" + a.ID,
-				Label:       a.Title,
-				Description: a.Provider + " · " + string(a.Status),
-				Group:       locales.PaneChat(cx),
-				Icon:        theme.ProviderIconSVG(a.Provider, app.ProviderExtends(a.Provider), cx.Dark()),
-			})
-		}
-		return out
+		return commandItems(cx, app, fileItems())
 	}
 
 	onSelect := func(id string) {
@@ -288,6 +125,9 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 			app.LabelManagerOpen.Set(true)
 		case id == "action:context-window":
 			app.ContextWindowOpen.Set(true)
+		case id == "action:split-pane":
+			app.ActiveNav.Set(state.NavWorkspace)
+			app.ToggleSplitPane()
 		case id == "action:agent-split":
 			app.ActiveNav.Set(state.NavWorkspace)
 			app.ToggleAgentSplit()
@@ -312,6 +152,8 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 		case id == "action:onboarding":
 			sh.OnboardingStep.Set(state.OnboardingAppearance)
 			sh.OnboardingOpen.Set(true)
+		case strings.HasPrefix(id, "shortcut:"):
+			run(strings.TrimPrefix(id, "shortcut:"))
 		case id == "action:archive-selected":
 			sh.RequestArchiveWorkspaces(sh.SelectedWorkspaceIDs.GetUntracked())
 		case strings.HasPrefix(id, "group:"):
@@ -323,6 +165,10 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 			_ = sh.SidebarMode.Set(state.SidebarModeList)
 		case id == "sidebar:inbox":
 			_ = sh.SidebarMode.Set(state.SidebarModeInbox)
+		case id == "sidebar:active-first":
+			app.SidebarActiveFirst.Update(func(v bool) bool { return !v })
+		case id == "sidebar:archived":
+			app.ShowArchived.Update(func(v bool) bool { return !v })
 		case id == "nav:projects":
 			app.ActiveNav.Set(state.NavProjects)
 		case id == "nav:sessions":
@@ -385,6 +231,18 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 			app.ExplorerOpen.Set(true)
 		case id == "agent-move":
 			app.AgentMove.Open(app.SelectedAgentID.GetUntracked(), "", "")
+		case id == "agent-side-chat":
+			app.AskInSideChat()
+		case id == "agent-fork":
+			app.ForkAgent(app.SelectedAgentID.GetUntracked(), 0)
+		case id == "agent-regenerate-title":
+			app.Titles.RegenerateAgent(app.SelectedAgentID.GetUntracked())
+		case id == "agent-export":
+			app.CopyActiveConversation()
+		case id == "agent-copy-link":
+			app.CopyAgentLink(app.SelectedAgentID.GetUntracked())
+		case id == "agent-archive":
+			app.ArchiveAgent(app.SelectedAgentID.GetUntracked())
 		case strings.HasPrefix(id, "agent-model:"):
 			app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: app.SelectedAgentID.GetUntracked(), Model: strings.TrimPrefix(id, "agent-model:")})
 		case strings.HasPrefix(id, "agent-mode:"):
@@ -456,6 +314,231 @@ func commandCenter(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// commandItems lists the palette's rows, with files among them. A row that performs a keyboard action shows the key bound to it now, and every action that works outside a focused list, slot or Review pane has a row.
+func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem) []base.CommandItem {
+	sh := app.Shell
+	var out []base.CommandItem
+	actions := locales.ShellGroupActions(cx)
+
+	// Quick Actions
+	out = append(out,
+		base.CommandItem{ID: "action:new-workspace", Label: locales.NewWorkspace(cx), Group: actions, Icon: lucide.Plus()},
+		base.CommandItem{ID: "action:add-project", Label: locales.ShellAddProject(cx), Group: actions, Icon: lucide.FolderPlus()},
+		base.CommandItem{ID: "action:new-window", Label: locales.ShellNewWindow(cx), Group: actions, Icon: lucide.AppWindow()},
+		base.CommandItem{ID: "action:launch-arena", Label: locales.ArenaTitle(cx), Keywords: []string{locales.FleetLaunchArena(cx)}, Group: actions, Icon: lucide.GitFork()},
+		base.CommandItem{ID: "action:open-fleet", Label: locales.NavFleet(cx), Group: actions, Icon: lucide.LayoutGrid()},
+		base.CommandItem{ID: "action:demo-workspace", Label: locales.WelcomeStartDemo(cx), Group: actions, Icon: lucide.Sparkles()},
+		base.CommandItem{ID: "action:search-chats", Label: locales.SearchChatsTitle(cx), Group: actions, Icon: lucide.Search()},
+		base.CommandItem{ID: "action:search-content", Label: locales.ContentSearchTitle(cx), Keywords: []string{"grep", "find in files"}, Group: actions, Icon: lucide.TextSearch()},
+		base.CommandItem{ID: "action:model-browser", Label: locales.ModelBrowserTitle(cx), Group: actions, Icon: lucide.Cpu()},
+		base.CommandItem{ID: "action:import-session", Label: locales.ImportSessionTitle(cx), Group: actions, Icon: lucide.ClockFading()},
+		base.CommandItem{ID: "action:voice-overlay", Label: locales.VoiceOverlayTitle(cx), Group: actions, Icon: lucide.AudioLines()},
+		base.CommandItem{ID: "action:manage-labels", Label: locales.LabelsTitle(cx), Group: actions, Icon: lucide.Tag()},
+		base.CommandItem{ID: "action:context-window", Label: locales.ContextWindowTitle(cx), Group: actions, Icon: lucide.Gauge()},
+		base.CommandItem{ID: "action:diagnostics", Label: locales.DiagnosticsTitle(cx), Group: actions, Icon: lucide.Activity()},
+		base.CommandItem{ID: "action:shortcuts", Label: locales.ShortcutsModalTitle(cx), Group: actions, Icon: lucide.Keyboard()},
+		base.CommandItem{ID: "action:pair-device", Label: locales.HostPair(cx), Group: actions, Icon: lucide.QrCode()},
+		base.CommandItem{ID: "action:connect-mcp-client", Label: locales.AccessMCPConnect(cx), Keywords: []string{"mcp", "claude code", "codex", "outside agent"}, Group: actions, Icon: lucide.Plug()},
+		base.CommandItem{ID: "action:add-host", Label: locales.HostAdd(cx), Group: actions, Icon: lucide.Server()},
+		base.CommandItem{ID: "action:toggle-explorer", Label: locales.ExplorerToggle(cx), Group: actions, Icon: lucide.PanelRight()},
+		base.CommandItem{ID: "action:focus-mode", Label: locales.ShellFocusMode(cx), Group: actions, Icon: lucide.Maximize(), Checked: sh.FocusMode.Get()},
+		base.CommandItem{ID: "action:cycle-theme", Label: locales.ShellCycleTheme(cx), Group: actions, Icon: lucide.Palette()},
+		base.CommandItem{ID: "action:whats-new", Label: locales.ShellWhatsNew(cx), Keywords: []string{"changelog", "release notes"}, Group: actions, Icon: lucide.Gift()},
+		base.CommandItem{ID: "action:onboarding", Label: locales.ShellOnboardWelcome(cx), Keywords: []string{"onboarding", "setup"}, Group: actions, Icon: lucide.Compass()},
+	)
+	if app.SelectedWorkspaceID.Get() != "" {
+		out = append(out, base.CommandItem{ID: "action:split-pane", Label: locales.PaneSplitRight(cx), Group: actions, Icon: lucide.Columns2(), Checked: app.SplitPane.Get() != ""})
+		out = append(out, base.CommandItem{ID: "action:agent-split", Label: locales.AgentSplitToggle(cx), Keywords: []string{"split", "side by side"}, Group: actions, Icon: lucide.Columns2(), Checked: app.SplitPane.Get() == state.PaneAgentChat})
+	}
+	if len(sh.SelectedWorkspaceIDs.Get()) > 0 {
+		out = append(out, base.CommandItem{ID: "action:archive-selected", Label: locales.ShellArchiveSelected(cx, len(sh.SelectedWorkspaceIDs.Get())), Group: actions, Icon: lucide.Archive()})
+	}
+
+	// Sidebar grouping (Paseo root-contributions) and the inbox mode (Cindy task inbox), which the groupings leave
+	mode := sh.SidebarGroupMode.Get()
+	inbox := sh.SidebarMode.Get() == state.SidebarModeInbox
+	sidebarGroup := locales.ShellGroupSidebar(cx)
+	out = append(out,
+		base.CommandItem{ID: "group:none", Label: locales.ShellGroupByNone(cx), Group: sidebarGroup, Icon: lucide.List(), Checked: !inbox && mode == state.SidebarGroupNone},
+		base.CommandItem{ID: "group:project", Label: locales.ShellGroupByProject(cx), Group: sidebarGroup, Icon: lucide.FolderGit2(), Checked: !inbox && mode == state.SidebarGroupProject},
+		base.CommandItem{ID: "group:status", Label: locales.ShellGroupByStatus(cx), Group: sidebarGroup, Icon: lucide.Activity(), Checked: !inbox && mode == state.SidebarGroupStatus},
+		base.CommandItem{ID: "sidebar:inbox", Label: locales.SidebarInbox(cx), Group: sidebarGroup, Icon: lucide.Inbox(), Checked: inbox},
+		base.CommandItem{ID: "sidebar:active-first", Label: locales.SidebarActiveFirst(cx), Group: sidebarGroup, Icon: lucide.Zap(), Checked: app.SidebarActiveFirst.Get()},
+		base.CommandItem{ID: "sidebar:archived", Label: locales.SidebarArchived(cx), Group: sidebarGroup, Icon: lucide.Archive(), Checked: app.ShowArchived.Get()},
+	)
+
+	// Navigation
+	out = append(out,
+		base.CommandItem{ID: "nav:projects", Label: locales.NavProjects(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.FolderGit2()},
+		base.CommandItem{ID: "nav:sessions", Label: locales.NavSessions(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.ClockFading()},
+		base.CommandItem{ID: "nav:schedules", Label: locales.NavSchedules(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Clock()},
+		base.CommandItem{ID: "nav:workflows", Label: locales.NavWorkflows(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Workflow()},
+		base.CommandItem{ID: "nav:usage", Label: locales.NavUsage(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Gauge()},
+		base.CommandItem{ID: "nav:plugins", Label: locales.NavPlugins(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Puzzle()},
+		base.CommandItem{ID: "nav:settings", Label: locales.NavSettings(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Settings()},
+	)
+
+	// Panes
+	panes := locales.ShellGroupPanes(cx)
+	for _, p := range []struct {
+		kind  state.PaneKind
+		label string
+		icon  func() *core.SVG
+	}{
+		{state.PaneChat, locales.PaneChat(cx), lucide.MessageSquare},
+		{state.PaneTerminal, locales.PaneTerminal(cx), lucide.Terminal},
+		{state.PaneEditor, locales.PaneEditor(cx), lucide.FileCode},
+		{state.PaneDiff, locales.PaneDiff(cx), lucide.GitCompare},
+		{state.PaneGit, locales.PaneGit(cx), lucide.GitBranch},
+		{state.PaneBrowser, locales.PaneBrowser(cx), lucide.Globe},
+		{state.PaneScripts, locales.PaneScripts(cx), lucide.Play},
+	} {
+		out = append(out, base.CommandItem{ID: "pane:" + string(p.kind), Label: p.label, Group: panes, Icon: p.icon()})
+	}
+	out = append(out, base.CommandItem{ID: "action:copy-browser-host", Label: locales.BrowserCopyHostName(cx), Description: app.Browser.HostLabel, Group: panes, Icon: lucide.Copy()})
+
+	// Tab commands for the open workspace (Paseo workspace-contributions)
+	if ws := app.SelectedWorkspace(); ws != nil && app.ActiveNav.Get() == state.NavWorkspace {
+		tabs := locales.ShellGroupTabs(cx)
+		out = append(out,
+			base.CommandItem{ID: "tab:prev", Label: locales.ShellPrevTab(cx), Group: tabs, Icon: lucide.ChevronLeft()},
+			base.CommandItem{ID: "tab:next", Label: locales.ShellNextTab(cx), Group: tabs, Icon: lucide.ChevronRight()},
+			base.CommandItem{ID: "tab:close", Label: locales.ShellCloseTab(cx), Group: tabs, Icon: lucide.X()},
+			base.CommandItem{ID: "tab:close-others", Label: locales.ShellCloseOthers(cx), Group: tabs, Icon: lucide.X()},
+			base.CommandItem{ID: "tab:close-left", Label: locales.ShellCloseLeft(cx), Group: tabs, Icon: lucide.ArrowLeftToLine()},
+			base.CommandItem{ID: "tab:close-right", Label: locales.ShellCloseRight(cx), Group: tabs, Icon: lucide.ArrowRightToLine()},
+			base.CommandItem{ID: "tab:rename", Label: locales.ShellRename(cx), Group: tabs, Icon: lucide.Pencil()},
+			base.CommandItem{ID: "tab:new-window", Label: locales.ShellOpenInNewWindow(cx), Group: tabs, Icon: lucide.AppWindow()},
+			base.CommandItem{ID: "tab:archive", Label: locales.ShellArchiveWorkspace(cx), Group: tabs, Icon: lucide.Archive()},
+		)
+		if app.SelectedAgentID.Get() != "" {
+			out = append(out,
+				base.CommandItem{ID: "tab:reload-agent", Label: locales.ShellReloadAgent(cx), Group: tabs, Icon: lucide.RefreshCw()},
+				base.CommandItem{ID: "tab:copy-resume", Label: locales.ShellCopyResume(cx), Group: tabs, Icon: lucide.Copy()},
+			)
+		}
+		if app.OpenFilePath.Get() != "" {
+			out = append(out,
+				base.CommandItem{ID: "tab:copy-path", Label: locales.ShellCopyFilePath(cx), Group: tabs, Icon: lucide.Copy()},
+				base.CommandItem{ID: "tab:reveal", Label: locales.ShellRevealInFiles(cx), Group: tabs, Icon: lucide.FolderOpen()},
+			)
+		}
+	}
+
+	// Agent controls for the focused agent (Paseo agent-control-contributions)
+	out = append(out, agentControlItems(cx, app)...)
+
+	// Composer stash and prompt links (T3 Code composer.stash, "Copy prompt link")
+	out = append(out, composerItems(cx, app)...)
+
+	// Workspace files
+	out = append(out, files...)
+
+	// Workspaces
+	for _, w := range app.Workspaces.Get() {
+		if w.Archived {
+			continue
+		}
+		out = append(out, base.CommandItem{
+			ID:          "ws:" + w.ID,
+			Label:       w.Title,
+			Description: w.Branch,
+			Group:       locales.NavWorkspaces(cx),
+			Icon:        lucide.Folder(),
+		})
+	}
+
+	// Archived workspaces, found by title, branch or agent title (Paseo use-archived-workspace-search)
+	agents := app.Agents.Get()
+	for _, w := range app.Workspaces.Get() {
+		if !w.Archived {
+			continue
+		}
+		keywords := []string{w.Branch}
+		for _, a := range agents {
+			if a.WorkspaceID == w.ID {
+				keywords = append(keywords, a.Title)
+			}
+		}
+		out = append(out, base.CommandItem{
+			ID:          "archived:" + w.ID,
+			Label:       w.Title,
+			Description: w.Branch,
+			Keywords:    keywords,
+			Group:       locales.ShellGroupArchived(cx),
+			Icon:        lucide.ArchiveRestore(),
+		})
+	}
+
+	// Agents
+	for _, a := range agents {
+		if a.Archived {
+			continue
+		}
+		out = append(out, base.CommandItem{
+			ID:          "agent:" + a.ID,
+			Label:       a.Title,
+			Description: a.Provider + " · " + string(a.Status),
+			Group:       locales.PaneChat(cx),
+			Icon:        theme.ProviderIconSVG(a.Provider, app.ProviderExtends(a.Provider), cx.Dark()),
+		})
+	}
+
+	return withShortcuts(cx, app, out)
+}
+
+// commandShortcuts maps the palette's rows to the keyboard actions they perform.
+var commandShortcuts = map[string]string{
+	"action:new-workspace":   "workspace.new",
+	"action:new-window":      "window.new",
+	"action:open-fleet":      "nav.fleet",
+	"action:search-chats":    "search.chats",
+	"action:search-content":  "search.content",
+	"action:shortcuts":       "shortcuts.dialog.toggle",
+	"action:toggle-explorer": "sidebar.toggle.right",
+	"action:focus-mode":      "view.toggle.focus",
+	"action:cycle-theme":     "theme.cycle",
+	"action:agent-split":     "agent.split.toggle",
+	"nav:settings":           "settings.open",
+	"pane:chat":              "pane.chat",
+	"pane:terminal":          "pane.terminal",
+	"pane:editor":            "pane.editor",
+	"pane:diff":              "pane.diff",
+	"pane:git":               "pane.git",
+	"pane:browser":           "pane.browser",
+	"pane:scripts":           "pane.scripts",
+	"tab:prev":               "workspace.tab.previous",
+	"tab:next":               "workspace.tab.next",
+	"tab:archive":            "workspace.archive",
+	"composer:stash":         "composer.stash",
+}
+
+// withShortcuts sets the key of each row that performs a keyboard action, and adds a row for every other action that works outside a focused list, slot or Review pane; those scopes' actions have rows of their own verbs.
+func withShortcuts(cx *core.Scope, app *state.AppState, items []base.CommandItem) []base.CommandItem {
+	for i, item := range items {
+		if id, ok := commandShortcuts[item.ID]; ok {
+			items[i].Shortcut = app.Shell.ShortcutCombo(id)
+		}
+	}
+	covered := make(map[string]bool, len(commandShortcuts))
+	for _, id := range commandShortcuts {
+		covered[id] = true
+	}
+	for _, a := range state.ShortcutActions {
+		if covered[a.ID] || a.Scope.Focused() {
+			continue
+		}
+		items = append(items, base.CommandItem{
+			ID:       "shortcut:" + a.ID,
+			Label:    shortcuts.Label(cx, a.ID),
+			Group:    shortcuts.GroupLabel(cx, a.Group),
+			Icon:     lucide.Keyboard(),
+			Shortcut: app.Shell.ShortcutCombo(a.ID),
+		})
+	}
+	return items
+}
+
 // agentControlItems switches the focused agent's profile, model, mode and thinking effort from the palette.
 func agentControlItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 	a := app.SelectedAgent()
@@ -474,6 +557,15 @@ func agentControlItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 	if !app.SelectedAgentMoved() {
 		out = append(out, base.CommandItem{ID: "agent-move", Label: locales.AgentMoveAction(cx), Keywords: []string{"move", "copy", "host", "another machine"}, Group: group, Icon: lucide.ArrowRightLeft()})
 	}
+	// The chat header's agent buttons (chat_pane.go)
+	out = append(out,
+		base.CommandItem{ID: "agent-side-chat", Label: locales.SideChatAsk(cx), Group: group, Icon: lucide.MessageSquarePlus()},
+		base.CommandItem{ID: "agent-fork", Label: locales.AgentFork(cx), Keywords: []string{"fork agent"}, Group: group, Icon: lucide.GitFork()},
+		base.CommandItem{ID: "agent-regenerate-title", Label: locales.TitleRegenerate(cx), Group: group, Icon: lucide.Sparkles()},
+		base.CommandItem{ID: "agent-export", Label: locales.ChatExportMarkdown(cx), Group: group, Icon: lucide.Download()},
+		base.CommandItem{ID: "agent-copy-link", Label: locales.ComposerCopyAgentLink(cx), Group: group, Icon: lucide.Link()},
+		base.CommandItem{ID: "agent-archive", Label: locales.AgentArchive(cx), Keywords: []string{"archive agent"}, Group: group, Icon: lucide.Archive()},
+	)
 	for _, p := range app.Profiles.Get() {
 		out = append(out, base.CommandItem{ID: "agent-profile:" + p.ID, Label: locales.ShellUseProfile(cx, p.Name), Description: p.Description, Group: group, Icon: lucide.UserCheck(), Checked: app.SelectedProfileID.Get() == p.ID})
 	}

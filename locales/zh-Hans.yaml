@@ -3380,6 +3380,20 @@ promptLinkModelFallback:
   message: "模型 {model} 不可用，改用默认模型"
 shortcutGroupComposer:
   message: 输入框
+shortcutScopeGlobal:
+  message: 全局
+shortcutScopeNotEditing:
+  message: 不在输入时
+shortcutScopeList:
+  message: 列表
+shortcutScopeSlot:
+  message: 注意力槽
+shortcutScopeReview:
+  message: 审阅
+shortcutScopeDispatch:
+  message: 派发栏
+shortcutTooltip:
+  message: "{action}（{key}）"
 chatDetailLevelTitle:
   message: 详细程度
 chatDisplayLabel:
@@ -3704,6 +3718,8 @@ shellSessionCount:
   message: "{count, plural, other {# 个会话}}"
 shellShortcutTaken:
   message: "{key} 已被“{action}”使用"
+shellShortcutNeedsModifier:
+  message: "{key} 在这里需要搭配修饰键，例如 {example}"
 shellShowMore:
   message: "显示更多"
 shellSkip:

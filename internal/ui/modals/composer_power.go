@@ -47,7 +47,7 @@ func composerItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 	group := locales.ShortcutGroupComposer(cx)
 	var out []base.CommandItem
 	if strings.TrimSpace(app.ComposerDraft.Get()) != "" || len(app.PendingAttachments.Get()) > 0 {
-		out = append(out, base.CommandItem{ID: "composer:stash", Label: locales.ComposerStash(cx), Group: group, Icon: lucide.Archive(), Shortcut: app.Shell.ShortcutCombo("composer.stash")})
+		out = append(out, base.CommandItem{ID: "composer:stash", Label: locales.ComposerStash(cx), Group: group, Icon: lucide.Archive()})
 	}
 	if strings.TrimSpace(app.ComposerDraft.Get()) != "" {
 		out = append(out, base.CommandItem{ID: "composer:copy-prompt-link", Label: locales.ComposerCopyPromptLink(cx), Group: group, Icon: lucide.Link()})

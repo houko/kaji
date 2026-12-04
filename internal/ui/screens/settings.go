@@ -899,11 +899,10 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// settingsShortcuts lists every keyboard action with its key, and lets the user record a new key, unassign it or reset it (Paseo keyboard/shortcut-override-store.ts).
+// settingsShortcuts lists every keyboard action with its key under where the key works, and lets the user record a new key, unassign it or reset it (Paseo keyboard/shortcut-override-store.ts).
 func settingsShortcuts(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
-	groups := []string{state.ShortcutGroupGeneral, state.ShortcutGroupWorkspace, state.ShortcutGroupPanes, state.ShortcutGroupAgent, state.ShortcutGroupComposer}
 	sectionsOut := []core.Node{
 		core.View{
 			Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
@@ -919,17 +918,19 @@ func settingsShortcuts(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 	}
-	for _, g := range groups {
-		group := g
+	for _, scope := range state.ShortcutScopes {
 		var rows []core.Node
 		for _, a := range state.ShortcutActions {
-			if a.Group != group {
-				continue
+			if a.Scope == scope {
+				rows = append(rows, shortcutRow(cx, app, a.ID, colors))
 			}
-			rows = append(rows, shortcutRow(cx, app, a.ID, colors))
+		}
+		if len(rows) == 0 {
+			continue
 		}
 		sectionsOut = append(sectionsOut, ui.FormSection{
-			TitleFunc: func() string { return shortcuts.GroupLabel(cx, group) },
+			TestID:    "shortcut-scope-" + scope.String(),
+			TitleFunc: func() string { return shortcuts.ScopeLabel(cx, scope) },
 			Children:  rows,
 		})
 	}
@@ -959,6 +960,10 @@ func shortcutRow(cx *core.Scope, app *state.AppState, id string, colors ui.Color
 						}
 						combo := state.ComboFromKeyEvent(ev, cx.Env().AppleKeys())
 						if combo == "" {
+							return true
+						}
+						if a, _ := state.ShortcutActionByID(id); !a.Scope.Allows(combo) {
+							app.NotifyError(locales.ShellShortcutNeedsModifier(cx, shortcuts.Display(cx, combo), shortcuts.Display(cx, "mod+"+combo)))
 							return true
 						}
 						if other := sh.ShortcutConflict(id, combo); other != "" {

@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/locales"
 )
 
@@ -155,12 +156,13 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 										OnPress:   func() { app.RevealInExplorer(app.OpenFilePath.GetUntracked()) },
 									},
 									ui.IconButton{
-										TestID:   "editor-find-toggle",
-										Icon:     lucide.Search,
-										Size:     26,
-										Selected: app.PaneFindOpen.Get,
-										Label:    "Find in file (Cmd+F)",
-										OnPress:  func() { app.PaneFindOpen.Update(func(v bool) bool { return !v }) },
+										TestID:    "editor-find-toggle",
+										Icon:      lucide.Search,
+										Size:      26,
+										Selected:  app.PaneFindOpen.Get,
+										LabelFunc: func() string { return shortcuts.Label(cx, "pane.find") },
+										Tooltip:   shortcuts.Tooltip(cx, app, "pane.find"),
+										OnPress:   func() { app.PaneFindOpen.Update(func(v bool) bool { return !v }) },
 									},
 									ui.Button{
 										TestID:   "editor-revert",
