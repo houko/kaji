@@ -320,6 +320,7 @@ var Parameters = map[string][]string{
 	"ShellCopied":                       {"text"},
 	"ShellLinesAdded":                   {"count"},
 	"ShellLinesDeleted":                 {"count"},
+	"HomeShowMore":                      {"count"},
 	"HomeAgentCount":                    {"count"},
 	"HomeMoreAgents":                    {"count"},
 	"HomeWakes":                         {"time_"},
@@ -619,6 +620,7 @@ type Translation struct {
 	ShellCopied                       func(text string) string
 	ShellLinesAdded                   func(count int) string
 	ShellLinesDeleted                 func(count int) string
+	HomeShowMore                      func(count int) string
 	HomeAgentCount                    func(count int) string
 	HomeMoreAgents                    func(count int) string
 	HomeWakes                         func(time_ string) string
@@ -2255,6 +2257,9 @@ const (
 	textHomeDispatchStay
 	textHomeProject
 	textHomeHost
+	textHomeHostFilter
+	textHomeAllHosts
+	textHomeHostOffline
 	textHomeAgentConfig
 	textHomeWorktree
 	textHomeOtherLocation
@@ -3962,6 +3967,9 @@ var keyOfText = [numTexts]string{
 	"homeDispatchStay",
 	"homeProject",
 	"homeHost",
+	"homeHostFilter",
+	"homeAllHosts",
+	"homeHostOffline",
 	"homeAgentConfig",
 	"homeWorktree",
 	"homeOtherLocation",
@@ -5667,6 +5675,9 @@ var textsEn = i18n.NewTexts(""+
 	"Dispatch and stay"+
 	"Project"+
 	"Host"+
+	"Hosts"+
+	"All hosts"+
+	"Offline"+
 	"Agent"+
 	"Worktree"+
 	"Other location…"+
@@ -7369,6 +7380,9 @@ var textsEn = i18n.NewTexts(""+
 		17,
 		7,
 		4,
+		5,
+		9,
+		7,
 		5,
 		8,
 		17,
@@ -9074,6 +9088,9 @@ var textsJa = i18n.NewTexts(""+
 	"ディスパッチしてホームに留まる"+
 	"プロジェクト"+
 	"ホスト"+
+	"ホスト"+
+	"すべてのホスト"+
+	"オフライン"+
 	"エージェント"+
 	"ワークツリー"+
 	"他の場所…"+
@@ -10776,6 +10793,9 @@ var textsJa = i18n.NewTexts(""+
 		45,
 		18,
 		9,
+		9,
+		21,
+		15,
 		18,
 		18,
 		15,
@@ -12481,6 +12501,9 @@ var textsZhHans = i18n.NewTexts(""+
 	"派发并留在主页"+
 	"项目"+
 	"主机"+
+	"主机"+
+	"所有主机"+
+	"离线"+
 	"智能体"+
 	"工作树"+
 	"其他位置…"+
@@ -14183,6 +14206,9 @@ var textsZhHans = i18n.NewTexts(""+
 		21,
 		6,
 		6,
+		6,
+		12,
+		6,
 		9,
 		9,
 		15,
@@ -15154,6 +15180,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ShellLinesDeleted != nil {
 		s.ShellLinesDeleted = t.ShellLinesDeleted
+	}
+	if t.HomeShowMore != nil {
+		s.HomeShowMore = t.HomeShowMore
 	}
 	if t.HomeAgentCount != nil {
 		s.HomeAgentCount = t.HomeAgentCount
@@ -35214,6 +35243,82 @@ func HomeHost(cx *core.Scope) string { return For(cx).HomeHost() }
 
 // HomeHost is the package's HomeHost in the language of msgs.
 func (msgs Messages) HomeHost() string { return msgs.text(textHomeHost) }
+
+// HomeHostFilter says "Hosts"
+// in the language the app shows under cx.
+//
+// Menu above Home's list that keeps one host's workspaces, or all hosts'.
+func HomeHostFilter(cx *core.Scope) string { return For(cx).HomeHostFilter() }
+
+// HomeHostFilter is the package's HomeHostFilter in the language of msgs.
+func (msgs Messages) HomeHostFilter() string { return msgs.text(textHomeHostFilter) }
+
+// HomeAllHosts says "All hosts"
+// in the language the app shows under cx.
+func HomeAllHosts(cx *core.Scope) string { return For(cx).HomeAllHosts() }
+
+// HomeAllHosts is the package's HomeAllHosts in the language of msgs.
+func (msgs Messages) HomeAllHosts() string { return msgs.text(textHomeAllHosts) }
+
+// HomeHostOffline says "Offline"
+// in the language the app shows under cx.
+//
+// Shown on a Home row of a host the app cannot reach, before its answers, which are off.
+func HomeHostOffline(cx *core.Scope) string { return For(cx).HomeHostOffline() }
+
+// HomeHostOffline is the package's HomeHostOffline in the language of msgs.
+func (msgs Messages) HomeHostOffline() string { return msgs.text(textHomeHostOffline) }
+
+// HomeShowMore says "{count, plural, one {Show # more} other {Show # more}}"
+// in the language the app shows under cx.
+//
+// Button under a Home section that shows the rows past its first fifty.
+func HomeShowMore(cx *core.Scope, count int) string { return For(cx).HomeShowMore(count) }
+
+// HomeShowMore is the package's HomeShowMore in the language of msgs.
+func (msgs Messages) HomeShowMore(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HomeShowMore(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].HomeShowMore; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Show ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" more")
+			default:
+				b.WriteString("Show ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" more")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("さらに ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件表示")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("再显示 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个")
+			}
+			return b.String()
+		}
+	}
+}
 
 // HomeAgentConfig says "Agent"
 // in the language the app shows under cx.

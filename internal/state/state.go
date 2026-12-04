@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -378,6 +379,9 @@ type AppState struct {
 	ConnectedClients *core.Signal[[]protocol.ConnectedClient]
 	RemoteWorkspaces *core.Signal[[]HostWorkspace]
 	hostExt          hostExtState
+	// RemoteAgents holds, by host ID, the workspaces and agents of the hosts other than the active one that Home ranks beside its own: the other saved hosts, whose background sessions stream them, and the hosts the active daemon links to, which are polled (remote_agents.go).
+	RemoteAgents *core.Signal[map[string]RemoteHost]
+	remoteAgents remoteAgentsState
 
 	// Browser holds workspace browser tabs and serves browser_* agent tools as this window's browser host.
 	Browser *BrowserState
@@ -594,6 +598,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		WorkspaceRecovery:    core.NewSignalFunc(cx, map[string]protocol.WorkspaceRecoveryState{}, nil),
 		ConnectedClients:     core.NewSignalFunc(cx, []protocol.ConnectedClient(nil), nil),
 		RemoteWorkspaces:     core.NewSignalFunc(cx, []HostWorkspace(nil), nil),
+		RemoteAgents:         core.NewSignalFunc(cx, map[string]RemoteHost(nil), nil),
 		Speech:               newSpeechState(cx),
 		timelines:            make(map[string]*core.Signal[[]protocol.TimelineRow]),
 		tsync:                newTimelineSync(),
@@ -630,6 +635,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Ship = newShipState(cx, s)
 	s.Slot = newAttentionSlotState(cx, s)
 	s.Home = newHomeState(cx, s)
+	s.initRemoteAgents(cx)
 
 	// Hydrate persisted remote hosts beside the local host.
 	if opts.InitialAppearance != "" {
@@ -769,6 +775,10 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	}
 
 	s.Scope.Post(func() {
+		// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
+		if s.ActiveHostID.GetUntracked() != host.ID {
+			s.HubHosts.Set(nil)
+		}
 		s.ActiveHostID.Set(host.ID)
 		s.ConnStatus.Set("connecting")
 		s.ConnError.Set("")
@@ -1660,6 +1670,14 @@ func (s *AppState) DenyPermission(agentID, permID, reason string) {
 }
 
 func (s *AppState) resolvePermission(agentID, permID string, dec protocol.PermissionDecision, message string) {
+	req := protocol.PermissionResponseRequest{AgentID: agentID, PermissionID: permID, Decision: dec, Message: message}
+	// An agent of another host, which Home lists beside the active host's, hears the decision through that host.
+	if h, ok := s.remoteHostOf(agentID); ok {
+		s.routeToRemote(h, protocol.MsgPermissionRespReq, req, func(a *protocol.AgentSnapshot) {
+			a.PendingPermissions = slices.DeleteFunc(slices.Clone(a.PendingPermissions), func(p protocol.AgentPermissionRequest) bool { return p.ID == permID })
+		}, agentID)
+		return
+	}
 	cl := s.Client()
 	if cl == nil {
 		return
@@ -1693,12 +1711,7 @@ func (s *AppState) resolvePermission(agentID, permID string, dec protocol.Permis
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if err := cl.ResolvePermission(ctx, protocol.PermissionResponseRequest{
-			AgentID:      agentID,
-			PermissionID: permID,
-			Decision:     dec,
-			Message:      message,
-		}); err != nil {
+		if err := cl.ResolvePermission(ctx, req); err != nil {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
 		}
 	}()

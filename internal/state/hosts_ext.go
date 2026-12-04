@@ -342,7 +342,17 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry) {
 				Platform:       runtime.GOOS,
 			}, client.EventHandlers{
 				OnWorkspaceUpdate: func(w protocol.Workspace) {
-					s.Scope.Post(func() { s.upsertHostWorkspace(host, w) })
+					s.Scope.Post(func() {
+						s.upsertHostWorkspace(host, w)
+						s.upsertRemoteWorkspace(host.ID, w)
+					})
+				},
+				// The session streams the host's agents, which Home ranks beside the active host's (RemoteAgents).
+				OnAgentUpdate: func(a protocol.AgentSnapshot) {
+					s.Scope.Post(func() { s.upsertRemoteAgent(host.ID, a) })
+				},
+				OnAgentDeleted: func(id string) {
+					s.Scope.Post(func() { s.removeRemoteAgent(host.ID, id) })
 				},
 				OnEvent: func(sm protocol.SessionMessage) {
 					// Mirrors live on the local daemon, which is a background host while another one is active.
@@ -359,17 +369,27 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry) {
 		if err == nil {
 			lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			list, lerr := cl.ListWorkspaces(lctx, false)
+			var agents []protocol.AgentSnapshot
+			if lerr == nil {
+				agents, lerr = cl.ListAgents(lctx, "", false)
+			}
 			cancel()
 			if lerr == nil {
 				attempt = 0
 				s.setBackgroundClient(host.ID, cl, true)
-				s.Scope.Post(func() { s.setHostWorkspaces(host.ID, host, list) })
+				remote := remoteHostFromSaved(host, cl)
+				s.Scope.Post(func() {
+					s.setHostWorkspaces(host.ID, host, list)
+					s.setSavedRemoteHost(remote, list, agents)
+				})
 				if host.ID == localHostID {
 					s.Scope.Post(func() { s.Mirror.load(cl) })
 				}
 				select {
 				case <-ctx.Done():
 				case <-disconnected:
+					// The host's rows stay, greyed and without actions, until the session is back.
+					s.Scope.Post(func() { s.updateRemoteHost(host.ID, func(h *RemoteHost) { h.Status = RemoteOffline }) })
 				}
 				s.setBackgroundClient(host.ID, cl, false)
 			}
@@ -423,8 +443,11 @@ func sortHostWorkspaces(list []HostWorkspace) {
 	})
 }
 
-// setHostWorkspaces replaces one host's entries in RemoteWorkspaces; a nil list removes them.
+// setHostWorkspaces replaces one host's entries in RemoteWorkspaces; a nil list removes them, and the host's RemoteAgents entry with them.
 func (s *AppState) setHostWorkspaces(hostID string, host HostEntry, list []protocol.Workspace) {
+	if list == nil {
+		s.dropRemoteHost(hostID)
+	}
 	serverID := s.backgroundServerID(hostID)
 	cur := s.RemoteWorkspaces.GetUntracked()
 	next := make([]HostWorkspace, 0, len(cur)+len(list))
@@ -472,11 +495,15 @@ func (s *AppState) OpenHostWorkspace(hw HostWorkspace) {
 	if host == nil {
 		return
 	}
-	wsID := hw.Workspace.ID
+	s.openOnHost(*host, hw.Workspace.ID, s.SelectWorkspace)
+}
+
+// openOnHost switches the active host to host and runs open on workspace wsID once the host lists it, within 10 seconds.
+func (s *AppState) openOnHost(host HostEntry, wsID string, open func(wsID string)) {
 	// Leaving the current view while the host connects cancels the pending selection, so a late hydration never pulls the user back.
 	startNav := s.ActiveNav.GetUntracked()
 	go func() {
-		s.ConnectHost(*host)
+		s.ConnectHost(host)
 		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) {
 			found := make(chan bool, 1)
@@ -487,7 +514,7 @@ func (s *AppState) OpenHostWorkspace(hw HostWorkspace) {
 				}
 				for _, w := range s.Workspaces.GetUntracked() {
 					if w.ID == wsID {
-						s.SelectWorkspace(wsID)
+						open(wsID)
 						found <- true
 						return
 					}

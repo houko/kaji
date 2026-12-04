@@ -105,15 +105,19 @@ func homeSection(k AttentionKind) string {
 	return ""
 }
 
-// HomeSections ranks the active host's workspaces into Home's sections at now (RankWorkspaces), each in ranking order; archived and read idle workspaces leave Home. A section without rows is left out, except Needs you.
-func HomeSections(workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, now time.Time) []SidebarSection {
+// HomeSections places a ranking (RankAllWorkspaces) into Home's sections, each in ranking order; archived and read idle workspaces leave Home. A remote host's workspace goes under its RemoteHostKey, so the layout held while the list is frozen tells it from another host's. A section without rows is left out, except Needs you.
+func HomeSections(ranked []RankedWorkspace) []SidebarSection {
 	rows := map[string][]protocol.Workspace{}
-	for _, r := range RankWorkspaces(workspaces, agents, now) {
+	for _, r := range ranked {
 		if r.Workspace.Archived {
 			continue
 		}
 		if key := homeSection(r.Kind); key != "" {
-			rows[key] = append(rows[key], r.Workspace)
+			w := r.Workspace
+			if r.HostID != "" {
+				w.ID = RemoteHostKey(r.HostID, w.ID)
+			}
+			rows[key] = append(rows[key], w)
 		}
 	}
 	out := make([]SidebarSection, 0, len(HomeSectionOrder))
@@ -128,9 +132,12 @@ func HomeSections(workspaces []protocol.Workspace, agents []protocol.AgentSnapsh
 
 // HomeRow is one row of Home's list: a workspace, with the most urgent card it waits on, or, as a sub-row under it, another of its agents that waits on the user.
 type HomeRow struct {
-	// Key identifies the row: the workspace's ID, or the workspace's and the agent's for a sub-row.
-	Key       string
-	Section   string
+	// Key identifies the row: the workspace's ID (a remote host's under its RemoteHostKey), or that and the agent's for a sub-row.
+	Key     string
+	Section string
+	// HostID is the remote host the workspace belongs to, "" for the active host's; Offline marks a remote host the app cannot reach, whose row answers nothing.
+	HostID    string
+	Offline   bool
 	Workspace protocol.Workspace
 	Kind      AttentionKind
 	// Agent is the agent the row speaks for: its card's, else the ranking's top-level agent.
@@ -143,14 +150,21 @@ type HomeRow struct {
 	Since time.Time
 }
 
-// HomeSectionView is one section of Home's list as it shows: its rows (none while collapsed), how many workspaces it holds and, for Snoozed, the earliest wake time.
+// HomeSectionView is one section of Home's list as it shows: its rows (none while collapsed), how many workspaces it holds, how many of them wait behind Show more and, for Snoozed, the earliest wake time.
 type HomeSectionView struct {
 	Key       string
 	Rows      []HomeRow
 	Count     int
+	More      int
 	Collapsed bool
 	NextWake  *time.Time
 }
+
+// HomeSectionRows is how many workspace rows a section shows before Show more.
+const HomeSectionRows = 50
+
+// HomeMoreKey is the toggle key that shows all of section key's rows.
+func HomeMoreKey(key string) string { return "more:" + key }
 
 // homeSubKey is the key of agent agentID's sub-row in workspace wsID.
 func homeSubKey(wsID, agentID string) string { return wsID + "/" + agentID }
@@ -204,19 +218,21 @@ func WaitSummary(r RankedWorkspace, agents []protocol.AgentSnapshot) string {
 	return row.Summary()
 }
 
-// HomeView lays out Home's sections at now: sections are collapsed when key is a collapsed-by-default section (Working, Snoozed) not in expanded, or any other section in expanded; a row in expanded shows its sub-rows.
-func HomeView(sections []SidebarSection, agents []protocol.AgentSnapshot, expanded []string, now time.Time) []HomeSectionView {
+// HomeView lays out Home's sections from the ranking they were placed from (HomeSections), with the active host's agents and the remote hosts' entries: sections are collapsed when key is a collapsed-by-default section (Working, Snoozed) not in expanded, or any other section in expanded; a section shows its first HomeSectionRows workspaces until its HomeMoreKey is in expanded; a row in expanded shows its sub-rows.
+func HomeView(sections []SidebarSection, ranking []RankedWorkspace, agents []protocol.AgentSnapshot, remote map[string]RemoteHost, expanded []string) []HomeSectionView {
 	ranked := map[string]RankedWorkspace{}
-	var all []protocol.Workspace
-	for _, sec := range sections {
-		all = append(all, sec.Workspaces...)
-	}
-	for _, r := range RankWorkspaces(all, agents, now) {
-		ranked[r.Workspace.ID] = r
+	for _, r := range ranking {
+		key := r.Workspace.ID
+		if r.HostID != "" {
+			key = RemoteHostKey(r.HostID, key)
+		}
+		ranked[key] = r
 	}
 	out := make([]HomeSectionView, 0, len(sections))
 	for _, sec := range sections {
 		v := HomeSectionView{Key: sec.Key, Count: len(sec.Workspaces), Collapsed: HomeSectionCollapsed(sec.Key, expanded)}
+		all := slices.Contains(expanded, HomeMoreKey(sec.Key))
+		shown := 0
 		for _, w := range sec.Workspaces {
 			if sec.Key == HomeSnoozed && w.SnoozedUntil != nil && (v.NextWake == nil || w.SnoozedUntil.Before(*v.NextWake)) {
 				t := *w.SnoozedUntil
@@ -225,9 +241,21 @@ func HomeView(sections []SidebarSection, agents []protocol.AgentSnapshot, expand
 			if v.Collapsed {
 				continue
 			}
-			r := ranked[w.ID]
-			row := HomeRow{Key: w.ID, Section: sec.Key, Workspace: w, Kind: r.Kind, Agent: r.Top, Since: r.Since}
-			cards := decisionCards(w.ID, agents)
+			if shown == HomeSectionRows && !all {
+				v.More++
+				continue
+			}
+			shown++
+			key := w.ID
+			r, ok := ranked[key]
+			hostAgents := agents
+			row := HomeRow{Key: key, Section: sec.Key, Workspace: w, Kind: r.Kind, Agent: r.Top, Since: r.Since}
+			if ok && r.HostID != "" {
+				h := remote[r.HostID]
+				row.HostID, row.Offline, row.Workspace, hostAgents = r.HostID, h.Status == RemoteOffline, r.Workspace, h.Agents
+			}
+			wsID := row.Workspace.ID
+			cards := decisionCards(wsID, hostAgents)
 			if len(cards) > 0 && sec.Key == HomeNeedsYou {
 				row.Card, row.HasCard, row.Agent = cards[0], true, cards[0].Agent
 				seen := map[string]bool{cards[0].Agent.ID: true}
@@ -247,7 +275,7 @@ func HomeView(sections []SidebarSection, agents []protocol.AgentSnapshot, expand
 				if c.Kind == SlotQuestion {
 					kind = AttentionQuestion
 				}
-				v.Rows = append(v.Rows, HomeRow{Key: homeSubKey(w.ID, c.Agent.ID), Section: sec.Key, Workspace: w, Kind: kind, Agent: c.Agent, Card: c, HasCard: true, Sub: true, Since: c.Since})
+				v.Rows = append(v.Rows, HomeRow{Key: homeSubKey(key, c.Agent.ID), Section: sec.Key, HostID: row.HostID, Offline: row.Offline, Workspace: row.Workspace, Kind: kind, Agent: c.Agent, Card: c, HasCard: true, Sub: true, Since: c.Since})
 			}
 		}
 		out = append(out, v)
@@ -317,6 +345,10 @@ type HomeState struct {
 	SnoozeMenu *core.Signal[string]
 	// Filter is the HomeFilter: the one section the list shows, open, as Fleet's counters lead to it ("" shows them all). Leaving Home clears it.
 	Filter *core.Signal[string]
+	// HostFilter is the one host whose workspaces Home, the command center's Needs you and the Dock badge rank: "" for all hosts, the active host's ID for it alone, a remote host's for that one. A host that is gone counts as all.
+	HostFilter *core.Persisted[string]
+	// ranking is the ranking of the hosts HostFilter keeps (tracked).
+	ranking *core.Memo[[]RankedWorkspace]
 
 	// FocusDispatch, FocusList and FocusReply ask the dispatch bar, the list and the detail pane's reply box to take the keyboard focus; the view lowers them.
 	FocusDispatch *core.Signal[bool]
@@ -344,15 +376,20 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		Marked:         core.NewSignalFunc(cx, []string(nil), nil),
 		SnoozeMenu:     core.NewSignal(cx, ""),
 		Filter:         core.NewSignal(cx, ""),
+		HostFilter:     core.NewPersisted(cx, "kaji.home.hostFilter", "", core.PersistOptions{}),
 		FocusDispatch:  core.NewSignal(cx, false),
 		FocusList:      core.NewSignal(cx, false),
 		FocusReply:     core.NewSignal(cx, false),
 		DetailShown:    core.NewSignal(cx, false),
 		frozen:         core.NewSignalFunc(cx, []SidebarSection(nil), nil),
 	}
+	h.ranking = core.NewMemoFunc(cx, func() []RankedWorkspace {
+		local, hosts := ScopeHosts(h.HostFilter.Get(), s.ActiveHostID.Get(), s.RemoteHosts())
+		return RankAllWorkspaces(local, s.Workspaces.Get(), s.Agents.Get(), hosts, time.Now())
+	}, nil)
 	h.Sections = core.NewMemoFunc(cx, func() []HomeSectionView {
 		sections, expanded := FilterHomeSections(h.sections(), h.expanded.Get(), h.Filter.Get())
-		return HomeView(sections, s.Agents.Get(), expanded, time.Now())
+		return HomeView(sections, h.ranking.Get(), s.Agents.Get(), s.RemoteAgents.Get(), expanded)
 	}, nil)
 	cx.Effect(func() {
 		if !s.HomeShown() {
@@ -426,7 +463,62 @@ func (h *HomeState) sections() []SidebarSection {
 }
 
 func (h *HomeState) freshSections() []SidebarSection {
-	return HomeSections(h.app.Workspaces.Get(), h.app.Agents.Get(), time.Now())
+	return HomeSections(h.ranking.Get())
+}
+
+// ScopeHosts narrows the hosts a ranking takes to host filter filter (HomeState.HostFilter): whether it takes the active host active, and which remote hosts. An empty filter, or one that names no host, takes them all.
+func ScopeHosts(filter, active string, remote []RemoteHost) (local bool, hosts []RemoteHost) {
+	switch {
+	case filter == "":
+		return true, remote
+	case filter == active:
+		return true, nil
+	}
+	for _, rh := range remote {
+		if rh.ID == filter {
+			return false, []RemoteHost{rh}
+		}
+	}
+	return true, remote
+}
+
+// HostScope is the host filter in force (tracked): HostFilter while it names the active host or a remote one, else "" for all hosts.
+func (h *HomeState) HostScope() string {
+	f := h.HostFilter.Get()
+	if f == "" || f == h.app.ActiveHostID.Get() {
+		return f
+	}
+	if _, hosts := ScopeHosts(f, h.app.ActiveHostID.Get(), h.app.RemoteHosts()); len(hosts) == 1 && hosts[0].ID == f {
+		return f
+	}
+	return ""
+}
+
+// Ranking is the attention ranking of the hosts Home's host filter keeps (tracked), remote hosts' workspaces among the active host's (RankAllWorkspaces).
+func (h *HomeState) Ranking() []RankedWorkspace { return h.ranking.Get() }
+
+// Waiting are the workspaces of the hosts Home's host filter keeps that wait on the user to act (tracked), most urgent first: those up to a usage limit, as BadgeCount counts them, on a host the app reaches. The command center's Needs you lists them, and the Dock badge counts them.
+func (h *HomeState) Waiting() []RankedWorkspace {
+	remote := h.app.RemoteAgents.Get()
+	var out []RankedWorkspace
+	for _, r := range h.ranking.Get() {
+		if r.Kind > AttentionUsageLimited {
+			break
+		}
+		if r.HostID != "" && remote[r.HostID].Status == RemoteOffline {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// HostAgents are the agents of host hostID (tracked): the active host's for "", else the remote host's.
+func (s *AppState) HostAgents(hostID string) []protocol.AgentSnapshot {
+	if hostID == "" {
+		return s.Agents.Get()
+	}
+	return s.RemoteAgents.Get()[hostID].Agents
 }
 
 // Freeze turns reason on or off, as the sidebar's freeze does: the first reason on holds the list's layout, so rows do not move under the pointer or the keyboard; the last one off lets it go and has the screen reader say how many rows came in meanwhile.
@@ -532,8 +624,14 @@ func (h *HomeState) Open() bool {
 	return true
 }
 
-// OpenRow opens row r: a sub-row on its agent, a workspace row where it waits.
+// OpenRow opens row r: a sub-row on its agent, a workspace row where it waits; a remote host's row switches to that host first, and an offline host's row opens nothing.
 func (h *HomeState) OpenRow(r HomeRow) {
+	if r.HostID != "" {
+		if !r.Offline {
+			h.app.OpenRemoteAttention(r.HostID, r.Workspace.ID)
+		}
+		return
+	}
 	if r.Sub {
 		if h.app.OpenAgent(r.Agent.ID) {
 			h.app.Shell.FocusAttentionSlot.Set(true)
@@ -543,28 +641,31 @@ func (h *HomeState) OpenRow(r HomeRow) {
 	h.app.OpenAttention(r.Workspace.ID)
 }
 
-// Approve allows the selected row's permission, for the rest of the session when always, or sends its question's answer or approves its plan, without opening the workspace.
+// Approve allows the selected row's permission, for the rest of the session when always, or sends its question's answer or approves its plan, without opening the workspace; a remote host's agent hears it through that host (routeToRemote).
 func (h *HomeState) Approve(always bool) bool {
 	r, ok := h.selectedUntracked()
-	return ok && r.HasCard && h.app.ApproveCard(r.Card, always)
+	return ok && r.Answers() && h.app.ApproveCard(r.Card, always)
 }
 
 // Deny denies the selected row's permission or sends its plan back.
 func (h *HomeState) Deny() bool {
 	r, ok := h.selectedUntracked()
-	return ok && r.HasCard && h.app.DenyCard(r.Card)
+	return ok && r.Answers() && h.app.DenyCard(r.Card)
 }
 
 // Option picks option n of the selected row's question.
 func (h *HomeState) Option(n int) bool {
 	r, ok := h.selectedUntracked()
-	return ok && r.HasCard && h.app.PickCardOption(r.Card, n)
+	return ok && r.Answers() && h.app.PickCardOption(r.Card, n)
 }
 
-// targets are the workspaces Done and Snooze act on: the marked ones when the selected row is among them, else the selected row's.
+// Answers reports whether row r answers in place: it waits on a card, on a host the app reaches.
+func (r HomeRow) Answers() bool { return r.HasCard && !r.Offline }
+
+// targets are the workspaces Done and Snooze act on: the marked ones when the selected row is among them, else the selected row's. A remote host's workspace is finished and snoozed on that host, once opened there.
 func (h *HomeState) targets() []string {
 	r, ok := h.selectedUntracked()
-	if !ok {
+	if !ok || r.HostID != "" {
 		return nil
 	}
 	if marked := h.Marked.GetUntracked(); slices.Contains(marked, r.Workspace.ID) {
@@ -592,7 +693,7 @@ func (h *HomeState) DoneWorkspaces(ids []string) {
 // Snooze opens the selected row's Snooze menu.
 func (h *HomeState) Snooze() bool {
 	r, ok := h.selectedUntracked()
-	if !ok {
+	if !ok || r.HostID != "" {
 		return false
 	}
 	h.SnoozeMenu.Set(r.Workspace.ID)
@@ -610,7 +711,7 @@ func (h *HomeState) SnoozeTargets(wsID string) []string {
 // Unread marks the selected workspace unread.
 func (h *HomeState) Unread() bool {
 	r, ok := h.selectedUntracked()
-	if !ok {
+	if !ok || r.HostID != "" {
 		return false
 	}
 	h.app.MarkWorkspaceUnread(r.Workspace.ID)
@@ -620,7 +721,7 @@ func (h *HomeState) Unread() bool {
 // ToggleMark marks or unmarks the selected workspace for Done and Snooze.
 func (h *HomeState) ToggleMark() bool {
 	r, ok := h.selectedUntracked()
-	if !ok {
+	if !ok || r.HostID != "" {
 		return false
 	}
 	h.Marked.Update(func(cur []string) []string {
@@ -635,12 +736,12 @@ func (h *HomeState) ToggleMark() bool {
 // IsMarked reports whether workspace wsID is marked (tracked).
 func (h *HomeState) IsMarked(wsID string) bool { return slices.Contains(h.Marked.Get(), wsID) }
 
-// Reply answers the selected row: text sent while it waits on a permission denies it with text as the reason, else text goes to the row's agent as a message.
+// Reply answers the selected row: text sent while it waits on a permission denies it with text as the reason, else text goes to the row's agent as a message. A remote host's row takes only the denial (RepliesTo).
 func (h *HomeState) Reply(text string) bool {
 	app := h.app
 	text = strings.TrimSpace(text)
 	r, ok := h.selectedUntracked()
-	if !ok || text == "" || r.Agent.ID == "" {
+	if !ok || text == "" || r.Agent.ID == "" || !r.RepliesTo() {
 		return false
 	}
 	if r.HasCard && r.Card.Kind == SlotPermission {
@@ -654,7 +755,12 @@ func (h *HomeState) Reply(text string) bool {
 	return true
 }
 
-// Offers reports whether list action id (shortcuts_list.go) applies to Home's list now (tracked): an action Home's list binds, while Home shows a row, and for the answering verbs while the row's card takes them.
+// RepliesTo reports whether the detail pane's reply box answers row r: any row of the active host, and a remote host's permission the app can reach, which the reply denies.
+func (r HomeRow) RepliesTo() bool {
+	return r.HostID == "" || (r.Answers() && r.Card.Kind == SlotPermission)
+}
+
+// Offers reports whether list action id (shortcuts_list.go) applies to Home's list now (tracked): an action Home's list binds, while Home shows a row, and for the answering verbs while the row's card takes them. A remote host's row answers in place and opens, while that host is reachable; the rest of its workspace's actions wait until it is opened there.
 func (h *HomeState) Offers(id string) bool {
 	if a, ok := ShortcutActionByID(id); !ok || a.Lists&ListHome == 0 || !h.app.HomeShown() {
 		return false
@@ -665,16 +771,18 @@ func (h *HomeState) Offers(id string) bool {
 	}
 	switch id {
 	case "list.approve", "list.approve_always", "list.deny":
-		return r.HasCard && h.app.CardOffers(r.Card, strings.TrimPrefix(id, "list."))
-	case "list.dispatch":
+		return r.Answers() && h.app.CardOffers(r.Card, strings.TrimPrefix(id, "list."))
+	case "list.dispatch", "list.down", "list.up":
 		return true
 	case "list.reply":
-		return h.DetailShown.Get()
+		return h.DetailShown.Get() && r.RepliesTo()
+	case "list.open":
+		return !r.Offline
 	}
 	if n, isOption := strings.CutPrefix(id, "list.option."); isOption {
-		return r.HasCard && h.app.CardOffers(r.Card, "option."+n)
+		return r.Answers() && h.app.CardOffers(r.Card, "option."+n)
 	}
-	return true
+	return r.HostID == ""
 }
 
 // --- Dispatch bar ---
