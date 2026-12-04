@@ -262,18 +262,18 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 	})
 	mentions, triggers := composerTriggers(cx, app)
 	// "#" lists the forge's items, which a list asks for once per query, so they load while the composer holds the focus over a checkout with a forge, once per workspace rather than on each keystroke.
-	// "/" also lists the board cards to run while an agent is on screen, loaded as the composer takes the focus.
 	cx.Effect(func() {
 		if composerFocused.Get() && app.CurrentForge() != nil {
 			app.EnsureForgeItems()
 		}
 	})
+	// "/" also lists the board cards to run while an agent is on screen: the project's boards load the first time the composer takes the focus, as loading them creates the default board, and board.changed events keep them current after that.
 	cx.Effect(func() {
 		if !composerFocused.Get() || app.SelectedAgentID.Get() == "" || app.SelectedWorkspaceID.Get() == "" {
 			return
 		}
 		cx.Untrack(func() {
-			if ws := app.SelectedWorkspace(); ws != nil && ws.ProjectID != "" {
+			if ws := app.SelectedWorkspace(); ws != nil && ws.ProjectID != "" && app.Boards.Boards(ws.ProjectID) == nil {
 				app.Boards.Load(ws.ProjectID)
 			}
 		})
