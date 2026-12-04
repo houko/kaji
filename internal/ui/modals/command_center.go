@@ -139,19 +139,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		if q.Empty() {
 			return triageItems(cx, app, needs.Get())
 		}
-		switch q.Scope {
-		case scopeActions:
-			return actionItems(cx, app)
-		case scopeAgents:
-			return agentItems(cx, app)
-		case scopeForge:
-			return forgeItems(cx, app)
-		case scopeSettings:
-			return settingItems(cx)
-		case scopeWorkspaces:
-			return filteredWorkspaceItems(cx, app, q)
-		}
-		return commandItems(cx, app, fileItems())
+		return paletteItems(cx, app, q, fileItems)
 	}
 	// filter matches the rows by the query's words, without the prefix and the filters that chose the rows.
 	filter := func(items []base.CommandItem, q string) []base.CommandItem {
@@ -659,6 +647,23 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 	out = append(out, agentItems(cx, app)...)
 
 	return withShortcuts(cx, app, out)
+}
+
+// paletteItems are the rows a query that is not empty searches in q's scope, the workspace files among them for a search of every row.
+func paletteItems(cx *core.Scope, app *state.AppState, q paletteQuery, files func() []base.CommandItem) []base.CommandItem {
+	switch q.Scope {
+	case scopeActions:
+		return actionItems(cx, app)
+	case scopeAgents:
+		return agentItems(cx, app)
+	case scopeForge:
+		return forgeItems(cx, app)
+	case scopeSettings:
+		return settingItems(cx)
+	case scopeWorkspaces:
+		return filteredWorkspaceItems(cx, app, q)
+	}
+	return commandItems(cx, app, files())
 }
 
 // agentItems are the palette's agent rows, the live agents of the active host, which "@" searches alone.

@@ -456,7 +456,7 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
 	// 1. Open Parallel Worktree Arena Launcher Modal & launch 2 concurrent worktree lanes
-	runPaletteCommand(app, "Parallel Worktree Arena")
+	runPaletteCommand(app, "Arena…")
 	app.WaitFor("id:arena-launcher-dialog", 3*time.Second)
 	app.Type("id:arena-prompt-input", "Compare two caching implementations across parallel worktrees")
 	app.Screenshot("37-desktop-arena-launcher")
