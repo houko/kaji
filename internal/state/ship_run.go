@@ -24,15 +24,13 @@ const (
 type ShipStage string
 
 const (
-	ShipStageCommit  ShipStage = "commit"
-	ShipStagePush    ShipStage = "push"
-	ShipStagePR      ShipStage = "pr"
-	ShipStageMerge   ShipStage = "merge"
-	ShipStagePull    ShipStage = "pull"
-	ShipStageRebase  ShipStage = "rebase"
-	ShipStageStash   ShipStage = "stash"
-	ShipStageRename  ShipStage = "rename"
-	ShipStageArchive ShipStage = "archive"
+	ShipStageCommit ShipStage = "commit"
+	ShipStagePush   ShipStage = "push"
+	ShipStagePR     ShipStage = "pr"
+	ShipStageMerge  ShipStage = "merge"
+	ShipStagePull   ShipStage = "pull"
+	ShipStageRebase ShipStage = "rebase"
+	ShipStageStash  ShipStage = "stash"
 )
 
 // ShipResult is what a run did: the last stage it reached, the commits it pushed (0 when the branch had no upstream to count against), the change request it opened (PR) or merged (Merged), and the commit message it used, which the recovery card quotes when a hook stops the commit.
@@ -65,8 +63,8 @@ type ShipOp func(ctx context.Context, cl *client.Client, ws protocol.Workspace, 
 type ShipState struct {
 	app  *AppState
 	runs *core.Signal[map[string]ShipRun]
-	// reviewed maps an agent to the latest turn of it the Review pane has shown.
-	reviewed *core.Signal[map[string]string]
+	// reviewed maps an agent to the latest turn of it the Review pane has shown, kept across restarts so a reviewed turn does not ask for review again.
+	reviewed *core.Persisted[map[string]ShipReviewedTurn]
 	// CommitOpen shows the Commit… dialog; PRFormOpen and RenameOpen the change request form and the branch rename form of the PR pane.
 	CommitOpen *core.Signal[bool]
 	PRFormOpen *core.Signal[bool]
@@ -74,15 +72,44 @@ type ShipState struct {
 	seq        int
 }
 
+// ShipReviewedTurn is the latest turn of an agent the Review pane has shown, and when, for pruning the oldest.
+type ShipReviewedTurn struct {
+	TurnID string `json:"turnId"`
+	At     int64  `json:"at"`
+}
+
 func newShipState(cx *core.Scope, s *AppState) *ShipState {
 	sh := &ShipState{
 		app:        s,
 		runs:       core.NewSignalFunc(cx, map[string]ShipRun{}, nil),
-		reviewed:   core.NewSignalFunc(cx, map[string]string{}, nil),
+		reviewed:   core.NewPersisted(cx, "kaji.shipReviewed", map[string]ShipReviewedTurn{}, core.PersistOptions{}),
 		CommitOpen: core.NewSignal(cx, false),
 		PRFormOpen: core.NewSignal(cx, false),
 		RenameOpen: core.NewSignal(cx, false),
 	}
+	// The forms belong to the workspace they opened in.
+	cx.Effect(func() {
+		s.SelectedWorkspaceID.Get()
+		cx.Untrack(func() {
+			sh.CommitOpen.Set(false)
+			sh.PRFormOpen.Set(false)
+			sh.RenameOpen.Set(false)
+		})
+	})
+	// A finished run's result is about the branch it ran on, so checking out another branch clears it; a rebase passing through a detached HEAD while it runs does not count.
+	lastBranch := map[string]string{}
+	cx.Effect(func() {
+		ws := s.SelectedWorkspace()
+		st := s.CheckoutStatus.Get()
+		if ws == nil || st == nil || st.Cwd != ws.Cwd || sh.runs.GetUntracked()[ws.ID].Phase == ShipRunning {
+			return
+		}
+		prev, seen := lastBranch[ws.ID]
+		lastBranch[ws.ID] = st.Branch
+		if seen && prev != st.Branch {
+			cx.Untrack(sh.Dismiss)
+		}
+	})
 	// Showing the Review pane reviews the selected agent's latest turn.
 	cx.Effect(func() {
 		if s.ActivePane.Get() != PaneDiff && s.SplitPane.Get() != PaneDiff {
@@ -95,17 +122,16 @@ func newShipState(cx *core.Scope, s *AppState) *ShipState {
 		}
 		turnID := turns[0].TurnID
 		cx.Untrack(func() {
-			if sh.reviewed.Get()[agentID] == turnID {
+			cur := sh.reviewed.Get()
+			if cur[agentID].TurnID == turnID {
 				return
 			}
-			sh.reviewed.Update(func(m map[string]string) map[string]string {
-				out := make(map[string]string, len(m)+1)
-				for k, v := range m {
-					out[k] = v
-				}
-				out[agentID] = turnID
-				return out
-			})
+			out := make(map[string]ShipReviewedTurn, len(cur)+1)
+			for k, v := range cur {
+				out[k] = v
+			}
+			out[agentID] = ShipReviewedTurn{TurnID: turnID, At: time.Now().UnixMilli()}
+			_ = sh.reviewed.Set(pruneOldest(out, func(v ShipReviewedTurn) int64 { return v.At }))
 		})
 	})
 	return sh
@@ -119,7 +145,7 @@ func (sh *ShipState) Unreviewed() bool {
 		return false
 	}
 	t := turns[0]
-	return !t.Running() && t.Stat != nil && t.Stat.Files > 0 && sh.reviewed.Get()[agentID] != t.TurnID
+	return !t.Running() && t.Stat != nil && t.Stat.Files > 0 && sh.reviewed.Get()[agentID].TurnID != t.TurnID
 }
 
 // hasRemote reports that the selected workspace's project was registered with an origin remote, which a branch without an upstream still pushes to.

@@ -282,8 +282,6 @@ func shipProgressLabel(cx *core.Scope, r state.ShipRun, app *state.AppState, cr 
 		return locales.ShipStageRebase(cx)
 	case state.ShipStageStash:
 		return locales.ShipStageStash(cx)
-	case state.ShipStageRename:
-		return locales.ShipStageRename(cx)
 	}
 	return shipStepLabel(cx, app, state.ShipStep{Kind: r.Kind}, cr)
 }
@@ -492,10 +490,7 @@ func shipConfirmLayer(cx *core.Scope, app *state.AppState, anchor *core.Ref, con
 	cancel := func() { confirming.Set(nil) }
 	keys := core.KeyOptions{When: core.KeyNotEditing}
 	cx.OnKeyWith("enter", keys, confirm)
-	cx.OnKeyWith("tab", keys, func() {
-		if !isMerge() {
-			return
-		}
+	nextMethod := func() {
 		cur := method.GetUntracked()
 		for i, m := range shipMergeMethods {
 			if m == cur {
@@ -504,7 +499,7 @@ func shipConfirmLayer(cx *core.Scope, app *state.AppState, anchor *core.Ref, con
 			}
 		}
 		method.Set(shipMergeMethods[0])
-	})
+	}
 	methodButton := func(m string) core.Node {
 		return ui.ToggleButton{
 			TestID:   "ship-confirm-method-" + m,
@@ -552,6 +547,8 @@ func shipConfirmLayer(cx *core.Scope, app *state.AppState, anchor *core.Ref, con
 					core.Show{
 						When: isMerge,
 						Then: func(cx *core.Scope) core.Node {
+							// Tab steps the merge method only while there is one to pick; other confirmations keep Tab for moving the focus.
+							cx.OnKeyWith("tab", keys, nextMethod)
 							return core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 								Children: []core.Node{
@@ -613,7 +610,16 @@ func runShipStep(cx *core.Scope, app *state.AppState, step state.ShipStep, metho
 	case state.ShipStop:
 		app.StopActiveAgent()
 	case state.ShipResolve:
-		if f := core.Untracked(cx, app.GitRecovery.Active); f != nil {
+		// The recovery card's conflict when it has one, else the merge, rebase or cherry-pick the checkout is stopped in without conflicted files left.
+		f := core.Untracked(cx, app.GitRecovery.Active)
+		if (f == nil || f.Kind != state.GitRecoveryConflict) && st != nil {
+			ws := core.Untracked(cx, app.SelectedWorkspace)
+			f = &state.GitFailure{Kind: state.GitRecoveryConflict, Cwd: st.Cwd, Branch: st.Branch, Operation: st.Operation, ConflictFiles: st.ConflictFiles, Paused: true}
+			if ws != nil {
+				f.WorkspaceID = ws.ID
+			}
+		}
+		if f != nil {
 			app.UpdateComposerDraft(state.BuildGitRecoveryPrompt(*f, ""))
 			app.ActivePane.Set(state.PaneChat)
 		}

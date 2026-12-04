@@ -127,6 +127,21 @@ func TestKajiShipPrimaryAction(t *testing.T) {
 	app.Settle()
 	app.Screenshot("ship/after-result")
 
+	// The merge asks first: Tab steps the method in the layer, and Escape leaves without merging or changing the remembered method.
+	app.Press("id:ship-primary")
+	app.WaitFor("id:ship-confirm", 3*time.Second)
+	if got := app.Find("id:ship-confirm-target").Text; got != "PR #91 → main" {
+		t.Fatalf("merge confirmation target = %q", got)
+	}
+	app.WaitFor(`id:ship-confirm-run >> text:"Squash and merge"`, 3*time.Second)
+	app.Key("tab")
+	app.WaitFor(`id:ship-confirm-run >> text:"Merge"`, 3*time.Second)
+	app.Key("tab")
+	app.WaitFor(`id:ship-confirm-run >> text:"Rebase and merge"`, 3*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:ship-confirm", 3*time.Second)
+	app.WaitFor(`id:ship-primary >> text:"Squash and merge"`, 3*time.Second)
+
 	// 3. On the default branch the push asks first, naming the target, and runs only on Enter.
 	runGitT(t, cwd, "checkout", "-q", "main")
 	if err := os.WriteFile(filepath.Join(cwd, "README.md"), []byte("# Kaji Demo\n\nShipped from the default branch.\n"), 0o644); err != nil {
@@ -143,6 +158,10 @@ func TestKajiShipPrimaryAction(t *testing.T) {
 	}
 	if shipGitOutput(t, cwd, "status", "--porcelain") == "" {
 		t.Fatal("nothing should run before the confirmation")
+	}
+	// The feat/ship run's PR result does not stay once main is checked out.
+	if app.Exists("id:ship-result") {
+		t.Fatal("the result of the feat/ship run should not stay on main")
 	}
 	app.Settle()
 	app.Screenshot("ship/after-confirm")
