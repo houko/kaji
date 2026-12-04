@@ -52,7 +52,7 @@ func TestKajiAgentReferences(t *testing.T) {
 	payments := workspace("Payments", "Payments audit")
 	docs := workspace("Docs", "Docs update")
 	app.WaitFor("id:ws-row-"+docs.Workspace.ID, 5*time.Second)
-	app.WaitFor("id:btn-archive-agent", 3*time.Second)
+	app.WaitFor("id:chat-more", 3*time.Second)
 
 	composerText := func() string { return app.Find("id:agent-composer-input").Text }
 	waitComposer := func(want string) {
@@ -105,7 +105,7 @@ func TestKajiAgentReferences(t *testing.T) {
 	}
 	app.WaitUntil(3*time.Second, func() bool { return chips() == 3 })
 	app.WaitFor("text:@Docs update", 3*time.Second)
-	if !app.Exists("id:btn-archive-agent") || !strings.Contains(composerText(), state.AgentMention(payments.Agent.ID)) {
+	if !app.Exists("id:chat-more") || !strings.Contains(composerText(), state.AgentMention(payments.Agent.ID)) {
 		t.Fatal("the drag changed the agent on screen")
 	}
 	app.Settle()

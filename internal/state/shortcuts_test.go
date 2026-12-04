@@ -124,3 +124,19 @@ func TestShortcutActionsKeepGroupsTogether(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentConfigOpensInAWorkspace(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{Storage: core.NewStore(mapBackend{}), Post: func(func()) {}})
+	app := &AppState{Scope: cx, ActiveNav: core.NewSignal(cx, NavHome), SelectedWorkspaceID: core.NewSignal(cx, "ws-1"), Chat: &ChatUXState{ConfigOpen: core.NewSignal(cx, false)}}
+	a, ok := ShortcutActionByID("agent.config")
+	if !ok || a.Default != "mod+shift+m" || a.Scope != ScopeGlobal {
+		t.Fatalf("agent.config = %+v", a)
+	}
+	if a.Run(app) || app.Chat.ConfigOpen.GetUntracked() {
+		t.Fatal("agent.config opened the composer's configuration outside a workspace")
+	}
+	app.ActiveNav.Set(NavWorkspace)
+	if !a.Run(app) || !app.Chat.ConfigOpen.GetUntracked() {
+		t.Fatal("agent.config did not open the composer's configuration in the workspace")
+	}
+}

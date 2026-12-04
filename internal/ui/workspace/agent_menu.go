@@ -44,16 +44,17 @@ func agentMenuItems(cx *core.Scope, app *state.AppState, agentID func() string, 
 	}
 }
 
-// chatHeader is the chat's three header controls for the agent on screen: find in the transcript (mod+f), the context ring, whose menu compacts and sets auto-compact, and ⋯ with the rest of the chat's actions, a sheet on a phone. rewind opens the rewind dialog on the agent's last prompt.
+// chatHeader is the chat's three header controls for the agent on screen: find in the transcript (mod+f; chat.Conversation's find bar is "chat-find"), the context ring, whose menu compacts and sets auto-compact, and ⋯ with the rest of the chat's actions, a sheet on a phone. rewind opens the rewind dialog on the agent's last prompt.
 func chatHeader(cx *core.Scope, app *state.AppState, isCompact func() bool, conv *chat.ConversationState, rewind func(), view func() *state.TimelineView) core.Node {
 	open := core.NewSignal(cx, false)
 	compact := func() bool { return isCompact != nil && isCompact() }
 	agentID := app.SelectedAgentID.Get
 	return core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink},
+		TestID: "chat-header",
+		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink},
 		Children: []core.Node{
 			ui.IconButton{
-				TestID:    "chat-find",
+				TestID:    "btn-chat-find",
 				Icon:      lucide.FileSearch,
 				Size:      26,
 				Selected:  conv.SearchOpen,

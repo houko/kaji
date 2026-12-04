@@ -243,3 +243,21 @@ func TestLegacyVisibleActionsStayInThePalette(t *testing.T) {
 		}
 	}
 }
+
+func TestComposerCommandRows(t *testing.T) {
+	_, app, rows := paletteRows(t)
+	_, cx := rows()
+	got := core.Untracked(cx, func() []base.CommandItem { return composerCommandItems(cx, app) })
+	ids := map[string]bool{}
+	for _, it := range got {
+		if it.Group != locales.ShortcutGroupComposer(cx) && it.Group != locales.SavedPromptsSection(cx) {
+			t.Errorf("Send's More… lists %s from group %q", it.ID, it.Group)
+		}
+		ids[it.ID] = true
+	}
+	for _, id := range []string{"composer:stash", "composer:copy-prompt-link", "shortcut:agent.config", "shortcut:composer.send.alternate", "shortcut:composer.paste.text"} {
+		if !ids[id] {
+			t.Errorf("Send's More… lacks %s: %v", id, ids)
+		}
+	}
+}

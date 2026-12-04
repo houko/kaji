@@ -283,8 +283,9 @@ func TestKajiPhaseADVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
-	// 1. Global Chat Search dialog
-	app.Press("id:btn-search-chats")
+	// 1. Global Chat Search dialog, from the chat header's ⋯
+	app.Press("id:chat-more")
+	app.Press("id:chat-more-search")
 	app.WaitFor("id:chat-search-dialog", 3*time.Second)
 	app.Type("id:chat-search-input", "Analysis")
 	time.Sleep(400 * time.Millisecond)
@@ -393,8 +394,8 @@ func TestKajiDeepParityVisualAcceptance(t *testing.T) {
 	app.WaitForGone("id:plan-approval-card", 5*time.Second)
 	app.WaitFor("text:Plan approved", 5*time.Second)
 
-	// 4. Realtime Voice Overlay with live 7-bar volume meter
-	app.Press("id:btn-voice-overlay")
+	// 4. Realtime Voice Overlay with live 7-bar volume meter, a long press on the composer's microphone
+	app.LongPress("id:composer-mic")
 	app.WaitFor("id:realtime-voice-overlay", 3*time.Second)
 	app.WaitFor("id:voice-volume-meter", 3*time.Second)
 	app.Screenshot("29-desktop-realtime-voice-overlay")
@@ -402,7 +403,8 @@ func TestKajiDeepParityVisualAcceptance(t *testing.T) {
 	app.WaitForGone("id:realtime-voice-overlay", 2*time.Second)
 
 	// 5. 3-Mode Git Checkpoint Rewind Modal
-	app.Press("id:btn-rewind-agent")
+	app.Press("id:chat-more")
+	app.Press("id:chat-more-rewind")
 	app.WaitFor("id:rewind-modal-dialog", 3*time.Second)
 	app.WaitFor("id:rewind-mode-both", 3*time.Second)
 	app.Screenshot("30-desktop-rewind-modal")
@@ -430,8 +432,9 @@ func TestKajiDeepParityVisualAcceptance(t *testing.T) {
 	app.Press("id:chat-find-close")
 	app.WaitForGone("id:chat-find", 2*time.Second)
 
-	// 8. Context Window Breakdown Dialog
-	app.Press("id:btn-context-window-details")
+	// 8. Context Window Breakdown Dialog, from the chat header's context ring
+	app.Press("id:context-meter")
+	app.Press("id:context-meter-details")
 	app.WaitFor("id:context-window-dialog", 3*time.Second)
 	app.Screenshot("34-desktop-context-window")
 	app.Press("id:context-window-close")
@@ -643,7 +646,8 @@ func TestKajiTimelineHistoryWindow(t *testing.T) {
 	app.Screenshot("timeline-open-long-conversation")
 
 	// Export copies the whole conversation, not only the turns the chat holds, and leaves the chat's window as it was.
-	app.Press("id:btn-export-chat")
+	app.Press("id:chat-more")
+	app.Press("id:chat-more-export")
 	app.WaitUntil(10*time.Second, func() bool {
 		return strings.Contains(app.Clipboard, "Follow-up 01") && strings.Contains(app.Clipboard, "Follow-up 40")
 	})
@@ -658,7 +662,8 @@ func TestKajiTimelineHistoryWindow(t *testing.T) {
 	app.Screenshot("timeline-history-start")
 
 	// The prompt outline jumps straight back to the first prompt.
-	app.Press("id:btn-timeline-prompts")
+	app.Press("id:chat-more")
+	app.Press("id:chat-more-timeline")
 	app.WaitUntil(5*time.Second, func() bool { return app.Exists("text:Follow-up 01") })
 	app.Settle()
 	app.Screenshot("timeline-prompt-outline")
@@ -871,7 +876,8 @@ func TestKajiRewindRestoresPrompt(t *testing.T) {
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
 	// Rewinding the conversation at the last prompt removes that prompt and hands it back to the composer.
-	app.Press("id:btn-rewind-agent")
+	app.Press("id:chat-more")
+	app.Press("id:chat-more-rewind")
 	app.WaitFor("id:rewind-modal-dialog", 3*time.Second)
 	app.Press("id:rewind-mode-conversation")
 	app.Press("id:rewind-confirm-btn")
@@ -892,14 +898,16 @@ func TestKajiProviderCatalogVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
-	// Composer mode and thinking menus come from the provider snapshot.
+	// The agent configuration's mode and thinking submenus come from the provider snapshot.
+	app.Press("id:composer-config")
 	app.Press("id:composer-mode")
 	app.WaitFor("id:composer-mode-plan", 3*time.Second)
 	app.Settle()
 	app.Screenshot("provider-catalog/composer-mode")
 	app.Press("id:composer-mode-plan")
 	app.WaitForGone("id:composer-mode-plan", 2*time.Second)
-	app.WaitFor("text:Plan", 3*time.Second)
+	app.WaitFor("id:composer-config-face >> text:/Plan/", 3*time.Second)
+	app.Press("id:composer-config")
 	app.Press("id:composer-thinking")
 	app.WaitFor("id:composer-thinking-high", 3*time.Second)
 	app.Press("id:composer-thinking-high")
@@ -1322,12 +1330,16 @@ func TestKajiMultiForgeVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("multi-forge-composer")
 
-	// Pick an open merge request from the composer's forge menu.
-	app.WaitFor("id:btn-attach-forge", 5*time.Second)
-	app.Press("id:btn-attach-forge")
-	app.WaitFor("id:forge-item-change_request-9", 5*time.Second)
+	// Pick an open merge request from the composer's "/" list. The composer loads the forge's items as it takes the focus, and a list asks for its rows once per query, so the query is typed again until they are in.
+	const mr = "id:agent-composer-suggestions >> text:!9 Cool the engine with regenerative channels"
+	app.Focus("id:agent-composer-input")
+	app.WaitUntil(10*time.Second, func() bool {
+		app.Clear("id:agent-composer")
+		app.Type("id:agent-composer", "/9")
+		return app.Exists(mr)
+	})
 	app.Screenshot("multi-forge-composer-picker")
-	app.Press("id:forge-item-change_request-9")
+	app.Press(mr)
 	app.WaitFor("id:composer-forge-attachment-forge-change_request-9", 3*time.Second)
 
 	// Pasting an issue URL of the same repository attaches the issue automatically.
@@ -1996,8 +2008,8 @@ func TestKajiVoiceDictationVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
-	// 1. Realtime voice overlay.
-	app.Press("id:btn-voice-overlay")
+	// 1. Realtime voice overlay, a long press on the composer's microphone.
+	app.LongPress("id:composer-mic")
 	app.WaitFor("id:realtime-voice-overlay", 3*time.Second)
 	app.WaitFor("id:voice-volume-meter", 3*time.Second)
 	app.Press("id:voice-overlay-mute")
@@ -2186,7 +2198,7 @@ func TestKajiChatUXVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("chat-ux/07-new-agent-draft")
 	app.Press("text:Inspect the demo")
-	app.WaitFor("id:btn-archive-agent", 3*time.Second)
+	app.WaitFor("id:chat-more", 3*time.Second)
 	waitComposer("draft for the demo agent")
 	app.Settle()
 	app.Screenshot("chat-ux/08-draft-restored")
@@ -2196,7 +2208,7 @@ func TestKajiChatUXVisualAcceptance(t *testing.T) {
 	time.Sleep(1500 * time.Millisecond)
 	app.Type("id:agent-composer", "/exit")
 	app.Key("enter")
-	app.WaitForGone("id:btn-archive-agent", 5*time.Second)
+	app.WaitForGone("id:chat-more", 5*time.Second)
 	app.Settle()
 	app.Screenshot("chat-ux/09-agent-archived")
 

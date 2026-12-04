@@ -30,30 +30,34 @@ func TestKajiComposerPowerTools(t *testing.T) {
 		}
 	}
 
-	// 1. Stash: the shortcut sets the draft aside and the badge counts it.
+	// 1. Stash: the shortcut sets the draft aside, and Send's ▾ lists it.
 	app.Type("id:agent-composer", "Draft the release notes for 2.0")
 	app.Focus("id:agent-composer-input")
 	app.Key("mod+shift+s")
 	waitComposer("")
-	app.WaitFor("id:composer-stash", 3*time.Second)
-	app.Settle()
-	app.Screenshot("composer-power/01-stash-badge")
-	app.Press("id:composer-stash")
+	app.Press("id:composer-send-options")
 	app.WaitFor("id:composer-stash-entry-0", 3*time.Second)
 	app.Settle()
 	app.Screenshot("composer-power/02-stash-menu")
 
 	// 2. Restoring over a draft asks first, then replaces it and empties the stash.
 	app.Key("escape")
+	app.WaitForGone("id:composer-stash-entry-0", 3*time.Second)
 	app.Type("id:agent-composer", "Something else")
-	app.Press("id:composer-stash")
+	app.Press("id:composer-send-options")
 	app.Press("id:composer-stash-entry-0")
 	app.WaitFor("id:replace-draft-dialog", 3*time.Second)
 	app.Settle()
 	app.Screenshot("composer-power/03-replace-draft")
 	app.Press("id:replace-draft-confirm")
 	waitComposer("Draft the release notes for 2.0")
-	app.WaitForGone("id:composer-stash", 3*time.Second)
+	app.Press("id:composer-send-options")
+	app.WaitFor("id:composer-stash-prompt", 3*time.Second)
+	if app.Exists("id:composer-stash-entry-0") {
+		t.Fatal("the restored prompt stays in the stash")
+	}
+	app.Key("escape")
+	app.WaitForGone("id:composer-stash-prompt", 3*time.Second)
 	app.Clear("id:agent-composer")
 
 	// 3. Start in background: the agent is created and started while the composer stays on a fresh new-agent draft.
@@ -65,7 +69,7 @@ func TestKajiComposerPowerTools(t *testing.T) {
 	waitComposer("")
 	// The new agent's tab and the toast name it, while the composer stays on the new-agent draft.
 	app.WaitFor("text:/Background task: list the TODO/ >> nth=0", 5*time.Second)
-	if app.Exists("id:btn-archive-agent") {
+	if app.Exists("id:chat-more") {
 		t.Fatal("a background start opened the new agent")
 	}
 	app.Settle()
@@ -74,7 +78,7 @@ func TestKajiComposerPowerTools(t *testing.T) {
 
 	// 4. @agent: a suggestion references another agent by identity.
 	app.Press("text:Inspect the demo")
-	app.WaitFor("id:btn-archive-agent", 3*time.Second)
+	app.WaitFor("id:chat-more", 3*time.Second)
 	app.Type("id:agent-composer", "Compare with @Background")
 	app.WaitFor("text:@Background task: list the TODO comments", 3*time.Second)
 	app.Press("text:@Background task: list the TODO comments")
@@ -85,7 +89,7 @@ func TestKajiComposerPowerTools(t *testing.T) {
 	app.Settle()
 	app.Screenshot("composer-power/05-agent-ref")
 
-	// 5. The send options menu beside Send.
+	// 5. Send's ▾ beside Send.
 	app.Press("id:composer-send-options")
 	app.WaitFor("id:composer-send-and-new", 3*time.Second)
 	app.WaitFor("id:composer-stash-prompt", 3*time.Second)
@@ -141,7 +145,7 @@ func TestKajiComposerPromptLinks(t *testing.T) {
 	if err != nil || len(agents) != 1 {
 		t.Fatalf("agents = %+v, %v; want the demo agent", agents, err)
 	}
-	app.WaitFor("id:btn-archive-agent", 3*time.Second)
+	app.WaitFor("id:chat-more", 3*time.Second)
 	app.Type("id:agent-composer", "my own notes")
 	app.OpenLinks(state.BuildPromptLink(state.PromptLink{ServerID: cl.ServerInfo().ServerID, AgentID: agents[0].ID, Prompt: "Also check CI"}))
 	app.WaitFor("id:replace-draft-dialog", 3*time.Second)
@@ -157,7 +161,7 @@ func TestKajiComposerPromptLinks(t *testing.T) {
 	// A new-agent link prefills the draft without sending it, stripped of a hidden character; an unknown provider leaves the composer's own. The link opens once: a second handling would offer its draft again after it is cleared below.
 	app.OpenLinks("kaji://new?prompt=Review%20the%20README%E2%80%8D%20for%20typos&provider=nonexistent")
 	waitComposer("Review the README for typos")
-	if app.Exists("id:btn-archive-agent") {
+	if app.Exists("id:chat-more") {
 		t.Fatal("a prompt link opened an agent")
 	}
 	stripped := 0
@@ -189,7 +193,7 @@ func TestKajiComposerPromptLinks(t *testing.T) {
 
 	// A sent message's menu copies a prompt link for it.
 	app.Press("text:Inspect the demo")
-	app.WaitFor("id:btn-archive-agent", 3*time.Second)
+	app.WaitFor("id:chat-more", 3*time.Second)
 	app.RightClick("id:user-message >> nth=0 >> text:/Inspect the demo workspace/")
 	app.Press("id:message-copy-prompt-link")
 	app.WaitUntil(3*time.Second, func() bool { return strings.HasPrefix(app.Clipboard, "kaji://new?") })

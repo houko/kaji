@@ -126,7 +126,7 @@ func TestKajiSavedPromptsVisualAcceptance(t *testing.T) {
 	app.Press("id:review-dismiss")
 	app.WaitForGone("id:review-card", 5*time.Second)
 
-	// 4. The send options menu lists the saved prompts to run.
+	// 4. Send's ▾ lists the saved prompts to run.
 	app.Press("id:composer-send-options")
 	app.WaitFor("id:composer-prompt-release-notes", 3*time.Second)
 	app.WaitFor("id:composer-prompt-review", 3*time.Second)
@@ -140,8 +140,8 @@ func TestKajiSavedPromptsVisualAcceptance(t *testing.T) {
 	app.Type("id:agent-composer", "Find the flaky tests in CI and fix the cause")
 	app.Focus("id:agent-composer-input")
 	app.Key("mod+shift+s")
-	app.WaitFor("id:composer-stash", 3*time.Second)
-	app.Press("id:composer-stash")
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:agent-composer-input").Text == "" })
+	app.Press("id:composer-send-options")
 	app.WaitFor("id:composer-stash-save-prompt-0", 3*time.Second)
 	app.Press("id:composer-stash-save-prompt-0")
 	app.WaitFor("id:prompt-editor-dialog", 3*time.Second)
