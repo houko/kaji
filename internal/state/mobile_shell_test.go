@@ -87,6 +87,16 @@ func TestMobileBackReturnsToThePageTheWorkspaceOpenedFrom(t *testing.T) {
 	if sh.MoreOpen.GetUntracked() || s.SidebarOpen.GetUntracked() {
 		t.Fatal("Home should close More's list and the workspace list")
 	}
+
+	// A workspace that opens over More's list, as a dispatched task does, closes the list; back opens it again.
+	sh.SelectMobileTab(MobileTabMore)
+	openWorkspace(s, "ws-4")
+	if sh.MoreOpen.GetUntracked() {
+		t.Fatal("a workspace should close More's list")
+	}
+	wantMobile(t, s, "open from More", MobileTabHome, NavWorkspace, true)
+	sh.MobileBack()
+	wantMobile(t, s, "back from a workspace opened on More", MobileTabMore, NavWorkspace, false)
 }
 
 func TestSelectMobileTabClosesTheDispatchSheet(t *testing.T) {

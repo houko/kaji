@@ -100,6 +100,8 @@ func TestKajiMobileShell(t *testing.T) {
 	app.Press("id:more-fleet")
 	app.WaitFor("id:screen-fleet", 3*time.Second)
 	tabSelected(t, app, "tab-more")
+	// Back closes a toast first, as it does any layer over the page.
+	expireToasts(app)
 	app.Back()
 	app.WaitFor("id:more-surface", 3*time.Second)
 	app.Back()
@@ -115,6 +117,7 @@ func TestKajiMobileShell(t *testing.T) {
 	app.WaitFor("id:mobile-workspace-header", 5*time.Second)
 	app.WaitForGone("id:tabbar", 3*time.Second)
 	app.WaitFor("id:agent-composer >> text:Stop", 5*time.Second)
+	expireToasts(app)
 	app.Back()
 	app.WaitFor("id:home-surface", 3*time.Second)
 	app.WaitFor("id:tabbar", 3*time.Second)
@@ -170,6 +173,11 @@ func TestKajiMobileShell(t *testing.T) {
 	app.Press("id:pane-sheet-close")
 	app.WaitForGone("id:pane-sheet", 3*time.Second)
 	app.WaitFor("id:attention-slot >> id:permission-card", 3*time.Second)
+	// The permission's notification stays until it is answered or closed, and back closes it first, as it does any layer over the page.
+	if toast := "id:agent:" + build.Agent.ID + "-close"; app.Exists(toast) {
+		app.Press(toast)
+		app.WaitForGone(toast, 3*time.Second)
+	}
 	app.Back()
 	app.WaitFor("id:spaces-surface", 3*time.Second)
 	tabSelected(t, app, "tab-spaces")

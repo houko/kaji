@@ -36,7 +36,7 @@ func isMoreDestination(nav NavSection) bool {
 // MobileWorkspaceShown reports whether a workspace fills the compact layout, which hides the tab bar (tracked).
 func (sh *ShellUIState) MobileWorkspaceShown() bool {
 	app := sh.app
-	return app.ActiveNav.Get() == NavWorkspace && app.SelectedWorkspaceID.Get() != "" && !app.SidebarOpen.Get()
+	return app.ActiveNav.Get() == NavWorkspace && app.SelectedWorkspaceID.Get() != "" && !app.SidebarOpen.Get() && !sh.MoreOpen.Get()
 }
 
 // MobileTab is the tab the compact layout's bar selects (tracked): Spaces while the workspace list shows, More while its list or one of its destinations does, else Home.
@@ -98,12 +98,18 @@ func (sh *ShellUIState) MobileBack() bool {
 	})
 }
 
-// watchMobileOrigin keeps the root page the compact layout shows, so back from a workspace returns there.
+// watchMobileOrigin keeps the root page the compact layout shows, so back from a workspace returns there. A workspace that opens over More's list, as a task dispatched from there does, closes the list; back opens it again.
 func (sh *ShellUIState) watchMobileOrigin(cx *core.Scope) {
+	app := sh.app
+	cx.Effect(func() {
+		if app.ActiveNav.Get() == NavWorkspace && app.SelectedWorkspaceID.Get() != "" {
+			cx.Untrack(func() { sh.MoreOpen.Set(false) })
+		}
+	})
 	cx.Effect(func() {
 		if sh.MobileWorkspaceShown() {
 			return
 		}
-		sh.mobileFrom = mobileOrigin{tab: sh.MobileTab(), nav: sh.app.ActiveNav.Get()}
+		sh.mobileFrom = mobileOrigin{tab: sh.MobileTab(), nav: app.ActiveNav.Get()}
 	})
 }
