@@ -74,3 +74,25 @@ func TestBackFollowsTheCompactLayout(t *testing.T) {
 		t.Fatalf("widened back ran %v, want the interrupt", *ran)
 	}
 }
+
+func TestBindingsLeaveScopedActionsToTheirViews(t *testing.T) {
+	ui, _, ran := startBindings(t, core.IdiomDesktop, false)
+	ui.Key("mod+shift+s")
+	ui.Key("mod+k")
+	if !slices.Equal(*ran, []string{"command-center.toggle"}) {
+		t.Fatalf("window bindings ran %v, want only the command center", *ran)
+	}
+}
+
+func TestScopedBindingsBindOnlyTheirScope(t *testing.T) {
+	var ran []string
+	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		app := &state.AppState{Shell: &state.ShellUIState{ShortcutOverrides: core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{})}}
+		return ScopedBindings(app, state.ScopeComposer, func(id string) { ran = append(ran, id) })
+	})
+	ui.Key("mod+k")
+	ui.Key("mod+shift+s")
+	if !slices.Equal(ran, []string{"composer.stash"}) {
+		t.Fatalf("composer bindings ran %v, want only the stash", ran)
+	}
+}

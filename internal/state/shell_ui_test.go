@@ -30,20 +30,24 @@ func TestComboFromKeyEvent(t *testing.T) {
 }
 
 func TestShortcutActionsAreUnique(t *testing.T) {
+	// The areas' slices are joined into ShortcutActions; an ID may be registered once, and two defaults may match only where their scopes never take the same press.
 	ids := map[string]bool{}
-	combos := map[string]string{}
-	for _, a := range ShortcutActions {
+	for i, a := range ShortcutActions {
 		if ids[a.ID] {
 			t.Fatalf("duplicate action %s", a.ID)
 		}
 		ids[a.ID] = true
-		if a.Default == "" {
-			continue
+		if !a.Scope.Allows(a.Default) {
+			t.Errorf("%s defaults to %q, which needs a modifier in its scope", a.ID, a.Default)
 		}
-		if other, ok := combos[a.Default]; ok {
-			t.Fatalf("%s and %s share default %s", a.ID, other, a.Default)
+		for _, b := range ShortcutActions[i+1:] {
+			if a.Default != "" && a.Default == b.Default && a.Scope.Overlaps(b.Scope) {
+				t.Errorf("%s and %s share default %s", a.ID, b.ID, a.Default)
+			}
 		}
-		combos[a.Default] = a.ID
+	}
+	if want := len(coreShortcuts) + len(paneShortcuts); len(ShortcutActions) != want {
+		t.Fatalf("ShortcutActions has %d actions, the areas register %d", len(ShortcutActions), want)
 	}
 }
 
