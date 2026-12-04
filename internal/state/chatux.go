@@ -285,6 +285,15 @@ func (u *ChatUXState) RestoreDraft(key, text string, atts []protocol.AgentAttach
 	u.put(key, next)
 }
 
+// AppendToDraft adds text to the end of the draft of the composer on screen, a blank line after what is typed there, as the Review pane's "→ composer" does with a comment.
+func (u *ChatUXState) AppendToDraft(text string) {
+	cur := u.app.ComposerDraft.GetUntracked()
+	if strings.TrimSpace(cur) != "" {
+		text = strings.TrimRight(cur, "\n") + "\n\n" + text
+	}
+	u.app.ComposerDraft.Set(text)
+}
+
 // appendAttachment adds an attachment to a composer's draft.
 func (u *ChatUXState) appendAttachment(key string, att protocol.AgentAttachment) {
 	if _, atts := u.live(key); atts != nil {

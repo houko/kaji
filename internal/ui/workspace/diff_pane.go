@@ -11,11 +11,12 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// diffPane renders Paseo's complete Diff & Code Review workflow powered by NSGo's ui/diff.View: Working Tree / Staged / Branch comparison, Unified vs Split view, Stage/Unstage/Discard, and durable inline review notes sent to an agent of the workspace. Commits go through Ship's Commit… dialog.
+// diffPane is the Review pane, Paseo's Diff & Code Review workflow powered by NSGo's ui/diff.View: the branch, a turn, the uncommitted or staged changes or the branch's commits compared, Unified vs Split view, Stage/Unstage/Discard, durable inline review notes, and the comment column (diff_notes.go) that lists them with the pull request's threads and sends them to an agent. Its keys (shortcuts_review.go) step through files and changes, write a note and send the comments. Commits go through Ship's Commit… dialog.
 func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	draftNote := core.NewSignal[*diffNoteDraft](cx, nil)
@@ -33,7 +34,9 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	})
 
 	generatedLoads := newGeneratedLoads(cx)
+	nav := &diffNav{stack: &core.Ref{}, hunks: map[*diffFileHunks]bool{}}
 	stackHooks := diffStackHooks{
+		nav:      nav,
 		scrolled: core.NewSignal(cx, false),
 		top:      &core.Ref{},
 		load:     func(f protocol.CheckoutDiffFile) { generatedLoads.load(app, f) },
@@ -118,11 +121,37 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 		draftCommentText.Set("")
 		draftNote.Set(nil)
 	}
-	cx.OnKey("c", func() {
-		if draftNote.GetUntracked() == nil {
-			addNoteHere()
+	// The Review keys: j/k step through the files, n/p through the changes, whose first line c then writes a note on.
+	runKey := func(id string) bool {
+		switch id {
+		case "review.file.next", "review.file.prev":
+			step := 1
+			if id == "review.file.prev" {
+				step = -1
+			}
+			return nav.file != nil && nav.file(step)
+		case "review.hunk.next", "review.hunk.prev":
+			step := 1
+			if id == "review.hunk.prev" {
+				step = -1
+			}
+			m, ok := nav.hunk(step)
+			if ok {
+				app.SelectedDiffPath.Set(m.path)
+				selectedLines.Set(&diffNoteDraft{Path: m.path, Side: m.side, Start: m.line, End: m.line})
+			}
+			return ok
+		case "review.comment":
+			if draftNote.GetUntracked() == nil {
+				addNoteHere()
+			}
+			return true
 		}
-	})
+		return false
+	}
+	cx.Cleanup(app.DiffReview.BindKeys(runKey))
+	bodyWidth := core.NewSignal(cx, core.Points(0))
+	columnBeside := func() bool { return bodyWidth.Get() >= reviewCommentColumnMinPane }
 
 	runGitOp := func(op func(ctx context.Context, cwd string) error, okMsg string) {
 		ws := app.SelectedWorkspace()
@@ -143,15 +172,6 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 			})
 			refreshDiff()
 		}()
-	}
-
-	// openPRNumber is the open change request of the checkout, which branch mode can post the review comments to.
-	openPRNumber := func() int {
-		st := app.CheckoutStatus.Get()
-		if st == nil || st.PullRequest == nil || st.PullRequest.State != "open" {
-			return 0
-		}
-		return st.PullRequest.Number
 	}
 
 	return core.View{
@@ -249,7 +269,6 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 								OnPress:  addNoteHere,
 							},
 							reviewAgentMenu(cx, app),
-							reviewNotesControls(cx, app, openPRNumber, revealNoteFile.Set),
 							ui.IconButton{
 								Icon:      lucide.RefreshCw,
 								Size:      26,
@@ -263,83 +282,105 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 
 			diffSharedWorktreeHint(cx, app),
 
-			// Changed file tree + stacked diffs
-			core.Show{
-				When: func() bool { return len(visibleFiles.Get()) == 0 },
-				Then: func(cx *core.Scope) core.Node { return diffEmptyState(cx, app) },
-				Else: func(cx *core.Scope) core.Node {
-					return core.View{
-						Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-						Children: []core.Node{
-							// Inline comment composer bar when user clicked "+" on a diff line
-							core.Show{
-								When: func() bool { return draftNote.Get() != nil },
-								Then: func(cx *core.Scope) core.Node {
-									return core.View{
-										Style: core.Style{
-											Direction:  core.Row,
-											AlignItems: core.AlignCenter,
-											Gap:        8,
-											Padding:    core.Symmetric(8, 12),
-											Borders:    core.Edges{Bottom: 1},
-											FlexShrink: core.NoShrink,
-										},
-										StyleFunc: func() core.Style {
-											return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-										},
-										Children: []core.Node{
-											ui.Textf(func() string {
-												if d := draftNote.Get(); d != nil {
-													return d.Path + " " + noteLines(d.Start, d.End)
-												}
-												return ""
-											}, 12, ui.Medium, colors.Muted),
-											core.View{
-												Style: core.Style{FlexGrow: 1},
+			// Changed file tree + stacked diffs, with the comment column beside them, or under them in a narrow pane
+			core.View{
+				Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+				OnLayout: func(b core.Bounds) { bodyWidth.Set(b.Size.Width) },
+				StyleFunc: func() core.Style {
+					if columnBeside() {
+						return core.Style{Direction: core.Row}
+					}
+					return core.Style{Direction: core.Column}
+				},
+				Children: []core.Node{
+					core.Show{
+						When: func() bool { return len(visibleFiles.Get()) == 0 },
+						Then: func(cx *core.Scope) core.Node { return diffEmptyState(cx, app) },
+						Else: func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+								Children: []core.Node{
+									// Inline comment composer bar when user clicked "+" on a diff line
+									core.Show{
+										When: func() bool { return draftNote.Get() != nil },
+										Then: func(cx *core.Scope) core.Node {
+											// Return breaks a line in the note; mod+enter saves it from inside the field.
+											cx.OnKeyWith("mod+enter", core.KeyOptions{When: core.KeyAlways}, saveNote)
+											return core.View{
+												Style: core.Style{
+													Direction:  core.Row,
+													AlignItems: core.AlignCenter,
+													Gap:        8,
+													Padding:    core.Symmetric(8, 12),
+													Borders:    core.Edges{Bottom: 1},
+													FlexShrink: core.NoShrink,
+												},
+												StyleFunc: func() core.Style {
+													return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+												},
 												Children: []core.Node{
-													ui.Input{
-														TestID:      "diff-comment-input",
-														Value:       draftCommentText.Get,
-														OnChange:    draftCommentText.Set,
-														Placeholder: locales.DiffReviewComment(cx),
-														Label:       locales.DiffReviewComment(cx),
-														AutoFocus:   true,
-														OnSubmit:    func(string) { saveNote() },
+													ui.Textf(func() string {
+														if d := draftNote.Get(); d != nil {
+															return d.Path + " " + noteLines(d.Start, d.End)
+														}
+														return ""
+													}, 12, ui.Medium, colors.Muted),
+													core.View{
+														Style: core.Style{FlexGrow: 1},
+														Children: []core.Node{
+															ui.Input{
+																TestID:      "diff-comment-input",
+																Value:       draftCommentText.Get,
+																OnChange:    draftCommentText.Set,
+																Placeholder: locales.DiffReviewComment(cx),
+																Label:       locales.DiffReviewComment(cx),
+																Multiline:   true,
+																AutoFocus:   true,
+																Style:       core.Style{MinHeight: core.Pt(44), MaxHeight: core.Pt(140)},
+															},
+														},
+													},
+													ui.Text(cx.KeyLabel("mod+enter"), 11, ui.Regular, colors.Faint),
+													ui.Button{
+														TestID:   "diff-comment-save",
+														TextFunc: func() string { return locales.ActionSave(cx) },
+														Variant:  ui.ButtonPrimary,
+														Size:     ui.SizeSmall,
+														OnPress:  saveNote,
+													},
+													ui.Button{
+														TextFunc: func() string { return locales.ActionCancel(cx) },
+														Variant:  ui.ButtonGhost,
+														Size:     ui.SizeSmall,
+														OnPress:  func() { draftNote.Set(nil) },
 													},
 												},
-											},
-											ui.Button{
-												TestID:   "diff-comment-save",
-												TextFunc: func() string { return locales.ActionSave(cx) },
-												Variant:  ui.ButtonPrimary,
-												Size:     ui.SizeSmall,
-												OnPress:  saveNote,
-											},
-											ui.Button{
-												TextFunc: func() string { return locales.ActionCancel(cx) },
-												Variant:  ui.ButtonGhost,
-												Size:     ui.SizeSmall,
-												OnPress:  func() { draftNote.Set(nil) },
-											},
+											}
 										},
-									}
-								},
-							},
+									},
 
-							diffFilesView(cx, app, visibleFiles.Get, runGitOp, noteHooks, stackHooks),
+									diffFilesView(cx, app, visibleFiles.Get, runGitOp, noteHooks, stackHooks),
+								},
+							}
 						},
-					}
+					},
+					core.View{
+						StyleFunc: func() core.Style {
+							if columnBeside() {
+								return core.Style{Width: core.Pt(reviewCommentColumnWidth), FlexShrink: core.NoShrink, MinHeight: core.Pt(0), Borders: core.Edges{Left: 1}, BorderColors: core.EdgeColors{Left: colors.Line()}}
+							}
+							return core.Style{Height: core.Pct(40), FlexShrink: core.NoShrink, MinHeight: core.Pt(0), Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: colors.Line()}}
+						},
+						Children: []core.Node{reviewCommentColumn(cx, app, revealNoteFile.Set)},
+					},
 				},
 			},
+
+			shortcuts.ScopedBindings(app, state.ScopeReview, func(id string) {
+				if a, ok := state.ShortcutActionByID(id); ok && a.Run != nil {
+					a.Run(app)
+				}
+			}),
 		},
 	}
-}
-
-// diffContents maps each diff file to its new content, for review prompts that quote lines around a comment.
-func diffContents(app *state.AppState) map[string]string {
-	byPath := make(map[string]string)
-	for _, f := range app.DiffFiles.GetUntracked() {
-		byPath[f.Path] = f.NewContent
-	}
-	return byPath
 }

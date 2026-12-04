@@ -58,8 +58,20 @@ func Label(cx *core.Scope, id string) string {
 		return locales.ShellNewTerminal(cx)
 	case "file.save":
 		return locales.EditorSave(cx)
+	case "review.file.next":
+		return locales.ReviewNextFile(cx)
+	case "review.file.prev":
+		return locales.ReviewPrevFile(cx)
+	case "review.hunk.next":
+		return locales.ReviewNextHunk(cx)
+	case "review.hunk.prev":
+		return locales.ReviewPrevHunk(cx)
+	case "review.comment":
+		return locales.DiffReviewComment(cx)
 	case "review.sendNotes":
 		return locales.DiffSendNotesShortcut(cx)
+	case "review.sendNotesTo":
+		return locales.DiffSendToChoose(cx)
 	case "nav.fleet":
 		return locales.NavFleet(cx)
 	case "nav.bots":

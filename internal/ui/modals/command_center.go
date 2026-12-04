@@ -154,6 +154,8 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			sh.OnboardingOpen.Set(true)
 		case strings.HasPrefix(id, "shortcut:"):
 			run(strings.TrimPrefix(id, "shortcut:"))
+		case strings.HasPrefix(id, "review:"):
+			run(strings.TrimPrefix(id, "review:"))
 		case id == "action:archive-selected":
 			sh.RequestArchiveWorkspaces(sh.SelectedWorkspaceIDs.GetUntracked())
 		case strings.HasPrefix(id, "group:"):
@@ -394,6 +396,15 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 		{state.PaneScripts, locales.PaneScripts(cx), lucide.Play},
 	} {
 		out = append(out, base.CommandItem{ID: "pane:" + string(p.kind), Label: p.label, Group: panes, Icon: p.icon()})
+	}
+	// The Review pane's keys work only while it shows; their rows run them there, opening it first.
+	if app.SelectedWorkspaceID.Get() != "" {
+		review := locales.PaneDiff(cx)
+		for _, a := range state.ShortcutActions {
+			if a.Scope == state.ScopeReview {
+				out = append(out, base.CommandItem{ID: "review:" + a.ID, Label: shortcuts.Label(cx, a.ID), Group: review, Icon: lucide.GitCompare(), Shortcut: app.Shell.ShortcutCombo(a.ID)})
+			}
+		}
 	}
 	out = append(out, base.CommandItem{ID: "action:copy-browser-host", Label: locales.BrowserCopyHostName(cx), Description: app.Browser.HostLabel, Group: panes, Icon: lucide.Copy()})
 

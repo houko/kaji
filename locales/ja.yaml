@@ -445,11 +445,11 @@ diffUnified:
 diffSplit:
   message: 分割
 diffWorkingTree:
-  message: 作業ツリー
+  message: 未コミット
 diffStaged:
   message: ステージ済み
 diffBranchBase:
-  message: ブランチ比較
+  message: コミット
 diffStageAll:
   message: すべてステージ
 diffUnstageAll:
@@ -468,12 +468,8 @@ diffNoChanges:
   message: 作業ツリーはクリーンです
 diffReviewComment:
   message: レビューコメントを追加
-diffSendReview:
-  message: レビューをエージェントに送信
 diffPostPRReview:
   message: PR レビューとして投稿
-diffNotes:
-  message: メモ
 diffNoteResolve:
   message: 解決
 diffNoteReopen:
@@ -485,17 +481,53 @@ diffNoteOutdated:
 diffNoteSent:
   message: 送信済み
 diffSendNotesTo:
-  message: メモの送信先
+  message: コメントの送信先
 diffSendNotesNewAgent:
   message: 新しいエージェント
 diffSendNotesShortcut:
-  message: レビューメモをエージェントに送信
+  message: コメントをエージェントに送信
 diffNotesClearAll:
   message: すべてクリア
 diffNotesClearTitle:
   message: すべてのメモをクリアしますか？
 diffNotesClearDescription:
   message: "{count, plural, other {このワークスペースの # 件のメモをすべてのデバイスから削除します。}}"
+diffComments:
+  message: "{count, plural, other {# 件のコメント}}"
+diffCommentsFilter:
+  message: 表示するコメント
+diffCommentsAll:
+  message: すべて
+diffCommentsLocal:
+  message: ローカル
+diffCommentsPR:
+  message: PR
+diffCommentsEmpty:
+  message: コメントはありません
+diffCommentToComposer:
+  message: コンポーザー
+diffCommentToComposerLabel:
+  message: コンポーザーに引用
+diffCommentQuoted:
+  message: コンポーザーに引用しました
+diffThreadToAgent:
+  message: エージェントへ
+diffSendTo:
+  message: "{agent} に送信"
+diffSendToNewAgent:
+  message: 新しいエージェントに送信
+diffSendToChoose:
+  message: 送信先…
+reviewNextFile:
+  message: 次のファイル
+reviewPrevFile:
+  message: 前のファイル
+reviewNextHunk:
+  message: 次の変更
+reviewPrevHunk:
+  message: 前の変更
+gitPRThreadsUnresolved:
+  message: "{count, plural, other {未解決 # 件 → Review}}"
 diffReviewAgent:
   message: レビュー
 diffReviewAgentChecks:
@@ -2339,7 +2371,7 @@ gitReviews:
 gitReviewsEmpty:
   message: レビューやコメントはまだありません
 diffAllChanges:
-  message: すべての変更
+  message: ブランチ vs ベース
 diffIgnoreWhitespace:
   message: 空白の変更を隠す
 diffBinaryFile:
@@ -2412,8 +2444,6 @@ gitPRAddToChat:
   message: チャットに追加
 gitPRCheckout:
   message: チェックアウト
-gitPRThreadResolved:
-  message: 解決済み
 gitPRThreadOutdated:
   message: 古い差分
 gitPRReviewApproved:
@@ -2432,12 +2462,6 @@ gitPRThreadResolve:
   message: 解決済みにする
 gitPRThreadUnresolve:
   message: 未解決に戻す
-gitPRThreadSelect:
-  message: スレッドを選択
-gitPRQueueForAgent:
-  message: "{count, plural, other {# 件のスレッドをエージェントに渡す}}"
-gitPRQueued:
-  message: "{count, plural, other {# 件のスレッドをエージェントに渡しました}}"
 gitPRReview:
   message: レビュー
 gitPRReviewBodyPlaceholder:

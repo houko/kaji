@@ -106,6 +106,9 @@ var Parameters = map[string][]string{
 	"PromptCanceledByPlugin":            {"plugin", "reason"},
 	"PromptCanceledByPluginNoReason":    {"plugin"},
 	"DiffNotesClearDescription":         {"count"},
+	"DiffComments":                      {"count"},
+	"DiffSendTo":                        {"agent"},
+	"GitPRThreadsUnresolved":            {"count"},
 	"ReviewProgress":                    {"count"},
 	"ReviewSummary":                     {"count"},
 	"ReviewSummaryErrors":               {"count"},
@@ -194,8 +197,6 @@ var Parameters = map[string][]string{
 	"DiffTurnOption":                    {"number", "prompt"},
 	"DiffTurnStat":                      {"additions", "deletions", "files"},
 	"DiffGeneratedFiles":                {"count"},
-	"GitPRQueueForAgent":                {"count"},
-	"GitPRQueued":                       {"count"},
 	"GitPRReviewPosted":                 {"count"},
 	"WorkspaceUntrustedBanner":          {"number", "repository"},
 	"GitForgeIssuesTitle":               {"forge"},
@@ -393,6 +394,9 @@ type Translation struct {
 	PromptCanceledByPlugin            func(plugin string, reason string) string
 	PromptCanceledByPluginNoReason    func(plugin string) string
 	DiffNotesClearDescription         func(count int) string
+	DiffComments                      func(count int) string
+	DiffSendTo                        func(agent string) string
+	GitPRThreadsUnresolved            func(count int) string
 	ReviewProgress                    func(count int) string
 	ReviewSummary                     func(count int) string
 	ReviewSummaryErrors               func(count int) string
@@ -481,8 +485,6 @@ type Translation struct {
 	DiffTurnOption                    func(number string, prompt string) string
 	DiffTurnStat                      func(additions string, deletions string, files int) string
 	DiffGeneratedFiles                func(count int) string
-	GitPRQueueForAgent                func(count int) string
-	GitPRQueued                       func(count int) string
 	GitPRReviewPosted                 func(count int) string
 	WorkspaceUntrustedBanner          func(number string, repository string) string
 	GitForgeIssuesTitle               func(forge string) string
@@ -790,9 +792,7 @@ const (
 	textDiffCommitPlaceholder
 	textDiffNoChanges
 	textDiffReviewComment
-	textDiffSendReview
 	textDiffPostPRReview
-	textDiffNotes
 	textDiffNoteResolve
 	textDiffNoteReopen
 	textDiffNoteResolved
@@ -803,6 +803,21 @@ const (
 	textDiffSendNotesShortcut
 	textDiffNotesClearAll
 	textDiffNotesClearTitle
+	textDiffCommentsFilter
+	textDiffCommentsAll
+	textDiffCommentsLocal
+	textDiffCommentsPR
+	textDiffCommentsEmpty
+	textDiffCommentToComposer
+	textDiffCommentToComposerLabel
+	textDiffCommentQuoted
+	textDiffThreadToAgent
+	textDiffSendToNewAgent
+	textDiffSendToChoose
+	textReviewNextFile
+	textReviewPrevFile
+	textReviewNextHunk
+	textReviewPrevHunk
 	textDiffReviewAgent
 	textDiffReviewAgentChecks
 	textDiffReviewAgentAllChecks
@@ -1673,7 +1688,6 @@ const (
 	textGitPRChecks
 	textGitPRAddToChat
 	textGitPRCheckout
-	textGitPRThreadResolved
 	textGitPRThreadOutdated
 	textGitPRReviewApproved
 	textGitPRReviewChangesRequested
@@ -1683,7 +1697,6 @@ const (
 	textGitPRThreadSend
 	textGitPRThreadResolve
 	textGitPRThreadUnresolve
-	textGitPRThreadSelect
 	textGitPRReview
 	textGitPRReviewBodyPlaceholder
 	textGitPRReviewEventComment
@@ -2425,9 +2438,7 @@ var keyOfText = [numTexts]string{
 	"diffCommitPlaceholder",
 	"diffNoChanges",
 	"diffReviewComment",
-	"diffSendReview",
 	"diffPostPRReview",
-	"diffNotes",
 	"diffNoteResolve",
 	"diffNoteReopen",
 	"diffNoteResolved",
@@ -2438,6 +2449,21 @@ var keyOfText = [numTexts]string{
 	"diffSendNotesShortcut",
 	"diffNotesClearAll",
 	"diffNotesClearTitle",
+	"diffCommentsFilter",
+	"diffCommentsAll",
+	"diffCommentsLocal",
+	"diffCommentsPR",
+	"diffCommentsEmpty",
+	"diffCommentToComposer",
+	"diffCommentToComposerLabel",
+	"diffCommentQuoted",
+	"diffThreadToAgent",
+	"diffSendToNewAgent",
+	"diffSendToChoose",
+	"reviewNextFile",
+	"reviewPrevFile",
+	"reviewNextHunk",
+	"reviewPrevHunk",
 	"diffReviewAgent",
 	"diffReviewAgentChecks",
 	"diffReviewAgentAllChecks",
@@ -3308,7 +3334,6 @@ var keyOfText = [numTexts]string{
 	"gitPRChecks",
 	"gitPRAddToChat",
 	"gitPRCheckout",
-	"gitPRThreadResolved",
 	"gitPRThreadOutdated",
 	"gitPRReviewApproved",
 	"gitPRReviewChangesRequested",
@@ -3318,7 +3343,6 @@ var keyOfText = [numTexts]string{
 	"gitPRThreadSend",
 	"gitPRThreadResolve",
 	"gitPRThreadUnresolve",
-	"gitPRThreadSelect",
 	"gitPRReview",
 	"gitPRReviewBodyPlaceholder",
 	"gitPRReviewEventComment",
@@ -4046,9 +4070,9 @@ var textsEn = i18n.NewTexts(""+
 	"Approve every edit and command"+
 	"Unified"+
 	"Split"+
-	"Working tree"+
+	"Uncommitted"+
 	"Staged"+
-	"Branch diff"+
+	"Commits"+
 	"Stage all"+
 	"Unstage all"+
 	"Stage"+
@@ -4058,19 +4082,32 @@ var textsEn = i18n.NewTexts(""+
 	"Commit message..."+
 	"Working tree clean"+
 	"Add review comment"+
-	"Send review to agent"+
 	"Post as PR review"+
-	"Notes"+
 	"Resolve"+
 	"Reopen"+
 	"Resolved"+
 	"Outdated"+
 	"Sent"+
-	"Send notes to"+
+	"Send comments to"+
 	"New agent"+
-	"Send review notes to agent"+
+	"Send comments to agent"+
 	"Clear all"+
 	"Clear all notes?"+
+	"Show comments"+
+	"All"+
+	"Local"+
+	"PR"+
+	"No comments"+
+	"Composer"+
+	"Quote in the composer"+
+	"Quoted in the composer"+
+	"To agent"+
+	"Send to new agent"+
+	"Send to…"+
+	"Next file"+
+	"Previous file"+
+	"Next change"+
+	"Previous change"+
 	"Review"+
 	"Checks"+
 	"All applicable checks"+
@@ -4907,7 +4944,7 @@ var textsEn = i18n.NewTexts(""+
 	"Send logs to agent"+
 	"Reviews"+
 	"No reviews or comments yet"+
-	"All changes"+
+	"Branch vs base"+
 	"Hide whitespace"+
 	"Binary file not shown"+
 	"File too large to display"+
@@ -4941,7 +4978,6 @@ var textsEn = i18n.NewTexts(""+
 	"Checks"+
 	"Add to chat"+
 	"Check out"+
-	"Resolved"+
 	"Outdated"+
 	"Approved"+
 	"Changes requested"+
@@ -4951,7 +4987,6 @@ var textsEn = i18n.NewTexts(""+
 	"Send reply"+
 	"Resolve"+
 	"Unresolve"+
-	"Select thread"+
 	"Review"+
 	"Review summary (Markdown)"+
 	"Comment"+
@@ -5676,9 +5711,9 @@ var textsEn = i18n.NewTexts(""+
 		30,
 		7,
 		5,
-		12,
-		6,
 		11,
+		6,
+		7,
 		9,
 		11,
 		5,
@@ -5688,19 +5723,32 @@ var textsEn = i18n.NewTexts(""+
 		17,
 		18,
 		18,
-		20,
 		17,
-		5,
 		7,
 		6,
 		8,
 		8,
 		4,
-		13,
+		16,
 		9,
-		26,
+		22,
 		9,
 		16,
+		13,
+		3,
+		5,
+		2,
+		11,
+		8,
+		21,
+		22,
+		8,
+		17,
+		10,
+		9,
+		13,
+		11,
+		15,
 		6,
 		6,
 		21,
@@ -6537,7 +6585,7 @@ var textsEn = i18n.NewTexts(""+
 		18,
 		7,
 		26,
-		11,
+		14,
 		15,
 		21,
 		25,
@@ -6573,7 +6621,6 @@ var textsEn = i18n.NewTexts(""+
 		9,
 		8,
 		8,
-		8,
 		17,
 		9,
 		5,
@@ -6581,7 +6628,6 @@ var textsEn = i18n.NewTexts(""+
 		10,
 		7,
 		9,
-		13,
 		6,
 		25,
 		7,
@@ -7309,9 +7355,9 @@ var textsJa = i18n.NewTexts(""+
 	"すべての編集とコマンドを承認"+
 	"統合"+
 	"分割"+
-	"作業ツリー"+
+	"未コミット"+
 	"ステージ済み"+
-	"ブランチ比較"+
+	"コミット"+
 	"すべてステージ"+
 	"すべてアンステージ"+
 	"ステージ"+
@@ -7321,19 +7367,32 @@ var textsJa = i18n.NewTexts(""+
 	"コミットメッセージ..."+
 	"作業ツリーはクリーンです"+
 	"レビューコメントを追加"+
-	"レビューをエージェントに送信"+
 	"PR レビューとして投稿"+
-	"メモ"+
 	"解決"+
 	"再開"+
 	"解決済み"+
 	"古い"+
 	"送信済み"+
-	"メモの送信先"+
+	"コメントの送信先"+
 	"新しいエージェント"+
-	"レビューメモをエージェントに送信"+
+	"コメントをエージェントに送信"+
 	"すべてクリア"+
 	"すべてのメモをクリアしますか？"+
+	"表示するコメント"+
+	"すべて"+
+	"ローカル"+
+	"PR"+
+	"コメントはありません"+
+	"コンポーザー"+
+	"コンポーザーに引用"+
+	"コンポーザーに引用しました"+
+	"エージェントへ"+
+	"新しいエージェントに送信"+
+	"送信先…"+
+	"次のファイル"+
+	"前のファイル"+
+	"次の変更"+
+	"前の変更"+
 	"レビュー"+
 	"チェック"+
 	"該当するすべてのチェック"+
@@ -8170,7 +8229,7 @@ var textsJa = i18n.NewTexts(""+
 	"ログをエージェントに送信"+
 	"レビュー"+
 	"レビューやコメントはまだありません"+
-	"すべての変更"+
+	"ブランチ vs ベース"+
 	"空白の変更を隠す"+
 	"バイナリファイルは表示されません"+
 	"ファイルが大きすぎるため表示できません"+
@@ -8204,7 +8263,6 @@ var textsJa = i18n.NewTexts(""+
 	"チェック"+
 	"チャットに追加"+
 	"チェックアウト"+
-	"解決済み"+
 	"古い差分"+
 	"承認"+
 	"変更を要求"+
@@ -8214,7 +8272,6 @@ var textsJa = i18n.NewTexts(""+
 	"返信を送信"+
 	"解決済みにする"+
 	"未解決に戻す"+
-	"スレッドを選択"+
 	"レビュー"+
 	"レビューの概要（Markdown）"+
 	"コメント"+
@@ -8941,7 +8998,7 @@ var textsJa = i18n.NewTexts(""+
 		6,
 		15,
 		18,
-		18,
+		12,
 		21,
 		27,
 		12,
@@ -8951,19 +9008,32 @@ var textsJa = i18n.NewTexts(""+
 		30,
 		36,
 		33,
-		42,
 		30,
 		6,
 		6,
-		6,
 		12,
 		6,
 		12,
-		18,
+		24,
 		27,
-		48,
+		42,
 		18,
 		45,
+		24,
+		9,
+		12,
+		2,
+		30,
+		18,
+		27,
+		39,
+		21,
+		36,
+		12,
+		18,
+		18,
+		12,
+		12,
 		12,
 		12,
 		36,
@@ -9800,7 +9870,7 @@ var textsJa = i18n.NewTexts(""+
 		36,
 		12,
 		51,
-		18,
+		25,
 		24,
 		48,
 		57,
@@ -9835,7 +9905,6 @@ var textsJa = i18n.NewTexts(""+
 		21,
 		21,
 		12,
-		12,
 		6,
 		15,
 		12,
@@ -9844,7 +9913,6 @@ var textsJa = i18n.NewTexts(""+
 		15,
 		21,
 		18,
-		21,
 		12,
 		35,
 		12,
@@ -10572,9 +10640,9 @@ var textsZhHans = i18n.NewTexts(""+
 	"批准所有编辑和命令"+
 	"统一视图"+
 	"分栏视图"+
-	"工作区更改"+
+	"未提交"+
 	"已暂存"+
-	"分支对比"+
+	"提交"+
 	"全部暂存"+
 	"取消全部暂存"+
 	"暂存"+
@@ -10584,19 +10652,32 @@ var textsZhHans = i18n.NewTexts(""+
 	"输入提交说明..."+
 	"工作区干净"+
 	"添加评审意见"+
-	"发送评审给智能体"+
 	"作为 PR 评审发布"+
-	"批注"+
 	"解决"+
 	"重新打开"+
 	"已解决"+
 	"已过时"+
 	"已发送"+
-	"发送批注给"+
+	"发送意见给"+
 	"新智能体"+
-	"发送评审批注给智能体"+
+	"发送审阅意见给智能体"+
 	"全部清除"+
 	"清除全部批注？"+
+	"显示意见"+
+	"全部"+
+	"本地"+
+	"PR"+
+	"暂无意见"+
+	"composer"+
+	"引用到输入框"+
+	"已引用到输入框"+
+	"交给智能体"+
+	"发给新智能体"+
+	"发给…"+
+	"下一个文件"+
+	"上一个文件"+
+	"下一处改动"+
+	"上一处改动"+
 	"审查"+
 	"检查项"+
 	"所有适用的检查项"+
@@ -11433,7 +11514,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"将日志交给智能体"+
 	"评审"+
 	"暂无评审或评论"+
-	"全部更改"+
+	"分支 vs base"+
 	"隐藏空白更改"+
 	"二进制文件不显示"+
 	"文件过大，无法显示"+
@@ -11467,7 +11548,6 @@ var textsZhHans = i18n.NewTexts(""+
 	"检查项"+
 	"添加到对话"+
 	"检出"+
-	"已解决"+
 	"已过时"+
 	"已批准"+
 	"要求修改"+
@@ -11477,7 +11557,6 @@ var textsZhHans = i18n.NewTexts(""+
 	"发送回复"+
 	"标记为已解决"+
 	"重新打开"+
-	"选择讨论"+
 	"评审"+
 	"评审总结（Markdown）"+
 	"评论"+
@@ -12202,9 +12281,9 @@ var textsZhHans = i18n.NewTexts(""+
 		27,
 		12,
 		12,
-		15,
 		9,
-		12,
+		9,
+		6,
 		12,
 		18,
 		6,
@@ -12214,9 +12293,7 @@ var textsZhHans = i18n.NewTexts(""+
 		21,
 		15,
 		18,
-		24,
 		22,
-		6,
 		6,
 		12,
 		9,
@@ -12227,6 +12304,21 @@ var textsZhHans = i18n.NewTexts(""+
 		30,
 		12,
 		21,
+		12,
+		6,
+		6,
+		2,
+		12,
+		8,
+		18,
+		21,
+		15,
+		18,
+		9,
+		15,
+		15,
+		15,
+		15,
 		6,
 		9,
 		24,
@@ -13063,7 +13155,7 @@ var textsZhHans = i18n.NewTexts(""+
 		24,
 		6,
 		21,
-		12,
+		14,
 		18,
 		24,
 		27,
@@ -13099,14 +13191,12 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		9,
 		9,
-		9,
 		12,
 		9,
 		6,
 		26,
 		12,
 		18,
-		12,
 		12,
 		6,
 		26,
@@ -13913,6 +14003,15 @@ func Supply(lang string, t Translation) {
 	if t.DiffNotesClearDescription != nil {
 		s.DiffNotesClearDescription = t.DiffNotesClearDescription
 	}
+	if t.DiffComments != nil {
+		s.DiffComments = t.DiffComments
+	}
+	if t.DiffSendTo != nil {
+		s.DiffSendTo = t.DiffSendTo
+	}
+	if t.GitPRThreadsUnresolved != nil {
+		s.GitPRThreadsUnresolved = t.GitPRThreadsUnresolved
+	}
 	if t.ReviewProgress != nil {
 		s.ReviewProgress = t.ReviewProgress
 	}
@@ -14176,12 +14275,6 @@ func Supply(lang string, t Translation) {
 	}
 	if t.DiffGeneratedFiles != nil {
 		s.DiffGeneratedFiles = t.DiffGeneratedFiles
-	}
-	if t.GitPRQueueForAgent != nil {
-		s.GitPRQueueForAgent = t.GitPRQueueForAgent
-	}
-	if t.GitPRQueued != nil {
-		s.GitPRQueued = t.GitPRQueued
 	}
 	if t.GitPRReviewPosted != nil {
 		s.GitPRReviewPosted = t.GitPRReviewPosted
@@ -17455,7 +17548,7 @@ func DiffSplit(cx *core.Scope) string { return For(cx).DiffSplit() }
 // DiffSplit is the package's DiffSplit in the language of msgs.
 func (msgs Messages) DiffSplit() string { return msgs.text(textDiffSplit) }
 
-// DiffWorkingTree says "Working tree"
+// DiffWorkingTree says "Uncommitted"
 // in the language the app shows under cx.
 func DiffWorkingTree(cx *core.Scope) string { return For(cx).DiffWorkingTree() }
 
@@ -17469,7 +17562,7 @@ func DiffStaged(cx *core.Scope) string { return For(cx).DiffStaged() }
 // DiffStaged is the package's DiffStaged in the language of msgs.
 func (msgs Messages) DiffStaged() string { return msgs.text(textDiffStaged) }
 
-// DiffBranchBase says "Branch diff"
+// DiffBranchBase says "Commits"
 // in the language the app shows under cx.
 func DiffBranchBase(cx *core.Scope) string { return For(cx).DiffBranchBase() }
 
@@ -17539,26 +17632,12 @@ func DiffReviewComment(cx *core.Scope) string { return For(cx).DiffReviewComment
 // DiffReviewComment is the package's DiffReviewComment in the language of msgs.
 func (msgs Messages) DiffReviewComment() string { return msgs.text(textDiffReviewComment) }
 
-// DiffSendReview says "Send review to agent"
-// in the language the app shows under cx.
-func DiffSendReview(cx *core.Scope) string { return For(cx).DiffSendReview() }
-
-// DiffSendReview is the package's DiffSendReview in the language of msgs.
-func (msgs Messages) DiffSendReview() string { return msgs.text(textDiffSendReview) }
-
 // DiffPostPRReview says "Post as PR review"
 // in the language the app shows under cx.
 func DiffPostPRReview(cx *core.Scope) string { return For(cx).DiffPostPRReview() }
 
 // DiffPostPRReview is the package's DiffPostPRReview in the language of msgs.
 func (msgs Messages) DiffPostPRReview() string { return msgs.text(textDiffPostPRReview) }
-
-// DiffNotes says "Notes"
-// in the language the app shows under cx.
-func DiffNotes(cx *core.Scope) string { return For(cx).DiffNotes() }
-
-// DiffNotes is the package's DiffNotes in the language of msgs.
-func (msgs Messages) DiffNotes() string { return msgs.text(textDiffNotes) }
 
 // DiffNoteResolve says "Resolve"
 // in the language the app shows under cx.
@@ -17595,7 +17674,7 @@ func DiffNoteSent(cx *core.Scope) string { return For(cx).DiffNoteSent() }
 // DiffNoteSent is the package's DiffNoteSent in the language of msgs.
 func (msgs Messages) DiffNoteSent() string { return msgs.text(textDiffNoteSent) }
 
-// DiffSendNotesTo says "Send notes to"
+// DiffSendNotesTo says "Send comments to"
 // in the language the app shows under cx.
 func DiffSendNotesTo(cx *core.Scope) string { return For(cx).DiffSendNotesTo() }
 
@@ -17609,7 +17688,7 @@ func DiffSendNotesNewAgent(cx *core.Scope) string { return For(cx).DiffSendNotes
 // DiffSendNotesNewAgent is the package's DiffSendNotesNewAgent in the language of msgs.
 func (msgs Messages) DiffSendNotesNewAgent() string { return msgs.text(textDiffSendNotesNewAgent) }
 
-// DiffSendNotesShortcut says "Send review notes to agent"
+// DiffSendNotesShortcut says "Send comments to agent"
 // in the language the app shows under cx.
 func DiffSendNotesShortcut(cx *core.Scope) string { return For(cx).DiffSendNotesShortcut() }
 
@@ -17675,6 +17754,230 @@ func (msgs Messages) DiffNotesClearDescription(count int) string {
 				b.WriteString("将在所有设备上删除此工作区的 ")
 				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
 				b.WriteString(" 条批注。")
+			}
+			return b.String()
+		}
+	}
+}
+
+// DiffComments says "{count, plural, one {# comment} other {# comments}}"
+// in the language the app shows under cx.
+func DiffComments(cx *core.Scope, count int) string { return For(cx).DiffComments(count) }
+
+// DiffComments is the package's DiffComments in the language of msgs.
+func (msgs Messages) DiffComments(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DiffComments(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DiffComments; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" comment")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" comments")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件のコメント")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 条意见")
+			}
+			return b.String()
+		}
+	}
+}
+
+// DiffCommentsFilter says "Show comments"
+// in the language the app shows under cx.
+func DiffCommentsFilter(cx *core.Scope) string { return For(cx).DiffCommentsFilter() }
+
+// DiffCommentsFilter is the package's DiffCommentsFilter in the language of msgs.
+func (msgs Messages) DiffCommentsFilter() string { return msgs.text(textDiffCommentsFilter) }
+
+// DiffCommentsAll says "All"
+// in the language the app shows under cx.
+func DiffCommentsAll(cx *core.Scope) string { return For(cx).DiffCommentsAll() }
+
+// DiffCommentsAll is the package's DiffCommentsAll in the language of msgs.
+func (msgs Messages) DiffCommentsAll() string { return msgs.text(textDiffCommentsAll) }
+
+// DiffCommentsLocal says "Local"
+// in the language the app shows under cx.
+func DiffCommentsLocal(cx *core.Scope) string { return For(cx).DiffCommentsLocal() }
+
+// DiffCommentsLocal is the package's DiffCommentsLocal in the language of msgs.
+func (msgs Messages) DiffCommentsLocal() string { return msgs.text(textDiffCommentsLocal) }
+
+// DiffCommentsPR says "PR"
+// in the language the app shows under cx.
+func DiffCommentsPR(cx *core.Scope) string { return For(cx).DiffCommentsPR() }
+
+// DiffCommentsPR is the package's DiffCommentsPR in the language of msgs.
+func (msgs Messages) DiffCommentsPR() string { return msgs.text(textDiffCommentsPR) }
+
+// DiffCommentsEmpty says "No comments"
+// in the language the app shows under cx.
+func DiffCommentsEmpty(cx *core.Scope) string { return For(cx).DiffCommentsEmpty() }
+
+// DiffCommentsEmpty is the package's DiffCommentsEmpty in the language of msgs.
+func (msgs Messages) DiffCommentsEmpty() string { return msgs.text(textDiffCommentsEmpty) }
+
+// DiffCommentToComposer says "Composer"
+// in the language the app shows under cx.
+func DiffCommentToComposer(cx *core.Scope) string { return For(cx).DiffCommentToComposer() }
+
+// DiffCommentToComposer is the package's DiffCommentToComposer in the language of msgs.
+func (msgs Messages) DiffCommentToComposer() string { return msgs.text(textDiffCommentToComposer) }
+
+// DiffCommentToComposerLabel says "Quote in the composer"
+// in the language the app shows under cx.
+func DiffCommentToComposerLabel(cx *core.Scope) string { return For(cx).DiffCommentToComposerLabel() }
+
+// DiffCommentToComposerLabel is the package's DiffCommentToComposerLabel in the language of msgs.
+func (msgs Messages) DiffCommentToComposerLabel() string {
+	return msgs.text(textDiffCommentToComposerLabel)
+}
+
+// DiffCommentQuoted says "Quoted in the composer"
+// in the language the app shows under cx.
+func DiffCommentQuoted(cx *core.Scope) string { return For(cx).DiffCommentQuoted() }
+
+// DiffCommentQuoted is the package's DiffCommentQuoted in the language of msgs.
+func (msgs Messages) DiffCommentQuoted() string { return msgs.text(textDiffCommentQuoted) }
+
+// DiffThreadToAgent says "To agent"
+// in the language the app shows under cx.
+func DiffThreadToAgent(cx *core.Scope) string { return For(cx).DiffThreadToAgent() }
+
+// DiffThreadToAgent is the package's DiffThreadToAgent in the language of msgs.
+func (msgs Messages) DiffThreadToAgent() string { return msgs.text(textDiffThreadToAgent) }
+
+// DiffSendTo says "Send to {agent}"
+// in the language the app shows under cx.
+func DiffSendTo(cx *core.Scope, agent string) string { return For(cx).DiffSendTo(agent) }
+
+// DiffSendTo is the package's DiffSendTo in the language of msgs.
+func (msgs Messages) DiffSendTo(agent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DiffSendTo(agent))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DiffSendTo; f != nil {
+			return f(agent)
+		}
+		switch lang {
+		case "", "en":
+			return "Send to " + msgs.arg(agent)
+		case "ja":
+			return agent + " に送信"
+		case "zh-Hans":
+			return "发给 " + agent
+		}
+	}
+}
+
+// DiffSendToNewAgent says "Send to new agent"
+// in the language the app shows under cx.
+func DiffSendToNewAgent(cx *core.Scope) string { return For(cx).DiffSendToNewAgent() }
+
+// DiffSendToNewAgent is the package's DiffSendToNewAgent in the language of msgs.
+func (msgs Messages) DiffSendToNewAgent() string { return msgs.text(textDiffSendToNewAgent) }
+
+// DiffSendToChoose says "Send to…"
+// in the language the app shows under cx.
+func DiffSendToChoose(cx *core.Scope) string { return For(cx).DiffSendToChoose() }
+
+// DiffSendToChoose is the package's DiffSendToChoose in the language of msgs.
+func (msgs Messages) DiffSendToChoose() string { return msgs.text(textDiffSendToChoose) }
+
+// ReviewNextFile says "Next file"
+// in the language the app shows under cx.
+func ReviewNextFile(cx *core.Scope) string { return For(cx).ReviewNextFile() }
+
+// ReviewNextFile is the package's ReviewNextFile in the language of msgs.
+func (msgs Messages) ReviewNextFile() string { return msgs.text(textReviewNextFile) }
+
+// ReviewPrevFile says "Previous file"
+// in the language the app shows under cx.
+func ReviewPrevFile(cx *core.Scope) string { return For(cx).ReviewPrevFile() }
+
+// ReviewPrevFile is the package's ReviewPrevFile in the language of msgs.
+func (msgs Messages) ReviewPrevFile() string { return msgs.text(textReviewPrevFile) }
+
+// ReviewNextHunk says "Next change"
+// in the language the app shows under cx.
+func ReviewNextHunk(cx *core.Scope) string { return For(cx).ReviewNextHunk() }
+
+// ReviewNextHunk is the package's ReviewNextHunk in the language of msgs.
+func (msgs Messages) ReviewNextHunk() string { return msgs.text(textReviewNextHunk) }
+
+// ReviewPrevHunk says "Previous change"
+// in the language the app shows under cx.
+func ReviewPrevHunk(cx *core.Scope) string { return For(cx).ReviewPrevHunk() }
+
+// ReviewPrevHunk is the package's ReviewPrevHunk in the language of msgs.
+func (msgs Messages) ReviewPrevHunk() string { return msgs.text(textReviewPrevHunk) }
+
+// GitPRThreadsUnresolved says "{count, plural, one {# unresolved thread → Review} other {# unresolved threads → Review}}"
+// in the language the app shows under cx.
+func GitPRThreadsUnresolved(cx *core.Scope, count int) string {
+	return For(cx).GitPRThreadsUnresolved(count)
+}
+
+// GitPRThreadsUnresolved is the package's GitPRThreadsUnresolved in the language of msgs.
+func (msgs Messages) GitPRThreadsUnresolved(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitPRThreadsUnresolved(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitPRThreadsUnresolved; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" unresolved thread → Review")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" unresolved threads → Review")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("未解決 ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件 → Review")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个未解决 → Review")
 			}
 			return b.String()
 		}
@@ -26259,7 +26562,7 @@ func GitReviewsEmpty(cx *core.Scope) string { return For(cx).GitReviewsEmpty() }
 // GitReviewsEmpty is the package's GitReviewsEmpty in the language of msgs.
 func (msgs Messages) GitReviewsEmpty() string { return msgs.text(textGitReviewsEmpty) }
 
-// DiffAllChanges says "All changes"
+// DiffAllChanges says "Branch vs base"
 // in the language the app shows under cx.
 func DiffAllChanges(cx *core.Scope) string { return For(cx).DiffAllChanges() }
 
@@ -26631,13 +26934,6 @@ func GitPRCheckout(cx *core.Scope) string { return For(cx).GitPRCheckout() }
 // GitPRCheckout is the package's GitPRCheckout in the language of msgs.
 func (msgs Messages) GitPRCheckout() string { return msgs.text(textGitPRCheckout) }
 
-// GitPRThreadResolved says "Resolved"
-// in the language the app shows under cx.
-func GitPRThreadResolved(cx *core.Scope) string { return For(cx).GitPRThreadResolved() }
-
-// GitPRThreadResolved is the package's GitPRThreadResolved in the language of msgs.
-func (msgs Messages) GitPRThreadResolved() string { return msgs.text(textGitPRThreadResolved) }
-
 // GitPRThreadOutdated says "Outdated"
 // in the language the app shows under cx.
 func GitPRThreadOutdated(cx *core.Scope) string { return For(cx).GitPRThreadOutdated() }
@@ -26704,109 +27000,6 @@ func GitPRThreadUnresolve(cx *core.Scope) string { return For(cx).GitPRThreadUnr
 
 // GitPRThreadUnresolve is the package's GitPRThreadUnresolve in the language of msgs.
 func (msgs Messages) GitPRThreadUnresolve() string { return msgs.text(textGitPRThreadUnresolve) }
-
-// GitPRThreadSelect says "Select thread"
-// in the language the app shows under cx.
-func GitPRThreadSelect(cx *core.Scope) string { return For(cx).GitPRThreadSelect() }
-
-// GitPRThreadSelect is the package's GitPRThreadSelect in the language of msgs.
-func (msgs Messages) GitPRThreadSelect() string { return msgs.text(textGitPRThreadSelect) }
-
-// GitPRQueueForAgent says "{count, plural, one {Queue # thread for agent} other {Queue # threads for agent}}"
-// in the language the app shows under cx.
-func GitPRQueueForAgent(cx *core.Scope, count int) string { return For(cx).GitPRQueueForAgent(count) }
-
-// GitPRQueueForAgent is the package's GitPRQueueForAgent in the language of msgs.
-func (msgs Messages) GitPRQueueForAgent(count int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitPRQueueForAgent(count))
-	}
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitPRQueueForAgent; f != nil {
-			return f(count)
-		}
-		switch lang {
-		case "", "en":
-			var b strings.Builder
-			switch i18n.Cardinal("en", float64(count)) {
-			case i18n.One:
-				b.WriteString("Queue ")
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" thread for agent")
-			default:
-				b.WriteString("Queue ")
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" threads for agent")
-			}
-			return b.String()
-		case "ja":
-			var b strings.Builder
-			switch i18n.Cardinal("ja", float64(count)) {
-			default:
-				b.WriteString(i18n.FormatNumber("ja", float64(count)))
-				b.WriteString(" 件のスレッドをエージェントに渡す")
-			}
-			return b.String()
-		case "zh-Hans":
-			var b strings.Builder
-			switch i18n.Cardinal("zh-Hans", float64(count)) {
-			default:
-				b.WriteString("将 ")
-				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
-				b.WriteString(" 个讨论交给智能体")
-			}
-			return b.String()
-		}
-	}
-}
-
-// GitPRQueued says "{count, plural, one {Queued # thread for the agent} other {Queued # threads for the agent}}"
-// in the language the app shows under cx.
-func GitPRQueued(cx *core.Scope, count int) string { return For(cx).GitPRQueued(count) }
-
-// GitPRQueued is the package's GitPRQueued in the language of msgs.
-func (msgs Messages) GitPRQueued(count int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitPRQueued(count))
-	}
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitPRQueued; f != nil {
-			return f(count)
-		}
-		switch lang {
-		case "", "en":
-			var b strings.Builder
-			switch i18n.Cardinal("en", float64(count)) {
-			case i18n.One:
-				b.WriteString("Queued ")
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" thread for the agent")
-			default:
-				b.WriteString("Queued ")
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" threads for the agent")
-			}
-			return b.String()
-		case "ja":
-			var b strings.Builder
-			switch i18n.Cardinal("ja", float64(count)) {
-			default:
-				b.WriteString(i18n.FormatNumber("ja", float64(count)))
-				b.WriteString(" 件のスレッドをエージェントに渡しました")
-			}
-			return b.String()
-		case "zh-Hans":
-			var b strings.Builder
-			switch i18n.Cardinal("zh-Hans", float64(count)) {
-			default:
-				b.WriteString("已将 ")
-				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
-				b.WriteString(" 个讨论交给智能体")
-			}
-			return b.String()
-		}
-	}
-}
 
 // GitPRReview says "Review"
 // in the language the app shows under cx.

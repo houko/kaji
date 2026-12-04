@@ -547,6 +547,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 													}
 												},
 											},
+											prThreadsLink(cx, app),
 											ops.timelineSection(cx),
 											core.Show{
 												When: showPRActivity.Get,

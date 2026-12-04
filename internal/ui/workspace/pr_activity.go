@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -15,129 +14,31 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// prActivityPanel shows a pull request's checks one per row and its GitHub-style timeline: reviews with the threads submitted with them, standalone threads with their file position and resolution, and comments. Each item can be added to the chat composer as context, as Paseo's pull-request-panel does. Threads can be replied to, resolved and reopened, and several selected threads can be queued for the agent as one prompt (Orca's checks panel); the review form submits a comment, approval or change request (T3 Code's PullRequestReviewForm).
+// prActivityPanel shows a pull request's checks one per row and its GitHub-style timeline of reviews and comments; each can be added to the chat composer as context, as Paseo's pull-request-panel does. Its review threads are handled in the Review pane's comment column, which the PR card links to; the review form submits a comment, approval or change request (T3 Code's PullRequestReviewForm).
 func prActivityPanel(cx *core.Scope, app *state.AppState, pr protocol.PullRequestInfo) core.Node {
 	colors := ui.ColorsOf(cx)
-	timeline := core.NewSignalFunc(cx, (*protocol.PRTimeline)(nil), nil)
-	loadErr := core.NewSignal(cx, "")
-	loading := core.NewSignal(cx, true)
-	selected := core.NewSignalFunc(cx, map[string]bool(nil), nil)
-	replyThread := core.NewSignal(cx, "")
-	replyText := core.NewSignal(cx, "")
-	pendingThreads := core.NewSignalFunc(cx, map[string]bool(nil), nil)
+	notes := app.ReviewNotes
 	reviewOpen := core.NewSignal(cx, false)
 	reviewBody := core.NewSignal(cx, "")
 	reviewEvent := core.NewSignal(cx, protocol.PRReviewComment)
 	submittingReview := core.NewSignal(cx, false)
 
-	// reload refetches the timeline after a write; the current one stays visible meanwhile.
-	reload := func() {
-		ws := app.SelectedWorkspace()
-		if ws == nil {
-			return
-		}
-		app.LoadPRTimeline(ws.Cwd, pr.Number, func(tl *protocol.PRTimeline, err error) {
-			loading.Set(false)
-			if err != nil {
-				loadErr.Set(err.Error())
-				return
-			}
-			loadErr.Set("")
-			timeline.Set(tl)
-		})
-	}
-	reload()
+	// entries are the timeline's reviews and comments; the threads live in the comment column.
 	entries := core.NewMemoFunc(cx, func() []protocol.PRTimelineEntry {
-		tl := timeline.Get()
+		tl := notes.PRTimeline()
 		if tl == nil {
 			return nil
 		}
-		return protocol.BuildPRTimeline(tl.Items)
-	}, nil)
-	setPending := func(threadID string, on bool) {
-		next := map[string]bool{}
-		for k, v := range pendingThreads.GetUntracked() {
-			next[k] = v
-		}
-		if on {
-			next[threadID] = true
-		} else {
-			delete(next, threadID)
-		}
-		pendingThreads.Set(next)
-	}
-	toggleSelected := func(threadID string, on bool) {
-		next := map[string]bool{}
-		for k, v := range selected.GetUntracked() {
-			next[k] = v
-		}
-		if on {
-			next[threadID] = true
-		} else {
-			delete(next, threadID)
-		}
-		selected.Set(next)
-	}
-	setResolved := func(th protocol.PRThread, resolved bool) {
-		prev := timeline.GetUntracked()
-		timeline.Set(state.WithPRThreadResolved(prev, th.ID, resolved))
-		setPending(th.ID, true)
-		app.SetPRThreadResolved(pr.Number, th.ID, resolved, func(err error) {
-			setPending(th.ID, false)
-			if err != nil {
-				timeline.Set(prev)
-				return
+		var out []protocol.PRTimelineEntry
+		for _, e := range protocol.BuildPRTimeline(tl.Items) {
+			if e.Item == nil {
+				continue
 			}
-			reload()
-		})
-	}
-	sendReply := func(th protocol.PRThread) {
-		text := strings.TrimSpace(replyText.GetUntracked())
-		if text == "" {
-			return
-		}
-		prev := timeline.GetUntracked()
-		timeline.Set(state.WithPRThreadReply(prev, th.ID, text, time.Now()))
-		replyThread.Set("")
-		replyText.Set("")
-		setPending(th.ID, true)
-		app.ReplyToPRThread(pr.Number, th.ID, text, func(err error) {
-			setPending(th.ID, false)
-			if err != nil {
-				timeline.Set(prev)
-				replyThread.Set(th.ID)
-				replyText.Set(text)
-				return
-			}
-			reload()
-		})
-	}
-	selectedThreads := func() []protocol.PRThread {
-		sel := selected.GetUntracked()
-		var out []protocol.PRThread
-		for _, e := range entries.GetUntracked() {
-			if e.Thread != nil && sel[e.Thread.ID] {
-				out = append(out, *e.Thread)
-			}
-			for _, th := range e.Threads {
-				if sel[th.ID] {
-					out = append(out, th)
-				}
-			}
+			e.Threads = nil
+			out = append(out, e)
 		}
 		return out
-	}
-	queueForAgent := func() {
-		threads := selectedThreads()
-		if len(threads) == 0 {
-			return
-		}
-		prompt := state.PRThreadsPrompt(pr, threads, diffContents(app))
-		selected.Set(nil)
-		app.ActivePane.Set(state.PaneChat)
-		app.SendPrompt(prompt)
-		app.NotifyInfo(locales.GitPRQueued(cx, len(threads)))
-	}
+	}, nil)
 	submitReview := func() {
 		req := protocol.ForgePRReviewRequest{Number: pr.Number, Event: reviewEvent.GetUntracked(), Body: reviewBody.GetUntracked()}
 		submittingReview.Set(true)
@@ -150,7 +51,7 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr protocol.PullReques
 			reviewBody.Set("")
 			reviewEvent.Set(protocol.PRReviewComment)
 			app.NotifyInfo(locales.GitPRReviewSubmitted(cx))
-			reload()
+			notes.ReloadPR()
 		})
 	}
 
@@ -240,193 +141,27 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr protocol.PullReques
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: children}
 	}
 
-	body := func(text string) core.Node {
-		return core.Text{
-			Content:   strings.TrimSpace(text),
-			MaxLines:  8,
-			Style:     core.Style{FontSize: 12, LineHeightMultiple: 1.4},
-			StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
+	entryView := func(cx *core.Scope, e protocol.PRTimelineEntry) core.Node {
+		it := *e.Item
+		children := []core.Node{
+			itemHeader(cx, it, attachButton("btn-pr-item-attach-"+it.ID, it.Author, fmt.Sprintf("pr:%d:%s", pr.Number, it.ID), func() string { return state.PRActivityContext(pr, it) })),
 		}
-	}
-
-	card := func(testID string, children ...core.Node) core.Node {
+		if body := strings.TrimSpace(it.Body); body != "" {
+			children = append(children, core.Text{
+				Content:   body,
+				MaxLines:  8,
+				Style:     core.Style{FontSize: 12, LineHeightMultiple: 1.4},
+				StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
+			})
+		}
 		return core.View{
-			TestID: testID,
+			TestID: "pr-entry-" + e.ID,
 			Style:  core.Style{Gap: 6, Padding: core.All(8), CornerRadius: 8, BorderWidth: 1},
 			StyleFunc: func() core.Style {
 				return core.Style{Background: colors.Surface(), BorderColor: colors.Line()}
 			},
 			Children: children,
 		}
-	}
-
-	replyComposer := func(cx *core.Scope, th protocol.PRThread) core.Node {
-		return core.View{
-			Style: core.Style{Gap: 6},
-			Children: []core.Node{
-				ui.Input{
-					TestID:          "pr-thread-reply-input-" + th.ID,
-					Value:           replyText.Get,
-					OnChange:        replyText.Set,
-					Multiline:       true,
-					PlaceholderFunc: func() string { return locales.GitPRThreadReplyPlaceholder(cx) },
-					Label:           locales.GitPRThreadReply(cx),
-					Style:           core.Style{MinHeight: core.Pt(56)},
-				},
-				core.View{
-					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 6},
-					Children: []core.Node{
-						ui.Button{
-							TextFunc: func() string { return locales.ActionCancel(cx) },
-							Variant:  ui.ButtonGhost,
-							Size:     ui.SizeSmall,
-							OnPress: func() {
-								replyThread.Set("")
-								replyText.Set("")
-							},
-						},
-						ui.Button{
-							TestID:   "btn-pr-thread-send-" + th.ID,
-							TextFunc: func() string { return locales.GitPRThreadSend(cx) },
-							Icon:     lucide.Send,
-							Variant:  ui.ButtonPrimary,
-							Size:     ui.SizeSmall,
-							Disabled: func() bool { return strings.TrimSpace(replyText.Get()) == "" },
-							OnPress:  func() { sendReply(th) },
-						},
-					},
-				},
-			},
-		}
-	}
-
-	threadActions := func(cx *core.Scope, th protocol.PRThread) core.Node {
-		busy := func() bool { return pendingThreads.Get()[th.ID] }
-		resolve := ui.Button{
-			TestID:   "btn-pr-thread-resolve-" + th.ID,
-			TextFunc: func() string { return locales.GitPRThreadResolve(cx) },
-			Icon:     lucide.CircleCheck,
-			Variant:  ui.ButtonGhost,
-			Size:     ui.SizeSmall,
-			Disabled: busy,
-			OnPress:  func() { setResolved(th, true) },
-		}
-		if th.IsResolved {
-			resolve = ui.Button{
-				TestID:   "btn-pr-thread-unresolve-" + th.ID,
-				TextFunc: func() string { return locales.GitPRThreadUnresolve(cx) },
-				Icon:     lucide.RotateCcw,
-				Variant:  ui.ButtonGhost,
-				Size:     ui.SizeSmall,
-				Disabled: busy,
-				OnPress:  func() { setResolved(th, false) },
-			}
-		}
-		return core.View{
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
-			Children: []core.Node{
-				ui.Button{
-					TestID:   "btn-pr-thread-reply-" + th.ID,
-					TextFunc: func() string { return locales.GitPRThreadReply(cx) },
-					Icon:     lucide.Reply,
-					Variant:  ui.ButtonGhost,
-					Size:     ui.SizeSmall,
-					Disabled: busy,
-					OnPress: func() {
-						if replyThread.GetUntracked() != th.ID {
-							replyText.Set("")
-						}
-						replyThread.Set(th.ID)
-					},
-				},
-				resolve,
-			},
-		}
-	}
-
-	threadView := func(cx *core.Scope, th protocol.PRThread) core.Node {
-		head := []core.Node{
-			ui.Checkbox{
-				TestID:    "pr-thread-select-" + th.ID,
-				Checked:   func() bool { return selected.Get()[th.ID] },
-				OnChange:  func(on bool) { toggleSelected(th.ID, on) },
-				LabelFunc: func() string { return locales.GitPRThreadSelect(cx) },
-			},
-			ui.Icon(lucide.FileCode, 12, colors.Muted),
-			core.Text{
-				Content:   state.PRLocation(th.Path, th.StartLine, th.Line),
-				MaxLines:  1,
-				Style:     core.Style{FontSize: 11.5, FontFamily: core.FontMonospace, FlexGrow: 1, FlexShrink: core.Shrink(1)},
-				StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
-			},
-		}
-		if th.IsResolved {
-			head = append(head, ui.Badge{TextFunc: func() string { return locales.GitPRThreadResolved(cx) }, Variant: ui.BadgeSuccess})
-		}
-		if th.IsOutdated {
-			head = append(head, ui.Badge{TextFunc: func() string { return locales.GitPRThreadOutdated(cx) }, Variant: ui.BadgeWarn})
-		}
-		name := state.PRLocation(th.Path, th.StartLine, th.Line)
-		head = append(head, attachButton("btn-pr-thread-attach-"+th.ID, name, fmt.Sprintf("pr:%d:%s", pr.Number, th.ID), func() string { return state.PRThreadContext(pr, th) }))
-		children := []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: head}}
-		for _, c := range th.Comments {
-			style := core.Style{Gap: 3, Padding: core.Edges{Left: 10}, Borders: core.Edges{Left: 2}}
-			if strings.HasPrefix(c.ID, "pending:") {
-				style.Opacity = core.Alpha(0.6)
-			}
-			children = append(children, core.View{
-				Style: style,
-				StyleFunc: func() core.Style {
-					return core.Style{BorderColors: core.EdgeColors{Left: colors.Line()}}
-				},
-				Children: []core.Node{itemHeader(cx, c), body(c.Body)},
-			})
-		}
-		children = append(children, core.Show{
-			When: func() bool { return replyThread.Get() == th.ID },
-			Then: func(cx *core.Scope) core.Node { return replyComposer(cx, th) },
-			Else: func(cx *core.Scope) core.Node { return threadActions(cx, th) },
-		})
-		return core.View{
-			TestID: "pr-thread-" + th.ID,
-			Style:  core.Style{Gap: 6, Padding: core.All(8), CornerRadius: 6},
-			StyleFunc: func() core.Style {
-				return core.Style{Background: colors.Inset()}
-			},
-			Children: children,
-		}
-	}
-
-	entryView := func(cx *core.Scope, e protocol.PRTimelineEntry) core.Node {
-		switch e.Kind {
-		case "thread":
-			return card("pr-entry-"+e.ID, threadView(cx, *e.Thread))
-		default:
-			it := *e.Item
-			children := []core.Node{
-				itemHeader(cx, it, attachButton("btn-pr-item-attach-"+it.ID, it.Author, fmt.Sprintf("pr:%d:%s", pr.Number, it.ID), func() string { return state.PRActivityContext(pr, it) })),
-			}
-			if strings.TrimSpace(it.Body) != "" {
-				children = append(children, body(it.Body))
-			}
-			for _, th := range e.Threads {
-				children = append(children, threadView(cx, th))
-			}
-			return card("pr-entry-"+e.ID, children...)
-		}
-	}
-
-	// entryKey changes with a thread's resolution and replies, so an entry re-renders after an optimistic update or a reload.
-	entryKey := func(e protocol.PRTimelineEntry) string {
-		key := e.ID
-		threads := e.Threads
-		if e.Thread != nil {
-			threads = append(threads, *e.Thread)
-		}
-		for _, th := range threads {
-			key += fmt.Sprintf("|%s:%t:%d", th.ID, th.IsResolved, len(th.Comments))
-		}
-		return key
 	}
 
 	reviewForm := func(cx *core.Scope) core.Node {
@@ -468,7 +203,7 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr protocol.PullReques
 							Size:     ui.SizeSmall,
 							Busy:     submittingReview.Get,
 							Disabled: func() bool {
-								// Approving needs no summary; a comment or change request does (inline comments go through the diff pane).
+								// Approving needs no summary; a comment or change request does (inline comments go through the Review pane).
 								return reviewEvent.Get() != protocol.PRReviewApprove && strings.TrimSpace(reviewBody.Get()) == ""
 							},
 							OnPress: submitReview,
@@ -484,19 +219,6 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr protocol.PullReques
 		Children: []core.Node{
 			sectionTitle(func() string { return locales.GitPRActivity(cx) }),
 			core.View{Style: core.Style{FlexGrow: 1}},
-			core.Show{
-				When: func() bool { return len(selected.Get()) > 0 },
-				Then: func(cx *core.Scope) core.Node {
-					return ui.Button{
-						TestID:   "btn-pr-queue-agent",
-						TextFunc: func() string { return locales.GitPRQueueForAgent(cx, len(selected.Get())) },
-						Icon:     lucide.Bot,
-						Variant:  ui.ButtonSecondary,
-						Size:     ui.SizeSmall,
-						OnPress:  queueForAgent,
-					}
-				},
-			},
 			ui.Button{
 				TestID:   "btn-pr-review",
 				TextFunc: func() string { return locales.GitPRReview(cx) },
@@ -528,15 +250,15 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr protocol.PullReques
 				Then: reviewForm,
 			},
 			core.Show{
-				When: loading.Get,
+				When: func() bool { return notes.PRTimeline() == nil && notes.PRError.Get() == "" },
 				Then: func(cx *core.Scope) core.Node {
 					return ui.Textf(func() string { return locales.GitPRActivityLoading(cx) }, 12, ui.Regular, colors.Muted)
 				},
 				Else: func(cx *core.Scope) core.Node {
 					return core.Show{
-						When: func() bool { return loadErr.Get() != "" },
+						When: func() bool { return notes.PRTimeline() == nil },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Textf(loadErr.Get, 12, ui.Regular, func() core.Color { return theme.StatusDanger(cx.Dark()) })
+							return ui.Textf(notes.PRError.Get, 12, ui.Regular, func() core.Color { return theme.StatusDanger(cx.Dark()) })
 						},
 						Else: func(cx *core.Scope) core.Node {
 							return core.Show{
@@ -546,10 +268,10 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr protocol.PullReques
 								},
 								Else: func(cx *core.Scope) core.Node {
 									return core.View{
-										TestID: "git-pr-timeline",
+										TestID: "git-pr-activity-timeline",
 										Style:  core.Style{Gap: 6},
 										Children: []core.Node{
-											core.Each(entries.Get, entryKey,
+											core.Each(entries.Get, func(e protocol.PRTimelineEntry) string { return e.ID },
 												func(cx *core.Scope, eFn func() protocol.PRTimelineEntry, _ func() int) core.Node {
 													return entryView(cx, eFn())
 												}),
@@ -561,6 +283,24 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr protocol.PullReques
 					}
 				},
 			},
+		},
+	}
+}
+
+// prThreadsLink is the PR card's line for the request's open review threads, which opens the Review pane's comment column on them.
+func prThreadsLink(cx *core.Scope, app *state.AppState) core.Node {
+	return core.Show{
+		When: func() bool { return app.ReviewNotes.UnresolvedThreads() > 0 },
+		Then: func(cx *core.Scope) core.Node {
+			return ui.Button{
+				TestID:   "git-pr-threads-review",
+				TextFunc: func() string { return locales.GitPRThreadsUnresolved(cx, app.ReviewNotes.UnresolvedThreads()) },
+				Icon:     lucide.MessageSquareText,
+				Variant:  ui.ButtonGhost,
+				Size:     ui.SizeSmall,
+				Style:    core.Style{AlignSelf: core.AlignStart},
+				OnPress:  app.ReviewNotes.ShowThreads,
+			}
 		},
 	}
 }

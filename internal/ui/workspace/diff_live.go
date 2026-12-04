@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	basediff "github.com/nsgo-dev/nsgo/base/diff"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -167,8 +168,8 @@ func diffFileNotice(cx *core.Scope, file func() *protocol.CheckoutDiffFile, hook
 	}
 }
 
-// whitespaceFreeDiffView renders the file's `git diff -w` patch, which leaves whitespace-only lines out. onScroll and styleFunc size it inside the stacked diffs (see diffFileBody).
-func whitespaceFreeDiffView(cx *core.Scope, app *state.AppState, file func() *protocol.CheckoutDiffFile, onScroll func(core.ScrollEvent), styleFunc func() core.Style) core.Node {
+// whitespaceFreeDiffView renders the file's `git diff -w` patch, which leaves whitespace-only lines out. onScroll and styleFunc size it inside the stacked diffs, and ref and onHunks report its changes to the Review keys (see diffFileBody).
+func whitespaceFreeDiffView(cx *core.Scope, app *state.AppState, file func() *protocol.CheckoutDiffFile, onScroll func(core.ScrollEvent), styleFunc func() core.Style, ref *basediff.Ref, onHunks func([]basediff.HunkBounds)) core.Node {
 	return uidiff.View{
 		TestID: "diff-viewer-ignore-whitespace",
 		Patch: func() string {
@@ -177,11 +178,13 @@ func whitespaceFreeDiffView(cx *core.Scope, app *state.AppState, file func() *pr
 			}
 			return ""
 		},
-		UnifiedFunc: app.DiffUnified.Get,
-		Selectable:  true,
-		FontSize:    core.Points(app.CodeSize.Get()),
-		OnScroll:    onScroll,
-		Style:       core.Style{Width: core.Pct(100)},
-		StyleFunc:   styleFunc,
+		UnifiedFunc:        app.DiffUnified.Get,
+		Selectable:         true,
+		FontSize:           core.Points(app.CodeSize.Get()),
+		OnScroll:           onScroll,
+		OnHunkBoundsChange: onHunks,
+		Ref:                ref,
+		Style:              core.Style{Width: core.Pct(100)},
+		StyleFunc:          styleFunc,
 	}
 }

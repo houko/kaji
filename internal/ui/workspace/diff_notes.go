@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
 	basediff "github.com/nsgo-dev/nsgo/base/diff"
@@ -9,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -163,7 +165,7 @@ func reviewNoteCard(cx *core.Scope, app *state.AppState, path func() string, id 
 							deleteBtn,
 						},
 					},
-					reviewNoteAuthor(cx, app, note.Get),
+					reviewNoteAuthor(cx, app, note.Get, "review-note-author-"),
 					core.Text{
 						ContentFunc: func() string { return note.Get().Body },
 						Style:       core.Style{FontSize: 12.5},
@@ -196,188 +198,515 @@ func reviewNoteBadges(cx *core.Scope, note func() protocol.ReviewNote) core.Node
 	}
 }
 
-// reviewNotesControls are the diff toolbar's note actions: the notes list across files, the "Send notes to" menu of the workspace's agents and a new one (Orca's SendNotesButton and NotesSendMenu), and posting the notes as a PR review in branch mode.
-func reviewNotesControls(cx *core.Scope, app *state.AppState, openPRNumber func() int, reveal func(path string)) core.Node {
+// reviewCommentColumnWidth is the comment column's width beside the diff; reviewCommentColumnMinPane is the narrowest pane that keeps it there rather than under the diff.
+const (
+	reviewCommentColumnWidth   = 300
+	reviewCommentColumnMinPane = 880
+)
+
+// reviewCommentColumn is the Review pane's comment column (wireframe §6): the workspace's Kaji notes (●) and its pull request's review threads (◆) in one list by file and line, filtered to all, the local notes or the PR's. Each comment opens its file and can be quoted into the composer; a thread can be replied to, resolved and handed to the agent. The footer sends the open comments to the agent on screen, or through "Send to…" to another agent, a new one, or the pull request as a review.
+func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path string)) core.Node {
+	colors := ui.ColorsOf(cx)
+	notes := app.ReviewNotes
+	confirmClear := core.NewSignal(cx, false)
 	postingPRReview := core.NewSignal(cx, false)
-	unresolved := func() int { return len(app.ReviewNotes.Unresolved()) }
-	return core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+	replyThread := core.NewSignal(cx, "")
+	replyText := core.NewSignal(cx, "")
+	// A reply being written belongs to the workspace it was started in.
+	cx.Effect(func() {
+		app.SelectedWorkspaceID.Get()
+		cx.Untrack(func() { replyThread.Set(""); replyText.Set("") })
+	})
+	filterButton := func(f state.ReviewCommentFilter, text string) core.Node {
+		return ui.ToggleButton{
+			TestID:   "review-comments-filter-" + string(f),
+			Text:     text,
+			On:       func() bool { return notes.Filter.Get() == f },
+			OnChange: func(bool) { notes.Filter.Set(f) },
+		}
+	}
+	keyHint := func(id string) string {
+		if key := shortcuts.Display(cx, app.Shell.ShortcutCombo(id)); key != "" {
+			return "  " + key
+		}
+		return ""
+	}
+	targetName := func() string {
+		if a := app.SelectedAgent(); a != nil {
+			if a.Title != "" {
+				return a.Title
+			}
+			return a.Provider
+		}
+		return ""
+	}
+
+	header := core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(6, 10), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink, Wrap: core.Wrap},
+		StyleFunc: func() core.Style {
+			return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+		},
+		Children: []core.Node{
+			ui.Textf(func() string { return locales.DiffComments(cx, len(notes.Listed())) }, 12, ui.Semibold, colors.Text),
+			core.View{Style: core.Style{FlexGrow: 1}},
+			ui.ToggleGroup{
+				TestID: "review-comments-filter",
+				Label:  locales.DiffCommentsFilter(cx),
+				Children: []core.Node{
+					filterButton(state.ReviewCommentsAll, locales.DiffCommentsAll(cx)),
+					filterButton(state.ReviewCommentsLocal, locales.DiffCommentsLocal(cx)),
+					filterButton(state.ReviewCommentsPR, locales.DiffCommentsPR(cx)),
+				},
+			},
+			core.Show{
+				When: func() bool { return len(notes.Selected()) > 0 },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.IconButton{
+						TestID:    "review-notes-clear",
+						Icon:      lucide.Trash,
+						Size:      24,
+						LabelFunc: func() string { return locales.DiffNotesClearAll(cx) },
+						OnPress:   func() { confirmClear.Set(true) },
+					}
+				},
+			},
+		},
+	}
+
+	status := core.Show{
+		When: func() bool {
+			return notes.Filter.Get() != state.ReviewCommentsLocal && notes.PR() != nil && (notes.PRLoading.Get() || notes.PRError.Get() != "")
+		},
+		Then: func(cx *core.Scope) core.Node {
+			return core.View{
+				Style: core.Style{Padding: core.Symmetric(6, 10)},
+				Children: []core.Node{
+					ui.Textf(func() string {
+						if err := notes.PRError.Get(); err != "" {
+							return err
+						}
+						return locales.GitPRActivityLoading(cx)
+					}, 12, ui.Regular, func() core.Color {
+						if notes.PRError.Get() != "" {
+							return theme.StatusDanger(cx.Dark())
+						}
+						return colors.Muted()
+					}),
+				},
+			}
+		},
+	}
+
+	list := core.Scroll{
+		TestID: "review-comments-list",
+		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 		Children: []core.Node{
 			core.Show{
-				When: func() bool { return len(app.ReviewNotes.Selected()) > 0 },
-				Then: func(cx *core.Scope) core.Node { return reviewNotesList(cx, app, reveal) },
-			},
-			core.Show{
-				When: func() bool { return unresolved() > 0 },
+				When: func() bool { return len(notes.Listed()) == 0 },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Menu{
-						TestID:       "btn-send-review",
-						Open:         app.ReviewNotes.SendMenuOpen.Get,
-						OnOpenChange: func(open bool, _ base.Reason) { app.ReviewNotes.SendMenuOpen.Set(open) },
-						Trigger: ui.Button{
-							TextFunc: func() string { return fmt.Sprintf("%s (%d)", locales.DiffSendReview(cx), unresolved()) },
-							Icon:     lucide.Send,
-							Variant:  ui.ButtonPrimary,
-							Size:     ui.SizeSmall,
-						},
+					return core.View{
+						Style:    core.Style{Padding: core.All(12), AlignItems: core.AlignCenter},
+						Children: []core.Node{ui.Textf(func() string { return locales.DiffCommentsEmpty(cx) }, 12, ui.Regular, colors.Muted)},
+					}
+				},
+				Else: func(cx *core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{Gap: 2, Padding: core.Symmetric(4, 4)},
 						Children: []core.Node{
-							ui.MenuLabel{Text: locales.DiffSendNotesTo(cx)},
-							core.Each(app.ReviewNotes.TargetAgents, func(a protocol.AgentSnapshot) string { return a.ID },
-								func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
-									id := core.Untracked(cx, item).ID
-									return ui.MenuItem{
-										TestID: "review-send-agent-" + id,
-										TextFunc: func() string {
-											if a := item(); a.Title != "" {
-												return a.Title
-											}
-											return item().Provider
-										},
-										Icon:     theme.ProviderIcon(cx, item().Provider, app.ProviderExtends(item().Provider)),
-										Checked:  func() bool { return app.SelectedAgentID.Get() == id },
-										OnSelect: func() { app.ReviewNotes.SendTo(id) },
-									}
+							core.Each(notes.Listed, func(c state.ReviewComment) string { return c.ID() },
+								func(cx *core.Scope, item func() state.ReviewComment, _ func() int) core.Node {
+									return reviewCommentRow(cx, app, item, reveal, replyThread, replyText)
 								}),
-							ui.MenuSeparator{},
-							ui.MenuItem{
-								TestID:   "review-send-new-agent",
-								TextFunc: func() string { return locales.DiffSendNotesNewAgent(cx) },
-								Icon:     lucide.Plus,
-								OnSelect: func() { app.ReviewNotes.SendTo("") },
-							},
 						},
 					}
 				},
 			},
-			core.Show{
-				When: func() bool {
-					return unresolved() > 0 && app.DiffMode.Get() == protocol.DiffModeBranchBase && openPRNumber() > 0
-				},
-				Then: func(cx *core.Scope) core.Node {
-					return ui.Button{
-						TestID:   "btn-post-pr-review",
-						TextFunc: func() string { return locales.DiffPostPRReview(cx) },
-						Icon:     lucide.GitPullRequest,
-						Variant:  ui.ButtonOutline,
-						Size:     ui.SizeSmall,
-						Busy:     postingPRReview.Get,
-						OnPress: func() {
-							postingPRReview.Set(true)
-							app.ReviewNotes.PostAsPRReview(openPRNumber(), func() { postingPRReview.Set(false) })
-						},
+		},
+	}
+
+	footer := core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(8, 10), Borders: core.Edges{Top: 1}, FlexShrink: core.NoShrink},
+		StyleFunc: func() core.Style {
+			return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}}
+		},
+		Children: []core.Node{
+			// The agent's title can be a whole prompt: the button takes the room Send to… leaves and cuts its label there.
+			ui.Button{
+				TestID:    "btn-send-review",
+				Flex:      1,
+				Style:     core.Style{MinWidth: core.Pt(0)},
+				TextStyle: core.Style{NumberOfLines: 1, TextOverflow: core.EllipsizeTail, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+				TextFunc: func() string {
+					label := locales.DiffSendToNewAgent(cx)
+					if name := targetName(); name != "" {
+						label = locales.DiffSendTo(cx, name)
 					}
+					return label + keyHint("review.sendNotes")
+				},
+				Icon:     lucide.Send,
+				Variant:  ui.ButtonPrimary,
+				Size:     ui.SizeSmall,
+				Disabled: func() bool { return len(notes.Sendable()) == 0 },
+				OnPress:  func() { notes.SendTo(app.SelectedAgentID.GetUntracked()) },
+			},
+			ui.Menu{
+				TestID:       "btn-send-review-to",
+				Open:         notes.SendMenuOpen.Get,
+				OnOpenChange: func(open bool, _ base.Reason) { notes.SendMenuOpen.Set(open) },
+				Placement:    core.PlaceTop,
+				Align:        core.AlignEnd,
+				Trigger: ui.Button{
+					TextFunc: func() string { return locales.DiffSendToChoose(cx) + keyHint("review.sendNotesTo") },
+					Variant:  ui.ButtonOutline,
+					Size:     ui.SizeSmall,
+					Style:    core.Style{FlexShrink: core.NoShrink},
+				},
+				Children: []core.Node{
+					ui.MenuLabel{Text: locales.DiffSendNotesTo(cx)},
+					core.Each(notes.TargetAgents, func(a protocol.AgentSnapshot) string { return a.ID },
+						func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
+							id := core.Untracked(cx, item).ID
+							return ui.MenuItem{
+								TestID: "review-send-agent-" + id,
+								TextFunc: func() string {
+									if a := item(); a.Title != "" {
+										return a.Title
+									}
+									return item().Provider
+								},
+								Icon:     theme.ProviderIcon(cx, item().Provider, app.ProviderExtends(item().Provider)),
+								Checked:  func() bool { return app.SelectedAgentID.Get() == id },
+								Disabled: func() bool { return len(notes.Sendable()) == 0 },
+								OnSelect: func() { notes.SendTo(id) },
+							}
+						}),
+					ui.MenuSeparator{},
+					ui.MenuItem{
+						TestID:   "review-send-new-agent",
+						TextFunc: func() string { return locales.DiffSendNotesNewAgent(cx) },
+						Icon:     lucide.Plus,
+						Disabled: func() bool { return len(notes.Sendable()) == 0 },
+						OnSelect: func() { notes.SendTo("") },
+					},
+					core.Show{
+						When: notes.CanPostPRReview,
+						Then: func(cx *core.Scope) core.Node {
+							return core.Group{
+								ui.MenuSeparator{},
+								ui.MenuItem{
+									TestID:   "review-send-pr-review",
+									TextFunc: func() string { return locales.DiffPostPRReview(cx) },
+									Icon:     lucide.GitPullRequest,
+									Disabled: postingPRReview.Get,
+									OnSelect: func() {
+										pr := notes.PR()
+										if pr == nil {
+											return
+										}
+										postingPRReview.Set(true)
+										notes.PostAsPRReview(pr.Number, func() { postingPRReview.Set(false) })
+									},
+								},
+							}
+						},
+					},
+				},
+			},
+		},
+	}
+
+	return core.View{
+		TestID: "review-comments",
+		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		Children: []core.Node{
+			header,
+			status,
+			list,
+			footer,
+			ui.AlertDialog{
+				TestID:    "review-notes-clear-dialog",
+				Open:      confirmClear.Get,
+				TitleFunc: func() string { return locales.DiffNotesClearTitle(cx) },
+				DescriptionFunc: func() string {
+					return locales.DiffNotesClearDescription(cx, len(notes.Selected()))
+				},
+				OnOpenChange: func(v bool, _ base.Reason) { confirmClear.Set(v) },
+				Actions: []ui.AlertAction{
+					{
+						TextFunc: func() string { return locales.ActionCancel(cx) },
+						Role:     core.AlertCancel,
+						OnPress:  func() { confirmClear.Set(false) },
+					},
+					{
+						TestID:   "review-notes-clear-confirm",
+						TextFunc: func() string { return locales.DiffNotesClearAll(cx) },
+						Role:     core.AlertDestructive,
+						OnPress: func() {
+							confirmClear.Set(false)
+							notes.ClearAll()
+						},
+					},
 				},
 			},
 		},
 	}
 }
 
-// reviewNotesList is the notes popover (Orca's notes shelf): every note of the workspace across files, each opening its file, with Clear all behind a confirmation.
-func reviewNotesList(cx *core.Scope, app *state.AppState, reveal func(path string)) core.Node {
+// reviewCommentRow is one comment of the column: its kind's mark (● a Kaji note, ◆ a pull request thread), its place, which opens the file, who wrote it and its state, its text, a thread's replies, and its actions.
+func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.ReviewComment, reveal func(path string), replyThread, replyText *core.Signal[string]) core.Node {
 	colors := ui.ColorsOf(cx)
-	open := core.NewSignal(cx, false)
-	confirmClear := core.NewSignal(cx, false)
-	return core.Group{
-		ui.Popover{
-			TestID:       "btn-review-notes",
-			Open:         open.Get,
-			OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
-			Placement:    core.PlaceBottom,
-			Align:        core.AlignEnd,
-			Trigger: ui.Button{
-				TextFunc: func() string { return fmt.Sprintf("%s (%d)", locales.DiffNotes(cx), len(app.ReviewNotes.Selected())) },
-				Icon:     lucide.MessageSquareText,
-				Variant:  ui.ButtonOutline,
-				Size:     ui.SizeSmall,
+	notes := app.ReviewNotes
+	first := core.Untracked(cx, item)
+	id := first.ID()
+	isThread := first.Thread != nil
+	busy := func() bool { return isThread && notes.ThreadPending(id) }
+	action := func(testID string, text func() string, icon func() *core.SVG, press func()) ui.Button {
+		return ui.Button{TestID: testID, TextFunc: text, Icon: icon, Variant: ui.ButtonGhost, Size: ui.SizeSmall, Disabled: busy, OnPress: press}
+	}
+	toComposer := action("review-comment-quote-"+id, func() string { return locales.DiffCommentToComposer(cx) }, lucide.ArrowRight, func() {
+		notes.QuoteToComposer(item())
+		app.NotifyInfo(locales.DiffCommentQuoted(cx))
+	})
+	toComposer.LabelFunc = func() string { return locales.DiffCommentToComposerLabel(cx) }
+
+	mark := "●"
+	if isThread {
+		mark = "◆"
+	}
+	head := core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+		Children: []core.Node{
+			core.Text{
+				TestID:    "review-comment-mark-" + id,
+				Content:   mark,
+				Style:     core.Style{FontSize: 11, FlexShrink: core.NoShrink},
+				StyleFunc: func() core.Style { return core.Style{Color: reviewCommentMarkColor(cx, isThread, item().Resolved())} },
 			},
-			Style: core.Style{MinWidth: core.Pt(300)},
-			Children: []core.Node{
-				core.Scroll{
-					Style: core.Style{MaxHeight: core.Pt(320)},
-					Children: []core.Node{
-						core.View{
-							Style: core.Style{Gap: 2},
-							Children: []core.Node{
-								core.Each(app.ReviewNotes.Selected, func(n protocol.ReviewNote) string { return n.ID },
-									func(cx *core.Scope, item func() protocol.ReviewNote, _ func() int) core.Node {
-										id := core.Untracked(cx, item).ID
-										return base.Button{
-											TestID:    "review-notes-item-" + id,
-											LabelFunc: func() string { return item().File + ": " + item().Body },
-											Style:     core.Style{Gap: 2, Padding: core.Symmetric(6, 8), CornerRadius: 6},
-											StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
-											OnPress:   func(core.PressEvent) { open.Set(false); reveal(item().File) },
-											Children: []core.Node{
-												core.View{
-													Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-													Children: []core.Node{
-														core.Text{
-															ContentFunc: func() string { n := item(); return n.File + " " + noteLines(n.StartLine, n.EndLine) },
-															MaxLines:    1,
-															Style:       core.Style{FontSize: 11.5, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)},
-															StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
-														},
-														core.Show{
-															When: func() bool { return item().Resolved },
-															Then: func(cx *core.Scope) core.Node {
-																return ui.Badge{TextFunc: func() string { return locales.DiffNoteResolved(cx) }, Variant: ui.BadgeSuccess}
-															},
-														},
-														reviewNoteBadges(cx, item),
-													},
-												},
-												core.Text{
-													ContentFunc: func() string { return item().Body },
-													MaxLines:    1,
-													Style:       core.Style{FontSize: 12.5},
-													StyleFunc: func() core.Style {
-														if item().Resolved {
-															return core.Style{Color: colors.Muted()}
-														}
-														return core.Style{Color: colors.Text()}
-													},
-												},
-											},
-										}
-									}),
-							},
-						},
+			base.Button{
+				TestID:    "review-comment-open-" + id,
+				LabelFunc: func() string { return item().Location() },
+				OnPress:   func(core.PressEvent) { reveal(item().File()) },
+				Style:     core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), CornerRadius: 4, Padding: core.Symmetric(1, 2)},
+				StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
+				Children: []core.Node{
+					core.Text{
+						ContentFunc: func() string { return item().Location() },
+						MaxLines:    1,
+						Style:       core.Style{FontFamily: ui.Mono, FontSize: 11.5},
+						StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 					},
 				},
-				ui.Button{
-					TestID:   "review-notes-clear",
-					TextFunc: func() string { return locales.DiffNotesClearAll(cx) },
-					Icon:     lucide.Trash,
-					Variant:  ui.ButtonGhost,
-					Size:     ui.SizeSmall,
-					OnPress:  func() { open.Set(false); confirmClear.Set(true) },
+			},
+			core.Text{
+				ContentFunc: func() string { return item().Author() },
+				MaxLines:    1,
+				Style:       core.Style{FontSize: 11.5, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+				StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+			},
+			core.View{Style: core.Style{FlexGrow: 1}},
+			core.Show{
+				When: func() bool { return item().Resolved() },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.Badge{TextFunc: func() string { return locales.DiffNoteResolved(cx) }, Variant: ui.BadgeSuccess}
 				},
 			},
-		},
-		ui.AlertDialog{
-			TestID:    "review-notes-clear-dialog",
-			Open:      confirmClear.Get,
-			TitleFunc: func() string { return locales.DiffNotesClearTitle(cx) },
-			DescriptionFunc: func() string {
-				return locales.DiffNotesClearDescription(cx, len(app.ReviewNotes.Selected()))
-			},
-			OnOpenChange: func(v bool, _ base.Reason) { confirmClear.Set(v) },
-			Actions: []ui.AlertAction{
-				{
-					TextFunc: func() string { return locales.ActionCancel(cx) },
-					Role:     core.AlertCancel,
-					OnPress:  func() { confirmClear.Set(false) },
+			core.Show{
+				When: func() bool { c := item(); return c.Thread != nil && c.Thread.IsOutdated },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.Badge{TextFunc: func() string { return locales.GitPRThreadOutdated(cx) }, Variant: ui.BadgeWarn}
 				},
-				{
-					TestID:   "review-notes-clear-confirm",
-					TextFunc: func() string { return locales.DiffNotesClearAll(cx) },
-					Role:     core.AlertDestructive,
-					OnPress: func() {
-						confirmClear.Set(false)
-						app.ReviewNotes.ClearAll()
-					},
+			},
+			core.Show{
+				When: func() bool { return !isThread },
+				Then: func(cx *core.Scope) core.Node {
+					return reviewNoteBadges(cx, func() protocol.ReviewNote {
+						if n := item().Note; n != nil {
+							return *n
+						}
+						return protocol.ReviewNote{}
+					})
 				},
 			},
 		},
 	}
+
+	body := core.Text{
+		ContentFunc: func() string { return item().Body() },
+		MaxLines:    6,
+		Style:       core.Style{FontSize: 12.5, LineHeightMultiple: 1.35},
+		StyleFunc: func() core.Style {
+			if item().Resolved() {
+				return core.Style{Color: colors.Muted()}
+			}
+			return core.Style{Color: colors.Text()}
+		},
+	}
+
+	// A thread's replies follow its first comment, each under its author; a reply being posted shows faded.
+	replies := core.Each(func() []protocol.PRTimelineItem {
+		if th := item().Thread; th != nil && len(th.Comments) > 1 {
+			return th.Comments[1:]
+		}
+		return nil
+	}, func(m protocol.PRTimelineItem) string { return m.ID }, func(cx *core.Scope, m func() protocol.PRTimelineItem, _ func() int) core.Node {
+		style := core.Style{FontSize: 12, LineHeightMultiple: 1.35}
+		if strings.HasPrefix(core.Untracked(cx, m).ID, "pending:") {
+			style.Opacity = core.Alpha(0.6)
+		}
+		return core.View{
+			Style:     core.Style{Gap: 2, Padding: core.Edges{Left: 8}, Borders: core.Edges{Left: 2}},
+			StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Left: colors.Line()}} },
+			Children: []core.Node{
+				ui.Textf(func() string { return m().Author }, 11.5, ui.Medium, colors.Muted),
+				core.Text{ContentFunc: func() string { return strings.TrimSpace(m().Body) }, MaxLines: 4, Style: style, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
+			},
+		}
+	})
+
+	noteActions := func(cx *core.Scope) core.Node {
+		return core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Wrap: core.Wrap},
+			Children: []core.Node{
+				toComposer,
+				core.Show{
+					When: func() bool { return item().Resolved() },
+					Then: func(cx *core.Scope) core.Node {
+						return action("review-comment-reopen-"+id, func() string { return locales.DiffNoteReopen(cx) }, lucide.RotateCcw, func() { notes.SetResolved(id, false) })
+					},
+					Else: func(cx *core.Scope) core.Node {
+						return action("review-comment-resolve-"+id, func() string { return locales.DiffNoteResolve(cx) }, lucide.Check, func() { notes.SetResolved(id, true) })
+					},
+				},
+				ui.IconButton{
+					TestID:    "review-comment-delete-" + id,
+					Icon:      lucide.Trash,
+					Size:      24,
+					LabelFunc: func() string { return locales.ActionDelete(cx) },
+					OnPress:   func() { notes.Delete(id) },
+				},
+			},
+		}
+	}
+
+	threadActions := func(cx *core.Scope) core.Node {
+		return core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Wrap: core.Wrap},
+			Children: []core.Node{
+				action("btn-pr-thread-reply-"+id, func() string { return locales.GitPRThreadReply(cx) }, lucide.Reply, func() {
+					if replyThread.GetUntracked() != id {
+						replyText.Set("")
+					}
+					replyThread.Set(id)
+				}),
+				core.Show{
+					When: func() bool { return item().Resolved() },
+					Then: func(cx *core.Scope) core.Node {
+						return action("btn-pr-thread-unresolve-"+id, func() string { return locales.GitPRThreadUnresolve(cx) }, lucide.RotateCcw, func() { notes.SetThreadResolved(id, false) })
+					},
+					Else: func(cx *core.Scope) core.Node {
+						return action("btn-pr-thread-resolve-"+id, func() string { return locales.GitPRThreadResolve(cx) }, lucide.CircleCheck, func() { notes.SetThreadResolved(id, true) })
+					},
+				},
+				action("btn-pr-thread-agent-"+id, func() string { return locales.DiffThreadToAgent(cx) }, lucide.Bot, func() { notes.SendThread(id) }),
+				toComposer,
+			},
+		}
+	}
+
+	replyComposer := func(cx *core.Scope) core.Node {
+		send := func() {
+			text := replyText.GetUntracked()
+			replyThread.Set("")
+			replyText.Set("")
+			notes.ReplyToThread(id, text, func(ok bool) {
+				if !ok {
+					replyThread.Set(id)
+					replyText.Set(text)
+				}
+			})
+		}
+		return core.View{
+			Style: core.Style{Gap: 6},
+			Children: []core.Node{
+				ui.Input{
+					TestID:          "pr-thread-reply-input-" + id,
+					Value:           replyText.Get,
+					OnChange:        replyText.Set,
+					Multiline:       true,
+					AutoFocus:       true,
+					PlaceholderFunc: func() string { return locales.GitPRThreadReplyPlaceholder(cx) },
+					Label:           locales.GitPRThreadReply(cx),
+					Style:           core.Style{MinHeight: core.Pt(56)},
+				},
+				core.View{
+					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 6},
+					Children: []core.Node{
+						ui.Button{
+							TextFunc: func() string { return locales.ActionCancel(cx) },
+							Variant:  ui.ButtonGhost,
+							Size:     ui.SizeSmall,
+							OnPress: func() {
+								replyThread.Set("")
+								replyText.Set("")
+							},
+						},
+						ui.Button{
+							TestID:   "btn-pr-thread-send-" + id,
+							TextFunc: func() string { return locales.GitPRThreadSend(cx) },
+							Icon:     lucide.Send,
+							Variant:  ui.ButtonPrimary,
+							Size:     ui.SizeSmall,
+							Disabled: func() bool { return strings.TrimSpace(replyText.Get()) == "" },
+							OnPress:  send,
+						},
+					},
+				},
+			},
+		}
+	}
+
+	children := []core.Node{head}
+	if !isThread {
+		children = append(children, core.Show{
+			When: func() bool { n := item().Note; return n != nil && n.AuthorAgentID != "" },
+			Then: func(cx *core.Scope) core.Node {
+				return reviewNoteAuthor(cx, app, func() protocol.ReviewNote {
+					if n := item().Note; n != nil {
+						return *n
+					}
+					return protocol.ReviewNote{}
+				}, "review-comment-author-")
+			},
+		})
+	}
+	children = append(children, body)
+	if isThread {
+		children = append(children, core.View{Style: core.Style{Gap: 4}, Children: []core.Node{replies}}, core.Show{
+			When: func() bool { return replyThread.Get() == id },
+			Then: replyComposer,
+			Else: threadActions,
+		})
+	} else {
+		children = append(children, noteActions(cx))
+	}
+	return core.View{
+		TestID: "review-comment-" + id,
+		Style:  core.Style{Gap: 4, Padding: core.Symmetric(6, 8), CornerRadius: 6},
+		StyleFunc: func() core.Style {
+			return core.Style{Hover: &core.Style{Background: colors.Hover()}}
+		},
+		Children: children,
+	}
+}
+
+// reviewCommentMarkColor colors a comment's mark: the accent for an open note, the forge's for an open thread, muted once resolved.
+func reviewCommentMarkColor(cx *core.Scope, thread, resolved bool) core.Color {
+	colors := ui.ColorsOf(cx)
+	switch {
+	case resolved:
+		return colors.Faint()
+	case thread:
+		return theme.StatusWarning(cx.Dark())
+	}
+	return colors.Accent()
 }

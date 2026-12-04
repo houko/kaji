@@ -445,11 +445,11 @@ diffUnified:
 diffSplit:
   message: 分栏视图
 diffWorkingTree:
-  message: 工作区更改
+  message: 未提交
 diffStaged:
   message: 已暂存
 diffBranchBase:
-  message: 分支对比
+  message: 提交
 diffStageAll:
   message: 全部暂存
 diffUnstageAll:
@@ -468,12 +468,8 @@ diffNoChanges:
   message: 工作区干净
 diffReviewComment:
   message: 添加评审意见
-diffSendReview:
-  message: 发送评审给智能体
 diffPostPRReview:
   message: 作为 PR 评审发布
-diffNotes:
-  message: 批注
 diffNoteResolve:
   message: 解决
 diffNoteReopen:
@@ -485,17 +481,53 @@ diffNoteOutdated:
 diffNoteSent:
   message: 已发送
 diffSendNotesTo:
-  message: 发送批注给
+  message: 发送意见给
 diffSendNotesNewAgent:
   message: 新智能体
 diffSendNotesShortcut:
-  message: 发送评审批注给智能体
+  message: 发送审阅意见给智能体
 diffNotesClearAll:
   message: 全部清除
 diffNotesClearTitle:
   message: 清除全部批注？
 diffNotesClearDescription:
   message: "{count, plural, other {将在所有设备上删除此工作区的 # 条批注。}}"
+diffComments:
+  message: "{count, plural, other {# 条意见}}"
+diffCommentsFilter:
+  message: 显示意见
+diffCommentsAll:
+  message: 全部
+diffCommentsLocal:
+  message: 本地
+diffCommentsPR:
+  message: PR
+diffCommentsEmpty:
+  message: 暂无意见
+diffCommentToComposer:
+  message: composer
+diffCommentToComposerLabel:
+  message: 引用到输入框
+diffCommentQuoted:
+  message: 已引用到输入框
+diffThreadToAgent:
+  message: 交给智能体
+diffSendTo:
+  message: "发给 {agent}"
+diffSendToNewAgent:
+  message: 发给新智能体
+diffSendToChoose:
+  message: 发给…
+reviewNextFile:
+  message: 下一个文件
+reviewPrevFile:
+  message: 上一个文件
+reviewNextHunk:
+  message: 下一处改动
+reviewPrevHunk:
+  message: 上一处改动
+gitPRThreadsUnresolved:
+  message: "{count, plural, other {# 个未解决 → Review}}"
 diffReviewAgent:
   message: 审查
 diffReviewAgentChecks:
@@ -2339,7 +2371,7 @@ gitReviews:
 gitReviewsEmpty:
   message: 暂无评审或评论
 diffAllChanges:
-  message: 全部更改
+  message: 分支 vs base
 diffIgnoreWhitespace:
   message: 隐藏空白更改
 diffBinaryFile:
@@ -2412,8 +2444,6 @@ gitPRAddToChat:
   message: 添加到对话
 gitPRCheckout:
   message: 检出
-gitPRThreadResolved:
-  message: 已解决
 gitPRThreadOutdated:
   message: 已过时
 gitPRReviewApproved:
@@ -2432,12 +2462,6 @@ gitPRThreadResolve:
   message: 标记为已解决
 gitPRThreadUnresolve:
   message: 重新打开
-gitPRThreadSelect:
-  message: 选择讨论
-gitPRQueueForAgent:
-  message: "{count, plural, other {将 # 个讨论交给智能体}}"
-gitPRQueued:
-  message: "{count, plural, other {已将 # 个讨论交给智能体}}"
 gitPRReview:
   message: 评审
 gitPRReviewBodyPlaceholder:
