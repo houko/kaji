@@ -2210,6 +2210,9 @@ const (
 	textComposerCopyAgentLink
 	textComposerAgentRefArchived
 	textComposerSuggestMentions
+	textComposerSuggestCommands
+	textComposerSuggestSkills
+	textComposerSuggestForge
 	numTexts
 )
 
@@ -3820,6 +3823,9 @@ var keyOfText = [numTexts]string{
 	"composerCopyAgentLink",
 	"composerAgentRefArchived",
 	"composerSuggestMentions",
+	"composerSuggestCommands",
+	"composerSuggestSkills",
+	"composerSuggestForge",
 }
 
 // textsEn are the messages without arguments in en.
@@ -5427,7 +5433,10 @@ var textsEn = i18n.NewTexts(""+
 	"Agent link copied"+
 	"Copy agent link"+
 	"Archived"+
-	"Mentions",
+	"Mentions"+
+	"Commands and prompts"+
+	"Skills"+
+	"Issues and pull requests",
 	[]uint16{
 		4,
 		7,
@@ -7033,6 +7042,9 @@ var textsEn = i18n.NewTexts(""+
 		15,
 		8,
 		8,
+		20,
+		6,
+		24,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -8640,7 +8652,10 @@ var textsJa = i18n.NewTexts(""+
 	"エージェントのリンクをコピーしました"+
 	"エージェントのリンクをコピー"+
 	"アーカイブ済み"+
-	"メンション",
+	"メンション"+
+	"コマンドとプロンプト"+
+	"スキル"+
+	"Issue とプルリクエスト",
 	[]uint16{
 		4,
 		9,
@@ -10246,6 +10261,9 @@ var textsJa = i18n.NewTexts(""+
 		42,
 		21,
 		15,
+		30,
+		9,
+		30,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -11853,7 +11871,10 @@ var textsZhHans = i18n.NewTexts(""+
 	"已复制智能体链接"+
 	"复制智能体链接"+
 	"已归档"+
-	"提及",
+	"提及"+
+	"命令和提示词"+
+	"技能"+
+	"Issue 和拉取请求",
 	[]uint16{
 		4,
 		12,
@@ -13459,6 +13480,9 @@ var textsZhHans = i18n.NewTexts(""+
 		21,
 		9,
 		6,
+		18,
+		6,
+		21,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -34187,3 +34211,24 @@ func ComposerSuggestMentions(cx *core.Scope) string { return For(cx).ComposerSug
 
 // ComposerSuggestMentions is the package's ComposerSuggestMentions in the language of msgs.
 func (msgs Messages) ComposerSuggestMentions() string { return msgs.text(textComposerSuggestMentions) }
+
+// ComposerSuggestCommands says "Commands and prompts"
+// in the language the app shows under cx.
+func ComposerSuggestCommands(cx *core.Scope) string { return For(cx).ComposerSuggestCommands() }
+
+// ComposerSuggestCommands is the package's ComposerSuggestCommands in the language of msgs.
+func (msgs Messages) ComposerSuggestCommands() string { return msgs.text(textComposerSuggestCommands) }
+
+// ComposerSuggestSkills says "Skills"
+// in the language the app shows under cx.
+func ComposerSuggestSkills(cx *core.Scope) string { return For(cx).ComposerSuggestSkills() }
+
+// ComposerSuggestSkills is the package's ComposerSuggestSkills in the language of msgs.
+func (msgs Messages) ComposerSuggestSkills() string { return msgs.text(textComposerSuggestSkills) }
+
+// ComposerSuggestForge says "Issues and pull requests"
+// in the language the app shows under cx.
+func ComposerSuggestForge(cx *core.Scope) string { return For(cx).ComposerSuggestForge() }
+
+// ComposerSuggestForge is the package's ComposerSuggestForge in the language of msgs.
+func (msgs Messages) ComposerSuggestForge() string { return msgs.text(textComposerSuggestForge) }

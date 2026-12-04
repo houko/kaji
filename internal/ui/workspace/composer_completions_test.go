@@ -46,32 +46,44 @@ func TestCompletions(t *testing.T) {
 		return out
 	}
 
+	src.Forge = []protocol.ForgeItem{
+		{Kind: protocol.ForgeItemIssue, Forge: "github", Number: 12, Title: "Main menu flickers"},
+		{Kind: protocol.ForgeItemChangeRequest, Forge: "github", Number: 120, Title: "Cool the engine"},
+		{Kind: protocol.ForgeItemIssue, Forge: "github", Number: 7, Title: "Crash on start"},
+	}
+
 	tests := []struct {
-		name  string
-		query string
-		src   completionSources
-		want  map[completionKind]int
+		name    string
+		trigger string
+		query   string
+		src     completionSources
+		want    map[completionKind]int
 	}{
-		{name: "each kind up to its own cap, files never crowded out by 20 commands", query: "main", src: src, want: map[completionKind]int{completionFile: completionFiles, completionAgent: 1, completionCommand: completionCommands, completionPrompt: 2, completionSkill: completionSkills}},
-		{name: "files match their path", query: "readme", src: completionSources{Files: files}, want: map[completionKind]int{completionFile: 1}},
-		{name: "a command matches without its slash and is listed once", query: "rev", src: completionSources{Commands: commands}, want: map[completionKind]int{completionCommand: 1}},
-		{name: "skills match their name", query: "pd", src: completionSources{Skills: skills}, want: map[completionKind]int{completionSkill: 1}},
-		{name: "nothing to complete from", query: "", src: completionSources{}, want: map[completionKind]int{}},
+		{name: "@ lists files and agents only, files never crowded out by 20 commands", trigger: triggerMention, query: "main", src: src, want: map[completionKind]int{completionFile: completionFiles, completionAgent: 1}},
+		{name: "@ files match their path", trigger: triggerMention, query: "readme", src: completionSources{Files: files}, want: map[completionKind]int{completionFile: 1}},
+		{name: "/ lists commands and saved prompts only", trigger: triggerSlash, query: "main", src: src, want: map[completionKind]int{completionCommand: completionCommands, completionPrompt: 2}},
+		{name: "/ a command matches without its slash and is listed once", trigger: triggerSlash, query: "rev", src: completionSources{Commands: commands}, want: map[completionKind]int{completionCommand: 1}},
+		{name: "$ lists skills only, up to their cap", trigger: triggerSkill, query: "main", src: src, want: map[completionKind]int{completionSkill: completionSkills}},
+		{name: "$ skills match their name", trigger: triggerSkill, query: "pd", src: src, want: map[completionKind]int{completionSkill: 1}},
+		{name: "# a number finds the items it starts", trigger: triggerForge, query: "12", src: src, want: map[completionKind]int{completionForgeItem: 2}},
+		{name: "# words find titles", trigger: triggerForge, query: "crash", src: src, want: map[completionKind]int{completionForgeItem: 1}},
+		{name: "# lists nothing without forge items", trigger: triggerForge, query: "", src: completionSources{Files: files}, want: map[completionKind]int{}},
+		{name: "nothing to complete from", trigger: triggerMention, query: "", src: completionSources{}, want: map[completionKind]int{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := completions(tt.query, tt.src)
+			got := completions(tt.trigger, tt.query, tt.src)
 			if k := kinds(got); !maps.Equal(k, tt.want) {
-				t.Fatalf("completions(%q) kinds = %v, want %v", tt.query, k, tt.want)
+				t.Fatalf("completions(%q, %q) kinds = %v, want %v", tt.trigger, tt.query, k, tt.want)
 			}
-			// Files come first, then agents, commands, saved prompts and skills.
+			// Each list keeps its kinds in order: files before agents, commands before saved prompts.
 			if !slices.IsSortedFunc(got, func(a, b completion) int { return int(a.Kind) - int(b.Kind) }) {
-				t.Fatalf("completions(%q) out of order: %v", tt.query, kinds(got))
+				t.Fatalf("completions(%q, %q) out of order: %v", tt.trigger, tt.query, kinds(got))
 			}
 		})
 	}
-	if got := completions("main", src); len(got) < 8 || got[0].File.Name != "main_00.go" {
-		t.Fatalf("@main = %d rows starting %q, want at least 8 files first", len(got), got[0].File.Name)
+	if got := completions(triggerMention, "main", src); len(got) < 8 || got[0].File.Name != "main_00.go" {
+		t.Fatalf("@main = %d rows, want at least 8 files first", len(got))
 	}
 }
 

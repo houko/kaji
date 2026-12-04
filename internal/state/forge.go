@@ -117,6 +117,19 @@ func (s *AppState) RemovePendingAttachment(att protocol.AgentAttachment) {
 	}
 }
 
+// EnsureForgeItems loads the composer's forge items for the selected workspace unless they are loaded or loading, or its checkout has no forge.
+func (s *AppState) EnsureForgeItems() {
+	ws := s.SelectedWorkspace()
+	if ws == nil || s.CurrentForge() == nil {
+		return
+	}
+	fc := s.ForgeComposer
+	if fc.itemsCwd == ws.Cwd && (fc.Items.GetUntracked() != nil || fc.Loading.GetUntracked()) {
+		return
+	}
+	s.RefreshForgeItems()
+}
+
 // RefreshForgeItems loads open issues and change requests of the selected workspace's forge for the composer picker.
 func (s *AppState) RefreshForgeItems() {
 	cl := s.Client()

@@ -3758,3 +3758,12 @@ composerAgentRefArchived:
 
 composerSuggestMentions:
   message: メンション
+
+composerSuggestCommands:
+  message: コマンドとプロンプト
+
+composerSuggestSkills:
+  message: スキル
+
+composerSuggestForge:
+  message: Issue とプルリクエスト

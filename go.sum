@@ -112,8 +112,8 @@ github.com/modelcontextprotocol/go-sdk v1.9.0 h1:XVjBrIMg82x7ff2bqwSPgRThLp4TC1l
 github.com/modelcontextprotocol/go-sdk v1.9.0/go.mod h1:dL7u98E/zjJTGzEq+j30jQ8K2k1mb6LeAH4inEcSGts=
 github.com/ncruces/go-strftime v1.1.0 h1:vtPmPWMkb539RGV9WpWT9EwJGvrOCKvMNI4obWL47Hk=
 github.com/ncruces/go-strftime v1.1.0/go.mod h1:yVaq7iwCN09vHRrKBrrflXT0M9tTMG2KmZ9Fj7xeG/g=
-github.com/nsgo-dev/nsgo v0.4.1-nightly.20261204.0.20261204004542-b2b78f7813ab h1:9ac4lMj2S92XQWYIwu4T2wqEfzAh8zMV5SyRAW/xgjE=
-github.com/nsgo-dev/nsgo v0.4.1-nightly.20261204.0.20261204004542-b2b78f7813ab/go.mod h1:weK7ObZRZGoiy/bZRJuEcVEtz9Za5IJC5/t7jvJ6up0=
+github.com/nsgo-dev/nsgo v0.4.1-nightly.20261204.0.20261204054108-8ff5a633974f h1:9BdVYcZyUSqpWYAPIJW+0NTypTLA/0W25mr0S5Glzsw=
+github.com/nsgo-dev/nsgo v0.4.1-nightly.20261204.0.20261204054108-8ff5a633974f/go.mod h1:weK7ObZRZGoiy/bZRJuEcVEtz9Za5IJC5/t7jvJ6up0=
 github.com/nsgo-dev/nsgo-diagram v0.0.0-20261203130021-0ab7cd224942 h1:+QlTkZGdRo7uvo/lAa5VUHVAEHpStgNAOpm6L+H6jGM=
 github.com/nsgo-dev/nsgo-diagram v0.0.0-20261203130021-0ab7cd224942/go.mod h1:hPFVtrDsKYmEQIccroSc3+4IZVF5/xdakEldzVKzoAo=
 github.com/nsgo-dev/nsgo-formula v0.0.0-20261203155912-c36a288be739 h1:NtaRMrpPFSV0Xpf+tdyGza3Uk1If58JGiUyDuCaTtIM=

@@ -76,7 +76,7 @@ func startCompletionTriggersApp(t *testing.T) (*nsgotest.App, *state.AppState, s
 	return app, st, checkout, billing
 }
 
-// TestKajiCompletionTriggers covers the composer's "@" completions, which list the workspace's files before agents, slash commands and saved prompts, so files are not crowded out; and the empty conversation's suggestions: the demo provider's example prompts, or the latest saved prompts for any other provider.
+// TestKajiCompletionTriggers covers the composer's completion lists, one family per trigger: "@" lists the workspace's files before agents, so nothing crowds files out, "/" slash commands and saved prompts, and "$" skills; and the empty conversation's suggestions: the demo provider's example prompts, or the latest saved prompts for any other provider.
 func TestKajiCompletionTriggers(t *testing.T) {
 	app, st, checkout, billing := startCompletionTriggersApp(t)
 	app.WaitFor("id:ws-row-"+checkout, 10*time.Second)
@@ -116,12 +116,41 @@ func TestKajiCompletionTriggers(t *testing.T) {
 	app.Screenshot("completion/after-at-files")
 	app.Clear("id:agent-composer")
 	app.WaitForGone("id:composer-suggestions", 3*time.Second)
-	// The saved prompt that matches follows the file that does.
+	// "@" lists neither saved prompts nor commands, which "/" lists.
 	app.Type("id:agent-composer", "@make")
-	app.WaitUntil(5*time.Second, func() bool { return app.Exists("id:composer-suggestions >> text:/make-release") })
-	if got := optionLabels(); len(got) < 2 || got[0] != "Makefile" || !slices.Contains(got[1:], "/make-release") {
-		t.Fatalf("@make lists %q, want Makefile and then /make-release", got)
+	app.WaitUntil(5*time.Second, func() bool { return app.Exists("id:composer-suggestions >> text:Makefile") })
+	if got := optionLabels(); !slices.Equal(got, []string{"Makefile"}) {
+		t.Fatalf("@make lists %q, want Makefile alone", got)
 	}
+	app.Clear("id:agent-composer")
+	app.WaitForGone("id:composer-suggestions", 3*time.Second)
+	app.Type("id:agent-composer", "/ma")
+	app.WaitUntil(5*time.Second, func() bool { return app.Exists("id:composer-suggestions >> text:/make-release") })
+	for _, label := range optionLabels() {
+		if slices.Contains(completionTriggerFiles, label) {
+			t.Fatalf("/ma lists the file %q, want commands and saved prompts only", label)
+		}
+	}
+	for _, name := range []string{"/map-dependencies", "/main-summary"} {
+		app.WaitFor("id:composer-suggestions >> text:"+name, 3*time.Second)
+	}
+	app.Settle()
+	app.Screenshot("completion/after-slash")
+	app.Clear("id:agent-composer")
+	app.WaitForGone("id:composer-suggestions", 3*time.Second)
+
+	// "$" lists skills, inserting the request to use the chosen one.
+	app.WaitUntil(10*time.Second, func() bool {
+		app.Post(func() { listed.Store(int64(len(st.Skills.GetUntracked()))) })
+		return listed.Load() > 0
+	})
+	app.Type("id:agent-composer", "$diff")
+	app.WaitFor("id:composer-suggestions >> text:$diff-review", 5*time.Second)
+	if got := optionLabels(); !slices.Equal(got, []string{"$diff-review"}) {
+		t.Fatalf("$diff lists %q, want $diff-review alone", got)
+	}
+	app.Settle()
+	app.Screenshot("completion/after-skill")
 	app.Clear("id:agent-composer")
 	app.WaitForGone("id:composer-suggestions", 3*time.Second)
 
@@ -139,4 +168,44 @@ func TestKajiCompletionTriggers(t *testing.T) {
 	// A chip runs its prompt in the agent on screen.
 	app.Press("id:empty-chat-prompt-make-release")
 	app.WaitFor("text:Prepare the release notes and tag. >> nth=0", 5*time.Second)
+}
+
+// TestKajiCompletionForgeTrigger covers "#" in the composer: it lists the forge's open issues and change requests by number or title, and choosing one attaches it to the prompt instead of inserting text.
+func TestKajiCompletionForgeTrigger(t *testing.T) {
+	useDemoGitLabForge(t)
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	var st *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+		return shell.Root{App: st}
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+
+	// The composer loads the items when it takes the focus. A list asks for rows once per query, so they have to be in before "#" is typed.
+	app.Focus("id:agent-composer >> id:composer")
+	var loaded atomic.Int64
+	app.WaitUntil(10*time.Second, func() bool {
+		app.Post(func() { loaded.Store(int64(len(st.ForgeComposer.Items.GetUntracked()))) })
+		return loaded.Load() == 3
+	})
+	app.Type("id:agent-composer", "#9")
+	app.WaitFor("id:composer-suggestions >> text:!9 Cool the engine with regenerative channels", 5*time.Second)
+	app.Clear("id:agent-composer")
+	app.WaitForGone("id:composer-suggestions", 3*time.Second)
+	app.Type("id:agent-composer", "#over")
+	row := "id:composer-suggestions >> text:#4 Engine overheats on ascent"
+	app.WaitFor(row, 5*time.Second)
+	app.Settle()
+	app.Screenshot("completion/after-forge")
+	app.Press(row)
+	app.WaitFor("id:composer-forge-attachment-forge-issue-4", 3*time.Second)
+	// "#over" left the draft with the pick, or its list would still be open.
+	app.WaitForGone("id:composer-suggestions", 3*time.Second)
 }
