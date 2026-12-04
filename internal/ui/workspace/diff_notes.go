@@ -10,7 +10,6 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
-	"github.com/yldm/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -225,12 +224,6 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 			OnChange: func(bool) { notes.Filter.Set(f) },
 		}
 	}
-	keyHint := func(id string) string {
-		if key := shortcuts.Display(cx, app.Shell.ShortcutCombo(id)); key != "" {
-			return "  " + key
-		}
-		return ""
-	}
 	targetName := func() string {
 		if a := app.SelectedAgent(); a != nil {
 			if a.Title != "" {
@@ -331,88 +324,96 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 			return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}}
 		},
 		Children: []core.Node{
-			// The agent's title can be a whole prompt: the button takes the room Send to… leaves and cuts its label there.
-			ui.Button{
-				TestID:    "btn-send-review",
-				Flex:      1,
-				Style:     core.Style{MinWidth: core.Pt(0)},
-				TextStyle: core.Style{NumberOfLines: 1, TextOverflow: core.EllipsizeTail, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-				TextFunc: func() string {
-					label := locales.DiffSendToNewAgent(cx)
-					if name := targetName(); name != "" {
-						label = locales.DiffSendTo(cx, name)
-					}
-					return label + keyHint("review.sendNotes")
-				},
-				Icon:     lucide.Send,
-				Variant:  ui.ButtonPrimary,
-				Size:     ui.SizeSmall,
-				Disabled: func() bool { return len(notes.Sendable()) == 0 },
-				OnPress:  func() { notes.SendTo(app.SelectedAgentID.GetUntracked()) },
-			},
-			ui.Menu{
-				TestID:       "btn-send-review-to",
-				Open:         notes.SendMenuOpen.Get,
-				OnOpenChange: func(open bool, _ base.Reason) { notes.SendMenuOpen.Set(open) },
-				Placement:    core.PlaceTop,
-				Align:        core.AlignEnd,
-				Trigger: ui.Button{
-					TextFunc: func() string { return locales.DiffSendToChoose(cx) + keyHint("review.sendNotesTo") },
-					Variant:  ui.ButtonOutline,
-					Size:     ui.SizeSmall,
-					Style:    core.Style{FlexShrink: core.NoShrink},
-				},
-				Children: []core.Node{
-					ui.MenuLabel{Text: locales.DiffSendNotesTo(cx)},
-					core.Each(notes.TargetAgents, func(a protocol.AgentSnapshot) string { return a.ID },
-						func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
-							id := core.Untracked(cx, item).ID
-							return ui.MenuItem{
-								TestID: "review-send-agent-" + id,
-								TextFunc: func() string {
-									if a := item(); a.Title != "" {
-										return a.Title
-									}
-									return item().Provider
-								},
-								Icon:     theme.ProviderIcon(cx, item().Provider, app.ProviderExtends(item().Provider)),
-								Checked:  func() bool { return app.SelectedAgentID.Get() == id },
-								Disabled: func() bool { return len(notes.Sendable()) == 0 },
-								OnSelect: func() { notes.SendTo(id) },
+			// The buttons show the actions' current keys, built again when one is rebound.
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				sendKey, sendToKey := app.Shell.ShortcutCombo("review.sendNotes"), app.Shell.ShortcutCombo("review.sendNotesTo")
+				return core.Group{
+					// The agent's title can be a whole prompt: the button takes the room Send to… leaves and cuts its label there.
+					ui.Button{
+						TestID:    "btn-send-review",
+						Flex:      1,
+						Style:     core.Style{MinWidth: core.Pt(0)},
+						TextStyle: core.Style{NumberOfLines: 1, TextOverflow: core.EllipsizeTail, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+						TextFunc: func() string {
+							label := locales.DiffSendToNewAgent(cx)
+							if name := targetName(); name != "" {
+								label = locales.DiffSendTo(cx, name)
 							}
-						}),
-					ui.MenuSeparator{},
-					ui.MenuItem{
-						TestID:   "review-send-new-agent",
-						TextFunc: func() string { return locales.DiffSendNotesNewAgent(cx) },
-						Icon:     lucide.Plus,
+							return label
+						},
+						Shortcut: sendKey,
+						Icon:     lucide.Send,
+						Variant:  ui.ButtonPrimary,
+						Size:     ui.SizeSmall,
 						Disabled: func() bool { return len(notes.Sendable()) == 0 },
-						OnSelect: func() { notes.SendTo("") },
+						OnPress:  func() { notes.SendTo(app.SelectedAgentID.GetUntracked()) },
 					},
-					core.Show{
-						When: notes.CanPostPRReview,
-						Then: func(cx *core.Scope) core.Node {
-							return core.Group{
-								ui.MenuSeparator{},
-								ui.MenuItem{
-									TestID:   "review-send-pr-review",
-									TextFunc: func() string { return locales.DiffPostPRReview(cx) },
-									Icon:     lucide.GitPullRequest,
-									Disabled: postingPRReview.Get,
-									OnSelect: func() {
-										pr := notes.PR()
-										if pr == nil {
-											return
-										}
-										postingPRReview.Set(true)
-										notes.PostAsPRReview(pr.Number, func() { postingPRReview.Set(false) })
-									},
+					ui.Menu{
+						TestID:       "btn-send-review-to",
+						Open:         notes.SendMenuOpen.Get,
+						OnOpenChange: func(open bool, _ base.Reason) { notes.SendMenuOpen.Set(open) },
+						Placement:    core.PlaceTop,
+						Align:        core.AlignEnd,
+						Trigger: ui.Button{
+							TextFunc: func() string { return locales.DiffSendToChoose(cx) },
+							Shortcut: sendToKey,
+							Variant:  ui.ButtonOutline,
+							Size:     ui.SizeSmall,
+							Style:    core.Style{FlexShrink: core.NoShrink},
+						},
+						Children: []core.Node{
+							ui.MenuLabel{Text: locales.DiffSendNotesTo(cx)},
+							core.Each(notes.TargetAgents, func(a protocol.AgentSnapshot) string { return a.ID },
+								func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
+									id := core.Untracked(cx, item).ID
+									return ui.MenuItem{
+										TestID: "review-send-agent-" + id,
+										TextFunc: func() string {
+											if a := item(); a.Title != "" {
+												return a.Title
+											}
+											return item().Provider
+										},
+										Icon:     theme.ProviderIcon(cx, item().Provider, app.ProviderExtends(item().Provider)),
+										Checked:  func() bool { return app.SelectedAgentID.Get() == id },
+										Disabled: func() bool { return len(notes.Sendable()) == 0 },
+										OnSelect: func() { notes.SendTo(id) },
+									}
+								}),
+							ui.MenuSeparator{},
+							ui.MenuItem{
+								TestID:   "review-send-new-agent",
+								TextFunc: func() string { return locales.DiffSendNotesNewAgent(cx) },
+								Icon:     lucide.Plus,
+								Disabled: func() bool { return len(notes.Sendable()) == 0 },
+								OnSelect: func() { notes.SendTo("") },
+							},
+							core.Show{
+								When: notes.CanPostPRReview,
+								Then: func(cx *core.Scope) core.Node {
+									return core.Group{
+										ui.MenuSeparator{},
+										ui.MenuItem{
+											TestID:   "review-send-pr-review",
+											TextFunc: func() string { return locales.DiffPostPRReview(cx) },
+											Icon:     lucide.GitPullRequest,
+											Disabled: postingPRReview.Get,
+											OnSelect: func() {
+												pr := notes.PR()
+												if pr == nil {
+													return
+												}
+												postingPRReview.Set(true)
+												notes.PostAsPRReview(pr.Number, func() { postingPRReview.Set(false) })
+											},
+										},
+									}
 								},
-							}
+							},
 						},
 					},
-				},
-			},
+				}
+			}),
 		},
 	}
 

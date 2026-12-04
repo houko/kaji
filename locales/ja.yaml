@@ -3016,6 +3016,12 @@ updateModeNotify:
   message: "通知のみ"
 updateModeOff:
   message: "オフ"
+updateChannel:
+  message: "リリースチャネル"
+updateChannelStable:
+  message: "安定版"
+updateChannelBeta:
+  message: "ベータ版"
 hostMethodPairing:
   message: "ペアリングリンク"
 hostMethodSSH:

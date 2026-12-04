@@ -179,3 +179,38 @@ func TestScriptsEmbedArguments(t *testing.T) {
 		t.Fatalf("dialogs not parsed: %+v", s)
 	}
 }
+
+func TestCropPNGWithinKeepsTheTopToFitBudget(t *testing.T) {
+	// A noisy page compresses poorly, so its top half makes a smaller PNG than the whole.
+	img := image.NewRGBA(image.Rect(0, 0, 64, 400))
+	seed := uint32(1)
+	for i := range img.Pix {
+		seed = seed*1664525 + 1013904223
+		img.Pix[i] = uint8(seed >> 24)
+		if i%4 == 3 {
+			img.Pix[i] = 255
+		}
+	}
+	encode := func(m image.Image) []byte {
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, m); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	full, half := encode(img), encode(img.SubImage(image.Rect(0, 0, 64, 200)))
+	if len(half) >= len(full) {
+		t.Fatalf("the top half is %d bytes, the whole %d", len(half), len(full))
+	}
+	same, w, h, cropped, err := CropPNGWithin(full, len(full))
+	if err != nil || cropped || w != 64 || h != 400 || !bytes.Equal(same, full) {
+		t.Fatalf("a page within the budget changed: %dx%d cropped %v: %v", w, h, cropped, err)
+	}
+	data, w, h, cropped, err := CropPNGWithin(full, len(half))
+	if err != nil || !cropped || w != 64 || h != 200 || !bytes.Equal(data, half) {
+		t.Fatalf("crop = %dx%d, %d bytes, cropped %v: %v", w, h, len(data), cropped, err)
+	}
+	if _, _, _, _, err := CropPNGWithin(full, 10); err == nil {
+		t.Fatal("a budget no row fits should fail")
+	}
+}

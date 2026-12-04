@@ -228,7 +228,7 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 	}
 }
 
-// visualAccess holds a visual's page to its own document: it may not navigate anywhere at the top level or open windows, so links leave only through the link message and the user's confirmation. What the page loads is limited by the CSP the daemon put in it, as web views take no per-request allowlist.
+// visualAccess holds a visual's page to its own document: it may not navigate anywhere at the top level or open windows, so links leave only through the link message and the user's confirmation. What the page loads is limited by the CSP the daemon put in it, which allows by kind of resource where core.WebView.Subresources allows by host alone (the daemon's visualCSP).
 type visualAccess struct{}
 
 func (visualAccess) Allows(core.AccessRequest) bool { return true }

@@ -12,7 +12,7 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// TestKajiAttentionSlot covers the one attention slot above the composer: a parent's permission and its child's question show as one card at a time with a 1/N stepper naming the agent that asks; the tray counts the parent's queue and opens its drawer; with the composer focused a letter is text; the sidebar row focuses the slot so a, digits and Enter decide the cards and then open the next workspace that needs the user; and there Tab hands the keyboard to the composer, where text sent while a permission waits denies it with that reason.
+// TestKajiAttentionSlot covers the one attention slot above the composer: a parent's permission and its child's question show as one card at a time with a 1/N stepper naming the agent that asks; the tray counts the parent's queue and opens its drawer; with the composer focused a letter is text and mod+shift+a focuses the slot; the sidebar row focuses the slot so a, digits and Enter decide the cards and then open the next workspace that needs the user; and there Tab hands the keyboard to the composer, where text sent while a permission waits denies it with that reason.
 func TestKajiAttentionSlot(t *testing.T) {
 	app, cl, parent := startApprovalsTestApp(t, focusingViews())
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -96,6 +96,18 @@ func TestKajiAttentionSlot(t *testing.T) {
 	}
 	app.Key("backspace")
 	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:agent-composer-input").Text == "" })
+
+	// 4b. attention.focus's mod+shift+a is no text editing: from the composer it moves the keyboard to the slot, which shows its keys, and types nothing.
+	app.Focus("id:agent-composer-input")
+	app.Key("mod+shift+a")
+	app.WaitFor("id:attention-key-attention.approve", 3*time.Second)
+	app.WaitUntil(3*time.Second, func() bool { return !app.Find("id:agent-composer-input").Focused })
+	if got := app.Find("id:agent-composer-input").Text; got != "" {
+		t.Fatalf("mod+shift+a typed %q into the composer", got)
+	}
+	if n := len(agentAttention(t, cl, parent.ID).PendingPermissions); n != 1 {
+		t.Fatalf("focusing the slot answered the permission (%d pending)", n)
+	}
 
 	// 5. The workspace's sidebar row focuses the slot, so a approves the permission at once and the question shows next.
 	app.Press("id:ws-row-" + wsID)

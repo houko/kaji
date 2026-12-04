@@ -3016,6 +3016,12 @@ updateModeNotify:
   message: "仅提醒"
 updateModeOff:
   message: "关闭"
+updateChannel:
+  message: "发布渠道"
+updateChannelStable:
+  message: "稳定版"
+updateChannelBeta:
+  message: "测试版"
 hostMethodPairing:
   message: "配对链接"
 hostMethodSSH:

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -491,6 +492,34 @@ func (b *BrowserState) capture(id string) ([]byte, error) {
 	}
 }
 
+// snapshot has the tab's web view render its page, the whole document with fullPage, else its viewport (Ref.Snapshot). A target that cannot render a page answers an error with core.CodeUnavailable.
+func (b *BrowserState) snapshot(id string, fullPage bool) ([]byte, error) {
+	type answer struct {
+		png []byte
+		err error
+	}
+	ch := make(chan answer, 1)
+	b.app.Scope.Post(func() {
+		ref := b.refs[id]
+		if ref == nil {
+			ch <- answer{err: errBrowserNotMounted}
+			return
+		}
+		ref.Snapshot(core.WebSnapshot{FullPage: fullPage}, func(png []byte, err error) {
+			select {
+			case ch <- answer{png, err}:
+			default:
+			}
+		})
+	})
+	select {
+	case a := <-ch:
+		return a.png, a.err
+	case <-time.After(10 * time.Second):
+		return nil, errors.New("the web view rendered no page")
+	}
+}
+
 func (b *BrowserState) lockTab(id string) func() {
 	m, _ := b.tabLocks.LoadOrStore(id, &sync.Mutex{})
 	mu := m.(*sync.Mutex)
@@ -584,20 +613,25 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 		}
 		return &f
 	}
-	// Trusted input goes to the window's visible web view only; a background tab gets script events instead.
-	canSendInput := func() bool {
+	// Trusted input goes to the window's visible web view only, and only input the platform gives (Env.CanSendWebInput); a background tab, or input the platform does not give, gets script events instead.
+	canSendInput := func(ins ...core.WebInput) bool {
 		v, _ := onUI(b, time.Second, func() bool {
-			return core.Untracked(b.app.Scope, b.app.Scope.Env().CanSendInput) && b.isShown(id)
+			env := b.app.Scope.Env()
+			return b.isShown(id) && core.Untracked(b.app.Scope, func() bool {
+				return !slices.ContainsFunc(ins, func(in core.WebInput) bool { return !env.CanSendWebInput(in) })
+			})
 		})
 		return v
 	}
-	sendInput := func(in core.WebInput) error {
+	sendInput := func(ins ...core.WebInput) error {
 		done, posted := onUI(b, time.Second, func() bool {
 			ref := b.refs[id]
 			if ref == nil {
 				return false
 			}
-			ref.SendInput(in)
+			for _, in := range ins {
+				ref.SendInput(in)
+			}
 			return true
 		})
 		if !posted || !done {
@@ -663,9 +697,9 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 		if f != nil {
 			return *f
 		}
-		// Ref.SendInput only has a primary click, text and keys; other clicks, modifiers, hover, drag and wheel fall back to script events (https://github.com/nsgo-dev/nsgo/issues/2986).
-		if cmd.Button == "left" && !cmd.DoubleClick && len(cmd.Modifiers) == 0 && canSendInput() {
-			if err := sendInput(core.WebClick(core.Points(a.X), core.Points(a.Y))); err != nil {
+		click := browserClickInput(a.X, a.Y, cmd.Button, cmd.DoubleClick, cmd.Modifiers)
+		if canSendInput(click) {
+			if err := sendInput(click); err != nil {
 				return pageErr(err)
 			}
 		} else if f := runRef(browserauto.SyntheticClickScript(expr, a.X, a.Y, cmd.Button, cmd.DoubleClick, cmd.Modifiers), cmd.Ref); f != nil {
@@ -710,19 +744,18 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 				return *f
 			}
 		}
-		trusted := canSendInput()
+		in := core.WebKey(cmd.Key)
+		if cmd.Command == protocol.BrowserCmdType {
+			in = core.WebText(cmd.Text)
+		}
 		switch {
-		case cmd.Command == protocol.BrowserCmdType && trusted:
-			if err := sendInput(core.WebText(cmd.Text)); err != nil {
+		case canSendInput(in):
+			if err := sendInput(in); err != nil {
 				return pageErr(err)
 			}
 		case cmd.Command == protocol.BrowserCmdType:
 			if f := runRef(browserauto.InsertTextScript(cmd.Text), cmd.Ref); f != nil {
 				return *f
-			}
-		case trusted:
-			if err := sendInput(core.WebKey(cmd.Key)); err != nil {
-				return pageErr(err)
 			}
 		default:
 			if f := runRef(browserauto.KeyScript(cmd.Key), cmd.Ref); f != nil {
@@ -747,7 +780,11 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 		if f != nil {
 			return *f
 		}
-		if f := runRef(browserauto.HoverScript(expr, a.X, a.Y), cmd.Ref); f != nil {
+		if hover := core.WebMove(core.Points(a.X), core.Points(a.Y)); canSendInput(hover) {
+			if err := sendInput(hover); err != nil {
+				return pageErr(err)
+			}
+		} else if f := runRef(browserauto.HoverScript(expr, a.X, a.Y), cmd.Ref); f != nil {
 			return *f
 		}
 		return ok(protocol.BrowserAutomationResult{Ref: cmd.Ref, X: ptr(a.X), Y: ptr(a.Y)})
@@ -769,7 +806,11 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 		if f != nil {
 			return *f
 		}
-		if f := runRef(browserauto.DragScript(src, dst, sa.X, sa.Y, ta.X, ta.Y), cmd.SourceRef); f != nil {
+		if drag := browserDragInputs(sa.X, sa.Y, ta.X, ta.Y); canSendInput(drag...) {
+			if err := sendInput(drag...); err != nil {
+				return pageErr(err)
+			}
+		} else if f := runRef(browserauto.DragScript(src, dst, sa.X, sa.Y, ta.X, ta.Y), cmd.SourceRef); f != nil {
 			return *f
 		}
 		return ok(protocol.BrowserAutomationResult{SourceRef: cmd.SourceRef, TargetRef: cmd.TargetRef})
@@ -782,6 +823,7 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 				return *f
 			}
 		}
+		// Scrolling stays a script, not a trusted wheel: it scrolls the element's own scroll container even where the element is covered or off screen, where a wheel scrolls whatever lies under its point.
 		var r browserauto.RefResult
 		if err := b.evalInto(id, browserauto.ScrollScript(expr, cmd.DeltaX, cmd.DeltaY), 5*time.Second, &r); err != nil {
 			return pageErr(err)
@@ -917,9 +959,9 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 	return fail(protocol.BrowserErrUnsupported, fmt.Sprintf("Browser automation command %q is not supported by Kaji Desktop.", cmd.Command), false)
 }
 
-// screenshot captures the tab's viewport, or scrolls through the page and stitches the frames for a full-page capture.
+// screenshot has the tab's web view render its viewport or, for a full-page capture, its whole document, cropped from the bottom to the screenshot size limit. Where the target cannot render a page, it captures the shown view's pixels instead, scrolling through the page and stitching the frames for a full-page capture.
 func (b *BrowserState) screenshot(id string, fullPage bool) ([]byte, int, int, bool, error) {
-	// Only the shown web view has pixels: bring the tab to the front of its workspace first.
+	// Windows renders only a shown web view, and the pixels the fallback captures are the shown view's: bring the tab to the front of its workspace first.
 	if shown, _ := onUI(b, time.Second, func() bool {
 		if b.isShown(id) {
 			return true
@@ -931,6 +973,13 @@ func (b *BrowserState) screenshot(id string, fullPage bool) ([]byte, int, int, b
 		return false
 	}); !shown {
 		time.Sleep(300 * time.Millisecond)
+	}
+	data, err := b.snapshot(id, fullPage)
+	if err == nil {
+		return browserauto.CropPNGWithin(data, protocol.BrowserScreenshotMaxBytes)
+	}
+	if core.ErrorCode(err) != core.CodeUnavailable {
+		return nil, 0, 0, false, err
 	}
 	if !fullPage {
 		data, err := b.capture(id)
@@ -960,6 +1009,48 @@ func (b *BrowserState) screenshot(id string, fullPage bool) ([]byte, int, int, b
 	_, _ = b.eval(id, browserauto.ScrollToScript(m.ScrollX, m.ScrollY), 3*time.Second)
 	data, w, h, dropped, err := browserauto.StitchPNGWithin(segments, m.InnerHeight, protocol.BrowserScreenshotMaxBytes)
 	return data, w, h, truncated || dropped, err
+}
+
+// browserClickInput is a click at x, y as trusted input: the button ("left", "right" or "middle"), twice for a double click, with the modifier keys held ("Alt", "Control", "Meta", "Shift"; Meta is the platform key, Command on macOS).
+func browserClickInput(x, y float64, button string, double bool, modifiers []string) core.WebInput {
+	in := core.WebClick(core.Points(x), core.Points(y))
+	switch button {
+	case "right":
+		in.Button = core.MouseButtonRight
+	case "middle":
+		in.Button = core.MouseButtonMiddle
+	}
+	if double {
+		in.Clicks = 2
+	}
+	for _, m := range modifiers {
+		switch m {
+		case "Alt":
+			in.Modifiers.Alt = true
+		case "Control":
+			in.Modifiers.Control = true
+		case "Meta":
+			in.Modifiers.Platform = true
+		case "Shift":
+			in.Modifiers.Shift = true
+		}
+	}
+	return in
+}
+
+// browserDragInputs drag with the primary button from sx, sy to tx, ty as trusted input, by way of the midpoint, so the page sees the pointer move before the drop as DragScript's events do. The moves hold the button, as Ref.SendInput gives them between the press and the release.
+func browserDragInputs(sx, sy, tx, ty float64) []core.WebInput {
+	move := func(x, y float64) core.WebInput {
+		in := core.WebMove(core.Points(x), core.Points(y))
+		in.Button = core.MouseButtonLeft
+		return in
+	}
+	return []core.WebInput{
+		core.WebDown(core.Points(sx), core.Points(sy)),
+		move((sx+tx)/2, (sy+ty)/2),
+		move(tx, ty),
+		core.WebUp(core.Points(tx), core.Points(ty)),
+	}
 }
 
 func truncateRunes(s string, n int) string {

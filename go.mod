@@ -17,7 +17,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/joho/godotenv v1.5.1
 	github.com/modelcontextprotocol/go-sdk v1.9.0
-	github.com/nsgo-dev/nsgo v0.5.1-0.20261204121429-236b06337b3c
+	github.com/nsgo-dev/nsgo v0.5.1-nightly.20261204.0.20261204150629-abc0027cc60d
 	github.com/nsgo-dev/nsgo-diagram v0.0.0-20261203130021-0ab7cd224942
 	github.com/nsgo-dev/nsgo-formula v0.0.0-20261203155912-c36a288be739
 	github.com/pelletier/go-toml/v2 v2.4.3

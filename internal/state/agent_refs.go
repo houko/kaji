@@ -245,7 +245,7 @@ func (s *AppState) lookupRemoteAgentRef(serverID, agentID, key string) {
 	}()
 }
 
-// attachMentionedAgents attaches the agents the draft mentions with AgentMention, except those the user detached while their mention stays. chat.Composer suggestions can only insert text, so the reference follows from the inserted token (https://github.com/nsgo-dev/nsgo/issues/2972).
+// attachMentionedAgents attaches the agents the draft mentions with AgentMention, except those the user detached while their mention stays. An @ suggestion, a dropped agent, Reference in prompt and a pasted agent link all put the mention into the draft, so the draft's mentions are the one source of what is attached.
 func (s *AppState) attachMentionedAgents(draft string) {
 	present := map[string]bool{}
 	for _, m := range protocol.AgentRefTokenPattern.FindAllStringSubmatch(draft, -1) {
