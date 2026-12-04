@@ -22,8 +22,8 @@ type shipActionView struct {
 	menu    []state.ShipStep
 }
 
-// PrimaryAction is the Ship primary action: a button whose text is the next delivery step state.ShipAction derives from the checkout, a ▾ menu of the other steps, a confirmation layer anchored on the button for the steps that ask first, and the run's progress, result or readable failure in place.
-func PrimaryAction(cx *core.Scope, app *state.AppState) core.Node {
+// PrimaryAction is the Ship primary action: a button whose text is the next delivery step state.ShipAction derives from the checkout, a ▾ menu of the other steps, a confirmation layer anchored on the button for the steps that ask first, and the run's progress, result or readable failure in place. full stretches the button across its row, with the status on a line under it, as a phone shows it over the composer.
+func PrimaryAction(cx *core.Scope, app *state.AppState, full bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	view := core.NewMemoFunc(cx, func() shipActionView {
 		p, m := app.Ship.Action()
@@ -81,12 +81,20 @@ func PrimaryAction(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	})
 
+	outer := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}
+	buttons := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink}
+	var button core.Style
+	if full {
+		outer = core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760), Gap: 4, FlexShrink: core.NoShrink}
+		buttons.FlexShrink = core.Shrink(1)
+		button = core.Style{FlexGrow: 1}
+	}
 	return core.View{
 		TestID: "ship-action",
-		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)},
+		Style:  outer,
 		Children: []core.Node{
 			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink},
+				Style: buttons,
 				Children: []core.Node{
 					// A failed run turns the button red with what failed; pressing it clears the failure and runs the next step again.
 					core.Show{
@@ -101,6 +109,7 @@ func PrimaryAction(cx *core.Scope, app *state.AppState) core.Node {
 								Icon:    lucide.CircleX,
 								Variant: ui.ButtonDanger,
 								Size:    ui.SizeSmall,
+								Style:   button,
 								OnPress: pressPrimary,
 							}
 						},
@@ -115,6 +124,7 @@ func PrimaryAction(cx *core.Scope, app *state.AppState) core.Node {
 								Busy:          app.Ship.Running,
 								BusyLabelFunc: func() string { return shipProgressLabel(cx, app.Ship.Current(), app, cr()) },
 								Disabled:      func() bool { return view.Get().primary.Disabled() },
+								Style:         button,
 								OnPress:       pressPrimary,
 							}
 						},

@@ -93,19 +93,11 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		})
 	})
 
-	// In a compact window back goes up from a workspace to the workspace list, whether it is the back gesture, Android's back button, the browser's back or Escape; it never stops the agent (see shortcuts.Bindings).
-	backToList := func() bool {
-		return core.Untracked(cx, func() bool {
-			return isCompact.Get() && app.ActiveNav.Get() == state.NavWorkspace && app.SelectedWorkspaceID.Get() != "" && !app.SidebarOpen.Get()
-		})
-	}
+	// In a compact window back goes up a level (state.ShellUIState.MobileBack): from a workspace to the page it was opened from, from Spaces or More to Home, from one of More's screens to its list. Whether it is the back gesture, Android's back button, the browser's back or Escape, it never stops the agent (see shortcuts.Bindings).
+	compactNow := func() bool { return core.Untracked(cx, isCompact.Get) }
 	cx.OnBackPressWith(func() bool {
-		if !backToList() {
-			return false
-		}
-		app.SidebarOpen.Set(true)
-		return true
-	}, core.BackOptions{Takes: backToList})
+		return compactNow() && app.Shell.MobileBack()
+	}, core.BackOptions{Takes: func() bool { return compactNow() && app.Shell.MobileBackTakes() }})
 
 	// Keyboard shortcuts come from state.ShortcutActions and the user's overrides (see shortcuts.Bindings below).
 	selectInitialWorkspace(cx, app, r.InitialWorkspaceID)
@@ -284,8 +276,16 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		})
 	}
 
-	mainContent := core.View{
+	// In the compact layout the Spaces and More pages cover the destinations, which stay mounted underneath; the tab bar shows under every page but a workspace.
+	covered := func() bool { return isCompact.Get() && (app.SidebarOpen.Get() || app.Shell.MoreOpen.Get()) }
+	destinations := core.View{
 		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		StyleFunc: func() core.Style {
+			if covered() {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{}
+		},
 		Children: []core.Node{
 			// Home stands in for the workspace view while no workspace is selected (state.AppState.HomeShown).
 			core.Show{When: app.HomeShown, Then: func(cx *core.Scope) core.Node {
@@ -305,6 +305,21 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavSettings }, Then: func(cx *core.Scope) core.Node {
 				return screens.SettingsScreen(cx, app)
+			}},
+		},
+	}
+	mainContent := core.View{
+		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		Children: []core.Node{
+			destinations,
+			core.Show{When: func() bool { return isCompact.Get() && app.SidebarOpen.Get() }, Then: func(cx *core.Scope) core.Node {
+				return mobileSpaces(app)
+			}},
+			core.Show{When: func() bool { return isCompact.Get() && !app.SidebarOpen.Get() && app.Shell.MoreOpen.Get() }, Then: func(cx *core.Scope) core.Node {
+				return screens.MoreScreen(cx, app)
+			}},
+			core.Show{When: func() bool { return isCompact.Get() && !app.Shell.MobileWorkspaceShown() }, Then: func(cx *core.Scope) core.Node {
+				return mobileTabBar(cx, app)
 			}},
 		},
 	}
@@ -349,26 +364,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			// Main screen content
 			mainContent,
 
-			// Compact mobile drawer sidebar overlay
-			core.Show{
-				When: func() bool { return isCompact.Get() && app.SidebarOpen.Get() },
-				Then: func(cx *core.Scope) core.Node {
-					return ui.Sheet{
-						TestID:       "compact-sidebar-sheet",
-						Open:         func() bool { return isCompact.Get() && app.SidebarOpen.Get() },
-						CloseOnSwipe: true,
-						Label:        locales.NavWorkspaces(cx),
-						OnClose:      func() { app.SidebarOpen.Set(false) },
-						Style:        core.Style{Height: core.Pct(82), Padding: core.All(core.Zero)},
-						Children: []core.Node{
-							sidebar.View{
-								App:       app,
-								OnDismiss: func() { app.SidebarOpen.Set(false) },
-							},
-						},
-					}
-				},
-			},
+			// The phone's ＋: Home's dispatch bar in a sheet.
+			mobileDispatchSheet(cx, app, isCompact.Get),
 
 			// Global modals, dialogs & Command Center
 			modals.Root{App: app, RunAction: func(id string) bool { return runAction(cx, app, id) }},

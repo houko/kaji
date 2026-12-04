@@ -188,6 +188,21 @@ func (sh *ShipState) Action() (ShipStep, []ShipStep) {
 	return ShipAction(NewGitState(st, sh.hasRemote(ws), sh.Unreviewed()), NewPRState(st.PullRequest), sh.Pending(), running)
 }
 
+// ShownOnPhone reports whether a phone shows the Ship button over the composer (tracked): while ShipShownOnPhone says so, and while a run shows its progress or its failure.
+func (sh *ShipState) ShownOnPhone() bool {
+	switch sh.Current().Phase {
+	case ShipRunning, ShipFailed:
+		return true
+	}
+	ws := sh.app.SelectedWorkspace()
+	st := sh.app.CheckoutStatus.Get()
+	if ws == nil || st == nil || st.Cwd != ws.Cwd {
+		return false
+	}
+	primary, _ := sh.Action()
+	return ShipShownOnPhone(primary, NewGitState(st, sh.hasRemote(ws), false))
+}
+
 // Current is the selected workspace's last run (tracked).
 func (sh *ShipState) Current() ShipRun {
 	ws := sh.app.SelectedWorkspace()
