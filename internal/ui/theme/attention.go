@@ -2,6 +2,9 @@ package theme
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -18,4 +21,67 @@ func StateBucketDot(bucket string, dark bool, done core.Color) core.Color {
 		return DotSuccess(dark)
 	}
 	return done
+}
+
+// AttentionGlyph is the shape of an attention kind, so state reads without color: a shield for a permission prompt, a question mark for a question or plan, a cross for a failure, an hourglass for a usage limit waiting for its reset, a check for an unread finish, a half-filled circle while working, a moon while snoozed and an empty circle when idle.
+func AttentionGlyph(k state.AttentionKind) func() *core.SVG {
+	switch k {
+	case state.AttentionPermission:
+		return lucide.ShieldAlert
+	case state.AttentionQuestion:
+		return lucide.CircleQuestionMark
+	case state.AttentionFailed:
+		return lucide.CircleX
+	case state.AttentionUsageLimited:
+		return lucide.Hourglass
+	case state.AttentionReady:
+		return lucide.CircleCheck
+	case state.AttentionWorking:
+		return lucide.Contrast
+	case state.AttentionSnoozed:
+		return lucide.Moon
+	case state.AttentionIdle:
+		return lucide.Circle
+	}
+	return nil
+}
+
+// AttentionColor is the glyph color of an attention kind, the status dot colors of StateBucketDot: amber when the user must answer, red for an unread error, blue while working or waiting for a usage limit to reset, green for an unread finish, and quiet (a faint color) when snoozed or idle.
+func AttentionColor(k state.AttentionKind, dark bool, quiet core.Color) core.Color {
+	switch k {
+	case state.AttentionPermission, state.AttentionQuestion:
+		return DotWarning(dark)
+	case state.AttentionFailed:
+		return DotDanger(dark)
+	case state.AttentionUsageLimited, state.AttentionWorking:
+		return DotRunning(dark)
+	case state.AttentionReady:
+		return DotSuccess(dark)
+	case state.AttentionSnoozed, state.AttentionIdle:
+		return quiet
+	}
+	return quiet
+}
+
+// AttentionLabel names an attention kind for assistive technology.
+func AttentionLabel(cx *core.Scope, k state.AttentionKind) string {
+	switch k {
+	case state.AttentionPermission:
+		return locales.AttentionNeedsPermission(cx)
+	case state.AttentionQuestion:
+		return locales.AttentionHasQuestion(cx)
+	case state.AttentionFailed:
+		return locales.AttentionFailed(cx)
+	case state.AttentionUsageLimited:
+		return locales.AttentionUsageLimited(cx)
+	case state.AttentionReady:
+		return locales.AttentionReady(cx)
+	case state.AttentionWorking:
+		return locales.AttentionWorking(cx)
+	case state.AttentionSnoozed:
+		return locales.AttentionSnoozed(cx)
+	case state.AttentionIdle:
+		return locales.AttentionIdle(cx)
+	}
+	return ""
 }

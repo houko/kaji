@@ -36,7 +36,6 @@ func modeToggle(cx *core.Scope, app *state.AppState) core.Node {
 			if inboxMode(app) {
 				next = state.SidebarModeList
 			}
-			sh.InboxFrozen.Set(nil)
 			_ = sh.SidebarMode.Set(next)
 		},
 	}
@@ -179,21 +178,12 @@ func inboxActionable(section string) bool {
 	return section == state.InboxNeedsYou || section == state.InboxWorking || section == state.InboxSnoozed
 }
 
-// inboxRow frames a workspace row with the inbox's actions at its end: Snooze and Done (Wake now lives in the Snooze menu of a snoozed row) while the pointer is on the row, the row is open or its snooze menu is open, the status dot otherwise. The frame takes over the row's look, so the actions sit on the row's highlight, and their place stays reserved so the row's text never reflows under the pointer. Resting on Done freezes the inbox layout, so rows do not move under the pointer (Cindy taskInboxPlacement freezeInboxLayout).
-func inboxRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, section func() string, row base.Button, dot core.Node, isSelected func() bool) core.Node {
+// inboxRow frames a workspace row with the inbox's actions at its end: Snooze and Done (Wake now lives in the Snooze menu of a snoozed row) while the pointer is on the row, the row is open or its snooze menu is open, the status glyph otherwise. The frame takes over the row's look, so the actions sit on the row's highlight, and their place stays reserved so the row's text never reflows under the pointer. The pointer on the list freezes its layout (state.FreezeLayout), so rows do not move under Done.
+func inboxRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, section func() string, row base.Button, glyph core.Node, isSelected func() bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	hovered := core.NewSignal(cx, false)
 	menuOpen := core.NewSignal(cx, false)
-	overDone := core.NewSignal(cx, false)
-	releaseFreeze := func() {
-		if overDone.GetUntracked() {
-			overDone.Set(false)
-			sh.FreezeInbox(false)
-		}
-	}
-	// A row that moves while the pointer rests on its Done button unmounts without a mouse-leave, so the freeze ends with it.
-	cx.Cleanup(releaseFreeze)
 	look := row.StyleFunc
 	row.StyleFunc = nil
 	row.Style.FlexGrow = 1
@@ -227,26 +217,19 @@ func inboxRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 								core.Show{
 									When: func() bool { return section() != state.InboxSnoozed },
 									Then: func(cx *core.Scope) core.Node {
-										return core.View{
-											OnMouseEnter: func(core.MouseEvent) {
-												overDone.Set(true)
-												sh.FreezeInbox(true)
-											},
-											OnMouseLeave: func(core.MouseEvent) { releaseFreeze() },
-											Children: []core.Node{ui.IconButton{
-												TestID:    "ws-done-" + item().ID,
-												Icon:      lucide.Check,
-												Size:      22,
-												IconSize:  14,
-												LabelFunc: func() string { return locales.InboxMarkDone(cx) },
-												OnPress:   func() { sh.DoneWorkspace(item().ID) },
-											}},
+										return ui.IconButton{
+											TestID:    "ws-done-" + item().ID,
+											Icon:      lucide.Check,
+											Size:      22,
+											IconSize:  14,
+											LabelFunc: func() string { return locales.InboxMarkDone(cx) },
+											OnPress:   func() { sh.DoneWorkspace(item().ID) },
 										}
 									},
 								},
 							}
 						},
-						Else: func(*core.Scope) core.Node { return dot },
+						Else: func(*core.Scope) core.Node { return glyph },
 					},
 				},
 			},

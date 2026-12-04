@@ -47,6 +47,12 @@ func (v View) Render(cx *core.Scope) core.Node {
 		return true
 	}
 	groupMenuOpen := core.NewSignal(cx, false)
+	// Holding mod holds the list's layout as well, and a sidebar that goes away (a compact screen's sheet closing) lets go of every hold it made.
+	cx.Effect(func() {
+		held := core.KeyHeld(cx, "mod")
+		cx.Untrack(func() { sh.FreezeSidebar(state.FreezeModifier, held) })
+	})
+	cx.Cleanup(func() { sh.FreezeSidebar(state.FreezePointer|state.FreezeFocus|state.FreezeModifier, false) })
 
 	return core.View{
 		TestID: "left-sidebar",
@@ -189,12 +195,17 @@ func (v View) Render(cx *core.Scope) core.Node {
 			// The label the list is filtered by, clearable wherever the filter came from (a chip in the bar above, on a row or in the workspace header).
 			shellkit.LabelFilterChip(cx, app),
 
-			// Workspace list
+			// Workspace list; its layout holds still while the pointer rests on it or the keyboard focus is in it.
 			core.Scroll{
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{
 					core.View{
-						Style: core.Style{Padding: core.Edges{Top: 6, Right: 8, Bottom: 12, Left: 8}, Gap: 2},
+						TestID:       "sidebar-list",
+						Style:        core.Style{Padding: core.Edges{Top: 6, Right: 8, Bottom: 12, Left: 8}, Gap: 2},
+						OnMouseEnter: func(core.MouseEvent) { sh.FreezeSidebar(state.FreezePointer, true) },
+						OnMouseLeave: func(core.MouseEvent) { sh.FreezeSidebar(state.FreezePointer, false) },
+						OnFocusIn:    func() { sh.FreezeSidebar(state.FreezeFocus, true) },
+						OnFocusOut:   func() { sh.FreezeSidebar(state.FreezeFocus, false) },
 						Children: []core.Node{
 							core.Show{
 								When: isEmpty,
@@ -329,12 +340,10 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 	}
 	isPicked := func() bool { return sh.IsWorkspaceSelected(item().ID) }
 
-	// Status dot from the workspace's most urgent agent state: an unread finish shows green until read, a read workspace fades.
+	// The status glyph shows the workspace's place in the attention ranking, by shape and color: an unread finish shows a green check until read, a read workspace an empty circle.
 	bucket := func() string { return app.WorkspaceStateBucket(item().ID) }
+	kind := func() state.AttentionKind { return app.WorkspaceAttentionKind(item()) }
 	preview := func() string { return state.WorkspacePreview(app.Agents.Get(), item().ID) }
-	dotColor := func() core.Color {
-		return theme.StateBucketDot(bucket(), cx.Dark(), colors.Faint())
-	}
 
 	row := base.Button{
 		TestID: "ws-row-" + item().ID,
@@ -510,24 +519,22 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 			},
 		},
 	}
-	// Status dot; an inbox row with actions shows it in their place while they are hidden.
-	dot := core.View{
-		Style: core.Style{
-			Width:        core.Pt(7),
-			Height:       core.Pt(7),
-			CornerRadius: 4,
-			FlexShrink:   core.NoShrink,
-		},
+	// Status glyph; an inbox row with actions shows it in their place while they are hidden.
+	glyph := core.Icon{
+		TestID:    "ws-status-" + item().ID,
+		SVGFunc:   func() *core.SVG { return theme.AttentionGlyph(kind())() },
+		LabelFunc: func() string { return theme.AttentionLabel(cx, kind()) },
+		Style:     core.Style{Width: core.Pt(12), Height: core.Pt(12), FlexShrink: core.NoShrink},
 		StyleFunc: func() core.Style {
-			return core.Style{Background: dotColor()}
+			return core.Style{Color: theme.AttentionColor(kind(), cx.Dark(), colors.Faint())}
 		},
 	}
 
 	var trigger core.Node
 	if inboxSection != nil && inboxActionable(inboxSection()) {
-		trigger = inboxRow(cx, app, item, inboxSection, row, dot, isSelected)
+		trigger = inboxRow(cx, app, item, inboxSection, row, glyph, isSelected)
 	} else {
-		row.Children = append(row.Children, dot)
+		row.Children = append(row.Children, glyph)
 		trigger = row
 		if nest != nil {
 			row.Style.FlexGrow = 1

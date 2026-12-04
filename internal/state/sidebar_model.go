@@ -2,8 +2,11 @@ package state
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -22,8 +25,86 @@ type SidebarSection struct {
 // Status buckets in the order the status grouping shows them.
 var sidebarStatusOrder = []string{"attention", "running", "idle", "inactive"}
 
-// SidebarSections filters and groups the sidebar's workspaces as the grouping mode says, or projects them into the inbox in inbox mode (tracked): Paseo's sidebar-workspace-list (by project) and sidebar-status-list (by status).
+// FreezeReason is why the sidebar holds its layout (FreezeLayout). The views that see each one report when it starts and ends (ShellUIState.FreezeSidebar); the layout holds while any is on.
+type FreezeReason uint8
+
+const (
+	// FreezePointer: the pointer rests on the list.
+	FreezePointer FreezeReason = 1 << iota
+	// FreezeFocus: the keyboard focus is in the list.
+	FreezeFocus
+	// FreezeModifier: mod is held.
+	FreezeModifier
+)
+
+// SidebarSections is the sidebar's rows by section (tracked): fresh from sidebarSectionsNow, or held in place while the sidebar is frozen and the user has not changed what it shows since.
 func (sh *ShellUIState) SidebarSections() []SidebarSection {
+	fresh := sh.sidebarSectionsNow()
+	if frozen := sh.SidebarFrozen.Get(); frozen != nil && sh.frozenView == sh.sidebarView() {
+		return FreezeLayout(fresh, frozen)
+	}
+	return fresh
+}
+
+// SidebarPendingWhileFrozen is how many rows the frozen sidebar holds back (tracked).
+func (sh *ShellUIState) SidebarPendingWhileFrozen() int {
+	fresh := sh.sidebarSectionsNow()
+	if frozen := sh.SidebarFrozen.Get(); frozen != nil && sh.frozenView == sh.sidebarView() {
+		return PendingWhileFrozen(fresh, FreezeLayout(fresh, frozen))
+	}
+	return 0
+}
+
+// FreezeSidebar turns reason on or off. The first reason on holds the layout on screen; the last one off lets it go and has the screen reader say how many rows it held back.
+func (sh *ShellUIState) FreezeSidebar(reason FreezeReason, on bool) {
+	was := sh.freezeHeld
+	sh.freezeHeld &^= reason
+	if on {
+		sh.freezeHeld |= reason
+	}
+	switch {
+	case was == 0 && sh.freezeHeld != 0:
+		sh.snapshotSidebar()
+	case was != 0 && sh.freezeHeld == 0:
+		cx := sh.app.Scope
+		if n := core.Untracked(cx, sh.SidebarPendingWhileFrozen); n > 0 {
+			cx.Announce(locales.SidebarNewWhileFrozen(cx, strconv.Itoa(n)))
+		}
+		sh.SidebarFrozen.Set(nil)
+	}
+}
+
+// snapshotSidebar holds the layout the sidebar shows now.
+func (sh *ShellUIState) snapshotSidebar() {
+	cx := sh.app.Scope
+	sh.frozenView = core.Untracked(cx, sh.sidebarView)
+	sh.SidebarFrozen.Set(core.Untracked(cx, sh.sidebarSectionsNow))
+}
+
+// watchSidebarFreeze holds the new layout when the user changes what the sidebar shows while it is frozen (a mode, grouping, filter or collapsed tree), so rows the change brings in show at once instead of waiting as new rows.
+func (sh *ShellUIState) watchSidebarFreeze(cx *core.Scope) {
+	cx.Effect(func() {
+		view := sh.sidebarView()
+		cx.Untrack(func() {
+			if sh.freezeHeld != 0 && view != sh.frozenView {
+				sh.snapshotSidebar()
+			}
+		})
+	})
+}
+
+// sidebarView names what the sidebar is asked to show (tracked), apart from the workspaces themselves.
+func (sh *ShellUIState) sidebarView() string {
+	app := sh.app
+	return strings.Join([]string{
+		sh.SidebarMode.Get(), string(sh.SidebarGroupMode.Get()), app.SidebarFilter.Get(), app.SelectedLabelID.Get(),
+		strconv.FormatBool(app.ShowArchived.Get()), strconv.FormatBool(app.SidebarActiveFirst.Get()),
+		strings.Join(sh.CollapsedSections.Get(), ","), strings.Join(sh.HiddenProvenance.Get(), ","),
+	}, "\x00")
+}
+
+// sidebarSectionsNow filters and groups the sidebar's workspaces as the grouping mode says, or projects them into the inbox in inbox mode (tracked): Paseo's sidebar-workspace-list (by project) and sidebar-status-list (by status).
+func (sh *ShellUIState) sidebarSectionsNow() []SidebarSection {
 	if sh.SidebarMode.Get() == SidebarModeInbox {
 		return sh.InboxSections()
 	}

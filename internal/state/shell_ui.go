@@ -96,10 +96,13 @@ type ShellUIState struct {
 	// ArchiveConfirmRisk is the inspected risk behind the single-workspace archive confirmation (AppState.ArchiveConfirmWS).
 	ArchiveConfirmRisk *core.Signal[ArchiveRisk]
 
-	// Inbox (Cindy task inbox): the PR watches that keep workspaces Working, the layout held while the pointer rests on a Done button, and the workspace whose custom snooze dialog is open.
+	// Inbox (Cindy task inbox): the PR watches that keep workspaces Working and the workspace whose custom snooze dialog is open.
 	ChangeRequestWatches *core.Signal[[]protocol.ChangeRequestWatch]
-	InboxFrozen          *core.Signal[[]SidebarSection]
 	SnoozeCustomWS       *core.Signal[string]
+	// SidebarFrozen is the sidebar layout held while a FreezeReason is on (FreezeSidebar), nil otherwise; freezeHeld is the reasons on, and frozenView what the sidebar showed when the layout was taken (sidebarView).
+	SidebarFrozen *core.Signal[[]SidebarSection]
+	freezeHeld    FreezeReason
+	frozenView    string
 	// FocusAttentionSlot is raised when AppState.OpenAttention lands on an agent that waits on the user; the attention slot takes focus and lowers it.
 	FocusAttentionSlot *core.Signal[bool]
 
@@ -151,7 +154,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		BulkArchiveRisks:          core.NewSignalFunc(cx, []ArchiveRisk(nil), nil),
 		ArchiveConfirmRisk:        core.NewSignalFunc(cx, ArchiveRisk{}, nil),
 		ChangeRequestWatches:      core.NewSignalFunc(cx, []protocol.ChangeRequestWatch(nil), nil),
-		InboxFrozen:               core.NewSignalFunc(cx, []SidebarSection(nil), nil),
+		SidebarFrozen:             core.NewSignalFunc(cx, []SidebarSection(nil), nil),
 		SnoozeCustomWS:            core.NewSignal(cx, ""),
 		FocusAttentionSlot:        core.NewSignal(cx, false),
 		OnboardingOpen:            core.NewSignal(cx, false),
@@ -173,6 +176,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		pendingWorktreeRemoval:    map[string]bool{},
 	}
 	sh.watchLayout(cx)
+	sh.watchSidebarFreeze(cx)
 	return sh
 }
 

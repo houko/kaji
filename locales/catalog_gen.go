@@ -147,6 +147,7 @@ var Parameters = map[string][]string{
 	"AccessMCPExpires":                  {"date"},
 	"InboxWakeTomorrow":                 {"time_"},
 	"InboxWakeDate":                     {"month", "day", "time_"},
+	"SidebarNewWhileFrozen":             {"count"},
 	"MutedUntil":                        {"time_"},
 	"ProviderUpdateAvailable":           {"version"},
 	"TrackTasksProgress":                {"completed", "total"},
@@ -429,6 +430,7 @@ type Translation struct {
 	AccessMCPExpires                  func(date string) string
 	InboxWakeTomorrow                 func(time_ string) string
 	InboxWakeDate                     func(month string, day string, time_ string) string
+	SidebarNewWhileFrozen             func(count string) string
 	MutedUntil                        func(time_ string) string
 	ProviderUpdateAvailable           func(version string) string
 	TrackTasksProgress                func(completed string, total string) string
@@ -1363,6 +1365,14 @@ const (
 	textInboxSnoozeCustomTitle
 	textInboxSnoozeTime
 	textInboxSnoozeInvalid
+	textAttentionNeedsPermission
+	textAttentionHasQuestion
+	textAttentionFailed
+	textAttentionUsageLimited
+	textAttentionReady
+	textAttentionWorking
+	textAttentionSnoozed
+	textAttentionIdle
 	textWorkspaceMute
 	textWorkspaceUnmute
 	textMuteHint
@@ -2976,6 +2986,14 @@ var keyOfText = [numTexts]string{
 	"inboxSnoozeCustomTitle",
 	"inboxSnoozeTime",
 	"inboxSnoozeInvalid",
+	"attentionNeedsPermission",
+	"attentionHasQuestion",
+	"attentionFailed",
+	"attentionUsageLimited",
+	"attentionReady",
+	"attentionWorking",
+	"attentionSnoozed",
+	"attentionIdle",
 	"workspaceMute",
 	"workspaceUnmute",
 	"muteHint",
@@ -4587,6 +4605,14 @@ var textsEn = i18n.NewTexts(""+
 	"Snooze until"+
 	"Time"+
 	"Pick a time within the next year."+
+	"Needs permission"+
+	"Has a question"+
+	"Failed"+
+	"Waiting for usage limit reset"+
+	"Ready for review"+
+	"Working"+
+	"Snoozed"+
+	"Idle"+
 	"Mute notifications"+
 	"Unmute notifications"+
 	"Stays in the list, without notifications"+
@@ -6195,6 +6221,14 @@ var textsEn = i18n.NewTexts(""+
 		12,
 		4,
 		33,
+		16,
+		14,
+		6,
+		29,
+		16,
+		7,
+		7,
+		4,
 		18,
 		20,
 		40,
@@ -7806,6 +7840,14 @@ var textsJa = i18n.NewTexts(""+
 	"スヌーズの終了時刻"+
 	"時刻"+
 	"1 年以内の未来の時刻を選んでください。"+
+	"許可が必要"+
+	"質問あり"+
+	"失敗"+
+	"使用量制限のリセット待ち"+
+	"レビュー待ち"+
+	"実行中"+
+	"スヌーズ中"+
+	"待機中"+
 	"通知をミュート"+
 	"ミュートを解除"+
 	"一覧には残し、通知だけを止めます"+
@@ -9414,6 +9456,14 @@ var textsJa = i18n.NewTexts(""+
 		27,
 		6,
 		56,
+		15,
+		12,
+		6,
+		36,
+		18,
+		9,
+		15,
+		9,
 		21,
 		21,
 		48,
@@ -11025,6 +11075,14 @@ var textsZhHans = i18n.NewTexts(""+
 	"稍后处理至"+
 	"时间"+
 	"请选择一年内的未来时间。"+
+	"需要权限"+
+	"有问题待回答"+
+	"失败"+
+	"等待用量限制重置"+
+	"待审阅"+
+	"运行中"+
+	"已推迟"+
+	"空闲"+
 	"静音通知"+
 	"取消静音"+
 	"保留在列表中，但不发通知"+
@@ -12634,6 +12692,14 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		36,
 		12,
+		18,
+		6,
+		24,
+		9,
+		9,
+		9,
+		6,
+		12,
 		12,
 		36,
 		8,
@@ -13849,6 +13915,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.InboxWakeDate != nil {
 		s.InboxWakeDate = t.InboxWakeDate
+	}
+	if t.SidebarNewWhileFrozen != nil {
+		s.SidebarNewWhileFrozen = t.SidebarNewWhileFrozen
 	}
 	if t.MutedUntil != nil {
 		s.MutedUntil = t.MutedUntil
@@ -22904,6 +22973,96 @@ func InboxSnoozeInvalid(cx *core.Scope) string { return For(cx).InboxSnoozeInval
 
 // InboxSnoozeInvalid is the package's InboxSnoozeInvalid in the language of msgs.
 func (msgs Messages) InboxSnoozeInvalid() string { return msgs.text(textInboxSnoozeInvalid) }
+
+// AttentionNeedsPermission says "Needs permission"
+// in the language the app shows under cx.
+//
+// Accessibility name of the sidebar status glyph of a workspace whose agent waits on a permission prompt.
+func AttentionNeedsPermission(cx *core.Scope) string { return For(cx).AttentionNeedsPermission() }
+
+// AttentionNeedsPermission is the package's AttentionNeedsPermission in the language of msgs.
+func (msgs Messages) AttentionNeedsPermission() string {
+	return msgs.text(textAttentionNeedsPermission)
+}
+
+// AttentionHasQuestion says "Has a question"
+// in the language the app shows under cx.
+func AttentionHasQuestion(cx *core.Scope) string { return For(cx).AttentionHasQuestion() }
+
+// AttentionHasQuestion is the package's AttentionHasQuestion in the language of msgs.
+func (msgs Messages) AttentionHasQuestion() string { return msgs.text(textAttentionHasQuestion) }
+
+// AttentionFailed says "Failed"
+// in the language the app shows under cx.
+func AttentionFailed(cx *core.Scope) string { return For(cx).AttentionFailed() }
+
+// AttentionFailed is the package's AttentionFailed in the language of msgs.
+func (msgs Messages) AttentionFailed() string { return msgs.text(textAttentionFailed) }
+
+// AttentionUsageLimited says "Waiting for usage limit reset"
+// in the language the app shows under cx.
+func AttentionUsageLimited(cx *core.Scope) string { return For(cx).AttentionUsageLimited() }
+
+// AttentionUsageLimited is the package's AttentionUsageLimited in the language of msgs.
+func (msgs Messages) AttentionUsageLimited() string { return msgs.text(textAttentionUsageLimited) }
+
+// AttentionReady says "Ready for review"
+// in the language the app shows under cx.
+//
+// Accessibility name of the status glyph of a workspace with an unread finish.
+func AttentionReady(cx *core.Scope) string { return For(cx).AttentionReady() }
+
+// AttentionReady is the package's AttentionReady in the language of msgs.
+func (msgs Messages) AttentionReady() string { return msgs.text(textAttentionReady) }
+
+// AttentionWorking says "Working"
+// in the language the app shows under cx.
+func AttentionWorking(cx *core.Scope) string { return For(cx).AttentionWorking() }
+
+// AttentionWorking is the package's AttentionWorking in the language of msgs.
+func (msgs Messages) AttentionWorking() string { return msgs.text(textAttentionWorking) }
+
+// AttentionSnoozed says "Snoozed"
+// in the language the app shows under cx.
+func AttentionSnoozed(cx *core.Scope) string { return For(cx).AttentionSnoozed() }
+
+// AttentionSnoozed is the package's AttentionSnoozed in the language of msgs.
+func (msgs Messages) AttentionSnoozed() string { return msgs.text(textAttentionSnoozed) }
+
+// AttentionIdle says "Idle"
+// in the language the app shows under cx.
+func AttentionIdle(cx *core.Scope) string { return For(cx).AttentionIdle() }
+
+// AttentionIdle is the package's AttentionIdle in the language of msgs.
+func (msgs Messages) AttentionIdle() string { return msgs.text(textAttentionIdle) }
+
+// SidebarNewWhileFrozen says "{count} new in the sidebar"
+// in the language the app shows under cx.
+//
+// Screen reader announcement as the sidebar, held still under the pointer or the keyboard focus, shows the rows that arrived meanwhile; count is a number.
+func SidebarNewWhileFrozen(cx *core.Scope, count string) string {
+	return For(cx).SidebarNewWhileFrozen(count)
+}
+
+// SidebarNewWhileFrozen is the package's SidebarNewWhileFrozen in the language of msgs.
+func (msgs Messages) SidebarNewWhileFrozen(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SidebarNewWhileFrozen(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SidebarNewWhileFrozen; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " new in the sidebar"
+		case "ja":
+			return "サイドバーに " + count + " 件追加"
+		case "zh-Hans":
+			return "侧栏新增 " + count + " 项"
+		}
+	}
+}
 
 // WorkspaceMute says "Mute notifications"
 // in the language the app shows under cx.

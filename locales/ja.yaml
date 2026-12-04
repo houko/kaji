@@ -1718,6 +1718,24 @@ inboxSnoozeTime:
   message: "時刻"
 inboxSnoozeInvalid:
   message: "1 年以内の未来の時刻を選んでください。"
+attentionNeedsPermission:
+  message: "許可が必要"
+attentionHasQuestion:
+  message: "質問あり"
+attentionFailed:
+  message: "失敗"
+attentionUsageLimited:
+  message: "使用量制限のリセット待ち"
+attentionReady:
+  message: "レビュー待ち"
+attentionWorking:
+  message: "実行中"
+attentionSnoozed:
+  message: "スヌーズ中"
+attentionIdle:
+  message: "待機中"
+sidebarNewWhileFrozen:
+  message: "サイドバーに {count} 件追加"
 workspaceMute:
   message: "通知をミュート"
 workspaceUnmute:

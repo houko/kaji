@@ -86,6 +86,20 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 	})
 }
 
+// initBadge keeps the count on the app's icon (the Dock's on macOS) at the number of workspaces that wait on the user to act (BadgeCount), setting it only when the number changes.
+func (s *AppState) initBadge(cx *core.Scope) {
+	last := -1
+	cx.Effect(func() {
+		n := BadgeCount(s.Workspaces.Get(), s.Agents.Get(), time.Now())
+		cx.Untrack(func() {
+			if n != last {
+				last = n
+				cx.SetBadge(n)
+			}
+		})
+	})
+}
+
 // --- Delivery and sound ---
 
 // showNotification shows n once the system lets the app notify, asking the first time a notification is due, and answers done (when set) with whether the system showed it. With a sound of the app's own chosen, the notification goes out silent and the app plays the sound itself. NSGo workaround: core.Notification has no custom sound (https://github.com/nsgo-dev/nsgo/issues/3026).
