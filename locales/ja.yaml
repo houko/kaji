@@ -696,8 +696,6 @@ projectsShipPrompt:
   message: シッププロンプト
 projectsRemove:
   message: プロジェクトを削除
-schedulesTitle:
-  message: スケジュール
 schedulesEmpty:
   message: スケジュールがありません
 schedulesCreate:
@@ -714,12 +712,8 @@ schedulesRunNow:
   message: 今すぐ実行
 schedulesDelete:
   message: 削除
-sessionsTitle:
-  message: セッション
 sessionsEmpty:
   message: セッションがありません
-sessionsResume:
-  message: 再開
 sessionsImport:
   message: インポート
 settingsGeneral:
@@ -900,8 +894,6 @@ pressureHideHour:
   message: "1 時間"
 pressureHideTomorrow:
   message: "明日まで"
-workflowsTitle:
-  message: ワークフロースタジオ
 workflowsSubtitle:
   message: YAML ワークフローを作成・実行します。ステップ列のほか、遷移・ループ・承認ゲート・cron／フックトリガーを持つステートマシンにも対応します。
 workflowsSaved:

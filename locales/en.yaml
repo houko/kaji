@@ -702,8 +702,6 @@ projectsShipPrompt:
   message: Ship prompt
 projectsRemove:
   message: Remove project
-schedulesTitle:
-  message: Schedules
 schedulesEmpty:
   message: No schedules yet
 schedulesCreate:
@@ -720,12 +718,8 @@ schedulesRunNow:
   message: Run now
 schedulesDelete:
   message: Delete
-sessionsTitle:
-  message: Sessions
 sessionsEmpty:
   message: No sessions yet
-sessionsResume:
-  message: Resume
 sessionsImport:
   message: Import
 settingsGeneral:
@@ -906,8 +900,6 @@ pressureHideHour:
   message: "For 1 hour"
 pressureHideTomorrow:
   message: "Until tomorrow"
-workflowsTitle:
-  message: Workflows Studio
 workflowsSubtitle:
   message: Author and run YAML workflows, as step lists or state machines with transitions, loops, approval gates, cron and hook triggers.
 workflowsSaved:

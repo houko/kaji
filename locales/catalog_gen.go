@@ -912,7 +912,6 @@ const (
 	textProjectsShipCustom
 	textProjectsShipPrompt
 	textProjectsRemove
-	textSchedulesTitle
 	textSchedulesEmpty
 	textSchedulesCreate
 	textSchedulesCron
@@ -921,9 +920,7 @@ const (
 	textSchedulesResume
 	textSchedulesRunNow
 	textSchedulesDelete
-	textSessionsTitle
 	textSessionsEmpty
-	textSessionsResume
 	textSessionsImport
 	textSettingsGeneral
 	textSettingsAppearance
@@ -1011,7 +1008,6 @@ const (
 	textPressureHideUntilClear
 	textPressureHideHour
 	textPressureHideTomorrow
-	textWorkflowsTitle
 	textWorkflowsSubtitle
 	textWorkflowsSaved
 	textWorkflowsEmpty
@@ -2594,7 +2590,6 @@ var keyOfText = [numTexts]string{
 	"projectsShipCustom",
 	"projectsShipPrompt",
 	"projectsRemove",
-	"schedulesTitle",
 	"schedulesEmpty",
 	"schedulesCreate",
 	"schedulesCron",
@@ -2603,9 +2598,7 @@ var keyOfText = [numTexts]string{
 	"schedulesResume",
 	"schedulesRunNow",
 	"schedulesDelete",
-	"sessionsTitle",
 	"sessionsEmpty",
-	"sessionsResume",
 	"sessionsImport",
 	"settingsGeneral",
 	"settingsAppearance",
@@ -2693,7 +2686,6 @@ var keyOfText = [numTexts]string{
 	"pressureHideUntilClear",
 	"pressureHideHour",
 	"pressureHideTomorrow",
-	"workflowsTitle",
 	"workflowsSubtitle",
 	"workflowsSaved",
 	"workflowsEmpty",
@@ -4274,7 +4266,6 @@ var textsEn = i18n.NewTexts(""+
 	"Custom prompt"+
 	"Ship prompt"+
 	"Remove project"+
-	"Schedules"+
 	"No schedules yet"+
 	"New schedule"+
 	"Cron expression"+
@@ -4283,9 +4274,7 @@ var textsEn = i18n.NewTexts(""+
 	"Resume"+
 	"Run now"+
 	"Delete"+
-	"Sessions"+
 	"No sessions yet"+
-	"Resume"+
 	"Import"+
 	"General"+
 	"Appearance"+
@@ -4373,7 +4362,6 @@ var textsEn = i18n.NewTexts(""+
 	"Until it clears"+
 	"For 1 hour"+
 	"Until tomorrow"+
-	"Workflows Studio"+
 	"Author and run YAML workflows, as step lists or state machines with transitions, loops, approval gates, cron and hook triggers."+
 	"Saved Workflows"+
 	"No workflows saved yet. Load a sample or write YAML on the right."+
@@ -5951,7 +5939,6 @@ var textsEn = i18n.NewTexts(""+
 		13,
 		11,
 		14,
-		9,
 		16,
 		12,
 		15,
@@ -5960,9 +5947,7 @@ var textsEn = i18n.NewTexts(""+
 		6,
 		7,
 		6,
-		8,
 		15,
-		6,
 		6,
 		7,
 		10,
@@ -6050,7 +6035,6 @@ var textsEn = i18n.NewTexts(""+
 		15,
 		10,
 		14,
-		16,
 		127,
 		15,
 		65,
@@ -7631,7 +7615,6 @@ var textsJa = i18n.NewTexts(""+
 	"カスタムプロンプト"+
 	"シッププロンプト"+
 	"プロジェクトを削除"+
-	"スケジュール"+
 	"スケジュールがありません"+
 	"新規スケジュール"+
 	"Cron 式"+
@@ -7640,9 +7623,7 @@ var textsJa = i18n.NewTexts(""+
 	"再開"+
 	"今すぐ実行"+
 	"削除"+
-	"セッション"+
 	"セッションがありません"+
-	"再開"+
 	"インポート"+
 	"一般"+
 	"外観"+
@@ -7730,7 +7711,6 @@ var textsJa = i18n.NewTexts(""+
 	"解消するまで"+
 	"1 時間"+
 	"明日まで"+
-	"ワークフロースタジオ"+
 	"YAML ワークフローを作成・実行します。ステップ列のほか、遷移・ループ・承認ゲート・cron／フックトリガーを持つステートマシンにも対応します。"+
 	"保存済みワークフロー"+
 	"保存済みのワークフローがありません。サンプルを読み込むか右側に YAML を入力してください。"+
@@ -9308,7 +9288,6 @@ var textsJa = i18n.NewTexts(""+
 		27,
 		24,
 		27,
-		18,
 		36,
 		24,
 		8,
@@ -9317,9 +9296,7 @@ var textsJa = i18n.NewTexts(""+
 		6,
 		15,
 		6,
-		15,
 		33,
-		6,
 		15,
 		6,
 		6,
@@ -9407,7 +9384,6 @@ var textsJa = i18n.NewTexts(""+
 		18,
 		8,
 		12,
-		30,
 		201,
 		30,
 		129,
@@ -10988,7 +10964,6 @@ var textsZhHans = i18n.NewTexts(""+
 	"自定义提示词"+
 	"交付提示词"+
 	"移除项目"+
-	"定时任务"+
 	"暂无定时任务"+
 	"新建定时任务"+
 	"Cron 表达式"+
@@ -10997,9 +10972,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"恢复"+
 	"立即运行"+
 	"删除"+
-	"会话历史"+
 	"暂无会话记录"+
-	"恢复会话"+
 	"导入"+
 	"通用"+
 	"外观"+
@@ -11087,7 +11060,6 @@ var textsZhHans = i18n.NewTexts(""+
 	"直到恢复"+
 	"1 小时"+
 	"直到明天"+
-	"工作流工作室"+
 	"编写并运行 YAML 工作流：既可以是步骤列表，也可以是带状态转换、循环、人工审批闸门以及 cron／钩子触发的状态机。"+
 	"已保存工作流"+
 	"暂无已保存工作流，请加载示例或在右侧编写 YAML。"+
@@ -12665,7 +12637,6 @@ var textsZhHans = i18n.NewTexts(""+
 		18,
 		15,
 		12,
-		12,
 		18,
 		18,
 		14,
@@ -12674,9 +12645,7 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		12,
 		6,
-		12,
 		18,
-		12,
 		6,
 		6,
 		6,
@@ -12764,7 +12733,6 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		8,
 		12,
-		18,
 		158,
 		18,
 		68,
@@ -19131,13 +19099,6 @@ func ProjectsRemove(cx *core.Scope) string { return For(cx).ProjectsRemove() }
 // ProjectsRemove is the package's ProjectsRemove in the language of msgs.
 func (msgs Messages) ProjectsRemove() string { return msgs.text(textProjectsRemove) }
 
-// SchedulesTitle says "Schedules"
-// in the language the app shows under cx.
-func SchedulesTitle(cx *core.Scope) string { return For(cx).SchedulesTitle() }
-
-// SchedulesTitle is the package's SchedulesTitle in the language of msgs.
-func (msgs Messages) SchedulesTitle() string { return msgs.text(textSchedulesTitle) }
-
 // SchedulesEmpty says "No schedules yet"
 // in the language the app shows under cx.
 func SchedulesEmpty(cx *core.Scope) string { return For(cx).SchedulesEmpty() }
@@ -19194,26 +19155,12 @@ func SchedulesDelete(cx *core.Scope) string { return For(cx).SchedulesDelete() }
 // SchedulesDelete is the package's SchedulesDelete in the language of msgs.
 func (msgs Messages) SchedulesDelete() string { return msgs.text(textSchedulesDelete) }
 
-// SessionsTitle says "Sessions"
-// in the language the app shows under cx.
-func SessionsTitle(cx *core.Scope) string { return For(cx).SessionsTitle() }
-
-// SessionsTitle is the package's SessionsTitle in the language of msgs.
-func (msgs Messages) SessionsTitle() string { return msgs.text(textSessionsTitle) }
-
 // SessionsEmpty says "No sessions yet"
 // in the language the app shows under cx.
 func SessionsEmpty(cx *core.Scope) string { return For(cx).SessionsEmpty() }
 
 // SessionsEmpty is the package's SessionsEmpty in the language of msgs.
 func (msgs Messages) SessionsEmpty() string { return msgs.text(textSessionsEmpty) }
-
-// SessionsResume says "Resume"
-// in the language the app shows under cx.
-func SessionsResume(cx *core.Scope) string { return For(cx).SessionsResume() }
-
-// SessionsResume is the package's SessionsResume in the language of msgs.
-func (msgs Messages) SessionsResume() string { return msgs.text(textSessionsResume) }
 
 // SessionsImport says "Import"
 // in the language the app shows under cx.
@@ -19912,13 +19859,6 @@ func PressureHideTomorrow(cx *core.Scope) string { return For(cx).PressureHideTo
 
 // PressureHideTomorrow is the package's PressureHideTomorrow in the language of msgs.
 func (msgs Messages) PressureHideTomorrow() string { return msgs.text(textPressureHideTomorrow) }
-
-// WorkflowsTitle says "Workflows Studio"
-// in the language the app shows under cx.
-func WorkflowsTitle(cx *core.Scope) string { return For(cx).WorkflowsTitle() }
-
-// WorkflowsTitle is the package's WorkflowsTitle in the language of msgs.
-func (msgs Messages) WorkflowsTitle() string { return msgs.text(textWorkflowsTitle) }
 
 // WorkflowsSubtitle says "Author and run YAML workflows, as step lists or state machines with transitions, loops, approval gates, cron and hook triggers."
 // in the language the app shows under cx.

@@ -696,8 +696,6 @@ projectsShipPrompt:
   message: 交付提示词
 projectsRemove:
   message: 移除项目
-schedulesTitle:
-  message: 定时任务
 schedulesEmpty:
   message: 暂无定时任务
 schedulesCreate:
@@ -714,12 +712,8 @@ schedulesRunNow:
   message: 立即运行
 schedulesDelete:
   message: 删除
-sessionsTitle:
-  message: 会话历史
 sessionsEmpty:
   message: 暂无会话记录
-sessionsResume:
-  message: 恢复会话
 sessionsImport:
   message: 导入
 settingsGeneral:
@@ -900,8 +894,6 @@ pressureHideHour:
   message: "1 小时"
 pressureHideTomorrow:
   message: "直到明天"
-workflowsTitle:
-  message: 工作流工作室
 workflowsSubtitle:
   message: 编写并运行 YAML 工作流：既可以是步骤列表，也可以是带状态转换、循环、人工审批闸门以及 cron／钩子触发的状态机。
 workflowsSaved:
