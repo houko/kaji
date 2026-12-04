@@ -16,19 +16,19 @@ func snoozeCustomDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	day := core.NewSignalFunc(cx, base.DateValue{}, nil)
-	clock := core.NewSignal(cx, &base.TimeOfDay{Hour: 9})
+	clock := core.NewSignal(cx, base.TimeOfDay{Hour: 9})
 	cx.Effect(func() {
 		if sh.SnoozeCustomWS.Get() == "" {
 			return
 		}
 		tomorrow := time.Now().AddDate(0, 0, 1)
 		day.Set(base.DateValue{Start: base.NewDate(tomorrow.Year(), tomorrow.Month(), tomorrow.Day(), base.TimeOfDay{})})
-		clock.Set(&base.TimeOfDay{Hour: 9})
+		clock.Set(base.TimeOfDay{Hour: 9})
 	})
-	// The calendar holds days at midnight UTC; the wake time is that day and clock in the local zone. A cleared time field leaves no wake time.
+	// The calendar holds days at midnight UTC; the wake time is that day and clock in the local zone.
 	wake := func() time.Time {
 		d, c := day.Get().Start, clock.Get()
-		if d.IsZero() || c == nil {
+		if d.IsZero() {
 			return time.Time{}
 		}
 		return time.Date(d.Year(), d.Month(), d.Day(), c.Hour, c.Minute, 0, 0, time.Local)
