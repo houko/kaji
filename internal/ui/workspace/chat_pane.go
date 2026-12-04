@@ -60,6 +60,13 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 	// Composer prompt recall (Up/Down from an empty composer through the prompts already sent).
 	var recall chatview.Recall
 	composerFocused := core.NewSignal(cx, false)
+	mentions, triggers := composerTriggers(cx, app)
+	// "#" lists the forge's items, which a list asks for once per query, so they load while the composer holds the focus over a checkout with a forge, once per workspace rather than on each keystroke.
+	cx.Effect(func() {
+		if composerFocused.Get() && app.CurrentForge() != nil {
+			app.EnsureForgeItems()
+		}
+	})
 	cx.Effect(func() {
 		app.SelectedAgentID.Get()
 		recall.Reset()
@@ -628,20 +635,8 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 									}
 								},
 								SuggestLabel: locales.ComposerSuggestMentions(cx),
-								Suggest: func(query string) []chat.Suggestion {
-									var out []chat.Suggestion
-									src := completionSources{
-										Files:    app.WorkspaceFiles.GetUntracked(),
-										Agents:   app.AgentRefCandidates,
-										Commands: app.Commands.GetUntracked(),
-										Prompts:  app.Prompts.Candidates,
-										Skills:   app.Skills.GetUntracked(),
-									}
-									for _, c := range completions(query, src) {
-										out = append(out, c.suggestion(cx))
-									}
-									return out
-								},
+								Suggest:      mentions,
+								Triggers:     triggers,
 								Accessory: func(cx *core.Scope) core.Node {
 									return composerAccessories(cx, app)
 								},
@@ -1523,7 +1518,7 @@ func nonEmpty(vals ...string) string {
 	return ""
 }
 
-// composerForgeMenu lists the workspace forge's open issues and change requests and attaches the chosen one to the prompt (Paseo's composer "Issues and PRs" context picker). It is a separate menu because chat.Composer Suggest rows can only insert text (https://github.com/nsgo-dev/nsgo/issues/2972).
+// composerForgeMenu lists the workspace forge's open issues and change requests and attaches the chosen one to the prompt (Paseo's composer "Issues and PRs" context picker), for the pointer; "#" in the draft lists the same items (see composerTriggers).
 func composerForgeMenu(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	open := core.NewSignal(cx, false)

@@ -3778,3 +3778,12 @@ composerAgentRefArchived:
 
 composerSuggestMentions:
   message: Mentions
+
+composerSuggestCommands:
+  message: Commands and prompts
+
+composerSuggestSkills:
+  message: Skills
+
+composerSuggestForge:
+  message: Issues and pull requests

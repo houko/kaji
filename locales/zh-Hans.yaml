@@ -3758,3 +3758,12 @@ composerAgentRefArchived:
 
 composerSuggestMentions:
   message: 提及
+
+composerSuggestCommands:
+  message: 命令和提示词
+
+composerSuggestSkills:
+  message: 技能
+
+composerSuggestForge:
+  message: Issue 和拉取请求

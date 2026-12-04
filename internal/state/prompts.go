@@ -132,7 +132,7 @@ var promptMention = regexp.MustCompile(`@prompt:([a-z0-9][a-z0-9-]{0,47}) `)
 // PromptMention is the draft token a composer suggestion inserts to pick the saved prompt name.
 func PromptMention(name string) string { return "@prompt:" + name }
 
-// takeMention handles a saved prompt picked from the composer's suggestions: chat.Composer suggestions can only insert text (https://github.com/nsgo-dev/nsgo/issues/2972), so the pick arrives as a PromptMention token and a space, which leaves the draft at once and is replaced by the rendered prompt, after the form sheet when the prompt has fields. It returns the draft without the token.
+// takeMention handles a saved prompt picked from the composer's suggestions: the pick arrives as a PromptMention token and a space, which marks where the prompt goes while the daemon renders it, leaves the draft at once and is replaced by the rendered prompt, after the form sheet when the prompt has fields. It returns the draft without the token.
 func (p *PromptsState) takeMention(draft string) string {
 	loc := promptMention.FindStringSubmatchIndex(draft)
 	if loc == nil {
