@@ -14,6 +14,9 @@ import (
 // forgeAutoAttachDebounce matches Paseo's AUTO_ATTACH_DEBOUNCE_MS (packages/app/src/composer/forge-auto-attach.ts).
 const forgeAutoAttachDebounce = 300 * time.Millisecond
 
+// forgeItemsMaxAge is how long the composer's forge items count as current: focusing the composer after that loads them again, so an issue or change request opened since shows up under "#".
+const forgeItemsMaxAge = time.Minute
+
 // ForgeComposerState backs the composer's forge picker and the auto-attachment of pasted issue / change request URLs. Fields without signals are only touched on the UI thread.
 type ForgeComposerState struct {
 	Items   *core.Signal[[]protocol.ForgeItem]
@@ -21,6 +24,7 @@ type ForgeComposerState struct {
 
 	cwd      string
 	itemsCwd string
+	itemsAt  time.Time       // when the last load of itemsCwd's items started
 	removed  map[string]bool // refs the user detached; not re-attached while their URL stays in the draft
 	inflight map[string]bool
 	timer    *time.Timer
@@ -125,11 +129,21 @@ func (s *AppState) EnsureForgeItems() {
 	if ws == nil || s.CurrentForge() == nil {
 		return
 	}
-	fc := s.ForgeComposer
-	if fc.itemsCwd == ws.Cwd && (fc.Items.GetUntracked() != nil || fc.Loading.GetUntracked()) {
+	if !s.ForgeComposer.needsLoad(ws.Cwd, time.Now()) {
 		return
 	}
 	s.RefreshForgeItems()
+}
+
+// needsLoad reports whether cwd's forge items are missing or older than forgeItemsMaxAge and no load of them is under way.
+func (fc *ForgeComposerState) needsLoad(cwd string, now time.Time) bool {
+	if fc.itemsCwd != cwd {
+		return true
+	}
+	if fc.Loading.GetUntracked() {
+		return false
+	}
+	return fc.Items.GetUntracked() == nil || now.Sub(fc.itemsAt) > forgeItemsMaxAge
 }
 
 // RefreshForgeItems loads open issues and change requests of the selected workspace's forge for the composer picker.
@@ -145,6 +159,7 @@ func (s *AppState) RefreshForgeItems() {
 		s.ForgeComposer.Items.Set(nil)
 	}
 	s.ForgeComposer.Loading.Set(true)
+	s.ForgeComposer.itemsAt = time.Now()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
