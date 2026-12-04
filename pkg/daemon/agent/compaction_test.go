@@ -284,9 +284,10 @@ func TestOverflowAfterTheRetrySurfacesTheError(t *testing.T) {
 	if big != 2 || compactions != 1 {
 		t.Fatalf("want the prompt sent twice around one compaction, got %d prompts and %d compactions", big, compactions)
 	}
-	if rowIndex(timelineRows(t, mgr, ag.ID), func(it protocol.TimelineItem) bool { return it.Type == protocol.TimelineError }) < 0 {
-		t.Fatal("the second overflow must record its error")
-	}
+	// The agent is saved with its error status before the error row is appended, so the row may land just after the status is visible.
+	waitFor(t, "the second overflow to record its error", func() bool {
+		return rowIndex(timelineRows(t, mgr, ag.ID), func(it protocol.TimelineItem) bool { return it.Type == protocol.TimelineError }) >= 0
+	})
 }
 
 func TestGoalTurnOverflowCompactsThenTheNextGoalTurnRuns(t *testing.T) {
