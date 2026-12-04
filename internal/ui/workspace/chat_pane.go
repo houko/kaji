@@ -973,7 +973,7 @@ func composerTrailing(cx *core.Scope, app *state.AppState) core.Node {
 					return locales.ComposerVoice(cx)
 				},
 				Selected:    recording,
-				Tooltip:     ui.Text(locales.ComposerMicHint(cx), 12, ui.Regular, colors.Text),
+				Tooltip:     ui.Textf(func() string { return locales.ComposerMicHint(cx) }, 12, ui.Regular, colors.Text),
 				OnPress:     func() { app.ToggleVoiceDictation(cx) },
 				OnLongPress: func() { app.VoiceOverlayOpen.Set(true) },
 				Style:       core.Style{Width: core.Pt(26), Height: core.Pt(26), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},

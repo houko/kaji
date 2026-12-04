@@ -588,7 +588,7 @@ func agentControlItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 	if !app.SelectedAgentMoved() {
 		out = append(out, base.CommandItem{ID: "agent-move", Label: locales.AgentMoveAction(cx), Keywords: []string{"move", "copy", "host", "another machine"}, Group: group, Icon: lucide.ArrowRightLeft()})
 	}
-	// The chat header's agent buttons (chat_pane.go)
+	// The chat header's ⋯ (agent_menu.go)
 	out = append(out,
 		base.CommandItem{ID: "agent-side-chat", Label: locales.SideChatAsk(cx), Group: group, Icon: lucide.MessageSquarePlus()},
 		base.CommandItem{ID: "agent-fork", Label: locales.AgentFork(cx), Keywords: []string{"fork agent"}, Group: group, Icon: lucide.GitFork()},
