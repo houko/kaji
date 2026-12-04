@@ -146,7 +146,7 @@ func settingsScrollOffset(app *nsgotest.App, id string) float64 {
 	return 0
 }
 
-// TestKajiSettingsRegroupOpenSettingScrolls: in a window too short for the page, a setting id scrolls the page down to its row.
+// TestKajiSettingsRegroupOpenSettingScrolls: in a window too short for the page, a setting id scrolls the page down to its row, whether its section shows already or opens with it.
 func TestKajiSettingsRegroupOpenSettingScrolls(t *testing.T) {
 	app, st := startSettingsApp(t, 1280, 560, nil)
 	app.WaitFor("id:home-surface", 5*time.Second)
@@ -160,6 +160,13 @@ func TestKajiSettingsRegroupOpenSettingScrolls(t *testing.T) {
 	if app.Find("id:settings-item-metadata.instructions").Style.Background == 0 {
 		t.Fatal("the scrolled-to setting is not highlighted")
 	}
+
+	// From another section, as a link from the palette opens it: the section's page mounts and then scrolls to the row.
+	app.Press("id:settings-nav-about")
+	app.WaitUntil(3*time.Second, func() bool { return settingsScrollOffset(app, "about.version") == 0 })
+	app.Post(func() { st.OpenSetting("daemon.diagnostics") })
+	app.WaitFor("id:settings-page-daemon >> id:settings-item-daemon.diagnostics", 3*time.Second)
+	app.WaitUntil(3*time.Second, func() bool { return settingsScrollOffset(app, "daemon.diagnostics") > 0 })
 }
 
 // TestKajiSettingsRegroupSavedPlugins: a destination saved as the former Plugins screen lands on Settings → Plugins.

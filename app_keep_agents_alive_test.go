@@ -98,6 +98,11 @@ func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) {
 		ui.Key("escape")
 		ui.WaitForGone("id:sidebar-keep-awake", 3*time.Second)
 		ui.WaitFor("text:Keeping the computer awake", 5*time.Second)
+		// The footer cup opens the keep-awake setting in Settings → Daemon from another section.
+		ui.Press("id:settings-nav-general")
+		ui.WaitFor("id:settings-page-general", 3*time.Second)
+		ui.Press("id:sidebar-keep-awake")
+		ui.WaitFor("id:settings-page-daemon >> id:settings-item-daemon.keep-awake", 3*time.Second)
 	} else {
 		t.Logf("this host cannot hold a sleep assertion: %+v", st)
 	}
