@@ -98,14 +98,28 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 	return sl
 }
 
-// slotCards lists the waits of workspace wsID, most urgent first: its live agents' permissions, questions, turn limit stops, usage limits, move proposals and the compact handoff offer to agent handoff, the selected agent's move away, and the checkout's git failure.
+// slotCards lists the waits of workspace wsID, most urgent first: its live agents' permissions, questions, turn limit stops, usage limits, move proposals and the compact handoff offer to agent handoff, the selected agent's move away, and the checkout's git failure. Its agents' child agents and side chats count as its own, at any depth, even those an agent placed in another workspace, so the parent unblocks its delegated tree without opening each child.
 func slotCards(wsID, selectedID string, agents []protocol.AgentSnapshot, failure *GitFailure, handoff string) []SlotCard {
 	if wsID == "" {
 		return nil
 	}
+	inScope := map[string]bool{}
+	for _, a := range agents {
+		if a.WorkspaceID == wsID {
+			inScope[a.ID] = true
+		}
+	}
+	for grew := true; grew; {
+		grew = false
+		for _, a := range agents {
+			if !inScope[a.ID] && a.ParentAgentID != "" && inScope[a.ParentAgentID] {
+				inScope[a.ID], grew = true, true
+			}
+		}
+	}
 	var out []SlotCard
 	for _, a := range agents {
-		if a.WorkspaceID != wsID || a.Archived {
+		if !inScope[a.ID] || a.Archived {
 			continue
 		}
 		for _, p := range a.PendingPermissions {

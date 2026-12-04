@@ -16,10 +16,13 @@ func TestSlotCardsOrderAndScope(t *testing.T) {
 		{ID: "side", WorkspaceID: "ws", PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p1", CreatedAt: t0.Add(time.Second)}}},
 		{ID: "elsewhere", WorkspaceID: "other", PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p3", CreatedAt: t0}}},
 		{ID: "archived", WorkspaceID: "ws", Archived: true, PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p4", CreatedAt: t0}}},
+		// A child the parent placed in another workspace, and that child's own child, still wait on the parent's workspace.
+		{ID: "delegate", WorkspaceID: "other", ParentAgentID: "parent", PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p5", CreatedAt: t0.Add(3 * time.Second)}}},
+		{ID: "grandchild", WorkspaceID: "third", ParentAgentID: "delegate", PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p6", CreatedAt: t0.Add(4 * time.Second)}}},
 	}
 	failure := &GitFailure{Kind: GitRecoveryCommit, WorkspaceID: "ws"}
 	got := slotCards("ws", "parent", agents, failure, "")
-	want := []string{"permission:p1", "permission:p2", "question:q1", "git:commit:"}
+	want := []string{"permission:p1", "permission:p2", "permission:p5", "permission:p6", "question:q1", "git:commit:"}
 	if len(got) != len(want) {
 		t.Fatalf("cards %+v, want %v", got, want)
 	}
