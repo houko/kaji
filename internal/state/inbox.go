@@ -11,24 +11,25 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// Sidebar modes: the workspace list, or the inbox ordered by whose move it is (Cindy task inbox).
+// Sections of the sidebar's status list, in the order it shows them (Cindy task inbox, split by the attention ranking): Drafts are workspaces nothing was started in yet, Pinned the ones the user pinned, Needs you waits on a permission or an answer, Failed on a look at an error or a usage limit, Ready holds finished work until the user marks it Done, Working is the agent's or an automation's move, Snoozed waits for its wake time, Done is archived.
 const (
-	SidebarModeList  = ""
-	SidebarModeInbox = "inbox"
-)
-
-// Inbox sections, in the order the inbox shows them (Cindy task inbox): Needs you is the user's move, Working the agent's or an automation's, Snoozed waits for its wake time, Done is archived.
-const (
+	InboxDrafts   = "drafts"
+	InboxPinned   = "pinned"
 	InboxNeedsYou = "needs"
+	InboxFailed   = "failed"
+	InboxReady    = "ready"
 	InboxWorking  = "working"
 	InboxSnoozed  = "snoozed"
 	InboxDone     = "done"
 )
 
-var inboxSectionOrder = []string{InboxNeedsYou, InboxWorking, InboxSnoozed, InboxDone}
+var inboxSectionOrder = []string{InboxDrafts, InboxPinned, InboxNeedsYou, InboxFailed, InboxReady, InboxWorking, InboxSnoozed, InboxDone}
 
-// inboxCollapsedByDefault lists the inbox sections that start collapsed: Working needs nothing from the user, and Done grows with every archive.
-var inboxCollapsedByDefault = map[string]bool{"inbox:" + InboxWorking: true, "inbox:" + InboxDone: true}
+// inboxAttentionSections are the sections whose rows wait on the user, in order: Done and mod+shift+u walk them (inboxNeedsOrder).
+var inboxAttentionSections = []string{InboxNeedsYou, InboxFailed, InboxReady}
+
+// inboxCollapsedByDefault lists the sections that start collapsed: Working needs nothing from the user, Snoozed waits for later, and Done grows with every archive.
+var inboxCollapsedByDefault = map[string]bool{"inbox:" + InboxWorking: true, "inbox:" + InboxSnoozed: true, "inbox:" + InboxDone: true}
 
 // InboxAgentSection is one agent's inbox section: InboxNeedsYou while it waits on the user or has an unread finish or error, InboxWorking while it runs, "" once settled and read. Bots and the sidebar inbox share it through AgentAttention, so the two cannot disagree on who needs the user.
 func InboxAgentSection(a protocol.AgentSnapshot) string {
@@ -103,7 +104,7 @@ func AutomatedWorkspaces(schedules []protocol.Schedule, watches []protocol.Chang
 	return out
 }
 
-// InboxWorkspaceSection places a workspace in the inbox from its attention kind (attentionInboxSection): anything the user has to look at is Needs you; otherwise running agents or an active automation make it Working; an idle, read workspace stays in Needs you until the user marks it Done, as Cindy's inbox keeps it.
+// InboxWorkspaceSection places a workspace in the status list from its attention kind (attentionInboxSection): a permission or a question is Needs you, an error or a usage limit Failed, finished work Ready; otherwise running agents or an active automation make it Working; an idle, read workspace stays in Ready until the user marks it Done, as Cindy's inbox keeps it. Drafts and Pinned are BuildInbox's, as they depend on the other workspaces' agents and the pin.
 func InboxWorkspaceSection(w protocol.Workspace, agents []protocol.AgentSnapshot, automated bool, now time.Time) string {
 	if w.Archived {
 		return InboxDone
@@ -112,7 +113,7 @@ func InboxWorkspaceSection(w protocol.Workspace, agents []protocol.AgentSnapshot
 	return attentionInboxSection(kind, automated)
 }
 
-// InboxInput is what the inbox projection reads.
+// InboxInput is what the status list projection reads.
 type InboxInput struct {
 	Workspaces []protocol.Workspace
 	Agents     []protocol.AgentSnapshot
@@ -122,7 +123,7 @@ type InboxInput struct {
 	Now        time.Time
 }
 
-// BuildInbox projects workspaces into the inbox sections through the attention ranking (RankWorkspaces). Needs you is always present, so its empty state can show; the other sections only when they have rows. Needs you lists by rank: what waits on the user first, the longest waiting first within a kind, then idle workspaces most recently active first. Working lists the most recently active first, Snoozed the next to wake first, Done the most recently archived first.
+// BuildInbox projects workspaces into the sidebar's status list through the attention ranking (RankWorkspaces), the sidebar's one list. A workspace without agents that no automation works on is a Draft, and a pinned one stays in Pinned whatever its state, until either is archived or snoozed. Needs you is always present, so its empty state can show; the other sections only when they have rows. Needs you, Failed and Ready list by rank: the longest waiting first within a kind, then idle workspaces most recently active first. Drafts and Working list the most recently active first, Pinned by rank, Snoozed the next to wake first, Done the most recently archived first.
 func BuildInbox(in InboxInput) []SidebarSection {
 	query := strings.ToLower(strings.TrimSpace(in.Query))
 	var listed []protocol.Workspace
@@ -135,18 +136,34 @@ func BuildInbox(in InboxInput) []SidebarSection {
 		}
 		listed = append(listed, w)
 	}
+	started := map[string]bool{}
+	for _, a := range in.Agents {
+		started[a.WorkspaceID] = true
+	}
 	buckets := map[string][]protocol.Workspace{}
 	since := map[string]time.Time{}
 	for _, r := range RankWorkspaces(listed, in.Agents, in.Now) {
+		w := r.Workspace
+		automated := in.Automated[w.ID]
 		sec := InboxDone
-		if !r.Workspace.Archived {
-			sec = attentionInboxSection(r.Kind, in.Automated[r.Workspace.ID])
+		switch {
+		case w.Archived:
+		case r.Kind == AttentionSnoozed:
+			sec = InboxSnoozed
+		case w.Pinned:
+			sec = InboxPinned
+		case !started[w.ID] && !automated:
+			sec = InboxDrafts
+		default:
+			sec = attentionInboxSection(r.Kind, automated)
 		}
-		buckets[sec] = append(buckets[sec], r.Workspace)
-		since[r.Workspace.ID] = r.Since
+		buckets[sec] = append(buckets[sec], w)
+		since[w.ID] = r.Since
 	}
-	working := buckets[InboxWorking]
-	sort.SliceStable(working, func(i, j int) bool { return since[working[i].ID].After(since[working[j].ID]) })
+	for _, sec := range []string{InboxDrafts, InboxWorking} {
+		rows := buckets[sec]
+		sort.SliceStable(rows, func(i, j int) bool { return since[rows[i].ID].After(since[rows[j].ID]) })
+	}
 	snoozed := buckets[InboxSnoozed]
 	sort.SliceStable(snoozed, func(i, j int) bool { return snoozed[i].SnoozedUntil.Before(*snoozed[j].SnoozedUntil) })
 	done := buckets[InboxDone]
@@ -417,19 +434,21 @@ func (s *AppState) setWorkspaceSnooze(req protocol.WorkspaceSnoozeRequest) {
 	}()
 }
 
-// inboxNeedsOrder is the Needs you rows as the inbox shows them right now, held in place while the sidebar shows the inbox frozen.
+// inboxNeedsOrder is the rows of the status list that wait on the user (inboxAttentionSections), in the order it shows them right now, held in place while the sidebar shows it frozen.
 func (sh *ShellUIState) inboxNeedsOrder() []string {
 	secs := sh.InboxSections()
-	if sh.SidebarMode.Get() == SidebarModeInbox {
+	if sh.SidebarGrouping.Get() == SidebarGroupStatus {
 		secs = sh.SidebarSections()
 	}
 	var ids []string
-	for _, sec := range secs {
-		if sec.Key != "inbox:"+InboxNeedsYou {
-			continue
-		}
-		for _, w := range sec.Workspaces {
-			ids = append(ids, w.ID)
+	for _, name := range inboxAttentionSections {
+		for _, sec := range secs {
+			if sec.Key != "inbox:"+name {
+				continue
+			}
+			for _, w := range sec.Workspaces {
+				ids = append(ids, w.ID)
+			}
 		}
 	}
 	return ids
@@ -503,11 +522,19 @@ func (sh *ShellUIState) automatedUntracked() map[string]bool {
 	return AutomatedWorkspaces(app.Schedules.GetUntracked(), sh.ChangeRequestWatches.GetUntracked(), app.Agents.GetUntracked())
 }
 
-// InboxSections is the inbox projection of the sidebar's workspaces (tracked); SidebarSections holds it in place while the sidebar is frozen.
+// InboxSections is the status list of the sidebar's workspaces, those the provenance filters hide left out (tracked); SidebarSections holds it in place while the sidebar is frozen.
 func (sh *ShellUIState) InboxSections() []SidebarSection {
 	app := sh.app
+	agents := app.Agents.Get()
+	hidden := sh.HiddenProvenance.Get()
+	var shown []protocol.Workspace
+	for _, w := range app.Workspaces.Get() {
+		if !workspaceHiddenByProvenance(w, agents, hidden) {
+			shown = append(shown, w)
+		}
+	}
 	return BuildInbox(InboxInput{
-		Workspaces: app.Workspaces.Get(),
+		Workspaces: shown,
 		Agents:     app.Agents.Get(),
 		Automated:  AutomatedWorkspaces(app.Schedules.Get(), sh.ChangeRequestWatches.Get(), app.Agents.Get()),
 		Query:      app.SidebarFilter.Get(),

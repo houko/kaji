@@ -165,11 +165,15 @@ func agentsAttention(agents []protocol.AgentSnapshot, wsID string) (kind Attenti
 	return kind, top, waiting, others
 }
 
-// attentionInboxSection places a workspace kind in the inbox: whatever needs the user is Needs you, running agents Working, a snoozed workspace Snoozed, and an idle one Needs you until the user marks it Done, unless an active automation keeps it Working.
+// attentionInboxSection places a workspace kind in the sidebar's status list: a permission or a question is Needs you, an error or a usage limit Failed, an unread finish Ready, running agents Working, a snoozed workspace Snoozed, and an idle one Ready until the user marks it Done, unless an active automation keeps it Working.
 func attentionInboxSection(k AttentionKind, automated bool) string {
 	switch k {
-	case AttentionPermission, AttentionQuestion, AttentionFailed, AttentionUsageLimited, AttentionReady:
+	case AttentionPermission, AttentionQuestion:
 		return InboxNeedsYou
+	case AttentionFailed, AttentionUsageLimited:
+		return InboxFailed
+	case AttentionReady:
+		return InboxReady
 	case AttentionWorking:
 		return InboxWorking
 	case AttentionSnoozed:
@@ -178,7 +182,7 @@ func attentionInboxSection(k AttentionKind, automated bool) string {
 		if automated {
 			return InboxWorking
 		}
-		return InboxNeedsYou
+		return InboxReady
 	}
 	return ""
 }

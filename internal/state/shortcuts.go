@@ -16,6 +16,8 @@ type ShortcutAction struct {
 	Group string
 	// Scope is where the action's key works; ScopeGlobal unless set.
 	Scope ShortcutScope
+	// Lists are the lists a ScopeList action works in: Home's, the sidebar's or both, each of which binds only its own (shortcuts.ListBindings).
+	Lists ListKind
 	// Live, when set, says whether the action's key is bound now (tracked), so the key does something else while the action has nothing to act on: split.close leaves mod+w to the File menu's Close Window while no split shows.
 	Live func(app *AppState) bool
 	// Run performs the action and reports whether it applied. An action without one is performed by the shell's dispatcher (internal/ui/shell/actions.go), so an area registers its new actions with their handlers in its own shortcuts_<area>.go.
@@ -52,6 +54,16 @@ const (
 	ScopeComposer
 	// ScopeDispatch binds it while Home's dispatch bar has the keyboard focus.
 	ScopeDispatch
+)
+
+// ListKind names the lists that bind ScopeList actions; a set of them is their bitwise or.
+type ListKind uint8
+
+const (
+	// ListHome is Home's triage list.
+	ListHome ListKind = 1 << iota
+	// ListSidebar is the sidebar's workspace list.
+	ListSidebar
 )
 
 // ShortcutScopes lists the scopes in the order settings shows them.
@@ -92,6 +104,14 @@ func (s ShortcutScope) Overlaps(o ShortcutScope) bool {
 		return s.Focused()
 	}
 	return false
+}
+
+// SharesKeysWith reports whether a key bound to a and the same key bound to b can be live for one press, which makes them conflict: their scopes overlap (ShortcutScope.Overlaps), and two list actions both work in one of the lists.
+func (a ShortcutAction) SharesKeysWith(b ShortcutAction) bool {
+	if !a.Scope.Overlaps(b.Scope) {
+		return false
+	}
+	return a.Scope != ScopeList || b.Scope != ScopeList || a.Lists&b.Lists != 0
 }
 
 // Allows reports whether combo may be bound in s. A key without Command, Control, Alt or Meta types text or moves the focus, so only a focused list, slot or Review pane takes one; Escape and the function keys type nothing and are allowed everywhere.
@@ -188,14 +208,14 @@ func (sh *ShellUIState) IsShortcutOverridden(id string) bool {
 	return ok
 }
 
-// ShortcutConflict returns the other action already bound to combo where id's key works too (ShortcutScope.Overlaps), or "".
+// ShortcutConflict returns the other action already bound to combo where id's key works too (ShortcutAction.SharesKeysWith), or "".
 func (sh *ShellUIState) ShortcutConflict(id, combo string) string {
 	if combo == "" {
 		return ""
 	}
 	self, _ := ShortcutActionByID(id)
 	for _, a := range ShortcutActions {
-		if a.ID != id && self.Scope.Overlaps(a.Scope) && strings.EqualFold(core.Untracked(sh.app.Scope, func() string { return sh.ShortcutCombo(a.ID) }), combo) {
+		if a.ID != id && self.SharesKeysWith(a) && strings.EqualFold(core.Untracked(sh.app.Scope, func() string { return sh.ShortcutCombo(a.ID) }), combo) {
 			return a.ID
 		}
 	}
