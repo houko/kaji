@@ -119,7 +119,7 @@ func TestKajiReviewCommentColumn(t *testing.T) {
 	app.Press("id:review-comment-quote-" + note.ID)
 	app.Press("id:tab-chat")
 	app.WaitFor("id:pane-chat", 3*time.Second)
-	composer := func() string { return app.Find("id:agent-composer >> id:composer").Text }
+	composer := func() string { return app.Find("id:agent-composer-input").Text }
 	app.WaitUntil(3*time.Second, func() bool {
 		return strings.Contains(composer(), "> `beta.go:1`") && strings.Contains(composer(), "> Name the doubling factor.")
 	})
