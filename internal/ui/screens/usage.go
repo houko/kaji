@@ -35,16 +35,17 @@ func UsageDialog(cx *core.Scope, app *state.AppState) core.Node {
 		Open:         app.UsageOpen.Get,
 		OnOpenChange: func(open bool, _ base.Reason) { app.UsageOpen.Set(open) },
 		TitleFunc:    func() string { return locales.UsageTitle(cx) },
+		// Wider than a dialog's default, for the quota cards; a sheet on compact windows keeps its own width.
+		StyleFunc: func() core.Style {
+			if w := cx.Env().Window().Width; w > 0 && w >= theme.CompactBreakpoint {
+				return core.Style{Width: core.Pt(min(820, w-40))}
+			}
+			return core.Style{}
+		},
 		Children: []core.Node{
 			core.View{
 				TestID: "screen-usage",
-				StyleFunc: func() core.Style {
-					win := cx.Env().Window()
-					if win.Width > 0 && win.Width < theme.CompactBreakpoint {
-						return core.Style{Gap: 16, Width: core.Pct(100)}
-					}
-					return core.Style{Gap: 16, Width: core.Pt(min(780, max(560, win.Width-120)))}
-				},
+				Style:  core.Style{Gap: 16, Width: core.Pct(100)},
 				Children: []core.Node{
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
