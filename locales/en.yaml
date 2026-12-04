@@ -1338,6 +1338,9 @@ navHome:
   message: "Home"
 navMore:
   message: "More"
+navSpaces:
+  message: "Spaces"
+  description: The phone tab bar tab that lists the workspaces.
 fleetTitle:
   message: Agent Fleet & Kanban
 fleetSubtitle:

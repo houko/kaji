@@ -1189,12 +1189,14 @@ func shortcutRow(cx *core.Scope, app *state.AppState, id string, colors ui.Color
 
 // --- Shared screen chrome helpers ---
 
+// screenHeader is a destination's header: the sidebar toggle, its icon and title, and trailing (nil for none) at its end. In the compact layout the tab bar takes the sidebar toggle's place, and a screen More opened has back to More's list instead.
 func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, title func() string, trailing core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	isCompact := core.NewMemo(cx, func() bool {
 		w := cx.Env().Window().Width
 		return w > 0 && w < theme.CompactBreakpoint
 	})
+	underMore := func() bool { return app.Shell.MobileTab() == state.MobileTabMore && !app.Shell.MoreOpen.Get() }
 	var right []core.Node
 	if trailing != nil {
 		right = append(right, trailing)
@@ -1217,22 +1219,30 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 				Children: []core.Node{
-					ui.IconButton{
-						TestID: "btn-toggle-sidebar",
-						Icon: func() *core.SVG {
-							if isCompact.Get() {
-								return lucide.Menu()
+					core.Show{
+						When: func() bool { return !isCompact.Get() },
+						Then: func(cx *core.Scope) core.Node {
+							return ui.IconButton{
+								TestID:    "btn-toggle-sidebar",
+								Icon:      lucide.PanelLeft,
+								Size:      30,
+								LabelFunc: func() string { return locales.SidebarToggle(cx) },
+								OnPress:   func() { app.SidebarOpen.Update(func(v bool) bool { return !v }) },
 							}
-							return lucide.PanelLeft()
 						},
-						Size:      30,
-						LabelFunc: func() string { return locales.SidebarToggle(cx) },
-						OnPress: func() {
-							if isCompact.Get() {
-								app.SidebarOpen.Set(true)
-								return
+						Else: func(cx *core.Scope) core.Node {
+							return core.Show{
+								When: underMore,
+								Then: func(cx *core.Scope) core.Node {
+									return ui.IconButton{
+										TestID:    "btn-mobile-back",
+										Icon:      lucide.ChevronLeft,
+										Size:      30,
+										LabelFunc: func() string { return locales.ShellBack(cx) },
+										OnPress:   func() { app.Shell.MobileBack() },
+									}
+								},
 							}
-							app.SidebarOpen.Update(func(v bool) bool { return !v })
 						},
 					},
 					ui.Icon(icon, 16, colors.Muted),

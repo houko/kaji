@@ -278,6 +278,15 @@ func shipPrimary(g GitState, pr PRState, pending PendingKind, running bool) Ship
 	return ShipStep{Kind: ShipPush, DisabledReason: ShipBlockUpToDate}
 }
 
+// ShipShownOnPhone reports whether a phone shows the Ship button over the composer for primary, the step ShipAction derived, and the checkout's state: only while the agent neither runs nor waits on the user and the checkout has changes to deliver, uncommitted or not pushed yet.
+func ShipShownOnPhone(primary ShipStep, g GitState) bool {
+	switch primary.Kind {
+	case ShipNone, ShipApprove, ShipAnswer, ShipStop:
+		return false
+	}
+	return g.Dirty || g.Ahead > 0
+}
+
 // shipPushKind pushes into an open change request, or opens one after the push.
 func shipPushKind(pr PRState) ShipStepKind {
 	if pr.Open() {

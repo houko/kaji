@@ -210,8 +210,9 @@ func TestKajiCompactMobileLayout(t *testing.T) {
 	app.WaitFor("text:Analysis for", 5*time.Second)
 	app.Screenshot("13-mobile-chat")
 
-	// Verify mobile bottom-sheet Explorer opens cleanly.
-	app.Press("id:btn-toggle-explorer")
+	// Verify mobile bottom-sheet Explorer opens cleanly: Files in the header's ⋯.
+	app.Press("id:ws-mobile-more")
+	app.Press("id:ws-mobile-files")
 	app.WaitFor("id:compact-explorer-sheet", 3*time.Second)
 	app.Screenshot("14-mobile-explorer-sheet")
 }

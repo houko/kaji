@@ -81,25 +81,32 @@ func TestKajiBackGestureKeepsAgentRunningOnPhone(t *testing.T) {
 	app, cl, res := startEscapeBackApp(t, core.IdiomPhone, 390, 844)
 	wsID, agentID := res.Workspace.ID, res.Agent.ID
 
-	// The workspace list is the compact sidebar sheet; choosing a row opens the running agent's chat.
-	app.Press("id:btn-toggle-sidebar")
-	app.WaitFor("id:compact-sidebar-sheet", 3*time.Second)
+	// The workspace list is the Spaces tab; choosing a row opens the running agent's chat, which covers the tab bar.
+	app.Press("id:tab-spaces")
+	app.WaitFor("id:spaces-surface", 3*time.Second)
 	revealRow(app, wsID)
 	app.Press("id:ws-row-" + wsID)
-	app.WaitForGone("id:compact-sidebar-sheet", 3*time.Second)
+	app.WaitForGone("id:spaces-surface", 3*time.Second)
 	app.WaitFor("id:agent-conversation", 5*time.Second)
+	app.WaitForGone("id:tabbar", 3*time.Second)
 	// The composer's Stop is the phone's way to interrupt, so it shows while the agent runs.
 	app.WaitFor("id:agent-composer >> text:Stop", 5*time.Second)
 
 	// Back only goes up to the list.
 	app.Back()
-	app.WaitFor("id:compact-sidebar-sheet", 3*time.Second)
+	app.WaitFor("id:spaces-surface", 3*time.Second)
 	agentKeepsRunning(t, cl, agentID, "back")
 
-	// Back again closes the list, still without stopping the agent, and Stop interrupts it.
+	// Back again goes on to Home, still without stopping the agent; the workspace's Stop interrupts it.
 	app.Back()
-	app.WaitForGone("id:compact-sidebar-sheet", 3*time.Second)
-	agentKeepsRunning(t, cl, agentID, "closing the list")
+	app.WaitFor("id:home-surface", 3*time.Second)
+	if !app.Find("id:tab-home").Props.Selected {
+		t.Fatal("back from Spaces did not land on Home")
+	}
+	agentKeepsRunning(t, cl, agentID, "back to Home")
+	app.Press("id:tab-spaces")
+	revealRow(app, wsID)
+	app.Press("id:ws-row-" + wsID)
 	app.Press("id:agent-composer >> text:Stop")
 	agentStops(t, cl, agentID, "Stop")
 }

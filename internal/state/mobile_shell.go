@@ -1,0 +1,123 @@
+package state
+
+import (
+	"slices"
+
+	"github.com/nsgo-dev/nsgo/core"
+)
+
+// The compact (phone) layout: a bottom tab bar over the root pages Home, Spaces and More, with ＋ for Home's dispatch bar in a sheet; a workspace covers the bar, and back only navigates, never stopping an agent.
+
+// MobileTab is a root page of the compact layout's tab bar.
+type MobileTab string
+
+const (
+	MobileTabHome MobileTab = "home"
+	// MobileTabSpaces is the workspace list: the sidebar, which the compact layout shows while SidebarOpen.
+	MobileTabSpaces MobileTab = "spaces"
+	// MobileTabMore lists the destinations and host actions the tab bar has no room for (MoreOpen), and holds those destinations once one opens.
+	MobileTabMore MobileTab = "more"
+)
+
+// MoreDestinations are the screens More opens in place, in its order; Usage, Pair device and Add host follow them as dialogs.
+var MoreDestinations = []NavSection{NavFleet, NavAutomations, NavProjects, NavSettings}
+
+// mobileOrigin is the root page a workspace was opened from, which back returns to.
+type mobileOrigin struct {
+	tab MobileTab
+	nav NavSection
+}
+
+// isMoreDestination reports whether nav is one of the screens More opens.
+func isMoreDestination(nav NavSection) bool {
+	return slices.Contains(MoreDestinations, nav.Canonical())
+}
+
+// MobileWorkspaceShown reports whether a workspace fills the compact layout, which hides the tab bar (tracked).
+func (sh *ShellUIState) MobileWorkspaceShown() bool {
+	app := sh.app
+	return app.ActiveNav.Get() == NavWorkspace && app.SelectedWorkspaceID.Get() != "" && !app.SidebarOpen.Get() && !sh.MoreOpen.Get()
+}
+
+// MobileTab is the tab the compact layout's bar selects (tracked): Spaces while the workspace list shows, More while its list or one of its destinations does, else Home.
+func (sh *ShellUIState) MobileTab() MobileTab {
+	switch {
+	case sh.app.SidebarOpen.Get():
+		return MobileTabSpaces
+	case sh.MoreOpen.Get() || isMoreDestination(sh.app.ActiveNav.Get()):
+		return MobileTabMore
+	}
+	return MobileTabHome
+}
+
+// SelectMobileTab shows tab's root page: the workspace list, the More list, or Home for any other tab.
+func (sh *ShellUIState) SelectMobileTab(tab MobileTab) {
+	app := sh.app
+	sh.DispatchSheetOpen.Set(false)
+	app.SidebarOpen.Set(tab == MobileTabSpaces)
+	sh.MoreOpen.Set(tab == MobileTabMore)
+	if tab != MobileTabSpaces && tab != MobileTabMore {
+		app.Home.Show(false)
+	}
+}
+
+// OpenMoreDestination opens one of More's screens in place of its list.
+func (sh *ShellUIState) OpenMoreDestination(nav NavSection) {
+	sh.MoreOpen.Set(false)
+	sh.app.ActiveNav.Set(nav)
+}
+
+// MobileBackTakes reports whether back has somewhere to go in the compact layout: out of a workspace, from Spaces or More to Home, or from one of More's screens to its list. On Home it leaves back to the system.
+func (sh *ShellUIState) MobileBackTakes() bool {
+	return core.Untracked(sh.app.Scope, func() bool {
+		return sh.MobileWorkspaceShown() || sh.MobileTab() != MobileTabHome
+	})
+}
+
+// MobileBack goes up one level in the compact layout and reports whether it went anywhere: a workspace returns to the page it was opened from, Spaces and More to Home, and one of More's screens to More's list. It only navigates; no agent stops.
+func (sh *ShellUIState) MobileBack() bool {
+	return core.Untracked(sh.app.Scope, func() bool {
+		if sh.MobileWorkspaceShown() {
+			from := sh.mobileFrom
+			if from.tab == MobileTabMore && isMoreDestination(from.nav) {
+				sh.OpenMoreDestination(from.nav)
+			} else {
+				sh.SelectMobileTab(from.tab)
+			}
+			return true
+		}
+		switch {
+		case sh.app.SidebarOpen.Get() || sh.MoreOpen.Get():
+			sh.SelectMobileTab(MobileTabHome)
+		case isMoreDestination(sh.app.ActiveNav.Get()):
+			sh.SelectMobileTab(MobileTabMore)
+		default:
+			return false
+		}
+		return true
+	})
+}
+
+// watchMobileOrigin keeps the root page the compact layout shows, so back from a workspace returns there. A workspace or destination that opens over the Spaces or More list, as a task dispatched from ＋, a notification or a link does, closes the list; back from a workspace opens it again.
+func (sh *ShellUIState) watchMobileOrigin(cx *core.Scope) {
+	app := sh.app
+	cx.Effect(func() {
+		nav := app.ActiveNav.Get()
+		if nav == NavHome || nav == NavWorkspace && app.SelectedWorkspaceID.Get() == "" {
+			return
+		}
+		cx.Untrack(func() {
+			sh.MoreOpen.Set(false)
+			// On a wide window SidebarOpen is the sidebar beside the page, which stays.
+			if app.CompactLayout.Get() {
+				app.SidebarOpen.Set(false)
+			}
+		})
+	})
+	cx.Effect(func() {
+		if sh.MobileWorkspaceShown() {
+			return
+		}
+		sh.mobileFrom = mobileOrigin{tab: sh.MobileTab(), nav: app.ActiveNav.Get()}
+	})
+}

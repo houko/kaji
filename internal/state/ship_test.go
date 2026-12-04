@@ -174,3 +174,30 @@ func TestNewGitAndPRState(t *testing.T) {
 		t.Fatal("nil is no change request; merged is merged")
 	}
 }
+
+func TestShipShownOnPhone(t *testing.T) {
+	feature := GitState{IsRepo: true, Branch: "feat/share", Base: "main", HasRemote: true}
+	dirty, ahead := feature, feature
+	dirty.Dirty = true
+	ahead.Ahead = 2
+	for _, tc := range []struct {
+		name    string
+		primary ShipStepKind
+		g       GitState
+		want    bool
+	}{
+		{"idle with uncommitted changes", ShipCommitPushPR, dirty, true},
+		{"idle with commits to push", ShipPushPR, ahead, true},
+		{"idle with unreviewed changes", ShipReview, dirty, true},
+		{"nothing to deliver", ShipCreatePR, feature, false},
+		{"merge of a pushed branch", ShipMerge, feature, false},
+		{"agent running", ShipStop, dirty, false},
+		{"permission pending", ShipApprove, dirty, false},
+		{"question pending", ShipAnswer, dirty, false},
+		{"not a repository", ShipNone, GitState{}, false},
+	} {
+		if got := ShipShownOnPhone(ShipStep{Kind: tc.primary}, tc.g); got != tc.want {
+			t.Errorf("%s: ShipShownOnPhone = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

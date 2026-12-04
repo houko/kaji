@@ -51,7 +51,7 @@ func desktopHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.Pane
 			branchMenu(cx, app),
 			headerStatusGlyph(cx, app),
 			headerAutomations(cx, app),
-			PrimaryAction(cx, app),
+			PrimaryAction(cx, app, false),
 			paneSegments(cx, app, paneMeta),
 			headerMoreMenu(cx, app, paneMeta),
 			splitMenu(cx, app),
@@ -246,22 +246,6 @@ func headerMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.Pan
 			run()
 		}
 	}
-	withWorkspace := func(run func(ws protocol.Workspace)) func() {
-		return closeThen(func() {
-			if ws := app.SelectedWorkspace(); ws != nil {
-				run(*ws)
-			}
-		})
-	}
-	withAgent := func(run func(agentID string)) func() {
-		return closeThen(func() {
-			if ag := app.SelectedAgent(); ag != nil {
-				run(ag.ID)
-			}
-		})
-	}
-	noAgent := func() bool { return app.SelectedAgent() == nil }
-
 	items := make([]core.Node, 0, len(toolPanes)+16)
 	for _, k := range toolPanes {
 		kind := k
@@ -279,8 +263,35 @@ func headerMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.Pan
 			}),
 		})
 	}
-	items = append(items,
-		ui.MenuSeparator{},
+	items = append(items, ui.MenuSeparator{})
+	return ui.Menu{
+		TestID:       "ws-header-more",
+		Open:         open.Get,
+		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
+		LabelFunc:    func() string { return locales.WorkspaceHeaderMore(cx) },
+		Trigger:      ui.Button{Icon: lucide.Ellipsis, Variant: ui.ButtonGhost, Size: ui.SizeSmall, LabelFunc: func() string { return locales.WorkspaceHeaderMore(cx) }},
+		Children:     append(items, workspaceMenuItems(cx, app, closeThen)...),
+	}
+}
+
+// workspaceMenuItems are the workspace's less frequent actions, after the panes in the desktop header's ⋯ and the phone header's: its board status, external editors, labels, a new window, rename, archive, export, copy link, import session and tasks. closeThen closes the menu before an action runs.
+func workspaceMenuItems(cx *core.Scope, app *state.AppState, closeThen func(func()) func()) []core.Node {
+	withWorkspace := func(run func(ws protocol.Workspace)) func() {
+		return closeThen(func() {
+			if ws := app.SelectedWorkspace(); ws != nil {
+				run(*ws)
+			}
+		})
+	}
+	withAgent := func(run func(agentID string)) func() {
+		return closeThen(func() {
+			if ag := app.SelectedAgent(); ag != nil {
+				run(ag.ID)
+			}
+		})
+	}
+	noAgent := func() bool { return app.SelectedAgent() == nil }
+	return []core.Node{
 		boardStatusSubmenu(cx, app, closeThen),
 		core.Show{
 			When: func() bool { return len(app.ExternalEditors) > 0 },
@@ -350,14 +361,6 @@ func headerMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.Pan
 				ui.MenuItem{TestID: "ws-more-tasks-" + state.TaskSourceJira, Text: "Jira", Icon: lucide.ListTodo, OnSelect: closeThen(func() { app.OpenTaskDrawer(state.TaskSourceJira) })},
 			},
 		},
-	)
-	return ui.Menu{
-		TestID:       "ws-header-more",
-		Open:         open.Get,
-		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
-		LabelFunc:    func() string { return locales.WorkspaceHeaderMore(cx) },
-		Trigger:      ui.Button{Icon: lucide.Ellipsis, Variant: ui.ButtonGhost, Size: ui.SizeSmall, LabelFunc: func() string { return locales.WorkspaceHeaderMore(cx) }},
-		Children:     items,
 	}
 }
 

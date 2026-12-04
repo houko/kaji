@@ -134,7 +134,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						StyleFunc: func() core.Style {
 							return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 						},
-						Children: []core.Node{PrimaryAction(cx, app)},
+						Children: []core.Node{PrimaryAction(cx, app, false)},
 					}
 				},
 			},

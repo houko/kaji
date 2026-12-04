@@ -133,6 +133,11 @@ type ShellUIState struct {
 	// FocusComposer is raised when the attention slot hands the keyboard back to the composer (attention.composer); the composer takes focus and lowers it.
 	FocusComposer *core.Signal[bool]
 
+	// MoreOpen shows the compact layout's More list (MobileTab); DispatchSheetOpen shows Home's dispatch bar in a sheet, as the tab bar's ＋ does. mobileFrom is the root page back from a workspace returns to (watchMobileOrigin).
+	MoreOpen          *core.Signal[bool]
+	DispatchSheetOpen *core.Signal[bool]
+	mobileFrom        mobileOrigin
+
 	OnboardingOpen *core.Signal[bool]
 	OnboardingStep *core.Signal[int]
 	ChangelogOpen  *core.Signal[bool]
@@ -203,6 +208,9 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		SnoozeCustomWS:            core.NewSignal(cx, ""),
 		FocusAttentionSlot:        core.NewSignal(cx, false),
 		FocusComposer:             core.NewSignal(cx, false),
+		MoreOpen:                  core.NewSignal(cx, false),
+		DispatchSheetOpen:         core.NewSignal(cx, false),
+		mobileFrom:                mobileOrigin{tab: MobileTabHome, nav: NavHome},
 		OnboardingOpen:            core.NewSignal(cx, false),
 		OnboardingStep:            core.NewSignal(cx, OnboardingAppearance),
 		ChangelogOpen:             core.NewSignal(cx, false),
@@ -231,6 +239,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 	sh.watchLayout(cx)
 	sh.watchToolPanes(cx)
 	sh.watchSidebarFreeze(cx)
+	sh.watchMobileOrigin(cx)
 	return sh
 }
 

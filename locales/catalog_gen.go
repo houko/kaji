@@ -1215,6 +1215,7 @@ const (
 	textNavFleet
 	textNavHome
 	textNavMore
+	textNavSpaces
 	textFleetTitle
 	textFleetSubtitle
 	textFleetViewLanes
@@ -2921,6 +2922,7 @@ var keyOfText = [numTexts]string{
 	"navFleet",
 	"navHome",
 	"navMore",
+	"navSpaces",
 	"fleetTitle",
 	"fleetSubtitle",
 	"fleetViewLanes",
@@ -4625,6 +4627,7 @@ var textsEn = i18n.NewTexts(""+
 	"Agent Fleet"+
 	"Home"+
 	"More"+
+	"Spaces"+
 	"Agent Fleet & Kanban"+
 	"Supervise parallel worktree lanes, review blocked approvals, and adopt winning implementations."+
 	"Active Lanes"+
@@ -6326,6 +6329,7 @@ var textsEn = i18n.NewTexts(""+
 		11,
 		4,
 		4,
+		6,
 		20,
 		95,
 		12,
@@ -8030,6 +8034,7 @@ var textsJa = i18n.NewTexts(""+
 	"フリート"+
 	"ホーム"+
 	"その他"+
+	"スペース"+
 	"エージェントフリート・カンバン"+
 	"並列 Worktree レーンを監督し、承認待ちを解消して最良の実装を採用します。"+
 	"アクティブ一覧"+
@@ -9731,6 +9736,7 @@ var textsJa = i18n.NewTexts(""+
 		12,
 		9,
 		9,
+		12,
 		45,
 		103,
 		21,
@@ -11435,6 +11441,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"智能体调度"+
 	"主页"+
 	"更多"+
+	"空间"+
 	"智能体调度大盘与看板"+
 	"统一监督并行 Worktree 任务、处理待审批阻塞并一键采纳胜出方案。"+
 	"活跃任务流"+
@@ -13134,6 +13141,7 @@ var textsZhHans = i18n.NewTexts(""+
 		24,
 		69,
 		15,
+		6,
 		6,
 		6,
 		30,
@@ -22015,6 +22023,15 @@ func NavMore(cx *core.Scope) string { return For(cx).NavMore() }
 
 // NavMore is the package's NavMore in the language of msgs.
 func (msgs Messages) NavMore() string { return msgs.text(textNavMore) }
+
+// NavSpaces says "Spaces"
+// in the language the app shows under cx.
+//
+// The phone tab bar tab that lists the workspaces.
+func NavSpaces(cx *core.Scope) string { return For(cx).NavSpaces() }
+
+// NavSpaces is the package's NavSpaces in the language of msgs.
+func (msgs Messages) NavSpaces() string { return msgs.text(textNavSpaces) }
 
 // FleetTitle says "Agent Fleet & Kanban"
 // in the language the app shows under cx.
