@@ -14,6 +14,9 @@ import (
 // remoteAgentsPoll is how often the agents of a host the active daemon links to are listed again: its link streams no agent updates, so they are fetched through RouteCall.
 const remoteAgentsPoll = 12 * time.Second
 
+// remoteAgentsTick is how often the polled hosts are checked for a list that is due, so a host listed out of turn, as after an answer, is listed again remoteAgentsPoll after that.
+const remoteAgentsTick = 3 * time.Second
+
 // remoteAgentsStaleAfter is how old a polled host's last list may grow before the host counts as stale.
 const remoteAgentsStaleAfter = 3 * remoteAgentsPoll
 
@@ -49,9 +52,11 @@ type RemoteHost struct {
 	Fetched time.Time
 }
 
-// remoteAgentsState is the bookkeeping of the polls; the UI goroutine owns it.
+// remoteAgentsState is the bookkeeping of the polls, on the app's clock (Scope.Now); the UI goroutine owns it.
 type remoteAgentsState struct {
 	inFlight map[string]bool
+	// tried is when each host's last list started, so a host whose list failed is tried again remoteAgentsPoll later while its link is up.
+	tried map[string]time.Time
 }
 
 // remoteHostStatus is a polled host's status: offline while its link is down or its last list failed, stale once that list is older than remoteAgentsStaleAfter.
@@ -146,9 +151,9 @@ func routeHost(agentID string, local []protocol.AgentSnapshot, remote []RemoteHo
 
 // --- State ---
 
-// initRemoteAgents keeps RemoteAgents' entries for the active daemon's connected hosts in step with HubHosts, and lists them every remoteAgentsPoll. The background sessions of the other saved hosts feed their own entries (runBackgroundHost).
+// initRemoteAgents keeps RemoteAgents' entries for the active daemon's connected hosts in step with HubHosts, and lists those whose link is up every remoteAgentsPoll of the app's clock. The background sessions of the other saved hosts feed their own entries (runBackgroundHost).
 func (s *AppState) initRemoteAgents(cx *core.Scope) {
-	s.remoteAgents.inFlight = map[string]bool{}
+	s.remoteAgents.inFlight, s.remoteAgents.tried = map[string]bool{}, map[string]time.Time{}
 	cx.Effect(func() {
 		hubs := s.HubHosts.Get()
 		self := s.ServerInfo.Get().ServerID
@@ -162,16 +167,24 @@ func (s *AppState) initRemoteAgents(cx *core.Scope) {
 	})
 	var tick func()
 	tick = func() {
-		now := time.Now()
+		now := cx.Now()
+		linked := map[string]bool{}
+		for _, c := range s.HubHosts.GetUntracked() {
+			linked[c.ID] = c.Status == "online"
+		}
 		for _, h := range visibleRemoteHosts(s.RemoteAgents.GetUntracked(), s.ServerInfo.GetUntracked().ServerID) {
-			if h.Hub && h.Status != RemoteOffline && now.Sub(h.Fetched) >= remoteAgentsPoll-time.Second {
+			last := h.Fetched
+			if t := s.remoteAgents.tried[h.ID]; t.After(last) {
+				last = t
+			}
+			if h.Hub && linked[h.ID] && now.Sub(last) >= remoteAgentsPoll {
 				s.pollRemoteHost(h.ID)
 			}
 		}
 		s.markStaleRemoteHosts(now)
-		cx.AfterFunc(remoteAgentsPoll, tick)
+		cx.AfterFunc(remoteAgentsTick, tick)
 	}
-	cx.AfterFunc(remoteAgentsPoll, tick)
+	cx.AfterFunc(remoteAgentsTick, tick)
 }
 
 // markStaleRemoteHosts marks the polled hosts whose last list grew too old.
@@ -223,6 +236,7 @@ func (s *AppState) pollRemoteHost(id string) {
 		return
 	}
 	s.remoteAgents.inFlight[id] = true
+	s.remoteAgents.tried[id] = s.Scope.Now()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), remoteAgentsTimeout)
 		defer cancel()
@@ -234,7 +248,7 @@ func (s *AppState) pollRemoteHost(id string) {
 		}
 		s.Scope.Post(func() {
 			delete(s.remoteAgents.inFlight, id)
-			now := time.Now()
+			now := s.Scope.Now()
 			s.updateRemoteHost(id, func(h *RemoteHost) {
 				if err != nil {
 					h.Status = RemoteOffline
@@ -254,7 +268,7 @@ func remoteHostFromSaved(host HostEntry, cl *client.Client) RemoteHost {
 
 // setSavedRemoteHost records the lists of a saved host whose background session just connected.
 func (s *AppState) setSavedRemoteHost(h RemoteHost, workspaces []protocol.Workspace, agents []protocol.AgentSnapshot) {
-	h.Status, h.Fetched = RemoteOnline, time.Now()
+	h.Status, h.Fetched = RemoteOnline, s.Scope.Now()
 	h.Workspaces, h.Agents = workspaces, agents
 	next := cloneRemoteHosts(s.RemoteAgents.GetUntracked())
 	next[h.ID] = h
