@@ -2209,6 +2209,7 @@ const (
 	textComposerAgentLinkCopied
 	textComposerCopyAgentLink
 	textComposerAgentRefArchived
+	textComposerSuggestMentions
 	numTexts
 )
 
@@ -3818,6 +3819,7 @@ var keyOfText = [numTexts]string{
 	"composerAgentLinkCopied",
 	"composerCopyAgentLink",
 	"composerAgentRefArchived",
+	"composerSuggestMentions",
 }
 
 // textsEn are the messages without arguments in en.
@@ -5424,7 +5426,8 @@ var textsEn = i18n.NewTexts(""+
 	"What's new"+
 	"Agent link copied"+
 	"Copy agent link"+
-	"Archived",
+	"Archived"+
+	"Mentions",
 	[]uint16{
 		4,
 		7,
@@ -7028,6 +7031,7 @@ var textsEn = i18n.NewTexts(""+
 		10,
 		17,
 		15,
+		8,
 		8,
 	})
 
@@ -8635,7 +8639,8 @@ var textsJa = i18n.NewTexts(""+
 	"新機能"+
 	"エージェントのリンクをコピーしました"+
 	"エージェントのリンクをコピー"+
-	"アーカイブ済み",
+	"アーカイブ済み"+
+	"メンション",
 	[]uint16{
 		4,
 		9,
@@ -10240,6 +10245,7 @@ var textsJa = i18n.NewTexts(""+
 		54,
 		42,
 		21,
+		15,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -11846,7 +11852,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"新功能"+
 	"已复制智能体链接"+
 	"复制智能体链接"+
-	"已归档",
+	"已归档"+
+	"提及",
 	[]uint16{
 		4,
 		12,
@@ -13451,6 +13458,7 @@ var textsZhHans = i18n.NewTexts(""+
 		24,
 		21,
 		9,
+		6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -34172,3 +34180,10 @@ func ComposerAgentRefArchived(cx *core.Scope) string { return For(cx).ComposerAg
 func (msgs Messages) ComposerAgentRefArchived() string {
 	return msgs.text(textComposerAgentRefArchived)
 }
+
+// ComposerSuggestMentions says "Mentions"
+// in the language the app shows under cx.
+func ComposerSuggestMentions(cx *core.Scope) string { return For(cx).ComposerSuggestMentions() }
+
+// ComposerSuggestMentions is the package's ComposerSuggestMentions in the language of msgs.
+func (msgs Messages) ComposerSuggestMentions() string { return msgs.text(textComposerSuggestMentions) }

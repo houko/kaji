@@ -3755,3 +3755,6 @@ composerCopyAgentLink:
 
 composerAgentRefArchived:
   message: 已归档
+
+composerSuggestMentions:
+  message: 提及

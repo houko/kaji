@@ -3775,3 +3775,6 @@ composerCopyAgentLink:
 
 composerAgentRefArchived:
   message: Archived
+
+composerSuggestMentions:
+  message: Mentions

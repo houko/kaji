@@ -171,6 +171,15 @@ func TestKajiComposerPromptLinks(t *testing.T) {
 	}
 	app.Clear("id:agent-composer")
 
+	// Each link is handled once: a link handled twice offered its prompt again after the composer was cleared.
+	refused := func() int { return len(app.Query("text:This link names a repository Kaji cannot read")) }
+	app.OpenLinks("kaji://new?prompt=x&repo=%20%2F%2F")
+	app.WaitUntil(3*time.Second, func() bool { return refused() > 0 })
+	app.Settle()
+	if n := refused(); n != 1 {
+		t.Fatalf("a refused link showed %d notices, want 1", n)
+	}
+
 	// Paste as text inserts the clipboard however large it is.
 	app.Clipboard = "inline text"
 	app.Focus("id:composer")
