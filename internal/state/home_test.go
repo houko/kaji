@@ -6,23 +6,96 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
 func TestLandingNav(t *testing.T) {
 	for saved, want := range map[string]NavSection{
-		"":          NavHome,
-		"home":      NavHome,
-		"bots":      NavHome,
-		"workspace": NavHome,
-		"gone":      NavHome,
-		"fleet":     NavFleet,
-		"settings":  NavSettings,
-		"projects":  NavProjects,
+		"":            NavHome,
+		"home":        NavHome,
+		"bots":        NavHome,
+		"workspace":   NavHome,
+		"gone":        NavHome,
+		"fleet":       NavFleet,
+		"settings":    NavSettings,
+		"projects":    NavProjects,
+		"automations": NavAutomations,
+		"schedules":   NavAutomations,
+		"sessions":    NavHome,
+		"usage":       NavHome,
 	} {
-		if got := LandingNav(saved); got != want {
+		if got, _ := LandingNav(saved); got != want {
 			t.Errorf("LandingNav(%q) = %q, want %q", saved, got, want)
 		}
+	}
+}
+
+func TestMigrateActiveNav(t *testing.T) {
+	type opened struct {
+		tab           string
+		importSession bool
+		usage         bool
+	}
+	for _, tc := range []struct {
+		raw  string
+		nav  NavSection
+		open *opened
+	}{
+		{"home", NavHome, nil},
+		{"workspace", NavWorkspace, nil},
+		{"fleet", NavFleet, nil},
+		{"bots", NavHome, nil},
+		{"projects", NavProjects, nil},
+		{"sessions", NavWorkspace, &opened{tab: AutomationsSchedules, importSession: true}},
+		{"schedules", NavAutomations, &opened{tab: AutomationsSchedules}},
+		{"workflows", NavAutomations, &opened{tab: AutomationsWorkflows}},
+		{"usage", "", &opened{tab: AutomationsSchedules, usage: true}},
+		{"plugins", NavPlugins, nil},
+		{"settings", NavSettings, nil},
+		{"automations", NavAutomations, nil},
+		{"", NavHome, nil},
+		{"gone", NavHome, nil},
+	} {
+		nav, open := MigrateActiveNav(tc.raw)
+		if nav != tc.nav {
+			t.Errorf("MigrateActiveNav(%q) = %q, want %q", tc.raw, nav, tc.nav)
+		}
+		if (open != nil) != (tc.open != nil) {
+			t.Errorf("MigrateActiveNav(%q) opens something: %v, want %v", tc.raw, open != nil, tc.open != nil)
+			continue
+		}
+		if open == nil {
+			continue
+		}
+		cx := core.NewRoot(core.RootOptions{})
+		s := &AppState{AutomationsTab: core.NewSignal(cx, AutomationsSchedules), ImportSessionOpen: core.NewSignal(cx, false), UsageOpen: core.NewSignal(cx, false)}
+		open(s)
+		got := opened{tab: s.AutomationsTab.GetUntracked(), importSession: s.ImportSessionOpen.GetUntracked(), usage: s.UsageOpen.GetUntracked()}
+		if got != *tc.open {
+			t.Errorf("MigrateActiveNav(%q) opens %+v, want %+v", tc.raw, got, *tc.open)
+		}
+	}
+}
+
+func TestFilterHomeSections(t *testing.T) {
+	sections := []SidebarSection{{Kind: "home", Key: HomeNeedsYou}, {Kind: "home", Key: HomeWorking, Workspaces: []protocol.Workspace{{ID: "w1"}}}}
+	if got, toggled := FilterHomeSections(sections, []string{"x"}, ""); !reflect.DeepEqual(got, sections) || !reflect.DeepEqual(toggled, []string{"x"}) {
+		t.Fatalf("no filter changes nothing: %v %v", got, toggled)
+	}
+	got, toggled := FilterHomeSections(sections, nil, HomeWorking)
+	if len(got) != 1 || got[0].Key != HomeWorking || len(got[0].Workspaces) != 1 {
+		t.Fatalf("the filter keeps its section alone: %v", got)
+	}
+	if HomeSectionCollapsed(HomeWorking, toggled) {
+		t.Fatalf("a filtered section shows open, even one collapsed by default: %v", toggled)
+	}
+	got, toggled = FilterHomeSections(sections, []string{HomeReady}, HomeReady)
+	if len(got) != 1 || got[0].Key != HomeReady || len(got[0].Workspaces) != 0 {
+		t.Fatalf("a filtered section without rows still shows: %v", got)
+	}
+	if HomeSectionCollapsed(HomeReady, toggled) {
+		t.Fatalf("a filtered section the user collapsed shows open: %v", toggled)
 	}
 }
 

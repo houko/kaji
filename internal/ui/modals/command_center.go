@@ -117,7 +117,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			app.ContentSearch.Open.Set(true)
 		case id == "action:model-browser":
 			app.ModelBrowserOpen.Set(true)
-		case id == "action:import-session":
+		case id == "action:import-session", id == "action:resume-session":
 			app.ImportSessionOpen.Set(true)
 		case id == "action:voice-overlay":
 			app.VoiceOverlayOpen.Set(true)
@@ -172,15 +172,14 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			app.ShowArchived.Update(func(v bool) bool { return !v })
 		case id == "nav:projects":
 			app.ActiveNav.Set(state.NavProjects)
-		case id == "nav:sessions":
-			app.ActiveNav.Set(state.NavSessions)
+		case id == "nav:automations":
+			app.ActiveNav.Set(state.NavAutomations)
 		case id == "nav:schedules":
-			app.ActiveNav.Set(state.NavSchedules)
+			app.OpenAutomations(state.AutomationsSchedules)
 		case id == "nav:workflows":
-			app.ActiveNav.Set(state.NavWorkflows)
+			app.OpenAutomations(state.AutomationsWorkflows)
 		case id == "nav:usage":
-			app.ActiveNav.Set(state.NavUsage)
-			app.RefreshUsage(false)
+			app.UsageOpen.Set(true)
 		case id == "nav:plugins":
 			app.ActiveNav.Set(state.NavPlugins)
 		case id == "nav:settings":
@@ -333,6 +332,7 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 		base.CommandItem{ID: "action:search-content", Label: locales.ContentSearchTitle(cx), Keywords: []string{"grep", "find in files"}, Group: actions, Icon: lucide.TextSearch()},
 		base.CommandItem{ID: "action:model-browser", Label: locales.ModelBrowserTitle(cx), Group: actions, Icon: lucide.Cpu()},
 		base.CommandItem{ID: "action:import-session", Label: locales.ImportSessionTitle(cx), Group: actions, Icon: lucide.ClockFading()},
+		base.CommandItem{ID: "action:resume-session", Label: locales.PaletteResumeSession(cx), Keywords: []string{locales.NavSessions(cx)}, Group: actions, Icon: lucide.RotateCcwClock()},
 		base.CommandItem{ID: "action:voice-overlay", Label: locales.VoiceOverlayTitle(cx), Group: actions, Icon: lucide.AudioLines()},
 		base.CommandItem{ID: "action:manage-labels", Label: locales.LabelsTitle(cx), Group: actions, Icon: lucide.Tag()},
 		base.CommandItem{ID: "action:context-window", Label: locales.ContextWindowTitle(cx), Group: actions, Icon: lucide.Gauge()},
@@ -371,9 +371,9 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 	// Navigation
 	out = append(out,
 		base.CommandItem{ID: "nav:projects", Label: locales.NavProjects(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.FolderGit2()},
-		base.CommandItem{ID: "nav:sessions", Label: locales.NavSessions(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.ClockFading()},
-		base.CommandItem{ID: "nav:schedules", Label: locales.NavSchedules(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Clock()},
-		base.CommandItem{ID: "nav:workflows", Label: locales.NavWorkflows(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Workflow()},
+		base.CommandItem{ID: "nav:automations", Label: locales.NavAutomations(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Timer()},
+		base.CommandItem{ID: "nav:schedules", Label: locales.NavSchedules(cx), Keywords: []string{locales.NavAutomations(cx)}, Group: locales.ShellGroupNavigate(cx), Icon: lucide.Clock()},
+		base.CommandItem{ID: "nav:workflows", Label: locales.NavWorkflows(cx), Keywords: []string{locales.NavAutomations(cx)}, Group: locales.ShellGroupNavigate(cx), Icon: lucide.Workflow()},
 		base.CommandItem{ID: "nav:usage", Label: locales.NavUsage(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Gauge()},
 		base.CommandItem{ID: "nav:plugins", Label: locales.NavPlugins(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Puzzle()},
 		base.CommandItem{ID: "nav:settings", Label: locales.NavSettings(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Settings()},

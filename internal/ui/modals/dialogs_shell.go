@@ -193,7 +193,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 		cloneDir.Set("")
 		name.Set("")
 		sh.AddProjectOpen.Set(false)
-		app.ActiveNav.Set(state.NavProjects)
+		app.OpenProjects(state.ProjectsTabList)
 	}
 	submit := func() {
 		if busy.GetUntracked() {
@@ -269,7 +269,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 								modalField(cx, func() string { return locales.ProjectsPath(cx) }, "",
 									shellkit.PathField(cx, app, folder, "add-project-path", func() string { return locales.ShellFolderPlaceholder(cx) })),
 								ui.Textf(func() string { return locales.ShellSuggested(cx) }, 12.5, ui.Medium, colors.Text),
-								shellkit.SuggestionList(cx, app, func() { sh.AddProjectOpen.Set(false); app.ActiveNav.Set(state.NavProjects) }),
+								shellkit.SuggestionList(cx, app, func() { sh.AddProjectOpen.Set(false); app.OpenProjects(state.ProjectsTabList) }),
 							},
 						}
 					}),

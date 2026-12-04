@@ -35,7 +35,7 @@ var legacyVisibleActions = []struct {
 	{"nav-home", locales.NavHome},
 	{"nav-fleet", locales.NavFleet},
 	{"nav-projects", locales.NavProjects},
-	{"nav-sessions", locales.NavSessions},
+	{"nav-sessions", locales.PaletteResumeSession},
 	{"nav-schedules", locales.NavSchedules},
 	{"nav-workflows", locales.NavWorkflows},
 	{"nav-usage", locales.NavUsage},

@@ -211,7 +211,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 						}
 					}},
 					{Label: locales.NewWorkspace(cx), OnSelect: func() { runAction(cx, app, "workspace.new") }},
-					{Label: locales.NavUsage(cx), OnSelect: func() { app.ActiveNav.Set(state.NavUsage); app.RefreshUsage(false) }},
+					{Label: locales.NavUsage(cx), OnSelect: func() { app.UsageOpen.Set(true) }},
 					{Label: locales.NavSettings(cx), OnSelect: func() { app.ActiveNav.Set(state.NavSettings) }},
 					{Label: locales.SettingsCheckUpdates(cx), OnSelect: func() { updater.Check(cx) }},
 					{Separator: true},
@@ -300,17 +300,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavProjects }, Then: func(cx *core.Scope) core.Node {
 				return screens.ProjectsScreen(cx, app)
 			}},
-			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavSessions }, Then: func(cx *core.Scope) core.Node {
-				return screens.SessionsScreen(cx, app)
-			}},
-			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavSchedules }, Then: func(cx *core.Scope) core.Node {
-				return screens.SchedulesScreen(cx, app)
-			}},
-			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavWorkflows }, Then: func(cx *core.Scope) core.Node {
-				return screens.WorkflowsScreen(cx, app)
-			}},
-			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavUsage }, Then: func(cx *core.Scope) core.Node {
-				return screens.UsageScreen(cx, app)
+			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavAutomations }, Then: func(cx *core.Scope) core.Node {
+				return screens.AutomationsScreen(cx, app)
 			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavPlugins }, Then: func(cx *core.Scope) core.Node {
 				return screens.PluginsScreen(cx, app)
@@ -384,6 +375,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 
 			// Global modals, dialogs & Command Center
 			modals.Root{App: app, RunAction: func(id string) bool { return runAction(cx, app, id) }},
+			// Usage shows as a dialog over whatever destination shows.
+			screens.UsageDialog(cx, app),
 
 			// Rebindable keyboard shortcuts
 			shortcuts.Bindings(app, func(id string) bool { return runAction(cx, app, id) }),

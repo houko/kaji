@@ -36,6 +36,12 @@ func (v View) Render(cx *core.Scope) core.Node {
 			v.OnDismiss()
 		}
 	}
+	openUsage := func() {
+		app.UsageOpen.Set(true)
+		if v.OnDismiss != nil {
+			v.OnDismiss()
+		}
+	}
 
 	sh := app.Shell
 	sections := core.NewMemoFunc(cx, sh.SidebarSections, nil)
@@ -290,11 +296,10 @@ func (v View) Render(cx *core.Scope) core.Node {
 					navItem(cx, app, state.NavHome, lucide.House, func() string { return locales.NavHome(cx) }, "nav-home", selectNav),
 					navItem(cx, app, state.NavFleet, lucide.LayoutGrid, func() string { return locales.NavFleet(cx) }, "nav-fleet", selectNav),
 					navItem(cx, app, state.NavProjects, lucide.FolderGit2, func() string { return locales.NavProjects(cx) }, "nav-projects", selectNav),
-					navItem(cx, app, state.NavSessions, lucide.ClockFading, func() string { return locales.NavSessions(cx) }, "nav-sessions", selectNav),
-					navItem(cx, app, state.NavSchedules, lucide.Clock, func() string { return locales.NavSchedules(cx) }, "nav-schedules", selectNav),
-					navItem(cx, app, state.NavWorkflows, lucide.Workflow, func() string { return locales.NavWorkflows(cx) }, "nav-workflows", selectNav),
-					navItem(cx, app, state.NavUsage, lucide.Gauge, func() string { return locales.NavUsage(cx) }, "nav-usage", selectNav),
-					usageview.SidebarSummary(cx, app, func() { selectNav(state.NavUsage) }),
+					navItem(cx, app, state.NavAutomations, lucide.Timer, func() string { return locales.NavAutomations(cx) }, "nav-automations", selectNav),
+					// Usage opens as a dialog over the current destination.
+					navItem(cx, app, state.NavUsage, lucide.Gauge, func() string { return locales.NavUsage(cx) }, "nav-usage", func(state.NavSection) { openUsage() }),
+					usageview.SidebarSummary(cx, app, openUsage),
 					navItem(cx, app, state.NavPlugins, lucide.Puzzle, func() string { return locales.NavPlugins(cx) }, "nav-plugins", selectNav),
 					navItem(cx, app, state.NavSettings, lucide.Settings, func() string { return locales.NavSettings(cx) }, "nav-settings", selectNav),
 				},
@@ -733,8 +738,11 @@ func hasSettledAgent(app *state.AppState, wsID string) bool {
 func navItem(cx *core.Scope, app *state.AppState, sec state.NavSection, icon func() *core.SVG, labelFn func() string, testID string, onSelect func(state.NavSection)) core.Node {
 	colors := ui.ColorsOf(cx)
 	selected := func() bool {
-		if sec == state.NavHome {
+		switch sec {
+		case state.NavHome:
 			return app.HomeShown()
+		case state.NavUsage:
+			return app.UsageOpen.Get()
 		}
 		return app.ActiveNav.Get() == sec
 	}

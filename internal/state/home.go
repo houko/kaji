@@ -21,15 +21,32 @@ func (n NavSection) Canonical() NavSection {
 	return n
 }
 
-// landingSections are the destinations a launch may return to.
-var landingSections = []NavSection{NavHome, NavFleet, NavProjects, NavSessions, NavSchedules, NavWorkflows, NavUsage, NavPlugins, NavSettings}
-
-// LandingNav is where a launch lands given the destination saved at the last one: Home when it was Home, Bots or a workspace (none is selected at launch) or nothing valid, else that destination.
-func LandingNav(saved string) NavSection {
-	if nav := NavSection(saved).Canonical(); slices.Contains(landingSections, nav) {
-		return nav
+// MigrateActiveNav maps a destination saved by any version to the one it reads as, with what to open there (nil for nothing): Bots is Home; Schedules and Workflows are tabs of Automations; Sessions is the Import Session dialog over the workspace view; Usage is the Usage dialog over whatever shows, which the empty section means; an unknown value is Home.
+func MigrateActiveNav(raw string) (NavSection, func(*AppState)) {
+	switch nav := NavSection(raw); nav {
+	case NavHome, NavBots:
+		return NavHome, nil
+	case NavWorkspace, NavFleet, NavProjects, NavAutomations, NavPlugins, NavSettings:
+		return nav, nil
+	case NavSchedules:
+		return NavAutomations, func(s *AppState) { s.AutomationsTab.Set(AutomationsSchedules) }
+	case NavWorkflows:
+		return NavAutomations, func(s *AppState) { s.AutomationsTab.Set(AutomationsWorkflows) }
+	case NavSessions:
+		return NavWorkspace, func(s *AppState) { s.ImportSessionOpen.Set(true) }
+	case NavUsage:
+		return "", func(s *AppState) { s.UsageOpen.Set(true) }
 	}
-	return NavHome
+	return NavHome, nil
+}
+
+// LandingNav is where a launch lands given the destination saved at the last one (MigrateActiveNav), with what to open there: Home stands in for the workspace view, as no workspace is selected at launch, and for a destination that keeps what shows.
+func LandingNav(saved string) (NavSection, func(*AppState)) {
+	nav, open := MigrateActiveNav(saved)
+	if nav == "" || nav == NavWorkspace {
+		nav = NavHome
+	}
+	return nav, open
 }
 
 // rememberNav saves each destination the user goes to for the next launch (LandingNav).
@@ -198,6 +215,27 @@ func HomeView(sections []SidebarSection, agents []protocol.AgentSnapshot, expand
 	return out
 }
 
+// FilterHomeSections narrows sections to section filter, there even without rows, and returns the toggled keys that keep it open; an empty filter changes nothing.
+func FilterHomeSections(sections []SidebarSection, toggled []string, filter string) ([]SidebarSection, []string) {
+	if filter == "" {
+		return sections, toggled
+	}
+	out := []SidebarSection{{Kind: "home", Key: filter}}
+	for _, sec := range sections {
+		if sec.Key == filter {
+			out[0] = sec
+		}
+	}
+	if HomeSectionCollapsed(filter, toggled) {
+		if i := slices.Index(toggled, filter); i >= 0 {
+			toggled = slices.Delete(slices.Clone(toggled), i, i+1)
+		} else {
+			toggled = append(slices.Clone(toggled), filter)
+		}
+	}
+	return out, toggled
+}
+
 // HomeSectionCollapsed reports whether section key is collapsed given the keys the user toggled: Working and Snoozed start collapsed, the others open.
 func HomeSectionCollapsed(key string, toggled []string) bool {
 	byDefault := key == HomeWorking || key == HomeSnoozed
@@ -237,6 +275,8 @@ type HomeState struct {
 	Marked *core.Signal[[]string]
 	// SnoozeMenu is the workspace whose Snooze menu is open, "" for none.
 	SnoozeMenu *core.Signal[string]
+	// Filter is the HomeFilter: the one section the list shows, open, as Fleet's counters lead to it ("" shows them all). Leaving Home clears it.
+	Filter *core.Signal[string]
 
 	// FocusDispatch, FocusList and FocusReply ask the dispatch bar, the list and the detail pane's reply box to take the keyboard focus; the view lowers them.
 	FocusDispatch *core.Signal[bool]
@@ -263,6 +303,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		expanded:       core.NewSignalFunc(cx, []string(nil), nil),
 		Marked:         core.NewSignalFunc(cx, []string(nil), nil),
 		SnoozeMenu:     core.NewSignal(cx, ""),
+		Filter:         core.NewSignal(cx, ""),
 		FocusDispatch:  core.NewSignal(cx, false),
 		FocusList:      core.NewSignal(cx, false),
 		FocusReply:     core.NewSignal(cx, false),
@@ -270,8 +311,14 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		frozen:         core.NewSignalFunc(cx, []SidebarSection(nil), nil),
 	}
 	h.Sections = core.NewMemoFunc(cx, func() []HomeSectionView {
-		return HomeView(h.sections(), s.Agents.Get(), h.expanded.Get(), time.Now())
+		sections, expanded := FilterHomeSections(h.sections(), h.expanded.Get(), h.Filter.Get())
+		return HomeView(sections, s.Agents.Get(), expanded, time.Now())
 	}, nil)
+	cx.Effect(func() {
+		if !s.HomeShown() {
+			cx.Untrack(func() { h.Filter.Set("") })
+		}
+	})
 	h.Rows = core.NewMemoFunc(cx, func() []HomeRow {
 		var out []HomeRow
 		for _, sec := range h.Sections.Get() {
@@ -321,6 +368,12 @@ func (h *HomeState) Show(dispatch bool) {
 	if dispatch {
 		h.FocusDispatch.Set(true)
 	}
+}
+
+// ShowFiltered opens Home on section key alone (Filter).
+func (h *HomeState) ShowFiltered(key string) {
+	h.app.ActiveNav.Set(NavHome)
+	h.Filter.Set(key)
 }
 
 // sections is the list's sections (tracked): fresh, or held in place while the list is frozen.

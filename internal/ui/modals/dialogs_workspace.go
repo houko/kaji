@@ -173,7 +173,7 @@ func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// importSessionDialog lets users search and import historical Claude/Codex/OpenCode/Pi sessions into the workspace.
+// importSessionDialog lets users search, refresh and resume historical Claude/Codex/OpenCode/Pi sessions in the workspace; it is where the former Sessions screen went.
 func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	filter := core.NewSignal(cx, "")
@@ -204,12 +204,29 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				StyleFunc: responsiveBodyStyle(cx, 10, core.Pt(440), core.Pt(620)),
 				Children: []core.Node{
-					ui.Input{
-						TestID:          "import-session-filter",
-						Value:           filter.Get,
-						OnChange:        filter.Set,
-						PlaceholderFunc: func() string { return locales.ImportSessionPlaceholder(cx) },
-						LabelFunc:       func() string { return locales.ImportSessionTitle(cx) },
+					core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+						Children: []core.Node{
+							core.View{
+								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+								Children: []core.Node{
+									ui.Input{
+										TestID:          "import-session-filter",
+										Value:           filter.Get,
+										OnChange:        filter.Set,
+										PlaceholderFunc: func() string { return locales.ImportSessionPlaceholder(cx) },
+										LabelFunc:       func() string { return locales.ImportSessionTitle(cx) },
+									},
+								},
+							},
+							ui.IconButton{
+								TestID:    "import-session-refresh",
+								Icon:      lucide.RefreshCw,
+								Size:      30,
+								LabelFunc: func() string { return locales.ExplorerRefresh(cx) },
+								OnPress:   app.RefreshAll,
+							},
+						},
 					},
 					core.Scroll{
 						Style: core.Style{MaxHeight: core.Pt(340)},

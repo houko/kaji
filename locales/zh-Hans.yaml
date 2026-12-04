@@ -14,6 +14,8 @@ navSessions:
   message: 会话历史
 navSchedules:
   message: 定时任务
+navAutomations:
+  message: 自动化
 navPlugins:
   message: 插件
 navSettings:
@@ -306,6 +308,10 @@ workspaceTasks:
   message: "任务"
 workspaceStatusMore:
   message: "{count, plural, other {另外 # 条提示}}"
+workspaceAutomations:
+  message: "{count, plural, other {# 个自动化}}"
+workspaceAutomationsOpen:
+  message: 在自动化中打开
 agentMoveProposalDismiss:
   message: "拒绝"
 agentPRChecksFailed:
@@ -656,6 +662,8 @@ projectsTitle:
   message: 项目
 projectsEmpty:
   message: 暂无项目
+projectsArchivedEmpty:
+  message: 没有已归档的工作区
 projectsAdd:
   message: 添加项目
 projectsSelectPrompt:
@@ -688,8 +696,6 @@ projectsShipPrompt:
   message: 交付提示词
 projectsRemove:
   message: 移除项目
-schedulesTitle:
-  message: 定时任务
 schedulesEmpty:
   message: 暂无定时任务
 schedulesCreate:
@@ -706,12 +712,8 @@ schedulesRunNow:
   message: 立即运行
 schedulesDelete:
   message: 删除
-sessionsTitle:
-  message: 会话历史
 sessionsEmpty:
   message: 暂无会话记录
-sessionsResume:
-  message: 恢复会话
 sessionsImport:
   message: 导入
 settingsGeneral:
@@ -892,8 +894,6 @@ pressureHideHour:
   message: "1 小时"
 pressureHideTomorrow:
   message: "直到明天"
-workflowsTitle:
-  message: 工作流工作室
 workflowsSubtitle:
   message: 编写并运行 YAML 工作流：既可以是步骤列表，也可以是带状态转换、循环、人工审批闸门以及 cron／钩子触发的状态机。
 workflowsSaved:
@@ -1100,6 +1100,8 @@ modelBrowserPlaceholder:
   message: 跨提供商搜索模型名称或 ID…
 importSessionTitle:
   message: 导入历史会话
+paletteResumeSession:
+  message: 恢复会话
 importSessionPlaceholder:
   message: 按标题、提供商或路径筛选历史会话…
 voiceOverlayTitle:
@@ -3740,6 +3742,8 @@ homeDenyPlaceholder:
   message: "填写理由并拒绝"
 homeWakes:
   message: "下次 {time}"
+homeFilterClear:
+  message: 显示全部分组
 shellNewTerminal:
   message: "新建终端"
 shellToggleReview:

@@ -14,6 +14,8 @@ navSessions:
   message: セッション
 navSchedules:
   message: スケジュール
+navAutomations:
+  message: オートメーション
 navPlugins:
   message: プラグイン
 navSettings:
@@ -306,6 +308,10 @@ workspaceTasks:
   message: "タスク"
 workspaceStatusMore:
   message: "{count, plural, other {ほか # 件のお知らせ}}"
+workspaceAutomations:
+  message: "{count, plural, other {オートメーション # 件}}"
+workspaceAutomationsOpen:
+  message: オートメーションで開く
 agentMoveProposalDismiss:
   message: "断る"
 agentPRChecksFailed:
@@ -656,6 +662,8 @@ projectsTitle:
   message: プロジェクト
 projectsEmpty:
   message: プロジェクトがありません
+projectsArchivedEmpty:
+  message: アーカイブされたワークスペースはありません
 projectsAdd:
   message: プロジェクトを追加
 projectsSelectPrompt:
@@ -688,8 +696,6 @@ projectsShipPrompt:
   message: シッププロンプト
 projectsRemove:
   message: プロジェクトを削除
-schedulesTitle:
-  message: スケジュール
 schedulesEmpty:
   message: スケジュールがありません
 schedulesCreate:
@@ -706,12 +712,8 @@ schedulesRunNow:
   message: 今すぐ実行
 schedulesDelete:
   message: 削除
-sessionsTitle:
-  message: セッション
 sessionsEmpty:
   message: セッションがありません
-sessionsResume:
-  message: 再開
 sessionsImport:
   message: インポート
 settingsGeneral:
@@ -892,8 +894,6 @@ pressureHideHour:
   message: "1 時間"
 pressureHideTomorrow:
   message: "明日まで"
-workflowsTitle:
-  message: ワークフロースタジオ
 workflowsSubtitle:
   message: YAML ワークフローを作成・実行します。ステップ列のほか、遷移・ループ・承認ゲート・cron／フックトリガーを持つステートマシンにも対応します。
 workflowsSaved:
@@ -1100,6 +1100,8 @@ modelBrowserPlaceholder:
   message: 全プロバイダーからモデルを検索…
 importSessionTitle:
   message: 過去のセッションをインポート
+paletteResumeSession:
+  message: セッションを再開
 importSessionPlaceholder:
   message: タイトル・プロバイダー・パスで絞り込み…
 voiceOverlayTitle:
@@ -3740,6 +3742,8 @@ homeDenyPlaceholder:
   message: "理由を添えて拒否"
 homeWakes:
   message: "次は {time}"
+homeFilterClear:
+  message: すべてのセクションを表示
 shellNewTerminal:
   message: "新しいターミナル"
 shellToggleReview:

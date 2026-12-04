@@ -101,8 +101,8 @@ func gateButtons(g *protocol.WorkflowGateState) []protocol.WorkflowGateChoice {
 	return out
 }
 
-// WorkflowsScreen provides a full YAML workflow authoring studio, one-click runner, interactive approval gates, and live run history.
-func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
+// workflowsTab is Automations' Workflows tab, its actions and its body: a YAML workflow authoring studio, one-click runner, interactive approval gates, and live run history.
+func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node) {
 	colors := ui.ColorsOf(cx)
 	yamlDraft := core.NewSignal(cx, starterWorkflowYAML)
 	showEditor := core.NewSignal(cx, false)
@@ -170,47 +170,46 @@ func WorkflowsScreen(cx *core.Scope, app *state.AppState) core.Node {
 		}()
 	}
 
-	return core.View{
+	actions = core.View{
+		Style: core.Style{Direction: core.Row, Gap: 6},
+		Children: []core.Node{
+			ui.Button{
+				TestID:   "workflow-machine-sample-btn",
+				TextFunc: func() string { return locales.WorkflowsNewMachineSample(cx) },
+				Variant:  ui.ButtonOutline,
+				Size:     ui.SizeSmall,
+				OnPress: func() {
+					yamlDraft.Set(machineWorkflowYAML)
+					showEditor.Set(true)
+				},
+			},
+			ui.Button{
+				TestID:   "workflow-gate-sample-btn",
+				TextFunc: func() string { return locales.WorkflowsNewGateSample(cx) },
+				Variant:  ui.ButtonOutline,
+				Size:     ui.SizeSmall,
+				OnPress: func() {
+					yamlDraft.Set(gateWorkflowYAML)
+					showEditor.Set(true)
+				},
+			},
+			ui.Button{
+				TestID:   "workflow-new-btn",
+				TextFunc: func() string { return locales.WorkflowsNewSample(cx) },
+				Icon:     lucide.Plus,
+				Variant:  ui.ButtonPrimary,
+				Size:     ui.SizeSmall,
+				OnPress: func() {
+					yamlDraft.Set(starterWorkflowYAML)
+					showEditor.Update(func(v bool) bool { return !v })
+				},
+			},
+		},
+	}
+	return actions, core.View{
 		TestID: "screen-workflows",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			screenHeader(cx, app, lucide.Workflow, func() string { return locales.WorkflowsTitle(cx) },
-				core.View{
-					Style: core.Style{Direction: core.Row, Gap: 6},
-					Children: []core.Node{
-						ui.Button{
-							TestID:   "workflow-machine-sample-btn",
-							TextFunc: func() string { return locales.WorkflowsNewMachineSample(cx) },
-							Variant:  ui.ButtonOutline,
-							Size:     ui.SizeSmall,
-							OnPress: func() {
-								yamlDraft.Set(machineWorkflowYAML)
-								showEditor.Set(true)
-							},
-						},
-						ui.Button{
-							TestID:   "workflow-gate-sample-btn",
-							TextFunc: func() string { return locales.WorkflowsNewGateSample(cx) },
-							Variant:  ui.ButtonOutline,
-							Size:     ui.SizeSmall,
-							OnPress: func() {
-								yamlDraft.Set(gateWorkflowYAML)
-								showEditor.Set(true)
-							},
-						},
-						ui.Button{
-							TestID:   "workflow-new-btn",
-							TextFunc: func() string { return locales.WorkflowsNewSample(cx) },
-							Icon:     lucide.Plus,
-							Variant:  ui.ButtonPrimary,
-							Size:     ui.SizeSmall,
-							OnPress: func() {
-								yamlDraft.Set(starterWorkflowYAML)
-								showEditor.Update(func(v bool) bool { return !v })
-							},
-						},
-					},
-				}),
 			core.Scroll{
 				Style: core.Style{FlexGrow: 1},
 				Children: []core.Node{

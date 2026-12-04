@@ -132,20 +132,20 @@ func TestKajiDesktopFullWorkflow(t *testing.T) {
 	app.Key("escape")
 	app.WaitForGone("id:command-center-palette", 2*time.Second)
 
-	// 8. Visit Projects, Schedules, Sessions, Plugins, and Settings screens.
+	// 8. Visit Projects, Automations' Schedules, the Import Session dialog, Plugins, and Settings.
 	app.Press("id:nav-projects")
 	app.WaitFor("id:screen-projects", 3*time.Second)
 
-	app.Press("id:nav-schedules")
-	app.WaitFor("id:screen-schedules", 3*time.Second)
+	openAutomationsTab(app, "schedules")
 	app.Press("id:schedules-new-btn")
 	app.Type("id:sched-name", "Nightly audit")
 	app.Type("id:sched-prompt", "Check dependencies")
 	app.Press("id:sched-create-submit")
 	app.WaitFor("text:Nightly audit", 3*time.Second)
 
-	app.Press("id:nav-sessions")
-	app.WaitFor("id:screen-sessions", 3*time.Second)
+	resumeSessionFromPalette(app)
+	app.Press("id:import-session-close")
+	app.WaitForGone("id:import-session-dialog", 3*time.Second)
 
 	app.Press("id:nav-plugins")
 	app.WaitFor("id:screen-plugins", 3*time.Second)
@@ -317,15 +317,15 @@ func TestKajiPhaseADVisualAcceptance(t *testing.T) {
 	app.Press("id:browser-new-tab-btn")
 	app.WaitFor("id:browser-tab-2", 3*time.Second)
 
-	// 4. Usage Dashboard screen
-	app.Press("id:nav-usage")
-	app.WaitFor("id:screen-usage", 5*time.Second)
+	// 4. Usage dialog
+	openUsage(app)
 	app.WaitFor("id:usage-card-claude", 5*time.Second)
 	app.Screenshot("21-desktop-usage-dashboard")
+	app.Key("escape")
+	app.WaitForGone("id:usage-modal", 3*time.Second)
 
 	// 5. Workflows Studio screen (create Gate Sample, run it, see Approval Gate, click Approve!)
-	app.Press("id:nav-workflows")
-	app.WaitFor("id:screen-workflows", 5*time.Second)
+	openAutomationsTab(app, "workflows")
 	app.Press("id:workflow-gate-sample-btn")
 	app.WaitFor("id:workflow-yaml-editor", 3*time.Second)
 	app.Press("id:workflow-save-btn")
@@ -1613,8 +1613,7 @@ func TestKajiSchedulesAndScriptsVisual(t *testing.T) {
 	app.Settle()
 	app.Screenshot("scripts-pane-health")
 
-	app.Press("id:nav-schedules")
-	app.WaitFor("id:screen-schedules", 3*time.Second)
+	openAutomationsTab(app, "schedules")
 	app.Press("id:schedules-new-btn")
 	app.Type("id:sched-name", "Nightly audit")
 	app.Type("id:sched-timezone", "Asia/Tokyo")
@@ -2043,8 +2042,7 @@ func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
 	app.WaitFor("id:home-surface", 3*time.Second)
 
-	app.Press("id:nav-workflows")
-	app.WaitFor("id:screen-workflows", 5*time.Second)
+	openAutomationsTab(app, "workflows")
 	app.Press("id:workflow-gate-sample-btn")
 	app.WaitFor("id:workflow-yaml-editor", 3*time.Second)
 	app.Press("id:workflow-save-btn")

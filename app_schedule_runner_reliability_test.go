@@ -122,8 +122,7 @@ func TestKajiScheduleRunnerReliabilityVisual(t *testing.T) {
 		return err
 	})
 
-	app.Press("id:nav-schedules")
-	app.WaitFor("id:screen-schedules", 3*time.Second)
+	openAutomationsTab(app, "schedules")
 	app.WaitFor(`text:"1/1 running · 1 waiting · 1 deferred"`, 5*time.Second)
 	app.WaitFor("id:schedule-card-"+checkIn.ID+" >> text:/Deferred ×\\d+/", 5*time.Second)
 	app.WaitFor("text:/Agent: .* · Agent busy, retry \\d\\d:\\d\\d · Next/", 5*time.Second)

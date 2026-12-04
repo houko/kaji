@@ -256,7 +256,7 @@ func homeProjectMenu(cx *core.Scope, app *state.AppState) core.Node {
 			}),
 			ui.MenuSeparator{},
 			ui.MenuItem{TestID: "home-project-other", TextFunc: func() string { return locales.HomeOtherLocation(cx) }, Icon: lucide.FolderPlus, OnSelect: func() { app.NewWorkspaceOpen.Set(true) }},
-			ui.MenuItem{TestID: "home-project-manage", TextFunc: func() string { return locales.HomeManageProjects(cx) }, Icon: lucide.Settings2, OnSelect: func() { app.ActiveNav.Set(state.NavProjects) }},
+			ui.MenuItem{TestID: "home-project-manage", TextFunc: func() string { return locales.HomeManageProjects(cx) }, Icon: lucide.Settings2, OnSelect: func() { app.OpenProjects(state.ProjectsTabList) }},
 		},
 	}
 }
@@ -483,12 +483,40 @@ func homeList(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760), Gap: 2},
 						Children: []core.Node{
+							core.Show{
+								When: func() bool { return h.Filter.Get() != "" },
+								Then: func(cx *core.Scope) core.Node { return homeFilterChip(cx, app) },
+							},
 							core.Each(h.Sections.Get, func(s state.HomeSectionView) string { return s.Key }, func(cx *core.Scope, sec func() state.HomeSectionView, _ func() int) core.Node {
 								return homeSection(cx, app, sec)
 							}),
 						},
 					},
 				},
+			},
+		},
+	}
+}
+
+// homeFilterChip names the one section the list narrows to (HomeState.Filter) and clears it.
+func homeFilterChip(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	h := app.Home
+	return core.View{
+		TestID: "home-filter",
+		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, AlignSelf: core.AlignStart, Gap: 2, Padding: core.Edges{Left: 10, Right: 2}, Margin: core.Edges{Top: 8}, CornerRadius: 999, BorderWidth: 1},
+		StyleFunc: func() core.Style {
+			return core.Style{Background: colors.Now().Selection, BorderColor: colors.Accent()}
+		},
+		Children: []core.Node{
+			ui.Textf(func() string { return homeSectionTitle(cx, h.Filter.Get()) }, 12, ui.Medium, colors.Text),
+			ui.IconButton{
+				TestID:    "home-filter-clear",
+				Icon:      lucide.X,
+				Size:      22,
+				IconSize:  12,
+				LabelFunc: func() string { return locales.HomeFilterClear(cx) },
+				OnPress:   func() { h.Filter.Set("") },
 			},
 		},
 	}
