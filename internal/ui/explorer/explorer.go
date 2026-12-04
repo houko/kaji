@@ -396,7 +396,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			}
 		},
 		Children: []core.Node{
-			// Explorer tabs: Files | Changes | Scripts + New File + Refresh
+			// Explorer tabs: Files | Ports + Refresh
 			core.View{
 				Style: core.Style{
 					Direction:      core.Row,
@@ -418,13 +418,6 @@ func (v View) Render(cx *core.Scope) core.Node {
 								Style: core.Style{Direction: core.Row, Gap: 3},
 								Children: []core.Node{
 									tabBtn(cx, app, "files", func() string { return locales.ExplorerFiles(cx) }),
-									tabBtn(cx, app, "changes", func() string {
-										if n := len(app.DiffFiles.Get()); n > 0 {
-											return fmt.Sprintf("%s (%d)", locales.ExplorerChanges(cx), n)
-										}
-										return locales.ExplorerChanges(cx)
-									}),
-									tabBtn(cx, app, "scripts", func() string { return locales.ExplorerScripts(cx) }),
 									tabBtn(cx, app, "ports", func() string { return locales.ExplorerPorts(cx) }),
 								},
 							},
@@ -448,6 +441,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 					},
 				},
 			},
+
+			// The checkout's changes are the Review pane's; one line counts them and opens it.
+			changesLink(cx, app, v.OnNavigate),
 
 			// Body
 			core.Scroll{
@@ -669,82 +665,6 @@ func (v View) Render(cx *core.Scope) core.Node {
 								},
 							},
 
-							// Changes tab
-							core.Show{
-								When: func() bool { return app.ExplorerTab.Get() == "changes" },
-								Then: func(cx *core.Scope) core.Node {
-									return core.Show{
-										When: func() bool { return len(app.DiffFiles.Get()) == 0 },
-										Then: func(cx *core.Scope) core.Node {
-											return core.View{
-												Style: core.Style{Padding: core.All(12)},
-												Children: []core.Node{
-													ui.Textf(func() string { return locales.DiffNoChanges(cx) }, 12.5, ui.Regular, colors.Muted),
-												},
-											}
-										},
-										Else: func(cx *core.Scope) core.Node {
-											return core.Each(app.DiffFiles.Get, func(f protocol.CheckoutDiffFile) string { return fmt.Sprintf("%v:%s", f.Staged, f.Path) },
-												func(cx *core.Scope, item func() protocol.CheckoutDiffFile, _ func() int) core.Node {
-													f := item()
-													return base.Button{
-														Label: f.Path,
-														OnPress: func(core.PressEvent) {
-															app.SelectedDiffPath.Set(f.Path)
-															app.ActivePane.Set(state.PaneDiff)
-															if v.OnNavigate != nil {
-																v.OnNavigate()
-															}
-														},
-														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 6, Padding: core.Symmetric(6, 8), CornerRadius: 6},
-														Children: []core.Node{
-															core.Text{Content: f.Path, MaxLines: 1, Style: core.Style{FontSize: 12, FontFamily: ui.Mono, FlexShrink: core.Shrink(1)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
-															core.Text{Content: fmt.Sprintf("+%d -%d", f.Additions, f.Deletions), Style: core.Style{FontSize: 10.5, FontFamily: ui.Mono, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Color: colors.Faint()} }},
-														},
-													}
-												})
-										},
-									}
-								},
-							},
-
-							// Scripts tab
-							core.Show{
-								When: func() bool { return app.ExplorerTab.Get() == "scripts" },
-								Then: func(cx *core.Scope) core.Node {
-									return core.Each(app.WorkspaceScripts.Get, func(sc protocol.ScriptStatus) string { return sc.ScriptID },
-										func(cx *core.Scope, item func() protocol.ScriptStatus, _ func() int) core.Node {
-											return base.Button{
-												LabelFunc: func() string { return item().Name },
-												OnPress: func(core.PressEvent) {
-													app.ActivePane.Set(state.PaneScripts)
-													if v.OnNavigate != nil {
-														v.OnNavigate()
-													}
-												},
-												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(6, 8), CornerRadius: 6},
-												Children: []core.Node{
-													core.View{
-														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-														Children: []core.Node{
-															core.View{
-																Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3},
-																StyleFunc: func() core.Style {
-																	if item().Running {
-																		return core.Style{Background: theme.DotSuccess(cx.Dark())}
-																	}
-																	return core.Style{Background: colors.Faint()}
-																},
-															},
-															core.Text{ContentFunc: func() string { return item().Name }, Style: core.Style{FontSize: 12.5}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
-														},
-													},
-													ui.Icon(lucide.ChevronRight, 13, colors.Muted),
-												},
-											}
-										})
-								},
-							},
 							// Ports tab (Orca-style live TCP listener discovery + 1-click preview)
 							core.Show{
 								When: func() bool { return app.ExplorerTab.Get() == "ports" },
@@ -1126,4 +1046,53 @@ func parentDir(rel string) string {
 		return rel[:i]
 	}
 	return ""
+}
+
+// changesLink is one line under the Explorer's tabs, "Changes +N −M", which opens the Review pane; it shows while the checkout has changes.
+func changesLink(cx *core.Scope, app *state.AppState, onNavigate func()) core.Node {
+	colors := ui.ColorsOf(cx)
+	counts := func() (int, int) {
+		if st := app.CheckoutStatus.Get(); st != nil {
+			return st.Additions, st.Deletions
+		}
+		return 0, 0
+	}
+	return core.Show{
+		When: func() bool { a, d := counts(); return a > 0 || d > 0 },
+		Then: func(cx *core.Scope) core.Node {
+			return base.Button{
+				TestID: "explorer-changes-link",
+				LabelFunc: func() string {
+					a, d := counts()
+					return fmt.Sprintf("%s +%d −%d", locales.ExplorerChanges(cx), a, d)
+				},
+				OnPress: func(core.PressEvent) {
+					app.ActiveNav.Set(state.NavWorkspace)
+					app.ActivePane.Set(state.PaneDiff)
+					if onNavigate != nil {
+						onNavigate()
+					}
+				},
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(6, 12), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
+				StyleFunc: func() core.Style {
+					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+				},
+				Children: []core.Node{
+					ui.Icon(lucide.GitCompare, 13, colors.Muted),
+					ui.Textf(func() string { return locales.ExplorerChanges(cx) }, 12, ui.Medium, colors.Text),
+					core.Text{
+						ContentFunc: func() string { a, _ := counts(); return fmt.Sprintf("+%d", a) },
+						Style:       core.Style{FontSize: 11.5, FontFamily: ui.Mono},
+						StyleFunc:   func() core.Style { return core.Style{Color: theme.StatusSuccess(cx.Dark())} },
+					},
+					core.Text{
+						ContentFunc: func() string { _, d := counts(); return fmt.Sprintf("−%d", d) },
+						Style:       core.Style{FontSize: 11.5, FontFamily: ui.Mono, FlexGrow: 1},
+						StyleFunc:   func() core.Style { return core.Style{Color: theme.StatusDanger(cx.Dark())} },
+					},
+					ui.Icon(lucide.ChevronRight, 13, colors.Muted),
+				},
+			}
+		},
+	}
 }

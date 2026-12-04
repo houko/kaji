@@ -46,65 +46,45 @@ func recoveryMessage(cx *core.Scope, ws *protocol.Workspace, rec *protocol.Works
 	return locales.RecoveryDirectoryMissing(cx)
 }
 
-// recoveryBanner offers to recreate a removed or deleted worktree on its branch (Paseo workspace recovery).
+// recoveryBanner is the status bar's notice of a removed or deleted worktree, which offers to recreate it on its branch (Paseo workspace recovery).
 func recoveryBanner(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	return core.Show{
-		When: func() bool { return recoveryNeedsBanner(app.SelectedWorkspaceRecovery()) },
-		Then: func(cx *core.Scope) core.Node {
-			restorable := func() bool {
-				rec := app.SelectedWorkspaceRecovery()
-				return rec != nil && rec.Kind == protocol.RecoveryKindRecoverable
-			}
-			return core.View{
-				TestID: "workspace-recovery-banner",
-				Style: core.Style{
-					Direction:      core.Row,
-					AlignItems:     core.AlignCenter,
-					JustifyContent: core.JustifySpaceBetween,
-					Padding:        core.Symmetric(6, 14),
-					Borders:        core.Edges{Bottom: 1},
-					Gap:            10,
-					FlexShrink:     core.NoShrink,
-				},
-				StyleFunc: func() core.Style {
-					return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-				},
-				Children: []core.Node{
-					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-						Children: []core.Node{
-							ui.Icon(lucide.FolderX, 14, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
-							ui.Textf(func() string {
-								rec := app.SelectedWorkspaceRecovery()
-								if rec == nil {
-									return ""
-								}
-								return recoveryMessage(cx, app.SelectedWorkspace(), rec)
-							}, 12, ui.Medium, colors.Text),
-						},
-					},
-					core.Show{
-						When: restorable,
-						Then: func(cx *core.Scope) core.Node {
-							return ui.Button{
-								TestID:   "btn-restore-worktree",
-								TextFunc: func() string { return locales.RecoveryRestoreWorktree(cx) },
-								Icon:     lucide.RotateCcw,
-								Variant:  ui.ButtonSecondary,
-								Size:     ui.SizeSmall,
-								OnPress: func() {
-									if ws := app.SelectedWorkspace(); ws != nil {
-										app.RestoreWorkspace(ws.ID)
-									}
-								},
-							}
-						},
-					},
-				},
-			}
-		},
+	restorable := func() bool {
+		rec := app.SelectedWorkspaceRecovery()
+		return rec != nil && rec.Kind == protocol.RecoveryKindRecoverable
 	}
+	return noticeRow("workspace-recovery-banner",
+		core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+			Children: []core.Node{
+				ui.Icon(lucide.FolderX, 14, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
+				ui.Textf(func() string {
+					rec := app.SelectedWorkspaceRecovery()
+					if rec == nil {
+						return ""
+					}
+					return recoveryMessage(cx, app.SelectedWorkspace(), rec)
+				}, 12, ui.Medium, colors.Text),
+			},
+		},
+		core.Show{
+			When: restorable,
+			Then: func(cx *core.Scope) core.Node {
+				return ui.Button{
+					TestID:   "btn-restore-worktree",
+					TextFunc: func() string { return locales.RecoveryRestoreWorktree(cx) },
+					Icon:     lucide.RotateCcw,
+					Variant:  ui.ButtonSecondary,
+					Size:     ui.SizeSmall,
+					OnPress: func() {
+						if ws := app.SelectedWorkspace(); ws != nil {
+							app.RestoreWorkspace(ws.ID)
+						}
+					},
+				}
+			},
+		},
+	)
 }
 
 func setupStatusLabel(cx *core.Scope, st protocol.WorkspaceSetupStatus) string {
@@ -135,70 +115,48 @@ func setupBadgeVariant(st protocol.WorkspaceSetupStatus) ui.BadgeVariant {
 	return ui.BadgeNeutral
 }
 
-// setupBanner surfaces a running, failed, or approval-blocked worktree setup above the panes, with a shortcut to its logs in the Scripts pane.
+// setupBanner is the status bar's notice of a running, failed, or approval-blocked worktree setup, with a shortcut to its logs in the Scripts pane.
 func setupBanner(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	status := func() protocol.WorkspaceSetupStatus {
-		ws := app.SelectedWorkspace()
-		snap := app.SelectedWorkspaceSetup()
-		if ws == nil || ws.Archived || snap == nil || recoveryNeedsBanner(app.SelectedWorkspaceRecovery()) {
-			return ""
+		if snap := app.SelectedWorkspaceSetup(); snap != nil {
+			return snap.Status
 		}
-		return snap.Status
+		return ""
 	}
-	return core.Show{
-		When: func() bool { s := status(); return s != "" && s != protocol.SetupCompleted },
-		Then: func(cx *core.Scope) core.Node {
-			return core.View{
-				TestID: "workspace-setup-banner",
-				Style: core.Style{
-					Direction:      core.Row,
-					AlignItems:     core.AlignCenter,
-					JustifyContent: core.JustifySpaceBetween,
-					Padding:        core.Symmetric(6, 14),
-					Borders:        core.Edges{Bottom: 1},
-					Gap:            10,
-					FlexShrink:     core.NoShrink,
-				},
-				StyleFunc: func() core.Style {
-					return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-				},
-				Children: []core.Node{
-					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-						Children: []core.Node{
-							setupStatusIcon(cx, status, 14),
-							ui.Textf(func() string {
-								switch status() {
-								case protocol.SetupRunning:
-									return locales.SetupBannerRunning(cx)
-								case protocol.SetupFailed:
-									return locales.SetupBannerFailed(cx)
-								}
-								return locales.SetupBannerBlocked(cx)
-							}, 12, ui.Medium, colors.Text),
-						},
-					},
-					core.View{
-						Style: core.Style{Direction: core.Row, Gap: 6, FlexShrink: core.NoShrink},
-						Children: []core.Node{
-							ui.Button{
-								TestID:   "btn-setup-details",
-								TextFunc: func() string { return locales.SetupDetails(cx) },
-								Variant:  ui.ButtonGhost,
-								Size:     ui.SizeSmall,
-								OnPress:  func() { app.ActivePane.Set(state.PaneScripts) },
-							},
-							core.Show{
-								When: func() bool { return status() != protocol.SetupRunning },
-								Then: func(cx *core.Scope) core.Node { return setupRunButton(cx, app, status, "btn-setup-banner-run") },
-							},
-						},
-					},
-				},
-			}
+	return noticeRow("workspace-setup-banner",
+		core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+			Children: []core.Node{
+				setupStatusIcon(cx, status, 14),
+				ui.Textf(func() string {
+					switch status() {
+					case protocol.SetupRunning:
+						return locales.SetupBannerRunning(cx)
+					case protocol.SetupFailed:
+						return locales.SetupBannerFailed(cx)
+					}
+					return locales.SetupBannerBlocked(cx)
+				}, 12, ui.Medium, colors.Text),
+			},
 		},
-	}
+		core.View{
+			Style: core.Style{Direction: core.Row, Gap: 6, FlexShrink: core.NoShrink},
+			Children: []core.Node{
+				ui.Button{
+					TestID:   "btn-setup-details",
+					TextFunc: func() string { return locales.SetupDetails(cx) },
+					Variant:  ui.ButtonGhost,
+					Size:     ui.SizeSmall,
+					OnPress:  func() { app.ActivePane.Set(state.PaneScripts) },
+				},
+				core.Show{
+					When: func() bool { return status() != protocol.SetupRunning },
+					Then: func(cx *core.Scope) core.Node { return setupRunButton(cx, app, status, "btn-setup-banner-run") },
+				},
+			},
+		},
+	)
 }
 
 func setupRunButton(cx *core.Scope, app *state.AppState, status func() protocol.WorkspaceSetupStatus, testID string) core.Node {

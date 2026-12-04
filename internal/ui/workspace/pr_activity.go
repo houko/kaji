@@ -308,46 +308,31 @@ func prThreadsLink(cx *core.Scope, app *state.AppState) core.Node {
 // untrustedWorkspaceBanner names the fork a checkout came from and offers to allow its scripts, as Paseo's workspace automation gate does.
 func untrustedWorkspaceBanner(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	return core.View{
-		TestID: "untrusted-workspace-banner",
-		Style: core.Style{
-			Direction:      core.Row,
-			AlignItems:     core.AlignCenter,
-			JustifyContent: core.JustifySpaceBetween,
-			Padding:        core.Symmetric(6, 14),
-			Borders:        core.Edges{Bottom: 1},
-			Gap:            10,
-			FlexShrink:     core.NoShrink,
-		},
-		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-		},
-		Children: []core.Node{
-			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1)},
-				Children: []core.Node{
-					ui.Icon(lucide.ShieldAlert, 14, func() core.Color { return core.RGB(0xd97706) }),
-					ui.Textf(func() string {
-						ws := app.SelectedWorkspace()
-						if ws == nil || ws.UntrustedSource == nil {
-							return ""
-						}
-						return locales.WorkspaceUntrustedBanner(cx, strconv.Itoa(ws.UntrustedSource.Number), ws.UntrustedSource.HeadRepository)
-					}, 12, ui.Medium, colors.Text),
-				},
-			},
-			ui.Button{
-				TestID:   "btn-trust-workspace",
-				TextFunc: func() string { return locales.WorkspaceTrustAction(cx) },
-				Icon:     lucide.ShieldCheck,
-				Variant:  ui.ButtonSecondary,
-				Size:     ui.SizeSmall,
-				OnPress: func() {
-					if ws := app.SelectedWorkspace(); ws != nil {
-						app.TrustWorkspace(ws.ID)
+	return noticeRow("untrusted-workspace-banner",
+		core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1)},
+			Children: []core.Node{
+				ui.Icon(lucide.ShieldAlert, 14, func() core.Color { return core.RGB(0xd97706) }),
+				ui.Textf(func() string {
+					ws := app.SelectedWorkspace()
+					if ws == nil || ws.UntrustedSource == nil {
+						return ""
 					}
-				},
+					return locales.WorkspaceUntrustedBanner(cx, strconv.Itoa(ws.UntrustedSource.Number), ws.UntrustedSource.HeadRepository)
+				}, 12, ui.Medium, colors.Text),
 			},
 		},
-	}
+		ui.Button{
+			TestID:   "btn-trust-workspace",
+			TextFunc: func() string { return locales.WorkspaceTrustAction(cx) },
+			Icon:     lucide.ShieldCheck,
+			Variant:  ui.ButtonSecondary,
+			Size:     ui.SizeSmall,
+			OnPress: func() {
+				if ws := app.SelectedWorkspace(); ws != nil {
+					app.TrustWorkspace(ws.ID)
+				}
+			},
+		},
+	)
 }

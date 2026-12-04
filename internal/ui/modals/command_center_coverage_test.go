@@ -45,7 +45,7 @@ var legacyVisibleActions = []struct {
 	{"btn-add-host", locales.HostAdd},
 	{"btn-toggle-sidebar", locales.SidebarToggle},
 	{"btn-toggle-explorer", locales.ExplorerToggle},
-	{"btn-split-pane", locales.PaneSplitRight},
+	{"btn-split-pane", locales.PaneSplitReview},
 	{"btn-search-chats", locales.SearchChatsTitle},
 	{"btn-import-session", locales.ImportSessionTitle},
 	{"btn-context-window-details", locales.ContextWindowTitle},

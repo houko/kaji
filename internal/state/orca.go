@@ -280,6 +280,30 @@ func (s *AppState) RefreshJiraIssues() {
 	}()
 }
 
+// Task drawer sources (AppState.TaskDrawer): the checkout's forge, Linear and Jira.
+const (
+	TaskSourceForge  = "github"
+	TaskSourceLinear = "linear"
+	TaskSourceJira   = "jira"
+)
+
+// OpenTaskDrawer lists source's open issues in the PR pane's task drawer, loading them afresh, and shows the PR pane.
+func (s *AppState) OpenTaskDrawer(source string) {
+	switch source {
+	case TaskSourceLinear:
+		s.RefreshLinearIssues()
+	case TaskSourceJira:
+		s.RefreshJiraIssues()
+	default:
+		if ws := s.SelectedWorkspace(); ws != nil {
+			s.RefreshForgeIssues(ws.Cwd)
+		}
+	}
+	s.TaskDrawer.Set(source)
+	s.ActiveNav.Set(NavWorkspace)
+	s.ActivePane.Set(PaneGit)
+}
+
 // StartWorkspaceFromIssue creates an isolated worktree and an agent briefed on an issue; the daemon renders the repository's issue prompt and derives the branch and title.
 func (s *AppState) StartWorkspaceFromIssue(issue protocol.ForgeIssue) {
 	ws := s.SelectedWorkspace()

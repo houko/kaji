@@ -91,15 +91,15 @@ hostStartDaemon:
 hostSwitch:
   message: Switch host
 paneChat:
-  message: Agent
+  message: "Chat"
 paneTerminal:
   message: Terminal
 paneEditor:
   message: Editor
 paneDiff:
-  message: Diff
+  message: "Review"
 paneGit:
-  message: Git
+  message: "PR"
 paneBrowser:
   message: Browser
 paneScripts:
@@ -110,10 +110,12 @@ paneNewTab:
   message: New tab
 paneCloseTab:
   message: Close tab
-paneSplitRight:
-  message: Split right
 paneSplitDown:
   message: Split down
+paneSplitReview:
+  message: "Review side by side"
+paneSplitClose:
+  message: "Close split"
 agentStatusInitializing:
   message: Starting
 agentStatusIdle:
@@ -292,6 +294,20 @@ workspaceMirrorStop:
   message: "Stop mirror"
 workspaceMirrorStopRestore:
   message: "Stop and switch back to {branch}"
+workspaceHeaderMore:
+  message: "More workspace actions"
+workspaceSplitMenu:
+  message: "Split view"
+workspaceBoardStatus:
+  message: "Board: {status}"
+workspaceOpenExternal:
+  message: "Open in external editor"
+workspaceLabelsMenu:
+  message: "Labels"
+workspaceTasks:
+  message: "Tasks"
+workspaceStatusMore:
+  message: "{count, plural, one {# more notice} other {# more notices}}"
 agentMoveProposalDismiss:
   message: "Decline"
 agentPRChecksFailed:
@@ -602,8 +618,6 @@ explorerFiles:
   message: Files
 explorerChanges:
   message: Changes
-explorerScripts:
-  message: Scripts
 explorerNewFile:
   message: New file
 explorerRefresh:
@@ -736,6 +750,8 @@ settingsInterfaceSize:
   message: Interface size
 settingsCodeSize:
   message: Code size
+settingsShowWorkspaceTabs:
+  message: "Workspace tabs"
 settingsEnterToSend:
   message: Press Enter to send
 settingsRelayEnabled:
@@ -2338,6 +2354,8 @@ shipResultStashed:
   message: Stashed
 shipFailed:
   message: "{step} failed"
+shipPrimaryShortcut:
+  message: "Run the Ship action"
 shipShowOutput:
   message: Show output
 shipOutputTitle:
@@ -3701,6 +3719,12 @@ botsUnreadError:
   message: "Failed, not read yet"
 shellNewTerminal:
   message: "New terminal"
+shellToggleReview:
+  message: "Toggle Review"
+shellToggleTerminal:
+  message: "Toggle Terminal"
+shellWorkspaceTab:
+  message: "Workspace tab"
 shellNewWindow:
   message: "New window"
 shellNext:

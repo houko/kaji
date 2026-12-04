@@ -58,7 +58,7 @@ func TestKajiReviewCommentColumn(t *testing.T) {
 	}
 
 	// 1. The Review pane opens on Branch vs base, with the column beside the diff.
-	app.Key("mod+4")
+	app.Key("mod+alt+4")
 	app.WaitFor("id:pane-diff", 3*time.Second)
 	app.WaitFor("id:diff-mode-select >> text:Branch vs base", 3*time.Second)
 	app.WaitFor("id:diff-file-alpha.go >> id:diff-viewer", 10*time.Second)
@@ -139,7 +139,7 @@ func TestKajiReviewCommentColumn(t *testing.T) {
 	app.Clear("id:agent-composer")
 
 	// 4. mod+enter sends the listed open comments to the agent on screen.
-	app.Key("mod+4")
+	app.Key("mod+alt+4")
 	app.WaitFor("id:review-comment-"+note.ID, 5*time.Second)
 	app.Key("mod+enter")
 	app.WaitFor("id:pane-chat", 3*time.Second)

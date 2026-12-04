@@ -129,13 +129,15 @@ type AppState struct {
 	Lifecycle *DaemonLifecycle
 
 	// Preferences (persisted via NSGo Storage)
-	AppearancePref  *core.Persisted[string] // "system" | "light" | "dark"
-	PluginTheme     *core.Persisted[string] // "" | "<pluginId>/<themeId>"
-	LanguagePref    *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
-	InterfaceSize   *core.Persisted[int]
-	CodeSize        *core.Persisted[int]
-	EnterToSend     *core.Persisted[bool]
-	RemoteHostsPref *core.Persisted[string] // JSON-encoded remote HostEntry slice
+	AppearancePref *core.Persisted[string] // "system" | "light" | "dark"
+	PluginTheme    *core.Persisted[string] // "" | "<pluginId>/<themeId>"
+	LanguagePref   *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
+	InterfaceSize  *core.Persisted[int]
+	CodeSize       *core.Persisted[int]
+	// ShowWorkspaceTabs shows the row of open workspace tabs under the workspace header; the sidebar and the workspace tab keys reach them without it.
+	ShowWorkspaceTabs *core.Persisted[bool]
+	EnterToSend       *core.Persisted[bool]
+	RemoteHostsPref   *core.Persisted[string] // JSON-encoded remote HostEntry slice
 	// UsagePinsPref holds the windows pinned to the sidebar usage summary; nil means the default summary windows (see usage.go).
 	UsagePinsPref *core.Persisted[[]UsagePin]
 
@@ -143,7 +145,7 @@ type AppState struct {
 	ActiveNav        *core.Signal[NavSection]
 	SidebarOpen      *core.Signal[bool]
 	ExplorerOpen     *core.Signal[bool]
-	ExplorerTab      *core.Signal[string] // "files" | "changes" | "scripts"
+	ExplorerTab      *core.Signal[string] // "files" | "ports"
 	SidebarFilter    *core.Signal[string]
 	SelectedLabelID  *core.Signal[string]
 	ShowArchived     *core.Signal[bool]
@@ -199,6 +201,10 @@ type AppState struct {
 	SideChatID          *core.Signal[string]   // the side chat PaneSideChat shows
 	SplitAgentID        *core.Signal[string]   // the agent PaneAgentChat shows beside the selected one
 	SplitRatio          *core.Signal[float64]  // the split pane's share of the pane row, 0 for the default even split
+	// OpenToolPanes are the tool panes (ToolPane) opened in the selected workspace, in the order they opened, which the header shows as closable tabs beside Chat, Review and PR.
+	OpenToolPanes *core.Signal[[]PaneKind]
+	// TaskDrawer is the issue tracker whose open issues the PR pane lists (TaskSource*), "" while the drawer is closed.
+	TaskDrawer *core.Signal[string]
 	// FocusedChatPane is the chat whose composer last held the keyboard: ChatPaneMain or ChatPaneSplit.
 	FocusedChatPane *core.Signal[string]
 	// SplitDraft and SplitAttachments are the split composer's draft, stored per agent as the main composer's (see ChatUXState).
@@ -423,6 +429,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		LanguagePref:         core.NewPersisted(cx, "kaji.language", "", core.PersistOptions{}),
 		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", 14, core.PersistOptions{}),
 		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
+		ShowWorkspaceTabs:    core.NewPersisted(cx, "kaji.showWorkspaceTabs", false, core.PersistOptions{}),
 		EnterToSend:          core.NewPersisted(cx, "kaji.enterToSend", true, core.PersistOptions{}),
 		RemoteHostsPref:      core.NewPersisted(cx, "kaji.remoteHosts", "", core.PersistOptions{}),
 		UsagePinsPref:        core.NewPersisted(cx, "kaji.usagePins", []UsagePin(nil), core.PersistOptions{}),
@@ -468,6 +475,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		SideChatID:           core.NewSignal(cx, ""),
 		SplitAgentID:         core.NewSignal(cx, ""),
 		SplitRatio:           core.NewSignal(cx, 0.0),
+		OpenToolPanes:        core.NewSignalFunc(cx, []PaneKind(nil), nil),
+		TaskDrawer:           core.NewSignal(cx, ""),
 		FocusedChatPane:      core.NewSignal(cx, ChatPaneMain),
 		SplitDraft:           core.NewSignal(cx, ""),
 		SplitAttachments:     core.NewSignalFunc(cx, []protocol.AgentAttachment(nil), nil),
@@ -1099,6 +1108,22 @@ func (s *AppState) SelectedAgent() *protocol.AgentSnapshot {
 		}
 	}
 	return nil
+}
+
+// ActiveHostName names the active host: a paired or hub host by its name, the local daemon as Local (tracked).
+func (s *AppState) ActiveHostName() string {
+	id := s.ActiveHostID.Get()
+	for _, h := range s.Hosts.Get() {
+		if h.ID == id {
+			return h.Name
+		}
+	}
+	for _, h := range s.HubHosts.Get() {
+		if h.ID == id {
+			return h.Name
+		}
+	}
+	return locales.HostLocal(s.Scope)
 }
 
 // SelectWorkspace switches active workspace and loads its agents, files, git status/diff, commits, scripts, and terminals.

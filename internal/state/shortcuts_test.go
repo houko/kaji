@@ -88,8 +88,8 @@ func TestShortcutConflictFollowsScopes(t *testing.T) {
 		{"composer.stash", "mod+k", "command-center.toggle"},
 		{"command-center.toggle", "mod+shift+s", "composer.stash"},
 		{"agent.interrupt", "mod+k", "command-center.toggle"},
-		{"pane.chat", "MOD+2", "pane.terminal"},
-		{"pane.chat", "mod+1", ""},
+		{"pane.chat", "MOD+ALT+2", "pane.terminal"},
+		{"pane.chat", "mod+alt+1", ""},
 		{"pane.chat", "", ""},
 	}
 	for _, c := range cases {

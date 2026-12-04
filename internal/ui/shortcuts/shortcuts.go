@@ -90,6 +90,16 @@ func Label(cx *core.Scope, id string) string {
 		return locales.PaneBrowser(cx)
 	case "pane.scripts":
 		return locales.PaneScripts(cx)
+	case "pane.review.toggle":
+		return locales.ShellToggleReview(cx)
+	case "pane.terminal.toggle":
+		return locales.ShellToggleTerminal(cx)
+	case "split.review":
+		return locales.PaneSplitReview(cx)
+	case "split.close":
+		return locales.PaneSplitClose(cx)
+	case "ship.primary":
+		return locales.ShipPrimaryShortcut(cx)
 	case "agent.new":
 		return locales.AgentNew(cx)
 	case "agent.interrupt":
@@ -179,7 +189,7 @@ func Display(cx *core.Scope, combo string) string {
 	return cx.KeyLabel(combo)
 }
 
-// Bindings registers the current key of every global action, and of every action that works outside text inputs, and binds them again whenever an override changes, so a rebind takes effect at once. run performs an action by id and reports whether it applied. The other scopes are bound by the views they belong to (ComposerBindings, ScopedBindings).
+// Bindings registers the current key of every global action, and of every action that works outside text inputs, while it is live (ShortcutAction.Live), and binds them again whenever an override or a liveness changes, so a rebind takes effect at once. run performs an action by id and reports whether it applied. The other scopes are bound by the views they belong to (ComposerBindings, ScopedBindings).
 func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		for _, a := range state.ShortcutActions {
@@ -189,6 +199,9 @@ func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 			case state.ScopeNotEditing:
 				opts.When = core.KeyNotEditing
 			default:
+				continue
+			}
+			if a.Live != nil && !a.Live(app) {
 				continue
 			}
 			id := a.ID

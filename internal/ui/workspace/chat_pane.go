@@ -27,9 +27,9 @@ import (
 // chatPane renders the Paseo agent conversation surface with multi-agent tabs,
 // streaming Markdown/Mermaid/Math timeline, collapsible reasoning, tool cards,
 // interactive permission prompts, and the full-featured composer.
-func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.Node {
+// chatPane is the selected agent's conversation over convState, the transcript state the workspace keeps for the composer dock under every pane.
+func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, convState *chat.ConversationState) core.Node {
 	colors := ui.ColorsOf(cx)
-	convState := chat.NewConversationState(cx)
 	dropActive := core.NewSignal(cx, false)
 	chatMoreOpen := core.NewSignal(cx, false)
 
@@ -464,8 +464,6 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.N
 
 			// Review findings of an agent under review
 			reviewRunBar(cx, app),
-
-			ComposerDock(cx, app, convState),
 		},
 	}
 }
@@ -492,6 +490,16 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 			cx.Untrack(func() {
 				app.Shell.FocusComposer.Set(false)
 				editor.Focus()
+			})
+		}
+	})
+	// The composer stays under every pane; another pane taking the main view takes the keyboard from it, so that pane's keys (Review's j, k and mod+enter) work at once.
+	cx.Effect(func() {
+		if app.ActivePane.Get() != state.PaneChat {
+			cx.Untrack(func() {
+				if editor.HoldsFocus() {
+					editor.Blur()
+				}
 			})
 		}
 	})

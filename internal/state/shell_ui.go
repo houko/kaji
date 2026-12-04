@@ -142,10 +142,12 @@ type ShellUIState struct {
 
 	sessions       map[string]*workspaceSession
 	pendingRestore map[string]bool
-	switching      bool
-	preferAgent    map[string]string
-	lastArchived   []string
-	archiveBatch   int
+	// paneBefore is the pane TogglePane leaves when it shows another.
+	paneBefore   PaneKind
+	switching    bool
+	preferAgent  map[string]string
+	lastArchived []string
+	archiveBatch int
 	// pendingWorktreeRemoval holds archived worktree workspaces whose directories are removed once their undo window passes.
 	pendingWorktreeRemoval map[string]bool
 }
@@ -190,6 +192,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		pendingWorktreeRemoval:    map[string]bool{},
 	}
 	sh.watchLayout(cx)
+	sh.watchToolPanes(cx)
 	sh.watchSidebarFreeze(cx)
 	return sh
 }

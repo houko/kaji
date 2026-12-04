@@ -84,6 +84,11 @@ func TestKajiAttentionInboxSnooze(t *testing.T) {
 	// Done on the open workspace archives it and opens the other row that needs the user, which reads it.
 	app.Press("id:ws-row-" + release.Workspace.ID)
 	app.WaitUntil(5*time.Second, func() bool { return !agentAttention(t, cl, release.Agent.ID).AttentionRequired })
+	// The workspace opened as a tab, which its row's menu offers to close (the tab row itself is hidden by default).
+	app.RightClick("id:ws-row-" + release.Workspace.ID)
+	app.WaitFor("id:ws-menu-tab-"+release.Workspace.ID, 3*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:ws-menu-rename-"+release.Workspace.ID, 3*time.Second)
 	if !agentAttention(t, cl, docs.Agent.ID).AttentionRequired {
 		t.Fatal("the docs workspace was read before Done opened it")
 	}
@@ -92,7 +97,6 @@ func TestKajiAttentionInboxSnooze(t *testing.T) {
 	app.Press("id:ws-done-" + release.Workspace.ID)
 	app.WaitUntil(5*time.Second, func() bool { return workspace(release.Workspace.ID).Archived })
 	app.WaitUntil(5*time.Second, func() bool { return !agentAttention(t, cl, docs.Agent.ID).AttentionRequired })
-	app.WaitForGone("id:ws-tab-"+release.Workspace.ID, 3*time.Second)
 	// Show the diff rather than the chat, whose demo reply names the host's temp directory.
 	app.Press("id:tab-diff")
 	app.WaitFor("id:pane-diff", 3*time.Second)
@@ -100,6 +104,14 @@ func TestKajiAttentionInboxSnooze(t *testing.T) {
 	app.Press("id:sidebar-section-inbox:done")
 	app.WaitFor("id:ws-row-"+release.Workspace.ID, 3*time.Second)
 	app.Screenshot("inbox-04-done-next")
+	// Done closed its tab.
+	app.RightClick("id:ws-row-" + release.Workspace.ID)
+	app.WaitFor("id:ws-menu-rename-"+release.Workspace.ID, 3*time.Second)
+	if app.Exists("id:ws-menu-tab-" + release.Workspace.ID) {
+		t.Fatal("Done left the archived workspace open as a tab")
+	}
+	app.Key("escape")
+	app.WaitForGone("id:ws-menu-rename-"+release.Workspace.ID, 3*time.Second)
 
 	// A custom wake time within a year empties Needs you, which turns quiet.
 	app.RightClick("id:ws-row-" + docs.Workspace.ID)

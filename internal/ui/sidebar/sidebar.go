@@ -3,6 +3,7 @@ package sidebar
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -648,6 +649,25 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 					}
 				},
 			},
+			// The workspace tab row's menu items, for a workspace open as a tab, as the row itself is hidden unless Settings → Appearance shows it.
+			core.Show{
+				When: func() bool { return slices.Contains(app.OpenWorkspaceTabs.Get(), item().ID) },
+				Then: func(cx *core.Scope) core.Node {
+					id := item().ID
+					return ui.Submenu{
+						TestID: "ws-menu-tab-" + id,
+						Text:   locales.ShellWorkspaceTab(cx),
+						Icon:   lucide.PanelTop,
+						Back:   locales.ShellWorkspaceTab(cx),
+						Children: []core.Node{
+							ui.MenuItem{TestID: "ws-menu-tab-close-" + id, TextFunc: func() string { return locales.ShellCloseTab(cx) }, Icon: lucide.X, OnSelect: func() { app.CloseWorkspaceTab(id) }},
+							ui.MenuItem{TestID: "ws-menu-tab-close-others-" + id, TextFunc: func() string { return locales.ShellCloseOthers(cx) }, OnSelect: func() { sh.CloseWorkspaceTabs(sh.WorkspaceTabsBeside(id, "others")) }},
+							ui.MenuItem{TestID: "ws-menu-tab-close-left-" + id, TextFunc: func() string { return locales.ShellCloseLeft(cx) }, Icon: lucide.ArrowLeftToLine, OnSelect: func() { sh.CloseWorkspaceTabs(sh.WorkspaceTabsBeside(id, "left")) }},
+							ui.MenuItem{TestID: "ws-menu-tab-close-right-" + id, TextFunc: func() string { return locales.ShellCloseRight(cx) }, Icon: lucide.ArrowRightToLine, OnSelect: func() { sh.CloseWorkspaceTabs(sh.WorkspaceTabsBeside(id, "right")) }},
+						},
+					}
+				},
+			},
 			ui.MenuItem{
 				TextFunc: func() string { return locales.ShellSelect(cx) },
 				Icon:     lucide.SquareCheck,
@@ -750,20 +770,6 @@ func hostFooter(cx *core.Scope, app *state.AppState) core.Node {
 			return theme.DotDanger(cx.Dark())
 		}
 	}
-	activeHostName := func() string {
-		id := app.ActiveHostID.Get()
-		for _, h := range app.Hosts.Get() {
-			if h.ID == id {
-				return h.Name
-			}
-		}
-		for _, h := range app.HubHosts.Get() {
-			if h.ID == id {
-				return h.Name
-			}
-		}
-		return locales.HostLocal(cx)
-	}
 
 	return core.View{
 		Style: core.Style{
@@ -783,7 +789,7 @@ func hostFooter(cx *core.Scope, app *state.AppState) core.Node {
 				OnOpenChange: func(open bool, _ base.Reason) { hostMenuOpen.Set(open) },
 				Face: base.Button{
 					TestID:    "btn-host-status",
-					LabelFunc: activeHostName,
+					LabelFunc: app.ActiveHostName,
 					Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, FlexGrow: 1, MinWidth: core.Pt(0)},
 					Children: []core.Node{
 						core.View{
@@ -791,7 +797,7 @@ func hostFooter(cx *core.Scope, app *state.AppState) core.Node {
 							StyleFunc: func() core.Style { return core.Style{Background: statusColor()} },
 						},
 						core.Text{
-							ContentFunc: activeHostName,
+							ContentFunc: app.ActiveHostName,
 							MaxLines:    1,
 							Style:       core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)},
 							StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },

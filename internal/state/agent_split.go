@@ -174,23 +174,43 @@ func (s *AppState) ToggleAgentSplit() {
 	s.OpenAgentSplit(id)
 }
 
-// ToggleSplitPane closes whatever the split pane shows, or splits the workspace view: the diff beside the chat, or the chat beside any other pane.
-func (s *AppState) ToggleSplitPane() {
+// ToggleReviewSplit shows the Review pane beside the main view in place of whatever the split showed, or closes it there (split.review). Review in the main view gives its place to the chat, and the split shows the diff unified, as it is narrower.
+func (s *AppState) ToggleReviewSplit() bool {
+	if s.SelectedWorkspaceID.GetUntracked() == "" {
+		return false
+	}
+	s.ActiveNav.Set(NavWorkspace)
+	if s.SplitPane.GetUntracked() == PaneDiff {
+		s.SplitPane.Set("")
+		return true
+	}
+	s.CloseSplit()
+	if s.ActivePane.GetUntracked() == PaneDiff {
+		s.ActivePane.Set(PaneChat)
+	}
+	s.DiffUnified.Set(true)
+	s.SplitPane.Set(PaneDiff)
+	return true
+}
+
+// CloseSplit closes whatever the split pane shows (split.close), and reports whether it showed anything.
+func (s *AppState) CloseSplit() bool {
 	switch s.SplitPane.GetUntracked() {
+	case "":
+		return false
 	case PaneSideChat:
 		s.CloseSideChat()
 	case PaneAgentChat:
 		s.CloseAgentSplit()
-	case "":
-		if s.ActivePane.GetUntracked() == PaneChat {
-			s.DiffUnified.Set(true)
-			s.SplitPane.Set(PaneDiff)
-		} else {
-			s.SplitPane.Set(PaneChat)
-		}
 	default:
 		s.SplitPane.Set("")
 	}
+	return true
+}
+
+// SplitOpen reports whether the split pane shows beside the main view now; compact windows keep a remembered split but do not show it (tracked).
+func (s *AppState) SplitOpen() bool {
+	return !s.CompactLayout.Get() && s.ActiveNav.Get() == NavWorkspace && s.SelectedWorkspaceID.Get() != "" && s.SplitPane.Get() != ""
 }
 
 // SwapAgentSplit exchanges the agents of the main view and the split. A split agent of another workspace takes the main view with its workspace, and the agent it replaced opens beside it there.

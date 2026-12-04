@@ -89,15 +89,15 @@ hostStartDaemon:
 hostSwitch:
   message: ホストを切替
 paneChat:
-  message: エージェント
+  message: "チャット"
 paneTerminal:
   message: ターミナル
 paneEditor:
   message: エディター
 paneDiff:
-  message: 差分
+  message: "レビュー"
 paneGit:
-  message: Git
+  message: "PR"
 paneBrowser:
   message: ブラウザ
 paneScripts:
@@ -108,10 +108,12 @@ paneNewTab:
   message: 新しいタブ
 paneCloseTab:
   message: タブを閉じる
-paneSplitRight:
-  message: 右に分割
 paneSplitDown:
   message: 下に分割
+paneSplitReview:
+  message: "レビューを横に表示"
+paneSplitClose:
+  message: "分割を閉じる"
 agentStatusInitializing:
   message: 起動中
 agentStatusIdle:
@@ -290,6 +292,20 @@ workspaceMirrorStop:
   message: "ミラーを停止"
 workspaceMirrorStopRestore:
   message: "停止して {branch} に戻す"
+workspaceHeaderMore:
+  message: "ワークスペースのその他の操作"
+workspaceSplitMenu:
+  message: "分割表示"
+workspaceBoardStatus:
+  message: "ボード: {status}"
+workspaceOpenExternal:
+  message: "外部エディタで開く"
+workspaceLabelsMenu:
+  message: "ラベル"
+workspaceTasks:
+  message: "タスク"
+workspaceStatusMore:
+  message: "{count, plural, other {ほか # 件のお知らせ}}"
 agentMoveProposalDismiss:
   message: "断る"
 agentPRChecksFailed:
@@ -596,8 +612,6 @@ explorerFiles:
   message: ファイル
 explorerChanges:
   message: 変更
-explorerScripts:
-  message: スクリプト
 explorerNewFile:
   message: 新規ファイル
 explorerRefresh:
@@ -730,6 +744,8 @@ settingsInterfaceSize:
   message: インターフェースサイズ
 settingsCodeSize:
   message: コードサイズ
+settingsShowWorkspaceTabs:
+  message: "ワークスペースのタブ"
 settingsEnterToSend:
   message: Enter で送信
 settingsRelayEnabled:
@@ -2316,6 +2332,8 @@ shipResultStashed:
   message: スタッシュ済み
 shipFailed:
   message: "{step}に失敗"
+shipPrimaryShortcut:
+  message: "Ship のメイン操作を実行"
 shipShowOutput:
   message: 出力を表示
 shipOutputTitle:
@@ -3678,6 +3696,12 @@ botsUnreadError:
   message: "失敗（未読）"
 shellNewTerminal:
   message: "新しいターミナル"
+shellToggleReview:
+  message: "レビューを切り替え"
+shellToggleTerminal:
+  message: "ターミナルを切り替え"
+shellWorkspaceTab:
+  message: "ワークスペースのタブ"
 shellNewWindow:
   message: "新しいウインドウ"
 shellNext:

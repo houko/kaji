@@ -416,6 +416,15 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			},
+			ui.FormRow{
+				TitleFunc: func() string { return locales.SettingsShowWorkspaceTabs(cx) },
+				Control: ui.Switch{
+					TestID:    "settings-show-workspace-tabs",
+					LabelFunc: func() string { return locales.SettingsShowWorkspaceTabs(cx) },
+					Checked:   app.ShowWorkspaceTabs.Get,
+					OnChange:  func(on bool) { _ = app.ShowWorkspaceTabs.Set(on) },
+				},
+			},
 		},
 	}
 }

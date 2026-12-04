@@ -81,6 +81,8 @@ var Parameters = map[string][]string{
 	"WorkspaceMirrorFrom":               {"host"},
 	"WorkspaceMirrorPauseSourceOffline": {"host"},
 	"WorkspaceMirrorStopRestore":        {"branch"},
+	"WorkspaceBoardStatus":              {"status"},
+	"WorkspaceStatusMore":               {"count"},
 	"AgentPRUnresolvedThreads":          {"count"},
 	"AgentPRFailureCLIMissing":          {"cli"},
 	"AgentPRFailureNotAuthenticated":    {"command"},
@@ -369,6 +371,8 @@ type Translation struct {
 	WorkspaceMirrorFrom               func(host string) string
 	WorkspaceMirrorPauseSourceOffline func(host string) string
 	WorkspaceMirrorStopRestore        func(branch string) string
+	WorkspaceBoardStatus              func(status string) string
+	WorkspaceStatusMore               func(count int) string
 	AgentPRUnresolvedThreads          func(count int) string
 	AgentPRFailureCLIMissing          func(cli string) string
 	AgentPRFailureNotAuthenticated    func(command string) string
@@ -667,8 +671,9 @@ const (
 	textPaneFiles
 	textPaneNewTab
 	textPaneCloseTab
-	textPaneSplitRight
 	textPaneSplitDown
+	textPaneSplitReview
+	textPaneSplitClose
 	textAgentStatusInitializing
 	textAgentStatusIdle
 	textAgentStatusRunning
@@ -727,6 +732,11 @@ const (
 	textWorkspaceMirrorPause
 	textWorkspaceMirrorResume
 	textWorkspaceMirrorStop
+	textWorkspaceHeaderMore
+	textWorkspaceSplitMenu
+	textWorkspaceOpenExternal
+	textWorkspaceLabelsMenu
+	textWorkspaceTasks
 	textAgentMoveProposalDismiss
 	textAgentPRChecksFailed
 	textAgentPRConflict
@@ -849,7 +859,6 @@ const (
 	textGitChecks
 	textExplorerFiles
 	textExplorerChanges
-	textExplorerScripts
 	textExplorerNewFile
 	textExplorerRefresh
 	textEditorSave
@@ -916,6 +925,7 @@ const (
 	textSettingsThemeDark
 	textSettingsInterfaceSize
 	textSettingsCodeSize
+	textSettingsShowWorkspaceTabs
 	textSettingsEnterToSend
 	textSettingsRelayEnabled
 	textSettingsRelayDesc
@@ -1636,6 +1646,7 @@ const (
 	textShipResultPulled
 	textShipResultRebased
 	textShipResultStashed
+	textShipPrimaryShortcut
 	textShipShowOutput
 	textShipOutputTitle
 	textShipCommitTitle
@@ -2190,6 +2201,9 @@ const (
 	textBotsUnreadFinish
 	textBotsUnreadError
 	textShellNewTerminal
+	textShellToggleReview
+	textShellToggleTerminal
+	textShellWorkspaceTab
 	textShellNewWindow
 	textShellNext
 	textShellNextTab
@@ -2316,8 +2330,9 @@ var keyOfText = [numTexts]string{
 	"paneFiles",
 	"paneNewTab",
 	"paneCloseTab",
-	"paneSplitRight",
 	"paneSplitDown",
+	"paneSplitReview",
+	"paneSplitClose",
 	"agentStatusInitializing",
 	"agentStatusIdle",
 	"agentStatusRunning",
@@ -2376,6 +2391,11 @@ var keyOfText = [numTexts]string{
 	"workspaceMirrorPause",
 	"workspaceMirrorResume",
 	"workspaceMirrorStop",
+	"workspaceHeaderMore",
+	"workspaceSplitMenu",
+	"workspaceOpenExternal",
+	"workspaceLabelsMenu",
+	"workspaceTasks",
 	"agentMoveProposalDismiss",
 	"agentPRChecksFailed",
 	"agentPRConflict",
@@ -2498,7 +2518,6 @@ var keyOfText = [numTexts]string{
 	"gitChecks",
 	"explorerFiles",
 	"explorerChanges",
-	"explorerScripts",
 	"explorerNewFile",
 	"explorerRefresh",
 	"editorSave",
@@ -2565,6 +2584,7 @@ var keyOfText = [numTexts]string{
 	"settingsThemeDark",
 	"settingsInterfaceSize",
 	"settingsCodeSize",
+	"settingsShowWorkspaceTabs",
 	"settingsEnterToSend",
 	"settingsRelayEnabled",
 	"settingsRelayDesc",
@@ -3285,6 +3305,7 @@ var keyOfText = [numTexts]string{
 	"shipResultPulled",
 	"shipResultRebased",
 	"shipResultStashed",
+	"shipPrimaryShortcut",
 	"shipShowOutput",
 	"shipOutputTitle",
 	"shipCommitTitle",
@@ -3839,6 +3860,9 @@ var keyOfText = [numTexts]string{
 	"botsUnreadFinish",
 	"botsUnreadError",
 	"shellNewTerminal",
+	"shellToggleReview",
+	"shellToggleTerminal",
+	"shellWorkspaceTab",
 	"shellNewWindow",
 	"shellNext",
 	"shellNextTab",
@@ -3953,18 +3977,19 @@ var textsEn = i18n.NewTexts(""+
 	"Stop daemon"+
 	"Start daemon"+
 	"Switch host"+
-	"Agent"+
+	"Chat"+
 	"Terminal"+
 	"Editor"+
-	"Diff"+
-	"Git"+
+	"Review"+
+	"PR"+
 	"Browser"+
 	"Scripts"+
 	"Files"+
 	"New tab"+
 	"Close tab"+
-	"Split right"+
 	"Split down"+
+	"Review side by side"+
+	"Close split"+
 	"Starting"+
 	"Idle"+
 	"Running"+
@@ -4023,6 +4048,11 @@ var textsEn = i18n.NewTexts(""+
 	"Pause"+
 	"Resume"+
 	"Stop mirror"+
+	"More workspace actions"+
+	"Split view"+
+	"Open in external editor"+
+	"Labels"+
+	"Tasks"+
 	"Decline"+
 	"Checks failed"+
 	"Merge conflict"+
@@ -4145,7 +4175,6 @@ var textsEn = i18n.NewTexts(""+
 	"Checks"+
 	"Files"+
 	"Changes"+
-	"Scripts"+
 	"New file"+
 	"Refresh"+
 	"Save"+
@@ -4212,6 +4241,7 @@ var textsEn = i18n.NewTexts(""+
 	"Dark"+
 	"Interface size"+
 	"Code size"+
+	"Workspace tabs"+
 	"Press Enter to send"+
 	"End-to-end encrypted relay"+
 	"Allow paired devices to connect through an encrypted relay without opening ports."+
@@ -4932,6 +4962,7 @@ var textsEn = i18n.NewTexts(""+
 	"Pulled"+
 	"Rebased"+
 	"Stashed"+
+	"Run the Ship action"+
 	"Show output"+
 	"Output"+
 	"Commit changes"+
@@ -5486,6 +5517,9 @@ var textsEn = i18n.NewTexts(""+
 	"Finished, not read yet"+
 	"Failed, not read yet"+
 	"New terminal"+
+	"Toggle Review"+
+	"Toggle Terminal"+
+	"Workspace tab"+
 	"New window"+
 	"Next"+
 	"Next tab"+
@@ -5597,18 +5631,19 @@ var textsEn = i18n.NewTexts(""+
 		11,
 		12,
 		11,
-		5,
+		4,
 		8,
 		6,
-		4,
-		3,
+		6,
+		2,
 		7,
 		7,
 		5,
 		7,
 		9,
-		11,
 		10,
+		19,
+		11,
 		8,
 		4,
 		7,
@@ -5667,6 +5702,11 @@ var textsEn = i18n.NewTexts(""+
 		5,
 		6,
 		11,
+		22,
+		10,
+		23,
+		6,
+		5,
 		7,
 		13,
 		14,
@@ -5789,7 +5829,6 @@ var textsEn = i18n.NewTexts(""+
 		6,
 		5,
 		7,
-		7,
 		8,
 		7,
 		4,
@@ -5856,6 +5895,7 @@ var textsEn = i18n.NewTexts(""+
 		4,
 		14,
 		9,
+		14,
 		19,
 		26,
 		81,
@@ -6576,6 +6616,7 @@ var textsEn = i18n.NewTexts(""+
 		6,
 		7,
 		7,
+		19,
 		11,
 		6,
 		14,
@@ -7130,6 +7171,9 @@ var textsEn = i18n.NewTexts(""+
 		22,
 		20,
 		12,
+		13,
+		15,
+		13,
 		10,
 		4,
 		8,
@@ -7244,18 +7288,19 @@ var textsJa = i18n.NewTexts(""+
 	"デーモンを停止"+
 	"デーモンを起動"+
 	"ホストを切替"+
-	"エージェント"+
+	"チャット"+
 	"ターミナル"+
 	"エディター"+
-	"差分"+
-	"Git"+
+	"レビュー"+
+	"PR"+
 	"ブラウザ"+
 	"スクリプト"+
 	"ファイル"+
 	"新しいタブ"+
 	"タブを閉じる"+
-	"右に分割"+
 	"下に分割"+
+	"レビューを横に表示"+
+	"分割を閉じる"+
 	"起動中"+
 	"待機中"+
 	"実行中"+
@@ -7314,6 +7359,11 @@ var textsJa = i18n.NewTexts(""+
 	"一時停止"+
 	"再開"+
 	"ミラーを停止"+
+	"ワークスペースのその他の操作"+
+	"分割表示"+
+	"外部エディタで開く"+
+	"ラベル"+
+	"タスク"+
 	"断る"+
 	"チェック失敗"+
 	"マージコンフリクトあり"+
@@ -7436,7 +7486,6 @@ var textsJa = i18n.NewTexts(""+
 	"チェック"+
 	"ファイル"+
 	"変更"+
-	"スクリプト"+
 	"新規ファイル"+
 	"更新"+
 	"保存"+
@@ -7503,6 +7552,7 @@ var textsJa = i18n.NewTexts(""+
 	"ダーク"+
 	"インターフェースサイズ"+
 	"コードサイズ"+
+	"ワークスペースのタブ"+
 	"Enter で送信"+
 	"エンドツーエンド暗号化リレー"+
 	"ポートを開放せずにペアリング済みデバイスから暗号化接続できます。"+
@@ -8223,6 +8273,7 @@ var textsJa = i18n.NewTexts(""+
 	"プル済み"+
 	"リベース済み"+
 	"スタッシュ済み"+
+	"Ship のメイン操作を実行"+
 	"出力を表示"+
 	"出力"+
 	"変更をコミット"+
@@ -8777,6 +8828,9 @@ var textsJa = i18n.NewTexts(""+
 	"完了（未読）"+
 	"失敗（未読）"+
 	"新しいターミナル"+
+	"レビューを切り替え"+
+	"ターミナルを切り替え"+
+	"ワークスペースのタブ"+
 	"新しいウインドウ"+
 	"次へ"+
 	"次のタブ"+
@@ -8888,18 +8942,19 @@ var textsJa = i18n.NewTexts(""+
 		21,
 		21,
 		18,
-		18,
+		12,
 		15,
 		15,
-		6,
-		3,
+		12,
+		2,
 		12,
 		15,
 		12,
 		15,
 		18,
 		12,
-		12,
+		27,
+		18,
 		9,
 		9,
 		9,
@@ -8958,6 +9013,11 @@ var textsJa = i18n.NewTexts(""+
 		12,
 		6,
 		18,
+		42,
+		12,
+		27,
+		9,
+		9,
 		6,
 		18,
 		33,
@@ -9080,7 +9140,6 @@ var textsJa = i18n.NewTexts(""+
 		12,
 		12,
 		6,
-		15,
 		18,
 		6,
 		6,
@@ -9147,6 +9206,7 @@ var textsJa = i18n.NewTexts(""+
 		9,
 		33,
 		18,
+		30,
 		15,
 		42,
 		96,
@@ -9867,6 +9927,7 @@ var textsJa = i18n.NewTexts(""+
 		12,
 		18,
 		21,
+		32,
 		15,
 		6,
 		21,
@@ -10421,6 +10482,9 @@ var textsJa = i18n.NewTexts(""+
 		18,
 		18,
 		24,
+		27,
+		30,
+		30,
 		24,
 		6,
 		12,
@@ -10535,18 +10599,19 @@ var textsZhHans = i18n.NewTexts(""+
 	"停止守护进程"+
 	"启动守护进程"+
 	"切换主机"+
-	"智能体"+
+	"对话"+
 	"终端"+
 	"编辑器"+
-	"差异"+
-	"Git"+
+	"审阅"+
+	"PR"+
 	"浏览器"+
 	"脚本"+
 	"文件"+
 	"新建标签页"+
 	"关闭标签页"+
-	"向右分屏"+
 	"向下分屏"+
+	"并排审阅"+
+	"关闭分屏"+
 	"启动中"+
 	"空闲"+
 	"运行中"+
@@ -10605,6 +10670,11 @@ var textsZhHans = i18n.NewTexts(""+
 	"暂停"+
 	"继续"+
 	"停止镜像"+
+	"更多工作区操作"+
+	"分屏"+
+	"在外部编辑器中打开"+
+	"标签"+
+	"任务"+
 	"拒绝"+
 	"检查未通过"+
 	"存在合并冲突"+
@@ -10727,7 +10797,6 @@ var textsZhHans = i18n.NewTexts(""+
 	"检查项"+
 	"文件"+
 	"更改"+
-	"脚本"+
 	"新建文件"+
 	"刷新"+
 	"保存"+
@@ -10794,6 +10863,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"深色"+
 	"界面字号"+
 	"代码字号"+
+	"工作区标签行"+
 	"按 Enter 发送"+
 	"端到端加密中继"+
 	"允许已配对设备通过加密中继连接，无需开放端口。"+
@@ -11514,6 +11584,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"已拉取"+
 	"已 rebase"+
 	"已 stash"+
+	"执行 Ship 主操作"+
 	"查看完整输出"+
 	"输出"+
 	"提交改动"+
@@ -12068,6 +12139,9 @@ var textsZhHans = i18n.NewTexts(""+
 	"已完成，尚未查看"+
 	"失败，尚未查看"+
 	"新建终端"+
+	"切换审阅"+
+	"切换终端"+
+	"工作区标签"+
 	"新建窗口"+
 	"下一步"+
 	"下一个标签页"+
@@ -12179,16 +12253,17 @@ var textsZhHans = i18n.NewTexts(""+
 		18,
 		18,
 		12,
-		9,
+		6,
 		6,
 		9,
 		6,
-		3,
+		2,
 		9,
 		6,
 		6,
 		15,
 		15,
+		12,
 		12,
 		12,
 		9,
@@ -12249,6 +12324,11 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		6,
 		12,
+		21,
+		6,
+		27,
+		6,
+		6,
 		6,
 		15,
 		18,
@@ -12371,7 +12451,6 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		6,
 		6,
-		6,
 		12,
 		6,
 		6,
@@ -12438,6 +12517,7 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		12,
 		12,
+		18,
 		16,
 		21,
 		69,
@@ -13158,6 +13238,7 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		10,
 		9,
+		21,
 		18,
 		6,
 		12,
@@ -13713,6 +13794,9 @@ var textsZhHans = i18n.NewTexts(""+
 		21,
 		12,
 		12,
+		12,
+		15,
+		12,
 		9,
 		18,
 		30,
@@ -13951,6 +14035,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.WorkspaceMirrorStopRestore != nil {
 		s.WorkspaceMirrorStopRestore = t.WorkspaceMirrorStopRestore
+	}
+	if t.WorkspaceBoardStatus != nil {
+		s.WorkspaceBoardStatus = t.WorkspaceBoardStatus
+	}
+	if t.WorkspaceStatusMore != nil {
+		s.WorkspaceStatusMore = t.WorkspaceStatusMore
 	}
 	if t.AgentPRUnresolvedThreads != nil {
 		s.AgentPRUnresolvedThreads = t.AgentPRUnresolvedThreads
@@ -15132,7 +15222,7 @@ func HostSwitch(cx *core.Scope) string { return For(cx).HostSwitch() }
 // HostSwitch is the package's HostSwitch in the language of msgs.
 func (msgs Messages) HostSwitch() string { return msgs.text(textHostSwitch) }
 
-// PaneChat says "Agent"
+// PaneChat says "Chat"
 // in the language the app shows under cx.
 func PaneChat(cx *core.Scope) string { return For(cx).PaneChat() }
 
@@ -15153,14 +15243,14 @@ func PaneEditor(cx *core.Scope) string { return For(cx).PaneEditor() }
 // PaneEditor is the package's PaneEditor in the language of msgs.
 func (msgs Messages) PaneEditor() string { return msgs.text(textPaneEditor) }
 
-// PaneDiff says "Diff"
+// PaneDiff says "Review"
 // in the language the app shows under cx.
 func PaneDiff(cx *core.Scope) string { return For(cx).PaneDiff() }
 
 // PaneDiff is the package's PaneDiff in the language of msgs.
 func (msgs Messages) PaneDiff() string { return msgs.text(textPaneDiff) }
 
-// PaneGit says "Git"
+// PaneGit says "PR"
 // in the language the app shows under cx.
 func PaneGit(cx *core.Scope) string { return For(cx).PaneGit() }
 
@@ -15202,19 +15292,26 @@ func PaneCloseTab(cx *core.Scope) string { return For(cx).PaneCloseTab() }
 // PaneCloseTab is the package's PaneCloseTab in the language of msgs.
 func (msgs Messages) PaneCloseTab() string { return msgs.text(textPaneCloseTab) }
 
-// PaneSplitRight says "Split right"
-// in the language the app shows under cx.
-func PaneSplitRight(cx *core.Scope) string { return For(cx).PaneSplitRight() }
-
-// PaneSplitRight is the package's PaneSplitRight in the language of msgs.
-func (msgs Messages) PaneSplitRight() string { return msgs.text(textPaneSplitRight) }
-
 // PaneSplitDown says "Split down"
 // in the language the app shows under cx.
 func PaneSplitDown(cx *core.Scope) string { return For(cx).PaneSplitDown() }
 
 // PaneSplitDown is the package's PaneSplitDown in the language of msgs.
 func (msgs Messages) PaneSplitDown() string { return msgs.text(textPaneSplitDown) }
+
+// PaneSplitReview says "Review side by side"
+// in the language the app shows under cx.
+func PaneSplitReview(cx *core.Scope) string { return For(cx).PaneSplitReview() }
+
+// PaneSplitReview is the package's PaneSplitReview in the language of msgs.
+func (msgs Messages) PaneSplitReview() string { return msgs.text(textPaneSplitReview) }
+
+// PaneSplitClose says "Close split"
+// in the language the app shows under cx.
+func PaneSplitClose(cx *core.Scope) string { return For(cx).PaneSplitClose() }
+
+// PaneSplitClose is the package's PaneSplitClose in the language of msgs.
+func (msgs Messages) PaneSplitClose() string { return msgs.text(textPaneSplitClose) }
 
 // AgentStatusInitializing says "Starting"
 // in the language the app shows under cx.
@@ -16495,6 +16592,114 @@ func (msgs Messages) WorkspaceMirrorStopRestore(branch string) string {
 			return "停止して " + branch + " に戻す"
 		case "zh-Hans":
 			return "停止并切回 " + branch
+		}
+	}
+}
+
+// WorkspaceHeaderMore says "More workspace actions"
+// in the language the app shows under cx.
+func WorkspaceHeaderMore(cx *core.Scope) string { return For(cx).WorkspaceHeaderMore() }
+
+// WorkspaceHeaderMore is the package's WorkspaceHeaderMore in the language of msgs.
+func (msgs Messages) WorkspaceHeaderMore() string { return msgs.text(textWorkspaceHeaderMore) }
+
+// WorkspaceSplitMenu says "Split view"
+// in the language the app shows under cx.
+func WorkspaceSplitMenu(cx *core.Scope) string { return For(cx).WorkspaceSplitMenu() }
+
+// WorkspaceSplitMenu is the package's WorkspaceSplitMenu in the language of msgs.
+func (msgs Messages) WorkspaceSplitMenu() string { return msgs.text(textWorkspaceSplitMenu) }
+
+// WorkspaceBoardStatus says "Board: {status}"
+// in the language the app shows under cx.
+func WorkspaceBoardStatus(cx *core.Scope, status string) string {
+	return For(cx).WorkspaceBoardStatus(status)
+}
+
+// WorkspaceBoardStatus is the package's WorkspaceBoardStatus in the language of msgs.
+func (msgs Messages) WorkspaceBoardStatus(status string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceBoardStatus(status))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].WorkspaceBoardStatus; f != nil {
+			return f(status)
+		}
+		switch lang {
+		case "", "en":
+			return "Board: " + msgs.arg(status)
+		case "ja":
+			return "ボード: " + status
+		case "zh-Hans":
+			return "看板：" + status
+		}
+	}
+}
+
+// WorkspaceOpenExternal says "Open in external editor"
+// in the language the app shows under cx.
+func WorkspaceOpenExternal(cx *core.Scope) string { return For(cx).WorkspaceOpenExternal() }
+
+// WorkspaceOpenExternal is the package's WorkspaceOpenExternal in the language of msgs.
+func (msgs Messages) WorkspaceOpenExternal() string { return msgs.text(textWorkspaceOpenExternal) }
+
+// WorkspaceLabelsMenu says "Labels"
+// in the language the app shows under cx.
+func WorkspaceLabelsMenu(cx *core.Scope) string { return For(cx).WorkspaceLabelsMenu() }
+
+// WorkspaceLabelsMenu is the package's WorkspaceLabelsMenu in the language of msgs.
+func (msgs Messages) WorkspaceLabelsMenu() string { return msgs.text(textWorkspaceLabelsMenu) }
+
+// WorkspaceTasks says "Tasks"
+// in the language the app shows under cx.
+func WorkspaceTasks(cx *core.Scope) string { return For(cx).WorkspaceTasks() }
+
+// WorkspaceTasks is the package's WorkspaceTasks in the language of msgs.
+func (msgs Messages) WorkspaceTasks() string { return msgs.text(textWorkspaceTasks) }
+
+// WorkspaceStatusMore says "{count, plural, one {# more notice} other {# more notices}}"
+// in the language the app shows under cx.
+func WorkspaceStatusMore(cx *core.Scope, count int) string { return For(cx).WorkspaceStatusMore(count) }
+
+// WorkspaceStatusMore is the package's WorkspaceStatusMore in the language of msgs.
+func (msgs Messages) WorkspaceStatusMore(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceStatusMore(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].WorkspaceStatusMore; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" more notice")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" more notices")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("ほか ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件のお知らせ")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("另外 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 条提示")
+			}
+			return b.String()
 		}
 	}
 }
@@ -18375,13 +18580,6 @@ func ExplorerChanges(cx *core.Scope) string { return For(cx).ExplorerChanges() }
 // ExplorerChanges is the package's ExplorerChanges in the language of msgs.
 func (msgs Messages) ExplorerChanges() string { return msgs.text(textExplorerChanges) }
 
-// ExplorerScripts says "Scripts"
-// in the language the app shows under cx.
-func ExplorerScripts(cx *core.Scope) string { return For(cx).ExplorerScripts() }
-
-// ExplorerScripts is the package's ExplorerScripts in the language of msgs.
-func (msgs Messages) ExplorerScripts() string { return msgs.text(textExplorerScripts) }
-
 // ExplorerNewFile says "New file"
 // in the language the app shows under cx.
 func ExplorerNewFile(cx *core.Scope) string { return For(cx).ExplorerNewFile() }
@@ -18843,6 +19041,15 @@ func SettingsCodeSize(cx *core.Scope) string { return For(cx).SettingsCodeSize()
 
 // SettingsCodeSize is the package's SettingsCodeSize in the language of msgs.
 func (msgs Messages) SettingsCodeSize() string { return msgs.text(textSettingsCodeSize) }
+
+// SettingsShowWorkspaceTabs says "Workspace tabs"
+// in the language the app shows under cx.
+func SettingsShowWorkspaceTabs(cx *core.Scope) string { return For(cx).SettingsShowWorkspaceTabs() }
+
+// SettingsShowWorkspaceTabs is the package's SettingsShowWorkspaceTabs in the language of msgs.
+func (msgs Messages) SettingsShowWorkspaceTabs() string {
+	return msgs.text(textSettingsShowWorkspaceTabs)
+}
 
 // SettingsEnterToSend says "Press Enter to send"
 // in the language the app shows under cx.
@@ -26160,6 +26367,13 @@ func (msgs Messages) ShipFailed(step string) string {
 		}
 	}
 }
+
+// ShipPrimaryShortcut says "Run the Ship action"
+// in the language the app shows under cx.
+func ShipPrimaryShortcut(cx *core.Scope) string { return For(cx).ShipPrimaryShortcut() }
+
+// ShipPrimaryShortcut is the package's ShipPrimaryShortcut in the language of msgs.
+func (msgs Messages) ShipPrimaryShortcut() string { return msgs.text(textShipPrimaryShortcut) }
 
 // ShipShowOutput says "Show output"
 // in the language the app shows under cx.
@@ -34079,6 +34293,27 @@ func ShellNewTerminal(cx *core.Scope) string { return For(cx).ShellNewTerminal()
 
 // ShellNewTerminal is the package's ShellNewTerminal in the language of msgs.
 func (msgs Messages) ShellNewTerminal() string { return msgs.text(textShellNewTerminal) }
+
+// ShellToggleReview says "Toggle Review"
+// in the language the app shows under cx.
+func ShellToggleReview(cx *core.Scope) string { return For(cx).ShellToggleReview() }
+
+// ShellToggleReview is the package's ShellToggleReview in the language of msgs.
+func (msgs Messages) ShellToggleReview() string { return msgs.text(textShellToggleReview) }
+
+// ShellToggleTerminal says "Toggle Terminal"
+// in the language the app shows under cx.
+func ShellToggleTerminal(cx *core.Scope) string { return For(cx).ShellToggleTerminal() }
+
+// ShellToggleTerminal is the package's ShellToggleTerminal in the language of msgs.
+func (msgs Messages) ShellToggleTerminal() string { return msgs.text(textShellToggleTerminal) }
+
+// ShellWorkspaceTab says "Workspace tab"
+// in the language the app shows under cx.
+func ShellWorkspaceTab(cx *core.Scope) string { return For(cx).ShellWorkspaceTab() }
+
+// ShellWorkspaceTab is the package's ShellWorkspaceTab in the language of msgs.
+func (msgs Messages) ShellWorkspaceTab() string { return msgs.text(textShellWorkspaceTab) }
 
 // ShellNewWindow says "New window"
 // in the language the app shows under cx.

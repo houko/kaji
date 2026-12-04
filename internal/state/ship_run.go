@@ -69,7 +69,9 @@ type ShipState struct {
 	CommitOpen *core.Signal[bool]
 	PRFormOpen *core.Signal[bool]
 	RenameOpen *core.Signal[bool]
-	seq        int
+	// PressPrimary is raised by ship.primary; the header's primary action presses its button, confirmation included, and lowers it.
+	PressPrimary *core.Signal[bool]
+	seq          int
 }
 
 // ShipReviewedTurn is the latest turn of an agent the Review pane has shown, and when, for pruning the oldest.
@@ -80,12 +82,13 @@ type ShipReviewedTurn struct {
 
 func newShipState(cx *core.Scope, s *AppState) *ShipState {
 	sh := &ShipState{
-		app:        s,
-		runs:       core.NewSignalFunc(cx, map[string]ShipRun{}, nil),
-		reviewed:   core.NewPersisted(cx, "kaji.shipReviewed", map[string]ShipReviewedTurn{}, core.PersistOptions{}),
-		CommitOpen: core.NewSignal(cx, false),
-		PRFormOpen: core.NewSignal(cx, false),
-		RenameOpen: core.NewSignal(cx, false),
+		app:          s,
+		runs:         core.NewSignalFunc(cx, map[string]ShipRun{}, nil),
+		reviewed:     core.NewPersisted(cx, "kaji.shipReviewed", map[string]ShipReviewedTurn{}, core.PersistOptions{}),
+		CommitOpen:   core.NewSignal(cx, false),
+		PRFormOpen:   core.NewSignal(cx, false),
+		RenameOpen:   core.NewSignal(cx, false),
+		PressPrimary: core.NewSignal(cx, false),
 	}
 	// The forms belong to the workspace they opened in.
 	cx.Effect(func() {

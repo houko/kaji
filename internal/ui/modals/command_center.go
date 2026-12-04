@@ -126,8 +126,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		case id == "action:context-window":
 			app.ContextWindowOpen.Set(true)
 		case id == "action:split-pane":
-			app.ActiveNav.Set(state.NavWorkspace)
-			app.ToggleSplitPane()
+			app.ToggleReviewSplit()
 		case id == "action:agent-split":
 			app.ActiveNav.Set(state.NavWorkspace)
 			app.ToggleAgentSplit()
@@ -349,7 +348,7 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 		base.CommandItem{ID: "action:onboarding", Label: locales.ShellOnboardWelcome(cx), Keywords: []string{"onboarding", "setup"}, Group: actions, Icon: lucide.Compass()},
 	)
 	if app.SelectedWorkspaceID.Get() != "" {
-		out = append(out, base.CommandItem{ID: "action:split-pane", Label: locales.PaneSplitRight(cx), Group: actions, Icon: lucide.Columns2(), Checked: app.SplitPane.Get() != ""})
+		out = append(out, base.CommandItem{ID: "action:split-pane", Label: locales.PaneSplitReview(cx), Keywords: []string{"split", "side by side"}, Group: actions, Icon: lucide.Columns2(), Checked: app.SplitPane.Get() == state.PaneDiff})
 		out = append(out, base.CommandItem{ID: "action:agent-split", Label: locales.AgentSplitToggle(cx), Keywords: []string{"split", "side by side"}, Group: actions, Icon: lucide.Columns2(), Checked: app.SplitPane.Get() == state.PaneAgentChat})
 	}
 	if len(sh.SelectedWorkspaceIDs.Get()) > 0 {
@@ -510,6 +509,7 @@ var commandShortcuts = map[string]string{
 	"action:focus-mode":      "view.toggle.focus",
 	"action:cycle-theme":     "theme.cycle",
 	"action:agent-split":     "agent.split.toggle",
+	"action:split-pane":      "split.review",
 	"nav:settings":           "settings.open",
 	"pane:chat":              "pane.chat",
 	"pane:terminal":          "pane.terminal",
