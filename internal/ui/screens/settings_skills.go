@@ -145,7 +145,7 @@ func settingsBundledSkills(cx *core.Scope, app *state.AppState) core.Node {
 	return ui.FormSection{
 		TitleFunc: func() string { return locales.SkillsBundleTitle(cx) },
 		Children: []core.Node{
-			core.View{
+			settingItem(cx, app, "skills.bundle", core.View{
 				TestID: "settings-bundled-skills",
 				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(10, 12), Gap: 8},
 				Children: []core.Node{
@@ -196,7 +196,7 @@ func settingsBundledSkills(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				},
-			},
+			}),
 			core.Show{
 				When: func() bool { return pending.Get() != nil },
 				Then: func(cx *core.Scope) core.Node {

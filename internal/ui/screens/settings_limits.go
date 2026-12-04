@@ -38,7 +38,7 @@ func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 		TitleFunc:  func() string { return locales.SettingsLimitsTitle(cx) },
 		FooterFunc: func() string { return locales.SettingsLimitsFooter(cx) },
 		Children: []core.Node{
-			ui.FormRow{
+			settingItem(cx, app, "limits.turn-time", ui.FormRow{
 				TitleFunc:  func() string { return locales.SettingsLimitsTurnTime(cx) },
 				DetailFunc: func() string { return locales.SettingsLimitsTurnTimeDetail(cx) },
 				Control: ui.Select[int]{
@@ -55,8 +55,8 @@ func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 					},
 					OnChange: func(v int) { set(func(c *protocol.DaemonConfig) { c.TurnMaxMinutes = v }) },
 				},
-			},
-			ui.FormRow{
+			}),
+			settingItem(cx, app, "limits.turn-cost", ui.FormRow{
 				TitleFunc:  func() string { return locales.SettingsLimitsTurnCost(cx) },
 				DetailFunc: func() string { return locales.SettingsLimitsCostDetail(cx) },
 				Control: ui.Select[float64]{
@@ -66,8 +66,8 @@ func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 					OptionsFunc: func() []ui.Option[float64] { return limitOptions(limitTurnCostChoices, cfg().TurnMaxCostUSD, usd) },
 					OnChange:    func(v float64) { set(func(c *protocol.DaemonConfig) { c.TurnMaxCostUSD = v }) },
 				},
-			},
-			ui.FormRow{
+			}),
+			settingItem(cx, app, "limits.agent-cost", ui.FormRow{
 				TitleFunc:  func() string { return locales.SettingsLimitsAgentCost(cx) },
 				DetailFunc: func() string { return locales.SettingsLimitsAgentCostDetail(cx) },
 				Control: ui.Select[float64]{
@@ -77,8 +77,8 @@ func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 					OptionsFunc: func() []ui.Option[float64] { return limitOptions(limitAgentCostChoices, cfg().AgentMaxCostUSD, usd) },
 					OnChange:    func(v float64) { set(func(c *protocol.DaemonConfig) { c.AgentMaxCostUSD = v }) },
 				},
-			},
-			ui.FormRow{
+			}),
+			settingItem(cx, app, "limits.subagent-turns", ui.FormRow{
 				TitleFunc:  func() string { return locales.SettingsLimitsChildTurns(cx) },
 				DetailFunc: func() string { return locales.SettingsLimitsChildDetail(cx) },
 				Control: ui.Select[int]{
@@ -95,8 +95,8 @@ func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 					},
 					OnChange: func(v int) { set(func(c *protocol.DaemonConfig) { c.ChildAgentDefaultBudget.Turns = v }) },
 				},
-			},
-			ui.FormRow{
+			}),
+			settingItem(cx, app, "limits.subagent-tokens", ui.FormRow{
 				TitleFunc: func() string { return locales.SettingsLimitsChildTokens(cx) },
 				Control: ui.Select[int]{
 					TestID:    "settings-limits-child-tokens",
@@ -112,8 +112,8 @@ func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 					},
 					OnChange: func(v int) { set(func(c *protocol.DaemonConfig) { c.ChildAgentDefaultBudget.Tokens = v }) },
 				},
-			},
-			ui.FormRow{
+			}),
+			settingItem(cx, app, "limits.subagent-cost", ui.FormRow{
 				TitleFunc: func() string { return locales.SettingsLimitsChildCost(cx) },
 				Control: ui.Select[float64]{
 					TestID:    "settings-limits-child-cost",
@@ -124,7 +124,7 @@ func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 					},
 					OnChange: func(v float64) { set(func(c *protocol.DaemonConfig) { c.ChildAgentDefaultBudget.CostUSD = v }) },
 				},
-			},
+			}),
 		},
 	}
 }

@@ -13,7 +13,7 @@ func settingsChatDisplay(cx *core.Scope, app *state.AppState) core.Node {
 	return ui.FormSection{
 		TitleFunc: func() string { return locales.ChatDetailLevelTitle(cx) },
 		Children: []core.Node{
-			ui.FormRow{
+			settingItem(cx, app, "chat.display", ui.FormRow{
 				TitleFunc:  func() string { return locales.ChatDisplayLabel(cx) },
 				DetailFunc: func() string { return locales.ChatDisplayDescription(cx) },
 				Control: ui.Select[string]{
@@ -26,8 +26,8 @@ func settingsChatDisplay(cx *core.Scope, app *state.AppState) core.Node {
 						{Value: string(chatview.DisplayCollapseTurns), Label: locales.ChatDisplayCollapseTurns(cx)},
 					},
 				},
-			},
-			ui.FormRow{
+			}),
+			settingItem(cx, app, "chat.outline", ui.FormRow{
 				TitleFunc:  func() string { return locales.ChatOutlineTitle(cx) },
 				DetailFunc: func() string { return locales.ChatOutlineDescription(cx) },
 				Control: ui.Switch{
@@ -35,7 +35,7 @@ func settingsChatDisplay(cx *core.Scope, app *state.AppState) core.Node {
 					Checked:  app.Chat.OutlineEnabled.Get,
 					OnChange: func(v bool) { _ = app.Chat.OutlineEnabled.Set(v) },
 				},
-			},
+			}),
 		},
 	}
 }

@@ -118,11 +118,9 @@ Host *
 	app.Key("escape")
 	app.WaitForGone("id:add-host-dialog", 3*time.Second)
 
-	// The user service toggle sits with the other local daemon controls, scrolled so the host machine row above it stays out of view.
-	app.Press("id:nav-settings")
-	app.WaitFor("id:screen-settings", 3*time.Second)
+	// The user service toggle sits with the other local daemon controls in Settings → Daemon.
+	openSettingsSection(app, "daemon")
 	app.ScrollIntoView("id:settings-daemon-service")
-	app.Scroll("id:settings-daemon-service", 600)
 	app.WaitFor("text:Run as a login service", 3*time.Second)
 	app.Screenshot("ssh-host-bootstrap/settings-daemon-service")
 }

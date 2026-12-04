@@ -40,7 +40,7 @@ const (
 	NavProjects NavSection = "projects"
 	// NavAutomations holds the schedules and the workflows, on the tab AutomationsTab names.
 	NavAutomations NavSection = "automations"
-	// NavSessions, NavSchedules, NavWorkflows and NavUsage are former destinations, kept as aliases a saved destination is read through (MigrateActiveNav).
+	// NavSessions, NavSchedules, NavWorkflows, NavUsage and NavPlugins are former destinations, kept as aliases a saved destination is read through (MigrateActiveNav).
 	NavSessions  NavSection = "sessions"
 	NavSchedules NavSection = "schedules"
 	NavWorkflows NavSection = "workflows"
@@ -171,7 +171,11 @@ type AppState struct {
 	NewScheduleOpen  *core.Signal[bool]
 	ArchiveConfirmWS *core.Signal[*protocol.Workspace]
 	SettingsSection  *core.Signal[string]
-	SelectedProjID   *core.Signal[string]
+	// SettingsHighlight is the setting (SettingsIndex) OpenSetting brought into view, highlighted for a moment; "" for none.
+	SettingsHighlight *core.Signal[string]
+	// stopSettingHighlight stops the timer that ends the highlight.
+	stopSettingHighlight func() bool
+	SelectedProjID       *core.Signal[string]
 
 	// SSHSetup drives installing and starting kaji on SSH hosts (add-host step and the per-host setup dialog).
 	SSHSetup *SSHSetupState
@@ -465,7 +469,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		MCPClientDialogOpen:  core.NewSignal(cx, false),
 		NewScheduleOpen:      core.NewSignal(cx, false),
 		ArchiveConfirmWS:     core.NewSignal[*protocol.Workspace](cx, nil),
-		SettingsSection:      core.NewSignal(cx, "general"),
+		SettingsSection:      core.NewSignal(cx, SettingsGeneral),
+		SettingsHighlight:    core.NewSignal(cx, ""),
 		SelectedProjID:       core.NewSignal(cx, ""),
 		Hosts:                core.NewSignalFunc(cx, []HostEntry{{ID: "local", Name: "Local", URL: opts.DaemonURL, Color: "indigo", IsLocal: true}}, nil),
 		ActiveHostID:         core.NewSignal(cx, "local"),

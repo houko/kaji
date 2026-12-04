@@ -36,7 +36,7 @@ func runAction(cx *core.Scope, app *state.AppState, id string) bool {
 	case "theme.cycle":
 		sh.CycleTheme()
 	case "settings.open":
-		app.ActiveNav.Set(state.NavSettings)
+		app.OpenSetting("")
 	case "shortcuts.dialog.toggle":
 		app.ShortcutsDialogOpen.Update(func(v bool) bool { return !v })
 	case "window.new":

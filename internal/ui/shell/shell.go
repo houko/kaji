@@ -303,9 +303,6 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavAutomations }, Then: func(cx *core.Scope) core.Node {
 				return screens.AutomationsScreen(cx, app)
 			}},
-			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavPlugins }, Then: func(cx *core.Scope) core.Node {
-				return screens.PluginsScreen(cx, app)
-			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavSettings }, Then: func(cx *core.Scope) core.Node {
 				return screens.SettingsScreen(cx, app)
 			}},

@@ -124,7 +124,7 @@ func TestKajiVisualRepliesVisualAcceptance(t *testing.T) {
 	// The visuals tool group can be switched off for every agent.
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-hosts")
+	app.Press("id:settings-nav-agent-tools")
 	app.WaitFor("id:settings-tool-group-visuals", 3*time.Second)
 	app.Press("id:settings-tool-group-visuals")
 	deadline := time.Now().Add(5 * time.Second)

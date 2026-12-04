@@ -830,6 +830,30 @@ settingsPrompts:
   message: 提示词
 settingsTunnelsHub:
   message: 隧道与多机互联
+settingsGroupAgents:
+  message: 智能体
+settingsGroupCode:
+  message: 代码
+settingsGroupConnections:
+  message: 连接
+settingsModels:
+  message: 模型与权限
+settingsWorktrees:
+  message: 工作树与清理
+settingsIntegrations:
+  message: 集成
+settingsDevices:
+  message: 设备
+settingsDaemon:
+  message: 守护进程
+settingsAbout:
+  message: 关于
+settingsVersion:
+  message: 版本
+settingsVersionDevelopment:
+  message: "{version}（开发版）"
+settingsLicenses:
+  message: 开源许可
 settingsUpdatesTitle:
   message: 软件更新
 settingsCheckUpdates:

@@ -107,8 +107,7 @@ func TestKajiNativeCompaction(t *testing.T) {
 	app.Screenshot("native-compaction/04-auto-compacted")
 
 	// The daemon-wide default is a setting.
-	app.Press("id:nav-settings")
-	app.WaitFor("id:screen-settings", 3*time.Second)
+	openSettingsSection(app, "models")
 	app.WaitFor("id:settings-auto-compact-switch", 3*time.Second)
 	app.ScrollIntoView("id:settings-auto-compact-switch")
 	app.Settle()

@@ -39,10 +39,10 @@ func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) {
 	ui.WaitFor("id:home-surface", 3*time.Second)
 	cl := dialTestDaemon(t, d)
 
-	// Settings > General: the keep-awake selector defaults to While agents run, next to the quit guard switch.
+	// Settings > Daemon: the keep-awake selector defaults to While agents run, next to the quit guard switch.
 	ui.Press("id:nav-settings")
 	ui.WaitFor("id:screen-settings", 3*time.Second)
-	ui.Press("id:settings-nav-general")
+	ui.Press("id:settings-nav-daemon")
 	ui.WaitFor("id:settings-daemon-keep-awake", 3*time.Second)
 	ui.WaitFor("id:settings-daemon-quit-guard", 3*time.Second)
 	ui.WaitFor("text:While agents run", 5*time.Second)
@@ -98,6 +98,13 @@ func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) {
 		ui.Key("escape")
 		ui.WaitForGone("id:sidebar-keep-awake", 3*time.Second)
 		ui.WaitFor("text:Keeping the computer awake", 5*time.Second)
+		// The keep-awake notice opens the keep-awake setting in Settings → Daemon from another section.
+		ui.Press("id:settings-nav-general")
+		ui.WaitFor("id:settings-page-general", 3*time.Second)
+		ui.Press("id:sidebar-notices")
+		ui.Press("id:sidebar-keep-awake")
+		ui.WaitForGone("id:sidebar-keep-awake", 3*time.Second)
+		ui.WaitFor("id:settings-page-daemon >> id:settings-item-daemon.keep-awake", 3*time.Second)
 	} else {
 		t.Logf("this host cannot hold a sleep assertion: %+v", st)
 	}

@@ -295,7 +295,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 									Control: revokeButton(p.ID),
 								}
 							}),
-						ui.FormRow{
+						settingItem(cx, app, "access.connect-mcp", ui.FormRow{
 							Control: ui.Button{
 								TestID:   "access-mcp-connect",
 								TextFunc: func() string { return locales.AccessMCPConnect(cx) },
@@ -304,7 +304,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 								Size:     ui.SizeSmall,
 								OnPress:  func() { app.MCPClientDialogOpen.Set(true) },
 							},
-						},
+						}),
 					},
 				},
 				ui.FormSection{
@@ -350,7 +350,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 								}
 							},
 						},
-						ui.FormRow{
+						settingItem(cx, app, "access.create-invite", ui.FormRow{
 							Control: ui.Button{
 								TestID:   "access-create-invite",
 								TextFunc: func() string { return locales.AccessCreateInvite(cx) },
@@ -360,7 +360,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 								Busy:     creating.Get,
 								OnPress:  createInvite,
 							},
-						},
+						}),
 					},
 				},
 				core.Show{

@@ -36,7 +36,7 @@ func settingsAutoCompact(cx *core.Scope, app *state.AppState) core.Node {
 	return ui.FormSection{
 		TitleFunc: func() string { return locales.AutoCompactMenu(cx) },
 		Children: []core.Node{
-			ui.FormRow{
+			settingItem(cx, app, "auto-compact.enabled", ui.FormRow{
 				TitleFunc:  func() string { return locales.SettingsAutoCompact(cx) },
 				DetailFunc: func() string { return locales.SettingsAutoCompactDetail(cx) },
 				Control: ui.Switch{
@@ -44,8 +44,8 @@ func settingsAutoCompact(cx *core.Scope, app *state.AppState) core.Node {
 					Checked:  func() bool { return cfg().Enabled },
 					OnChange: func(v bool) { edit(func(c *protocol.AutoCompactConfig) { c.Enabled = v }) },
 				},
-			},
-			ui.FormRow{
+			}),
+			settingItem(cx, app, "auto-compact.threshold", ui.FormRow{
 				TitleFunc: func() string { return locales.SettingsAutoCompactThreshold(cx) },
 				Control: ui.Select[int]{
 					TestID:   "settings-auto-compact-threshold",
@@ -54,8 +54,8 @@ func settingsAutoCompact(cx *core.Scope, app *state.AppState) core.Node {
 					Disabled: func() bool { return !cfg().Enabled },
 					OnChange: func(v int) { edit(func(c *protocol.AutoCompactConfig) { c.ThresholdPercent = v }) },
 				},
-			},
-			ui.FormRow{
+			}),
+			settingItem(cx, app, "auto-compact.instructions", ui.FormRow{
 				TitleFunc: func() string { return locales.SettingsAutoCompactInstructions(cx) },
 				Control: ui.Input{
 					TestID:          "settings-auto-compact-instructions",
@@ -67,7 +67,7 @@ func settingsAutoCompact(cx *core.Scope, app *state.AppState) core.Node {
 					LabelFunc:       func() string { return locales.SettingsAutoCompactInstructions(cx) },
 					Style:           core.Style{Width: core.Pt(260)},
 				},
-			},
+			}),
 		},
 	}
 }

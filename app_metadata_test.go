@@ -61,8 +61,7 @@ func TestKajiAIMetadataVisual(t *testing.T) {
 	// 3. Settings -> Providers -> Metadata generation: Manual mode reveals the model picker; instructions persist to the daemon config.
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-providers")
-	app.WaitFor("id:provider-row-claude", 3*time.Second)
+	app.Press("id:settings-nav-models")
 	app.ScrollIntoView("id:settings-metadata-instructions-save")
 	app.WaitFor("id:settings-metadata-mode", 3*time.Second)
 	app.Press("id:settings-metadata-mode")

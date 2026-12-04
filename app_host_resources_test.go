@@ -137,7 +137,7 @@ func TestKajiHostResourcesVisualAcceptance(t *testing.T) {
 	app.Screenshot("host-resources/settings-hosts")
 
 	// The warning switch writes the daemon config, which stops the sampler.
-	app.Press("id:settings-nav-general")
+	app.Press("id:settings-nav-daemon")
 	app.WaitFor("id:settings-host-pressure", 3*time.Second)
 	app.Press("id:settings-host-pressure")
 	deadline := time.Now().Add(5 * time.Second)

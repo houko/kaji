@@ -147,11 +147,8 @@ func TestKajiDesktopFullWorkflow(t *testing.T) {
 	app.Press("id:import-session-close")
 	app.WaitForGone("id:import-session-dialog", 3*time.Second)
 
-	runPaletteCommand(app, "Plugins")
-	app.WaitFor("id:screen-plugins", 3*time.Second)
+	openSettingsSection(app, "plugins")
 
-	app.Press("id:nav-settings")
-	app.WaitFor("id:screen-settings", 3*time.Second)
 	app.Press("id:settings-nav-providers")
 	app.WaitFor("id:provider-row-claude", 3*time.Second)
 	app.Press("id:settings-nav-hosts")
@@ -336,16 +333,14 @@ func TestKajiPhaseADVisualAcceptance(t *testing.T) {
 	app.Screenshot("22-desktop-workflows-studio")
 
 	// 6. Plugins Catalog (18 official builtin plugins, no Copilot) + inline Plugin Settings
-	runPaletteCommand(app, "Plugins")
-	app.WaitFor("id:screen-plugins", 5*time.Second)
+	openSettingsSection(app, "plugins")
 	app.WaitFor("id:plugin-settings-cloudflared-tunnel", 5*time.Second)
 	app.Press("id:plugin-settings-cloudflared-tunnel")
 	app.WaitFor("id:plugin-settings-binary-input", 3*time.Second)
 	app.Screenshot("23-desktop-plugins-catalog")
 
 	// 7. Settings -> Profiles & Skills + Tunnels & Hub (add connected host!)
-	app.Press("id:nav-settings")
-	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-general")
 	app.WaitFor("id:settings-check-updates", 3*time.Second)
 	app.Press("id:settings-nav-profiles")
 	app.WaitFor("text:Architect", 3*time.Second)
@@ -848,8 +843,7 @@ func TestKajiAgentToolsSettingsVisual(t *testing.T) {
 	app.WaitFor("id:home-surface", 3*time.Second)
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-hosts")
-	app.WaitFor("id:settings-relay-switch", 3*time.Second)
+	app.Press("id:settings-nav-agent-tools")
 	app.WaitFor("id:settings-kaji-tools-switch", 3*time.Second)
 	app.WaitFor("id:settings-tool-group-orchestration", 3*time.Second)
 
@@ -1695,12 +1689,11 @@ func TestKajiDaemonLifecycleVisualAcceptance(t *testing.T) {
 	app, _ := startTestApp(t, 1280, 1240)
 	app.WaitFor("id:home-surface", 3*time.Second)
 
-	// Settings > General: command-line tool, update mode, and the daemon status/restart/logs/diagnostics rows.
-	app.Press("id:nav-settings")
-	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-general")
+	// Settings > General: update checks and mode; Settings > Daemon: command-line tool and the daemon status/restart/logs/diagnostics rows.
+	openSettingsSection(app, "general")
 	app.WaitFor("id:settings-check-updates", 3*time.Second)
 	app.WaitFor("id:settings-update-mode", 3*time.Second)
+	app.Press("id:settings-nav-daemon")
 	app.WaitFor("id:settings-cli-row", 3*time.Second)
 	app.WaitFor("id:settings-daemon-status", 3*time.Second)
 	app.WaitFor("text:PID", 5*time.Second)
@@ -1825,7 +1818,7 @@ func TestKajiConnectedHostsVisualAcceptance(t *testing.T) {
 
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-hosts")
+	app.Press("id:settings-nav-devices")
 	app.WaitFor("text:Pixel 9", 10*time.Second)
 	app.WaitFor("text:Studio Desktop", 5*time.Second)
 	app.Settle()

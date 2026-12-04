@@ -15,7 +15,7 @@ func TestKajiLeadAgentToolGroupsVisual(t *testing.T) {
 	app.WaitFor("id:home-surface", 3*time.Second)
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-hosts")
+	app.Press("id:settings-nav-agent-tools")
 	app.WaitFor("id:settings-kaji-tools-switch", 3*time.Second)
 	app.WaitFor("id:settings-tool-group-workspace", 3*time.Second)
 	app.WaitFor("id:settings-tool-group-pull_requests", 3*time.Second)

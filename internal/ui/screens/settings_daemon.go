@@ -13,7 +13,7 @@ import (
 	"github.com/yldm/kaji/locales"
 )
 
-// settingsDaemonSection shows the connected daemon and Paseo's desktop daemon controls: status, restart, stop/start, keep-running-after-quit, built-in daemon management, the quit guard, keep-awake, the work that holds an update restart and the daily restart cap, logs and diagnostics.
+// settingsDaemonSection shows the connected daemon and Paseo's desktop daemon controls: status, restart, stop/start, the kaji CLI, keep-running-after-quit, built-in daemon management, the quit guard, keep-awake, the work that holds an update restart and the daily restart cap, logs and diagnostics.
 func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 	lc := app.Lifecycle
 	cx.Effect(func() {
@@ -53,15 +53,15 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 	busy := func() bool { return lc.Busy.Get() != "" }
 
 	rows := []core.Node{
-		ui.FormRow{
+		settingItem(cx, app, "daemon.server-id", ui.FormRow{
 			Title: "Server ID",
 			Value: func() string { return app.ServerInfo.Get().ServerID },
-		},
-		ui.FormRow{
+		}),
+		settingItem(cx, app, "daemon.version", ui.FormRow{
 			Title: "Daemon version",
 			Value: func() string { return app.ServerInfo.Get().Version },
-		},
-		ui.FormRow{
+		}),
+		settingItem(cx, app, "daemon.host-machine", ui.FormRow{
 			Title: "Host machine",
 			Value: func() string {
 				info := app.ServerInfo.Get()
@@ -70,8 +70,8 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 				}
 				return fmt.Sprintf("%s (%s/%s)", info.Hostname, info.OS, info.Arch)
 			},
-		},
-		ui.FormRow{
+		}),
+		settingItem(cx, app, "daemon.status", ui.FormRow{
 			TitleFunc: func() string { return locales.DaemonStatus(cx) },
 			Value:     statusText,
 			TestID:    "settings-daemon-status",
@@ -129,12 +129,13 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			},
-		},
+		}),
 	}
 	if desktop {
 		app.RefreshDaemonService()
 		rows = append(rows,
-			ui.FormRow{
+			cliToolRow(cx, app),
+			settingItem(cx, app, "daemon.service", ui.FormRow{
 				TitleFunc:  func() string { return locales.DaemonRunAsService(cx) },
 				DetailFunc: func() string { return locales.DaemonRunAsServiceDetail(cx) },
 				Control: ui.Switch{
@@ -146,8 +147,8 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 						return !lc.Service.Get().Supported || busy() || !isLocal()
 					},
 				},
-			},
-			ui.FormRow{
+			}),
+			settingItem(cx, app, "daemon.keep-running", ui.FormRow{
 				TitleFunc:  func() string { return locales.DaemonKeepRunning(cx) },
 				DetailFunc: func() string { return locales.DaemonKeepRunningDetail(cx) },
 				Control: ui.Switch{
@@ -156,8 +157,8 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 					OnChange: app.SetKeepDaemonRunning,
 					Disabled: func() bool { return !localdaemon.ManagedSupported() || !lc.ManageBuiltIn.Get() },
 				},
-			},
-			ui.FormRow{
+			}),
+			settingItem(cx, app, "daemon.manage-built-in", ui.FormRow{
 				TitleFunc:  func() string { return locales.DaemonManageBuiltIn(cx) },
 				DetailFunc: func() string { return locales.DaemonManageBuiltInDetail(cx) },
 				Control: ui.Switch{
@@ -165,14 +166,14 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 					Checked:  lc.ManageBuiltIn.Get,
 					OnChange: app.SetManageBuiltInDaemon,
 				},
-			},
+			}),
 			quitGuardRow(cx, app),
 			keepAwakeRow(cx, app),
 		)
 		rows = append(rows, daemonUpdateRows(cx, app)...)
 	}
 	rows = append(rows,
-		ui.FormRow{
+		settingItem(cx, app, "daemon.resource-warnings", ui.FormRow{
 			TitleFunc:  func() string { return locales.SettingsHostPressure(cx) },
 			DetailFunc: func() string { return locales.SettingsHostPressureDetail(cx) },
 			Control: ui.Switch{
@@ -181,8 +182,8 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 				OnChange: app.SetHostPressureWarnings,
 				Disabled: func() bool { return app.ConnStatus.Get() != "connected" },
 			},
-		},
-		ui.FormRow{
+		}),
+		settingItem(cx, app, "daemon.logs", ui.FormRow{
 			TitleFunc: func() string { return locales.DaemonLogs(cx) },
 			Control: ui.Button{
 				TestID:   "settings-daemon-logs",
@@ -196,8 +197,8 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 					app.LoadDaemonLogs()
 				},
 			},
-		},
-		ui.FormRow{
+		}),
+		settingItem(cx, app, "daemon.diagnostics", ui.FormRow{
 			TitleFunc: func() string { return locales.DiagnosticsTitle(cx) },
 			Control: ui.Button{
 				TestID:   "settings-open-diagnostics",
@@ -207,16 +208,16 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 				Size:     ui.SizeSmall,
 				OnPress:  func() { app.DiagnosticsOpen.Set(true) },
 			},
-		},
+		}),
 	)
-	return ui.FormSection{Title: "Daemon", Children: rows}
+	return ui.FormSection{TitleFunc: func() string { return locales.SettingsDaemon(cx) }, Children: rows}
 }
 
 // cliToolRow installs the bundled kaji CLI into ~/.local/bin, as Paseo's desktop "Install CLI" integration does.
 func cliToolRow(cx *core.Scope, app *state.AppState) core.Node {
 	lc := app.Lifecycle
 	app.RefreshCLIStatus()
-	return ui.FormRow{
+	return settingItem(cx, app, "daemon.cli", ui.FormRow{
 		TitleFunc: func() string { return locales.CliToolTitle(cx) },
 		TestID:    "settings-cli-row",
 		DetailFunc: func() string {
@@ -255,7 +256,7 @@ func cliToolRow(cx *core.Scope, app *state.AppState) core.Node {
 				})
 			},
 		},
-	}
+	})
 }
 
 // selfUpdating reports whether this copy updates itself or offers its release page, so the updater's preferences apply (tracked).
@@ -265,7 +266,7 @@ func selfUpdating(cx *core.Scope) bool {
 }
 
 // updateModeRow maps Paseo's automatic / notify / off update modes onto the NSGo updater's automatic checks and downloads.
-func updateModeRow(cx *core.Scope) core.Node {
+func updateModeRow(cx *core.Scope, app *state.AppState) core.Node {
 	current := func() string {
 		st := updater.Status(cx)
 		switch {
@@ -277,7 +278,7 @@ func updateModeRow(cx *core.Scope) core.Node {
 			return "notify"
 		}
 	}
-	return ui.FormRow{
+	return settingItem(cx, app, "updates.mode", ui.FormRow{
 		TitleFunc: func() string { return locales.UpdateMode(cx) },
 		Disabled:  func() bool { return !selfUpdating(cx) },
 		Control: ui.Select[string]{
@@ -294,15 +295,15 @@ func updateModeRow(cx *core.Scope) core.Node {
 				{Value: "off", Label: locales.UpdateModeOff(cx)},
 			},
 		},
-	}
+	})
 }
 
 // updateChannelBeta is the release channel of beta releases, as nsgo build's -release-channel marks them.
 const updateChannelBeta = "beta"
 
 // updateChannelRow is Paseo's release channel: the stable releases, or beta ones too (updater.SetChannel). A phased rollout is the release's own (nsgo build's -phased-rollout), which automatic checks wait their turn for.
-func updateChannelRow(cx *core.Scope) core.Node {
-	return ui.FormRow{
+func updateChannelRow(cx *core.Scope, app *state.AppState) core.Node {
+	return settingItem(cx, app, "updates.channel", ui.FormRow{
 		TitleFunc: func() string { return locales.UpdateChannel(cx) },
 		Disabled:  func() bool { return !selfUpdating(cx) },
 		Control: ui.Select[string]{
@@ -315,7 +316,7 @@ func updateChannelRow(cx *core.Scope) core.Node {
 				{Value: updateChannelBeta, Label: locales.UpdateChannelBeta(cx)},
 			},
 		},
-	}
+	})
 }
 
 // tildePath shortens a path under the home directory to ~/..., keeping the account name off the settings screen.

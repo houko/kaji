@@ -838,6 +838,30 @@ settingsPrompts:
   message: Prompts
 settingsTunnelsHub:
   message: Tunnels & Hub
+settingsGroupAgents:
+  message: Agents
+settingsGroupCode:
+  message: Code
+settingsGroupConnections:
+  message: Connections
+settingsModels:
+  message: Models & permissions
+settingsWorktrees:
+  message: Worktrees & cleanup
+settingsIntegrations:
+  message: Integrations
+settingsDevices:
+  message: Devices
+settingsDaemon:
+  message: Daemon
+settingsAbout:
+  message: About
+settingsVersion:
+  message: Version
+settingsVersionDevelopment:
+  message: "{version} (development build)"
+settingsLicenses:
+  message: Open-source licenses
 settingsUpdatesTitle:
   message: Software Updates
 settingsCheckUpdates:

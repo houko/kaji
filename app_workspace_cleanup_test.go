@@ -205,7 +205,7 @@ func TestKajiWorkspaceCleanupVisual(t *testing.T) {
 	}
 
 	// 5. The rules live in Settings, and a project can opt out or set its own.
-	app.Press("id:nav-settings")
+	openSettingsSection(app, "worktrees")
 	app.WaitFor("id:settings-cleanup-merged", 5*time.Second)
 	app.WaitFor("text:After 14 days", 3*time.Second)
 	app.Settle()

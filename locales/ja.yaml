@@ -830,6 +830,30 @@ settingsPrompts:
   message: プロンプト
 settingsTunnelsHub:
   message: トンネルとハブ
+settingsGroupAgents:
+  message: エージェント
+settingsGroupCode:
+  message: コード
+settingsGroupConnections:
+  message: 接続
+settingsModels:
+  message: モデルと権限
+settingsWorktrees:
+  message: ワークツリーと整理
+settingsIntegrations:
+  message: 連携
+settingsDevices:
+  message: デバイス
+settingsDaemon:
+  message: デーモン
+settingsAbout:
+  message: 情報
+settingsVersion:
+  message: バージョン
+settingsVersionDevelopment:
+  message: "{version}（開発ビルド）"
+settingsLicenses:
+  message: オープンソースライセンス
 settingsUpdatesTitle:
   message: ソフトウェアアップデート
 settingsCheckUpdates:
