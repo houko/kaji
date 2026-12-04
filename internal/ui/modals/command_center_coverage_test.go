@@ -92,6 +92,7 @@ func paletteRows(t *testing.T) (*nsgotest.App, *state.AppState, func() ([]base.C
 	ui.Post(func() {
 		app.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Title: "Demo"}})
 		app.SelectedWorkspaceID.Set("ws-1")
+		app.ActiveNav.Set(state.NavWorkspace)
 		app.Agents.Set([]protocol.AgentSnapshot{{ID: "agent-1", WorkspaceID: "ws-1", Title: "Fix login"}})
 		app.SelectedAgentID.Set("agent-1")
 		app.ComposerDraft.Set("draft")
@@ -104,8 +105,8 @@ func TestEveryShortcutActionHasAPaletteRow(t *testing.T) {
 	_, app, rows := paletteRows(t)
 	items, cx := rows()
 	for _, a := range state.ShortcutActions {
-		if a.Scope == state.ScopeSlot {
-			// The attention slot's rows show while their card does (TestAttentionSlotPaletteRows).
+		if a.Scope == state.ScopeSlot || a.Scope == state.ScopeList {
+			// The attention slot's rows show while their card does (TestAttentionSlotPaletteRows), Home's list rows while Home shows a row they apply to (TestHomeListPaletteRows).
 			continue
 		}
 		label := shortcuts.Label(cx, a.ID)
@@ -169,6 +170,43 @@ func TestAttentionSlotPaletteRows(t *testing.T) {
 	ui.Post(func() { app.Slot.Step(1) })
 	ui.Settle()
 	want("approve", "option.1", "option.2", "next", "prev")
+}
+
+func TestHomeListPaletteRows(t *testing.T) {
+	ui, app, rows := paletteRows(t)
+	shown := func() map[string]bool {
+		items, _ := rows()
+		out := map[string]bool{}
+		for _, it := range items {
+			if id, ok := strings.CutPrefix(it.ID, "shortcut:list."); ok {
+				out[id] = true
+				if it.Shortcut != "" {
+					t.Errorf("list row %s shows key %q, which works only in the list", it.ID, it.Shortcut)
+				}
+			}
+		}
+		return out
+	}
+	if got := shown(); len(got) != 0 {
+		t.Fatalf("list rows show outside Home: %v", got)
+	}
+	ui.Post(func() {
+		app.Agents.Set([]protocol.AgentSnapshot{{
+			ID: "agent-1", WorkspaceID: "ws-1", Title: "Fix login", Status: protocol.AgentStatusRunning,
+			PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p-1", AgentID: "agent-1", ToolName: "Bash"}},
+		}})
+		app.Home.Show(false)
+	})
+	ui.Settle()
+	got := shown()
+	for _, id := range []string{"down", "up", "open", "approve", "approve_always", "deny", "reply", "done", "snooze", "unread", "select", "dispatch"} {
+		if !got[id] {
+			t.Errorf("Home's list on a permission row lacks the %s row: %v", id, got)
+		}
+	}
+	if got["option.1"] {
+		t.Errorf("a permission row offers a question's option: %v", got)
+	}
 }
 
 func TestPaletteRowsFollowRebinds(t *testing.T) {
