@@ -75,6 +75,9 @@ func TestKajiComposerPowerTools(t *testing.T) {
 	app.Settle()
 	app.Screenshot("composer-power/04-background-started")
 	app.Press("id:composer-background-start-close")
+	// The closing toast, over Send's ▾ until its exit ends on the test clock, would take the press below on a platform target.
+	expireToasts(app)
+	app.WaitForGone("id:composer-background-start", 3*time.Second)
 
 	// 4. @agent: a suggestion references another agent by identity.
 	app.Press("text:Inspect the demo")
