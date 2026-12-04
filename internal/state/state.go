@@ -31,8 +31,11 @@ import (
 type NavSection string
 
 const (
+	// NavHome is the default landing: the dispatch bar over the triage list of what needs the user.
+	NavHome      NavSection = "home"
 	NavWorkspace NavSection = "workspace"
 	NavFleet     NavSection = "fleet"
+	// NavBots is the former Bots screen, kept as an alias that reads as NavHome (Canonical).
 	NavBots      NavSection = "bots"
 	NavProjects  NavSection = "projects"
 	NavSessions  NavSection = "sessions"
@@ -142,7 +145,9 @@ type AppState struct {
 	UsagePinsPref *core.Persisted[[]UsagePin]
 
 	// Shell & Navigation
-	ActiveNav        *core.Signal[NavSection]
+	ActiveNav *core.Signal[NavSection]
+	// NavPref remembers the last destination for the next launch (LandingNav).
+	NavPref          *core.Persisted[string]
 	SidebarOpen      *core.Signal[bool]
 	ExplorerOpen     *core.Signal[bool]
 	ExplorerTab      *core.Signal[string] // "files" | "ports"
@@ -387,6 +392,9 @@ type AppState struct {
 	// Attention slot above the composer: the selected workspace's waits on the user, one card at a time
 	Slot *AttentionSlotState
 
+	// Home: the dispatch bar and the triage list of the workspaces that need the user
+	Home *HomeState
+
 	// Regenerate title on agents and workspaces
 	Titles *TitlesState
 
@@ -433,7 +441,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		EnterToSend:          core.NewPersisted(cx, "kaji.enterToSend", true, core.PersistOptions{}),
 		RemoteHostsPref:      core.NewPersisted(cx, "kaji.remoteHosts", "", core.PersistOptions{}),
 		UsagePinsPref:        core.NewPersisted(cx, "kaji.usagePins", []UsagePin(nil), core.PersistOptions{}),
-		ActiveNav:            core.NewSignal(cx, NavWorkspace),
+		NavPref:              core.NewPersisted(cx, "kaji.activeNav", "", core.PersistOptions{}),
 		SidebarOpen:          core.NewSignal(cx, true),
 		ExplorerOpen:         core.NewSignal(cx, true),
 		ExplorerTab:          core.NewSignal(cx, "files"),
@@ -580,6 +588,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.FileViewerPrefs = core.NewPersisted(cx, "kaji.fileViewers", map[string]string{}, core.PersistOptions{})
 	s.MergeMethod = core.NewPersisted(cx, "kaji.mergeMethod", protocol.MergeMethodSquash, core.PersistOptions{})
 	s.RevealFilePath = core.NewSignal(cx, "")
+	s.ActiveNav = core.NewSignal(cx, LandingNav(s.NavPref.GetUntracked()))
+	s.rememberNav(cx)
 
 	s.Browser = newBrowserState(s)
 	s.Chat = newChatUXState(cx, s)
@@ -596,6 +606,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.GitRecovery = newGitRecoveryState(cx, s)
 	s.Ship = newShipState(cx, s)
 	s.Slot = newAttentionSlotState(cx, s)
+	s.Home = newHomeState(cx, s)
 
 	// Hydrate persisted remote hosts beside the local host.
 	if opts.InitialAppearance != "" {
@@ -1809,6 +1820,41 @@ func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
 			}
 		})
 		s.RefreshAll()
+	}()
+}
+
+// CreateWorkspaceInBackground creates a new workspace and starts its agent while the user stays where they are, as Home's dispatch bar does for a task sent with mod+shift+enter; a toast opens the agent. A failure puts the prompt back on restore.
+func (s *AppState) CreateWorkspaceInBackground(req protocol.CreateWorkspaceRequest, restore func(prompt string)) {
+	if strings.TrimSpace(req.IdempotencyKey) == "" {
+		req.IdempotencyKey = newIdempotencyKey(protocol.CreationKindWorkspace)
+	}
+	req.Subscribe = true
+	go func() {
+		var resp protocol.CreateWorkspaceResponse
+		err := s.callAcrossReconnect(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
+			var err error
+			resp, err = cl.CreateWorkspace(ctx, req)
+			return err
+		})
+		s.Scope.Post(func() {
+			if err != nil {
+				t := ui.ToastContent{Type: ui.ToastError, Title: err.Error()}
+				if restore != nil && req.InitialPrompt != "" {
+					t.Action = locales.ComposerRestorePrompt(s.Scope)
+					t.OnAction = func() { restore(req.InitialPrompt) }
+				}
+				s.Toasts.Show(t)
+				return
+			}
+			s.upsertWorkspace(resp.Workspace)
+			if resp.Agent != nil {
+				s.upsertAgent(*resp.Agent)
+				s.notifyBackgroundStart(*resp.Agent)
+			}
+		})
+		if err == nil {
+			s.RefreshAll()
+		}
 	}()
 }
 

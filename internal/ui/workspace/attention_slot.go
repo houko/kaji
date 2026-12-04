@@ -169,6 +169,11 @@ func slotHeader(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// AttentionCard is card c as the attention slot shows it, for Home's detail pane, which decides the selected row's card with the same buttons.
+func AttentionCard(cx *core.Scope, app *state.AppState, c state.SlotCard) core.Node {
+	return slotCardBody(cx, app, c, func() bool { return false })
+}
+
 // slotCardBody is the card of c's kind, which reads what may change while it waits live.
 func slotCardBody(cx *core.Scope, app *state.AppState, c state.SlotCard, focused func() bool) core.Node {
 	switch c.Kind {

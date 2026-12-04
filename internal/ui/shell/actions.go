@@ -46,8 +46,6 @@ func runAction(cx *core.Scope, app *state.AppState, id string) bool {
 		app.ChatSearchOpen.Update(func(v bool) bool { return !v })
 	case "search.content":
 		app.ContentSearch.Open.Update(func(v bool) bool { return !v })
-	case "workspace.new":
-		app.NewWorkspaceOpen.Set(true)
 	case "workspace.navigate.previous":
 		sh.NavigateWorkspace(core.Untracked(cx, sh.VisibleWorkspaceOrder), -1)
 	case "workspace.navigate.next":
@@ -72,8 +70,6 @@ func runAction(cx *core.Scope, app *state.AppState, id string) bool {
 		} else if wsID := app.SelectedWorkspaceID.GetUntracked(); wsID != "" {
 			sh.RequestArchiveWorkspaces([]string{wsID})
 		}
-	case "workspace.archive.undo":
-		sh.UndoLastArchive()
 	case "workspace.pin":
 		togglePin(app, app.SelectedWorkspaceID.GetUntracked())
 	case "workspace.terminal.new":
@@ -87,8 +83,6 @@ func runAction(cx *core.Scope, app *state.AppState, id string) bool {
 		}
 	case "nav.fleet":
 		app.ActiveNav.Set(state.NavFleet)
-	case "nav.bots":
-		app.ActiveNav.Set(state.NavBots)
 	case "agent.new":
 		toPane(state.PaneChat)
 		app.StartNewAgentDraft()

@@ -196,43 +196,19 @@ func (sl *AttentionSlotState) Show(key string) { sl.current.Set(key) }
 // Approve allows the permission on show, for the rest of the session when always, or sends the question's answer or approves the plan. It reports whether the card took it.
 func (sl *AttentionSlotState) Approve(always bool) bool {
 	c, _, ok := sl.currentUntracked()
-	switch {
-	case !ok:
-		return false
-	case c.Kind == SlotPermission:
-		dec := protocol.PermissionAllowOnce
-		if always {
-			dec = protocol.PermissionAllowAlways
-		}
-		sl.app.ResolvePermission(c.Agent.ID, c.Permission.ID, dec)
-		return true
-	case c.Kind == SlotQuestion && !always:
-		sl.app.SubmitQuestion(c.Question)
-		return true
-	}
-	return false
+	return ok && sl.app.ApproveCard(c, always)
 }
 
 // Deny denies the permission on show or sends the plan back for revision; a question form has no refusal of its own. It reports whether the card took it.
 func (sl *AttentionSlotState) Deny() bool {
 	c, _, ok := sl.currentUntracked()
-	switch {
-	case !ok:
-		return false
-	case c.Kind == SlotPermission:
-		sl.app.ResolvePermission(c.Agent.ID, c.Permission.ID, protocol.PermissionDeny)
-		return true
-	case c.Kind == SlotQuestion && c.Question.Kind == QuestionKindPlan:
-		sl.app.DeclineQuestion(c.Question)
-		return true
-	}
-	return false
+	return ok && sl.app.DenyCard(c)
 }
 
 // Option picks option n (from 1) of the question on show (AppState.PickQuestionDigit). It reports whether the card had that option.
 func (sl *AttentionSlotState) Option(n int) bool {
 	c, _, ok := sl.currentUntracked()
-	return ok && c.Kind == SlotQuestion && sl.app.PickQuestionDigit(c.Question, n)
+	return ok && sl.app.PickCardOption(c, n)
 }
 
 // Primary is Enter in the slot: it approves the card on show, or opens the next workspace the emptied slot offers.
@@ -251,20 +227,63 @@ func (sl *AttentionSlotState) Offers(id string) bool {
 	switch id {
 	case "attention.primary":
 		return !ok && sl.Next.Get() != ""
-	case "attention.approve":
-		return ok && (c.Kind == SlotPermission || c.Kind == SlotQuestion)
-	case "attention.approve_always":
-		return ok && c.Kind == SlotPermission
-	case "attention.deny":
-		return ok && (c.Kind == SlotPermission || (c.Kind == SlotQuestion && c.Question.Kind == QuestionKindPlan))
 	case "attention.next", "attention.prev":
 		return len(sl.Cards.Get()) > 1
 	}
-	n, isOption := strings.CutPrefix(id, "attention.option.")
-	if !isOption || !ok || c.Kind != SlotQuestion || c.Question.Kind == QuestionKindPlan {
+	verb, isVerb := strings.CutPrefix(id, "attention.")
+	return isVerb && ok && sl.app.CardOffers(c, verb)
+}
+
+// ApproveCard allows permission card c, for the rest of the session when always, or sends question card c's answer or approves its plan. It reports whether c took it. The attention slot and Home's list decide their cards through it.
+func (s *AppState) ApproveCard(c SlotCard, always bool) bool {
+	switch {
+	case c.Kind == SlotPermission:
+		dec := protocol.PermissionAllowOnce
+		if always {
+			dec = protocol.PermissionAllowAlways
+		}
+		s.ResolvePermission(c.Agent.ID, c.Permission.ID, dec)
+		return true
+	case c.Kind == SlotQuestion && !always:
+		s.SubmitQuestion(c.Question)
+		return true
+	}
+	return false
+}
+
+// DenyCard denies permission card c or sends plan card c back for revision; a question form has no refusal of its own. It reports whether c took it.
+func (s *AppState) DenyCard(c SlotCard) bool {
+	switch {
+	case c.Kind == SlotPermission:
+		s.ResolvePermission(c.Agent.ID, c.Permission.ID, protocol.PermissionDeny)
+		return true
+	case c.Kind == SlotQuestion && c.Question.Kind == QuestionKindPlan:
+		s.DeclineQuestion(c.Question)
+		return true
+	}
+	return false
+}
+
+// PickCardOption picks option n (from 1) of question card c (PickQuestionDigit). It reports whether c had that option.
+func (s *AppState) PickCardOption(c SlotCard, n int) bool {
+	return c.Kind == SlotQuestion && s.PickQuestionDigit(c.Question, n)
+}
+
+// CardOffers reports whether verb applies to card c (tracked): "approve", "approve_always", "deny" or "option.N" with N from 1 to 9.
+func (s *AppState) CardOffers(c SlotCard, verb string) bool {
+	switch verb {
+	case "approve":
+		return c.Kind == SlotPermission || c.Kind == SlotQuestion
+	case "approve_always":
+		return c.Kind == SlotPermission
+	case "deny":
+		return c.Kind == SlotPermission || (c.Kind == SlotQuestion && c.Question.Kind == QuestionKindPlan)
+	}
+	n, isOption := strings.CutPrefix(verb, "option.")
+	if !isOption || c.Kind != SlotQuestion || c.Question.Kind == QuestionKindPlan {
 		return false
 	}
-	i := sl.app.QuestionAnswerOf(c.Question).Active
+	i := s.QuestionAnswerOf(c.Question).Active
 	return i < len(c.Question.Questions) && len(n) == 1 && n[0] >= '1' && int(n[0]-'0') <= len(c.Question.Questions[i].Options)
 }
 

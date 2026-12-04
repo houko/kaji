@@ -174,8 +174,11 @@ func (s *AppState) SaveWorkspaceEnv(workspaceID string, env map[string]string, s
 	}()
 }
 
-// LaunchArena spins up N parallel isolated Git worktrees + concurrent agents for one prompt.
-func (s *AppState) LaunchArena(req protocol.ArenaLaunchRequest) {
+// LaunchArena spins up N parallel isolated Git worktrees + concurrent agents for one prompt, and shows them in Fleet's lanes view.
+func (s *AppState) LaunchArena(req protocol.ArenaLaunchRequest) { s.launchArena(req, true) }
+
+// launchArena launches an arena and, when open, shows its lanes in Fleet.
+func (s *AppState) launchArena(req protocol.ArenaLaunchRequest, open bool) {
 	cl := s.Client()
 	if cl == nil {
 		s.NotifyError("Not connected to daemon")
@@ -189,20 +192,25 @@ func (s *AppState) LaunchArena(req protocol.ArenaLaunchRequest) {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
 			return
 		}
-		s.Scope.Post(func() {
-			for _, lane := range resp.Lanes {
-				s.upsertWorkspace(lane.Workspace)
-				if lane.Agent != nil {
-					s.upsertAgent(*lane.Agent)
-				}
-			}
-			s.ArenaLauncherOpen.Set(false)
-			s.ActiveNav.Set(NavFleet)
-			s.FleetViewMode.Set("lanes")
-			s.NotifyInfo(fmt.Sprintf("Launched %d parallel worktree lanes", len(resp.Lanes)))
-		})
+		s.Scope.Post(func() { s.applyArenaLaunch(resp, open) })
 		s.RefreshAll()
 	}()
+}
+
+// applyArenaLaunch lists the lanes of a launched arena and, when open, shows them in Fleet's lanes view.
+func (s *AppState) applyArenaLaunch(resp protocol.ArenaLaunchResponse, open bool) {
+	for _, lane := range resp.Lanes {
+		s.upsertWorkspace(lane.Workspace)
+		if lane.Agent != nil {
+			s.upsertAgent(*lane.Agent)
+		}
+	}
+	s.ArenaLauncherOpen.Set(false)
+	if open {
+		s.ActiveNav.Set(NavFleet)
+		s.FleetViewMode.Set("lanes")
+	}
+	s.NotifyInfo(fmt.Sprintf("Launched %d parallel worktree lanes", len(resp.Lanes)))
 }
 
 // AdoptArenaWinner merges the winning worktree branch back into the base repository and archives losing lanes.

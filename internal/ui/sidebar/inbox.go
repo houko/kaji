@@ -1,14 +1,12 @@
 package sidebar
 
 import (
-	"fmt"
-	"time"
-
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
@@ -68,100 +66,6 @@ func allClear(cx *core.Scope) core.Node {
 	}
 }
 
-// wakeLabel names a snooze wake time the way the menu and the row show it: a clock time today, "Tomorrow 09:00", or a date and time.
-func wakeLabel(cx *core.Scope, t, now time.Time) string {
-	t = t.In(now.Location())
-	clock := t.Format("15:04")
-	switch state.SnoozeWakeKind(t, now) {
-	case state.WakeToday:
-		return clock
-	case state.WakeTomorrow:
-		return locales.InboxWakeTomorrow(cx, clock)
-	}
-	return locales.InboxWakeDate(cx, fmt.Sprint(int(t.Month())), fmt.Sprint(t.Day()), clock)
-}
-
-// snoozedLabel is a snoozed row's wake time, "" when the workspace is not snoozed.
-func snoozedLabel(cx *core.Scope, w protocol.Workspace) string {
-	switch {
-	case w.SnoozedUntil == nil:
-		return ""
-	case protocol.IsSnoozeIndefinite(w.SnoozedUntil):
-		return locales.InboxSnoozeIndefinite(cx)
-	}
-	return wakeLabel(cx, *w.SnoozedUntil, time.Now())
-}
-
-// snoozeItems are the snooze choices for a workspace, each showing the wake time it saves. They are built when the menu opens, so the time shown is the time saved; Wake now joins them while the workspace is snoozed.
-func snoozeItems(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, onChosen func()) core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
-		now := time.Now()
-		ws := core.Untracked(cx, item)
-		choose := func(fn func()) func() {
-			return func() {
-				fn()
-				if onChosen != nil {
-					onChosen()
-				}
-			}
-		}
-		nodes := []core.Node{}
-		if ws.IsSnoozed(now) {
-			nodes = append(nodes, ui.MenuItem{
-				TestID:   "ws-wake-" + ws.ID,
-				TextFunc: func() string { return locales.InboxWakeNow(cx) },
-				Icon:     lucide.Sunrise,
-				OnSelect: choose(func() { app.WakeWorkspace(ws.ID) }),
-			}, ui.MenuSeparator{})
-		}
-		for _, p := range state.SnoozePresets(now) {
-			preset := p
-			nodes = append(nodes, ui.MenuItem{
-				TestID:   "ws-snooze-" + preset.ID + "-" + ws.ID,
-				TextFunc: func() string { return snoozePresetName(cx, preset.ID) },
-				Trailing: core.Text{Content: wakeLabel(cx, preset.Until, now), MaxLines: 1, Style: core.Style{FontSize: 11.5, Margin: core.Edges{Left: 16}}, StyleFunc: ui.Colored(colors.Muted)},
-				OnSelect: choose(func() {
-					if !preset.Until.After(time.Now()) {
-						app.NotifyError(locales.InboxSnoozeInvalid(cx))
-						return
-					}
-					app.SnoozeWorkspace(ws.ID, preset.Until, false)
-				}),
-			})
-		}
-		nodes = append(nodes,
-			ui.MenuItem{
-				TestID:   "ws-snooze-indefinite-" + ws.ID,
-				TextFunc: func() string { return locales.InboxSnoozeIndefinite(cx) },
-				OnSelect: choose(func() { app.SnoozeWorkspace(ws.ID, time.Time{}, true) }),
-			},
-			ui.MenuSeparator{},
-			ui.MenuItem{
-				TestID:   "ws-snooze-custom-" + ws.ID,
-				TextFunc: func() string { return locales.InboxSnoozeCustom(cx) },
-				Icon:     lucide.CalendarClock,
-				OnSelect: choose(func() { app.Shell.SnoozeCustomWS.Set(ws.ID) }),
-			},
-		)
-		return core.Group(nodes)
-	})
-}
-
-func snoozePresetName(cx *core.Scope, id string) string {
-	switch id {
-	case state.SnoozeOneHour:
-		return locales.InboxSnoozeOneHour(cx)
-	case state.SnoozeThreeHours:
-		return locales.InboxSnoozeThreeHours(cx)
-	case state.SnoozeTonight:
-		return locales.InboxSnoozeTonight(cx)
-	case state.SnoozeTomorrow:
-		return locales.InboxSnoozeTomorrow(cx)
-	}
-	return locales.InboxSnoozeNextWeek(cx)
-}
-
 // snoozeSubmenu is the row context menu's Snooze entry.
 func snoozeSubmenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace) core.Node {
 	return ui.Submenu{
@@ -169,7 +73,7 @@ func snoozeSubmenu(cx *core.Scope, app *state.AppState, item func() protocol.Wor
 		Text:     locales.InboxSnooze(cx),
 		Icon:     lucide.AlarmClock,
 		Back:     locales.ShellBack(cx),
-		Children: []core.Node{snoozeItems(cx, app, item, nil)},
+		Children: []core.Node{shellkit.SnoozeItems(cx, app, item, nil, nil)},
 	}
 }
 
@@ -212,7 +116,7 @@ func inboxRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 										Style:    core.Style{Width: core.Pt(22), Height: core.Pt(22), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
 										Children: []core.Node{ui.Icon(lucide.AlarmClock, 14, colors.Muted)},
 									},
-									Children: []core.Node{snoozeItems(cx, app, item, func() { menuOpen.Set(false) })},
+									Children: []core.Node{shellkit.SnoozeItems(cx, app, item, nil, func() { menuOpen.Set(false) })},
 								},
 								core.Show{
 									When: func() bool { return section() != state.InboxSnoozed },

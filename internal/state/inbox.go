@@ -473,6 +473,20 @@ func (sh *ShellUIState) DoneWorkspace(wsID string) {
 	sh.ArchiveWorkspacesNow([]protocol.Workspace{*target}, false)
 }
 
+// DoneAndNext is Done on the open workspace followed by OpenAttention on the workspace Done opens next, the next one that needs the user (workspace.done_next). It reports false when no workspace is open.
+func (sh *ShellUIState) DoneAndNext() bool {
+	app := sh.app
+	wsID := app.SelectedWorkspaceID.GetUntracked()
+	if app.ActiveNav.GetUntracked() != NavWorkspace || wsID == "" {
+		return false
+	}
+	sh.DoneWorkspace(wsID)
+	if next := app.SelectedWorkspaceID.GetUntracked(); next != "" && next != wsID {
+		app.OpenAttention(next)
+	}
+	return true
+}
+
 // NavigateNextAttention opens the next workspace that needs the user, in the inbox's order, on the agent that waits there (workspace.navigate.next_attention).
 func (sh *ShellUIState) NavigateNextAttention() {
 	if next := NextAttention(sh.untrackedNeedsOrder(), sh.app.SelectedWorkspaceID.GetUntracked()); next != "" {

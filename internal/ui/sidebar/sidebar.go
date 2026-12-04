@@ -447,7 +447,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 											ui.Icon(lucide.AlarmClock, 11, colors.Faint),
 											core.Text{
 												TestID:      "ws-wake-label-" + item().ID,
-												ContentFunc: func() string { return snoozedLabel(cx, item()) },
+												ContentFunc: func() string { return shellkit.SnoozedLabel(cx, item()) },
 												MaxLines:    1,
 												Style:       core.Style{FontSize: 11},
 												StyleFunc:   ui.Colored(colors.Muted),

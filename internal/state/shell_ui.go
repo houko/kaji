@@ -148,6 +148,9 @@ type ShellUIState struct {
 	preferAgent  map[string]string
 	lastArchived []string
 	archiveBatch int
+	// undo takes back the last Done, Snooze or Archive while the toast that offers Undo shows (UndoLast); undoSeq numbers the steps, so a toast that closes ends only its own step's window.
+	undo    func()
+	undoSeq int
 	// pendingWorktreeRemoval holds archived worktree workspaces whose directories are removed once their undo window passes.
 	pendingWorktreeRemoval map[string]bool
 }
@@ -190,6 +193,9 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		pendingRestore:            map[string]bool{},
 		preferAgent:               map[string]string{},
 		pendingWorktreeRemoval:    map[string]bool{},
+	}
+	if next, ok := migrateShortcutOverrides(sh.ShortcutOverrides.GetUntracked()); ok {
+		_ = sh.ShortcutOverrides.Set(next)
 	}
 	sh.watchLayout(cx)
 	sh.watchToolPanes(cx)
@@ -431,8 +437,8 @@ func (sh *ShellUIState) inspectArchiveRisks(targets []protocol.Workspace, done f
 	}()
 }
 
-// archiveUndoWindow is how long the archive toast offers Undo; worktrees stay on disk until that toast closes (Paseo WORKSPACE_ARCHIVE_UNDO_WINDOW_MS).
-var archiveUndoWindow = 6 * time.Second
+// undoWindow is how long the toast of a Done, Snooze or Archive offers Undo; archived worktrees stay on disk until that toast closes (Paseo WORKSPACE_ARCHIVE_UNDO_WINDOW_MS).
+var undoWindow = 5 * time.Second
 
 // ArchiveWorkspacesNow archives the workspaces and offers an undo toast. Worktree directories are removed from disk only once that toast closes without an undo, so Undo never brings back a workspace whose checkout is already gone.
 func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, force bool) {
@@ -486,7 +492,11 @@ func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, force
 				title = locales.ShellArchivedOne(app.Scope, archived[0].Title)
 			}
 			// The undo window closes with the toast that offers Undo, not on a separate timer: the toast's timeout pauses while the pointer is over it or the app is in the background, and a fixed timer would remove the worktree while Undo is still on screen.
-			app.Toasts.Show(ui.ToastContent{Title: title, Action: locales.ShellUndo(app.Scope), OnAction: sh.UndoLastArchive, Duration: archiveUndoWindow, OnClose: func() { sh.finishArchive(batch, worktrees, force) }})
+			seq := sh.offerUndo(sh.UndoLastArchive)
+			app.Toasts.Show(ui.ToastContent{Title: title, Action: locales.ShellUndo(app.Scope), OnAction: func() { sh.runUndo(seq) }, Duration: undoWindow, OnClose: func() {
+				sh.closeUndo(seq)
+				sh.finishArchive(batch, worktrees, force)
+			}})
 		})
 	}()
 }
@@ -531,6 +541,75 @@ func (sh *ShellUIState) UndoLastArchive() {
 		delete(sh.pendingWorktreeRemoval, id)
 		sh.app.UnarchiveWorkspace(id)
 	}
+}
+
+// offerUndo makes undo the step UndoLast takes back and returns the step's number for its toast.
+func (sh *ShellUIState) offerUndo(undo func()) int {
+	sh.undoSeq++
+	sh.undo = undo
+	return sh.undoSeq
+}
+
+// runUndo takes step seq back while it is still the last one.
+func (sh *ShellUIState) runUndo(seq int) {
+	if sh.undoSeq == seq {
+		sh.UndoLast()
+	}
+}
+
+// closeUndo ends step seq's undo window once its toast closes.
+func (sh *ShellUIState) closeUndo(seq int) {
+	if sh.undoSeq == seq {
+		sh.undo = nil
+	}
+}
+
+// UndoLast takes back the last Done, Snooze or Archive while its toast still offers Undo (workspace.archive.undo), and reports whether there was one.
+func (sh *ShellUIState) UndoLast() bool {
+	undo := sh.undo
+	if undo == nil {
+		return false
+	}
+	sh.undo = nil
+	undo()
+	return true
+}
+
+// SnoozeWorkspaces snoozes the workspaces until until, or until woken when indefinite, and offers to undo it: Undo, or mod+z while the toast shows, gives each back the snooze it had.
+func (sh *ShellUIState) SnoozeWorkspaces(ids []string, until time.Time, indefinite bool) {
+	app := sh.app
+	prev := map[string]*time.Time{}
+	title := ""
+	for _, w := range app.Workspaces.GetUntracked() {
+		if slices.Contains(ids, w.ID) {
+			prev[w.ID] = w.SnoozedUntil
+			title = w.Title
+		}
+	}
+	if len(prev) == 0 {
+		return
+	}
+	for id := range prev {
+		app.SnoozeWorkspace(id, until, indefinite)
+	}
+	if len(prev) > 1 {
+		title = locales.InboxSnoozedCount(app.Scope, len(prev))
+	} else {
+		title = locales.InboxSnoozedOne(app.Scope, title)
+	}
+	seq := sh.offerUndo(func() {
+		for id, was := range prev {
+			switch {
+			case was == nil || !protocol.IsSnoozeIndefinite(was) && !was.After(time.Now()):
+				app.WakeWorkspace(id)
+			case protocol.IsSnoozeIndefinite(was):
+				app.SnoozeWorkspace(id, time.Time{}, true)
+			default:
+				app.SnoozeWorkspace(id, *was, false)
+			}
+		}
+	})
+	app.Toasts.Show(ui.ToastContent{Title: title, Action: locales.ShellUndo(app.Scope), OnAction: func() { sh.runUndo(seq) }, Duration: undoWindow, OnClose: func() { sh.closeUndo(seq) }})
 }
 
 // ArchiveProjectWorkspaces archives every active workspace of a project (Paseo workspace/project-workspace-archive.ts).
