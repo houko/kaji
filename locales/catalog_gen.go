@@ -4059,7 +4059,7 @@ var textsEn = i18n.NewTexts(""+
 	"Open project"+
 	"Command Center"+
 	"Search workspaces, agents, projects, or actions..."+
-	"Search…   > actions   @ agents   # PRs & issues   , settings   label:  host:  is:archived"+
+	"Search…  >actions  @agents  #PRs  ,settings  label: host: is:archived"+
 	"No matching commands"+
 	"Filter workspaces..."+
 	"No workspaces yet"+
@@ -5757,7 +5757,7 @@ var textsEn = i18n.NewTexts(""+
 		12,
 		14,
 		50,
-		91,
+		71,
 		20,
 		20,
 		17,
@@ -7458,7 +7458,7 @@ var textsJa = i18n.NewTexts(""+
 	"プロジェクトを開く"+
 	"コマンドセンター"+
 	"ワークスペース、エージェント、プロジェクト、操作を検索..."+
-	"検索…   > 操作   @ エージェント   # PR と issue   , 設定   label:  host:  is:archived"+
+	"検索…  >操作  @エージェント  #PR  ,設定  label: host: is:archived"+
 	"一致するコマンドがありません"+
 	"ワークスペースを絞り込み..."+
 	"ワークスペースがありません"+
@@ -9156,7 +9156,7 @@ var textsJa = i18n.NewTexts(""+
 		27,
 		24,
 		84,
-		100,
+		79,
 		42,
 		39,
 		39,
@@ -10857,7 +10857,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"打开项目"+
 	"命令中心"+
 	"搜索工作区、智能体、项目或操作..."+
-	"搜索…   > 动作   @ 智能体   # PR 和 issue   , 设置   label:  host:  is:archived"+
+	"搜索…  >动作  @智能体  #PR  ,设置  label: host: is:archived"+
 	"没有匹配的命令"+
 	"筛选工作区..."+
 	"暂无工作区"+
@@ -12555,7 +12555,7 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		12,
 		48,
-		91,
+		70,
 		21,
 		18,
 		15,
@@ -15292,7 +15292,7 @@ func (msgs Messages) CommandSearchPlaceholder() string {
 	return msgs.text(textCommandSearchPlaceholder)
 }
 
-// CommandSearchPrefixes says "Search…   > actions   @ agents   # PRs & issues   , settings   label:  host:  is:archived"
+// CommandSearchPrefixes says "Search…  >actions  @agents  #PRs  ,settings  label: host: is:archived"
 // in the language the app shows under cx.
 //
 // The command center's placeholder, which names the prefixes that narrow a search.

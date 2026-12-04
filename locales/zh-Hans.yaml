@@ -29,7 +29,7 @@ commandCenter:
 commandSearchPlaceholder:
   message: 搜索工作区、智能体、项目或操作...
 commandSearchPrefixes:
-  message: "搜索…   > 动作   @ 智能体   # PR 和 issue   , 设置   label:  host:  is:archived"
+  message: "搜索…  >动作  @智能体  #PR  ,设置  label: host: is:archived"
 commandNoResults:
   message: 没有匹配的命令
 sidebarFilterPlaceholder:

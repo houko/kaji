@@ -31,7 +31,7 @@ commandCenter:
 commandSearchPlaceholder:
   message: Search workspaces, agents, projects, or actions...
 commandSearchPrefixes:
-  message: "Search…   > actions   @ agents   # PRs & issues   , settings   label:  host:  is:archived"
+  message: "Search…  >actions  @agents  #PRs  ,settings  label: host: is:archived"
   description: The command center's placeholder, which names the prefixes that narrow a search.
 commandNoResults:
   message: No matching commands

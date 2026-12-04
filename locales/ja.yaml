@@ -29,7 +29,7 @@ commandCenter:
 commandSearchPlaceholder:
   message: ワークスペース、エージェント、プロジェクト、操作を検索...
 commandSearchPrefixes:
-  message: "検索…   > 操作   @ エージェント   # PR と issue   , 設定   label:  host:  is:archived"
+  message: "検索…  >操作  @エージェント  #PR  ,設定  label: host: is:archived"
 commandNoResults:
   message: 一致するコマンドがありません
 sidebarFilterPlaceholder:

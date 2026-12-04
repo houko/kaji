@@ -939,11 +939,15 @@ func settingItems(cx *core.Scope) []base.CommandItem {
 	for _, sec := range state.SettingsSections {
 		label, sectionGroup, icon := screens.SettingsSectionInfo(cx, sec)
 		path := label
-		if sectionGroup != "" {
+		if sectionGroup != "" && sectionGroup != label {
 			path = sectionGroup + " › " + label
 		}
 		sections[sec.ID] = where{path, icon}
-		out = append(out, base.CommandItem{ID: "setting:" + sec.ID, Label: label, Description: sectionGroup, Group: group, Icon: icon()})
+		description := sectionGroup
+		if sectionGroup == label {
+			description = ""
+		}
+		out = append(out, base.CommandItem{ID: "setting:" + sec.ID, Label: label, Description: description, Group: group, Icon: icon()})
 	}
 	msgs := locales.For(cx)
 	for _, e := range state.SettingsIndex {
