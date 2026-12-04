@@ -14,7 +14,7 @@ import (
 	"github.com/yldm/kaji/locales"
 )
 
-// mobileTabBar is the compact layout's bottom tab bar: Home with the count of workspaces that need the user, Spaces (the workspace list), ＋ (Home's dispatch bar in a sheet) and More. It hides while the software keyboard shows.
+// mobileTabBar is the compact layout's bottom tab bar: Home with the count of workspaces that need the user, Spaces (the workspace list), ＋ (Home's dispatch bar in a sheet) and More. It hides while the software keyboard shows. It is built from base.Tabs rather than ui.TabShell because TabShell cannot hold the ＋ action or give its tab buttons TestIDs (https://github.com/nsgo-dev/nsgo/issues/3226).
 func mobileTabBar(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
