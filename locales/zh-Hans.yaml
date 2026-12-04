@@ -3960,6 +3960,12 @@ shellUseProfile:
   message: "使用配置：{name}"
 shellWhatsNew:
   message: "新功能"
+shellWhatsNewKeys:
+  message: "键盘快捷键"
+shellWhatsNewKeysHome:
+  message: "主页（原 Bots）"
+shellKeepLegacyKeys:
+  message: "保留旧快捷键"
 
 composerAgentLinkCopied:
   message: 已复制智能体链接

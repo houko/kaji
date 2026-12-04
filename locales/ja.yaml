@@ -3960,6 +3960,12 @@ shellUseProfile:
   message: "プロファイルを使用: {name}"
 shellWhatsNew:
   message: "新機能"
+shellWhatsNewKeys:
+  message: "キーボードショートカット"
+shellWhatsNewKeysHome:
+  message: "ホーム（旧 Bots）"
+shellKeepLegacyKeys:
+  message: "以前のショートカットを使う"
 
 composerAgentLinkCopied:
   message: エージェントのリンクをコピーしました

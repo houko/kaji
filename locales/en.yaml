@@ -4008,6 +4008,15 @@ shellUseProfile:
   message: "Use profile: {name}"
 shellWhatsNew:
   message: "What's new"
+shellWhatsNewKeys:
+  message: "Keyboard shortcuts"
+  description: "Heading of the What's New section that compares the keyboard shortcuts before and after the update."
+shellWhatsNewKeysHome:
+  message: "Home (was Bots)"
+  description: "Row of the shortcut comparison: Home took over the key of the former Bots screen."
+shellKeepLegacyKeys:
+  message: "Keep previous shortcuts"
+  description: "Switch that binds the panes to their keys from before the update again."
 
 composerAgentLinkCopied:
   message: Agent link copied

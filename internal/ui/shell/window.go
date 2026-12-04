@@ -121,7 +121,7 @@ func restoreWindowState(cx *core.Scope, app *state.AppState) {
 	})
 }
 
-// showFirstRunSheets opens onboarding on a fresh client and the what's-new sheet after an update, once the host connected (Paseo onboarding and changelog hosts).
+// showFirstRunSheets opens onboarding on a fresh client and the what's-new sheet after an update or a change of the default keys, once the host connected (Paseo onboarding and changelog hosts).
 func showFirstRunSheets(cx *core.Scope, app *state.AppState) {
 	shown := false
 	cx.Effect(func() {
@@ -141,9 +141,7 @@ func showFirstRunSheets(cx *core.Scope, app *state.AppState) {
 				sh.RefreshProjectSuggestions()
 				return
 			}
-			if changelog.NewerThan(latest, sh.LastSeenRelease.Get()) {
-				sh.ChangelogOpen.Set(true)
-			}
+			sh.OpenWhatsNew(changelog.NewerThan(latest, sh.LastSeenRelease.Get()))
 		})
 	})
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/yldm/kaji/internal/changelog"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/shellkit"
+	"github.com/yldm/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -545,6 +546,10 @@ func changelogDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Gap: 18},
 						Children: []core.Node{
+							core.Show{
+								When: sh.KeymapNotice.Get,
+								Then: func(cx *core.Scope) core.Node { return keymapComparison(cx, app) },
+							},
 							core.Each(visible, func(r changelog.Release) string { return r.Version },
 								func(cx *core.Scope, item func() changelog.Release, _ func() int) core.Node {
 									r := item()
@@ -592,4 +597,107 @@ func changelogDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 	}
+}
+
+// keymapComparison is the top of the what's-new sheet after the update that changed the default keys: each changed action's old key beside its new one, and a switch that keeps the old ones (state.ChangedDefaults).
+func keymapComparison(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	sh := app.Shell
+	// The old keys lean on the arrow and the new ones start from it, so each pair reads as one move.
+	keyCell := func(keys string, width core.Points, justify core.Justify) core.Node {
+		cell := core.View{Style: core.Style{Width: core.Pt(width), Direction: core.Row, JustifyContent: justify}}
+		if keys != "" {
+			cell.Children = []core.Node{ui.Badge{Text: keys}}
+		}
+		return cell
+	}
+	label := func(text func() string) core.Node {
+		return core.Text{ContentFunc: text, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)}
+	}
+	rowStyle := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(5, 0), Borders: core.Edges{Bottom: 1}}
+	rowColors := func() core.Style {
+		return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+	}
+	children := []core.Node{ui.Textf(func() string { return locales.ShellWhatsNewKeys(cx) }, 15, ui.Semibold, colors.Text)}
+	for _, row := range keymapRows() {
+		old, next := keyRange(cx, row, func(c state.ChangedDefault) string { return c.Old }), keyRange(cx, row, func(c state.ChangedDefault) string { return c.New })
+		arrow := core.Node(core.View{Style: core.Style{Width: core.Pt(12)}})
+		if old != "" {
+			arrow = ui.Icon(lucide.ArrowRight, 12, colors.Faint)
+		}
+		first := row[0]
+		children = append(children, core.View{
+			TestID:    "whats-new-keys-" + first.Family,
+			Style:     rowStyle,
+			StyleFunc: rowColors,
+			Children: []core.Node{
+				label(func() string { return keymapRowLabel(cx, first) }),
+				keyCell(old, 72, core.JustifyEnd),
+				arrow,
+				keyCell(next, 88, core.JustifyStart),
+			},
+		})
+	}
+	children = append(children, core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 0)},
+		Children: []core.Node{
+			label(func() string { return locales.ShellKeepLegacyKeys(cx) }),
+			ui.Switch{
+				TestID:    "whats-new-keep-legacy",
+				LabelFunc: func() string { return locales.ShellKeepLegacyKeys(cx) },
+				Checked:   sh.LegacyKeysKept,
+				OnChange: func(on bool) {
+					if on {
+						sh.KeepLegacyKeys()
+					} else {
+						sh.UseNewKeys()
+					}
+				},
+			},
+		},
+	})
+	return core.View{TestID: "whats-new-keys", Style: core.Style{Gap: 2}, Children: children}
+}
+
+// keymapRows gathers state.ChangedDefaults into the comparison's rows, one per family in the order they first appear.
+func keymapRows() [][]state.ChangedDefault {
+	var rows [][]state.ChangedDefault
+	for _, c := range state.ChangedDefaults {
+		if n := len(rows); n > 0 && rows[n-1][0].Family == c.Family {
+			rows[n-1] = append(rows[n-1], c)
+			continue
+		}
+		rows = append(rows, []state.ChangedDefault{c})
+	}
+	return rows
+}
+
+// keymapRowLabel names a comparison row after its family, or after its one action.
+func keymapRowLabel(cx *core.Scope, c state.ChangedDefault) string {
+	switch c.Family {
+	case state.FamilyPanes:
+		return locales.ShellPanes(cx)
+	case state.FamilyJumps:
+		return locales.ShortcutJumpWorkspace(cx, "1–9")
+	case "nav.home":
+		return locales.ShellWhatsNewKeysHome(cx)
+	}
+	return shortcuts.Label(cx, c.ActionID)
+}
+
+// keyRange shows the keys key picks from a row as the platform names them: one key, the first and last of several (⌘1–⌘7), or "" for none.
+func keyRange(cx *core.Scope, row []state.ChangedDefault, key func(state.ChangedDefault) string) string {
+	var keys []string
+	for _, c := range row {
+		if k := key(c); k != "" {
+			keys = append(keys, shortcuts.Display(cx, k))
+		}
+	}
+	switch len(keys) {
+	case 0:
+		return ""
+	case 1:
+		return keys[0]
+	}
+	return keys[0] + "–" + keys[len(keys)-1]
 }

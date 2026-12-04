@@ -8,6 +8,7 @@ import (
 	_ "github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	nsui "github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
 )
 
@@ -120,5 +121,41 @@ func TestScopedBindingsBindOnlyTheirScope(t *testing.T) {
 	ui.Key("mod+shift+s")
 	if !slices.Equal(ran, []string{"composer.stash"}) {
 		t.Fatalf("composer bindings ran %v, want only the stash", ran)
+	}
+}
+
+func TestFindKeysAreTheAppsOutsideTextInputs(t *testing.T) {
+	// mod+e is Use Selection for Find on macOS and mod+g Find Next in some apps, and mod+z is undo: outside text inputs they finish the workspace, run Ship and take the last Done back, while a focused text input keeps them.
+	var ran []string
+	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		app := &state.AppState{
+			Shell:               &state.ShellUIState{ShortcutOverrides: core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{})},
+			CompactLayout:       core.NewSignal(cx, false),
+			ActiveNav:           core.NewSignal(cx, state.NavWorkspace),
+			SelectedWorkspaceID: core.NewSignal(cx, "ws-1"),
+			SplitPane:           core.NewSignal(cx, state.PaneKind("")),
+		}
+		text := core.NewSignal(cx, "")
+		return core.View{Children: []core.Node{
+			Bindings(app, func(id string) bool {
+				ran = append(ran, id)
+				return true
+			}),
+			nsui.Input{TestID: "field", Value: text.Get, OnChange: text.Set},
+		}}
+	}, nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	ui.Key("mod+e")
+	ui.Key("mod+g")
+	ui.Key("mod+z")
+	if want := []string{"workspace.done_next", "ship.primary", "workspace.archive.undo"}; !slices.Equal(ran, want) {
+		t.Fatalf("outside text inputs the keys ran %v, want %v", ran, want)
+	}
+	ran = nil
+	ui.Focus("id:field")
+	ui.Key("mod+e")
+	ui.Key("mod+g")
+	ui.Key("mod+z")
+	if len(ran) != 0 {
+		t.Fatalf("in a text input the keys ran %v, want none", ran)
 	}
 }

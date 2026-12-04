@@ -215,14 +215,25 @@ func (sh *ShellUIState) IsShortcutOverridden(id string) bool {
 	return ok
 }
 
-// ShortcutConflict returns the other action already bound to combo where id's key works too (ShortcutAction.SharesKeysWith), or "".
+// ShortcutConflict returns the other action already bound to combo where id's key works too (ShortcutAction.SharesKeysWith), or "". Two keys are the same when the platform the app runs on names them alike (core.KeyLabel), so ctrl+k is mod+k outside Apple platforms.
 func (sh *ShellUIState) ShortcutConflict(id, combo string) string {
+	env := sh.app.Scope.Env()
+	os, apple := core.Untracked(sh.app.Scope, env.OS), core.Untracked(sh.app.Scope, env.AppleKeys)
+	return sh.shortcutConflictOn(id, combo, os, apple)
+}
+
+// shortcutConflictOn is ShortcutConflict with keys named as os names them, apple saying whether "mod" is Command there.
+func (sh *ShellUIState) shortcutConflictOn(id, combo string, os core.OS, apple bool) string {
 	if combo == "" {
 		return ""
 	}
 	self, _ := ShortcutActionByID(id)
+	key := core.KeyLabel(combo, os, apple)
 	for _, a := range ShortcutActions {
-		if a.ID != id && self.SharesKeysWith(a) && strings.EqualFold(core.Untracked(sh.app.Scope, func() string { return sh.ShortcutCombo(a.ID) }), combo) {
+		if a.ID == id || !self.SharesKeysWith(a) {
+			continue
+		}
+		if bound := core.Untracked(sh.app.Scope, func() string { return sh.ShortcutCombo(a.ID) }); bound != "" && core.KeyLabel(bound, os, apple) == key {
 			return a.ID
 		}
 	}
