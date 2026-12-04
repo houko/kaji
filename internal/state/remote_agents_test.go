@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
@@ -240,11 +239,11 @@ func TestRouteHost(t *testing.T) {
 
 func TestResolvePermissionRoutesRemoteAgent(t *testing.T) {
 	s := newComposerTestState(mapBackend{})
-	s.RemoteAgents = core.NewSignalFunc(s.Scope, map[string]RemoteHost{
+	s.RemoteAgents.Set(map[string]RemoteHost{
 		"studio": {ID: "studio", Name: "studio", Hub: true, Status: RemoteOnline, Agents: []protocol.AgentSnapshot{
 			{ID: "s-perm", PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p-1"}, {ID: "p-2"}}},
 		}},
-	}, nil)
+	})
 	s.Agents.Set([]protocol.AgentSnapshot{{ID: "a-local", PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p-1"}}}})
 	s.ResolvePermission("s-perm", "p-1", protocol.PermissionAllowOnce)
 	if got := s.RemoteAgents.GetUntracked()["studio"].Agents[0].PendingPermissions; len(got) != 1 || got[0].ID != "p-2" {

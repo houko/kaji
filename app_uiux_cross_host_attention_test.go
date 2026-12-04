@@ -183,7 +183,7 @@ func TestKajiCrossHostAttention(t *testing.T) {
 	s.remote.Close()
 	app.WaitFor("id:home-offline-"+migrateKey, 20*time.Second)
 	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:home-approve-" + migrateKey).Props.Disabled })
-	if !app.Find("id:home-deny-" + migrateKey).Props.Disabled || !app.Find("id:home-open-" + migrateKey).Props.Disabled {
+	if !app.Find("id:home-deny-"+migrateKey).Props.Disabled || !app.Find("id:home-open-"+migrateKey).Props.Disabled {
 		t.Fatal("an offline host's row still offers its actions")
 	}
 	if app.Exists("id:home-offline-" + storageKey) {
