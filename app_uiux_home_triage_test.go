@@ -34,7 +34,10 @@ func startHomeTestApp(t *testing.T, storage map[string]string) (*nsgotest.App, *
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	repo := t.TempDir()
+	repo := filepath.Join(t.TempDir(), "kaji-triage")
+	if err := os.Mkdir(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	runGitT(t, repo, "init", "-b", "main")
 	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("# triage\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -125,19 +128,34 @@ func TestKajiHomeTriage(t *testing.T) {
 	app.Press("id:home-section-toggle-working")
 	app.WaitFor("id:home-section-working >> id:home-row-"+hello.ID, 3*time.Second)
 
-	// 3. A permission shows under Needs you; a on the list allows it without opening the workspace.
+	// 3. A permission and a question show under Needs you, the question's options on its row and in the detail pane.
 	perm, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Deploy", InitialAgent: demo, InitialPrompt: "Run shell verification with permission"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	permAgent := agentOf(perm.Workspace.ID)
+	ask, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Storage", InitialAgent: demo, InitialPrompt: "Ask a question about storage"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	permAgent, askAgent := agentOf(perm.Workspace.ID), agentOf(ask.Workspace.ID)
 	app.WaitUntil(8*time.Second, func() bool { return len(agentAttention(t, cl, permAgent.ID).PendingPermissions) == 1 })
+	app.WaitUntil(8*time.Second, func() bool { return len(agentAttention(t, cl, askAgent.ID).PendingQuestions) == 1 })
 	release()
 	app.WaitFor("id:home-section-needs >> id:home-row-"+perm.Workspace.ID, 5*time.Second)
+	app.WaitFor("id:home-section-needs >> id:home-row-"+ask.Workspace.ID, 5*time.Second)
 	app.WaitFor("id:home-approve-"+perm.Workspace.ID, 3*time.Second)
+	app.WaitFor("id:home-option-"+ask.Workspace.ID+"-1 >> text:/SQLite WAL/", 3*time.Second)
 	expireToasts(app)
 	app.Settle()
 	app.Screenshot("home/after-triage")
+	app.Press("id:home-select-" + ask.Workspace.ID)
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:home-detail >> id:home-detail-title").Text == "Storage" })
+	app.WaitFor("id:home-detail >> id:home-detail-card", 3*time.Second)
+	app.Settle()
+	app.Screenshot("home/after-detail")
+
+	// a on the list allows the permission without opening the workspace.
+	app.Press("id:home-select-" + perm.Workspace.ID)
 	app.Focus("id:home-list")
 	app.Key("a")
 	app.WaitUntil(8*time.Second, func() bool { return len(agentAttention(t, cl, permAgent.ID).PendingPermissions) == 0 })
@@ -145,22 +163,8 @@ func TestKajiHomeTriage(t *testing.T) {
 		t.Fatal("approving from the list left Home")
 	}
 
-	// 4. A question shows its options on the row and in the detail pane; 1 answers it.
-	ask, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Storage", InitialAgent: demo, InitialPrompt: "Ask a question about storage"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	askAgent := agentOf(ask.Workspace.ID)
-	app.WaitUntil(8*time.Second, func() bool { return len(agentAttention(t, cl, askAgent.ID).PendingQuestions) == 1 })
-	release()
-	app.WaitFor("id:home-section-needs >> id:home-row-"+ask.Workspace.ID, 5*time.Second)
-	app.WaitFor("id:home-option-"+ask.Workspace.ID+"-1 >> text:/SQLite WAL/", 3*time.Second)
+	// 4. 1 answers the question.
 	app.Press("id:home-select-" + ask.Workspace.ID)
-	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:home-detail >> id:home-detail-title").Text == "Storage" })
-	app.WaitFor("id:home-detail >> id:home-detail-card", 3*time.Second)
-	expireToasts(app)
-	app.Settle()
-	app.Screenshot("home/after-detail")
 	app.Focus("id:home-list")
 	app.Key("1")
 	app.WaitUntil(8*time.Second, func() bool { return len(agentAttention(t, cl, askAgent.ID).PendingQuestions) == 0 })
