@@ -102,6 +102,8 @@ type ShellUIState struct {
 	LastSeenRelease     *core.Persisted[string]
 	WorkspaceLayouts    *core.Persisted[map[string]WorkspaceLayout]
 	WindowState         *core.Persisted[WindowState]
+	// KeymapNoticeSeen records that the What's New sheet compared the keys the redesign changed with the old ones (KeymapNoticeDue), or that the user started on the new keys.
+	KeymapNoticeSeen *core.Persisted[bool]
 	// HiddenProvenance lists the sidebar provenance filters that are on (SidebarHide*).
 	HiddenProvenance *core.Persisted[[]string]
 
@@ -134,6 +136,8 @@ type ShellUIState struct {
 	OnboardingOpen *core.Signal[bool]
 	OnboardingStep *core.Signal[int]
 	ChangelogOpen  *core.Signal[bool]
+	// KeymapNotice shows the old and new keys at the top of the What's New sheet while it is open after the update that changed them.
+	KeymapNotice *core.Signal[bool]
 
 	AddProjectOpen            *core.Signal[bool]
 	AddProjectTab             *core.Signal[string]
@@ -186,6 +190,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		ShortcutOverrides:         core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{}),
 		OnboardingCompleted:       core.NewPersisted(cx, "kaji.onboardingCompleted", false, core.PersistOptions{}),
 		LastSeenRelease:           core.NewPersisted(cx, "kaji.lastSeenRelease", "", core.PersistOptions{}),
+		KeymapNoticeSeen:          core.NewPersisted(cx, "kaji.keymapNoticeSeen", false, core.PersistOptions{}),
 		WorkspaceLayouts:          core.NewPersisted(cx, "kaji.workspaceLayouts", map[string]WorkspaceLayout(nil), core.PersistOptions{}),
 		WindowState:               core.NewPersisted(cx, windowStateKey, WindowState{}, core.PersistOptions{}),
 		SelectedWorkspaceIDs:      core.NewSignalFunc(cx, []string(nil), nil),
@@ -201,6 +206,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		OnboardingOpen:            core.NewSignal(cx, false),
 		OnboardingStep:            core.NewSignal(cx, OnboardingAppearance),
 		ChangelogOpen:             core.NewSignal(cx, false),
+		KeymapNotice:              core.NewSignal(cx, false),
 		AddProjectOpen:            core.NewSignal(cx, false),
 		AddProjectTab:             core.NewSignal(cx, AddProjectFolder),
 		AddProjectRepo:            core.NewSignal(cx, ""),
@@ -846,9 +852,10 @@ func (sh *ShellUIState) CloneProject(repo, parentDir string, done func(err error
 
 // --- Onboarding & changelog ---
 
-// CompleteOnboarding closes the wizard and remembers it on this client (Paseo onboarding completion is stored per client).
+// CompleteOnboarding closes the wizard and remembers it on this client (Paseo onboarding completion is stored per client). A user who starts here learns the current keys, so the What's New comparison with older ones never shows.
 func (sh *ShellUIState) CompleteOnboarding(latestRelease string) {
 	_ = sh.OnboardingCompleted.Set(true)
+	_ = sh.KeymapNoticeSeen.Set(true)
 	if latestRelease != "" {
 		_ = sh.LastSeenRelease.Set(latestRelease)
 	}
@@ -856,10 +863,24 @@ func (sh *ShellUIState) CompleteOnboarding(latestRelease string) {
 	sh.OnboardingStep.Set(OnboardingAppearance)
 }
 
-// CloseChangelog closes the what's-new sheet and marks latestRelease as seen.
+// OpenWhatsNew opens the what's-new sheet after an update: when newer says a release the user has not seen is out, and with the comparison of the changed keys on top whenever it is due (KeymapNoticeDue).
+func (sh *ShellUIState) OpenWhatsNew(newer bool) {
+	keys := sh.KeymapNoticeDue()
+	if !keys && !newer {
+		return
+	}
+	sh.KeymapNotice.Set(keys)
+	sh.ChangelogOpen.Set(true)
+}
+
+// CloseChangelog closes the what's-new sheet and marks latestRelease, and the key comparison it showed, as seen.
 func (sh *ShellUIState) CloseChangelog(latestRelease string) {
 	if latestRelease != "" {
 		_ = sh.LastSeenRelease.Set(latestRelease)
+	}
+	if sh.KeymapNotice.GetUntracked() {
+		_ = sh.KeymapNoticeSeen.Set(true)
+		sh.KeymapNotice.Set(false)
 	}
 	sh.ChangelogOpen.Set(false)
 }

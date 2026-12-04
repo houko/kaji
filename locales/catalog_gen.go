@@ -2330,6 +2330,9 @@ const (
 	textShellUndoArchive
 	textShellLocalFilesUnchecked
 	textShellWhatsNew
+	textShellWhatsNewKeys
+	textShellWhatsNewKeysHome
+	textShellKeepLegacyKeys
 	textComposerAgentLinkCopied
 	textComposerCopyAgentLink
 	textComposerAgentRefArchived
@@ -4033,6 +4036,9 @@ var keyOfText = [numTexts]string{
 	"shellUndoArchive",
 	"shellLocalFilesUnchecked",
 	"shellWhatsNew",
+	"shellWhatsNewKeys",
+	"shellWhatsNewKeysHome",
+	"shellKeepLegacyKeys",
 	"composerAgentLinkCopied",
 	"composerCopyAgentLink",
 	"composerAgentRefArchived",
@@ -5734,6 +5740,9 @@ var textsEn = i18n.NewTexts(""+
 	"Undo Done, Snooze or Archive"+
 	"Some local files could not be checked"+
 	"What's new"+
+	"Keyboard shortcuts"+
+	"Home (was Bots)"+
+	"Keep previous shortcuts"+
 	"Agent link copied"+
 	"Copy agent link"+
 	"Archived"+
@@ -7432,6 +7441,9 @@ var textsEn = i18n.NewTexts(""+
 		28,
 		37,
 		10,
+		18,
+		15,
+		23,
 		17,
 		15,
 		8,
@@ -9133,6 +9145,9 @@ var textsJa = i18n.NewTexts(""+
 	"完了・スヌーズ・アーカイブを元に戻す"+
 	"一部のローカルファイルを確認できませんでした"+
 	"新機能"+
+	"キーボードショートカット"+
+	"ホーム（旧 Bots）"+
+	"以前のショートカットを使う"+
 	"エージェントのリンクをコピーしました"+
 	"エージェントのリンクをコピー"+
 	"アーカイブ済み"+
@@ -10831,6 +10846,9 @@ var textsJa = i18n.NewTexts(""+
 		54,
 		66,
 		9,
+		36,
+		23,
+		39,
 		54,
 		42,
 		21,
@@ -12532,6 +12550,9 @@ var textsZhHans = i18n.NewTexts(""+
 	"撤销完成、稍后处理或归档"+
 	"部分本地文件未能检查"+
 	"新功能"+
+	"键盘快捷键"+
+	"主页（原 Bots）"+
+	"保留旧快捷键"+
 	"已复制智能体链接"+
 	"复制智能体链接"+
 	"已归档"+
@@ -14230,6 +14251,9 @@ var textsZhHans = i18n.NewTexts(""+
 		36,
 		30,
 		9,
+		15,
+		20,
+		18,
 		24,
 		21,
 		9,
@@ -36231,6 +36255,33 @@ func ShellWhatsNew(cx *core.Scope) string { return For(cx).ShellWhatsNew() }
 
 // ShellWhatsNew is the package's ShellWhatsNew in the language of msgs.
 func (msgs Messages) ShellWhatsNew() string { return msgs.text(textShellWhatsNew) }
+
+// ShellWhatsNewKeys says "Keyboard shortcuts"
+// in the language the app shows under cx.
+//
+// Heading of the What's New section that compares the keyboard shortcuts before and after the update.
+func ShellWhatsNewKeys(cx *core.Scope) string { return For(cx).ShellWhatsNewKeys() }
+
+// ShellWhatsNewKeys is the package's ShellWhatsNewKeys in the language of msgs.
+func (msgs Messages) ShellWhatsNewKeys() string { return msgs.text(textShellWhatsNewKeys) }
+
+// ShellWhatsNewKeysHome says "Home (was Bots)"
+// in the language the app shows under cx.
+//
+// Row of the shortcut comparison: Home took over the key of the former Bots screen.
+func ShellWhatsNewKeysHome(cx *core.Scope) string { return For(cx).ShellWhatsNewKeysHome() }
+
+// ShellWhatsNewKeysHome is the package's ShellWhatsNewKeysHome in the language of msgs.
+func (msgs Messages) ShellWhatsNewKeysHome() string { return msgs.text(textShellWhatsNewKeysHome) }
+
+// ShellKeepLegacyKeys says "Keep previous shortcuts"
+// in the language the app shows under cx.
+//
+// Switch that binds the panes to their keys from before the update again.
+func ShellKeepLegacyKeys(cx *core.Scope) string { return For(cx).ShellKeepLegacyKeys() }
+
+// ShellKeepLegacyKeys is the package's ShellKeepLegacyKeys in the language of msgs.
+func (msgs Messages) ShellKeepLegacyKeys() string { return msgs.text(textShellKeepLegacyKeys) }
 
 // ComposerAgentLinkCopied says "Agent link copied"
 // in the language the app shows under cx.
