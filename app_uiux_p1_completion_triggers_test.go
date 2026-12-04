@@ -7,12 +7,14 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shell"
 	"github.com/yldm/kaji/pkg/daemon/providers"
 	"github.com/yldm/kaji/pkg/daemon/server"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -21,8 +23,8 @@ import (
 // completionTriggerFiles are the workspace's top-level files; all but README.md match "ma".
 var completionTriggerFiles = []string{"main.go", "main_test.go", "Makefile", "manifest.json", "mapper.go", "marshal.go", "manual.md", "format.go", "schema.sql", "README.md"}
 
-// startCompletionTriggersApp starts a daemon with a non-demo provider beside the demo one, saved prompts whose names crowd "ma", and two workspaces over a folder of "ma" files: Checkout with a demo agent and Billing with the other provider's agent. It returns the app and the two workspace IDs.
-func startCompletionTriggersApp(t *testing.T) (*nsgotest.App, string, string) {
+// startCompletionTriggersApp starts a daemon with a non-demo provider beside the demo one, saved prompts whose names crowd "ma", and two workspaces over a folder of "ma" files: Checkout with a demo agent and Billing with the other provider's agent. It returns the app, its state and the two workspace IDs.
+func startCompletionTriggersApp(t *testing.T) (*nsgotest.App, *state.AppState, string, string) {
 	t.Helper()
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{&titleWriterProvider{titles: []string{"Billing"}}}})
 	if err != nil {
@@ -66,15 +68,17 @@ func startCompletionTriggersApp(t *testing.T) (*nsgotest.App, string, string) {
 	checkout := workspace("Checkout", "demo", "kaji-fast")
 	billing := workspace("Billing", "titlewriter", "small")
 
+	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+		return shell.Root{App: st}
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
-	return app, checkout, billing
+	return app, st, checkout, billing
 }
 
 // TestKajiCompletionTriggers covers the composer's "@" completions, which list the workspace's files before agents, slash commands and saved prompts, so files are not crowded out; and the empty conversation's suggestions: the demo provider's example prompts, or the latest saved prompts for any other provider.
 func TestKajiCompletionTriggers(t *testing.T) {
-	app, checkout, billing := startCompletionTriggersApp(t)
+	app, st, checkout, billing := startCompletionTriggersApp(t)
 	app.WaitFor("id:ws-row-"+checkout, 10*time.Second)
 	app.Press("id:ws-row-" + checkout)
 	app.WaitFor("id:agent-composer", 5*time.Second)
@@ -90,6 +94,12 @@ func TestKajiCompletionTriggers(t *testing.T) {
 		}
 		return out
 	}
+	// The composer asks for rows once per query, so the workspace's file list has to be in before "@ma" is typed.
+	var listed atomic.Int64
+	app.WaitUntil(10*time.Second, func() bool {
+		app.Post(func() { listed.Store(int64(len(st.WorkspaceFiles.GetUntracked()))) })
+		return listed.Load() == int64(len(completionTriggerFiles))
+	})
 	app.Type("id:agent-composer", "@ma")
 	app.WaitUntil(5*time.Second, func() bool { return app.Exists("id:composer-suggestions >> text:main.go") })
 	files := completionTriggerFiles[:9]
