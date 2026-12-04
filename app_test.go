@@ -1341,13 +1341,13 @@ func TestKajiMultiForgeVisualAcceptance(t *testing.T) {
 	app.Press("id:ws-more-tasks-github")
 	app.WaitFor("id:pane-git", 3*time.Second)
 	app.WaitFor("id:git-issues-section", 3*time.Second)
-	app.WaitFor("text:Engine overheats on ascent", 5*time.Second)
+	app.WaitFor("id:git-issues-section >> text:Engine overheats on ascent", 5*time.Second)
 	app.Settle()
 	app.Screenshot("multi-forge-git-issues")
 
 	app.Press("id:git-open-prs-btn")
 	app.WaitFor("id:git-open-prs-drawer", 3*time.Second)
-	app.WaitFor("text:!9 Cool the engine with regenerative channels", 5*time.Second)
+	app.WaitFor("id:git-open-prs-drawer >> text:!9 Cool the engine with regenerative channels", 5*time.Second)
 	app.Settle()
 	app.Screenshot("multi-forge-git-prs")
 }

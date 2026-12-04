@@ -36,7 +36,8 @@ func TestKajiOpenAttention(t *testing.T) {
 	// landsOnCard asserts the sibling's chat is on screen with its permission card.
 	landsOnCard := func(via string) {
 		t.Helper()
-		app.WaitFor("id:pane-chat >> id:permission-card", 3*time.Second)
+		app.WaitFor("id:pane-chat", 3*time.Second)
+		app.WaitFor("id:attention-slot >> id:permission-card", 3*time.Second)
 		app.WaitFor("id:agent-conversation >> text:Run shell verification with permission >> nth=0", 3*time.Second)
 		if app.Exists("id:pane-diff") {
 			t.Fatalf("%s left the Diff pane on screen", via)
@@ -75,8 +76,8 @@ func TestKajiOpenAttention(t *testing.T) {
 	landsOnCard("Bots Open")
 
 	// 3. With nothing pending, the row opens the workspace as it was left.
-	app.Press("id:pane-chat >> id:perm-allow-once")
-	app.WaitForGone("id:pane-chat >> id:permission-card", 8*time.Second)
+	app.Press("id:attention-slot >> id:perm-allow-once")
+	app.WaitForGone("id:attention-slot >> id:permission-card", 8*time.Second)
 	readWorkspaceFinish(t, app, cl, wsID)
 	onImplDiff()
 	app.Press("id:ws-row-" + wsID)
@@ -89,7 +90,8 @@ func TestKajiOpenAttention(t *testing.T) {
 	app.Press("id:nav-bots")
 	app.WaitFor("id:bots-new-chat", 3*time.Second)
 	app.Press("id:bots-new-chat")
-	app.WaitFor("id:pane-chat >> id:agent-composer", 3*time.Second)
+	app.WaitFor("id:pane-chat", 3*time.Second)
+	app.WaitFor("id:agent-composer", 3*time.Second)
 	app.WaitForGone("id:btn-archive-agent", 3*time.Second)
 	app.Press("id:agent-tab-" + impl.ID)
 	app.WaitFor("id:btn-archive-agent", 3*time.Second)

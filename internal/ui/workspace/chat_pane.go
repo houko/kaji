@@ -493,6 +493,16 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 			})
 		}
 	})
+	// The composer stays under every pane; another pane taking the main view takes the keyboard from it, so that pane's keys (Review's j, k and mod+enter) work at once.
+	cx.Effect(func() {
+		if app.ActivePane.Get() != state.PaneChat {
+			cx.Untrack(func() {
+				if editor.HoldsFocus() {
+					editor.Blur()
+				}
+			})
+		}
+	})
 	mentions, triggers := composerTriggers(cx, app)
 	// "#" lists the forge's items, which a list asks for once per query, so they load while the composer holds the focus over a checkout with a forge, once per workspace rather than on each keystroke.
 	cx.Effect(func() {
