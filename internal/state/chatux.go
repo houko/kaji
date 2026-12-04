@@ -106,7 +106,7 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 			u.drafts[k] = v
 		}
 	}
-	if p := u.prefs(); p.Provider != "" {
+	if p := u.Preferences.GetUntracked(); p.Provider != "" {
 		s.ComposerProvider.Set(p.Provider)
 		u.applyProviderPreference(p.Provider)
 	}
@@ -159,11 +159,6 @@ func (u *ChatUXState) live(key string) (*core.Signal[string], *core.Signal[[]pro
 		return u.app.SplitDraft, u.app.SplitAttachments
 	}
 	return nil, nil
-}
-
-// prefs reads the create-agent preferences without tracking them. core.Persisted has no GetUntracked (https://github.com/nsgo-dev/nsgo/issues/2979).
-func (u *ChatUXState) prefs() ComposerPreferences {
-	return core.Untracked(u.app.Scope, u.Preferences.Get)
 }
 
 // draftKey names the composer on screen: the selected agent's, else the selected workspace's new-agent draft, on the active host. It tracks the selection and the host.
@@ -309,7 +304,7 @@ func (u *ChatUXState) dropDraft(key string) {
 // applyProviderPreference selects the model, mode and thinking level last used with provider, else the provider's first model.
 func (u *ChatUXState) applyProviderPreference(provider string) {
 	s := u.app
-	pref := u.prefs().ProviderPreferences[provider]
+	pref := u.Preferences.GetUntracked().ProviderPreferences[provider]
 	model := pref.Model
 	if model == "" {
 		for _, p := range s.Providers.GetUntracked() {
@@ -565,7 +560,7 @@ func (s *AppState) ReplaceAgentWithDraft(agentID string) {
 // StartNewAgentDraft opens the selected workspace's new-agent draft with the create-agent preferences.
 func (s *AppState) StartNewAgentDraft() {
 	s.SelectedAgentID.Set("")
-	if p := s.Chat.prefs(); p.Provider != "" {
+	if p := s.Chat.Preferences.GetUntracked(); p.Provider != "" {
 		s.ComposerProvider.Set(p.Provider)
 		s.Chat.applyProviderPreference(p.Provider)
 	}
@@ -596,12 +591,12 @@ func NewAgentProvider(prefs ComposerPreferences, providers []protocol.ProviderSn
 
 // DefaultNewAgentProvider is the provider a new workspace's agent starts with (see NewAgentProvider).
 func (s *AppState) DefaultNewAgentProvider() string {
-	return NewAgentProvider(s.Chat.prefs(), s.Providers.GetUntracked())
+	return NewAgentProvider(s.Chat.Preferences.GetUntracked(), s.Providers.GetUntracked())
 }
 
 // NewAgentConfig is the configuration of a new agent of provider: the model, mode and thinking level last used with it, the provider's defaults where none was.
 func (s *AppState) NewAgentConfig(provider string) protocol.AgentConfig {
-	pref := s.Chat.prefs().ProviderPreferences[provider]
+	pref := s.Chat.Preferences.GetUntracked().ProviderPreferences[provider]
 	return protocol.AgentConfig{Provider: provider, Model: pref.Model, Mode: pref.Mode, ThinkingOption: pref.ThinkingByModel[pref.Model]}
 }
 
@@ -628,7 +623,7 @@ func (s *AppState) projectPrefKeys(dir string) []string {
 
 // ProjectWorktreePreference reports whether the last workspace created for the project of folder dir got its own worktree; a project without one created yet starts without.
 func (s *AppState) ProjectWorktreePreference(dir string) bool {
-	stored := s.Chat.prefs().WorktreeByProject
+	stored := s.Chat.Preferences.GetUntracked().WorktreeByProject
 	for _, k := range s.projectPrefKeys(dir) {
 		if v, ok := stored[k]; ok {
 			return v

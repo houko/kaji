@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/shell"
 	_ "github.com/yldm/kaji/locales"
@@ -25,7 +26,15 @@ func RootWithOptions(cx *core.Scope, opts state.BootOptions) core.Node {
 }
 
 func main() {
-	nsgo.Run(Root, nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.LaunchFiles(launchProjectPaths))
+	nsgo.Run(appMain(Root), nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.LaunchFiles(launchProjectPaths))
+}
+
+// appMain opens the main window at the frame it had at the last quit, then shows view in it.
+func appMain(view func(cx *core.Scope) core.Node) func(app *core.Scope) {
+	return func(app *core.Scope) {
+		desktop.SetMainWindowFrame(app, state.SavedWindowFrame(app))
+		nsgo.SetMainView(app, view)
+	}
 }
 
 // launchProjectPaths picks the folders a Windows or Linux launch asks to open, as Paseo's open-project routing does: existing paths given positionally, or the one after --open-project. They arrive at desktop.OnOpenFiles, also when a second launch hands them to the running app.

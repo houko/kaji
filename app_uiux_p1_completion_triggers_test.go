@@ -89,7 +89,7 @@ func TestKajiCompletionTriggers(t *testing.T) {
 	// 2. "@" lists the workspace's files first, each kind up to its own cap, so the saved prompts and commands that also match never crowd them out.
 	optionLabels := func() []string {
 		var out []string
-		for _, row := range app.Query("id:composer-suggestions >> role:option") {
+		for _, row := range app.Query("id:agent-composer-suggestions >> role:option") {
 			out = append(out, row.Props.Label)
 		}
 		return out
@@ -101,7 +101,7 @@ func TestKajiCompletionTriggers(t *testing.T) {
 		return listed.Load() == int64(len(completionTriggerFiles))
 	})
 	app.Type("id:agent-composer", "@ma")
-	app.WaitUntil(5*time.Second, func() bool { return app.Exists("id:composer-suggestions >> text:main.go") })
+	app.WaitUntil(5*time.Second, func() bool { return app.Exists("id:agent-composer-suggestions >> text:main.go") })
 	files := completionTriggerFiles[:9]
 	got := optionLabels()
 	if len(got) < len(files) {
@@ -115,29 +115,29 @@ func TestKajiCompletionTriggers(t *testing.T) {
 	app.Settle()
 	app.Screenshot("completion/after-at-files")
 	app.Clear("id:agent-composer")
-	app.WaitForGone("id:composer-suggestions", 3*time.Second)
+	app.WaitForGone("id:agent-composer-suggestions", 3*time.Second)
 	// "@" lists neither saved prompts nor commands, which "/" lists.
 	app.Type("id:agent-composer", "@make")
-	app.WaitUntil(5*time.Second, func() bool { return app.Exists("id:composer-suggestions >> text:Makefile") })
+	app.WaitUntil(5*time.Second, func() bool { return app.Exists("id:agent-composer-suggestions >> text:Makefile") })
 	if got := optionLabels(); !slices.Equal(got, []string{"Makefile"}) {
 		t.Fatalf("@make lists %q, want Makefile alone", got)
 	}
 	app.Clear("id:agent-composer")
-	app.WaitForGone("id:composer-suggestions", 3*time.Second)
+	app.WaitForGone("id:agent-composer-suggestions", 3*time.Second)
 	app.Type("id:agent-composer", "/ma")
-	app.WaitUntil(5*time.Second, func() bool { return app.Exists("id:composer-suggestions >> text:/make-release") })
+	app.WaitUntil(5*time.Second, func() bool { return app.Exists("id:agent-composer-suggestions >> text:/make-release") })
 	for _, label := range optionLabels() {
 		if slices.Contains(completionTriggerFiles, label) {
 			t.Fatalf("/ma lists the file %q, want commands and saved prompts only", label)
 		}
 	}
 	for _, name := range []string{"/map-dependencies", "/main-summary"} {
-		app.WaitFor("id:composer-suggestions >> text:"+name, 3*time.Second)
+		app.WaitFor("id:agent-composer-suggestions >> text:"+name, 3*time.Second)
 	}
 	app.Settle()
 	app.Screenshot("completion/after-slash")
 	app.Clear("id:agent-composer")
-	app.WaitForGone("id:composer-suggestions", 3*time.Second)
+	app.WaitForGone("id:agent-composer-suggestions", 3*time.Second)
 
 	// "$" lists skills, inserting the request to use the chosen one.
 	app.WaitUntil(10*time.Second, func() bool {
@@ -145,14 +145,14 @@ func TestKajiCompletionTriggers(t *testing.T) {
 		return listed.Load() > 0
 	})
 	app.Type("id:agent-composer", "$diff")
-	app.WaitFor("id:composer-suggestions >> text:$diff-review", 5*time.Second)
+	app.WaitFor("id:agent-composer-suggestions >> text:$diff-review", 5*time.Second)
 	if got := optionLabels(); !slices.Equal(got, []string{"$diff-review"}) {
 		t.Fatalf("$diff lists %q, want $diff-review alone", got)
 	}
 	app.Settle()
 	app.Screenshot("completion/after-skill")
 	app.Clear("id:agent-composer")
-	app.WaitForGone("id:composer-suggestions", 3*time.Second)
+	app.WaitForGone("id:agent-composer-suggestions", 3*time.Second)
 
 	// 3. Another provider's empty conversation offers the latest three saved prompts, not the demo's examples.
 	app.Press("id:ws-row-" + billing)
@@ -189,23 +189,23 @@ func TestKajiCompletionForgeTrigger(t *testing.T) {
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
 	// The composer loads the items when it takes the focus. A list asks for rows once per query, so they have to be in before "#" is typed.
-	app.Focus("id:agent-composer >> id:composer")
+	app.Focus("id:agent-composer-input")
 	var loaded atomic.Int64
 	app.WaitUntil(10*time.Second, func() bool {
 		app.Post(func() { loaded.Store(int64(len(st.ForgeComposer.Items.GetUntracked()))) })
 		return loaded.Load() == 3
 	})
 	app.Type("id:agent-composer", "#9")
-	app.WaitFor("id:composer-suggestions >> text:!9 Cool the engine with regenerative channels", 5*time.Second)
+	app.WaitFor("id:agent-composer-suggestions >> text:!9 Cool the engine with regenerative channels", 5*time.Second)
 	app.Clear("id:agent-composer")
-	app.WaitForGone("id:composer-suggestions", 3*time.Second)
+	app.WaitForGone("id:agent-composer-suggestions", 3*time.Second)
 	app.Type("id:agent-composer", "#over")
-	row := "id:composer-suggestions >> text:#4 Engine overheats on ascent"
+	row := "id:agent-composer-suggestions >> text:#4 Engine overheats on ascent"
 	app.WaitFor(row, 5*time.Second)
 	app.Settle()
 	app.Screenshot("completion/after-forge")
 	app.Press(row)
 	app.WaitFor("id:composer-forge-attachment-forge-issue-4", 3*time.Second)
 	// "#over" left the draft with the pick, or its list would still be open.
-	app.WaitForGone("id:composer-suggestions", 3*time.Second)
+	app.WaitForGone("id:agent-composer-suggestions", 3*time.Second)
 }

@@ -277,7 +277,7 @@ func (s *AppState) attachLargePaste(p core.PasteEvent) bool {
 		return false
 	}
 	name := "pasted-" + uuid.NewString()[:8] + ".txt"
-	// chat.Composer.PasteBehavior is one setting for every paste, and core.PasteReport would leave each small paste for the app to insert at a caret the composer does not expose (https://github.com/nsgo-dev/nsgo/issues/2971), so the field inserts this paste too; the draft edit that follows is dropped and the controlled field goes back to the draft.
+	// chat.Composer.PasteBehavior is one setting for every paste: core.PasteReport would keep every pasted text out of the editor, small ones included, for the app to insert itself (nsgo core/element.go:501-507), so the field inserts this paste too; the draft edit that follows is dropped and the controlled field goes back to the draft.
 	s.Chat.suppressedPaste = p.Text
 	s.AttachBytes(name, "text/plain", []byte(p.Text))
 	s.NotifyInfo(locales.ComposerPasteAttached(s.Scope, name))

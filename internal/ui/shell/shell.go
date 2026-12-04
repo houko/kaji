@@ -124,6 +124,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		}
 		app.OpenNotificationTarget(id)
 	})
+	// Allow once and Deny on a permission notification answer the request without bringing the app to the front; every window hears the choice and the one that showed the notification answers it.
+	cx.OnNotificationAction(app.AnswerNotificationAction)
 
 	// Keep the app badge on the number of agents with unread attention. OS notifications come from the daemon's agent_attention_required events, which pick one device (see state.handleAgentAttention).
 	cx.Effect(func() {
@@ -335,7 +337,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	return core.View{
 		TestID: "kaji-root",
 		Style:  core.Style{FlexGrow: 1, Direction: core.Row, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-		// Pointer and touch input anywhere in the window is user activity for notification routing (NSGo reports no system idle time, see state.RecordUserActivity).
+		// Pointer and touch input anywhere in the window is user activity for notification routing at once (see state.RecordUserActivity).
 		OnMouseMove:    func(core.MouseEvent) { app.RecordUserActivity() },
 		OnTouchCapture: func(core.TouchEvent) { app.RecordUserActivity() },
 		StyleFunc: func() core.Style {

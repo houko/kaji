@@ -97,7 +97,7 @@ func TestProjectWorktreePreference(t *testing.T) {
 	if !relaunched.ProjectWorktreePreference("/src/shop") {
 		t.Fatal("the shop project's last choice was lost")
 	}
-	if got := relaunched.Chat.prefs().Provider; got != "codex" {
+	if got := relaunched.Chat.Preferences.GetUntracked().Provider; got != "codex" {
 		t.Fatalf("remembering a worktree dropped the provider preference, got %q", got)
 	}
 

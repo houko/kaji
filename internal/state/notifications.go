@@ -81,6 +81,7 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 			for _, id := range retired {
 				cx.CloseNotification(id)
 				s.Toasts.Dismiss(id)
+				delete(s.permissionActions, id)
 			}
 		})
 	})
@@ -236,28 +237,44 @@ func builtinNotificationSound(id string) []byte {
 	return encodeWAVPCM16(samples, rate)
 }
 
-// --- Actionable attention (Cindy's notification actions, in-app) ---
+// --- Actionable attention (Cindy's notification actions) ---
 
-// showAttentionActions shows the actions an agent's notification carries as an in-app toast until the attention retires: Allow once and Deny for its one permission request. NSGo workaround: core.Notification has no actions, so the OS notification cannot carry the buttons and the toast is where they are pressed (https://github.com/nsgo-dev/nsgo/issues/3008).
-func (s *AppState) showAttentionActions(ev protocol.AgentAttentionEvent, title string) {
+// permissionAction is the permission request a notification's buttons answer.
+type permissionAction struct {
+	agentID string
+	action  protocol.NotificationAction
+}
+
+// offerPermissionActions offers Allow once and Deny for an agent's one permission request that n is about: as n's buttons where the platform shows them, else on an in-app toast that stays until the attention retires.
+func (s *AppState) offerPermissionActions(ev protocol.AgentAttentionEvent, n *core.Notification) {
 	act := ev.Notification.Action
 	if act == nil || act.Kind != protocol.NotificationActionPermission || act.RequestID == "" {
 		return
 	}
 	cx := s.Scope
-	id := protocol.AgentNotificationID(ev.AgentID)
-	agentID, req := ev.AgentID, *act
+	if s.permissionActions == nil {
+		s.permissionActions = map[string]permissionAction{}
+	}
+	s.permissionActions[n.ID] = permissionAction{agentID: ev.AgentID, action: *act}
+	if core.Untracked(cx, cx.Env().CanNotificationActions) {
+		n.Actions = []core.NotificationAction{
+			{ID: string(protocol.PermissionAllowOnce), Title: locales.PermissionAllowOnce(cx)},
+			{ID: string(protocol.PermissionDeny), Title: locales.PermissionDeny(cx), Destructive: true},
+		}
+		return
+	}
+	id, agentID := n.ID, ev.AgentID
 	decide := func(dec protocol.PermissionDecision) func() {
 		return func() {
 			s.Toasts.Dismiss(id)
-			s.AnswerNotificationPermission(agentID, req, dec)
+			s.AnswerNotificationAction(core.NotificationResponse{NotificationID: id, ActionID: string(dec)})
 		}
 	}
 	s.Toasts.Show(ui.ToastContent{
 		ID:          id,
 		Type:        ui.ToastWarning,
-		Title:       title,
-		Description: ev.Notification.Body,
+		Title:       n.Title,
+		Description: n.Body,
 		Duration:    -1,
 		Trailing: core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
@@ -281,6 +298,17 @@ func (s *AppState) showAttentionActions(ev protocol.AgentAttentionEvent, title s
 		},
 		OnPress: func() { s.OpenAgent(agentID) },
 	})
+}
+
+// AnswerNotificationAction answers the permission request a notification's Allow once or Deny names, when this window showed the notification.
+func (s *AppState) AnswerNotificationAction(r core.NotificationResponse) {
+	dec := protocol.PermissionDecision(r.ActionID)
+	pa, ok := s.permissionActions[r.NotificationID]
+	if !ok || dec != protocol.PermissionAllowOnce && dec != protocol.PermissionDeny {
+		return
+	}
+	delete(s.permissionActions, r.NotificationID)
+	s.AnswerNotificationPermission(pa.agentID, pa.action, dec)
 }
 
 // notificationPermissionStillMatches reports whether a notification's permission decision may still go through: the request it names still waits on the agent, and for an allow it is the agent's only pending request and shows exactly the operation the notification showed, so a stale or tampered notification never allows something the user did not read.

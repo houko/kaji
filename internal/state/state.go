@@ -333,6 +333,8 @@ type AppState struct {
 	presence              *presenceTracker
 	attnClear             *attentionClearer
 	notifySound           *notificationSound
+	// permissionActions is the permission request each shown notification's Allow once and Deny answer, by notification ID.
+	permissionActions map[string]permissionAction
 	// QuestionDrafts holds each pending question's attachment draft (see question_drafts.go).
 	QuestionDrafts *core.Signal[questionDraftMap]
 

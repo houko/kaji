@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -608,7 +609,6 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 		for k, row := range triggerRows {
 			rowNodes[k] = row
 		}
-		// Rows go through a keyed core.Each so FormSection gives each visible row its own hairline: a core.Show child that renders nothing would still get one. See https://github.com/nsgo-dev/nsgo/issues/2975.
 		visibleRows := func() []string {
 			keys := []string{"name", "target"}
 			if !isNewAgent() {
@@ -644,6 +644,13 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			return append(keys, "silent", "prompt")
 		}
+		rowOrder := []string{"name", "target", "agent", "cadence", "cron", "interval", "timezone",
+			"webhook", "webhookEvents", "webhookMaxRuns", "webhookURL", "webhookSecret", "prURL", "prChange",
+			"provider", "model", "mode", "thinking", "isolation", "archive", "maxRuns", "preRun", "preRunTimeout", "silent", "prompt"}
+		rows := make([]core.Node, 0, len(rowOrder)+1)
+		for _, k := range rowOrder {
+			rows = append(rows, core.Show{When: func() bool { return slices.Contains(visibleRows(), k) }, Then: rowNodes[k]})
+		}
 		return ui.FormSection{
 			TitleFunc: func() string {
 				if form.editingID.Get() != "" {
@@ -651,9 +658,7 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 				}
 				return locales.SchedulesCreate(cx)
 			},
-			Children: []core.Node{
-				core.Each(visibleRows, func(k string) string { return k },
-					func(cx *core.Scope, key func() string, _ func() int) core.Node { return rowNodes[key()](cx) }),
+			Children: append(rows,
 				core.View{
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8, Padding: core.All(12)},
 					Children: []core.Node{
@@ -672,7 +677,7 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				},
-			},
+			),
 		}
 	}
 

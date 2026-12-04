@@ -66,7 +66,7 @@ func TestKajiNewAgentUnify(t *testing.T) {
 	app.Press("id:composer-mode-plan")
 	app.WaitFor("id:composer-mode >> text:Plan", 3*time.Second)
 	app.Type("id:agent-composer", "Summarize the demo files")
-	app.Focus("id:composer")
+	app.Focus("id:agent-composer-input")
 	app.Key("enter")
 	app.WaitFor("id:btn-archive-agent", 8*time.Second)
 

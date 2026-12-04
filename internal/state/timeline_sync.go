@@ -440,7 +440,7 @@ func (s *AppState) placeLiveTimelineRow(rows []protocol.TimelineRow, row protoco
 	return slices.Insert(rows, i, row)
 }
 
-// LoadOlderTimeline prepends one older page of whole turns and asks the chat to keep the previously first row in view.
+// LoadOlderTimeline prepends one older page of whole turns; the chat keeps the reader's place.
 func (s *AppState) LoadOlderTimeline(agentID string) {
 	s.loadOlderTimeline(agentID, 0)
 }
@@ -456,7 +456,7 @@ func (s *AppState) JumpToTimelinePrompt(agentID string, seq int64) {
 	s.loadOlderTimeline(agentID, seq)
 }
 
-// loadOlderTimeline reads the page before the chat's first row. With target > 0 the page reaches back to that row and the chat reveals it; otherwise it reveals the previous first row, which keeps the reader's place.
+// loadOlderTimeline reads the page before the chat's first row. With target > 0 the page reaches back to that row and the chat reveals it.
 func (s *AppState) loadOlderTimeline(agentID string, target int64) {
 	cl := s.Client()
 	view := s.TimelineView(agentID)
@@ -474,7 +474,7 @@ func (s *AppState) loadOlderTimeline(agentID string, target int64) {
 	first := rows[0].Sequence
 	cursor := protocol.TimelineCursor{Epoch: w.epoch, Seq: first}
 	limit := protocol.DefaultTimelinePageSize
-	reveal := first
+	var reveal int64
 	if target > 0 && target < first {
 		limit = int(min(first-target, 1000-int64(protocol.DefaultTimelinePageSize))) + protocol.DefaultTimelinePageSize/2
 		reveal = target
@@ -514,7 +514,9 @@ func (s *AppState) loadOlderTimeline(agentID string, target int64) {
 			}
 			sig.Set(append(older, cur...))
 			view.HasOlder.Set(resp.HasOlder)
-			view.RevealSeq.Set(reveal)
+			if reveal > 0 {
+				view.RevealSeq.Set(reveal)
+			}
 		})
 	}()
 }

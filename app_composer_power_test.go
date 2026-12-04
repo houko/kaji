@@ -21,7 +21,7 @@ func TestKajiComposerPowerTools(t *testing.T) {
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
-	composerText := func() string { return app.Find("id:agent-composer >> id:composer").Text }
+	composerText := func() string { return app.Find("id:agent-composer-input").Text }
 	waitComposer := func(want string) {
 		t.Helper()
 		app.WaitUntil(3*time.Second, func() bool { return composerText() == want })
@@ -32,7 +32,7 @@ func TestKajiComposerPowerTools(t *testing.T) {
 
 	// 1. Stash: the shortcut sets the draft aside and the badge counts it.
 	app.Type("id:agent-composer", "Draft the release notes for 2.0")
-	app.Focus("id:composer")
+	app.Focus("id:agent-composer-input")
 	app.Key("mod+shift+s")
 	waitComposer("")
 	app.WaitFor("id:composer-stash", 3*time.Second)
@@ -60,7 +60,7 @@ func TestKajiComposerPowerTools(t *testing.T) {
 	app.Press("id:btn-new-agent")
 	waitComposer("")
 	app.Type("id:agent-composer", "Background task: list the TODO comments")
-	app.Focus("id:composer")
+	app.Focus("id:agent-composer-input")
 	app.Key("mod+shift+enter")
 	waitComposer("")
 	// The new agent's tab and the toast name it, while the composer stays on the new-agent draft.
@@ -104,7 +104,7 @@ func TestKajiComposerPowerTools(t *testing.T) {
 	// 7. A large paste becomes a text file attachment and stays out of the draft.
 	app.Clear("id:agent-composer")
 	big := strings.Repeat("2026-12-01T10:00:00Z INFO demo log line\n", 1000)
-	app.Paste("id:agent-composer >> id:composer", core.PasteEvent{Text: big})
+	app.Paste("id:agent-composer-input", core.PasteEvent{Text: big})
 	app.WaitFor("text:/pasted-[0-9a-f]+\\.txt/ >> nth=0", 5*time.Second)
 	if got := composerText(); got != "" {
 		t.Fatalf("a large paste reached the draft (%d bytes)", len(got))
@@ -120,7 +120,7 @@ func TestKajiComposerPromptLinks(t *testing.T) {
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
-	composerText := func() string { return app.Find("id:agent-composer >> id:composer").Text }
+	composerText := func() string { return app.Find("id:agent-composer-input").Text }
 	waitComposer := func(want string) {
 		t.Helper()
 		app.WaitUntil(3*time.Second, func() bool { return composerText() == want })
@@ -182,7 +182,7 @@ func TestKajiComposerPromptLinks(t *testing.T) {
 
 	// Paste as text inserts the clipboard however large it is.
 	app.Clipboard = "inline text"
-	app.Focus("id:composer")
+	app.Focus("id:agent-composer-input")
 	app.Key("mod+shift+v")
 	waitComposer("inline text")
 	app.Clear("id:agent-composer")

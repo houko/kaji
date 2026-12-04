@@ -181,7 +181,7 @@ func contentSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 
-	// A base.Command inside ui.Dialog rather than ui.Command: ui.Command does not pass through Footer, SearchSuffix, RenderGroup, RenderItem or an Empty node (https://github.com/nsgo-dev/nsgo/issues/3024).
+	// A base.Command inside ui.Dialog rather than ui.Command: ui.Command always sets Pending, so its Loading replaces the rows with LoadingText (nsgo ui/command.go:112), while each keystroke here searches again and the previous query's matches stay listed until the new ones arrive.
 	command := base.Command{
 		TestID:        "content-search-palette",
 		Items:         items,

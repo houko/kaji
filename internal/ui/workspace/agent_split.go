@@ -138,12 +138,8 @@ func agentSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 					shipChip(cx, app, agentID),
 					core.View{
 						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(640)},
-						// The composer that last held the keyboard takes the composer shortcuts; see chatPane for why the wrapper follows the focus.
-						OnFocusIn: func() {
-							composerFocused.Set(true)
-							app.FocusedChatPane.Set(state.ChatPaneSplit)
-						},
-						OnFocusOut: func() { composerFocused.Set(false) },
+						// Focus anywhere in the composer makes the split the focused chat pane; the composer shortcuts follow its editor's focus, as in chatPane.
+						OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneSplit) },
 						Children: []core.Node{
 							core.Show{
 								When: composerFocused.Get,
@@ -153,6 +149,8 @@ func agentSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 							},
 							chat.Composer{
 								TestID:          "agent-split-composer",
+								OnFocus:         func() { composerFocused.Set(true) },
+								OnBlur:          func() { composerFocused.Set(false) },
 								OnPaste:         app.AttachSplitPasted,
 								State:           convState,
 								Draft:           app.SplitDraft.Get,

@@ -27,7 +27,7 @@ type agentConversation struct {
 	projected *core.Memo[[]chatview.Entry]
 	// Turns the reader opened, by agent and prompt sequence.
 	expandedTurns *core.Signal[map[string]bool]
-	// rowRefs locate rendered rows so loading older history or jumping to a prompt can reveal one; promptRefs are the user messages on screen, by sequence, for the outline rail to scroll to.
+	// rowRefs locate rendered rows so jumping to a prompt can reveal one; promptRefs are the user messages on screen, by sequence, for the outline rail to scroll to.
 	rowRefs    map[int64]*core.Ref
 	promptRefs map[int64]*core.Ref
 }
@@ -53,7 +53,7 @@ func newAgentConversation(cx *core.Scope, app *state.AppState, agentID func() st
 		}
 		return nil
 	}, nil)
-	// chat.Conversation has no start-of-transcript callback or prepend anchor (https://github.com/nsgo-dev/nsgo/issues/2973), so a reveal goes through rowRefs.
+	// A jump to a prompt reveals its row once the rows that reach back to it mount, and stops following the end so a streaming reply does not pull the transcript away from it.
 	cx.Effect(func() {
 		v := c.View.Get()
 		if v == nil {
@@ -66,6 +66,7 @@ func newAgentConversation(cx *core.Scope, app *state.AppState, agentID func() st
 		// Reveal after the commit that mounts the rows the reveal targets.
 		cx.Post(func() {
 			if ref := c.rowRefs[seq]; ref != nil {
+				conv.StopFollowing()
 				ref.Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart})
 			}
 			v.RevealSeq.Set(0)
@@ -113,9 +114,10 @@ func (c *agentConversation) toggleTurn(seq int64) {
 	})
 }
 
-// JumpToPrompt scrolls the user message with sequence seq into view.
+// JumpToPrompt scrolls the user message with sequence seq into view, and stops following the end so a streaming reply leaves it there.
 func (c *agentConversation) JumpToPrompt(seq int64) {
 	if ref := c.promptRefs[seq]; ref != nil {
+		c.conv.StopFollowing()
 		ref.Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart, Animated: true, Margin: core.Edges{Top: 12}})
 	}
 }
@@ -132,6 +134,8 @@ func (c *agentConversation) Viewport(cx *core.Scope, testID string, contentWidth
 				State:        c.conv,
 				ContentWidth: contentWidth,
 				JumpLabel:    "Jump to latest",
+				// Scrolling near the start loads older turns, and the scroll view's anchoring keeps the turn the reader is on in place as they are put before it.
+				OnLoadMoreAtStart: func() { app.LoadOlderTimeline(core.Untracked(cx, c.agentID)) },
 				Children: []core.Node{
 					core.Show{
 						When: func() bool { return len(c.Timeline.Get()) == 0 },
@@ -174,7 +178,7 @@ func (c *agentConversation) Viewport(cx *core.Scope, testID string, contentWidth
 	}
 }
 
-// entryNode renders one projected entry. Every row an entry shows maps to the entry's ref, so loading older history or the prompts menu can reveal it.
+// entryNode renders one projected entry. Every row an entry shows maps to the entry's ref, so the prompts menu can reveal it.
 func (c *agentConversation) entryNode(cx *core.Scope, item func() chatview.Entry) core.Node {
 	ref := &core.Ref{}
 	var owned []int64
