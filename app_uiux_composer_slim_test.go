@@ -54,6 +54,9 @@ func TestKajiComposerSlim(t *testing.T) {
 	})
 	app.Press("id:agent-tab-" + agent.ID)
 	app.WaitFor("id:chat-more", 3*time.Second)
+	// The fork's toast covers Send's ▾ until it times out.
+	expireToasts(app)
+	app.WaitForGone("id:toast-1", 3*time.Second)
 
 	// 3. The composer keeps attach, the agent configuration chip, the microphone and Send with its ▾; the context ring is the header's alone.
 	app.Type("id:agent-composer", "Add an offline queue to the share sheet")
