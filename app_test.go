@@ -133,7 +133,7 @@ func TestKajiDesktopFullWorkflow(t *testing.T) {
 	app.WaitForGone("id:command-center-palette", 2*time.Second)
 
 	// 8. Visit Projects, Automations' Schedules, the Import Session dialog, Plugins, and Settings.
-	app.Press("id:nav-projects")
+	openFromMore(app, "nav-projects")
 	app.WaitFor("id:screen-projects", 3*time.Second)
 
 	openAutomationsTab(app, "schedules")
@@ -147,7 +147,7 @@ func TestKajiDesktopFullWorkflow(t *testing.T) {
 	app.Press("id:import-session-close")
 	app.WaitForGone("id:import-session-dialog", 3*time.Second)
 
-	app.Press("id:nav-plugins")
+	runPaletteCommand(app, "Plugins")
 	app.WaitFor("id:screen-plugins", 3*time.Second)
 
 	app.Press("id:nav-settings")
@@ -159,7 +159,7 @@ func TestKajiDesktopFullWorkflow(t *testing.T) {
 	app.Screenshot("10-desktop-settings")
 
 	// 9. Open Pair Device QR modal.
-	app.Press("id:btn-pair-device")
+	openFromMore(app, "nav-more-pair")
 	app.WaitFor("id:pair-device-dialog", 3*time.Second)
 	app.Screenshot("11-desktop-pair-qr")
 }
@@ -295,7 +295,9 @@ func TestKajiPhaseADVisualAcceptance(t *testing.T) {
 	app.WaitForGone("id:chat-search-dialog", 2*time.Second)
 
 	// 2. Workspace Label Manager dialog
-	app.Press("id:btn-manage-labels")
+	app.Press("id:sidebar-options")
+	app.Press("id:sidebar-labels")
+	app.Press("id:sidebar-manage-labels")
 	app.WaitFor("id:label-manager-dialog", 3*time.Second)
 	app.Type("id:label-name-input", "backend")
 	app.Press("id:label-create-btn")
@@ -334,7 +336,7 @@ func TestKajiPhaseADVisualAcceptance(t *testing.T) {
 	app.Screenshot("22-desktop-workflows-studio")
 
 	// 6. Plugins Catalog (18 official builtin plugins, no Copilot) + inline Plugin Settings
-	app.Press("id:nav-plugins")
+	runPaletteCommand(app, "Plugins")
 	app.WaitFor("id:screen-plugins", 5*time.Second)
 	app.WaitFor("id:plugin-settings-cloudflared-tunnel", 5*time.Second)
 	app.Press("id:plugin-settings-cloudflared-tunnel")
@@ -459,7 +461,7 @@ func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
 	// 1. Open Parallel Worktree Arena Launcher Modal & launch 2 concurrent worktree lanes
-	app.Press("id:btn-sidebar-arena")
+	runPaletteCommand(app, "Parallel Worktree Arena")
 	app.WaitFor("id:arena-launcher-dialog", 3*time.Second)
 	app.Type("id:arena-prompt-input", "Compare two caching implementations across parallel worktrees")
 	app.Screenshot("37-desktop-arena-launcher")
@@ -716,7 +718,12 @@ func readWorkspaceFinish(t *testing.T, app *nsgotest.App, cl *client.Client, wsI
 	}
 	app.RightClick("id:ws-row-" + wsID)
 	app.WaitFor("id:ws-menu-rename-"+wsID, 3*time.Second)
+	app.Press("id:ws-menu-more-" + wsID)
+	app.WaitFor("id:ws-menu-regenerate-title-"+wsID, 3*time.Second)
 	app.WaitForGone("id:ws-mark-read-"+wsID, 3*time.Second)
+	// Escape closes More, then the menu.
+	app.Key("escape")
+	app.WaitForGone("id:ws-menu-regenerate-title-"+wsID, 3*time.Second)
 	app.Key("escape")
 	app.WaitForGone("id:ws-menu-rename-"+wsID, 3*time.Second)
 }
@@ -751,12 +758,14 @@ func TestKajiAttentionVisualAcceptance(t *testing.T) {
 	app.Screenshot("attention-01-sidebar")
 
 	app.RightClick("id:ws-row-" + wsID)
+	app.Press("id:ws-menu-more-" + wsID)
 	app.WaitFor("id:ws-mark-read-"+wsID, 3*time.Second)
 	app.Screenshot("attention-02-context-menu")
 	app.Press("id:ws-mark-read-" + wsID)
 	app.WaitUntil(5*time.Second, func() bool { return !agentAttention(t, cl, agentID).AttentionRequired })
 
 	app.RightClick("id:ws-row-" + wsID)
+	app.Press("id:ws-menu-more-" + wsID)
 	app.WaitFor("id:ws-mark-unread-"+wsID, 3*time.Second)
 	app.Screenshot("attention-04-context-menu-read")
 	app.Press("id:ws-mark-unread-" + wsID)
@@ -1575,7 +1584,7 @@ func TestKajiTerminalDepthVisualAcceptance(t *testing.T) {
 	app.Screenshot("terminal-depth-02-settings-general")
 
 	// New workspace dialog with its launch target.
-	app.Press("id:btn-new-workspace")
+	runPaletteCommand(app, "New workspace")
 	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
 	app.WaitFor("id:new-ws-launch", 3*time.Second)
 	app.Screenshot("terminal-depth-03-new-workspace")
@@ -1754,7 +1763,7 @@ func TestKajiConnectedHostsVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:home-surface", 3*time.Second)
 
 	// The add-host dialog offers pairing links and SSH.
-	app.Press("id:btn-add-host")
+	openFromMore(app, "nav-more-add-host")
 	app.WaitFor("id:add-host-dialog", 3*time.Second)
 	app.Press("id:add-host-method-ssh")
 	app.WaitFor("id:add-host-ssh-target", 3*time.Second)
@@ -1788,8 +1797,9 @@ func TestKajiConnectedHostsVisualAcceptance(t *testing.T) {
 	}
 	defer phone.Close()
 
-	// Adding the second daemon switches to it; the local workspaces stay listed under other hosts.
-	app.Press("id:btn-add-host")
+	// Adding the second daemon switches to it; the local workspaces stay listed under other hosts; the host switcher's menu adds a host too.
+	app.Press("id:btn-host-status")
+	app.Press("id:host-menu-add-host")
 	app.WaitFor("id:add-host-url", 3*time.Second)
 	app.Type("id:add-host-name", "Build Server")
 	app.Type("id:add-host-url", remote.WSURL())
@@ -2297,15 +2307,18 @@ func TestKajiWorkspaceShellVisual(t *testing.T) {
 	app.WaitFor("id:editor-tab-main.go", 3*time.Second)
 	// The other workspace stays open as a tab, closable from its row's menu while the tab row is hidden.
 	app.RightClick("id:ws-row-" + created.Workspace.ID)
+	app.Press("id:ws-menu-more-" + created.Workspace.ID)
 	app.WaitFor("id:ws-menu-tab-"+created.Workspace.ID, 3*time.Second)
 	app.Key("escape")
 	app.WaitForGone("id:ws-menu-tab-"+created.Workspace.ID, 3*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:ws-menu-rename-"+created.Workspace.ID, 3*time.Second)
 	app.Press("id:tab-chat")
 	app.Settle()
 	app.Screenshot("workspace-shell/after-sidebar")
 
 	// Sidebar grouped by project, with a collapsible section per project.
-	app.Press("id:btn-sidebar-group")
+	app.Press("id:sidebar-options")
 	app.Press("id:sidebar-group-project")
 	section := "id:sidebar-section-project:" + created.Workspace.ProjectID
 	app.WaitFor(section, 3*time.Second)
@@ -2346,7 +2359,7 @@ func TestKajiWorkspaceShellVisual(t *testing.T) {
 	app.Key("enter")
 	app.WaitFor("id:editor-tab-notes.md", 5*time.Second)
 
-	app.Press("id:btn-new-workspace")
+	runPaletteCommand(app, "New workspace")
 	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
 	app.Screenshot("workspace-shell/after-new-workspace")
 	app.Key("escape")
@@ -2393,7 +2406,7 @@ func TestKajiWorkspaceShellVisual(t *testing.T) {
 	app.Press("id:shortcuts-reset-all")
 
 	// Add-project flow: create a new folder on the host and register it.
-	app.Press("id:nav-projects")
+	openFromMore(app, "nav-projects")
 	app.WaitFor("id:screen-projects", 3*time.Second)
 	app.Screenshot("workspace-shell/after-projects")
 	app.Press("id:projects-add-btn")

@@ -71,8 +71,8 @@ func TestKajiHostResourcesVisualAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The sidebar notice names the heaviest process trees, each with a Stop.
-	app.WaitFor("id:host-pressure-notice", 10*time.Second)
+	// The sidebar notice, among the sidebar's notices, names the heaviest process trees, each with a Stop.
+	openNotices(app, "host-pressure-notice")
 	app.WaitFor("text:Memory is slowing agents down", 3*time.Second)
 	app.WaitFor("id:host-pressure-row-"+devServer.ID, 10*time.Second)
 	app.WaitFor("id:host-pressure-row-"+testWatch.ID, 10*time.Second)
@@ -87,6 +87,7 @@ func TestKajiHostResourcesVisualAcceptance(t *testing.T) {
 	app.Screenshot("host-resources/end-confirm")
 	app.Press("id:resource-end-confirm")
 	app.WaitForGone("id:resource-end-dialog", 3*time.Second)
+	openNotices(app, "host-pressure-notice")
 	app.WaitForGone("id:host-pressure-row-"+devServer.ID, 10*time.Second)
 	terms, err := cl.ListTerminals(ctx, ws.ID)
 	if err != nil {

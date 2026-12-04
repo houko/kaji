@@ -830,7 +830,8 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 		}
 	}
 	return core.View{
-		Style: core.Style{Gap: 2},
+		TestID: "sidebar-group-" + item().Key,
+		Style:  core.Style{Gap: 2},
 		Children: []core.Node{
 			headerNode,
 			core.Show{When: func() bool { return !collapsed() }, Then: func(*core.Scope) core.Node { return list }},

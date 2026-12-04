@@ -98,7 +98,7 @@ func TestKajiWorktreeSharedDirsAtRiskVisual(t *testing.T) {
 	app.Screenshot("after-01-setup-shared-directories")
 
 	// 2. The project's own shared directories are edited in project settings.
-	app.Press("id:nav-projects")
+	openFromMore(app, "nav-projects")
 	app.WaitFor("id:screen-projects", 3*time.Second)
 	app.WaitFor("id:projects-shared-paths", 3*time.Second)
 	app.Settle()

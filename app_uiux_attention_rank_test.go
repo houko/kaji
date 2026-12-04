@@ -184,7 +184,7 @@ func TestKajiAttentionRank(t *testing.T) {
 		app.WaitFor("id:ws-row-"+w.Workspace.ID, 3*time.Second)
 	}
 	app.Focus("id:ws-row-" + f.ready)
-	holdsBack("Focus held", func() { app.Focus("id:btn-toggle-archived") })
+	holdsBack("Focus held", func() { app.Focus("id:sidebar-search") })
 	app.KeyDown("mod")
 	holdsBack("Mod held", func() { app.KeyUp("mod") })
 }

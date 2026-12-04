@@ -19,9 +19,9 @@ func openAutomationsTab(app *nsgotest.App, tab string) {
 	app.WaitFor("id:screen-"+tab, 3*time.Second)
 }
 
-// openUsage opens the Usage dialog from the sidebar.
+// openUsage opens the Usage dialog from the sidebar's usage bar.
 func openUsage(app *nsgotest.App) {
-	app.Press("id:nav-usage")
+	app.Press("id:sidebar-usage-summary")
 	app.WaitFor("id:usage-modal >> id:screen-usage", 3*time.Second)
 }
 

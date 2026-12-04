@@ -27,7 +27,7 @@ var legacyVisibleActions = []struct {
 	{"btn-command-center", locales.CommandCenter},
 	{"btn-sidebar-arena", locales.FleetLaunchArena},
 	{"btn-new-workspace", locales.NewWorkspace},
-	{"btn-sidebar-inbox", locales.SidebarInbox},
+	{"btn-sidebar-inbox", locales.ShellGroupByStatus},
 	{"btn-sidebar-group", locales.ShellGroupByProject},
 	{"btn-sidebar-active-first", locales.SidebarActiveFirst},
 	{"btn-manage-labels", locales.LabelsTitle},

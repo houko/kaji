@@ -34,7 +34,7 @@ func sidebarFooter(cx *core.Scope, app *state.AppState, onDismiss func()) core.N
 	}
 	return core.View{
 		TestID:   "sidebar-footer",
-		OnLayout: func(b core.Bounds) { width.Set(b.Width) },
+		OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) },
 		Style: core.Style{
 			Borders:    core.Edges{Top: 1},
 			Padding:    core.Edges{Top: 6, Right: 8, Bottom: 8, Left: 8},

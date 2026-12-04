@@ -71,8 +71,8 @@ func TestKajiNewAgentUnify(t *testing.T) {
 	app.Key("enter")
 	app.WaitFor("id:chat-more", 8*time.Second)
 
-	// 2. The New Workspace dialog starts with the provider the last agent was created with. The sidebar's New opens it over the workspace, which the next step goes on in.
-	app.Press("id:btn-new-workspace")
+	// 2. The New Workspace dialog starts with the provider the last agent was created with. The command center's New workspace opens it over the workspace, which the next step goes on in.
+	runPaletteCommand(app, "New workspace")
 	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
 	expireToasts(app)
 	app.Settle()
