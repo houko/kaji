@@ -1,0 +1,155 @@
+//go:build !js
+
+package main
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shell"
+	"github.com/yldm/kaji/pkg/daemon/server"
+)
+
+// openSettingsSection goes to Settings from the sidebar and shows the section with the id (state.SettingsSections).
+func openSettingsSection(app *nsgotest.App, id string) {
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-" + id)
+	app.WaitFor("id:settings-page-"+id, 3*time.Second)
+}
+
+// startSettingsApp is startTestApp in English as macOS, with the given storage, that also hands back the app state so the test can open a setting as a link would.
+func startSettingsApp(t *testing.T, w, h core.Points, storage map[string]string) (*nsgotest.App, *state.AppState) {
+	t.Helper()
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	var st *state.AppState
+	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true, InitialAppearance: "light"})
+		return shell.Root{App: st}
+	}, nsgotest.Size(w, h), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), englishStorage(storage))
+	return ui, st
+}
+
+// settingItemIDs are the setting ids of the settings-item-<id> rows mounted under v.
+func settingItemIDs(v *nsgotest.View) []string {
+	var out []string
+	if id, ok := strings.CutPrefix(v.Props.TestID, "settings-item-"); ok {
+		out = append(out, id)
+	}
+	for _, c := range v.Children {
+		out = append(out, settingItemIDs(c)...)
+	}
+	return out
+}
+
+// TestKajiSettingsRegroup: Settings lists its sections under the General, Agents, Code and Connections headings with Plugins and About after them; Models & permissions holds auto review, the limits, auto-compact and metadata generation; every setting row a section shows is in state.SettingsIndex under that section; an old section id still opens its section; a setting id scrolls its row into view and highlights it for a moment; and a destination saved as Plugins lands on Settings → Plugins.
+func TestKajiSettingsRegroup(t *testing.T) {
+	app, st := startSettingsApp(t, 1280, 820, nil)
+	app.WaitFor("id:home-surface", 5*time.Second)
+
+	// 1. The Settings key opens Settings with the four group headings, each section's row under its group.
+	app.Key("mod+,")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	for _, g := range []string{"general", "agents", "code", "connections"} {
+		app.WaitFor("id:settings-group-"+g, 3*time.Second)
+	}
+	for _, text := range []string{"GENERAL", "AGENTS", "CODE", "CONNECTIONS"} {
+		app.WaitFor("id:screen-settings >> text:"+text, 3*time.Second)
+	}
+	for _, sec := range state.SettingsSections {
+		app.Find("id:settings-nav-" + sec.ID)
+	}
+	if app.Exists("id:nav-plugins") {
+		t.Fatal("the sidebar still has a Plugins destination")
+	}
+	app.Settle()
+	app.Screenshot("settings/after-general")
+
+	// Every setting row of every section is indexed under the section that shows it.
+	for _, sec := range state.SettingsSections {
+		app.Press("id:settings-nav-" + sec.ID)
+		page := app.FindMounted("id:settings-page-" + sec.ID)
+		for _, id := range settingItemIDs(page) {
+			e, ok := state.SettingByID(id)
+			if !ok {
+				t.Errorf("section %s shows setting %q, which SettingsIndex lacks", sec.ID, id)
+				continue
+			}
+			if e.Section != sec.ID {
+				t.Errorf("section %s shows setting %q, which SettingsIndex puts in %s", sec.ID, id, e.Section)
+			}
+		}
+	}
+
+	// 2. Models & permissions holds what Providers used to: auto review, the limits, auto-compact and metadata generation.
+	app.Press("id:settings-nav-models")
+	app.WaitFor("id:settings-page-models >> id:settings-auto-review", 3*time.Second)
+	app.WaitFor("id:settings-page-models >> text:Reviewer model", 3*time.Second)
+	app.WaitFor("id:settings-page-models >> id:settings-limits", 3*time.Second)
+	app.Settle()
+	app.Screenshot("settings/after-agents-models")
+	app.Press("id:settings-nav-providers")
+	app.WaitFor("id:settings-page-providers", 3*time.Second)
+	for _, moved := range []string{"settings-auto-review", "settings-limits", "settings-metadata-generation", "settings-auto-compact-switch"} {
+		if len(app.QueryMounted("id:"+moved)) > 0 {
+			t.Fatalf("Providers still shows %s", moved)
+		}
+	}
+
+	// 3. An old section id still opens its section.
+	app.Press("id:settings-nav-general")
+	app.Post(func() { st.OpenSetting("providers") })
+	app.WaitFor("id:settings-page-providers", 3*time.Second)
+	app.Post(func() { st.OpenSetting("hosts") })
+	app.WaitFor("id:settings-page-hosts", 3*time.Second)
+
+	// 4. A setting id opens its section, scrolls its row into view and highlights it, which fades after a second.
+	app.Post(func() { st.OpenSetting("auto-review.model") })
+	app.WaitFor("id:settings-page-models >> id:settings-item-auto-review.model", 3*time.Second)
+	if app.Find("id:settings-item-auto-review.model").Style.Background == 0 {
+		t.Fatal("the opened setting is not highlighted")
+	}
+	app.Settle()
+	app.Screenshot("settings/after-open-setting")
+	app.Advance(1500 * time.Millisecond)
+	if app.Find("id:settings-item-auto-review.model").Style.Background != 0 {
+		t.Fatal("the highlight did not fade")
+	}
+	// The last row of the page sits below the window until the link scrolls to it.
+	if app.Exists("id:settings-item-metadata.instructions") {
+		t.Fatal("the metadata instructions row shows before the page scrolls")
+	}
+	app.Post(func() { st.OpenSetting("metadata.instructions") })
+	app.WaitFor("id:settings-item-metadata.instructions", 3*time.Second)
+	if app.Find("id:settings-item-metadata.instructions").Style.Background == 0 {
+		t.Fatal("the scrolled-to setting is not highlighted")
+	}
+	// A moved setting opens where it lives now: keep-awake left General for Daemon.
+	app.Post(func() { st.OpenSetting("daemon.keep-awake") })
+	app.WaitFor("id:settings-page-daemon >> id:settings-item-daemon.keep-awake", 3*time.Second)
+
+	// Plugins is a section of Settings, with the install row, the global switch and the plugin lists.
+	app.Press("id:settings-nav-plugins")
+	app.WaitFor("id:settings-page-plugins >> id:settings-plugins", 3*time.Second)
+	app.WaitFor("id:plugin-global-switch", 3*time.Second)
+	app.WaitFor("id:plugins-builtin", 5*time.Second)
+	app.Settle()
+	app.Screenshot("settings/after-plugins")
+}
+
+// TestKajiSettingsRegroupSavedPlugins: a destination saved as the former Plugins screen lands on Settings → Plugins.
+func TestKajiSettingsRegroupSavedPlugins(t *testing.T) {
+	app, _ := startSettingsApp(t, 1280, 820, map[string]string{
+		"kaji.activeNav": `{"version":0,"value":"plugins"}`,
+	})
+	app.WaitFor("id:screen-settings >> id:settings-page-plugins", 5*time.Second)
+	app.WaitFor("id:plugin-global-switch", 3*time.Second)
+}

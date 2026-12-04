@@ -89,9 +89,8 @@ func TestKajiTurnLimitCard(t *testing.T) {
 	// The daemon's limits live in settings.
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-providers")
+	app.Press("id:settings-nav-models")
 	app.ScrollIntoView("id:settings-limits-turn-minutes")
-	app.Scroll("id:settings-limits-turn-minutes", 300)
 	app.WaitFor("id:settings-limits >> text:Turn time limit", 3*time.Second)
 	app.Press("id:settings-limits-turn-minutes")
 	app.Press("id:settings-limits-turn-minutes-2")

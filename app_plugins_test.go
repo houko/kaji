@@ -150,8 +150,7 @@ func TestKajiPluginRuntimeVisualAcceptance(t *testing.T) {
 	app.Screenshot("plugin-runtime-05-timeline-card")
 
 	// Installed plugins: status, actions, details with a declarative panel and the output tail, and the generated settings form.
-	runPaletteCommand(app, "Plugins")
-	app.WaitFor("id:screen-plugins", 5*time.Second)
+	openSettingsSection(app, "plugins")
 	app.WaitFor("id:plugins-installed", 5*time.Second)
 	app.WaitFor("id:plugin-detail-btn-deploy-helper", 5*time.Second)
 	app.WaitFor("id:plugin-global-switch", 3*time.Second)
@@ -177,7 +176,7 @@ func TestKajiPluginRuntimeVisualAcceptance(t *testing.T) {
 	app.Press("id:settings-plugin-theme-select")
 	app.Press("text:Dusk · Deploy Helper")
 	app.WaitFor("text:Dusk · Deploy Helper", 3*time.Second)
-	runPaletteCommand(app, "Plugins")
+	app.Press("id:settings-nav-plugins")
 	app.WaitFor("id:plugin-global-switch", 5*time.Second)
 	app.Screenshot("plugin-runtime-06-theme-applied")
 }

@@ -94,7 +94,7 @@ func TestKajiDaemonUpdateIdleGateVisualAcceptance(t *testing.T) {
 	// Settings > General names the work that holds the restart and offers the daily cap.
 	ui.Press("id:nav-settings")
 	ui.WaitFor("id:screen-settings", 3*time.Second)
-	ui.Press("id:settings-nav-general")
+	ui.Press("id:settings-nav-daemon")
 	ui.WaitFor("id:settings-daemon-running-work", 3*time.Second)
 	ui.WaitFor("id:settings-daemon-update-restarts", 3*time.Second)
 	ui.ScrollIntoView("id:settings-daemon-update-restarts-row")

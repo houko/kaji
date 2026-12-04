@@ -11,7 +11,6 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater"
-	"github.com/yldm/kaji/internal/localdaemon"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/internal/ui/shortcuts"
@@ -76,7 +75,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 			TestID:    "settings-nav-" + sec.ID,
 			LabelFunc: label,
 			OnPress:   func(core.PressEvent) { app.SettingsSection.Set(sec.ID) },
-			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 10), CornerRadius: 8},
+			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(5, 10), CornerRadius: 8},
 			StyleFunc: func() core.Style {
 				if app.SettingsSection.Get() == sec.ID {
 					return core.Style{Background: colors.Now().Selection, Color: colors.Text()}
@@ -96,7 +95,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 		stripRows = append(stripRows, navRow(sec))
 		if sec.Group != group {
 			group = sec.Group
-			heading := core.View{Style: core.Style{Padding: core.Edges{Left: 10, Right: 10, Top: 12, Bottom: 4}}}
+			heading := core.View{Style: core.Style{Padding: core.Edges{Left: 10, Right: 10, Top: 10, Bottom: 2}}}
 			if group != "" {
 				g := group
 				heading.TestID = "settings-group-" + string(g)
