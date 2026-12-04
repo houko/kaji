@@ -415,10 +415,18 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		}
 	}
 
+	// narrowed is whether the palette opened on the files, the composer's commands or the workspaces. The modes are read only while it is open, so resetting them as it closes builds no new dialog in the middle of its closing motion.
+	wasNarrowed := false
+	narrowed := core.NewMemo(cx, func() bool {
+		if app.CommandOpen.Get() {
+			wasNarrowed = sh.CommandFilesOnly.Get() || sh.CommandComposerOnly.Get() || sh.CommandWorkspacesOnly.Get()
+		}
+		return wasNarrowed
+	})
 	// The placeholder names the prefixes where they work, so it follows the palette's mode, which is set as it opens.
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		placeholder := locales.CommandSearchPrefixes(cx)
-		if sh.CommandFilesOnly.Get() || sh.CommandComposerOnly.Get() || sh.CommandWorkspacesOnly.Get() {
+		if narrowed.Get() {
 			placeholder = locales.CommandSearchPlaceholder(cx)
 		}
 		return ui.CommandDialog{
