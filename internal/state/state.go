@@ -36,8 +36,11 @@ const (
 	NavWorkspace NavSection = "workspace"
 	NavFleet     NavSection = "fleet"
 	// NavBots is the former Bots screen, kept as an alias that reads as NavHome (Canonical).
-	NavBots      NavSection = "bots"
-	NavProjects  NavSection = "projects"
+	NavBots     NavSection = "bots"
+	NavProjects NavSection = "projects"
+	// NavAutomations holds the schedules and the workflows, on the tab AutomationsTab names.
+	NavAutomations NavSection = "automations"
+	// NavSessions, NavSchedules, NavWorkflows and NavUsage are former destinations, kept as aliases a saved destination is read through (MigrateActiveNav).
 	NavSessions  NavSection = "sessions"
 	NavSchedules NavSection = "schedules"
 	NavWorkflows NavSection = "workflows"
@@ -147,7 +150,10 @@ type AppState struct {
 	// Shell & Navigation
 	ActiveNav *core.Signal[NavSection]
 	// NavPref remembers the last destination for the next launch (LandingNav).
-	NavPref          *core.Persisted[string]
+	NavPref *core.Persisted[string]
+	// AutomationsTab is the Automations tab that shows (AutomationsSchedules, AutomationsWorkflows), ProjectsTab the Projects one (ProjectsTabList, ProjectsTabCleanup, ProjectsTabArchived).
+	AutomationsTab   *core.Signal[string]
+	ProjectsTab      *core.Signal[string]
 	SidebarOpen      *core.Signal[bool]
 	ExplorerOpen     *core.Signal[bool]
 	ExplorerTab      *core.Signal[string] // "files" | "ports"
@@ -309,6 +315,8 @@ type AppState struct {
 	LightboxAttachment  *core.Signal[*protocol.AgentAttachment]
 	ModelBrowserOpen    *core.Signal[bool]
 	ImportSessionOpen   *core.Signal[bool]
+	// UsageOpen shows the Usage dialog over the current destination.
+	UsageOpen           *core.Signal[bool]
 	VoiceOverlayOpen    *core.Signal[bool]
 	VoiceLevel          *core.Signal[float32]
 	VoiceMuted          *core.Signal[bool]
@@ -325,7 +333,7 @@ type AppState struct {
 	// Orca ADE Extensions: Fleet Dashboard, Kanban, Parallel Arena, Ports, Workspace Env, Design Mode, Split Terminal, Issues
 	SidebarActiveFirst   *core.Signal[bool]
 	SidebarGroupByProj   *core.Signal[bool]
-	FleetViewMode        *core.Signal[string] // "lanes" | "kanban" | FleetViewCleanup
+	FleetViewMode        *core.Signal[string] // "lanes" | "kanban"
 	ArenaLauncherOpen    *core.Signal[bool]
 	ListeningPorts       *core.Signal[[]protocol.ListeningPort]
 	WorkspaceEnv         *core.Signal[map[string]string]
@@ -544,6 +552,9 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		LightboxAttachment:   core.NewSignal[*protocol.AgentAttachment](cx, nil),
 		ModelBrowserOpen:     core.NewSignal(cx, false),
 		ImportSessionOpen:    core.NewSignal(cx, false),
+		UsageOpen:            core.NewSignal(cx, false),
+		AutomationsTab:       core.NewSignal(cx, AutomationsSchedules),
+		ProjectsTab:          core.NewSignal(cx, ProjectsTabList),
 		VoiceOverlayOpen:     core.NewSignal(cx, false),
 		VoiceLevel:           core.NewSignal(cx, float32(0)),
 		VoiceMuted:           core.NewSignal(cx, false),
@@ -588,7 +599,11 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.FileViewerPrefs = core.NewPersisted(cx, "kaji.fileViewers", map[string]string{}, core.PersistOptions{})
 	s.MergeMethod = core.NewPersisted(cx, "kaji.mergeMethod", protocol.MergeMethodSquash, core.PersistOptions{})
 	s.RevealFilePath = core.NewSignal(cx, "")
-	s.ActiveNav = core.NewSignal(cx, LandingNav(s.NavPref.GetUntracked()))
+	landing, open := LandingNav(s.NavPref.GetUntracked())
+	s.ActiveNav = core.NewSignal(cx, landing)
+	if open != nil {
+		open(s)
+	}
 	s.rememberNav(cx)
 
 	s.Browser = newBrowserState(s)

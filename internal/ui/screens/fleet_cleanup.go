@@ -24,8 +24,8 @@ const (
 	cleanupColReclaimable = 92
 )
 
-// fleetCleanupView is the Fleet screen's cleanup tab: every worktree workspace with its verdict and evidence, facet chips, a sort, multi-select with the archive risk confirmation, per-row failures with retry, and the kept branches review (Orca Clean up workspaces).
-func fleetCleanupView(cx *core.Scope, app *state.AppState) core.Node {
+// cleanupView is the workspace cleanup on Projects' Cleanup tab: every worktree workspace with its verdict and evidence, facet chips, a sort, multi-select with the archive risk confirmation, per-row failures with retry, and the kept branches review (Orca Clean up workspaces).
+func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	cl := app.Cleanup
 	cx.Effect(func() {

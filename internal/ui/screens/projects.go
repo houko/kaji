@@ -99,303 +99,322 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				}),
+			screenTabs(cx, "projects-tabs", func() []ui.Option[string] {
+				return []ui.Option[string]{
+					{Value: state.ProjectsTabList, Label: locales.NavProjects(cx), TestID: "projects-tab-projects"},
+					{Value: state.ProjectsTabCleanup, Label: locales.FleetViewCleanup(cx), TestID: "projects-tab-cleanup"},
+					{Value: state.ProjectsTabArchived, Label: locales.SidebarArchived(cx), TestID: "projects-tab-archived"},
+				}
+			}, app.ProjectsTab, nil),
 			core.Show{
-				When: func() bool { return len(app.Projects.Get()) == 0 },
-				Then: func(cx *core.Scope) core.Node {
-					return core.Scroll{
-						Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
-						Children: []core.Node{
-							core.View{
-								Style: core.Style{Padding: core.All(16), AlignItems: core.AlignCenter},
-								Children: []core.Node{
-									core.View{
-										Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(640), Gap: 16},
-										Children: []core.Node{
-											centeredEmpty(cx, lucide.FolderGit2, func() string { return locales.ProjectsEmpty(cx) },
-												ui.Button{
-													TestID:   "projects-empty-add",
-													TextFunc: func() string { return locales.ProjectsAdd(cx) },
-													Variant:  ui.ButtonGhost,
-													OnPress:  func() { openAddProject(state.AddProjectFolder) },
-												}),
-											// Folders the user already ran agents in (Paseo project-suggestions in the projects empty state).
-											ui.FormSection{
-												TitleFunc: func() string { return locales.ShellSuggested(cx) },
-												Children: []core.Node{
-													core.View{Style: core.Style{Padding: core.All(10)}, Children: []core.Node{shellkit.SuggestionList(cx, app, nil)}},
-												},
-											},
-										},
-									},
-								},
-							},
-						},
-					}
-				},
+				When: func() bool { return app.ProjectsTab.Get() == state.ProjectsTabCleanup },
+				Then: func(cx *core.Scope) core.Node { return projectsCleanup(cx, app) },
 				Else: func(cx *core.Scope) core.Node {
-					return core.View{
-						Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
-						StyleFunc: func() core.Style {
-							if isCompact.Get() {
-								return core.Style{Direction: core.Column}
-							}
-							return core.Style{Direction: core.Row}
-						},
-						Children: []core.Node{
-							// Left list (desktop) / Top strip (mobile)
-							core.Scroll{
-								StyleFunc: func() core.Style {
-									if isCompact.Get() {
-										return core.Style{
-											Height:       core.Pt(110),
-											FlexShrink:   core.NoShrink,
-											Borders:      core.Edges{Bottom: 1},
-											Background:   theme.SidebarSurface(cx),
-											BorderColors: core.EdgeColors{Bottom: colors.Line()},
-										}
-									}
-									return core.Style{
-										Width:        core.Pt(240),
-										FlexShrink:   core.NoShrink,
-										Borders:      core.Edges{Right: 1},
-										Background:   theme.SidebarSurface(cx),
-										BorderColors: core.EdgeColors{Right: colors.Line()},
-									}
-								},
-								Children: []core.Node{
-									core.View{
-										Style: core.Style{Padding: core.All(8), Gap: 2},
-										Children: []core.Node{
-											core.Each(app.Projects.Get, func(p protocol.Project) string { return p.ID },
-												func(cx *core.Scope, item func() protocol.Project, _ func() int) core.Node {
-													sel := func() bool {
-														sp := selectedProj.Get()
-														return sp != nil && sp.ID == item().ID
-													}
-													return base.Button{
-														LabelFunc: func() string { return item().Name },
-														OnPress:   func(core.PressEvent) { app.SelectedProjID.Set(item().ID) },
-														Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 10), CornerRadius: 8},
-														StyleFunc: func() core.Style {
-															if sel() {
-																return core.Style{Background: colors.Now().Selection, Color: colors.Text()}
-															}
-															return core.Style{Color: colors.Muted()}
-														},
-														Children: []core.Node{
-															core.View{
-																Style: core.Style{Width: core.Pt(22), Height: core.Pt(22), CornerRadius: 5, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-																StyleFunc: func() core.Style {
-																	return core.Style{Background: theme.IdentityFill(theme.DeriveIdentityName(item().ID))}
-																},
-																Children: []core.Node{
-																	core.Text{
-																		ContentFunc: func() string {
-																			n := strings.TrimSpace(item().Name)
-																			if n == "" {
-																				return "P"
-																			}
-																			return strings.ToUpper(string([]rune(n)[0]))
-																		},
-																		Style: core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Color: core.RGB(0xffffff)},
-																	},
-																},
-															},
-															core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 1, Style: core.Style{FontSize: 13}},
-														},
-													}
-												}),
-										},
-									},
-								},
-							},
-							// Right detail column (max 720pt)
-							core.Scroll{
-								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
-								Children: []core.Node{
-									core.View{
-										Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
+					return core.Show{
+						When: func() bool { return app.ProjectsTab.Get() == state.ProjectsTabArchived },
+						Then: func(cx *core.Scope) core.Node { return projectsArchived(cx, app) },
+						Else: func(cx *core.Scope) core.Node {
+							return core.Show{
+								When: func() bool { return len(app.Projects.Get()) == 0 },
+								Then: func(cx *core.Scope) core.Node {
+									return core.Scroll{
+										Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 										Children: []core.Node{
 											core.View{
-												Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(720), Gap: 20},
+												Style: core.Style{Padding: core.All(16), AlignItems: core.AlignCenter},
 												Children: []core.Node{
-													ui.FormSection{
-														TitleFunc: func() string { return locales.ProjectsTitle(cx) },
-														Children: []core.Node{
-															ui.FormRow{
-																TitleFunc: func() string { return locales.ProjectsName(cx) },
-																Control: core.View{
-																	Style: core.Style{Width: core.Pt(260)},
-																	Children: []core.Node{
-																		ui.Input{Value: nameDraft.Get, OnChange: nameDraft.Set, LabelFunc: func() string { return locales.ProjectsName(cx) }},
-																	},
-																},
-															},
-															ui.FormRow{
-																TitleFunc: func() string { return locales.ProjectsPath(cx) },
-																DetailFunc: func() string {
-																	if p := selectedProj.Get(); p != nil {
-																		return p.Path
-																	}
-																	return ""
-																},
-															},
-															ui.FormRow{
-																TitleFunc: func() string { return locales.ProjectsWorktreeSetup(cx) },
-																Control: core.View{
-																	Style: core.Style{Width: core.Pt(260)},
-																	Children: []core.Node{
-																		ui.Input{Value: setupDraft.Get, OnChange: setupDraft.Set, Placeholder: "e.g. npm install", LabelFunc: func() string { return locales.ProjectsWorktreeSetup(cx) }},
-																	},
-																},
-															},
-															ui.FormRow{
-																TitleFunc: func() string { return locales.ProjectsSharedPaths(cx) },
-																Control: core.View{
-																	Style: core.Style{Width: core.Pt(260)},
-																	Children: []core.Node{
-																		ui.Input{TestID: "projects-shared-paths", Value: sharedDraft.Get, OnChange: sharedDraft.Set, Placeholder: "node_modules, .venv", LabelFunc: func() string { return locales.ProjectsSharedPaths(cx) }},
-																	},
-																},
-															},
-															ui.FormRow{
-																TitleFunc: func() string { return locales.ProjectsCleanup(cx) },
-																Control: ui.Select[protocol.ProjectCleanupMode]{
-																	TestID:   "projects-cleanup-mode",
-																	Value:    cleanupModeDraft.Get,
-																	OnChange: cleanupModeDraft.Set,
-																	Options: []ui.Option[protocol.ProjectCleanupMode]{
-																		{Value: protocol.ProjectCleanupInherit, Label: locales.ProjectsCleanupInherit(cx)},
-																		{Value: protocol.ProjectCleanupOff, Label: locales.ProjectsCleanupOff(cx)},
-																		{Value: protocol.ProjectCleanupCustom, Label: locales.ProjectsCleanupCustom(cx)},
-																	},
-																},
-															},
-															core.Show{
-																When: func() bool { return cleanupModeDraft.Get() == protocol.ProjectCleanupCustom },
-																Then: func(cx *core.Scope) core.Node {
-																	return core.Group(workspaceCleanupRuleRows(cx, "projects-cleanup", cleanupRulesDraft.Get, cleanupRulesDraft.Set))
-																},
-															},
-															ui.FormRow{
-																TitleFunc: func() string { return locales.ProjectsShipMode(cx) },
-																Control: ui.Select[protocol.ShipMode]{
-																	TestID:   "projects-ship-mode",
-																	Value:    shipModeDraft.Get,
-																	OnChange: shipModeDraft.Set,
-																	Options: []ui.Option[protocol.ShipMode]{
-																		{Value: protocol.ShipBranchPR, Label: locales.ProjectsShipBranchPR(cx)},
-																		{Value: protocol.ShipTrunk, Label: locales.ProjectsShipTrunk(cx)},
-																		{Value: protocol.ShipCustom, Label: locales.ProjectsShipCustom(cx)},
-																	},
-																},
-															},
-															core.Show{
-																When: func() bool { return shipModeDraft.Get() == protocol.ShipCustom },
-																Then: func(cx *core.Scope) core.Node {
-																	return ui.FormRow{
-																		TitleFunc: func() string { return locales.ProjectsShipPrompt(cx) },
-																		Control: core.View{
-																			Style: core.Style{Width: core.Pt(260)},
-																			Children: []core.Node{
-																				ui.Input{TestID: "projects-ship-prompt", Value: shipPromptDraft.Get, OnChange: shipPromptDraft.Set, Placeholder: "ship-staging", LabelFunc: func() string { return locales.ProjectsShipPrompt(cx) }},
-																			},
-																		},
-																	}
-																},
-															},
-														},
-													},
 													core.View{
-														Style: core.Style{Direction: core.Row, Gap: 8},
+														Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(640), Gap: 16},
 														Children: []core.Node{
-															ui.Button{
-																TextFunc: func() string { return locales.ActionSave(cx) },
-																Variant:  ui.ButtonPrimary,
-																OnPress: func() {
-																	p := selectedProj.GetUntracked()
-																	cl := app.Client()
-																	if p == nil || cl == nil {
-																		return
-																	}
-																	updated := *p
-																	updated.Name = strings.TrimSpace(nameDraft.GetUntracked())
-																	updated.WorktreeSetup = strings.TrimSpace(setupDraft.GetUntracked())
-																	updated.SharedPaths = shellkit.ParseSharedPaths(sharedDraft.GetUntracked())
-																	updated.ShipMode = shipModeDraft.GetUntracked()
-																	updated.ShipPrompt = ""
-																	if updated.ShipMode == protocol.ShipCustom {
-																		updated.ShipPrompt = strings.TrimSpace(shipPromptDraft.GetUntracked())
-																	}
-																	switch mode := cleanupModeDraft.GetUntracked(); mode {
-																	case protocol.ProjectCleanupInherit:
-																		updated.Cleanup = nil
-																	case protocol.ProjectCleanupCustom:
-																		rules := cleanupRulesDraft.GetUntracked()
-																		updated.Cleanup = &protocol.ProjectWorkspaceCleanup{Mode: mode, Rules: &rules}
-																	default:
-																		updated.Cleanup = &protocol.ProjectWorkspaceCleanup{Mode: mode}
-																	}
-																	go func() {
-																		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-																		defer cancel()
-																		if _, err := cl.UpdateProject(ctx, updated); err != nil {
-																			app.Scope.Post(func() { app.NotifyError(err.Error()) })
-																			return
-																		}
-																		app.Scope.Post(func() { app.NotifyInfo("Saved project") })
-																		app.RefreshAll()
-																	}()
-																},
-															},
-															ui.Button{
-																TextFunc: func() string { return locales.NewWorkspace(cx) },
-																Variant:  ui.ButtonSecondary,
-																OnPress: func() {
-																	if p := selectedProj.GetUntracked(); p != nil {
-																		app.CreateWorkspace(protocol.CreateWorkspaceRequest{
-																			ProjectID:      p.ID,
-																			Cwd:            p.Path,
-																			CreateWorktree: p.IsGitRepo,
-																		})
-																	}
-																},
-															},
-															ui.Button{
-																TextFunc: func() string { return locales.ProjectsRemove(cx) },
-																Variant:  ui.ButtonOutline,
-																OnPress: func() {
-																	p := selectedProj.GetUntracked()
-																	cl := app.Client()
-																	if p == nil || cl == nil {
-																		return
-																	}
-																	go func() {
-																		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-																		defer cancel()
-																		_ = cl.RemoveProject(ctx, p.ID)
-																		app.RefreshAll()
-																	}()
+															centeredEmpty(cx, lucide.FolderGit2, func() string { return locales.ProjectsEmpty(cx) },
+																ui.Button{
+																	TestID:   "projects-empty-add",
+																	TextFunc: func() string { return locales.ProjectsAdd(cx) },
+																	Variant:  ui.ButtonGhost,
+																	OnPress:  func() { openAddProject(state.AddProjectFolder) },
+																}),
+															// Folders the user already ran agents in (Paseo project-suggestions in the projects empty state).
+															ui.FormSection{
+																TitleFunc: func() string { return locales.ShellSuggested(cx) },
+																Children: []core.Node{
+																	core.View{Style: core.Style{Padding: core.All(10)}, Children: []core.Node{shellkit.SuggestionList(cx, app, nil)}},
 																},
 															},
 														},
 													},
-													secretsview.Section(cx, app, secretsview.Options{
-														TestID: "projects-secrets",
-														Scope:  protocol.SecretScopeProject,
-														ScopeID: func() string {
-															if p := selectedProj.Get(); p != nil {
-																return p.ID
-															}
-															return ""
-														},
-													}),
 												},
 											},
 										},
-									},
+									}
 								},
-							},
+								Else: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+										StyleFunc: func() core.Style {
+											if isCompact.Get() {
+												return core.Style{Direction: core.Column}
+											}
+											return core.Style{Direction: core.Row}
+										},
+										Children: []core.Node{
+											// Left list (desktop) / Top strip (mobile)
+											core.Scroll{
+												StyleFunc: func() core.Style {
+													if isCompact.Get() {
+														return core.Style{
+															Height:       core.Pt(110),
+															FlexShrink:   core.NoShrink,
+															Borders:      core.Edges{Bottom: 1},
+															Background:   theme.SidebarSurface(cx),
+															BorderColors: core.EdgeColors{Bottom: colors.Line()},
+														}
+													}
+													return core.Style{
+														Width:        core.Pt(240),
+														FlexShrink:   core.NoShrink,
+														Borders:      core.Edges{Right: 1},
+														Background:   theme.SidebarSurface(cx),
+														BorderColors: core.EdgeColors{Right: colors.Line()},
+													}
+												},
+												Children: []core.Node{
+													core.View{
+														Style: core.Style{Padding: core.All(8), Gap: 2},
+														Children: []core.Node{
+															core.Each(app.Projects.Get, func(p protocol.Project) string { return p.ID },
+																func(cx *core.Scope, item func() protocol.Project, _ func() int) core.Node {
+																	sel := func() bool {
+																		sp := selectedProj.Get()
+																		return sp != nil && sp.ID == item().ID
+																	}
+																	return base.Button{
+																		LabelFunc: func() string { return item().Name },
+																		OnPress:   func(core.PressEvent) { app.SelectedProjID.Set(item().ID) },
+																		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 10), CornerRadius: 8},
+																		StyleFunc: func() core.Style {
+																			if sel() {
+																				return core.Style{Background: colors.Now().Selection, Color: colors.Text()}
+																			}
+																			return core.Style{Color: colors.Muted()}
+																		},
+																		Children: []core.Node{
+																			core.View{
+																				Style: core.Style{Width: core.Pt(22), Height: core.Pt(22), CornerRadius: 5, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+																				StyleFunc: func() core.Style {
+																					return core.Style{Background: theme.IdentityFill(theme.DeriveIdentityName(item().ID))}
+																				},
+																				Children: []core.Node{
+																					core.Text{
+																						ContentFunc: func() string {
+																							n := strings.TrimSpace(item().Name)
+																							if n == "" {
+																								return "P"
+																							}
+																							return strings.ToUpper(string([]rune(n)[0]))
+																						},
+																						Style: core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Color: core.RGB(0xffffff)},
+																					},
+																				},
+																			},
+																			core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 1, Style: core.Style{FontSize: 13}},
+																		},
+																	}
+																}),
+														},
+													},
+												},
+											},
+											// Right detail column (max 720pt)
+											core.Scroll{
+												Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+												Children: []core.Node{
+													core.View{
+														Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
+														Children: []core.Node{
+															core.View{
+																Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(720), Gap: 20},
+																Children: []core.Node{
+																	ui.FormSection{
+																		TitleFunc: func() string { return locales.ProjectsTitle(cx) },
+																		Children: []core.Node{
+																			ui.FormRow{
+																				TitleFunc: func() string { return locales.ProjectsName(cx) },
+																				Control: core.View{
+																					Style: core.Style{Width: core.Pt(260)},
+																					Children: []core.Node{
+																						ui.Input{Value: nameDraft.Get, OnChange: nameDraft.Set, LabelFunc: func() string { return locales.ProjectsName(cx) }},
+																					},
+																				},
+																			},
+																			ui.FormRow{
+																				TitleFunc: func() string { return locales.ProjectsPath(cx) },
+																				DetailFunc: func() string {
+																					if p := selectedProj.Get(); p != nil {
+																						return p.Path
+																					}
+																					return ""
+																				},
+																			},
+																			ui.FormRow{
+																				TitleFunc: func() string { return locales.ProjectsWorktreeSetup(cx) },
+																				Control: core.View{
+																					Style: core.Style{Width: core.Pt(260)},
+																					Children: []core.Node{
+																						ui.Input{Value: setupDraft.Get, OnChange: setupDraft.Set, Placeholder: "e.g. npm install", LabelFunc: func() string { return locales.ProjectsWorktreeSetup(cx) }},
+																					},
+																				},
+																			},
+																			ui.FormRow{
+																				TitleFunc: func() string { return locales.ProjectsSharedPaths(cx) },
+																				Control: core.View{
+																					Style: core.Style{Width: core.Pt(260)},
+																					Children: []core.Node{
+																						ui.Input{TestID: "projects-shared-paths", Value: sharedDraft.Get, OnChange: sharedDraft.Set, Placeholder: "node_modules, .venv", LabelFunc: func() string { return locales.ProjectsSharedPaths(cx) }},
+																					},
+																				},
+																			},
+																			ui.FormRow{
+																				TitleFunc: func() string { return locales.ProjectsCleanup(cx) },
+																				Control: ui.Select[protocol.ProjectCleanupMode]{
+																					TestID:   "projects-cleanup-mode",
+																					Value:    cleanupModeDraft.Get,
+																					OnChange: cleanupModeDraft.Set,
+																					Options: []ui.Option[protocol.ProjectCleanupMode]{
+																						{Value: protocol.ProjectCleanupInherit, Label: locales.ProjectsCleanupInherit(cx)},
+																						{Value: protocol.ProjectCleanupOff, Label: locales.ProjectsCleanupOff(cx)},
+																						{Value: protocol.ProjectCleanupCustom, Label: locales.ProjectsCleanupCustom(cx)},
+																					},
+																				},
+																			},
+																			core.Show{
+																				When: func() bool { return cleanupModeDraft.Get() == protocol.ProjectCleanupCustom },
+																				Then: func(cx *core.Scope) core.Node {
+																					return core.Group(workspaceCleanupRuleRows(cx, "projects-cleanup", cleanupRulesDraft.Get, cleanupRulesDraft.Set))
+																				},
+																			},
+																			ui.FormRow{
+																				TitleFunc: func() string { return locales.ProjectsShipMode(cx) },
+																				Control: ui.Select[protocol.ShipMode]{
+																					TestID:   "projects-ship-mode",
+																					Value:    shipModeDraft.Get,
+																					OnChange: shipModeDraft.Set,
+																					Options: []ui.Option[protocol.ShipMode]{
+																						{Value: protocol.ShipBranchPR, Label: locales.ProjectsShipBranchPR(cx)},
+																						{Value: protocol.ShipTrunk, Label: locales.ProjectsShipTrunk(cx)},
+																						{Value: protocol.ShipCustom, Label: locales.ProjectsShipCustom(cx)},
+																					},
+																				},
+																			},
+																			core.Show{
+																				When: func() bool { return shipModeDraft.Get() == protocol.ShipCustom },
+																				Then: func(cx *core.Scope) core.Node {
+																					return ui.FormRow{
+																						TitleFunc: func() string { return locales.ProjectsShipPrompt(cx) },
+																						Control: core.View{
+																							Style: core.Style{Width: core.Pt(260)},
+																							Children: []core.Node{
+																								ui.Input{TestID: "projects-ship-prompt", Value: shipPromptDraft.Get, OnChange: shipPromptDraft.Set, Placeholder: "ship-staging", LabelFunc: func() string { return locales.ProjectsShipPrompt(cx) }},
+																							},
+																						},
+																					}
+																				},
+																			},
+																		},
+																	},
+																	core.View{
+																		Style: core.Style{Direction: core.Row, Gap: 8},
+																		Children: []core.Node{
+																			ui.Button{
+																				TextFunc: func() string { return locales.ActionSave(cx) },
+																				Variant:  ui.ButtonPrimary,
+																				OnPress: func() {
+																					p := selectedProj.GetUntracked()
+																					cl := app.Client()
+																					if p == nil || cl == nil {
+																						return
+																					}
+																					updated := *p
+																					updated.Name = strings.TrimSpace(nameDraft.GetUntracked())
+																					updated.WorktreeSetup = strings.TrimSpace(setupDraft.GetUntracked())
+																					updated.SharedPaths = shellkit.ParseSharedPaths(sharedDraft.GetUntracked())
+																					updated.ShipMode = shipModeDraft.GetUntracked()
+																					updated.ShipPrompt = ""
+																					if updated.ShipMode == protocol.ShipCustom {
+																						updated.ShipPrompt = strings.TrimSpace(shipPromptDraft.GetUntracked())
+																					}
+																					switch mode := cleanupModeDraft.GetUntracked(); mode {
+																					case protocol.ProjectCleanupInherit:
+																						updated.Cleanup = nil
+																					case protocol.ProjectCleanupCustom:
+																						rules := cleanupRulesDraft.GetUntracked()
+																						updated.Cleanup = &protocol.ProjectWorkspaceCleanup{Mode: mode, Rules: &rules}
+																					default:
+																						updated.Cleanup = &protocol.ProjectWorkspaceCleanup{Mode: mode}
+																					}
+																					go func() {
+																						ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+																						defer cancel()
+																						if _, err := cl.UpdateProject(ctx, updated); err != nil {
+																							app.Scope.Post(func() { app.NotifyError(err.Error()) })
+																							return
+																						}
+																						app.Scope.Post(func() { app.NotifyInfo("Saved project") })
+																						app.RefreshAll()
+																					}()
+																				},
+																			},
+																			ui.Button{
+																				TextFunc: func() string { return locales.NewWorkspace(cx) },
+																				Variant:  ui.ButtonSecondary,
+																				OnPress: func() {
+																					if p := selectedProj.GetUntracked(); p != nil {
+																						app.CreateWorkspace(protocol.CreateWorkspaceRequest{
+																							ProjectID:      p.ID,
+																							Cwd:            p.Path,
+																							CreateWorktree: p.IsGitRepo,
+																						})
+																					}
+																				},
+																			},
+																			ui.Button{
+																				TextFunc: func() string { return locales.ProjectsRemove(cx) },
+																				Variant:  ui.ButtonOutline,
+																				OnPress: func() {
+																					p := selectedProj.GetUntracked()
+																					cl := app.Client()
+																					if p == nil || cl == nil {
+																						return
+																					}
+																					go func() {
+																						ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+																						defer cancel()
+																						_ = cl.RemoveProject(ctx, p.ID)
+																						app.RefreshAll()
+																					}()
+																				},
+																			},
+																		},
+																	},
+																	secretsview.Section(cx, app, secretsview.Options{
+																		TestID: "projects-secrets",
+																		Scope:  protocol.SecretScopeProject,
+																		ScopeID: func() string {
+																			if p := selectedProj.Get(); p != nil {
+																				return p.ID
+																			}
+																			return ""
+																		},
+																	}),
+																},
+															},
+														},
+													},
+												},
+											},
+										},
+									}
+								},
+							}
 						},
 					}
 				},

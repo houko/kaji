@@ -277,8 +277,8 @@ func formControl(child core.Node) core.Node {
 	return core.View{Style: core.Style{Width: core.Pt(280)}, Children: []core.Node{child}}
 }
 
-// SchedulesScreen manages scheduled agents and heartbeats: cron or interval cadence, new-agent or existing-agent targets, run limits and run history.
-func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
+// schedulesTab is Automations' Schedules tab, its actions and its body: scheduled agents and heartbeats with cron or interval cadence, new-agent or existing-agent targets, run limits and run history.
+func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node) {
 	showForm := core.NewSignal(cx, false)
 	form := newScheduleForm(cx)
 
@@ -681,25 +681,24 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 
-	return core.View{
+	actions := ui.Button{
+		TestID:   "schedules-new-btn",
+		TextFunc: func() string { return locales.SchedulesCreate(cx) },
+		Icon:     lucide.Plus,
+		Variant:  ui.ButtonSecondary,
+		Size:     ui.SizeSmall,
+		OnPress: func() {
+			if showForm.GetUntracked() {
+				showForm.Set(false)
+				return
+			}
+			openCreate()
+		},
+	}
+	return actions, core.View{
 		TestID: "screen-schedules",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			screenHeader(cx, app, lucide.Clock, func() string { return locales.SchedulesTitle(cx) },
-				ui.Button{
-					TestID:   "schedules-new-btn",
-					TextFunc: func() string { return locales.SchedulesCreate(cx) },
-					Icon:     lucide.Plus,
-					Variant:  ui.ButtonSecondary,
-					Size:     ui.SizeSmall,
-					OnPress: func() {
-						if showForm.GetUntracked() {
-							showForm.Set(false)
-							return
-						}
-						openCreate()
-					},
-				}),
 			core.Scroll{
 				Style: core.Style{FlexGrow: 1},
 				Children: []core.Node{
@@ -789,17 +788,6 @@ func SchedulesScreen(cx *core.Scope, app *state.AppState) core.Node {
 // scheduleCard renders one schedule with its cadence, state, target and actions.
 func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Schedule, onEdit func(protocol.Schedule)) core.Node {
 	colors := ui.ColorsOf(cx)
-	do := func(fn func(ctx context.Context) error) {
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			if err := fn(ctx); err != nil {
-				app.Scope.Post(func() { app.NotifyError(err.Error()) })
-				return
-			}
-			app.RefreshAll()
-		}()
-	}
 	meta := func() string {
 		sc := item()
 		var parts []string
@@ -929,20 +917,7 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 												Icon:     lucide.Play,
 												Variant:  ui.ButtonSecondary,
 												Size:     ui.SizeSmall,
-												OnPress: func() {
-													cl := app.Client()
-													if cl == nil {
-														return
-													}
-													id := item().ID
-													do(func(ctx context.Context) error {
-														if _, err := cl.RunScheduleOnce(ctx, id); err != nil {
-															return err
-														}
-														app.LoadScheduleRuns(id)
-														return nil
-													})
-												},
+												OnPress:  func() { app.RunScheduleNow(item().ID) },
 											},
 											ui.Button{
 												TestID: "schedule-pause-" + item().ID,
@@ -954,18 +929,7 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 												},
 												Variant: ui.ButtonOutline,
 												Size:    ui.SizeSmall,
-												OnPress: func() {
-													cl := app.Client()
-													if cl == nil {
-														return
-													}
-													sc := item()
-													sc.Paused = !sc.Paused
-													do(func(ctx context.Context) error {
-														_, err := cl.UpdateSchedule(ctx, sc)
-														return err
-													})
-												},
+												OnPress: func() { app.SetSchedulePaused(item(), !item().Paused) },
 											},
 										},
 									}
@@ -982,14 +946,7 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 								Icon:      lucide.Trash,
 								Size:      28,
 								LabelFunc: func() string { return locales.SchedulesDelete(cx) },
-								OnPress: func() {
-									cl := app.Client()
-									if cl == nil {
-										return
-									}
-									id := item().ID
-									do(func(ctx context.Context) error { return cl.DeleteSchedule(ctx, id) })
-								},
+								OnPress:   func() { app.DeleteSchedule(item().ID) },
 							},
 						},
 					},

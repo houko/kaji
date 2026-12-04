@@ -3,6 +3,7 @@ package screens
 import (
 	"fmt"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -13,8 +14,8 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// UsageScreen displays multi-provider quota utilization windows, token totals, and USD spend, and on its Resources tab the memory and CPU of every agent, terminal and script.
-func UsageScreen(cx *core.Scope, app *state.AppState) core.Node {
+// UsageDialog shows over the current destination while UsageOpen is on: multi-provider quota utilization windows, token totals, and USD spend, and on its Resources tab the memory and CPU of every agent, terminal and script. Closing it leaves the user where they were.
+func UsageDialog(cx *core.Scope, app *state.AppState) core.Node {
 	tab := app.Resources.UsageTab
 	refresh := func() {
 		if tab.GetUntracked() == state.UsageTabResources {
@@ -23,46 +24,60 @@ func UsageScreen(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		app.RefreshUsage(true)
 	}
+	cx.Effect(func() {
+		if app.UsageOpen.Get() {
+			cx.Untrack(func() { app.RefreshUsage(false) })
+		}
+	})
 
-	return core.View{
-		TestID: "screen-usage",
-		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+	return ui.Dialog{
+		TestID:       "usage-modal",
+		Open:         app.UsageOpen.Get,
+		OnOpenChange: func(open bool, _ base.Reason) { app.UsageOpen.Set(open) },
+		TitleFunc:    func() string { return locales.UsageTitle(cx) },
 		Children: []core.Node{
-			screenHeader(cx, app, lucide.Gauge, func() string { return locales.UsageTitle(cx) },
-				ui.Button{
-					TestID:   "usage-refresh-btn",
-					TextFunc: func() string { return locales.UsageRefresh(cx) },
-					Icon:     lucide.RefreshCw,
-					Variant:  ui.ButtonOutline,
-					Size:     ui.SizeSmall,
-					OnPress:  refresh,
-				}),
-			core.Scroll{
-				Style: core.Style{FlexGrow: 1},
+			core.View{
+				TestID: "screen-usage",
+				StyleFunc: func() core.Style {
+					win := cx.Env().Window()
+					if win.Width > 0 && win.Width < theme.CompactBreakpoint {
+						return core.Style{Gap: 16, Width: core.Pct(100)}
+					}
+					return core.Style{Gap: 16, Width: core.Pt(min(780, max(560, win.Width-120)))}
+				},
 				Children: []core.Node{
 					core.View{
-						Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 						Children: []core.Node{
-							core.View{
-								Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(780), Gap: 16},
-								Children: []core.Node{
-									ui.Tabs[string]{
-										TestID: "usage-tabs",
-										OptionsFunc: func() []ui.Option[string] {
-											return []ui.Option[string]{
-												{Value: state.UsageTabQuotas, Label: locales.UsageTabQuotas(cx), TestID: "usage-tab-quotas"},
-												{Value: state.UsageTabResources, Label: locales.UsageTabResources(cx), TestID: "usage-tab-resources"},
-											}
-										},
-										Value:    tab.Get,
-										OnChange: tab.Set,
-									},
-									core.Show{
-										When: func() bool { return tab.Get() == state.UsageTabResources },
-										Then: func(cx *core.Scope) core.Node { return usageview.Resources(cx, app) },
-										Else: func(cx *core.Scope) core.Node { return usageQuotas(cx, app) },
-									},
+							ui.Tabs[string]{
+								TestID: "usage-tabs",
+								OptionsFunc: func() []ui.Option[string] {
+									return []ui.Option[string]{
+										{Value: state.UsageTabQuotas, Label: locales.UsageTabQuotas(cx), TestID: "usage-tab-quotas"},
+										{Value: state.UsageTabResources, Label: locales.UsageTabResources(cx), TestID: "usage-tab-resources"},
+									}
 								},
+								Value:    tab.Get,
+								OnChange: tab.Set,
+							},
+							ui.IconButton{
+								TestID:    "usage-refresh-btn",
+								Icon:      lucide.RefreshCw,
+								Size:      28,
+								LabelFunc: func() string { return locales.UsageRefresh(cx) },
+								OnPress:   refresh,
+							},
+						},
+					},
+					core.Scroll{
+						StyleFunc: func() core.Style {
+							return core.Style{MaxHeight: core.Pt(max(240, cx.Env().Window().Height-240))}
+						},
+						Children: []core.Node{
+							core.Show{
+								When: func() bool { return tab.Get() == state.UsageTabResources },
+								Then: func(cx *core.Scope) core.Node { return usageview.Resources(cx, app) },
+								Else: func(cx *core.Scope) core.Node { return usageQuotas(cx, app) },
 							},
 						},
 					},

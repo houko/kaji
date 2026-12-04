@@ -157,33 +157,46 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 		return w > 0 && w < theme.CompactBreakpoint
 	})
 
-	kpiCard := func(testID string, icon func() *core.SVG, label func() string, val func() string, accent func() core.Color) core.Node {
-		return core.View{
-			TestID: testID,
-			Style: core.Style{
-				FlexGrow:     1,
-				Padding:      core.Symmetric(10, 12),
-				CornerRadius: 10,
-				BorderWidth:  1,
-				Gap:          4,
-			},
-			StyleFunc: func() core.Style {
-				minW := core.Pt(120)
-				if isCompact.Get() {
-					minW = core.Pt(104)
-				}
-				return core.Style{MinWidth: minW, Background: colors.Inset(), BorderColor: colors.Line()}
-			},
-			Children: []core.Node{
-				core.View{
-					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-					Children: []core.Node{
-						ui.Icon(icon, 14, accent),
-						ui.Textf(label, 11.5, ui.Medium, colors.Muted),
-					},
+	// kpiCard is one counter; one with a Home section opens Home on that section alone (HomeState.Filter).
+	kpiCard := func(testID string, icon func() *core.SVG, label func() string, val func() string, accent func() core.Color, homeSection string) core.Node {
+		style := core.Style{
+			FlexGrow:     1,
+			Padding:      core.Symmetric(10, 12),
+			CornerRadius: 10,
+			BorderWidth:  1,
+			Gap:          4,
+		}
+		styleFunc := func() core.Style {
+			minW := core.Pt(120)
+			if isCompact.Get() {
+				minW = core.Pt(104)
+			}
+			st := core.Style{MinWidth: minW, Background: colors.Inset(), BorderColor: colors.Line()}
+			if homeSection != "" {
+				st.Hover = &core.Style{BorderColor: colors.Border()}
+			}
+			return st
+		}
+		children := []core.Node{
+			core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+				Children: []core.Node{
+					ui.Icon(icon, 14, accent),
+					ui.Textf(label, 11.5, ui.Medium, colors.Muted),
 				},
-				ui.Textf(val, 20, ui.Semibold, colors.Text),
 			},
+			ui.Textf(val, 20, ui.Semibold, colors.Text),
+		}
+		if homeSection == "" {
+			return core.View{TestID: testID, Style: style, StyleFunc: styleFunc, Children: children}
+		}
+		return base.Button{
+			TestID:    testID,
+			LabelFunc: func() string { return label() + " " + val() },
+			OnPress:   func(core.PressEvent) { app.Home.ShowFiltered(homeSection) },
+			Style:     style,
+			StyleFunc: styleFunc,
+			Children:  children,
 		}
 	}
 
@@ -271,8 +284,15 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 												Children: []core.Node{
 													viewTab("fleet-tab-lanes", "lanes", lucide.Activity, func() string { return locales.FleetViewLanes(cx) }),
 													viewTab("fleet-tab-kanban", "kanban", lucide.LayoutGrid, func() string { return locales.FleetViewKanban(cx) }),
-													viewTab("fleet-tab-cleanup", state.FleetViewCleanup, lucide.BrushCleaning, func() string { return locales.FleetViewCleanup(cx) }),
 												},
+											},
+											ui.Button{
+												TestID:   "fleet-open-cleanup",
+												TextFunc: func() string { return locales.FleetViewCleanup(cx) },
+												Icon:     lucide.BrushCleaning,
+												Variant:  ui.ButtonGhost,
+												Size:     ui.SizeSmall,
+												OnPress:  func() { app.OpenProjects(state.ProjectsTabCleanup) },
 											},
 											core.Show{
 												When: func() bool { return !isCompact.Get() },
@@ -298,25 +318,25 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 								Children: []core.Node{
 									kpiCard("fleet-kpi-running", lucide.Play, func() string { return locales.FleetKpiRunning(cx) },
 										func() string { return fmt.Sprintf("%d", kpiCounts.Get().running) },
-										func() core.Color { return theme.DotRunning(cx.Dark()) }),
+										func() core.Color { return theme.DotRunning(cx.Dark()) }, state.HomeWorking),
 									kpiCard("fleet-kpi-attention", lucide.ShieldAlert, func() string { return locales.FleetKpiAttention(cx) },
 										func() string { return fmt.Sprintf("%d", kpiCounts.Get().attention) },
-										func() core.Color { return theme.DotWarning(cx.Dark()) }),
+										func() core.Color { return theme.DotWarning(cx.Dark()) }, state.HomeNeedsYou),
 									kpiCard("fleet-kpi-review", lucide.GitPullRequest, func() string { return locales.FleetKpiReview(cx) },
 										func() string { return fmt.Sprintf("%d", kpiCounts.Get().review) },
-										colors.Accent),
+										colors.Accent, state.HomeReady),
 									kpiCard("fleet-kpi-done", lucide.Check, func() string { return locales.FleetKpiDone(cx) },
 										func() string { return fmt.Sprintf("%d", kpiCounts.Get().done) },
-										func() core.Color { return theme.DotSuccess(cx.Dark()) }),
+										func() core.Color { return theme.DotSuccess(cx.Dark()) }, ""),
 									kpiCard("fleet-kpi-ports", lucide.Globe, func() string { return locales.FleetKpiPorts(cx) },
 										func() string { return fmt.Sprintf("%d", kpiCounts.Get().ports) },
-										colors.Muted),
+										colors.Muted, ""),
 								},
 							},
 
-							// Parallel Worktree Arena Comparison Groups (shown whenever parallel lanes exist, except on the cleanup tab)
+							// Parallel Worktree Arena Comparison Groups (shown whenever parallel lanes exist)
 							core.Show{
-								When: func() bool { return len(arenaGroups.Get()) > 0 && app.FleetViewMode.Get() != state.FleetViewCleanup },
+								When: func() bool { return len(arenaGroups.Get()) > 0 },
 								Then: func(cx *core.Scope) core.Node {
 									return core.View{
 										TestID: "fleet-arena-section",
@@ -369,20 +389,14 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 
-							// Main Body: Active-First Lanes, 4-Column Kanban Board OR workspace cleanup
+							// Main Body: Active-First Lanes or 4-Column Kanban Board
 							core.Show{
-								When: func() bool { return app.FleetViewMode.Get() == state.FleetViewCleanup },
-								Then: func(cx *core.Scope) core.Node { return fleetCleanupView(cx, app) },
+								When: func() bool { return app.FleetViewMode.Get() == "kanban" },
+								Then: func(cx *core.Scope) core.Node {
+									return fleetKanbanBoard(cx, app, activeWorkspaces.Get, isCompact.Get)
+								},
 								Else: func(cx *core.Scope) core.Node {
-									return core.Show{
-										When: func() bool { return app.FleetViewMode.Get() == "kanban" },
-										Then: func(cx *core.Scope) core.Node {
-											return fleetKanbanBoard(cx, app, activeWorkspaces.Get, isCompact.Get)
-										},
-										Else: func(cx *core.Scope) core.Node {
-											return fleetActiveLanes(cx, app, activeWorkspaces.Get)
-										},
-									}
+									return fleetActiveLanes(cx, app, activeWorkspaces.Get)
 								},
 							},
 						},

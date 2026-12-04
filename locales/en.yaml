@@ -16,6 +16,8 @@ navSessions:
   message: Sessions
 navSchedules:
   message: Schedules
+navAutomations:
+  message: Automations
 navPlugins:
   message: Plugins
 navSettings:
@@ -308,6 +310,10 @@ workspaceTasks:
   message: "Tasks"
 workspaceStatusMore:
   message: "{count, plural, one {# more notice} other {# more notices}}"
+workspaceAutomations:
+  message: "{count, plural, one {# automation} other {# automations}}"
+workspaceAutomationsOpen:
+  message: Open in Automations
 agentMoveProposalDismiss:
   message: "Decline"
 agentPRChecksFailed:
@@ -662,6 +668,8 @@ projectsTitle:
   message: Projects
 projectsEmpty:
   message: No projects yet
+projectsArchivedEmpty:
+  message: No archived workspaces
 projectsAdd:
   message: Add project
 projectsSelectPrompt:
@@ -1106,6 +1114,8 @@ modelBrowserPlaceholder:
   message: Search models across all providers…
 importSessionTitle:
   message: Import Historical Session
+paletteResumeSession:
+  message: Resume session
 importSessionPlaceholder:
   message: Filter sessions by title, provider, or path…
 voiceOverlayTitle:
@@ -3776,6 +3786,8 @@ homeDenyPlaceholder:
 homeWakes:
   message: "next {time}"
   description: "Snoozed section header: when the first snoozed workspace wakes; time is a wake label such as Tomorrow 09:00."
+homeFilterClear:
+  message: Show all sections
 shellNewTerminal:
   message: "New terminal"
 shellToggleReview:

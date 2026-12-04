@@ -50,6 +50,7 @@ func desktopHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.Pane
 			},
 			branchMenu(cx, app),
 			headerStatusGlyph(cx, app),
+			headerAutomations(cx, app),
 			PrimaryAction(cx, app),
 			paneSegments(cx, app, paneMeta),
 			headerMoreMenu(cx, app, paneMeta),
@@ -96,7 +97,7 @@ func headerBreadcrumbs(app *state.AppState) core.Node {
 					return
 				}
 				app.SelectedProjID.Set(projectID)
-				app.ActiveNav.Set(state.NavProjects)
+				app.OpenProjects(state.ProjectsTabList)
 			},
 		}
 	})

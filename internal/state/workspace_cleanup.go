@@ -12,9 +12,6 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// FleetViewCleanup is the Fleet screen's cleanup tab (FleetViewMode).
-const FleetViewCleanup = "cleanup"
-
 // Cleanup facet chips (Orca workspace cleanup facets).
 const (
 	CleanupFacetMerged   = "merged"
@@ -47,7 +44,7 @@ type CleanupScan struct {
 	Total   int
 }
 
-// WorkspaceCleanupState backs the Fleet screen's cleanup tab: the daemon's preview, measured sizes, facet filters, sort, selection, the last run's per-row outcomes and the branches git kept.
+// WorkspaceCleanupState backs the Projects screen's Cleanup tab: the daemon's preview, measured sizes, facet filters, sort, selection, the last run's per-row outcomes and the branches git kept.
 type WorkspaceCleanupState struct {
 	app *AppState
 
