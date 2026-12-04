@@ -118,7 +118,9 @@ func TestHelperProcess(t *testing.T) {
 	case "codex-catalog":
 		runFakeCodexCatalogServer()
 	case "codex-app-server":
-		runFakeCodexAppServer()
+		runFakeCodexAppServer(false)
+	case "codex-app-server-steer":
+		runFakeCodexAppServer(true)
 	case "opencode":
 		runFakeOpenCodeCLI()
 	case "muse":
@@ -400,12 +402,56 @@ func runFakeCodexCLI() {
 	_ = enc.Encode(map[string]any{"type": "turn.completed", "usage": map[string]any{"input_tokens": 300, "output_tokens": 90}})
 }
 
-func runFakeCodexAppServer() {
+// runFakeCodexAppServer plays a Codex app-server turn that asks for a permission and a question; with awaitSteer it completes the turn only once a turn/steer has arrived, as the client forwards steers concurrently with its replies.
+func runFakeCodexAppServer(awaitSteer bool) {
 	enc := json.NewEncoder(os.Stdout)
 	sc := bufio.NewScanner(os.Stdin)
 	var permDecision string
 	var questionAnswer string
 	var steeredText string
+	answered := false
+	// completeTurn streams the turn's output and completes it, reflecting the permission decision, the question's answer and any steer received.
+	completeTurn := func() {
+		_ = enc.Encode(map[string]any{
+			"jsonrpc": "2.0",
+			"method":  "item/reasoning/summaryTextDelta",
+			"params":  map[string]any{"delta": "app-server-reasoning"},
+		})
+		outText := fmt.Sprintf("codex-app-ok decision=%s answer=%s", permDecision, questionAnswer)
+		if steeredText != "" {
+			outText += " steer=" + steeredText
+		}
+		_ = enc.Encode(map[string]any{
+			"jsonrpc": "2.0",
+			"method":  "item/agentMessage/delta",
+			"params":  map[string]any{"delta": outText},
+		})
+		_ = enc.Encode(map[string]any{
+			"jsonrpc": "2.0",
+			"method":  "account/rateLimits/updated",
+			"params": map[string]any{"rateLimits": map[string]any{
+				"limitId":   "codex",
+				"planType":  "pro",
+				"primary":   map[string]any{"usedPercent": 37.0, "windowDurationMins": 300, "resetsAt": 1800000000},
+				"secondary": map[string]any{"usedPercent": 12.0, "windowDurationMins": 10080, "resetsAt": 1800500000},
+				"credits":   map[string]any{"balance": "12.50"},
+			}},
+		})
+		_ = enc.Encode(map[string]any{
+			"jsonrpc": "2.0",
+			"method":  "thread/tokenUsage/updated",
+			"params": map[string]any{
+				"tokenUsage": map[string]any{
+					"last": map[string]any{"inputTokens": 410, "outputTokens": 115},
+				},
+			},
+		})
+		_ = enc.Encode(map[string]any{
+			"jsonrpc": "2.0",
+			"method":  "turn/completed",
+			"params":  map[string]any{"turn": map[string]any{"id": "turn-1", "status": "completed"}},
+		})
+	}
 	for sc.Scan() {
 		var msg rpcEnvelope
 		if json.Unmarshal(sc.Bytes(), &msg) != nil {
@@ -445,45 +491,10 @@ func runFakeCodexAppServer() {
 						}
 					}
 				}
-				_ = enc.Encode(map[string]any{
-					"jsonrpc": "2.0",
-					"method":  "item/reasoning/summaryTextDelta",
-					"params":  map[string]any{"delta": "app-server-reasoning"},
-				})
-				outText := fmt.Sprintf("codex-app-ok decision=%s answer=%s", permDecision, questionAnswer)
-				if steeredText != "" {
-					outText += " steer=" + steeredText
+				answered = true
+				if !awaitSteer || steeredText != "" {
+					completeTurn()
 				}
-				_ = enc.Encode(map[string]any{
-					"jsonrpc": "2.0",
-					"method":  "item/agentMessage/delta",
-					"params":  map[string]any{"delta": outText},
-				})
-				_ = enc.Encode(map[string]any{
-					"jsonrpc": "2.0",
-					"method":  "account/rateLimits/updated",
-					"params": map[string]any{"rateLimits": map[string]any{
-						"limitId":   "codex",
-						"planType":  "pro",
-						"primary":   map[string]any{"usedPercent": 37.0, "windowDurationMins": 300, "resetsAt": 1800000000},
-						"secondary": map[string]any{"usedPercent": 12.0, "windowDurationMins": 10080, "resetsAt": 1800500000},
-						"credits":   map[string]any{"balance": "12.50"},
-					}},
-				})
-				_ = enc.Encode(map[string]any{
-					"jsonrpc": "2.0",
-					"method":  "thread/tokenUsage/updated",
-					"params": map[string]any{
-						"tokenUsage": map[string]any{
-							"last": map[string]any{"inputTokens": 410, "outputTokens": 115},
-						},
-					},
-				})
-				_ = enc.Encode(map[string]any{
-					"jsonrpc": "2.0",
-					"method":  "turn/completed",
-					"params":  map[string]any{"turn": map[string]any{"id": "turn-1", "status": "completed"}},
-				})
 			}
 			continue
 		}
@@ -504,6 +515,9 @@ func runFakeCodexAppServer() {
 				}
 			}
 			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": idVal, "result": map[string]any{"status": "accepted"}})
+			if awaitSteer && answered {
+				completeTurn()
+			}
 		case "turn/start":
 			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": idVal, "result": map[string]any{"turn": map[string]any{"id": "turn-1"}}})
 			_ = enc.Encode(map[string]any{
@@ -739,7 +753,7 @@ func TestCodexAppServerInteractiveApprovalAndQuestion(t *testing.T) {
 
 func TestCodexAppServerMidTurnSteer(t *testing.T) {
 	cwd := t.TempDir()
-	bin := writeHelperWrapper(t, "codex-app-server")
+	bin := writeHelperWrapper(t, "codex-app-server-steer")
 	cx := NewCodexProvider(protocol.ProviderUserConf{BinaryPath: bin})
 	sink := newRecordingSink()
 	steerCh := make(chan string, 2)

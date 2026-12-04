@@ -45,6 +45,8 @@ type ProviderPreference struct {
 type ComposerPreferences struct {
 	Provider            string                        `json:"provider,omitempty"`
 	ProviderPreferences map[string]ProviderPreference `json:"providerPreferences,omitempty"`
+	// WorktreeByProject remembers, per project, whether the last workspace created there got its own worktree; keys are a host and a project path (see projectPrefKeys).
+	WorktreeByProject map[string]bool `json:"worktreeByProject,omitempty"`
 }
 
 // ChatUXState holds the chat's per-agent composer drafts, the create-agent preferences and the chat display settings.
@@ -354,7 +356,7 @@ func (u *ChatUXState) remember(provider, model, mode, thinking string) {
 			pp.ThinkingByModel = byModel
 		}
 		prefs[provider] = pp
-		return ComposerPreferences{Provider: provider, ProviderPreferences: prefs}
+		return ComposerPreferences{Provider: provider, ProviderPreferences: prefs, WorktreeByProject: p.WorktreeByProject}
 	})
 }
 
@@ -567,6 +569,91 @@ func (s *AppState) StartNewAgentDraft() {
 		s.ComposerProvider.Set(p.Provider)
 		s.Chat.applyProviderPreference(p.Provider)
 	}
+}
+
+// NewAgentProvider is the provider a new agent starts with: the create-agent preference while the host offers it ready, else the host's first ready provider other than the demo, else the demo. Before the host has listed its providers the preference stands.
+func NewAgentProvider(prefs ComposerPreferences, providers []protocol.ProviderSnapshotEntry) string {
+	ready := func(p protocol.ProviderSnapshotEntry) bool {
+		return p.Enabled && p.Status == protocol.ProviderStatusReady
+	}
+	if prefs.Provider != "" {
+		if len(providers) == 0 {
+			return prefs.Provider
+		}
+		for _, p := range providers {
+			if p.Provider == prefs.Provider && ready(p) {
+				return p.Provider
+			}
+		}
+	}
+	for _, p := range providers {
+		if p.Provider != "demo" && ready(p) {
+			return p.Provider
+		}
+	}
+	return "demo"
+}
+
+// DefaultNewAgentProvider is the provider a new workspace's agent starts with (see NewAgentProvider).
+func (s *AppState) DefaultNewAgentProvider() string {
+	return NewAgentProvider(s.Chat.prefs(), s.Providers.GetUntracked())
+}
+
+// NewAgentConfig is the configuration of a new agent of provider: the model, mode and thinking level last used with it, the provider's defaults where none was.
+func (s *AppState) NewAgentConfig(provider string) protocol.AgentConfig {
+	pref := s.Chat.prefs().ProviderPreferences[provider]
+	return protocol.AgentConfig{Provider: provider, Model: pref.Model, Mode: pref.Mode, ThinkingOption: pref.ThinkingByModel[pref.Model]}
+}
+
+// projectPrefKeys are the keys a per-project preference of the folder at dir is stored under on the active host: the root of the known project holding it, then the folder itself, so every folder of a project shares the project's last choice and a folder not yet known as a project keeps its own.
+func (s *AppState) projectPrefKeys(dir string) []string {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return nil
+	}
+	dir = filepath.Clean(dir)
+	host := s.ActiveHostID.GetUntracked()
+	root := ""
+	for _, p := range s.Projects.GetUntracked() {
+		pp := filepath.Clean(p.Path)
+		if p.Path != "" && len(pp) > len(root) && (dir == pp || strings.HasPrefix(dir, strings.TrimSuffix(pp, string(filepath.Separator))+string(filepath.Separator))) {
+			root = pp
+		}
+	}
+	if root == "" || root == dir {
+		return []string{hostDraftKey(host, dir)}
+	}
+	return []string{hostDraftKey(host, root), hostDraftKey(host, dir)}
+}
+
+// ProjectWorktreePreference reports whether the last workspace created for the project of folder dir got its own worktree; a project without one created yet starts without.
+func (s *AppState) ProjectWorktreePreference(dir string) bool {
+	stored := s.Chat.prefs().WorktreeByProject
+	for _, k := range s.projectPrefKeys(dir) {
+		if v, ok := stored[k]; ok {
+			return v
+		}
+	}
+	return false
+}
+
+// RememberProjectWorktree stores whether a workspace created for the project of folder dir got its own worktree, next to the create-agent preferences.
+func (s *AppState) RememberProjectWorktree(dir string, worktree bool) {
+	keys := s.projectPrefKeys(dir)
+	if len(keys) == 0 {
+		return
+	}
+	_ = s.Chat.Preferences.Update(func(p ComposerPreferences) ComposerPreferences {
+		byProject := make(map[string]bool, len(p.WorktreeByProject)+len(keys))
+		for k, v := range p.WorktreeByProject {
+			byProject[k] = v
+		}
+		for _, k := range keys {
+			byProject[k] = worktree
+		}
+		p.WorktreeByProject = byProject
+		return p
+	})
 }
 
 // EditQueuedMessage moves a queued message back into the agent's composer (Paseo composer/queue/actions.ts editQueuedMessage). Only the daemon can say it is still queued: a message already on its way stays sent.

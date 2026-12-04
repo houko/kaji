@@ -176,6 +176,7 @@ func TestKajiAgentPermissionPromptFlow(t *testing.T) {
 	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
 	app.Type("id:new-ws-path", workDir)
 	app.Type("id:new-ws-title", "PermTest")
+	chooseNewWorkspaceProvider(app, "Kaji Demo Agent")
 	app.Type("id:new-ws-prompt", "Run shell verification with permission")
 	app.Press("id:new-ws-submit")
 
@@ -572,6 +573,7 @@ func TestKajiNewWorkspaceCreationProgress(t *testing.T) {
 	app.Type("id:new-ws-title", "Demo workspace")
 	app.Press("id:new-ws-worktree-switch")
 	app.Type("id:new-ws-branch", "feat/demo")
+	chooseNewWorkspaceProvider(app, "Kaji Demo Agent")
 	app.Type("id:new-ws-prompt", "Summarize the demo files")
 	app.Press("id:new-ws-submit")
 	app.Screenshot("44-desktop-new-workspace-creating")
