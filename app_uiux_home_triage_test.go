@@ -109,8 +109,7 @@ func TestKajiHomeTriage(t *testing.T) {
 	app.Key("mod+shift+enter")
 	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:home-dispatch-input").Text == "" })
 	app.WaitUntil(8*time.Second, func() bool {
-		v := app.FindMounted("id:home-section-count-working")
-		return v != nil && v.Text == "1"
+		return app.Exists("id:home-section-count-working") && app.Find("id:home-section-count-working").Text == "1"
 	})
 	if app.Exists("id:workspace-surface") {
 		t.Fatal("mod+shift+enter opened the workspace instead of staying on Home")

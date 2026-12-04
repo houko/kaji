@@ -1031,16 +1031,7 @@ func (s *AppState) refreshAll() {
 					s.PairingOffer.Set(offerPtr)
 					s.PairingLink.Set(pairLink)
 				}
-
-				// Auto-select first active workspace if none selected yet.
-				if s.SelectedWorkspaceID.GetUntracked() == "" {
-					for _, w := range s.Workspaces.GetUntracked() {
-						if !w.Archived {
-							s.SelectWorkspace(w.ID)
-							break
-						}
-					}
-				}
+				// No workspace is selected for the user: without one Home shows (HomeShown), which is where the app lands and where a task dispatched with dispatch.send.stay leaves the user.
 			})
 			// Messages written while the host was away go out now that the agents and workspaces their files upload into are known.
 			if agErr == nil && wsErr == nil {

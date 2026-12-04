@@ -70,8 +70,9 @@ func TestKajiNewAgentUnify(t *testing.T) {
 	app.Key("enter")
 	app.WaitFor("id:btn-archive-agent", 8*time.Second)
 
-	// 2. The New Workspace dialog starts with the provider the last agent was created with.
-	openOtherLocation(app)
+	// 2. The New Workspace dialog starts with the provider the last agent was created with. The sidebar's New opens it over the workspace, which the next step goes on in.
+	app.Press("id:btn-new-workspace")
+	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
 	expireToasts(app)
 	app.Settle()
 	app.Screenshot("new-workspace/after-pref-default")
