@@ -138,8 +138,8 @@ func TestKajiWorkspaceCleanupVisual(t *testing.T) {
 	}, nsgotest.Size(1360, 860), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
 		"kaji.language": `{"version":0,"value":"en"}`,
 	}))
-	// The first refresh selects the first workspace; wait for it so it does not pull the view away from Fleet later.
-	app.WaitFor("id:workspace-surface", 30*time.Second)
+	// Wait for the first refresh, which lists the workspaces on Home, before going to Fleet.
+	app.WaitFor("id:home-surface >> id:home-list", 30*time.Second)
 	row := func(title string) string { return "id:cleanup-row-" + byTitle[title].ID }
 
 	// 1. The cleanup tab previews every worktree with its verdict and evidence, and fills in sizes as the scan measures them.

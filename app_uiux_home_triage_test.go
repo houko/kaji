@@ -156,7 +156,7 @@ func TestKajiHomeTriage(t *testing.T) {
 	app.WaitFor("id:home-section-needs >> id:home-row-"+ask.Workspace.ID, 5*time.Second)
 	app.WaitFor("id:home-option-"+ask.Workspace.ID+"-1 >> text:/SQLite WAL/", 3*time.Second)
 	app.Press("id:home-select-" + ask.Workspace.ID)
-	app.WaitFor("id:home-detail >> id:home-detail-title >> text:Storage", 3*time.Second)
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:home-detail >> id:home-detail-title").Text == "Storage" })
 	app.WaitFor("id:home-detail >> id:home-detail-card", 3*time.Second)
 	expireToasts(app)
 	app.Settle()

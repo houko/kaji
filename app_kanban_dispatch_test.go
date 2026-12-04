@@ -80,9 +80,9 @@ func TestKajiKanbanDispatchVisualAcceptance(t *testing.T) {
 		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
 
-	// The app opens the workspace it finds first; the board is visited after that.
+	// The app lands on Home once the workspaces are in; the board is visited after that.
 	app.WaitFor("id:ws-row-"+mainWS.Workspace.ID, 5*time.Second)
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:home-surface", 5*time.Second)
 	app.Press("id:nav-fleet")
 	app.WaitFor("id:screen-fleet", 5*time.Second)
 	app.Press("id:fleet-tab-kanban")
