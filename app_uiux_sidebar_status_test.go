@@ -165,10 +165,10 @@ func TestKajiSidebarStatus(t *testing.T) {
 		return nav == state.NavWorkspace && sel == order[1]
 	})
 
-	// 5. With the keyboard focus in the list and no workspace open, the cursor starts on the first row: j moves to the next and e completes it; mod+z brings it back.
-	app.Press("id:nav-home")
-	app.WaitFor("id:home-surface", 3*time.Second)
+	// 5. With the keyboard focus in the list, the cursor starts on the open workspace's row: j moves to the next and e completes it; mod+z brings it back.
 	order = f.sidebarOrder()
+	app.Press("id:ws-row-" + order[0])
+	app.WaitFor("id:workspace-surface", 3*time.Second)
 	target := order[1]
 	app.Focus("id:sidebar-list")
 	app.Key("j")
@@ -227,7 +227,7 @@ func TestKajiSidebarFooterNarrow(t *testing.T) {
 			// A sidebar with OnDismiss is the compact screens' sheet, whose rows are not dragged to a split.
 			Children: []core.Node{sidebar.View{App: st, OnDismiss: func() {}}},
 		}
-	}, nsgotest.Size(200, 640), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), englishStorage(nil))
+	}, nsgotest.Size(200, 640), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}), englishStorage(nil))
 	app.WaitFor("id:ws-row-"+res.Workspace.ID, 5*time.Second)
 	for id, name := range map[string]string{"nav-fleet": "Agent Fleet", "nav-automations": "Automations", "nav-settings": "Settings"} {
 		if got := app.Find("id:" + id).Props.Label; got != name {
