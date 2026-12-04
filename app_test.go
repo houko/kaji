@@ -774,6 +774,8 @@ func TestKajiAttentionVisualAcceptance(t *testing.T) {
 // TestKajiAttentionNotificationRouting checks that the daemon picks this app to notify when another agent finishes while the user works elsewhere, that the preference gates it, and that pressing the notification opens the agent.
 func TestKajiAttentionNotificationRouting(t *testing.T) {
 	app, d := startTestApp(t, 1280, 820)
+	// The test grants notifications itself, so under -target the model answers the request and shows the notification instead of the system prompt, which nobody answers on an unattended machine.
+	app.NotificationAnswer = core.NotificationsGranted
 	app.WaitFor("id:welcome-screen", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("text:Analysis for", 5*time.Second)
@@ -917,7 +919,6 @@ func TestKajiProviderCatalogVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("provider-catalog/provider-detail")
 	app.Press("id:provider-enabled-switch")
-	// The Disabled badge is found through the view wrapping it: ui.Badge has no TestID (https://github.com/nsgo-dev/nsgo/issues/3025).
 	app.WaitFor("id:provider-disabled-demo", 5*time.Second)
 	app.Press("id:provider-enabled-switch")
 	app.WaitForGone("id:provider-disabled-demo", 5*time.Second)
