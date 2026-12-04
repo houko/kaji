@@ -118,7 +118,7 @@ func (s ShortcutScope) Allows(combo string) bool {
 }
 
 // ShortcutActions lists every action the app binds, in the order settings shows them. Each area registers its actions in a file of its own (shortcuts_<area>.go), joined here and ordered by group.
-var ShortcutActions = joinShortcutActions(coreShortcuts, navShortcuts, paneShortcuts, shipShortcuts, attentionShortcuts, reviewShortcuts, listShortcuts, dispatchShortcuts)
+var ShortcutActions = joinShortcutActions(coreShortcuts, composerShortcuts, navShortcuts, paneShortcuts, shipShortcuts, attentionShortcuts, reviewShortcuts, listShortcuts, dispatchShortcuts)
 
 // joinShortcutActions concatenates the areas' actions, keeping each group together in shortcutGroupOrder and the areas' order within a group.
 func joinShortcutActions(areas ...[]ShortcutAction) []ShortcutAction {
@@ -132,7 +132,7 @@ func joinShortcutActions(areas ...[]ShortcutAction) []ShortcutAction {
 	return out
 }
 
-// coreShortcuts are the actions the shell's dispatcher performs, and the composer's.
+// coreShortcuts are the actions the shell's dispatcher performs.
 var coreShortcuts = []ShortcutAction{
 	{ID: "command-center.toggle", Default: "mod+k", Group: ShortcutGroupGeneral},
 	{ID: "command-center.files", Default: "mod+p", Group: ShortcutGroupGeneral},
@@ -161,24 +161,6 @@ var coreShortcuts = []ShortcutAction{
 	// Escape belongs to fields, menus and dialogs first; it interrupts the agent only from the rest of the workspace.
 	{ID: "agent.interrupt", Default: "escape", Group: ShortcutGroupAgent, Scope: ScopeNotEditing},
 	{ID: "agent.split.toggle", Default: "mod+shift+\\", Group: ShortcutGroupAgent},
-
-	// The composer binds these itself (shortcuts.ComposerBindings); Run is the main composer's, which the command center also runs.
-	{ID: "composer.stash", Default: "mod+shift+s", Group: ShortcutGroupComposer, Scope: ScopeComposer, Run: func(app *AppState) bool {
-		app.Chat.StashComposer()
-		return true
-	}},
-	{ID: "composer.send.background", Default: "mod+shift+enter", Group: ShortcutGroupComposer, Scope: ScopeComposer, Run: func(app *AppState) bool {
-		app.SendPromptInBackground(app.ComposerDraft.GetUntracked())
-		return true
-	}},
-	{ID: "composer.send.alternate", Default: "mod+enter", Group: ShortcutGroupComposer, Scope: ScopeComposer, Run: func(app *AppState) bool {
-		app.SendPromptAlternate(app.ComposerDraft.GetUntracked())
-		return true
-	}},
-	{ID: "composer.paste.text", Default: "mod+shift+v", Group: ShortcutGroupComposer, Scope: ScopeComposer, Run: func(app *AppState) bool {
-		app.PasteComposerText()
-		return true
-	}},
 }
 
 // ShortcutActionByID returns the action with id.

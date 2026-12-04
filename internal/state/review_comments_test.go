@@ -75,17 +75,27 @@ func TestFilterReviewComments(t *testing.T) {
 	}
 }
 
-func TestReviewCommentQuote(t *testing.T) {
-	note := ReviewComment{Note: &protocol.ReviewNote{File: "beta.go", StartLine: 0, EndLine: 0, Body: "Name the factor.\nIt doubles."}}
-	if got, want := note.Quote(), "> `beta.go:1`\n> Name the factor.\n> It doubles."; got != want {
-		t.Errorf("note quote\n got %q\nwant %q", got, want)
+func TestReviewCommentAttachment(t *testing.T) {
+	note := ReviewComment{Note: &protocol.ReviewNote{ID: "n1", File: "beta.go", StartLine: 0, EndLine: 0, Body: "Name the factor.\nIt doubles."}}
+	want := protocol.AgentAttachment{Type: protocol.AttachmentReviewComment, Name: "beta.go:1", Path: "n1", MimeType: "application/kaji-review-comment", Data: "Name the factor.\nIt doubles."}
+	if got := note.Attachment(); got != want {
+		t.Errorf("note attachment\n got %+v\nwant %+v", got, want)
 	}
-	thread := ReviewComment{Thread: &protocol.PRThread{Path: "x.go", Line: 3, Comments: []protocol.PRTimelineItem{
+	thread := ReviewComment{Thread: &protocol.PRThread{ID: "t1", Path: "x.go", StartLine: 3, Line: 5, Comments: []protocol.PRTimelineItem{
 		{Author: "ann", Body: "Why?"},
+		{Author: "cy", Body: "  "},
 		{Author: "bo", Body: "Speed."},
 	}}}
-	if got, want := thread.Quote(), "> `x.go:3`\n> ann: Why?\n>\n> bo: Speed."; got != want {
-		t.Errorf("thread quote\n got %q\nwant %q", got, want)
+	got := thread.Attachment()
+	if got.Name != "x.go:3-5" || got.Path != "t1" || got.Data != "ann: Why?\n\nbo: Speed." {
+		t.Errorf("thread attachment %+v", got)
+	}
+	if ContextAttachmentLabel(got) != "x.go:3-5" || AttachmentKey(got) != AttachmentKey(thread.Attachment()) || AttachmentKey(got) == AttachmentKey(note.Attachment()) {
+		t.Errorf("thread chip %q, key %q", ContextAttachmentLabel(got), AttachmentKey(got))
+	}
+	nested := ReviewComment{Note: &protocol.ReviewNote{ID: "n2", File: "pkg/auth/chain.go", StartLine: 41, Body: "Skew."}}
+	if label := ContextAttachmentLabel(nested.Attachment()); label != "chain.go:42" {
+		t.Errorf("nested note chip %q, want the file's name and line", label)
 	}
 }
 

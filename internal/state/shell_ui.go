@@ -133,8 +133,10 @@ type ShellUIState struct {
 
 	// CommandFilesOnly opens the command center on workspace file search alone (Paseo command-center.files).
 	CommandFilesOnly *core.Signal[bool]
-	FocusMode        *core.Signal[bool]
-	focusRestore     [2]bool
+	// CommandComposerOnly opens the command center on the composer's commands and the saved prompts alone, as Send's More… does.
+	CommandComposerOnly *core.Signal[bool]
+	FocusMode           *core.Signal[bool]
+	focusRestore        [2]bool
 
 	DirtyClose       *core.Signal[*DirtyCloseRequest]
 	ShortcutCapture  *core.Signal[string]
@@ -186,6 +188,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		ProjectSuggestionsLoading: core.NewSignal(cx, false),
 		ProjectSuggestionsLoaded:  core.NewSignal(cx, false),
 		CommandFilesOnly:          core.NewSignal(cx, false),
+		CommandComposerOnly:       core.NewSignal(cx, false),
 		FocusMode:                 core.NewSignal(cx, false),
 		DirtyClose:                core.NewSignal[*DirtyCloseRequest](cx, nil),
 		ShortcutCapture:           core.NewSignal(cx, ""),
@@ -201,6 +204,13 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 	sh.watchToolPanes(cx)
 	sh.watchSidebarFreeze(cx)
 	return sh
+}
+
+// OpenComposerCommands opens the command center on the composer's commands and the saved prompts.
+func (sh *ShellUIState) OpenComposerCommands() {
+	sh.CommandFilesOnly.Set(false)
+	sh.CommandComposerOnly.Set(true)
+	sh.app.CommandOpen.Set(true)
 }
 
 // --- Sidebar sections ---

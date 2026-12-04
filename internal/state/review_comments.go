@@ -95,32 +95,25 @@ func (c ReviewComment) Body() string {
 	return strings.TrimSpace(c.Note.Body)
 }
 
-// Quote is the comment as quoted text for a composer draft: its location, then its text, each line a Markdown quote; a thread's replies follow its first comment with their authors.
-func (c ReviewComment) Quote() string {
-	lines := []string{"`" + c.Location() + "`"}
+// Attachment is the comment as a composer chip that carries it into the next prompt: its location, and its text, a thread's replies following its first comment with their authors.
+func (c ReviewComment) Attachment() protocol.AgentAttachment {
+	var lines []string
 	if th := c.Thread; th != nil {
-		for i, m := range th.Comments {
+		for _, m := range th.Comments {
 			body := strings.TrimSpace(m.Body)
 			if body == "" {
 				continue
 			}
-			if i == 0 {
-				lines = append(lines, m.Author+": "+body)
-				continue
+			if len(lines) > 0 {
+				lines = append(lines, "")
 			}
-			lines = append(lines, "", m.Author+": "+body)
+			lines = append(lines, m.Author+": "+body)
 		}
 	} else {
 		lines = append(lines, c.Body())
 	}
-	var b strings.Builder
-	for i, l := range strings.Split(strings.Join(lines, "\n"), "\n") {
-		if i > 0 {
-			b.WriteByte('\n')
-		}
-		b.WriteString(strings.TrimRight("> "+l, " "))
-	}
-	return b.String()
+	text, _ := protocol.ClipResponseQuote(strings.Join(lines, "\n"))
+	return protocol.AgentAttachment{Type: protocol.AttachmentReviewComment, Name: c.Location(), Path: c.ID(), MimeType: "application/kaji-review-comment", Data: text}
 }
 
 // MergeReviewComments lists notes and threads in one order, by file and then by first line, so a file's notes and pull request threads interleave. On the same line notes come before threads, each in the order given.
@@ -374,9 +367,9 @@ func (r *ReviewNotesState) SendThread(id string) {
 	}
 }
 
-// QuoteToComposer puts a comment into the draft of the agent on screen as quoted text, to send with the user's next message.
+// QuoteToComposer adds a comment to the composer on screen as a chip, to send with the user's next message.
 func (r *ReviewNotesState) QuoteToComposer(c ReviewComment) {
-	r.app.Chat.AppendToDraft(c.Quote())
+	r.app.attachOnce(c.Attachment())
 }
 
 // ShowThreads opens the Review pane's comment column on the pull request threads.

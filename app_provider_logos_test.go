@@ -39,7 +39,7 @@ func TestKajiProviderLogos(t *testing.T) {
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
-	app.Press("id:composer-provider")
+	app.Press("id:composer-config")
 	app.WaitFor("id:composer-provider-claude", 3*time.Second)
 	app.Settle()
 	app.Screenshot("provider-logos/composer-provider-light")

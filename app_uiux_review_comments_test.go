@@ -128,15 +128,16 @@ func TestKajiReviewCommentColumn(t *testing.T) {
 	app.WaitForGone("id:review-comment-PRRT_1", 3*time.Second)
 	app.WaitFor("id:review-comment-"+note.ID, 3*time.Second)
 
-	// 6. → composer quotes the note into the agent's draft, which Chat shows.
+	// 6. → composer adds the note to the agent's composer as a chip naming its file and line, which Chat shows and which can be removed.
 	app.Press("id:review-comment-quote-" + note.ID)
 	app.Press("id:tab-chat")
 	app.WaitFor("id:pane-chat", 3*time.Second)
-	composer := func() string { return app.Find("id:agent-composer-input").Text }
-	app.WaitUntil(3*time.Second, func() bool {
-		return strings.Contains(composer(), "> `beta.go:1`") && strings.Contains(composer(), "> Name the doubling factor.")
-	})
-	app.Clear("id:agent-composer")
+	app.WaitFor("id:composer-context-attachment-review_comment >> text:beta.go:1", 3*time.Second)
+	if got := app.Find("id:agent-composer-input").Text; got != "" {
+		t.Fatalf("the comment went into the draft as text: %q", got)
+	}
+	app.Press("id:composer-context-attachment-review_comment >> role:button")
+	app.WaitForGone("id:composer-context-attachment-review_comment", 3*time.Second)
 
 	// 4. mod+enter sends the listed open comments to the agent on screen.
 	app.Key("mod+alt+4")

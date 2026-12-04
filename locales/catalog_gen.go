@@ -126,6 +126,7 @@ var Parameters = map[string][]string{
 	"QuestionAttachmentLimit":           {"count"},
 	"WorkspaceNestedUnder":              {"title"},
 	"WorkspaceCreatedByNamedAgent":      {"agent"},
+	"ContextWindowUsage":                {"percent"},
 	"CompactionTokens":                  {"before", "after"},
 	"CompactionTokensLeft":              {"after"},
 	"ContextAutoCompactAt":              {"percent"},
@@ -422,6 +423,7 @@ type Translation struct {
 	QuestionAttachmentLimit           func(count string) string
 	WorkspaceNestedUnder              func(title string) string
 	WorkspaceCreatedByNamedAgent      func(agent string) string
+	ContextWindowUsage                func(percent string) string
 	CompactionTokens                  func(before string, after string) string
 	CompactionTokensLeft              func(after string) string
 	ContextAutoCompactAt              func(percent string) string
@@ -780,6 +782,8 @@ const (
 	textComposerAttach
 	textComposerVoice
 	textComposerVoiceStop
+	textComposerMicHint
+	textComposerAgentConfig
 	textComposerCommands
 	textPermissionTitle
 	textPermissionAllowOnce
@@ -1732,11 +1736,7 @@ const (
 	textGitOpenMRs
 	textGitNoOpenMRs
 	textGitCreateMR
-	textComposerAttachForge
-	textComposerForgeEmpty
 	textComposerBoards
-	textComposerBoardsEmpty
-	textComposerForgeLoading
 	textMetadataGenerate
 	textMetadataGenerating
 	textMetadataGenerateCommit
@@ -2078,6 +2078,8 @@ const (
 	textComposerReplaceDraftDescription
 	textComposerReplaceDraft
 	textComposerSendOptions
+	textComposerSendMore
+	textChatMoreActions
 	textComposerSendBackground
 	textComposerSendAndNew
 	textComposerSendSteer
@@ -2458,6 +2460,8 @@ var keyOfText = [numTexts]string{
 	"composerAttach",
 	"composerVoice",
 	"composerVoiceStop",
+	"composerMicHint",
+	"composerAgentConfig",
 	"composerCommands",
 	"permissionTitle",
 	"permissionAllowOnce",
@@ -3410,11 +3414,7 @@ var keyOfText = [numTexts]string{
 	"gitOpenMRs",
 	"gitNoOpenMRs",
 	"gitCreateMR",
-	"composerAttachForge",
-	"composerForgeEmpty",
 	"composerBoards",
-	"composerBoardsEmpty",
-	"composerForgeLoading",
 	"metadataGenerate",
 	"metadataGenerating",
 	"metadataGenerateCommit",
@@ -3756,6 +3756,8 @@ var keyOfText = [numTexts]string{
 	"composerReplaceDraftDescription",
 	"composerReplaceDraft",
 	"composerSendOptions",
+	"composerSendMore",
+	"chatMoreActions",
 	"composerSendBackground",
 	"composerSendAndNew",
 	"composerSendSteer",
@@ -4134,6 +4136,8 @@ var textsEn = i18n.NewTexts(""+
 	"Attach file"+
 	"Dictate"+
 	"Stop dictation"+
+	"Dictate · hold for a voice conversation"+
+	"Agent configuration"+
 	"Slash commands"+
 	"Permission requested"+
 	"Allow once"+
@@ -5086,11 +5090,7 @@ var textsEn = i18n.NewTexts(""+
 	"Open Merge Requests"+
 	"No open merge requests found."+
 	"Create merge request"+
-	"Attach issue or pull request"+
-	"No open issues or pull requests"+
 	"Run a board card in this chat"+
-	"No cards in To do"+
-	"Loading issues and pull requests…"+
 	"Generate"+
 	"Generating…"+
 	"Generate commit message"+
@@ -5432,6 +5432,8 @@ var textsEn = i18n.NewTexts(""+
 	"The composer already holds a draft. Replacing it discards that text."+
 	"Replace"+
 	"Send options"+
+	"More…"+
+	"More chat actions"+
 	"Start in background"+
 	"Send and start new agent"+
 	"Steer running turn"+
@@ -5807,6 +5809,8 @@ var textsEn = i18n.NewTexts(""+
 		11,
 		7,
 		14,
+		40,
+		19,
 		14,
 		20,
 		10,
@@ -6759,11 +6763,7 @@ var textsEn = i18n.NewTexts(""+
 		19,
 		29,
 		20,
-		28,
-		31,
 		29,
-		17,
-		35,
 		8,
 		13,
 		23,
@@ -7105,6 +7105,8 @@ var textsEn = i18n.NewTexts(""+
 		68,
 		7,
 		12,
+		7,
+		17,
 		19,
 		24,
 		18,
@@ -7483,6 +7485,8 @@ var textsJa = i18n.NewTexts(""+
 	"ファイルを添付"+
 	"音声入力"+
 	"音声停止"+
+	"音声入力 · 長押しで音声会話"+
+	"エージェント設定"+
 	"スラッシュコマンド"+
 	"権限のリクエスト"+
 	"今回のみ許可"+
@@ -8435,11 +8439,7 @@ var textsJa = i18n.NewTexts(""+
 	"オープンなマージリクエスト"+
 	"オープンなマージリクエストはありません。"+
 	"マージリクエストを作成"+
-	"Issue またはプルリクエストを添付"+
-	"オープンな Issue やプルリクエストはありません"+
 	"このチャットでボードのカードを実行"+
-	"未着手のカードはありません"+
-	"Issue とプルリクエストを読み込み中…"+
 	"生成"+
 	"生成中…"+
 	"コミットメッセージを生成"+
@@ -8781,6 +8781,8 @@ var textsJa = i18n.NewTexts(""+
 	"入力欄にはすでに下書きがあります。置き換えるとその内容は破棄されます。"+
 	"置き換える"+
 	"送信オプション"+
+	"その他…"+
+	"その他のチャット操作"+
 	"バックグラウンドで開始"+
 	"送信して新しいエージェントを開始"+
 	"実行中のターンに指示"+
@@ -9156,6 +9158,8 @@ var textsJa = i18n.NewTexts(""+
 		21,
 		12,
 		12,
+		40,
+		24,
 		27,
 		24,
 		18,
@@ -10108,10 +10112,6 @@ var textsJa = i18n.NewTexts(""+
 		39,
 		60,
 		33,
-		45,
-		64,
-		51,
-		39,
 		51,
 		6,
 		12,
@@ -10454,6 +10454,8 @@ var textsJa = i18n.NewTexts(""+
 		105,
 		15,
 		21,
+		12,
+		30,
 		33,
 		48,
 		30,
@@ -10832,6 +10834,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"添加附件"+
 	"语音输入"+
 	"停止语音"+
+	"听写 · 长按进入语音对话"+
+	"Agent 配置"+
 	"斜杠命令"+
 	"请求权限"+
 	"仅允许一次"+
@@ -11784,11 +11788,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"打开的 Merge Requests"+
 	"暂无打开的 Merge Request。"+
 	"创建 Merge Request"+
-	"附加 Issue 或 Pull Request"+
-	"没有打开的 Issue 或 Pull Request"+
 	"在此对话中运行看板卡片"+
-	"待办中没有卡片"+
-	"正在加载 Issue 和 Pull Request…"+
 	"生成"+
 	"正在生成…"+
 	"生成提交说明"+
@@ -12130,6 +12130,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"输入框中已有草稿，替换后这段文字将被丢弃。"+
 	"替换"+
 	"发送选项"+
+	"更多…"+
+	"更多对话操作"+
 	"在后台启动"+
 	"发送并新建智能体"+
 	"引导进行中的回合"+
@@ -12504,6 +12506,8 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		12,
 		12,
+		12,
+		34,
 		12,
 		12,
 		12,
@@ -13457,11 +13461,7 @@ var textsZhHans = i18n.NewTexts(""+
 		24,
 		32,
 		20,
-		29,
-		38,
 		33,
-		21,
-		38,
 		6,
 		15,
 		18,
@@ -13803,6 +13803,8 @@ var textsZhHans = i18n.NewTexts(""+
 		63,
 		6,
 		12,
+		9,
+		18,
 		15,
 		24,
 		24,
@@ -14334,6 +14336,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.WorkspaceCreatedByNamedAgent != nil {
 		s.WorkspaceCreatedByNamedAgent = t.WorkspaceCreatedByNamedAgent
+	}
+	if t.ContextWindowUsage != nil {
+		s.ContextWindowUsage = t.ContextWindowUsage
 	}
 	if t.CompactionTokens != nil {
 		s.CompactionTokens = t.CompactionTokens
@@ -17597,6 +17602,24 @@ func ComposerVoiceStop(cx *core.Scope) string { return For(cx).ComposerVoiceStop
 
 // ComposerVoiceStop is the package's ComposerVoiceStop in the language of msgs.
 func (msgs Messages) ComposerVoiceStop() string { return msgs.text(textComposerVoiceStop) }
+
+// ComposerMicHint says "Dictate · hold for a voice conversation"
+// in the language the app shows under cx.
+//
+// Tooltip of the composer microphone: a press dictates, a long press opens the voice conversation.
+func ComposerMicHint(cx *core.Scope) string { return For(cx).ComposerMicHint() }
+
+// ComposerMicHint is the package's ComposerMicHint in the language of msgs.
+func (msgs Messages) ComposerMicHint() string { return msgs.text(textComposerMicHint) }
+
+// ComposerAgentConfig says "Agent configuration"
+// in the language the app shows under cx.
+//
+// The composer chip and its menu that pick the provider, model, mode, thinking effort, options and profile.
+func ComposerAgentConfig(cx *core.Scope) string { return For(cx).ComposerAgentConfig() }
+
+// ComposerAgentConfig is the package's ComposerAgentConfig in the language of msgs.
+func (msgs Messages) ComposerAgentConfig() string { return msgs.text(textComposerAgentConfig) }
 
 // ComposerCommands says "Slash commands"
 // in the language the app shows under cx.
@@ -21179,6 +21202,34 @@ func ContextWindowTitle(cx *core.Scope) string { return For(cx).ContextWindowTit
 
 // ContextWindowTitle is the package's ContextWindowTitle in the language of msgs.
 func (msgs Messages) ContextWindowTitle() string { return msgs.text(textContextWindowTitle) }
+
+// ContextWindowUsage says "Context window {percent}"
+// in the language the app shows under cx.
+//
+// Accessibility name of the chat header context ring, such as Context window 41%.
+func ContextWindowUsage(cx *core.Scope, percent string) string {
+	return For(cx).ContextWindowUsage(percent)
+}
+
+// ContextWindowUsage is the package's ContextWindowUsage in the language of msgs.
+func (msgs Messages) ContextWindowUsage(percent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ContextWindowUsage(percent))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ContextWindowUsage; f != nil {
+			return f(percent)
+		}
+		switch lang {
+		case "", "en":
+			return "Context window " + msgs.arg(percent)
+		case "ja":
+			return "コンテキストウィンドウ " + percent
+		case "zh-Hans":
+			return "上下文窗口 " + percent
+		}
+	}
+}
 
 // ContextInputTokens says "Input tokens"
 // in the language the app shows under cx.
@@ -27784,40 +27835,12 @@ func GitCreateMR(cx *core.Scope) string { return For(cx).GitCreateMR() }
 // GitCreateMR is the package's GitCreateMR in the language of msgs.
 func (msgs Messages) GitCreateMR() string { return msgs.text(textGitCreateMR) }
 
-// ComposerAttachForge says "Attach issue or pull request"
-// in the language the app shows under cx.
-func ComposerAttachForge(cx *core.Scope) string { return For(cx).ComposerAttachForge() }
-
-// ComposerAttachForge is the package's ComposerAttachForge in the language of msgs.
-func (msgs Messages) ComposerAttachForge() string { return msgs.text(textComposerAttachForge) }
-
-// ComposerForgeEmpty says "No open issues or pull requests"
-// in the language the app shows under cx.
-func ComposerForgeEmpty(cx *core.Scope) string { return For(cx).ComposerForgeEmpty() }
-
-// ComposerForgeEmpty is the package's ComposerForgeEmpty in the language of msgs.
-func (msgs Messages) ComposerForgeEmpty() string { return msgs.text(textComposerForgeEmpty) }
-
 // ComposerBoards says "Run a board card in this chat"
 // in the language the app shows under cx.
 func ComposerBoards(cx *core.Scope) string { return For(cx).ComposerBoards() }
 
 // ComposerBoards is the package's ComposerBoards in the language of msgs.
 func (msgs Messages) ComposerBoards() string { return msgs.text(textComposerBoards) }
-
-// ComposerBoardsEmpty says "No cards in To do"
-// in the language the app shows under cx.
-func ComposerBoardsEmpty(cx *core.Scope) string { return For(cx).ComposerBoardsEmpty() }
-
-// ComposerBoardsEmpty is the package's ComposerBoardsEmpty in the language of msgs.
-func (msgs Messages) ComposerBoardsEmpty() string { return msgs.text(textComposerBoardsEmpty) }
-
-// ComposerForgeLoading says "Loading issues and pull requests…"
-// in the language the app shows under cx.
-func ComposerForgeLoading(cx *core.Scope) string { return For(cx).ComposerForgeLoading() }
-
-// ComposerForgeLoading is the package's ComposerForgeLoading in the language of msgs.
-func (msgs Messages) ComposerForgeLoading() string { return msgs.text(textComposerForgeLoading) }
 
 // MetadataGenerate says "Generate"
 // in the language the app shows under cx.
@@ -32033,6 +32056,22 @@ func ComposerSendOptions(cx *core.Scope) string { return For(cx).ComposerSendOpt
 
 // ComposerSendOptions is the package's ComposerSendOptions in the language of msgs.
 func (msgs Messages) ComposerSendOptions() string { return msgs.text(textComposerSendOptions) }
+
+// ComposerSendMore says "More…"
+// in the language the app shows under cx.
+//
+// Last item of the Send menu; opens the command center on the composer commands.
+func ComposerSendMore(cx *core.Scope) string { return For(cx).ComposerSendMore() }
+
+// ComposerSendMore is the package's ComposerSendMore in the language of msgs.
+func (msgs Messages) ComposerSendMore() string { return msgs.text(textComposerSendMore) }
+
+// ChatMoreActions says "More chat actions"
+// in the language the app shows under cx.
+func ChatMoreActions(cx *core.Scope) string { return For(cx).ChatMoreActions() }
+
+// ChatMoreActions is the package's ChatMoreActions in the language of msgs.
+func (msgs Messages) ChatMoreActions() string { return msgs.text(textChatMoreActions) }
 
 // ComposerSendBackground says "Start in background"
 // in the language the app shows under cx.

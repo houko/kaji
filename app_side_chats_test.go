@@ -104,7 +104,8 @@ func TestKajiSideChats(t *testing.T) {
 	}
 
 	// 4. An empty side chat from the header waits for a question; closing it unused deletes it.
-	app.Press("id:btn-side-chat")
+	app.Press("id:chat-more")
+	app.Press("id:chat-more-side-chat")
 	app.WaitFor("id:pane-side-chat", 5*time.Second)
 	app.WaitFor("text:Ask a quick question while the agent keeps working.", 3*time.Second)
 	app.WaitUntil(5*time.Second, func() bool { return len(sideChats(t, cl)) == 2 })

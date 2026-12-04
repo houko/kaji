@@ -34,6 +34,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			query.Set("")
 			fileHits.Set(nil)
 			sh.CommandFilesOnly.Set(false)
+			sh.CommandComposerOnly.Set(false)
 		})
 	})
 	onQuery := func(q string) {
@@ -88,6 +89,9 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 	items := func() []base.CommandItem {
 		if sh.CommandFilesOnly.Get() {
 			return fileItems()
+		}
+		if sh.CommandComposerOnly.Get() {
+			return composerCommandItems(cx, app)
 		}
 		return commandItems(cx, app, fileItems())
 	}
@@ -584,7 +588,7 @@ func agentControlItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 	if !app.SelectedAgentMoved() {
 		out = append(out, base.CommandItem{ID: "agent-move", Label: locales.AgentMoveAction(cx), Keywords: []string{"move", "copy", "host", "another machine"}, Group: group, Icon: lucide.ArrowRightLeft()})
 	}
-	// The chat header's agent buttons (chat_pane.go)
+	// The chat header's ⋯ (agent_menu.go)
 	out = append(out,
 		base.CommandItem{ID: "agent-side-chat", Label: locales.SideChatAsk(cx), Group: group, Icon: lucide.MessageSquarePlus()},
 		base.CommandItem{ID: "agent-fork", Label: locales.AgentFork(cx), Keywords: []string{"fork agent"}, Group: group, Icon: lucide.GitFork()},

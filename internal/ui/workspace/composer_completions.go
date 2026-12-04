@@ -20,6 +20,8 @@ const (
 	completionPrompts  = 8
 	completionSkills   = 12
 	completionForge    = 12
+	// completionSlashKaji caps each of the forge items and board cards "/" lists after the commands; "#" lists all the forge's items.
+	completionSlashKaji = 5
 )
 
 // completionKind is what a composer completion row stands for, in the order a list shows them.
@@ -32,6 +34,7 @@ const (
 	completionPrompt
 	completionSkill
 	completionForgeItem
+	completionBoardCard
 )
 
 // completion is one composer completion row; the field of its Kind holds it.
@@ -43,6 +46,7 @@ type completion struct {
 	Prompt  protocol.SavedPrompt
 	Skill   protocol.AgentSkill
 	Forge   protocol.ForgeItem
+	Card    protocol.BoardCard
 }
 
 // completionSources is what the composer completes from. Prompts and Agents match the query themselves, as the state does for its other pickers.
@@ -53,9 +57,10 @@ type completionSources struct {
 	Prompts  func(query string) []protocol.SavedPrompt
 	Skills   []protocol.AgentSkill
 	Forge    []protocol.ForgeItem
+	Cards    []protocol.BoardCard
 }
 
-// Each trigger lists one family of rows: "@" files and agents, "/" slash commands and saved prompts, "$" skills, "#" the forge's issues and change requests.
+// Each trigger lists one family of rows: "@" files and agents, "/" slash commands and saved prompts, then the forge's items to attach and the board cards to run, "$" skills, "#" the forge's issues and change requests.
 const (
 	triggerMention = "@"
 	triggerSlash   = "/"
@@ -109,6 +114,27 @@ func completions(trigger, query string, src completionSources) []completion {
 				out = append(out, completion{Kind: completionPrompt, Prompt: sp})
 			}
 		}
+		// "/issue" and "/board" lead to the forge's items and the board cards, as words find their titles.
+		n := 0
+		for _, it := range src.Forge {
+			if n == completionSlashKaji {
+				break
+			}
+			if strings.HasPrefix("issue", q) || forgeItemMatches(it, q) {
+				out = append(out, completion{Kind: completionForgeItem, Forge: it})
+				n++
+			}
+		}
+		n = 0
+		for _, c := range src.Cards {
+			if n == completionSlashKaji {
+				break
+			}
+			if strings.HasPrefix("board", q) || strings.Contains(strings.ToLower(c.Title), q) {
+				out = append(out, completion{Kind: completionBoardCard, Card: c})
+				n++
+			}
+		}
 	case triggerSkill:
 		for _, sk := range src.Skills {
 			if len(out) == completionSkills {
@@ -119,12 +145,11 @@ func completions(trigger, query string, src completionSources) []completion {
 			}
 		}
 	case triggerForge:
-		// "#12" finds issue or change request 12 and the items whose number starts with it, words find titles.
 		for _, it := range src.Forge {
 			if len(out) == completionForge {
 				break
 			}
-			if q == "" || strings.HasPrefix(strconv.Itoa(it.Number), q) || strings.Contains(strings.ToLower(it.Title), q) {
+			if forgeItemMatches(it, q) {
 				out = append(out, completion{Kind: completionForgeItem, Forge: it})
 			}
 		}
@@ -132,10 +157,15 @@ func completions(trigger, query string, src completionSources) []completion {
 	return out
 }
 
+// forgeItemMatches reports whether a forge item answers lowercase query q: "12" finds issue or change request 12 and the items whose number starts with it, words find titles.
+func forgeItemMatches(it protocol.ForgeItem, q string) bool {
+	return q == "" || strings.HasPrefix(strconv.Itoa(it.Number), q) || strings.Contains(strings.ToLower(it.Title), q)
+}
+
 // slashCommandText is a command as the composer sends it: the daemon lists its own commands without the slash, providers with it.
 func slashCommandText(name string) string { return "/" + strings.TrimPrefix(name, "/") }
 
-// suggestion is the row a completion shows, and the text that replaces the trigger and the query when it is chosen; a forge row inserts nothing, as choosing it attaches the item (see composerTriggers).
+// suggestion is the row a completion shows, and the text that replaces the trigger and the query when it is chosen; a forge row inserts nothing, as choosing it attaches the item, nor does a board card's, which puts the card's prompt in the draft (see composerTriggers).
 func (c completion) suggestion(cx *core.Scope) chat.Suggestion {
 	switch c.Kind {
 	case completionFile:
@@ -156,14 +186,16 @@ func (c completion) suggestion(cx *core.Scope) chat.Suggestion {
 			icon = lucide.GitPullRequest
 		}
 		return chat.Suggestion{SuggestItem: base.SuggestItem{ID: "forge:" + c.Forge.Kind + ":" + strconv.Itoa(c.Forge.Number), Label: state.ForgeItemLabel(c.Forge), Detail: c.Forge.State}, Icon: icon}
+	case completionBoardCard:
+		return chat.Suggestion{SuggestItem: base.SuggestItem{ID: "board:" + c.Card.ID, Label: c.Card.Title, Detail: locales.ComposerBoards(cx)}, Icon: lucide.SquareKanban}
 	}
 	return chat.Suggestion{}
 }
 
-// composerTriggers is the composer's "@" list and its lists after "/", "$" and "#". "#" lists nothing without a forge for the workspace's checkout, and choosing one of its rows attaches the item to the prompt instead of inserting text.
+// composerTriggers is the composer's "@" list and its lists after "/", "$" and "#". "#" lists nothing without a forge for the workspace's checkout, and choosing one of its rows attaches the item to the prompt instead of inserting text; "/" lists those items too, and the To do cards of the workspace's project boards while an agent is on screen, one of which runs in its chat.
 func composerTriggers(cx *core.Scope, app *state.AppState) (func(query string) []chat.Suggestion, []chat.Trigger) {
-	// forgeShown is what "#" last listed, so that an accepted row's index finds its item.
-	var forgeShown []protocol.ForgeItem
+	// shown is what each trigger last listed, so that an accepted row's index finds its item.
+	shown := map[string][]completion{}
 	rows := func(trigger string) func(query string) []chat.Suggestion {
 		return func(query string) []chat.Suggestion {
 			src := completionSources{
@@ -173,31 +205,42 @@ func composerTriggers(cx *core.Scope, app *state.AppState) (func(query string) [
 				Prompts:  app.Prompts.Candidates,
 				Skills:   app.Skills.GetUntracked(),
 			}
-			if trigger == triggerForge {
-				forgeShown = nil
-				if app.CurrentForge() == nil {
-					return nil
-				}
+			if (trigger == triggerForge || trigger == triggerSlash) && app.CurrentForge() != nil {
 				src.Forge = app.ForgeComposer.Items.Get()
 			}
-			var out []chat.Suggestion
-			for _, c := range completions(trigger, query, src) {
-				if c.Kind == completionForgeItem {
-					forgeShown = append(forgeShown, c.Forge)
-				}
+			if trigger == triggerSlash && app.SelectedAgentID.Get() != "" {
+				src.Cards = app.Boards.TodoCardsForComposer()
+			}
+			list := completions(trigger, query, src)
+			shown[trigger] = list
+			out := make([]chat.Suggestion, 0, len(list))
+			for _, c := range list {
 				out = append(out, c.suggestion(cx))
 			}
 			return out
 		}
 	}
-	return rows(triggerMention), []chat.Trigger{
-		{Text: triggerSlash, Label: locales.ComposerSuggestCommands(cx), Suggest: rows(triggerSlash)},
-		{Text: triggerSkill, Label: locales.ComposerSuggestSkills(cx), Suggest: rows(triggerSkill)},
-		{Text: triggerForge, Label: locales.ComposerSuggestForge(cx), Suggest: rows(triggerForge), OnAccept: func(_ chat.Suggestion, i int) string {
-			if i < len(forgeShown) {
-				app.AttachForgeItem(forgeShown[i])
+	// accept attaches a forge item, or runs a board card once the composer has taken its query out of the draft that the card's prompt joins, and inserts any other row.
+	accept := func(trigger string) func(row chat.Suggestion, i int) string {
+		return func(row chat.Suggestion, i int) string {
+			list := shown[trigger]
+			if i >= len(list) {
+				return row.Text()
 			}
-			return ""
-		}},
+			switch c := list[i]; c.Kind {
+			case completionForgeItem:
+				app.AttachForgeItem(c.Forge)
+				return ""
+			case completionBoardCard:
+				app.Scope.Post(func() { app.Boards.RunInChat(c.Card) })
+				return ""
+			}
+			return row.Text()
+		}
+	}
+	return rows(triggerMention), []chat.Trigger{
+		{Text: triggerSlash, Label: locales.ComposerSuggestCommands(cx), Suggest: rows(triggerSlash), OnAccept: accept(triggerSlash)},
+		{Text: triggerSkill, Label: locales.ComposerSuggestSkills(cx), Suggest: rows(triggerSkill)},
+		{Text: triggerForge, Label: locales.ComposerSuggestForge(cx), Suggest: rows(triggerForge), OnAccept: accept(triggerForge)},
 	}
 }

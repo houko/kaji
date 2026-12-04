@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -13,23 +14,23 @@ import (
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// composerProviderControls builds the composer's provider, model, mode and thinking pickers and the provider's own option controls (Paseo composer/agent-controls), all driven by the provider snapshot.
-func composerProviderControls(cx *core.Scope, app *state.AppState, chip func(testID string, icon func() *core.SVG, text func() string) core.Node) []core.Node {
+// composerConfigMenu is the composer's agent configuration chip (agent.config): the chip names the provider, model and mode, and its menu picks the provider, and in submenus the model, mode, thinking effort, each of the provider's own options (Paseo composer/agent-controls) and the profile, all driven by the provider snapshot.
+func composerConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	provOpen := core.NewSignal(cx, false)
-	modelOpen := core.NewSignal(cx, false)
-	modeOpen := core.NewSignal(cx, false)
-	thinkOpen := core.NewSignal(cx, false)
+	open := app.Chat.ConfigOpen
+	choose := func(apply func()) func() {
+		return func() {
+			open.Set(false)
+			apply()
+		}
+	}
 
 	provider := func() *protocol.ProviderSnapshotEntry { return app.ComposerProviderEntry() }
 	model := func() *protocol.AgentModelDefinition { return app.ComposerModelEntry() }
 
 	providerLabel := func() string {
 		if p := provider(); p != nil {
-			if p.Label != "" {
-				return p.Label
-			}
-			return p.Provider
+			return nonEmpty(p.Label, p.Provider)
 		}
 		return app.ComposerProvider.Get()
 	}
@@ -73,7 +74,7 @@ func composerProviderControls(cx *core.Scope, app *state.AppState, chip func(tes
 				return o.Label
 			}
 		}
-		return cur
+		return nonEmpty(cur, locales.ComposerModelDefault(cx))
 	}
 	controls := func() []protocol.AgentOptionControl {
 		p := provider()
@@ -86,92 +87,125 @@ func composerProviderControls(cx *core.Scope, app *state.AppState, chip func(tes
 		}
 		return state.ControlsForModel(*p, modelID)
 	}
+	profileLabel := func() string {
+		pid := app.SelectedProfileID.Get()
+		for _, p := range app.Profiles.Get() {
+			if p.ID == pid {
+				return p.Name
+			}
+		}
+		return locales.ComposerModelDefault(cx)
+	}
+	summary := func() string {
+		parts := []string{providerLabel(), modelLabel()}
+		if len(modes()) > 0 {
+			parts = append(parts, modeLabel())
+		}
+		return strings.Join(parts, " · ")
+	}
 
-	return []core.Node{
-		ui.Menu{
-			Open:         provOpen.Get,
-			OnOpenChange: func(open bool, _ base.Reason) { provOpen.Set(open) },
-			Face: chip("composer-provider", func() *core.SVG {
-				if p := provider(); p != nil {
-					return theme.ProviderIconSVG(p.Provider, p.Extends, cx.Dark())
-				}
-				return theme.ProviderIconSVG(app.ComposerProvider.Get(), "", cx.Dark())
-			}, providerLabel),
-			Children: []core.Node{
-				core.Each(func() []protocol.ProviderSnapshotEntry {
-					var out []protocol.ProviderSnapshotEntry
-					for _, p := range app.Providers.Get() {
-						if p.Enabled {
-							out = append(out, p)
-						}
-					}
-					return out
-				}, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
-					func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
-						return ui.MenuItem{
-							TestID: "composer-provider-" + item().Provider,
-							Icon:   theme.ProviderIcon(cx, item().Provider, item().Extends),
-							TextFunc: func() string {
-								if l := item().Label; l != "" {
-									return l
-								}
-								return item().Provider
-							},
-							Checked: func() bool { return app.ComposerProvider.Get() == item().Provider },
-							Disabled: func() bool {
-								return item().Status == protocol.ProviderStatusUnavailable && item().Provider != app.ComposerProvider.Get()
-							},
-							OnSelect: func() {
-								provOpen.Set(false)
-								app.SelectComposerProvider(item().Provider)
-							},
-						}
-					}),
+	return ui.Menu{
+		TestID:       "composer-config",
+		LabelFunc:    func() string { return locales.ComposerAgentConfig(cx) },
+		Open:         open.Get,
+		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
+		Placement:    core.PlaceTop,
+		Face: core.View{
+			TestID: "composer-config-face",
+			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(4, 8), CornerRadius: 6, MinWidth: core.Pt(0)},
+			StyleFunc: func() core.Style {
+				return core.Style{Hover: &core.Style{Background: colors.Hover()}}
 			},
-		},
-
-		ui.Menu{
-			Open:         modelOpen.Get,
-			OnOpenChange: func(open bool, _ base.Reason) { modelOpen.Set(open) },
-			Face:         chip("composer-model", lucide.Sparkles, modelLabel),
 			Children: []core.Node{
-				core.Each(func() []protocol.AgentModelDefinition {
-					p := provider()
-					if p == nil {
-						return nil
-					}
-					return state.VisibleModels(*p, app.ComposerModel.Get())
-				}, func(m protocol.AgentModelDefinition) string { return m.ID },
-					func(cx *core.Scope, item func() protocol.AgentModelDefinition, _ func() int) core.Node {
-						return ui.MenuItem{
-							TextFunc: func() string { return item().Label },
-							Checked: func() bool {
-								m := model()
-								return m != nil && m.ID == item().ID
-							},
-							OnSelect: func() {
-								modelOpen.Set(false)
-								app.SelectComposerModel(item().ID)
-							},
+				// SVGFunc keeps the chip's brand mark in step with the selected provider.
+				core.Icon{
+					SVGFunc: func() *core.SVG {
+						if p := provider(); p != nil {
+							return theme.ProviderIconSVG(p.Provider, p.Extends, cx.Dark())
 						}
-					}),
-				ui.MenuItem{
-					Text: locales.ModelBrowserTitle(cx) + "…",
-					OnSelect: func() {
-						modelOpen.Set(false)
-						app.ModelBrowserOpen.Set(true)
+						return theme.ProviderIconSVG(app.ComposerProvider.Get(), "", cx.Dark())
 					},
+					Style:     core.Style{Width: core.Pt(13), Height: core.Pt(13), FlexShrink: core.NoShrink},
+					StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 				},
+				core.Text{
+					ContentFunc: summary,
+					MaxLines:    1,
+					Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)},
+					StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+				},
+				ui.Icon(lucide.ChevronDown, 11, colors.Muted),
 			},
 		},
+		Children: []core.Node{
+			core.Each(func() []protocol.ProviderSnapshotEntry {
+				var out []protocol.ProviderSnapshotEntry
+				for _, p := range app.Providers.Get() {
+					if p.Enabled {
+						out = append(out, p)
+					}
+				}
+				return out
+			}, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
+				func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
+					return ui.MenuItem{
+						TestID:   "composer-provider-" + item().Provider,
+						Icon:     theme.ProviderIcon(cx, item().Provider, item().Extends),
+						TextFunc: func() string { return nonEmpty(item().Label, item().Provider) },
+						Checked:  func() bool { return app.ComposerProvider.Get() == item().Provider },
+						Disabled: func() bool {
+							return item().Status == protocol.ProviderStatusUnavailable && item().Provider != app.ComposerProvider.Get()
+						},
+						OnSelect: choose(func() { app.SelectComposerProvider(item().Provider) }),
+					}
+				}),
+			ui.MenuSeparator{},
 
-		core.Show{
-			When: func() bool { return len(modes()) > 0 },
-			Then: func(cx *core.Scope) core.Node {
-				return ui.Menu{
-					Open:         modeOpen.Get,
-					OnOpenChange: func(open bool, _ base.Reason) { modeOpen.Set(open) },
-					Face:         chip("composer-mode", lucide.Shield, modeLabel),
+			// The submenus name their current choice, so they follow it.
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				return ui.Submenu{
+					TestID: "composer-model",
+					Text:   locales.ShellSwitchModel(cx, modelLabel()),
+					Icon:   lucide.Sparkles,
+					Back:   locales.ShellBack(cx),
+					Children: []core.Node{
+						core.Each(func() []protocol.AgentModelDefinition {
+							p := provider()
+							if p == nil {
+								return nil
+							}
+							return state.VisibleModels(*p, app.ComposerModel.Get())
+						}, func(m protocol.AgentModelDefinition) string { return m.ID },
+							func(cx *core.Scope, item func() protocol.AgentModelDefinition, _ func() int) core.Node {
+								return ui.MenuItem{
+									TestID:   "composer-model-" + item().ID,
+									TextFunc: func() string { return item().Label },
+									Checked: func() bool {
+										m := model()
+										return m != nil && m.ID == item().ID
+									},
+									OnSelect: choose(func() { app.SelectComposerModel(item().ID) }),
+								}
+							}),
+						ui.MenuSeparator{},
+						ui.MenuItem{
+							TestID:   "composer-model-browser",
+							TextFunc: func() string { return locales.ModelBrowserTitle(cx) + "…" },
+							OnSelect: choose(func() { app.ModelBrowserOpen.Set(true) }),
+						},
+					},
+				}
+			}),
+
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				if len(modes()) == 0 {
+					return core.Group{}
+				}
+				return ui.Submenu{
+					TestID: "composer-mode",
+					Text:   locales.ShellSwitchMode(cx, modeLabel()),
+					Icon:   lucide.Shield,
+					Back:   locales.ShellBack(cx),
 					Children: []core.Node{
 						core.Each(modes, func(m protocol.AgentMode) string { return m.ID },
 							func(cx *core.Scope, item func() protocol.AgentMode, _ func() int) core.Node {
@@ -180,24 +214,22 @@ func composerProviderControls(cx *core.Scope, app *state.AppState, chip func(tes
 									TextFunc: func() string { return item().Label },
 									Trailing: core.Text{ContentFunc: func() string { return modeDescription(cx, item()) }, MaxLines: 1, Style: core.Style{FontSize: 11.5, Margin: core.Edges{Left: 16}}, StyleFunc: ui.Colored(colors.Muted)},
 									Checked:  func() bool { return app.ComposerMode.Get() == item().ID },
-									OnSelect: func() {
-										modeOpen.Set(false)
-										app.SelectComposerMode(item().ID)
-									},
+									OnSelect: choose(func() { app.SelectComposerMode(item().ID) }),
 								}
 							}),
 					},
 				}
-			},
-		},
+			}),
 
-		core.Show{
-			When: func() bool { return len(thinking()) > 0 },
-			Then: func(cx *core.Scope) core.Node {
-				return ui.Menu{
-					Open:         thinkOpen.Get,
-					OnOpenChange: func(open bool, _ base.Reason) { thinkOpen.Set(open) },
-					Face:         chip("composer-thinking", lucide.Brain, thinkLabel),
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				if len(thinking()) == 0 {
+					return core.Group{}
+				}
+				return ui.Submenu{
+					TestID: "composer-thinking",
+					Text:   locales.ShellSwitchThinking(cx, thinkLabel()),
+					Icon:   lucide.Brain,
+					Back:   locales.ShellBack(cx),
 					Children: []core.Node{
 						core.Each(thinking, func(o protocol.AgentSelectOption) string { return o.ID },
 							func(cx *core.Scope, item func() protocol.AgentSelectOption, _ func() int) core.Node {
@@ -205,72 +237,69 @@ func composerProviderControls(cx *core.Scope, app *state.AppState, chip func(tes
 									TestID:   "composer-thinking-" + item().ID,
 									TextFunc: func() string { return item().Label },
 									Checked:  func() bool { return app.ComposerThinking.Get() == item().ID },
-									OnSelect: func() {
-										thinkOpen.Set(false)
-										app.SelectComposerThinking(item().ID)
-									},
+									OnSelect: choose(func() { app.SelectComposerThinking(item().ID) }),
 								}
 							}),
 					},
 				}
-			},
-		},
+			}),
 
-		core.Each(controls, func(c protocol.AgentOptionControl) string { return c.Type + ":" + c.Key },
-			func(cx *core.Scope, item func() protocol.AgentOptionControl, _ func() int) core.Node {
-				c := item()
-				if c.Type == "select" {
-					return composerSelectControl(cx, app, item, chip)
-				}
-				on := func() bool {
-					v, _ := app.ComposerOptions.Get()[item().Key].(bool)
-					return v
-				}
-				return ui.Press{
-					TestID:   "composer-option-" + c.Key,
-					Label:    c.Label,
-					Selected: on,
-					Tooltip:  ui.Textf(func() string { return item().Description }, 12, ui.Regular, colors.Text),
-					OnPress: func() {
-						if on() {
-							app.SetComposerOption(item().Key, nil)
-						} else {
-							app.SetComposerOption(item().Key, true)
-						}
-					},
-					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(4, 7), CornerRadius: 6},
-					StyleFunc: func() core.Style {
-						if on() {
-							return core.Style{Background: colors.Hover()}
-						}
-						return core.Style{}
-					},
-					Children: []core.Node{
-						ui.Icon(controlIcon(c.Icon), 13, func() core.Color {
+			core.Each(controls, func(c protocol.AgentOptionControl) string { return c.Type + ":" + c.Key },
+				func(cx *core.Scope, item func() protocol.AgentOptionControl, _ func() int) core.Node {
+					if item().Type == "select" {
+						return composerSelectControl(cx, app, item)
+					}
+					on := func() bool {
+						v, _ := app.ComposerOptions.Get()[item().Key].(bool)
+						return v
+					}
+					// A switch stays open, so several can be set at once.
+					return ui.MenuItem{
+						TestID:          "composer-option-" + item().Key,
+						Icon:            controlIcon(item().Icon),
+						TextFunc:        func() string { return item().Label },
+						Trailing:        core.Text{ContentFunc: func() string { return item().Description }, MaxLines: 1, Style: core.Style{FontSize: 11.5, Margin: core.Edges{Left: 16}}, StyleFunc: ui.Colored(colors.Muted)},
+						Checked:         on,
+						NoCloseOnSelect: true,
+						OnSelect: func() {
 							if on() {
-								return colors.Accent()
+								app.SetComposerOption(item().Key, nil)
+							} else {
+								app.SetComposerOption(item().Key, true)
 							}
-							return colors.Muted()
-						}),
-						core.Text{
-							ContentFunc: func() string { return item().Label },
-							MaxLines:    1,
-							Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
-							StyleFunc: func() core.Style {
-								if on() {
-									return core.Style{Color: colors.Accent()}
-								}
-								return core.Style{Color: colors.Text()}
-							},
 						},
+					}
+				}),
+
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				if len(app.ApplicableProfiles()) == 0 {
+					return core.Group{}
+				}
+				return ui.Submenu{
+					TestID: "composer-profile",
+					Text:   fmt.Sprintf("%s: %s", locales.ProfilePickerLabel(cx), profileLabel()),
+					Icon:   lucide.UserCheck,
+					Back:   locales.ShellBack(cx),
+					Children: []core.Node{
+						core.Each(app.ApplicableProfiles, func(p protocol.AgentProfile) string { return p.ID },
+							func(cx *core.Scope, item func() protocol.AgentProfile, _ func() int) core.Node {
+								return ui.MenuItem{
+									TestID:   "composer-profile-" + item().ID,
+									TextFunc: func() string { return item().Name },
+									Checked:  func() bool { return app.SelectedProfileID.Get() == item().ID },
+									OnSelect: choose(func() { app.ApplyProfile(item()) }),
+								}
+							}),
 					},
 				}
 			}),
+		},
 	}
 }
 
-func composerSelectControl(cx *core.Scope, app *state.AppState, item func() protocol.AgentOptionControl, chip func(testID string, icon func() *core.SVG, text func() string) core.Node) core.Node {
-	open := core.NewSignal(cx, false)
+// composerSelectControl is the submenu of a provider option with choices, named by its current choice.
+func composerSelectControl(cx *core.Scope, app *state.AppState, item func() protocol.AgentOptionControl) core.Node {
+	open := app.Chat.ConfigOpen
 	current := func() string {
 		c := item()
 		if v, ok := app.ComposerOptions.Get()[c.Key].(string); ok && v != "" {
@@ -281,39 +310,40 @@ func composerSelectControl(cx *core.Scope, app *state.AppState, item func() prot
 		}
 		return ""
 	}
-	label := func() string {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
 		c := item()
+		text := c.Label
 		cur := current()
 		for _, ch := range c.Choices {
 			if ch.Value == cur {
-				return fmt.Sprintf("%s: %s", c.Label, ch.Label)
+				text = fmt.Sprintf("%s: %s", c.Label, ch.Label)
 			}
 		}
-		return c.Label
-	}
-	return ui.Menu{
-		Open:         open.Get,
-		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
-		Face:         chip("composer-option-"+item().Key, controlIcon(item().Icon), label),
-		Children: []core.Node{
-			core.Each(func() []protocol.AgentOptionChoice { return item().Choices }, func(ch protocol.AgentOptionChoice) string { return ch.Value },
-				func(cx *core.Scope, choice func() protocol.AgentOptionChoice, _ func() int) core.Node {
-					return ui.MenuItem{
-						TestID:   "composer-option-" + item().Key + "-" + choice().Value,
-						TextFunc: func() string { return choice().Label },
-						Checked:  func() bool { return current() == choice().Value },
-						OnSelect: func() {
-							open.Set(false)
-							if d, ok := item().DefaultValue.(string); ok && d == choice().Value {
-								app.SetComposerOption(item().Key, nil)
-								return
-							}
-							app.SetComposerOption(item().Key, choice().Value)
-						},
-					}
-				}),
-		},
-	}
+		return ui.Submenu{
+			TestID: "composer-option-" + c.Key,
+			Text:   text,
+			Icon:   controlIcon(c.Icon),
+			Back:   locales.ShellBack(cx),
+			Children: []core.Node{
+				core.Each(func() []protocol.AgentOptionChoice { return item().Choices }, func(ch protocol.AgentOptionChoice) string { return ch.Value },
+					func(cx *core.Scope, choice func() protocol.AgentOptionChoice, _ func() int) core.Node {
+						return ui.MenuItem{
+							TestID:   "composer-option-" + item().Key + "-" + choice().Value,
+							TextFunc: func() string { return choice().Label },
+							Checked:  func() bool { return current() == choice().Value },
+							OnSelect: func() {
+								open.Set(false)
+								if d, ok := item().DefaultValue.(string); ok && d == choice().Value {
+									app.SetComposerOption(item().Key, nil)
+									return
+								}
+								app.SetComposerOption(item().Key, choice().Value)
+							},
+						}
+					}),
+			},
+		}
+	})
 }
 
 // controlIcon maps a provider control's icon name (Paseo uses lucide names) to an icon.

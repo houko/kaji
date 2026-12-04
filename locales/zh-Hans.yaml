@@ -400,6 +400,10 @@ composerVoice:
   message: 语音输入
 composerVoiceStop:
   message: 停止语音
+composerMicHint:
+  message: "听写 · 长按进入语音对话"
+composerAgentConfig:
+  message: "Agent 配置"
 composerCommands:
   message: 斜杠命令
 composerQueuedCount:
@@ -1210,6 +1214,8 @@ visualOpenLink:
   message: "打开"
 contextWindowTitle:
   message: 上下文窗口明细
+contextWindowUsage:
+  message: "上下文窗口 {percent}"
 contextInputTokens:
   message: 输入 Token
 contextCachedTokens:
@@ -2518,16 +2524,8 @@ gitNoOpenMRs:
   message: 暂无打开的 Merge Request。
 gitCreateMR:
   message: 创建 Merge Request
-composerAttachForge:
-  message: 附加 Issue 或 Pull Request
-composerForgeEmpty:
-  message: 没有打开的 Issue 或 Pull Request
 composerBoards:
   message: 在此对话中运行看板卡片
-composerBoardsEmpty:
-  message: 待办中没有卡片
-composerForgeLoading:
-  message: 正在加载 Issue 和 Pull Request…
 metadataGenerate:
   message: "生成"
 metadataGenerating:
@@ -3328,6 +3326,10 @@ composerReplaceDraft:
   message: 替换
 composerSendOptions:
   message: 发送选项
+composerSendMore:
+  message: "更多…"
+chatMoreActions:
+  message: "更多对话操作"
 composerSendBackground:
   message: 在后台启动
 composerSendAndNew:

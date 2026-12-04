@@ -90,9 +90,9 @@ func TestKajiOpenAttention(t *testing.T) {
 	app.Key("mod+o")
 	app.WaitFor("id:pane-chat", 3*time.Second)
 	app.WaitFor("id:agent-composer", 3*time.Second)
-	app.WaitForGone("id:btn-archive-agent", 3*time.Second)
+	app.WaitForGone("id:chat-more", 3*time.Second)
 	app.Press("id:agent-tab-" + impl.ID)
-	app.WaitFor("id:btn-archive-agent", 3*time.Second)
+	app.WaitFor("id:chat-more", 3*time.Second)
 
 	// 4. The row's menu references the agent and opens the split; the row dragged onto the chat's edge opens the split as well.
 	app.Press("id:tab-chat")

@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -10,14 +9,13 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
 )
 
-// autoCompactThresholds are the thresholds the chat header's auto-compact menu offers.
+// autoCompactThresholds are the thresholds the chat header's context ring offers.
 var autoCompactThresholds = []int{60, 70, 80, 85, 90, 95}
 
 // compactionCard is the timeline row of a compaction: a divider naming what happened to the context, with the tokens before and after and how long it took, and the instructions or the failure below it.
@@ -114,8 +112,10 @@ func compactionSummary(cx *core.Scope, d protocol.CompactionDetail, streaming bo
 	return strings.Join(parts, " · ")
 }
 
-// contextMeter is the composer's context window gauge. Its tooltip names the agent's auto-compact threshold and how often it compacted, and it turns amber within ten points of the threshold.
-func contextMeter(cx *core.Scope, app *state.AppState) core.Node {
+// contextMeterMenu is the chat header's context ring: how full the agent's context window is, amber within ten points of its auto-compact threshold. Its menu opens the context window's breakdown, compacts now, and sets whether and at which threshold the agent compacts by itself, overriding the daemon default.
+func contextMeterMenu(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	open := core.NewSignal(cx, false)
 	fraction := func() float64 {
 		ag := app.SelectedAgent()
 		if ag == nil {
@@ -128,49 +128,21 @@ func contextMeter(cx *core.Scope, app *state.AppState) core.Node {
 		f := fraction()
 		return on && f >= 0 && f*100 >= float64(threshold-10)
 	}
-	meter := chat.ContextMeter{
-		TestID:   "composer-context-meter",
-		Label:    "Context window",
-		Title:    "Context window",
-		Fraction: fraction,
-		Value: func() string {
-			ag := app.SelectedAgent()
-			if ag == nil || ag.Usage == nil || ag.Usage.ContextWindowMaxTokens <= 0 {
-				return "—"
-			}
-			pct := int(100 * float64(ag.Usage.ContextWindowUsed) / float64(ag.Usage.ContextWindowMaxTokens))
-			return fmt.Sprintf("%d / %d (%d%%)", ag.Usage.ContextWindowUsed, ag.Usage.ContextWindowMaxTokens, pct)
-		},
-		Tooltip: func() string {
-			ag := app.SelectedAgent()
-			on, threshold := app.AutoCompactOf(ag)
-			parts := []string{locales.ContextAutoCompactOff(cx)}
-			if on {
-				parts[0] = locales.ContextAutoCompactAt(cx, strconv.Itoa(threshold))
-			}
-			if ag != nil && ag.CompactionCount > 0 {
-				parts = append(parts, locales.ContextCompactions(cx, ag.CompactionCount))
-			}
-			return strings.Join(parts, " · ")
-		},
+	tint := func() core.Color {
+		switch f := fraction(); {
+		case f >= 0.95:
+			return theme.StatusDanger(cx.Dark())
+		case f >= 0.8 || nearThreshold():
+			return theme.StatusWarning(cx.Dark())
+		}
+		return colors.Accent()
 	}
-	// chat.ContextMeter fixes its warning color at 80% and has no threshold of its own, so an amber wash behind it marks the approach to the auto-compact threshold.
-	return core.View{
-		TestID: "composer-context-meter-wash",
-		Style:  core.Style{CornerRadius: 5, FlexShrink: core.NoShrink},
-		StyleFunc: func() core.Style {
-			if nearThreshold() {
-				return core.Style{Background: ui.Alpha(theme.StatusWarning(cx.Dark()), 0.2)}
-			}
-			return core.Style{}
-		},
-		Children: []core.Node{meter},
+	percent := func() string {
+		if f := fraction(); f >= 0 {
+			return strconv.Itoa(int(100*min(f, 1))) + "%"
+		}
+		return "—"
 	}
-}
-
-// autoCompactMenu is the chat header's auto-compact menu: compact now, and whether and at which threshold the agent compacts by itself, overriding the daemon default.
-func autoCompactMenu(cx *core.Scope, app *state.AppState) core.Node {
-	open := core.NewSignal(cx, false)
 	override := func() *protocol.AutoCompactSetting {
 		if ag := app.SelectedAgent(); ag != nil {
 			return ag.AutoCompact
@@ -178,20 +150,42 @@ func autoCompactMenu(cx *core.Scope, app *state.AppState) core.Node {
 		return nil
 	}
 	set := func(setting *protocol.AutoCompactSetting) {
-		open.Set(false)
 		app.SetAgentAutoCompact(app.SelectedAgentID.GetUntracked(), setting)
 	}
 	items := []core.Node{
 		ui.MenuItem{
+			TestID:   "context-meter-details",
+			Icon:     lucide.Gauge,
+			TextFunc: func() string { return locales.ContextWindowTitle(cx) },
+			Trailing: ui.Textf(func() string {
+				ag := app.SelectedAgent()
+				if ag == nil || ag.Usage == nil || ag.Usage.ContextWindowMaxTokens <= 0 {
+					return ""
+				}
+				return compactCount(ag.Usage.ContextWindowUsed) + " / " + compactCount(ag.Usage.ContextWindowMaxTokens)
+			}, 11.5, ui.Regular, colors.Muted),
+			OnSelect: func() { app.ContextWindowOpen.Set(true) },
+		},
+		ui.MenuItem{
 			TestID:   "auto-compact-now",
 			Icon:     lucide.FoldVertical,
 			TextFunc: func() string { return locales.ContextCompactNow(cx) },
-			OnSelect: func() {
-				open.Set(false)
-				app.CompactAgent(app.SelectedAgentID.GetUntracked(), "")
-			},
+			OnSelect: func() { app.CompactAgent(app.SelectedAgentID.GetUntracked(), "") },
 		},
 		ui.MenuSeparator{},
+		// The auto-compact group's heading says where the agent compacts and how often it has.
+		core.Dynamic(func(cx *core.Scope) core.Node {
+			ag := app.SelectedAgent()
+			on, threshold := app.AutoCompactOf(ag)
+			text := locales.ContextAutoCompactOff(cx)
+			if on {
+				text = locales.ContextAutoCompactAt(cx, strconv.Itoa(threshold))
+			}
+			if ag != nil && ag.CompactionCount > 0 {
+				text += " · " + locales.ContextCompactions(cx, ag.CompactionCount)
+			}
+			return core.View{TestID: "auto-compact-summary", Children: []core.Node{ui.MenuLabel{Text: text}}}
+		}),
 		ui.MenuItem{
 			TestID: "auto-compact-default",
 			TextFunc: func() string {
@@ -227,14 +221,36 @@ func autoCompactMenu(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 	return ui.Menu{
-		TestID:       "btn-auto-compact",
+		TestID:       "context-meter",
 		Open:         open.Get,
 		OnOpenChange: func(isOpen bool, _ base.Reason) { open.Set(isOpen) },
-		LabelFunc:    func() string { return locales.AutoCompactMenu(cx) },
-		Trigger: ui.Button{
-			Icon:    lucide.FoldVertical,
-			Variant: ui.ButtonGhost,
-			Size:    ui.SizeSmall,
+		LabelFunc:    func() string { return locales.ContextWindowUsage(cx, percent()) },
+		Align:        core.AlignEnd,
+		Face: core.View{
+			TestID: "context-meter-face",
+			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(26), Padding: core.Symmetric(0, 6), CornerRadius: 6},
+			StyleFunc: func() core.Style {
+				s := core.Style{Hover: &core.Style{Background: colors.Hover()}}
+				if nearThreshold() {
+					s.Background = ui.Alpha(theme.StatusWarning(cx.Dark()), 0.2)
+				}
+				return s
+			},
+			Children: []core.Node{
+				ui.ProgressRing{
+					Value:     func() float32 { return float32(100 * max(fraction(), 0)) },
+					Size:      13,
+					LineWidth: 2.5,
+					Tint:      tint,
+				},
+				core.Text{
+					TestID:      "context-meter-percent",
+					ContentFunc: percent,
+					MaxLines:    1,
+					Style:       core.Style{FontSize: 11.5, FontFamily: ui.Mono},
+					StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+				},
+			},
 		},
 		Children: items,
 	}

@@ -35,9 +35,9 @@ func chooseNewWorkspaceProvider(app *nsgotest.App, label string) {
 func assertNewAgentDraft(t *testing.T, app *nsgotest.App, provider, mode string) {
 	t.Helper()
 	app.WaitFor("text:Start a conversation", 5*time.Second)
-	app.WaitFor("id:composer-provider >> text:"+provider, 3*time.Second)
-	app.WaitFor("id:composer-mode >> text:"+mode, 3*time.Second)
-	if app.Exists("id:btn-archive-agent") {
+	app.WaitFor("id:composer-config-face >> text:/"+provider+"/", 3*time.Second)
+	app.WaitFor("id:composer-config-face >> text:/"+mode+"/", 3*time.Second)
+	if app.Exists("id:chat-more") {
 		t.Fatal("the new-agent command left an agent selected")
 	}
 }
@@ -58,17 +58,18 @@ func TestKajiNewAgentUnify(t *testing.T) {
 	// 1. A new agent in the workspace switches to Codex in Plan mode and sends once.
 	app.Press("id:btn-new-agent")
 	app.WaitFor("text:Start a conversation", 5*time.Second)
-	app.Press("id:composer-provider")
+	app.Press("id:composer-config")
 	app.WaitFor("id:composer-provider-codex", 5*time.Second)
 	app.Press("id:composer-provider-codex")
-	app.WaitFor("id:composer-provider >> text:Codex", 3*time.Second)
+	app.WaitFor("id:composer-config-face >> text:/Codex/", 3*time.Second)
+	app.Press("id:composer-config")
 	app.Press("id:composer-mode")
 	app.Press("id:composer-mode-plan")
-	app.WaitFor("id:composer-mode >> text:Plan", 3*time.Second)
+	app.WaitFor("id:composer-config-face >> text:/Plan/", 3*time.Second)
 	app.Type("id:agent-composer", "Summarize the demo files")
 	app.Focus("id:agent-composer-input")
 	app.Key("enter")
-	app.WaitFor("id:btn-archive-agent", 8*time.Second)
+	app.WaitFor("id:chat-more", 8*time.Second)
 
 	// 2. The New Workspace dialog starts with the provider the last agent was created with. The sidebar's New opens it over the workspace, which the next step goes on in.
 	app.Press("id:btn-new-workspace")
@@ -85,12 +86,12 @@ func TestKajiNewAgentUnify(t *testing.T) {
 
 	// 3. The shortcut and the Agent menu open the same new-agent draft, with the create-agent preferences rather than the agent on screen's settings.
 	app.Press("text:Inspect the demo")
-	app.WaitFor("id:composer-provider >> text:Kaji Demo Agent", 5*time.Second)
+	app.WaitFor("id:composer-config-face >> text:/Kaji Demo Agent/", 5*time.Second)
 	app.Key("mod+o")
 	assertNewAgentDraft(t, app, "Codex", "Plan")
 
 	app.Press("text:Inspect the demo")
-	app.WaitFor("id:composer-provider >> text:Kaji Demo Agent", 5*time.Second)
+	app.WaitFor("id:composer-config-face >> text:/Kaji Demo Agent/", 5*time.Second)
 	app.ChooseMenu("Agent", "New agent")
 	assertNewAgentDraft(t, app, "Codex", "Plan")
 }

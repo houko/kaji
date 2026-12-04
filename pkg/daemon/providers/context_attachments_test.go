@@ -38,3 +38,18 @@ func TestAppendAttachmentsRendersSideChatResult(t *testing.T) {
 		t.Fatalf("side chat result listed as a file:\n%s", got)
 	}
 }
+
+func TestAppendAttachmentsRendersReviewComment(t *testing.T) {
+	comment := protocol.AgentAttachment{Type: protocol.AttachmentReviewComment, Name: "pkg/auth/chain.go:42-44", Path: "note-1", Data: "ann: skew should come from config\n\nbo: agreed"}
+	got := appendAttachmentsToPrompt("Fix these.", []protocol.AgentAttachment{comment})
+	if !strings.Contains(got, "<review_comment location=\"pkg/auth/chain.go:42-44\">\nThe user brings this review comment on the code at that location into their message; address it with their request.\n> ann: skew should come from config\n> \n> bo: agreed\n</review_comment>") {
+		t.Fatalf("review comment not rendered:\n%s", got)
+	}
+	if strings.Contains(got, "<attachments>") {
+		t.Fatalf("review comment listed as a file:\n%s", got)
+	}
+	blocks := buildACPPromptBlocks(TurnRequest{Prompt: "Fix these.", Attachments: []protocol.AgentAttachment{comment}})
+	if len(blocks) != 2 || !strings.Contains(blocks[1]["text"].(string), "<review_comment") {
+		t.Fatalf("ACP blocks = %+v, want the prompt and the comment", blocks)
+	}
+}

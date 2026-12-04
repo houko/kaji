@@ -3,7 +3,6 @@ package workspace
 import (
 	"fmt"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -121,32 +120,19 @@ func timelineSyncStatus(cx *core.Scope, app *state.AppState, agentID func() stri
 	}
 }
 
-// timelinePromptsMenu lists the chat's human prompts; choosing one loads history back to it and scrolls there.
-func timelinePromptsMenu(cx *core.Scope, app *state.AppState, agentID func() string, view func() *state.TimelineView) core.Node {
-	open := core.NewSignal(cx, false)
+// timelinePromptsSubmenu lists the chat's human prompts in the chat header's ⋯, which loads them as it opens; choosing one loads history back to it and scrolls there.
+func timelinePromptsSubmenu(cx *core.Scope, app *state.AppState, agentID func() string, view func() *state.TimelineView) core.Node {
 	prompts := func() []protocol.TimelinePrompt {
 		if v := view(); v != nil {
 			return v.Prompts.Get()
 		}
 		return nil
 	}
-	return ui.Menu{
-		TestID: "btn-timeline-prompts",
-		Open:   open.Get,
-		OnOpenChange: func(isOpen bool, _ base.Reason) {
-			open.Set(isOpen)
-			if isOpen {
-				app.LoadTimelinePrompts(core.Untracked(cx, agentID))
-			}
-		},
-		LabelFunc: func() string { return locales.TimelineJumpToPrompt(cx) },
-		Trigger: ui.Button{
-			TestID:  "btn-timeline-prompts-trigger",
-			Icon:    lucide.ListOrdered,
-			Variant: ui.ButtonGhost,
-			Size:    ui.SizeSmall,
-		},
-		MaxHeight: 360,
+	return ui.Submenu{
+		TestID: "chat-more-timeline",
+		Text:   locales.TimelineJumpToPrompt(cx),
+		Icon:   lucide.ListOrdered,
+		Back:   locales.ShellBack(cx),
 		Children: []core.Node{
 			core.Show{
 				When: func() bool { return len(prompts()) == 0 },
@@ -162,10 +148,7 @@ func timelinePromptsMenu(cx *core.Scope, app *state.AppState, agentID func() str
 					return ui.MenuItem{
 						TestID:   fmt.Sprintf("timeline-prompt-%d", item().Seq),
 						TextFunc: func() string { return item().Preview },
-						OnSelect: func() {
-							open.Set(false)
-							app.JumpToTimelinePrompt(core.Untracked(cx, agentID), item().Seq)
-						},
+						OnSelect: func() { app.JumpToTimelinePrompt(core.Untracked(cx, agentID), item().Seq) },
 					}
 				}),
 		},

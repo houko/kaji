@@ -52,6 +52,12 @@ func TestCompletions(t *testing.T) {
 		{Kind: protocol.ForgeItemIssue, Forge: "github", Number: 7, Title: "Crash on start"},
 	}
 
+	var manyForge []protocol.ForgeItem
+	for i := range 9 {
+		manyForge = append(manyForge, protocol.ForgeItem{Kind: protocol.ForgeItemIssue, Forge: "github", Number: 100 + i, Title: fmt.Sprintf("Issue %d", i)})
+	}
+	cards := []protocol.BoardCard{{ID: "c1", Title: "Fix login redirect"}, {ID: "c2", Title: "Write release notes"}}
+
 	tests := []struct {
 		name    string
 		trigger string
@@ -61,7 +67,11 @@ func TestCompletions(t *testing.T) {
 	}{
 		{name: "@ lists files and agents only, files never crowded out by 20 commands", trigger: triggerMention, query: "main", src: src, want: map[completionKind]int{completionFile: completionFiles, completionAgent: 1}},
 		{name: "@ files match their path", trigger: triggerMention, query: "readme", src: completionSources{Files: files}, want: map[completionKind]int{completionFile: 1}},
-		{name: "/ lists commands and saved prompts only", trigger: triggerSlash, query: "main", src: src, want: map[completionKind]int{completionCommand: completionCommands, completionPrompt: 2}},
+		{name: "/ lists commands, saved prompts and the forge items its words find", trigger: triggerSlash, query: "main", src: src, want: map[completionKind]int{completionCommand: completionCommands, completionPrompt: 2, completionForgeItem: 1}},
+		{name: "/issue leads to the forge's items, up to their cap", trigger: triggerSlash, query: "iss", src: completionSources{Forge: manyForge}, want: map[completionKind]int{completionForgeItem: completionSlashKaji}},
+		{name: "/board leads to the board cards", trigger: triggerSlash, query: "board", src: completionSources{Forge: src.Forge, Cards: cards}, want: map[completionKind]int{completionBoardCard: 2}},
+		{name: "/ words find board cards by title", trigger: triggerSlash, query: "login", src: completionSources{Cards: cards}, want: map[completionKind]int{completionBoardCard: 1}},
+		{name: "/ lists commands, prompts, forge items and cards in that order", trigger: triggerSlash, query: "", src: completionSources{Commands: commands[:2], Prompts: src.Prompts, Forge: src.Forge, Cards: cards}, want: map[completionKind]int{completionCommand: 2, completionPrompt: 2, completionForgeItem: 3, completionBoardCard: 2}},
 		{name: "/ a command matches without its slash and is listed once", trigger: triggerSlash, query: "rev", src: completionSources{Commands: commands}, want: map[completionKind]int{completionCommand: 1}},
 		{name: "$ lists skills only, up to their cap", trigger: triggerSkill, query: "main", src: src, want: map[completionKind]int{completionSkill: completionSkills}},
 		{name: "$ skills match their name", trigger: triggerSkill, query: "pd", src: src, want: map[completionKind]int{completionSkill: 1}},

@@ -64,8 +64,8 @@ func TestKajiNativeCompaction(t *testing.T) {
 	app.Settle()
 	app.Screenshot("native-compaction/01-compacted-divider")
 
-	// The chat header's menu gives this agent its own threshold.
-	app.Press("id:btn-auto-compact")
+	// The chat header's context ring gives this agent its own threshold.
+	app.Press("id:context-meter")
 	app.WaitFor("id:auto-compact-95", 3*time.Second)
 	app.Settle()
 	app.Screenshot("native-compaction/02-auto-compact-menu")
@@ -75,23 +75,22 @@ func TestKajiNativeCompaction(t *testing.T) {
 		return ac != nil && ac.Enabled && ac.ThresholdPercent == 95
 	})
 
-	// A turn that fills 92% of the window stays under 95%: the meter washes amber and names the threshold, and nothing compacts.
+	// A turn that fills 92% of the window stays under 95%: the ring washes amber and shows how full the window is, its menu names the threshold, and nothing compacts.
 	send("fill context with the build logs")
 	app.WaitUntil(5*time.Second, func() bool {
 		a := agent()
 		return settled(1)() && a.Usage != nil && a.Usage.ContextWindowUsed >= 100000
 	})
-	app.Settle()
-	app.Hover("id:composer-context-meter")
-	if nsgotest.Target() == "" {
-		// A platform target shows the tooltip outside the window's view tree, so only the headless run reads it.
-		app.WaitFor("text:Auto-compact at 95% · Compacted 1 time", 3*time.Second)
-	}
+	app.WaitFor("id:context-meter-face >> text:/^9[0-9]%$/", 3*time.Second)
+	app.Press("id:context-meter")
+	app.WaitFor("id:auto-compact-summary >> text:Auto-compact at 95% · Compacted 1 time", 3*time.Second)
 	app.Settle()
 	app.Screenshot("native-compaction/03-meter-near-threshold")
+	app.Key("escape")
+	app.WaitForGone("id:auto-compact-summary", 3*time.Second)
 
 	// At 85% the next full turn compacts by itself before the agent goes on.
-	app.Press("id:btn-auto-compact")
+	app.Press("id:context-meter")
 	app.WaitFor("id:auto-compact-85", 3*time.Second)
 	app.Press("id:auto-compact-85")
 	app.WaitUntil(5*time.Second, func() bool {

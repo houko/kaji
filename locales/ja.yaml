@@ -400,6 +400,10 @@ composerVoice:
   message: 音声入力
 composerVoiceStop:
   message: 音声停止
+composerMicHint:
+  message: "音声入力 · 長押しで音声会話"
+composerAgentConfig:
+  message: "エージェント設定"
 composerCommands:
   message: スラッシュコマンド
 composerQueuedCount:
@@ -1210,6 +1214,8 @@ visualOpenLink:
   message: "開く"
 contextWindowTitle:
   message: コンテキストウィンドウ詳細
+contextWindowUsage:
+  message: "コンテキストウィンドウ {percent}"
 contextInputTokens:
   message: 入力トークン
 contextCachedTokens:
@@ -2518,16 +2524,8 @@ gitNoOpenMRs:
   message: オープンなマージリクエストはありません。
 gitCreateMR:
   message: マージリクエストを作成
-composerAttachForge:
-  message: Issue またはプルリクエストを添付
-composerForgeEmpty:
-  message: オープンな Issue やプルリクエストはありません
 composerBoards:
   message: このチャットでボードのカードを実行
-composerBoardsEmpty:
-  message: 未着手のカードはありません
-composerForgeLoading:
-  message: Issue とプルリクエストを読み込み中…
 metadataGenerate:
   message: "生成"
 metadataGenerating:
@@ -3328,6 +3326,10 @@ composerReplaceDraft:
   message: 置き換える
 composerSendOptions:
   message: 送信オプション
+composerSendMore:
+  message: "その他…"
+chatMoreActions:
+  message: "その他のチャット操作"
 composerSendBackground:
   message: バックグラウンドで開始
 composerSendAndNew:

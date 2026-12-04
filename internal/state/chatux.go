@@ -63,6 +63,8 @@ type ChatUXState struct {
 	Stash *core.Persisted[[]PromptStashEntry]
 	// PendingReplacement is content waiting for the user to confirm it replaces a composer's draft.
 	PendingReplacement *core.Signal[*DraftReplacement]
+	// ConfigOpen shows the main composer's agent configuration menu: provider, model, mode, thinking, the provider's options and profile (agent.config).
+	ConfigOpen *core.Signal[bool]
 
 	pendingLink *core.Signal[*PromptLink]
 	// suppressedPaste is a large paste attached as a file, whose text the composer's next edit must not insert.
@@ -91,6 +93,7 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 		store:              core.NewPersisted(cx, "kaji.composerDrafts", map[string]ComposerDraftEntry{}, core.PersistOptions{}),
 		Stash:              core.NewPersisted(cx, "kaji.promptStash", []PromptStashEntry(nil), core.PersistOptions{}),
 		PendingReplacement: core.NewSignal[*DraftReplacement](cx, nil),
+		ConfigOpen:         core.NewSignal(cx, false),
 		pendingLink:        core.NewSignal[*PromptLink](cx, nil),
 	}
 	u.drafts = make(map[string]ComposerDraftEntry)
@@ -283,15 +286,6 @@ func (u *ChatUXState) RestoreDraft(key, text string, atts []protocol.AgentAttach
 		return
 	}
 	u.put(key, next)
-}
-
-// AppendToDraft adds text to the end of the draft of the composer on screen, a blank line after what is typed there, as the Review pane's "→ composer" does with a comment.
-func (u *ChatUXState) AppendToDraft(text string) {
-	cur := u.app.ComposerDraft.GetUntracked()
-	if strings.TrimSpace(cur) != "" {
-		text = strings.TrimRight(cur, "\n") + "\n\n" + text
-	}
-	u.app.ComposerDraft.Set(text)
 }
 
 // appendAttachment adds an attachment to a composer's draft.
