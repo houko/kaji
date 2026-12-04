@@ -90,7 +90,7 @@ func (f attentionRankFixture) sidebarOrder() []string {
 	return order
 }
 
-// TestKajiAttentionRank covers the shared attention ranking where it shows: a workspace whose agent asks for a permission shows the shield glyph named "Needs permission" in the sidebar, the other rows their own shapes, and the Dock badge counts the one workspace that waits on the user to act; and the sidebar holds its rows still while the pointer rests on it, letting a workspace that finishes meanwhile in once the pointer leaves, with a screen reader announcement, while a workspace the user opens shows at once.
+// TestKajiAttentionRank covers the shared attention ranking where it shows: a workspace whose agent asks for a permission shows the shield glyph named "Needs permission" in the sidebar, the other rows their own shapes, and the Dock badge counts the one workspace that waits on the user to act; and the sidebar holds its rows still while the pointer rests on it, letting a workspace that finishes meanwhile in once the pointer leaves, with a screen reader announcement, while a workspace the user opens or pins shows in its place at once.
 func TestKajiAttentionRank(t *testing.T) {
 	f := startAttentionRankApp(t)
 	app := f.app
@@ -158,6 +158,15 @@ func TestKajiAttentionRank(t *testing.T) {
 	}
 	app.Post(func() { f.st.SelectWorkspace(opened.Workspace.ID) })
 	app.WaitFor("id:ws-row-"+opened.Workspace.ID, 3*time.Second)
+
+	// 5. A row the user pins from its menu moves to the top at once, the pointer still on the list.
+	if _, err := f.cl.PinWorkspace(ctx, f.idle, true); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitUntil(5*time.Second, func() bool {
+		order := f.sidebarOrder()
+		return len(order) > 0 && order[0] == f.idle
+	})
 	app.HoverOut()
 }
 

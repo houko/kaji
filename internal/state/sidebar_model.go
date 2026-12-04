@@ -81,7 +81,7 @@ func (sh *ShellUIState) snapshotSidebar() {
 	sh.SidebarFrozen.Set(core.Untracked(cx, sh.sidebarSectionsNow))
 }
 
-// watchSidebarFreeze holds the new layout when the user changes what the sidebar shows while it is frozen (a mode, grouping, filter or collapsed tree), or opens a workspace the frozen layout does not have (one just made from the empty list's demo button, the New Workspace dialog or the command palette), so rows the user brought in show at once instead of waiting as new rows.
+// watchSidebarFreeze holds the new layout when the user changes what the sidebar shows while it is frozen (a mode, grouping, filter, collapsed tree or pin), or opens a workspace the frozen layout does not have (one just made from the empty list's demo button, the New Workspace dialog or the command palette), so rows the user brought in show at once instead of waiting as new rows.
 func (sh *ShellUIState) watchSidebarFreeze(cx *core.Scope) {
 	cx.Effect(func() {
 		view := sh.sidebarView()
@@ -110,13 +110,19 @@ func sectionsHave(secs []SidebarSection, wsID string) bool {
 	return false
 }
 
-// sidebarView names what the sidebar is asked to show (tracked), apart from the workspaces themselves.
+// sidebarView names what the sidebar is asked to show (tracked), apart from the workspaces' state: the mode, grouping, filters, collapsed trees and the pinned workspaces, which only the user changes, so a row the user pins or unpins from its menu moves at once.
 func (sh *ShellUIState) sidebarView() string {
 	app := sh.app
+	var pinned []string
+	for _, w := range app.Workspaces.Get() {
+		if w.Pinned {
+			pinned = append(pinned, w.ID)
+		}
+	}
 	return strings.Join([]string{
 		sh.SidebarMode.Get(), string(sh.SidebarGroupMode.Get()), app.SidebarFilter.Get(), app.SelectedLabelID.Get(),
 		strconv.FormatBool(app.ShowArchived.Get()), strconv.FormatBool(app.SidebarActiveFirst.Get()),
-		strings.Join(sh.CollapsedSections.Get(), ","), strings.Join(sh.HiddenProvenance.Get(), ","),
+		strings.Join(sh.CollapsedSections.Get(), ","), strings.Join(sh.HiddenProvenance.Get(), ","), strings.Join(pinned, ","),
 	}, "\x00")
 }
 
