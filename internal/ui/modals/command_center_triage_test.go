@@ -1,6 +1,7 @@
 package modals
 
 import (
+	"net"
 	"slices"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm/kaji/internal/state"
 	"github.com/yldm/kaji/locales"
 	"github.com/yldm/kaji/pkg/protocol"
@@ -122,6 +124,107 @@ func TestEmptyQuerySections(t *testing.T) {
 	if !slices.Contains(ids, "needs:ws-1") {
 		t.Errorf("rows %v lack the open workspace that now waits", ids)
 	}
+
+	// Approve and Deny show the keys the palette binds for them, following a rebind.
+	keyOf := func(id string) string {
+		items := core.Untracked(cx, func() []base.CommandItem { return triageItems(cx, app, paletteNeeds(app)) })
+		i := slices.IndexFunc(items, func(it base.CommandItem) bool { return it.ID == "verb:"+id })
+		if i < 0 {
+			t.Fatalf("rows %v lack %s", items, id)
+		}
+		return items[i].Shortcut
+	}
+	if a, d := keyOf("attention.approve"), keyOf("attention.deny"); a != "a" || d != "d" {
+		t.Errorf("Approve and Deny show keys %q and %q, want a and d", a, d)
+	}
+	ui.Post(func() { app.Shell.SetShortcut("attention.approve", "y") })
+	ui.Settle()
+	if a := keyOf("attention.approve"); a != "y" {
+		t.Errorf("Approve shows key %q after its rebind to y", a)
+	}
+}
+
+// TestPaletteApproveAndDenyKeys: while the query is empty, the keys Approve and Deny show perform them from the palette, which closes; once the query holds text they are typed.
+func TestPaletteApproveAndDenyKeys(t *testing.T) {
+	ui, app, ran := startSlotPalette(t, map[string]string{"attention.approve": "y"})
+	open := func() {
+		ui.Post(func() { app.CommandOpen.Set(true) })
+		ui.WaitFor("id:command-center-palette", 3*time.Second)
+	}
+
+	// Text first: the keys are typed and perform nothing.
+	open()
+	ui.Type("id:command-center-palette >> role:textbox", "dy")
+	ui.WaitUntil(3*time.Second, func() bool { return ui.Find("id:command-center-palette >> role:textbox").Text == "dy" })
+	if len(*ran) != 0 {
+		t.Fatalf("typing ran %v", *ran)
+	}
+	ui.Key("escape")
+	ui.WaitUntil(3*time.Second, func() bool { return ui.Find("id:command-center-palette >> role:textbox").Text == "" })
+
+	// The empty query: the rows show the keys, and each key performs its row and closes the palette.
+	ui.WaitFor("id:command-center-palette >> role:option >> text:/^Approve$/", 3*time.Second)
+	ui.WaitFor("id:command-center-palette >> role:option >> text:/^(?i)y$/", 3*time.Second)
+	ui.WaitFor("id:command-center-palette >> role:option >> text:/^(?i)d$/", 3*time.Second)
+	ui.Key("y")
+	ui.WaitForGone("id:command-center-palette", 3*time.Second)
+	open()
+	ui.Key("d")
+	ui.WaitForGone("id:command-center-palette", 3*time.Second)
+	if !slices.Equal(*ran, []string{"attention.approve", "attention.deny"}) {
+		t.Fatalf("the keys ran %v, want Approve then Deny", *ran)
+	}
+}
+
+// TestPaletteSlotKeysLeaveThePaletteItsKeys: Approve and Deny rebound to a key the palette takes itself, a move or a search prefix, keep that key's job in the palette and show no key there.
+func TestPaletteSlotKeysLeaveThePaletteItsKeys(t *testing.T) {
+	ui, app, ran := startSlotPalette(t, map[string]string{"attention.approve": "down", "attention.deny": ","})
+	ui.Post(func() { app.CommandOpen.Set(true) })
+	ui.WaitFor("id:command-center-palette >> role:option >> text:/^Approve$/", 3*time.Second)
+	items := core.Untracked(app.Scope, func() []base.CommandItem { return triageItems(app.Scope, app, paletteNeeds(app)) })
+	for _, it := range items {
+		if (it.ID == "verb:attention.approve" || it.ID == "verb:attention.deny") && it.Shortcut != "" {
+			t.Errorf("%s shows key %q, which the palette takes", it.ID, it.Shortcut)
+		}
+	}
+	ui.Key("down")
+	ui.Key(",")
+	ui.WaitUntil(3*time.Second, func() bool { return ui.Find("id:command-center-palette >> role:textbox").Text == "," })
+	if len(*ran) != 0 {
+		t.Fatalf("the palette's keys ran %v", *ran)
+	}
+}
+
+// startSlotPalette runs the command center over a workspace whose agent asks for a permission, with keys rebinding actions; it returns the actions run asked for.
+func startSlotPalette(t *testing.T, keys map[string]string) (*nsgotest.App, *state.AppState, *[]string) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := "ws://" + l.Addr().String() + "/ws"
+	_ = l.Close()
+	var app *state.AppState
+	ran := new([]string)
+	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		app = state.NewAppState(cx, state.BootOptions{DaemonURL: url, SkipFirstRun: true})
+		return commandCenter(cx, app, func(id string) bool { *ran = append(*ran, id); return true })
+	}, nsgotest.Idiom(core.IdiomDesktop))
+	ui.Post(func() {
+		app.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Title: "Demo"}})
+		app.SelectedWorkspaceID.Set("ws-1")
+		app.ActiveNav.Set(state.NavWorkspace)
+		app.Agents.Set([]protocol.AgentSnapshot{{
+			ID: "agent-1", WorkspaceID: "ws-1", Title: "Fix login",
+			PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p-1", AgentID: "agent-1", ToolName: "Bash"}},
+		}})
+		app.SelectedAgentID.Set("agent-1")
+		for id, combo := range keys {
+			app.Shell.SetShortcut(id, combo)
+		}
+	})
+	ui.Settle()
+	return ui, app, ran
 }
 
 func TestSettingRows(t *testing.T) {

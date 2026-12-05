@@ -71,7 +71,7 @@ func startPaletteWaits(t *testing.T, app *nsgotest.App, cl *client.Client, repo 
 	app.WaitFor("id:home-section-needs >> id:home-row-"+storage.Workspace.ID, 5*time.Second)
 }
 
-// TestKajiPaletteRedesign: with two workspaces waiting, mod+k opens on Needs you, numbered, then the actions; 1 lands on the permission's agent with the attention slot focused, while a digit is text once the query holds any; ",auto" finds the auto review setting, which Enter opens in Settings, highlighted; ">ship" finds only actions; is:archived lists only the archived workspace.
+// TestKajiPaletteRedesign: with two workspaces waiting, mod+k opens on Needs you, numbered, then the actions; 1 lands on the permission's agent with the attention slot focused, while a digit is text once the query holds any; there the palette's Approve and Deny show their keys, and d denies from the palette; ",auto" finds the auto review setting, which Enter opens in Settings, highlighted; ">ship" finds only actions; is:archived lists only the archived workspace.
 func TestKajiPaletteRedesign(t *testing.T) {
 	app, cl, repo := startHomeTestApp(t, 1280, 820, nil)
 	app.WaitFor("id:home-surface", 5*time.Second)
@@ -115,6 +115,18 @@ func TestKajiPaletteRedesign(t *testing.T) {
 	app.WaitFor("id:attention-slot >> id:permission-card", 5*time.Second)
 	app.WaitFor("id:attention-key-attention.approve", 3*time.Second)
 	app.WaitFor("id:agent-conversation >> text:Run shell verification with permission >> nth=0", 5*time.Second)
+
+	// With the permission on show, the empty query's Approve and Deny show their slot keys, which work from the palette: d denies it and closes the palette.
+	openPalette(app, "")
+	app.WaitFor("id:command-center-palette >> role:option >> text:/^Approve$/ >> nth=0", 3*time.Second)
+	app.WaitFor("id:command-center-palette >> role:option >> text:/^(?i)a$/ >> nth=0", 3*time.Second)
+	app.WaitFor("id:command-center-palette >> role:option >> text:/^(?i)d$/ >> nth=0", 3*time.Second)
+	expireToasts(app)
+	app.Settle()
+	app.Screenshot("palette/after-slot-keys")
+	app.Key("d")
+	app.WaitForGone("id:command-center-palette", 3*time.Second)
+	app.WaitForGone("id:attention-slot >> id:permission-card", 5*time.Second)
 
 	// 3. ",auto" lists the settings, auto review's reviewer model among them under its group and section; Enter on it opens Settings with the row highlighted.
 	openPalette(app, ",auto")

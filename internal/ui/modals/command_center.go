@@ -185,6 +185,19 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		},
 	}
 
+	// The attention slot's verbs take their keys from the palette while their rows show on the empty query, as the slot does while it has the focus; once the query holds text they are typed.
+	slotKeys := core.Show{
+		When: func() bool {
+			return query.Get() == "" && !sh.CommandFilesOnly.Get() && !sh.CommandComposerOnly.Get() && !sh.CommandWorkspacesOnly.Get()
+		},
+		Then: func(cx *core.Scope) core.Node {
+			return paletteSlotKeys(app, func(id string) {
+				app.CommandOpen.Set(false)
+				run(id)
+			})
+		},
+	}
+
 	onSelect := func(id string) {
 		app.CommandOpen.Set(false)
 		wsID := app.SelectedWorkspaceID.GetUntracked()
@@ -451,7 +464,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 				Query:         func() *string { q := query.Get(); return &q },
 				OnQueryChange: onQuery,
 				Filter:        filter,
-				Header:        digitKeys,
+				Header:        core.Group{digitKeys, slotKeys},
 				RenderItem:    func(e base.CommandEntry) core.Node { return commandRow(cx, e) },
 				Placeholder:   placeholder,
 				EmptyText:     locales.CommandNoResults(cx),
@@ -860,13 +873,52 @@ func verbItems(cx *core.Scope, app *state.AppState, needsUser bool) []base.Comma
 		} else {
 			label = shortcuts.Label(cx, v.id)
 		}
-		// A key that works only where the palette took the focus from shows on no row.
-		if a, ok := state.ShortcutActionByID(v.id); ok && !a.Scope.Focused() {
+		// A key that works only where the palette took the focus from shows on no row, but for the attention slot's verbs the palette binds itself (paletteSlotKeys).
+		if slices.Contains(paletteSlotVerbs, v.id) {
+			key = paletteSlotCombo(sh, v.id)
+		} else if a, ok := state.ShortcutActionByID(v.id); ok && !a.Scope.Focused() {
 			key = sh.ShortcutCombo(v.id)
 		}
 		out = append(out, base.CommandItem{ID: "verb:" + v.id, Label: label, Group: group, Icon: v.icon(), Shortcut: key})
 	}
 	return out
+}
+
+// paletteSlotVerbs are the attention slot's actions among the empty query's verbs (verbItems) whose keys the palette binds (paletteSlotKeys).
+var paletteSlotVerbs = []string{"attention.approve", "attention.deny"}
+
+// paletteSlotKeys binds the current key of each of paletteSlotVerbs while the attention slot offers it, and again as a rebind or the slot's card changes. The palette's search field has the focus, so the keys bind even while editing. run performs an action by id.
+func paletteSlotKeys(app *state.AppState, run func(id string)) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		for _, id := range paletteSlotVerbs {
+			if !app.Slot.Offers(id) {
+				continue
+			}
+			if combo := paletteSlotCombo(app.Shell, id); combo != "" {
+				cx.OnKeyWith(combo, core.KeyOptions{When: core.KeyAlways}, func() { run(id) })
+			}
+		}
+		return core.Group{}
+	})
+}
+
+// paletteOwnKeys are the keys without a modifier that the palette's list takes from its search field (base.CommandPalette): moving the highlight, choosing the row and closing.
+var paletteOwnKeys = []string{"up", "down", "pageup", "pagedown", "enter", "escape", "tab"}
+
+// paletteSlotCombo is the key the palette binds for the attention slot's action id (paletteSlotKeys), or "" when id's key is one the palette keeps for itself on the empty query: a key of paletteOwnKeys, or a character that starts a scoped search (palettePrefixes), with or without Shift. A slot key may be any key, as the slot alone has the focus while it works.
+func paletteSlotCombo(sh *state.ShellUIState, id string) string {
+	combo := sh.ShortcutCombo(id)
+	parts := strings.Split(strings.ToLower(combo), "+")
+	key, mods := parts[len(parts)-1], parts[:len(parts)-1]
+	if len(mods) == 0 && slices.Contains(paletteOwnKeys, key) {
+		return ""
+	}
+	if len(key) == 1 && (len(mods) == 0 || len(mods) == 1 && mods[0] == "shift") {
+		if _, ok := palettePrefixes[key[0]]; ok {
+			return ""
+		}
+	}
+	return combo
 }
 
 // attentionGlyph is a row's status glyph for attention kind k, in its color.
