@@ -177,3 +177,34 @@ func TestKajiSettingsRegroupSavedPlugins(t *testing.T) {
 	app.WaitFor("id:screen-settings >> id:settings-page-plugins", 5*time.Second)
 	app.WaitFor("id:plugin-global-switch", 3*time.Second)
 }
+
+// TestKajiSettingsRegroupOpenTunnelsAndIntegrations: a setting id of Tunnels & Hub or of Integrations opens its section, scrolls its row into view and highlights it, as one from Settings search or the palette does.
+func TestKajiSettingsRegroupOpenTunnelsAndIntegrations(t *testing.T) {
+	app, st := startSettingsApp(t, 1280, 560, nil)
+	app.WaitFor("id:home-surface", 5*time.Second)
+	openSettingsSection(app, "general")
+	for _, id := range []string{"tunnels.cloudflared", "tunnels.tailscale", "hub.add-host", "hub.directory-sync", "push.register-device", "integrations.github-issues", "integrations.linear", "integrations.jira"} {
+		e, ok := state.SettingByID(id)
+		if !ok {
+			t.Fatalf("SettingsIndex lacks %q", id)
+		}
+		app.Post(func() { st.OpenSetting(id) })
+		app.WaitFor("id:settings-page-"+e.Section+" >> id:settings-item-"+id, 5*time.Second)
+		app.WaitUntil(3*time.Second, func() bool { return app.Find("id:settings-item-"+id).Style.Background != 0 })
+	}
+	// The last rows of Tunnels & Hub sit below a short window, so opening one scrolls the page down to it.
+	app.Post(func() { st.OpenSetting("push.register-device") })
+	app.WaitUntil(3*time.Second, func() bool { return settingsScrollOffset(app, "push.register-device") > 0 })
+
+	// The palette's settings search finds them under their section, and Enter opens the row.
+	openPalette(app, ",cloudflare")
+	app.WaitFor("id:command-center-palette >> role:option >> text:cloudflared", 3*time.Second)
+	app.WaitFor("id:command-center-palette >> text:Connections › Tunnels & Hub >> nth=0", 3*time.Second)
+	closePalette(app)
+	openPalette(app, ",jira")
+	app.WaitFor("id:command-center-palette >> role:option >> text:Jira", 3*time.Second)
+	app.WaitFor("id:command-center-palette >> text:Code › Integrations >> nth=0", 3*time.Second)
+	app.Key("enter")
+	app.WaitForGone("id:command-center-palette", 3*time.Second)
+	app.WaitFor("id:settings-page-integrations >> id:settings-item-integrations.jira", 3*time.Second)
+}
