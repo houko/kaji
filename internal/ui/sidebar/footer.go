@@ -125,9 +125,10 @@ func moreMenu(cx *core.Scope, app *state.AppState, narrow func() bool, dismiss f
 			run()
 		}}
 	}
-	return ui.Menu{
+	label := func() string { return locales.NavMore(cx) }
+	menu := ui.Menu{
 		TestID:       "nav-more",
-		LabelFunc:    func() string { return locales.NavMore(cx) },
+		LabelFunc:    label,
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		// The menu owns the trigger's press, so the face is a plain view.
@@ -144,7 +145,7 @@ func moreMenu(cx *core.Scope, app *state.AppState, narrow func() bool, dismiss f
 				core.Show{
 					When: func() bool { return !narrow() },
 					Then: func(cx *core.Scope) core.Node {
-						return core.Text{ContentFunc: func() string { return locales.NavMore(cx) }, MaxLines: 1, Style: core.Style{FontSize: 13, FlexShrink: core.Shrink(1)}}
+						return core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 13, FlexShrink: core.Shrink(1)}}
 					},
 				},
 			},
@@ -159,6 +160,24 @@ func moreMenu(cx *core.Scope, app *state.AppState, narrow func() bool, dismiss f
 			item("nav-more-pair", lucide.QrCode, func() string { return locales.HostPair(cx) }, func() { app.PairDialogOpen.Set(true) }),
 			item("nav-more-add-host", lucide.Server, func() string { return locales.HostAdd(cx) }, func() { app.AddHostOpen.Set(true) }),
 		},
+	}
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		if narrow() {
+			return iconTip(cx, "nav-more-tip", label, open.Get, menu)
+		}
+		return menu
+	})
+}
+
+// iconTip names an icon-only popup trigger in a tooltip as the pointer rests on it, as navItem names the narrow destinations; the tip steps aside while the trigger's popup is open, so it does not cover the popup.
+func iconTip(cx *core.Scope, testID string, label func() string, popupOpen func() bool, trigger core.Node) core.Node {
+	shown := core.NewSignal(cx, false)
+	return ui.Tooltip{
+		TestID:       testID,
+		TextFunc:     label,
+		Open:         func() bool { return shown.Get() && !popupOpen() },
+		OnOpenChange: func(o bool, _ base.Reason) { shown.Set(o) },
+		Trigger:      trigger,
 	}
 }
 
@@ -271,9 +290,11 @@ func notices(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{
 		When: func() bool { return keepAwakeShown(app) || pressureShown(app) || updateShown(app) },
 		Then: func(cx *core.Scope) core.Node {
-			return ui.Popover{
+			label := func() string { return locales.SidebarNotices(cx) }
+			// The bell is an icon alone at every width.
+			return iconTip(cx, "sidebar-notices-tip", label, open.Get, ui.Popover{
 				TestID:       "sidebar-notices",
-				LabelFunc:    func() string { return locales.SidebarNotices(cx) },
+				LabelFunc:    label,
 				Open:         open.Get,
 				OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 				Placement:    core.PlaceTop,
@@ -284,7 +305,7 @@ func notices(cx *core.Scope, app *state.AppState) core.Node {
 					Icon:      lucide.BellDot,
 					IconSize:  14,
 					Tint:      tone,
-					LabelFunc: func() string { return locales.SidebarNotices(cx) },
+					LabelFunc: label,
 				},
 				Style: core.Style{Width: core.Pt(300), Padding: core.All(4), Gap: 2},
 				Children: []core.Node{
@@ -292,7 +313,7 @@ func notices(cx *core.Scope, app *state.AppState) core.Node {
 					hostPressureNotice(cx, app),
 					daemonUpdateNotice(cx, app),
 				},
-			}
+			})
 		},
 	}
 }
