@@ -233,9 +233,14 @@ func Display(cx *core.Scope, combo string) string {
 	return cx.KeyLabel(combo)
 }
 
-// Bindings registers the current key of every global action, and of every action that works outside text inputs, while it is live (ShortcutAction.Live), and binds them again whenever an override or a liveness changes, so a rebind takes effect at once. run performs an action by id and reports whether it applied. The other scopes are bound by the views they belong to (ComposerBindings, ScopedBindings).
+// Bindings registers the current key of every global action, and of every action that works outside text inputs, while it is live (ShortcutAction.Live), and binds them again whenever an override or a liveness changes, so a rebind takes effect at once. While a terminal has the keyboard focus it leaves it the keys the terminal takes, so Control+D, Control+J or Control+W reach the shell where mod is Control. run performs an action by id and reports whether it applied. The other scopes are bound by the views they belong to (ComposerBindings, ScopedBindings).
 func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
+		var terminal map[string]bool
+		if app.FocusedTerminalID != nil && app.FocusedTerminalID.Get() != "" {
+			env := cx.Env()
+			terminal = terminalKeys(env.OS(), env.AppleKeys())
+		}
 		for _, a := range state.ShortcutActions {
 			var opts core.KeyOptions
 			switch a.Scope {
@@ -253,6 +258,9 @@ func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 			if combo == "" {
 				continue
 			}
+			if terminal != nil && terminal[core.KeyLabel(combo, cx.Env().OS(), cx.Env().AppleKeys())] {
+				continue
+			}
 			if combo == "escape" {
 				if id == "agent.interrupt" && backOnlyNavigates(cx, app) {
 					// On phones, tablets and compact windows back is the navigation gesture, Android's back button and the browser's back, which only go back and never stop the agent; the composer's Stop does.
@@ -266,6 +274,51 @@ func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 		}
 		return core.Group{}
 	})
+}
+
+// terminalKeys is the set of keys, as core.KeyLabel names them for os, that a focused terminal view binds itself, as base/terminal's view does while it has the focus: the named keys with any of Control, Alt and Shift, Control's chords of the text keys and, but where Option types characters (apple), Alt's, and its font size keys. NSGo neither exports them nor lets a focused view's own keys win over app-wide keys bound after them, so Kaji copies the list: https://github.com/nsgo-dev/nsgo/issues/3230
+func terminalKeys(os core.OS, apple bool) map[string]bool {
+	keys := map[string]bool{}
+	add := func(key string) { keys[core.KeyLabel(key, os, apple)] = true }
+	for _, k := range []string{"enter", "escape", "backspace", "tab", "delete", "home", "end", "pageup", "pagedown", "left", "right", "up", "down", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12"} {
+		for m := range 8 {
+			key := k
+			if m&4 != 0 {
+				key = "alt+" + key
+			}
+			if m&2 != 0 {
+				key = "ctrl+" + key
+			}
+			if m&1 != 0 {
+				key = "shift+" + key
+			}
+			add(key)
+		}
+	}
+	text := strings.Split("space - = , . / ; ' [ ] \\ `", " ")
+	for c := '0'; c <= '9'; c++ {
+		text = append(text, string(c))
+	}
+	for c := 'a'; c <= 'z'; c++ {
+		text = append(text, string(c))
+	}
+	for _, k := range text {
+		add("ctrl+" + k)
+		add("ctrl+shift+" + k)
+		if !apple {
+			add("alt+" + k)
+			add("alt+shift+" + k)
+		}
+	}
+	for _, k := range []string{"mod+=", "mod+shift+=", "mod+-", "mod+0"} {
+		add(k)
+	}
+	if apple {
+		for _, k := range []string{"meta+c", "meta+a", "meta+v"} {
+			add(k)
+		}
+	}
+	return keys
 }
 
 // backOnlyNavigates reports whether back only navigates where cx shows: on a phone or tablet, or in a compact window (tracked).

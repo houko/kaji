@@ -274,6 +274,8 @@ type AppState struct {
 	WorkspaceScripts  *core.Signal[[]protocol.ScriptStatus]
 	Terminals         *core.Signal[[]protocol.TerminalInfo]
 	ActiveTerminalID  *core.Signal[string]
+	// FocusedTerminalID is the terminal whose view has the keyboard focus, "" while none has; the global keys leave a focused terminal the keys it takes (shortcuts.Bindings).
+	FocusedTerminalID *core.Signal[string]
 	ScheduleRuns      *core.Signal[[]protocol.ScheduleRun]
 	// ScheduleRuntime is the active host's live schedule run state (see schedule_runtime.go).
 	ScheduleRuntime *core.Signal[protocol.ScheduleRuntimeSnapshot]
@@ -528,6 +530,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		WorkspaceScripts:     core.NewSignalFunc(cx, []protocol.ScriptStatus(nil), nil),
 		Terminals:            core.NewSignalFunc(cx, []protocol.TerminalInfo(nil), nil),
 		ActiveTerminalID:     core.NewSignal(cx, ""),
+		FocusedTerminalID:    core.NewSignal(cx, ""),
 		ScheduleRuns:         core.NewSignalFunc(cx, []protocol.ScheduleRun(nil), nil),
 		ScheduleRuntime:      core.NewSignalFunc(cx, protocol.ScheduleRuntimeSnapshot{}, nil),
 		Profiles:             core.NewSignalFunc(cx, []protocol.AgentProfile(nil), nil),

@@ -305,6 +305,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) co
 									if !cx.Dark() {
 										termTheme = terminal.LightTheme()
 									}
+									cx.Cleanup(func() { app.TerminalFocusLost(tid) })
 									return uiterm.View{
 										TestID:    "terminal-view-" + tid,
 										Label:     "Interactive Terminal",
@@ -312,6 +313,8 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) co
 										Theme:     termTheme,
 										Font:      core.Font{Size: core.Points(app.CodeSize.Get())},
 										AutoFocus: true,
+										OnFocus:   func() { app.TerminalFocusGained(tid) },
+										OnBlur:    func() { app.TerminalFocusLost(tid) },
 										Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 									}
 								}),
@@ -379,12 +382,15 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) co
 											if !cx.Dark() {
 												termTheme = terminal.LightTheme()
 											}
+											cx.Cleanup(func() { app.TerminalFocusLost(sid) })
 											return uiterm.View{
 												TestID:   "terminal-split-view-" + sid,
 												Label:    "Split Terminal",
 												Terminal: lt.Session,
 												Theme:    termTheme,
 												Font:     core.Font{Size: core.Points(app.CodeSize.Get())},
+												OnFocus:  func() { app.TerminalFocusGained(sid) },
+												OnBlur:   func() { app.TerminalFocusLost(sid) },
 												Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 											}
 										}),

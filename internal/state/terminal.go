@@ -182,3 +182,15 @@ func (s *AppState) dropPendingTerminalLaunch() {
 	s.pendingTermLaunch = nil
 	s.mu.Unlock()
 }
+
+// TerminalFocusGained records that terminal id's view took the keyboard focus.
+func (s *AppState) TerminalFocusGained(id string) {
+	s.FocusedTerminalID.Set(id)
+}
+
+// TerminalFocusLost records that terminal id's view lost the keyboard focus, or went away with it; another terminal that took the focus first keeps it.
+func (s *AppState) TerminalFocusLost(id string) {
+	if s.FocusedTerminalID.GetUntracked() == id {
+		s.FocusedTerminalID.Set("")
+	}
+}
