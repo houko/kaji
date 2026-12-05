@@ -253,13 +253,14 @@ func TestKajiSidebarFooterNarrow(t *testing.T) {
 		app.WaitFor("id:nav-fleet-tip", 3*time.Second)
 		app.WaitFor(`text:/^Agent Fleet \(.+0\)$/`, 3*time.Second)
 		// The icon-only More and notices bell are named on hover too, and their tips step aside while their popups are open.
-		for id, name := range map[string]string{"nav-more": "More", "sidebar-notices": "Notices"} {
-			app.Hover("id:" + id)
-			app.WaitFor("text:/^"+name+"$/", 3*time.Second)
-			app.Press("id:" + id)
-			app.WaitForGone("text:/^"+name+"$/", 3*time.Second)
+		for _, c := range []struct{ id, name, item string }{{"nav-more", "More", "nav-projects"}, {"sidebar-notices", "Notices", "sidebar-keep-awake"}} {
+			app.Hover("id:" + c.id)
+			app.WaitFor("text:/^"+c.name+"$/", 3*time.Second)
+			app.Press("id:" + c.id)
+			app.WaitFor("id:"+c.item, 3*time.Second)
+			app.WaitForGone("text:/^"+c.name+"$/", 3*time.Second)
 			app.Key("escape")
-			app.Settle()
+			app.WaitForGone("id:"+c.item, 3*time.Second)
 		}
 	}
 	// The keyboard's focus names them at once, on every target.
