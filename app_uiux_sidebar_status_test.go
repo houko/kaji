@@ -222,8 +222,9 @@ func TestKajiSidebarFooterNarrow(t *testing.T) {
 	if _, err := cl.WaitForFinish(ctx, res.Agent.ID, 15000); err != nil {
 		t.Fatal(err)
 	}
+	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		st := state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true, InitialAppearance: "light"})
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true, InitialAppearance: "light"})
 		return core.View{
 			Style: core.Style{Width: core.Pt(200), Height: core.Pct(100)},
 			// A sidebar with OnDismiss is the compact screens' sheet, whose rows are not dragged to a split.
@@ -231,7 +232,12 @@ func TestKajiSidebarFooterNarrow(t *testing.T) {
 		}
 	}, nsgotest.Size(200, 640), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}), englishStorage(nil))
 	app.WaitFor("id:ws-row-"+res.Workspace.ID, 5*time.Second)
-	for id, name := range map[string]string{"nav-fleet": "Agent Fleet", "nav-automations": "Automations", "nav-settings": "Settings"} {
+	// The notices bell shows while the host holds its computer awake.
+	app.Post(func() {
+		st.Lifecycle.KeepAwake.Set(protocol.KeepAwakeStatus{Mode: protocol.KeepAwakeAgent, Supported: true, Active: true})
+	})
+	app.WaitFor("id:sidebar-notices", 3*time.Second)
+	for id, name := range map[string]string{"nav-fleet": "Agent Fleet", "nav-automations": "Automations", "nav-settings": "Settings", "nav-more": "More", "sidebar-notices": "Notices"} {
 		if got := app.Find("id:" + id).Props.Label; got != name {
 			t.Fatalf("%s is named %q, want %q", id, got, name)
 		}
@@ -246,6 +252,35 @@ func TestKajiSidebarFooterNarrow(t *testing.T) {
 		app.Hover("id:nav-fleet")
 		app.WaitFor("id:nav-fleet-tip", 3*time.Second)
 		app.WaitFor(`text:/^Agent Fleet \(.+0\)$/`, 3*time.Second)
+		// The icon-only More and notices bell are named on hover too, and their tips step aside while their popups are open.
+		for _, c := range []struct{ id, name, item string }{{"nav-more", "More", "nav-projects"}, {"sidebar-notices", "Notices", "sidebar-keep-awake"}} {
+			app.Hover("id:" + c.id)
+			app.WaitFor("text:/^"+c.name+"$/", 3*time.Second)
+			app.Press("id:" + c.id)
+			app.WaitFor("id:"+c.item, 3*time.Second)
+			app.WaitForGone("text:/^"+c.name+"$/", 3*time.Second)
+			app.Key("escape")
+			app.WaitForGone("id:"+c.item, 3*time.Second)
+		}
+	}
+	// The keyboard's focus names them at once, on every target.
+	for _, c := range []struct{ id, name string }{{"nav-more", "More"}, {"sidebar-notices", "Notices"}} {
+		app.Focus("id:" + c.id)
+		app.Settle()
+		app.Screenshot("sidebar/after-footer-" + c.id + "-tip")
+		app.WaitFor("text:/^"+c.name+"$/", 3*time.Second)
+	}
+	// A tip the keyboard's focus showed stays hidden once the trigger's menu opens and an item takes the focus elsewhere, so it does not come back over the trigger when the menu closes.
+	app.Focus("id:nav-more")
+	app.WaitFor("text:/^More$/", 3*time.Second)
+	app.Key("enter")
+	app.WaitFor("id:nav-more-add-host", 3*time.Second)
+	app.WaitForGone("text:/^More$/", 3*time.Second)
+	app.Press("id:nav-more-add-host")
+	app.WaitForGone("id:nav-more-add-host", 3*time.Second)
+	app.Settle()
+	if !app.Find("id:nav-more").Focused && app.Exists("text:/^More$/") {
+		t.Fatal("More's tip shows again after an item of its menu took the focus away")
 	}
 }
 
