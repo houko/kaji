@@ -716,7 +716,7 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 	}
 }
 
-// homeRow is one row: the status glyph, the workspace and what it waits on, the toggle of its other agents' sub-rows, and the actions that answer, finish or snooze it in place. Pressing it selects it for the keys and the detail pane; on a phone, which has no detail pane, it opens the row. A long press, or a secondary click, opens its menu.
+// homeRow is one row: the status glyph, the workspace and what it waits on, the toggle of its other agents' sub-rows, and the actions that answer, finish or snooze it in place. Pressing it selects it for the keys and the detail pane; in a compact window, which has no detail pane, and on a phone at any width, it opens the row, and a phone's rows never show as selected. A long press, or a secondary click, opens its menu.
 func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
@@ -740,19 +740,24 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core
 		return nonEmptyStr(r.Workspace.Title, r.Workspace.ID)
 	}
 	compact := app.CompactLayout.Get
+	// A phone has no hover and no keys to move a selection with, and a tap opens the row however wide the screen is, so its rows show neither.
+	touch := cx.Env().Idiom() == core.IdiomPhone
 	// The actions wrap below the title once the row is too narrow for both; on a phone the answers take a full-width line of their own under it.
 	rowView := core.View{
 		TestID: "home-row-" + key,
 		Style:  core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 8), CornerRadius: 8, MinWidth: core.Pt(0)},
 		StyleFunc: func() core.Style {
-			s := core.Style{Hover: &core.Style{Background: colors.Now().Selection}}
+			var s core.Style
+			if !touch {
+				s.Hover = &core.Style{Background: colors.Now().Selection}
+			}
 			if row().Offline {
 				s.Opacity = core.Alpha(0.55)
 			}
 			if row().Sub {
 				s.Padding = core.Edges{Top: 4, Right: 8, Bottom: 4, Left: 32}
 			}
-			if selected() {
+			if !touch && selected() {
 				s.Background = colors.Now().Selection
 			}
 			if h.IsMarked(wsID) && !row().Sub {
@@ -765,7 +770,7 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core
 				TestID:    "home-select-" + key,
 				LabelFunc: title,
 				OnPress: func(core.PressEvent) {
-					if app.CompactLayout.GetUntracked() {
+					if touch || app.CompactLayout.GetUntracked() {
 						h.OpenRow(core.Untracked(cx, row))
 						return
 					}
@@ -871,7 +876,7 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core
 	return ui.ContextMenu{TestID: "home-row-menu-" + key, Trigger: rowView, Children: homeRowMenu(cx, app, row)}
 }
 
-// homeRowMenu is a row's long-press menu: Open, and for a workspace row Done and Snooze, which the phone's row shows only here. Answers stay on the row's buttons.
+// homeRowMenu is a row's long-press menu: Open, and for a workspace row Done and Snooze. Answers stay on the row's buttons.
 func homeRowMenu(cx *core.Scope, app *state.AppState, row func() state.HomeRow) []core.Node {
 	h := app.Home
 	key := row().Key
@@ -988,20 +993,39 @@ func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.Home
 	}
 }
 
-// homeRowManage finishes, snoozes or opens a row in place: Done and Snooze for a workspace row, then Open. A phone keeps Done for a ready row and leaves the rest to the row's menu, the row itself opening it.
+// homeRowManage finishes, snoozes or opens a row in place: Done and Snooze for a workspace row, then Open. A phone keeps Done for a ready row and Snooze, at a size a finger hits, and the row itself opens it.
 func homeRowManage(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
 	key := row().Key
 	wsID := row().Workspace.ID
 	compact := app.CompactLayout.Get
-	snoozeOpen := func() bool { return h.SnoozeMenu.Get() == wsID && !row().Sub }
 	done := func() { h.DoneWorkspaces(h.SnoozeTargets(wsID)) }
+	manages := func() bool { return !row().Sub && row().HostID == "" }
+	snooze := func(cx *core.Scope, size core.Points) core.Node {
+		return ui.Menu{
+			TestID:    "home-snooze-" + key,
+			LabelFunc: func() string { return locales.InboxSnooze(cx) },
+			Open:      func() bool { return h.SnoozeMenu.Get() == wsID && !row().Sub },
+			OnOpenChange: func(o bool, _ base.Reason) {
+				if o {
+					h.SnoozeMenu.Set(wsID)
+				} else if h.SnoozeMenu.GetUntracked() == wsID {
+					h.SnoozeMenu.Set("")
+				}
+			},
+			Face: core.View{
+				Style:    core.Style{Width: core.Pt(size), Height: core.Pt(size), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
+				Children: []core.Node{ui.Icon(lucide.AlarmClock, 14, colors.Muted)},
+			},
+			Children: []core.Node{shellkit.SnoozeItems(cx, app, func() protocol.Workspace { return row().Workspace }, func() []string { return h.SnoozeTargets(wsID) }, func() { h.SnoozeMenu.Set("") })},
+		}
+	}
 	return core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
 		Children: []core.Node{
 			core.Show{
-				When: func() bool { return !row().Sub && row().HostID == "" && !compact() },
+				When: func() bool { return manages() && !compact() },
 				Then: func(cx *core.Scope) core.Node {
 					return core.Group{
 						ui.IconButton{
@@ -1013,33 +1037,19 @@ func homeRowManage(cx *core.Scope, app *state.AppState, row func() state.HomeRow
 							Tooltip:   func() string { return locales.InboxMarkDone(cx) },
 							OnPress:   done,
 						},
-						ui.Menu{
-							TestID:    "home-snooze-" + key,
-							LabelFunc: func() string { return locales.InboxSnooze(cx) },
-							Open:      snoozeOpen,
-							OnOpenChange: func(o bool, _ base.Reason) {
-								if o {
-									h.SnoozeMenu.Set(wsID)
-								} else if h.SnoozeMenu.GetUntracked() == wsID {
-									h.SnoozeMenu.Set("")
-								}
-							},
-							Face: core.View{
-								Style:    core.Style{Width: core.Pt(26), Height: core.Pt(26), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
-								Children: []core.Node{ui.Icon(lucide.AlarmClock, 14, colors.Muted)},
-							},
-							Children: []core.Node{shellkit.SnoozeItems(cx, app, func() protocol.Workspace { return row().Workspace }, func() []string { return h.SnoozeTargets(wsID) }, func() { h.SnoozeMenu.Set("") })},
-						},
+						snooze(cx, 26),
 					}
 				},
 			},
 			core.Show{
-				When: func() bool {
-					return !row().Sub && row().HostID == "" && compact() && row().Kind == state.AttentionReady
-				},
+				When: func() bool { return manages() && compact() && row().Kind == state.AttentionReady },
 				Then: func(cx *core.Scope) core.Node {
 					return ui.Button{TestID: "home-done-" + key, TextFunc: func() string { return locales.InboxMarkDone(cx) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: done}
 				},
+			},
+			core.Show{
+				When: func() bool { return manages() && compact() },
+				Then: func(cx *core.Scope) core.Node { return snooze(cx, 32) },
 			},
 			ui.IconButton{
 				TestID: "home-open-" + key,
