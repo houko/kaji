@@ -874,7 +874,9 @@ func verbItems(cx *core.Scope, app *state.AppState, needsUser bool) []base.Comma
 			label = shortcuts.Label(cx, v.id)
 		}
 		// A key that works only where the palette took the focus from shows on no row, but for the attention slot's verbs the palette binds itself (paletteSlotKeys).
-		if a, ok := state.ShortcutActionByID(v.id); ok && (!a.Scope.Focused() || slices.Contains(paletteSlotVerbs, v.id)) {
+		if slices.Contains(paletteSlotVerbs, v.id) {
+			key = paletteSlotCombo(sh, v.id)
+		} else if a, ok := state.ShortcutActionByID(v.id); ok && !a.Scope.Focused() {
 			key = sh.ShortcutCombo(v.id)
 		}
 		out = append(out, base.CommandItem{ID: "verb:" + v.id, Label: label, Group: group, Icon: v.icon(), Shortcut: key})
@@ -892,12 +894,31 @@ func paletteSlotKeys(app *state.AppState, run func(id string)) core.Node {
 			if !app.Slot.Offers(id) {
 				continue
 			}
-			if combo := app.Shell.ShortcutCombo(id); combo != "" {
+			if combo := paletteSlotCombo(app.Shell, id); combo != "" {
 				cx.OnKeyWith(combo, core.KeyOptions{When: core.KeyAlways}, func() { run(id) })
 			}
 		}
 		return core.Group{}
 	})
+}
+
+// paletteOwnKeys are the keys without a modifier that the palette's list takes from its search field (base.CommandPalette): moving the highlight, choosing the row and closing.
+var paletteOwnKeys = []string{"up", "down", "pageup", "pagedown", "enter", "escape", "tab"}
+
+// paletteSlotCombo is the key the palette binds for the attention slot's action id (paletteSlotKeys), or "" when id's key is one the palette keeps for itself on the empty query: a key of paletteOwnKeys, or a character that starts a scoped search (palettePrefixes), with or without Shift. A slot key may be any key, as the slot alone has the focus while it works.
+func paletteSlotCombo(sh *state.ShellUIState, id string) string {
+	combo := sh.ShortcutCombo(id)
+	parts := strings.Split(strings.ToLower(combo), "+")
+	key, mods := parts[len(parts)-1], parts[:len(parts)-1]
+	if len(mods) == 0 && slices.Contains(paletteOwnKeys, key) {
+		return ""
+	}
+	if len(key) == 1 && (len(mods) == 0 || len(mods) == 1 && mods[0] == "shift") {
+		if _, ok := palettePrefixes[key[0]]; ok {
+			return ""
+		}
+	}
+	return combo
 }
 
 // attentionGlyph is a row's status glyph for attention kind k, in its color.
