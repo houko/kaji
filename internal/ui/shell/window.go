@@ -141,7 +141,16 @@ func showFirstRunSheets(cx *core.Scope, app *state.AppState) {
 				sh.RefreshProjectSuggestions()
 				return
 			}
-			sh.OpenWhatsNew(changelog.NewerThan(latest, sh.LastSeenRelease.Get()))
+			sh.OpenWhatsNew(changelog.NewerThan(latest, sh.LastSeenRelease.Get()), keyboardDevice(cx))
 		})
 	})
+}
+
+// keyboardDevice reports whether cx shows on a desktop or a Mac, where the keyboard shortcuts are at hand. NSGo does not report whether a phone or a tablet has a hardware keyboard attached, so both count as having none: https://github.com/nsgo-dev/nsgo/issues/3241
+func keyboardDevice(cx *core.Scope) bool {
+	switch cx.Env().Idiom() {
+	case core.IdiomDesktop, core.IdiomMac:
+		return true
+	}
+	return false
 }

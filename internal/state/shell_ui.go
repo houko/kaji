@@ -872,9 +872,9 @@ func (sh *ShellUIState) CompleteOnboarding(latestRelease string) {
 	sh.OnboardingStep.Set(OnboardingAppearance)
 }
 
-// OpenWhatsNew opens the what's-new sheet after an update: when newer says a release the user has not seen is out, and with the comparison of the changed keys on top whenever it is due (KeymapNoticeDue).
-func (sh *ShellUIState) OpenWhatsNew(newer bool) {
-	keys := sh.KeymapNoticeDue()
+// OpenWhatsNew opens the what's-new sheet after an update: when newer says a release the user has not seen is out, and with the comparison of the changed keys on top whenever it is due (KeymapNoticeDue) and keyboard says the device has the keyboard shortcuts at hand. Without one the comparison stays unseen, so a desktop on the same storage still shows it.
+func (sh *ShellUIState) OpenWhatsNew(newer, keyboard bool) {
+	keys := keyboard && sh.KeymapNoticeDue()
 	if !keys && !newer {
 		return
 	}
