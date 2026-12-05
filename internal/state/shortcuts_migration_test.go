@@ -170,7 +170,7 @@ func TestKeymapNoticeDue(t *testing.T) {
 func TestWhatsNewShowsTheKeymapOnce(t *testing.T) {
 	sh := newKeymapShell(map[string]string{"kaji.onboardingCompleted": `{"version":0,"value":true}`, "kaji.lastSeenRelease": `{"version":0,"value":"0.1.0"}`})
 	// No newer release, but the keys changed: the sheet opens on the comparison.
-	sh.OpenWhatsNew(false)
+	sh.OpenWhatsNew(false, true)
 	if !sh.ChangelogOpen.GetUntracked() || !sh.KeymapNotice.GetUntracked() {
 		t.Fatal("What's New did not open on the key comparison")
 	}
@@ -184,12 +184,12 @@ func TestWhatsNewShowsTheKeymapOnce(t *testing.T) {
 		t.Fatal("closing the sheet did not mark the comparison seen")
 	}
 	sh.UseNewKeys()
-	sh.OpenWhatsNew(false)
+	sh.OpenWhatsNew(false, true)
 	if sh.ChangelogOpen.GetUntracked() {
 		t.Fatal("What's New opened again with nothing new")
 	}
 	// A newer release opens the sheet without the comparison seen before.
-	sh.OpenWhatsNew(true)
+	sh.OpenWhatsNew(true, true)
 	if !sh.ChangelogOpen.GetUntracked() || sh.KeymapNotice.GetUntracked() {
 		t.Fatal("a newer release did not open the sheet alone")
 	}
@@ -199,5 +199,35 @@ func TestWhatsNewShowsTheKeymapOnce(t *testing.T) {
 	fresh.CompleteOnboarding("0.1.0")
 	if fresh.KeymapNoticeDue() {
 		t.Fatal("the comparison is due after onboarding on the new keys")
+	}
+}
+
+func TestWhatsNewLeavesTheKeymapToAKeyboard(t *testing.T) {
+	sh := newKeymapShell(map[string]string{"kaji.onboardingCompleted": `{"version":0,"value":true}`, "kaji.lastSeenRelease": `{"version":0,"value":"0.1.0"}`})
+	// On a phone the changed keys alone open nothing, however often the app starts.
+	for i := 0; i < 2; i++ {
+		sh.OpenWhatsNew(false, false)
+		if sh.ChangelogOpen.GetUntracked() {
+			t.Fatal("What's New opened on a phone for the keys alone")
+		}
+	}
+	// A newer release opens the sheet without the comparison, and closing it leaves the comparison unseen.
+	sh.OpenWhatsNew(true, false)
+	if !sh.ChangelogOpen.GetUntracked() || sh.KeymapNotice.GetUntracked() {
+		t.Fatal("a phone's What's New did not show the release alone")
+	}
+	sh.CloseChangelog("0.2.0")
+	if sh.KeymapNoticeSeen.GetUntracked() {
+		t.Fatal("a phone marked the comparison it never showed as seen")
+	}
+	// A desktop on the same storage still compares the keys, once.
+	sh.OpenWhatsNew(false, true)
+	if !sh.ChangelogOpen.GetUntracked() || !sh.KeymapNotice.GetUntracked() {
+		t.Fatal("a desktop after the phone did not open on the key comparison")
+	}
+	sh.CloseChangelog("0.2.0")
+	sh.OpenWhatsNew(false, true)
+	if sh.ChangelogOpen.GetUntracked() {
+		t.Fatal("the comparison opened again on the desktop after it was shown")
 	}
 }

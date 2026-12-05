@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm/kaji/internal/changelog"
 	"github.com/yldm/kaji/internal/state"
 )
@@ -69,4 +71,24 @@ func TestKajiKeymapMigrationNewUser(t *testing.T) {
 	if app.Exists("id:whats-new-keys") || app.Exists("id:changelog-dialog") {
 		t.Fatal("a new user saw the key comparison after onboarding")
 	}
+}
+
+// TestKajiKeymapMigrationNotOnPhones: a phone that ran a version before the new keys opens What's New on a newer release's notes alone, with no comparison of keys it has no keyboard for.
+func TestKajiKeymapMigrationNotOnPhones(t *testing.T) {
+	switch nsgotest.Target() {
+	case "macos", "windows", "linux", "web":
+		t.Skip("a desktop target keeps its own idiom over nsgotest.Idiom, where the comparison belongs")
+	}
+	app := startShellTestApp(t, state.BootOptions{}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), englishStorage(map[string]string{
+		"kaji.onboardingCompleted": `{"version":0,"value":true}`,
+		"kaji.lastSeenRelease":     `{"version":0,"value":"0.0.1"}`,
+	}))
+	app.WaitFor("id:changelog-dialog >> id:changelog-release-"+changelog.Latest(), 5*time.Second)
+	app.Settle()
+	if app.Exists("id:whats-new-keys") {
+		t.Fatal("What's New compared the keyboard shortcuts on a phone")
+	}
+	app.Screenshot("keymap/phone-whats-new")
+	app.Press("id:changelog-close")
+	app.WaitForGone("id:changelog-dialog", 3*time.Second)
 }
