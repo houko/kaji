@@ -8,33 +8,10 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/internal/state"
+	"github.com/yldm/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/locales"
 )
-
-// hostBadge is a small pill with the host's identity color and name (Paseo hosts/host-badge.tsx).
-func hostBadge(cx *core.Scope, name, color string) core.Node {
-	if color == "" {
-		color = theme.DeriveIdentityName(name)
-	}
-	return core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(1, 6), CornerRadius: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-		StyleFunc: func() core.Style {
-			return core.Style{Background: theme.IdentityTint(color, cx.Dark())}
-		},
-		Children: []core.Node{
-			core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, FlexShrink: core.NoShrink, Background: theme.IdentityFill(color)}},
-			core.Text{
-				Content:  name,
-				MaxLines: 1,
-				Style:    core.Style{FontSize: 10.5, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)},
-				StyleFunc: func() core.Style {
-					return core.Style{Color: theme.IdentityForeground(color, cx.Dark())}
-				},
-			},
-		},
-	}
-}
 
 // otherHostWorkspaces lists the workspaces of every other saved host, each labeled with its host badge; choosing one switches hosts and opens it.
 func otherHostWorkspaces(cx *core.Scope, app *state.AppState, onDismiss func()) core.Node {
@@ -115,7 +92,7 @@ func otherHostRow(cx *core.Scope, app *state.AppState, item func() state.HostWor
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)},
 						Children: []core.Node{
-							hostBadge(cx, hw.HostName, hw.HostColor),
+							shellkit.HostBadge(cx, "", func() string { return item().HostName }, func() string { return item().HostColor }),
 							core.Show{
 								When: func() bool { return item().Workspace.Branch != "" },
 								Then: func(cx *core.Scope) core.Node {

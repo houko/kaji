@@ -61,6 +61,8 @@ func AgentAttention(a protocol.AgentSnapshot) AttentionKind {
 
 // RankedWorkspace is a workspace with its place in the ranking: its kind, the top-level agent that carries it (the zero agent when the workspace has none), how many other top-level agents also need the user, and since when it waits (for a kind that needs the user) or was last active (otherwise).
 type RankedWorkspace struct {
+	// HostID is the remote host the workspace belongs to (RemoteHost), "" for the active host's.
+	HostID    string
 	Workspace protocol.Workspace
 	Kind      AttentionKind
 	Top       protocol.AgentSnapshot
@@ -81,14 +83,40 @@ func RankWorkspace(ws protocol.Workspace, agents []protocol.AgentSnapshot, now t
 
 // RankWorkspaces orders workspaces by kind, most urgent first. Within a kind that needs the user the longest waiting comes first; within the others the most recently active.
 func RankWorkspaces(workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, now time.Time) []RankedWorkspace {
+	out := rankHost("", workspaces, agents, now, nil)
+	sortRanked(out)
+	return out
+}
+
+// RankAllWorkspaces ranks the active host's workspaces (when local) together with those of the remote hosts, in one order as RankWorkspaces ranks one host's; each host's workspaces rank against its own agents, and a remote one carries its host's ID.
+func RankAllWorkspaces(local bool, workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, remote []RemoteHost, now time.Time) []RankedWorkspace {
+	var out []RankedWorkspace
+	if local {
+		out = rankHost("", workspaces, agents, now, out)
+	}
+	for _, h := range remote {
+		out = rankHost(h.ID, h.Workspaces, h.Agents, now, out)
+	}
+	sortRanked(out)
+	return out
+}
+
+// rankHost appends host hostID's workspaces, unsorted, each ranked against its agents.
+func rankHost(hostID string, workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, now time.Time, out []RankedWorkspace) []RankedWorkspace {
 	byWS := map[string][]protocol.AgentSnapshot{}
 	for _, a := range agents {
 		byWS[a.WorkspaceID] = append(byWS[a.WorkspaceID], a)
 	}
-	out := make([]RankedWorkspace, 0, len(workspaces))
 	for _, w := range workspaces {
-		out = append(out, rankWorkspace(w, byWS[w.ID], now))
+		r := rankWorkspace(w, byWS[w.ID], now)
+		r.HostID = hostID
+		out = append(out, r)
 	}
+	return out
+}
+
+// sortRanked orders a ranking by kind, then by how long it waits or how recently it was active.
+func sortRanked(out []RankedWorkspace) {
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]
 		if a.Kind != b.Kind {
@@ -99,7 +127,6 @@ func RankWorkspaces(workspaces []protocol.Workspace, agents []protocol.AgentSnap
 		}
 		return a.Since.After(b.Since)
 	})
-	return out
 }
 
 func rankWorkspace(ws protocol.Workspace, agents []protocol.AgentSnapshot, now time.Time) RankedWorkspace {

@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -204,10 +203,10 @@ func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal
 	}
 }
 
-// homeRow is the list's first row: Home, with the number of workspaces that wait on the user to act.
+// homeRow is the list's first row: Home, with the number of workspaces that wait on the user to act on the hosts Home ranks (state.HomeState.Waiting).
 func homeRow(cx *core.Scope, app *state.AppState, onDismiss func()) core.Node {
 	colors := ui.ColorsOf(cx)
-	count := func() int { return state.BadgeCount(app.Workspaces.Get(), app.Agents.Get(), time.Now()) }
+	count := func() int { return len(app.Home.Waiting()) }
 	return base.Button{
 		TestID: "nav-home",
 		LabelFunc: func() string {

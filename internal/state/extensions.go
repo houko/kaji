@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -433,8 +434,15 @@ func (s *AppState) DeleteLabel(labelID string) {
 	}()
 }
 
-// AnswerQuestion sends a structured question or plan approval response back to a paused agent.
+// AnswerQuestion sends a structured question or plan approval response back to a paused agent; an agent of another host, which Home lists beside the active host's, hears it through that host.
 func (s *AppState) AnswerQuestion(req protocol.QuestionAnswerRequest) {
+	if h, ok := s.remoteHostOf(req.AgentID); ok {
+		s.clearQuestionDraft(req.QuestionID)
+		s.routeToRemote(h, protocol.MsgAgentQuestionAnswerReq, req, func(a *protocol.AgentSnapshot) {
+			a.PendingQuestions = slices.DeleteFunc(slices.Clone(a.PendingQuestions), func(q protocol.AgentQuestionRequest) bool { return q.ID == req.QuestionID })
+		}, req.AgentID)
+		return
+	}
 	cl := s.Client()
 	if cl == nil {
 		return
@@ -504,6 +512,12 @@ func (s *AppState) SubagentsOf(parentAgentID string) []protocol.AgentSnapshot {
 
 // ConnectToHubHost switches the active live connection to a registered Hub ConnectedHost.
 func (s *AppState) ConnectToHubHost(h protocol.ConnectedHost) {
+	s.ConnectHost(hubHostEntry(h))
+	s.NotifyInfo("Switched host: " + h.Name)
+}
+
+// hubHostEntry is the host entry the app connects to a registered Hub ConnectedHost with: its WebSocket URL, or its relay with E2EE.
+func hubHostEntry(h protocol.ConnectedHost) HostEntry {
 	wsURL := strings.TrimSpace(h.URL)
 	if strings.HasPrefix(wsURL, "http://") {
 		wsURL = "ws://" + strings.TrimPrefix(wsURL, "http://")
@@ -513,7 +527,7 @@ func (s *AppState) ConnectToHubHost(h protocol.ConnectedHost) {
 	if !strings.HasSuffix(wsURL, "/ws") {
 		wsURL = strings.TrimRight(wsURL, "/") + "/ws"
 	}
-	entry := HostEntry{
+	return HostEntry{
 		ID:       h.ID,
 		Name:     h.Name,
 		URL:      wsURL,
@@ -521,7 +535,4 @@ func (s *AppState) ConnectToHubHost(h protocol.ConnectedHost) {
 		PubKey:   h.PublicKey,
 		Token:    h.AuthToken,
 	}
-	s.ActiveHostID.Set(entry.ID)
-	s.ConnectHost(entry)
-	s.NotifyInfo("Switched host: " + h.Name)
 }

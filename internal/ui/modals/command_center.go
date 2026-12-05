@@ -45,9 +45,13 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 	digits := core.NewMemo(cx, func() int { return min(len(needs.Get()), paletteDigitKeys) })
 	// slotFocus is set when a Needs you row landed on an agent that waits: its attention slot takes the keyboard once the palette is gone, since no view below a modal can.
 	slotFocus := false
-	openAttention := func(wsID string) {
+	openAttention := func(key string) {
 		app.CommandOpen.Set(false)
-		slotFocus = app.OpenAttention(wsID)
+		if hostID, wsID := state.SplitRemoteHostKey(key); hostID != "" {
+			app.OpenRemoteAttention(hostID, wsID)
+			return
+		}
+		slotFocus = app.OpenAttention(key)
 	}
 	fileHits := core.NewSignalFunc(cx, []protocol.DirectorySuggestion(nil), nil)
 	searching := core.NewSignal(cx, false)
@@ -169,7 +173,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 					cx.OnKeyWith(strconv.Itoa(n), core.KeyOptions{When: core.KeyAlways}, func() {
 						ids := make([]string, 0, paletteDigitKeys)
 						for _, r := range needs.GetUntracked() {
-							ids = append(ids, r.Workspace.ID)
+							ids = append(ids, rankedKey(r))
 						}
 						if id := digitTarget(query.GetUntracked(), ids, n); id != "" {
 							openAttention(id)
@@ -718,16 +722,18 @@ func actionItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 	return slices.DeleteFunc(commandItems(cx, app, nil), func(it base.CommandItem) bool { return isEntityRow(it.ID) })
 }
 
-// paletteNeeds are the workspaces of the empty query's Needs you rows: the first paletteDigitKeys of the attention ranking that wait on the user to act, those up to a usage limit, as the Dock badge counts them (state.BadgeCount).
+// paletteNeeds are the workspaces of the empty query's Needs you rows: the first paletteDigitKeys of those that wait on the user to act on the hosts Home's host filter keeps, as the Dock badge counts them (state.HomeState.Waiting).
 func paletteNeeds(app *state.AppState) []state.RankedWorkspace {
-	var out []state.RankedWorkspace
-	for _, r := range state.RankWorkspaces(app.Workspaces.Get(), app.Agents.Get(), time.Now()) {
-		if r.Kind > state.AttentionUsageLimited || len(out) == paletteDigitKeys {
-			break
-		}
-		out = append(out, r)
+	needs := app.Home.Waiting()
+	return needs[:min(len(needs), paletteDigitKeys)]
+}
+
+// rankedKey is the key of a ranked workspace among the palette's Needs you rows: its ID, a remote host's under its state.RemoteHostKey.
+func rankedKey(r state.RankedWorkspace) string {
+	if r.HostID != "" {
+		return state.RemoteHostKey(r.HostID, r.Workspace.ID)
 	}
-	return out
+	return r.Workspace.ID
 }
 
 // paletteRecentMax bounds the empty query's Recent rows.
@@ -735,21 +741,25 @@ const paletteRecentMax = 5
 
 // triageItems are the rows of the empty query: Needs you, numbered for the digits that open them, Recent and the actions that apply now.
 func triageItems(cx *core.Scope, app *state.AppState, needs []state.RankedWorkspace) []base.CommandItem {
-	agents := app.Agents.Get()
-	host := app.ActiveHostName()
 	group := locales.InboxNeedsYou(cx)
 	var out []base.CommandItem
 	waiting := make(map[string]bool, len(needs))
 	for i, r := range needs {
-		waiting[r.Workspace.ID] = true
-		where := projectName(app, r.Workspace)
+		host := app.ActiveHostName()
+		where := ""
+		if r.HostID == "" {
+			waiting[r.Workspace.ID] = true
+			where = projectName(app, r.Workspace)
+		} else if h, ok := app.RemoteHost(r.HostID); ok {
+			host = h.Name
+		}
 		if where != "" {
 			where += " · "
 		}
 		out = append(out, base.CommandItem{
-			ID:          "needs:" + r.Workspace.ID,
+			ID:          "needs:" + rankedKey(r),
 			Label:       cmp.Or(r.Workspace.Title, r.Workspace.ID),
-			Description: state.WaitSummary(r, agents),
+			Description: state.WaitSummary(r, app.HostAgents(r.HostID)),
 			Group:       group,
 			Leading:     attentionGlyph(cx, r.Kind),
 			Trailing:    core.Text{Content: where + host, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1)}), StyleFunc: ui.Colored(ui.ColorsOf(cx).Faint)},

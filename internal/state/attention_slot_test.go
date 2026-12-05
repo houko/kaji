@@ -42,7 +42,14 @@ func TestSlotCardsOrderAndScope(t *testing.T) {
 // testSlot is an attention slot over fixed cards, with no daemon to answer them.
 func testSlot(cards []SlotCard) *AttentionSlotState {
 	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
-	app := &AppState{Scope: cx, ComposerDraft: core.NewSignal(cx, ""), QuestionAnswers: core.NewSignalFunc(cx, map[string]QuestionAnswer(nil), nil)}
+	app := &AppState{
+		Scope:           cx,
+		ComposerDraft:   core.NewSignal(cx, ""),
+		QuestionAnswers: core.NewSignalFunc(cx, map[string]QuestionAnswer(nil), nil),
+		Agents:          core.NewSignalFunc(cx, []protocol.AgentSnapshot(nil), nil),
+		ServerInfo:      core.NewSignal(cx, protocol.ServerInfoPayload{}),
+		RemoteAgents:    core.NewSignalFunc(cx, map[string]RemoteHost(nil), nil),
+	}
 	sl := &AttentionSlotState{app: app, current: core.NewSignal(cx, ""), Next: core.NewSignal(cx, ""), Open: core.NewSignal(cx, false)}
 	sl.Cards = core.NewMemoFunc(cx, func() []SlotCard { return cards }, nil)
 	return sl

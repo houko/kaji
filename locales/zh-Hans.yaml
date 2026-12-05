@@ -3781,6 +3781,14 @@ homeProject:
   message: "项目"
 homeHost:
   message: "主机"
+homeHostFilter:
+  message: "主机"
+homeAllHosts:
+  message: "所有主机"
+homeHostOffline:
+  message: "离线"
+homeShowMore:
+  message: "{count, plural, other {再显示 # 个}}"
 homeAgentConfig:
   message: "智能体"
 homeWorktree:

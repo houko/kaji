@@ -60,6 +60,7 @@ func newComposerTestState(backend mapBackend) *AppState {
 		SplitAttachments:    core.NewSignalFunc(cx, []protocol.AgentAttachment(nil), nil),
 		HubHosts:            core.NewSignalFunc(cx, []protocol.ConnectedHost(nil), nil),
 		ServerInfo:          core.NewSignal(cx, protocol.ServerInfoPayload{}),
+		RemoteAgents:        core.NewSignalFunc(cx, map[string]RemoteHost(nil), nil),
 	}
 	s.ForgeComposer = newForgeComposerState(cx)
 	s.Chat = newChatUXState(cx, s)

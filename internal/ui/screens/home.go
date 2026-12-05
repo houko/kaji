@@ -25,7 +25,7 @@ const homeDetailMinWidth = 1100
 // homeMaxAgents is the largest ×N the dispatch bar offers: more than one agent runs the task in an arena of that many lanes.
 const homeMaxAgents = 4
 
-// HomeScreen is Home (state.HomeState): the dispatch bar that starts a task in a project, the triage list of the active host's workspaces that need the user, and from homeDetailMinWidth the selected row's detail. Before the first project or workspace it offers to add a project or try the demo.
+// HomeScreen is Home (state.HomeState): the dispatch bar that starts a task in a project, the triage list of the workspaces that need the user on the active host and the other hosts the app reaches, and from homeDetailMinWidth the selected row's detail. Before the first project or workspace it offers to add a project or try the demo.
 func HomeScreen(cx *core.Scope, app *state.AppState) core.Node {
 	return core.View{
 		TestID: "home-surface",
@@ -488,8 +488,16 @@ func homeList(cx *core.Scope, app *state.AppState) core.Node {
 						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760), Gap: 2},
 						Children: []core.Node{
 							core.Show{
-								When: func() bool { return h.Filter.Get() != "" },
-								Then: func(cx *core.Scope) core.Node { return homeFilterChip(cx, app) },
+								When: func() bool { return h.Filter.Get() != "" || homeMultiHost(app) },
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8, Margin: core.Edges{Top: 8}},
+										Children: []core.Node{
+											core.Show{When: func() bool { return homeMultiHost(app) }, Then: func(cx *core.Scope) core.Node { return homeHostFilter(cx, app) }},
+											core.Show{When: func() bool { return h.Filter.Get() != "" }, Then: func(cx *core.Scope) core.Node { return homeFilterChip(cx, app) }},
+										},
+									}
+								},
 							},
 							core.Each(h.Sections.Get, func(s state.HomeSectionView) string { return s.Key }, func(cx *core.Scope, sec func() state.HomeSectionView, _ func() int) core.Node {
 								return homeSection(cx, app, sec)
@@ -508,7 +516,7 @@ func homeFilterChip(cx *core.Scope, app *state.AppState) core.Node {
 	h := app.Home
 	return core.View{
 		TestID: "home-filter",
-		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, AlignSelf: core.AlignStart, Gap: 2, Padding: core.Edges{Left: 10, Right: 2}, Margin: core.Edges{Top: 8}, CornerRadius: 999, BorderWidth: 1},
+		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, AlignSelf: core.AlignStart, Gap: 2, Padding: core.Edges{Left: 10, Right: 2}, CornerRadius: 999, BorderWidth: 1},
 		StyleFunc: func() core.Style {
 			return core.Style{Background: colors.Now().Selection, BorderColor: colors.Accent()}
 		},
@@ -524,6 +532,77 @@ func homeFilterChip(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 	}
+}
+
+// homeMultiHost reports whether Home ranks other hosts' workspaces beside the active host's (tracked): then its rows carry host badges and the list a host filter.
+func homeMultiHost(app *state.AppState) bool { return len(app.RemoteHosts()) > 0 }
+
+// homeHostOption is one host the host filter offers.
+type homeHostOption struct{ id, name string }
+
+// homeHostFilter picks the one host whose workspaces Home, the command center's Needs you and the Dock badge rank, or all of them (state.HomeState.HostFilter).
+func homeHostFilter(cx *core.Scope, app *state.AppState) core.Node {
+	h := app.Home
+	open := core.NewSignal(cx, false)
+	hostName := func(id string) string {
+		if id == app.ActiveHostID.Get() {
+			return app.ActiveHostName()
+		}
+		if rh, ok := app.RemoteHost(id); ok {
+			return rh.Name
+		}
+		return locales.HomeAllHosts(cx)
+	}
+	return ui.Menu{
+		TestID:       "home-hosts",
+		LabelFunc:    func() string { return locales.HomeHostFilter(cx) },
+		Open:         open.Get,
+		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
+		Face: homeChip(cx, "home-hosts-face", lucide.Server, func() string {
+			if id := h.HostScope(); id != "" {
+				return hostName(id)
+			}
+			return locales.HomeAllHosts(cx)
+		}),
+		Children: []core.Node{
+			ui.MenuItem{
+				TestID:   "home-hosts-all",
+				TextFunc: func() string { return locales.HomeAllHosts(cx) },
+				Checked:  func() bool { return h.HostScope() == "" },
+				OnSelect: func() { _ = h.HostFilter.Set("") },
+			},
+			ui.MenuSeparator{},
+			core.Each(func() []homeHostOption {
+				out := []homeHostOption{{id: app.ActiveHostID.Get(), name: app.ActiveHostName()}}
+				for _, rh := range app.RemoteHosts() {
+					out = append(out, homeHostOption{id: rh.ID, name: rh.Name})
+				}
+				return out
+			}, func(o homeHostOption) string { return o.id }, func(cx *core.Scope, item func() homeHostOption, _ func() int) core.Node {
+				return ui.MenuItem{
+					TestID:   "home-hosts-" + item().id,
+					TextFunc: func() string { return item().name },
+					Checked:  func() bool { return h.HostScope() == item().id },
+					OnSelect: func() { _ = h.HostFilter.Set(item().id) },
+				}
+			}),
+		},
+	}
+}
+
+// homeRowHost names the host of a row and its identity color (tracked): the remote host's, or the active host's.
+func homeRowHost(app *state.AppState, r state.HomeRow) (name, color string) {
+	if r.HostID != "" {
+		rh, _ := app.RemoteHost(r.HostID)
+		return nonEmptyStr(rh.Name, r.HostID), rh.Color
+	}
+	id := app.ActiveHostID.Get()
+	for _, e := range app.Hosts.Get() {
+		if e.ID == id {
+			color = e.Color
+		}
+	}
+	return app.ActiveHostName(), color
 }
 
 // homeSectionSuffix is the part of a section key after its prefix, for test IDs.
@@ -616,6 +695,23 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 			core.Each(func() []state.HomeRow { return sec().Rows }, func(r state.HomeRow) string { return r.Key }, func(cx *core.Scope, row func() state.HomeRow, _ func() int) core.Node {
 				return homeRow(cx, app, row)
 			}),
+			core.Show{
+				When: func() bool { return sec().More > 0 },
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{AlignItems: core.AlignStart, Padding: core.Edges{Left: 4}},
+						Children: []core.Node{
+							ui.Button{
+								TestID:   "home-show-more-" + suffix,
+								TextFunc: func() string { return locales.HomeShowMore(cx, sec().More) },
+								Variant:  ui.ButtonGhost,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { h.Toggle(state.HomeMoreKey(key)) },
+							},
+						},
+					}
+				},
+			},
 		},
 	}
 }
@@ -650,6 +746,9 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core
 		Style:  core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 8), CornerRadius: 8, MinWidth: core.Pt(0)},
 		StyleFunc: func() core.Style {
 			s := core.Style{Hover: &core.Style{Background: colors.Now().Selection}}
+			if row().Offline {
+				s.Opacity = core.Alpha(0.55)
+			}
 			if row().Sub {
 				s.Padding = core.Edges{Top: 4, Right: 8, Bottom: 4, Left: 32}
 			}
@@ -694,6 +793,18 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core
 										When: func() bool { return !row().Sub && projectName() != "" },
 										Then: func(cx *core.Scope) core.Node {
 											return core.Text{ContentFunc: projectName, MaxLines: 1, Style: core.Style{FontSize: 12, FlexShrink: core.Shrink(2)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Faint()} }}
+										},
+									},
+									core.Show{
+										When: func() bool { return !row().Sub && homeMultiHost(app) },
+										Then: func(cx *core.Scope) core.Node {
+											return shellkit.HostBadge(cx, "host-badge-"+key, func() string {
+												name, _ := homeRowHost(app, row())
+												return name
+											}, func() string {
+												_, color := homeRowHost(app, row())
+												return color
+											})
 										},
 									},
 									core.Show{
@@ -766,9 +877,9 @@ func homeRowMenu(cx *core.Scope, app *state.AppState, row func() state.HomeRow) 
 	key := row().Key
 	wsID := row().Workspace.ID
 	items := []core.Node{
-		ui.MenuItem{TestID: "home-menu-open-" + key, TextFunc: func() string { return locales.ShellOpen(cx) }, Icon: lucide.ArrowRight, OnSelect: func() { h.OpenRow(core.Untracked(cx, row)) }},
+		ui.MenuItem{TestID: "home-menu-open-" + key, TextFunc: func() string { return locales.ShellOpen(cx) }, Icon: lucide.ArrowRight, Disabled: func() bool { return row().Offline }, OnSelect: func() { h.OpenRow(core.Untracked(cx, row)) }},
 	}
-	if row().Sub {
+	if row().Sub || row().HostID != "" {
 		return items
 	}
 	return append(items,
@@ -783,7 +894,7 @@ func homeRowMenu(cx *core.Scope, app *state.AppState, row func() state.HomeRow) 
 	)
 }
 
-// homeRowDecisions answer a row in place: Deny, Approve and, in a menu, Allow always for a permission, the options of a question, Approve and Deny for a plan. On a phone (full) they fill a line of their own, Deny and Approve in equal halves.
+// homeRowDecisions answer a row in place: Deny, Approve and, in a menu, Allow always for a permission, the options of a question, Approve and Deny for a plan. On a phone (full) they fill a line of their own, Deny and Approve in equal halves. A row of an offline host says so before its answers, which are off.
 func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.HomeRow, full bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	key := row().Key
@@ -791,8 +902,9 @@ func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.Home
 		r := row()
 		return r.HasCard && app.CardOffers(r.Card, verb)
 	}
+	offline := func() bool { return row().Offline }
 	small := func(testID string, text func() string, variant ui.ButtonVariant, press func()) core.Node {
-		b := ui.Button{TestID: testID, TextFunc: text, Variant: variant, Size: ui.SizeSmall, OnPress: press}
+		b := ui.Button{TestID: testID, TextFunc: text, Variant: variant, Size: ui.SizeSmall, Disabled: offline, OnPress: press}
 		if !full {
 			return b
 		}
@@ -808,6 +920,17 @@ func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.Home
 		Style:  style,
 		Children: []core.Node{
 			core.Show{
+				When: offline,
+				Then: func(cx *core.Scope) core.Node {
+					return core.Text{
+						TestID:      "home-offline-" + key,
+						ContentFunc: func() string { return locales.HomeHostOffline(cx) },
+						Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
+						StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+					}
+				},
+			},
+			core.Show{
 				When: func() bool { return offers("deny") },
 				Then: func(cx *core.Scope) core.Node {
 					return small("home-deny-"+key, func() string { return locales.PermissionDeny(cx) }, ui.ButtonOutline, func() { app.DenyCard(row().Card) })
@@ -822,7 +945,7 @@ func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.Home
 				},
 			},
 			core.Show{
-				When: func() bool { return offers("approve_always") },
+				When: func() bool { return offers("approve_always") && !offline() },
 				Then: func(cx *core.Scope) core.Node {
 					open := core.NewSignal(cx, false)
 					return ui.Menu{
@@ -878,7 +1001,7 @@ func homeRowManage(cx *core.Scope, app *state.AppState, row func() state.HomeRow
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
 		Children: []core.Node{
 			core.Show{
-				When: func() bool { return !row().Sub && !compact() },
+				When: func() bool { return !row().Sub && row().HostID == "" && !compact() },
 				Then: func(cx *core.Scope) core.Node {
 					return core.Group{
 						ui.IconButton{
@@ -911,7 +1034,9 @@ func homeRowManage(cx *core.Scope, app *state.AppState, row func() state.HomeRow
 				},
 			},
 			core.Show{
-				When: func() bool { return !row().Sub && compact() && row().Kind == state.AttentionReady },
+				When: func() bool {
+					return !row().Sub && row().HostID == "" && compact() && row().Kind == state.AttentionReady
+				},
 				Then: func(cx *core.Scope) core.Node {
 					return ui.Button{TestID: "home-done-" + key, TextFunc: func() string { return locales.InboxMarkDone(cx) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: done}
 				},
@@ -928,6 +1053,7 @@ func homeRowManage(cx *core.Scope, app *state.AppState, row func() state.HomeRow
 				IconSize:  14,
 				LabelFunc: func() string { return locales.ShellOpen(cx) },
 				Tooltip:   func() string { return locales.ShellOpen(cx) },
+				Disabled:  func() bool { return row().Offline },
 				OnPress:   func() { h.OpenRow(core.Untracked(cx, row)) },
 			},
 		},
@@ -987,12 +1113,13 @@ func homeDetail(cx *core.Scope, app *state.AppState) core.Node {
 													Icon:     lucide.ArrowRight,
 													Variant:  ui.ButtonOutline,
 													Size:     ui.SizeSmall,
+													Disabled: func() bool { return row().Offline },
 													OnPress:  func() { h.OpenRow(core.Untracked(cx, row)) },
 												},
 											},
 										},
 										core.Each(func() []state.SlotCard {
-											if r := row(); r.HasCard {
+											if r := row(); r.Answers() {
 												return []state.SlotCard{r.Card}
 											}
 											return nil
@@ -1009,7 +1136,10 @@ func homeDetail(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 						},
-						homeReply(cx, app, row),
+						core.Show{
+							When: func() bool { return row().RepliesTo() },
+							Then: func(cx *core.Scope) core.Node { return homeReply(cx, app, row) },
+						},
 					}
 				},
 			},

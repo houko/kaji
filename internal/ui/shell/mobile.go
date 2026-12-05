@@ -2,7 +2,6 @@ package shell
 
 import (
 	"strconv"
-	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -18,7 +17,7 @@ import (
 func mobileTabBar(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
-	needsYou := func() int { return state.BadgeCount(app.Workspaces.Get(), app.Agents.Get(), time.Now()) }
+	needsYou := func() int { return len(app.Home.Waiting()) }
 	tabStyle := func() core.Style {
 		return core.Style{
 			FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), MinHeight: core.Pt(ui.RowHeight + 12),

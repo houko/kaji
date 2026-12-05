@@ -147,7 +147,7 @@ func TestHomeSections(t *testing.T) {
 	workspaces, agents := homeFixture(now)
 	got := map[string][]string{}
 	var order []string
-	for _, sec := range HomeSections(workspaces, agents, now) {
+	for _, sec := range HomeSections(RankWorkspaces(workspaces, agents, now)) {
 		order = append(order, sec.Key)
 		for _, w := range sec.Workspaces {
 			got[sec.Key] = append(got[sec.Key], w.ID)
@@ -171,7 +171,7 @@ func TestHomeSections(t *testing.T) {
 	}
 
 	// Without anything to show, only Needs you stays.
-	quiet := HomeSections([]protocol.Workspace{{ID: "idle"}}, nil, now)
+	quiet := HomeSections(RankWorkspaces([]protocol.Workspace{{ID: "idle"}}, nil, now))
 	if len(quiet) != 1 || quiet[0].Key != HomeNeedsYou || len(quiet[0].Workspaces) != 0 {
 		t.Fatalf("an idle host shows %+v", quiet)
 	}
@@ -180,7 +180,8 @@ func TestHomeSections(t *testing.T) {
 func TestHomeView(t *testing.T) {
 	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
 	workspaces, agents := homeFixture(now)
-	sections := HomeSections(workspaces, agents, now)
+	ranking := RankWorkspaces(workspaces, agents, now)
+	sections := HomeSections(ranking)
 	keys := func(view []HomeSectionView) map[string][]string {
 		out := map[string][]string{}
 		for _, v := range view {
@@ -191,7 +192,7 @@ func TestHomeView(t *testing.T) {
 		return out
 	}
 
-	view := HomeView(sections, agents, nil, now)
+	view := HomeView(sections, ranking, agents, nil, nil)
 	rows := keys(view)
 	if len(rows[HomeWorking]) != 0 || len(rows[HomeSnoozed]) != 0 {
 		t.Fatalf("Working and Snoozed start collapsed: %v", rows)
@@ -206,7 +207,7 @@ func TestHomeView(t *testing.T) {
 		t.Fatalf("the Needs you row shows its most urgent card and one sub card per other agent: %+v", asking)
 	}
 
-	expanded := keys(HomeView(sections, agents, []string{HomeWorking, "asking", HomeReady}, now))
+	expanded := keys(HomeView(sections, ranking, agents, nil, []string{HomeWorking, "asking", HomeReady}))
 	if !reflect.DeepEqual(expanded[HomeNeedsYou], []string{"asking", homeSubKey("asking", "a-ask")}) {
 		t.Fatalf("an expanded row shows its sub-rows: %v", expanded[HomeNeedsYou])
 	}

@@ -3822,6 +3822,17 @@ homeProject:
   message: "Project"
 homeHost:
   message: "Host"
+homeHostFilter:
+  message: "Hosts"
+  description: "Menu above Home's list that keeps one host's workspaces, or all hosts'."
+homeAllHosts:
+  message: "All hosts"
+homeHostOffline:
+  message: "Offline"
+  description: "Shown on a Home row of a host the app cannot reach, before its answers, which are off."
+homeShowMore:
+  message: "{count, plural, one {Show # more} other {Show # more}}"
+  description: "Button under a Home section that shows the rows past its first fifty."
 homeAgentConfig:
   message: "Agent"
 homeWorktree:

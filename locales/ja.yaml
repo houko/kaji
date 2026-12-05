@@ -3781,6 +3781,14 @@ homeProject:
   message: "プロジェクト"
 homeHost:
   message: "ホスト"
+homeHostFilter:
+  message: "ホスト"
+homeAllHosts:
+  message: "すべてのホスト"
+homeHostOffline:
+  message: "オフライン"
+homeShowMore:
+  message: "{count, plural, other {さらに # 件表示}}"
 homeAgentConfig:
   message: "エージェント"
 homeWorktree:
