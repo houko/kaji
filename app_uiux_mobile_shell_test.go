@@ -302,4 +302,16 @@ func TestKajiMobileHomeRows(t *testing.T) {
 	})
 	app.WaitForGone("id:home-section-ready >> id:home-row-"+docs.Workspace.ID, 3*time.Second)
 	app.WaitFor("id:home-section-snoozed", 3*time.Second)
+
+	// A phone turned sideways is wider than the compact breakpoint but still has no detail pane and shows no selection, so a tap still opens the row rather than selecting it unseen.
+	if !headless() {
+		return
+	}
+	app.Resize(844, 390)
+	app.WaitForGone("id:tabbar", 3*time.Second)
+	app.Settle()
+	unmarked("sideways", notes.Workspace.ID)
+	app.WaitFor("id:home-row-"+notes.Workspace.ID+" >> id:home-snooze-"+notes.Workspace.ID, 3*time.Second)
+	app.Press("id:home-select-" + notes.Workspace.ID)
+	app.WaitForGone("id:home-surface", 3*time.Second)
 }

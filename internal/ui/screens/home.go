@@ -716,7 +716,7 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 	}
 }
 
-// homeRow is one row: the status glyph, the workspace and what it waits on, the toggle of its other agents' sub-rows, and the actions that answer, finish or snooze it in place. Pressing it selects it for the keys and the detail pane; on a phone, which has no detail pane, it opens the row, and no row shows as selected. A long press, or a secondary click, opens its menu.
+// homeRow is one row: the status glyph, the workspace and what it waits on, the toggle of its other agents' sub-rows, and the actions that answer, finish or snooze it in place. Pressing it selects it for the keys and the detail pane; in a compact window, which has no detail pane, and on a phone at any width, it opens the row, and a phone's rows never show as selected. A long press, or a secondary click, opens its menu.
 func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
@@ -740,7 +740,7 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core
 		return nonEmptyStr(r.Workspace.Title, r.Workspace.ID)
 	}
 	compact := app.CompactLayout.Get
-	// A phone has no hover and no keys to move a selection with, and a tap opens the row, so its rows show neither.
+	// A phone has no hover and no keys to move a selection with, and a tap opens the row however wide the screen is, so its rows show neither.
 	touch := cx.Env().Idiom() == core.IdiomPhone
 	// The actions wrap below the title once the row is too narrow for both; on a phone the answers take a full-width line of their own under it.
 	rowView := core.View{
@@ -770,7 +770,7 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core
 				TestID:    "home-select-" + key,
 				LabelFunc: title,
 				OnPress: func(core.PressEvent) {
-					if app.CompactLayout.GetUntracked() {
+					if touch || app.CompactLayout.GetUntracked() {
 						h.OpenRow(core.Untracked(cx, row))
 						return
 					}
