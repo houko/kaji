@@ -301,15 +301,15 @@ func updateModeRow(cx *core.Scope, app *state.AppState) core.Node {
 // updateChannelBeta is the release channel of beta releases, as nsgo build's -release-channel marks them.
 const updateChannelBeta = "beta"
 
-// updateChannelRow is Paseo's release channel: the stable releases, or beta ones too (updater.SetChannel). A phased rollout is the release's own (nsgo build's -phased-rollout), which automatic checks wait their turn for.
+// updateChannelRow is Paseo's release channel: the stable releases, or beta ones too (updater.SetChannel). It applies only where this copy reads an appcast (updater.Capability.Channels), so an App Store copy, which looks the app up in the store, keeps it disabled. A phased rollout is the release's own (nsgo build's -phased-rollout), which automatic checks wait their turn for.
 func updateChannelRow(cx *core.Scope, app *state.AppState) core.Node {
 	return settingItem(cx, app, "updates.channel", ui.FormRow{
 		TitleFunc: func() string { return locales.UpdateChannel(cx) },
-		Disabled:  func() bool { return !selfUpdating(cx) },
+		Disabled:  func() bool { return !updater.CapabilityOf(cx).Channels },
 		Control: ui.Select[string]{
 			TestID:   "settings-update-channel",
 			Value:    func() string { return updater.Status(cx).Channel },
-			Disabled: func() bool { return !selfUpdating(cx) },
+			Disabled: func() bool { return !updater.CapabilityOf(cx).Channels },
 			OnChange: func(v string) { updater.SetChannel(cx, v) },
 			Options: []ui.Option[string]{
 				{Value: "", Label: locales.UpdateChannelStable(cx)},

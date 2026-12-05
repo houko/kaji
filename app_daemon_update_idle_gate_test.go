@@ -114,12 +114,12 @@ func TestKajiDaemonUpdateIdleGateVisualAcceptance(t *testing.T) {
 	ui.WaitForGone("id:daemon-update-notice", 3*time.Second)
 }
 
-// TestKajiUpdateChannel checks that Settings > General opts a self-updating copy into beta releases through the updater's release channel and back to stable ones.
+// TestKajiUpdateChannel checks that Settings > General opts a copy that reads an appcast (Sparkle here) into beta releases through the updater's release channel and back to stable ones.
 func TestKajiUpdateChannel(t *testing.T) {
 	if !headless() {
 		t.Skip("pins the updater's state")
 	}
-	app, _, _ := startApprovalsTestApp(t, nsgotest.UpdaterState(core.UpdaterState{Managed: core.UpdaterSelf, AutomaticChecks: true}))
+	app, _, _ := startApprovalsTestApp(t, nsgotest.UpdaterState(core.UpdaterState{Managed: core.UpdaterSelf, AutomaticChecks: true, NativePreferences: true}))
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	app.Press("id:settings-nav-general")
@@ -130,4 +130,22 @@ func TestKajiUpdateChannel(t *testing.T) {
 	app.Press("id:settings-update-channel")
 	app.Press("id:settings-update-channel-0")
 	app.WaitFor("id:settings-update-channel >> text:Stable", 3*time.Second)
+}
+
+// TestKajiUpdateChannelNeedsAnAppcast checks that a Mac App Store copy, which offers its store page but reads no appcast, keeps the update mode and disables the release channel.
+func TestKajiUpdateChannelNeedsAnAppcast(t *testing.T) {
+	if !headless() {
+		t.Skip("pins the updater's state")
+	}
+	app, _, _ := startApprovalsTestApp(t, nsgotest.UpdaterState(core.UpdaterState{Managed: core.UpdaterPage, AutomaticChecks: true}), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-general")
+	app.WaitFor("id:settings-update-channel", 3*time.Second)
+	if !app.Enabled("id:settings-update-mode") {
+		t.Fatal("the update mode is disabled for a copy that offers its release page")
+	}
+	if app.Enabled("id:settings-update-channel") {
+		t.Fatal("the release channel is enabled for a copy that reads no appcast")
+	}
 }
