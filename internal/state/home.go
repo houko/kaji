@@ -494,10 +494,7 @@ func (h *HomeState) HostScope() string {
 	return ""
 }
 
-// Ranking is the attention ranking of the hosts Home's host filter keeps (tracked), remote hosts' workspaces among the active host's (RankAllWorkspaces).
-func (h *HomeState) Ranking() []RankedWorkspace { return h.ranking.Get() }
-
-// Waiting are the workspaces of the hosts Home's host filter keeps that wait on the user to act (tracked), most urgent first: those up to a usage limit, as BadgeCount counts them, on a host the app reaches. The command center's Needs you lists them, and the Dock badge counts them.
+// Waiting are the workspaces of the hosts Home's host filter keeps that wait on the user to act (tracked), most urgent first: those up to a usage limit, as BadgeCount counts them, on a host the app reaches. The command center's Needs you lists them, and the Dock badge, the sidebar's Home row and the phone's Home tab count them.
 func (h *HomeState) Waiting() []RankedWorkspace {
 	remote := h.app.RemoteAgents.Get()
 	var out []RankedWorkspace

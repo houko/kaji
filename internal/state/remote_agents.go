@@ -368,7 +368,7 @@ func (s *AppState) callRemoteHost(ctx context.Context, h RemoteHost, msgType str
 	return cl.Call(ctx, msgType, req, out)
 }
 
-// routeToRemote sends an agent's permission decision or question answer to the remote host h that runs it, clearing what it answers at once with clear, and lists a polled host again once it is through, as its link streams nothing.
+// routeToRemote sends an agent's permission decision or question answer to the remote host h that runs it, clearing what it answers at once with clear, and lists a polled host again once it is through, as its link streams nothing; a saved host's agents are listed again only when the answer failed.
 func (s *AppState) routeToRemote(h RemoteHost, msgType string, req any, clear func(a *protocol.AgentSnapshot), agentID string) {
 	s.updateRemoteHost(h.ID, func(rh *RemoteHost) {
 		list := slices.Clone(rh.Agents)
@@ -383,9 +383,15 @@ func (s *AppState) routeToRemote(h RemoteHost, msgType string, req any, clear fu
 		ctx, cancel := context.WithTimeout(context.Background(), remoteAgentsTimeout)
 		defer cancel()
 		err := s.callRemoteHost(ctx, h, msgType, req, nil)
+		// A saved host's session streams only what changes, so after a failed answer its agents are listed again to bring back what clear took away.
+		var agents []protocol.AgentSnapshot
+		relisted := err != nil && !h.Hub && s.callRemoteHost(ctx, h, protocol.MsgFetchAgentsReq, map[string]any{"includeArchived": false}, &agents) == nil
 		s.Scope.Post(func() {
 			if err != nil {
 				s.NotifyError(err.Error())
+			}
+			if relisted {
+				s.updateRemoteHost(h.ID, func(rh *RemoteHost) { rh.Agents = agents })
 			}
 			if h.Hub {
 				s.pollRemoteHost(h.ID)
