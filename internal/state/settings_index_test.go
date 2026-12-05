@@ -84,6 +84,15 @@ func TestSettingsIndex(t *testing.T) {
 		"daemon.quit-guard":    SettingsDaemon,
 		"daemon.cli":           SettingsDaemon,
 		"plugins.enabled":      SettingsPlugins,
+		// Tunnels & Hub and Integrations, which search used to find nothing in.
+		"tunnels.cloudflared":        SettingsTunnels,
+		"tunnels.tailscale":          SettingsTunnels,
+		"hub.add-host":               SettingsTunnels,
+		"hub.directory-sync":         SettingsTunnels,
+		"push.register-device":       SettingsTunnels,
+		"integrations.github-issues": SettingsIntegrations,
+		"integrations.linear":        SettingsIntegrations,
+		"integrations.jira":          SettingsIntegrations,
 	} {
 		if section, _ := ResolveSetting(id); section != want {
 			t.Errorf("ResolveSetting(%q) = %q, want %q", id, section, want)

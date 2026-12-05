@@ -22,24 +22,24 @@ func settingsIntegrations(cx *core.Scope, app *state.AppState) core.Node {
 	return ui.FormSection{
 		TitleFunc: func() string { return "Task integrations" },
 		Children: []core.Node{
-			core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
+			settingItem(cx, app, "integrations.github-issues", core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
 				ui.Textf(func() string { return "GitHub Issues" }, 14, ui.Semibold, colors.Text),
 				ui.Textf(func() string { return "Loaded from the active repository through gh CLI." }, 12.5, ui.Regular, colors.Muted),
-			}},
-			core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
+			}}),
+			settingItem(cx, app, "integrations.linear", core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
 				ui.Textf(func() string { return "Linear" }, 14, ui.Semibold, colors.Text),
 				ui.Textf(func() string {
 					return "Set LINEAR_API_TOKEN on the Kaji daemon host to show Linear tasks beside GitHub Issues."
 				}, 12.5, ui.Regular, colors.Muted),
 				ui.Button{TestID: "settings-linear-refresh", Text: "Refresh Linear tasks", Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshLinearIssues},
-			}},
-			core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
+			}}),
+			settingItem(cx, app, "integrations.jira", core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
 				ui.Textf(func() string { return "Jira" }, 14, ui.Semibold, colors.Text),
 				ui.Textf(func() string {
 					return "Set JIRA_BASE_URL, JIRA_USER, and JIRA_API_TOKEN on the daemon host to show Jira tasks."
 				}, 12.5, ui.Regular, colors.Muted),
 				ui.Button{TestID: "settings-jira-refresh", Text: "Refresh Jira tasks", Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshJiraIssues},
-			}},
+			}}),
 		},
 	}
 }
@@ -828,7 +828,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 			Children: []core.Node{
 				core.Each(app.Tunnels.Get, func(t protocol.TunnelStatus) string { return t.Provider },
 					func(cx *core.Scope, item func() protocol.TunnelStatus, _ func() int) core.Node {
-						return ui.FormRow{
+						row := ui.FormRow{
 							TitleFunc: func() string { return item().Provider },
 							DetailFunc: func() string {
 								t := item()
@@ -900,6 +900,11 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 						}
+						// The built-in providers are settings of SettingsIndex; a plugin's provider has no row there.
+						if e, ok := state.SettingByID("tunnels." + item().Provider); ok {
+							return settingItem(cx, app, e.ID, row)
+						}
+						return row
 					}),
 			},
 		},
@@ -908,7 +913,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 		ui.FormSection{
 			TitleFunc: func() string { return locales.HubTitle(cx) },
 			Children: []core.Node{
-				ui.FormRow{
+				settingItem(cx, app, "hub.add-host", ui.FormRow{
 					TitleFunc: func() string { return locales.HubHostName(cx) },
 					Control: core.View{
 						Style: core.Style{Width: core.Pt(240)},
@@ -920,7 +925,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 							LabelFunc:       func() string { return locales.HubHostName(cx) },
 						}},
 					},
-				},
+				}),
 				ui.FormRow{
 					TitleFunc: func() string { return locales.HubHostURL(cx) },
 					Control: core.View{
@@ -1009,13 +1014,13 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 				// Directory Sync controls
-				ui.FormRow{
+				settingItem(cx, app, "hub.directory-sync", ui.FormRow{
 					Title: "Source",
 					Control: core.View{
 						Style:    core.Style{Width: core.Pt(240)},
 						Children: []core.Node{ui.Input{Value: syncSrc.Get, OnChange: syncSrc.Set, Placeholder: "/path/to/source", Label: "Source"}},
 					},
-				},
+				}),
 				ui.FormRow{
 					Title: "Target",
 					Control: core.View{
@@ -1061,13 +1066,13 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 		ui.FormSection{
 			TitleFunc: func() string { return locales.PushTitle(cx) },
 			Children: []core.Node{
-				ui.FormRow{
+				settingItem(cx, app, "push.register-device", ui.FormRow{
 					Title: "Token",
 					Control: core.View{
 						Style:    core.Style{Width: core.Pt(240)},
 						Children: []core.Node{ui.Input{Value: pushToken.Get, OnChange: pushToken.Set, Placeholder: "ExponentPushToken[...]", Label: "Token"}},
 					},
-				},
+				}),
 				ui.FormRow{
 					Title: "Webhook URL",
 					Control: core.View{

@@ -171,6 +171,10 @@ var SettingsIndex = []SettingEntry{
 	{"cleanup.arena-lanes", SettingsWorktrees, locales.Messages.SettingsCleanupArenaLanes, []string{"cleanup", "arena"}},
 	{"cleanup.keep-when", SettingsWorktrees, locales.Messages.SettingsCleanupKeepWhen, []string{"cleanup", "unpushed", "uncommitted"}},
 
+	{"integrations.github-issues", SettingsIntegrations, literalTitle("GitHub Issues"), []string{"github", "issues", "gh", "tasks"}},
+	{"integrations.linear", SettingsIntegrations, literalTitle("Linear"), []string{"linear", "issues", "tasks", "token"}},
+	{"integrations.jira", SettingsIntegrations, literalTitle("Jira"), []string{"jira", "atlassian", "issues", "tasks"}},
+
 	{"hosts.add", SettingsHosts, locales.Messages.HostAdd, []string{"host", "ssh", "remote"}},
 	{"hosts.pair", SettingsHosts, locales.Messages.HostPair, []string{"pair", "qr", "phone"}},
 	{"hosts.relay", SettingsHosts, locales.Messages.SettingsRelayEnabled, []string{"relay", "encrypted", "remote"}},
@@ -178,6 +182,12 @@ var SettingsIndex = []SettingEntry{
 
 	{"access.connect-mcp", SettingsAccess, locales.Messages.AccessMCPConnect, []string{"mcp", "claude code", "codex"}},
 	{"access.create-invite", SettingsAccess, locales.Messages.AccessCreateInvite, []string{"invite", "share", "link"}},
+
+	{"tunnels.cloudflared", SettingsTunnels, literalTitle("cloudflared"), []string{"cloudflare", "tunnel", "https", "public url"}},
+	{"tunnels.tailscale", SettingsTunnels, literalTitle("tailscale"), []string{"funnel", "tunnel", "https", "public url"}},
+	{"hub.add-host", SettingsTunnels, locales.Messages.HubAddHost, []string{"hub", "connected hosts", "daemon url", "probe", "latency"}},
+	{"hub.directory-sync", SettingsTunnels, locales.Messages.DirSyncTitle, []string{"hub", "sync", "source", "target"}},
+	{"push.register-device", SettingsTunnels, locales.Messages.PushTitle, []string{"push", "expo", "webhook", "token", "device"}},
 
 	{"daemon.server-id", SettingsDaemon, literalTitle("Server ID"), []string{"daemon", "id"}},
 	{"daemon.version", SettingsDaemon, literalTitle("Daemon version"), []string{"daemon", "version"}},
