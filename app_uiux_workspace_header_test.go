@@ -26,6 +26,9 @@ func TestKajiWorkspaceHeader(t *testing.T) {
 		return err == nil && a.Status == protocol.AgentStatusIdle
 	})
 
+	// The branch menu shows once the surface refresh reads the checkout status, which lands after the agent goes idle.
+	app.WaitFor("id:ws-header >> id:btn-branch-switcher", 5*time.Second)
+
 	// 1. The header is a single row: every control sits inside its one line.
 	header := app.Find("id:ws-header").WindowFrame()
 	if header.Size.Height > 52 {
