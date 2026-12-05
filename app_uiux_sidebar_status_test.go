@@ -270,6 +270,18 @@ func TestKajiSidebarFooterNarrow(t *testing.T) {
 		app.Screenshot("sidebar/after-footer-" + c.id + "-tip")
 		app.WaitFor("text:/^"+c.name+"$/", 3*time.Second)
 	}
+	// A tip the keyboard's focus showed stays hidden once the trigger's menu opens and an item takes the focus elsewhere, so it does not come back over the trigger when the menu closes.
+	app.Focus("id:nav-more")
+	app.WaitFor("text:/^More$/", 3*time.Second)
+	app.Key("enter")
+	app.WaitFor("id:nav-more-add-host", 3*time.Second)
+	app.WaitForGone("text:/^More$/", 3*time.Second)
+	app.Press("id:nav-more-add-host")
+	app.WaitForGone("id:nav-more-add-host", 3*time.Second)
+	app.Settle()
+	if !app.Find("id:nav-more").Focused && app.Exists("text:/^More$/") {
+		t.Fatal("More's tip shows again after an item of its menu took the focus away")
+	}
 }
 
 // TestKajiSidebarModeMigration covers the move from the two sidebar modes to the one list: a user of the inbox lands on the status grouping with nothing to answer, while a user of the workspace list is offered grouping by project once, which takes effect when accepted and does not come back.

@@ -169,14 +169,19 @@ func moreMenu(cx *core.Scope, app *state.AppState, narrow func() bool, dismiss f
 	})
 }
 
-// iconTip names an icon-only popup trigger in a tooltip as the pointer rests on it, as navItem names the narrow destinations; the tip steps aside while the trigger's popup is open, so it does not cover the popup.
+// iconTip names an icon-only popup trigger in a tooltip as the pointer rests on it, as navItem names the narrow destinations; the tip closes as the trigger's popup opens and stays closed while it is open, so it does not cover the popup. It is closed rather than only hidden: the pointer or focus leaving while the popup is open goes unheard by a tip that already reads closed, so a hidden tip would come back over the trigger when the popup closes with neither on it.
 func iconTip(cx *core.Scope, testID string, label func() string, popupOpen func() bool, trigger core.Node) core.Node {
 	shown := core.NewSignal(cx, false)
+	cx.Effect(func() {
+		if popupOpen() {
+			shown.Set(false)
+		}
+	})
 	return ui.Tooltip{
 		TestID:       testID,
 		TextFunc:     label,
-		Open:         func() bool { return shown.Get() && !popupOpen() },
-		OnOpenChange: func(o bool, _ base.Reason) { shown.Set(o) },
+		Open:         shown.Get,
+		OnOpenChange: func(o bool, _ base.Reason) { shown.Set(o && !popupOpen()) },
 		Trigger:      trigger,
 	}
 }
