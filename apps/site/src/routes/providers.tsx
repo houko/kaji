@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { ProvidersPage } from "../components/providers/ProvidersPage";
+import { buildPageHead, PAGE_SEO } from "../data/seo";
 
 const providersSearchSchema = z.object({
   q: z.string().optional(),
@@ -9,8 +10,6 @@ const providersSearchSchema = z.object({
 
 export const Route = createFileRoute("/providers")({
   validateSearch: (search) => providersSearchSchema.parse(search),
-  head: () => ({
-    meta: [{ title: "Providers — Kaji" }],
-  }),
+  head: () => buildPageHead(PAGE_SEO["/providers"]),
   component: ProvidersPage,
 });

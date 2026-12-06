@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://kaji-site.evan-e2b.workers.dev/sitemap.xml
