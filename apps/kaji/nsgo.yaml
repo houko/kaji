@@ -52,3 +52,4 @@ licenses:
   allow:
     - modernc.org/memory
     - modernc.org/sqlite
+    - github.com/segmentio/asm
