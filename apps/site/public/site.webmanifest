@@ -1,0 +1,16 @@
+{
+  "name": "Kaji",
+  "short_name": "Kaji",
+  "description": "Native cross-platform helm for local and remote AI coding agents.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0e14",
+  "theme_color": "#12151b",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

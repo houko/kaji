@@ -2,6 +2,9 @@
 dist/
 .dev/
 bin/
+node_modules/
+.output/
+.tanstack/
 *.db
 *.db-wal
 *.db-shm

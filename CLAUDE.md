@@ -6,6 +6,7 @@ Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps
 
 - `apps/kaji`: Cross-platform NSGo app (`nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`). Declares `tool github.com/nsgo-dev/nsgo/cmd/nsgo`.
 - `apps/cli`: Standalone `kaji` CLI and daemon runner (also bundled into desktop builds as `kaji-cli` via `apps/kaji/nsgo.yaml`).
+- `apps/site`: Official Kaji website built with TanStack Start/Router/Query/Table/Virtual, Tailwind CSS v4, and Vite+ (`vp`).
 - `packages/protocol`: Wire protocol types, codecs, and shared `diffrank` subpackage.
 - `packages/sshtunnel`: SSH tunnel transport and remote host bootstrap.
 - `packages/relay`: End-to-end encrypted relay crypto and pairing offers.
