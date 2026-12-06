@@ -181,9 +181,12 @@ func (c BotsConfig) EffectivePermissionMode() BotPermissionMode {
 	}
 }
 
-// EffectiveLookAroundHours returns the default Look Around interval in hours (4 when unset).
+// EffectiveLookAroundHours returns the default Look Around interval in hours (4 when unset, 0 when explicitly off via < 0).
 func (c BotsConfig) EffectiveLookAroundHours() int {
-	if c.DefaultLookAroundHours <= 0 {
+	if c.DefaultLookAroundHours < 0 {
+		return 0
+	}
+	if c.DefaultLookAroundHours == 0 {
 		return 4
 	}
 	return c.DefaultLookAroundHours

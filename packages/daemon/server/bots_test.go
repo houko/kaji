@@ -250,6 +250,34 @@ func TestOrcaBotsEndToEnd(t *testing.T) {
 		t.Fatalf("expected 200 on signed bot webhook, got %d", goodResp.StatusCode)
 	}
 
+	// 404 on unknown bot/connector webhook path.
+	nfReq, _ := http.NewRequest(http.MethodPost, "http://"+d.Addr()+"/hooks/bots/bot-nope/conn-nope", bytes.NewReader(payload))
+	nfResp, err := http.DefaultClient.Do(nfReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nfResp.Body.Close()
+	if nfResp.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 on unknown bot webhook, got %d", nfResp.StatusCode)
+	}
+
+	// 403 when connector is paused.
+	pausedConn := rot.Connector
+	pausedConn.Enabled = false
+	if _, err := cl.UpsertBotConnector(ctx, pausedConn); err != nil {
+		t.Fatal(err)
+	}
+	pausedReq, _ := http.NewRequest(http.MethodPost, rot.Connector.WebhookURL, bytes.NewReader(payload))
+	pausedReq.Header.Set("X-Kaji-Signature-256", signBotWebhook(rot.WebhookSecret, payload))
+	pausedResp, err := http.DefaultClient.Do(pausedReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pausedResp.Body.Close()
+	if pausedResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 on paused bot webhook, got %d", pausedResp.StatusCode)
+	}
+
 	// 9. Safe Import: skips secrets, redacts inline keys, pauses imported schedules.
 	srcDir := t.TempDir()
 	_ = os.WriteFile(filepath.Join(srcDir, "SOUL.md"), []byte("# Ops Bot\nKeep deploys boring.\n"), 0o644)

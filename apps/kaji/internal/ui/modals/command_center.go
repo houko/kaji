@@ -251,6 +251,12 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			app.ArenaLauncherOpen.Set(true)
 		case id == "action:open-fleet":
 			app.ActiveNav.Set(state.NavFleet)
+		case id == "action:new-bot":
+			app.Bots.OpenNewBot("templates")
+		case id == "nav:bots":
+			app.ActiveNav.Set(state.NavBotHub)
+		case strings.HasPrefix(id, "bot:"):
+			app.Bots.SelectBot(strings.TrimPrefix(id, "bot:"))
 		case id == "action:demo-workspace":
 			app.CreateDemoWorkspace()
 		case id == "action:search-chats":
@@ -555,6 +561,7 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 		base.CommandItem{ID: "action:new-window", Label: locales.ShellNewWindow(cx), Group: actions, Icon: lucide.AppWindow()},
 		base.CommandItem{ID: "action:launch-arena", Label: locales.PaletteArena(cx), Keywords: []string{locales.ArenaTitle(cx), locales.FleetLaunchArena(cx)}, Group: actions, Icon: lucide.GitFork()},
 		base.CommandItem{ID: "action:open-fleet", Label: locales.NavFleet(cx), Group: actions, Icon: lucide.LayoutGrid()},
+		base.CommandItem{ID: "action:new-bot", Label: locales.BotsNewBot(cx), Keywords: []string{"bot", "orca", "template"}, Group: actions, Icon: lucide.Bot()},
 		base.CommandItem{ID: "action:demo-workspace", Label: locales.PaletteStartDemo(cx), Keywords: []string{locales.WelcomeStartDemo(cx)}, Group: actions, Icon: lucide.Sparkles()},
 		base.CommandItem{ID: "action:search-chats", Label: locales.SearchChatsTitle(cx), Group: actions, Icon: lucide.Search()},
 		base.CommandItem{ID: "action:search-content", Label: locales.ContentSearchTitle(cx), Keywords: []string{"grep", "find in files"}, Group: actions, Icon: lucide.TextSearch()},
@@ -602,6 +609,7 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 	// Navigation
 	out = append(out,
 		base.CommandItem{ID: "nav:projects", Label: locales.NavProjects(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.FolderGit2()},
+		base.CommandItem{ID: "nav:bots", Label: locales.BotsSectionTitle(cx), Keywords: []string{"bot", "orca"}, Group: locales.ShellGroupNavigate(cx), Icon: lucide.Bot()},
 		base.CommandItem{ID: "nav:automations", Label: locales.NavAutomations(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Timer()},
 		base.CommandItem{ID: "nav:schedules", Label: locales.NavSchedules(cx), Keywords: []string{locales.NavAutomations(cx)}, Group: locales.ShellGroupNavigate(cx), Icon: lucide.Clock()},
 		base.CommandItem{ID: "nav:workflows", Label: locales.NavWorkflows(cx), Keywords: []string{locales.NavAutomations(cx)}, Group: locales.ShellGroupNavigate(cx), Icon: lucide.Workflow()},

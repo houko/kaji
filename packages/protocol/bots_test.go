@@ -39,4 +39,7 @@ func TestBotsConfigDefaults(t *testing.T) {
 	if cfg.EffectiveMemoryUpkeep() != BotMemoryUpkeepDaily {
 		t.Fatalf("default memory upkeep = %q, want %q", cfg.EffectiveMemoryUpkeep(), BotMemoryUpkeepDaily)
 	}
+	if got := (BotsConfig{DefaultLookAroundHours: -1}).EffectiveLookAroundHours(); got != 0 {
+		t.Fatalf("expected -1 LookAroundHours to mean off (0), got %d", got)
+	}
 }

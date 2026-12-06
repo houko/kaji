@@ -121,7 +121,7 @@ func (b *BotsState) OpenNewBot(tab string) {
 	}
 }
 
-// SelectBot navigates to a bot's workspace screen and loads its items, suggestions, memory, access rules, and connectors.
+// SelectBot navigates to a bot's workspace screen and loads its items, suggestions, memory, access rules, connectors, and home timeline.
 func (b *BotsState) SelectBot(botID string) {
 	b.SelectedGroupID.Set("")
 	b.SelectedBotID.Set(botID)
@@ -129,7 +129,44 @@ func (b *BotsState) SelectBot(botID string) {
 	b.app.ActiveNav.Set(NavBotHub)
 	if botID != "" {
 		b.LoadBotDetails(botID)
+		for _, bot := range b.Bots.GetUntracked() {
+			if bot.ID == botID && bot.HomeAgentID != "" {
+				b.app.LoadTimeline(bot.HomeAgentID)
+				break
+			}
+		}
 	}
+}
+
+// BotHomeAgent returns the live AgentSnapshot for a bot's home agent, if present (tracked).
+func (b *BotsState) BotHomeAgent(bot protocol.Bot) *protocol.AgentSnapshot {
+	if bot.HomeAgentID == "" {
+		return nil
+	}
+	for _, ag := range b.app.Agents.Get() {
+		if ag.ID == bot.HomeAgentID {
+			cp := ag
+			return &cp
+		}
+	}
+	return nil
+}
+
+// BotWorkers returns all worker agents linked to botID via the kaji.bot_id label (tracked).
+func (b *BotsState) BotWorkers(botID string) []protocol.AgentSnapshot {
+	if botID == "" {
+		return nil
+	}
+	var out []protocol.AgentSnapshot
+	for _, ag := range b.app.Agents.Get() {
+		if ag.Archived || ag.Labels == nil {
+			continue
+		}
+		if ag.Labels["kaji.bot_id"] == botID && ag.Labels["kaji.bot_role"] == "worker" {
+			out = append(out, ag)
+		}
+	}
+	return out
 }
 
 // SelectGroup navigates to a multi-bot group screen and loads its shared messages.
@@ -388,8 +425,13 @@ func (b *BotsState) DeleteBot(botID string, removeFiles bool) {
 	}()
 }
 
-// Chat sends a prompt to a bot's home session.
+// Chat sends a prompt to a bot's home session (or starts a fresh session when newChat is true).
 func (b *BotsState) Chat(botID, prompt string) {
+	b.ChatWithOptions(botID, prompt, false)
+}
+
+// ChatWithOptions sends a prompt to a bot's home session with optional fresh-chat reset.
+func (b *BotsState) ChatWithOptions(botID, prompt string, newChat bool) {
 	cl := b.app.Client()
 	if cl == nil || strings.TrimSpace(prompt) == "" {
 		return
@@ -397,14 +439,46 @@ func (b *BotsState) Chat(botID, prompt string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		res, err := cl.ChatBot(ctx, protocol.BotChatRequest{BotID: botID, Prompt: strings.TrimSpace(prompt)})
+		res, err := cl.ChatBot(ctx, protocol.BotChatRequest{
+			BotID:   botID,
+			Prompt:  strings.TrimSpace(prompt),
+			NewChat: newChat,
+		})
 		b.app.Scope.Post(func() {
 			if err != nil {
 				b.app.NotifyError(err.Error())
 				return
 			}
 			b.ApplyBotChanged(protocol.BotChangedEvent{BotID: res.Bot.ID, Bot: &res.Bot})
-			b.app.NotifyInfo("Sent to @" + res.Bot.Handle)
+			if res.Agent.ID != "" {
+				b.app.LoadTimeline(res.Agent.ID)
+			}
+		})
+	}()
+}
+
+// SpawnWorker delegates coding work from a bot to an isolated git worktree worker agent.
+func (b *BotsState) SpawnWorker(req protocol.BotWorkerSpawnRequest) {
+	cl := b.app.Client()
+	if cl == nil || strings.TrimSpace(req.Prompt) == "" {
+		return
+	}
+	b.Busy.Set(true)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		res, err := cl.SpawnBotWorker(ctx, req)
+		b.app.Scope.Post(func() {
+			b.Busy.Set(false)
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.ApplyBotChanged(protocol.BotChangedEvent{BotID: res.Bot.ID, Bot: &res.Bot})
+			if res.Item != nil {
+				b.ApplyItemChanged(*res.Item)
+			}
+			b.app.refreshAll()
 		})
 	}()
 }
