@@ -1,0 +1,1284 @@
+package screens
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/nsgo-dev/nsgo/updater"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/usageview"
+	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// settingsSectionView is how Settings shows a section of state.SettingsSections: its row in the section list and its page.
+type settingsSectionView struct {
+	icon   func() *core.SVG
+	label  func(cx *core.Scope) string
+	render func(cx *core.Scope, app *state.AppState) core.Node
+}
+
+// settingsSectionViews holds the view of every section of state.SettingsSections.
+var settingsSectionViews = map[string]settingsSectionView{
+	state.SettingsGeneral:       {lucide.SlidersHorizontal, locales.SettingsGeneral, settingsGeneral},
+	state.SettingsAppearance:    {lucide.Palette, locales.SettingsAppearance, settingsAppearance},
+	state.SettingsNotifications: {lucide.Bell, locales.SettingsNotifications, settingsNotifications},
+	state.SettingsShortcuts:     {lucide.Keyboard, locales.SettingsShortcuts, settingsShortcuts},
+	state.SettingsVoice:         {lucide.Mic, locales.SettingsVoice, settingsVoiceAndSpeech},
+	state.SettingsProviders:     {lucide.Bot, locales.SettingsProviders, settingsProviders},
+	state.SettingsModels:        {lucide.BrainCircuit, locales.SettingsModels, settingsModels},
+	state.SettingsProfiles:      {lucide.UserCheck, locales.SettingsProfiles, settingsProfilesAndSkills},
+	state.SettingsPrompts:       {lucide.ScrollText, locales.SettingsPrompts, settingsPrompts},
+	state.SettingsAgentTools:    {lucide.Wrench, locales.SettingsAgentTools, settingsAgentTools},
+	state.SettingsWorktrees:     {lucide.GitBranch, locales.SettingsWorktrees, settingsWorkspaceCleanup},
+	state.SettingsIntegrations:  {lucide.Layers, locales.SettingsIntegrations, settingsIntegrations},
+	state.SettingsSecrets:       {lucide.KeyRound, locales.SecretsTitle, settingsSecrets},
+	state.SettingsHosts:         {lucide.Server, locales.SettingsHosts, settingsHosts},
+	state.SettingsDevices:       {lucide.MonitorSmartphone, locales.SettingsDevices, connectedDevicesSection},
+	state.SettingsAccess:        {lucide.ShieldCheck, locales.SettingsAccess, settingsAccess},
+	state.SettingsTunnels:       {lucide.Globe, locales.SettingsTunnelsHub, settingsTunnelsAndHub},
+	state.SettingsDaemon:        {lucide.ServerCog, locales.SettingsDaemon, settingsDaemonSection},
+	state.SettingsPlugins:       {lucide.Puzzle, locales.NavPlugins, settingsPlugins},
+	state.SettingsAbout:         {lucide.Info, locales.SettingsAbout, settingsAbout},
+}
+
+// settingsGroupLabel names a group of the section list.
+func settingsGroupLabel(cx *core.Scope, g state.SettingsGroup) string {
+	switch g {
+	case state.SettingsGroupAgents:
+		return locales.SettingsGroupAgents(cx)
+	case state.SettingsGroupCode:
+		return locales.SettingsGroupCode(cx)
+	case state.SettingsGroupConnections:
+		return locales.SettingsGroupConnections(cx)
+	}
+	return locales.SettingsGeneral(cx)
+}
+
+// SettingsSectionInfo is how the command center shows a section of state.SettingsSections: its name, its group's name ("" for Plugins and About, which have none) and its icon.
+func SettingsSectionInfo(cx *core.Scope, sec state.SettingsSectionDef) (label, group string, icon func() *core.SVG) {
+	v := settingsSectionViews[sec.ID]
+	if sec.Group != "" {
+		group = settingsGroupLabel(cx, sec.Group)
+	}
+	return v.label(cx), group, v.icon
+}
+
+// SettingsScreen implements Paseo's canonical list+detail Settings shell, its sections under the groups of state.SettingsSections, then Plugins and About.
+func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+
+	navRow := func(sec state.SettingsSectionDef) core.Node {
+		v := settingsSectionViews[sec.ID]
+		label := func() string { return v.label(cx) }
+		return base.Button{
+			TestID:    "settings-nav-" + sec.ID,
+			LabelFunc: label,
+			OnPress:   func(core.PressEvent) { app.SettingsSection.Set(sec.ID) },
+			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(5, 10), CornerRadius: 8},
+			StyleFunc: func() core.Style {
+				if app.SettingsSection.Get() == sec.ID {
+					return core.Style{Background: colors.Now().Selection, Color: colors.Text()}
+				}
+				return core.Style{Color: colors.Muted()}
+			},
+			Children: []core.Node{
+				ui.Icon(v.icon, 15, ui.Inherited),
+				core.Text{ContentFunc: label, Style: core.Style{FontSize: 13}},
+			},
+		}
+	}
+	// The compact strip lists the sections in order; the desktop list puts each group's under its heading, and those of no group after them.
+	var stripRows, listRows []core.Node
+	group := state.SettingsGroup("")
+	for _, sec := range state.SettingsSections {
+		stripRows = append(stripRows, navRow(sec))
+		if sec.Group != group {
+			group = sec.Group
+			heading := core.View{Style: core.Style{Padding: core.Edges{Left: 10, Right: 10, Top: 10, Bottom: 2}}}
+			if group != "" {
+				g := group
+				heading.TestID = "settings-group-" + string(g)
+				heading.Children = []core.Node{ui.Textf(func() string { return strings.ToUpper(settingsGroupLabel(cx, g)) }, 11, ui.Semibold, colors.Muted)}
+			}
+			listRows = append(listRows, heading)
+		}
+		listRows = append(listRows, navRow(sec))
+	}
+
+	isCompact := core.NewMemo(cx, func() bool {
+		w := cx.Env().Window().Width
+		return w > 0 && w < theme.CompactBreakpoint
+	})
+
+	// Pages are built as their section shows, each one's setting rows scrolled to and highlighted from here (settingItem).
+	scroll := &settingsScroll{scroll: &core.Ref{}, content: &core.Ref{}}
+	settingsScrollKey.Provide(cx, scroll)
+	pages := make([]core.Node, 0, len(state.SettingsSections))
+	for _, sec := range state.SettingsSections {
+		id, render := sec.ID, settingsSectionViews[sec.ID].render
+		pages = append(pages, core.Show{
+			When: func() bool { return app.SettingsSection.Get() == id },
+			Then: func(cx *core.Scope) core.Node {
+				return core.View{TestID: "settings-page-" + id, Style: core.Style{Gap: 20}, Children: []core.Node{render(cx, app)}}
+			},
+		})
+	}
+
+	return core.View{
+		TestID: "screen-settings",
+		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		Children: []core.Node{
+			screenHeader(cx, app, lucide.Settings, func() string { return locales.NavSettings(cx) }, nil),
+			core.Show{
+				When: isCompact.Get,
+				Then: func(cx *core.Scope) core.Node {
+					return core.Scroll{
+						Horizontal: true,
+						Style:      core.Style{Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
+						StyleFunc: func() core.Style {
+							return core.Style{Background: theme.SidebarSurface(cx), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+						},
+						Children: []core.Node{
+							core.View{Style: core.Style{Direction: core.Row, Padding: core.Symmetric(6, 8), Gap: 4}, Children: stripRows},
+						},
+					}
+				},
+			},
+			core.View{
+				Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)},
+				Children: []core.Node{
+					// Desktop settings category list
+					core.Show{
+						When: func() bool { return !isCompact.Get() },
+						Then: func(cx *core.Scope) core.Node {
+							return core.Scroll{
+								Style: core.Style{Width: core.Pt(210), FlexShrink: core.NoShrink, Borders: core.Edges{Right: 1}},
+								StyleFunc: func() core.Style {
+									return core.Style{Background: theme.SidebarSurface(cx), BorderColors: core.EdgeColors{Right: colors.Line()}}
+								},
+								Children: []core.Node{
+									core.View{Style: core.Style{Padding: core.Edges{Left: 8, Right: 8, Bottom: 8}, Gap: 2}, Children: listRows},
+								},
+							}
+						},
+					},
+
+					// Settings detail column (max 720pt)
+					core.Scroll{
+						Ref:   scroll.scroll,
+						Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+						Children: []core.Node{
+							core.View{
+								Ref:   scroll.content,
+								Style: core.Style{Padding: core.All(16), AlignItems: core.AlignCenter},
+								Children: []core.Node{
+									core.View{
+										Style:    core.Style{Width: core.Pct(100), MaxWidth: core.Pt(720), Gap: 20},
+										Children: pages,
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+// settingsScroll is the Settings detail column, which a setting row scrolls itself into view in.
+type settingsScroll struct{ scroll, content *core.Ref }
+
+// settingsScrollKey gives the setting rows of a Settings page the column they show in.
+var settingsScrollKey = core.NewKey[*settingsScroll]("kaji.settingsScroll", nil)
+
+// settingItem is the row of the setting id names in state.SettingsIndex: state.AppState.OpenSetting scrolls it into view and highlights it for a moment.
+func settingItem(cx *core.Scope, app *state.AppState, id string, row core.Node) core.Node {
+	colors := ui.ColorsOf(cx)
+	scroll := settingsScrollKey.Use(cx)
+	ref := &core.Ref{}
+	highlighted := func() bool { return app.SettingsHighlight.Get() == id }
+	cx.Effect(func() {
+		if !highlighted() || scroll == nil {
+			return
+		}
+		cx.Untrack(func() {
+			ref.Measure(func(_, page core.Bounds, ok bool) {
+				if !ok {
+					return
+				}
+				if content, ok := scroll.content.Bounds(); ok {
+					scroll.scroll.ScrollTo(core.Point{Y: max(page.Origin.Y-content.Origin.Y-48, 0)}, true)
+				}
+			})
+		})
+	})
+	return core.View{
+		TestID: "settings-item-" + id,
+		Ref:    ref,
+		StyleFunc: func() core.Style {
+			if highlighted() {
+				return core.Style{Background: ui.Alpha(colors.Accent(), 0.16)}
+			}
+			return core.Style{}
+		},
+		Children: []core.Node{row},
+	}
+}
+
+func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
+	return core.Group{
+		ui.FormSection{
+			TitleFunc: func() string { return locales.SettingsGeneral(cx) },
+			Children: []core.Node{
+				settingItem(cx, app, "general.language", ui.FormRow{
+					TitleFunc: func() string { return locales.Language(cx) },
+					Control: ui.Select[string]{
+						TestID:   "settings-language-select",
+						Value:    app.LanguagePref.Get,
+						OnChange: func(v string) { _ = app.LanguagePref.Set(v) },
+						Options: []ui.Option[string]{
+							{Value: "", Label: locales.LanguageSystem(cx)},
+							{Value: "en", Label: "English"},
+							{Value: "zh-Hans", Label: "简体中文"},
+							{Value: "ja", Label: "日本語"},
+						},
+					},
+				}),
+				settingItem(cx, app, "general.enter-to-send", ui.FormRow{
+					TitleFunc: func() string { return locales.SettingsEnterToSend(cx) },
+					Detail:    "Send messages on Return; use Shift+Return for a newline",
+					Control: ui.Switch{
+						Checked:  app.EnterToSend.Get,
+						OnChange: func(v bool) { _ = app.EnterToSend.Set(v) },
+					},
+				}),
+				settingItem(cx, app, "general.terminal-hooks", ui.FormRow{
+					TitleFunc:  func() string { return locales.SettingsTerminalHooks(cx) },
+					DetailFunc: func() string { return locales.SettingsTerminalHooksDetail(cx) },
+					Control: ui.Switch{
+						TestID:  "settings-terminal-hooks-switch",
+						Checked: func() bool { return app.DaemonConfig.Get().EnableTerminalAgentHooks },
+						OnChange: func(v bool) {
+							cl := app.Client()
+							if cl == nil {
+								return
+							}
+							cfg := app.DaemonConfig.GetUntracked()
+							cfg.EnableTerminalAgentHooks = v
+							go func() {
+								ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+								defer cancel()
+								saved, err := cl.SetDaemonConfig(ctx, cfg)
+								app.Scope.Post(func() {
+									if err != nil {
+										app.NotifyError(err.Error())
+										return
+									}
+									app.DaemonConfig.Set(saved)
+								})
+							}()
+						},
+					},
+				}),
+				settingItem(cx, app, "general.browser-tools", ui.FormRow{
+					TitleFunc:  func() string { return locales.SettingsBrowserTools(cx) },
+					DetailFunc: func() string { return locales.SettingsBrowserToolsDetail(cx) },
+					Control: ui.Switch{
+						TestID:  "settings-browser-tools-switch",
+						Checked: func() bool { return app.DaemonConfig.Get().BrowserTools },
+						OnChange: func(v bool) {
+							cl := app.Client()
+							if cl == nil {
+								return
+							}
+							cfg := app.DaemonConfig.GetUntracked()
+							cfg.BrowserTools = v
+							go func() {
+								ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+								defer cancel()
+								if saved, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
+									app.Scope.Post(func() { app.DaemonConfig.Set(saved) })
+								}
+							}()
+						},
+					},
+				}),
+				settingItem(cx, app, "general.usage-limit-auto-resume", ui.FormRow{
+					TitleFunc:  func() string { return locales.SettingsUsageLimitAutoResume(cx) },
+					DetailFunc: func() string { return locales.SettingsUsageLimitAutoResumeDetail(cx) },
+					Control: ui.Switch{
+						TestID:  "settings-usage-limit-auto-resume-switch",
+						Checked: func() bool { return app.DaemonConfig.Get().UsageLimitAutoResume },
+						OnChange: func(v bool) {
+							cl := app.Client()
+							if cl == nil {
+								return
+							}
+							cfg := app.DaemonConfig.GetUntracked()
+							cfg.UsageLimitAutoResume = v
+							go func() {
+								ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+								defer cancel()
+								saved, err := cl.SetDaemonConfig(ctx, cfg)
+								app.Scope.Post(func() {
+									if err != nil {
+										app.NotifyError(err.Error())
+										return
+									}
+									app.DaemonConfig.Set(saved)
+								})
+							}()
+						},
+					},
+				}),
+				settingItem(cx, app, "general.review-auto-send", ui.FormRow{
+					TitleFunc:  func() string { return locales.SettingsReviewAutoSend(cx) },
+					DetailFunc: func() string { return locales.SettingsReviewAutoSendDetail(cx) },
+					Control: ui.Switch{
+						TestID:  "settings-review-auto-send-switch",
+						Checked: func() bool { return app.DaemonConfig.Get().Review.AutoSend },
+						OnChange: func(v bool) {
+							cl := app.Client()
+							if cl == nil {
+								return
+							}
+							cfg := app.DaemonConfig.GetUntracked()
+							cfg.Review.AutoSend = v
+							go func() {
+								ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+								defer cancel()
+								saved, err := cl.SetDaemonConfig(ctx, cfg)
+								app.Scope.Post(func() {
+									if err != nil {
+										app.NotifyError(err.Error())
+										return
+									}
+									app.DaemonConfig.Set(saved)
+								})
+							}()
+						},
+					},
+				}),
+			},
+		},
+		ui.FormSection{
+			TitleFunc: func() string { return locales.SettingsUpdatesTitle(cx) },
+			Children: []core.Node{
+				settingItem(cx, app, "updates.check", ui.FormRow{
+					TitleFunc:  func() string { return locales.SettingsUpToDate(cx) },
+					DetailFunc: func() string { return locales.SettingsUpdatesTitle(cx) },
+					Control: ui.Button{
+						TestID:   "settings-check-updates",
+						TextFunc: func() string { return locales.SettingsCheckUpdates(cx) },
+						Icon:     lucide.RefreshCw,
+						Variant:  ui.ButtonOutline,
+						Size:     ui.SizeSmall,
+						OnPress:  func() { updater.Check(cx) },
+					},
+				}),
+				updateModeRow(cx, app),
+				updateChannelRow(cx, app),
+			},
+		},
+	}
+}
+
+// settingsAbout is Settings → About: the app's version, what changed, the welcome tour and the open-source licenses of what the app is built from.
+func settingsAbout(cx *core.Scope, app *state.AppState) core.Node {
+	noticesOpen := core.NewSignal(cx, false)
+	return core.Group{ui.FormSection{
+		TitleFunc: func() string { return locales.ShellAboutKaji(cx) },
+		Children: []core.Node{
+			settingItem(cx, app, "about.version", ui.FormRow{
+				TitleFunc: func() string { return locales.SettingsVersion(cx) },
+				Value:     func() string { return appVersion(cx) },
+			}),
+			settingItem(cx, app, "about.whats-new", ui.FormRow{
+				TitleFunc: func() string { return locales.ShellWhatsNew(cx) },
+				Control: ui.Button{
+					TestID:   "settings-whats-new",
+					TextFunc: func() string { return locales.ShellOpen(cx) },
+					Variant:  ui.ButtonOutline,
+					Size:     ui.SizeSmall,
+					OnPress:  func() { app.Shell.ChangelogOpen.Set(true) },
+				},
+			}),
+			settingItem(cx, app, "about.onboarding", ui.FormRow{
+				TitleFunc: func() string { return locales.ShellOnboardWelcome(cx) },
+				Control: ui.Button{
+					TestID:   "settings-onboarding",
+					TextFunc: func() string { return locales.ShellOpen(cx) },
+					Variant:  ui.ButtonOutline,
+					Size:     ui.SizeSmall,
+					OnPress: func() {
+						app.Shell.OnboardingStep.Set(state.OnboardingAppearance)
+						app.Shell.OnboardingOpen.Set(true)
+					},
+				},
+			}),
+			// The notices nsgo build collects; a development build has none.
+			core.Show{
+				When: func() bool { return core.ThirdPartyNotices() != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return settingItem(cx, app, "about.licenses", ui.FormRow{
+						TitleFunc: func() string { return locales.SettingsLicenses(cx) },
+						Control: ui.Button{
+							TestID:   "settings-licenses",
+							TextFunc: func() string { return locales.ShellOpen(cx) },
+							Variant:  ui.ButtonOutline,
+							Size:     ui.SizeSmall,
+							OnPress:  func() { noticesOpen.Set(true) },
+						},
+					})
+				},
+			},
+		},
+	}, ui.Dialog{
+		TestID:       "settings-licenses-dialog",
+		Open:         noticesOpen.Get,
+		OnOpenChange: func(open bool, _ base.Reason) { noticesOpen.Set(open) },
+		TitleFunc:    func() string { return locales.SettingsLicenses(cx) },
+		Children: []core.Node{
+			core.Scroll{
+				Style: core.Style{MaxHeight: core.Pt(480)},
+				Children: []core.Node{
+					core.Text{Content: core.ThirdPartyNotices(), Style: core.Style{FontFamily: ui.Mono, FontSize: 11}},
+				},
+			},
+		},
+	}}
+}
+
+// appVersion is the version nsgo.yaml gives the app, marked as a development build unless nsgo build made it.
+func appVersion(cx *core.Scope) string {
+	info := core.App()
+	v := info.Version
+	if v == "" {
+		v = "—"
+	}
+	if info.Build != "" && info.Build != info.Version {
+		v += " (" + info.Build + ")"
+	}
+	if info.Development {
+		return locales.SettingsVersionDevelopment(cx, v)
+	}
+	return v
+}
+
+// settingsAppearance is Settings → Appearance: theme, sizes and the workspace tab row, the color themes, and how the chat shows an agent's work.
+func settingsAppearance(cx *core.Scope, app *state.AppState) core.Node {
+	return core.Group{settingsAppearanceForm(cx, app), ui.FormSection{
+		TitleFunc: func() string { return locales.ShellThemes(cx) },
+		Children: []core.Node{
+			settingItem(cx, app, "appearance.color-theme", core.View{Style: core.Style{Padding: core.All(12)}, Children: []core.Node{shellkit.ThemePicker(cx, app)}}),
+		},
+	}, settingsChatDisplay(cx, app)}
+}
+
+func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
+	return ui.FormSection{
+		TitleFunc: func() string { return locales.SettingsAppearance(cx) },
+		Children: []core.Node{
+			settingItem(cx, app, "appearance.theme", ui.FormRow{
+				TitleFunc: func() string { return locales.SettingsTheme(cx) },
+				Control: ui.Select[string]{
+					TestID: "settings-theme-select",
+					Value:  app.AppearancePref.Get,
+					OnChange: func(v string) {
+						_ = app.AppearancePref.Set(v)
+						if v != "dark" {
+							_ = app.Shell.ThemeVariant.Set("")
+						}
+					},
+					Options: []ui.Option[string]{
+						{Value: "system", Label: locales.SettingsThemeSystem(cx)},
+						{Value: "light", Label: locales.SettingsThemeLight(cx)},
+						{Value: "dark", Label: locales.SettingsThemeDark(cx)},
+					},
+				},
+			}),
+			core.Show{
+				When: func() bool { return len(theme.PluginThemeChoices(app.Plugins.Get())) > 0 },
+				Then: func(cx *core.Scope) core.Node {
+					return settingItem(cx, app, "appearance.plugin-theme", ui.FormRow{
+						TitleFunc: func() string { return locales.PluginsColorTheme(cx) },
+						Control: ui.Select[string]{
+							TestID:   "settings-plugin-theme-select",
+							Value:    app.PluginTheme.Get,
+							OnChange: func(v string) { _ = app.PluginTheme.Set(v) },
+							OptionsFunc: func() []ui.Option[string] {
+								opts := []ui.Option[string]{{Value: "", Label: locales.PluginsColorThemeDefault(cx)}}
+								for _, c := range theme.PluginThemeChoices(app.Plugins.Get()) {
+									opts = append(opts, ui.Option[string]{Value: c.Value, Label: c.Label})
+								}
+								return opts
+							},
+						},
+					})
+				},
+			},
+			settingItem(cx, app, "appearance.interface-size", ui.FormRow{
+				TitleFunc: func() string { return locales.SettingsInterfaceSize(cx) },
+				Control: ui.Select[int]{
+					Value:    app.InterfaceSize.Get,
+					OnChange: func(v int) { _ = app.InterfaceSize.Set(v) },
+					Options: []ui.Option[int]{
+						{Value: 13, Label: "13 pt"},
+						{Value: 14, Label: "14 pt"},
+						{Value: 15, Label: "15 pt"},
+						{Value: 16, Label: "16 pt"},
+					},
+				},
+			}),
+			settingItem(cx, app, "appearance.code-size", ui.FormRow{
+				TitleFunc: func() string { return locales.SettingsCodeSize(cx) },
+				Control: ui.Select[int]{
+					Value:    app.CodeSize.Get,
+					OnChange: func(v int) { _ = app.CodeSize.Set(v) },
+					Options: []ui.Option[int]{
+						{Value: 12, Label: "12 pt"},
+						{Value: 13, Label: "13 pt"},
+						{Value: 14, Label: "14 pt"},
+						{Value: 15, Label: "15 pt"},
+					},
+				},
+			}),
+			settingItem(cx, app, "appearance.workspace-tabs", ui.FormRow{
+				TitleFunc: func() string { return locales.SettingsShowWorkspaceTabs(cx) },
+				Control: ui.Switch{
+					TestID:    "settings-show-workspace-tabs",
+					LabelFunc: func() string { return locales.SettingsShowWorkspaceTabs(cx) },
+					Checked:   app.ShowWorkspaceTabs.Get,
+					OnChange:  func(on bool) { _ = app.ShowWorkspaceTabs.Set(on) },
+				},
+			}),
+		},
+	}
+}
+
+func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	syncSrc := core.NewSignal(cx, "")
+	syncDst := core.NewSignal(cx, "")
+	syncHost := core.NewSignal(cx, "")
+	syncStatus := core.NewSignal(cx, "")
+	// Machine status is read when the list is shown, and again as hosts connect.
+	cx.Effect(func() {
+		_ = app.ConnStatus.Get()
+		_ = app.RemoteWorkspaces.Get()
+		cx.Untrack(app.Resources.RefreshHostMachines)
+	})
+
+	runDirSync := func(direction string) {
+		cl := app.Client()
+		src := strings.TrimSpace(syncSrc.GetUntracked())
+		dst := strings.TrimSpace(syncDst.GetUntracked())
+		if cl == nil || src == "" || dst == "" {
+			return
+		}
+		hostID := strings.TrimSpace(syncHost.GetUntracked())
+		syncStatus.Set("Syncing (" + direction + ")…")
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			defer cancel()
+			res, err := cl.SyncDirectory(ctx, protocol.DirectorySyncRequest{
+				SourceDir:    src,
+				TargetDir:    dst,
+				TargetHostID: hostID,
+				Direction:    direction,
+			})
+			app.Scope.Post(func() {
+				if err != nil {
+					syncStatus.Set("Error: " + err.Error())
+					return
+				}
+				syncStatus.Set(fmt.Sprintf("Done (%s): +%d ~%d -%d skipped=%d (%d B)",
+					direction, len(res.Copied), len(res.Updated), len(res.Deleted), res.Skipped, res.Bytes))
+			})
+		}()
+	}
+
+	return core.Group{
+		ui.FormSection{
+			TitleFunc: func() string { return locales.SettingsHosts(cx) },
+			Children: []core.Node{
+				core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID },
+					func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
+						h := item()
+						return ui.FormRow{
+							Title: h.Name,
+							DetailFunc: func() string {
+								hm, ok := app.Resources.Machines.Get()[h.ID]
+								switch {
+								case ok && hm.Status != nil:
+									return h.URL + "\n" + usageview.MachineSummary(cx, *hm.Status)
+								case ok && hm.NeedsUpdate:
+									return h.URL + "\n" + locales.MachineNeedsUpdate(cx)
+								}
+								return h.URL
+							},
+							Control: core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+								Children: []core.Node{
+									core.Show{
+										When: func() bool { return app.ActiveHostID.Get() == h.ID },
+										Then: func(cx *core.Scope) core.Node {
+											return ui.Badge{TextFunc: app.ConnStatus.Get}
+										},
+										Else: func(cx *core.Scope) core.Node {
+											return ui.Button{
+												TextFunc: func() string { return locales.HostConnect(cx) },
+												Variant:  ui.ButtonOutline,
+												Size:     ui.SizeSmall,
+												OnPress:  func() { go app.ConnectHost(h) },
+											}
+										},
+									},
+									core.Show{
+										When: func() bool { return h.Transport == state.HostTransportSSH },
+										Then: func(cx *core.Scope) core.Node {
+											return ui.IconButton{
+												TestID:    "host-ssh-setup-" + h.ID,
+												Icon:      lucide.Download,
+												Size:      24,
+												LabelFunc: func() string { return locales.HostSetupInstall(cx) },
+												OnPress:   func() { app.OpenSSHSetup(h.ID) },
+											}
+										},
+									},
+									core.Show{
+										When: func() bool { return !h.IsLocal },
+										Then: func(cx *core.Scope) core.Node {
+											return ui.IconButton{
+												Icon:      lucide.Trash,
+												Size:      24,
+												LabelFunc: func() string { return locales.HostRemove(cx) },
+												OnPress:   func() { app.RemoveHost(h.ID) },
+											}
+										},
+									},
+								},
+							},
+						}
+					}),
+				settingItem(cx, app, "hosts.add", ui.FormRow{
+					TitleFunc: func() string { return locales.HostAdd(cx) },
+					Control: ui.Button{
+						TextFunc: func() string { return locales.HostAdd(cx) },
+						Variant:  ui.ButtonSecondary,
+						Size:     ui.SizeSmall,
+						OnPress:  func() { app.AddHostOpen.Set(true) },
+					},
+				}),
+				settingItem(cx, app, "hosts.pair", ui.FormRow{
+					TitleFunc:  func() string { return locales.HostPair(cx) },
+					DetailFunc: func() string { return locales.HostPairSubtitle(cx) },
+					Control: ui.Button{
+						TextFunc: func() string { return locales.HostPair(cx) },
+						Icon:     lucide.QrCode,
+						Variant:  ui.ButtonOutline,
+						Size:     ui.SizeSmall,
+						OnPress:  func() { app.PairDialogOpen.Set(true) },
+					},
+				}),
+			},
+		},
+		ui.FormSection{
+			TitleFunc: func() string { return locales.SettingsRelayEnabled(cx) },
+			Children: []core.Node{
+				settingItem(cx, app, "hosts.relay", ui.FormRow{
+					TitleFunc:  func() string { return locales.SettingsRelayEnabled(cx) },
+					DetailFunc: func() string { return locales.SettingsRelayDesc(cx) },
+					Control: core.View{
+						TestID: "settings-relay-switch",
+						Children: []core.Node{
+							ui.Switch{
+								Checked: func() bool { return app.DaemonConfig.Get().RelayEnabled },
+								OnChange: func(on bool) {
+									cl := app.Client()
+									if cl == nil {
+										return
+									}
+									cfg := app.DaemonConfig.GetUntracked()
+									cfg.RelayEnabled = on
+									go func() {
+										ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+										defer cancel()
+										if saved, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
+											app.Scope.Post(func() { app.DaemonConfig.Set(saved) })
+											app.RefreshAll()
+										}
+									}()
+								},
+							},
+						},
+					},
+				}),
+			},
+		},
+		ui.FormSection{
+			TitleFunc: func() string { return locales.DirSyncTitle(cx) },
+			Children: []core.Node{
+				settingItem(cx, app, "hosts.directory-sync", core.View{
+					Style: core.Style{Gap: 8, Padding: core.Symmetric(8, 12)},
+					Children: []core.Node{
+						core.View{
+							Style: core.Style{Direction: core.Row, Gap: 8},
+							Children: []core.Node{
+								core.View{
+									Style: core.Style{FlexGrow: 1},
+									Children: []core.Node{
+										ui.Input{Value: syncSrc.Get, OnChange: syncSrc.Set, PlaceholderFunc: func() string { return locales.DirSyncLocalPlaceholder(cx) }, LabelFunc: func() string { return locales.DirSyncLocalPlaceholder(cx) }},
+									},
+								},
+								core.View{
+									Style: core.Style{FlexGrow: 1},
+									Children: []core.Node{
+										ui.Input{Value: syncDst.Get, OnChange: syncDst.Set, PlaceholderFunc: func() string { return locales.DirSyncRemotePlaceholder(cx) }, LabelFunc: func() string { return locales.DirSyncRemotePlaceholder(cx) }},
+									},
+								},
+							},
+						},
+						core.View{
+							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+							Children: []core.Node{
+								core.View{
+									Style: core.Style{FlexGrow: 1},
+									Children: []core.Node{
+										ui.Input{Value: syncHost.Get, OnChange: syncHost.Set, PlaceholderFunc: func() string { return locales.DirSyncHostPlaceholder(cx) }, LabelFunc: func() string { return locales.DirSyncHostPlaceholder(cx) }},
+									},
+								},
+								ui.Button{
+									TextFunc: func() string { return locales.DirSyncPush(cx) },
+									Variant:  ui.ButtonPrimary,
+									Size:     ui.SizeSmall,
+									OnPress:  func() { runDirSync("push") },
+								},
+								ui.Button{
+									TextFunc: func() string { return locales.DirSyncPull(cx) },
+									Variant:  ui.ButtonSecondary,
+									Size:     ui.SizeSmall,
+									OnPress:  func() { runDirSync("pull") },
+								},
+							},
+						},
+						core.Show{
+							When: func() bool { return syncStatus.Get() != "" },
+							Then: func(cx *core.Scope) core.Node {
+								return core.Text{
+									ContentFunc: syncStatus.Get,
+									Style:       core.Style{FontSize: 11.5},
+									StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+								}
+							},
+						},
+					},
+				}),
+			},
+		},
+	}
+}
+
+func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	acpID := core.NewSignal(cx, "")
+	acpCmd := core.NewSignal(cx, "")
+	editingProv := core.NewSignal(cx, "")
+	binOverride := core.NewSignal(cx, "")
+	installLog := core.NewSignal(cx, "")
+	detailProv := core.NewSignal(cx, "")
+	acpCatalogOpen := core.NewSignal(cx, false)
+
+	saveBinaryOverride := func() {
+		cl := app.Client()
+		pid := editingProv.GetUntracked()
+		if cl == nil || pid == "" {
+			return
+		}
+		cfg := app.DaemonConfig.GetUntracked()
+		if cfg.Providers == nil {
+			cfg.Providers = make(map[string]protocol.ProviderUserConf)
+		}
+		uc := cfg.Providers[pid]
+		uc.BinaryPath = strings.TrimSpace(binOverride.GetUntracked())
+		cfg.Providers[pid] = uc
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if saved, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
+				app.Scope.Post(func() {
+					app.DaemonConfig.Set(saved)
+					editingProv.Set("")
+					app.NotifyInfo(pid + ": saved")
+				})
+				app.RefreshAll()
+			}
+		}()
+	}
+
+	addCustomACP := func() {
+		cl := app.Client()
+		id := strings.TrimSpace(acpID.GetUntracked())
+		cmd := strings.TrimSpace(acpCmd.GetUntracked())
+		if cl == nil || id == "" || cmd == "" {
+			return
+		}
+		command, args, err := state.ParseCustomACPCommand(cmd)
+		if err != nil {
+			app.NotifyError(locales.SettingsProviderCustomInvalid(cx, err.Error()))
+			return
+		}
+		cfg := app.DaemonConfig.GetUntracked()
+		cfg.CustomACP = append(cfg.CustomACP, protocol.CustomACPProviderConfig{
+			ID:      id,
+			Label:   id,
+			Command: command,
+			Args:    args,
+		})
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if saved, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
+				app.Scope.Post(func() {
+					app.DaemonConfig.Set(saved)
+					acpID.Set("")
+					acpCmd.Set("")
+					app.NotifyInfo("Added custom ACP provider: " + id)
+				})
+				app.RefreshAll()
+			}
+		}()
+	}
+
+	return core.Group{
+		ui.FormSection{
+			TitleFunc: func() string { return locales.SettingsProviders(cx) },
+			Children: []core.Node{
+				core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
+					func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
+						p := item()
+						statusText := locales.SettingsProviderUnavailable(cx)
+						if p.Status == protocol.ProviderStatusReady {
+							statusText = locales.SettingsProviderAvailable(cx)
+						}
+						detail := p.Description
+						if p.BinaryPath != "" {
+							detail = p.BinaryPath
+							if p.Version != "" {
+								detail += " · " + p.Version
+							}
+						}
+						return core.View{
+							TestID: "provider-row-" + p.Provider,
+							Children: []core.Node{
+								ui.FormRow{
+									Leading: core.View{
+										Style:    core.Style{Width: core.Pt(24), Height: core.Pt(24), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+										Children: []core.Node{theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 18, TestID: "provider-icon-" + p.Provider}},
+									},
+									Title:  p.Label,
+									Detail: detail,
+									Control: core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+										Children: []core.Node{
+											core.Show{
+												When: func() bool {
+													return item().InstallCommand != ""
+												},
+												Then: func(cx *core.Scope) core.Node {
+													return ui.Button{
+														TextFunc: func() string { return locales.ProviderInstallRun(cx) },
+														Variant:  ui.ButtonOutline,
+														Size:     ui.SizeSmall,
+														OnPress: func() {
+															cl := app.Client()
+															if cl == nil {
+																return
+															}
+															pid := item().Provider
+															installLog.Set("Running: " + item().InstallCommand + "\n")
+															go func() {
+																ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+																defer cancel()
+																out, err := cl.InstallProvider(ctx, pid)
+																app.Scope.Post(func() {
+																	if err != nil {
+																		installLog.Set(out + "\nERROR: " + err.Error())
+																		app.NotifyError(err.Error())
+																		return
+																	}
+																	installLog.Set(out + "\nOK: " + pid)
+																	app.NotifyInfo("Installed " + pid)
+																})
+																app.RefreshAll()
+															}()
+														},
+													}
+												},
+											},
+											ui.IconButton{
+												TestID:    "provider-detail-" + p.Provider,
+												Icon:      lucide.SlidersHorizontal,
+												Size:      24,
+												LabelFunc: func() string { return locales.ProviderDetails(cx) },
+												OnPress:   func() { detailProv.Set(p.Provider) },
+											},
+											ui.IconButton{
+												TestID:    "provider-config-" + p.Provider,
+												Icon:      lucide.Settings,
+												Size:      24,
+												LabelFunc: func() string { return locales.ProviderCustomBinary(cx) },
+												OnPress: func() {
+													if editingProv.GetUntracked() == p.Provider {
+														editingProv.Set("")
+														return
+													}
+													editingProv.Set(p.Provider)
+													binOverride.Set(app.DaemonConfig.GetUntracked().Providers[p.Provider].BinaryPath)
+												},
+											},
+											core.Show{
+												When: func() bool { return item().UpdateAvailable },
+												Then: func(cx *core.Scope) core.Node {
+													return ui.Badge{TextFunc: func() string { return locales.ProviderUpdateBadge(cx) }, Variant: ui.BadgeWarn}
+												},
+											},
+											core.Show{
+												When: func() bool { return !item().Enabled },
+												Then: func(cx *core.Scope) core.Node {
+													return ui.Badge{TestID: "provider-disabled-" + item().Provider, TextFunc: func() string { return locales.ProviderDisabledBadge(cx) }}
+												},
+												Else: func(cx *core.Scope) core.Node { return ui.Badge{Text: statusText} },
+											},
+										},
+									},
+								},
+							},
+						}
+					}),
+				// Custom binary path override editor
+				core.Show{
+					When: func() bool { return editingProv.Get() != "" },
+					Then: func(cx *core.Scope) core.Node {
+						return core.View{
+							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.All(12)},
+							Children: []core.Node{
+								core.View{
+									Style: core.Style{FlexGrow: 1},
+									Children: []core.Node{
+										ui.Input{
+											TestID:          "provider-binary-input",
+											Value:           binOverride.Get,
+											OnChange:        binOverride.Set,
+											PlaceholderFunc: func() string { return locales.ProviderCustomBinary(cx) + " (" + editingProv.Get() + ")" },
+											LabelFunc:       func() string { return locales.ProviderCustomBinary(cx) },
+										},
+									},
+								},
+								ui.Button{TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: saveBinaryOverride},
+								ui.Button{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { editingProv.Set("") }},
+							},
+						}
+					},
+				},
+				// Live install / update output box
+				core.Show{
+					When: func() bool { return strings.TrimSpace(installLog.Get()) != "" },
+					Then: func(cx *core.Scope) core.Node {
+						return core.View{
+							Style: core.Style{Padding: core.All(12), Gap: 4},
+							Children: []core.Node{
+								ui.Textf(func() string { return locales.ProviderInstallOutput(cx) }, 12, ui.Medium, colors.Muted),
+								core.Scroll{
+									Style:     core.Style{MaxHeight: core.Pt(140), Padding: core.All(8), CornerRadius: 6, BorderWidth: 1},
+									StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} },
+									Children:  []core.Node{core.Text{ContentFunc: installLog.Get, Style: core.Style{FontFamily: ui.Mono, FontSize: 11.5}}},
+								},
+							},
+						}
+					},
+				},
+			},
+		},
+		ui.FormSection{
+			TitleFunc: func() string { return locales.SettingsProviderCustom(cx) },
+			Children: []core.Node{
+				ui.FormRow{
+					Title: "Provider ID",
+					Control: core.View{
+						Style:    core.Style{Width: core.Pt(240)},
+						Children: []core.Node{ui.Input{Value: acpID.Get, OnChange: acpID.Set, Placeholder: "e.g. my-agent", Label: "Provider ID"}},
+					},
+				},
+				ui.FormRow{
+					Title: "Command",
+					Control: core.View{
+						Style:    core.Style{Width: core.Pt(240)},
+						Children: []core.Node{ui.Input{Value: acpCmd.Get, OnChange: acpCmd.Set, Placeholder: "e.g. my-agent --acp", Label: "Command"}},
+					},
+				},
+				core.View{
+					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 6, Padding: core.All(12)},
+					Children: []core.Node{
+						ui.Button{TestID: "acp-catalog-open", Icon: lucide.LayoutGrid, TextFunc: func() string { return locales.AcpCatalogTitle(cx) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { acpCatalogOpen.Set(true) }},
+						ui.Button{TextFunc: func() string { return locales.ActionCreate(cx) }, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: addCustomACP},
+					},
+				},
+			},
+		},
+		providerDetailDialog(cx, app, detailProv),
+		acpCatalogDialog(cx, app, acpCatalogOpen),
+	}
+}
+
+// settingsModels is Settings → Agents → Models & permissions: the reviewer of tool requests in auto permission mode, the turn and cost limits, auto-compact and the model of one-shot metadata generations.
+func settingsModels(cx *core.Scope, app *state.AppState) core.Node {
+	return core.Group{
+		settingsAutoReview(cx, app),
+		settingsLimits(cx, app),
+		settingsAutoCompact(cx, app),
+		settingsMetadataGeneration(cx, app),
+	}
+}
+
+// settingsShortcuts lists every keyboard action with its key under where the key works, and lets the user record a new key, unassign it or reset it (Paseo keyboard/shortcut-override-store.ts).
+func settingsShortcuts(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	sh := app.Shell
+	sectionsOut := []core.Node{
+		core.View{
+			Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
+			Children: []core.Node{
+				ui.Button{
+					TestID:   "shortcuts-reset-all",
+					TextFunc: func() string { return locales.ShellResetAll(cx) },
+					Variant:  ui.ButtonGhost,
+					Size:     ui.SizeSmall,
+					Disabled: func() bool { return len(sh.ShortcutOverrides.Get()) == 0 },
+					OnPress:  sh.ResetAllShortcuts,
+				},
+			},
+		},
+	}
+	for _, scope := range state.ShortcutScopes {
+		var rows []core.Node
+		for _, a := range state.ShortcutActions {
+			if a.Scope == scope {
+				rows = append(rows, shortcutRow(cx, app, a.ID, colors))
+			}
+		}
+		if len(rows) == 0 {
+			continue
+		}
+		sectionsOut = append(sectionsOut, ui.FormSection{
+			TestID:    "shortcut-scope-" + scope.String(),
+			TitleFunc: func() string { return shortcuts.ScopeLabel(cx, scope) },
+			Children:  rows,
+		})
+	}
+	return core.View{TestID: "settings-shortcuts", Style: core.Style{Gap: 16}, Children: sectionsOut}
+}
+
+func shortcutRow(cx *core.Scope, app *state.AppState, id string, colors ui.Colors) core.Node {
+	sh := app.Shell
+	recording := func() bool { return sh.ShortcutCapture.Get() == id }
+	recorder := &core.Ref{}
+	return ui.FormRow{
+		TitleFunc: func() string { return shortcuts.Label(cx, id) },
+		Control: core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+			Children: []core.Node{
+				core.View{
+					TestID:    "shortcut-key-" + id,
+					Ref:       recorder,
+					Focusable: func() bool { return true },
+					OnKeyDown: func(ev core.KeyEvent) bool {
+						if !recording() {
+							return false
+						}
+						if ev.Key == "escape" && ev.Modifiers == (core.Modifiers{}) {
+							sh.ShortcutCapture.Set("")
+							return true
+						}
+						combo := state.ComboFromKeyEvent(ev, cx.Env().AppleKeys())
+						if combo == "" {
+							return true
+						}
+						if a, _ := state.ShortcutActionByID(id); !a.Scope.Allows(combo) {
+							app.NotifyError(locales.ShellShortcutNeedsModifier(cx, shortcuts.Display(cx, combo), shortcuts.Display(cx, "mod+"+combo)))
+							return true
+						}
+						if other := sh.ShortcutConflict(id, combo); other != "" {
+							app.NotifyError(locales.ShellShortcutTaken(cx, shortcuts.Display(cx, combo), shortcuts.Label(cx, other)))
+							return true
+						}
+						sh.SetShortcut(id, combo)
+						sh.ShortcutCapture.Set("")
+						return true
+					},
+					OnBlur: func() {
+						if recording() {
+							sh.ShortcutCapture.Set("")
+						}
+					},
+					Style: core.Style{MinWidth: core.Pt(96), Padding: core.Symmetric(3, 8), CornerRadius: 6, BorderWidth: 1, AlignItems: core.AlignCenter},
+					StyleFunc: func() core.Style {
+						if recording() {
+							return core.Style{BorderColor: colors.Accent(), Background: colors.Now().Selection}
+						}
+						return core.Style{BorderColor: colors.Line(), Background: colors.Inset()}
+					},
+					Children: []core.Node{
+						core.Text{
+							ContentFunc: func() string {
+								if recording() {
+									return locales.ShellPressKeys(cx)
+								}
+								if label := shortcuts.Display(cx, sh.ShortcutCombo(id)); label != "" {
+									return label
+								}
+								return locales.ShellUnassigned(cx)
+							},
+							MaxLines:  1,
+							Style:     core.Style{FontSize: 12, FontFamily: ui.Mono},
+							StyleFunc: ui.Colored(colors.Text),
+						},
+					},
+				},
+				ui.IconButton{
+					TestID:    "shortcut-record-" + id,
+					Icon:      lucide.Keyboard,
+					Size:      26,
+					LabelFunc: func() string { return locales.ShellRecordShortcut(cx) },
+					OnPress: func() {
+						sh.ShortcutCapture.Set(id)
+						cx.Post(recorder.Focus)
+					},
+				},
+				ui.IconButton{
+					TestID:    "shortcut-unassign-" + id,
+					Icon:      lucide.CircleSlash,
+					Size:      26,
+					LabelFunc: func() string { return locales.ShellUnassign(cx) },
+					Disabled:  func() bool { return sh.ShortcutCombo(id) == "" },
+					OnPress:   func() { sh.SetShortcut(id, "") },
+				},
+				ui.IconButton{
+					TestID:    "shortcut-reset-" + id,
+					Icon:      lucide.RotateCcw,
+					Size:      26,
+					LabelFunc: func() string { return locales.ShellResetShortcut(cx) },
+					Disabled:  func() bool { return !sh.IsShortcutOverridden(id) },
+					OnPress:   func() { sh.ResetShortcut(id) },
+				},
+			},
+		},
+	}
+}
+
+// --- Shared screen chrome helpers ---
+
+// screenHeader is a destination's header: the sidebar toggle, its icon and title, and trailing (nil for none) at its end. In the compact layout the tab bar takes the sidebar toggle's place, and a screen More opened has back to More's list instead.
+func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, title func() string, trailing core.Node) core.Node {
+	colors := ui.ColorsOf(cx)
+	isCompact := core.NewMemo(cx, func() bool {
+		w := cx.Env().Window().Width
+		return w > 0 && w < theme.CompactBreakpoint
+	})
+	underMore := func() bool { return app.Shell.MobileTab() == state.MobileTabMore && !app.Shell.MoreOpen.Get() }
+	var right []core.Node
+	if trailing != nil {
+		right = append(right, trailing)
+	}
+	return core.View{
+		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
+		Style: core.Style{
+			Direction:      core.Row,
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifySpaceBetween,
+			Padding:        core.Symmetric(8, 12),
+			Borders:        core.Edges{Bottom: 1},
+			Gap:            8,
+			FlexShrink:     core.NoShrink,
+		},
+		StyleFunc: func() core.Style {
+			return core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+		},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+				Children: []core.Node{
+					core.Show{
+						When: func() bool { return !isCompact.Get() },
+						Then: func(cx *core.Scope) core.Node {
+							return ui.IconButton{
+								TestID:    "btn-toggle-sidebar",
+								Icon:      lucide.PanelLeft,
+								Size:      30,
+								LabelFunc: func() string { return locales.SidebarToggle(cx) },
+								OnPress:   func() { app.SidebarOpen.Update(func(v bool) bool { return !v }) },
+							}
+						},
+						Else: func(cx *core.Scope) core.Node {
+							return core.Show{
+								When: underMore,
+								Then: func(cx *core.Scope) core.Node {
+									return ui.IconButton{
+										TestID:    "btn-mobile-back",
+										Icon:      lucide.ChevronLeft,
+										Size:      30,
+										LabelFunc: func() string { return locales.ShellBack(cx) },
+										OnPress:   func() { app.Shell.MobileBack() },
+									}
+								},
+							}
+						},
+					},
+					ui.Icon(icon, 16, colors.Muted),
+					core.Text{
+						ContentFunc: title,
+						MaxLines:    1,
+						Style:       core.Style{FontSize: 14, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)},
+						StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+					},
+				},
+			},
+			core.View{
+				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
+				Children: right,
+			},
+		},
+	}
+}
+
+func centeredEmpty(cx *core.Scope, icon func() *core.SVG, text func() string, action core.Node) core.Node {
+	colors := ui.ColorsOf(cx)
+	children := []core.Node{
+		ui.Icon(icon, 24, colors.Muted),
+		ui.Textf(text, 14, ui.Regular, colors.Muted),
+	}
+	if action != nil {
+		children = append(children, action)
+	}
+	return core.View{
+		Style: core.Style{
+			FlexGrow:       1,
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
+			Padding:        core.All(32),
+			Gap:            10,
+		},
+		Children: children,
+	}
+}

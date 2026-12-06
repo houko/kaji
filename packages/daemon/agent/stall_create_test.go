@@ -1,0 +1,28 @@
+//go:build !js
+
+package agent
+
+import (
+	"testing"
+
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// A new agent's first prompt carries the creator's stall limit, as schedule runs send theirs.
+func TestTurnStallOverrideOnCreatePrompt(t *testing.T) {
+	mgr := newStallTestManager(t, newStallProvider(false), 0)
+	one := 1
+	ag, err := mgr.Create(protocol.CreateAgentRequest{
+		Cwd:              t.TempDir(),
+		Config:           protocol.AgentConfig{Provider: "stall-test", Title: "Stall agent"},
+		Prompt:           "hang",
+		TurnStallMinutes: &one,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitTurnFinished(t, mgr, ag.ID)
+	if n := len(stallRows(t, mgr, ag.ID)); n != 1 {
+		t.Fatalf("got %d stalled rows, want 1", n)
+	}
+}

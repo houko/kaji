@@ -1,0 +1,80 @@
+package client
+
+import (
+	"context"
+
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// ListBoards lists a project's Kanban boards; the daemon creates the project's default board on first use.
+func (c *Client) ListBoards(ctx context.Context, projectID string) ([]protocol.Board, error) {
+	var out protocol.BoardListResponse
+	err := c.Call(ctx, protocol.MsgBoardListReq, protocol.BoardListRequest{ProjectID: projectID}, &out)
+	return out.Boards, err
+}
+
+// UpsertBoard creates a board (no ID) or saves a board's settings.
+func (c *Client) UpsertBoard(ctx context.Context, b protocol.Board) (protocol.Board, error) {
+	var out protocol.Board
+	err := c.Call(ctx, protocol.MsgBoardUpsertReq, protocol.BoardUpsertRequest{Board: b}, &out)
+	return out, err
+}
+
+// DeleteBoard deletes a board and its cards.
+func (c *Client) DeleteBoard(ctx context.Context, boardID string) error {
+	return c.Call(ctx, protocol.MsgBoardDeleteReq, protocol.BoardDeleteRequest{BoardID: boardID}, nil)
+}
+
+// ListBoardCards fetches a board with its cards in column order.
+func (c *Client) ListBoardCards(ctx context.Context, boardID string) (protocol.BoardCardListResponse, error) {
+	var out protocol.BoardCardListResponse
+	err := c.Call(ctx, protocol.MsgBoardCardListReq, protocol.BoardCardListRequest{BoardID: boardID}, &out)
+	return out, err
+}
+
+// UpsertBoardCard adds a card to To do (no ID) or edits one.
+func (c *Client) UpsertBoardCard(ctx context.Context, card protocol.BoardCard) (protocol.BoardCard, error) {
+	var out protocol.BoardCard
+	err := c.Call(ctx, protocol.MsgBoardCardUpsertReq, protocol.BoardCardUpsertRequest{Card: card}, &out)
+	return out, err
+}
+
+// DeleteBoardCard deletes a card.
+func (c *Client) DeleteBoardCard(ctx context.Context, cardID string) error {
+	return c.Call(ctx, protocol.MsgBoardCardDeleteReq, protocol.BoardCardDeleteRequest{CardID: cardID}, nil)
+}
+
+// MoveBoardCard moves a card to another column or position.
+func (c *Client) MoveBoardCard(ctx context.Context, req protocol.BoardCardMoveRequest) (protocol.BoardCard, error) {
+	var out protocol.BoardCard
+	err := c.Call(ctx, protocol.MsgBoardCardMoveReq, req, &out)
+	return out, err
+}
+
+// StartBoardCard starts a To do card in its own workspace and agent, or in an existing agent's chat.
+func (c *Client) StartBoardCard(ctx context.Context, req protocol.BoardCardStartRequest) (protocol.BoardCard, error) {
+	var out protocol.BoardCard
+	err := c.Call(ctx, protocol.MsgBoardCardStartReq, req, &out)
+	return out, err
+}
+
+// SendBackBoardCard sends a card's agent a message and returns the card to in progress.
+func (c *Client) SendBackBoardCard(ctx context.Context, cardID, message string) (protocol.BoardCard, error) {
+	var out protocol.BoardCard
+	err := c.Call(ctx, protocol.MsgBoardCardSendBackReq, protocol.BoardCardSendBackRequest{CardID: cardID, Message: message}, &out)
+	return out, err
+}
+
+// AcceptBoardCard moves a card to done.
+func (c *Client) AcceptBoardCard(ctx context.Context, cardID string) (protocol.BoardCard, error) {
+	var out protocol.BoardCard
+	err := c.Call(ctx, protocol.MsgBoardCardAcceptReq, protocol.BoardCardAcceptRequest{CardID: cardID}, &out)
+	return out, err
+}
+
+// SetBoardAutoRun turns a board's auto-run on or off; concurrency 0 keeps the current number.
+func (c *Client) SetBoardAutoRun(ctx context.Context, boardID string, enabled bool, concurrency int) (protocol.Board, error) {
+	var out protocol.Board
+	err := c.Call(ctx, protocol.MsgBoardAutoRunSetReq, protocol.BoardAutoRunSetRequest{BoardID: boardID, Enabled: enabled, Concurrency: concurrency}, &out)
+	return out, err
+}

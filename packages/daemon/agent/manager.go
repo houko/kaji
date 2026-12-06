@@ -1,0 +1,1742 @@
+//go:build !js
+
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/yldm/kaji/packages/daemon/agent/autoreview"
+	"github.com/yldm/kaji/packages/daemon/providers"
+	"github.com/yldm/kaji/packages/daemon/secrets"
+	"github.com/yldm/kaji/packages/daemon/store"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// Listener receives real-time agent lifecycle updates and stream events.
+type Listener struct {
+	OnAgentUpdate func(snap protocol.AgentSnapshot)
+	OnStreamEvent func(ev protocol.AgentStreamEvent)
+	OnDeleted     func(agentID string)
+	// OnAttention hears an agent finish, fail or start waiting for permission, after the matching OnAgentUpdate.
+	OnAttention func(sig AttentionSignal)
+	// OnTurnSettled hears every turn end, after the matching OnAgentUpdate (see turn_settled.go).
+	OnTurnSettled func(TurnSettled)
+}
+
+type liveAgent struct {
+	mu                  sync.Mutex
+	snap                protocol.AgentSnapshot
+	systemPrompt        string
+	pendingHandoff      string
+	handoffInFlight     string
+	rewinding           bool
+	dispatchAfterCancel bool
+	cancelTurn          context.CancelFunc
+	steerCh             chan string
+	permWaiters         map[string]chan protocol.PermissionResponseRequest
+	questionWaiters     map[string]chan protocol.QuestionAnswerRequest
+	finishChans         []chan struct{}
+	alwaysAllow         map[string]bool
+	env                 map[string]string
+	// deleted stops late provider callbacks (background work, subagents) from writing a deleted agent back to the store.
+	deleted   bool
+	createEnv map[string]string // agent.create.before env, used by the first launch only
+	opened    bool
+	// stalledTurnID and stallErr mark the turn the stall watchdog or a turn limit stopped, so it settles with that error however the provider returns.
+	stalledTurnID string
+	stallErr      error
+	// usage tracks the running turn's usage-limit evidence and the armed continuation at reset (see usage_limit.go).
+	usage usageLimitState
+	// goal tracks the running turn's goal progress evidence (see goal.go).
+	goal goalRun
+	// turnCP is the running turn's start checkpoint (see turn_checkpoint.go).
+	turnCP *turnCheckpoint
+	// autoReviewNoticed is set once this session showed the auto review unavailable notice; choosing auto mode again clears it (see auto_review.go).
+	autoReviewNoticed bool
+	// moving holds prompts off while another host imports the agent (see agent_move.go).
+	moving bool
+	// compact tracks the prompt resent after a context window overflow (see compaction.go).
+	compact compactionState
+	// limits tracks the provider's cost counter and a "Continue once" waiver (see limits.go).
+	limits limitState
+	// lastTurnID is the turn that settled last, scheduleRun the schedule run whose prompt already started a turn, and continueGuard the agent.turn.after loop guard (see plugin_turn_hooks.go).
+	lastTurnID    string
+	scheduleRun   string
+	continueGuard pluginContinueGuard
+	// titleTried is set once this daemon run tried to generate the agent's title after a turn (see titles.go).
+	titleTried bool
+	// turnStartedAt is when the latest turn started (zero until one starts in this daemon), so a finished notification can tell whether the workspace status changed during it (see mute.go).
+	turnStartedAt time.Time
+}
+
+// Manager owns the lifecycle state machine, timeline persistence, permission prompts,
+// prompt queues, and event fan-out for all coding agents on the daemon.
+type Manager struct {
+	mu        sync.RWMutex
+	store     *store.Store
+	registry  *providers.Registry
+	agents    map[string]*liveAgent
+	listeners map[string]Listener
+	receipts  *messageReceipts
+	orch      *orchestration
+	bg        backgroundWorkStore
+	lifecycle LifecycleHooks
+	// usageObserver receives account usage providers observe mid-turn (see usage_observer.go).
+	usageObserver usageObserverFunc
+	// handoffBudget reads the configured chat-history handoff budget (see provider_switch.go). It is atomic because it is read while agent locks are held.
+	handoffBudget atomic.Pointer[func() int]
+	// stall aborts running turns that stop making progress (see stall.go).
+	stall turnStallWatch
+	// limits stops turns at their time and cost limits and holds agents at their cost cap or budget (see limits.go).
+	limits turnLimitWatch
+	// usageWindows and autoResumeDefault feed usage-limit recovery (see usage_limit.go).
+	usageWindows      func(provider string) []protocol.UsageMetric
+	autoResumeDefault func() bool
+	// autoReviewer is the model reviewer of the auto permission mode (see auto_review.go). It is atomic because it is read while a turn waits on a permission.
+	autoReviewer atomic.Pointer[autoreview.Generator]
+	// titleGen writes agent titles after the first turn and on regenerate (see titles.go).
+	titleGen atomic.Pointer[TitleGenerator]
+	// secrets supplies workspace secrets for provider env and output redaction (see secrets.go).
+	secrets atomic.Pointer[SecretSource]
+	// reading serves read_agent and references to agents on connected hosts (see read_agent.go).
+	reading agentReading
+	// turnHold keeps new turns from starting while the daemon settles for a restart (see restart_hold.go).
+	turnHold atomic.Bool
+	// autoCompactDefault reads the daemon's auto-compact setting (see compaction.go).
+	autoCompactDefault func() protocol.AutoCompactConfig
+}
+
+func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
+	m := &Manager{
+		store:     st,
+		registry:  reg,
+		agents:    make(map[string]*liveAgent),
+		listeners: make(map[string]Listener),
+		receipts:  newMessageReceipts(),
+		orch:      newOrchestration(),
+	}
+	existing, err := st.ListAgents("", true)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range existing {
+		// Any agent left "running" or "initializing" before a daemon restart settles to idle.
+		if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
+			a.Status = protocol.AgentStatusIdle
+			a.ActiveTurnID = ""
+			a.PendingPermissions = nil
+			a, _ = st.SaveAgent(a)
+		}
+		if settleRecoveredRuntime(&a) {
+			a, _ = st.SaveAgent(a)
+		}
+		// The restart cut the goal's turn short without a verdict, so the goal waits for the user to resume it; a goal waiting for its usage limit keeps waiting.
+		if a.Goal != nil && a.Goal.Status == protocol.GoalActive && pauseGoalLocked(&a) {
+			a, _ = st.SaveAgent(a)
+		}
+		la := &liveAgent{
+			snap:            a,
+			permWaiters:     make(map[string]chan protocol.PermissionResponseRequest),
+			questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
+			alwaysAllow:     make(map[string]bool),
+			scheduleRun:     a.Labels[protocol.LabelScheduleRun],
+		}
+		m.restorePendingHandoff(la)
+		m.restoreStagedSwitch(la)
+		m.agents[a.ID] = la
+	}
+	if err := m.loadOrchestration(); err != nil {
+		return nil, err
+	}
+	m.rearmUsageResumes()
+	return m, nil
+}
+
+func (m *Manager) Subscribe(id string, l Listener) func() {
+	m.mu.Lock()
+	m.listeners[id] = l
+	m.mu.Unlock()
+	return func() {
+		m.mu.Lock()
+		delete(m.listeners, id)
+		m.mu.Unlock()
+	}
+}
+
+func (m *Manager) broadcastUpdate(snap protocol.AgentSnapshot) {
+	m.mu.RLock()
+	ls := make([]Listener, 0, len(m.listeners))
+	for _, l := range m.listeners {
+		if l.OnAgentUpdate != nil {
+			ls = append(ls, l)
+		}
+	}
+	m.mu.RUnlock()
+	for _, l := range ls {
+		l.OnAgentUpdate(snap)
+	}
+}
+
+func (m *Manager) broadcastStream(ev protocol.AgentStreamEvent) {
+	m.noteTurnProgress(ev.AgentID)
+	if ev.Row != nil {
+		// The sink keeps the full streaming text in memory; subscribers get the same bounded row the store holds.
+		bounded := protocol.BoundTimelineRow(*ev.Row)
+		ev.Row = &bounded
+	}
+	m.mu.RLock()
+	ls := make([]Listener, 0, len(m.listeners))
+	for _, l := range m.listeners {
+		if l.OnStreamEvent != nil {
+			ls = append(ls, l)
+		}
+	}
+	m.mu.RUnlock()
+	for _, l := range ls {
+		l.OnStreamEvent(ev)
+	}
+}
+
+func (m *Manager) broadcastDeleted(agentID string) {
+	m.mu.RLock()
+	ls := make([]Listener, 0, len(m.listeners))
+	for _, l := range m.listeners {
+		if l.OnDeleted != nil {
+			ls = append(ls, l)
+		}
+	}
+	m.mu.RUnlock()
+	for _, l := range ls {
+		l.OnDeleted(agentID)
+	}
+}
+
+func (m *Manager) List(workspaceID string, includeArchived bool) []protocol.AgentSnapshot {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []protocol.AgentSnapshot
+	for _, la := range m.agents {
+		la.mu.Lock()
+		s := la.snap
+		la.mu.Unlock()
+		if workspaceID != "" && s.WorkspaceID != workspaceID {
+			continue
+		}
+		if !includeArchived && s.Archived {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func (m *Manager) Get(id string) (protocol.AgentSnapshot, bool) {
+	m.mu.RLock()
+	la, ok := m.agents[id]
+	m.mu.RUnlock()
+	if !ok {
+		return protocol.AgentSnapshot{}, false
+	}
+	la.mu.Lock()
+	defer la.mu.Unlock()
+	return la.snap, true
+}
+
+// SetProviders atomically swaps the active provider registry (e.g. after config reload).
+func (m *Manager) SetProviders(reg *providers.Registry) {
+	m.mu.Lock()
+	m.registry = reg
+	m.mu.Unlock()
+}
+
+func (m *Manager) getRegistry() *providers.Registry {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.registry
+}
+
+// Create registers a new managed agent and optionally launches its first turn asynchronously.
+func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapshot, error) {
+	return m.create(req, "")
+}
+
+// create is Create; sideChatOf, when set, marks the agent as a side chat of that agent from its first broadcast on.
+func (m *Manager) create(req protocol.CreateAgentRequest, sideChatOf string) (protocol.AgentSnapshot, error) {
+	req, err := m.resolveCreateCaller(req)
+	if err != nil {
+		return protocol.AgentSnapshot{}, err
+	}
+	hooks := m.lifecycleHooks()
+	var createEnv map[string]string
+	if hooks != nil {
+		env, err := hooks.BeforeCreate(context.Background(), &req)
+		if err != nil {
+			return protocol.AgentSnapshot{}, err
+		}
+		createEnv = env
+	}
+	providerID := req.Config.Provider
+	if providerID == "" {
+		providerID = "demo"
+	}
+	limits, err := createLimits(req, m.limitConfig())
+	if err != nil {
+		return protocol.AgentSnapshot{}, err
+	}
+	if _, ok := m.getRegistry().Get(providerID); !ok {
+		return protocol.AgentSnapshot{}, fmt.Errorf("unknown provider %q", providerID)
+	}
+	title := strings.TrimSpace(req.Config.Title)
+	if title == "" {
+		title = protocol.DeriveAgentTitle(req.Prompt)
+	}
+	mode := req.Config.Mode
+	if mode == "" {
+		mode = "default"
+	}
+	agentID := strings.TrimSpace(req.AgentID)
+	if agentID == "" {
+		agentID = "ag-" + uuid.NewString()[:8]
+	} else {
+		// Serialize creates claiming the same caller-chosen ID, so two concurrent requests cannot both pass the existence check.
+		unlock := m.receipts.lock(agentID, "\x00create")
+		defer unlock()
+		if _, exists := m.Get(agentID); exists {
+			return protocol.AgentSnapshot{}, ErrAgentIDConflict
+		}
+	}
+	snap := protocol.AgentSnapshot{
+		ID:             agentID,
+		WorkspaceID:    req.WorkspaceID,
+		Cwd:            req.Cwd,
+		Title:          title,
+		TitleSource:    titleSourceFor(req.Config),
+		Provider:       providerID,
+		Model:          req.Config.Model,
+		Mode:           mode,
+		ThinkingOption: req.Config.ThinkingOption,
+		Status:         protocol.AgentStatusIdle,
+		ParentAgentID:  req.Config.ParentAgentID,
+		Persistence:    req.ResumeFrom,
+		Labels:         req.Config.Labels,
+		Epoch:          1,
+		CreatedAt:      time.Now().UTC(),
+		UpdatedAt:      time.Now().UTC(),
+		SideChatOf:     sideChatOf,
+		Limits:         limits,
+	}
+	snap.ProviderOptions = req.Config.ProviderOptions
+	saved, err := m.store.SaveAgent(snap)
+	if err != nil {
+		return protocol.AgentSnapshot{}, err
+	}
+	if err := m.saveLaunchConfig(saved.ID, req.Config); err != nil {
+		return protocol.AgentSnapshot{}, err
+	}
+	la := &liveAgent{
+		snap:            saved,
+		systemPrompt:    req.Config.SystemPrompt,
+		env:             copyStringMap(req.Config.Env),
+		permWaiters:     make(map[string]chan protocol.PermissionResponseRequest),
+		questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
+		alwaysAllow:     make(map[string]bool),
+		createEnv:       createEnv,
+	}
+	m.mu.Lock()
+	m.agents[saved.ID] = la
+	m.mu.Unlock()
+
+	// When importing/resuming a historical provider session, hydrate its full disk transcript
+	// into the agent's SQLite timeline so users immediately see past messages & tool calls.
+	if req.ResumeFrom != nil && req.ResumeFrom.SessionID != "" {
+		if prov, ok := m.getRegistry().Get(providerID); ok {
+			if hr, ok := prov.(providers.HistoryReader); ok {
+				hctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+				histItems, herr := hr.ReadSessionHistory(hctx, req.ResumeFrom.SessionID, req.Cwd)
+				cancel()
+				if herr == nil && len(histItems) > 0 {
+					for _, item := range histItems {
+						if row, err := m.store.AppendTimelineRow(saved.ID, saved.Epoch, item); err == nil {
+							saved.LastSequence = row.Sequence
+						}
+					}
+					if updated, err := m.store.SaveAgent(saved); err == nil {
+						saved = updated
+						la.mu.Lock()
+						la.snap = saved
+						la.mu.Unlock()
+					}
+				}
+			}
+		}
+	}
+
+	m.broadcastUpdate(saved)
+	subID := ""
+	if req.NotifyOnFinish && req.CallerAgentID != "" {
+		subID = m.SubscribeFinish(req.CallerAgentID, saved.ID)
+	}
+	if hooks != nil {
+		hooks.AfterCreate(saved)
+	}
+
+	if strings.TrimSpace(req.Prompt) != "" {
+		if _, err := m.SendMessage(protocol.SendAgentMessageRequest{
+			AgentID:          saved.ID,
+			Text:             req.Prompt,
+			Attachments:      req.Attachments,
+			TurnStallMinutes: req.TurnStallMinutes,
+		}); err != nil {
+			if subID != "" {
+				m.dropSubscription(subID)
+			}
+			return saved, err
+		}
+		saved, _ = m.Get(saved.ID)
+	}
+	return saved, nil
+}
+
+// sendMessage delivers a prompt without the queue/steer/interrupt routing of Deliver. A ClientMessageID makes the send idempotent and becomes the user row ID; a non-nil src marks a prompt sent by another agent or by the daemon.
+func (m *Manager) sendMessage(req protocol.SendAgentMessageRequest, src *protocol.AgentMessageSource) (protocol.AgentSnapshot, error) {
+	if messageID := protocol.NormalizeClientMessageID(req.ClientMessageID); messageID != "" {
+		return m.sendWithReceipt(req, messageID, src)
+	}
+	return m.deliverMessage(req, "", src)
+}
+
+// deliverMessage records and dispatches one prompt, or queues it if the agent is running; userMessageID, when set, is used as the user row ID (and kept on the queued entry until dispatch). A non-nil src marks a prompt sent by another agent or by the daemon.
+func (m *Manager) deliverMessage(req protocol.SendAgentMessageRequest, userMessageID string, src *protocol.AgentMessageSource) (protocol.AgentSnapshot, error) {
+	return m.deliverPrompt(req, userMessageID, src, false)
+}
+
+// deliverPrompt is deliverMessage; queued marks a prompt taken off the agent's queue, which agent.turn.before reports as such.
+func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessageID string, src *protocol.AgentMessageSource, queued bool) (protocol.AgentSnapshot, error) {
+	req.Attachments = m.resolveContextAttachments(req.AgentID, req.Attachments)
+	m.mu.RLock()
+	la, ok := m.agents[req.AgentID]
+	m.mu.RUnlock()
+	if !ok {
+		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", req.AgentID)
+	}
+	if req.TurnStallMinutes != nil {
+		if err := protocol.ValidateTurnStallMinutes(*req.TurnStallMinutes); err != nil {
+			return protocol.AgentSnapshot{}, err
+		}
+	}
+	limitCfg := m.limitConfig()
+
+	la.mu.Lock()
+	if la.snap.Status == protocol.AgentStatusClosed {
+		la.mu.Unlock()
+		return protocol.AgentSnapshot{}, errors.New("agent is closed")
+	}
+	if err := movePromptErrLocked(la); err != nil {
+		la.mu.Unlock()
+		return protocol.AgentSnapshot{}, err
+	}
+	if src != nil && src.Kind == protocol.AgentMessageKindGoal && !la.goalTurnReadyLocked() {
+		// The goal was paused or cleared, or other work started, after continueGoal checked; that work's end sends the goal turn instead.
+		snap := la.snap
+		la.mu.Unlock()
+		return snap, nil
+	}
+	if src != nil && src.Kind == protocol.AgentMessageKindPlugin {
+		// The agent may have taken other work since the plugin asked to continue it.
+		if reason := la.pluginContinueBlockedLocked(src.Title); reason != "" {
+			la.mu.Unlock()
+			return protocol.AgentSnapshot{}, fmt.Errorf("plugin %s cannot continue the agent: %s", src.Title, reason)
+		}
+	}
+	la.continueGuard.observe(src)
+	held := m.turnHold.Load()
+	if held && src != nil && src.Kind == protocol.AgentMessageKindGoal {
+		// The goal turn is not queued as a prompt: the end of the hold continues the goal, and a restart pauses it.
+		m.noteHeld(la.snap.ID)
+		snap := la.snap
+		la.mu.Unlock()
+		return snap, nil
+	}
+	limitHold := la.limitHoldLocked(limitCfg)
+	if limitHold != nil && src != nil && src.Kind == protocol.AgentMessageKindGoal {
+		// A goal turn is not queued behind a cost cap or budget; the goal continues once the limit is raised. A cap lowered in settings holds the goal without a turn ending in it, so the stop is recorded here then.
+		stop := holdTurnLocked(la, limitHold, "")
+		if stop == nil {
+			snap := la.snap
+			la.mu.Unlock()
+			return snap, nil
+		}
+		markHeldAttention(&la.snap, time.Now().UTC())
+		saved, _ := m.store.SaveAgent(la.snap)
+		la.snap = saved
+		la.mu.Unlock()
+		m.broadcastUpdate(saved)
+		m.recordLimitRow(la, limitStopItem(*stop))
+		return saved, nil
+	}
+	// A message withdraws a move the agent proposed.
+	la.snap.MoveProposal = nil
+	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session; so does one sent while a restart hold is in effect, or to an agent held at its cost cap or budget until the limit is raised.
+	busy := la.rewinding || la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing
+	if held || busy || limitHold != nil {
+		if held && !busy {
+			// Only a prompt the hold kept from starting is recorded; one queued behind a running turn or a rewind is recorded when that ends under the hold (finishTurn, endRewind).
+			m.noteHeld(la.snap.ID)
+		}
+		queuedMessage := protocol.QueuedMessage{
+			ID:               "q-" + uuid.NewString()[:8],
+			Text:             req.Text,
+			Attachments:      req.Attachments,
+			CreatedAt:        time.Now().UTC(),
+			ClientMessageID:  userMessageID,
+			Source:           src,
+			TurnStallMinutes: req.TurnStallMinutes,
+		}
+		if isCompactionSource(src) {
+			// A compaction runs right after the running turn, ahead of queued prompts, and once however often it is asked for; one already running answers the request.
+			if !strings.HasPrefix(la.snap.ActiveTurnID, compactTurnPrefix) && (len(la.snap.QueuedMessages) == 0 || !isCompactionSource(la.snap.QueuedMessages[0].Source)) {
+				la.snap.QueuedMessages = append([]protocol.QueuedMessage{queuedMessage}, la.snap.QueuedMessages...)
+			}
+		} else {
+			la.snap.QueuedMessages = append(la.snap.QueuedMessages, queuedMessage)
+		}
+		var stop *protocol.TurnLimit
+		if limitHold != nil && !busy {
+			if stop = holdTurnLocked(la, limitHold, ""); stop != nil {
+				markHeldAttention(&la.snap, time.Now().UTC())
+			}
+		}
+		saved, _ := m.store.SaveAgent(la.snap)
+		la.snap = saved
+		la.mu.Unlock()
+		m.broadcastUpdate(saved)
+		if stop != nil {
+			m.recordLimitRow(la, limitStopItem(*stop))
+		}
+		return saved, nil
+	}
+
+	if isCompactionSource(src) {
+		return m.startCompactionLocked(la, req.Text, src.Event)
+	}
+
+	if src == nil && la.snap.Title == protocol.DefaultAgentTitle && !la.snap.UserTitled() && strings.TrimSpace(req.Text) != "" {
+		la.snap.Title = protocol.DeriveAgentTitle(req.Text)
+	}
+	turnID := "turn-" + uuid.NewString()[:8]
+	if la.compact.resendPending {
+		la.compact.retryTurnID = turnID
+		la.compact.resendPending = false
+	}
+	budgetNote, waive := la.beginTurnLimitsLocked()
+	source := la.turnSourceLocked(src, queued)
+	la.beginTurnUsageLocked()
+	goalRow := la.beginGoalTurnLocked(turnID, src)
+	la.snap.Status = protocol.AgentStatusRunning
+	la.snap.ActiveTurnID = turnID
+	la.snap.LastError = ""
+	if preview := protocol.PreviewText(req.Text); src == nil && preview != "" {
+		la.snap.LastUserText = preview
+	}
+	la.snap.AttentionRequired = false
+	la.snap.AttentionReason = ""
+	la.snap.AttentionTimestamp = nil
+	ctx, cancel := context.WithCancel(context.Background())
+	la.cancelTurn = cancel
+	snap := la.snap
+	la.mu.Unlock()
+
+	cpRef := m.beginTurnCheckpoint(la, snap.ID, snap.Cwd, turnID)
+	if userMessageID == "" {
+		userMessageID = "msg-" + uuid.NewString()[:8]
+	}
+	item := protocol.TimelineItem{
+		Type:          protocol.TimelineUserMessage,
+		ID:            userMessageID,
+		TurnID:        turnID,
+		Text:          req.Text,
+		Attachments:   req.Attachments,
+		CheckpointRef: cpRef,
+	}
+	in := turnInput{text: req.Text, attachments: req.Attachments, source: source}
+	switch {
+	case src != nil && src.Kind == protocol.AgentMessageKindUsageResume:
+		item = usageResumedItem(item)
+	case src != nil && src.Kind == protocol.AgentMessageKindGoal:
+		item = goalTurnItem(item, goalRow)
+		in = goalTurnInput(in, req.Text)
+	case src != nil && src.Kind == protocol.AgentMessageKindPlugin:
+		item = sourcedMessageItem(item, src)
+	case src != nil && src.Kind == protocol.AgentMessageKindCompactRetry:
+		// The prompt whose turn overflowed the context window is sent again as it was.
+	case src != nil:
+		item = sourcedMessageItem(item, src)
+		messageID := item.ID
+		in.frame = func(text string) string { return formatAgentMessage(messageID, src, text) }
+	}
+	if budgetNote != "" {
+		// The note reaches the model only; the conversation shows the prompt as sent.
+		in.text += "\n\n" + budgetNote
+	}
+	userRow, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, item)
+	if err == nil {
+		m.notePromptRow(la, userRow)
+		la.mu.Lock()
+		la.snap.LastSequence = userRow.Sequence
+		saved, _ := m.store.SaveAgent(la.snap)
+		la.snap = saved
+		snap = saved
+		la.mu.Unlock()
+		m.broadcastUpdate(snap)
+		m.broadcastStream(protocol.AgentStreamEvent{
+			Type:      protocol.StreamTimeline,
+			AgentID:   snap.ID,
+			TurnID:    turnID,
+			Row:       &userRow,
+			Timestamp: userRow.Timestamp,
+		})
+	}
+
+	m.watchTurn(la, snap.ID, turnID, req.TurnStallMinutes)
+	m.watchTurnLimits(la, snap, turnID, waive, limitCfg)
+	go m.executeTurn(ctx, la, turnID, in)
+	return snap, nil
+}
+
+// Steer sends a live mid-turn steering instruction to a running agent (e.g. Codex turn/steer).
+// If the agent is currently idle, it falls back cleanly to SendMessage.
+func (m *Manager) Steer(agentID, text string) (protocol.AgentSnapshot, error) {
+	return m.steer(agentID, text, nil)
+}
+
+func (m *Manager) steer(agentID, text string, src *protocol.AgentMessageSource) (protocol.AgentSnapshot, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return protocol.AgentSnapshot{}, errors.New("steer text is required")
+	}
+	m.mu.RLock()
+	la, ok := m.agents[agentID]
+	m.mu.RUnlock()
+	if !ok {
+		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", agentID)
+	}
+	la.mu.Lock()
+	running := la.snap.Status == protocol.AgentStatusRunning && la.steerCh != nil
+	ch := la.steerCh
+	snap := la.snap
+	la.mu.Unlock()
+
+	if !running {
+		return m.sendMessage(protocol.SendAgentMessageRequest{
+			AgentID: agentID,
+			Text:    text,
+		}, src)
+	}
+
+	// Record the mid-turn steering prompt in the agent timeline and deliver non-blockingly.
+	item := protocol.TimelineItem{
+		Type:   protocol.TimelineUserMessage,
+		ID:     "steer-" + uuid.NewString()[:8],
+		TurnID: snap.ActiveTurnID,
+		Text:   "[Steer] " + text,
+	}
+	if src != nil {
+		item.Text = text
+		item = sourcedMessageItem(item, src)
+		text = formatAgentMessage(item.ID, src, text)
+	}
+	if row, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, item); err == nil {
+		la.mu.Lock()
+		la.snap.LastSequence = row.Sequence
+		la.snap.MoveProposal = nil
+		saved, _ := m.store.SaveAgent(la.snap)
+		la.snap = saved
+		snap = saved
+		la.mu.Unlock()
+		m.broadcastUpdate(snap)
+		m.broadcastStream(protocol.AgentStreamEvent{
+			Type:      protocol.StreamTimeline,
+			AgentID:   snap.ID,
+			TurnID:    snap.ActiveTurnID,
+			Row:       &row,
+			Timestamp: row.Timestamp,
+		})
+	}
+	select {
+	case ch <- text:
+	default:
+	}
+	return snap, nil
+}
+
+func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID string, in turnInput) {
+	hooks := m.lifecycleHooks()
+	prompt, ok := m.hookTurnPrompt(ctx, la, turnID, in, hooks)
+	if !ok {
+		return
+	}
+	la.mu.Lock()
+	la.turnStartedAt = time.Now().UTC()
+	snap := la.snap
+	sysPrompt := la.systemPrompt
+	agentEnv := la.env
+	handoff := la.pendingHandoff
+	// The handoff stays pending until finishTurn sees the provider took it.
+	la.handoffInFlight = handoff
+	la.mu.Unlock()
+
+	effectivePrompt := prompt
+	if handoff != "" {
+		effectivePrompt = handoff + prompt
+	}
+
+	m.broadcastStream(protocol.AgentStreamEvent{
+		Type:      protocol.StreamTurnStarted,
+		AgentID:   snap.ID,
+		TurnID:    turnID,
+		Timestamp: time.Now().UTC(),
+	})
+
+	prov, ok := m.getRegistry().Get(snap.Provider)
+	if !ok {
+		m.finishTurn(la, turnID, nil, fmt.Errorf("provider %q unavailable", snap.Provider))
+		return
+	}
+
+	sink := &managerSink{
+		mgr:     m,
+		la:      la,
+		agentID: snap.ID,
+		epoch:   snap.Epoch,
+		turnID:  turnID,
+		tools:   make(map[string]*protocol.TimelineRow),
+		red:     m.redactorFor(snap.WorkspaceID),
+	}
+
+	steerCh := make(chan string, 8)
+	la.mu.Lock()
+	la.steerCh = steerCh
+	la.mu.Unlock()
+	defer func() {
+		la.mu.Lock()
+		if la.steerCh == steerCh {
+			la.steerCh = nil
+		}
+		la.mu.Unlock()
+	}()
+
+	turnReq := m.turnRequest(la, snap, sysPrompt, agentEnv, turnID, sink)
+	turnReq.Prompt = effectivePrompt
+	turnReq.Attachments = in.attachments
+	turnReq.SteerCh = steerCh
+
+	launch, lerr := m.openLaunch(ctx, la, snap, prov)
+	if lerr != nil {
+		m.finishTurn(la, turnID, nil, lerr)
+		return
+	}
+	applyOpenLaunch(&turnReq, launch)
+
+	startedAt := time.Now()
+	res, err := prov.RunTurn(ctx, turnReq, sink)
+	modelUsed := snap.Model
+	if modelUsed == "" {
+		modelUsed = snap.Provider
+	}
+	sink.finalize(time.Since(startedAt).Milliseconds(), modelUsed, res.Usage)
+	m.finishTurn(la, turnID, &res, err)
+	if hooks != nil {
+		final, _ := m.Get(snap.ID)
+		hooks.TurnFinished(final, turnID, turnOutcome(turnErrAfterStall(la, turnID, err)))
+	}
+}
+
+// turnRequest builds the provider request of turn turnID from the agent's settings, with permission and question prompts routed through sink; the caller adds the prompt.
+func (m *Manager) turnRequest(la *liveAgent, snap protocol.AgentSnapshot, sysPrompt string, agentEnv map[string]string, turnID string, sink *managerSink) providers.TurnRequest {
+	return providers.TurnRequest{
+		AgentID:        snap.ID,
+		TurnID:         turnID,
+		Cwd:            snap.Cwd,
+		Model:          snap.Model,
+		Mode:           snap.Mode,
+		ThinkingOption: snap.ThinkingOption,
+		SystemPrompt:   sysPrompt,
+		McpServers:     m.turnMcpServers(snap),
+		Env:            mergeTurnEnv(m.withSecretEnv(snap.WorkspaceID, agentEnv), turnEnv(snap)),
+		Resume:         snap.Persistence,
+		Options:        snap.ProviderOptions,
+		AskPermission: func(pctx context.Context, permReq protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+			resp, err := m.requestPermission(pctx, la, sink, permReq)
+			return resp.Decision, err
+		},
+		AskPermissionResponse: func(pctx context.Context, permReq protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error) {
+			return m.requestPermission(pctx, la, sink, permReq)
+		},
+		AskQuestion: func(qctx context.Context, qReq protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+			return m.requestQuestion(qctx, la, qReq)
+		},
+		Background: &agentReporter{m: m, agentID: snap.ID, provider: snap.Provider},
+	}
+}
+
+func (m *Manager) requestQuestion(ctx context.Context, la *liveAgent, req protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+	if req.ID == "" {
+		req.ID = "qst-" + uuid.NewString()[:8]
+	}
+	if req.AgentID == "" {
+		req.AgentID = la.snap.ID
+	}
+	if req.CreatedAt.IsZero() {
+		req.CreatedAt = time.Now().UTC()
+	}
+	la.mu.Lock()
+	if la.questionWaiters == nil {
+		la.questionWaiters = make(map[string]chan protocol.QuestionAnswerRequest)
+	}
+	ch := make(chan protocol.QuestionAnswerRequest, 1)
+	la.questionWaiters[req.ID] = ch
+	hadPending := len(la.snap.PendingPermissions) > 0 || len(la.snap.PendingQuestions) > 0
+	la.snap.PendingQuestions = append(la.snap.PendingQuestions, req)
+	la.snap.AttentionRequired = true
+	la.snap.AttentionReason = "question:" + req.Kind
+	la.snap.AttentionTimestamp = nil
+	saved, _ := m.store.SaveAgent(la.snap)
+	la.snap = saved
+	la.mu.Unlock()
+
+	m.broadcastUpdate(saved)
+	if !hadPending {
+		m.broadcastAttention(AttentionSignal{Agent: saved, Reason: protocol.AttentionPermission})
+	}
+	m.broadcastStream(protocol.AgentStreamEvent{
+		Type:      protocol.StreamQuestionRequested,
+		AgentID:   saved.ID,
+		Question:  &req,
+		Timestamp: time.Now().UTC(),
+	})
+
+	select {
+	case <-ctx.Done():
+		m.clearPendingQuestion(la, req.ID)
+		return protocol.QuestionAnswerRequest{}, ctx.Err()
+	case ans := <-ch:
+		return ans, nil
+	}
+}
+
+func (m *Manager) clearPendingQuestion(la *liveAgent, qID string) {
+	la.mu.Lock()
+	delete(la.questionWaiters, qID)
+	next := la.snap.PendingQuestions[:0]
+	for _, q := range la.snap.PendingQuestions {
+		if q.ID != qID {
+			next = append(next, q)
+		}
+	}
+	la.snap.PendingQuestions = next
+	if len(next) == 0 && len(la.snap.PendingPermissions) == 0 {
+		la.snap.AttentionRequired = false
+		la.snap.AttentionReason = ""
+		la.snap.AttentionTimestamp = nil
+	}
+	saved, _ := m.store.SaveAgent(la.snap)
+	la.snap = saved
+	la.mu.Unlock()
+	m.broadcastUpdate(saved)
+}
+
+// ResolveQuestion delivers the user's structured question or plan approval answer to a paused turn.
+func (m *Manager) ResolveQuestion(req protocol.QuestionAnswerRequest) error {
+	m.mu.RLock()
+	la, ok := m.agents[req.AgentID]
+	m.mu.RUnlock()
+	if !ok {
+		return fmt.Errorf("agent %q not found", req.AgentID)
+	}
+	la.mu.Lock()
+	ch, ok := la.questionWaiters[req.QuestionID]
+	cwd := la.snap.Cwd
+	la.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("question %q not pending", req.QuestionID)
+	}
+	req, err := foldQuestionAttachments(req, cwd)
+	if err != nil {
+		return err
+	}
+	m.clearPendingQuestion(la, req.QuestionID)
+	m.broadcastStream(protocol.AgentStreamEvent{
+		Type:    protocol.StreamQuestionResolved,
+		AgentID: req.AgentID,
+		Question: &protocol.AgentQuestionRequest{
+			ID:       req.QuestionID,
+			AgentID:  req.AgentID,
+			Resolved: true,
+		},
+		Timestamp: time.Now().UTC(),
+	})
+	select {
+	case ch <- req:
+	default:
+	}
+	return nil
+}
+
+func (m *Manager) requestPermission(ctx context.Context, la *liveAgent, sink *managerSink, req protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error) {
+	if req.ID == "" {
+		req.ID = "perm-" + uuid.NewString()[:8]
+	}
+	if req.AgentID == "" {
+		req.AgentID = la.snap.ID
+	}
+	if req.CreatedAt.IsZero() {
+		req.CreatedAt = time.Now().UTC()
+	}
+	// The provider keeps its own copy of the call; the card, the push, the stored snapshot and the auto reviewer get it with secrets masked.
+	req = sink.redactPermission(req)
+	la.mu.Lock()
+	auto := la.snap.Mode == protocol.AgentModeAuto
+	alwaysAllowed := la.alwaysAllow[req.ToolName]
+	la.mu.Unlock()
+	if !auto && alwaysAllowed {
+		return protocol.PermissionResponseRequest{AgentID: req.AgentID, PermissionID: req.ID, Decision: protocol.PermissionAllowAlways}, nil
+	}
+	// Plugins see only the requests that would otherwise reach auto mode's review or the user.
+	if resp, done := m.pluginPermissionDecision(ctx, la, sink, req); done {
+		return resp, nil
+	}
+	if err := ctx.Err(); err != nil {
+		// The turn ended while plugins answered; nobody is left to review the request or answer a card.
+		return protocol.PermissionResponseRequest{AgentID: req.AgentID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, err
+	}
+	if auto {
+		// Auto mode classifies before "allow always" applies, so one allow-always on a shell tool cannot switch off review of every later command.
+		resp, review, done := m.autoReviewPermission(ctx, la, sink, req, alwaysAllowed)
+		if done {
+			return resp, nil
+		}
+		if err := ctx.Err(); err != nil {
+			// The turn ended while the reviewer ran; nobody is left to answer a card.
+			return protocol.PermissionResponseRequest{AgentID: req.AgentID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, err
+		}
+		req.AutoReview = review
+	}
+	la.mu.Lock()
+	ch := make(chan protocol.PermissionResponseRequest, 1)
+	la.permWaiters[req.ID] = ch
+	hadPending := len(la.snap.PendingPermissions) > 0 || len(la.snap.PendingQuestions) > 0
+	la.snap.PendingPermissions = append(la.snap.PendingPermissions, req)
+	la.snap.AttentionRequired = true
+	la.snap.AttentionReason = "permission:" + req.ToolName
+	la.snap.AttentionTimestamp = nil
+	saved, _ := m.store.SaveAgent(la.snap)
+	la.snap = saved
+	la.mu.Unlock()
+
+	m.broadcastUpdate(saved)
+	if !hadPending {
+		m.broadcastAttention(AttentionSignal{Agent: saved, Reason: protocol.AttentionPermission})
+	}
+	m.broadcastStream(protocol.AgentStreamEvent{
+		Type:       protocol.StreamPermissionRequested,
+		AgentID:    saved.ID,
+		Permission: &req,
+		Timestamp:  time.Now().UTC(),
+	})
+	m.notifyFinishPermission(saved, req)
+
+	select {
+	case <-ctx.Done():
+		m.clearPendingPermission(la, req.ID, "canceled")
+		return protocol.PermissionResponseRequest{AgentID: req.AgentID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, ctx.Err()
+	case resp := <-ch:
+		if resp.Decision == protocol.PermissionAllowAlways {
+			la.mu.Lock()
+			la.alwaysAllow[req.ToolName] = true
+			la.mu.Unlock()
+		}
+		return resp, nil
+	}
+}
+
+func (m *Manager) clearPendingPermission(la *liveAgent, permID, decision string) {
+	la.mu.Lock()
+	delete(la.permWaiters, permID)
+	next := la.snap.PendingPermissions[:0]
+	for _, p := range la.snap.PendingPermissions {
+		if p.ID != permID {
+			next = append(next, p)
+		}
+	}
+	la.snap.PendingPermissions = next
+	if len(next) == 0 && len(la.snap.PendingQuestions) == 0 {
+		la.snap.AttentionRequired = false
+		la.snap.AttentionReason = ""
+		la.snap.AttentionTimestamp = nil
+	}
+	saved, _ := m.store.SaveAgent(la.snap)
+	la.snap = saved
+	la.mu.Unlock()
+	m.broadcastUpdate(saved)
+}
+
+// ResolvePermission delivers the user's permission decision to a paused turn.
+func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) error {
+	m.mu.RLock()
+	la, ok := m.agents[req.AgentID]
+	m.mu.RUnlock()
+	if !ok {
+		return fmt.Errorf("agent %q not found", req.AgentID)
+	}
+	la.mu.Lock()
+	ch, ok := la.permWaiters[req.PermissionID]
+	la.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("permission %q not pending", req.PermissionID)
+	}
+	m.clearPendingPermission(la, req.PermissionID, string(req.Decision))
+	m.broadcastStream(protocol.AgentStreamEvent{
+		Type:    protocol.StreamPermissionResolved,
+		AgentID: req.AgentID,
+		Permission: &protocol.AgentPermissionRequest{
+			ID:       req.PermissionID,
+			AgentID:  req.AgentID,
+			Resolved: true,
+			Decision: string(req.Decision),
+		},
+		Timestamp: time.Now().UTC(),
+	})
+	select {
+	case ch <- req:
+	default:
+	}
+	if req.Interrupt && req.Decision == protocol.PermissionDeny {
+		return m.Abort(req.AgentID)
+	}
+	return nil
+}
+
+func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnResult, turnErr error) {
+	var nextQueued *protocol.QueuedMessage
+	limitInputs := m.usageLimitInputs()
+	limitCfg := m.limitConfig()
+	compactIn := m.compactionInputs()
+	// The end checkpoint is taken before the agent reads as idle, so a queued prompt's next turn cannot start in between.
+	m.settleTurnCheckpoint(la, turnID)
+
+	la.mu.Lock()
+	if la.snap.ActiveTurnID != turnID {
+		// The stall watchdog already settled this turn; the provider returned after its session was closed.
+		la.mu.Unlock()
+		return
+	}
+	stalled := la.stalledTurnID == turnID
+	if stalled {
+		turnErr = la.stallErr
+	}
+	la.cancelTurn = nil
+	la.lastTurnID = turnID
+	la.snap.ActiveTurnID = ""
+	la.snap.PendingPermissions = nil
+	la.snap.PendingQuestions = nil
+	if preview := m.lastAssistantPreview(la.snap.ID); preview != "" {
+		la.snap.LastAssistantText = preview
+	}
+	if res != nil {
+		if res.Persistence != nil {
+			la.snap.Persistence = res.Persistence
+		}
+		if res.Usage != nil {
+			la.snap.Usage = res.Usage
+		}
+	}
+	m.settleHandoffLocked(la, res, turnErr)
+	// A provider switch requested during the turn takes effect now that the turn is over.
+	switchFrom := takeStagedSwitchLocked(la)
+	switchResumed := false
+	if switchFrom != "" {
+		switchResumed = m.applyProviderSwitchLocked(la, switchFrom, m.handoffBudgetTokens(la.snap.Provider, la.snap.Model))
+	}
+	// A restart hold leaves the queue waiting for the end of the hold; the agent is recorded only where the queue would have run now, so a failed turn keeps its queue as it does without a hold.
+	held := m.turnHold.Load()
+	if !stalled && turnErr != nil && m.queueOverflowCompactionLocked(la, compactIn, turnID, turnErr) {
+		// The context window overflowed: the queued compaction runs next and the prompt is sent again after it, so the turn settles as handed over rather than failed.
+		turnErr = nil
+	}
+	switch {
+	case errors.Is(turnErr, context.Canceled):
+		la.snap.Status = protocol.AgentStatusIdle
+		if la.dispatchAfterCancel && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
+			if held {
+				m.noteHeld(la.snap.ID)
+			} else {
+				q := la.snap.QueuedMessages[0]
+				la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
+				nextQueued = &q
+			}
+		}
+		la.dispatchAfterCancel = false
+	case turnErr != nil:
+		la.snap.Status = protocol.AgentStatusError
+		la.snap.LastError = m.redactorFor(la.snap.WorkspaceID).Redact(turnErr.Error())
+		la.dispatchAfterCancel = false
+		la.snap.UsageLimit = limitInputs.classifyLocked(la, turnID, turnErr, time.Now())
+		if la.snap.UsageLimit.WaitingForReset() {
+			m.armUsageResumeLocked(la)
+		}
+	default:
+		la.snap.Status = protocol.AgentStatusIdle
+		la.snap.LastError = ""
+		la.dispatchAfterCancel = false
+		if compactIn.autoCompactLocked(la) {
+			la.snap.QueuedMessages = append([]protocol.QueuedMessage{compactionQueued(la.snap.ID, protocol.CompactionAuto, compactIn.def.Instructions)}, la.snap.QueuedMessages...)
+		}
+		if !la.rewinding && len(la.snap.QueuedMessages) > 0 {
+			if held {
+				m.noteHeld(la.snap.ID)
+			} else {
+				q := la.snap.QueuedMessages[0]
+				la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
+				nextQueued = &q
+			}
+		}
+	}
+	heldStop := m.settleTurnLimitsLocked(la, turnID, res, turnErr, limitCfg)
+	limitHeld := la.snap.Limits != nil && la.snap.Limits.Stop.Holds()
+	if limitHeld && nextQueued != nil {
+		// The cost cap or budget holds the next turn, so the queued message keeps its place until the limit is raised.
+		la.snap.QueuedMessages = append([]protocol.QueuedMessage{*nextQueued}, la.snap.QueuedMessages...)
+		nextQueued = nil
+	}
+	failed := turnErr != nil && !errors.Is(turnErr, context.Canceled)
+	goalFires, goalAchieved := m.settleGoalLocked(la, turnID, res, turnErr, nextQueued != nil)
+	if limitHeld {
+		goalFires = false
+	}
+	continues := nextQueued != nil || goalFires
+	if nextQueued != nil && la.snap.Labels[protocol.LabelScheduleSilent] != "" {
+		// A message that arrived during a silent scheduled run means someone is engaging with the agent, so the round is no longer quiet.
+		la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{protocol.LabelScheduleSilent: ""})
+	}
+	attention := settleAttention(&la.snap, failed, continues, time.Now().UTC())
+	if heldStop != nil {
+		markHeldAttention(&la.snap, time.Now().UTC())
+		if attention == "" {
+			attention = protocol.AttentionFinished
+		}
+	}
+	saved, _ := m.store.SaveAgent(la.snap)
+	la.snap = saved
+	waiters := la.finishChans
+	la.finishChans = nil
+	la.mu.Unlock()
+	m.settleTurnWatch(saved.ID, turnID)
+	if stalled {
+		m.cancelStalledTools(saved.ID, turnID)
+	}
+
+	if turnErr != nil && !errors.Is(turnErr, context.Canceled) {
+		red := m.redactorFor(saved.WorkspaceID)
+		errItem := turnErrorItem(turnID, turnErr)
+		errItem.Text = red.Redact(errItem.Text)
+		errRow, err := m.store.AppendTimelineRow(saved.ID, saved.Epoch, errItem)
+		if err == nil {
+			m.broadcastStream(protocol.AgentStreamEvent{
+				Type:      protocol.StreamTimeline,
+				AgentID:   saved.ID,
+				TurnID:    turnID,
+				Row:       &errRow,
+				Timestamp: errRow.Timestamp,
+			})
+		}
+		m.broadcastStream(protocol.AgentStreamEvent{
+			Type:      protocol.StreamTurnFailed,
+			AgentID:   saved.ID,
+			TurnID:    turnID,
+			Error:     red.Redact(turnErr.Error()),
+			Timestamp: time.Now().UTC(),
+		})
+	} else if errors.Is(turnErr, context.Canceled) {
+		m.broadcastStream(protocol.AgentStreamEvent{
+			Type:      protocol.StreamTurnCanceled,
+			AgentID:   saved.ID,
+			TurnID:    turnID,
+			Timestamp: time.Now().UTC(),
+		})
+	} else {
+		var u *protocol.AgentUsage
+		if res != nil {
+			u = res.Usage
+		}
+		m.broadcastStream(protocol.AgentStreamEvent{
+			Type:      protocol.StreamTurnCompleted,
+			AgentID:   saved.ID,
+			TurnID:    turnID,
+			Usage:     u,
+			Timestamp: time.Now().UTC(),
+		})
+	}
+	if heldStop != nil {
+		m.recordLimitRow(la, limitStopItem(*heldStop))
+	}
+	if switchFrom != "" {
+		m.finishProviderSwitch(saved, switchFrom, switchResumed)
+	}
+	if goalAchieved != nil {
+		m.recordGoalAchieved(saved, turnID, goalAchieved)
+	}
+
+	m.broadcastUpdate(saved)
+	if attention != "" {
+		m.broadcastAttention(AttentionSignal{Agent: saved, Reason: attention, UnreadSince: saved.AttentionTimestamp})
+	}
+	for _, ch := range waiters {
+		close(ch)
+	}
+	m.notifyFinishSettled(saved, turnID, turnErr, continues)
+	m.broadcastTurnSettled(TurnSettled{Agent: saved, TurnID: turnID, Failed: failed, Canceled: errors.Is(turnErr, context.Canceled), Continues: continues})
+	if turnErr == nil {
+		m.scheduleAutoTitle(saved)
+	}
+
+	if goalFires && nextQueued == nil {
+		m.continueGoal(saved.ID)
+	}
+	if nextQueued != nil {
+		// The queued prompt already holds its delivery receipt, so dispatch it directly.
+		_, _ = m.deliverPrompt(protocol.SendAgentMessageRequest{
+			AgentID:          saved.ID,
+			Text:             nextQueued.Text,
+			Attachments:      nextQueued.Attachments,
+			TurnStallMinutes: nextQueued.TurnStallMinutes,
+		}, nextQueued.ClientMessageID, nextQueued.Source, true)
+	}
+}
+
+// Abort cancels a running turn.
+func (m *Manager) Abort(agentID string) error {
+	m.mu.RLock()
+	la, ok := m.agents[agentID]
+	m.mu.RUnlock()
+	if !ok {
+		return fmt.Errorf("agent %q not found", agentID)
+	}
+	la.mu.Lock()
+	cancel := la.cancelTurn
+	la.mu.Unlock()
+	if cancel != nil {
+		cancel()
+		return nil
+	}
+	// Stopping an agent that waits for its usage limit to reset cancels the continuation, and stopping an agent pauses its goal.
+	m.cancelUsageResume(la)
+	m.pauseGoal(la)
+	return nil
+}
+
+// Update modifies title, provider, model, mode, or thinking option on an agent.
+func (m *Manager) Update(req protocol.UpdateAgentRequest) (protocol.AgentSnapshot, error) {
+	m.mu.RLock()
+	la, ok := m.agents[req.AgentID]
+	m.mu.RUnlock()
+	if !ok {
+		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", req.AgentID)
+	}
+	// The handoff budget reads the provider catalog and a title reset reads the first prompt, so both are looked up before the agent is locked.
+	current, _ := m.Get(req.AgentID)
+	resetTitle := ""
+	if req.ResetTitle {
+		prompt, _, err := m.store.FirstExchange(req.AgentID)
+		if err != nil {
+			return protocol.AgentSnapshot{}, err
+		}
+		resetTitle = protocol.DeriveAgentTitle(prompt)
+	}
+	budget := 0
+	if req.Provider != "" && req.Provider != current.Provider {
+		if _, exists := m.getRegistry().Get(req.Provider); !exists {
+			return protocol.AgentSnapshot{}, fmt.Errorf("unknown provider %q", req.Provider)
+		}
+		model := req.Model
+		if model == "" {
+			model = current.Model
+		}
+		budget = m.handoffBudgetTokens(req.Provider, model)
+	}
+	la.mu.Lock()
+	oldProvider, oldModel := la.snap.Provider, la.snap.Model
+	switch {
+	case req.ResetTitle:
+		la.snap.Title = resetTitle
+		la.snap.TitleSource = protocol.TitleSourceAuto
+		// The derived title is Kaji's again, so the next turn may generate a better one.
+		la.titleTried = false
+	case req.Title != "":
+		la.snap.Title = req.Title
+		la.snap.TitleSource = protocol.TitleSourceUser
+	}
+	// A switch made while a turn runs waits for the turn to end (see finishTurn); an idle agent switches now.
+	switchNow := false
+	if req.Provider != "" && req.Provider != oldProvider {
+		la.snap.Provider = req.Provider
+		if la.cancelTurn != nil {
+			stageProviderSwitchLocked(la, oldProvider)
+		} else {
+			switchNow = true
+		}
+	}
+	if req.Model != "" {
+		la.snap.Model = req.Model
+	}
+	if la.snap.Provider != oldProvider || la.snap.Model != oldModel {
+		// The limit belonged to the previous model's account window.
+		la.snap.UsageLimit = nil
+		la.usage.settle(false)
+	}
+	if req.Mode != "" {
+		if req.Mode != la.snap.Mode {
+			la.autoReviewNoticed = false
+		}
+		la.snap.Mode = req.Mode
+	}
+	if req.ThinkingOption != "" {
+		la.snap.ThinkingOption = req.ThinkingOption
+	}
+	if req.ProviderOptions != nil {
+		la.snap.ProviderOptions = patchProviderOptions(la.snap.ProviderOptions, req.ProviderOptions)
+	}
+	if len(req.Labels) > 0 {
+		la.snap.Labels = mergeLabels(la.snap.Labels, req.Labels)
+	}
+	resumed := false
+	if switchNow {
+		resumed = m.applyProviderSwitchLocked(la, oldProvider, budget)
+	}
+	saved, err := m.store.SaveAgent(la.snap)
+	if err == nil {
+		la.snap = saved
+	}
+	la.mu.Unlock()
+	if err != nil {
+		return protocol.AgentSnapshot{}, err
+	}
+	if switchNow {
+		m.finishProviderSwitch(saved, oldProvider, resumed)
+	}
+	m.broadcastUpdate(saved)
+	return saved, nil
+}
+
+func (m *Manager) Archive(agentID string, archived bool) (protocol.AgentSnapshot, error) {
+	m.mu.RLock()
+	la, ok := m.agents[agentID]
+	m.mu.RUnlock()
+	if !ok {
+		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", agentID)
+	}
+	la.mu.Lock()
+	la.snap.Archived = archived
+	if archived {
+		la.cancelUsageResumeLocked()
+		pauseGoalLocked(&la.snap)
+	}
+	saved, err := m.store.SaveAgent(la.snap)
+	if err == nil {
+		la.snap = saved
+	}
+	la.mu.Unlock()
+	if err != nil {
+		return protocol.AgentSnapshot{}, err
+	}
+	m.afterArchiveChange(saved)
+	return saved, nil
+}
+
+// afterArchiveChange broadcasts an agent whose archived flag was just saved and, when it was archived, settles its orchestration and runs the archive hooks. Its side chats follow it into or out of the archive.
+func (m *Manager) afterArchiveChange(saved protocol.AgentSnapshot) {
+	m.broadcastUpdate(saved)
+	if saved.Archived {
+		m.notifyFinishClosed(saved)
+		m.closeParentQuestions(saved.ID)
+	}
+	m.releaseIdleRuntime(saved)
+	if h := m.lifecycleHooks(); h != nil && saved.Archived {
+		h.Archived(saved)
+	}
+	m.archiveSideChats(saved)
+}
+
+// Delete removes an agent with its side chats, timeline and checkpoints.
+func (m *Manager) Delete(agentID string) error {
+	m.deleteSideChats(agentID)
+	m.releaseOrchestration(agentID)
+	_ = m.Abort(agentID)
+	cwd := ""
+	if la, ok := m.lookup(agentID); ok {
+		la.mu.Lock()
+		la.deleted = true
+		la.usage.settle(false)
+		providerID := la.snap.Provider
+		cwd = la.snap.Cwd
+		la.mu.Unlock()
+		m.forgetAgentRuntime(agentID, providerID)
+	} else if snap, ok, _ := m.store.GetAgent(agentID); ok {
+		cwd = snap.Cwd
+	}
+	m.mu.Lock()
+	delete(m.agents, agentID)
+	m.mu.Unlock()
+	if err := m.store.DeleteAgent(agentID); err != nil {
+		return err
+	}
+	deleteGitCheckpoints(cwd, agentID)
+	m.broadcastDeleted(agentID)
+	return nil
+}
+
+// WaitForFinish blocks until an agent settles out of running/initializing or ctx expires.
+func (m *Manager) WaitForFinish(ctx context.Context, agentID string) (protocol.WaitForFinishResponse, error) {
+	m.mu.RLock()
+	la, ok := m.agents[agentID]
+	m.mu.RUnlock()
+	if !ok {
+		return protocol.WaitForFinishResponse{}, fmt.Errorf("agent %q not found", agentID)
+	}
+
+	la.mu.Lock()
+	if la.snap.Status != protocol.AgentStatusRunning && la.snap.Status != protocol.AgentStatusInitializing {
+		snap := la.snap
+		la.mu.Unlock()
+		return protocol.WaitForFinishResponse{Agent: snap, LastMessage: m.lastAssistantText(agentID)}, nil
+	}
+	ch := make(chan struct{})
+	la.finishChans = append(la.finishChans, ch)
+	la.mu.Unlock()
+
+	select {
+	case <-ctx.Done():
+		snap, _ := m.Get(agentID)
+		return protocol.WaitForFinishResponse{Agent: snap, TimedOut: true}, nil
+	case <-ch:
+		snap, _ := m.Get(agentID)
+		return protocol.WaitForFinishResponse{Agent: snap, LastMessage: m.lastAssistantText(agentID)}, nil
+	}
+}
+
+func (m *Manager) lastAssistantText(agentID string) string {
+	rows, _, err := m.store.FetchTimelineTail(agentID, 500, false)
+	if err != nil {
+		return ""
+	}
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i].Item.Type == protocol.TimelineAssistantMessage {
+			return rows[i].Item.Text
+		}
+	}
+	return ""
+}
+
+// lastAssistantPreview is the latest assistant reply as plain inbox preview text (protocol.PreviewText of its markdown stripped).
+func (m *Manager) lastAssistantPreview(agentID string) string {
+	reply := m.LastReply(agentID)
+	if reply == "" {
+		return ""
+	}
+	return protocol.PreviewText(protocol.PlainMarkdown(reply))
+}
+
+// LastReply is the agent's latest assistant reply as markdown, joining the consecutive chunks a provider may stream it in.
+func (m *Manager) LastReply(agentID string) string {
+	rows, _, err := m.store.FetchTimelineTail(agentID, 200, false)
+	if err != nil {
+		return ""
+	}
+	end := -1
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i].Item.Type == protocol.TimelineAssistantMessage {
+			end = i
+			break
+		}
+	}
+	if end < 0 {
+		return ""
+	}
+	start := end
+	for start > 0 && rows[start-1].Item.Type == protocol.TimelineAssistantMessage {
+		start--
+	}
+	var b strings.Builder
+	for _, r := range rows[start : end+1] {
+		b.WriteString(r.Item.Text)
+	}
+	return b.String()
+}
+
+func (m *Manager) FetchTimeline(req protocol.FetchTimelineRequest) (protocol.FetchTimelineResponse, error) {
+	if req.Direction != "" {
+		return m.fetchTimelinePage(req)
+	}
+	rows, hasMore, lastSeq, err := m.store.FetchTimeline(req.AgentID, req.AfterSequence, req.Limit, req.IncludeRetired)
+	if err != nil {
+		return protocol.FetchTimelineResponse{}, err
+	}
+	boundTimelineRows(rows)
+	epoch := 1
+	if snap, ok := m.Get(req.AgentID); ok {
+		epoch = snap.Epoch
+	}
+	return protocol.FetchTimelineResponse{
+		AgentID:      req.AgentID,
+		Epoch:        epoch,
+		Rows:         rows,
+		HasMore:      hasMore,
+		LastSequence: lastSeq,
+	}, nil
+}
+
+// managerSink persists and streams incremental provider output.
+type managerSink struct {
+	mu           sync.Mutex
+	mgr          *Manager
+	la           *liveAgent
+	agentID      string
+	epoch        int
+	turnID       string
+	reasoningRow *protocol.TimelineRow
+	assistantRow *protocol.TimelineRow
+	tools        map[string]*protocol.TimelineRow
+	// red masks the workspace's secrets before anything is stored or broadcast; the streams hold back streamed text that could be the start of a value (see secrets.go).
+	red             *secrets.Redactor
+	reasoningStream *secrets.Stream
+	assistantStream *secrets.Stream
+}
+
+func (s *managerSink) updateLastSeq(seq int64) {
+	s.la.mu.Lock()
+	if seq > s.la.snap.LastSequence {
+		s.la.snap.LastSequence = seq
+	}
+	s.la.mu.Unlock()
+}
+
+func (s *managerSink) OnReasoningDelta(text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.appendReasoningLocked(s.reasoning().Write(text))
+}
+
+// appendReasoningLocked adds redacted reasoning text to the turn's reasoning row.
+func (s *managerSink) appendReasoningLocked(text string) {
+	if text == "" {
+		return
+	}
+	if s.reasoningRow == nil {
+		row, err := s.mgr.store.AppendTimelineRow(s.agentID, s.epoch, protocol.TimelineItem{
+			Type:      protocol.TimelineReasoning,
+			ID:        "rsn-" + uuid.NewString()[:8],
+			TurnID:    s.turnID,
+			Text:      text,
+			Streaming: true,
+		})
+		if err != nil {
+			return
+		}
+		s.reasoningRow = &row
+		s.updateLastSeq(row.Sequence)
+	} else {
+		s.reasoningRow.Item.Text += text
+		_ = s.mgr.store.UpdateTimelineRow(*s.reasoningRow)
+	}
+	rowCopy := *s.reasoningRow
+	s.mgr.broadcastStream(protocol.AgentStreamEvent{
+		Type:      protocol.StreamTimeline,
+		AgentID:   s.agentID,
+		TurnID:    s.turnID,
+		Row:       &rowCopy,
+		Delta:     text,
+		Timestamp: time.Now().UTC(),
+	})
+}
+
+func (s *managerSink) OnAssistantDelta(text string) {
+	s.markOutput()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.appendAssistantLocked(s.assistant().Write(text))
+}
+
+// appendAssistantLocked adds redacted reply text to the current assistant row, opening one when there is none.
+func (s *managerSink) appendAssistantLocked(text string) {
+	if text == "" {
+		return
+	}
+	if s.assistantRow == nil {
+		row, err := s.mgr.store.AppendTimelineRow(s.agentID, s.epoch, protocol.TimelineItem{
+			Type:      protocol.TimelineAssistantMessage,
+			ID:        "asst-" + uuid.NewString()[:8],
+			TurnID:    s.turnID,
+			Text:      text,
+			Streaming: true,
+		})
+		if err != nil {
+			return
+		}
+		s.assistantRow = &row
+		s.updateLastSeq(row.Sequence)
+	} else {
+		s.assistantRow.Item.Text += text
+		_ = s.mgr.store.UpdateTimelineRow(*s.assistantRow)
+	}
+	rowCopy := *s.assistantRow
+	s.mgr.broadcastStream(protocol.AgentStreamEvent{
+		Type:      protocol.StreamTimeline,
+		AgentID:   s.agentID,
+		TurnID:    s.turnID,
+		Row:       &rowCopy,
+		Delta:     text,
+		Timestamp: time.Now().UTC(),
+	})
+}
+
+func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.ToolCallDetail) {
+	s.markOutput()
+	s.markToolUse()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.flushStreamsLocked()
+	detail = s.red.RedactDetail(detail)
+	// Reset assistant row so prose after a tool call begins a fresh message block.
+	if s.assistantRow != nil {
+		s.assistantRow.Item.Streaming = false
+		_ = s.mgr.store.UpdateTimelineRow(*s.assistantRow)
+		s.assistantRow = nil
+	}
+	row, err := s.mgr.store.AppendTimelineRow(s.agentID, s.epoch, protocol.TimelineItem{
+		Type:       protocol.TimelineToolCall,
+		ID:         callID,
+		TurnID:     s.turnID,
+		CallID:     callID,
+		ToolName:   name,
+		ToolStatus: protocol.ToolCallRunning,
+		Detail:     detail,
+	})
+	if err != nil {
+		return
+	}
+	s.tools[callID] = &row
+	s.updateLastSeq(row.Sequence)
+	rowCopy := row
+	s.mgr.broadcastStream(protocol.AgentStreamEvent{
+		Type:      protocol.StreamTimeline,
+		AgentID:   s.agentID,
+		TurnID:    s.turnID,
+		Row:       &rowCopy,
+		Timestamp: row.Timestamp,
+	})
+}
+
+func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallStatus, detail *protocol.ToolCallDetail) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row, ok := s.tools[callID]
+	if !ok {
+		return
+	}
+	row.Item.ToolStatus = status
+	detail = s.red.RedactDetail(detail)
+	if detail != nil {
+		if row.Item.Detail != nil && detail.Type == protocol.ToolDetailPlainText {
+			row.Item.Detail.Output = detail.Output
+		} else {
+			row.Item.Detail = detail
+		}
+	}
+	_ = s.mgr.store.UpdateTimelineRow(*row)
+	rowCopy := *row
+	s.mgr.broadcastStream(protocol.AgentStreamEvent{
+		Type:      protocol.StreamTimeline,
+		AgentID:   s.agentID,
+		TurnID:    s.turnID,
+		Row:       &rowCopy,
+		Timestamp: time.Now().UTC(),
+	})
+}
+
+func (s *managerSink) OnTodos(todos []protocol.TodoItem) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row, err := s.mgr.store.AppendTimelineRow(s.agentID, s.epoch, protocol.TimelineItem{
+		Type:   protocol.TimelineTodo,
+		TurnID: s.turnID,
+		Todos:  s.redactTodos(todos),
+	})
+	if err != nil {
+		return
+	}
+	s.updateLastSeq(row.Sequence)
+	s.mgr.broadcastStream(protocol.AgentStreamEvent{
+		Type:      protocol.StreamTimeline,
+		AgentID:   s.agentID,
+		TurnID:    s.turnID,
+		Row:       &row,
+		Timestamp: row.Timestamp,
+	})
+}
+
+func (s *managerSink) OnNotice(severity, text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row, err := s.mgr.store.AppendTimelineRow(s.agentID, s.epoch, protocol.TimelineItem{
+		Type:     protocol.TimelineNotification,
+		TurnID:   s.turnID,
+		Severity: severity,
+		Text:     s.red.Redact(text),
+	})
+	if err != nil {
+		return
+	}
+	s.updateLastSeq(row.Sequence)
+	s.mgr.broadcastStream(protocol.AgentStreamEvent{
+		Type:      protocol.StreamTimeline,
+		AgentID:   s.agentID,
+		TurnID:    s.turnID,
+		Row:       &row,
+		Timestamp: row.Timestamp,
+	})
+}
+
+func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.AgentUsage) {
+	s.mgr.turnLimitsReturned(s.agentID, s.turnID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.flushStreamsLocked()
+	if s.reasoningRow != nil && s.reasoningRow.Item.Streaming {
+		s.reasoningRow.Item.Streaming = false
+		_ = s.mgr.store.UpdateTimelineRow(*s.reasoningRow)
+	}
+	if s.assistantRow != nil {
+		s.assistantRow.Item.Streaming = false
+		s.assistantRow.Item.TurnDurationMs = durationMs
+		s.assistantRow.Item.TurnModel = model
+		if usage != nil {
+			uCopy := *usage
+			s.assistantRow.Item.TurnUsage = &uCopy
+		}
+		_ = s.mgr.store.UpdateTimelineRow(*s.assistantRow)
+		rowCopy := *s.assistantRow
+		s.mgr.broadcastStream(protocol.AgentStreamEvent{
+			Type:      protocol.StreamTimeline,
+			AgentID:   s.agentID,
+			TurnID:    s.turnID,
+			Row:       &rowCopy,
+			Timestamp: time.Now().UTC(),
+		})
+	}
+}

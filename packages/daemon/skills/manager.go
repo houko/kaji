@@ -1,0 +1,347 @@
+//go:build !js
+
+package skills
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+const (
+	selectionFileName = "skills.json"
+	maxSaveAttempts   = 3
+)
+
+// DefaultInstallDirs returns the provider skill roots under home. Codex reads ~/.agents/skills, Claude Code ~/.claude/skills, and Gemini CLI ~/.gemini/config/skills. Append new roots at the end so existing transaction backups keep their indices.
+func DefaultInstallDirs(home string) []string {
+	return []string{
+		filepath.Join(home, ".agents", "skills"),
+		filepath.Join(home, ".claude", "skills"),
+		filepath.Join(home, ".gemini", "config", "skills"),
+	}
+}
+
+// Manager is the single writer for installed skills: every operation runs under one lock, so no operation applies a plan computed from a selection another one has already replaced, and no read sees a half-applied directory.
+type Manager struct {
+	mu       sync.Mutex
+	stateDir string
+	bundle   fs.FS
+	roots    func() ([]string, error)
+}
+
+// NewManager stores the selection and transaction backups under stateDir (the daemon home) and resolves the provider skill roots from the user's home directory on each operation.
+func NewManager(stateDir string) *Manager {
+	return newManager(stateDir, BundleFS(), func() ([]string, error) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, err
+		}
+		return DefaultInstallDirs(home), nil
+	})
+}
+
+func newManager(stateDir string, bundle fs.FS, roots func() ([]string, error)) *Manager {
+	return &Manager{stateDir: stateDir, bundle: bundle, roots: roots}
+}
+
+// Status reports the selection, the catalog, and the operations needed to converge.
+func (m *Manager) Status() (protocol.AgentSkillsSnapshot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.converge(func(roots []string, sel protocol.AgentSkillSelection) (protocol.AgentSkillsSnapshot, error) {
+		return m.scan(roots, sel)
+	})
+}
+
+// Reconcile installs missing selected skills and refreshes drifted ones. It never deletes, because managed directories can contain user files; deletions go through Save with confirmation.
+func (m *Manager) Reconcile() (protocol.AgentSkillsSnapshot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.converge(m.applyNonDestructive)
+}
+
+// AutoUpdate repairs selected skills that are installed but out of date, as the daemon does on startup. It installs nothing when no bundled skill is installed yet.
+func (m *Manager) AutoUpdate() (protocol.AgentSkillsSnapshot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.converge(func(roots []string, sel protocol.AgentSkillSelection) (protocol.AgentSkillsSnapshot, error) {
+		snap, err := m.scan(roots, sel)
+		if err != nil || snap.State != protocol.SkillsStateDrift {
+			return snap, err
+		}
+		return m.applyNonDestructive(roots, sel)
+	})
+}
+
+// Uninstall removes every bundled skill from every provider root. The selection is kept so a later install restores the same set.
+func (m *Manager) Uninstall() (protocol.AgentSkillsSnapshot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.converge(func(roots []string, sel protocol.AgentSkillSelection) (protocol.AgentSkillsSnapshot, error) {
+		var first error
+		for _, name := range listBundled(m.bundle) {
+			if err := removeSkill(name, roots); err != nil && first == nil {
+				first = err
+			}
+		}
+		if first != nil {
+			return protocol.AgentSkillsSnapshot{}, first
+		}
+		return m.scan(roots, sel)
+	})
+}
+
+// Save replaces the selection and converges the provider roots to it. When the new selection would delete skill directories that req.ConfirmedRemovals does not name, nothing changes and the returned snapshot lists them in ConfirmationRequired.
+func (m *Manager) Save(req protocol.AgentSkillsSaveRequest) (protocol.AgentSkillsSnapshot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	roots, err := m.roots()
+	if err != nil {
+		return protocol.AgentSkillsSnapshot{}, err
+	}
+	if err := recoverTransactions(m.stateDir); err != nil {
+		return protocol.AgentSkillsSnapshot{}, err
+	}
+	previous := m.loadSelection()
+	next := normalizeSelection(req.Selection)
+	confirmed := map[string]bool{}
+	for _, name := range req.ConfirmedRemovals {
+		confirmed[strings.TrimSpace(name)] = true
+	}
+
+	plan, err := m.scan(roots, next)
+	if err != nil {
+		return protocol.AgentSkillsSnapshot{}, err
+	}
+	for attempt := 0; attempt < maxSaveAttempts; attempt++ {
+		var removals, touched []string
+		for _, op := range plan.Ops {
+			touched = append(touched, op.Name)
+			if op.Kind == protocol.SkillOpDelete {
+				removals = append(removals, op.Name)
+			}
+		}
+		for _, name := range removals {
+			if !confirmed[name] {
+				snap, err := m.scan(roots, previous)
+				if err != nil {
+					return protocol.AgentSkillsSnapshot{}, err
+				}
+				snap.ConfirmationRequired = &protocol.AgentSkillsConfirmation{Removals: removals}
+				return snap, nil
+			}
+		}
+
+		txn, err := beginTransaction(m.stateDir, roots, touched)
+		if err != nil {
+			return protocol.AgentSkillsSnapshot{}, err
+		}
+		status, applyErr := m.apply(roots, next, plan.Ops)
+		if applyErr != nil {
+			if rbErr := txn.rollback(); rbErr != nil {
+				return protocol.AgentSkillsSnapshot{}, errors.Join(applyErr, rbErr)
+			}
+			return protocol.AgentSkillsSnapshot{}, applyErr
+		}
+		// An empty custom selection converges to the intentional not-installed state; zero remaining operations is the invariant.
+		if len(status.Ops) == 0 {
+			if err := m.storeSelection(next); err != nil {
+				if rbErr := txn.rollback(); rbErr != nil {
+					return protocol.AgentSkillsSnapshot{}, errors.Join(err, rbErr)
+				}
+				return protocol.AgentSkillsSnapshot{}, err
+			}
+			// Selection and disk are already durable; a leftover backup is retried by the next operation's recovery.
+			_ = txn.commit()
+			return status, nil
+		}
+		// Another writer changed a directory while the plan applied. Put this plan's mutations back and plan again from a fresh scan.
+		if err := txn.rollback(); err != nil {
+			return protocol.AgentSkillsSnapshot{}, err
+		}
+		plan, err = m.scan(roots, next)
+		if err != nil {
+			return protocol.AgentSkillsSnapshot{}, err
+		}
+	}
+	return protocol.AgentSkillsSnapshot{}, errors.New("skills changed repeatedly while the selection was being saved")
+}
+
+func (m *Manager) converge(run func(roots []string, sel protocol.AgentSkillSelection) (protocol.AgentSkillsSnapshot, error)) (protocol.AgentSkillsSnapshot, error) {
+	roots, err := m.roots()
+	if err != nil {
+		return protocol.AgentSkillsSnapshot{}, err
+	}
+	if err := recoverTransactions(m.stateDir); err != nil {
+		return protocol.AgentSkillsSnapshot{}, err
+	}
+	return run(roots, m.loadSelection())
+}
+
+func (m *Manager) applyNonDestructive(roots []string, sel protocol.AgentSkillSelection) (protocol.AgentSkillsSnapshot, error) {
+	snap, err := m.scan(roots, sel)
+	if err != nil {
+		return snap, err
+	}
+	var ops []protocol.AgentSkillOp
+	for _, op := range snap.Ops {
+		if op.Kind != protocol.SkillOpDelete {
+			ops = append(ops, op)
+		}
+	}
+	return m.apply(roots, sel, ops)
+}
+
+// apply runs ops against every root, attempting each root for each skill so one unwritable root does not block healthy ones, then rescans.
+func (m *Manager) apply(roots []string, sel protocol.AgentSkillSelection, ops []protocol.AgentSkillOp) (protocol.AgentSkillsSnapshot, error) {
+	var first error
+	for _, op := range ops {
+		switch op.Kind {
+		case protocol.SkillOpAdd, protocol.SkillOpUpdate:
+			for _, root := range roots {
+				if err := syncSkill(m.bundle, op.Name, filepath.Join(root, op.Name)); err != nil && first == nil {
+					first = fmt.Errorf("install %s into %s: %w", op.Name, root, err)
+				}
+			}
+		case protocol.SkillOpDelete:
+			if err := removeSkill(op.Name, roots); err != nil && first == nil {
+				first = fmt.Errorf("remove %s: %w", op.Name, err)
+			}
+		}
+	}
+	if first != nil {
+		return protocol.AgentSkillsSnapshot{}, first
+	}
+	return m.scan(roots, sel)
+}
+
+// scan diffs the bundle against every root. A selected skill missing from any root is an add, one whose bundled files differ is an update, and an unselected skill present anywhere is a delete.
+func (m *Manager) scan(roots []string, sel protocol.AgentSkillSelection) (protocol.AgentSkillsSnapshot, error) {
+	available := listBundled(m.bundle)
+	desired := map[string]bool{}
+	if sel.Mode == protocol.SkillSelectionAll {
+		for _, n := range available {
+			desired[n] = true
+		}
+	} else {
+		chosen := map[string]bool{}
+		for _, n := range sel.Skills {
+			chosen[n] = true
+		}
+		for _, n := range available {
+			if chosen[n] {
+				desired[n] = true
+			}
+		}
+	}
+
+	snap := protocol.AgentSkillsSnapshot{
+		Ops:         []protocol.AgentSkillOp{},
+		Available:   available,
+		Catalog:     catalog(m.bundle),
+		Installed:   []string{},
+		InstallDirs: roots,
+		Selection:   sel,
+	}
+	anyInstalled := false
+	for _, name := range available {
+		want, err := hashBundleSkill(m.bundle, name)
+		if err != nil {
+			return snap, err
+		}
+		present, changed := 0, false
+		for _, root := range roots {
+			disk, err := hashInstalledSkill(filepath.Join(root, name))
+			if err != nil {
+				return snap, err
+			}
+			if disk == nil {
+				continue
+			}
+			present++
+			if !bundleMatches(want, disk) || hasRetiredFiles(filepath.Join(root, name), want, disk) {
+				changed = true
+			}
+		}
+		if present > 0 {
+			anyInstalled = true
+			snap.Installed = append(snap.Installed, name)
+		}
+		switch {
+		case desired[name] && present < len(roots):
+			snap.Ops = append(snap.Ops, protocol.AgentSkillOp{Kind: protocol.SkillOpAdd, Name: name})
+		case desired[name] && changed:
+			snap.Ops = append(snap.Ops, protocol.AgentSkillOp{Kind: protocol.SkillOpUpdate, Name: name})
+		case !desired[name] && present > 0:
+			snap.Ops = append(snap.Ops, protocol.AgentSkillOp{Kind: protocol.SkillOpDelete, Name: name})
+		}
+	}
+	switch {
+	case !anyInstalled:
+		snap.State = protocol.SkillsStateNotInstalled
+	case len(snap.Ops) == 0:
+		snap.State = protocol.SkillsStateUpToDate
+	default:
+		snap.State = protocol.SkillsStateDrift
+	}
+	return snap, nil
+}
+
+type selectionFile struct {
+	Selection *protocol.AgentSkillSelection `json:"selection,omitempty"`
+}
+
+func (m *Manager) loadSelection() protocol.AgentSkillSelection {
+	b, err := os.ReadFile(filepath.Join(m.stateDir, selectionFileName))
+	if err != nil {
+		return protocol.AgentSkillSelection{Mode: protocol.SkillSelectionAll}
+	}
+	var f selectionFile
+	if json.Unmarshal(b, &f) != nil || f.Selection == nil {
+		return protocol.AgentSkillSelection{Mode: protocol.SkillSelectionAll}
+	}
+	return normalizeSelection(*f.Selection)
+}
+
+func (m *Manager) storeSelection(sel protocol.AgentSkillSelection) error {
+	b, err := json.MarshalIndent(selectionFile{Selection: &sel}, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(m.stateDir, 0o700); err != nil {
+		return err
+	}
+	tmp := filepath.Join(m.stateDir, selectionFileName+".tmp")
+	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(m.stateDir, selectionFileName))
+}
+
+// normalizeSelection coerces anything other than an explicit custom list to "all" and dedupes and sorts custom names.
+func normalizeSelection(sel protocol.AgentSkillSelection) protocol.AgentSkillSelection {
+	if sel.Mode != protocol.SkillSelectionCustom {
+		return protocol.AgentSkillSelection{Mode: protocol.SkillSelectionAll}
+	}
+	seen := map[string]bool{}
+	names := []string{}
+	for _, n := range sel.Skills {
+		n = strings.TrimSpace(n)
+		if n == "" || seen[n] {
+			continue
+		}
+		seen[n] = true
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return protocol.AgentSkillSelection{Mode: protocol.SkillSelectionCustom, Skills: names}
+}

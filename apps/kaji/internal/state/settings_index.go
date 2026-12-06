@@ -1,0 +1,266 @@
+package state
+
+import (
+	"time"
+
+	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// --- Settings sections and the setting index ---
+
+// SettingsGroup is a heading of Settings' section list.
+type SettingsGroup string
+
+// The groups of Settings' section list, in its order.
+const (
+	SettingsGroupGeneral     SettingsGroup = "general"
+	SettingsGroupAgents      SettingsGroup = "agents"
+	SettingsGroupCode        SettingsGroup = "code"
+	SettingsGroupConnections SettingsGroup = "connections"
+)
+
+// Settings section ids, the values of AppState.SettingsSection. The ids earlier versions had (general, appearance, notifications, hosts, access, secrets, providers, profiles, prompts, voice, tunnels, integrations and shortcuts) are all still sections, so a caller that names one lands where it did; what moved out of them is reached by its setting id (OpenSetting).
+const (
+	SettingsGeneral       = "general"
+	SettingsAppearance    = "appearance"
+	SettingsNotifications = "notifications"
+	SettingsShortcuts     = "shortcuts"
+	SettingsVoice         = "voice"
+	SettingsProviders     = "providers"
+	SettingsModels        = "models"
+	SettingsProfiles      = "profiles"
+	SettingsPrompts       = "prompts"
+	SettingsAgentTools    = "agent-tools"
+	SettingsWorktrees     = "worktrees"
+	SettingsIntegrations  = "integrations"
+	SettingsSecrets       = "secrets"
+	SettingsHosts         = "hosts"
+	SettingsDevices       = "devices"
+	SettingsAccess        = "access"
+	SettingsTunnels       = "tunnels"
+	SettingsDaemon        = "daemon"
+	SettingsPlugins       = "plugins"
+	SettingsAbout         = "about"
+)
+
+// SettingsSectionDef is a section of Settings and the group it is listed under; Plugins and About have none and come after the groups.
+type SettingsSectionDef struct {
+	ID    string
+	Group SettingsGroup
+}
+
+// SettingsSections are Settings' sections in the order the section list shows them, each group's together.
+var SettingsSections = []SettingsSectionDef{
+	{SettingsGeneral, SettingsGroupGeneral},
+	{SettingsAppearance, SettingsGroupGeneral},
+	{SettingsNotifications, SettingsGroupGeneral},
+	{SettingsShortcuts, SettingsGroupGeneral},
+	{SettingsVoice, SettingsGroupGeneral},
+	{SettingsProviders, SettingsGroupAgents},
+	{SettingsModels, SettingsGroupAgents},
+	{SettingsProfiles, SettingsGroupAgents},
+	{SettingsPrompts, SettingsGroupAgents},
+	{SettingsAgentTools, SettingsGroupAgents},
+	{SettingsWorktrees, SettingsGroupCode},
+	{SettingsIntegrations, SettingsGroupCode},
+	{SettingsSecrets, SettingsGroupCode},
+	{SettingsHosts, SettingsGroupConnections},
+	{SettingsDevices, SettingsGroupConnections},
+	{SettingsAccess, SettingsGroupConnections},
+	{SettingsTunnels, SettingsGroupConnections},
+	{SettingsDaemon, SettingsGroupConnections},
+	{SettingsPlugins, ""},
+	{SettingsAbout, ""},
+}
+
+// IsSettingsSection reports whether id names a section of SettingsSections.
+func IsSettingsSection(id string) bool {
+	for _, s := range SettingsSections {
+		if s.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// SettingEntry is a row of Settings that configures the app or the active host's daemon, which the row's settings-item-<ID> test id and OpenSetting find: Title is its locale message and Keywords other English words a search finds it by. Lists of things (hosts, providers, profiles, prompts, secrets, plugins, devices, keys) and the forms that add or edit one are not settings.
+type SettingEntry struct {
+	ID       string
+	Section  string
+	Title    func(locales.Messages) string
+	Keywords []string
+}
+
+// literalTitle is the title of a row that shows a fixed English title.
+func literalTitle(title string) func(locales.Messages) string {
+	return func(locales.Messages) string { return title }
+}
+
+// SettingsIndex lists every setting, section by section in the order the rows show.
+var SettingsIndex = []SettingEntry{
+	{"general.language", SettingsGeneral, locales.Messages.Language, []string{"locale", "english", "chinese", "japanese"}},
+	{"general.enter-to-send", SettingsGeneral, locales.Messages.SettingsEnterToSend, []string{"return", "newline", "composer"}},
+	{"general.terminal-hooks", SettingsGeneral, locales.Messages.SettingsTerminalHooks, []string{"claude code", "codex", "opencode", "terminal"}},
+	{"general.browser-tools", SettingsGeneral, locales.Messages.SettingsBrowserTools, []string{"browser", "mcp"}},
+	{"general.usage-limit-auto-resume", SettingsGeneral, locales.Messages.SettingsUsageLimitAutoResume, []string{"usage limit", "resume", "quota"}},
+	{"general.review-auto-send", SettingsGeneral, locales.Messages.SettingsReviewAutoSend, []string{"review", "findings"}},
+	{"updates.check", SettingsGeneral, locales.Messages.SettingsCheckUpdates, []string{"update", "version"}},
+	{"updates.mode", SettingsGeneral, locales.Messages.UpdateMode, []string{"update", "automatic"}},
+	{"updates.channel", SettingsGeneral, locales.Messages.UpdateChannel, []string{"update", "beta", "stable"}},
+
+	{"appearance.theme", SettingsAppearance, locales.Messages.SettingsTheme, []string{"dark", "light", "theme"}},
+	{"appearance.plugin-theme", SettingsAppearance, locales.Messages.PluginsColorTheme, []string{"theme", "plugin"}},
+	{"appearance.interface-size", SettingsAppearance, locales.Messages.SettingsInterfaceSize, []string{"font", "zoom", "size"}},
+	{"appearance.code-size", SettingsAppearance, locales.Messages.SettingsCodeSize, []string{"font", "editor", "size"}},
+	{"appearance.workspace-tabs", SettingsAppearance, locales.Messages.SettingsShowWorkspaceTabs, []string{"tab row", "workspace"}},
+	{"appearance.color-theme", SettingsAppearance, locales.Messages.ShellThemes, []string{"color", "palette", "theme"}},
+	{"chat.display", SettingsAppearance, locales.Messages.ChatDisplayLabel, []string{"chat", "tool calls", "collapse"}},
+	{"chat.outline", SettingsAppearance, locales.Messages.ChatOutlineTitle, []string{"chat", "outline", "prompts"}},
+
+	{"notifications.enabled", SettingsNotifications, locales.Messages.NotifyEnabled, []string{"notify", "alerts"}},
+	{"notifications.permission", SettingsNotifications, locales.Messages.NotifyPermission, []string{"notify", "system"}},
+	{"notifications.play-sound", SettingsNotifications, locales.Messages.NotifyPlaySound, []string{"sound", "audio"}},
+	{"notifications.sound", SettingsNotifications, locales.Messages.NotifySound, []string{"sound", "audio"}},
+	{"notifications.volume", SettingsNotifications, locales.Messages.NotifyVolume, []string{"sound", "loud"}},
+	{"notifications.test", SettingsNotifications, locales.Messages.NotifyTest, []string{"notify", "try"}},
+	{"notifications.event-agent-permission", SettingsNotifications, locales.Messages.NotifyTitleAgentPermission, []string{"notify", "approval", "permission"}},
+	{"notifications.event-agent-error", SettingsNotifications, locales.Messages.NotifyAgentErrorLabel, []string{"notify", "error", "failed"}},
+	{"notifications.event-agent-finished", SettingsNotifications, locales.Messages.NotifyTitleAgentFinished, []string{"notify", "done", "finished"}},
+	{"notifications.event-terminal-needs-input", SettingsNotifications, locales.Messages.NotifyTitleTerminalNeedsInput, []string{"notify", "terminal"}},
+	{"notifications.event-terminal-finished", SettingsNotifications, locales.Messages.NotifyTitleTerminalFinished, []string{"notify", "terminal"}},
+	{"notifications.muted-urgent", SettingsNotifications, locales.Messages.NotifyMutedUrgent, []string{"mute", "urgent"}},
+
+	{"voice.mode", SettingsVoice, locales.Messages.VoiceModeToggle, []string{"voice", "speech"}},
+	{"voice.server-stt", SettingsVoice, locales.Messages.VoiceServerSTTToggle, []string{"whisper", "dictation", "stt"}},
+	{"voice.assistant", SettingsVoice, locales.Messages.VoiceAssistantToggle, []string{"voice", "assistant", "agent"}},
+	{"voice.stt-endpoint", SettingsVoice, literalTitle("STT Endpoint"), []string{"openai", "whisper", "transcription"}},
+	{"voice.tts-endpoint", SettingsVoice, literalTitle("TTS Endpoint"), []string{"openai", "speech"}},
+	{"voice.name", SettingsVoice, locales.Messages.SettingsVoice, []string{"alloy", "nova", "tts"}},
+	{"voice.language", SettingsVoice, locales.Messages.VoiceLanguage, []string{"speech", "language"}},
+	{"voice.assistant-provider", SettingsVoice, locales.Messages.VoiceAssistantProvider, []string{"voice", "provider"}},
+
+	{"auto-review.model", SettingsModels, locales.Messages.AutoReviewModel, []string{"auto review", "reviewer", "permission", "auto mode"}},
+	{"limits.turn-time", SettingsModels, locales.Messages.SettingsLimitsTurnTime, []string{"turn limit", "timeout", "minutes"}},
+	{"limits.turn-cost", SettingsModels, locales.Messages.SettingsLimitsTurnCost, []string{"turn limit", "cost", "budget"}},
+	{"limits.agent-cost", SettingsModels, locales.Messages.SettingsLimitsAgentCost, []string{"cost", "cap", "budget"}},
+	{"limits.subagent-turns", SettingsModels, locales.Messages.SettingsLimitsChildTurns, []string{"subagent", "budget", "turns"}},
+	{"limits.subagent-tokens", SettingsModels, locales.Messages.SettingsLimitsChildTokens, []string{"subagent", "budget", "tokens"}},
+	{"limits.subagent-cost", SettingsModels, locales.Messages.SettingsLimitsChildCost, []string{"subagent", "budget", "cost"}},
+	{"auto-compact.enabled", SettingsModels, locales.Messages.SettingsAutoCompact, []string{"compact", "context window"}},
+	{"auto-compact.threshold", SettingsModels, locales.Messages.SettingsAutoCompactThreshold, []string{"compact", "context", "percent"}},
+	{"auto-compact.instructions", SettingsModels, locales.Messages.SettingsAutoCompactInstructions, []string{"compact", "summary"}},
+	{"metadata.selection", SettingsModels, locales.Messages.MetadataSelection, []string{"metadata", "titles", "branch names", "commit messages"}},
+	{"metadata.model", SettingsModels, locales.Messages.MetadataModel, []string{"metadata", "model"}},
+	{"metadata.instructions", SettingsModels, locales.Messages.MetadataInstructions, []string{"metadata", "commit messages", "conventions"}},
+
+	{"skills.bundle", SettingsProfiles, locales.Messages.SkillsBundleTitle, []string{"skills", "install"}},
+
+	{"agent-tools.enabled", SettingsAgentTools, locales.Messages.SettingsKajiTools, []string{"mcp", "tools", "orchestration"}},
+	{"agent-tools.group-" + protocol.KajiToolGroupOrchestration, SettingsAgentTools, locales.Messages.SettingsToolGroupOrchestration, []string{"mcp", "subagents", "queues"}},
+	{"agent-tools.group-" + protocol.KajiToolGroupWorkspace, SettingsAgentTools, locales.Messages.SettingsToolGroupWorkspace, []string{"mcp", "scripts", "terminals"}},
+	{"agent-tools.group-" + protocol.KajiToolGroupSchedules, SettingsAgentTools, locales.Messages.SettingsToolGroupSchedules, []string{"mcp", "schedules"}},
+	{"agent-tools.group-" + protocol.KajiToolGroupPullRequests, SettingsAgentTools, locales.Messages.SettingsToolGroupPullRequests, []string{"mcp", "pull requests", "github"}},
+	{"agent-tools.group-" + protocol.KajiToolGroupBrowser, SettingsAgentTools, locales.Messages.SettingsToolGroupBrowser, []string{"mcp", "browser"}},
+	{"agent-tools.group-" + protocol.KajiToolGroupVisuals, SettingsAgentTools, locales.Messages.SettingsToolGroupVisuals, []string{"mcp", "charts", "diagrams"}},
+
+	{"cleanup.merged", SettingsWorktrees, locales.Messages.SettingsCleanupMerged, []string{"cleanup", "worktree", "merged"}},
+	{"cleanup.inactive-days", SettingsWorktrees, locales.Messages.SettingsCleanupInactive, []string{"cleanup", "worktree", "archive"}},
+	{"cleanup.inactive-action", SettingsWorktrees, locales.Messages.SettingsCleanupInactiveAction, []string{"cleanup", "archive", "delete"}},
+	{"cleanup.schedule-runs", SettingsWorktrees, locales.Messages.SettingsCleanupScheduleRuns, []string{"cleanup", "schedules"}},
+	{"cleanup.arena-lanes", SettingsWorktrees, locales.Messages.SettingsCleanupArenaLanes, []string{"cleanup", "arena"}},
+	{"cleanup.keep-when", SettingsWorktrees, locales.Messages.SettingsCleanupKeepWhen, []string{"cleanup", "unpushed", "uncommitted"}},
+
+	{"integrations.github-issues", SettingsIntegrations, literalTitle("GitHub Issues"), []string{"github", "issues", "gh", "tasks"}},
+	{"integrations.linear", SettingsIntegrations, literalTitle("Linear"), []string{"linear", "issues", "tasks", "token"}},
+	{"integrations.jira", SettingsIntegrations, literalTitle("Jira"), []string{"jira", "atlassian", "issues", "tasks"}},
+
+	{"hosts.add", SettingsHosts, locales.Messages.HostAdd, []string{"host", "ssh", "remote"}},
+	{"hosts.pair", SettingsHosts, locales.Messages.HostPair, []string{"pair", "qr", "phone"}},
+	{"hosts.relay", SettingsHosts, locales.Messages.SettingsRelayEnabled, []string{"relay", "encrypted", "remote"}},
+	{"hosts.directory-sync", SettingsHosts, locales.Messages.DirSyncTitle, []string{"sync", "push", "pull"}},
+
+	{"access.connect-mcp", SettingsAccess, locales.Messages.AccessMCPConnect, []string{"mcp", "claude code", "codex"}},
+	{"access.create-invite", SettingsAccess, locales.Messages.AccessCreateInvite, []string{"invite", "share", "link"}},
+
+	{"tunnels.cloudflared", SettingsTunnels, literalTitle("cloudflared"), []string{"cloudflare", "tunnel", "https", "public url"}},
+	{"tunnels.tailscale", SettingsTunnels, literalTitle("tailscale"), []string{"funnel", "tunnel", "https", "public url"}},
+	{"hub.add-host", SettingsTunnels, locales.Messages.HubAddHost, []string{"hub", "connected hosts", "daemon url", "probe", "latency"}},
+	{"hub.directory-sync", SettingsTunnels, locales.Messages.DirSyncTitle, []string{"hub", "sync", "source", "target"}},
+	{"push.register-device", SettingsTunnels, locales.Messages.PushTitle, []string{"push", "expo", "webhook", "token", "device"}},
+
+	{"daemon.server-id", SettingsDaemon, literalTitle("Server ID"), []string{"daemon", "id"}},
+	{"daemon.version", SettingsDaemon, literalTitle("Daemon version"), []string{"daemon", "version"}},
+	{"daemon.host-machine", SettingsDaemon, literalTitle("Host machine"), []string{"daemon", "hostname", "os"}},
+	{"daemon.status", SettingsDaemon, locales.Messages.DaemonStatus, []string{"daemon", "restart", "stop", "pid"}},
+	{"daemon.cli", SettingsDaemon, locales.Messages.CliToolTitle, []string{"cli", "command line", "install"}},
+	{"daemon.service", SettingsDaemon, locales.Messages.DaemonRunAsService, []string{"daemon", "launchd", "systemd", "login"}},
+	{"daemon.keep-running", SettingsDaemon, locales.Messages.DaemonKeepRunning, []string{"daemon", "quit"}},
+	{"daemon.manage-built-in", SettingsDaemon, locales.Messages.DaemonManageBuiltIn, []string{"daemon", "built-in"}},
+	{"daemon.quit-guard", SettingsDaemon, locales.Messages.DaemonQuitGuard, []string{"quit", "confirm"}},
+	{"daemon.keep-awake", SettingsDaemon, locales.Messages.DaemonKeepAwake, []string{"sleep", "caffeinate", "awake"}},
+	{"daemon.running-work", SettingsDaemon, locales.Messages.DaemonRunningWork, []string{"daemon", "update", "busy"}},
+	{"daemon.update-restarts", SettingsDaemon, locales.Messages.DaemonUpdateRestartsPerDay, []string{"daemon", "update", "restart"}},
+	{"daemon.resource-warnings", SettingsDaemon, locales.Messages.SettingsHostPressure, []string{"memory", "disk", "cpu"}},
+	{"daemon.logs", SettingsDaemon, locales.Messages.DaemonLogs, []string{"daemon", "logs"}},
+	{"daemon.diagnostics", SettingsDaemon, locales.Messages.DiagnosticsTitle, []string{"diagnostics", "debug"}},
+
+	{"plugins.install", SettingsPlugins, locales.Messages.SettingsPluginInstall, []string{"plugin", "npm", "git"}},
+	{"plugins.enabled", SettingsPlugins, locales.Messages.PluginsGlobalTitle, []string{"plugin", "hooks"}},
+
+	{"about.version", SettingsAbout, locales.Messages.SettingsVersion, []string{"version", "build"}},
+	{"about.whats-new", SettingsAbout, locales.Messages.ShellWhatsNew, []string{"changelog", "release notes"}},
+	{"about.onboarding", SettingsAbout, locales.Messages.ShellOnboardWelcome, []string{"onboarding", "tour"}},
+	{"about.licenses", SettingsAbout, locales.Messages.SettingsLicenses, []string{"license", "open source", "notices"}},
+}
+
+// SettingByID returns the entry of SettingsIndex with the id.
+func SettingByID(id string) (SettingEntry, bool) {
+	for _, e := range SettingsIndex {
+		if e.ID == id {
+			return e, true
+		}
+	}
+	return SettingEntry{}, false
+}
+
+// ResolveSetting maps what OpenSetting takes to the section that shows it and the setting row to bring into view there ("" for none): a section id is that section, a setting id its section and row, and anything else General.
+func ResolveSetting(id string) (section, setting string) {
+	if IsSettingsSection(id) {
+		return id, ""
+	}
+	if e, ok := SettingByID(id); ok {
+		return e.Section, e.ID
+	}
+	return SettingsGeneral, ""
+}
+
+// settingHighlightTime is how long OpenSetting highlights the setting it brings into view.
+const settingHighlightTime = time.Second
+
+// OpenSetting shows Settings at id: a section of SettingsSections, including the ids earlier versions had, or a setting of SettingsIndex, which it scrolls into view in its section and highlights for a moment. An empty id opens Settings at the section it showed last.
+func (s *AppState) OpenSetting(id string) {
+	if id != "" {
+		section, setting := ResolveSetting(id)
+		s.SettingsSection.Set(section)
+		s.highlightSetting(setting)
+	}
+	s.ActiveNav.Set(NavSettings)
+}
+
+// highlightSetting marks the setting row of id until settingHighlightTime passes or another is marked; the app's clock times it.
+func (s *AppState) highlightSetting(id string) {
+	if s.stopSettingHighlight != nil {
+		s.stopSettingHighlight()
+		s.stopSettingHighlight = nil
+	}
+	s.SettingsHighlight.Set(id)
+	if id == "" {
+		return
+	}
+	s.stopSettingHighlight = s.Scope.AfterFunc(settingHighlightTime, func() {
+		if s.SettingsHighlight.GetUntracked() == id {
+			s.SettingsHighlight.Set("")
+		}
+	})
+}

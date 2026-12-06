@@ -1,0 +1,396 @@
+package state
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// Voice phases mirror Paseo's voice runtime (listening / submitting / waiting / playing); speaking is derived from VoiceSpeaking.
+const (
+	VoicePhaseIdle         = "idle"
+	VoicePhaseListening    = "listening"
+	VoicePhaseTranscribing = "transcribing"
+	VoicePhaseWaiting      = "waiting"
+)
+
+// dictationChunkSamples batches microphone callbacks into ~100 ms chunks before they go over the wire.
+const dictationChunkSamples = 1600
+
+// SpeechState holds client-side streaming dictation, voice-mode routing, and the local model list.
+type SpeechState struct {
+	Phase       *core.Signal[string]
+	UseAgent    *core.Signal[bool]
+	LocalModels *core.Signal[[]protocol.LocalSpeechModel]
+
+	mu           sync.Mutex
+	utterance    *utteranceStream
+	voiceAgentID string
+	polling      bool
+}
+
+func newSpeechState(cx *core.Scope) *SpeechState {
+	return &SpeechState{
+		Phase:       core.NewSignal(cx, VoicePhaseIdle),
+		UseAgent:    core.NewSignal(cx, false),
+		LocalModels: core.NewSignalFunc(cx, []protocol.LocalSpeechModel(nil), nil),
+	}
+}
+
+// VoiceAgentID returns the hidden voice-mode orchestration agent, if one is known.
+func (sp *SpeechState) VoiceAgentID() string {
+	sp.mu.Lock()
+	defer sp.mu.Unlock()
+	return sp.voiceAgentID
+}
+
+// trackVoiceAgent records the voice-mode orchestration agent and reports whether a snapshot belongs to it, so agent lists can hide it.
+func (s *AppState) trackVoiceAgent(a protocol.AgentSnapshot) bool {
+	if a.Labels[protocol.VoiceAgentLabel] == "" {
+		return false
+	}
+	if !a.Archived {
+		s.Speech.mu.Lock()
+		if s.Speech.voiceAgentID == "" {
+			s.Speech.voiceAgentID = a.ID
+		}
+		s.Speech.mu.Unlock()
+	}
+	return true
+}
+
+// utteranceStream feeds microphone audio for one utterance into a daemon dictation stream. If the daemon cannot stream, it falls back to a one-shot upload of the captured audio when the utterance ends.
+type utteranceStream struct {
+	chunks chan []int16
+	finish chan struct{}
+	cancel chan struct{}
+	once   sync.Once
+
+	mu      sync.Mutex
+	samples []int16
+}
+
+func (u *utteranceStream) push(chunk []int16) {
+	u.mu.Lock()
+	// Keep at most ~60 s of 16 kHz audio for the one-shot fallback.
+	if len(u.samples) < 16000*60 {
+		u.samples = append(u.samples, chunk...)
+	}
+	u.mu.Unlock()
+	select {
+	case u.chunks <- append([]int16(nil), chunk...):
+	default:
+		// The sender fell behind; the fallback buffer still has the audio but the live stream will miss it.
+	}
+}
+
+func (u *utteranceStream) sampleCount() int {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return len(u.samples)
+}
+
+func (u *utteranceStream) end(finish bool) {
+	u.once.Do(func() {
+		if finish {
+			close(u.finish)
+		} else {
+			close(u.cancel)
+		}
+	})
+}
+
+// streamingSite returns the speech site for the current mode and whether the daemon can stream it.
+func (s *AppState) streamingSite() (string, bool) {
+	site := protocol.SpeechSiteDictation
+	if s.VoiceModeEnabled.GetUntracked() {
+		site = protocol.SpeechSiteVoiceMode
+	}
+	st := s.SpeechStatus.GetUntracked()
+	ss := st.Dictation
+	if site == protocol.SpeechSiteVoiceMode {
+		ss = st.VoiceMode
+	}
+	if ss == nil {
+		// Older daemons without per-site status: stream whenever a server STT engine exists.
+		return site, st.STTProvider == "openai" || st.STTProvider == "whisper-cli"
+	}
+	return site, ss.Streaming
+}
+
+// beginUtterance starts streaming a new utterance; partial transcripts update the live transcript (and, outside voice mode, the composer draft).
+func (s *AppState) beginUtterance() *utteranceStream {
+	u := &utteranceStream{
+		chunks: make(chan []int16, 512),
+		finish: make(chan struct{}),
+		cancel: make(chan struct{}),
+	}
+	cl := s.Client()
+	site, streaming := s.streamingSite()
+	baseDraft := s.ComposerDraft.GetUntracked()
+	voiceMode := s.VoiceModeEnabled.GetUntracked()
+	go s.runUtterance(u, cl, site, streaming, baseDraft, voiceMode)
+	return u
+}
+
+func (s *AppState) runUtterance(u *utteranceStream, cl *client.Client, site string, streaming bool, baseDraft string, voiceMode bool) {
+	var ds *client.DictationStream
+	if cl != nil && streaming {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		var err error
+		ds, err = cl.StartDictationStream(ctx, client.DictationStreamOptions{
+			Site: site,
+			OnPartial: func(text string) {
+				s.Scope.Post(func() {
+					s.VoiceLiveTranscript.Set(text)
+					if !voiceMode {
+						s.ComposerDraft.Set(strings.TrimSpace(baseDraft + " " + text))
+					}
+				})
+			},
+		})
+		cancel()
+		if err != nil {
+			ds = nil
+		}
+	}
+
+	var batch []int16
+	flush := func() {
+		if ds != nil && len(batch) > 0 {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			if err := ds.Send(ctx, batch); err != nil {
+				ds.Cancel()
+				ds = nil
+			}
+			cancel()
+		}
+		batch = batch[:0]
+	}
+	for {
+		select {
+		case chunk := <-u.chunks:
+			batch = append(batch, chunk...)
+			if len(batch) >= dictationChunkSamples {
+				flush()
+			}
+		case <-u.cancel:
+			if ds != nil {
+				ds.Cancel()
+			}
+			return
+		case <-u.finish:
+			for drained := false; !drained; {
+				select {
+				case chunk := <-u.chunks:
+					batch = append(batch, chunk...)
+				default:
+					drained = true
+				}
+			}
+			flush()
+			if ds == nil {
+				u.mu.Lock()
+				captured := u.samples
+				u.mu.Unlock()
+				s.Scope.Post(func() { s.submitCapturedAudio(captured) })
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			text, err := ds.Finish(ctx)
+			cancel()
+			s.Scope.Post(func() {
+				if err != nil {
+					s.NotifyError(err.Error())
+					s.finishUtteranceUI()
+					return
+				}
+				s.deliverTranscript(baseDraft, text, voiceMode)
+			})
+			return
+		}
+	}
+}
+
+// finishUtteranceUI resets the transcript and phase after an utterance resolves.
+func (s *AppState) finishUtteranceUI() {
+	s.VoiceLiveTranscript.Set("")
+	if s.VoiceRecording.GetUntracked() {
+		s.Speech.Phase.Set(VoicePhaseListening)
+	} else {
+		s.Speech.Phase.Set(VoicePhaseIdle)
+	}
+}
+
+// deliverTranscript writes a final transcript into the composer, or in voice mode submits it to the selected agent or the voice assistant agent.
+func (s *AppState) deliverTranscript(baseDraft, text string, voiceMode bool) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		s.finishUtteranceUI()
+		return
+	}
+	s.VoiceLiveTranscript.Set("")
+	combined := strings.TrimSpace(baseDraft + " " + text)
+	if !voiceMode || !s.VoiceModeEnabled.GetUntracked() {
+		s.ComposerDraft.Set(combined)
+		s.finishUtteranceUI()
+		return
+	}
+	s.Speech.Phase.Set(VoicePhaseWaiting)
+	if s.Speech.UseAgent.GetUntracked() {
+		s.ComposerDraft.Set(baseDraft)
+		s.SendVoiceUtterance(text)
+		return
+	}
+	s.ComposerDraft.Set(combined)
+	s.SendPrompt(combined)
+}
+
+// voiceTurnEnded leaves the waiting phase once the agent a voice utterance went to finishes, fails, or is canceled.
+func (s *AppState) voiceTurnEnded(ev protocol.AgentStreamEvent) {
+	switch ev.Type {
+	case protocol.StreamTurnCompleted, protocol.StreamTurnFailed, protocol.StreamTurnCanceled:
+	default:
+		return
+	}
+	if s.Speech.Phase.GetUntracked() != VoicePhaseWaiting {
+		return
+	}
+	if ev.AgentID != s.SelectedAgentID.GetUntracked() && ev.AgentID != s.Speech.VoiceAgentID() {
+		return
+	}
+	s.finishUtteranceUI()
+}
+
+// wrapSpokenInput marks a voice-mode message as transcribed speech (Paseo voice-config.ts wrapSpokenInput).
+func wrapSpokenInput(text string) string {
+	return "<spoken-input>\n" + text + "\n</spoken-input>\n<instruction>This message was spoken by the user. Reply in concise plain language because your reply is read aloud.</instruction>"
+}
+
+// SendVoiceUtterance routes a voice-mode utterance to the workspace's hidden voice assistant agent, creating it on first use.
+func (s *AppState) SendVoiceUtterance(text string) {
+	cl := s.Client()
+	ws := s.SelectedWorkspace()
+	if cl == nil || ws == nil {
+		s.NotifyError("Not connected to a daemon")
+		s.finishUtteranceUI()
+		return
+	}
+	req := protocol.VoiceAgentEnsureRequest{WorkspaceID: ws.ID, Cwd: ws.Cwd}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		ag, err := cl.EnsureVoiceAgent(ctx, req)
+		if err == nil {
+			s.Speech.mu.Lock()
+			s.Speech.voiceAgentID = ag.ID
+			s.Speech.mu.Unlock()
+			_, err = cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: wrapSpokenInput(text), Queue: true})
+		}
+		if err != nil {
+			s.Scope.Post(func() {
+				s.NotifyError(err.Error())
+				s.finishUtteranceUI()
+			})
+		}
+	}()
+}
+
+// currentUtterance returns the live utterance, starting one when create is set.
+func (s *AppState) currentUtterance(create bool) *utteranceStream {
+	s.Speech.mu.Lock()
+	defer s.Speech.mu.Unlock()
+	if s.Speech.utterance == nil && create {
+		s.Speech.utterance = s.beginUtterance()
+	}
+	return s.Speech.utterance
+}
+
+// endUtterance finishes (or cancels) the live utterance and detaches it.
+func (s *AppState) endUtterance(finish bool) bool {
+	s.Speech.mu.Lock()
+	u := s.Speech.utterance
+	s.Speech.utterance = nil
+	s.Speech.mu.Unlock()
+	if u == nil {
+		return false
+	}
+	u.end(finish)
+	return true
+}
+
+// RefreshLocalSpeechModels loads the daemon's local model catalog and keeps polling while a download runs.
+func (s *AppState) RefreshLocalSpeechModels() {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	s.Speech.mu.Lock()
+	if s.Speech.polling {
+		s.Speech.mu.Unlock()
+		return
+	}
+	s.Speech.polling = true
+	s.Speech.mu.Unlock()
+	go func() {
+		defer func() {
+			s.Speech.mu.Lock()
+			s.Speech.polling = false
+			s.Speech.mu.Unlock()
+		}()
+		for {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			list, err := cl.ListLocalSpeechModels(ctx)
+			cancel()
+			if err != nil {
+				return
+			}
+			s.Scope.Post(func() { s.Speech.LocalModels.Set(list) })
+			downloading := false
+			for _, m := range list {
+				if m.Status == "downloading" {
+					downloading = true
+				}
+			}
+			if !downloading {
+				return
+			}
+			time.Sleep(time.Second)
+		}
+	}()
+}
+
+// DownloadLocalSpeechModel starts a model download on the daemon and tracks its progress.
+func (s *AppState) DownloadLocalSpeechModel(id string) {
+	s.localModelAction(id, func(ctx context.Context, cl *client.Client) error { return cl.DownloadLocalSpeechModel(ctx, id) })
+}
+
+// DeleteLocalSpeechModel removes a downloaded model from the daemon.
+func (s *AppState) DeleteLocalSpeechModel(id string) {
+	s.localModelAction(id, func(ctx context.Context, cl *client.Client) error { return cl.DeleteLocalSpeechModel(ctx, id) })
+}
+
+func (s *AppState) localModelAction(id string, fn func(context.Context, *client.Client) error) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		err := fn(ctx, cl)
+		cancel()
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(fmt.Sprintf("%s: %v", id, err))
+			}
+			s.RefreshLocalSpeechModels()
+			s.RefreshTunnelsAndHub()
+		})
+	}()
+}

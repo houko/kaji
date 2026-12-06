@@ -1,0 +1,292 @@
+package screens
+
+import (
+	"fmt"
+	"math"
+	"path/filepath"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// settingsNotificationSoundFile is the sound picker's entry that opens a file picker for a custom sound.
+const settingsNotificationSoundFile = "file"
+
+// settingsNotifications is Paseo's Settings > Notifications: a master switch, the system permission, sound (Orca's built-in or custom sound, with a volume where the app plays it itself, and a test notification), and which agent and terminal events notify this device.
+func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
+	prefs := app.NotificationPreferences
+	update := func(change func(*protocol.NotificationPreferences)) {
+		p := prefs()
+		change(&p)
+		app.SetNotificationPreferences(p)
+	}
+	disabled := func() bool { return !prefs().Enabled }
+	soundOff := func() bool { return disabled() || !app.NotificationSound.Get() }
+
+	const (
+		testPending = iota
+		testSent
+		testNotShown
+	)
+	testResult := core.NewSignal(cx, testPending)
+
+	// The system permission, read when the section opens and asked for when the user turns something on or presses Allow.
+	permission := core.NewSignal(cx, core.NotificationsUnavailable)
+	cx.NotificationPermission(permission.Set)
+	requestPermission := func() {
+		if permission.GetUntracked() == core.NotificationsNotAsked {
+			cx.RequestNotificationPermission(permission.Set)
+		}
+	}
+
+	eventRow := func(id string, title, detail func() string, get func(protocol.NotificationEventPreferences) bool, set func(*protocol.NotificationEventPreferences, bool)) core.Node {
+		return settingItem(cx, app, "notifications.event-"+id, ui.FormRow{
+			TitleFunc:  title,
+			DetailFunc: detail,
+			Control: ui.Switch{
+				TestID:    "settings-notify-" + id,
+				LabelFunc: title,
+				Disabled:  disabled,
+				Checked:   func() bool { return get(prefs().Events) },
+				OnChange: func(v bool) {
+					update(func(p *protocol.NotificationPreferences) { set(&p.Events, v) })
+					if v {
+						requestPermission()
+					}
+				},
+			},
+		})
+	}
+
+	return core.Group{
+		ui.FormSection{
+			TestID:    "settings-notifications",
+			TitleFunc: func() string { return locales.SettingsNotifications(cx) },
+			Children: []core.Node{
+				settingItem(cx, app, "notifications.enabled", ui.FormRow{
+					TitleFunc: func() string { return locales.NotifyEnabled(cx) },
+					DetailFunc: func() string {
+						if prefs().Enabled {
+							return locales.NotifyEnabledDetail(cx)
+						}
+						return locales.NotifyPausedDetail(cx)
+					},
+					Control: ui.Switch{
+						TestID:    "settings-notify-enabled",
+						LabelFunc: func() string { return locales.NotifyEnabled(cx) },
+						Checked:   func() bool { return prefs().Enabled },
+						OnChange: func(v bool) {
+							update(func(p *protocol.NotificationPreferences) { p.Enabled = v })
+							if v {
+								requestPermission()
+							}
+						},
+					},
+				}),
+				settingItem(cx, app, "notifications.permission", ui.FormRow{
+					TitleFunc: func() string { return locales.NotifyPermission(cx) },
+					DetailFunc: func() string {
+						if permission.Get() == core.NotificationsDenied {
+							return locales.NotifyPermissionDeniedHint(cx)
+						}
+						return ""
+					},
+					Value: func() string {
+						switch permission.Get() {
+						case core.NotificationsGranted:
+							return locales.NotifyPermissionGranted(cx)
+						case core.NotificationsDenied:
+							return locales.NotifyPermissionDenied(cx)
+						case core.NotificationsNotAsked:
+							return ""
+						}
+						return locales.NotifyPermissionUnavailable(cx)
+					},
+					Control: core.Show{
+						When: func() bool { return permission.Get() == core.NotificationsNotAsked },
+						Then: func(cx *core.Scope) core.Node {
+							return ui.Button{
+								TestID:   "settings-notify-allow",
+								TextFunc: func() string { return locales.NotifyPermissionAllow(cx) },
+								Variant:  ui.ButtonOutline,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { cx.RequestNotificationPermission(permission.Set) },
+							}
+						},
+					},
+				}),
+				settingItem(cx, app, "notifications.play-sound", ui.FormRow{
+					TitleFunc:  func() string { return locales.NotifyPlaySound(cx) },
+					DetailFunc: func() string { return locales.NotifyPlaySoundDetail(cx) },
+					Control: ui.Switch{
+						TestID:    "settings-notify-sound",
+						LabelFunc: func() string { return locales.NotifyPlaySound(cx) },
+						Disabled:  disabled,
+						Checked:   app.NotificationSound.Get,
+						OnChange:  func(v bool) { _ = app.NotificationSound.Set(v) },
+					},
+				}),
+				settingItem(cx, app, "notifications.sound", ui.FormRow{
+					TitleFunc: func() string { return locales.NotifySound(cx) },
+					Control: core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+						Children: []core.Node{
+							ui.Select[string]{
+								TestID:      "settings-notify-sound-picker",
+								LabelFunc:   func() string { return locales.NotifySound(cx) },
+								Disabled:    soundOff,
+								OptionsFunc: func() []ui.Option[string] { return notificationSoundOptions(cx, prefs().Sound) },
+								Value:       func() string { return prefs().Sound },
+								OnChange: func(v string) {
+									if v != settingsNotificationSoundFile {
+										update(func(p *protocol.NotificationPreferences) { p.Sound = v })
+										return
+									}
+									cx.PickFiles(core.PickFilesOptions{Title: locales.NotifySound(cx), Types: []string{"audio/*", ".mp3", ".wav", ".m4a", ".aac"}}, func(files []core.File, err error) {
+										if err == nil && len(files) == 1 && files[0].Path != "" {
+											update(func(p *protocol.NotificationPreferences) { p.Sound = files[0].Path })
+										}
+									})
+								},
+							},
+							core.Show{
+								When: func() bool { return prefs().Sound != protocol.NotificationSoundSystem },
+								Then: func(cx *core.Scope) core.Node {
+									return ui.IconButton{
+										TestID:    "settings-notify-sound-preview",
+										Icon:      lucide.Play,
+										Size:      26,
+										LabelFunc: func() string { return locales.NotifySoundPreview(cx) },
+										Disabled:  soundOff,
+										OnPress: func() {
+											// A sound the notification plays has no volume of the app's: preview it at full volume.
+											p := prefs()
+											if !app.AppPlaysNotificationSound(p.Sound) {
+												p.Volume = 1
+											}
+											app.PlayNotificationSound(p, func(err error) {
+												if err != nil {
+													app.NotifyError(locales.NotifySoundFailed(cx))
+												}
+											})
+										},
+									}
+								},
+							},
+						},
+					},
+				}),
+				core.Show{
+					When: func() bool { return app.AppPlaysNotificationSound(prefs().Sound) },
+					Then: func(cx *core.Scope) core.Node {
+						return settingItem(cx, app, "notifications.volume", ui.FormRow{
+							TitleFunc: func() string { return locales.NotifyVolume(cx) },
+							Value:     func() string { return fmt.Sprintf("%d%%", int(math.Round(prefs().Volume*100))) },
+							Control: ui.Slider{
+								TestID:    "settings-notify-volume",
+								LabelFunc: func() string { return locales.NotifyVolume(cx) },
+								Min:       0,
+								Max:       100,
+								Step:      5,
+								Disabled:  soundOff,
+								Value:     func() float64 { return math.Round(prefs().Volume * 100) },
+								OnChange:  func(v float64) { update(func(p *protocol.NotificationPreferences) { p.Volume = v / 100 }) },
+								Style:     core.Style{Width: core.Pt(160)},
+							},
+						})
+					},
+				},
+				settingItem(cx, app, "notifications.test", ui.FormRow{
+					TitleFunc: func() string { return locales.NotifyTest(cx) },
+					Value: func() string {
+						switch testResult.Get() {
+						case testSent:
+							return locales.NotifyTestSent(cx)
+						case testNotShown:
+							return locales.NotifyTestNotShown(cx)
+						}
+						return ""
+					},
+					Control: ui.Button{
+						TestID:   "settings-notify-test",
+						TextFunc: func() string { return locales.NotifyTestSend(cx) },
+						Icon:     lucide.BellRing,
+						Variant:  ui.ButtonOutline,
+						Size:     ui.SizeSmall,
+						Disabled: disabled,
+						OnPress: func() {
+							testResult.Set(testPending)
+							app.SendTestNotification(func(shown bool) {
+								if shown {
+									testResult.Set(testSent)
+								} else {
+									testResult.Set(testNotShown)
+								}
+								cx.NotificationPermission(permission.Set)
+							})
+						},
+					},
+				}),
+			},
+		},
+		ui.FormSection{
+			TitleFunc: func() string { return locales.NotifyEvents(cx) },
+			Children: []core.Node{
+				eventRow("agent-permission",
+					func() string { return locales.NotifyTitleAgentPermission(cx) },
+					func() string { return locales.NotifyAgentPermissionDetail(cx) },
+					func(e protocol.NotificationEventPreferences) bool { return e.AgentPermission },
+					func(e *protocol.NotificationEventPreferences, v bool) { e.AgentPermission = v }),
+				eventRow("agent-error",
+					func() string { return locales.NotifyAgentErrorLabel(cx) },
+					func() string { return locales.NotifyAgentErrorDetail(cx) },
+					func(e protocol.NotificationEventPreferences) bool { return e.AgentError },
+					func(e *protocol.NotificationEventPreferences, v bool) { e.AgentError = v }),
+				eventRow("agent-finished",
+					func() string { return locales.NotifyTitleAgentFinished(cx) },
+					func() string { return locales.NotifyAgentFinishedDetail(cx) },
+					func(e protocol.NotificationEventPreferences) bool { return e.AgentFinished },
+					func(e *protocol.NotificationEventPreferences, v bool) { e.AgentFinished = v }),
+				eventRow("terminal-needs-input",
+					func() string { return locales.NotifyTitleTerminalNeedsInput(cx) },
+					func() string { return locales.NotifyTerminalNeedsInputDetail(cx) },
+					func(e protocol.NotificationEventPreferences) bool { return e.TerminalNeedsInput },
+					func(e *protocol.NotificationEventPreferences, v bool) { e.TerminalNeedsInput = v }),
+				eventRow("terminal-finished",
+					func() string { return locales.NotifyTitleTerminalFinished(cx) },
+					func() string { return locales.NotifyTerminalFinishedDetail(cx) },
+					func(e protocol.NotificationEventPreferences) bool { return e.TerminalFinished },
+					func(e *protocol.NotificationEventPreferences, v bool) { e.TerminalFinished = v }),
+				settingItem(cx, app, "notifications.muted-urgent", ui.FormRow{
+					TitleFunc:  func() string { return locales.NotifyMutedUrgent(cx) },
+					DetailFunc: func() string { return locales.NotifyMutedUrgentDetail(cx) },
+					Control: ui.Switch{
+						TestID:    "settings-notify-muted-urgent",
+						LabelFunc: func() string { return locales.NotifyMutedUrgent(cx) },
+						Disabled:  disabled,
+						Checked:   func() bool { return prefs().MutedAllowUrgent },
+						OnChange:  func(v bool) { update(func(p *protocol.NotificationPreferences) { p.MutedAllowUrgent = v }) },
+					},
+				}),
+			},
+		},
+	}
+}
+
+// notificationSoundOptions lists the system sound, the built-in sounds and the custom file in use, if any, then the entry that picks a file.
+func notificationSoundOptions(cx *core.Scope, current string) []ui.Option[string] {
+	opts := []ui.Option[string]{
+		{Value: protocol.NotificationSoundSystem, LabelFunc: func() string { return locales.NotifySoundSystem(cx) }},
+		{Value: protocol.NotificationSoundChime, LabelFunc: func() string { return locales.NotifySoundChime(cx) }},
+		{Value: protocol.NotificationSoundBell, LabelFunc: func() string { return locales.NotifySoundBell(cx) }},
+		{Value: protocol.NotificationSoundPop, LabelFunc: func() string { return locales.NotifySoundPop(cx) }},
+	}
+	if current != protocol.NotificationSoundSystem && !protocol.NotificationSoundIsBuiltin(current) {
+		opts = append(opts, ui.Option[string]{Value: current, Label: filepath.Base(current)})
+	}
+	return append(opts, ui.Option[string]{Value: settingsNotificationSoundFile, LabelFunc: func() string { return locales.NotifySoundFile(cx) }})
+}

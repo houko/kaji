@@ -1,0 +1,31 @@
+.PHONY: dev dev-web test test-app check build cli
+
+# The NSGo target of this machine, such as macos_arm64 or linux_x64; override with TARGET=windows_x64 or a comma-separated list.
+TARGET ?= $(subst darwin,macos,$(shell go env GOOS))_$(subst amd64,x64,$(shell go env GOARCH))
+
+dev:
+	go tool nsgo dev apps/kaji
+
+dev-web:
+	go tool nsgo dev -target web apps/kaji
+
+test:
+	go test ./packages/protocol/...
+	go test ./packages/sshtunnel/...
+	go test ./packages/relay/...
+	go test ./packages/client/...
+	go test ./packages/daemon/...
+	go test ./apps/cli/...
+	go test ./apps/kaji/...
+
+test-app:
+	go tool nsgo test apps/kaji
+
+check:
+	go tool nsgo check apps/kaji
+
+build:
+	go tool nsgo build -target $(TARGET) apps/kaji
+
+cli:
+	go build -o bin/kaji ./apps/cli

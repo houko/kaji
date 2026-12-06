@@ -1,0 +1,538 @@
+package state
+
+import (
+	"context"
+	"encoding/base64"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// TrackWorkspaceTab ensures workspaceID appears in the open workspace tab bar.
+func (s *AppState) TrackWorkspaceTab(workspaceID string) {
+	if workspaceID == "" {
+		return
+	}
+	s.OpenWorkspaceTabs.Update(func(tabs []string) []string {
+		for _, id := range tabs {
+			if id == workspaceID {
+				return tabs
+			}
+		}
+		return append(append([]string(nil), tabs...), workspaceID)
+	})
+}
+
+// CloseWorkspaceTab removes a workspace from the open workspace tab bar.
+func (s *AppState) CloseWorkspaceTab(workspaceID string) {
+	tabs := s.OpenWorkspaceTabs.GetUntracked()
+	next := make([]string, 0, len(tabs))
+	for _, id := range tabs {
+		if id != workspaceID {
+			next = append(next, id)
+		}
+	}
+	s.OpenWorkspaceTabs.Set(next)
+	if s.SelectedWorkspaceID.GetUntracked() == workspaceID && len(next) > 0 {
+		s.SelectWorkspace(next[len(next)-1])
+	}
+}
+
+// SearchChats queries full-text conversation timelines across the daemon.
+func (s *AppState) SearchChats(query string) {
+	s.ChatSearchQuery.Set(query)
+	q := strings.TrimSpace(query)
+	if q == "" {
+		s.ChatSearchResults.Set(nil)
+		return
+	}
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		res, err := cl.SearchChats(ctx, protocol.SearchAgentsRequest{Query: q, Limit: 40})
+		if err != nil {
+			return
+		}
+		s.Scope.Post(func() {
+			if s.ChatSearchQuery.GetUntracked() == query {
+				s.ChatSearchResults.Set(res.Matches)
+			}
+		})
+	}()
+}
+
+// RemoveQueuedMessage withdraws a queued follow-up message from an agent.
+func (s *AppState) RemoveQueuedMessage(agentID, messageID string) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		ag, err := cl.RemoveQueuedMessage(ctx, agentID, messageID)
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			s.upsertAgent(ag)
+		})
+	}()
+}
+
+// SendQueuedMessageNow aborts any active turn and immediately dispatches a queued message.
+func (s *AppState) SendQueuedMessageNow(agentID, messageID string) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		ag, err := cl.SendQueuedMessageNow(ctx, agentID, messageID)
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			s.upsertAgent(ag)
+		})
+	}()
+}
+
+// ApplyProfile applies a saved AgentProfile to the composer (and active agent if selected).
+func (s *AppState) ApplyProfile(p protocol.AgentProfile) {
+	s.SelectedProfileID.Set(p.ID)
+	if p.Provider != "" {
+		s.ComposerProvider.Set(p.Provider)
+	}
+	if p.Model != "" {
+		s.ComposerModel.Set(p.Model)
+	}
+	if p.Mode != "" {
+		s.ComposerMode.Set(p.Mode)
+	}
+	if p.ThinkingOption != "" {
+		s.ComposerThinking.Set(p.ThinkingOption)
+	}
+	if p.ProviderOptions != nil {
+		s.ComposerOptions.Set(p.ProviderOptions)
+	}
+	if ag := s.SelectedAgent(); ag != nil {
+		s.UpdateActiveAgent(protocol.UpdateAgentRequest{
+			AgentID:         ag.ID,
+			Provider:        p.Provider,
+			Model:           p.Model,
+			Mode:            p.Mode,
+			ThinkingOption:  p.ThinkingOption,
+			ProviderOptions: p.ProviderOptions,
+		})
+	}
+	s.NotifyInfo("Applied profile: " + p.Name)
+}
+
+// RefreshUsage fetches provider quota, token, and spend usage across all sources.
+func (s *AppState) RefreshUsage(force bool) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		snaps, err := cl.UsageSnapshot(ctx, force)
+		if err != nil {
+			return
+		}
+		s.Scope.Post(func() {
+			s.UsageSnapshots.Set(snaps)
+		})
+	}()
+}
+
+// RefreshWorkflows loads saved YAML workflows and recent execution runs.
+func (s *AppState) RefreshWorkflows() {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		wfs, _ := cl.ListWorkflows(ctx)
+		runs, _ := cl.ListWorkflowRuns(ctx, "", 30)
+		s.Scope.Post(func() {
+			s.Workflows.Set(wfs)
+			s.WorkflowRuns.Set(runs)
+		})
+	}()
+}
+
+// RefreshTunnelsAndHub loads tunnel states, hub hosts, push devices, and speech status. It may be called from any goroutine (daemon events and action goroutines call it); the selected workspace is read on the graph goroutine through Scope.Post.
+func (s *AppState) RefreshTunnelsAndHub() {
+	s.Scope.Post(s.refreshTunnelsAndHub)
+}
+
+func (s *AppState) refreshTunnelsAndHub() {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	skillsCwd := s.selectedWorkspaceCwdUntracked()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		tuns, _ := cl.TunnelStatus(ctx)
+		hosts, _ := cl.ListHubHosts(ctx)
+		devs, _ := cl.ListPushDevices(ctx)
+		sp, _ := cl.SpeechStatus(ctx)
+		profs, _ := cl.ListProfiles(ctx)
+		skills, _ := cl.ListSkills(ctx, skillsCwd)
+		s.Scope.Post(func() {
+			s.Tunnels.Set(tuns)
+			s.HubHosts.Set(hosts)
+			s.PushDevices.Set(devs)
+			s.SpeechStatus.Set(sp)
+			s.Profiles.Set(profs)
+			s.Skills.Set(skills)
+		})
+	}()
+}
+
+// UpsertWorkflowRun inserts or updates a live workflow run from daemon push events.
+func (s *AppState) UpsertWorkflowRun(run protocol.WorkflowRun) {
+	s.WorkflowRuns.Update(func(list []protocol.WorkflowRun) []protocol.WorkflowRun {
+		out := append([]protocol.WorkflowRun(nil), list...)
+		for i := range out {
+			if out[i].ID == run.ID {
+				out[i] = run
+				return out
+			}
+		}
+		return append([]protocol.WorkflowRun{run}, out...)
+	})
+}
+
+// ToggleVoiceDictation starts or stops live speech recognition (NSGo native or microphone+Whisper STT) into ComposerDraft.
+func (s *AppState) ToggleVoiceDictation(cx *core.Scope) {
+	s.mu.Lock()
+	hasMic := s.micStream != nil
+	s.mu.Unlock()
+	if hasMic || s.UseServerSTT.GetUntracked() {
+		s.ToggleServerMicDictation()
+		return
+	}
+
+	if s.VoiceRecording.GetUntracked() {
+		s.mu.Lock()
+		sess := s.speechSession
+		s.speechSession = nil
+		s.mu.Unlock()
+		if sess != nil {
+			sess.Stop()
+		}
+		s.VoiceRecording.Set(false)
+		s.VoiceLiveTranscript.Set("")
+		return
+	}
+
+	baseDraft := s.ComposerDraft.GetUntracked()
+	sess, err := cx.StartSpeech(core.SpeechOptions{
+		Interim: true,
+		OnResult: func(text string, final bool) {
+			s.VoiceLiveTranscript.Set(text)
+			combined := strings.TrimSpace(baseDraft + " " + text)
+			s.ComposerDraft.Set(combined)
+			if final {
+				s.VoiceRecording.Set(false)
+				s.VoiceLiveTranscript.Set("")
+				if s.VoiceModeEnabled.GetUntracked() && strings.TrimSpace(text) != "" {
+					s.SendPrompt(combined)
+				}
+			}
+		},
+		OnEnd: func(text string, err error) {
+			s.VoiceRecording.Set(false)
+			s.VoiceLiveTranscript.Set("")
+			if err != nil {
+				s.NotifyError(err.Error())
+			}
+		},
+	})
+	if err != nil {
+		// Fall back to microphone capture + server Whisper STT if configured.
+		sp := s.SpeechStatus.GetUntracked()
+		if sp.STTProvider == "openai" || sp.STTProvider == "whisper-cli" {
+			s.ToggleServerMicDictation()
+			return
+		}
+		s.VoiceRecording.Set(true)
+		s.NotifyInfo("Voice dictation active (native speech unavailable on this target)")
+		return
+	}
+	s.mu.Lock()
+	s.speechSession = sess
+	s.mu.Unlock()
+	s.VoiceRecording.Set(true)
+	s.NotifyInfo("Listening… speak into your microphone")
+}
+
+// SpeakText asks the daemon TTS engine (OpenAI TTS / macOS say / espeak) to speak text aloud,
+// playing returned WAV audio through NSGo's cross-platform audio.Output.
+func (s *AppState) SpeakText(text string) {
+	cl := s.Client()
+	if cl == nil || strings.TrimSpace(text) == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		res, err := cl.SpeechSynthesize(ctx, protocol.SpeechSynthesizeRequest{Text: text})
+		if err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		if res.AudioBase64 != "" {
+			wavBytes, derr := base64.StdEncoding.DecodeString(res.AudioBase64)
+			if derr != nil {
+				s.Scope.Post(func() { s.NotifyError("invalid TTS WAV payload: " + derr.Error()) })
+				return
+			}
+			s.Scope.Post(func() {
+				if perr := s.PlayWAVBytes(wavBytes); perr != nil {
+					s.NotifyError("audio playback: " + perr.Error())
+				}
+			})
+		}
+	}()
+}
+
+// OpenFileLink resolves a file path (optionally with :line suffix) from an assistant message and opens it in the Editor.
+func (s *AppState) OpenFileLink(rawPath string) {
+	ws := s.SelectedWorkspace()
+	if ws == nil || strings.TrimSpace(rawPath) == "" {
+		return
+	}
+	clean := strings.TrimSpace(rawPath)
+	clean = strings.TrimPrefix(clean, "file://")
+	if idx := strings.IndexByte(clean, '#'); idx >= 0 {
+		clean = clean[:idx]
+	}
+	// Strip trailing :line or :line:col suffix
+	if parts := strings.Split(clean, ":"); len(parts) >= 2 {
+		if _, err := filepath.Match("[0-9]*", parts[1]); err == nil && len(parts[1]) > 0 && parts[1][0] >= '0' && parts[1][0] <= '9' {
+			clean = parts[0]
+		}
+	}
+	if filepath.IsAbs(clean) {
+		if rel, err := filepath.Rel(ws.Cwd, clean); err == nil && !strings.HasPrefix(rel, "..") {
+			clean = rel
+		}
+	}
+	clean = filepath.ToSlash(strings.TrimPrefix(clean, "./"))
+	s.OpenFile(clean)
+}
+
+// CreateOrUpdateLabel creates or updates a colored workspace label on the daemon.
+func (s *AppState) CreateOrUpdateLabel(id, name, color string) {
+	cl := s.Client()
+	if cl == nil || strings.TrimSpace(name) == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		lbl, err := cl.SaveLabel(ctx, protocol.WorkspaceLabel{ID: id, Name: strings.TrimSpace(name), Color: color})
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			s.upsertLabel(lbl)
+		})
+	}()
+}
+
+// ToggleWorkspaceLabel assigns or removes a label on a workspace.
+func (s *AppState) ToggleWorkspaceLabel(workspaceID, labelID string, assigned bool) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	var current []string
+	for _, w := range s.Workspaces.GetUntracked() {
+		if w.ID == workspaceID {
+			current = append(current, w.LabelIDs...)
+			break
+		}
+	}
+	next := make([]string, 0, len(current)+1)
+	seen := false
+	for _, id := range current {
+		if id == labelID {
+			seen = true
+			if assigned {
+				next = append(next, id)
+			}
+			continue
+		}
+		next = append(next, id)
+	}
+	if assigned && !seen {
+		next = append(next, labelID)
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		ws, err := cl.AssignLabels(ctx, workspaceID, next)
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			s.upsertWorkspace(ws)
+		})
+	}()
+}
+
+// DeleteLabel removes a workspace label from the daemon.
+func (s *AppState) DeleteLabel(labelID string) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		if err := cl.DeleteLabel(ctx, labelID); err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		s.Scope.Post(func() {
+			s.Labels.Update(func(list []protocol.WorkspaceLabel) []protocol.WorkspaceLabel {
+				next := make([]protocol.WorkspaceLabel, 0, len(list))
+				for _, l := range list {
+					if l.ID != labelID {
+						next = append(next, l)
+					}
+				}
+				return next
+			})
+			if s.SelectedLabelID.GetUntracked() == labelID {
+				s.SelectedLabelID.Set("")
+			}
+		})
+	}()
+}
+
+// AnswerQuestion sends a structured question or plan approval response back to a paused agent; an agent of another host, which Home lists beside the active host's, hears it through that host.
+func (s *AppState) AnswerQuestion(req protocol.QuestionAnswerRequest) {
+	if h, ok := s.remoteHostOf(req.AgentID); ok {
+		s.clearQuestionDraft(req.QuestionID)
+		s.routeToRemote(h, protocol.MsgAgentQuestionAnswerReq, req, func(a *protocol.AgentSnapshot) {
+			a.PendingQuestions = slices.DeleteFunc(slices.Clone(a.PendingQuestions), func(q protocol.AgentQuestionRequest) bool { return q.ID == req.QuestionID })
+		}, req.AgentID)
+		return
+	}
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := cl.AnswerQuestion(ctx, req); err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		s.Scope.Post(func() { s.clearQuestionDraft(req.QuestionID) })
+	}()
+}
+
+// RewindAgentWithMode rewinds conversation, files (via git checkpoint), or both back to toSeq.
+func (s *AppState) RewindAgentWithMode(agentID string, toSeq int64, mode string) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	// Rewinding the conversation at a prompt removes that prompt; like Paseo, hand its text back to the composer so it can be edited and resent.
+	restoreDraft := ""
+	if target := s.RewindTargetRow.GetUntracked(); target != nil && target.Sequence == toSeq && mode != "files" && target.Item.Type == protocol.TimelineUserMessage {
+		restoreDraft = strings.TrimPrefix(target.Item.Text, "[Steer] ")
+	}
+	go func() {
+		// A native provider rewind starts the provider's own tooling, so it gets longer than a plain request.
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if _, err := cl.RewindAgent(ctx, protocol.RewindAgentRequest{
+			AgentID:     agentID,
+			ToSequence:  toSeq,
+			RewindFiles: mode == "files" || mode == "both",
+			Mode:        mode,
+		}); err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		s.LoadTimeline(agentID)
+		s.Scope.Post(func() {
+			if ws := s.SelectedWorkspace(); ws != nil {
+				s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+			}
+			s.RewindTargetRow.Set(nil)
+			if restoreDraft != "" && s.SelectedAgentID.GetUntracked() == agentID && strings.TrimSpace(s.ComposerDraft.GetUntracked()) == "" {
+				s.ComposerDraft.Set(restoreDraft)
+			}
+			s.NotifyInfo("Rewound (" + mode + ")")
+		})
+	}()
+}
+
+// SubagentsOf returns all child subagents spawned by parentAgentID.
+func (s *AppState) SubagentsOf(parentAgentID string) []protocol.AgentSnapshot {
+	if parentAgentID == "" {
+		return nil
+	}
+	var out []protocol.AgentSnapshot
+	for _, a := range s.Agents.Get() {
+		if a.ParentAgentID == parentAgentID {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// ConnectToHubHost switches the active live connection to a registered Hub ConnectedHost.
+func (s *AppState) ConnectToHubHost(h protocol.ConnectedHost) {
+	s.ConnectHost(hubHostEntry(h))
+	s.NotifyInfo("Switched host: " + h.Name)
+}
+
+// hubHostEntry is the host entry the app connects to a registered Hub ConnectedHost with: its WebSocket URL, or its relay with E2EE.
+func hubHostEntry(h protocol.ConnectedHost) HostEntry {
+	wsURL := strings.TrimSpace(h.URL)
+	if strings.HasPrefix(wsURL, "http://") {
+		wsURL = "ws://" + strings.TrimPrefix(wsURL, "http://")
+	} else if strings.HasPrefix(wsURL, "https://") {
+		wsURL = "wss://" + strings.TrimPrefix(wsURL, "https://")
+	}
+	if !strings.HasSuffix(wsURL, "/ws") {
+		wsURL = strings.TrimRight(wsURL, "/") + "/ws"
+	}
+	return HostEntry{
+		ID:       h.ID,
+		Name:     h.Name,
+		URL:      wsURL,
+		RelayURL: h.RelayURL,
+		PubKey:   h.PublicKey,
+		Token:    h.AuthToken,
+	}
+}

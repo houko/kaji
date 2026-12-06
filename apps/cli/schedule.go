@@ -1,0 +1,606 @@
+//go:build !js
+
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// scheduleCadenceFlags are shared by schedule and heartbeat create/update.
+type scheduleCadenceFlags struct {
+	every, cron, timezone string
+}
+
+func (f *scheduleCadenceFlags) register(cmd *cobra.Command) {
+	cmd.Flags().StringVar(&f.every, "every", "", "Fixed interval cadence (e.g. 30m, 2h, 1d)")
+	cmd.Flags().StringVar(&f.cron, "cron", "", "Cron cadence expression (e.g. '0 9 * * 1-5')")
+	cmd.Flags().StringVar(&f.timezone, "timezone", "", "IANA time zone for --cron (default: daemon local time)")
+}
+
+// apply writes the cadence into sc; required=false leaves the cadence untouched when no flag is set.
+func (f *scheduleCadenceFlags) apply(sc *protocol.Schedule, required bool) error {
+	every, cronExpr, tz := strings.TrimSpace(f.every), strings.TrimSpace(f.cron), strings.TrimSpace(f.timezone)
+	if every != "" && cronExpr != "" {
+		return errors.New("specify at most one of --every or --cron")
+	}
+	if tz != "" && cronExpr == "" {
+		return errors.New("--timezone can only be used with --cron")
+	}
+	switch {
+	case every != "":
+		d, err := protocol.ParseEveryDuration(every)
+		if err != nil {
+			return err
+		}
+		sc.EveryMs, sc.Cron, sc.Timezone = d.Milliseconds(), "", ""
+	case cronExpr != "":
+		sc.EveryMs, sc.Cron, sc.Timezone = 0, cronExpr, tz
+	case required:
+		return errors.New("specify exactly one of --every or --cron")
+	}
+	return nil
+}
+
+func parseExpiresIn(raw string) (*time.Time, error) {
+	d, err := protocol.ParseEveryDuration(raw)
+	if err != nil {
+		return nil, fmt.Errorf("--expires-in: %w", err)
+	}
+	t := time.Now().UTC().Add(d)
+	return &t, nil
+}
+
+// applyPreRunFlags sets the schedule's pre-run gate from --pre-run (empty removes it) and --pre-run-timeout (0 clears it); flags that were not given leave that part unchanged.
+func applyPreRunFlags(sc *protocol.Schedule, changed func(string) bool, command string, timeout time.Duration) error {
+	if changed("pre-run") {
+		if strings.TrimSpace(command) == "" {
+			sc.PreRun = nil
+		} else {
+			hook := protocol.ScheduleHook{Command: strings.TrimSpace(command)}
+			if sc.PreRun != nil {
+				hook.TimeoutMs = sc.PreRun.TimeoutMs
+			}
+			sc.PreRun = &hook
+		}
+	}
+	if !changed("pre-run-timeout") {
+		return nil
+	}
+	if timeout < 0 {
+		return errors.New("--pre-run-timeout must not be negative")
+	}
+	if sc.PreRun == nil {
+		return errors.New("--pre-run-timeout needs a --pre-run command")
+	}
+	sc.PreRun.TimeoutMs = int(timeout.Milliseconds())
+	return nil
+}
+
+// runStatusLabel adds how a finished silent or gated run ended to its status: quiet, alerted or transient.
+func runStatusLabel(r protocol.ScheduleRun) string {
+	switch {
+	case r.Quiet():
+		return r.Status + " (quiet)"
+	case r.Notified:
+		return r.Status + " (alerted)"
+	case r.Status == protocol.ScheduleRunFailed && r.Hook != nil && r.Hook.Transient:
+		return r.Status + " (transient)"
+	}
+	return r.Status
+}
+
+// deferredLabel describes a schedule whose runs keep being deferred, e.g. "3 times since 2026-12-01 09:00 (agent-running), retry 09:15"; "" when it is not deferred.
+func deferredLabel(d *protocol.ScheduleDeferral) string {
+	if d == nil {
+		return ""
+	}
+	return fmt.Sprintf("%d times since %s (%s), retry %s", d.Count, formatOptTime(&d.Since), d.LastReason, formatOptTime(&d.RetryAt))
+}
+
+func scheduleStatus(sc protocol.Schedule) string {
+	switch {
+	case sc.Completed:
+		return "completed"
+	case sc.Paused:
+		return "paused"
+	}
+	return "active"
+}
+
+func scheduleTarget(sc protocol.Schedule) string {
+	if sc.TargetsAgent() {
+		return "agent:" + shortID(sc.TargetAgentID)
+	}
+	target := "new-agent:" + sc.Provider
+	if sc.Model != "" {
+		target += "/" + sc.Model
+	}
+	return target
+}
+
+func shortID(id string) string {
+	if len(id) > 12 {
+		return id[:12]
+	}
+	return id
+}
+
+func formatOptTime(t *time.Time) string {
+	if t == nil || t.IsZero() {
+		return "-"
+	}
+	return t.Local().Format("2006-01-02 15:04")
+}
+
+func printScheduleRow(sc protocol.Schedule) {
+	fmt.Printf("%-16s %-10s %-24s %-22s %-17s %s\n", sc.ID, scheduleStatus(sc), sc.CadenceLabel(), scheduleTarget(sc), formatOptTime(sc.NextRunAt), sc.Name)
+}
+
+func withScheduleClient(fn func(ctx context.Context, cl *client.Client) error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cl, err := dialClient(ctx, client.EventHandlers{})
+	if err != nil {
+		return err
+	}
+	defer cl.Close()
+	return fn(ctx, cl)
+}
+
+func findSchedule(ctx context.Context, cl *client.Client, id string) (protocol.Schedule, error) {
+	list, err := cl.ListSchedules(ctx)
+	if err != nil {
+		return protocol.Schedule{}, err
+	}
+	for _, sc := range list {
+		if sc.ID == id {
+			return sc, nil
+		}
+	}
+	return protocol.Schedule{}, fmt.Errorf("schedule %q not found", id)
+}
+
+func newScheduleCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "schedule", Short: "Manage recurring scheduled agents"}
+	cmd.AddCommand(
+		newScheduleCreateCmd(),
+		newScheduleLsCmd(),
+		newScheduleInspectCmd(),
+		newScheduleLogsCmd(),
+		newSchedulePauseCmd(true),
+		newSchedulePauseCmd(false),
+		newScheduleDeleteCmd(),
+		newScheduleRunOnceCmd(),
+		newScheduleUpdateCmd(),
+		newScheduleHooksCmd(),
+	)
+	return cmd
+}
+
+func newScheduleCreateCmd() *cobra.Command {
+	var cadence scheduleCadenceFlags
+	var triggers scheduleTriggerFlags
+	var name, provider, mode, thinking, cwd, isolation, expiresIn string
+	var maxRuns int
+	var runNow, archiveOnFinish, silent bool
+	var preRun string
+	var preRunTimeout time.Duration
+	c := &cobra.Command{
+		Use:   "create <prompt>",
+		Short: "Create a schedule that starts a new agent on each run, on a cadence, on webhook deliveries or PR changes",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			sc := protocol.Schedule{
+				Name:            name,
+				Prompt:          strings.Join(args, " "),
+				Mode:            mode,
+				ThinkingOption:  thinking,
+				Isolation:       isolation,
+				ArchiveOnFinish: archiveOnFinish,
+				MaxRuns:         maxRuns,
+			}
+			if err := triggers.apply(&sc, cmd.Flags().Changed); err != nil {
+				return err
+			}
+			// A schedule with a webhook or PR trigger may run on its events alone.
+			if err := cadence.apply(&sc, !sc.HasTrigger()); err != nil {
+				return err
+			}
+			if err := applyPreRunFlags(&sc, cmd.Flags().Changed, preRun, preRunTimeout); err != nil {
+				return err
+			}
+			// A gated schedule is a check: it stays silent unless --silent=false says otherwise.
+			sc.Silent = sc.PreRun != nil
+			if cmd.Flags().Changed("silent") {
+				sc.Silent = silent
+			}
+			// provider/model shorthand, e.g. codex/gpt-5.4
+			sc.Provider, sc.Model, _ = strings.Cut(provider, "/")
+			if cwd == "" {
+				if flagHost != "" {
+					return errors.New("--cwd is required with --host (the local directory does not exist on the remote daemon)")
+				}
+				cwd, _ = os.Getwd()
+			}
+			sc.Cwd = cwd
+			if maxRuns < 0 {
+				return errors.New("--max-runs must be a positive integer")
+			}
+			if expiresIn != "" {
+				exp, err := parseExpiresIn(expiresIn)
+				if err != nil {
+					return err
+				}
+				sc.ExpiresAt = exp
+			}
+			return withScheduleClient(func(ctx context.Context, cl *client.Client) error {
+				saved, err := cl.CreateSchedule(ctx, sc)
+				if err != nil {
+					return err
+				}
+				if runNow {
+					if _, err := cl.RunScheduleOnce(ctx, saved.ID); err != nil {
+						return err
+					}
+				}
+				if structuredOutput() {
+					printOutput(saved, nil)
+					return nil
+				}
+				fmt.Printf("Created schedule %s (%s)\n", saved.ID, saved.CadenceLabel())
+				return printNewWebhook(ctx, cl, saved)
+			})
+		},
+	}
+	cadence.register(c)
+	triggers.register(c, false)
+	c.Flags().StringVar(&name, "name", "", "Schedule name")
+	c.Flags().StringVar(&provider, "provider", "claude", "Agent provider, or provider/model (e.g. codex/gpt-5.4)")
+	c.Flags().StringVar(&mode, "mode", "", "Provider-specific mode")
+	c.Flags().StringVar(&thinking, "thinking", "", "Thinking option ID")
+	c.Flags().StringVar(&cwd, "cwd", "", "Working directory (default: current; required with --host)")
+	c.Flags().StringVar(&isolation, "isolation", "", "Create a workspace per run: local or worktree")
+	c.Flags().BoolVar(&runNow, "run-now", false, "Fire one immediate run on creation")
+	c.Flags().BoolVar(&archiveOnFinish, "archive-on-finish", false, "Archive each run's agent and per-run workspace when the run ends")
+	c.Flags().IntVar(&maxRuns, "max-runs", 0, "Complete the schedule after this many runs")
+	c.Flags().StringVar(&expiresIn, "expires-in", "", "Complete the schedule after this duration (e.g. 7d)")
+	registerPreRunFlags(c, &preRun, &preRunTimeout, &silent)
+	return c
+}
+
+func registerPreRunFlags(c *cobra.Command, preRun *string, preRunTimeout *time.Duration, silent *bool) {
+	c.Flags().StringVar(preRun, "pre-run", "", "Shell command run before each run with the run context as JSON on stdin: exit 0 starts the agent, exit 2 skips the run, anything else fails it")
+	c.Flags().DurationVar(preRunTimeout, "pre-run-timeout", 0, "Kill the pre-run command and fail the run after this long (0: no timeout)")
+	c.Flags().BoolVar(silent, "silent", false, "Successful runs do not notify; the agent calls schedule_notify when you must look (default: on with --pre-run)")
+}
+
+func newScheduleLsCmd() *cobra.Command {
+	var all bool
+	c := &cobra.Command{
+		Use:   "ls",
+		Short: "List new-agent schedules",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withScheduleClient(func(ctx context.Context, cl *client.Client) error {
+				list, err := cl.ListSchedules(ctx)
+				if err != nil {
+					return err
+				}
+				out := make([]protocol.Schedule, 0, len(list))
+				for _, sc := range list {
+					if all || !sc.TargetsAgent() {
+						out = append(out, sc)
+					}
+				}
+				printOutput(out, func() {
+					if len(out) == 0 {
+						fmt.Println("No schedules configured.")
+						return
+					}
+					fmt.Printf("%-16s %-10s %-24s %-22s %-17s %s\n", "ID", "STATUS", "CADENCE", "TARGET", "NEXT RUN", "NAME")
+					for _, sc := range out {
+						printScheduleRow(sc)
+					}
+				})
+				return nil
+			})
+		},
+	}
+	c.Flags().BoolVar(&all, "all", false, "Include heartbeats that target existing agents")
+	return c
+}
+
+func newScheduleInspectCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "inspect <id>",
+		Short: "Show a schedule's configuration and state",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withScheduleClient(func(ctx context.Context, cl *client.Client) error {
+				sc, err := findSchedule(ctx, cl, args[0])
+				if err != nil {
+					return err
+				}
+				printOutput(sc, func() {
+					rows := [][2]string{
+						{"ID", sc.ID}, {"Name", sc.Name}, {"Status", scheduleStatus(sc)},
+						{"Cadence", sc.CadenceLabel()}, {"Target", scheduleTarget(sc)}, {"Cwd", sc.Cwd},
+						{"Mode", sc.Mode}, {"Thinking", sc.ThinkingOption}, {"Isolation", sc.Isolation},
+						{"Archive on finish", fmt.Sprint(sc.ArchiveOnFinish)},
+						{"Pre-run", preRunLabel(sc)}, {"Silent", fmt.Sprint(sc.Silent)}, {"Triggers", triggersLabel(sc)},
+						{"Runs", runsLabel(sc)}, {"Expires", formatOptTime(sc.ExpiresAt)},
+						{"Next run", formatOptTime(sc.NextRunAt)}, {"Last run", formatOptTime(sc.LastRunAt) + " " + sc.LastStatus},
+						{"Deferred", deferredLabel(sc.Deferred)},
+						{"Prompt", sc.Prompt},
+					}
+					for _, r := range rows {
+						if strings.TrimSpace(r[1]) == "" {
+							continue
+						}
+						fmt.Printf("%-18s %s\n", r[0]+":", r[1])
+					}
+				})
+				return nil
+			})
+		},
+	}
+}
+
+func preRunLabel(sc protocol.Schedule) string {
+	if sc.PreRun == nil {
+		return ""
+	}
+	if sc.PreRun.TimeoutMs > 0 {
+		return fmt.Sprintf("%s (timeout %s)", sc.PreRun.Command, time.Duration(sc.PreRun.TimeoutMs)*time.Millisecond)
+	}
+	return sc.PreRun.Command
+}
+
+func runsLabel(sc protocol.Schedule) string {
+	if sc.MaxRuns > 0 {
+		return fmt.Sprintf("%d/%d", sc.RunCount, sc.MaxRuns)
+	}
+	return fmt.Sprint(sc.RunCount)
+}
+
+func newScheduleLogsCmd() *cobra.Command {
+	var limit int
+	c := &cobra.Command{
+		Use:   "logs <id>",
+		Short: "Show recent schedule run logs",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withScheduleClient(func(ctx context.Context, cl *client.Client) error {
+				runs, err := cl.ScheduleLogs(ctx, args[0], limit)
+				if err != nil {
+					return err
+				}
+				printOutput(runs, func() {
+					if len(runs) == 0 {
+						fmt.Println("No runs yet.")
+						return
+					}
+					for _, r := range runs {
+						detail := r.Error
+						if detail == "" {
+							detail = firstLine(r.Summary)
+						}
+						if r.Trigger != nil {
+							detail = strings.TrimSpace("[" + r.Trigger.Label() + "] " + detail)
+						}
+						fmt.Printf("%-14s %-22s %-17s %-14s %s\n", r.ID, runStatusLabel(r), r.StartedAt.Local().Format("2006-01-02 15:04"), shortID(r.AgentID), detail)
+					}
+				})
+				return nil
+			})
+		},
+	}
+	c.Flags().IntVar(&limit, "limit", 20, "Maximum number of runs")
+	return c
+}
+
+func newSchedulePauseCmd(pause bool) *cobra.Command {
+	use, short, verb := "pause <id>", "Pause a schedule", "Paused"
+	if !pause {
+		use, short, verb = "resume <id>", "Resume a paused schedule", "Resumed"
+	}
+	return &cobra.Command{
+		Use:   use,
+		Short: short,
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withScheduleClient(func(ctx context.Context, cl *client.Client) error {
+				sc, err := findSchedule(ctx, cl, args[0])
+				if err != nil {
+					return err
+				}
+				if sc.Completed {
+					return fmt.Errorf("schedule %s is already completed", sc.ID)
+				}
+				sc.Paused = pause
+				saved, err := cl.UpdateSchedule(ctx, sc)
+				if err != nil {
+					return err
+				}
+				printOutput(saved, func() { fmt.Printf("%s schedule %s\n", verb, saved.ID) })
+				return nil
+			})
+		},
+	}
+}
+
+func newScheduleDeleteCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "delete <id>",
+		Short: "Delete a schedule and its run history",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withScheduleClient(func(ctx context.Context, cl *client.Client) error {
+				if _, err := findSchedule(ctx, cl, args[0]); err != nil {
+					return err
+				}
+				if err := cl.DeleteSchedule(ctx, args[0]); err != nil {
+					return err
+				}
+				printOutput(map[string]any{"id": args[0], "deleted": true}, func() { fmt.Printf("Deleted schedule %s\n", args[0]) })
+				return nil
+			})
+		},
+	}
+}
+
+func newScheduleRunOnceCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "run-once <id>",
+		Short: "Trigger a single run without affecting the cadence",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withScheduleClient(func(ctx context.Context, cl *client.Client) error {
+				run, err := cl.RunScheduleOnce(ctx, args[0])
+				if err != nil {
+					return err
+				}
+				printOutput(run, func() {
+					fmt.Printf("Started run %s (%s)", run.ID, run.Status)
+					if run.Error != "" {
+						fmt.Printf(": %s", run.Error)
+					}
+					fmt.Println()
+				})
+				return nil
+			})
+		},
+	}
+}
+
+func newScheduleUpdateCmd() *cobra.Command {
+	var cadence scheduleCadenceFlags
+	var triggers scheduleTriggerFlags
+	var name, prompt, provider, model, mode, cwd, isolation, expiresIn string
+	var maxRuns int
+	var archiveOnFinish, clearMaxRuns, clearExpires, silent bool
+	var preRun string
+	var preRunTimeout time.Duration
+	c := &cobra.Command{
+		Use:   "update <id>",
+		Short: "Update an existing schedule in place",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			changed := func(flag string) bool { return cmd.Flags().Changed(flag) }
+			anyChanged := false
+			for _, f := range []string{"every", "cron", "timezone", "name", "prompt", "provider", "model", "mode", "cwd", "isolation", "archive-on-finish", "max-runs", "no-max-runs", "expires-in", "no-expires-in", "pre-run", "pre-run-timeout", "silent"} {
+				anyChanged = anyChanged || changed(f)
+			}
+			anyChanged = anyChanged || triggers.any(changed)
+			if !anyChanged {
+				return errors.New("specify at least one field to update")
+			}
+			return withScheduleClient(func(ctx context.Context, cl *client.Client) error {
+				sc, err := findSchedule(ctx, cl, args[0])
+				if err != nil {
+					return err
+				}
+				if changed("timezone") && !changed("cron") && sc.EveryMs == 0 {
+					sc.Timezone = strings.TrimSpace(cadence.timezone)
+				} else if err := cadence.apply(&sc, false); err != nil {
+					return err
+				}
+				newAgentOnly := changed("provider") || changed("model") || changed("mode") || changed("cwd") || changed("isolation") || changed("archive-on-finish")
+				if newAgentOnly && sc.TargetsAgent() {
+					return errors.New("--provider/--model/--mode/--cwd/--isolation/--archive-on-finish only apply to new-agent schedules")
+				}
+				if changed("name") {
+					sc.Name = name
+				}
+				if changed("prompt") {
+					sc.Prompt = prompt
+				}
+				if changed("provider") {
+					p, m, hasModel := strings.Cut(provider, "/")
+					sc.Provider = p
+					if hasModel {
+						sc.Model = m
+					}
+				}
+				if changed("model") {
+					sc.Model = model
+				}
+				if changed("mode") {
+					sc.Mode = mode
+				}
+				if changed("cwd") {
+					sc.Cwd = cwd
+				}
+				if changed("isolation") {
+					sc.Isolation = isolation
+				}
+				if changed("archive-on-finish") {
+					sc.ArchiveOnFinish = archiveOnFinish
+				}
+				if err := applyPreRunFlags(&sc, changed, preRun, preRunTimeout); err != nil {
+					return err
+				}
+				if changed("silent") {
+					sc.Silent = silent
+				}
+				hadWebhook := sc.Webhook != nil
+				if err := triggers.apply(&sc, changed); err != nil {
+					return err
+				}
+				switch {
+				case clearMaxRuns:
+					sc.MaxRuns = 0
+				case changed("max-runs"):
+					if maxRuns <= 0 {
+						return errors.New("--max-runs must be a positive integer")
+					}
+					sc.MaxRuns = maxRuns
+				}
+				switch {
+				case clearExpires:
+					sc.ExpiresAt = nil
+				case expiresIn != "":
+					exp, err := parseExpiresIn(expiresIn)
+					if err != nil {
+						return err
+					}
+					sc.ExpiresAt = exp
+				}
+				saved, err := cl.UpdateSchedule(ctx, sc)
+				if err != nil {
+					return err
+				}
+				if structuredOutput() || hadWebhook {
+					printOutput(saved, func() { fmt.Printf("Updated schedule %s (%s)\n", saved.ID, saved.CadenceLabel()) })
+					return nil
+				}
+				fmt.Printf("Updated schedule %s (%s)\n", saved.ID, saved.CadenceLabel())
+				return printNewWebhook(ctx, cl, saved)
+			})
+		},
+	}
+	cadence.register(c)
+	triggers.register(c, true)
+	c.Flags().StringVar(&name, "name", "", "Rename the schedule")
+	c.Flags().StringVar(&prompt, "prompt", "", "Replace the prompt")
+	c.Flags().StringVar(&provider, "provider", "", "New agent provider, or provider/model")
+	c.Flags().StringVar(&model, "model", "", "New agent model")
+	c.Flags().StringVar(&mode, "mode", "", "New agent provider mode")
+	c.Flags().StringVar(&cwd, "cwd", "", "New working directory")
+	c.Flags().StringVar(&isolation, "isolation", "", "Per-run workspace: local, worktree, or empty to reuse the cwd")
+	c.Flags().BoolVar(&archiveOnFinish, "archive-on-finish", false, "Archive each run's agent and per-run workspace when the run ends")
+	c.Flags().IntVar(&maxRuns, "max-runs", 0, "Set the run limit")
+	c.Flags().BoolVar(&clearMaxRuns, "no-max-runs", false, "Clear the run limit")
+	c.Flags().StringVar(&expiresIn, "expires-in", "", "Set the time to live from now")
+	c.Flags().BoolVar(&clearExpires, "no-expires-in", false, "Clear the expiration")
+	registerPreRunFlags(c, &preRun, &preRunTimeout, &silent)
+	return c
+}

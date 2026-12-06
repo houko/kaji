@@ -1,0 +1,228 @@
+//go:build !js
+
+package mcp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/yldm/kaji/packages/daemon/agent"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// Outside MCP clients authenticate as an access principal. Its permissions decide which tools a session lists and may call, and its agent mode ceiling caps the modes of the agents it starts, following T3 Code's outside-agent access levels.
+
+// errCallerOnly is returned by tools that act as the calling agent when an outside client calls them without naming a target.
+var errCallerOnly = errors.New("this default is only available to agents running inside Kaji; pass the target agent ID explicitly")
+
+type principalKey struct{}
+
+// WithPrincipal attaches the access principal an outside MCP client authenticated as to a request context.
+func WithPrincipal(ctx context.Context, p protocol.AccessPrincipal) context.Context {
+	return context.WithValue(ctx, principalKey{}, p)
+}
+
+// PrincipalFrom returns the access principal of an outside MCP client, or nil for an in-daemon agent or the owner.
+func PrincipalFrom(ctx context.Context) *protocol.AccessPrincipal {
+	p, ok := ctx.Value(principalKey{}).(protocol.AccessPrincipal)
+	if !ok {
+		return nil
+	}
+	return &p
+}
+
+// toolPermissions maps every tool to the permission a principal needs to see and call it. Reads need workspace.read; starting, messaging and steering agents and writing to pull requests and issues needs workspace.write; workspaces, terminals, merges and destructive agent operations need workspace.manage; schedules, heartbeats and workflows need automation.manage. A tool missing from this table is hidden from principals.
+var toolPermissions = map[string]protocol.DaemonPermission{
+	// Agents
+	"list_agents":              protocol.PermWorkspaceRead,
+	"get_agent_status":         protocol.PermWorkspaceRead,
+	"get_agent_activity":       protocol.PermWorkspaceRead,
+	"read_agent":               protocol.PermWorkspaceRead,
+	"list_pending_permissions": protocol.PermWorkspaceRead,
+	"git_status":               protocol.PermWorkspaceRead,
+	"search_chats":             protocol.PermWorkspaceRead,
+	"find_agents":              protocol.PermWorkspaceRead,
+	"list_profiles":            protocol.PermWorkspaceRead,
+	"create_agent":             protocol.PermWorkspaceWrite,
+	"send_agent_prompt":        protocol.PermWorkspaceWrite,
+	"send_agent_message":       protocol.PermWorkspaceWrite,
+	"wait_for_agent":           protocol.PermWorkspaceWrite,
+	"stop_agent":               protocol.PermWorkspaceWrite,
+	"cancel_agent":             protocol.PermWorkspaceWrite,
+	"respond_to_permission":    protocol.PermWorkspaceWrite,
+	"update_agent":             protocol.PermWorkspaceWrite,
+	"set_agent_mode":           protocol.PermWorkspaceWrite,
+	"set_agent_goal":           protocol.PermWorkspaceWrite,
+	"set_agent_limits":         protocol.PermWorkspaceWrite,
+	"compact_agent":            protocol.PermWorkspaceWrite,
+	"archive_agent":            protocol.PermWorkspaceWrite,
+	"kill_agent":               protocol.PermWorkspaceManage,
+	"list_agent_queue":         protocol.PermWorkspaceRead,
+	"update_queued_message":    protocol.PermWorkspaceWrite,
+	"remove_queued_message":    protocol.PermWorkspaceWrite,
+	"move_queued_message":      protocol.PermWorkspaceWrite,
+	"merge_queued_messages":    protocol.PermWorkspaceWrite,
+	"send_queued_now":          protocol.PermWorkspaceWrite,
+	"reply":                    protocol.PermWorkspaceWrite,
+	"run_workflow":             protocol.PermAutomationManage,
+	// Saved prompts: listing them reads, running one messages or starts an agent.
+	"list_prompts": protocol.PermWorkspaceRead,
+	"run_prompt":   protocol.PermWorkspaceWrite,
+	// Review agent: requesting a review starts a reviewer agent, and a reviewer's findings and verdict write review notes.
+	"run_review":      protocol.PermWorkspaceWrite,
+	"add_review_note": protocol.PermWorkspaceWrite,
+	"finish_review":   protocol.PermWorkspaceWrite,
+
+	// Hosts and providers
+	"list_hosts": protocol.PermWorkspaceRead,
+	// Asking to move an agent only raises a confirmation card for the user.
+	"request_agent_move": protocol.PermWorkspaceWrite,
+	"list_providers":     protocol.PermWorkspaceRead,
+	"list_models":        protocol.PermWorkspaceRead,
+	"inspect_provider":   protocol.PermWorkspaceRead,
+
+	// Workspaces, scripts and terminals. Terminal input runs arbitrary shell commands outside any agent's approvals, so it needs workspace.manage.
+	"list_workspaces":        protocol.PermWorkspaceRead,
+	"get_current_workspace":  protocol.PermWorkspaceRead,
+	"list_labels":            protocol.PermWorkspaceRead,
+	"list_workspace_scripts": protocol.PermWorkspaceRead,
+	"list_terminals":         protocol.PermWorkspaceRead,
+	"capture_terminal":       protocol.PermWorkspaceRead,
+	"start_workspace_script": protocol.PermWorkspaceWrite,
+	"stop_workspace_script":  protocol.PermWorkspaceWrite,
+	"set_workspace_snooze":   protocol.PermWorkspaceWrite,
+	"set_workspace_status":   protocol.PermWorkspaceWrite,
+	"set_workspace_mute":     protocol.PermWorkspaceWrite,
+	"set_workspace_labels":   protocol.PermWorkspaceWrite,
+	"regenerate_title":       protocol.PermWorkspaceWrite,
+	"create_workspace":       protocol.PermWorkspaceManage,
+	// Board cards plan work: reading them needs workspace.read, writing and moving them workspace.write, and starting one creates a workspace and agent, so it needs workspace.manage like create_workspace.
+	"list_board_cards":   protocol.PermWorkspaceRead,
+	"create_board_card":  protocol.PermWorkspaceWrite,
+	"update_board_card":  protocol.PermWorkspaceWrite,
+	"move_board_card":    protocol.PermWorkspaceWrite,
+	"start_board_card":   protocol.PermWorkspaceManage,
+	"rename_workspace":   protocol.PermWorkspaceManage,
+	"archive_workspace":  protocol.PermWorkspaceManage,
+	"create_terminal":    protocol.PermWorkspaceManage,
+	"kill_terminal":      protocol.PermWorkspaceManage,
+	"send_terminal_keys": protocol.PermWorkspaceManage,
+
+	// Schedules and heartbeats
+	"list_schedules":    protocol.PermWorkspaceRead,
+	"inspect_schedule":  protocol.PermWorkspaceRead,
+	"schedule_logs":     protocol.PermWorkspaceRead,
+	"create_schedule":   protocol.PermAutomationManage,
+	"update_schedule":   protocol.PermAutomationManage,
+	"pause_schedule":    protocol.PermAutomationManage,
+	"resume_schedule":   protocol.PermAutomationManage,
+	"delete_schedule":   protocol.PermAutomationManage,
+	"run_schedule_once": protocol.PermAutomationManage,
+	"create_heartbeat":  protocol.PermAutomationManage,
+	"delete_heartbeat":  protocol.PermAutomationManage,
+	"schedule_notify":   protocol.PermAutomationManage,
+
+	// Change request watches
+	"subscribe_change_request":   protocol.PermWorkspaceWrite,
+	"unsubscribe_change_request": protocol.PermWorkspaceWrite,
+
+	// Pull requests, CI and issues through the forge layer. A merge lands code on the base branch and cannot be taken back, so it needs workspace.manage.
+	"pull_request_read":    protocol.PermWorkspaceRead,
+	"ci_logs":              protocol.PermWorkspaceRead,
+	"pull_request_create":  protocol.PermWorkspaceWrite,
+	"pull_request_update":  protocol.PermWorkspaceWrite,
+	"pull_request_respond": protocol.PermWorkspaceWrite,
+	"pull_request_review":  protocol.PermWorkspaceWrite,
+	"comment_on_issue":     protocol.PermWorkspaceWrite,
+	"set_issue_state":      protocol.PermWorkspaceWrite,
+	"pull_request_merge":   protocol.PermWorkspaceManage,
+
+	// Browser automation
+	"browser_list_hosts": protocol.PermWorkspaceRead,
+	"browser_list_tabs":  protocol.PermWorkspaceRead,
+	"browser_snapshot":   protocol.PermWorkspaceRead,
+	"browser_screenshot": protocol.PermWorkspaceRead,
+	"browser_logs":       protocol.PermWorkspaceRead,
+	"browser_wait":       protocol.PermWorkspaceRead,
+	"browser_new_tab":    protocol.PermWorkspaceWrite,
+	"browser_close_tab":  protocol.PermWorkspaceWrite,
+	"browser_resize":     protocol.PermWorkspaceWrite,
+	"browser_click":      protocol.PermWorkspaceWrite,
+	"browser_fill":       protocol.PermWorkspaceWrite,
+	"browser_type":       protocol.PermWorkspaceWrite,
+	"browser_keypress":   protocol.PermWorkspaceWrite,
+	"browser_hover":      protocol.PermWorkspaceWrite,
+	"browser_select":     protocol.PermWorkspaceWrite,
+	"browser_drag":       protocol.PermWorkspaceWrite,
+	"browser_upload":     protocol.PermWorkspaceWrite,
+	"browser_scroll":     protocol.PermWorkspaceWrite,
+	"browser_navigate":   protocol.PermWorkspaceWrite,
+	"browser_back":       protocol.PermWorkspaceWrite,
+	"browser_forward":    protocol.PermWorkspaceWrite,
+	"browser_reload":     protocol.PermWorkspaceWrite,
+	"browser_evaluate":   protocol.PermWorkspaceWrite,
+
+	// Visuals. render_visual is only registered for Kaji agents, so outside principals never see it.
+	"render_visual": protocol.PermWorkspaceWrite,
+}
+
+// principalAllows reports whether p may use the named tool; unclassified tools are denied.
+func principalAllows(p *protocol.AccessPrincipal, tool string) bool {
+	need, ok := toolPermissions[tool]
+	return ok && slices.Contains(p.Permissions, need)
+}
+
+// livePrincipal re-reads the session's principal at call time so a revocation, expiry or narrowed grant applies to sessions that are already open.
+func (c *catalog) livePrincipal() (*protocol.AccessPrincipal, error) {
+	if c.principal == nil {
+		return nil, nil
+	}
+	if c.resolvePrincipal == nil {
+		return c.principal, nil
+	}
+	p, ok := c.resolvePrincipal(c.principal.ID)
+	if !ok {
+		return nil, errors.New("access revoked or expired")
+	}
+	return &p, nil
+}
+
+// authorize gates a tool call by the session principal's current permissions.
+func (c *catalog) authorize(tool string) error {
+	p, err := c.livePrincipal()
+	if err != nil || p == nil {
+		return err
+	}
+	if !principalAllows(p, tool) {
+		return fmt.Errorf("permission denied: %s requires %s", tool, toolPermissions[tool])
+	}
+	return nil
+}
+
+// clampMode limits a requested agent mode to the session principal's ceiling; sessions without a principal keep the mode unchanged.
+func (c *catalog) clampMode(mode string) (string, error) {
+	p, err := c.livePrincipal()
+	if err != nil || p == nil {
+		return mode, err
+	}
+	return protocol.ClampAgentMode(mode, p.AgentModeCeiling()), nil
+}
+
+// checkAgentMode refuses to drive an existing local agent whose mode is above the session principal's ceiling, so a supervised client cannot steer an approval-skipping agent someone else started.
+func (c *catalog) checkAgentMode(am *agent.Manager, agentID string) error {
+	p, err := c.livePrincipal()
+	if err != nil || p == nil {
+		return err
+	}
+	snap, ok := am.Get(agentID)
+	if !ok {
+		return nil
+	}
+	ceiling := p.AgentModeCeiling()
+	if protocol.ClampAgentMode(snap.Mode, ceiling) != snap.Mode {
+		return fmt.Errorf("agent %s runs in %s mode, above this client's maximum (%s)", agentID, snap.Mode, ceiling)
+	}
+	return nil
+}

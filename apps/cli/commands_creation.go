@@ -1,0 +1,106 @@
+//go:build !js
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// newCreationCmd inspects keyed workspace/agent creations (creation.subscribe.request).
+func newCreationCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "creation", Short: "Inspect idempotent workspace and agent creations"}
+	var follow bool
+	status := &cobra.Command{
+		Use:   "status <workspace|agent> <idempotency-key>",
+		Short: "Show the progress of a keyed creation",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			kind := protocol.CreationKind(args[0])
+			if kind != protocol.CreationKindWorkspace && kind != protocol.CreationKindAgent {
+				return fmt.Errorf("kind must be workspace or agent, got %q", args[0])
+			}
+			timeout := 10 * time.Second
+			if follow {
+				timeout = 10 * time.Minute
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), timeout)
+			defer cancel()
+			settled := make(chan protocol.CreationSnapshot, 1)
+			cl, err := dialClient(ctx, client.EventHandlers{
+				OnCreationUpdate: func(snap protocol.CreationSnapshot) {
+					if snap.Kind != kind || snap.IdempotencyKey != args[1] {
+						return
+					}
+					if !flagJSONOut {
+						printCreationProgress(snap)
+					}
+					if snap.Phase.Terminal() {
+						select {
+						case settled <- snap:
+						default:
+						}
+					}
+				},
+			})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			snap, err := cl.SubscribeCreation(ctx, kind, args[1], follow)
+			if err != nil {
+				return err
+			}
+			if snap == nil {
+				return fmt.Errorf("no %s creation with key %q", kind, args[1])
+			}
+			fromEvent := false
+			if follow && !snap.Phase.Terminal() {
+				if !flagJSONOut {
+					printCreationProgress(*snap)
+				}
+				select {
+				case final := <-settled:
+					snap = &final
+					fromEvent = true
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+			printOutput(snap, func() {
+				if !fromEvent {
+					printCreationProgress(*snap)
+				}
+			})
+			return nil
+		},
+	}
+	status.Flags().BoolVarP(&follow, "follow", "f", false, "Wait until the creation completes or fails")
+	cmd.AddCommand(status)
+	return cmd
+}
+
+func printCreationProgress(snap protocol.CreationSnapshot) {
+	line := fmt.Sprintf("[%s %s] %s", snap.Kind, snap.IdempotencyKey, snap.Phase)
+	if snap.WorkspaceID != "" {
+		line += " workspace=" + snap.WorkspaceID
+	}
+	if snap.AgentID != "" {
+		line += " agent=" + snap.AgentID
+	}
+	if snap.Error != "" {
+		line += fmt.Sprintf(" error=%q", snap.Error)
+		if snap.FailedStage != "" {
+			line += " stage=" + string(snap.FailedStage)
+		}
+		if snap.OutcomeUnknown {
+			line += " (outcome unknown)"
+		}
+	}
+	fmt.Println(line)
+}

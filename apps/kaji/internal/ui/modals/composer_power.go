@@ -1,0 +1,80 @@
+package modals
+
+import (
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/locales"
+)
+
+// replaceDraftDialog asks before a stashed prompt or a prompt link replaces a composer's draft.
+func replaceDraftDialog(cx *core.Scope, app *state.AppState) core.Node {
+	pending := app.Chat.PendingReplacement
+	return ui.AlertDialog{
+		TestID:          "replace-draft-dialog",
+		Open:            func() bool { return pending.Get() != nil },
+		TitleFunc:       func() string { return locales.ComposerReplaceDraftTitle(cx) },
+		DescriptionFunc: func() string { return locales.ComposerReplaceDraftDescription(cx) },
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				pending.Set(nil)
+			}
+		},
+		Actions: []ui.AlertAction{
+			{
+				TextFunc: func() string { return locales.ActionCancel(cx) },
+				Role:     core.AlertCancel,
+				OnPress:  func() { pending.Set(nil) },
+			},
+			{
+				TestID:   "replace-draft-confirm",
+				TextFunc: func() string { return locales.ComposerReplaceDraft(cx) },
+				OnPress:  app.Chat.ConfirmReplacement,
+			},
+		},
+	}
+}
+
+// composerItems are the command center's composer commands while a workspace is open: stash the prompt, copy a prompt link for it, restore a stashed prompt, and run a saved prompt.
+func composerItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
+	if app.ActiveNav.Get() != state.NavWorkspace || app.SelectedWorkspaceID.Get() == "" {
+		return nil
+	}
+	group := locales.ShortcutGroupComposer(cx)
+	var out []base.CommandItem
+	if strings.TrimSpace(app.ComposerDraft.Get()) != "" || len(app.PendingAttachments.Get()) > 0 {
+		out = append(out, base.CommandItem{ID: "composer:stash", Label: locales.ComposerStash(cx), Group: group, Icon: lucide.Archive()})
+	}
+	if strings.TrimSpace(app.ComposerDraft.Get()) != "" {
+		out = append(out, base.CommandItem{ID: "composer:copy-prompt-link", Label: locales.ComposerCopyPromptLink(cx), Group: group, Icon: lucide.Link()})
+	}
+	for _, e := range app.Chat.StashEntries() {
+		label := state.PromptStashSnippet(e)
+		if label == "" {
+			label = locales.ComposerStashAttachments(cx, len(e.Attachments))
+		}
+		out = append(out, base.CommandItem{ID: "stash:" + e.ID, Label: label, Description: locales.ComposerStashList(cx), Keywords: []string{e.Text}, Group: group, Icon: lucide.ArchiveRestore()})
+	}
+	// Saved prompts run in the agent on screen, or start an agent from a new-agent draft.
+	prompts := locales.SavedPromptsSection(cx)
+	for _, sp := range app.Prompts.List.Get() {
+		out = append(out, base.CommandItem{ID: "prompt:" + sp.Name, Label: sp.DisplayTitle(), Description: "/" + sp.Name + " · " + state.SavedPromptScopeLabel(cx, sp), Keywords: []string{sp.Name, sp.Description}, Group: prompts, Icon: lucide.ScrollText()})
+	}
+	return out
+}
+
+// composerCommandItems are the palette's rows that Send's More… opens on: the composer's commands and keys, and the saved prompts.
+func composerCommandItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
+	composer, prompts := locales.ShortcutGroupComposer(cx), locales.SavedPromptsSection(cx)
+	var out []base.CommandItem
+	for _, it := range commandItems(cx, app, nil) {
+		if it.Group == composer || it.Group == prompts {
+			out = append(out, it)
+		}
+	}
+	return out
+}

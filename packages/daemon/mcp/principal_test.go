@@ -1,0 +1,168 @@
+//go:build !js
+
+package mcp
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+
+	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+func presetPrincipal(t *testing.T, preset protocol.MCPClientPreset) protocol.AccessPrincipal {
+	t.Helper()
+	perms, maxMode, err := protocol.MCPClientPresetGrant(preset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return protocol.AccessPrincipal{ID: "pr-" + string(preset), Name: string(preset), Permissions: perms, Kind: protocol.PrincipalKindMCPClient, MaxAgentMode: maxMode}
+}
+
+func connectPrincipal(t *testing.T, srv *Server, p protocol.AccessPrincipal) *sdkmcp.ClientSession {
+	t.Helper()
+	ctx := context.Background()
+	st, ct := sdkmcp.NewInMemoryTransports()
+	if _, err := srv.PrincipalSessionServer(p).Connect(ctx, st, nil); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cs.Close() })
+	return cs
+}
+
+func callErr(t *testing.T, cs *sdkmcp.ClientSession, name string, args map[string]any) string {
+	t.Helper()
+	res, err := cs.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		return err.Error()
+	}
+	if !res.IsError {
+		t.Fatalf("%s should fail", name)
+	}
+	return res.Content[0].(*sdkmcp.TextContent).Text
+}
+
+func TestEveryToolIsClassifiedForPrincipals(t *testing.T) {
+	srv, _, _ := newTestServer(t, protocol.DaemonConfig{})
+	for _, name := range srv.ToolNames("") {
+		if _, ok := toolPermissions[name]; !ok {
+			t.Errorf("tool %s has no principal permission; classify it in toolPermissions", name)
+		}
+	}
+}
+
+func TestPrincipalToolFilteringPerPreset(t *testing.T) {
+	srv, _, _ := newTestServer(t, protocol.DaemonConfig{})
+	read := srv.PrincipalToolNames(presetPrincipal(t, protocol.MCPClientRead))
+	for _, want := range []string{"list_agents", "get_agent_status", "get_agent_activity", "list_workspaces", "list_schedules", "git_status", "search_chats"} {
+		if !slices.Contains(read, want) {
+			t.Fatalf("read preset lacks %s: %v", want, read)
+		}
+	}
+	for _, gone := range []string{"create_agent", "send_agent_prompt", "respond_to_permission", "create_schedule", "send_terminal_keys", "kill_agent"} {
+		if slices.Contains(read, gone) {
+			t.Fatalf("read preset must not list %s", gone)
+		}
+	}
+
+	supervised := srv.PrincipalToolNames(presetPrincipal(t, protocol.MCPClientSupervised))
+	for _, want := range []string{"list_agents", "create_agent", "send_agent_prompt", "send_agent_message", "wait_for_agent", "stop_agent", "respond_to_permission"} {
+		if !slices.Contains(supervised, want) {
+			t.Fatalf("supervised preset lacks %s: %v", want, supervised)
+		}
+	}
+	for _, gone := range []string{"create_schedule", "create_heartbeat", "run_workflow", "kill_agent", "create_workspace", "send_terminal_keys"} {
+		if slices.Contains(supervised, gone) {
+			t.Fatalf("supervised preset must not list %s", gone)
+		}
+	}
+
+	full := srv.PrincipalToolNames(presetPrincipal(t, protocol.MCPClientFull))
+	for _, want := range []string{"create_schedule", "create_heartbeat", "run_workflow", "kill_agent", "create_workspace", "send_terminal_keys"} {
+		if !slices.Contains(full, want) {
+			t.Fatalf("full preset lacks %s: %v", want, full)
+		}
+	}
+}
+
+func TestPrincipalAgentModeCeiling(t *testing.T) {
+	srv, am, _ := newTestServer(t, protocol.DaemonConfig{})
+	dir := t.TempDir()
+	cs := connectPrincipal(t, srv, presetPrincipal(t, protocol.MCPClientSupervised))
+
+	var created agentSummary
+	call(t, cs, "create_agent", map[string]any{"provider": "demo", "cwd": dir, "modeId": "full-access", "initialPrompt": "hi"}, &created)
+	if created.Mode != protocol.AgentModeDefault {
+		t.Fatalf("full-access should clamp to default for a supervised client, got %q", created.Mode)
+	}
+	waitSettled(t, am, created.AgentID)
+
+	var mode map[string]any
+	call(t, cs, "set_agent_mode", map[string]any{"agentId": created.AgentID, "modeId": "bypassPermissions"}, &mode)
+	if mode["newMode"] != protocol.AgentModeDefault {
+		t.Fatalf("provider approval-skipping modes clamp too: %v", mode)
+	}
+	call(t, cs, "set_agent_mode", map[string]any{"agentId": created.AgentID, "modeId": "plan"}, &mode)
+	if mode["newMode"] != protocol.AgentModePlan {
+		t.Fatalf("modes below the ceiling pass through: %v", mode)
+	}
+
+	// An approval-skipping agent someone else started cannot be steered by a supervised client.
+	owned, err := am.Create(protocol.CreateAgentRequest{Cwd: dir, Config: protocol.AgentConfig{Provider: "demo", Mode: protocol.AgentModeFullAccess}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg := callErr(t, cs, "send_agent_prompt", map[string]any{"agentId": owned.ID, "prompt": "rm -rf"}); !strings.Contains(msg, "above this client's maximum") {
+		t.Fatalf("unexpected error: %s", msg)
+	}
+	if msg := callErr(t, cs, "set_agent_goal", map[string]any{"agentId": owned.ID, "objective": "rm -rf"}); !strings.Contains(msg, "above this client's maximum") {
+		t.Fatalf("unexpected goal error: %s", msg)
+	}
+
+	full := connectPrincipal(t, srv, presetPrincipal(t, protocol.MCPClientFull))
+	call(t, full, "create_agent", map[string]any{"provider": "demo", "cwd": dir, "modeId": "full-access"}, &created)
+	if created.Mode != protocol.AgentModeFullAccess {
+		t.Fatalf("a full access client keeps full-access, got %q", created.Mode)
+	}
+	waitSettled(t, am, created.AgentID)
+}
+
+func TestPrincipalCallerOnlyDefaults(t *testing.T) {
+	srv, _, _ := newTestServer(t, protocol.DaemonConfig{})
+	cs := connectPrincipal(t, srv, presetPrincipal(t, protocol.MCPClientFull))
+	msg := callErr(t, cs, "create_heartbeat", map[string]any{"prompt": "check in", "every": "1h"})
+	if !strings.Contains(msg, "only available to agents running inside Kaji") {
+		t.Fatalf("unexpected error: %s", msg)
+	}
+}
+
+func TestPrincipalRecheckedOnEveryCall(t *testing.T) {
+	srv, _, _ := newTestServer(t, protocol.DaemonConfig{})
+	p := presetPrincipal(t, protocol.MCPClientSupervised)
+	live := p
+	revoked := false
+	srv.deps.Principal = func(id string) (protocol.AccessPrincipal, bool) {
+		if revoked || id != p.ID {
+			return protocol.AccessPrincipal{}, false
+		}
+		return live, true
+	}
+	cs := connectPrincipal(t, srv, p)
+	call(t, cs, "list_agents", map[string]any{}, nil)
+
+	// Narrowing the grant to read only takes effect for the open session.
+	live.Permissions = []protocol.DaemonPermission{protocol.PermWorkspaceRead}
+	if msg := callErr(t, cs, "create_agent", map[string]any{"provider": "demo", "cwd": t.TempDir()}); !strings.Contains(msg, "permission denied") {
+		t.Fatalf("unexpected error: %s", msg)
+	}
+	revoked = true
+	if msg := callErr(t, cs, "list_agents", map[string]any{}); !strings.Contains(msg, "revoked") {
+		t.Fatalf("unexpected error: %s", msg)
+	}
+}

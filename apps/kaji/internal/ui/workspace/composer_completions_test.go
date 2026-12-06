@@ -1,0 +1,106 @@
+package workspace
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"testing"
+
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+func TestCompletions(t *testing.T) {
+	var commands []protocol.SlashCommand
+	for i := range 20 {
+		commands = append(commands, protocol.SlashCommand{Name: fmt.Sprintf("/main-command-%02d", i)})
+	}
+	commands = append(commands, protocol.SlashCommand{Name: "review", Source: "builtin"}, protocol.SlashCommand{Name: "/review", Source: "provider"})
+	var files []protocol.FileEntry
+	for i := range 15 {
+		name := fmt.Sprintf("main_%02d.go", i)
+		files = append(files, protocol.FileEntry{Name: name, Path: "cmd/" + name})
+	}
+	files = append(files, protocol.FileEntry{Name: "README.md", Path: "README.md"})
+	var skills []protocol.AgentSkill
+	for i := range 15 {
+		skills = append(skills, protocol.AgentSkill{Name: fmt.Sprintf("main-skill-%02d", i)})
+	}
+	skills = append(skills, protocol.AgentSkill{Name: "pdf"})
+	src := completionSources{
+		Files: files,
+		Agents: func(q string) []state.AgentRefCandidate {
+			return []state.AgentRefCandidate{{Ref: "a1", Title: "Main audit " + q}}
+		},
+		Commands: commands,
+		Prompts: func(q string) []protocol.SavedPrompt {
+			return []protocol.SavedPrompt{{Name: "release-notes"}, {Name: "status-check"}}
+		},
+		Skills: skills,
+	}
+	kinds := func(cs []completion) map[completionKind]int {
+		out := map[completionKind]int{}
+		for _, c := range cs {
+			out[c.Kind]++
+		}
+		return out
+	}
+
+	src.Forge = []protocol.ForgeItem{
+		{Kind: protocol.ForgeItemIssue, Forge: "github", Number: 12, Title: "Main menu flickers"},
+		{Kind: protocol.ForgeItemChangeRequest, Forge: "github", Number: 120, Title: "Cool the engine"},
+		{Kind: protocol.ForgeItemIssue, Forge: "github", Number: 7, Title: "Crash on start"},
+	}
+
+	var manyForge []protocol.ForgeItem
+	for i := range 9 {
+		manyForge = append(manyForge, protocol.ForgeItem{Kind: protocol.ForgeItemIssue, Forge: "github", Number: 100 + i, Title: fmt.Sprintf("Issue %d", i)})
+	}
+	cards := []protocol.BoardCard{{ID: "c1", Title: "Fix login redirect"}, {ID: "c2", Title: "Write release notes"}}
+
+	tests := []struct {
+		name    string
+		trigger string
+		query   string
+		src     completionSources
+		want    map[completionKind]int
+	}{
+		{name: "@ lists files and agents only, files never crowded out by 20 commands", trigger: triggerMention, query: "main", src: src, want: map[completionKind]int{completionFile: completionFiles, completionAgent: 1}},
+		{name: "@ files match their path", trigger: triggerMention, query: "readme", src: completionSources{Files: files}, want: map[completionKind]int{completionFile: 1}},
+		{name: "/ lists commands, saved prompts and the forge items its words find", trigger: triggerSlash, query: "main", src: src, want: map[completionKind]int{completionCommand: completionCommands, completionPrompt: 2, completionForgeItem: 1}},
+		{name: "/issue leads to the forge's items, up to their cap", trigger: triggerSlash, query: "iss", src: completionSources{Forge: manyForge}, want: map[completionKind]int{completionForgeItem: completionSlashKaji}},
+		{name: "/board leads to the board cards", trigger: triggerSlash, query: "board", src: completionSources{Forge: src.Forge, Cards: cards}, want: map[completionKind]int{completionBoardCard: 2}},
+		{name: "/ words find board cards by title", trigger: triggerSlash, query: "login", src: completionSources{Cards: cards}, want: map[completionKind]int{completionBoardCard: 1}},
+		{name: "/ lists commands, prompts, forge items and cards in that order", trigger: triggerSlash, query: "", src: completionSources{Commands: commands[:2], Prompts: src.Prompts, Forge: src.Forge, Cards: cards}, want: map[completionKind]int{completionCommand: 2, completionPrompt: 2, completionForgeItem: 3, completionBoardCard: 2}},
+		{name: "/ a command matches without its slash and is listed once", trigger: triggerSlash, query: "rev", src: completionSources{Commands: commands}, want: map[completionKind]int{completionCommand: 1}},
+		{name: "$ lists skills only, up to their cap", trigger: triggerSkill, query: "main", src: src, want: map[completionKind]int{completionSkill: completionSkills}},
+		{name: "$ skills match their name", trigger: triggerSkill, query: "pd", src: src, want: map[completionKind]int{completionSkill: 1}},
+		{name: "# a number finds the items it starts", trigger: triggerForge, query: "12", src: src, want: map[completionKind]int{completionForgeItem: 2}},
+		{name: "# words find titles", trigger: triggerForge, query: "crash", src: src, want: map[completionKind]int{completionForgeItem: 1}},
+		{name: "# lists nothing without forge items", trigger: triggerForge, query: "", src: completionSources{Files: files}, want: map[completionKind]int{}},
+		{name: "nothing to complete from", trigger: triggerMention, query: "", src: completionSources{}, want: map[completionKind]int{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := completions(tt.trigger, tt.query, tt.src)
+			if k := kinds(got); !maps.Equal(k, tt.want) {
+				t.Fatalf("completions(%q, %q) kinds = %v, want %v", tt.trigger, tt.query, k, tt.want)
+			}
+			// Each list keeps its kinds in order: files before agents, commands before saved prompts.
+			if !slices.IsSortedFunc(got, func(a, b completion) int { return int(a.Kind) - int(b.Kind) }) {
+				t.Fatalf("completions(%q, %q) out of order: %v", tt.trigger, tt.query, kinds(got))
+			}
+		})
+	}
+	if got := completions(triggerMention, "main", src); len(got) < 8 || got[0].File.Name != "main_00.go" {
+		t.Fatalf("@main = %d rows, want at least 8 files first", len(got))
+	}
+}
+
+func TestSlashCommandText(t *testing.T) {
+	for name, want := range map[string]string{"review": "/review", "/compact": "/compact"} {
+		if got := slashCommandText(name); got != want {
+			t.Errorf("slashCommandText(%q) = %q, want %q", name, got, want)
+		}
+	}
+}

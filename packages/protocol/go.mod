@@ -1,0 +1,12 @@
+module github.com/yldm/kaji/packages/protocol
+
+go 1.27.4
+
+require (
+	github.com/bmatcuk/doublestar/v4 v4.10.7
+	github.com/clipperhouse/uax29/v2 v2.7.0
+	github.com/xhit/go-str2duration/v2 v2.2.0
+	go.yaml.in/yaml/v3 v3.0.6
+	golang.org/x/text v0.44.0
+	mvdan.cc/sh/v3 v3.15.0
+)

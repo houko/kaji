@@ -1,0 +1,265 @@
+package workspace
+
+import (
+	"github.com/nsgo-dev/nsgo/base/dragdrop"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/nsgo-dev/nsgo/ui/chat"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// splitDropEdge is the width of the strip along the chat's right edge where a dragged sidebar row opens in the split.
+const splitDropEdge core.Points = 48
+
+// agentSplitPane shows another agent's chat beside the main one (Alma split panes): the same transcript, permission and question cards, goal chip and queue as the main chat, for the agent SplitAgentID names, with a composer of its own. Its header offers Swap, Open in main view and Ungroup.
+func agentSplitPane(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	convState := chat.NewConversationState(cx)
+	agentID := app.SplitAgentID.Get
+	conversation := newAgentConversation(cx, app, agentID, convState)
+	composerFocused := core.NewSignal(cx, false)
+
+	title := func() string {
+		if a := conversation.Agent(); a != nil {
+			return nonEmpty(a.Title, a.ID)
+		}
+		return ""
+	}
+	// The workspace is named only when it is not the one around the split.
+	workspaceTitle := func() string {
+		a := conversation.Agent()
+		if a == nil || a.WorkspaceID == app.SelectedWorkspaceID.Get() {
+			return ""
+		}
+		for _, w := range app.Workspaces.Get() {
+			if w.ID == a.WorkspaceID {
+				return w.Title
+			}
+		}
+		return ""
+	}
+	send := func() { app.SendSplitPrompt(app.SplitDraft.GetUntracked()) }
+
+	return core.View{
+		TestID: "pane-agent-split",
+		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{
+					Direction:  core.Row,
+					AlignItems: core.AlignCenter,
+					Gap:        6,
+					Padding:    core.Symmetric(6, 12),
+					Borders:    core.Edges{Bottom: 1},
+					FlexShrink: core.NoShrink,
+				},
+				StyleFunc: func() core.Style {
+					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+				},
+				Children: []core.Node{
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						a := conversation.Agent()
+						if a == nil {
+							return nil
+						}
+						return theme.ProviderMark{Provider: a.Provider, Extends: app.ProviderExtends(a.Provider), Size: 14}
+					}),
+					core.View{
+						Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, FlexShrink: core.NoShrink},
+						StyleFunc: func() core.Style {
+							bucket := ""
+							if a := conversation.Agent(); a != nil {
+								bucket = protocol.AgentStateBucket(*a)
+							}
+							return core.Style{Background: theme.StateBucketDot(bucket, cx.Dark(), colors.Faint())}
+						},
+					},
+					core.Text{
+						TestID:      "agent-split-title",
+						ContentFunc: title,
+						MaxLines:    1,
+						Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+						StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+					},
+					core.Show{
+						When: func() bool { return workspaceTitle() != "" },
+						Then: func(cx *core.Scope) core.Node {
+							return core.Text{
+								TestID:      "agent-split-workspace",
+								ContentFunc: workspaceTitle,
+								MaxLines:    1,
+								Style:       core.Style{FontSize: 12, FlexShrink: core.Shrink(2), MinWidth: core.Pt(0)},
+								StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+							}
+						},
+					},
+					core.View{Style: core.Style{FlexGrow: 1}},
+					ui.IconButton{
+						TestID:    "agent-split-swap",
+						Icon:      lucide.ArrowLeftRight,
+						Size:      26,
+						LabelFunc: func() string { return locales.AgentSplitSwap(cx) },
+						OnPress:   app.SwapAgentSplit,
+					},
+					ui.IconButton{
+						TestID:    "agent-split-open-main",
+						Icon:      lucide.Maximize2,
+						Size:      26,
+						LabelFunc: func() string { return locales.AgentSplitOpenMain(cx) },
+						OnPress:   app.OpenAgentSplitInMain,
+					},
+					ui.IconButton{
+						TestID:    "agent-split-ungroup",
+						Icon:      lucide.X,
+						Size:      26,
+						LabelFunc: func() string { return locales.AgentSplitUngroup(cx) },
+						OnPress:   app.CloseAgentSplit,
+					},
+				},
+			},
+			conversation.Viewport(cx, "agent-split-conversation", 640, func(cx *core.Scope) core.Node {
+				return core.View{
+					Style:    core.Style{Padding: core.Symmetric(16, 16)},
+					Children: []core.Node{ui.Textf(func() string { return locales.AgentSplitEmpty(cx) }, 12.5, ui.Regular, colors.Muted)},
+				}
+			}, func() bool { return false }),
+			agentQueueDrawer(cx, app, agentID),
+			core.View{
+				Style: core.Style{Padding: core.Edges{Top: 6, Right: 12, Bottom: 12, Left: 12}, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Gap: 6},
+				Children: []core.Node{
+					goalChip(cx, app, agentID),
+					shipChip(cx, app, agentID),
+					core.View{
+						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(640)},
+						// Focus anywhere in the composer makes the split the focused chat pane; the composer shortcuts follow its editor's focus, as in chatPane.
+						OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneSplit) },
+						Children: []core.Node{
+							core.Show{
+								When: composerFocused.Get,
+								Then: func(cx *core.Scope) core.Node {
+									return shortcuts.ComposerBindings(app, func(id string) { runSplitComposerAction(app, id) })
+								},
+							},
+							chat.Composer{
+								TestID:          "agent-split-composer",
+								OnFocus:         func() { composerFocused.Set(true) },
+								OnBlur:          func() { composerFocused.Set(false) },
+								OnPaste:         app.AttachSplitPasted,
+								State:           convState,
+								Draft:           app.SplitDraft.Get,
+								OnDraftChange:   app.SplitDraft.Set,
+								Label:           locales.AgentSplitPlaceholder(cx),
+								PlaceholderFunc: func() string { return locales.AgentSplitPlaceholder(cx) },
+								SendLabel:       locales.AgentSend(cx),
+								StopLabel:       locales.AgentStop(cx),
+								Running:         conversation.Running,
+								OnSend:          send,
+								OnStop:          app.StopSplitAgent,
+								HasAttachments:  func() bool { return len(app.SplitAttachments.Get()) > 0 },
+								Attachments: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Padding: core.Symmetric(4, 8)},
+										Children: []core.Node{
+											core.Each(app.SplitAttachments.Get, state.AttachmentKey,
+												func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
+													return composerAttachmentChip(cx, item(), func() { app.RemoveSplitAttachment(item()) })
+												}),
+										},
+									}
+								},
+								OnDropFiles: func(uris []string) {
+									for _, uri := range uris {
+										if f, err := core.FileFromURL(uri); err == nil && f.Path != "" {
+											app.AttachSplitFile(f.Path)
+										}
+									}
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+// runSplitComposerAction performs a composer shortcut in the split composer: stash and steer act on its draft; starting a new agent belongs to the main composer.
+func runSplitComposerAction(app *state.AppState, id string) {
+	switch id {
+	case "composer.stash":
+		app.Chat.StashSplitComposer()
+	case "composer.send.alternate":
+		app.SteerSplitPrompt(app.SplitDraft.GetUntracked())
+	}
+}
+
+// openInSplitItem is an agent's "Open in split" menu item, hidden for the agent on screen; on compact windows, which have no split, it opens the agent.
+func openInSplitItem(cx *core.Scope, app *state.AppState, testID string, agentID func() string) core.Node {
+	return core.Show{
+		When: func() bool { return app.CanOpenAgentSplit(agentID()) },
+		Then: func(cx *core.Scope) core.Node {
+			return ui.MenuItem{
+				TestID:   testID,
+				Icon:     lucide.Columns2,
+				TextFunc: func() string { return locales.AgentSplitOpen(cx) },
+				OnSelect: func() { app.OpenAgentSplit(agentID()) },
+			}
+		},
+	}
+}
+
+// splitDragOf reads what a drag carries towards the split: a sidebar row's drag (state.AgentRefDrag, which also mentions its agent on the composer) opens its workspace there.
+func splitDragOf(data any) (state.AgentSplitDrag, bool) {
+	switch d := data.(type) {
+	case state.AgentSplitDrag:
+		return d, true
+	case state.AgentRefDrag:
+		return state.AgentSplitDrag{WorkspaceID: d.WorkspaceID}, d.WorkspaceID != ""
+	}
+	return state.AgentSplitDrag{}, false
+}
+
+// splitDropTarget wraps the main pane so a sidebar row dropped on its right edge opens in the split (Alma's drag a thread to an edge). The edge strip lights up while a row is over it; elsewhere the pane ignores the drag. The strip itself takes no presses, so the pane's own controls under it keep working.
+func splitDropTarget(cx *core.Scope, app *state.AppState, content core.Node) core.Node {
+	colors := ui.ColorsOf(cx)
+	width := core.NewSignal(cx, core.Points(0))
+	over := core.NewSignal(cx, false)
+	onEdge := func(e dragdrop.Event) bool { return e.Position.X >= width.GetUntracked()-splitDropEdge }
+	return dragdrop.Target{
+		View: core.View{
+			Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+			OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) },
+			Children: []core.Node{
+				content,
+				core.View{
+					TestID:        "agent-split-drop-zone",
+					PointerEvents: core.PointerEventsNone,
+					Style:         core.Style{Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Width: core.Pt(splitDropEdge), ZIndex: 40, BorderWidth: 2},
+					StyleFunc: func() core.Style {
+						if over.Get() {
+							return core.Style{Background: colors.Now().Selection, BorderColor: colors.Accent()}
+						}
+						return core.Style{BorderColor: core.Transparent}
+					},
+				},
+			},
+		},
+		Accept: func(data any) bool {
+			_, ok := splitDragOf(data)
+			return ok
+		},
+		OnMove:  func(e dragdrop.Event) { over.Set(onEdge(e)) },
+		OnLeave: func(dragdrop.Event) { over.Set(false) },
+		OnDrop: func(e dragdrop.Event) {
+			over.Set(false)
+			if d, ok := splitDragOf(e.Data); ok && onEdge(e) {
+				app.DropInSplit(d)
+			}
+		},
+	}
+}

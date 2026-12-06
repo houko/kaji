@@ -1,0 +1,63 @@
+package client
+
+import (
+	"context"
+
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// RefreshProvider re-discovers a provider's models, modes and controls.
+func (c *Client) RefreshProvider(ctx context.Context, provider string) (protocol.ProviderSnapshotEntry, error) {
+	var out protocol.ProviderSnapshotEntry
+	err := c.Call(ctx, protocol.MsgProviderRefreshReq, protocol.ProviderTargetRequest{Provider: provider}, &out)
+	return out, err
+}
+
+// ProviderDiagnostic returns a provider's installation and catalog diagnostics.
+func (c *Client) ProviderDiagnostic(ctx context.Context, provider string) (protocol.ProviderDiagnostic, error) {
+	var out protocol.ProviderDiagnostic
+	err := c.Call(ctx, protocol.MsgProviderDiagnosticReq, protocol.ProviderTargetRequest{Provider: provider}, &out)
+	return out, err
+}
+
+// CheckProviderUpdate checks one provider for a newer CLI release.
+func (c *Client) CheckProviderUpdate(ctx context.Context, provider string, force bool) (protocol.ProviderUpdateCheck, error) {
+	var out protocol.ProviderUpdateCheck
+	err := c.Call(ctx, protocol.MsgProviderUpdateCheckReq, protocol.ProviderTargetRequest{Provider: provider, Force: force}, &out)
+	return out, err
+}
+
+// UpdateProvider runs the provider CLI's own updater.
+func (c *Client) UpdateProvider(ctx context.Context, provider string) (protocol.ProviderUpdateResult, error) {
+	var out protocol.ProviderUpdateResult
+	err := c.Call(ctx, protocol.MsgProviderUpdateReq, protocol.ProviderTargetRequest{Provider: provider}, &out)
+	return out, err
+}
+
+// ListProviderCommands lists a provider's native slash commands and skills for cwd.
+func (c *Client) ListProviderCommands(ctx context.Context, provider, cwd string) ([]protocol.SlashCommand, error) {
+	var out []protocol.SlashCommand
+	err := c.Call(ctx, protocol.MsgProviderCommandsReq, protocol.ProviderCommandsRequest{Provider: provider, Cwd: cwd}, &out)
+	return out, err
+}
+
+// ListCommandsFor lists built-in, plugin and provider-native slash commands for a provider and working directory.
+func (c *Client) ListCommandsFor(ctx context.Context, provider, cwd string) ([]protocol.SlashCommand, error) {
+	var out []protocol.SlashCommand
+	err := c.Call(ctx, protocol.MsgListCommandsReq, protocol.ProviderCommandsRequest{Provider: provider, Cwd: cwd}, &out)
+	return out, err
+}
+
+// ListACPCatalog returns the ACP provider presets.
+func (c *Client) ListACPCatalog(ctx context.Context) ([]protocol.ACPCatalogEntry, error) {
+	var out []protocol.ACPCatalogEntry
+	err := c.Call(ctx, protocol.MsgACPCatalogListReq, nil, &out)
+	return out, err
+}
+
+// AddACPCatalogEntry adds an ACP preset as a provider and returns the saved daemon config.
+func (c *Client) AddACPCatalogEntry(ctx context.Context, id string) (protocol.DaemonConfig, error) {
+	var out protocol.DaemonConfig
+	err := c.Call(ctx, protocol.MsgACPCatalogAddReq, protocol.ACPCatalogAddRequest{ID: id}, &out)
+	return out, err
+}

@@ -1,0 +1,381 @@
+//go:build !js
+
+package files
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"unicode/utf8"
+
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// Service provides safe workspace-scoped file listing, reading, writing, and directory search.
+type Service struct {
+	observerOnce sync.Once
+	observer     *Observer
+}
+
+func NewService() *Service { return &Service{} }
+
+// Observer returns the service's shared file observer, creating it on first use.
+func (s *Service) Observer() *Observer {
+	s.observerOnce.Do(func() { s.observer = NewObserver(s) })
+	return s.observer
+}
+
+// Close releases the file observer, if one was created.
+func (s *Service) Close() {
+	s.observerOnce.Do(func() {})
+	if s.observer != nil {
+		s.observer.Close()
+	}
+}
+
+func resolveSafe(root, rel string) (string, error) {
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
+	cleanRel := filepath.Clean(rel)
+	if cleanRel == "." || cleanRel == "" {
+		return absRoot, nil
+	}
+	full := filepath.Join(absRoot, cleanRel)
+	if full != absRoot && !strings.HasPrefix(full, absRoot+string(filepath.Separator)) {
+		return "", errors.New("path escapes workspace root")
+	}
+	return full, nil
+}
+
+// List returns directory entries inside root/rel sorted directories-first, skipping heavy VCS/build dirs.
+func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
+	dir, err := resolveSafe(root, rel)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	absRoot, _ := filepath.Abs(root)
+	gitStates := readGitStates(absRoot)
+	var out []protocol.FileEntry
+	for _, e := range entries {
+		name := e.Name()
+		if name == ".git" || name == "node_modules" || name == ".nsgo" {
+			continue
+		}
+		info, _ := e.Info()
+		full := filepath.Join(dir, name)
+		relPath, _ := filepath.Rel(absRoot, full)
+		slashRel := filepath.ToSlash(relPath)
+		fe := protocol.FileEntry{
+			Name:     name,
+			Path:     slashRel,
+			IsDir:    e.IsDir(),
+			GitState: gitStates[slashRel],
+		}
+		if fe.IsDir && fe.GitState == "" {
+			prefix := slashRel + "/"
+			for gp, gs := range gitStates {
+				if strings.HasPrefix(gp, prefix) {
+					fe.GitState = gs
+					break
+				}
+			}
+		}
+		if info != nil {
+			fe.Size = info.Size()
+			fe.ModTime = info.ModTime().UTC()
+		}
+		out = append(out, fe)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].IsDir != out[j].IsDir {
+			return out[i].IsDir
+		}
+		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	return out, nil
+}
+
+// Read reads a file within root and detects language + binary content.
+func (s *Service) Read(root, rel string) (protocol.FileReadResponse, error) {
+	full, err := resolveSafe(root, rel)
+	if err != nil {
+		return protocol.FileReadResponse{}, err
+	}
+	info, err := os.Stat(full)
+	if err != nil {
+		return protocol.FileReadResponse{}, err
+	}
+	if info.IsDir() {
+		return protocol.FileReadResponse{}, errors.New("cannot read a directory")
+	}
+	if info.Size() > MaxEditableFileBytes {
+		kind, mimeType := classifyFile(rel, readSample(full))
+		return protocol.FileReadResponse{
+			Path:       rel,
+			Size:       info.Size(),
+			Binary:     true,
+			Revision:   fileRevision(info, nil),
+			ModifiedAt: formatModTime(info.ModTime()),
+			Kind:       kind,
+			MimeType:   mimeType,
+		}, nil
+	}
+	b, err := os.ReadFile(full)
+	if err != nil {
+		return protocol.FileReadResponse{}, err
+	}
+	if int64(len(b)) != info.Size() {
+		if fresh, serr := os.Stat(full); serr == nil {
+			info = fresh
+		}
+	}
+	isBinary := !utf8.Valid(b) || strings.ContainsRune(string(b[:min(512, len(b))]), '\x00')
+	kind, mimeType := classifyFile(rel, b)
+	resp := protocol.FileReadResponse{
+		Path:       rel,
+		Language:   DetectLanguage(rel),
+		Size:       info.Size(),
+		Binary:     isBinary,
+		Revision:   fileRevision(info, b),
+		ModifiedAt: formatModTime(info.ModTime()),
+		Kind:       kind,
+		MimeType:   mimeType,
+	}
+	if !isBinary {
+		resp.Content = string(b)
+	}
+	return resp, nil
+}
+
+// Write creates or updates a file within root.
+func (s *Service) Write(root, rel, content string) error {
+	return s.WriteBytes(root, rel, []byte(content))
+}
+
+// WriteBytes creates or updates raw file bytes within root.
+func (s *Service) WriteBytes(root, rel string, data []byte) error {
+	full, err := resolveSafe(root, rel)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(full, data, 0o644)
+}
+
+// ReadBytes reads raw file bytes within root (up to 16 MiB).
+func (s *Service) ReadBytes(root, rel string) ([]byte, error) {
+	full, err := resolveSafe(root, rel)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(full)
+	if err != nil {
+		return nil, err
+	}
+	if info.IsDir() {
+		return nil, errors.New("cannot read a directory")
+	}
+	if info.Size() > 16*1024*1024 {
+		return nil, errors.New("file exceeds 16 MiB transfer limit")
+	}
+	return os.ReadFile(full)
+}
+
+func readGitStates(absRoot string) map[string]string {
+	out := make(map[string]string)
+	cmd := exec.Command("git", "status", "--porcelain")
+	cmd.Dir = absRoot
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	if err := cmd.Run(); err != nil {
+		return out
+	}
+	for _, line := range strings.Split(stdout.String(), "\n") {
+		if len(line) < 4 {
+			continue
+		}
+		code := strings.TrimSpace(line[:2])
+		path := strings.TrimSpace(line[3:])
+		if idx := strings.Index(path, " -> "); idx >= 0 {
+			path = path[idx+4:]
+		}
+		path = strings.Trim(path, `"`)
+		if path == "" {
+			continue
+		}
+		switch {
+		case strings.Contains(code, "?"):
+			out[path] = "?"
+		case strings.Contains(code, "D"):
+			out[path] = "D"
+		case strings.Contains(code, "A"):
+			out[path] = "A"
+		case strings.Contains(code, "R"):
+			out[path] = "R"
+		default:
+			out[path] = "M"
+		}
+	}
+	return out
+}
+
+func (s *Service) Delete(root, rel string) error {
+	full, err := resolveSafe(root, rel)
+	if err != nil {
+		return err
+	}
+	return os.RemoveAll(full)
+}
+
+func (s *Service) Rename(root, oldRel, newRel string) error {
+	oldFull, err := resolveSafe(root, oldRel)
+	if err != nil {
+		return err
+	}
+	newFull, err := resolveSafe(root, newRel)
+	if err != nil {
+		return err
+	}
+	return os.Rename(oldFull, newFull)
+}
+
+// SuggestDirectories searches either cwd (relative workspace entries) or user home (absolute project paths).
+func (s *Service) SuggestDirectories(cwd, query string, limit int) []protocol.DirectorySuggestion {
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	q := strings.ToLower(strings.TrimSpace(query))
+	var out []protocol.DirectorySuggestion
+
+	if cwd != "" {
+		absRoot, err := filepath.Abs(cwd)
+		if err != nil {
+			return nil
+		}
+		_ = filepath.WalkDir(absRoot, func(path string, d os.DirEntry, err error) error {
+			if err != nil || path == absRoot {
+				return nil
+			}
+			name := d.Name()
+			if d.IsDir() && (name == ".git" || name == "node_modules" || name == ".nsgo" || name == "dist") {
+				return filepath.SkipDir
+			}
+			rel, _ := filepath.Rel(absRoot, path)
+			relSlash := filepath.ToSlash(rel)
+			if q == "" || strings.Contains(strings.ToLower(relSlash), q) {
+				out = append(out, protocol.DirectorySuggestion{
+					Path:  relSlash,
+					Name:  name,
+					IsDir: d.IsDir(),
+				})
+				if len(out) >= limit {
+					return filepath.SkipAll
+				}
+			}
+			return nil
+		})
+		return out
+	}
+
+	// Host project directory discovery under home/Workspace or home.
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	searchRoot := home
+	if strings.HasPrefix(query, "/") || strings.HasPrefix(query, "~") {
+		expanded := query
+		if strings.HasPrefix(expanded, "~") {
+			expanded = filepath.Join(home, strings.TrimPrefix(expanded, "~"))
+		}
+		if info, err := os.Stat(expanded); err == nil && info.IsDir() {
+			searchRoot = expanded
+			q = ""
+		} else {
+			searchRoot = filepath.Dir(expanded)
+			q = strings.ToLower(filepath.Base(expanded))
+		}
+	}
+	entries, err := os.ReadDir(searchRoot)
+	if err != nil {
+		return nil
+	}
+	for _, e := range entries {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		if q != "" && !strings.Contains(strings.ToLower(e.Name()), q) {
+			continue
+		}
+		full := filepath.Join(searchRoot, e.Name())
+		_, gitErr := os.Stat(filepath.Join(full, ".git"))
+		out = append(out, protocol.DirectorySuggestion{
+			Path:  full,
+			Name:  e.Name(),
+			IsDir: true,
+			IsGit: gitErr == nil,
+		})
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out
+}
+
+// DetectLanguage maps file extensions to Chroma/editor language names.
+func DetectLanguage(path string) string {
+	ext := strings.ToLower(filepath.Ext(path))
+	switch ext {
+	case ".go":
+		return "go"
+	case ".ts", ".tsx":
+		return "typescript"
+	case ".js", ".jsx", ".mjs":
+		return "javascript"
+	case ".rs":
+		return "rust"
+	case ".py":
+		return "python"
+	case ".yaml", ".yml":
+		return "yaml"
+	case ".json":
+		return "json"
+	case ".md", ".markdown":
+		return "markdown"
+	case ".sh", ".zsh", ".bash":
+		return "bash"
+	case ".sql":
+		return "sql"
+	case ".css":
+		return "css"
+	case ".html", ".htm":
+		return "html"
+	case ".toml":
+		return "toml"
+	case ".swift":
+		return "swift"
+	case ".kt":
+		return "kotlin"
+	case ".java":
+		return "java"
+	case ".c", ".h":
+		return "c"
+	case ".cpp", ".cc", ".hpp":
+		return "cpp"
+	default:
+		return "plaintext"
+	}
+}

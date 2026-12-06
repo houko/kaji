@@ -1,0 +1,115 @@
+package screens
+
+import (
+	"slices"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// cleanupInactiveDayChoices are the inactivity thresholds the rules editor offers; 0 turns the rule off.
+var cleanupInactiveDayChoices = []int{0, 7, 14, 30, 60, 90}
+
+// settingsWorkspaceCleanup edits the daemon-wide workspace cleanup rules (Orca workspace cleanup policy, T3 Code storage cleanup).
+func settingsWorkspaceCleanup(cx *core.Scope, app *state.AppState) core.Node {
+	return ui.FormSection{
+		TitleFunc: func() string { return locales.SettingsCleanupTitle(cx) },
+		Children: workspaceCleanupRuleRows(cx, "settings-cleanup",
+			func() protocol.WorkspaceCleanupRules { return app.DaemonConfig.Get().WorkspaceCleanupRules() },
+			app.SetWorkspaceCleanupRules,
+			func(id string, row core.Node) core.Node { return settingItem(cx, app, "cleanup."+id, row) }),
+	}
+}
+
+// workspaceCleanupRuleRows edits one rule set: the daemon-wide rules in settings or a project's custom rules. testPrefix keeps the two editors' test ids apart, and item wraps each rule's row, by the rule's id, as settings makes its rows settings items.
+func workspaceCleanupRuleRows(cx *core.Scope, testPrefix string, rules func() protocol.WorkspaceCleanupRules, set func(protocol.WorkspaceCleanupRules), item func(id string, row core.Node) core.Node) []core.Node {
+	edit := func(fn func(*protocol.WorkspaceCleanupRules)) {
+		r := rules()
+		fn(&r)
+		set(r)
+	}
+	toggle := func(id string, title, detail func() string, get func(protocol.WorkspaceCleanupRules) bool, put func(*protocol.WorkspaceCleanupRules, bool)) core.Node {
+		return item(id, ui.FormRow{
+			TitleFunc:  title,
+			DetailFunc: detail,
+			Control: ui.Switch{
+				TestID:   testPrefix + "-" + id,
+				Checked:  func() bool { return get(rules()) },
+				OnChange: func(v bool) { edit(func(r *protocol.WorkspaceCleanupRules) { put(r, v) }) },
+			},
+		})
+	}
+	dayOptions := func() []ui.Option[int] {
+		choices := cleanupInactiveDayChoices
+		if cur := rules().Inactive.Days; !slices.Contains(choices, cur) {
+			choices = append(slices.Clone(choices), cur)
+			slices.Sort(choices)
+		}
+		out := make([]ui.Option[int], 0, len(choices))
+		for _, d := range choices {
+			label := locales.SettingsCleanupInactiveOff(cx)
+			if d > 0 {
+				label = locales.SettingsCleanupInactiveDays(cx, d)
+			}
+			out = append(out, ui.Option[int]{Value: d, Label: label})
+		}
+		return out
+	}
+	return []core.Node{
+		toggle("merged", func() string { return locales.SettingsCleanupMerged(cx) }, func() string { return locales.SettingsCleanupMergedDetail(cx) },
+			func(r protocol.WorkspaceCleanupRules) bool { return r.Merged },
+			func(r *protocol.WorkspaceCleanupRules, v bool) { r.Merged = v }),
+		item("inactive-days", ui.FormRow{
+			TitleFunc: func() string { return locales.SettingsCleanupInactive(cx) },
+			Control: ui.Select[int]{
+				TestID:      testPrefix + "-inactive-days",
+				Value:       func() int { return rules().Inactive.Days },
+				OptionsFunc: dayOptions,
+				OnChange:    func(v int) { edit(func(r *protocol.WorkspaceCleanupRules) { r.Inactive.Days = v }) },
+			},
+		}),
+		core.Show{
+			When: func() bool { return rules().Inactive.Days > 0 },
+			Then: func(cx *core.Scope) core.Node {
+				return item("inactive-action", ui.FormRow{
+					TitleFunc: func() string { return locales.SettingsCleanupInactiveAction(cx) },
+					Control: ui.Select[protocol.WorkspaceCleanupAction]{
+						TestID: testPrefix + "-inactive-action",
+						Value:  func() protocol.WorkspaceCleanupAction { return rules().InactiveAction() },
+						OnChange: func(v protocol.WorkspaceCleanupAction) {
+							edit(func(r *protocol.WorkspaceCleanupRules) { r.Inactive.Action = v })
+						},
+						Options: []ui.Option[protocol.WorkspaceCleanupAction]{
+							{Value: protocol.CleanupArchive, Label: locales.SettingsCleanupActionArchive(cx)},
+							{Value: protocol.CleanupDelete, Label: locales.SettingsCleanupActionDelete(cx)},
+						},
+					},
+				})
+			},
+		},
+		toggle("schedule-runs", func() string { return locales.SettingsCleanupScheduleRuns(cx) }, nil,
+			func(r protocol.WorkspaceCleanupRules) bool { return r.FinishedScheduleRuns },
+			func(r *protocol.WorkspaceCleanupRules, v bool) { r.FinishedScheduleRuns = v }),
+		toggle("arena-lanes", func() string { return locales.SettingsCleanupArenaLanes(cx) }, nil,
+			func(r protocol.WorkspaceCleanupRules) bool { return r.FinishedArenaLanes },
+			func(r *protocol.WorkspaceCleanupRules, v bool) { r.FinishedArenaLanes = v }),
+		item("keep-when", ui.FormRow{
+			TitleFunc: func() string { return locales.SettingsCleanupKeepWhen(cx) },
+			Control: ui.Select[protocol.WorkspaceCleanupKeepWhen]{
+				TestID: testPrefix + "-keep-when",
+				Value:  func() protocol.WorkspaceCleanupKeepWhen { return rules().EffectiveKeepWhen() },
+				OnChange: func(v protocol.WorkspaceCleanupKeepWhen) {
+					edit(func(r *protocol.WorkspaceCleanupRules) { r.KeepWhen = v })
+				},
+				Options: []ui.Option[protocol.WorkspaceCleanupKeepWhen]{
+					{Value: protocol.KeepWhenAnyLocalFiles, Label: locales.SettingsCleanupKeepAnyLocal(cx)},
+					{Value: protocol.KeepWhenUnpushed, Label: locales.SettingsCleanupKeepUnpushed(cx)},
+					{Value: protocol.KeepWhenUncommitted, Label: locales.SettingsCleanupKeepUncommitted(cx)},
+				},
+			},
+		}),
+	}
+}

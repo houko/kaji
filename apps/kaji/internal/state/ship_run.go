@@ -1,0 +1,326 @@
+package state
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// ShipPhase is where the last delivery run of a workspace is.
+type ShipPhase uint8
+
+const (
+	ShipIdle ShipPhase = iota
+	ShipRunning
+	ShipDone
+	ShipFailed
+)
+
+// ShipStage is the git step a run is at, which the button names while it runs.
+type ShipStage string
+
+const (
+	ShipStageCommit ShipStage = "commit"
+	ShipStagePush   ShipStage = "push"
+	ShipStagePR     ShipStage = "pr"
+	ShipStageMerge  ShipStage = "merge"
+	ShipStagePull   ShipStage = "pull"
+	ShipStageRebase ShipStage = "rebase"
+	ShipStageStash  ShipStage = "stash"
+)
+
+// ShipResult is what a run did: the last stage it reached, the commits it pushed (0 when the branch had no upstream to count against), the change request it opened (PR) or merged (Merged), and the commit message it used, which the recovery card quotes when a hook stops the commit.
+type ShipResult struct {
+	Stage         ShipStage
+	Pushed        int
+	PR            *protocol.PullRequestInfo
+	Merged        *protocol.PullRequestInfo
+	CommitMessage string
+}
+
+// ShipRun is the last delivery run of a workspace: running at Stage, done with Result, or failed with Err and its full Output.
+type ShipRun struct {
+	Kind   ShipStepKind
+	Phase  ShipPhase
+	Stage  ShipStage
+	Result ShipResult
+	Err    error
+	Output string
+	seq    int
+}
+
+// shipResultLifetime is how long a finished run's result stays beside the button.
+const shipResultLifetime = 20 * time.Second
+
+// ShipOp runs one delivery step against ws, calling stage as each git step starts.
+type ShipOp func(ctx context.Context, cl *client.Client, ws protocol.Workspace, stage func(ShipStage)) (ShipResult, error)
+
+// ShipState holds the Ship primary action's runs per workspace, the turns the user has reviewed, and the Commit… dialog and change request form it opens.
+type ShipState struct {
+	app  *AppState
+	runs *core.Signal[map[string]ShipRun]
+	// reviewed maps an agent to the latest turn of it the Review pane has shown, kept across restarts so a reviewed turn does not ask for review again.
+	reviewed *core.Persisted[map[string]ShipReviewedTurn]
+	// CommitOpen shows the Commit… dialog; PRFormOpen and RenameOpen the change request form and the branch rename form of the PR pane.
+	CommitOpen *core.Signal[bool]
+	PRFormOpen *core.Signal[bool]
+	RenameOpen *core.Signal[bool]
+	// PressPrimary is raised by ship.primary; the header's primary action presses its button, confirmation included, and lowers it.
+	PressPrimary *core.Signal[bool]
+	seq          int
+}
+
+// ShipReviewedTurn is the latest turn of an agent the Review pane has shown, and when, for pruning the oldest.
+type ShipReviewedTurn struct {
+	TurnID string `json:"turnId"`
+	At     int64  `json:"at"`
+}
+
+func newShipState(cx *core.Scope, s *AppState) *ShipState {
+	sh := &ShipState{
+		app:          s,
+		runs:         core.NewSignalFunc(cx, map[string]ShipRun{}, nil),
+		reviewed:     core.NewPersisted(cx, "kaji.shipReviewed", map[string]ShipReviewedTurn{}, core.PersistOptions{}),
+		CommitOpen:   core.NewSignal(cx, false),
+		PRFormOpen:   core.NewSignal(cx, false),
+		RenameOpen:   core.NewSignal(cx, false),
+		PressPrimary: core.NewSignal(cx, false),
+	}
+	// The forms belong to the workspace they opened in.
+	cx.Effect(func() {
+		s.SelectedWorkspaceID.Get()
+		cx.Untrack(func() {
+			sh.CommitOpen.Set(false)
+			sh.PRFormOpen.Set(false)
+			sh.RenameOpen.Set(false)
+		})
+	})
+	// A finished run's result is about the branch it ran on, so checking out another branch clears it; a rebase passing through a detached HEAD while it runs does not count.
+	lastBranch := map[string]string{}
+	cx.Effect(func() {
+		ws := s.SelectedWorkspace()
+		st := s.CheckoutStatus.Get()
+		if ws == nil || st == nil || st.Cwd != ws.Cwd || sh.runs.GetUntracked()[ws.ID].Phase == ShipRunning {
+			return
+		}
+		prev, seen := lastBranch[ws.ID]
+		lastBranch[ws.ID] = st.Branch
+		if seen && prev != st.Branch {
+			cx.Untrack(sh.Dismiss)
+		}
+	})
+	// Showing the Review pane reviews the selected agent's latest turn.
+	cx.Effect(func() {
+		if s.ActivePane.Get() != PaneDiff && s.SplitPane.Get() != PaneDiff {
+			return
+		}
+		agentID := s.SelectedAgentID.Get()
+		turns := s.DiffReview.Turns.Get()
+		if agentID == "" || len(turns) == 0 || turns[0].Running() {
+			return
+		}
+		turnID := turns[0].TurnID
+		cx.Untrack(func() {
+			cur := sh.reviewed.Get()
+			if cur[agentID].TurnID == turnID {
+				return
+			}
+			out := make(map[string]ShipReviewedTurn, len(cur)+1)
+			for k, v := range cur {
+				out[k] = v
+			}
+			out[agentID] = ShipReviewedTurn{TurnID: turnID, At: time.Now().UnixMilli()}
+			_ = sh.reviewed.Set(pruneOldest(out, func(v ShipReviewedTurn) int64 { return v.At }))
+		})
+	})
+	return sh
+}
+
+// Unreviewed reports that the selected agent's latest finished turn changed files the Review pane has not shown yet.
+func (sh *ShipState) Unreviewed() bool {
+	agentID := sh.app.SelectedAgentID.Get()
+	turns := sh.app.DiffReview.Turns.Get()
+	if agentID == "" || len(turns) == 0 {
+		return false
+	}
+	t := turns[0]
+	return !t.Running() && t.Stat != nil && t.Stat.Files > 0 && sh.reviewed.Get()[agentID].TurnID != t.TurnID
+}
+
+// hasRemote reports that the selected workspace's project was registered with an origin remote, which a branch without an upstream still pushes to.
+func (sh *ShipState) hasRemote(ws *protocol.Workspace) bool {
+	for _, p := range sh.app.Projects.Get() {
+		if (ws.ProjectID != "" && p.ID == ws.ProjectID) || sameDir(ws.Cwd, p.Path) {
+			return p.RemoteURL != ""
+		}
+	}
+	return false
+}
+
+// Pending is what the selected agent of the selected workspace waits on the user for.
+func (sh *ShipState) Pending() PendingKind {
+	ws := sh.app.SelectedWorkspace()
+	ag := sh.app.SelectedAgent()
+	switch {
+	case ws == nil || ag == nil || ag.WorkspaceID != ws.ID:
+		return PendingNone
+	case len(ag.PendingPermissions) > 0:
+		return PendingPermission
+	case len(ag.PendingQuestions) > 0:
+		return PendingQuestion
+	}
+	return PendingNone
+}
+
+// Action derives the selected workspace's primary step and menu (tracked).
+func (sh *ShipState) Action() (ShipStep, []ShipStep) {
+	ws := sh.app.SelectedWorkspace()
+	st := sh.app.CheckoutStatus.Get()
+	if ws == nil || st == nil || st.Cwd != ws.Cwd {
+		return ShipAction(GitState{}, PRState{}, PendingNone, false)
+	}
+	ag := sh.app.SelectedAgent()
+	running := ag != nil && ag.WorkspaceID == ws.ID && ag.Status == protocol.AgentStatusRunning
+	return ShipAction(NewGitState(st, sh.hasRemote(ws), sh.Unreviewed()), NewPRState(st.PullRequest), sh.Pending(), running)
+}
+
+// ShownOnPhone reports whether a phone shows the Ship button over the composer (tracked): while ShipShownOnPhone says so, and while a run shows its progress or its failure.
+func (sh *ShipState) ShownOnPhone() bool {
+	switch sh.Current().Phase {
+	case ShipRunning, ShipFailed:
+		return true
+	}
+	ws := sh.app.SelectedWorkspace()
+	st := sh.app.CheckoutStatus.Get()
+	if ws == nil || st == nil || st.Cwd != ws.Cwd {
+		return false
+	}
+	primary, _ := sh.Action()
+	return ShipShownOnPhone(primary, NewGitState(st, sh.hasRemote(ws), false))
+}
+
+// Current is the selected workspace's last run (tracked).
+func (sh *ShipState) Current() ShipRun {
+	ws := sh.app.SelectedWorkspace()
+	if ws == nil {
+		return ShipRun{}
+	}
+	return sh.runs.Get()[ws.ID]
+}
+
+// Running reports a run in progress in the selected workspace (tracked).
+func (sh *ShipState) Running() bool { return sh.Current().Phase == ShipRunning }
+
+// Dismiss clears the selected workspace's finished or failed run.
+func (sh *ShipState) Dismiss() {
+	ws := sh.app.SelectedWorkspace()
+	if ws == nil {
+		return
+	}
+	if r := sh.runs.GetUntracked()[ws.ID]; r.Phase != ShipRunning {
+		sh.setRun(ws.ID, ShipRun{})
+	}
+}
+
+func (sh *ShipState) setRun(wsID string, r ShipRun) {
+	sh.runs.Update(func(m map[string]ShipRun) map[string]ShipRun {
+		out := make(map[string]ShipRun, len(m)+1)
+		for k, v := range m {
+			out[k] = v
+		}
+		if r.Phase == ShipIdle {
+			delete(out, wsID)
+		} else {
+			out[wsID] = r
+		}
+		return out
+	})
+}
+
+// Run runs op for the selected workspace off the UI thread, one run per workspace at a time. The run shows on the button: its stage while it runs, then its result, or the readable failure with the full output. A failed commit, rejected push or conflict also goes to the recovery card.
+func (sh *ShipState) Run(kind ShipStepKind, timeout time.Duration, op ShipOp) {
+	cl := sh.app.Client()
+	ws := sh.app.SelectedWorkspace()
+	if cl == nil || ws == nil || sh.runs.GetUntracked()[ws.ID].Phase == ShipRunning {
+		return
+	}
+	w := *ws
+	sh.seq++
+	seq := sh.seq
+	sh.setRun(w.ID, ShipRun{Kind: kind, Phase: ShipRunning, seq: seq})
+	done := sh.app.GitRecovery.BeginCheckoutOp(w.ID)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		stage := func(s ShipStage) {
+			sh.app.Scope.Post(func() {
+				if r := sh.runs.GetUntracked()[w.ID]; r.seq == seq {
+					r.Stage = s
+					sh.setRun(w.ID, r)
+				}
+			})
+		}
+		res, err := op(ctx, cl, w, stage)
+		sh.app.Scope.Post(func() {
+			done()
+			r := ShipRun{Kind: kind, Phase: ShipDone, Stage: res.Stage, Result: res, seq: seq}
+			if err != nil {
+				r.Phase, r.Err, r.Output = ShipFailed, err, shipOutput(err)
+				sh.app.GitRecovery.RecordFailure(w, err, res.CommitMessage, "")
+			}
+			sh.setRun(w.ID, r)
+			if err == nil {
+				sh.app.Scope.AfterFunc(shipResultLifetime, func() {
+					if cur := sh.runs.GetUntracked()[w.ID]; cur.seq == seq && cur.Phase == ShipDone {
+						sh.setRun(w.ID, ShipRun{})
+					}
+				})
+			}
+			sh.app.RefreshWorkspaceSurface(w.ID, w.Cwd, w.BaseBranch)
+		})
+	}()
+}
+
+// shipOutput is a failure's full output: the git or forge output a typed checkout error carries, else its text.
+func shipOutput(err error) string {
+	var ce *protocol.CheckoutError
+	if errors.As(err, &ce) && ce.Output != "" {
+		return ce.Output
+	}
+	return err.Error()
+}
+
+// CommitSelection is what a commit takes: every change, or the listed paths, with Exclude unstaged first.
+type CommitSelection struct {
+	All     bool
+	Paths   []string
+	Exclude []string
+}
+
+// StageSelection stages sel: Exclude leaves the index first, then every change or the listed paths enter it.
+func StageSelection(ctx context.Context, cl *client.Client, cwd string, sel CommitSelection) error {
+	if len(sel.Exclude) > 0 {
+		if err := cl.UnstageFiles(ctx, cwd, sel.Exclude); err != nil {
+			return err
+		}
+	}
+	switch {
+	case sel.All:
+		return cl.StageFiles(ctx, cwd, nil)
+	case len(sel.Paths) > 0:
+		return cl.StageFiles(ctx, cwd, sel.Paths)
+	}
+	return nil
+}
+
+// CommitChanges stages sel and commits it; a blank message asks the daemon to generate one from the staged changes.
+func CommitChanges(ctx context.Context, cl *client.Client, cwd string, sel CommitSelection, message string) error {
+	if err := StageSelection(ctx, cl, cwd, sel); err != nil {
+		return err
+	}
+	return cl.Commit(ctx, cwd, message)
+}
