@@ -4166,3 +4166,39 @@ botsUpkeepWeekly:
   message: 每周
 botsUpkeepOff:
   message: 关闭
+botsHandlePlaceholder:
+  message: 留空则自动生成
+botsImportReplyPlaceholder:
+  message: 可选：粘贴来自其他机器人工具的回复...
+botsTopicSlugPlaceholder:
+  message: 主题标识
+botsTopicContentPlaceholder:
+  message: Markdown 笔记内容...
+botsSkillSlugPlaceholder:
+  message: 技能标识
+botsSkillContentPlaceholder:
+  message: 技能说明 (SKILL.md)...
+botsConnectorTargetPlaceholder:
+  message: "#频道名 或 org/repo"
+botsAccessPrincipalPlaceholder:
+  message: "U12345 或 @用户名"
+botsAccessNamePlaceholder:
+  message: 显示名称
+botsHomeAgentTitle:
+  message: 机器人实时对话
+botsNewChat:
+  message: 新对话
+botsSpawnWorker:
+  message: 派发隔离 Worker
+botsWorkerPromptPlaceholder:
+  message: 交给独立 git worktree worker 的编码任务...
+botsActiveWorkers:
+  message: 活跃 Worker
+botsFolderLabel:
+  message: 机器人目录
+botsHandOffSelect:
+  message: 转交机器人...
+botsCopySecret:
+  message: 复制
+botsDismissBanner:
+  message: 关闭

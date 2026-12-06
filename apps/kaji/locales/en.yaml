@@ -4220,3 +4220,39 @@ botsUpkeepWeekly:
   message: Weekly
 botsUpkeepOff:
   message: Off
+botsHandlePlaceholder:
+  message: auto-generated if empty
+botsImportReplyPlaceholder:
+  message: Optional pasted reply from another bot tool...
+botsTopicSlugPlaceholder:
+  message: topic-slug
+botsTopicContentPlaceholder:
+  message: Markdown note...
+botsSkillSlugPlaceholder:
+  message: skill-slug
+botsSkillContentPlaceholder:
+  message: Skill instructions (SKILL.md)...
+botsConnectorTargetPlaceholder:
+  message: "#channel or org/repo"
+botsAccessPrincipalPlaceholder:
+  message: "U12345 or @username"
+botsAccessNamePlaceholder:
+  message: Display name
+botsHomeAgentTitle:
+  message: Live bot session
+botsNewChat:
+  message: New chat
+botsSpawnWorker:
+  message: Delegate worker
+botsWorkerPromptPlaceholder:
+  message: Task for isolated git worktree worker...
+botsActiveWorkers:
+  message: Active workers
+botsFolderLabel:
+  message: Bot folder
+botsHandOffSelect:
+  message: Hand off to bot...
+botsCopySecret:
+  message: Copy
+botsDismissBanner:
+  message: Dismiss

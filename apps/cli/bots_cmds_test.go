@@ -117,4 +117,41 @@ func TestBotCLIEndToEnd(t *testing.T) {
 	if !strings.Contains(applyJSON, "imported-cli") {
 		t.Fatalf("expected imported-cli in apply output: %s", applyJSON)
 	}
+
+	// inspect, soul show, memory show/topic/skill, look-around, suggestions, group, worker, delete
+	if out := runCLICapture(t, d.Addr(), "bot", "inspect", "pr-review"); !strings.Contains(out, "pr-review") {
+		t.Fatalf("inspect missing pr-review: %s", out)
+	}
+	_ = runCLICapture(t, d.Addr(), "bot", "soul", "show", "pr-review")
+	_ = runCLICapture(t, d.Addr(), "bot", "memory", "topic", "pr-review", "release-notes", "Keep notes short.")
+	_ = runCLICapture(t, d.Addr(), "bot", "memory", "skill", "pr-review", "hotfix-check", "Verify rollback steps.")
+	if out := runCLICapture(t, d.Addr(), "bot", "memory", "show", "pr-review"); !strings.Contains(out, "release-notes") || !strings.Contains(out, "hotfix-check") {
+		t.Fatalf("memory show missing topic/skill: %s", out)
+	}
+	_ = runCLICapture(t, d.Addr(), "bot", "item", "create", "pr-review", "Planned", "audit", "--status", "planned")
+	laJSON := runCLICapture(t, d.Addr(), "bot", "look-around", "pr-review")
+	var la protocol.BotLookAroundResult
+	if err := json.Unmarshal([]byte(laJSON), &la); err != nil || len(la.Suggestions) == 0 {
+		t.Fatalf("expected look-around suggestions, err=%v raw=%s", err, laJSON)
+	}
+	_ = runCLICapture(t, d.Addr(), "bot", "suggestion", "ls", "pr-review")
+	_ = runCLICapture(t, d.Addr(), "bot", "suggestion", "dismiss", la.Suggestions[0].ID)
+
+	grpJSON := runCLICapture(t, d.Addr(), "bot", "group", "create", "CLI Desk", "--member", "pr-review", "--member", "imported-cli")
+	var grp protocol.BotGroup
+	if err := json.Unmarshal([]byte(grpJSON), &grp); err != nil {
+		t.Fatalf("decode group: %v", err)
+	}
+	_ = runCLICapture(t, d.Addr(), "bot", "group", "ls")
+	_ = runCLICapture(t, d.Addr(), "bot", "group", "send", grp.ID, "Ping @pr-review check CI")
+	if out := runCLICapture(t, d.Addr(), "bot", "group", "messages", grp.ID); !strings.Contains(out, "Ping @pr-review") {
+		t.Fatalf("group messages missing sent message: %s", out)
+	}
+	_ = runCLICapture(t, d.Addr(), "bot", "group", "delete", grp.ID)
+
+	_ = runCLICapture(t, d.Addr(), "bot", "chat", "pr-review", "Summarize open work")
+	_ = runCLICapture(t, d.Addr(), "bot", "worker", "pr-review", "--prompt", "Check flaky tests")
+	_ = runCLICapture(t, d.Addr(), "bot", "connector", "toggle", "pr-review", conn.ID, "--enable=false")
+	_ = runCLICapture(t, d.Addr(), "bot", "connector", "remove", conn.ID)
+	_ = runCLICapture(t, d.Addr(), "bot", "delete", "imported-cli")
 }

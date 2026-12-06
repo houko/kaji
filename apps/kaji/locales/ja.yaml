@@ -4166,3 +4166,39 @@ botsUpkeepWeekly:
   message: 毎週
 botsUpkeepOff:
   message: オフ
+botsHandlePlaceholder:
+  message: 空欄の場合は自動生成
+botsImportReplyPlaceholder:
+  message: 任意：他のボットツールの出力を貼り付け...
+botsTopicSlugPlaceholder:
+  message: トピック名
+botsTopicContentPlaceholder:
+  message: Markdown メモ...
+botsSkillSlugPlaceholder:
+  message: スキル名
+botsSkillContentPlaceholder:
+  message: スキル手順 (SKILL.md)...
+botsConnectorTargetPlaceholder:
+  message: "#チャンネル または org/repo"
+botsAccessPrincipalPlaceholder:
+  message: "U12345 または @ユーザー名"
+botsAccessNamePlaceholder:
+  message: 表示名
+botsHomeAgentTitle:
+  message: ボット実行セッション
+botsNewChat:
+  message: 新しいチャット
+botsSpawnWorker:
+  message: ワーカーを起動
+botsWorkerPromptPlaceholder:
+  message: 独立 git worktree ワーカーへの作業内容...
+botsActiveWorkers:
+  message: 実行中のワーカー
+botsFolderLabel:
+  message: ボットフォルダ
+botsHandOffSelect:
+  message: 別ボットへ引き継ぎ...
+botsCopySecret:
+  message: コピー
+botsDismissBanner:
+  message: 閉じる

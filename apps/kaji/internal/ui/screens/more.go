@@ -43,6 +43,12 @@ func MoreScreen(cx *core.Scope, app *state.AppState) core.Node {
 						TestID: "more-list",
 						Style:  core.Style{Padding: core.Symmetric(6, 0)},
 						Children: []core.Node{
+							core.Show{
+								When: app.Bots.Enabled,
+								Then: func(cx *core.Scope) core.Node {
+									return item("more-bots", lucide.Bot, func() string { return locales.BotsSectionTitle(cx) }, open(state.NavBotHub))
+								},
+							},
 							item("more-fleet", lucide.LayoutGrid, func() string { return locales.NavFleet(cx) }, open(state.NavFleet)),
 							item("more-automations", lucide.Timer, func() string { return locales.NavAutomations(cx) }, open(state.NavAutomations)),
 							item("more-projects", lucide.FolderGit2, func() string { return locales.NavProjects(cx) }, open(state.NavProjects)),

@@ -2429,6 +2429,24 @@ const (
 	textBotsUpkeepDaily
 	textBotsUpkeepWeekly
 	textBotsUpkeepOff
+	textBotsHandlePlaceholder
+	textBotsImportReplyPlaceholder
+	textBotsTopicSlugPlaceholder
+	textBotsTopicContentPlaceholder
+	textBotsSkillSlugPlaceholder
+	textBotsSkillContentPlaceholder
+	textBotsConnectorTargetPlaceholder
+	textBotsAccessPrincipalPlaceholder
+	textBotsAccessNamePlaceholder
+	textBotsHomeAgentTitle
+	textBotsNewChat
+	textBotsSpawnWorker
+	textBotsWorkerPromptPlaceholder
+	textBotsActiveWorkers
+	textBotsFolderLabel
+	textBotsHandOffSelect
+	textBotsCopySecret
+	textBotsDismissBanner
 	numTexts
 )
 
@@ -4222,6 +4240,24 @@ var keyOfText = [numTexts]string{
 	"botsUpkeepDaily",
 	"botsUpkeepWeekly",
 	"botsUpkeepOff",
+	"botsHandlePlaceholder",
+	"botsImportReplyPlaceholder",
+	"botsTopicSlugPlaceholder",
+	"botsTopicContentPlaceholder",
+	"botsSkillSlugPlaceholder",
+	"botsSkillContentPlaceholder",
+	"botsConnectorTargetPlaceholder",
+	"botsAccessPrincipalPlaceholder",
+	"botsAccessNamePlaceholder",
+	"botsHomeAgentTitle",
+	"botsNewChat",
+	"botsSpawnWorker",
+	"botsWorkerPromptPlaceholder",
+	"botsActiveWorkers",
+	"botsFolderLabel",
+	"botsHandOffSelect",
+	"botsCopySecret",
+	"botsDismissBanner",
 }
 
 // textsEn are the messages without arguments in en.
@@ -6012,7 +6048,25 @@ var textsEn = i18n.NewTexts(""+
 	"Default memory upkeep"+
 	"Daily"+
 	"Weekly"+
-	"Off",
+	"Off"+
+	"auto-generated if empty"+
+	"Optional pasted reply from another bot tool..."+
+	"topic-slug"+
+	"Markdown note..."+
+	"skill-slug"+
+	"Skill instructions (SKILL.md)..."+
+	"#channel or org/repo"+
+	"U12345 or @username"+
+	"Display name"+
+	"Live bot session"+
+	"New chat"+
+	"Delegate worker"+
+	"Task for isolated git worktree worker..."+
+	"Active workers"+
+	"Bot folder"+
+	"Hand off to bot..."+
+	"Copy"+
+	"Dismiss",
 	[]uint16{
 		4,
 		7,
@@ -7801,6 +7855,24 @@ var textsEn = i18n.NewTexts(""+
 		5,
 		6,
 		3,
+		23,
+		46,
+		10,
+		16,
+		10,
+		32,
+		20,
+		19,
+		12,
+		16,
+		8,
+		15,
+		40,
+		14,
+		10,
+		18,
+		4,
+		7,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -9591,7 +9663,25 @@ var textsJa = i18n.NewTexts(""+
 	"メモリ整理の頻度"+
 	"毎日"+
 	"毎週"+
-	"オフ",
+	"オフ"+
+	"空欄の場合は自動生成"+
+	"任意：他のボットツールの出力を貼り付け..."+
+	"トピック名"+
+	"Markdown メモ..."+
+	"スキル名"+
+	"スキル手順 (SKILL.md)..."+
+	"#チャンネル または org/repo"+
+	"U12345 または @ユーザー名"+
+	"表示名"+
+	"ボット実行セッション"+
+	"新しいチャット"+
+	"ワーカーを起動"+
+	"独立 git worktree ワーカーへの作業内容..."+
+	"実行中のワーカー"+
+	"ボットフォルダ"+
+	"別ボットへ引き継ぎ..."+
+	"コピー"+
+	"閉じる",
 	[]uint16{
 		4,
 		9,
@@ -11380,6 +11470,24 @@ var textsJa = i18n.NewTexts(""+
 		6,
 		6,
 		6,
+		30,
+		60,
+		15,
+		18,
+		12,
+		29,
+		35,
+		33,
+		9,
+		30,
+		21,
+		21,
+		53,
+		24,
+		21,
+		30,
+		9,
+		9,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -13170,6 +13278,24 @@ var textsZhHans = i18n.NewTexts(""+
 	"默认记忆整理频率"+
 	"每天"+
 	"每周"+
+	"关闭"+
+	"留空则自动生成"+
+	"可选：粘贴来自其他机器人工具的回复..."+
+	"主题标识"+
+	"Markdown 笔记内容..."+
+	"技能标识"+
+	"技能说明 (SKILL.md)..."+
+	"#频道名 或 org/repo"+
+	"U12345 或 @用户名"+
+	"显示名称"+
+	"机器人实时对话"+
+	"新对话"+
+	"派发隔离 Worker"+
+	"交给独立 git worktree worker 的编码任务..."+
+	"活跃 Worker"+
+	"机器人目录"+
+	"转交机器人..."+
+	"复制"+
 	"关闭",
 	[]uint16{
 		4,
@@ -14957,6 +15083,24 @@ var textsZhHans = i18n.NewTexts(""+
 		18,
 		24,
 		6,
+		6,
+		6,
+		21,
+		54,
+		12,
+		24,
+		12,
+		26,
+		23,
+		21,
+		12,
+		21,
+		9,
+		19,
+		51,
+		13,
+		15,
+		18,
 		6,
 		6,
 	})
@@ -37710,3 +37854,151 @@ func BotsUpkeepOff(cx *core.Scope) string { return For(cx).BotsUpkeepOff() }
 
 // BotsUpkeepOff is the package's BotsUpkeepOff in the language of msgs.
 func (msgs Messages) BotsUpkeepOff() string { return msgs.text(textBotsUpkeepOff) }
+
+// BotsHandlePlaceholder says "auto-generated if empty"
+// in the language the app shows under cx.
+func BotsHandlePlaceholder(cx *core.Scope) string { return For(cx).BotsHandlePlaceholder() }
+
+// BotsHandlePlaceholder is the package's BotsHandlePlaceholder in the language of msgs.
+func (msgs Messages) BotsHandlePlaceholder() string { return msgs.text(textBotsHandlePlaceholder) }
+
+// BotsImportReplyPlaceholder says "Optional pasted reply from another bot tool..."
+// in the language the app shows under cx.
+func BotsImportReplyPlaceholder(cx *core.Scope) string { return For(cx).BotsImportReplyPlaceholder() }
+
+// BotsImportReplyPlaceholder is the package's BotsImportReplyPlaceholder in the language of msgs.
+func (msgs Messages) BotsImportReplyPlaceholder() string {
+	return msgs.text(textBotsImportReplyPlaceholder)
+}
+
+// BotsTopicSlugPlaceholder says "topic-slug"
+// in the language the app shows under cx.
+func BotsTopicSlugPlaceholder(cx *core.Scope) string { return For(cx).BotsTopicSlugPlaceholder() }
+
+// BotsTopicSlugPlaceholder is the package's BotsTopicSlugPlaceholder in the language of msgs.
+func (msgs Messages) BotsTopicSlugPlaceholder() string {
+	return msgs.text(textBotsTopicSlugPlaceholder)
+}
+
+// BotsTopicContentPlaceholder says "Markdown note..."
+// in the language the app shows under cx.
+func BotsTopicContentPlaceholder(cx *core.Scope) string { return For(cx).BotsTopicContentPlaceholder() }
+
+// BotsTopicContentPlaceholder is the package's BotsTopicContentPlaceholder in the language of msgs.
+func (msgs Messages) BotsTopicContentPlaceholder() string {
+	return msgs.text(textBotsTopicContentPlaceholder)
+}
+
+// BotsSkillSlugPlaceholder says "skill-slug"
+// in the language the app shows under cx.
+func BotsSkillSlugPlaceholder(cx *core.Scope) string { return For(cx).BotsSkillSlugPlaceholder() }
+
+// BotsSkillSlugPlaceholder is the package's BotsSkillSlugPlaceholder in the language of msgs.
+func (msgs Messages) BotsSkillSlugPlaceholder() string {
+	return msgs.text(textBotsSkillSlugPlaceholder)
+}
+
+// BotsSkillContentPlaceholder says "Skill instructions (SKILL.md)..."
+// in the language the app shows under cx.
+func BotsSkillContentPlaceholder(cx *core.Scope) string { return For(cx).BotsSkillContentPlaceholder() }
+
+// BotsSkillContentPlaceholder is the package's BotsSkillContentPlaceholder in the language of msgs.
+func (msgs Messages) BotsSkillContentPlaceholder() string {
+	return msgs.text(textBotsSkillContentPlaceholder)
+}
+
+// BotsConnectorTargetPlaceholder says "#channel or org/repo"
+// in the language the app shows under cx.
+func BotsConnectorTargetPlaceholder(cx *core.Scope) string {
+	return For(cx).BotsConnectorTargetPlaceholder()
+}
+
+// BotsConnectorTargetPlaceholder is the package's BotsConnectorTargetPlaceholder in the language of msgs.
+func (msgs Messages) BotsConnectorTargetPlaceholder() string {
+	return msgs.text(textBotsConnectorTargetPlaceholder)
+}
+
+// BotsAccessPrincipalPlaceholder says "U12345 or @username"
+// in the language the app shows under cx.
+func BotsAccessPrincipalPlaceholder(cx *core.Scope) string {
+	return For(cx).BotsAccessPrincipalPlaceholder()
+}
+
+// BotsAccessPrincipalPlaceholder is the package's BotsAccessPrincipalPlaceholder in the language of msgs.
+func (msgs Messages) BotsAccessPrincipalPlaceholder() string {
+	return msgs.text(textBotsAccessPrincipalPlaceholder)
+}
+
+// BotsAccessNamePlaceholder says "Display name"
+// in the language the app shows under cx.
+func BotsAccessNamePlaceholder(cx *core.Scope) string { return For(cx).BotsAccessNamePlaceholder() }
+
+// BotsAccessNamePlaceholder is the package's BotsAccessNamePlaceholder in the language of msgs.
+func (msgs Messages) BotsAccessNamePlaceholder() string {
+	return msgs.text(textBotsAccessNamePlaceholder)
+}
+
+// BotsHomeAgentTitle says "Live bot session"
+// in the language the app shows under cx.
+func BotsHomeAgentTitle(cx *core.Scope) string { return For(cx).BotsHomeAgentTitle() }
+
+// BotsHomeAgentTitle is the package's BotsHomeAgentTitle in the language of msgs.
+func (msgs Messages) BotsHomeAgentTitle() string { return msgs.text(textBotsHomeAgentTitle) }
+
+// BotsNewChat says "New chat"
+// in the language the app shows under cx.
+func BotsNewChat(cx *core.Scope) string { return For(cx).BotsNewChat() }
+
+// BotsNewChat is the package's BotsNewChat in the language of msgs.
+func (msgs Messages) BotsNewChat() string { return msgs.text(textBotsNewChat) }
+
+// BotsSpawnWorker says "Delegate worker"
+// in the language the app shows under cx.
+func BotsSpawnWorker(cx *core.Scope) string { return For(cx).BotsSpawnWorker() }
+
+// BotsSpawnWorker is the package's BotsSpawnWorker in the language of msgs.
+func (msgs Messages) BotsSpawnWorker() string { return msgs.text(textBotsSpawnWorker) }
+
+// BotsWorkerPromptPlaceholder says "Task for isolated git worktree worker..."
+// in the language the app shows under cx.
+func BotsWorkerPromptPlaceholder(cx *core.Scope) string { return For(cx).BotsWorkerPromptPlaceholder() }
+
+// BotsWorkerPromptPlaceholder is the package's BotsWorkerPromptPlaceholder in the language of msgs.
+func (msgs Messages) BotsWorkerPromptPlaceholder() string {
+	return msgs.text(textBotsWorkerPromptPlaceholder)
+}
+
+// BotsActiveWorkers says "Active workers"
+// in the language the app shows under cx.
+func BotsActiveWorkers(cx *core.Scope) string { return For(cx).BotsActiveWorkers() }
+
+// BotsActiveWorkers is the package's BotsActiveWorkers in the language of msgs.
+func (msgs Messages) BotsActiveWorkers() string { return msgs.text(textBotsActiveWorkers) }
+
+// BotsFolderLabel says "Bot folder"
+// in the language the app shows under cx.
+func BotsFolderLabel(cx *core.Scope) string { return For(cx).BotsFolderLabel() }
+
+// BotsFolderLabel is the package's BotsFolderLabel in the language of msgs.
+func (msgs Messages) BotsFolderLabel() string { return msgs.text(textBotsFolderLabel) }
+
+// BotsHandOffSelect says "Hand off to bot..."
+// in the language the app shows under cx.
+func BotsHandOffSelect(cx *core.Scope) string { return For(cx).BotsHandOffSelect() }
+
+// BotsHandOffSelect is the package's BotsHandOffSelect in the language of msgs.
+func (msgs Messages) BotsHandOffSelect() string { return msgs.text(textBotsHandOffSelect) }
+
+// BotsCopySecret says "Copy"
+// in the language the app shows under cx.
+func BotsCopySecret(cx *core.Scope) string { return For(cx).BotsCopySecret() }
+
+// BotsCopySecret is the package's BotsCopySecret in the language of msgs.
+func (msgs Messages) BotsCopySecret() string { return msgs.text(textBotsCopySecret) }
+
+// BotsDismissBanner says "Dismiss"
+// in the language the app shows under cx.
+func BotsDismissBanner(cx *core.Scope) string { return For(cx).BotsDismissBanner() }
+
+// BotsDismissBanner is the package's BotsDismissBanner in the language of msgs.
+func (msgs Messages) BotsDismissBanner() string { return msgs.text(textBotsDismissBanner) }

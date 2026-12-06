@@ -50,7 +50,13 @@ func settingsBots(cx *core.Scope, app *state.AppState) core.Node {
 					TitleFunc: func() string { return locales.BotsSettingsLookAround(cx) },
 					Control: ui.Select[string]{
 						TestID: "settings-bots-lookaround-select",
-						Value:  func() string { return strconv.Itoa(app.DaemonConfig.Get().Bots.EffectiveLookAroundHours()) },
+						Value: func() string {
+							hrs := app.DaemonConfig.Get().Bots.EffectiveLookAroundHours()
+							if hrs == 0 {
+								return "-1"
+							}
+							return strconv.Itoa(hrs)
+						},
 						OnChange: func(v string) {
 							hrs, _ := strconv.Atoi(v)
 							app.Bots.SaveBotsConfig(func(c *protocol.BotsConfig) {
@@ -58,6 +64,7 @@ func settingsBots(cx *core.Scope, app *state.AppState) core.Node {
 							})
 						},
 						Options: []ui.Option[string]{
+							{Value: "-1", Label: locales.BotsUpkeepOff(cx)},
 							{Value: "2", Label: "2h"},
 							{Value: "4", Label: "4h"},
 							{Value: "8", Label: "8h"},
