@@ -1,0 +1,138 @@
+package sidebar
+
+import (
+	"math"
+
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/usageview"
+	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// hostPressureNotice is the single sidebar notice shown while the active host runs short of memory, disk or CPU. It names the heaviest process trees with a Stop that asks first, and can be hidden on this device until the episode clears, for an hour or until tomorrow (T3 Code SidebarHostPressureWarning).
+func hostPressureNotice(cx *core.Scope, app *state.AppState) core.Node {
+	res := app.Resources
+	return core.Show{
+		When: func() bool { return res.Notice() != nil },
+		Then: func(cx *core.Scope) core.Node {
+			colors := ui.ColorsOf(cx)
+			hideOpen := core.NewSignal(cx, false)
+			notice := func() *protocol.HostPressure {
+				if p := res.Notice(); p != nil {
+					return p
+				}
+				return &protocol.HostPressure{}
+			}
+			tone := func() core.Color {
+				if notice().Severity == protocol.PressureSevere {
+					return theme.StatusDanger(cx.Dark())
+				}
+				return theme.StatusWarning(cx.Dark())
+			}
+			title := func() string {
+				switch notice().Kind {
+				case protocol.PressureDisk:
+					return locales.PressureDiskTitle(cx)
+				case protocol.PressureCPU:
+					return locales.PressureCPUTitle(cx)
+				}
+				return locales.PressureMemoryTitle(cx)
+			}
+			hideItem := func(span, testID string, label func() string) core.Node {
+				return ui.MenuItem{
+					TestID:   testID,
+					TextFunc: label,
+					OnSelect: func() {
+						hideOpen.Set(false)
+						res.DismissNotice(span)
+					},
+				}
+			}
+			return core.View{
+				TestID: "host-pressure-notice",
+				Style: core.Style{
+					Margin:       core.Symmetric(6, 8),
+					Padding:      core.Edges{Top: 8, Bottom: 8, Left: 10, Right: 4},
+					CornerRadius: 10,
+					BorderWidth:  1,
+					Gap:          6,
+					FlexShrink:   core.NoShrink,
+				},
+				StyleFunc: func() core.Style {
+					return core.Style{Background: ui.Alpha(tone(), 0.10), BorderColor: ui.Alpha(tone(), 0.35)}
+				},
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7},
+						Children: []core.Node{
+							ui.Icon(lucide.TriangleAlert, 14, tone),
+							core.Text{
+								ContentFunc: title,
+								Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+								StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+							},
+							ui.Menu{
+								TestID:       "host-pressure-hide",
+								LabelFunc:    func() string { return locales.PressureHide(cx) },
+								Open:         hideOpen.Get,
+								OnOpenChange: func(o bool, _ base.Reason) { hideOpen.Set(o) },
+								// The menu owns the trigger's press, so the face is a plain view.
+								Face: core.View{
+									Style:    core.Style{Width: core.Pt(24), Height: core.Pt(24), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6, FlexShrink: core.NoShrink},
+									Children: []core.Node{ui.Icon(lucide.X, 13, colors.Muted)},
+								},
+								Children: []core.Node{
+									hideItem(state.PressureHideUntilClear, "host-pressure-hide-clear", func() string { return locales.PressureHideUntilClear(cx) }),
+									hideItem(state.PressureHideHour, "host-pressure-hide-hour", func() string { return locales.PressureHideHour(cx) }),
+									hideItem(state.PressureHideTomorrow, "host-pressure-hide-tomorrow", func() string { return locales.PressureHideTomorrow(cx) }),
+								},
+							},
+						},
+					},
+					core.Each(func() []protocol.ResourceUsage { return notice().Heaviest },
+						func(u protocol.ResourceUsage) string { return u.Kind + "/" + u.WorkspaceID + "/" + u.ID },
+						func(cx *core.Scope, item func() protocol.ResourceUsage, _ func() int) core.Node {
+							return pressureRow(cx, app, notice, item)
+						}),
+				},
+			}
+		},
+	}
+}
+
+// pressureRow names one heavy process tree with the amount it uses of the scarce resource and a Stop.
+func pressureRow(cx *core.Scope, app *state.AppState, notice func() *protocol.HostPressure, item func() protocol.ResourceUsage) core.Node {
+	colors := ui.ColorsOf(cx)
+	amount := func() string {
+		u := item()
+		if notice().Kind == protocol.PressureCPU {
+			return locales.MachineCPU(cx, usageview.FormatPercent(math.Round(u.CPUPercent)))
+		}
+		return state.FormatBytes(u.MemoryBytes)
+	}
+	return core.View{
+		TestID: "host-pressure-row-" + item().ID,
+		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Edges{Left: 21}},
+		Children: []core.Node{
+			core.Text{
+				ContentFunc: func() string { return item().Name },
+				MaxLines:    1,
+				Style:       core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+				StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+			},
+			ui.Textf(amount, 11.5, ui.Regular, colors.Muted),
+			ui.Button{
+				TestID:   "host-pressure-stop-" + item().ID,
+				TextFunc: func() string { return locales.PressureStop(cx) },
+				Variant:  ui.ButtonGhost,
+				Size:     ui.SizeSmall,
+				OnPress:  func() { app.Resources.ConfirmEnd(item()) },
+			},
+		},
+	}
+}

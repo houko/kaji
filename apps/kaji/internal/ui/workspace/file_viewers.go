@@ -1,0 +1,294 @@
+package workspace
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// Viewer surfaces of the editor pane (Paseo file panels: builtin:markdown, builtin:html, builtin:image and builtin:source).
+const (
+	viewSource   = "source"
+	viewMarkdown = "markdown"
+	viewHTML     = "html"
+	viewImage    = "image"
+	viewBinary   = "binary"
+)
+
+// rasterImage reports image tabs that have no text source to edit.
+func rasterImage(t state.OpenFileTab) bool {
+	return t.Kind == protocol.FileKindImage && !strings.EqualFold(filepath.Ext(t.Path), ".svg")
+}
+
+// activeView picks the surface for the active tab.
+func activeView(app *state.AppState) string {
+	t, ok := app.ActiveOpenFileTab()
+	if !ok {
+		return viewSource
+	}
+	if rasterImage(t) {
+		return viewImage
+	}
+	if t.Binary {
+		return viewBinary
+	}
+	pk := state.PreviewKind(t.Path, t.Kind)
+	if pk != "" && app.FileViewer(t.Path, t.Kind) == state.FileViewerPreview {
+		return pk
+	}
+	return viewSource
+}
+
+// editorViewerToggle switches between the rendered preview and the source of files that have both; the choice is remembered per extension.
+func editorViewerToggle(cx *core.Scope, app *state.AppState) core.Node {
+	hasBoth := func() bool {
+		t, ok := app.ActiveOpenFileTab()
+		return ok && !t.Binary && !rasterImage(t) && state.PreviewKind(t.Path, t.Kind) != ""
+	}
+	return core.Show{
+		When: hasBoth,
+		Then: func(cx *core.Scope) core.Node {
+			viewer := func() string {
+				t, _ := app.ActiveOpenFileTab()
+				return app.FileViewer(t.Path, t.Kind)
+			}
+			set := func(v string) {
+				if p := app.OpenFilePath.GetUntracked(); p != "" {
+					app.SetFileViewer(p, v)
+				}
+			}
+			return core.View{
+				TestID: "editor-viewer-toggle",
+				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
+				Children: []core.Node{
+					ui.IconButton{
+						TestID:    "editor-view-preview",
+						Icon:      lucide.Eye,
+						Size:      26,
+						Selected:  func() bool { return viewer() == state.FileViewerPreview },
+						LabelFunc: func() string { return locales.EditorViewPreview(cx) },
+						OnPress:   func() { set(state.FileViewerPreview) },
+					},
+					ui.IconButton{
+						TestID:    "editor-view-source",
+						Icon:      lucide.CodeXml,
+						Size:      26,
+						Selected:  func() bool { return viewer() == state.FileViewerSource },
+						LabelFunc: func() string { return locales.EditorViewSource(cx) },
+						OnPress:   func() { set(state.FileViewerSource) },
+					},
+				},
+			}
+		},
+	}
+}
+
+// editorOfflineBanner says the active tab shows the copy kept from the last time the file was viewed, while its host is unreachable (Alma's viewed files cached offline).
+func editorOfflineBanner(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	offlineAt := func() time.Time {
+		if t, ok := app.ActiveOpenFileTab(); ok {
+			return t.OfflineAt
+		}
+		return time.Time{}
+	}
+	return core.Show{
+		When: func() bool { return !offlineAt().IsZero() },
+		Then: func(cx *core.Scope) core.Node {
+			return core.View{
+				TestID: "editor-offline-banner",
+				Role:   core.RoleStatus,
+				Style: core.Style{
+					Direction:  core.Row,
+					AlignItems: core.AlignCenter,
+					Gap:        8,
+					Padding:    core.Symmetric(6, 12),
+					Borders:    core.Edges{Bottom: 1},
+					FlexShrink: core.NoShrink,
+				},
+				StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+				},
+				Children: []core.Node{
+					ui.Icon(lucide.CloudOff, 14, colors.Muted),
+					ui.Textf(func() string { return locales.EditorOfflineCopy(cx, offlineCopyTime(cx, offlineAt(), cx.WallTime())) }, 12, ui.Medium, colors.Muted),
+				},
+			}
+		},
+	}
+}
+
+// offlineCopyTime names when an offline copy was fetched: a clock time today, else its date and time.
+func offlineCopyTime(cx *core.Scope, at, now time.Time) string {
+	at = at.In(now.Location())
+	clock := at.Format("15:04")
+	y, m, d := at.Date()
+	if ny, nm, nd := now.Date(); y == ny && m == nm && d == nd {
+		return clock
+	}
+	return locales.InboxWakeDate(cx, fmt.Sprint(int(m)), fmt.Sprint(d), clock)
+}
+
+// editorConflictBanner warns that the open file changed or was deleted on disk (Paseo FileConflictAlert). A changed file offers Overwrite and Reload; a deleted file keeps the open copy, which Save writes back.
+func editorConflictBanner(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	diskState := func() string {
+		t, ok := app.ActiveOpenFileTab()
+		if !ok {
+			return ""
+		}
+		return t.DiskState
+	}
+	return core.Show{
+		When: func() bool { return diskState() != "" },
+		Then: func(cx *core.Scope) core.Node {
+			return core.View{
+				TestID: "editor-conflict-banner",
+				Role:   core.RoleAlert,
+				Style: core.Style{
+					Direction:  core.Row,
+					AlignItems: core.AlignCenter,
+					Wrap:       core.Wrap,
+					Gap:        10,
+					Padding:    core.Symmetric(8, 12),
+					Borders:    core.Edges{Bottom: 1},
+					FlexShrink: core.NoShrink,
+				},
+				StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Bottom: theme.StatusWarning(cx.Dark())}}
+				},
+				Children: []core.Node{
+					ui.Icon(lucide.TriangleAlert, 15, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
+					core.View{
+						Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(160), Gap: 2},
+						Children: []core.Node{
+							ui.Textf(func() string {
+								if diskState() == state.DiskDeleted {
+									return locales.FileDeletedOnDisk(cx)
+								}
+								return locales.FileChangedOnDisk(cx)
+							}, 12.5, ui.Medium, colors.Text),
+							ui.Textf(func() string {
+								if diskState() == state.DiskDeleted {
+									return locales.FilePreservedDescription(cx)
+								}
+								return locales.FileConflictDescription(cx)
+							}, 11.5, ui.Regular, colors.Muted),
+						},
+					},
+					core.Show{
+						When: func() bool { return diskState() == state.DiskChanged },
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{Direction: core.Row, Gap: 6},
+								Children: []core.Node{
+									ui.Button{
+										TestID:   "editor-conflict-overwrite",
+										TextFunc: func() string { return locales.FileOverwrite(cx) },
+										Variant:  ui.ButtonOutline,
+										Size:     ui.SizeSmall,
+										OnPress:  func() { app.OverwriteOpenFile(app.OpenFilePath.GetUntracked()) },
+									},
+									ui.Button{
+										TestID:   "editor-conflict-reload",
+										TextFunc: func() string { return locales.FileReload(cx) },
+										Variant:  ui.ButtonOutline,
+										Size:     ui.SizeSmall,
+										OnPress:  func() { app.ReloadOpenFile(app.OpenFilePath.GetUntracked()) },
+									},
+								},
+							}
+						},
+					},
+				},
+			}
+		},
+	}
+}
+
+// editorSurface renders the active tab with its viewer: the code editor, a Markdown or sandboxed HTML preview, an image, or a binary notice.
+func editorSurface(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	fill := core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
+	view := core.NewMemo(cx, func() string { return activeView(app) })
+	notice := func(cx *core.Scope, testID string, icon func() *core.SVG, text func() string) core.Node {
+		return core.View{
+			TestID: testID,
+			Style:  core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, Padding: core.All(24)},
+			Children: []core.Node{
+				ui.Icon(icon, 24, colors.Muted),
+				ui.Textf(text, 13, ui.Regular, colors.Muted),
+			},
+		}
+	}
+	activeContent := func() string {
+		t, _ := app.ActiveOpenFileTab()
+		return t.Content
+	}
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		switch view.Get() {
+		case viewMarkdown:
+			return core.Scroll{
+				TestID: "editor-markdown-preview",
+				Style:  fill,
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{Padding: core.Symmetric(16, 24), MaxWidth: core.Pt(860)},
+						Children: []core.Node{
+							ui.TextView{MarkdownFunc: activeContent, Selectable: true},
+						},
+					},
+				},
+			}
+		case viewHTML:
+			return core.Show{
+				When: func() bool { return cx.Env().HasWebView() },
+				Then: func(cx *core.Scope) core.Node {
+					// Scripts are off and the session is incognito, as Paseo sandboxes HTML previews with a restrictive CSP.
+					return core.WebView{
+						TestID:       "editor-html-preview",
+						NoJavaScript: true,
+						Incognito:    true,
+						SourceFunc:   func() core.WebSource { return core.WebSource{HTML: activeContent()} },
+						Style:        fill,
+					}
+				},
+				Else: func(cx *core.Scope) core.Node {
+					return notice(cx, "editor-html-preview", lucide.Globe, func() string { return locales.EditorWebPreviewUnavailable(cx) })
+				},
+			}
+		case viewImage:
+			return core.View{
+				TestID: "editor-image-preview",
+				Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Padding: core.All(16), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+				StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Inset()}
+				},
+				Children: []core.Node{
+					core.Image{
+						SourceFunc: func() core.ImageSource {
+							t, _ := app.ActiveOpenFileTab()
+							return core.ImageSource{Data: t.ImageData}
+						},
+						ResizeMode: core.Contain,
+						LabelFunc:  func() string { return filepath.Base(app.OpenFilePath.Get()) },
+						Style:      core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+					},
+				},
+			}
+		case viewBinary:
+			return notice(cx, "editor-binary-notice", lucide.FileX, func() string { return locales.EditorBinaryFile(cx) })
+		default:
+			return sourceEditor(cx, app, fill)
+		}
+	})
+}

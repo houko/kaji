@@ -13,11 +13,20 @@ ARG BASE_IMAGE=debian:bookworm-slim
 # The NSGo web build (WebAssembly) is the same for every image platform.
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS web
 WORKDIR /src
-COPY go.mod go.sum ./
-RUN go mod download
+COPY go.work ./
+COPY apps/kaji/go.mod apps/kaji/go.sum ./apps/kaji/
+COPY apps/cli/go.mod apps/cli/go.sum ./apps/cli/
+COPY packages/protocol/go.mod packages/protocol/go.sum ./packages/protocol/
+COPY packages/sshtunnel/go.mod packages/sshtunnel/go.sum ./packages/sshtunnel/
+COPY packages/relay/go.mod packages/relay/go.sum ./packages/relay/
+COPY packages/client/go.mod packages/client/go.sum ./packages/client/
+COPY packages/daemon/go.mod packages/daemon/go.sum ./packages/daemon/
+RUN for mod in packages/protocol packages/sshtunnel packages/relay packages/client packages/daemon apps/cli apps/kaji; do \
+      (cd "$mod" && go mod download); \
+    done
 COPY . .
 RUN set -eux; \
-    go tool nsgo build -target web -installers=false -output /tmp/web-out .; \
+    go tool nsgo build -target web -installers=false -output /tmp/web-out apps/kaji; \
     mkdir -p /webui; \
     cp -R /tmp/web-out/Kaji-*-web/. /webui/; \
     test -f /webui/index.html
@@ -27,12 +36,21 @@ FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS daemon
 ARG TARGETOS
 ARG TARGETARCH
 WORKDIR /src
-COPY go.mod go.sum ./
-RUN go mod download
+COPY go.work ./
+COPY apps/kaji/go.mod apps/kaji/go.sum ./apps/kaji/
+COPY apps/cli/go.mod apps/cli/go.sum ./apps/cli/
+COPY packages/protocol/go.mod packages/protocol/go.sum ./packages/protocol/
+COPY packages/sshtunnel/go.mod packages/sshtunnel/go.sum ./packages/sshtunnel/
+COPY packages/relay/go.mod packages/relay/go.sum ./packages/relay/
+COPY packages/client/go.mod packages/client/go.sum ./packages/client/
+COPY packages/daemon/go.mod packages/daemon/go.sum ./packages/daemon/
+RUN for mod in packages/protocol packages/sshtunnel packages/relay packages/client packages/daemon apps/cli; do \
+      (cd "$mod" && go mod download); \
+    done
 COPY . .
-COPY --from=web /webui ./cmd/kaji/webui
+COPY --from=web /webui ./apps/cli/webui
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -trimpath -tags webui -ldflags="-s -w" -o /out/kaji ./cmd/kaji
+    go build -trimpath -tags webui -ldflags="-s -w" -o /out/kaji ./apps/cli
 
 FROM ${BASE_IMAGE}
 

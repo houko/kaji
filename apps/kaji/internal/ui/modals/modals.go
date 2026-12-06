@@ -1,0 +1,650 @@
+package modals
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	qrcode "github.com/skip2/go-qrcode"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// Root mounts all global modals, dialogs, and the Command Center palette.
+type Root struct {
+	App *state.AppState
+	// RunAction performs a keyboard action from state.ShortcutActions by id and reports whether it applied, for the command center's rows of actions.
+	RunAction func(id string) bool
+}
+
+func (r Root) Render(cx *core.Scope) core.Node {
+	return core.Group{
+		commandCenter(cx, r.App, r.RunAction),
+		newWorkspaceDialog(cx, r.App),
+		addHostDialog(cx, r.App),
+		sshSetupDialog(cx, r.App),
+		pairDeviceDialog(cx, r.App),
+		mcpClientDialog(cx, r.App),
+		archiveConfirmDialog(cx, r.App),
+		resourceEndDialog(cx, r.App),
+		agentMoveDialog(cx, r.App),
+		titleRegenerateDialog(cx, r.App),
+		workspaceMirrorDialog(cx, r.App),
+		replaceDraftDialog(cx, r.App),
+		promptFormDialog(cx, r.App),
+		promptEditorDialog(cx, r.App),
+		promptDeleteDialog(cx, r.App),
+		chatSearchDialog(cx, r.App),
+		contentSearchDialog(cx, r.App),
+		labelManagerDialog(cx, r.App),
+		toolCallDetailsDialog(cx, r.App),
+		rewindModalDialog(cx, r.App),
+		attachmentLightboxDialog(cx, r.App),
+		modelBrowserDialog(cx, r.App),
+		importSessionDialog(cx, r.App),
+		realtimeVoiceOverlay(cx, r.App),
+		workspaceRenameDialog(cx, r.App),
+		snoozeCustomDialog(cx, r.App),
+		projectEditDialog(cx, r.App),
+		shortcutsDialog(cx, r.App),
+		contextWindowDetailsDialog(cx, r.App),
+		diagnosticsDialog(cx, r.App),
+		daemonLogsDialog(cx, r.App),
+		arenaLauncherDialog(cx, r.App),
+		bulkArchiveDialog(cx, r.App),
+		keptBranchesDialog(cx, r.App),
+		dirtyCloseDialog(cx, r.App),
+		commitDialog(cx, r.App),
+		addProjectDialog(cx, r.App),
+		onboardingDialog(cx, r.App),
+		changelogDialog(cx, r.App),
+		shareTargetDialog(cx, r.App),
+	}
+}
+
+// Launch targets of the new workspace dialog.
+const (
+	launchChat           = "chat"
+	launchTerminalPrefix = "terminal:"
+)
+
+func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
+	pathVal := core.NewSignal(cx, "")
+	titleVal := core.NewSignal(cx, "")
+	useWorktree := core.NewSignal(cx, false)
+	branchVal := core.NewSignal(cx, "")
+	promptVal := core.NewSignal(cx, "")
+	providerVal := core.NewSignal(cx, app.DefaultNewAgentProvider())
+	// providerChosen and worktreeChosen are set once the user picks a provider or flips the worktree switch; until then the dialog follows the create-agent preferences and the project's last choice.
+	providerChosen, worktreeChosen := false, false
+	cx.Effect(func() {
+		if !app.NewWorkspaceOpen.Get() {
+			providerChosen, worktreeChosen = false, false
+			return
+		}
+		app.Providers.Get()
+		if !providerChosen {
+			providerVal.Set(app.DefaultNewAgentProvider())
+		}
+	})
+	cx.Effect(func() {
+		dir := pathVal.Get()
+		if worktreeChosen {
+			return
+		}
+		useWorktree.Set(app.ProjectWorktreePreference(dir))
+	})
+	// launchVal is the launch target: chat, or a terminal from a profile, "terminal:" being the default shell (Paseo's new-workspace LaunchTarget).
+	launchVal := core.NewSignal(cx, launchChat)
+	launchOptions := func() []ui.Option[string] {
+		opts := []ui.Option[string]{
+			{Value: launchChat, Label: locales.NewWsLaunchChat(cx)},
+			{Value: launchTerminalPrefix, Label: locales.NewWsLaunchTerminal(cx)},
+		}
+		for _, p := range app.TerminalProfiles() {
+			if p.Default || p.ID == "" {
+				continue
+			}
+			label := p.Name
+			if label == "" {
+				label = p.ID
+			}
+			opts = append(opts, ui.Option[string]{Value: launchTerminalPrefix + p.ID, Label: label})
+		}
+		return opts
+	}
+	// effectiveLaunch falls back to chat when the chosen profile was removed, as Paseo's launch target does.
+	effectiveLaunch := func() string {
+		v := launchVal.Get()
+		for _, o := range launchOptions() {
+			if o.Value == v {
+				return v
+			}
+		}
+		return launchChat
+	}
+
+	submit := func() {
+		if app.WorkspaceCreation.GetUntracked() != nil {
+			return
+		}
+		cwd := strings.TrimSpace(pathVal.GetUntracked())
+		if cwd == "" {
+			app.NotifyError("Enter a directory path")
+			return
+		}
+		var initAgent *protocol.AgentConfig
+		if p := strings.TrimSpace(promptVal.GetUntracked()); p != "" {
+			cfg := app.NewAgentConfig(providerVal.GetUntracked())
+			initAgent = &cfg
+		}
+		app.RememberProjectWorktree(cwd, useWorktree.GetUntracked())
+		req := protocol.CreateWorkspaceRequest{
+			Cwd:            cwd,
+			Title:          strings.TrimSpace(titleVal.GetUntracked()),
+			CreateWorktree: useWorktree.GetUntracked(),
+			BranchName:     strings.TrimSpace(branchVal.GetUntracked()),
+			InitialAgent:   initAgent,
+			InitialPrompt:  strings.TrimSpace(promptVal.GetUntracked()),
+		}
+		var launch string
+		cx.Untrack(func() { launch = effectiveLaunch() })
+		if profileID, ok := strings.CutPrefix(launch, launchTerminalPrefix); ok {
+			app.CreateWorkspaceWithTerminal(req, profileID)
+		} else {
+			app.CreateWorkspace(req)
+		}
+		pathVal.Set("")
+		titleVal.Set("")
+		branchVal.Set("")
+		promptVal.Set("")
+		worktreeChosen = false
+		useWorktree.Set(false)
+		launchVal.Set(launchChat)
+	}
+
+	return ui.Dialog{
+		TestID:    "new-workspace-dialog",
+		Open:      app.NewWorkspaceOpen.Get,
+		TitleFunc: func() string { return locales.NewWorkspace(cx) },
+		OnOpenChange: func(open bool, _ base.Reason) {
+			app.NewWorkspaceOpen.Set(open)
+		},
+		OnConfirm: submit,
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Gap: 12, MinWidth: core.Pt(320)},
+				Children: []core.Node{
+					modalField(cx, func() string { return locales.ProjectsPath(cx) }, "",
+						core.View{
+							Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignStart},
+							Children: []core.Node{
+								core.View{
+									Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+									Children: []core.Node{
+										// The folder lives on the connected host, so suggestions come from that host's file system (Paseo add-project-flow searches.ts).
+										shellkit.PathField(cx, app, pathVal, "new-ws-path", func() string { return locales.ShellFolderPlaceholder(cx) }),
+									},
+								},
+								core.Show{
+									// The local folder picker only names folders on this machine.
+									When: func() bool { return app.ActiveHostID.Get() == "local" },
+									Then: func(cx *core.Scope) core.Node {
+										return ui.Button{
+											Text:    "Browse",
+											Variant: ui.ButtonOutline,
+											OnPress: func() {
+												cx.PickDirectories(core.PickDirectoriesOptions{}, func(dirs []core.Directory, err error) {
+													if err == nil && len(dirs) > 0 && dirs[0].Path != "" {
+														pathVal.Set(dirs[0].Path)
+													}
+												})
+											},
+										}
+									},
+								},
+							},
+						}),
+					modalField(cx, func() string { return locales.ProjectsName(cx) }, "",
+						ui.Input{
+							TestID:      "new-ws-title",
+							Value:       titleVal.Get,
+							OnChange:    titleVal.Set,
+							Placeholder: "Optional workspace title",
+							LabelFunc:   func() string { return locales.ProjectsName(cx) },
+						}),
+					ui.FormSection{
+						Children: []core.Node{
+							ui.FormRow{
+								Title:  "Create isolated Git worktree",
+								Detail: "Run this agent on a separate branch without touching your main checkout",
+								Control: ui.Switch{
+									TestID:  "new-ws-worktree-switch",
+									Checked: useWorktree.Get,
+									OnChange: func(v bool) {
+										worktreeChosen = true
+										useWorktree.Set(v)
+									},
+								},
+							},
+						},
+					},
+					core.Show{
+						When: useWorktree.Get,
+						Then: func(cx *core.Scope) core.Node {
+							return modalField(cx, func() string { return locales.GitBranch(cx) }, "",
+								ui.Input{
+									TestID:      "new-ws-branch",
+									Value:       branchVal.Get,
+									OnChange:    branchVal.Set,
+									Placeholder: "feat/my-task (auto-generated if blank)",
+									LabelFunc:   func() string { return locales.GitBranch(cx) },
+								})
+						},
+					},
+					modalField(cx, func() string { return locales.NewWsLaunch(cx) }, "",
+						ui.Select[string]{
+							TestID:      "new-ws-launch",
+							Value:       effectiveLaunch,
+							OnChange:    launchVal.Set,
+							OptionsFunc: launchOptions,
+						}),
+					core.Show{
+						When: func() bool { return effectiveLaunch() == launchChat },
+						Then: func(cx *core.Scope) core.Node {
+							return core.Group{
+								modalField(cx, func() string { return locales.ComposerProvider(cx) }, "",
+									ui.Select[string]{
+										TestID: "new-ws-provider",
+										Value:  providerVal.Get,
+										OnChange: func(v string) {
+											providerChosen = true
+											providerVal.Set(v)
+										},
+										OptionsFunc: func() []ui.Option[string] {
+											provs := app.Providers.Get()
+											if len(provs) == 0 {
+												return []ui.Option[string]{{Value: "demo", Label: "Kaji Demo Agent", Leading: theme.ProviderMark{Provider: "demo", Size: 14}}}
+											}
+											out := make([]ui.Option[string], 0, len(provs))
+											for _, p := range provs {
+												lbl := p.Label
+												if lbl == "" {
+													lbl = p.Provider
+												}
+												if p.Status == protocol.ProviderStatusReady {
+													lbl += " (Ready)"
+												}
+												out = append(out, ui.Option[string]{Value: p.Provider, Label: lbl, Leading: theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 14}})
+											}
+											return out
+										},
+									}),
+								modalField(cx, func() string { return "Initial prompt (optional)" }, "",
+									ui.Input{
+										TestID:      "new-ws-prompt",
+										Value:       promptVal.Get,
+										OnChange:    promptVal.Set,
+										Multiline:   true,
+										Placeholder: "Describe the first task for this workspace's agent...",
+										Label:       "Initial prompt",
+									}),
+							}
+						},
+					},
+				},
+			},
+		},
+		Footer: []core.Node{
+			ui.Button{
+				TextFunc: func() string { return locales.ActionCancel(cx) },
+				Variant:  ui.ButtonSecondary,
+				OnPress:  func() { app.NewWorkspaceOpen.Set(false) },
+			},
+			ui.Button{
+				TestID:        "new-ws-submit",
+				TextFunc:      func() string { return locales.ActionCreate(cx) },
+				Variant:       ui.ButtonPrimary,
+				Busy:          app.CreatingWorkspace,
+				BusyLabelFunc: func() string { return workspaceCreationLabel(cx, app.WorkspaceCreation.Get()) },
+				OnPress:       submit,
+			},
+		},
+	}
+}
+
+// workspaceCreationLabel names the step a keyed workspace creation is running.
+func workspaceCreationLabel(cx *core.Scope, snap *protocol.CreationSnapshot) string {
+	if snap == nil || snap.AgentID == "" {
+		return locales.CreatingWorkspace(cx)
+	}
+	switch snap.Phase {
+	case protocol.CreationWorkspaceReady:
+		return locales.StartingAgent(cx)
+	case protocol.CreationAgentReady, protocol.CreationPromptStarted, protocol.CreationCompleted:
+		return locales.SendingPrompt(cx)
+	default:
+		return locales.CreatingWorkspace(cx)
+	}
+}
+
+func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
+	nameVal := core.NewSignal(cx, "")
+	urlVal := core.NewSignal(cx, "")
+	errVal := core.NewSignal(cx, "")
+	method := core.NewSignal(cx, "pairing")
+	sshTarget := core.NewSignal(cx, "")
+	sshPort := core.NewSignal(cx, "")
+	daemonPort := core.NewSignal(cx, "")
+	daemonPassword := core.NewSignal(cx, "")
+
+	submit := func() {
+		// Enter confirms the dialog even while the disabled Add button waits for a host setup to finish.
+		if app.SSHSetup.Run.GetUntracked().Running {
+			return
+		}
+		var err error
+		if method.GetUntracked() == state.HostTransportSSH {
+			err = app.AddSSHHost(strings.TrimSpace(nameVal.GetUntracked()), sshTarget.GetUntracked(), parsePortField(sshPort.GetUntracked()), parsePortField(daemonPort.GetUntracked()), daemonPassword.GetUntracked())
+		} else {
+			err = app.AddHostFromPairing(urlVal.GetUntracked(), strings.TrimSpace(nameVal.GetUntracked()))
+		}
+		if err != nil {
+			errVal.Set(err.Error())
+			return
+		}
+		errVal.Set("")
+		nameVal.Set("")
+		urlVal.Set("")
+		app.ResetSSHSetup()
+		sshTarget.Set("")
+		sshPort.Set("")
+		daemonPort.Set("")
+		daemonPassword.Set("")
+		app.AddHostOpen.Set(false)
+	}
+
+	return ui.Dialog{
+		TestID:    "add-host-dialog",
+		Open:      app.AddHostOpen.Get,
+		TitleFunc: func() string { return locales.HostAdd(cx) },
+		OnOpenChange: func(open bool, _ base.Reason) {
+			app.AddHostOpen.Set(open)
+			if !open {
+				app.ResetSSHSetup()
+			}
+		},
+		OnConfirm: submit,
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Gap: 12, MinWidth: core.Pt(320)},
+				Children: []core.Node{
+					core.Show{
+						When: func() bool { return state.SSHHostsSupported() },
+						Then: func(cx *core.Scope) core.Node {
+							return ui.Tabs[string]{
+								TestID:    "add-host-method",
+								LabelFunc: func() string { return locales.HostAdd(cx) },
+								Equal:     true,
+								Value:     method.Get,
+								OnChange: func(v string) {
+									method.Set(v)
+									errVal.Set("")
+									if v == state.HostTransportSSH {
+										app.LoadSSHConfigHosts()
+									}
+								},
+								Options: []ui.Option[string]{
+									{Value: "pairing", LabelFunc: func() string { return locales.HostMethodPairing(cx) }, TestID: "add-host-method-pairing"},
+									{Value: state.HostTransportSSH, LabelFunc: func() string { return locales.HostMethodSSH(cx) }, TestID: "add-host-method-ssh"},
+								},
+							}
+						},
+					},
+					modalField(cx, func() string { return locales.ProjectsName(cx) }, "",
+						ui.Input{
+							TestID:      "add-host-name",
+							Value:       nameVal.Get,
+							OnChange:    nameVal.Set,
+							Placeholder: "Workstation",
+							LabelFunc:   func() string { return locales.ProjectsName(cx) },
+						}),
+					core.Show{
+						When: func() bool { return method.Get() == state.HostTransportSSH },
+						Then: func(cx *core.Scope) core.Node {
+							return sshHostFields(cx, app, errVal, sshTarget, sshPort, daemonPort, daemonPassword)
+						},
+						Else: func(cx *core.Scope) core.Node {
+							return modalFieldErr(cx, func() string { return locales.SettingsPairingCode(cx) }, errVal.Get,
+								ui.Input{
+									TestID:      "add-host-url",
+									Value:       urlVal.Get,
+									OnChange:    urlVal.Set,
+									Placeholder: "kaji://pair?offer=... or ws://host:6767/ws",
+									LabelFunc:   func() string { return locales.SettingsPairingCode(cx) },
+								})
+						},
+					},
+					core.Show{
+						When: func() bool { return cx.Env().CanScanCode() && method.Get() != state.HostTransportSSH },
+						Then: func(cx *core.Scope) core.Node {
+							return ui.Button{
+								TextFunc: func() string { return locales.SettingsPairingScan(cx) },
+								Icon:     lucide.QrCode,
+								Variant:  ui.ButtonOutline,
+								OnPress: func() {
+									cx.ScanCode(core.ScanOptions{}, func(code *core.ScannedCode, err error) {
+										if err == nil && code != nil && code.Text != "" {
+											urlVal.Set(code.Text)
+										}
+									})
+								},
+							}
+						},
+					},
+				},
+			},
+		},
+		Footer: []core.Node{
+			ui.Button{
+				TextFunc: func() string { return locales.ActionCancel(cx) },
+				Variant:  ui.ButtonSecondary,
+				OnPress: func() {
+					app.AddHostOpen.Set(false)
+					app.ResetSSHSetup()
+				},
+			},
+			ui.Button{
+				TestID:   "add-host-submit",
+				TextFunc: func() string { return locales.HostAdd(cx) },
+				Variant:  ui.ButtonPrimary,
+				Disabled: func() bool { return app.SSHSetup.Run.Get().Running },
+				OnPress:  submit,
+			},
+		},
+	}
+}
+
+func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	qrBytes := core.NewMemoFunc(cx, func() []byte {
+		link := app.PairingLink.Get()
+		if link == "" {
+			return nil
+		}
+		png, err := qrcode.Encode(link, qrcode.Medium, 220)
+		if err != nil {
+			return nil
+		}
+		return png
+	}, nil)
+
+	return ui.Dialog{
+		TestID:    "pair-device-dialog",
+		Open:      app.PairDialogOpen.Get,
+		TitleFunc: func() string { return locales.HostPair(cx) },
+		OnOpenChange: func(open bool, _ base.Reason) {
+			app.PairDialogOpen.Set(open)
+		},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{AlignItems: core.AlignCenter, Gap: 12, MinWidth: core.Pt(300)},
+				Children: []core.Node{
+					core.Show{
+						When: func() bool { return len(qrBytes.Get()) > 0 },
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{
+									Padding:      core.All(12),
+									CornerRadius: 12,
+									Background:   core.RGB(0xffffff),
+								},
+								Children: []core.Node{
+									core.Image{
+										SourceFunc: func() core.ImageSource {
+											return core.ImageSource{Data: qrBytes.Get()}
+										},
+										Style: core.Style{Width: core.Pt(196), Height: core.Pt(196)},
+									},
+								},
+							}
+						},
+					},
+					core.Text{
+						ContentFunc: func() string {
+							if o := app.PairingOffer.Get(); o != nil {
+								return "Host: " + o.Hostname + " · E2EE Noise NK"
+							}
+							return "Waiting for daemon pairing offer..."
+						},
+						Style:     core.Style{FontSize: 12.5},
+						StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+					},
+					core.Text{
+						ContentFunc: app.PairingLink.Get,
+						MaxLines:    2,
+						Style:       core.Style{FontFamily: ui.Mono, FontSize: 11},
+						StyleFunc:   func() core.Style { return core.Style{Color: colors.Faint()} },
+					},
+				},
+			},
+		},
+		Footer: []core.Node{
+			ui.Button{
+				TextFunc: func() string { return locales.SettingsCopyLink(cx) },
+				Icon:     lucide.Copy,
+				Variant:  ui.ButtonSecondary,
+				OnPress: func() {
+					if link := app.PairingLink.GetUntracked(); link != "" {
+						cx.SetClipboard(link)
+						app.NotifyInfo("Copied pairing link")
+					}
+				},
+			},
+			ui.Button{
+				TextFunc: func() string { return locales.ActionClose(cx) },
+				Variant:  ui.ButtonPrimary,
+				OnPress:  func() { app.PairDialogOpen.Set(false) },
+			},
+		},
+	}
+}
+
+func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
+	return ui.AlertDialog{
+		TestID:          "archive-confirm-dialog",
+		Open:            func() bool { return app.ArchiveConfirmWS.Get() != nil },
+		TitleFunc:       func() string { return locales.ConfirmArchiveTitle(cx) },
+		DescriptionFunc: func() string { return archiveConfirmDescription(cx, app) },
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				app.ArchiveConfirmWS.Set(nil)
+			}
+		},
+		Actions: []ui.AlertAction{
+			{
+				TextFunc: func() string { return locales.ActionCancel(cx) },
+				Role:     core.AlertCancel,
+				OnPress:  func() { app.ArchiveConfirmWS.Set(nil) },
+			},
+			{
+				TextFunc: func() string { return locales.ArchiveKeepWorktree(cx) },
+				Variant:  ui.ButtonOutline,
+				OnPress: func() {
+					w := app.ArchiveConfirmWS.GetUntracked()
+					app.ArchiveConfirmWS.Set(nil)
+					if w == nil {
+						return
+					}
+					if cl := app.Client(); cl != nil {
+						go func() {
+							ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+							defer cancel()
+							_, _ = cl.ArchiveWorkspace(ctx, w.ID, false, true)
+						}()
+					}
+				},
+			},
+			{
+				TestID: "archive-confirm-delete",
+				TextFunc: func() string {
+					r, _ := archiveConfirmRisk(app)
+					return archiveDeleteLabel(cx, r.LocalFiles.Risky(), locales.ArchiveDeleteWorktree)
+				},
+				Role:    core.AlertDestructive,
+				Variant: ui.ButtonDanger,
+				OnPress: func() {
+					w := app.ArchiveConfirmWS.GetUntracked()
+					app.ArchiveConfirmWS.Set(nil)
+					if w == nil {
+						return
+					}
+					cl := app.Client()
+					if cl == nil {
+						return
+					}
+					go func() {
+						ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+						defer cancel()
+						_, _ = cl.ArchiveWorkspace(ctx, w.ID, w.Kind == protocol.WorkspaceKindWorktree, true)
+					}()
+				},
+			},
+		},
+	}
+}
+
+func modalField(cx *core.Scope, label func() string, _ string, control core.Node) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{
+		Style: core.Style{Gap: 5},
+		Children: []core.Node{
+			ui.Textf(label, 12.5, ui.Medium, colors.Text),
+			control,
+		},
+	}
+}
+
+func modalFieldErr(cx *core.Scope, label func() string, errFn func() string, control core.Node) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{
+		Style: core.Style{Gap: 5},
+		Children: []core.Node{
+			ui.Textf(label, 12.5, ui.Medium, colors.Text),
+			control,
+			core.Show{
+				When: func() bool { return errFn() != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.Textf(errFn, 12, ui.Regular, colors.Danger)
+				},
+			},
+		},
+	}
+}

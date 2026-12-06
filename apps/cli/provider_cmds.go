@@ -1,0 +1,276 @@
+//go:build !js
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// addProviderCatalogCommands adds the provider models, diagnostic, refresh, install, update, commands and ACP preset subcommands.
+func addProviderCatalogCommands(cmd *cobra.Command) {
+	withClient := func(timeout time.Duration, fn func(ctx context.Context, cl *client.Client) error) error {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		cl, err := dialClient(ctx, client.EventHandlers{})
+		if err != nil {
+			return err
+		}
+		defer cl.Close()
+		return fn(ctx, cl)
+	}
+	findProvider := func(ctx context.Context, cl *client.Client, id string) (protocol.ProviderSnapshotEntry, error) {
+		list, err := cl.ListProviders(ctx)
+		if err != nil {
+			return protocol.ProviderSnapshotEntry{}, err
+		}
+		id = strings.ToLower(id)
+		for _, p := range list {
+			if p.Provider == id {
+				return p, nil
+			}
+		}
+		return protocol.ProviderSnapshotEntry{}, fmt.Errorf("unknown provider %q", id)
+	}
+
+	var thinking bool
+	modelsCmd := &cobra.Command{
+		Use:   "models <provider>",
+		Short: "List a provider's models",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withClient(15*time.Second, func(ctx context.Context, cl *client.Client) error {
+				p, err := findProvider(ctx, cl, args[0])
+				if err != nil {
+					return err
+				}
+				if p.CatalogError != "" && len(p.Models) == 0 {
+					return fmt.Errorf("failed to fetch models for %s: %s", p.Provider, p.CatalogError)
+				}
+				printOutput(p.Models, func() {
+					w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+					if thinking {
+						fmt.Fprintln(w, "ID\tMODEL\tTHINKING IDS\tDEFAULT THINKING")
+					} else {
+						fmt.Fprintln(w, "ID\tMODEL\tDESCRIPTION")
+					}
+					for _, m := range p.Models {
+						if thinking {
+							ids := make([]string, 0, len(m.ThinkingOptions))
+							for _, o := range m.ThinkingOptions {
+								ids = append(ids, o.ID)
+							}
+							thinkingIDs := strings.Join(ids, ", ")
+							if thinkingIDs == "" {
+								thinkingIDs = "none"
+							}
+							def := m.DefaultThinkingOptionID
+							if def == "" {
+								def = "auto"
+							}
+							fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", m.ID, m.Label, thinkingIDs, def)
+							continue
+						}
+						fmt.Fprintf(w, "%s\t%s\t%s\n", m.ID, m.Label, m.Description)
+					}
+					_ = w.Flush()
+				})
+				return nil
+			})
+		},
+	}
+	modelsCmd.Flags().BoolVar(&thinking, "thinking", false, "Show thinking option ids for each model")
+
+	diagnosticCmd := &cobra.Command{
+		Use:   "diagnostic <provider>",
+		Short: "Show a provider's installation, version and catalog diagnostics",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withClient(60*time.Second, func(ctx context.Context, cl *client.Client) error {
+				diag, err := cl.ProviderDiagnostic(ctx, strings.ToLower(args[0]))
+				if err != nil {
+					return err
+				}
+				printOutput(diag, func() { fmt.Println(diag.Text) })
+				return nil
+			})
+		},
+	}
+
+	refreshCmd := &cobra.Command{
+		Use:   "refresh <provider>",
+		Short: "Re-discover a provider's models, modes and controls",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withClient(3*time.Minute, func(ctx context.Context, cl *client.Client) error {
+				snap, err := cl.RefreshProvider(ctx, strings.ToLower(args[0]))
+				if err != nil {
+					return err
+				}
+				printOutput(snap, func() {
+					fmt.Printf("%s: %d models, %d modes\n", snap.Provider, len(snap.Models), len(snap.Modes))
+				})
+				return nil
+			})
+		},
+	}
+
+	installCmd := &cobra.Command{
+		Use:   "install <provider>",
+		Short: "Run a provider's install command",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withClient(3*time.Minute, func(ctx context.Context, cl *client.Client) error {
+				out, err := cl.InstallProvider(ctx, strings.ToLower(args[0]))
+				if out != "" {
+					fmt.Println(out)
+				}
+				return err
+			})
+		},
+	}
+
+	var force bool
+	checkCmd := &cobra.Command{
+		Use:   "check-update [provider]",
+		Short: "Check providers for newer CLI releases",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withClient(60*time.Second, func(ctx context.Context, cl *client.Client) error {
+				var checks []protocol.ProviderUpdateCheck
+				if len(args) == 1 {
+					c, err := cl.CheckProviderUpdate(ctx, strings.ToLower(args[0]), force)
+					if err != nil {
+						return err
+					}
+					checks = append(checks, c)
+				} else {
+					list, err := cl.ListProviders(ctx)
+					if err != nil {
+						return err
+					}
+					for _, p := range list {
+						if p.Status != protocol.ProviderStatusReady {
+							continue
+						}
+						c, err := cl.CheckProviderUpdate(ctx, p.Provider, force)
+						if err != nil {
+							return err
+						}
+						checks = append(checks, c)
+					}
+				}
+				printOutput(checks, func() {
+					w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+					fmt.Fprintln(w, "PROVIDER\tSTATUS\tINSTALLED\tLATEST\tMESSAGE")
+					for _, c := range checks {
+						fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", c.Provider, c.Status, c.InstalledVersion, c.LatestVersion, c.Message)
+					}
+					_ = w.Flush()
+				})
+				return nil
+			})
+		},
+	}
+	checkCmd.Flags().BoolVar(&force, "force", false, "Ignore cached results")
+
+	updateCmd := &cobra.Command{
+		Use:   "update <provider>",
+		Short: "Update a provider CLI with its own updater",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withClient(11*time.Minute, func(ctx context.Context, cl *client.Client) error {
+				res, err := cl.UpdateProvider(ctx, strings.ToLower(args[0]))
+				printOutput(res, func() {
+					if res.Output != "" {
+						fmt.Println(res.Output)
+					}
+					if err == nil && res.Version != "" {
+						fmt.Printf("%s is now %s\n", res.Provider, res.Version)
+					}
+				})
+				return err
+			})
+		},
+	}
+
+	var cwd string
+	commandsCmd := &cobra.Command{
+		Use:   "commands <provider>",
+		Short: "List a provider's native slash commands and skills",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if cwd == "" {
+				cwd, _ = os.Getwd()
+			}
+			return withClient(30*time.Second, func(ctx context.Context, cl *client.Client) error {
+				cmds, err := cl.ListProviderCommands(ctx, strings.ToLower(args[0]), cwd)
+				if err != nil {
+					return err
+				}
+				printOutput(cmds, func() {
+					w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+					for _, c := range cmds {
+						fmt.Fprintf(w, "%s\t%s\t%s\n", c.Name, c.ArgsHint, c.Description)
+					}
+					_ = w.Flush()
+				})
+				return nil
+			})
+		},
+	}
+	commandsCmd.Flags().StringVar(&cwd, "cwd", "", "Working directory for project commands (default: current directory)")
+
+	acpCmd := &cobra.Command{Use: "acp", Short: "Browse and add ACP agent presets"}
+	acpCmd.AddCommand(&cobra.Command{
+		Use:   "ls",
+		Short: "List ACP agent presets",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withClient(15*time.Second, func(ctx context.Context, cl *client.Client) error {
+				entries, err := cl.ListACPCatalog(ctx)
+				if err != nil {
+					return err
+				}
+				printOutput(entries, func() {
+					w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+					fmt.Fprintln(w, "ID\tTITLE\tSTATE\tCOMMAND")
+					for _, e := range entries {
+						state := ""
+						if e.Added {
+							state = "added"
+						} else if e.Installed {
+							state = "installed"
+						}
+						fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", e.ID, e.Title, state, strings.Join(e.Command, " "))
+					}
+					_ = w.Flush()
+				})
+				return nil
+			})
+		},
+	})
+	acpCmd.AddCommand(&cobra.Command{
+		Use:   "add <preset-id>",
+		Short: "Add an ACP agent preset as a provider",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withClient(15*time.Second, func(ctx context.Context, cl *client.Client) error {
+				if _, err := cl.AddACPCatalogEntry(ctx, args[0]); err != nil {
+					return err
+				}
+				fmt.Printf("Added %s\n", args[0])
+				return nil
+			})
+		},
+	})
+
+	cmd.AddCommand(modelsCmd, diagnosticCmd, refreshCmd, installCmd, checkCmd, updateCmd, commandsCmd, acpCmd)
+}

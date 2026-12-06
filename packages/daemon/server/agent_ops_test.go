@@ -1,0 +1,139 @@
+//go:build !js
+
+package server_test
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/daemon/server"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+func startOpsDaemon(t *testing.T) (*client.Client, context.Context) {
+	t.Helper()
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatalf("daemon start failed: %v", err)
+	}
+	t.Cleanup(func() { d.Close() })
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	t.Cleanup(cancel)
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatalf("client connect failed: %v", err)
+	}
+	t.Cleanup(func() { cl.Close() })
+	return cl, ctx
+}
+
+func TestAgentReloadAndDetachRPC(t *testing.T) {
+	cl, ctx := startOpsDaemon(t)
+	cwd := t.TempDir()
+	parent, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{Cwd: cwd, Config: protocol.AgentConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{Cwd: cwd, Config: protocol.AgentConfig{Provider: "demo", ParentAgentID: parent.ID, Labels: map[string]string{"role": "worker"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	det, err := cl.DetachAgent(ctx, child.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if det.ID != child.ID || det.ParentAgentID != "" {
+		t.Fatalf("detach response = %+v", det)
+	}
+
+	if _, err := cl.ArchiveAgent(ctx, child.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	rel, err := cl.ReloadAgent(ctx, child.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rel.Agent.ID != child.ID || rel.Agent.Archived || rel.Agent.Status != protocol.AgentStatusIdle {
+		t.Fatalf("reload response = %+v", rel.Agent)
+	}
+
+	upd, err := cl.UpdateAgent(ctx, protocol.UpdateAgentRequest{AgentID: child.ID, Labels: map[string]string{"role": "lead"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if upd.Labels["role"] != "lead" {
+		t.Fatalf("labels = %v", upd.Labels)
+	}
+
+	if _, err := cl.ReloadAgent(ctx, "ag-missing"); err == nil {
+		t.Fatal("expected reload error for unknown agent")
+	}
+}
+
+func TestCreateWorkspaceChecksOutPullRequest(t *testing.T) {
+	cl, ctx := startOpsDaemon(t)
+	gitRun := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Kaji Test", "GIT_AUTHOR_EMAIL=test@kaji.dev",
+			"GIT_COMMITTER_NAME=Kaji Test", "GIT_COMMITTER_EMAIL=test@kaji.dev",
+		)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+
+	root := t.TempDir()
+	origin := filepath.Join(root, "origin.git")
+	gitRun(root, "init", "--bare", "-b", "main", origin)
+	repo := filepath.Join(root, "app")
+	gitRun(root, "clone", origin, repo)
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("demo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(repo, "add", ".")
+	gitRun(repo, "commit", "-m", "initial")
+	gitRun(repo, "push", "origin", "main")
+	// Simulate a forge pull request head ref on the remote.
+	gitRun(repo, "checkout", "-b", "feature")
+	if err := os.WriteFile(filepath.Join(repo, "feature.txt"), []byte("pr\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(repo, "add", ".")
+	gitRun(repo, "commit", "-m", "feature")
+	prHead := gitRun(repo, "rev-parse", "HEAD")
+	gitRun(repo, "push", "origin", "feature:refs/pull/7/head")
+	gitRun(repo, "checkout", "main")
+	gitRun(repo, "branch", "-D", "feature")
+
+	resp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+		Cwd:            repo,
+		CreateWorktree: true,
+		PRNumber:       7,
+		WorktreeSlug:   "Review PR 7",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := resp.Workspace
+	if ws.Branch != "pr-7" {
+		t.Fatalf("branch = %q, want pr-7", ws.Branch)
+	}
+	if filepath.Base(ws.Cwd) != "app-wt-review-pr-7" {
+		t.Fatalf("worktree dir = %q", ws.Cwd)
+	}
+	if got := gitRun(ws.Cwd, "rev-parse", "HEAD"); got != prHead {
+		t.Fatalf("worktree HEAD = %s, want PR head %s", got, prHead)
+	}
+}

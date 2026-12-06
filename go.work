@@ -1,0 +1,11 @@
+go 1.27.4
+
+use (
+	./apps/cli
+	./apps/kaji
+	./packages/client
+	./packages/daemon
+	./packages/protocol
+	./packages/relay
+	./packages/sshtunnel
+)

@@ -1,0 +1,2498 @@
+package state
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/nsgo-dev/nsgo/audio"
+	"github.com/nsgo-dev/nsgo/base/terminal"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/microphone"
+	"github.com/nsgo-dev/nsgo/mobile"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/apps/kaji/internal/localdaemon"
+	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm/kaji/packages/relay"
+)
+
+// NavSection identifies the active top-level screen.
+type NavSection string
+
+const (
+	// NavHome is the default landing: the dispatch bar over the triage list of what needs the user.
+	NavHome      NavSection = "home"
+	NavWorkspace NavSection = "workspace"
+	NavFleet     NavSection = "fleet"
+	// NavBots is the former Bots screen, kept as an alias that reads as NavHome (Canonical).
+	NavBots     NavSection = "bots"
+	NavProjects NavSection = "projects"
+	// NavAutomations holds the schedules and the workflows, on the tab AutomationsTab names.
+	NavAutomations NavSection = "automations"
+	// NavSessions, NavSchedules, NavWorkflows, NavUsage and NavPlugins are former destinations, kept as aliases a saved destination is read through (MigrateActiveNav).
+	NavSessions  NavSection = "sessions"
+	NavSchedules NavSection = "schedules"
+	NavWorkflows NavSection = "workflows"
+	NavUsage     NavSection = "usage"
+	NavPlugins   NavSection = "plugins"
+	NavSettings  NavSection = "settings"
+)
+
+// PaneKind identifies the type of content inside a workspace tab/pane.
+type PaneKind string
+
+const (
+	PaneChat     PaneKind = "chat"
+	PaneTerminal PaneKind = "terminal"
+	PaneEditor   PaneKind = "editor"
+	PaneDiff     PaneKind = "diff"
+	PaneGit      PaneKind = "git"
+	PaneBrowser  PaneKind = "browser"
+	PaneScripts  PaneKind = "scripts"
+	// PaneSideChat shows the side chat SideChatID names, only ever as the split pane (a sheet on compact windows).
+	PaneSideChat PaneKind = "side_chat"
+	// PaneAgentChat shows the agent SplitAgentID names with its own composer, only ever as the split pane (see agent_split.go).
+	PaneAgentChat PaneKind = "agent_chat"
+)
+
+// HostEntry describes a configured local or remote Kaji/Paseo daemon host.
+type HostEntry struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	URL      string `json:"url"`
+	Token    string `json:"token,omitempty"`
+	Color    string `json:"color,omitempty"`
+	IsLocal  bool   `json:"isLocal,omitempty"`
+	RelayURL string `json:"relayUrl,omitempty"`
+	PubKey   string `json:"pubKey,omitempty"`
+	// SSH transport (Transport == HostTransportSSH): the daemon on SSHTarget is reached with `ssh -W` through a loopback proxy.
+	Transport  string `json:"transport,omitempty"`
+	SSHTarget  string `json:"sshTarget,omitempty"`
+	SSHPort    int    `json:"sshPort,omitempty"`
+	DaemonPort int    `json:"daemonPort,omitempty"`
+}
+
+// OpenFileTab tracks one open file inside the multi-tab code editor.
+type OpenFileTab struct {
+	Path     string
+	Language string
+	Content  string
+	Original string
+	// On-disk observation: the revision the buffer was loaded from or last saved as, the daemon subscription pushing changes, and whether the file has since changed or vanished on disk.
+	Revision       string
+	Kind           string // text | image | binary
+	Binary         bool
+	ImageData      []byte // image tabs: raw bytes for the preview
+	SubscriptionID string
+	DiskState      string // "" | DiskChanged | DiskDeleted
+	DiskRevision   string // revision found on disk while DiskState is DiskChanged
+	// OfflineAt is when the copy the tab shows was fetched, set while the host is unreachable and the tab shows the viewed-file cache's copy.
+	OfflineAt time.Time
+}
+
+func (t OpenFileTab) Dirty() bool { return t.Content != t.Original }
+
+// LiveTerminal holds an attached NSGo terminal.Terminal backed by a daemon TerminalConn.
+type LiveTerminal struct {
+	Info    protocol.TerminalInfo
+	Conn    *client.TerminalConn
+	Session *terminal.Terminal
+
+	searchMu sync.Mutex
+	onSearch func(terminal.SearchStatus)
+}
+
+// BootOptions configures how AppState initializes (used by both production main and nsgotest).
+type BootOptions struct {
+	DaemonURL         string // if set, connects directly without spawning an embedded daemon
+	AutoStartLocal    bool   // if true on desktop and DaemonURL=="", starts an embedded daemon
+	LocalHomeDir      string
+	LocalListenAddr   string
+	SeedDemo          bool
+	InitialAppearance string // optional override: "light" | "dark"
+	SkipFirstRun      bool   // never open onboarding or the what's-new sheet (tests and secondary windows)
+	CacheViewedFiles  bool   // keep viewed files for offline reading on a desktop build too; phones always do
+}
+
+// AppState is the central reactive state graph for the entire Kaji NSGo app.
+type AppState struct {
+	Scope  *core.Scope
+	Toasts *ui.Toaster
+	opts   BootOptions
+
+	// Lifecycle controls the local daemon process, its logs and the CLI install.
+	Lifecycle *DaemonLifecycle
+
+	// Preferences (persisted via NSGo Storage)
+	AppearancePref *core.Persisted[string] // "system" | "light" | "dark"
+	PluginTheme    *core.Persisted[string] // "" | "<pluginId>/<themeId>"
+	LanguagePref   *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
+	InterfaceSize  *core.Persisted[int]
+	CodeSize       *core.Persisted[int]
+	// ShowWorkspaceTabs shows the row of open workspace tabs under the workspace header; the sidebar and the workspace tab keys reach them without it.
+	ShowWorkspaceTabs *core.Persisted[bool]
+	EnterToSend       *core.Persisted[bool]
+	RemoteHostsPref   *core.Persisted[string] // JSON-encoded remote HostEntry slice
+	// UsagePinsPref holds the windows pinned to the sidebar usage summary; nil means the default summary windows (see usage.go).
+	UsagePinsPref *core.Persisted[[]UsagePin]
+
+	// Shell & Navigation
+	ActiveNav *core.Signal[NavSection]
+	// NavPref remembers the last destination for the next launch (LandingNav).
+	NavPref *core.Persisted[string]
+	// AutomationsTab is the Automations tab that shows (AutomationsSchedules, AutomationsWorkflows), ProjectsTab the Projects one (ProjectsTabList, ProjectsTabCleanup, ProjectsTabArchived).
+	AutomationsTab   *core.Signal[string]
+	ProjectsTab      *core.Signal[string]
+	SidebarOpen      *core.Signal[bool]
+	ExplorerOpen     *core.Signal[bool]
+	ExplorerTab      *core.Signal[string] // "files" | "ports"
+	SidebarFilter    *core.Signal[string]
+	SelectedLabelID  *core.Signal[string]
+	ShowArchived     *core.Signal[bool]
+	CommandOpen      *core.Signal[bool]
+	NewWorkspaceOpen *core.Signal[bool]
+
+	// WorkspaceCreation is the New Workspace dialog's keyed creation in flight, nil when idle.
+	WorkspaceCreation *core.Signal[*protocol.CreationSnapshot]
+
+	AddHostOpen      *core.Signal[bool]
+	PairDialogOpen   *core.Signal[bool]
+	NewScheduleOpen  *core.Signal[bool]
+	ArchiveConfirmWS *core.Signal[*protocol.Workspace]
+	SettingsSection  *core.Signal[string]
+	// SettingsHighlight is the setting (SettingsIndex) OpenSetting brought into view, highlighted for a moment; "" for none.
+	SettingsHighlight *core.Signal[string]
+	// stopSettingHighlight stops the timer that ends the highlight.
+	stopSettingHighlight func() bool
+	SelectedProjID       *core.Signal[string]
+
+	// SSHSetup drives installing and starting kaji on SSH hosts (add-host step and the per-host setup dialog).
+	SSHSetup *SSHSetupState
+
+	// MCPClientDialogOpen shows the dialog that signs in an outside agent (Claude Code, Codex, other MCP clients).
+	MCPClientDialogOpen *core.Signal[bool]
+
+	// Host & Connection
+	Hosts        *core.Signal[[]HostEntry]
+	ActiveHostID *core.Signal[string]
+	ConnStatus   *core.Signal[string] // "connected" | "connecting" | "disconnected" | "error"
+	ConnError    *core.Signal[string]
+	ServerInfo   *core.Signal[protocol.ServerInfoPayload]
+	DaemonConfig *core.Signal[protocol.DaemonConfig]
+	PairingOffer *core.Signal[*protocol.PairingOffer]
+	PairingLink  *core.Signal[string]
+
+	// Core Domain Data (synced from active daemon)
+	Projects   *core.Signal[[]protocol.Project]
+	Workspaces *core.Signal[[]protocol.Workspace]
+	Labels     *core.Signal[[]protocol.WorkspaceLabel]
+	Agents     *core.Signal[[]protocol.AgentSnapshot]
+	Providers  *core.Signal[[]protocol.ProviderSnapshotEntry]
+	Commands   *core.Signal[[]protocol.SlashCommand]
+	Schedules  *core.Signal[[]protocol.Schedule]
+	Plugins    *core.Signal[[]protocol.PluginManifest]
+	Sessions   *core.Signal[[]protocol.ProviderSessionSummary]
+
+	// workspaceWrites and agentWrites number the local workspace and agent writes for RefreshAll (workspace_writes.go).
+	workspaceWrites writeLog
+	agentWrites     writeLog
+
+	// Active Workspace State
+	SelectedWorkspaceID *core.Signal[string]
+	SelectedAgentID     *core.Signal[string]
+	ActivePane          *core.Signal[PaneKind]
+	SplitPane           *core.Signal[PaneKind] // "" when single pane, else right split pane
+	SideChatID          *core.Signal[string]   // the side chat PaneSideChat shows
+	SplitAgentID        *core.Signal[string]   // the agent PaneAgentChat shows beside the selected one
+	SplitRatio          *core.Signal[float64]  // the split pane's share of the pane row, 0 for the default even split
+	// OpenToolPanes are the tool panes (ToolPane) opened in the selected workspace, in the order they opened, which the header shows as closable tabs beside Chat, Review and PR.
+	OpenToolPanes *core.Signal[[]PaneKind]
+	// TaskDrawer is the issue tracker whose open issues the PR pane lists (TaskSource*), "" while the drawer is closed.
+	TaskDrawer *core.Signal[string]
+	// FocusedChatPane is the chat whose composer last held the keyboard: ChatPaneMain or ChatPaneSplit.
+	FocusedChatPane *core.Signal[string]
+	// SplitDraft and SplitAttachments are the split composer's draft, stored per agent as the main composer's (see ChatUXState).
+	SplitDraft       *core.Signal[string]
+	SplitAttachments *core.Signal[[]protocol.AgentAttachment]
+	// CompactLayout mirrors the shell's compact breakpoint: compact windows show no split pane.
+	CompactLayout *core.Signal[bool]
+	// recentAgents are the agents shown in the main view, most recent first, for the split toggle.
+	recentAgents       []string
+	lastSelected       string
+	ComposerDraft      *core.Signal[string]
+	ComposerProvider   *core.Signal[string]
+	ComposerModel      *core.Signal[string]
+	ComposerMode       *core.Signal[string]
+	ComposerThinking   *core.Signal[string]
+	ComposerOptions    *core.Signal[map[string]any] // provider option controls (Claude Fast, Codex Speed/Plan, ...)
+	PendingAttachments *core.Signal[[]protocol.AgentAttachment]
+	VoiceRecording     *core.Signal[bool]
+	// Chat holds per-agent composer drafts, create-agent preferences and chat display settings.
+	Chat *ChatUXState
+	// Outbox holds messages written while their host is disconnected (outbox.go).
+	Outbox *OutboxState
+	// Shares holds what other apps shared into Kaji until the share sheet sends or discards it (share_in.go).
+	Shares *ShareInState
+	// ViewedFiles keeps files opened on a phone for reading while the host is unreachable (file_cache.go).
+	ViewedFiles *FileCacheState
+	// GitRecovery hands failed commits, rejected pushes and conflicts to an agent (see git_recovery.go).
+	GitRecovery *GitRecoveryState
+	// Ship holds the Ship primary action's runs and the dialogs it opens (see ship.go and ship_run.go).
+	Ship *ShipState
+
+	// Workspace Explorer / Editor / Diff / Git / Browser / Scripts / Terminals
+	WorkspaceFiles   *core.Signal[[]protocol.FileEntry]
+	OpenFiles        *core.Signal[[]OpenFileTab]
+	OpenFilePath     *core.Signal[string]
+	OpenFileLang     *core.Signal[string]
+	OpenFileContent  *core.Signal[string]
+	OpenFileOriginal *core.Signal[string]
+	FileViewerPrefs  *core.Persisted[map[string]string] // file extension -> FileViewerPreview | FileViewerSource
+	// MergeMethod is the change request merge method Ship's Merge last used: protocol.MergeMethodSquash, MergeMethodMerge or MergeMethodRebase.
+	MergeMethod       *core.Persisted[string]
+	RevealFilePath    *core.Signal[string] // explorer reveal request, cleared once handled
+	CheckoutStatus    *core.Signal[*protocol.CheckoutStatus]
+	DiffMode          *core.Signal[protocol.CheckoutDiffMode]
+	DiffUnified       *core.Signal[bool]
+	DiffFiles         *core.Signal[[]protocol.CheckoutDiffFile]
+	SelectedDiffPath  *core.Signal[string]
+	GitCommits        *core.Signal[[]protocol.GitCommit]
+	GitBranches       *core.Signal[[]string]
+	BrowserURL        *core.Signal[string]
+	BrowserMobileMode *core.Signal[bool]
+	WorkspaceScripts  *core.Signal[[]protocol.ScriptStatus]
+	Terminals         *core.Signal[[]protocol.TerminalInfo]
+	ActiveTerminalID  *core.Signal[string]
+	// FocusedTerminalID is the terminal whose view has the keyboard focus, "" while none has; the global keys leave a focused terminal the keys it takes (shortcuts.Bindings).
+	FocusedTerminalID *core.Signal[string]
+	ScheduleRuns      *core.Signal[[]protocol.ScheduleRun]
+	// ScheduleRuntime is the active host's live schedule run state (see schedule_runtime.go).
+	ScheduleRuntime *core.Signal[protocol.ScheduleRuntimeSnapshot]
+
+	// DiffIgnoreWhitespace hides whitespace-only changes in the diff pane (git diff -w).
+	DiffIgnoreWhitespace *core.Signal[bool]
+	// DiffReview holds the diff pane's turn scope, collapsed and viewed files, and the Hide tests toggle.
+	DiffReview *DiffReviewState
+	// ReviewNotes holds each workspace's diff review notes as the daemon keeps them.
+	ReviewNotes *ReviewNotesState
+	// Boards holds the Kanban boards that dispatch cards to their own workspaces and agents.
+	Boards *BoardsState
+	// Reviews holds the review agent runs of the workspaces opened.
+	Reviews *ReviewsState
+	// Prompts holds the saved prompts the selected workspace can use, their field form and the prompt editor.
+	Prompts *PromptsState
+
+	// Extended Phase A-D State
+	Profiles            *core.Signal[[]protocol.AgentProfile]
+	SelectedProfileID   *core.Signal[string]
+	Skills              *core.Signal[[]protocol.AgentSkill]
+	UsageSnapshots      *core.Signal[[]protocol.UsageSnapshot]
+	Workflows           *core.Signal[[]protocol.WorkflowSpec]
+	WorkflowRuns        *core.Signal[[]protocol.WorkflowRun]
+	Tunnels             *core.Signal[[]protocol.TunnelStatus]
+	HubHosts            *core.Signal[[]protocol.ConnectedHost]
+	PushDevices         *core.Signal[[]protocol.PushDevice]
+	SpeechStatus        *core.Signal[protocol.SpeechStatus]
+	VoiceModeEnabled    *core.Signal[bool]
+	UseServerSTT        *core.Signal[bool]
+	VoiceLiveTranscript *core.Signal[string]
+	ChatSearchOpen      *core.Signal[bool]
+	ChatSearchQuery     *core.Signal[string]
+	ChatSearchResults   *core.Signal[[]protocol.ChatSearchMatch]
+	PaneFindOpen        *core.Signal[bool]
+	PaneFindQuery       *core.Signal[string]
+	EditorReveal        *core.Signal[EditorReveal]
+	OpenWorkspaceTabs   *core.Signal[[]string]
+	LabelManagerOpen    *core.Signal[bool]
+	ActiveBrowserCmd    *core.Signal[*protocol.BrowserCommand]
+	InspectedToolRow    *core.Signal[*protocol.TimelineRow]
+	RewindTargetRow     *core.Signal[*protocol.TimelineRow]
+	LightboxAttachment  *core.Signal[*protocol.AgentAttachment]
+	ModelBrowserOpen    *core.Signal[bool]
+	ImportSessionOpen   *core.Signal[bool]
+	// UsageOpen shows the Usage dialog over the current destination.
+	UsageOpen           *core.Signal[bool]
+	VoiceOverlayOpen    *core.Signal[bool]
+	VoiceLevel          *core.Signal[float32]
+	VoiceMuted          *core.Signal[bool]
+	VoiceSpeaking       *core.Signal[bool]
+	ShortcutsDialogOpen *core.Signal[bool]
+	ContextWindowOpen   *core.Signal[bool]
+	DiagnosticsOpen     *core.Signal[bool]
+	ChatFindIndex       *core.Signal[int]
+	RenameWorkspaceID   *core.Signal[string]
+	ArchiveWorkspaceID  *core.Signal[string]
+	EditingProjectID    *core.Signal[string]
+	ExternalEditors     []ExternalEditor
+
+	// Orca ADE Extensions: Fleet Dashboard, Kanban, Parallel Arena, Ports, Workspace Env, Design Mode, Split Terminal, Issues
+	SidebarActiveFirst   *core.Signal[bool]
+	SidebarGroupByProj   *core.Signal[bool]
+	FleetViewMode        *core.Signal[string] // "lanes" | "kanban"
+	ArenaLauncherOpen    *core.Signal[bool]
+	ListeningPorts       *core.Signal[[]protocol.ListeningPort]
+	WorkspaceEnv         *core.Signal[map[string]string]
+	WorkspaceEnvPath     *core.Signal[string]
+	WorkspaceSecrets     *core.Signal[[]protocol.SecretInfo] // names of the secrets in effect, never values: locked rows in the env editor
+	ForgeIssues          *core.Signal[[]protocol.ForgeIssue]
+	LinearIssues         *core.Signal[[]protocol.ForgeIssue]
+	JiraIssues           *core.Signal[[]protocol.ForgeIssue]
+	SplitTerminalID      *core.Signal[string]
+	BrowserDesignMode    *core.Signal[bool]
+	BrowserPickedElement *core.Signal[*BrowserElementPick]
+
+	// Attention, presence & notifications (see attention.go)
+	NotificationPrefsPref *core.Persisted[string] // JSON protocol.NotificationPreferences
+	NotificationSound     *core.Persisted[bool]
+	presence              *presenceTracker
+	attnClear             *attentionClearer
+	notifySound           *notificationSound
+	// permissionActions is the permission request each shown notification's Allow once and Deny answer, by notification ID.
+	permissionActions map[string]permissionAction
+	// QuestionDrafts holds each pending question's attachment draft (see question_drafts.go).
+	QuestionDrafts *core.Signal[questionDraftMap]
+	// QuestionAnswers holds each pending question's answer as the user builds it (see question_drafts.go).
+	QuestionAnswers *core.Signal[map[string]QuestionAnswer]
+
+	// Worktree lifecycle: latest setup snapshot and recovery state per workspace ID.
+	WorkspaceSetups   *core.Signal[map[string]protocol.WorkspaceSetupSnapshot]
+	WorkspaceRecovery *core.Signal[map[string]protocol.WorkspaceRecoveryState]
+
+	// Forge issue / change request attachments for the composer.
+	ForgeComposer *ForgeComposerState
+	// AgentPRRefs maps agent ID to the change requests linked from that agent's output.
+	AgentPRRefs *core.Signal[map[string][]protocol.AgentPRRef]
+
+	// Connected hosts: sessions on the active daemon and workspaces of the other saved hosts
+	ConnectedClients *core.Signal[[]protocol.ConnectedClient]
+	RemoteWorkspaces *core.Signal[[]HostWorkspace]
+	hostExt          hostExtState
+	// RemoteAgents holds, by host ID, the workspaces and agents of the hosts other than the active one that Home ranks beside its own: the other saved hosts, whose background sessions stream them, and the hosts the active daemon links to, which are polled (remote_agents.go).
+	RemoteAgents *core.Signal[map[string]RemoteHost]
+	remoteAgents remoteAgentsState
+
+	// Browser holds workspace browser tabs and serves browser_* agent tools as this window's browser host.
+	Browser *BrowserState
+
+	// Streaming dictation, voice-mode phase and assistant agent, and local speech models.
+	Speech *SpeechState
+
+	// Workspace shell UI (sidebar grouping, tab layouts, shortcuts, onboarding, changelog, window state)
+	Shell *ShellUIState
+
+	// Search in files across the selected workspace's checkout.
+	ContentSearch *ContentSearchState
+
+	// Host status and resource pressure (sidebar notice, Usage > Resources, hosts' machine status)
+	Resources *ResourcesState
+
+	// Workspace cleanup (Fleet > Cleanup)
+	Cleanup *WorkspaceCleanupState
+
+	// Continue on host sheet: moving or copying an idle agent to a connected host
+	AgentMove *AgentMoveState
+
+	// Native context compaction: the fresh-start offer for providers that cannot compact
+	Compaction *CompactionState
+
+	// Attention slot above the composer: the selected workspace's waits on the user, one card at a time
+	Slot *AttentionSlotState
+
+	// Home: the dispatch bar and the triage list of the workspaces that need the user
+	Home *HomeState
+
+	// Regenerate title on agents and workspaces
+	Titles *TitlesState
+
+	// Workspace mirrors of connected hosts into local checkouts, and the Mirror to local checkout sheet
+	Mirror *MirrorState
+
+	// Per-agent timelines & live PTY sessions
+	mu             sync.Mutex
+	timelines      map[string]*core.Signal[[]protocol.TimelineRow]
+	liveTerms      map[string]*LiveTerminal
+	attachingTerms map[string]bool
+	resolvedPerms  map[string]struct{}
+	issuedTokens   map[string]string // host ID -> device credential issued by a redeemed pairing invitation
+	speechSession  *core.SpeechSession
+	audioOut       *audio.Output
+	micStream      *microphone.Stream
+	micSamples     []int16
+	client         *client.Client
+	localDaemon    *localdaemon.Handle
+	reconnectSeq   uint64
+	closed         bool
+	tsync          *timelineSync
+	// subagentTimelines holds provider subagent transcripts keyed by parent agent and subagent id; created lazily.
+	subagentTimelines map[string]*core.Signal[[]protocol.TimelineRow]
+	subagentViewer    *core.Signal[SubagentRef]
+	dirMirror         *client.DirectoryMirror
+	dirMirrorID       string
+
+	// pendingTermLaunch is the terminal profile the next workspace's terminal pane launches, set by CreateWorkspaceWithTerminal.
+	pendingTermLaunch *pendingTerminalLaunch
+}
+
+// NewAppState initializes reactive signals, binds preferences, and starts connection bootstrap.
+func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
+	s := &AppState{
+		Scope:                cx,
+		Toasts:               ui.NewToaster(cx),
+		opts:                 opts,
+		AppearancePref:       core.NewPersisted(cx, "kaji.appearance", "system", core.PersistOptions{}),
+		LanguagePref:         core.NewPersisted(cx, "kaji.language", "", core.PersistOptions{}),
+		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", 14, core.PersistOptions{}),
+		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
+		ShowWorkspaceTabs:    core.NewPersisted(cx, "kaji.showWorkspaceTabs", false, core.PersistOptions{}),
+		EnterToSend:          core.NewPersisted(cx, "kaji.enterToSend", true, core.PersistOptions{}),
+		RemoteHostsPref:      core.NewPersisted(cx, "kaji.remoteHosts", "", core.PersistOptions{}),
+		UsagePinsPref:        core.NewPersisted(cx, "kaji.usagePins", []UsagePin(nil), core.PersistOptions{}),
+		NavPref:              core.NewPersisted(cx, "kaji.activeNav", "", core.PersistOptions{}),
+		SidebarOpen:          core.NewSignal(cx, true),
+		ExplorerOpen:         core.NewSignal(cx, true),
+		ExplorerTab:          core.NewSignal(cx, "files"),
+		SidebarFilter:        core.NewSignal(cx, ""),
+		SelectedLabelID:      core.NewSignal(cx, ""),
+		ShowArchived:         core.NewSignal(cx, false),
+		CommandOpen:          core.NewSignal(cx, false),
+		NewWorkspaceOpen:     core.NewSignal(cx, false),
+		WorkspaceCreation:    core.NewSignal[*protocol.CreationSnapshot](cx, nil),
+		AddHostOpen:          core.NewSignal(cx, false),
+		SSHSetup:             newSSHSetupState(cx),
+		PairDialogOpen:       core.NewSignal(cx, false),
+		MCPClientDialogOpen:  core.NewSignal(cx, false),
+		NewScheduleOpen:      core.NewSignal(cx, false),
+		ArchiveConfirmWS:     core.NewSignal[*protocol.Workspace](cx, nil),
+		SettingsSection:      core.NewSignal(cx, SettingsGeneral),
+		SettingsHighlight:    core.NewSignal(cx, ""),
+		SelectedProjID:       core.NewSignal(cx, ""),
+		Hosts:                core.NewSignalFunc(cx, []HostEntry{{ID: "local", Name: "Local", URL: opts.DaemonURL, Color: "indigo", IsLocal: true}}, nil),
+		ActiveHostID:         core.NewSignal(cx, "local"),
+		ConnStatus:           core.NewSignal(cx, "connecting"),
+		ConnError:            core.NewSignal(cx, ""),
+		ServerInfo:           core.NewSignal(cx, protocol.ServerInfoPayload{}),
+		DaemonConfig:         core.NewSignalFunc(cx, protocol.DaemonConfig{}, nil),
+		PairingOffer:         core.NewSignal[*protocol.PairingOffer](cx, nil),
+		PairingLink:          core.NewSignal(cx, ""),
+		Projects:             core.NewSignalFunc(cx, []protocol.Project(nil), nil),
+		Workspaces:           core.NewSignalFunc(cx, []protocol.Workspace(nil), nil),
+		Labels:               core.NewSignalFunc(cx, []protocol.WorkspaceLabel(nil), nil),
+		Agents:               core.NewSignalFunc(cx, []protocol.AgentSnapshot(nil), nil),
+		Providers:            core.NewSignalFunc(cx, []protocol.ProviderSnapshotEntry(nil), nil),
+		Commands:             core.NewSignalFunc(cx, []protocol.SlashCommand(nil), nil),
+		Schedules:            core.NewSignalFunc(cx, []protocol.Schedule(nil), nil),
+		Plugins:              core.NewSignalFunc(cx, []protocol.PluginManifest(nil), nil),
+		Sessions:             core.NewSignalFunc(cx, []protocol.ProviderSessionSummary(nil), nil),
+		SelectedWorkspaceID:  core.NewSignal(cx, ""),
+		SelectedAgentID:      core.NewSignal(cx, ""),
+		ActivePane:           core.NewSignal(cx, PaneChat),
+		SplitPane:            core.NewSignal(cx, PaneKind("")),
+		SideChatID:           core.NewSignal(cx, ""),
+		SplitAgentID:         core.NewSignal(cx, ""),
+		SplitRatio:           core.NewSignal(cx, 0.0),
+		OpenToolPanes:        core.NewSignalFunc(cx, []PaneKind(nil), nil),
+		TaskDrawer:           core.NewSignal(cx, ""),
+		FocusedChatPane:      core.NewSignal(cx, ChatPaneMain),
+		SplitDraft:           core.NewSignal(cx, ""),
+		SplitAttachments:     core.NewSignalFunc(cx, []protocol.AgentAttachment(nil), nil),
+		CompactLayout:        core.NewSignal(cx, false),
+		ComposerDraft:        core.NewSignal(cx, ""),
+		ComposerProvider:     core.NewSignal(cx, "demo"),
+		ComposerModel:        core.NewSignal(cx, ""),
+		ComposerMode:         core.NewSignal(cx, "default"),
+		ComposerThinking:     core.NewSignal(cx, "medium"),
+		ComposerOptions:      core.NewSignalFunc(cx, map[string]any(nil), nil),
+		PendingAttachments:   core.NewSignalFunc(cx, []protocol.AgentAttachment(nil), nil),
+		VoiceRecording:       core.NewSignal(cx, false),
+		WorkspaceFiles:       core.NewSignalFunc(cx, []protocol.FileEntry(nil), nil),
+		OpenFiles:            core.NewSignalFunc(cx, []OpenFileTab(nil), nil),
+		OpenFilePath:         core.NewSignal(cx, ""),
+		OpenFileLang:         core.NewSignal(cx, "plaintext"),
+		OpenFileContent:      core.NewSignal(cx, ""),
+		OpenFileOriginal:     core.NewSignal(cx, ""),
+		CheckoutStatus:       core.NewSignal[*protocol.CheckoutStatus](cx, nil),
+		DiffMode:             core.NewSignal(cx, protocol.DiffModeAll),
+		DiffUnified:          core.NewSignal(cx, false),
+		DiffFiles:            core.NewSignalFunc(cx, []protocol.CheckoutDiffFile(nil), nil),
+		SelectedDiffPath:     core.NewSignal(cx, ""),
+		GitCommits:           core.NewSignalFunc(cx, []protocol.GitCommit(nil), nil),
+		GitBranches:          core.NewSignalFunc(cx, []string(nil), nil),
+		BrowserURL:           core.NewSignal(cx, "https://paseo.sh"),
+		BrowserMobileMode:    core.NewSignal(cx, false),
+		WorkspaceScripts:     core.NewSignalFunc(cx, []protocol.ScriptStatus(nil), nil),
+		Terminals:            core.NewSignalFunc(cx, []protocol.TerminalInfo(nil), nil),
+		ActiveTerminalID:     core.NewSignal(cx, ""),
+		FocusedTerminalID:    core.NewSignal(cx, ""),
+		ScheduleRuns:         core.NewSignalFunc(cx, []protocol.ScheduleRun(nil), nil),
+		ScheduleRuntime:      core.NewSignalFunc(cx, protocol.ScheduleRuntimeSnapshot{}, nil),
+		Profiles:             core.NewSignalFunc(cx, []protocol.AgentProfile(nil), nil),
+		SelectedProfileID:    core.NewSignal(cx, ""),
+		Skills:               core.NewSignalFunc(cx, []protocol.AgentSkill(nil), nil),
+		UsageSnapshots:       core.NewSignalFunc(cx, []protocol.UsageSnapshot(nil), nil),
+		Workflows:            core.NewSignalFunc(cx, []protocol.WorkflowSpec(nil), nil),
+		WorkflowRuns:         core.NewSignalFunc(cx, []protocol.WorkflowRun(nil), nil),
+		Tunnels:              core.NewSignalFunc(cx, []protocol.TunnelStatus(nil), nil),
+		HubHosts:             core.NewSignalFunc(cx, []protocol.ConnectedHost(nil), nil),
+		PushDevices:          core.NewSignalFunc(cx, []protocol.PushDevice(nil), nil),
+		SpeechStatus:         core.NewSignalFunc(cx, protocol.SpeechStatus{}, nil),
+		VoiceModeEnabled:     core.NewSignal(cx, false),
+		UseServerSTT:         core.NewSignal(cx, false),
+		VoiceLiveTranscript:  core.NewSignal(cx, ""),
+		ChatSearchOpen:       core.NewSignal(cx, false),
+		ChatSearchQuery:      core.NewSignal(cx, ""),
+		ChatSearchResults:    core.NewSignalFunc(cx, []protocol.ChatSearchMatch(nil), nil),
+		PaneFindOpen:         core.NewSignal(cx, false),
+		PaneFindQuery:        core.NewSignal(cx, ""),
+		EditorReveal:         core.NewSignal(cx, EditorReveal{}),
+		OpenWorkspaceTabs:    core.NewSignalFunc(cx, []string(nil), nil),
+		LabelManagerOpen:     core.NewSignal(cx, false),
+		ActiveBrowserCmd:     core.NewSignal[*protocol.BrowserCommand](cx, nil),
+		InspectedToolRow:     core.NewSignal[*protocol.TimelineRow](cx, nil),
+		RewindTargetRow:      core.NewSignal[*protocol.TimelineRow](cx, nil),
+		LightboxAttachment:   core.NewSignal[*protocol.AgentAttachment](cx, nil),
+		ModelBrowserOpen:     core.NewSignal(cx, false),
+		ImportSessionOpen:    core.NewSignal(cx, false),
+		UsageOpen:            core.NewSignal(cx, false),
+		AutomationsTab:       core.NewSignal(cx, AutomationsSchedules),
+		ProjectsTab:          core.NewSignal(cx, ProjectsTabList),
+		VoiceOverlayOpen:     core.NewSignal(cx, false),
+		VoiceLevel:           core.NewSignal(cx, float32(0)),
+		VoiceMuted:           core.NewSignal(cx, false),
+		VoiceSpeaking:        core.NewSignal(cx, false),
+		ShortcutsDialogOpen:  core.NewSignal(cx, false),
+		ContextWindowOpen:    core.NewSignal(cx, false),
+		DiagnosticsOpen:      core.NewSignal(cx, false),
+		ChatFindIndex:        core.NewSignal(cx, 0),
+		PluginTheme:          core.NewPersisted(cx, "kaji.pluginTheme", "", core.PersistOptions{}),
+		RenameWorkspaceID:    core.NewSignal(cx, ""),
+		ArchiveWorkspaceID:   core.NewSignal(cx, ""),
+		EditingProjectID:     core.NewSignal(cx, ""),
+		ExternalEditors:      DetectExternalEditors(),
+		SidebarActiveFirst:   core.NewSignal(cx, true),
+		SidebarGroupByProj:   core.NewSignal(cx, false),
+		FleetViewMode:        core.NewSignal(cx, "lanes"),
+		ArenaLauncherOpen:    core.NewSignal(cx, false),
+		ListeningPorts:       core.NewSignalFunc(cx, []protocol.ListeningPort(nil), nil),
+		WorkspaceEnv:         core.NewSignalFunc(cx, map[string]string{}, nil),
+		WorkspaceEnvPath:     core.NewSignal(cx, ""),
+		WorkspaceSecrets:     core.NewSignalFunc(cx, []protocol.SecretInfo(nil), nil),
+		ForgeIssues:          core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
+		LinearIssues:         core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
+		JiraIssues:           core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
+		SplitTerminalID:      core.NewSignal(cx, ""),
+		BrowserDesignMode:    core.NewSignal(cx, false),
+		BrowserPickedElement: core.NewSignal[*BrowserElementPick](cx, nil),
+		WorkspaceSetups:      core.NewSignalFunc(cx, map[string]protocol.WorkspaceSetupSnapshot{}, nil),
+		WorkspaceRecovery:    core.NewSignalFunc(cx, map[string]protocol.WorkspaceRecoveryState{}, nil),
+		ConnectedClients:     core.NewSignalFunc(cx, []protocol.ConnectedClient(nil), nil),
+		RemoteWorkspaces:     core.NewSignalFunc(cx, []HostWorkspace(nil), nil),
+		RemoteAgents:         core.NewSignalFunc(cx, map[string]RemoteHost(nil), nil),
+		Speech:               newSpeechState(cx),
+		timelines:            make(map[string]*core.Signal[[]protocol.TimelineRow]),
+		tsync:                newTimelineSync(),
+		liveTerms:            make(map[string]*LiveTerminal),
+		attachingTerms:       make(map[string]bool),
+		Lifecycle:            newDaemonLifecycle(cx),
+	}
+	s.DiffIgnoreWhitespace = core.NewSignal(cx, false)
+	s.ForgeComposer = newForgeComposerState(cx)
+	s.AgentPRRefs = core.NewSignalFunc(cx, map[string][]protocol.AgentPRRef(nil), nil)
+	s.FileViewerPrefs = core.NewPersisted(cx, "kaji.fileViewers", map[string]string{}, core.PersistOptions{})
+	s.MergeMethod = core.NewPersisted(cx, "kaji.mergeMethod", protocol.MergeMethodSquash, core.PersistOptions{})
+	s.RevealFilePath = core.NewSignal(cx, "")
+	landing, open := LandingNav(s.NavPref.GetUntracked())
+	s.ActiveNav = core.NewSignal(cx, landing)
+	if open != nil {
+		open(s)
+	}
+	s.rememberNav(cx)
+
+	s.Browser = newBrowserState(s)
+	s.Chat = newChatUXState(cx, s)
+	s.Outbox = newOutboxState(cx, s)
+	s.Shares = newShareInState(cx, s)
+	s.ViewedFiles = newFileCacheState(cx, s, opts.CacheViewedFiles || mobile.IsAvailable(cx))
+	s.DiffReview = newDiffReviewState(cx, s)
+	s.ReviewNotes = newReviewNotesState(cx, s)
+	s.Boards = newBoardsState(cx, s)
+	s.Compaction = newCompactionState(cx)
+	s.Titles = newTitlesState(cx, s)
+	s.Reviews = newReviewsState(cx, s)
+	s.Prompts = newPromptsState(cx, s)
+	s.GitRecovery = newGitRecoveryState(cx, s)
+	s.Ship = newShipState(cx, s)
+	s.Slot = newAttentionSlotState(cx, s)
+	s.Home = newHomeState(cx, s)
+	s.initRemoteAgents(cx)
+
+	// Hydrate persisted remote hosts beside the local host.
+	if opts.InitialAppearance != "" {
+		_ = s.AppearancePref.Set(opts.InitialAppearance)
+	}
+	if raw := strings.TrimSpace(s.RemoteHostsPref.Get()); raw != "" {
+		var saved []HostEntry
+		if json.Unmarshal([]byte(raw), &saved) == nil && len(saved) > 0 {
+			all := append([]HostEntry(nil), s.Hosts.GetUntracked()...)
+			for _, h := range saved {
+				if !h.IsLocal && h.ID != "" {
+					all = append(all, h)
+				}
+			}
+			s.Hosts.Set(all)
+		}
+	}
+
+	s.initAttention(cx)
+
+	s.Shell = newShellUIState(cx, s)
+	s.ContentSearch = newContentSearchState(cx, s)
+	s.Resources = newResourcesState(cx, s)
+	s.Cleanup = newWorkspaceCleanupState(cx, s)
+	s.AgentMove = newAgentMoveState(cx, s)
+	s.Mirror = newMirrorState(cx, s)
+	s.initAgentSplit(cx)
+
+	cx.Cleanup(func() {
+		s.shutdown()
+	})
+
+	go s.bootstrap()
+	return s
+}
+
+func (s *AppState) shutdown() {
+	s.mu.Lock()
+	s.closed = true
+	s.reconnectSeq++
+	cl := s.client
+	ld := s.localDaemon
+	terms := make([]*LiveTerminal, 0, len(s.liveTerms))
+	for _, lt := range s.liveTerms {
+		terms = append(terms, lt)
+	}
+	s.liveTerms = make(map[string]*LiveTerminal)
+	s.client = nil
+	s.localDaemon = nil
+	s.mu.Unlock()
+
+	for _, lt := range terms {
+		if lt.Session != nil {
+			_ = lt.Session.Close()
+		}
+		if lt.Conn != nil {
+			_ = lt.Conn.Close()
+		}
+	}
+	if cl != nil {
+		_ = cl.Close()
+	}
+	s.shutdownHostExt()
+	if ld != nil {
+		ld.Close()
+	}
+}
+
+func (s *AppState) bootstrap() {
+	url := s.opts.DaemonURL
+	if url == "" && s.opts.AutoStartLocal && localdaemon.Supported() {
+		launched, err := s.launchLocalDaemon(true)
+		if err != nil {
+			s.Scope.Post(func() {
+				s.ConnStatus.Set("error")
+				s.ConnError.Set(err.Error())
+			})
+			return
+		}
+		url = launched
+	}
+	if url == "" {
+		url = sameOriginDaemonURL()
+	}
+	if url == "" {
+		url = "ws://127.0.0.1:6767/ws"
+	}
+	s.Scope.Post(func() {
+		hosts := append([]HostEntry(nil), s.Hosts.GetUntracked()...)
+		if len(hosts) > 0 && hosts[0].ID == "local" {
+			hosts[0].URL = url
+			s.Hosts.Set(hosts)
+		}
+	})
+	s.ConnectHost(HostEntry{ID: "local", Name: "Local", URL: url, IsLocal: true})
+}
+
+func (s *AppState) Client() *client.Client {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.client
+}
+
+// WaitClient waits up to timeout for an active daemon client connection (used by goroutine actions invoked during startup).
+func (s *AppState) WaitClient(timeout time.Duration) *client.Client {
+	deadline := time.Now().Add(timeout)
+	for {
+		if cl := s.Client(); cl != nil {
+			return cl
+		}
+		if time.Now().After(deadline) {
+			return nil
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// ConnectHost connects to the given daemon host (with Noise NK E2EE relay when PubKey+RelayURL are set)
+// and hydrates initial state, automatically reconnecting with jittered exponential backoff on drop.
+func (s *AppState) ConnectHost(host HostEntry) {
+	s.connectHostAttempt(host, 0)
+}
+
+func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	s.reconnectSeq++
+	seq := s.reconnectSeq
+	old := s.client
+	s.client = nil
+	s.mu.Unlock()
+	if old != nil {
+		_ = old.Close()
+	}
+
+	s.Scope.Post(func() {
+		// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
+		if s.ActiveHostID.GetUntracked() != host.ID {
+			s.HubHosts.Set(nil)
+		}
+		s.ActiveHostID.Set(host.ID)
+		s.ConnStatus.Set("connecting")
+		s.ConnError.Set("")
+	})
+
+	dialURL, dialErr := s.resolveDialURL(host)
+	if dialErr != nil {
+		s.Scope.Post(func() {
+			s.ConnStatus.Set("error")
+			s.ConnError.Set(dialErr.Error())
+		})
+		return
+	}
+	relayPub := ""
+	relayServer := ""
+	if host.PubKey != "" && host.RelayURL != "" && (dialURL == "" || dialURL == host.RelayURL) {
+		dialURL = host.RelayURL
+		relayPub = host.PubKey
+		relayServer = host.ID
+	}
+
+	cl := client.New(client.Options{
+		URL:            dialURL,
+		ClientType:     protocol.ClientDesktop,
+		AuthToken:      s.authTokenFor(host, dialURL),
+		RelayPublicKey: relayPub,
+		RelayServerID:  relayServer,
+		ClientName:     deviceName(),
+		Platform:       runtime.GOOS,
+	}, client.EventHandlers{
+		OnEvent: s.handleHostExtEvent,
+		OnServerInfo: func(info protocol.ServerInfoPayload) {
+			s.adoptIssuedCredential(host.ID, info.IssuedCredential)
+			s.Scope.Post(func() { s.ServerInfo.Set(info) })
+		},
+		OnProjectUpdate: func(p protocol.Project) {
+			s.Scope.Post(func() { s.upsertProject(p) })
+		},
+		OnWorkspaceUpdate: func(w protocol.Workspace) {
+			s.Scope.Post(func() {
+				s.upsertWorkspace(w)
+				s.refreshSelectedWorkspaceRecovery(w.ID)
+			})
+		},
+		OnWorkspaceSetupProgress: func(ev protocol.WorkspaceSetupProgress) {
+			s.Scope.Post(func() { s.setWorkspaceSetup(ev.WorkspaceID, ev.WorkspaceSetupSnapshot) })
+		},
+		OnLabelUpdate: func(l protocol.WorkspaceLabel) {
+			s.Scope.Post(func() { s.upsertLabel(l) })
+		},
+		OnAgentUpdate: func(a protocol.AgentSnapshot) {
+			s.Scope.Post(func() { s.upsertAgent(a) })
+		},
+		OnAgentDeleted: func(id string) {
+			s.Scope.Post(func() { s.removeAgent(id) })
+		},
+		OnStreamEvent: func(ev protocol.AgentStreamEvent) {
+			s.Scope.Post(func() { s.applyStreamEvent(ev) })
+		},
+		OnTerminalUpdate: func(ti protocol.TerminalInfo) {
+			s.Scope.Post(func() { s.upsertTerminal(ti) })
+		},
+		OnScriptUpdate: func(st protocol.ScriptStatus) {
+			s.Scope.Post(func() { s.upsertScript(st) })
+		},
+		OnScheduleUpdate: func(sc protocol.Schedule) {
+			s.Scope.Post(func() { s.upsertSchedule(sc) })
+		},
+		OnCheckoutStatus: func(cwd string, status protocol.CheckoutStatus) {
+			s.Scope.Post(func() {
+				ws := s.SelectedWorkspace()
+				if ws != nil && filepath.Clean(ws.Cwd) == filepath.Clean(cwd) {
+					s.setCheckoutStatus(status)
+					s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+				}
+			})
+		},
+		OnWorkflowUpdate: func(run protocol.WorkflowRun) {
+			s.Scope.Post(func() { s.UpsertWorkflowRun(run) })
+		},
+		OnFileUpdate: func(ev protocol.FileUpdatePayload) {
+			s.Scope.Post(func() { s.applyFileUpdate(ev) })
+		},
+		OnUsageUpdate: func(snap protocol.UsageSnapshot) {
+			s.Scope.Post(func() { s.UpsertUsageSnapshot(snap) })
+		},
+		OnBrowserCommand: func(cmd protocol.BrowserCommand) {
+			s.Scope.Post(func() {
+				cp := cmd
+				s.ActiveBrowserCmd.Set(&cp)
+				if cmd.Action == "navigate" && cmd.URL != "" {
+					s.BrowserURL.Set(cmd.URL)
+					s.ActivePane.Set(PaneBrowser)
+				}
+			})
+		},
+		OnCreationUpdate: func(snap protocol.CreationSnapshot) {
+			s.Scope.Post(func() { s.applyCreationUpdate(snap) })
+		},
+		OnAgentAttention: func(ev protocol.AgentAttentionEvent) {
+			s.Scope.Post(func() { s.handleAgentAttention(ev) })
+		},
+		OnTerminalAttention: func(ev protocol.TerminalAttentionEvent) {
+			s.Scope.Post(func() {
+				s.onTerminalAttention(ev)
+				s.handleTerminalAttention(ev)
+			})
+		},
+		OnPluginsChanged: func(list []protocol.PluginManifest) {
+			s.Scope.Post(func() { s.Plugins.Set(list) })
+		},
+		OnPluginNotification: func(n protocol.PluginNotification) {
+			s.Scope.Post(func() { s.Toasts.Show(ui.ToastContent{Title: n.Title, Description: n.Body}) })
+		},
+		OnBrowserAutomation: func(req protocol.BrowserAutomationRequest) {
+			s.Scope.Post(func() { s.Browser.handleAutomation(req) })
+		},
+		OnDisconnect: func(err error) {
+			s.Scope.Post(func() {
+				s.ConnStatus.Set("disconnected")
+				if err != nil {
+					s.ConnError.Set(err.Error())
+				}
+			})
+			s.scheduleReconnect(host, seq, 1)
+		},
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	err := cl.Connect(ctx)
+	cancel()
+	if err != nil && host.RelayURL != "" && host.PubKey != "" && dialURL != host.RelayURL {
+		// Direct LAN URL failed; automatically fall back to E2EE Noise NK relay.
+		fallbackHost := host
+		fallbackHost.URL = host.RelayURL
+		s.connectHostAttempt(fallbackHost, attempt)
+		return
+	}
+	if err != nil {
+		err = s.sshFailure(host, err)
+		s.Scope.Post(func() {
+			s.ConnStatus.Set("error")
+			s.ConnError.Set(err.Error())
+			s.offerSSHSetup(host)
+		})
+		s.scheduleReconnect(host, seq, attempt+1)
+		return
+	}
+	s.subscribeSessionEvents(cl)
+
+	s.mu.Lock()
+	if s.closed || s.reconnectSeq != seq {
+		s.mu.Unlock()
+		_ = cl.Close()
+		return
+	}
+	s.client = cl
+	s.mu.Unlock()
+	s.Browser.registerBrowserHost(cl)
+
+	s.Scope.Post(func() {
+		s.ConnStatus.Set("connected")
+		s.ConnError.Set("")
+		s.resubscribeOpenFiles()
+	})
+	go s.restoreTimelineSync(cl)
+	s.sendHeartbeat()
+	s.RefreshAll()
+	s.afterHostConnected(cl)
+}
+
+func (s *AppState) scheduleReconnect(host HostEntry, seq uint64, attempt int) {
+	if attempt > 6 {
+		return
+	}
+	base := time.Duration(1<<min(attempt-1, 4)) * time.Second
+	if base > 30*time.Second {
+		base = 30 * time.Second
+	}
+	// Equal jitter in [base/2, base] matching Paseo's reconnect backoff.
+	delay := base/2 + time.Duration(rand.Int64N(int64(base/2)+1))
+	time.AfterFunc(delay, func() {
+		s.mu.Lock()
+		ok := !s.closed && s.reconnectSeq == seq
+		s.mu.Unlock()
+		if ok {
+			s.connectHostAttempt(host, attempt)
+		}
+	})
+}
+
+// RefreshAll fetches directory, agents, providers, commands, schedules, plugins, and config from the connected daemon. It may be called from any goroutine: connection and action goroutines call it, so the signal reads it starts from run on the graph goroutine through Scope.Post.
+func (s *AppState) RefreshAll() {
+	s.Scope.Post(s.refreshAll)
+}
+
+func (s *AppState) refreshAll() {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	cmdProvider := s.ComposerProvider.GetUntracked()
+	cmdCwd := s.selectedWorkspaceCwdUntracked()
+	wsSince := s.workspaceWrites.count.Load()
+	agSince := s.agentWrites.count.Load()
+	s.LoadAgentPRRefs()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+
+		projects, agents, projErr := s.syncDirectory(ctx, cl)
+		agErr := projErr
+		workspaces, wsErr := cl.ListWorkspaces(ctx, true)
+		labels, lblErr := cl.ListLabels(ctx)
+		provs, provErr := cl.ListProviders(ctx)
+		cmds, cmdErr := cl.ListCommandsFor(ctx, cmdProvider, cmdCwd)
+		scheds, schedErr := cl.ListSchedules(ctx)
+		plugs, plugErr := cl.ListPlugins(ctx)
+		cfg, cfgErr := cl.GetDaemonConfig(ctx)
+		offer, offerErr := cl.GetPairingOffer(ctx)
+		var pairLink string
+		var offerPtr *protocol.PairingOffer
+		if offerErr == nil {
+			o := offer
+			offerPtr = &o
+			pairLink, _ = relay.EncodePairingURL(offer)
+		}
+
+		s.Scope.Post(func() {
+			s.Scope.Batch(func() {
+				if projErr == nil {
+					s.Projects.Set(projects)
+				}
+				if wsErr == nil {
+					s.Workspaces.Set(s.mergeWorkspaceSnapshot(workspaces, wsSince))
+				}
+				if lblErr == nil {
+					s.Labels.Set(labels)
+				}
+				if agErr == nil {
+					// Merge with live pushed snapshots so a slower ListAgents RPC never clobbers
+					// newer PendingPermissions / status updates received via OnAgentUpdate.
+					existing := make(map[string]protocol.AgentSnapshot)
+					for _, cur := range s.Agents.GetUntracked() {
+						existing[cur.ID] = cur
+					}
+					merged := make([]protocol.AgentSnapshot, 0, len(agents))
+					for _, fetched := range agents {
+						if s.trackVoiceAgent(fetched) {
+							continue
+						}
+						fetched = s.stripResolvedPermissions(fetched)
+						if cur, ok := existing[fetched.ID]; ok {
+							cur = s.stripResolvedPermissions(cur)
+							staleFetched := cur.Sequence > fetched.Sequence ||
+								(fetched.Sequence == cur.Sequence && fetched.Status == protocol.AgentStatusRunning &&
+									(len(cur.PendingPermissions) > len(fetched.PendingPermissions) || len(cur.PendingQuestions) > len(fetched.PendingQuestions)))
+							if staleFetched {
+								merged = append(merged, cur)
+								continue
+							}
+						}
+						merged = append(merged, fetched)
+					}
+					s.Agents.Set(s.mergeAgentSnapshot(merged, agSince))
+				}
+				if provErr == nil && len(provs) > 0 {
+					s.Providers.Set(provs)
+				}
+				if cmdErr == nil {
+					s.Commands.Set(cmds)
+				}
+				if schedErr == nil {
+					s.Schedules.Set(scheds)
+				}
+				if plugErr == nil {
+					s.Plugins.Set(plugs)
+				}
+				if cfgErr == nil {
+					s.DaemonConfig.Set(cfg)
+				}
+				if offerErr == nil {
+					s.PairingOffer.Set(offerPtr)
+					s.PairingLink.Set(pairLink)
+				}
+				// No workspace is selected for the user: without one Home shows (HomeShown), which is where the app lands and where a task dispatched with dispatch.send.stay leaves the user.
+			})
+			// Messages written while the host was away go out now that the agents and workspaces their files upload into are known.
+			if agErr == nil && wsErr == nil {
+				s.Outbox.Flush()
+			}
+		})
+
+		// Load historical sessions, tunnels/hub/profiles, workflows, and usage asynchronously
+		// so core UI hydration (providers, workspaces, agents) completes in milliseconds.
+		go func() {
+			sctx, scancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer scancel()
+			sessions, _ := cl.ListProviderSessions(sctx, "")
+			s.Scope.Post(func() { s.Sessions.Set(sessions) })
+		}()
+		s.RefreshTunnelsAndHub()
+		s.RefreshWorkflows()
+		s.Scope.Post(s.Prompts.Refresh)
+		if len(s.UsageSnapshots.GetUntracked()) == 0 {
+			s.RefreshUsage(false)
+		}
+	}()
+}
+
+// TimelineSignal returns (creating if needed) the reactive timeline slice for an agent.
+func (s *AppState) TimelineSignal(agentID string) *core.Signal[[]protocol.TimelineRow] {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sig, ok := s.timelines[agentID]; ok {
+		return sig
+	}
+	sig := core.NewSignalFunc(s.Scope, []protocol.TimelineRow(nil), nil)
+	s.timelines[agentID] = sig
+	return sig
+}
+
+// selectedWorkspaceCwdUntracked returns the selected workspace's directory without tracking. Connection goroutines use it: a tracked Get off the UI goroutine subscribes whatever computation the UI is running and corrupts its subscriber lists.
+func (s *AppState) selectedWorkspaceCwdUntracked() string {
+	id := s.SelectedWorkspaceID.GetUntracked()
+	if id == "" {
+		return ""
+	}
+	for _, w := range s.Workspaces.GetUntracked() {
+		if w.ID == id {
+			return w.Cwd
+		}
+	}
+	return ""
+}
+
+// SelectedWorkspace returns the currently selected workspace (tracked).
+func (s *AppState) SelectedWorkspace() *protocol.Workspace {
+	id := s.SelectedWorkspaceID.Get()
+	if id == "" {
+		return nil
+	}
+	for _, w := range s.Workspaces.Get() {
+		if w.ID == id {
+			cp := w
+			return &cp
+		}
+	}
+	return nil
+}
+
+// SelectedAgent returns the currently selected agent (tracked).
+func (s *AppState) SelectedAgent() *protocol.AgentSnapshot {
+	id := s.SelectedAgentID.Get()
+	if id == "" {
+		return nil
+	}
+	for _, a := range s.Agents.Get() {
+		if a.ID == id {
+			cp := a
+			return &cp
+		}
+	}
+	return nil
+}
+
+// ActiveHostName names the active host: a paired or hub host by its name, the local daemon as Local (tracked).
+func (s *AppState) ActiveHostName() string {
+	id := s.ActiveHostID.Get()
+	for _, h := range s.Hosts.Get() {
+		if h.ID == id {
+			return h.Name
+		}
+	}
+	for _, h := range s.HubHosts.Get() {
+		if h.ID == id {
+			return h.Name
+		}
+	}
+	return locales.HostLocal(s.Scope)
+}
+
+// SelectWorkspace switches active workspace and loads its agents, files, git status/diff, commits, scripts, and terminals.
+func (s *AppState) SelectWorkspace(wsID string) {
+	prevWS := s.SelectedWorkspaceID.GetUntracked()
+	s.SelectedWorkspaceID.Set(wsID)
+	s.TrackWorkspaceTab(wsID)
+	s.ActiveNav.Set(NavWorkspace)
+
+	if prevWS != wsID {
+		s.Shell.saveWorkspaceSession(prevWS)
+		// Clear workspace-scoped UI state so previous workspace files/diffs/comments/terminals never leak.
+		s.unsubscribeOpenFiles(s.OpenFiles.GetUntracked())
+		s.OpenFiles.Set(nil)
+		s.OpenFilePath.Set("")
+		s.OpenFileContent.Set("")
+		s.OpenFileOriginal.Set("")
+		s.SelectedDiffPath.Set("")
+		s.ActiveTerminalID.Set("")
+		s.SplitTerminalID.Set("")
+		s.WorkspaceEnv.Set(map[string]string{})
+		s.WorkspaceSecrets.Set(nil)
+		s.ForgeIssues.Set(nil)
+		s.Shell.restoreWorkspaceSession(wsID)
+	}
+
+	var ws *protocol.Workspace
+	for _, w := range s.Workspaces.GetUntracked() {
+		if w.ID == wsID {
+			cp := w
+			ws = &cp
+			break
+		}
+	}
+	if ws == nil {
+		return
+	}
+
+	// Pick an agent in this workspace if available.
+	var foundAgent string
+	for _, a := range s.Agents.GetUntracked() {
+		if a.WorkspaceID == wsID && !a.Archived {
+			foundAgent = a.ID
+			break
+		}
+	}
+	if preferred := s.Shell.preferredAgent(wsID); preferred != "" {
+		foundAgent = preferred
+	}
+	s.SelectedAgentID.Set(foundAgent)
+	if foundAgent != "" {
+		s.LoadTimeline(foundAgent)
+	}
+	s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+	s.RefreshWorkspaceEnv(ws.ID)
+	s.RefreshComposerCommands()
+	s.Prompts.Refresh()
+	s.RefreshWorkspaceLifecycle(ws.ID)
+}
+
+// SelectAgent switches to a specific agent and fetches its authoritative timeline.
+func (s *AppState) SelectAgent(agentID string) {
+	s.SelectedAgentID.Set(agentID)
+	if agentID != "" {
+		for _, a := range s.Agents.GetUntracked() {
+			if a.ID == agentID {
+				s.ComposerProvider.Set(a.Provider)
+				if a.Model != "" {
+					s.ComposerModel.Set(a.Model)
+				}
+				if a.Mode != "" {
+					s.ComposerMode.Set(a.Mode)
+				}
+				if a.ThinkingOption != "" {
+					s.ComposerThinking.Set(a.ThinkingOption)
+				}
+				s.ComposerOptions.Set(a.ProviderOptions)
+				break
+			}
+		}
+		s.LoadTimeline(agentID)
+	}
+}
+
+// LoadTimeline makes the agent's chat current: its latest whole turns on first open, a catch-up afterwards (see timeline_sync.go).
+func (s *AppState) LoadTimeline(agentID string) {
+	if agentID == "" {
+		return
+	}
+	s.openTimeline(agentID)
+}
+
+// RefreshWorkspaceSurface reloads files, git status, diff, commits, branches, scripts, and terminals for cwd. It may be called from any goroutine: building the diff request reads signals and memos, so that part runs on the graph goroutine through Scope.Post.
+func (s *AppState) RefreshWorkspaceSurface(wsID, cwd, baseBranch string) {
+	s.Scope.Post(func() { s.refreshWorkspaceSurface(wsID, cwd, baseBranch) })
+}
+
+func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
+	cl := s.Client()
+	if cl == nil || cwd == "" {
+		return
+	}
+	diffReq, diffOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: cwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()})
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		files, _ := cl.ListFiles(ctx, cwd, "")
+		st, stErr := cl.CheckoutStatus(ctx, cwd, baseBranch)
+		var diffResp protocol.CheckoutDiffResponse
+		if diffOK {
+			diffResp, _ = cl.CheckoutDiff(ctx, diffReq)
+		}
+		commits, _ := cl.CheckoutCommits(ctx, cwd, 50)
+		branches, _ := cl.CheckoutBranches(ctx, cwd)
+		scriptList, _ := cl.ListScripts(ctx, wsID, cwd)
+		terms, _ := cl.ListTerminals(ctx, wsID)
+		notes, notesErr := cl.ListReviewNotes(ctx, wsID)
+		reviews, reviewsErr := cl.ListReviews(ctx, wsID)
+
+		s.Scope.Post(func() {
+			if s.SelectedWorkspaceID.GetUntracked() != wsID {
+				return
+			}
+			s.WorkspaceFiles.Set(files)
+			if stErr == nil {
+				s.setCheckoutStatus(st)
+			}
+			// A diff fetched for a scope the pane has since left (a turn chip pressed while it ran) must not replace the live subscription's diff of the new scope.
+			if cur, curOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: cwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()}); reflect.DeepEqual(cur, diffReq) && curOK == diffOK {
+				s.DiffFiles.Set(diffResp.Files)
+				s.DiffReview.Error.Set(diffResp.Error)
+				if len(diffResp.Files) > 0 && s.SelectedDiffPath.GetUntracked() == "" {
+					s.SelectedDiffPath.Set(diffResp.Files[0].Path)
+				}
+			}
+			if notesErr == nil {
+				s.ReviewNotes.apply(notes)
+			}
+			if reviewsErr == nil {
+				s.Reviews.apply(reviews...)
+			}
+			s.GitCommits.Set(commits)
+			s.GitBranches.Set(branches)
+			s.WorkspaceScripts.Set(scriptList)
+			s.Terminals.Set(terms)
+			if len(terms) > 0 && s.ActiveTerminalID.GetUntracked() == "" {
+				s.ActiveTerminalID.Set(terms[0].ID)
+			}
+		})
+	}()
+}
+
+// setCheckoutStatus shows st unless the status shown for the same checkout was read later: a surface refresh runs several requests in turn, so its status can arrive after a pushed update read after it, and would otherwise show the branch from before a switch.
+func (s *AppState) setCheckoutStatus(st protocol.CheckoutStatus) {
+	if cur := s.CheckoutStatus.GetUntracked(); cur != nil && filepath.Clean(cur.Cwd) == filepath.Clean(st.Cwd) && !st.UpdatedAt.IsZero() && st.UpdatedAt.Before(cur.UpdatedAt) {
+		return
+	}
+	s.CheckoutStatus.Set(&st)
+}
+
+// SendPrompt sends the current composer draft (or creates a new agent if none is selected). A send that fails puts the message and its attachments back into the composer.
+func (s *AppState) SendPrompt(text string) { s.sendComposerPrompt(text, sendForeground) }
+
+// sendComposerPrompt sends the composer's text and attachments as how says, after the client slash commands.
+func (s *AppState) sendComposerPrompt(text string, how sendMode) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return
+	}
+
+	// Built-in client slash commands
+	if strings.HasPrefix(text, "/") {
+		if s.Client() == nil {
+			s.NotifyError("Not connected to a daemon")
+			return
+		}
+		// Clear first: a client command may switch the composer to another agent's draft.
+		draft := s.ComposerDraft.GetUntracked()
+		s.ComposerDraft.Set("")
+		if s.handleSlashCommand(text) {
+			return
+		}
+		s.ComposerDraft.Set(draft)
+	}
+
+	attachments := append([]protocol.AgentAttachment(nil), s.PendingAttachments.GetUntracked()...)
+	s.ComposerDraft.Set("")
+	s.PendingAttachments.Set(nil)
+	s.dispatchComposer(text, attachments, how)
+}
+
+func (s *AppState) handleSlashCommand(text string) bool {
+	fields := strings.Fields(text)
+	if len(fields) == 0 {
+		return false
+	}
+	cmd := strings.ToLower(fields[0])
+	rawArgs := strings.TrimSpace(strings.TrimPrefix(text, fields[0]))
+	switch cmd {
+	case "/mode":
+		if len(fields) >= 2 {
+			mode := fields[1]
+			s.ComposerMode.Set(mode)
+			if agID := s.SelectedAgentID.GetUntracked(); agID != "" {
+				s.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: agID, Mode: mode})
+			}
+			s.NotifyInfo("Mode set to " + mode)
+			return true
+		}
+	case "/handoff":
+		if len(fields) >= 2 {
+			target := fields[1]
+			s.ComposerProvider.Set(target)
+			if agID := s.SelectedAgentID.GetUntracked(); agID != "" {
+				s.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: agID, Provider: target})
+			}
+			s.NotifyInfo("Handed off to " + target)
+			return true
+		}
+	case "/goal":
+		s.handleGoalCommand(text, rawArgs)
+		return true
+	case "/fork":
+		if agID := s.SelectedAgentID.GetUntracked(); agID != "" {
+			s.ForkAgent(agID, 0)
+			return true
+		}
+	case "/side", "/btw":
+		parent := s.sideChatParent()
+		if parent == "" {
+			s.ComposerDraft.Set(text)
+			s.NotifyError(locales.SideChatNeedsAgent(s.Scope))
+			return true
+		}
+		attachments := s.PendingAttachments.GetUntracked()
+		if rawArgs == "" {
+			attachments = nil
+		} else {
+			s.PendingAttachments.Set(nil)
+		}
+		s.StartSideChat(parent, rawArgs, attachments)
+		return true
+	case "/exit", "/quit", "/q":
+		// Paseo client commands run only bare and without attachments; otherwise the text goes to the agent.
+		if rawArgs != "" || len(s.PendingAttachments.GetUntracked()) > 0 {
+			return false
+		}
+		if agID := s.SelectedAgentID.GetUntracked(); agID != "" {
+			s.ArchiveAgent(agID)
+			return true
+		}
+		s.NotifyError(locales.AgentNothingToArchive(s.Scope))
+		return true
+	case "/clear", "/new":
+		if rawArgs != "" || len(s.PendingAttachments.GetUntracked()) > 0 {
+			return false
+		}
+		if agID := s.SelectedAgentID.GetUntracked(); agID != "" {
+			s.ReplaceAgentWithDraft(agID)
+		}
+		s.NotifyInfo("Started fresh conversation")
+		return true
+	case "/compact":
+		if agID := s.SelectedAgentID.GetUntracked(); agID != "" {
+			s.CompactAgent(agID, rawArgs)
+			return true
+		}
+	case "/review":
+		// A separate review agent reviews the selected agent's branch changes against the repository's checks, rendering its instructions from the review saved prompt with the argument as its focus. Without an agent to review, a new agent runs the review saved prompt itself.
+		if s.SelectedWorkspace() != nil {
+			a := s.SelectedAgent()
+			switch {
+			case a == nil:
+				s.Prompts.Start("review", PromptRun, map[string]string{"focus": rawArgs})
+			case a.SideChatOf != "" || protocol.IsReviewAgent(*a):
+				s.NotifyError(locales.ReviewNeedsAgent(s.Scope))
+			default:
+				s.Reviews.Start(a.ID, protocol.ReviewScopeBranch, nil, rawArgs)
+			}
+			return true
+		}
+	case "/export":
+		s.ExportActiveConversation(func(md string) {
+			if md == "" {
+				s.NotifyError("No conversation to export")
+				return
+			}
+			s.Scope.SetClipboard(md)
+			s.NotifyInfo("Exported conversation Markdown to clipboard")
+		})
+		return true
+	case "/rewind":
+		if !s.RewindLastPrompt() {
+			s.NotifyError("No user turns available to rewind")
+		}
+		return true
+	case "/diagnostics":
+		s.DiagnosticsOpen.Set(true)
+		return true
+	case "/steer":
+		if rawArgs != "" {
+			s.SteerActiveAgent(rawArgs)
+			return true
+		}
+	}
+
+	// Check enabled plugin slash commands and execute on daemon.
+	wantName := strings.TrimPrefix(cmd, "/")
+	for _, sc := range s.Commands.GetUntracked() {
+		if sc.Source == "plugin" && strings.EqualFold(strings.TrimPrefix(sc.Name, "/"), wantName) {
+			cl := s.Client()
+			if cl == nil {
+				return false
+			}
+			cwd := ""
+			if ws := s.SelectedWorkspace(); ws != nil {
+				cwd = ws.Cwd
+			}
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				defer cancel()
+				res, err := cl.ExecutePluginCommand(ctx, protocol.PluginExecCommandRequest{
+					Command: wantName,
+					Args:    rawArgs,
+					Cwd:     cwd,
+				})
+				s.Scope.Post(func() {
+					if err != nil {
+						s.NotifyError(err.Error())
+						return
+					}
+					if strings.TrimSpace(res.Prompt) != "" {
+						s.SendRawPrompt(res.Prompt)
+					} else if strings.TrimSpace(res.Stdout) != "" {
+						s.NotifyInfo(res.Stdout)
+					} else {
+						s.NotifyInfo("Executed /" + wantName)
+					}
+				})
+			}()
+			return true
+		}
+	}
+
+	// A saved prompt runs by its name, unless the agent's provider has its own command of that name; an argument fills its first text field, and a prompt with fields still to fill opens the form sheet.
+	for _, sc := range s.Commands.GetUntracked() {
+		if sc.Source == "provider" && strings.EqualFold(strings.TrimPrefix(sc.Name, "/"), wantName) {
+			return false
+		}
+	}
+	if sp, ok := s.Prompts.Find(wantName); ok && s.SelectedWorkspace() != nil {
+		var values map[string]string
+		if rawArgs != "" {
+			for _, f := range sp.Fields {
+				if t := f.EffectiveType(); t == protocol.PromptFieldText || t == protocol.PromptFieldMultiline {
+					values = map[string]string{f.Name: rawArgs}
+					break
+				}
+			}
+		}
+		s.Prompts.Start(sp.Name, PromptRun, values)
+		return true
+	}
+	return false
+}
+
+// SendRawPrompt sends text directly to the active agent without slash-command interception.
+func (s *AppState) SendRawPrompt(text string) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return
+	}
+	attachments := append([]protocol.AgentAttachment(nil), s.PendingAttachments.GetUntracked()...)
+	s.PendingAttachments.Set(nil)
+	s.dispatchPrompt(text, attachments, false, sendForeground)
+}
+
+// SteerActiveAgent sends a live mid-turn steering instruction (e.g. Codex turn/steer).
+func (s *AppState) SteerActiveAgent(text string) {
+	cl := s.Client()
+	agID := s.SelectedAgentID.GetUntracked()
+	text = strings.TrimSpace(text)
+	if cl == nil || agID == "" || text == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		ag, err := cl.SteerAgent(ctx, agID, text)
+		if err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		s.Scope.Post(func() {
+			s.upsertAgent(ag)
+			s.NotifyInfo("Steered active turn")
+		})
+	}()
+}
+
+// SwitchWorkspaceBranch checks out or creates a branch in the active workspace and refreshes Git state.
+func (s *AppState) SwitchWorkspaceBranch(branch string, create bool) {
+	cl := s.Client()
+	ws := s.SelectedWorkspace()
+	branch = strings.TrimSpace(branch)
+	if cl == nil || ws == nil || branch == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := cl.SwitchBranch(ctx, ws.Cwd, branch, create); err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		s.Scope.Post(func() {
+			s.NotifyInfo("Switched to branch " + branch)
+			s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+		})
+	}()
+}
+
+// UnarchiveWorkspace restores an archived workspace back into active view.
+func (s *AppState) UnarchiveWorkspace(id string) {
+	cl := s.Client()
+	if cl == nil || id == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		ws, err := cl.UndoArchiveWorkspace(ctx, id)
+		if err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		s.Scope.Post(func() {
+			s.upsertWorkspace(ws)
+			s.NotifyInfo("Restored workspace " + ws.Title)
+		})
+	}()
+}
+
+// ExportActiveConversationMarkdown formats the rows the selected agent's chat holds into Markdown; ExportActiveConversation reads the whole history first.
+func (s *AppState) ExportActiveConversationMarkdown() string {
+	ag := s.SelectedAgent()
+	if ag == nil {
+		return ""
+	}
+	return conversationMarkdown(*ag, s.TimelineSignal(ag.ID).GetUntracked())
+}
+
+// conversationMarkdown formats an agent's timeline rows into Markdown, or "" when there are none.
+func conversationMarkdown(ag protocol.AgentSnapshot, rows []protocol.TimelineRow) string {
+	if len(rows) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s (%s)\n\n", ag.Title, ag.Provider)
+	for _, r := range rows {
+		switch r.Item.Type {
+		case protocol.TimelineUserMessage:
+			fmt.Fprintf(&b, "## User\n\n%s\n\n", r.Item.Text)
+		case protocol.TimelineAssistantMessage:
+			fmt.Fprintf(&b, "## Assistant\n\n%s\n\n", r.Item.Text)
+		case protocol.TimelineToolCall:
+			fmt.Fprintf(&b, "> Tool `%s` (%s)\n\n", r.Item.ToolName, r.Item.ToolStatus)
+		}
+	}
+	return b.String()
+}
+
+func (s *AppState) StopActiveAgent() {
+	cl := s.Client()
+	agID := s.SelectedAgentID.GetUntracked()
+	if cl == nil || agID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = cl.AbortAgent(ctx, agID)
+	}()
+}
+
+func (s *AppState) UpdateActiveAgent(req protocol.UpdateAgentRequest) {
+	cl := s.Client()
+	if cl == nil || req.AgentID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		ag, err := cl.UpdateAgent(ctx, req)
+		if err == nil {
+			s.Scope.Post(func() { s.upsertAgent(ag) })
+		}
+	}()
+}
+
+// ResolvePermission answers an agent's permission request with dec.
+func (s *AppState) ResolvePermission(agentID, permID string, dec protocol.PermissionDecision) {
+	s.resolvePermission(agentID, permID, dec, "")
+}
+
+// DenyPermission denies an agent's permission request, relaying reason to the provider.
+func (s *AppState) DenyPermission(agentID, permID, reason string) {
+	s.resolvePermission(agentID, permID, protocol.PermissionDeny, reason)
+}
+
+func (s *AppState) resolvePermission(agentID, permID string, dec protocol.PermissionDecision, message string) {
+	req := protocol.PermissionResponseRequest{AgentID: agentID, PermissionID: permID, Decision: dec, Message: message}
+	// An agent of another host, which Home lists beside the active host's, hears the decision through that host.
+	if h, ok := s.remoteHostOf(agentID); ok {
+		s.routeToRemote(h, protocol.MsgPermissionRespReq, req, func(a *protocol.AgentSnapshot) {
+			a.PendingPermissions = slices.DeleteFunc(slices.Clone(a.PendingPermissions), func(p protocol.AgentPermissionRequest) bool { return p.ID == permID })
+		}, agentID)
+		return
+	}
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	if permID != "" {
+		s.mu.Lock()
+		if s.resolvedPerms == nil {
+			s.resolvedPerms = make(map[string]struct{})
+		}
+		s.resolvedPerms[permID] = struct{}{}
+		s.mu.Unlock()
+	}
+	// Optimistically clear the resolved permission so UI responds immediately.
+	s.Agents.Update(func(list []protocol.AgentSnapshot) []protocol.AgentSnapshot {
+		out := append([]protocol.AgentSnapshot(nil), list...)
+		for i := range out {
+			if out[i].ID == agentID && len(out[i].PendingPermissions) > 0 {
+				rem := make([]protocol.AgentPermissionRequest, 0, len(out[i].PendingPermissions))
+				for _, p := range out[i].PendingPermissions {
+					if p.ID != permID {
+						rem = append(rem, p)
+					}
+				}
+				out[i].PendingPermissions = rem
+				out[i].Sequence++
+				out[i].UpdatedAt = time.Now().UTC()
+			}
+		}
+		return out
+	})
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := cl.ResolvePermission(ctx, req); err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+		}
+	}()
+}
+
+// RewindLastPrompt opens the rewind dialog on the selected agent's latest prompt, as /rewind and the command center's Rewind do, and reports whether it has one.
+func (s *AppState) RewindLastPrompt() bool {
+	agID := s.SelectedAgentID.GetUntracked()
+	if agID == "" {
+		return false
+	}
+	rows := s.TimelineSignal(agID).GetUntracked()
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i].Item.Type == protocol.TimelineUserMessage {
+			r := rows[i]
+			s.RewindTargetRow.Set(&r)
+			return true
+		}
+	}
+	return false
+}
+
+func (s *AppState) RewindAgent(agentID string, toSeq int64) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, err := cl.RewindAgent(ctx, protocol.RewindAgentRequest{AgentID: agentID, ToSequence: toSeq}); err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		s.LoadTimeline(agentID)
+	}()
+}
+
+func (s *AppState) ForkAgent(agentID string, atSeq int64) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		forked, err := cl.ForkAgent(ctx, protocol.ForkAgentRequest{AgentID: agentID, AtSequence: atSeq})
+		if err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		s.Scope.Post(func() {
+			s.upsertAgent(forked)
+			s.SelectAgent(forked.ID)
+			s.NotifyInfo("Forked agent: " + forked.Title)
+		})
+	}()
+}
+
+// CreateDemoWorkspace creates a sample directory with real Go code & launches a demo workspace+agent.
+func (s *AppState) CreateDemoWorkspace() {
+	go func() {
+		cl := s.WaitClient(5 * time.Second)
+		if cl == nil {
+			s.Scope.Post(func() { s.NotifyError("Daemon not connected yet") })
+			return
+		}
+		dir := filepath.Join(os.TempDir(), "kaji-demo-"+uuid.NewString()[:6])
+		_ = os.MkdirAll(dir, 0o755)
+		seedDemoGitRepo(dir)
+		// Fallback files on mobile/web where git subprocess is unavailable.
+		if _, err := os.Stat(filepath.Join(dir, "main.go")); err != nil {
+			_ = os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"Hello from Kaji!\")\n}\n"), 0o644)
+			_ = os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/kaji-demo\n\ngo 1.27\n"), 0o644)
+			_ = os.WriteFile(filepath.Join(dir, "README.md"), []byte("# Kaji Demo Workspace\n\nExplore chat streaming, split panes, terminal, editor, diff review, and Git graph.\n"), 0o644)
+		}
+
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		resp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+			Cwd:           dir,
+			Title:         "kaji-demo",
+			InitialAgent:  &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"},
+			InitialPrompt: "Inspect the demo workspace and summarize the files.",
+		})
+		if err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		s.Scope.Post(func() {
+			s.upsertWorkspace(resp.Workspace)
+			if resp.Agent != nil {
+				s.upsertAgent(*resp.Agent)
+			}
+			s.SelectWorkspace(resp.Workspace.ID)
+			if resp.Agent != nil {
+				s.SelectAgent(resp.Agent.ID)
+			}
+		})
+		s.RefreshAll()
+	}()
+}
+
+// CreateWorkspace creates a new workspace (optionally worktree) and selects it. The request is keyed, so it is resent safely if the connection drops, and its milestones drive WorkspaceCreation.
+func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
+	if strings.TrimSpace(req.IdempotencyKey) == "" {
+		req.IdempotencyKey = newIdempotencyKey(protocol.CreationKindWorkspace)
+	}
+	req.Subscribe = true
+	key := req.IdempotencyKey
+	s.Scope.Post(func() {
+		s.WorkspaceCreation.Set(&protocol.CreationSnapshot{Kind: protocol.CreationKindWorkspace, IdempotencyKey: key, Phase: protocol.CreationAccepted})
+	})
+	go func() {
+		var resp protocol.CreateWorkspaceResponse
+		err := s.callAcrossReconnect(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
+			var err error
+			resp, err = cl.CreateWorkspace(ctx, req)
+			return err
+		})
+		if err != nil {
+			s.dropPendingTerminalLaunch()
+			s.Scope.Post(func() {
+				s.finishWorkspaceCreation(key)
+				s.NotifyError(err.Error())
+			})
+			return
+		}
+		s.Scope.Post(func() {
+			s.finishWorkspaceCreation(key)
+			s.upsertWorkspace(resp.Workspace)
+			if resp.Agent != nil {
+				s.upsertAgent(*resp.Agent)
+			}
+			s.NewWorkspaceOpen.Set(false)
+			s.SelectWorkspace(resp.Workspace.ID)
+			if resp.Agent != nil {
+				s.SelectAgent(resp.Agent.ID)
+			}
+			if s.hasPendingTerminalLaunch() {
+				s.ActivePane.Set(PaneTerminal)
+			}
+		})
+		s.RefreshAll()
+	}()
+}
+
+// CreateWorkspaceInBackground creates a new workspace and starts its agent while the user stays where they are, as Home's dispatch bar does for a task sent with mod+shift+enter; a toast opens the agent. A failure puts the prompt back on restore.
+func (s *AppState) CreateWorkspaceInBackground(req protocol.CreateWorkspaceRequest, restore func(prompt string)) {
+	if strings.TrimSpace(req.IdempotencyKey) == "" {
+		req.IdempotencyKey = newIdempotencyKey(protocol.CreationKindWorkspace)
+	}
+	req.Subscribe = true
+	go func() {
+		var resp protocol.CreateWorkspaceResponse
+		err := s.callAcrossReconnect(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
+			var err error
+			resp, err = cl.CreateWorkspace(ctx, req)
+			return err
+		})
+		s.Scope.Post(func() {
+			if err != nil {
+				t := ui.ToastContent{Type: ui.ToastError, Title: err.Error()}
+				if restore != nil && req.InitialPrompt != "" {
+					t.Action = locales.ComposerRestorePrompt(s.Scope)
+					t.OnAction = func() { restore(req.InitialPrompt) }
+				}
+				s.Toasts.Show(t)
+				return
+			}
+			s.upsertWorkspace(resp.Workspace)
+			if resp.Agent != nil {
+				s.upsertAgent(*resp.Agent)
+				s.notifyBackgroundStart(*resp.Agent)
+			}
+		})
+		if err == nil {
+			s.RefreshAll()
+		}
+	}()
+}
+
+// OpenFile loads a workspace file into a tab in the multi-tab Editor pane. While the host is unreachable it opens the copy kept from the last time the file was viewed (file_cache.go).
+func (s *AppState) OpenFile(relPath string) {
+	s.EditorReveal.Set(EditorReveal{})
+	cl := s.Client()
+	ws := s.SelectedWorkspace()
+	if ws == nil || relPath == "" {
+		return
+	}
+	// If already open in a tab, just activate it.
+	for _, tab := range s.OpenFiles.GetUntracked() {
+		if tab.Path == relPath {
+			s.SwitchOpenFile(relPath)
+			if s.ActivePane.GetUntracked() != PaneEditor && s.SplitPane.GetUntracked() != PaneEditor {
+				s.ActivePane.Set(PaneEditor)
+			}
+			return
+		}
+	}
+	host := s.ActiveHostID.GetUntracked()
+	cwd := ws.Cwd
+	if cl == nil {
+		s.openOfflineCopy(host, cwd, relPath, errNotConnected)
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		res, err := cl.ReadFile(ctx, cwd, relPath)
+		if err != nil {
+			s.Scope.Post(func() {
+				if outboxRetryable(err) {
+					s.openOfflineCopy(host, cwd, relPath, err)
+					return
+				}
+				s.NotifyError(err.Error())
+			})
+			return
+		}
+		s.Scope.Post(func() {
+			s.ViewedFiles.PutRead(host, cwd, res)
+			if s.showOpenFileTab(openFileTabFrom(res)) {
+				s.subscribeOpenFile(cl, cwd, res.Path)
+			}
+		})
+	}()
+}
+
+// showOpenFileTab puts tab into the editor, replacing an open tab of the same file, and makes it the active one; it reports whether the tab is new.
+func (s *AppState) showOpenFileTab(tab OpenFileTab) bool {
+	tabs := append([]OpenFileTab(nil), s.OpenFiles.GetUntracked()...)
+	found := false
+	for i := range tabs {
+		if tabs[i].Path == tab.Path {
+			tab.SubscriptionID = tabs[i].SubscriptionID
+			tabs[i] = tab
+			found = true
+			break
+		}
+	}
+	if !found {
+		tabs = append(tabs, tab)
+	}
+	s.OpenFiles.Set(tabs)
+	s.OpenFilePath.Set(tab.Path)
+	s.OpenFileLang.Set(tab.Language)
+	s.OpenFileContent.Set(tab.Content)
+	s.OpenFileOriginal.Set(tab.Original)
+	if s.ActivePane.GetUntracked() != PaneEditor && s.SplitPane.GetUntracked() != PaneEditor {
+		s.ActivePane.Set(PaneEditor)
+	}
+	return !found
+}
+
+// SwitchOpenFile activates an already-open editor tab.
+func (s *AppState) SwitchOpenFile(relPath string) {
+	for _, tab := range s.OpenFiles.GetUntracked() {
+		if tab.Path == relPath {
+			s.OpenFilePath.Set(tab.Path)
+			s.OpenFileLang.Set(tab.Language)
+			s.OpenFileContent.Set(tab.Content)
+			s.OpenFileOriginal.Set(tab.Original)
+			return
+		}
+	}
+}
+
+// UpdateOpenFileContent keeps the active tab's buffer in sync with editor edits.
+func (s *AppState) UpdateOpenFileContent(next string) {
+	s.OpenFileContent.Set(next)
+	cur := s.OpenFilePath.GetUntracked()
+	if cur == "" {
+		return
+	}
+	tabs := append([]OpenFileTab(nil), s.OpenFiles.GetUntracked()...)
+	for i := range tabs {
+		if tabs[i].Path == cur {
+			tabs[i].Content = next
+			s.OpenFiles.Set(tabs)
+			return
+		}
+	}
+}
+
+// CloseOpenFile closes a single tab in the multi-tab editor.
+func (s *AppState) CloseOpenFile(relPath string) {
+	tabs := s.OpenFiles.GetUntracked()
+	next := make([]OpenFileTab, 0, len(tabs))
+	for _, t := range tabs {
+		if t.Path != relPath {
+			next = append(next, t)
+		} else {
+			s.unsubscribeOpenFiles([]OpenFileTab{t})
+		}
+	}
+	s.OpenFiles.Set(next)
+	if s.OpenFilePath.GetUntracked() == relPath {
+		if len(next) > 0 {
+			last := next[len(next)-1]
+			s.OpenFilePath.Set(last.Path)
+			s.OpenFileLang.Set(last.Language)
+			s.OpenFileContent.Set(last.Content)
+			s.OpenFileOriginal.Set(last.Original)
+		} else {
+			s.OpenFilePath.Set("")
+			s.OpenFileLang.Set("plaintext")
+			s.OpenFileContent.Set("")
+			s.OpenFileOriginal.Set("")
+		}
+	}
+}
+
+// SaveOpenFile writes the currently open editor file back to the daemon, refusing to overwrite a file that changed on disk since it was loaded.
+func (s *AppState) SaveOpenFile() {
+	if rel := s.OpenFilePath.GetUntracked(); rel != "" {
+		s.saveOpenFiles([]string{rel}, false)
+	}
+}
+
+// SaveAllOpenFiles saves every dirty open tab to the daemon.
+func (s *AppState) SaveAllOpenFiles() {
+	var paths []string
+	for _, t := range s.OpenFiles.GetUntracked() {
+		if t.Dirty() {
+			paths = append(paths, t.Path)
+		}
+	}
+	s.saveOpenFiles(paths, true)
+}
+
+// KillTerminal destroys a terminal on the daemon and releases local PTY buffers.
+func (s *AppState) KillTerminal(id string) {
+	cl := s.Client()
+	s.mu.Lock()
+	lt := s.liveTerms[id]
+	delete(s.liveTerms, id)
+	s.mu.Unlock()
+	if lt != nil {
+		if lt.Session != nil {
+			_ = lt.Session.Close()
+		}
+		if lt.Conn != nil {
+			_ = lt.Conn.Close()
+		}
+	}
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = cl.KillTerminal(ctx, id)
+		s.Scope.Post(func() {
+			next := make([]protocol.TerminalInfo, 0)
+			for _, t := range s.Terminals.GetUntracked() {
+				if t.ID != id {
+					next = append(next, t)
+				}
+			}
+			s.Terminals.Set(next)
+			if s.ActiveTerminalID.GetUntracked() == id {
+				if len(next) > 0 {
+					s.ActiveTerminalID.Set(next[0].ID)
+				} else {
+					s.ActiveTerminalID.Set("")
+				}
+			}
+		})
+	}()
+}
+
+// AttachLocalFile uploads a local file via binary file transfer into the workspace and queues it as a prompt attachment.
+func (s *AppState) AttachLocalFile(absPath string) {
+	if ws := s.SelectedWorkspace(); ws != nil {
+		s.attachLocalFileTo(s.Chat.ActiveDraftKey(), ws.Cwd, absPath)
+	}
+}
+
+// attachLocalFileTo uploads a local file into directory cwd and queues it as a prompt attachment of composer key.
+func (s *AppState) attachLocalFileTo(key, cwd, absPath string) {
+	if s.Client() == nil || cwd == "" || absPath == "" || !s.checkUploadSize(absPath) {
+		return
+	}
+	go func() {
+		data, err := os.ReadFile(absPath)
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			s.attachBytesTo(key, cwd, filepath.Base(absPath), "", data)
+		})
+	}()
+}
+
+func (s *AppState) RemoveAttachment(path string) {
+	cur := s.PendingAttachments.GetUntracked()
+	next := make([]protocol.AgentAttachment, 0, len(cur))
+	for _, a := range cur {
+		if a.Path != path {
+			next = append(next, a)
+		}
+	}
+	s.PendingAttachments.Set(next)
+}
+
+// LoadScheduleRuns fetches execution history for a schedule into ScheduleRuns.
+func (s *AppState) LoadScheduleRuns(scheduleID string) {
+	cl := s.Client()
+	if cl == nil || scheduleID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		runs, err := cl.ScheduleRuns(ctx, scheduleID, 30)
+		if err != nil {
+			return
+		}
+		s.Scope.Post(func() { s.ScheduleRuns.Set(runs) })
+	}()
+}
+
+// RemoveHost removes a non-local host from the persisted host list.
+func (s *AppState) RemoveHost(id string) {
+	cur := s.Hosts.GetUntracked()
+	next := make([]HostEntry, 0, len(cur))
+	for _, h := range cur {
+		if h.ID == id && !h.IsLocal {
+			continue
+		}
+		next = append(next, h)
+	}
+	s.Hosts.Set(next)
+	s.persistRemoteHosts(next)
+	s.closeSSHProxy(id)
+	s.SyncBackgroundHosts()
+	if s.ActiveHostID.GetUntracked() == id && len(next) > 0 {
+		go s.ConnectHost(next[0])
+	}
+}
+
+func (s *AppState) persistRemoteHosts(all []HostEntry) {
+	var remote []HostEntry
+	for _, h := range all {
+		if !h.IsLocal {
+			remote = append(remote, h)
+		}
+	}
+	if b, err := json.Marshal(remote); err == nil {
+		_ = s.RemoteHostsPref.Set(string(b))
+	}
+}
+
+// CreateAndAttachTerminal spawns a PTY terminal on the daemon and opens a live NSGo terminal.Session over it.
+func (s *AppState) CreateAndAttachTerminal() {
+	s.CreateAndAttachTerminalWithProfile("")
+}
+
+// CreateAndAttachTerminalWithProfile spawns a terminal from a terminal profile ("" for the default shell) and attaches it. Its title follows the shell until renamed.
+func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
+	cl := s.Client()
+	ws := s.SelectedWorkspace()
+	if cl == nil || ws == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		info, err := cl.CreateTerminal(ctx, protocol.CreateTerminalRequest{
+			WorkspaceID: ws.ID,
+			Cwd:         ws.Cwd,
+			ProfileID:   profileID,
+			Rows:        24,
+			Cols:        80,
+		})
+		if err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		s.AttachTerminal(info)
+	}()
+}
+
+// AttachTerminal connects an NSGo base/terminal.Session to a daemon terminal slot via TerminalConn.
+func (s *AppState) AttachTerminal(info protocol.TerminalInfo) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	s.mu.Lock()
+	if _, exists := s.liveTerms[info.ID]; exists {
+		s.mu.Unlock()
+		s.Scope.Post(func() { s.ActiveTerminalID.Set(info.ID) })
+		return
+	}
+	if s.attachingTerms[info.ID] {
+		s.mu.Unlock()
+		return
+	}
+	s.attachingTerms[info.ID] = true
+	s.mu.Unlock()
+
+	go func() {
+		defer func() {
+			s.mu.Lock()
+			delete(s.attachingTerms, info.ID)
+			s.mu.Unlock()
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		tc, err := cl.OpenTerminalConn(ctx, info.ID)
+		if err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		lt := &LiveTerminal{Info: info, Conn: tc}
+		sess, err := terminal.New(terminal.Options{
+			Conn:        tc,
+			CursorBlink: true,
+			OnSearch:    lt.searchChanged,
+		})
+		if err != nil {
+			_ = tc.Close()
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		s.mu.Lock()
+		lt.Session = sess
+		s.liveTerms[info.ID] = lt
+		s.mu.Unlock()
+		s.Scope.Post(func() {
+			s.upsertTerminal(info)
+			s.ActiveTerminalID.Set(info.ID)
+			s.FocusTerminal(info.ID)
+		})
+	}()
+}
+
+func (s *AppState) LiveTerminal(id string) *LiveTerminal {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.liveTerms[id]
+}
+
+// AddHostFromPairing parses a kaji://pair link or direct ws:// URL and connects.
+func (s *AppState) AddHostFromPairing(input, customName string) error {
+	input = strings.TrimSpace(input)
+	if input == "" {
+		return fmt.Errorf("enter a pairing link or WebSocket URL")
+	}
+	var host HostEntry
+	if strings.HasPrefix(input, "ws://") || strings.HasPrefix(input, "wss://") {
+		name := customName
+		if name == "" {
+			name = input
+		}
+		host = HostEntry{
+			ID:    "host-" + uuid.NewString()[:8],
+			Name:  name,
+			URL:   input,
+			Color: "sky",
+		}
+	} else {
+		offer, err := relay.DecodePairingURL(input)
+		if err != nil {
+			return err
+		}
+		name := customName
+		if name == "" {
+			name = offer.Hostname
+			if name == "" {
+				name = offer.ServerID
+			}
+		}
+		url := offer.DirectURL
+		if url == "" {
+			url = offer.RelayURL
+		}
+		host = HostEntry{
+			ID:       offer.ServerID,
+			Name:     name,
+			URL:      url,
+			Token:    offer.AuthToken,
+			Color:    "emerald",
+			RelayURL: offer.RelayURL,
+			PubKey:   offer.DaemonPublicKey,
+		}
+	}
+	hosts := append([]HostEntry(nil), s.Hosts.GetUntracked()...)
+	hosts = append(hosts, host)
+	s.Hosts.Set(hosts)
+	s.persistRemoteHosts(hosts)
+	go s.ConnectHost(host)
+	return nil
+}
+
+// --- Toast helpers ---
+
+func (s *AppState) NotifyInfo(msg string) {
+	s.Toasts.Show(ui.ToastContent{Title: msg})
+}
+
+func (s *AppState) NotifyError(msg string) {
+	s.Toasts.Show(ui.ToastContent{Title: msg, Type: ui.ToastError})
+}
+
+// --- Internal state updaters (called on engine goroutine) ---
+
+func (s *AppState) upsertProject(p protocol.Project) {
+	list := append([]protocol.Project(nil), s.Projects.GetUntracked()...)
+	for i := range list {
+		if list[i].ID == p.ID {
+			list[i] = p
+			s.Projects.Set(list)
+			return
+		}
+	}
+	list = append(list, p)
+	s.Projects.Set(list)
+}
+
+func (s *AppState) upsertWorkspace(w protocol.Workspace) {
+	s.workspaceWrites.mark(w.ID)
+	list := append([]protocol.Workspace(nil), s.Workspaces.GetUntracked()...)
+	for i := range list {
+		if list[i].ID == w.ID {
+			list[i] = w
+			s.Workspaces.Set(list)
+			return
+		}
+	}
+	list = append([]protocol.Workspace{w}, list...)
+	s.Workspaces.Set(list)
+}
+
+func (s *AppState) upsertLabel(l protocol.WorkspaceLabel) {
+	list := append([]protocol.WorkspaceLabel(nil), s.Labels.GetUntracked()...)
+	for i := range list {
+		if list[i].ID == l.ID {
+			list[i] = l
+			s.Labels.Set(list)
+			return
+		}
+	}
+	list = append(list, l)
+	s.Labels.Set(list)
+}
+
+func (s *AppState) stripResolvedPermissions(a protocol.AgentSnapshot) protocol.AgentSnapshot {
+	if len(a.PendingPermissions) == 0 {
+		return a
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.resolvedPerms) == 0 {
+		return a
+	}
+	rem := make([]protocol.AgentPermissionRequest, 0, len(a.PendingPermissions))
+	for _, p := range a.PendingPermissions {
+		if _, done := s.resolvedPerms[p.ID]; !done {
+			rem = append(rem, p)
+		}
+	}
+	a.PendingPermissions = rem
+	return a
+}
+
+func (s *AppState) upsertAgent(a protocol.AgentSnapshot) {
+	if s.trackVoiceAgent(a) {
+		return
+	}
+	a = s.stripResolvedPermissions(a)
+	s.agentWrites.mark(a.ID)
+	if a.Archived {
+		s.releaseSideChatPane(a.ID)
+	}
+	list := append([]protocol.AgentSnapshot(nil), s.Agents.GetUntracked()...)
+	for i := range list {
+		if list[i].ID == a.ID {
+			list[i] = a
+			s.Agents.Set(list)
+			return
+		}
+	}
+	list = append([]protocol.AgentSnapshot{a}, list...)
+	s.Agents.Set(list)
+}
+
+func (s *AppState) removeAgent(id string) {
+	list := s.Agents.GetUntracked()
+	next := make([]protocol.AgentSnapshot, 0, len(list))
+	for _, a := range list {
+		if a.ID != id {
+			next = append(next, a)
+		}
+	}
+	s.Agents.Set(next)
+	if s.SelectedAgentID.GetUntracked() == id {
+		s.SelectedAgentID.Set("")
+	}
+	s.releaseSideChatPane(id)
+	s.forgetTimeline(id)
+}
+
+func (s *AppState) applyStreamEvent(ev protocol.AgentStreamEvent) {
+	if ev.SubagentID != "" {
+		s.applySubagentStreamEvent(ev)
+		return
+	}
+	if ev.Row != nil {
+		sig := s.TimelineSignal(ev.AgentID)
+		rows := append([]protocol.TimelineRow(nil), sig.GetUntracked()...)
+		replaced := false
+		for i := range rows {
+			if rows[i].Sequence == ev.Row.Sequence {
+				rows[i] = *ev.Row
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			rows = s.placeLiveTimelineRow(rows, *ev.Row)
+			s.restoreCanceledPrompt(ev.AgentID, *ev.Row)
+		}
+		sig.Set(rows)
+		s.noteLiveTimelineRow(*ev.Row)
+	}
+	s.voiceTurnEnded(ev)
+	if ev.Type == protocol.StreamTurnCompleted {
+		if ws := s.SelectedWorkspace(); ws != nil {
+			s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+		}
+		if s.VoiceModeEnabled.GetUntracked() && (ev.AgentID == s.SelectedAgentID.GetUntracked() || ev.AgentID == s.Speech.VoiceAgentID()) {
+			rows := s.TimelineSignal(ev.AgentID).GetUntracked()
+			for i := len(rows) - 1; i >= 0; i-- {
+				if rows[i].Item.Type == protocol.TimelineAssistantMessage && strings.TrimSpace(rows[i].Item.Text) != "" {
+					s.SpeakText(rows[i].Item.Text)
+					break
+				}
+			}
+		}
+	}
+}
+
+func (s *AppState) upsertTerminal(ti protocol.TerminalInfo) {
+	list := append([]protocol.TerminalInfo(nil), s.Terminals.GetUntracked()...)
+	for i := range list {
+		if list[i].ID == ti.ID {
+			list[i] = ti
+			s.Terminals.Set(list)
+			return
+		}
+	}
+	list = append(list, ti)
+	s.Terminals.Set(list)
+}
+
+func (s *AppState) upsertScript(st protocol.ScriptStatus) {
+	list := append([]protocol.ScriptStatus(nil), s.WorkspaceScripts.GetUntracked()...)
+	for i := range list {
+		if list[i].ScriptID == st.ScriptID {
+			list[i] = st
+			s.WorkspaceScripts.Set(list)
+			return
+		}
+	}
+	list = append(list, st)
+	s.WorkspaceScripts.Set(list)
+}
+
+func (s *AppState) upsertSchedule(sc protocol.Schedule) {
+	list := append([]protocol.Schedule(nil), s.Schedules.GetUntracked()...)
+	for i := range list {
+		if list[i].ID == sc.ID {
+			list[i] = sc
+			s.Schedules.Set(list)
+			return
+		}
+	}
+	list = append([]protocol.Schedule{sc}, list...)
+	s.Schedules.Set(list)
+}

@@ -6,7 +6,9 @@ Run, monitor, and orchestrate local and remote AI coding agents (**Claude Code**
 
 ## Architecture
 
-- **`main.go` & `internal/ui/`** — Native cross-platform NSGo app:
+Kaji is organized as a Go workspace (`go.work`) monorepo split into runnable apps (`apps/`) and shared libraries (`packages/`):
+
+- **`apps/kaji/`** — Native cross-platform NSGo app (`main.go`, `nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`):
   - Responsive desktop (`>= 600pt`) and compact mobile (`< 600pt`) shells
   - Left sidebar with multi-host switcher, workspace labels, git diff stats, status dots, context menus, and Command Center (`⌘K`)
   - Orca-style Agent Bots home with Needs You and Working Now queues, Fleet/Kanban supervision, parallel worktree Arena comparison, and one-click lane adoption
@@ -22,37 +24,41 @@ Run, monitor, and orchestrate local and remote AI coding agents (**Claude Code**
   - Right Explorer sidebar (`Files`, `Changes`, `Scripts`)
   - Full secondary screens: **Projects**, **Schedules**, **Sessions**, **Plugins**, and **Settings** (General, Appearance, Hosts + E2EE Relay + QR Pairing, Providers + Custom ACP, Keyboard Shortcuts)
   - Tri-lingual ICU localization (`en`, `zh-Hans`, `ja`)
-- **`pkg/protocol/`** — Paseo-compatible WebSocket wire protocol (JSON text envelopes + binary terminal & file transfer frames)
-- **`pkg/relay/`** — End-to-end encrypted relay crypto (`Noise_NK_25519_ChaChaPoly_SHA256` + legacy NaCl `box` fallback + `kaji://pair` QR offer encoding)
-- **`pkg/daemon/`** — Pure-Go self-hosted daemon:
+- **`apps/cli/`** — Docker-style CLI & standalone daemon binary (`kaji run [--output-schema]`, `kaji ls`, `kaji send`, `kaji stop`, `kaji wait`, `kaji logs [-f]`, `kaji attach`, `kaji inspect`, `kaji import`, `kaji archive`, `kaji delete`, `kaji agent mode|update|reload|detach`, `kaji daemon run|status|pair|set-password`, `kaji project ls|create|rename|delete`, `kaji workspace ls|create|rename|archive`, `kaji terminal`, `kaji schedule create|ls|inspect|logs|pause|resume|run-once|update|delete|hooks`, `kaji heartbeat`, `kaji provider`, `kaji permit ls|allow|deny`, `kaji plugin`); global `-o table|json|yaml`, `-q`, `--no-headers`, and `--host`/`KAJI_HOST` accepting host:port, ws:// URLs or pairing links
+- **`packages/protocol/`** — Paseo-compatible WebSocket wire protocol (JSON text envelopes + binary terminal & file transfer frames) and shared diff ranking (`diffrank`)
+- **`packages/sshtunnel/`** — SSH transport (`ssh -W`) and remote host bootstrap helpers
+- **`packages/relay/`** — End-to-end encrypted relay crypto (`Noise_NK_25519_ChaChaPoly_SHA256` + legacy NaCl `box` fallback + `kaji://pair` QR offer encoding)
+- **`packages/client/`** — Cross-platform Go SDK & WebSocket driver (including `TerminalConn` adapting binary terminal frames to `io.ReadWriteCloser`)
+- **`packages/daemon/`** — Pure-Go self-hosted daemon:
   - SQLite (`modernc.org/sqlite`) owned agent timelines, directory sync sequences, workspace labels, schedules, and plugins
   - Multi-provider agent runtime (`claude`, `codex`, `acp`, `demo`) with permission flow, prompt queueing, rewind, and fork
   - Built-in MCP orchestration server (`/mcp/agents`) via `github.com/modelcontextprotocol/go-sdk`, injected into every launched agent with a per-agent capability token: subagents, `send_agent_prompt` with queue/steer/interrupt, finish/error/permission notifications back to the parent, workspaces, scripts, terminals, schedules and providers (tool groups and per-provider `kaji_tools` policies in `config.yaml`); Paseo's `browser_*` tools (tabs, ARIA snapshots with element refs, ref actions, waits, logs, screenshots) are brokered to registered browser hosts and enabled by the `browser_tools` setting; agent processes also get `KAJI_AGENT_ID`, `KAJI_AGENT_CWD` and `KAJI_WORKSPACE_ID`, so `kaji run` / `kaji send` from inside an agent act as that agent
   - Real PTY terminal manager (`creack/pty`), Git/worktree service, workspace file explorer, script runner, and a cron/interval scheduler for new-agent schedules and heartbeats that re-prompt an existing agent (time zones, max runs, expiry, per-run workspaces, archive on finish), plus event triggers: signed inbound webhooks (`POST /hooks/schedules/<endpoint>`, GitHub, GitLab token or generic HMAC presets) for schedules and `webhook:` workflows, and pull request change triggers
   - Metadata generation: one-shot structured LLM calls through the configured providers draft commit messages, pull request text, and first-prompt workspace titles and worktree branch names (Automatic or Manual model list, host-wide and per-project `paseo.json` / `kaji.yaml` instructions)
   - Connected hosts and remote access: outbound relay v2 presence (one isolated session per client connection), connected-devices list with disconnect, persistent links to other daemons with serverId pinning and routed sessions (`hub.route.*`, MCP `list_hosts` + `server_id` delegation), per-port tunnel exposures with workspace script tunnels, a multiplexed TCP network tunnel (`kaji forward`), and SSH hosts in the app (`ssh -W`)
-- **`pkg/client/`** — Cross-platform Go SDK & WebSocket driver (including `TerminalConn` adapting binary terminal frames to `io.ReadWriteCloser`)
-- **`cmd/kaji/`** — Docker-style CLI (`kaji run [--output-schema]`, `kaji ls`, `kaji send`, `kaji stop`, `kaji wait`, `kaji logs [-f]`, `kaji attach`, `kaji inspect`, `kaji import`, `kaji archive`, `kaji delete`, `kaji agent mode|update|reload|detach`, `kaji daemon run|status|pair|set-password`, `kaji project ls|create|rename|delete`, `kaji workspace ls|create|rename|archive`, `kaji terminal`, `kaji schedule create|ls|inspect|logs|pause|resume|run-once|update|delete|hooks`, `kaji heartbeat`, `kaji provider`, `kaji permit ls|allow|deny`, `kaji plugin`); global `-o table|json|yaml`, `-q`, `--no-headers`, and `--host`/`KAJI_HOST` accepting host:port, ws:// URLs or pairing links
 
 ## Development
 
 ```sh
 # Run the native app (auto-starts embedded local daemon on desktop)
-go tool nsgo dev
+go tool nsgo dev apps/kaji
 
 # Run in the browser (WebAssembly)
-go tool nsgo dev -target web
+go tool nsgo dev -target web apps/kaji
 
-# Run all headless unit + UI E2E tests
-go tool nsgo test
+# Run all workspace Go tests
+make test
+
+# Run all headless NSGo app + UI E2E tests
+go tool nsgo test apps/kaji
 
 # Run tests in a real native macOS window
-go tool nsgo test -target macos
+go tool nsgo test -target macos apps/kaji
 
 # Vet all configured targets
-go tool nsgo check
+go tool nsgo check apps/kaji
 
 # Run the standalone daemon / CLI
-go run ./cmd/kaji daemon run
-go run ./cmd/kaji run --provider demo "Summarize this repository"
+go run ./apps/cli daemon run
+go run ./apps/cli run --provider demo "Summarize this repository"
 ```

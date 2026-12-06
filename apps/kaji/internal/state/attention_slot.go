@@ -1,0 +1,348 @@
+package state
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// SlotCardKind is what an attention slot card waits on. Kinds order by urgency, as AttentionKind does: permissions, then questions and plans, then the stops that need the user to continue, then the offers.
+type SlotCardKind int
+
+const (
+	// SlotPermission is a permission request.
+	SlotPermission SlotCardKind = iota
+	// SlotQuestion is a question form or a plan waiting for approval.
+	SlotQuestion
+	// SlotTurnLimit is a turn limit, cost cap or budget that stopped the agent's turn or holds its next one.
+	SlotTurnLimit
+	// SlotGitRecovery is the workspace's failed commit hook, rejected push or conflicted merge, rebase or cherry-pick an agent can fix.
+	SlotGitRecovery
+	// SlotUsageLimit is a turn the account's usage limit stopped.
+	SlotUsageLimit
+	// SlotCompactHandoff is the fresh-start offer for an agent whose provider cannot compact.
+	SlotCompactHandoff
+	// SlotMoveProposal is an agent's request to move to another host.
+	SlotMoveProposal
+	// SlotMoved is the selected agent, moved to another host and read-only here.
+	SlotMoved
+)
+
+// SlotCard is one card of the attention slot: what waits, the agent that waits (the zero agent for the workspace's git recovery), and since when.
+type SlotCard struct {
+	// Key identifies the card while it waits.
+	Key        string
+	Kind       SlotCardKind
+	Agent      protocol.AgentSnapshot
+	Permission protocol.AgentPermissionRequest
+	Question   protocol.AgentQuestionRequest
+	Since      time.Time
+}
+
+// AttentionSlotState is the attention slot above the composer: every wait on the user in the selected workspace, its agents' child agents and side chats included, one card at a time, and once the last is handled the next workspace that needs the user.
+type AttentionSlotState struct {
+	app *AppState
+	// Cards are the selected workspace's waits, most urgent first, the longest waiting first within a kind. A card's request does not change while it waits; its views read the agent's other state live.
+	Cards *core.Memo[[]SlotCard]
+	// current is the key of the card on show; while no card has it the first shows.
+	current *core.Signal[string]
+	// Next is the workspace the slot offers once it has emptied ("" for none), for nextDuration or until the user types.
+	Next *core.Signal[string]
+	// Open is whether the slot shows: while it has cards or offers Next. It changes in the same step as Next, so the slot that hands its last card over to the offer stays put and keeps the keyboard focus.
+	Open *core.Signal[bool]
+	// stopNext stops the timer that ends the offer.
+	stopNext func() bool
+}
+
+// nextDuration is how long the emptied slot offers the next workspace.
+const nextDuration = 3 * time.Second
+
+func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
+	sl := &AttentionSlotState{app: s, current: core.NewSignal(cx, ""), Next: core.NewSignal(cx, ""), Open: core.NewSignal(cx, false)}
+	sl.Cards = core.NewMemoFunc(cx, func() []SlotCard {
+		var failure *GitFailure
+		if s.GitRecovery != nil {
+			failure = s.GitRecovery.Active()
+		}
+		return slotCards(s.SelectedWorkspaceID.Get(), s.SelectedAgentID.Get(), s.Agents.Get(), failure, s.Compaction.HandoffOffer.Get())
+	}, func(a, b []SlotCard) bool {
+		return slices.EqualFunc(a, b, func(x, y SlotCard) bool {
+			return x.Key == y.Key && x.Agent.Title == y.Agent.Title
+		})
+	})
+	// The slot offers the next workspace when its last card goes, and stops offering it when another workspace opens or a card arrives.
+	prevWS, prevCount := "", 0
+	cx.Effect(func() {
+		ws, n := s.SelectedWorkspaceID.Get(), len(sl.Cards.Get())
+		cx.Untrack(func() {
+			switch {
+			case ws != prevWS || n > 0:
+				sl.clearNext()
+			case prevCount > 0:
+				sl.offerNext(ws)
+			}
+			sl.updateOpen()
+			prevWS, prevCount = ws, n
+		})
+	})
+	// Typing in the composer ends the offer.
+	cx.Effect(func() {
+		if s.ComposerDraft.Get() != "" {
+			cx.Untrack(sl.clearNext)
+		}
+	})
+	return sl
+}
+
+// slotCards lists the waits of workspace wsID, most urgent first: its live agents' permissions, questions, turn limit stops, usage limits, move proposals and the compact handoff offer to agent handoff, the selected agent's move away, and the checkout's git failure. Its agents' child agents and side chats count as its own, at any depth, even those an agent placed in another workspace, so the parent unblocks its delegated tree without opening each child.
+func slotCards(wsID, selectedID string, agents []protocol.AgentSnapshot, failure *GitFailure, handoff string) []SlotCard {
+	if wsID == "" {
+		return nil
+	}
+	inScope := map[string]bool{}
+	for _, a := range agents {
+		if a.WorkspaceID == wsID {
+			inScope[a.ID] = true
+		}
+	}
+	for grew := true; grew; {
+		grew = false
+		for _, a := range agents {
+			if !inScope[a.ID] && a.ParentAgentID != "" && inScope[a.ParentAgentID] {
+				inScope[a.ID], grew = true, true
+			}
+		}
+	}
+	var out []SlotCard
+	for _, a := range agents {
+		if !inScope[a.ID] || a.Archived {
+			continue
+		}
+		for _, p := range a.PendingPermissions {
+			out = append(out, SlotCard{Key: "permission:" + p.ID, Kind: SlotPermission, Agent: a, Permission: p, Since: p.CreatedAt})
+		}
+		for _, q := range a.PendingQuestions {
+			out = append(out, SlotCard{Key: "question:" + q.ID, Kind: SlotQuestion, Agent: a, Question: q, Since: q.CreatedAt})
+		}
+		if a.Limits != nil && a.Limits.Stop != nil && a.Limits.Stop.StopID != "" {
+			out = append(out, SlotCard{Key: "limit:" + a.Limits.Stop.StopID, Kind: SlotTurnLimit, Agent: a, Since: a.UpdatedAt})
+		}
+		if a.UsageLimit != nil && a.Status == protocol.AgentStatusError {
+			out = append(out, SlotCard{Key: "usage:" + a.ID, Kind: SlotUsageLimit, Agent: a, Since: a.UpdatedAt})
+		}
+		if a.ID == handoff {
+			out = append(out, SlotCard{Key: "handoff:" + a.ID, Kind: SlotCompactHandoff, Agent: a, Since: a.UpdatedAt})
+		}
+		_, _, _, moved := protocol.AgentMovedTo(a)
+		switch {
+		case moved && a.ID == selectedID:
+			out = append(out, SlotCard{Key: "moved:" + a.ID, Kind: SlotMoved, Agent: a, Since: a.UpdatedAt})
+		case !moved && a.MoveProposal != nil:
+			out = append(out, SlotCard{Key: "move:" + a.ID, Kind: SlotMoveProposal, Agent: a, Since: a.UpdatedAt})
+		}
+	}
+	if failure != nil && failure.WorkspaceID == wsID {
+		out = append(out, SlotCard{Key: "git:" + string(failure.Kind) + ":" + string(failure.Operation), Kind: SlotGitRecovery})
+	}
+	slices.SortStableFunc(out, func(a, b SlotCard) int {
+		if a.Kind != b.Kind {
+			return cmp.Compare(a.Kind, b.Kind)
+		}
+		return a.Since.Compare(b.Since)
+	})
+	return out
+}
+
+// Current returns the card on show and its index, or false when the slot is empty (tracked).
+func (sl *AttentionSlotState) Current() (SlotCard, int, bool) {
+	cards := sl.Cards.Get()
+	if len(cards) == 0 {
+		return SlotCard{}, 0, false
+	}
+	key := sl.current.Get()
+	for i, c := range cards {
+		if c.Key == key {
+			return c, i, true
+		}
+	}
+	return cards[0], 0, true
+}
+
+// currentUntracked is Current, untracked.
+func (sl *AttentionSlotState) currentUntracked() (c SlotCard, i int, ok bool) {
+	sl.app.Scope.Untrack(func() { c, i, ok = sl.Current() })
+	return c, i, ok
+}
+
+// Step shows the card delta places away, wrapping around, and reports whether there was another card to show.
+func (sl *AttentionSlotState) Step(delta int) bool {
+	cards := sl.Cards.GetUntracked()
+	if len(cards) < 2 {
+		return false
+	}
+	_, i, _ := sl.currentUntracked()
+	i = ((i+delta)%len(cards) + len(cards)) % len(cards)
+	sl.current.Set(cards[i].Key)
+	return true
+}
+
+// Show shows the card with key.
+func (sl *AttentionSlotState) Show(key string) { sl.current.Set(key) }
+
+// Approve allows the permission on show, for the rest of the session when always, or sends the question's answer or approves the plan. It reports whether the card took it.
+func (sl *AttentionSlotState) Approve(always bool) bool {
+	c, _, ok := sl.currentUntracked()
+	return ok && sl.app.ApproveCard(c, always)
+}
+
+// Deny denies the permission on show or sends the plan back for revision; a question form has no refusal of its own. It reports whether the card took it.
+func (sl *AttentionSlotState) Deny() bool {
+	c, _, ok := sl.currentUntracked()
+	return ok && sl.app.DenyCard(c)
+}
+
+// Option picks option n (from 1) of the question on show (AppState.PickQuestionDigit). It reports whether the card had that option.
+func (sl *AttentionSlotState) Option(n int) bool {
+	c, _, ok := sl.currentUntracked()
+	return ok && sl.app.PickCardOption(c, n)
+}
+
+// Primary is Enter in the slot: it approves the card on show, or opens the next workspace the emptied slot offers.
+func (sl *AttentionSlotState) Primary() bool {
+	if next := sl.Next.GetUntracked(); next != "" && len(sl.Cards.GetUntracked()) == 0 {
+		sl.clearNext()
+		sl.app.OpenAttention(next)
+		return true
+	}
+	return sl.Approve(false)
+}
+
+// Offers reports whether the slot action id (shortcuts_attention.go) applies to what the slot shows now (tracked), so the command center lists it only then.
+func (sl *AttentionSlotState) Offers(id string) bool {
+	c, _, ok := sl.Current()
+	switch id {
+	case "attention.primary":
+		return !ok && sl.Next.Get() != ""
+	case "attention.next", "attention.prev":
+		return len(sl.Cards.Get()) > 1
+	}
+	verb, isVerb := strings.CutPrefix(id, "attention.")
+	return isVerb && ok && sl.app.CardOffers(c, verb)
+}
+
+// ApproveCard allows permission card c, for the rest of the session when always, or sends question card c's answer or approves its plan. It reports whether c took it. The attention slot and Home's list decide their cards through it.
+func (s *AppState) ApproveCard(c SlotCard, always bool) bool {
+	switch {
+	case c.Kind == SlotPermission:
+		dec := protocol.PermissionAllowOnce
+		if always {
+			dec = protocol.PermissionAllowAlways
+		}
+		s.ResolvePermission(c.Agent.ID, c.Permission.ID, dec)
+		return true
+	case c.Kind == SlotQuestion && !always:
+		s.SubmitQuestion(c.Question)
+		return true
+	}
+	return false
+}
+
+// DenyCard denies permission card c or sends plan card c back for revision; a question form has no refusal of its own. It reports whether c took it.
+func (s *AppState) DenyCard(c SlotCard) bool {
+	switch {
+	case c.Kind == SlotPermission:
+		s.ResolvePermission(c.Agent.ID, c.Permission.ID, protocol.PermissionDeny)
+		return true
+	case c.Kind == SlotQuestion && c.Question.Kind == QuestionKindPlan:
+		s.DeclineQuestion(c.Question)
+		return true
+	}
+	return false
+}
+
+// PickCardOption picks option n (from 1) of question card c (PickQuestionDigit). It reports whether c had that option.
+func (s *AppState) PickCardOption(c SlotCard, n int) bool {
+	return c.Kind == SlotQuestion && s.PickQuestionDigit(c.Question, n)
+}
+
+// CardOffers reports whether verb applies to card c (tracked): "approve", "approve_always", "deny" or "option.N" with N from 1 to 9.
+func (s *AppState) CardOffers(c SlotCard, verb string) bool {
+	switch verb {
+	case "approve":
+		return c.Kind == SlotPermission || c.Kind == SlotQuestion
+	case "approve_always":
+		return c.Kind == SlotPermission
+	case "deny":
+		return c.Kind == SlotPermission || (c.Kind == SlotQuestion && c.Question.Kind == QuestionKindPlan)
+	}
+	n, isOption := strings.CutPrefix(verb, "option.")
+	if !isOption || c.Kind != SlotQuestion || c.Question.Kind == QuestionKindPlan {
+		return false
+	}
+	i := s.QuestionAnswerOf(c.Question).Active
+	return i < len(c.Question.Questions) && len(n) == 1 && n[0] >= '1' && int(n[0]-'0') <= len(c.Question.Questions[i].Options)
+}
+
+// DeniesOnSend reports whether sending the composer's text denies the permission on show with the text as the reason (tracked).
+func (sl *AttentionSlotState) DeniesOnSend() bool {
+	c, _, ok := sl.Current()
+	return ok && c.Kind == SlotPermission
+}
+
+// DenyWithReason denies the permission on show with text as the reason and clears the composer, when a permission is on show and text is no slash command. It reports whether it did, else the composer sends text as a prompt.
+func (sl *AttentionSlotState) DenyWithReason(text string) bool {
+	text = strings.TrimSpace(text)
+	c, _, ok := sl.currentUntracked()
+	if !ok || c.Kind != SlotPermission || text == "" || strings.HasPrefix(text, "/") {
+		return false
+	}
+	sl.app.ComposerDraft.Set("")
+	sl.app.DenyPermission(c.Agent.ID, c.Permission.ID, text)
+	return true
+}
+
+// offerNext offers the workspace that needs the user most after wsID, if any, for nextDuration.
+func (sl *AttentionSlotState) offerNext(wsID string) {
+	s := sl.app
+	next := ""
+	for _, r := range RankWorkspaces(s.Workspaces.GetUntracked(), s.Agents.GetUntracked(), time.Now()) {
+		if r.Workspace.ID != wsID && r.Kind.NeedsUser() {
+			next = r.Workspace.ID
+			break
+		}
+	}
+	if next == "" {
+		return
+	}
+	sl.Next.Set(next)
+	if sl.stopNext != nil {
+		sl.stopNext()
+	}
+	// The app's clock times the offer, which the scope's timers stop with it.
+	sl.stopNext = s.Scope.AfterFunc(nextDuration, func() {
+		if sl.Next.GetUntracked() == next {
+			sl.Next.Set("")
+			sl.updateOpen()
+		}
+	})
+}
+
+func (sl *AttentionSlotState) clearNext() {
+	if sl.stopNext != nil {
+		sl.stopNext()
+		sl.stopNext = nil
+	}
+	if sl.Next.GetUntracked() != "" {
+		sl.Next.Set("")
+	}
+	sl.updateOpen()
+}
+
+// updateOpen opens the slot while it has cards or offers the next workspace.
+func (sl *AttentionSlotState) updateOpen() {
+	sl.Open.Set(len(sl.Cards.GetUntracked()) > 0 || sl.Next.GetUntracked() != "")
+}

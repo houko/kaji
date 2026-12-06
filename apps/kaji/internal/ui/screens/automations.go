@@ -1,0 +1,168 @@
+package screens
+
+import (
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// AutomationsScreen holds what runs without the user: the Schedules tab (with its triggers) and the Workflows tab, each with its actions at the end of the tab row.
+func AutomationsScreen(cx *core.Scope, app *state.AppState) core.Node {
+	tabs := func() []ui.Option[string] {
+		return []ui.Option[string]{
+			{Value: state.AutomationsSchedules, Label: locales.NavSchedules(cx), TestID: "automations-tab-schedules"},
+			{Value: state.AutomationsWorkflows, Label: locales.NavWorkflows(cx), TestID: "automations-tab-workflows"},
+		}
+	}
+	layout := func(cx *core.Scope, tab func(*core.Scope, *state.AppState) (core.Node, core.Node)) core.Node {
+		actions, body := tab(cx, app)
+		return core.View{
+			Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+			Children: []core.Node{
+				screenTabs(cx, "automations-tabs", tabs, app.AutomationsTab, actions),
+				body,
+			},
+		}
+	}
+	return core.View{
+		TestID: "automations-surface",
+		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		Children: []core.Node{
+			screenHeader(cx, app, lucide.Timer, func() string { return locales.NavAutomations(cx) }, nil),
+			core.Show{
+				When: func() bool { return app.AutomationsTab.Get() == state.AutomationsWorkflows },
+				Then: func(cx *core.Scope) core.Node { return layout(cx, workflowsTab) },
+				Else: func(cx *core.Scope) core.Node { return layout(cx, schedulesTab) },
+			},
+		},
+	}
+}
+
+// screenTabs is the row of a destination's tabs under its header, with trailing (nil for none) at its end.
+func screenTabs(cx *core.Scope, testID string, options func() []ui.Option[string], tab *core.Signal[string], trailing core.Node) core.Node {
+	colors := ui.ColorsOf(cx)
+	children := []core.Node{
+		ui.Tabs[string]{TestID: testID, OptionsFunc: options, Value: tab.Get, OnChange: tab.Set},
+	}
+	if trailing != nil {
+		children = append(children, trailing)
+	}
+	return core.View{
+		Style: core.Style{
+			Direction:      core.Row,
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifySpaceBetween,
+			Wrap:           core.Wrap,
+			Gap:            8,
+			Padding:        core.Symmetric(8, 16),
+			Borders:        core.Edges{Bottom: 1},
+			FlexShrink:     core.NoShrink,
+		},
+		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
+		Children:  children,
+	}
+}
+
+// projectsCleanup is Projects' Cleanup tab: the worktree workspaces to clean up (cleanupView).
+func projectsCleanup(cx *core.Scope, app *state.AppState) core.Node {
+	return core.Scroll{
+		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		Children: []core.Node{
+			core.View{
+				Style:    core.Style{MaxWidth: core.Pt(1240), Width: core.Pct(100), AlignSelf: core.AlignCenter, Padding: core.All(20)},
+				Children: []core.Node{cleanupView(cx, app)},
+			},
+		},
+	}
+}
+
+// projectsArchived is Projects' Archived tab: the archived workspaces the sidebar shows under Show archived, each opened or restored in place.
+func projectsArchived(cx *core.Scope, app *state.AppState) core.Node {
+	archived := core.NewMemoFunc(cx, func() []protocol.Workspace { return state.ArchivedWorkspaces(app.Workspaces.Get()) }, nil)
+	projectName := func(id string) string {
+		for _, p := range app.Projects.Get() {
+			if p.ID == id {
+				return p.Name
+			}
+		}
+		return ""
+	}
+	return core.Show{
+		When: func() bool { return len(archived.Get()) == 0 },
+		Then: func(cx *core.Scope) core.Node {
+			return centeredEmpty(cx, lucide.Archive, func() string { return locales.ProjectsArchivedEmpty(cx) }, nil)
+		},
+		Else: func(cx *core.Scope) core.Node {
+			return core.Scroll{
+				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
+						Children: []core.Node{
+							core.View{
+								TestID: "projects-archived",
+								Style:  core.Style{Width: core.Pct(100), MaxWidth: core.Pt(720)},
+								Children: []core.Node{
+									ui.FormSection{
+										Children: []core.Node{
+											core.Each(archived.Get, func(w protocol.Workspace) string { return w.ID },
+												func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
+													id := item().ID
+													return ui.FormRow{
+														TestID:    "projects-archived-" + id,
+														TitleFunc: func() string { return item().Title },
+														DetailFunc: func() string {
+															w := item()
+															detail := projectName(w.ProjectID)
+															if w.Branch != "" {
+																detail = joinDetail(detail, w.Branch)
+															}
+															if w.ArchivedAt != nil {
+																detail = joinDetail(detail, w.ArchivedAt.Local().Format("2006-01-02 15:04"))
+															}
+															return detail
+														},
+														Control: core.View{
+															Style: core.Style{Direction: core.Row, Gap: 6},
+															Children: []core.Node{
+																ui.Button{
+																	TestID:   "projects-archived-open-" + id,
+																	TextFunc: func() string { return locales.ShellOpen(cx) },
+																	Variant:  ui.ButtonGhost,
+																	Size:     ui.SizeSmall,
+																	OnPress:  func() { app.SelectWorkspace(id) },
+																},
+																ui.Button{
+																	TestID:   "projects-archived-restore-" + id,
+																	TextFunc: func() string { return locales.ActionUnarchive(cx) },
+																	Icon:     lucide.RotateCcw,
+																	Variant:  ui.ButtonSecondary,
+																	Size:     ui.SizeSmall,
+																	OnPress:  func() { app.UnarchiveWorkspace(id) },
+																},
+															},
+														},
+													}
+												}),
+										},
+									},
+								},
+							},
+						},
+					},
+				},
+			}
+		},
+	}
+}
+
+// joinDetail joins two parts of a row's detail line with a middle dot, leaving out an empty one.
+func joinDetail(a, b string) string {
+	if a == "" {
+		return b
+	}
+	return a + " · " + b
+}

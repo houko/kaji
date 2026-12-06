@@ -1,0 +1,69 @@
+//go:build !js
+
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+func TestWorkspaceCleanupSettings(t *testing.T) {
+	home := t.TempDir()
+	mgr, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := mgr.Config().WorkspaceCleanupRules(); r.AnyEnabled() || r.EffectiveKeepWhen() != protocol.KeepWhenAnyLocalFiles {
+		t.Fatalf("default cleanup rules = %+v", r)
+	}
+
+	// A config written before workspace cleanup existed keeps its auto_archive_on_merge choice as the merged rule.
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("listen_addr: 127.0.0.1:6767\nauto_archive_on_merge: true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := mgr.Reload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := cfg.WorkspaceCleanupRules(); !r.Merged || r.Inactive.Days != 0 {
+		t.Fatalf("legacy merged rule = %+v", r)
+	}
+
+	// Nested keys edit the section; the merged rule stays under its old key.
+	if _, err := mgr.SetConfigValue("workspace_cleanup.inactive.days", ParseConfigScalar("30")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.SetConfigValue("workspace_cleanup.keep_when", ParseConfigScalar("unpushed")); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = mgr.UpdateConfig(func(c *protocol.DaemonConfig) {
+		r := c.WorkspaceCleanupRules()
+		r.Merged = false
+		r.FinishedArenaLanes = true
+		c.SetWorkspaceCleanupRules(r)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = mgr.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	r := cfg.WorkspaceCleanupRules()
+	if r.Merged || cfg.AutoArchiveMerge || r.Inactive.Days != 30 || !r.FinishedArenaLanes || r.EffectiveKeepWhen() != protocol.KeepWhenUnpushed || r.InactiveAction() != protocol.CleanupArchive {
+		t.Fatalf("reloaded cleanup rules = %+v (auto_archive_on_merge %v)", r, cfg.AutoArchiveMerge)
+	}
+
+	for key, bad := range map[string]string{"workspace_cleanup.inactive.days": "-1", "workspace_cleanup.inactive.action": "wipe", "workspace_cleanup.keep_when": "never"} {
+		if _, err := mgr.SetConfigValue(key, ParseConfigScalar(bad)); err == nil {
+			t.Fatalf("accepted %s = %s", key, bad)
+		}
+	}
+	if _, err := mgr.UpdateConfig(func(c *protocol.DaemonConfig) {
+		c.WorkspaceCleanup.Inactive.Days = protocol.MaxWorkspaceCleanupDays + 1
+	}); err == nil {
+		t.Fatal("UpdateConfig accepted inactive days above the maximum")
+	}
+}

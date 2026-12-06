@@ -1,0 +1,380 @@
+//go:build !js
+
+package schedule
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/yldm/kaji/packages/daemon/agent"
+	"github.com/yldm/kaji/packages/daemon/providers"
+	"github.com/yldm/kaji/packages/daemon/store"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+type fixture struct {
+	st     *store.Store
+	agents *agent.Manager
+	runner *Runner
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	return newFixtureWith(t, providers.NewRegistry(protocol.DaemonConfig{}))
+}
+
+func newFixtureWith(t *testing.T, reg *providers.Registry) *fixture {
+	t.Helper()
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	am, err := agent.NewManager(st, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewRunner(st, am, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		r.Close()
+		_ = st.Close()
+	})
+	return &fixture{st: st, agents: am, runner: r}
+}
+
+func (f *fixture) idleAgent(t *testing.T) protocol.AgentSnapshot {
+	t.Helper()
+	ag, err := f.agents.Create(protocol.CreateAgentRequest{
+		Cwd:    t.TempDir(),
+		Config: protocol.AgentConfig{Provider: "demo"},
+		Prompt: "hello",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if _, err := f.agents.WaitForFinish(ctx, ag.ID); err != nil {
+		t.Fatal(err)
+	}
+	return ag
+}
+
+func (f *fixture) waitSchedule(t *testing.T, id string, cond func(protocol.Schedule) bool) protocol.Schedule {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		sc, err := f.runner.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cond(sc) {
+			return sc
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("schedule %s did not reach expected state: %+v", id, sc)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func TestHeartbeatPromptsExistingAgent(t *testing.T) {
+	f := newFixture(t)
+	ag := f.idleAgent(t)
+
+	sc, err := f.runner.Create(protocol.Schedule{Name: "Check in", Cron: "0 0 1 1 *", Prompt: "status?", TargetAgentID: ag.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sc.IsHeartbeat || sc.Cwd == "" {
+		t.Fatalf("heartbeat should inherit the agent context: %+v", sc)
+	}
+	run, err := f.runner.RunOnce(sc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.AgentID != ag.ID {
+		t.Fatalf("heartbeat started agent %q, want existing %q", run.AgentID, ag.ID)
+	}
+	got := f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
+	if got.LastStatus != protocol.ScheduleRunCompleted || got.Completed {
+		t.Fatalf("unexpected schedule after manual run: %+v", got)
+	}
+	if n := len(f.agents.List("", true)); n != 1 {
+		t.Fatalf("heartbeat must not create agents, have %d", n)
+	}
+	rows, _, _, err := f.st.FetchTimeline(ag.ID, 0, 100, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, row := range rows {
+		if row.Item.Type == protocol.TimelineUserMessage && strings.Contains(row.Item.Text, `Schedule "Check in" fired`) && strings.Contains(row.Item.Text, "status?") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("heartbeat prompt was not delivered to the agent timeline")
+	}
+}
+
+func TestHeartbeatCompletesWhenTargetArchived(t *testing.T) {
+	f := newFixture(t)
+	ag := f.idleAgent(t)
+	sc, err := f.runner.Create(protocol.Schedule{Cron: "0 0 1 1 *", Prompt: "ping", TargetAgentID: ag.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.agents.Archive(ag.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.runner.RunOnce(sc.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := f.runner.Get(sc.ID)
+	if !got.Completed || got.LastStatus != protocol.ScheduleRunFailed || got.NextRunAt != nil {
+		t.Fatalf("expected completed schedule after target was archived: %+v", got)
+	}
+	if _, err := f.runner.RunOnce(sc.ID); err != ErrScheduleCompleted {
+		t.Fatalf("run-once on completed schedule: %v", err)
+	}
+	if _, err := f.runner.SetPaused(sc.ID, true); err != ErrScheduleCompleted {
+		t.Fatalf("pause on completed schedule: %v", err)
+	}
+}
+
+func TestIntervalScheduleCompletesAtMaxRunsAndArchives(t *testing.T) {
+	f := newFixture(t)
+	sc, err := f.runner.Create(protocol.Schedule{
+		Name: "tick", EveryMs: 1000, MaxRuns: 1, Prompt: "hello", Provider: "demo",
+		Cwd: t.TempDir(), ArchiveOnFinish: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sc.NextRunAt == nil || sc.CadenceLabel() != "every 1s" {
+		t.Fatalf("interval schedule not registered: %+v", sc)
+	}
+	got := f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.Completed })
+	if got.RunCount != 1 || got.NextRunAt != nil {
+		t.Fatalf("expected exactly one run before completion: %+v", got)
+	}
+	runs, err := f.runner.Logs(sc.ID, 10)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs=%v err=%v", runs, err)
+	}
+	snap, ok := f.agents.Get(runs[0].AgentID)
+	if !ok || !snap.Archived {
+		t.Fatalf("run agent should be archived on finish: %+v", snap)
+	}
+	if snap.Labels["kaji.schedule-id"] != sc.ID {
+		t.Fatalf("run agent missing schedule label: %+v", snap.Labels)
+	}
+}
+
+type fakeWorkspaces struct {
+	mu       sync.Mutex
+	dir      string
+	created  []string
+	archived []string
+}
+
+func (w *fakeWorkspaces) CreateRunWorkspace(_ context.Context, sc protocol.Schedule) (protocol.Workspace, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	id := "ws-run-" + sc.ID
+	w.created = append(w.created, id)
+	return protocol.Workspace{ID: id, Cwd: w.dir}, nil
+}
+
+func (w *fakeWorkspaces) ArchiveWorkspace(_ context.Context, id string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.archived = append(w.archived, id)
+	return nil
+}
+
+func (w *fakeWorkspaces) ProcessEnv(string, string) map[string]string {
+	return map[string]string{"KAJI_RUN_WORKSPACE_ENV": "1"}
+}
+
+func (w *fakeWorkspaces) RedactOutput(_, text string) string { return text }
+
+func TestIsolatedRunUsesAndArchivesRunWorkspace(t *testing.T) {
+	f := newFixture(t)
+	ws := &fakeWorkspaces{dir: t.TempDir()}
+	f.runner.SetWorkspaceOps(ws)
+	sc, err := f.runner.Create(protocol.Schedule{
+		Cron: "0 0 1 1 *", Prompt: "hello", Provider: "demo", Cwd: ws.dir,
+		Isolation: protocol.ScheduleIsolationLocal, ArchiveOnFinish: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := f.runner.RunOnce(sc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.WorkspaceID != "ws-run-"+sc.ID {
+		t.Fatalf("run workspace %q", run.WorkspaceID)
+	}
+	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	if len(ws.archived) != 1 || ws.archived[0] != run.WorkspaceID {
+		t.Fatalf("run workspace not archived: %+v", ws.archived)
+	}
+	if snap, _ := f.agents.Get(run.AgentID); snap.WorkspaceID != run.WorkspaceID {
+		t.Fatalf("agent ran in %q, want %q", snap.WorkspaceID, run.WorkspaceID)
+	}
+}
+
+func TestScheduleValidation(t *testing.T) {
+	f := newFixture(t)
+	past := time.Now().Add(-time.Hour)
+	cases := []struct {
+		name string
+		sc   protocol.Schedule
+		want string
+	}{
+		{"missing cadence", protocol.Schedule{Prompt: "x"}, "cron expression or an interval"},
+		{"bad timezone", protocol.Schedule{Prompt: "x", Cron: "0 9 * * *", Timezone: "Mars/Olympus"}, "invalid timezone"},
+		{"bad cron", protocol.Schedule{Prompt: "x", Cron: "nope"}, "invalid cron"},
+		{"sub-second interval", protocol.Schedule{Prompt: "x", EveryMs: 10}, "at least 1s"},
+		{"empty prompt", protocol.Schedule{Cron: "0 9 * * *"}, "prompt is required"},
+		{"expired", protocol.Schedule{Prompt: "x", Cron: "0 9 * * *", ExpiresAt: &past}, "future"},
+		{"unknown agent", protocol.Schedule{Prompt: "x", Cron: "0 9 * * *", TargetAgentID: "missing"}, "not found"},
+		{"bad isolation", protocol.Schedule{Prompt: "x", Cron: "0 9 * * *", Isolation: "vm"}, "invalid isolation"},
+	}
+	for _, tc := range cases {
+		if _, err := f.runner.Create(tc.sc); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want error containing %q", tc.name, err, tc.want)
+		}
+	}
+	sc, err := f.runner.Create(protocol.Schedule{Prompt: "x", Cron: "0 9 * * *", Timezone: "Asia/Tokyo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sc.NextRunAt == nil {
+		t.Fatal("timezone schedule not registered")
+	}
+	if h := sc.NextRunAt.In(mustLoc(t, "Asia/Tokyo")).Hour(); h != 9 {
+		t.Fatalf("next run at %v is not 09:00 Tokyo", sc.NextRunAt)
+	}
+}
+
+func mustLoc(t *testing.T, name string) *time.Location {
+	t.Helper()
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return loc
+}
+
+func TestUpdateKeepsDaemonOwnedFieldsAndRestartRecovery(t *testing.T) {
+	f := newFixture(t)
+	sc, err := f.runner.Create(protocol.Schedule{Name: "a", Prompt: "x", Cron: "0 9 * * *", MaxRuns: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A run left "running" by a crashed daemon.
+	stale := protocol.ScheduleRun{ID: "run-stale", ScheduleID: sc.ID, Status: protocol.ScheduleRunRunning, StartedAt: time.Now().UTC()}
+	if err := f.st.SaveScheduleRun(stale); err != nil {
+		t.Fatal(err)
+	}
+	edited := sc
+	edited.Name = "b"
+	edited.RunCount = 99
+	edited.Completed = true
+	edited.Cron = ""
+	edited.EveryMs = int64(time.Hour / time.Millisecond)
+	updated, err := f.runner.Update(edited)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Name != "b" || updated.RunCount != 0 || updated.Completed || updated.CadenceLabel() != "every 1h" {
+		t.Fatalf("update overwrote daemon-owned fields: %+v", updated)
+	}
+
+	r2, err := NewRunner(f.st, f.agents, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r2.Close()
+	runs, _ := r2.Logs(sc.ID, 10)
+	if len(runs) != 1 || runs[0].Status != protocol.ScheduleRunInterrupted || !strings.Contains(runs[0].Error, "daemon stopped") {
+		t.Fatalf("stale run not interrupted on restart: %+v", runs)
+	}
+}
+
+func TestAnchoredIntervalSurvivesRestart(t *testing.T) {
+	anchor := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	s := anchoredEvery{anchor: anchor, every: 24 * time.Hour}
+	for _, tc := range []struct{ at, want time.Time }{
+		{anchor.Add(-time.Hour), anchor.Add(24 * time.Hour)},
+		{anchor, anchor.Add(24 * time.Hour)},
+		{anchor.Add(30 * time.Hour), anchor.Add(48 * time.Hour)},
+		{anchor.Add(48 * time.Hour), anchor.Add(72 * time.Hour)},
+	} {
+		if got := s.Next(tc.at); !got.Equal(tc.want) {
+			t.Fatalf("Next(%v) = %v, want %v", tc.at, got, tc.want)
+		}
+	}
+
+	f := newFixture(t)
+	sc, err := f.runner.Create(protocol.Schedule{Name: "daily", Prompt: "x", EveryMs: int64(24 * time.Hour / time.Millisecond)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sc.NextRunAt == nil {
+		t.Fatal("interval schedule has no next run")
+	}
+	// A daemon restart must keep the next run on the same grid instead of restarting the interval.
+	r2, err := NewRunner(f.st, f.agents, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r2.Close()
+	again, err := r2.Get(sc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.NextRunAt == nil || !again.NextRunAt.Equal(*sc.NextRunAt) {
+		t.Fatalf("next run moved across restart: %v -> %v", sc.NextRunAt, again.NextRunAt)
+	}
+}
+
+func TestHeartbeatWithArchivedTargetCanStillBePausedAndEdited(t *testing.T) {
+	f := newFixture(t)
+	ag := f.idleAgent(t)
+	sc, err := f.runner.Create(protocol.Schedule{Name: "hb", Cron: "0 0 1 1 *", Prompt: "ping", TargetAgentID: ag.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.agents.Archive(ag.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	paused, err := f.runner.SetPaused(sc.ID, true)
+	if err != nil || !paused.Paused {
+		t.Fatalf("pause heartbeat with archived target: %+v, %v", paused, err)
+	}
+	paused.Name = "renamed"
+	if renamed, err := f.runner.Update(paused); err != nil || renamed.Name != "renamed" {
+		t.Fatalf("rename heartbeat with archived target: %+v, %v", renamed, err)
+	}
+	// Retargeting to an archived agent is still rejected.
+	other := f.idleAgent(t)
+	if _, err := f.agents.Archive(other.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	paused.TargetAgentID = other.ID
+	if _, err := f.runner.Update(paused); err == nil || !strings.Contains(err.Error(), "archived") {
+		t.Fatalf("expected archived retarget to fail, got %v", err)
+	}
+}

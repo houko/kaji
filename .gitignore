@@ -1,9 +1,10 @@
 .nsgo/
 dist/
 .dev/
+bin/
 *.db
 *.db-wal
 *.db-shm
 .DS_Store
 /kaji
-/cmd/kaji/webui/
+/apps/cli/webui/

@@ -1,0 +1,348 @@
+package state
+
+import (
+	"crypto/sha1"
+	"encoding/hex"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// TurnDiff is one agent turn the diff pane can scope to: the checkpoints taken when it started and ended (t3code's turn diff summaries).
+type TurnDiff struct {
+	TurnID string
+	// Number counts the agent's turns with a checkpoint from 1, oldest first, among the rows loaded.
+	Number int
+	// PromptSeq is the sequence of the row that opened the turn and holds its checkpoints.
+	PromptSeq int64
+	Prompt    string
+	FromRef   string
+	// ToRef is empty while the turn runs: the diff then compares with the working tree.
+	ToRef string
+	Stat  *protocol.TurnDiffStat
+}
+
+// Running reports that the turn has no end checkpoint yet.
+func (t TurnDiff) Running() bool { return t.ToRef == "" }
+
+// TurnDiffs lists the turns of an agent's timeline that have a start checkpoint, newest first. A turn without an end checkpoint is listed only when it is the latest, since only the running turn can still be compared with the working tree.
+func TurnDiffs(rows []protocol.TimelineRow) []TurnDiff {
+	var out []TurnDiff
+	for _, r := range rows {
+		if r.Retired || r.Item.CheckpointRef == "" || r.Item.TurnID == "" {
+			continue
+		}
+		prompt := strings.TrimSpace(r.Item.Text)
+		if i := strings.IndexByte(prompt, '\n'); i >= 0 {
+			prompt = prompt[:i]
+		}
+		out = append(out, TurnDiff{TurnID: r.Item.TurnID, PromptSeq: r.Sequence, Prompt: prompt, FromRef: r.Item.CheckpointRef, ToRef: r.Item.EndCheckpointRef, Stat: r.Item.TurnDiff})
+	}
+	kept := out[:0]
+	for i, t := range out {
+		if t.ToRef == "" && i != len(out)-1 {
+			continue
+		}
+		kept = append(kept, t)
+	}
+	for i := range kept {
+		kept[i].Number = i + 1
+	}
+	slices.Reverse(kept)
+	return kept
+}
+
+// ReconcileTurnSelection keeps a selected turn while the agent still has it and falls back to the latest turn ("") once it is gone, such as after a rewind (t3code diffPanelStore reconcileTurnSelection).
+func ReconcileTurnSelection(selected string, turns []TurnDiff) string {
+	if selected == "" {
+		return ""
+	}
+	for _, t := range turns {
+		if t.TurnID == selected {
+			return selected
+		}
+	}
+	return ""
+}
+
+// DiffFileFingerprint identifies a changed file's current content: git's blob id of its new text when the diff carries it, else a hash of its patch and counts. Marking a file viewed remembers it, so a later change reopens the file.
+func DiffFileFingerprint(f protocol.CheckoutDiffFile) string {
+	h := sha1.New()
+	if f.NewContent != "" || (f.Patch == "" && f.Status != "deleted" && !f.Binary && !f.TooLarge && !f.Deferred) {
+		h.Write([]byte("blob " + strconv.Itoa(len(f.NewContent)) + "\x00"))
+		h.Write([]byte(f.NewContent))
+	} else {
+		// A new file is untracked in the working tree and added once a turn's snapshot or the index has it; the content is the same, so is the fingerprint.
+		status := f.Status
+		if status == "untracked" {
+			status = "added"
+		}
+		h.Write([]byte(status + "\x00" + strconv.Itoa(f.Additions) + "\x00" + strconv.Itoa(f.Deletions) + "\x00" + f.Patch))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// diffReviewMaxEntries bounds the remembered collapsed scopes and viewed files; the oldest go first.
+const diffReviewMaxEntries = 400
+
+// DiffCollapsedScope is the files collapsed in one workspace's diff scope.
+type DiffCollapsedScope struct {
+	Paths []string `json:"paths"`
+	At    int64    `json:"at"`
+}
+
+// DiffViewedMark is a file marked viewed, at the content it had then.
+type DiffViewedMark struct {
+	Fingerprint string `json:"fingerprint"`
+	At          int64  `json:"at"`
+}
+
+// DiffReviewState holds the diff pane's review state: the turn it is scoped to, files collapsed per workspace and scope, files marked viewed per workspace, the Hide tests toggle, and the file order with its importance rankings.
+type DiffReviewState struct {
+	app *AppState
+	// TurnID is the turn a DiffModeTurn diff shows, "" for the latest.
+	TurnID *core.Signal[string]
+	// Error is the typed failure of the last diff, such as CHECKPOINT_MISSING; nil when it loaded.
+	Error *core.Signal[*protocol.CheckoutError]
+	// HideTests leaves test files out of the tree and the stacked diffs.
+	HideTests *core.Persisted[bool]
+	// Turns are the selected agent's turns with checkpoints, newest first.
+	Turns *core.Memo[[]TurnDiff]
+	// Order is how the pane stacks the files: DiffOrderTree or DiffOrderImportance.
+	Order *core.Persisted[string]
+	// keys runs a Review key (shortcuts_review.go) in the Review pane on screen, nil while none shows; pendingKey is a key run from the command center that waits for the pane it opened.
+	keys       func(id string) bool
+	keysGen    int
+	pendingKey string
+
+	// modes is the compare mode the user last picked per workspace (ChooseMode), which the pane shows again when the workspace is selected.
+	modes *core.Persisted[map[string]protocol.CheckoutDiffMode]
+
+	collapsed *core.Persisted[map[string]DiffCollapsedScope]
+	viewed    *core.Persisted[map[string]DiffViewedMark]
+	// ranked is the latest importance ranking per RankScope, and applied the one the pane shows there.
+	ranked  *core.Persisted[map[string]DiffRankedOrder]
+	applied *core.Persisted[map[string]DiffRankedOrder]
+}
+
+func newDiffReviewState(cx *core.Scope, s *AppState) *DiffReviewState {
+	d := &DiffReviewState{
+		app:       s,
+		TurnID:    core.NewSignal(cx, ""),
+		Error:     core.NewSignal[*protocol.CheckoutError](cx, nil),
+		HideTests: core.NewPersisted(cx, "kaji.diffHideTests", false, core.PersistOptions{}),
+		collapsed: core.NewPersisted(cx, "kaji.diffCollapsed", map[string]DiffCollapsedScope{}, core.PersistOptions{}),
+		viewed:    core.NewPersisted(cx, "kaji.diffViewed", map[string]DiffViewedMark{}, core.PersistOptions{}),
+		Order:     core.NewPersisted(cx, "kaji.diffFileOrder", DiffOrderTree, core.PersistOptions{}),
+		ranked:    core.NewPersisted(cx, "kaji.diffRankedOrder", map[string]DiffRankedOrder{}, core.PersistOptions{}),
+		applied:   core.NewPersisted(cx, "kaji.diffAppliedOrder", map[string]DiffRankedOrder{}, core.PersistOptions{}),
+		modes:     core.NewPersisted(cx, "kaji.diffModeByWorkspace", map[string]protocol.CheckoutDiffMode{}, core.PersistOptions{}),
+	}
+	// Selecting a workspace shows the compare mode last picked there, Branch vs base where none was.
+	cx.Effect(func() {
+		wsID := s.SelectedWorkspaceID.Get()
+		cx.Untrack(func() {
+			mode := RememberedDiffMode(d.modes.Get(), wsID)
+			if mode == protocol.DiffModeTurn {
+				d.TurnID.Set("")
+			}
+			s.DiffMode.Set(mode)
+		})
+	})
+	d.Turns = core.NewMemoFunc(cx, func() []TurnDiff {
+		agentID := s.SelectedAgentID.Get()
+		if agentID == "" {
+			return nil
+		}
+		return TurnDiffs(s.TimelineSignal(agentID).Get())
+	}, nil)
+	// A turn that disappears, by a rewind or a switch to another agent, hands the scope back to the latest turn.
+	cx.Effect(func() {
+		turns := d.Turns.Get()
+		cur := core.Untracked(cx, d.TurnID.Get)
+		if next := ReconcileTurnSelection(cur, turns); next != cur {
+			d.TurnID.Set(next)
+		}
+	})
+	return d
+}
+
+// SelectedTurn is the turn the diff pane's turn scope shows: TurnID's, else the latest; nil when the agent has no turn with a checkpoint.
+func (d *DiffReviewState) SelectedTurn() *TurnDiff {
+	turns := d.Turns.Get()
+	if len(turns) == 0 {
+		return nil
+	}
+	id := d.TurnID.Get()
+	for i := range turns {
+		if turns[i].TurnID == id {
+			t := turns[i]
+			return &t
+		}
+	}
+	t := turns[0]
+	return &t
+}
+
+// TurnByID finds one of the selected agent's turns.
+func (d *DiffReviewState) TurnByID(turnID string) *TurnDiff {
+	for _, t := range d.Turns.Get() {
+		if t.TurnID == turnID {
+			return &t
+		}
+	}
+	return nil
+}
+
+// ScopeKey names the diff the pane shows, for remembering collapsed files: the compare mode, or the turn for a turn diff. It tracks the selection.
+func (d *DiffReviewState) ScopeKey() string {
+	mode := d.app.DiffMode.Get()
+	if mode != protocol.DiffModeTurn {
+		return string(mode)
+	}
+	if t := d.SelectedTurn(); t != nil {
+		return "turn:" + t.TurnID
+	}
+	return string(mode)
+}
+
+// Request fills a diff request's mode and turn checkpoints from the pane's scope, without tracking. ok is false for a turn scope with no turn to show.
+func (d *DiffReviewState) Request(req protocol.CheckoutDiffRequest) (protocol.CheckoutDiffRequest, bool) {
+	req.Mode = d.app.DiffMode.GetUntracked()
+	if req.Mode != protocol.DiffModeTurn {
+		return req, true
+	}
+	t := core.Untracked(d.app.Scope, d.SelectedTurn)
+	if t == nil {
+		return req, false
+	}
+	req.FromRef, req.ToRef = t.FromRef, t.ToRef
+	return req, true
+}
+
+// OpenTurn shows one turn's changes in the diff pane, as the chat's turn chip does; "" opens the latest turn.
+func (d *DiffReviewState) OpenTurn(turnID string) {
+	d.TurnID.Set(turnID)
+	d.app.DiffMode.Set(protocol.DiffModeTurn)
+	d.app.SelectedDiffPath.Set("")
+	if d.app.SplitPane.GetUntracked() != PaneDiff {
+		d.app.ActivePane.Set(PaneDiff)
+	}
+}
+
+// ChooseMode shows mode, the latest turn for DiffModeTurn or turnID's, and remembers it as the selected workspace's choice.
+func (d *DiffReviewState) ChooseMode(mode protocol.CheckoutDiffMode, turnID string) {
+	if mode == protocol.DiffModeTurn {
+		d.TurnID.Set(turnID)
+	}
+	d.app.DiffMode.Set(mode)
+	wsID := d.app.SelectedWorkspaceID.GetUntracked()
+	if wsID == "" {
+		return
+	}
+	_ = d.modes.Update(func(cur map[string]protocol.CheckoutDiffMode) map[string]protocol.CheckoutDiffMode {
+		next := make(map[string]protocol.CheckoutDiffMode, len(cur)+1)
+		for k, v := range cur {
+			next[k] = v
+		}
+		next[wsID] = mode
+		return next
+	})
+}
+
+// RememberedDiffMode is the compare mode the Review pane opens a workspace on: the one last picked there, else Branch vs base (DiffModeAll), the branch's whole change, uncommitted edits included. Workspaces from before modes were remembered, and modes this version no longer knows, get the default.
+func RememberedDiffMode(modes map[string]protocol.CheckoutDiffMode, wsID string) protocol.CheckoutDiffMode {
+	switch mode := modes[wsID]; mode {
+	case protocol.DiffModeAll, protocol.DiffModeWorkingTree, protocol.DiffModeStaged, protocol.DiffModeBranchBase, protocol.DiffModeTurn:
+		return mode
+	}
+	return protocol.DiffModeAll
+}
+
+func collapsedKey(wsID, scope string) string { return wsID + "\x00" + scope }
+
+func viewedKey(wsID, path string) string { return wsID + "\x00" + path }
+
+// Collapsed reports whether a file is collapsed in the workspace's current diff scope. A file marked viewed whose content changed since shows again.
+func (d *DiffReviewState) Collapsed(wsID string, f protocol.CheckoutDiffFile) bool {
+	if d.ViewedChanged(wsID, f) {
+		return false
+	}
+	scope := d.collapsed.Get()[collapsedKey(wsID, d.ScopeKey())]
+	return slices.Contains(scope.Paths, f.Path)
+}
+
+// SetCollapsed collapses or expands a file in the workspace's current diff scope.
+func (d *DiffReviewState) SetCollapsed(wsID, path string, collapsed bool) {
+	key := collapsedKey(wsID, core.Untracked(d.app.Scope, d.ScopeKey))
+	cur := core.Untracked(d.app.Scope, d.collapsed.Get)
+	paths := slices.DeleteFunc(slices.Clone(cur[key].Paths), func(p string) bool { return p == path })
+	if collapsed {
+		paths = append(paths, path)
+	}
+	next := make(map[string]DiffCollapsedScope, len(cur)+1)
+	for k, v := range cur {
+		next[k] = v
+	}
+	if len(paths) == 0 {
+		delete(next, key)
+	} else {
+		next[key] = DiffCollapsedScope{Paths: paths, At: time.Now().UnixMilli()}
+	}
+	_ = d.collapsed.Set(pruneOldest(next, func(v DiffCollapsedScope) int64 { return v.At }))
+}
+
+// Viewed reports whether a file is marked viewed at its current content.
+func (d *DiffReviewState) Viewed(wsID string, f protocol.CheckoutDiffFile) bool {
+	m, ok := d.viewed.Get()[viewedKey(wsID, f.Path)]
+	return ok && m.Fingerprint == DiffFileFingerprint(f)
+}
+
+// ViewedChanged reports a file marked viewed whose content changed since (t3code's "Changed" state).
+func (d *DiffReviewState) ViewedChanged(wsID string, f protocol.CheckoutDiffFile) bool {
+	m, ok := d.viewed.Get()[viewedKey(wsID, f.Path)]
+	return ok && m.Fingerprint != DiffFileFingerprint(f)
+}
+
+// SetViewed marks a file viewed at its current content and collapses it, or clears the mark and expands it.
+func (d *DiffReviewState) SetViewed(wsID string, f protocol.CheckoutDiffFile, viewed bool) {
+	cur := core.Untracked(d.app.Scope, d.viewed.Get)
+	next := make(map[string]DiffViewedMark, len(cur)+1)
+	for k, v := range cur {
+		next[k] = v
+	}
+	key := viewedKey(wsID, f.Path)
+	if viewed {
+		next[key] = DiffViewedMark{Fingerprint: DiffFileFingerprint(f), At: time.Now().UnixMilli()}
+	} else {
+		delete(next, key)
+	}
+	_ = d.viewed.Set(pruneOldest(next, func(v DiffViewedMark) int64 { return v.At }))
+	d.SetCollapsed(wsID, f.Path, viewed)
+}
+
+// pruneOldest drops the oldest entries beyond diffReviewMaxEntries.
+func pruneOldest[V any](m map[string]V, at func(V) int64) map[string]V {
+	return pruneOldestTo(m, diffReviewMaxEntries, at)
+}
+
+// pruneOldestTo drops the oldest entries beyond maxEntries.
+func pruneOldestTo[V any](m map[string]V, maxEntries int, at func(V) int64) map[string]V {
+	if len(m) <= maxEntries {
+		return m
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool { return at(m[keys[i]]) < at(m[keys[j]]) })
+	for _, k := range keys[:len(m)-maxEntries] {
+		delete(m, k)
+	}
+	return m
+}

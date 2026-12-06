@@ -1,0 +1,67 @@
+package shellkit
+
+import (
+	"os"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// DaemonBusySummary names the active host's work that a daemon restart would cut short ("2 running agents, 1 schedule run"), or "" when there is none. A daemon without the busy report counts its running agents.
+func DaemonBusySummary(cx *core.Scope, app *state.AppState) string {
+	var parts []string
+	add := func(n int, label func(*core.Scope, int) string) {
+		if n > 0 {
+			parts = append(parts, label(cx, n))
+		}
+	}
+	if app.ServerInfo.Get().Features.UpdateGate {
+		b := app.Lifecycle.Updates.Busy.Get()
+		add(b.RunningTurns, locales.DaemonBusyTurns)
+		add(b.RunningSchedules, locales.DaemonBusySchedules)
+		add(b.RunningWorkflows, locales.DaemonBusyWorkflows)
+		add(b.ActiveMoves, locales.DaemonBusyMoves)
+	} else {
+		add(len(app.RunningAgentTitles()), locales.DaemonBusyTurns)
+	}
+	return strings.Join(parts, locales.DaemonBusySeparator(cx))
+}
+
+// DaemonBusyWorkList lists, one per line, the work a forced daemon restart stops.
+func DaemonBusyWorkList(cx *core.Scope, app *state.AppState) string {
+	var lines []string
+	if app.ServerInfo.Get().Features.UpdateGate {
+		for _, w := range app.Lifecycle.Updates.Busy.Get().Work {
+			title := w.Title
+			if title == "" {
+				title = w.ID
+			}
+			switch w.Kind {
+			case protocol.BusyWorkSchedule:
+				title = locales.DaemonBusyScheduleItem(cx, title)
+			case protocol.BusyWorkWorkflow:
+				title = locales.DaemonBusyWorkflowItem(cx, title)
+			case protocol.BusyWorkMove:
+				title = locales.DaemonBusyMoveItem(cx, title)
+			}
+			lines = append(lines, "• "+title)
+		}
+	} else {
+		for _, title := range app.RunningAgentTitles() {
+			lines = append(lines, "• "+title)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// TildePath shortens a path under the home directory to ~/..., keeping the account name off the screen.
+func TildePath(p string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" || !strings.HasPrefix(p, home+string(os.PathSeparator)) {
+		return p
+	}
+	return "~" + p[len(home):]
+}

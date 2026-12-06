@@ -1,0 +1,323 @@
+//go:build !js
+
+package prompts
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/yldm/kaji/packages/daemon/agent"
+	"github.com/yldm/kaji/packages/daemon/git"
+	"github.com/yldm/kaji/packages/daemon/store"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// maxDiffFiles caps the {{diff_files}} list; the rest is summarized in one line.
+const maxDiffFiles = 200
+
+// Library resolves, renders and runs saved prompts for the daemon's RPC handlers and MCP tools, so every surface renders a prompt the same way.
+type Library struct {
+	store  *store.Store
+	git    *git.Service
+	agents *agent.Manager
+	config func() protocol.DaemonConfig
+}
+
+// NewLibrary builds the library over the daemon's store, git service and agents; config supplies the default provider of agents a prompt starts.
+func NewLibrary(st *store.Store, gitSvc *git.Service, am *agent.Manager, config func() protocol.DaemonConfig) *Library {
+	return &Library{store: st, git: gitSvc, agents: am, config: config}
+}
+
+// Merge resolves prompts of the three scopes by name, repository over daemon over built-in, recording on each winner the scopes it shadows; the result is sorted by name.
+func Merge(repo, daemon, builtin []protocol.SavedPrompt) []protocol.SavedPrompt {
+	byName := map[string]protocol.SavedPrompt{}
+	var names []string
+	for _, layer := range [][]protocol.SavedPrompt{builtin, daemon, repo} {
+		for _, p := range layer {
+			prev, seen := byName[p.Name]
+			if seen {
+				p.Shadows = append(slices.Clone(prev.Shadows), prev.Scope)
+			} else {
+				p.Shadows = nil
+				names = append(names, p.Name)
+			}
+			byName[p.Name] = p
+		}
+	}
+	slices.Sort(names)
+	out := make([]protocol.SavedPrompt, 0, len(names))
+	for _, n := range names {
+		out = append(out, byName[n])
+	}
+	return out
+}
+
+// List returns the prompts ws can use, or the daemon's and the built-in ones when ws is nil. repoErr describes repository prompts that could not be read; they are left out.
+func (l *Library) List(ws *protocol.Workspace) (prompts []protocol.SavedPrompt, repoErr error, err error) {
+	daemon, err := l.store.ListSavedPrompts()
+	if err != nil {
+		return nil, nil, err
+	}
+	var repo []protocol.SavedPrompt
+	if ws != nil {
+		repo, repoErr = LoadRepo(ws.Cwd)
+	}
+	return Merge(repo, daemon, Builtins()), repoErr, nil
+}
+
+// Resolve finds the prompt name resolves to for ws.
+func (l *Library) Resolve(ws *protocol.Workspace, name string) (protocol.SavedPrompt, error) {
+	all, _, err := l.List(ws)
+	if err != nil {
+		return protocol.SavedPrompt{}, err
+	}
+	for _, p := range all {
+		if p.Name == name {
+			return p, nil
+		}
+	}
+	return protocol.SavedPrompt{}, fmt.Errorf("no saved prompt named %q", name)
+}
+
+// Save validates p and stores it in the daemon's library; a built-in prompt's name stores an edited copy that shadows it.
+func (l *Library) Save(p protocol.SavedPrompt) (protocol.SavedPrompt, error) {
+	p.Name = strings.TrimSpace(p.Name)
+	if err := p.Validate(); err != nil {
+		return protocol.SavedPrompt{}, err
+	}
+	saved, err := l.store.SaveSavedPrompt(p)
+	if err != nil {
+		return protocol.SavedPrompt{}, err
+	}
+	if slices.ContainsFunc(Builtins(), func(b protocol.SavedPrompt) bool { return b.Name == saved.Name }) {
+		saved.Shadows = []protocol.PromptScope{protocol.PromptScopeBuiltin}
+	}
+	return saved, nil
+}
+
+// Delete removes the daemon library's prompt name; for an edited built-in prompt this resets it to the default.
+func (l *Library) Delete(name string) error {
+	ok, err := l.store.DeleteSavedPrompt(name)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("the daemon has no saved prompt named %q", name)
+	}
+	return nil
+}
+
+// Workspace loads a workspace by ID; an empty ID gives nil.
+func (l *Library) Workspace(id string) (*protocol.Workspace, error) {
+	if id == "" {
+		return nil, nil
+	}
+	ws, ok, err := l.store.GetWorkspace(id)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, fmt.Errorf("workspace %q not found", id)
+	}
+	return &ws, nil
+}
+
+// Render resolves and renders req's prompt for its workspace.
+func (l *Library) Render(ctx context.Context, req protocol.PromptRenderRequest) (protocol.PromptRenderResponse, error) {
+	ws, err := l.Workspace(req.WorkspaceID)
+	if err != nil {
+		return protocol.PromptRenderResponse{}, err
+	}
+	cwd := ""
+	if ws != nil {
+		cwd = ws.Cwd
+	}
+	return l.render(ctx, ws, cwd, req.Name, req.Fields, req.Selection)
+}
+
+func (l *Library) render(ctx context.Context, ws *protocol.Workspace, cwd, name string, fields map[string]string, selection string) (protocol.PromptRenderResponse, error) {
+	p, err := l.Resolve(ws, name)
+	if err != nil {
+		return protocol.PromptRenderResponse{}, err
+	}
+	text, err := Render(p, fields, l.Variables(ctx, ws, cwd, p.Body, selection))
+	if err != nil {
+		return protocol.PromptRenderResponse{}, err
+	}
+	return protocol.PromptRenderResponse{Text: text, Settings: p.PromptRunSettings, Scope: p.Scope}, nil
+}
+
+// Variables computes the built-in variables body uses for a checkout at cwd of ws (nil outside a workspace). Git state is read only for variables the body mentions, and the pull request URL, which asks the forge, only when body uses {{pr_url}}.
+func (l *Library) Variables(ctx context.Context, ws *protocol.Workspace, cwd, body, selection string) map[string]string {
+	vars := map[string]string{protocol.PromptVarCwd: cwd, protocol.PromptVarSelection: selection}
+	base := ""
+	if ws != nil {
+		vars[protocol.PromptVarWorkspace] = ws.Title
+		base = ws.BaseBranch
+	}
+	if cwd == "" || l.git == nil {
+		return vars
+	}
+	if slices.ContainsFunc([]string{protocol.PromptVarBranch, protocol.PromptVarBase, protocol.PromptVarMergeBase, protocol.PromptVarDiffFiles}, func(v string) bool { return TemplateUses(body, v) }) {
+		pc := l.git.PromptContext(ctx, cwd, base)
+		vars[protocol.PromptVarBranch] = pc.Branch
+		vars[protocol.PromptVarBase] = pc.Base
+		vars[protocol.PromptVarMergeBase] = pc.MergeBase
+		vars[protocol.PromptVarDiffFiles] = DiffFileList(pc.Files)
+	}
+	if TemplateUses(body, protocol.PromptVarPRURL) {
+		if st := l.git.Status(ctx, cwd, base); st.PullRequest != nil {
+			vars[protocol.PromptVarPRURL] = st.PullRequest.URL
+		}
+	}
+	return vars
+}
+
+// DiffFileList formats changed files one per line as "- path (+added -deleted)", at most maxDiffFiles of them.
+func DiffFileList(files []git.DiffStat) string {
+	var b strings.Builder
+	for i, f := range files {
+		if i == maxDiffFiles {
+			fmt.Fprintf(&b, "- … and %d more\n", len(files)-maxDiffFiles)
+			break
+		}
+		fmt.Fprintf(&b, "- %s (+%d -%d)\n", f.Path, f.Additions, f.Deletions)
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// RunOptions qualify a run for its caller: Source is the calling agent ("" for people and outside clients), ClampMode caps the mode of an agent the run starts (nil keeps it), and MessageID becomes the ID of the prompt's user row (and of its queued entry), so the caller can find the turn the prompt starts (Ship and Restack).
+type RunOptions struct {
+	Source    string
+	ClampMode func(mode string) (string, error)
+	MessageID string
+}
+
+// Run renders req's prompt and sends it to the agent req.AgentID, or with req.NewAgent starts an agent in req.WorkspaceID with it. An agent that runs a prompt on itself gets it queued behind its running turn; a prompt sent to another agent reports back to the calling agent when that work finishes.
+func (l *Library) Run(ctx context.Context, req protocol.PromptRunRequest, opts RunOptions) (protocol.PromptRunResponse, error) {
+	if req.AgentID != "" {
+		return l.runOnAgent(ctx, req, opts)
+	}
+	if req.NewAgent {
+		return l.runNewAgent(ctx, req, opts)
+	}
+	return protocol.PromptRunResponse{}, errors.New("prompt run needs agentId, or workspaceId with newAgent")
+}
+
+func (l *Library) runOnAgent(ctx context.Context, req protocol.PromptRunRequest, opts RunOptions) (protocol.PromptRunResponse, error) {
+	target, ok := l.agents.Get(req.AgentID)
+	if !ok {
+		return protocol.PromptRunResponse{}, fmt.Errorf("agent %q not found", req.AgentID)
+	}
+	ws, err := l.Workspace(target.WorkspaceID)
+	if err != nil {
+		return protocol.PromptRunResponse{}, err
+	}
+	rendered, err := l.render(ctx, ws, target.Cwd, req.Name, req.Fields, req.Selection)
+	if err != nil {
+		return protocol.PromptRunResponse{}, err
+	}
+	msg := protocol.SendAgentMessageRequest{AgentID: target.ID, Text: rendered.Text, ActiveTurnBehavior: req.ActiveTurnBehavior, ClientMessageID: opts.MessageID}
+	switch opts.Source {
+	case "":
+	case target.ID:
+		// The agent is inside its own turn as it asks, so its prompt waits for that turn to end.
+		msg.ActiveTurnBehavior = protocol.ActiveTurnQueue
+	default:
+		msg.SourceAgentID, msg.NotifyOnFinish = opts.Source, true
+	}
+	receipt, err := l.agents.Deliver(msg)
+	if err != nil {
+		return protocol.PromptRunResponse{}, err
+	}
+	return protocol.PromptRunResponse{Agent: receipt.Agent, Text: rendered.Text}, nil
+}
+
+func (l *Library) runNewAgent(ctx context.Context, req protocol.PromptRunRequest, opts RunOptions) (protocol.PromptRunResponse, error) {
+	wsID := req.WorkspaceID
+	if wsID == "" && opts.Source != "" {
+		if caller, ok := l.agents.Get(opts.Source); ok {
+			wsID = caller.WorkspaceID
+		}
+	}
+	if wsID == "" {
+		return protocol.PromptRunResponse{}, errors.New("a new agent needs workspaceId")
+	}
+	ws, err := l.Workspace(wsID)
+	if err != nil {
+		return protocol.PromptRunResponse{}, err
+	}
+	p, err := l.Resolve(ws, req.Name)
+	if err != nil {
+		return protocol.PromptRunResponse{}, err
+	}
+	text, err := Render(p, req.Fields, l.Variables(ctx, ws, ws.Cwd, p.Body, req.Selection))
+	if err != nil {
+		return protocol.PromptRunResponse{}, err
+	}
+	settings := l.newAgentSettings(p.PromptRunSettings, req.Defaults)
+	if opts.ClampMode != nil {
+		if settings.ModeID, err = opts.ClampMode(settings.ModeID); err != nil {
+			return protocol.PromptRunResponse{}, err
+		}
+	}
+	create := protocol.CreateAgentRequest{
+		WorkspaceID: ws.ID,
+		Cwd:         ws.Cwd,
+		Config: protocol.AgentConfig{
+			Provider:       settings.Provider,
+			Model:          settings.Model,
+			Mode:           settings.ModeID,
+			ThinkingOption: settings.ThinkingOptionID,
+			Title:          p.DisplayTitle(),
+		},
+		Prompt:         text,
+		CallerAgentID:  opts.Source,
+		NotifyOnFinish: opts.Source != "",
+	}
+	if opts.MessageID != "" {
+		// The first prompt of a new agent gets a generated row ID, so a prompt that must keep the caller's ID is sent once the agent exists.
+		create.Prompt = ""
+	}
+	ag, err := l.agents.Create(create)
+	if err != nil {
+		return protocol.PromptRunResponse{}, err
+	}
+	if opts.MessageID != "" {
+		receipt, err := l.agents.Deliver(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: text, ClientMessageID: opts.MessageID})
+		if err != nil {
+			return protocol.PromptRunResponse{}, err
+		}
+		ag = receipt.Agent
+	}
+	return protocol.PromptRunResponse{Agent: ag, Text: text, Created: true}, nil
+}
+
+// newAgentSettings picks a new agent's settings: the prompt's when it names a provider; otherwise each empty one falls back to defaults, and the provider and model last to the daemon's defaults. Settings belong to a provider, so a prompt that names one takes none from the caller.
+func (l *Library) newAgentSettings(prompt, defaults protocol.PromptRunSettings) protocol.PromptRunSettings {
+	if prompt.Provider != "" {
+		return prompt
+	}
+	out := prompt
+	if defaults.Provider == "" && l.config != nil {
+		cfg := l.config()
+		defaults.Provider = cfg.DefaultProvider
+		if defaults.Model == "" {
+			defaults.Model = cfg.DefaultModel
+		}
+	}
+	out.Provider = defaults.Provider
+	if out.Model == "" {
+		out.Model = defaults.Model
+	}
+	if out.ThinkingOptionID == "" {
+		out.ThinkingOptionID = defaults.ThinkingOptionID
+	}
+	if out.ModeID == "" {
+		out.ModeID = defaults.ModeID
+	}
+	return out
+}

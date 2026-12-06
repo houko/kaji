@@ -1,0 +1,392 @@
+package state
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// BrowserElementPick captures visual + structural context of a clicked DOM element
+// in Orca-style Browser Design Mode.
+type BrowserElementPick struct {
+	Tag      string            `json:"tag"`
+	ID       string            `json:"id"`
+	Classes  string            `json:"classes"`
+	Selector string            `json:"selector"`
+	Text     string            `json:"text"`
+	HTML     string            `json:"html"`
+	Styles   map[string]string `json:"styles"`
+	Rect     struct {
+		X float64 `json:"x"`
+		Y float64 `json:"y"`
+		W float64 `json:"w"`
+		H float64 `json:"h"`
+	} `json:"rect"`
+	URL            string `json:"url"`
+	ScreenshotData string `json:"screenshotData,omitempty"`
+}
+
+// EffectiveBoardStatus computes a workspace's Orca Kanban column: the column of the board card it was started for, else its explicit status, else derived from its agents.
+func (s *AppState) EffectiveBoardStatus(ws protocol.Workspace) protocol.WorkspaceBoardStatus {
+	if card, ok := s.Boards.CardForWorkspace(ws); ok {
+		return card.Status
+	}
+	if ws.BoardStatus != "" {
+		return ws.BoardStatus
+	}
+	hasRunning := false
+	hasAttention := false
+	hasCompleted := false
+	for _, a := range s.Agents.GetUntracked() {
+		if a.WorkspaceID != ws.ID || a.Archived {
+			continue
+		}
+		if protocol.AgentNeedsInput(a) {
+			hasAttention = true
+		}
+		if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
+			hasRunning = true
+		}
+		if a.LastSequence > 0 && a.Status == protocol.AgentStatusIdle {
+			hasCompleted = true
+		}
+	}
+	if hasAttention {
+		return protocol.BoardInReview
+	}
+	if hasRunning {
+		return protocol.BoardInProgress
+	}
+	if hasCompleted || (ws.CheckoutStatus != nil && ws.CheckoutStatus.Dirty) {
+		return protocol.BoardInReview
+	}
+	return protocol.BoardTodo
+}
+
+// SetWorkspaceBoardStatus updates a workspace's Kanban board column on the daemon.
+func (s *AppState) SetWorkspaceBoardStatus(workspaceID string, status protocol.WorkspaceBoardStatus) {
+	cl := s.Client()
+	if cl == nil || workspaceID == "" {
+		return
+	}
+	// Optimistic update for snappy Kanban & header transitions.
+	s.Workspaces.Update(func(list []protocol.Workspace) []protocol.Workspace {
+		out := append([]protocol.Workspace(nil), list...)
+		for i := range out {
+			if out[i].ID == workspaceID {
+				out[i].BoardStatus = status
+				break
+			}
+		}
+		return out
+	})
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		ws, err := cl.SetWorkspaceBoardStatus(ctx, workspaceID, status)
+		if err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		s.Scope.Post(func() { s.upsertWorkspace(ws) })
+	}()
+}
+
+// RefreshListeningPorts scans active TCP listeners on the connected host.
+func (s *AppState) RefreshListeningPorts() {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	wsID := s.SelectedWorkspaceID.GetUntracked()
+	cwd := ""
+	if ws := s.SelectedWorkspace(); ws != nil {
+		cwd = ws.Cwd
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		list, err := cl.ListListeningPorts(ctx, wsID, cwd)
+		if err != nil {
+			return
+		}
+		s.Scope.Post(func() { s.ListeningPorts.Set(list) })
+	}()
+}
+
+// RefreshWorkspaceEnv fetches the active workspace's merged .env key-value pairs.
+func (s *AppState) RefreshWorkspaceEnv(workspaceID string) {
+	cl := s.Client()
+	if cl == nil || workspaceID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		resp, err := cl.GetWorkspaceEnv(ctx, workspaceID)
+		if err != nil {
+			return
+		}
+		s.Scope.Post(func() {
+			if s.SelectedWorkspaceID.GetUntracked() == workspaceID {
+				if resp.Env == nil {
+					resp.Env = map[string]string{}
+				}
+				s.WorkspaceEnv.Set(resp.Env)
+				s.WorkspaceEnvPath.Set(resp.DotEnvPath)
+				s.WorkspaceSecrets.Set(resp.Secrets)
+			}
+		})
+	}()
+}
+
+// SaveWorkspaceEnv persists per-workspace environment variables and optionally syncs .env on disk.
+func (s *AppState) SaveWorkspaceEnv(workspaceID string, env map[string]string, syncDotEnv bool) {
+	cl := s.Client()
+	if cl == nil || workspaceID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		resp, err := cl.SetWorkspaceEnv(ctx, protocol.WorkspaceEnvRequest{
+			WorkspaceID: workspaceID,
+			Env:         env,
+			SyncDotEnv:  syncDotEnv,
+		})
+		if err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		s.Scope.Post(func() {
+			if resp.Env == nil {
+				resp.Env = map[string]string{}
+			}
+			s.WorkspaceEnv.Set(resp.Env)
+			s.WorkspaceEnvPath.Set(resp.DotEnvPath)
+			s.WorkspaceSecrets.Set(resp.Secrets)
+			s.NotifyInfo("Saved workspace environment")
+		})
+	}()
+}
+
+// LaunchArena spins up N parallel isolated Git worktrees + concurrent agents for one prompt, and shows them in Fleet's lanes view.
+func (s *AppState) LaunchArena(req protocol.ArenaLaunchRequest) { s.launchArena(req, true) }
+
+// launchArena launches an arena and, when open, shows its lanes in Fleet.
+func (s *AppState) launchArena(req protocol.ArenaLaunchRequest, open bool) {
+	cl := s.Client()
+	if cl == nil {
+		s.NotifyError("Not connected to daemon")
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		resp, err := cl.LaunchArena(ctx, req)
+		if err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		s.Scope.Post(func() { s.applyArenaLaunch(resp, open) })
+		s.RefreshAll()
+	}()
+}
+
+// applyArenaLaunch lists the lanes of a launched arena and, when open, shows them in Fleet's lanes view.
+func (s *AppState) applyArenaLaunch(resp protocol.ArenaLaunchResponse, open bool) {
+	for _, lane := range resp.Lanes {
+		s.upsertWorkspace(lane.Workspace)
+		if lane.Agent != nil {
+			s.upsertAgent(*lane.Agent)
+		}
+	}
+	s.ArenaLauncherOpen.Set(false)
+	if open {
+		s.ActiveNav.Set(NavFleet)
+		s.FleetViewMode.Set("lanes")
+	}
+	s.NotifyInfo(fmt.Sprintf("Launched %d parallel worktree lanes", len(resp.Lanes)))
+}
+
+// AdoptArenaWinner merges the winning worktree branch back into the base repository and archives losing lanes.
+func (s *AppState) AdoptArenaWinner(winnerWorkspaceID string, archiveLosers bool) {
+	cl := s.Client()
+	if cl == nil || winnerWorkspaceID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		resp, err := cl.AdoptArenaWinner(ctx, winnerWorkspaceID, archiveLosers)
+		if err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			return
+		}
+		s.Scope.Post(func() {
+			s.NotifyInfo(resp.Message)
+		})
+		s.RefreshAll()
+	}()
+}
+
+// RefreshForgeIssues fetches open GitHub issues for the active workspace via gh CLI.
+func (s *AppState) RefreshForgeIssues(cwd string) {
+	cl := s.Client()
+	if cl == nil || cwd == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		issues, err := cl.ListForgeIssues(ctx, cwd, "open", 20)
+		if err != nil {
+			s.Scope.Post(func() { s.ForgeIssues.Set(nil) })
+			return
+		}
+		s.Scope.Post(func() { s.ForgeIssues.Set(issues) })
+	}()
+}
+
+// RefreshLinearIssues fetches the host's Linear task feed for the unified task drawer.
+func (s *AppState) RefreshLinearIssues() {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		issues, err := cl.ListLinearIssues(ctx, "open", 30)
+		if err != nil {
+			s.Scope.Post(func() { s.LinearIssues.Set(nil) })
+			return
+		}
+		s.Scope.Post(func() { s.LinearIssues.Set(issues) })
+	}()
+}
+
+// RefreshJiraIssues fetches Jira tasks for the unified task drawer.
+func (s *AppState) RefreshJiraIssues() {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		issues, err := cl.ListJiraIssues(ctx, "open", 30)
+		if err != nil {
+			s.Scope.Post(func() { s.JiraIssues.Set(nil) })
+			return
+		}
+		s.Scope.Post(func() { s.JiraIssues.Set(issues) })
+	}()
+}
+
+// Task drawer sources (AppState.TaskDrawer): the checkout's forge, Linear and Jira.
+const (
+	TaskSourceForge  = "github"
+	TaskSourceLinear = "linear"
+	TaskSourceJira   = "jira"
+)
+
+// OpenTaskDrawer lists source's open issues in the PR pane's task drawer, loading them afresh, and shows the PR pane.
+func (s *AppState) OpenTaskDrawer(source string) {
+	switch source {
+	case TaskSourceLinear:
+		s.RefreshLinearIssues()
+	case TaskSourceJira:
+		s.RefreshJiraIssues()
+	default:
+		if ws := s.SelectedWorkspace(); ws != nil {
+			s.RefreshForgeIssues(ws.Cwd)
+		}
+	}
+	s.TaskDrawer.Set(source)
+	s.ActiveNav.Set(NavWorkspace)
+	s.ActivePane.Set(PaneGit)
+}
+
+// StartWorkspaceFromIssue creates an isolated worktree and an agent briefed on an issue; the daemon renders the repository's issue prompt and derives the branch and title.
+func (s *AppState) StartWorkspaceFromIssue(issue protocol.ForgeIssue) {
+	ws := s.SelectedWorkspace()
+	if ws == nil {
+		return
+	}
+	baseCwd := ws.Cwd
+	if ws.OriginalWorkDir != "" {
+		baseCwd = ws.OriginalWorkDir
+	}
+	s.CreateWorkspace(protocol.CreateWorkspaceRequest{
+		ProjectID:      ws.ProjectID,
+		Cwd:            baseCwd,
+		CreateWorktree: true,
+		BaseBranch:     ws.BaseBranch,
+		InitialAgent: &protocol.AgentConfig{
+			Provider:        s.ComposerProvider.GetUntracked(),
+			Model:           s.ComposerModel.GetUntracked(),
+			Mode:            s.ComposerMode.GetUntracked(),
+			ThinkingOption:  s.ComposerThinking.GetUntracked(),
+			ProviderOptions: s.ComposerOptions.GetUntracked(),
+		},
+		Issue: &issue,
+	})
+}
+
+// SendDesignPickToAgent formats a Browser Design Mode element capture into a structured agent prompt.
+func (s *AppState) SendDesignPickToAgent(pick BrowserElementPick, instruction string) {
+	var b strings.Builder
+	b.WriteString("[Browser Design Mode Capture]\n")
+	if pick.URL != "" {
+		fmt.Fprintf(&b, "Page URL: %s\n", pick.URL)
+	}
+	fmt.Fprintf(&b, "Selector: `%s` (<%s>)\n", pick.Selector, pick.Tag)
+	if pick.Rect.W > 0 || pick.Rect.H > 0 {
+		fmt.Fprintf(&b, "Bounds: %.0fx%.0f at (%.0f, %.0f)\n", pick.Rect.W, pick.Rect.H, pick.Rect.X, pick.Rect.Y)
+	}
+	if len(pick.Styles) > 0 {
+		b.WriteString("Computed Styles:\n")
+		for k, v := range pick.Styles {
+			if v != "" {
+				fmt.Fprintf(&b, "- %s: %s\n", k, v)
+			}
+		}
+	}
+	if strings.TrimSpace(pick.HTML) != "" {
+		html := strings.TrimSpace(pick.HTML)
+		if len(html) > 600 {
+			html = html[:600] + "…"
+		}
+		fmt.Fprintf(&b, "\n```html\n%s\n```\n", html)
+	}
+	if strings.TrimSpace(instruction) != "" {
+		fmt.Fprintf(&b, "\nRequested change: %s\n", strings.TrimSpace(instruction))
+	} else {
+		b.WriteString("\nPlease inspect this UI element and help improve its styling/behavior.\n")
+	}
+	if pick.ScreenshotData != "" {
+		b.WriteString("\nA screenshot of the selected element was captured and is available to the client.\n")
+		if _, err := base64.StdEncoding.DecodeString(pick.ScreenshotData); err == nil {
+			s.PendingAttachments.Set([]protocol.AgentAttachment{{Type: "image", Name: "design-mode.png", MimeType: "image/png", Data: pick.ScreenshotData}})
+		}
+	}
+	s.BrowserPickedElement.Set(nil)
+	s.BrowserDesignMode.Set(false)
+	s.ActivePane.Set(PaneChat)
+	s.SendRawPrompt(b.String())
+}
+
+// OpenURLInBrowser switches to the workspace's embedded Browser pane and loads url.
+func (s *AppState) OpenURLInBrowser(rawURL string) {
+	if rawURL == "" {
+		return
+	}
+	s.BrowserURL.Set(rawURL)
+	s.ActiveNav.Set(NavWorkspace)
+	s.ActivePane.Set(PaneBrowser)
+}

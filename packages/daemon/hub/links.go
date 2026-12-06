@@ -1,0 +1,454 @@
+//go:build !js
+
+package hub
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/daemon/store"
+	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm/kaji/packages/relay"
+)
+
+// Link states reported in ConnectedHost.Status.
+const (
+	LinkConnecting = "connecting"
+	LinkOnline     = "online"
+	LinkOffline    = "offline"
+	LinkError      = "error"
+	LinkDisabled   = "disabled"
+)
+
+const (
+	linkConnectTimeout = 10 * time.Second
+	linkMaxBackoff     = 30 * time.Second
+)
+
+// ErrHostNotConnected is returned when a call targets a host whose link is not online.
+var ErrHostNotConnected = errors.New("connected host is not online")
+
+// LinkManager keeps one persistent daemon link per enabled connected host (Paseo server/connected-hosts): it reconnects with capped backoff, pins the destination serverId on first contact, refuses self, duplicate and changed identities until the host is updated, and forwards calls for routed APIs and agent delegation.
+type LinkManager struct {
+	store         *store.Store
+	localServerID string
+	onChange      func()
+
+	mu     sync.Mutex
+	links  map[string]*hostLink
+	closed bool
+	// onEvent receives the push events a linked host sends this daemon, with the saved host's ID.
+	onEvent func(hostID string, sm protocol.SessionMessage)
+}
+
+type hostLink struct {
+	cancel context.CancelFunc
+
+	mu       sync.Mutex
+	cfg      protocol.ConnectedHost
+	cli      *client.Client
+	status   string
+	err      string
+	serverID string
+	version  string
+	lastSeen *time.Time
+	latency  int64
+}
+
+// NewLinkManager creates a link manager; onChange is called (from any goroutine) whenever a host's live status changes.
+func NewLinkManager(st *store.Store, localServerID string, onChange func()) *LinkManager {
+	m := &LinkManager{
+		store:         st,
+		localServerID: localServerID,
+		onChange:      onChange,
+		links:         make(map[string]*hostLink),
+	}
+	return m
+}
+
+// SetEventHandler registers fn to receive the push events linked hosts send this daemon (from the links' read goroutines), such as workspace.mirror.changed for the mirrors it subscribed to.
+func (m *LinkManager) SetEventHandler(fn func(hostID string, sm protocol.SessionMessage)) {
+	m.mu.Lock()
+	m.onEvent = fn
+	m.mu.Unlock()
+}
+
+func (m *LinkManager) dispatchEvent(hostID string, sm protocol.SessionMessage) {
+	m.mu.Lock()
+	fn := m.onEvent
+	m.mu.Unlock()
+	if fn != nil {
+		fn(hostID, sm)
+	}
+}
+
+// hostDialTarget picks the URL and optional Noise public key used to reach a host: the direct URL first, the relay with E2EE otherwise.
+func hostDialTarget(h protocol.ConnectedHost) (string, string) {
+	if u := strings.TrimSpace(h.URL); u != "" {
+		return u, ""
+	}
+	if u := strings.TrimSpace(h.RelayURL); u != "" {
+		return u, strings.TrimSpace(h.PublicKey)
+	}
+	return "", ""
+}
+
+// DialHostTransport opens a fresh physical session to a host; routed sessions use one each so every route stays isolated on the destination.
+func DialHostTransport(ctx context.Context, h protocol.ConnectedHost) (relay.Transport, error) {
+	url, pub := hostDialTarget(h)
+	if url == "" {
+		return nil, fmt.Errorf("host %q has no url or relayUrl", h.Name)
+	}
+	return client.DialTransport(ctx, url, pub, h.ServerID)
+}
+
+func (m *LinkManager) notify() {
+	if m.onChange != nil {
+		m.onChange()
+	}
+}
+
+// Sync reconciles running links with the saved hosts: it starts links for new or changed enabled hosts and stops links for removed or disabled ones.
+func (m *LinkManager) Sync() {
+	hosts, err := m.store.ListConnectedHosts()
+	if err != nil {
+		return
+	}
+	want := make(map[string]protocol.ConnectedHost, len(hosts))
+	for _, h := range hosts {
+		if !h.Disabled {
+			want[h.ID] = h
+		}
+	}
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return
+	}
+	var stop []*hostLink
+	for id, l := range m.links {
+		h, ok := want[id]
+		if !ok || linkConfigChanged(l.config(), h) {
+			stop = append(stop, l)
+			delete(m.links, id)
+		}
+	}
+	var start []*hostLink
+	for id, h := range want {
+		if _, ok := m.links[id]; ok {
+			continue
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		l := &hostLink{cfg: h, cancel: cancel, status: LinkConnecting, serverID: h.ServerID}
+		m.links[id] = l
+		start = append(start, l)
+		go m.run(ctx, l)
+	}
+	m.mu.Unlock()
+	for _, l := range stop {
+		l.stop()
+	}
+	if len(stop) > 0 || len(start) > 0 {
+		m.notify()
+	}
+}
+
+func linkConfigChanged(a, b protocol.ConnectedHost) bool {
+	return a.URL != b.URL || a.RelayURL != b.RelayURL || a.PublicKey != b.PublicKey || a.AuthToken != b.AuthToken || a.ServerID != b.ServerID
+}
+
+func (l *hostLink) config() protocol.ConnectedHost {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.cfg
+}
+
+func (l *hostLink) stop() {
+	l.cancel()
+	l.mu.Lock()
+	cli := l.cli
+	l.cli = nil
+	l.mu.Unlock()
+	if cli != nil {
+		_ = cli.Close()
+	}
+}
+
+// Close stops every link.
+func (m *LinkManager) Close() {
+	m.mu.Lock()
+	m.closed = true
+	links := make([]*hostLink, 0, len(m.links))
+	for _, l := range m.links {
+		links = append(links, l)
+	}
+	m.links = make(map[string]*hostLink)
+	m.mu.Unlock()
+	for _, l := range links {
+		l.stop()
+	}
+}
+
+func (l *hostLink) set(status, errMsg string) {
+	l.mu.Lock()
+	l.status = status
+	l.err = errMsg
+	l.mu.Unlock()
+}
+
+func (m *LinkManager) run(ctx context.Context, l *hostLink) {
+	attempt := 0
+	for ctx.Err() == nil {
+		l.set(LinkConnecting, "")
+		m.notify()
+		disconnected := make(chan struct{})
+		var once sync.Once
+		start := time.Now()
+		cctx, cancel := context.WithTimeout(ctx, linkConnectTimeout)
+		cli, err := m.connect(cctx, l.config(), func() { once.Do(func() { close(disconnected) }) })
+		cancel()
+		if err != nil {
+			attempt++
+			l.set(LinkOffline, err.Error())
+			m.notify()
+			if !l.waitBackoff(ctx, attempt) {
+				return
+			}
+			continue
+		}
+		if fatal := m.checkIdentity(l, cli.ServerInfo()); fatal != "" {
+			_ = cli.Close()
+			l.set(LinkError, fatal)
+			m.notify()
+			// Identity problems need a host update (which restarts the link); do not spend retries on them.
+			<-ctx.Done()
+			return
+		}
+		attempt = 0
+		now := time.Now().UTC()
+		info := cli.ServerInfo()
+		l.mu.Lock()
+		l.cli = cli
+		l.status = LinkOnline
+		l.err = ""
+		l.version = info.Version
+		l.lastSeen = &now
+		l.latency = time.Since(start).Milliseconds()
+		l.mu.Unlock()
+		m.notify()
+		select {
+		case <-ctx.Done():
+			_ = cli.Close()
+			return
+		case <-disconnected:
+		}
+		l.mu.Lock()
+		if l.cli == cli {
+			l.cli = nil
+		}
+		l.mu.Unlock()
+		_ = cli.Close()
+		attempt++
+		l.set(LinkOffline, "connection lost")
+		m.notify()
+		if !l.waitBackoff(ctx, attempt) {
+			return
+		}
+	}
+}
+
+func (l *hostLink) waitBackoff(ctx context.Context, attempt int) bool {
+	delay := time.Duration(attempt) * time.Second
+	if delay > linkMaxBackoff {
+		delay = linkMaxBackoff
+	}
+	t := time.NewTimer(delay)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
+func (m *LinkManager) connect(ctx context.Context, h protocol.ConnectedHost, onDisconnect func()) (*client.Client, error) {
+	url, pub := hostDialTarget(h)
+	if url == "" {
+		return nil, fmt.Errorf("host %q has no url or relayUrl", h.Name)
+	}
+	cli := client.New(client.Options{
+		URL:            url,
+		ClientType:     protocol.ClientCLI,
+		ClientName:     "Kaji host link",
+		AuthToken:      h.AuthToken,
+		RelayPublicKey: pub,
+		RelayServerID:  h.ServerID,
+	}, client.EventHandlers{
+		OnDisconnect: func(error) { onDisconnect() },
+		OnEvent:      func(sm protocol.SessionMessage) { m.dispatchEvent(h.ID, sm) },
+	})
+	if err := cli.Connect(ctx); err != nil {
+		return nil, err
+	}
+	return cli, nil
+}
+
+// checkIdentity pins the destination serverId on first contact and returns a non-empty error for self, duplicate or changed identities.
+func (m *LinkManager) checkIdentity(l *hostLink, info protocol.ServerInfoPayload) string {
+	if info.ServerID == "" {
+		return "destination did not report a serverId"
+	}
+	if info.ServerID == m.localServerID {
+		return "this host is the local daemon"
+	}
+	cfg := l.config()
+	m.mu.Lock()
+	for id, other := range m.links {
+		if other == l || id == cfg.ID {
+			continue
+		}
+		other.mu.Lock()
+		dup := other.status == LinkOnline && other.serverID == info.ServerID
+		other.mu.Unlock()
+		if dup {
+			m.mu.Unlock()
+			return fmt.Sprintf("duplicate of connected host %q", other.config().Name)
+		}
+	}
+	m.mu.Unlock()
+
+	l.mu.Lock()
+	pinned := l.serverID
+	l.mu.Unlock()
+	if pinned != "" && pinned != info.ServerID {
+		return fmt.Sprintf("destination identity changed (pinned %s, got %s); update the host with replaceIdentity to accept it", pinned, info.ServerID)
+	}
+	if pinned == "" {
+		// Pin onto the stored record, not the copy the link started with, so name edits made while dialing survive and a host removed meanwhile is not saved back.
+		if h, ok := m.storedHost(cfg.ID); ok {
+			h.ServerID = info.ServerID
+			h.Version = info.Version
+			h.Error = ""
+			if saved, err := m.store.SaveConnectedHost(h); err == nil {
+				cfg = saved
+			}
+		} else {
+			cfg.ServerID = info.ServerID
+		}
+	}
+	l.mu.Lock()
+	l.cfg = cfg
+	l.serverID = info.ServerID
+	l.mu.Unlock()
+	return ""
+}
+
+func (m *LinkManager) storedHost(id string) (protocol.ConnectedHost, bool) {
+	hosts, err := m.store.ListConnectedHosts()
+	if err != nil {
+		return protocol.ConnectedHost{}, false
+	}
+	for _, h := range hosts {
+		if h.ID == id {
+			return h, true
+		}
+	}
+	return protocol.ConnectedHost{}, false
+}
+
+// Overlay merges live link status into saved host records.
+func (m *LinkManager) Overlay(hosts []protocol.ConnectedHost) []protocol.ConnectedHost {
+	out := make([]protocol.ConnectedHost, len(hosts))
+	copy(out, hosts)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range out {
+		if out[i].Disabled {
+			out[i].Status = LinkDisabled
+			continue
+		}
+		l := m.links[out[i].ID]
+		if l == nil {
+			continue
+		}
+		l.mu.Lock()
+		out[i].Status = l.status
+		out[i].Error = l.err
+		if l.serverID != "" {
+			out[i].ServerID = l.serverID
+		}
+		if l.version != "" {
+			out[i].Version = l.version
+		}
+		if l.lastSeen != nil {
+			out[i].LastSeenAt = l.lastSeen
+		}
+		if l.latency > 0 {
+			out[i].LatencyMs = l.latency
+		}
+		l.mu.Unlock()
+	}
+	return out
+}
+
+// Resolve finds a saved host by id, pinned serverId, or name.
+func (m *LinkManager) Resolve(ref string) (protocol.ConnectedHost, bool) {
+	ref = strings.TrimSpace(ref)
+	hosts, err := m.store.ListConnectedHosts()
+	if err != nil || ref == "" {
+		return protocol.ConnectedHost{}, false
+	}
+	for _, h := range hosts {
+		if h.ID == ref || (h.ServerID != "" && h.ServerID == ref) {
+			return h, true
+		}
+	}
+	for _, h := range hosts {
+		if strings.EqualFold(h.Name, ref) {
+			return h, true
+		}
+	}
+	return protocol.ConnectedHost{}, false
+}
+
+// IsLocal reports whether ref names the local daemon (empty, its serverId, or "local").
+func (m *LinkManager) IsLocal(ref string) bool {
+	ref = strings.TrimSpace(ref)
+	return ref == "" || ref == m.localServerID || strings.EqualFold(ref, "local")
+}
+
+// Client returns the live link client for a host reference.
+func (m *LinkManager) Client(ref string) (*client.Client, protocol.ConnectedHost, error) {
+	h, ok := m.Resolve(ref)
+	if !ok {
+		return nil, protocol.ConnectedHost{}, fmt.Errorf("connected host %q not found", ref)
+	}
+	m.mu.Lock()
+	l := m.links[h.ID]
+	m.mu.Unlock()
+	if l == nil {
+		return nil, h, fmt.Errorf("%w: %s is disabled", ErrHostNotConnected, h.Name)
+	}
+	l.mu.Lock()
+	cli := l.cli
+	l.mu.Unlock()
+	if cli == nil || !cli.Connected() {
+		return nil, h, fmt.Errorf("%w: %s", ErrHostNotConnected, h.Name)
+	}
+	return cli, h, nil
+}
+
+// Call forwards one session RPC to a connected host over its persistent link.
+func (m *LinkManager) Call(ctx context.Context, ref, msgType string, req, out any) error {
+	cli, _, err := m.Client(ref)
+	if err != nil {
+		return err
+	}
+	return cli.Call(ctx, msgType, req, out)
+}
