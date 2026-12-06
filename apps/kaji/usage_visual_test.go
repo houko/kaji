@@ -106,6 +106,10 @@ func TestKajiUsagePaceAndPinsVisualAcceptance(t *testing.T) {
 			t.Fatal("codex weekly is still pinned")
 		}
 	}
+	// A single pinned window expands its meter across the row instead of collapsing to a narrow stub on the left.
+	if groupW, chipW := app.Find("id:sidebar-usage-group-codex").WindowFrame().Size.Width, app.Find("id:sidebar-usage-chip-codex/five_hour").WindowFrame().Size.Width; chipW < groupW-28 {
+		t.Fatalf("single pinned window chip width %v did not expand across group width %v", chipW, groupW)
+	}
 
 	// A live usage push replaces the provider's snapshot in place.
 	app.Post(func() {

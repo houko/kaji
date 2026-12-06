@@ -262,11 +262,12 @@ func groupPinned(windows []state.PinnedUsageWindow) []pinnedGroup {
 	return groups
 }
 
-// SidebarSummary is the sidebar's usage bar: Usage, then each pinned window with data, one line per provider marked by its brand mark: short label, mini meter and percent. Pressing it opens Usage.
+// SidebarSummary is the sidebar's usage bar: Usage, then each pinned window with data, one line per provider marked by its brand mark: short label, expanding meter and percent. Pressing it opens Usage.
 func SidebarSummary(cx *core.Scope, app *state.AppState, open func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	now := MinuteClock(cx)
-	groups := func() []pinnedGroup { return groupPinned(app.PinnedUsage()) }
+	groups := core.NewMemoFunc(cx, func() []pinnedGroup { return groupPinned(app.PinnedUsage()) }, nil)
+	hasGroups := func() bool { return len(groups.Get()) > 0 }
 	return base.Button{
 		TestID: "sidebar-usage-summary",
 		LabelFunc: func() string {
@@ -278,45 +279,100 @@ func SidebarSummary(cx *core.Scope, app *state.AppState, open func()) core.Node 
 		},
 		OnPress: func(core.PressEvent) { open() },
 		Style: core.Style{
-			Gap:          3,
-			Padding:      core.Symmetric(5, 8),
-			CornerRadius: 7,
+			MinWidth: core.Pt(0),
 		},
 		StyleFunc: func() core.Style {
-			if app.UsageOpen.Get() {
-				return core.Style{Background: colors.Now().Selection}
+			var s core.Style
+			if hasGroups() {
+				s.Gap = 6
+				s.Padding = core.Symmetric(7, 9)
+				s.Margin = core.Symmetric(2, 0)
+				s.CornerRadius = 8
+				s.BorderWidth = 1
+				s.BorderColor = colors.Line()
+				s.Background = colors.Surface()
+			} else {
+				s.Padding = core.Symmetric(5, 8)
+				s.CornerRadius = 7
 			}
-			return core.Style{}
+			s.Hover = &core.Style{Background: colors.Now().Selection}
+			if app.UsageOpen.Get() {
+				s.Background = colors.Now().Selection
+			}
+			return s
 		},
 		Children: []core.Node{
 			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0)},
 				Children: []core.Node{
-					ui.Icon(lucide.Gauge, 14, colors.Muted),
-					ui.Textf(func() string { return locales.NavUsage(cx) }, 12.5, ui.Regular, colors.Muted),
+					core.Icon{
+						SVGFunc: lucide.Gauge,
+						Style:   core.Style{FlexShrink: core.NoShrink},
+						StyleFunc: func() core.Style {
+							size := core.Points(15)
+							if hasGroups() {
+								size = 13
+							}
+							return core.Style{Width: core.Pt(size), Height: core.Pt(size), Color: colors.Muted()}
+						},
+					},
+					core.Text{
+						ContentFunc: func() string { return locales.NavUsage(cx) },
+						MaxLines:    1,
+						Style:       core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+						StyleFunc: func() core.Style {
+							if hasGroups() {
+								return core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, Color: colors.Muted()}
+							}
+							return core.Style{FontSize: 13, Color: colors.Muted()}
+						},
+					},
+					core.Show{
+						When: hasGroups,
+						Then: func(cx *core.Scope) core.Node {
+							return ui.Icon(lucide.ChevronRight, 12, colors.Faint)
+						},
+					},
 				},
 			},
-			core.Each(groups, func(g pinnedGroup) string { return g.provider },
-				func(cx *core.Scope, g func() pinnedGroup, _ func() int) core.Node {
+			core.Show{
+				When: hasGroups,
+				Then: func(cx *core.Scope) core.Node {
 					return core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap},
+						Style: core.Style{Gap: 5, MinWidth: core.Pt(0)},
 						Children: []core.Node{
-							providerBadge(app, func() string { return g().provider }, func() string { return g().label }),
-							core.Each(func() []state.PinnedUsageWindow { return g().windows }, func(w state.PinnedUsageWindow) string { return w.Key },
-								func(cx *core.Scope, w func() state.PinnedUsageWindow, _ func() int) core.Node {
-									return pinnedWindowChip(cx, colors, now, w)
+							core.Each(groups.Get, func(g pinnedGroup) string { return g.provider },
+								func(cx *core.Scope, g func() pinnedGroup, _ func() int) core.Node {
+									return core.View{
+										TestID: "sidebar-usage-group-" + g().provider,
+										Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)},
+										Children: []core.Node{
+											providerBadge(app, func() string { return g().provider }, func() string { return g().label }),
+											core.View{
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+												Children: []core.Node{
+													core.Each(func() []state.PinnedUsageWindow { return g().windows }, func(w state.PinnedUsageWindow) string { return w.Key },
+														func(cx *core.Scope, w func() state.PinnedUsageWindow, _ func() int) core.Node {
+															return pinnedWindowChip(cx, colors, now, w)
+														}),
+												},
+											},
+										},
+									}
 								}),
 						},
 					}
-				}),
+				},
+			},
 		},
 	}
 }
 
-// providerBadge is a provider's initial on its identity tint, marking its group in the sidebar summary.
+// providerBadge is a provider's brand mark marking its group in the sidebar summary.
 func providerBadge(app *state.AppState, provider, label func() string) core.Node {
 	return core.View{
 		LabelFunc: label,
+		Style:     core.Style{Width: core.Pt(14), Height: core.Pt(14), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink},
 		Children:  []core.Node{theme.ProviderMark{Provider: provider(), Extends: app.ProviderExtends(provider()), Size: 14}},
 	}
 }
@@ -327,19 +383,30 @@ func pinnedWindowChip(cx *core.Scope, colors ui.Colors, now *core.Signal[time.Ti
 		return state.UsageWindowTone(w().Metric, p)
 	}
 	return core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+		TestID: "sidebar-usage-chip-" + w().Key,
+		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(72), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			ui.Textf(func() string { return w().ShortLabel }, 11, ui.Regular, colors.Muted),
+			core.Text{
+				ContentFunc: func() string { return w().ShortLabel },
+				MaxLines:    1,
+				Style:       core.Style{FontSize: 11, FlexShrink: core.NoShrink},
+				StyleFunc:   ui.Colored(colors.Muted),
+			},
 			core.View{
-				Style:    core.Style{Width: core.Pt(18), Direction: core.Row},
+				Style:    core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(20), Direction: core.Row},
 				Children: []core.Node{Meter(cx, colors, func() float64 { return w().Metric.UsedPercent }, tone, 4)},
 			},
-			ui.Textf(func() string { return FormatPercent(w().Metric.UsedPercent) }, 11, ui.Medium, func() core.Color {
-				if t := tone(); t != state.UsageToneDefault {
-					return ToneColor(cx, colors, t)
-				}
-				return colors.Text()
-			}),
+			core.Text{
+				ContentFunc: func() string { return FormatPercent(w().Metric.UsedPercent) },
+				MaxLines:    1,
+				Style:       core.Style{FontSize: 11, FontFamily: ui.Mono, FontWeight: core.FontWeightMedium, FlexShrink: core.NoShrink},
+				StyleFunc: func() core.Style {
+					if t := tone(); t != state.UsageToneDefault {
+						return core.Style{Color: ToneColor(cx, colors, t)}
+					}
+					return core.Style{Color: colors.Text()}
+				},
+			},
 		},
 	}
 }
