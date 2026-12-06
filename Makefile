@@ -1,4 +1,4 @@
-.PHONY: dev dev-web test test-app check build cli
+.PHONY: dev dev-web test test-app check build cli site-dev site-build site-check site-test
 
 # The NSGo target of this machine, such as macos_arm64 or linux_x64; override with TARGET=windows_x64 or a comma-separated list.
 TARGET ?= $(subst darwin,macos,$(shell go env GOOS))_$(subst amd64,x64,$(shell go env GOARCH))
@@ -29,3 +29,15 @@ build:
 
 cli:
 	go build -o bin/kaji ./apps/cli
+
+site-dev:
+	pnpm --dir apps/site dev
+
+site-build:
+	pnpm --dir apps/site build
+
+site-check:
+	pnpm --dir apps/site check
+
+site-test:
+	pnpm --dir apps/site test

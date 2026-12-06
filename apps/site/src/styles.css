@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans:
+    "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Hiragino Sans", "PingFang SC", "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Brand Helm Accent */
+  --color-helm-300: #8ab4ff;
+  --color-helm-400: #73a0fc;
+  --color-helm-500: #5b8df8;
+  --color-helm-600: #3d72e8;
+
+  /* Kaji Semantic Status Dots (from apps/kaji/internal/ui/theme/theme.go) */
+  --color-dot-running: #5caaf6;
+  --color-dot-success: #35c264;
+  --color-dot-warning: #db932e;
+  --color-dot-danger: #f7796d;
+  --color-dot-merged: #a890d5;
+}
+
+:root {
+  color-scheme: light;
+  --surface-canvas: #f7f7f8;
+  --surface-panel: #ffffff;
+  --surface-sidebar: #f1f3f6;
+  --surface-elevated: #ffffff;
+  --surface-code: #f0f2f6;
+  --border-subtle: #e2e6ee;
+  --border-strong: #cdd4e0;
+  --ink-primary: #12151b;
+  --ink-secondary: #4a5464;
+  --ink-muted: #6c7789;
+  --accent-primary: #3d72e8;
+  --accent-soft: rgba(61, 114, 232, 0.11);
+  --grid-line: rgba(18, 21, 27, 0.045);
+}
+
+.dark {
+  color-scheme: dark;
+  --surface-canvas: #0b0e14;
+  --surface-panel: #12151b;
+  --surface-sidebar: #141416;
+  --surface-elevated: #191e27;
+  --surface-code: #0e1117;
+  --border-subtle: #232834;
+  --border-strong: #32394a;
+  --ink-primary: #eef2fa;
+  --ink-secondary: #a5b0c4;
+  --ink-muted: #6f7c92;
+  --accent-primary: #5b8df8;
+  --accent-soft: rgba(91, 141, 248, 0.14);
+  --grid-line: rgba(138, 180, 255, 0.045);
+}
+
+html,
+body {
+  background-color: var(--surface-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.bg-helm-grid {
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.brand-svg svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
